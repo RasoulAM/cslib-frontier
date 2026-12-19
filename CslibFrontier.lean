@@ -10719,6 +10719,7 @@ public import CslibFrontier.Computability.Languages.PhraseStructure.Basic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler
 public import CslibFrontier.Foundations.Data.BitString.SubcubePartition.Models
 public import CslibFrontier.Computability.Circuit.Quantum.Oracle.Signature
+public import CslibFrontier.Crypto.Protocols.PIR.Computational.HintlessPIR.PackSecurity
 public import CslibFrontier.Foundations.Combinatorics.Additive.KelleyMekaRoth.Alignment
 public import CslibFrontier.Logics.Propositional.Algebraic.SumOfSquares.SheraliAdams.Basic
 public import CslibFrontier.Probability.DonskerVaradhan
