@@ -667,9 +667,6 @@ private structure DecodedClientView (d Q q ℓ : ℕ) where
   kb : InspiRING.KeyBundle d q ℓ
   queries : InspiRING.LWEQueries Q d q
 
-private def decodePolyResidues (d q : ℕ) (l : List ℕ) : Negacyclic (ZMod q) d :=
-  Negacyclic.ofCoeffs fun i => (l.getD i.val 0 : ZMod q)
-
 private def decodeClientView (d Q q ℓ : ℕ) (w : List Bool) : DecodedClientView d Q q ℓ :=
   let pair := (Decoder.pair Decoder.bits Decoder.bits).decode w
   let kbL := (Decoder.list (Decoder.list (Decoder.list (Decoder.list Decoder.nat)))).decode pair.1
@@ -682,10 +679,6 @@ private def decodeClientView (d Q q ℓ : ℕ) (w : List Bool) : DecodedClientVi
     queries :=
       { masks := fun r i => ((qPair.1.getD r.val []).getD i.val 0 : ZMod q)
         bodies := fun r => (qPair.2.getD r.val 0 : ZMod q) } }
-
-private theorem decodePolyResidues_polyResidues {d q : ℕ} [NeZero q] (p : Negacyclic (ZMod q) d) :
-    decodePolyResidues d q (polyResidues p.coeffs) = p := by
-  ext i; simp [decodePolyResidues, polyResidues, List.getD_eq_getElem?_getD]
 
 private theorem decodeClientView_encode {d Q q ℓ : ℕ} [NeZero q]
     (kb : InspiRING.KeyBundle d q ℓ) (qs : InspiRING.LWEQueries Q d q) :
@@ -743,7 +736,7 @@ theorem reinspireSingleServerCPIR_reconstruct_encode (F : ReInsPIReFamily) (N W 
       reinspireDecode (F.singleParams N W κ) s
         (decodeReInsPIReDownload (F.singleParams N W κ) aWord) ⟨0, Nat.zero_lt_one⟩ := by
   change reinspireDecode (F.singleParams N W κ) _ _ _ = _
-  rw [Decoder.decode_enc, decodePolyResidues_polyResidues]
+  rw [Decoder.decode_enc, decodePolyResidues_polyResidues, Negacyclic.ofCoeffs_coeffs]
 
 /-- **`PartitionedCPIR` instantiation of ReInsPIRe** (`P` independent single-table `P = 1`
 instances: each partition `c` samples its own fresh 2-KSK InspiRING bundle and packs

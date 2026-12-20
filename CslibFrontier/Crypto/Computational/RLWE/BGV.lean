@@ -72,11 +72,11 @@ No primary-source internal theorem/section locators or `register_result` entries
   `Cslib.Crypto.RLWE.BGV.Circuit.evalPlain`, `Cslib.Crypto.RLWE.BGV.Circuit.evalCt`,
   `Cslib.Crypto.RLWE.BGV.Circuit.noiseBound`: `L`-level modulus-chain parameters, level-indexed
   circuits, evaluation, and recursive worst-case `ℓ_∞` noise bound.
-* `Cslib.Crypto.RLWE.BGV.scaleShiftCt`, `Cslib.Crypto.RLWE.BGV.scaleShiftWord`,
+* `Cslib.Crypto.RLWE.scaleShiftCt`, `Cslib.Crypto.RLWE.scaleShiftWord`,
   `Cslib.Crypto.RLWE.BGV.encryptLaw`, `Cslib.Crypto.RLWE.BGV.ciphertextLaw`,
-  `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: `t`-scaling reduction map, word-level realization,
-  fixed-secret encryption step built on `Cslib.Crypto.RLWE.BGV.encryptMod`, symmetric BGV
-  ciphertext law, and encoded ciphertext ensemble.
+  `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: `t`-scaling reduction map and word-level realization
+  (re-exported from `RankOne`), fixed-secret encryption step built on
+  `Cslib.Crypto.RLWE.BGV.encryptMod`, symmetric BGV ciphertext law, and encoded ciphertext ensemble.
 * `Cslib.Crypto.RLWE.BGV.EvalKeyPair`, `Cslib.Crypto.RLWE.BGV.withEvalKeysLaw`,
   `Cslib.Crypto.RLWE.BGV.evalKeySampleProj`, `Cslib.Crypto.RLWE.BGV.evalKeyScaleShiftWord`,
   `Cslib.Crypto.RLWE.BGV.CircularSecure`: evaluation-key pair record, joint evaluation-key and
@@ -684,44 +684,7 @@ section
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Probability
 open scoped NNReal
 
-/-! ### `t`-Scaling Bijection and Concrete Fixed-Message Confidentiality Bound -/
-
-/-- Scale an RLWE ciphertext by `t` with the ciphertext scalar action, then shift its body by
-`m_q` with the shared `shiftCt`. -/
-@[expose] def scaleShiftCt {d q : ℕ} (t : ℕ) (m_q : Negacyclic (ZMod q) d)
-    (ct : Ciphertext d q) : Ciphertext d q :=
-  shiftCt m_q ((t : ZMod q) • ct)
-
-/-- `scaleShiftCt t m_q` is a bijection on `Ciphertext d q` whenever `Nat.Coprime t q`. -/
-@[expose] def scaleShiftCtEquiv {d q : ℕ} (t : ℕ) (hcop : Nat.Coprime t q)
-    (m_q : Negacyclic (ZMod q) d) : Ciphertext d q ≃ Ciphertext d q :=
-  ((ctEquivProd d q).trans
-    ((MulAction.toPerm (ZMod.unitOfCoprime t hcop)).prodCongr
-      ((MulAction.toPerm (ZMod.unitOfCoprime t hcop)).trans (Equiv.addRight m_q)))).trans
-    (ctEquivProd d q).symm
-
-/-- Scale-and-shift on rank-1 `(1 × 1)` Module-LWE pairs. -/
-private def scaleShiftSample {d q : ℕ} (t : ℕ) (m_q : Negacyclic (ZMod q) d)
-    (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-    Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q) :=
-  (pairToCtEquiv d q).symm (scaleShiftCt t m_q (pairToCtEquiv d q p))
-
-private theorem uniform_map_smul_mat {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q) :
-    (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q))).map
-        (fun A => (t : ZMod q) • Negacyclic.ofCoeffs (A 0 0)) =
-      PMF.uniformOfFintype (Negacyclic (ZMod q) d) :=
-  PMF.uniformOfFintype_map_equiv
-    ((matPolyEquiv d q).trans (MulAction.toPerm (ZMod.unitOfCoprime t hcop)))
-
-private theorem uniform_map_scaleShiftSample {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t q)
-    (m_q : Negacyclic (ZMod q) d) :
-    (PMF.uniformOfFintype
-        (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q))).map
-        (scaleShiftSample t m_q) =
-      PMF.uniformOfFintype
-        (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :=
-  PMF.uniformOfFintype_map_equiv
-    (((pairToCtEquiv d q).trans (scaleShiftCtEquiv t hcop m_q)).trans (pairToCtEquiv d q).symm)
+/-! ### `t`-Scaling Encryption Laws and Concrete Fixed-Message Confidentiality Bound -/
 
 /-- Fixed-secret BGV encryption law: samples a uniform mask `a` and modular error
 `e ← errorLaw`, and applies the shared `Basic.encryptMod` operation. -/
@@ -851,105 +814,6 @@ section FixedMessageConfidentiality
 
 open Turing.MultiTapeTM
 
-/-- Word-level realization of `scaleShiftCt` on `ModuleLWE.encodeSample (A, b)`. -/
-def scaleShiftWord (q t : ℕ) (mCoeffs : List ℕ) (word : List Bool) : List Bool :=
-  let p := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode word
-  let rows := (Decoder.list (Decoder.list Decoder.nat)).decode p.1
-  let scaledRows := rows.map fun row => row.map fun x => (t * x) % q
-  let shiftedB := (List.range p.2.length).map fun idx =>
-    (t * p.2.getD idx 0 + mCoeffs.getD idx 0) % q
-  encProd encBits (encList encNat) (encList (encList encNat) scaledRows, shiftedB)
-
-private theorem scaleShiftWord_encodeSample {d q t : ℕ} [NeZero q]
-    (m : Negacyclic (ZMod t) d)
-    (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-    scaleShiftWord q t (coeffResidues (castPoly (q := q) (centerLiftPoly m)))
-        (ModuleLWE.encodeSample p) =
-      ModuleLWE.encodeSample (scaleShiftSample t (castPoly (centerLiftPoly m)) p) := by
-  rcases p with ⟨A, b⟩
-  let m_q : Negacyclic (ZMod q) d := castPoly (centerLiftPoly m)
-  unfold scaleShiftWord ModuleLWE.encodeSample
-  rw [Decoder.decode_enc]
-  dsimp only
-  rw [ModuleSIS.encodeMatrix, SIS.encodeMatrix, Decoder.decode_enc]
-  refine congrArg (encProd encBits (encList encNat)) (Prod.ext ?_ ?_)
-  · rw [ModuleSIS.encodeMatrix, SIS.encodeMatrix]
-    refine congrArg (encList (encList encNat)) (List.ext_getElem (by simp) fun i hi _ => ?_)
-    have hi' : i < 1 * d := by simpa using hi
-    simp only [List.getElem_map, List.getElem_ofFn]
-    refine List.ext_getElem (by simp) fun j hj _ => ?_
-    have hj' : j < 1 * d := by simpa using hj
-    simp only [List.getElem_map, List.getElem_ofFn]
-    have hA : expandModuleMatrix (scaleShiftSample t m_q (A, b)).1 ⟨i, hi'⟩ ⟨j, hj'⟩ =
-        (t : ZMod q) * expandModuleMatrix A ⟨i, hi'⟩ ⟨j, hj'⟩ := by
-      simp only [expandModuleMatrix, Matrix.of_apply, scaleShiftSample, scaleShiftCt,
-        pairToCtEquiv]
-      rw [Fin.eq_zero (finProdFinEquiv.symm ⟨i, hi'⟩).1,
-        Fin.eq_zero (finProdFinEquiv.symm ⟨j, hj'⟩).1]
-      exact congrFun (congrFun (rotMatrix_smul (t : ZMod q) (A 0 0)) _) _
-    rw [hA]
-    simpa only [ZMod.val_natCast] using congrArg ZMod.val
-      (show ((t * (expandModuleMatrix A ⟨i, hi'⟩ ⟨j, hj'⟩).val : ℕ) : ZMod q) =
-          (t : ZMod q) * expandModuleMatrix A ⟨i, hi'⟩ ⟨j, hj'⟩ by simp [Nat.cast_mul])
-  · refine List.ext_getElem (by simp) fun c hc _ => ?_
-    have hc' : c < 1 * d := by simpa using hc
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, coeffResidues,
-      List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hc', Option.getD_some]
-    have hb : flattenPolyVec (scaleShiftSample t m_q (A, b)).2 ⟨c, hc'⟩ =
-        (t : ZMod q) * flattenPolyVec b ⟨c, hc'⟩ +
-          flattenPolyVec (fun _ : Fin 1 => m_q.coeffs) ⟨c, hc'⟩ := by
-      simp only [flattenPolyVec, Function.comp_apply, Function.uncurry, scaleShiftSample,
-        scaleShiftCt, pairToCtEquiv]
-      rw [Fin.eq_zero (finProdFinEquiv.symm ⟨c, hc'⟩).1]
-      rfl
-    rw [hb]
-    simpa only [ZMod.val_natCast] using congrArg ZMod.val
-      (show ((t * (flattenPolyVec b ⟨c, hc'⟩).val +
-          (flattenPolyVec (fun _ : Fin 1 => m_q.coeffs) ⟨c, hc'⟩).val : ℕ) : ZMod q) =
-          (t : ZMod q) * flattenPolyVec b ⟨c, hc'⟩ +
-            flattenPolyVec (fun _ : Fin 1 => m_q.coeffs) ⟨c, hc'⟩ by
-        simp [Nat.cast_add, Nat.cast_mul])
-
-/-- `scaleShiftWord` is computable in polynomial time in `(κ, word)`. -/
-theorem computableInPolyTime_scaleShiftWord
-    {q t : ℕ → ℕ} {mCoeffs : ℕ → List ℕ}
-    (hq : ComputableInPolyTime q encUnary encNat)
-    (ht : ComputableInPolyTime t encUnary encNat)
-    (hm : ComputableInPolyTime mCoeffs encUnary (encList encNat)) :
-    ComputableInPolyTime
-      (fun p : ℕ × List Bool => scaleShiftWord (q p.1) (t p.1) (mCoeffs p.1) p.2)
-      (encProd encUnary encBits) encBits := by
-  have hdec1 := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).computableInPolyTime
-  have hdecRows := (Decoder.list (Decoder.list Decoder.nat)).computableInPolyTime
-  have hrows : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        (Decoder.list (Decoder.list Decoder.nat)).decode
-          ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).1)
-      (encProd encUnary encBits) (encList (encList encNat)) := by
-    polytime
-  have hbList : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2)
-      (encProd encUnary encBits) (encList encNat) := by
-    polytime
-  have hscaledRows : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        ((Decoder.list (Decoder.list Decoder.nat)).decode
-          ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).1).map
-          fun row => row.map fun x => (t p.1 * x) % q p.1)
-      (encProd encUnary encBits) (encList (encList encNat)) := by
-    polytime
-  have hshiftedB : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        (List.range
-          ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2.length).map
-          fun idx =>
-            (t p.1 * ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2.getD
-              idx 0 + (mCoeffs p.1).getD idx 0) % q p.1)
-      (encProd encUnary encBits) (encList encNat) := by
-    polytime
-  exact ((hscaledRows.of_enc_eq fun _ => rfl).prod hshiftedB).of_enc_eq fun _ => rfl
-
 /-- Encoded BGV ciphertext ensemble encrypting plaintext family `m κ` at security parameter `κ`. -/
 @[expose] noncomputable def encodedEnsemble (d q t : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Negacyclic (ZMod (q κ)) (d κ)))
@@ -961,7 +825,8 @@ private theorem scaleShiftWord_comp_encodeSample {d q t : ℕ} [NeZero q]
     (scaleShiftWord q t (coeffResidues (castPoly (q := q) (centerLiftPoly m))) ∘
         ModuleLWE.encodeSample) =
       (encodeCiphertext ∘ fun p => scaleShiftCt t (castPoly (centerLiftPoly m))
-        (pairToCtEquiv d q p)) := funext (scaleShiftWord_encodeSample m)
+        (pairToCtEquiv d q p)) :=
+  funext (scaleShiftWord_encodeSample (castPoly (centerLiftPoly m)))
 
 /-- Pushing forward rank-1 `ModuleLWE.realEnsemble` through `scaleShiftWord` yields BGV
 `encodedEnsemble`. -/
@@ -990,7 +855,7 @@ theorem uniformEnsemble_map_scaleShiftWord (d q t : ℕ → ℕ) [∀ κ, NeZero
   rw [ModuleLWE.uniformEnsemble, PMF.map_comp,
     show (scaleShiftWord (q κ) (t κ) (coeffResidues mq) ∘ ModuleLWE.encodeSample) =
       (ModuleLWE.encodeSample ∘ scaleShiftSample (t κ) mq) from
-      funext fun p => scaleShiftWord_encodeSample (m κ) p,
+      funext (scaleShiftWord_encodeSample mq),
     ← PMF.map_comp, uniform_map_scaleShiftSample hcop mq]
 
 /-- Asymptotic single-ciphertext fixed-message confidentiality of BGV from rank-1

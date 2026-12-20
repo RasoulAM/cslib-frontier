@@ -26,8 +26,9 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
 
 ## Main definitions
 
-* `Cslib.Crypto.polyResidues`, `Cslib.Crypto.polyVecResidues`: residue lists of a polynomial and of
-  a vector of polynomials, and `Cslib.Crypto.encPolyVecResidues`, the words of the latter.
+* `Cslib.Crypto.polyResidues`, `Cslib.Crypto.decodePolyResidues`, `Cslib.Crypto.polyVecResidues`:
+  residue lists of a polynomial, total decoding back to `Negacyclic (ZMod q) d`, residue lists of a
+  vector of polynomials, and `Cslib.Crypto.encPolyVecResidues`, the words of the latter.
 * `Cslib.Crypto.addResidues`, `Cslib.Crypto.subResidues`, `Cslib.Crypto.negacyclicInnerResidues`,
   `Cslib.Crypto.valMinAbsResidue`: coefficientwise addition, subtraction, inner product
   `∑ⱼ aⱼ · rⱼ`, and centered representative on residue lists.
@@ -86,6 +87,17 @@ theorem polyResidues_injective {n m : ℕ} [NeZero m] :
   intro f g h
   funext i
   exact ZMod.val_injective m (congrFun (List.ofFn_inj.mp h) i)
+
+/-- Total reading of a residue list as a polynomial in `Negacyclic (ZMod q) d`, reducing each entry
+modulo `q` and padding missing entries with `0`. -/
+@[expose] def decodePolyResidues (d q : ℕ) (l : List ℕ) : Negacyclic (ZMod q) d :=
+  Negacyclic.ofCoeffs fun i => (l.getD i.val 0 : ZMod q)
+
+/-- Reading back the canonical residues of `v` recovers `Negacyclic.ofCoeffs v` when `q ≠ 0`. -/
+theorem decodePolyResidues_polyResidues {d q : ℕ} [NeZero q] (v : Fin d → ZMod q) :
+    decodePolyResidues d q (polyResidues v) = Negacyclic.ofCoeffs v := by
+  ext i
+  simp [decodePolyResidues, polyResidues, List.getD_eq_getElem?_getD]
 
 /-- The residue lists of the polynomials of a vector, in order. -/
 @[expose] def polyVecResidues {k n m : ℕ} (v : Fin k → Fin n → ZMod m) : List (List ℕ) :=
