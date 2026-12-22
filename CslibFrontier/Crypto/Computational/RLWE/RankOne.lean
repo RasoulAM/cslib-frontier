@@ -12,10 +12,6 @@ public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
-import CslibFrontier.Tactic.PolyTime
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Rank-One Module-LWE Samples as RLWE Ciphertexts
@@ -191,8 +187,9 @@ theorem uniform_map_shiftCt {d q : ℕ} [NeZero q] (m_q : Negacyclic (ZMod q) d)
         (Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q))).map
         (fun p => shiftCt m_q (pairToCtEquiv d q p)) =
       uniformCiphertext d q := by
-  unfold uniformCiphertext
-  relabel_uniform ((pairToCtEquiv d q).trans ((shiftCtEquiv m_q).trans (ctEquivProd d q)))
+  rw [uniformCiphertext, ← PMF.uniformOfFintype_map_equiv
+    ((pairToCtEquiv d q).trans ((shiftCtEquiv m_q).trans (ctEquivProd d q))), PMF.map_comp]
+  rfl
 
 /-- Canonical residue list of the coefficients of `p` in rank-1 `flattenPolyVec` order. -/
 @[expose] def coeffResidues {d q : ℕ} (p : Negacyclic (ZMod q) d) : List ℕ :=
@@ -236,20 +233,18 @@ theorem computableInPolyTime_shiftWord_on {α : Type} {enc : α ↪ List Bool}
     (hm : ComputableInPolyTime mCoeffs enc (encList encNat))
     (hw : ComputableInPolyTime word enc encBits) :
     ComputableInPolyTime (fun x => shiftWord (q x) (mCoeffs x) (word x)) enc encBits := by
-  unfold shiftWord
-  have hdec : ComputableInPolyTime
-      (fun x => (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode (word x))
-      enc (encProd encBits (encList encNat)) := by polytime
-  have hshiftedB : ComputableInPolyTime
-      (fun x =>
-        (List.range
-            ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode (word x)).2.length).map
-          fun idx =>
-            (((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode (word x)).2.getD idx 0
-              + (mCoeffs x).getD idx 0) % q x)
-      enc (encList encNat) :=
-    ComputableInPolyTime.mapWithInput (by polytime) (by polytime)
-  polytime
+  have hdec := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).computableInPolyTime.comp hw
+  have hfst := ComputableInPolyTime.fst enc encUnary
+  have hidx := ComputableInPolyTime.snd enc encUnary
+  have hstep := ComputableInPolyTime.binary_mod'
+    (ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.listGetDWithInput (hdec.snd'.comp hfst) hidx 0)
+      (ComputableInPolyTime.listGetDWithInput (hm.comp hfst) hidx 0))
+    (hq.comp hfst)
+  have hshiftedB := ComputableInPolyTime.mapWith hstep (ComputableInPolyTime.id' (encIn := enc))
+    (ComputableInPolyTime.range.comp (ComputableInPolyTime.length_list' hdec.snd'))
+  have h := (hdec.fst'.prod hshiftedB).encoding_comp
+  exact h.of_enc_eq fun _ => congrArg (encProd encBits (encList encNat)) rfl
 
 /-- `shiftWord` preserves the encoded uniform rank-1 `(1 × 1)` Module-LWE ensemble. -/
 theorem uniformEnsemble_map_shiftWord (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
@@ -269,7 +264,10 @@ theorem computableInPolyTime_shiftWord {q : ℕ → ℕ} {mCoeffs : ℕ → List
     ComputableInPolyTime
       (fun p : ℕ × List Bool => shiftWord (q p.1) (mCoeffs p.1) p.2)
       (encProd encUnary encBits) encBits :=
-  by refine computableInPolyTime_shiftWord_on ?_ ?_ ?_ <;> polytime
+  computableInPolyTime_shiftWord_on
+    (hq.comp (ComputableInPolyTime.fst encUnary encBits))
+    (hm.comp (ComputableInPolyTime.fst encUnary encBits))
+    (ComputableInPolyTime.snd encUnary encBits)
 
 /-! ### Scale-and-Shift of Module-LWE Samples -/
 
@@ -389,12 +387,15 @@ theorem uniformEnsemble_map_scaleShiftWord_nil (m k d q t : ℕ → ℕ) [∀ κ
     (ModuleLWE.uniformEnsemble m k d q κ).map (scaleShiftWord (q κ) (t κ) []) =
       ModuleLWE.uniformEnsemble m k d q κ := by
   let u := ZMod.unitOfCoprime (t κ) hcop
+  let e : Equiv.Perm
+      (Matrix (Fin (m κ)) (Fin (k κ)) (Fin (d κ) → ZMod (q κ)) ×
+        (Fin (m κ) → Fin (d κ) → ZMod (q κ))) :=
+    (MulAction.toPerm u).prodCongr (MulAction.toPerm u)
   unfold ModuleLWE.uniformEnsemble
-  rw [PMF.map_comp]
-  relabel_uniform
-    ((MulAction.toPerm u : Equiv.Perm (Matrix (Fin (m κ)) (Fin (k κ)) _)).prodCongr
-      (MulAction.toPerm u : Equiv.Perm (Fin (m κ) → _)))
-  exact scaleShiftWord_nil_encodeSample _
+  rw [PMF.map_comp,
+    show (scaleShiftWord (q κ) (t κ) [] ∘ ModuleLWE.encodeSample) =
+      (ModuleLWE.encodeSample ∘ e) from funext fun p => scaleShiftWord_nil_encodeSample p,
+    ← PMF.map_comp, PMF.uniformOfFintype_map_equiv e]
 
 /-- `scaleShiftWord` is computable in polynomial time in `(κ, word)`. -/
 theorem computableInPolyTime_scaleShiftWord
@@ -405,36 +406,37 @@ theorem computableInPolyTime_scaleShiftWord
     ComputableInPolyTime
       (fun p : ℕ × List Bool => scaleShiftWord (q p.1) (t p.1) (mCoeffs p.1) p.2)
       (encProd encUnary encBits) encBits := by
-  have hdec1 := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).computableInPolyTime
-  have hdecRows := (Decoder.list (Decoder.list Decoder.nat)).computableInPolyTime
-  have hrows : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        (Decoder.list (Decoder.list Decoder.nat)).decode
-          ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).1)
-      (encProd encUnary encBits) (encList (encList encNat)) := by
-    polytime
-  have hbList : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2)
-      (encProd encUnary encBits) (encList encNat) := by
-    polytime
-  have hscaledRows : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        ((Decoder.list (Decoder.list Decoder.nat)).decode
-          ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).1).map
-          fun row => row.map fun x => (t p.1 * x) % q p.1)
-      (encProd encUnary encBits) (encList (encList encNat)) := by
-    polytime
-  have hshiftedB : ComputableInPolyTime
-      (fun p : ℕ × List Bool =>
-        (List.range
-          ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2.length).map
-          fun idx =>
-            (t p.1 * ((Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).decode p.2).2.getD
-              idx 0 + (mCoeffs p.1).getD idx 0) % q p.1)
-      (encProd encUnary encBits) (encList encNat) := by
-    polytime
-  exact ((hscaledRows.of_enc_eq fun _ => rfl).prod hshiftedB).of_enc_eq fun _ => rfl
+  let E := encProd encUnary encBits
+  have hdec1 := (Decoder.pair Decoder.bits (Decoder.list Decoder.nat)).computableInPolyTime.comp
+    (ComputableInPolyTime.snd encUnary encBits)
+  have hrows := (Decoder.list (Decoder.list Decoder.nat)).computableInPolyTime.comp hdec1.fst'
+  have hfstE := ComputableInPolyTime.fst E encUnary
+  have hκ := (ComputableInPolyTime.fst encUnary encBits).comp hfstE
+  have hidx := ComputableInPolyTime.snd E encUnary
+  have htq := (ht.comp (ComputableInPolyTime.fst encUnary encBits)).prod
+    (hq.comp (ComputableInPolyTime.fst encUnary encBits))
+  have hmulMod := ComputableInPolyTime.binary_mod'
+    (ComputableInPolyTime.binary_mul.comp
+      (((ComputableInPolyTime.fst encNat encNat).comp
+          (ComputableInPolyTime.fst (encProd encNat encNat) encNat)).prod
+        (ComputableInPolyTime.snd (encProd encNat encNat) encNat)))
+    ((ComputableInPolyTime.snd encNat encNat).comp
+      (ComputableInPolyTime.fst (encProd encNat encNat) encNat))
+  have hscaleRow := ComputableInPolyTime.mapWith hmulMod
+    (ComputableInPolyTime.fst (encProd encNat encNat) (encList encNat))
+    (ComputableInPolyTime.snd (encProd encNat encNat) (encList encNat))
+  have hscaledRows := ComputableInPolyTime.mapWith hscaleRow htq hrows
+  have hstepB := ComputableInPolyTime.binary_mod'
+    (ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.binary_mul.comp
+        ((ht.comp hκ).prod
+          (ComputableInPolyTime.listGetDWithInput (hdec1.snd'.comp hfstE) hidx 0)))
+      (ComputableInPolyTime.listGetDWithInput (hm.comp hκ) hidx 0))
+    (hq.comp hκ)
+  have hshiftedB := ComputableInPolyTime.mapWith hstepB (ComputableInPolyTime.id' (encIn := E))
+    (ComputableInPolyTime.range.comp (ComputableInPolyTime.length_list' hdec1.snd'))
+  have h := (hscaledRows.encoding_comp.prod hshiftedB).encoding_comp
+  exact h.of_enc_eq fun _ => congrArg (encProd encBits (encList encNat)) rfl
 
 /-- Distribution of a rank-one RLWE ciphertext `⟨a, a * s + e + m_q⟩` with embedded modular
 plaintext `m_q : Negacyclic (ZMod q) d`. -/
@@ -454,7 +456,7 @@ theorem shiftCtLaw_eq_moduleLWE_map {d q : ℕ} [NeZero q]
       (ModuleLWE.sampleLaw secretLaw errorLaw).map
         (fun p => shiftCt m_q (pairToCtEquiv d q p)) := by
   unfold shiftCtLaw ModuleLWE.sampleLaw
-  simp only [pmf_norm]
+  simp only [Bind.bind, Pure.pure, PMF.bind_map, PMF.map_bind, PMF.pure_map, Function.comp_def]
   refine congrArg (PMF.bind _) (funext fun s => ?_)
   rw [← uniform_map_ofCoeffs_mat, PMF.bind_map]
   dsimp only [Function.comp_def]
@@ -483,24 +485,20 @@ theorem shiftCt_oneTime_advantage_le {d q : ℕ} [NeZero q]
         ModuleLWE.realGame secretLaw errorLaw (fun A b =>
           D (shiftCt m_q (pairToCtEquiv d q (A, b)))) := by
     rw [shiftCtLaw_eq_moduleLWE_map]
-    simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw]
-    pmf_swap
-  have hhop (m_q : Negacyclic (ZMod q) d) :
-      Game.advantage
-          (ModuleLWE.realGame secretLaw errorLaw (fun A b =>
-            D (shiftCt m_q (pairToCtEquiv d q (A, b)))))
-          ((uniformCiphertext d q).bind fun ct => ProbComp.eval (D ct)) ≤
-        ModuleLWE.advantage secretLaw errorLaw (fun A b =>
-          D (shiftCt m_q (pairToCtEquiv d q (A, b)))) := by
-    have hrand : (uniformCiphertext d q).bind (fun ct => ProbComp.eval (D ct)) =
+    simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw,
+      Bind.bind, Pure.pure, PMF.bind_map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+    exact congrArg secretLaw.bind (funext fun s => PMF.bind_comm _ _ _)
+  have hrand (m_q : Negacyclic (ZMod q) d) :
+      (uniformCiphertext d q).bind (fun ct => ProbComp.eval (D ct)) =
         ModuleLWE.randomGame (fun A b =>
           D (shiftCt m_q (pairToCtEquiv d q (A, b)))) := by
-      rw [← uniform_map_shiftCt m_q, PMF.bind_map, ModuleLWE.randomGame_eq]
-      rfl
-    rw [hrand]
-    exact le_rfl
+    rw [← uniform_map_shiftCt m_q, PMF.bind_map, ModuleLWE.randomGame_eq]
+    rfl
   rw [hgame m₀, hgame m₁]
-  game_trans using [hhop m₀, hhop m₁]
+  refine (Game.advantage_triangle _
+    ((uniformCiphertext d q).bind fun ct => ProbComp.eval (D ct)) _).trans (add_le_add ?_ ?_)
+  · rw [hrand m₀]; rfl
+  · rw [Game.advantage_comm, hrand m₁]; rfl
 
 /-- Rank-one `DecisionModuleLWEWith` makes body-shifted encoded samples pseudorandom: for any
 polynomial-time residue family of shifts `m_q κ`, the encoded ensemble of
@@ -532,12 +530,9 @@ theorem shiftCt_indistinguishable_uniform_of_moduleLWEWith (d q : ℕ → ℕ) [
         (ModuleLWE.encodeSample ∘ shiftSample (m_q κ)) from
         funext fun p => shiftWord_encodeSample (m_q κ) p,
       ← PMF.map_comp, uniform_map_shiftSample (m_q κ)]
-  have hmap := hlwe.encoded.map (f := fun κ => shiftWord (q κ) (coeffResidues (m_q κ)))
-    (computableInPolyTime_shiftWord hq hm)
-  rwa [show (fun κ => (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) d q secret error κ).map
-      (shiftWord (q κ) (coeffResidues (m_q κ)))) = _ from funext hreal,
-    show (fun κ => (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ).map
-      (shiftWord (q κ) (coeffResidues (m_q κ)))) = _ from funext hunif] at hmap
+  have hsw := computableInPolyTime_shiftWord hq hm
+  have hmap := hlwe.encoded.map (f := fun κ => shiftWord (q κ) (coeffResidues (m_q κ))) hsw
+  rwa [funext hreal, funext hunif] at hmap
 
 /-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability for two
 polynomial-time computable modular plaintext families `m₀, m₁` from rank-one

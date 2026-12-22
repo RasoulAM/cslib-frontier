@@ -1,0 +1,167 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: local-only (test driver)
+
+import CslibFrontier.Init
+import CslibFrontier.Computability.Languages.Code.RegularFinite
+import CslibFrontier.Computability.Languages.Code.RegularIntercode
+import CslibFrontier.Computability.Languages.Code.RegularSemaphore
+meta import CslibFrontier.Computability.Languages.Code.RegularFinite
+meta import CslibFrontier.Computability.Languages.Code.RegularIntercode
+meta import CslibFrontier.Computability.Languages.Code.RegularOutfix
+meta import CslibFrontier.Computability.Languages.Code.RegularSemaphore
+meta import CslibFrontier.Computability.Languages.Code.RegularSolid
+
+/-!
+# Executable checks for the regular-language code-property decision procedures
+
+Runs the decision procedures of `CslibFrontier.Computability.Languages.Code.RegularOutfix`,
+`RegularSemaphore`, `RegularSolid`, `RegularIntercode` and `RegularFinite`
+(Jürgensen–Konstantinidis, Table 9.1) on
+small DFAs over `Bool`: one accepting `0*1`, a right semaphore code that is neither s-infix nor
+solid; one accepting `{1}`, which is solid and uniform but not a semaphore code; one accepting
+`10*`, a left semaphore code that is not p-infix; one accepting `{0, 01, 10}`, which is neither
+overlap-free nor a `4`-ps-code; one accepting `{01, 10}`, which is infix-free but not comma-free
+and not an intercode of any index (`(01)ⁿ⁺¹ = 0 (10)ⁿ 1`); and one accepting `{0, 1101011}`, an
+intercode of index `2` that is not comma-free; and one accepting `{01, 0010}`, an outfix code
+that is not a `p₂`-, `s₂`-, `i₂`- or `o₂`-code (`0010 = 0·0·1·0`). The `n`-code procedure for
+finite languages runs on `{0, 01, 10}`, a `2`-code that is not a `3`-code (`0·10 = 01·0`).
+-/
+
+set_option linter.privateModule false
+set_option linter.hashCommand false
+
+namespace CslibFrontierTests.RegularCodeProperties
+
+open Cslib.Language
+
+/-- A DFA for `0*1`: state `0` reads zeros, `1` accepts, `2` is a sink. -/
+def zeroStarOne : DFA Bool (Fin 3) :=
+  ⟨fun q b => if q = 0 then (if b then 1 else 0) else 2, 0, {1}⟩
+
+instance : DecidablePred (· ∈ zeroStarOne.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1))
+
+/-- A DFA for the singleton `{1}`. -/
+def single : DFA Bool (Fin 3) :=
+  ⟨fun q b => if q = 0 ∧ b then 1 else 2, 0, {1}⟩
+
+instance : DecidablePred (· ∈ single.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1))
+
+#guard decide (IsRightSemaphore zeroStarOne.accepts)
+#guard !decide (IsLeftSemaphore zeroStarOne.accepts)
+#guard decide (IsPInfix zeroStarOne.accepts)
+#guard !decide (IsSInfix zeroStarOne.accepts)
+#guard !decide (IsCommaFree zeroStarOne.accepts)
+#guard !decide (IsSolid zeroStarOne.accepts)
+#guard decide (IsOverlapFree zeroStarOne.accepts)
+#guard !(decidableExistsForallLengthEqAccepts zeroStarOne).decide
+#guard decide (IsNPSCode 4 zeroStarOne.accepts)
+
+#guard !decide (IsRightSemaphore single.accepts)
+#guard !decide (IsLeftSemaphore single.accepts)
+#guard decide (IsPInfix single.accepts)
+#guard decide (IsSInfix single.accepts)
+#guard decide (IsCommaFree single.accepts)
+#guard decide (IsSolid single.accepts)
+#guard (decidableExistsForallLengthEqAccepts single).decide
+
+/-- A DFA for `10*`: state `0` reads the leading one, `1` accepts and reads zeros, `2` is a
+sink. -/
+def oneZeroStar : DFA Bool (Fin 3) :=
+  ⟨fun q b => if q = 0 then (if b then 1 else 2) else if q = 1 ∧ !b then 1 else 2, 0, {1}⟩
+
+instance : DecidablePred (· ∈ oneZeroStar.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1))
+
+/-- A DFA over the words of length at most two: state `1` is `0`, `2` is `1`, `3` is `01`,
+`4` is `10` and `5` is a sink. -/
+def upToTwo (acc : Set (Fin 6)) : DFA Bool (Fin 6) :=
+  ⟨fun q b => match q.val, b with
+    | 0, false => 1 | 0, true => 2 | 1, true => 3 | 2, false => 4 | _, _ => 5, 0, acc⟩
+
+/-- A DFA for `{0, 01, 10}`. -/
+def zeroOneTen : DFA Bool (Fin 6) := upToTwo {1, 3, 4}
+
+instance : DecidablePred (· ∈ zeroOneTen.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1 ∨ q = 3 ∨ q = 4))
+
+/-- A DFA for `{01, 10}`. -/
+def oneTen : DFA Bool (Fin 6) := upToTwo {3, 4}
+
+instance : DecidablePred (· ∈ oneTen.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 3 ∨ q = 4))
+
+#guard decide (IsLeftSemaphore oneZeroStar.accepts)
+#guard !decide (IsPInfix oneZeroStar.accepts)
+
+#guard !decide (IsOverlapFree zeroOneTen.accepts)
+#guard !decide (IsNPSCode 4 zeroOneTen.accepts)
+#guard !decide (IsPInfix zeroOneTen.accepts)
+
+#guard decide (IsInfixFree oneTen.accepts)
+#guard !decide (IsCommaFree oneTen.accepts)
+#guard !decide (IsIntercode 1 oneTen.accepts)
+#guard !decide (IsIntercode 2 oneTen.accepts)
+#guard !decide (IsIntercode 3 oneTen.accepts)
+
+#guard decide (IsIntercode 0 single.accepts)
+#guard decide (IsIntercode 2 single.accepts)
+#guard !decide (IsIntercode 0 zeroStarOne.accepts)
+
+/-- A DFA for `{0, 1101011}`: state `1` is `0`, states `2`–`8` read `1101011` (state `8`
+accepts), and `9` is a sink. -/
+def zeroOrWord : DFA Bool (Fin 10) :=
+  ⟨fun q b => match q.val, b with
+    | 0, false => 1 | 0, true => 2 | 2, true => 3 | 3, false => 4 | 4, true => 5
+    | 5, false => 6 | 6, true => 7 | 7, true => 8 | _, _ => 9, 0, {1, 8}⟩
+
+instance : DecidablePred (· ∈ zeroOrWord.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1 ∨ q = 8))
+
+#guard !decide (IsCommaFree zeroOrWord.accepts)
+#guard !decide (IsIntercode 1 zeroOrWord.accepts)
+#guard decide (IsIntercode 2 zeroOrWord.accepts)
+#guard decide (IsIntercode 3 zeroOrWord.accepts)
+
+#guard decide (IsHypercode single.accepts)
+#guard decide (IsHypercode oneTen.accepts)
+#guard !decide (IsHypercode zeroOneTen.accepts)
+#guard !decide (IsHypercode zeroStarOne.accepts)
+
+/-- A DFA for `{01, 0010}`: states `1`–`5` are `0`, `01`, `00`, `001`, `0010`, and `6` is a
+sink. -/
+def zeroOneOrWord : DFA Bool (Fin 7) :=
+  ⟨fun q b => match q.val, b with
+    | 0, false => 1 | 1, true => 2 | 1, false => 3 | 3, true => 4 | 4, false => 5
+    | _, _ => 6, 0, {2, 5}⟩
+
+instance : DecidablePred (· ∈ zeroOneOrWord.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 2 ∨ q = 5))
+
+#guard decide (IsOutfixFree zeroOneOrWord.accepts)
+#guard !decide (IsHypercode zeroOneOrWord.accepts)
+
+#guard decide (IsAntichain (PShuffle 2) oneTen.accepts)
+#guard decide (IsAntichain (SShuffle 2) oneTen.accepts)
+#guard decide (IsAntichain (IShuffle 2) oneTen.accepts)
+#guard decide (IsAntichain (OShuffle 2) oneTen.accepts)
+#guard !decide (IsAntichain (PShuffle 2) zeroOneOrWord.accepts)
+#guard !decide (IsAntichain (SShuffle 2) zeroOneOrWord.accepts)
+#guard !decide (IsAntichain (IShuffle 2) zeroOneOrWord.accepts)
+#guard !decide (IsAntichain (OShuffle 2) zeroOneOrWord.accepts)
+#guard !decide (IsAntichain (PShuffle 2) zeroStarOne.accepts)
+#guard !decide (IsAntichain (OShuffle 3) zeroStarOne.accepts)
+
+#guard decide (IsNCode 2 (({[false], [false, true], [true, false]} : Finset (List Bool)) :
+  Set (List Bool)))
+#guard !decide (IsNCode 3 (({[false], [false, true], [true, false]} : Finset (List Bool)) :
+  Set (List Bool)))
+
+end CslibFrontierTests.RegularCodeProperties

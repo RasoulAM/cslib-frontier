@@ -11,8 +11,11 @@ import CslibFrontier.Crypto.Protocols.UC.GlobalSetup.Local
 import CslibFrontier.Crypto.Protocols.UC.Quantum.GlobalSetup.Classical
 import CslibFrontier.Crypto.Protocols.UC.Quantum.GlobalSetup.Local
 import CslibFrontier.Crypto.Protocols.UC.Quantum.ComputationalDummyCertificate
+import CslibFrontier.Crypto.Protocols.UC.Quantum.Composition.GlobalQPT.Replacement
 import CslibFrontier.Crypto.Protocols.UC.Quantum.GlobalSetup.AbsorbQPT
 import CslibFrontier.Crypto.Protocols.UC.Quantum.GlobalSetup.AttachQPT
+import CslibFrontier.Crypto.Protocols.UC.Quantum.GlobalSetup.DummyQPT
+import CslibFrontier.Crypto.Protocols.UC.Quantum.GlobalSetup.DummyCertificate
 import CslibFrontier.Crypto.Protocols.UC.Quantum.ComputationalTester
 import CslibFrontier.Crypto.Protocols.UC.Quantum.ComputationalCounters
 import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.Reply
@@ -914,11 +917,33 @@ private abbrev family : Global.Family deployment boundaryBit networkBit where
       | .inl (_, b) => fun s => pure (some b, s)
       | .inr b => fun s => pure (b, s) }
 
+private theorem control_width :
+    ∃ b : Polynomial ℕ, ∀ k q r, (w.words.reply k q r).length ≤ b.eval k := by
+  obtain ⟨r, hr⟩ := (Set.finite_range (fun x => (routedBit.reply x).length)).bddAbove
+  refine ⟨Polynomial.C r, fun _ _ x => ?_⟩
+  rw [Polynomial.eval_C]
+  exact hr (Set.mem_range_self x)
+
+private theorem forwarder_replies :
+    QMachine.IsDepReplyBounded (Global.Adversary.routed forwarder)
+      (w.words.sum deployment.port.words) boundaryBit.control.words
+      (lendSum w.lend deployment.port.lend) := by
+  obtain ⟨b, hb⟩ := control_width
+  exact .of_length b hb
+
+-- Use the dummy itself as the core. Its unit state never changes. The witness
+-- compares identical executions, then dummy closure admits every adversary.
 private theorem self_emulation : Global.EmulatesOn setup profile profile family family := by
-  intro A ha
-  refine ⟨A, ha, fun _ _ hz => hz, ?_⟩
+  let D : Global.Adversary deployment (dummyBoundary w) networkBit := Global.dummyAdversary w
+  obtain ⟨cert, hzero⟩ := Global.exists_dummyCertificate (d := deployment) w
+    (.const (.net routedBit)) (ComputableInPolyTime.const 0)
+  obtain ⟨b, hb⟩ := control_width
+  refine Global.EmulatesOn.of_dummy_widths (D := D) ?_ (.const (.net partyBit)) (.const (.net _))
+    (ComputableInPolyTime.const 0) (ComputableInPolyTime.const 0) cert (fun _ => 0)
+    (PolyBounded.const 0) (fun p s => (hzero p.secParam p.corrupted s).le) b b hb hb
+  refine ⟨⟨⟨cert⟩, trivial⟩, fun _ _ hz => hz, ?_⟩
   intro C Z _ z _
-  simp only [Game.advantage_self]
+  simp only [D, Game.advantage_self]
   exact negligible_zero
 
 example (C : Corruptions 1) :
@@ -926,13 +951,6 @@ example (C : Corruptions 1) :
       profile.Tests S C (reader C) := by
   obtain ⟨S, h⟩ := self_emulation forwarder forwarder_eligible
   exact ⟨S, h, h.carry C _ (reader_tests C)⟩
-
-private theorem forwarder_replies :
-    QMachine.IsDepReplyBounded (Global.Adversary.routed forwarder)
-      (w.words.sum deployment.port.words) boundaryBit.control.words
-      (lendSum w.lend deployment.port.lend) := by
-  obtain ⟨r, hr⟩ := (Set.finite_range (fun x => (routedBit.reply x).length)).bddAbove
-  exact ⟨fun _ => r, PolyBounded.const r, fun _ _ _ _ x _ => hr (Set.mem_range_self x.1)⟩
 
 -- The absorbed tester now uses the dummy control interface.
 example (C : Corruptions 1) :
@@ -947,6 +965,20 @@ example : profile.Eligible (Global.compSim (w := w) forwarder forwarder) := by
   obtain ⟨cert⟩ := forwarder_eligible.1
   exact forwarder_eligible.attach (.const (.net _)) (ComputableInPolyTime.const 0)
     cert (fun _ => 0) (PolyBounded.const 0) (fun _ _ _ _ _ _ => le_max_right _ _) forwarder_replies
+
+-- The setup forwarder meets the child threshold at zero. The original
+-- input-dependent one-qubit tester still witnesses admission.
+example (C : Corruptions 1) :
+    ∃ S, Global.Witness setup (LiveQPT.childProfile deployment w)
+      (LiveQPT.childProfile deployment w) family family forwarder S ∧
+      (LiveQPT.childProfile deployment w).Tests S C (reader C) := by
+  obtain ⟨cert⟩ := forwarder_eligible.1
+  have he : (LiveQPT.childProfile deployment w).Eligible forwarder :=
+    ⟨⟨cert⟩, cert, fun _ => 0, PolyBounded.const 0, fun _ _ _ _ _ _ => le_max_right _ _⟩
+  refine ⟨forwarder, ⟨he, fun _ _ h => h, ?_⟩, reader_tests C⟩
+  intro _ _ _ _ _
+  simp only [Game.advantage_self]
+  exact negligible_zero
 
 end AuthenticatedBit
 end

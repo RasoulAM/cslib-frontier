@@ -3,6 +3,12 @@ compatibility patch in that directory adapt OpenAI's matrix exponent formalizati
 openai/math, revision 3344da59991ed94f9ba711217b29c1d760badfa6, under the Apache License,
 Version 2.0 (see LICENSE).
 
+The Lean compatibility patch in comparisons/HalfClique/toolchain.patch contains excerpts
+and toolchain updates from Lifting theorems in communication complexity, shmcg/lifting,
+revision 8f2c3279476e3a7c042d411281706feb150a0602.
+Copyright 2026 Sam McGuire and the contributors named in the source files.
+The upstream sources are licensed under the Apache License, Version 2.0 (see LICENSE).
+
 The finite-abelian Fourier-block definitions and cyclic DFT lemmas in
 CslibFrontier/Computability/Circuit/Linear/FourierBlock.lean are adapted from OpenAI's finite
 Fourier formalization in openai/math, revision 3344da59991ed94f9ba711217b29c1d760badfa6,
@@ -299,3 +305,11 @@ https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
 471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
 Copyright (c) 2026 Matteo Cipollina.
 Authors: Matteo Cipollina, Abdulrahman Diaa.
+
+The `3-4-1` Euler-product logarithmic series reduction and boundary `IsBigO` non-vanishing
+contradiction in
+CslibFrontier/Foundations/NumberTheory/DedekindZeta/ThreeFourOne.lean adapt patterns
+from Mathlib/NumberTheory/LSeries/Nonvanishing.lean (`norm_LSeries_product_ge_one` and
+`LFunction_ne_zero_of_not_quadratic_or_ne_one`),
+Copyright (c) 2024 Michael Stoll; authors Michael Stoll, David Loeffler, Terence Tao, under the
+Apache License 2.0 (see LICENSE).

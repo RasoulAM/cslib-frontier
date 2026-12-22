@@ -10,9 +10,12 @@ in a separate context; self-checks and coordinator summaries never count). One n
 unless expertise is missing. Never wait for human review or call agent review human. When one
 defect class appears, scan the whole PR and list every instance in one verdict.
 
-1. **`Quality pass:` (Q1–Q5).** On post-template library PRs (`scripts/check_quality_pass.py`),
-   check the author's newest `Quality pass:` block for completeness, currency at HEAD, and diff
-   consistency (pre-template/non-library PRs exempt).
+1. **`Quality pass:` (Q1–Q5) & PR descriptions.** On post-template library PRs
+   (`scripts/check_quality_pass.py`), check the initial `Quality pass:` block (or a reply comment
+   from the author) for completeness and diff consistency (pre-template/non-library PRs exempt).
+   Never require authors to repeatedly rewrite the PR description box on follow-up commits when the
+   updated code, docstrings, or reply comment already explain the changes (note stale PR prose as
+   non-blocking only).
 2. **Headlines first ([Faithful headlines](statements.md#faithful-headlines)).** Read the Lean
    statement *before* prose and open every named game, scheme, and predicate. Quote the abridged
    statement; compare name, docstring, PR title, and [results inventory](../results/README.md).
@@ -145,8 +148,10 @@ whole review. A reviewer supplying code/statements cannot approve.
 ### Verdicts, claims and holds
 
 Standalone case-sensitive lines (leading whitespace/`**` tolerated; UTC `YYYY-MM-DDTHH:MMZ`). Only
-**write-access accounts** count (`queue_pr.py` ignores non-write posts; `owner=maintainer` /
-maintainer-login holds release only from the maintainer's account).
+**write-access accounts** and repository-installed review bots allowlisted in `scripts/queue_pr.py`
+(currently `cslib-frontier-auto-reviewer[bot]`) count as independent non-author reviewers
+(`queue_pr.py` ignores other non-write/bot posts; `owner=maintainer` / maintainer-login holds
+release only from the maintainer's account, never by a bot).
 
 | Record | Format & rules |
 |---|---|
@@ -162,7 +167,9 @@ Coordinators sweep expired holds (`HOLD-RELEASED by=<id> reason=expired`), expir
 ### Approve and queue
 
 A write-access non-author approves and queues the exact head via `scripts/queue_pr.py` from trusted
-`main` (`--repo OWNER/NAME` from scratch; `--wait 30` only when no notices remain unread). Authors
+`main` (approvals from review bots allowlisted in `scripts/queue_pr.py` also count as independent
+non-author reviews; `--repo OWNER/NAME` from scratch; `--wait 30` only when no notices remain
+unread). Authors
 never queue. Approve without queueing (naming the hold) for unlanded dependencies, migrations,
 pending source/notice review, maintainer holds, or required maintainer sign-off under
 [Closing the loop](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening). Ordinary
