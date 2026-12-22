@@ -215,7 +215,7 @@ private def hintlessPackedMsgCoeffs (n w Q : ℕ) (sWord : List Bool) : List ℕ
   (List.range n).map fun k => (Q / 2 ^ w * Cslib.Matrix.binaryEntry n w sWord 0 k) % Q
 
 /-- `hintlessPackedMsgCoeffs` is the coefficient list of the scaled decoded secret. -/
-private theorem msgCoeffs_hintlessPackedMsg_decodeSecret {n w Q : ℕ} [NeZero Q]
+private theorem msgCoeffs_hintlessPackedMsg_decodeSecret {n w Q : ℕ}
     (sWord : List Bool) :
     msgCoeffs (hintlessPackedMsg Q (LWE.decodeSecret n w sWord)) =
       hintlessPackedMsgCoeffs n w Q sWord := by
