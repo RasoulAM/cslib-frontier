@@ -361,8 +361,7 @@ theorem negacyclicCRTEquiv_galoisAutomorph {m q : ℕ} [Fact q.Prime]
 private theorem neZero_two_mul_two_pow (m : ℕ) : NeZero (2 * 2 ^ m) :=
   ⟨Nat.mul_ne_zero two_ne_zero (pow_ne_zero m two_ne_zero)⟩
 
-/-- Every odd natural number is coprime to `2 * 2 ^ m`. -/
-theorem coprime_two_mul_two_pow {m k : ℕ} (hk : Odd k) : Nat.Coprime k (2 * 2 ^ m) := by
+private theorem coprime_two_mul_two_pow {m k : ℕ} (hk : Odd k) : Nat.Coprime k (2 * 2 ^ m) := by
   rw [← pow_succ']
   exact (Nat.coprime_two_right.mpr hk).pow_right (m + 1)
 

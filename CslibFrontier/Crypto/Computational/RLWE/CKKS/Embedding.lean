@@ -473,11 +473,9 @@ theorem parseval {m : ℕ} (hm : 1 ≤ m) (p : Negacyclic ℝ (2 ^ m)) :
       exact (Nat.coprime_two_right.mpr ⟨j.val, rfl⟩).pow_right (m + 1))
   have htoUnit_bij : Function.Bijective toUnit :=
     (Fintype.bijective_iff_injective_and_card _).mpr ⟨fun j₁ j₂ h => by
-      have hval := congrArg (fun u : (ZMod (2 * 2 ^ m))ˣ => (u : ZMod (2 * 2 ^ m)).val) h
-      simp only [toUnit, ZMod.coe_unitOfCoprime, ZMod.val_natCast,
-        Nat.mod_eq_of_lt (show 2 * j₁.val + 1 < 2 * 2 ^ m by omega),
-        Nat.mod_eq_of_lt (show 2 * j₂.val + 1 < 2 * 2 ^ m by omega)] at hval
-      exact Fin.ext (by omega), by
+      have hcoe := congrArg (fun u : (ZMod (2 * 2 ^ m))ˣ => (u : ZMod (2 * 2 ^ m))) h
+      simp only [toUnit, ZMod.coe_unitOfCoprime] at hcoe
+      exact fin_eq_of_two_mul_add_one_zmod hcoe, by
       rw [Fintype.card_fin, ZMod.card_units_eq_totient,
         show 2 * 2 ^ m = 2 ^ (m + 1) by rw [pow_succ'],
         Nat.totient_prime_pow_succ Nat.prime_two]; simp⟩
