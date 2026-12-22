@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Computability.ContextFreeGrammar
+import CslibFrontier.Computability.Languages.ContextFreeLanguage
 import CslibFrontier.Foundations.Computability.ContextFreeGrammar
 import Mathlib.Tactic.Linarith
 
@@ -28,8 +29,10 @@ minimum-size derivation trees, together with standard non-context-free separatio
 
 ## Main results
 
-* `ContextFreeGrammar.pumping_lemma`: the pumping lemma for a context-free grammar `g`.
-* `Language.IsContextFree.pumping_lemma`: the pumping lemma for any context-free language `L`.
+* `Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma`: the pumping lemma for a context-free grammar
+  `g`.
+* `Cslib.ForMathlib.Language.IsContextFree.pumping_lemma`: the pumping lemma for any context-free
+  language `L`.
 * `Cslib.Language.not_isContextFree_pow2`: `{a^{2^n} | n ∈ ℕ}` is not context-free.
 * `Cslib.Language.not_isContextFree_aba`: `{a^n b^n a^n | n ≥ 1}` is not context-free for
   distinct letters `a ≠ b`.
@@ -454,7 +457,7 @@ private theorem find_repeat {g : ContextFreeGrammar T} :
 every context-free grammar `g` admits a pumping length `p ≥ 1` such that every word `w ∈ g.language`
 of length at least `p` splits as `w = u ++ v ++ x ++ y ++ z` with `|v x y| ≤ p`, `v ++ y ≠ []`,
 and `u ++ v^k ++ x ++ y^k ++ z ∈ g.language` for all `k : ℕ`. -/
-theorem pumping_lemma (g : ContextFreeGrammar T) :
+theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma (g : ContextFreeGrammar T) :
     ∃ p : ℕ, 1 ≤ p ∧ ∀ w ∈ g.language, p ≤ w.length →
       ∃ u v x y z : List T,
         w = u ++ v ++ x ++ y ++ z ∧
@@ -518,10 +521,10 @@ end Pumping
 
 end ContextFreeGrammar
 
-namespace Language
+namespace Cslib.ForMathlib.Language
 
 /-- **Bar-Hillel pumping lemma for context-free languages** [BarHillelPerlesShamir1961]. -/
-theorem IsContextFree.pumping_lemma {T : Type*} {L : Language T} (hL : L.IsContextFree) :
+theorem IsContextFree.pumping_lemma {T : Type*} {L : _root_.Language T} (hL : L.IsContextFree) :
     ∃ p : ℕ, 1 ≤ p ∧ ∀ w ∈ L, p ≤ w.length →
       ∃ u v x y z : List T,
         w = u ++ v ++ x ++ y ++ z ∧
@@ -530,9 +533,9 @@ theorem IsContextFree.pumping_lemma {T : Type*} {L : Language T} (hL : L.IsConte
         ∀ k : ℕ, u ++ (List.replicate k v).flatten ++ x ++
           (List.replicate k y).flatten ++ z ∈ L := by
   obtain ⟨g, rfl⟩ := hL
-  exact g.pumping_lemma
+  exact Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma g
 
-end Language
+end Cslib.ForMathlib.Language
 
 namespace Cslib.Language
 
@@ -545,7 +548,7 @@ variable {T : Type*}
 /-- The language `{a^{2^n} | n ∈ ℕ}` is not context-free. -/
 theorem not_isContextFree_pow2 (a : T) : ¬ (pow2 a).IsContextFree := by
   intro hcf
-  obtain ⟨p, hp1, hpump⟩ := hcf.pumping_lemma
+  obtain ⟨p, hp1, hpump⟩ := Cslib.ForMathlib.Language.IsContextFree.pumping_lemma hcf
   have hlt : p < 2 ^ p := Nat.lt_two_pow_self
   have hmem : List.replicate (2 ^ p) a ∈ pow2 a := ⟨p, rfl⟩
   have hlen : p ≤ (List.replicate (2 ^ p) a).length := by simp; omega
@@ -576,7 +579,7 @@ theorem not_isContextFree_pow2 (a : T) : ¬ (pow2 a).IsContextFree := by
 /-- For distinct letters `a ≠ b`, `{a^n b^n a^n | n ≥ 1}` is not context-free. -/
 theorem not_isContextFree_aba {a b : T} (hab : a ≠ b) : ¬ (aba a b).IsContextFree := by
   intro hcf
-  obtain ⟨p, hp1, hpump⟩ := hcf.pumping_lemma
+  obtain ⟨p, hp1, hpump⟩ := Cslib.ForMathlib.Language.IsContextFree.pumping_lemma hcf
   let w := List.replicate p a ++ List.replicate p b ++ List.replicate p a
   have hlen : p ≤ w.length := by simp [w]
   obtain ⟨u, v, x, y, z, hw, hvxy, hvy, hk⟩ := hpump w ⟨p, hp1, rfl⟩ hlen
@@ -633,5 +636,30 @@ theorem not_isContextFree_aba {a b : T} (hab : a ≠ b) : ¬ (aba a b).IsContext
     simp only [List.append_assoc]
     rw [List.getElem_append_left (by omega)]
   exact hab (hget_u.symm.trans (hget_0'.symm.trans hget_0))
+
+/-- When the middle letter differs from both outer letters, the language
+`{aⁿbⁿcⁿ | n ≥ 1}` is not context-free. -/
+theorem not_isContextFree_anbncn {a b c : T} (hab : a ≠ b) (hbc : b ≠ c) :
+    ¬ Language.IsContextFree ({w | ∃ n, w = List.replicate (n + 1) a ++
+      List.replicate (n + 1) b ++ List.replicate (n + 1) c} : _root_.Language T) := by
+  classical
+  intro h
+  let f (x : T) : Bool := decide (x = b)
+  have hmap := IsContextFree.map f h
+  have mapped : _root_.Language.map f ({w | ∃ n, w = List.replicate (n + 1) a ++
+      List.replicate (n + 1) b ++ List.replicate (n + 1) c} : _root_.Language T) =
+      aba false true := by
+    ext w
+    change (∃ u, (∃ n, u = List.replicate (n + 1) a ++ List.replicate (n + 1) b ++
+      List.replicate (n + 1) c) ∧ u.map f = w) ↔ _
+    constructor
+    · rintro ⟨_, ⟨n, rfl⟩, rfl⟩
+      exact ⟨n + 1, by omega, by simp [f, hab, hbc.symm]⟩
+    · rintro ⟨n, hn, rfl⟩
+      obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le hn
+      refine ⟨_, ⟨m, rfl⟩, ?_⟩
+      simp [f, hab, hbc.symm, Nat.add_comm]
+  rw [mapped] at hmap
+  exact not_isContextFree_aba Bool.false_ne_true hmap
 
 end Cslib.Language

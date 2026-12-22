@@ -8,6 +8,8 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding
+meta import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ErasureDecoding
+meta import Mathlib.Algebra.Field.ZMod
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
@@ -23,6 +25,9 @@ Strict `module` client tests verifying:
   `ZMod 7`, and `ℚ`, plus symbolic witnesses over `ZMod 2` and `ℚ` (Fibonacci) exercising
   `massey_length_lower_bound`, `bmStep_len_eq`, `berlekampMasseyLFSR_generates_and_minimal`, both
   directions of `berlekampMasseyLFSR_unique_iff`, and `seqHankelMatrix_rank_eq_bmLen`;
+* fixed-width synthesis at capacity, with spare space, on overflow and at zero capacity;
+* a selection with a repeated error location and an omitted error over `ZMod 7`;
+* the coefficient order and zero padding of the length-three generator matrix over ℕ;
 * public `polyToWordF_wordToPolyF` / `wordToPolyF_polyToWordF` round-trip identities, Prange's
   cyclic `[7, 4, 3]_2` Hamming code, reciprocal `[7, 3, 4]_2` simplex dual, separable generating
   idempotent existence at `n = 7` over `ZMod 2`, and failure at `n = 2` over `ZMod 2`;
@@ -35,8 +40,11 @@ Strict `module` client tests verifying:
   and `t = 0`), `ZMod 2` (`CharP 2`), and `ℚ`, plus concrete `2`-error decoding witnesses for
   `bch_key_equation_unique_up_to_unit`, `sugiyamaKeySolve_eq_locator_evaluator`, and
   `bmForneyDecode_eq_of_weight_le` over 𝔽₈ (`CharP E 2` / `2 = 0`), `ZMod 7`, and `ℚ`;
+* direct recovery with a zero locator and an already correct erasure;
 * a `2`-error instance of `bmForneyDecode_eq_of_mem_cyclicCodeOfGen` for the length-`6` code of
-  multiples of the polynomial of `cwF7` over `ZMod 7`.
+  multiples of the polynomial of `cwF7` over `ZMod 7`;
+* executable mixed recovery at the bound, with a spare check and with only erasures;
+* recovery of `cwF7` after shortening and puncturing, with an error and an erasure.
 -/
 
 assert_not_exists Real
@@ -83,6 +91,21 @@ theorem bm_seqBin7_direct_eval :
       (berlekampMasseyLFSR seqBin7 7).conn 3 = 1 ∧
       (berlekampMasseyLFSR seqBin7 7).conn 4 = 0 := by
   decide +kernel
+
+-- The first seven symbols need exactly three stages. A spare slot stays zero.
+example :
+    boundedBerlekampMassey 3 seqBin7 7 = some ⟨3, #v[1, 0, 1, 1]⟩ ∧
+    boundedBerlekampMassey 4 seqBin7 7 = some ⟨3, #v[1, 0, 1, 1, 0]⟩ ∧
+    boundedBerlekampMassey 0 (fun _ => (0 : ZMod 2)) 4 = some ⟨0, #v[1]⟩ := by
+  refine ⟨?_, ?_, ?_⟩
+  all_goals
+    rw [boundedBerlekampMassey_eq, ite_eq_left (by decide +kernel),
+      Option.some.injEq, LFSRBuffer.mk.injEq]
+    decide +kernel
+
+example : ¬ ∃ R : LFSRConfig (ZMod 2), R.len ≤ 2 ∧ GeneratesSeqPrefix R seqBin7 7 :=
+  (boundedBerlekampMassey_eq_none_iff 2 seqBin7 7).mp
+    (by rw [boundedBerlekampMassey_eq, ite_eq_right (by decide +kernel)])
 
 theorem bm_seqFibF7_direct_eval :
     (berlekampMasseyLFSR seqFibF7 6).len = 2 ∧
@@ -224,7 +247,20 @@ theorem bm_uniqueness_dichotomy_witness :
   rw [berlekampMasseyLFSR_unique_iff seqBin7 5]
   omega
 
-/-! ### 2. Binary `[7, 4, 3]_2` cyclic Hamming code, simplex dual, and idempotents -/
+/-! ### 2. Generator rows, `[7, 4, 3]_2` Hamming code, simplex dual and idempotents -/
+
+-- Unequal coefficients check the order. The second row needs a leading zero
+-- even though truncated subtraction gives 0 at its first column.
+open Polynomial in
+private example :
+    let g : ℕ[X] := 1 + C 2 * X
+    ∃ i j : Fin (3 - g.natDegree), i.val = 0 ∧ j.val = 1 ∧
+      cyclicGeneratorMatrix 3 g i = ![1, 2, 0] ∧ cyclicGeneratorMatrix 3 g j = ![0, 1, 2] := by
+  intro g
+  have hd : g.natDegree = 1 := by simp [g]
+  refine ⟨⟨0, by omega⟩, ⟨1, by omega⟩, rfl, rfl, ?_⟩
+  constructor <;> funext k <;> fin_cases k <;>
+    simp [cyclicGeneratorMatrix, g, coeff_X, coeff_one]
 
 noncomputable def ham7GenPoly : Polynomial (ZMod 2) :=
   Polynomial.X ^ 3 + Polynomial.X + 1
@@ -272,63 +308,14 @@ theorem ham7_cyclic_dual_and_idempotents :
             dsimp only [ham7GenPoly, X]; ring
       _ = 0 := by rw [h2, zero_mul]
   have hfin : Module.finrank (ZMod 2) (cyclicCodeOfGen 7 ham7GenPoly) = 4 := by
-    rw [finrank_cyclicCodeOfGen (by decide) ham7GenPoly hmon hdvd, hdeg]
+    rw [finrank_cyclicCodeOfGen 7 ham7GenPoly hmon.ne_zero, hdeg]
   have hcyc : IsCyclicSubmodule (cyclicCodeOfGen 7 ham7GenPoly) :=
-    (isCyclicSubmodule_iff_existsUnique_monic_gen (by decide) _).mpr
-      ⟨ham7GenPoly, ⟨hmon, hdvd, rfl⟩, fun g' ⟨hg'm, hg'd, heq⟩ => by
-        have hfin' : Module.finrank (ZMod 2) (cyclicCodeOfGen 7 g') = 7 - g'.natDegree :=
-          finrank_cyclicCodeOfGen (by decide) g' hg'm hg'd
-        have hdeg_le : g'.natDegree ≤ 7 := by
-          have h1 := Polynomial.natDegree_le_of_dvd hg'd
-            (Polynomial.monic_X_pow_sub_C (1 : ZMod 2) (by decide)).ne_zero
-          have h2' : ((Polynomial.X : Polynomial (ZMod 2)) ^ 7 - 1).natDegree = 7 := by
-            simpa using Polynomial.natDegree_X_pow_sub_C (n := 7) (1 : ZMod 2)
-          rwa [h2'] at h1
-        have hdeg' : g'.natDegree = 3 := by
-          rw [← heq, hfin] at hfin'
-          omega
-        let c : Fin 7 → ZMod 2 := fun i => ham7GenPoly.coeff i.val
-        have hword : wordToPolyF c = ham7GenPoly := by
-          ext k
-          unfold wordToPolyF
-          rw [Polynomial.finsetSum_coeff]
-          by_cases hk : k < 7
-          · rw [Finset.sum_eq_single ⟨k, hk⟩]
-            · rw [Polynomial.coeff_monomial, Finsupp.single_eq_same]
-            · intro i _ hne
-              have hval : i.val ≠ k := fun h => hne (Fin.ext h)
-              rw [Polynomial.coeff_monomial, Finsupp.single_eq_of_ne hval.symm]
-            · intro hnot; exact absurd (Finset.mem_univ _) hnot
-          · rw [Polynomial.coeff_eq_zero_of_natDegree_lt (by omega : ham7GenPoly.natDegree < k)]
-            refine Finset.sum_eq_zero fun i _ => ?_
-            have hval : i.val ≠ k := fun h => hk (h ▸ i.isLt)
-            rw [Polynomial.coeff_monomial, Finsupp.single_eq_of_ne hval.symm]
-        have hc_mem : c ∈ cyclicCodeOfGen 7 g' := by
-          rw [← heq, mem_cyclicCodeOfGen_iff, hword]
-        rw [mem_cyclicCodeOfGen_iff, hword] at hc_mem
-        rcases hc_mem with ⟨q, hq⟩
-        have hq_ne : q ≠ 0 := fun h0 => by
-          rw [h0, mul_zero] at hq
-          exact hmon.ne_zero hq
-        have hq_deg : q.natDegree = 0 := by
-          have hm := Polynomial.natDegree_mul hg'm.ne_zero hq_ne
-          rw [← hq, hdeg, hdeg'] at hm
-          omega
-        have hq_lc : q.leadingCoeff = 1 := by
-          have hlc := Polynomial.leadingCoeff_mul g' q
-          rw [← hq, hmon.leadingCoeff, hg'm.leadingCoeff, one_mul] at hlc
-          exact hlc.symm
-        have hq1 : q = 1 := by
-          rw [Polynomial.eq_C_of_natDegree_eq_zero hq_deg]
-          have : q.coeff 0 = 1 := by
-            rw [← hq_deg]; exact hq_lc
-          rw [this, map_one]
-        rw [hq, hq1, mul_one]⟩
+    isCyclicSubmodule_cyclicCodeOfGen hdvd
   have hdual :
       Module.finrank (ZMod 2) (cyclicDualSubmodule (cyclicCodeOfGen 7 ham7GenPoly)) = 3 := by
-    obtain ⟨hrm, hrd, hrdeg, hreq⟩ :=
+    obtain ⟨hrm, _, hrdeg, hreq⟩ :=
       cyclicDualSubmodule_eq_reciprocal (by decide) ham7GenPoly hmon hdvd
-    rw [hreq, finrank_cyclicCodeOfGen (by decide) _ hrm hrd, hrdeg, hdeg]
+    rw [hreq, finrank_cyclicCodeOfGen 7 _ hrm.ne_zero, hrdeg, hdeg]
   have hidem7 : ∃! e : Polynomial (ZMod 2), IsCyclicGenIdempotent 7 ham7GenPoly e :=
     existsUnique_cyclicGenIdempotent_of_ne_zero (by decide) (by decide) ham7GenPoly hmon hdvd
   have hfail2 : ¬ (∀ g : Polynomial (ZMod 2), g.Monic → g ∣ (Polynomial.X ^ 2 - 1) →
@@ -537,15 +524,15 @@ theorem roos21_extension_nonvacuity_and_sharpness :
 /-! ### 4. Concrete `𝔽_8` (`CharP 2`), `ZMod 7`, and `ℚ` Sugiyama / BM–Forney decoding witnesses -/
 
 /-- Concrete `𝔽₈` (`CharP 2`) 2-error decoding witness for `bmForneyDecode` and
-`sugiyamaKeySolve`. -/
+`sugiyamaKeySolvePrefix`. -/
 public theorem gf8_char2_two_error_decode_witness :
     ∃ (E : Type) (_ : Field E) (_ : DecidableEq E) (loc cw err : Fin 7 → E),
       (2 : E) = 0 ∧
       IsAlternantBCHWord loc 1 2 cw ∧
       cyclicWordWeight err = 2 ∧
       bmForneyDecode loc 1 2 (cw + err) = cw ∧
-      sugiyamaKeySolve 2 (bchSyndromePoly loc 1 2 (cw + err)) =
-        (bchErrorLocator loc err, bchErrorEvaluator loc 1 err) := by
+      sugiyamaKeySolvePrefix 4 (bchSyndromePoly loc 1 2 (cw + err)) =
+        ⟨bchErrorLocator loc err, bchErrorEvaluator loc 1 err⟩ := by
   have hham := ham7_cyclic_dual_and_idempotents
   obtain ⟨E, _, ι, α, hroot, hα7⟩ := exists_bin_quot_root (p := ham7GenPoly)
     ⟨3, by decide, by simp [ham7GenPoly, Polynomial.coeff_X, Polynomial.coeff_one]⟩ hham.2.1
@@ -608,8 +595,8 @@ theorem zmod7_two_error_decode_witness :
     IsAlternantBCHWord locF7 1 2 cwF7 ∧
       cyclicWordWeight errF7 = 2 ∧
       bmForneyDecode locF7 1 2 (cwF7 + errF7) = cwF7 ∧
-      sugiyamaKeySolve 2 (bchSyndromePoly locF7 1 2 (cwF7 + errF7)) =
-        (bchErrorLocator locF7 errF7, bchErrorEvaluator locF7 1 errF7) ∧
+      sugiyamaKeySolvePrefix 4 (bchSyndromePoly locF7 1 2 (cwF7 + errF7)) =
+        ⟨bchErrorLocator locF7 errF7, bchErrorEvaluator locF7 1 errF7⟩ ∧
       ((Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7).coeff 0 ≠ 0 ∧
         Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7 =
           Polynomial.C ((Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7).coeff 0) *
@@ -635,14 +622,10 @@ theorem zmod7_two_error_decode_witness :
         Polynomial.C (2 : ZMod 7) * bchErrorEvaluator locF7 1 errF7 =
           Polynomial.C ((Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7).coeff 0) *
             bchErrorEvaluator locF7 1 errF7 := by
-    obtain ⟨hΛ0, hΛdeg, hΩdeg, hcop, hkey, _, _⟩ :=
-      bch_key_equation_and_forney_formula locF7 hloc_ne hloc_inj 1 2 hcw (le_of_eq hwt)
+    obtain ⟨_, hΛdeg, hΩdeg, hcop, hkey, _, _⟩ :=
+      bch_key_equation_and_forney_formula locF7 hloc_ne hloc_inj 1 4 (c := cwF7) (e := errF7)
+        (fun j hj => hcw ⟨j, hj⟩)
     have h2ne : (2 : ZMod 7) ≠ 0 := by decide
-    have hΛne : bchErrorLocator locF7 errF7 ≠ 0 := fun h0 => by
-      rw [h0, Polynomial.coeff_zero] at hΛ0
-      exact zero_ne_one hΛ0
-    have hlam_ne : Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7 ≠ 0 :=
-      mul_ne_zero (Polynomial.C_ne_zero.mpr h2ne) hΛne
     have hlam_deg : (Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7).natDegree ≤ 2 := by
       rw [Polynomial.natDegree_C_mul h2ne, hΛdeg, hwt]
     have homg_deg :
@@ -655,35 +638,37 @@ theorem zmod7_two_error_decode_witness :
         omega
     have hcop2 : IsCoprime (Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7)
         (Polynomial.C (2 : ZMod 7) * bchErrorEvaluator locF7 1 errF7) := by
-      rcases hcop with ⟨u, v, huv⟩
-      refine ⟨Polynomial.C (4 : ZMod 7) * u, Polynomial.C (4 : ZMod 7) * v, ?_⟩
-      have h8 : Polynomial.C (4 : ZMod 7) * Polynomial.C (2 : ZMod 7) = 1 := by
-        rw [← map_mul]
-        have : (4 : ZMod 7) * 2 = 1 := by decide
-        rw [this, map_one]
-      calc Polynomial.C (4 : ZMod 7) * u *
-              (Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7) +
-            Polynomial.C (4 : ZMod 7) * v *
-              (Polynomial.C (2 : ZMod 7) * bchErrorEvaluator locF7 1 errF7)
-          = (Polynomial.C (4 : ZMod 7) * Polynomial.C (2 : ZMod 7)) *
-              (u * bchErrorLocator locF7 errF7 + v * bchErrorEvaluator locF7 1 errF7) := by ring
-        _ = 1 := by rw [h8, huv, mul_one]
+      exact (isCoprime_mul_unit_left ((isUnit_iff_ne_zero.mpr h2ne).map Polynomial.C) _ _).mpr hcop
     have hkey2 : Polynomial.X ^ (2 * 2) ∣
         (Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7 *
           bchSyndromePoly locF7 1 2 (cwF7 + errF7) -
           Polynomial.C (2 : ZMod 7) * bchErrorEvaluator locF7 1 errF7) := by
-      have hfac :
-          Polynomial.C (2 : ZMod 7) * bchErrorLocator locF7 errF7 *
-              bchSyndromePoly locF7 1 2 (cwF7 + errF7) -
-            Polynomial.C (2 : ZMod 7) * bchErrorEvaluator locF7 1 errF7 =
-          Polynomial.C (2 : ZMod 7) *
-            (bchErrorLocator locF7 errF7 * bchSyndromePoly locF7 1 2 (cwF7 + errF7) -
-              bchErrorEvaluator locF7 1 errF7) := by ring
-      rw [hfac]
+      rw [mul_assoc, ← mul_sub]
       exact dvd_mul_of_dvd_right hkey _
     exact bch_key_equation_unique_up_to_unit locF7 hloc_ne hloc_inj 1 2 hcw (le_of_eq hwt) _ _
-      hlam_ne hlam_deg homg_deg hcop2 hkey2
+      hlam_deg homg_deg hcop2 hkey2
   exact ⟨hcw, hwt, hdec, hsug, huniq⟩
+
+namespace MarkedRecovery
+
+-- The first two locators are distinct. Outside them one repeats and one weight vanishes.
+private def x : Fin 4 → ZMod 7 := ![0, 1, 1, 3]
+private def v : Fin 4 → ZMod 7 := ![2, 3, 0, 1]
+private def c : Fin 4 → ZMod 7 := ![1, 6, 4, 1]
+private def w : Fin 4 → ZMod 7 := ![5, 6, 4, 1]
+
+example : recoverOn x v {0, 1} w = c := by
+  apply recoverOn_eq
+  · decide +kernel
+  · have h : ∀ i ∈ ({0, 1} : Finset (Fin 4)), ∀ j ∈ ({0, 1} : Finset (Fin 4)),
+        x i = x j → i = j := by decide +kernel
+    exact fun i hi j hj => h i hi j hj
+  · decide +kernel
+  · decide +kernel
+
+example : recoverOn x v {0, 1} w = ![1, 6, 4, 1] := by decide +kernel
+
+end MarkedRecovery
 
 def locQ6 : Fin 6 → ℚ := ![1, 2, -1, 3, -2, 4]
 def errQ6 : Fin 6 → ℚ := ![0, 5, 0, 0, -7, 0]
@@ -692,6 +677,19 @@ theorem bmForneyDecode_zmod7_direct_eval :
     (∀ i : Fin 6, bmForneyDecode locF7 1 2 (cwF7 + errF7) i = cwF7 i) ∧
       (∀ i : Fin 6, bmForneyDecode locF7 1 2 cwF7 i = cwF7 i) ∧
       (∀ i : Fin 6, bmForneyDecode locF7 1 0 cwF7 i = cwF7 i) := by
+  decide +kernel
+
+-- Position four is searched three times. Position zero still counts toward the weight.
+example :
+    let syn := fun j => ∑ i, (cwF7 + errF7) i * locF7 i ^ (1 + j)
+    (boundedBerlekampMassey 2 syn 4).map
+      (fun r => (r.len, chienSearch (fun i : Fin 5 => (locF7 (![4, 2, 4, 1, 4] i))⁻¹) r.conn)) =
+      some (2, {0, 2, 4}) := by
+  dsimp only
+  rw [boundedBerlekampMassey_chienSearch (loc := locF7) (b := 1) (c := cwF7)
+    (by decide +kernel) (by decide +kernel) ![4, 2, 4, 1, 4]
+    zmod7_two_error_decode_witness.1
+    (by decide +kernel) (fun _ _ => rfl)]
   decide +kernel
 
 /-- Direct kernel evaluation of `bmForneyDecode` over `ZMod 2`. -/
@@ -734,5 +732,46 @@ theorem zmod7_cyclic_two_error_decode_witness :
     rw [← pow_mul, ← pow_mul, Nat.mul_comm]
   exact bmForneyDecode_eq_of_mem_cyclicCodeOfGen (RingHom.id _) (Equiv.refl _) hord hroots
     ((mem_cyclicCodeOfGen_iff _ _).mpr dvd_rfl) (by decide : cyclicWordWeight errF7 ≤ 2)
+
+/-- The hypotheses of `erasureBMDecode_eq` are satisfiable with a clean erasure and an
+unknown error at once: positions `0` and `1` are erased (`0` is wrong, `1` is not), position `4`
+is an unknown error, and four checks are available. -/
+theorem zmod7_erasure_decode_witness :
+    erasureBMDecode locF7 1 4 {0, 1} (cwF7 + errF7) = cwF7 :=
+  erasureBMDecode_eq (by decide) (by decide)
+    (fun j hj => zmod7_two_error_decode_witness.1 ⟨j, hj⟩) (by decide)
+
+-- Compute with the compiled decoder. At index 1 the erased symbol is already correct.
+run_cmd do
+  let w := cwF7 + errF7
+  let c := Vector.ofFn cwF7
+  unless mixedCandidate locF7 1 4 {0, 1} w = c do
+    throwError "recovery failed at the mixed bound"
+  unless mixedCandidate locF7 1 4 {0} w = c do
+    throwError "recovery failed with one spare check"
+  unless mixedCandidate locF7 1 2 {0, 4} w = c do
+    throwError "recovery failed with only erased errors and no spare checks"
+  unless mixedCandidate locF7 1 1 {0, 4} w = Vector.ofFn w do
+    throwError "excess erasures should leave the input unchanged"
+
+open Cslib.Code Finset in
+/-- Puncture index 5 and shorten at the zero at index 3. The transmitted word is
+`[2, 4, 3, 5]`. Erase the second symbol and corrupt the third, using all four checks. -/
+example :
+    let kept := Fin.castLEEmb (by decide : 5 ≤ 6)
+    let sent := Fin.succAboveEmb (3 : Fin 5)
+    let rx : Fin 4 → ZMod 7 := ![2, 0, 5, 5]
+    erasureBMDecode locF7 1 4 ((univ.map kept)ᶜ ∪ ({1} : Finset (Fin 4)).map (sent.trans kept))
+      (extend kept (extend sent rx)) = cwF7 := by
+  intro kept sent rx
+  let x := cwF7 ∘ kept ∘ sent
+  have hr : extend sent x = cwF7 ∘ kept := by
+    funext i
+    refine Fin.succAboveCases (3 : Fin 5) ?_ (fun j => ?_) i
+    · rw [extend_of_notMem sent x (by decide +kernel)]
+      decide +kernel
+    · exact extend_emb sent x j
+  exact erasureBMDecode_eq_of_shorten (by decide +kernel) (by decide +kernel) kept sent
+    (fun j hj => zmod7_two_error_decode_witness.1 ⟨j, hj⟩) hr (by decide +kernel)
 
 end CslibFrontierTests.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding

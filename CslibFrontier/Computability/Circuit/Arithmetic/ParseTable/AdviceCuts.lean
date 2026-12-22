@@ -52,7 +52,7 @@ public section
 
 namespace Cslib.Circuits.Arithmetic.ParseTable
 
-open MvPolynomial Ideal
+open MvPolynomial Cslib.ForMathlib.MvPolynomial Ideal
 
 variable {E k R : Type*} [Field E] [Field k] [CommRing R] [Algebra k R] {m n h b : ℕ}
 
@@ -108,8 +108,8 @@ theorem exists_advice_weightedCuts [IsAlgClosed k] [Fintype (DegreeIndex m n)]
       RingHom.algebraMap_toAlgebra, RingHom.comp_apply]
   have := Algebra.FiniteType.isNoetherianRing k R
   have := (Module.finite_iff_krullDimLE_zero k _).mp
-    (Ideal.finite_quotient_of_finite_geometric_fiber f hzero)
-  have := Algebra.krullDimLE_of_trdeg_le hdim
+    (Cslib.ForMathlib.Ideal.finite_quotient_of_finite_geometric_fiber f hzero)
+  have := Cslib.ForMathlib.Algebra.krullDimLE_of_trdeg_le hdim
   obtain ⟨a, ha⟩ := exists_zero_dimensional_weightedCuts (k := E) f
     cutExponent_injective cutExponent_le (hsize ℓ hℓ w)
   exact ⟨ℓ, hℓ, w, a, ξ, ho, hw, (Module.finite_iff_krullDimLE_zero k _).mpr ha⟩

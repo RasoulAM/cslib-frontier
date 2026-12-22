@@ -24,7 +24,7 @@ set_option linter.privateModule false
 
 /-! ## Tests for the reduction of a filter specification to two-slit capacities -/
 namespace Section_FilterCapacity
-open Polynomial Complex
+open Polynomial Complex Cslib.ForMathlib.Polynomial Cslib.ForMathlib.Complex
 
 /-- The squared gain of `1 / (s + 1)` is `1 / (1 + ω ^ 2)`. -/
 private theorem gainSq_one_X_add_one (ω : ℝ) : gainSq (C 1) (X + 1) ω = 1 / (1 + ω ^ 2) := by
@@ -91,7 +91,7 @@ end Section_FilterCapacity
 
 /-! ## Tests for the base bounds on the capacity of a two-slit ring -/
 namespace Section_CondenserCapacity
-open Complex Set Real
+open Complex Set Real Cslib.ForMathlib.Complex
 
 /-- The two bounds sandwich the capacity of the two-slit ring at `κ = 4 / 5`. -/
 example :

@@ -18,32 +18,36 @@ public import Mathlib.Logic.Function.Basic
 # `filterMap` and guarded `flatMap` as a filter followed by a map
 
 `l.filterMap f` keeps the elements on which `f` is defined and maps them by `f`, read with any
-default (`List.filterMap_eq_map_filter`). This is the form that list combinators which filter and
-map separately compute. Likewise a `flatMap` whose block is guarded by `if p a then f a else []`
-filters by `p` first (`List.flatMap_ite`).
+default (`Cslib.ForMathlib.List.filterMap_eq_map_filter`). This is the form that list combinators
+which filter and map separately compute. Likewise a `flatMap` whose block is guarded by
+`if p a then f a else []` filters by `p` first (`Cslib.ForMathlib.List.flatMap_ite`).
 
 ## Main results
 
-* `List.filterMap_eq_map_filter`: `l.filterMap f` is `l.filter (f · |>.isSome)` mapped by
-  `(f · |>.getD d)`.
-* `List.flatMap_ite`: a `flatMap` with blocks guarded by `p` is a `flatMap` over `l.filter p`.
-* `List.getElem?_filterMap_of_forall_isSome`, `List.take_filterMap_of_forall_isSome`: when `f` is
-  defined on every element, `filterMap f` preserves positions, so it commutes with indexing and
-  with `take`.
-* `List.sum_map_filterMap`: summing `f` over `l.filterMap g` equals summing `a ↦ (g a).elim 0 f`
-  over `l`.
-* `List.sum_map_filterMap_le`: a sum over the values of `filterMap f` is at most a sum over the
-  list that bounds every value.
+* `Cslib.ForMathlib.List.filterMap_eq_map_filter`: `l.filterMap f` is `l.filter (f · |>.isSome)`
+  mapped by `(f · |>.getD d)`.
+* `Cslib.ForMathlib.List.flatMap_ite`: a `flatMap` with blocks guarded by `p` is a `flatMap` over
+  `l.filter p`.
+* `Cslib.ForMathlib.List.getElem?_filterMap_of_forall_isSome`,
+  `Cslib.ForMathlib.List.take_filterMap_of_forall_isSome`: when `f` is defined on every element,
+  `filterMap f` preserves positions, so it commutes with indexing and with `take`.
+* `Cslib.ForMathlib.List.sum_map_filterMap`: summing `f` over `l.filterMap g` equals summing
+  `a ↦ (g a).elim 0 f` over `l`.
+* `Cslib.ForMathlib.List.sum_map_filterMap_le`: a sum over the values of `filterMap f` is at most a
+  sum over the list that bounds every value.
 * `Cslib.ForMathlib.List.filterMap_lookup_eq_map_of_nodup`,
   `Cslib.ForMathlib.List.eq_of_filterMap_nodup`,
-  `Cslib.ForMathlib.List.perm_cons_filterMap_filter_update_none`: `Nodup` lookup recovery,
-  injectivity from `(l.filterMap f).Nodup`, and permuting a distinguished key's `filterMap` value
-  to the front.
+  `Cslib.ForMathlib.List.perm_cons_filterMap_filter_update_none`,
+  `Cslib.ForMathlib.List.length_filterMap_add_filter_isNone`: `Nodup` lookup recovery,
+  injectivity from `(l.filterMap f).Nodup`, permuting a distinguished key's `filterMap` value
+  to the front, and length partitioning between `filterMap` and `isNone` entries.
 -/
 
 public section
 
-namespace List
+namespace Cslib.ForMathlib.List
+
+open _root_.List
 
 /-- `filterMap` is a filter by definedness followed by a map, read with any default. -/
 theorem filterMap_eq_map_filter {α β : Type*} (l : List α) (f : α → Option β) (d : β) :
@@ -107,10 +111,6 @@ theorem sum_map_filterMap_le {α β : Type*} {f : α → Option β} {C : β → 
     | none => simpa [filterMap_cons, hf] using ih.trans (Nat.le_add_left _ _)
     | some b => simpa [filterMap_cons, hf] using Nat.add_le_add (h a b hf) ih
 
-end List
-
-namespace Cslib.ForMathlib.List
-
 /-- Filtering a `Nodup` key list through `l.lookup` recovers `l.map`. -/
 theorem filterMap_lookup_eq_map_of_nodup {α β γ : Type*} [DecidableEq α]
     (l : List (α × β)) (f : β → γ) (hnd : (l.map Prod.fst).Nodup) :
@@ -134,7 +134,7 @@ theorem eq_of_filterMap_nodup {α β : Type*}
     {l : List α} {f : α → Option β} (hnd : (l.filterMap f).Nodup)
     {x₁ x₂ : α} {v : β} (h₁ : x₁ ∈ l) (h₂ : x₂ ∈ l)
     (hf₁ : f x₁ = some v) (hf₂ : f x₂ = some v) : x₁ = x₂ := by
-  rw [List.filterMap_eq_map_filter l f v] at hnd
+  rw [filterMap_eq_map_filter l f v] at hnd
   exact List.inj_on_of_nodup_map hnd
     (List.mem_filter.mpr ⟨h₁, by simp [hf₁]⟩)
     (List.mem_filter.mpr ⟨h₂, by simp [hf₂]⟩)
@@ -167,5 +167,14 @@ theorem perm_cons_filterMap_filter_update_none {α β : Type*} [DecidableEq α]
       cases hfd : f hd with
       | none => exact ih hnd.2 htl
       | some w => exact (List.Perm.swap w v _).trans (List.Perm.cons w (ih hnd.2 htl))
+
+/-- Partitioning a list by `f`: the length of `l.filterMap f` plus the number of elements where `f`
+returns `none` equals `l.length`. -/
+theorem length_filterMap_add_filter_isNone {α β : Type*} (l : List α) (f : α → Option β) :
+    (l.filterMap f).length + (l.filter fun x => (f x).isNone).length = l.length := by
+  rw [List.length_filterMap_eq_countP, ← List.countP_eq_length_filter]
+  simpa only [show ∀ x : α, decide (¬(f x).isSome = true) = (f x).isNone from
+    fun x => by cases f x <;> rfl] using
+    (List.length_eq_countP_add_countP (l := l) (fun x => (f x).isSome)).symm
 
 end Cslib.ForMathlib.List

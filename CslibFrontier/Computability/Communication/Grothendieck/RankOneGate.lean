@@ -30,13 +30,11 @@ their `ℓ₁` weights via `Cslib.Communication.HasFactorNorm`.
 - `Cslib.Communication.IntThrOfRankOneGate.two_pow_cutRank_le_weightL1_sq_quadForm`
 -/
 
-set_option autoImplicit false
-set_option relaxedAutoImplicit false
-
 namespace Cslib.Communication
 
 open scoped BigOperators Matrix
 open Cslib
+open Cslib.ForMathlib.Matrix (krivineConstant)
 
 public section
 
@@ -183,7 +181,7 @@ margin `α`: `α ≤ 4 * K_G * g.weightL1 * discrepancy ν g.eval`. -/
 theorem margin_le_four_mul_krivineConstant_mul_weightL1_mul_discrepancy
     {X Y : Type*} [Finite X] [Finite Y]
     (ν : PMF (X × Y)) (g : RealThrOfRankOneGate X Y) {α : ℝ} (hα : g.HasMargin α) :
-    α ≤ 4 * Matrix.krivineConstant * g.weightL1 * discrepancy ν g.eval :=
+    α ≤ 4 * krivineConstant * g.weightL1 * discrepancy ν g.eval :=
   margin_le_four_mul_krivineConstant_mul_discrepancy ν g.eval g.marginMatrix g.weightL1 α
     g.hasFactorNorm_marginMatrix hα
 
@@ -340,7 +338,7 @@ theorem hasFactorNorm_marginMatrix {X Y : Type*} (g : IntThrOfRankOneGate X Y) :
 theorem one_le_four_mul_krivineConstant_mul_weightL1_mul_discrepancy
     {X Y : Type*} [Finite X] [Finite Y]
     (ν : PMF (X × Y)) (g : IntThrOfRankOneGate X Y) :
-    1 ≤ 4 * Matrix.krivineConstant * (g.weightL1 : ℝ) * discrepancy ν g.eval := by
+    1 ≤ 4 * krivineConstant * (g.weightL1 : ℝ) * discrepancy ν g.eval := by
   rw [← g.toReal_weightL1, ← g.toReal_eval']
   exact g.toReal.margin_le_four_mul_krivineConstant_mul_weightL1_mul_discrepancy ν
     g.toReal_hasMargin_one

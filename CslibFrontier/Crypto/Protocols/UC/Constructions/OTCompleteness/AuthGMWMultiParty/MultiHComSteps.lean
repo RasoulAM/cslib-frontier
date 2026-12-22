@@ -20,10 +20,17 @@ and direct pairwise `fHCom2` subroutine activations (`.inr (.inr (.sub e subQ))`
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.closeTo_step_of_det`: deterministic single-step kernel coupling
+  combinator.
+* `Cslib.Crypto.Protocols.UC.realMaskBit_congr_f_meta`,
+  `Cslib.Crypto.Protocols.UC.realBits_congr_f_meta`: ideal-bank invariance lemmas for
+  `realMaskBit` and `realBits`.
 * `Cslib.Crypto.Protocols.UC.closeTo_step_multiHCom_party`: party-port `.inl (i, x)` step
   discharge preserving `MultiHComInv` and `multiHComTotalBudget`.
 * `Cslib.Crypto.Protocols.UC.closeTo_step_multiHCom_routedParty`: adversary-routed party
   `.inr (.inl (i, x))` step discharge.
+* `Cslib.Crypto.Protocols.UC.stepSender_preserves_bank`: pairwise `HComState.stepSender`
+  capacity, bit-monotonicity, and delivery preservation.
 * `Cslib.Crypto.Protocols.UC.closeTo_step_multiHCom_subNet`: direct pairwise `fHCom2`
   subroutine `.inr (.inr (.sub e subQ))` step discharge preserving `MultiHComInv` and
   monotonically bounding `multiHComTotalBudget`.
@@ -38,7 +45,8 @@ open scoped ENNReal
 
 /-! ### Deterministic step combinator and shared bit-table helpers -/
 
-private theorem closeTo_step_of_det {n : ℕ} {κ c : ℕ} {C : Finset (Fin n)} {R β : Type}
+/-- Deterministic single-step kernel coupling combinator for `multiHComKernel`. -/
+theorem closeTo_step_of_det {n : ℕ} {κ c : ℕ} {C : Finset (Fin n)} {R β : Type}
     {s : MultiHComSimState n} {sF : MultiHComState n}
     {realStep : MultiHComRealState n → PMF (R × MultiHComRealState n)}
     {idealStep : PMF (R × MultiHComIdealState n)}
@@ -76,14 +84,16 @@ private theorem honest_dataCommitted_false_of_none {n : ℕ} {κ c : ℕ} {C : F
     cases hsome
   · exact Bool.eq_false_iff.mpr h
 
-private theorem realMaskBit_congr_f_meta {n : ℕ} (κ c : ℕ) (s : MultiHComSimState n)
+/-- Ideal-bank invariance of `realMaskBit` under equal `bits` tables. -/
+theorem realMaskBit_congr_f_meta {n : ℕ} (κ c : ℕ) (s : MultiHComSimState n)
     {sF₁ sF₂ : MultiHComState n} (hbits : ∀ j, (sF₁.bank j).bits = (sF₂.bank j).bits)
     (ω : MaskCoins n κ c) (ck : CheckKey n) :
     realMaskBit κ c s sF₁ ω ck = realMaskBit κ c s sF₂ ω ck := by
   dsimp only [realMaskBit]
   split_ifs <;> simp [hbits]
 
-private theorem realBits_congr_f_meta {n : ℕ} (κ c : ℕ) (s : MultiHComSimState n)
+/-- Ideal-bank invariance of `realBits` under equal `bits` tables. -/
+theorem realBits_congr_f_meta {n : ℕ} (κ c : ℕ) (s : MultiHComSimState n)
     {sF₁ sF₂ : MultiHComState n} (hbits : ∀ j, (sF₁.bank j).bits = (sF₂.bank j).bits)
     (ω : MaskCoins n κ c) (sender : Fin n) (slot : ℕ) :
     realBits κ c s sF₁ ω sender slot = realBits κ c s sF₂ ω sender slot := by
@@ -333,7 +343,7 @@ private theorem closeTo_step_multiHCom_party_commit {n : ℕ} {β : Type} (cap :
         (fun _ _ _ hop => hop)
     refine closeTo_step_of_det (r := none) (s' := s) (sF' := sF') (fun ω => ?_) ?_ hInv' le_rfl hk
     · dsimp only [mkRealMultiHCom]
-      erw [closeEval_multiHComReal_party]
+      refine (closeEval_multiHComReal_party cap κ C i (.commit id b) _ _).trans ?_
       rw [ite_eq_right hi]
       dsimp only [MultiHComPartyState.onInput, MultiHComHybridState.updParty]
       have hcondR : (id < cap κ && ((mkRealParty κ (cap κ) C s sF ω i).localBit id).isNone) =
@@ -356,13 +366,14 @@ private theorem closeTo_step_multiHCom_party_commit {n : ℕ} {β : Type} (cap :
       simp [sF', bk', hInv.capF i]
   · refine closeTo_step_of_det (r := none) (s' := s) (sF' := sF) (fun ω => ?_) ?_ hInv le_rfl hk
     · dsimp only [mkRealMultiHCom]
-      erw [closeEval_multiHComReal_party]
+      refine (closeEval_multiHComReal_party cap κ C i (.commit id b) _ _).trans ?_
       rw [ite_eq_right hi]
       dsimp only [MultiHComPartyState.onInput, MultiHComHybridState.updParty]
       have hcondR : (id < cap κ && ((mkRealParty κ (cap κ) C s sF ω i).localBit id).isNone) ≠
           true := by simpa [mkRealParty, hi] using hcond
       rw [ite_eq_right hcondR]
       simp only [Function.update_eq_self]
+      rfl
     · rw [closeEval_multiHComIdeal_party, ite_eq_right hi]
       dsimp only [MultiHComState.stepInput]
       rw [hInv.capF i, ite_eq_right hcond]
@@ -421,7 +432,7 @@ private theorem closeTo_step_multiHCom_party_openLin {n : ℕ} {β : Type} (cap 
           · simpa [bk', hids] using hop)
     refine closeTo_step_of_det (r := none) (s' := s) (sF' := sF') (fun ω => ?_) ?_ hInv' le_rfl hk
     · dsimp only [mkRealMultiHCom]
-      erw [closeEval_multiHComReal_party]
+      refine (closeEval_multiHComReal_party cap κ C i (.openLin ids) _ _).trans ?_
       rw [ite_eq_right hi]
       dsimp only [MultiHComPartyState.onInput, MultiHComHybridState.updParty]
       have hcondR : ids.all (fun id => ((mkRealParty κ (cap κ) C s sF ω i).localBit id).isSome) =
@@ -455,13 +466,14 @@ private theorem closeTo_step_multiHCom_party_openLin {n : ℕ} {β : Type} (cap 
       rw [ite_eq_left hcond]
   · refine closeTo_step_of_det (r := none) (s' := s) (sF' := sF) (fun ω => ?_) ?_ hInv le_rfl hk
     · dsimp only [mkRealMultiHCom]
-      erw [closeEval_multiHComReal_party]
+      refine (closeEval_multiHComReal_party cap κ C i (.openLin ids) _ _).trans ?_
       rw [ite_eq_right hi]
       dsimp only [MultiHComPartyState.onInput, MultiHComHybridState.updParty]
       have hcondR : ids.all (fun id => ((mkRealParty κ (cap κ) C s sF ω i).localBit id).isSome) ≠
           true := by simpa [mkRealParty, hi, MultiHComBank.allCommitted] using hcond
       rw [ite_eq_right hcondR]
       simp only [Function.update_eq_self]
+      rfl
     · rw [closeEval_multiHComIdeal_party, ite_eq_right hi]
       dsimp only [MultiHComState.stepInput]
       rw [ite_eq_right hcond]
@@ -484,7 +496,7 @@ theorem closeTo_step_multiHCom_party {n : ℕ} {β : Type} (cap : ℕ → ℕ) (
   by_cases hi : i ∈ C
   · refine closeTo_step_of_det (r := none) (s' := s) (sF' := sF) (fun ω => ?_) ?_ hInv le_rfl hk
     · dsimp only [mkRealMultiHCom]
-      erw [closeEval_multiHComReal_party]
+      refine (closeEval_multiHComReal_party cap κ C i x _ _).trans ?_
       rw [ite_eq_left hi]
     · rw [closeEval_multiHComIdeal_party, ite_eq_left hi]
   · cases x with
@@ -494,7 +506,7 @@ theorem closeTo_step_multiHCom_party {n : ℕ} {β : Type} (cap : ℕ → ℕ) (
       refine closeTo_step_of_det (r := (sF.stepInput i (.queryCommit sender id)).1)
         (s' := s) (sF' := sF) (fun ω => ?_) ?_ hInv le_rfl hk
       · dsimp only [mkRealMultiHCom]
-        erw [closeEval_multiHComReal_party]
+        refine (closeEval_multiHComReal_party cap κ C i (.queryCommit sender id) _ _).trans ?_
         rw [ite_eq_right hi]
         dsimp only [MultiHComPartyState.onInput, MultiHComHybridState.updParty]
         refine congrArg PMF.pure (Prod.ext ?_ (Prod.ext ?_ rfl))
@@ -513,7 +525,7 @@ theorem closeTo_step_multiHCom_party {n : ℕ} {β : Type} (cap : ℕ → ℕ) (
       refine closeTo_step_of_det (r := (sF.stepInput i (.queryOpen sender ids)).1)
         (s' := s) (sF' := sF) (fun ω => ?_) ?_ hInv le_rfl hk
       · dsimp only [mkRealMultiHCom]
-        erw [closeEval_multiHComReal_party]
+        refine (closeEval_multiHComReal_party cap κ C i (.queryOpen sender ids) _ _).trans ?_
         rw [ite_eq_right hi]
         dsimp only [MultiHComPartyState.onInput, MultiHComHybridState.updParty]
         refine congrArg PMF.pure (Prod.ext ?_ (Prod.ext ?_ rfl))
@@ -557,7 +569,9 @@ theorem closeTo_step_multiHCom_routedParty {n : ℕ} {β : Type} (cap : ℕ → 
 
 /-! ### Direct pairwise `fHCom2` subroutine step -/
 
-private theorem stepSender_preserves_bank (bk : HComState) (x : HComInput) :
+/-- Committer-side `HComState.stepSender` preserves capacity, bit monotonicity, opening
+invariants, and delivery flags. -/
+theorem stepSender_preserves_bank (bk : HComState) (x : HComInput) :
     let bk' := (bk.stepSender x).2
     bk'.cap = bk.cap ∧
     (∀ sl b, bk.bits sl = some b → bk'.bits sl = some b) ∧
@@ -1023,7 +1037,7 @@ theorem closeTo_step_multiHCom_subNet {n : ℕ} {β : Type} (cap : ℕ → ℕ) 
   refine closeTo_step_of_det (r := .inr (.inr res.1)) (s' := s') (sF' := sF) (fun ω => ?_) ?_
     hInv' hbud hk
   · dsimp only [mkRealMultiHCom]
-    erw [closeEval_multiHComReal_subNet]
+    refine (closeEval_multiHComReal_subNet cap κ C e subQ _ _).trans ?_
     have hcomm := stepPairSubRouted_comm_mkReal hInv e subQ ω
     dsimp only at hcomm
     rw [hcomm]

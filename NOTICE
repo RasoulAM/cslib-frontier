@@ -3,6 +3,12 @@ compatibility patch in that directory adapt OpenAI's matrix exponent formalizati
 openai/math, revision 3344da59991ed94f9ba711217b29c1d760badfa6, under the Apache License,
 Version 2.0 (see LICENSE).
 
+The Lean compatibility patch in comparisons/HalfClique/toolchain.patch contains excerpts
+and toolchain updates from Lifting theorems in communication complexity, shmcg/lifting,
+revision 8f2c3279476e3a7c042d411281706feb150a0602.
+Copyright 2026 Sam McGuire and the contributors named in the source files.
+The upstream sources are licensed under the Apache License, Version 2.0 (see LICENSE).
+
 The finite-abelian Fourier-block definitions and cyclic DFT lemmas in
 CslibFrontier/Computability/Circuit/Linear/FourierBlock.lean are adapted from OpenAI's finite
 Fourier formalization in openai/math, revision 3344da59991ed94f9ba711217b29c1d760badfa6,
@@ -225,9 +231,10 @@ Authors: Axiom Math.
 Port, unification, and generalizations (including finite-measure L¹ periodization unfolding) by
 Abdulrahman Diaa.
 
-The Dirichlet sinc-kernel truncated Fourier inversion results in
-CslibFrontier/Foundations/Analysis/LaplaceTransform/DirichletSincKernel.lean adapt
-PrimeNumberTheoremAnd/LaplaceInversion.lean from
+The Dirichlet sinc-kernel and bilateral Laplace/Mellin-variable vertical-line
+inversion results in
+CslibFrontier/Foundations/Analysis/LaplaceTransform/{DirichletSincKernel,BilateralInversion}.lean
+adapt PrimeNumberTheoremAnd/LaplaceInversion.lean from
 https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
 471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
 Copyright (c) 2026 Robby Sneiderman, PrimeNumberTheoremAnd.
@@ -249,3 +256,60 @@ https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
 471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
 Copyright (c) 2026 Matteo Cipollina.
 Authors: Matteo Cipollina.
+
+The Kadiri pointwise vertical-line Laplace inversion helper in
+CslibFrontier/Foundations/NumberTheory/Kadiri/PointwiseInversion.lean adapts
+PrimeNumberTheoremAnd/IEANTN/{KadiriEq11Reduction,KadiriSupport,KadiriEq12Foundations}.lean
+from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
+471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
+Copyright (c) 2024-2026 Alex Kontorovich, Terence Tao, and PrimeNumberTheoremAnd Contributors.
+Authors: Alex Kontorovich, Terence Tao, PrimeNumberTheoremAnd Contributors.
+
+The Hadamard growth-bound and finite-order Hadamard factorization theorems in
+CslibFrontier/Foundations/Analysis/Complex/{HadamardGrowth,HadamardFactorization}.lean adapt
+`PrimeNumberTheoremAnd/Mathlib/Analysis/Complex/HadamardFactorization/{Growth,Order}.lean` and
+`PrimeNumberTheoremAnd/Mathlib/Analysis/Complex/AbsMax.lean` from
+https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
+471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
+Copyright (c) 2026 Matteo Cipollina.
+Authors: Matteo Cipollina, Abdulrahman Diaa.
+
+The Dedekind zeta ideal-class cone series, Archimedean Gaussian Mellin transforms,
+fundamental-cone Mellin unfolding, angular-average decay estimates, weak functional-equation pair,
+and meromorphic continuation in CslibFrontier/Foundations/NumberTheory/DedekindZeta/
+({IdealClassConeSeries,GaussianConeMellin,MixedConeMellin,AngularAverageDecay,MixedThetaMellin,
+HolomorphicContinuation}.lean) adapt https://github.com/AxiomMath/DedekindZetaZeroFree, revision
+15f9d0d31f2336fbc38f8c111e8d3b46e337bfe4 (itself incorporating ideal-class cone and Gaussian
+Mellin helpers from https://github.com/LeanPool/lean-pool, revision
+68aa6ee63d20ad76bcc15f595adfc72949991f06), under the Apache License, Version 2.0 (see LICENSE).
+Copyright (c) 2026 Axiom Math; Copyright (c) 2026 The FLT Project.
+Authors: Axiom Math, The FLT Project, Abdulrahman Diaa.
+
+The axis-parallel rectangle boundary lemmas, Cauchy simple-pole rectangle residue theorem,
+vertical contour-shift lemmas, and smoothed Perron integral formulas in
+CslibFrontier/Foundations/Analysis/Complex/PerronFormula/
+({Rectangle,RectangleResidues,PerronFormula}.lean) adapt
+PrimeNumberTheoremAnd/{Rectangle,ResidueCalcOnRectangles,PerronFormula}.lean from
+https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
+471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
+Project organizers: Alex Kontorovich, Terence Tao; authors: PrimeNumberTheoremAnd Contributors.
+
+The entire Riemann xi function and Hadamard canonical-product factorizations for
+`completedRiemannZeta₀` and `riemannXi` in
+CslibFrontier/Foundations/NumberTheory/{CompletedXi,RiemannZetaHadamard}.lean adapt
+`PrimeNumberTheoremAnd/Mathlib/Analysis/SpecialFunctions/CompletedXi.lean`,
+`PrimeNumberTheoremAnd/Mathlib/NumberTheory/LSeries/RiemannZetaValues.lean`,
+`PrimeNumberTheoremAnd/Mathlib/Analysis/Calculus/Deriv/Polynomial.lean`, and
+`PrimeNumberTheoremAnd/Mathlib/NumberTheory/LSeries/RiemannZetaHadamard.lean` from
+https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
+471f10c8164d59ed782680c5cd5d884e632e43c9, under the Apache License, Version 2.0 (see LICENSE).
+Copyright (c) 2026 Matteo Cipollina.
+Authors: Matteo Cipollina, Abdulrahman Diaa.
+
+The `3-4-1` Euler-product logarithmic series reduction and boundary `IsBigO` non-vanishing
+contradiction in
+CslibFrontier/Foundations/NumberTheory/DedekindZeta/ThreeFourOne.lean adapt patterns
+from Mathlib/NumberTheory/LSeries/Nonvanishing.lean (`norm_LSeries_product_ge_one` and
+`LFunction_ne_zero_of_not_quadratic_or_ne_one`),
+Copyright (c) 2024 Michael Stoll; authors Michael Stoll, David Loeffler, Terence Tao, under the
+Apache License 2.0 (see LICENSE).

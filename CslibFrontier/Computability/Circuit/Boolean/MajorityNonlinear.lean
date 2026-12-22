@@ -12,7 +12,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin
 public import CslibFrontier.Foundations.Data.BitString.Threshold
 public import Mathlib.Data.Nat.Digits.Defs
 import CslibFrontier.Foundations.BooleanAnalysis.MajorityFourier
-import CslibFrontier.Foundations.Data.Nat.Choose
+import CslibFrontier.Foundations.Data.Nat.Choose.Factorization
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 
@@ -74,7 +74,7 @@ private theorem two_mul_le_add_sum_digits_of_centralBinom_denominator (r k : ℕ
   have hval := (Nat.prime_two.pow_dvd_iff_le_factorization
     (mul_ne_zero (Nat.centralBinom_ne_zero r) (pow_ne_zero k (by decide)))).mp hdvd
   rw [Nat.factorization_mul (Nat.centralBinom_ne_zero r) (pow_ne_zero k (by decide)),
-    add_apply, Nat.factorization_centralBinom_two,
+    add_apply, Cslib.ForMathlib.Nat.factorization_centralBinom_two,
     Nat.factorization_pow_self Nat.prime_two] at hval
   omega
 

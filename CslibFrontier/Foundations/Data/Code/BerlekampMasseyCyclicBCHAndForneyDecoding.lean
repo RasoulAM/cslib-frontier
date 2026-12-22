@@ -7,10 +7,14 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.BoundedBerlekampMassey
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.RoosBCHBounds
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.SeparationWitnesses
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ForneyDecoding
+public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ChienSearch
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.CyclicDecoding
+public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ErasureBerlekampMassey
+public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ErasureDecoding
 
 /-!
 # Berlekamp–Massey LFSR Synthesis, Cyclic Codes, Roos–HT–BCH Bounds, and Forney Decoding
@@ -31,6 +35,10 @@ dependencies.
 * `BerlekampMassey`: `LFSRConfig`, `berlekampMasseyLFSR`, `massey_length_lower_bound`,
   `bmStep_len_eq`, `berlekampMasseyLFSR_generates_and_minimal`, `berlekampMasseyLFSR_unique_iff`,
   and `seqHankelMatrix_rank_eq_bmLen`.
+* `BoundedBerlekampMassey`: `boundedBerlekampMassey_eq` identifies the fixed-width result and
+  `boundedBerlekampMassey_eq_none_iff` characterizes when no register fits.
+* `ChienSearch`: `chienSearch_ofFn_coeff` and `boundedBerlekampMassey_chienSearch` recover
+  the selected roots and locate errors from a syndrome prefix.
 * `CyclicCodes`: `wordToPolyF`, `polyToWordF`, `cyclicCodeOfGen`, `cyclicDualSubmodule`,
   `monicReciprocalPoly`, `IsCyclicGenIdempotent`,
   `isCyclicSubmodule_iff_existsUnique_monic_gen`, `finrank_cyclicCodeOfGen`,
@@ -42,11 +50,15 @@ dependencies.
   `qr17CyclicCode_exact_params_and_bch_gap` (`[17, 9, 5]_2` Hartmann–Tzeng > coprime BCH), and
   `roos21CyclicCode_exact_params_and_ht_gap` (`[21, 7, 8]_2` Roos > coprime Hartmann–Tzeng).
 * `ForneyDecoding`: `IsAlternantBCHWord`, `bchSyndromePoly`, `bchErrorLocator`,
-  `bchErrorEvaluator`, `sugiyamaKeySolve`, `bmForneyDecode`,
+  `bchErrorEvaluator`, `sugiyamaKeySolvePrefix`, `bmForneyDecode`,
   `bch_key_equation_and_forney_formula`, `bch_key_equation_unique_up_to_unit`,
   `sugiyamaKeySolve_eq_locator_evaluator`, and `bmForneyDecode_eq_of_weight_le`.
 * `CyclicDecoding`: `bmForneyDecode_eq_of_mem_cyclicCodeOfGen`, the correctness of
   `bmForneyDecode` on `cyclicCodeOfGen` when the generator has `2 * t` consecutive roots.
+* `ErasureBerlekampMassey`: `ErasureBMState.run_eq` identifies the recurrence started from an
+  erasure locator with ordinary synthesis on the modified syndromes.
+* `ErasureDecoding`: `erasureBM_eq_locator` and `erasureBMDecode_eq`, errors-and-erasures
+  decoding from `r` consecutive checks when twice the errors plus the erasures is at most `r`.
 
 ## Implementation notes
 

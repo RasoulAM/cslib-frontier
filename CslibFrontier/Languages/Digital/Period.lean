@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Languages.Digital.Matrix
 public import CslibFrontier.Foundations.FieldTheory.Finite.PrimitivePolynomial
 public import Mathlib.Dynamics.PeriodicPts.Lemmas
+import CslibFrontier.Foundations.FieldTheory.Finite.PolynomialExponent
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.IterateMulVec
 import Mathlib.Algebra.Polynomial.AlgebraMap
 
@@ -74,6 +75,7 @@ product.
 namespace Cslib.Digital
 
 open Polynomial Matrix Function
+open Cslib.ForMathlib.Matrix (iterate_mulVec)
 
 /-- **The companion matrix in Fibonacci form** of `X ^ n + sum_{j < n} c_j X ^ j`: row `i < n - 1`
 is the unit row `i + 1`, and row `n - 1` is `c_0, ..., c_{n-1}`. -/
@@ -192,7 +194,7 @@ steps. No irreducibility is needed. -/
 theorem isPeriodicPt_mulVec_of_pow_eq_one (f : K[X] →+* Matrix ι ι S) {P : K[X]} (hfP : f P = 0)
     {t : ℕ} (ht : AdjoinRoot.root P ^ t = 1) (x : ι → S) : IsPeriodicPt (f X *ᵥ ·) t x := by
   rw [IsPeriodicPt, IsFixedPt, iterate_mulVec, ← map_pow]
-  rw [← AdjoinRoot.mk_X, ← map_pow, ← map_one (AdjoinRoot.mk P), AdjoinRoot.mk_eq_mk] at ht
+  rw [← orderOf_dvd_iff_pow_eq_one, ← dvd_X_pow_sub_one_iff_orderOf_root_dvd] at ht
   obtain ⟨k, hk⟩ := ht
   have h1 : f (X ^ t) = 1 := by
     rw [← sub_eq_zero, ← map_one f, ← map_sub, hk, map_mul, hfP, zero_mul]
@@ -207,8 +209,7 @@ theorem isPeriodicPt_mulVec_iff (f : K[X] →+* Matrix ι ι S) {P : K[X]} (hP :
   refine ⟨fun h => ?_, fun h =>
     isPeriodicPt_mulVec_of_pow_eq_one f hfP (orderOf_dvd_iff_pow_eq_one.1 h) x⟩
   rw [IsPeriodicPt, IsFixedPt, iterate_mulVec, ← map_pow] at h
-  rw [orderOf_dvd_iff_pow_eq_one, ← AdjoinRoot.mk_X, ← map_pow, ← map_one (AdjoinRoot.mk P),
-    AdjoinRoot.mk_eq_mk]
+  rw [← dvd_X_pow_sub_one_iff_orderOf_root_dvd]
   by_contra hdvd
   obtain ⟨u, v, huv⟩ := (hP.coprime_iff_not_dvd).2 hdvd
   have hz : f (X ^ t - 1) *ᵥ x = 0 := by

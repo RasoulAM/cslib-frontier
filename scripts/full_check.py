@@ -85,8 +85,8 @@ STEPS = (
          ("python3 -B -m unittest scripts.test_cache_publish.RealLakePublicationTests",)),
     Step("lake build",
          ("lake build --wfail --iofail @cslib-frontier CslibFrontierResults CslibFrontierTests @/mk_all "
-          "@/checkInitImports @/frontier_lint @mathlib/lint-style",)),
-    Step("lake lint", ("lake lint", "lake lint -- CslibFrontierResults.Registry")),
+          "@/checkInitImports @/check_axioms @/frontier_lint @mathlib/lint-style",)),
+    Step("lake lint", ("python3 -B scripts/run_linter.py",)),
     Step("Test post-build Python tooling",
          ("command -v lake",
           "command -v lean",
@@ -97,17 +97,21 @@ STEPS = (
           "python3 -B -m unittest scripts/test_check_hardness_assumptions.py",
           "python3 -B -m unittest scripts/test_parallel_defs.py",
           "python3 -B -m unittest scripts/test_check_init_imports.py",
+          "python3 -B -m unittest scripts/test_check_axioms.py",
+          "python3 -B -m unittest scripts/test_barrel_gen.py",
+          "python3 -B -m unittest scripts/test_run_linter.py",
           "python3 -B -m unittest scripts/test_frontier_lint.py",
           "python3 -B -m unittest scripts/test_lint_style.py",
           "python3 -B -m unittest scripts/test_lean_outputs.py",
-          "TIDY_USAGE_NATIVE=1 python3 -B -m unittest scripts/test_tidy_usage.py")),
+          "TIDY_USAGE_NATIVE=1 python3 -B -m unittest scripts/test_tidy_usage.py",
+          "python3 -B -m unittest scripts/test_check_sig_unchanged.py",
+          "python3 -B -m unittest scripts/test_sig_fastlane.py")),
     Step("Test command-line tools",
          ("lake build --wfail --iofail @/cdcl @/lrat_check @/sql_eval @/pb_graph @/veripb_elab",
           'for tool in cdcl lrat_check sql_eval pb_graph veripb_elab; do test -f ".lake/build/bin/$tool"; done',
           "python3 -B -m unittest -v scripts/test_diff_test_sat.py scripts/test_diff_test_sql.py scripts/test_pb_cli.py")),
     Step("Post-build audits",
-         ('python3 -B scripts/ci/run_post_build.py --base "$BASE"',)),
-    Step("lake exe mk_all --check", ("lake exe mk_all --check",)),
+         ('python3 -B scripts/ci/run_post_build.py --base "$BASE" --no-build-check',)),
     Step("Test import generation with custom source directories",
          ("test -x .lake/build/bin/mk_all",
           "python3 -B -m unittest discover -s scripts -p 'test_mk_all.py'")),
@@ -194,6 +198,18 @@ CI_ONLY = {
         "optional GitHub Actions publication on a hosted PR after the remote cache missed",
     "Fail fast on total PR cache miss":
         "same-repo hosted PRs only; stops before an unintended cold build when all caches miss",
+    "Prepare SigSnapshot refactor fast-lane":
+        "main-targeting PRs with a restored base merge-group handoff only; pre-build syntactic "
+        "gate and base SigSnapshot capture (#17900)",
+    "lake build (SigSnapshot fast-lane)":
+        "main-targeting PRs eligible for the SigSnapshot refactor fast-lane only; rebuilds "
+        "changed modules and CI helper executables before kernel certification",
+    "Certify unchanged public signatures (SigSnapshot)":
+        "main-targeting PRs eligible for the SigSnapshot refactor fast-lane only; certifies "
+        "unchanged public signatures and axioms before skipping full lake build",
+    "Post-build audits (SigSnapshot fast-lane)":
+        "certified SigSnapshot fast-lane PRs only; runs `run_post_build.py --no-build-check` "
+        "when unchanged downstream `.olean` traces were intentionally not re-stamped",
     "Restore build outputs from the remote cache":
         "CI cache; check.sh runs scripts/cache/ensure.sh",
     "Stop after an unconfirmed remote-cache shutdown":
@@ -461,7 +477,12 @@ def run_steps(steps: tuple[Step, ...], base: str, root: Path = ROOT,
     """Run every step, as GitHub runs a `run` script (`bash -e`), with `BASE` set; report each."""
     log_dir = Path(tempfile.mkdtemp(prefix="cslib-frontier-check."))
     status = 0
+    build_failed = False
     for number, step in enumerate(steps, 1):
+        if step.name == "Post-build audits" and build_failed:
+            out.write(f"skip  {step.name} (preceding lake build failed)\n")
+            out.flush()
+            continue
         log = log_dir / f"{number}.log"
         env = {**os.environ, **step.env, "BASE": base}
         if step.name == "Post-build audits":
@@ -475,6 +496,8 @@ def run_steps(steps: tuple[Step, ...], base: str, root: Path = ROOT,
                 log=stream, progress=out if step.progress else None)
         if result.returncode:
             status = 1
+            if step.name == "lake build":
+                build_failed = True
             out.write(f"FAIL  {step.name}\n" + log.read_text(errors="replace"))
         else:
             out.write(f"ok    {step.name}\n")

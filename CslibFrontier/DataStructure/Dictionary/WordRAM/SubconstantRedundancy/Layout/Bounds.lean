@@ -695,7 +695,7 @@ private theorem canonical_workBuffer_bounds {U V n R p_min q_min p_max q_max : �
   have hs1_pL : Nat.log 2 U ≤ P1 := hs1_le.trans (Nat.mul_le_mul_right L (by omega))
   have hwm_le : workMaxSubtreeItems P ≤ 8 * P1 ^ 9 := by
     have hd1 : P.delta 1 ≤ P.nFloor 1 := (P.delta_lt_nFloor 1 le_rfl h1_lt_d.le).le
-    have hnh1 : P.nHigh 1 = P.nFloor 1 + P.delta 1 := ite_eq_right one_ne_zero
+    have hnh1 := P.nHigh_one
     dsimp only [workMaxSubtreeItems]
     exact (by omega : P.nHigh 1 + 2 * P.delta 1 ≤ 8 * (Nat.log 2 U) ^ 9).trans
       (Nat.mul_le_mul_left 8 (Nat.pow_le_pow_left hs1_pL 9))
@@ -972,17 +972,11 @@ private theorem forestBitOff_lt_univ {U V n R p_min q_min p_max q_max : ℕ}
   obtain ⟨-, _, _, hsubB_le, hspB_le, _, _, _⟩ := canonical_minimap_widths_le h
   change leafSubBitsOf P ≤ (36 * s + 44) * leafN P + 1 at hsubB_le
   change leafSpillHdrBitsOf P ≤ (9 * s + 11) * leafN P + 1 at hspB_le
-  obtain ⟨hT_pos, hT_le⟩ := canonical_target_bounds h
-  have hNk_le_n : P.numNodes P.depth ≤ n := by
-    have hk := canonicalSchedule_depth h
-    obtain ⟨hNTk, _⟩ := numNodes_mul_targetSize_bounds (hT_pos _ le_rfl) (hT_le _ le_rfl)
-    rw [canonicalSchedule_numNodes_eq h le_rfl, hk]
-    exact (Nat.le_mul_of_pos_right _ (hT_pos _ le_rfl)).trans hNTk
-  have hNl_le_n : P.numNodes P.depth * leafN P ≤ n := by
-    have h1 : P.numNodes P.depth * P.nFloor P.depth ≤ n := by
-      rw [canonicalSchedule_nFloor_div_eq h le_rfl]
-      exact Nat.mul_div_le n _
-    exact (Nat.mul_le_mul_left _ (P.nLow_le (Nat.one_le_of_lt P.two_le_depth) le_rfl).1).trans h1
+  have hNk_le_n : P.numNodes P.depth ≤ n :=
+    (P.numNodes_le_cap le_rfl).trans_eq (canonicalSchedule_cap h)
+  have hNl_le_n : P.numNodes P.depth * leafN P ≤ n :=
+    (Nat.mul_le_mul_left _ (P.nLow_le (Nat.one_le_of_lt P.two_le_depth) le_rfl).1).trans
+      ((P.numNodes_mul_nFloor_le_cap le_rfl).trans_eq (canonicalSchedule_cap h))
   have ht_pow : 2 ^ t ≤ L :=
     Nat.pow_log_le_self 2 (Nat.lt_of_lt_of_le (by decide) h.four_le_log).ne'
   have hs_L : 45 * s + 57 ≤ L := by

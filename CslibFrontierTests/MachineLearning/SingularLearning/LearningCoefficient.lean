@@ -8,8 +8,13 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Integrability
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Monomial
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Partition
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Regular
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Rules
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Submersion
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Weighted
 import CslibFrontier.MachineLearning.SingularLearning.ModularAddition.Problem
 import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
@@ -89,6 +94,143 @@ example : learningCoeff (fun v : EuclideanSpace ℝ (Fin 2) => (v 0 + v 1) ^ 2) 
   let L : EuclideanSpace ℝ (Fin 2) →L[ℝ] ℝ := EuclideanSpace.proj 0 + EuclideanSpace.proj 1
   have hL : Function.Surjective L := fun t => ⟨EuclideanSpace.single 0 t, by simp [L]⟩
   simpa [L] using learningCoeff_norm_sub_sq_of_hasStrictFDerivAt (L.hasStrictFDerivAt (x := 0)) hL
+
+example {E : Type*} [PseudoMetricSpace E] [MeasureSpace E] (K : E → ℝ) (w : E) (r : ℝ) :
+    negPowerIntegral K w r 0 = volume (Metric.ball w r) := by
+  simp [negPowerIntegral_eq]
+
+example (s : ℝ) (hs : 0 < s) : ENNReal.ofReal (-1 : ℝ) ^ (-s) = ⊤ := by
+  simp [hs]
+
+example (s : ℝ) : negPowerIntegral (fun _ : ℝ => -1) 0 0 s = 0 := by
+  simp [negPowerIntegral_eq]
+
+example {E : Type*} [PseudoMetricSpace E] [MeasureSpace E] (w : E) (r : ℝ)
+    (hvol : volume (Metric.ball w r) ≠ ⊤) :
+    volumeExponent (fun _ => 1) w r = ⊤ := by
+  apply top_unique
+  refine EReal.ge_of_forall_gt_iff_ge.1 fun s _ => ?_
+  refine (EReal.coe_le_coe_iff.2 (le_max_left s 0)).trans ?_
+  apply le_volumeExponent_of_negPowerIntegral_ne_top aemeasurable_const (le_max_right _ _)
+  simpa [negPowerIntegral_eq] using hvol
+
+example (s : ℝ) (hs : 0 < s) : negPowerIntegral (fun _ : ℝ => -1) 0 1 s = ⊤ := by
+  have ht : ENNReal.ofReal (-1 : ℝ) ^ (-s) = ⊤ := by simp [hs]
+  simp [negPowerIntegral_eq, Real.volume_ball, ht]
+
+example (w : ℝ) : volumeExponent (fun _ => -1) w 0 = ⊤ := by
+  rw [volumeExponent_eq_sSup_negPowerIntegral aemeasurable_const (by simp)]
+  apply top_unique
+  refine EReal.ge_of_forall_gt_iff_ge.1 fun s _ => ?_
+  refine (EReal.coe_le_coe_iff.2 (le_max_left s 0)).trans (le_sSup ?_)
+  exact ⟨max s 0, ⟨le_max_right _ _, by simp [negPowerIntegral_eq]⟩, rfl⟩
+
+example : absMonomial (fun _ : Fin 0 => 0) 0 = 1 := by
+  simp [absMonomial_eq]
+
+example : absMonomial (fun _ : Fin 1 => 0) 0 = 1 := by
+  simp [absMonomial_eq]
+
+example {ι : Type*} [Fintype ι] (f : (ι → ℝ) → (ι → ℝ))
+    (f' : (ι → ℝ) ≃L[ℝ] (ι → ℝ)) (w : ι → ℝ) (a : ι → ℝ)
+    (hf : HasStrictFDerivAt f (f' : (ι → ℝ) →L[ℝ] (ι → ℝ)) w) :
+    learningCoeff (absMonomial a ∘ f) w = learningCoeff (absMonomial a) (f w) :=
+  learningCoeff_comp_of_hasStrictFDerivAt hf _
+
+example :
+    learningCoeff (absMonomial (fun _ : Fin 1 => 2)) 0 = (((1 : ℝ) / 2) : EReal) ∧
+    learningCoeff (fun x : Fin 1 → ℝ => ‖x - 0‖ ^ 2) 0 = (((1 : ℝ) / 2) : EReal) := by
+  constructor
+  · rw [learningCoeff_absMonomial]
+    simp [one_div, EReal.coe_inv]
+    rfl
+  · rw [learningCoeff_norm_sub_sq]
+    simp [EReal.coe_inv]
+    rfl
+
+example (w : Fin 1 → ℝ) :
+    learningCoeff (absMonomial (fun _ : Fin 1 => -2)) w = ⊤ := by
+  rw [learningCoeff_absMonomial]
+  simp
+
+example :
+    learningCoeff (absMonomial (fun i : Fin 2 => if i = 0 then 2 else -1)) 0 =
+      (((2 : ℝ)⁻¹) : EReal) := by
+  rw [learningCoeff_absMonomial]
+  apply le_antisymm
+  · exact iInf₂_le (0 : Fin 2) ⟨rfl, by simp⟩
+  · refine le_iInf fun i => le_iInf fun hi => ?_
+    by_cases h : i = 0
+    · simp [h, EReal.coe_inv]
+    · have hp := hi.2
+      norm_num [h] at hp
+
+-- Unequal weights are essential here. Equal quadratic weights would give 1.
+example : learningCoeff (fun x : Fin 2 → ℝ => x 0 ^ 2 + x 1 ^ 4) 0 =
+    ((3 / 4 : ℝ) : EReal) := by
+  have hp (x : Fin 2 → ℝ) (hx : x ≠ 0) : 0 < x 0 ^ 2 + x 1 ^ 4 := by
+    by_cases h : x 0 = 0
+    · have h1 : x 1 ≠ 0 := fun he => hx (by ext i; fin_cases i <;> assumption)
+      positivity
+    · positivity
+  rw [learningCoeff_of_weightedHomogeneous (wt := ![2, 1]) (D := 4)
+    (by norm_num) (by fun_prop) hp]
+  · norm_num [Fin.sum_univ_two]
+  · intro t ht x
+    norm_num [Real.rpow_ofNat]
+    ring
+
+private theorem norm_sq_dilation {ι : Type*} [Fintype ι] (t : ℝ) (ht : 0 < t) (x : ι → ℝ) :
+    ‖fun i => t ^ (1 : ℝ) * x i‖ ^ 2 = t ^ (2 : ℝ) * ‖x‖ ^ 2 := by
+  simp only [Real.rpow_one, Real.rpow_ofNat]
+  change ‖t • x‖ ^ 2 = _
+  rw [norm_smul, Real.norm_eq_abs, abs_of_pos ht, mul_pow]
+
+private theorem coeff_norm_sq (ι : Type*) [Fintype ι] :
+    learningCoeff (fun x : ι → ℝ => ‖x‖ ^ 2) 0 = ((Fintype.card ι / 2 : ℝ) : EReal) := by
+  simpa using learningCoeff_of_weightedHomogeneous (f := fun x : ι → ℝ => ‖x‖ ^ 2)
+    (wt := fun _ => 1) zero_lt_two (by fun_prop)
+    (fun x hx => by positivity) norm_sq_dilation
+
+example : learningCoeff (fun x : Fin 0 → ℝ => ‖x‖ ^ 2) 0 = 0 := by
+  rw [coeff_norm_sq]
+  simp
+
+example : learningCoeff (fun p : (Fin 1 → ℝ) × (Fin 1 → ℝ) => ‖p.1‖ ^ 2 * ‖p.2‖ ^ 2)
+    (0, 0) = ((1 / 2 : ℝ) : EReal) := by
+  rw [learningCoeff_mul_separate (K := fun x : Fin 1 → ℝ => ‖x‖ ^ 2)
+    (L := fun y : Fin 1 → ℝ => ‖y‖ ^ 2) (fun _ h => Metric.measure_ball_pos _ _ h)
+    (fun _ h => Metric.measure_ball_pos _ _ h) zero_lt_one
+    (Eventually.of_forall fun _ => sq_nonneg _), coeff_norm_sq, min_self]
+  simp
+
+example {ι : Type*} [Fintype ι] {r : ℝ} (hr : 0 < r) :
+    liminf (fun n : ℝ => (partitionIntegral (fun x : ι → ℝ => ‖x‖ ^ 2) 0 r n).log /
+      (Real.log n⁻¹ : EReal)) atTop = ((Fintype.card ι / 2 : ℝ) : EReal) := by
+  have hm : Measurable (fun x : ι → ℝ => ‖x‖ ^ 2) := by fun_prop
+  rw [liminf_log_partitionIntegral_eq_volumeExponent hm.aemeasurable
+    (Eventually.of_forall fun _ => sq_nonneg _) measure_ball_lt_top.ne, volumeExponent_eq]
+  simpa using (tendsto_log_sublevelVolume_of_weightedHomogeneous
+    (f := fun x : ι → ℝ => ‖x‖ ^ 2) (wt := fun _ => 1) zero_lt_two (by fun_prop)
+    (fun x hx => by positivity) norm_sq_dilation hr).liminf_eq
+
+-- The regular first factor gives equality for a second loss with no limit assumption.
+example {E : Type*} [PseudoMetricSpace E] [MeasureSpace E]
+    [IsLocallyFiniteMeasure (volume : Measure E)] [SFinite (volume : Measure E)]
+    {L : E → ℝ} {v : E} (hL : ∀ᶠ y in 𝓝 v, 0 ≤ L y) :
+    learningCoeff (fun p : (Fin 2 → ℝ) × E => ‖p.1‖ ^ 2 + L p.2) (0, v) =
+      1 + learningCoeff L v := by
+  rw [learningCoeff_add_separate (K := fun x : Fin 2 → ℝ => ‖x‖ ^ 2)
+    (Eventually.of_forall fun _ => sq_nonneg _) hL, coeff_norm_sq]
+  · norm_num
+  apply Eventually.frequently
+  filter_upwards [self_mem_nhdsWithin] with r hr
+  have ht := tendsto_log_sublevelVolume_of_weightedHomogeneous
+    (f := fun x : Fin 2 → ℝ => ‖x‖ ^ 2) (wt := fun _ => 1)
+    zero_lt_two (by fun_prop) (fun x hx => by positivity)
+    norm_sq_dilation hr
+  rw [volumeExponent_eq, ht.liminf_eq]
+  exact ht
 
 end CslibFrontierTests.LearningCoefficient
 

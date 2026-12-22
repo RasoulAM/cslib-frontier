@@ -73,6 +73,7 @@ public section
 namespace Complex.NumericalDiff
 
 open Real Filter Metric Finset Polynomial
+open Cslib.ForMathlib (exists_sub_interpolate_eq_iteratedDeriv)
 open scoped Topology Nat
 
 /-! ### Quadratic interpolation nodes and weights -/
@@ -285,7 +286,7 @@ private theorem abs_derivative_nodal_zero_le {J : ℕ} (hJ : 1 ≤ J) :
           one_mul, abs_of_nonneg (by positivity)]
     _ ≤ (Real.exp 1 * Real.sqrt J * ((J : ℝ) / Real.exp 1) ^ J) ^ 2 / (4 * (J : ℝ) ^ 2) ^ J := by
         gcongr
-        exact Stirling.factorial_le_stirling hJ
+        exact Cslib.ForMathlib.Stirling.factorial_le_stirling hJ
     _ = Real.exp 2 * (J : ℝ) * Real.exp (-2 * (J : ℝ)) / 4 ^ J := by
         rw [mul_pow, mul_pow, hexp_sq, Real.sq_sqrt (Nat.cast_nonneg J), div_pow, div_pow,
           hexp_pow, mul_pow, ← pow_mul, ← pow_mul, mul_comm 2 J,

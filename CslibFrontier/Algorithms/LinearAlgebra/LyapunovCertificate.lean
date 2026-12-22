@@ -38,9 +38,10 @@ are both lists of `n` rows of `n` entries, `P ≻ 0` and `-(Aᵀ * P + P * A) �
 (`Cslib.LinearAlgebra.LyapunovCert.exists_check_iff`). With `P` free, a rational `A` of `n` rows
 of `n` entries has an accepted certificate exactly when it is Hurwitz over `ℝ`
 (`Cslib.LinearAlgebra.LyapunovCert.exists_check_iff_isHurwitz`): the solution of
-`Aᵀ P + P A = -1` is rational (`Matrix.IsHurwitz.exists_lyapunov_eq_of_map_ratCast`) and positive
-definite (`Matrix.IsHurwitz.posDef_of_lyapunov_eq`), and both of its inequalities have exact
-`LDLᵀ` witnesses. Completeness is a statement of existence: no solver is formalized.
+`Aᵀ P + P A = -1` is rational
+(`Cslib.ForMathlib.Matrix.IsHurwitz.exists_lyapunov_eq_of_map_ratCast`) and positive definite
+(`Cslib.ForMathlib.Matrix.IsHurwitz.posDef_of_lyapunov_eq`), and both of its inequalities have
+exact `LDLᵀ` witnesses. Completeness is a statement of existence: no solver is formalized.
 
 A single rejection still says nothing about `A`: the checker rejects a stable system whenever the
 supplied `P` or one of the two witnesses is wrong, for example after rounding. Only the absence of
@@ -91,8 +92,8 @@ that `P` and rate exists (`InstabilityCert.not_exists_check_of_quadForm_neg`). W
 rational `ε ∈ (0, re μ)` that avoids the finitely many values `re (μ₁ + μ₂) / 2` makes the
 Lyapunov map of `A - ε • 1` injective, so `(A - ε • 1)ᵀ P + P (A - ε • 1) = -1` has a unique
 solution, which is rational and symmetric, and `P` has negative energy somewhere because
-`A - ε • 1` is not Hurwitz (`Matrix.exists_shift_lyapunov_eq_neg_one_of_map_ratCast`). No
-rounding is needed.
+`A - ε • 1` is not Hurwitz
+(`Cslib.ForMathlib.Matrix.exists_shift_lyapunov_eq_neg_one_of_map_ratCast`). No rounding is needed.
 
 **The boundary `α(A) = 0` is not decided.** The stability certificate exists iff `α(A) < 0` and
 the instability certificate with `ε > 0` iff `α(A) > 0`, since both rest on open conditions: a
@@ -136,6 +137,7 @@ matrix with `P = -1`, but it never proves an unbounded trajectory.
 public section
 
 open Matrix Mathlib.Tactic.Matrix
+open Cslib.ForMathlib.Matrix (IsHurwitz)
 
 namespace Cslib.LinearAlgebra.LyapunovCert
 
@@ -164,11 +166,11 @@ theorem re_lt_of_check_shiftRows {σ : ℚ} (h : c.check n (shiftRows n σ A) P 
 /-- **Soundness and completeness.** A rational `A`, given by its rows, has an accepted Lyapunov
 certificate for some `P` exactly when it lists `n` rows of `n` entries and, read over `ℝ`, is
 Hurwitz. The witness `P` is the solution of `Aᵀ P + P A = -1`, which is rational
-(`Matrix.IsHurwitz.exists_lyapunov_eq_of_map_ratCast`) and positive definite, and its two
-inequalities have exact `LDLᵀ` witnesses (`LyapunovCert.exists_check_iff`). -/
+(`Cslib.ForMathlib.Matrix.IsHurwitz.exists_lyapunov_eq_of_map_ratCast`) and positive definite, and
+its two inequalities have exact `LDLᵀ` witnesses (`LyapunovCert.exists_check_iff`). -/
 theorem exists_check_iff_isHurwitz {n : ℕ} {A : List (List ℚ)} :
     (∃ (P : List (List ℚ)) (c : LyapunovCert), c.check n A P = true) ↔
-      isShape n n A = true ∧ ((ofLists n n A).map ((↑) : ℚ → ℝ)).IsHurwitz := by
+      isShape n n A = true ∧ IsHurwitz ((ofLists n n A).map ((↑) : ℚ → ℝ)) := by
   constructor
   · rintro ⟨P, c, h⟩
     exact ⟨(exists_check_iff.1 ⟨c, h⟩).1,
@@ -186,6 +188,9 @@ theorem exists_check_iff_isHurwitz {n : ℕ} {A : List (List ℚ)} :
 end Cslib.LinearAlgebra.LyapunovCert
 
 namespace Cslib.LinearAlgebra.InstabilityCert
+
+open Cslib.ForMathlib.Matrix (exists_dotProduct_mulVec_neg_of_map_ratCast
+  exists_shift_lyapunov_eq_neg_one_of_map_ratCast)
 
 variable {c : InstabilityCert} {n : ℕ} {A P : List (List ℚ)}
 
@@ -267,8 +272,8 @@ theorem tendsto_norm_of_check (h : c.check n A P = true) (hε : 0 < c.rate) :
 rows `A` and `P` exactly when both list `n` rows of `n` entries, `P` is symmetric, `xᵀ P x < 0`
 at some real `x`, and `-((A - ε • 1)ᵀ * P + P * (A - ε • 1)) ⪰ 0` over `ℝ`. These are the
 conditions `InstabilityCert.check` tests: a rational `x₀` exists by density
-(`Matrix.exists_dotProduct_mulVec_neg_of_map_ratCast`), and the semidefinite residual has exact
-`LDLᵀ` factors (`LDLCert.exists_factorsLyapunovResidual_iff_posSemidef`). -/
+(`Cslib.ForMathlib.Matrix.exists_dotProduct_mulVec_neg_of_map_ratCast`), and the semidefinite
+residual has exact `LDLᵀ` factors (`LDLCert.exists_factorsLyapunovResidual_iff_posSemidef`). -/
 theorem exists_check_iff {ε : ℚ} :
     (∃ c : InstabilityCert, c.rate = ε ∧ c.check n A P = true) ↔
       isShape n n A = true ∧ isShape n n P = true ∧ (ofLists n n P)ᵀ = ofLists n n P ∧
@@ -315,8 +320,8 @@ an accepted instability certificate with positive rate, for some `P`, exactly wh
 rows of `n` entries and, read over `ℝ`, has an eigenvalue `μ` with `re μ > 0`: its spectral
 abscissa is positive. The certificate is built from the rational shift `ε`, the rational solution
 `P` of `(A - ε • 1)ᵀ P + P (A - ε • 1) = -1` and the rational `x₀` of
-`Matrix.exists_shift_lyapunov_eq_neg_one_of_map_ratCast`. Completeness is a statement of
-existence: no solver is formalized. -/
+`Cslib.ForMathlib.Matrix.exists_shift_lyapunov_eq_neg_one_of_map_ratCast`. Completeness is a
+statement of existence: no solver is formalized. -/
 theorem exists_check_iff_exists_re_pos :
     (∃ (P : List (List ℚ)) (c : InstabilityCert), c.check n A P = true ∧ 0 < c.rate) ↔
       isShape n n A = true ∧

@@ -104,7 +104,9 @@ zero-knowledge row masking, and BCS random-oracle compilation remain open under 
 
 public section
 
-namespace Matrix
+namespace Cslib.ForMathlib.Matrix
+
+open _root_.Matrix
 
 variable {m n α : Type*} [Fintype m] [NonUnitalNonAssocSemiring α]
 
@@ -115,11 +117,12 @@ theorem vecMul_eq_sum_smul_swap (v : m → α) (M : Matrix m n α) :
   funext j
   simp only [vecMul, dotProduct, Function.swap, smul_eq_mul]
 
-end Matrix
+end Cslib.ForMathlib.Matrix
 
 namespace Cslib.Crypto.Protocols
 
 open Cslib.Code Cslib.Interactive Cslib.Interactive.Spec Cslib.Probability Polynomial
+open Cslib.ForMathlib.Matrix (vecMul_eq_sum_smul_swap)
 open scoped BigOperators ENNReal Matrix
 
 /-! ### Generator-matrix codes and Vandermonde Reed–Solomon bridge -/
@@ -155,7 +158,7 @@ theorem vecMul_mem_codeOfGenerator {F : Type*} [CommSemiring F] {l n : ℕ}
   Matrix.of fun d j => α j ^ (d : ℕ)
 
 @[simp]
-theorem reedSolomonGenerator_apply {F : Type*} [Semiring F] {n : ℕ} (α : Fin n → F) (k : ℕ)
+theorem reedSolomonGenerator_apply {F : Type*} [Semiring F] {n k : ℕ} (α : Fin n → F)
     (d : Fin k) (j : Fin n) :
     reedSolomonGenerator α k d j = α j ^ (d : ℕ) := by
   rfl
@@ -235,8 +238,8 @@ columns (`e < hammingDist (r ᵥ* M) (v ᵥ* G)`), then `q` independent uniform 
 `((n - (e + 1)) / n) ^ q`. -/
 theorem toOuterMeasure_ligeroColumnCheck_all_le {F : Type} [Semiring F] [DecidableEq F]
     {m l n q e : ℕ} [NeZero n]
-    (G : Matrix (Fin l) (Fin n) F) (M : Matrix (Fin m) (Fin n) F)
-    (r : Fin m → F) (v : Fin l → F)
+    {G : Matrix (Fin l) (Fin n) F} {M : Matrix (Fin m) (Fin n) F}
+    {r : Fin m → F} {v : Fin l → F}
     (hfar : e < hammingDist (r ᵥ* M) (v ᵥ* G)) :
     (PMF.uniformOfFintype (Fin q → Fin n)).toOuterMeasure
         {Q | ∀ t : Fin q, ligeroColumnCheck G M r v (Q t) = true} ≤
@@ -276,9 +279,9 @@ theorem toOuterMeasure_ligeroColumnCheck_all_le {F : Type} [Semiring F] [Decidab
   {M | ∃ V ∈ interleavedLinear (Fin m) (codeOfGenerator G), hammingDist (Function.swap M) V ≤ e}
 
 /-- Every honestly encoded matrix `M = U * G` belongs to `ligeroProximityLang m G e` for all `e`. -/
-theorem mem_ligeroProximityLang_of_rel {F : Type} [CommSemiring F] [DecidableEq F] {m l n : ℕ}
-    {G : Matrix (Fin l) (Fin n) F} {M : Matrix (Fin m) (Fin n) F} {U : Matrix (Fin m) (Fin l) F}
-    (hrel : ligeroCodewordRel m G M U) (e : ℕ) :
+theorem mem_ligeroProximityLang_of_ligeroCodewordRel {F : Type} [CommSemiring F] [DecidableEq F]
+    {m l n : ℕ} {G : Matrix (Fin l) (Fin n) F} {M : Matrix (Fin m) (Fin n) F}
+    {U : Matrix (Fin m) (Fin l) F} (hrel : ligeroCodewordRel m G M U) (e : ℕ) :
     M ∈ ligeroProximityLang m G e := by
   subst hrel
   refine ⟨Function.swap (U * G), ?_, by rw [hammingDist_self]; exact Nat.zero_le e⟩
@@ -314,7 +317,7 @@ noncomputable def ligeroProximityReduction {F : Type} [Field F] [Fintype F] [Dec
           else none }
 
 theorem ligeroProximityReduction_outputOn {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    (m : ℕ) {l n : ℕ} [NeZero n] (G : Matrix (Fin l) (Fin n) F) (q : ℕ)
+    {m l n q : ℕ} [NeZero n] (G : Matrix (Fin l) (Fin n) F)
     (M : Matrix (Fin m) (Fin n) F) (r : Fin m → F) (v : Fin l → F) (Q : Fin q → Fin n) :
     (ligeroProximityReduction m G q).verifier.outputOn M (r, v, Q, ()) =
       if ∀ t : Fin q, ligeroColumnCheck G M r v (Q t) = true then some () else none := by
@@ -323,7 +326,7 @@ theorem ligeroProximityReduction_outputOn {F : Type} [Field F] [Fintype F] [Deci
 /-- **Query locality**: the verifier's output depends on `M` only through the `q` queried columns
 `Q t` (`t : Fin q`). -/
 theorem ligeroProximityReduction_outputOn_congr {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    (m : ℕ) {l n : ℕ} [NeZero n] (G : Matrix (Fin l) (Fin n) F) (q : ℕ)
+    {m l n q : ℕ} [NeZero n] (G : Matrix (Fin l) (Fin n) F)
     {M₁ M₂ : Matrix (Fin m) (Fin n) F} (r : Fin m → F) (v : Fin l → F) (Q : Fin q → Fin n)
     (hcols : ∀ t : Fin q, ∀ i : Fin m, M₁ i (Q t) = M₂ i (Q t)) :
     (ligeroProximityReduction m G q).verifier.outputOn M₁ (r, v, Q, ()) =
@@ -355,7 +358,7 @@ theorem ligeroProximityReduction_complete {F : Type} [Field F] [Fintype F] [Deci
   have hchk : ∀ t : Fin q, ligeroColumnCheck G (U * G) r (ligeroRowComb r U) (Q t) = true :=
     fun t => ligeroColumnCheck_honest G U r (Q t)
   refine (PMF.toOuterMeasure_pure_apply _ _).trans (ite_eq_right fun h => h ⟨?_, trivial⟩)
-  exact (ligeroProximityReduction_outputOn m G q (U * G) r (ligeroRowComb r U) Q).trans
+  exact (ligeroProximityReduction_outputOn G (U * G) r (ligeroRowComb r U) Q).trans
     (ite_eq_left hchk)
 
 private lemma ligeroProximityReduction_rbrSound_of_rowBound
@@ -386,7 +389,7 @@ private lemma ligeroProximityReduction_rbrSound_of_rowBound
     change (ProbComp.eval (ProbComp.uniform (Fin q → Fin n))).toOuterMeasure
       {Q | ∀ t : Fin q, ligeroColumnCheck G M r v (Q t) = true} ≤ _
     rw [ProbComp.eval_uniform]
-    exact toOuterMeasure_ligeroColumnCheck_all_le G M r v hfar
+    exact toOuterMeasure_ligeroColumnCheck_all_le hfar
   · rw [ligeroProximityReduction_outputOn] at hout
     split_ifs at hout with hchk
     exact hS hchk
@@ -410,7 +413,7 @@ theorem ligeroProximityReduction_rbrSound_of_three_mul_lt_minDist
     intro V hV
     by_contra hle
     exact hM ⟨V, hV, Nat.le_of_not_lt hle⟩
-  simpa only [Matrix.vecMul_eq_sum_smul_swap] using
+  simpa only [vecMul_eq_sum_smul_swap] using
     toOuterMeasure_sum_smul_close_le_of_three_mul_lt_minDist hmin hfar
 
 /-- **Plain-model soundness of the Ligero proximity reduction within `d / 3`** against every
@@ -448,7 +451,7 @@ theorem ligeroProximityReduction_reedSolomon_rbrSound
     rwa [codeOfGenerator_reedSolomonGenerator]
   have hbound := toOuterMeasure_sum_smul_reedSolomon_close_le hα
     (by simpa only [Fintype.card_fin] using hunique) hfar
-  simpa only [codeOfGenerator_reedSolomonGenerator, Matrix.vecMul_eq_sum_smul_swap,
+  simpa only [codeOfGenerator_reedSolomonGenerator, vecMul_eq_sum_smul_swap,
     Fintype.card_fin] using hbound
 
 /-- **Plain-model soundness of the Reed–Solomon Ligero proximity reduction across the full
@@ -479,12 +482,12 @@ column-Hamming distance `e` of `Function.swap (U * G)`. If a claimed bilinear ev
 probability at most `((n - (e + 1)) / n) ^ q`. -/
 theorem toOuterMeasure_ligeroEvalCheck_false_le {F : Type} [CommRing F] [DecidableEq F]
     {m l n q e : ℕ} [NeZero n]
-    (G : Matrix (Fin l) (Fin n) F)
+    {G : Matrix (Fin l) (Fin n) F}
     (hmin : 2 * (e : ℕ∞) < minDist (codeOfGenerator G : Set (Fin n → F)))
     (hinj : Function.Injective (fun v : Fin l → F => v ᵥ* G))
     {M : Matrix (Fin m) (Fin n) F} {U : Matrix (Fin m) (Fin l) F}
     (hclose : hammingDist (Function.swap M) (Function.swap (U * G)) ≤ e)
-    (b : Fin m → F) (c : Fin l → F) (w : F) (hfalse : ligeroEval U b c ≠ w)
+    {b : Fin m → F} {c : Fin l → F} {w : F} (hfalse : ligeroEval U b c ≠ w)
     (v : Fin l → F) :
     (PMF.uniformOfFintype (Fin q → Fin n)).toOuterMeasure
         {Q | ∀ t : Fin q, ligeroEvalCheck G M b c w v (Q t) = true} ≤
@@ -496,8 +499,7 @@ theorem toOuterMeasure_ligeroEvalCheck_false_le {F : Type} [CommRing F] [Decidab
         (v ᵥ* G) (vecMul_mem_codeOfGenerator G v)
         (ligeroRowComb b U ᵥ* G) (vecMul_mem_codeOfGenerator G _) hcw_ne
     have hclose_row : hammingDist (b ᵥ* M) (ligeroRowComb b U ᵥ* G) ≤ e := by
-      rw [ligeroRowComb_mul, Matrix.vecMul_eq_sum_smul_swap b M,
-        Matrix.vecMul_eq_sum_smul_swap b (U * G)]
+      rw [ligeroRowComb_mul, vecMul_eq_sum_smul_swap b M, vecMul_eq_sum_smul_swap b (U * G)]
       exact (hammingDist_sum_smul_le b (Function.swap M) (Function.swap (U * G))).trans hclose
     rw [hammingDist_comm]
     exact ForMathlib.lt_hammingDist_of_add_lt (two_mul e ▸ hgt.trans_eq (hammingDist_comm _ _))
@@ -505,7 +507,7 @@ theorem toOuterMeasure_ligeroEvalCheck_false_le {F : Type} [CommRing F] [Decidab
   by_cases hvw : v ⬝ᵥ c = w
   · have hv : v ≠ ligeroRowComb b U := fun hEq => hfalse (by rw [ligeroEval, ← hEq, hvw])
     refine ((PMF.uniformOfFintype (Fin q → Fin n)).toOuterMeasure.mono fun Q hQ => ?_).trans
-      (toOuterMeasure_ligeroColumnCheck_all_le G M b v (hv_ne hv))
+      (toOuterMeasure_ligeroColumnCheck_all_le (hv_ne hv))
     intro t
     have ht := hQ t
     simp only [ligeroEvalCheck, ligeroColumnCheck, decide_eq_true_eq] at ht ⊢

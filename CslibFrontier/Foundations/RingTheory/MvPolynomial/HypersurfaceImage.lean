@@ -30,10 +30,10 @@ the proof of Proposition 17.2 in [OpenAI2026HamiltonianPermanent, Section 17.2].
 
 ## Main results
 
-* `MvPolynomial.exists_displacement_avoiding_of_card` chooses a displacement
-  from an indexed grid in an integral domain.
-* `MvPolynomial.exists_displacement_avoiding` obtains the relation from a
-  dimension bound and chooses a displacement over an infinite field.
+* `Cslib.ForMathlib.MvPolynomial.exists_displacement_avoiding_of_card` chooses a displacement from
+  an indexed grid in an integral domain.
+* `Cslib.ForMathlib.MvPolynomial.exists_displacement_avoiding` obtains the relation from a dimension
+  bound and chooses a displacement over an infinite field.
 
 ## References
 
@@ -43,9 +43,9 @@ the proof of Proposition 17.2 in [OpenAI2026HamiltonianPermanent, Section 17.2].
 
 public section
 
-namespace MvPolynomial
+namespace Cslib.ForMathlib.MvPolynomial
 
-open Ideal
+open _root_.MvPolynomial _root_.Ideal
 
 variable {R I : Type*} [CommRing R]
 
@@ -64,7 +64,7 @@ private theorem exists_ne_zero_aeval_mem_span_singleton
   have hdep : ¬ AlgebraicIndependent k y := by
     intro hy
     obtain ⟨m, _⟩ := Ideal.exists_maximal R
-    obtain ⟨s, he, hs, _⟩ := m.exists_trdeg_eq_height k
+    obtain ⟨s, he, hs, _⟩ := Cslib.ForMathlib.Ideal.exists_trdeg_eq_height k m
     rw [hs] at hR
     have hle : s ≤ Fintype.card I := by exact_mod_cast hR
     have hlt : Fintype.card I + 1 ≤ s := by
@@ -183,4 +183,4 @@ theorem exists_displacement_avoiding [Infinite k]
   obtain ⟨v, hv⟩ := exists_displacement_avoiding_of_card φ t f q hq (by simp) (le_radical hrel)
   exact ⟨φ ∘ v, hv⟩
 
-end MvPolynomial
+end Cslib.ForMathlib.MvPolynomial

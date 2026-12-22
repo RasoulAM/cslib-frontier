@@ -21,8 +21,10 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 # Relative Hamming distance and Hamming distance one
 
 The coordinates where two functions agree and those where they differ make up all the coordinates
-(`card_filter_eq_add_hammingDist`), so the Hamming distance is the number of coordinates times one
-minus the density of the coordinates of agreement (`hammingDist_eq_card_mul_one_sub_dens`). The
+(`card_filter_eq_add_hammingDist`), so agreeing on a subset `s` bounds the distance by
+`Fintype.card ι - #s` (`Cslib.ForMathlib.hammingDist_le_card_sub_of_eqOn`) and the Hamming distance
+is the number of coordinates times one minus the density of the coordinates of agreement
+(`hammingDist_eq_card_mul_one_sub_dens`). The
 relative Hamming distance is the probability that the two functions differ at a uniformly random
 coordinate (`hammingDist_div_eq_expect`). A distance of at most `r + s` splits into one of at
 most `r` followed by one of at most `s` (`exists_hammingDist_le_and_hammingDist_le`). Conversely, a
@@ -48,8 +50,8 @@ them from either side gives the same number (`card_hammingEdges_comm`,
 
 ## Main results
 
-* `card_filter_eq_add_hammingDist`, `hammingDist_eq_card_mul_one_sub_dens`: the coordinates of
-  agreement and of disagreement.
+* `card_filter_eq_add_hammingDist`, `Cslib.ForMathlib.hammingDist_le_card_sub_of_eqOn`,
+  `hammingDist_eq_card_mul_one_sub_dens`: the coordinates of agreement and of disagreement.
 * `hammingDist_div_eq_expect`: the relative Hamming distance is a probability.
 * `exists_hammingDist_le_and_hammingDist_le`: splitting a distance.
 * `hammingDist_eq_one_iff`: Hamming distance one.
@@ -84,6 +86,13 @@ theorem card_filter_eq_add_hammingDist (x y : ∀ i, β i) :
     #{i | x i = y i} + hammingDist x y = Fintype.card ι := by
   rw [hammingDist, ← card_univ]
   exact card_filter_add_card_filter_not _
+
+/-- Agreement on a coordinate subset `s` bounds the Hamming distance by `Fintype.card ι - #s`. -/
+theorem Cslib.ForMathlib.hammingDist_le_card_sub_of_eqOn {x y : ∀ i, β i} {s : Finset ι}
+    (h : ∀ i ∈ s, x i = y i) : hammingDist x y ≤ Fintype.card ι - #s := by
+  have htot := card_filter_eq_add_hammingDist x y
+  have hle : #s ≤ #{i | x i = y i} := card_le_card fun i hi => mem_filter.2 ⟨mem_univ _, h i hi⟩
+  omega
 
 /-- The Hamming distance is the number of coordinates times one minus the density of the
 coordinates where the functions agree. -/
@@ -209,6 +218,12 @@ theorem hammingDist_sum_type {ι₁ ι₂ α : Type*} [Fintype ι₁] [Fintype �
     hammingDist v w = hammingDist (fun i => v (.inl i)) (fun i => w (.inl i)) +
       hammingDist (fun j => v (.inr j)) (fun j => w (.inr j)) := by
   simp only [hammingDist, card_filter, Fintype.sum_sum_type]
+
+/-- Hamming distance on a product of finite types is the sum of the row distances. -/
+theorem Cslib.ForMathlib.hammingDist_prod_type {κ : Type*} [Fintype κ]
+    {α : ι × κ → Type*} [∀ p, DecidableEq (α p)] (x y : ∀ p, α p) :
+    hammingDist x y = ∑ i, hammingDist (fun j => x (i, j)) (fun j => y (i, j)) := by
+  simp only [hammingDist, card_filter, Fintype.sum_prod_type]
 
 /-- The pairs of `A × B` at Hamming distance one: the edges of the Hamming graph between `A` and
 `B`. -/

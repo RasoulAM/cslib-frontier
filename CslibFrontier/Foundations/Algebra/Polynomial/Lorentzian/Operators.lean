@@ -61,37 +61,26 @@ variable {σ : Type*} [Fintype σ]
 
 private lemma dirDeriv_isHomogeneous {d : ℕ}
     {P : MvPolynomial σ ℝ} (hP : P.IsHomogeneous (d + 1)) (w : σ → ℝ) :
-    (dirDeriv w P).IsHomogeneous d := by
-  unfold dirDeriv
-  refine MvPolynomial.IsHomogeneous.sum Finset.univ _ _ fun i _ => ?_
-  have hC : (MvPolynomial.C (w i) : MvPolynomial σ ℝ).IsHomogeneous 0 :=
-    MvPolynomial.isHomogeneous_C σ (w i)
-  simpa only [zero_add] using hC.mul (isHomogeneous_pderiv hP i)
+    (dirDeriv w P).IsHomogeneous d :=
+  IsHomogeneous.sum _ _ _ fun i _ => by
+    simpa only [zero_add] using (isHomogeneous_C σ (w i)).mul (isHomogeneous_pderiv hP i)
 
 private lemma dirDeriv_isNonnegCoeff
     {P : MvPolynomial σ ℝ} (hP : ∀ α, 0 ≤ P.coeff α) {w : σ → ℝ} (hw : ∀ i, 0 ≤ w i) :
-    ∀ α, 0 ≤ (dirDeriv w P).coeff α := by
-  intro α
-  unfold dirDeriv
-  rw [MvPolynomial.coeff_sum]
-  exact Finset.sum_nonneg fun i _ => by
-    rw [MvPolynomial.coeff_C_mul]
-    exact mul_nonneg (hw i) (isNonnegCoeff_pderiv hP i α)
+    ∀ α, 0 ≤ (dirDeriv w P).coeff α := fun α =>
+  (coeff_sum univ (fun i => C (w i) * pderiv i P) α).symm ▸ sum_nonneg fun i _ =>
+    (coeff_C_mul α (w i) _).symm ▸ mul_nonneg (hw i) (isNonnegCoeff_pderiv hP i α)
 
 private lemma dirDeriv_pderiv (w : σ → ℝ) (i : σ) (P : MvPolynomial σ ℝ) :
     MvPolynomial.pderiv i (dirDeriv w P) = dirDeriv w (MvPolynomial.pderiv i P) := by
-  unfold dirDeriv
-  rw [map_sum]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [MvPolynomial.pderiv_C_mul, MvPolynomial.pderiv_comm]
+  simp only [dirDeriv, map_sum, MvPolynomial.pderiv_C_mul, MvPolynomial.pderiv_comm]
 
 private lemma iterPDeriv_dirDeriv (α : σ →₀ ℕ) (w : σ → ℝ) (P : MvPolynomial σ ℝ) :
-    iterPDeriv α (dirDeriv w P) = dirDeriv w (iterPDeriv α P) := by
-  refine finsupp_induction_single_one
-    (p := fun α => iterPDeriv α (dirDeriv w P) = dirDeriv w (iterPDeriv α P)) ?_ ?_ α
-  · rw [iterPDeriv_zero, iterPDeriv_zero]
-  · intro γ i ih
-    rw [iterPDeriv_add_single, iterPDeriv_add_single, ih, dirDeriv_pderiv]
+    iterPDeriv α (dirDeriv w P) = dirDeriv w (iterPDeriv α P) :=
+  finsupp_induction_single_one
+    (p := fun α => iterPDeriv α (dirDeriv w P) = dirDeriv w (iterPDeriv α P))
+    (by simp)
+    (fun _ _ ih => by rw [iterPDeriv_add_single, iterPDeriv_add_single, ih, dirDeriv_pderiv]) α
 
 private lemma dirDeriv_isLorentzian_of_posOrthant
     {d : ℕ} {P : MvPolynomial σ ℝ} (hP : IsLorentzian (d + 1) P)
@@ -100,197 +89,71 @@ private lemma dirDeriv_isLorentzian_of_posOrthant
   classical
   refine ⟨dirDeriv_isHomogeneous hP.isHomogeneous w,
     dirDeriv_isNonnegCoeff hP.coeff_nonneg (fun i => (hw i).le), ?_, ?_⟩
-  · -- Part 1: M-convexity of the downward shadow `{γ | ∃ k, γ + e_k ∈ P.support}`.
-    have hmem : ∀ γ : σ →₀ ℕ,
+  · have hmem (γ : σ →₀ ℕ) :
         γ ∈ (dirDeriv w P).support ↔ ∃ k : σ, γ + Finsupp.single k (1 : ℕ) ∈ P.support := by
-      intro γ
-      rw [MvPolynomial.mem_support_iff, dirDeriv, MvPolynomial.coeff_sum]
-      have hterm_nn : ∀ k ∈ Finset.univ,
-          0 ≤ (MvPolynomial.C (w k) * MvPolynomial.pderiv k P).coeff γ := fun k _ => by
-        rw [MvPolynomial.coeff_C_mul]
-        exact mul_nonneg (hw k).le (isNonnegCoeff_pderiv hP.coeff_nonneg k γ)
-      constructor
-      · intro hne
-        by_contra hall
-        push Not at hall
-        exact hne <| Finset.sum_eq_zero fun k _ => by
-          rw [MvPolynomial.coeff_C_mul, MvPolynomial.coeff_pderiv,
-            MvPolynomial.notMem_support_iff.mp (hall k), zero_mul, mul_zero]
-      · rintro ⟨k, hk⟩ hsum0
-        have htk := (Finset.sum_eq_zero_iff_of_nonneg hterm_nn).mp hsum0 k (Finset.mem_univ k)
-        rw [MvPolynomial.coeff_C_mul, MvPolynomial.coeff_pderiv] at htk
-        have hpos : ((γ k : ℝ) + 1) ≠ 0 := by positivity
-        exact MvPolynomial.mem_support_iff.mp hk <|
-          (mul_eq_zero.mp ((mul_eq_zero.mp htk).resolve_left (hw k).ne')).resolve_right hpos
+      rw [mem_support_iff, dirDeriv, coeff_sum, ← not_iff_not, not_not, not_exists,
+        sum_eq_zero_iff_of_nonneg fun k _ =>
+          (coeff_C_mul γ (w k) _).symm ▸
+            mul_nonneg (hw k).le (isNonnegCoeff_pderiv hP.coeff_nonneg k γ)]
+      simp only [mem_univ, forall_const, coeff_C_mul, mul_eq_zero, (hw _).ne', false_or,
+        ← notMem_support_iff, mem_support_pderiv_iff]
     intro α hα β hβ i hi
     obtain ⟨k₁, hα'⟩ := (hmem α).mp hα
     obtain ⟨k₂, hβ'⟩ := (hmem β).mp hβ
     set α' := α + Finsupp.single k₁ (1 : ℕ)
     set β' := β + Finsupp.single k₂ (1 : ℕ)
-    have hshift : ∀ (μ : σ →₀ ℕ) (a b c : σ), 0 < μ a →
-        (μ - Finsupp.single a (1 : ℕ) + Finsupp.single b (1 : ℕ)) + Finsupp.single c (1 : ℕ) =
-        (μ + Finsupp.single c (1 : ℕ)) - Finsupp.single a (1 : ℕ) + Finsupp.single b (1 : ℕ) := by
-      intro μ a b c hμa
-      ext m
-      simp only [add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-      split_ifs <;> subst_vars <;> omega
+    have hfinish {γ : σ →₀ ℕ} (hγ : γ ∈ P.support)
+        (hγ_eq : γ = α - Finsupp.single i 1 + Finsupp.single k₁ 1 + Finsupp.single k₂ 1)
+        (hk₁k₂ : k₁ ≠ k₂) (hγk₂ : γ k₂ = β' k₂) (hγi : β' i ≤ γ i) :
+        ∃ j, α j < β j ∧ α - Finsupp.single i 1 + Finsupp.single j 1 ∈ (dirDeriv w P).support := by
+      by_cases hk₁_lt : α k₁ < β k₁
+      · exact ⟨k₁, hk₁_lt, (hmem _).mpr ⟨k₂, hγ_eq ▸ hγ⟩⟩
+      obtain ⟨j₂, hj₂', hstep2⟩ := hP.mConvexSupport γ hγ β' hβ' k₁ (by grind [Finsupp.tsub_apply])
+      refine ⟨j₂, by grind [Finsupp.tsub_apply], (hmem _).mpr ⟨k₂, ?_⟩⟩
+      rwa [hγ_eq, add_right_comm _ (Finsupp.single k₁ 1), add_tsub_cancel_right,
+        add_right_comm] at hstep2
     by_cases hi' : β' i < α' i
     · obtain ⟨j, hj', hstep⟩ := hP.mConvexSupport α' hα' β' hβ' i hi'
       by_cases hj : α j < β j
-      · refine ⟨j, hj, (hmem _).mpr ⟨k₁, ?_⟩⟩
-        rw [hshift α i j k₁ (by omega)]
-        exact hstep
-      · -- `α' j < β' j` with `β j ≤ α j` forces `j = k₂`, `α k₂ = β k₂`, `k₁ ≠ k₂`, `i ≠ k₂`.
-        have hjk₂ : j = k₂ := by
-          by_contra hne
-          simp only [α', β', add_apply, Finsupp.single_apply] at hj'
-          split_ifs at hj' <;> subst_vars <;> omega
-        subst hjk₂
-        have hk₁j : k₁ ≠ j := by
-          rintro rfl
-          simp only [α', β', add_apply, Finsupp.single_eq_same] at hj'
-          omega
-        have hij : i ≠ j := by
-          rintro rfl
-          omega
-        set γ := α' - Finsupp.single i (1 : ℕ) + Finsupp.single j (1 : ℕ)
-        by_cases hk₁i : k₁ = i
-        · subst hk₁i
-          have hγ_eq : γ = α + Finsupp.single j (1 : ℕ) := by
-            ext m
-            simp only [γ, α', add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-            split_ifs <;> subst_vars <;> omega
-          have hiγ : β' k₁ < γ k₁ := by
-            simp only [hγ_eq, β', add_apply, Finsupp.single_apply]
-            split_ifs <;> subst_vars <;> omega
-          obtain ⟨j₂, hj₂', hstep2⟩ := hP.mConvexSupport γ hstep β' hβ' k₁ hiγ
-          have hj₂ : α j₂ < β j₂ := by
-            simp only [hγ_eq, β', add_apply, Finsupp.single_apply] at hj₂'
-            split_ifs at hj₂' <;> omega
-          refine ⟨j₂, hj₂, (hmem _).mpr ⟨j, ?_⟩⟩
-          rw [hshift α k₁ j₂ j (by omega), ← hγ_eq]
-          exact hstep2
-        · by_cases hk₁_lt : α k₁ < β k₁
-          · refine ⟨k₁, hk₁_lt, (hmem _).mpr ⟨j, ?_⟩⟩
-            have hrew : α - Finsupp.single i (1 : ℕ) + Finsupp.single k₁ (1 : ℕ) +
-                Finsupp.single j (1 : ℕ) = γ := by
-              ext m
-              simp only [γ, α', add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-              split_ifs <;> subst_vars <;> omega
-            rwa [hrew]
-          · have hk₁γ : β' k₁ < γ k₁ := by
-              simp only [γ, α', β', add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-              split_ifs <;> subst_vars <;> first | exact absurd rfl hk₁j | omega
-            obtain ⟨j₂, hj₂', hstep2⟩ := hP.mConvexSupport γ hstep β' hβ' k₁ hk₁γ
-            have hj₂ : α j₂ < β j₂ := by
-              have hj₂k₁ : j₂ ≠ k₁ := by
-                rintro rfl
-                omega
-              have hj₂i : j₂ ≠ i := by
-                rintro rfl
-                simp only [γ, α', β', add_apply, Finsupp.tsub_apply, Finsupp.single_apply] at hj₂'
-                split_ifs at hj₂' <;> subst_vars <;> first | exact absurd rfl hk₁i | omega
-              simp only [γ, α', β', add_apply, Finsupp.tsub_apply, Finsupp.single_apply] at hj₂'
-              split_ifs at hj₂' <;> subst_vars <;> omega
-            refine ⟨j₂, hj₂, (hmem _).mpr ⟨j, ?_⟩⟩
-            have hrew : α - Finsupp.single i (1 : ℕ) + Finsupp.single j₂ (1 : ℕ) +
-                Finsupp.single j (1 : ℕ) =
-                γ - Finsupp.single k₁ (1 : ℕ) + Finsupp.single j₂ (1 : ℕ) := by
-              ext m
-              simp only [γ, α', add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-              split_ifs <;> subst_vars <;> omega
-            rwa [hrew]
-    · -- `¬ (β' i < α' i)` with `β i < α i` forces `i = k₂`, `α i = β i + 1`, and `k₁ ≠ i`.
-      have hik₂ : i = k₂ := by
-        by_contra hne
-        simp only [α', β', add_apply, Finsupp.single_apply] at hi'
-        split_ifs at hi' <;> subst_vars <;> omega
+      · exact ⟨j, hj, (hmem _).mpr ⟨k₁,
+          finsupp_add_single_sub_add_single (α := α) (i := i) (k := k₁) (by omega) ▸ hstep⟩⟩
+      have hjk₂ : j = k₂ := by grind
+      subst hjk₂
+      exact hfinish hstep
+        ((finsupp_add_single_sub_add_single (α := α) (k := k₁) (by omega)).trans
+          (add_right_comm _ _ _))
+        (by grind) (by grind [Finsupp.tsub_apply]) (by grind [Finsupp.tsub_apply])
+    · have hik₂ : i = k₂ := by grind
       subst hik₂
-      have hαi_eq : α i = β i + 1 := by
-        simp only [α', β', add_apply, Finsupp.single_apply] at hi'
-        split_ifs at hi' <;> omega
-      have hk₁i : k₁ ≠ i := by
-        rintro rfl
-        simp only [α', β', add_apply, Finsupp.single_eq_same] at hi'
-        omega
-      by_cases hk₁_lt : α k₁ < β k₁
-      · refine ⟨k₁, hk₁_lt, (hmem _).mpr ⟨i, ?_⟩⟩
-        have hrew : α - Finsupp.single i (1 : ℕ) + Finsupp.single k₁ (1 : ℕ) +
-            Finsupp.single i (1 : ℕ) = α' := by
-          ext m
-          simp only [α', add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-          split_ifs <;> subst_vars <;> omega
-        rwa [hrew]
-      · have hk₁' : β' k₁ < α' k₁ := by
-          simp only [α', β', add_apply, Finsupp.single_apply]
-          split_ifs <;> subst_vars <;> first | exact absurd rfl hk₁i | omega
-        obtain ⟨j, hj', hstep⟩ := hP.mConvexSupport α' hα' β' hβ' k₁ hk₁'
-        have hj : α j < β j := by
-          have hjk₁ : j ≠ k₁ := by
-            rintro rfl
-            omega
-          have hji : j ≠ i := by
-            rintro rfl
-            simp only [α', β', add_apply, Finsupp.single_apply] at hj'
-            split_ifs at hj' <;> subst_vars <;> first | exact absurd rfl hk₁i | omega
-          simp only [α', β', add_apply, Finsupp.single_apply] at hj'
-          split_ifs at hj' <;> subst_vars <;> omega
-        refine ⟨j, hj, (hmem _).mpr ⟨i, ?_⟩⟩
-        have hrew : α - Finsupp.single i (1 : ℕ) + Finsupp.single j (1 : ℕ) +
-            Finsupp.single i (1 : ℕ) =
-            α' - Finsupp.single k₁ (1 : ℕ) + Finsupp.single j (1 : ℕ) := by
-          ext m
-          simp only [α', add_apply, Finsupp.tsub_apply, Finsupp.single_apply]
-          split_ifs <;> subst_vars <;> omega
-        rwa [hrew]
-  · -- Part 2: Degree-2 Hessian equals `hessian w (iterPDeriv α P)` by Euler's identity.
-    intro α hα
+      exact hfinish hα'
+        (by rw [add_right_comm, tsub_add_cancel_of_le (finsupp_single_le_of_pos (by omega))])
+        (by grind) (by grind) (by grind)
+  · intro α hα
     rw [iterPDeriv_dirDeriv]
     have hQ : IsLorentzian 3 (iterPDeriv α P) := by
-      have h := hP.iterPDeriv α (by omega)
-      have hsub : d + 1 - ∑ i : σ, α i = 3 := by omega
-      rwa [hsub] at h
-    have hH_eq : MvPolynomial.hessian 0 (dirDeriv w (iterPDeriv α P)) =
-        MvPolynomial.hessian w (iterPDeriv α P) := by
-      ext i j
-      simp only [MvPolynomial.hessian, dirDeriv_pderiv]
-      unfold dirDeriv
-      rw [map_sum]
-      have hdeg1 :
-          (MvPolynomial.pderiv i (MvPolynomial.pderiv j (iterPDeriv α P))).IsHomogeneous 1 :=
-        isHomogeneous_pderiv (isHomogeneous_pderiv hQ.isHomogeneous j) i
-      have heul := euler_identity hdeg1 w
-      simp only [Nat.cast_one, one_mul] at heul
-      rw [← heul]
-      refine Finset.sum_congr rfl fun k _ => ?_
-      rw [map_mul, MvPolynomial.eval_C]
-      congr 1
-      exact (eval_eq_eval_zero_of_isHomogeneous_zero (isHomogeneous_pderiv hdeg1 k) w).symm
-    rw [hH_eq]
-    exact hQ.concaveOn_log_and_hessian.2 w hw
+      simpa only [show d + 1 - ∑ i : σ, α i = 3 by omega] using hP.iterPDeriv α (by omega)
+    simpa only [show hessian 0 (dirDeriv w (iterPDeriv α P)) = hessian w (iterPDeriv α P) from
+      Matrix.ext fun i j => by
+        have hdeg1 := isHomogeneous_pderiv (isHomogeneous_pderiv hQ.isHomogeneous j) i
+        rw [hessian, hessian, dirDeriv_pderiv, dirDeriv_pderiv]
+        simpa only [dirDeriv, map_sum, map_mul, eval_C, Nat.cast_one, one_mul,
+          eval_eq_eval_zero_of_isHomogeneous_zero (isHomogeneous_pderiv hdeg1 _) w] using
+          euler_identity hdeg1 w] using hQ.concaveOn_log_and_hessian.2 w hw
 
 /-- Nonnegative directional derivatives `∂_w` (`w ≥ 0`) preserve `IsLorentzian`. -/
 theorem IsLorentzian.dirDeriv
     {d : ℕ} {P : MvPolynomial σ ℝ} (hP : IsLorentzian (d + 1) P)
     {w : σ → ℝ} (hw : ∀ i, 0 ≤ w i) :
-    IsLorentzian d (Lorentzian.dirDeriv w P) := by
-  let wseq : ℕ → σ → ℝ := fun k i => w i + 1 / ((k : ℝ) + 1)
-  have hwseq : ∀ k, wseq k ∈ posOrthant σ := fun k i => by
-    have : (0 : ℝ) < 1 / ((k : ℝ) + 1) := by positivity
-    linarith [hw i]
-  refine isLorentzian_of_tendsto (dirDeriv_isHomogeneous hP.isHomogeneous w)
-    (fun k => dirDeriv_isLorentzian_of_posOrthant hP (hwseq k)) fun α => ?_
-  have hcoeff : ∀ v : σ → ℝ, (Lorentzian.dirDeriv v P).coeff α =
-      ∑ i : σ, v i * (MvPolynomial.pderiv i P).coeff α := fun v => by
-    unfold Lorentzian.dirDeriv
-    rw [MvPolynomial.coeff_sum]
-    exact Finset.sum_congr rfl fun i _ => MvPolynomial.coeff_C_mul _ _ _
-  simp_rw [hcoeff]
-  refine tendsto_finsetSum Finset.univ fun i _ => ?_
-  have hwlim : Filter.Tendsto (fun k : ℕ => w i + 1 / ((k : ℝ) + 1)) Filter.atTop (nhds (w i)) := by
-    simpa only [add_zero] using
-      (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).const_add (w i)
-  exact hwlim.mul_const _
+    IsLorentzian d (Lorentzian.dirDeriv w P) :=
+  isLorentzian_of_tendsto (dirDeriv_isHomogeneous hP.isHomogeneous w)
+    (fun k => dirDeriv_isLorentzian_of_posOrthant hP
+      (w := fun i => w i + 1 / ((k : ℝ) + 1)) fun i =>
+      add_pos_of_nonneg_of_pos (hw i) (by positivity)) fun α => by
+    simp only [Lorentzian.dirDeriv, MvPolynomial.coeff_sum, MvPolynomial.coeff_C_mul]
+    exact tendsto_finsetSum _ fun i _ =>
+      (show Filter.Tendsto (fun k : ℕ => w i + 1 / ((k : ℝ) + 1)) Filter.atTop (nhds (w i)) by
+        simpa only [add_zero] using
+          (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).const_add (w i)).mul_const _
 
 end DirDeriv
 
@@ -304,16 +167,16 @@ private lemma eval_linearSubst [Fintype τ] (A : Matrix σ τ ℝ)
     (P : MvPolynomial σ ℝ) (x : τ → ℝ) :
     MvPolynomial.eval x (linearSubst A P) =
       MvPolynomial.eval (A.mulVec x) P := by
-  induction P using MvPolynomial.induction_on with
-  | C r =>
-    simp [linearSubst]
-  | add P Q ihP ihQ => rw [map_add, map_add, map_add, ihP, ihQ]
-  | mul_X P i ihP =>
-    rw [map_mul, map_mul, map_mul, ihP, MvPolynomial.eval_X]
-    congr 1
-    unfold linearSubst
-    rw [MvPolynomial.aeval_X, map_sum]
-    simp only [map_mul, MvPolynomial.eval_C, MvPolynomial.eval_X, mulVec, dotProduct]
+  rw [← MvPolynomial.coe_aeval_eq_eval, ← MvPolynomial.coe_aeval_eq_eval]
+  exact AlgHom.congr_fun (MvPolynomial.algHom_ext (f := (aeval x).comp (linearSubst A))
+    (g := aeval (A.mulVec x)) fun i => by simp [linearSubst, mulVec, dotProduct]) P
+
+private lemma linearSubst_monomial [Fintype τ] (A : Matrix σ τ ℝ) (α : σ →₀ ℕ) (c : ℝ) :
+    linearSubst A (MvPolynomial.monomial α c) =
+      MvPolynomial.C c *
+        ∏ i ∈ α.support, (∑ l : τ, MvPolynomial.C (A i l) * MvPolynomial.X l) ^ α i := by
+  rw [linearSubst, MvPolynomial.aeval_monomial, Algebra.algebraMap_eq_smul_one,
+    ← MvPolynomial.C_eq_smul_one, Finsupp.prod]
 
 /-- Linear variable substitutions preserve homogeneity of degree `d`. -/
 lemma isHomogeneous_linearSubst [Fintype τ] (A : Matrix σ τ ℝ)
@@ -321,31 +184,15 @@ lemma isHomogeneous_linearSubst [Fintype τ] (A : Matrix σ τ ℝ)
     (linearSubst A P).IsHomogeneous d := by
   rw [P.as_sum, map_sum]
   refine MvPolynomial.IsHomogeneous.sum P.support _ _ fun α hα => ?_
-  rw [MvPolynomial.monomial_eq, map_mul, linearSubst, MvPolynomial.aeval_C,
-    Algebra.algebraMap_eq_smul_one, ← MvPolynomial.C_eq_smul_one, map_finsuppProd]
-  have hC : (MvPolynomial.C (P.coeff α) : MvPolynomial τ ℝ).IsHomogeneous 0 :=
-    MvPolynomial.isHomogeneous_C τ (P.coeff α)
-  have hprod : (∏ i ∈ α.support,
-      (MvPolynomial.aeval (fun j => ∑ l : τ, MvPolynomial.C (A j l) * MvPolynomial.X l)
-        ((MvPolynomial.X i : MvPolynomial σ ℝ) ^ α i))).IsHomogeneous (∑ i ∈ α.support, α i) := by
-    refine MvPolynomial.IsHomogeneous.prod α.support
-      (fun i => MvPolynomial.aeval (fun j => ∑ l : τ, MvPolynomial.C (A j l) * MvPolynomial.X l)
-        ((MvPolynomial.X i : MvPolynomial σ ℝ) ^ α i))
-      (fun i => α i) fun i _ => ?_
-    rw [map_pow, MvPolynomial.aeval_X]
-    have hlin :
-        (∑ l : τ, MvPolynomial.C (A i l) * MvPolynomial.X l : MvPolynomial τ ℝ).IsHomogeneous
-          1 := by
-      refine MvPolynomial.IsHomogeneous.sum Finset.univ _ _ fun l _ => ?_
-      simpa only [zero_add] using
-        (MvPolynomial.isHomogeneous_C τ (A i l)).mul (MvPolynomial.isHomogeneous_X ℝ l)
-    simpa only [one_mul] using hlin.pow (α i)
+  rw [linearSubst_monomial]
   have hdeg : ∑ i ∈ α.support, α i = d := by
-    have h1 := hP (MvPolynomial.mem_support_iff.mp hα)
-    rw [Finsupp.weight_apply, Finsupp.sum] at h1
-    simpa only [Pi.one_apply, smul_eq_mul, mul_one] using h1
-  rw [hdeg] at hprod
-  simpa only [zero_add, Finsupp.prod] using hC.mul hprod
+    simpa only [Finsupp.weight_apply, Finsupp.sum, Pi.one_apply, smul_eq_mul, mul_one] using
+      hP (MvPolynomial.mem_support_iff.mp hα)
+  simpa only [zero_add, hdeg] using (isHomogeneous_C τ (P.coeff α)).mul <|
+    IsHomogeneous.prod α.support _ (fun i => α i) fun i _ =>
+      Eq.mp (congrArg _ (Nat.one_mul (α i))) <| (IsHomogeneous.sum univ _ _ fun l _ => by
+        simpa only [zero_add] using
+          (isHomogeneous_C τ (A i l)).mul (isHomogeneous_X ℝ l)).pow (α i)
 
 private lemma isNonnegCoeff_mul {P Q : MvPolynomial σ ℝ}
     (hP : ∀ α, 0 ≤ P.coeff α) (hQ : ∀ α, 0 ≤ Q.coeff α) : ∀ α, 0 ≤ (P * Q).coeff α := fun α => by
@@ -360,30 +207,14 @@ lemma isNonnegCoeff_pow {P : MvPolynomial σ ℝ}
   classical
   induction n with
   | zero =>
-    intro α
-    rw [pow_zero, MvPolynomial.coeff_one]
-    split_ifs <;> norm_num
-  | succ n ih =>
-    rw [pow_succ]
-    exact isNonnegCoeff_mul ih hP
+    exact fun α => by
+      rw [pow_zero, MvPolynomial.coeff_one]
+      split_ifs <;> norm_num
+  | succ n ih => exact pow_succ P n ▸ isNonnegCoeff_mul ih hP
 
 private lemma isNonnegCoeff_sum {ι : Type*} (s : Finset ι) {f : ι → MvPolynomial σ ℝ}
-    (hf : ∀ i ∈ s, ∀ α, 0 ≤ (f i).coeff α) : ∀ α, 0 ≤ (∑ i ∈ s, f i).coeff α := fun α => by
-  rw [MvPolynomial.coeff_sum]
-  exact Finset.sum_nonneg fun i hi => hf i hi α
-
-private lemma isNonnegCoeff_prod {ι : Type*} (s : Finset ι) {f : ι → MvPolynomial σ ℝ}
-    (hf : ∀ i ∈ s, ∀ α, 0 ≤ (f i).coeff α) : ∀ α, 0 ≤ (∏ i ∈ s, f i).coeff α := by
-  classical
-  induction s using Finset.induction_on with
-  | empty =>
-    intro α
-    rw [Finset.prod_empty, MvPolynomial.coeff_one]
-    split_ifs <;> norm_num
-  | insert i s hi ih =>
-    rw [Finset.prod_insert hi]
-    exact isNonnegCoeff_mul (hf i (Finset.mem_insert_self i s))
-      (ih fun j hj => hf j (Finset.mem_insert_of_mem hj))
+    (hf : ∀ i ∈ s, ∀ α, 0 ≤ (f i).coeff α) : ∀ α, 0 ≤ (∑ i ∈ s, f i).coeff α := fun α =>
+  MvPolynomial.coeff_sum s f α ▸ Finset.sum_nonneg fun i hi => hf i hi α
 
 /-- Nonnegative linear substitutions preserve coefficient nonnegativity. -/
 lemma isNonnegCoeff_linearSubst [Fintype τ]
@@ -392,114 +223,48 @@ lemma isNonnegCoeff_linearSubst [Fintype τ]
     ∀ α, 0 ≤ (linearSubst A P).coeff α := by
   classical
   rw [P.as_sum, map_sum]
-  refine isNonnegCoeff_sum P.support fun α _ => ?_
-  rw [MvPolynomial.monomial_eq, map_mul, linearSubst, MvPolynomial.aeval_C,
-    Algebra.algebraMap_eq_smul_one, ← MvPolynomial.C_eq_smul_one, map_finsuppProd]
-  refine isNonnegCoeff_mul (fun β => by
-    rw [MvPolynomial.coeff_C]
-    split_ifs
-    · exact hP α
-    · exact le_refl 0) ?_
-  rw [Finsupp.prod]
-  refine isNonnegCoeff_prod α.support fun i _ => ?_
-  rw [map_pow, MvPolynomial.aeval_X]
-  refine isNonnegCoeff_pow (isNonnegCoeff_sum Finset.univ fun l _ => ?_) (α i)
-  intro β
+  refine isNonnegCoeff_sum P.support fun α _ => linearSubst_monomial A α (P.coeff α) ▸
+    isNonnegCoeff_mul (fun β => by
+      rw [coeff_C]
+      split_ifs <;> simp [hP α]) ?_
+  refine Finset.prod_induction _ (fun Q : MvPolynomial τ ℝ => ∀ β, 0 ≤ Q.coeff β)
+    (fun _ _ => isNonnegCoeff_mul) (isNonnegCoeff_pow (P := 0) (fun _ => by simp) 0) fun i _ => ?_
+  refine isNonnegCoeff_pow (isNonnegCoeff_sum Finset.univ fun l _ β => ?_) (α i)
   rw [MvPolynomial.coeff_C_mul, MvPolynomial.coeff_X]
-  split_ifs
-  · linarith [hA i l]
-  · simp only [mul_zero, le_refl]
+  split_ifs <;> simp [hA i l]
 
 private lemma linearSubst_isLorentzian_of_pos [Fintype σ] [Fintype τ]
     {d : ℕ} {P : MvPolynomial σ ℝ} (hP : IsLorentzian d P)
     {A : Matrix σ τ ℝ} (hA : ∀ i j, 0 < A i j) :
     IsLorentzian d (linearSubst A P) := by
   classical
-  by_cases hτ : IsEmpty τ
-  · cases d with
-    | zero =>
-      refine ⟨isHomogeneous_linearSubst A hP.isHomogeneous,
-        isNonnegCoeff_linearSubst (fun i j => (hA i j).le) hP.coeff_nonneg,
-        fun _ _ _ _ i _ => (hτ.false i).elim, fun _ h => by omega⟩
-    | succ d =>
-      have h0 : linearSubst A P = 0 := by
-        ext α
-        have hsum0 : ∑ j : τ, α j = 0 := Finset.sum_eq_zero fun j _ => (hτ.false j).elim
-        rw [isHomogeneous_coeff_eq_zero (isHomogeneous_linearSubst A hP.isHomogeneous) (by omega)]
-        simp only [AddMonoidAlgebra.coeff_zero, zero_apply]
-      rw [h0]
-      exact IsLorentzian.zero (d + 1)
-  · rw [not_isEmpty_iff] at hτ
-    rw [isLorentzian_iff_isStronglyLogConcave]
-    refine ⟨isHomogeneous_linearSubst A hP.isHomogeneous,
-      isNonnegCoeff_linearSubst (fun i j => (hA i j).le) hP.coeff_nonneg, fun β => ?_⟩
-    -- Commute `iterPDeriv β` past `linearSubst A` via directional derivatives along columns of `A`.
-    have hstep : ∀ γ : τ →₀ ℕ,
-        ∃ Q : MvPolynomial σ ℝ,
-          ((∑ j : τ, γ j) ≤ d → IsLorentzian (d - ∑ j : τ, γ j) Q) ∧
-          (d < (∑ j : τ, γ j) → Q = 0) ∧
-          iterPDeriv γ (linearSubst A P) = linearSubst A Q := by
-      refine finsupp_induction_single_one ?_ ?_
-      · refine ⟨P, fun _ => by
-          simpa only [FunLike.coe_zero, Pi.zero_apply, Finset.sum_const_zero, Nat.sub_zero]
-            using hP,
-          fun h => by
-            simp only [FunLike.coe_zero, Pi.zero_apply, Finset.sum_const_zero] at h
-            omega,
-          by rw [iterPDeriv_zero]⟩
-      · intro γ j ih
-        obtain ⟨Q, hQlor, hQzero, hQeq⟩ := ih
-        let Q' := dirDeriv (fun i => A i j) Q
-        have hsum_add : ∑ l : τ, (γ + Finsupp.single j (1 : ℕ)) l = (∑ l : τ, γ l) + 1 :=
-          finsupp_sum_add_single γ j
-        refine ⟨Q', ?_, ?_, ?_⟩
-        · intro hle
-          have hQ1 : IsLorentzian ((d - ∑ l : τ, (γ + Finsupp.single j (1 : ℕ)) l) + 1) Q := by
-            have hsub : d - ∑ l : τ, γ l =
-                (d - ∑ l : τ, (γ + Finsupp.single j (1 : ℕ)) l) + 1 := by omega
-            rw [← hsub]
-            exact hQlor (by omega)
-          exact hQ1.dirDeriv (fun i => (hA i j).le)
-        · intro hgt
-          by_cases hgt' : d < ∑ l : τ, γ l
-          · unfold Q' dirDeriv
-            rw [hQzero hgt']
-            simp only [map_zero, mul_zero, Finset.sum_const_zero]
-          · have heq : ∑ l : τ, γ l = d := by omega
-            have hQ0 : Q.IsHomogeneous 0 := by
-              have h := (hQlor (by omega)).isHomogeneous
-              rwa [heq, Nat.sub_self] at h
-            unfold Q' dirDeriv
-            exact Finset.sum_eq_zero fun i _ => by
-              rw [pderiv_eq_zero_of_isHomogeneous_zero hQ0 i, mul_zero]
-        · rw [iterPDeriv_add_single, hQeq, pderiv_linearSubst]
-          unfold Q' dirDeriv
-          rw [map_sum]
-          refine Finset.sum_congr rfl fun i _ => ?_
-          rw [map_mul]
-          change A i j • linearSubst A (MvPolynomial.pderiv i Q) =
-            linearSubst A (MvPolynomial.C (A i j)) *
-              linearSubst A (MvPolynomial.pderiv i Q)
-          rw [linearSubst, MvPolynomial.aeval_C, Algebra.algebraMap_eq_smul_one,
-            smul_mul_assoc, one_mul]
-    obtain ⟨Q, hQlor, hQzero, hQeq⟩ := hstep β
-    rw [hQeq]
-    by_cases hle : (∑ j : τ, β j) ≤ d
-    · rcases (hQlor hle).concaveOn_log_and_hessian.1 with hQ0 | hconcQ
-      · exact Or.inl (by rw [hQ0, map_zero])
-      · right
-        refine ⟨convex_posOrthant τ, fun x hx y hy a b ha hb hab => ?_⟩
-        have hAx : A.mulVec x ∈ posOrthant σ := fun i => by
-          simp only [mulVec, dotProduct]
-          exact Finset.sum_pos (fun j _ => mul_pos (hA i j) (hx j)) Finset.univ_nonempty
-        have hAy : A.mulVec y ∈ posOrthant σ := fun i => by
-          simp only [mulVec, dotProduct]
-          exact Finset.sum_pos (fun j _ => mul_pos (hA i j) (hy j)) Finset.univ_nonempty
-        have hlin : A.mulVec (a • x + b • y) = a • A.mulVec x + b • A.mulVec y := by
-          rw [mulVec_add, mulVec_smul, mulVec_smul]
-        simp_rw [eval_linearSubst, hlin]
-        exact hconcQ.2 hAx hAy ha hb hab
-    · exact Or.inl (by rw [hQzero (by omega), map_zero])
+  rw [isLorentzian_iff_isStronglyLogConcave]
+  refine ⟨isHomogeneous_linearSubst A hP.isHomogeneous,
+    isNonnegCoeff_linearSubst (fun i j => (hA i j).le) hP.coeff_nonneg, fun β =>
+      (le_or_gt (∑ j : τ, β j) d).elim (fun hle => ?_) fun hgt =>
+        Or.inl (iterPDeriv_eq_zero_of_lt (isHomogeneous_linearSubst A hP.isHomogeneous) hgt)⟩
+  have hstep : ∀ γ : τ →₀ ℕ, (∑ j : τ, γ j) ≤ d →
+      ∃ Q : MvPolynomial σ ℝ, IsLorentzian (d - ∑ j : τ, γ j) Q ∧
+        iterPDeriv γ (linearSubst A P) = linearSubst A Q :=
+    finsupp_induction_single_one (fun _ => ⟨P, by simpa using hP, iterPDeriv_zero _⟩)
+      fun γ j ih hle' => by
+        obtain ⟨Q, hQlor, hQeq⟩ := ih (by grind)
+        refine ⟨dirDeriv (fun i => A i j) Q,
+          ((show d - ∑ l : τ, (γ + Finsupp.single j (1 : ℕ)) l + 1 = d - ∑ l : τ, γ l by grind) ▸
+            hQlor).dirDeriv fun i => (hA i j).le, ?_⟩
+        rw [iterPDeriv_add_single, hQeq, pderiv_linearSubst]
+        simp only [dirDeriv, map_sum, map_mul, linearSubst, aeval_C,
+          Algebra.algebraMap_eq_smul_one, smul_mul_assoc, one_mul]
+  obtain ⟨Q, hQlor, hQeq⟩ := hstep β hle
+  rw [hQeq]
+  refine hQlor.concaveOn_log_and_hessian.1.imp (fun hQ0 => by rw [hQ0, map_zero]) fun hconcQ =>
+    ⟨convex_posOrthant τ, fun x hx y hy a b ha hb hab => ?_⟩
+  by_cases hτ : Nonempty τ
+  · simp_rw [eval_linearSubst, mulVec_add, mulVec_smul]
+    exact hconcQ.2 (fun i => sum_pos (fun j _ => mul_pos (hA i j) (hx j)) univ_nonempty)
+      (fun i => sum_pos (fun j _ => mul_pos (hA i j) (hy j)) univ_nonempty) ha hb hab
+  · have : IsEmpty τ := not_nonempty_iff.mp hτ
+    rw [Subsingleton.elim y x, Subsingleton.elim (a • x + b • x) x, ← add_smul, hab, one_smul]
 
 /-- Entrywise convergence of matrices implies coefficientwise convergence of `linearSubst`. -/
 lemma tendsto_coeff_linearSubst [Fintype τ]
@@ -510,39 +275,23 @@ lemma tendsto_coeff_linearSubst [Fintype τ]
       Filter.atTop (nhds ((linearSubst A P).coeff α)) := by
   classical
   induction P using MvPolynomial.induction_on with
-  | C r =>
-    intro α
-    simp only [linearSubst, MvPolynomial.aeval_C, Algebra.algebraMap_eq_smul_one]
-    exact tendsto_const_nhds
+  | C r => exact fun _ => by simp [linearSubst]
   | add P Q ihP ihQ =>
-    intro α
-    simp only [map_add, AddMonoidAlgebra.coeff_add]
-    exact (ihP α).add (ihQ α)
+    exact fun α => by simpa [AddMonoidAlgebra.coeff_add] using (ihP α).add (ihQ α)
   | mul_X P i ihP =>
     intro α
-    have hXi : ∀ B : Matrix σ τ ℝ,
-        linearSubst B (P * MvPolynomial.X i) =
-          linearSubst B P * ∑ j : τ, MvPolynomial.C (B i j) * MvPolynomial.X j := by
-      intro B
-      rw [map_mul]
-      unfold linearSubst
-      rw [MvPolynomial.aeval_X]
-    simp_rw [hXi, Finset.mul_sum, MvPolynomial.coeff_sum]
-    refine tendsto_finsetSum Finset.univ fun j _ => ?_
-    have hterm : ∀ B : Matrix σ τ ℝ,
-        (linearSubst B P * (MvPolynomial.C (B i j) * MvPolynomial.X j)).coeff α =
-          B i j * (if j ∈ α.support then
-            (linearSubst B P).coeff (α - Finsupp.single j 1) else 0) := by
-      intro B
-      rw [← mul_assoc, mul_comm (linearSubst B P), mul_assoc,
-        MvPolynomial.coeff_C_mul, mul_comm (linearSubst B P),
-        MvPolynomial.coeff_X_mul']
+    have hterm (B : Matrix σ τ ℝ) : (linearSubst B (P * X i)).coeff α =
+        ∑ j : τ, B i j *
+          if j ∈ α.support then (linearSubst B P).coeff (α - Finsupp.single j 1) else 0 := by
+      simp only [map_mul, linearSubst, MvPolynomial.aeval_X, Finset.mul_sum, MvPolynomial.coeff_sum]
+      exact Finset.sum_congr rfl fun j _ => by
+        rw [← mul_assoc, mul_comm (aeval _ P), mul_assoc, MvPolynomial.coeff_C_mul,
+          mul_comm (aeval _ P), MvPolynomial.coeff_X_mul']
     simp_rw [hterm]
-    by_cases hmem : j ∈ α.support
-    · simp only [hmem, ↓reduceIte]
-      exact (hlim i j).mul (ihP _)
-    · simp only [hmem, ↓reduceIte, mul_zero]
-      exact tendsto_const_nhds
+    exact tendsto_finsetSum _ fun j _ => by
+      split_ifs
+      · exact (hlim i j).mul (ihP _)
+      · simpa only [mul_zero] using tendsto_const_nhds
 
 /-- Nonnegative linear substitutions `Cslib.ForMathlib.MvPolynomial.linearSubst A` (`A ≥ 0`)
 preserve
@@ -550,20 +299,14 @@ preserve
 theorem IsLorentzian.linearSubst [Fintype σ] [Fintype τ]
     {d : ℕ} {P : MvPolynomial σ ℝ} (hP : IsLorentzian d P)
     {A : Matrix σ τ ℝ} (hA : ∀ i j, 0 ≤ A i j) :
-    IsLorentzian d (linearSubst A P) := by
-  let Aseq : ℕ → Matrix σ τ ℝ := fun k => Matrix.of fun i j => A i j + 1 / ((k : ℝ) + 1)
-  have hAseq_pos : ∀ k i j, 0 < Aseq k i j := fun k i j => by
-    simp only [Aseq, Matrix.of_apply]
-    have : (0 : ℝ) < 1 / ((k : ℝ) + 1) := by positivity
-    linarith [hA i j]
-  have hAlim : ∀ i j, Filter.Tendsto (fun k => Aseq k i j) Filter.atTop (nhds (A i j)) := by
-    intro i j
-    simp only [Aseq, Matrix.of_apply]
-    simpa only [add_zero] using
-      (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).const_add (A i j)
-  exact isLorentzian_of_tendsto (isHomogeneous_linearSubst A hP.isHomogeneous)
-    (fun k => linearSubst_isLorentzian_of_pos hP (hAseq_pos k))
-    (tendsto_coeff_linearSubst hAlim P)
+    IsLorentzian d (linearSubst A P) :=
+  isLorentzian_of_tendsto (isHomogeneous_linearSubst A hP.isHomogeneous)
+    (fun k => linearSubst_isLorentzian_of_pos hP
+      (A := Matrix.of fun i j => A i j + 1 / ((k : ℝ) + 1))
+      fun i j => add_pos_of_nonneg_of_pos (hA i j) (by positivity))
+    (tendsto_coeff_linearSubst (fun i j => by
+      simpa only [Matrix.of_apply, add_zero] using
+        (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).const_add (A i j)) P)
 
 end LinearSubst
 
@@ -579,154 +322,77 @@ theorem IsLorentzian.rename [Fintype σ] [Fintype τ]
     IsLorentzian d (MvPolynomial.rename f P) := by
   classical
   let A : Matrix σ τ ℝ := Matrix.of fun i j => if f i = j then 1 else 0
-  have hA : ∀ i j, 0 ≤ A i j := fun i j => by
-    simp only [A, Matrix.of_apply]
+  have heq : MvPolynomial.rename f = Cslib.ForMathlib.MvPolynomial.linearSubst A :=
+    MvPolynomial.algHom_ext fun i => by
+      simp [Cslib.ForMathlib.MvPolynomial.linearSubst, A, apply_ite C]
+  exact AlgHom.congr_fun heq P ▸ hP.linearSubst fun i j => by
+    dsimp only [A, Matrix.of_apply]
     split_ifs <;> norm_num
-  have heq : ∀ R : MvPolynomial σ ℝ,
-      MvPolynomial.rename f R = Cslib.ForMathlib.MvPolynomial.linearSubst A R := by
-    intro R
-    induction R using MvPolynomial.induction_on with
-    | C r =>
-      simp [Cslib.ForMathlib.MvPolynomial.linearSubst]
-    | add R₁ R₂ ih₁ ih₂ => rw [map_add, map_add, ih₁, ih₂]
-    | mul_X R i ih =>
-      rw [map_mul, map_mul, ih, MvPolynomial.rename_X]
-      congr 1
-      unfold Cslib.ForMathlib.MvPolynomial.linearSubst
-      rw [MvPolynomial.aeval_X]
-      have hterm : ∀ j : τ, MvPolynomial.C (A i j) * MvPolynomial.X j =
-          if f i = j then MvPolynomial.X j else 0 := fun j => by
-        simp only [A, Matrix.of_apply]
-        split_ifs
-        · rw [map_one, one_mul]
-        · rw [map_zero, zero_mul]
-      simp_rw [hterm]
-      simp only [Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
-  rw [heq P]
-  exact hP.linearSubst hA
 
 /-- Products preserve `IsLorentzian` (Brändén–Huh 2020, Corollary 2.32). -/
 theorem IsLorentzian.mul [Fintype σ]
     {d e : ℕ} {P Q : MvPolynomial σ ℝ} (hP : IsLorentzian d P) (hQ : IsLorentzian e Q) :
     IsLorentzian (d + e) (P * Q) := by
   classical
-  let Pl : MvPolynomial (σ ⊕ σ) ℝ := MvPolynomial.rename Sum.inl P
-  let Qr : MvPolynomial (σ ⊕ σ) ℝ := MvPolynomial.rename Sum.inr Q
-  -- Prove strong log-concavity of the disjoint-variable product `Pl * Qr`.
-  have hprod_lor : IsLorentzian (d + e) (Pl * Qr) := by
+  let cL (β : σ ⊕ σ →₀ ℕ) : σ →₀ ℕ := β.comapDomain Sum.inl Sum.inl_injective.injOn
+  let cR (β : σ ⊕ σ →₀ ℕ) : σ →₀ ℕ := β.comapDomain Sum.inr Sum.inr_injective.injOn
+  let P' : MvPolynomial (σ ⊕ σ) ℝ := MvPolynomial.rename Sum.inl P
+  let Q' : MvPolynomial (σ ⊕ σ) ℝ := MvPolynomial.rename Sum.inr Q
+  have hprod_lor : IsLorentzian (d + e) (P' * Q') := by
     rw [isLorentzian_iff_isStronglyLogConcave]
-    have hPl_lor : IsLorentzian d Pl := hP.rename Sum.inl
-    have hQr_lor : IsLorentzian e Qr := hQ.rename Sum.inr
-    refine ⟨hPl_lor.isHomogeneous.mul hQr_lor.isHomogeneous,
-      isNonnegCoeff_mul hPl_lor.coeff_nonneg hQr_lor.coeff_nonneg, fun α => ?_⟩
-    let αL : σ →₀ ℕ := α.comapDomain Sum.inl Sum.inl_injective.injOn
-    let αR : σ →₀ ℕ := α.comapDomain Sum.inr Sum.inr_injective.injOn
-    have hiter_prod : Lorentzian.iterPDeriv α (Pl * Qr) =
-        MvPolynomial.rename Sum.inl (Lorentzian.iterPDeriv αL P) *
-          MvPolynomial.rename Sum.inr (Lorentzian.iterPDeriv αR Q) := by
-      refine finsupp_induction_single_one
-        (p := fun β => Lorentzian.iterPDeriv β (Pl * Qr) =
-          MvPolynomial.rename Sum.inl
-            (Lorentzian.iterPDeriv (β.comapDomain Sum.inl Sum.inl_injective.injOn) P) *
-          MvPolynomial.rename Sum.inr
-            (Lorentzian.iterPDeriv (β.comapDomain Sum.inr Sum.inr_injective.injOn) Q))
-        ?_ ?_ α
-      · have hL : (0 : σ ⊕ σ →₀ ℕ).comapDomain Sum.inl Sum.inl_injective.injOn = 0 := by
-          ext i
-          simp only [Finsupp.comapDomain_apply, FunLike.coe_zero, Pi.zero_apply]
-        have hR : (0 : σ ⊕ σ →₀ ℕ).comapDomain Sum.inr Sum.inr_injective.injOn = 0 := by
-          ext i
-          simp only [Finsupp.comapDomain_apply, FunLike.coe_zero, Pi.zero_apply]
-        rw [hL, hR, iterPDeriv_zero, iterPDeriv_zero, iterPDeriv_zero]
-      · intro β s ih
-        rw [iterPDeriv_add_single, ih]
-        cases s with
-        | inl i =>
-          have hcL : (β + Finsupp.single (Sum.inl i) (1 : ℕ)).comapDomain Sum.inl
-              Sum.inl_injective.injOn =
-              β.comapDomain Sum.inl Sum.inl_injective.injOn + Finsupp.single i (1 : ℕ) := by
-            ext j
-            simp only [Finsupp.comapDomain_apply, FunLike.coe_add, Pi.add_apply,
-              Finsupp.single_apply, Sum.inl.injEq]
-          have hcR : (β + Finsupp.single (Sum.inl i) (1 : ℕ)).comapDomain Sum.inr
-              Sum.inr_injective.injOn =
-              β.comapDomain Sum.inr Sum.inr_injective.injOn := by
-            ext j
-            simp
-          rw [hcL, hcR, iterPDeriv_add_single, MvPolynomial.pderiv_mul,
-            MvPolynomial.pderiv_rename_of_ne (fun _ => Sum.inr_ne_inl),
-            MvPolynomial.pderiv_rename Sum.inl_injective, mul_zero, add_zero]
-        | inr i =>
-          have hcL : (β + Finsupp.single (Sum.inr i) (1 : ℕ)).comapDomain Sum.inl
-              Sum.inl_injective.injOn =
-              β.comapDomain Sum.inl Sum.inl_injective.injOn := by
-            ext j
-            simp
-          have hcR : (β + Finsupp.single (Sum.inr i) (1 : ℕ)).comapDomain Sum.inr
-              Sum.inr_injective.injOn =
-              β.comapDomain Sum.inr Sum.inr_injective.injOn + Finsupp.single i (1 : ℕ) := by
-            ext j
-            simp only [Finsupp.comapDomain_apply, FunLike.coe_add, Pi.add_apply,
-              Finsupp.single_apply, Sum.inr.injEq]
-          rw [hcL, hcR, iterPDeriv_add_single, MvPolynomial.pderiv_mul,
-            MvPolynomial.pderiv_rename_of_ne (fun _ => Sum.inl_ne_inr),
-            MvPolynomial.pderiv_rename Sum.inr_injective, zero_mul, zero_add]
+    refine ⟨(hP.rename Sum.inl).isHomogeneous.mul (hQ.rename Sum.inr).isHomogeneous,
+      isNonnegCoeff_mul (hP.rename Sum.inl).coeff_nonneg (hQ.rename Sum.inr).coeff_nonneg,
+      fun α => ?_⟩
+    have hiter_prod : Lorentzian.iterPDeriv α (P' * Q') =
+        MvPolynomial.rename Sum.inl (Lorentzian.iterPDeriv (cL α) P) *
+          MvPolynomial.rename Sum.inr (Lorentzian.iterPDeriv (cR α) Q) := by
+      refine finsupp_induction_single_one (p := fun β => Lorentzian.iterPDeriv β (P' * Q') =
+          MvPolynomial.rename Sum.inl (Lorentzian.iterPDeriv (cL β) P) *
+          MvPolynomial.rename Sum.inr (Lorentzian.iterPDeriv (cR β) Q))
+        (by simp [cL, cR, P', Q']) (fun β s ih => ?_) α
+      rw [iterPDeriv_add_single, ih, pderiv_mul]
+      cases s with
+      | inl i =>
+        rw [show cL (β + Finsupp.single (Sum.inl i) 1) = cL β + Finsupp.single i 1 from
+              Finsupp.ext fun j => by simp [cL, Finsupp.single_apply],
+            show cR (β + Finsupp.single (Sum.inl i) 1) = cR β from
+              Finsupp.ext fun j => by simp [cR],
+            iterPDeriv_add_single, pderiv_rename_of_ne (fun _ => Sum.inr_ne_inl),
+            pderiv_rename Sum.inl_injective, mul_zero, add_zero]
+      | inr i =>
+        rw [show cL (β + Finsupp.single (Sum.inr i) 1) = cL β from
+              Finsupp.ext fun j => by simp [cL],
+            show cR (β + Finsupp.single (Sum.inr i) 1) = cR β + Finsupp.single i 1 from
+              Finsupp.ext fun j => by simp [cR, Finsupp.single_apply],
+            iterPDeriv_add_single, pderiv_rename_of_ne (fun _ => Sum.inl_ne_inr),
+            pderiv_rename Sum.inr_injective, zero_mul, zero_add]
     rw [hiter_prod]
-    by_cases h0L : Lorentzian.iterPDeriv αL P = 0
-    · left
-      rw [h0L, map_zero, zero_mul]
-    · by_cases h0R : Lorentzian.iterPDeriv αR Q = 0
-      · left
-        rw [h0R, map_zero, mul_zero]
-      · right
-        have hconcL :=
-          ((isLorentzian_iff_isStronglyLogConcave.mp hP).concaveOn_log_iterPDeriv αL).resolve_left
-            h0L
-        have hconcR :=
-          ((isLorentzian_iff_isStronglyLogConcave.mp hQ).concaveOn_log_iterPDeriv αR).resolve_left
-            h0R
-        refine ⟨convex_posOrthant (σ ⊕ σ), fun x hx y hy a b ha hb hab => ?_⟩
-        have hxL : (fun i => x (Sum.inl i)) ∈ posOrthant σ := fun i => hx (Sum.inl i)
-        have hyL : (fun i => y (Sum.inl i)) ∈ posOrthant σ := fun i => hy (Sum.inl i)
-        have hxR : (fun i => x (Sum.inr i)) ∈ posOrthant σ := fun i => hx (Sum.inr i)
-        have hyR : (fun i => y (Sum.inr i)) ∈ posOrthant σ := fun i => hy (Sum.inr i)
-        have hlog_eq : ∀ z ∈ posOrthant (σ ⊕ σ),
-            Real.log (MvPolynomial.eval z
-              (MvPolynomial.rename Sum.inl (Lorentzian.iterPDeriv αL P) *
-                MvPolynomial.rename Sum.inr (Lorentzian.iterPDeriv αR Q))) =
-            Real.log (MvPolynomial.eval (fun i => z (Sum.inl i)) (Lorentzian.iterPDeriv αL P)) +
-            Real.log (MvPolynomial.eval (fun i => z (Sum.inr i)) (Lorentzian.iterPDeriv αR Q)) := by
-          intro z hz
-          rw [map_mul, MvPolynomial.eval_rename, MvPolynomial.eval_rename]
-          have hpL : 0 < MvPolynomial.eval (z ∘ Sum.inl) (Lorentzian.iterPDeriv αL P) :=
-            eval_pos_of_nonneg_ne_zero (isNonnegCoeff_iterPDeriv hP.coeff_nonneg αL) h0L
-              (fun i => hz (Sum.inl i))
-          have hpR : 0 < MvPolynomial.eval (z ∘ Sum.inr) (Lorentzian.iterPDeriv αR Q) :=
-            eval_pos_of_nonneg_ne_zero (isNonnegCoeff_iterPDeriv hQ.coeff_nonneg αR) h0R
-              (fun i => hz (Sum.inr i))
-          exact Real.log_mul hpL.ne' hpR.ne'
-        dsimp only
-        rw [hlog_eq x hx, hlog_eq y hy,
-          hlog_eq (a • x + b • y) (convex_posOrthant _ hx hy ha hb hab)]
-        have h1 := hconcL.2 hxL hyL ha hb hab
-        have h2 := hconcR.2 hxR hyR ha hb hab
-        dsimp only at h1 h2
-        have hL : (fun i => (a • x + b • y) (Sum.inl i)) =
-            a • (fun i => x (Sum.inl i)) + b • (fun i => y (Sum.inl i)) := rfl
-        have hR : (fun i => (a • x + b • y) (Sum.inr i)) =
-            a • (fun i => x (Sum.inr i)) + b • (fun i => y (Sum.inr i)) := rfl
-        rw [hL, hR]
-        simp only [smul_eq_mul] at h1 h2 ⊢
-        linarith
-  -- Diagonalize `σ ⊕ σ → σ` via `IsLorentzian.rename`.
-  have hdiag := hprod_lor.rename (Sum.elim id id)
-  have heq : MvPolynomial.rename (Sum.elim id id) (Pl * Qr) = P * Q := by
-    rw [map_mul]
-    simp only [Pl, Qr, MvPolynomial.rename_rename]
-    have hL : Sum.elim (id : σ → σ) id ∘ Sum.inl = id := rfl
-    have hR : Sum.elim (id : σ → σ) id ∘ Sum.inr = id := rfl
-    rw [hL, hR, MvPolynomial.rename_id, AlgHom.id_apply, AlgHom.id_apply]
-  rwa [heq] at hdiag
+    set PL := Lorentzian.iterPDeriv (cL α) P
+    set QR := Lorentzian.iterPDeriv (cR α) Q
+    refine (eq_or_ne PL 0).elim (fun h0L => Or.inl (by rw [h0L, map_zero, zero_mul])) fun h0L =>
+      (eq_or_ne QR 0).elim (fun h0R => Or.inl (by rw [h0R, map_zero, mul_zero])) fun h0R =>
+        Or.inr ⟨convex_posOrthant _, fun x hx y hy a b ha hb hab => ?_⟩
+    have hlog {z : σ ⊕ σ → ℝ} (hz : z ∈ posOrthant (σ ⊕ σ)) :
+        Real.log (eval z (MvPolynomial.rename Sum.inl PL * MvPolynomial.rename Sum.inr QR)) =
+        Real.log (eval (z ∘ Sum.inl) PL) + Real.log (eval (z ∘ Sum.inr) QR) := by
+      rw [map_mul, eval_rename, eval_rename]
+      exact Real.log_mul
+        (eval_pos_of_nonneg_ne_zero (isNonnegCoeff_iterPDeriv hP.coeff_nonneg _) h0L
+          fun i => hz (Sum.inl i)).ne'
+        (eval_pos_of_nonneg_ne_zero (isNonnegCoeff_iterPDeriv hQ.coeff_nonneg _) h0R
+          fun i => hz (Sum.inr i)).ne'
+    have hL := (((isLorentzian_iff_isStronglyLogConcave.mp hP).concaveOn_log_iterPDeriv
+      (cL α)).resolve_left h0L).2 (x := x ∘ Sum.inl) (fun i => hx (Sum.inl i))
+      (y := y ∘ Sum.inl) (fun i => hy (Sum.inl i)) ha hb hab
+    have hR := (((isLorentzian_iff_isStronglyLogConcave.mp hQ).concaveOn_log_iterPDeriv
+      (cR α)).resolve_left h0R).2 (x := x ∘ Sum.inr) (fun i => hx (Sum.inr i))
+      (y := y ∘ Sum.inr) (fun i => hy (Sum.inr i)) ha hb hab
+    simp only [smul_eq_mul, hlog hx, hlog hy, hlog (convex_posOrthant _ hx hy ha hb hab), PL, QR,
+      show (a • x + b • y) ∘ Sum.inl = a • (x ∘ Sum.inl) + b • (y ∘ Sum.inl) from rfl,
+      show (a • x + b • y) ∘ Sum.inr = a • (x ∘ Sum.inr) + b • (y ∘ Sum.inr) from rfl] at hL hR ⊢
+    linarith
+  simpa [P', Q', MvPolynomial.rename_rename, show Sum.elim (id : σ → σ) id ∘ Sum.inl = id from rfl,
+    show Sum.elim (id : σ → σ) id ∘ Sum.inr = id from rfl] using hprod_lor.rename (Sum.elim id id)
 
 end RenameMul
 

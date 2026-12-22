@@ -14,7 +14,7 @@ import CslibFrontier.Foundations.RingTheory.FiniteGeometricPoints
 /-!
 # Geometric points of a linear slice with prescribed outputs
 
-`MvPolynomial.exists_marked_fiber_slice_of_ideal` chooses linear forms over a
+`Cslib.ForMathlib.MvPolynomial.exists_marked_fiber_slice_of_ideal` chooses linear forms over a
 coefficient semiring which cut the given output fiber down to a finite nonempty
 set of points over every algebraically closed extension of the base field.
 
@@ -25,9 +25,9 @@ the set of points in the conclusion.
 
 public section
 
-open Algebra Set
+open Algebra Set _root_.MvPolynomial
 
-namespace MvPolynomial
+namespace Cslib.ForMathlib.MvPolynomial
 
 variable {k R E O : Type*} [Field k] [CommRing R] [Algebra k R]
 variable [CommSemiring E] [Algebra E k] [FaithfulSMul E k] [Algebra E R] [IsScalarTower E k R]
@@ -54,8 +54,8 @@ theorem exists_marked_fiber_slice_of_ideal {h : ℕ} (z : Fin h → R) (o : O �
   let H := Ideal.span (range fun i => π (∑ j, w i j • z j))
   let f (g : (R ⧸ J) →ₐ[k] K) := g.comp π
   have : Module.Finite k ((R ⧸ J) ⧸ H) := hfin
-  have hfp := Ideal.finite_geometric_fiber (k := k) (K := K) H
-  have hnp := Ideal.nonempty_geometric_fiber (k := k) (K := K) H hH
+  have hfp := Cslib.ForMathlib.Ideal.finite_geometric_fiber (k := k) (K := K) H
+  have hnp := Cslib.ForMathlib.Ideal.nonempty_geometric_fiber (k := k) (K := K) H hH
   let pts := {g : R →ₐ[k] K | (∀ i, g (o i) = algebraMap k K (c i)) ∧
     ∀ i, g (∑ j, w i j • z j) = 0}
   have hpts : f '' {g | H ≤ RingHom.ker g.toRingHom} = pts := by
@@ -88,4 +88,4 @@ theorem exists_marked_fiber_slice_of_ideal {h : ℕ} (z : Fin h → R) (o : O �
   rw [← hpts]
   exact ⟨hfp.image f, hnp.image f⟩
 
-end MvPolynomial
+end Cslib.ForMathlib.MvPolynomial

@@ -80,7 +80,8 @@ PLUMBING = frozenset({
 CONDITIONS = {
     "Documentation pins": "!(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bump/next') && "
                           "!(github.event_name == 'pull_request' && github.base_ref == 'bump/next')",
-    "lake build": "github.event_name != 'merge_group'",
+    "lake build": "github.event_name != 'merge_group' && "
+                  "steps.sig-fastlane-certify.outputs.certified != 'true'",
     "lake lint": "github.event_name == 'workflow_dispatch'",
     "Post-build audits": "${{ !cancelled() && (steps.build.outcome == 'success' || "
                          "steps.build-fail-fast.outcome == 'success') }}",
@@ -303,7 +304,7 @@ class WorkflowParityTests(unittest.TestCase):
         self.assertIn("python3 -B scripts/quick_check.py --lint-only --base \"$BASE\"",
                       lean["lake lint (affected modules)"]["run"])
         self.assertEqual(script_lines(lean["lake lint"]["run"]),
-                         ("lake lint", "lake lint -- CslibFrontierResults.Registry"))
+                         ("python3 -B scripts/run_linter.py",))
 
     def test_documentation_pins_stays_strict_outside_bump_next(self):
         source = {step["name"]: step for step in self.named_by_job["source-checks"]}
@@ -325,7 +326,7 @@ class WorkflowParityTests(unittest.TestCase):
         steps = {step["name"]: step for step in job_steps(text, "lint") if "name" in step}
         self.assertEqual(steps["lake build"]["run"], "lake build @cslib-frontier CslibFrontierResults")
         self.assertEqual(script_lines(steps["lake lint"]["run"]),
-                         ("lake lint", "lake lint -- CslibFrontierResults.Registry"))
+                         ("python3 -B scripts/run_linter.py",))
         names = list(steps)
         self.assertLess(names.index("lake build"), names.index("lake lint"))
         report = steps["Open or update the failure issue"]
@@ -938,11 +939,18 @@ class SplitLakeRestoreTests(unittest.TestCase):
                 self.assertNotIn("actions/cache/save", text)
 
 
-POST_BUILD = '          python3 -B scripts/ci/run_post_build.py --base "$BASE"\n'
-MK_ALL = ('      - name: "lake exe mk_all --check"\n'
-          "        run: |\n"
-          "          set -e\n"
-          "          lake exe mk_all --check\n")
+POST_BUILD_PREFIX = (
+    "          RECORDED_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n"
+    "        run: |\n"
+    "          set -e\n"
+    "          BASE=$(bash scripts/ci/comparison_base.sh)\n"
+)
+POST_BUILD_CMD = '          python3 -B scripts/ci/run_post_build.py --base "$BASE" --no-build-check\n'
+POST_BUILD = POST_BUILD_PREFIX + POST_BUILD_CMD
+LINT_STYLE = ('      - name: "lint-style"\n'
+              "        run: |\n"
+              "          set -e\n"
+              "          python3 -B scripts/lint_style.py --no-build\n")
 
 
 class ParityProblemTests(unittest.TestCase):
@@ -963,15 +971,17 @@ class ParityProblemTests(unittest.TestCase):
         for line in ("bash scripts/ci/extra_gate.sh", "cd scripts", "export TIDY_STRICT=1",
                      "python3 -B scripts/extra_gate.py", "if true; then"):
             with self.subTest(line=line):
-                problems = self.report((POST_BUILD, f"          {line}\n{POST_BUILD}"))
+                problems = self.report(
+                    (POST_BUILD, f"{POST_BUILD_PREFIX}          {line}\n{POST_BUILD_CMD}")
+                )
                 self.assertReported(problems, "Post-build audits", line)
 
     def test_changed_arguments(self):
-        old_cmd = "          lake exe mk_all --check\n"
-        new_cmd = "          lake exe mk_all --check --strict\n"
-        problems = self.report((MK_ALL, MK_ALL.replace(old_cmd, new_cmd, 1)))
+        old_cmd = "          python3 -B scripts/lint_style.py --no-build\n"
+        new_cmd = "          python3 -B scripts/lint_style.py --no-build --fix\n"
+        problems = self.report((LINT_STYLE, LINT_STYLE.replace(old_cmd, new_cmd, 1)))
         self.assertEqual(len(problems), 1, problems)
-        self.assertReported(problems, "lake exe mk_all --check", "CI runs", "--strict")
+        self.assertReported(problems, "lint-style", "CI runs", "--fix")
 
     def test_step_settings_the_local_run_does_not_reproduce(self):
         for setting, fragment in (("working-directory: scripts", "working-directory"),
@@ -981,23 +991,23 @@ class ParityProblemTests(unittest.TestCase):
                                   ("continue-on-error: true", "advisory"),
                                   ("timeout-minutes: 5", "timeout-minutes")):
             with self.subTest(setting=setting):
-                problems = self.report((MK_ALL, f"{MK_ALL}        {setting}\n"))
-                self.assertReported(problems, "lake exe mk_all --check", fragment)
+                problems = self.report((LINT_STYLE, f"{LINT_STYLE}        {setting}\n"))
+                self.assertReported(problems, "lint-style", fragment)
 
     def test_mirrored_step_becomes_an_action(self):
-        problems = self.report((MK_ALL, '      - name: "lake exe mk_all --check"\n'
-                                        "        uses: ./.github/actions/mk-all\n"))
-        self.assertReported(problems, "lake exe mk_all --check", "uses")
+        problems = self.report((LINT_STYLE, '      - name: "lint-style"\n'
+                                            "        uses: ./.github/actions/lint-style\n"))
+        self.assertReported(problems, "lint-style", "uses")
 
     def test_unclassified_unnamed_removed_and_reordered_steps(self):
         new = '      - name: "New gate"\n        run: python3 -B scripts/new_gate.py\n'
-        self.assertReported(self.report((MK_ALL, new + MK_ALL)), "New gate", "CI_ONLY")
+        self.assertReported(self.report((LINT_STYLE, new + LINT_STYLE)), "New gate", "CI_ONLY")
         unnamed = "      - run: python3 -B scripts/new_gate.py\n"
-        self.assertReported(self.report((MK_ALL, unnamed + MK_ALL)), "unnamed")
-        self.assertReported(self.report((MK_ALL, "")), "lake exe mk_all --check",
+        self.assertReported(self.report((LINT_STYLE, unnamed + LINT_STYLE)), "unnamed")
+        self.assertReported(self.report((LINT_STYLE, "")), "lint-style",
                             "no longer")
         post_build = '      - name: "Post-build audits"\n'
-        self.assertReported(self.report((MK_ALL, ""), (post_build, MK_ALL + post_build)), "order")
+        self.assertReported(self.report((LINT_STYLE, ""), (post_build, LINT_STYLE + post_build)), "order")
 
     def test_source_steps_cannot_be_disabled(self):
         for step in ('"Source hygiene"', 'Operator manual links and excerpts'):
@@ -1018,7 +1028,7 @@ class ParityProblemTests(unittest.TestCase):
 
     def test_misindented_key_is_not_absorbed(self):
         with self.assertRaisesRegex(ValueError, "unparsed workflow line"):
-            self.report((MK_ALL, MK_ALL.replace("      - name", "      -   name")))
+            self.report((LINT_STYLE, LINT_STYLE.replace("      - name", "      -   name")))
 
 
 class RunnerTests(unittest.TestCase):
@@ -1060,9 +1070,20 @@ class RunnerTests(unittest.TestCase):
             env = run.call_args.kwargs["env"]
             with patch.dict(os.environ, env, clear=True):
                 selected = post_build.select_checks(None, env["BASE"])
-            self.assertEqual(len(selected), 9)
+            self.assertEqual(len(selected), 10)
             self.assertEqual(selected, post_build.select_checks("pull_request", env["BASE"]))
             self.assertEqual(os.environ["GITHUB_EVENT_NAME"], "push")
+
+    def test_post_build_audits_skipped_when_lake_build_fails(self):
+        steps = (
+            full.Step("lake build", ("false",)),
+            full.Step("Post-build audits", ("echo should-not-run",)),
+        )
+        status, out, _ = self.run_steps(steps)
+        self.assertEqual(status, 1)
+        self.assertIn("FAIL  lake build\n", out)
+        self.assertIn("skip  Post-build audits (preceding lake build failed)\n", out)
+        self.assertNotIn("should-not-run", out)
 
     def test_success_removes_the_logs(self):
         status, out, leftover = self.run_steps((full.Step("only", ("true",)),))
@@ -1464,38 +1485,34 @@ class AdvisoryNoticeTests(unittest.TestCase):
                 "import os, pathlib, sys\n"
                 "args = sys.argv[1:]\n"
                 "sf = pathlib.Path(args[args.index('--summary-file') + 1])\n"
-                "kind = 'Duplicate-statement' if '--theorems' in args else 'Parallel-definition'\n"
-                "md = f'### {kind} notice (advisory)\\n\\n1 candidate.\\n'\n"
-                "print(md, end='')\n"
-                "sf.open('a').write(md)\n"
-                "open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(md)\n"
-                "print(f'::notice title=Possible {kind.lower()}::candidate')\n"
+                "kinds = ['Parallel-definition', 'Duplicate-statement'] if '--both' in args else (\n"
+                "    ['Duplicate-statement'] if '--theorems' in args else ['Parallel-definition'])\n"
+                "for kind in kinds:\n"
+                "    md = f'### {kind} notice (advisory)\\n\\n1 candidate.\\n'\n"
+                "    print(md, end='')\n"
+                "    sf.open('a').write(md)\n"
+                "    open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(md)\n"
+                "    print(f'::notice title=Possible {kind.lower()}::candidate')\n"
             )
             rc, stdout, artifact_md, summary_md = run_step(clean_stub)
             self.assertEqual(rc, 0)
             self.assertIn("::notice title=Possible parallel-definition::", stdout)
+            self.assertIn("::notice title=Possible duplicate-statement::", stdout)
             self.assertIn("### Parallel-definition notice (advisory)", artifact_md)
             self.assertIn("### Duplicate-statement notice (advisory)", artifact_md)
             self.assertNotIn("::notice", artifact_md)
             self.assertEqual(artifact_md, summary_md)
 
-            # 2. If the first scanner crashes non-zero, status is preserved (not masked), the
-            #    second scanner still runs, and incomplete coverage is explicit in the artifact.
+            # 2. If the combined scanner crashes non-zero, status is preserved (not masked) and
+            #    incomplete coverage is explicit in the artifact and summary.
             crash_stub = (
-                "import os, pathlib, sys\n"
-                "args = sys.argv[1:]\n"
-                "if '--theorems' not in args:\n"
-                "    sys.exit(2)\n"
-                "sf = pathlib.Path(args[args.index('--summary-file') + 1])\n"
-                "md = '### Duplicate-statement notice (advisory)\\n\\nClean.\\n'\n"
-                "sf.open('a').write(md)\n"
-                "open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(md)\n"
+                "import sys\n"
+                "sys.exit(2)\n"
             )
             rc, _, artifact_md, summary_md = run_step(crash_stub)
             self.assertEqual(rc, 2)
-            self.assertIn("**Incomplete advisory check:** `parallel_defs.py` exited with status 2.",
+            self.assertIn("**Incomplete advisory check:** `parallel_defs.py --both` exited with status 2.",
                           artifact_md)
-            self.assertIn("### Duplicate-statement notice (advisory)", artifact_md)
             self.assertIn("**Incomplete advisory check:**", summary_md)
 
             # A missing commit must leave both scans explicitly incomplete.

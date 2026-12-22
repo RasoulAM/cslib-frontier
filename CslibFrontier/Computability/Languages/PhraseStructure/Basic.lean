@@ -22,20 +22,20 @@ constructions from Mateescu and Salomaa, *Aspects of Classical Language Theory*
 
 * **Kuroda normal form** (`IsKurodaRule`, `IsKurodaNormalForm`): rules of the forms `A → a`,
   `A → B C`, and `A B → C D`.
-* **Type-0 language family** (`Language.IsType0`) and embeddings from `ContextFree`,
-  `Cslib.Language.IsNoncontracting`, and `Cslib.Language.IsContextSensitive`.
+* **Type-0 language family** (`Cslib.ForMathlib.Language.IsType0`) and embeddings from
+  `ContextFree`, `Cslib.Language.IsNoncontracting`, and `Cslib.Language.IsContextSensitive`.
 * **Grammar transformations** (`withoutNil`, `addNilRule`, `terminalSeparated`,
   `reverse`, `union`) and finite-nonterminal restriction (`exists_finiteNT_equiv`).
 
 ## Main definitions
 
-* `Symbol.equivSum`: equivalence between `Symbol T N` and `T ⊕ N`.
+* `Cslib.ForMathlib.Symbol.equivSum`: equivalence between `Symbol T N` and `T ⊕ N`.
 * `Cslib.Language.PhraseStructureGrammar.IsKurodaRule`,
   `Cslib.Language.PhraseStructureGrammar.IsKurodaNormalForm`: Kuroda normal-form predicates.
 * `Cslib.Language.PhraseStructureGrammar.usedTerminals`,
   `Cslib.Language.PhraseStructureGrammar.usedNonterminals`: finite sets of terminals and
   nonterminals occurring in a grammar.
-* `Language.IsType0`: the family of phrase-structure (type-0) languages.
+* `Cslib.ForMathlib.Language.IsType0`: the family of phrase-structure (type-0) languages.
 * `Cslib.Language.PhraseStructureGrammar.withoutNil`,
   `Cslib.Language.PhraseStructureGrammar.addNilRule`,
   `Cslib.Language.PhraseStructureGrammar.terminalSeparated`,
@@ -45,13 +45,13 @@ constructions from Mateescu and Salomaa, *Aspects of Classical Language Theory*
 
 ## Main results
 
-* `Language.IsContextFree.isType0`, `Cslib.Language.IsNoncontracting.isType0`,
+* `Cslib.ForMathlib.Language.IsContextFree.isType0`, `Cslib.Language.IsNoncontracting.isType0`,
   `Cslib.Language.IsContextSensitive.isType0`: Chomsky hierarchy inclusions into `IsType0`.
 * `Cslib.Language.PhraseStructureGrammar.language_terminalSeparated`,
   `Cslib.Language.PhraseStructureGrammar.language_reverse`,
   `Cslib.Language.PhraseStructureGrammar.language_union`: language preservation for terminal
   separation, reversal, and disjoint union.
-* `Language.IsType0.reverse`, `Language.IsType0.add`,
+* `Cslib.ForMathlib.Language.IsType0.reverse`, `Cslib.ForMathlib.Language.IsType0.add`,
   `Cslib.Language.IsNoncontracting.reverse`, `Cslib.Language.IsContextSensitive.reverse`,
   `Cslib.Language.IsContextSensitive.add`: closure under reversal and union.
 
@@ -64,7 +64,7 @@ constructions from Mateescu and Salomaa, *Aspects of Classical Language Theory*
 public section
 
 /-- Equivalence between `Symbol T N` and `T ⊕ N`. -/
-@[expose] def Symbol.equivSum {T N : Type*} : Symbol T N ≃ T ⊕ N where
+@[expose] def Cslib.ForMathlib.Symbol.equivSum {T N : Type*} : Symbol T N ≃ T ⊕ N where
   toFun
     | .terminal a => .inl a
     | .nonterminal n => .inr n
@@ -76,7 +76,7 @@ public section
 
 namespace Cslib.Language
 
-open Cslib.PostCorrespondence
+open Cslib.PostCorrespondence Cslib.ForMathlib
 
 /-- Mapping nonterminals preserves context-sensitive rules. -/
 theorem IsContextSensitiveRule.mapNT {T NT₁ NT₂ : Type*} {d : Domino (Symbol T NT₁)}
@@ -90,7 +90,7 @@ end Cslib.Language
 
 namespace Cslib.Language.PhraseStructureGrammar
 
-open Cslib.PostCorrespondence Relation
+open Cslib.PostCorrespondence Relation Cslib.ForMathlib.Symbol
 
 variable {T : Type*} (G : PhraseStructureGrammar T)
 
@@ -229,7 +229,7 @@ theorem exists_finiteNT_equiv (G : PhraseStructureGrammar T) :
       Finite G'.NT ∧ G'.language = G.language ∧ (G.IsNoncontracting → G'.IsNoncontracting) := by
   classical
   let subNT := {n : G.NT // n ∈ G.usedNonterminals}
-  let lift : Symbol T subNT → Symbol T G.NT := Symbol.mapNT Subtype.val
+  let lift : Symbol T subNT → Symbol T G.NT := mapNT Subtype.val
   let restrictSym (s : Symbol T G.NT) : Symbol T subNT :=
     match s with
     | .terminal a => .terminal a
@@ -276,11 +276,11 @@ theorem exists_finiteNT_equiv (G : PhraseStructureGrammar T) :
   refine ⟨G', inferInstance, ?_, ?_⟩
   · ext w
     have hmap := reflTransGen_rewrites_map_iff (R := (· ∈ G'.rules))
-      (Symbol.mapNT_injective Subtype.val_injective)
+      (mapNT_injective Subtype.val_injective)
       (u := [Symbol.nonterminal G'.initial]) (v := w.map Symbol.terminal)
     rw [hrules_map] at hmap
-    simpa only [mem_language_iff, Derives, Produces, lift, Symbol.map_mapNT_terminal,
-      List.map_singleton, Symbol.mapNT_nonterminal] using hmap.symm
+    simpa only [mem_language_iff, Derives, Produces, lift, map_mapNT_terminal,
+      List.map_singleton, mapNT_nonterminal] using hmap.symm
   · intro hnc
     refine ⟨fun d hd => ?_, fun ⟨d₀, hd₀, heps₀⟩ d hd => ?_⟩
     · obtain ⟨e, he, rfl⟩ := Finset.mem_image.mp hd
@@ -322,18 +322,18 @@ private theorem eq_singleton_of_rewrites_singleton {α : Type*} {a : α} {p t s 
 
 private theorem derives_mapNT_iff_of_isolated {G G' : PhraseStructureGrammar T}
     {f : G.NT → G'.NT} (hf : Function.Injective f)
-    (hmem : ∀ d ∈ G.rules, d.map (Symbol.mapNT f) ∈ G'.rules)
+    (hmem : ∀ d ∈ G.rules, d.map (mapNT f) ∈ G'.rules)
     (hisol : ∀ d ∈ G'.rules,
-      (∃ e ∈ G.rules, d = e.map (Symbol.mapNT f)) ∨
+      (∃ e ∈ G.rules, d = e.map (mapNT f)) ∨
         ∃ n : G'.NT, Symbol.nonterminal n ∈ d.top ∧ n ∉ Set.range f)
     (u v : List (Symbol T G.NT)) :
-    G'.Derives (u.map (Symbol.mapNT f)) (v.map (Symbol.mapNT f)) ↔ G.Derives u v := by
+    G'.Derives (u.map (mapNT f)) (v.map (mapNT f)) ↔ G.Derives u v := by
   constructor
   · intro h
-    have hsub : ReflTransGen (Rewrites fun e => ∃ d, d ∈ G.rules ∧ e = d.map (Symbol.mapNT f))
-        (u.map (Symbol.mapNT f)) (v.map (Symbol.mapNT f)) := by
-      suffices ∀ a b, G'.Derives a b → (∀ s ∈ a, s ∈ Set.range (Symbol.mapNT (T := T) f)) →
-          ReflTransGen (Rewrites fun e => ∃ d, d ∈ G.rules ∧ e = d.map (Symbol.mapNT f)) a b from
+    have hsub : ReflTransGen (Rewrites fun e => ∃ d, d ∈ G.rules ∧ e = d.map (mapNT f))
+        (u.map (mapNT f)) (v.map (mapNT f)) := by
+      suffices ∀ a b, G'.Derives a b → (∀ s ∈ a, s ∈ Set.range (mapNT (T := T) f)) →
+          ReflTransGen (Rewrites fun e => ∃ d, d ∈ G.rules ∧ e = d.map (mapNT f)) a b from
         this _ _ h fun s hs => by
           obtain ⟨x, -, rfl⟩ := List.mem_map.mp hs
           exact ⟨x, rfl⟩
@@ -343,7 +343,7 @@ private theorem derives_mapNT_iff_of_isolated {G G' : PhraseStructureGrammar T}
       | head hstep _ ih =>
         obtain ⟨p, d, s, hd, rfl, rfl⟩ := hstep
         rcases hisol d hd with ⟨e, he, rfl⟩ | ⟨n, hn, hnotf⟩
-        · refine ReflTransGen.head ⟨p, e.map (Symbol.mapNT f), s, ⟨e, he, rfl⟩, rfl, rfl⟩ (ih ?_)
+        · refine ReflTransGen.head ⟨p, e.map (mapNT f), s, ⟨e, he, rfl⟩, rfl, rfl⟩ (ih ?_)
           intro y hy
           simp only [List.mem_append] at hy
           rcases hy with (hy | hy) | hy
@@ -351,9 +351,9 @@ private theorem derives_mapNT_iff_of_isolated {G G' : PhraseStructureGrammar T}
           · obtain ⟨z, -, rfl⟩ := List.mem_map.mp hy
             exact ⟨z, rfl⟩
           · exact ha y (by simp [hy])
-        · exact absurd (ha _ (by simp [hn])) (Symbol.nonterminal_notMem_range_mapNT hnotf)
-    exact (reflTransGen_rewrites_map_iff (Symbol.mapNT_injective hf)).mp hsub
-  · exact reflTransGen_rewrites_map (Symbol.mapNT f) hmem
+        · exact absurd (ha _ (by simp [hn])) (nonterminal_notMem_range_mapNT hnotf)
+    exact (reflTransGen_rewrites_map_iff (mapNT_injective hf)).mp hsub
+  · exact reflTransGen_rewrites_map (mapNT f) hmem
 
 /-! ### Removing and adding `S → []` -/
 
@@ -692,8 +692,8 @@ noncomputable abbrev union (G₁ G₂ : PhraseStructureGrammar T) : PhraseStruct
   rules := open scoped Classical in
     insert ⟨[Symbol.nonterminal none], [Symbol.nonterminal (some (.inl G₁.initial))]⟩ <|
     insert ⟨[Symbol.nonterminal none], [Symbol.nonterminal (some (.inr G₂.initial))]⟩ <|
-      G₁.rules.image (Domino.map (Symbol.mapNT (some ∘ Sum.inl))) ∪
-      G₂.rules.image (Domino.map (Symbol.mapNT (some ∘ Sum.inr)))
+      G₁.rules.image (Domino.map (mapNT (some ∘ Sum.inl))) ∪
+      G₂.rules.image (Domino.map (mapNT (some ∘ Sum.inr)))
   hasNonterminal := by
     classical
     intro d hd
@@ -714,8 +714,8 @@ private theorem mem_union_rules {G₁ G₂ : PhraseStructureGrammar T}
     d ∈ (G₁.union G₂).rules ↔
       d = ⟨[Symbol.nonterminal none], [Symbol.nonterminal (some (.inl G₁.initial))]⟩ ∨
       d = ⟨[Symbol.nonterminal none], [Symbol.nonterminal (some (.inr G₂.initial))]⟩ ∨
-      (∃ e ∈ G₁.rules, d = e.map (Symbol.mapNT (some ∘ Sum.inl))) ∨
-      (∃ e ∈ G₂.rules, d = e.map (Symbol.mapNT (some ∘ Sum.inr))) := by
+      (∃ e ∈ G₁.rules, d = e.map (mapNT (some ∘ Sum.inl))) ∨
+      (∃ e ∈ G₂.rules, d = e.map (mapNT (some ∘ Sum.inr))) := by
   classical
   change d ∈ insert _ (insert _ (G₁.rules.image _ ∪ G₂.rules.image _)) ↔ _
   simp only [Finset.mem_insert, Finset.mem_union, Finset.mem_image, eq_comm]
@@ -765,9 +765,9 @@ theorem language_union (G₁ G₂ : PhraseStructureGrammar T) :
     · obtain ⟨_, hn⟩ := (G₁.union G₂).hasNonterminal d hd
       obtain ⟨rfl, htop, rfl⟩ := eq_singleton_of_rewrites_singleton (List.ne_nil_of_mem hn) heq
       rcases mem_union_rules.mp hd with rfl | rfl | ⟨e, he, rfl⟩ | ⟨e, he, rfl⟩
-      · rw [List.nil_append, List.append_nil, ← Symbol.map_mapNT_terminal fL w] at hrest
+      · rw [List.nil_append, List.append_nil, ← map_mapNT_terminal fL w] at hrest
         exact .inl ((hL [.nonterminal G₁.initial] (w.map .terminal)).mp hrest)
-      · rw [List.nil_append, List.append_nil, ← Symbol.map_mapNT_terminal fR w] at hrest
+      · rw [List.nil_append, List.append_nil, ← map_mapNT_terminal fR w] at hrest
         exact .inr ((hR [.nonterminal G₂.initial] (w.map .terminal)).mp hrest)
       · obtain ⟨m, hm⟩ := G₁.hasNonterminal e he
         have : Symbol.nonterminal (fL m) ∈
@@ -781,10 +781,10 @@ theorem language_union (G₁ G₂ : PhraseStructureGrammar T) :
         simp [fR] at this
   · rintro (hw | hw)
     · refine ReflTransGen.head ⟨[], _, [], mem_union_rules.mpr (.inl rfl), rfl, rfl⟩ ?_
-      rw [← Symbol.map_mapNT_terminal fL w]
+      rw [← map_mapNT_terminal fL w]
       exact (hL [.nonterminal G₁.initial] (w.map .terminal)).mpr hw
     · refine ReflTransGen.head ⟨[], _, [], mem_union_rules.mpr (.inr (.inl rfl)), rfl, rfl⟩ ?_
-      rw [← Symbol.map_mapNT_terminal fR w]
+      rw [← map_mapNT_terminal fR w]
       exact (hR [.nonterminal G₂.initial] (w.map .terminal)).mpr hw
 
 theorem IsContextSensitive.union {G₁ G₂ : PhraseStructureGrammar T}
@@ -805,9 +805,9 @@ end Cslib.Language.PhraseStructureGrammar
 
 /-! ### Language classes and Chomsky hierarchy embeddings -/
 
-namespace Language
+namespace Cslib.ForMathlib.Language
 
-open Cslib.Language
+open Cslib.Language Cslib.ForMathlib.ContextFreeGrammar
 
 variable {T : Type*}
 
@@ -816,32 +816,34 @@ variable {T : Type*}
 @[expose] def IsType0 (L : Language T) : Prop :=
   ∃ G : PhraseStructureGrammar T, G.language = L
 
-theorem IsType0.reverse {L : Language T} (h : L.IsType0) : L.reverse.IsType0 :=
+theorem IsType0.reverse {L : Language T} (h : IsType0 L) : IsType0 L.reverse :=
   let ⟨G, hL⟩ := h
   ⟨G.reverse, hL ▸ G.language_reverse⟩
 
-theorem IsType0.add {L₁ L₂ : Language T} (h₁ : L₁.IsType0) (h₂ : L₂.IsType0) :
-    (L₁ + L₂).IsType0 := by
+theorem IsType0.add {L₁ L₂ : Language T} (h₁ : IsType0 L₁) (h₂ : IsType0 L₂) :
+    IsType0 (L₁ + L₂) := by
   obtain ⟨G₁, rfl⟩ := h₁
   obtain ⟨G₂, rfl⟩ := h₂
   exact ⟨G₁.union G₂, G₁.language_union G₂⟩
 
 /-- Every context-free language is type 0 (phrase-structure) [MateescuSalomaa1997]. -/
-theorem IsContextFree.isType0 {L : Language T} (h : L.IsContextFree) : L.IsType0 :=
+theorem IsContextFree.isType0 {L : Language T} (h : L.IsContextFree) : IsType0 L :=
   let ⟨g, hg⟩ := h
-  ⟨g.toPhraseStructureGrammar, hg ▸ g.toPhraseStructureGrammar_language⟩
+  ⟨toPhraseStructureGrammar g, hg ▸ toPhraseStructureGrammar_language g⟩
 
-end Language
+end Cslib.ForMathlib.Language
 
 namespace Cslib.Language
 
 variable {T : Type*}
 
-theorem IsNoncontracting.isType0 {L : _root_.Language T} (h : IsNoncontracting L) : L.IsType0 :=
+theorem IsNoncontracting.isType0 {L : _root_.Language T} (h : IsNoncontracting L) :
+    Cslib.ForMathlib.Language.IsType0 L :=
   let ⟨G, _, hL⟩ := h
   ⟨G, hL⟩
 
-theorem IsContextSensitive.isType0 {L : _root_.Language T} (h : IsContextSensitive L) : L.IsType0 :=
+theorem IsContextSensitive.isType0 {L : _root_.Language T} (h : IsContextSensitive L) :
+    Cslib.ForMathlib.Language.IsType0 L :=
   h.isNoncontracting.isType0
 
 theorem IsNoncontracting.reverse {L : _root_.Language T} (h : IsNoncontracting L) :

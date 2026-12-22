@@ -34,7 +34,7 @@ The proof follows [BenSassonKopparty2012]. Parametrize `Yᵢ` by its image-subsp
 nonzero diagonal while for every rotation `ρ ≠ 0` some `Mᵢ[τᵢ - ρ]` has a zero row
 [BenSassonKopparty2012, Claims 6.2 and 6.3]. That coefficient is then `μ ∏ᵢ per(Mᵢ[τᵢ]) ≠ 0`,
 and a reduced polynomial with a nonzero coefficient is a nonzero function
-(`FiniteField.eq_zero_of_forall_sum_mul_prod_pow_eq_zero`).
+(`Cslib.ForMathlib.FiniteField.eq_zero_of_forall_sum_mul_prod_pow_eq_zero`).
 
 ## Main results
 
@@ -47,9 +47,12 @@ and a reduced polynomial with a nonzero coefficient is a nonzero function
 
 public section
 
+open Cslib.ForMathlib.FiniteField (eq_zero_of_forall_sum_mul_prod_pow_eq_zero)
+
 namespace Cslib.AffineDisperser
 
 open Module
+open Cslib.ForMathlib.Matrix (det_eq_permanent_of_charTwo)
 
 variable {F : Type*} [Field F]
 
@@ -266,7 +269,7 @@ omit [NeZero n] in
 private theorem permanent_ne_zero_of_isTriangular [CharP F 2] {τ : Fin k → ZMod n}
     (h : IsTriangular a τ) :
     (Matrix.of fun l m : Fin k => a (τ l - (m : ℕ)) ^ 2 ^ (m : ℕ)).permanent ≠ 0 := by
-  rw [← Matrix.det_eq_permanent_of_charTwo, Matrix.det_of_isUpperTriangular]
+  rw [← det_eq_permanent_of_charTwo, Matrix.det_of_isUpperTriangular]
   · exact Finset.prod_ne_zero_iff.2 fun l _ => pow_ne_zero _ (h.1 l)
   · intro l m hml
     simp [h.2 l m hml]
@@ -322,7 +325,7 @@ theorem exists_trace_mul_prod_det_mooreMatrix_ne_zero {ι : Type*} [Fintype ι] 
       ∑ τ' : (i : ι) → Fin (k i) → ZMod n, C τ' * ∏ i, ∏ l, w i l ^ 2 ^ (τ' i l).val := by
     intro w
     rw [FiniteField.algebraMap_trace_eq_sum_pow, hn, Nat.card_zmod]
-    simp_rw [Matrix.det_eq_permanent_of_charTwo, permanent_mooreMatrix_linearizedEval hn]
+    simp_rw [det_eq_permanent_of_charTwo, permanent_mooreMatrix_linearizedEval hn]
     have hrot : ∀ (ρ : ℕ) (i : ι),
         (∑ σ : Fin (k i) → ZMod n, P i σ * ∏ l, w i l ^ 2 ^ (σ l).val) ^ 2 ^ ρ =
           ∑ σ : Fin (k i) → ZMod n,
@@ -346,7 +349,7 @@ theorem exists_trace_mul_prod_det_mooreMatrix_ne_zero {ι : Type*} [Fintype ι] 
   -- every coefficient vanishes, since reduced monomials are independent
   have hC : ∀ τ', C τ' = 0 := by
     intro τ'
-    refine FiniteField.eq_zero_of_forall_sum_mul_prod_pow_eq_zero (σ := Σ i, Fin (k i))
+    refine eq_zero_of_forall_sum_mul_prod_pow_eq_zero (σ := Σ i, Fin (k i))
       (fun τ' v => 2 ^ (τ' v.1 v.2).val) ?_ ?_ C (fun x => ?_) τ'
     · intro τ₁ τ₂ h
       funext i l

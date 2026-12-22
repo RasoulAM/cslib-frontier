@@ -25,15 +25,17 @@ exactly from `Φ`, `ρ` and `P` by the checker), the certificates below are chec
 * **`Cslib.LinearAlgebra.SchurCert`**: witnesses for `P ≻ 0` and `P - Φᵀ P Φ ≻ 0` (the Stein
   inequality). Acceptance proves that `Φ` is Schur stable
   (`SchurCert.isSchurStable_of_check`), so its spectral radius is less than `1`
-  (`Matrix.IsSchurStable.spectralRadius_lt_one`), and `‖Φ ^ k x‖ ≤ C ρ ^ k ‖x‖` for some `C`
-  and `ρ < 1` (`Matrix.IsSchurStable.exists_norm_le_pow`). The checker is complete: a rational
+  (`Cslib.ForMathlib.Matrix.IsSchurStable.spectralRadius_lt_one`), and `‖Φ ^ k x‖ ≤ C ρ ^ k ‖x‖`
+  for some `C` and `ρ < 1` (`Cslib.ForMathlib.Matrix.IsSchurStable.exists_norm_le_pow`). The
+  checker is complete: a rational
   `Φ` has an accepted certificate iff it is Schur stable
   (`SchurCert.exists_check_iff_isSchurStable`).
 * **`Cslib.LinearAlgebra.PolytopeSchurCert`**: a rate `ρ ≥ 0`, a witness for `P ≻ 0` and, at each
   vertex `Φᵢ` of a list, a witness for `ρ ^ 2 P - Φᵢᵀ P Φᵢ ⪰ 0`. The inequality is convex in `Φ`
-  (`Matrix.posSemidef_stein_of_mem_convexHull`), so acceptance gives, for every `Φ` in the convex
-  hull of the vertices, the inequality itself (`PolytopeSchurCert.posSemidef_of_check`), hence
-  the energy bound `‖Φ ^ k x‖_P ≤ ρ ^ k ‖x‖_P` (`Matrix.dotProduct_mulVec_pow_le`), the spectral
+  (`Cslib.ForMathlib.Matrix.posSemidef_stein_of_mem_convexHull`), so acceptance gives, for every
+  `Φ` in the convex hull of the vertices, the inequality itself
+  (`PolytopeSchurCert.posSemidef_of_check`), hence the energy bound `‖Φ ^ k x‖_P ≤ ρ ^ k ‖x‖_P`
+  (`Cslib.ForMathlib.Matrix.dotProduct_mulVec_pow_le`), the spectral
   bound `ρ(Φ) ≤ ρ` (`PolytopeSchurCert.spectralRadius_le_of_check`), and Schur stability when
   `ρ < 1`; and
   geometric decay with one constant for every time-varying recursion `x (k + 1) = Φ k x k` with
@@ -44,13 +46,14 @@ exactly from `Φ`, `ρ` and `P` by the checker), the certificates below are chec
 * **`Cslib.LinearAlgebra.SchurInstabilityCert`**: for a symmetric, possibly indefinite `P`, a rate
   `μ > 0`, a vector `x₀` with `x₀ᵀ P x₀ < 0` and a witness for `μ ^ 2 P - Φᵀ P Φ ⪰ 0`. Acceptance
   proves these inequalities over `ℝ` (`SchurInstabilityCert.sound_of_check`), hence
-  `‖Φ ^ k x₀‖ ≥ c μ ^ k` with `c > 0` (`Matrix.sqrt_mul_pow_le_norm_pow_mulVec`), and an
-  eigenvalue of modulus at least `μ`
-  (`SchurInstabilityCert.exists_mem_spectrum_le_norm_of_check`); with `μ ≥ 1`, `Φ` is not Schur
-  stable. A `PolytopeSchurCert` with rate `ρ` and an instability certificate with rate `μ` bracket
-  the spectral radius, `μ ≤ ρ(Φ) ≤ ρ`. `SchurInstabilityCert.checkSegment` covers a segment
+  `‖Φ ^ k x₀‖ ≥ c μ ^ k` with `c > 0`
+  (`Cslib.ForMathlib.Matrix.sqrt_mul_pow_le_norm_pow_mulVec`), and an eigenvalue of modulus at
+  least `μ` (`SchurInstabilityCert.exists_mem_spectrum_le_norm_of_check`); with `μ ≥ 1`, `Φ` is not
+  Schur stable. A `PolytopeSchurCert` with rate `ρ` and an instability certificate with rate `μ`
+  bracket the spectral radius, `μ ≤ ρ(Φ) ≤ ρ`. `SchurInstabilityCert.checkSegment` covers a segment
   `[Φ₀, Φ₁]`, with one more witness, for `(Φ₀ - Φ₁)ᵀ P (Φ₀ - Φ₁) ⪰ 0`, since for an indefinite `P`
-  the inequality is not convex in `Φ` without it (`Matrix.posSemidef_stein_of_mem_segment`).
+  the inequality is not convex in `Φ` without it
+  (`Cslib.ForMathlib.Matrix.posSemidef_stein_of_mem_segment`).
 
 As for the continuous checkers, a rejection says nothing about `Φ`: only the absence of every
 certificate refutes stability.
@@ -88,6 +91,10 @@ fraction-free integer path of `LDLCert.factorsLyapunovResidual` is not used: the
 public section
 
 open Set Matrix Mathlib.Tactic.Matrix
+open Cslib.ForMathlib.Matrix (IsSchurStable exists_mem_spectrum_le_norm_of_posSemidef_stein
+  exists_norm_le_pow_of_posDef isSchurStable_of_posDef_stein isSchurStable_of_posSemidef_stein
+  not_isSchurStable_of_posSemidef_stein posSemidef_stein_of_mem_convexHull
+  posSemidef_stein_of_mem_segment spectralRadius_le_of_posSemidef_stein)
 
 namespace Cslib.LinearAlgebra
 
@@ -151,7 +158,7 @@ theorem posDef_of_check (h : c.check n Φ P = true) :
 /-- **Certificate acceptance proves Schur stability.** If the kernel accepts `c` for the rows
 `Φ` and `P`, every complex eigenvalue of `Φ`, read over `ℝ`, has modulus less than `1`. -/
 theorem isSchurStable_of_check (h : c.check n Φ P = true) :
-    (realOfRows n n Φ).IsSchurStable :=
+    IsSchurStable (realOfRows n n Φ) :=
   have ⟨hP, hQ⟩ := posDef_of_check h
   isSchurStable_of_posDef_stein hP hQ
 
@@ -178,11 +185,12 @@ theorem exists_check_iff :
 /-- **Soundness and completeness.** A rational `Φ`, given by its rows, has an accepted Schur
 certificate for some `P` exactly when it lists `n` rows of `n` entries and, read over `ℝ`, is
 Schur stable. The witness `P` is rational
-(`Matrix.IsSchurStable.exists_posDef_stein_of_map_ratCast`), and its two inequalities have exact
-`LDLᵀ` witnesses. Completeness is a statement of existence: no solver is formalized. -/
+(`Cslib.ForMathlib.Matrix.IsSchurStable.exists_posDef_stein_of_map_ratCast`), and its two
+inequalities have exact `LDLᵀ` witnesses. Completeness is a statement of existence: no solver is
+formalized. -/
 theorem exists_check_iff_isSchurStable :
     (∃ (P : List (List ℚ)) (c : SchurCert), c.check n Φ P = true) ↔
-      isShape n n Φ = true ∧ (realOfRows n n Φ).IsSchurStable := by
+      isShape n n Φ = true ∧ IsSchurStable (realOfRows n n Φ) := by
   constructor
   · rintro ⟨P, c, h⟩
     exact ⟨(exists_check_iff.1 ⟨c, h⟩).1, isSchurStable_of_check h⟩
@@ -263,7 +271,7 @@ theorem spectralRadius_le_of_check (h : c.check n Φs P = true) {Φ} (hΦ : Φ �
 /-- **Schur stability on the polytope.** If the kernel accepts `c` with `ρ = c.rate < 1`, every
 matrix of the hull is Schur stable. -/
 theorem isSchurStable_of_check (h : c.check n Φs P = true) (hr : c.rate < 1) {Φ}
-    (hΦ : Φ ∈ hull n Φs) : Φ.IsSchurStable :=
+    (hΦ : Φ ∈ hull n Φs) : IsSchurStable Φ :=
   have ⟨hρ, hP, hall⟩ := posSemidef_of_check h
   isSchurStable_of_posSemidef_stein hP (Rat.cast_nonneg.2 hρ) (by exact_mod_cast hr) (hall Φ hΦ)
 
@@ -316,7 +324,7 @@ theorem spectralRadius_le_of_checkBox (h : c.checkBox n F lo hi P = true) {θ : 
 theorem isSchurStable_of_checkBox (h : c.checkBox n F lo hi P = true) (hr : c.rate < 1)
     {θ : Fin k → ℝ}
     (hθ : θ ∈ Icc (fun j : Fin k => (lo.getD j 0 : ℝ)) (fun j => (hi.getD j 0 : ℝ))) :
-    (F.toMatrix n θ).IsSchurStable :=
+    IsSchurStable (F.toMatrix n θ) :=
   isSchurStable_of_check (check_of_checkBox h) hr (mem_hull_of_checkBox h hθ)
 
 end PolytopeSchurCert
@@ -405,7 +413,7 @@ theorem exists_mem_spectrum_le_norm_of_check (h : c.check n Φ P = true) :
 /-- **No Schur stability.** If the kernel accepts `c` for `Φ` and `P` with `1 ≤ c.rate`, then
 `Φ` is not Schur stable. -/
 theorem not_isSchurStable_of_check (h : c.check n Φ P = true) (hr : 1 ≤ c.rate) :
-    ¬(realOfRows n n Φ).IsSchurStable :=
+    ¬IsSchurStable (realOfRows n n Φ) :=
   have ⟨_, hx, hR⟩ := sound_of_check h
   not_isSchurStable_of_posSemidef_stein (by exact_mod_cast hr) hR hx
 
@@ -424,7 +432,7 @@ theorem exists_mem_spectrum_le_norm_of_checkSegment {Q₁ D : LDLCert} {Φ₀ Φ
 theorem not_isSchurStable_of_checkSegment {Q₁ D : LDLCert} {Φ₀ Φ₁ : List (List ℚ)}
     (h : c.checkSegment Q₁ D n Φ₀ Φ₁ P = true) (hr : 1 ≤ c.rate) {Φ : Matrix (Fin n) (Fin n) ℝ}
     (hΦ : Φ ∈ segment ℝ (realOfRows n n Φ₀) (realOfRows n n Φ₁)) :
-    ¬Φ.IsSchurStable :=
+    ¬IsSchurStable Φ :=
   have ⟨_, hx, hR⟩ := sound_of_checkSegment h
   not_isSchurStable_of_posSemidef_stein (by exact_mod_cast hr) (hR Φ hΦ) hx
 

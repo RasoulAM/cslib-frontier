@@ -80,14 +80,15 @@ end CslibFrontierTests.LowDegreeRoot
 /-!
 # Restricted Hessian rank: concrete checks
 
-Exercises `MvPolynomial.hessianBilin`, `MvPolynomial.hessianRestrict`,
-`MvPolynomial.hessianRankOn`, `MvPolynomial.coordSubspace`, and the rank-drop and algebraic
+Exercises `Cslib.ForMathlib.MvPolynomial.hessianBilin`,
+`Cslib.ForMathlib.MvPolynomial.hessianRestrict`, `Cslib.ForMathlib.MvPolynomial.hessianRankOn`,
+`Cslib.ForMathlib.MvPolynomial.coordSubspace`, and the rank-drop and algebraic
 bounds on `X 0 * X 1 : MvPolynomial (Fin 2) K` over `ℚ` and `ZMod 2`.
 -/
 
 namespace CslibFrontierTests.RestrictedHessianRank
 
-open MvPolynomial
+open MvPolynomial Cslib.ForMathlib.MvPolynomial
 
 /-- Evaluating `hessianBilin (X 0 * X 1)` on standard basis vectors over `ZMod 2`. -/
 example :
@@ -276,7 +277,7 @@ substitution is nonzero. The weight `(1, 1)` sends `X 0 - X 1` to zero.
 
 namespace CslibFrontierTests.WeightSubstitution
 
-open MvPolynomial
+open MvPolynomial Cslib.ForMathlib.MvPolynomial
 
 /-- Substituting `(t, t ^ 2)` into `X 0 + X 1` gives `t + t ^ 2`. -/
 theorem aeval_X_add_X :

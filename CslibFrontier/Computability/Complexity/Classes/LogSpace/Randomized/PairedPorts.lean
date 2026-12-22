@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.LogSpace.Randomized.ClockedTable
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.PairedPorts
-public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.PairedPorts.LogSpace
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.FairCoin.PairedPortsLogSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.CounterBounds
 import CslibFrontier.Foundations.Data.List.IdxOf
 
@@ -64,6 +64,7 @@ public section
 namespace Turing.MultiTapePTM.ConfigurationGraph
 
 open MultiTapeNTM.ConfigurationGraph Matrix
+open Cslib.ForMathlib.List (idxOf_map_of_injective)
 
 variable {k : ℕ} {State : Type} [Fintype State]
 
@@ -206,7 +207,7 @@ private theorem compactPort_map_val {N dOther : ℕ}
       (List.idxOf_lt_length_of_mem (hmem v (List.mem_of_getElem? hg))).trans_le (hlen v)
     rw [hsome v ⟨(other v).idxOf u, hq_lt⟩ ⟨hg, rfl⟩, Option.map_some]
     dsimp only
-    rw [← List.idxOf_map_of_injective Fin.val_injective, hmap_o]
+    rw [← idxOf_map_of_injective Fin.val_injective, hmap_o]
 
 /-- Natural-number value of `(compactPairedPorts machine R B w).outPort u p`. -/
 theorem compactPairedPorts_outPort_val (machine : MultiTapePTM k Bool State)

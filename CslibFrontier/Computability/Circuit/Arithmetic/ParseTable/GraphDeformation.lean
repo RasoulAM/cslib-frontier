@@ -30,7 +30,8 @@ public section
 
 namespace Cslib.Circuits.Arithmetic.ParseTable
 
-open MvPolynomial
+open MvPolynomial Cslib.ForMathlib.MvPolynomial
+open Cslib.ForMathlib.Ideal (card_le_height_of_algebraicIndependent)
 
 variable (k : Type*) [Field k] (m s n : ℕ)
 
@@ -92,7 +93,7 @@ theorem hasDominantCurve_of_finite_graph_cuts
     rw [he]
     exact hP i
   simpa only [ENat.card_eq_coe_fintype_card] using
-    Ideal.card_le_height_of_algebraicIndependent (algebraicIndependent_graphChartCoord k m s n j)
+    card_le_height_of_algebraicIndependent (algebraicIndependent_graphChartCoord k m s n j)
       (RingHom.ker P.toRingHom)
 
 end Cslib.Circuits.Arithmetic.ParseTable

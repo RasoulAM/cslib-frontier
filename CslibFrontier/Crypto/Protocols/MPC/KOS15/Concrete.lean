@@ -148,6 +148,7 @@ public section
 namespace Cslib.Crypto.Protocols.MPC
 
 open Finset Cslib Cslib.Crypto Cslib.Probability Cslib.ProbComp
+open Cslib.ForMathlib.Finset (card_filter_forall_eq card_filter_forall_ne)
 open scoped BigOperators ENNReal NNReal
 
 /-! ### 1. Error surface, `< 1` parameter regimes, and asymptotic decay -/
@@ -352,12 +353,9 @@ theorem kos15SelectiveFailure_indistinguishable {m κ w : ℕ → ℕ} {F : ℕ 
     Game.Indistinguishable (kos15SelectiveFailureGame m κ w F) (fun _ _ => PMF.pure false)
       Admissible := by
   refine Game.Indistinguishable.of_negligible_succProbability fun A _ => ?_
-  have hle : ∀ᶠ n in Filter.atTop, ((2 : ℝ≥0)⁻¹) ^ w n ≤ ((2 : ℝ≥0)⁻¹) ^ (n / c) :=
-    hw.mono fun _ hn => pow_le_pow_of_le_one zero_le (by norm_num) hn
-  have hneg : Negligible (fun n => ((2 : ℝ≥0)⁻¹) ^ w n) := by
-    negligible eventually hle
-  exact negligible_of_le hneg fun n =>
-    kos15SelectiveFailure_succWithin m κ w F (fun _ _ _ => True) n () A trivial
+  negligible eventually hw.mono fun n hn =>
+    (kos15SelectiveFailure_succWithin m κ w F (fun _ _ _ => True) n () A trivial).trans
+      (pow_le_pow_of_le_one zero_le (by norm_num) hn)
 
 /-- Explicit deterministic cheating strategy placing `1` in the padding slot `Fin.last (m n)` of
 the first `w n` columns, leaving `xCheck = 0`, `tCheck = 0`, and `χ = 0` (original). -/
@@ -630,12 +628,12 @@ private lemma card_filter_chi_zero_or_delta_false {m κ w : ℕ} {F : Type}
     (Finset.mem_filter.mp (Finset.mem_product.mp hB).2).2
       (Finset.mem_filter.mp (Finset.mem_product.mp hA).2).2
   have hChi0 : Sχ0.card = Fintype.card F ^ (m - 1) := by
-    simpa [Sχ0] using Finset.card_filter_forall_eq ({j0} : Finset (Fin m)) (0 : F)
+    simpa [Sχ0] using card_filter_forall_eq ({j0} : Finset (Fin m)) (0 : F)
   have hChiNe : SχNe.card = (Fintype.card F - 1) * Fintype.card F ^ (m - 1) := by
-    simpa [SχNe] using Finset.card_filter_forall_ne ({j0} : Finset (Fin m)) (0 : F)
+    simpa [SχNe] using card_filter_forall_ne ({j0} : Finset (Fin m)) (0 : F)
   have hDelta : SΔ.card = 2 ^ (κ - w) := by
     have hS : S.card = w := Fin.card_filter_val_lt_of_le hw
-    simpa [SΔ, hS, Fintype.card_bool, Fintype.card_fin] using Finset.card_filter_forall_eq S false
+    simpa [SΔ, hS, Fintype.card_bool, Fintype.card_fin] using card_filter_forall_eq S false
   rw [hEq, Finset.card_union_of_disjoint hDisj, Finset.card_product, Finset.card_product,
     Finset.card_univ, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin, hChi0, hChiNe, hDelta]
 
@@ -873,15 +871,12 @@ theorem kos15HonestTCheck_indistinguishable {m κ : ℕ → ℕ} {F : ℕ → Ty
     Game.Indistinguishable (kos15HonestTCheckGame m κ F Δ) (fun _ _ => PMF.pure false)
       Admissible := by
   refine Game.Indistinguishable.of_negligible_succProbability fun A _ => ?_
-  have hle : ∀ᶠ n in Filter.atTop, (Fintype.card (F n) : ℝ≥0)⁻¹ ≤ ((2 : ℝ≥0)⁻¹) ^ (n / d) := by
-    filter_upwards [hcard] with n hn
-    have hqpos : (0 : ℝ≥0) < (Fintype.card (F n) : ℝ≥0) := Nat.cast_pos.mpr Fintype.card_pos
-    rw [inv_pow, inv_le_inv₀ hqpos (by positivity)]
-    exact_mod_cast hn
-  have hneg : Negligible (fun n => (Fintype.card (F n) : ℝ≥0)⁻¹) := by
-    negligible eventually hle
-  exact negligible_of_le hneg fun n =>
-    kos15HonestTCheck_succWithin m κ F Δ (fun _ _ _ => True) n () A trivial
+  negligible eventually hcard.mono fun n hn =>
+    (kos15HonestTCheck_succWithin m κ F Δ (fun _ _ _ => True) n () A trivial).trans
+      (show (Fintype.card (F n) : ℝ≥0)⁻¹ ≤ ((2 : ℝ≥0)⁻¹) ^ (n / d) by
+        have hqpos : (0 : ℝ≥0) < (Fintype.card (F n) : ℝ≥0) := Nat.cast_pos.mpr Fintype.card_pos
+        rw [inv_pow, inv_le_inv₀ hqpos (by positivity)]
+        exact_mod_cast hn)
 
 /-- Honest-`tCheck` tightness adversary placing `1` at `(i₁ n, 0)` in `U` and `0` elsewhere
 (original; indexing `i₁ : ℕ → ℕ` allows schedules with `κ 0 = 0`). -/
@@ -1001,8 +996,8 @@ theorem kos15Sender_indistinguishable {m κ : ℕ → ℕ} {F : ℕ → Type}
     {Admissible : (∀ n, KOS15SenderAdv (m n) (κ n) (F n)) → Prop} :
     Game.Indistinguishable (kos15SenderRealGame m κ F x) (kos15SenderSimGame m κ F) Admissible := by
   intro A _
-  refine negligible_of_le (by fun_prop : Negligible (fun _ => 0)) fun n => ?_
-  exact kos15Sender_indistinguishableWithin m κ F x (fun _ _ _ => True) n () A trivial
+  negligible using fun n =>
+    kos15Sender_indistinguishableWithin m κ F x (fun _ _ _ => True) n () A trivial
 
 /-- Real malicious-sender distinguishing game without uniform `x_pad` randomization (`x_pad := 0`,
 original). -/

@@ -43,35 +43,39 @@ Gaussian noise operator acts diagonally, `(U_ρ f)^(α) = ρ ^ |α| f̂(α)`, so
 
 ## Main definitions
 
-* `ProbabilityTheory.hermiteBasis`: the Hilbert basis `(h_α)` of `L²(γⁿ)`.
-* `ProbabilityTheory.normalizedHermiteBasis`: the Hilbert basis `(h_j)` of `L²(γ)`.
-* `ProbabilityTheory.hermiteCoeff`: the Hermite coefficient `f̂(α) = ⟨f, h_α⟩`.
+* `Cslib.ForMathlib.ProbabilityTheory.hermiteBasis`: the Hilbert basis `(h_α)` of `L²(γⁿ)`.
+* `Cslib.ForMathlib.ProbabilityTheory.normalizedHermiteBasis`: the Hilbert basis `(h_j)` of `L²(γ)`.
+* `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff`: the Hermite coefficient `f̂(α) = ⟨f, h_α⟩`.
 
 ## Main results
 
-* `ProbabilityTheory.topologicalClosure_span_multiHermite`, `ProbabilityTheory.hermiteBasis`:
-  completeness of the Hermite polynomials (Proposition 11.33).
-* `ProbabilityTheory.topologicalClosure_span_normalizedHermite`,
-  `ProbabilityTheory.normalizedHermiteBasis`: completeness in one dimension (Proposition 11.30).
-* `ProbabilityTheory.hermiteBasis_repr`, `ProbabilityTheory.hermiteCoeff_coeFn`,
-  `ProbabilityTheory.hermiteBasis_repr_tsum_smul`,
-  `ProbabilityTheory.hasSum_hermiteCoeff_smul`,
-  `ProbabilityTheory.tendsto_sum_degree_le_hermiteCoeff_smul`,
-  `ProbabilityTheory.hermiteCoeff_eq_of_tendsto_sum_degree_le`,
-  `ProbabilityTheory.hermiteCoeff_eq_of_hasSum`: the Hermite expansion (Definition 11.34).
-* `ProbabilityTheory.hermiteCoeff_sum_mul_multiHermite`,
-  `ProbabilityTheory.hermiteCoeff_sum_mul_prod`: the coefficients of finite combinations of
-  Hermite polynomials and of multilinear polynomials (Remark 11.35).
-* `ProbabilityTheory.hasSum_hermiteCoeff_mul_hermiteCoeff`,
-  `ProbabilityTheory.integral_mul_eq_tsum_hermiteCoeff_mul_hermiteCoeff`,
-  `ProbabilityTheory.hasSum_hermiteCoeff_sq`,
-  `ProbabilityTheory.integral_sq_eq_tsum_hermiteCoeff_sq`: Plancherel and Parseval
+* `Cslib.ForMathlib.ProbabilityTheory.topologicalClosure_span_multiHermite`,
+  `Cslib.ForMathlib.ProbabilityTheory.hermiteBasis`: completeness of the Hermite polynomials
+  (Proposition 11.33).
+* `Cslib.ForMathlib.ProbabilityTheory.topologicalClosure_span_normalizedHermite`,
+  `Cslib.ForMathlib.ProbabilityTheory.normalizedHermiteBasis`: completeness in one dimension
+  (Proposition 11.30).
+* `Cslib.ForMathlib.ProbabilityTheory.hermiteBasis_repr`,
+  `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff_coeFn`,
+  `Cslib.ForMathlib.ProbabilityTheory.hermiteBasis_repr_tsum_smul`,
+  `Cslib.ForMathlib.ProbabilityTheory.hasSum_hermiteCoeff_smul`,
+  `Cslib.ForMathlib.ProbabilityTheory.tendsto_sum_degree_le_hermiteCoeff_smul`,
+  `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff_eq_of_tendsto_sum_degree_le`,
+  `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff_eq_of_hasSum`: the Hermite expansion
+  (Definition 11.34).
+* `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff_sum_mul_multiHermite`,
+  `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff_sum_mul_prod`: the coefficients of finite
+  combinations of Hermite polynomials and of multilinear polynomials (Remark 11.35).
+* `Cslib.ForMathlib.ProbabilityTheory.hasSum_hermiteCoeff_mul_hermiteCoeff`,
+  `Cslib.ForMathlib.ProbabilityTheory.integral_mul_eq_tsum_hermiteCoeff_mul_hermiteCoeff`,
+  `Cslib.ForMathlib.ProbabilityTheory.hasSum_hermiteCoeff_sq`,
+  `Cslib.ForMathlib.ProbabilityTheory.integral_sq_eq_tsum_hermiteCoeff_sq`: Plancherel and Parseval
   (Proposition 11.36).
-* `ProbabilityTheory.hermiteCoeff_gaussianNoiseOp`,
-  `ProbabilityTheory.hasSum_hermiteCoeff_gaussianNoiseOp_smul`,
-  `ProbabilityTheory.hasSum_gaussianNoiseStability`,
-  `ProbabilityTheory.gaussianNoiseStability_eq_tsum`: the Hermite expansions of `U_ρ f` and of
-  `Stab_ρ[f]` (Proposition 11.37).
+* `Cslib.ForMathlib.ProbabilityTheory.hermiteCoeff_gaussianNoiseOp`,
+  `Cslib.ForMathlib.ProbabilityTheory.hasSum_hermiteCoeff_gaussianNoiseOp_smul`,
+  `Cslib.ForMathlib.ProbabilityTheory.hasSum_gaussianNoiseStability`,
+  `Cslib.ForMathlib.ProbabilityTheory.gaussianNoiseStability_eq_tsum`: the Hermite expansions of
+  `U_ρ f` and of `Stab_ρ[f]` (Proposition 11.37).
 
 ## References
 
@@ -80,10 +84,11 @@ Gaussian noise operator acts diagonally, `(U_ρ f)^(α) = ρ ^ |α| f̂(α)`, so
 
 public section
 
-open MeasureTheory Real Polynomial
+open MeasureTheory ProbabilityTheory Real Polynomial
+open Cslib.ForMathlib.MeasureTheory.L2 (inner_toLp_toLp topologicalClosure_span_toLp_eq_top)
 open scoped Nat InnerProductSpace
 
-namespace ProbabilityTheory
+namespace Cslib.ForMathlib.ProbabilityTheory
 
 variable {ι : Type*} [Fintype ι]
 
@@ -137,7 +142,7 @@ theorem orthonormal_multiHermite :
     Orthonormal ℝ fun α : ι → ℕ => (memLp_multiHermite α).toLp (multiHermite α) := by
   classical
   exact orthonormal_iff_ite.2 fun _ _ => by
-    simp only [L2.inner_toLp_toLp, conj_trivial, integral_multiHermite_mul_multiHermite]
+    simp only [inner_toLp_toLp, conj_trivial, integral_multiHermite_mul_multiHermite]
 
 /-- **Completeness of the Hermite polynomials** [O'Donnell, Proposition 11.33][ODonnell2014]: the
 multivariate Hermite polynomials `h_α` span a dense subspace of `L²(γⁿ)`. The one-dimensional case,
@@ -145,7 +150,7 @@ multivariate Hermite polynomials `h_α` span a dense subspace of `L²(γⁿ)`. T
 theorem topologicalClosure_span_multiHermite :
     (Submodule.span ℝ (Set.range fun α : ι → ℕ =>
       (memLp_multiHermite α).toLp (multiHermite α))).topologicalClosure = ⊤ :=
-  L2.topologicalClosure_span_toLp_eq_top _ fun _ =>
+  topologicalClosure_span_toLp_eq_top _ fun _ =>
     ae_eq_zero_of_forall_integral_mul_multiHermite_eq_zero
 
 /-- The **Hermite basis** of `L²(γⁿ)` [O'Donnell, Proposition 11.33][ODonnell2014]: the
@@ -174,7 +179,7 @@ theorem orthonormal_normalizedHermite :
     Orthonormal ℝ fun j : ℕ => (memLp_normalizedHermite j).toLp (normalizedHermite j) := by
   classical
   refine orthonormal_iff_ite.2 fun j k => ?_
-  simp only [L2.inner_toLp_toLp, conj_trivial, integral_normalizedHermite_mul_normalizedHermite]
+  simp only [inner_toLp_toLp, conj_trivial, integral_normalizedHermite_mul_normalizedHermite]
 
 /-- **Completeness of the Hermite polynomials in one dimension**
 [O'Donnell, Proposition 11.30][ODonnell2014]: the normalized Hermite polynomials `h_j` span a
@@ -183,7 +188,7 @@ dense subspace of `L²(γ)`. A function orthogonal to every `h_j` becomes, throu
 theorem topologicalClosure_span_normalizedHermite :
     (Submodule.span ℝ (Set.range fun j : ℕ =>
       (memLp_normalizedHermite j).toLp (normalizedHermite j))).topologicalClosure = ⊤ := by
-  refine L2.topologicalClosure_span_toLp_eq_top _ fun f hf h => ?_
+  refine topologicalClosure_span_toLp_eq_top _ fun f hf h => ?_
   have he := measurePreserving_funUnique (gaussianReal 0 1) Unit
   have hg :
       f ∘ MeasurableEquiv.funUnique Unit ℝ =ᵐ[Measure.pi fun _ : Unit => gaussianReal 0 1] 0 :=
@@ -296,7 +301,7 @@ theorem hermiteCoeff_sum_mul_prod [DecidableEq ι] (s : Finset (Finset ι)) (c :
 theorem hermiteBasis_repr {f : (ι → ℝ) → ℝ}
     (hf : MemLp f 2 (Measure.pi fun _ : ι => gaussianReal 0 1)) (α : ι → ℕ) :
     (hermiteBasis ι).repr (hf.toLp f) α = hermiteCoeff f α := by
-  rw [HilbertBasis.repr_apply_apply, hermiteBasis_apply, L2.inner_toLp_toLp, hermiteCoeff]
+  rw [HilbertBasis.repr_apply_apply, hermiteBasis_apply, inner_toLp_toLp, hermiteCoeff]
   simp only [conj_trivial, mul_comm]
 
 /-- The Hermite coefficients of an element `v` of `L²(γⁿ)` are its coordinates in the Hermite
@@ -388,7 +393,7 @@ theorem hasSum_hermiteCoeff_mul_hermiteCoeff {f g : (ι → ℝ) → ℝ}
     HasSum (fun α => hermiteCoeff f α * hermiteCoeff g α)
       (∫ z, f z * g z ∂Measure.pi fun _ : ι => gaussianReal 0 1) := by
   have h := ((hermiteBasis ι).summable_inner_mul_inner (hf.toLp f) (hg.toLp g)).hasSum
-  rw [(hermiteBasis ι).tsum_inner_mul_inner, L2.inner_toLp_toLp] at h
+  rw [(hermiteBasis ι).tsum_inner_mul_inner, inner_toLp_toLp] at h
   simpa only [conj_trivial, ← hermiteBasis_repr hf, ← hermiteBasis_repr hg,
     HilbertBasis.repr_apply_apply, real_inner_comm] using h
 
@@ -455,4 +460,4 @@ theorem gaussianNoiseStability_eq_tsum {ρ : ℝ} (hρ : |ρ| ≤ 1) {f : (ι �
     gaussianNoiseStability ρ f = ∑' α, ρ ^ (∑ i, α i) * hermiteCoeff f α ^ 2 :=
   (hasSum_gaussianNoiseStability hρ hf).tsum_eq.symm
 
-end ProbabilityTheory
+end Cslib.ForMathlib.ProbabilityTheory

@@ -39,6 +39,21 @@ shared across both layers:
   inputs the simulator may depend on. The theorem `Realizes.iff_emulatesOn` relates these
   fields to `Protocol.IsPPT` and `EmulatesOn` with `Profile.all` on both sides.
 
+For computational quantum UC with authenticated global setup, start with
+[`Quantum.Computational.Global.Realizes`](../../CslibFrontier/Crypto/Protocols/UC/Quantum/GlobalRealization.lean).
+Check the deployment and the real and ideal network encodings. The same simulator must work for
+all static corruption sets and all efficient environments with polynomial-width quantum advice.
+Here `AdviceClose` allows every polynomial-length family of classical auxiliary words. The advice
+may depend on the word. The honest certificate covers the protocol's native handlers. Check
+reachable reply bounds separately before claiming a runtime for the linked execution.
+
+For a shared quantum random oracle, check the [resource](../../CslibFrontier/Crypto/Protocols/UC/Quantum/ProgrammableRO.lean)
+at two boundaries. The classical caller stamp authorizes writes. Only the controller for a
+session can change that session's entries. A read can span sessions in superposition.
+`runWith_eval` keeps the caller's reference system, while `basis_read` compares a basis query
+with a classical read from a fixed cache, including the resulting table. The call count in
+`resource_isBounded` does not bound the cost of storing that table.
+
 Neither layer is proved equivalent to Canetti's ITM UC model ([Canetti][canetti20], Definition 9),
 and no implication in either direction is claimed. Formal assumption records for UC predicates live
 in both
@@ -49,11 +64,11 @@ and [Generic vocabulary](../programs-crypto-and-probability/assumptions.md#gener
 flowchart TB
 core["Core pull machine and budgets<br/>Machine, Linking, Execution"]
 call["Call-bounded emulation and composition<br/>Emulation, DummyAdversary, Composition"]
-ext["Optional extensions<br/>MultiSession, DynamicMultiSession, JointState, HybridFunctionality,<br/>Adaptive, AdaptiveStorage, GlobalSetup, DistributedProtocol, Push, TypedPush, Quantum"]
+ext["Optional extensions<br/>MultiSession, DynamicMultiSession, JointState, HybridFunctionality,<br/>Adaptive, AdaptiveStorage, GlobalSetup, DistributedProtocol, TypedPush, Quantum"]
 word["Word-port PPT boundary<br/>WordInterface, PPT, PPT.Link, PPT.Wrappers, PPT.Composition"]
 comp["Computational layer<br/>Computational.Profile, Witness, EmulatesOn"]
 core -->|"defines Emulates, dummyAdversary, compose"| call
-core -->|"builds Push.ucPushSystem on Execution"| ext
+core -->|"builds TypedPush.ucTypedPushSystem on Execution"| ext
 call -->|"extends sessions, joint state, adaptive, global setup"| ext
 core -->|"lowers typed ports with total decoders"| word
 call -->|"supplies HybridProtocol, routeCorrupt, hybridWrap"| word
@@ -72,8 +87,8 @@ definitions), `Composition.lean` supplies `compose` for `Emulates.compose` on th
 `absorb`, `carry`); in `Computational.oneChildWitness`, `compose`, `compSim`, and `hybridSim` enter
 the conclusion (with `hybridSim`, `compSim`, `dummyAdversary`, and `innerTester` in the
 hypotheses). Two modules in `Optional extensions`—`JointState.lean` and `HybridFunctionality.lean`—also
-enter the statement TCB of merged computational `EmulatesOn` headlines (`JointStateSignature` and
-`UCSignature`).
+enter the statement TCB of merged computational `EmulatesOn` headlines (`JointStateSignature`,
+`UCJointStateCRS` (`jucCRS_emulatesOn_admissible_of_ddh`), and `UCSignature`).
 
 ## Follow the audit checklist
 
@@ -104,7 +119,10 @@ items:
    `deliver`, `release`, `arm`, `abort`) absent from push-model diagrams. Check a companion
    honest-run completeness theorem (e.g., `eval_exec_sigmaZKHonestEnv`,
    `eval_exec_pvwOT_honest_complete`, `eval_exec_pvwOT_honest_complete_ideal`), which rules out a never-delivering or always-aborting
-   protocol.
+   protocol. The [typed method examples](../../CslibFrontierTests/Crypto/UCFunctionalityMethods.lean)
+   show how to read the party and scheduling rules for commitment, OT and coin tossing.
+   For each example, a Lean proof identifies the entire functionality with its library definition.
+   In particular, compare what the scheduler can learn before delivery in OT and coin tossing.
 5. **Check setup locality and composition premises.** Confirm whether hybrids are local and
    simulator-programmable (`fcrs`, `fro`, `froDyadic`, `fcom`, `fauth`, `fauthDuplex`, `fke`, `fot`,
    `fsig`) or shared without interposition (`GlobalSetup`). For `Computational.oneChild_of_emulates`,
@@ -168,15 +186,13 @@ chain, plus the external foundations below.
   [AdaptiveDummyAdversary.lean](../../CslibFrontier/Crypto/Protocols/UC/AdaptiveDummyAdversary.lean),
   [AdaptiveComposition.lean](../../CslibFrontier/Crypto/Protocols/UC/AdaptiveComposition.lean),
   [GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean),
-  [Reactive.lean](../../CslibFrontier/Crypto/Protocols/UC/Reactive.lean),
-  [PushExecution.lean](../../CslibFrontier/Crypto/Protocols/UC/PushExecution.lean),
-  [PushProperties.lean](../../CslibFrontier/Crypto/Protocols/UC/PushProperties.lean) (`Push.UCMsg`,
-  `Push.ucPushControl`, `Push.ucPushSystem`),
+  [PullAdvance.lean](../../CslibFrontier/Crypto/Protocols/UC/PullAdvance.lean),
   `TypedPush/` ([Core.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/Core.lean),
   [Link.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/Link.lean),
   [Simulation.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/Simulation.lean),
   [ThreeRole.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/ThreeRole.lean),
-  [PullBridge.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean)),
+  [PullBridge.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean),
+  [PullBridgeConcrete.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridgeConcrete.lean)),
   `Quantum/` ([Device.lean](../../CslibFrontier/Crypto/Protocols/UC/Quantum/Device.lean),
   [Machine.lean](../../CslibFrontier/Crypto/Protocols/UC/Quantum/Machine.lean),
   [Combinators.lean](../../CslibFrontier/Crypto/Protocols/UC/Quantum/Combinators.lean),
@@ -195,7 +211,7 @@ chain, plus the external foundations below.
 
 | Axis | Classical UC | `cslib-frontier` formalization | Open / not claimed |
 |---|---|---|---|
-| Scheduling | Single-token push ITMs transfer activation on external writes ([Canetti][canetti20]). | `Execution.lean` is **pull-based** (`Z` drives every activation). Separately, `Push.PushSystem` (`Reactive.lean`, `PushExecution.lean`, `PushProperties.lean`) gives a fixed-`m`, fuel-bounded push runner with forced sender-revealing writes (`r = 1`), matching `exec` for the 3-node embedding (`Z`, `A`, monolithic `corruptRouter C (π κ C)`) under query bounds on `Z`, `A` and sufficient fuel (`Push.eval_pushExec_ucPushSystem`), and `TypedPush/` ([PullBridge.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean)) lifts call-bounded pull emulation to typed push systems (`eval_exec_ucTypedPushSystem`, `typedPush_of_emulates`). | Parties do not push to each other in `ucPushSystem`; arbitrary push systems, push-to-pull converse, and PPT push stay open. |
+| Scheduling | Single-token push ITMs transfer activation on external writes ([Canetti][canetti20]). | `Execution.lean` is **pull-based** (`Z` drives every activation). Separately, `TypedPush/` ([Core.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/Core.lean), [Link.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/Link.lean), [PullBridge.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean), [PullBridgeConcrete.lean](../../CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridgeConcrete.lean)) provides a statically typed, local-port, fuel-bounded single-token push engine matching `exec` for the 3-role embedding (`Z`, `A`, monolithic `corruptRouter C (π κ C)`) under query bounds on `Z`, `A` and sufficient fuel (`eval_exec_ucTypedPushSystem`, `eval_run_ucTypedPushSystem_none_eq_zero`), and lifts call-bounded pull emulation (`typedPush_of_emulates`, `typedPush_of_emulatesWithin`) and query-bounded `Computational.Close` (`typedPush_of_close`) to embedded typed push systems. | Parties do not push to each other in `ucTypedPushSystem`; arbitrary native push adversaries/environments, push-to-pull converse, and PPT push stay open. |
 | Resources and simulator power | Cumulative import-bounded PPT ITMs; simulators are PPT ([Canetti][canetti20], Definition 9 and Section 4.4). | (1) Call-bounded `Emulates`/`Realizes` bounds call counts only: **adversaries, environments, and simulators are computationally unbounded**, giving a weaker security guarantee than Canetti's Section 4.4 statistical UC with a PPT simulator because the simulator is unbounded ([Canetti][canetti20], Section 4.4). (2) The computational word-port layer combines `PPTCertificate` (`PPTParam.replyBound`, additive `growth`), `Environment.IsPPT` (`EnvParam.replyBound`), `PPT/Link.lean` (`IsReplyBounded`/`ReplyCap`), and `Computational.lean` (`Profile`). | No implication to or from ITM PPT; honest `Protocol.IsPPT` is separate from `EmulatesOn`; removing `Profile` restrictions stays open. |
 | Auxiliary input | Non-uniform / arbitrary polynomial-length `z` ([Canetti][canetti20]). | Call-bounded `Emulates` quantifies over all `z : List Bool` with a `κ`-only call budget. Computational `Close` draws `z` from a **uniform strict-PPT sampler** (`IsPPTOn encUnary encBits`); `Environment.IsPPT` is uniform in `secParam + replyBound + aux.length`. | Non-uniform advice (`NonuniformlyIndistinguishable`) is not part of `EmulatesOn`. |
 | Parties and isolation | Dynamic `(PID, SID)` ITIs with isolated tapes ([Canetti][canetti20], Section 3.1). | Fixed `Fin n` parties (`n ≥ 1`, i.e., `[NeZero n]`, is required by any total party `WordPort`) in one monolithic `Machine` per `(κ, C)`. Subroutine isolation holds by types, but **inter-party state isolation inside `Protocol` is not type-enforced** (`DistributedProtocol` shares `NetState` and has no merged construction client). | Dynamic party spawning, recursive ITI trees, and type-enforced inter-party channel isolation stay open. |
@@ -261,7 +277,7 @@ separations, and supporting protocol infrastructure.
 | **HelperOT** (`helperOTProtocol M` → `HelperOT.fot M`) | [HelperOT.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/HelperOT.lean) `realizes_helperOT_of_helperHonest`, `helperOT_not_realizes_corruptHelper`, `not_realizes_helperOT`; [Concrete.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/HelperOT/Concrete.lean) | Call-bounded statistical (`0` error when `2 ∉ C`) + corrupt-helper impossibility | 3-party helper-assisted OT; exact realization for honest helper (`2 ∉ C`), impossibility (`advantage ≥ 1 / 2`) for `C = {2}`. | None (honest helper `2 ∉ C`). |
 | **GMW2PC** (`gmwFotProtocol` in `fot`-hybrid) | [Protocol.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/GMW2PC/Protocol.lean); [ActiveSeparation.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/GMW2PC/ActiveSeparation.lean) `advantage_gmwFot_andCircuit_eq_one`, `not_realizes_gmwFot_andCircuit` | Active-corruption separation (exact advantage `1` on AND circuit) | Composes `gmwHybrid` with `fot Bool` via `composeMulti`; proves failure to UC-realize `fsfe` against malicious `C = {0}`. | Multi-session `fot Bool` hybrid. |
 | **UCAdaptiveOTPChannel** (`bhOTPChannel` vs. `fsmtGroupAdaptive`) | [ErasingDDH.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCAdaptiveOTPChannel/ErasingDDH.lean) `advantage_bhReal_bhMid_true_le_ddh`; [Separation.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCAdaptiveOTPChannel/Separation.lean) `advantage_bhOTP_withWriteOnce_ge_one_sub_inv`; [Concrete.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCAdaptiveOTPChannel/Concrete.lean) | Concrete adaptive DDH hybrid hop + write-once non-erasing separation | Adaptive Beaver–Haber DH-OTP channel; proves zero-slack DDH hop under erasures and `≥ 1 - q⁻¹` non-erasing separation; full adaptive `EmulatesOn` open. | Concrete DDH game; `Adaptive.lean` / `AdaptiveStorage.lean`. |
-| **UCJointStateCRS** (`jucCRSProtocol F d m` → `fcom.multiSession (Fin m)`) | [Protocol.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCJointStateCRS/Protocol.lean) `jucCRSProtocol_isBounded`; [Simulation.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCJointStateCRS/Simulation.lean) `eval_exec_jucCRS_corruptBoth`, `advantage_jucCRS_corruptCommitter_le` | Concrete corrupt-committer / corrupt-both simulation (partial) | Multiplexes `m` commitments over one shared `fcrs`; honest-committer DDH hiding and `EmulatesOn` open. | Local shared `fcrs`, authenticated `0 → 1` channel, `sampleExp`. |
+| **UCJointStateCRS** (`jucCRSProtocol F d m` → `fcom.multiSession (Fin m)`) | [Protocol.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCJointStateCRS/Protocol.lean) `jucCRSProtocol_isBounded`; [Simulation.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCJointStateCRS/Simulation.lean) `eval_exec_jucCRS_corruptBoth`, `advantage_jucCRS_corruptCommitter_le`; [Security.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCJointStateCRS/Security.lean) `advantage_jucCRS_honestCommitter_le`, `advantage_jucCRS_dummy_le`; [Realize.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCJointStateCRS/Realize.lean) `isPPT_jucFixedCRSRun`, `jucCRSDummyWitness_of_ddh`, `jucCRSWitness_of_ddh`, `jucCRS_emulatesOn_admissible_of_ddh` | Profile-restricted `EmulatesOn` + concrete advantage reductions | Multiplexes `m` commitments over one shared `fcrs` (single committer `0`, single receiver `1`, one static `C`; `Realize.lean` needs `[NeZero m]`); `jucCRSSource` admits every strict-PPT `A` and requires `AdversaryCap` on `Z`; `jucCRSDummyWitness_of_ddh` + `jucCRSSource_tests_dummy` admit all strict-PPT `Z` and samplers for `dummyAdversary`. Concrete bounds: `0` (`C = {0, 1}`), `q⁻¹ + 1 / 2 ^ κ` (`C = {0}`), `DDHAdv + (2 * m + 5) / 2 ^ κ` (`0 ∉ C`). | `PrimeOrderGroupFamily.DDH` for polytime deterministic setup `fun n => PMF.pure (d n)` (`standard`, [assumptions.md](../programs-crypto-and-probability/assumptions.md#group-based-assumptions)), local shared `fcrs`, authenticated `0 → 1` channel, `sampleExp`. |
 | **UCOPRF** (`oprfReal` → `foprf`) | [RealUnified.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCOPRF/RealUnified.lean) `eval_exec_oprf_of_serverCorrupt`, `advantage_oprf_le_bad`; [Concrete.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCOPRF/Concrete.lean) `oprf_serverCorrupt_indistinguishableWithin`, `oprf_preDeliver_dummy_indistinguishableWithin` | Concrete until-bad / corrupt-server / pre-deliver bounds (no `EmulatesOn`) | Exact equality when server `0 ∈ C`; honest-server bad-event reduction under `oprfRO`; full OMDH/`EmulatesOn` open. | Local programmable `oprfRO`, `DecodablePrimeOrderGroupFamily`. |
 | **AnonymousCreditToken** (`voleACTProtocol` over `fanon` + `fnizk`) | [Protocol.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/AnonymousCreditToken/Protocol.lean) `voleACTProtocol_polyBounded`; [Completeness.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/AnonymousCreditToken/Completeness.lean) `eval_exec_voleACT_honestIssueSpend`; [Invariant.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/AnonymousCreditToken/Invariant.lean) | Protocol machine, call budgets, invariants, and honest completeness (realization open) | `(n + 1)`-party VOLE-ACT over embedded `fanon` and composed `fnizk`; UC realization of `fact` open. | Embedded `fanon`, composed `fnizk`. |
 | **UCAuthChannel** (`authChannelProtocol` over `fsig` → `fauth`) | [Defs.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCAuthChannel/Defs.lean), [Handlers.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCAuthChannel/Handlers.lean) `authRealMachine_honest_complete`, [Ports.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCAuthChannel/Ports.lean) | Partial execution-machine and port-codec infrastructure | Single-activation handler equations, honest completeness, and `WordPort` codecs; realization proof open. | Ideal `fsig` hybrid. |

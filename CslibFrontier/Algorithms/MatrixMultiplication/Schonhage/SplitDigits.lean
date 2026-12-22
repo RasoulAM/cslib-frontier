@@ -43,6 +43,8 @@ exact agreement with the mathematical `bandArrayL` and `bandArrayR` arrays under
 
 namespace Cslib.Algorithms.MatrixMultiplication.Schonhage.BandDigits
 
+open Cslib.ForMathlib.Nat (ofDigits_finFunctionFinEquiv)
+
 /-- Binary level mask and the two compressed offsets. -/
 structure Parts where
   /-- Inner-level mask. -/
@@ -120,7 +122,7 @@ private theorem parts_mask_of_filter {L : ℕ} (a : Fin (7 ^ L)) (Q : Finset (Fi
     (parts L a.val).mask = (MaskTable.maskCode Q).val := by
   rw [(parts_lists L a.val).1, sevenDigits_eq_ofFn]
   change _ = (finFunctionFinEquiv (fun ℓ => if ℓ ∈ Q then (1 : Fin 2) else 0)).val
-  rw [← Nat.ofDigits_finFunctionFinEquiv, List.map_ofFn]
+  rw [← ofDigits_finFunctionFinEquiv, List.map_ofFn]
   refine congrArg (Nat.ofDigits 2) (congrArg List.ofFn (funext fun ℓ => ?_))
   change (if (finFunctionFinEquiv.symm a ℓ).val < 3 then 0 else 1) =
     (if ℓ ∈ Q then (1 : Fin 2) else 0).val
@@ -147,10 +149,10 @@ private theorem parts_outer_of_filter {L m : ℕ} (a : Fin (7 ^ L)) (Q : Finset 
     (outF : Fin (L - m) → Fin 3)
     (hout : ∀ k, (outF k).val =
       (finFunctionFinEquiv.symm a
-        (Qᶜ.orderEmbOfFin (Finset.card_compl_of_card_eq _ hcard) k)).val) :
+        (Qᶜ.orderEmbOfFin (Cslib.ForMathlib.Finset.card_compl_of_card_eq _ hcard) k)).val) :
     (parts L a.val).outer = (finFunctionFinEquiv outF).val := by
   have h1 := filter_digits_of_fin (finFunctionFinEquiv.symm a) Qᶜ (fun d => decide (d < 3))
-    (fun ℓ => by simp [hQ ℓ]) (Finset.card_compl_of_card_eq _ hcard)
+    (fun ℓ => by simp [hQ ℓ]) (Cslib.ForMathlib.Finset.card_compl_of_card_eq _ hcard)
     (fun ℓ => (finFunctionFinEquiv.symm a ℓ).val) id fun _ _ => rfl
   rw [(parts_lists L a.val).2.1, sevenDigits_eq_ofFn]
   have hlist : (List.ofFn fun i : Fin L => a.val / 7 ^ i.val % 7).filter
@@ -160,7 +162,7 @@ private theorem parts_outer_of_filter {L m : ℕ} (a : Fin (7 ^ L)) (Q : Finset 
     change (List.ofFn fun ℓ => (finFunctionFinEquiv.symm a ℓ).val).filter _ = _
     rw [← hid, h1]
     exact congrArg List.ofFn (funext fun k => (hout k).symm)
-  rw [hlist, Nat.ofDigits_finFunctionFinEquiv]
+  rw [hlist, ofDigits_finFunctionFinEquiv]
 
 private theorem parts_inner_of_filter {L m : ℕ} (a : Fin (7 ^ L)) (Q : Finset (Fin L))
     (hQ : ∀ ℓ, ℓ ∈ Q ↔ ¬(finFunctionFinEquiv.symm a ℓ).val < 3) (hcard : Q.card = m)
@@ -178,7 +180,7 @@ private theorem parts_inner_of_filter {L m : ℕ} (a : Fin (7 ^ L)) (Q : Finset 
     change ((List.ofFn fun ℓ => (finFunctionFinEquiv.symm a ℓ).val).filter _).map _ = _
     rw [h2]
     exact congrArg List.ofFn (funext fun k => (hin k).symm)
-  rw [hlist, Nat.ofDigits_finFunctionFinEquiv]
+  rw [hlist, ofDigits_finFunctionFinEquiv]
 
 private theorem bandValue_eq_array {L m N : ℕ} {α : Type} (hm : m ≤ L) (rightSide : Bool)
     (mat : ℕ → ℕ → ℤ) (Mval : Fin N → Fin (D m) → ℤ)
@@ -192,7 +194,7 @@ private theorem bandValue_eq_array {L m N : ℕ} {α : Type} (hm : m ≤ L) (rig
     (outF : (hcard : Q.card = m) → Fin (L - m) → Fin 3)
     (inF : (hcard : Q.card = m) → Fin m → Fin 2 × Fin 2)
     (houtF : ∀ hcard k, outF hcard k = outerIdx (ofFin (finFunctionFinEquiv.symm a
-      (Qᶜ.orderEmbOfFin (Finset.card_compl_of_card_eq _ hcard) k))))
+      (Qᶜ.orderEmbOfFin (Cslib.ForMathlib.Finset.card_compl_of_card_eq _ hcard) k))))
     (hinF : ∀ hcard k, inF hcard k = innerIdx (ofFin (finFunctionFinEquiv.symm a
       (Q.orderEmbOfFin hcard k))))
     (rhs : ℤ)

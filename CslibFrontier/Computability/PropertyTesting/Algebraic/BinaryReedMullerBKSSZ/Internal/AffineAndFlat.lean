@@ -29,6 +29,8 @@ Internal foundation shared across `BinaryReedMullerBKSSZ.Characterization`,
 
 public section
 
+open Cslib.ForMathlib.Fintype (card_filter_forall_mem_eq)
+
 namespace Cslib.PropertyTesting.ReedMuller.Internal
 
 open Finset Function Cslib.BitString
@@ -354,7 +356,7 @@ theorem card_filter_prefix_eq {n k : ℕ} (hkn : k ≤ n) (val : ZMod 2) :
     ext y
     simp only [mem_filter, mem_univ, true_and, P, mem_map, Fin.castLEEmb_apply]
     exact ⟨fun h _ ⟨j, hj⟩ => hj ▸ h j, fun h j => h _ ⟨j, rfl⟩⟩,
-    Fintype.card_filter_forall_mem_eq P (fun _ => val), ZMod.card, card_compl, Fintype.card_fin]
+    card_filter_forall_mem_eq P (fun _ => val), ZMod.card, card_compl, Fintype.card_fin]
   simp only [P, card_map, card_univ, Fintype.card_fin]
 
 /-! ### Shared distance, minimum-weight, and flat-sum primitives -/
@@ -363,12 +365,8 @@ theorem card_filter_prefix_eq {n k : ℕ} (hkn : k ≤ n) (val : ZMod 2) :
 theorem relDistRM_le_hammingDist {n d : ℕ} {f P : (Fin n → ZMod 2) → ZMod 2}
     (hP : P ∈ Code.reedMuller (ZMod 2) n d) :
     relDistRM n d f ≤ (hammingDist f P : ℝ) / 2 ^ n := by
-  classical
-  unfold relDistRM
-  gcongr
-  refine csInf_le ⟨0, ?_⟩ ⟨P, hP, rfl⟩
-  rintro _ ⟨_, _, rfl⟩
-  exact Nat.cast_nonneg _
+  simpa [relDistRM, Hamming.relDist_eq, Fintype.card_fun, ZMod.card] using
+    Hamming.relDistToProperty_le (f := f) (hP := ⟨0, Submodule.zero_mem _⟩) hP
 
 /-- Every nonzero binary Reed–Muller codeword of degree `d` in `n` variables has Hamming weight at
 least `2 ^ (n - d)`. -/

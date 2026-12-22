@@ -107,6 +107,7 @@ namespace Cslib.Crypto.Protocols.VOLE
 section RingMAC
 
 open Finset Polynomial Probability
+open Cslib.ForMathlib.ZMod (card_filter_eval_eq_zero_le)
 open scoped ENNReal
 
 /-! ### IT-MAC binding over `ZMod n` -/
@@ -128,7 +129,7 @@ theorem card_filter_mac_eq_le {n : ℕ} [NeZero n] {x x' : ZMod n} (m m' : ZMod 
       eval_X] at hdelta ⊢
     linear_combination hdelta
   calc _ ≤ _ := Finset.card_le_card hsub
-    _ ≤ f.natDegree * (n / n.minFac) := ZMod.card_filter_eval_eq_zero_le hf
+    _ ≤ f.natDegree * (n / n.minFac) := card_filter_eval_eq_zero_le hf
     _ ≤ 1 * (n / n.minFac) := Nat.mul_le_mul_right _ natDegree_linear_le
     _ = n / n.minFac := one_mul _
 
@@ -171,7 +172,7 @@ theorem card_filter_quadratic_eq_zero_le {n : ℕ} [NeZero n] {a : ZMod n} (b c 
   have hsub : (Finset.univ.filter fun χ : ZMod n => a * χ ^ 2 + b * χ + c = 0) ⊆
       Finset.univ.filter fun χ : ZMod n => f.eval χ = 0 := fun χ hχ => by simpa [f] using hχ
   calc _ ≤ _ := Finset.card_le_card hsub
-    _ ≤ f.natDegree * (n / n.minFac) := ZMod.card_filter_eval_eq_zero_le hf
+    _ ≤ f.natDegree * (n / n.minFac) := card_filter_eval_eq_zero_le hf
     _ ≤ 2 * (n / n.minFac) := Nat.mul_le_mul_right _ natDegree_quadratic_le
 
 /-! ### Sharpness -/
@@ -205,7 +206,7 @@ theorem card_filter_mac_ringMacGap {n : ℕ} [NeZero n] (x m : ZMod n) :
     (Finset.univ.filter fun delta : ZMod n =>
       x * delta + m = (x + ringMacGap n) * delta + m).card = n / n.minFac := by
   classical
-  rw [← ZMod.card_filter_castHom_eq (Nat.minFac_dvd n) 0]
+  rw [← Cslib.ForMathlib.ZMod.card_filter_castHom_eq (Nat.minFac_dvd n) 0]
   congr 1
   ext delta
   simp only [Finset.mem_filter, Finset.mem_univ, true_and, ← ringMacGap_mul_eq_zero_iff]
@@ -225,8 +226,8 @@ theorem card_filter_quadratic_ringMacGap {n : ℕ} [NeZero n] (hn : 1 < n) :
         rw [show ringMacGap n * χ ^ 2 + -ringMacGap n * χ + 0 = ringMacGap n * (χ * (χ - 1)) by
           ring, ringMacGap_mul_eq_zero_iff, map_mul, map_sub, map_one, mul_eq_zero, sub_eq_zero])
       (fun _ _ h0 h1 => zero_ne_one (h0.symm.trans h1)),
-    ZMod.card_filter_castHom_eq (Nat.minFac_dvd n),
-    ZMod.card_filter_castHom_eq (Nat.minFac_dvd n), two_mul]
+    Cslib.ForMathlib.ZMod.card_filter_castHom_eq (Nat.minFac_dvd n),
+    Cslib.ForMathlib.ZMod.card_filter_castHom_eq (Nat.minFac_dvd n), two_mul]
 
 /-! ### Damgård–Jurik moduli -/
 
@@ -234,7 +235,7 @@ theorem card_filter_quadratic_ringMacGap {n : ℕ} [NeZero n] (hn : 1 < n) :
 `p ^ (ζ - 1) * q ^ ζ`. -/
 theorem mul_pow_div_minFac {p q ζ : ℕ} (hp : p.Prime) (hq : q.Prime) (hpq : p < q) (hζ : ζ ≠ 0) :
     (p * q) ^ ζ / ((p * q) ^ ζ).minFac = p ^ (ζ - 1) * q ^ ζ := by
-  rw [Nat.minFac_mul_pow hp hq hpq hζ, mul_pow]
+  rw [Cslib.ForMathlib.Nat.minFac_mul_pow hp hq hpq hζ, mul_pow]
   obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hζ
   rw [pow_succ' p k, Nat.succ_sub_one, mul_assoc, Nat.mul_div_cancel_left _ hp.pos]
 
@@ -247,7 +248,7 @@ theorem toOuterMeasure_voleVerifyOpening_le_inv_prime {p q ζ k : ℕ} (hp : p.P
     (PMF.uniformOfFintype (ZMod ((p * q) ^ ζ))).toOuterMeasure
       {delta | ∀ i, x i * delta + v i = x' i * delta + v' i} ≤ 1 / (p : ℝ≥0∞) := by
   have h := toOuterMeasure_voleVerifyOpening_le_minFac (v := v) (v' := v') hne
-  rwa [Nat.minFac_mul_pow hp hq hpq hζ] at h
+  rwa [Cslib.ForMathlib.Nat.minFac_mul_pow hp hq hpq hζ] at h
 
 /-- **Quadratic root bound for Damgård–Jurik moduli** ([HazayYang2024], §5.1, Lemma 4, in the
 paper's form; locator not verified). Over `ZMod ((p * q) ^ ζ)` with primes `p < q`, a quadratic
@@ -481,7 +482,7 @@ theorem ringVerifyOpening_inv_prime_succWithin {Adversary Resource : Type*}
   intro κ r A hw
   have h := ringVerifyOpening_succWithin forger Within κ r A hw
   dsimp only at h ⊢
-  rwa [Nat.minFac_mul_pow (hp κ) (hq κ) (hpq κ) (hζ κ)] at h
+  rwa [Cslib.ForMathlib.Nat.minFac_mul_pow (hp κ) (hq κ) (hpq κ) (hζ κ)] at h
 
 /-! ### Masked ring multiplication check (`2 / n.minFac`, `2 / p`, & `0`-error simulation) -/
 
@@ -559,7 +560,7 @@ theorem ringMulCheck_inv_prime_succWithin {Adversary Resource : Type*}
   intro κ r A hw
   have h := ringMulCheck_succWithin strategy Within κ r A hw
   dsimp only at h ⊢
-  rwa [Nat.minFac_mul_pow (hp κ) (hq κ) (hpq κ) (hζ κ)] at h
+  rwa [Cslib.ForMathlib.Nat.minFac_mul_pow (hp κ) (hq κ) (hpq κ) (hζ κ)] at h
 
 /-- **Concrete `0`-error `Game.IndistinguishableWithin` simulation** of `ringMulCheckView`
 against `ringMulCheckSimulate` over arbitrary finite commutative ring families `R`. -/
