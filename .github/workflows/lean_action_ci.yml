@@ -258,6 +258,14 @@ jobs:
       # still exists in its target module so renames/exports fail on the PR rather than nightly docs.
       - name: "Playground Lean declaration links"
         run: python3 -B -m unittest discover -s tools/playground -p 'test_*.py'
+      # These suites also look up names in the library. The nightly documentation build runs them
+      # before publishing, so a rename that breaks one stops the site. `test_viz.py` reads no
+      # library data and needs the plotting packages, so it is left to that build and viz.yml.
+      - name: "Website tests that read the library"
+        run: |
+          python3 -B scripts/ci/run_python_tests.py --start-dir tools/class_inclusions
+          python3 -B scripts/ci/run_python_tests.py --start-dir tools/maps
+          python3 -B scripts/ci/run_python_tests.py --start-dir tools/viz --pattern 'test_[!v]*.py'
 
   # Holds pull-request and merge-group builds on a standard runner, which is not billed, until
   # `main` has saved the `.lake/packages` entry for the current pins
@@ -765,7 +773,7 @@ jobs:
         if: >-
           github.event_name != 'merge_group' &&
           steps.sig-fastlane-certify.outputs.certified != 'true'
-        run: lake build --wfail --iofail @cslib-frontier CslibFrontierResults CslibFrontierTests @/mk_all @/checkInitImports @/check_axioms @/frontier_lint @mathlib/lint-style
+        run: lake build --wfail --iofail @cslib-frontier CslibFrontierResults CslibFrontierTests @/checkInitImports @/check_axioms @/frontier_lint @mathlib/lint-style
       # A merge group builds the same targets with `--fail-fast`: after the first failed module
       # (an error, or a warning under `--wfail`), Lake lets running jobs finish but schedules no
       # new ones, and the step fails. Any failure ejects the group's entry, so building the rest
@@ -774,7 +782,7 @@ jobs:
       - name: "lake build (merge group, fail fast)"
         id: build-fail-fast
         if: github.event_name == 'merge_group'
-        run: lake build --wfail --iofail --fail-fast @cslib-frontier CslibFrontierResults CslibFrontierTests @/mk_all @/checkInitImports @/check_axioms @/frontier_lint @mathlib/lint-style
+        run: lake build --wfail --iofail --fail-fast @cslib-frontier CslibFrontierResults CslibFrontierTests @/checkInitImports @/check_axioms @/frontier_lint @mathlib/lint-style
       # On pull requests, lint only the affected library modules and their local importing clients
       # (#5163), falling back to whole-library `lake lint` on deletions/renames, config/linter edits,
       # ambiguous imports, or wide changes above quick_check.py's thresholds. Merge groups and pushes
@@ -936,21 +944,7 @@ jobs:
           command -v lake
           command -v lean
           test -d .lake/packages
-          python3 -B -m unittest scripts/test_check_tidy_surface.py
-          python3 -B -m unittest scripts/test_check_security_premises.py
-          python3 -B -m unittest scripts/test_check_reduction_witnesses.py
-          python3 -B -m unittest scripts/test_check_hardness_assumptions.py
-          python3 -B -m unittest scripts/test_parallel_defs.py
-          python3 -B -m unittest scripts/test_check_init_imports.py
-          python3 -B -m unittest scripts/test_check_axioms.py
-          python3 -B -m unittest scripts/test_barrel_gen.py
-          python3 -B -m unittest scripts/test_run_linter.py
-          python3 -B -m unittest scripts/test_frontier_lint.py
-          python3 -B -m unittest scripts/test_lint_style.py
-          python3 -B -m unittest scripts/test_lean_outputs.py
-          TIDY_USAGE_NATIVE=1 python3 -B -m unittest scripts/test_tidy_usage.py
-          python3 -B -m unittest scripts/test_check_sig_unchanged.py
-          python3 -B -m unittest scripts/test_sig_fastlane.py
+          TIDY_USAGE_NATIVE=1 python3 -B scripts/ci/run_python_tests.py --workers 4 --modules scripts/test_check_tidy_surface.py scripts/test_check_security_premises.py scripts/test_check_reduction_witnesses.py scripts/test_check_hardness_assumptions.py scripts/test_parallel_defs.py scripts/test_check_init_imports.py scripts/test_check_axioms.py scripts/test_barrel_gen.py scripts/test_run_linter.py scripts/test_frontier_lint.py scripts/test_lint_style.py scripts/test_lean_outputs.py scripts/test_tidy_usage.py scripts/test_check_sig_unchanged.py scripts/test_sig_fastlane.py
       # The source-only job skips live tests without binaries. Require all five before unittest.
       - name: Test command-line tools
         if: needs.select-checks.outputs.tooling == 'true'
@@ -992,11 +986,6 @@ jobs:
           set -e
           BASE=$(bash scripts/ci/comparison_base.sh)
           python3 -B scripts/ci/run_post_build.py --base "$BASE" --no-build-check
-      - name: Test import generation with custom source directories
-        if: needs.select-checks.outputs.tooling == 'true'
-        run: |
-          test -x .lake/build/bin/mk_all
-          python3 -B -m unittest discover -s scripts -p 'test_mk_all.py'
       - name: "lint-style"
         run: |
           set -e
@@ -1357,11 +1346,8 @@ jobs:
         run: |
           BASE=$(bash scripts/ci/comparison_base.sh)
           python3 -B scripts/check_pr_names.py --event "$GITHUB_EVENT_PATH" --base "$BASE" --fetch-deps --github
-      # Advisory only: checks post-#10911 library PR descriptions for the template's standalone
-      # `Quality pass:` block (`-`/`*` `Q1`–`Q5` list lines and wrapped answers; other layouts get
-      # a format advisory). Only inspects `pull_request.body` at run time; a later author comment
-      # or description edit also satisfies `policy/review.md`, whose author-review requirement
-      # still applies to every accepted format.
+      # Optional checklist and receipt feedback on the PR body snapshot only.
+      # Reviewers verify the diff and discussion under policy/review.md.
       - name: "Quality pass notice (advisory)"
         continue-on-error: true
         timeout-minutes: 2

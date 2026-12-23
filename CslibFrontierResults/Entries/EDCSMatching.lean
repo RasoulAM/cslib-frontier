@@ -58,20 +58,30 @@ register_result "lazy-epoch-matching-stability" where
       locator := "arXiv:1304.0378v2, p. 5" }
   ]
   theorems := [
+    Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved_of_subset,
     Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved
   ]
-  review := .agentReviewed
-  reviewNote := "Independent non-author agent audit by reviewer-t1-1c-shard5 on 2026-12-11 at \
-    commit 6234d7e3c2 (not human review). Checked epoch_approx_preserved and opened IsMatching \
-    against GuptaPeng2013 arXiv:1304.0378v2 (https://arxiv.org/pdf/1304.0378v2.pdf, SHA-256 \
-    d21f5ef7): Section 3.2 Lemma 3.1 (p. 5). FOCS 2013 proceedings pagination was not inspected. \
-    Split from truncated_hk_approx so the verified Gupta–Peng lemma is tracked independently of \
-    paywalled HopcroftKarp1973."
+  review := .recorded
+  reviewNote := "Previous independent non-author agent audit by reviewer-t1-1c-shard5 on \
+    2026-12-11 at commit 6234d7e3c2 (not human review) verified GuptaPeng2013 arXiv:1304.0378v2 \
+    (https://arxiv.org/pdf/1304.0378v2.pdf, SHA-256 d21f5ef7): Section 3.2 Lemma 3.1 (p. 5), \
+    and split the entry from truncated_hk_approx so it is tracked independently of paywalled \
+    HopcroftKarp1973 (FOCS 2013 proceedings pagination was not inspected). That audit predates \
+    the strengthened combined-budget rational (p / q) and tight (1 + ε)/(1 - ε') statements \
+    (epoch_approx_preserved_of_subset and epoch_approx_preserved), so review status remains \
+    .recorded pending fresh verification."
   scope := "Pure combinatorial matching-approximation stability bound over arbitrary finite \
-    bipartite graphs: deleting edges from an initial (a / b)-approximate matching M₀ across \
-    insertions and matching deletions each separately bounded by d ≤ |M₀| / R (rather than their \
-    sum; R ≥ 2) preserves a (R * a + b) / ((R - 1) * b) approximation ratio. Does not formalize \
-    core-subgraph trimming or a dynamic maintenance data structure."
+    bipartite graphs: starting from a matching M₀ of G₀ with A * |M'| ≤ B * |M₀| for every \
+    matching M' of G₀, any lazily pruned subset M_curr ⊆ M₀ ∩ edgeSet G_curr satisfying the \
+    combined update budget |M₀| + |E(G_curr) \\ E(G₀)| ≤ |M_curr| + d with d * q ≤ p * |M₀| \
+    (p < q, representing arbitrary rational ε' = p / q ∈ [0, 1)) is a valid matching \
+    IsMatching G_curr M_curr preserving the tight (1 + ε) / (1 - ε') bound \
+    A * (q - p) * |M'| ≤ q * B * |M_curr| for every matching M' of G_curr \
+    (epoch_approx_preserved_of_subset; implying the Gupta–Peng 1 + 2ε + 2ε' bound for \
+    2 * p ≤ q), with the two-graph snapshot M_curr := M₀ ∩ edgeSet G_curr under \
+    |E(G₀) \\ E(G_curr)| + |E(G_curr) \\ E(G₀)| ≤ d derived as a corollary \
+    (epoch_approx_preserved). Does not formalize non-bipartite undirected graphs, core-subgraph \
+    trimming, or a dynamic maintenance data structure."
 
 register_result "truncated-hopcroft-karp-matching-approx" where
   title := "Truncated Hopcroft–Karp (K + 1)/K bipartite matching approximation"

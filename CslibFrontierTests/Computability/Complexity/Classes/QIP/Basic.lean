@@ -10,19 +10,26 @@ module
 import CslibFrontier.Computability.Complexity.Classes.BQP.Classical
 import CslibFrontier.Computability.Complexity.Classes.QIP.Amplification
 import CslibFrontier.Computability.Complexity.Classes.QIP.Basic
+import CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU
 import CslibFrontier.Computability.Complexity.Classes.QIP.IP
+import CslibFrontier.Computability.Complexity.Classes.QIP.MatrixWeightsSDP
 import CslibFrontier.Computability.Complexity.Classes.QIP.Parallelization
+import CslibFrontier.Computability.Complexity.Classes.QIP.PerfectCompleteness
 import CslibFrontier.Computability.Complexity.Classes.QIP.Purification
+import CslibFrontier.Computability.Complexity.Classes.QIP.UniformBridge
+import CslibFrontier.Computability.Complexity.Classes.QIP.Parallelization.Internal.UnitaryHelpers
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.Exponential
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 
 /-!
-# QIP Basic, Amplification, Parallelization, and Purification Concrete Tests
+# QIP Basic, Amplification, Parallelization, Purification, and Uniform Bridge Concrete Tests
 
 Consolidated concrete 2-qubit Hadamard-coin and swap verifier tests across QIP basic,
-amplification, parallelization, and purification.
+amplification, parallelization, and purification, and concrete uniform verifiers exercising the
+bridge to finite-dimensional verifiers.
 -/
 
 set_option linter.privateModule false
@@ -591,6 +598,126 @@ example :
 
 end CslibFrontierTests.Computability.Complexity.Classes.QIP.Parallelization
 
+namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.PerfectCompleteness
+
+open Cslib.Quantum
+open CslibFrontierTests.Computability.Complexity.Classes.QIP.Basic
+
+/-- A 2-qubit `m`-message verifier accepting on the private outcomes in `S` with identity steps. -/
+private noncomputable def constVerifier (m : ℕ) (S : Finset Bool) : QIPVerifier m Bool Bool where
+  v0 := false
+  m0 := false
+  acc := S
+  step _ := 1
+
+private theorem acceptProb_constVerifier_empty {m : ℕ} {PReg : Type*} [Fintype PReg]
+    [DecidableEq PReg] (P : UnitaryProver (constVerifier m ∅) PReg) : P.acceptProb = 0 := by
+  simp [UnitaryProver.acceptProb, acceptProbVec, measureProb, constVerifier]
+
+private theorem acceptProb_constVerifier_univ {m : ℕ} {PReg : Type*} [Fintype PReg]
+    [DecidableEq PReg] (P : UnitaryProver (constVerifier m Finset.univ) PReg) :
+    P.acceptProb = 1 := by
+  have h := measureProb_univ P.finalState
+  rw [show ‖P.finalState‖ = 1 from P.norm_stateAfter _ _, one_pow] at h
+  simpa [UnitaryProver.acceptProb, acceptProbVec, constVerifier] using h
+
+private theorem qipUnitaryValue_constVerifier_empty (m : ℕ) :
+    qipUnitaryValue (constVerifier m ∅) = 0 :=
+  le_antisymm ((qipUnitaryValue_le_iff _).mpr fun _ P => (acceptProb_constVerifier_empty P).le)
+    (qipUnitaryValue_nonneg _)
+
+/-- Boundary `m = 0` through `padZeroToTwo`, and tightness of the soundness bound at `b = 0`:
+padding the always-rejecting `0`-message verifier and applying `toPerfectCompleteness` with
+`a = 1 / 3` gives value exactly `1 - a = 2 / 3`. -/
+example :
+    qipUnitaryValue (toPerfectCompleteness (padZeroToTwo (constVerifier 0 ∅)) (1 / 3)
+      (by norm_num) (by norm_num)) = 2 / 3 := by
+  have hV : qipUnitaryValue (padZeroToTwo (constVerifier 0 ∅)) = 0 := by
+    rw [qipUnitaryValue_padZeroToTwo, qipUnitaryValue_constVerifier_empty]
+  refine le_antisymm ?_ ?_
+  · have h := (toPerfectCompleteness_soundness _ (1 / 3) (by norm_num) (by norm_num) hV.le
+      (by norm_num)).1
+    rw [mul_zero, Real.sqrt_zero, zero_add, sub_zero, mul_one, Real.sq_sqrt (by norm_num)] at h
+    linarith
+  · obtain ⟨Q, hQ⟩ := toPerfectCompleteness_completeness _ (by norm_num) (1 / 3) (by norm_num)
+      (by norm_num) (trivialUnitaryProver (padZeroToTwo (constVerifier 0 ∅))) zero_le_one le_rfl
+    have hp : (trivialUnitaryProver (padZeroToTwo (constVerifier 0 ∅))).acceptProb = 0 :=
+      le_antisymm (hV ▸ acceptProb_le_qipUnitaryValue _ _) (by
+        unfold UnitaryProver.acceptProb acceptProbVec
+        exact measureProb_nonneg _ _)
+    rw [hp, one_mul, mul_zero, Real.sqrt_zero, zero_add, sub_zero, mul_one,
+      Real.sq_sqrt (by norm_num)] at hQ
+    linarith [acceptProb_le_qipUnitaryValue _ Q]
+
+/-- Boundaries `a = 0` (with acceptance probability `0`) and `a = 1` (with acceptance probability
+`1`), and dilution `a = 1 / 2 < 1` at `m = 1`: each admits a prover accepting with probability
+exactly `1`. -/
+example :
+    (∃ Q : UnitaryProver (toPerfectCompleteness (constVerifier 1 ∅) 0 le_rfl zero_le_one) (Fin 1),
+      Q.acceptProb = 1) ∧
+    (∃ Q : UnitaryProver (toPerfectCompleteness (constVerifier 1 Finset.univ) 1 zero_le_one le_rfl)
+      (Fin 1), Q.acceptProb = 1) ∧
+    ∃ Q : UnitaryProver (toPerfectCompleteness (constVerifier 1 Finset.univ) (1 / 2)
+      (by norm_num) (by norm_num)) (Fin 1), Q.acceptProb = 1 :=
+  ⟨toPerfectCompleteness_perfect _ le_rfl 0 _ _ (trivialUnitaryProver _)
+      (acceptProb_constVerifier_empty _).ge,
+    toPerfectCompleteness_perfect _ le_rfl 1 _ _ (trivialUnitaryProver _)
+      (acceptProb_constVerifier_univ _).ge,
+    toPerfectCompleteness_perfect _ le_rfl _ _ _ (trivialUnitaryProver _) (by
+      rw [acceptProb_constVerifier_univ]
+      norm_num)⟩
+
+/-- On the 2-qubit `hadamardCoinVerifier 3` (`qipUnitaryValue = 1 / 2`), `a = 1 / 2` yields perfect
+completeness (`acceptProb = 1`), and `a = 3 / 4` gives value exactly
+`(√(3 / 4 · 1 / 2) + √(1 / 4 · 1 / 2))²` (tightness at an intermediate value). -/
+example :
+    (∃ Q : UnitaryProver (toPerfectCompleteness (hadamardCoinVerifier 3) (1 / 2) (by norm_num)
+      (by norm_num)) (Fin 1), Q.acceptProb = 1) ∧
+    qipUnitaryValue (toPerfectCompleteness (hadamardCoinVerifier 3) (3 / 4) (by norm_num)
+      (by norm_num)) =
+      (Real.sqrt (3 / 4 * (1 / 2)) + Real.sqrt ((1 - 3 / 4) * (1 - 1 / 2))) ^ 2 := by
+  refine ⟨toPerfectCompleteness_perfect _ (by decide) _ _ _ (trivialUnitaryProver _)
+      (acceptProb_hadamardCoinVerifier _).ge, le_antisymm ?_ ?_⟩
+  · exact (toPerfectCompleteness_soundness _ (3 / 4) (by norm_num) (by norm_num)
+      (qipUnitaryValue_hadamardCoinVerifier 3).le (by norm_num)).1
+  · obtain ⟨Q, hQ⟩ := toPerfectCompleteness_completeness _ (by decide) (3 / 4) (by norm_num)
+      (by norm_num) (trivialUnitaryProver (hadamardCoinVerifier 3)) zero_le_one le_rfl
+    rw [acceptProb_hadamardCoinVerifier, one_mul] at hQ
+    exact hQ ▸ acceptProb_le_qipUnitaryValue _ Q
+
+/-- Even `m = 2`: interactive `swapVerifier 2` (`qipUnitaryValue = 1`) achieves completeness `1`
+under `a = 1 / 2`, while `constVerifier 2 ∅` has soundness at most `8 / 9` (`a = 2 / 3, b = 1 / 3`)
+and `35 / 36` (`a = 1 / 2, b = 1 / 3`). -/
+example :
+    (∃ Q : UnitaryProver (toPerfectCompleteness (swapVerifier 2) (1 / 2) (by norm_num)
+      (by norm_num)) (Fin 1), Q.acceptProb = 1) ∧
+    qipUnitaryValue (toPerfectCompleteness (constVerifier 2 ∅) (2 / 3) (by norm_num)
+      (by norm_num)) ≤ 8 / 9 ∧
+    qipUnitaryValue (toPerfectCompleteness (constVerifier 2 ∅) (1 / 2) (by norm_num)
+      (by norm_num)) ≤ 35 / 36 := by
+  have hV : qipUnitaryValue (constVerifier 2 ∅) ≤ 1 / 3 := by
+    rw [qipUnitaryValue_constVerifier_empty]
+    norm_num
+  refine ⟨toPerfectCompleteness_perfect _ (by decide) _ _ _ (honestSwapProver 2) (by
+      rw [acceptProb_honestSwapProver (by decide)]
+      norm_num),
+    (toPerfectCompleteness_soundness _ _ _ _ hV (by norm_num)).2.trans (by norm_num),
+    (toPerfectCompleteness_soundness _ _ _ _ hV (by norm_num)).2.trans (by norm_num)⟩
+
+/-- End-to-end `3`-message reduction: `10` parallel repetitions drive soundness of the rejecting
+`1`-message verifier at `a = 1` to at most `1 / 3`, while `swapVerifier 2` at `a = 1 / 2` keeps a
+prover accepting with probability exactly `1`. -/
+example :
+    qipUnitaryValue (toThreeMessagePerfect (constVerifier 1 ∅) 1 zero_le_one le_rfl 10) ≤ 1 / 3 ∧
+    ∃ (d : ℕ) (Q : UnitaryProver (toThreeMessagePerfect (swapVerifier 2) (1 / 2)
+      (by norm_num) (by norm_num) 10) (Fin 10 → Fin (d + 1))), Q.acceptProb = 1 := by
+  refine ⟨(toThreeMessagePerfect_soundness _ 1 _ _ 10
+    (qipUnitaryValue_constVerifier_empty 1).le zero_le_one).trans (by norm_num), ?_⟩
+  exact (toThreeMessagePerfect_completeness _ (by decide) _ _ _ 10).1
+    ⟨0, honestSwapProver 2, by rw [acceptProb_honestSwapProver (by decide)]; norm_num⟩
+
+end CslibFrontierTests.Computability.Complexity.Classes.QIP.PerfectCompleteness
+
 namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.Purification
 
 open Cslib Cslib.Quantum Matrix
@@ -664,6 +791,651 @@ example :
   · rw [← qipValue_channel_eq_unitary_bounded, qipValue_channel_eq_unitary, hS]
 
 end CslibFrontierTests.Computability.Complexity.Classes.QIP.Purification
+
+namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.UniformBridge
+
+open Cslib Cslib.Quantum Cslib.Complexity Finset Matrix
+open CslibFrontierTests.Computability.Complexity.Classes.QIP.Basic
+open Cslib.Quantum.Parallelization.Internal (permUnitary unitaryEquiv_permUnitary_apply)
+open scoped Kronecker
+
+/-- A `0`-exchange uniform verifier with `n + 1` private qubits, `0` message qubits, and empty
+final circuit: it accepts iff the first bit of the input word is `true`. -/
+def firstBitVerifier : UniformInteractiveVerifier where
+  privateWidth n := n + 1
+  messageWidth _ := 0
+  exchangeTurns _ := []
+  finalTurn _ := []
+  computableInPolyTime_privateWidth := by polytime
+  computableInPolyTime_messageWidth := .const 0
+  computableInPolyTime_exchangeTurns := .const []
+  computableInPolyTime_finalTurn := .const []
+  le_privateWidth n := Nat.le_succ n
+  privateWidth_pos n := Nat.succ_pos n
+  wellFormed _ gates hgates _ hg := by
+    simp only [List.nil_append, List.mem_singleton] at hgates
+    subst hgates
+    cases hg
+
+private theorem firstBitVerifier_qipUnitaryValue (x : List Bool) :
+    qipUnitaryValue (firstBitVerifier.toQIPVerifier x) = if x.headD false then 1 else 0 := by
+  have hacc (p : ℕ) (s : firstBitVerifier.Strategy x.length p) :
+      firstBitVerifier.acceptProb x s = if x.headD false then 1 else 0 := by
+    have hinter : firstBitVerifier.interaction x.length s = [] := rfl
+    unfold UniformInteractiveVerifier.acceptProb
+    rw [hinter, Circuit.run, Circuit.eval_nil]
+    change measureProb (ket (inputState (x.length + 1 + 0 + p) x))
+      (accepting (x.length + 1 + 0 + p)) = _
+    rw [measureProb_ket]
+    refine if_congr ?_ rfl rfl
+    rw [mem_accepting (by omega)]
+    cases x <;> simp [inputState]
+  refine le_antisymm ((firstBitVerifier.qipUnitaryValue_toQIPVerifier_le_iff x).mpr
+    fun p s => (hacc p s).le) ?_
+  rw [← hacc 0 fun i => Fin.elim0 i]
+  exact firstBitVerifier.acceptProb_le_qipUnitaryValue_toQIPVerifier x _
+
+/-- The `0`-exchange `firstBitVerifier` has optimal unitary and channel values `1` on `[true]` and
+`0` on `[false]` and `[]`, and puts the language of words starting with `true` in `QIP` and
+`PromiseQIP`. -/
+example :
+    qipUnitaryValue (firstBitVerifier.toQIPVerifier [true]) = 1 ∧
+    qipChannelValue (firstBitVerifier.toQIPVerifier [false]) = 0 ∧
+    qipUnitaryValue (firstBitVerifier.toQIPVerifier []) = 0 ∧
+    {x : List Bool | x.headD false} ∈ QIP (Function.Embedding.refl (List Bool)) ∧
+    PromiseProblem.ofSet {x : List Bool | x.headD false} ∈
+      PromiseQIP (Function.Embedding.refl (List Bool)) := by
+  have hqip : {x : List Bool | x.headD false} ∈ QIP (Function.Embedding.refl (List Bool)) := by
+    rw [mem_QIP_iff_qipUnitaryValue]
+    refine ⟨firstBitVerifier, fun x hx => ?_, fun x hx => ?_⟩ <;>
+      simp only [Function.Embedding.refl_apply, firstBitVerifier_qipUnitaryValue] <;>
+      split_ifs with h <;> first | exact absurd hx h | exact absurd h hx | norm_num
+  refine ⟨?_, ?_, ?_, hqip,
+    mem_PromiseQIP_iff_qipChannelValue.mpr (mem_QIP_iff_qipChannelValue.mp hqip)⟩ <;>
+    simp only [qipValue_channel_eq_unitary, firstBitVerifier_qipUnitaryValue] <;> norm_num
+
+/-- A `1`-exchange (`2`-message) uniform verifier with `n + 1` private qubits and `1` message qubit.
+Its exchange turn is empty, and its final turn applies CNOT from the message qubit `n + 1` into
+decision qubit `0`. -/
+def messageCopyVerifier : UniformInteractiveVerifier where
+  privateWidth n := n + 1
+  messageWidth _ := 1
+  exchangeTurns _ := [[]]
+  finalTurn n := [⟨false, ⟨false, 0, [n + 1]⟩⟩]
+  computableInPolyTime_privateWidth := by polytime
+  computableInPolyTime_messageWidth := .const 1
+  computableInPolyTime_exchangeTurns := .const [[]]
+  computableInPolyTime_finalTurn := by polytime
+  le_privateWidth n := Nat.le_succ n
+  privateWidth_pos n := Nat.succ_pos n
+  wellFormed n gates hgates g hg := by
+    simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
+      or_false] at hgates
+    rcases hgates with rfl | rfl
+    · cases hg
+    · rw [List.mem_singleton.mp hg]
+      exact GateCode.wellFormed_cnot (by omega) (by omega) (by omega)
+
+private theorem messageCopyVerifier_step0 :
+    (messageCopyVerifier.toQIPVerifier []).step ⟨0, by decide⟩ = 1 := by
+  rw [messageCopyVerifier.toQIPVerifier_step_lt [] ⟨0, by decide⟩ (by decide)]
+  apply Subtype.ext
+  ext a b
+  rw [reindexUnitary_coe]
+  change (1 : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ)
+      (Fin.appendEquiv 1 1 a) (Fin.appendEquiv 1 1 b) = if a = b then 1 else 0
+  simp only [Matrix.one_apply]
+  exact if_congr ((Fin.appendEquiv 1 1).apply_eq_iff_eq) rfl rfl
+
+private theorem messageCopyVerifier_step1_ket (a b : Fin 1 → Bool) :
+    unitaryEquiv ((messageCopyVerifier.toQIPVerifier []).step ⟨1, by decide⟩) (ket (a, b)) =
+      ket ((fun _ => a 0 ^^ b 0), b) := by
+  have hstep := messageCopyVerifier.toQIPVerifier_step_last []
+  have hlt : (messageCopyVerifier.exchangeTurns ([] : List Bool).length).length <
+      2 * (messageCopyVerifier.exchangeTurns ([] : List Bool).length).length / 2 + 1 := by
+    rw [Nat.mul_div_right _ two_pos]
+    exact lt_add_one _
+  change unitaryEquiv ((messageCopyVerifier.toQIPVerifier []).step
+    ⟨(messageCopyVerifier.exchangeTurns [].length).length, hlt⟩) (ket (a, b)) = _
+  rw [hstep, unitaryEquiv_reindexUnitary]
+  have hre : (reindexVec (Fin.appendEquiv 1 1).symm).symm (ket (a, b)) = ket (Fin.append a b) :=
+    (LinearIsometryEquiv.symm_apply_eq _).mpr ((reindexVec_ket _ _).trans
+      (congrArg ket ((Fin.appendEquiv 1 1).symm_apply_apply (a, b)))).symm
+  rw [show (reindexVec (Fin.appendEquiv (messageCopyVerifier.privateWidth [].length)
+      (messageCopyVerifier.messageWidth [].length)).symm).symm (ket (a, b)) =
+      ket (Fin.append a b) from hre]
+  have hcnot : GateCode.toPlacedGate? 2 ⟨false, 0, [1]⟩ =
+      some ⟨2, Gate.cnot, ⟨![⟨1, by omega⟩, ⟨0, by omega⟩], by
+        intro i j hij
+        fin_cases i <;> fin_cases j <;> first | rfl | (simp at hij)⟩⟩ := by
+    simp [GateCode.toPlacedGate?]
+  have hcirc : Circuit.ofPhaseCodes 2 (messageCopyVerifier.finalTurn 0) =
+      [⟨2, Gate.cnot, ⟨![⟨1, by omega⟩, ⟨0, by omega⟩], by
+        intro i j hij
+        fin_cases i <;> fin_cases j <;> first | rfl | (simp at hij)⟩⟩] := by
+    simp [Circuit.ofPhaseCodes, messageCopyVerifier, PhaseGateCode.toPlacedGate?, hcnot]
+  have hbit1 : (List.ofFn (Fin.append a b)).getD 1 false = b 0 := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn]
+    simp only [Nat.lt_add_one, ↓reduceDIte, Option.getD_some]
+    exact Fin.append_right a b 0
+  have heval :
+      unitaryEquiv (Circuit.ofPhaseCodes 2 (messageCopyVerifier.finalTurn 0)).matrix
+          (ket (Fin.append a b)) =
+        ket (Fin.append (fun _ => a 0 ^^ b 0) b) := by
+    rw [← Circuit.eval, hcirc, Circuit.eval_cons, Circuit.eval_nil]
+    have hket := GateCode.eval_toPlacedGate_ket hcnot (by omega) (Fin.append a b)
+    have hupd : Function.update (Fin.append a b) ⟨0, by omega⟩
+        (Fin.append a b ⟨0, by omega⟩ ^^
+          [1].all fun c => (List.ofFn (Fin.append a b)).getD c false) =
+        Fin.append (fun _ => a 0 ^^ b 0) b := by
+      funext i
+      fin_cases i
+      · change (Fin.append a b 0 ^^ ((List.ofFn (Fin.append a b)).getD 1 false && true)) =
+          Fin.append (fun _ => a 0 ^^ b 0) b 0
+        rw [hbit1, Bool.and_true, show Fin.append a b 0 = a 0 from Fin.append_left a b 0]
+        exact (Fin.append_left (fun _ => a 0 ^^ b 0) b 0).symm
+      · change Fin.append a b 1 = Fin.append (fun _ => a 0 ^^ b 0) b 1
+        rw [show Fin.append a b 1 = b 0 from Fin.append_right a b 0]
+        exact (Fin.append_right (fun _ => a 0 ^^ b 0) b 0).symm
+    exact hket.trans (congrArg ket hupd)
+  change reindexVec (Fin.appendEquiv 1 1).symm
+    (unitaryEquiv (Circuit.ofPhaseCodes 2 (messageCopyVerifier.finalTurn 0)).matrix
+      (ket (Fin.append a b))) = _
+  rw [heval, reindexVec_ket]
+  exact congrArg ket ((Fin.appendEquiv 1 1).symm_apply_apply ((fun _ => a 0 ^^ b 0), b))
+
+private theorem unitaryEquiv_kronUnitary_one_ket {ι τ : Type*} [Fintype ι] [DecidableEq ι]
+    [Fintype τ] [DecidableEq τ] (U : unitaryGroup ι ℂ) {i j : ι} (p : τ)
+    (hU : unitaryEquiv U (ket i) = ket j) :
+    unitaryEquiv (kronUnitary U (1 : unitaryGroup τ ℂ)) (ket (i, p)) = ket (j, p) := by
+  rw [← prodState_ket, unitaryEquiv_kronUnitary_prodState, hU, unitaryEquiv_one, prodState_ket]
+
+private theorem unitaryEquiv_unitaryRight_ket {ι κ τ : Type*} [Fintype ι] [DecidableEq ι]
+    [Fintype κ] [DecidableEq κ] [Fintype τ] [DecidableEq τ] (W : unitaryGroup (κ × τ) ℂ) (v : ι)
+    {k₀ k₁ : κ} {p₀ p₁ : τ} (hW : unitaryEquiv W (ket (k₀, p₀)) = ket (k₁, p₁)) :
+    unitaryEquiv (unitaryRight (ι := ι) W) (ket ((v, k₀), p₀)) = ket ((v, k₁), p₁) := by
+  have h : (reindexVec (Equiv.prodAssoc ι κ τ).symm).symm (ket ((v, k₀), p₀)) =
+      ket (v, k₀, p₀) :=
+    (LinearIsometryEquiv.symm_apply_eq _).mpr
+      (reindexVec_ket (Equiv.prodAssoc ι κ τ).symm (v, k₀, p₀)).symm
+  rw [unitaryRight, unitaryEquiv_reindexUnitary, h, ← prodState_ket v (k₀, p₀),
+    unitaryEquiv_kronUnitary_prodState, unitaryEquiv_one, hW, prodState_ket, reindexVec_ket]
+  rfl
+
+/-- Against `messageCopyVerifier`, a prover whose every turn `W` maps `|0, p0⟩` to `|b, p₁⟩` ends
+in the final state `|b, b, p₁⟩`. -/
+private theorem messageCopyVerifier_finalState {PReg : Type*} [Fintype PReg] [DecidableEq PReg]
+    (P : UnitaryProver (messageCopyVerifier.toQIPVerifier []) PReg)
+    (W : unitaryGroup ((Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool) ×
+      PReg) ℂ) {b : Bool} {p₁ : PReg} (hturn : ∀ t, P.turn t = W)
+    (hW : unitaryEquiv W (ket (fun _ => false, P.p0)) = ket (fun _ => b, p₁)) :
+    P.finalState = ket (((fun _ => b), (fun _ => b)), p₁) := by
+  have h0 : P.stateAfter 0 (Nat.zero_le _) = ket (((fun _ => false), (fun _ => false)), P.p0) := by
+    rw [UnitaryProver.stateAfter.eq_1, UnitaryProver.initVec, ite_eq_right (by decide),
+      messageCopyVerifier_step0, unitaryLeft_one, unitaryEquiv_one,
+      UniformInteractiveVerifier.toQIPVerifier_v0, UniformInteractiveVerifier.toQIPVerifier_m0]
+    rfl
+  have hr : 1 ≤ 2 * (messageCopyVerifier.exchangeTurns ([] : List Bool).length).length / 2 :=
+    le_rfl
+  change P.stateAfter 1 hr = _
+  rw [UnitaryProver.stateAfter.eq_2, h0, hturn, unitaryEquiv_unitaryRight_ket W _ hW]
+  have h1 := messageCopyVerifier_step1_ket (fun _ => false) (fun _ => b)
+  simp only [Bool.false_xor] at h1
+  exact unitaryEquiv_kronUnitary_one_ket _ p₁ h1
+
+private theorem acceptProbVec_ket_bit {PReg : Type*} [Fintype PReg] [DecidableEq PReg] (b : Bool)
+    (p : PReg) :
+    acceptProbVec (messageCopyVerifier.toQIPVerifier []).acc
+        (ket (ι := ((Fin (messageCopyVerifier.privateWidth ([] : List Bool).length) → Bool) ×
+          (Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool)) × PReg)
+          (((fun _ => b), fun _ => b), p)) =
+      if b then 1 else 0 := by
+  rw [acceptProbVec, measureProb_ket, UniformInteractiveVerifier.toQIPVerifier_acc]
+  exact if_congr (by simp [mem_accepting (messageCopyVerifier.privateWidth_pos _)]) rfl rfl
+
+private theorem messageCopyVerifier_acceptProb_of_gate (U : Gate 1) (b : Bool)
+    (hU : unitaryEquiv U (ket (fun _ : Fin 1 => false)) = ket (fun _ : Fin 1 => b)) :
+    messageCopyVerifier.acceptProb [] (p := 0) (fun _ => U) = if b then 1 else 0 := by
+  let s : messageCopyVerifier.Strategy ([] : List Bool).length 0 := fun _ => U
+  rw [← messageCopyVerifier.acceptProb_toUnitaryProver [] s, UnitaryProver.acceptProb,
+    messageCopyVerifier_finalState _ (kronUnitary U 1) (fun t => ?_)
+      (unitaryEquiv_kronUnitary_one_ket U _ hU), acceptProbVec_ket_bit]
+  · apply Subtype.ext
+    ext ⟨m₁, q₁⟩ ⟨m₂, q₂⟩
+    obtain rfl := Subsingleton.elim q₁ q₂
+    have happ (m : Fin 1 → Bool) : Fin.append m q₁ = m := funext fun i => Fin.append_left m q₁ i
+    rw [UniformInteractiveVerifier.toUnitaryProver_turn]
+    change (U : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) (Fin.append m₁ q₁) (Fin.append m₂ q₁) =
+      (U : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) m₁ m₂ * (1 : Matrix (Fin 0 → Bool) _ ℂ) q₁ q₁
+    rw [Matrix.one_apply_eq, mul_one]
+    exact congrArg₂ (U : Matrix (Fin 1 → Bool) (Fin 1 → Bool) ℂ) (happ m₁) (happ m₂)
+
+private theorem unitaryEquiv_not_ket_false :
+    unitaryEquiv Gate.not (ket (fun _ : Fin 1 => false)) = ket (fun _ : Fin 1 => true) := by
+  ext y
+  simp only [unitaryEquiv_apply, Matrix.mulVec, dotProduct, Gate.not, Gate.ofInvolutive,
+    Gate.ofPerm_apply, ket_apply, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq', mem_univ,
+    ↓reduceIte]
+  rfl
+
+/-- On the `1`-exchange `messageCopyVerifier`, the passive strategy is accepted with probability
+`0`, the bit-flip strategy with probability `1`, and the optimal unitary and channel values are
+`1`. -/
+example :
+    messageCopyVerifier.acceptProb [] (p := 0) (fun _ => (1 : Gate 1)) = 0 ∧
+    messageCopyVerifier.acceptProb [] (p := 0) (fun _ => Gate.not) = 1 ∧
+    qipUnitaryValue (messageCopyVerifier.toQIPVerifier []) = 1 ∧
+    qipChannelValue (messageCopyVerifier.toQIPVerifier []) = 1 := by
+  have hact : messageCopyVerifier.acceptProb [] (p := 0) (fun _ => Gate.not) = 1 := by
+    simpa using messageCopyVerifier_acceptProb_of_gate Gate.not true unitaryEquiv_not_ket_false
+  have hval : qipUnitaryValue (messageCopyVerifier.toQIPVerifier []) = 1 :=
+    le_antisymm (qipUnitaryValue_le_one _)
+      (hact ▸ messageCopyVerifier.acceptProb_le_qipUnitaryValue_toQIPVerifier [] (p := 0) _)
+  exact ⟨by simpa using messageCopyVerifier_acceptProb_of_gate 1 false (unitaryEquiv_one _), hact,
+    hval, (qipValue_channel_eq_unitary _).trans hval⟩
+
+/-- Controlled bit flip on `(Fin 1 → Bool) × Fin 3`: flips the message qubit iff the private
+`Fin 3` register is `1`. -/
+private def ctrlFlip :
+    Equiv.Perm ((Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool) × Fin 3) :=
+  Function.Involutive.toPerm (fun x => (fun i => x.1 i ^^ decide (x.2 = 1), x.2))
+    fun x => Prod.ext (funext fun i => by simp) rfl
+
+/-- The `Fin 3`-register unitary prover with private basis state `p0 = q` and controlled turn
+`permUnitary ctrlFlip` is accepted with probability `1` iff `q = 1`, and the non-power-of-two
+register with `p0 = 1` is simulated by a `2`-qubit strategy (`3 ≤ 2 ^ 2`). -/
+example :
+    (∀ q : Fin 3, (UnitaryProver.mk (V := messageCopyVerifier.toQIPVerifier []) q
+      (ket (fun _ => false, q)) (norm_ket _) fun _ => permUnitary ctrlFlip).acceptProb =
+        if q = 1 then 1 else 0) ∧
+    ∃ strategy : messageCopyVerifier.Strategy 0 2,
+      messageCopyVerifier.acceptProb [] strategy = 1 := by
+  let P (q : Fin 3) : UnitaryProver (messageCopyVerifier.toQIPVerifier []) (Fin 3) :=
+    ⟨q, ket (fun _ => false, q), norm_ket _, fun _ => permUnitary ctrlFlip⟩
+  have hP (q : Fin 3) : (P q).acceptProb = if q = 1 then 1 else 0 := by
+    have hW : unitaryEquiv (permUnitary ctrlFlip) (ket (fun _ => false, q)) =
+        ket (fun _ => decide (q = 1), q) := by
+      ext y
+      rw [unitaryEquiv_permUnitary_apply, ket_apply, ket_apply]
+      exact if_congr (ctrlFlip.symm_apply_eq.trans (by simp [ctrlFlip])) rfl rfl
+    rw [UnitaryProver.acceptProb, messageCopyVerifier_finalState (P q) _ (fun _ => rfl) hW,
+      acceptProbVec_ket_bit]
+    simp
+  obtain ⟨strategy, hs⟩ :=
+    messageCopyVerifier.exists_strategy_of_unitaryProver [] (P 1) (p := 2) (by decide)
+  exact ⟨hP, strategy, hs.trans ((hP 1).trans (by simp))⟩
+
+/-- Half-identity, half-bit-flip 2-Kraus CPTP channel on the `messageCopyVerifier` message
+register paired with `Unit`. -/
+private noncomputable def halfFlipChannel :
+    CPTPChannel ((Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool) × Unit)
+      ((Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool) × Unit) where
+  krausCount := 2
+  kraus j :=
+    let MReg := Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool
+    let c : ℂ := ((Real.sqrt 2 : ℝ)⁻¹ : ℂ)
+    let Xm : unitaryGroup MReg ℂ := Gate.not
+    let U : unitaryGroup (MReg × Unit) ℂ := kronUnitary Xm 1
+    if j.val = 0 then c • (1 : Matrix _ _ ℂ) else c • U.val
+  isTracePreserving := by
+    let MReg := Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool
+    let Xm : unitaryGroup MReg ℂ := Gate.not
+    let U : unitaryGroup (MReg × Unit) ℂ := kronUnitary Xm 1
+    have hc2 : ((Real.sqrt 2 : ℝ)⁻¹ : ℂ) * star (((Real.sqrt 2 : ℝ)⁻¹ : ℂ)) = (2 : ℂ)⁻¹ := by
+      simpa [Complex.star_def] using inv_sqrt_two_mul_self
+    have hXunit : U.valᴴ * U.val = 1 := by
+      simpa only [star_eq_conjTranspose] using mem_unitaryGroup_iff'.mp U.property
+    rw [Fin.sum_univ_two]
+    change (((Real.sqrt 2 : ℝ)⁻¹ : ℂ) • (1 : Matrix (MReg × Unit) _ ℂ))ᴴ *
+        (((Real.sqrt 2 : ℝ)⁻¹ : ℂ) • (1 : Matrix _ _ ℂ)) +
+      (((Real.sqrt 2 : ℝ)⁻¹ : ℂ) • U.val)ᴴ * (((Real.sqrt 2 : ℝ)⁻¹ : ℂ) • U.val) = 1
+    simp only [conjTranspose_smul, conjTranspose_one, smul_mul_assoc, mul_smul_comm, smul_smul,
+      hc2, Matrix.one_mul, hXunit]
+    ext i j
+    simp only [Matrix.add_apply, Matrix.smul_apply, smul_eq_mul]
+    ring
+
+private theorem halfFlipChannel_liftRight_krausCount :
+    let VReg := Fin (messageCopyVerifier.privateWidth ([] : List Bool).length) → Bool
+    let MReg := Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool
+    (CPTPChannel.liftRight VReg MReg Unit halfFlipChannel).krausCount = 2 := rfl
+
+private theorem halfFlipChannel_liftRight_kraus :
+    let VReg := Fin (messageCopyVerifier.privateWidth ([] : List Bool).length) → Bool
+    let MReg := Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool
+    let c : ℂ := ((Real.sqrt 2 : ℝ)⁻¹ : ℂ)
+    let Xm : unitaryGroup MReg ℂ := Gate.not
+    (CPTPChannel.liftRight VReg MReg Unit halfFlipChannel).kraus
+        (finCongr halfFlipChannel_liftRight_krausCount.symm 0) =
+      c • (unitaryRight (ι := VReg)
+        (kronUnitary (1 : unitaryGroup MReg ℂ) (1 : unitaryGroup Unit ℂ))).val ∧
+    (CPTPChannel.liftRight VReg MReg Unit halfFlipChannel).kraus
+        (finCongr halfFlipChannel_liftRight_krausCount.symm 1) =
+      c • (unitaryRight (ι := VReg)
+        (kronUnitary Xm (1 : unitaryGroup Unit ℂ))).val := by
+  intro VReg MReg c Xm
+  refine ⟨?_, ?_⟩
+  · change (Matrix.kroneckerMap (· * ·) (1 : Matrix VReg VReg ℂ)
+        (c • (1 : Matrix (MReg × Unit) (MReg × Unit) ℂ))).submatrix
+        (Equiv.prodAssoc VReg MReg Unit) (Equiv.prodAssoc VReg MReg Unit) = _
+    ext ⟨⟨v₁, m₁⟩, u₁⟩ ⟨⟨v₂, m₂⟩, u₂⟩
+    rcases u₁ with ⟨⟩
+    rcases u₂ with ⟨⟩
+    simp [c, unitaryRight, reindexUnitary_coe, kronUnitary_coe, kroneckerMap_apply,
+      Matrix.one_apply]
+    by_cases hv : v₁ = v₂ <;> by_cases hm : m₁ = m₂ <;> simp [hv, hm]
+  · change (Matrix.kroneckerMap (· * ·) (1 : Matrix VReg VReg ℂ)
+        (c • (kronUnitary Xm (1 : unitaryGroup Unit ℂ)).val)).submatrix
+        (Equiv.prodAssoc VReg MReg Unit) (Equiv.prodAssoc VReg MReg Unit) = _
+    ext ⟨⟨v₁, m₁⟩, u₁⟩ ⟨⟨v₂, m₂⟩, u₂⟩
+    rcases u₁ with ⟨⟩
+    rcases u₂ with ⟨⟩
+    simp [c, Xm, unitaryRight, reindexUnitary_coe, kronUnitary_coe, kroneckerMap_apply,
+      Matrix.one_apply]
+
+private theorem halfFlipChannel_finalDensity :
+    let C : ChannelProver (messageCopyVerifier.toQIPVerifier []) Unit :=
+      ⟨(), pureState (ket (fun _ => false, ())), isDensityMatrix_pureState (norm_ket _),
+        fun _ => halfFlipChannel⟩
+    let P₀ : UnitaryProver (messageCopyVerifier.toQIPVerifier []) Unit :=
+      ⟨(), ket (fun _ => false, ()), norm_ket _, fun _ => kronUnitary 1 1⟩
+    let P₁ : UnitaryProver (messageCopyVerifier.toQIPVerifier []) Unit :=
+      ⟨(), ket (fun _ => false, ()), norm_ket _, fun _ => kronUnitary Gate.not 1⟩
+    C.finalDensity = (2 : ℂ)⁻¹ • pureState P₀.finalState + (2 : ℂ)⁻¹ • pureState P₁.finalState := by
+  intro C P₀ P₁
+  let VReg := Fin (messageCopyVerifier.privateWidth ([] : List Bool).length) → Bool
+  let MReg := Fin (messageCopyVerifier.messageWidth ([] : List Bool).length) → Bool
+  let c : ℂ := ((Real.sqrt 2 : ℝ)⁻¹ : ℂ)
+  have hc2 : c * star c = (2 : ℂ)⁻¹ := by
+    simpa [c, Complex.star_def] using inv_sqrt_two_mul_self
+  have hmod : (2 * (messageCopyVerifier.exchangeTurns ([] : List Bool).length).length) % 2 ≠ 1 := by
+    decide
+  have hinit_tup : ((messageCopyVerifier.toQIPVerifier []).v0,
+      (messageCopyVerifier.toQIPVerifier []).m0) = ((fun _ => false), (fun _ => false)) := by
+    simp only [UniformInteractiveVerifier.toQIPVerifier_v0,
+      UniformInteractiveVerifier.toQIPVerifier_m0]
+    rfl
+  have h0 : C.densityAfter 0 (Nat.zero_le _) =
+      pureState (ket (ι := (VReg × MReg) × Unit) (((fun _ => false), (fun _ => false)), ())) := by
+    rw [ChannelProver.densityAfter, ChannelProver.initMatrix, ite_eq_right hmod,
+      messageCopyVerifier_step0, unitaryLeft_one, OneMemClass.coe_one, Matrix.one_mul,
+      conjTranspose_one, Matrix.mul_one, hinit_tup]
+  have hP_0 (P : UnitaryProver (messageCopyVerifier.toQIPVerifier []) Unit) :
+      P.stateAfter 0 (Nat.zero_le _) =
+        ket (ι := (VReg × MReg) × Unit) (((fun _ => false), (fun _ => false)), ()) := by
+    rw [UnitaryProver.stateAfter, UnitaryProver.initVec, ite_eq_right hmod,
+      messageCopyVerifier_step0, unitaryLeft_one, unitaryEquiv_one, hinit_tup]
+  obtain ⟨hK0, hK1⟩ := halfFlipChannel_liftRight_kraus
+  have hmul (U : unitaryGroup ((VReg × MReg) × Unit) ℂ)
+      (ψ : EuclideanSpace ℂ ((VReg × MReg) × Unit)) :
+      (c • (U : Matrix _ _ ℂ)) * pureState ψ * (c • (U : Matrix _ _ ℂ))ᴴ =
+        (2 : ℂ)⁻¹ • pureState (unitaryEquiv U ψ) := by
+    rw [conjTranspose_smul, smul_mul_assoc, mul_smul_comm, smul_mul_assoc, smul_smul,
+      mul_comm (star c), hc2, ← unitaryEquiv_pureState]
+  have hr : 1 ≤ 2 * (messageCopyVerifier.exchangeTurns ([] : List Bool).length).length / 2 :=
+    le_rfl
+  change C.densityAfter 1 hr =
+    (2 : ℂ)⁻¹ • pureState (P₀.stateAfter 1 hr) + (2 : ℂ)⁻¹ • pureState (P₁.stateAfter 1 hr)
+  rw [ChannelProver.densityAfter.eq_2, h0]
+  change ((unitaryLeft (τ := Unit) ((messageCopyVerifier.toQIPVerifier []).step ⟨1, _⟩) :
+        unitaryGroup ((VReg × MReg) × Unit) ℂ) : Matrix _ _ ℂ) *
+      ((CPTPChannel.liftRight VReg MReg Unit halfFlipChannel).apply
+        (pureState (ket (((fun _ => false), (fun _ => false)), ())))) *
+      ((unitaryLeft (τ := Unit) ((messageCopyVerifier.toQIPVerifier []).step ⟨1, _⟩) :
+        unitaryGroup ((VReg × MReg) × Unit) ℂ) : Matrix _ _ ℂ)ᴴ = _
+  rw [CPTPChannel.apply,
+    ← Equiv.sum_comp (finCongr halfFlipChannel_liftRight_krausCount.symm), Fin.sum_univ_two,
+    hK0, hK1, hmul, hmul, Matrix.mul_add, Matrix.add_mul, Matrix.mul_smul, Matrix.smul_mul,
+    Matrix.mul_smul, Matrix.smul_mul, ← unitaryEquiv_pureState, ← unitaryEquiv_pureState,
+    UnitaryProver.stateAfter.eq_2, UnitaryProver.stateAfter.eq_2, hP_0 P₀, hP_0 P₁]
+
+/-- A genuinely mixed 2-Kraus CPTP-channel prover (applying `I` or `X` each with probability `1/2`
+to the message qubit) achieves exact acceptance probability `1 / 2` and is simulated on the
+bounded `5`-qubit workspace `messageCopyVerifier.boundedProverQubits 0`. -/
+example :
+    messageCopyVerifier.boundedProverQubits 0 = 5 ∧
+    ∃ strategy : messageCopyVerifier.Strategy 0 (messageCopyVerifier.boundedProverQubits 0),
+      messageCopyVerifier.acceptProb [] strategy = 1 / 2 := by
+  let C : ChannelProver (messageCopyVerifier.toQIPVerifier []) Unit :=
+    ⟨(), pureState (ket (fun _ => false, ())), isDensityMatrix_pureState (norm_ket _),
+      fun _ => halfFlipChannel⟩
+  let P₀ : UnitaryProver (messageCopyVerifier.toQIPVerifier []) Unit :=
+    ⟨(), ket (fun _ => false, ()), norm_ket _, fun _ => kronUnitary 1 1⟩
+  let P₁ : UnitaryProver (messageCopyVerifier.toQIPVerifier []) Unit :=
+    ⟨(), ket (fun _ => false, ()), norm_ket _, fun _ => kronUnitary Gate.not 1⟩
+  have hA0 : acceptProbVec (messageCopyVerifier.toQIPVerifier []).acc P₀.finalState = 0 := by
+    rw [messageCopyVerifier_finalState P₀ (kronUnitary 1 1) (fun _ => rfl)
+        (unitaryEquiv_kronUnitary_one_ket 1 () (unitaryEquiv_one _)), acceptProbVec_ket_bit]
+    simp
+  have hA1 : acceptProbVec (messageCopyVerifier.toQIPVerifier []).acc P₁.finalState = 1 := by
+    rw [messageCopyVerifier_finalState P₁ (kronUnitary Gate.not 1) (fun _ => rfl)
+        (unitaryEquiv_kronUnitary_one_ket Gate.not () unitaryEquiv_not_ket_false),
+      acceptProbVec_ket_bit]
+    simp
+  have hC : C.acceptProb = 1 / 2 := by
+    unfold ChannelProver.acceptProb acceptProbDensity
+    rw [halfFlipChannel_finalDensity, Matrix.mul_add, Matrix.mul_smul, Matrix.mul_smul,
+      Matrix.trace_add, Matrix.trace_smul, Matrix.trace_smul, Complex.add_re, smul_eq_mul,
+      smul_eq_mul, show (2 : ℂ)⁻¹ = ((1 / 2 : ℝ) : ℂ) by norm_num, Complex.re_ofReal_mul,
+      Complex.re_ofReal_mul]
+    change 1 / 2 * acceptProbDensity _ (pureState P₀.finalState) +
+      1 / 2 * acceptProbDensity _ (pureState P₁.finalState) = 1 / 2
+    rw [acceptProbDensity_pureState, acceptProbDensity_pureState, hA0, hA1]
+    norm_num
+  obtain ⟨strategy, hs⟩ := messageCopyVerifier.exists_bounded_strategy_of_channelProver [] C
+  exact ⟨by decide, strategy, hs.trans hC⟩
+
+end CslibFrontierTests.Computability.Complexity.Classes.QIP.UniformBridge
+
+namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.MatrixWeightsSDP
+
+open Cslib Cslib.Quantum Cslib.Matrix.MMWU Matrix
+open CslibFrontierTests.Computability.Complexity.Classes.QIP.Basic
+open scoped Matrix.Norms.L2Operator ComplexOrder
+
+private noncomputable def pertAcc (V : QIPVerifier 3 Bool Bool) (ε γ η : ℝ) :
+    ℕ → Matrix (Bool × Bool) (Bool × Bool) ℂ × Matrix Bool Bool ℂ
+  | 0 => (0, 0)
+  | t + 1 =>
+      let prev := pertAcc V ε γ η t
+      let g := qip3OracleGain V γ
+        (traceNormalize (NormedSpace.exp (ε • prev.1) +
+          η • (1 : Matrix (Bool × Bool) (Bool × Bool) ℂ)))
+        (traceNormalize (NormedSpace.exp (ε • prev.2) + η • (1 : Matrix Bool Bool ℂ)))
+      (prev.1 + g.1, prev.2 + g.2)
+
+private noncomputable def pertW₁ (V : QIPVerifier 3 Bool Bool) (ε γ η : ℝ) (t : ℕ) :
+    Matrix (Bool × Bool) (Bool × Bool) ℂ :=
+  NormedSpace.exp (ε • (pertAcc V ε γ η t).1) + η • 1
+
+private noncomputable def pertW₂ (V : QIPVerifier 3 Bool Bool) (ε γ η : ℝ) (t : ℕ) :
+    Matrix Bool Bool ℂ :=
+  NormedSpace.exp (ε • (pertAcc V ε γ η t).2) + η • 1
+
+private theorem pertAcc_eq_sum (V : QIPVerifier 3 Bool Bool) (ε γ η : ℝ) (t : ℕ) :
+    (pertAcc V ε γ η t).1 = ∑ u ∈ Finset.range t,
+      (qip3OracleGain V γ (traceNormalize (pertW₁ V ε γ η u))
+        (traceNormalize (pertW₂ V ε γ η u))).1 ∧
+    (pertAcc V ε γ η t).2 = ∑ u ∈ Finset.range t,
+      (qip3OracleGain V γ (traceNormalize (pertW₁ V ε γ η u))
+        (traceNormalize (pertW₂ V ε γ η u))).2 := by
+  induction t with
+  | zero => simp [pertAcc]
+  | succ t ih =>
+      rw [Finset.sum_range_succ, Finset.sum_range_succ, ← ih.1, ← ih.2]
+      exact ⟨rfl, rfl⟩
+
+private theorem pertAcc_isHermitian (V : QIPVerifier 3 Bool Bool) (ε γ η : ℝ) (t : ℕ) :
+    (pertAcc V ε γ η t).1.IsHermitian ∧ (pertAcc V ε γ η t).2.IsHermitian := by
+  induction t with
+  | zero => exact ⟨Matrix.isHermitian_zero, Matrix.isHermitian_zero⟩
+  | succ t ih =>
+      have hg := (qip3OracleGain_isHermitian_and_norm_le_one V γ
+        (traceNormalize (pertW₁ V ε γ η t)) (traceNormalize (pertW₂ V ε γ η t))).1
+      exact ⟨ih.1.add hg.1, ih.2.add hg.2⟩
+
+private theorem pertW_isHermitian (V : QIPVerifier 3 Bool Bool) (ε γ η : ℝ) (t : ℕ) :
+    (pertW₁ V ε γ η t).IsHermitian ∧ (pertW₂ V ε γ η t).IsHermitian := by
+  have hacc := pertAcc_isHermitian V ε γ η t
+  have h₁ : (ε • (pertAcc V ε γ η t).1).IsHermitian := by
+    simpa only [IsHermitian, conjTranspose_smul, star_trivial] using congrArg (ε • ·) hacc.1.eq
+  have h₂ : (ε • (pertAcc V ε γ η t).2).IsHermitian := by
+    simpa only [IsHermitian, conjTranspose_smul, star_trivial] using congrArg (ε • ·) hacc.2.eq
+  have h1s {κ : Type} [Fintype κ] [DecidableEq κ] :
+      (η • (1 : Matrix κ κ ℂ)).IsHermitian := by
+    rw [IsHermitian, conjTranspose_smul, star_trivial, conjTranspose_one]
+  exact ⟨h₁.posSemidef_exp.isHermitian.add h1s, h₂.posSemidef_exp.isHermitian.add h1s⟩
+
+private theorem pertW_approx (V : QIPVerifier 3 Bool Bool) (ε γ : ℝ) {η : ℝ} (hη0 : 0 ≤ η)
+    (t : ℕ) :
+    ‖pertW₁ V ε γ η t - NormedSpace.exp (mmwuLogPotential ε
+      (fun u => (qip3OracleGain V γ (traceNormalize (pertW₁ V ε γ η u))
+        (traceNormalize (pertW₂ V ε γ η u))).1) t)‖ ≤ η ∧
+    ‖pertW₂ V ε γ η t - NormedSpace.exp (mmwuLogPotential ε
+      (fun u => (qip3OracleGain V γ (traceNormalize (pertW₁ V ε γ η u))
+        (traceNormalize (pertW₂ V ε γ η u))).2) t)‖ ≤ η := by
+  have hsum := pertAcc_eq_sum V ε γ η t
+  have hlog₁ : mmwuLogPotential ε (fun u => (qip3OracleGain V γ
+      (traceNormalize (pertW₁ V ε γ η u)) (traceNormalize (pertW₂ V ε γ η u))).1) t =
+      ε • (pertAcc V ε γ η t).1 := by
+    rw [mmwuLogPotential, ← hsum.1]
+  have hlog₂ : mmwuLogPotential ε (fun u => (qip3OracleGain V γ
+      (traceNormalize (pertW₁ V ε γ η u)) (traceNormalize (pertW₂ V ε γ η u))).2) t =
+      ε • (pertAcc V ε γ η t).2 := by
+    rw [mmwuLogPotential, ← hsum.2]
+  rw [hlog₁, hlog₂, pertW₁, pertW₂, add_sub_cancel_left, add_sub_cancel_left, norm_smul, norm_smul,
+    Real.norm_eq_abs, abs_of_nonneg hη0]
+  exact ⟨by simp, by simp⟩
+
+/-- Concrete 2-dimensional exact MMWU SDP separation on `swapVerifier 3` (`qipUnitaryValue = 1`)
+and `hadamardCoinVerifier 3` (`qipUnitaryValue = 1 / 2`) at promise `(c, s) = (3 / 4, 1 / 2)`. -/
+example :
+    ((∃ t < qip3MMWURounds Bool Bool (3 / 4) (1 / 2),
+      qip3FeasibleCert (swapVerifier 3) (3 / 4) (1 / 2)
+        (qip3ExactXi (swapVerifier 3) ((3 / 4 - 1 / 2) ^ 2 / 512) ((3 / 4 + 1 / 2) / 2) t)
+        (qip3ExactSigma (swapVerifier 3) ((3 / 4 - 1 / 2) ^ 2 / 512) ((3 / 4 + 1 / 2) / 2) t)) ↔
+      (3 / 4 : ℝ) ≤ qipUnitaryValue (swapVerifier 3)) ∧
+    (∃ t < qip3MMWURounds Bool Bool (3 / 4) (1 / 2),
+      qip3FeasibleCert (swapVerifier 3) (3 / 4) (1 / 2)
+        (qip3ExactXi (swapVerifier 3) ((3 / 4 - 1 / 2) ^ 2 / 512) ((3 / 4 + 1 / 2) / 2) t)
+        (qip3ExactSigma (swapVerifier 3) ((3 / 4 - 1 / 2) ^ 2 / 512)
+          ((3 / 4 + 1 / 2) / 2) t)) ∧
+    (∀ t,
+      ¬ qip3FeasibleCert (hadamardCoinVerifier 3) (3 / 4) (1 / 2)
+        (qip3ExactXi (hadamardCoinVerifier 3) ((3 / 4 - 1 / 2) ^ 2 / 512)
+          ((3 / 4 + 1 / 2) / 2) t)
+        (qip3ExactSigma (hadamardCoinVerifier 3) ((3 / 4 - 1 / 2) ^ 2 / 512)
+          ((3 / 4 + 1 / 2) / 2) t)) := by
+  have hS : (3 / 4 : ℝ) ≤ qipUnitaryValue (swapVerifier 3) := by
+    rw [qipUnitaryValue_swapVerifier (m := 3) (by decide)]
+    norm_num
+  have hH : qipUnitaryValue (hadamardCoinVerifier 3) ≤ 1 / 2 :=
+    (qipUnitaryValue_hadamardCoinVerifier 3).le
+  exact ⟨qip3ExactMMWU_separates (swapVerifier 3) (by norm_num) (Or.inl hS),
+    qip3ExactMMWU_complete (swapVerifier 3) (by norm_num) hS,
+    qip3ExactMMWU_sound (hadamardCoinVerifier 3) (by norm_num) hH⟩
+
+/-- Concrete 2-dimensional controlled-precision MMWU trajectory at nonzero error budget
+`η = qip3MMWUTol Bool Bool (3 / 4) (1 / 2) > 0` (`W_t = exp(H_t) + η • 1`), witnessing joint
+satisfiability and separation for `swapVerifier 3` and `hadamardCoinVerifier 3`. -/
+example :
+    let η := qip3MMWUTol Bool Bool (3 / 4) (1 / 2)
+    let ε : ℝ := (3 / 4 - 1 / 2) ^ 2 / 512
+    let γ : ℝ := (3 / 4 + 1 / 2) / 2
+    0 < η ∧
+    ((∃ t < qip3MMWURounds Bool Bool (3 / 4) (1 / 2),
+      qip3FeasibleCert (swapVerifier 3) (3 / 4) (1 / 2)
+        (traceNormalize (pertW₁ (swapVerifier 3) ε γ η t))
+        (traceNormalize (pertW₂ (swapVerifier 3) ε γ η t))) ↔
+      (3 / 4 : ℝ) ≤ qipUnitaryValue (swapVerifier 3)) ∧
+    ((∀ t < qip3MMWURounds Bool Bool (3 / 4) (1 / 2),
+      IsDensityMatrix (traceNormalize (pertW₁ (swapVerifier 3) ε γ η t)) ∧
+      IsDensityMatrix (traceNormalize (pertW₂ (swapVerifier 3) ε γ η t))) ∧
+      ∃ t < qip3MMWURounds Bool Bool (3 / 4) (1 / 2),
+        qip3FeasibleCert (swapVerifier 3) (3 / 4) (1 / 2)
+          (traceNormalize (pertW₁ (swapVerifier 3) ε γ η t))
+          (traceNormalize (pertW₂ (swapVerifier 3) ε γ η t))) ∧
+    (∀ t < qip3MMWURounds Bool Bool (3 / 4) (1 / 2),
+      ¬ qip3FeasibleCert (hadamardCoinVerifier 3) (3 / 4) (1 / 2)
+        (traceNormalize (pertW₁ (hadamardCoinVerifier 3) ε γ η t))
+        (traceNormalize (pertW₂ (hadamardCoinVerifier 3) ε γ η t))) := by
+  intro η ε γ
+  have hη_pos : 0 < η := mul_pos (by norm_num) (Real.exp_pos _)
+  have hS : (3 / 4 : ℝ) ≤ qipUnitaryValue (swapVerifier 3) := by
+    rw [qipUnitaryValue_swapVerifier (m := 3) (by decide)]
+    norm_num
+  have hH : qipUnitaryValue (hadamardCoinVerifier 3) ≤ 1 / 2 :=
+    (qipUnitaryValue_hadamardCoinVerifier 3).le
+  refine ⟨hη_pos,
+    qip3MMWU_separates (swapVerifier 3) (by norm_num) (Or.inl hS)
+      (fun t _ => (pertW_isHermitian (swapVerifier 3) ε γ η t).1)
+      (fun t _ => (pertW_isHermitian (swapVerifier 3) ε γ η t).2)
+      le_rfl
+      (fun t _ => (pertW_approx (swapVerifier 3) ε γ hη_pos.le t).1)
+      (fun t _ => (pertW_approx (swapVerifier 3) ε γ hη_pos.le t).2),
+    qip3MMWU_perturbed_complete (swapVerifier 3) (by norm_num)
+      (fun t _ => (pertW_isHermitian (swapVerifier 3) ε γ η t).1)
+      (fun t _ => (pertW_isHermitian (swapVerifier 3) ε γ η t).2)
+      le_rfl
+      (fun t _ => (pertW_approx (swapVerifier 3) ε γ hη_pos.le t).1)
+      (fun t _ => (pertW_approx (swapVerifier 3) ε γ hη_pos.le t).2)
+      hS,
+    qip3MMWU_perturbed_sound (hadamardCoinVerifier 3) (by norm_num)
+      (fun t _ => (pertW_isHermitian (hadamardCoinVerifier 3) ε γ η t).1)
+      (fun t _ => (pertW_isHermitian (hadamardCoinVerifier 3) ε γ η t).2)
+      le_rfl
+      (fun t _ => (pertW_approx (hadamardCoinVerifier 3) ε γ hη_pos.le t).1)
+      (fun t _ => (pertW_approx (hadamardCoinVerifier 3) ε γ hη_pos.le t).2)
+      hH⟩
+
+/-- Concrete 2-dimensional checks exercising primal SDP operators, adjoint trace duality,
+prover-to-SDP equivalence, oracle norm/Hermitian bounds, and `qip3ExactAcc` on
+`swapVerifier 3` and `hadamardCoinVerifier 3`. -/
+example (P : UnitaryProver (swapVerifier 3) Unit) (σ : Matrix Bool Bool ℂ)
+    {ξ : Matrix (Bool × Bool) (Bool × Bool) ℂ} (hξ : IsDensityMatrix ξ) (hσ : IsDensityMatrix σ)
+    (hacc : (5 / 8 : ℝ) ≤ (qip3AcceptOp (swapVerifier 3) * ξ).trace.re)
+    (htr : Matrix.traceNorm (partialTraceRight ξ - qip3Channel1 (swapVerifier 3) σ) ≤
+      (1 / 64 : ℝ)) :
+    (qip3AcceptOp (swapVerifier 3)).IsHermitian ∧
+    ‖qip3AcceptOp (swapVerifier 3)‖ ≤ 1 ∧
+    (qip3InitChannelAdjoint (swapVerifier 3) (1 : Matrix Bool Bool ℂ)).IsHermitian ∧
+    ‖qip3InitChannelAdjoint (swapVerifier 3) (1 : Matrix Bool Bool ℂ)‖ ≤
+      ‖(1 : Matrix Bool Bool ℂ)‖ ∧
+    (qip3InitChannelAdjoint (swapVerifier 3) (1 : Matrix Bool Bool ℂ) * σ).trace =
+      ((1 : Matrix Bool Bool ℂ) * qip3Channel1 (swapVerifier 3) σ).trace ∧
+    (((qip3OracleGain (swapVerifier 3) (5 / 8) ξ σ).1.IsHermitian ∧
+      (qip3OracleGain (swapVerifier 3) (5 / 8) ξ σ).2.IsHermitian) ∧
+      (‖(qip3OracleGain (swapVerifier 3) (5 / 8) ξ σ).1‖ ≤ 1 ∧
+        ‖(qip3OracleGain (swapVerifier 3) (5 / 8) ξ σ).2‖ ≤ 1)) ∧
+    qip3ExactAcc (swapVerifier 3) (1 / 256) (5 / 8) 0 = (0, 0) ∧
+    (∃ (ξp : Matrix (Bool × Bool) (Bool × Bool) ℂ) (σp : Matrix Bool Bool ℂ),
+      IsDensityMatrix ξp ∧ IsDensityMatrix σp ∧
+        partialTraceRight ξp = qip3Channel1 (swapVerifier 3) σp ∧
+        (qip3AcceptOp (swapVerifier 3) * ξp).trace.re = P.acceptProb) ∧
+    (∃ P' : UnitaryProver (swapVerifier 3) (Bool × (Bool × Bool)),
+      Real.sqrt (5 / 8 : ℝ) ≤ Real.sqrt P'.acceptProb + Real.sqrt (1 / 64 : ℝ)) ∧
+    Real.sqrt (5 / 8 : ℝ) ≤
+      Real.sqrt (qipUnitaryValue (swapVerifier 3)) + Real.sqrt (1 / 64 : ℝ) ∧
+    (∀ (ξh : Matrix (Bool × Bool) (Bool × Bool) ℂ) (σh : Matrix Bool Bool ℂ),
+      IsDensityMatrix ξh → IsDensityMatrix σh →
+      (5 / 8 : ℝ) ≤ (qip3AcceptOp (hadamardCoinVerifier 3) * ξh).trace.re →
+      (3 / 4 - 1 / 2 : ℝ) ^ 2 / 64 <
+        Matrix.traceNorm (partialTraceRight ξh - qip3Channel1 (hadamardCoinVerifier 3) σh)) := by
+  have hH : qipUnitaryValue (hadamardCoinVerifier 3) ≤ 1 / 2 :=
+    (qipUnitaryValue_hadamardCoinVerifier 3).le
+  refine ⟨isHermitian_qip3AcceptOp (swapVerifier 3),
+    l2_opNorm_qip3AcceptOp_le_one (swapVerifier 3),
+    isHermitian_qip3InitChannelAdjoint (swapVerifier 3) Matrix.isHermitian_one,
+    l2_opNorm_qip3InitChannelAdjoint_le (swapVerifier 3) 1,
+    trace_qip3InitChannelAdjoint_mul (swapVerifier 3) 1 σ,
+    qip3OracleGain_isHermitian_and_norm_le_one (swapVerifier 3) (5 / 8) ξ σ, rfl,
+    exists_feasible_of_prover (swapVerifier 3) P,
+    exists_prover_of_nearFeasible (swapVerifier 3) hξ hσ hacc htr,
+    sqrt_qipUnitaryValue_ge_of_nearFeasible (swapVerifier 3) hξ hσ hacc htr,
+    fun ξh σh hξh hσh hacch => not_nearFeasible_of_qipUnitaryValue_le (hadamardCoinVerifier 3)
+      (by norm_num) hH hξh hσh ((by norm_num : ((3 / 4 + 1 / 2) / 2 : ℝ) = 5 / 8) ▸ hacch)⟩
+
+end CslibFrontierTests.Computability.Complexity.Classes.QIP.MatrixWeightsSDP
 
 namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.IP
 
@@ -768,3 +1540,366 @@ example :
     exact ⟨s, hs⟩
 
 end CslibFrontierTests.Computability.Complexity.Classes.QIP.IP
+
+namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.MMWUGapSolver
+
+open Cslib Cslib.Quantum Cslib.Matrix.MMWU Cslib.ForMathlib.Matrix Matrix
+open CslibFrontierTests.Computability.Complexity.Classes.QIP.Basic
+open scoped Matrix.Norms.L2Operator ComplexOrder Kronecker
+
+private noncomputable def pertSignSeq (ρ : ℝ) (A : Matrix Bool Bool ℂ) : ℕ → Matrix Bool Bool ℂ
+  | 0 => A + ρ • 1
+  | j + 1 => newtonSchulzStep (pertSignSeq ρ A j) + ρ • 1
+
+private structure PertPolyAcc where
+  sum₁ : Matrix (Bool × Bool) (Bool × Bool) ℂ
+  sum₂ : Matrix Bool Bool ℂ
+
+private noncomputable def pertPolyObs (V : QIPVerifier 3 Bool Bool) (ρ : ℝ) (m' : ℕ)
+    (w₁ : Matrix (Bool × Bool) (Bool × Bool) ℂ) (w₂ : Matrix Bool Bool ℂ) :
+    Matrix Bool Bool ℂ :=
+  let Δ := partialTraceRight (traceNormalize w₁) - qip3Channel1 V (traceNormalize w₂)
+  (1 + (5 ^ m' * ρ + (5 ^ m' - 1) / 4 * ρ))⁻¹ • pertSignSeq ρ ((2 : ℝ)⁻¹ • Δ) m'
+
+open Classical in
+private noncomputable def pertPolyAcc (V : QIPVerifier 3 Bool Bool) (c s ρ : ℝ) (m' K' : ℕ) :
+    ℕ → PertPolyAcc
+  | 0 => ⟨0, 0⟩
+  | t + 1 =>
+      let prev := pertPolyAcc V c s ρ m' K' t
+      let ε := (c - s) ^ 2 / 2048
+      let η := qip3GapExpTol Bool Bool c s
+      let w₁ := expTrunc K' (ε • prev.sum₁) + (η / 2) • 1
+      let w₂ := expTrunc K' (ε • prev.sum₂) + (η / 2) • 1
+      let α := (qip3AcceptOp V * traceNormalize w₁).trace.re + (c - s) ^ 2 / 512
+      if α < (c + s) / 2 + (c - s) ^ 2 / 256 then ⟨prev.sum₁ + qip3AcceptOp V, prev.sum₂⟩
+      else
+        let Y := pertPolyObs V ρ m' w₁ w₂
+        ⟨prev.sum₁ + -(Y ⊗ₖ (1 : Matrix Bool Bool ℂ)), prev.sum₂ + qip3InitChannelAdjoint V Y⟩
+
+private noncomputable def pertPolyTrace (V : QIPVerifier 3 Bool Bool) (c s ρ : ℝ)
+    (m' K' : ℕ) : QIP3ApproxTrace Bool Bool where
+  weight₁ t := expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₁) +
+    (qip3GapExpTol Bool Bool c s / 2) • 1
+  weight₂ t := expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₂) +
+    (qip3GapExpTol Bool Bool c s / 2) • 1
+  signObs t := pertPolyObs V ρ m'
+    (expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₁) +
+      (qip3GapExpTol Bool Bool c s / 2) • 1)
+    (expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₂) +
+      (qip3GapExpTol Bool Bool c s / 2) • 1)
+  acceptEst t := (qip3AcceptOp V * traceNormalize
+    (expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₁) +
+      (qip3GapExpTol Bool Bool c s / 2) • 1)).trace.re + (c - s) ^ 2 / 512
+  traceNormEst t :=
+    let w₁ := expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₁) +
+      (qip3GapExpTol Bool Bool c s / 2) • 1
+    let w₂ := expTrunc K' (((c - s) ^ 2 / 2048) • (pertPolyAcc V c s ρ m' K' t).sum₂) +
+      (qip3GapExpTol Bool Bool c s / 2) • 1
+    let Δ := partialTraceRight (traceNormalize w₁) - qip3Channel1 V (traceNormalize w₂)
+    (pertPolyObs V ρ m' w₁ w₂ * Δ).trace.re - (c - s) ^ 2 / 512
+
+private theorem isHermitian_pertSignSeq (ρ : ℝ) {A : Matrix Bool Bool ℂ} (hA : A.IsHermitian) :
+    ∀ j : ℕ, (pertSignSeq ρ A j).IsHermitian
+  | 0 => hA.add (isHermitian_one.smul (IsSelfAdjoint.all ρ))
+  | j + 1 =>
+      (isHermitian_newtonSchulzSign 1 (isHermitian_pertSignSeq ρ hA j)).add
+        (isHermitian_one.smul (IsSelfAdjoint.all ρ))
+
+private theorem isHermitian_expTrunc_add_smul_one {κ : Type} [Fintype κ] [DecidableEq κ]
+    (K' : ℕ) (ε δ : ℝ) {S : Matrix κ κ ℂ} (hS : S.IsHermitian) :
+    (expTrunc K' (ε • S) + δ • (1 : Matrix κ κ ℂ)).IsHermitian :=
+  (isHermitian_expTrunc K' (hS.smul (IsSelfAdjoint.all ε))).add
+    (isHermitian_one.smul (IsSelfAdjoint.all δ))
+
+private theorem isHermitian_scaled_diff (V : QIPVerifier 3 Bool Bool)
+    {w₁ : Matrix (Bool × Bool) (Bool × Bool) ℂ} {w₂ : Matrix Bool Bool ℂ}
+    (h₁ : w₁.IsHermitian) (h₂ : w₂.IsHermitian) :
+    ((2 : ℝ)⁻¹ • (partialTraceRight (traceNormalize w₁) -
+      qip3Channel1 V (traceNormalize w₂))).IsHermitian := by
+  let V₀ : Matrix (Bool × Bool) (Bool × Bool) ℂ := V.step ⟨0, by decide⟩
+  have hk : (pureState (ket V.v0) ⊗ₖ traceNormalize w₂).IsHermitian := by
+    rw [IsHermitian, conjTranspose_kronecker, (posSemidef_pureState _).isHermitian.eq,
+      (isHermitian_traceNormalize h₂).eq]
+  have hch : (qip3Channel1 V (traceNormalize w₂)).IsHermitian := by
+    refine isHermitian_partialTraceRight ?_
+    change (V₀ * (pureState (ket V.v0) ⊗ₖ traceNormalize w₂) * V₀ᴴ)ᴴ =
+      V₀ * (pureState (ket V.v0) ⊗ₖ traceNormalize w₂) * V₀ᴴ
+    simp only [conjTranspose_mul, conjTranspose_conjTranspose, hk.eq, Matrix.mul_assoc]
+  exact ((isHermitian_partialTraceRight (isHermitian_traceNormalize h₁)).sub hch).smul
+    (IsSelfAdjoint.all _)
+
+private theorem pertPolyAcc_eq_sum (V : QIPVerifier 3 Bool Bool) (c s ρ : ℝ) (m' K' t : ℕ) :
+    (pertPolyAcc V c s ρ m' K' t).sum₁ =
+        ∑ u ∈ Finset.range t, (pertPolyTrace V c s ρ m' K').gain₁ V c s u ∧
+      (pertPolyAcc V c s ρ m' K' t).sum₂ =
+        ∑ u ∈ Finset.range t, (pertPolyTrace V c s ρ m' K').gain₂ V c s u := by
+  induction t with
+  | zero => simp [pertPolyAcc]
+  | succ t ih =>
+      rw [Finset.sum_range_succ, Finset.sum_range_succ, ← ih.1, ← ih.2]
+      dsimp only [pertPolyAcc, QIP3ApproxTrace.gain₁, QIP3ApproxTrace.gain₂, pertPolyTrace]
+      split_ifs <;> simp
+
+private theorem pertPolyAcc_isHermitian (V : QIPVerifier 3 Bool Bool) (c s ρ : ℝ) (m' K' t : ℕ) :
+    (pertPolyAcc V c s ρ m' K' t).sum₁.IsHermitian ∧
+      (pertPolyAcc V c s ρ m' K' t).sum₂.IsHermitian := by
+  induction t with
+  | zero => exact ⟨Matrix.isHermitian_zero, Matrix.isHermitian_zero⟩
+  | succ t ih =>
+      have hw₁ := isHermitian_expTrunc_add_smul_one K' ((c - s) ^ 2 / 2048)
+        (qip3GapExpTol Bool Bool c s / 2) ih.1
+      have hw₂ := isHermitian_expTrunc_add_smul_one K' ((c - s) ^ 2 / 2048)
+        (qip3GapExpTol Bool Bool c s / 2) ih.2
+      have hY : (pertPolyObs V ρ m' _ _).IsHermitian :=
+        (isHermitian_pertSignSeq ρ (isHermitian_scaled_diff V hw₁ hw₂) m').smul
+          (IsSelfAdjoint.all _)
+      dsimp only [pertPolyAcc]
+      split_ifs
+      · exact ⟨ih.1.add (isHermitian_qip3AcceptOp V), ih.2⟩
+      · refine ⟨ih.1.add (IsHermitian.neg ?_), ih.2.add (isHermitian_qip3InitChannelAdjoint V hY)⟩
+        rw [IsHermitian, conjTranspose_kronecker, hY.eq, conjTranspose_one]
+
+private theorem pertPolyTrace_isValid (V : QIPVerifier 3 Bool Bool) :
+    let m' := qip3GapSignIters Bool (3 / 4) (1 / 2) + 7
+    let K' := expTruncOrder
+      ((3 / 4 - 1 / 2) ^ 2 / 2048 * qip3GapRounds Bool Bool (3 / 4) (1 / 2))
+      (qip3GapExpTol Bool Bool (3 / 4) (1 / 2) / 2)
+    let ρ : ℝ := (3 / 4 - 1 / 2) ^ 2 / (4096 * 5 ^ m')
+    0 < ρ ∧ (pertPolyTrace V (3 / 4) (1 / 2) ρ m' K').IsValid V (3 / 4) (1 / 2)
+      (qip3GapRounds Bool Bool (3 / 4) (1 / 2)) := by
+  intro m' K' ρ
+  have h5m : (1 : ℝ) ≤ 5 ^ m' := one_le_pow₀ (by norm_num)
+  have hρ0 : 0 < ρ := div_pos (by norm_num) (by positivity)
+  have hη0 : 0 < qip3GapExpTol Bool Bool (3 / 4) (1 / 2) := mul_pos (by norm_num) (Real.exp_pos _)
+  have hρ_out0 : 0 ≤ 5 ^ m' * ρ + (5 ^ m' - 1) / 4 * ρ := by nlinarith
+  have hρ_bd : 5 ^ m' * ρ + (5 ^ m' - 1) / 4 * ρ ≤ (3 / 4 - 1 / 2) ^ 2 / 2048 := by
+    refine (by nlinarith : _ ≤ 2 * 5 ^ m' * ρ).trans_eq ?_
+    dsimp only [ρ]
+    field_simp [(by positivity : (0 : ℝ) < 5 ^ m').ne']
+    ring
+  have hwh (t : ℕ) : ((pertPolyTrace V (3 / 4) (1 / 2) ρ m' K').weight₁ t).IsHermitian ∧
+      ((pertPolyTrace V (3 / 4) (1 / 2) ρ m' K').weight₂ t).IsHermitian :=
+    let hacc := pertPolyAcc_isHermitian V (3 / 4) (1 / 2) ρ m' K' t
+    ⟨isHermitian_expTrunc_add_smul_one K' _ _ hacc.1,
+      isHermitian_expTrunc_add_smul_one K' _ _ hacc.2⟩
+  have hnorm_smul_one {κ : Type} [Fintype κ] [DecidableEq κ] [Nonempty κ] {r : ℝ} (hr : 0 ≤ r) :
+      ‖r • (1 : Matrix κ κ ℂ)‖ ≤ r := by simp [norm_smul, abs_of_nonneg hr]
+  refine ⟨hρ0, qip3ApproxTrace_isValid_of_perturbed V (pertPolyTrace V (3 / 4) (1 / 2) ρ m' K')
+    (T := qip3GapRounds Bool Bool (3 / 4) (1 / 2)) (K := K') (m' := m')
+    (δ_obs := 5 ^ m' * ρ + (5 ^ m' - 1) / 4 * ρ) (by norm_num) le_rfl le_rfl
+    (fun t => pertSignSeq ρ ((2 : ℝ)⁻¹ •
+      (partialTraceRight (traceNormalize ((pertPolyTrace V (3 / 4) (1 / 2) ρ m' K').weight₁ t)) -
+        qip3Channel1 V (traceNormalize ((pertPolyTrace V (3 / 4) (1 / 2) ρ m' K').weight₂ t)))))
+    (fun t _ => (hwh t).1) (fun t _ => (hwh t).2)
+    (fun t _ => by
+      rw [mmwuLogPotential, ← (pertPolyAcc_eq_sum V (3 / 4) (1 / 2) ρ m' K' t).1]
+      simpa only [pertPolyTrace, qip3GapExpTol, add_sub_cancel_left] using
+        hnorm_smul_one (half_pos hη0).le)
+    (fun t _ => by
+      rw [mmwuLogPotential, ← (pertPolyAcc_eq_sum V (3 / 4) (1 / 2) ρ m' K' t).2]
+      simpa only [pertPolyTrace, qip3GapExpTol, add_sub_cancel_left] using
+        hnorm_smul_one (half_pos hη0).le)
+    (fun _ _ => by simpa only [pertSignSeq, add_sub_cancel_left] using hnorm_smul_one hρ0.le)
+    (fun _ _ _ _ => by simpa only [pertSignSeq, add_sub_cancel_left] using hnorm_smul_one hρ0.le)
+    (fun t _ => (isHermitian_pertSignSeq ρ (isHermitian_scaled_diff V (hwh t).1 (hwh t).2) m').smul
+      (IsSelfAdjoint.all _))
+    (fun _ _ hZn => by
+      dsimp only [pertPolyTrace, pertPolyObs]
+      rw [norm_smul, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      exact (mul_le_mul_of_nonneg_left hZn (by positivity)).trans_eq
+        (inv_mul_cancel₀ (by linarith)))
+    (fun _ _ hZn => by
+      dsimp only [pertPolyTrace, pertPolyObs]
+      set ρ_out := 5 ^ m' * ρ + (5 ^ m' - 1) / 4 * ρ
+      have h1pos : (1 + ρ_out) ≠ 0 := by linarith
+      have hsc_eq : -(ρ_out / (1 + ρ_out)) = (1 + ρ_out)⁻¹ - 1 := by
+        field_simp [h1pos]
+        ring
+      rw [show (1 + ρ_out)⁻¹ • pertSignSeq ρ _ m' - pertSignSeq ρ _ m' =
+          (-(ρ_out / (1 + ρ_out))) • pertSignSeq ρ _ m' by rw [hsc_eq, sub_smul, one_smul],
+        norm_smul, Real.norm_eq_abs, abs_neg, abs_of_nonneg (by positivity)]
+      exact (mul_le_mul_of_nonneg_left hZn (by positivity)).trans_eq (div_mul_cancel₀ _ h1pos))
+    (hρ_bd.trans (by norm_num)) (by linarith)
+    (fun _ _ => by
+      simpa only [pertPolyTrace, add_sub_cancel_left] using
+        (by norm_num : |((3 / 4 : ℝ) - 1 / 2) ^ 2 / 512| ≤ (3 / 4 - 1 / 2) ^ 2 / 256))
+    (fun _ _ => by
+      simpa only [pertPolyTrace, sub_sub_cancel_left, abs_neg] using
+        (by norm_num : |((3 / 4 : ℝ) - 1 / 2) ^ 2 / 512| ≤ (3 / 4 - 1 / 2) ^ 2 / 256))⟩
+
+/-- Concrete 2-dimensional matrix-polynomial MMWU separation and nonzero-perturbation witness on
+`swapVerifier 3` and `hadamardCoinVerifier 3` at `(c, s) = (3 / 4, 1 / 2)`, together with
+parameter-bound evaluations. -/
+example :
+    0 < qip3GapExpTol Bool Bool (3 / 4) (1 / 2) ∧
+    (∃ t < qip3GapRounds Bool Bool (3 / 4) (1 / 2),
+      (qip3PolyTrace (swapVerifier 3) (3 / 4) (1 / 2)).acceptsAt (3 / 4) (1 / 2) t) ∧
+    (∀ t < qip3GapRounds Bool Bool (3 / 4) (1 / 2),
+      ¬ (qip3PolyTrace (hadamardCoinVerifier 3) (3 / 4) (1 / 2)).acceptsAt (3 / 4) (1 / 2) t) ∧
+    (qip3GapExpOrder Bool Bool (3 / 4) (1 / 2) : ℝ) ≤
+      3072 * Real.log (Fintype.card Bool * Fintype.card Bool ^ 2) / (3 / 4 - 1 / 2) ^ 2 +
+        4 * Real.log (1 / (3 / 4 - 1 / 2)) + 36 ∧
+    (qip3GapSignIters Bool (3 / 4) (1 / 2) : ℝ) ≤
+      5 * Real.log (Fintype.card Bool + 1 : ℝ) + 18 * Real.log (1 / (3 / 4 - 1 / 2)) + 92 ∧
+    (let m' := qip3GapSignIters Bool (3 / 4) (1 / 2) + 7
+     let K' := expTruncOrder
+       ((3 / 4 - 1 / 2) ^ 2 / 2048 * qip3GapRounds Bool Bool (3 / 4) (1 / 2))
+       (qip3GapExpTol Bool Bool (3 / 4) (1 / 2) / 2)
+     let ρ : ℝ := (3 / 4 - 1 / 2) ^ 2 / (4096 * 5 ^ m')
+     0 < ρ ∧
+     (∃ t < qip3GapRounds Bool Bool (3 / 4) (1 / 2),
+       (pertPolyTrace (swapVerifier 3) (3 / 4) (1 / 2) ρ m' K').acceptsAt (3 / 4) (1 / 2) t) ∧
+     (∀ t < qip3GapRounds Bool Bool (3 / 4) (1 / 2),
+       ¬ (pertPolyTrace (hadamardCoinVerifier 3) (3 / 4) (1 / 2) ρ m' K').acceptsAt
+         (3 / 4) (1 / 2) t)) := by
+  have hS : (3 / 4 : ℝ) ≤ qipUnitaryValue (swapVerifier 3) := by
+    rw [qipUnitaryValue_swapVerifier (m := 3) (by decide)]
+    norm_num
+  have hH : qipUnitaryValue (hadamardCoinVerifier 3) ≤ 1 / 2 :=
+    (qipUnitaryValue_hadamardCoinVerifier 3).le
+  obtain ⟨hρ, hvS⟩ := pertPolyTrace_isValid (swapVerifier 3)
+  obtain ⟨_, hvH⟩ := pertPolyTrace_isValid (hadamardCoinVerifier 3)
+  exact ⟨mul_pos (by norm_num) (Real.exp_pos _),
+    (qip3PolyMMWU_separates (swapVerifier 3) (by norm_num) (by norm_num) (Or.inl hS)).mpr hS,
+    qip3ApproxTrace_sound (hadamardCoinVerifier 3) (by norm_num)
+      (qip3PolyTrace_isValid _ (by norm_num)) hH,
+    qip3GapExpOrder_le Bool Bool (by norm_num) (by norm_num),
+    qip3GapSignIters_le Bool (by norm_num) (by norm_num),
+    hρ,
+    (qip3ApproxTrace_separates (swapVerifier 3) (by norm_num) (by norm_num) le_rfl hvS
+      (Or.inl hS)).mpr hS,
+    qip3ApproxTrace_sound (hadamardCoinVerifier 3) (by norm_num) hvH hH⟩
+
+/-- Boundary counterexample witnessing why `0 ≤ s` cannot be dropped from `qip3PolyMMWU_separates`:
+at `(c, s) = (0, -1000)`, the threshold `(c + s) / 2 + (c - s)² / 256` exceeds `1`, so the
+always-rejecting verifier has `0 ≤ qipUnitaryValue V` yet `qip3PolyTrace` never accepts. -/
+example :
+    let V : QIPVerifier 3 Bool Bool := ⟨false, false, ∅, fun _ => 1⟩
+    (0 : ℝ) ≤ qipUnitaryValue V ∧
+      ∀ t, ¬ (qip3PolyTrace V 0 (-1000)).acceptsAt 0 (-1000) t := by
+  intro V
+  refine ⟨qipUnitaryValue_nonneg V, fun t hacc => ?_⟩
+  have hQ : qip3AcceptOp V = 0 := by
+    ext ⟨v₁, m₁⟩ ⟨v₂, m₂⟩
+    simp [qip3AcceptOp, qip3AccProj, projSubset, V]
+  have h1 := hacc.1
+  simp only [qip3PolyTrace_acceptEst, hQ, Matrix.zero_mul, Matrix.trace_zero, Complex.zero_re] at h1
+  norm_num at h1
+
+end CslibFrontierTests.Computability.Complexity.Classes.QIP.MMWUGapSolver
+
+namespace CslibFrontierTests.Computability.Complexity.Classes.QIP.FixedPointMMWU
+
+open Cslib Cslib.Quantum Cslib.Matrix.GaussianDyadic Matrix
+open CslibFrontierTests.Computability.Complexity.Classes.QIP.Basic
+open scoped Matrix.Norms.L2Operator Kronecker
+
+/-- Explicit computable fixed-point encoding of `swapVerifier 3` at `p` fractional bits. -/
+private def swapFpInput (p : ℕ) : QIP3FixedPointInput Bool Bool where
+  v0 := false
+  acc := {true}
+  step0 := ((2 : ℕ) ^ p : ℤ) • (1 : Matrix (Bool × Bool) (Bool × Bool) GaussianInt)
+  step1 := ((2 : ℕ) ^ p : ℤ) • Matrix.of fun x y => if x = y.swap then (1 : GaussianInt) else 0
+
+/-- Computability witness: `qip3FpDecides` and all fixed-point parameters/primitives compile without
+`noncomputable`. -/
+private def computableFpCheck (inp : QIP3FixedPointInput Bool Bool) (c s : ℚ) :
+    Bool × ℕ × ℕ × ℕ × ℕ :=
+  (qip3FpDecides inp c s, qip3FpPrecision Bool Bool c s, qip3FpRounds Bool Bool c s,
+    qip3FpExpOrder Bool Bool c s, qip3FpSignIters Bool c s)
+
+/-- Concrete kernel-evaluated fixed-point arithmetic checks on `2 × 2` `GaussianInt` matrices and
+computable parameter formulas. -/
+example :
+    qip3FpGapInv (3 / 4) (1 / 2) = 5 ∧
+    fpMatDiv 2 ((2 : ℤ) • (1 : Matrix Bool Bool GaussianInt)) = 1 ∧
+    fpExpTrunc 1 2 (0 : Matrix Bool Bool GaussianInt) = (2 : ℤ) • 1 ∧
+    fpTraceNormalize 1 ((2 : ℤ) • (1 : Matrix Bool Bool GaussianInt)) = 1 ∧
+    fpNewtonSchulzStep 1 ((2 : ℤ) • (1 : Matrix Bool Bool GaussianInt)) = (2 : ℤ) • 1 := by
+  refine ⟨by norm_num [qip3FpGapInv], by decide, by decide, by decide, by decide⟩
+
+private theorem swapFpInput_approximates (p : ℕ) :
+    (swapFpInput p).Approximates (swapVerifier 3) p
+      (2 * (Fintype.card Bool * Fintype.card Bool : ℝ) / (2 : ℝ) ^ p) := by
+  have h2p : (0 : ℝ) < (2 : ℝ) ^ p := by positivity
+  refine ⟨rfl, rfl, ?_, ?_⟩
+  · have h0 : fpMatDecode p (swapFpInput p).step0 =
+        ((swapVerifier 3).step ⟨0, by decide⟩ : Matrix (Bool × Bool) (Bool × Bool) ℂ) := by
+      rw [swapFpInput, fpMatDecode_zsmul, fpMatDecode, smul_smul]
+      push_cast
+      rw [mul_inv_cancel₀ h2p.ne', one_smul]
+      have hst : ((swapVerifier 3).step 0 : Matrix (Bool × Bool) (Bool × Bool) ℂ) = 1 := by
+        simp [swapVerifier]
+      rw [hst]
+      ext x y
+      simp only [Matrix.map_apply, Matrix.one_apply]
+      split_ifs <;> simp
+    rw [h0, sub_self, norm_zero]
+    positivity
+  · have h1 : fpMatDecode p (swapFpInput p).step1 =
+        ((swapVerifier 3).step ⟨1, by decide⟩ : Matrix (Bool × Bool) (Bool × Bool) ℂ) := by
+      rw [swapFpInput, fpMatDecode_zsmul, fpMatDecode, smul_smul]
+      push_cast
+      rw [mul_inv_cancel₀ h2p.ne', one_smul]
+      have hst : ((swapVerifier 3).step 1 : Matrix (Bool × Bool) (Bool × Bool) ℂ) = swapBoolU := by
+        simp [swapVerifier]
+      rw [hst]
+      ext x y
+      simp only [Matrix.map_apply, Matrix.of_apply, swapBoolU]
+      split_ifs <;> simp
+    rw [h1, sub_self, norm_zero]
+    positivity
+
+private theorem computableFpCheck_fst (inp : QIP3FixedPointInput Bool Bool) (c s : ℚ) :
+    (computableFpCheck inp c s).1 = qip3FpDecides inp c s := by
+  dsimp only [computableFpCheck]
+
+/-- End-to-end concrete finite-precision `QIP(3)` MMWU separation and polynomial precision bound on
+`swapVerifier 3` (via explicit computable `swapFpInput`) and `hadamardCoinVerifier 3` (with `1 / √2`
+gates via `QIP3FixedPointInput.ofVerifier`) at `(c, s) = (3 / 4, 1 / 2)`. -/
+example :
+    let p := qip3FpPrecision Bool Bool (3 / 4) (1 / 2)
+    (computableFpCheck (swapFpInput p) (3 / 4) (1 / 2)).1 = true ∧
+    qip3FpDecides (swapFpInput p) (3 / 4) (1 / 2) = true ∧
+    qip3FpDecides (QIP3FixedPointInput.ofVerifier (hadamardCoinVerifier 3) p) (3 / 4) (1 / 2) =
+      false ∧
+    (p : ℝ) ≤ 524292 * Real.log (Fintype.card Bool * Fintype.card Bool ^ 2) /
+        (((3 / 4 : ℚ) : ℝ) - ((1 / 2 : ℚ) : ℝ)) ^ 2 +
+        112 * Real.log (1 / (((3 / 4 : ℚ) : ℝ) - ((1 / 2 : ℚ) : ℝ))) + 493 := by
+  intro p
+  have hS : ((3 / 4 : ℚ) : ℝ) ≤ qipUnitaryValue (swapVerifier 3) := by
+    rw [qipUnitaryValue_swapVerifier (m := 3) (by decide)]
+    norm_num
+  have hH : qipUnitaryValue (hadamardCoinVerifier 3) ≤ ((1 / 2 : ℚ) : ℝ) := by
+    simpa only [Rat.cast_div, Rat.cast_one, Rat.cast_ofNat] using
+      (qipUnitaryValue_hadamardCoinVerifier 3).le
+  have hSwap := qip3FpDecides_complete (swapFpInput p) (swapVerifier 3) (by norm_num) (by norm_num)
+    (swapFpInput_approximates p) hS
+  have hHad := qip3FpDecides_sound (QIP3FixedPointInput.ofVerifier (hadamardCoinVerifier 3) p)
+    (hadamardCoinVerifier 3) (by norm_num)
+    (QIP3FixedPointInput.approximates_ofVerifier (hadamardCoinVerifier 3) p) hH
+  rw [computableFpCheck_fst]
+  exact ⟨hSwap, hSwap, hHad, qip3FpPrecision_le Bool Bool (by norm_num) (by norm_num)⟩
+
+/-- Uniform intermediate entry-magnitude witness on computable `swapFpInput` across all rounds `t`,
+Taylor steps `k`, and Newton–Schulz iterations `j` (no exponential bit-width blowup). -/
+example (c s : ℚ) (hsc : s < c) :
+    let p := qip3FpPrecision Bool Bool c s
+    let T := qip3FpRounds Bool Bool c s
+    let R := qip3FpRadius Bool Bool c s
+    let K := qip3FpExpOrder Bool Bool c s
+    let m' := qip3FpSignIters Bool c s
+    ∀ t < T, ∀ k ≤ K, ∀ j ≤ m',
+      let r := qip3FpRound (swapFpInput p) c s t
+      let st₁ := (fpExpTruncStep p r.logPot₁)^[k] (fpExpTruncInit p)
+      let Zj := (fpNewtonSchulzStep p)^[j] r.signInit
+      (∀ i₁ i₂, (st₁.acc i₁ i₂).re.natAbs ≤ 2 ^ (p + 2 * R + 3) ∧
+        (st₁.acc i₁ i₂).im.natAbs ≤ 2 ^ (p + 2 * R + 3)) ∧
+      (∀ i₁ i₂, (Zj i₁ i₂).re.natAbs ≤ 2 ^ (p + 1) ∧ (Zj i₁ i₂).im.natAbs ≤ 2 ^ (p + 1)) := by
+  intro p T R K m' t ht k hk j hj
+  obtain ⟨_, _, _, _, hexp, _, _, hns, _⟩ :=
+    qip3FpSolver_entry_bounds (swapFpInput p) (swapVerifier 3) hsc (swapFpInput_approximates p) t ht
+  exact ⟨(hexp k hk).2.1, hns j hj⟩
+
+end CslibFrontierTests.Computability.Complexity.Classes.QIP.FixedPointMMWU

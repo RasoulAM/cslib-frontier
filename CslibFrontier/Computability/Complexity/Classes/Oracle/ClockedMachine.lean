@@ -36,12 +36,20 @@ time relative to an oracle is the output of some machine's run against that orac
 * `Cslib.Complexity.ClockedOracleMachine.clock`, `Cslib.Complexity.ClockedOracleMachine.run`,
   `Cslib.Complexity.ClockedOracleMachine.accept`: its clock, its run on a word with all coins
   `false`, and whether that run outputs the single symbol `true`.
+* `Cslib.Complexity.ClockedOracleMachine.acceptsWith`: whether it accepts a word when run against
+  the oracle language `A`.
 
 ## Main results
 
 * `Cslib.Complexity.ClockedOracleMachine.length_queriesWith_run_le`,
   `Cslib.Complexity.ClockedOracleMachine.length_le_of_mem_queriesWith_run`: a run makes at most
   as many requests as its clock, each of at most that many symbols.
+* `Cslib.Complexity.ClockedOracleMachine.monotone_clock`: the clock is monotone in the length of
+  the input.
+* `Cslib.Complexity.ClockedOracleMachine.interpret_run_congr_of_agree`,
+  `Cslib.Complexity.ClockedOracleMachine.interpret_accept_congr_of_agree`: locality of a run, and of
+  an accepting run: languages that agree on the words of length at most the clock give the same
+  result.
 * `Cslib.Complexity.ClockedOracleMachine.exists_run_eq`: every certified deterministic oracle
   program is the run of a clocked machine, against every answer function.
 * `Cslib.Complexity.ClockedOracleMachine.exists_interpret_run_eq`,
@@ -109,6 +117,12 @@ instructions; its result is the output word. -/
 @[expose] def accept (M : ClockedOracleMachine) (x : List Bool) : WordQueryComp Unit Bool :=
   (fun out => decide (out = [true])) <$> M.run x
 
+/-- Whether the clocked oracle machine accepts the word `u`, run against the oracle language
+`A`. -/
+@[expose] noncomputable def acceptsWith (N : ClockedOracleMachine) (A : Set (List Bool))
+    (u : List Bool) : Bool :=
+  OracleComp.interpret (m := Id) (languageOracle A) (N.accept u)
+
 /-- Testing the output makes no request: an accepting run asks what the run asks. -/
 @[simp] theorem queriesWith_accept (M : ClockedOracleMachine) (x : List Bool)
     (answer : Unit × List Bool → List Bool) :
@@ -133,6 +147,27 @@ theorem length_le_of_mem_queriesWith_run (M : ClockedOracleMachine) (x : List Bo
   simpa using MultiTapeMachine.length_le_of_mem_queriesWith_runConfigFrom M.machine
     (fun choices => choices false) _ _ _ 0 (by simp [MultiTapeMachine.initialConfig]) q hq
 
+/-- The clock of a machine is monotone in the length of the input. -/
+theorem monotone_clock (M : ClockedOracleMachine) : Monotone M.clock := fun _ _ h =>
+  Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) _)
+
+/-- **Locality of a run.** Languages that agree on the words of length at most the clock of a
+machine give the same run of the machine on a word. -/
+theorem interpret_run_congr_of_agree (M : ClockedOracleMachine) (x : List Bool)
+    {A B : Set (List Bool)} (h : ∀ w : List Bool, w.length ≤ M.clock x.length → (w ∈ B ↔ w ∈ A)) :
+    OracleComp.interpret (m := Id) (languageOracle B) (M.run x) =
+      OracleComp.interpret (m := Id) (languageOracle A) (M.run x) :=
+  (interpret_languageOracle_congr (M.run x) fun q hq =>
+    h q.2 (M.length_le_of_mem_queriesWith_run x _ q hq)).1
+
+/-- **Locality of an accepting run**: see `ClockedOracleMachine.interpret_run_congr_of_agree`. -/
+theorem interpret_accept_congr_of_agree (M : ClockedOracleMachine) (x : List Bool)
+    {A B : Set (List Bool)} (h : ∀ w : List Bool, w.length ≤ M.clock x.length → (w ∈ B ↔ w ∈ A)) :
+    OracleComp.interpret (m := Id) (languageOracle B) (M.accept x) =
+      OracleComp.interpret (m := Id) (languageOracle A) (M.accept x) := by
+  rw [accept, OracleComp.interpret_map, OracleComp.interpret_map,
+    interpret_run_congr_of_agree M x h]
+
 /-- **Every certified deterministic oracle program is a clocked machine.** For a program whose
 fair-coin interpretation has a strict polynomial-time certificate, some clocked machine, run on
 the input word of any argument, returns the encoded result of the program against every answer
@@ -155,7 +190,7 @@ theorem exists_interpret_run_eq {α β : Type} {input : α ↪ List Bool} {enc :
       OracleComp.interpret (m := Id) (languageOracle B) (M.run (input a)) = enc (f a) := by
   obtain ⟨program, hcertificate, hprogram⟩ := hf
   obtain ⟨M, hM⟩ := exists_run_eq hcertificate.isOraclePPTOn
-  exact ⟨M, fun a => (hM a _).trans (congrArg enc (hprogram a))⟩
+  exact ⟨M, fun a => (hM a _).trans (hprogram a)⟩
 
 /-- **A decider relative to `B` is a clocked machine**: some clocked machine, run against `B` on
 the input word of any argument, accepts exactly when the function is `true` there. -/

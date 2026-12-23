@@ -24,12 +24,24 @@ import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# Mastic VIDPF Single-Server Privacy from Pseudorandom Generators
+# Restricted Bijective-Node-Hash Step for Mastic VIDPF Single-Server Privacy
 
-This module proves single-server key indistinguishability for the Mastic Verifiable Incremental
-Distributed Point Function (VIDPF, `draft-mouris-cfrg-mastic`, locator not verified) defined in
-`CslibFrontier.Crypto.Protocols.DAP.VIDPF`, reducing directly to standard uniform
-`PseudorandomGenerator generator (fun κ => 4 * κ + 2)`.
+This module proves a restricted step of single-server key indistinguishability for the Mastic
+Verifiable Incremental Distributed Point Function (VIDPF, `draft-mouris-cfrg-mastic`, locator not
+verified; tracking issue `#18410`) defined in `CslibFrontier.Crypto.Protocols.DAP.VIDPF`, reducing
+to standard uniform `PseudorandomGenerator generator (fun κ => 4 * κ + 2)`.
+
+**Scope gap (falls short of full Mastic VIDPF privacy, open under `#18410`):**
+The reduction assumes the unregistered uniformity premise `hNodeUnif`:
+`(PMF.uniformOfFintype (BitString κ)).map (wordVIDPFNodeHash hNode κ pref o)` equals
+`PMF.uniformOfFintype (BitString κ)` for every `(κ, pref, o)`. On the finite type `BitString κ`,
+`hNodeUnif` holds if and only if `p ↦ wordVIDPFNodeHash hNode κ pref o p` is an exact
+per-`(pref, o)` bijection on `BitString κ`, which excludes standard cryptographic hash functions,
+XOFs, fixed random-oracle realizations, and Davies-Meyer constructions. In addition, `hNode` is
+unkeyed and fixes `ν = κ` (ruling out `ν = 2κ` birthday-bound CRHF digests), `Out = BitString κ`,
+and `convert = id`, so this step does not jointly instantiate with the keyed `CollisionResistant`
+same-control-bit pad-consistency reduction in `CslibFrontier.Crypto.Protocols.DAP.VIDPFSecurity` or
+with `masticVDAF` over `Fin inputLen → F`.
 
 ## Reduction structure
 
@@ -47,24 +59,25 @@ expanded once by the `(4 * κ + 2)`-bit PRG:
 3. `G(sOther_d)` determines `(outCW_{d-1}, proofCW_{d-1})` (from `outPad` and `proofPad`).
 
 Factoring the key into `(cw₀, ShiftedTail)` makes all `d + 1` hybrid hops structurally uniform.
-Assuming `hNode pref outPad ·` preserves uniformity over `BitString κ` (e.g., XOR-masked or
-permutation-based node hashing), replacing `G(sOther_k)` with a uniform `(4 * κ + 2)`-bit word
-makes each hop's emitted correction words and next other-party seed jointly uniform and
-independent, yielding an explicit uniform strict-PPT PRG distinguisher `vidpfWordPRGReduction`
-(`isPPT_vidpfWordPRGReduction`) and asymptotic key indistinguishability
-(`vidpf_word_indistinguishable_of_prg`).
+Under the per-`(pref, o)` bijectivity premise `hNodeUnif`, replacing `G(sOther_k)` with a uniform
+`(4 * κ + 2)`-bit word makes each hop's emitted correction words and next other-party seed jointly
+uniform and independent, yielding an explicit uniform strict-PPT PRG distinguisher
+`vidpfWordPRGReduction` (`isPPT_vidpfWordPRGReduction`) and the restricted asymptotic step
+`vidpf_word_indistinguishable_of_prg_of_bijectiveNodeHash`.
 
 ## Main definitions and theorems
 
 * `vidpfPRGOutEquiv`, `wordVIDPFPRG`, `wordVIDPFNodeHash`: bridge between flat `(4 * κ + 2)`-bit
-  PRG words / word-level node hashes and typed `VIDPFPRG κ` / `VIDPFNodeHash κ κ`.
+  PRG words / unkeyed word-level node hashes and typed `VIDPFPRG κ` / `VIDPFNodeHash κ κ`.
 * `encodeVIDPFLevelCW`, `encodeVIDPFKey`: flat bit-list encodings of `VIDPFLevelCW` and `VIDPFKey`.
 * `vidpfKeyWord`: uniform word-level single-server VIDPF key sampler matching `vidpfGen`
-  (`eval_vidpfKeyWord`).
+  (`eval_vidpfKeyWord`) for `Out = BitString κ`, `convert = id`, and `ν = κ`.
 * `vidpfWordPRGReduction`, `isPPT_vidpfWordPRGReduction`: explicit uniform strict-PPT PRG
   distinguisher with padded dyadic hop index `ω ← ProbComp.sampleDyadicIndex (depth κ + 1)`.
-* `vidpf_word_gap`, `vidpf_word_advantage_eq`, `vidpf_word_indistinguishable_of_prg`: concrete
-  hybrid identities and asymptotic single-server VIDPF privacy from `PseudorandomGenerator`.
+* `vidpf_word_gap_of_bijectiveNodeHash`, `vidpf_word_advantage_eq_of_bijectiveNodeHash`,
+  `vidpf_word_indistinguishable_of_prg_of_bijectiveNodeHash`: concrete hybrid identities and
+  restricted bijective-node-hash asymptotic step from `PseudorandomGenerator` (full Mastic VIDPF
+  privacy remains open under `#18410`).
 -/
 
 public section
@@ -199,13 +212,14 @@ private def vidpfProofPadWord (κ : ℕ) (out : List Bool) : List Bool :=
   (out.drop (3 * κ + 2)).take κ
 
 private def vidpfLevelPayloadsWord (hNode : List Bool → List Bool → List Bool → List Bool)
-    (κ : ℕ) (pref βi outB outO : List Bool) : List Bool :=
+    (κ : ℕ) (pref : List Bool) (ctrlB ctrlO : Bool) (βi outB outO : List Bool) : List Bool :=
   let oB := vidpfOutPadWord κ outB
   let oO := vidpfOutPadWord κ outO
   let pB := vidpfProofPadWord κ outB
   let pO := vidpfProofPadWord κ outO
   List.zipWith xor (List.zipWith xor βi oB) oO ++
-    List.zipWith xor ((hNode pref oB pB).take κ) ((hNode pref oO pO).take κ)
+    List.zipWith xor ((hNode (pref ++ [ctrlB]) oB pB).take κ)
+      ((hNode (pref ++ [ctrlO]) oO pO).take κ)
 
 private def vidpfGenStepWord (generator : List Bool → List Bool)
     (hNode : List Bool → List Bool → List Bool → List Bool)
@@ -221,8 +235,8 @@ private def vidpfGenStepWord (generator : List Bool → List Bool)
   let cw := vidpfCWWordFromOut κ outB outO keep
   let nextB := vidpfTreeStepWordOut κ outB st.1.2 cw keep
   let nextO := vidpfTreeStepWordOut κ outO st.2.1.2 cw keep
-  let payloads := vidpfLevelPayloadsWord hNode κ (α.take (i + 1)) ((βFlat.drop (i * κ)).take κ)
-    (generator nextB.1) (generator nextO.1)
+  let payloads := vidpfLevelPayloadsWord hNode κ (α.take (i + 1)) nextB.2 nextO.2
+    ((βFlat.drop (i * κ)).take κ) (generator nextB.1) (generator nextO.1)
   (nextB, nextO, st.2.2 ++ cw ++ payloads)
 
 private def vidpfGenTailFromWord (generator : List Bool → List Bool)
@@ -251,29 +265,30 @@ private def vidpfAssembleWord (generator : List Bool → List Bool)
     let cw := vidpfCWWordFromOut κ outB prgOut keep
     let nextB := vidpfTreeStepWordOut κ outB b cw keep
     let nextO := vidpfTreeStepWordOut κ prgOut (!b) cw keep
-    let p0 := vidpfLevelPayloadsWord hNode κ (α.take 1) (βFlat.take κ)
+    let p0 := vidpfLevelPayloadsWord hNode κ (α.take 1) nextB.2 nextO.2 (βFlat.take κ)
       (generator nextB.1) (generator nextO.1)
     sB ++ cw ++ p0 ++ vidpfGenTailFromWord generator hNode κ nextB nextO α βFlat 1
   else
     let k := ω - 1
     let curB := vidpfAdvanceWord generator κ sB b α prefixBits ω
     let outB := generator curB.1
-    let payloads := vidpfLevelPayloadsWord hNode κ (α.take ω) ((βFlat.drop (k * κ)).take κ)
-      outB prgOut
+    let payloads := vidpfLevelPayloadsWord hNode κ (α.take ω) curB.2 (!curB.2)
+      ((βFlat.drop (k * κ)).take κ) outB prgOut
     if ω < α.length then
       let keep := α.getD ω false
       let cw := vidpfCWWordFromOut κ outB prgOut keep
       let nextB := vidpfTreeStepWordOut κ outB curB.2 cw keep
       let nextO := vidpfTreeStepWordOut κ prgOut (!curB.2) cw keep
-      let pNext := vidpfLevelPayloadsWord hNode κ (α.take (ω + 1)) ((βFlat.drop (ω * κ)).take κ)
-        (generator nextB.1) (generator nextO.1)
+      let pNext := vidpfLevelPayloadsWord hNode κ (α.take (ω + 1)) nextB.2 nextO.2
+        ((βFlat.drop (ω * κ)).take κ) (generator nextB.1) (generator nextO.1)
       sB ++ prefixBits ++ payloads ++ cw ++ pNext ++
         vidpfGenTailFromWord generator hNode κ nextB nextO α βFlat (ω + 1)
     else
       sB ++ prefixBits ++ payloads
 
-/-- Word-level single-server Mastic VIDPF key sampler for party `b` at security parameter `κ`,
-matching `encodeVIDPFKey` of `vidpfGen` (`eval_vidpfKeyWord`). -/
+/-- Word-level single-server VIDPF key sampler for party `b` at security parameter `κ`
+(`Out = BitString κ`, `convert = id`, `ν = κ`, unkeyed `hNode`), matching `encodeVIDPFKey` of
+`vidpfGen` (`eval_vidpfKeyWord`). -/
 noncomputable def vidpfKeyWord (generator : List Bool → List Bool)
     (hNode : List Bool → List Bool → List Bool → List Bool) (b : Bool)
     (α βFlat : ℕ → List Bool) (κ : ℕ) : ProbComp (List Bool) := do
@@ -283,9 +298,9 @@ noncomputable def vidpfKeyWord (generator : List Bool → List Bool)
   let sO := if b then s₀ else s₁
   pure (sB ++ vidpfGenTailFromWord generator hNode κ (sB, b) (sO, !b) (α κ) (βFlat κ) 0)
 
-/-- Uniform strict-PPT PRG distinguisher implementing the `(depth κ + 1)`-hop Mastic VIDPF
-single-server privacy reduction with padded dyadic hop index
-`ω ← ProbComp.sampleDyadicIndex (depth κ + 1)`. -/
+/-- Uniform strict-PPT PRG distinguisher implementing the `(depth κ + 1)`-hop bijective-node-hash
+VIDPF privacy reduction step (`Out = BitString κ`, `convert = id`, `ν = κ`, unkeyed `hNode`) with
+padded dyadic hop index `ω ← ProbComp.sampleDyadicIndex (depth κ + 1)`. -/
 noncomputable def vidpfWordPRGReduction (generator : List Bool → List Bool)
     (hNode : List Bool → List Bool → List Bool → List Bool) (b : Bool)
     (depth : ℕ → ℕ) (α βFlat : ℕ → List Bool) (D : Distinguisher) : Distinguisher :=
@@ -317,16 +332,16 @@ private theorem length_vidpfCWWordFromOut_le (κ : ℕ) (outB outO : List Bool) 
 
 private theorem length_vidpfLevelPayloadsWord_le
     (hNode : List Bool → List Bool → List Bool → List Bool)
-    (κ : ℕ) (pref βi outB outO : List Bool) :
-    (vidpfLevelPayloadsWord hNode κ pref βi outB outO).length ≤ 2 * κ := by
+    (κ : ℕ) (pref : List Bool) (ctrlB ctrlO : Bool) (βi outB outO : List Bool) :
+    (vidpfLevelPayloadsWord hNode κ pref ctrlB ctrlO βi outB outO).length ≤ 2 * κ := by
   dsimp only [vidpfLevelPayloadsWord, vidpfOutPadWord]
   rw [List.length_append, List.length_zipWith, List.length_zipWith, List.length_zipWith]
   have h1 : min (min βi.length ((outB.drop (2 * κ + 2)).take κ).length)
       ((outO.drop (2 * κ + 2)).take κ).length ≤ κ :=
     le_trans (Nat.min_le_right _ _) (by simp)
-  have h2 : min ((hNode pref ((outB.drop (2 * κ + 2)).take κ)
+  have h2 : min ((hNode (pref ++ [ctrlB]) ((outB.drop (2 * κ + 2)).take κ)
       (vidpfProofPadWord κ outB)).take κ).length
-      ((hNode pref ((outO.drop (2 * κ + 2)).take κ)
+      ((hNode (pref ++ [ctrlO]) ((outO.drop (2 * κ + 2)).take κ)
       (vidpfProofPadWord κ outO)).take κ).length ≤ κ :=
     le_trans (Nat.min_le_left _ _) (by simp)
   omega
@@ -386,7 +401,10 @@ private theorem vidpfGenTailFromWord_polyTime {generator : List Bool → List Bo
       have h3 : cw.length ≤ x.1.1.1 + 2 :=
         length_vidpfCWWordFromOut_le x.1.1.1 (generator st.1.1) (generator st.2.1.1) k
       have h4 := length_vidpfLevelPayloadsWord_le hNode x.1.1.1
-        (x.1.1.2.1.take (x.1.2 + j + 1)) ((x.1.1.2.2.drop ((x.1.2 + j) * x.1.1.1)).take x.1.1.1)
+        (x.1.1.2.1.take (x.1.2 + j + 1))
+        (vidpfTreeStepWordOut x.1.1.1 (generator st.1.1) st.1.2 cw k).2
+        (vidpfTreeStepWordOut x.1.1.1 (generator st.2.1.1) st.2.1.2 cw k).2
+        ((x.1.1.2.2.drop ((x.1.2 + j) * x.1.1.1)).take x.1.1.1)
         (generator (vidpfTreeStepWordOut x.1.1.1 (generator st.1.1) st.1.2 cw k).1)
         (generator (vidpfTreeStepWordOut x.1.1.1 (generator st.2.1.1) st.2.1.2 cw k).1)
       have hb1 : ∀ u : Bool, (encBool u).length = 1 := fun u => by cases u <;> rfl
@@ -531,13 +549,13 @@ private def vidpfFromNext :
       (Fin m → Bool) → (Fin m → BitString κ) → ShiftedTail κ m
   | 0, stB, stO, pref, β₀, _, _ =>
     let outCW := β₀ + prg.outPad stB.seed + prg.outPad stO.seed
-    let proofCW := nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed) +
-      nodeHash pref (prg.outPad stO.seed) (prg.proofPad stO.seed)
+    let proofCW := nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed) +
+      nodeHash (pref ++ [stO.ctrl]) (prg.outPad stO.seed) (prg.proofPad stO.seed)
     (outCW, proofCW, Fin.elim0)
   | _ + 1, stB, stO, pref, β₀, αRest, βRest =>
     let outCW := β₀ + prg.outPad stB.seed + prg.outPad stO.seed
-    let proofCW := nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed) +
-      nodeHash pref (prg.outPad stO.seed) (prg.proofPad stO.seed)
+    let proofCW := nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed) +
+      nodeHash (pref ++ [stO.ctrl]) (prg.outPad stO.seed) (prg.proofPad stO.seed)
     let cw := dpfCWFromOut prg.tree stB.seed (prg.tree stO.seed) (αRest 0)
     let stB' := dpfStep prg.tree stB cw (αRest 0)
     let stO' := dpfStep prg.tree stO cw (αRest 0)
@@ -644,14 +662,14 @@ private noncomputable def vidpfShiftedStepAdv :
       PRG.Adversary (VIDPFOut κ)
   | 0, _, stB, pref, β₀, _, _, D, prgOut =>
     let outCW := β₀ + prg.outPad stB.seed + prgOut.2.1
-    let proofCW := nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed) +
-      nodeHash pref prgOut.2.1 prgOut.2.2
+    let proofCW := nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed) +
+      nodeHash (pref ++ [!stB.ctrl]) prgOut.2.1 prgOut.2.2
     D (outCW, proofCW, Fin.elim0)
   | _ + 1, ω, stB, pref, β₀, αRest, βRest, D, prgOut =>
     Fin.cases
       (let outCW := β₀ + prg.outPad stB.seed + prgOut.2.1
-       let proofCW := nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed) +
-         nodeHash pref prgOut.2.1 prgOut.2.2
+       let proofCW := nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed) +
+         nodeHash (pref ++ [!stB.ctrl]) prgOut.2.1 prgOut.2.2
        let cw := dpfCWFromOut prg.tree stB.seed prgOut.1 (αRest 0)
        let stB' := dpfStep prg.tree stB cw (αRest 0)
        let stO' := dpfStepOut prgOut.1 (!stB.ctrl) cw (αRest 0)
@@ -687,9 +705,9 @@ private theorem eval_vidpfShiftedStepAdv_zero_ideal
       right_inv := fun ⟨_, _, _⟩ => Prod.ext rfl (Prod.ext rfl (Subsingleton.elim _ _)) }
   have h2 : (PMF.uniformOfFintype (BitString κ × BitString κ)).map
       (e0 ∘ fun p => (β₀ + prg.outPad stB.seed + p.1,
-        nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed) +
-          nodeHash pref p.1 p.2)) = PMF.uniformOfFintype (ShiftedTail κ 0) := by
-    rw [← PMF.map_comp, uniform_outCW_proofCW nodeHash hUnif pref]
+        nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed) +
+          nodeHash (pref ++ [!stB.ctrl]) p.1 p.2)) = PMF.uniformOfFintype (ShiftedTail κ 0) := by
+    rw [← PMF.map_comp, uniform_outCW_proofCW nodeHash hUnif (pref ++ [!stB.ctrl])]
     relabel_uniform e0
   rw [← h2, PMF.bind_map]
   rfl
@@ -716,8 +734,8 @@ private theorem eval_vidpfShiftedStepAdv_succ_zero_ideal {m : ℕ}
           let sub := vidpfFromNext prg nodeHash stB' stO' (pref ++ [αRest 0]) (βRest 0)
             (Fin.tail αRest) (Fin.tail βRest)
           D (β₀ + prg.outPad stB.seed + uOP.1,
-            nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed) +
-              nodeHash pref uOP.1 uOP.2,
+            nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed) +
+              nodeHash (pref ++ [!stB.ctrl]) uOP.1 uOP.2,
             Fin.cons ⟨cw, sub.1, sub.2.1⟩ sub.2.2)) =
       (PMF.uniformOfFintype (DPFCW κ × BitString κ)).bind (fun q =>
         (PMF.uniformOfFintype (BitString κ × BitString κ)).bind fun pOP =>
@@ -729,8 +747,9 @@ private theorem eval_vidpfShiftedStepAdv_succ_zero_ideal {m : ℕ}
     obtain ⟨hcw, hnode⟩ := dpfHopEquiv_symm_spec prg.tree stB (αRest 0) q.1 q.2
     simp only [hcw, hnode]
     conv_lhs =>
-      rw [← uniform_outCW_proofCW nodeHash hUnif pref
-        (β₀ + prg.outPad stB.seed) (nodeHash pref (prg.outPad stB.seed) (prg.proofPad stB.seed)),
+      rw [← uniform_outCW_proofCW nodeHash hUnif (pref ++ [!stB.ctrl])
+        (β₀ + prg.outPad stB.seed)
+        (nodeHash (pref ++ [stB.ctrl]) (prg.outPad stB.seed) (prg.proofPad stB.seed)),
         PMF.bind_map]
     rfl
   rw [hstep1, ← PMF.uniformOfFintype_prod]
@@ -1089,12 +1108,13 @@ private theorem vidpfCWWordFromOut_eq {κ : ℕ} (generator : List Bool → List
 private theorem vidpfLevelPayloadsWord_eq {κ : ℕ}
     (hNode : List Bool → List Bool → List Bool → List Bool)
     (hNodeLen : ∀ pref o p, o.length = κ → p.length = κ → (hNode pref o p).length = κ)
-    (pref : List Bool) (βi : BitString κ) (outB outO : BitString (4 * κ + 2)) :
-    vidpfLevelPayloadsWord hNode κ pref (List.ofFn βi) (List.ofFn outB) (List.ofFn outO) =
+    (pref : List Bool) (ctrlB ctrlO : Bool) (βi : BitString κ) (outB outO : BitString (4 * κ + 2)) :
+    vidpfLevelPayloadsWord hNode κ pref ctrlB ctrlO (List.ofFn βi)
+        (List.ofFn outB) (List.ofFn outO) =
       List.ofFn (βi + (vidpfPRGOutEquiv κ outB).2.1 + (vidpfPRGOutEquiv κ outO).2.1) ++
-      List.ofFn (wordVIDPFNodeHash hNode κ pref (vidpfPRGOutEquiv κ outB).2.1
+      List.ofFn (wordVIDPFNodeHash hNode κ (pref ++ [ctrlB]) (vidpfPRGOutEquiv κ outB).2.1
           (vidpfPRGOutEquiv κ outB).2.2 +
-        wordVIDPFNodeHash hNode κ pref (vidpfPRGOutEquiv κ outO).2.1
+        wordVIDPFNodeHash hNode κ (pref ++ [ctrlO]) (vidpfPRGOutEquiv κ outO).2.1
           (vidpfPRGOutEquiv κ outO).2.2) := by
   have ho (u : BitString (4 * κ + 2)) :
       vidpfOutPadWord κ (List.ofFn u) = List.ofFn (vidpfPRGOutEquiv κ u).2.1 :=
@@ -1102,14 +1122,15 @@ private theorem vidpfLevelPayloadsWord_eq {κ : ℕ}
   have hp (u : BitString (4 * κ + 2)) :
       vidpfProofPadWord κ (List.ofFn u) = List.ofFn (vidpfPRGOutEquiv κ u).2.2 :=
     (BitString.ofFn_ofList (by simp [vidpfProofPadWord]; omega)).symm
-  have hh (u : BitString (4 * κ + 2)) :
-      (hNode pref (vidpfOutPadWord κ (List.ofFn u)) (vidpfProofPadWord κ (List.ofFn u))).take κ =
-        List.ofFn (wordVIDPFNodeHash hNode κ pref (vidpfPRGOutEquiv κ u).2.1
+  have hh (c : Bool) (u : BitString (4 * κ + 2)) :
+      (hNode (pref ++ [c]) (vidpfOutPadWord κ (List.ofFn u))
+        (vidpfProofPadWord κ (List.ofFn u))).take κ =
+        List.ofFn (wordVIDPFNodeHash hNode κ (pref ++ [c]) (vidpfPRGOutEquiv κ u).2.1
           (vidpfPRGOutEquiv κ u).2.2) := by
     rw [ho u, hp u, List.take_of_length_le (le_of_eq (hNodeLen _ _ _ (by simp) (by simp)))]
     exact (BitString.ofFn_ofList (hNodeLen _ _ _ (by simp) (by simp))).symm
   dsimp only [vidpfLevelPayloadsWord]
-  rw [hh outB, hh outO, ho outB, ho outO, BitString.ofFn_add, BitString.ofFn_add,
+  rw [hh ctrlB outB, hh ctrlO outO, ho outB, ho outO, BitString.ofFn_add, BitString.ofFn_add,
     BitString.ofFn_add]
 
 private theorem vidpfGenStepWord_foldl_acc (generator : List Bool → List Bool)
@@ -1129,7 +1150,7 @@ private theorem vidpfGenStepWord_foldl_acc (generator : List Bool → List Bool)
     let cw := vidpfCWWordFromOut κ (generator s1.1) (generator s2.1) keep
     let nB := vidpfTreeStepWordOut κ (generator s1.1) s1.2 cw keep
     let nO := vidpfTreeStepWordOut κ (generator s2.1) s2.2 cw keep
-    let pay := vidpfLevelPayloadsWord hNode κ (α.take (start + h + 1))
+    let pay := vidpfLevelPayloadsWord hNode κ (α.take (start + h + 1)) nB.2 nO.2
       ((βFlat.drop ((start + h) * κ)).take κ) (generator nB.1) (generator nO.1)
     have h1 : vidpfGenStepWord generator hNode (κ, α, βFlat) (s1, s2, acc) (start + h) =
         (nB, nO, acc ++ (cw ++ pay)) := by
@@ -1148,8 +1169,8 @@ private theorem vidpfGenTailFromWord_succ (generator : List Bool → List Bool)
     let cw := vidpfCWWordFromOut κ (generator stB.1) (generator stO.1) keep
     let nextB := vidpfTreeStepWordOut κ (generator stB.1) stB.2 cw keep
     let nextO := vidpfTreeStepWordOut κ (generator stO.1) stO.2 cw keep
-    let pay := vidpfLevelPayloadsWord hNode κ (α.take (start + 1)) ((βFlat.drop (start * κ)).take κ)
-      (generator nextB.1) (generator nextO.1)
+    let pay := vidpfLevelPayloadsWord hNode κ (α.take (start + 1)) nextB.2 nextO.2
+      ((βFlat.drop (start * κ)).take κ) (generator nextB.1) (generator nextO.1)
     vidpfGenTailFromWord generator hNode κ stB stO α βFlat start =
       cw ++ pay ++ vidpfGenTailFromWord generator hNode κ nextB nextO α βFlat (start + 1) := by
   intro keep cw nextB nextO pay
@@ -1350,7 +1371,7 @@ private theorem vidpfGenTailFromWord_eq_shifted
     (hα : α.length = start + m + 1) (hβ : βFlat.length = (start + m + 1) * κ) :
     let outB := generator (List.ofFn stB.seed)
     let outO := generator (List.ofFn stO.seed)
-    let p0 := vidpfLevelPayloadsWord hNode κ (α.take (start + 1))
+    let p0 := vidpfLevelPayloadsWord hNode κ (α.take (start + 1)) stB.ctrl stO.ctrl
       ((βFlat.drop (start * κ)).take κ) outB outO
     let sh := vidpfFromNext (wordVIDPFPRG generator κ) (wordVIDPFNodeHash hNode κ)
       stB stO (α.take (start + 1)) (BitString.ofList κ ((βFlat.drop (start * κ)).take κ))
@@ -1366,10 +1387,10 @@ private theorem vidpfGenTailFromWord_eq_shifted
     have hsh12 : sh.1 = BitString.ofList κ ((βFlat.drop (start * κ)).take κ) +
           (wordVIDPFPRG generator κ).outPad stB.seed +
           (wordVIDPFPRG generator κ).outPad stO.seed ∧
-        sh.2.1 = wordVIDPFNodeHash hNode κ (α.take (start + 1))
+        sh.2.1 = wordVIDPFNodeHash hNode κ (α.take (start + 1) ++ [stB.ctrl])
           ((wordVIDPFPRG generator κ).outPad stB.seed)
           ((wordVIDPFPRG generator κ).proofPad stB.seed) +
-          wordVIDPFNodeHash hNode κ (α.take (start + 1))
+          wordVIDPFNodeHash hNode κ (α.take (start + 1) ++ [stO.ctrl])
             ((wordVIDPFPRG generator κ).outPad stO.seed)
             ((wordVIDPFPRG generator κ).proofPad stO.seed) := by
       cases m <;> exact ⟨rfl, rfl⟩
@@ -1400,13 +1421,13 @@ private theorem eval_shifted_bind_eq_succ_zero {m : ℕ}
     (hα : α.length = start + (m + 1) + 1) (hβ : βFlat.length = (start + (m + 1) + 1) * κ)
     (f : List Bool → PMF Bool) (pref : List Bool) :
     let outB := generator (List.ofFn stB.seed)
-    let payloads := vidpfLevelPayloadsWord hNode κ (α.take (start + 1))
+    let payloads := vidpfLevelPayloadsWord hNode κ (α.take (start + 1)) stB.ctrl (!stB.ctrl)
       ((βFlat.drop (start * κ)).take κ) outB (List.ofFn prgOut)
     let keep := α.getD (start + 1) false
     let cw := vidpfCWWordFromOut κ outB (List.ofFn prgOut) keep
     let nextB := vidpfTreeStepWordOut κ outB stB.ctrl cw keep
     let nextO := vidpfTreeStepWordOut κ (List.ofFn prgOut) (!stB.ctrl) cw keep
-    let pNext := vidpfLevelPayloadsWord hNode κ (α.take (start + 2))
+    let pNext := vidpfLevelPayloadsWord hNode κ (α.take (start + 2)) nextB.2 nextO.2
       ((βFlat.drop ((start + 1) * κ)).take κ) (generator nextB.1) (generator nextO.1)
     f (pref ++ payloads ++ cw ++ pNext ++
         vidpfGenTailFromWord generator hNode κ nextB nextO α βFlat (start + 2)) =
@@ -1450,14 +1471,14 @@ private theorem eval_shifted_bind_eq (prgOut : BitString (4 * κ + 2)) :
           (α.drop (start + 1)) shPrefix ω'.val
         let outB := generator curB.1
         let k := start + ω'.val
-        let payloads := vidpfLevelPayloadsWord hNode κ (α.take (k + 1))
+        let payloads := vidpfLevelPayloadsWord hNode κ (α.take (k + 1)) curB.2 (!curB.2)
           ((βFlat.drop (k * κ)).take κ) outB (List.ofFn prgOut)
         if ω'.val < m then
           let keep := α.getD (k + 1) false
           let cw := vidpfCWWordFromOut κ outB (List.ofFn prgOut) keep
           let nextB := vidpfTreeStepWordOut κ outB curB.2 cw keep
           let nextO := vidpfTreeStepWordOut κ (List.ofFn prgOut) (!curB.2) cw keep
-          let pNext := vidpfLevelPayloadsWord hNode κ (α.take (k + 2))
+          let pNext := vidpfLevelPayloadsWord hNode κ (α.take (k + 2)) nextB.2 nextO.2
             ((βFlat.drop ((k + 1) * κ)).take κ) (generator nextB.1) (generator nextO.1)
           f (pref ++ shPrefix ++ payloads ++ cw ++ pNext ++
             vidpfGenTailFromWord generator hNode κ nextB nextO α βFlat (k + 2))
@@ -1646,12 +1667,16 @@ private theorem eval_vidpfWordPRGReduction_on_map {γ : Type} {m : ℕ} (μ : PM
 
 end WordBridge
 
-/-- **Concrete signed Mastic VIDPF privacy gap identity:** the distinguishing gap of `D` between
-party `b`'s real VIDPF key (`vidpfKeyWord`) and a uniform bitstring of length
-`κ + depth κ * (3 * κ + 2)` equals `dyadicSize (depth κ + 1)` times the PRG distinguishing gap of
-`vidpfWordPRGReduction` between `generatorEnsemble generator κ` and
-`BitString.uniformList (4 * κ + 2)`. -/
-theorem vidpf_word_gap (generator : List Bool → List Bool)
+/-- **Restricted step of Mastic VIDPF single-server privacy (signed hybrid gap identity):** falls
+short of full Mastic VIDPF privacy (open under `#18410`) because `hNodeUnif` forces
+`p ↦ wordVIDPFNodeHash hNode κ pref o p` to be a per-`(pref, o)` bijection on `BitString κ`
+(excluding standard hashes, XOFs, fixed random-oracle realizations, and Davies-Meyer), uses an
+unkeyed `hNode` with `ν = κ`, `Out = BitString κ`, and `convert = id`, and does not jointly
+instantiate with `VIDPFSecurity`'s keyed `CollisionResistant` reduction or `masticVDAF`. Under
+these restrictions, the signed distinguishing gap of `D` between `vidpfKeyWord` and a uniform
+`(κ + depth κ * (3 * κ + 2))`-bit string equals `dyadicSize (depth κ + 1)` times the PRG
+distinguishing gap of `vidpfWordPRGReduction`. -/
+theorem vidpf_word_gap_of_bijectiveNodeHash (generator : List Bool → List Bool)
     (hlen : ∀ w, (generator w).length = 4 * w.length + 2)
     (hNode : List Bool → List Bool → List Bool → List Bool)
     (hNodeLen : ∀ κ pref o p, o.length = κ → p.length = κ → (hNode pref o p).length = κ)
@@ -1725,10 +1750,15 @@ theorem vidpf_word_gap (generator : List Bool → List Bool)
     push_cast
     ring
 
-/-- **Concrete unsigned Mastic VIDPF privacy identity:** the distinguishing advantage of `D`
-between party `b`'s real VIDPF key and a uniform `(κ + depth κ * (3 * κ + 2))`-bit word equals
-`dyadicSize (depth κ + 1)` times the PRG distinguishing advantage of `vidpfWordPRGReduction`. -/
-theorem vidpf_word_advantage_eq (generator : List Bool → List Bool)
+/-- **Restricted step of Mastic VIDPF single-server privacy (unsigned hybrid advantage identity):**
+falls short of full Mastic VIDPF privacy (open under `#18410`) because `hNodeUnif` forces a
+per-`(pref, o)` bijection on `BitString κ` (excluding standard hashes, XOFs, and fixed random
+oracles), uses an unkeyed `hNode` with `ν = κ`, `Out = BitString κ`, and `convert = id`, and does
+not jointly instantiate with `VIDPFSecurity`'s keyed `CollisionResistant` reduction or
+`masticVDAF`. Under these restrictions, the distinguishing advantage of `D` between `vidpfKeyWord`
+and a uniform `(κ + depth κ * (3 * κ + 2))`-bit word equals `dyadicSize (depth κ + 1)` times the
+PRG distinguishing advantage of `vidpfWordPRGReduction`. -/
+theorem vidpf_word_advantage_eq_of_bijectiveNodeHash (generator : List Bool → List Bool)
     (hlen : ∀ w, (generator w).length = 4 * w.length + 2)
     (hNode : List Bool → List Bool → List Bool → List Bool)
     (hNodeLen : ∀ κ pref o p, o.length = κ → p.length = κ → (hNode pref o p).length = κ)
@@ -1747,15 +1777,21 @@ theorem vidpf_word_advantage_eq (generator : List Bool → List Bool)
           (distinguishingGame (BitString.uniformList (4 * κ + 2))
             (vidpfWordPRGReduction generator hNode b depth α βFlat D κ)) :=
   Game.advantage_eq_mul_of_sub_eq
-    (vidpf_word_gap generator hlen hNode hNodeLen hNodeUnif b depth α βFlat D κ hα hβ)
+    (vidpf_word_gap_of_bijectiveNodeHash generator hlen hNode hNodeLen hNodeUnif b depth α βFlat D κ
+      hα hβ)
 
-/-- **Asymptotic Mastic VIDPF Single-Server Privacy (from standard `PseudorandomGenerator`):**
-given any uniform `PseudorandomGenerator generator (fun κ => 4 * κ + 2)`, a polynomial-time
-length-preserving node hash `hNode` whose `proofPad` slice preserves uniformity over `BitString κ`,
-and deterministic polynomial-time `(depth, α, βFlat)`, party `b`'s encoded Mastic VIDPF key
-(`vidpfKeyWord`) is computationally indistinguishable from a uniform bit string of length
-`κ + depth κ * (3 * κ + 2)`. -/
-theorem vidpf_word_indistinguishable_of_prg {generator : List Bool → List Bool}
+/-- **Restricted step of Mastic VIDPF single-server privacy (bijective-node-hash PRG reduction):**
+falls short of full Mastic VIDPF privacy (open under `#18410`) because `hNodeUnif` requires
+`p ↦ wordVIDPFNodeHash hNode κ pref o p` to preserve uniformity on the finite type `BitString κ`,
+which holds iff it is a per-`(pref, o)` bijection (excluding standard hashes, XOFs, fixed
+random-oracle realizations, and Davies-Meyer); moreover `hNode` is unkeyed and fixes `ν = κ`
+(ruling out `ν = 2κ` CRHF digests), `Out = BitString κ`, and `convert = id`, so it does not jointly
+instantiate with `VIDPFSecurity`'s keyed `CollisionResistant` reduction or with `masticVDAF`.
+Given a uniform `PseudorandomGenerator generator (fun κ => 4 * κ + 2)`, a polynomial-time
+length-preserving node hash satisfying `hNodeUnif`, and deterministic polynomial-time
+`(depth, α, βFlat)`, party `b`'s encoded key (`vidpfKeyWord`) is computationally indistinguishable
+from a uniform `(κ + depth κ * (3 * κ + 2))`-bit string. -/
+theorem vidpf_word_indistinguishable_of_prg_of_bijectiveNodeHash {generator : List Bool → List Bool}
     (hprg : PseudorandomGenerator generator (fun κ => 4 * κ + 2))
     {hNode : List Bool → List Bool → List Bool → List Bool} (b : Bool)
     {depth : ℕ → ℕ} {α βFlat : ℕ → List Bool}
@@ -1778,11 +1814,11 @@ theorem vidpf_word_indistinguishable_of_prg {generator : List Bool → List Bool
     (vidpfWordPRGReduction generator hNode b depth α βFlat D)
     (isPPT_vidpfWordPRGReduction b hprg.polyTime hHNode hdepth hα hβFlat hD)
   negligible using fun κ =>
-    (vidpf_word_advantage_eq generator hprg.length_eq hNode hNodeLen hNodeUnif b depth α βFlat D
-      κ (hα_len κ) (hβ_len κ)).le
+    (vidpf_word_advantage_eq_of_bijectiveNodeHash generator hprg.length_eq hNode hNodeLen hNodeUnif
+      b depth α βFlat D κ (hα_len κ) (hβ_len κ)).le
 
--- Concrete non-vacuity check: XOR-masked `hNode` satisfies `hHNode`, `hNodeLen`, and `hNodeUnif`,
--- discharging every non-hardness premise of `vidpf_word_indistinguishable_of_prg`.
+-- Positive witness for the renamed bijective-node-hash step only: XOR-masked `hNode` discharges
+-- `hHNode`, `hNodeLen`, and `hNodeUnif`, though it is not collision-resistant (see below).
 private example {generator : List Bool → List Bool}
     (hprg : PseudorandomGenerator generator (fun κ => 4 * κ + 2)) (b : Bool) :
     let hNode : List Bool → List Bool → List Bool → List Bool := fun _ o p => List.zipWith xor o p
@@ -1791,7 +1827,7 @@ private example {generator : List Bool → List Bool}
         (fun _ => [true, false]) (fun κ => List.replicate (2 * κ) false) κ))
       (fun κ => BitString.uniformList (κ + 2 * (3 * κ + 2))) := by
   intro hNode
-  refine vidpf_word_indistinguishable_of_prg hprg b (depth := fun _ => 2)
+  refine vidpf_word_indistinguishable_of_prg_of_bijectiveNodeHash hprg b (depth := fun _ => 2)
     (by realize_ppt [hNode])
     (fun κ _ o p ho hp => by simp [hNode, ho, hp])
     (fun κ pref o => by
@@ -1803,5 +1839,36 @@ private example {generator : List Bool → List Bool}
       rw [hfn]; relabel_uniform (Equiv.addLeft o))
     (by realize_ppt) (by realize_ppt) (by realize_ppt)
     (fun _ => rfl) (fun _ => List.length_replicate)
+
+-- Negative witness for `hNodeUnif` and the XOR-masked witness:
+-- (1) a non-bijective hash (`fun _ _ _ => List.replicate 1 false`) fails `hNodeUnif` at `κ = 1`;
+-- (2) the bijective XOR-masked hash `fun _ o p => List.zipWith xor o p` admits an explicit
+--     collision on distinct 1-bit `(o, p)` pairs (`([false], [false]) ≠ ([true], [true])`).
+private example :
+    let hConst : List Bool → List Bool → List Bool → List Bool :=
+      fun _ _ _ => List.replicate 1 false
+    let hXor : List Bool → List Bool → List Bool → List Bool := fun _ o p => List.zipWith xor o p
+    (¬ ∀ pref (o : BitString 1),
+      (PMF.uniformOfFintype (BitString 1)).map (wordVIDPFNodeHash hConst 1 pref o) =
+        PMF.uniformOfFintype (BitString 1)) ∧
+    (([false], [false]) ≠ ([true], [true]) ∧
+      hXor [] [false] [false] = hXor [] [true] [true]) := by
+  intro hConst hXor
+  refine ⟨fun h => ?_, by decide⟩
+  have hAt := congrArg (fun μ : PMF (BitString 1) => μ (fun _ => true)) (h [] (fun _ => false))
+  have hzero :
+      ((PMF.uniformOfFintype (BitString 1)).map (wordVIDPFNodeHash hConst 1 [] (fun _ => false)))
+        (fun _ => true) = 0 := by
+    rw [PMF.map_apply]
+    refine tsum_eq_zero_iff.mpr fun p => ?_
+    have hne : (fun _ : Fin 1 => true) ≠ wordVIDPFNodeHash hConst 1 [] (fun _ => false) p := by
+      intro heq
+      have h0 := congrArg (fun f : BitString 1 => f 0) heq
+      simp [wordVIDPFNodeHash, hConst, BitString.ofList] at h0
+    simp [hne]
+  rw [hzero, PMF.uniformOfFintype_apply] at hAt
+  simp only [Fintype.card_pi, Fintype.card_bool, Finset.prod_const, Finset.card_univ,
+    Fintype.card_fin, pow_one, Nat.cast_ofNat] at hAt
+  exact ENNReal.inv_ne_zero.mpr (by norm_num) hAt.symm
 
 end Cslib.Crypto.Protocols.DAP

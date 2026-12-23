@@ -16,10 +16,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Primitives
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 
 /-!
 # Polynomial-time CNF construction
@@ -85,9 +83,9 @@ variable {V W : Type} {encV : V ↪ List Bool} {encW : W ↪ List Bool}
 /-- Negating a literal changes only its polarity. -/
 @[fun_prop]
 theorem Literal.computableInPolyTime_negate (enc : V ↪ List Bool) :
-    ComputableInPolyTime Std.Sat.Literal.negate
+    ComputableInPolyTime Std.Internal.Sat.Literal.negate
       (encProd enc encBool) (encProd enc encBool) := by
-  fun_prop [Std.Sat.Literal.negate]
+  fun_prop [Std.Internal.Sat.Literal.negate]
 
 /-- Change each literal of a clause into its opposite sign. -/
 @[fun_prop]

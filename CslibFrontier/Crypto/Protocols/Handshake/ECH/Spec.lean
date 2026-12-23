@@ -55,6 +55,7 @@ over `List Cslib.Crypto.Byte`, stacking directly on `Cslib.Crypto.Protocols.HPKE
 
 * `Cslib.Crypto.Protocols.Handshake.ECH.echVersion`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echOuterExtensionsType`,
+  `Cslib.Crypto.Protocols.Handshake.ECH.echExportOnlyAeadId`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echInfoPrefix`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echAcceptConfLabel`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echHrrAcceptConfLabel`: RFC 9849 constants and labels.
@@ -78,9 +79,11 @@ over `List Cslib.Crypto.Byte`, stacking directly on `Cslib.Crypto.Protocols.HPKE
   `Cslib.Crypto.Protocols.Handshake.ECH.encodeEncodedClientHelloInner`,
   `Cslib.Crypto.Protocols.Handshake.ECH.reconstructClientHelloInner`,
   `Cslib.Crypto.Protocols.Handshake.ECH.clientHelloOuterAAD`,
+  `Cslib.Crypto.Protocols.Handshake.ECH.echConfigSuiteValid`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echSealClientHello`,
-  `Cslib.Crypto.Protocols.Handshake.ECH.echOpenClientHello`: RFC 9849 Sections 5–7 ClientHello
-  encoding, padding, compression, AAD authentication, and HPKE sealing/opening.
+  `Cslib.Crypto.Protocols.Handshake.ECH.echOpenClientHello`: RFC 9849 Sections 4–7 ClientHello
+  encoding, padding, compression, AAD authentication, configuration/suite validation, and HPKE
+  sealing/opening.
 * `Cslib.Crypto.Protocols.Handshake.ECH.hkdfLabel`,
   `Cslib.Crypto.Protocols.Handshake.ECH.hkdfExpandLabel`,
   `Cslib.Crypto.Protocols.Handshake.ECH.zeroServerRandomTail`,
@@ -126,7 +129,7 @@ over `List Cslib.Crypto.Byte`, stacking directly on `Cslib.Crypto.Protocols.HPKE
 * E. Rescorla, *The Transport Layer Security (TLS) Protocol Version 1.3*, IETF RFC 8446, August
   2018, Sections 4.1.2, 4.2, 4.4.1, and 7.1 (locator not verified).
 * R. Barnes, K. Bhargavan, B. Lipp, and C. Wood, *Hybrid Public Key Encryption*, IETF RFC 9180,
-  February 2022, Sections 4–6 (locator not verified).
+  February 2022, Sections 4–6 and 7.3 (locator not verified).
 * [H. Krawczyk and P. Eronen, *HMAC-based Extract-and-Expand Key Derivation Function (HKDF)*,
   RFC 5869, May 2010][RFC5869], Sections 2.2--2.3.
 -/
@@ -148,6 +151,10 @@ open Cslib.Crypto.Protocols.OPRF.RFC9497
 
 /-- RFC 9849 Sections 5.1 and 11.1 `ech_outer_extensions` extension type (`0xfd00`). -/
 @[expose] def echOuterExtensionsType : ℕ := 0xfd00
+
+/-- Export-only HPKE AEAD identifier (`0xffff`, defined in RFC 9180 Section 7.3), excluded from
+RFC 9849 Section 4 `HpkeSymmetricCipherSuite` selection for encrypting `ClientHelloInner`. -/
+@[expose] def echExportOnlyAeadId : ℕ := 0xffff
 
 /-- RFC 9849 Sections 6.1 and 7.1 HPKE `info` domain-separation prefix `"tls ech" || 0x00`. -/
 @[expose] def echInfoPrefix : List Byte :=
@@ -1008,38 +1015,66 @@ theorem clientHelloOuterAAD_replace_payload {outer : TLSClientHelloBody}
   simp only [clientHelloOuterAAD, Option.bind_eq_bind, hf, hf', Option.bind_some, hp,
     parseECHClientHello_encode hnewData, hcl, hsame]
 
-/-- **RFC 9849 Sections 6.1 and 6.1.1 client ECH encryption:** encapsulates
+/-- RFC 9849 Sections 4, 6.1, and 7.1 configuration and cipher-suite consistency check for a
+selected `(dhkem, suite, cfg, cs)`: verifies `cfg.version = echVersion`, `kem_id` agreement across
+`cfg`, `dhkem`, and `suite`, membership of `cs` in `cfg.contents.keyConfig.cipherSuites`, agreement
+`cs = ⟨suite.kdfId, suite.aeadId⟩`, and rejection of export-only AEAD (`0xffff`). -/
+@[expose] def echConfigSuiteValid {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
+    (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (cfg : ECHConfig)
+    (cs : HpkeSymmetricCipherSuite) : Bool :=
+  (cfg.version == echVersion) &&
+  (cfg.contents.keyConfig.kemId == dhkem.kemId) &&
+  (suite.kemId == dhkem.kemId) &&
+  (cfg.contents.keyConfig.cipherSuites.any fun s => s.kdfId == cs.kdfId && s.aeadId == cs.aeadId) &&
+  (cs.kdfId == suite.kdfId) &&
+  (cs.aeadId == suite.aeadId) &&
+  (cs.aeadId != echExportOnlyAeadId)
+
+/-- **RFC 9849 Sections 4, 4.2, 6.1, and 6.1.1 single-config client ECH encryption:** validates
+`echConfigSuiteValid dhkem suite cfg chosenSuite`, rejects any `ECHConfigExtension` with the
+mandatory bit set (`ECHConfigExtension.isMandatory`, RFC 9849 Section 4.2), encapsulates
 `EncodedClientHelloInner` using HPKE Base mode (`setupBaseS` + `ctx.seal`) under
-`info = "tls ech\0" || ECHConfig` and `aad = ClientHelloOuterAAD`, returning the completed
-`ClientHelloOuter` carrying `(enc, ct)`. -/
+`info = "tls ech\0" || ECHConfig` and `aad = ClientHelloOuterAAD`, and returns the completed
+`ClientHelloOuter` carrying `(enc, ct)`.
+
+Scope note: duplicate `ECHConfigExtension` types (RFC 9849 Section 4.2), `public_name` DNS syntax,
+and the inner `0xfe0d` marker in `inner.extensions` are not checked by this function. -/
 @[expose] def echSealClientHello {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (cfg : ECHConfig) (chosenSuite : HpkeSymmetricCipherSuite)
     (outerTemplate inner : TLSClientHelloBody) (padLen aeadOverhead : ℕ) (skE : (ZMod q)ˣ) :
     Option TLSClientHelloBody := do
-  let info ← echHpkeInfo cfg
-  let encodedInner ← encodeEncodedClientHelloInner inner padLen
-  let (enc, ctx) ← setupBaseS dhkem suite cfg.contents.keyConfig.publicKey info skE
-  let placeholderLen := encodedInner.length + aeadOverhead
-  if placeholderLen = 0 then none
+  if !echConfigSuiteValid dhkem suite cfg chosenSuite ||
+      cfg.contents.extensions.any ECHConfigExtension.isMandatory then none
   else
-    let zeroPayload := List.replicate placeholderLen (0x00 : Byte)
-    let echPlaceholderData ←
-      encodeECHClientHello (.outer chosenSuite cfg.contents.keyConfig.configId enc zeroPayload)
-    let outerWithZero : TLSClientHelloBody :=
-      { outerTemplate with
-        extensions := outerTemplate.extensions ++ [⟨echVersion, echPlaceholderData⟩] }
-    let aad ← clientHelloOuterAAD outerWithZero
-    let (ct, _) ← ctx.seal suite aad encodedInner
-    if ct.length != placeholderLen then none
+    let info ← echHpkeInfo cfg
+    let encodedInner ← encodeEncodedClientHelloInner inner padLen
+    let (enc, ctx) ← setupBaseS dhkem suite cfg.contents.keyConfig.publicKey info skE
+    let placeholderLen := encodedInner.length + aeadOverhead
+    if placeholderLen = 0 then none
     else
-      let finalExts ← replaceOuterECHPayload outerWithZero.extensions ct
-      return { outerWithZero with extensions := finalExts }
+      let zeroPayload := List.replicate placeholderLen (0x00 : Byte)
+      let echPlaceholderData ←
+        encodeECHClientHello (.outer chosenSuite cfg.contents.keyConfig.configId enc zeroPayload)
+      let outerWithZero : TLSClientHelloBody :=
+        { outerTemplate with
+          extensions := outerTemplate.extensions ++ [⟨echVersion, echPlaceholderData⟩] }
+      let aad ← clientHelloOuterAAD outerWithZero
+      let (ct, _) ← ctx.seal suite aad encodedInner
+      if ct.length != placeholderLen then none
+      else
+        let finalExts ← replaceOuterECHPayload outerWithZero.extensions ct
+        return { outerWithZero with extensions := finalExts }
 
-/-- **RFC 9849 Section 7.1 client-facing server ECH decryption:** parses the outer
-`encrypted_client_hello` extension from `ClientHelloOuter`, computes `ClientHelloOuterAAD`, opens
-the ciphertext using HPKE Base mode (`openBase`) with `"tls ech\0" || ECHConfig`, and reconstructs
-`ClientHelloInner`. -/
+/-- **RFC 9849 Sections 4 and 7.1 single-config client-facing server ECH decryption:** parses the
+outer `encrypted_client_hello` extension from `ClientHelloOuter`, validates
+`echConfigSuiteValid dhkem suite cfg cs` and `cid = cfg.contents.keyConfig.configId`, computes
+`ClientHelloOuterAAD`, opens the ciphertext using HPKE Base mode (`openBase`) with
+`"tls ech\0" || ECHConfig`, and reconstructs `ClientHelloInner`.
+
+Scope note: duplicate `ECHConfigExtension` types, `public_name` DNS syntax,
+`cfg.contents.keyConfig.publicKey == dhkem.pkOfSk skR`, and the inner `0xfe0d` marker are not
+checked by this function. -/
 @[expose] def echOpenClientHello {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (cfg : ECHConfig) (skR : (ZMod q)ˣ) (outer : TLSClientHelloBody) :
@@ -1047,10 +1082,13 @@ the ciphertext using HPKE Base mode (`openBase`) with `"tls ech\0" || ECHConfig`
   let info ← echHpkeInfo cfg
   let echExt ← outer.extensions.find? (fun e => decide (e.extType = echVersion))
   match parseECHClientHello echExt.data with
-  | some (.outer _ _ enc ct) =>
-      let aad ← clientHelloOuterAAD outer
-      let encodedInner ← openBase dhkem suite enc skR info aad ct
-      reconstructClientHelloInner outer encodedInner
+  | some (.outer cs cid enc ct) =>
+      if !echConfigSuiteValid dhkem suite cfg cs ||
+          cid != cfg.contents.keyConfig.configId then none
+      else
+        let aad ← clientHelloOuterAAD outer
+        let encodedInner ← openBase dhkem suite enc skR info aad ct
+        reconstructClientHelloInner outer encodedInner
   | _ => none
 
 private theorem find_append_ech {exts : List TLSExtension}
@@ -1080,10 +1118,11 @@ theorem echOpen_echSeal_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (
     (hseal : echSealClientHello dhkem suite cfg chosenSuite outerTemplate inner padLen
       aeadOverhead skE = some outer) :
     echOpenClientHello dhkem suite cfg skR outer = some inner := by
-  simp only [echSealClientHello, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.ite_none_left_eq_some, Option.some.injEq, bne_iff_ne, ne_eq, not_not] at hseal
-  obtain ⟨info, hinfo, encodedInner, hencInner, ⟨enc, ctx⟩, hsetup, _, echPlData, hechPl, aad,
-    haad, ⟨ct, ctx'⟩, hctxSeal, hctLen, finalExts, hrep, rfl⟩ := hseal
+  simp only [echSealClientHello, Option.ite_none_left_eq_some, Bool.or_eq_true, Bool.not_eq_true',
+    not_or, Bool.not_eq_false, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq, bne_iff_ne, ne_eq, not_not] at hseal
+  obtain ⟨⟨hvalid, _⟩, info, hinfo, encodedInner, hencInner, ⟨enc, ctx⟩, hsetup, _, echPlData,
+    hechPl, aad, haad, ⟨ct, ctx'⟩, hctxSeal, hctLen, finalExts, hrep, rfl⟩ := hseal
   obtain ⟨enc', ct', hsealBase, hopenBase⟩ :=
     hpke_openBase_sealBase dhkem suite hg hAead hnN skR skE info aad encodedInner
   simp only [sealBase, Option.bind_eq_bind, Option.pure_def, ← hpk, hsetup, hctxSeal,
@@ -1100,7 +1139,8 @@ theorem echOpen_echSeal_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (
       Option.bind_some, parseECHClientHello_encode hechPl, parseECHClientHello_encode hnewD,
       hctLen, List.length_replicate, hsame]
   simp only [echOpenClientHello, Option.bind_eq_bind, hinfo, Option.bind_some, hfFinal,
-    parseECHClientHello_encode hnewD, haadEq, hopenBase]
+    parseECHClientHello_encode hnewD, hvalid, Bool.not_true, bne_self_eq_false, Bool.or_self,
+    Bool.false_eq_true, ↓reduceIte, haadEq, hopenBase]
   exact reconstructClientHelloInner_encode hsid hnoComp hencInner
 
 /-! ### 7. `accept_confirmation` and `hrr_accept_confirmation` (RFC 9849 §6.1.4, §7.2) -/
@@ -1136,10 +1176,10 @@ theorem echAcceptConfLabel_ne_hrrLabel : echAcceptConfLabel ≠ echHrrAcceptConf
   decide
 
 /-- RFC 8446 Section 7.1 `HKDF-Expand-Label(Secret, Label, Context, Length)` parameterized by an
-abstract byte-level `expand` function. -/
-@[expose] def hkdfExpandLabel (expand : List Byte → List Byte → ℕ → List Byte)
+abstract byte-level `expand` function returning `Option (List Byte)`. -/
+@[expose] def hkdfExpandLabel (expand : List Byte → List Byte → ℕ → Option (List Byte))
     (secret label context : List Byte) (length : ℕ) : Option (List Byte) :=
-  (hkdfLabel label context length).map fun info => expand secret info length
+  (hkdfLabel label context length).bind fun info => expand secret info length
 
 /-- Zero the last 8 bytes of a 32-byte `ServerHello.random` (RFC 9849 Section 7.2), returning
 `none` when `serverRandom.length ≠ 32`. -/
@@ -1190,7 +1230,7 @@ theorem drop_overwriteServerRandomTail {r conf out : List Byte}
 @[expose] def computeAcceptConfirmation
     (hash : List Byte → List Byte)
     (extract : List Byte → List Byte → List Byte)
-    (expand : List Byte → List Byte → ℕ → List Byte)
+    (expand : List Byte → List Byte → ℕ → Option (List Byte))
     (hashLen : ℕ) (innerRandom innerCHBody zeroedSHBody : List Byte) : Option (List Byte) := do
   let framedCH ← frameHandshakeMessage .clientHello innerCHBody
   let framedSH ← frameHandshakeMessage .serverHello zeroedSHBody
@@ -1203,7 +1243,7 @@ theorem drop_overwriteServerRandomTail {r conf out : List Byte}
 `transcript_hrr_ech_conf, 8)`. -/
 @[expose] def computeHrrAcceptConfirmation
     (extract : List Byte → List Byte → List Byte)
-    (expand : List Byte → List Byte → ℕ → List Byte)
+    (expand : List Byte → List Byte → ℕ → Option (List Byte))
     (hashLen : ℕ) (innerRandom transcriptHrrConf : List Byte) : Option (List Byte) :=
   let prk := extract (List.replicate hashLen 0x00) innerRandom
   hkdfExpandLabel expand prk echHrrAcceptConfLabel transcriptHrrConf 8
@@ -1226,15 +1266,15 @@ executable directly in the Lean kernel. -/
 `expand` respects requested lengths. -/
 theorem computeAcceptConfirmation_length
     {hash : List Byte → List Byte} {extract : List Byte → List Byte → List Byte}
-    {expand : List Byte → List Byte → ℕ → List Byte}
-    (hexpLen : ∀ prk info L, (expand prk info L).length = L)
+    {expand : List Byte → List Byte → ℕ → Option (List Byte)}
+    (hexpLen : ∀ prk info L out, expand prk info L = some out → out.length = L)
     {hashLen : ℕ} {innerRandom innerCHBody zeroedSHBody conf : List Byte}
     (h : computeAcceptConfirmation hash extract expand hashLen innerRandom innerCHBody
       zeroedSHBody = some conf) : conf.length = 8 := by
   simp only [computeAcceptConfirmation, hkdfExpandLabel, Option.bind_eq_bind,
-    Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := h
-  exact hexpLen _ _ 8
+    Option.bind_eq_some_iff] at h
+  obtain ⟨_, _, _, _, _, _, hconf⟩ := h
+  exact hexpLen _ _ 8 _ hconf
 
 /-- **RFC 9849 Section 6.1.4 client verification of `accept_confirmation`:** given `innerRandom`,
 `innerCHBody`, a function `withRandom` inserting `ServerHello.random` into the serialized
@@ -1243,7 +1283,7 @@ theorem computeAcceptConfirmation_length
 @[expose] def verifyAcceptConfirmation
     (hash : List Byte → List Byte)
     (extract : List Byte → List Byte → List Byte)
-    (expand : List Byte → List Byte → ℕ → List Byte)
+    (expand : List Byte → List Byte → ℕ → Option (List Byte))
     (hashLen : ℕ) (innerRandom innerCHBody : List Byte)
     (withRandom : List Byte → List Byte) (receivedRandom : List Byte) : Bool :=
   match zeroServerRandomTail receivedRandom with
@@ -1259,7 +1299,7 @@ backend server computes `conf` over the zeroed-tail `ServerHello` and overwrites
 of `serverRandom` with `conf`, `verifyAcceptConfirmation` returns `true`. -/
 theorem verifyAcceptConfirmation_honest
     {hash : List Byte → List Byte} {extract : List Byte → List Byte → List Byte}
-    {expand : List Byte → List Byte → ℕ → List Byte}
+    {expand : List Byte → List Byte → ℕ → Option (List Byte)}
     {hashLen : ℕ} {innerRandom innerCHBody : List Byte}
     {withRandom : List Byte → List Byte} {serverRandom zRand conf finalRandom : List Byte}
     (hz : zeroServerRandomTail serverRandom = some zRand)

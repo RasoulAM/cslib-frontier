@@ -1,0 +1,209 @@
+/-
+Copyright (c) 2026 Brandon Weeks. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Brandon Weeks
+-/
+
+module
+-- upstream: local-only (result registry collection)
+import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.TemporalNetworks.Dispatchability
+import CslibFrontier.Algorithms.TemporalNetworks.MinimalDispatchability
+import CslibFrontier.Algorithms.TemporalNetworks.MinimalNetwork
+import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
+
+/-! # Simple temporal networks: consistency, the minimal network and dispatchability -/
+
+register_result "dechter-meiri-pearl-stp-consistency" where
+  title := "A simple temporal network is consistent iff path consistency closes its matrix \
+    (after Dechter, Meiri and Pearl 1991)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := DechterMeiriPearl1991,
+      theorem := "Theorem 3.1, with the Floyd-Warshall consistency test",
+      locator := "Section 3: Theorem 3.1, p. 69; the test in the paragraph before Fig. 4, p. 72; \
+        Section 5: Theorem 5.2, p. 77" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.exists_isFeasiblePotential_iff_close_eq_inr
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.exists_isWalk_walkWeight_neg_of_close_eq_inl,
+    Cslib.Algorithms.TemporalNetworks.isFeasiblePotential_schedule
+  ]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet source check by an agent, not a human review: \
+    frontier-stn-delta-18139 (SamuelSchlesinger's account), 2026-12-19, at commit \
+    46cb51bb287c596db499799a407128f1d31f2e50, recorded on #18139 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18139#issuecomment-7862749580). It \
+    read Theorem 3.1 and Corollary 3.2 (p. 69), the consistency test and Fig. 4 (p. 72) and \
+    Theorem 5.2 (p. 77), and did not build the code. An earlier check by a non-author agent of \
+    the authoring fleet, Claude (Fable 5.2), on 2026-12-18 at commit a27a9fe625 read the same \
+    passages in the R-113-L reprint of Artificial Intelligence 49 (1991) 61-95."
+  scope := "Theorem 3.1 is credited in the source to Shostak, to Liao and Wong, and to Leiserson \
+    and Saxe. Distance matrices over WithTop G for a linearly ordered cancellative commutative \
+    monoid G (the source uses the reals; the certificates need no cancellation), with a schedule \
+    as a feasible potential of the distance graph. Path consistency runs Floyd-Warshall rounds \
+    through a list of pivots containing every time-point, in any order and possibly repeated, \
+    and stops before the round through the first pivot whose current diagonal entry is negative; \
+    the diagonal is never reset to 0, so negative self-loops are handled. There is no reference \
+    time-point: each time-point is read off at 0 or at the least entry into it, in the role of \
+    the source's scenario S1 (Corollary 3.2) for the network extended by a fresh reference \
+    point; that correspondence is not proved. Both answers are certified: a stop yields a \
+    negative closed walk of the original distance graph, and a closed matrix a schedule. No \
+    running-time claim."
+
+register_result "dechter-meiri-pearl-stp-minimal-network" where
+  title := "Path consistency makes a simple temporal network decomposable and minimal \
+    (after Dechter, Meiri and Pearl 1991)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := DechterMeiriPearl1991,
+      theorem := "Theorem 3.3 (Decomposability) and Corollaries 3.4 and 3.5",
+      locator := "Section 3: Theorem 3.3, pp. 69-70; Corollaries 3.4 and 3.5, p. 71; Appendix A: \
+        proof of Corollary 3.5, pp. 92-93" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.exists_isFeasiblePotential_eqOn_of_close_eq_inr,
+    Cslib.Algorithms.TemporalNetworks.exists_isFeasiblePotential_apply_eq_iff_of_close_eq_inr,
+    Cslib.Algorithms.TemporalNetworks.le_of_forall_isFeasiblePotential_of_close_eq_inr
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.isFeasiblePotential_iff_of_close_eq_inr,
+    Cslib.Algorithms.TemporalNetworks.exists_isFeasiblePotential_eq_add_of_close_eq_inr,
+    Cslib.Algorithms.TemporalNetworks.exists_isFeasiblePotential_add_le_of_close_eq_inr
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Fable 5.2), 2026-12-22, at commit 4f2a1fac65c13ce585ba99040e50597c166419e0, recorded \
+    on #20960 \
+    (https://github.com/cslib-community/cslib-frontier/pull/20960#issuecomment-7969137413). It \
+    read the definitions of Section 2, Section 3 (pp. 64-72) and Appendix A (pp. 92-93) in the \
+    R-113-L copy of Artificial Intelligence 49 (1991) 61-95, with pp. 67, 69-71, 92 and 93 as \
+    page images, and compared them with the registered theorems and corollaries. It did not \
+    build the code or check that closed entries equal shortest path lengths."
+  scope := "Distance matrices over WithTop G for a linearly ordered commutative group G (the \
+    source uses the reals). The closed matrix is what path consistency returns from pivots that \
+    include every time-point, in place of the source's shortest path lengths; that its entries \
+    are those lengths is not stated. Entries may be infinite, which leaves a side of an interval \
+    unbounded. There is no reference time-point: Corollary 3.4 is the statement about differences \
+    with the reference point as the first time-point, at time 0, and the partial assignment of \
+    Theorem 3.3 is to any set of time-points, possibly empty. The diagonal is never reset to 0 \
+    and may be positive or infinite, so the interval and minimality statements are for distinct \
+    time-points; they are false on the diagonal. Minimality compares with every matrix whose \
+    schedules include the original's, not only equivalent ones, and needs a nontrivial G for \
+    infinite entries; a matrix gives each pair of time-points one interval, where the source's \
+    networks may give several. No running-time claim."
+
+register_result "morris-stn-dispatchability" where
+  title := "A simple temporal network is dispatchable iff joined time-points have vee-paths \
+    (after Morris 2016)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2016,
+      theorem := "Theorem 2, equivalence of (i) and (iv)",
+      locator := "Definitions 1-3, p. 246; Definitions 4 and 6, p. 247; Definition 8, p. 248; \
+        Definitions 10 and 12, p. 249; Theorem 2, pp. 249-251" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 1d906f70b86224cb17d3de29d9a0fc232aaac705, recorded \
+    on #21195 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21195#issuecomment-7979220895). It \
+    read pp. 244-251 and the top of p. 252, with pp. 246-251 as page images, and compared the \
+    definitions, the theorem and the example about condition (iii) with the source. It did not \
+    build the code."
+  scope := "Distance matrices over WithTop G for a linearly ordered commutative group G and \
+    finitely many time-points (the source uses the reals). Consistency is not assumed: an \
+    inconsistent network has neither property. Conditions (ii) and (iii) of Theorem 2 are not \
+    covered. The source's proof goes through (iii), which need not imply the other conditions \
+    when there is a cycle of zero-weight arcs; the module has an example, and its proof goes \
+    from (i) to (iv) directly. No running-time claim, and nothing about making a network \
+    dispatchable."
+
+register_result "muscettola-morris-tsamardinos-minimal-dispatchability" where
+  title := "Without fixed distances, removing the dominated edges gives a minimum dispatchable \
+    network (after Muscettola, Morris and Tsamardinos 1998)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := MuscettolaMorrisTsamardinos1998,
+      theorem := "After Theorems 2 and 4 with the triangle rule of Theorem 3, and the minimality \
+        claim of Section 5, without fixed distances",
+      locator := "Abstract, p. 444; dispatchability, p. 446; Theorem 2, p. 446; Definition 1 and \
+        Theorems 3 and 4, p. 447; Sections 4 and 5, pp. 448-449; proofs, pp. 449-452" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_removeDominated,
+    Cslib.Algorithms.TemporalNetworks.isFeasiblePotential_removeDominated_iff,
+    Cslib.Algorithms.TemporalNetworks.eq_removeDominated_of_isDispatchable
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.ncard_removeDominated_le
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 465f23b4de1a32029f3780cfb7962185f5d4bf92, recorded on \
+    #21449 (https://github.com/cslib-community/cslib-frontier/pull/21449#issuecomment-8003059985). \
+    It read a scan of all of the source, and Morris (2016), pp. 244-249, and worked the examples \
+    by hand. It did not check the proofs. The later changes to the definition of domination and \
+    to the assumptions were checked by another such agent at commit \
+    bd4dd6022625a478c27748889f311710b67bfef5 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21449#issuecomment-8003823727)."
+  scope := "Distance matrices over WithTop G for a linearly ordered commutative group G and \
+    finitely many time-points (the source uses the reals and a connected network). No two \
+    time-points may be at a fixed distance from each other, so tasks of fixed duration are not \
+    covered. The source has no such condition; Morris (2016), p. 246, notes that its algorithm \
+    can then give a network that is not equivalent, and the module has examples. Only the \
+    lower bound allows fixed distances. It needs a nontrivial G. That the schedules stay the \
+    same also holds in linearly ordered cancellative commutative monoids. Dispatchability is \
+    that of Morris (2016), not the controller of the source, and domination is the triangle \
+    rule of Theorem 3, not Definition 1; that they agree is not proved. Theorems 2 and 4 are \
+    not stated separately. The proof uses vee-paths. No running-time claim."
+
+register_result "tsamardinos-muscettola-morris-minimal-form" where
+  title := "A minimum dispatchable network for plans with fixed distances (after Tsamardinos, \
+    Muscettola and Morris 1998)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := TsamardinosMuscettolaMorris1998,
+      theorem := "The network that steps 2 and 3 of Figure 3 describe, with Lemma 1 and Theorem 8, \
+        and the claim that it has the minimum number of edges",
+      locator := "Abstract, p. 254; Theorem 1, pp. 255-256; Figure 3, p. 256; rigid components, \
+        pp. 258-259; Lemma 1 and Theorem 8, p. 259" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.isFeasiblePotential_minimalForm_iff,
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_minimalForm,
+    Cslib.Algorithms.TemporalNetworks.ncard_minimalForm_le
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.minimalForm_eq_removeDominated
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 191507ec5dd8cc0067b2904b7d74423d25dc64e3, \
+    recorded on #21477 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21477#issuecomment-8005458468). \
+    It read all of the source and worked Figure 1 by hand. It did not review the proofs \
+    line by line. The later change to the hypotheses of the corollary was checked by the \
+    same agent at commit d426ad1b186e7d77968dd730c7aa2ed0f177687d \
+    (https://github.com/cslib-community/cslib-frontier/pull/21477#issuecomment-8006147063)."
+  scope := "Distance matrices over WithTop G for a linearly ordered commutative group G and \
+    finitely many time-points (the source names no number type). No two time-points may \
+    be forced to be simultaneous (both distances 0). The source assumes this for Theorem \
+    8 and collapses such time-points before; collapsing is not covered, and examples \
+    show that without the hypothesis the schedules can change and the result can have \
+    too many entries. The source joins time-points at fixed distances in a doubly-linked \
+    chain without stating the order; here it is the order of the times. That no \
+    equivalent dispatchable network has fewer entries needs a nontrivial G. The source \
+    claims this without a separate proof for fixed distances, and the proof here is not \
+    from the source. The result is defined on the closed matrix. The algorithm of the \
+    source, which works on the input graph, is not formalized, and there is no claim \
+    about its time or space. Its method for the smallest maximum outdegree is not \
+    covered. Lemma 1 and Theorem 8 are not stated separately. Domination is defined by \
+    the triangle rule of Theorem 1; that this agrees with the source's notion of \
+    subsumed propagations is not proved. Dispatchability is that of Morris (2016), not \
+    the controller of the source, and the proof uses vee-paths."

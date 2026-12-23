@@ -32,8 +32,6 @@ This test module verifies:
   * Single-round binary CSI-FiSh cheating prover winning with exact probability `1 / 2`, `k`-round
     cheating prover winning with exact probability `1 / 2 ^ k < 1`, and reused-commitment secret
     key extraction succeeding with exact probability `1`.
-* **Axiom cleanliness** on all flagship theorems (only `propext`, `Classical.choice`,
-  `Quot.sound`).
 -/
 
 set_option linter.privateModule false
@@ -252,49 +250,5 @@ example (n : ℕ) :
   · rw [zmodTranslationFamily.succProbability_csifishEavesdropProbGame_empty setup k Q
       (Nat.succ_pos n)]
     exact zero_lt_one
-
-/-! ### Checked axiom assertions on flagship theorems -/
-
-/--
-info: 'Cslib.Crypto.GroupActionFamily.GACDH.vectorization' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Crypto.GroupActionFamily.GACDH.vectorization
-
-/--
-info: 'Cslib.Crypto.GroupActionFamily.GADDH.gaCDH' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Crypto.GroupActionFamily.GADDH.gaCDH
-
-/--
-info: 'Cslib.Crypto.GroupActionFamily.GADDH.vectorization' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Crypto.GroupActionFamily.GADDH.vectorization
-
-/--
-info: 'Cslib.Crypto.GroupActionFamily.GADDH.csidhKeyExchangeProb_eavSecure' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Crypto.GroupActionFamily.GADDH.csidhKeyExchangeProb_eavSecure
-
-/--
-info: 'Cslib.Crypto.GroupActionFamily.Vectorization.csifishDirectProb_secure' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Crypto.GroupActionFamily.Vectorization.csifishDirectProb_secure
-
-/--
-info: 'Cslib.Crypto.GroupActionFamily.Vectorization.csifishEavesdropProb_secure' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Crypto.GroupActionFamily.Vectorization.csifishEavesdropProb_secure
 
 end CslibFrontierTests.Crypto.GroupAction

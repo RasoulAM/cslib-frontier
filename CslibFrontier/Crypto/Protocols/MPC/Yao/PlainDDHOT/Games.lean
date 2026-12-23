@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainComposition
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainDDHOT.LabelLength
 import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainDDHOT.GarblerSetup
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Probability.PMF.Bind
 
 /-!
 # Yao's protocol in the plain model as a protocol family: the family and the corrupted garbler
@@ -68,11 +69,8 @@ The locators for [LindellPinkas2009] are those recorded in
 
 * `Cslib.Crypto.Protocols.MPC.Yao.kdfDDHProbFamily`: the plain-model protocol as a family.
 * `Cslib.Crypto.Protocols.MPC.Yao.kdfDDHProbSim`: its composed simulator family.
-* `Cslib.Crypto.Protocols.MPC.Yao.KDFDDHProbPrvSimState`,
-  `Cslib.Crypto.Protocols.MPC.Yao.encKDFDDHProbPrvSimState`: the saved state of the `prv.sim`
-  adversary and its encoding.
 * `Cslib.Crypto.Protocols.MPC.Yao.kdfDDHProbEnvToPrvSim`: the `prv.sim` adversary of an
-  environment.
+  environment (using `Yao.ComposedReductionState F.Desc` and `Yao.encComposedReductionState`).
 * `Cslib.Crypto.Protocols.MPC.Yao.kdfDDHTransferEnv`: the environment program of one transfer.
 
 ## Main results
@@ -146,32 +144,10 @@ for it. -/
       (fun _ J => composeSim (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
         (Sm n d J) (fun _ => S₂ n d)))
 
-/-- Saved state of `Yao.kdfDDHProbEnvToPrvSim` between its choosing and guessing stages: the group
-description, the environment's state word, the evaluator's input bits, and the function's output.
-Because the state type is independent of the security parameter, `kdfDDHProbEnvToPrvSim` is a
-uniform family `ℕ → PrvSimAdversary Fn (KDFDDHProbPrvSimState F)` compatible with
-`TwoStage.IsPPT`. -/
-structure KDFDDHProbPrvSimState (F : PrimeOrderGroupFamily) where
-  /-- The group description drawn by the setup program. -/
-  desc : F.Desc
-  /-- The state word saved by the environment's choosing stage. -/
-  envState : List Bool
-  /-- The word of the evaluator's input bits. -/
-  evaluatorInput : List Bool
-  /-- The function's output on the chosen inputs. -/
-  output : List Bool
-
-open Turing.MultiTapeTM in
-/-- The encoding of `KDFDDHProbPrvSimState`: `F.encDesc`, `envState`, `evaluatorInput`, and
-`output`, all but the last framed. -/
-enc_structure encKDFDDHProbPrvSimState (F : PrimeOrderGroupFamily) :
-    KDFDDHProbPrvSimState F where
-  desc : F.encDesc, envState : encBits, evaluatorInput : encBits, output : encBits
-
 /-- **The `prv.sim` adversary of an environment** against `Yao.kdfDDHProbFamily` with a corrupted
 evaluator, at the parameter `n`: its choosing stage draws the group description `d` with the setup
-program, runs the choosing stage of `Z`, and saves `KDFDDHProbPrvSimState`; its guessing stage
-reads the evaluator's hybrid view from the garbled view (`viewOfPrvView`) and runs
+program, runs the choosing stage of `Z`, and saves `ComposedReductionState F.Desc`; its guessing
+stage reads the evaluator's hybrid view from the garbled view (`viewOfPrvView`) and runs
 `composeDistinguisher` of Yao's protocol applied to the guessing stage of `Z`, which simulates the
 batched transfer. Its uniform strict-PPT certificate `isPPT_kdfDDHProbEnvToPrvSim` is in
 `CslibFrontier/Crypto/Protocols/MPC/Yao/PlainDDHOT/DrawnTransfer.lean`. -/
@@ -183,13 +159,16 @@ batched transfer. Its uniform strict-PPT certificate `isPPT_kdfDDHProbEnvToPrvSi
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →
       CoalitionSimulator (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
         (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) {1}) (n : ℕ) :
-    PrvSimAdversary Fn (KDFDDHProbPrvSimState F) where
-  choose _ := do
+    (Z : Environment (kdfDDHProbFamily Gs F H c) (fun n => ProbComp.eval (setup n)) {1}) (n : ℕ) :
+    PrvSimAdversary Fn (ComposedReductionState F.Desc) where
+  choose _ := open scoped Classical in do
     let d ← setup n
-    let ch ← Z.choose n d
-    return (⟨(c n).fn, circuitInput ch.inputs⟩,
-      ⟨d, ch.state, List.ofFn (ch.inputs 1), Gs.ev (c n).fn (circuitInput ch.inputs)⟩)
+    if hd : d ∈ (ProbComp.eval (setup n)).support then
+      let ch ← Z.choose n d hd
+      return (⟨(c n).fn, circuitInput ch.inputs⟩,
+        ⟨d, ch.state, List.ofFn (ch.inputs 1), Gs.ev (c n).fn (circuitInput ch.inputs)⟩)
+    else
+      return (⟨(c n).fn, List.replicate (Gs.inLen (c n).fn) false⟩, ⟨d, [], [], []⟩)
   guess st V :=
     let x₁ := BitString.ofList (c n).evaluatorLen st.evaluatorInput
     let x : (i : Fin 2) → Input (c n) i :=
@@ -214,14 +193,19 @@ theorem eval_prvSimExperiment_kdfDDHProbEnvToPrvSim {Λ : Type} (F : PrimeOrderG
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →
       CoalitionSimulator (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
         (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) {1}) (n : ℕ) (b : Bool) :
+    (Z : Environment (kdfDDHProbFamily Gs F H c) (fun n => ProbComp.eval (setup n)) {1})
+    (n : ℕ) (b : Bool) :
     ProbComp.eval (prvSimExperiment Gs Φ n S (kdfDDHProbEnvToPrvSim F setup H c Sm S₂ Z n) b) =
       ProbComp.eval (prvSimExperiment Gs Φ n S
         (evaluatorEnvToPrvSim (c n)
-          (do
+          (open scoped Classical in do
             let d ← setup n
-            let ch ← Z.choose n d
-            return (⟨d, ch⟩ : Σ d : F.Desc, InputChoice (kdfDDHProbFamily Gs F H c) n d))
+            if hd : d ∈ (ProbComp.eval (setup n)).support then
+              let ch ← Z.choose n d hd
+              return (⟨d, ch⟩ : Σ d : F.Desc, InputChoice (kdfDDHProbFamily Gs F H c) n d)
+            else
+              return ⟨d, ⟨Fin.cases (motive := fun i => Input (c n) i)
+                (fun _ => false) (fun _ _ => false), []⟩⟩)
           (fun a => a.2.inputs) fun a =>
             composeDistinguisher (protocol Gs n (c n))
               (fun _ J => composeSim (seqBatchOT (c n).evaluatorLen (List Bool))
@@ -232,7 +216,9 @@ theorem eval_prvSimExperiment_kdfDDHProbEnvToPrvSim {Λ : Type} (F : PrimeOrderG
               {1} a.2.inputs (Z.guess n a.1 a.2.state)) b) := by
   simp only [prvSimExperiment, kdfDDHProbEnvToPrvSim, evaluatorEnvToPrvSim,
     evaluatorDistinguisherToPrvSim, pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun d => congrArg (PMF.bind _) (funext fun ch => ?_))
+  refine PMF.bind_congr_on_support (ProbComp.eval (setup n)) _ _ fun d hd => ?_
+  simp only [hd, ↓reduceDIte, pmf_norm]
+  refine congrArg (PMF.bind _) (funext fun ch => ?_)
   have hguess (V : Option PrvView) :
       composeDistinguisher (protocol Gs n (c n))
         (fun _ J => composeSim (seqBatchOT (c n).evaluatorLen (List Bool))
@@ -281,10 +267,11 @@ theorem eval_prvSimExperiment_kdfDDHProbEnvToPrvSim {Λ : Type} (F : PrimeOrderG
     exact congrArg (PMF.bind _) (funext fun V => congrArg ProbComp.eval (hguess (some V)))
 
 /-- **The environment program of transfer `j`** of `Yao.kdfDDHProbFamily` at the parameter `n` and
-the group description `d`, for a corrupted evaluator and an environment `Z`: the choosing stage of
-`Z` followed by `composeSeqBatchOTRoundEnvProg` of `Yao.protocol` at its one batched call. It
-chooses the inputs, samples the garbler's coins, runs the transfers before `j` with the real
-protocol in the plain model and stops at transfer `j` with a challenge whose guessing stage
+the group description `d`, for a corrupted evaluator and an environment `Z`: on
+`d ∈ (setup n).support`, runs the choosing stage of `Z` followed by `composeSeqBatchOTRoundEnvProg`
+of `Yao.protocol` at its one batched call; off `(setup n).support`, returns `pure (Sum.inl false)`.
+On support it chooses the inputs, samples the garbler's coins, runs the transfers before `j` with
+the real protocol in the plain model and stops at transfer `j` with a challenge whose guessing stage
 simulates the later transfers and runs the guessing stage of `Z`. No efficiency is claimed for
 it. -/
 @[expose] noncomputable def kdfDDHTransferEnv (F : PrimeOrderGroupFamily)
@@ -295,19 +282,23 @@ it. -/
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →
       CoalitionSimulator (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
         (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) {1}) (j n : ℕ) (d : F.Desc) :
+    {setup : ℕ → PMF F.Desc}
+    (Z : Environment (kdfDDHProbFamily Gs F H c) setup {1}) (j n : ℕ) (d : F.Desc) :
     ProbComp (Bool ⊕ RoundChallenge (spec₁ := otSpec (List Bool))
       (fun _ => Schedule.compose (fun _ => ddhOTSchedule (F.Carrier d))
         (maskedOTSchedule (F.Carrier d) (List Bool)))
       (fun _ => Schedule.ComposedCoins (fun _ => TwoPartyFamily DDHOTSenderBitCoins (List Bool))
-        (MaskedOTCoins (F.Carrier d)) (maskedOTSchedule (F.Carrier d) (List Bool)))) := do
-  let ch ← Z.choose n d
-  composeSeqBatchOTRoundEnvProg (c n).evaluatorLen (List Bool) (protocol Gs n (c n)) noOracleWorld
-    ((maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d)).compose fun _ =>
-      F.ddhOTProbProtocol n d)
-    (fun J => composeSim (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d)) (Sm n d J)
-      (fun _ => S₂ n d))
-    {1} ch.inputs (Z.guess n d ch.state) 0 j
+        (MaskedOTCoins (F.Carrier d)) (maskedOTSchedule (F.Carrier d) (List Bool)))) :=
+  open scoped Classical in
+  if hd : d ∈ (setup n).support then do
+    let ch ← Z.choose n d hd
+    composeSeqBatchOTRoundEnvProg (c n).evaluatorLen (List Bool) (protocol Gs n (c n)) noOracleWorld
+      ((maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d)).compose fun _ =>
+        F.ddhOTProbProtocol n d)
+      (fun J => composeSim (maskedOT (F.kdfMask H d) (F.kdfMask H d) (F.kdfPadsProb n d))
+        (Sm n d J) (fun _ => S₂ n d))
+      {1} ch.inputs (Z.guess n d ch.state) 0 j
+  else pure (Sum.inl false)
 
 /-- Step towards [LindellPinkas2009], Theorem 7 for a corrupted garbler, not the cited result
 (#6045): a statistical bound at each parameter; the composed simulator is not shown to be
@@ -339,7 +330,7 @@ theorem advantage_idealGame_realGame_kdfDDHProbFamily_garbler_le
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) →
       CoalitionSimulator (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
         (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) {0})
+    (Z : Environment (kdfDDHProbFamily Gs F H c) setup {0})
     {n : ℕ} (hn : 0 < n)
     (hT₁ : T₁ n {0} = garblerSim Gs n (c n))
     (hSm : ∀ d, Sm n d {0} = maskedOTSenderSim (F.kdfPadsProb n d))
@@ -351,9 +342,10 @@ theorem advantage_idealGame_realGame_kdfDDHProbFamily_garbler_le
           (kdfDDHProbSim F H c T₁ Sm S₂ {0}) Z n)
         ((kdfDDHProbFamily Gs F H c).realGame (fun _ _ => noOracleWorld) setup {0} Z n) ≤
       (c n).evaluatorLen * (2 / 2 ^ n) := by
-  simp only [ProtocolFamily.idealGame, ProtocolFamily.realGame, PMF.monad_bind_eq_bind]
-  refine Game.advantage_bind_le_of_support _ _ _ fun d hd =>
-    Game.advantage_bind_le_nnreal _ _ _ fun ch => ?_
+  simp only [ProtocolFamily.idealGame, ProtocolFamily.realGame]
+  refine Game.advantage_bind_le_of_support _ _ _ fun d hd => ?_
+  simp only [hd, ↓reduceDIte]
+  refine Game.advantage_bind_le_nnreal _ _ _ fun ch => ?_
   -- `H'` cuts or pads every key to `msgLen n` bits, and is `H` at the drawn description `d`.
   let H' : F.Desc × List Bool → List Bool :=
     fun p => (H p ++ List.replicate (msgLen n) false).take (msgLen n)

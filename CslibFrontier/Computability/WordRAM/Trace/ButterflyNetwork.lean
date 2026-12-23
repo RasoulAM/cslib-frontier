@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.WordRAM.Trace.ButterflyContraction
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork
+public import CslibFrontier.Foundations.Data.BitString.FinFlip
 public import Mathlib.Logic.Equiv.Fin.Rotate
 
 /-!
@@ -45,8 +46,7 @@ private theorem val_prev {k : Fin h} (hk : k.val ≠ 0) :
 
 /-- Follow the selected stay or flip arc. -/
 @[expose] def across (k : Fin h) (x : Lane) (flip : Bool) : Lane :=
-  if flip then ⟨x.val ^^^ 2 ^ k.val, Nat.xor_lt_two_pow x.isLt
-    (Nat.pow_lt_pow_right Nat.one_lt_two k.isLt)⟩ else x
+  if flip then Cslib.BitString.finFlip x k else x
 
 private theorem across_twice (k : Fin h) (x : Lane) (side : Bool) :
     across k (across k x side) side = x := by
@@ -65,8 +65,14 @@ private theorem across_mask (m : Lane) (k : Fin h) (x : Lane) :
 @[expose] def incoming (v : Position h) (side : Bool) : Arc h :=
   (((finRotate h).symm v.1, across ((finRotate h).symm v.1) v.2 side), side)
 
-private theorem target_incoming (v : Position h) (side : Bool) : target (incoming v side) = v := by
+/-- The incoming arc on a port ends at the named position. -/
+theorem target_incoming (v : Position h) (side : Bool) : target (incoming v side) = v := by
   simp only [incoming, target, Equiv.apply_symm_apply, across_twice]
+
+/-- The four arcs at a position: the outgoing stay and flip arcs, then the incoming stay and
+flip arcs. -/
+@[expose] def packetArc (v : Position h) : Fin 4 → Arc h :=
+  ![(v, false), (v, true), incoming v false, incoming v true]
 
 /-- Select the occupied side of each vector slot at the named cursor. -/
 @[expose] def selected (mask : S → Lane) (k : Fin h) (port : Bool → S → Bool) : S → Bool :=

@@ -64,7 +64,7 @@ open InstallReg
 /-- Interpret the three physical command cells as the writer's tag and payload.
 The decoder tests the cells for zero. When the high cell is zero and the middle cell is
 nonzero, the payload is the low cell verbatim, including a nonbinary value. -/
-def pair (lo mi hi : ℕ) : ℕ × ℕ :=
+@[expose] def pair (lo mi hi : ℕ) : ℕ × ℕ :=
   if hi = 0 then
     if mi = 0 then
       if lo = 0 then (0, 0) else (1, 0)
@@ -108,7 +108,7 @@ installs the decoded tag and payload into consecutive cells. -/
 def code : Code .exact 12 := .loop (.lt zero remaining) body
 
 /-- Initialize both base addresses, the source row stride and the count of event rows. -/
-def initial (src dst count step : ℕ) (m : ℕ → ℕ) : Data 12 :=
+@[expose] def initial (src dst count step : ℕ) (m : ℕ → ℕ) : Data 12 :=
   ⟨![src, dst, count, step, 0, 1, 0, 0, 0, 0, 0, 0], m⟩
 
 private def readData (x : Data 12) : Data 12 :=

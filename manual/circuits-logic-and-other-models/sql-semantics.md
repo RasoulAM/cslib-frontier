@@ -535,8 +535,8 @@ functions, recursive queries, updates, decimals and casts, bounded integers, col
 parameters, and a surface-SQL parser with a verified name-resolution pass. Column names are
 metadata resolved by `resolveColumn`; queries themselves are positional, so a translation from SQL
 text must resolve names first. `UNION` is `DISTINCT` of `UNION ALL`; `INTERSECT` and `EXCEPT` are
-not in the fragment. Set-semantics relational foundations and Yannakakis's algorithm belong to
-#4036.
+not in the fragment. Set-semantics relations and Yannakakis' algorithm are a separate development in
+[`Databases/Relational/`](../../CslibFrontier/Databases/Relational/Yannakakis.lean).
 
 ## Differences from SQLite
 

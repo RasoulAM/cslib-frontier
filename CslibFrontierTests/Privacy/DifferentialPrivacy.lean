@@ -14,8 +14,12 @@ import CslibFrontier.Privacy.DifferentialPrivacy.ExponentialMechanism
 import CslibFrontier.Privacy.DifferentialPrivacy.FingerprintingLowerBound
 import CslibFrontier.Privacy.DifferentialPrivacy.InformationBounds
 import CslibFrontier.Privacy.DifferentialPrivacy.Laplace
+import CslibFrontier.Privacy.DifferentialPrivacy.LocalSensitivity
+import CslibFrontier.Privacy.DifferentialPrivacy.PackingCharacterization
+import CslibFrontier.Privacy.DifferentialPrivacy.PrivatePAC
 import CslibFrontier.Privacy.DifferentialPrivacy.RandomizedResponse
 import CslibFrontier.Privacy.DifferentialPrivacy.SmallUniverse
+import CslibFrontier.Privacy.DifferentialPrivacy.StabilityHistogram
 import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
@@ -1169,3 +1173,462 @@ example :
   exact ⟨hm_true, hm_false, hkl1, hkl2, hkl_sum, hmi_unrounded, hmi1, hmi0⟩
 
 end CslibFrontierTests.Privacy.InformationBounds
+
+namespace CslibFrontierTests.Privacy.StabilityHistogram
+
+open Cslib.Privacy
+
+open Classical in
+/-- Concrete non-vacuous witness exercising `stabilityHistogram` and `stabilityPointQueries` on a
+universe of size `10^6` with `n = 1000`, `ε = 1`, and `δ = 1 / 1000`:
+1. `thresholdedDiscreteLaplace` specification equations on `0` and `1`;
+2. add/remove `(1, 1 / 1000)`-DP and Hamming `(1, 1 / 1000)`-DP;
+3. universe-independent `O(log (1 / δ) / (ε n))` accuracy with concrete error `< 1 / 10` and
+   failure probability `1 / 1000 < 1` despite `|X| = 10^6 ≫ n`. -/
+theorem stabilityHistogram_checked :
+    thresholdedDiscreteLaplace 1 one_pos 2 0 = PMF.pure 0 ∧
+    thresholdedDiscreteLaplace 1 one_pos 2 1 =
+      (discreteLaplace 1 one_pos).map (fun z : ℤ =>
+        if ((((1 : ℕ) : ℤ) + z : ℤ) : ℝ) < 2 then (0 : ℤ) else ((1 : ℕ) : ℤ) + z) ∧
+    DifferentiallyPrivate HistogramAdjacent
+      (stabilityHistogram (X := Fin 1000000) (1 / (1 : ℝ)) (by positivity)
+        (1 + Real.log (1 / (1 / 1000 : ℝ)) / 1))
+      1 (ENNReal.ofReal (1 / 1000)) ∧
+    DifferentiallyPrivate HammingAdjacent
+      (stabilityPointQueries (ι := Fin 1000) (X := Fin 1000000) 1 (1 / 1000) one_pos)
+      1 (ENNReal.ofReal (1 / 1000)) ∧
+    ∀ x : Fin 1000 → Fin 1000000,
+      (stabilityPointQueries 1 (1 / 1000) one_pos x).toOuterMeasure
+          {a | ∃ y : Fin 1000000,
+            (1 / 10 : ℝ) < |a y - (rowCount x y : ℝ) / (Fintype.card (Fin 1000) : ℝ)|} ≤
+        ENNReal.ofReal (1 / 1000) := by
+  have hδ0 : (0 : ℝ) < 1 / 1000 := by norm_num
+  have hlog_ge : (1 : ℝ) ≤ Real.log (2 / (1 / 1000 : ℝ)) := by
+    rw [show (2 : ℝ) / (1 / 1000 : ℝ) = 2000 by norm_num]
+    have h1 : Real.exp 1 ≤ 2000 := by linarith [Real.exp_one_lt_d9]
+    exact (Real.le_log_iff_exp_le (by norm_num)).mpr h1
+  have hlog_le : Real.log (2 / (1 / 1000 : ℝ)) ≤ 10 := by
+    rw [show (2 : ℝ) / (1 / 1000 : ℝ) = 2000 by norm_num]
+    rw [Real.log_le_iff_le_exp (by norm_num)]
+    have hexp10 : Real.exp 1 ^ 10 = Real.exp 10 := by
+      rw [← Real.exp_natCast_mul]; norm_num
+    have he3 : (2.7 : ℝ) ^ 10 ≤ Real.exp 10 := by
+      rw [← hexp10]
+      gcongr
+      linarith [Real.exp_one_gt_d9]
+    norm_num at he3
+    linarith
+  refine ⟨thresholdedDiscreteLaplace_zero 1 one_pos 2,
+    thresholdedDiscreteLaplace_of_ne_zero 1 one_pos 2 one_ne_zero,
+    differentiallyPrivate_stabilityHistogram one_pos hδ0,
+    differentiallyPrivate_stabilityPointQueries one_pos hδ0, fun x => ?_⟩
+  have hacc := stabilityPointQueries_accuracy_vadhan (ι := Fin 1000) (X := Fin 1000000)
+    one_pos hδ0 (by simp) hlog_ge x
+  refine ((stabilityPointQueries 1 (1 / 1000) one_pos x).toOuterMeasure.mono fun a ha => ?_).trans
+    hacc
+  simp only [Set.mem_ofPred_eq] at ha ⊢
+  obtain ⟨y, hy⟩ := ha
+  refine ⟨y, lt_of_le_of_lt ?_ hy⟩
+  simp only [Fintype.card_fin, Nat.cast_ofNat, one_mul]
+  linarith
+
+end CslibFrontierTests.Privacy.StabilityHistogram
+
+/-! ### Packing lower bounds and packing characterization ([Vadhan2016, §5.2, Thms 5.14–5.15]) -/
+
+namespace CslibFrontierTests.Privacy.PackingCharacterization
+
+open Cslib Cslib.Privacy
+open scoped ENNReal
+
+/-- Point queries on `Fin 4` distinguish all universe elements, and
+`nonRedundant_pure_error_lower_bound` gives the sharp `1 / 2 ≤ α` bound (since
+`(log 2 - 1 / 4) / (1 / 2) > 5 / 6 > 1 / 2`) for `(1 / 4, 0)`-DP on one row with `p = 1 / 2`. -/
+example (M : (Fin 1 → Fin 4) → PMF (Fin 4 → ℝ)) (α : ℝ) (hα : 0 ≤ α)
+    (hM : DifferentiallyPrivate HammingAdjacent M (1 / 4) 0)
+    (hacc : ∀ x, ENNReal.ofReal (1 / 2) ≤ (M x).toOuterMeasure
+      {a | ∀ j, |a j - countingQueryVec (fun (j w : Fin 4) => decide (j = w)) x j| ≤ α}) :
+    (1 / 2 : ℝ) ≤ α := by
+  have hdist : ∀ ⦃w w' : Fin 4⦄, w ≠ w' → ∃ j : Fin 4, decide (j = w) ≠ decide (j = w') :=
+    fun w w' hne => ⟨w, by simp [hne]⟩
+  have hlb := hM.nonRedundant_pure_error_lower_bound hdist (by norm_num) hα (by norm_num) hacc
+  simp only [Fintype.card_fin, Nat.cast_ofNat, Nat.cast_one] at hlb
+  have hge : (1 / 2 : ℝ) ≤ (Real.log (1 / 2 * 4) - 1 / 4) / (2 * (1 / 4) * 1) := by
+    have hlog2 : (2 / 3 : ℝ) < Real.log 2 := by linarith [Real.log_two_gt_d9]
+    rw [show (1 / 2 : ℝ) * 4 = 2 by norm_num, le_div_iff₀ (by norm_num)]
+    linarith
+  exact (le_min le_rfl hge).trans hlb
+
+/-- Approximate-DP non-redundant lower bound is also non-vacuous: for `(1 / 4, 1 / 1000)`-DP on one
+row over `Fin 8` with `p = 1 / 2`, both logarithmic branches are strictly positive. -/
+example (M : (Fin 1 → Fin 8) → PMF (Fin 8 → ℝ)) (α : ℝ) (hα : 0 ≤ α)
+    (hM : DifferentiallyPrivate HammingAdjacent M (1 / 4) (ENNReal.ofReal (1 / 1000)))
+    (hacc : ∀ x, ENNReal.ofReal (1 / 2) ≤ (M x).toOuterMeasure
+      {a | ∀ j, |a j - countingQueryVec (fun (j w : Fin 8) => decide (j = w)) x j| ≤ α}) :
+    (0 : ℝ) < α := by
+  have hdist : ∀ ⦃w w' : Fin 8⦄, w ≠ w' → ∃ j : Fin 8, decide (j = w) ≠ decide (j = w') :=
+    fun w w' hne => ⟨w, by simp [hne]⟩
+  have hδ : (0 : ℝ) < (ENNReal.ofReal (1 / 1000)).toReal := by
+    rw [ENNReal.toReal_ofReal (by norm_num)]; norm_num
+  have hlb := hM.nonRedundant_approx_error_lower_bound hdist (by norm_num) hδ hα (by norm_num) hacc
+  simp only [Fintype.card_fin, Nat.cast_ofNat, Nat.cast_one,
+    ENNReal.toReal_ofReal (by norm_num : (0 : ℝ) ≤ 1 / 1000)] at hlb
+  have hlog2 : (2 / 3 : ℝ) < Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have h1 : (0 : ℝ) < (Real.log (1 / 2 * 8 / 2) - 1 / 4) / (2 * (1 / 4) * 1) := by
+    rw [show (1 / 2 : ℝ) * 8 / 2 = 2 by norm_num]
+    exact div_pos (by linarith) (by norm_num)
+  have h2 : (0 : ℝ) < Real.log (1 / 2 * (1 - Real.exp (-(1 / 4))) / (2 * (1 / 1000))) /
+      (2 * (1 / 4) * 1) := by
+    have hexp : Real.exp (-(1 / 4 : ℝ)) ≤ 4 / 5 := by
+      have hge := Real.add_one_le_exp (1 / 4 : ℝ)
+      rw [Real.exp_neg, inv_le_comm₀ (Real.exp_pos _) (by norm_num)]
+      linarith
+    have hgt1 : (1 : ℝ) < 1 / 2 * (1 - Real.exp (-(1 / 4))) / (2 * (1 / 1000)) := by
+      rw [lt_div_iff₀ (by norm_num)]; linarith
+    exact div_pos (Real.log_pos hgt1) (by norm_num)
+  exact (lt_min (by norm_num) (lt_min h1 h2)).trans_le hlb
+
+/-- Concrete packing-number witnesses on `X = Bool` with the single identity query `q _ b = b`:
+`{0, 1/2, 1}` is a `(1 / 3)`-packing of `queryPolytope q` of size `3` (so `3 ≤ packingNumber`),
+while any `1`-packing has size at most `1`. -/
+example :
+    let q : Unit → Bool → Bool := fun _ b => b
+    (3 : ℕ∞) ≤ Cslib.Metric.packingNumber (queryPolytope q) (1 / 3) ∧
+    Cslib.Metric.packingNumber (queryPolytope q) 1 ≤ 1 := by
+  intro q
+  let S : Finset (Unit → ℝ) := {fun _ => 0, fun _ => 1 / 2, fun _ => 1}
+  have h0_mem : (fun _ : Unit => (0 : ℝ)) ∈ queryPolytope q :=
+    subset_convexHull ℝ _ ⟨false, funext fun ⟨⟩ => by simp [vertexVec, q]⟩
+  have h1_mem : (fun _ : Unit => (1 : ℝ)) ∈ queryPolytope q :=
+    subset_convexHull ℝ _ ⟨true, funext fun ⟨⟩ => by simp [vertexVec, q]⟩
+  have hhalf_mem : (fun _ : Unit => (1 / 2 : ℝ)) ∈ queryPolytope q := by
+    have h := (convex_convexHull ℝ (Set.range (vertexVec q))) h0_mem h1_mem
+      (a := 1 / 2) (b := 1 / 2) (by norm_num) (by norm_num) (by norm_num)
+    have heq : (1 / 2 : ℝ) • (fun _ : Unit => (0 : ℝ)) +
+        (1 / 2 : ℝ) • (fun _ : Unit => (1 : ℝ)) = fun _ => 1 / 2 :=
+      funext fun ⟨⟩ => by norm_num
+    rwa [heq] at h
+  have hSK : ∀ a ∈ S, a ∈ queryPolytope q := fun a ha => by
+    simp only [S, Finset.mem_insert, Finset.mem_singleton] at ha
+    rcases ha with rfl | rfl | rfl <;> assumption
+  have hsep : ∀ a ∈ S, ∀ b ∈ S, a ≠ b → (1 / 3 : ℝ) < dist a b := fun a ha b hb hne => by
+    refine lt_of_lt_of_le ?_ (dist_le_pi_dist a b ())
+    simp only [S, Finset.mem_insert, Finset.mem_singleton] at ha hb
+    rcases ha with rfl | rfl | rfl <;> rcases hb with rfl | rfl | rfl <;>
+      first | exact absurd rfl hne | (rw [Real.dist_eq]; norm_num)
+  have hScard : S.card = 3 := by
+    have h01 : (fun _ : Unit => (0 : ℝ)) ∉ ({fun _ => 1 / 2, fun _ => 1} : Finset (Unit → ℝ)) := by
+      simp only [Finset.mem_insert, Finset.mem_singleton, not_or]
+      exact ⟨fun h => by linarith [congrFun h ()], fun h => by linarith [congrFun h ()]⟩
+    have h12 : (fun _ : Unit => (1 / 2 : ℝ)) ∉ ({fun _ => 1} : Finset (Unit → ℝ)) := by
+      simp only [Finset.mem_singleton]
+      exact fun h => by linarith [congrFun h ()]
+    rw [show S = insert (fun _ => 0) (insert (fun _ => 1 / 2) {fun _ => 1}) from rfl,
+      Finset.card_insert_of_notMem h01, Finset.card_insert_of_notMem h12, Finset.card_singleton]
+  exact ⟨by simpa [hScard] using Cslib.Metric.card_le_packingNumber hSK hsep,
+    packingNumber_queryPolytope_le_one q le_rfl⟩
+
+/-- Explicit non-vacuous `netExponentialMechanism` client: on `X = Bool` with `q _ b = b` and the
+`(1 / 4)`-net `{0, 1/2, 1}`, on `n = 20` rows at `ε = 1` and `γ = 1 / 5`, the mechanism is
+`(1, 0)`-DP and achieves error `< 4 / 5` (strictly `< 1`) with failure probability `≤ 1 / 5`. -/
+example :
+    let q : Unit → Bool → Bool := fun _ b => b
+    let S : Finset (Unit → ℝ) := {fun _ => 0, fun _ => 1 / 2, fun _ => 1}
+    let hS : S.Nonempty := ⟨fun _ => 0, by simp [S]⟩
+    DifferentiallyPrivate HammingAdjacent (netExponentialMechanism (ι := Fin 20) q S hS 1) 1 0 ∧
+    ∀ x : Fin 20 → Bool,
+      (netExponentialMechanism q S hS 1 x).toOuterMeasure
+        {a | ∃ j, (4 / 5 : ℝ) < |a j - countingQueryVec q x j|} ≤ ENNReal.ofReal (1 / 5) := by
+  intro q S hS
+  have hScard_le : S.card ≤ 3 :=
+    (Finset.card_insert_le _ _).trans (Nat.succ_le_succ (Finset.card_insert_le _ _))
+  have hnet : ∀ a ∈ queryPolytope q, ∃ b ∈ S, dist a b ≤ 1 / 4 := by
+    intro a ha
+    have hconv : Convex ℝ {v : Unit → ℝ | v () ∈ Set.Icc (0 : ℝ) 1} :=
+      fun u hu v hv c d hc hd hcd =>
+        ⟨by dsimp; nlinarith [hu.1, hv.1], by dsimp; nlinarith [hu.2, hv.2]⟩
+    have hI : a () ∈ Set.Icc (0 : ℝ) 1 :=
+      convexHull_min (by rintro _ ⟨b, rfl⟩; cases b <;> simp [vertexVec, q]) hconv ha
+    rcases le_total (a ()) (1 / 4) with h1 | h1
+    · refine ⟨fun _ => 0, by simp [S], (dist_pi_le_iff (by norm_num)).mpr fun _ => ?_⟩
+      rw [Real.dist_eq, abs_le]; exact ⟨by linarith [hI.1], by linarith⟩
+    · rcases le_total (a ()) (3 / 4) with h2 | h2
+      · refine ⟨fun _ => 1 / 2, by simp [S], (dist_pi_le_iff (by norm_num)).mpr fun _ => ?_⟩
+        rw [Real.dist_eq, abs_le]; exact ⟨by linarith, by linarith⟩
+      · refine ⟨fun _ => 1, by simp [S], (dist_pi_le_iff (by norm_num)).mpr fun _ => ?_⟩
+        rw [Real.dist_eq, abs_le]; exact ⟨by linarith, by linarith [hI.2]⟩
+  refine ⟨differentiallyPrivate_netExponentialMechanism q S hS zero_le_one, fun x => ?_⟩
+  have hacc := netExponentialMechanism_accuracy (ι := Fin 20) q S hS hnet zero_lt_one
+    (by norm_num : (0 : ℝ) < 1 / 5) x
+  have hlogS : Real.log S.card ≤ Real.log 3 :=
+    Real.log_le_log (Nat.cast_pos.mpr hS.card_pos) (by exact_mod_cast hScard_le)
+  have hlog15 : Real.log (3 * 5 : ℝ) < 3 := by
+    refine (Real.log_lt_iff_lt_exp (by norm_num)).mpr ?_
+    have h1 : (5 / 2 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+    rw [show Real.exp 3 = Real.exp 1 ^ 3 by rw [← Real.exp_natCast_mul]; norm_num]
+    exact (by norm_num : (3 * 5 : ℝ) < (5 / 2) ^ 3).trans
+      (pow_lt_pow_left₀ h1 (by norm_num) (by norm_num : 3 ≠ 0))
+  have hbound : (1 / 4 : ℝ) + 2 * (Real.log S.card + Real.log (1 / (1 / 5))) /
+      (1 * Fintype.card (Fin 20)) ≤ 4 / 5 := by
+    have h5 : (1 : ℝ) / (1 / 5) = 5 := by norm_num
+    have hsum : Real.log 3 + Real.log 5 = Real.log (3 * 5 : ℝ) :=
+      (Real.log_mul (by norm_num) (by norm_num)).symm
+    rw [Fintype.card_fin, Nat.cast_ofNat, h5]
+    have hdiv : 2 * (Real.log S.card + Real.log 5) / (1 * 20 : ℝ) < 3 / 10 := by
+      rw [div_lt_iff₀ (by norm_num), show (3 / 10 : ℝ) * (1 * 20) = 6 by norm_num]
+      linarith
+    linarith
+  refine (MeasureTheory.measure_mono fun a ha => ?_).trans hacc
+  obtain ⟨j, hj⟩ := ha
+  exact ⟨j, hbound.trans_lt hj⟩
+
+/-- Direct instantiation of both directions of Theorem 5.15 (`packingCharacterization_lower_bound`
+and `packingCharacterization_upper_bound`). -/
+example :
+    (∃ α > 0, ∀ (M : (Fin 1 → Bool) → PMF (Unit → ℝ)),
+      DifferentiallyPrivate HammingAdjacent M 1 0 →
+      (∀ x, (4 / 5 : ℝ≥0∞) ≤
+        (M x).toOuterMeasure {a | ∀ j, |a j - countingQueryVec (fun (_ : Unit) b => b) x j| ≤ α}) →
+      Real.log (Cslib.Metric.packingNumber (queryPolytope (fun (_ : Unit) b => b)) (1 / 3)).toNat /
+        (1 / 3 * 1) ≤ 1) ∧
+    (∃ β > 0, ∀ (ι : Type) [Fintype ι] [Nonempty ι],
+      Real.log (Cslib.Metric.packingNumber (queryPolytope (fun (_ : Unit) b => b)) β).toNat /
+          (β * 1) ≤
+        Fintype.card ι →
+      ∃ M : (ι → Bool) → PMF (Unit → ℝ),
+        DifferentiallyPrivate HammingAdjacent M 1 0 ∧
+        ∀ x, ENNReal.ofReal (4 / 5) ≤
+          (M x).toOuterMeasure {a | ∀ j, |a j - countingQueryVec (fun (_ : Unit) b => b) x j| ≤
+            1 / 4}) := by
+  refine ⟨?_, ?_⟩
+  · obtain ⟨α, hα, hlb⟩ := packingCharacterization_lower_bound (β := 1 / 3) (by norm_num)
+    exact ⟨α, hα, fun M hM hacc => by
+      simpa using hlb (fun (_ : Unit) b => b) M zero_lt_one le_rfl hM hacc⟩
+  · obtain ⟨β, hβ, hub⟩ :=
+      packingCharacterization_upper_bound (α := 1 / 4) (γ := 1 / 5) (by norm_num) (by norm_num)
+    refine ⟨β, hβ, fun ι _ _ hn => ?_⟩
+    have h := hub (fun (_ : Unit) b => b) zero_lt_one hn
+    rwa [show (1 : ℝ) - 1 / 5 = 4 / 5 by norm_num] at h
+
+end CslibFrontierTests.Privacy.PackingCharacterization
+
+namespace CslibFrontierTests.Privacy.PrivatePAC
+
+open MeasureTheory Cslib.Privacy Cslib.MachineLearning.PACLearning
+
+/-- Concrete non-vacuous private PAC learning witness ([Vadhan2016, §8.1, Theorem 8.3]):
+the 4 point functions on `Fin 4` have VC dimension at most `1`, so `privateERM` on `m = 100000`
+examples with `ε = 1` is a proper `(1 / 4, 1 / 10)`-accurate, `(1, 0)`-differentially private
+agnostic PAC learner over all distributions on `Fin 4 × Bool`, and `privateERMUtility` achieves
+tight `HammingAdjacent` sensitivity `1`. -/
+example :
+    let H : Finset (Fin 4 → Bool) := Finset.univ.image fun a : Fin 4 => fun x => decide (x = a)
+    have hH : H.Nonempty :=
+      ⟨fun x => decide (x = 0), Finset.mem_image.mpr ⟨0, Finset.mem_univ _, rfl⟩⟩
+    IsPrivatePACLearner (privateERM H hH 100000 1) (H : Set (Fin 4 → Bool)) Set.univ
+        (1 / 4) (1 / 10) 1 0 ∧
+      (∀ S, (privateERM H hH 100000 1 S).support ⊆ (H : Set (Fin 4 → Bool))) ∧
+      (1 / 4 : ℝ) < 1 ∧ (1 / 10 : ℝ) < 1 := by
+  let H : Finset (Fin 4 → Bool) := Finset.univ.image fun a : Fin 4 => fun x => decide (x = a)
+  have hH : H.Nonempty :=
+    ⟨fun x => decide (x = 0), Finset.mem_image.mpr ⟨0, Finset.mem_univ _, rfl⟩⟩
+  have hvc : ∀ W : Finset (Fin 4), SetShatters (H : Set (Fin 4 → Bool)) ↑W → W.card ≤ 1 := by
+    intro W hW
+    by_contra hlt
+    push Not at hlt
+    obtain ⟨a, haW, b, hbW, hab⟩ := Finset.one_lt_card.mp hlt
+    obtain ⟨h, hhH, hagree⟩ := hW ↑W Set.Subset.rfl
+    obtain ⟨c, _, rfl⟩ := Finset.mem_image.mp hhH
+    have ha : a = c := of_decide_eq_true ((Set.ext_iff.mp hagree a).mpr haW).1
+    have hb : b = c := of_decide_eq_true ((Set.ext_iff.mp hagree b).mpr hbW).1
+    exact hab (ha.trans hb.symm)
+  have hexp1 : (2.7 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+  have hlog_le : ∀ {x : ℝ}, 0 < x → x ≤ 160 → Real.log x ≤ 6 := fun hx hx160 => by
+    rw [Real.log_le_iff_le_exp hx]
+    have hpow : (2.7 : ℝ) ^ (6 : ℕ) ≤ Real.exp 6 := by
+      have := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2.7) hexp1.le 6
+      rwa [← Real.exp_natCast_mul, Nat.cast_ofNat, mul_one] at this
+    linarith [show (160 : ℝ) ≤ (2.7 : ℝ) ^ (6 : ℕ) by norm_num]
+  have hm_uc : uniformConvergenceSampleSize 1 ((1 / 4 : ℝ) / 4) ((1 / 10 : ℝ) / 2) ≤ 100000 := by
+    rw [uniformConvergenceSampleSize]
+    have h1 : Real.log (10 / ((1 / 4 : ℝ) / 4)) ≤ 6 := hlog_le (by norm_num) (by norm_num)
+    have h2 : Real.log (4 / ((1 / 10 : ℝ) / 2)) ≤ 6 := hlog_le (by norm_num) (by norm_num)
+    norm_num at h1 h2 ⊢
+    linarith
+  have hm_dp : 4 * ((1 : ℕ) * Real.log (Fintype.card (Fin 4) + 1) + Real.log (2 / (1 / 10 : ℝ))) ≤
+      1 * (1 / 4 : ℝ) * 100000 := by
+    have h1 : Real.log ((Fintype.card (Fin 4) : ℝ) + 1) ≤ 6 := by
+      convert hlog_le (x := 5) (by norm_num) (by norm_num) using 2
+      norm_num
+    have h2 : Real.log (2 / (1 / 10 : ℝ)) ≤ 6 := hlog_le (by norm_num) (by norm_num)
+    norm_num at h1 h2 ⊢
+    linarith
+  refine ⟨isPrivatePACLearner_privateERM_of_fintype_vcDim hH hvc
+    (by norm_num) zero_le_one hm_uc hm_dp,
+    privateERM_support_subset H hH 100000 1, by norm_num, by norm_num⟩
+
+/-- Tightness witness for `pointwiseSensitivity_privateERMUtility`: flipping one label changes the
+utility score by exactly `1`. -/
+example :
+    let h : Fin 4 → Bool := fun x => decide (x = 0)
+    let S₁ : LabeledSample (Fin 4) Bool 2 := ![(0, true), (1, false)]
+    let S₂ : LabeledSample (Fin 4) Bool 2 := ![(0, false), (1, false)]
+    HammingAdjacent S₁ S₂ ∧ |privateERMUtility S₁ h - privateERMUtility S₂ h| = 1 := by
+  refine ⟨?_, ?_⟩
+  · intro i hi j hj
+    fin_cases i <;> fin_cases j <;> simp_all
+  · have h1 :
+        empiricalMiscount (fun x : Fin 4 => decide (x = 0)) ![(0, true), (1, false)] = 0 := by
+      decide
+    have h2 :
+        empiricalMiscount (fun x : Fin 4 => decide (x = 0)) ![(0, false), (1, false)] = 1 := by
+      decide
+    simp [privateERMUtility_apply, h1, h2]
+
+end CslibFrontierTests.Privacy.PrivatePAC
+
+/-!
+# Local sensitivity, Propose-Test-Release, and stability-based mode
+
+* Proposition 3.1 tightness witness on a binary query with local sensitivity `1`: at `ε = ln 3`,
+  `δ = 0`, the lower bound evaluates to `3 / 4`, matching randomized response.
+* Proposition 3.2 (`proposeTestRelease`): `(2, 1 / 10)`-DP and exact zero-abort behavior on the
+  globally sensitivity-`1` count query, plus concrete `< 1` abort bound
+  `≤ 1 / 10` when the bad set is sufficiently far away.
+* Proposition 3.3 (`stableValueMechanism`): `(1, 1 / 10)`-DP and exact probability-`1` release on
+  a constant query.
+* Proposition 3.4 (`exists_differentiallyPrivate_mode`): concrete 20-row dataset over the infinite
+  universe `ℕ` whose mode `7` has gap `14 > 4 ⌈ln 10⌉₊ = 12`, released with probability
+  `≥ 1 - 1 / 10`.
+-/
+
+namespace CslibFrontierTests.Privacy.LocalSensitivity
+
+open Cslib Cslib.Privacy
+open scoped ENNReal
+
+example :
+    let q : Bool → ℝ := fun b => if b then 1 else 0
+    localSensitivity (fun _ _ : Bool => True) q true = 1 ∧
+    ∀ M : Bool → PMF ℝ, DifferentiallyPrivate (fun _ _ => True) M (Real.log 3) 0 →
+      ∃ x' : Bool, (M x').toOuterMeasure {y | |y - q x'| < 1 / 2} ≤ 3 / 4 := by
+  intro q
+  have hls : localSensitivity (fun _ _ : Bool => True) q true = 1 := by
+    refine le_antisymm ?_ ?_
+    · rw [← localSensitivityAt_iff_localSensitivity_le ⟨true, trivial⟩]
+      intro y _
+      cases y <;> simp [q]
+    · have := abs_sub_le_localSensitivity (Adj := fun _ _ : Bool => True) (q := q)
+        (x := true) (y := false) trivial
+      simpa [q] using this
+  refine ⟨hls, fun M hM => ?_⟩
+  obtain ⟨x', _, hx'⟩ := hM.localSensitivity_lower_bound q (x := true) trivial
+  rw [hls, Real.exp_log (by norm_num), add_zero] at hx'
+  refine ⟨x', hx'.trans_eq ?_⟩
+  ennreal_to_real
+  norm_num
+
+example :
+    DifferentiallyPrivate HammingAdjacent
+      (proposeTestRelease (CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue (n := 4))
+        1 one_pos 1 one_pos (1 / 10)) 2 (ENNReal.ofReal (1 / 10)) ∧
+    (proposeTestRelease (CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue (n := 4))
+      1 one_pos 1 one_pos (1 / 10) (fun _ => true)).toOuterMeasure {none} = 0 ∧
+    DifferentiallyPrivate HammingAdjacent
+      (stableValueMechanism (fun _ : Fin 4 → ℕ => (42 : ℕ)) 1 one_pos (1 / 10))
+      1 (ENNReal.ofReal (1 / 10)) ∧
+    (stableValueMechanism (fun _ : Fin 4 → ℕ => (42 : ℕ)) 1 one_pos (1 / 10)
+      (fun _ => 0)).toOuterMeasure {some 42} = 1 := by
+  refine ⟨?_, ?_, differentiallyPrivate_stableValueMechanism _ one_pos (by norm_num), ?_⟩
+  · simpa only [mul_one] using differentiallyPrivate_proposeTestRelease
+      (CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue (n := 4))
+      one_pos one_pos (by norm_num : (0 : ℝ) < 1 / 10)
+  · rw [proposeTestRelease_eq_of_sensitivity one_pos one_pos (1 / 10)
+      CslibFrontierTests.Privacy.DifferentialPrivacy.sensitivity_countTrue,
+      PMF.toOuterMeasure_apply_singleton]
+    simp [PMF.map_apply]
+  · rw [stableValueMechanism_eq_pure_of_const 1 one_pos (1 / 10) (fun _ => rfl)]
+    simp
+
+/-- Concrete finite-distance Propose-Test-Release non-abort bound on a threshold query with
+nonempty high-sensitivity region (`countTrue ≤ 1` jumps by `10 > 1`). -/
+example :
+    let q : (Fin 10 → Bool) → ℤ :=
+      fun x => if CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue x ≤ 1 then 10 else 0
+    (proposeTestRelease q 1 one_pos 1 one_pos (1 / 10) (fun _ => true)).toOuterMeasure {none} ≤
+      ENNReal.ofReal (1 / 10) := by
+  intro q
+  have hlog : Real.log (1 / (1 / 10 : ℝ)) / 1 ≤ 3 := by
+    rw [div_one, one_div_one_div, Real.log_le_iff_le_exp (by norm_num)]
+    have h2 : (2.7 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+    have hpow : Real.exp 3 = Real.exp 1 ^ 3 := by
+      rw [show (3 : ℝ) = ((3 : ℕ) : ℝ) * 1 by norm_num, Real.exp_natCast_mul]
+    rw [hpow]
+    nlinarith [sq_nonneg (Real.exp 1)]
+  refine proposeTestRelease_toOuterMeasure_none_le q one_pos one_pos (by norm_num) fun x' hx' => ?_
+  have hd : hammingDist (fun _ : Fin 10 => true) x' < 6 := by
+    have : (hammingDist (fun _ : Fin 10 => true) x' : ℝ) < (6 : ℕ) := by push_cast; linarith
+    exact_mod_cast this
+  have hcount : 4 ≤ CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue x' := by
+    have hfalse : (Finset.univ.filter fun i : Fin 10 => x' i ≠ true).card < 6 := by
+      have heq : (Finset.univ.filter fun i : Fin 10 => x' i ≠ true) =
+          (Finset.univ.filter fun i : Fin 10 => true ≠ x' i) := by
+        ext i; simp only [Finset.mem_filter, Finset.mem_univ, true_and, ne_comm]
+      simpa [hammingDist, heq] using hd
+    have htrue : (Finset.univ.filter fun i : Fin 10 => x' i = true).card +
+        (Finset.univ.filter fun i : Fin 10 => x' i ≠ true).card = 10 := by
+      have hunion : (Finset.univ.filter fun i : Fin 10 => x' i = true) ∪
+          (Finset.univ.filter fun i : Fin 10 => x' i ≠ true) = Finset.univ := by
+        ext i; simp
+      have hdisj : Disjoint (Finset.univ.filter fun i : Fin 10 => x' i = true)
+          (Finset.univ.filter fun i : Fin 10 => x' i ≠ true) :=
+        Finset.disjoint_filter.mpr fun _ _ h1 h2 => h2 h1
+      rw [← Finset.card_union_of_disjoint hdisj, hunion, Finset.card_fin]
+    have hct : CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue x' =
+        ((Finset.univ.filter fun i : Fin 10 => x' i = true).card : ℤ) := by
+      simp [CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue, Finset.sum_boole]
+    omega
+  intro y hy
+  have hsens := CslibFrontierTests.Privacy.DifferentialPrivacy.sensitivity_countTrue hy
+  have hy_ge : (3 : ℝ) ≤ (CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue y : ℝ) := by
+    have hx'R : (4 : ℝ) ≤ (CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue x' : ℝ) := by
+      exact_mod_cast hcount
+    linarith [(abs_sub_le_iff.mp hsens).1]
+  have hy_gt : ¬ CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue y ≤ 1 := by
+    intro hle
+    have : (CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue y : ℝ) ≤ 1 := by
+      exact_mod_cast hle
+    linarith
+  have hx_gt : ¬ CslibFrontierTests.Privacy.DifferentialPrivacy.countTrue x' ≤ 1 := by omega
+  simp [q, hx_gt, hy_gt]
+
+example :
+    ∃ M : (Fin 20 → ℕ) → PMF ℕ,
+      DifferentiallyPrivate HammingAdjacent M 1 (ENNReal.ofReal (1 / 10)) ∧
+      1 - ENNReal.ofReal (1 / 10) ≤
+        (M (fun i : Fin 20 => if i.val < 17 then 7 else 0)).toOuterMeasure {7} := by
+  obtain ⟨M, hdp, hacc⟩ := exists_differentiallyPrivate_mode (ι := Fin 20) (X := ℕ)
+    (ε := 1) one_pos (δ := 1 / 10) (by norm_num)
+  refine ⟨M, hdp, hacc _ 7 fun b hb => ?_⟩
+  have hlog : Real.log (1 / (1 / 10 : ℝ)) / 1 ≤ 3 := by
+    rw [div_one, one_div_one_div, Real.log_le_iff_le_exp (by norm_num)]
+    have h2 : (2.7 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+    have hpow : Real.exp 3 = Real.exp 1 ^ 3 := by
+      rw [show (3 : ℝ) = ((3 : ℕ) : ℝ) * 1 by norm_num, Real.exp_natCast_mul]
+    rw [hpow]
+    nlinarith [sq_nonneg (Real.exp 1)]
+  have hceil : ⌈Real.log (1 / (1 / 10 : ℝ)) / 1⌉₊ ≤ 3 := Nat.ceil_le.mpr (by exact_mod_cast hlog)
+  have h7 : rowCount (fun i : Fin 20 => if i.val < 17 then 7 else 0) 7 = 17 := by
+    rw [rowCount_apply]; decide
+  have hb_le : rowCount (fun i : Fin 20 => if i.val < 17 then 7 else 0) b ≤ 3 := by
+    rw [rowCount_apply]
+    have hsub : (Finset.univ.filter fun i : Fin 20 => (if i.val < 17 then 7 else 0) = b) ⊆
+        Finset.univ.filter fun i : Fin 20 => ¬ i.val < 17 := fun i hi => by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi ⊢
+      intro hlt
+      rw [ite_eq_left hlt] at hi
+      exact hb hi.symm
+    exact (Finset.card_le_card hsub).trans (by decide)
+  omega
+
+end CslibFrontierTests.Privacy.LocalSensitivity

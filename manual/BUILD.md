@@ -2,7 +2,7 @@
 
 The manuals are read directly as Markdown or built as PDFs, and the **API documentation** workflow
 rebuilds and publishes the unified [project site](https://www.cslib.io/cslib-frontier/) from `main`
-nightly. Run the commands below from the repository root.
+every three hours. Run the commands below from the repository root.
 
 | Output | Published path | Source | Build |
 |---|---|---|---|
@@ -179,7 +179,7 @@ searchable API documentation from the module docstrings:
 
 ```bash
 python3 scripts/check_docs.py --config-only
-lake -d docbuild build CslibFrontier:docs
+scripts/build_api_docs.sh
 python3 scripts/check_docs.py
 python3 -m http.server --bind 127.0.0.1 --directory docbuild/.lake/build/doc
 ```
@@ -193,7 +193,7 @@ generated documentation after any documentation build has stopped:
 
 ```bash
 lake -d docbuild clean docbuild
-lake -d docbuild build CslibFrontier:docs
+scripts/build_api_docs.sh
 python3 scripts/check_docs.py
 ```
 
@@ -216,6 +216,10 @@ under `workflows/`, writes the unified search index `site-search.json` (absorbin
 search palette. A final `python3 scripts/check_docs.py --guide --pack-api-pages --pack-search-index`
 packs the generated declaration HTML, checks internal links including anchors inside the packed
 HTML, and gzip-compresses `declarations/declaration-data.bmp` once the generators have read it.
+It reports every broken link in one run. Broken links within the site fail the build. Broken links
+to Mathlib's published documentation are warnings unless there are more than 100. Pull requests
+that render the guide run `python3 scripts/check_docs.py --guide-mathlib-links`, where they fail. A
+failed scheduled build opens an issue, which closes itself when a later one publishes the site.
 The module shell and the introduction before the first declaration remain in static HTML; module
 docstrings between declarations are packed with them. The browser decompresses the declaration
 content in place at the existing module URL and decompresses the index for API search. Viewing
@@ -323,7 +327,7 @@ is absent; do not substitute empty data. Neither generated analysis nor plots ar
 
 ## Live repository source statistics
 
-The daily **API documentation** workflow also publishes the
+The **API documentation** workflow, which runs every three hours, also publishes the
 [Lean source history dashboard](https://www.cslib.io/cslib-frontier/stats/). It counts daily UTC
 first-parent snapshots with pinned Tokei, including the old and renamed module roots. Its
 interactive categories, measure selector, exact-value table and CSV/JSON downloads describe
@@ -337,7 +341,7 @@ python3 tools/stats/build.py --tokei /tmp/frontier-tokei/tokei
 ```
 
 Publish the generated `tools/stats/_site/` as a unit; the existing docs workflow copies it to
-`stats/` before the single Pages upload. It refreshes on the daily schedule or a manual docs
+`stats/` before the single Pages upload. It refreshes on that schedule or a manual docs
 workflow dispatch on `main`. The [dashboard README](../tools/stats/README.md) documents the
 category config, history/cache semantics, local regression tests and output overrides.
 Generated counts and pages are not versioned and are not inputs to either manual PDF.

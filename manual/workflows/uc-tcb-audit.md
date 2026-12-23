@@ -54,6 +54,20 @@ session can change that session's entries. A read can span sessions in superposi
 with a classical read from a fixed cache, including the resulting table. The call count in
 `resource_isBounded` does not bound the cost of storing that table.
 
+The [ideal wrapper](../../CslibFrontier/Crypto/Protocols/UC/Quantum/ProgrammingWrapper.lean)
+lets the simulator supply updates through the functionality's control port. The wrapper fixes
+the session. Its controller remains inaccessible to direct adversary calls even under full
+party corruption. The [two-session execution](../../CslibFrontierTests/Crypto/UCQuantumAuthenticated.lean)
+checks a rejected direct write, a forwarded write and a foreign controller's updates between
+coherent reads. Ordinary delivery still uses the original functionality.
+
+The [routed setup](../../CslibFrontier/Crypto/Protocols/UC/Quantum/RoutedSetup.lean)
+samples one immutable table per target domain and one for the other sessions. Check
+`Memory.project_program` for the reply and log update, and `routed_runEq` for equality
+from initialization through adaptive calls. The test also measures a reply and writes the
+result in another session before a second query. These results concern logical gates.
+Counting gates or estimating the runtime of a log lookup requires a separate argument.
+
 Neither layer is proved equivalent to Canetti's ITM UC model ([Canetti][canetti20], Definition 9),
 and no implication in either direction is claimed. Formal assumption records for UC predicates live
 in both
@@ -251,7 +265,7 @@ Lean source, docstrings, and `scripts/check_hardness_assumptions.py --list` for 
 | `foprf` | [OPRF.lean](../../CslibFrontier/Crypto/Protocols/UC/Functionality/OPRF.lean) | 2 | Ticket-counted two-party OPRF (`0` server, `1` client) with lazy evaluation table and ticket-conservation invariant (`foprf_ticket_conservation`). |
 | `fsyncSig` | [SyncSig.lean](../../CslibFrontier/Crypto/Protocols/UC/Functionality/SyncSig.lean) | `n` | Synchronous authenticated-round and ideal-PKI signature-chain hybrid functionality used by `DolevStrong`. |
 | `fvss`, `fvssHiding`, `fvssCommitted` | [VSS.lean](../../CslibFrontier/Crypto/Protocols/UC/Functionality/VSS.lean) | `n` | Single-dealer verifiable secret sharing with deal consistency, agreement, binding, validity, and deal-phase privacy. |
-| `indepCoinFunc` | [GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean) | 1 | Separation target for `localCoinProto_realizes_indepCoinFunc` vs. `not_gRealizes_coinSetup`. |
+| `indepCoinFunc` | [GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean) | 1 | Separation target (revealing its uniform coin on `onBackdoor`) for `localCoinProto_realizes_indepCoinFunc` vs. `not_gRealizes_coinSetup`. |
 
 ### Protocol constructions (snapshot)
 
@@ -299,10 +313,11 @@ separations, and supporting protocol infrastructure.
   asymptotic `not_realizes_fot_of_plainSenderOT` rules out `Realizes` against `fot Bool` when that
   sum is eventually at least `3 / 2 + c` for some `c > 0`.
 - **Local vs. global setup separation** ([GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean)):
-  `localCoinProto_realizesWithin_indepCoinFunc` (explicit `0`-error realization, with asymptotic
-  corollary `localCoinProto_realizes_indepCoinFunc`) contrasts with `gAdvantage_coinSetup_eq_half`
-  (exact advantage `= 1 / 2` under shared `coinSetup`, yielding `not_gRealizesWithin_coinSetup` and
-  `not_gRealizes_coinSetup`).
+  `localCoinProto_realizesWithin_indepCoinFunc` (explicit `0`-error realization in the local public
+  1-bit CRS hybrid model `localCoinCRS`, via the programming simulator `localCoinSim` reading
+  `indepCoinFunc.onBackdoor`, with asymptotic corollary `localCoinProto_realizes_indepCoinFunc`)
+  contrasts with `gAdvantage_coinSetup_eq_half` (exact advantage `= 1 / 2` under shared
+  `coinSetup`, yielding `not_gRealizesWithin_coinSetup` and `not_gRealizes_coinSetup`).
 - **Adaptive erasing vs. non-erasing separation** ([UCAdaptiveDummy.lean](../../CslibFrontierTests/Crypto/UCAdaptiveDummy.lean),
   [UCAdaptiveSeparation.lean](../../CslibFrontierTests/Crypto/UCAdaptiveSeparation.lean)):
   `erasing_adaptiveEmulates` proves emulation with erasures, while `not_adaptiveEmulates_nonErasing`
@@ -391,20 +406,23 @@ scripts/build.sh --wfail --iofail CslibFrontier.Crypto.Protocols.UC.Construction
 **Expected result:** exit status `0` with no warnings. On missing cache artifacts, restore the build
 cache via [Get oriented and build](getting-started.md) and retry.
 
-2. **Print the axioms of a headline theorem** (substitute your module and theorem name):
+2. **Run the incremental axiom audit on the target module** (substitute your module name):
 
 ```bash
-lake env lean --stdin <<'EOF'
-import CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.Realize
-#print axioms Cslib.Crypto.Protocols.UC.dh_emulatesOn_admissible_of_ddh
-EOF
+lake exe check_axioms --module CslibFrontier.Crypto.Protocols.UC.Constructions.DHKeyExchange.Realize
 ```
 
-**Expected result:** only Lean's three standard axioms, with no sorry or custom axioms:
+**Expected result:** exit status `0`, confirming every exported and private declaration in the
+module (and its `CslibFrontier` dependencies) depends only on Lean's three standard axioms
+(`propext`, `Classical.choice`, `Quot.sound`), with no `sorry` or custom axioms:
 
 ```text
-'Cslib.Crypto.Protocols.UC.dh_emulatesOn_admissible_of_ddh' depends on axioms: [propext, Classical.choice, Quot.sound]
+Axiom audit passed (incremental, 1 requested): ...
 ```
+
+Do not check in `#guard_msgs in #print axioms` tests asserting the standard three axioms—CI runs
+`lake exe check_axioms` across the entire library. Add `#print axioms` guards only for results
+intentionally restricted to a strict subset (such as choice-free theorems).
 
 3. **List registered hardness assumptions and their dependent theorems:**
 

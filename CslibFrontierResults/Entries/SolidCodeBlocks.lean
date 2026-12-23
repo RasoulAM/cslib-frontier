@@ -28,7 +28,13 @@ register_result "solid-codes-in-a-plus-b-plus" where
     Cslib.Language.isSolid_singleton_replicate_append_replicate,
     Cslib.Language.isSolid_iff_subsingleton_of_subset_posPowAppend
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by \
+    claude-source-solid-codes-in-a-plus-b-plus at commit 2ce9e36e0a against \
+    JurgensenKonstantinidis1997 (Vol. 1, Ch. 8, scan SHA-256 10c9ada5…a83bab, pages relied on \
+    read from rendered images): \
+    https://github.com/cslib-community/cslib-frontier/pull/20832#issuecomment-7957786947; \
+    agent review, not human review."
   scope := "For letters `a`, `b` of an arbitrary alphabet, proves that a solid code \
     (`IsSolid`: no empty word, infix-free, overlap-free) contains at most one word \
     `a^m b^n` with `m, n ≥ 1`. This is the bound `|C ∩ 0⁺1⁺| ≤ 1` that the remark following \
@@ -37,5 +43,5 @@ register_result "solid-codes-in-a-plus-b-plus" where
     is a solid code, and hence the reverse implication of the characterization (a language \
     inside `a⁺b⁺` is a solid code iff it has at most one element), are elementary consequences \
     of the definition, since `a^m b^n` has no nonempty proper border. The printed converse part \
-    of Lemma 11.1 is for positive `k` and is not used. The general Lemma 11.1 for solid codes \
-    in `0⁺X*1⁺` and Theorems 11.8–11.11 are not formalized."
+    of Lemma 11.1 is for positive `k` and is not used. The general Lemma 11.1 is the entry \
+    `solid-codes-in-zero-plus-x-star-one-plus`; Theorems 11.8–11.11 are not formalized."

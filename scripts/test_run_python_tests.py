@@ -220,6 +220,65 @@ class RunSuiteTests(unittest.TestCase):
         self.assertIn("=== FAIL: test_empty (exit 5,", err)
         self.assertIn("Ran 0 tests", err)
 
+    def test_disables_git_background_maintenance_in_subprocesses(self) -> None:
+        self.write(
+            "scripts/test_git_env.py",
+            "import os, subprocess, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_git_config_without_git_config_env(self):\n"
+            "        self.assertFalse(any(k.startswith('GIT_CONFIG_') for k in os.environ))\n"
+            "        gc = subprocess.check_output(['git', 'config', '--get', 'gc.auto'], text=True).strip()\n"
+            "        maint = subprocess.check_output(['git', 'config', '--get', 'maintenance.auto'], text=True).strip()\n"
+            "        self.assertEqual(gc, '0')\n"
+            "        self.assertEqual(maint, 'false')\n",
+        )
+        code, out, err = self.run_suite(workers=1)
+        self.assertEqual(code, 0, out + err)
+
+    def test_explicit_modules_supports_paths_and_names_in_size_order(self) -> None:
+        self.write(
+            "scripts/test_small.py",
+            "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n",
+        )
+        self.write(
+            "scripts/test_large.py",
+            "import unittest\n" + "# pad\n" * 40 + "class T(unittest.TestCase):\n    def test_b(self): pass\n",
+        )
+        self.write(
+            "scripts/test_unselected.py",
+            "raise AssertionError('unselected module must not run')\n",
+        )
+        resolved, errs = runner.resolve_explicit_modules(
+            self.scripts,
+            ["scripts/test_small.py", "test_large", "test_small"],
+            root=self.root,
+        )
+        self.assertEqual(errs, [])
+        self.assertEqual([name for name, _ in resolved], ["test_large", "test_small"])
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = runner.main(
+                [
+                    "--root", str(self.root),
+                    "--workers", "2",
+                    "--modules", "scripts/test_small.py", "test_large",
+                ]
+            )
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+        self.assertIn("Ran 2 modules (2 tests)", out.getvalue())
+        self.assertNotIn("test_unselected", out.getvalue())
+
+    def test_explicit_modules_fails_closed_on_missing_or_outside_path(self) -> None:
+        self.write("outside.py", "x = 1\n")
+        code, _, err = self.run_suite(
+            modules=["test_does_not_exist", str(self.root / "outside.py")],
+            workers=1,
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", err)
+        self.assertIn("outside", err)
+
 
 if __name__ == "__main__":
     unittest.main()

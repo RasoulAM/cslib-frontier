@@ -9,9 +9,7 @@ module
 
 import CslibFrontier.Computability.Kolmogorov.TimeBounded.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.Dot
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
 import CslibFrontier.Crypto.Computational.GoldreichLevin.Concrete
 import CslibFrontier.Crypto.Computational.OneWay.CondEPPRG
 import CslibFrontier.Crypto.Computational.OneWay.LiuPass.Concrete
@@ -19,10 +17,9 @@ import CslibFrontier.Crypto.Primitives.Garbling.Adaptive
 import CslibFrontier.Crypto.Primitives.Garbling.Concrete
 import CslibFrontier.Foundations.Data.Nat.Asymptotics
 import CslibFrontier.Foundations.Data.Nat.Log
-import CslibFrontier.Probability.Entropy.BitString
+import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.PPT
-import Mathlib.Tactic.NormNum
 
 /-!
 # Concrete Goldreich–Levin, garbling, and Liu–Pass boundary tests
@@ -356,6 +353,36 @@ private theorem controlTime_witness_checks (k : ℕ) :
   ⟨not_twoStageControlWithin_choose_zero_states k 2 100 ⟨2, 4, 1, 1⟩ viewLenSimAdv,
     not_twoStageControlWithin_guess_zero_states k ⟨2, 4, 100⟩ 2 1 1 viewLenSimAdv⟩
 
+/-- Boundary two-stage adversary whose stage-2 output length `2 ^ n` is constant (`1`) at `n = 0`
+but grows exponentially across `n : ℕ`. -/
+private def expGuessTwoStage : ℕ → TwoStage Unit Unit Unit (List Bool) Unit :=
+  fun n => ⟨fun _ => pure ((), ()), fun _ _ => pure (List.replicate (2 ^ n) true)⟩
+
+/-- Boundary witness: because `TwoStageControlWithin` bounds stage 2 globally across all `n : ℕ`
+(independent of `k`), `expGuessTwoStage` is rejected at `k = 0` for every budget. -/
+theorem not_twoStageControlWithin_expGuess_zero (budget : TwoStageControlBudget) :
+    ¬ TwoStageControlWithin encUnit encUnit encUnit encBits encUnit 0 budget expGuessTwoStage := by
+  rintro ⟨_, ⟨T₂, hT₂, hctrl⟩⟩
+  have hpoly : PolynomiallyBounded (fun n =>
+      budget.guess.eval (encProd encUnary (encProd encUnit encUnit) (n, (), ())).length) := by
+    have hlen : ∀ n,
+        (encProd encUnary (encProd encUnit encUnit) (n, (), ())).length = 2 * n + 2 := by
+      intro n
+      simp only [length_encProd, encUnary_apply, show (encUnit ()).length = 0 from rfl,
+        List.length_replicate]
+    simp_rw [hlen, PolyControlBudget.eval]
+    fun_prop
+  obtain ⟨n, hn⟩ := hpoly.eventually_lt_two_pow.exists
+  have hsupp : List.replicate (2 ^ n) true ∈
+      (ProbComp.eval ((expGuessTwoStage n).guess () ())).support := by
+    simp [expGuessTwoStage]
+  have hlen_le := hctrl.computesInTimeOn.length_le (n, (), ()) hsupp
+  have hle : 2 ^ n ≤
+      budget.guess.eval (encProd encUnary (encProd encUnit encUnit) (n, (), ())).length := by
+    have hbits : (encBits (List.replicate (2 ^ n) true)).length = 2 ^ n := by simp
+    exact hbits ▸ hlen_le.trans (hT₂ (n, (), ()))
+  omega
+
 private theorem computesInTimeOn_of_viewLenSimAdv :
     ∃ (states : ℕ) (T : ℕ × Unit × Option PrvView → ℕ),
       ComputesInTimeOn (encProd encUnary (encProd encUnit (encSilentOption encPrvView))) encBool
@@ -630,6 +657,19 @@ private theorem kolmogorov_largeWindow_behavioral_break_test :
     not_kolmogorovOneSided_largeWindow_succWithin (by omega) le_rfl hadm (by norm_num),
     not_kolmogorovApprox_largeWindow_succWithin (by omega) le_rfl hadm (by norm_num)⟩
 
+/-- Boundary regression witness: at `t = 0`, `timeBounded (fun _ => 0) x = ⊤`, so
+`constZeroHeuristic` has success probability `0` (not `1`) across exact, one-sided, and symmetric
+prediction games. -/
+example :
+    Game.succProbability (kolmogorovExactGame (fun _ => 0) constZeroHeuristic 2) = 0 ∧
+    Game.succProbability (kolmogorovOneSidedGame (fun _ => 0)
+      LiuPassConverse.maxComplexity constZeroHeuristic 2) = 0 ∧
+    Game.succProbability (kolmogorovApproxGame (fun _ => 0)
+      LiuPassConverse.maxComplexity constZeroHeuristic 2) = 0 :=
+  ⟨succProbability_kolmogorovExact_zeroTime_eq_zero rfl constZeroHeuristic,
+    succProbability_kolmogorovOneSided_zeroTime_eq_zero rfl constZeroHeuristic,
+    succProbability_kolmogorovApprox_zeroTime_eq_zero rfl constZeroHeuristic⟩
+
 private theorem liuPassCore_zeroTime_behavioral_break_test :
     WithinZeroDecoder 2 1 liuPassZeroTimeInverter ∧
     ¬ WithinZeroDecoder 2 1 (fun _ _ => pure []) ∧
@@ -709,7 +749,7 @@ private theorem computableInPolyTime_testThresholdVal (c : ℕ) :
 private theorem condEPPRG_satisfies_concrete_generator_within_test
     {G : List Bool → List Bool} {α : ℕ}
     (hG : CondEPPRG G (fun n => 1 / (n : ℝ) ^ 2) 3 α) :
-    ∃ t : ℕ → ℕ, Cslib.Complexity.MildlyHardOnAverage (Kolmogorov.timeBoundedNat t) := by
+    ∃ t : ℕ → ℕ, Cslib.Complexity.MildlyHardOnAverageENat (Kolmogorov.timeBounded t) := by
   obtain ⟨hG_poly, hG_len, E, hE, hG_sec, hG_ent⟩ := hG
   let truncG : ℕ × List Bool → List Bool := fun p => (G p.2).take ((G p.2).length - p.1)
   have htrunc_poly : ComputableInPolyTime truncG (encProd encUnary encBits) encBits := by
@@ -792,7 +832,7 @@ private theorem condEPPRG_satisfies_concrete_generator_within_test
     have hsub : ((testStretch (testSeedLen m) - m : ℕ) : ℝ) = c_off m := rfl
     dsimp [B, testStretch] at *; linarith [hn_ent, htake, hsub]
   have hlow_ev : ∀ᶠ m in atTop, ∀ x ∈ (pG m).support,
-      Kolmogorov.timeBoundedNat t (List.ofFn x) < m - k m := by
+      Kolmogorov.timeBounded t (List.ofFn x) < ((m - k m : ℕ) : ℕ∞) := by
     filter_upwards
       [tendsto_testSeedLen.eventually (Nat.eventually_le_log (c_sim + 17) Nat.one_lt_two),
       eventually_ge_atTop 2] with m hlog hm2 x hx
@@ -816,10 +856,8 @@ private theorem condEPPRG_satisfies_concrete_generator_within_test
         exact hp₀_mono (hlen_enc.trans (Nat.add_le_add_right hm_ge 9)))
       rw [htrunc] at hk
       exact hk.trans (Nat.cast_le.mpr (Nat.add_le_add_right hlen_enc c_sim))
-    have hnat := (Kolmogorov.timeBoundedNat_le_iff (Kolmogorov.timeBounded_ne_top (by
-      rw [List.length_take_of_le hm_le]
-      exact (Nat.succ_le_succ (Nat.le_add_right m 9)).trans (hp₀_ge (m + 9))))).mpr htb
     rw [BitString.ofFn_ofList (List.length_take_of_le hm_le)]
+    refine htb.trans_lt (ENat.natCast_lt_natCast.mpr ?_)
     have hlog_le : Nat.log 2 (testSeedLen m) ≤ testSeedLen m := Nat.log_le_self 2 _
     dsimp [k, testStretch] at *
     have hstr := (lt_testStretch_testSeedLen m).2

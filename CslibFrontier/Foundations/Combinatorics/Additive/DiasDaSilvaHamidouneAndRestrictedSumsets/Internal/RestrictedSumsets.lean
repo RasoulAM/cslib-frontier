@@ -14,6 +14,7 @@ public import Mathlib.Data.Nat.Prime.Defs
 
 import CslibFrontier.Foundations.Combinatorics.Additive.DiasDaSilvaHamidouneAndRestrictedSumsets.Internal.PolynomialMethod
 import CslibFrontier.Foundations.Data.Fin.CardFilter
+import CslibFrontier.Foundations.Data.Fin.SumChooseTwo
 import CslibFrontier.Foundations.Data.Nat.Choose.Two
 
 /-!
@@ -72,7 +73,7 @@ private theorem card_restrictedKSumset_ge_charP_core {K : Type*} [Field K] [Deci
     Or.inr ⟨hlt, Nat.sub_pos_iff_lt.mp ((Nat.zero_le _).trans_lt hlt)⟩
   have hsum_d : ∑ i : Fin k, d i = N + k.choose 2 := by
     simp only [d, Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-      smul_eq_mul, sum_fin_val_eq_choose_two, Finset.sum_boole, Nat.cast_id,
+      smul_eq_mul, Cslib.ForMathlib.Fin.sum_val_eq_choose_two, Finset.sum_boole, Nat.cast_id,
       Cslib.ForMathlib.Fin.card_filter_le_val]; omega
   have hlt_A (i : Fin k) : d i < A.card := by
     dsimp only [d]
@@ -131,7 +132,7 @@ theorem card_restrictedSumset_ge_of_card_one {G : Type*} [AddCommGroup G] [Decid
     {A B : Finset G} (hA : A.card = 1) :
     B.card - 1 ≤ (restrictedSumset A B).card := by
   obtain ⟨a₀, rfl⟩ := Finset.card_eq_one.mp hA
-  exact Finset.pred_card_le_card_erase.trans <|
+  exact Finset.card_sub_one_le_card_erase.trans <|
     (Finset.card_image_of_injective (s := B.erase a₀) (add_right_injective a₀)).symm.trans_le <|
       Finset.card_le_card <| Finset.image_subset_iff.mpr fun b hb =>
         mem_restrictedSumset_of_ne (Finset.mem_singleton_self a₀)

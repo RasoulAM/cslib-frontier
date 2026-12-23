@@ -3314,7 +3314,8 @@ register_result "gmw-zero-knowledge" where
   ]
   scope := "From any nonuniformly one-way function, every language L in NP and every \
     NPRelation R admits a sequentially amplified ZKProof system (adapted masked-3SAT \
-    protocol) with soundness (1/3)^(n+1), NegligibleSoundness, and auxiliary-input zero \
+    protocol) with a polynomially balanced witness relation (ZKProof.polyBalanced_isWitness), \
+    soundness (1/3)^(n+1), NegligibleSoundness, and auxiliary-input zero \
     knowledge in family-indexed, unbounded-auxiliary-input, and Goldreich instance-indexed \
     forms; the relation version preserves R's native witnesses via a Levin reduction. \
     Theorem 4.4.10 assumes a commitment scheme with nonuniform secrecy, which the remark after \
@@ -9991,18 +9992,22 @@ register_result "owf-iterate-not-one-way" where
   ]
   theorems := [Cslib.Crypto.exists_oneWay_not_oneWay_iterate_ceil_rpow,
     Cslib.Crypto.exists_oneWay_not_oneWay_iterate]
-  review := .agentReviewed
-  reviewNote := "Source check by independent_6278, relayed by codex-coord-20261111-1634. \
-    https://github.com/cslib-community/cslib-frontier/pull/6278#pullrequestreview-5947794435 \
-    Audit baseline commit d81d33cd8c0c."
+  review := .recorded
+  reviewNote := "Prior source check by independent_6278, relayed by codex-coord-20261111-1634, \
+    at commit d81d33cd8c0c in \
+    https://github.com/cslib-community/cslib-frontier/pull/6278#pullrequestreview-5947794435; \
+    reset to .recorded awaiting fresh non-author delta source review after strengthening both \
+    headlines to require a length-preserving witness, polynomial-time iterates, and an explicit \
+    uniform strict-PPT inverter."
   scope := "OneWay on List Bool: polynomial-time computable, with negligible inversion \
     probability for every uniform strict-PPT inverter given unary n and f x for uniform n-bit \
-    x (any preimage accepted). If some OneWay function exists, one OneWay f with a single \
-    polynomial-time output length m(n) per input length (Definition 10.1's family) has \
-    x ↦ f^[⌈|x| ^ c⌉] x not OneWay for every real c > 0, and more generally for every count \
-    that is at least 2 for all large n. The draft's parametric Definition 10.1 is read \
-    asymptotically; the draft's hint only asks for a counterexample, and the construction is \
-    the library's own."
+    x (any preimage accepted). If some OneWay function exists, one length-preserving OneWay f \
+    (∀ x, (f x).length = x.length) has every iterate x ↦ f^[⌈|x| ^ c⌉] x (for every real c > 0, \
+    and more generally x ↦ f^[k |x|] x for every count k with k n ≥ 2 for all large n) \
+    polynomial-time computable (ComputableInPolyTime), inverted with non-negligible probability \
+    by a uniform strict-PPT inverter, and hence not OneWay. The draft's parametric Definition \
+    10.1 is read asymptotically; the draft's hint only asks for a counterexample, and the \
+    construction is the library's own."
 
 register_result "mpda-well-nested-reachability" where
   title := "Inductive saturation characterizes well-nested reachability"
@@ -10851,7 +10856,9 @@ register_result "xpoly-hash-prediction" where
   scope := "The first query is the empty message, with digest equal to the key. The second \
     message is the singleton zero, and the adversary predicts the square of the first digest. \
     The attack wins with probability one for any finite field and any length bound of at \
-    least one. Both stages have strict PPT certificates at each prime modulus."
+    least one. Over prime fields, a single uniform strict PPT two-stage adversary taking the \
+    modulus in binary realizes the attack via binary multiplication and remainder across all \
+    prime-supported setups."
 
 register_result "variable-length-polynomial-not-universal" where
   title := "The coefficient hash Hfpoly fails universality on variable-length messages"
@@ -13685,8 +13692,8 @@ register_result "btree-rank-comparison-lower-bound" where
     general (BTree α β × α) inputs (IsRank.lowerBound_infinite), and over well-formed B-trees \
     WFInput α β t of minimum degree t ≥ 2 (IsRank.lowerBound_wfInput_infinite). Bounds \
     comparison queries in FreeM (LEQuery α) rather than machine instructions. The companion \
-    lookup bound is in the LookupLowerBound module, proved for trees with distinct values \
-    (IsLookup.lowerBound_wfInput_infinite assumes an infinite value type)."
+    lookup bound, ⌈log₂(2n + 1)⌉ for every value type, is in the LookupLowerBound module \
+    (IsLookup.lowerBound_wfInput_infinite)."
 
 register_result "nexp-bounded-acceptance-complete" where
   title := "Bounded nondeterministic acceptance is NEXP-complete, and its EXP membership \

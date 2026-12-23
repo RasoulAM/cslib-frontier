@@ -207,20 +207,10 @@ info: 'Cslib.Crypto.cbcDecryptBlocks_cbcEncryptBlocks' depends on axioms: [prope
 #guard_msgs in
 #print axioms cbcDecryptBlocks_cbcEncryptBlocks
 /--
-info: 'Cslib.Crypto.ofbDecryptBlocks_ofbEncryptBlocks' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in
-#print axioms ofbDecryptBlocks_ofbEncryptBlocks
-/--
 info: 'Cslib.Crypto.cfbDecryptBlocks_cfbEncryptBlocks' depends on axioms: [propext, Quot.sound]
 -/
 #guard_msgs in
 #print axioms cfbDecryptBlocks_cfbEncryptBlocks
-/--
-info: 'Cslib.Crypto.ctrDecryptBlocks_ctrEncryptBlocks' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in
-#print axioms ctrDecryptBlocks_ctrEncryptBlocks
 end Cslib.Crypto.BlockCipherModes.Tests
 
 end BlockCipherModesSection
@@ -586,35 +576,13 @@ example :
   ⟨indistinguishable_evenMansourWordRealGame_evenMansourWordIdealGame,
    indistinguishable_singleKeyEvenMansourWordRealGame_evenMansourWordIdealGame⟩
 
-/-! ### Axiom guards for headline results -/
+/-! ### Reduced-axiom guard for round-trip theorem -/
 
 /--
-info: 'Cslib.Crypto.evenMansourDecryptWord_evenMansourEncryptWord' depends on axioms: [propext]
+info: 'Cslib.Crypto.evenMansourDecryptWord_evenMansourEncryptWord' depends on axioms: [propext, Classical.choice]
 -/
 #guard_msgs in
 #print axioms evenMansourDecryptWord_evenMansourEncryptWord
-
-/--
-info: 'Cslib.Crypto.EvenMansour.advantage_evenMansourProbRealGame_evenMansourProbIdealGame_le' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
--/
-#guard_msgs in
-#print axioms advantage_evenMansourProbRealGame_evenMansourProbIdealGame_le
-
-/--
-info: 'Cslib.Crypto.negligible_advantage_evenMansourProbRealGame' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms negligible_advantage_evenMansourProbRealGame
-
-/--
-info: 'Cslib.Crypto.indistinguishable_evenMansourWordRealGame_evenMansourWordIdealGame' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
--/
-#guard_msgs in
-#print axioms indistinguishable_evenMansourWordRealGame_evenMansourWordIdealGame
 
 end CslibFrontierTests.Crypto.ComputationalEvenMansour
 

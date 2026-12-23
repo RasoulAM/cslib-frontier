@@ -291,8 +291,9 @@ theorem exists_isWirelessDualTrajectory_of_myopic [Fintype R] [Fintype L] [Finty
     diag, hdiag_mono, hp_unif⟩
 
 /-- **Unconditional global convergence of wireless Max-Weight dual congestion control**
-([OzdaglarSrikant2007], §22.1, Eqs. (22.15), (22.21), p. 578): combines wireless Carathéodory
-trajectory existence (as the single-schedule Euler/Filippov limit) with Lyapunov convergence. -/
+([OzdaglarSrikant2007], §22.1, Eqs. (22.15), (22.21), p. 578): combines global wireless
+Carathéodory trajectory existence under myopic rate control and Max-Weight scheduling with
+Lyapunov convergence. -/
 theorem exists_isWirelessDualTrajectory_tendsto_of_myopic [Fintype R] [Fintype L] [Fintype S]
     [DecidableEq L] [Nonempty S]
     (hcap : ∀ l, 0 ≤ W.capacity l)
@@ -306,6 +307,11 @@ theorem exists_isWirelessDualTrajectory_tendsto_of_myopic [Fintype R] [Fintype L
       (∀ t ∈ Ici (0 : ℝ), IsScheduleDist (f t)) ∧
       (∀ t ∈ Ici (0 : ℝ), ∀ f', IsScheduleDist f' →
         ∑ l, p t l * W.scheduledCapacity f' l ≤ ∑ l, p t l * W.scheduledCapacity (f t) l) ∧
+      (∀ t ∈ Ici (0 : ℝ), ∀ r, 0 ≤ x t r) ∧
+      (∀ t ∈ Ici (0 : ℝ), ∀ r,
+        derivWithin (W.utility r) (Ici 0) (x t r) ≤ W.routePrice (p t) r) ∧
+      (∀ t ∈ Ici (0 : ℝ), ∀ r,
+        0 < x t r → derivWithin (W.utility r) (Ici 0) (x t r) = W.routePrice (p t) r) ∧
       Tendsto x atTop (𝓝 xStar) ∧
       (∀ r, 0 < xStar r →
         Tendsto (fun t => W.routePrice (p t) r) atTop (𝓝 (W.routePrice pStar r))) ∧
@@ -315,7 +321,7 @@ theorem exists_isWirelessDualTrajectory_tendsto_of_myopic [Fintype R] [Fintype L
     W.exists_isWirelessDualTrajectory_of_myopic hcap hU hstrict hp₀ hx₀0 hx₀_le
   obtain ⟨hxlim, hqlim, hplim⟩ :=
     htraj.tendsto_of_myopic hcap hU hstrict hkkt hf_dist hf_max hx0 hctrl_le hctrl_eq
-  exact ⟨x, f, p, hp0_eq, htraj, hf_dist, hf_max, hxlim, hqlim, hplim⟩
+  exact ⟨x, f, p, hp0_eq, htraj, hf_dist, hf_max, hx0, hctrl_le, hctrl_eq, hxlim, hqlim, hplim⟩
 
 /-- Continuous-time Cesàro time-average schedule distribution `(1 / T) ∫_0^T f t s dt`
 ([OzdaglarSrikant2007], §22.1, p. 578). -/
@@ -812,9 +818,9 @@ theorem wirelessDualIter_lyapunov_le [Fintype R] [Fintype L] [Fintype S]
             W.utility r (xStar r) - W.routePrice pStar r * xStar r :=
           NetworkUtilityModel.IsKKT.priceTaking_optimal
             (M := { W.toNetworkUtilityModel with capacity := W.scheduledCapacity fStar })
-            ⟨⟨hkkt.feasible.1, hkkt.feasible.2.2⟩, hkkt.price_nonneg, hkkt.comp_slack,
-              hkkt.deriv_le, hkkt.deriv_eq_of_pos⟩
-            (fun r => (hU r).concaveOn) (fun r => (hU r).differentiableOn) r (hrate_mem k r).1
+            ⟨⟨hkkt.feasible.1, hkkt.feasible.2.2⟩, hkkt.differentiableWithinAt, hkkt.price_nonneg,
+              hkkt.comp_slack, hkkt.deriv_le, hkkt.deriv_eq_of_pos⟩
+            (fun r => (hU r).concaveOn) r (hrate_mem k r).1
         nlinarith
       have hcs_np : ∑ l, (p k l - pStar l) * (W.linkLoad xStar l - W.scheduledCapacity fStar l) ≤
           0 := Finset.sum_nonpos fun l _ => by

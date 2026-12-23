@@ -60,12 +60,17 @@ online decoder `prefixDecode` for finite prefix codes.
 ## Main results
 
 * `Cslib.Language.isSuffixFree_iff_isPrefixFree_reverse`,
-  `Cslib.Language.IsSuffixFree.isUniquelyDecodable`: reversal duality and unique decodability of
-  suffix codes.
+  `Cslib.Language.IsSuffixFree.append_inj`,
+  `Cslib.Language.IsSuffixFree.isUniquelyDecodable`: reversal duality, unambiguous trailing
+  codeword separation, and unique decodability of suffix codes.
 * `Cslib.Language.IsInfixFree.isBiprefix`, `Cslib.Language.IsOutfixFree.isBiprefix`,
   `Cslib.Language.IsHypercode.isInfixFree`, `Cslib.Language.IsHypercode.isOutfixFree`,
   `Cslib.Language.isHypercode_of_length_eq`: hierarchy inclusions.
 * `Cslib.Language.isPrefixFree_image_languageHom`: prefix-code composition.
+* `Cslib.Language.isPrefixFree_image_languageHom_iff`,
+  `Cslib.Language.isSuffixFree_image_languageHom_iff`: a morphism that is injective on letters with
+  a prefix-free (suffix-free) set of nonempty letter images preserves and reflects prefix-freeness
+  (suffix-freeness).
 * `Cslib.Language.isRightUnitarySubmonoid_iff_isPrefixFree_wordBase`,
   `Cslib.Language.isLeftUnitarySubmonoid_iff_isSuffixFree_wordBase`,
   `Cslib.Language.isBiunitarySubmonoid_iff_isBiprefix_wordBase`,
@@ -139,6 +144,17 @@ subword (`List.Sublist`) of another. -/
 /-- Any subset of a suffix-free set is suffix-free. -/
 theorem IsSuffixFree.anti (hC : IsSuffixFree C) (hDC : D ⊆ C) : IsSuffixFree D :=
   fun _ hx _ hy => hC _ (hDC hx) _ (hDC hy)
+
+/-- Appending words from a suffix-free set `C` determines both the prefix and the trailing codeword
+unambiguously. -/
+theorem IsSuffixFree.append_inj (hC : IsSuffixFree C) {p₁ p₂ x y : List α}
+    (hx : x ∈ C) (hy : y ∈ C) (heq : p₁ ++ x = p₂ ++ y) : p₁ = p₂ ∧ x = y := by
+  have hxy : x = y := by
+    rcases List.append_eq_append_iff.mp heq with ⟨u, rfl, hu⟩ | ⟨u, rfl, hu⟩
+    · exact (hC y hy x hx ⟨u, hu.symm⟩).symm
+    · exact hC x hx y hy ⟨u, hu.symm⟩
+  subst hxy
+  exact ⟨List.append_cancel_right heq, rfl⟩
 
 /-- Suffix-freeness is dual to prefix-freeness under language reversal. -/
 theorem isSuffixFree_iff_isPrefixFree_reverse (C : _root_.Language α) :
@@ -356,6 +372,54 @@ theorem isPrefixFree_image_languageHom {C : Set (List α)} (hC : IsPrefixFree C)
     rw [hnil x, hnil y]
   · rintro _ ⟨x, hx, rfl⟩ _ ⟨y, hy, rfl⟩ hp
     exact congrArg h (hC x hx y hy (prefix_of_languageHom_prefix hinj hpf hε hp))
+
+/-- A morphism that is injective on letters and maps them to a prefix-free set of nonempty words
+preserves and reflects prefix-freeness. -/
+theorem isPrefixFree_image_languageHom_iff {C : Set (List α)} {h : _root_.Language.Hom α β}
+    (hinj : Function.Injective fun a => h [a])
+    (hpf : IsPrefixFree (Set.range fun a => h [a])) (hε : [] ∉ Set.range fun a => h [a]) :
+    IsPrefixFree (h '' C) ↔ IsPrefixFree C := by
+  refine ⟨fun hC x hx y hy hxy => ?_, fun hC => isPrefixFree_image_languageHom hC hinj hpf⟩
+  have heq := hC _ ⟨x, hx, rfl⟩ _ ⟨y, hy, rfl⟩
+    (let ⟨t, ht⟩ := hxy; ⟨h t, by rw [← _root_.Language.Hom.map_append, ht]⟩)
+  have hyx := prefix_of_languageHom_prefix hinj hpf hε (show h y <+: h x by rw [heq])
+  exact hxy.eq_of_length (hxy.length_le.antisymm hyx.length_le)
+
+/-- A morphism that is injective on letters and maps them to a suffix-free set of nonempty words
+preserves and reflects suffix-freeness. The proof reverses letter images and applies
+`isPrefixFree_image_languageHom_iff`. -/
+theorem isSuffixFree_image_languageHom_iff {C : Set (List α)} {h : _root_.Language.Hom α β}
+    (hinj : Function.Injective fun a => h [a])
+    (hsf : IsSuffixFree (Set.range fun a => h [a])) (hε : [] ∉ Set.range fun a => h [a]) :
+    IsSuffixFree (h '' C) ↔ IsSuffixFree C := by
+  let hR : _root_.Language.Hom α β := _root_.Language.Hom.lift fun a => (h [a]).reverse
+  have hRrev (x : List α) : hR x.reverse = (h x).reverse := by
+    induction x with
+    | nil => simp [hR]
+    | cons a x ih =>
+      rw [List.reverse_cons, _root_.Language.Hom.map_append, ih, _root_.Language.Hom.map_cons h,
+        List.reverse_append]
+      simp [hR, _root_.Language.Hom.lift_eq_flatMap]
+  have hsing (a : α) : hR [a] = (h [a]).reverse := by simpa using hRrev [a]
+  have himg : _root_.Language.reverse (h '' C) = hR '' _root_.Language.reverse C := by
+    ext w
+    constructor
+    · rintro ⟨x, hx, hxw⟩
+      exact ⟨x.reverse, _root_.Language.reverse_mem_reverse.mpr hx,
+        by rw [hRrev, hxw, List.reverse_reverse]⟩
+    · rintro ⟨y, hy, rfl⟩
+      exact ⟨y.reverse, hy, by simpa using (congrArg List.reverse (hRrev y.reverse)).symm⟩
+  refine (isSuffixFree_iff_isPrefixFree_reverse (h '' C : _root_.Language β)).trans
+    (himg ▸ (isPrefixFree_image_languageHom_iff (h := hR) ?_ ?_ ?_).trans
+      (isSuffixFree_iff_isPrefixFree_reverse (C : _root_.Language α)).symm)
+  · exact fun a b hab => hinj (List.reverse_injective (by simpa only [hsing] using hab))
+  · rintro _ ⟨a, rfl⟩ _ ⟨b, rfl⟩ hab
+    dsimp only at hab ⊢
+    rw [hsing, hsing, List.reverse_prefix] at hab
+    rw [hsing, hsing]
+    exact congrArg List.reverse (hsf _ ⟨a, rfl⟩ _ ⟨b, rfl⟩ hab)
+  · rintro ⟨a, ha⟩
+    exact hε ⟨a, List.reverse_eq_nil_iff.mp ((hsing a).symm.trans ha)⟩
 
 end CodeClasses
 

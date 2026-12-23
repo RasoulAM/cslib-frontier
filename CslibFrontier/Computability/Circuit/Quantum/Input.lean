@@ -58,6 +58,11 @@ classical input, writing a basis string agrees with initializing the concatenate
 * `Cslib.Quantum.measureProb_embedState_accepting`, `Cslib.Quantum.acceptProb_of_width_le`:
   embedding a state along a qubit-`0`-fixing wire map, or widening a register, preserves acceptance
   probability.
+* `Cslib.Quantum.measureProb_embedState`, `Cslib.Quantum.measureProb_sum_embedState`: measuring an
+  embedded state, and a superposition of states embedded over strings that differ off the selected
+  qubits, which measures like a mixture.
+* `Cslib.Quantum.measureProb_run_flatMap_mapWires_exists`: copies of a circuit on disjoint parts
+  of a register, started alike, end with some part in an event as independent repetitions do.
 * `Cslib.Quantum.measureProb_disjoint_oracle_step`: single-query deferred-measurement Bernoulli
   mixture identity for a circuit on a disjoint block followed by a CNOT and a disjoint remainder.
 * `Cslib.Quantum.parallelSelectCodes_eq_range`, `Cslib.Quantum.length_parallelSelectCodes`,
@@ -372,6 +377,104 @@ theorem measureProb_embedState_accepting (hp : 0 < p) (hN : 0 < N)
   refine (sum_congr rfl fun y _ => ?_).trans (sum_agreeOff_comp e x _)
   rw [embedState_apply, if_congr (hacc y) rfl rfl]
   split_ifs <;> simp
+
+/-- **Measuring an embedded state**: the outcomes `S` have the probability of the outcomes on the
+selected qubits that, completed by `x` on the other qubits, lie in `S`. -/
+theorem measureProb_embedState (e : Fin p ↪ Fin N) (x : Fin N → Bool) (ψ : Qubits p)
+    (S : Finset (Fin N → Bool)) :
+    measureProb (embedState e x ψ) S = measureProb ψ (univ.filter fun z => glue e z x ∈ S) := by
+  rw [measureProb, measureProb, sum_filter, ← sum_agreeOff_comp e x,
+    ← sum_subset (subset_univ S) fun y _ hy => ?_]
+  · refine sum_congr rfl fun y hy => ?_
+    rw [embedState_apply]
+    split_ifs with h h'
+    · rfl
+    · exact absurd ((glue_comp_of_agreeOff h).symm ▸ hy) h'
+    · simp
+  · split_ifs with h h'
+    · exact absurd ((glue_comp_of_agreeOff h) ▸ h') hy
+    · rfl
+    · rfl
+
+/-- **Embeddings over different fixed strings measure like a mixture.** If the strings `x k`
+pairwise differ off the qubits `e`, the states `embedState e (x k) (ψ k)` have disjoint supports,
+and the outcomes `S` of their superposition with amplitudes `c k` have the sum of their
+probabilities weighted by `‖c k‖ ^ 2`. -/
+theorem measureProb_sum_embedState {κ : Type*} [Fintype κ] (e : Fin p ↪ Fin N)
+    (x : κ → Fin N → Bool) (hx : ∀ k k', AgreeOff e (x k) (x k') → k = k') (c : κ → ℂ)
+    (ψ : κ → Qubits p) (S : Finset (Fin N → Bool)) :
+    measureProb (∑ k, c k • embedState e (x k) (ψ k)) S =
+      ∑ k, ‖c k‖ ^ 2 * measureProb (embedState e (x k) (ψ k)) S := by
+  simp only [measureProb, mul_sum]
+  rw [sum_comm]
+  refine sum_congr rfl fun y _ => ?_
+  simp only [WithLp.ofLp_sum, WithLp.ofLp_smul, Finset.sum_apply, Pi.smul_apply, smul_eq_mul,
+    embedState_apply]
+  by_cases h : ∃ k, AgreeOff e y (x k)
+  · obtain ⟨k, hk⟩ := h
+    have hne (k' : κ) (hk' : k' ≠ k) : ¬ AgreeOff e y (x k') := fun h' =>
+      hk' (hx k' k fun j hj => (h' j hj).symm.trans (hk j hj))
+    rw [sum_eq_single k (fun k' _ hk' => by rw [ite_eq_right (hne k' hk'), mul_zero]) (by simp),
+      sum_eq_single k (fun k' _ hk' => by simp [hne k' hk']) (by simp), ite_eq_left hk, norm_mul,
+      mul_pow]
+  · push Not at h
+    simp [h]
+
+/-- **Independent repetitions.** Copies of a circuit `C` on pairwise disjoint parts `e j` of a
+register, each part starting on `z`, end with some part's outcome in `S` with probability
+`1 - (1 - p) ^ k`, where `p` is the probability that one run of `C` on `z` ends in `S`. -/
+theorem measureProb_run_flatMap_mapWires_exists {k : ℕ} (C : Circuit m)
+    (e : Fin k → Fin m ↪ Fin N) (he : ∀ j j', j ≠ j' → ∀ i i', e j i ≠ e j' i')
+    (X : Fin N → Bool) (z : Fin m → Bool) (hX : ∀ j, X ∘ e j = z) (S : Finset (Fin m → Bool)) :
+    measureProb (Circuit.run ((List.finRange k).flatMap fun j => (C.mapWires (e j))) X)
+        (univ.filter fun Y => ∃ j, Y ∘ e j ∈ S) =
+      1 - (1 - measureProb (Circuit.run C z) S) ^ k := by
+  classical
+  set ψ := Circuit.run ((List.finRange k).flatMap fun j => (C.mapWires (e j))) X
+  set a := (Circuit.run C z).ofLp
+  -- the copies together sit on the pairs `(j, i)`
+  let E : Fin k × Fin m ↪ Fin N := ⟨fun q => e q.1 q.2, fun q q' h => by
+    have h : e q.1 q.2 = e q'.1 q'.2 := h
+    by_cases hq : q.1 = q'.1
+    · rw [hq] at h
+      exact Prod.ext hq ((e q'.1).injective h)
+    · exact absurd h (he _ _ hq _ _)⟩
+  have hamp (Y : Fin N → Bool) :
+      ‖ψ.ofLp Y‖ ^ 2 = if AgreeOff E Y X then ∏ j, ‖a (Y ∘ e j)‖ ^ 2 else 0 := by
+    rw [show ψ.ofLp Y = _ from Circuit.eval_ket_apply _ _ _,
+      Circuit.matrix_flatMap_mapWires_indexed _ e (fun _ => C)
+        ((List.nodup_finRange k).imp fun hne => he _ _ hne)]
+    by_cases hA : AgreeOff E Y X
+    · rw [ite_eq_left (fun q hq => hA q fun ⟨j, i⟩ => hq j (List.mem_finRange j) i),
+        ite_eq_left hA, ← Fin.prod_univ_def, norm_prod, ← prod_pow]
+      refine prod_congr rfl fun j _ => ?_
+      rw [hX j]
+      exact congrArg (‖·‖ ^ 2) (Circuit.eval_ket_apply _ _ _).symm
+    · rw [ite_eq_right (fun h => hA fun q hq => h q fun j _ i => hq (j, i)), ite_eq_right hA]
+      simp
+  -- no copy ends in `S`
+  have hnone : measureProb ψ (univ.filter fun Y => ∀ j, Y ∘ e j ∉ S) =
+      (1 - measureProb (Circuit.run C z) S) ^ k := by
+    have hone : 1 - measureProb (Circuit.run C z) S = ∑ u ∈ univ.filter (· ∉ S), ‖a u‖ ^ 2 := by
+      rw [← one_pow 2, ← Circuit.norm_run C z, ← measureProb_univ, measureProb, measureProb,
+        ← sum_filter_add_sum_filter_not univ (· ∈ S), filter_mem_eq_inter, univ_inter,
+        add_sub_cancel_left]
+    rw [hone, ← Fin.prod_const, sum_filter, Fintype.prod_sum, measureProb, sum_filter]
+    refine Eq.trans ?_ ((sum_agreeOff_comp E X fun u => ∏ j,
+      if (fun i => u (j, i)) ∉ S then ‖a fun i => u (j, i)‖ ^ 2 else 0).trans
+      (Fintype.sum_equiv (Equiv.curry (Fin k) (Fin m) Bool) _ _ fun u => rfl))
+    refine sum_congr rfl fun Y _ => ?_
+    rw [hamp]
+    by_cases hA : AgreeOff E Y X
+    · rw [prod_ite_zero]
+      simp only [hA, ite_true, mem_univ, true_implies]
+      rfl
+    · simp [hA]
+  have htot := measureProb_univ ψ
+  rw [Circuit.norm_run, one_pow] at htot
+  rw [← hnone, ← htot, measureProb, measureProb, measureProb,
+    ← sum_filter_add_sum_filter_not univ fun Y => ∃ j, Y ∘ e j ∈ S]
+  simp only [not_exists, add_sub_cancel_right]
 
 /-- Widening a register preserves the acceptance probability of a well-formed gate-code circuit. -/
 theorem acceptProb_of_width_le {w₁ w₂ : ℕ} (h1 : 0 < w₁) (hle : w₁ ≤ w₂)

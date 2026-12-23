@@ -7,8 +7,12 @@ Authors: Peter Rindal
 module
 -- upstream: local-only (test)
 
+import CslibFrontier.Crypto.Protocols.UC.Quantum.OracleHistory.AdaptivePair
+import CslibFrontier.Computability.QueryComplexity.Quantum.PurifiedOracle.LocalQuery
+import CslibFrontier.Foundations.Data.Finset.ExpectResample
 import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.Normalize
 import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.NormalizeCalls
+import CslibFrontier.Crypto.Protocols.UC.Quantum.OracleHistory.MeasurementOrder
 import CslibFrontierTests.Crypto.UCPPT
 import CslibFrontier.Computability.QueryComplexity.Quantum.XorOracle
 
@@ -19,8 +23,9 @@ These regressions exercise the public quantum-machine semantics on concrete prog
 check the probabilities of Hadamard readout and feed-forward correction, the different output
 bits of marked and reference queries, and a four-bit oracle whose refresh operation erases
 the hidden change. The interactive bound for the last pair is at most one half for every event.
-The final examples check a client that branches on a truncated reply and a tester with
-three native calls but no word queries.
+Other examples check a client that branches on a truncated reply and a tester with
+three native calls but no word queries. The adaptive pair example reads two cells of a
+four-cell table and bounds the probability of selecting an all-zero row by 9/32.
 -/
 
 set_option linter.privateModule false
@@ -222,6 +227,69 @@ example : (ProbOracleComp.runWith (closedHandler (Fin 1)) correct
       ite_eq_right_of_eq_false _ _ (eq_false hb), ENNReal.ofReal_zero, smul_zero]
 
 end CslibFrontierTests.Crypto.UCQuantumPureState
+
+namespace CslibFrontierTests.Crypto.MeasurementOrder
+
+open Cslib Cslib.Quantum Matrix CslibFrontierTests.Crypto.UCQuantumPureState
+open Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.Quantum
+open Cslib.Crypto.Protocols.UC.Quantum.OracleHistory
+
+variable {V Ref : Type} [Wires V] [Fintype Ref] [DecidableEq Ref] {k : ℕ}
+  (w : Fin k ↪ V) (U : Gate k)
+
+-- With probability 6400/2563201 measure the selected wires. Otherwise do nothing.
+private noncomputable def probe (Ref : Type) [DecidableEq Ref] (w : Fin k ↪ V) :
+    Option (Fin k → Bool) → Matrix (ClosedDev V Ref) (ClosedDev V Ref) ℂ
+  | none => (1599 / 1601 : ℂ) • 1
+  | some x => (80 / 1601 : ℂ) • placedOutcome Ref w x
+
+private theorem complete (v : EuclideanSpace ℂ (ClosedDev V Ref)) :
+    ∑ x, ‖(probe Ref w x).toEuclideanLin v‖ ^ 2 = ‖v‖ ^ 2 := by
+  rw [Fintype.sum_option]
+  simp [probe, norm_smul, mul_pow, ← Finset.mul_sum, sum_norm_sq_placedOutcome]
+  ring
+
+private theorem charge : SumSqBound (fun x => placedGate Ref w U * probe Ref w x -
+    probe Ref w x * placedGate Ref w U) (160 / 1601) := by
+  intro v
+  let G := (placedGate Ref w U).toEuclideanLin
+  let P := fun x => (placedOutcome Ref w x).toEuclideanLin
+  have h (x : Fin k → Bool) : ‖G (P x v) - P x (G v)‖ ^ 2 ≤
+      2 * (‖P x v‖ ^ 2 + ‖P x (G v)‖ ^ 2) := by
+    refine (pow_le_pow_left₀ (norm_nonneg _) (norm_sub_le _ _) 2).trans ?_
+    rw [show ‖G (P x v)‖ = ‖P x v‖ from norm_placedGate w U _]
+    nlinarith [sq_nonneg (‖P x v‖ - ‖P x (G v)‖)]
+  have hs := Finset.sum_le_sum (s := Finset.univ) (fun x _ => h x)
+  simp only [← Finset.mul_sum, Finset.sum_add_distrib, P, G, sum_norm_sq_placedOutcome,
+    norm_placedGate] at hs
+  rw [Fintype.sum_option]
+  simp [probe, ← smul_sub, norm_smul, mul_pow, ← Finset.mul_sum]
+  linarith
+
+-- Compare probing before and after the Hadamard and its final readout.
+example (ψ : EuclideanSpace ℂ (ClosedDev (Fin 1) Unit)) (hψ : ‖ψ‖ = 1)
+    (f : (Fin 1 → Bool) → Option (Fin 1 → Bool) → ℝ)
+    (h₀ : ∀ a b, 0 ≤ f a b) (h₁ : ∀ a b, f a b ≤ 1) :
+    |massFirst (probe Unit wire) hadamardMeasure ψ f -
+      massLast (probe Unit wire) hadamardMeasure ψ f| ≤ 160 / 1601 := by
+  have hY : AlmostCommuting (probe Unit wire) (160 / 1601) 1 hadamardMeasure := by
+    unfold hadamardMeasure
+    refine AlmostCommuting.bind (q := 1) (r := 0) ?_ (fun _ => ?_)
+    · rw [query_eq_liftBind]
+      exact .costly wire Gate.hadamard (charge wire Gate.hadamard) _ (.pure _)
+    rw [query_eq_liftBind]
+    refine .measure wire ?_ _ fun x => .pure x
+    intro x r
+    change placedOutcome Unit wire x * probe Unit wire r =
+      probe Unit wire r * placedOutcome Unit wire x
+    cases r with
+    | none => simp [probe]
+    | some y =>
+      simp only [probe, placedOutcome, ← outcomeProjection_comp_fst]
+      simp [outcomeProjection_eq_diagonal, diagonal_mul_diagonal, mul_comm]
+  simpa [hψ] using hY.abs_massFirst_sub_massLast_le (complete wire) (by norm_num) f h₀ h₁ ψ
+
+end CslibFrontierTests.Crypto.MeasurementOrder
 
 namespace CslibFrontierTests.Crypto.UCQuantumQueryHybrid
 
@@ -481,3 +549,87 @@ example :
   exact ⟨t, ht, h Empty⟩
 
 end CslibFrontierTests.Crypto.UCQuantumNativeCalls
+
+namespace CslibFrontierTests.Crypto.AdaptivePair
+
+open Cslib Cslib.Quantum Cslib.Quantum.TableRegister Cslib.Quantum.PurifiedOracle
+open Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.Quantum
+open Cslib.Crypto.Protocols.UC.Quantum.OracleHistory
+
+private abbrev A (_ : Bool × Bool) := Fin 64
+private abbrev Program := ProbOracleComp (ClosedPorts (Fin 0)) Bool
+private abbrev nextAddr (v : Fin 64) : Bool × Bool := (true, decide (v = 0))
+
+-- No access, a single read, then a read whose address depends on the first reply.
+example : TableLocal Unit 0 (fun _ : Table A => (PFunctor.FreeM.pure false : Program)) :=
+  .pure false
+
+example : TableLocal Unit 1 (fun T : Table A =>
+    (PFunctor.FreeM.pure (decide (T (false, false) = 0)) : Program)) :=
+  .read (false, false) (fun v _ => PFunctor.FreeM.pure (decide (v = 0))) fun _ => .pure _
+
+example : pairLoss 0 = 1 ∧ pairLoss 1 = 2 ∧ pairLoss 2 = 18 := by norm_num [pairLoss]
+
+private def adaptive (T : Table A) : Program :=
+  PFunctor.FreeM.pure (decide (T (nextAddr (T (false, false))) = 0))
+
+private theorem twoReads : TableLocal Unit 2 adaptive :=
+  TableLocal.read (Val := A) (q := 1) (false, false)
+    (fun v T => PFunctor.FreeM.pure (decide (T (nextAddr v) = 0)))
+    fun v => TableLocal.read (Val := A) (q := 0) (nextAddr v)
+      (fun u _ => PFunctor.FreeM.pure (decide (u = 0))) fun _ => .pure _
+
+private noncomputable def input : EuclideanSpace ℂ (ClosedDev (Fin 0) Unit) :=
+  EuclideanSpace.single (fun _ => false, ()) 1
+
+private theorem unitInput : ‖input‖ = 1 := by simp [input]
+
+-- The output selects a row. Score one if both entries of that row vanish.
+private def score (b : Bool) (T : Table A) : ℝ :=
+  if T (b, false) = 0 ∧ T (b, true) = 0 then 1 else 0
+
+example :
+    (Fintype.card (Table A) : ℝ)⁻¹ * ∑ T, ∑ b, score b T *
+      ((ProbOracleComp.runWith (closedHandler (Fin 0)) (adaptive T)
+        (pureDeviceState input unitInput)).map Prod.fst b).toReal ≤ 9 / 32 := by
+  refine (twoReads.expect_le_of_pair input unitInput
+    (t := fun b => ((b, false), (b, true))) (G := score)
+    (Γ := fun z _ T => if T z = 0 then 1 else 0) (β := 1/8)
+    (by simp) ?_ ?_ ?_).trans (by norm_num [pairLoss])
+  · intro b T
+    unfold score
+    split <;> norm_num
+  · intro z w b hb T
+    rcases (Sym2.mk_eq_mk_iff (p := ((b, false), (b, true))) (q := (z, w))).mp hb with h | h
+    all_goals
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+      unfold score
+      split_ifs <;> norm_num
+      tauto
+  · intro z w _ ξ _ hu
+    -- Resampling the uniform cell leaves its slice unchanged.
+    rw [← Fintype.card_smul_expect, ← Fintype.expect_expect_update_pi _ z,
+      Fintype.card_smul_expect, norm_sq_eq_sum_slice]
+    simp only [Fintype.expect_eq_sum_div_card, Function.update_self,
+      slice_update_of_uniformAt hu, ite_mul, zero_mul, one_mul, Finset.sum_ite_eq',
+      Finset.mem_univ, ↓reduceIte, ← Finset.sum_div]
+    norm_num [A, div_eq_inv_mul]
+
+-- An XOR query on borrowed wires followed by a classical read. The decoder may
+-- disable an address, in which case the response is independent of the table.
+example {V : Type} [Wires V] (Ref : Type) [Fintype Ref] [DecidableEq Ref]
+    {a b : ℕ} {X : Type} [Fintype X] [DecidableEq X]
+    (w : Fin (a + b) ↪ V) (dec : (Fin a → Bool) → Option X)
+    (dummy : (Fin a → Bool) → Fin b → Bool) (x : X) :
+    let f := fun (T : Table (fun _ : X => Fin b → Bool)) s => match dec s with
+      | some j => T j
+      | none => dummy s
+    TableLocal Ref 2 fun T =>
+      PFunctor.FreeM.liftBind (Sum.inr (Sum.inl ⟨a + b, w, .unitary (xorGate (f T))⟩))
+        (fun _ => PFunctor.FreeM.pure (T x)) := by
+  intro f
+  refine TableLocal.queryGate w (fun T => xorGate (f T))
+    (isLocalKraus_xorGate_decode dec (fun _ v => v) dummy f (fun _ _ => rfl)) ?_
+  exact .read x (fun v _ => PFunctor.FreeM.pure v) fun v => .pure v
+
+end CslibFrontierTests.Crypto.AdaptivePair

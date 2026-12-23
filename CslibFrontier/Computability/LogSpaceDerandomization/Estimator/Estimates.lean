@@ -100,13 +100,7 @@ variable (τ : RowTask P HP)
   st := τ.frame.st
 
 /-- The kind of the left factors of the products of a task. -/
-@[expose] def leftKind : Option (RowKind (Fin (HP.m + 1))) :=
-  match τ.kind with
-  | .pilotCorr (i + 1) => some (.pilotCorr i)
-  | .score (i + 1) => some (.pilotCorr i)
-  | .corr (i + 1) => some (.corr i)
-  | .copyBin _ => some (.corr (HP.k - 1))
-  | _ => none
+@[expose] def leftKind : Option (RowKind (Fin (HP.m + 1))) := τ.kind.leftFactor HP.k
 
 /-- The left factor of a product. -/
 @[expose] def left (κ : RowKind (Fin (HP.m + 1))) : RowTask P HP := ⟨τ.leftFrame, τ.stage, κ, false⟩
@@ -305,10 +299,7 @@ variable (p : EstimatorParams) (B : HierarchyBase HP) (e₀ : ZMod P → ℝ) (E
 
 /-- Whether a table is supported on the usage mask. These are also the tasks with a preparation:
 every task but a score or a preparation itself. -/
-@[expose] def RowTask.masked (τ : RowTask P HP) : Bool :=
-  match τ.kind, τ.prep with
-  | .score _, _ => false
-  | _, prep => !prep
+@[expose] def RowTask.masked (τ : RowTask P HP) : Bool := τ.kind.masked τ.prep
 
 open Classical in
 /-- Evaluate a row function at the two signals and rank of a supplied state, with the usage mask. -/
@@ -351,6 +342,58 @@ open Classical in
     preTable p B E M τ σ x y * if τ.detectors.isSome then
       taskGate p B E M τ σ y * taskMult E M τ σ y else 1
   else 0
+
+/-- The compressed rows of a task read only tables below the budget. -/
+private theorem taskState_congr_below (E' : ℕ → Estimates P HP) (hE : ∀ m < M, E m = E' m)
+    (τ : RowTask P HP) (σ : Environment P 3) (x : ZMod P) :
+    rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+      (lineOf B p.roof E τ) (prepEst E τ) M σ x =
+    rowState τ.frame (copyBase P HP) p.walk HP.K p.η p.ζ (lineSet p.roof p.pad τ)
+      (lineOf B p.roof E' τ) (prepEst E' τ) M σ x := by
+  have hk (i : LineIx (Fin (HP.m + 1))) :
+      (lineOf B p.roof E τ i).k = (lineOf B p.roof E' τ i).k := by
+    rw [lineOf_k, lineOf_k]
+  have ht (i : LineIx (Fin (HP.m + 1))) (_ : i ∈ lineSet p.roof p.pad τ) (m : ℕ) (hm : m < M) :
+      (lineOf B p.roof E τ i).table τ.frame.a m =
+        (lineOf B p.roof E' τ i).table τ.frame.a m := by
+    cases i
+    case product k =>
+      cases hkind : τ.leftKind <;> simp only [lineOf, hkind]
+      unfold RowLine.table
+      simp [hE m hm]
+    all_goals simp only [lineOf]
+    all_goals unfold RowLine.table
+    all_goals simp [hE m hm]
+  have ha (m : ℕ) (hm : m < M) : prepEst E τ m = prepEst E' τ m := by
+    simp [prepEst, hE m hm]
+  exact rowState_congr_below _ _ _ _ _ _ _ _ _ _ _ _ (fun i _ => hk i) ht ha σ x
+
+/-- A table of a task reads only tables below the budget. -/
+private theorem taskTable_congr_below (E' : ℕ → Estimates P HP) (hE : ∀ m < M, E m = E' m)
+    (τ : RowTask P HP) (H : ℝ → ℝ → ℝ → ℝ) :
+    taskTable p B E M τ H = taskTable p B E' M τ H := by
+  funext σ x y
+  unfold taskTable rowTable
+  rw [taskState_congr_below p B E M E' hE τ σ x]
+
+/-- The row estimate reads earlier tables, including the detectors in its column multiplier. -/
+private theorem rowEst_congr_below (E' : ℕ → Estimates P HP) (hE : ∀ m < M, E m = E' m) :
+    rowEst p B E M = rowEst p B E' M := by
+  classical
+  funext τ σ x y
+  by_cases hopen : Open p.A M τ.rank τ.frame.a τ.frame.u
+  · have hM : 0 < M := (Nat.zero_le _).trans_lt hopen
+    have hprevious := hE (M - 1) (Nat.sub_lt hM (by decide))
+    have hpre : preTable p B E M τ σ x y = preTable p B E' M τ σ x y := by
+      unfold preTable
+      rw [taskState_congr_below p B E M E' hE τ σ x]
+    have hgate : taskGate p B E M τ σ y = taskGate p B E' M τ σ y := by
+      unfold taskGate
+      rw [taskTable_congr_below p B E M E' hE τ]
+    have hmult : taskMult E M τ σ y = taskMult E' M τ σ y := by
+      simp only [taskMult, hprevious]
+    simp only [rowEst, ite_eq_left hopen, hpre, hgate, hmult]
+  · simp [rowEst, hopen]
 
 /-- The lines of a vector task. -/
 @[expose] noncomputable def VecTask.lineCount (v : VecTask P) : Finset (Bool × Fin (HP.m + 1)) :=
@@ -445,6 +488,12 @@ theorem estimates_eq (M : ℕ) : estimates p B e₀ M =
     estStep p B e₀ (fun m => if m < M then estimates p B e₀ m else ⟨0, 0⟩) M := by
   rw [estimates]
   congr 1
+
+/-- The rows of the estimates are the row estimates of the earlier estimates. -/
+theorem estimates_row_eq (M : ℕ) :
+    (estimates p B e₀ M).row = rowEst p B (estimates p B e₀) M := by
+  rw [estimates_eq]
+  exact rowEst_congr_below p B _ M _ (fun m hm => ite_eq_left hm)
 
 end Estimate
 

@@ -60,10 +60,11 @@ bounds live alongside their consuming theorems in `Gaussian.ShiftBounds`, `Gauss
 * `ZLattice.sqrt_log_div_minimum_dual_le_smoothingParameter`: lower bound
   `√(ln(2 / ε) / π) / λ₁(L*) ≤ η_ε(L)` for every full-rank discrete lattice in positive dimension
   and every `ε > 0`.
-* `Cslib.ForMathlib.ZLattice.smoothingParameter_intLatticeReal_halfPow_le` and
-  `Cslib.ForMathlib.ZLattice.half_le_smoothingParameter_intLatticeReal`: explicit 1-D integer
-  lattice upper bound `η_{2^{-k}}(ℤ) ≤ √(k + 2)` and Poisson-summation lower bound
-  `1 / 2 ≤ η_ε(ℤ)` for `0 < ε ≤ 1`.
+* `Cslib.ForMathlib.ZLattice.smoothingParameter_intLatticeReal_halfPow_le`,
+  `Cslib.ForMathlib.ZLattice.half_le_smoothingParameter_intLatticeReal`, and
+  `Cslib.ForMathlib.ZLattice.gaussianMass_dual_intLatticeReal_sub_one_le_half`: explicit 1-D
+  integer lattice upper bound `η_{2^{-k}}(ℤ) ≤ √(k + 2)`, Poisson-summation lower bound
+  `1 / 2 ≤ η_ε(ℤ)` for `0 < ε ≤ 1`, and dual-mass bound `ρ_{1/s}(ℤ* \ {0}) ≤ 1 / 2` for `1 ≤ s`.
 
 ## References
 
@@ -129,29 +130,6 @@ theorem smoothingParameter_eq_zero_of_subsingleton [Subsingleton E] {ε : ℝ} (
     ext s
     simp only [Set.mem_ofPred_eq, Set.mem_Ioi, dualMass_eq_zero_of_subsingleton L s, hε, and_true]
   rw [smoothingParameter, hset, csInf_Ioi]
-
-private theorem gaussianMass_smul_zero (M : Submodule ℤ E) {c : ℝ} (hc : c ≠ 0) (s : ℝ) :
-    gaussianMass (c • M) s 0 = gaussianMass M (s / |c|) 0 := by
-  let e : M ≃ ↥(c • M) :=
-    { toFun := fun v ↦ ⟨c • (v : E),
-        (Submodule.mem_smul_pointwise_iff_exists _ _ _).mpr ⟨(v : E), v.property, rfl⟩⟩
-      invFun := fun w ↦ ⟨c⁻¹ • (w : E), by
-        obtain ⟨y, hy, hwy⟩ := (Submodule.mem_smul_pointwise_iff_exists _ _ _).mp w.property
-        have h : c⁻¹ • (w : E) = y := by rw [← hwy, inv_smul_smul₀ hc]
-        rwa [h]⟩
-      left_inv := fun v ↦ Subtype.ext (inv_smul_smul₀ hc (v : E))
-      right_inv := fun w ↦ Subtype.ext (smul_inv_smul₀ hc (w : E)) }
-  unfold gaussianMass
-  rw [← e.tsum_eq]
-  apply tsum_congr
-  intro v
-  simp only [e, Equiv.coe_fn_mk, sub_zero, gaussianWeight, norm_smul, Real.norm_eq_abs]
-  congr 1
-  by_cases hs : s = 0
-  · simp [hs]
-  · have habs : |c| ≠ 0 := abs_ne_zero.mpr hc
-    rw [mul_pow, div_pow]
-    field_simp
 
 end Basic
 
@@ -416,10 +394,14 @@ theorem smoothingParameter_smul {c : ℝ} (hc : c ≠ 0) {ε : ℝ} (hε : 0 < �
     ext s
     rw [dualSubmodule_smul L hc]
     change (0 < s ∧ gaussianMass (c⁻¹ • D) (1 / s) 0 - 1 ≤ ε) ↔ s ∈ |c| • S
-    rw [gaussianMass_smul_zero D (inv_ne_zero hc) (1 / s), abs_inv, Set.mem_smul_set]
-    have hdiv : (1 / s) / |c|⁻¹ = 1 / (s / |c|) := by
-      rw [div_inv_eq_mul, one_div_div, one_div_mul_eq_div]
-    rw [hdiv]
+    have hmass : gaussianMass (c⁻¹ • D) (1 / s) 0 = gaussianMass D (1 / (s / |c|)) 0 := by
+      have hw : |c⁻¹| * (1 / (s / |c|)) = 1 / s := by
+        rw [abs_inv, one_div_div, ← mul_div_assoc, inv_mul_cancel₀ habs_pos.ne']
+      simpa only [hw, smul_zero] using
+        Cslib.ForMathlib.ZLattice.gaussianMass_smul_eq D (c⁻¹ • D) (inv_ne_zero hc)
+          (Cslib.ForMathlib.ZLattice.smulSubmoduleEquiv D (c⁻¹ • D) (inv_ne_zero hc) rfl).toEquiv
+          (fun _ ↦ rfl) (1 / (s / |c|)) 0
+    rw [hmass, Set.mem_smul_set]
     constructor
     · rintro ⟨hs, hle⟩
       refine ⟨s / |c|, ⟨div_pos hs habs_pos, hle⟩, ?_⟩
@@ -606,5 +588,20 @@ theorem half_le_smoothingParameter_intLatticeReal {ε : ℝ} (hε0 : 0 < ε) (h�
   refine (le_smoothingParameter_iff intLatticeReal (by norm_num) hε0).mpr ?_
   rw [dualSubmodule_intLatticeReal, show (1 : ℝ) / (1 / 2) = 2 by norm_num, hpois]
   linarith only [hge1, hε1]
+
+/-- Unconditional 1-D dual-mass bound on `ℤ`: for every width `s ≥ 1`, the nonzero reciprocal-width
+dual Gaussian mass satisfies `ρ_{1/s}(ℤ* \ {0}) ≤ 1 / 2`. -/
+theorem gaussianMass_dual_intLatticeReal_sub_one_le_half {s : ℝ} (hs : 1 ≤ s) :
+    gaussianMass
+      (LinearMap.BilinForm.dualSubmodule (innerₗ ℝ) intLatticeReal) (1 / s) 0 - 1 ≤ 1 / 2 := by
+  refine gaussianMass_dual_sub_one_le_of_gap intLatticeReal s (by linarith) 1 one_pos
+    (fun _ hw => one_le_norm_of_mem_dualSubmodule_intLatticeReal hw)
+    (1 / 2) (by norm_num) ?_
+  have hs2 : 1 ≤ s ^ 2 := by nlinarith only [hs]
+  have hexp : Real.exp (-3 * Real.pi * s ^ 2 * 1 ^ 2 / 4) ≤ 1 / 8 :=
+    (Real.exp_le_exp.mpr (by nlinarith only [hs2, Real.pi_pos])).trans
+      exp_neg_three_pi_div_four_le_one_eighth
+  rw [Module.finrank_self, pow_one]
+  linarith only [hexp]
 
 end Cslib.ForMathlib.ZLattice

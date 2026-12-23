@@ -445,8 +445,7 @@ section CatalanoFiore
   commit pp m := CatalanoFioreVC.commit pp.base pp.exponents m
   openAt pp m i := CatalanoFioreVC.openAt pp.base pp.exponents m i
   verify pp C i mi Λ :=
-    decide (0 ≤ mi ∧ mi < (pp.exponents i : ℤ) ∧
-      CatalanoFioreVC.Verify pp.base pp.exponents C Λ i mi)
+    decide (CatalanoFioreVC.Verify pp.base pp.exponents C Λ i mi)
   updateCommit pp C _ j oldMsg newMsg :=
     CatalanoFioreVC.updateCommit pp.base pp.exponents C j (newMsg - oldMsg)
   updateOpen pp Λ _ i j oldMsg newMsg :=
@@ -463,7 +462,7 @@ theorem catalanoFioreVC_correct {G : Type} [CommGroup G] [DecidableEq G] {q : �
     (catalanoFioreVC setup).CorrectOn (fun _ => True)
       (fun pp i mi => 0 ≤ mi ∧ mi < (pp.exponents i : ℤ)) := fun pp _ m hm i => by
   simp only [catalanoFioreVC, decide_eq_true_eq]
-  exact ⟨(hm i).1, (hm i).2, CatalanoFioreVC.verify_openAt pp.base pp.exponents m i⟩
+  exact CatalanoFioreVC.verify_openAt pp.base pp.exponents m i (hm i).1 (hm i).2
 
 /-- Hint-free incremental update correctness of `catalanoFioreVC`. -/
 theorem catalanoFioreVC_updateCorrect {G : Type} [CommGroup G] [DecidableEq G] {q : ℕ}
@@ -481,14 +480,20 @@ theorem catalanoFioreVC_statelessUpdateCorrect {G : Type} [CommGroup G] [Decidab
       (fun pp i mi => 0 ≤ mi ∧ mi < (pp.exponents i : ℤ)) := by
   intro pp _ C i j mi oldMsg newMsg Λ hver hmatch hnew
   simp only [catalanoFioreVC, decide_eq_true_eq] at hver ⊢
-  have hupd := hver.2.2.update pp.base pp.exponents j (newMsg - oldMsg)
+  have hupd := hver.update pp.base pp.exponents j (newMsg - oldMsg)
+    (fun hij => by
+      subst hij
+      rw [hmatch rfl, add_sub_cancel]
+      exact hnew.1)
+    (fun hij => by
+      subst hij
+      rw [hmatch rfl, add_sub_cancel]
+      exact hnew.2)
   by_cases hij : i = j
   · subst hij
     have hm : mi = oldMsg := hmatch rfl
-    simp only [↓reduceIte, hm, add_sub_cancel] at hupd ⊢
-    exact ⟨hnew.1, hnew.2, hupd⟩
-  · simp only [ite_eq_right hij] at hupd ⊢
-    exact ⟨hver.1, hver.2.1, hupd⟩
+    simpa only [↓reduceIte, hm, add_sub_cancel] using hupd
+  · simpa only [ite_eq_right hij] using hupd
 
 /-- Deterministic root extractor wrapping `CatalanoFioreVC.extractRoot`. -/
 @[expose] def catalanoFioreExtractRoot {G : Type} [CommGroup G] {q : ℕ}
@@ -506,7 +511,7 @@ theorem catalanoFioreExtractRoot_pow {G : Type} [CommGroup G] [DecidableEq G] {q
   obtain ⟨hne, hv₁, hv₂⟩ := heqv
   simp only [catalanoFioreVC, decide_eq_true_eq] at hv₁ hv₂
   exact CatalanoFioreVC.extractRoot_pow_of_prime pp.base pp.exponents hpp.1 (hpp.2 eqv.index)
-    hv₁.2.2 hv₂.2.2 hne hv₁.1 hv₁.2.1 hv₂.1 hv₂.2.1
+    hv₁ hv₂ hne
 
 /-- **Concrete algebraic root-extraction bound for `catalanoFioreVC`**. -/
 theorem succProbability_catalanoFioreVC_positionBindingGame_le {G : Type} [CommGroup G]
@@ -603,14 +608,16 @@ theorem kzgSubvectorVC_correct (τDist : PMF (ZMod (P.G₀.order desc)))
   simpa only [kzgSubvectorVC,
     _root_.Lagrange.eval_interpolate_at_node m hω.injOn (Finset.mem_univ i)] using hv
 
-/-- **Subvector completeness of `kzgSubvectorVC`** under `KZGSRS.setup` (`q ≤ d + 1`). -/
+/-- **Subvector completeness of `kzgSubvectorVC`** under `KZGSRS.setup` (`q ≤ d`). -/
 theorem kzgSubvectorVC_subvectorCorrect (τDist : PMF (ZMod (P.G₀.order desc)))
-    {ω : Fin q → ZMod (P.G₀.order desc)} (hω : Function.Injective ω) (hqd : q ≤ d + 1) :
+    {ω : Fin q → ZMod (P.G₀.order desc)} (hω : Function.Injective ω) (hqd : q ≤ d) :
     (kzgSubvectorVC P desc d τDist ω).SubvectorCorrectOn
       (fun srs => ∃ τ, srs = KZGSRS.setup P desc d τ) (fun _ _ _ => True) := by
   rintro _ ⟨τ, rfl⟩ m _ I
+  have hcard : (I.image ω).card ≤ d :=
+    Finset.card_image_le.trans ((I.card_le_univ.trans (by simp)).trans hqd)
   have hv := kzgVerifyMulti_openMulti (P := P) (desc := desc) (d := d) τ (S := I.image ω)
-    (natDegree_lagrangeInterpolate_le ω m hqd)
+    (natDegree_lagrangeInterpolate_le ω m (Nat.le_succ_of_le hqd)) hcard
   have hinterp :
       _root_.Lagrange.interpolate (I.image ω) id (Function.extend ω m (fun _ => 0)) =
         _root_.Lagrange.interpolate (I.image ω) id
@@ -727,14 +734,13 @@ theorem succProbability_kzgSubvectorVC_positionBindingGame_le
     eqv.commitment (ω eqv.index) eqv.msg₁ eqv.proof₁ eqv.msg₂ eqv.proof₂ hne hv₁ hv₂
   exact decide_eq_true ⟨hτ, hw⟩
 
-/-- **Algebraic multi-point subvector equivocation relation for `kzgSubvectorVC`** on any subset
-whose image under `ω` has cardinality at most `d`. -/
+/-- **Algebraic multi-point subvector equivocation relation for `kzgSubvectorVC`**: any accepting
+subvector equivocation under `KZGSRS.setup` satisfies the batch KZG exponent identity. -/
 theorem kzgSubvectorVC_subvectorEquivocation_relation
     (τDist : PMF (ZMod (P.G₀.order desc))) (ω : Fin q → ZMod (P.G₀.order desc))
     (τ : ZMod (P.G₀.order desc))
     (eqv : SubvectorEquivocation q (ZMod (P.G₀.order desc))
       (P.G₀.Carrier desc) (P.G₀.Carrier desc))
-    (hcard : (eqv.indices.image ω).card ≤ d)
     (heqv : (kzgSubvectorVC P desc d τDist ω).IsSubvectorEquivocation
       (KZGSRS.setup P desc d τ) eqv) :
     (_root_.Lagrange.nodal (eqv.indices.image ω) id).eval τ • (eqv.proof₁ - eqv.proof₂) =
@@ -743,7 +749,7 @@ theorem kzgSubvectorVC_subvectorEquivocation_relation
         _root_.Lagrange.interpolate (eqv.indices.image ω) id
             (Function.extend ω eqv.values₁ (fun _ => 0))).eval
           τ) • P.G₀.generator desc :=
-  kzgVerifyMulti_equivocation_relation τ eqv.commitment (eqv.indices.image ω) hcard
+  kzgVerifyMulti_equivocation_relation τ eqv.commitment (eqv.indices.image ω)
     (Function.extend ω eqv.values₁ (fun _ => 0)) (Function.extend ω eqv.values₂ (fun _ => 0))
     eqv.proof₁ eqv.proof₂ heqv.2.1 heqv.2.2
 

@@ -8,11 +8,40 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Characterization
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Combination
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Equivocation
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Pure
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Vigenere
 
 /-!
-# Key equivocation for deterministic encryption
+# Perfect secrecy, equivocation of encryption schemes, their products and weighted sums, and pure
+  ciphers
 -/
+
+register_result "perfect-secrecy-equal-cardinalities" where
+  title := "Perfect secrecy with equally many keys, messages and ciphertexts"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy,
+      theorem := "Characterization of perfect systems with equal cardinalities",
+      locator := "§10, p. 681" },
+    { paper := StinsonPaterson2019, theorem := "Theorem 3.4",
+      locator := "4th edition, §3.3, p. 68" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.perfectlySecret_ofPure_iff_of_card_eq]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source check by codex-edemaine-source-20650 (via @edemaine) \
+    on 2026-12-22 UTC, PASS at 6e93e987bc8bffdac030dba21ec7f41d8c71c39c, against \
+    the 1949 journal text, §10, pp. 680–681, and Stinson–Paterson, 4th edition, §3.3, \
+    pp. 66 and 68–69 (agent review, not human review): \
+    https://github.com/cslib-community/cslib-frontier/pull/20650#issuecomment-7942285917"
+  scope := "For finite K, M and C with |K| = |C| = |M|, any key PMF and deterministic encryption \
+    that decryption inverts for every key, perfect secrecy holds exactly when the key is uniform \
+    and each message goes to each ciphertext under exactly one key. Perfect secrecy quantifies \
+    over every message PMF and every ciphertext of positive probability. M denotes Stinson and \
+    Paterson's P. No adversary or computational bound."
 
 register_result "deterministic-key-equivocation" where
   title := "Key equivocation equals joint input entropy minus ciphertext entropy"
@@ -28,3 +57,216 @@ register_result "deterministic-key-equivocation" where
     deterministically to a finite C and decryption inverts encryption for every key. With \
     ciphertext first in the joint law, H(K | C) = H(K) + H(M) − H(C) in bits. C denotes \
     Shannon's E and M denotes Stinson and Paterson's P. No adversary or computational bound."
+
+register_result "product-message-equivocation" where
+  title := "A second encipherment does not decrease the message equivocation"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 8", locator := "§12, p. 688" }
+  ]
+  theorems := [Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.msgEquivocation_le_product]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source check by codex-edemaine-source-20651 (via @edemaine) \
+    on 2026-12-22 UTC, PASS at af1e854a8a06b06730c99d770d5fc63f422738ec, against \
+    the 1949 journal text, §6, pp. 670–672, §11, pp. 685–686, and §12, p. 688 \
+    (agent review, not human review): \
+    https://github.com/cslib-community/cslib-frontier/pull/20651#issuecomment-7942352171 \
+    Merged unchanged in commit ed73b5b369."
+  scope := "For schemes S from M to C and T from C to D with independent keys, finite M, C and D \
+    and any message PMF, the message equivocation H(M | C) under S is at most H(M | D) under the \
+    product that applies S and then T. Entropies are in bits. Encryption may be randomized, which \
+    includes Shannon's deterministic systems. No adversary or computational bound."
+
+register_result "weighted-sum-equivocation" where
+  title := "The equivocation of a weighted sum lies within H(p) of the average"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 9", locator := "§12, p. 688" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.sum_mul_msgEquivocation_le_weightedSum,
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.msgEquivocation_weightedSum_le,
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.sum_mul_keyEquivocation_le_weightedSum,
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.keyEquivocation_weightedSum_le]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source check by codex-edemaine-source-20651 (via @edemaine) \
+    on 2026-12-22 UTC, PASS at af1e854a8a06b06730c99d770d5fc63f422738ec, against \
+    the 1949 journal text, §6, pp. 670–672, §11, pp. 685–686, and §12, p. 688 \
+    (agent review, not human review): \
+    https://github.com/cslib-community/cslib-frontier/pull/20651#issuecomment-7942352171 \
+    Merged unchanged in commit ed73b5b369."
+  scope := "For a finite family of schemes on common finite M and C, with finite key types that \
+    may differ, weights p and any message PMF, the equivocation H of the weighted sum satisfies \
+    ∑ pᵢ Hᵢ ≤ H ≤ ∑ pᵢ Hᵢ + H(p) in bits, for the message and for the key. The key of the sum \
+    includes the choice of scheme. Encryption may be randomized. Theorem 9 also states that these \
+    are the best possible limits; that part is not registered."
+
+register_result "shannon-pure-cipher-group" where
+  title := "The maps of a pure cipher give a group as large as the number of maps"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 1", locator := "§7, p. 674" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.mem_messageGroup,
+    Cslib.Crypto.Protocols.PerfectSecrecy.card_messageGroup]
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
+    started from the author's session, on 2026-12-22 UTC, PASS at 6983b9667c, against the 1949 \
+    journal text (Jiejun Kong's retypeset edition, original pagination), §6, pp. 670–673, and §7, \
+    pp. 673–678 (agent review, not human review)."
+  scope := "For a nonempty family of bijections T : K → (M ≃ C) such that every TᵢTⱼ⁻¹Tₖ is some \
+    Tₛ, the maps Tⱼ⁻¹Tᵢ form a subgroup of the permutations of M whose cardinality is the number \
+    of distinct maps Tᵢ. Shannon's m, \"the number of different keys\", is read as the number of \
+    distinct maps. Key probabilities play no part. No adversary or computational bound."
+
+register_result "shannon-pure-product" where
+  title := "Products of pure ciphers whose maps commute have pure maps; commuting systems need not"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 2", locator := "§7, p. 674" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.isPure_prod_of_commute,
+    Cslib.Crypto.Protocols.PerfectSecrecy.not_isPureSystem_prod_self]
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
+    started from the author's session, on 2026-12-22 UTC, PASS at 6983b9667c, against the 1949 \
+    journal text (Jiejun Kong's retypeset edition, original pagination), §6, pp. 670–673, and §7, \
+    pp. 673–678 (agent review, not human review)."
+  scope := "A correction. Theorem 2 states that the product of two pure ciphers which commute is \
+    pure, and its proof assumes only TᵢRⱼ = RₗTₘ. The maps of the product are proved pure when \
+    every map of one endomorphic cipher commutes with every map of the other; the equal key \
+    probabilities of the product are not proved. For ciphers that commute only as \
+    systems the statement is refuted: on three letters, the cipher with the two maps (1 2) and \
+    x ↦ x + 1, equally likely, is a pure system, and its square, with a uniform key on pairs and \
+    four distinct maps, is not. No adversary or computational bound."
+
+register_result "shannon-pure-residue-classes" where
+  title := "The residue classes of a pure cipher"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 3", locator := "§7, pp. 675–676" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.mem_cryptogramClass_of_mem_orbit,
+    Cslib.Crypto.Protocols.PerfectSecrecy.symm_mem_orbit,
+    Cslib.Crypto.Protocols.PerfectSecrecy.cryptogramClass_eq_of_mem_orbit,
+    Cslib.Crypto.Protocols.PerfectSecrecy.card_orbit_eq_card_cryptogramClass,
+    Cslib.Crypto.Protocols.PerfectSecrecy.card_orbit_dvd,
+    Cslib.Crypto.Protocols.PerfectSecrecy.card_maps_mul_card_orbit,
+    Cslib.Crypto.Protocols.PerfectSecrecy.cryptogramClass_eq_or_disjoint]
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
+    started from the author's session, on 2026-12-22 UTC, PASS with notes (the omissions its scope \
+    declares) at 6983b9667c, against the 1949 journal text (Jiejun Kong's retypeset edition, \
+    original pagination), §6, pp. 670–673, and §7, pp. 673–678 (agent review, not human review). \
+    Delta re-check on 2026-12-23 UTC of part 1 for cryptograms \
+    (cryptogramClass_eq_or_disjoint): PASS (agent review, not human review)."
+  scope := "For a nonempty pure family of bijections T : K → (M ≃ C), the message residue classes \
+    are the orbits of the group of Theorem 1, which partition the messages; the cryptogram class \
+    of a message is its set of encipherments. Enciphering a class with any key lands in its \
+    cryptogram class and deciphering comes back (part 2); a class and its cryptogram class have \
+    the same size, which divides the number of distinct maps (part 3); and a message goes to each \
+    cryptogram of its class under the same number of maps (part 4, counted as maps). Two \
+    cryptogram classes are equal or disjoint (part 1 for cryptograms). Not registered: the \
+    decipherment half of part 4. No adversary or computational bound."
+
+register_result "pure-cipher-leaks-residue-class" where
+  title := "A pure cipher with a uniform key leaks exactly the residue class of the message"
+  topic := "cryptography"
+  original := true
+  sources := [
+    { paper := Shannon1949Secrecy,
+      theorem := "Introduction and summary, Theorem 3 and Theorem 11 (background)",
+      locator := "§1, p. 659; §7, pp. 675–676; §12, p. 689" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.ciphertextDist_ofEquiv_eq_of_mem_orbit,
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.mutualInfo_jointDist_ofEquiv,
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.mutualInfo_jointDist_ofEquiv_le,
+    Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.conditionalEntropy_jointDist_swap_ofEquiv]
+  review := .agentReviewed
+  reviewNote := "Original result, with Shannon's informal statement, Theorem 3 and Theorem 11 \
+    credited as background. Agent source check (0 human reviews) by a separate-context Claude \
+    Opus 5.5 agent started from the author's session, on 2026-12-23 UTC: FAIL on attribution \
+    (p. 659 and Theorem 11 uncredited), fixed in wording only; delta re-check PASS with notes, \
+    against the 1949 journal text (Jiejun Kong's retypeset edition, original pagination), §1, \
+    p. 659, §7, pp. 675–676, and §12, p. 689 (agent review, not human review)."
+  scope := "For a pure family of distinct bijections T : K → (M ≃ C) on finite types with a \
+    uniform key, and any prior on messages: messages of one residue class have the same \
+    cryptogram law, a cryptogram determines the class of its message, and so I(M; C) equals the \
+    entropy of the class of M, at most log₂ of the number of classes, and H(M | C) = H(M) - \
+    H(class of M). The information step is the general lemma \
+    Cslib.Probability.PMF.mutualInfo_bind_eq_entropy_map: a channel that depends on its input \
+    only through a statistic its output determines carries exactly that statistic. Shannon \
+    says informally that all the enemy learns from a cryptogram is its residue class (§1, p. \
+    659), and Theorem 11 (§12, p. 689) gives H_E(K) for a pure cipher by computing H(E) over the \
+    classes, from which this identity follows with Theorem 3 (4); he does not state I(M; C) = \
+    H(class of M) or H(M | C) = H(M) - H(class of M). No adversary or computational bound."
+
+register_result "shannon-pure-posterior-messages" where
+  title := "In a pure system the posterior probabilities of the messages do not depend on the key"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 4, first sentence",
+      locator := "§7, p. 676" }
+  ]
+  theorems := [Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.posteriorMsgDist_ofEquiv_eq]
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
+    started from the author's session, on 2026-12-22 UTC, PASS at 6983b9667c, against the 1949 \
+    journal text (Jiejun Kong's retypeset edition, original pagination), §6, pp. 670–673, and §7, \
+    pp. 673–678 (agent review, not human review)."
+  scope := "For a finite nonempty key type, a pure family of distinct bijections T : K → (M ≃ C) \
+    with a uniform key, as a deterministic EncScheme, and any message PMF: a message enciphered \
+    with any two keys gives two cryptograms with equal posterior message PMFs, whenever both \
+    cryptograms have positive probability. The theorem's second sentence, on the posterior \
+    probabilities of the keys, is not registered. No adversary or computational bound."
+
+register_result "shannon-pure-alternative-definition" where
+  title := "A system is pure exactly when T_i T_j⁻¹ T = T"
+  topic := "cryptography"
+  sources := [
+    { paper := Shannon1949Secrecy, theorem := "Theorem 5", locator := "§7, p. 678" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.isPureSystem_iff_map,
+    Cslib.Crypto.Protocols.PerfectSecrecy.isPure_iff_range]
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
+    started from the author's session, on 2026-12-22 UTC, PASS at 6983b9667c, against the 1949 \
+    journal text (Jiejun Kong's retypeset edition, original pagination), §6, pp. 670–673, and §7, \
+    pp. 673–678 (agent review, not human review)."
+  scope := "For a finite nonempty key type, any key PMF and distinct bijections T : K → (M ≃ C): \
+    the key is uniform and the maps are pure exactly when, for all keys i and j, composing the \
+    random map T (the image of the key PMF) with TᵢTⱼ⁻¹ leaves its PMF unchanged; T is Shannon's \
+    weighted sum of the maps. The second theorem states the condition for the maps alone, without \
+    probabilities. No adversary or computational bound."
+
+register_result "vigenere-perfect-secrecy" where
+  title := "The Vigenère cipher is perfectly secret exactly when its keyword is as long as the \
+    message"
+  topic := "cryptography"
+  sources := [
+    { paper := StinsonPaterson2019,
+      theorem := "Remark that the Vigenère Cipher is unconditionally secure on one block",
+      locator := "4th edition, §3.1, p. 62" }
+  ]
+  theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.vigenereScheme_ciphertextIndist,
+    Cslib.Crypto.Protocols.PerfectSecrecy.vigenereScheme_perfectlySecret_iff]
+  review := .agentReviewed
+  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
+    started from the author's session, on 2026-12-23 UTC, PASS with notes, against the 4th \
+    edition, §2.1.4 (p. 26), §3.1 (p. 62) and §3.3 (pp. 66–70) (agent review, not human review). \
+    Its wording corrections to the scope and the module docstring were applied."
+  scope := "For a finite additive commutative group G, messages Fin L → G and a uniformly random \
+    keyword Fin p → G with p > 0, enciphering cᵢ = mᵢ + k (i mod p): every message has the same \
+    ciphertext law when L ≤ p, and for nontrivial G the scheme is perfectly secret exactly when \
+    L ≤ p. The book's remark is the case L = p over ℤ₂₆, with m for the keyword length. It gives \
+    no proof, though the remark follows from Theorem 3.4 (pp. 68–69) with |K| = |P| = |C| = 26^m. \
+    The converse, that perfect secrecy fails for p < L, is not stated in the book; it says in §3.1 \
+    that the Vigenère, like the Shift and Substitution Ciphers, is not computationally secure \
+    against a ciphertext-only attack given enough ciphertext. No adversary or computational \
+    bound."

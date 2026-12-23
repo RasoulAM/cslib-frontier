@@ -14,12 +14,14 @@ public import CslibFrontier.Crypto.Protocols.Handshake.TLS13Core
 public import Mathlib.Data.FinEnum
 
 /-!
-# TLS 1.3 PQ/T Hybrid Key Exchange (RFC 9954 / RFC 10024) and RFC 9846 Context Specification
+# TLS 1.3 PQ/T Hybrid Key Exchange (RFC 9954 / RFC 10024) and Role/Identity Context Framing
 
 Canonical byte-level specification for Post-Quantum / Traditional (PQ/T) hybrid key exchange in
-TLS 1.3 (RFC 9954 hybrid framework, locator not verified; RFC 10024 `ecdhe-mlkem` hybrid groups,
-locator not verified) together with RFC 9846 (`tls13bis`, Appendix F.8, locator not verified) role
-and peer-identity transcript/PSK context framing:
+TLS 1.3 (RFC 9954 §3 concatenation construction; RFC 10024 `ecdhe-mlkem` hybrid groups, see
+`## References` below) together with RFC 8446 / RFC 9846 §4.4.3 `CertificateVerify` role framing
+and library-defined custom role/identity context encodings inspired by the Selfie reflection
+discussion in RFC 9846 (`tls13bis`, Appendix F.8, "External PSKs and Rerouting") and RFC 9257 §4.1
+("Shared PSKs"), contrasted with RFC 9258 §5.1 (`ImportedIdentity`) external-PSK diversification:
 
 * **Hybrid named groups (`HybridNamedGroup`)**: `X25519MLKEM768` (`0x11EC`, PQ-first),
   `SecP256r1MLKEM768` (`0x11EB`, traditional-first), and `SecP384r1MLKEM1024` (`0x11ED`,
@@ -30,12 +32,18 @@ and peer-identity transcript/PSK context framing:
 * **TLS 1.3 `HkdfLabel` and SHA-256 hybrid key schedule (`encodeHkdfLabel`,
   `tls13ExpandLabelSHA256`, `tls13DeriveSecretSHA256`, `tls13HybridKeyScheduleSHA256`)**: feeds
   `combineSharedSecret group ssPQ ssTrad` directly into `Cslib.Crypto.HKDF.hkdfExtractSHA256` with
-  no intermediate pre-hash combiner, returning `Cslib.Crypto.Protocols.Handshake.TLS13KeySchedule`.
-* **RFC 9846 role and identity separation (`EndpointRole`, `roleCertVerifyInput`,
-  `RoleBoundContext`, `encodeRoleBoundContext`, `encodeExternalPskContext`)**: unifies client and
-  server `CertificateVerify` signing inputs (agreeing on `.server` with `TLS13Core.certVerifyInput`)
-  and defines prefix-free identity/role-bound transcript and external-PSK context encodings proved
-  injective and resistant to role/identity reflection.
+  no intermediate pre-hash combiner, propagating `Option` rejection on out-of-range label,
+  context, or RFC 5869 output lengths and returning
+  `Option (Cslib.Crypto.Protocols.Handshake.TLS13KeySchedule (List Byte))`.
+* **RFC 8446 / RFC 9846 `CertificateVerify` framing (`EndpointRole`, `roleCertVerifyInput`)**:
+  unifies client and server `CertificateVerify` signing inputs (agreeing on `.server` with
+  `TLS13Core.certVerifyInput`) and proves joint injectivity in `(role, transcriptHash)`.
+* **Library-defined custom role and identity context encodings (`RoleBoundContext`,
+  `encodeRoleBoundContext`, `encodeExternalPskContext`)**: custom prefix-free encodings inspired by
+  RFC 9846 Appendix F.8 (security-considerations prose pointing to RFC 9257, not a wire format) and
+  RFC 9257 / RFC 9258 external-PSK guidance. These are **not** RFC wire formats: RFC 9258 §5.1
+  instead diversifies external PSKs at import time via `ImportedIdentity` carrying non-empty
+  `external_identity<1..2^16-1>`, `context<0..2^16-1>`, `target_protocol`, and `target_kdf`.
 
 All byte-level definitions are `@[expose]` so test vectors in
 `CslibFrontierTests.Crypto.TLS13PQHybrid` reduce directly in the Lean kernel (`decide +kernel`).
@@ -62,11 +70,13 @@ or HMAC-SHA-256; computational security reductions live in sibling modules `Hybr
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.tls13HybridKeyScheduleSHA256`: RFC 8446 /
   RFC 9846 / RFC 9954 SHA-256 hybrid key schedule.
 * `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.EndpointRole`,
-  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.roleCertVerifyInput`,
-  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.RoleBoundContext`,
+  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.roleCertVerifyInput`: client/server roles and
+  RFC 8446 / RFC 9846 §4.4.3 `CertificateVerify` signing inputs.
+* `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.RoleBoundContext`,
   `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeRoleBoundContext`,
-  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeExternalPskContext`: RFC 9846 role and
-  identity binding encodings.
+  `Cslib.Crypto.Protocols.Handshake.TLS13PQHybrid.encodeExternalPskContext`: library-defined custom
+  role- and identity-binding context encodings inspired by RFC 9257 / RFC 9258 / RFC 9846
+  Appendix F.8 (not RFC wire formats).
 
 ## Main results
 
@@ -94,14 +104,18 @@ or HMAC-SHA-256; computational security reductions live in sibling modules `Hybr
   RFC 5869, May 2010][RFC5869], Sections 2.2--2.3.
 * [K. Moriarty, B. Kaliski, J. Jonsson and A. Rusch, *PKCS #1: RSA Cryptography Specifications
   Version 2.2*, RFC 8017, November 2016][RFC8017], Sections 4.1--4.2 (`i2osp`).
-* Background standards (primary-source section locators not verified in this file):
+* Standards with verified section locators cited above:
   E. Rescorla, *The Transport Layer Security (TLS) Protocol Version 1.3*, RFC 8446 (2018) and
-  RFC 9846 (`tls13bis`, Appendix F.8); D. Stebila, S. Fluhrer, S. Gueron, *Hybrid key exchange in
-  TLS 1.3*, RFC 9954 (`draft-ietf-tls-hybrid-design`); D. Kwiatkowski, P. Kampanakis, B. Westerbaan,
-  D. Stebila, *Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3*,
-  RFC 10024 (`draft-ietf-tls-ecdhe-mlkem`); R. Housley, J. Hoyland, M. Sethi, C. A. Wood,
-  *Guidance for External Pre-Shared Key (PSK) Usage in TLS*, RFC 9257, and *Importing External
-  Pre-Shared Keys (PSKs) for TLS 1.3*, RFC 9258.
+  RFC 9846 (`tls13bis`), Sections 4.4.3 (`CertificateVerify`), 7.1 (`HkdfLabel` / key schedule),
+  and Appendix F.8 ("External PSKs and Rerouting"); D. Stebila, S. Fluhrer, S. Gueron, *Hybrid key
+  exchange in TLS 1.3*, RFC 9954 (`draft-ietf-tls-hybrid-design`), Section 3 (concatenation
+  construction); R. Housley, J. Hoyland, M. Sethi, C. A. Wood, *Guidance for External Pre-Shared
+  Key (PSK) Usage in TLS*, RFC 9257, Section 4.1 ("Shared PSKs"), and *Importing External
+  Pre-Shared Keys (PSKs) for TLS 1.3*, RFC 9258, Section 5.1 ("External PSK Diversification" /
+  `ImportedIdentity`).
+* Background standard (primary-source section locators not verified in this file):
+  D. Kwiatkowski, P. Kampanakis, B. Westerbaan, D. Stebila, *Post-Quantum Traditional (PQ/T) Hybrid
+  Key Agreement Mechanisms for TLS 1.3*, RFC 10024 (`draft-ietf-tls-ecdhe-mlkem`).
 -/
 
 @[expose] public section
@@ -417,31 +431,75 @@ theorem encodeHkdfLabel_injective {n₁ n₂ : ℕ} {l₁ l₂ c₁ c₂ bs : Li
   let ⟨hn, hl, hc, _⟩ := encodeHkdfLabel_append_inj (r₁ := []) (r₂ := []) h₁ h₂ (by simp)
   ⟨hn, hl, hc⟩
 
-/-- RFC 8446 §7.1 `HKDF-Expand-Label` instantiated with `HKDF-SHA256`, returning `[]` only when
-`encodeHkdfLabel` rejects out-of-range lengths. -/
-def tls13ExpandLabelSHA256 (secret label context : List Byte) (outLen : ℕ) : List Byte :=
-  match encodeHkdfLabel outLen label context with
-  | some info => hkdfExpandSHA256 secret info outLen
-  | none => []
+/-- RFC 8446 §7.1 `HKDF-Expand-Label` instantiated with `HKDF-SHA256`, returning `none` when
+`encodeHkdfLabel` or RFC 5869 `HKDF-Expand` rejects out-of-range lengths (`outLen > 255 * 32`,
+`label.length ≥ 250`, or `context.length ≥ 256`). -/
+def tls13ExpandLabelSHA256 (secret label context : List Byte) (outLen : ℕ) : Option (List Byte) :=
+  (encodeHkdfLabel outLen label context).bind fun info =>
+    hkdfExpandSHA256 secret info outLen
 
-/-- Length of `tls13ExpandLabelSHA256` on valid `HkdfLabel` bounds. -/
+/-- `tls13ExpandLabelSHA256` succeeds iff `ValidHKDFExpandLen 32 outLen` (`outLen ≤ 255 * 32`),
+`label.length < 250`, and `context.length < 256`. -/
+@[simp] theorem tls13ExpandLabelSHA256_isSome_iff
+    (secret label context : List Byte) (outLen : ℕ) :
+    (tls13ExpandLabelSHA256 secret label context outLen).isSome ↔
+      ValidHKDFExpandLen 32 outLen ∧ label.length < 250 ∧ context.length < 256 := by
+  unfold tls13ExpandLabelSHA256
+  rw [isSome_bind_eq _ _ (decide (ValidHKDFExpandLen 32 outLen)) fun info =>
+    Bool.eq_iff_iff.mpr (by simp)]
+  simp only [Bool.and_eq_true, encodeHkdfLabel_isSome_iff, decide_eq_true_eq]
+  unfold ValidHKDFExpandLen
+  omega
+
+/-- Any successful output of `tls13ExpandLabelSHA256` has exact length `outLen`. -/
+theorem length_of_tls13ExpandLabelSHA256_eq_some {secret label context okm : List Byte}
+    {outLen : ℕ} (h : tls13ExpandLabelSHA256 secret label context outLen = some okm) :
+    okm.length = outLen := by
+  obtain ⟨_, _, hexp⟩ := Option.bind_eq_some_iff.mp h
+  exact length_of_hkdfExpandSHA256_eq_some hexp
+
+/-- `tls13ExpandLabelSHA256` returns `some` of length `outLen` on valid RFC 5869 / `HkdfLabel`
+bounds, and `none` otherwise. -/
 @[scoped grind =] theorem length_tls13ExpandLabelSHA256 (secret label context : List Byte)
-    (outLen : ℕ) (h1 : outLen < 256 ^ 2) (h2 : label.length < 250) (h3 : context.length < 256) :
-    (tls13ExpandLabelSHA256 secret label context outLen).length = outLen := by
-  obtain ⟨info, hinfo⟩ := Option.isSome_iff_exists.mp
-    ((encodeHkdfLabel_isSome_iff outLen label context).mpr ⟨h1, h2, h3⟩)
-  simp only [tls13ExpandLabelSHA256, hinfo, length_hkdfExpandSHA256]
+    (outLen : ℕ) :
+    (tls13ExpandLabelSHA256 secret label context outLen).map List.length =
+      if ValidHKDFExpandLen 32 outLen ∧ label.length < 250 ∧ context.length < 256 then
+        some outLen
+      else none := by
+  by_cases h : ValidHKDFExpandLen 32 outLen ∧ label.length < 250 ∧ context.length < 256
+  · obtain ⟨okm, hokm⟩ := Option.isSome_iff_exists.mp
+      ((tls13ExpandLabelSHA256_isSome_iff secret label context outLen).mpr h)
+    simp [h, hokm, length_of_tls13ExpandLabelSHA256_eq_some hokm]
+  · have hnone : tls13ExpandLabelSHA256 secret label context outLen = none :=
+      Option.not_isSome_iff_eq_none.mp fun hs =>
+        h ((tls13ExpandLabelSHA256_isSome_iff secret label context outLen).mp hs)
+    simp [h, hnone]
 
-/-- RFC 8446 §7.1 `Derive-Secret(Secret, Label, TranscriptHash)` for SHA-256 (`HashLen = 32`). -/
-def tls13DeriveSecretSHA256 (secret label transcriptHash : List Byte) : List Byte :=
+/-- RFC 8446 §7.1 `Derive-Secret(Secret, Label, TranscriptHash)` for SHA-256 (`HashLen = 32`),
+returning `none` when `label.length ≥ 250` or `transcriptHash.length ≥ 256`. -/
+def tls13DeriveSecretSHA256 (secret label transcriptHash : List Byte) : Option (List Byte) :=
   tls13ExpandLabelSHA256 secret label transcriptHash 32
 
-/-- `tls13DeriveSecretSHA256` always returns 32 bytes for labels `< 250` bytes and digests `< 256`
-bytes. -/
-@[scoped grind =] theorem length_tls13DeriveSecretSHA256 (secret label transcriptHash : List Byte)
-    (hl : label.length < 250) (ht : transcriptHash.length < 256) :
-    (tls13DeriveSecretSHA256 secret label transcriptHash).length = 32 :=
-  length_tls13ExpandLabelSHA256 secret label transcriptHash 32 (by decide) hl ht
+/-- `tls13DeriveSecretSHA256` succeeds iff `label.length < 250` and `transcriptHash.length < 256`.
+-/
+@[simp] theorem tls13DeriveSecretSHA256_isSome_iff (secret label transcriptHash : List Byte) :
+    (tls13DeriveSecretSHA256 secret label transcriptHash).isSome ↔
+      label.length < 250 ∧ transcriptHash.length < 256 := by
+  simp [tls13DeriveSecretSHA256, show ValidHKDFExpandLen 32 32 by decide]
+
+/-- Any successful output of `tls13DeriveSecretSHA256` has exact length 32 bytes. -/
+theorem length_of_tls13DeriveSecretSHA256_eq_some {secret label transcriptHash okm : List Byte}
+    (h : tls13DeriveSecretSHA256 secret label transcriptHash = some okm) : okm.length = 32 :=
+  length_of_tls13ExpandLabelSHA256_eq_some h
+
+/-- `tls13DeriveSecretSHA256` returns `some` of length 32 for labels `< 250` bytes and digests
+`< 256` bytes, and `none` otherwise. -/
+@[scoped grind =] theorem length_tls13DeriveSecretSHA256
+    (secret label transcriptHash : List Byte) :
+    (tls13DeriveSecretSHA256 secret label transcriptHash).map List.length =
+      if label.length < 250 ∧ transcriptHash.length < 256 then some 32 else none := by
+  simpa only [tls13DeriveSecretSHA256, show ValidHKDFExpandLen 32 32 by decide, true_and] using
+    length_tls13ExpandLabelSHA256 secret label transcriptHash 32
 
 /-- Exact SHA-256 digest of the empty transcript `H("")`. -/
 def sha256EmptyHash : List Byte :=
@@ -453,54 +511,152 @@ def sha256EmptyHash : List Byte :=
 
 /-- Canonical RFC 9954 / RFC 10024 / RFC 9846 TLS 1.3 PQ/T hybrid SHA-256 key schedule.
 Feeds the bare concatenation `combineSharedSecret group ssPQ ssTrad` directly into
-`HKDF-Extract(derivedEarly, combinedSS)` and derives all 10 stage secrets of `TLS13KeySchedule`.
-Empty `psk` defaults to 32 zero bytes (non-PSK handshake). -/
+`HKDF-Extract(derivedEarly, combinedSS)` and derives all 10 stage secrets of `TLS13KeySchedule`,
+returning `none` when `thHs.length ≥ 256` or `thAp.length ≥ 256`. Empty `psk` defaults to 32 zero
+bytes (non-PSK handshake). -/
 def tls13HybridKeyScheduleSHA256 (group : HybridNamedGroup)
-    (psk ssPQ ssTrad thHs thAp : List Byte) : TLS13KeySchedule (List Byte) :=
+    (psk ssPQ ssTrad thHs thAp : List Byte) : Option (TLS13KeySchedule (List Byte)) := do
   let zero32 := List.replicate 32 0
   let early := hkdfExtractSHA256 zero32 (if psk.isEmpty then zero32 else psk)
-  let dEarly := tls13DeriveSecretSHA256 early (asciiBytes "derived") sha256EmptyHash
+  let dEarly ← tls13DeriveSecretSHA256 early (asciiBytes "derived") sha256EmptyHash
   let combined := combineSharedSecret group ssPQ ssTrad
   let hs := hkdfExtractSHA256 dEarly combined
-  let cHTS := tls13DeriveSecretSHA256 hs (asciiBytes "c hs traffic") thHs
-  let sHTS := tls13DeriveSecretSHA256 hs (asciiBytes "s hs traffic") thHs
-  let sFK := tls13ExpandLabelSHA256 sHTS (asciiBytes "finished") [] 32
-  let dHS := tls13DeriveSecretSHA256 hs (asciiBytes "derived") sha256EmptyHash
+  let cHTS ← tls13DeriveSecretSHA256 hs (asciiBytes "c hs traffic") thHs
+  let sHTS ← tls13DeriveSecretSHA256 hs (asciiBytes "s hs traffic") thHs
+  let sFK ← tls13ExpandLabelSHA256 sHTS (asciiBytes "finished") [] 32
+  let dHS ← tls13DeriveSecretSHA256 hs (asciiBytes "derived") sha256EmptyHash
   let ms := hkdfExtractSHA256 dHS zero32
-  let cATS := tls13DeriveSecretSHA256 ms (asciiBytes "c ap traffic") thAp
-  let sATS := tls13DeriveSecretSHA256 ms (asciiBytes "s ap traffic") thAp
-  ⟨early, dEarly, hs, cHTS, sHTS, sFK, dHS, ms, cATS, sATS⟩
+  let cATS ← tls13DeriveSecretSHA256 ms (asciiBytes "c ap traffic") thAp
+  let sATS ← tls13DeriveSecretSHA256 ms (asciiBytes "s ap traffic") thAp
+  return ⟨early, dEarly, hs, cHTS, sHTS, sFK, dHS, ms, cATS, sATS⟩
 
-/-- `handshakeSecret` in `tls13HybridKeyScheduleSHA256` always has length 32 bytes. -/
+/-- `tls13HybridKeyScheduleSHA256` succeeds iff both transcript hashes fit in 1-byte TLS context
+lengths (`thHs.length < 256` and `thAp.length < 256`). -/
+@[simp] theorem tls13HybridKeyScheduleSHA256_isSome_iff (group : HybridNamedGroup)
+    (psk ssPQ ssTrad thHs thAp : List Byte) :
+    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).isSome ↔
+      thHs.length < 256 ∧ thAp.length < 256 := by
+  constructor
+  · intro h
+    obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp h
+    simp only [tls13HybridKeyScheduleSHA256, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff, Option.some.injEq] at hks
+    obtain ⟨_, _, cHTS, hcHTS, _, _, _, _, _, _, cATS, hcATS, _, _, _⟩ := hks
+    exact ⟨((tls13DeriveSecretSHA256_isSome_iff _ _ _).mp
+        (Option.isSome_iff_exists.mpr ⟨cHTS, hcHTS⟩)).2,
+      ((tls13DeriveSecretSHA256_isSome_iff _ _ _).mp
+        (Option.isSome_iff_exists.mpr ⟨cATS, hcATS⟩)).2⟩
+  · rintro ⟨hHs, hAp⟩
+    refine Option.isSome_iff_exists.mpr ?_
+    simp only [tls13HybridKeyScheduleSHA256, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff]
+    let early := hkdfExtractSHA256 (List.replicate 32 0)
+      (if psk.isEmpty then List.replicate 32 0 else psk)
+    have hDer (s : List Byte) :
+        ∃ x, tls13DeriveSecretSHA256 s (asciiBytes "derived") sha256EmptyHash = some x :=
+      Option.isSome_iff_exists.mp
+        ((tls13DeriveSecretSHA256_isSome_iff ..).mpr ⟨by decide, by simp⟩)
+    obtain ⟨dEarly, hdEarly⟩ := hDer early
+    let hs := hkdfExtractSHA256 dEarly (combineSharedSecret group ssPQ ssTrad)
+    obtain ⟨cHTS, hcHTS⟩ := Option.isSome_iff_exists.mp
+      ((tls13DeriveSecretSHA256_isSome_iff hs (asciiBytes "c hs traffic") thHs).mpr
+        ⟨by decide, hHs⟩)
+    obtain ⟨sHTS, hsHTS⟩ := Option.isSome_iff_exists.mp
+      ((tls13DeriveSecretSHA256_isSome_iff hs (asciiBytes "s hs traffic") thHs).mpr
+        ⟨by decide, hHs⟩)
+    obtain ⟨sFK, hsFK⟩ := Option.isSome_iff_exists.mp
+      ((tls13ExpandLabelSHA256_isSome_iff sHTS (asciiBytes "finished") [] 32).mpr (by decide))
+    obtain ⟨dHS, hdHS⟩ := hDer hs
+    let ms := hkdfExtractSHA256 dHS (List.replicate 32 0)
+    obtain ⟨cATS, hcATS⟩ := Option.isSome_iff_exists.mp
+      ((tls13DeriveSecretSHA256_isSome_iff ms (asciiBytes "c ap traffic") thAp).mpr
+        ⟨by decide, hAp⟩)
+    obtain ⟨sATS, hsATS⟩ := Option.isSome_iff_exists.mp
+      ((tls13DeriveSecretSHA256_isSome_iff ms (asciiBytes "s ap traffic") thAp).mpr
+        ⟨by decide, hAp⟩)
+    exact ⟨_, dEarly, hdEarly, cHTS, hcHTS, sHTS, hsHTS, sFK, hsFK, dHS, hdHS, cATS, hcATS,
+      sATS, hsATS, rfl⟩
+
+private theorem tls13HybridKeyScheduleSHA256_lengths
+    {group : HybridNamedGroup} {psk ssPQ ssTrad thHs thAp : List Byte}
+    {ks : TLS13KeySchedule (List Byte)}
+    (h : tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp = some ks) :
+    ks.handshakeSecret.length = 32 ∧ ks.serverFinishedKey.length = 32 ∧
+      ks.clientAppTrafficSecret.length = 32 ∧ ks.serverAppTrafficSecret.length = 32 := by
+  simp only [tls13HybridKeyScheduleSHA256, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, Option.some.injEq] at h
+  obtain ⟨_, _, _, _, _, _, sFK, hsFK, _, _, cATS, hcATS, sATS, hsATS, rfl⟩ := h
+  exact ⟨length_hkdfExtractSHA256 _ _, length_of_tls13ExpandLabelSHA256_eq_some hsFK,
+    length_of_tls13DeriveSecretSHA256_eq_some hcATS,
+    length_of_tls13DeriveSecretSHA256_eq_some hsATS⟩
+
+private theorem map_length_tls13HybridKeyScheduleSHA256
+    {group : HybridNamedGroup} {psk ssPQ ssTrad thHs thAp : List Byte}
+    {proj : TLS13KeySchedule (List Byte) → List Byte}
+    (hlen : ∀ ks, tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp = some ks →
+      (proj ks).length = 32) :
+    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).map
+        (fun ks => (proj ks).length) =
+      if thHs.length < 256 ∧ thAp.length < 256 then some 32 else none := by
+  cases h : tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp with
+  | none =>
+    have hnot : ¬ (thHs.length < 256 ∧ thAp.length < 256) := fun hok => by
+      have := (tls13HybridKeyScheduleSHA256_isSome_iff group psk ssPQ ssTrad thHs thAp).mpr hok
+      simp [h] at this
+    simp [hnot]
+  | some ks =>
+    have hok : thHs.length < 256 ∧ thAp.length < 256 :=
+      (tls13HybridKeyScheduleSHA256_isSome_iff group psk ssPQ ssTrad thHs thAp).mp (by simp [h])
+    simp [hok, hlen ks h]
+
+/-- `handshakeSecret` in `tls13HybridKeyScheduleSHA256` has length 32 bytes whenever both
+transcript hashes are `< 256` bytes, and `none` otherwise. -/
 @[simp, scoped grind =] theorem length_hybridKeySchedule_handshakeSecret
     (group : HybridNamedGroup) (psk ssPQ ssTrad thHs thAp : List Byte) :
-    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).handshakeSecret.length = 32 :=
-  length_hkdfExtractSHA256 _ _
+    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).map
+        (fun ks => ks.handshakeSecret.length) =
+      if thHs.length < 256 ∧ thAp.length < 256 then some 32 else none :=
+  map_length_tls13HybridKeyScheduleSHA256 fun _ h => (tls13HybridKeyScheduleSHA256_lengths h).1
 
-/-- `serverFinishedKey` in `tls13HybridKeyScheduleSHA256` always has length 32 bytes. -/
+/-- `serverFinishedKey` in `tls13HybridKeyScheduleSHA256` has length 32 bytes whenever both
+transcript hashes are `< 256` bytes, and `none` otherwise. -/
 @[simp, scoped grind =] theorem length_hybridKeySchedule_serverFinishedKey
     (group : HybridNamedGroup) (psk ssPQ ssTrad thHs thAp : List Byte) :
-    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).serverFinishedKey.length =
-      32 :=
-  length_tls13ExpandLabelSHA256 _ (asciiBytes "finished") [] 32 (by decide) (by decide) (by decide)
+    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).map
+        (fun ks => ks.serverFinishedKey.length) =
+      if thHs.length < 256 ∧ thAp.length < 256 then some 32 else none :=
+  map_length_tls13HybridKeyScheduleSHA256 fun _ h => (tls13HybridKeyScheduleSHA256_lengths h).2.1
 
-/-- `clientAppTrafficSecret` in `tls13HybridKeyScheduleSHA256` has length 32 bytes whenever
-`thAp.length < 256`. -/
+/-- `clientAppTrafficSecret` in `tls13HybridKeyScheduleSHA256` has length 32 bytes whenever both
+transcript hashes are `< 256` bytes, and `none` otherwise. -/
 @[scoped grind =] theorem length_hybridKeySchedule_clientAppTrafficSecret
-    (group : HybridNamedGroup) (psk ssPQ ssTrad thHs thAp : List Byte) (h : thAp.length < 256) :
-    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).clientAppTrafficSecret.length =
-      32 :=
-  length_tls13DeriveSecretSHA256 _ _ _ (by decide) h
+    (group : HybridNamedGroup) (psk ssPQ ssTrad thHs thAp : List Byte) :
+    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).map
+        (fun ks => ks.clientAppTrafficSecret.length) =
+      if thHs.length < 256 ∧ thAp.length < 256 then some 32 else none :=
+  map_length_tls13HybridKeyScheduleSHA256 fun _ h => (tls13HybridKeyScheduleSHA256_lengths h).2.2.1
 
-/-- `serverAppTrafficSecret` in `tls13HybridKeyScheduleSHA256` has length 32 bytes whenever
-`thAp.length < 256`. -/
+/-- `serverAppTrafficSecret` in `tls13HybridKeyScheduleSHA256` has length 32 bytes whenever both
+transcript hashes are `< 256` bytes, and `none` otherwise. -/
 @[scoped grind =] theorem length_hybridKeySchedule_serverAppTrafficSecret
-    (group : HybridNamedGroup) (psk ssPQ ssTrad thHs thAp : List Byte) (h : thAp.length < 256) :
-    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).serverAppTrafficSecret.length =
-      32 :=
-  length_tls13DeriveSecretSHA256 _ _ _ (by decide) h
+    (group : HybridNamedGroup) (psk ssPQ ssTrad thHs thAp : List Byte) :
+    (tls13HybridKeyScheduleSHA256 group psk ssPQ ssTrad thHs thAp).map
+        (fun ks => ks.serverAppTrafficSecret.length) =
+      if thHs.length < 256 ∧ thAp.length < 256 then some 32 else none :=
+  map_length_tls13HybridKeyScheduleSHA256 fun _ h =>
+    (tls13HybridKeyScheduleSHA256_lengths h).2.2.2
 
-/-! ### 4. RFC 9846 (`tls13bis`) Role and Identity-Bound Contexts -/
+private example (g : HybridNamedGroup) (s l c psk ssPQ ssTrad thHs thAp : List Byte)
+    (hl : l.length < 250) (hc : c.length < 256) (hHs : thHs.length < 256)
+    (hAp : thAp.length < 256) :
+    (tls13DeriveSecretSHA256 s l c).map List.length = some 32 ∧
+    (tls13HybridKeyScheduleSHA256 g psk ssPQ ssTrad thHs thAp).map
+        (fun ks => ks.handshakeSecret.length) = some 32 ∧
+    (tls13HybridKeyScheduleSHA256 g psk ssPQ ssTrad thHs thAp).map
+        (fun ks => ks.serverAppTrafficSecret.length) = some 32 := by
+  grind
+
+/-! ### 4. CertificateVerify Role Separation and Custom Identity-Bound Context Encodings -/
 
 /-- Endpoint role in a TLS 1.3 handshake (`client` or `server`). -/
 inductive EndpointRole where
@@ -515,7 +671,8 @@ instance : FinEnum EndpointRole :=
 
 namespace EndpointRole
 
-/-- Distinct 1-byte wire tag for each endpoint role (`0x01` client, `0x02` server). -/
+/-- Library-defined 1-byte tag for each endpoint role (`0x01` client, `0x02` server; custom
+encoding used by `encodeRoleBoundContext`, not an RFC wire enum). -/
 def toByte : EndpointRole → Byte
   | .client => 0x01
   | .server => 0x02
@@ -562,8 +719,11 @@ theorem roleCertVerifyInput_injective :
   have htail := List.append_cancel_left heq
   cases r₁ <;> cases r₂ <;> simp_all [certVerifyContextBytes, asciiBytes]
 
-/-- RFC 9846 (`tls13bis`) / RFC 9257 / RFC 9258 role- and peer-identity-bound handshake context
-binding ordered `(clientId, serverId)`, active `role`, negotiated `group`, and `transcriptHash`. -/
+/-- Library-defined custom role- and peer-identity-bound handshake context inspired by the Selfie
+reflection discussion in RFC 9846 (`tls13bis`, Appendix F.8) and RFC 9257 / RFC 9258 (not an RFC
+wire format: RFC 9846 Appendix F.8 is security-considerations prose pointing to RFC 9257, and
+RFC 9258 §5.1 diversifies external PSKs at import time via `ImportedIdentity`). Binds ordered
+`(clientId, serverId)`, active `role`, negotiated `group`, and `transcript` bytes. -/
 structure RoleBoundContext where
   /-- Authenticated or expected client endpoint identity bytes. -/
   clientId : List Byte
@@ -573,26 +733,26 @@ structure RoleBoundContext where
   role : EndpointRole
   /-- Negotiated PQ/T hybrid named group. -/
   group : HybridNamedGroup
-  /-- Handshake transcript hash bytes. -/
-  transcriptHash : List Byte
+  /-- Handshake transcript payload bytes (raw framed messages or a transcript digest). -/
+  transcript : List Byte
   deriving DecidableEq, Repr
 
-/-- Prefix-free encoding of `RoleBoundContext`:
+/-- Library-defined custom prefix-free encoding of `RoleBoundContext` (not an RFC wire format):
 `i2osp 2 |clientId| ‖ clientId ‖ i2osp 2 |serverId| ‖ serverId ‖ [role.toByte] ‖`
-`group.codepointBytes ‖ i2osp 2 |transcriptHash| ‖ transcriptHash`. -/
+`group.codepointBytes ‖ i2osp 2 |transcript| ‖ transcript`. -/
 def encodeRoleBoundContext (ctx : RoleBoundContext) : Option (List Byte) :=
   (i2osp 2 ctx.clientId.length).bind fun cLen =>
     (i2osp 2 ctx.serverId.length).bind fun sLen =>
-      (i2osp 2 ctx.transcriptHash.length).map fun tLen =>
+      (i2osp 2 ctx.transcript.length).map fun tLen =>
         cLen ++ ctx.clientId ++ sLen ++ ctx.serverId ++
-          (ctx.role.toByte :: (ctx.group.codepointBytes ++ tLen ++ ctx.transcriptHash))
+          (ctx.role.toByte :: (ctx.group.codepointBytes ++ tLen ++ ctx.transcript))
 
-/-- `encodeRoleBoundContext` succeeds iff `clientId`, `serverId`, and `transcriptHash` each fit in
+/-- `encodeRoleBoundContext` succeeds iff `clientId`, `serverId`, and `transcript` each fit in
 16-bit lengths (`< 65536`). -/
 @[simp, scoped grind =] theorem encodeRoleBoundContext_isSome_iff (ctx : RoleBoundContext) :
     (encodeRoleBoundContext ctx).isSome ↔
       ctx.clientId.length < 256 ^ 2 ∧ ctx.serverId.length < 256 ^ 2 ∧
-        ctx.transcriptHash.length < 256 ^ 2 := by
+        ctx.transcript.length < 256 ^ 2 := by
   unfold encodeRoleBoundContext
   rw [isSome_bind_eq _ _ _ fun _ => isSome_bind_eq _ _ _ fun _ => Option.isSome_map]
   simp
@@ -632,7 +792,7 @@ theorem encodeRoleBoundContext_ne_swap_roles {ctx : RoleBoundContext} {bs₁ bs�
     (congrArg RoleBoundContext.role (encodeRoleBoundContext_injective h₁ (heq ▸ h₂))).symm
 
 /-- Swapping distinct `(clientId, serverId)` strictly separates encoded `RoleBoundContext`s even
-under identical role, group, and transcript hash. -/
+under identical role, group, and transcript payload. -/
 theorem encodeRoleBoundContext_ne_swap_ids {ctx : RoleBoundContext} {bs₁ bs₂ : List Byte}
     (hne : ctx.clientId ≠ ctx.serverId)
     (h₁ : encodeRoleBoundContext ctx = some bs₁)
@@ -641,8 +801,11 @@ theorem encodeRoleBoundContext_ne_swap_ids {ctx : RoleBoundContext} {bs₁ bs₂
     bs₁ ≠ bs₂ := fun heq =>
   hne (congrArg RoleBoundContext.clientId (encodeRoleBoundContext_injective h₁ (heq ▸ h₂)))
 
-/-- RFC 9846 Appendix F.8 / RFC 9258 directional external-PSK importer context binding ordered
-`(clientId, serverId, externalIdentity)` with 2-byte length prefixes. -/
+/-- Library-defined custom directional external-PSK context encoding inspired by RFC 9257 / RFC 9258
+and RFC 9846 Appendix F.8 (not the RFC 9258 §5.1 `ImportedIdentity` wire format, which binds
+non-empty `external_identity<1..2^16-1>`, `context<0..2^16-1>`, `target_protocol`, and `target_kdf`
+at PSK import time). Prefixes `"tls13-ext-psk"` before 2-byte length-prefixed
+`(clientId, serverId, externalIdentity)` (permitting empty inputs). -/
 def encodeExternalPskContext (clientId serverId externalIdentity : List Byte) :
     Option (List Byte) :=
   (i2osp 2 clientId.length).bind fun cLen =>

@@ -150,6 +150,42 @@ theorem groups_slack (M : ℕ) : M < 2 * dyadicSlack (groups M) 0 := by
   have h := Nat.lt_pow_succ_log_self (b := 2) (by norm_num) M
   simpa [dyadicSlack, groups, pow_succ, mul_comm] using h
 
+/-- Every group slack is at most the budget plus one, including at a zero budget. -/
+theorem dyadicSlack_groups_le (M j : ℕ) : dyadicSlack (groups M) j ≤ M + 1 := by
+  unfold dyadicSlack groups
+  refine (Nat.pow_le_pow_right (by decide : 0 < 2)
+    (show Nat.log 2 M + 1 - (j + 1) ≤ Nat.log 2 M by omega)).trans ?_
+  by_cases h : M = 0
+  · simp [h]
+  · exact (Nat.pow_log_le_self 2 h).trans (Nat.le_succ _)
+
+/-- **The increments of the groups telescope**: summed over the groups, the differences between
+the slacks `d` and `2 * d` of each group are the difference between slack one and twice the slack
+of the first group. -/
+theorem sum_dyadic_slack_differences {A : Type*} [AddCommGroup A] (M : ℕ) (valueAt : ℕ → A) :
+    (∑ j ∈ range (groups M),
+      (valueAt (dyadicSlack (groups M) j) - valueAt (2 * dyadicSlack (groups M) j))) =
+      valueAt 1 - valueAt (2 * dyadicSlack (groups M) 0) := by
+  let boundary j :=
+    valueAt (if j = 0 then 2 * dyadicSlack (groups M) 0 else dyadicSlack (groups M) (j - 1))
+  have hend : boundary (groups M) = valueAt 1 := by
+    simp [boundary, groups, dyadicSlack]
+  have hprev (j : ℕ) (hj : j < groups M) :
+      boundary j = valueAt (2 * dyadicSlack (groups M) j) := by
+    cases j with
+    | zero => rfl
+    | succ j =>
+      simp only [boundary, Nat.succ_ne_zero, ↓reduceIte, Nat.add_sub_cancel]
+      rw [dyadicSlack_succ hj]
+  calc
+    _ = ∑ j ∈ range (groups M), (boundary (j + 1) - boundary j) := by
+      refine sum_congr rfl fun j hj => ?_
+      rw [hprev j (mem_range.mp hj)]
+      simp [boundary]
+    _ = _ := by
+      rw [sum_range_sub, hend]
+      rfl
+
 /-- The powers `2 ^ (3 * dyadicSlack m i)` of the groups after `j` sum to at most the power of
 the group `j`. -/
 theorem sum_slack_le {m : ℕ} (j : ℕ) : ∑ i ∈ Ico (j + 1) m, (2 : ℝ) ^ (3 * dyadicSlack m i) ≤
@@ -184,6 +220,35 @@ open Classical in
     State (ZMod P) :=
   iterate {z | F.Y D F.a σ z} (compatibleCapacity K (groups M)) (fun _ => K)
     (dyadicFloor η (groups M)) (rowIncrement F D l ζ S ℓ A M σ x) ⟨0, fun _ _ => 0⟩ (groups M)
+
+open Classical in
+/-- Replacing tables at the current or a later budget leaves every compressed group unchanged. -/
+theorem rowState_congr_below (ℓ' : I → RowLine P J)
+    (A' : ℕ → Environment P J → ZMod P → ZMod P → ℝ) (M : ℕ)
+    (hk : ∀ i ∈ S, (ℓ i).k = (ℓ' i).k)
+    (ht : ∀ i ∈ S, ∀ m < M, (ℓ i).table F.a m = (ℓ' i).table F.a m)
+    (ha : ∀ m < M, A m = A' m) (σ : Environment P J) (x : ZMod P) :
+    rowState F D l K η ζ S ℓ A M σ x = rowState F D l K η ζ S ℓ' A' M σ x := by
+  let schedule (lines : I → RowLine P J) (prep : ℕ → Environment P J → ZMod P → ZMod P → ℝ)
+      (j : ℕ) :=
+    scheduledPrefix (F.walk D F.a) (F.walk D F.t) l M 2 S
+      (fun i => lineOffset F.a (lines i).k) (fun i m => (lines i).table F.a m) ζ prep
+      (dyadicSlack (groups M) j)
+  have hscale (i : I) (hi : i ∈ S) : lineOffset F.a (ℓ i).k = lineOffset F.a (ℓ' i).k :=
+    congrArg (lineOffset F.a) (hk i hi)
+  have hp : schedule ℓ A = schedule ℓ' A' := by
+    funext j σ' x' y ν
+    have hd := dyadicSlack_pos (groups M) j
+    by_cases hν : ν = 0
+    · simp only [schedule, scheduledPrefix, hν, ↓reduceIte]
+      exact slackPrefix_congr_below _ _ _ _ _ _ _ _ _ _ hd hscale ht σ' x' y
+    · simp only [schedule, scheduledPrefix, hν, ↓reduceIte]
+      refine slackPrefix_congr_below _ _ _ _ _ _ _ _ _ _ hd (fun _ _ => rfl) ?_ σ' x' y
+      intro i _ m hm
+      rw [ha m hm]
+  change iterate _ _ _ _ (prefixIncrement (schedule ℓ A) σ x) _ _ =
+    iterate _ _ _ _ (prefixIncrement (schedule ℓ' A') σ x) _ _
+  rw [hp]
 
 open Classical in
 /-- The table of a row function, evaluated on the compressed rows. -/

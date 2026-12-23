@@ -7,13 +7,13 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
+public import CslibFrontier.Crypto.Computational.DiscreteLog.Decodable
 public import CslibFrontier.Crypto.Primitives.Curves.ShortWeierstrassRaw
-public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Decidable
+public import CslibFrontier.Crypto.Primitives.Curves.ShortWeierstrassSEC1
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Module.ZMod
+import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Hasse
 import CslibFrontier.Foundations.NumberTheory.Primality.Pratt
-import Mathlib.FieldTheory.Finite.Basic
 
 /-!
 # NIST P-256 (`secp256r1`) Elliptic Curve
@@ -35,14 +35,12 @@ Section 6.1, with SEC 1 point serialization):
   (`[0x00]`) point encodings and decoder `decodeSEC1`, using `p256P ≡ 3 (mod 4)` square roots,
   with two-sided round-trip theorems and exact rejection of invalid, non-canonical, and off-curve
   byte strings (`decodeSEC1_eq_some_iff`).
-* `p256GroupFamily : Cslib.Crypto.PrimeOrderGroupFamily` over
-  `P256Subgroup := AddSubgroup.zmultiples G` with exact cardinality `p256N` (derived from
-  `p256N_prime`, `G_ne_zero`, and `p256N_smul_G` without unproven point-counting axioms) and
-  polynomial-time group-operation certificates.
-
-Note: `P256Subgroup` is defined as the cyclic subgroup `AddSubgroup.zmultiples G` of order
-`p256N`; full curve point-counting (`Nat.card P256Point = p256N`, cofactor 1) is not claimed
-here.
+* `p256GroupFamily : Cslib.Crypto.PrimeOrderGroupFamily` and
+  `p256DecodableGroupFamily : Cslib.Crypto.DecodablePrimeOrderGroupFamily` over
+  `P256Subgroup := AddSubgroup.zmultiples G` with exact cofactor-1 group order
+  `Nat.card P256Point = p256N` (derived from `p256N_prime`, `G_ne_zero`, `p256N_smul_G`, and
+  Hasse's bound via `Cslib.ForMathlib.WeierstrassCurve.natCard_eq_of_hasse_cofactor_one`) and
+  polynomial-time group-operation and subgroup-membership certificates.
 
 ## Main definitions
 
@@ -52,10 +50,11 @@ here.
   group, and basepoint.
 * `Cslib.Crypto.P256.AffineNat`, `toRaw`, `rawAdd`, `rawSmul`, `rawSmulAux`: executable
   short-Weierstrass arithmetic in `ℕ` backed by `Cslib.Crypto.ShortWeierstrassRaw`.
-* `Cslib.Crypto.P256.sqrtFp256`, `encodeUncompressed`, `encodeCompressed`, `decodeSEC1`:
-  square-root helper and canonical SEC 1 point serialization.
-* `Cslib.Crypto.P256.P256Subgroup`, `p256GroupFamily`: prime-order cyclic subgroup and
-  `Cslib.Crypto.PrimeOrderGroupFamily` instance.
+* `Cslib.Crypto.P256.sqrtFp256`, `encodeUncompressed`, `encodeCompressed`, `decodeSEC1`,
+  `encodeXCoord`: square-root helper, canonical SEC 1 point serialization, and 32-byte big-endian
+  `x`-coordinate serialization.
+* `Cslib.Crypto.P256.P256Subgroup`, `p256GroupFamily`, `p256DecodableGroupFamily`: prime-order
+  cyclic subgroup and `PrimeOrderGroupFamily` / `DecodablePrimeOrderGroupFamily` instances.
 
 ## Main results
 
@@ -63,9 +62,12 @@ here.
 * `Cslib.Crypto.P256.p256Curve_Δ_ne_zero`: `p256Curve` is an elliptic curve (`IsElliptic`).
 * `Cslib.Crypto.P256.rawAdd_toRaw`, `rawSmul_toRaw`: exact agreement between executable
   arithmetic and Mathlib's `WeierstrassCurve.Affine.Point` group law.
-* `Cslib.Crypto.P256.p256N_smul_G`, `card_P256Subgroup`: exact prime order `p256N` of `G`.
+* `Cslib.Crypto.P256.p256N_smul_G`, `card_P256Subgroup`, `natCard_P256Point`, `mem_zmultiples_G`,
+  `zmultiples_G_eq_top`: exact prime order `p256N` of `G` and cofactor-1 equality
+  `P256Subgroup = ⊤`.
 * `Cslib.Crypto.P256.decodeSEC1_encodeUncompressed`, `decodeSEC1_encodeCompressed`,
-  `decodeSEC1_eq_some_iff`: canonical SEC 1 round-trip and invalid-input rejection theorems.
+  `decodeSEC1_eq_some_iff`, `encodeXCoord_eq_iff`: canonical SEC 1 round-trip, invalid-input
+  rejection, and `{P, -P}` `x`-coordinate fiber theorems.
 
 ## References
 
@@ -391,23 +393,16 @@ theorem p256N_smul_G : p256N • G = 0 := by
   (Nat.powMod a.val sqrtExp p256P : Fp256)
 
 /-- `sqrtFp256 a` equals `a ^ sqrtExp` in `Fp256`. -/
-theorem sqrtFp256_eq_pow (a : Fp256) : sqrtFp256 a = a ^ sqrtExp := by
-  simp only [sqrtFp256, Nat.powMod_def, ZMod.natCast_mod, Nat.cast_pow, ZMod.natCast_zmod_val]
+theorem sqrtFp256_eq_pow (a : Fp256) : sqrtFp256 a = a ^ sqrtExp :=
+  ShortWeierstrassSEC1.sqrt3Mod4_eq_pow p256P a
 
 /-- Whenever `a : Fp256` is a square, `(sqrtFp256 a) ^ 2 = a`. -/
-theorem sqrtFp256_sq_of_isSquare {a : Fp256} (ha : IsSquare a) : (sqrtFp256 a) ^ 2 = a := by
-  rcases ha with ⟨r, rfl⟩
-  rw [sqrtFp256_eq_pow, ← pow_two, ← pow_mul, ← pow_mul]
-  by_cases hr : r = 0
-  · subst hr
-    have hpos : 2 * (sqrtExp * 2) ≠ 0 := by decide
-    simp [zero_pow hpos]
-  · have hexp : 2 * (sqrtExp * 2) = (p256P - 1) + 2 := by decide
-    rw [hexp, pow_add, ZMod.pow_card_sub_one_eq_one hr, one_mul]
+theorem sqrtFp256_sq_of_isSquare {a : Fp256} (ha : IsSquare a) : (sqrtFp256 a) ^ 2 = a :=
+  ShortWeierstrassSEC1.sqrt3Mod4_sq_of_isSquare p256P_mod_four ha
 
 /-- An element `a : Fp256` is a square if and only if `(sqrtFp256 a) ^ 2 = a`. -/
 theorem isSquare_iff_sqrtFp256_sq (a : Fp256) : IsSquare a ↔ (sqrtFp256 a) ^ 2 = a :=
-  ⟨sqrtFp256_sq_of_isSquare, fun h => ⟨sqrtFp256 a, by rw [← pow_two, h]⟩⟩
+  ShortWeierstrassSEC1.isSquare_iff_sqrt3Mod4_sq p256P_mod_four a
 
 /-- Canonical SEC 1 uncompressed point encoding: `[0x00]` for infinity, `0x04 || x || y` (65 bytes)
 for finite affine points. -/
@@ -423,6 +418,14 @@ for finite affine points. -/
   | .some x y _ =>
     (if y.val % 2 == 0 then 0x02 else 0x03) :: (natToFixedBytesBE 32 x.val).toList
 
+private theorem encodeUncompressed_eq (P : P256Point) :
+    encodeUncompressed P = ShortWeierstrassSEC1.encodeUncompressed 32 P := by
+  cases P <;> rfl
+
+private theorem encodeCompressed_eq (P : P256Point) :
+    encodeCompressed P = ShortWeierstrassSEC1.encodeCompressed 32 P := by
+  cases P <;> rfl
+
 /-- `encodeUncompressed 0 = [0x00]`. -/
 @[simp, scoped grind =] theorem encodeUncompressed_zero : encodeUncompressed 0 = [0x00] := rfl
 
@@ -432,55 +435,20 @@ for finite affine points. -/
 /-- Byte length of `encodeUncompressed`: `1` for infinity and `65` for finite points. -/
 theorem encodeUncompressed_length (P : P256Point) :
     (encodeUncompressed P).length = if P = 0 then 1 else 65 := by
-  cases P with
-  | zero => rfl
-  | some _ _ _ => simp [encodeUncompressed]
+  rw [encodeUncompressed_eq]
+  exact ShortWeierstrassSEC1.encodeUncompressed_length 32 P
 
 /-- Byte length of `encodeCompressed`: `1` for infinity and `33` for finite points. -/
 theorem encodeCompressed_length (P : P256Point) :
     (encodeCompressed P).length = if P = 0 then 1 else 33 := by
-  cases P with
-  | zero => rfl
-  | some _ _ _ => simp [encodeCompressed]
+  rw [encodeCompressed_eq]
+  exact ShortWeierstrassSEC1.encodeCompressed_length 32 P
 
 /-- Canonical SEC 1 point decoder accepting `[0x00]`, 33-byte compressed encodings (`0x02`/`0x03`),
 and 65-byte uncompressed encodings (`0x04`), rejecting non-canonical coordinates (`≥ p256P`),
 off-curve coordinates, and malformed prefixes or lengths. -/
-@[expose] def decodeSEC1 : List Byte → Option P256Point
-  | [0x00] => some 0
-  | 0x04 :: rest =>
-    if rest.length == 64 then
-      let xNat := os2ip (rest.take 32)
-      let yNat := os2ip (rest.drop 32)
-      if xNat < p256P ∧ yNat < p256P then
-        let x : Fp256 := (xNat : Fp256)
-        let y : Fp256 := (yNat : Fp256)
-        if hEq : P256Affine.Equation x y then
-          some (.some x y ((P256Affine_nonsingular_iff x y).mpr hEq))
-        else none
-      else none
-    else none
-  | tag :: rest =>
-    if (tag == 0x02 || tag == 0x03) && rest.length == 32 then
-      let xNat := os2ip rest
-      if xNat < p256P then
-        let x : Fp256 := (xNat : Fp256)
-        let rhs : Fp256 := p256Cubic x
-        let y0 : Fp256 := sqrtFp256 rhs
-        if hsq : y0 ^ 2 = rhs then
-          let wantOdd : Bool := tag == 0x03
-          let y : Fp256 := if (y0.val % 2 == 1) == wantOdd then y0 else -y0
-          if (y.val % 2 == 1) == wantOdd then
-            have hEq : P256Affine.Equation x y := by
-              rw [P256Affine_equation_iff]
-              dsimp only [y]
-              split_ifs <;> simpa [neg_sq] using hsq
-            some (.some x y ((P256Affine_nonsingular_iff x y).mpr hEq))
-          else none
-        else none
-      else none
-    else none
-  | [] => none
+@[expose] def decodeSEC1 (bs : List Byte) : Option P256Point :=
+  ShortWeierstrassSEC1.decodeSEC1 32 bs
 
 /-- The empty byte list is rejected by `decodeSEC1`. -/
 @[simp, scoped grind =] theorem decodeSEC1_nil : decodeSEC1 [] = none := rfl
@@ -488,180 +456,52 @@ off-curve coordinates, and malformed prefixes or lengths. -/
 /-- Decoding an uncompressed SEC 1 encoding always recovers the exact point. -/
 @[simp, scoped grind =] theorem decodeSEC1_encodeUncompressed (P : P256Point) :
     decodeSEC1 (encodeUncompressed P) = some P := by
-  cases P with
-  | zero => rfl
-  | some x y h =>
-    have hxlt : x.val < 256 ^ 32 := lt_trans (ZMod.val_lt x) p256P_lt_two_pow_256
-    have hylt : y.val < 256 ^ 32 := lt_trans (ZMod.val_lt y) p256P_lt_two_pow_256
-    have htake : ((natToFixedBytesBE 32 x.val).toList ++
-        (natToFixedBytesBE 32 y.val).toList).take 32 = (natToFixedBytesBE 32 x.val).toList := by
-      simp
-    have hdrop : ((natToFixedBytesBE 32 x.val).toList ++
-        (natToFixedBytesBE 32 y.val).toList).drop 32 = (natToFixedBytesBE 32 y.val).toList := by
-      simp
-    have hxos : os2ip (natToFixedBytesBE 32 x.val).toList = x.val := by
-      rw [os2ip_natToFixedBytesBE, Nat.mod_eq_of_lt hxlt]
-    have hyos : os2ip (natToFixedBytesBE 32 y.val).toList = y.val := by
-      rw [os2ip_natToFixedBytesBE, Nat.mod_eq_of_lt hylt]
-    have heq : P256Affine.Equation x y := (P256Affine_nonsingular_iff x y).mp h
-    simp only [encodeUncompressed, decodeSEC1, List.length_append, FixedBytes.length_toList,
-      beq_self_eq_true, ↓reduceIte, htake, hdrop, hxos, hyos, ZMod.val_lt, and_self,
-      ZMod.natCast_zmod_val, heq, ↓reduceDIte]
-
-private theorem neg_val_parity_ne {y : Fp256} (hy : y ≠ 0) :
-    (-y).val % 2 ≠ y.val % 2 := by
-  have hypos : 0 < y.val := Nat.pos_of_ne_zero fun h0 =>
-    hy (ZMod.val_injective p256P (by simpa using h0))
-  have hylt : y.val < p256P := ZMod.val_lt y
-  have hneg : (-y).val = p256P - y.val := by
-    rw [ZMod.neg_val' y, Nat.mod_eq_of_lt (by omega)]
-  have hpodd : p256P % 2 = 1 := by decide
-  omega
-
-private theorem decodeSEC1_cons_of_ne (tag : Byte) (rest : List Byte)
-    (h00 : ¬(tag = 0x00 ∧ rest = [])) (h04 : tag ≠ 0x04) :
-    decodeSEC1 (tag :: rest) =
-      if (tag == 0x02 || tag == 0x03) && rest.length == 32 then
-        let xNat := os2ip rest
-        if xNat < p256P then
-          let x : Fp256 := (xNat : Fp256)
-          let rhs : Fp256 := p256Cubic x
-          let y0 : Fp256 := sqrtFp256 rhs
-          if hsq : y0 ^ 2 = rhs then
-            let wantOdd : Bool := tag == 0x03
-            let y : Fp256 := if (y0.val % 2 == 1) == wantOdd then y0 else -y0
-            if (y.val % 2 == 1) == wantOdd then
-              have hEq : P256Affine.Equation x y := by
-                rw [P256Affine_equation_iff]
-                dsimp only [y]
-                split_ifs <;> simpa [neg_sq] using hsq
-              some (.some x y ((P256Affine_nonsingular_iff x y).mpr hEq))
-            else none
-          else none
-        else none
-      else none := by
-  cases rest with
-  | nil =>
-    have ht0 : tag ≠ 0x00 := fun ht => h00 ⟨ht, rfl⟩
-    unfold decodeSEC1
-    split <;> simp_all
-  | cons _ _ =>
-    unfold decodeSEC1
-    split <;> simp_all
+  rw [encodeUncompressed_eq]
+  exact ShortWeierstrassSEC1.decodeSEC1_encodeUncompressed 32 p256P_lt_two_pow_256.le P
 
 /-- Decoding a compressed SEC 1 encoding always recovers the exact point. -/
 @[simp, scoped grind =] theorem decodeSEC1_encodeCompressed (P : P256Point) :
     decodeSEC1 (encodeCompressed P) = some P := by
-  cases P with
-  | zero => rfl
-  | some x y h =>
-    have hxlt : x.val < 256 ^ 32 := lt_trans (ZMod.val_lt x) p256P_lt_two_pow_256
-    have hxos : os2ip (natToFixedBytesBE 32 x.val).toList = x.val := by
-      rw [os2ip_natToFixedBytesBE, Nat.mod_eq_of_lt hxlt]
-    have heq : y ^ 2 = p256Cubic x :=
-      (P256Affine_equation_iff x y).mp ((P256Affine_nonsingular_iff x y).mp h)
-    have hsq : (sqrtFp256 (p256Cubic x)) ^ 2 = p256Cubic x :=
-      sqrtFp256_sq_of_isSquare ⟨y, by rw [← pow_two, heq]⟩
-    set y0 := sqrtFp256 (p256Cubic x)
-    have hy0_cases : y0 = y ∨ y0 = -y := sq_eq_sq_iff_eq_or_eq_neg.mp (hsq.trans heq.symm)
-    have hlen : (natToFixedBytesBE 32 x.val).toList.length = 32 := FixedBytes.length_toList _
-    set tag : Byte := if y.val % 2 == 0 then 0x02 else 0x03
-    have htag0 : tag ≠ 0x00 := by dsimp [tag]; split_ifs <;> decide
-    have htag4 : tag ≠ 0x04 := by dsimp [tag]; split_ifs <;> decide
-    have hcond : ((tag == 0x02 || tag == 0x03) &&
-        ((natToFixedBytesBE 32 x.val).toList.length == 32)) = true := by
-      dsimp [tag]; split_ifs <;> simp [hlen]
-    have hwant : (tag == 0x03) = (y.val % 2 == 1) := by
-      dsimp [tag]
-      split_ifs with hev
-      · have h0 : y.val % 2 = 0 := beq_iff_eq.mp hev
-        simp [h0]
-      · have h1 : y.val % 2 = 1 := by
-          have := beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr hev)
-          omega
-        simp [h1]
-    have hpick : (if ((y0.val % 2 == 1) == (y.val % 2 == 1)) = true then y0 else -y0) = y := by
-      rcases hy0_cases with hy0 | hy0
-      · rw [hy0]
-        simp
-      · rw [hy0]
-        by_cases hyz : y = 0
-        · rw [hyz]
-          simp
-        · have hpar := neg_val_parity_ne hyz
-          have hne : (((-y).val % 2 == 1) == (y.val % 2 == 1)) = false := by
-            cases h1 : (-y).val % 2 <;> cases h2 : y.val % 2 <;> simp_all <;> omega
-          simp [hne]
-    change decodeSEC1 (tag :: (natToFixedBytesBE 32 x.val).toList) = some (.some x y h)
-    rw [decodeSEC1_cons_of_ne tag _ (fun hc => htag0 hc.1) htag4, ite_eq_left hcond]
-    dsimp only
-    rw [hxos, ite_eq_left (ZMod.val_lt x), ZMod.natCast_zmod_val, dite_eq_left hsq]
-    dsimp only [y0] at hpick
-    simp only [hwant, hpick, beq_self_eq_true, ↓reduceIte]
-
-private theorem natToFixedBytesBE_os2ip_of_lt {bs : List Byte} (hlen : bs.length = 32)
-    (hlt : os2ip bs < p256P) :
-    (natToFixedBytesBE 32 ((os2ip bs : Fp256).val)).toList = bs := by
-  rw [ZMod.val_natCast_of_lt hlt]
-  apply os2ip_injective_of_length_eq (by simp [hlen])
-  rw [os2ip_natToFixedBytesBE, Nat.mod_eq_of_lt (lt_trans hlt p256P_lt_two_pow_256)]
-
-private theorem sec1Tag_eq_of_parity {t : Byte} {y : Fp256} (ht : t = 0x02 ∨ t = 0x03)
-    (hp : ((y.val % 2 == 1) == (t == 0x03)) = true) :
-    t = if (y.val % 2 == 0) = true then 0x02 else 0x03 := by
-  rcases ht with rfl | rfl
-  · have hne1 : y.val % 2 ≠ 1 := by
-      simpa [show ((0x02 : Byte) == 0x03) = false by decide] using hp
-    have hev : y.val % 2 = 0 := by omega
-    simp [hev]
-  · have h1 : y.val % 2 = 1 := by
-      simpa [show ((0x03 : Byte) == 0x03) = true by decide] using hp
-    have hne0 : ¬(y.val % 2 = 0) := by omega
-    simp [hne0]
+  rw [encodeCompressed_eq]
+  exact ShortWeierstrassSEC1.decodeSEC1_encodeCompressed 32 p256P_mod_four p256P_lt_two_pow_256.le P
 
 /-- Complete characterization of `decodeSEC1`: a byte string decodes to `P` if and only if it is
 the canonical uncompressed or canonical compressed SEC 1 encoding of `P`. Every malformed,
 non-canonical (`≥ p256P`), wrong-length, or off-curve byte string is rejected (`none`). -/
 theorem decodeSEC1_eq_some_iff (bs : List Byte) (P : P256Point) :
     decodeSEC1 bs = some P ↔ bs = encodeUncompressed P ∨ bs = encodeCompressed P := by
-  constructor
-  · intro h
-    cases bs with
-    | nil => simp [decodeSEC1] at h
-    | cons tag rest =>
-      by_cases h00 : tag = 0x00 ∧ rest = []
-      · rcases h00 with ⟨rfl, rfl⟩
-        simp only [decodeSEC1, Option.some.injEq] at h
-        subst h
-        exact Or.inl rfl
-      · by_cases h04 : tag = 0x04
-        · subst h04
-          simp only [decodeSEC1] at h
-          split_ifs at h with hlen hlt hEq
-          simp only [Option.some.injEq] at h
-          subst h
-          left
-          have hlen64 : rest.length = 64 := beq_iff_eq.mp hlen
-          have hxt := natToFixedBytesBE_os2ip_of_lt (by simp [hlen64]) hlt.1
-          have hyt := natToFixedBytesBE_os2ip_of_lt (by simp [hlen64]) hlt.2
-          simp only [encodeUncompressed, hxt, hyt, List.take_append_drop]
-        · rw [decodeSEC1_cons_of_ne tag rest h00 h04] at h
-          split_ifs at h with hcond
-          dsimp only at h
-          split_ifs at h with hlt
-          all_goals
-            simp only [Option.some.injEq] at h
-            subst h
-            right
-            simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
-            simp only [encodeCompressed, natToFixedBytesBE_os2ip_of_lt hcond.2 hlt,
-              List.cons.injEq, and_true]
-            exact sec1Tag_eq_of_parity hcond.1 ‹_›
-  · rintro (rfl | rfl)
-    · exact decodeSEC1_encodeUncompressed P
-    · exact decodeSEC1_encodeCompressed P
+  rw [encodeUncompressed_eq, encodeCompressed_eq]
+  exact ShortWeierstrassSEC1.decodeSEC1_eq_some_iff 32 p256P_mod_four p256P_lt_two_pow_256.le bs P
 
-/-! ### Prime-order subgroup and `PrimeOrderGroupFamily` instance -/
+/-- Serialize the `x`-coordinate of a finite NIST P-256 point as 32 big-endian bytes, returning
+`none` for the point at infinity `0`. -/
+@[expose] def encodeXCoord (P : P256Point) : Option (List Byte) :=
+  ShortWeierstrassSEC1.encodeXCoord 32 P
+
+/-- `encodeXCoord 0 = none`. -/
+@[simp, scoped grind =] theorem encodeXCoord_zero : encodeXCoord 0 = none := rfl
+
+/-- `encodeXCoord P` returns `none` if and only if `P` is the point at infinity `0`. -/
+theorem encodeXCoord_eq_none_iff (P : P256Point) : encodeXCoord P = none ↔ P = 0 :=
+  ShortWeierstrassSEC1.encodeXCoord_eq_none_iff 32 P
+
+/-- Every output of `encodeXCoord` has exact length 32 bytes. -/
+theorem length_encodeXCoord {P : P256Point} {bs : List Byte} (h : encodeXCoord P = some bs) :
+    bs.length = 32 :=
+  ShortWeierstrassSEC1.length_encodeXCoord 32 h
+
+/-- Negating a point on `p256Curve` preserves its `x`-coordinate encoding. -/
+@[simp, scoped grind =] theorem encodeXCoord_neg (P : P256Point) :
+    encodeXCoord (-P) = encodeXCoord P :=
+  ShortWeierstrassSEC1.encodeXCoord_neg 32 P
+
+/-- Two NIST P-256 points share the same `x`-coordinate serialization if and only if they are equal
+or additive inverses. -/
+theorem encodeXCoord_eq_iff (P Q : P256Point) :
+    encodeXCoord P = encodeXCoord Q ↔ P = Q ∨ P = -Q :=
+  ShortWeierstrassSEC1.encodeXCoord_eq_iff 32 p256P_lt_two_pow_256.le P Q
+
+/-! ### Prime-order subgroup, `PrimeOrderGroupFamily`, and `DecodablePrimeOrderGroupFamily` -/
 
 /-- The cyclic prime-order subgroup of NIST P-256 generated by the standard basepoint `G`. -/
 abbrev P256Subgroup : Type := AddSubgroup.zmultiples G
@@ -688,6 +528,27 @@ instance : Module (ZMod p256N) P256Subgroup :=
 /-- The canonical generator of `P256Subgroup` is nonzero. -/
 theorem subgroupGenerator_ne_zero : subgroupGenerator ≠ 0 := fun h =>
   G_ne_zero (congrArg Subtype.val h)
+
+/-- Exact group order of `p256Curve` over `Fp256`: `#P256Point = p256N` (cofactor 1), proved via
+Hasse's bound (`Cslib.ForMathlib.WeierstrassCurve.natCard_eq_of_hasse_cofactor_one`). -/
+theorem natCard_P256Point : Nat.card P256Point = p256N :=
+  Cslib.ForMathlib.WeierstrassCurve.natCard_eq_of_hasse_cofactor_one p256Curve
+    G_ne_zero p256N_smul_G (by decide +kernel) (by decide +kernel)
+
+/-- `AddSubgroup.zmultiples G` is the entire NIST P-256 curve group (`cofactor = 1`). -/
+theorem zmultiples_G_eq_top : AddSubgroup.zmultiples G = ⊤ :=
+  have _ : Finite P256Subgroup :=
+    Nat.finite_of_card_ne_zero (card_P256Subgroup ▸ p256N_prime.ne_zero)
+  AddSubgroup.eq_top_of_card_eq _ (card_P256Subgroup.trans natCard_P256Point.symm)
+
+/-- Every point on `p256Curve` belongs to `AddSubgroup.zmultiples G` (cofactor 1). -/
+theorem mem_zmultiples_G (P : P256Point) : P ∈ AddSubgroup.zmultiples G :=
+  zmultiples_G_eq_top ▸ AddSubgroup.mem_top P
+
+/-- Every point on `p256Curve` is annihilated by `p256N`. -/
+theorem p256N_smul (P : P256Point) : p256N • P = 0 := by
+  have h0 := congrArg Subtype.val (nsmul_p256N ⟨P, mem_zmultiples_G P⟩)
+  simpa only [AddSubgroup.coe_nsmul, ZeroMemClass.coe_zero] using h0
 
 /-- Canonical bit-string encoding of `P256Subgroup` elements via `encRawPoint`. -/
 @[expose] def encodeSubgroup (_ : Unit) (P : P256Subgroup) : List Bool :=
@@ -750,5 +611,52 @@ theorem computableInPolyTime_wordSmul :
   computableInPolyTime_generator := .const (encodeSubgroup () subgroupGenerator)
   computableInPolyTime_add := computableInPolyTime_wordAdd
   computableInPolyTime_smul := computableInPolyTime_wordSmul
+
+/-- Polynomial-time membership test for canonical `encRawPoint`-encoded elements of
+`P256Subgroup`: because `p256Curve` has cofactor `1` (`zmultiples_G_eq_top`), verifying canonical
+encoding, reduced coordinates `< p256P`, and the short-Weierstrass curve equation suffices. -/
+@[expose] def isElemSubgroup (p : Unit × List Bool) : Bool :=
+  isOnShortWeierstrassRaw p256P p256ANat p256BNat p
+
+/-- Canonical decoder for `encRawPoint`-encoded `P256Subgroup` elements, rejecting every
+non-canonical or off-curve word. -/
+def decodeSubgroup : Unit → List Bool → Option P256Subgroup :=
+  decodeCofactorOneSubgroup (p := p256P) (aNat := p256ANat) (bNat := p256BNat)
+    rfl rfl rfl natCast_p256ANat.symm rfl mem_zmultiples_G
+
+/-- `decodeSubgroup` accepts only canonical encodings of `P256Subgroup` elements. -/
+theorem encode_eq_of_decodeSubgroup_eq_some {d : Unit} {w : List Bool} {x : P256Subgroup}
+    (h : decodeSubgroup d w = some x) : w = encodeSubgroup d x :=
+  encode_eq_of_decodeCofactorOneSubgroup_eq_some h
+
+/-- Every encoded `P256Subgroup` element passes `isElemSubgroup`. -/
+theorem isElemSubgroup_encode (d : Unit) (x : P256Subgroup) :
+    isElemSubgroup (d, encodeSubgroup d x) = true :=
+  isOnShortWeierstrassRaw_encode rfl rfl rfl natCast_p256ANat.symm rfl d x.val
+
+/-- Decoding an encoded `P256Subgroup` element recovers it. -/
+theorem decodeSubgroup_encode (d : Unit) (x : P256Subgroup) :
+    decodeSubgroup d (encodeSubgroup d x) = some x :=
+  decodeCofactorOneSubgroup_encode rfl rfl rfl natCast_p256ANat.symm rfl mem_zmultiples_G d x
+
+/-- `(decodeSubgroup d w).isSome` agrees with `isElemSubgroup (d, w)`. -/
+@[simp] theorem isSome_decodeSubgroup_eq_isElemSubgroup (p : Unit × List Bool) :
+    (decodeSubgroup p.1 p.2).isSome = isElemSubgroup p :=
+  isSome_decodeCofactorOneSubgroup_eq rfl rfl rfl natCast_p256ANat.symm rfl mem_zmultiples_G p
+
+/-- `isElemSubgroup` is computable in polynomial time. -/
+theorem computableInPolyTime_isElemSubgroup :
+    ComputableInPolyTime isElemSubgroup (encProd encUnit encBits) encBool :=
+  computableInPolyTime_isOnShortWeierstrassRaw p256P p256ANat p256BNat
+
+/-- NIST P-256 (`P256Subgroup`) packaged as a `Cslib.Crypto.DecodablePrimeOrderGroupFamily`. -/
+@[expose] def p256DecodableGroupFamily : Cslib.Crypto.DecodablePrimeOrderGroupFamily where
+  toPrimeOrderGroupFamily := p256GroupFamily
+  decode := decodeSubgroup
+  decode_encode := decodeSubgroup_encode
+  encode_eq_of_decode_eq_some := encode_eq_of_decodeSubgroup_eq_some
+  computableInPolyTime_isElem :=
+    computableInPolyTime_isElemSubgroup.of_enc_eq fun p =>
+      congrArg encBool (isSome_decodeSubgroup_eq_isElemSubgroup p)
 
 end Cslib.Crypto.P256

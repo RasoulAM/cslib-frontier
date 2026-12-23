@@ -17,13 +17,12 @@ import CslibFrontier.Foundations.Combinatorics.Additive.DiasDaSilvaHamidouneAndR
 import CslibFrontier.Foundations.Combinatorics.Additive.DiasDaSilvaHamidouneAndRestrictedSumsets.Internal.RestrictedSumsets
 import CslibFrontier.Foundations.Combinatorics.Additive.DiasDaSilvaHamidouneAndRestrictedSumsets.Internal.ZModExtremals
 import CslibFrontier.Foundations.Data.Fin.CardFilter
+import CslibFrontier.Foundations.Data.Fin.SumChooseTwo
 import CslibFrontier.Foundations.Data.Nat.Choose.Two
 import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.TotalDegree
 import Mathlib.Algebra.Field.ZMod
-import Mathlib.Data.Int.Interval
-import Mathlib.LinearAlgebra.Vandermonde
 
 /-!
 # Restricted sumsets: Alon–Nathanson–Ruzsa, Dias da Silva–Hamidoune, Snevily, and Olson
@@ -180,7 +179,7 @@ theorem card_restrictedKSumset_ge_charZero {K : Type*} [Field K] [DecidableEq K]
     k * A.card - k ^ 2 + 1 ≤ (restrictedKSumset k A).card := by
   let d : Fin k → ℕ := fun i => A.card - k + i.val
   have hsum : ∑ i : Fin k, d i = k * (A.card - k) + k.choose 2 := by
-    simp [d, Finset.sum_add_distrib, sum_fin_val_eq_choose_two]
+    simp [d, Finset.sum_add_distrib, Cslib.ForMathlib.Fin.sum_val_eq_choose_two]
   rw [show k * A.card - k ^ 2 = k * (A.card - k) by rw [Nat.mul_sub_left_distrib, sq]]
   exact card_restrictedKSumset_ge_of_coeff_ne_zero d (fun i => by dsimp only [d]; omega) hsum
     (coeff_sum_pow_mul_vandermonde_ne_zero_charZero d hsum.symm
@@ -503,12 +502,12 @@ theorem olson_forall_exists_nonempty_subset_sum_eq {p : ℕ} [Fact p.Prime] {A :
     · exact ⟨{0}, Finset.singleton_subset_iff.mpr h0A, Finset.singleton_nonempty 0, by simp⟩
     · obtain ⟨a₀, ha₀A⟩ := Finset.card_pos.mp (by omega : 0 < A.card)
       obtain ⟨S, hSB, hSsum⟩ := hsurj (A.erase a₀) (fun h => h0A (Finset.mem_of_mem_erase h))
-        Finset.pred_card_le_card_erase (-a₀)
+        Finset.card_sub_one_le_card_erase (-a₀)
       exact ⟨insert a₀ S, Finset.insert_subset ha₀A (hSB.trans (Finset.erase_subset a₀ A)),
         Finset.insert_nonempty a₀ S, by
           rw [Finset.sum_insert fun h => Finset.notMem_erase a₀ A (hSB h), hSsum, add_neg_cancel]⟩
   · obtain ⟨T, hTB, hTsum⟩ :=
-      hsurj (A.erase 0) (Finset.notMem_erase 0 A) Finset.pred_card_le_card_erase g
+      hsurj (A.erase 0) (Finset.notMem_erase 0 A) Finset.card_sub_one_le_card_erase g
     exact ⟨T, hTB.trans (Finset.erase_subset 0 A),
       Finset.ne_empty_iff_nonempty.mp fun hemp => hg0 (by simpa [hemp] using hTsum.symm), hTsum⟩
 

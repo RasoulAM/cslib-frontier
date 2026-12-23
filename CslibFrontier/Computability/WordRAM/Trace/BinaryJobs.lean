@@ -409,7 +409,8 @@ theorem sum_verifyJobs {M : Type*} [AddCommMonoid M] (w : ℕ) (p : List (Instru
         (nativeJobs w p t (.running (s.attach m)))).map (fun o => o.elim 0 f)).sum := by
   simpa only [verifyJobs_eq w p t _ s m hs] using sum_replayJobs w p t (.running (s.attach m)) hs f
 
-private theorem erase_map_native (p : Program B r) : erase (p.map .native) = p := by
+/-- A program made solely of native instructions erases to the original assembly. -/
+theorem erase_map_native (p : Program B r) : erase (p.map .native) = p := by
   apply List.ext_getElem?
   intro i
   rw [getElem?_erase, List.getElem?_map]
@@ -418,9 +419,7 @@ private theorem erase_map_native (p : Program B r) : erase (p.map .native) = p :
 private theorem emitAt_map_native (p : Program B r) (u : Result r) :
     emitAt (p.map .native) u = some [] := by
   cases u with
-  | next s =>
-    simp only [emitAt, emit, List.getElem?_map]
-    cases p[s.pc]? <;> rfl
+  | next s => exact emit_map_native p s
   | halt | fault => rfl
 
 private theorem replayJobs_map_native (w : ℕ) (p : Program B r) (t : ℕ) (xs : Fin t → Slot w)

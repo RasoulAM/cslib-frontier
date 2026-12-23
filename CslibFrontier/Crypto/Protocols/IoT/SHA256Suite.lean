@@ -33,14 +33,10 @@ namespace Cslib.Crypto.Protocols.IoT
 open Cslib.Crypto
 
 /-- Canonical RFC 9528 / RFC 8613 SHA-256 and HKDF-SHA-256 suite built directly on
-`SHA2.sha256Bytes` and `HKDF.hkdfExtractSHA256` / `HKDF.hkdfExpandSHA256`. -/
+`SHA2.sha256Bytes` and `HKDF.byteKDFSHA256`. -/
 @[expose] def edhocSuiteSHA256 : EDHOCHashKDF where
-  hashLen := 32
+  toByteKDF := HKDF.byteKDFSHA256
   hash := SHA2.sha256Bytes
-  extract := HKDF.hkdfExtractSHA256
-  expand := HKDF.hkdfExpandSHA256
   hash_length := SHA2.length_sha256Bytes
-  extract_length := HKDF.length_hkdfExtractSHA256
-  expand_length := HKDF.length_hkdfExpandSHA256
 
 end Cslib.Crypto.Protocols.IoT

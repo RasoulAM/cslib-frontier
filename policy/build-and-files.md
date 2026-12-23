@@ -33,7 +33,7 @@ scripts/cslib_check.py [--with-lean]`, `scripts/check.sh --quick --no-full-fallb
 | CI job / trigger | Canonical script(s) & scope |
 |---|---|
 | Selection (`select_checks.py`, `select_guide.py`) | Prose/web-only PRs skip `lean-checks` (merge groups run it; `FORCE_FULL_CI=1` forces all); Guide skips outside `CslibFrontierGuide` closure; merge groups use `--fail-fast`. |
-| `source-checks` | `ci/run_python_tests.py`, `check_hygiene.py` (`--check-simp`, 2000L added cap, no library `opaque`, no bare `Mathlib`/`Mathlib.Tactic`, `AGENTS.md` ≤20 KB, subtree `AGENTS.md` ≤4 KB), `check_bib_sources.py`, `check_timem.py`, `check_encoding_readability.py`, `check_root_namespaces.py`, `check_hardness_assumptions.py --check-locator-ratchet`, `check_reduction_witnesses.py --check-gap-ratchet`, `check_foundations_layering.py`, `check_docs.py --config-only`, `check_operator_manual.py`. |
+| `source-checks` | `ci/run_python_tests.py`, `check_hygiene.py` (`--check-simp`, 2000L added cap, no library `opaque`, no bare `Mathlib`/`Mathlib.Tactic`, `AGENTS.md` ≤20 KB, subtree `AGENTS.md` ≤4 KB), `check_bib_sources.py`, `check_timem.py`, `check_encoding_readability.py`, `check_root_namespaces.py`, `check_hardness_assumptions.py --check-locator-ratchet`, `check_reduction_witnesses.py --check-gap-ratchet`, `check_foundations_layering.py`, `check_docs.py --config-only`, `check_operator_manual.py`, website tests that read the library (`tools/{class_inclusions,maps,playground,viz}`). |
 | `lean-checks` | `lake build --wfail --iofail`, `quick_check.py --lint-only` (incl. `CslibFrontierResults.Registry`; #5163), `frontier_lint.py` (`dead-code`, `projections`, advisory `tactics` & `--pure-imports`), `check_changed_files.py`, `results_registry.py --compiled`, `lint_style.py`, `checkInitImports`, `check_axioms`, `parallel_defs.py` (plus tooling unit tests such as `test_check_sig_unchanged.py` when `tooling=true`; reviewers run `scripts/check_sig_unchanged.py` manually from trusted `main` for `#17900`). |
 | `pr-notices` | `proof_copies.py`, `proof_lengths.py` (`>60L`/`>100L` & `;`-packing), `check_hub_impact.py` (`≥500` importers / `≥100` heavy-leaf public deps), `check_pr_names.py`, `check_quality_pass.py`. |
 | `daily-lint.yml` | Whole-library `scripts/run_linter.py` + `CslibFrontierResults.Registry` (opens issue on failure), whole-library security/witness/assumption reports, and `shake_report.py --github`. |
@@ -47,9 +47,9 @@ test module instead of adding library-wide `needs` in `lakefile.toml`.
 ### What belongs in CslibFrontierTests
 
 - **Keep permanently:** metaprogramming/tactic/macro/linter (`#guard_msgs`) tests; executable
-  `decide` evaluations, `"encoded words unchanged"` checks,
-  [`CslibFrontierTests/Axioms.lean`](../CslibFrontierTests/Axioms.lean) and reduced-axiom `#print
-  axioms` guards; `assumptions.md` non-vacuity/falsifiability tests, Operator's Manual examples
+  `decide` evaluations, `"encoded words unchanged"` checks, strict-subset `#print axioms` guards
+  in the epic's own test module (not standard-3 or [`Axioms.lean`](../CslibFrontierTests/Axioms.lean));
+  `assumptions.md` non-vacuity/falsifiability tests, Operator's Manual examples
   (`check_operator_manual.py`), and temporary `module` usability clients before a library caller.
 - **Boundary witnesses:** Never add 1-to-1 per-module test files for ordinary math/CS; use
   downstream theorems, inline `private example` (avoid `private instance` and unreferenced `private

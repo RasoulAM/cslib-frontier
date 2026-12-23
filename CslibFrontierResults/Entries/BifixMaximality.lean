@@ -29,11 +29,18 @@ register_result "maximal-bifix-codes" where
     Cslib.Language.IsMaximalSuffixCode.isMaximalBifixCode,
     Cslib.Language.IsMaximalCode.isMaximalBifixCode
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by \
+    claude-source-maximal-bifix-codes at commit 2ce9e36e0a against JurgensenKonstantinidis1997 \
+    (Vol. 1, Ch. 8, scan SHA-256 10c9ada5…a83bab, pages relied on read from rendered images): \
+    https://github.com/cslib-community/cslib-frontier/pull/20832#issuecomment-7957783758; \
+    agent review, not human review."
   scope := "Defines maximal suffix codes and maximal bifix codes (maximality among suffix-free, \
     respectively prefix- and suffix-free, sets of nonempty words, under insertion of a nonempty \
     word) over an arbitrary alphabet, alongside the existing `IsMaximalPrefixCode` and \
     `IsMaximalCode`. Proves Theorem 10.3(j) (a maximal bifix code is a maximal prefix code or a \
     maximal suffix code) and the instances of Lemma 10.1 for bifix codes (which in particular \
-    yield (d3) ⇒ (d1) of Theorem 10.1 without thinness). The converse directions of \
-    Theorem 10.1(d), which need thinness, are not formalized."
+    yield (d3) ⇒ (d1) of Theorem 10.1 without thinness). The other directions of \
+    Theorem 10.1(d) are proved for finite languages in \
+    `finite-maximal-bifix-codes`; for infinite thin languages they are \
+    not formalized."

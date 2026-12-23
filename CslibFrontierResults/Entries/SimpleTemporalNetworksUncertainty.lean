@@ -1,0 +1,394 @@
+/-
+Copyright (c) 2026 Brandon Weeks. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Brandon Weeks
+-/
+
+module
+-- upstream: local-only (result registry collection)
+import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.BackPropagation
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.BaseChange
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Checker
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Controllability
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Dispatchability
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.DispatchableForm
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.InstantaneousReaction
+
+/-! # Dynamic controllability of simple temporal networks with uncertainty -/
+
+register_result "hunsberger-stnu-fundamental-theorem" where
+  title := "A simple temporal network with uncertainty is dynamically controllable iff it has no \
+    semi-reducible negative loop (after Hunsberger 2016)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Hunsberger2016,
+      theorem := "Theorem 9, equivalence of (1) and (2)",
+      locator := "Section 4, p. 137; Theorem 4, p. 118, and Theorem 8, p. 130; Table 1, p. 105; \
+        Definitions 4-12, pp. 95-98, and 24-28, pp. 104-109" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_iff_not_hasSRNLoop
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Fable 5.2), 2026-12-22, at commit a238ee2be2707f14614391eba074add164852449, recorded \
+    on #20999 \
+    (https://github.com/cslib-community/cslib-frontier/pull/20999#issuecomment-7970700932). It \
+    read Hunsberger's Definitions 1, 2, 4-12, 24-28, 34-37 and 41, Table 1 and Theorems 2-4 \
+    and 7-9 in the publisher's version, and Sections 2, 4 and 5 of Cairo and Rizzi. It did not \
+    build the code or check the Lean proofs."
+  scope := "Finitely many time-points, hence finitely many contingent links, with times in any \
+    linearly ordered commutative group (the source uses the reals), lower bounds above zero, and \
+    lower bounds at most the upper bounds (the source has them strictly below). Activations may \
+    be contingent. Requirements are a matrix, with one bound for each ordered pair. \
+    There may be no time-points. The rules do not ask that a lower-case edge be its link's own, \
+    or that label removal end at the activation; on paths of the network both always hold. \
+    The agent reacts strictly after what it observes; instantaneous reaction is not treated. \
+    Conditions (3) and (4) of Theorem 9, on shortest semi-reducible paths, are not stated. The \
+    direction from loops to uncontrollability follows the source rule by rule, reading an \
+    upper-case edge as a bound on the contingent time-point, which implies a wait of \
+    the source's form. The converse uses \
+    another strategy than Theorem 8: it waits for the earliest deadline instead of halving the \
+    time left, so it needs no division, and it reduces paths by an edge at most as long as the \
+    one that the proof of Theorem 8 takes from the set of shortest edges. A strategy that acts as \
+    late as possible is already in Cairo and Rizzi (2017, Section 5), for networks with a fixed \
+    time horizon. No algorithm and no running-time claim."
+
+register_result "stnu-controllability-base-change" where
+  title := "Dynamic controllability is the same in an ordered group of times and in any larger one"
+  topic := "graph algorithms"
+  original := true
+  sources := [
+    { paper := Hunsberger2016,
+      theorem := "Theorem 9 (background)",
+      locator := "Section 4, p. 137" },
+    { paper := CairoRizzi2017,
+      theorem := "Corollary 17 (integer case, one direction); Theorem 12 (background)",
+      locator := "Section 5, p. 8:13" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_map_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Fable 5.2), 2026-12-22, at commit a238ee2be2707f14614391eba074add164852449, recorded \
+    on #20999 \
+    (https://github.com/cslib-community/cslib-frontier/pull/20999#issuecomment-7970700932). It \
+    read Hunsberger's Definitions 1, 2, 4-12, 24-28, 34-37 and 41, Table 1 and Theorems 2-4 \
+    and 7-9 in the publisher's version, and Sections 2, 4 and 5 of Cairo and Rizzi. It did not \
+    build the code or check the Lean proofs."
+  scope := "A strictly monotone homomorphism of linearly ordered commutative groups, such as the \
+    integers into the reals, preserves and reflects dynamic controllability of a well-formed \
+    finite network. Schedules and durations are both read in the same group: it does not say \
+    that a strategy with integer times can meet real durations. The integer case is largely \
+    known: for networks with a fixed time horizon, Cairo and Rizzi's Corollary 17 gives integer \
+    strategies for integer bounds and durations, and the converse, which they do not state, can \
+    be derived from their Theorem 12. The statement for \
+    ordered groups, without a horizon, is an independent formulation. Hunsberger's paper works \
+    over the reals only and does not discuss other times."
+
+register_result "stnu-controllability-checker" where
+  title := "A program decides whether a simple temporal network with uncertainty is dynamically \
+    controllable"
+  topic := "graph algorithms"
+  original := true
+  sources := [
+    { paper := Hunsberger2016,
+      theorem := "Theorem 9, equivalence of (1) and (4) (background); Theorem 7 (background)",
+      locator := "Section 4, pp. 137 and 123; Definitions 37-39, pp. 124 and 126" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isControllable_iff
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_iff_table
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Fable 5.2), 2026-12-22, at commit c3a61b481c8de0c9df91383d35c7d3ef5ecd5fde, recorded \
+    on #21048 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21048#issuecomment-7972432048). It \
+    read Hunsberger's Definitions 4-12 and 35-40, Table 1, Theorems 7 and 9 and p. 127 in the \
+    publisher's version, and compared the program with them. It did not build the library or \
+    check the Lean proofs, and it did not read Morris and Muscettola (2005)."
+  scope := "Well-formed networks with numbered time-points and links, and times in any linearly \
+    ordered commutative group whose operations and order can be computed. The program applies the \
+    edge-generation rules in rounds, keeping the shortest edge for each label and endpoints, until \
+    a round changes nothing, and then tests the shortest edges without their labels for a negative \
+    closed walk. It is not a transcription of a published algorithm. Its bound on the number of \
+    rounds, one for each entry of the table, is not that of Theorem 7. No running-time claim. \
+    Nothing is claimed for networks that are not well-formed. The agent reacts strictly after \
+    what it observes; instantaneous reaction is not treated."
+
+register_result "morris-stnu-instantaneous-reaction" where
+  title := "With instantaneous reaction, a simple temporal network with uncertainty is dynamically \
+    controllable iff it has no semi-reducible negative loop (after Morris 2006)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2006,
+      theorem := "Theorem 1, for positive least durations",
+      locator := "Section 3.2, p. 384; Sections 2.2 and 2.3, pp. 379-382, for the graph and the \
+        rules; Section 3.1, pp. 382-383, for the bounds and the normal form" },
+    { paper := CairoHunsbergerRizzi2018,
+      theorem := "Definition of dynamic controllability and rules (background)",
+      locator := "Section 2.1 and Table 1" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_instantaneous_iff
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_slacken_iff,
+    Cslib.Algorithms.TemporalNetworks.STNU.isControllable_slacken_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-22, at commit 206ade6fe413b909a67cf875ee50e9339a0c350a, recorded \
+    on #21091 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21091#issuecomment-7974277769). It \
+    read Morris (2006), Sections 2 and 3, Cairo, Hunsberger and Rizzi (2018), Section 2, and the \
+    definitions in Hunsberger (2009, 2016) and Morris (2014). It did not build the code or check \
+    the Lean proofs, and it did not settle the case of a least duration of zero."
+  scope := "Finitely many time-points, with times in any linearly ordered commutative group, and \
+    least durations above zero and at most the greatest. Activations may be contingent. Morris \
+    takes the least duration at least zero and strictly below the greatest, and states Theorem 1 \
+    after assuming, without loss of generality, that every least duration is zero. In discrete \
+    time and with a least duration of zero, this definition can accept a network that is \
+    controllable only by anticipating a duration, as an example shows; see \
+    morris-stnu-zero-durations for that case. What an action may depend on is defined by its time, \
+    as in Cairo, Hunsberger and Rizzi, and not by the time-point as in Morris (2006). The graph \
+    has no ordinary edges for the bounds of a contingent link. The proof reduces to delayed \
+    reaction, by relaxing every requirement by an infinitesimal, as Cairo, Comin and Rizzi \
+    (arXiv:1608.04132v4, Definition 21 and Theorem 6) do by a small number for conditional \
+    networks. It does not follow Morris, who relies on the correctness of an earlier algorithm. By \
+    the same reduction the program for delayed reaction decides controllability with instantaneous \
+    reaction, for networks with numbered time-points and links. No running-time claim."
+
+register_result "morris-stnu-back-propagation" where
+  title := "Morris's back-propagation algorithm decides whether a simple temporal network with \
+    uncertainty is dynamically controllable with instantaneous reaction (after Morris 2014)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2014,
+      theorem := "Theorem 3, for positive least durations, and the algorithm of Figure 1",
+      locator := "Section 4; Sections 2 and 3 for the definition, the graph and the normal form" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.backPropagate_iff
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.STNU.backPropagate_iff_not_hasSRNLoop
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-22, at commit a9480b3865769771b09882f6b8b8e25eca0ca67f, recorded on \
+    #21130 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21130#issuecomment-7975883064). It \
+    read Morris (2014), Sections 2-4 with Figure 1, and Morris (2006), Sections 2.3 and 3.1 \
+    and the statements of Theorems 1-3, and compared the program with Figure 1. It did not \
+    build the code or check the Lean proofs."
+  scope := "Correctness only: there is no running-time claim, and the nearest time-point is found \
+    by a scan and not with a heap. Networks with numbered time-points and links, and times in any \
+    linearly ordered commutative group whose operations and order can be computed. The program is \
+    that of Figure 1, with these differences. Morris first brings the network into normal form, \
+    where every least duration is zero, and the program takes it as it is. And a time-point has \
+    one search for each upper-case edge into it and one for its negative ordinary edges, instead \
+    of being split beforehand. A search starts from negative edges only, while Figure 1 as printed \
+    queues every edge into the time-point: the ordinary ones left out would not change an answer, \
+    but a lower-case one could make the program reject a dynamically controllable network. Every \
+    time-point is searched from. The equivalence with the absence of semi-reducible negative loops \
+    allows least durations of zero. The equivalence with dynamic controllability is for positive \
+    ones only. Morris allows zero, and states Theorem 3 for networks in normal form; see \
+    morris-stnu-back-propagation-zero-durations for that case. The graph has no ordinary edges for \
+    the bounds of a contingent link. The proof that a network accepted by the program has no such \
+    loop is not that of Morris: it reads a certificate off the distances."
+
+register_result "morris-stnu-zero-durations" where
+  title := "The theorem on instantaneous reaction holds for contingent links that can \
+    take no time, in dense time or with an order of the events within an instant (after Morris \
+    2006)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2006,
+      theorem := "Theorem 1",
+      locator := "Section 3.2, p. 384; Section 3.1, pp. 382-383, for the bounds" },
+    { paper := Morris2014,
+      theorem := "Theorem 2, which restates it",
+      locator := "Section 3; Section 2 for the definition" },
+    { paper := CairoCominRizzi2016,
+      theorem := "Definitions 14-16 and 21 and Theorem 6, for conditional networks (background)",
+      locator := "Section 3 of the extended version, arXiv:1608.04132v4" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_instantaneous_iff_of_dense,
+    Cslib.Algorithms.TemporalNetworks.STNU.isCausallyControllable_iff_not_hasSRNLoop
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isCausallyControllable_iff_isDynamicallyControllable,
+    Cslib.Algorithms.TemporalNetworks.STNU.isDynamicallyControllable_slacken_iff_causal,
+    Cslib.Algorithms.TemporalNetworks.STNU.isControllable_slacken_iff_causal
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 32fc57609124f3ccff763f0fea847c529ff6cf70, recorded on \
+    #21165 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21165#issuecomment-7977525439). It \
+    read Morris (2006), Sections 2 and 3, Morris (2014), Sections 2-4 with Figure 1, Cairo, \
+    Hunsberger and Rizzi (2018), Section 2, and the definitions and the reduction in Cairo, Comin \
+    and Rizzi. It did not build the code or check the Lean proofs."
+  scope := "Finitely many time-points, least durations at least zero and at most the greatest, and \
+    greatest durations above zero. This includes the bounds of Morris, who has the least strictly \
+    below the greatest. The first theorem is for times in a densely ordered commutative group, \
+    such as the reals, and the definition of morris-stnu-instantaneous-reaction. The second is for \
+    any linearly ordered commutative group and causal strategies: a strategy gives every \
+    time-point a time and an integer rank, a link of duration zero ends one rank after its \
+    activation, and an action depends on what ends before it in this order. Morris has no such \
+    order. The first theorem defines what is known by the time, as Morris (2014) does, not by the \
+    time-point as in 2006. An example with integer times shows that the first theorem fails in \
+    discrete time. For positive least durations the two definitions agree. The order follows \
+    Cairo, Comin and Rizzi, who show that the same is needed for conditional networks and order \
+    the observations at one time; the definition for contingent links is our own. The reduction to \
+    delayed reaction also has a counterpart there. The other differences from Morris are those of \
+    morris-stnu-instantaneous-reaction. No running-time claim."
+
+register_result "morris-stnu-back-propagation-zero-durations" where
+  title := "Morris's back-propagation algorithm is correct for contingent links that can take no \
+    time, in dense time or with an order of the events within an instant (after Morris 2014)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2014,
+      theorem := "Theorem 3",
+      locator := "Section 4; Section 2 for the definition and the bounds; Section 3 for the \
+        normal form" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.backPropagate_iff_of_dense,
+    Cslib.Algorithms.TemporalNetworks.STNU.backPropagate_iff_isCausallyControllable
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 32fc57609124f3ccff763f0fea847c529ff6cf70, recorded on \
+    #21165 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21165#issuecomment-7977525439). It \
+    read Morris (2006), Sections 2 and 3, Morris (2014), Sections 2-4 with Figure 1, Cairo, \
+    Hunsberger and Rizzi (2018), Section 2, and the definitions and the reduction in Cairo, Comin \
+    and Rizzi. It did not build the code or check the Lean proofs."
+  scope := "The program of morris-stnu-back-propagation, with the same differences from Figure 1, \
+    and the strategies, time domains and bounds of morris-stnu-zero-durations. This includes \
+    networks in Morris's normal form, where every least duration is zero. Networks with numbered \
+    time-points and links, and times whose operations and order can be computed. A link that \
+    always takes no time is excluded, as in the source: an example in the module shows that the \
+    program can then accept a network that is not causally controllable. No running-time claim."
+
+register_result "hunsberger-posenato-stnu-dispatchability" where
+  title := "A simple temporal network with uncertainty is dispatchable iff every run of the \
+    execution algorithm succeeds (after Hunsberger and Posenato 2024)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := HunsbergerPosenato2024,
+      theorem := "Corollary 1",
+      locator := "Definition 1, p. 255; Definitions 3 and 4, p. 257; Algorithms 2-8, \
+        pp. 258-260; Theorem 2, p. 261; Corollary 1, p. 263" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.ExtendedSTNU.isDispatchable_iff_runsSucceed
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 06393fbba3587d5df3657e284b8f040dbe9db19e, recorded \
+    on #21220 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21220#issuecomment-7983334359). It \
+    read the proceedings version of Hunsberger and Posenato (2024), pp. 255 and 257-263, and the \
+    passages on activations and misleading waits in their ICAPS 2024 paper \
+    (HunsbergerPosenato2024Minimal), pp. 291-292. It did not check the proofs."
+  scope := "Networks with positive waits, finitely many time-points, positive least durations, \
+    distinct contingent time-points for distinct links, and times in any linearly ordered \
+    commutative group (the source uses the reals). The bounds of a link may be equal. A run is a \
+    sequence of single events, for given durations that the agent does not see, instead of the \
+    source's pseudocode with an oracle. Links end no earlier than the current time, which the \
+    source's oracle leaves implicit. The source's algorithm fails as soon as no enabled \
+    time-point can be executed by the first deadline because of its waits. Read literally, it \
+    can therefore fail in a dispatchable network if a wait is longer than the greatest duration \
+    of its link; the same authors' ICAPS 2024 paper (HunsbergerPosenato2024Minimal) shortens \
+    such waits first. Here a run fails only if it gets stuck or ends with a constraint violated, \
+    and waits can have any positive length. The module has an example. Activations may be \
+    contingent, and waits on such links count; the source's algorithm, read literally, activates \
+    waits only when an executable time-point is executed. Dispatchability for known durations is \
+    that of Morris (2016). Success includes waits on contingent time-points. No running-time \
+    claim, and nothing about making a network dispatchable."
+
+register_result "morris-stnu-dispatchable-controllable" where
+  title := "A dispatchable simple temporal network with uncertainty is dynamically controllable \
+    (after Morris 2014)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2014,
+      theorem := "Theorem 4, for positive least durations",
+      locator := "Section 5, Definition 3 and Theorem 4; Section 2 for the definition and the \
+        bounds; Section 3 for waits and the normal form" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.ExtendedSTNU.IsDispatchable.isDynamicallyControllable
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.ExtendedSTNU.IsDispatchable.exists_isDynamic
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human \
+    review: Claude (Opus 5.6), 2026-12-23, at commit 06393fbba3587d5df3657e284b8f040dbe9db19e, \
+    recorded on #21220 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21220#issuecomment-7983334359). It \
+    read a report copy of Morris (2014), Section 2, Section 3 up to Definition 1 and Section 5 \
+    up to Theorem 7, not compared with the publisher's version. It did not check the proofs."
+  scope := "Instantaneous reaction, networks with positive waits, finitely many time-points, \
+    positive least durations, distinct contingent time-points for distinct links, and times in \
+    any linearly ordered commutative group. Morris also allows a least duration of zero, which \
+    is not covered. He states Theorem 4 after assuming, without loss of generality, that \
+    networks are in normal form, where every least duration is zero; here networks are taken as \
+    they are. He has the least duration strictly below the greatest; here they may be equal. The \
+    additional theorem says that the strategy respects the waits. The proof makes the source's \
+    dispatching execution explicit: the agent plans its next action as if every running link \
+    took its greatest duration, and plans again when a link ends. No running-time claim."
+
+register_result "morris-stnu-dispatchable-form" where
+  title := "Morris's algorithm with its distances saved turns a dynamically controllable simple \
+    temporal network with uncertainty into a dispatchable one (after Morris 2014)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Morris2014,
+      theorem := "Dispatchability of the result of determineDC+, for positive least durations",
+      locator := "End of Section 4 for determineDC+; end of Section 5, after Theorem 7, for the \
+        claim; Definitions 3 and 4 and Theorems 6 and 7 for the terms and the source's argument" },
+    { paper := Morris2016,
+      theorem := "Dispatchability of all projections by plus-minus reductions, informal",
+      locator := "Section on temporal uncertainty, p. 251; Theorem 2 for vee-paths" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.isSome_dispatchableForm_iff,
+    Cslib.Algorithms.TemporalNetworks.STNU.isDispatchable_of_dispatchableForm,
+    Cslib.Algorithms.TemporalNetworks.STNU.isViable_iff_of_dispatchableForm
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.STNU.le_projection_of_dispatchableForm,
+    Cslib.Algorithms.TemporalNetworks.STNU.links_of_dispatchableForm
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-23, at commit 01fb1578624fc9f5959f405a6f5dcedb2cba9dfd, recorded \
+    on #21424 \
+    (https://github.com/cslib-community/cslib-frontier/pull/21424#issuecomment-8001426186). It \
+    read a report copy of Morris (2014), not compared with the publisher's version, and Morris \
+    (2016), pp. 244-252, and worked both examples by hand. It did not check the proofs."
+  scope := "Instantaneous reaction, networks with numbered time-points and links, positive least \
+    durations, distinct contingent time-points for distinct links, and times in any linearly \
+    ordered commutative group whose operations and order can be computed. Positive least \
+    durations are needed: the source assumes a normal form in which they are all zero, and an \
+    example in the module shows that the result then need not be dispatchable in the sense of its \
+    Definition 3. The program is that of morris-stnu-back-propagation, with the same differences \
+    from Figure 1, and also returns its distances. The source derives the claim from its Theorem \
+    7, that it is enough to look at projections with at most one greatest duration. As stated \
+    that theorem needs a further hypothesis: the module has an example in normal form. The proof \
+    here follows the sketch in Morris (2016) instead. That the result has the same viable dynamic \
+    strategies is not stated in the source. The bounds of a link may be equal. Dispatchability \
+    for known durations is that of Morris (2016). No running-time claim, and the result need not \
+    be minimal."

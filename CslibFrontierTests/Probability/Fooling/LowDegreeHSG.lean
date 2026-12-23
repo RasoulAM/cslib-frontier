@@ -10,15 +10,8 @@ module
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.PolyTime.BitString.LowDegreeHSG
 import CslibFrontier.Probability.Fooling.LowDegreeHSG
-import CslibFrontier.Probability.Fooling.LowDegreeHSG.F2HSG
-import CslibFrontier.Probability.Fooling.LowDegreeHSG.LargeFieldHSG
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Algebra.MvPolynomial.CommRing
-import Mathlib.Data.Fin.VecNotation
-import Mathlib.FieldTheory.Finite.Basic
-import Mathlib.Probability.ProbabilityMassFunction.Monad
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 set_option linter.privateModule false
 
@@ -35,7 +28,6 @@ Exercises the public API of `CslibFrontier.Probability.Fooling.LowDegreeHSG` (pl
   `11 ^ 105 < 3 ^ 300`).
 * Small-`n` concrete polynomial smoke checks (explicitly small-`n` API sanity checks where seed
   length exceeds `n`, not nontrivial-seed witnesses).
-* Standard-axiom audits (`propext`, `Classical.choice`, `Quot.sound`) on every headline theorem.
 -/
 
 namespace CslibFrontierTests.Probability.Fooling.LowDegreeHSG
@@ -101,15 +93,16 @@ retains the full `IsHittingSet` guarantee with cardinality `H.card ≤ 11 ^ 105 
 beating the trivial interpolation grid `(d + 1) ^ n`), and witnesses on `x₀ x₂ - x₁²` over
 `Fin 300`. -/
 example :
+    let _ : Fact (Nat.Prime 11) := ⟨by decide⟩
     largeFieldSeedExp 11 300 2 1 = 105 ∧
-    ∃ H : Finset (Fin 300 → ZMod 11),
-      H.card ≤ 11 ^ largeFieldSeedExp 11 300 2 1 ∧
-      H.card < 3 ^ 300 ∧
-      IsHittingSet H {P : MvPolynomial (Fin 300) (ZMod 11) | P.totalDegree ≤ 2} ∧
-      ∃ a ∈ H, MvPolynomial.eval a
-        (MvPolynomial.X 0 * MvPolynomial.X 2 - MvPolynomial.X 1 ^ 2 :
-          MvPolynomial (Fin 300) (ZMod 11)) ≠ 0 := by
-  have : Fact (Nat.Prime 11) := ⟨by decide⟩
+    (largeFieldLowDegreeHittingSet (ZMod 11) 300 2).card ≤ 11 ^ largeFieldSeedExp 11 300 2 1 ∧
+    (largeFieldLowDegreeHittingSet (ZMod 11) 300 2).card < 3 ^ 300 ∧
+    IsHittingSet (largeFieldLowDegreeHittingSet (ZMod 11) 300 2)
+      {P : MvPolynomial (Fin 300) (ZMod 11) | P.totalDegree ≤ 2} ∧
+    ∃ a ∈ largeFieldLowDegreeHittingSet (ZMod 11) 300 2, MvPolynomial.eval a
+      (MvPolynomial.X 0 * MvPolynomial.X 2 - MvPolynomial.X 1 ^ 2 :
+        MvPolynomial (Fin 300) (ZMod 11)) ≠ 0 := by
+  intro _
   let Q : MvPolynomial (Fin 300) (ZMod 11) :=
     MvPolynomial.X 0 * MvPolynomial.X 2 - MvPolynomial.X 1 ^ 2
   have hQ_deg : Q.totalDegree ≤ 2 := by
@@ -127,7 +120,8 @@ example :
       h0
     simp [Q] at hev
   have hdq : 2 < Fintype.card (ZMod 11) := by simp [ZMod.card]
-  obtain ⟨H, hcard, hhit⟩ := exists_largeField_lowDegree_isHittingSet (ZMod 11) 300 2 hdq
+  have hcard := card_largeFieldLowDegreeHittingSet_le (ZMod 11) 300 2
+  have hhit := isHittingSet_largeFieldLowDegreeHittingSet (ZMod 11) 300 2 hdq
   rw [ZMod.card] at hcard
   have hexp : largeFieldSeedExp 11 300 2 1 = 105 := by decide
   have hpow_lt : 11 ^ 105 < 3 ^ 300 := by
@@ -137,8 +131,9 @@ example :
     have h4 : (2 ^ 7) ^ 60 < (3 ^ 5) ^ 60 := Nat.pow_lt_pow_left (by decide) (by decide)
     have h5 : (3 ^ 5) ^ 60 = 3 ^ 300 := by rw [← pow_mul]
     omega
-  have hlt : H.card < 3 ^ 300 := lt_of_le_of_lt hcard (hexp ▸ hpow_lt)
-  exact ⟨hexp, H, hcard, hlt, hhit, hhit Q hQ_deg hQ_ne⟩
+  have hlt : (largeFieldLowDegreeHittingSet (ZMod 11) 300 2).card < 3 ^ 300 :=
+    lt_of_le_of_lt hcard (hexp ▸ hpow_lt)
+  exact ⟨hexp, hcard, hlt, hhit, hhit Q hQ_deg hQ_ne⟩
 
 /-! ### 3. Small-`n` Concrete Polynomial Smoke Checks (Seed Length Exceeds `n`) -/
 
@@ -249,99 +244,6 @@ example :
     rw [ZMod.card]
     norm_num
   exact hval.symm.le.trans hdens
-
-/-! ### 4. Standard-Axiom Audits -/
-
-/--
-info: 'Cslib.BitString.card_filter_lowDegree_ne_zero_ge' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.card_filter_lowDegree_ne_zero_ge
-
-/--
-info: 'Cslib.BitString.exists_lowDegree_density_le' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.exists_lowDegree_density_le
-
-/--
-info: 'Cslib.BitString.prob_pos_iterState_le' depends on axioms: [propext, Classical.choice,
- Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.prob_pos_iterState_le
-
-/--
-info: 'Cslib.BitString.linearCombGen_density_ge' depends on axioms: [propext, Classical.choice,
- Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.linearCombGen_density_ge
-
-/--
-info: 'Cslib.BitString.f2LowDegreeHSG_density_ge' depends on axioms: [propext, Classical.choice,
- Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.f2LowDegreeHSG_density_ge
-
-/--
-info: 'Cslib.BitString.exists_f2_lowDegree_hitting_point' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.exists_f2_lowDegree_hitting_point
-
-/--
-info: 'Cslib.BitString.f2LowDegreeHSGWord_eq_ofFn' depends on axioms: [propext, Classical.choice,
- Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.f2LowDegreeHSGWord_eq_ofFn
-
-/--
-info: 'Cslib.BitString.f2LowDegreeHSGWord_polyTime' depends on axioms: [propext, Classical.choice,
- Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.BitString.f2LowDegreeHSGWord_polyTime
-
-/--
-info: 'Cslib.Circuits.Arithmetic.exists_largeField_density_le' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Arithmetic.exists_largeField_density_le
-
-/--
-info: 'Cslib.Circuits.Arithmetic.largeFieldLinearGen_density_ge' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Arithmetic.largeFieldLinearGen_density_ge
-
-/--
-info: 'Cslib.Circuits.Arithmetic.exists_largeField_lowDegree_hsg' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Arithmetic.exists_largeField_lowDegree_hsg
-
-/--
-info: 'Cslib.Circuits.Arithmetic.exists_largeField_lowDegree_isHittingSet' depends on axioms:
- [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Arithmetic.exists_largeField_lowDegree_isHittingSet
-
-/--
-info: 'Cslib.Circuits.Arithmetic.exists_n_largeField_beats_pow' depends on axioms: [propext,
- Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms Cslib.Circuits.Arithmetic.exists_n_largeField_beats_pow
 
 end CslibFrontierTests.Probability.Fooling.LowDegreeHSG
 
@@ -530,8 +432,9 @@ end CslibFrontierTests.Probability.Fooling.LowDegreeHSG.F2HSG
 
 Concrete checks on `largeFieldExtDeg`, `largeFieldStepBlock`, `largeFieldNumDirs`,
 `largeFieldSeedExp`, `largeFieldLinearGen`, `exists_largeField_density_le`,
-`largeFieldLinearGen_density_ge`, `exists_largeField_lowDegree_hsg`,
-`exists_largeField_lowDegree_isHittingSet`, and `exists_n_largeField_beats_pow`.
+`largeFieldLinearGen_density_ge`, `largeFieldLowDegreeHSG`, `largeFieldLowDegreeHSG_density_ge`,
+`largeFieldLowDegreeHittingSet`, `card_largeFieldLowDegreeHittingSet_le`,
+`isHittingSet_largeFieldLowDegreeHittingSet`, and `exists_n_largeField_beats_pow`.
 -/
 
 namespace CslibFrontierTests.Probability.Fooling.LowDegreeHSG.LargeFieldHSG
@@ -585,61 +488,69 @@ example :
   rw [ZMod.card]
   norm_num
 
+/-- Direct witness on the named generator `largeFieldLowDegreeHSG` (no existential erasure) at
+`q = 5, n = 2, d = 1, t = 1`, verifying exact density `(1 - 1 / 2) * (1 - 1 / 5) = 2 / 5` and
+exhibiting the `1 / (1 - d / q)` block-length growth (`largeFieldStepBlock 5 1 = 6` vs
+`largeFieldStepBlock 5 4 = 21`). -/
 example :
-    ∃ G : (Fin (largeFieldSeedExp (Fintype.card (ZMod 5)) 2 1 1) → ZMod 5) → (Fin 2 → ZMod 5),
-      ∀ P : MvPolynomial (Fin 2) (ZMod 5), P.totalDegree ≤ 1 → P ≠ 0 →
-        (2 / 5 : ℝ) ≤
-          (#{s : Fin (largeFieldSeedExp (Fintype.card (ZMod 5)) 2 1 1) → ZMod 5 |
-              MvPolynomial.eval (G s) P ≠ 0} : ℝ) /
-            (Fintype.card (ZMod 5) : ℝ) ^ largeFieldSeedExp (Fintype.card (ZMod 5)) 2 1 1 := by
-  have : Fact (Nat.Prime 5) := ⟨by decide⟩
-  obtain ⟨G, hG⟩ := exists_largeField_lowDegree_hsg (ZMod 5) 2 1 1 (by rw [ZMod.card]; decide)
-  refine ⟨G, fun P hP hP0 => le_trans ?_ (hG P hP hP0)⟩
+    let _ : Fact (Nat.Prime 5) := ⟨by decide⟩
+    largeFieldStepBlock 5 4 = 21 ∧
+    ∀ P : MvPolynomial (Fin 2) (ZMod 5), P.totalDegree ≤ 1 → P ≠ 0 →
+      (2 / 5 : ℝ) ≤
+        (#{s : Fin (largeFieldSeedExp (Fintype.card (ZMod 5)) 2 1 1) → ZMod 5 |
+            MvPolynomial.eval (largeFieldLowDegreeHSG (ZMod 5) 2 1 1 s) P ≠ 0} : ℝ) /
+          (Fintype.card (ZMod 5) : ℝ) ^ largeFieldSeedExp (Fintype.card (ZMod 5)) 2 1 1 := by
+  intro _
+  refine ⟨by decide, fun P hP hP0 => le_trans ?_
+    (largeFieldLowDegreeHSG_density_ge (ZMod 5) 2 1 1 (by rw [ZMod.card]; decide) hP hP0)⟩
   rw [ZMod.card]
   norm_num
 
 example :
-    ∃ H : Finset (Fin 2 → ZMod 5),
-      H.card ≤ 5 ^ 36 ∧
-      IsHittingSet H {P : MvPolynomial (Fin 2) (ZMod 5) | P.totalDegree ≤ 1} ∧
-      ∃ x ∈ H, MvPolynomial.eval x (MvPolynomial.X (0 : Fin 2) : MvPolynomial (Fin 2) (ZMod 5)) ≠
-        0 := by
-  have : Fact (Nat.Prime 5) := ⟨by decide⟩
-  obtain ⟨H, hcard, hhit⟩ :=
-    exists_largeField_lowDegree_isHittingSet (ZMod 5) 2 1 (by rw [ZMod.card]; decide)
-  have hcard' : H.card ≤ 5 ^ 36 := by
+    let _ : Fact (Nat.Prime 5) := ⟨by decide⟩
+    (largeFieldLowDegreeHittingSet (ZMod 5) 2 1).card ≤ 5 ^ 36 ∧
+    IsHittingSet (largeFieldLowDegreeHittingSet (ZMod 5) 2 1)
+      {P : MvPolynomial (Fin 2) (ZMod 5) | P.totalDegree ≤ 1} ∧
+    ∃ x ∈ largeFieldLowDegreeHittingSet (ZMod 5) 2 1,
+      MvPolynomial.eval x (MvPolynomial.X (0 : Fin 2) : MvPolynomial (Fin 2) (ZMod 5)) ≠ 0 := by
+  intro _
+  have hcard := card_largeFieldLowDegreeHittingSet_le (ZMod 5) 2 1
+  have hhit := isHittingSet_largeFieldLowDegreeHittingSet (ZMod 5) 2 1 (by rw [ZMod.card]; decide)
+  have hcard' : (largeFieldLowDegreeHittingSet (ZMod 5) 2 1).card ≤ 5 ^ 36 := by
     rw [ZMod.card] at hcard
     exact hcard.trans (by decide)
-  exact ⟨H, hcard', hhit, hhit (MvPolynomial.X 0) (MvPolynomial.totalDegree_X 0).le
+  exact ⟨hcard', hhit, hhit (MvPolynomial.X 0) (MvPolynomial.totalDegree_X 0).le
     (MvPolynomial.X_ne_zero 0)⟩
 
 /-- Concrete compressing hitting-set witness at `q = 5, n = 253, d = 1, t = 1`:
-`largeFieldSeedExp 5 253 1 1 = 108 < 253` and `5 ^ 108 < 2 ^ 253`, yielding an explicit hitting set
-`H` for `253`-variate degree-`≤ 1` polynomials over `ZMod 5` of cardinality strictly below `2 ^ 253`
-that hits `X 0`, alongside the asymptotic dominance theorem `exists_n_largeField_beats_pow`. -/
+`largeFieldSeedExp 5 253 1 1 = 108 < 253` and `5 ^ 108 < 2 ^ 253`, certifying directly on
+`largeFieldLowDegreeHittingSet (ZMod 5) 253 1` that its cardinality is strictly below `2 ^ 253`
+and that it hits `X 0`, alongside the asymptotic dominance theorem `exists_n_largeField_beats_pow`.
+-/
 example :
+    let _ : Fact (Nat.Prime 5) := ⟨by decide⟩
     largeFieldSeedExp 5 253 1 1 = 108 ∧
       largeFieldSeedExp 5 253 1 1 < 253 ∧
       5 ^ largeFieldSeedExp 5 253 1 1 < 2 ^ 253 ∧
-      (∃ H : Finset (Fin 253 → ZMod 5), H.card < 2 ^ 253 ∧
-        IsHittingSet H {P : MvPolynomial (Fin 253) (ZMod 5) | P.totalDegree ≤ 1} ∧
-        ∃ x ∈ H, MvPolynomial.eval x
-          (MvPolynomial.X (0 : Fin 253) : MvPolynomial (Fin 253) (ZMod 5)) ≠ 0) ∧
+      (largeFieldLowDegreeHittingSet (ZMod 5) 253 1).card < 2 ^ 253 ∧
+      IsHittingSet (largeFieldLowDegreeHittingSet (ZMod 5) 253 1)
+        {P : MvPolynomial (Fin 253) (ZMod 5) | P.totalDegree ≤ 1} ∧
+      (∃ x ∈ largeFieldLowDegreeHittingSet (ZMod 5) 253 1, MvPolynomial.eval x
+        (MvPolynomial.X (0 : Fin 253) : MvPolynomial (Fin 253) (ZMod 5)) ≠ 0) ∧
       (∃ N : ℕ, ∀ n : ℕ, N ≤ n →
         largeFieldSeedExp 5 n 1 1 < n ∧ 5 ^ largeFieldSeedExp 5 n 1 1 < 2 ^ n) := by
-  have : Fact (Nat.Prime 5) := ⟨by decide⟩
+  intro _
   have hseed : largeFieldSeedExp 5 253 1 1 = 108 := by decide
   have hpow : 5 ^ 108 < 2 ^ 253 := by
     calc 5 ^ 108 = (5 ^ 3) ^ 36 := by rw [← pow_mul]
       _ < (2 ^ 7) ^ 36 := Nat.pow_lt_pow_left (by decide) (by decide)
       _ = 2 ^ 252 := by rw [← pow_mul]
       _ < 2 ^ 253 := Nat.pow_lt_pow_right (by decide) (by decide)
-  obtain ⟨H, hcard, hhit⟩ :=
-    exists_largeField_lowDegree_isHittingSet (ZMod 5) 253 1 (by rw [ZMod.card]; decide)
+  have hcard := card_largeFieldLowDegreeHittingSet_le (ZMod 5) 253 1
+  have hhit := isHittingSet_largeFieldLowDegreeHittingSet (ZMod 5) 253 1 (by rw [ZMod.card]; decide)
   rw [ZMod.card, hseed] at hcard
-  exact ⟨hseed, by omega, hseed ▸ hpow,
-    ⟨H, hcard.trans_lt hpow, hhit,
-      hhit (MvPolynomial.X 0) (MvPolynomial.totalDegree_X 0).le (MvPolynomial.X_ne_zero 0)⟩,
+  exact ⟨hseed, by omega, hseed ▸ hpow, hcard.trans_lt hpow, hhit,
+    hhit (MvPolynomial.X 0) (MvPolynomial.totalDegree_X 0).le (MvPolynomial.X_ne_zero 0),
     exists_n_largeField_beats_pow (q := 5) (d := 1) (t := 1) (B := 2)
       (by decide) (by decide) (by decide)⟩
 

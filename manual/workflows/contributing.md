@@ -4,7 +4,7 @@ A useful contribution gives the next client a clearer theorem, construction or p
 
 ## Design the statement before its proof
 
-Specify the model, encodings, resource convention, uniformity and quantifier order. For a published result, identify the source version and locator and map those choices to the source; original mathematics and internal infrastructure need no cited source, provided their names, docstrings and titles state their actual hypotheses and scope without implying a cited endpoint. For a conditional or restricted milestone, state its restriction and preserve the broader objective. Assuming the difficult endpoint is not constructing it.
+Specify the model, encodings, resource convention, uniformity and quantifier order. For a claim of correspondence with a published result, identify the source version and locator and map those choices to the source; original mathematics and internal infrastructure need no cited source, provided their names, docstrings and titles state their actual hypotheses and scope without implying a cited endpoint. For a conditional or restricted milestone, state its restriction and preserve the broader objective. Assuming the difficult endpoint is not constructing it.
 
 A headline theorem assumes only what its source or advertised claim allows—for a security theorem, named hardness assumptions, the adversary's class and properties of components that the cited result takes as given ([security theorems](../programs-crypto-and-probability/security-games-and-primitives.md#security-theorems-and-efficiency-witnesses)). A theorem that assumes a step of the cited proof, a property of an object its proof builds (a reduction, distinguisher, simulator, extractor, hybrid or decoder), a caller-supplied object whose existence or efficiency is what the result proves, unassumed idealized behaviour of the construction's algorithms, or only a fixed instance is not the cited result, however carefully its limitations are listed ([faithful headlines](../../AGENTS.md#faithful-headlines)). When such a conditional statement is a useful, non-vacuous intermediate step, name it for what it proves (`…_of_reduction_le`, `…_of_realization`), open its docstring by saying it is a step or helper, and keep the cited theorem's name, locator, PR title and inventory entry for the statement that matches the source while keeping the objective open. When you later prove that statement, delete or demote the stand-in in the same change. A faithful statement matters more than the milestone: if the endpoint is out of reach, land the honest step and keep the objective open.
 
@@ -62,10 +62,10 @@ Choose the command that answers your question.
 | What will reviewers see? | `scripts/check.sh --pre-push --pr-body pr.md` | Includes both duplicate scans with fresh outputs. Read the skipped checks in the summary. |
 
 Before writing a large proof, identify its caller and the closest existing result. Explain
-the missing step in the existing quality pass. For a batch of inventory entries, compare a
+the missing step where the result is documented. For a batch of inventory entries, compare a
 representative entry against the assumptions inventory before repeating the pattern.
 
-Quick mode (`--quick` or `--focused`) compares against the merge base with local `origin/main` without fetching by default. It includes committed, staged, unstaged and untracked changes and builds affected modules and importing clients when supported (`--focused` defers the unchanged `CslibFrontierTests.Axioms` leaf to hosted CI so leaf edits do not build the full root aggregate). It runs source hygiene on the changed files and the encoding readability ratchet on changed library modules before building, then the declaration linters on the affected library modules and the Lean-native dead-code and projection chain ratchets after building, so an argument that a change leaves unused in a client is reported before CI. A changed ratchet baseline (`scripts/encoding_readability_baseline.json` before building or `scripts/projection_chains_baseline.json` after building) runs its ratchet. An edit to a declared `[[input_file]]` that a library `needs` keeps the quick plan: it rebuilds every module of that library and their importing clients, and the file itself is not a source for the hygiene checks. Any other `needs`, and a `.lean` file declared as an input file, fall back to the full check. A library aggregate whose only edit is the import lines `lake exe mk_all` adds for new modules keeps the quick plan, which then builds the aggregate's importing clients. With `--no-full-fallback` (implied by `--focused`), other non-Lean, unsupported or ambiguous changes, including deletions and renames, report the reason and exit with status 3: run focused checks for the changed files and use hosted CI for full validation. Omitting the flag retains the automatic full-check fallback. Quick success is development feedback, not full integration validation.
+Quick mode (`--quick` or `--focused`) compares against the merge base with local `origin/main` without fetching by default. It includes committed, staged, unstaged and untracked changes and builds affected modules and importing clients when supported (`--focused` defers the unchanged `CslibFrontierTests.Axioms` leaf to hosted CI so leaf edits do not build the full root aggregate). It runs source hygiene on the changed files and the encoding readability ratchet on changed library modules before building, then the declaration linters on the affected library modules and the Lean-native dead-code and projection chain ratchets after building, so an argument that a change leaves unused in a client is reported before CI. A changed ratchet baseline (`scripts/encoding_readability_baseline.json` before building or `scripts/projection_chains_baseline.json` after building) runs its ratchet. An edit to a declared `[[input_file]]` that a library `needs` keeps the quick plan: it rebuilds every module of that library and their importing clients, and the file itself is not a source for the hygiene checks. Any other `needs`, and a `.lean` file declared as an input file, fall back to the full check. With `--no-full-fallback` (implied by `--focused`), other non-Lean, unsupported or ambiguous changes, including deletions and renames, report the reason and exit with status 3: run focused checks for the changed files and use hosted CI for full validation. Omitting the flag retains the automatic full-check fallback. Quick success is development feedback, not full integration validation.
 
 Quick mode also runs the changed-file source lints before building (`python3 scripts/check_changed_files.py --source-only`: an `@[expose]` section with nothing to expose and a new test file that only restates signatures) and the Lean-native dead-code and projection-chain checks after building (`python3 scripts/frontier_lint.py dead-code --base origin/main` and `python3 scripts/frontier_lint.py projections --base origin/main`). CI's changed-file step additionally checks module-doc names against build outputs.
 
@@ -77,11 +77,11 @@ Lean, dependency or build changes need the six Lean gates on the final revision,
 
 ```bash
 lake build --wfail --iofail @cslib-frontier CslibFrontierResults
-lake exe mk_all --check
 lake test --wfail --iofail
-lake lint && lake lint -- CslibFrontierResults.Registry
+python3 -B scripts/run_linter.py
 python3 -B scripts/lint_style.py
 lake exe checkInitImports
+lake exe check_axioms
 ```
 
 `scripts/check.sh` restores available caches and runs every locally reproducible step from CI's parallel `source-checks` and `lean-checks` jobs, whose results feed the required `ci-checks` aggregator, with CI's commands: these gates (`lean-checks` and `full_check.py` build `CslibFrontierResults` and `CslibFrontierTests` inside the `lake build --wfail --iofail` step alongside `@cslib-frontier` so registry and test compilation overlaps with long-pole library modules; pull requests scope `lake lint` to affected library modules plus `CslibFrontierResults.Registry` via `quick_check.py --lint-only` when within thresholds, merge groups and `main` pushes skip it, a daily workflow runs whole-library `lake lint` and `lake lint -- CslibFrontierResults.Registry` on `main`, `scripts/lint_style.py` style-lints both `CslibFrontier` and glob-built `CslibFrontierResults`, and pull requests and merge groups skip Lean-fixture Python tooling unit tests on non-tooling diffs), the Python tooling tests, source hygiene, the encoding readability and projection chain ratchets, documentation pins, and the tidy statement ratchet, result registry and changed-file lints that read the build outputs. [`scripts/full_check.py`](../../scripts/full_check.py) lists the steps and why the rest stay CI-only. After the Lean gates, it also re-elaborates built root-package sources whose outputs Lake restored from the shared local artifact cache without their warnings, including unchanged clients ([diagnosis](troubleshooting.md#diagnose-warnings-that-only-ci-reports)). A successful hosted run covering the final revision supplies this evidence without a duplicate local run. Required CI and merge-group checks still apply. Documentation-only changes need consistency, link and introduced Lean-example checks rather than a whole-library rebuild. Validation-tool changes also need direct checks of their changed behavior. [Validation policy](../../AGENTS.md#validation-sequence)
@@ -90,7 +90,7 @@ This split overlaps work rather than removing it. It adds another checkout and r
 
 ## Update procedure pages and registries
 
-Explain a change in its docstrings and PR description. Edit the manual only in two cases: a
+Explain the result in its docstrings. Link existing evidence in the PR. Edit the manual only in two cases: a
 change to a command, procedure or role updates the workflow or other procedure page that
 describes it, and a change to a fact recorded in the
 [assumptions inventory](../programs-crypto-and-probability/assumptions.md), the
@@ -156,9 +156,13 @@ idea and what the change enables, using the
 [PR-writing guidance](../../AGENTS.md#writing-in-issues-and-prs). Explain important
 limitations and put validation after the explanation, linking detailed evidence.
 
-Link its task issue and source references, preserve contributor credit, and disclose AI tools and their role under the applicable policy. Obtain independent correctness/API review of the current revision. Reviewers read new and changed proofs against the rest of the file and nearby modules, because a diff does not show the existing proof that a new block repeats; a new copy of an argument the library already makes is a [review finding](../../AGENTS.md#review-cycle) when a shared lemma would pay under the [library quality standard](../../CONTRIBUTING.md#library-quality-standard). A reviewer who helped design or implement the change cannot supply that independence; agent review is not human approval.
+Link the relevant issue and sources, preserve contributor credit and disclose AI assistance.
+State what remains open after a milestone. Push fixes or reply on GitHub. The
+[review team](../../review/rubrics/_conduct.md) arranges independent review of the latest
+revision, including a fresh reviewer when required, and checks the surrounding code for
+duplication. Contributors need no separate re-review request.
 
-After fixes, request review of the affected delta. Changed reasoning, statement semantics and uncertain conflict resolutions require fresh review; a clean rebase may sometimes preserve existing approval. Integration requires validation and independent review of the final revision, not human review; someone with write access other than the author queues it. State what is complete and what remains. When only a milestone is delivered, keep the broader objective visible and open or explicitly disposed of.
+### For reviewers
 
 Keep a source approval conditional while notices or other source questions still
 need review. When releasing that hold, link the earlier proof/API/caller assessment and record

@@ -49,9 +49,10 @@ Provides:
 * `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.FastEpochInvGen.fixed_pool_core`,
   `fastKeyAt_eq_of_fixed_pool`: shared non-tier `FastEpochInvGen` fields and `fastKeyAt`
   invariance across transitions preserving `fl.mp` and `fl.io.ownedSet`.
-* `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.realizesBounded_drainOldShadowMaint`,
-  `drainOldShadowMaintProg_framedTriple`: `Memory.FramedTriple` (`cost ≤ 2473`) and
-  `RealizesBounded .exact` certificates for `drainOldShadowMaintProg`.
+* `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.readBktLane_ft`,
+  `realizesBounded_drainOldShadowMaint`, `drainOldShadowMaintProg_framedTriple`: read-only bucket
+  lane wrapper and `Memory.FramedTriple` (`cost ≤ 2473`) / `RealizesBounded .exact` certificates for
+  `drainOldShadowMaintProg`.
 
 ## Implementation notes
 
@@ -382,7 +383,8 @@ private theorem drainShadow_start_ft {fl : FastEpochLayout} {w : ℕ} {args : Dr
       fun _ _ h => h
     rw [ite_eq_right hthr]
 
-private theorem readBktLane_ft {fl : FastEpochLayout} {w pBase b lane v : ℕ}
+/-- Read bucket lane `(b, lane)` when its packed value equals `v` (`S = ∅`, `cost ≤ 7`). -/
+theorem readBktLane_ft {fl : FastEpochLayout} {w pBase b lane v : ℕ}
     {s : Memory.State} (hr : FastLayoutReady w fl s) (hp : pBase = fl.pBase)
     (hb : b < numBucketsWhp fl.N) (hl : lane < 16)
     (hv : readPacked (fl.metaBase + offBktMeta fl.c fl.w fl.N) (globalPtrBits fl.N) fl.w
@@ -534,9 +536,7 @@ theorem drainOldShadowMaintProg_framedTriple {fl : FastEpochLayout} {w : ℕ}
   have h15 := readBktLane_ft hr hp hb (by decide : 15 < 16)
     (by simp only [extractFastMeta, hb, ↓reduceIte] :
       _ = (extractFastMeta fl s₀.mem).shadowCode args.b)
-  have h12 := readBktLane_ft hr hp hb (by decide : 12 < 16)
-    (by simp only [extractFastMeta, hb, ↓reduceIte] :
-      _ = (extractFastMeta fl s₀.mem).curRole args.b)
+  have h12 := readBktLane_ft hr hp hb (by decide : 12 < 16) (readPacked_curRole_eq hb)
   have hsr := shadowRoleProg_ft (w := w) (r := (extractFastMeta fl s₀.mem).curRole args.b)
     (s := s₀)
   unfold drainOldShadowMaintProg
@@ -622,8 +622,8 @@ theorem realizesBounded_drainOldShadowMaint :
         (extractFastMeta fl s.mem).shadowCode b := by
       simpa only [extractFastMeta, hb, ↓reduceIte] using h15_r
     have h12_eq : (Memory.spec 0).clientResult s (fastReadBktLaneProg (fl.pBase, (b, 12))) =
-        (extractFastMeta fl s.mem).curRole b := by
-      simpa only [extractFastMeta, hb, ↓reduceIte] using h12_r
+        (extractFastMeta fl s.mem).curRole b :=
+      h12_r.trans (readPacked_curRole_eq hb)
     have h14_eq : (Memory.spec 0).clientResult s (fastReadBktLaneProg (fl.pBase, (b, 14))) =
         (extractFastMeta fl s.mem).shadowIns b := by
       simpa only [extractFastMeta, hb, ↓reduceIte] using h14_r

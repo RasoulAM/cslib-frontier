@@ -32,9 +32,11 @@ inequality: if the generic `N × N` permanent is the determinant of a `κ × κ`
 polynomials, then `N ^ 2 ≤ 2 · card κ`.
 
 Mignon and Ressayre state the result over fields of characteristic zero. The proof here only
-uses `(N - 1)! ≠ 0`, that is, characteristic `0` or a characteristic at least `N`. Cai, Chen and
-Li extend the bound to every characteristic other than `2` by a different point; that extension
-is not formalized here.
+uses `(N - 1)! ≠ 0`, that is, characteristic `0` or a characteristic at least `N`. For every `n`
+and every field with `(2 : K) ≠ 0`, a library-original proof of `n² ≤ 2 · dc(perm_n)` is
+formalized in `CslibFrontier/Computability/Circuit/Arithmetic/Determinant/CaiChenLi.lean`
+(`sq_le_two_mul_determinantalComplexity_permanent_of_two_ne_zero`; see also [CaiChenLi2010] for
+prior quadratic permanent-versus-determinant lower bounds in characteristic `≠ 2`).
 
 ## Main definitions
 
@@ -42,6 +44,8 @@ is not formalized here.
 
 ## Main results
 
+* `Cslib.ForMathlib.Matrix.isHomogeneous_permanent_mvPolynomialX`: the generic `ι × ι` permanent
+  is homogeneous of degree `card ι`.
 * `Matrix.eval_permanent_mignonRessayrePoint`: the generic permanent vanishes at the point.
 * `Matrix.hessian_permanent_mignonRessayrePoint`: the entries of the Hessian there.
 * `Matrix.rank_hessian_permanent_mignonRessayrePoint`: the Hessian has full rank `N ^ 2`.
@@ -49,6 +53,8 @@ is not formalized here.
 
 ## References
 
+* [J.-Y. Cai, X. Chen, D. Li, *Quadratic lower bound for permanent vs. determinant in any
+  characteristic*][CaiChenLi2010]
 * [T. Mignon, N. Ressayre, *A quadratic bound for the determinant and permanent
   problem*][MignonRessayre2004]
 * [R. Saptharishi, *A survey of lower bounds in arithmetic circuit
@@ -59,6 +65,20 @@ is not formalized here.
 public section
 
 open MvPolynomial Equiv Finset
+
+namespace Cslib.ForMathlib.Matrix
+
+/-- The generic `ι × ι` permanent in `MvPolynomial (ι × ι) R` is homogeneous of degree `|ι|`. -/
+theorem isHomogeneous_permanent_mvPolynomialX {ι R : Type*} [Fintype ι] [DecidableEq ι]
+    [CommSemiring R] :
+    (_root_.Matrix.mvPolynomialX ι ι R).permanent.IsHomogeneous (Fintype.card ι) := by
+  rw [_root_.Matrix.permanent_mvPolynomialX_eq_sum]
+  exact IsHomogeneous.sum _ _ _ fun σ _ => by
+    simpa only [one_smul, Finset.sum_const, Finset.card_univ, smul_eq_mul, mul_one] using
+      IsHomogeneous.prod Finset.univ (fun i : ι => (X (σ i, i) : MvPolynomial (ι × ι) R))
+        (fun _ => 1) (fun _ _ => isHomogeneous_X R _)
+
+end Cslib.ForMathlib.Matrix
 
 /-- If `J J = N J`, `J D J = (N - 1) J`, `D D = D`, and `N - 1`, `p` and `p + s` are nonzero, then
 `X ↦ p • (J - 1) X (J - 1) + s • (D (J - 1) D) X (D (J - 1) D)` is injective. -/

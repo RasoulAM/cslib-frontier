@@ -17,6 +17,10 @@ public import Cslib.Probability.PMF
 We evaluate a closed program by summing weighted output scores over measurement histories.
 `pathMass_allPlus_eq_expect` identifies the result on a uniform table vector with the
 expectation obtained by sampling the table once and running the ordinary closed handler.
+`pathMass_read` splits a classical reply into branches without normalizing the branch
+vectors. `pathMass_mono` compares two scores pointwise on outputs and tables.
+If the score after the continuation is bounded separately for each table,
+`pathMass_le_of_le` weights these bounds by the squared norms of the initial table slices.
 -/
 
 public section
@@ -26,30 +30,6 @@ namespace Cslib.Crypto.Protocols.UC.Quantum.OracleHistory
 open Cslib.Quantum Cslib.Quantum.TableRegister Cslib.Quantum.PurifiedOracle Matrix Finset
 
 open scoped ENNReal Kronecker
-
-/-- The register of a closed program on the wires `V`, next to the reference `Ref`. -/
-abbrev ClosedDev (V : Type) [Wires V] (Ref : Type) : Type := (Fin (Wires.card V) → Bool) × Ref
-
-section Placed
-
-variable {V : Type} [Wires V]
-
-/-- The unitary `U` on the wires `w`, placed on the register of a closed program and extended by
-the identity on the reference, as `closedHandler` applies it. -/
-@[expose]
-noncomputable def placedGate (Ref : Type) [DecidableEq Ref] {k : ℕ} (w : Fin k ↪ V) (U : Gate k) :
-    Matrix (ClosedDev V Ref) (ClosedDev V Ref) ℂ :=
-  (place (w.trans (Wires.equiv (W := V)).toEmbedding) U : Matrix _ _ ℂ) ⊗ₖ (1 : Matrix Ref Ref ℂ)
-
-/-- The projector of the outcome `x` of a measurement of the wires `w`, placed as
-`closedHandler` applies it. -/
-@[expose]
-noncomputable def placedOutcome (Ref : Type) [DecidableEq Ref] {k : ℕ} (w : Fin k ↪ V)
-    (x : Fin k → Bool) : Matrix (ClosedDev V Ref) (ClosedDev V Ref) ℂ :=
-  outcomeProjection (fun z => z ∘ (w.trans (Wires.equiv (W := V)).toEmbedding)) x ⊗ₖ
-    (1 : Matrix Ref Ref ℂ)
-
-end Placed
 
 section HistMass
 
@@ -62,6 +42,14 @@ noncomputable def histMass (Y : ProbOracleComp (ClosedPorts V) α)
     (u : EuclideanSpace ℂ (ClosedDev V Ref)) (s : α → ℝ) : ℝ :=
   ∑ h : History Y, History.weight Y h * s (History.output Y h) *
     ‖(History.kraus Y h ⊗ₖ (1 : Matrix Ref Ref ℂ)).toEuclideanLin u‖ ^ 2
+
+/-- Expand a score over complete histories, keeping the reference register.
+This form allows comparing operations performed before and after the program. -/
+theorem histMass_eq_sum (Y : ProbOracleComp (ClosedPorts V) α)
+    (u : EuclideanSpace ℂ (ClosedDev V Ref)) (s : α → ℝ) :
+    histMass Y u s = ∑ h : History Y, History.weight Y h * (s (History.output Y h) *
+      ‖(History.kraus Y h ⊗ₖ (1 : Matrix Ref Ref ℂ)).toEuclideanLin u‖ ^ 2) := by
+  simp only [histMass, mul_assoc]
 
 theorem histMass_pure (a : α) (u : EuclideanSpace ℂ (ClosedDev V Ref)) (s : α → ℝ) :
     histMass (PFunctor.FreeM.pure a : ProbOracleComp (ClosedPorts V) α) u s = s a * ‖u‖ ^ 2 := by
@@ -202,11 +190,56 @@ theorem pathMass_query {k : ℕ} (w : Fin k ↪ V) (U : Table Val → Gate k)
         ((ctrl fun T => placedGate Ref w (U T)).toEuclideanLin φ) s := by
   simp only [pathMass, histMass_unitary, slice_ctrl]
 
+/-- Split a table-dependent classical reply into branches. The projector for reply
+`r` retains precisely the slices with `reply T = r`. This identity also holds for
+replies outside the image of `reply`, whose projected vectors vanish. -/
+theorem pathMass_read {β : Type*} [Fintype β] [DecidableEq β] (reply : Table Val → β)
+    (cont : β → Table Val → ProbOracleComp (ClosedPorts V) α)
+    (φ : EuclideanSpace ℂ (ClosedDev V Ref × Table Val)) (s : α → Table Val → ℝ) :
+    pathMass (fun T => cont (reply T) T) φ s =
+      ∑ r, pathMass (cont r)
+        ((ctrl fun T => if reply T = r then 1 else 0).toEuclideanLin φ) s := by
+  simp only [pathMass, slice_ctrl]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun T _ => ?_
+  rw [Finset.sum_eq_single (reply T)]
+  · simp
+  · intro r _ hne
+    simp [Ne.symm hne, histMass_zero]
+  · simp
+
 end Steps
 
+/-- A score depending only on the table is unchanged by any continuation.
+Each table contributes its score times the squared norm of its initial slice. -/
+theorem pathMass_const (Y : Table Val → ProbOracleComp (ClosedPorts V) α)
+    (φ : EuclideanSpace ℂ (ClosedDev V Ref × Table Val)) (c : Table Val → ℝ) :
+    pathMass Y φ (fun _ T => c T) = ∑ T, c T * ‖slice φ T‖ ^ 2 := by
+  refine Finset.sum_congr rfl fun T _ => ?_
+  rw [histMass_eq_sum, ← History.sum_weight_mul_norm_sq (Y T) (slice φ T), Finset.mul_sum]
+  exact Finset.sum_congr rfl fun h _ => by ring
+
+/-- The expected score is monotone in the score of each output on each table. -/
+theorem pathMass_mono (Y : Table Val → ProbOracleComp (ClosedPorts V) α)
+    (φ : EuclideanSpace ℂ (ClosedDev V Ref × Table Val))
+    {s s' : α → Table Val → ℝ} (hs : ∀ a T, s a T ≤ s' a T) :
+    pathMass Y φ s ≤ pathMass Y φ s' :=
+  Finset.sum_le_sum fun T _ => Finset.sum_le_sum fun h _ =>
+    mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (hs _ T) (History.weight_nonneg (Y T) h)) (sq_nonneg _)
+
+/-- Bound the score of a continuation separately for each table. The input vector need
+not be normalized, as when it is one branch of a classical read. -/
+theorem pathMass_le_of_le (Y : Table Val → ProbOracleComp (ClosedPorts V) α)
+    (φ : EuclideanSpace ℂ (ClosedDev V Ref × Table Val))
+    {s : α → Table Val → ℝ} {c : Table Val → ℝ} (hs : ∀ a T, s a T ≤ c T) :
+    pathMass Y φ s ≤ ∑ T, c T * ‖slice φ T‖ ^ 2 := by
+  rw [← pathMass_const Y]
+  exact pathMass_mono Y φ (s' := fun _ T => c T) hs
+
 /-- The value of `pathMass` at the purified state: the mean over tables of the path functional
-from `ψ`. -/
-theorem pathMass_allPlus [∀ x, Nonempty (Val x)]
+from `ψ`. If there are no tables, both sides vanish. -/
+theorem pathMass_allPlus
     (Y : Table Val → ProbOracleComp (ClosedPorts V) α) (ψ : EuclideanSpace ℂ (ClosedDev V Ref))
     (s : α → Table Val → ℝ) :
     pathMass Y (allPlus ψ) s =
@@ -217,8 +250,9 @@ theorem pathMass_allPlus [∀ x, Nonempty (Val x)]
     Real.sq_sqrt (Nat.cast_nonneg _)]
 
 /-- At the purified state of a unit vector `ψ`, `pathMass`
-is the expected score of the runs `Y T` from `ψ`, over a uniform table. -/
-theorem pathMass_allPlus_eq_expect [∀ x, Nonempty (Val x)] [Fintype α]
+is the expected score of the runs `Y T` from `ψ` for a uniform table when one exists.
+For an empty table space both sides vanish. -/
+theorem pathMass_allPlus_eq_expect [Fintype α]
     (Y : Table Val → ProbOracleComp (ClosedPorts V) α) (ψ : EuclideanSpace ℂ (ClosedDev V Ref))
     (hψ : ‖ψ‖ = 1) (s : α → Table Val → ℝ) :
     pathMass Y (allPlus ψ) s = (Fintype.card (Table Val) : ℝ)⁻¹ * ∑ T, ∑ b, s b T *

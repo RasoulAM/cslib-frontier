@@ -9,7 +9,13 @@ module
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatPower
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing.Ports
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComChallengeSteps
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComDeliverySteps
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComNetSteps
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComSecurity
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComSteps
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.Realize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.WordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ROCommitment.HonestIdealGame
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ROCommitment.Realize
 import CslibFrontier.Crypto.Protocols.UC.Functionality.CommitmentConcrete
@@ -1540,6 +1546,131 @@ private example :
       hInv _ _ hk
   · exact closeTo_step_multiHCom_outer_abort (fun κ => κ + 1) 0 {0} 0 _ _ hInv _ _ hk
 
+/-- Concrete `MultiHComDeliverySteps` and `MultiHComChallengeSteps` step discharges across
+`.deliverCommit`, `.execOpen`, `.deliverOpen`, `.sampleChallenge`, and top-level
+`closeTo_step_multiHCom` on `n = 3`, `κ = 0`, `C = {0}`. -/
+private example :
+    let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
+    let sF0 := MultiHComState.init 3 1
+    let cap : ℕ → ℕ := fun κ => κ + 1
+    let ck : CheckKey 3 := ⟨0, 0, 1, 0⟩
+    let k₁R : MultiHComRealR 3 × MultiHComRealState 3 → PMF (MultiHComRealR 3) :=
+      fun p => PMF.pure p.1
+    let k₂R : MultiHComRealR 3 × MultiHComIdealState 3 → PMF (MultiHComRealR 3) :=
+      fun p => PMF.pure p.1
+    (∀ q ∈ ([MultiHComNetQ.deliverCommit 1 0 0, .execOpen 1 [0], .deliverOpen 1 0 [0],
+        .sampleChallenge ck false] : List (MultiHComNetQ 3)),
+      Probability.CloseTo ((multiHComKernel 0 1 ({0} : Finset (Fin 3)) (s0, sF0)).bind fun t =>
+          (Machine.closeEval (((corruptRouter ({0} : Finset (Fin 3))
+            (multiHComProtocol 3 cap 0 ({0} : Finset (Fin 3)))).handle
+            (.inr (.inr (.outer q)))).run t)).bind k₁R)
+        ((Machine.closeEval (((execMachine (fMultiHCom 3 cap).toProtocol
+            (multiHComSim 3 cap) 0 ({0} : Finset (Fin 3))).handle
+            (.inr (.inr (.outer q)))).run (s0, sF0))).bind k₂R)
+        (multiHComTotalBudget 0 1 ({0} : Finset (Fin 3)) (s0, sF0))) := by
+  let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
+  let sF0 := MultiHComState.init 3 1
+  have hInv := test_init_multiHComInv sF0 (fun _ => rfl) rfl
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  have hk : ∀ (r : MultiHComRealR 3) (st'' : MultiHComIdealState 3),
+      MultiHComInv 0 1 ({0} : Finset (Fin 3)) st''.1 st''.2 →
+      Probability.CloseTo ((multiHComKernel 0 1 {0} st'').bind fun _ => PMF.pure r)
+        (PMF.pure r) (multiHComTotalBudget 0 1 {0} st'') := fun r st'' _ => by
+    rw [PMF.bind_const]
+    exact (Probability.CloseTo.refl (PMF.pure r)).mono zero_le
+  dsimp only
+  intro q hq
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+  rcases hq with rfl | rfl | rfl | rfl
+  · exact closeTo_step_multiHCom_outer_deliverCommit (fun κ => κ + 1) 0 {0} 1 0 0 _ _ hInv _ _ hk
+  · exact closeTo_step_multiHCom_outer_execOpen (fun κ => κ + 1) 0 {0} 1 [0] _ _ hInv _ _ hk
+  · exact closeTo_step_multiHCom_outer_deliverOpen (fun κ => κ + 1) 0 {0} 1 0 [0] _ _ hInv _ _ hk
+  · exact closeTo_step_multiHCom (fun κ => κ + 1) 0 {0}
+      (.inr (.inr (.outer (.sampleChallenge ⟨0, 0, 1, 0⟩ false)))) (s0, sF0) hInv _ _ hk
+
+/-- Concrete non-vacuous `multiHComErr` values and vanishing boundary regimes (`C = ∅`,
+`C = Finset.univ`, at most one honest party, `n ≤ 2`, and `multiHComErr_le_global`). -/
+private example :
+    let cap : ℕ → ℕ := fun _ => 4
+    let C : Finset (Fin 5) := {0, 1}
+    multiHComErr 5 cap C 3 = ((2 * 4 : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 4 ∧
+      multiHComErr 5 cap C 3 < 1 ∧
+      multiHComErr 5 cap C 10 < (64 : ℝ≥0)⁻¹ ∧
+      multiHComErr 5 cap ∅ 3 = 0 ∧
+      multiHComErr 5 cap Finset.univ 3 = 0 ∧
+      multiHComErr 3 cap ({0, 1} : Finset (Fin 3)) 3 = 0 ∧
+      multiHComErr 2 cap ({0} : Finset (Fin 2)) 3 = 0 ∧
+      multiHComErr 5 cap C 3 ≤ ((5 * 4 : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 4 := by
+  have hcard5 : (Finset.univ \ ({0, 1} : Finset (Fin 5))).card = 3 := by decide
+  have hC5 : ({0, 1} : Finset (Fin 5)).card = 2 := by decide
+  have hcard3 : (Finset.univ \ ({0, 1} : Finset (Fin 3))).card ≤ 1 := by decide
+  refine ⟨?_, ?_, ?_, multiHComErr_empty 5 _ 3, multiHComErr_univ 5 _ 3,
+    multiHComErr_of_honest_card_le_one _ hcard3 3,
+    multiHComErr_of_le_two (by omega) _ {0} 3, multiHComErr_le_global 5 _ {0, 1} 3⟩
+  · simp [multiHComErr, hcard5, hC5]
+  · simp only [multiHComErr, hcard5, hC5]
+    norm_num
+  · simp only [multiHComErr, hcard5, hC5]
+    norm_num
+
+/-- External-`module` usability of `multiHComSim_polyBounded`, concrete `CloseTo` / advantage /
+exact `0`-error equality, `emulatesDummyWithin_multiHCom`, `realizesWithin_multiHCom`,
+`realizes_multiHCom`, and `realizes_multiHCom_of_hCom2` (instantiated with `fHCom2`). -/
+private example
+    (Z3 : Environment 3 (MultiHComInput 3) (MultiHComOutput 3)
+      (MultiHComRealQ 3) (MultiHComRealR 3))
+    (Z2 : Environment 2 (MultiHComInput 2) (MultiHComOutput 2)
+      (MultiHComRealQ 2) (MultiHComRealR 2))
+    (z : List Bool) :
+    let cap : ℕ → ℕ := fun κ => κ + 2
+    (multiHComSim 3 cap).PolyBounded (Polynomial.C 2) ∧
+      Probability.CloseTo
+        (exec (multiHComProtocol 3 cap) (dummyAdversary 3 _ _) {0} Z3 2 z).eval
+        (exec (fMultiHCom 3 cap).toProtocol (multiHComSim 3 cap) {0} Z3 2 z).eval
+        (multiHComErr 3 cap {0} 2) ∧
+      advantage (multiHComProtocol 3 cap) (fMultiHCom 3 cap).toProtocol
+        (dummyAdversary 3 _ _) (multiHComSim 3 cap) {0} Z3 2 z ≤ multiHComErr 3 cap {0} 2 ∧
+      (exec (multiHComProtocol 3 cap) (dummyAdversary 3 _ _) ∅ Z3 2 z).eval =
+        (exec (fMultiHCom 3 cap).toProtocol (multiHComSim 3 cap) ∅ Z3 2 z).eval ∧
+      (exec (multiHComProtocol 2 cap) (dummyAdversary 2 _ _) {0} Z2 2 z).eval =
+        (exec (fMultiHCom 2 cap).toProtocol (multiHComSim 2 cap) {0} Z2 2 z).eval ∧
+      EmulatesDummyWithin (multiHComProtocol 3 cap) (fMultiHCom 3 cap).toProtocol (Polynomial.C 2)
+        (fun _ κ => ((3 * cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+      RealizesWithin (multiHComProtocol 3 cap) (fMultiHCom 3 cap) (compSimPoly (Polynomial.C 2))
+        (fun _ _ κ => ((3 * cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+      Realizes (multiHComProtocol 3 cap) (fMultiHCom 3 cap) ∧
+      Realizes
+        (composeFamily (multiHComHybrid 3 cap) fun e =>
+          (fHCom2 (multiHComPairCap 3 cap)).toProtocol.embedPair
+            (pair0 e) (pair1 e) (pair0_ne_pair1 e))
+        (fMultiHCom 3 cap) := by
+  have hcap : PolynomiallyBounded (fun κ : ℕ => κ + 2) := by fun_prop
+  exact ⟨multiHComSim_polyBounded 3 _, closeTo_exec_multiHCom_dummy _ {0} Z3 2 z,
+    advantage_multiHCom_dummy_le _ {0} Z3 2 z, eval_exec_multiHCom_dummy_eq_of_empty _ Z3 2 z,
+    eval_exec_multiHCom_dummy_eq_of_le_two (by omega) _ {0} Z2 2 z,
+    emulatesDummyWithin_multiHCom 3 _, realizesWithin_multiHCom 3 _, realizes_multiHCom hcap,
+    realizes_multiHCom_of_hCom2 hcap (fHCom2 _).toProtocol (fHCom2_polyBounded _) (Emulates.refl _)⟩
+
+/-- Checked honest-run completeness witnesses for `n = 3` (`κ = 1`, XOR `true`) and `n = 2`
+(`κ = 0`, XOR `false`), plus duplicate-commit overwrite rejection and abort propagation on
+`fMultiHCom 3`. -/
+private example :
+    (exec (multiHComProtocol 3 fun _ => 4) (dummyAdversary 3 _ _) ∅
+        (honestMultiHComEnv 3 0 2 0 2 true false) 1 []).eval = PMF.pure true ∧
+      (exec (multiHComProtocol 2 fun _ => 2) (dummyAdversary 2 _ _) ∅
+        (honestMultiHComEnv 2 0 1 0 1 true true) 0 []).eval = PMF.pure true ∧
+      (let s0 := MultiHComState.init 3 2
+       let s1 := (s0.stepInput 0 (.commit 0 true)).2
+       let s2 := (s1.stepInput 0 (.commit 0 false)).2
+       let s3 := (s2.stepBackdoor (.abort 0)).2
+       (s2.bank 0).bits 0 = some true ∧
+         (s3.stepInput 1 (.queryCommit 0 0)).1 = some .aborted) := by
+  refine ⟨eval_exec_multiHCom_honest_complete (fun _ => 4) 0 2 true false 1 []
+      (by decide) (by omega) (by omega) (by omega),
+    eval_exec_multiHCom_honest_complete (fun _ => 2) 0 1 true true 0 []
+      (by decide) (by omega) (by omega) (by omega), ?_⟩
+  simp [MultiHComState.init, MultiHComState.stepInput, MultiHComState.stepBackdoor]
+
 /-!
 ### Word ports and word states for `fHCom2` and `fHComAnd`
 -/
@@ -1599,5 +1730,87 @@ private example {AdvQ AdvR : Type}
     eval_exec_fHComAndWord_eq _ AAnd C ZAnd κ z, fHComAndWord_isPPT hcap⟩
 
 end HComWordLayer2Tests
+
+/-!
+### Computational strict-PPT UC emulation of `comAndProtocol`
+-/
+
+section ComAndEmulatesTests
+
+open Cslib.Probability Turing.MultiTapeTM
+
+/-- Non-vacuity and boundary of the statistical error `(cap κ : ℝ≥0) * 2⁻¹ ^ κ`: at `cap κ = κ`
+it is `4 / 16 < 1` at `κ = 4` and `10 / 1024 < 1 / 100` at `κ = 10`, whereas `cap κ = 2 ^ κ`
+(computable in polynomial time from unary `κ` to binary, but not `PolynomiallyBounded`) gives
+error `1` at every `κ`. -/
+private example (κ : ℕ) :
+    ((4 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 4 < 1) ∧
+      ((10 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 10 < (100 : ℝ≥0)⁻¹) ∧
+      ((2 ^ κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ = 1 := by
+  refine ⟨by norm_num, by norm_num, ?_⟩
+  push_cast
+  rw [← mul_pow, mul_inv_cancel₀ two_ne_zero, one_pow]
+
+/-- External-`module` instantiation of `ComAnd.Realize` and `isPPT_compSim_comAndSimWord` on
+`cap := fun κ => κ`, every static corruption set `C : Finset (Fin 2)`, an explicit strict-PPT
+environment reading the head bit of its auxiliary word `z`, and the deterministic `pure [true]`
+sampler. -/
+private example {Q R : Type} (control : WordPort Q R) (C : Finset (Fin 2)) :
+    let cap : ℕ → ℕ := fun κ => κ
+    let Z : Environment 2 HComAndInput HComAndOutput
+        (RoutedNetQ 2 HComAndInput ComAndFullNetQ)
+        (RoutedNetR HComAndOutput ComAndFullNetR) :=
+      fun _ z => pure (z.headD false)
+    let draw : Computational.Sampler := fun _ => pure [true]
+    let D := dummyAdversary 2 (RoutedNetQ 2 HComAndInput ComAndFullNetQ)
+      (RoutedNetR HComAndOutput ComAndFullNetR)
+    Computational.EmulatesOn hcomAndPartyPort control (comAndSource control) (comAndTarget Q R)
+        (comAndProtocol cap) (fHComAnd cap).toProtocol ∧
+      Computational.EmulatesOn hcomAndPartyPort control (comAndSource control) (comAndTarget Q R)
+        (comAndProtocol cap) (fHComAndWord cap).toProtocol ∧
+      Computational.ConcreteEmulates (comAndRuntimeSource control) (comAndRuntimeTarget control)
+        (comAndProtocol cap) (fHComAnd cap).toProtocol
+        (fun _ b => b) (fun κ _ => (cap κ : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ) ∧
+      (fHComAndWord cap).IsPPT hcomAndPartyPort hcomAndBackPort ∧
+      (compSim (comAndSimWord cap) D).IsPPT comAndIdealNetPort comAndRealNetPort ∧
+      Game.Indistinguishable
+        (Computational.sampled (exec (comAndProtocol cap) D C Z))
+        (Computational.sampled (exec (fHComAnd cap).toProtocol (comAndSimWord cap) C Z))
+        (IsPPTOn encUnary encBits) ∧
+      Computational.Close
+        (exec (comAndProtocol cap) D C Z)
+        (exec (fHComAnd cap).toProtocol (compSim (comAndSimWord cap) D) C Z) ∧
+      advantage (comAndProtocol cap) (fHComAnd cap).toProtocol D
+        (compSim (comAndSimWord cap) D) C Z 5 [true, false] ≤ (5 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 5 ∧
+      Game.advantage
+        (Computational.sampled (exec (comAndProtocol cap) D C Z) draw 4)
+        (Computational.sampled (exec (fHComAnd cap).toProtocol
+          (compSim (comAndSimWord cap) D) C Z) draw 4) ≤ (4 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 4 := by
+  intro cap Z draw D
+  have hcap : ComputableInPolyTime cap encUnary encNat := ComputableInPolyTime.unary_to_binary
+  have hcapPoly : PolynomiallyBounded cap := PolynomiallyBounded.id
+  have hZ : Z.IsPPT hcomAndPartyPort comAndRealNetPort := by
+    have hhead : ComputableInPolyTime (fun e : EnvParam => e.aux.headD false)
+        encEnvParam encBool := by
+      realize_ppt
+    exact hhead.isOraclePPTOn.congr fun _ _ _ _ => rfl
+  have hTests : (comAndSource comAndRealNetPort).Tests hcomAndPartyPort comAndRealNetPort D C Z :=
+    ⟨hZ, trivial⟩
+  have hdraw : IsPPTOn encUnary encBits draw := (ComputableInPolyTime.const [true]).isPPTOn
+  obtain ⟨budget, _, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule hZ hdraw (fun _ => 0) (.const 0)
+  have wD := comAndDummyWitness hcap hcapPoly
+  have wC := comAnd_concreteWitness hcap comAndRealNetPort comAndSource_eligible_dummy
+  have w := comAndWitness hcap hcapPoly comAndRealNetPort comAndSource_eligible_dummy
+  exact ⟨comAnd_emulatesOn_admissible hcap hcapPoly control,
+    comAnd_emulatesOn_fHComAndWord_admissible hcap hcapPoly control,
+    comAnd_concreteEmulates hcap control,
+    fHComAndWord_isPPT hcap,
+    isPPT_compSim_comAndSimWord hcap (steadyAdversaryAdmissible_dummy 2 comAndRealNetPort),
+    wD.close C Z hTests, w.close C Z hTests,
+    by simpa [cap] using advantage_comAndWord_compSim_le cap D C Z 5 [true, false],
+    wC.bound 4 (budget 4) C Z draw ⟨trivial, Nat.zero_le _, hrun 4⟩⟩
+
+end ComAndEmulatesTests
 
 end CslibFrontierTests.Crypto.ConcreteUcHomomorphicCommitment

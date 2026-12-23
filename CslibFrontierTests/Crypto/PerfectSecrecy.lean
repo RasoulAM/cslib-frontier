@@ -7,9 +7,16 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Affine
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Combination
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Equivocation
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Hill
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Pure
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.ShannonCiphers
+import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Vigenere
+import CslibFrontier.Probability.MutualInformation
 import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.PMF.Uniform
 import Cslib.Crypto.Protocols.PerfectSecrecy.OneTimePad
 
 /-!
@@ -18,11 +25,26 @@ import Cslib.Crypto.Protocols.PerfectSecrecy.OneTimePad
 Checks for the perfect secrecy characterizations, Shannon ciphers and key equivocation.
 * counting criterion (`N_c = 2`, `N_c = 1` on `otp` and additive OTP over `ZMod 6`, failure on
   the identity cipher);
+* necessity of both cardinality equalities in Stinson–Paterson Theorem 3.4;
 * necessity of full support in Theorem 2.4 (`idCipher` under point-mass vs. uniform message law);
 * concrete evaluation and sharpness boundaries for the variable-length one-time pad (`0 < L`
   sharp) and the substitution cipher (`2 ≤ L` and `Nontrivial α` both sharp).
 * entropic secrecy and key ambiguity, including randomized encryption, impossible
   observations and the zero and infinite endpoints of unicity distance.
+* the one-bit pad as a weighted sum of two fixed substitutions, which attains the upper bound of
+  Shannon's Theorem 9.
+* Shannon's pure ciphers: the public equations of the pure-cipher vocabulary work from another
+  module; the Caesar shifts of `ZMod 3` are a pure system with distinct maps and
+  cryptograms of positive probability, so Theorems 4 and 5 apply; and with a map written twice, a
+  pure system fails Theorem 5's condition, so distinct maps cannot be dropped.
+* the Vigenère cipher: an evaluation of `vigenereWord`; and over `Unit`, with a keyword shorter
+  than the message, it is still perfectly secret, so `Nontrivial G` cannot be dropped from
+  `vigenereScheme_perfectlySecret_iff`.
+* the affine cipher: an evaluation of `affine` over `ZMod 26`, and the key `(3, 5)` recovered from
+  two letters by `affineSolve`.
+* the Hill cipher: Stinson–Paterson's Example 2.5, `july` enciphered as `DELW`; and with blocks of
+  no letters it is perfectly secret, so `0 < m` cannot be dropped from
+  `hillScheme_not_perfectlySecret`.
 -/
 
 set_option linter.privateModule false
@@ -73,6 +95,30 @@ example : ¬ idCipher.CiphertextIndist := by
 example : ¬ idCipher.CiphertextIndist := fun h => by
   have := (EncScheme.ciphertextIndist_iff_forall_toOuterMeasure _).mp h {true} true false
   simp [idCipher_ciphertextDist] at this
+
+/-! ### Cardinalities in Stinson–Paterson Theorem 3.4 -/
+
+/-- With `|K| = 4 > |C| = |M| = 2`, a key bit that encryption ignores can be constant: the scheme
+is perfectly secret and its key is not uniform, so `|K| = |C|` cannot be dropped. -/
+example : ∃ gen : PMF (Bool × Bool), gen ≠ uniformOfFintype (Bool × Bool) ∧
+    (EncScheme.ofPure gen (fun k (m : Bool) => xor k.1 m) (fun k c => xor k.1 c)
+      (fun k m => by cases k.1 <;> cases m <;> rfl)).PerfectlySecret := by
+  refine ⟨(uniformOfFintype Bool).map (·, false), fun h => ?_,
+    (EncScheme.perfectlySecret_iff_ciphertextIndist _).mpr fun m₀ m₁ => ?_⟩
+  · have := (PMF.mem_support_iff _ _).mpr (h ▸ by simp :
+      (uniformOfFintype Bool).map (·, false) (true, true) ≠ 0)
+    simp at this
+  · have hpad := (EncScheme.perfectlySecret_ofPure_iff_of_card_eq (M := Bool) (C := Bool) rfl rfl
+      (uniformOfFintype Bool) xor xor (by decide)).mpr
+        ⟨rfl, by simp only [ExistsUnique]; decide⟩
+    simpa [EncScheme.ciphertextDist_ofPure, PMF.map_comp, Function.comp_def] using
+      (EncScheme.perfectlySecret_iff_ciphertextIndist _).mp hpad m₀ m₁
+
+/-- With `|M| = 1 < |K| = |C| = 2`, every key law is perfectly secret, so `|M| = |C|` cannot be
+dropped. -/
+example (gen : PMF Bool) : (EncScheme.ofPure gen (fun k (_ : Unit) => k) (fun _ _ => ())
+    (fun _ _ => rfl)).PerfectlySecret :=
+  (EncScheme.perfectlySecret_iff_ciphertextIndist _).mpr fun _ _ => rfl
 
 /-! ### Full support in Theorem 2.4 -/
 
@@ -239,5 +285,172 @@ example :
   have hcard := Finset.card_le_univ (consistentKeys (fun (_ : Unit) (_ : Unit) (_ : Fin 0) =>
     ()) {()} c)
   rw [spuriousKeyCount_eq, Nat.sub_eq_zero_of_le (by simpa using hcard), Nat.cast_zero, mul_zero]
+
+/-! ### Weighted sums -/
+
+/-- The fair weighted sum of the two fixed substitutions on one bit is the one-time pad. Each
+substitution alone has no message equivocation and the sum has one bit, the entropy of the choice,
+so the term `H(p)` in the upper bound of Shannon's Theorem 9 cannot be dropped. -/
+example :
+    let S (i : Bool) := EncScheme.ofPure (PMF.pure ()) (fun _ m => xor i m) (fun _ c => xor i c)
+      (fun _ m => by simp)
+    let p := uniformOfFintype Bool
+    (∀ i, conditionalEntropy (((S i).jointDist p).map Prod.swap) = 0) ∧
+      conditionalEntropy (((EncScheme.weightedSum p S).jointDist p).map Prod.swap) = 1 := by
+  intro S p
+  have hp : entropy p = 1 := by
+    rw [entropy_uniform, Fintype.card_bool, Nat.cast_ofNat, Real.logb_self_eq_one (by norm_num)]
+  have hS (i m : Bool) : (S i).ciphertextDist m = PMF.pure (xor i m) :=
+    (EncScheme.ciphertextDist_ofPure ..).trans (PMF.pure_map _ _)
+  refine ⟨fun i => ?_, ?_⟩
+  · have hj : ((S i).jointDist p).map Prod.swap = p.map fun m => (xor i m, m) := by
+      change (p.bind fun m => ((S i).ciphertextDist m).map (m, ·)).map Prod.swap = _
+      simp only [hS, PMF.pure_map, PMF.map_bind]
+      exact PMF.bind_pure_comp _ _
+    rw [hj, conditionalEntropy, PMF.map_comp, entropy_map_of_injective, entropy_map_of_injective,
+      sub_self]
+    · exact fun a b h => by simpa using h
+    · exact fun a b h => congrArg Prod.snd h
+  · have hc (m : Bool) : (EncScheme.weightedSum p S).ciphertextDist m = p := by
+      rw [EncScheme.ciphertextDist_weightedSum]
+      simp only [hS]
+      ext c
+      rw [PMF.bind_apply, tsum_bool]
+      cases c <;> cases m <;> simp [p]
+    have hj : ((EncScheme.weightedSum p S).jointDist p).map Prod.swap =
+        p.bind fun c => p.map (c, ·) := by
+      change (p.bind fun m => ((EncScheme.weightedSum p S).ciphertextDist m).map (m, ·)).map
+        Prod.swap = _
+      simp only [hc, PMF.map_bind, PMF.map_comp]
+      exact PMF.bind_comm _ _ _
+    rw [hj, conditionalEntropy_bind_pair, ← Finset.sum_mul, sum_toReal, one_mul, hp]
+
+/-! ### Shannon's pure ciphers -/
+
+/-- The Caesar shifts of `ZMod 3`. -/
+private abbrev caesar3 (k : ZMod 3) : Equiv.Perm (ZMod 3) := Equiv.addRight k
+
+/-- The Caesar shifts of `ZMod 3` under a uniform key are a pure system with distinct maps. -/
+example : IsPureSystem (uniformOfFintype (ZMod 3)) caesar3 ∧ Function.Injective caesar3 :=
+  ⟨⟨rfl, isPure_of_closed (by decide) (by decide)⟩, by decide⟩
+
+/-- The public equations of `IsPure`, `encDec`, `prodSystem` and `cryptogramClass` can be used
+from another module. -/
+example (i j : ZMod 3) (m : ZMod 3) :
+    IsPure caesar3 ∧ encDec caesar3 i j m = m + i - j ∧
+      prodSystem caesar3 caesar3 (i, j) m = m + i + j ∧ caesar3 i m ∈ cryptogramClass caesar3 m :=
+  ⟨isPure_iff.2 fun i j k => ⟨k - j + i, by ext x; simp; ring⟩, by simp; ring, by simp,
+    mem_cryptogramClass.2 ⟨i, rfl⟩⟩
+
+/-- Theorem 4 is not vacuous: every Caesar cryptogram of a message has positive probability when
+that message is sent. -/
+example (i m : ZMod 3) : caesar3 i m ∈
+    ((EncScheme.ofEquiv (uniformOfFintype (ZMod 3)) caesar3).marginalCiphertextDist
+      (PMF.pure m)).support := by
+  change caesar3 i m ∈ ((PMF.pure m).bind fun m =>
+    (EncScheme.ofEquiv (uniformOfFintype (ZMod 3)) caesar3).ciphertextDist m).support
+  rw [PMF.pure_bind, EncScheme.ciphertextDist_ofEquiv, PMF.mem_support_map_iff]
+  exact ⟨i, mem_support_uniformOfFintype i, rfl⟩
+
+/-- Distinct maps are needed in Theorem 5. With keys `0`, `1`, `2`, the identity written for `0`
+and `1` and the swap for `2`, the system is pure, but `T₂ T₀⁻¹` moves the identity's probability
+`2/3` to the swap. -/
+example : ∃ T : Fin 3 → Equiv.Perm Bool, IsPureSystem (uniformOfFintype (Fin 3)) T ∧
+    ¬∀ i j, ((uniformOfFintype (Fin 3)).map T).map (fun e => e.trans ((T j).symm.trans (T i))) =
+      (uniformOfFintype (Fin 3)).map T := by
+  refine ⟨fun k => if k = 2 then Equiv.swap true false else 1,
+    ⟨rfl, isPure_of_closed (by decide) (by decide)⟩, fun h => ?_⟩
+  have h1 := congrArg (fun p : PMF (Equiv.Perm Bool) => p (Equiv.swap true false)) (h 2 0)
+  simp only [PMF.map_comp, uniformOfFintype_map_apply, Nat.card_eq_fintype_card,
+    Fintype.card_subtype, Fintype.card_fin, Nat.cast_ofNat] at h1
+  have h3 : (3 : ENNReal) ≠ 0 := by norm_num
+  rw [ENNReal.div_eq_div_iff h3 (by norm_num) h3 (by norm_num)] at h1
+  norm_cast at h1
+
+/-- The Caesar shifts of `ZMod 3` have a single residue class, so by
+`EncScheme.mutualInfo_jointDist_ofEquiv_le` the ciphertext carries no information about the
+message, whatever the prior. -/
+example (msgDist : PMF (ZMod 3)) :
+    mutualInfo ((EncScheme.ofEquiv (uniformOfFintype (ZMod 3)) caesar3).jointDist msgDist) = 0 := by
+  have hT : IsPure caesar3 := isPure_iff.2 fun i j k => ⟨k - j + i, by ext x; simp; ring⟩
+  have hone : Nat.card (MulAction.orbitRel.Quotient (messageGroup hT) (ZMod 3)) = 1 := by
+    refine Nat.card_eq_one_iff_unique.2 ⟨⟨fun a b => Quotient.inductionOn₂ a b fun m m' =>
+      Quotient.sound ⟨⟨encDec caesar3 (m - m') 0, (mem_messageGroup hT).2 ⟨_, _, rfl⟩⟩, ?_⟩⟩,
+      ⟨Quotient.mk _ 0⟩⟩
+    change encDec caesar3 (m - m') 0 m' = m
+    rw [encDec_apply]
+    simp only [caesar3, Equiv.coe_addRight, Equiv.addRight_symm]
+    ring
+  refine le_antisymm ?_ (mutualInfo_nonneg _)
+  simpa [hone] using EncScheme.mutualInfo_jointDist_ofEquiv_le hT (by decide) msgDist
+
+/-- `cryptogramClass_eq_or_disjoint` takes its second branch: under the identity cipher on `Bool`
+the two cryptogram classes are disjoint. -/
+example : Disjoint (cryptogramClass (fun _ : Unit => Equiv.refl Bool) false)
+    (cryptogramClass (fun _ : Unit => Equiv.refl Bool) true) := by
+  refine ((cryptogramClass_eq_or_disjoint (T := fun _ : Unit => Equiv.refl Bool)
+    (isPure_iff.2 fun _ _ _ => ⟨(), by ext x; simp⟩) false true).resolve_left fun h => ?_)
+  have := h ▸ mem_cryptogramClass.2 ⟨(), rfl⟩
+  simp [mem_cryptogramClass] at this
+
+/-- The nonzero-leakage regime: the identity cipher on `Bool` has two residue classes, one per
+message, so by `EncScheme.conditionalEntropy_jointDist_swap_ofEquiv` the ciphertext leaves no
+uncertainty about the message, whatever the prior. -/
+example (msgDist : PMF Bool) : conditionalEntropy
+    (((EncScheme.ofEquiv (uniformOfFintype Unit) fun _ => Equiv.refl Bool).jointDist
+      msgDist).map Prod.swap) = 0 := by
+  have hT : IsPure (fun _ : Unit => Equiv.refl Bool) :=
+    isPure_iff.2 fun _ _ _ => ⟨(), by ext x; simp⟩
+  rw [EncScheme.conditionalEntropy_jointDist_swap_ofEquiv hT (fun _ _ _ => rfl),
+    entropy_map_of_injective _ fun m m' h => ?_, sub_self]
+  obtain ⟨⟨g, hg⟩, rfl⟩ := Quotient.exact h.symm
+  obtain ⟨i, j, rfl⟩ := (mem_messageGroup hT).1 hg
+  simp
+
+/-! ### The Vigenère cipher -/
+
+/-- The keyword `1 2` over `ZMod 3` on the all-zero message of three letters gives `1 2 1`: the
+keyword repeats from position `2`. -/
+example : vigenereWord (ZMod 3) 3 2 ![1, 2] 0 = ![1, 2, 1] := by decide
+
+/-- Over `Unit` there is only one message, so the Vigenère cipher with a keyword of one letter on
+two-letter messages is perfectly secret although `2 > 1`: `Nontrivial G` cannot be dropped. -/
+example : (vigenereScheme Unit 2 1).PerfectlySecret := by
+  rw [EncScheme.perfectlySecret_iff_ciphertextIndist]
+  intro m₀ m₁
+  rw [Subsingleton.elim m₀ m₁]
+
+/-! ### The affine cipher -/
+
+/-- The key `(3, 5)` over `ZMod 26` takes `7` to `3 · 7 + 5 = 26 = 0`. -/
+example : affine (ZMod.unitOfCoprime 3 (by decide) : (ZMod 26)ˣ) 5 7 = 0 := by decide
+
+/-- The key `(3, 5)` takes `3` to `14` and `0` to `5`; the difference `3 − 0 = 3` is a unit
+(`3 · 9 = 27 = 1`), so the attack gives the key back. -/
+example : affineSolve (3 : ZMod 26) 14 5 (ZMod.unitOfCoprime 3 (by decide)) = (3, 5) := by
+  decide +kernel
+
+/-! ### The Hill cipher -/
+
+/-- The key of [StinsonPaterson2019], Example 2.5 (p. 29): `K = [[11, 8], [3, 7]]` over `ℤ₂₆`, with
+inverse `[[7, 18], [23, 11]]`. -/
+private def exampleKey : GL (Fin 2) (ZMod 26) where
+  val := !![11, 8; 3, 7]
+  inv := !![7, 18; 23, 11]
+  val_inv := by decide
+  inv_val := by decide
+
+/-- `ju = (9, 20)` is enciphered as `DE = (3, 4)` ([StinsonPaterson2019], Example 2.5). -/
+example : hillPerm exampleKey ![9, 20] = ![3, 4] := by decide
+
+/-- `ly = (11, 24)` is enciphered as `LW = (11, 22)` ([StinsonPaterson2019], Example 2.5). -/
+example : hillPerm exampleKey ![11, 24] = ![11, 22] := by decide
+
+/-- With blocks of no letters there is only one message, so the Hill cipher is perfectly secret:
+`0 < m` cannot be dropped from `hillScheme_not_perfectlySecret`. -/
+example : (hillScheme (ZMod 2) 0).PerfectlySecret := by
+  rw [EncScheme.perfectlySecret_iff_ciphertextIndist]
+  intro m₀ m₁
+  rw [Subsingleton.elim m₀ m₁]
 
 end CslibFrontierTests.Crypto.PerfectSecrecy

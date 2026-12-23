@@ -10,9 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Reduction
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Option
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
 
 /-!
 # Search problems: FNP, FP and TFNP
@@ -37,7 +35,13 @@ the pair `encProd enc encBits (a, w) = delimit (enc a) ++ w`, as for `Cslib.Comp
   problems [Papadimitriou, Section 10.3][Papadimitriou94]; it is named `FPSearch` to distinguish it
   from the class of polynomial-time computable functions.
 * `Cslib.Complexity.TFNP`: the *total* relations in `FNP`, those for which every instance has a
-  solution [MegiddoPapadimitriou1991].
+  solution [MegiddoPapadimitriou1991]. Because `IsTotalSearch` quantifies only over `α`, `TFNP enc`
+  matches classical `TFNP` when `Set.range enc ∈ P encBits` (in particular for `encBits` or any
+  `Turing.MultiTapeTM.Decoder`-equipped encoding); on an arbitrary promise subtype
+  `α = {x // Promise x}`, totality holds only on the promise. For `TFNP` hardness and completeness,
+  use `Cslib.Complexity.BitSearchHard` and `Cslib.Complexity.BitSearchComplete` in
+  `CslibFrontier.Computability.Complexity.Reduction.BitHard` rather than `SearchHard` /
+  `SearchComplete`.
 
 `NP` is the class of domains of `FNP` relations (`Cslib.Complexity.mem_NP_iff_exists_FNP`): both
 classes are defined by polynomially balanced witness sets in `P`, so the domain of a relation is
@@ -191,7 +195,11 @@ def FPSearch (enc : α ↪ List Bool) : Set (α → List Bool → Prop) :=
   {R | R ∈ FNP enc ∧ ∃ f : α → Option (List Bool),
     ComputableInPolyTime f enc (encSilentOption encBits) ∧ SolvesSearch R f}
 
-/-- The total search problems in `FNP` [Megiddo and Papadimitriou][MegiddoPapadimitriou1991]. -/
+/-- The total search problems in `FNP` [Megiddo and Papadimitriou][MegiddoPapadimitriou1991].
+This matches classical `TFNP` when `Set.range enc ∈ P encBits` (for example `encBits` or an
+encoding with a `Turing.MultiTapeTM.Decoder`); on an arbitrary promise subtype, `IsTotalSearch`
+enforces totality only over `α`. For `TFNP` hardness and completeness, use `BitSearchHard` and
+`BitSearchComplete` in `CslibFrontier.Computability.Complexity.Reduction.BitHard`. -/
 def TFNP (enc : α ↪ List Bool) : Set (α → List Bool → Prop) :=
   {R | R ∈ FNP enc ∧ IsTotalSearch R}
 
@@ -371,24 +379,28 @@ theorem exists_searchSum_mem_TFNP {A : Set α} (hA : A ∈ NP enc) (hA' : A ∈ 
   rw [hSA]
   exact em _
 
+/-- **A correct search answer for a disjoint sum decides the first domain.** If the domains of `R`
+and `S` are disjoint and `o : Option (List Bool)` is a valid answer for `searchSum R S` on `a`
+(every `some w` is a solution and `none` certifies `a ∉ searchDomain (searchSum R S)`), then `a` is
+in the domain of `R` exactly when `o` is a solution tagged `true`. -/
+theorem mem_searchDomain_iff_headD_of_searchSum {a : α} {o : Option (List Bool)}
+    (ho : (∀ w, o = some w → searchSum R S a w) ∧ (o = none → a ∉ searchDomain (searchSum R S)))
+    (hdisj : Disjoint (searchDomain R) (searchDomain S)) :
+    a ∈ searchDomain R ↔ (o.getD []).headD false = true := by
+  rcases o with _ | _ | ⟨_ | _, u⟩
+  · exact iff_of_false (fun h => (searchDomain_searchSum ▸ ho.2 rfl) (.inl h)) Bool.false_ne_true
+  · exact (ho.1 [] rfl).elim
+  · exact iff_of_false (fun h => Set.disjoint_left.1 hdisj h ⟨u, ho.1 _ rfl⟩) Bool.false_ne_true
+  · exact iff_of_true ⟨u, ho.1 _ rfl⟩ rfl
+
 /-- **A solver of a disjoint sum decides the first domain.** If the domains of `R` and `S` are
 disjoint and `f` solves `searchSum R S`, an instance is in the domain of `R` exactly when `f`
 returns a solution tagged `true`. -/
 theorem SolvesSearch.mem_searchDomain_iff_headD {f : α → Option (List Bool)}
     (hsolve : SolvesSearch (searchSum R S) f)
     (hdisj : Disjoint (searchDomain R) (searchDomain S)) (a : α) :
-    a ∈ searchDomain R ↔ ((f a).getD []).headD false = true := by
-  cases ha : f a with
-  | none =>
-    have := hsolve.notMem ha
-    rw [searchDomain_searchSum] at this
-    exact ⟨fun h => (this (.inl h)).elim, fun h => by simp at h⟩
-  | some w =>
-    have hw := hsolve.rel ha
-    rcases w with _ | ⟨_ | _, u⟩
-    · exact hw.elim
-    · exact ⟨fun h => (Set.disjoint_left.1 hdisj h ⟨u, hw⟩).elim, fun h => by simp at h⟩
-    · exact ⟨fun _ => rfl, fun _ => ⟨u, hw⟩⟩
+    a ∈ searchDomain R ↔ ((f a).getD []).headD false = true :=
+  mem_searchDomain_iff_headD_of_searchSum (hsolve a) hdisj
 
 /-- **Solving a disjoint sum decides the first domain.** If the domains of `R` and `S` are
 disjoint and `searchSum R S` is in `FPSearch`, the domain of `R` is in `P`: an instance is in it
@@ -420,14 +432,23 @@ def SearchReducible (encA : α ↪ List Bool) (encB : β ↪ List Bool) (R : α 
 
 /-- `S` is hard for the class `𝒞` of search problems under search reductions: every problem in
 `𝒞`, with any encoding of its instances, reduces to `S`. This is `HardUnder` for
-`SearchReducible`. -/
+`SearchReducible`.
+
+This notion is intended for syntactic search classes (such as `PLS`, `PPP`, `PPAD`, and `PPA`).
+For semantic classes such as `TFNP`, quantifying over arbitrary encodings admits promise subtypes
+and collapses completeness to promise-total `FNP`; use `BitSearchHard` in
+`CslibFrontier.Computability.Complexity.Reduction.BitHard` instead. -/
 def SearchHard (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (α → List Bool → Prop))
     (encB : β ↪ List Bool) (S : β → List Bool → Prop) : Prop :=
   HardUnder (fun enc => SearchReducible enc encB) @𝒞 S
 
 /-- `S` is complete for the class `𝒞` of search problems: it is in `𝒞` and hard for it. This is
 `CompleteUnder` for `SearchReducible` (`searchComplete_iff_completeUnder`), with its second conjunct
-stated as `SearchHard`. -/
+stated as `SearchHard`.
+
+Intended for syntactic search classes (such as `PLS`, `PPP`, `PPAD`, and `PPA`); for semantic
+classes such as `TFNP`, use `BitSearchComplete` in
+`CslibFrontier.Computability.Complexity.Reduction.BitHard` instead. -/
 def SearchComplete (𝒞 : ∀ {α : Type}, (α ↪ List Bool) → Set (α → List Bool → Prop))
     (encB : β ↪ List Bool) (S : β → List Bool → Prop) : Prop :=
   S ∈ 𝒞 encB ∧ SearchHard 𝒞 encB S
@@ -529,13 +550,6 @@ theorem SearchHard.subset_FPSearch (h𝒞 : ∀ {α : Type} (enc : α ↪ List B
     (hT : SearchHard 𝒞 encB T) (hT' : T ∈ FPSearch encB) (enc : α ↪ List Bool) :
     𝒞 enc ⊆ FPSearch enc :=
   fun R hR => (hT enc R hR).mem_FPSearch (h𝒞 enc hR) hT'
-
-/-- A `TFNP`-complete problem is in `FPSearch` exactly when all of `TFNP` is. -/
-theorem SearchComplete.TFNP_subset_FPSearch_iff {β : Type} {encB : β ↪ List Bool}
-    {T : β → List Bool → Prop} (hT : SearchComplete @TFNP encB T) :
-    T ∈ FPSearch encB ↔ ∀ {α : Type} (enc : α ↪ List Bool), TFNP enc ⊆ FPSearch enc :=
-  ⟨fun h _ enc => SearchHard.subset_FPSearch (fun _ => TFNP_subset_FNP) hT.2 h enc,
-    fun h => h encB hT.1⟩
 
 end Hardness
 

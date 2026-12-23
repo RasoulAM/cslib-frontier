@@ -9,8 +9,10 @@ module
 
 import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Realize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimBothHonest
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimOneCorrupt
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Concrete
@@ -1150,5 +1152,271 @@ private example :
     PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hparty,
     ite_eq_right hh, PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
   simp [AuthGMWState.onInput]
+
+/-! ### Concrete non-vacuity and boundary checks for `HComMulRealize` -/
+
+-- External `module` usability client and boundary witness for `HComMulRealize`:
+-- 1. `advantage_hComMul_dummy_le` yields exact `0` advantage at boundary `cap = 0` across all
+--    four static corruption sets `∅`, `{0}`, `{1}`, `{0, 1}`, and a strictly sub-`1` concrete
+--    bound `(5 / 16 < 1)` at `cap = 1`, `κ = 3`.
+-- 2. `realizesWithin_hComMul`, `realizes_hComMul`, `realizes_hComMul_of_fot`, and
+--    `hComMulProtocolOfFot_polyBounded` instantiate at `cap κ = κ + 4`.
+-- 3. `MulSpec.inBounds` accepts distinct in-range slots `⟨0, 1, 2, 3⟩` at `cap = 4` while
+--    rejecting aliased output slots (`idU = idA`, `idV = idB`) and out-of-range slots (`4`),
+--    which `HComMulState.stepInput` ignores as no-ops; `stepBackdoor (.abortMul 0 0)` causes
+--    `queryMul 0` to report `some .aborted`.
+private example
+    (Z : Environment 2 HComMulInput HComMulOutput
+      (RoutedNetQ 2 HComMulInput HComMulCompNetQ)
+      (RoutedNetR HComMulOutput HComMulCompNetR)) :
+    (∀ C : Finset (Fin 2),
+      advantage (hComMulProtocol fun _ => 0) (fHComMul fun _ => 0).toProtocol
+        (dummyAdversary 2 _ _) (hComMulSim fun _ => 0) C Z 0 [] = 0) ∧
+    (advantage (hComMulProtocol fun _ => 1) (fHComMul fun _ => 1).toProtocol
+        (dummyAdversary 2 _ _) (hComMulSim fun _ => 1) {0} Z 3 [] < 1) ∧
+    RealizesWithin (hComMulProtocol fun κ => κ + 4) (fHComMul fun κ => κ + 4)
+      (compSimPoly 4)
+      (fun _ _ κ => ((κ + 4 : ℕ) : ℝ≥0) * ((κ + 2 : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+    Realizes (hComMulProtocol fun κ => κ + 4) (fHComMul fun κ => κ + 4) ∧
+    Realizes (hComMulProtocolOfFot fun κ => κ + 4) (fHComMul fun κ => κ + 4) ∧
+    (∃ p, (hComMulProtocolOfFot fun κ => κ + 4).PolyBounded p) ∧
+    (MulSpec.inBounds 4 ⟨0, 1, 2, 3⟩ = true ∧
+      MulSpec.inBounds 4 ⟨0, 1, 0, 3⟩ = false ∧
+      MulSpec.inBounds 4 ⟨0, 1, 2, 1⟩ = false ∧
+      MulSpec.inBounds 4 ⟨0, 1, 2, 4⟩ = false) ∧
+    (((HComMulState.init 4 ∅).stepInput 0 (.reqMul 0 ⟨0, 1, 0, 3⟩)).2 = HComMulState.init 4 ∅) ∧
+    let sAb := (HComMulState.init 4 ∅).setMul 0
+      { (HComMulState.init 4 ∅).mulSlots 0 with aborted := Function.update (fun _ => false) 0 true }
+    (HComMulState.stepBackdoor (.abortMul 0 0) (HComMulState.init 4 ∅) = pure (.ack, sAb) ∧
+      (sAb.stepInput 0 (.queryMul 0)).1 = some .aborted) := by
+  have hpb : PolynomiallyBounded (fun κ => κ + 4) := by fun_prop
+  refine ⟨fun C => le_antisymm ?_ zero_le, ?_, realizesWithin_hComMul _, realizes_hComMul hpb,
+    realizes_hComMul_of_fot hpb, ⟨_, hComMulProtocolOfFot_polyBounded (pCap := Polynomial.X + 4)
+      fun κ => by simp⟩, by decide, ?_, ?_, ?_⟩
+  · simpa using advantage_hComMul_dummy_le (fun _ => 0) C Z 0 []
+  · exact lt_of_le_of_lt (advantage_hComMul_dummy_le (fun _ => 1) {0} Z 3 []) (by norm_num)
+  · simp [HComMulState.stepInput, HComMulState.cap, HComMulState.init, HComAndState.init,
+      HCom2State.init, MulSpec.inBounds]
+  · simp [HComMulState.stepBackdoor, HComMulState.cap, HComMulState.init, HComAndState.init,
+      HCom2State.init]
+  · simp [HComMulState.stepInput, HComMulState.setMul, HComMulState.cap, HComMulState.init,
+      HComAndState.init, HCom2State.init]
+
+/-! ### Concrete non-vacuity and boundary checks for `AuthGMWFromHComMul.Realize` -/
+
+/-- External-`module` usability and boundary witness for `AuthGMWFromHComMul.Realize`: exercises
+full-`C` exact zero-error simulation across all four static corruption sets (including the `cap = 0`
+boundary), `RealizesWithin` / `Realizes` for `authGMW2Protocol`, and the composed `fHComMul`-hybrid
+2PC realization `maliciousGMW2FromHComMulProtocol` on `andCircuit`. -/
+private example (cap : ℕ → ℕ)
+    (Z : Environment 2 (AuthGMWInput 2) AuthGMWOutput AGMWRealQ AGMWRealR)
+    (ZSFE : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+      (RoutedNetQ 2 (SFEInput (BitString 1))
+        (Unit ⊕ RoutedNetQ 2 (AuthGMWInput 2) AGMWCompNetQ))
+      (RoutedNetR (SFEOutput (BitString 1))
+        (Unit ⊕ RoutedNetR AuthGMWOutput AGMWCompNetR))) :
+    (∀ C : Finset (Fin 2),
+      (exec (authGMW2Protocol cap) (dummyAdversary 2 _ _) C Z 0 []).eval =
+        (exec (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) C Z 0 []).eval) ∧
+    (exec (authGMW2Protocol (fun _ => 0)) (dummyAdversary 2 _ _) Finset.univ Z 0 []).eval =
+      (exec (fAuthGMW 2 (fun _ => 0)).toProtocol (authGMW2Sim (fun _ => 0))
+        Finset.univ Z 0 []).eval ∧
+    RealizesWithin (authGMW2Protocol cap) (fAuthGMW 2 cap)
+      (compSimPoly 3) (fun _ _ _ => 0) ∧
+    Realizes (authGMW2Protocol cap) (fAuthGMW 2 cap) ∧
+    (maliciousGMW2FromHComMulProtocol 1 1 andCircuit).PolyBounded
+      (Polynomial.C (12 * gmwHybridBudget 2 1 1 andCircuit + 23)) ∧
+    (∀ Cset : Finset (Fin 2),
+      (exec (maliciousGMW2FromHComMulProtocol 1 1 andCircuit)
+          (dummyAdversary 2 _ _) Cset ZSFE 0 []).eval =
+        (exec (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)).toProtocol
+          (compSim (maliciousGMWAuthSim 2 1 1 andCircuit)
+            (hybridSim (authGMW2Sim (gmwCap 2 1 1 andCircuit)))) Cset ZSFE 0 []).eval) ∧
+    RealizesWithin (maliciousGMW2FromHComMulProtocol 1 1 andCircuit)
+      (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit))
+      (compSimPoly 24) (fun _ _ _ => 0) ∧
+    Realizes (maliciousGMW2FromHComMulProtocol 1 1 andCircuit)
+      (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)) :=
+  ⟨fun C => eval_exec_authGMW2_dummy_eq cap C Z 0 [],
+    eval_exec_authGMW2_dummy_eq (fun _ => 0) Finset.univ Z 0 [],
+    realizesWithin_authGMW2 cap,
+    realizes_authGMW2 cap,
+    maliciousGMW2FromHComMulProtocol_polyBounded 1 1 andCircuit,
+    fun Cset => eval_exec_maliciousGMW2FromHComMul_dummy_eq 1 1 andCircuit Cset ZSFE 0 [],
+    realizesWithin_maliciousGMW2FromHComMul 1 1 andCircuit,
+    realizes_maliciousGMW2FromHComMul 1 1 andCircuit⟩
+
+/-- Concrete non-vacuous execution witnesses for `AuthGMWFromHComMul.Realize`:
+both-corrupt (`C = Finset.univ`) input suppression on `authGMW2Protocol` and honest-party
+pre-delivery polling on `maliciousGMW2FromHComMulProtocol 1 1 andCircuit` at `C = ∅`. -/
+private example :
+    let cap : ℕ → ℕ := fun _ => 1
+    let ZBoth : Environment 2 (AuthGMWInput 2) AuthGMWOutput AGMWRealQ AGMWRealR := fun _ _ => do
+      let r ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _)
+        (.inl ((0 : Fin 2), .commitInput 0 0 true))
+      pure r.isNone
+    let ZSFE : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+        (RoutedNetQ 2 (SFEInput (BitString 1))
+          (Unit ⊕ RoutedNetQ 2 (AuthGMWInput 2) AGMWCompNetQ))
+        (RoutedNetR (SFEOutput (BitString 1))
+          (Unit ⊕ RoutedNetR AuthGMWOutput AGMWCompNetR)) := fun _ _ => do
+      let r₁ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _)
+        (.inl ((0 : Fin 2), .input fun _ => true))
+      let r₂ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _) (.inl ((0 : Fin 2), .query))
+      pure (r₁.isNone && r₂.isNone)
+    (exec (authGMW2Protocol cap) (dummyAdversary 2 _ _) Finset.univ ZBoth 0 []).eval =
+        PMF.pure true ∧
+      (exec (maliciousGMW2FromHComMulProtocol 1 1 andCircuit)
+        (dummyAdversary 2 _ _) ∅ ZSFE 0 []).eval = PMF.pure true := by
+  intro cap ZBoth ZSFE
+  refine ⟨?_, ?_⟩
+  · rw [eval_exec_authGMW2_dummy_eq cap Finset.univ ZBoth 0 [], exec,
+      Machine.eval_run_eq_bind_closeEval]
+    let mkSt (sS : AGMWSimState) (sF : AuthGMWState 2) :
+        (execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 Finset.univ).State := (sS, sF)
+    have hinit :
+        (execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 Finset.univ).init.eval =
+          PMF.pure (mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1 }) := by
+      simp only [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+        authGMW2Sim, fAuthGMW, IdealFunctionality.toProtocol, cap, mkSt, ProbComp.eval_bind,
+        ProbComp.eval_pure, PMF.pure_bind]
+    have hstep :
+        Machine.closeEval
+          (((execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 Finset.univ).handle
+            (.inl ((0 : Fin 2), .commitInput 0 0 true))).run
+              (mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1 })) =
+          PMF.pure (none, mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1 }) := by
+      refine (closeEval_authGMW2Ideal_party cap 0 Finset.univ 0
+        (.commitInput 0 0 true) _ _).trans ?_
+      simp only [Finset.mem_univ, ↓reduceIte]
+      rfl
+    rw [hinit, PMF.pure_bind, Machine.closeEval_runFrom]
+    dsimp only [ZBoth]
+    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hstep, PMF.pure_bind,
+      ProbOracleComp.runWith_pure, PMF.pure_map]
+    rfl
+  · rw [eval_exec_maliciousGMW2FromHComMul_dummy_eq 1 1 andCircuit ∅ ZSFE 0 [], exec,
+      Machine.eval_run_eq_bind_closeEval]
+    let S := compSim (maliciousGMWAuthSim 2 1 1 andCircuit)
+      (hybridSim (authGMW2Sim (gmwCap 2 1 1 andCircuit))) 0 ∅
+    let M := execMachine (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)).toProtocol
+      (compSim (maliciousGMWAuthSim 2 1 1 andCircuit)
+        (hybridSim (authGMW2Sim (gmwCap 2 1 1 andCircuit)))) 0 ∅
+    let mkSt (sA : S.State) (sF : SFEState 2 (BitString 1)) : M.State := (sA, sF)
+    have hstep (x : SFEInput (BitString 1)) (sA : S.State) (sF : SFEState 2 (BitString 1)) :
+        Machine.closeEval ((M.handle (.inl ((0 : Fin 2), x))).run (mkSt sA sF)) =
+          PMF.pure ((SFEState.input (MPC.circuitFunctionality 2 1 1 andCircuit) 0 x sF).1,
+            mkSt sA (SFEState.input (MPC.circuitFunctionality 2 1 1 andCircuit) 0 x sF).2) := by
+      simp only [M, mkSt, execMachine, Machine.closeEval, Machine.comp, liftAdversary,
+        Machine.liftRight, corruptRouter, fsfe, IdealFunctionality.toProtocol, StateT.run,
+        ProbOracleComp.sample_pure]
+      rfl
+    have hinit : M.init.eval = S.init.eval.map fun sA => mkSt sA {} := by
+      simp only [M, S, mkSt, execMachine, Machine.comp, liftAdversary, Machine.liftRight,
+        corruptRouter, fsfe, IdealFunctionality.toProtocol, ProbComp.eval_bind, ProbComp.eval_pure,
+        PMF.pure_bind, PMF.map]
+      rfl
+    change (M.init.eval.bind fun s => (Machine.closeEval (M.runFrom (ZSFE 0 []) s)).map Prod.fst) =
+      PMF.pure true
+    rw [hinit, PMF.bind_map]
+    refine (congrArg (PMF.bind S.init.eval) (funext fun sA => ?_)).trans (PMF.bind_const _ _)
+    dsimp only [Function.comp_def, ZSFE]
+    rw [Machine.closeEval_runFrom, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      hstep, PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hstep,
+      PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
+    simp [SFEState.input, SFEState.partyOutput]
+
+/-- Non-vacuity witness: `authGMW2ProtocolOfFot` satisfies an explicit polynomial call-budget
+bound and realizes `fAuthGMW 2 (fun κ => κ + 4)` in the bit-OT hybrid model. -/
+private theorem authGMW2OfFot_linearCap_bounds :
+    (∃ p : Polynomial ℕ, (authGMW2ProtocolOfFot (fun κ => κ + 4)).PolyBounded p) ∧
+      Realizes (authGMW2ProtocolOfFot (fun κ => κ + 4)) (fAuthGMW 2 (fun κ => κ + 4)) := by
+  have hcap : ∀ κ, (fun κ => κ + 4) κ ≤ (Polynomial.X + Polynomial.C 4).eval κ := fun κ => by
+    simp
+  exact
+    ⟨⟨_, authGMW2ProtocolOfFot_polyBounded hcap⟩,
+      realizes_authGMW2_of_fot
+        ⟨2, Filter.eventually_atTop.2 ⟨4, fun n hn => by dsimp only; rw [sq]; nlinarith⟩⟩⟩
+
+/-- Non-vacuity witness: `maliciousGMW2ProtocolOfFot` has a strictly positive polynomial budget at
+`κ = 0` and realizes `fsfe (MPC.circuitFunctionality 2 ...)` on both `andCircuit` and the
+asymmetric two-gate `asymAndNotCircuit`. -/
+private theorem maliciousGMW2OfFot_instantiations :
+    (∃ p : Polynomial ℕ,
+      (maliciousGMW2ProtocolOfFot 1 1 andCircuit).PolyBounded p ∧ 0 < p.eval 0) ∧
+      Realizes (maliciousGMW2ProtocolOfFot 1 1 andCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)) ∧
+      Realizes (maliciousGMW2ProtocolOfFot 1 1 UCGMW2PCProtocol.asymAndNotCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 UCGMW2PCProtocol.asymAndNotCircuit)) := by
+  refine ⟨⟨_, maliciousGMW2ProtocolOfFot_polyBounded 1 1 andCircuit, ?_⟩,
+    realizes_maliciousGMW2_of_fot 1 1 andCircuit,
+    realizes_maliciousGMW2_of_fot 1 1 UCGMW2PCProtocol.asymAndNotCircuit⟩
+  simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_ofNat]
+  omega
+
+/-- Concrete execution sanity check: when both parties are corrupted (`C = Finset.univ`), routing a
+party `.commitInput` query into `authGMW2ProtocolOfFot` suppresses the query (`none`) without
+invoking the underlying bit-OT stack. -/
+private theorem authGMW2OfFot_corrupt_commitInput_none
+    (s : ((authGMW2ProtocolOfFot (fun κ => κ + 4)) 0 Finset.univ).State) :
+    Machine.closeEval
+      (((corruptRouter Finset.univ
+        (authGMW2ProtocolOfFot (fun κ => κ + 4) 0 Finset.univ)).handle
+          (.inl ((0 : Fin 2), .commitInput 0 0 false))).run s) =
+      PMF.pure (none, s) := by
+  rcases s with ⟨sρ, sσ⟩
+  dsimp only [authGMW2ProtocolOfFot]
+  have h := closeEval_corruptRouter_compose_party_pure
+    (authGMW2Hybrid (fun κ => κ + 4))
+    (hComMulProtocolOfFot (authGMW2MulCap (fun κ => κ + 4)))
+    0 Finset.univ 0 (.commitInput 0 0 false) sρ sρ sσ none
+    fun hi => False.elim (hi (Finset.mem_univ 0))
+  simp only [Finset.mem_univ, ↓reduceIte] at h
+  exact h
+
+/-- Concrete non-vacuous execution check on `maliciousGMW2ProtocolOfFot 1 1 andCircuit` when both
+parties are corrupted (`C = Finset.univ`): `.input` and `.query` are suppressed to `none` and the
+execution evaluates to `PMF.pure true`. Also verifies the `C = ∅` `Realizes` interface on `Z`. -/
+private theorem maliciousGMW2OfFot_andCircuit_exec_and_realizes :
+    let v : BitString 1 := fun _ => false
+    let Z : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1)) _ _ :=
+      fun _ _ => do
+        let r₁ ← queryParty 0 (SFEInput.input v)
+        let r₂ ← queryParty 0 (SFEInput.query : SFEInput (BitString 1))
+        pure (r₁.isNone && r₂.isNone)
+    (exec (maliciousGMW2ProtocolOfFot 1 1 andCircuit)
+        (dummyAdversary 2 _ _) Finset.univ Z 0 []).eval = PMF.pure true ∧
+      ∃ S : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+          (SFEBackdoor 2) (SFEBackdoorReply 2) _ _,
+        (∃ p : Polynomial ℕ, S.PolyBounded p) ∧
+          ∃ ν : ℕ → ℝ≥0, Crypto.Negligible ν ∧ ∀ κ,
+            advantage (maliciousGMW2ProtocolOfFot 1 1 andCircuit)
+              (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)).toProtocol
+              (dummyAdversary 2 _ _) S ∅ (fun κ z => Z κ z) κ [] ≤ ν κ := by
+  intro v Z
+  refine ⟨?_, ?_⟩
+  · rw [exec, Machine.eval_run_eq_bind_closeEval]
+    let M := execMachine (maliciousGMW2ProtocolOfFot 1 1 andCircuit) (dummyAdversary 2 _ _)
+      0 Finset.univ
+    refine (congrArg (PMF.bind M.init.eval) (funext fun s => ?_)).trans
+      (PMF.bind_const _ _)
+    dsimp only [Function.comp_def, Z]
+    rw [Machine.closeEval_runFrom, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      execMachine_handle_inl_of_mem _ _ 0 Finset.univ (Finset.mem_univ 0), StateT.run_pure,
+      Machine.closeEval_pure, PMF.pure_bind, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query,
+      execMachine_handle_inl_of_mem _ _ 0 Finset.univ (Finset.mem_univ 0), StateT.run_pure,
+      Machine.closeEval_pure, PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
+    rfl
+  · have hZ : Environment.PolyBounded (fun κ z => Z κ z) (Polynomial.C 2) := by
+      intro _ _
+      rw [Polynomial.eval_C]
+      exact (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ =>
+        (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ =>
+          OracleComp.IsCostBounded.pure _ 0
+    obtain ⟨S, pS, hS, hbound⟩ := realizes_maliciousGMW2_of_fot 1 1 andCircuit
+      _ _ (dummyAdversary 2 _ _) 1 (dummyAdversary_polyBounded 2 _ _)
+    obtain ⟨ν, hneg, hle⟩ := hbound (Polynomial.C 2)
+    exact ⟨S, ⟨pS, hS⟩, ν, hneg, fun κ => hle ∅ _ hZ κ []⟩
 
 end CslibFrontierTests.Crypto.OTCompletenessConcrete
