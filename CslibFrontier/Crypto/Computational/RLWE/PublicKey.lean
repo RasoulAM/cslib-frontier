@@ -32,41 +32,41 @@ import CslibFrontier.Tactic.UniformRelabel
 Public-key encryption over the Ring-LWE ring `R_q = Negacyclic (ZMod q) d`
 ([LyubashevskyPeikertRegev2010]) shared by BFV ([FanVercauteren2012]), CKKS (both with `η = 1`) and
 BGV ([BrakerskiGentryVaikuntanathan2014], `η = t`): the key is `pk = (a, a * s + η • e)` and a
-plaintext polynomial `m_q` is encrypted as
-`(pk.mask * u + η • e₀, pk.body * u + η • e₁ + m_q)`. Security is proved in two hops through the
-hidden-bit key-replacement distinguisher of `Encryption.advantage_publicKeyGameOn_le`: the honest
-key is replaced by a uniform one (statistically for the sampled mask, then by one-sample Module-LWE
-on `(s, e)` scaled by `η`), and a uniform key together with an encryption of zero is replaced by an
-independent uniform key and ciphertext (two-sample Module-LWE on `(u, (e₀, e₁))` scaled by `η`),
-after which the challenge ciphertext is independent of the challenge bit. Since `Family.encrypt`
-reads every message word totally as `d` residues modulo `q`, every challenge pair is admissible:
-the scheme satisfies the unrestricted `Encryption.INDCPAOf`, from which `Encryption.INDCPAOn` for
-a polynomial-time admissibility predicate follows by `Encryption.INDCPAOf.indcpaOn`.
+plaintext polynomial `m_q` is encrypted as `(pk.mask * u + η • e₀, pk.body * u + η • e₁ + m_q)`.
+Security is proved in two hops through the hidden-bit key-replacement distinguisher
+`Encryption.keyDistinguisher` of `Encryption.advantage_publicKeyGame_le`: the honest key is replaced
+by a uniform one (statistically for the sampled mask, then by one-sample Module-LWE on `(s, e)`
+scaled by `η`), and a uniform key together with an encryption of zero is replaced by an independent
+uniform key and ciphertext (two-sample Module-LWE on `(u, (e₀, e₁))` scaled by `η`), after which the
+challenge ciphertext is independent of the challenge bit. Since `Family.encrypt` reads every message
+word totally as `d` residues modulo `q`, every challenge pair is admissible: the scheme satisfies
+the unrestricted `Encryption.INDCPAOf`, from which `Encryption.INDCPAOn` for a polynomial-time
+admissibility predicate follows by `Encryption.INDCPAOf.indcpaOn`.
 
 ## Scope
 
 Single-key public-key encryption without evaluation keys: `keyGenDet η s a e` is a BGV-style
 encryption of zero (`BGV.encryptMod η s a e 0`), while relinearization, rotation and bootstrapping
 keys, and their circular-security assumptions, stay in the scheme modules. Compare
-`CslibFrontier/Crypto/Computational/SIS/ModuleEncryption.lean`, which covers rank-`k` module PKE
-for Boolean messages at the law level (`publicKey_indistinguishable_of_decisionModuleLWE`). The
-nearest chosen-message result is
-`Cslib.Crypto.MLKEM.indCPA_kpkeIdealCoins_of_decisionModuleLWEWith`: the same
-`Encryption.INDCPAOn` notion for K-PKE from `DecisionModuleLWEWith` at module rank `k`, with the
-centered-binomial laws and bit messages which that scheme fixes; here the rank is one, the
-plaintext is a polynomial modulo `q` and the noise is scaled by `η`. The secret, ephemeral and
-error samplers of a `Family` are arbitrary caller-supplied `ProbComp` programs, matching the
-arbitrary laws of `DecisionModuleLWEWith`; the mask-error samplers `sampleE0` and `sampleE1` may
-differ, and the two-sample error law `Family.encErrorLaw` is i.i.d. when they agree. The mask `a`
-is sampled by the scheme with `ProbComp.sampleModNat`, so every positive modulus is supported.
-Uniform strict PPT realizability is required only where it is used: the key samplers for
+`CslibFrontier/Crypto/Computational/SIS/ModuleEncryption.lean`, which covers rank-`k` module PKE for
+Boolean messages at the law level (`publicKey_indistinguishable_of_decisionModuleLWE`). The nearest
+chosen-message result is `Cslib.Crypto.MLKEM.indCPA_kpkeIdealCoins_of_decisionModuleLWEWith`:
+`Encryption.INDCPAOn` for K-PKE from `DecisionModuleLWEWith` at module rank `k`, with the
+centered-binomial laws and bit messages which that scheme fixes; here the notion is the unrestricted
+`Encryption.INDCPAOf`, which implies every polynomial-time-admissible `Encryption.INDCPAOn`, the
+rank is one, the plaintext is a polynomial modulo `q` and the noise is scaled by `η`. The secret,
+ephemeral and error samplers of a `Family` are arbitrary caller-supplied `ProbComp` programs,
+matching the arbitrary laws of `DecisionModuleLWEWith`; the mask-error samplers `sampleE0` and
+`sampleE1` may differ, and the two-sample error law `Family.encErrorLaw` is i.i.d. when they agree.
+The mask `a` is sampled by the scheme with `ProbComp.sampleModNat`, so every positive modulus is
+supported. Uniform strict PPT realizability is required only where it is used: the key samplers for
 `Family.isPPTOn_keyGen`, and the encryption samplers for `Family.isPPTOn_encrypt` and the security
 theorem. No word-level decryption is defined here: correctness is stated for
 `encryptDet ∘ keyGenDet` on bounded integer inputs and connects to `Family` via the joint key law
-`Family.eval_keyGen` and `Family.eval_encrypt`. Security uses two instances of the standard
-decision Module-LWE assumption (rank one, with one and with two samples) and needs `η` invertible
-modulo `q`; no new assumption is introduced. The references are background only; no
-`register_result` entry is claimed.
+`Family.eval_keyGen` and `Family.eval_encrypt`. Security uses two instances of the standard decision
+Module-LWE assumption (rank one, with one and with two samples) and needs `η` invertible modulo `q`;
+no new assumption is introduced. The references are background only; no `register_result` entry is
+claimed.
 
 ## Main definitions
 
