@@ -171,7 +171,7 @@ private def buildKskResidues (d q b_dec ℓ k : ℕ) (s : List ℕ) (kskA e : Li
   (List.range ℓ).map fun j =>
     let aj := kskA.getD j []; let c := 2 ^ (j * b_dec) % q
     [aj, addResidues q (addResidues q (negacyclicMulResidues d q aj s)
-      (gs.map fun x => (c * x) % q)) (e.getD j [])]
+      (scaleResidues q c gs)) (e.getD j [])]
 
 private def buildKeyBundleWord (d q b_dec ℓ : ℕ) (s : List ℕ) (kskA2 e2 : List (List (List ℕ))) :
     List Bool :=
@@ -202,13 +202,10 @@ private theorem buildKskResidues_eq {d q b_dec ℓ k : ℕ} [NeZero q] (_hd : d 
   set jf : Fin ℓ := ⟨j, hjℓ⟩
   simp only [buildKskResidues, hgs, List.getElem_map, List.getElem_range, List.getElem_ofFn,
     List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hjℓ, Option.getD_some]
-  have hsc : (polyResidues (galoisAutomorph k hk s).coeffs).map
-        (fun x => (2 ^ (j * b_dec) % q * x) % q) =
-      polyResidues (((2 ^ (j * b_dec) : ZMod q) • galoisAutomorph k hk s).coeffs) :=
-    List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by
-      simp only [polyResidues, List.getElem_map, List.getElem_ofFn, Negacyclic.coeffs_smul,
-        Pi.smul_apply, smul_eq_mul, ← ZMod.val_natCast, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat,
-        ZMod.natCast_zmod_val]
+  have hsc : scaleResidues q (2 ^ (j * b_dec) % q) (polyResidues (galoisAutomorph k hk s).coeffs) =
+      polyResidues (((2 ^ (j * b_dec) : ZMod q) • galoisAutomorph k hk s).coeffs) := by
+    rw [scaleResidues_polyResidues, ZMod.natCast_mod, Nat.cast_pow, Nat.cast_ofNat,
+      Negacyclic.coeffs_smul]
   have hmul : negacyclicMulResidues d q (polyResidues (kskA jf).coeffs) (polyResidues s.coeffs) =
       polyResidues (kskA jf * s).coeffs :=
     negacyclicMulResidues_ofFn (NeZero.pos q) (kskA jf).coeffs s.coeffs

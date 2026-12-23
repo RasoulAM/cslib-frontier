@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
 public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 import CslibFrontier.Languages.Probabilistic.Norm
 
@@ -69,11 +68,10 @@ No primary-source internal theorem/section locators or `register_result` entries
   `Cslib.Crypto.RLWE.BGV.Circuit.evalPlain`, `Cslib.Crypto.RLWE.BGV.Circuit.evalCt`,
   `Cslib.Crypto.RLWE.BGV.Circuit.noiseBound`: `L`-level modulus-chain parameters, level-indexed
   circuits, evaluation, and recursive worst-case `ℓ_∞` noise bound.
-* `Cslib.Crypto.RLWE.scaleShiftCt`, `Cslib.Crypto.RLWE.scaleShiftWord`,
-  `Cslib.Crypto.RLWE.BGV.encryptLaw`, `Cslib.Crypto.RLWE.BGV.ciphertextLaw`,
-  `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: `t`-scaling reduction map and word-level realization
-  (re-exported from `RankOne`), fixed-secret encryption step built on
-  `Cslib.Crypto.RLWE.BGV.encryptMod`, symmetric BGV ciphertext law, and encoded ciphertext ensemble.
+* `Cslib.Crypto.RLWE.BGV.encryptLaw`, `Cslib.Crypto.RLWE.BGV.ciphertextLaw`,
+  `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: fixed-secret encryption step built on
+  `Cslib.Crypto.RLWE.BGV.encryptMod`, symmetric BGV ciphertext law, and encoded ciphertext ensemble
+  (the `t`-scaling reduction map `Cslib.Crypto.RLWE.scaleShiftWord` lives in `RankOne`).
 * `Cslib.Crypto.RLWE.BGV.EvalKeyPair`, `Cslib.Crypto.RLWE.BGV.withEvalKeysLaw`,
   `Cslib.Crypto.RLWE.BGV.evalKeySampleProj`, `Cslib.Crypto.RLWE.BGV.evalKeyScaleShiftWord`,
   `Cslib.Crypto.RLWE.BGV.CircularSecure`: evaluation-key pair record, joint evaluation-key and

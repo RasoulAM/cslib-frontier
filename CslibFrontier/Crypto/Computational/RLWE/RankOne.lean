@@ -16,8 +16,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 /-!
 # Rank-One Module-LWE Samples as RLWE Ciphertexts
 
-Shared bridge between rank-one, single-sample `(1 × 1)` Module-LWE pairs and RLWE ciphertexts
-over `Negacyclic (ZMod q) d`, used by the BFV and CKKS confidentiality reductions:
+Shared bridge between rank-one Module-LWE samples and RLWE ciphertexts over
+`Negacyclic (ZMod q) d`, used by the BFV, BGV and CKKS confidentiality reductions and by Ring-LWE
+public-key encryption. Single-sample `(1 × 1)` pairs are identified with ciphertexts; the
+`t`-scaling and body shift `scaleShiftWord` acts on encoded `(m × k)` samples:
 
 1. **Sample and ciphertext identifications** (`ctEquivProd`, `pairToCtEquiv`, `matPolyEquiv`):
    the coefficient equivalences between `Ciphertext d q`, polynomial pairs, and rank-one
@@ -227,6 +229,7 @@ theorem shiftWord_encodeSample {d q : ℕ} [NeZero q] (m_q : Negacyclic (ZMod q)
 
 /-- `shiftWord` is computable in polynomial time for input-dependent modulus, shift residues, and
 encoded sample word. -/
+@[fun_prop]
 theorem computableInPolyTime_shiftWord_on {α : Type} {enc : α ↪ List Bool}
     {q : α → ℕ} {mCoeffs : α → List ℕ} {word : α → List Bool}
     (hq : ComputableInPolyTime q enc encNat)
@@ -247,15 +250,15 @@ theorem computableInPolyTime_shiftWord_on {α : Type} {enc : α ↪ List Bool}
   exact h.of_enc_eq fun _ => congrArg (encProd encBits (encList encNat)) rfl
 
 /-- `shiftWord` preserves the encoded uniform rank-1 `(1 × 1)` Module-LWE ensemble. -/
-theorem uniformEnsemble_map_shiftWord (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
-    (m_q : (κ : ℕ) → Negacyclic (ZMod (q κ)) (d κ)) (κ : ℕ) :
+theorem uniformEnsemble_map_shiftWord (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)] (κ : ℕ)
+    (m_q : Negacyclic (ZMod (q κ)) (d κ)) :
     (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ).map
-        (shiftWord (q κ) (coeffResidues (m_q κ))) =
+        (shiftWord (q κ) (coeffResidues m_q)) =
       ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ := by
   rw [ModuleLWE.uniformEnsemble, PMF.map_comp,
-    show (shiftWord (q κ) (coeffResidues (m_q κ)) ∘ ModuleLWE.encodeSample) =
-      (ModuleLWE.encodeSample ∘ shiftSample (m_q κ)) from funext (shiftWord_encodeSample _),
-    ← PMF.map_comp, uniform_map_shiftSample (m_q κ)]
+    show (shiftWord (q κ) (coeffResidues m_q) ∘ ModuleLWE.encodeSample) =
+      (ModuleLWE.encodeSample ∘ shiftSample m_q) from funext (shiftWord_encodeSample _),
+    ← PMF.map_comp, uniform_map_shiftSample m_q]
 
 /-- `shiftWord` is computable in polynomial time in the security parameter and the word. -/
 theorem computableInPolyTime_shiftWord {q : ℕ → ℕ} {mCoeffs : ℕ → List ℕ}
@@ -521,18 +524,9 @@ theorem shiftCt_indistinguishable_uniform_of_moduleLWEWith (d q : ℕ → ℕ) [
           (fun p => encodeCiphertext (shiftCt (m_q κ) (pairToCtEquiv (d κ) (q κ) p))) := fun κ => by
     rw [ModuleLWE.realEnsemble, PMF.map_comp]
     exact congrArg (PMF.map · _) (funext (shiftWord_encodeSample (m_q κ)))
-  have hunif : ∀ κ,
-      (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ).map
-          (shiftWord (q κ) (coeffResidues (m_q κ))) =
-        ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ := fun κ => by
-    rw [ModuleLWE.uniformEnsemble, PMF.map_comp,
-      show (shiftWord (q κ) (coeffResidues (m_q κ)) ∘ ModuleLWE.encodeSample) =
-        (ModuleLWE.encodeSample ∘ shiftSample (m_q κ)) from
-        funext fun p => shiftWord_encodeSample (m_q κ) p,
-      ← PMF.map_comp, uniform_map_shiftSample (m_q κ)]
   have hsw := computableInPolyTime_shiftWord hq hm
   have hmap := hlwe.encoded.map (f := fun κ => shiftWord (q κ) (coeffResidues (m_q κ))) hsw
-  rwa [funext hreal, funext hunif] at hmap
+  rwa [funext hreal, funext fun κ => uniformEnsemble_map_shiftWord d q κ (m_q κ)] at hmap
 
 /-- Asymptotic single-ciphertext, fixed-two-message symmetric indistinguishability for two
 polynomial-time computable modular plaintext families `m₀, m₁` from rank-one
