@@ -56,7 +56,7 @@ centered-binomial laws and bit messages which that scheme fixes; here the notion
 `Encryption.INDCPAOf`, which implies every polynomial-time-admissible `Encryption.INDCPAOn`, the
 rank is one, the plaintext is a polynomial modulo `q` and the noise is scaled by `η`. The secret,
 ephemeral and error samplers of a `Family` are arbitrary caller-supplied `ProbComp` programs,
-matching the arbitrary laws of `DecisionModuleLWEWith`; the mask-error samplers `sampleE0` and
+matching the arbitrary laws of `DecisionModuleLWEWith`; the encryption-error samplers `sampleE0` and
 `sampleE1` may differ, and the two-sample error law `Family.encErrorLaw` is i.i.d. when they agree.
 The mask `a` is sampled by the scheme with `ProbComp.sampleModNat`, so every positive modulus is
 supported. Uniform strict PPT realizability is required only where it is used: the key samplers for
@@ -203,11 +203,11 @@ theorem bgv_decrypt_encryptDet {d t q B_s B_e B_u B_e' : ℕ} [NeZero t]
 /-! ### Residue words -/
 
 private theorem padResidues_eq_coeffResidues {d q : ℕ} (l : List ℕ) :
-    padResidues d q l = coeffResidues (decodePolyResidues d q l) :=
-  List.ext_getElem (by simp [padResidues, coeffResidues]) fun i hi _ => by
-    have hid : i < d := by simpa [padResidues] using hi
-    simp [padResidues, coeffResidues, flattenPolyVec, decodePolyResidues, ZMod.val_natCast,
-      Nat.mod_eq_of_lt hid]
+    padResidues d q l = coeffResidues (decodePolyResidues d q l) := by
+  rw [padResidues_eq_polyResidues]
+  exact List.ext_getElem (by simp [polyResidues, coeffResidues]) fun i hi _ => by
+    have hid : i < d := by simpa [polyResidues] using hi
+    simp [polyResidues, coeffResidues, flattenPolyVec, Fin.modNat, Nat.mod_eq_of_lt hid]
 
 /-- `a * u + c • e` on residue lists, reading `u` and `e` with `decodePolyResidues`. -/
 private def mulAddRes (d q c : ℕ) (a u e : List ℕ) : List ℕ :=
