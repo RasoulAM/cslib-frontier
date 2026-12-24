@@ -10,75 +10,57 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.BFV
 public import CslibFrontier.Crypto.Computational.RLWE.BGV
 public import CslibFrontier.Crypto.Computational.RLWE.PublicKey
-public import CslibFrontier.Crypto.Game.StatisticalIndistinguishability
 public import CslibFrontier.Init
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Foundations.Data.List.OfFnPositions
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
-import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# Word-Level BFV/BGV Public-Key Decryption, Failure Games, and Evaluation-Key IND-CPA
+# Word-Level BFV/BGV Evaluation-Key Generation and Conditional IND-CPA
 
-Extends `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` with full word-level BFV and BGV
-decryption, decryption-failure probability bounds, and uniform strict PPT conditional
-`Encryption.INDCPAOf` security with public evaluation keys (background:
-[LyubashevskyPeikertRegev2010], [FanVercauteren2012], [BrakerskiGentryVaikuntanathan2014]):
+Extends `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` with uniform strict PPT
+evaluation-key generation and conditional `Encryption.INDCPAOf` security steps with public
+evaluation keys (background: [LyubashevskyPeikertRegev2010], [FanVercauteren2012],
+[BrakerskiGentryVaikuntanathan2014]):
 
-1. **Word-level BFV and BGV decryption** (`bfvDecryptWord`, `bgvDecryptWord`, `bfvDecryptWord_eq`,
-   `bgvDecryptWord_eq`, `computableInPolyTime_bfvDecryptWord`,
-   `computableInPolyTime_bgvDecryptWord`): computes phase residues `b - a * s mod q` and applies
-   nearest-integer modulus switching `(2 * t * r + q) / (2 * q) % t` (BFV, matching
-   `ZMod.modulusSwitchResidue`) or centered reduction via `valMinAbsResidue` (BGV) in uniform
-   polynomial time.
-2. **Decryption-failure games** (`exceedsBoundRes`, `pkDecryptErrorGame`,
-   `succProbability_bfvDecryptErrorGame_le`, `succProbability_bgvDecryptErrorGame_le`): bounds the
-   failure probability of fresh public-key encryption and word-level decryption by the sum of the
-   five sampler tail bounds `δ_s + δ_epk + δ_u + δ_e0 + δ_e1` (using `bfv_decrypt_encryptDet` and
-   `bgv_decrypt_encryptDet`, which hold for every mask `a`).
-3. **Generic evaluation-key IND-CPA** (`encryptWithEvalKey`, `isPPTOn_encryptWithEvalKey`,
-   `indCPAOf_withEvalKey_of_keyIndistinguishable`): conditional step deriving unrestricted
-   `Encryption.INDCPAOf` assuming key-generator indistinguishability — whenever the extended public
-   key `(evk, pk)` is computationally indistinguishable from an independent efficiently-samplable
-   ideal evaluation key paired with a uniform public key, delegating the ciphertext hop directly to
+1. **Extended-key encryption** (`encryptWithEvalKey`, `encryptWithEvalKey_encProd`,
+   `isPPTOn_encryptWithEvalKey`): extracts the public key `pk` from a framed `(evk, pk)` word and
+   delegates to `Family.encrypt`, paired internally with a private conditional step deriving
+   `Encryption.INDCPAOf` from key-generator indistinguishability and
    `Family.uniformPK_advantage_negligible`.
-4. **BFV and BGV evaluation-key generation and IND-CPA** (`bfvKeyGenWithRelin`,
+2. **BFV and BGV evaluation-key generation and conditional IND-CPA** (`bfvKeyGenWithRelin`,
    `isPPTOn_bfvKeyGenWithRelin`, `bfv_indCPAOf_withRelin_of_circularSecure`,
    `bgvKeyGenWithEvalKeys`, `isPPTOn_bgvKeyGenWithEvalKeys`,
    `bgv_indCPAOf_withEvalKeys_of_circularSecure`): samples relinearization keys (`s^2 → s`) and,
    for BGV, substitution keys (`τ_k(s) → s`, reusing `galoisAutomorphResidues`; Galois when
-   `Nat.Coprime k d`) alongside the public key, proving conditional `Encryption.INDCPAOf` directly
-   from `RLWE.BFV.CircularSecure` / `RLWE.BGV.CircularSecure` and rank-1 two-sample
-   `DecisionModuleLWEWith`.
+   `Nat.Coprime k d`) alongside the shared conditional public-key draw `Family.samplePKWord`,
+   proving conditional `Encryption.INDCPAOf` steps directly from `RLWE.BFV.CircularSecure` /
+   `RLWE.BGV.CircularSecure` and rank-1 two-sample `DecisionModuleLWEWith`.
 
 ## Scope
 
 This module complements `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` (single-key PKE
-without word-level decryption or evaluation keys),
-`CslibFrontier/Crypto/Computational/RLWE/BFV.lean` (fixed-message secret-key one-time
-`relinEncodedEnsemble`), and `CslibFrontier/Crypto/Computational/RLWE/BGV.lean` (fixed-message
-secret-key `evalKey_fixedMessage_of_circularSecure`). BFV and BGV circular security
-(`Cslib.Crypto.RLWE.BFV.CircularSecure`, `Cslib.Crypto.RLWE.BGV.CircularSecure`) are kept strictly
-separate from rank-1 two-sample `DecisionModuleLWEWith`; no new hardness assumption is introduced.
-Key-generation errors for `rlk` and `autk` share the raw marginal law `F.pkErrorLaw` of the public
-key (scaled by `η = F.η κ` in BGV), matching the existing `CircularSecure` definitions. CKKS
-approximate decryption, multi-level key chains, and `IND-CPA^D` security are outside scope.
+without evaluation keys), `CslibFrontier/Crypto/Computational/RLWE/BFV.lean` (fixed-message
+secret-key one-time `relinEncodedEnsemble`), and `CslibFrontier/Crypto/Computational/RLWE/BGV.lean`
+(fixed-message secret-key `evalKey_fixedMessage_of_circularSecure`). Word-level decryptors and
+fresh-encryption decryption-failure bounds are outside this module and connect via the public
+marginal equations `bfvKeyGenWithRelin_map_pk_sk` and `bgvKeyGenWithEvalKeys_map_pk_sk`. BFV and
+BGV circular security (`Cslib.Crypto.RLWE.BFV.CircularSecure`,
+`Cslib.Crypto.RLWE.BGV.CircularSecure`) are kept strictly separate from rank-1 two-sample
+`DecisionModuleLWEWith`; no new hardness assumption is introduced. Key-generation errors for `rlk`
+and `autk` share the raw marginal law `F.pkErrorLaw` of the public key (scaled by `η = F.η κ` in
+BGV), matching the existing `CircularSecure` definitions. Multi-level key chains and `IND-CPA^D`
+security are outside scope.
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.PublicKey.bfvDecryptWord` (interface lemma `bfvDecryptWord_eq`),
-  `Cslib.Crypto.RLWE.PublicKey.bgvDecryptWord` (interface lemma `bgvDecryptWord_eq`): computable
-  word-level BFV and BGV decryption algorithms.
-* `Cslib.Crypto.RLWE.PublicKey.exceedsBoundRes`, `Cslib.Crypto.RLWE.PublicKey.pkDecryptErrorGame`:
-  centered-magnitude tail-event predicate and public-key decryption-failure game.
 * `Cslib.Crypto.RLWE.PublicKey.encryptWithEvalKey` (interface lemma `encryptWithEvalKey_encProd`):
   encryption under a framed `(evk, pk)` word.
 * `Cslib.Crypto.RLWE.PublicKey.bfvKeyGenWithRelin` (interface lemmas `eval_bfvKeyGenWithRelin`,
@@ -88,16 +70,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_bfvDecryptWord`,
-  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_bgvDecryptWord`: uniform polynomial-time
-  realizability of `bfvDecryptWord` and `bgvDecryptWord`.
-* `Cslib.Crypto.RLWE.PublicKey.succProbability_bfvDecryptErrorGame_le`,
-  `Cslib.Crypto.RLWE.PublicKey.succProbability_bgvDecryptErrorGame_le`: five-term union bounds on
-  BFV and BGV public-key decryption failure probability.
-* `Cslib.Crypto.RLWE.PublicKey.isPPTOn_encryptWithEvalKey`,
-  `Cslib.Crypto.RLWE.PublicKey.indCPAOf_withEvalKey_of_keyIndistinguishable`: efficiency and
-  conditional `IND-CPA` step with an auxiliary public evaluation key assuming key-generator
-  indistinguishability.
+* `Cslib.Crypto.RLWE.PublicKey.isPPTOn_encryptWithEvalKey`: uniform strict PPT realizability of
+  `encryptWithEvalKey`.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_bfvKeyGenWithRelin`,
   `Cslib.Crypto.RLWE.PublicKey.bfv_indCPAOf_withRelin_of_circularSecure`: PPT realizability and
   conditional `IND-CPA` step for BFV with a public relinearization key.
@@ -123,289 +97,9 @@ public section
 namespace Cslib.Crypto.RLWE.PublicKey
 
 open Cslib Cslib.Crypto Cslib.Negacyclic Probability Turing.MultiTapeTM
-open scoped NNReal ENNReal
+open scoped NNReal
 
-/-! ### 1. Word-Level BFV and BGV Decryption -/
-
-private theorem decodePolyResidues_coeffResidues {d q : ℕ} [NeZero q] (p : Negacyclic (ZMod q) d) :
-    decodePolyResidues d q (coeffResidues p) = p := by
-  rw [coeffResidues_eq_polyResidues, decodePolyResidues_polyResidues]
-
-private theorem phaseResidues_eq {d q : ℕ} [NeZero q] (sk : List ℕ) (ct : Ciphertext d q) :
-    let s := padResidues d q ((Decoder.list Decoder.nat).decode (encList encNat sk))
-    let c := decodeRLWEBatchResidues 1 d (encodeCiphertext ct)
-    subResidues q (padResidues d q (c.2.headD []))
-      (negacyclicMulResidues d q (padResidues d q (c.1.headD [])) s) =
-      polyResidues (ct.phase (decodePolyResidues d q sk)).coeffs := by
-  simp only [Decoder.decode_enc, decode_encodeCiphertext, List.headD_cons,
-    padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
-  change subResidues q (polyResidues ct.body.coeffs)
-    (negacyclicMulResidues d q (List.ofFn fun i => (ct.mask.coeffs i).val)
-      (List.ofFn fun i => ((decodePolyResidues d q sk).coeffs i).val)) = _
-  rw [negacyclicMulResidues_ofFn (NeZero.pos q)]
-  change subResidues q (polyResidues ct.body.coeffs) (polyResidues _) = _
-  rw [subResidues_polyResidues]
-  rfl
-
-/-- Word-level BFV decryption: computes phase residues `b - a * s mod q` and applies
-integer-only nearest-integer modulus switching `(2 * t * r + q) / (2 * q) % t`. -/
-@[expose] def bfvDecryptWord (d t q : ℕ) (sk ct : List Bool) : List Bool :=
-  let s := padResidues d q ((Decoder.list Decoder.nat).decode sk)
-  let c := decodeRLWEBatchResidues 1 d ct
-  let ph := subResidues q (padResidues d q (c.2.headD []))
-    (negacyclicMulResidues d q (padResidues d q (c.1.headD [])) s)
-  encList encNat (ph.map fun r => (2 * t * r + q) / (2 * q) % t)
-
-/-- Word-level BGV decryption: computes phase residues `b - a * s mod q`, takes centered lifts via
-`valMinAbsResidue`, and reduces modulo `t`. -/
-@[expose] def bgvDecryptWord (d t q : ℕ) (sk ct : List Bool) : List Bool :=
-  let s := padResidues d q ((Decoder.list Decoder.nat).decode sk)
-  let c := decodeRLWEBatchResidues 1 d ct
-  let ph := subResidues q (padResidues d q (c.2.headD []))
-    (negacyclicMulResidues d q (padResidues d q (c.1.headD [])) s)
-  encList encNat (ph.map fun r => (valMinAbsResidue q r % (t : ℤ)).toNat)
-
-/-- `bfvDecryptWord` agrees with `BFV.decrypt` on encoded secret residues and ciphertexts. -/
-theorem bfvDecryptWord_eq {d t q : ℕ} [NeZero q] [NeZero t] (sk : List ℕ) (ct : Ciphertext d q) :
-    bfvDecryptWord d t q (encList encNat sk) (encodeCiphertext ct) =
-      encList encNat (coeffResidues (BFV.decrypt t (decodePolyResidues d q sk) ct)) := by
-  unfold bfvDecryptWord
-  dsimp only
-  rw [phaseResidues_eq sk ct, coeffResidues_eq_polyResidues]
-  congr 1
-  simp only [polyResidues, List.map_ofFn, Function.comp_def, BFV.decrypt, coeffs_ofCoeffs]
-  refine congrArg List.ofFn (funext fun i => ?_)
-  have hnat (r : ℕ) : (2 * t * r + q) / (2 * q) % t = ZMod.modulusSwitchResidue q t (r : ℤ) := by
-    unfold ZMod.modulusSwitchResidue
-    have hnum : (2 * (t : ℤ) * (r : ℤ) + (q : ℤ)) / (2 * (q : ℤ)) % (t : ℤ) =
-        (((2 * t * r + q) / (2 * q) % t : ℕ) : ℤ) := by
-      push_cast
-      rfl
-    rw [hnum, Int.toNat_natCast]
-  rw [hnat, ZMod.modulusSwitchResidue_eq_val (NeZero.pos q) (NeZero.pos t), Int.cast_natCast,
-    ZMod.natCast_zmod_val]
-
-/-- `bgvDecryptWord` agrees with `BGV.decrypt` on encoded secret residues and ciphertexts. -/
-theorem bgvDecryptWord_eq {d t q : ℕ} [NeZero q] [NeZero t] (sk : List ℕ) (ct : Ciphertext d q) :
-    bgvDecryptWord d t q (encList encNat sk) (encodeCiphertext ct) =
-      encList encNat (coeffResidues (BGV.decrypt t (decodePolyResidues d q sk) ct)) := by
-  unfold bgvDecryptWord
-  dsimp only
-  rw [phaseResidues_eq sk ct, coeffResidues_eq_polyResidues]
-  congr 1
-  simp only [polyResidues, List.map_ofFn, Function.comp_def, BGV.decrypt, coeffs_mapPoly,
-    Int.coe_castRingHom, coeffs_centerLiftPoly]
-  refine congrArg List.ofFn (funext fun i => ?_)
-  rw [valMinAbsResidue_val]
-  exact (congrArg Int.toNat (ZMod.val_intCast _)).symm
-
-/-- `bfvDecryptWord` is computable in uniform polynomial time in `(1^κ, sk, ct)` for unary `d` and
-binary `t, q`. -/
-theorem computableInPolyTime_bfvDecryptWord {d t q : ℕ → ℕ}
-    (hd : ComputableInPolyTime d encUnary encUnary)
-    (ht : ComputableInPolyTime t encUnary encNat)
-    (hq : ComputableInPolyTime q encUnary encNat) :
-    ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      bfvDecryptWord (d p.1) (t p.1) (q p.1) p.2.1 p.2.2) (encKeyedInput encBits) encBits := by
-  realize_ppt [bfvDecryptWord]
-
-/-- `bgvDecryptWord` is computable in uniform polynomial time in `(1^κ, sk, ct)` for unary `d` and
-binary `t, q`. -/
-theorem computableInPolyTime_bgvDecryptWord {d t q : ℕ → ℕ}
-    (hd : ComputableInPolyTime d encUnary encUnary)
-    (ht : ComputableInPolyTime t encUnary encNat)
-    (hq : ComputableInPolyTime q encUnary encNat) :
-    ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      bgvDecryptWord (d p.1) (t p.1) (q p.1) p.2.1 p.2.2) (encKeyedInput encBits) encBits := by
-  realize_ppt [bgvDecryptWord]
-
-/-! ### 2. Decryption-Failure Games -/
-
-/-- Returns `true` when any of the first `d` entries of `l` (defaulting to `0`) has centered
-magnitude modulo `q` strictly greater than `B`. -/
-@[expose] def exceedsBoundRes (d q B : ℕ) (l : List ℕ) : Bool :=
-  (List.range d).any fun i => decide ((B : ℤ) < |valMinAbsResidue q (l.getD i 0)|)
-
-private theorem abs_centerLift_le_of_exceedsBoundRes_false {d q B : ℕ} {l : List ℕ}
-    (h : exceedsBoundRes d q B l = false) (i : Fin d) :
-    |(centerLiftPoly (decodePolyResidues d q l)).coeffs i| ≤ (B : ℤ) := by
-  simp only [exceedsBoundRes, List.any_eq_false, List.mem_range, decide_eq_true_eq, not_lt] at h
-  have hi := h i.val i.isLt
-  rw [valMinAbsResidue_eq, Int.cast_natCast] at hi
-  rwa [coeffs_centerLiftPoly, decodePolyResidues, coeffs_ofCoeffs]
-
-/-- Decryption-failure game: samples `(pk, sk) ← F.keyGen κ` and `ct ← F.encrypt κ pk (msg κ)`,
-returning `true` when `dec κ sk ct ≠ expected κ`. -/
-@[expose] noncomputable def pkDecryptErrorGame (F : Family)
-    (dec : ℕ → List Bool → List Bool → List Bool) (msg expected : ℕ → List Bool) (κ : ℕ) :
-    Game :=
-  ProbComp.eval do
-    let (pk, sk) ← F.keyGen κ
-    let ct ← F.encrypt κ pk (msg κ)
-    return decide (dec κ sk ct ≠ expected κ)
-
-private theorem succProbability_pkDecryptErrorGame_le_of_det (F : Family)
-    (dec : ℕ → List Bool → List Bool → List Bool) (msg expected : ℕ → List Bool)
-    (κ B_s B_epk B_u B_e0 B_e1 : ℕ) (δ_s δ_epk δ_u δ_e0 δ_e1 : ℝ≥0)
-    (hδs : Game.succProbability
-      ((ProbComp.eval (F.sampleS κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_s)) ≤ δ_s)
-    (hδepk : Game.succProbability
-      ((ProbComp.eval (F.sampleEPk κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_epk)) ≤ δ_epk)
-    (hδu : Game.succProbability
-      ((ProbComp.eval (F.sampleU κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_u)) ≤ δ_u)
-    (hδe0 : Game.succProbability
-      ((ProbComp.eval (F.sampleE0 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e0)) ≤ δ_e0)
-    (hδe1 : Game.succProbability
-      ((ProbComp.eval (F.sampleE1 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e1)) ≤ δ_e1)
-    (hdet : ∀ aL s e u e₀ e₁ : List ℕ,
-      exceedsBoundRes (F.d κ) (F.q κ) B_s s = false →
-      exceedsBoundRes (F.d κ) (F.q κ) B_epk e = false →
-      exceedsBoundRes (F.d κ) (F.q κ) B_u u = false →
-      exceedsBoundRes (F.d κ) (F.q κ) B_e0 e₀ = false →
-      exceedsBoundRes (F.d κ) (F.q κ) B_e1 e₁ = false →
-      dec κ (encList encNat s) (encodeCiphertext (encryptDet (F.η κ)
-        (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) s)
-          (decodePolyResidues (F.d κ) (F.q κ) aL) (decodePolyResidues (F.d κ) (F.q κ) e))
-        (decodePolyResidues (F.d κ) (F.q κ) u) (decodePolyResidues (F.d κ) (F.q κ) e₀)
-        (decodePolyResidues (F.d κ) (F.q κ) e₁)
-        (decodePolyResidues (F.d κ) (F.q κ) ((Decoder.list Decoder.nat).decode (msg κ))))) =
-        expected κ) :
-    Game.succProbability (pkDecryptErrorGame F dec msg expected κ) ≤
-      δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  rw [Game.succProbability, ← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
-    ← PMF.toOuterMeasure_apply_singleton]
-  simp only [pkDecryptErrorGame, pmf_norm, F.eval_keyGen, F.eval_encrypt]
-  have hs := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδs
-  have he := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδepk
-  have hu := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδu
-  have he0 := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδe0
-  have he1 := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδe1
-  refine (PMF.toOuterMeasure_bind_le_add _ _ ∅ {true}
-    ((δ_s : ℝ≥0∞) + ((δ_epk : ℝ≥0∞) + ((δ_u : ℝ≥0∞) + ((δ_e0 : ℝ≥0∞) + (δ_e1 : ℝ≥0∞)))))
-    fun aL _ _ => ?_).trans (by simp [add_assoc])
-  refine (PMF.toOuterMeasure_bind_le_add _ _ {s | exceedsBoundRes (F.d κ) (F.q κ) B_s s = true}
-    {true} ((δ_epk : ℝ≥0∞) + ((δ_u : ℝ≥0∞) + ((δ_e0 : ℝ≥0∞) + (δ_e1 : ℝ≥0∞))))
-    fun s _ hsn => ?_).trans (add_le_add hs le_rfl)
-  refine (PMF.toOuterMeasure_bind_le_add _ _ {e | exceedsBoundRes (F.d κ) (F.q κ) B_epk e = true}
-    {true} ((δ_u : ℝ≥0∞) + ((δ_e0 : ℝ≥0∞) + (δ_e1 : ℝ≥0∞)))
-    fun e _ hen => ?_).trans (add_le_add he le_rfl)
-  refine (PMF.toOuterMeasure_bind_le_add _ _ {u | exceedsBoundRes (F.d κ) (F.q κ) B_u u = true}
-    {true} ((δ_e0 : ℝ≥0∞) + (δ_e1 : ℝ≥0∞))
-    fun u _ hun => ?_).trans (add_le_add hu le_rfl)
-  refine (PMF.toOuterMeasure_bind_le_add _ _ {e₀ | exceedsBoundRes (F.d κ) (F.q κ) B_e0 e₀ = true}
-    {true} (δ_e1 : ℝ≥0∞) fun e₀ _ he0n => ?_).trans (add_le_add he0 le_rfl)
-  refine (PMF.toOuterMeasure_bind_le_add _ _ {e₁ | exceedsBoundRes (F.d κ) (F.q κ) B_e1 e₁ = true}
-    {true} 0 fun e₁ _ he1n => ?_).trans (by simpa using he1)
-  have hok := hdet aL s e u e₀ e₁ (Bool.eq_false_iff.mpr hsn) (Bool.eq_false_iff.mpr hen)
-    (Bool.eq_false_iff.mpr hun) (Bool.eq_false_iff.mpr he0n) (Bool.eq_false_iff.mpr he1n)
-  simp [hok]
-
-private theorem succProbability_decryptWord_le (F : Family) (t : ℕ → ℕ)
-    (dec : ℕ → List Bool → List Bool → List Bool)
-    (decPoly : ∀ κ, Negacyclic (ZMod (F.q κ)) (F.d κ) → Ciphertext (F.d κ) (F.q κ) →
-      Negacyclic (ZMod (t κ)) (F.d κ))
-    (msgPoly : ∀ κ, Negacyclic (ZMod (F.q κ)) (F.d κ))
-    (m : ∀ κ, Negacyclic (ZMod (t κ)) (F.d κ)) (κ B_s B_epk B_u B_e' ηVal : ℕ)
-    (hη : F.η κ = ηVal)
-    (hdec : ∀ sk ct, dec κ (encList encNat sk) (encodeCiphertext ct) =
-      encList encNat (coeffResidues (decPoly κ (decodePolyResidues (F.d κ) (F.q κ) sk) ct)))
-    (hcor : ∀ s e u e₀ e₁ : Negacyclic ℤ (F.d κ), ∀ a : Negacyclic (ZMod (F.q κ)) (F.d κ),
-      (∀ i, |s.coeffs i| ≤ (B_s : ℤ)) → (∀ i, |e.coeffs i| ≤ (B_epk : ℤ)) →
-      (∀ i, |u.coeffs i| ≤ (B_u : ℤ)) → (∀ i, |e₀.coeffs i| ≤ (B_e' : ℤ)) →
-      (∀ i, |e₁.coeffs i| ≤ (B_e' : ℤ)) →
-      decPoly κ (castPoly s) (encryptDet ηVal (keyGenDet ηVal (castPoly s) a (castPoly e))
-        (castPoly u) (castPoly e₀) (castPoly e₁) (msgPoly κ)) = m κ)
-    (δ_s δ_epk δ_u δ_e0 δ_e1 : ℝ≥0)
-    (hδs : Game.succProbability
-      ((ProbComp.eval (F.sampleS κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_s)) ≤ δ_s)
-    (hδepk : Game.succProbability
-      ((ProbComp.eval (F.sampleEPk κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_epk)) ≤ δ_epk)
-    (hδu : Game.succProbability
-      ((ProbComp.eval (F.sampleU κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_u)) ≤ δ_u)
-    (hδe0 : Game.succProbability
-      ((ProbComp.eval (F.sampleE0 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e')) ≤ δ_e0)
-    (hδe1 : Game.succProbability
-      ((ProbComp.eval (F.sampleE1 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e')) ≤ δ_e1) :
-    Game.succProbability (pkDecryptErrorGame F dec
-      (fun j => encList encNat (coeffResidues (msgPoly j)))
-      (fun j => encList encNat (coeffResidues (m j))) κ) ≤ δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  refine succProbability_pkDecryptErrorGame_le_of_det F _ _ _ κ B_s B_epk B_u B_e' B_e'
-    δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1 fun aL s e u e₀ e₁ hs he hu he0 he1 => ?_
-  rw [hdec, hη, Decoder.decode_enc, decodePolyResidues_coeffResidues]
-  congr 2
-  simpa only [castPoly_centerLiftPoly] using hcor
-    (centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) s))
-    (centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e))
-    (centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) u))
-    (centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e₀))
-    (centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e₁))
-    (decodePolyResidues (F.d κ) (F.q κ) aL)
-    (abs_centerLift_le_of_exceedsBoundRes_false hs)
-    (abs_centerLift_le_of_exceedsBoundRes_false he)
-    (abs_centerLift_le_of_exceedsBoundRes_false hu)
-    (abs_centerLift_le_of_exceedsBoundRes_false he0)
-    (abs_centerLift_le_of_exceedsBoundRes_false he1)
-
-/-- **BFV public-key decryption-failure bound** (`F.η κ = 1`): under the BFV noise budget
-`2 * (t * pkNoiseBound + (q % t) * (t - 1)) < q`, the failure probability of `bfvDecryptWord` is
-at most the sum of the five sampler tail probabilities. -/
-theorem succProbability_bfvDecryptErrorGame_le (F : Family) (t : ℕ → ℕ) [∀ κ, NeZero (t κ)]
-    (m : ∀ κ, Negacyclic (ZMod (t κ)) (F.d κ)) (κ B_s B_epk B_u B_e' : ℕ)
-    (hη : F.η κ = 1)
-    (hq : 2 * (t κ * pkNoiseBound (F.d κ) B_s B_epk B_u B_e' + (F.q κ % t κ) * (t κ - 1)) < F.q κ)
-    (δ_s δ_epk δ_u δ_e0 δ_e1 : ℝ≥0)
-    (hδs : Game.succProbability
-      ((ProbComp.eval (F.sampleS κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_s)) ≤ δ_s)
-    (hδepk : Game.succProbability
-      ((ProbComp.eval (F.sampleEPk κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_epk)) ≤ δ_epk)
-    (hδu : Game.succProbability
-      ((ProbComp.eval (F.sampleU κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_u)) ≤ δ_u)
-    (hδe0 : Game.succProbability
-      ((ProbComp.eval (F.sampleE0 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e')) ≤ δ_e0)
-    (hδe1 : Game.succProbability
-      ((ProbComp.eval (F.sampleE1 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e')) ≤ δ_e1) :
-    Game.succProbability (pkDecryptErrorGame F (fun j => bfvDecryptWord (F.d j) (t j) (F.q j))
-      (fun j => encList encNat (coeffResidues (castPoly (q := F.q j)
-        ((BFV.delta (F.q j) (t j) : ℤ) • BFV.plainLift (m j)))))
-      (fun j => encList encNat (coeffResidues (m j))) κ) ≤ δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  exact succProbability_decryptWord_le F t (fun j => bfvDecryptWord (F.d j) (t j) (F.q j))
-    (fun j => BFV.decrypt (t j))
-    (fun j => castPoly (q := F.q j) ((BFV.delta (F.q j) (t j) : ℤ) • BFV.plainLift (m j)))
-    m κ B_s B_epk B_u B_e' 1 hη bfvDecryptWord_eq
-    (fun s e u e₀ e₁ a hs he hu he0 he1 =>
-      bfv_decrypt_encryptDet s e u e₀ e₁ a (m κ) hs he hu he0 he1 hq)
-    δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
-
-/-- **BGV public-key decryption-failure bound** (`F.η κ = t κ`): under the BGV noise budget
-`2 * (t / 2 + t * pkNoiseBound) < q`, the failure probability of `bgvDecryptWord` is at most the
-sum of the five sampler tail probabilities. -/
-theorem succProbability_bgvDecryptErrorGame_le (F : Family) (t : ℕ → ℕ) [∀ κ, NeZero (t κ)]
-    (m : ∀ κ, Negacyclic (ZMod (t κ)) (F.d κ)) (κ B_s B_epk B_u B_e' : ℕ)
-    (hη : F.η κ = t κ)
-    (hq : 2 * (t κ / 2 + t κ * pkNoiseBound (F.d κ) B_s B_epk B_u B_e') < F.q κ)
-    (δ_s δ_epk δ_u δ_e0 δ_e1 : ℝ≥0)
-    (hδs : Game.succProbability
-      ((ProbComp.eval (F.sampleS κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_s)) ≤ δ_s)
-    (hδepk : Game.succProbability
-      ((ProbComp.eval (F.sampleEPk κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_epk)) ≤ δ_epk)
-    (hδu : Game.succProbability
-      ((ProbComp.eval (F.sampleU κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_u)) ≤ δ_u)
-    (hδe0 : Game.succProbability
-      ((ProbComp.eval (F.sampleE0 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e')) ≤ δ_e0)
-    (hδe1 : Game.succProbability
-      ((ProbComp.eval (F.sampleE1 κ)).map (exceedsBoundRes (F.d κ) (F.q κ) B_e')) ≤ δ_e1) :
-    Game.succProbability (pkDecryptErrorGame F (fun j => bgvDecryptWord (F.d j) (t j) (F.q j))
-      (fun j => encList encNat (coeffResidues (castPoly (q := F.q j) (centerLiftPoly (m j)))))
-      (fun j => encList encNat (coeffResidues (m j))) κ) ≤ δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  exact succProbability_decryptWord_le F t (fun j => bgvDecryptWord (F.d j) (t j) (F.q j))
-    (fun j => BGV.decrypt (t j))
-    (fun j => castPoly (q := F.q j) (centerLiftPoly (m j)))
-    m κ B_s B_epk B_u B_e' (t κ) hη bgvDecryptWord_eq
-    (fun s e u e₀ e₁ a hs he hu he0 he1 =>
-      bgv_decrypt_encryptDet s e u e₀ e₁ a (m κ) hs he hu he0 he1 hq)
-    δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
-
-/-! ### 3. Generic `IND-CPA` with Auxiliary Public Evaluation Key -/
+/-! ### 1. Generic `IND-CPA` with Auxiliary Public Evaluation Key -/
 
 /-- Encrypt `msg` under a framed extended public key `epk = encProd encBits encBits (evk, pk)` by
 extracting `pk` and running `F.encrypt`. -/
@@ -440,7 +134,7 @@ indistinguishable from an independent ideal evaluation key paired with a uniform
 key, and the ideal evaluation key is statistically indistinguishable from a uniform strict PPT
 sampler `sampleIdealEvk`, then `(extKeyGen, encryptWithEvalKey F)` satisfies `Encryption.INDCPAOf`
 under rank-1 two-sample `DecisionModuleLWEWith`. -/
-theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
+private theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
     (extKeyGen : ℕ → ProbComp (List Bool × List Bool))
     (idealEvk : ℕ → PMF (List Bool)) (sampleIdealEvk : ℕ → ProbComp (List Bool))
     (hsample_ppt : IsPPTOn encUnary encBits sampleIdealEvk)
@@ -510,7 +204,7 @@ theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
     exact Encryption.advantage_publicKeyGame_le _ _ _ _ κ
   negligible using hle
 
-/-! ### 4. Shared Key-Switching Key Samplers and BFV/BGV `IND-CPA` -/
+/-! ### 2. Shared Key-Switching Key Samplers and BFV/BGV `IND-CPA` -/
 
 private def formatUniformKSK (d q ℓ : ℕ) (raw : List ℕ) : List Bool :=
   encList encBits ((List.range ℓ).map fun j =>
@@ -533,13 +227,6 @@ private noncomputable def sampleKSK (κ d q η b ℓ : ℕ) (sampleE : ProbComp 
   let rawA ← OracleComp.replicate (ℓ * d) (ProbComp.sampleModNat (κ + ℓ * d + q.size) q)
   let eList ← OracleComp.replicate ℓ sampleE
   return formatKSK d q η b ℓ sRes payloadRes rawA eList
-
-private theorem slice_ofFn_eq {n d : ℕ} {α : Type*} (f : Fin n → α) (offset : ℕ)
-    (hoff : offset + d ≤ n) :
-    ((List.ofFn f).drop offset).take d =
-      List.ofFn fun i : Fin d => f ⟨offset + i.val, by omega⟩ := by
-  refine List.ext_getElem (by simp; omega) fun i hi _ => ?_
-  simp
 
 private def flatToPolysEquiv (ℓ d q : ℕ) :
     (Fin (ℓ * d) → ZMod q) ≃ (Fin ℓ → Negacyclic (ZMod q) d) :=
@@ -570,8 +257,8 @@ private theorem closeTo_sampleUniformKSK (κ d q ℓ : ℕ) [NeZero q] :
     refine List.ext_getElem (by simp) fun j hj _ => ?_
     have hjℓ : j < ℓ := by simpa using hj
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn]
-    rw [slice_ofFn_eq _ (2 * j * d) (by nlinarith [Nat.succ_le_of_lt hjℓ]),
-      slice_ofFn_eq _ ((2 * j + 1) * d) (by nlinarith [Nat.succ_le_of_lt hjℓ]), ← ctWord_eq]
+    rw [Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ]),
+      Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ]), ← ctWord_eq]
     congr 1
     · refine congrArg List.ofFn (funext fun i => congrArg ZMod.val (congrArg _ (Fin.ext ?_)))
       simp [Nat.add_comm, Nat.mul_comm]
@@ -606,31 +293,22 @@ private theorem formatKSK_eq_encodeKSK {d q : ℕ} [NeZero q] (η b ℓ : ℕ) (
         ⟨a, a * decodePolyResidues d q s + (2 ^ (j.val * b) : ZMod q) •
           decodePolyResidues d q payload +
           (eList.map fun x => (η : ZMod q) • decodePolyResidues d q x).getD j.val 0⟩⟩ := by
-  unfold formatKSK encodeKSK
-  congr 1
-  refine List.ext_getElem (by simp) fun j hj _ => ?_
-  have hjℓ : j < ℓ := by simpa using hj
-  have hsl : padResidues d q (((List.ofFn fun i => (v i).val).drop (j * d)).take d) =
-      polyResidues (flatToPolysEquiv ℓ d q v ⟨j, hjℓ⟩).coeffs := by
-    rw [slice_ofFn_eq _ (j * d) (by nlinarith), padResidues_eq_polyResidues]
-    refine congrArg List.ofFn (funext fun i => ?_)
-    simp only [decodePolyResidues, coeffs_ofCoeffs, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
-      i.isLt, ↓reduceDIte, Option.getD_some, ZMod.natCast_zmod_val, flatToPolysEquiv,
-      Equiv.trans_apply, Equiv.arrowCongr_apply, Equiv.curry_apply]
-    exact congrArg ZMod.val (congrArg v (Fin.ext (by simp [finProdFinEquiv, Nat.add_comm,
-      Nat.mul_comm])))
-  have he : (η : ZMod q) • decodePolyResidues d q (eList.getD j []) =
-      (eList.map fun x => (η : ZMod q) • decodePolyResidues d q x).getD j 0 := by
-    cases h : eList[j]? <;> simp [List.getD_eq_getElem?_getD, h,
-      show decodePolyResidues d q [] = 0 by ext; simp [decodePolyResidues]]
-  simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn]
-  rw [hsl]
-  simp only [mulAddRes_eq, padResidues_eq_polyResidues, scaleResidues_polyResidues,
-    powMod_of_ne_zero (NeZero.ne q), ZMod.natCast_mod, addResidues_polyResidues, ← ctWord_eq, he]
-  refine congrArg (ctWord d q _) (congrArg polyResidues (funext fun i => ?_))
-  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, coeffs_add, coeffs_smul, Nat.cast_pow,
-    Nat.cast_ofNat]
-  ring
+  rw [formatKSK_eq_encodeKSK_list]
+  refine congrArg encodeKSK (congrArg KeySwitchKey.mk (funext fun j => ?_))
+  have hsl : decodePolyResidues d q
+      (((List.ofFn fun i => (v i).val).drop (j.val * d)).take d) =
+      flatToPolysEquiv ℓ d q v j := by
+    rw [Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [j.isLt])]
+    ext i
+    simp only [decodePolyResidues, coeffs_ofCoeffs, List.getD_eq_getElem?_getD,
+      List.getElem?_ofFn, i.isLt, ↓reduceDIte, Option.getD_some, ZMod.natCast_zmod_val,
+      flatToPolysEquiv, Equiv.trans_apply, Equiv.arrowCongr_apply, Equiv.curry_apply]
+    exact congrArg v (Fin.ext (by simp [finProdFinEquiv, Nat.add_comm, Nat.mul_comm]))
+  have he : (η : ZMod q) • decodePolyResidues d q (eList.getD j.val []) =
+      (eList.map fun x => (η : ZMod q) • decodePolyResidues d q x).getD j.val 0 := by
+    cases h : eList[j.val]? <;> simp [List.getD_eq_getElem?_getD, h, decodePolyResidues_nil]
+  dsimp only
+  rw [hsl, he]
 
 private theorem closeTo_sampleKSK (κ d q η b ℓ : ℕ) [NeZero q] (sampleE : ProbComp (List ℕ))
     (s payload : List ℕ) :
@@ -703,12 +381,8 @@ noncomputable def bfvKeyGenWithRelin (F : Family) (b ℓ : ℕ → ℕ) (κ : �
   let sPad := padResidues (F.d κ) (F.q κ) s
   let sSq := negacyclicMulResidues (F.d κ) (F.q κ) sPad sPad
   let rlk ← sampleKSK κ (F.d κ) (F.q κ) 1 (b κ) (ℓ κ) (F.sampleEPk κ) s sSq
-  let aL ← OracleComp.replicate (F.d κ)
-    (ProbComp.sampleModNat (κ + F.d κ + (F.q κ).size) (F.q κ))
-  let e ← F.sampleEPk κ
-  let a := padResidues (F.d κ) (F.q κ) aL
-  return (encProd encBits encBits (rlk, ctWord (F.d κ) (F.q κ) a
-    (mulAddRes (F.d κ) (F.q κ) 1 a s e)), encList encNat s)
+  let pk ← Family.samplePKWord { F with η := fun _ => 1 } κ s
+  return (encProd encBits encBits (rlk, pk), encList encNat s)
 
 private theorem computableInPolyTime_formatKSK {α : Type} {enc : α ↪ List Bool}
     {d q η b ℓ : α → ℕ} {s payload rawA : α → List ℕ} {eList : α → List (List ℕ)}
@@ -747,32 +421,6 @@ private theorem isPPTOn_sampleKSK {F : Family} {b ℓ : ℕ → ℕ}
   have hfk := @computableInPolyTime_formatKSK
   realize_ppt [sampleKSK]
 
-private theorem closeTo_samplePKWord (κ d q η : ℕ) [NeZero q] (sampleE : ProbComp (List ℕ))
-    (s : List ℕ) :
-    CloseTo
-      (ProbComp.eval do
-        let aL ← OracleComp.replicate d (ProbComp.sampleModNat (κ + d + q.size) q)
-        let e ← sampleE
-        let a := padResidues d q aL
-        return ctWord d q a (mulAddRes d q η a s e))
-      ((PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
-        (ProbComp.eval sampleE).map fun e =>
-          encodeCiphertext
-            ⟨a, a * decodePolyResidues d q s + (η : ZMod q) • decodePolyResidues d q e⟩)
-      (1 / 2 ^ κ) := by
-  convert (ProbComp.closeTo_replicate_sampleModNat_add_size d κ q).symm.bind_left
-    (fun aL => (ProbComp.eval sampleE).map fun e =>
-      ctWord d q (padResidues d q aL) (mulAddRes d q η (padResidues d q aL) s e)) using 1
-  · simp [pmf_norm, PMF.map]
-  · simp only [PMF.bind_map, Function.comp_def, padResidues_eq_polyResidues, mulAddRes_eq]
-    symm
-    relabel_uniform Negacyclic.coeffsEquiv.symm
-    refine congrArg _ (funext fun e => congrArg PMF.pure ?_)
-    rw [ctWord_eq (ct := ⟨_, _⟩), show ∀ v : Fin d → ZMod q, decodePolyResidues d q
-      (List.ofFn fun j => (v j).val) = Negacyclic.coeffsEquiv.symm v from fun v => by
-        ext i
-        simp [decodePolyResidues]]
-
 /-- Joint `(epk, sk)` semantics of `bfvKeyGenWithRelin`: samples `s`, an unscaled relinearization
 key `rlk` for `s * s` under `s` (encoded via `encodeKSK`), and a fresh `η = 1` public key
 `encodeCiphertext (keyGenDet 1 sP aP eP)`, returning the framed pair `(rlk, pk)` together with
@@ -797,12 +445,11 @@ theorem eval_bfvKeyGenWithRelin (F : Family) (b ℓ : ℕ → ℕ) (κ : ℕ) :
         (decodePolyResidues d q e))
       return (encProd encBits encBits (rlk, pk), encList encNat s) := by
   unfold bfvKeyGenWithRelin sampleKSK
-  simp only [pmf_norm]
+  simp only [pmf_norm, Family.eval_samplePKWord]
   refine congrArg _ (funext fun s => congrArg _ (funext fun rawA =>
     congrArg _ (funext fun eRlk => congrArg _ (funext fun aL => congrArg _ (funext fun e => ?_)))))
   rw [formatKSK_eq_encodeKSK_list, negacyclicMulResidues_sq]
-  simp only [Nat.cast_one, one_smul, padResidues_eq_polyResidues, mulAddRes_eq, ← ctWord_eq,
-    keyGenDet, sq]
+  simp only [Nat.cast_one, one_smul, sq]
 
 /-- Extracting `(pk, sk)` from `bfvKeyGenWithRelin` yields the exact joint law of `F.keyGen κ`
 whenever `F.η κ = 1`. -/
@@ -812,8 +459,7 @@ theorem bfvKeyGenWithRelin_map_pk_sk (F : Family) (b ℓ : ℕ → ℕ) (κ : �
       ProbComp.eval (F.keyGen κ) := by
   unfold bfvKeyGenWithRelin
   rw [F.eval_keyGen κ, hη1]
-  simp only [pmf_norm, PMF.map, Decoder.decode_enc, PMF.bind_const, padResidues_eq_polyResidues,
-    mulAddRes_eq, ← ctWord_eq, keyGenDet]
+  simp only [pmf_norm, PMF.map, Decoder.decode_enc, PMF.bind_const, Family.eval_samplePKWord]
   pmf_swap
 
 /-- `bfvKeyGenWithRelin` is uniform strict PPT for unary `d, ℓ`, binary `q, b`, and PPT
@@ -831,10 +477,9 @@ theorem isPPTOn_bfvKeyGenWithRelin {F : Family} {b ℓ : ℕ → ℕ}
     (payload := fun p => negacyclicMulResidues (F.d p.1) (F.q p.1)
       (padResidues (F.d p.1) (F.q p.1) p.2) (padResidues (F.d p.1) (F.q p.1) p.2))
     (by realize_ppt) (by realize_ppt)
-  have hs2 : IsPPTOn encUnary encNat
-      (fun κ => ProbComp.sampleModNat (κ + F.d κ + (F.q κ).size) (F.q κ)) :=
-    isPPTOn_sampleModNat (by realize_ppt) hq
-  realize_ppt [bfvKeyGenWithRelin, ctWord, mulAddRes]
+  have hpk := Family.isPPTOn_samplePKWord (F := { F with η := fun _ => 1 }) hd hq
+    (ComputableInPolyTime.const 1) hEPk
+  realize_ppt [bfvKeyGenWithRelin]
 
 /-- Conditional step deriving BFV `IND-CPA` with a public relinearization key (`F.η κ = 1`):
 follows from `RLWE.BFV.CircularSecure` and rank-1 two-sample `DecisionModuleLWEWith`. -/
@@ -873,11 +518,12 @@ theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → �
     rw [negacyclicMulResidues_sq, Nat.cast_one, show ((1 : ZMod (F.q κ)) • ·) = id from
       funext (one_smul _), PMF.map_id] at hrlk
     have hmid := hrlk.bind fun rlk _ =>
-      (closeTo_samplePKWord κ (F.d κ) (F.q κ) 1 (F.sampleEPk κ) s).map
+      (Family.closeTo_samplePKWord (F := { F with η := fun _ => 1 }) κ s).map
         fun pk => encProd encBits encBits (rlk, pk)
     convert hmid using 1
     · simp [pmf_norm, PMF.map]
-    · simp only [PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def]
+    · simp only [Family.idealPKWord, keyGenDet, PMF.bind_map, PMF.map_bind, PMF.map_comp,
+        Function.comp_def]
       refine congrArg _ (funext fun rlk => ?_)
       relabel_uniform (matPolyEquiv (F.d κ) (F.q κ)).symm
       refine congrArg _ (funext fun e => congrArg PMF.pure ?_)
@@ -906,7 +552,9 @@ theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → �
 
 /-- BGV key generation returning `(encProd (encProd encBits encBits) encBits ((rlk, autk), pk), sk)`
 with `η`-scaled relinearization key `rlk` (`s^2 → s`), substitution key `autk` (`τ_k(s) → s`), and
-public key `pk`. -/
+public key `pk`. The algorithm is total in `k`; its ring-substitution equation
+(`eval_bgvKeyGenWithEvalKeys`) requires `Odd (k κ)`, and invertibility of `τ_k` requires
+`Nat.Coprime (k κ) (F.d κ)`. -/
 noncomputable def bgvKeyGenWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ) (κ : ℕ) :
     ProbComp (List Bool × List Bool) := do
   let s ← F.sampleS κ
@@ -915,12 +563,8 @@ noncomputable def bgvKeyGenWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ) (κ
   let sAut := galoisAutomorphResidues (F.d κ) (F.q κ) (k κ) sPad
   let rlk ← sampleKSK κ (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) (F.sampleEPk κ) s sSq
   let autk ← sampleKSK κ (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) (F.sampleEPk κ) s sAut
-  let aL ← OracleComp.replicate (F.d κ)
-    (ProbComp.sampleModNat (κ + F.d κ + (F.q κ).size) (F.q κ))
-  let e ← F.sampleEPk κ
-  let a := padResidues (F.d κ) (F.q κ) aL
-  return (encProd (encProd encBits encBits) encBits ((rlk, autk),
-    ctWord (F.d κ) (F.q κ) a (mulAddRes (F.d κ) (F.q κ) (F.η κ) a s e)), encList encNat s)
+  let pk ← F.samplePKWord κ s
+  return (encProd (encProd encBits encBits) encBits ((rlk, autk), pk), encList encNat s)
 
 /-- Joint `(epk, sk)` semantics of `bgvKeyGenWithEvalKeys`: samples `s`, an `η`-scaled
 relinearization key `rlk` for `s * s`, an `η`-scaled substitution key `autk` for
@@ -955,14 +599,14 @@ theorem eval_bgvKeyGenWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ) (κ : �
         (decodePolyResidues d q e))
       return (encProd (encProd encBits encBits) encBits ((rlk, autk), pk), encList encNat s) := by
   unfold bgvKeyGenWithEvalKeys sampleKSK
-  simp only [pmf_norm]
+  simp only [pmf_norm, Family.eval_samplePKWord]
   refine congrArg _ (funext fun s => congrArg _ (funext fun rawA1 =>
     congrArg _ (funext fun eRlk => congrArg _ (funext fun rawA2 =>
       congrArg _ (funext fun eAut => congrArg _ (funext fun aL =>
         congrArg _ (funext fun e => ?_)))))))
   rw [formatKSK_eq_encodeKSK_list, formatKSK_eq_encodeKSK_list, negacyclicMulResidues_sq]
   simp only [padResidues_eq_polyResidues, galoisAutomorphResidues_polyResidues (k κ) hk_odd,
-    decodePolyResidues_polyResidues, mulAddRes_eq, ← ctWord_eq, keyGenDet, sq]
+    decodePolyResidues_polyResidues, sq]
 
 /-- Extracting `(pk, sk)` from `bgvKeyGenWithEvalKeys` yields the exact joint law of
 `F.keyGen κ`. -/
@@ -978,8 +622,7 @@ theorem bgvKeyGenWithEvalKeys_map_pk_sk (F : Family) (b ℓ k : ℕ → ℕ) (κ
     simp only [Decoder.decode_enc]
   unfold bgvKeyGenWithEvalKeys
   rw [F.eval_keyGen κ]
-  simp only [pmf_norm, PMF.map, hdec, PMF.bind_const, padResidues_eq_polyResidues, mulAddRes_eq,
-    ← ctWord_eq, keyGenDet]
+  simp only [pmf_norm, PMF.map, hdec, PMF.bind_const, Family.eval_samplePKWord]
   pmf_swap
 
 /-- `bgvKeyGenWithEvalKeys` is uniform strict PPT for unary `d, ℓ, k`, binary `q, η, b`, and PPT
@@ -1002,10 +645,8 @@ theorem isPPTOn_bgvKeyGenWithEvalKeys {F : Family} {b ℓ k : ℕ → ℕ}
     (payload := fun p => galoisAutomorphResidues (F.d p.1) (F.q p.1) (k p.1)
       (padResidues (F.d p.1) (F.q p.1) p.2))
     (by realize_ppt) (by realize_ppt)
-  have hs2 : IsPPTOn encUnary encNat
-      (fun κ => ProbComp.sampleModNat (κ + F.d κ + (F.q κ).size) (F.q κ)) :=
-    isPPTOn_sampleModNat (by realize_ppt) hq
-  realize_ppt [bgvKeyGenWithEvalKeys, ctWord, mulAddRes]
+  have hpk := Family.isPPTOn_samplePKWord hd hq hη hEPk
+  realize_ppt [bgvKeyGenWithEvalKeys]
 
 private def bgvEvalKeyPairEquiv (d q ℓ : ℕ) :
     (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ×
@@ -1061,12 +702,13 @@ private theorem statInd_bgvReal (F : Family) (b ℓ k : ℕ → ℕ) (hk_odd : �
   rw [padResidues_eq_polyResidues, galoisAutomorphResidues_polyResidues (k κ) (hk_odd κ),
     decodePolyResidues_polyResidues] at haut
   convert hrlk.bind (fun rlk _ => haut.bind fun autk _ =>
-    (closeTo_samplePKWord κ (F.d κ) (F.q κ) (F.η κ) (F.sampleEPk κ) s).map fun pk =>
+    (F.closeTo_samplePKWord κ s).map fun pk =>
       encProd (encProd encBits encBits) encBits ((rlk, autk), pk)) using 1
-  · simp only [pmf_norm, padResidues_eq_polyResidues,
+  · simp only [pmf_norm, PMF.map, padResidues_eq_polyResidues,
       galoisAutomorphResidues_polyResidues (k κ) (hk_odd κ)]
-  · simp only [PMF.bind_map, PMF.map_bind, PMF.map_comp, Function.comp_def, BGV.encodeEvalAndSample,
-      BGV.encryptMod, show centerLiftPoly (0 : Negacyclic (ZMod (F.η κ)) (F.d κ)) = 0 by
+  · simp only [Family.idealPKWord, keyGenDet, PMF.bind_map, PMF.map_bind, PMF.map_comp,
+      Function.comp_def, BGV.encodeEvalAndSample, BGV.encryptMod,
+      show centerLiftPoly (0 : Negacyclic (ZMod (F.η κ)) (F.d κ)) = 0 by
         ext; simp [centerLiftPoly], map_zero, add_zero]
     rfl
 
@@ -1118,138 +760,7 @@ theorem bgv_indCPAOf_withEvalKeys_of_circularSecure {F : Family} {b ℓ k : ℕ 
       simp [BGV.circularIdealEnsemble, BGV.encodeEvalAndSample, idealPair,
         ModuleLWE.uniformEnsemble, PMF.map, pmf_norm, Cslib.Encoding.encProd]
 
-/-! ### 5. Inline Witnesses -/
-
--- Witness 1 (joint-satisfiability instantiation, via `*_eq` and `*_decrypt_encryptDet`, not an
--- independent numeric evaluation): word-level round-trip of `bfvDecryptWord` and `bgvDecryptWord`
--- at `d = 2, t = 3, q = 97` with nonzero secret `s = ![1, 2]` and message `m = ![2, 1]`.
-private example :
-    let s : Negacyclic (ZMod 97) 2 := ofCoeffs ![1, 2]
-    let m : Negacyclic (ZMod 3) 2 := ofCoeffs ![2, 1]
-    let a : Negacyclic (ZMod 97) 2 := ofCoeffs ![5, 7]
-    let ctBfv := encryptDet 1 (keyGenDet 1 s a 1) 1 1 1
-      (castPoly ((BFV.delta 97 3 : ℤ) • BFV.plainLift m))
-    let ctBgv := encryptDet 3 (keyGenDet 3 s a 1) 1 1 1 (castPoly (centerLiftPoly m))
-    bfvDecryptWord 2 3 97 (encList encNat [1, 2]) (encodeCiphertext ctBfv) =
-      encList encNat (coeffResidues m) ∧
-    bgvDecryptWord 2 3 97 (encList encNat [1, 2]) (encodeCiphertext ctBgv) =
-      encList encNat (coeffResidues m) := by
-  intro s m a ctBfv ctBgv
-  have hs : decodePolyResidues 2 97 [1, 2] = castPoly (ofCoeffs ![1, 2]) := by
-    ext i
-    fin_cases i <;> decide
-  have hs' : s = castPoly (ofCoeffs ![1, 2]) := by
-    ext i
-    fin_cases i <;> decide
-  have hone : (1 : Negacyclic (ZMod 97) 2) = castPoly 1 := by simp
-  have h1 : ∀ i : Fin 2, |(1 : Negacyclic ℤ 2).coeffs i| ≤ (1 : ℕ) := fun i => by
-    fin_cases i <;> decide
-  have hs_bd : ∀ i : Fin 2, |(ofCoeffs ![1, 2] : Negacyclic ℤ 2).coeffs i| ≤ (2 : ℕ) := fun i => by
-    fin_cases i <;> decide
-  rw [bfvDecryptWord_eq, bgvDecryptWord_eq, hs]
-  dsimp only [ctBfv, ctBgv]
-  rw [hs', hone]
-  exact ⟨congrArg (encList encNat) (congrArg coeffResidues
-      (bfv_decrypt_encryptDet _ 1 1 1 1 a m hs_bd h1 h1 h1 h1 (by decide))),
-    congrArg (encList encNat) (congrArg coeffResidues
-      (bgv_decrypt_encryptDet _ 1 1 1 1 a m hs_bd h1 h1 h1 h1 (by decide)))⟩
-
-private noncomputable def witConstFamily (ηVal : ℕ) (e1Val : List ℕ) : Family where
-  d _ := 2
-  q _ := 97
-  η _ := ηVal
-  sampleS _ := pure [1, 0]
-  sampleEPk _ := pure [1, 0]
-  sampleU _ := pure [1, 0]
-  sampleE0 _ := pure [1, 0]
-  sampleE1 _ := pure e1Val
-
--- Witness 2a: Non-vacuity of `succProbability_bfvDecryptErrorGame_le` and
--- `succProbability_bgvDecryptErrorGame_le` giving failure probability `0 < 1` at `d = 2, t = 3,
--- q = 97` with bounded nonzero constant samplers (`B = 1`).
-private example :
-    let m : Negacyclic (ZMod 3) 2 := ofCoeffs ![2, 1]
-    let msgBfv := encList encNat (coeffResidues (castPoly (q := 97)
-      ((BFV.delta 97 3 : ℤ) • BFV.plainLift m)))
-    let msgBgv := encList encNat (coeffResidues (castPoly (q := 97) (centerLiftPoly m)))
-    let exp := encList encNat (coeffResidues m)
-    Game.succProbability (pkDecryptErrorGame (witConstFamily 1 [1, 0])
-      (fun _ => bfvDecryptWord 2 3 97) (fun _ => msgBfv) (fun _ => exp) 0) < 1 ∧
-    Game.succProbability (pkDecryptErrorGame (witConstFamily 3 [1, 0])
-      (fun _ => bgvDecryptWord 2 3 97) (fun _ => msgBgv) (fun _ => exp) 0) < 1 := by
-  intro m msgBfv msgBgv exp
-  have h0_eq : exceedsBoundRes 2 97 1 [1, 0] = false := by decide
-  have h0 : Game.succProbability ((ProbComp.eval (pure [1, 0])).map (exceedsBoundRes 2 97 1)) ≤ 0 :=
-    by simp [h0_eq, pmf_norm, Game.succProbability]
-  refine ⟨?_, ?_⟩
-  · exact (succProbability_bfvDecryptErrorGame_le (witConstFamily 1 [1, 0]) (fun _ => 3)
-      (fun _ => m) 0 1 1 1 1 rfl (by decide) 0 0 0 0 0 h0 h0 h0 h0 h0).trans_lt (by norm_num)
-  · exact (succProbability_bgvDecryptErrorGame_le (witConstFamily 3 [1, 0]) (fun _ => 3)
-      (fun _ => m) 0 1 1 1 1 rfl (by decide) 0 0 0 0 0 h0 h0 h0 h0 h0).trans_lt (by norm_num)
-
--- Witness 2b (checked negative witness for `pkDecryptErrorGame`): large constant error
--- `e₁ = [30, 0]` corrupts BFV decryption at `d = 2, t = 3, q = 97`, making `pkDecryptErrorGame`
--- succeed with probability `1`.
-private example :
-    let m : Negacyclic (ZMod 3) 2 := ofCoeffs ![0, 0]
-    let msgBfv := encList encNat (coeffResidues (castPoly (q := 97)
-      ((BFV.delta 97 3 : ℤ) • BFV.plainLift m)))
-    let exp := encList encNat (coeffResidues m)
-    Game.succProbability (pkDecryptErrorGame (witConstFamily 1 [30, 0])
-      (fun _ => bfvDecryptWord 2 3 97) (fun _ => msgBfv) (fun _ => exp) 0) = 1 := by
-  intro m msgBfv exp
-  have hneq (aL : List ℕ) :
-      bfvDecryptWord 2 3 97 (encList encNat [1, 0])
-        (encodeCiphertext (encryptDet 1
-          (keyGenDet 1 (decodePolyResidues 2 97 [1, 0]) (decodePolyResidues 2 97 aL)
-            (decodePolyResidues 2 97 [1, 0]))
-          (decodePolyResidues 2 97 [1, 0]) (decodePolyResidues 2 97 [1, 0])
-          (decodePolyResidues 2 97 [30, 0])
-          (decodePolyResidues 2 97 (coeffResidues (castPoly (q := 97)
-            ((BFV.delta 97 3 : ℤ) • BFV.plainLift m)))))) ≠ exp := by
-    rw [bfvDecryptWord_eq, decodePolyResidues_coeffResidues]
-    intro heq
-    have hlist := (encList encNat).injective heq
-    have h0 := congrArg (fun l => l.getD 0 0) hlist
-    simp only [coeffResidues_eq_polyResidues, polyResidues, List.getD_eq_getElem?_getD,
-      List.getElem?_ofFn, Nat.zero_lt_two, ↓reduceDIte, Option.getD_some, BFV.decrypt,
-      phase_encryptDet_keyGenDet, Nat.cast_one, one_smul] at h0
-    have hph : (decodePolyResidues 2 97 [1, 0] * decodePolyResidues 2 97 [1, 0] +
-        decodePolyResidues 2 97 [30, 0] -
-        decodePolyResidues 2 97 [1, 0] * decodePolyResidues 2 97 [1, 0] +
-        castPoly (q := 97) ((BFV.delta 97 3 : ℤ) • BFV.plainLift m)).coeffs ⟨0, by omega⟩ =
-        (30 : ZMod 97) := by
-      have hpl : BFV.plainLift m = 0 := by
-        ext i
-        fin_cases i <;> rfl
-      simp [hpl, decodePolyResidues]
-    rw [hph] at h0
-    have hsw : ZMod.modulusSwitch 3 (30 : ZMod 97) = 1 := by
-      rw [show (30 : ZMod 97) = ((30 : ℤ) : ZMod 97) by rfl, ZMod.modulusSwitch_intCast (by decide),
-        show round (((3 : ℕ) : ℚ) / (97 : ℕ) * (30 : ℤ)) = 1 by
-          rw [round_eq]
-          norm_num]
-      rfl
-    rw [hsw] at h0
-    revert h0
-    decide
-  rw [show pkDecryptErrorGame (witConstFamily 1 [30, 0]) (fun _ => bfvDecryptWord 2 3 97)
-      (fun _ => msgBfv) (fun _ => exp) 0 = PMF.pure true by
-    simp only [pkDecryptErrorGame, pmf_norm, Family.eval_keyGen, Family.eval_encrypt,
-      witConstFamily]
-    have hdec : (Decoder.list Decoder.nat).decode msgBfv =
-        coeffResidues (castPoly (q := 97) ((BFV.delta 97 3 : ℤ) • BFV.plainLift m)) :=
-      Decoder.decode_enc _ _
-    simp only [hdec, show ∀ aL, decide (bfvDecryptWord 2 3 97 (encList encNat [1, 0])
-      (encodeCiphertext (encryptDet 1
-        (keyGenDet 1 (decodePolyResidues 2 97 [1, 0]) (decodePolyResidues 2 97 aL)
-          (decodePolyResidues 2 97 [1, 0]))
-        (decodePolyResidues 2 97 [1, 0]) (decodePolyResidues 2 97 [1, 0])
-        (decodePolyResidues 2 97 [30, 0])
-        (decodePolyResidues 2 97 (coeffResidues (castPoly (q := 97)
-          ((BFV.delta 97 3 : ℤ) • BFV.plainLift m)))))) ≠ exp) = true from
-      fun aL => decide_eq_true (hneq aL), PMF.bind_const]]
-  simp [Game.succProbability]
+/-! ### 3. Inline Witnesses -/
 
 private noncomputable def witParamFamily (ηVal : ℕ) : Family where
   d κ := κ + 1
@@ -1261,43 +772,34 @@ private noncomputable def witParamFamily (ηVal : ℕ) : Family where
   sampleE0 κ := OracleComp.replicate (κ + 1) (ProbComp.sampleModNat 1 2)
   sampleE1 κ := OracleComp.replicate (κ + 1) (ProbComp.sampleModNat 1 2)
 
--- Witness 3 (closed instantiation of all PPT entrypoints): concrete `PublicKey.Family` instances at
+-- Witness (closed instantiation of all PPT entrypoints): concrete `PublicKey.Family` instances at
 -- `d κ = κ + 1`, `q κ = 6 * κ + 5`, `b κ = 1`, `ℓ κ = κ + 2`, `k κ = 3` (an odd substitution,
--- invertible/Galois when `3 ∤ d κ`) for both BFV (`η = 1`) and BGV (`η = t = 3`), directly
--- discharging `computableInPolyTime_{bfv,bgv}DecryptWord`, `isPPTOn_encryptWithEvalKey`,
--- `isPPTOn_bfvKeyGenWithRelin`, and `isPPTOn_bgvKeyGenWithEvalKeys`.
+-- invertible/Galois when `3 ∤ d κ`) for both BFV (`η = 1`) and BGV (`η = 3`), directly
+-- discharging `isPPTOn_encryptWithEvalKey`, `isPPTOn_bfvKeyGenWithRelin`, and
+-- `isPPTOn_bgvKeyGenWithEvalKeys`.
 private example :
     let Fbfv := witParamFamily 1
     let Fbgv := witParamFamily 3
-    let t : ℕ → ℕ := fun _ => 3
     let b : ℕ → ℕ := fun _ => 1
     let ℓ : ℕ → ℕ := fun κ => κ + 2
     let k : ℕ → ℕ := fun _ => 3
-    ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      bfvDecryptWord (Fbfv.d p.1) (t p.1) (Fbfv.q p.1) p.2.1 p.2.2) (encKeyedInput encBits)
-      encBits ∧
-    ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
-      bgvDecryptWord (Fbgv.d p.1) (t p.1) (Fbgv.q p.1) p.2.1 p.2.2) (encKeyedInput encBits)
-      encBits ∧
     IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, epk, msg⟩ =>
       encryptWithEvalKey Fbgv κ epk msg) ∧
     IsPPTOn encUnary (encProd encBits encBits) (bfvKeyGenWithRelin Fbfv b ℓ) ∧
     IsPPTOn encUnary (encProd encBits encBits) (bgvKeyGenWithEvalKeys Fbgv b ℓ k) ∧
     (∀ κ, Odd (k κ)) ∧ (∀ κ, Nat.Coprime (Fbgv.η κ) (Fbgv.q κ)) := by
-  intro Fbfv Fbgv t b ℓ k
+  intro Fbfv Fbgv b ℓ k
   have hd : ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary := by realize_ppt
   have hq : ComputableInPolyTime (fun κ => 6 * κ + 5) encUnary encNat := by realize_ppt
   have h1 : ComputableInPolyTime b encUnary encNat := ComputableInPolyTime.const 1
-  have h3 : ComputableInPolyTime t encUnary encNat := ComputableInPolyTime.const 3
+  have h3 : ComputableInPolyTime (fun _ => 3) encUnary encNat := ComputableInPolyTime.const 3
   have hℓ : ComputableInPolyTime ℓ encUnary encUnary := by realize_ppt
   have hk : ComputableInPolyTime k encUnary encUnary := by realize_ppt
   have hbit : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
     isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
   have hs : IsPPTOn encUnary (encList encNat)
       (fun κ => OracleComp.replicate (κ + 1) (ProbComp.sampleModNat 1 2)) := by realize_ppt
-  refine ⟨computableInPolyTime_bfvDecryptWord hd h3 hq,
-    computableInPolyTime_bgvDecryptWord hd h3 hq,
-    isPPTOn_encryptWithEvalKey hd hq h3 hs hs hs,
+  refine ⟨isPPTOn_encryptWithEvalKey hd hq h3 hs hs hs,
     isPPTOn_bfvKeyGenWithRelin hd hq h1 hℓ hs hs,
     isPPTOn_bgvKeyGenWithEvalKeys hd hq h3 h1 hℓ hk hs hs,
     fun _ => ⟨1, rfl⟩, fun κ => ?_⟩
