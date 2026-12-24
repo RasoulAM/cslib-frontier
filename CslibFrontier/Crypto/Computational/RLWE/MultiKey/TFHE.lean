@@ -153,28 +153,6 @@ Combines `w := (∑ j, w_j) - u_b` into a single `u.fVec` gadget product. -/
 @[expose] def mkExtProdNoiseBound (k d b ℓ B_s B_r B_b B_d B_f : ℕ) : ℕ :=
   ℓ * d * (2 ^ b - 1) * (B_d + k * d * B_s * B_d + k * d * B_r * B_b + B_f)
 
-private theorem ksk_decomp_sum {d q ℓ b : ℕ} [NeZero q] (hq : q ≤ 2 ^ (ℓ * b))
-    {s μ : Negacyclic (ZMod q) d} {a vec : Fin ℓ → Negacyclic (ZMod q) d}
-    {e : Fin ℓ → Negacyclic ℤ d} (hk : IsKSK b s μ ⟨fun t => ⟨a t, vec t⟩⟩ e)
-    (c : Negacyclic (ZMod q) d) :
-    ∑ t : Fin ℓ, castPoly (polyDecomp b ℓ c t) * vec t =
-      (∑ t : Fin ℓ, castPoly (polyDecomp b ℓ c t) * a t) * s + c * μ +
-        castPoly (polyDecomp b ℓ c ⬝ᵥ e) := by
-  have hv : ∀ t, vec t = a t * s + (2 ^ (t.val * b) : ZMod q) • μ + castPoly (e t) := fun t => by
-    have h := hk t
-    simp only [Ciphertext.phase] at h
-    linear_combination h
-  simp only [hv, mul_add, Finset.sum_add_distrib, ← mul_assoc, ← Finset.sum_mul, mul_smul_comm,
-    ← smul_mul_assoc, dotProduct, map_sum, map_mul]
-  rw [show ∑ t : Fin ℓ, (2 ^ (t.val * b) : ZMod q) • castPoly (polyDecomp b ℓ c t) = c from
-    polyDecomp_recompose b ℓ hq c]
-
-private theorem abs_sum_coeffs_le {k d : ℕ} {B : ℤ} (g : Fin k → Negacyclic ℤ d)
-    (hg : ∀ j p, |(g j).coeffs p| ≤ B) (p : Fin d) : |(∑ j, g j).coeffs p| ≤ (k : ℤ) * B := by
-  rw [Negacyclic.coeffs_sum, Finset.sum_apply]
-  exact (Finset.abs_sum_le_sum_abs _ _).trans
-    ((Finset.sum_le_sum fun j _ => hg j p).trans_eq (by simp))
-
 /-- Phase identity and `ℓ_∞` noise bound for `mkExtProd`: under `[NeZero q]` and `q ≤ 2 ^ (ℓ * b)`,
 multiplying `ct` by party `i`'s uni-encryption of `μ` gives phase `ct.phase (castPoly ∘ s) * μ`
 plus `castPoly e_ext` with `‖e_ext‖_∞ ≤ mkExtProdNoiseBound`. -/
@@ -201,16 +179,15 @@ theorem phase_mkExtProd {k d q ℓ b B_s B_r B_b B_d B_f : ℕ} [NeZero q]
     ?_, fun p => ?_⟩
   · have hw : w = (∑ j, (∑ t, castPoly (v_t j t) * a t) * castPoly (s j)) +
         (∑ j, castPoly (v_t j ⬝ᵥ eb j)) - ∑ t, castPoly (v_b t) * a t := by
-      simp only [w, v_t, ksk_decomp_sum hq (hpk _), mul_zero, add_zero, Finset.sum_add_distrib]
-    have hwr : w * castPoly r_i = ((∑ j, (∑ t, castPoly (v_t j t) * a t) * castPoly (s j)) +
-        (∑ j, castPoly (v_t j ⬝ᵥ eb j)) - ∑ t, castPoly (v_b t) * a t) * castPoly r_i :=
-      congrArg (· * castPoly r_i) hw
+      simp only [w, v_t, IsKSK.sum_decomp_body hq (hpk _), mul_zero, add_zero,
+        Finset.sum_add_distrib]
+    have hwr := congrArg (· * castPoly r_i) hw
     change (∑ t, castPoly (v_b t) * u.dVec t) + (∑ t, castPoly (v_w t) * u.fVec t) -
         ∑ j, ((∑ t, castPoly (v_t j t) * u.dVec t) +
           if j = i then ∑ t, castPoly (v_w t) * a' t else 0) * castPoly (s j) = _
     dsimp only [v_t, v_b] at hwr ⊢
-    rw [ksk_decomp_sum hq hu.1 ct.body, ksk_decomp_sum hq hu.2 w, hwr]
-    simp only [ksk_decomp_sum hq hu.1 (ct.masks _), add_mul, ite_mul, zero_mul,
+    rw [IsKSK.sum_decomp_body hq hu.1 ct.body, IsKSK.sum_decomp_body hq hu.2 w, hwr]
+    simp only [IsKSK.sum_decomp_body hq hu.1 (ct.masks _), add_mul, ite_mul, zero_mul,
       Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte, MKCiphertext.phase,
       sub_mul, Finset.sum_mul, Finset.mul_sum, map_add, map_sub, map_sum, map_mul]
     have h2 : ∑ j, ∑ t, castPoly (q := q) (v_t j t) * a t * castPoly r_i * castPoly (s j) =
@@ -228,24 +205,28 @@ theorem phase_mkExtProd {k d q ℓ b B_s B_r B_b B_d B_f : ℕ} [NeZero q]
     rw [h2, h3, h4, h5]
     abel
   · have hb1 := abs_dotProduct_le (abs_polyDecomp_le b ℓ ct.body) hed p
-    have hb2 := abs_sum_coeffs_le (B := (d : ℤ) * B_s * (ℓ * d * (2 ^ b - 1 : ℕ) * B_d))
-      (fun j => s j * (v_t j ⬝ᵥ ed)) (fun j p' => by
-        simpa only [← Negacyclic.coeffs_mul, Nat.cast_mul] using
-          abs_negacyclicMul_le (hs j)
-            (abs_dotProduct_le (abs_polyDecomp_le b ℓ (ct.masks j)) hed) p') p
-    have hb3 := abs_negacyclicMul_le hr (abs_sum_coeffs_le (fun j => v_t j ⬝ᵥ eb j)
-      (fun j => abs_dotProduct_le (abs_polyDecomp_le b ℓ (ct.masks j)) (heb j))) p
+    have hb2 : |((∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p)| ≤
+        (k : ℤ) * ((d : ℤ) * B_s * (ℓ * d * (2 ^ b - 1 : ℕ) * B_d)) := by
+      simpa only [Finset.sum_const, Finset.card_fin, nsmul_eq_mul] using
+        Negacyclic.abs_sum_coeffs_le Finset.univ (fun j => s j * (v_t j ⬝ᵥ ed)) p
+          (B := fun _ => (d : ℤ) * B_s * (ℓ * d * (2 ^ b - 1 : ℕ) * B_d)) fun j _ => by
+            simpa only [← Negacyclic.coeffs_mul, Nat.cast_mul] using abs_negacyclicMul_le (hs j)
+              (abs_dotProduct_le (abs_polyDecomp_le b ℓ (ct.masks j)) hed) p
+    have hb3 := abs_negacyclicMul_le hr (fun p' => by
+      simpa only [Finset.sum_const, Finset.card_fin, nsmul_eq_mul, ← Nat.cast_mul] using
+        Negacyclic.abs_sum_coeffs_le Finset.univ (fun j => v_t j ⬝ᵥ eb j) p' fun j _ =>
+          abs_dotProduct_le (abs_polyDecomp_le b ℓ (ct.masks j)) (heb j) p') p
     rw [← Negacyclic.coeffs_mul] at hb3
     have hb4 := abs_dotProduct_le (abs_polyDecomp_le b ℓ w) hef p
+    have h12 := abs_sub ((v_b ⬝ᵥ ed).coeffs p) ((∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p)
+    have h123 := abs_add_le ((v_b ⬝ᵥ ed).coeffs p - (∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p)
+      ((r_i * ∑ j, v_t j ⬝ᵥ eb j).coeffs p)
+    have h1234 := abs_add_le
+      ((v_b ⬝ᵥ ed).coeffs p - (∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p +
+        (r_i * ∑ j, v_t j ⬝ᵥ eb j).coeffs p)
+      ((v_w ⬝ᵥ ef).coeffs p)
     simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_sub, Pi.add_apply, Pi.sub_apply,
       mkExtProdNoiseBound, v_b, v_w]
-    have h12 := abs_sub ((polyDecomp b ℓ ct.body ⬝ᵥ ed).coeffs p)
-      ((∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p)
-    have h123 := abs_add_le ((polyDecomp b ℓ ct.body ⬝ᵥ ed).coeffs p -
-      (∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p) ((r_i * ∑ j, v_t j ⬝ᵥ eb j).coeffs p)
-    have h1234 := abs_add_le (((polyDecomp b ℓ ct.body ⬝ᵥ ed).coeffs p -
-      (∑ j, s j * (v_t j ⬝ᵥ ed)).coeffs p) + (r_i * ∑ j, v_t j ⬝ᵥ eb j).coeffs p)
-      ((polyDecomp b ℓ w ⬝ᵥ ef).coeffs p)
     push_cast at hb1 hb2 hb3 hb4 ⊢
     nlinarith
 
@@ -309,13 +290,6 @@ theorem phase_mkCMux_bool {k d q ℓ b B_s B_r B_b B_d B_f : ℕ} [NeZero q]
   mkBlindRotate b a a' pk bk (fun i j => ZMod.modulusSwitch (2 * d) (a_lwe i j))
     (ZMod.modulusSwitch (2 * d) b_lwe) (TFHE.testPoly f)
 
-private theorem negacyclicMonomial_val_add {d q : ℕ} [NeZero d] (x y : ZMod (2 * d)) :
-    negacyclicMonomial (R := ZMod q) (d := d) y.val * negacyclicMonomial x.val =
-      negacyclicMonomial (x + y).val := by
-  have : NeZero (2 * d) := ⟨(Nat.mul_pos two_pos (NeZero.pos d)).ne'⟩
-  rw [← negacyclicMonomial_add, ← negacyclicMonomial_mod_two_mul,
-    show (y.val + x.val) % (2 * d) = (x + y).val by rw [add_comm, ← ZMod.val_add]]
-
 private theorem abs_rot_add_le {d : ℕ} (r : ℕ) {e₁ e₂ : Negacyclic ℤ d} {B₁ B₂ : ℤ}
     (h₁ : ∀ p, |e₁.coeffs p| ≤ B₁) (h₂ : ∀ p, |e₂.coeffs p| ≤ B₂) (p : Fin d) :
     |(negacyclicMonomial r * e₁ + e₂).coeffs p| ≤ B₁ + B₂ := by
@@ -369,8 +343,9 @@ private theorem phase_mkBlindRotate_party {k d q ℓ b B_s B_r B_b B_d B_f : ℕ
       cases hbit : s_in (Fin.last m) <;>
         simp only [c, hbit, Bool.false_eq_true, ↓reduceIte, add_zero, sub_zero, ZMod.val_zero,
           negacyclicMonomial_zero, one_mul, MKCiphertext.phase_mulConst, hp, mul_add, ← mul_assoc,
-          TFHE.negacyclicMonomial_step_exp, negacyclicMonomial_val_add, add_assoc, map_add,
+          TFHE.negacyclicMonomial_step_exp, TFHE.negacyclicMonomial_val_add, add_assoc, map_add,
           map_mul, mapPoly_negacyclicMonomial]
+      · rw [add_comm (a_i (Fin.last m))]
     · exact (abs_rot_add_le c.val hprev_bd he_bd p).trans_eq (by push_cast; ring)
 
 /-- Phase identity and additive `ℓ_∞` noise bound for `mkBlindRotate`: shifts `tv` by
@@ -502,16 +477,13 @@ theorem mkPBS_correct {k d q ℓ n b B_s B_r B_b B_d B_f : ℕ}
     simp only [BitString.weight_eq_sum_toNat, s_flat]
     rw [← Fintype.sum_prod_type']
     exact Fintype.sum_equiv finProdFinEquiv.symm _ _ fun _ => rfl
-  obtain ⟨k_wrap, hk_wrap⟩ := htol
-  have hδ : |((μ_ms - (m.val : ℤ) - k_wrap * (2 * d : ℤ) : ℤ) : ℚ)| ≤
-      tol + (1 + ((∑ i, BitString.weight (s_in i) : ℕ) : ℚ)) / 2 := by
-    rw [hwt] at hms_bd
-    rw [abs_le]
-    have h1 := abs_le.mp hms_bd
-    have h2 := abs_le.mp hk_wrap
-    simp only [Nat.cast_mul, Nat.cast_ofNat] at h1
-    simp only [Int.cast_sub, Int.cast_mul, Int.cast_natCast, Int.cast_ofNat]
-    exact ⟨by linarith, by linarith⟩
+  have : NeZero (2 * d) := ⟨(Nat.mul_pos two_pos (NeZero.pos d)).ne'⟩
+  obtain ⟨δ, hδ, hμ_eq⟩ := TFHE.exists_offset_mod_eq (M := 2 * d) μ_ms m ((2 * d : ℚ) / q * μ_q)
+    tol ((1 + ((∑ i, BitString.weight (s_in i) : ℕ) : ℚ)) / 2)
+    (by
+      rw [← hwt]
+      simpa only [Nat.cast_mul, Nat.cast_ofNat] using hms_bd)
+    (by simpa only [Nat.cast_mul, Nat.cast_ofNat] using htol)
   obtain ⟨e_br, hbr_ph, hbr_bd⟩ := phase_mkBlindRotate_testPoly_coeff0 hq a a' pk s eb hpk hs heb
     s_in r bk ed ef hbk hr hed hef (fun i j => ZMod.modulusSwitch (2 * d) (a_lwe i j))
     (ZMod.modulusSwitch (2 * d) b_lwe) f hf
@@ -525,13 +497,7 @@ theorem mkPBS_correct {k d q ℓ n b B_s B_r B_b B_d B_f : ℕ}
     rw [TFHE.LWECiphertext.phase, hmask, TFHE.lweModSwitch_body] at hms_ph
     rw [mkLWEPhase, ← hflat_dot (fun i j => ZMod.modulusSwitch (2 * d) (a_lwe i j))]
     exact hms_ph
-  rw [mkPBS, hbr_ph, hms',
-    show (μ_ms : ZMod (2 * d)) =
-      m + ((μ_ms - (m.val : ℤ) - k_wrap * (2 * d : ℤ) : ℤ) : ZMod (2 * d)) by
-      simp only [Int.cast_sub, Int.cast_mul, Int.cast_natCast, ZMod.natCast_zmod_val,
-        Int.cast_ofNat]
-      rw [show (2 : ZMod (2 * d)) * d = 0 from by exact_mod_cast ZMod.natCast_self (2 * d)]
-      ring, hflat _ hδ]
+  rw [mkPBS, hbr_ph, hms', hμ_eq, hflat δ hδ]
 
 /-- End-to-end multi-key PBS decoding with 1-round smudged partial decryption (`mkPartial 1` /
 `mkCombine`): when `f m` encodes `outMsg : ZMod p` at scale `⌊q / p⌋` and
@@ -572,7 +538,8 @@ theorem mkPBS_decode_correct {k d q ℓ n p b B_s B_r B_b B_d B_f B_sm : ℕ}
     (abs_of_nonneg (Int.natCast_nonneg _)).symm ▸
       Int.ofNat_le.mpr (Nat.le_sub_one_of_lt (ZMod.val_lt outMsg))
   have hsm_sum : |∑ i : Fin k, (e_sm i).coeffs 0| ≤ (k : ℤ) * B_sm := by
-    simpa only [Negacyclic.coeffs_sum, Finset.sum_apply] using abs_sum_coeffs_le e_sm hsm 0
+    simpa only [Negacyclic.coeffs_sum, Finset.sum_apply, Finset.sum_const, Finset.card_fin,
+      nsmul_eq_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ e_sm 0 fun i _ => hsm i 0
   have he_tot : |e_br.coeffs 0 - ∑ i : Fin k, (e_sm i).coeffs 0| ≤
       ((k * n * mkExtProdNoiseBound k d b ℓ B_s B_r B_b B_d B_f + k * B_sm : ℕ) : ℤ) := by
     simpa only [Nat.cast_add, Nat.cast_mul] using
