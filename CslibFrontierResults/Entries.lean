@@ -1955,7 +1955,7 @@ register_result "boolean-prf-circuit-lower-bound" where
     one, including constants, and wiring is free. Sampling and evaluation may be inefficient."
 
 register_result "goldreich-levin-hard-core" where
-  title := "Goldreich–Levin: every one-way function has a hard-core predicate, and one-way \
+  title := "Goldreich–Levin: padded one-way functions with a hard-core predicate, and one-way \
     permutations yield pseudorandom generators"
   topic := "cryptography"
   sources := [
@@ -1964,15 +1964,28 @@ register_result "goldreich-levin-hard-core" where
       locator := "March 2007 draft r4.pdf, PDF pp. 12 and 66; printed pp. 276 and 330" }
   ]
   theorems := [
+    Cslib.Crypto.GoldreichLevin.framedPadded_oneWay,
+    Cslib.Crypto.GoldreichLevin.framedPadded_hardCore,
     Cslib.Crypto.GoldreichLevin.padded_hardCore,
+    Cslib.Crypto.GoldreichLevin.padded_oneWayOn_length,
+    Cslib.Crypto.GoldreichLevin.padded_oneWay_of_length_eq,
     Cslib.Crypto.OneWayPermutation.pseudorandomGenerator
   ]
-  scope := "For every uniform one-way function f on bit strings, the inner product of the two \
-    seed halves is hard-core for the padded function (x, r, s) ↦ (f x, r, s), with at most one \
-    spare bit s so that every seed length is covered, against uniform strict PPT predictors \
-    with negligible bias. This is not a hard-core predicate for f itself. For a length-preserving \
-    one-way permutation, appending that bit gives a deterministic polynomial-time generator with \
-    one-bit stretch, secure against uniform strict PPT distinguishers: Proposition 8.9 applied \
+  scope := "For every uniform one-way function f on bit strings, the framed padded function \
+    framedPaddedFunction f encodes (f (seed.take half), seed.drop half) via encProd encBits \
+    encBits (i.e. delimit (f (seed.take half)) ++ seed.drop half), with at most one spare bit so \
+    every seed length is covered. It preserves arbitrary-length OneWay (framedPadded_oneWay) and \
+    admits the inner product of the two halves (paddedPredicate) as a HardCore predicate against \
+    uniform strict PPT predictors with negligible bias (framedPadded_hardCore), without requiring \
+    f to be length-preserving. The unframed variant paddedFunction f returns the raw concatenation \
+    f (seed.take half) ++ seed.drop half: it admits paddedPredicate as HardCore (padded_hardCore) \
+    and preserves fixed-length OneWayOn (padded_oneWayOn_length) for every OneWay f, and \
+    preserves arbitrary-length OneWay when f is length-preserving (padded_oneWay_of_length_eq), \
+    whereas for general non-length-preserving f unframed concatenation need not preserve \
+    arbitrary-length OneWay. Neither construction gives a hard-core predicate for f itself. For a \
+    length-preserving one-way permutation, appending paddedPredicate to unframed paddedFunction f \
+    gives a deterministic polynomial-time generator with one-bit stretch, secure against uniform \
+    strict PPT distinguishers (OneWayPermutation.pseudorandomGenerator): Proposition 8.9 applied \
     to the padded function, which is then a length-preserving permutation, and its Theorem 7.7 \
     predicate. Asymptotic security; the source's explicit runtime and advantage trade-off is not \
     stated."
@@ -7952,16 +7965,20 @@ register_result "dh-anonymous-key-exchange-iff-cdh" where
     Cslib.Crypto.PrimeOrderGroupFamily.dhKeyExchangeProb_anonKESecure_iff_cdh,
     Cslib.Crypto.PrimeOrderGroupFamily.advantage_anonKEGame_dhKeyExchangeProb_cdhGame_le
   ]
-  scope := "Over any PrimeOrderGroupFamily F and setup law setup : ℕ → PMF F.Desc, \
+  scope := "Over any PrimeOrderGroupFamily F whose encoded group elements satisfy \
+    KeyEncodingRecognizable F.encDHTranscript F.encDHKey (for instance, any \
+    DecodablePrimeOrderGroupFamily) and setup law setup : ℕ → PMF F.Desc, \
     F.dhKeyExchangeProb setup draws group parameters d from setup n and runs dhExecutionProb n d \
     (Figure 10.2, pp. 407–408), written additively: Alice and Bob sample exponents x, y with \
     F.sampleExp n d (within statistical distance 1/2^n of uniform on ZMod q), exchange \
     hA = x·g and hB = y·g, and output x·hB and y·hA. Correctness and honest-party efficiency \
     are proved on the same protocol in KeyExchange.lean (dhKeyExchangeProb_correct and \
     isPPTOn_dhExecutionProb). AnonKESecure (Attack Game 10.1 and Definition 10.1, p. 400, \
-    called 'secure against an eavesdropper' in the book) admits a PPT guesser (for example, \
-    returning the public Alice share) and requires every uniform strict PPT \
-    KeyGuesser reading (1^n, transcript) to guess Alice's key with negligible probability; \
+    called 'secure against an eavesdropper' in the book) requires an inhabited PPT key-guesser \
+    class (for example, returning the public Alice share), polynomial-time membership \
+    recognizability of Set.range (encK t) (KeyEncodingRecognizable, guaranteeing word-level \
+    security via AnonKESecure.negligible_word), and that every uniform strict PPT \
+    KeyGuesser reading (1^n, transcript) guesses Alice's key with negligible probability; \
     F.CDH setup is Attack Game 10.5 and Definition 10.7 (pp. 409–410, asymptotic form with \
     Section 10.5.2, pp. 413–414). advantage_anonKEGame_dhKeyExchangeProb_cdhGame_le bounds \
     |AnonKEadv[A, dhKeyExchangeProb] − CDHadv[dhToCDHAdversary A, F]| ≤ 2/2^n (and conversely \
@@ -7973,7 +7990,9 @@ register_result "dh-anonymous-key-exchange-iff-cdh" where
     exponents from fair coins with sampleExp rather than exact uniform ZMod q draws, incurring \
     at most 2/2^n statistical loss against cdhGame; (3) DHTranscript carries \
     groupParameters : F.Desc and setup need not be efficiently samplable, matching F.CDH setup \
-    (agrees with Definition 10.9, p. 413, when setup is efficiently samplable). Asymptotic."
+    (agrees with Definition 10.9, p. 413, when setup is efficiently samplable); (4) the \
+    equivalence assumes KeyEncodingRecognizable F.encDHTranscript F.encDHKey because \
+    PrimeOrderGroupFamily does not bundle a group-element membership test. Asymptotic."
 
 register_result "elgamal-ind-cpa-iff-ddh" where
   title := "Multiplicative ElGamal is semantically secure if and only if DDH holds"

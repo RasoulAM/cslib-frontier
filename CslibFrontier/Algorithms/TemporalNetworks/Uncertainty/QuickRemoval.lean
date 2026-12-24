@@ -177,7 +177,7 @@ private theorem IsBox.eq_of_le {lo hi : K → G} (hB : N.IsBox lo hi) (hN : N.We
     have := h lo h₀ s hs
     grind
   obtain ⟨s₀, hs₀⟩ := hS lo (sit h₀)
-  obtain ⟨k, hk⟩ := exists_duration_eq_of_isLinked hN.tgt_injective hl hne hs₀ (pos h₀)
+  obtain ⟨k, hk⟩ := exists_duration_eq_of_isLinked hN.tgt_injective hl hne
   have h₁ : ∀ l, lo l ≤ Function.update lo k (hi k) l ∧ Function.update lo k (hi k) l ≤ hi l := by
     intro l
     rcases eq_or_ne l k with rfl | hl
@@ -1067,10 +1067,8 @@ private theorem Dists.removable_wait [Finite V] (D : N.Dists dd)
   · rw [projection_eq_without_wait (N := N) (x := x) (k := k) (y := x) (z := N.act k)]; simp
 
 omit [IsOrderedAddMonoid G] [DecidableEq K] in
-private theorem scheds (h : N.IsDispatchable) (hω : N.IsSituation ω) : ∃ s, N.Sched ω s := by
-  obtain ⟨s, l, -, hs, hl⟩ :=
-    h ω hω (fun _ => 0) [] ⟨⟨by simp, by simp, by simp, by simp⟩, by simp⟩
-  exact ⟨s, fun i j => hs.le_add i (hl i) j (hl j)⟩
+private theorem scheds (h : N.IsDispatchable) (hω : N.IsSituation ω) : ∃ s, N.Sched ω s :=
+  (h ω hω).exists_schedule
 
 private theorem Tables.without {e : Entry V K} (h : N.Tables T Q)
     (he : N.IsEquivalent (N.without e)) :
