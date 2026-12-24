@@ -26,14 +26,14 @@ indistinguishability for a Cheon–Kim–Kim–Song (CKKS)–style approximate R
 encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 ≤ m`), stacked on
 `CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding`:
 
-1. **Centered lift, encryption, decryption, and single-gate bounds**
-   (`centerLiftPoly_castPoly_eq_of_real`, `encrypt`, `decrypt`, `rescale`, `rotate`, with the shared
-   `Cslib.Crypto.RLWE.mulRelin`): additive phase and canonical-embedding error
-   (`add_phase_and_error_le`), relinearized multiplication error (`mulRelin_error_le`), modulus
-   rescaling via `ZMod.modulusSwitch` (`rescale_phase_error_le`), cyclic `+1` slot rotation
-   (`rotate_phase_and_error_le`), combined multiplication-relinearization-rescaling
-   (`mulRescale_phase_and_error_le`), and end-to-end leveled circuit approximate evaluation
-   (`LeveledParams`, `Circuit`, `circuit_eval_phase_and_error_le`, `approx_eval_error_le`).
+1. **Encryption, decryption, and single-gate bounds** (`encrypt`, `decrypt`, `rescale`, `rotate`,
+   with shared `Cslib.Crypto.RLWE.mulRelin` and `CKKS.centerLiftPoly_castPoly_eq_of_real`):
+   additive phase and canonical-embedding error (`add_phase_and_error_le`), relinearized
+   multiplication error (`mulRelin_error_le`), modulus rescaling via `ZMod.modulusSwitch`
+   (`rescale_phase_error_le`), cyclic `+1` slot rotation (`rotate_phase_and_error_le`), combined
+   multiplication-relinearization-rescaling (`mulRescale_phase_and_error_le`), and end-to-end
+   leveled circuit approximate evaluation (`LeveledParams`, `Circuit`,
+   `circuit_eval_phase_and_error_le`, `approx_eval_error_le`).
 2. **Diagonal homomorphic linear transforms and homomorphic-sine modular reduction**
    (`diagMatVec`, `diagLinear`, `diagMatVec_eq_mulVec`,
    `canonicalEmbed_diagTransform_eq_mulVec`, `diagLinear_phase_and_error_le`, `scaledSin`,
@@ -129,16 +129,6 @@ section
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE
 
-/-! ### Centered Integer Lift -/
-
-/-- Real-guard form of `centerLiftPoly_castPoly_eq`: if `∀ i, |(v.coeffs i : ℝ)| < q / 2`,
-then `centerLiftPoly (castPoly v) = v`. -/
-theorem centerLiftPoly_castPoly_eq_of_real {d q : ℕ} {v : Negacyclic ℤ d}
-    (hv : ∀ i : Fin d, |(v.coeffs i : ℝ)| < (q : ℝ) / 2) :
-    centerLiftPoly (castPoly (q := q) v) = v :=
-  centerLiftPoly_castPoly_eq fun i => by
-    exact_mod_cast (show (2 : ℝ) * |(v.coeffs i : ℝ)| < q by linarith [hv i])
-
 /-! ### Encryption, Decryption, Addition, Multiplication, Rescaling, and Rotation -/
 
 /-- Symmetric CKKS RLWE encryption `⟨a, a * s + m + e⟩` mod `q`. -/
@@ -228,8 +218,8 @@ def rescale {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) : Ciphertext d q' where
     (rescale q q' ct).body.coeffs i = ZMod.modulusSwitch q' (ct.body.coeffs i) := by rfl
 
 /-- CKKS rescaling phase and `ℓ₁`-sharp error bound, derived from
-`exists_moduleLWEModulusSwitch_phase_of_intCast`: rescaling `ct` from `q` to `q'` maps phase `v`
-to `v' = (q' / q) • v + e_rs` (exact over `ℝ`) with coefficient error
+`exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg`: rescaling `ct` from `q` to `q'` maps
+phase `v` to `v' = (q' / q) • v + e_rs` (exact over `ℝ`) with coefficient error
 `|e_rs.coeffs i| ≤ (1 + ∑ l, |s.coeffs l|) / 2` and canonical-embedding error
 `‖σ(e_rs) j‖ ≤ d * (1 + ∑ l, |s.coeffs l|) / 2`. -/
 theorem rescale_phase_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
