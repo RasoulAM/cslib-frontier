@@ -496,7 +496,7 @@ for `0 < q` and `0 < q'`, if `ct` has phase `(μ_q : ZMod q)` under binary secre
 `lweModSwitch q' ct` has an integer phase representative `μ_ms` satisfying
 `|μ_ms - (q' / q) * μ_q| ≤ (1 + BitString.weight s_in) / 2`. Obtained directly from
 `Cslib.Crypto.exists_moduleLWEModulusSwitch_phase_of_intCast` at polynomial degree `1`. -/
-theorem phase_lweModSwitch_error_le {n q q' : ℕ} (hq : 0 < q) (hq' : 0 < q')
+theorem phase_lweModSwitch_error_le {n q q' : ℕ} (hq : 0 < q) (_hq' : 0 < q')
     (s_in : Fin n → Bool) (ct : LWECiphertext n q) (μ_q : ℤ)
     (hct : ct.phase (binarySecret q s_in) = (μ_q : ZMod q)) :
     ∃ μ_ms : ℤ,
@@ -512,7 +512,7 @@ theorem phase_lweModSwitch_error_le {n q q' : ℕ} (hq : 0 < q) (hq' : 0 < q')
     funext fun i => by
       simpa only [Fin.eq_zero i, LWECiphertext.phase, Pi.sub_apply, hinner] using hct.symm
   obtain ⟨e', hph, hbd, _⟩ := Cslib.Crypto.exists_moduleLWEModulusSwitch_phase_of_intCast
-    hq hq' (fun j _ => ct.mask j, fun _ => ct.body) s_int (fun _ => μ_q) he
+    hq (fun j _ => ct.mask j, fun _ => ct.body) s_int (fun _ => μ_q) he
   exact ⟨e' 0,
     (by simpa only [LWECiphertext.phase, lweModSwitch, moduleLWEModulusSwitch, Pi.sub_apply, hinner]
       using congrFun hph 0),

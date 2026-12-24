@@ -60,7 +60,7 @@ theorem exists_moduleLWEModulusSwitch_error {k n q p Bq Bp : ℕ}
     simp only [e, a, Pi.add_apply, Int.cast_add, encodePolyMsg]
     split_ifs <;> simp only [Int.cast_natCast, Int.cast_zero]
   obtain ⟨e', hphase', hnear, _⟩ :=
-    exists_moduleLWEModulusSwitch_phase_of_intCast hq hp ct s e he
+    exists_moduleLWEModulusSwitch_phase_of_intCast hq ct s e he
   let err' : Fin n → ℤ := e' - b
   refine ⟨err', ?_, ?_⟩
   · rw [hphase']

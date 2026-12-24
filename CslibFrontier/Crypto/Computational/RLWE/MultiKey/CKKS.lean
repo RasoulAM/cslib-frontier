@@ -129,7 +129,7 @@ private theorem mkPhase_coeffs_eq_innerPoly {n d q₀ : ℕ} (s : Fin n → Nega
   rfl
 
 /-- Multi-key CKKS rescaling phase and `ℓ₁`-sharp error bound, derived from
-`exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg`: rescaling `ct` from `q` to `q'` maps
+`exists_moduleLWEModulusSwitch_phase_of_intCast`: rescaling `ct` from `q` to `q'` maps
 phase `v` to `v' = (q' / q) • v + e_rs` (exact over `ℝ`) with coefficient error at most
 `(1 + ∑ i, ∑ l, |(s i).coeffs l|) / 2` and canonical-embedding error at most `d` times that
 bound. -/
@@ -145,7 +145,7 @@ theorem mkRescale_phase_and_error_le {n d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
       (∀ j : Fin (d / 2),
         ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤
           (d : ℝ) * ((1 + ∑ i : Fin n, ∑ l : Fin d, |((s i).coeffs l : ℝ)|) / 2)) := by
-  obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg
+  obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast
     (p := q') (NeZero.pos q) (fun i => (ct.masks i).coeffs, ct.body.coeffs)
     (fun i => (s i).coeffs) v.coeffs (by rw [← mkPhase_coeffs_eq_innerPoly, hph]; rfl)
   obtain ⟨e_rs, hrs, hco, hemb⟩ :=
@@ -310,10 +310,12 @@ theorem mkCKKSDecrypt_approx_error_le {n d q B_sm : ℕ} (hd : d ≠ 0) {Δ B : 
       (B + (d : ℝ) * (n : ℝ) * (B_sm : ℝ)) / Δ := by
   let w := v - ∑ i, e_sm i
   have hsum_sm (k : Fin d) : |((∑ i : Fin n, e_sm i).coeffs k : ℝ)| ≤ (n : ℝ) * (B_sm : ℝ) := by
-    rw [Negacyclic.coeffs_sum, Finset.sum_apply, Int.cast_sum]
-    exact (Finset.abs_sum_le_sum_abs _ _).trans <|
-      (Finset.sum_le_sum fun i _ => (by exact_mod_cast hsm i k : _ ≤ (B_sm : ℝ))).trans_eq
-        (by simp)
+    have h : |(∑ i ∈ (Finset.univ : Finset (Fin n)), e_sm i).coeffs k| ≤
+        ((Finset.univ : Finset (Fin n)).card : ℤ) * (B_sm : ℤ) :=
+      ThresholdFHE.abs_sum_poly_le Finset.univ e_sm (fun i _ r => hsm i r) k
+    simpa only [Finset.card_univ, Fintype.card_fin] using
+      (by exact_mod_cast h : |((∑ i : Fin n, e_sm i).coeffs k : ℝ)| ≤
+        ((Finset.univ : Finset (Fin n)).card : ℝ) * (B_sm : ℝ))
   have hw_nowrap : ∀ k : Fin d, |(w.coeffs k : ℝ)| < (q : ℝ) / 2 := fun k => by
     simp only [w, Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub]
     exact (abs_sub _ _).trans_lt (lt_of_le_of_lt (add_le_add le_rfl (hsum_sm k)) (hnowrap k))
@@ -378,9 +380,8 @@ theorem mkCKKSDecrypt_mulRescale {n m q q' ℓ b B_s B_r B_b B_d B_f B_sm : ℕ}
   have hv' : ∀ j', ‖embedInt (pow_ne_zero m two_ne_zero) v' j'‖ ≤ Δ' * (M₁ * M₂) +
       mkCKKSMulRescaleErr n (2 ^ m) q q' b ℓ B_s B_r B_b B_d B_f Δ₁ Δ₂ M₁ M₂ E₁ E₂ := fun j' => by
     have hprod : ‖(Δ' : ℂ) * (z₁ j' * z₂ j')‖ ≤ Δ' * (M₁ * M₂) := by
-      have hm := (norm_mul (z₁ j') (z₂ j')).le.trans (mul_le_mul (hM₁ j') (hM₂ j')
-        (norm_nonneg _) ((norm_nonneg _).trans (hM₁ j')))
-      simpa [abs_of_pos hΔ'] using mul_le_mul_of_nonneg_left hm hΔ'.le
+      simpa [abs_of_pos hΔ'] using
+        mul_le_mul_of_nonneg_left (norm_mul_le_of_le (hM₁ j') (hM₂ j')) hΔ'.le
     calc
       ‖embedInt (pow_ne_zero m two_ne_zero) v' j'‖
           = ‖(embedInt (pow_ne_zero m two_ne_zero) v' j' - (Δ' : ℂ) * (z₁ j' * z₂ j')) +

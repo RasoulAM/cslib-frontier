@@ -777,11 +777,10 @@ theorem centerLiftPoly_castPoly_eq_of_real {d q : ℕ} {v : Negacyclic ℤ d}
 theorem norm_mul_approx_add_le {a b x y k : ℂ} {M₁ M₂ E₁ E₂ K : ℝ}
     (hM₁ : ‖a‖ ≤ M₁) (hM₂ : ‖b‖ ≤ M₂) (hE₁ : ‖x - a‖ ≤ E₁) (hE₂ : ‖y - b‖ ≤ E₂)
     (hK : ‖k‖ ≤ K) : ‖x * y + k - a * b‖ ≤ M₁ * E₂ + M₂ * E₁ + E₁ * E₂ + K := by
-  have hm {u v : ℂ} {U V : ℝ} (hu : ‖u‖ ≤ U) (hv : ‖v‖ ≤ V) : ‖u * v‖ ≤ U * V :=
-    (norm_mul u v).le.trans (mul_le_mul hu hv (norm_nonneg _) ((norm_nonneg _).trans hu))
   rw [show x * y + k - a * b = a * (y - b) + b * (x - a) + (x - a) * (y - b) + k by ring]
-  exact norm_add_le_of_le (norm_add_le_of_le (norm_add_le_of_le (hm hM₁ hE₂) (hm hM₂ hE₁))
-    (hm hE₁ hE₂)) hK
+  exact norm_add_le_of_le (norm_add_le_of_le (norm_add_le_of_le
+    (norm_mul_le_of_le hM₁ hE₂) (norm_mul_le_of_le hM₂ hE₁))
+    (norm_mul_le_of_le hE₁ hE₂)) hK
 
 /-- Decoding estimate in one slot: for `Δ > 0`, if `‖σ(v) j - Δ * target j‖ ≤ B`, then
 `‖decode hd Δ v j - target j‖` is at most `B / Δ`. -/

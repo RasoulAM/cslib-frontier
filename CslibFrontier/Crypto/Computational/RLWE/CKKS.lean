@@ -218,7 +218,7 @@ def rescale {d : ℕ} (q q' : ℕ) (ct : Ciphertext d q) : Ciphertext d q' where
     (rescale q q' ct).body.coeffs i = ZMod.modulusSwitch q' (ct.body.coeffs i) := by rfl
 
 /-- CKKS rescaling phase and `ℓ₁`-sharp error bound, derived from
-`exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg`: rescaling `ct` from `q` to `q'` maps
+`exists_moduleLWEModulusSwitch_phase_of_intCast`: rescaling `ct` from `q` to `q'` maps
 phase `v` to `v' = (q' / q) • v + e_rs` (exact over `ℝ`) with coefficient error
 `|e_rs.coeffs i| ≤ (1 + ∑ l, |s.coeffs l|) / 2` and canonical-embedding error
 `‖σ(e_rs) j‖ ≤ d * (1 + ∑ l, |s.coeffs l|) / 2`. -/
@@ -236,7 +236,7 @@ theorem rescale_phase_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
   have hc {q₀} (p : Negacyclic ℤ d) :
       (castPoly (q := q₀) p).coeffs = fun l => (p.coeffs l : ZMod q₀) :=
     funext fun _ => by simp [castPoly]
-  obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg
+  obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast
     (p := q') (NeZero.pos q) (fun _ : Fin 1 => ct.mask.coeffs, ct.body.coeffs)
     (fun _ : Fin 1 => s.coeffs) v.coeffs (funext fun i => by
       simpa only [Ciphertext.phase, Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, Pi.sub_apply,

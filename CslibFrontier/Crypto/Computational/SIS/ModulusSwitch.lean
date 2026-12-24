@@ -31,10 +31,9 @@ security reduction, sampling law, or native runtime bound is claimed.
 ## Main results
 
 * `exists_moduleLWEModulusSwitch_phase_of_lifts`: phase identity and rounding-error bounds
-  from arbitrary integer lifts and an explicit carry equation.
-* `exists_moduleLWEModulusSwitch_phase_of_intCast`: the bound from any integer phase representative.
-* `exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg`: the same bound for every target modulus,
-  including `0`.
+  from arbitrary integer lifts and an explicit carry equation (for any `p : ℕ`, including `0`).
+* `exists_moduleLWEModulusSwitch_phase_of_intCast`: the bound from any integer phase representative
+  for any target modulus `p : ℕ`, including `0`.
 * `exists_moduleLWEModulusSwitch_phase`: the bound for the canonical original phase,
   constructing the carry polynomial automatically.
 -/
@@ -81,9 +80,10 @@ private theorem abs_innerPoly_le_half_sum {k n : ℕ}
 
 The secret at both moduli is the cast of the same integer vector `s`. The carry equation is
 an integer equation, not an assumption about rounded values or the desired error bound.
-Both moduli are positive; no relative-size, primality or nontriviality assumption is needed. -/
+Only the source modulus `q` is required to be positive (`p = 0` is covered directly); no
+relative-size, primality or nontriviality assumption is needed. -/
 theorem exists_moduleLWEModulusSwitch_phase_of_lifts {k n q p : ℕ}
-    (hq : 0 < q) (hp : 0 < p) (ct : ModuleLWECiphertext k n q)
+    (hq : 0 < q) (ct : ModuleLWECiphertext k n q)
     (u s : Fin k → Fin n → ℤ) (v e w : Fin n → ℤ)
     (hu : (fun j i => (u j i : ZMod q)) = ct.1)
     (hv : (fun i => (v i : ZMod q)) = ct.2)
@@ -149,9 +149,10 @@ theorem exists_moduleLWEModulusSwitch_phase_of_lifts {k n q p : ℕ}
 
 /-- The phase bound for any supplied integer representative of the original phase.
 Carries are constructed from the modular phase identity, including representatives outside
-the centered interval. This lets plaintext/error decompositions reuse the same rounding bound. -/
+the centered interval, for any target modulus `p` (including `p = 0`). This lets plaintext/error
+decompositions reuse the same rounding bound. -/
 theorem exists_moduleLWEModulusSwitch_phase_of_intCast {k n q p : ℕ}
-    (hq : 0 < q) (hp : 0 < p) (ct : ModuleLWECiphertext k n q)
+    (hq : 0 < q) (ct : ModuleLWECiphertext k n q)
     (s : Fin k → Fin n → ℤ) (e : Fin n → ℤ)
     (he : (fun i => (e i : ZMod q)) =
       ct.2 - innerPoly ct.1 (fun j l => (s j l : ZMod q))) :
@@ -177,39 +178,17 @@ theorem exists_moduleLWEModulusSwitch_phase_of_intCast {k n q p : ℕ}
     rw [Int.cast_sub, Int.cast_sub, hm, congrFun hv i]
     exact sub_eq_zero.mpr (congrFun he i).symm
   choose w hw using hdvd
-  refine exists_moduleLWEModulusSwitch_phase_of_lifts hq hp ct u s v e w hu hv (funext fun i => ?_)
+  refine exists_moduleLWEModulusSwitch_phase_of_lifts hq ct u s v e w hu hv (funext fun i => ?_)
   have hi := hw i
-  dsimp only [Pi.sub_apply]; linarith
-
-/-- `exists_moduleLWEModulusSwitch_phase_of_intCast` for every target modulus `p`: switching to
-`p = 0` gives the zero ciphertext, whose phase is the zero representative. -/
-theorem exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg {k n q p : ℕ}
-    (hq : 0 < q) (ct : ModuleLWECiphertext k n q)
-    (s : Fin k → Fin n → ℤ) (e : Fin n → ℤ)
-    (he : (fun i => (e i : ZMod q)) =
-      ct.2 - innerPoly ct.1 (fun j l => (s j l : ZMod q))) :
-    ∃ e' : Fin n → ℤ,
-      (moduleLWEModulusSwitch p ct).2 -
-          innerPoly (moduleLWEModulusSwitch p ct).1 (fun j i => (s j i : ZMod p)) =
-        (fun i => (e' i : ZMod p)) ∧
-      (∀ i, |(e' i : ℚ) - (p : ℚ) / q * e i| ≤
-        (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2) ∧
-      (∀ i, |(e' i : ℚ)| ≤ (p : ℚ) / q * |(e i : ℚ)| +
-        (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2) := by
-  rcases Nat.eq_zero_or_pos p with rfl | hp
-  · have hnn : 0 ≤ (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2 :=
-      div_nonneg (add_nonneg zero_le_one (Finset.sum_nonneg fun _ _ =>
-        Finset.sum_nonneg fun _ _ => abs_nonneg _)) zero_le_two
-    exact ⟨0, funext fun i => by
-      simp [moduleLWEModulusSwitch, ZMod.modulusSwitch, innerPoly, ← Pi.zero_def],
-      fun _ => by simpa using hnn, fun _ => by simpa using hnn⟩
-  · exact exists_moduleLWEModulusSwitch_phase_of_intCast hq hp ct s e he
+  dsimp only [Pi.sub_apply]
+  linarith
 
 /-- The actual switched ciphertext phase is close to the scaled canonical original phase.
-Integer carries exist automatically; no no-wrap assumption is needed. The secret at the new
-modulus is obtained from the same integer secret `s`, not by rounding the secret. -/
+Integer carries exist automatically; no no-wrap assumption is needed, and `p = 0` is covered
+directly. The secret at the new modulus is obtained from the same integer secret `s`, not by
+rounding the secret. -/
 theorem exists_moduleLWEModulusSwitch_phase {k n q p : ℕ}
-    (hq : 0 < q) (hp : 0 < p) (ct : ModuleLWECiphertext k n q)
+    (hq : 0 < q) (ct : ModuleLWECiphertext k n q)
     (s : Fin k → Fin n → ℤ) :
     ∃ e' : Fin n → ℤ,
       (moduleLWEModulusSwitch p ct).2 -
@@ -221,7 +200,7 @@ theorem exists_moduleLWEModulusSwitch_phase {k n q p : ℕ}
       (∀ i, |(e' i : ℚ)| ≤ (p : ℚ) / q *
           |(((ct.2 - innerPoly ct.1 (fun j l => (s j l : ZMod q))) i).valMinAbs : ℚ)| +
         (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2) := by
-  exact exists_moduleLWEModulusSwitch_phase_of_intCast hq hp ct s _
+  exact exists_moduleLWEModulusSwitch_phase_of_intCast hq ct s _
     (funext fun _ => ZMod.coe_valMinAbs _)
 
 end Cslib.Crypto

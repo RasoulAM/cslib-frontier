@@ -228,20 +228,13 @@ theorem rnsMulRelin_phase_and_error_le {k d : ℕ} (hd : d ≠ 0) (B : RNSBasis 
     fun i => tensorMul (rct₁ i) (rct₂ i)
   refine ⟨p₁ * p₂ + e_ks, fun i => ?_, fun j => ?_⟩
   · rw [rnsMulRelin, hks_ph i, phase_tensorMul, hph₁ i, hph₂ i, map_add, map_mul]
-  · have hm {u v : ℂ} {U V : ℝ} (hu : ‖u‖ ≤ U) (hv : ‖v‖ ≤ V) : ‖u * v‖ ≤ U * V :=
-      (norm_mul u v).le.trans (mul_le_mul hu hv (norm_nonneg _) ((norm_nonneg _).trans hu))
-    have hks_emb := norm_embedInt_le hd e_ks
+  · have hks_emb := norm_embedInt_le hd e_ks
       (B := ((d * (∑ i : Fin k, B.q i / 2) * B_ksk : ℕ) : ℝ))
       (fun r => by
         rw [← Int.cast_abs]
         simpa only [Int.cast_natCast] using (Int.cast_le (R := ℝ)).mpr (hks_bd r)) j
-    rw [show embedInt hd (p₁ * p₂ + e_ks) j - w₁ j * w₂ j =
-        w₁ j * (embedInt hd p₂ j - w₂ j) + w₂ j * (embedInt hd p₁ j - w₁ j) +
-          (embedInt hd p₁ j - w₁ j) * (embedInt hd p₂ j - w₂ j) + embedInt hd e_ks j by
-      simp only [map_add, map_mul, Pi.add_apply, Pi.mul_apply]
-      ring]
-    refine (norm_add_le_of_le (norm_add_le_of_le (norm_add_le_of_le
-      (hm (hM₁ j) (hE₂ j)) (hm (hM₂ j) (hE₁ j))) (hm (hE₁ j) (hE₂ j))) hks_emb).trans ?_
+    simp only [map_add, map_mul, Pi.add_apply, Pi.mul_apply]
+    refine (norm_mul_approx_add_le (hM₁ j) (hM₂ j) (hE₁ j) (hE₂ j) hks_emb).trans ?_
     simp only [rnsMulRelinError, Nat.cast_mul]
     linarith [show (d : ℝ) * ((d : ℝ) * ((∑ i : Fin k, B.q i / 2 : ℕ) : ℝ) * (B_ksk : ℝ)) =
       (d : ℝ) ^ 2 * ((∑ i : Fin k, B.q i / 2 : ℕ) : ℝ) * (B_ksk : ℝ) by ring]
