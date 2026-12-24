@@ -12,10 +12,8 @@ public import CslibFrontier.Computability.WordRAM.ListOutput
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval.Distances
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval.Tables
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval.Tests
-import CslibFrontier.Computability.WordRAM.ListArray
 import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Set
 import Mathlib.Tactic.SplitIfs
 
 /-!
@@ -28,6 +26,7 @@ On a network in memory, `shrinkProg` writes the entries of `ExtendedSTNU.shrink`
 @[expose] public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
+open Cslib.Algorithms.ShortestPaths (zeroDiag)
 open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
 variable {n m w ws M b : ℕ} {σ : St n m} {s : Memory.State}
 variable {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {T : Fin n → Fin n → WithTop ℤ}

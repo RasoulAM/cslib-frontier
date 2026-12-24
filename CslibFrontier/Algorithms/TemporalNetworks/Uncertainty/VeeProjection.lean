@@ -27,7 +27,7 @@ public section
 
 namespace Cslib.Algorithms.TemporalNetworks.ExtendedSTNU
 
-open VeeWalk
+open ShortestPaths VeeWalk
 
 variable {V K G : Type*} [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G] [Fintype K]
   [DecidableEq V] {M : ExtendedSTNU V K G} {ω ω' : K → G} {d : V → V → WithTop G} {x y : V}
@@ -51,7 +51,8 @@ theorem projection_neg_iff (hω : ∀ k, 0 < ω k) (hω' : ∀ k, 0 < ω' k) :
 
 /-- Vee-paths after one duration has changed. -/
 theorem vee_projection (hω : ∀ k, 0 < ω k) (hω' : ∀ k, 0 < ω' k)
-    (hk : ∀ l, l ≠ k → ω' l = ω l) (hd : IsRef d) (hC : ∀ i j, d i j ≤ M.projection ω' i j)
+    (hk : ∀ l, l ≠ k → ω' l = ω l) (hd : IsDistanceMatrix d)
+    (hC : ∀ i j, d i j ≤ M.projection ω' i j)
     (h : Vee (M.projection ω') x y w) :
     Vee (M.projection ω) x y (w + |ω' k - ω k|) ∧
       (y = M.act k → ω' k ≤ ω k → Vee (M.projection ω) x y w) := by
@@ -76,11 +77,8 @@ theorem vee_projection (hω : ∀ k, 0 < ω k) (hω' : ∀ k, 0 < ω' k)
   have h₁ : 0 ≤ max (ω' k - ω k) 0 := le_max_right _ _
   have h₂ : 0 ≤ max (ω k - ω' k) 0 := le_max_right _ _
   have h₃ : max (ω' k - ω k) 0 + max (ω k - ω' k) 0 = |ω' k - ω k| := by
-    rcases le_total (ω k) (ω' k) with h | h
-    · rw [abs_of_nonneg (sub_nonneg.mpr h)]
-      grind
-    · rw [abs_of_nonpos (sub_nonpos.mpr h)]
-      grind
+    rw [abs_eq_max_neg]
+    grind
   have up : ∀ l, -ω l ≤ -ω' l + max (ω' k - ω k) 0 := fun l => by
     rcases eq_or_ne l k with rfl | hl
     · grind

@@ -213,7 +213,7 @@ structure ValidEvalKey {d n q ℓ ℓ_ks : ℕ} (b_g b_ks B_rgsw B_lweks : ℕ)
 `k * (q / 8) + e` with `|e| ≤ E`, `k` lies at least `rad` eighths inside the half-circle encoding
 `b`, and `8 * d * E + 2 * q * (1 + BitString.weight s) < rad * d * q`, then `signLUT d q` at the
 modulus-switched phase evaluates to `boolPhase q b`. -/
-private theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+private theorem signLUT_modSwitch_eq {d n q : ℕ} (hq8 : 8 ∣ q)
     {s : Fin n → Bool} {ct : LWECiphertext n q} {k rad E : ℕ} {e : ℤ} {b : Bool}
     (hct : ct.phase (binarySecret q s) = (((k : ℤ) * (q / 8 : ℕ) + e : ℤ) : ZMod q))
     (he : |e| ≤ (E : ℤ))
@@ -221,7 +221,9 @@ private theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
     (hmargin : 8 * d * E + 2 * q * (1 + BitString.weight s) < rad * d * q) :
     signLUT d q ((lweModSwitch (2 * d) ct).phase (binarySecret (2 * d) s)) =
       (boolPhase q b : ZMod q) := by
-  have hd : 0 < d := NeZero.pos d
+  have hd : 0 < d := Nat.pos_of_ne_zero fun hd0 => by
+    subst hd0
+    simp at hmargin
   have hq : 0 < q := Nat.pos_of_mul_pos_left (Nat.lt_of_le_of_lt (Nat.zero_le _) hmargin)
   have : NeZero q := ⟨hq.ne'⟩
   have : NeZero (2 * d) := ⟨by omega⟩
@@ -277,7 +279,7 @@ private theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
 
 /-- Deterministic post-modulus-switch `signLUT` phase correctness for affine gate combinations
 `shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩`. -/
-private theorem signLUT_modSwitch_affine {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+private theorem signLUT_modSwitch_affine {d n q B : ℕ} (hq8 : 8 ∣ q)
     {s : Fin n → Bool} {f : Bool → Bool → Bool} {scale rad : ℕ} {off : ℤ} {offset : ZMod q}
     (hoff : offset = (off : ZMod q) * ((q / 8 : ℕ) : ZMod q))
     (hf : ∀ b₁ b₂ : Bool,
@@ -360,7 +362,7 @@ or a uniform upper bound `n`). -/
 
 /-- Deterministic post-modulus-switch `signLUT` phase correctness for any `BootBinGate` under
 `op.marginOK d q B (BitString.weight s)`. -/
-theorem BootBinGate.signLUT_modSwitch_eq {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+theorem BootBinGate.signLUT_modSwitch_eq {d n q B : ℕ} (hq8 : 8 ∣ q)
     {s : Fin n → Bool} (op : BootBinGate)
     (hmargin : op.marginOK d q B (BitString.weight s))
     {ct₁ ct₂ : LWECiphertext n q} {b₁ b₂ : Bool} {e₁ e₂ : ℤ}

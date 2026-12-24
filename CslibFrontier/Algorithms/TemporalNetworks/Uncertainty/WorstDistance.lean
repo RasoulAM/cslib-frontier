@@ -77,7 +77,7 @@ The network has to be well-formed. There is no claim about running time.
 
 namespace Cslib.Algorithms.TemporalNetworks.ExtendedSTNU
 
-open VeeWalk
+open ShortestPaths VeeWalk
 
 variable {V K G : Type*} [AddCommGroup G] [LinearOrder G] [Fintype K] [DecidableEq V]
 
@@ -246,7 +246,7 @@ public theorem WellFormed.neg_of_wait (hN : N.WellFormed) (hq : N.wait x k = c) 
   exact_mod_cast this
 
 /-- How a vee-path goes on at a wait. -/
-public theorem vee_of_wait (hN : N.WellFormed) (hω : N.IsSituation ω) (hd : IsRef d)
+public theorem vee_of_wait (hN : N.WellFormed) (hω : N.IsSituation ω) (hd : IsDistanceMatrix d)
     (hC : ∀ i j, d i j ≤ N.projection ω i j) (hq : N.wait x k = c)
     (h₁ : c ≤ -ω k → ∃ b ≤ w, Walk (fun i j => N.nonnegPart j i) (0 ≤ ·) y (N.tgt k) b)
     (h₂ : -ω k < c → ∃ e, c + e ≤ w ∧ Vee (N.projection ω) (N.act k) y e) :
@@ -274,7 +274,7 @@ public theorem vee_of_wait (hN : N.WellFormed) (hω : N.IsSituation ω) (hd : Is
 
 /-- Every bound that the rounds find is reached by a vee-path. -/
 public theorem vee_of_iterate [Fintype V] (hN : N.WellFormed) (hω : N.IsSituation ω)
-    (hd : IsRef d) (hC : ∀ i j, d i j ≤ N.projection ω i j) (n : ℕ) :
+    (hd : IsDistanceMatrix d) (hC : ∀ i j, d i j ≤ N.projection ω i j) (n : ℕ) :
     ∀ x (w : G), (N.worstStep fun z => N.nonnegDist ks z y)^[n]
       (fun z => N.nonnegDist ks z y) x ≤ w → Vee (N.projection ω) x y w := by
   have good := hN.good hω
@@ -308,16 +308,7 @@ private structure Meets (N : ExtendedSTNU V K G) (F : V → WithTop G) : Prop wh
   tgt : ∀ k, F (N.tgt k) ≤ ((-N.lower k : G) : WithTop G) + F (N.act k)
   wait : ∀ x k, F x ≤ F (N.tgt k) ⊔ (N.wait x k + F (N.act k))
 
-omit [Fintype K] [DecidableEq V] in
-private theorem neg_add_le {u v : WithTop G} (h : u ≤ (a : G) + v) :
-    ((-a : G) : WithTop G) + u ≤ v := by
-  cases v with
-  | top => exact le_top
-  | coe v =>
-    obtain ⟨u, rfl, hu⟩ := WithTop.le_coe_iff.mp (h.trans_eq (WithTop.coe_add a v).symm)
-    exact_mod_cast (by grind : -a + u ≤ v)
-
-private theorem meets_of_isRef (hω : N.IsSituation ω) (hd : IsRef d)
+private theorem meets_of_isDistanceMatrix (hω : N.IsSituation ω) (hd : IsDistanceMatrix d)
     (hC : ∀ i j, d i j ≤ N.projection ω i j) (y : V) : N.Meets fun x => d x y where
   req x z := (hd.tri x y z).trans
     (add_le_add_left ((hC x z).trans (projection_le_req x z)) _)
@@ -332,8 +323,9 @@ private theorem meets_of_isRef (hω : N.IsSituation ω) (hd : IsRef d)
     refine (hd.tri x y (N.act k)).trans ?_
     rcases le_sup_iff.mp h₁ with h | h
     · exact le_sup_of_le_right (add_le_add_left h _)
-    · refine le_sup_of_le_left ((add_le_add_left h _).trans (neg_add_le ?_))
-      exact (hd.tri _ y (N.tgt k)).trans (add_le_add_left h₂ _)
+    · refine le_sup_of_le_left ((add_le_add_left h _).trans ?_)
+      refine (add_le_add_right ((hd.tri _ y (N.tgt k)).trans (add_le_add_left h₂ _)) _).trans_eq ?_
+      rw [← add_assoc, ← WithTop.coe_add, neg_add_cancel, WithTop.coe_zero, zero_add]
 
 omit [Fintype K] [DecidableEq V] in
 private theorem Vee.le_add (hF : ∀ x z, F x ≤ C x z + F z) (h : Vee C x y w) :
@@ -396,7 +388,7 @@ private theorem Meets.exists_situation (h : N.Meets F) (hlow : ∀ k, N.lower k 
 
 /-- Shortest distances `dd ω` for all durations `ω`, reached by vee-paths. -/
 public structure Dists (N : ExtendedSTNU V K G) (dd : (K → G) → V → V → WithTop G) : Prop where
-  ref : ∀ ω, N.IsSituation ω → IsRef (dd ω)
+  ref : ∀ ω, N.IsSituation ω → IsDistanceMatrix (dd ω)
   le : ∀ ω, N.IsSituation ω → ∀ i j, dd ω i j ≤ N.projection ω i j
   vees : ∀ ω, N.IsSituation ω → HasVees (N.projection ω) (dd ω)
 
@@ -440,10 +432,7 @@ private theorem le_common_iff {τ : V → K → Prop} {b : WithTop G} : b ≤ N.
       (τ x k → N.tgt k = z → b ≤ 0) ∧ (¬ τ x k → N.act k = z → b ≤ N.wait x k) := by
   have h : ∀ (p q : Prop) [Decidable (p ∧ q)] (u : WithTop G),
       b ≤ (if p ∧ q then u else ⊤) ↔ (p → q → b ≤ u) := fun p q _ u => by
-    split_ifs with h
-    · simp [h]
-    · simp only [le_top, true_iff]
-      exact fun hp hq => absurd ⟨hp, hq⟩ h
+    split_ifs <;> simp_all
   simp only [common, le_inf_iff, Finset.le_inf_iff, Finset.mem_univ, true_imp_iff, h, and_assoc]
 
 /-- **One situation is the worst for all starting points.** -/
@@ -457,8 +446,8 @@ private theorem exists_worst [Finite V] (D : N.Dists dd) (hN : N.WellFormed) (y 
   have : Nonempty Ω := ⟨N.lower, fun k => ⟨le_rfl, hN.lower_le_upper k⟩⟩
   have hr : IsDirected Ω r := ⟨fun ω ω' => by
     obtain ⟨ω₂, h₂, h⟩ := D.dominate hN (y := y)
-      ((meets_of_isRef ω.property (D.ref _ ω.property) (D.le _ ω.property) y).sup
-        (meets_of_isRef ω'.property (D.ref _ ω'.property) (D.le _ ω'.property) y))
+      ((meets_of_isDistanceMatrix ω.property (D.ref _ ω.property) (D.le _ ω.property) y).sup
+        (meets_of_isDistanceMatrix ω'.property (D.ref _ ω'.property) (D.le _ ω'.property) y))
       (by simp [(D.ref _ ω.property).self, (D.ref _ ω'.property).self])
     exact ⟨⟨ω₂, h₂⟩, fun x => le_sup_left.trans (h x), fun x => le_sup_right.trans (h x)⟩⟩
   let τ : Ω → V → K → Prop := fun ω x k => N.wait x k ≤ ((-ω.val k : G) : WithTop G)
@@ -479,7 +468,7 @@ private theorem exists_worst [Finite V] (D : N.Dists dd) (hN : N.WellFormed) (y 
   have up : ∀ t : Set.range τ, ∃ ω' : Ω, ∀ ω, τ ω = t → r ω ω' := by
     rintro ⟨_, ω₀, rfl⟩
     obtain ⟨s, hs⟩ := hs _ ω₀.property
-    obtain ⟨e, he⟩ := exists_isDist (D := N.common (τ ω₀)) (s := s) fun i j =>
+    obtain ⟨e, he⟩ := exists_isShortestDistanceMatrix (D := N.common (τ ω₀)) (s := s) fun i j =>
       (hs i j).trans (add_le_add_right (low ω₀ i j) _)
     have hle : ∀ {x z} {b : WithTop G}, N.common (τ ω₀) x z ≤ b → e x y ≤ b + e z y :=
       fun h => (he.tri _ y _).trans (add_le_add_left ((he.le _ _).trans h) _)
@@ -498,7 +487,7 @@ private theorem exists_worst [Finite V] (D : N.Dists dd) (hN : N.WellFormed) (y 
     | coe w =>
       obtain ⟨p, hp, rfl⟩ := he.walk x y w hw
       have hD := D.ref _ ω.property
-      exact le_walkWeight_of_triangle hD.self (fun i j => hω ▸ low ω i j) hD.tri hp
+      exact hD.le_walkWeight (fun i j => hω ▸ low ω i j) hp
   choose f hf using up
   obtain ⟨ω, hω⟩ := (directed_id (r := r)).finite_le f
   exact ⟨ω.val, ω.property, fun ω' h' x =>
@@ -511,7 +500,7 @@ private def Below (N : ExtendedSTNU V K G) : V → V → Prop :=
   Relation.TransGen fun x z => N.projection N.lower x z < 0
 
 private theorem Below.neg (h : N.Below x z) (hN : N.WellFormed) (hω : N.IsSituation ω)
-    (hd : IsRef d) (hC : ∀ i j, d i j ≤ N.projection ω i j) :
+    (hd : IsDistanceMatrix d) (hC : ∀ i j, d i j ≤ N.projection ω i j) :
     ∃ a : G, a < 0 ∧ d x z ≤ (a : WithTop G) := by
   have key : ∀ {u v}, N.projection N.lower u v < 0 → ∃ a : G, a < 0 ∧ d u v ≤ (a : WithTop G) := by
     intro u v h
@@ -590,7 +579,7 @@ variable {ω' : K → G} {L : K → Prop} {f : G}
 
 /-- The nonnegative half of a vee-path. -/
 private theorem Probe.forward (P : N.Probe ω ω' L x) (hN : N.WellFormed) (hks : ∀ v, v ∈ ks)
-    (hd : IsRef d) (hC : ∀ i j, d i j ≤ N.projection ω' i j)
+    (hd : IsDistanceMatrix d) (hC : ∀ i j, d i j ≤ N.projection ω' i j)
     (hF : ∀ u z, F u ≤ N.projection ω u z + F z) (hy : F y = 0)
     (hx : ∀ u, N.Below x u → F u ≤ f → False) {u : V}
     (h : Walk (N.projection ω') (0 ≤ ·) u y b) : N.Honest ks F f y u b ∨ ∃ k, L k ∧ ∃ p b' : G,
@@ -765,8 +754,6 @@ private theorem iterate_le_worst (D : N.Dists dd) (hN : N.WellFormed) (hks : ∀
     ∀ x, {z | N.Below x z}.ncard ≤ n → ∀ f : G, dd ω x y = f →
       (N.worstStep fun z => N.nonnegDist ks z y)^[n] (fun z => N.nonnegDist ks z y) x ≤ f := by
   have hd := D.ref ω hω
-  have hF : ∀ u z, dd ω u y ≤ N.projection ω u z + dd ω z y := fun u z =>
-    (hd.tri u y z).trans (add_le_add_left (D.le ω hω u z) _)
   -- Each negative step leads to fewer time-points.
   have fewer : ∀ {x z}, N.Below x z → {v | N.Below z v}.ncard < {v | N.Below x v}.ncard := by
     intro x z h
@@ -797,7 +784,7 @@ public theorem IsDispatchable.exists_dists [Nontrivial G] (h : N.IsDispatchable)
           ∀ i j, (s j : WithTop G) ≤ s i + E i j) → ∀ i j, dd ω i j ≤ E i j := by
   have ref : ∀ ω, ∃ d, N.IsSituation ω → _ := fun ω => by
     by_cases hω : N.IsSituation ω
-    · exact (exists_ref (h ω hω)).imp fun d hd _ => hd
+    · exact (exists_isDistanceMatrix (h ω hω)).imp fun d hd _ => hd
     · exact ⟨fun _ _ => 0, fun h => absurd h hω⟩
   choose dd hdd using ref
   refine ⟨dd, ⟨fun ω hω => (hdd ω hω).1, fun ω hω => (hdd ω hω).2.1,
@@ -807,9 +794,9 @@ public theorem IsDispatchable.exists_dists [Nontrivial G] (h : N.IsDispatchable)
   exact ⟨s, ((hdd ω hω).2.2.1.meets_iff (hdd ω hω).2.1).mp
     fun i j => hs.le_add i (hl i) j (hl j)⟩
 
-/-- Bounds from `worstDist` are reached by vee-paths, also if the network is not dispatchable. -/
+/-- Bounds from `worstDist` are reached by vee-paths, even if the network is not dispatchable. -/
 public theorem vee_of_worstDist_le [Fintype V] (hN : N.WellFormed)
-    (hω : N.IsSituation ω) (hd : IsRef d) (hC : ∀ i j, d i j ≤ N.projection ω i j)
+    (hω : N.IsSituation ω) (hd : IsDistanceMatrix d) (hC : ∀ i j, d i j ≤ N.projection ω i j)
     (h : N.worstDist ks x y ≤ (w : WithTop G)) : Vee (N.projection ω) x y w :=
   vee_of_iterate hN hω hd hC ks.length x w h
 

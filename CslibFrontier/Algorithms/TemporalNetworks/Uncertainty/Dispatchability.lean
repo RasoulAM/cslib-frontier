@@ -122,7 +122,7 @@ structure ExtendedSTNU (V K G : Type*) extends STNU V K G where
   /-- The waits, as entries towards the activation of the link. -/
   wait : V → K → WithTop G
 
-open Cslib.ForMathlib.WithTop
+open Cslib.Algorithms.ShortestPaths Cslib.ForMathlib.WithTop
 
 namespace ExtendedSTNU
 
@@ -682,7 +682,7 @@ private theorem Follows.isSync (hN : N.WellFormed) (hω : N.IsSituation ω)
   -- Whatever the run contains besides `l` ends exactly at the time of `a`.
   have hge : ∀ v ∈ l₁, v ∉ l → s a ≤ s₁ v := by
     intro v hv hvl
-    obtain ⟨⟨k, rfl⟩, hmax, -⟩ := hextra v hv hvl
+    obtain ⟨⟨k, rfl⟩, -, -⟩ := hextra v hv hvl
     have hen : ∀ j, N.projection ω (N.tgt k) j < 0 → j ∈ l := by
       intro j hj
       by_contra hjl

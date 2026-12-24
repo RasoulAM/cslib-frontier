@@ -41,7 +41,7 @@ Word-RAM realization layer ([BenderFarachColtonKuszmaulKuszmaul2024], Sections 4
   `FastEpochInvGen` preservation bridge for committing a completed shadow B+-tree slice.
 * `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.shadow_tiers_preserve`,
   `shadow_owned_mem_bounds`, `shadow_owned_mem_tryBound`, `extractFastMeta_congr_bt`,
-  `shadow_trie_congr`, `shadow_frame_preserves`, `shadow_cur_old_preserves`,
+  `shadow_bp_congr`, `shadow_trie_congr`, `shadow_frame_preserves`, `shadow_cur_old_preserves`,
   `shadow_bt_complete_preserves`, `writeBktLane_step`: cross-region frame, metadata-congruence,
   and bucket-lane step bridges shared with deamortized shadow compaction and candidate
   salt-search transitions.
@@ -311,7 +311,9 @@ private theorem shadow_bp_meta_bounds {fl : FastEpochLayout} {w fr : ℕ} (hv : 
   exact ⟨by wram_omega, by wram_omega, by wram_omega, by wram_omega, by wram_omega,
     by wram_omega, by wram_omega, by wram_omega⟩
 
-private theorem shadow_bp_congr {fl : FastEpochLayout} {w : ℕ} {bp : BlockPoolState}
+/-- Shared cross-region bridge preserving `BlockPoolRep` across any modification
+`Memory.Modifies S s t` bounded by `TrySaltMemBound fl` that preserves `BktSlotsPres fl 5`. -/
+theorem shadow_bp_congr {fl : FastEpochLayout} {w : ℕ} {bp : BlockPoolState}
     {S : Set ℕ} {s t : Memory.State} (hv : fl.Valid w s.frontier) (hcv : bp.CoreValid)
     (hS : ∀ a ∈ S, TrySaltMemBound fl a) (hmod : Memory.Modifies S s t)
     (hslots : BktSlotsPres fl 5 s.mem t.mem) (hrep : BlockPoolRep fl.mp bp s.mem) :
@@ -765,8 +767,7 @@ theorem shadow_cur_old_preserves
         ∃ u : Fin fl.U, fpReducedKey fl.c fl.U fl.N θ_fp u = rk ∧
           fastKeyAt fl bp θ_bkt t.mem b loc = u.val)
     else mapOld = (fun _ => none) ∧ (extractFastMeta fl t.mem).tryAct = 0 ∧
-      ClearableBufTrie oldTr ∧ oldTr.nodeAlloc ≤ max 1 ((1 + cTabWhp fl.c * qEpochWhp fl.N) -
-        4 * (cTabWhp fl.c + 2) * ((extractFastMeta fl t.mem).subStep - qEpochWhp fl.N / 2))) := by
+      FastOldClearBound fl (extractFastMeta fl t.mem).subStep oldTr) := by
   have hcur := htiers.cur_tier
   refine ⟨⟨hcb.symm ▸ htr' _ curTr hcur.mem_rep, hcur.valid, fun rk b' loc' hm =>
       let ⟨hb', hl', u', hrk', hk'⟩ := hcur.sound rk b' loc' hm
