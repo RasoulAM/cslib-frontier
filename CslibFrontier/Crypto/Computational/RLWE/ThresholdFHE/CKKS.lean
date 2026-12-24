@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 public import CslibFrontier.Init
 
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Linarith
@@ -21,9 +21,9 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# 1-Round Threshold CKKS Decryption, Multi-Query Simulation and IND-CPA^D Flooding
+# 1-Round Threshold CKKS Decryption and Single-Honest-Party IND-CPA^D Flooding
 
-Formalizes 1-round threshold approximate decryption and smudging simulation for CKKS over
+Formalizes 1-round threshold approximate decryption and single-honest-party smudging for CKKS over
 `Negacyclic (ZMod q) d` on top of `CslibFrontier.Crypto.Computational.RLWE.CKKS` and the threshold
 FHE infrastructure in `Decrypt`, `Simulation`, `Shamir`, and `CKKSAndTFHE.INDCPAD`. Background:
 threshold FHE decryption and noise smudging [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
@@ -31,26 +31,23 @@ threshold FHE decryption and noise smudging [AsharovJainLopezAltTromerVaikuntana
 approximate arithmetic [CheonKimKimSong2017], and IND-CPA^D security for approximate HE
 [LiMicciancio2021].
 
-1. **1-round threshold CKKS approximate decryption** (`ckksDecrypt`, `ckksDecrypt_eq`,
+1. **1-round threshold CKKS approximate decryption** (`ckksDecrypt`,
    `ckks_decrypt_approx_error_of_sum`, `ckks_replicated_decrypt_approx_error_le`,
-   `ckksShamirDecrypt`, `ckksShamirDecrypt_eq`,
-   `ckks_shamir_decrypt_approx_error_of_lagrange_le`, `ckks_shamir_decrypt_approx_error_le`):
-   supports additive `n`-of-`n`, monotone `AccessStructure` via `replicatedAccessScheme`, and
-   `(k + 1)`-of-`n` Shamir sharing (absorbing `(n!) ^ 2` directly into the real scaling factor `Δ`,
-   with no `Nat.Coprime (Nat.factorial n) t` requirement).
-2. **Multi-query (`Q`-ciphertext) partial-decryption statistical simulation**
-   (`ckks_partialDecrypt_multi_closeTo`, `ckks_replicated_partialDecrypt_multi_closeTo`,
-   `ckks_shamir_partialDecrypt_multi_closeTo`): reuses `partialDecrypt_multi_closeTo`,
-   `replicated_partialDecrypt_multi_closeTo`, and `multiShamir_closeTo` directly at `scale = 1`.
-3. **Single-honest-party flooding and `IND-CPA^D` security** (`ckksThresholdDecPMF`,
+   `ckksShamirDecrypt`, `ckks_shamir_decrypt_approx_error_of_lagrange_le`,
+   `ckks_shamir_decrypt_approx_error_le`): supports additive `n`-of-`n`, monotone `AccessStructure`
+   via `replicatedAccessScheme`, and `(k + 1)`-of-`n` Shamir sharing (absorbing `(n!) ^ 2` directly
+   into the real scaling factor `Δ`, with no `Nat.Coprime (Nat.factorial n) t` requirement).
+2. **Single-honest-party flooding and `IND-CPA^D` security** (`ckksThresholdDecPMF`,
    `ckksThresholdIdealDecPMF`, `ckksThresholdDecPMF_coeff_error_le`,
    `closeTo_ckksThresholdDec_ideal`, `ckksThresholdFreshScheme`,
    `ckksThresholdFreshScheme_dec_error_le`, `indCPADAdvantage_ckksThresholdFreshScheme_le`):
-   for any proper corrupt coalition `C ≠ Finset.univ` whose shares are exposed in `PK`, under
-   semi-honest uniform smudging across all `n` parties a single party's smudging polynomial (in
-   particular, any honest party) absorbs `e`, yielding a `CloseTo` distance
-   `(d * B_e) / (2 * B_sm + 1)` independent of `n` and a concrete `IND-CPA^D`
-   statistical-simulation step on fresh encryptions.
+   parameterized by a corrupt coalition `C : Finset (Fin n)`, pairing the combined decryption output
+   with the corrupt coalition's own semi-honest smudging coins `(e_sm i)_{i ∈ C}` (and exposing
+   corrupt shares in `PK`). When `C ≠ Finset.univ`, pivoting on the honest party
+   `canonicalHonest C hC ∉ C` absorbs `e` while leaving all remaining coins (including `C`'s)
+   unchanged, yielding `CloseTo` distance `(d * B_e) / (2 * B_sm + 1)` independent of `n` and a
+   concrete `IND-CPA^D` statistical-simulation step on fresh encryptions. When `C = Finset.univ`,
+   subtracting the exposed corrupt smudging coins breaks flooding with `Game.advantage = 1`.
 
 ## Scope
 
@@ -59,10 +56,18 @@ approximate arithmetic [CheonKimKimSong2017], and IND-CPA^D security for approxi
     BFV/BGV threshold decryption.
   - `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Shamir.lean` treats exact Shamir
     BFV/BGV decryption requiring `Nat.Coprime n! t`.
-  - `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Simulation.lean` treats generic
-    `multiAdditiveReal`/`multiReplicatedReal` simulation at arbitrary `scale`.
+  - `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Simulation.lean` and `Shamir.lean` cover
+    multi-query partial-decryption transcripts directly via `partialDecrypt_multi_closeTo`,
+    `replicated_partialDecrypt_multi_closeTo`, and `multiShamir_closeTo` (instantiated at
+    `scale = 1` for CKKS; no duplicate CKKS wrappers are added here).
   - `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean` instantiates single-key
     `ckksFloodedFreshScheme` (`PK = Unit`).
+* `INDCPAD.ApproxHEScheme` models combined-output decryption (with the corrupt coalition's own
+  semi-honest smudging coins `(e_sm i)_{i ∈ C}` exposed in `Out`) rather than individual honest
+  partial decryptions `(p_i)_{i ∉ C}`, since `INDCPAD.indCPADSimOracle`'s `sim : PK → M → PMF Out`
+  does not take the ciphertext `ct`. Individual partial-decryption transcripts are directly covered
+  by `partialDecrypt_multi_closeTo`, `replicated_partialDecrypt_multi_closeTo`, and
+  `multiShamir_closeTo` at `scale = 1`.
 * `ckksThresholdFreshScheme` covers fresh encryptions (`Op = Empty`) with semi-honest corrupt
   shares exposed in `PK` and yields a concrete `Adv(A) ≤ Adv_sim(A) + 2 * q_D * δ` statistical-
   simulation step (`s_share` sums to `s`; fresh encryption randomness and smudging randomness are
@@ -73,33 +78,28 @@ approximate arithmetic [CheonKimKimSong2017], and IND-CPA^D security for approxi
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.ckksDecrypt`: 1-round additive/replicated threshold CKKS
-  approximate decryption via `CKKS.decrypt`.
-* `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecrypt`: 1-round Shamir threshold CKKS approximate
-  decryption absorbing `(n!) ^ 2` into `Δ`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.ckksDecrypt` (interface lemma `ckksDecrypt_eq`): 1-round
+  additive/replicated threshold CKKS approximate decryption via `CKKS.decrypt`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecrypt` (interface lemma `ckksShamirDecrypt_eq`):
+  1-round Shamir threshold CKKS approximate decryption absorbing `(n!) ^ 2` into `Δ`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdDecPMF`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdIdealDecPMF`: real and plaintext-only ideal `n`-party
-  flooded threshold CKKS decryption distributions.
+  flooded threshold CKKS decryption distributions returning `(out, (e_sm i)_{i ∈ C})`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdFreshScheme`: `n`-party additive threshold CKKS
-  `INDCPAD.ApproxHEScheme` exposing corrupt coalition shares `C` in `PK` (`Op = Empty`).
+  `INDCPAD.ApproxHEScheme` exposing corrupt coalition shares `C` in `PK` and corrupt smudging coins
+  in `Out` (`Op = Empty`).
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.ckksDecrypt_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ckks_decrypt_approx_error_of_sum`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ckks_replicated_decrypt_approx_error_le`: additive and
-  monotone access-structure 1-round threshold CKKS decryption specification and error bounds.
-* `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecrypt_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ckks_shamir_decrypt_approx_error_of_lagrange_le`,
+* `Cslib.Crypto.RLWE.ThresholdFHE.ckks_decrypt_approx_error_of_sum`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.ckks_replicated_decrypt_approx_error_le`: additive and monotone
+  access-structure 1-round threshold CKKS decryption error bounds.
+* `Cslib.Crypto.RLWE.ThresholdFHE.ckks_shamir_decrypt_approx_error_of_lagrange_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ckks_shamir_decrypt_approx_error_le`: Shamir 1-round threshold
-  CKKS decryption specification and `(n!) ^ 2`-canceled error bound.
-* `Cslib.Crypto.RLWE.ThresholdFHE.ckks_partialDecrypt_multi_closeTo`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ckks_replicated_partialDecrypt_multi_closeTo`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ckks_shamir_partialDecrypt_multi_closeTo`: multi-ciphertext
-  `CloseTo` simulation bounds for additive, replicated, and Shamir threshold CKKS.
+  CKKS decryption `(n!) ^ 2`-canceled error bounds.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdDecPMF_coeff_error_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.closeTo_ckksThresholdDec_ideal`: support error bound and
-  `n`-independent single-honest-party flooding `CloseTo` bound.
+  `n`-independent single-honest-party flooding `CloseTo` bound for `C ≠ Finset.univ`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdFreshScheme_dec_error_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_ckksThresholdFreshScheme_le`: paired
   approximate correctness and `IND-CPA^D` statistical-simulation step for
@@ -332,7 +332,7 @@ theorem ckks_shamir_decrypt_approx_error_le {d q k n B_e B_sm : ℕ} [Fact q.Pri
     linarith [hprod]
   exact hlag.trans hnum
 
-/-! ### 2. Multi-Query (`Q`-Ciphertext) Partial-Decryption Statistical Simulation -/
+/-! ### 2. Single-Honest-Party Additive Flooding and IND-CPA^D Security (`C ⊂ Fin n`) -/
 
 private theorem ofReal_smudging_eq_coe (d B_e B_sm : ℕ) :
     ENNReal.ofReal (((d : ℝ) * (B_e : ℝ)) / (2 * (B_sm : ℝ) + 1)) =
@@ -343,73 +343,25 @@ private theorem ofReal_smudging_eq_coe (d B_e B_sm : ℕ) :
     show (2 * (B_sm : ℝ≥0) + 1 : ℝ≥0) = ((2 * B_sm + 1 : ℕ) : ℝ≥0) by push_cast; rfl,
     ENNReal.ofReal_natCast, ENNReal.coe_natCast]
 
-/-- Multi-query additive `n`-of-`n` partial-decryption statistical simulation for CKKS, reusing
-`partialDecrypt_multi_closeTo` directly at `scale = 1`. -/
-theorem ckks_partialDecrypt_multi_closeTo {d q n Q B_sm : ℕ} [NeZero q]
-    (s : Negacyclic (ZMod q) d) (cts : Fin Q → Ciphertext d q)
-    (ms errs : Fin Q → Negacyclic ℤ d) (B_e : Fin Q → ℕ)
-    (hphase : ∀ k : Fin Q, (cts k).phase s = castPoly (ms k + errs k))
-    (he : ∀ k : Fin Q, ∀ r : Fin d, |(errs k).coeffs r| ≤ (B_e k : ℤ))
-    (C : Finset (Fin n)) (hC : C ≠ Finset.univ) :
-    CloseTo (multiAdditiveReal 1 B_sm s cts C)
-      (multiAdditiveSim 1 B_sm cts (fun k => castPoly (ms k)) C hC)
-      (∑ k : Fin Q, ((((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1) : ℝ≥0))) := by
-  simpa only [ofReal_smudging_eq_coe] using
-    partialDecrypt_multi_closeTo (B_sm := B_sm) 1 s cts (fun k => castPoly (ms k)) errs B_e
-      (fun k => by simpa only [map_add, one_smul] using hphase k) he C hC
-
-/-- Multi-query monotone access-structure partial-decryption statistical simulation for CKKS via
-`replicatedAccessScheme`, reusing `replicated_partialDecrypt_multi_closeTo` at `scale = 1`. -/
-theorem ckks_replicated_partialDecrypt_multi_closeTo {Party : Type*} [Fintype Party]
-    [DecidableEq Party] {d q Q B_sm : ℕ} [NeZero q]
-    (A : AccessStructure Party) [DecidablePred A.authorized] (hempty : ¬ A.authorized ∅)
-    (S : Finset Party) (hS : A.authorized S) (s : Negacyclic (ZMod q) d)
-    (cts : Fin Q → Ciphertext d q) (ms errs : Fin Q → Negacyclic ℤ d) (B_e : Fin Q → ℕ)
-    (hphase : ∀ k : Fin Q, (cts k).phase s = castPoly (ms k + errs k))
-    (he : ∀ k : Fin Q, ∀ r : Fin d, |(errs k).coeffs r| ≤ (B_e k : ℤ))
-    (C : Finset Party) (hC : ¬ A.authorized C) :
-    CloseTo (multiReplicatedReal A hempty S hS 1 B_sm s cts C)
-      (multiReplicatedSim A S hS 1 B_sm cts (fun k => castPoly (ms k)) C hC)
-      (∑ k : Fin Q, ((((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1) : ℝ≥0))) := by
-  simpa only [ofReal_smudging_eq_coe] using
-    replicated_partialDecrypt_multi_closeTo (B_sm := B_sm) A hempty S hS 1 s cts
-      (fun k => castPoly (ms k)) errs B_e
-      (fun k => by simpa only [map_add, one_smul] using hphase k) he C hC
-
-/-- Multi-query `(k + 1)`-of-`n` Shamir partial-decryption statistical simulation for CKKS, reusing
-`multiShamir_closeTo` directly at `scale = 1`. -/
-theorem ckks_shamir_partialDecrypt_multi_closeTo {d q k n Q : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q) (B_sm : ℕ) (s : Negacyclic (ZMod q) d)
-    (cts : Fin Q → Ciphertext d q) (ms errs : Fin Q → Negacyclic ℤ d) (B_e : Fin Q → ℕ)
-    (S C L : Finset (Fin n)) (hCL : C ⊆ L) (hL : L.card = k)
-    (hphase : ∀ cIdx : Fin Q, (cts cIdx).phase s = castPoly (ms cIdx + errs cIdx))
-    (he : ∀ cIdx : Fin Q, ∀ r : Fin d, |(errs cIdx).coeffs r| ≤ (B_e cIdx : ℤ)) :
-    CloseTo (multiShamirReal hkn hnq 1 B_sm s cts S C)
-      (multiShamirSim hkn hnq 1 B_sm cts (fun cIdx => castPoly (ms cIdx)) S C L hCL)
-      (∑ cIdx : Fin Q,
-        ((((S \ C).card * d * Nat.factorial n ^ 2 * B_e cIdx : ℕ) : ℝ≥0) /
-          (2 * B_sm + 1) : ℝ≥0)) :=
-  multiShamir_closeTo hkn hnq 1 B_sm s cts (fun cIdx => castPoly (ms cIdx)) errs B_e S C L
-    hCL hL (fun cIdx => by simpa only [map_add, one_smul] using hphase cIdx) he
-
-/-! ### 3. Single-Honest-Party Additive Flooding and IND-CPA^D Security (`C ⊂ Fin n`) -/
-
-/-- Real `n`-party additive threshold CKKS flooded decryption distribution: draws independent
-uniform smudging polynomials `e_sm : Fin n → Negacyclic ℤ d` from `polyUniformPMF d B_sm`,
-evaluates `partialScaled 1 ct (s_share i) (e_sm i)`, and outputs `centerLiftPoly` of the combined
-ciphertext phase. -/
-noncomputable def ckksThresholdDecPMF {d q n : ℕ} (B_sm : ℕ)
-    (s_share : Fin n → Negacyclic (ZMod q) d) (ct : Ciphertext d q) : PMF (Negacyclic ℤ d) :=
+/-- Real `n`-party additive threshold CKKS flooded decryption distribution for corrupt coalition
+`C`: draws independent uniform smudging polynomials `e_sm : Fin n → Negacyclic ℤ d` from
+`polyUniformPMF d B_sm`, evaluates `partialScaled 1 ct (s_share i) (e_sm i)`, and outputs
+`centerLiftPoly` of the combined phase paired with `C`'s own semi-honest smudging coins
+`fun i : C => e_sm i.val`. -/
+noncomputable def ckksThresholdDecPMF {d q n : ℕ} (C : Finset (Fin n)) (B_sm : ℕ)
+    (s_share : Fin n → Negacyclic (ZMod q) d) (ct : Ciphertext d q) :
+    PMF (Negacyclic ℤ d × ((i : C) → Negacyclic ℤ d)) :=
   (piFintype fun _ : Fin n => polyUniformPMF d B_sm).map fun e_sm =>
-    centerLiftPoly (combine Finset.univ ct fun i => partialScaled 1 ct (s_share i) (e_sm i))
+    (centerLiftPoly (combine Finset.univ ct fun i => partialScaled 1 ct (s_share i) (e_sm i)),
+      fun i : C => e_sm i.val)
 
-/-- Ideal plaintext-only threshold CKKS flooded decryption simulator: draws fresh independent
-smudging polynomials `e_sm : Fin n → Negacyclic ℤ d` and outputs `m.poly - ∑ i, e_sm i` without
-using `s_share` or `ct`. -/
-noncomputable def ckksThresholdIdealDecPMF {d M_max n : ℕ} (B_sm : ℕ)
-    (m : BoundedPoly d M_max) : PMF (Negacyclic ℤ d) :=
+/-- Ideal plaintext-only threshold CKKS flooded decryption simulator for corrupt coalition `C`:
+draws fresh independent smudging polynomials `e_sm : Fin n → Negacyclic ℤ d` and outputs
+`(m.poly - ∑ i, e_sm i, fun i : C => e_sm i.val)` without using `s_share` or `ct`. -/
+noncomputable def ckksThresholdIdealDecPMF {d M_max n : ℕ} (C : Finset (Fin n)) (B_sm : ℕ)
+    (m : BoundedPoly d M_max) : PMF (Negacyclic ℤ d × ((i : C) → Negacyclic ℤ d)) :=
   (piFintype fun _ : Fin n => polyUniformPMF d B_sm).map fun e_sm =>
-    m.poly - ∑ i : Fin n, e_sm i
+    (m.poly - ∑ i : Fin n, e_sm i, fun i : C => e_sm i.val)
 
 private theorem mem_support_pi_polyUniformPMF {d B_sm n : ℕ}
     {e_sm : Fin n → Negacyclic ℤ d}
@@ -455,19 +407,21 @@ private theorem centerLiftPoly_threshold_combine_eq {d q n M_max B_e B_sm : ℕ}
 satisfies `|(y - m.poly).coeffs r| ≤ B_e + n * B_sm` and `CKKS.decode` error
 `≤ d * (B_e + n * B_sm) / Δ`. -/
 theorem ckksThresholdDecPMF_coeff_error_le {d q n M_max B_e B_sm : ℕ}
-    (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
+    (C : Finset (Fin n)) (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
     (hs : ∑ i : Fin n, s_share i = s) (ct : Ciphertext d q)
     (m : BoundedPoly d M_max) (e : Negacyclic ℤ d)
     (hphase : ct.phase s = castPoly (m.poly + e))
     (he : ∀ r : Fin d, |e.coeffs r| ≤ (B_e : ℤ))
     (hnowrap : 2 * (M_max + B_e + n * B_sm) < q)
-    {y : Negacyclic ℤ d} (hy : y ∈ (ckksThresholdDecPMF B_sm s_share ct).support) :
+    {y : Negacyclic ℤ d} {coins : (i : C) → Negacyclic ℤ d}
+    (hy : (y, coins) ∈ (ckksThresholdDecPMF C B_sm s_share ct).support) :
     (∀ r : Fin d, |(y - m.poly).coeffs r| ≤ (B_e : ℤ) + (n : ℤ) * (B_sm : ℤ)) ∧
     (∀ (hd : d ≠ 0) {Δ : ℝ}, 0 < Δ → ∀ j : Fin (d / 2),
       ‖CKKS.decode hd Δ y j - CKKS.decode hd Δ m.poly j‖ ≤
         (d : ℝ) * ((B_e : ℝ) + (n : ℝ) * (B_sm : ℝ)) / Δ) := by
   rw [ckksThresholdDecPMF] at hy
-  obtain ⟨e_sm, hsm, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hy
+  obtain ⟨e_sm, hsm, hpair⟩ := (PMF.mem_support_map_iff _ _ _).mp hy
+  cases hpair
   rw [centerLiftPoly_threshold_combine_eq s s_share hs ct m e hphase he hnowrap hsm]
   have hcoeff : ∀ r : Fin d,
       |((m.poly + e - ∑ i : Fin n, e_sm i - m.poly).coeffs r)| ≤
@@ -486,92 +440,92 @@ theorem ckksThresholdDecPMF_coeff_error_le {d q n M_max B_e B_sm : ℕ}
   refine div_le_div_of_nonneg_right ?_ hΔ.le
   exact CKKS.norm_embedInt_le hd _ (fun r => by exact_mod_cast hcoeff r) j
 
-/-- Single-party flooding statistical-closeness bound: under semi-honest uniform smudging across
-all `n` parties, a single party's smudging polynomial (pivoting on party `0`) absorbs `e` while all
-remaining `e_sm i` match identically in real and ideal executions, making the `CloseTo` distance
-`(d * B_e) / (2 * B_sm + 1)` independent of `n`. In particular, when `C ≠ Finset.univ`, any
-single honest party suffices. -/
-theorem closeTo_ckksThresholdDec_ideal {d q n M_max B_e B_sm : ℕ} [NeZero n]
+/-- Single-honest-party flooding statistical-closeness bound: for any proper corrupt coalition
+`C ≠ Finset.univ`, pivoting on the honest party `canonicalHonest C hC ∉ C` absorbs `e` while all
+remaining smudging polynomials—including `C`'s exposed semi-honest coins `(e_sm i)_{i ∈ C}`—match
+identically in real and ideal executions, yielding `CloseTo` distance `(d * B_e) / (2 * B_sm + 1)`
+independent of `n`. -/
+theorem closeTo_ckksThresholdDec_ideal {d q n M_max B_e B_sm : ℕ}
+    (C : Finset (Fin n)) (hC : C ≠ Finset.univ)
     (s : Negacyclic (ZMod q) d) (s_share : Fin n → Negacyclic (ZMod q) d)
     (hs : ∑ i : Fin n, s_share i = s) (ct : Ciphertext d q)
     (m : BoundedPoly d M_max) (e : Negacyclic ℤ d)
     (hphase : ct.phase s = castPoly (m.poly + e))
     (he : ∀ r : Fin d, |e.coeffs r| ≤ (B_e : ℤ))
     (hnowrap : 2 * (M_max + B_e + n * B_sm) < q) :
-    CloseTo (ckksThresholdDecPMF B_sm s_share ct)
-      (ckksThresholdIdealDecPMF (n := n) B_sm m)
+    CloseTo (ckksThresholdDecPMF C B_sm s_share ct)
+      (ckksThresholdIdealDecPMF (n := n) C B_sm m)
       ((((d * B_e : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) := by
-  have hmap_real : ckksThresholdDecPMF B_sm s_share ct =
+  have hmap_real : ckksThresholdDecPMF C B_sm s_share ct =
       (piFintype fun _ : Fin n => polyUniformPMF d B_sm).map fun e_sm =>
-        m.poly + e - ∑ i : Fin n, e_sm i := by
-    rw [ckksThresholdDecPMF]
-    exact PMF.map_congr_on_support _ _ _ fun e_sm hsm =>
-      centerLiftPoly_threshold_combine_eq s s_share hs ct m e hphase he hnowrap hsm
-  let x₀ : ↥(Finset.univ : Finset (Fin n)) := ⟨0, Finset.mem_univ _⟩
+        (m.poly + e - ∑ i : Fin n, e_sm i, fun i : C => e_sm i.val) :=
+    PMF.map_congr_on_support _ _ _ fun e_sm hsm => Prod.ext
+      (centerLiftPoly_threshold_combine_eq s s_share hs ct m e hphase he hnowrap hsm) rfl
+  let x₀ : ↥(Finset.univ : Finset (Fin n)) := ⟨canonicalHonest C hC, Finset.mem_univ _⟩
+  have hnotC : x₀.val ∉ C := (Finset.mem_sdiff.mp (canonicalHonest_mem_sdiff C hC)).2
   have hpi_univ : (piFintype fun _ : Fin n => polyUniformPMF d B_sm) =
       (piFintype fun _ : ↥(Finset.univ : Finset (Fin n)) => polyUniformPMF d B_sm).map
         (fun f i => f ⟨i, Finset.mem_univ i⟩) := by
     ext w
     rw [PMF.map_apply, tsum_eq_single (fun i => w i.val)]
     · simp only [piFintype_apply, ite_true]
-      exact (Fintype.prod_equiv ⟨Subtype.val, fun i => ⟨i, Finset.mem_univ i⟩, fun _ => rfl,
-        fun _ => rfl⟩ (fun i => polyUniformPMF d B_sm (w i.val))
+      exact (Fintype.prod_equiv
+        ⟨Subtype.val, fun i => ⟨i, Finset.mem_univ i⟩, fun _ => rfl, fun _ => rfl⟩
+        (fun i => polyUniformPMF d B_sm (w i.val))
         (fun i => polyUniformPMF d B_sm (w i)) fun _ => rfl).symm
-    · intro f hf
-      have hne : w ≠ fun i => f ⟨i, Finset.mem_univ i⟩ :=
-        fun h => hf (funext fun ⟨i, _⟩ => congrFun h.symm i)
-      simp [hne]
+    · exact fun f hf => ite_eq_right fun h =>
+        absurd (funext fun ⟨i, _⟩ => congrFun h.symm i) hf
   have hsum_comb (z : Negacyclic ℤ d)
       (e_rem : ↥((Finset.univ : Finset (Fin n)).erase x₀.val) → Negacyclic ℤ d) :
       ∑ i : Fin n, combineFinsetElem x₀ z e_rem ⟨i, Finset.mem_univ i⟩ =
         z + ∑ j : ↥((Finset.univ : Finset (Fin n)).erase x₀.val), e_rem j := by
     rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ x₀.val)]
     refine congrArg₂ (· + ·) (by simp [combineFinsetElem]) ?_
-    rw [← Finset.sum_attach ((Finset.univ : Finset (Fin n)).erase x₀.val)
-        (fun i => combineFinsetElem x₀ z e_rem ⟨i, Finset.mem_univ i⟩)]
+    rw [← Finset.sum_attach ((Finset.univ : Finset (Fin n)).erase x₀.val)]
     simp only [Finset.univ_eq_attach]
-    refine Finset.sum_congr rfl fun ⟨j, hj⟩ _ => ?_
-    have hne : (⟨j, Finset.mem_univ j⟩ : ↥(Finset.univ : Finset (Fin n))) ≠ x₀ :=
-      fun h => (Finset.mem_erase.mp hj).1 (congrArg Subtype.val h)
+    exact Finset.sum_congr rfl fun ⟨j, hj⟩ _ => by
+      simp [combineFinsetElem, show (⟨j, Finset.mem_univ j⟩ :
+        ↥(Finset.univ : Finset (Fin n))) ≠ x₀ from
+        fun h => (Finset.mem_erase.mp hj).1 (congrArg Subtype.val h)]
+  have hcoins (z : Negacyclic ℤ d)
+      (e_rem : ↥((Finset.univ : Finset (Fin n)).erase x₀.val) → Negacyclic ℤ d) (i : C) :
+      combineFinsetElem x₀ z e_rem ⟨i.val, Finset.mem_univ i.val⟩ =
+        e_rem ⟨i.val, Finset.mem_erase.mpr
+          ⟨fun h => hnotC (h ▸ i.property), Finset.mem_univ _⟩⟩ := by
+    have hne : (⟨i.val, Finset.mem_univ _⟩ : ↥(Finset.univ : Finset (Fin n))) ≠ x₀ :=
+      fun h => hnotC (congrArg Subtype.val h ▸ i.property)
     simp [combineFinsetElem, hne]
   rw [hmap_real, ckksThresholdIdealDecPMF, hpi_univ,
     piFintype_finset_eq_bind_erase x₀ (fun _ => polyUniformPMF d B_sm)]
   simp only [_root_.PMF.map_bind]
   refine CloseTo.bind_right _ fun e_rem _ => ?_
-  simp only [_root_.PMF.map_comp, Function.comp_def, hsum_comb]
-  let g : Negacyclic ℤ d → Negacyclic ℤ d :=
-    fun x => (m.poly - ∑ j : ↥((Finset.univ : Finset (Fin n)).erase x₀.val), e_rem j) - x
-  have hL : (polyUniformPMF d B_sm).map
-      (fun z => m.poly + e -
-        (z + ∑ j : ↥((Finset.univ : Finset (Fin n)).erase x₀.val), e_rem j)) =
-      ((polyUniformPMF d B_sm).map (· - e)).map g := by
-    rw [_root_.PMF.map_comp]
-    congr 1
-    funext z
-    dsimp only [Function.comp_def, g]
-    abel
-  have hR : (polyUniformPMF d B_sm).map
-      (fun z => m.poly - (z + ∑ j : ↥((Finset.univ : Finset (Fin n)).erase x₀.val), e_rem j)) =
-      (polyUniformPMF d B_sm).map g := by
-    congr 1
-    funext z
-    dsimp only [g]
-    abel
-  rw [hL, hR]
-  have hsm := (polySmudging_sub_closeTo (B_sm := B_sm) e he).symm.map g
-  rw [ofReal_smudging_eq_coe] at hsm
-  exact hsm
+  simp only [_root_.PMF.map_comp, Function.comp_def, hsum_comb, hcoins]
+  let g : Negacyclic ℤ d → Negacyclic ℤ d × ((i : C) → Negacyclic ℤ d) := fun x =>
+    ((m.poly - ∑ j : ↥((Finset.univ : Finset (Fin n)).erase x₀.val), e_rem j) - x,
+      fun i : C => e_rem ⟨i.val, Finset.mem_erase.mpr
+        ⟨fun h => hnotC (h ▸ i.property), Finset.mem_univ _⟩⟩)
+  rw [show (fun z => (m.poly + e - (z + ∑ j, e_rem j),
+      fun i : C => e_rem ⟨i.val, Finset.mem_erase.mpr
+        ⟨fun h => hnotC (h ▸ i.property), Finset.mem_univ _⟩⟩)) = g ∘ (· - e) from
+      funext fun z => Prod.ext (by dsimp [g]; abel) rfl,
+    show (fun z => (m.poly - (z + ∑ j, e_rem j),
+      fun i : C => e_rem ⟨i.val, Finset.mem_erase.mpr
+        ⟨fun h => hnotC (h ▸ i.property), Finset.mem_univ _⟩⟩)) = g from
+      funext fun z => Prod.ext (by dsimp [g]; abel) rfl, ← _root_.PMF.map_comp]
+  exact ofReal_smudging_eq_coe d B_e B_sm ▸
+    (polySmudging_sub_closeTo (B_sm := B_sm) e he).symm.map g
 
 /-- `n`-party additive threshold CKKS `INDCPAD.ApproxHEScheme` over `BoundedPoly d M_max`
 (`Op = Empty`): samples `s ~ secretLaw`, additively splits `s` into `s_share : Fin n → _`,
 exposes the corrupt coalition's shares `(i : C) → Negacyclic (ZMod q) d` in `PK`, encrypts under
-`∑ i, s_share i` with fresh noise from `errorIntLaw`, and decrypts via `ckksThresholdDecPMF`. -/
+`∑ i, s_share i` with fresh noise from `errorIntLaw`, and decrypts via `ckksThresholdDecPMF C`
+(exposing `C`'s own semi-honest smudging coins in `Out`). -/
 noncomputable def ckksThresholdFreshScheme {d q M_max n : ℕ} [NeZero q]
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ) (B_sm : ℕ)
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d)) :
     ApproxHEScheme (BoundedPoly d M_max) (Ciphertext d q)
       ((i : C) → Negacyclic (ZMod q) d) (Fin n → Negacyclic (ZMod q) d)
-      Empty (Negacyclic ℤ d) where
+      Empty (Negacyclic ℤ d × ((i : C) → Negacyclic ℤ d)) where
   keyGen :=
     have : NeZero n := ⟨fun h => by subst h; exact hC (Finset.eq_univ_of_forall fun i => i.elim0)⟩
     secretLaw.bind fun s =>
@@ -583,12 +537,12 @@ noncomputable def ckksThresholdFreshScheme {d q M_max n : ℕ} [NeZero q]
     return CKKS.encrypt (∑ i : Fin n, s_share i) a m.poly e
   evalPlain op _ := op.elim
   evalCt _ op _ := op.elim
-  dec s_share ct := ckksThresholdDecPMF B_sm s_share ct
+  dec s_share ct := ckksThresholdDecPMF C B_sm s_share ct
 
 /-- Paired approximate correctness of `ckksThresholdFreshScheme` on fresh encryptions: under
 `‖e‖_∞ ≤ B_e` and `2 * (M_max + B_e + n * B_sm) < q`, every supported ciphertext `ct` and
-threshold decryption output `y` satisfy coefficientwise error `≤ B_e + n * B_sm` and `CKKS.decode`
-error `≤ d * (B_e + n * B_sm) / Δ`. -/
+threshold decryption output `(y, coins)` satisfy coefficientwise error `≤ B_e + n * B_sm` and
+`CKKS.decode` error `≤ d * (B_e + n * B_sm) / Δ`. -/
 theorem ckksThresholdFreshScheme_dec_error_le {d q M_max n B_e B_sm : ℕ} [NeZero q]
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ)
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d))
@@ -598,8 +552,8 @@ theorem ckksThresholdFreshScheme_dec_error_le {d q M_max n B_e B_sm : ℕ} [NeZe
     (m : BoundedPoly d M_max) {ct : Ciphertext d q}
     (hct : ct ∈ ((ckksThresholdFreshScheme C hC B_sm secretLaw errorIntLaw).enc
       s_C s_share m).support)
-    {y : Negacyclic ℤ d}
-    (hy : y ∈ ((ckksThresholdFreshScheme (M_max := M_max) C hC B_sm secretLaw
+    {y : Negacyclic ℤ d} {coins : (i : C) → Negacyclic ℤ d}
+    (hy : (y, coins) ∈ ((ckksThresholdFreshScheme (M_max := M_max) C hC B_sm secretLaw
       errorIntLaw).dec s_share ct).support) :
     (∀ r : Fin d, |(y - m.poly).coeffs r| ≤ (B_e : ℤ) + (n : ℤ) * (B_sm : ℤ)) ∧
     (∀ (hd : d ≠ 0) {Δ : ℝ}, 0 < Δ → ∀ j : Fin (d / 2),
@@ -607,31 +561,31 @@ theorem ckksThresholdFreshScheme_dec_error_le {d q M_max n B_e B_sm : ℕ} [NeZe
         (d : ℝ) * ((B_e : ℝ) + (n : ℝ) * (B_sm : ℝ)) / Δ) := by
   dsimp only [ckksThresholdFreshScheme] at hct hy
   supp_cases hct with ⟨a, e, he, rfl⟩
-  exact ckksThresholdDecPMF_coeff_error_le (∑ i : Fin n, s_share i) s_share rfl _ m e
+  exact ckksThresholdDecPMF_coeff_error_le C (∑ i : Fin n, s_share i) s_share rfl _ m e
     (CKKS.phase_encrypt _ _ _ _) (herr e he) hnowrap hy
 
 /-- Concrete `n`-party additive threshold CKKS `IND-CPA^D` statistical-simulation lemma
-(`PK` exposes corrupt shares on `C ≠ Finset.univ`, `Op = Empty`, fresh encryptions and smudging
-noise are conditionally independent given `s_share`): this is a concrete
-`Adv(A) ≤ Adv_sim(A) + 2 * q_D * δ` step, not an end-to-end computational `IND-CPA^D` security
-theorem. When `‖e‖_∞ ≤ B_e` and `2 * (M_max + B_e + n * B_sm) < q`, any `q_D`-decryption-query
-adversary's `IND-CPA^D` advantage is bounded by `indCPADSimAdvantage` plus
-`2 * q_D * ((d * B_e) / (2 * B_sm + 1))` (with per-query flooding distance independent of `n`). -/
+(`PK` exposes corrupt shares on `C ≠ Finset.univ`, `Out` exposes corrupt semi-honest smudging coins
+`(e_sm i)_{i ∈ C}`, `Op = Empty`, fresh encryptions and smudging noise are conditionally
+independent given `s_share`): this is a concrete `Adv(A) ≤ Adv_sim(A) + 2 * q_D * δ` step, not an
+end-to-end computational `IND-CPA^D` security theorem. When `‖e‖_∞ ≤ B_e` and
+`2 * (M_max + B_e + n * B_sm) < q`, any `q_D`-decryption-query adversary's `IND-CPA^D` advantage is
+bounded by `indCPADSimAdvantage` plus `2 * q_D * ((d * B_e) / (2 * B_sm + 1))` (with per-query
+flooding distance independent of `n`). -/
 theorem indCPADAdvantage_ckksThresholdFreshScheme_le {d q M_max n B_e B_sm : ℕ} [NeZero q]
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ)
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d))
     (herr : ∀ e ∈ errorIntLaw.support, ∀ r : Fin d, |e.coeffs r| ≤ (B_e : ℤ))
     (hnowrap : 2 * (M_max + B_e + n * B_sm) < q)
     (A : INDCPADAdversary (BoundedPoly d M_max) (Ciphertext d q)
-      ((i : C) → Negacyclic (ZMod q) d) Empty (Negacyclic ℤ d))
+      ((i : C) → Negacyclic (ZMod q) d) Empty (Negacyclic ℤ d × ((i : C) → Negacyclic ℤ d)))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage (ckksThresholdFreshScheme (M_max := M_max) C hC B_sm secretLaw errorIntLaw)
         A ≤
       indCPADSimAdvantage
           (ckksThresholdFreshScheme (M_max := M_max) C hC B_sm secretLaw errorIntLaw)
-          (fun _ m => ckksThresholdIdealDecPMF (n := n) B_sm m) A +
+          (fun _ m => ckksThresholdIdealDecPMF (n := n) C B_sm m) A +
         2 * (q_D : ℝ≥0) * ((d * B_e : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0)) := by
-  have : NeZero n := ⟨fun h => by subst h; exact hC (Finset.eq_univ_of_forall fun i => i.elim0)⟩
   let Inv : ((i : C) → Negacyclic (ZMod q) d) → (Fin n → Negacyclic (ZMod q) d) → Bool →
       INDCPADState (BoundedPoly d M_max) (Ciphertext d q) → Prop :=
     fun _ s_share b st => ∀ entry ∈ st.entries, ∃ e : Negacyclic ℤ d,
@@ -641,7 +595,7 @@ theorem indCPADAdvantage_ckksThresholdFreshScheme_le {d q M_max n B_e B_sm : ℕ
   have hcontract :
       INDCPADSmudgingContract
         (ckksThresholdFreshScheme (M_max := M_max) C hC B_sm secretLaw errorIntLaw)
-        (fun _ m => ckksThresholdIdealDecPMF (n := n) B_sm m) Inv
+        (fun _ m => ckksThresholdIdealDecPMF (n := n) C B_sm m) Inv
         (((d * B_e : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) :=
     { init := fun _ _ _ entry hmem => by simp at hmem
       enc := fun b kp _ st m₀ m₁ ct hst hct entry hmem => by
@@ -657,16 +611,16 @@ theorem indCPADAdvantage_ckksThresholdFreshScheme_le {d q M_max n B_e B_sm : ℕ
         have hmsg : (if b then entry.msg1 else entry.msg0) = entry.msg0 := by
           cases b <;> simp [heq]
         rw [hmsg] at hph
-        have hc := closeTo_ckksThresholdDec_ideal (∑ i : Fin n, kp.sk i) kp.sk rfl entry.ct
+        have hc := closeTo_ckksThresholdDec_ideal C hC (∑ i : Fin n, kp.sk i) kp.sk rfl entry.ct
           entry.msg0 e hph he_bd hnowrap
         dsimp only [ckksThresholdFreshScheme]
         simpa only [Nat.cast_mul] using hc }
   exact indCPADAdvantage_le_sim_add_two_mul
     (ckksThresholdFreshScheme C hC B_sm secretLaw errorIntLaw)
-    (fun _ m => ckksThresholdIdealDecPMF (n := n) B_sm m) Inv
+    (fun _ m => ckksThresholdIdealDecPMF (n := n) C B_sm m) Inv
     ((d * B_e : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0)) hcontract A hq
 
-/-! ### 4. Checked Non-Vacuity Witnesses -/
+/-! ### 3. Checked Non-Vacuity and Negative Witnesses -/
 
 -- Witness 1a (joint-satisfiability instantiation): non-collapsed `d = 4, n = 3, S = {0, 1}`,
 -- prime `q = 65537`, nonzero non-constant `s`, `m`, `e`, `e_sm`, and `Δ = 1000`, instantiating
@@ -780,16 +734,13 @@ private example :
     (CKKS.phase_encrypt _ _ _ _) hm he hsm hnw j).trans_lt
     (by norm_num [show ({0, 1} : Finset (Fin 3)).card = 2 by decide])
 
--- Witness 2 (joint-satisfiability instantiation): `d = 4, n = 3, C = {0, 1}` with 1 honest party
--- `2`, `M_max = 10, B_e = 1, B_sm = 100, q = 65537, q_D = 2`, directly instantiating
--- `closeTo_ckksThresholdDec_ideal` and `indCPADAdvantage_ckksThresholdFreshScheme_le` with
+-- Witness 2 (closed joint-satisfiability instantiation): `d = 4, n = 3, C = {0, 1}` with honest
+-- party `2`, `M_max = 10, B_e = 1, B_sm = 100, q = 65537, q_D = 2`, concrete `secretLaw`,
+-- `errorIntLaw := polyUniformPMF 4 1`, and a concrete 2-decryption-query adversary `A` with proved
+-- `DecQueryBounded A 2`, instantiating `closeTo_ckksThresholdDec_ideal`,
+-- `ckksThresholdFreshScheme_dec_error_le`, and `indCPADAdvantage_ckksThresholdFreshScheme_le` with
 -- `2 * q_D * δ < 1`.
-private example (secretLaw : PMF (Negacyclic (ZMod 65537) 4))
-    (errorIntLaw : PMF (Negacyclic ℤ 4))
-    (herr : ∀ e ∈ errorIntLaw.support, ∀ r : Fin 4, |e.coeffs r| ≤ (1 : ℤ))
-    (A : INDCPADAdversary (BoundedPoly 4 10) (Ciphertext 4 65537)
-      ((i : ({0, 1} : Finset (Fin 3))) → Negacyclic (ZMod 65537) 4) Empty (Negacyclic ℤ 4))
-    (hq : DecQueryBounded A 2) :
+private example :
     let C : Finset (Fin 3) := {0, 1}
     let hC : C ≠ Finset.univ := by decide
     let s : Negacyclic (ZMod 65537) 4 := Negacyclic.ofCoeffs ![1, 2, 0, -1]
@@ -800,24 +751,109 @@ private example (secretLaw : PMF (Negacyclic (ZMod 65537) 4))
       fin_cases r <;> decide⟩
     let e : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, -1, 0, 1]
     let ct : Ciphertext 4 65537 := CKKS.encrypt s (Negacyclic.ofCoeffs ![7, 0, 3, 1]) m.poly e
+    let secretLaw : PMF (Negacyclic (ZMod 65537) 4) := PMF.uniformOfFintype _
+    let errorIntLaw : PMF (Negacyclic ℤ 4) := polyUniformPMF 4 1
+    let A : INDCPADAdversary (BoundedPoly 4 10) (Ciphertext 4 65537)
+        ((i : C) → Negacyclic (ZMod 65537) 4) Empty
+        (Negacyclic ℤ 4 × ((i : C) → Negacyclic ℤ 4)) := fun _ => do
+      let _ ← ProbOracleComp.query (INDCPADQuery.enc m m)
+      let _ ← ProbOracleComp.query (INDCPADQuery.dec 0)
+      let d₁ ← ProbOracleComp.query (INDCPADQuery.dec 0)
+      return d₁.isSome
     2 * (10 + 1 + 3 * 100) < 65537 ∧
       2 * (2 : ℝ≥0) * ((4 * 1 : ℝ≥0) / (2 * 100 + 1 : ℝ≥0)) < 1 ∧
-      CloseTo (ckksThresholdDecPMF 100 s_share ct)
-        (ckksThresholdIdealDecPMF (n := 3) 100 m)
+      CloseTo (ckksThresholdDecPMF C 100 s_share ct)
+        (ckksThresholdIdealDecPMF (n := 3) C 100 m)
         ((((4 * 1 : ℕ) : ℝ≥0) / (2 * 100 + 1 : ℝ≥0) : ℝ≥0)) ∧
+      (∀ r : Fin 4, |((m.poly + e) - m.poly).coeffs r| ≤ (1 : ℤ) + (3 : ℤ) * (100 : ℤ)) ∧
       indCPADAdvantage (ckksThresholdFreshScheme (M_max := 10) C hC 100 secretLaw errorIntLaw)
           A ≤
         indCPADSimAdvantage
             (ckksThresholdFreshScheme (M_max := 10) C hC 100 secretLaw errorIntLaw)
-            (fun _ msg => ckksThresholdIdealDecPMF (n := 3) 100 msg) A +
+            (fun _ msg => ckksThresholdIdealDecPMF (n := 3) C 100 msg) A +
           2 * (2 : ℝ≥0) * ((4 * 1 : ℝ≥0) / (2 * 100 + 1 : ℝ≥0)) := by
-  intro C hC s s₀ s₁ s_share m e ct
-  refine ⟨by decide, by norm_num, ?_, ?_⟩
-  · exact closeTo_ckksThresholdDec_ideal (B_sm := 100) s s_share
-      (by simp [s_share, Fin.sum_univ_three]) ct m e (CKKS.phase_encrypt _ _ _ _)
-      (fun r => by fin_cases r <;> decide) (by decide)
+  intro C hC s s₀ s₁ s_share m e ct secretLaw errorIntLaw A
+  have hs : ∑ i : Fin 3, s_share i = s := by simp [s_share, Fin.sum_univ_three]
+  have he : ∀ r : Fin 4, |e.coeffs r| ≤ (1 : ℤ) := fun r => by fin_cases r <;> decide
+  have herr : ∀ e' ∈ errorIntLaw.support, ∀ r : Fin 4, |e'.coeffs r| ≤ (1 : ℤ) :=
+    fun e' he' => (mem_support_polyUniformPMF 4 1 e').mp he'
+  have h0sm : (fun _ : Fin 3 => (0 : Negacyclic ℤ 4)) ∈
+      (piFintype fun _ : Fin 3 => polyUniformPMF 4 100).support := by
+    rw [PMF.mem_support_iff, piFintype_apply]
+    refine Finset.prod_ne_zero_iff.mpr fun _ _ => by
+      rw [← _root_.PMF.mem_support_iff]
+      exact (mem_support_polyUniformPMF 4 100 0).mpr fun r => by simp
+  have hct : ct ∈ ((ckksThresholdFreshScheme C hC 100 secretLaw errorIntLaw).enc
+      (fun i : C => s_share i.val) s_share m).support := by
+    simp only [ckksThresholdFreshScheme, Bind.bind, Pure.pure, _root_.PMF.mem_support_bind_iff,
+      _root_.PMF.mem_support_pure_iff]
+    exact ⟨Negacyclic.ofCoeffs ![7, 0, 3, 1], mem_support_uniformOfFintype _,
+      e, (mem_support_polyUniformPMF 4 1 e).mpr he, by simp [ct, hs]⟩
+  have hy : (m.poly + e, fun _ : C => (0 : Negacyclic ℤ 4)) ∈
+      ((ckksThresholdFreshScheme (M_max := 10) C hC 100 secretLaw errorIntLaw).dec
+        s_share ct).support := by
+    dsimp only [ckksThresholdFreshScheme]
+    rw [ckksThresholdDecPMF, PMF.mem_support_map_iff]
+    refine ⟨fun _ => 0, h0sm, Prod.ext ?_ rfl⟩
+    simpa using centerLiftPoly_threshold_combine_eq (B_e := 1) (B_sm := 100) s s_share hs ct m e
+      (CKKS.phase_encrypt _ _ _ _) he (by decide) h0sm
+  have hA : DecQueryBounded A 2 := fun _ => by
+    let sp := indCPADSpec (BoundedPoly 4 10) (Ciphertext 4 65537) Empty
+      (Negacyclic ℤ 4 × ((i : C) → Negacyclic ℤ 4))
+    simpa only [decQueryCost_enc, decQueryCost_dec] using
+      (ProbOracleComp.isCostBounded_query (spec := sp) decQueryCost
+        (INDCPADQuery.enc m m)).bind fun _ =>
+        (ProbOracleComp.isCostBounded_query (spec := sp) decQueryCost
+          (INDCPADQuery.dec 0)).bind fun _ =>
+          (ProbOracleComp.isCostBounded_query (spec := sp) decQueryCost
+            (INDCPADQuery.dec 0)).bind fun d₁ =>
+            OracleComp.IsCostBounded.pure d₁.isSome 0
+  refine ⟨by decide, by norm_num, ?_, ?_, ?_⟩
+  · exact closeTo_ckksThresholdDec_ideal C hC (B_sm := 100) s s_share hs ct m e
+      (CKKS.phase_encrypt _ _ _ _) he (by decide)
+  · exact (ckksThresholdFreshScheme_dec_error_le (B_e := 1) C hC secretLaw errorIntLaw herr
+      (by decide) (fun i : C => s_share i.val) s_share m hct hy).1
   · simpa only [Nat.cast_ofNat, Nat.cast_one] using
       indCPADAdvantage_ckksThresholdFreshScheme_le (B_e := 1) (B_sm := 100) C hC secretLaw
-        errorIntLaw herr (by decide) A hq
+        errorIntLaw herr (by decide) A hA
+
+-- Witness 3 (checked negative witness at full corruption `C = Finset.univ`): at `d = 1, n = 2,
+-- q = 97, B_sm = 1` with nonzero error `e = 1`, exposing all corrupt smudging coins lets a
+-- distinguisher add them back and separate real `ckksThresholdDecPMF Finset.univ` from ideal
+-- `ckksThresholdIdealDecPMF Finset.univ` with exact `Game.advantage = 1`.
+private example :
+    let C : Finset (Fin 2) := Finset.univ
+    let s_share : Fin 2 → Negacyclic (ZMod 97) 1 := fun _ => 0
+    let m : BoundedPoly 1 1 := ⟨0, fun _ => by simp⟩
+    let e : Negacyclic ℤ 1 := 1
+    let ct : Ciphertext 1 97 := CKKS.encrypt 0 0 m.poly e
+    let test : Negacyclic ℤ 1 × ((i : C) → Negacyclic ℤ 1) → Bool :=
+      fun p => decide (p.1 + ∑ i : C, p.2 i ≠ m.poly)
+    Cslib.Crypto.Game.advantage
+      ((ckksThresholdDecPMF C 1 s_share ct).map test)
+      ((ckksThresholdIdealDecPMF (n := 2) C 1 m).map test) = 1 := by
+  intro C s_share m e ct test
+  have hreal : (ckksThresholdDecPMF C 1 s_share ct).map test = PMF.pure true := by
+    rw [ckksThresholdDecPMF, _root_.PMF.map_comp, PMF.map_congr_on_support _ _ (fun _ => true)]
+    · exact PMF.map_const _ true
+    · intro e_sm hsm
+      have hcl := centerLiftPoly_threshold_combine_eq (B_e := 1) (B_sm := 1)
+        (0 : Negacyclic (ZMod 97) 1) s_share (by simp [s_share]) ct m e
+        (CKKS.phase_encrypt _ _ _ _) (fun r => by simp [e, Fin.eq_zero r]) (by decide) hsm
+      dsimp only [Function.comp_def, test]
+      rw [hcl, Finset.sum_coe_sort C e_sm]
+      simp [C, m, e, show (1 : Negacyclic ℤ 1) ≠ 0 from fun h => by
+        have := congrArg (fun p : Negacyclic ℤ 1 => p.coeffs 0) h
+        simp at this]
+  have hideal : (ckksThresholdIdealDecPMF (n := 2) C 1 m).map test = PMF.pure false := by
+    rw [ckksThresholdIdealDecPMF, _root_.PMF.map_comp,
+      PMF.map_congr_on_support _ _ (fun _ => false)]
+    · exact PMF.map_const _ false
+    · intro e_sm _
+      dsimp only [Function.comp_def, test]
+      rw [Finset.sum_coe_sort C e_sm]
+      simp [C, m]
+  rw [hreal, hideal]
+  simp [Cslib.Crypto.Game.advantage, Cslib.Crypto.Game.succProbability]
 
 end Cslib.Crypto.RLWE.ThresholdFHE
