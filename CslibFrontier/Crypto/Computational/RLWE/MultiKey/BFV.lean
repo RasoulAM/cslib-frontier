@@ -30,11 +30,11 @@ and 1-round smudged partial decryption in
    `mkBFVTensorMul_phase_and_noise_le`):** center-lifts both `MKCiphertext n d q` inputs to
    `Negacyclic ℤ d`, computes the integer quadratic tensor terms
    `(b₁ * b₂, -(a₁ i * b₂ + a₂ i * b₁), a₁ i * a₂ j)` inline over `Negacyclic ℤ d` (rather than
-   calling `MKCiphertext.tensorMul`, which operates over `ZMod q`), rounds each component scaled by
-   `t / q` using exact nearest-integer division `x ↦ (2 * t * x + q) / (2 * q)` (matching
-   `BFV.roundScalePoly` via `ZMod.round_scale_eq_div`), and reduces modulo `q`. The carry quotient
-   bound scales linearly in `n` (`B_K = (n * d * B_s + 3) / 2`) and the quadratic rounding error is
-   bounded by `(1 + n * d * B_s) ^ 2 / 2`.
+   calling `Cslib.Crypto.RLWE.MultiKey.tensorMul`, which operates over `ZMod q`), rounds each
+   component scaled by `t / q` using exact nearest-integer division `x ↦ (2 * t * x + q) / (2 * q)`
+   (matching `BFV.roundScalePoly` via `ZMod.round_scale_eq_div`), and reduces modulo `q`. The carry
+   quotient bound scales linearly in `n` (`B_K = (n * d * B_s + 3) / 2`) and the quadratic rounding
+   error is bounded by `(1 + n * d * B_s) ^ 2 / 2`.
 2. **Relinearized multiplication (`mkBFVMul`, `mkBFVMulNoiseBound`,
    `mkBFVMul_phase_and_noise_le`):** composes `mkBFVTensorMul` with unscaled `mkRelin` (`η = 1`),
    adding `mkRelinNoiseBound` to the `ℓ_∞` noise budget.
@@ -108,9 +108,10 @@ open Cslib Cslib.Crypto.RLWE
 /-! ### 1. Multi-Key BFV Rescaled Tensor Multiplication -/
 
 /-- `n`-party multi-key BFV rescaled tensor multiplication: lifts both ciphertexts via
-`centerLiftPoly`, forms the integer tensor product `c0 = b₁ b₂`, `c1 i = -(a₁ i b₂ + a₂ i b₁)`,
-`c2 i j = a₁ i a₂ j`, rounds each coefficient scaled by `t / q` via `(2 * t * x + q) / (2 * q)`,
-and reduces modulo `q`. -/
+`centerLiftPoly` (mapping into `(-q / 2, q / 2]` for `q > 0`), forms the integer tensor product
+`c0 = b₁ b₂`, `c1 i = -(a₁ i b₂ + a₂ i b₁)`, `c2 i j = a₁ i a₂ j` inline over `Negacyclic ℤ d`
+(rather than calling `Cslib.Crypto.RLWE.MultiKey.tensorMul`, which operates over `ZMod q`), rounds
+each coefficient scaled by `t / q` via `(2 * t * x + q) / (2 * q)`, and reduces modulo `q`. -/
 @[expose] def mkBFVTensorMul (t : ℕ) {n d q : ℕ}
     (ct₁ ct₂ : MKCiphertext n d q) : MKQuadCiphertext n d q :=
   let scale (p : Negacyclic ℤ d) : Negacyclic (ZMod q) d :=
@@ -519,16 +520,45 @@ theorem mkBFVDecrypt_mul {n d t q ℓ b B_s B_r B_b B_d B_f B₁ B₂ B_sm : ℕ
     (hph₂ : ct₂.phase (fun i => castPoly (s i)) =
       castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m₂ + v₂))
     (hv₁ : ∀ l, |v₁.coeffs l| ≤ B₁) (hv₂ : ∀ l, |v₂.coeffs l| ≤ B₂)
-    (hB₁ : 2 * B₁ < q) (hB₂ : 2 * B₂ < q)
     (e_sm : Fin n → Negacyclic ℤ d) (hsm : ∀ i l, |(e_sm i).coeffs l| ≤ B_sm)
     (hbudget : 2 * (t * (mkBFVMulNoiseBound n d t q b ℓ B_s B_r B_b B_d B_f B₁ B₂ + n * B_sm) +
       (q % t) * (t - 1)) < q) :
     let ct := mkBFVMul t b a' rks ct₁ ct₂
     bfvDecrypt t ct (fun i => mkPartial 1 ct i (castPoly (s i)) (e_sm i)) = m₁ * m₂ := by
-  obtain ⟨v_out, hph_out, hbd_out⟩ := mkBFVMul_phase_and_noise_le hq a a' s r rks eb ed ef hrk hs hr
-    heb hed hef ct₁ ct₂ m₁ m₂ v₁ v₂ hph₁ hph₂ hv₁ hv₂ hB₁ hB₂
-  exact bfvDecrypt_correct (fun i => castPoly (s i)) _ (m₁ * m₂) v_out e_sm hph_out hbd_out hsm
-    hbudget
+  cases d with
+  | zero =>
+    ext r
+    exact r.elim0
+  | succ d =>
+    have ht : 1 ≤ t := NeZero.pos t
+    have hK : 1 ≤ (n * (d + 1) * B_s + 3) / 2 := by omega
+    have hfac : 1 ≤ (d + 1) * (t * ((n * (d + 1) * B_s + 3) / 2) + (t - 1)) :=
+      Nat.mul_pos (Nat.succ_pos d) (Nat.add_pos_left (Nat.mul_pos ht hK) _)
+    have hsum_le : B₁ + B₂ ≤
+        mkBFVMulNoiseBound n (d + 1) t q b ℓ B_s B_r B_b B_d B_f B₁ B₂ := by
+      have hmul : B₁ + B₂ ≤
+          (d + 1) * (t * ((n * (d + 1) * B_s + 3) / 2) + (t - 1)) * (B₁ + B₂) := by
+        simpa only [Nat.one_mul] using Nat.mul_le_mul_right (B₁ + B₂) hfac
+      refine hmul.trans ?_
+      simp only [mkBFVMulNoiseBound, mkBFVTensorNoiseBound, add_assoc]
+      exact Nat.le_add_right _ _
+    have hmul_le : mkBFVMulNoiseBound n (d + 1) t q b ℓ B_s B_r B_b B_d B_f B₁ B₂ ≤
+        t * (mkBFVMulNoiseBound n (d + 1) t q b ℓ B_s B_r B_b B_d B_f B₁ B₂ + n * B_sm) +
+          (q % t) * (t - 1) := by
+      calc mkBFVMulNoiseBound n (d + 1) t q b ℓ B_s B_r B_b B_d B_f B₁ B₂
+          ≤ mkBFVMulNoiseBound n (d + 1) t q b ℓ B_s B_r B_b B_d B_f B₁ B₂ + n * B_sm :=
+            Nat.le_add_right _ _
+        _ = 1 * _ := (Nat.one_mul _).symm
+        _ ≤ t * _ := Nat.mul_le_mul_right _ ht
+        _ ≤ _ := Nat.le_add_right _ _
+    have h2 : 2 * (B₁ + B₂) < q :=
+      lt_of_le_of_lt (Nat.mul_le_mul_left 2 (hsum_le.trans hmul_le)) hbudget
+    have hB₁ : 2 * B₁ < q := by omega
+    have hB₂ : 2 * B₂ < q := by omega
+    obtain ⟨v_out, hph_out, hbd_out⟩ := mkBFVMul_phase_and_noise_le hq a a' s r rks eb ed ef hrk
+      hs hr heb hed hef ct₁ ct₂ m₁ m₂ v₁ v₂ hph₁ hph₂ hv₁ hv₂ hB₁ hB₂
+    exact bfvDecrypt_correct (fun i => castPoly (s i)) _ (m₁ * m₂) v_out e_sm hph_out hbd_out hsm
+      hbudget
 
 /-! ### 3. Boundary and Joint-Satisfiability Witnesses -/
 
@@ -581,7 +611,7 @@ private example :
       fun _ => by simp only [rks, Ciphertext.phase, Nat.cast_one]; ring,
       fun _ => by simp only [rks, Ciphertext.phase, Nat.cast_one]; ring⟩)
     hs hr (fun _ _ => he) (fun _ _ => he) (fun _ _ => he) ct₁ ct₂ m₁ m₂ e e hph₁ hph₂ he he
-    (by decide) (by decide) (fun _ => e) (fun _ => he) (by decide)⟩
+    (fun _ => e) (fun _ => he) (by decide)⟩
 
 -- Witness 2: concrete `mkBFVMulNoiseBound` evaluation at `d = 2, q = 65536`, plus smaller modulus
 -- `q_bad = 100` violating the `d = 1` `mkBFVDecrypt_mul` budget and breaking `bfvDecrypt 3` on a
