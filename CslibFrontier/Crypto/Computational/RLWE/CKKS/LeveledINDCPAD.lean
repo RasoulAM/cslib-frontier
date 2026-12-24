@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
-public import CslibFrontier.Probability.IID
 
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging
+import CslibFrontier.Foundations.Data.List.Forall2
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Positivity
@@ -40,11 +40,11 @@ following the noise-flooding `IND-CPA^D` analysis approach of [LiMicciancio2021]
 2. **Leveled noise-flooded scheme and tracked invariants** (`ckksLeveledFloodedScheme`,
    `ckksLeveledIdealDec`, `ValidEvalKeys`, `ValidPair`): exposed `ApproxHEScheme` carrying
    per-level relinearization (`s ^ 2 → s`) and rotation (`τ_5(s) → s`) keys in `PK`, sampling
-   key-switching keys independently conditional on `s` via `Cslib.Probability.PMF.piFin` (drawing
-   both fresh and key-switching errors from `errorIntLaw`), and decrypting via
-   `ckksFloodedDecComp` (returning `none` on rejected `none` ciphertexts). `ValidEvalKeys` and
-   `ValidPair` are public and exposed so external clients can unfold the scheme and chain fresh
-   encryptions through `evalCt` into `ckksLeveledFlooded_dec_error_le`.
+   key-switching keys independently conditional on `s` via `Cslib.Crypto.RLWE.kskLaw` and
+   `Cslib.Probability.PMF.pi` (drawing both fresh and key-switching errors from `errorIntLaw`), and
+   decrypting via `ckksFloodedDecComp` (returning `none` on rejected `none` ciphertexts).
+   `ValidEvalKeys` and `ValidPair` are public and exposed so external clients can unfold the scheme
+   and chain fresh encryptions through `evalCt` into `ckksLeveledFlooded_dec_error_le`.
 3. **Invariant preservation, simulation bound, and paired approximate correctness**
    (`validPair_eval`, `indCPADAdvantage_ckksLeveledFlooded_le`,
    `ckksLeveledFlooded_dec_error_le`):
@@ -80,10 +80,21 @@ following the noise-flooding `IND-CPA^D` analysis approach of [LiMicciancio2021]
   wrap-around with `none`. `dec` outputs un-decoded integer polynomials
   `Option (Negacyclic ℤ (2 ^ m))` (paired with complex-slot `CKKS.decode` error bounds in
   `ckksLeveledFlooded_dec_error_le`).
-* Fresh encryption in `ckksLeveledFloodedScheme` works on any `some x` of type
+* Fresh encryption in `ckksLeveledFloodedScheme` is symmetric-key (`PK` holds only evaluation keys
+  `rlk`/`rk`, with no encryption public key) and works on any `some x` of type
   `Option (AdmissibleMsg P)` (since `AdmissibleMsg P` certifies `P.freshErrBd ≤ x.info.errBd`,
   `x.info.errBd ≤ P.maxErrBd`, `2 * (x.info.msgBd + x.info.errBd) < P.moduli x.info.level`, and
   `‖x.poly‖_∞ ≤ x.info.msgBd`); canonical fresh inputs use `freshMeta P` at top level `Fin.last L`.
+  `P.moduli` is not required to be monotone; `m = 0` gives `Fin 0` complex slots, and `m = 1` gives
+  a single slot on which `τ_5` is the identity.
+* **Global-budget precision-regime constraint:** because `mulRelin` is exposed separately from
+  `rescale` and gated against one global `P.maxErrBd`, while `dec` adds one global `P.smudgeBd`
+  regardless of level or scale, whenever `P.freshErrBd ≥ 1`, `q_D ≥ 1`, admissible `u₁, u₂` satisfy
+  `stepMeta P .mulRelin [u₁, u₂] = some u_mul`, and the simulation slack satisfies
+  `2 * q_D * (2 ^ m * P.maxErrBd) / (2 * P.smudgeBd + 1) < 1`, we have
+  `P.smudgeBd > max u₁.msgBd u₂.msgBd` (and `P.smudgeBd > u_rs.msgBd` for any constant-scale
+  rescaling `q ≥ M * q'` with `M = u₁.msgBd = u₂.msgBd`). Scaling the smudging radius by public
+  `info.errBd` or fusing `mulRescale` is left out of scope.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -108,6 +119,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.mulRelin_phase_coeff_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.rescale_roundScaleDown_phase_error_le`: standalone coefficientwise phase
+  error bounds for `mulRelin` and `CKKS.rescale` against `roundScaleDownPoly`.
 * `Cslib.Crypto.RLWE.CKKS.validPair_eval`: preservation of `ValidPair` across all supported
   homomorphic operations.
 * `Cslib.Crypto.RLWE.CKKS.indCPADAdvantage_ckksLeveledFlooded_le`: concrete noise-flooding
@@ -282,43 +296,19 @@ takes `(t, q)` in swapped order). -/
 /-- Budget- and no-wrap-gated metadata transition for `LeveledOp`. -/
 @[expose] def stepMeta {m L : ℕ} (P : LeveledFloodParams m L)
     (op : LeveledOp (2 ^ m)) (inputs : List (TrackedMeta L)) : Option (TrackedMeta L) :=
-  match rawStepMeta P op inputs with
-  | some info => if admissibleMeta P info then some info else none
-  | none => none
+  (rawStepMeta P op inputs).filter (admissibleMeta P)
 
 /-- Semantic characterization of `stepMeta P op us = some info`. -/
 @[simp] theorem stepMeta_some_iff {m L : ℕ} {P : LeveledFloodParams m L}
     {op : LeveledOp (2 ^ m)} {us : List (TrackedMeta L)} {info : TrackedMeta L} :
     stepMeta P op us = some info ↔
-      rawStepMeta P op us = some info ∧ admissibleMeta P info = true := by
-  dsimp only [stepMeta]
-  cases hr : rawStepMeta P op us with
-  | none => simp
-  | some u =>
-    dsimp only
-    by_cases ha : admissibleMeta P u = true
-    · simp only [ha, ↓reduceIte, Option.some.injEq]
-      exact ⟨fun h => ⟨h, h ▸ ha⟩, And.left⟩
-    · simp only [ha, ↓reduceIte, Option.some.injEq, false_iff, not_and, reduceCtorEq]
-      intro h
-      rw [← h]
-      exact ha
+      rawStepMeta P op us = some info ∧ admissibleMeta P info = true :=
+  Option.filter_eq_some_iff
 
-private theorem stepMeta_addSub_spec {m L : ℕ} {P : LeveledFloodParams m L}
-    {op : LeveledOp (2 ^ m)} {u₁ u₂ info : TrackedMeta L}
-    (hop : op = .add ∨ op = .sub) (h : stepMeta P op [u₁, u₂] = some info) :
-    u₁.level = u₂.level ∧ info = ⟨u₁.level, u₁.msgBd + u₂.msgBd, u₁.errBd + u₂.errBd⟩ ∧
-      admissibleMeta P info = true := by
-  obtain ⟨hr, hadm⟩ := stepMeta_some_iff.mp h
-  rcases hop with rfl | rfl
-  · dsimp only [rawStepMeta] at hr
-    split at hr
-    · exact ⟨‹_›, (Option.some.inj hr).symm, hadm⟩
-    · cases hr
-  · dsimp only [rawStepMeta] at hr
-    split at hr
-    · exact ⟨‹_›, (Option.some.inj hr).symm, hadm⟩
-    · cases hr
+private theorem abs_mul_poly_le {d A B : ℕ} {p r : Negacyclic ℤ d}
+    (hp : ∀ i, |p.coeffs i| ≤ (A : ℤ)) (hr : ∀ i, |r.coeffs i| ≤ (B : ℤ)) (i : Fin d) :
+    |(p * r).coeffs i| ≤ ((d * A * B : ℕ) : ℤ) := by
+  simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using abs_negacyclicMul_le hp hr i
 
 private theorem abs_polyNormInf_le {d : ℕ} (p : Negacyclic ℤ d) (i : Fin d) :
     |p.coeffs i| ≤ (polyNormInf p : ℤ) := by
@@ -402,8 +392,7 @@ or modulus wrap-around. -/
         dsimp only [rawStepMeta] at hr
         split at hr
         · cases hr
-          simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using
-            abs_negacyclicMul_le x₁.bound x₂.bound i
+          exact abs_mul_poly_le x₁.bound x₂.bound i
         · cases hr
   | .rescale, [some x] =>
       mkPlain .rescale [x.info]
@@ -424,8 +413,7 @@ or modulus wrap-around. -/
       mkPlain (.mulConst c) [x.info] (fun _ => c * x.poly) fun info hr i => by
         dsimp only [rawStepMeta] at hr
         cases hr
-        simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using
-          abs_negacyclicMul_le (abs_polyNormInf_le c) x.bound i
+        exact abs_mul_poly_le (abs_polyNormInf_le c) x.bound i
   | _, _ => none
 
 /-- Homomorphic ciphertext evaluation under `pk`, applying the exact same `stepMeta` gate as
@@ -486,29 +474,35 @@ or modulus wrap-around. -/
 /-! ### 2. Scheme Definition and Decryption Simulator -/
 
 /-- Leveled, evaluation-key-bearing noise-flooded CKKS `ApproxHEScheme` over
-`Option (AdmissibleMsg P)`. Key generation samples `s ← secretLaw` and, conditional on `s`,
-samples per-level relinearization (`s ^ 2 → s`) and rotation (`τ_5(s) → s`) keys independently
-with uniform masks and errors drawn from `errorIntLaw` (which also supplies fresh errors). -/
+`Option (AdmissibleMsg P)`. Encryption `enc` is symmetric-key (`PK` holds only evaluation keys
+`rlk`/`rk`, no encryption public key). Key generation samples `s ← secretLaw` and, conditional on
+`s`, samples per-level relinearization (`s ^ 2 → s`) and rotation (`τ_5(s) → s`) keys independently
+via `kskLaw` and `PMF.pi` with errors pushed forward from `errorIntLaw` (which also supplies fresh
+errors). `P.moduli` need not be monotone; `m = 0` yields `Fin 0` complex slots and `m = 1` yields 1
+slot where `τ_5` is the identity. -/
 @[expose] noncomputable def ckksLeveledFloodedScheme {m L : ℕ} (P : LeveledFloodParams m L)
     (secretLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m))) :
     ApproxHEScheme (Option (AdmissibleMsg P)) (Option (LeveledCt (2 ^ m) L P.moduli))
       (LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli) (Negacyclic ℤ (2 ^ m))
       (LeveledOp (2 ^ m)) (Option (Negacyclic ℤ (2 ^ m))) where
   keyGen :=
-    let sampleKSK {q : ℕ} [NeZero q] (s target : Negacyclic (ZMod q) (2 ^ m)) :
-        PMF (KeySwitchKey (2 ^ m) q P.ksLen) :=
-      (PMF.uniformOfFintype (Fin P.ksLen → Negacyclic (ZMod q) (2 ^ m))).bind fun a =>
-        (Cslib.Probability.PMF.piFin fun _ : Fin P.ksLen => errorIntLaw).map fun e =>
-          ⟨fun j => ⟨a j, a j * s + (2 ^ (j.val * P.b) : ZMod q) • target + castPoly (e j)⟩⟩
+    letI : ∀ ℓ : Fin (L + 1), NeZero (P.moduli ℓ) := fun ℓ => ⟨(P.moduli_pos ℓ).ne'⟩
+    letI : ∀ ℓ : Fin (L + 1), Finite (KeySwitchKey (2 ^ m) (P.moduli ℓ) P.ksLen) := fun ℓ =>
+      Finite.of_injective
+        (fun k : KeySwitchKey (2 ^ m) (P.moduli ℓ) P.ksLen =>
+          fun j => ((k.entries j).mask, (k.entries j).body))
+        fun ⟨_⟩ ⟨_⟩ h => by
+          congr
+          funext j
+          exact Ciphertext.ext (congrArg (fun f => (f j).1) h) (congrArg (fun f => (f j).2) h)
     secretLaw.bind fun s =>
-      let rlkLaw := Cslib.Probability.PMF.piFin fun ℓ : Fin (L + 1) =>
-        let _ : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
+      let rlkLaw := Cslib.Probability.PMF.pi fun ℓ : Fin (L + 1) =>
         let sℓ : Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m) := castPoly s
-        sampleKSK sℓ (sℓ ^ 2)
-      let rkLaw := Cslib.Probability.PMF.piFin fun ℓ : Fin (L + 1) =>
-        let _ : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
+        kskLaw P.ksLen P.b (errorIntLaw.map (castPoly (q := P.moduli ℓ))) sℓ (sℓ ^ 2)
+      let rkLaw := Cslib.Probability.PMF.pi fun ℓ : Fin (L + 1) =>
         let sℓ : Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m) := castPoly s
-        sampleKSK sℓ (galoisAutomorph 5 odd_five sℓ)
+        kskLaw P.ksLen P.b (errorIntLaw.map (castPoly (q := P.moduli ℓ))) sℓ
+          (galoisAutomorph 5 odd_five sℓ)
       (rlkLaw.bind fun rlk => rkLaw.map fun rk => LeveledEvalKeys.mk rlk rk).map fun pk =>
         ⟨pk, s⟩
   enc _ s msg :=
@@ -563,36 +557,27 @@ ciphertext under secret key `s`. -/
   | some _, none => False
   | none, some _ => False
 
-private theorem mem_support_piFin_dep {k : ℕ} {α : Fin k → Type*}
-    (p : ∀ i, PMF (α i)) (v : ∀ i, α i) :
-    v ∈ (Cslib.Probability.PMF.piFin p).support → ∀ i, v i ∈ (p i).support := by
-  induction k with
-  | zero => intro _ i; exact i.elim0
-  | succ k ih =>
-    intro hv i
-    rw [Cslib.Probability.PMF.piFin, PMF.mem_support_bind_iff] at hv
-    obtain ⟨a, ha, hv'⟩ := hv
-    rw [PMF.mem_support_map_iff] at hv'
-    obtain ⟨w, hw, rfl⟩ := hv'
-    cases i using Fin.cases with
-    | zero => simpa only [Fin.cons_zero] using ha
-    | succ j => simpa only [Fin.cons_succ] using ih (fun l => p l.succ) w hw j
-
 private theorem isKSK_of_mem_support {d q b ksLen kskBd : ℕ} [NeZero q]
     {errorIntLaw : PMF (Negacyclic ℤ d)}
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ i : Fin d, |e.coeffs i| ≤ (kskBd : ℤ))
     {s target : Negacyclic (ZMod q) d} {ksk : KeySwitchKey d q ksLen}
-    (hmem : ksk ∈ ((PMF.uniformOfFintype (Fin ksLen → Negacyclic (ZMod q) d)).bind fun a =>
-      (Cslib.Probability.PMF.piFin fun _ : Fin ksLen => errorIntLaw).map fun e =>
-        ⟨fun j => ⟨a j, a j * s + (2 ^ (j.val * b) : ZMod q) • target + castPoly (e j)⟩⟩).support) :
+    (hmem : ksk ∈ (kskLaw ksLen b (errorIntLaw.map (castPoly (q := q))) s target).support) :
     ∃ e : Fin ksLen → Negacyclic ℤ d, IsKSK b s target ksk e ∧
       ∀ j i, |(e j).coeffs i| ≤ (kskBd : ℤ) := by
-  rw [PMF.mem_support_bind_iff] at hmem
-  obtain ⟨a, _, hmem⟩ := hmem
-  rw [PMF.mem_support_map_iff] at hmem
-  obtain ⟨e, he_mem, rfl⟩ := hmem
-  exact ⟨e, fun j => by dsimp only [Ciphertext.phase]; ring,
-    fun j i => hksk (e j) ((mem_support_piFin_iff _ e).mp he_mem j) i⟩
+  rw [kskLaw, PMF.mem_support_map_iff] at hmem
+  obtain ⟨f, hf, rfl⟩ := hmem
+  have hcoord : ∀ j, ∃ e ∈ errorIntLaw.support,
+      (⟨(f j).1, (f j).2⟩ : Ciphertext d q).phase s =
+        (2 ^ (j.val * b) : ZMod q) • target + castPoly e := fun j => by
+    have hj := (mem_support_pi_iff _ f).mp hf j
+    supp_cases hj with ⟨a, e', he', hfj⟩
+    obtain ⟨e, he, rfl⟩ := he'
+    refine ⟨e, he, ?_⟩
+    rw [hfj]
+    dsimp only [Ciphertext.phase]
+    ring
+  choose e he hph using hcoord
+  exact ⟨e, hph, fun j i => hksk (e j) (he j) i⟩
 
 private theorem validEvalKeys_of_mem_support {m L : ℕ} (P : LeveledFloodParams m L)
     {secretLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m))}
@@ -602,19 +587,16 @@ private theorem validEvalKeys_of_mem_support {m L : ℕ} (P : LeveledFloodParams
     (hkp : kp ∈ (ckksLeveledFloodedScheme P secretLaw errorIntLaw).keyGen.support) :
     ValidEvalKeys P kp.pk kp.sk := by
   dsimp only [ckksLeveledFloodedScheme] at hkp
-  rw [PMF.mem_support_bind_iff] at hkp
-  obtain ⟨s, hs_mem, hkp⟩ := hkp
-  rw [PMF.mem_support_map_iff] at hkp
-  obtain ⟨pk, hpk_mem, rfl⟩ := hkp
-  rw [PMF.mem_support_bind_iff] at hpk_mem
-  obtain ⟨rlk, hrlk_mem, hpk_mem⟩ := hpk_mem
-  rw [PMF.mem_support_map_iff] at hpk_mem
-  obtain ⟨rk, hrk_mem, rfl⟩ := hpk_mem
-  refine ⟨hs s hs_mem,
-    fun ℓ => letI : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
-      isKSK_of_mem_support hksk (mem_support_piFin_dep _ rlk hrlk_mem ℓ),
-    fun ℓ => letI : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
-      isKSK_of_mem_support hksk (mem_support_piFin_dep _ rk hrk_mem ℓ)⟩
+  supp_cases hkp with ⟨s, hs_mem, pk, hpk_mem, rfl⟩
+  obtain ⟨rlk, hrlk_mem, rk, hrk_mem, rfl⟩ := hpk_mem
+  let _ : ∀ ℓ : Fin (L + 1), NeZero (P.moduli ℓ) := fun ℓ => ⟨(P.moduli_pos ℓ).ne'⟩
+  have _ : ∀ ℓ : Fin (L + 1), Finite (KeySwitchKey (2 ^ m) (P.moduli ℓ) P.ksLen) := fun ℓ =>
+    Finite.of_injective (fun k => fun j => ((k.entries j).mask, (k.entries j).body))
+      fun ⟨_⟩ ⟨_⟩ h => congrArg KeySwitchKey.mk (funext fun j =>
+        Ciphertext.ext (congrArg (fun f => (f j).1) h) (congrArg (fun f => (f j).2) h))
+  rw [mem_support_pi_iff] at hrlk_mem hrk_mem
+  exact ⟨hs s hs_mem, fun ℓ => isKSK_of_mem_support hksk (hrlk_mem ℓ),
+    fun ℓ => isKSK_of_mem_support hksk (hrk_mem ℓ)⟩
 
 private theorem cast_ct_phase {d L : ℕ} {moduli : Fin (L + 1) → ℕ}
     {ℓ₁ ℓ₂ : Fin (L + 1)} (h : ℓ₁ = ℓ₂) (s : Negacyclic ℤ d)
@@ -623,71 +605,104 @@ private theorem cast_ct_phase {d L : ℕ} {moduli : Fin (L + 1) → ℕ}
     (h ▸ ct).phase (castPoly s) = castPoly v := by
   subst h; exact hph
 
-private theorem validPair_eval_mulRelin {m L : ℕ} (P : LeveledFloodParams m L)
-    {pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli} {s : Negacyclic ℤ (2 ^ m)}
-    {x₁ x₂ : AdmissibleMsg P}
-    (hrlk_key : ∃ e_r : Fin P.ksLen → Negacyclic ℤ (2 ^ m),
-      IsKSK P.b (castPoly s) (castPoly s ^ 2) (pk.rlk x₁.info.level) e_r ∧
-      ∀ j i, |(e_r j).coeffs i| ≤ (P.kskBd : ℤ))
-    {c₁ c₂ : LeveledCt (2 ^ m) L P.moduli}
-    (hv₁ : ValidPair P s (some x₁) (some c₁)) (hv₂ : ValidPair P s (some x₂) (some c₂)) :
-    ValidPair P s (evalPlain P .mulRelin [some x₁, some x₂])
-      (evalCt P pk .mulRelin [some c₁, some c₂]) := by
-  obtain ⟨hc₁, e₁, hph₁, he₁⟩ := hv₁
-  obtain ⟨hc₂, e₂, hph₂, he₂⟩ := hv₂
-  dsimp only [evalPlain, evalCt]
-  split
-  next info hs =>
-    have ⟨hl, hinfo⟩ : x₁.info.level = x₂.info.level ∧
-        info = ⟨x₁.info.level, 2 ^ m * x₁.info.msgBd * x₂.info.msgBd,
-          max P.freshErrBd (2 ^ m * (x₁.info.msgBd * x₂.info.errBd +
-            x₂.info.msgBd * x₁.info.errBd + x₁.info.errBd * x₂.info.errBd) +
-            P.ksLen * 2 ^ m * (2 ^ P.b - 1) * P.kskBd)⟩ := by
-      have hr := (stepMeta_some_iff.mp hs).1
-      dsimp only [rawStepMeta] at hr
-      split at hr
-      · exact ⟨‹_›, (Option.some.inj hr).symm⟩
-      · cases hr
-    subst hinfo
-    have herr : 2 ^ m * (x₁.info.msgBd * x₂.info.errBd + x₂.info.msgBd * x₁.info.errBd +
-        x₁.info.errBd * x₂.info.errBd) +
-        P.ksLen * 2 ^ m * (2 ^ P.b - 1) * P.kskBd ≤
-        max P.freshErrBd (2 ^ m * (x₁.info.msgBd * x₂.info.errBd + x₂.info.msgBd * x₁.info.errBd +
-          x₁.info.errBd * x₂.info.errBd) +
-          P.ksLen * 2 ^ m * (2 ^ P.b - 1) * P.kskBd) := le_max_right _ _
-    have h1 : c₁.info.level = x₁.info.level := congrArg TrackedMeta.level hc₁
-    have h2 : c₂.info.level = x₁.info.level := (congrArg TrackedMeta.level hc₂).trans hl.symm
-    simp only [hc₁, hc₂, hs, hl.symm, ↓reduceDIte, ValidPair, true_and]
-    let _ : NeZero (P.moduli x₁.info.level) := ⟨(P.moduli_pos x₁.info.level).ne'⟩
-    obtain ⟨e_r, hrlk, hre⟩ := hrlk_key
-    obtain ⟨hrel_ph, hrel_bd⟩ := relin_phase_and_noise_le P.b P.ksLen P.kskBd
-      (P.q_le_gadget x₁.info.level) (castPoly s) (pk.rlk x₁.info.level) e_r hrlk hre
-      (tensorMul (h1 ▸ c₁.ct) (h2 ▸ c₂.ct))
-    refine ⟨x₁.poly * e₂ + x₂.poly * e₁ + e₁ * e₂ +
-      polyDecomp P.b P.ksLen ((h1 ▸ c₁.ct).mask * (h2 ▸ c₂.ct).mask) ⬝ᵥ e_r, ?_, fun i => ?_⟩
-    · rw [mulRelin, hrel_ph, phase_tensorMul,
-        cast_ct_phase h1 s c₁.ct _ hph₁, cast_ct_phase h2 s c₂.ct _ hph₂, ← map_mul, ← map_add]
-      congr 1
+private theorem validPair_sameLevel_bin {m L : ℕ} {P : LeveledFloodParams m L}
+    {s : Negacyclic ℤ (2 ^ m)} {info : TrackedMeta L}
+    {x₁ x₂ : AdmissibleMsg P} {c₁ c₂ : LeveledCt (2 ^ m) L P.moduli}
+    {h₁ : c₁.info.level = info.level} {h₂ : c₂.info.level = info.level}
+    {p : Negacyclic ℤ (2 ^ m)} {hp hadm}
+    {f : Ciphertext (2 ^ m) (P.moduli info.level) → Ciphertext (2 ^ m) (P.moduli info.level) →
+      Ciphertext (2 ^ m) (P.moduli info.level)}
+    (hv₁ : ValidPair P s (some x₁) (some c₁)) (hv₂ : ValidPair P s (some x₂) (some c₂))
+    (hbody : ∀ (a b : Ciphertext (2 ^ m) (P.moduli info.level)) (e₁ e₂ : Negacyclic ℤ (2 ^ m)),
+      a.phase (castPoly s) = castPoly (x₁.poly + e₁) →
+      b.phase (castPoly s) = castPoly (x₂.poly + e₂) →
+      (∀ i, |e₁.coeffs i| ≤ (x₁.info.errBd : ℤ)) →
+      (∀ i, |e₂.coeffs i| ≤ (x₂.info.errBd : ℤ)) →
+      ∃ e, (f a b).phase (castPoly s) = castPoly (p + e) ∧
+        ∀ i, |e.coeffs i| ≤ (info.errBd : ℤ)) :
+    ValidPair P s (some ⟨info, p, hp, hadm⟩) (some ⟨info, f (h₁ ▸ c₁.ct) (h₂ ▸ c₂.ct)⟩) := by
+  obtain ⟨_, e₁, hph₁, he₁⟩ := hv₁
+  obtain ⟨_, e₂, hph₂, he₂⟩ := hv₂
+  exact ⟨rfl, hbody _ _ e₁ e₂ (cast_ct_phase h₁ s _ _ hph₁) (cast_ct_phase h₂ s _ _ hph₂) he₁ he₂⟩
+
+private theorem validPair_sameLevel_un {m L : ℕ} {P : LeveledFloodParams m L}
+    {s : Negacyclic ℤ (2 ^ m)} {info : TrackedMeta L}
+    {x : AdmissibleMsg P} {c : LeveledCt (2 ^ m) L P.moduli}
+    {h : c.info.level = info.level} {p : Negacyclic ℤ (2 ^ m)} {hp hadm}
+    {f : Ciphertext (2 ^ m) (P.moduli info.level) → Ciphertext (2 ^ m) (P.moduli info.level)}
+    (hv : ValidPair P s (some x) (some c))
+    (hbody : ∀ (a : Ciphertext (2 ^ m) (P.moduli info.level)) (e : Negacyclic ℤ (2 ^ m)),
+      a.phase (castPoly s) = castPoly (x.poly + e) →
+      (∀ i, |e.coeffs i| ≤ (x.info.errBd : ℤ)) →
+      ∃ e', (f a).phase (castPoly s) = castPoly (p + e') ∧
+        ∀ i, |e'.coeffs i| ≤ (info.errBd : ℤ)) :
+    ValidPair P s (some ⟨info, p, hp, hadm⟩) (some ⟨info, f (h ▸ c.ct)⟩) := by
+  obtain ⟨_, e, hph, he⟩ := hv
+  exact ⟨rfl, hbody _ e (cast_ct_phase h s _ _ hph) he⟩
+
+/-- Standalone coefficientwise phase-error bound for `mulRelin` given bounded integer plaintexts
+`p₁, p₂`, bounded phase errors `e₁, e₂`, and a bounded relinearization key `rlk`. -/
+theorem mulRelin_phase_coeff_error_le {d b ksLen kskBd q M₁ M₂ E₁ E₂ : ℕ} [NeZero q]
+    (hq : q ≤ 2 ^ (ksLen * b)) (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ksLen)
+    (e_r : Fin ksLen → Negacyclic ℤ d) (hrlk : IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_r)
+    (hre : ∀ j i, |(e_r j).coeffs i| ≤ (kskBd : ℤ)) {a ct_b : Ciphertext d q}
+    {p₁ p₂ e₁ e₂ : Negacyclic ℤ d} (hp₁ : a.phase (castPoly s) = castPoly (p₁ + e₁))
+    (hp₂ : ct_b.phase (castPoly s) = castPoly (p₂ + e₂))
+    (hm₁ : ∀ i, |p₁.coeffs i| ≤ (M₁ : ℤ)) (hm₂ : ∀ i, |p₂.coeffs i| ≤ (M₂ : ℤ))
+    (he₁ : ∀ i, |e₁.coeffs i| ≤ (E₁ : ℤ)) (he₂ : ∀ i, |e₂.coeffs i| ≤ (E₂ : ℤ)) :
+    ∃ e, (mulRelin b ksLen rlk a ct_b).phase (castPoly s) = castPoly (p₁ * p₂ + e) ∧
+      ∀ i, |e.coeffs i| ≤ ((d * (M₁ * E₂ + M₂ * E₁ + E₁ * E₂) +
+        ksLen * d * (2 ^ b - 1) * kskBd : ℕ) : ℤ) := by
+  obtain ⟨hph, hbd⟩ := relin_phase_and_noise_le b ksLen kskBd hq (castPoly s) rlk e_r hrlk hre
+    (tensorMul a ct_b)
+  refine ⟨p₁ * e₂ + p₂ * e₁ + e₁ * e₂ + polyDecomp b ksLen (a.mask * ct_b.mask) ⬝ᵥ e_r, ?_, ?_⟩
+  · rw [mulRelin, hph, phase_tensorMul, hp₁, hp₂, ← map_mul, ← map_add]
+    exact congrArg castPoly (by
       dsimp only [tensorMul]
-      ring
-    · have hmul1 : |(x₁.poly * e₂).coeffs i| ≤ ((2 ^ m * x₁.info.msgBd * x₂.info.errBd : ℕ) : ℤ) :=
-        by simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using
-          abs_negacyclicMul_le x₁.bound he₂ i
-      have hmul2 : |(x₂.poly * e₁).coeffs i| ≤ ((2 ^ m * x₂.info.msgBd * x₁.info.errBd : ℕ) : ℤ) :=
-        by simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using
-          abs_negacyclicMul_le x₂.bound he₁ i
-      have hmul3 : |(e₁ * e₂).coeffs i| ≤ ((2 ^ m * x₁.info.errBd * x₂.info.errBd : ℕ) : ℤ) :=
-        by simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using
-          abs_negacyclicMul_le he₁ he₂ i
-      have htot := (abs_add_le _ _).trans (add_le_add
-        ((abs_add_le _ _).trans (add_le_add
-          ((abs_add_le _ _).trans (add_le_add hmul1 hmul2)) hmul3)) (hrel_bd i))
-      simp only [Negacyclic.coeffs_add, Pi.add_apply]
-      dsimp only [tensorMul] at htot
-      exact htot.trans ((le_of_eq (by push_cast; ring)).trans (Int.ofNat_le.mpr herr))
-  next hs =>
-    simp only [hc₁, hc₂, hs]
-    trivial
+      ring)
+  · intro i
+    have h1 := abs_le.mp (abs_mul_poly_le hm₁ he₂ i)
+    have h2 := abs_le.mp (abs_mul_poly_le hm₂ he₁ i)
+    have h3 := abs_le.mp (abs_mul_poly_le he₁ he₂ i)
+    have h4 := abs_le.mp (hbd i)
+    simp only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_mul, tensorMul]
+      at h1 h2 h3 h4 ⊢
+    exact abs_le.mpr ⟨by linarith, by linarith⟩
+
+/-- Standalone coefficientwise phase-error bound for `CKKS.rescale` relative to
+`roundScaleDownPoly q q' p`: for `0 < q`, bounded secret `s`, and bounded phase error `e`, the
+rescaled ciphertext has integer phase `roundScaleDownPoly q q' p + e'` with
+`|e'_i| ≤ (2 * q' * E + q * (2 + d * B_s)) / (2 * q)`. -/
+theorem rescale_roundScaleDown_phase_error_le {d q q' B_s E : ℕ} [NeZero q] (hd : d ≠ 0)
+    (s p e : Negacyclic ℤ d) (ct : Ciphertext d q)
+    (hs_bd : ∀ i : Fin d, |s.coeffs i| ≤ (B_s : ℤ))
+    (hph : ct.phase (castPoly s) = castPoly (p + e))
+    (he : ∀ i : Fin d, |e.coeffs i| ≤ (E : ℤ)) :
+    ∃ e', (CKKS.rescale q q' ct).phase (castPoly s) = castPoly (roundScaleDownPoly q q' p + e') ∧
+      ∀ i, |e'.coeffs i| ≤ (((2 * q' * E + q * (2 + d * B_s)) / (2 * q) : ℕ) : ℤ) := by
+  have hq_pos : 0 < q := NeZero.pos q
+  obtain ⟨v', e_rs, hv'_ph, hv'_eq, he_rs, _⟩ := CKKS.rescale_phase_error_le hd s ct (p + e) hph
+  refine ⟨v' - roundScaleDownPoly q q' p, by rwa [add_sub_cancel], fun i =>
+    abs_int_le_ediv_of_real_bound hq_pos ?_⟩
+  have hveq := congrArg (fun r : Negacyclic ℝ d => r.coeffs i) hv'_eq
+  simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Pi.add_apply, Pi.smul_apply,
+    smul_eq_mul, coeffs_mapPoly, Int.coe_castRingHom, Int.cast_add, mul_add] at hveq
+  have hsum_s : ∑ l : Fin d, |(s.coeffs l : ℝ)| ≤ (d : ℝ) * B_s := by
+    simpa only [Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using
+      Finset.sum_le_card_nsmul Finset.univ (fun l => |(s.coeffs l : ℝ)|) B_s
+        fun l _ => by exact_mod_cast hs_bd l
+  have hqne : (q : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hq_pos.ne'
+  have hcalc : 1 / 2 + ((q' : ℝ) / q) * E + (1 + (d : ℝ) * B_s) / 2 =
+      ((2 * q' * E + q * (2 + d * B_s) : ℕ) : ℝ) / (2 * (q : ℝ)) := by
+    push_cast
+    field_simp
+    ring
+  rw [Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub, abs_le]
+  dsimp only [roundScaleDownPoly, Negacyclic.coeffs_ofCoeffs]
+  have h1 := abs_le.mp (abs_roundScaleInt_sub_le (q' := q') hq_pos (p.coeffs i))
+  have h2 := abs_le.mp (abs_scale_real_le (q := q) (q' := q') (he i))
+  have h3 := abs_le.mp (he_rs i)
+  constructor <;> linarith
 
 private theorem validPair_eval_rescale {m L : ℕ} (P : LeveledFloodParams m L)
     (pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli) {s : Negacyclic ℤ (2 ^ m)}
@@ -695,172 +710,42 @@ private theorem validPair_eval_rescale {m L : ℕ} (P : LeveledFloodParams m L)
     {c : LeveledCt (2 ^ m) L P.moduli} (hv : ValidPair P s (some x) (some c)) :
     ValidPair P s (evalPlain P .rescale [some x]) (evalCt P pk .rescale [some c]) := by
   obtain ⟨hc, e, hph, he⟩ := hv
-  dsimp only [evalPlain, evalCt]
+  rcases c with ⟨ci, cct⟩
+  dsimp only [evalPlain, evalCt] at hc hph ⊢
+  cases hc
   split
   next info hs =>
-    have hbd_le : (2 * P.moduli info.level * x.info.errBd +
-        P.moduli x.info.level * (2 + 2 ^ m * P.secretBd)) / (2 * P.moduli x.info.level) ≤
-        info.errBd := by
-      have hr := (stepMeta_some_iff.mp hs).1
-      dsimp only [rawStepMeta] at hr
-      split at hr
-      · cases hr
-        exact Nat.le_max_right _ _
-      · cases hr
-    simp only [hc, hs, ValidPair, true_and]
-    have hq_pos : 0 < P.moduli x.info.level := P.moduli_pos x.info.level
-    let _ : NeZero (P.moduli x.info.level) := ⟨hq_pos.ne'⟩
-    have hlv : c.info.level = x.info.level := congrArg TrackedMeta.level hc
-    obtain ⟨⟨clv, _, _⟩, cct⟩ := c
-    obtain ⟨⟨_, _, xerr⟩, xpoly, xbd, xadm⟩ := x
-    dsimp only at hc hlv hph he hq_pos hbd_le ⊢
-    subst hlv
-    obtain ⟨v', e_rs, hv'_ph, hv'_eq, he_rs, _⟩ := CKKS.rescale_phase_error_le
-      (q' := P.moduli info.level) (pow_ne_zero m two_ne_zero) s cct (xpoly + e) hph
-    refine ⟨v' - roundScaleDownPoly (P.moduli clv) (P.moduli info.level) xpoly,
-      by rw [add_sub_cancel]; exact hv'_ph, fun i => ?_⟩
-    refine (abs_int_le_ediv_of_real_bound hq_pos ?_).trans (Int.ofNat_le.mpr hbd_le)
-    have hveq : (v'.coeffs i : ℝ) =
-        ((P.moduli info.level : ℝ) / (P.moduli clv : ℝ)) * (xpoly.coeffs i : ℝ) +
-        ((P.moduli info.level : ℝ) / (P.moduli clv : ℝ)) * (e.coeffs i : ℝ) + e_rs.coeffs i := by
-      have h := congrArg (fun p : Negacyclic ℝ (2 ^ m) => p.coeffs i) hv'_eq
-      simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Pi.add_apply, Pi.smul_apply,
-        smul_eq_mul, coeffs_mapPoly, Int.coe_castRingHom, Int.cast_add] at h
-      linarith
-    have hqne : (P.moduli clv : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hq_pos.ne'
-    have hcalc : 1 / 2 + ((P.moduli info.level : ℝ) / (P.moduli clv : ℝ)) * (xerr : ℝ) +
-        (1 + (2 ^ m : ℝ) * (P.secretBd : ℝ)) / 2 =
-        ((2 * P.moduli info.level * xerr + P.moduli clv * (2 + 2 ^ m * P.secretBd) : ℕ) : ℝ) /
-          (2 * (P.moduli clv : ℝ)) := by push_cast; field_simp; ring
-    have hsum_s : ∑ l : Fin (2 ^ m), |(s.coeffs l : ℝ)| ≤ (2 ^ m : ℝ) * (P.secretBd : ℝ) := by
-      simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-        Nat.cast_pow, Nat.cast_ofNat] using Finset.sum_le_sum (s := Finset.univ) fun l _ =>
-          (by exact_mod_cast hs_bd l : |(s.coeffs l : ℝ)| ≤ (P.secretBd : ℝ))
-    have h1 := abs_roundScaleInt_sub_le (q' := P.moduli info.level) hq_pos (xpoly.coeffs i)
-    have h2 := abs_scale_real_le (q := P.moduli clv) (q' := P.moduli info.level) (he i)
-    rw [Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub, hveq]
-    dsimp only [roundScaleDownPoly, Negacyclic.coeffs_ofCoeffs]
-    have htri := (abs_add_le
-      (((P.moduli info.level : ℝ) / (P.moduli clv : ℝ)) * (xpoly.coeffs i : ℝ) -
-        (roundScaleInt (P.moduli clv) (P.moduli info.level) (xpoly.coeffs i) : ℝ))
-      (((P.moduli info.level : ℝ) / (P.moduli clv : ℝ)) * (e.coeffs i : ℝ) + e_rs.coeffs i)).trans
-      (add_le_add (le_of_eq (abs_sub_comm _ _)) (abs_add_le _ _))
-    rw [add_sub_right_comm, add_sub_right_comm _ _ (roundScaleInt _ _ _ : ℝ), add_assoc]
-    linarith [he_rs i, htri]
-  next hs =>
-    simp only [hc, hs]
-    trivial
-
-private theorem validPair_eval_addSub {m L : ℕ} (P : LeveledFloodParams m L)
-    (pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli) (s : Negacyclic ℤ (2 ^ m))
-    (isSub : Bool) {x₁ x₂ : AdmissibleMsg P} {c₁ c₂ : LeveledCt (2 ^ m) L P.moduli}
-    (hv₁ : ValidPair P s (some x₁) (some c₁)) (hv₂ : ValidPair P s (some x₂) (some c₂)) :
-    ValidPair P s (evalPlain P (if isSub then .sub else .add) [some x₁, some x₂])
-      (evalCt P pk (if isSub then .sub else .add) [some c₁, some c₂]) := by
-  obtain ⟨hc₁, e₁, hph₁, he₁⟩ := hv₁
-  obtain ⟨hc₂, e₂, hph₂, he₂⟩ := hv₂
-  cases isSub
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [evalPlain, evalCt]
-    split
-    next info hs =>
-      obtain ⟨hl, hinfo, _⟩ := stepMeta_addSub_spec (Or.inl rfl) hs
-      have h1 : c₁.info.level = x₁.info.level := congrArg TrackedMeta.level hc₁
-      have h2 : c₂.info.level = x₁.info.level := (congrArg TrackedMeta.level hc₂).trans hl.symm
-      subst hinfo
-      simp only [hc₁, hc₂, hs, hl.symm, ↓reduceDIte, ValidPair, true_and]
-      refine ⟨e₁ + e₂, ?_, fun i => ?_⟩
-      · rw [Ciphertext.phase_add, cast_ct_phase h1 s c₁.ct _ hph₁,
-          cast_ct_phase h2 s c₂.ct _ hph₂, ← map_add, add_add_add_comm]
-      · rw [Nat.cast_add, Negacyclic.coeffs_add, Pi.add_apply]
-        exact (abs_add_le _ _).trans (add_le_add (he₁ i) (he₂ i))
-    next hs =>
-      simp only [hc₁, hc₂, hs, ValidPair]
-  · simp only [↓reduceIte]
-    dsimp only [evalPlain, evalCt]
-    split
-    next info hs =>
-      obtain ⟨hl, hinfo, _⟩ := stepMeta_addSub_spec (Or.inr rfl) hs
-      have h1 : c₁.info.level = x₁.info.level := congrArg TrackedMeta.level hc₁
-      have h2 : c₂.info.level = x₁.info.level := (congrArg TrackedMeta.level hc₂).trans hl.symm
-      subst hinfo
-      simp only [hc₁, hc₂, hs, hl.symm, ↓reduceDIte, ValidPair, true_and]
-      refine ⟨e₁ - e₂, ?_, fun i => ?_⟩
-      · rw [Ciphertext.phase_sub, cast_ct_phase h1 s c₁.ct _ hph₁,
-          cast_ct_phase h2 s c₂.ct _ hph₂, ← map_sub, add_sub_add_comm]
-      · rw [Nat.cast_add, Negacyclic.coeffs_sub, Pi.sub_apply]
-        exact (abs_sub _ _).trans (add_le_add (he₁ i) (he₂ i))
-    next hs =>
-      simp only [hc₁, hc₂, hs, ValidPair]
+    obtain ⟨_, hinfo⟩ := Option.dite_none_right_eq_some.mp (stepMeta_some_iff.mp hs).1
+    cases hinfo
+    let _ : NeZero (P.moduli x.info.level) := ⟨(P.moduli_pos x.info.level).ne'⟩
+    obtain ⟨e', hph', hbd'⟩ := rescale_roundScaleDown_phase_error_le (pow_ne_zero m two_ne_zero)
+      s x.poly e cct hs_bd hph he
+    simp only [hs, ValidPair, true_and]
+    exact ⟨e', hph', fun i => (hbd' i).trans (Int.ofNat_le.mpr (le_max_right _ _))⟩
+  next hs => simp only [hs, ValidPair]
 
 private theorem validPair_eval_rotate {m L : ℕ} (P : LeveledFloodParams m L)
-    {pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli} {s : Negacyclic ℤ (2 ^ m)}
-    {x : AdmissibleMsg P}
-    (hrk_key : ∃ e_k : Fin P.ksLen → Negacyclic ℤ (2 ^ m),
-      IsKSK P.b (castPoly s) (galoisAutomorph 5 odd_five (castPoly s)) (pk.rk x.info.level) e_k ∧
+    (pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli) {s : Negacyclic ℤ (2 ^ m)}
+    {x : AdmissibleMsg P} {c : LeveledCt (2 ^ m) L P.moduli}
+    (hrk_key : ∀ ℓ, ∃ e_k : Fin P.ksLen → Negacyclic ℤ (2 ^ m),
+      IsKSK P.b (castPoly s) (galoisAutomorph 5 odd_five (castPoly s)) (pk.rk ℓ) e_k ∧
       ∀ j i, |(e_k j).coeffs i| ≤ (P.kskBd : ℤ))
-    {c : LeveledCt (2 ^ m) L P.moduli} (hv : ValidPair P s (some x) (some c)) :
+    (hv : ValidPair P s (some x) (some c)) :
     ValidPair P s (evalPlain P .rotate [some x]) (evalCt P pk .rotate [some c]) := by
-  obtain ⟨hc, e, hph, he⟩ := hv
   dsimp only [evalPlain, evalCt]
   split
   next info hs =>
-    have hr := (stepMeta_some_iff.mp hs).1
-    dsimp only [rawStepMeta] at hr
-    cases hr
-    have h1 : c.info.level = x.info.level := congrArg TrackedMeta.level hc
-    simp only [hc, hs, ↓reduceDIte, ValidPair, true_and]
+    cases Option.some.inj (stepMeta_some_iff.mp hs).1
+    simp only [hv.1, hs, ↓reduceDIte]
+    refine validPair_sameLevel_un hv fun a e hph he => ?_
     let _ : NeZero (P.moduli x.info.level) := ⟨(P.moduli_pos x.info.level).ne'⟩
-    obtain ⟨e_k, hrk, hke⟩ := hrk_key
+    obtain ⟨e_k, hrk, hke⟩ := hrk_key x.info.level
     obtain ⟨hks_ph, hks_bd⟩ := phase_automorphKeySwitch_noise_le P.b P.ksLen P.kskBd
-      (P.q_le_gadget x.info.level) 5 odd_five (castPoly s) (pk.rk x.info.level)
-      e_k hrk hke (h1 ▸ c.ct)
-    refine ⟨galoisAutomorph 5 odd_five e -
-      polyDecomp P.b P.ksLen (galoisAutomorph 5 odd_five (h1 ▸ c.ct).mask) ⬝ᵥ e_k, ?_, fun i => ?_⟩
-    · rw [CKKS.rotate_eq, hks_ph, cast_ct_phase h1 s c.ct _ hph, ← mapPoly_galoisAutomorph,
-        map_add, ← map_sub, add_sub_assoc]
-    · rw [Nat.cast_add, Negacyclic.coeffs_sub, Pi.sub_apply]
-      exact (abs_sub _ _).trans (add_le_add
-        (abs_galoisAutomorph_le odd_five ((Nat.coprime_two_right.mpr odd_five).pow_right m) he i)
-        (hks_bd i))
-  next hs =>
-    simp only [hc, hs]
-    trivial
-
-private theorem validPair_eval_mulConst {m L : ℕ} (P : LeveledFloodParams m L)
-    (pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli) (s : Negacyclic ℤ (2 ^ m))
-    (c0 : Negacyclic ℤ (2 ^ m)) {x : AdmissibleMsg P}
-    {c : LeveledCt (2 ^ m) L P.moduli} (hv : ValidPair P s (some x) (some c)) :
-    ValidPair P s (evalPlain P (.mulConst c0) [some x]) (evalCt P pk (.mulConst c0) [some c]) := by
-  obtain ⟨hc, e, hph, he⟩ := hv
-  dsimp only [evalPlain, evalCt]
-  split
-  next info hs =>
-    have hr := (stepMeta_some_iff.mp hs).1
-    dsimp only [rawStepMeta] at hr
-    cases hr
-    have h1 : c.info.level = x.info.level := congrArg TrackedMeta.level hc
-    simp only [hc, hs, ↓reduceDIte, ValidPair, true_and]
-    refine ⟨c0 * e, ?_, fun i => ?_⟩
-    · rw [Ciphertext.phase_mulConst, cast_ct_phase h1 s c.ct _ hph, ← map_mul, mul_add]
-    · have hmul : |(c0 * e).coeffs i| ≤ ((2 ^ m * polyNormInf c0 * x.info.errBd : ℕ) : ℤ) := by
-        simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using
-          abs_negacyclicMul_le (abs_polyNormInf_le c0) he i
-      exact hmul.trans (Int.ofNat_le.mpr (le_max_right _ _))
-  next hs =>
-    simp only [hc, hs]
-    trivial
-
-private theorem validPair_eval_none_bin {m L : ℕ} (P : LeveledFloodParams m L)
-    (pk : LeveledEvalKeys (2 ^ m) L P.ksLen P.moduli) (s : Negacyclic ℤ (2 ^ m))
-    (op : LeveledOp (2 ^ m)) {a₁ a₂ : Option (AdmissibleMsg P)}
-    {b₁ b₂ : Option (LeveledCt (2 ^ m) L P.moduli)}
-    (h1 : ValidPair P s a₁ b₁) (h2 : ValidPair P s a₂ b₂)
-    (hn : a₁ = none ∨ a₂ = none) (hb : op = .add ∨ op = .sub ∨ op = .mulRelin) :
-    ValidPair P s (evalPlain P op [a₁, a₂]) (evalCt P pk op [b₁, b₂]) := by
-  rcases hb with rfl | rfl | rfl <;> rcases hn with rfl | rfl <;>
-    cases b₁ <;> cases b₂ <;> first | exact h1.elim | exact h2.elim |
-      simp only [evalPlain, evalCt, ValidPair]
+      (P.q_le_gadget _) 5 odd_five (castPoly s) (pk.rk _) e_k hrk hke a
+    have hg := abs_galoisAutomorph_le odd_five ((Nat.coprime_two_right.mpr odd_five).pow_right m) he
+    exact ⟨_, by rw [CKKS.rotate_eq, hks_ph, hph, ← mapPoly_galoisAutomorph, map_add, ← map_sub,
+      add_sub_assoc], fun i => (abs_sub _ _).trans (by exact_mod_cast add_le_add (hg i) (hks_bd i))⟩
+  next hs => simp only [hv.1, hs, ValidPair]
 
 /-- Preservation of `ValidPair` across any homomorphic operation `op : LeveledOp (2 ^ m)`. -/
 theorem validPair_eval {m L : ℕ} (P : LeveledFloodParams m L)
@@ -869,52 +754,59 @@ theorem validPair_eval {m L : ℕ} (P : LeveledFloodParams m L)
     (ms : List (Option (AdmissibleMsg P))) (cts : List (Option (LeveledCt (2 ^ m) L P.moduli)))
     (h : List.Forall₂ (ValidPair P s) ms cts) :
     ValidPair P s (evalPlain P op ms) (evalCt P pk op cts) := by
-  cases h with
-  | nil => cases op <;> simp only [evalPlain, evalCt, ValidPair]
-  | cons h1 hrest =>
-    cases hrest with
-    | nil =>
-      cases op with
-      | rescale =>
-        rename_i a b
-        cases a <;> cases b <;> first
-          | exact h1.elim | exact validPair_eval_rescale P pk hpk.1 h1
-          | simp only [evalPlain, evalCt, ValidPair]
-      | rotate =>
-        rename_i a b
-        cases a <;> cases b <;> first
-          | exact h1.elim | exact validPair_eval_rotate P (hpk.2.2 _) h1
-          | simp only [evalPlain, evalCt, ValidPair]
-      | mulConst c0 =>
-        rename_i a b
-        cases a <;> cases b <;> first
-          | exact h1.elim | exact validPair_eval_mulConst P pk s c0 h1
-          | simp only [evalPlain, evalCt, ValidPair]
-      | _ => simp only [evalPlain, evalCt, ValidPair]
-    | cons h2 hrest2 =>
-      cases hrest2 with
-      | cons _ _ => cases op <;> simp only [evalPlain, evalCt, ValidPair]
-      | nil =>
-        rename_i a₁ b₁ a₂ b₂
-        cases op with
-        | add | sub | mulRelin =>
-          cases a₁ with
-          | none => exact validPair_eval_none_bin P pk s _ h1 h2 (Or.inl rfl) (by simp)
-          | some _ =>
-            cases a₂ with
-            | none => exact validPair_eval_none_bin P pk s _ h1 h2 (Or.inr rfl) (by simp)
-            | some _ =>
-              cases b₁ with
-              | none => exact h1.elim
-              | some _ =>
-                cases b₂ with
-                | none => exact h2.elim
-                | some _ =>
-                  first
-                  | exact validPair_eval_addSub P pk s false h1 h2
-                  | exact validPair_eval_addSub P pk s true h1 h2
-                  | exact validPair_eval_mulRelin P (hpk.2.1 _) h1 h2
-        | _ => simp only [evalPlain, evalCt, ValidPair]
+  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
+  · cases op <;> trivial
+  · rename_i a b
+    cases a <;> cases b <;> try first | exact h1.elim | (cases op <;> trivial)
+    rename_i x c
+    cases op with
+    | rescale => exact validPair_eval_rescale P pk hpk.1 h1
+    | rotate => exact validPair_eval_rotate P pk hpk.2.2 h1
+    | mulConst c0 =>
+      dsimp only [evalPlain, evalCt]
+      split
+      next info hs =>
+        cases Option.some.inj (stepMeta_some_iff.mp hs).1
+        simp only [h1.1, hs, ↓reduceDIte]
+        exact validPair_sameLevel_un h1 fun _ e hph he => ⟨c0 * e,
+          by rw [Ciphertext.phase_mulConst, hph, ← map_mul, mul_add],
+          fun i => (abs_mul_poly_le (abs_polyNormInf_le c0) he i).trans
+            (Int.ofNat_le.mpr (le_max_right _ _))⟩
+      next hs => simp only [h1.1, hs, ValidPair]
+    | _ => trivial
+  · rename_i a₁ b₁ a₂ b₂
+    cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;>
+      try first | exact h1.elim | exact h2.elim | (cases op <;> trivial)
+    rename_i x₁ x₂ c₁ c₂
+    cases op <;> dsimp only [evalPlain, evalCt] <;> first | trivial | split
+    · next hs =>
+      obtain ⟨hl, hinfo⟩ := Option.ite_none_right_eq_some.mp (stepMeta_some_iff.mp hs).1
+      cases hinfo
+      simp only [h1.1, h2.1, hs, hl.symm, ↓reduceDIte]
+      exact validPair_sameLevel_bin h1 h2 fun _ _ e₁ e₂ hp₁ hp₂ he₁ he₂ => ⟨e₁ + e₂,
+        by rw [Ciphertext.phase_add, hp₁, hp₂, ← map_add, add_add_add_comm],
+        fun i => (abs_add_le _ _).trans (by exact_mod_cast add_le_add (he₁ i) (he₂ i))⟩
+    · next hs => simp only [h1.1, h2.1, hs, ValidPair]
+    · next hs =>
+      obtain ⟨hl, hinfo⟩ := Option.ite_none_right_eq_some.mp (stepMeta_some_iff.mp hs).1
+      cases hinfo
+      simp only [h1.1, h2.1, hs, hl.symm, ↓reduceDIte]
+      exact validPair_sameLevel_bin h1 h2 fun _ _ e₁ e₂ hp₁ hp₂ he₁ he₂ => ⟨e₁ - e₂,
+        by rw [Ciphertext.phase_sub, hp₁, hp₂, ← map_sub, add_sub_add_comm],
+        fun i => (abs_sub _ _).trans (by exact_mod_cast add_le_add (he₁ i) (he₂ i))⟩
+    · next hs => simp only [h1.1, h2.1, hs, ValidPair]
+    · next hs =>
+      obtain ⟨hl, hinfo⟩ := Option.ite_none_right_eq_some.mp (stepMeta_some_iff.mp hs).1
+      cases hinfo
+      simp only [h1.1, h2.1, hs, hl.symm, ↓reduceDIte]
+      refine validPair_sameLevel_bin h1 h2 fun a b e₁ e₂ hp₁ hp₂ he₁ he₂ => ?_
+      let _ : NeZero (P.moduli x₁.info.level) := ⟨(P.moduli_pos x₁.info.level).ne'⟩
+      obtain ⟨e_r, hrlk, hre⟩ := hpk.2.1 x₁.info.level
+      obtain ⟨e, hph, hbd⟩ := mulRelin_phase_coeff_error_le (P.q_le_gadget _) s (pk.rlk _)
+        e_r hrlk hre hp₁ hp₂ x₁.bound x₂.bound he₁ he₂
+      exact ⟨e, hph, fun i => (hbd i).trans (Int.ofNat_le.mpr (le_max_right _ _))⟩
+    · next hs => simp only [h1.1, h2.1, hs, ValidPair]
+  · cases op <;> simp only [evalPlain, evalCt, ValidPair]
 
 private theorem admissible_nowrap_real {m L : ℕ} {P : LeveledFloodParams m L}
     (x : AdmissibleMsg P) {ℓ : Fin (L + 1)} (hlv : ℓ = x.info.level)
@@ -930,7 +822,11 @@ and ciphertext `lct` satisfying the tracked phase invariant at level `x.info.lev
 fresh encryption and all supported `add`/`sub`/`mulConst`/`rotate`/`mulRelin`/`rescale` chains),
 every supported flooded decryption output `y` satisfies coefficientwise error
 `≤ x.info.errBd + P.smudgeBd` and, for `0 < Δ`, complex-slot `CKKS.decode` error
-`≤ 2 ^ m * (x.info.errBd + P.smudgeBd) / Δ`. -/
+`≤ 2 ^ m * (x.info.errBd + P.smudgeBd) / Δ`. Note that because unfused `mulRelin` is gated against
+one global `P.maxErrBd` and `dec` adds one global `P.smudgeBd`, whenever `P.freshErrBd ≥ 1`,
+`q_D ≥ 1`, and `2 * q_D * (2 ^ m * P.maxErrBd) / (2 * P.smudgeBd + 1) < 1`, we have
+`P.smudgeBd > max M₁ M₂` for any admissible `mulRelin` operands (and `P.smudgeBd > u_rs.msgBd` for
+any constant-scale rescaling `q ≥ M * q'`); see `## Scope`. -/
 theorem ckksLeveledFlooded_dec_error_le {m L : ℕ} (P : LeveledFloodParams m L)
     (secretLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (s : Negacyclic ℤ (2 ^ m)) (x : AdmissibleMsg P) (lct : LeveledCt (2 ^ m) L P.moduli)
@@ -955,16 +851,9 @@ theorem ckksLeveledFlooded_dec_error_le {m L : ℕ} (P : LeveledFloodParams m L)
       (castPoly s) lct.ct x.poly e hph hnw he hyp j⟩
 
 private theorem mem_of_mapM_getElem? {α : Type} {entries : List α} {idxs : List ℕ} {es : List α}
-    (hmap : idxs.mapM (fun i => entries[i]?) = some es) : ∀ e ∈ es, e ∈ entries := by
-  induction idxs generalizing es with
-  | nil => simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at hmap; simp [← hmap]
-  | cons i tl ih =>
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff] at hmap
-    obtain ⟨e₀, hi, es', htl, heq⟩ := hmap
-    simp only [Option.pure_def, Option.some.injEq] at heq
-    subst heq
-    exact fun e he => (List.mem_cons.mp he).elim
-      (fun h => h ▸ List.mem_of_getElem? hi) (ih htl e)
+    (hmap : idxs.mapM (fun i => entries[i]?) = some es) : ∀ e ∈ es, e ∈ entries := fun _ he => by
+  obtain ⟨_, _, hi⟩ := (List.mapM_eq_some_iff_forall₂.mp hmap).flip.exists_mem_of_mem he
+  exact List.mem_of_getElem? hi
 
 /-- Concrete noise-flooding `IND-CPA^D` statistical-simulation bound for the leveled,
 evaluation-key-bearing CKKS scheme `ckksLeveledFloodedScheme`: for any `q_D`-decryption-query
@@ -976,7 +865,8 @@ in the clear, so an unrestricted adversary querying `Enc` with unequal metadata 
 `Option` tags achieves `indCPADAdvantage = indCPADSimAdvantage = 1` with `0` decryption queries
 (making this inequality hold trivially as `1 ≤ 1 + …`). An end-to-end computational statement
 requires (a) restricting `Enc` queries to equal public metadata (both `none`, or both `some` with
-`x₀.info = x₁.info`), which `INDCPADAdversary` cannot express, (b) an `IsOraclePPT` witness for
+`x₀.info = x₁.info`), which `INDCPADAdversary` does not itself enforce (though a `Prop` predicate on
+`A`, analogous to `DecQueryBounded`, can express it), (b) an `IsOraclePPT` witness for
 `toPassiveAdversary`, and (c) circular/KDM and RLWE security assumptions for `rlk`/`rk` and fresh
 ciphertexts. -/
 theorem indCPADAdvantage_ckksLeveledFlooded_le {m L : ℕ} (P : LeveledFloodParams m L)
@@ -1049,10 +939,13 @@ theorem indCPADAdvantage_ckksLeveledFlooded_le {m L : ℕ} (P : LeveledFloodPara
         simpa only [δ, Nat.cast_pow, Nat.cast_ofNat] using
           div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left
             (Nat.cast_le.mpr (of_decide_eq_true x.admissible).2.1) (Nat.cast_nonneg (2 ^ m)))
-            (by norm_cast; omega : (0 : ℝ≥0) ≤ 2 * (P.smudgeBd : ℝ≥0) + 1)
+            zero_le
 
 /-! ### 4. Concrete Multi-Level Positive and Negative Witnesses -/
 
+-- Concrete witness parameters; note `smudgeBd = 65536 > freshMsgBd = 16` (and `> u4.msgBd = 4`),
+-- placing this instance outside the precision-preserving `errBd + smudgeBd < msgBd` regime (see
+-- `## Scope`).
 private def witnessParams : LeveledFloodParams 1 1 where
   moduli := ![65536, 16777216]
   moduli_pos := fun ℓ => by fin_cases ℓ <;> decide
@@ -1183,18 +1076,6 @@ private example :
   exact ⟨hne, rfl, hx2, by simpa only [Nat.cast_one] using
     indCPADAdvantage_ckksLeveledFlooded_le witnessParams law law hlaw hlaw hlaw A hq⟩
 
-private theorem mem_support_dec_some {m L : ℕ} (P : LeveledFloodParams m L)
-    (law : PMF (Negacyclic ℤ (2 ^ m))) (s : Negacyclic ℤ (2 ^ m))
-    (lct : LeveledCt (2 ^ m) L P.moduli) :
-    some (centerLiftPoly (lct.ct.phase (castPoly s))) ∈
-      ((ckksLeveledFloodedScheme P law law).dec s (some lct)).support := by
-  dsimp only [ckksLeveledFloodedScheme]
-  refine (PMF.mem_support_map_iff _ _ _).mpr ⟨_, ?_, rfl⟩
-  rw [ckksFloodedDecComp, ProbComp.eval_bind, PMF.mem_support_bind_iff]
-  refine ⟨0, mem_support_eval_sampleBox_iff.mpr fun _ => by simp, ?_⟩
-  rw [ProbComp.eval_pure, PMF.mem_support_pure_iff]
-  exact (add_zero (centerLiftPoly (lct.ct.phase (castPoly s)))).symm
-
 -- Positive witness 3: closed concrete instantiation of `ckksLeveledFlooded_dec_error_le` on an
 -- `add`-evaluated ciphertext encrypted under nonzero secret `s = 1 - X` and nonzero mask `a = 1`,
 -- chained through `validPair_eval`.
@@ -1250,13 +1131,16 @@ private example :
     | some ct1 =>
       rw [hp, hc] at hv1
       obtain ⟨hlv, e1, hph1, he1⟩ := hv1
-      have hy_mem := mem_support_dec_some witnessParams law s ct1
+      obtain ⟨y, hy_mem⟩ :=
+        ((ckksLeveledFloodedScheme witnessParams law law).dec s (some ct1)).support_nonempty
       obtain ⟨yp, hyeq, hbd, _⟩ := ckksLeveledFlooded_dec_error_le witnessParams law law
         s x1 ct1 (congrArg TrackedMeta.level hlv) e1 hph1 he1 hy_mem
-      exact ⟨hs_ne, ha_ne, x1, ct1, rfl, rfl, _, hy_mem, yp, hyeq, hbd⟩
+      exact ⟨hs_ne, ha_ne, x1, ct1, rfl, rfl, y, hy_mem, yp, hyeq, hbd⟩
 
--- Negative witness: `stepMeta` and `evalPlain` reject rescaling at level `0`, mismatched-level
--- addition (`0` vs `1`), and budget overflow (`mulConst` exceeding `maxErrBd = 2048`).
+-- Negative witness: `stepMeta` rejects rescaling at level `0`, mismatched-level addition (`0` vs
+-- `1`), and budget overflow (`mulConst` by `bigConst = 2000 + 2000 * X` exceeding
+-- `maxErrBd = 2048`); `evalPlain` is checked on the first two cases (level-`0` rescaling and
+-- mismatched-level addition).
 private def witnessMsgLow : AdmissibleMsg witnessParams :=
   ⟨⟨0, 4, 1⟩, 1, fun i => by fin_cases i <;> simp [Negacyclic.coeffs_one], by decide⟩
 
