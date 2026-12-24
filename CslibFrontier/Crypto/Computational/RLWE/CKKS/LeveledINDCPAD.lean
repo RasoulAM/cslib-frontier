@@ -44,8 +44,8 @@ following the noise-flooding `IND-CPA^D` analysis approach of [LiMicciancio2021]
    `ValidEvalKeys` and `ValidPair` are public and exposed so external clients can unfold the scheme
    and chain fresh encryptions through `evalCt` into `ckksLeveledFlooded_dec_error_le`.
 3. **Invariant preservation, simulation bound, and paired approximate correctness**
-   (`validPair_eval`, `indCPADAdvantage_ckksLeveledFlooded_le`,
-   `ckksLeveledFlooded_dec_error_le`):
+   (`mulRelin_phase_coeff_error_le`, `rescale_roundScalePoly_phase_error_le`, `validPair_eval`,
+   `indCPADAdvantage_ckksLeveledFlooded_le`, `ckksLeveledFlooded_dec_error_le`):
    for any `q_D`-decryption-query adversary `A`, the two-world `IND-CPA^D` advantage is bounded by
    `indCPADSimAdvantage + 2 * q_D * (2 ^ m * maxErrBd / (2 * smudgeBd + 1))`, paired with
    coefficientwise (`≤ errBd + smudgeBd`) and complex-slot `CKKS.decode`
@@ -306,14 +306,22 @@ private theorem abs_scale_real_le {q q' M : ℕ} {z : ℤ} (hz : |z| ≤ (M : �
   rw [abs_mul, abs_of_nonneg (by positivity)]
   exact mul_le_mul_of_nonneg_left (by exact_mod_cast hz) (by positivity)
 
-private theorem abs_roundScalePoly_sub_le {d : ℕ} (q' q : ℕ) (p : Negacyclic ℤ d) (i : Fin d) :
+private theorem abs_roundScalePoly_sub_le {d q : ℕ} (hq : 0 < q) (q' : ℕ)
+    (p : Negacyclic ℤ d) (i : Fin d) :
     |((roundScalePoly q' q p).coeffs i : ℝ) -
       ((q' : ℝ) / (q : ℝ)) * (p.coeffs i : ℝ)| ≤ 1 / 2 := by
-  have hsub := abs_sub_round ((q' : ℚ) / (q : ℚ) * (p.coeffs i : ℚ))
-  rw [abs_sub_comm] at hsub
-  simpa only [coeffs_roundScalePoly, Rat.cast_abs, Rat.cast_sub, Rat.cast_intCast, Rat.cast_mul,
-    Rat.cast_div, Rat.cast_natCast, Rat.cast_one, Rat.cast_ofNat] using
-    Rat.cast_le (K := ℝ).mpr hsub
+  have herr : 2 * |(q : ℤ) * (roundScalePoly q' q p).coeffs i - (q' : ℤ) * p.coeffs i| ≤
+      (q : ℤ) := by
+    simpa only [Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, Pi.sub_apply, Pi.smul_apply,
+      smul_eq_mul] using two_mul_abs_roundScalePoly_error_le hq q' p i
+  have herrR : 2 * |(q : ℝ) * ((roundScalePoly q' q p).coeffs i : ℝ) -
+      (q' : ℝ) * (p.coeffs i : ℝ)| ≤ (q : ℝ) := by exact_mod_cast herr
+  have hqR : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr hq
+  rw [show (q : ℝ) * ((roundScalePoly q' q p).coeffs i : ℝ) - (q' : ℝ) * (p.coeffs i : ℝ) =
+      (q : ℝ) * (((roundScalePoly q' q p).coeffs i : ℝ) -
+        ((q' : ℝ) / (q : ℝ)) * (p.coeffs i : ℝ)) by field_simp,
+    abs_mul, abs_of_pos hqR] at herrR
+  nlinarith
 
 private theorem abs_int_le_ediv_of_real_bound {q num : ℕ} (hq : 0 < q) {z : ℤ}
     (h : |(z : ℝ)| ≤ (num : ℝ) / (2 * (q : ℝ))) :
@@ -328,14 +336,18 @@ private theorem abs_int_le_ediv_of_real_bound {q num : ℕ} (hq : 0 < q) {z : �
 private theorem abs_roundScalePoly_le {d q' q M : ℕ} (hq : 0 < q) {p : Negacyclic ℤ d}
     (hp : ∀ i, |p.coeffs i| ≤ (M : ℤ)) (i : Fin d) :
     |(roundScalePoly q' q p).coeffs i| ≤ (((2 * q' * M + q) / (2 * q) : ℕ) : ℤ) := by
-  refine abs_int_le_ediv_of_real_bound hq ?_
-  have h1 := abs_roundScalePoly_sub_le q' q p i
-  have h2 := abs_scale_real_le (q := q) (q' := q') (hp i)
-  have hqne : (q : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hq.ne'
-  have hcalc : ((q' : ℝ) / (q : ℝ)) * (M : ℝ) + 1 / 2 =
-      ((2 * q' * M + q : ℕ) : ℝ) / (2 * (q : ℝ)) := by push_cast; field_simp
-  linarith [abs_sub_abs_le_abs_sub ((roundScalePoly q' q p).coeffs i : ℝ)
-    (((q' : ℝ) / (q : ℝ)) * (p.coeffs i : ℝ))]
+  have herr := two_mul_abs_roundScalePoly_error_le hq q' p i
+  simp only [Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, Pi.sub_apply, Pi.smul_apply,
+    smul_eq_mul] at herr
+  have htri := abs_sub_abs_le_abs_sub ((q : ℤ) * (roundScalePoly q' q p).coeffs i)
+    ((q' : ℤ) * p.coeffs i)
+  rw [abs_mul, abs_of_pos (Int.natCast_pos.mpr hq), abs_mul, abs_of_nonneg (Int.natCast_nonneg q')]
+    at htri
+  have hz : (q' : ℤ) * |p.coeffs i| ≤ (q' : ℤ) * (M : ℤ) :=
+    mul_le_mul_of_nonneg_left (hp i) (Int.natCast_nonneg q')
+  have hmul : |(roundScalePoly q' q p).coeffs i| * (2 * (q : ℤ)) ≤
+      ((2 * q' * M + q : ℕ) : ℤ) := by push_cast; nlinarith
+  exact ((Int.le_ediv_iff_mul_le (by omega)).mpr hmul).trans_eq (by push_cast; rfl)
 
 /-- Plaintext semantics of a leveled CKKS operation on `Option`-wrapped admissible messages.
 Returns `none` on `none` inputs, wrong arity, level mismatch, level-`0` rescaling, budget overflow,
@@ -455,12 +467,6 @@ or modulus wrap-around. -/
 
 /-! ### 2. Scheme Definition and Decryption Simulator -/
 
-private theorem finite_keySwitchKey {d q ksLen : ℕ} [NeZero q] :
-    Finite (KeySwitchKey d q ksLen) :=
-  Finite.of_injective (fun k => fun j => ((k.entries j).mask, (k.entries j).body))
-    fun ⟨_⟩ ⟨_⟩ h => congrArg KeySwitchKey.mk (funext fun j =>
-      Ciphertext.ext (congrArg (fun f => (f j).1) h) (congrArg (fun f => (f j).2) h))
-
 /-- Leveled, evaluation-key-bearing noise-flooded CKKS `ApproxHEScheme` over
 `Option (AdmissibleMsg P)`. Encryption `enc` is symmetric-key (`PK` holds only evaluation keys
 `rlk`/`rk`, no encryption public key). Key generation samples `s ← secretLaw` and, conditional on
@@ -475,8 +481,6 @@ slot where `τ_5` is the identity. -/
       (LeveledOp (2 ^ m)) (Option (Negacyclic ℤ (2 ^ m))) where
   keyGen :=
     letI : ∀ ℓ : Fin (L + 1), NeZero (P.moduli ℓ) := fun ℓ => ⟨(P.moduli_pos ℓ).ne'⟩
-    have _ : ∀ ℓ : Fin (L + 1), Finite (KeySwitchKey (2 ^ m) (P.moduli ℓ) P.ksLen) := by
-      intro _; exact finite_keySwitchKey
     secretLaw.bind fun s =>
       let rlkLaw := Cslib.Probability.PMF.pi fun ℓ : Fin (L + 1) =>
         let sℓ : Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m) := castPoly s
@@ -572,8 +576,6 @@ private theorem validEvalKeys_of_mem_support {m L : ℕ} (P : LeveledFloodParams
   supp_cases hkp with ⟨s, hs_mem, pk, hpk_mem, rfl⟩
   obtain ⟨rlk, hrlk_mem, rk, hrk_mem, rfl⟩ := hpk_mem
   let _ : ∀ ℓ : Fin (L + 1), NeZero (P.moduli ℓ) := fun ℓ => ⟨(P.moduli_pos ℓ).ne'⟩
-  have _ : ∀ ℓ : Fin (L + 1), Finite (KeySwitchKey (2 ^ m) (P.moduli ℓ) P.ksLen) :=
-    fun _ => finite_keySwitchKey
   rw [mem_support_pi_iff] at hrlk_mem hrk_mem
   exact ⟨hs s hs_mem, fun ℓ => isKSK_of_mem_support hksk (hrlk_mem ℓ),
     fun ℓ => isKSK_of_mem_support hksk (hrk_mem ℓ)⟩
@@ -653,13 +655,15 @@ theorem mulRelin_phase_coeff_error_le {d b ksLen kskBd q M₁ M₂ E₁ E₂ : �
 `roundScalePoly q' q p`: for `0 < q`, bounded secret `s`, and bounded phase error `e`, the
 rescaled ciphertext has integer phase `roundScalePoly q' q p + e'` with
 `|e'_i| ≤ (2 * q' * E + q * (2 + d * B_s)) / (2 * q)`. -/
-theorem rescale_roundScalePoly_phase_error_le {d q q' B_s E : ℕ} [NeZero q] (hd : d ≠ 0)
+theorem rescale_roundScalePoly_phase_error_le {d q q' B_s E : ℕ} [NeZero q]
     (s p e : Negacyclic ℤ d) (ct : Ciphertext d q)
     (hs_bd : ∀ i : Fin d, |s.coeffs i| ≤ (B_s : ℤ))
     (hph : ct.phase (castPoly s) = castPoly (p + e))
     (he : ∀ i : Fin d, |e.coeffs i| ≤ (E : ℤ)) :
     ∃ e', (CKKS.rescale q q' ct).phase (castPoly s) = castPoly (roundScalePoly q' q p + e') ∧
       ∀ i, |e'.coeffs i| ≤ (((2 * q' * E + q * (2 + d * B_s)) / (2 * q) : ℕ) : ℤ) := by
+  by_cases hd : d = 0
+  · subst hd; exact ⟨0, Negacyclic.ext (funext fun i => i.elim0), fun i => i.elim0⟩
   have hq_pos : 0 < q := NeZero.pos q
   obtain ⟨v', e_rs, hv'_ph, hv'_eq, he_rs, _⟩ := CKKS.rescale_phase_error_le hd s ct (p + e) hph
   refine ⟨v' - roundScalePoly q' q p, by rwa [add_sub_cancel], fun i =>
@@ -678,7 +682,7 @@ theorem rescale_roundScalePoly_phase_error_le {d q q' B_s E : ℕ} [NeZero q] (h
     field_simp
     ring
   rw [Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub, abs_le]
-  have h1 := abs_le.mp (abs_roundScalePoly_sub_le q' q p i)
+  have h1 := abs_le.mp (abs_roundScalePoly_sub_le hq_pos q' p i)
   have h2 := abs_le.mp (abs_scale_real_le (q := q) (q' := q') (he i))
   have h3 := abs_le.mp (he_rs i)
   constructor <;> linarith
@@ -697,8 +701,7 @@ private theorem validPair_eval_rescale {m L : ℕ} (P : LeveledFloodParams m L)
     obtain ⟨_, hinfo⟩ := Option.dite_none_right_eq_some.mp (stepMeta_some_iff.mp hs).1
     cases hinfo
     let _ : NeZero (P.moduli x.info.level) := ⟨(P.moduli_pos x.info.level).ne'⟩
-    obtain ⟨e', hph', hbd'⟩ := rescale_roundScalePoly_phase_error_le (pow_ne_zero m two_ne_zero)
-      s x.poly e cct hs_bd hph he
+    obtain ⟨e', hph', hbd'⟩ := rescale_roundScalePoly_phase_error_le s x.poly e cct hs_bd hph he
     simp only [hs, ValidPair, true_and]
     exact ⟨e', hph', fun i => (hbd' i).trans (Int.ofNat_le.mpr (le_max_right _ _))⟩
   next hs => simp only [hs, ValidPair]
@@ -804,7 +807,7 @@ every supported flooded decryption output `y` satisfies coefficientwise error
 `≤ 2 ^ m * (x.info.errBd + P.smudgeBd) / Δ`. Note that because unfused `mulRelin` is gated against
 one global `P.maxErrBd` and `dec` adds one global `P.smudgeBd`, whenever `P.freshErrBd ≥ 1`,
 `q_D ≥ 1`, and `2 * q_D * (2 ^ m * P.maxErrBd) / (2 * P.smudgeBd + 1) < 1`, we have
-`P.smudgeBd > max M₁ M₂` for any admissible `mulRelin` operands (and `P.smudgeBd > u_rs.msgBd` for
+`P.smudgeBd > max M₁ M₂` for any accepted `mulRelin` operation (and `P.smudgeBd > u_rs.msgBd` for
 any constant-scale rescaling `q ≥ M * q'`); see `## Scope`. -/
 theorem ckksLeveledFlooded_dec_error_le {m L : ℕ} (P : LeveledFloodParams m L)
     (secretLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m)))
