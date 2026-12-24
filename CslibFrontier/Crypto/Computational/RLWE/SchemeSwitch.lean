@@ -90,7 +90,8 @@ No `CslibFrontierResults/` entry is claimed.
   error bounds for `lweToCKKSHalf` and `lweToCKKS` for odd `q` and `1 ≤ m`.
 * `Cslib.Crypto.RLWE.SchemeSwitch.lweEvalLUT_phase_and_error_le`,
   `Cslib.Crypto.RLWE.SchemeSwitch.ckksEvalLUT_phase_and_error_le`: end-to-end LUT correctness and
-  error bounds for `lweEvalLUT` and `ckksEvalLUT` under slotwise flatness hypotheses.
+  error bounds for `lweEvalLUT` and `ckksEvalLUT` under modulo-`2 * d` approximation and slotwise
+  flatness hypotheses (supporting centered negative inputs and torus wraparound).
 
 ## References
 
@@ -266,45 +267,33 @@ theorem ckksToLWE_phase_and_error_le {m q : ℕ} (hm : 1 ≤ m) [NeZero q] (ks :
   have hslot (j : Fin (2 ^ m / 2)) :
       ‖canonicalEmbedReal (2 ^ m) hd a_err j‖ ≤
         ckksToLWEError m ks Δ ε_diag ε_in B_lo B_hi B_errLo B_errHi := by
-    have hlo_mv := norm_mulVec_sub_le (slotToCoeffMat m false) (embedInt hd msgLo)
-      (fun k => (zLo k : ℂ)) (fun a b => by simp [slotToCoeffMat, norm_root]) hencLo j
-    have hhi_mv := norm_mulVec_sub_le (slotToCoeffMat m true) (embedInt hd msgHi)
-      (fun k => (zHi k : ℂ)) (fun a b => by simp [slotToCoeffMat, norm_root]) hencHi j
+    let dLo := (slotToCoeffMat m false).mulVec (embedInt hd msgLo) j -
+      (slotToCoeffMat m false).mulVec (fun k => (zLo k : ℂ)) j
+    let dHi := (slotToCoeffMat m true).mulVec (embedInt hd msgHi) j -
+      (slotToCoeffMat m true).mulVec (fun k => (zHi k : ℂ)) j
+    have hlo_mv : ‖dLo‖ ≤ ((2 ^ m / 2 : ℕ) : ℝ) * ε_in :=
+      norm_mulVec_sub_le (slotToCoeffMat m false) (embedInt hd msgLo)
+        (fun k => (zLo k : ℂ)) (fun a b => by simp [slotToCoeffMat, norm_root]) hencLo j
+    have hhi_mv : ‖dHi‖ ≤ ((2 ^ m / 2 : ℕ) : ℝ) * ε_in :=
+      norm_mulVec_sub_le (slotToCoeffMat m true) (embedInt hd msgHi)
+        (fun k => (zHi k : ℂ)) (fun a b => by simp [slotToCoeffMat, norm_root]) hencHi j
     have hcanon : canonicalEmbedReal (2 ^ m) hd (joinHalves hm zLo zHi) j =
         (slotToCoeffMat m false).mulVec (fun k => (zLo k : ℂ)) j +
           (slotToCoeffMat m true).mulVec (fun k => (zHi k : ℂ)) j := by
       have h := congrFun (canonicalEmbedReal_eq_slotToCoeff (joinHalves hm zLo zHi)) j
       simpa only [Pi.add_apply, halfCoeffs_joinHalves, Bool.false_eq_true, ↓reduceIte] using h
-    have hdiff : canonicalEmbedReal (2 ^ m) hd a_err j =
+    rw [show canonicalEmbedReal (2 ^ m) hd a_err j =
         (embedInt hd v_out j - (Δ : ℂ) *
             ((slotToCoeffMat m false).mulVec (embedInt hd msgLo) +
               (slotToCoeffMat m true).mulVec (embedInt hd msgHi)) j) +
-          (Δ : ℂ) *
-            (((slotToCoeffMat m false).mulVec (embedInt hd msgLo) j -
-                (slotToCoeffMat m false).mulVec (fun k => (zLo k : ℂ)) j) +
-              ((slotToCoeffMat m true).mulVec (embedInt hd msgHi) j -
-                (slotToCoeffMat m true).mulVec (fun k => (zHi k : ℂ)) j)) := by
-      simp only [a_err, map_sub, map_smul, Pi.sub_apply, Pi.smul_apply, Complex.real_smul,
-        ← embedInt_eq_canonicalEmbedReal, hcanon, Pi.add_apply]
-      ring
-    rw [hdiff]
-    have htri := norm_add_le
-      (embedInt hd v_out j - (Δ : ℂ) *
-        ((slotToCoeffMat m false).mulVec (embedInt hd msgLo) +
-          (slotToCoeffMat m true).mulVec (embedInt hd msgHi)) j)
-      ((Δ : ℂ) *
-        (((slotToCoeffMat m false).mulVec (embedInt hd msgLo) j -
-            (slotToCoeffMat m false).mulVec (fun k => (zLo k : ℂ)) j) +
-          ((slotToCoeffMat m true).mulVec (embedInt hd msgHi) j -
-            (slotToCoeffMat m true).mulVec (fun k => (zHi k : ℂ)) j)))
-    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs] at htri
-    have hmv_sum := norm_add_le
-      ((slotToCoeffMat m false).mulVec (embedInt hd msgLo) j -
-        (slotToCoeffMat m false).mulVec (fun k => (zLo k : ℂ)) j)
-      ((slotToCoeffMat m true).mulVec (embedInt hd msgHi) j -
-        (slotToCoeffMat m true).mulVec (fun k => (zHi k : ℂ)) j)
-    have hmul_le := mul_le_mul_of_nonneg_left (hmv_sum.trans (add_le_add hlo_mv hhi_mv))
-      (abs_nonneg Δ)
+          (Δ : ℂ) * (dLo + dHi) by
+      simp only [a_err, dLo, dHi, map_sub, map_smul, Pi.sub_apply, Pi.smul_apply,
+        Complex.real_smul, ← embedInt_eq_canonicalEmbedReal, hcanon, Pi.add_apply]
+      ring]
+    refine (norm_add_le _ _).trans ?_
+    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs]
+    have hmul_le := mul_le_mul_of_nonneg_left
+      ((norm_add_le dLo dHi).trans (add_le_add hlo_mv hhi_mv)) (abs_nonneg Δ)
     simp only [ckksToLWEError, ckksKsNoise] at hbd ⊢
     linarith [hbd j]
   refine ⟨v_out, fun r => ⟨?_, ?_⟩⟩
@@ -338,7 +327,8 @@ using the chosen half-transform diagonals `diagPt`. -/
   coeffToSlotHalf b_c2s rotPow ck diagPt packed
 
 /-- Switch `2 ^ m` scalar LWE ciphertexts (under `s.coeffs`) into a pair of packed CKKS
-ciphertexts `(ctLo, ctHi)` holding the lower and upper halves of the scaled LWE phases. -/
+ciphertexts `(ctLo, ctHi)` holding the lower and upper halves of the scaled LWE phases, sharing
+the `InspiRING.preprocessPack` and `InspiRING.pack` step across both halves. -/
 @[expose] def lweToCKKS {m q ℓ_pk ℓ_c2s : ℕ} (b_pk b_c2s : ℕ)
     (kb : InspiRING.KeyBundle (2 ^ m) q ℓ_pk)
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ_c2s)
@@ -346,8 +336,10 @@ ciphertexts `(ctLo, ctHi)` holding the lower and upper halves of the scaled LWE 
     (diagLo diagHi : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (cts : Fin (2 ^ m) → LWECiphertext (2 ^ m) q) :
     Ciphertext (2 ^ m) q × Ciphertext (2 ^ m) q :=
-  (lweToCKKSHalf b_pk b_c2s kb rotPow ck diagLo cts,
-   lweToCKKSHalf b_pk b_c2s kb rotPow ck diagHi cts)
+  let pre := InspiRING.preprocessPack b_pk (fun r => (cts r).mask) kb
+  let packed := InspiRING.pack pre (fun r => (cts r).body)
+  (coeffToSlotHalf b_c2s rotPow ck diagLo packed,
+   coeffToSlotHalf b_c2s rotPow ck diagHi packed)
 
 /-- Canonical-embedding phase and error bound for one half of `lweToCKKS` (`1 ≤ m`, odd `q`;
 `[NeZero q]` is derived from `hq_odd`). -/
@@ -474,8 +466,9 @@ coefficient `0` directly back under `S.coeffs`. -/
   let ct_ms := lweModSwitch (2 * d) ct_in
   sampleExtract (blindRotate b_g bk ct_ms.mask ct_ms.body (testPoly f))
 
-/-- Correctness and input-independent noise bound for `lweEvalLUT` under a flatness tolerance
-covering input approximation, LWE key switching, and modulus-switching rounding. -/
+/-- Correctness and input-independent noise bound for `lweEvalLUT` under a modulo-`2 * d`
+approximation and flatness tolerance covering input approximation, LWE key switching, and
+modulus-switching rounding. -/
 theorem lweEvalLUT_phase_and_error_le {d q ℓ_g ℓ_ks n : ℕ} [NeZero d] [NeZero q]
     (b_g b_ks B_rgsw B_lweks : ℕ)
     (hq_g : q ≤ 2 ^ (ℓ_g * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -490,7 +483,8 @@ theorem lweEvalLUT_phase_and_error_le {d q ℓ_g ℓ_ks n : ℕ} [NeZero d] [NeZ
     (f : ZMod (2 * d) → ZMod q) (hf : IsNegacyclicLUT d q f)
     (ct : LWECiphertext d q) (m : ZMod (2 * d)) (μ_q : ℤ) (tol : ℝ)
     (hct : ct.phase S.coeffs = (μ_q : ZMod q))
-    (htol : |(2 * d : ℝ) / q * (μ_q : ℝ) - (m.val : ℝ)| ≤ tol)
+    (htol : ∃ k : ℤ,
+      |(2 * d : ℝ) / q * (μ_q : ℝ) - ((m.val : ℝ) + (k : ℝ) * (2 * d : ℝ))| ≤ tol)
     (hflat : ∀ δ : ℤ,
       |(δ : ℝ)| ≤ tol +
         (2 * d : ℝ) / q * ((d * ℓ_ks * (2 ^ b_ks - 1 : ℕ) * B_lweks : ℕ) : ℝ) +
@@ -515,27 +509,25 @@ theorem lweEvalLUT_phase_and_error_le {d q ℓ_g ℓ_ks n : ℕ} [NeZero d] [NeZ
     have h := (Rat.cast_le (K := ℝ)).mpr (hq_cast ▸ hms_bd)
     simpa only [Rat.cast_abs, Rat.cast_sub, Rat.cast_mul, Rat.cast_div, Rat.cast_natCast,
       Rat.cast_intCast, Rat.cast_add, Rat.cast_one, Rat.cast_ofNat, Int.cast_sub] using h
-  have hδ : |((μ_ms - (m.val : ℤ) : ℤ) : ℝ)| ≤ tol +
+  obtain ⟨k, htol⟩ := htol
+  let δ : ℤ := μ_ms - ((m.val : ℤ) + k * (2 * (d : ℤ)))
+  have hδ : |(δ : ℝ)| ≤ tol +
       (2 * d : ℝ) / q * ((d * ℓ_ks * (2 ^ b_ks - 1 : ℕ) * B_lweks : ℕ) : ℝ) +
       (1 + (BitString.weight s_in : ℝ)) / 2 := by
-    have hmul : (2 * d : ℝ) / q * |(e_ks : ℝ)| ≤
-        (2 * d : ℝ) / q * ((d * ℓ_ks * (2 ^ b_ks - 1 : ℕ) * B_lweks : ℕ) : ℝ) :=
-      mul_le_mul_of_nonneg_left hks_bd (by positivity)
-    have hsub : (μ_ms : ℝ) - (m.val : ℝ) =
-        ((μ_ms : ℝ) - (2 * d : ℝ) / q * ((μ_q : ℝ) - (e_ks : ℝ))) +
-          ((2 * d : ℝ) / q * (μ_q : ℝ) - (m.val : ℝ)) -
-          (2 * d : ℝ) / q * (e_ks : ℝ) := by ring
-    have he_term : |(2 * d : ℝ) / q * (e_ks : ℝ)| = (2 * d : ℝ) / q * |(e_ks : ℝ)| := by
+    have hmul : |(2 * d : ℝ) / q * (e_ks : ℝ)| ≤
+        (2 * d : ℝ) / q * ((d * ℓ_ks * (2 ^ b_ks - 1 : ℕ) * B_lweks : ℕ) : ℝ) := by
       rw [abs_mul, abs_of_nonneg (by positivity)]
-    push_cast at hmul ⊢
-    rw [hsub]
-    linarith [abs_sub
-      (((μ_ms : ℝ) - (2 * d : ℝ) / q * ((μ_q : ℝ) - (e_ks : ℝ))) +
-        ((2 * d : ℝ) / q * (μ_q : ℝ) - (m.val : ℝ)))
-      ((2 * d : ℝ) / q * (e_ks : ℝ)),
-      abs_add_le ((μ_ms : ℝ) - (2 * d : ℝ) / q * ((μ_q : ℝ) - (e_ks : ℝ)))
-        ((2 * d : ℝ) / q * (μ_q : ℝ) - (m.val : ℝ)),
-      hms_real, htol, he_term, hmul]
+      exact mul_le_mul_of_nonneg_left hks_bd (by positivity)
+    set tgt : ℝ := (m.val : ℝ) + (k : ℝ) * (2 * d : ℝ)
+    rw [show (δ : ℝ) = ((μ_ms : ℝ) - (2 * d : ℝ) / q * ((μ_q : ℝ) - (e_ks : ℝ))) +
+        ((2 * d : ℝ) / q * (μ_q : ℝ) - tgt) - (2 * d : ℝ) / q * (e_ks : ℝ) by
+      simp only [δ, tgt]
+      push_cast
+      ring]
+    refine (abs_sub _ _).trans ?_
+    have htri := abs_add_le ((μ_ms : ℝ) - (2 * d : ℝ) / q * ((μ_q : ℝ) - (e_ks : ℝ)))
+      ((2 * d : ℝ) / q * (μ_q : ℝ) - tgt)
+    linarith
   let ct_ms := lweModSwitch (2 * d) ct_in
   obtain ⟨e_br, hbr_ph, hbr_bd⟩ := phase_blindRotate_testPoly_coeff0 b_g B_rgsw hq_g S s_in bk
     e₀ e₁ hbk he₀ he₁ ct_ms.mask ct_ms.body f hf
@@ -544,8 +536,10 @@ theorem lweEvalLUT_phase_and_error_le {d q ℓ_g ℓ_ks n : ℕ} [NeZero d] [NeZ
   have hms_eq : ct_ms.body - ct_ms.mask ⬝ᵥ binarySecret (2 * d) s_in = (μ_ms : ZMod (2 * d)) :=
     hms_ph
   have hf_eq : f (μ_ms : ZMod (2 * d)) = f m := by
-    rw [show (μ_ms : ZMod (2 * d)) = m + ((μ_ms - (m.val : ℤ) : ℤ) : ZMod (2 * d)) by simp]
-    exact hflat _ hδ
+    have h2d : (2 : ZMod (2 * d)) * (d : ZMod (2 * d)) = 0 := by
+      exact_mod_cast ZMod.natCast_self (2 * d)
+    rw [show (μ_ms : ZMod (2 * d)) = m + (δ : ZMod (2 * d)) by simp [δ, h2d]]
+    exact hflat δ hδ
   rw [lweEvalLUT, phase_sampleExtract, hbr_ph, hms_eq, hf_eq, coeffs_mapPoly, Int.coe_castRingHom]
 
 /-- End-to-end slotwise non-polynomial LUT evaluation on packed CKKS ciphertexts: applies
@@ -569,7 +563,8 @@ the results back into `(ctLo_out, ctHi_out)` via `lweToCKKS`. -/
   lweToCKKS b_pk b_c2s kb rotC2S ck diagLoC2S diagHiC2S evaled
 
 /-- **End-to-end `ckksEvalLUT` phase and canonical-embedding error bound** (`1 ≤ m`, odd `q`;
-`[NeZero q]` is derived from `hq_odd`): under slotwise flatness covering the `ckksToLWE` error,
+`[NeZero q]` is derived from `hq_odd`): under modulo-`2 * 2 ^ m` slot approximation (supporting
+centered negative inputs and wraparound) and flatness covering the `ckksToLWE` error,
 LWE key switching, and modulus-switching rounding, `ckksEvalLUT` returns `(ctLo_out, ctHi_out)`
 encoding `Δ_c2s * 2 ^ m * fVal` in their lower and upper slots within
 `lweToCKKSError + |Δ_c2s| * 2 ^ m * brNoiseBound`, where `brNoiseBound` accounts for the
@@ -613,9 +608,9 @@ theorem ckksEvalLUT_phase_and_error_le {m q ℓ_g ℓ_ks ℓ_pk n : ℕ}
     (mSlot : Fin (2 ^ m) → ZMod (2 * 2 ^ m)) (fVal : Fin (2 ^ m) → ℤ) (B_f tol : ℝ)
     (hfVal : ∀ r : Fin (2 ^ m), f (mSlot r) = (fVal r : ZMod q))
     (hBf : ∀ r : Fin (2 ^ m), |(fVal r : ℝ)| ≤ B_f)
-    (htol : ∀ r : Fin (2 ^ m),
+    (htol : ∀ r : Fin (2 ^ m), ∃ k : ℤ,
       |(2 * (2 ^ m : ℕ) : ℝ) / q * (Δ_s2c * (joinHalves hm zLo zHi).coeffs r) -
-          ((mSlot r).val : ℝ)| ≤ tol)
+          (((mSlot r).val : ℝ) + (k : ℝ) * (2 * (2 ^ m : ℕ) : ℝ))| ≤ tol)
     (hflat : ∀ (r : Fin (2 ^ m)) (δ : ℤ),
       |(δ : ℝ)| ≤ tol +
         (2 * (2 ^ m : ℕ) : ℝ) / q *
@@ -669,20 +664,21 @@ theorem ckksEvalLUT_phase_and_error_le {m q ℓ_g ℓ_ks ℓ_pk n : ℕ}
           ((fVal r + e_r : ℤ) : ZMod q) ∧
       |e_r| ≤ (brNoiseBound n (2 ^ m) b_g ℓ_g B_rgsw : ℤ) := by
     obtain ⟨hph_r, hbd_r⟩ := hmid r
-    have htol_r : |(2 * (2 ^ m : ℕ) : ℝ) / q * (v_mid.coeffs r : ℝ) - ((mSlot r).val : ℝ)| ≤
+    have htol_r : ∃ k : ℤ, |(2 * (2 ^ m : ℕ) : ℝ) / q * (v_mid.coeffs r : ℝ) -
+        (((mSlot r).val : ℝ) + (k : ℝ) * (2 * (2 ^ m : ℕ) : ℝ))| ≤
         tol + (2 * (2 ^ m : ℕ) : ℝ) / q * E_s2c := by
+      obtain ⟨k, htol_k⟩ := htol r
       set α : ℝ := (2 * (2 ^ m : ℕ) : ℝ) / q
-      have hα : 0 ≤ α := by positivity
+      set tgt : ℝ := ((mSlot r).val : ℝ) + (k : ℝ) * (2 * (2 ^ m : ℕ) : ℝ)
       have hmul : |α * ((v_mid.coeffs r : ℝ) - Δ_s2c * (joinHalves hm zLo zHi).coeffs r)| ≤
           α * E_s2c := by
-        rw [abs_mul, abs_of_nonneg hα]; exact mul_le_mul_of_nonneg_left hbd_r hα
-      have hsplit : α * (v_mid.coeffs r : ℝ) - ((mSlot r).val : ℝ) =
+        rw [abs_mul, abs_of_nonneg (by positivity)]
+        exact mul_le_mul_of_nonneg_left hbd_r (by positivity)
+      refine ⟨k, ?_⟩
+      rw [show α * (v_mid.coeffs r : ℝ) - tgt =
           α * ((v_mid.coeffs r : ℝ) - Δ_s2c * (joinHalves hm zLo zHi).coeffs r) +
-            (α * (Δ_s2c * (joinHalves hm zLo zHi).coeffs r) - ((mSlot r).val : ℝ)) := by ring
-      rw [hsplit]
-      linarith [abs_add_le
-        (α * ((v_mid.coeffs r : ℝ) - Δ_s2c * (joinHalves hm zLo zHi).coeffs r))
-        (α * (Δ_s2c * (joinHalves hm zLo zHi).coeffs r) - ((mSlot r).val : ℝ)), hmul, htol r]
+            (α * (Δ_s2c * (joinHalves hm zLo zHi).coeffs r) - tgt) by ring]
+      exact (abs_add_le _ _).trans (by linarith [hmul, htol_k])
     obtain ⟨e_r, hph_e, hbd_e⟩ := lweEvalLUT_phase_and_error_le b_g b_ks B_rgsw B_lweks hq_g hq_ks
       s s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk he_ksk f hf _ (mSlot r) (v_mid.coeffs r)
       (tol + (2 * (2 ^ m : ℕ) : ℝ) / q * E_s2c) hph_r htol_r
@@ -777,8 +773,8 @@ private example :
       fun r => if r = 0 then (11 : ZMod 17) else 15 := by
     funext r
     fin_cases r <;>
-      (simp only [sampleExtractAt, Fin.val_zero, Fin.val_one, one_ne_zero, ↓reduceIte,
-        sampleExtract_body, Nat.reducePow, Fin.mk_one, Fin.isValue, Fin.zero_eta]; decide)
+      simp only [sampleExtractAt, Fin.val_zero, Fin.val_one, one_ne_zero, ↓reduceIte,
+        sampleExtract_body, Nat.reducePow, Fin.mk_one, Fin.isValue, Fin.zero_eta] <;> decide
   have hcheck :
       Ciphertext.phase (Negacyclic.ofCoeffs ![3, 5])
         (InspiRING.pack (InspiRING.preprocessPack (m := 1) 3
@@ -810,203 +806,249 @@ private example :
     (brNoiseBound 1 2 3 2 1 = 56) := by
   decide
 
--- Witness 4: non-collapsed joint-satisfiability instantiation (not an independent numeric
--- evaluation) of `ckksToLWE_phase_and_error_le`, `lweToCKKS_phase_and_error_le`, and
--- `ckksEvalLUT_phase_and_error_le` at `m = 3` (`d = 8`, `h = 4` slots per half, `q = 2 ^ 36 + 1`),
--- with nonzero secret `s = 1 + X`, nonzero binary LWE secret `s_in = ![true]`, nonzero masks and
--- error bounds (`1`) on all keys and ciphertexts, `CKKS.encode` diagonals (`Δ = 1000`, `ε = 4`),
--- distinct slot halves `zLo` (`3`) vs `zHi` (`12`), a negacyclic sign LUT returning `±10^6`, and
--- final bound `E_out < Δ_c2s * 2^3 * 10^6 < q / 2`.
+-- Witness 4 setup: concrete computable `m = 3` (`d = 8`, `q = 2 ^ 36 + 1`) parameters with
+-- nonzero secret `s = 1 + X`, nonzero binary LWE secret `![true]`, nonzero masks and noise `1`,
+-- and a negacyclic sign LUT returning `±10^6`.
+private def witQ : ℕ := 2 ^ 36 + 1
+private def witKS : KeySwitchSpec := ⟨1, 37, 1⟩
+private def witScale : ℕ := witQ / 16000
+private def witConst (c : ℤ) : Negacyclic ℤ 8 :=
+  Negacyclic.ofCoeffs fun r => if r.val = 0 then c else 0
+private def witS : Negacyclic (ZMod witQ) 8 := 1 + negacyclicX
+private def witKSK (s_in' : Negacyclic (ZMod witQ) 8) : KeySwitchKey 8 witQ 37 :=
+  ⟨fun j => ⟨1, 1 * witS + (2 ^ (j.val * 1) : ZMod witQ) • s_in' + castPoly (witConst 1)⟩⟩
+private def witRot : Fin (2 ^ 3 / 2) → KeySwitchKey 8 witQ 37 :=
+  fun k => witKSK (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) witS)
+private def witCK : KeySwitchKey 8 witQ 37 :=
+  witKSK (galoisAutomorph (2 * 2 ^ 3 - 1) (odd_two_mul_sub_one (pow_ne_zero 3 two_ne_zero)) witS)
+private def witBK : Fin 1 → RGSWCiphertext 8 witQ 37 := fun i =>
+  rgswEncrypt 1 witS (if (![true] : Fin 1 → Bool) i then 1 else 0)
+    (fun _ => 1) (fun _ => 1) (fun _ => witConst 1) (fun _ => witConst 1)
+private def witLweKSK : LWEKeySwitchKey 8 1 witQ 37 :=
+  ⟨fun j r => ⟨fun _ => 1, (fun _ => (1 : ZMod witQ)) ⬝ᵥ binarySecret witQ ![true] +
+    (2 ^ (r.val * 1) : ZMod witQ) * witS.coeffs j + (1 : ℤ)⟩⟩
+private def witKB : InspiRING.KeyBundle (2 ^ 3) witQ 37 :=
+  { ksk5 := witKSK (galoisAutomorph 5 odd_five witS)
+    kskNeg := witKSK (galoisAutomorph (2 * 2 ^ 3 - 1) (odd_two_mul_two_pow_sub_one 3) witS) }
+private def witCt (c : ℤ) : Ciphertext 8 witQ :=
+  ⟨1, 1 * witS + castPoly (witConst c + witConst 1)⟩
+private def witLUT (x : ZMod (2 * 2 ^ 3)) : ZMod witQ :=
+  if x.val < 8 then (1000000 : ZMod witQ) else -1000000
+private def witMSlot (r : Fin 8) : ZMod (2 * 2 ^ 3) := if r.val < 4 then 3 else 12
+private def witFVal (r : Fin 8) : ℤ := if r.val < 4 then 1000000 else -1000000
+
+private theorem witConst_emb (c : ℤ) (j : Fin (2 ^ 3 / 2)) :
+    embedInt (pow_ne_zero 3 two_ne_zero) (witConst c) j = (c : ℂ) := by
+  simp only [witConst, embedInt_apply, canonicalEmbed_apply, coeffs_mapPoly, Int.coe_castRingHom]
+  rw [Finset.sum_eq_single ⟨0, by omega⟩]
+  · simp
+  · intro b _ hb
+    simp [show b.val ≠ 0 from fun h => hb (Fin.ext h)]
+  · intro h
+    exact absurd (Finset.mem_univ _) h
+
+private theorem witConst_norm (c : ℤ) (j : Fin (2 ^ 3 / 2)) :
+    ‖embedInt (pow_ne_zero 3 two_ne_zero) (witConst c) j‖ ≤ |(c : ℝ)| := by
+  have h : embedInt (pow_ne_zero 3 two_ne_zero) (witConst c) j = (c : ℂ) := witConst_emb c j
+  rw [h, Complex.norm_intCast]
+
+private theorem witConst_enc (c : ℤ) (j : Fin (2 ^ 3 / 2)) :
+    ‖embedInt (pow_ne_zero 3 two_ne_zero) (witConst c) j - ((c : ℝ) : ℂ)‖ ≤ 0 := by
+  have h : embedInt (pow_ne_zero 3 two_ne_zero) (witConst c) j = (c : ℂ) := witConst_emb c j
+  simp [h]
+
+private theorem witConst_one_bd (r : Fin 8) : |(witConst 1).coeffs r| ≤ (1 : ℤ) := by
+  simp only [witConst, Negacyclic.coeffs_ofCoeffs]
+  split_ifs <;> norm_num
+
+private theorem witLUT_negacyclic : IsNegacyclicLUT 8 witQ witLUT := by
+  have hshift : ∀ x : ZMod 16, (x + 8).val < 8 ↔ ¬ x.val < 8 := by decide
+  intro x
+  change (if (x + 8 : ZMod 16).val < 8 then (1000000 : ZMod witQ) else -1000000) =
+    -(if x.val < 8 then (1000000 : ZMod witQ) else -1000000)
+  by_cases h : x.val < 8 <;> simp [hshift, h]
+
+private theorem witTol (r : Fin 8) : ∃ k : ℤ,
+    |(2 * (2 ^ 3 : ℕ) : ℝ) / witQ * (1000 * (joinHalves (by omega : 1 ≤ 3)
+      (fun _ => (3 * witScale : ℝ)) (fun _ => (-(4 * witScale : ℕ) : ℝ))).coeffs r) -
+      (((witMSlot r).val : ℝ) + (k : ℝ) * (2 * (2 ^ 3 : ℕ) : ℝ))| ≤ (1 / 2 : ℝ) := by
+  by_cases hr : r.val < 4
+  · refine ⟨0, ?_⟩
+    simp only [joinHalves, Negacyclic.coeffs_ofCoeffs, witMSlot, hr,
+      show (2 ^ 3 / 2 : ℕ) = 4 by norm_num, ↓reduceIte, ↓reduceDIte,
+      show (3 : ZMod (2 * 2 ^ 3)).val = 3 by decide]
+    norm_num [witScale, witQ]
+  · refine ⟨-1, ?_⟩
+    simp only [joinHalves, Negacyclic.coeffs_ofCoeffs, witMSlot, hr,
+      show (2 ^ 3 / 2 : ℕ) = 4 by norm_num, ↓reduceIte, ↓reduceDIte,
+      show (12 : ZMod (2 * 2 ^ 3)).val = 12 by decide]
+    norm_num [witScale, witQ]
+
+private theorem witFlat (r : Fin 8) (δ : ℤ) (hδ : |(δ : ℝ)| ≤ 3) :
+    witLUT (witMSlot r + (δ : ZMod (2 * 2 ^ 3))) = witLUT (witMSlot r) := by
+  have hfin : ∀ k : Fin 7, ((3 : ZMod 16) + (((k.val : ℤ) - 3 : ℤ) : ZMod 16)).val < 8 ∧
+      ¬ ((12 : ZMod 16) + (((k.val : ℤ) - 3 : ℤ) : ZMod 16)).val < 8 := by decide
+  have ⟨hlo, hhi⟩ := abs_le.mp hδ
+  have h1 : -3 ≤ δ := by exact_mod_cast hlo
+  have h2 : δ ≤ 3 := by exact_mod_cast hhi
+  have hk := hfin ⟨(δ + 3).toNat, by omega⟩
+  dsimp only at hk
+  rw [show ((δ + 3).toNat : ℤ) - 3 = δ by omega] at hk
+  by_cases hr : r.val < 4
+  · simp [witMSlot, witLUT, hr, show (3 : ZMod (2 * 2 ^ 3)).val = 3 by decide, hk.1]
+  · simp [witMSlot, witLUT, hr, show (12 : ZMod (2 * 2 ^ 3)).val = 12 by decide, hk.2]
+
+private theorem witQ_odd : Odd witQ := ⟨2 ^ 35, by norm_num [witQ]⟩
+
+private theorem witKSK_valid (s' : Negacyclic (ZMod witQ) 8) :
+    IsKSK 1 witS s' (witKSK s') (fun _ => witConst 1) := fun _ => by
+  simp only [witKSK, Ciphertext.phase, one_mul]
+  ring
+
+private theorem witRot_valid :
+    letI : NeZero witQ := neZero_of_odd witQ_odd
+    witKS.ValidRotKeys witS witRot :=
+  ⟨by norm_num [witQ, witKS],
+    fun _ => ⟨fun _ => witConst 1, witKSK_valid _, fun _ => witConst_one_bd⟩⟩
+
+private theorem witCK_valid :
+    letI : NeZero witQ := neZero_of_odd witQ_odd
+    witKS.ValidConjKey (pow_ne_zero 3 two_ne_zero) witS witCK :=
+  ⟨by norm_num [witQ, witKS], fun _ => witConst 1, witKSK_valid _, fun _ => witConst_one_bd⟩
+
+private theorem witCt_phase (c : ℤ) :
+    (witCt c).phase witS = castPoly (witConst c + witConst 1) := by
+  simp only [witCt, Ciphertext.phase]
+  ring
+
+private theorem witEnc_bd (M : Fin (2 ^ 3 / 2) → ℂ) (j : Fin (2 ^ 3 / 2)) :
+    ‖embedInt (pow_ne_zero 3 two_ne_zero) (encode (by omega : 1 ≤ 3) 1000 M) j -
+      (1000 : ℂ) * M j‖ ≤ 4 := by
+  simpa only [show ((2 ^ 3 : ℕ) : ℝ) / 2 = 4 by norm_num, Complex.ofReal_ofNat] using
+    norm_embedInt_encode_sub_le (by omega : 1 ≤ 3) (by norm_num : (0 : ℝ) < 1000) M j
+
+private theorem witFVal_bd (r : Fin 8) : |(witFVal r : ℝ)| ≤ 1000000 := by
+  simp only [witFVal]
+  split_ifs <;> norm_num
+
+private theorem witFlat_guard (δ : ℤ)
+    (hδ : |(δ : ℝ)| ≤ (1 / 2 : ℝ) + (2 * (2 ^ 3 : ℕ) : ℝ) / witQ *
+      (ckksToLWEError 3 witKS 1000 4 0 (3 * witScale) (4 * witScale : ℕ) 1 1 +
+        ((2 ^ 3 * 37 * (2 ^ 1 - 1 : ℕ) * 1 : ℕ) : ℝ)) +
+      (1 + (BitString.weight (![true] : Fin 1 → Bool) : ℝ)) / 2) : |(δ : ℝ)| ≤ 3 := by
+  have hw : BitString.weight (![true] : Fin 1 → Bool) = 1 := by
+    simp [BitString.weight_eq_sum_toNat]
+  rw [hw] at hδ
+  have hnum : (1 / 2 : ℝ) + (2 * (2 ^ 3 : ℕ) : ℝ) / witQ *
+      (ckksToLWEError 3 witKS 1000 4 0 (3 * witScale) (4 * witScale : ℕ) 1 1 +
+        ((2 ^ 3 * 37 * (2 ^ 1 - 1 : ℕ) * 1 : ℕ) : ℝ)) + (1 + (1 : ℝ)) / 2 ≤ 3 := by
+    norm_num [ckksToLWEError, ckksKsNoise, witKS, witScale, witQ]
+  linarith
+
+-- Witness 4a: non-collapsed joint-satisfiability instantiation of `ckksToLWE_phase_and_error_le`
+-- and `lweToCKKS_phase_and_error_le` on the shared `m = 3` parameters with signed slot halves
+-- `zLo = 3 * witScale` and `zHi = -4 * witScale`.
 private example :
-    let q : ℕ := 2 ^ 36 + 1
-    let ks : KeySwitchSpec := ⟨1, 37, 1⟩
-    let E_out : ℝ :=
-      lweToCKKSError 3 1 37 1 ks 1000 4 (1000000 + (brNoiseBound 1 8 1 37 1 : ℝ)) +
-        |(1000 : ℝ)| * ((2 ^ 3 : ℕ) : ℝ) * (brNoiseBound 1 8 1 37 1 : ℝ)
-    E_out < (1000 : ℝ) * ((2 ^ 3 : ℕ) : ℝ) * 1000000 ∧
-    (1000 : ℝ) * ((2 ^ 3 : ℕ) : ℝ) * 1000000 < (q : ℝ) / 2 := by
-  have hm : (1 : ℕ) ≤ 3 := by omega
-  let q : ℕ := 2 ^ 36 + 1
-  have hq_odd : Odd q := ⟨2 ^ 35, by norm_num [q]⟩
-  have : NeZero q := neZero_of_odd hq_odd
-  have hq_cov : q ≤ 2 ^ (37 * 1) := by norm_num [q]
-  let hd := pow_ne_zero 3 two_ne_zero
-  let ks : KeySwitchSpec := ⟨1, 37, 1⟩
-  let unitPoly : Negacyclic ℤ 8 := Negacyclic.ofCoeffs fun r =>
-    if r.val = 0 then 1 else 0
-  have hunit_bd (r : Fin 8) : |unitPoly.coeffs r| ≤ (1 : ℤ) := by
-    simp only [unitPoly]; split_ifs <;> norm_num
-  have hconst_emb (c : ℤ) (j : Fin (2 ^ 3 / 2)) :
-      embedInt hd (Negacyclic.ofCoeffs fun r => if r.val = 0 then c else 0) j = (c : ℂ) := by
-    simp only [embedInt_apply, canonicalEmbed_apply, coeffs_mapPoly, Int.coe_castRingHom]
-    rw [Finset.sum_eq_single ⟨0, by omega⟩]
-    · simp
-    · intro b _ hb; simp [show b.val ≠ 0 from fun h => hb (Fin.ext h)]
-    · intro h; exact absurd (Finset.mem_univ _) h
-  have hunit_emb (j : Fin (2 ^ 3 / 2)) : ‖embedInt hd unitPoly j‖ ≤ (1 : ℝ) := by
-    have := hconst_emb 1 j; simp only [Int.cast_one] at this
-    change ‖embedInt hd (Negacyclic.ofCoeffs fun r => if r.val = 0 then (1 : ℤ) else 0) j‖ ≤ 1
-    rw [this, norm_one]
-  let s : Negacyclic (ZMod q) 8 := 1 + negacyclicX
-  let s_in : Fin 1 → Bool := ![true]
-  let mkKSK (s_in' : Negacyclic (ZMod q) 8) : KeySwitchKey 8 q 37 :=
-    ⟨fun j => ⟨1, 1 * s + (2 ^ (j.val * 1) : ZMod q) • s_in' + castPoly unitPoly⟩⟩
-  have hmkKSK (s_in' : Negacyclic (ZMod q) 8) :
-      IsKSK 1 s s_in' (mkKSK s_in') (fun _ => unitPoly) := fun j => by
-    simp only [mkKSK, Ciphertext.phase, one_mul]; ring
-  let rotS2C : Fin (2 ^ 3 / 2) → KeySwitchKey 8 q 37 :=
-    fun k => mkKSK (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) s)
-  let ck : KeySwitchKey 8 q 37 :=
-    mkKSK (galoisAutomorph (2 * 2 ^ 3 - 1) (odd_two_mul_sub_one hd) s)
-  have hrk : ks.ValidRotKeys s rotS2C :=
-    ⟨hq_cov, fun k => ⟨fun _ => unitPoly, hmkKSK _, fun _ => hunit_bd⟩⟩
-  have hck : ks.ValidConjKey hd s ck := ⟨hq_cov, fun _ => unitPoly, hmkKSK _, fun _ => hunit_bd⟩
-  let scale : ℕ := q / 16000
-  let zLo : Fin (2 ^ 3 / 2) → ℝ := fun _ => (3 * scale : ℝ)
-  let zHi : Fin (2 ^ 3 / 2) → ℝ := fun _ => (12 * scale : ℝ)
-  let msgLo : Negacyclic ℤ 8 := Negacyclic.ofCoeffs fun r =>
-    if r.val = 0 then (3 * scale : ℤ) else 0
-  let msgHi : Negacyclic ℤ 8 := Negacyclic.ofCoeffs fun r =>
-    if r.val = 0 then (12 * scale : ℤ) else 0
-  let ctLo : Ciphertext 8 q := ⟨1, 1 * s + castPoly (msgLo + unitPoly)⟩
-  let ctHi : Ciphertext 8 q := ⟨1, 1 * s + castPoly (msgHi + unitPoly)⟩
-  have hphLo : ctLo.phase s = castPoly (msgLo + unitPoly) := by
-    simp only [ctLo, Ciphertext.phase]; ring
-  have hphHi : ctHi.phase s = castPoly (msgHi + unitPoly) := by
-    simp only [ctHi, Ciphertext.phase]; ring
-  let diagLoS2C : Fin (2 ^ 3 / 2) → Negacyclic ℤ 8 :=
-    fun k => encode hm 1000 fun j => slotToCoeffMat 3 false j (j + k)
-  let diagHiS2C : Fin (2 ^ 3 / 2) → Negacyclic ℤ 8 :=
-    fun k => encode hm 1000 fun j => slotToCoeffMat 3 true j (j + k)
-  let diagLoC2S : Fin (2 ^ 3 / 2) → Negacyclic ℤ 8 :=
-    fun k => encode hm 1000 fun j => (slotToCoeffMat 3 false).conjTranspose j (j + k)
-  let diagHiC2S : Fin (2 ^ 3 / 2) → Negacyclic ℤ 8 :=
-    fun k => encode hm 1000 fun j => (slotToCoeffMat 3 true).conjTranspose j (j + k)
-  have henc_bd (M : Fin (2 ^ 3 / 2) → ℂ) (j : Fin (2 ^ 3 / 2)) :
-      ‖embedInt hd (encode hm 1000 M) j - (1000 : ℂ) * M j‖ ≤ (4 : ℝ) := by
-    simpa only [show ((2 ^ 3 : ℕ) : ℝ) / 2 = 4 by norm_num, Complex.ofReal_ofNat] using
-      norm_embedInt_encode_sub_le hm (by norm_num : (0 : ℝ) < 1000) M j
-  let bk : Fin 1 → RGSWCiphertext 8 q 37 := fun i =>
-    rgswEncrypt 1 s (if s_in i then 1 else 0) (fun _ => 1) (fun _ => 1)
-      (fun _ => unitPoly) (fun _ => unitPoly)
-  have hbk : IsBootstrappingKey 1 s s_in bk
-      (fun _ _ => unitPoly) (fun _ _ => unitPoly) := fun i =>
-    isRGSW_rgswEncrypt 1 s (if s_in i then 1 else 0) _ _ _ _
-  let ksk : LWEKeySwitchKey 8 1 q 37 :=
-    ⟨fun j r => ⟨fun _ => 1, (fun _ => (1 : ZMod q)) ⬝ᵥ binarySecret q s_in +
-      (2 ^ (r.val * 1) : ZMod q) * s.coeffs j + (1 : ℤ)⟩⟩
-  have hksk : IsLWEKeySwitchKey 1 (binarySecret q s_in) s.coeffs ksk (fun _ _ => 1) :=
-    fun j r => by simp only [ksk, LWECiphertext.phase]; ring
-  let kb : InspiRING.KeyBundle (2 ^ 3) q 37 :=
-    { ksk5 := mkKSK (galoisAutomorph 5 odd_five s)
-      kskNeg := mkKSK (galoisAutomorph (2 * 2 ^ 3 - 1) (odd_two_mul_two_pow_sub_one 3) s) }
-  have hkb : InspiRING.IsKeyBundle 1 s kb (fun _ => unitPoly) (fun _ => unitPoly) :=
-    ⟨hmkKSK _, hmkKSK _⟩
-  let f : ZMod (2 * 2 ^ 3) → ZMod q :=
-    fun x => if x.val < 8 then (1000000 : ZMod q) else -1000000
-  have hf : IsNegacyclicLUT 8 q f := fun x => by
-    have hx : x.val < 16 := x.isLt
-    have hadd : (x + ((8 : ℕ) : ZMod (2 * 2 ^ 3))).val = (x.val + 8) % 16 := by
-      rw [ZMod.val_add, ZMod.val_natCast_of_lt (by omega)]
-    change (if (x + ((8 : ℕ) : ZMod (2 * 2 ^ 3))).val < 8 then (1000000 : ZMod q) else -1000000) =
-      -(if x.val < 8 then (1000000 : ZMod q) else -1000000)
-    rw [hadd]
-    by_cases hlt : x.val < 8
-    · rw [ite_eq_right (by omega), ite_eq_left hlt]
-    · rw [ite_eq_left (by omega), ite_eq_right hlt, neg_neg]
-  let mSlot : Fin 8 → ZMod (2 * 2 ^ 3) := fun r => if r.val < 4 then 3 else 12
-  let fVal : Fin 8 → ℤ := fun r => if r.val < 4 then 1000000 else -1000000
-  have hlo_bd (j : Fin (2 ^ 3 / 2)) : ‖embedInt hd msgLo j‖ ≤ (3 * scale : ℝ) := by
-    have h := hconst_emb (3 * scale : ℤ) j
-    change ‖embedInt hd
-      (Negacyclic.ofCoeffs fun r => if r.val = 0 then (3 * scale : ℤ) else 0) j‖ ≤ _
-    rw [h]; norm_num [scale, q]
-  have hhi_bd (j : Fin (2 ^ 3 / 2)) : ‖embedInt hd msgHi j‖ ≤ (12 * scale : ℝ) := by
-    have h := hconst_emb (12 * scale : ℤ) j
-    change ‖embedInt hd
-      (Negacyclic.ofCoeffs fun r => if r.val = 0 then (12 * scale : ℤ) else 0) j‖ ≤ _
-    rw [h]; norm_num [scale, q]
-  have hlo_enc (j : Fin (2 ^ 3 / 2)) : ‖embedInt hd msgLo j - (zLo j : ℂ)‖ ≤ (0 : ℝ) := by
-    have h := hconst_emb (3 * scale : ℤ) j
-    change ‖embedInt hd (Negacyclic.ofCoeffs fun r => if r.val = 0 then (3 * scale : ℤ) else 0) j -
-      ((3 * scale : ℝ) : ℂ)‖ ≤ 0
-    rw [h]; simp
-  have hhi_enc (j : Fin (2 ^ 3 / 2)) : ‖embedInt hd msgHi j - (zHi j : ℂ)‖ ≤ (0 : ℝ) := by
-    have h := hconst_emb (12 * scale : ℤ) j
-    change ‖embedInt hd (Negacyclic.ofCoeffs fun r => if r.val = 0 then (12 * scale : ℤ) else 0) j -
-      ((12 * scale : ℝ) : ℂ)‖ ≤ 0
-    rw [h]; simp
-  have _ckks2lwe := ckksToLWE_phase_and_error_le hm ks s rotS2C hrk diagLoS2C diagHiS2C 1000
-    zLo zHi (fun j k => henc_bd _ j) (fun j k => henc_bd _ j) ctLo ctHi msgLo unitPoly
-    msgHi unitPoly hphLo hphHi hlo_bd hhi_bd hunit_emb hunit_emb hlo_enc hhi_enc
-  have _lwe2ckks := lweToCKKS_phase_and_error_le hm hq_odd 1 1 hq_cov s kb
-    (fun _ => unitPoly) (fun _ => unitPoly) hkb (fun _ => hunit_bd) (fun _ => hunit_bd)
-    ks rotS2C ck hrk hck diagLoC2S diagHiC2S 1000 (B_msg := 1000000)
-    (fun j k => henc_bd _ j) (fun j k => henc_bd _ j)
-    (fun r => ⟨fun _ => 1, (fun _ => (1 : ZMod q)) ⬝ᵥ s.coeffs + (fVal r : ZMod q)⟩) fVal
-    (fun r => by simp [LWECiphertext.phase])
-    (fun r => by simp only [fVal]; split_ifs <;> norm_num)
-  have _eval := ckksEvalLUT_phase_and_error_le hm hq_odd ks ks 1 1 1 1 1 1 hq_cov hq_cov hq_cov
-    s s_in rotS2C hrk diagLoS2C diagHiS2C 1000 zLo zHi
-    (fun j k => henc_bd _ j) (fun j k => henc_bd _ j) ctLo ctHi msgLo unitPoly
-    msgHi unitPoly hphLo hphHi hlo_bd hhi_bd hunit_emb hunit_emb hlo_enc hhi_enc
-    bk (fun _ _ => unitPoly) (fun _ _ => unitPoly) hbk
-    (fun _ _ => hunit_bd) (fun _ _ => hunit_bd)
-    ksk (fun _ _ => 1) hksk (fun _ _ => by norm_num)
-    f hf mSlot fVal 1000000 (1 / 2)
+    let hm : (1 : ℕ) ≤ 3 := by omega
+    let dLoS := fun k => encode hm 1000 fun j => slotToCoeffMat 3 false j (j + k)
+    let dHiS := fun k => encode hm 1000 fun j => slotToCoeffMat 3 true j (j + k)
+    let dLoC := fun k => encode hm 1000 fun j => (slotToCoeffMat 3 false).conjTranspose j (j + k)
+    let dHiC := fun k => encode hm 1000 fun j => (slotToCoeffMat 3 true).conjTranspose j (j + k)
+    (∃ v : Negacyclic ℤ 8, ∀ r : Fin 8,
+      (ckksToLWE 1 witRot dLoS dHiS (witCt (3 * witScale))
+        (witCt (-(4 * witScale : ℕ))) r).phase witS.coeffs = (v.coeffs r : ZMod witQ)) ∧
+    (∃ vLo vHi : Negacyclic ℤ 8,
+      let out := lweToCKKS 1 1 witKB witRot witCK dLoC dHiC
+        (fun r => ⟨fun _ => 1, (fun _ => (1 : ZMod witQ)) ⬝ᵥ witS.coeffs + (witFVal r : ZMod witQ)⟩)
+      out.1.phase witS = castPoly vLo ∧ out.2.phase witS = castPoly vHi) := by
+  intro hm dLoS dHiS dLoC dHiC
+  have : NeZero witQ := neZero_of_odd witQ_odd
+  have hq_cov : witQ ≤ 2 ^ (37 * 1) := by norm_num [witQ]
+  obtain ⟨v, hv⟩ := ckksToLWE_phase_and_error_le hm witKS witS witRot witRot_valid dLoS dHiS 1000
+    (fun _ => (3 * witScale : ℝ)) (fun _ => (-(4 * witScale : ℕ) : ℝ)) (ε_in := 0)
+    (fun j _ => witEnc_bd _ j) (fun j _ => witEnc_bd _ j)
+    (witCt (3 * witScale)) (witCt (-(4 * witScale : ℕ)))
+    (witConst (3 * witScale)) (witConst 1) (witConst (-(4 * witScale : ℕ))) (witConst 1)
+    (witCt_phase _) (witCt_phase _)
+    (fun j => by simpa [Nat.abs_cast] using witConst_norm (3 * witScale) j)
+    (fun j => by simpa [Nat.abs_cast] using witConst_norm (-(4 * witScale : ℕ)) j)
+    (fun j => by simpa using witConst_norm 1 j) (fun j => by simpa using witConst_norm 1 j)
+    (fun j => by simpa using witConst_enc (3 * witScale) j)
+    (fun j => by simpa using witConst_enc (-(4 * witScale : ℕ)) j)
+  obtain ⟨vLo, vHi, hLo, hHi, _, _⟩ := lweToCKKS_phase_and_error_le hm witQ_odd 1 1 hq_cov witS
+    witKB (fun _ => witConst 1) (fun _ => witConst 1) ⟨witKSK_valid _, witKSK_valid _⟩
+    (fun _ => witConst_one_bd) (fun _ => witConst_one_bd) witKS witRot witCK witRot_valid
+    witCK_valid dLoC dHiC 1000 (B_msg := 1000000)
+    (fun j _ => witEnc_bd _ j) (fun j _ => witEnc_bd _ j)
+    (fun r => ⟨fun _ => 1, (fun _ => (1 : ZMod witQ)) ⬝ᵥ witS.coeffs + (witFVal r : ZMod witQ)⟩)
+    witFVal (fun _ => by simp [LWECiphertext.phase]) witFVal_bd
+  exact ⟨⟨v, fun r => (hv r).1⟩, ⟨vLo, vHi, hLo, hHi⟩⟩
+
+-- Witness 4b: non-collapsed end-to-end instantiation of `ckksEvalLUT_phase_and_error_le` at
+-- `m = 3` with positive `zLo = 3 * witScale` (`mSlot = 3`, `k = 0`) and negative centered
+-- `zHi = -4 * witScale` (`mSlot = 12`, `k = -1`), chaining the returned `ckksEvalLUT` error bound
+-- directly below `Δ_c2s * 2 ^ 3 * 10^6 < witQ / 2`.
+private example :
+    let hm : (1 : ℕ) ≤ 3 := by omega
+    let dLoS := fun k => encode hm 1000 fun j => slotToCoeffMat 3 false j (j + k)
+    let dHiS := fun k => encode hm 1000 fun j => slotToCoeffMat 3 true j (j + k)
+    let dLoC := fun k => encode hm 1000 fun j => (slotToCoeffMat 3 false).conjTranspose j (j + k)
+    let dHiC := fun k => encode hm 1000 fun j => (slotToCoeffMat 3 true).conjTranspose j (j + k)
+    let out := ckksEvalLUT 1 1 1 1 1 witRot dLoS dHiS witBK witLweKSK witLUT witKB witRot witCK
+      dLoC dHiC (witCt (3 * witScale)) (witCt (-(4 * witScale : ℕ)))
+    ∃ vLo vHi : Negacyclic ℤ 8,
+      out.1.phase witS = castPoly vLo ∧
+      out.2.phase witS = castPoly vHi ∧
+      (∀ j : Fin (2 ^ 3 / 2),
+        ‖embedInt (pow_ne_zero 3 two_ne_zero) vLo j -
+            (1000 : ℂ) * ((2 ^ 3 : ℕ) : ℂ) * (1000000 : ℂ)‖ <
+          (1000 : ℝ) * ((2 ^ 3 : ℕ) : ℝ) * 1000000) ∧
+      (∀ j : Fin (2 ^ 3 / 2),
+        ‖embedInt (pow_ne_zero 3 two_ne_zero) vHi j -
+            (1000 : ℂ) * ((2 ^ 3 : ℕ) : ℂ) * ((-1000000 : ℤ) : ℂ)‖ <
+          (1000 : ℝ) * ((2 ^ 3 : ℕ) : ℝ) * 1000000) ∧
+      (1000 : ℝ) * ((2 ^ 3 : ℕ) : ℝ) * 1000000 < (witQ : ℝ) / 2 := by
+  intro hm dLoS dHiS dLoC dHiC out
+  have : NeZero witQ := neZero_of_odd witQ_odd
+  have hq_cov : witQ ≤ 2 ^ (37 * 1) := by norm_num [witQ]
+  obtain ⟨vLo, vHi, hphLo, hphHi, hbdLo, hbdHi⟩ := ckksEvalLUT_phase_and_error_le hm witQ_odd
+    witKS witKS 1 1 1 1 1 1 hq_cov hq_cov hq_cov witS ![true] witRot witRot_valid dLoS dHiS 1000
+    (fun _ => (3 * witScale : ℝ)) (fun _ => (-(4 * witScale : ℕ) : ℝ))
+    (fun j _ => witEnc_bd _ j) (fun j _ => witEnc_bd _ j)
+    (witCt (3 * witScale)) (witCt (-(4 * witScale : ℕ)))
+    (witConst (3 * witScale)) (witConst 1) (witConst (-(4 * witScale : ℕ))) (witConst 1)
+    (witCt_phase _) (witCt_phase _)
+    (fun j => by simpa [Nat.abs_cast] using witConst_norm (3 * witScale) j)
+    (fun j => by simpa [Nat.abs_cast] using witConst_norm (-(4 * witScale : ℕ)) j)
+    (fun j => by simpa using witConst_norm 1 j) (fun j => by simpa using witConst_norm 1 j)
+    (fun j => by simpa using witConst_enc (3 * witScale) j)
+    (fun j => by simpa using witConst_enc (-(4 * witScale : ℕ)) j)
+    witBK (fun _ _ => witConst 1) (fun _ _ => witConst 1)
+    (fun i => isRGSW_rgswEncrypt 1 witS (if (![true] : Fin 1 → Bool) i then 1 else 0) _ _ _ _)
+    (fun _ _ => witConst_one_bd) (fun _ _ => witConst_one_bd)
+    witLweKSK (fun _ _ => 1)
+    (fun _ _ => by
+      simp only [witLweKSK, LWECiphertext.phase]
+      ring)
+    (fun _ _ => by norm_num) witLUT witLUT_negacyclic witMSlot witFVal 1000000 (1 / 2)
     (fun r => by
-      simp only [f, mSlot, fVal]
       by_cases hr : r.val < 4
-      · simp [hr, show (3 : ZMod (2 * 2 ^ 3)).val = 3 by decide]
-      · simp [hr, show (12 : ZMod (2 * 2 ^ 3)).val = 12 by decide])
-    (fun r => by simp only [fVal]; split_ifs <;> norm_num)
-    (fun r => by
-      simp only [joinHalves, Negacyclic.coeffs_ofCoeffs, mSlot, zLo, zHi]
-      by_cases hr : r.val < 4
-      · simp only [hr, show (2 ^ 3 / 2 : ℕ) = 4 by norm_num, ↓reduceIte, ↓reduceDIte,
-          show (3 : ZMod (2 * 2 ^ 3)).val = 3 by decide]
-        norm_num [scale, q]
-      · simp only [hr, show (2 ^ 3 / 2 : ℕ) = 4 by norm_num, ↓reduceIte, ↓reduceDIte,
-          show (12 : ZMod (2 * 2 ^ 3)).val = 12 by decide]
-        norm_num [scale, q])
-    (fun r δ hδ => by
-      have hw : BitString.weight s_in = 1 := by simp [s_in, BitString.weight_eq_sum_toNat]
-      have hδ_le : |(δ : ℝ)| ≤ 3 := by
-        have hbd_num : (1 / 2 : ℝ) +
-            (2 * (2 ^ 3 : ℕ) : ℝ) / q *
-              (ckksToLWEError 3 ks 1000 4 0 (3 * scale) (12 * scale) 1 1 +
-                ((2 ^ 3 * 37 * (2 ^ 1 - 1 : ℕ) * 1 : ℕ) : ℝ)) +
-            (1 + (1 : ℝ)) / 2 ≤ 3 := by
-          norm_num [ckksToLWEError, ckksKsNoise, ks, scale, q]
-        rw [hw] at hδ
-        linarith
-      have hδ_int : -3 ≤ δ ∧ δ ≤ 3 := by
-        have h := abs_le.mp hδ_le
-        exact ⟨by exact_mod_cast h.1, by exact_mod_cast h.2⟩
-      have hval_add (a : ℕ) (ha : 0 ≤ (a : ℤ) + δ ∧ (a : ℤ) + δ < 16) :
-          ((a : ZMod (2 * 2 ^ 3)) + (δ : ZMod (2 * 2 ^ 3))).val = ((a : ℤ) + δ).toNat := by
-        have hcast : ((a : ZMod (2 * 2 ^ 3)) + (δ : ZMod (2 * 2 ^ 3))) =
-            (((a : ℤ) + δ).toNat : ZMod (2 * 2 ^ 3)) := by
-          have : (((a : ℤ) + δ).toNat : ℤ) = (a : ℤ) + δ := Int.toNat_of_nonneg ha.1
-          have h1 := congrArg (Int.cast : ℤ → ZMod (2 * 2 ^ 3)) this
-          simpa only [Int.cast_natCast, Int.cast_add] using h1.symm
-        rw [hcast, ZMod.val_natCast_of_lt (by omega)]
-      simp only [mSlot, f]
-      by_cases hr : r.val < 4
-      · simp only [hr, ↓reduceIte]
-        rw [show (3 : ZMod (2 * 2 ^ 3)) + (δ : ZMod (2 * 2 ^ 3)) =
-            ((3 : ℕ) : ZMod (2 * 2 ^ 3)) + (δ : ZMod (2 * 2 ^ 3)) by rfl,
-          hval_add 3 (by omega), show (3 : ZMod (2 * 2 ^ 3)).val = 3 by decide]
-        simp [show ((3 : ℤ) + δ).toNat < 8 by omega]
-      · simp only [hr, ↓reduceIte]
-        rw [show (12 : ZMod (2 * 2 ^ 3)) + (δ : ZMod (2 * 2 ^ 3)) =
-            ((12 : ℕ) : ZMod (2 * 2 ^ 3)) + (δ : ZMod (2 * 2 ^ 3)) by rfl,
-          hval_add 12 (by omega), show (12 : ZMod (2 * 2 ^ 3)).val = 12 by decide]
-        simp [show ¬ ((12 : ℤ) + δ).toNat < 8 by omega])
-    kb (fun _ => unitPoly) (fun _ => unitPoly) hkb
-    (fun _ => hunit_bd) (fun _ => hunit_bd)
-    rotS2C ck hrk hck diagLoC2S diagHiC2S 1000 4
-    (fun j k => henc_bd _ j) (fun j k => henc_bd _ j)
-  norm_num [lweToCKKSError, ckksKsNoise, InspiRING.packNoiseBound, brNoiseBound, ks, q]
+      · simp [witLUT, witMSlot, witFVal, hr, show (3 : ZMod (2 * 2 ^ 3)).val = 3 by decide]
+      · simp [witLUT, witMSlot, witFVal, hr, show (12 : ZMod (2 * 2 ^ 3)).val = 12 by decide])
+    witFVal_bd witTol (fun r δ hδ => witFlat r δ (witFlat_guard δ hδ))
+    witKB (fun _ => witConst 1) (fun _ => witConst 1) ⟨witKSK_valid _, witKSK_valid _⟩
+    (fun _ => witConst_one_bd) (fun _ => witConst_one_bd)
+    witRot witCK witRot_valid witCK_valid dLoC dHiC 1000 4
+    (fun j _ => witEnc_bd _ j) (fun j _ => witEnc_bd _ j)
+  have hE_lt : lweToCKKSError 3 1 37 1 witKS 1000 4
+      (1000000 + (brNoiseBound 1 (2 ^ 3) 1 37 1 : ℝ)) +
+      |(1000 : ℝ)| * ((2 ^ 3 : ℕ) : ℝ) * (brNoiseBound 1 (2 ^ 3) 1 37 1 : ℝ) <
+      (1000 : ℝ) * ((2 ^ 3 : ℕ) : ℝ) * 1000000 := by
+    norm_num [lweToCKKSError, ckksKsNoise, InspiRING.packNoiseBound, brNoiseBound, witKS, witQ]
+  exact ⟨vLo, vHi, hphLo, hphHi,
+    fun j => lt_of_le_of_lt (by simpa [witFVal, j.isLt] using hbdLo j) hE_lt,
+    fun j => lt_of_le_of_lt (by
+      simpa [witFVal, show ¬ (2 ^ 3 / 2 + j.val < 4) by omega] using hbdHi j) hE_lt,
+    by norm_num [witQ]⟩
 
 end Cslib.Crypto.RLWE.SchemeSwitch
