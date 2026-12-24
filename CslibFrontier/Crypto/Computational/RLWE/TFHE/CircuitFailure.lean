@@ -9,10 +9,12 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Gates
+public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
+import CslibFrontier.Probability.PMF.Finiteness
 import CslibFrontier.Probability.PMF.ToMeasure
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.SubGaussian
@@ -49,8 +51,8 @@ sub-Gaussian concentration for weighted sums [Vershynin2018].
   `.xor`), and checks `decodeBool`. `succProbability_gateBootErrorGame_le_of_subgaussian`
   conditions on the blind-rotation sample before applying `lweKSNoise_subgaussian_tail_le` to its
   resulting mask and `blindRotateNoise_subgaussian_coeff_le` (`blindRotateVarianceBound`) to the
-  blind-rotation error, achieving a tighter bound given as a sum of two separately bounded tails
-  under `B_br + B_ks < q / 8`.
+  blind-rotation error, achieving a two-tail sub-Gaussian bound given as a sum of two separately
+  bounded tails under `B_br + B_ks < q / 8`.
 * **Zero-proxy convention:** following `CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian`,
   sub-Gaussian tail bounds require no positivity hypothesis on the variance proxy; at proxy `0`,
   Lean's `-t ^ 2 / 0 = 0` yields the trivial tail `2 * exp 0 = 2`.
@@ -65,9 +67,6 @@ sub-Gaussian concentration for weighted sums [Vershynin2018].
 
 * `Cslib.Crypto.RLWE.TFHE.gateCircuitErrorGame`: shared-key decryption-failure game for arbitrary
   De Morgan Boolean circuits evaluated under `bootInterpretation`.
-* `Cslib.Crypto.RLWE.TFHE.BootBinGate.eval`, `Cslib.Crypto.RLWE.TFHE.BootBinGate.apply`,
-  `Cslib.Crypto.RLWE.TFHE.BootBinGate.marginOK`: Boolean semantics, homomorphic evaluation, and
-  input-noise margin guard for `BootBinGate`.
 * `Cslib.Crypto.RLWE.TFHE.gateBootErrorGame`: single-gate decryption-failure game for
   `BootBinGate` on fresh inputs whose sampling randomness is independent of `ek` conditional on
   `(s_in, S)`.
@@ -78,10 +77,10 @@ sub-Gaussian concentration for weighted sums [Vershynin2018].
   union bound on `gateCircuitErrorGame`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_gateCircuitErrorGame_le_of_subgaussian`: depth-independent
   exponential bound on `gateCircuitErrorGame` under independent sub-Gaussian `bk` and `ksk` errors.
-* `Cslib.Crypto.RLWE.TFHE.succProbability_gateBootErrorGame_le_of_subgaussian`: tighter bound on
-  `gateBootErrorGame` expressed as a sum of two separately bounded tails by conditioning on the
-  blind-rotation sample and applying `blindRotateNoise_subgaussian_coeff_le` and
-  `lweKSNoise_subgaussian_tail_le`.
+* `Cslib.Crypto.RLWE.TFHE.succProbability_gateBootErrorGame_le_of_subgaussian`: two-tail
+  sub-Gaussian bound on `gateBootErrorGame` expressed as a sum of two separately bounded tails by
+  conditioning on the blind-rotation sample and applying `blindRotateNoise_subgaussian_coeff_le`
+  and `lweKSNoise_subgaussian_tail_le`.
 
 ## References
 
@@ -137,8 +136,8 @@ theorem succProbability_gateCircuitErrorGame_le {d q ℓ ℓ_ks n n_in n_out : �
     (bkErrLaw : PMF ((Fin n → Fin ℓ → Negacyclic ℤ d) × (Fin n → Fin ℓ → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (hq8 : 8 ∣ q) (hq_bg : q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
-    (hmargin : 16 * d * max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) +
-      2 * q * (1 + n) < d * q)
+    (hmargin : BootBinGate.and.marginOK d q
+      (max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)) n)
     (inputs : Fin n_in → Bool) (c : Circuit Boolean.signature n_in n_out)
     (δ_in δ_bk δ_ksk : ℝ≥0)
     (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e i| ≤ (B_init : ℤ)} ≤ δ_in)
@@ -147,48 +146,25 @@ theorem succProbability_gateCircuitErrorGame_le {d q ℓ ℓ_ks n n_in n_out : �
     (hksk : kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_lweks : ℤ)} ≤ δ_ksk) :
     (gateCircuitErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw bkErrLaw kskErrLaw inputs
         c).succProbability ≤ δ_in + δ_bk + δ_ksk := by
-  have houter : (gateCircuitErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw bkErrLaw kskErrLaw inputs
-      c).toOuterMeasure {true} ≤ (δ_in : ℝ≥0∞) + δ_bk + δ_ksk := by
-    simp only [gateCircuitErrorGame, tfheEvalKeyLaw, bkLaw, lweKskLaw, pmf_norm]
-    refine PMF.toOuterMeasure_bind_le sInLaw _ _ fun s_in =>
-      PMF.toOuterMeasure_bind_le sRLWELaw _ _ fun S =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a_in =>
-      (PMF.toOuterMeasure_bind_le_add inErrLaw _ _ {true} ((δ_bk : ℝ≥0∞) + δ_ksk)
-        fun e_in _ he_in =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a₀ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a₁ =>
-      (PMF.toOuterMeasure_bind_le_add bkErrLaw _ _ {true} (δ_ksk : ℝ≥0∞) fun bkErr _ hbkErr =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a_ksk =>
-      (PMF.toOuterMeasure_bind_le_add kskErrLaw _ _ {true} 0 fun e_ksk _ he_ksk => ?_).trans
-        (by simpa only [add_zero] using hksk)).trans
-        (add_le_add hbk le_rfl)).trans ((add_le_add hin le_rfl).trans_eq (add_assoc _ _ _).symm)
-    have hwt : BitString.weight s_in ≤ n := by
-      simpa only [BitString.weight, Finset.card_univ, Fintype.card_fin] using
-        Finset.card_filter_le Finset.univ (fun i => s_in i = true)
-    have hm : bootGateMarginOK d q
-        (max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)) s_in := by
-      unfold bootGateMarginOK
-      nlinarith
-    have hek : ValidEvalKey b_g b_ks B_rgsw B_lweks S s_in
-        ⟨fun i => rgswEncrypt b_g S (if s_in i then 1 else 0) (a₀ i) (a₁ i) (bkErr.1 i) (bkErr.2 i),
-          ⟨fun j r => lweEncrypt (binarySecret q s_in) (a_ksk j r)
-            (2 ^ (r.val * b_ks) * S.coeffs j + (e_ksk j r : ZMod q))⟩⟩ :=
-      ⟨hq_bg, hq_ks, ⟨bkErr.1, bkErr.2, fun i => isRGSW_rgswEncrypt _ _ _ (a₀ i) (a₁ i) _ _,
-        fun k j i => (not_not.mp hbkErr k j i).1, fun k j i => (not_not.mp hbkErr k j i).2⟩,
-        ⟨e_ksk, fun _ _ => phase_lweEncrypt _ _ _, not_not.mp he_ksk⟩⟩
-    have hok : ∀ j : Fin n_out, decodeBool q s_in
-        (c.eval (bootInterpretation b_g b_ks _)
-          (fun i => lweEncrypt (binarySecret q s_in) (a_in i)
-            ((boolPhase q (inputs i) + e_in i : ℤ) : ZMod q)) j) =
-        c.eval Boolean.interpretation inputs j :=
-      decodeBool_circuit_eval hq8 hek hm c _ inputs
-        (fun i => ⟨e_in i, phase_lweEncrypt _ _ _, not_not.mp he_in i⟩)
-    simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
-      ne_eq, hok, not_true_eq_false, exists_false, ↓reduceIte, le_rfl]
-  have hmem : (gateCircuitErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw bkErrLaw kskErrLaw inputs c)
-      true ≤ ((δ_in + δ_bk + δ_ksk : ℝ≥0) : ℝ≥0∞) := by
-    simpa only [PMF.toOuterMeasure_apply_singleton, ENNReal.coe_add] using houter
-  ennreal_to_nnreal [Game.succProbability] using hmem
+  change ((gateCircuitErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw bkErrLaw kskErrLaw inputs
+    c) true).toNNReal ≤ _
+  rw [← PMF.toOuterMeasure_apply_singleton]
+  refine toOuterMeasure_tfheEvalKey_bind_le b_g b_ks B_rgsw B_lweks sInLaw sRLWELaw inErrLaw
+    bkErrLaw kskErrLaw {e | ¬ ∀ i, |e i| ≤ (B_init : ℤ)} δ_in δ_bk δ_ksk {true} _
+    hin hbk hksk fun s_in S a_in e_in ek he_in hbk_ek hksk_ek => ?_
+  have hwt := BitString.weight_le_length s_in
+  have hm : bootGateMarginOK d q
+      (max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)) s_in := by
+    unfold BootBinGate.marginOK at hmargin
+    unfold bootGateMarginOK BootBinGate.marginOK
+    nlinarith
+  have hok := decodeBool_circuit_eval hq8 ⟨hq_bg, hq_ks, hbk_ek, hksk_ek⟩ hm c
+    (fun i => lweEncrypt (binarySecret q s_in) (a_in i)
+      ((boolPhase q (inputs i) + e_in i : ℤ) : ZMod q)) inputs
+    (fun i => ⟨e_in i, phase_lweEncrypt (binarySecret q s_in) (a_in i) _, not_not.mp he_in i⟩)
+  dsimp only
+  simp only [pmf_norm, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
+    ne_eq, hok, not_true_eq_false, exists_false, ↓reduceIte, le_rfl]
 
 private theorem pi_coord_subgaussian_tail {ι Ω : Type*} [Fintype ι] [Finite Ω]
     [MeasurableSpace Ω] [MeasurableSingletonClass Ω] (val : Ω → ℤ) (μ : ι → PMF Ω)
@@ -246,8 +222,8 @@ theorem succProbability_gateCircuitErrorGame_le_of_subgaussian {d q ℓ ℓ_ks n
     (hsub_bk : ∀ k idx, HasSubgaussianMGF (fun x => (val_bk x : ℝ)) (σ_bk ^ 2) (μ k idx).toMeasure)
     (hsub_ks : ∀ jr, HasSubgaussianMGF (fun x => (val_ks x : ℝ)) (σ_ks ^ 2) (ν jr).toMeasure)
     (hq8 : 8 ∣ q) (hq_bg : q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
-    (hmargin : 16 * d * max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) +
-      2 * q * (1 + n) < d * q)
+    (hmargin : BootBinGate.and.marginOK d q
+      (max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)) n)
     (inputs : Fin n_in → Bool) (c : Circuit Boolean.signature n_in n_out) (δ_in : ℝ≥0)
     (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e i| ≤ (B_init : ℤ)} ≤ δ_in) :
     (gateCircuitErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw (bkErrLawOfCoeff val_bk μ)
@@ -275,24 +251,6 @@ theorem succProbability_gateCircuitErrorGame_le_of_subgaussian {d q ℓ ℓ_ks n
 
 /-! ### 2. Single-Gate Sub-Gaussian Failure Game -/
 
-/-- Plaintext Boolean semantics of a `BootBinGate`. -/
-@[expose] def BootBinGate.eval : BootBinGate → Bool → Bool → Bool
-  | .and, b₁, b₂ => b₁ && b₂
-  | .or, b₁, b₂ => b₁ || b₂
-  | .xor, b₁, b₂ => Bool.xor b₁ b₂
-
-/-- Homomorphic evaluation of a `BootBinGate` via `pbs` with `signLUT` on `op.affineInput ct₁ ct₂`
-(definitionally equal to `bootInterpretation` on `.and`/`.or` and to `bootXor` on `.xor`). -/
-@[expose] def BootBinGate.apply {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_ks : ℕ)
-    (ek : TFHEEvalKey d n q ℓ ℓ_ks) (ct₁ ct₂ : LWECiphertext n q) (op : BootBinGate) :
-    LWECiphertext n q :=
-  pbs b_g b_ks ek.bk ek.ksk (signLUT d q) (op.affineInput ct₁ ct₂)
-
-/-- Uniform input-noise margin guard for `BootBinGate` (with `n` bounding `BitString.weight s`). -/
-@[expose] def BootBinGate.marginOK (d q B n : ℕ) : BootBinGate → Prop
-  | .and | .or => 16 * d * B + 2 * q * (1 + n) < d * q
-  | .xor => 16 * d * B + q * (1 + n) < d * q
-
 private theorem decodeBool_bootBinGate_of_noise {d q ℓ ℓ_ks n B_in B_br B_ks : ℕ}
     [NeZero d] [NeZero q] {Ω_bk Ω_ks : Type*} (b_g b_ks : ℕ) (hq8 : 8 ∣ q)
     (hq_bg : q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -315,52 +273,21 @@ private theorem decodeBool_bootBinGate_of_noise {d q ℓ ℓ_ks n B_in B_br B_ks
       (a_ksk j r) (2 ^ (r.val * b_ks) * S.coeffs j + (val_ks (ξ (j, r)) : ZMod q))⟩⟩
       ct₁ ct₂) = op.eval b₁ b₂ := by
   intro ct₁ ct₂ ct_ms bk hbr hks
-  have hwt : BitString.weight s_in ≤ n := by
-    simpa only [BitString.weight, Finset.card_univ, Fintype.card_fin] using
-      Finset.card_filter_le Finset.univ (fun i => s_in i = true)
-  have hsign : signLUT d q (ct_ms.phase (binarySecret (2 * d) s_in)) =
-      (boolPhase q (op.eval b₁ b₂) : ZMod q) := by
-    cases op with
-    | and =>
-      simpa only [ct_ms, BootBinGate.affineInput, BootBinGate.eval, one_smul] using
-        signLUT_modSwitch_affine hq8 (f := (· && ·)) (scale := 1) (rad := 1) (off := -1)
-          (offset := -((q / 8 : ℕ) : ZMod q)) (by simp) (by decide)
-          (by unfold BootBinGate.marginOK at hmargin
-              linarith [Nat.mul_le_mul_left (2 * q) (Nat.add_le_add_left hwt 1)])
-          (phase_lweEncrypt _ _ _) (phase_lweEncrypt _ _ _) he₁ he₂
-    | or =>
-      simpa only [ct_ms, BootBinGate.affineInput, BootBinGate.eval, one_smul] using
-        signLUT_modSwitch_affine hq8 (f := (· || ·)) (scale := 1) (rad := 1) (off := 1)
-          (offset := ((q / 8 : ℕ) : ZMod q)) (by simp) (by decide)
-          (by unfold BootBinGate.marginOK at hmargin
-              linarith [Nat.mul_le_mul_left (2 * q) (Nat.add_le_add_left hwt 1)])
-          (phase_lweEncrypt _ _ _) (phase_lweEncrypt _ _ _) he₁ he₂
-    | xor =>
-      exact signLUT_modSwitch_affine hq8 (f := Bool.xor) (scale := 2) (rad := 2) (off := 2)
-        (offset := ((2 * (q / 8) : ℕ) : ZMod q)) (by simp) (by decide)
-        (by unfold BootBinGate.marginOK at hmargin
-            linarith [Nat.mul_le_mul_left (2 * q) (Nat.add_le_add_left hwt 1)])
-        (phase_lweEncrypt _ _ _) (phase_lweEncrypt _ _ _) he₁ he₂
-  have hbr_ph := phase_blindRotate_testPoly_coeff0_eq b_g hq_bg S s_in bk
-    (fun k => rgswErrPoly₀ val_bk (ω k)) (fun k => rgswErrPoly₁ val_bk (ω k))
-    (fun i => isRGSW_rgswEncrypt b_g S _ (a₀ i) (a₁_bk i) _ _) ct_ms.mask ct_ms.body
-    (signLUT d q) isNegacyclicLUT_signLUT
-  have hks_ph := phase_lweKeySwitch b_ks hq_ks (binarySecret q s_in) S.coeffs
-    ⟨fun j r => lweEncrypt (binarySecret q s_in) (a_ksk j r)
-      (2 ^ (r.val * b_ks) * S.coeffs j + (val_ks (ξ (j, r)) : ZMod q))⟩
-    (fun j r => val_ks (ξ (j, r))) (fun _ _ => phase_lweEncrypt _ _ _)
-    (sampleExtract (blindRotate b_g bk ct_ms.mask ct_ms.body (testPoly (signLUT d q))))
-  set e_br0 := (blindRotateNoiseOfSample b_g S s_in a₀ a₁_bk val_bk ct_ms.mask ct_ms.body
-    (testPoly (signLUT d q)) ω).coeffs 0
-  set e_ks := lweKSNoise b_ks (sampleExtract (blindRotate b_g bk ct_ms.mask ct_ms.body
-    (testPoly (signLUT d q)))).mask (fun j r => val_ks (ξ (j, r)))
-  refine decodeBool_of_encryptsBool hdec ⟨e_br0 - e_ks, ?_, ?_⟩
-  · rw [BootBinGate.apply, pbs_eq, hks_ph, phase_sampleExtract, hbr_ph]
-    change signLUT d q (ct_ms.phase (binarySecret (2 * d) s_in)) + _ - _ = _
-    rw [hsign, coeffs_mapPoly, Int.coe_castRingHom, Int.cast_add, Int.cast_sub]
-    dsimp only [e_br0, blindRotateNoiseOfSample, bk]
-    ring
-  · exact (abs_sub _ _).trans (by exact_mod_cast add_le_add hbr hks)
+  have hm_s : op.marginOK d q B_in (BitString.weight s_in) := by
+    cases op <;> unfold BootBinGate.marginOK at hmargin ⊢ <;>
+      nlinarith [BitString.weight_le_length s_in]
+  refine decodeBool_of_encryptsBool hdec
+    ⟨_, ?_, (abs_sub _ _).trans (by exact_mod_cast add_le_add hbr hks)⟩
+  rw [BootBinGate.apply, pbs_eq, phase_lweKeySwitch b_ks hq_ks (binarySecret q s_in) S.coeffs _
+      (fun j r => val_ks (ξ (j, r))) (fun _ _ => phase_lweEncrypt _ _ _),
+    phase_sampleExtract, phase_blindRotate_testPoly_coeff0_eq b_g hq_bg S s_in bk _ _
+      (fun i => isRGSW_rgswEncrypt b_g S _ (a₀ i) (a₁_bk i) _ _) _ _ _ isNegacyclicLUT_signLUT]
+  change signLUT d q (ct_ms.phase (binarySecret (2 * d) s_in)) + _ - _ = _
+  rw [op.signLUT_modSwitch_eq hq8 hm_s (phase_lweEncrypt (binarySecret q s_in) a₁ _)
+      (phase_lweEncrypt (binarySecret q s_in) a₂ _) he₁ he₂,
+    coeffs_mapPoly, Int.coe_castRingHom, Int.cast_add, Int.cast_sub]
+  dsimp only [blindRotateNoiseOfSample, bk]
+  ring
 
 /-- Single-gate decryption-failure game: samples `(s_in, S)`, two fresh LWE encryptions of
 `(b₁, b₂)` with noises `(inErrLaw₁, inErrLaw₂)`, and an evaluation key `ek` via `tfheEvalKeyLaw`
@@ -392,7 +319,7 @@ private theorem toOuterMeasure_not_abs_le_toNNReal {α : Type*} (p : PMF α) (f 
   have hgt : ¬ |f x| ≤ (B : ℤ) := hx
   exact_mod_cast (show ((B + 1 : ℕ) : ℤ) ≤ |f x| by omega)
 
-/-- Tighter single-gate sub-Gaussian failure bound: since the fresh inputs and evaluation key share
+/-- Two-tail single-gate sub-Gaussian failure bound: since the fresh inputs and evaluation key share
 `(s_in, S)` while their sampling randomness is independent conditional on the secrets, the proof
 conditions on the blind-rotation sample before applying `lweKSNoise_subgaussian_tail_le` to its
 resulting mask, bounding the failure probability by a sum of two separately bounded tails under
@@ -419,62 +346,50 @@ theorem succProbability_gateBootErrorGame_le_of_subgaussian {d q ℓ ℓ_ks n : 
           (2 * blindRotateVarianceBound n d b_g ℓ σ_bk))) +
         Real.toNNReal (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 /
           (2 * (d * ℓ_ks * ((2 ^ b_ks - 1 : ℕ) : ℝ) ^ 2 * (σ_ks : ℝ) ^ 2)))) := by
-  let δ_br : ℝ≥0 := Real.toNNReal (2 * Real.exp (-((B_br + 1 : ℕ) : ℝ) ^ 2 /
+  set δ_br : ℝ≥0 := Real.toNNReal (2 * Real.exp (-((B_br + 1 : ℕ) : ℝ) ^ 2 /
     (2 * blindRotateVarianceBound n d b_g ℓ σ_bk)))
-  let δ_ks : ℝ≥0 := Real.toNNReal (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 /
+  set δ_ks : ℝ≥0 := Real.toNNReal (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 /
     (2 * (d * ℓ_ks * ((2 ^ b_ks - 1 : ℕ) : ℝ) ^ 2 * (σ_ks : ℝ) ^ 2))))
   have houter : (gateBootErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw₁ inErrLaw₂
       (bkErrLawOfCoeff val_bk μ) ((PMF.pi ν).map fun ω j r => val_ks (ω (j, r)))
-      op b₁ b₂).toOuterMeasure {true} ≤ (δ_in₁ : ℝ≥0∞) + δ_in₂ + δ_br + δ_ks := by
-    simp only [gateBootErrorGame, tfheEvalKeyLaw, bkLaw, lweKskLaw, bkErrLawOfCoeff, pmf_norm]
+      op b₁ b₂).toOuterMeasure {true} ≤ ((δ_in₁ + δ_in₂ + δ_br + δ_ks : ℝ≥0) : ℝ≥0∞) := by
+    simp only [gateBootErrorGame, tfheEvalKeyLaw, bkLaw, lweKskLaw, bkErrLawOfCoeff, pmf_norm,
+      ENNReal.coe_add]
     refine PMF.toOuterMeasure_bind_le sInLaw _ _ fun s_in =>
       PMF.toOuterMeasure_bind_le sRLWELaw _ _ fun S =>
       PMF.toOuterMeasure_bind_le _ _ _ fun a₁ =>
       (PMF.toOuterMeasure_bind_le_add inErrLaw₁ _ _ {true} ((δ_in₂ : ℝ≥0∞) + δ_br + δ_ks)
-        fun e₁ _ he₁ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a₂ =>
+        fun e₁ _ he₁ => PMF.toOuterMeasure_bind_le _ _ _ fun a₂ =>
       (PMF.toOuterMeasure_bind_le_add inErrLaw₂ _ _ {true} ((δ_br : ℝ≥0∞) + δ_ks)
-        fun e₂ _ he₂ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a₀ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun a₁_bk => ?_).trans
-        (by rw [add_assoc]; gcongr)).trans
-        (by rw [add_assoc, add_assoc, add_assoc]; gcongr)
-    set ct₁ := lweEncrypt (binarySecret q s_in) a₁ (boolPhase q b₁ + e₁ : ℤ)
-    set ct₂ := lweEncrypt (binarySecret q s_in) a₂ (boolPhase q b₂ + e₂ : ℤ)
-    set ct_ms := lweModSwitch (2 * d) (op.affineInput ct₁ ct₂)
-    have hbr_tail := toOuterMeasure_not_abs_le_toNNReal (bkCoeffProductLaw μ)
-      (fun ω => (blindRotateNoiseOfSample b_g S s_in a₀ a₁_bk val_bk ct_ms.mask ct_ms.body
-        (testPoly (signLUT d q)) ω).coeffs 0) B_br
-      (blindRotateNoise_subgaussian_coeff_le b_g S s_in a₀ a₁_bk val_bk μ σ_bk hsub_bk
-        ct_ms.mask ct_ms.body (testPoly (signLUT d q)) _ (Nat.cast_nonneg _) 0)
+        fun e₂ _ he₂ => PMF.toOuterMeasure_bind_le _ _ _ fun a₀ =>
+        PMF.toOuterMeasure_bind_le _ _ _ fun a₁_bk => ?_).trans
+          (by rw [add_assoc]; exact add_le_add hin₂ le_rfl)).trans
+          (by simp only [add_assoc]; exact add_le_add hin₁ le_rfl)
+    set ct_ms := lweModSwitch (2 * d) (op.affineInput
+      (lweEncrypt (binarySecret q s_in) a₁ (boolPhase q b₁ + e₁ : ℤ))
+      (lweEncrypt (binarySecret q s_in) a₂ (boolPhase q b₂ + e₂ : ℤ)))
     refine (PMF.toOuterMeasure_bind_le_add (bkCoeffProductLaw μ) _ _ {true} (δ_ks : ℝ≥0∞)
-      fun ω _ hω => PMF.toOuterMeasure_bind_le _ _ _ fun a_ksk => ?_).trans
-      (add_le_add hbr_tail le_rfl)
-    set mask_ext := (sampleExtract (blindRotate b_g
-      (bkOfCoeffSample b_g S s_in a₀ a₁_bk val_bk ω) ct_ms.mask ct_ms.body
-      (testPoly (signLUT d q)))).mask
-    have hks_tail := toOuterMeasure_not_abs_le_toNNReal (PMF.pi ν)
-      (fun ξ => lweKSNoise b_ks mask_ext (fun j r => val_ks (ξ (j, r)))) B_ks
-      (lweKSNoise_subgaussian_tail_le b_ks mask_ext val_ks ν σ_ks hsub_ks _ (Nat.cast_nonneg _))
-    refine (PMF.toOuterMeasure_bind_le_add (PMF.pi ν) _ _ {true} 0 fun ξ _ hξ => ?_).trans
-      (by simpa only [add_zero] using hks_tail)
-    have hok : decodeBool q s_in (op.apply b_g b_ks
-        ⟨fun i => rgswEncrypt b_g S (if s_in i = true then 1 else 0) (a₀ i) (a₁_bk i)
-            (rgswErrPoly₀ val_bk (ω i)) (rgswErrPoly₁ val_bk (ω i)),
-          ⟨fun j r => lweEncrypt (binarySecret q s_in) (a_ksk j r)
-            (2 ^ (r.val * b_ks) * S.coeffs j + (val_ks (ξ (j, r)) : ZMod q))⟩⟩
-        ct₁ ct₂) = op.eval b₁ b₂ :=
-      decodeBool_bootBinGate_of_noise b_g b_ks hq8 hq_bg hq_ks op hmargin hdec s_in S
-        a₁ a₂ b₁ b₂ e₁ e₂ (not_not.mp he₁) (not_not.mp he₂) a₀ a₁_bk val_bk ω a_ksk val_ks ξ
-        (not_not.mp hω) (not_not.mp hξ)
-    change (PMF.pure (decide (_ ≠ _))).toOuterMeasure {true} ≤ 0
+      fun ω _ hω => PMF.toOuterMeasure_bind_le _ _ _ fun a_ksk =>
+      (PMF.toOuterMeasure_bind_le_add (PMF.pi ν) _ _ {true} 0 fun ξ _ hξ => ?_).trans
+        (by
+          rw [add_zero]
+          exact toOuterMeasure_not_abs_le_toNNReal (PMF.pi ν) _ B_ks
+            (lweKSNoise_subgaussian_tail_le b_ks (sampleExtract (blindRotate b_g
+              (bkOfCoeffSample b_g S s_in a₀ a₁_bk val_bk ω) ct_ms.mask ct_ms.body
+              (testPoly (signLUT d q)))).mask val_ks ν σ_ks hsub_ks _ (Nat.cast_nonneg _)))).trans
+      (add_le_add (toOuterMeasure_not_abs_le_toNNReal (bkCoeffProductLaw μ) _ B_br
+        (blindRotateNoise_subgaussian_coeff_le b_g S s_in a₀ a₁_bk val_bk μ σ_bk hsub_bk
+          ct_ms.mask ct_ms.body (testPoly (signLUT d q)) _ (Nat.cast_nonneg _) 0)) le_rfl)
+    have hok := decodeBool_bootBinGate_of_noise b_g b_ks hq8 hq_bg hq_ks op hmargin hdec s_in S
+      a₁ a₂ b₁ b₂ e₁ e₂ (not_not.mp he₁) (not_not.mp he₂) a₀ a₁_bk val_bk ω a_ksk val_ks ξ
+      (not_not.mp hω) (not_not.mp hξ)
+    rw [show (fun i => rgswEncrypt b_g S (if s_in i = true then 1 else 0) (a₀ i) (a₁_bk i)
+      (rgswErrPoly₀ val_bk (ω i)) (rgswErrPoly₁ val_bk (ω i))) =
+      bkOfCoeffSample b_g S s_in a₀ a₁_bk val_bk ω from rfl]
     simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
       ne_eq, hok, not_true_eq_false, ↓reduceIte, le_rfl]
-  have hmem : (gateBootErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw₁ inErrLaw₂
-      (bkErrLawOfCoeff val_bk μ) ((PMF.pi ν).map fun ω j r => val_ks (ω (j, r)))
-      op b₁ b₂) true ≤ ((δ_in₁ + δ_in₂ + δ_br + δ_ks : ℝ≥0) : ℝ≥0∞) := by
-    simpa only [PMF.toOuterMeasure_apply_singleton, ENNReal.coe_add] using houter
-  ennreal_to_nnreal [Game.succProbability] using hmem
+  rw [PMF.toOuterMeasure_apply_singleton] at houter
+  ennreal_to_nnreal [Game.succProbability] using houter
 
 /-! ### 3. Checked Negative and Non-Vacuity Witnesses -/
 
@@ -552,7 +467,7 @@ private example :
     HasSubgaussianMGF (fun x : Bool => (val x : ℝ)) (1 ^ 2)
         (PMF.uniformOfFintype Bool).toMeasure ∧
       8 ∣ q ∧ q ≤ 2 ^ (32 * 1) ∧
-      16 * 16 * max 1 (pbsNoiseBound 1 16 1 32 10 1 32 10) + 2 * q * (1 + 1) < 16 * q ∧
+      BootBinGate.and.marginOK 16 q (max 1 (pbsNoiseBound 1 16 1 32 10 1 32 10)) 1 ∧
       BootBinGate.and.marginOK 16 q 1 1 ∧ BootBinGate.xor.marginOK 16 q 1 1 ∧
       1000 + 1000 < q / 8 ∧
       ((2 * 1 * 32 * 16 : ℕ) : ℝ) * expBk + ((16 * 32 : ℕ) : ℝ) * expBk < 1 ∧
@@ -590,7 +505,7 @@ private example :
   have hinv : (Real.exp 20)⁻¹ ≤ 1 / (3 : ℝ) ^ 10 := by
     rw [one_div]
     exact inv_anti₀ (by positivity) hexp10
-  exact ⟨hsg, by norm_num, by norm_num, by norm_num [pbsNoiseBound],
+  exact ⟨hsg, by norm_num, by norm_num, by norm_num [BootBinGate.marginOK, pbsNoiseBound],
     by norm_num [BootBinGate.marginOK], by norm_num [BootBinGate.marginOK], by norm_num,
     by nlinarith, by nlinarith⟩
 

@@ -34,13 +34,14 @@ evaluates De Morgan Boolean circuits
    `[d, 2 * d)` to `-(q / 8)`, and the bundled bootstrapping and key-switching validity witnesses
    for a `TFHEEvalKey`.
 3. **Homomorphic De Morgan interpretation and single-PBS XOR** (`BootBinGate`,
-   `BootBinGate.affineInput`, `bootInterpretation`, `bootGateMarginOK`, `gateOutputNoise`,
-   `encryptsBool_bootInterpretation`, `bootXor`, `encryptsBool_bootXor`, `signLUT_modSwitch_eq`,
-   `signLUT_modSwitch_affine`): `.const` is a noiseless trivial ciphertext and `.not` negates mask
-   and body, neither calling `pbs`; `.and`, `.or` and `bootXor` each apply a single `pbs` call
-   with `signLUT` to the shared `BootBinGate.affineInput` ciphertext, which resets the noise to
-   the input-independent `pbsNoiseBound` (`bootXor` uses scale `2` under the margin
-   `16 * d * B + q * (1 + BitString.weight s) < d * q`).
+   `BootBinGate.affineInput`, `BootBinGate.eval`, `BootBinGate.apply`, `BootBinGate.marginOK`,
+   `BootBinGate.signLUT_modSwitch_eq`, `BootBinGate.encryptsBool_apply`, `bootInterpretation`,
+   `bootGateMarginOK`, `gateOutputNoise`, `encryptsBool_bootInterpretation`, `bootXor`,
+   `encryptsBool_bootXor`): `.const` is a noiseless trivial ciphertext and `.not` negates mask
+   and body, neither calling `pbs`; `.and`, `.or` and `bootXor` delegate to `BootBinGate.apply`,
+   which applies a single `pbs` call with `signLUT` to the shared `BootBinGate.affineInput`
+   ciphertext and resets the noise to the input-independent `pbsNoiseBound` (`bootXor` uses scale
+   `2` under `BootBinGate.xor.marginOK`, i.e., `16 * d * B + q * (1 + BitString.weight s) < d * q`).
 4. **Arbitrary-depth circuit evaluation** (`encryptsBool_program_trace`, `decodeBool_circuit_eval`):
    propagates `EncryptsBool q s (max B_init (pbsNoiseBound ...))` across every wire of a
    `Cslib.Circuits.Program` and proves exact `decodeBool` agreement with
@@ -79,25 +80,28 @@ No `register_result` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.signLUT`: negacyclic sign lookup table with values `±(q / 8)`.
 * `Cslib.Crypto.RLWE.TFHE.ValidEvalKey`: bundled validity predicate for `TFHEEvalKey`.
 * `Cslib.Crypto.RLWE.TFHE.BootBinGate`, `Cslib.Crypto.RLWE.TFHE.BootBinGate.affineInput`,
-  `Cslib.Crypto.RLWE.TFHE.bootInterpretation`: bootstrapped binary gate selector, shared affine
-  input construction, and homomorphic `Cslib.Circuits.Interpretation` of
-  `Cslib.Circuits.Boolean.signature` on `LWECiphertext n q`.
-* `Cslib.Crypto.RLWE.TFHE.bootGateMarginOK`: natural-number noise-margin guard
-  `16 * d * B + 2 * q * (1 + BitString.weight s) < d * q`.
+  `Cslib.Crypto.RLWE.TFHE.BootBinGate.eval`, `Cslib.Crypto.RLWE.TFHE.BootBinGate.apply`,
+  `Cslib.Crypto.RLWE.TFHE.BootBinGate.marginOK`, `Cslib.Crypto.RLWE.TFHE.bootInterpretation`:
+  bootstrapped binary gate selector, shared affine input construction, Boolean semantics, single
+  homomorphic evaluator, parameterized noise-margin guard, and homomorphic
+  `Cslib.Circuits.Interpretation` of `Cslib.Circuits.Boolean.signature` on `LWECiphertext n q`.
+* `Cslib.Crypto.RLWE.TFHE.bootGateMarginOK`: specialization
+  `BootBinGate.and.marginOK d q B (BitString.weight s)` for `.and` and `.or`.
 * `Cslib.Crypto.RLWE.TFHE.gateOutputNoise`: per-operation output noise bound for
   `bootInterpretation`.
-* `Cslib.Crypto.RLWE.TFHE.bootXor`: single-PBS homomorphic XOR using scale factor `2`.
+* `Cslib.Crypto.RLWE.TFHE.bootXor`: single-PBS homomorphic XOR (`BootBinGate.xor.apply`).
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.TFHE.decodeBool_of_encryptsBool`: decoding soundness under `B < q / 8`.
-* `Cslib.Crypto.RLWE.TFHE.signLUT_modSwitch_eq`,
-  `Cslib.Crypto.RLWE.TFHE.signLUT_modSwitch_affine`: deterministic post-modulus-switch
-  `signLUT` phase correctness before accounting for evaluation-key noise.
+* `Cslib.Crypto.RLWE.TFHE.BootBinGate.signLUT_modSwitch_eq`: deterministic post-modulus-switch
+  `signLUT` phase correctness for `BootBinGate` before accounting for evaluation-key noise.
+* `Cslib.Crypto.RLWE.TFHE.BootBinGate.encryptsBool_apply`: correctness and noise refresh for
+  `BootBinGate.apply` under `8 ∣ q` and `op.marginOK d q B (BitString.weight s)`.
 * `Cslib.Crypto.RLWE.TFHE.encryptsBool_bootInterpretation`: correctness and noise refresh for
   every operation in `Cslib.Circuits.Boolean.Op`, under `8 ∣ q` and `bootGateMarginOK`.
 * `Cslib.Crypto.RLWE.TFHE.encryptsBool_bootXor`: correctness and noise refresh for `bootXor` under
-  `8 ∣ q` and the sharper guard `16 * d * B + q * (1 + BitString.weight s) < d * q`.
+  `8 ∣ q` and `BootBinGate.xor.marginOK d q B (BitString.weight s)`.
 * `Cslib.Crypto.RLWE.TFHE.encryptsBool_program_trace`: depth-independent wire invariant for
   `Cslib.Circuits.Program.trace`.
 * `Cslib.Crypto.RLWE.TFHE.decodeBool_circuit_eval`: end-to-end decoding correctness for arbitrary
@@ -209,7 +213,7 @@ structure ValidEvalKey {d n q ℓ ℓ_ks : ℕ} (b_g b_ks B_rgsw B_lweks : ℕ)
 `k * (q / 8) + e` with `|e| ≤ E`, `k` lies at least `rad` eighths inside the half-circle encoding
 `b`, and `8 * d * E + 2 * q * (1 + BitString.weight s) < rad * d * q`, then `signLUT d q` at the
 modulus-switched phase evaluates to `boolPhase q b`. -/
-theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+private theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
     {s : Fin n → Bool} {ct : LWECiphertext n q} {k rad E : ℕ} {e : ℤ} {b : Bool}
     (hct : ct.phase (binarySecret q s) = (((k : ℤ) * (q / 8 : ℕ) + e : ℤ) : ZMod q))
     (he : |e| ≤ (E : ℤ))
@@ -273,7 +277,7 @@ theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
 
 /-- Deterministic post-modulus-switch `signLUT` phase correctness for affine gate combinations
 `shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩`. -/
-theorem signLUT_modSwitch_affine {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+private theorem signLUT_modSwitch_affine {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
     {s : Fin n → Bool} {f : Bool → Bool → Bool} {scale rad : ℕ} {off : ℤ} {offset : ZMod q}
     (hoff : offset = (off : ZMod q) * ((q / 8 : ℕ) : ZMod q))
     (hf : ∀ b₁ b₂ : Bool,
@@ -315,41 +319,6 @@ theorem signLUT_modSwitch_affine {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
     push_cast
     nlinarith
 
-/-- Bootstrapped affine gate: one `pbs` call with `signLUT` on `scale • (ct₁ + ct₂)` shifted by
-`off * (q / 8)` encrypts `f b₁ b₂` with noise at most `pbsNoiseBound`, provided that for all input
-bits the centre `scale * (±1 ± 1) + off`, reduced modulo `8`, lies at least `rad` eighths inside
-the half-circle encoding the output bit. -/
-private theorem encryptsBool_pbs_affine {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
-    {b_g b_ks B_rgsw B_lweks : ℕ} {S : Negacyclic (ZMod q) d} {s : Fin n → Bool}
-    {ek : TFHEEvalKey d n q ℓ ℓ_ks}
-    (hq8 : 8 ∣ q) (hek : ValidEvalKey b_g b_ks B_rgsw B_lweks S s ek)
-    {f : Bool → Bool → Bool} {scale rad : ℕ} {off : ℤ} {offset : ZMod q}
-    (hoff : offset = (off : ZMod q) * ((q / 8 : ℕ) : ZMod q))
-    (hf : ∀ b₁ b₂ : Bool,
-      let k := (((scale : ℤ) * ((if b₁ then 1 else -1) + (if b₂ then 1 else -1)) + off) % 8).toNat
-      if f b₁ b₂ then rad ≤ k ∧ k + rad ≤ 4 else 4 + rad ≤ k ∧ k + rad ≤ 8)
-    (hmargin : 8 * d * (2 * scale * B) + 2 * q * (1 + BitString.weight s) < rad * d * q)
-    {ct₁ ct₂ : LWECiphertext n q} {b₁ b₂ : Bool}
-    (h₁ : EncryptsBool q s B ct₁ b₁) (h₂ : EncryptsBool q s B ct₂ b₂) :
-    EncryptsBool q s (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)
-      (pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
-        (shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩))
-      (f b₁ b₂) := by
-  have hq : 0 < q := Nat.pos_of_mul_pos_left (Nat.lt_of_le_of_lt (Nat.zero_le _) hmargin)
-  have : NeZero q := ⟨hq.ne'⟩
-  obtain ⟨e₁, hp₁, he₁⟩ := h₁
-  obtain ⟨e₂, hp₂, he₂⟩ := h₂
-  obtain ⟨e₀, e₁', hbk, he₀, he₁'⟩ := hek.hbk
-  obtain ⟨e_ksk, hksk, he_ksk⟩ := hek.hksk
-  let ct_in := shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩
-  obtain ⟨μ, e_out, hms, -, hph, he_out⟩ := phase_pbs b_g b_ks B_rgsw B_lweks hek.hq_g hek.hq_ks
-    S s ek.bk e₀ e₁' hbk he₀ he₁' ek.ksk e_ksk hksk he_ksk (signLUT d q) isNegacyclicLUT_signLUT
-    ct_in ((ct_in.phase (binarySecret q s)).val : ℤ)
-      (by rw [Int.cast_natCast, ZMod.natCast_zmod_val])
-  have hsign := signLUT_modSwitch_affine hq8 hoff hf hmargin hp₁ hp₂ he₁ he₂
-  rw [← hms] at hph
-  exact ⟨e_out, by rw [hph, hsign, Int.cast_add], he_out⟩
-
 /-! ### Homomorphic De Morgan Interpretation and Single-PBS XOR -/
 
 /-- Bootstrapped binary gate selector (`and`, `or`, `xor`). -/
@@ -370,21 +339,95 @@ inductive BootBinGate where
   | .xor => shiftLWECt ((2 * (q / 8) : ℕ) : ZMod q)
       ⟨2 • (ct₁.mask + ct₂.mask), 2 • (ct₁.body + ct₂.body)⟩
 
+/-- Plaintext Boolean semantics of a `BootBinGate`. -/
+@[expose] def BootBinGate.eval : BootBinGate → Bool → Bool → Bool
+  | .and, b₁, b₂ => b₁ && b₂
+  | .or, b₁, b₂ => b₁ || b₂
+  | .xor, b₁, b₂ => Bool.xor b₁ b₂
+
+/-- Homomorphic evaluation of a `BootBinGate` via `pbs` with `signLUT` on
+`op.affineInput ct₁ ct₂`. -/
+@[expose] def BootBinGate.apply {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_ks : ℕ)
+    (ek : TFHEEvalKey d n q ℓ ℓ_ks) (ct₁ ct₂ : LWECiphertext n q) (op : BootBinGate) :
+    LWECiphertext n q :=
+  pbs b_g b_ks ek.bk ek.ksk (signLUT d q) (op.affineInput ct₁ ct₂)
+
+/-- Noise-margin guard for `BootBinGate` with weight bound `w` (either actual `BitString.weight s`
+or a uniform upper bound `n`). -/
+@[expose] def BootBinGate.marginOK (d q B w : ℕ) : BootBinGate → Prop
+  | .and | .or => 16 * d * B + 2 * q * (1 + w) < d * q
+  | .xor => 16 * d * B + q * (1 + w) < d * q
+
+/-- Deterministic post-modulus-switch `signLUT` phase correctness for any `BootBinGate` under
+`op.marginOK d q B (BitString.weight s)`. -/
+theorem BootBinGate.signLUT_modSwitch_eq {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+    {s : Fin n → Bool} (op : BootBinGate)
+    (hmargin : op.marginOK d q B (BitString.weight s))
+    {ct₁ ct₂ : LWECiphertext n q} {b₁ b₂ : Bool} {e₁ e₂ : ℤ}
+    (hp₁ : ct₁.phase (binarySecret q s) = ((boolPhase q b₁ + e₁ : ℤ) : ZMod q))
+    (hp₂ : ct₂.phase (binarySecret q s) = ((boolPhase q b₂ + e₂ : ℤ) : ZMod q))
+    (he₁ : |e₁| ≤ (B : ℤ)) (he₂ : |e₂| ≤ (B : ℤ)) :
+    signLUT d q ((lweModSwitch (2 * d) (op.affineInput ct₁ ct₂)).phase (binarySecret (2 * d) s)) =
+      (boolPhase q (op.eval b₁ b₂) : ZMod q) := by
+  cases op with
+  | and =>
+    simpa only [BootBinGate.affineInput, BootBinGate.eval, one_smul] using
+      signLUT_modSwitch_affine hq8 (f := (· && ·)) (scale := 1) (rad := 1) (off := -1)
+        (offset := -((q / 8 : ℕ) : ZMod q)) (by simp) (by decide)
+        (by unfold BootBinGate.marginOK at hmargin; linarith) hp₁ hp₂ he₁ he₂
+  | or =>
+    simpa only [BootBinGate.affineInput, BootBinGate.eval, one_smul] using
+      signLUT_modSwitch_affine hq8 (f := (· || ·)) (scale := 1) (rad := 1) (off := 1)
+        (offset := ((q / 8 : ℕ) : ZMod q)) (by simp) (by decide)
+        (by unfold BootBinGate.marginOK at hmargin; linarith) hp₁ hp₂ he₁ he₂
+  | xor =>
+    exact signLUT_modSwitch_affine hq8 (f := Bool.xor) (scale := 2) (rad := 2) (off := 2)
+      (offset := ((2 * (q / 8) : ℕ) : ZMod q)) (by simp) (by decide)
+      (by unfold BootBinGate.marginOK at hmargin; linarith) hp₁ hp₂ he₁ he₂
+
+/-- Bootstrapped binary gate correctness and noise refresh: if `8 ∣ q`, the evaluation key is
+valid, and `op.marginOK d q B (BitString.weight s)` holds, then `op.apply` maps encryptions of `b₁`
+and `b₂` with noise at most `B` to an encryption of `op.eval b₁ b₂` with noise at most
+`pbsNoiseBound`. -/
+theorem BootBinGate.encryptsBool_apply {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
+    {b_g b_ks B_rgsw B_lweks : ℕ} {S : Negacyclic (ZMod q) d} {s : Fin n → Bool}
+    {ek : TFHEEvalKey d n q ℓ ℓ_ks}
+    (hq8 : 8 ∣ q) (hek : ValidEvalKey b_g b_ks B_rgsw B_lweks S s ek)
+    (op : BootBinGate) (hmargin : op.marginOK d q B (BitString.weight s))
+    {ct₁ ct₂ : LWECiphertext n q} {b₁ b₂ : Bool}
+    (h₁ : EncryptsBool q s B ct₁ b₁) (h₂ : EncryptsBool q s B ct₂ b₂) :
+    EncryptsBool q s (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)
+      (op.apply b_g b_ks ek ct₁ ct₂) (op.eval b₁ b₂) := by
+  have hq : 0 < q := by
+    cases op <;> unfold BootBinGate.marginOK at hmargin <;>
+      exact Nat.pos_of_mul_pos_left (Nat.lt_of_le_of_lt (Nat.zero_le _) hmargin)
+  have : NeZero q := ⟨hq.ne'⟩
+  obtain ⟨e₁, hp₁, he₁⟩ := h₁
+  obtain ⟨e₂, hp₂, he₂⟩ := h₂
+  obtain ⟨e₀, e₁', hbk, he₀, he₁'⟩ := hek.hbk
+  obtain ⟨e_ksk, hksk, he_ksk⟩ := hek.hksk
+  let ct_in := op.affineInput ct₁ ct₂
+  obtain ⟨μ, e_out, hms, -, hph, he_out⟩ := phase_pbs b_g b_ks B_rgsw B_lweks hek.hq_g hek.hq_ks
+    S s ek.bk e₀ e₁' hbk he₀ he₁' ek.ksk e_ksk hksk he_ksk (signLUT d q) isNegacyclicLUT_signLUT
+    ct_in ((ct_in.phase (binarySecret q s)).val : ℤ)
+      (by rw [Int.cast_natCast, ZMod.natCast_zmod_val])
+  have hsign := op.signLUT_modSwitch_eq hq8 hmargin hp₁ hp₂ he₁ he₂
+  rw [← hms] at hph
+  exact ⟨e_out, by rw [BootBinGate.apply, hph, hsign, Int.cast_add], he_out⟩
+
 /-- Homomorphic interpretation of `Cslib.Circuits.Boolean.signature` on `LWECiphertext n q`.
 A constant is a noiseless trivial ciphertext and negation negates mask and body, neither calling
-`pbs`; `and` and `or` each apply one `pbs` call with `signLUT` to `BootBinGate.affineInput`. -/
+`pbs`; `and` and `or` delegate to `BootBinGate.apply`. -/
 @[expose] def bootInterpretation {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_ks : ℕ)
     (ek : TFHEEvalKey d n q ℓ ℓ_ks) : Interpretation Boolean.signature (LWECiphertext n q)
   | .const b, _ => ⟨0, (boolPhase q b : ZMod q)⟩
   | .not, x => ⟨-(x 0).mask, -(x 0).body⟩
-  | .and, x => pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
-      (BootBinGate.and.affineInput (x 0) (x 1))
-  | .or, x => pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
-      (BootBinGate.or.affineInput (x 0) (x 1))
+  | .and, x => BootBinGate.and.apply b_g b_ks ek (x 0) (x 1)
+  | .or, x => BootBinGate.or.apply b_g b_ks ek (x 0) (x 1)
 
 /-- Natural-number noise-margin guard for bootstrapped `and` and `or` gates. -/
 @[expose] def bootGateMarginOK (d q B : ℕ) {n : ℕ} (s : Fin n → Bool) : Prop :=
-  16 * d * B + 2 * q * (1 + BitString.weight s) < d * q
+  BootBinGate.and.marginOK d q B (BitString.weight s)
 
 /-- Output noise bound for each operation under `bootInterpretation`, given input bound `B` and
 bootstrapping output bound `B_pbs`. -/
@@ -407,8 +450,6 @@ theorem encryptsBool_bootInterpretation {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
     (hargs : ∀ i, EncryptsBool q s B (args i) (bits i)) :
     EncryptsBool q s (gateOutputNoise B (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) op)
       (bootInterpretation b_g b_ks ek op args) (Boolean.interpretation op bits) := by
-  have hm : 8 * d * (2 * 1 * B) + 2 * q * (1 + BitString.weight s) < 1 * d * q := by
-    unfold bootGateMarginOK at hmargin; linarith
   cases op with
   | const b =>
     exact ⟨0, by simp [bootInterpretation, Boolean.interpretation, LWECiphertext.phase], by simp⟩
@@ -420,38 +461,28 @@ theorem encryptsBool_bootInterpretation {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
       -((args 0).phase (binarySecret q s)) by simp only [LWECiphertext.phase]; ring, hph]
     cases bits 0 <;> simp only [boolPhase, Bool.not_false, Bool.not_true, ↓reduceIte,
       Bool.false_eq_true, Int.cast_add, Int.cast_neg] <;> ring
-  | and =>
-    simpa only [one_smul, bootInterpretation, BootBinGate.affineInput, gateOutputNoise,
-      Boolean.interpretation] using
-      encryptsBool_pbs_affine hq8 hek (f := (· && ·)) (scale := 1) (rad := 1) (off := -1)
-        (offset := -((q / 8 : ℕ) : ZMod q)) (by simp) (by decide) hm (hargs 0) (hargs 1)
-  | or =>
-    simpa only [one_smul, bootInterpretation, BootBinGate.affineInput, gateOutputNoise,
-      Boolean.interpretation] using
-      encryptsBool_pbs_affine hq8 hek (f := (· || ·)) (scale := 1) (rad := 1) (off := 1)
-        (offset := ((q / 8 : ℕ) : ZMod q)) (by simp) (by decide) hm (hargs 0) (hargs 1)
+  | and => exact BootBinGate.and.encryptsBool_apply hq8 hek hmargin (hargs 0) (hargs 1)
+  | or => exact BootBinGate.or.encryptsBool_apply hq8 hek hmargin (hargs 0) (hargs 1)
 
-/-- Single-PBS homomorphic XOR: one `pbs` call with `signLUT` on `BootBinGate.xor.affineInput`. -/
+/-- Single-PBS homomorphic XOR: delegates to `BootBinGate.xor.apply`. -/
 @[expose] def bootXor {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_ks : ℕ)
     (ek : TFHEEvalKey d n q ℓ ℓ_ks) (ct₁ ct₂ : LWECiphertext n q) : LWECiphertext n q :=
-  pbs b_g b_ks ek.bk ek.ksk (signLUT d q) (BootBinGate.xor.affineInput ct₁ ct₂)
+  BootBinGate.xor.apply b_g b_ks ek ct₁ ct₂
 
 /-- Correctness and noise refresh for `bootXor`: if `8 ∣ q`, the evaluation key is valid and
-`16 * d * B + q * (1 + BitString.weight s) < d * q`, then `bootXor` maps encryptions of `b₁` and
-`b₂` with noise at most `B` to an encryption of `xor b₁ b₂` with noise at most `pbsNoiseBound`. -/
+`BootBinGate.xor.marginOK d q B (BitString.weight s)` holds, then `bootXor` maps encryptions of
+`b₁` and `b₂` with noise at most `B` to an encryption of `xor b₁ b₂` with noise at most
+`pbsNoiseBound`. -/
 theorem encryptsBool_bootXor {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
     {b_g b_ks B_rgsw B_lweks : ℕ} {S : Negacyclic (ZMod q) d} {s : Fin n → Bool}
     {ek : TFHEEvalKey d n q ℓ ℓ_ks}
     (hq8 : 8 ∣ q) (hek : ValidEvalKey b_g b_ks B_rgsw B_lweks S s ek)
-    (hmargin : 16 * d * B + q * (1 + BitString.weight s) < d * q)
+    (hmargin : BootBinGate.xor.marginOK d q B (BitString.weight s))
     {ct₁ ct₂ : LWECiphertext n q} {b₁ b₂ : Bool}
     (h₁ : EncryptsBool q s B ct₁ b₁) (h₂ : EncryptsBool q s B ct₂ b₂) :
     EncryptsBool q s (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)
-      (bootXor b_g b_ks ek ct₁ ct₂) (xor b₁ b₂) := by
-  have hm : 8 * d * (2 * 2 * B) + 2 * q * (1 + BitString.weight s) < 2 * d * q := by linarith
-  simpa only [bootXor, BootBinGate.affineInput] using
-    encryptsBool_pbs_affine hq8 hek (f := xor) (scale := 2) (rad := 2) (off := 2)
-      (by simp only [Nat.cast_mul, Nat.cast_ofNat, Int.cast_ofNat]) (by decide) hm h₁ h₂
+      (bootXor b_g b_ks ek ct₁ ct₂) (xor b₁ b₂) :=
+  BootBinGate.xor.encryptsBool_apply hq8 hek hmargin h₁ h₂
 
 /-! ### Depth-Independent Circuit Evaluation -/
 
@@ -503,7 +534,7 @@ theorem decodeBool_circuit_eval {d n q ℓ ℓ_ks n_in n_out B_init : ℕ} [NeZe
   have hd : 0 < d := NeZero.pos d
   have hB : max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) < q / 8 := by
     have hm : 16 * d * max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) < d * q := by
-      unfold bootGateMarginOK at hmargin; omega
+      unfold bootGateMarginOK BootBinGate.marginOK at hmargin; omega
     have h16 : 16 * max B_init (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) < q := by
       nlinarith
     omega
@@ -523,7 +554,7 @@ private example :
 private example :
     bootGateMarginOK 8 64 1 ![true] ∧ ¬ bootGateMarginOK 8 64 2 ![true] ∧
       16 * 8 * 2 + 64 * (1 + BitString.weight ![true]) < 8 * 64 := by
-  unfold bootGateMarginOK
+  unfold bootGateMarginOK BootBinGate.marginOK
   decide
 
 -- Non-vacuity of `ValidEvalKey`, `bootGateMarginOK`, and `decodeBool_circuit_eval` on a 2-gate
@@ -553,7 +584,7 @@ private example :
         fun i => isRGSW_rgswEncrypt 1 S (if s i then 1 else 0) 0 0 _ _, by simp [e], by simp [e]⟩
       hksk := ⟨fun _ _ => 1, fun j r => by simp [ek, LWECiphertext.phase], by simp⟩ }
   have hm : bootGateMarginOK 6 16384 (max 1 (pbsNoiseBound 1 6 1 14 1 1 14 1)) s := by
-    unfold bootGateMarginOK; decide
+    unfold bootGateMarginOK BootBinGate.marginOK; decide
   have hcts : ∀ i, EncryptsBool 16384 s 1 (cts i) true := fun i => by
     fin_cases i
     · exact ⟨1, by decide, by decide⟩
@@ -586,7 +617,7 @@ private example :
       hq_ks := by decide
       hbk := ⟨0, 0, fun i => i.elim0, fun k => k.elim0, fun k => k.elim0⟩
       hksk := ⟨0, fun j r => by simp [ek, S, LWECiphertext.phase], by simp⟩ }
-  refine ⟨hek, by unfold bootGateMarginOK; decide, ⟨1, by decide, by decide⟩,
+  refine ⟨hek, by unfold bootGateMarginOK BootBinGate.marginOK; decide, ⟨1, by decide, by decide⟩,
     ⟨1, by decide, by decide⟩, fun ⟨e, hph, he⟩ => ?_⟩
   obtain ⟨e₀, e₁, hbk, he₀, he₁⟩ := hek.hbk
   obtain ⟨e_ksk, hksk, he_ksk⟩ := hek.hksk
