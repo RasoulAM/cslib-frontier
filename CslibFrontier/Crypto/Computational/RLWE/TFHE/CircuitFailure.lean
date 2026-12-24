@@ -9,12 +9,10 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Gates
-public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.Finiteness
 import CslibFrontier.Probability.PMF.ToMeasure
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.SubGaussian
