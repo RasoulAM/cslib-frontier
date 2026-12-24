@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching
 public import CslibFrontier.Init
 
-import CslibFrontier.Crypto.Computational.RLWE.CKKS
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -38,17 +37,18 @@ GentryHaleviSmart2012b, SmartVercauteren2014]):
 
 All results are deterministic algebraic and worst-case `ℓ_∞` noise bounds over the
 `2 × (2 ^ m / 2)` CRT slot layout of `CslibFrontier/Crypto/Computational/RLWE/SlotBatching.lean`
-(`1 ≤ m`, prime `t`, primitive `2 * 2 ^ m`-th root `ζ : ZMod t`). The key-switching counts
-(`m - 1` rotations in `rowSum`, `m` in `totalSum`, at most `n₁ - 1` baby-step and `n₂ - 1`
-giant-step rotations in `bsgsDiag`) follow directly from the exposed definition terms; no
-standalone cost formula or runtime certificate is claimed.
+(`1 ≤ m`, prime `t`, primitive `2 * 2 ^ m`-th root `ζ : ZMod t`). For `1 ≤ m`, `rowSum` uses
+`m - 1` rotations and `totalSum` uses `m` rotations (at `m = 0`, `totalSum` runs 1 key switch at
+`τ_1`). In `bsgsDiag`, at most `n₁ - 1` *distinct* baby-step and `n₂ - 1` *distinct* giant-step
+rotation keys and `rotStep` values are needed when shared, though the unmemoized `Fin`-indexed
+lambdas and split `.mask`/`.body` sums recompute them under direct evaluation; no standalone cost
+formula or runtime certificate is claimed.
 
 This module complements `Cslib.Crypto.RLWE.CKKS.diagLinear`
-(`CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`), which evaluates non-BSGS `h`-diagonal
-transforms over `ℂ`, and privately reuses `Cslib.Crypto.RLWE.CKKS.diagMatVec_eq_mulVec` to prove
-the matrix-vector identity without importing `CKKS` publicly. Hoisting, RNS or hybrid key
-switching, prime-power plaintext moduli, and security reductions are out of scope. No
-`CslibFrontierResults/` entry is claimed.
+(`CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`), which acts on `Ciphertext (2 ^ m) q` with
+`Negacyclic ℤ (2 ^ m)` diagonals (whose slots `diagLinear_phase_and_error_le` interprets over `ℂ`
+via `embedInt`). Hoisting, RNS or hybrid key switching, prime-power plaintext moduli, and security
+reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
@@ -59,6 +59,10 @@ switching, prime-power plaintext moduli, and security reductions are out of scop
   unchanged without key switching when `r = 0`.
 * `Cslib.Crypto.RLWE.SlotBatching.bsgsDiag`: baby-step / giant-step homomorphic diagonal transform
   with `n₁` baby steps and `n₂` giant steps.
+* `Cslib.Crypto.RLWE.SlotBatching.bsgsPoly`: plaintext BSGS diagonal polynomial action over a
+  commutative ring.
+* `Cslib.Crypto.RLWE.SlotBatching.bsgsKsFactor`: key-switching noise multiplier
+  `n₂ * (n₁ - 1) * d * B_d + (n₂ - 1)` for `bsgsDiag`.
 * `Cslib.Crypto.RLWE.SlotBatching.diagPoly`: pre-rotated `(i, j)` plaintext diagonal encoding a
   per-row matrix pair `M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t)`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinear`: full `2h × 2h` homomorphic slot linear transform
@@ -118,8 +122,8 @@ open Cslib Cslib.Crypto.RLWE
     (fun acc r => acc + automorphKeySwitch b ℓ (5 ^ (2 ^ r.val)) (Odd.pow odd_five) (rotPow2 r) acc)
     ct
 
-/-- Sum all `2 ^ m` slots across both rows by running `rowSum` and adding one row swap
-`τ_{2 * 2 ^ m - 1}`. -/
+/-- For `1 ≤ m`, sum all `2 ^ m` slots across both rows by running `rowSum` and adding one row
+swap `τ_{2 * 2 ^ m - 1}` (at `m = 0`, it runs 1 key switch at `τ_1` and adds it to `ct`). -/
 @[expose] def totalSum {m q : ℕ} (b ℓ : ℕ)
     (rotPow2 : Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ)
     (swapKey : KeySwitchKey (2 ^ m) q ℓ)
@@ -215,12 +219,6 @@ private theorem abs_add_swap_le {m B : ℕ} {p : Negacyclic ℤ (2 ^ m)} (hp : �
   linarith [abs_add_le (p.coeffs i)
     ((galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p).coeffs i), hp i]
 
-private theorem abs_natSmul_coeffs_le {d c B : ℕ} {e : Negacyclic ℤ d}
-    (he : ∀ i, |e.coeffs i| ≤ B) (i : Fin d) :
-    |((c : ℤ) • e).coeffs i| ≤ ((c * B : ℕ) : ℤ) := by
-  simpa only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Int.abs_natCast,
-    Nat.cast_mul] using mul_le_mul_of_nonneg_left (he i) (Int.natCast_nonneg c)
-
 private theorem abs_add_nat_bound {d B₁ B₂ : ℕ} {a b : Negacyclic ℤ d}
     (ha : ∀ i, |a.coeffs i| ≤ B₁) (hb : ∀ i, |b.coeffs i| ≤ B₂) (i : Fin d) :
     |(a + b).coeffs i| ≤ ((B₁ + B₂ : ℕ) : ℤ) := by
@@ -239,9 +237,6 @@ private theorem galois_five_pow_comp {R : Type*} [CommRing R] {d : ℕ} (a b : �
         (galoisAutomorph (5 ^ b) (Odd.pow odd_five) p) =
       galoisAutomorph (5 ^ (a + b)) (Odd.pow odd_five) p := by
   simp only [galoisAutomorph_comp, pow_add]
-
-private theorem two_mul_pow_pred {m : ℕ} (hm : 1 ≤ m) : 2 * 2 ^ (m - 1) = 2 ^ m := by
-  conv_rhs => rw [show m = (m - 1) + 1 by omega, pow_succ, mul_comm]
 
 private theorem sum_ite_val_zero (n : ℕ) : ∑ i : Fin n, (if i.val = 0 then 0 else 1) = n - 1 := by
   cases n with
@@ -406,7 +401,7 @@ private theorem bgv_decrypt_scaled {m t q B_v B_e : ℕ} (s : Negacyclic (ZMod q
     (hdec : 2 * (B_v + B_e * (t : ℕ)) < q) :
     BGV.decrypt t s ct = castPoly (q := t) p := by
   refine BGV.decrypt_of_phase s ct _ _ hp ?_ fun i => by
-    have hbd := abs_add_nat_bound hv (abs_natSmul_coeffs_le he (c := t)) i
+    have hbd := abs_add_nat_bound hv (BGV.abs_natSmul_coeffs_le he (t := t)) i
     have hq' : ((2 * (B_v + B_e * t) : ℕ) : ℤ) < (q : ℤ) := Int.ofNat_lt.mpr hdec
     push_cast at hbd hq'
     linarith
@@ -620,7 +615,8 @@ private theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     batchEquiv hm ζ hprim
         (∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) a) row col =
       ∑ c : Fin (2 ^ m / 2), batchEquiv hm ζ hprim a row c := by
-  have hh : 2 ^ (m - 1) = 2 ^ m / 2 := by rw [← two_mul_pow_pred hm, Nat.mul_div_right _ (by omega)]
+  have hh : 2 ^ (m - 1) = 2 ^ m / 2 := by
+    rw [← mul_pow_sub_one (by omega : m ≠ 0) 2, Nat.mul_div_right _ (by omega)]
   have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt (Nat.zero_lt_of_lt col.isLt)⟩
   simp only [map_sum, Finset.sum_apply, batchEquiv_galois_five_pow]
   have h1 : (∑ r : Fin (2 ^ (m - 1)), batchEquiv hm ζ hprim a row (rotCol r.val col)) =
@@ -631,8 +627,8 @@ private theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (fun c => batchEquiv hm ζ hprim a row c) fun r => ?_
   exact congrArg (batchEquiv hm ζ hprim a row) (Fin.ext (by simp [rotCol_val, Fin.val_add]))
 
-/-- Plaintext BSGS diagonal sum evaluates rowwise `Matrix.mulVec` whenever `n₂ * n₁ = 2 ^ m / 2`
-(reusing `Cslib.Crypto.RLWE.CKKS.diagMatVec_eq_mulVec`). -/
+/-- Plaintext BSGS diagonal sum evaluates rowwise `Matrix.mulVec` whenever
+`n₂ * n₁ = 2 ^ m / 2`. -/
 theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
@@ -673,7 +669,8 @@ theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) 
         finProdFinEquiv, Equiv.coe_fn_mk]
       exact congrArg (· % _) (by ring)
     rw [hcol]
-  rw [heq, ← CKKS.diagMatVec_apply, ← CKKS.diagMatVec_eq_mulVec]
+  rw [heq, Matrix.mulVec, dotProduct]
+  exact Fintype.sum_equiv (Equiv.addLeft col) _ _ fun _ => rfl
 
 private theorem batchEquiv_fullLinear_poly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
@@ -770,7 +767,7 @@ theorem bfv_batchEquiv_decrypt_totalSum
   have hdec' : 2 * (t * (2 * (2 ^ (m - 1) * B_v) +
       (2 * 2 ^ (m - 1) - 1) * (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk)) +
       (q % t) * (2 * (2 ^ (m - 1) * (t - 1)))) < q := by
-    simpa only [← mul_assoc, two_mul_pow_pred hm] using hdec
+    simpa only [← mul_assoc, mul_pow_sub_one (by omega : m ≠ 0) 2] using hdec
   have hdec_eq := bfv_decrypt_scaled s _ mOut
     (vRs + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) vRs) e_ks
     (by rw [hp]; congr 1; simp only [mOut, mRs, vRs, m0, map_add, map_sum, map_zsmul,
@@ -833,7 +830,7 @@ theorem bgv_batchEquiv_decrypt_totalSum
     swapKey e_swap hswap he_swap ct v hph
   have hdec' : 2 * (2 * (2 ^ (m - 1) * B_v) +
       (2 * 2 ^ (m - 1) - 1) * (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) * t) < q := by
-    simpa only [← mul_assoc, two_mul_pow_pred hm] using hdec
+    simpa only [← mul_assoc, mul_pow_sub_one (by omega : m ≠ 0) 2] using hdec
   let rs := ∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) v
   have hdec_eq := bgv_decrypt_scaled s _ _ e_ks hp (abs_add_swap_le (abs_sum_galois_le hv)) he hdec'
   have hm_cast : castPoly (q := t)
@@ -1096,9 +1093,10 @@ private example :
         v ⟨(0 + (i.val * 1 + j.val)) % 4, by omega⟩) ≠ M.mulVec v 0 := by
   decide
 
--- Joint-satisfiability check of the BFV and BGV `bsgsDiag` / `totalSum` noise bounds at `m = 3`
--- (`d = 8, h = 4, n₁ = 2, n₂ = 2`, nontrivial baby and giant steps), `t = 17, q = 2 ^ 24`,
--- `b = 4, ℓ = 6`, nonzero `B_ksk = 1, B_d = 8, B_v = 2`.
+-- Numeric `decide` checks of the BFV and BGV `bsgsDiag`, `totalSum`, and `fullLinear` noise-budget
+-- guards at `m = 3` (`d = 8, h = 4, n₁ = 2, n₂ = 2`, nontrivial baby and giant steps), `t = 17`,
+-- `q = 2 ^ 24`, `b = 4, ℓ = 6`, nonzero `B_ksk = 1, B_d = 8` (with `B_v = 2`, and `B_v = 25` for
+-- noisy fresh BGV `fullLinear`).
 private example :
     2 ^ 24 ≤ 2 ^ (6 * 4) ∧
     2 * (2 * 2 * 2 ^ 3 * 8 * 2 +
@@ -1106,7 +1104,16 @@ private example :
     2 * (2 ^ 3 * 2 + (2 ^ 3 - 1) * (6 * 2 ^ 3 * (2 ^ 4 - 1) * 1) * 17) < 2 ^ 24 ∧
     2 * (17 * (2 * 2 * 2 ^ 3 * 8 * 2 +
       bsgsKsFactor (2 ^ 3) 2 2 8 * (6 * 2 ^ 3 * (2 ^ 4 - 1) * 1)) +
-      (2 ^ 24 % 17) * (2 * 2 * 2 ^ 3 * 8 * (17 - 1))) < 2 ^ 24 := by
+      (2 ^ 24 % 17) * (2 * 2 * 2 ^ 3 * 8 * (17 - 1))) < 2 ^ 24 ∧
+    2 * (17 * (2 ^ 3 * 2 + (2 ^ 3 - 1) * (6 * 2 ^ 3 * (2 ^ 4 - 1) * 1)) +
+      (2 ^ 24 % 17) * (2 ^ 3 * (17 - 1))) < 2 ^ 24 ∧
+    2 * (2 * (2 * 2 * 2 ^ 3 * 8 * 25) +
+      (2 * bsgsKsFactor (2 ^ 3) 2 2 8 + 2 * 2 * 2 ^ 3 * 8) *
+        (6 * 2 ^ 3 * (2 ^ 4 - 1) * 1) * 17) < 2 ^ 24 ∧
+    2 * (17 * (2 * (2 * 2 * 2 ^ 3 * 8 * 2) +
+      (2 * bsgsKsFactor (2 ^ 3) 2 2 8 + 2 * 2 * 2 ^ 3 * 8) *
+        (6 * 2 ^ 3 * (2 ^ 4 - 1) * 1)) +
+      (2 ^ 24 % 17) * (2 * (2 * 2 * 2 ^ 3 * 8 * (17 - 1)))) < 2 ^ 24 := by
   unfold bsgsKsFactor
   decide
 
