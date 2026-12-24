@@ -310,12 +310,9 @@ theorem mkCKKSDecrypt_approx_error_le {n d q B_sm : ℕ} (hd : d ≠ 0) {Δ B : 
       (B + (d : ℝ) * (n : ℝ) * (B_sm : ℝ)) / Δ := by
   let w := v - ∑ i, e_sm i
   have hsum_sm (k : Fin d) : |((∑ i : Fin n, e_sm i).coeffs k : ℝ)| ≤ (n : ℝ) * (B_sm : ℝ) := by
-    have h : |(∑ i ∈ (Finset.univ : Finset (Fin n)), e_sm i).coeffs k| ≤
-        ((Finset.univ : Finset (Fin n)).card : ℤ) * (B_sm : ℤ) :=
-      ThresholdFHE.abs_sum_poly_le Finset.univ e_sm (fun i _ r => hsm i r) k
-    simpa only [Finset.card_univ, Fintype.card_fin] using
-      (by exact_mod_cast h : |((∑ i : Fin n, e_sm i).coeffs k : ℝ)| ≤
-        ((Finset.univ : Finset (Fin n)).card : ℝ) * (B_sm : ℝ))
+    have h := Negacyclic.abs_sum_coeffs_le Finset.univ e_sm k fun i _ => hsm i k
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+    exact_mod_cast h
   have hw_nowrap : ∀ k : Fin d, |(w.coeffs k : ℝ)| < (q : ℝ) / 2 := fun k => by
     simp only [w, Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub]
     exact (abs_sub _ _).trans_lt (lt_of_le_of_lt (add_le_add le_rfl (hsum_sm k)) (hnowrap k))
