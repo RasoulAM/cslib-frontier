@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS
 public import CslibFrontier.Foundations.Data.Polynomial.Chebyshev
 public import CslibFrontier.Init
 
+import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Chebyshev.RootsExtrema
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -26,8 +27,7 @@ splitting lemmas `chebQuot`, `chebRem`, `chebSum`, and `chebSum_split` from
 bridge to `CKKS.bootstrap_modReduce_error_le` (background:
 [CheonKimKimSong2017, CheonHanKimKimSong2018]):
 
-1. **Leveled homomorphic CKKS evaluation** (`LeveledParams.ValidRelinKeys`,
-   `LeveledParams.ValidKeys.toValidRelinKeys`, `ckksChebBSGS`, `ckksChebBSGSErr`,
+1. **Leveled homomorphic CKKS evaluation** (`ckksChebBSGS`, `ckksChebBSGSErr`,
    `ckksChebBSGS_phase_and_error_le`, `decrypt_ckksChebBSGS_error_le`): consumes `b + s + 1`
    rescaling levels (`b` doubling rounds for the baby-step values, `1` level for leaf
    plaintext-scalar multiplication and rescaling, and `s` giant-step combination rounds). For real
@@ -57,24 +57,27 @@ This module complements three existing components of the library:
 * `Cslib.ForMathlib.Polynomial.Chebyshev.one_add_sq_mul_le_eval_T` proves the growth lower bound
   `T_n(1 + μ) ≥ 1 + n ^ 2 * μ` for `μ ≥ 0`, whereas here inputs lie in `[-1, 1]`.
 
-`LeveledParams.ValidRelinKeys` isolates the secret-key bound and relinearization-key fields of
-`LeveledParams.ValidKeys` without requiring rotation keys, and
-`LeveledParams.ValidKeys.toValidRelinKeys` projects the latter into the former. `ckksChebBSGS` and
-`ckksChebBSGSErr` (along with their step and error helpers) are marked `@[expose]` so ordinary
-`module` clients can unfold them to evaluate bounds and discharge no-wrap-around budgets.
-`ckksChebBSGS` uses `Real.round` and is therefore `noncomputable`. Explicit polynomial coefficient
-synthesis (such as Remez or Chebyshev-node interpolation of `cos`), `ModRaise`, linear transforms,
-RNS scaling, odd/even baby-step optimizations, and lazy rescaling beyond the single leaf rescale are
-out of scope. No `CslibFrontierResults/` entry is claimed.
+`ckksChebBSGS` takes `LeveledParams.ValidRelinKeys` (from
+`CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`, projected from `LeveledParams.ValidKeys` via
+`.toValidRelinKeys`) so no rotation keys are required. `ckksChebBSGS` is kept unexposed (matching
+`encrypt`, `decrypt`, `rescale`, `rotate`, and `diagLinear`) and its internal evaluation helpers
+are `private`; `ckksChebBSGSErr` and its error helpers (reusing `rescaleNoise` and `mulRescaleErr`
+from `CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`) are marked `@[expose]` so ordinary
+`module` clients can unfold them to evaluate bounds and discharge no-wrap-around
+budgets. `ckksChebBSGS` uses `Real.round` and is therefore `noncomputable`. Explicit polynomial
+coefficient synthesis (such as Remez or Chebyshev-node interpolation of `cos`), `ModRaise`, linear
+transforms, RNS scaling, odd/even baby-step optimizations, and lazy rescaling beyond the single leaf
+rescale are out of scope. No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.LeveledParams.ValidRelinKeys`: minimal secret-bound and
-  relinearization-key validity predicate across all levels (without rotation keys).
 * `Cslib.Crypto.RLWE.CKKS.ckksChebBSGS`: leveled homomorphic CKKS evaluation of a real
   length-`2 ^ (b + s)` Chebyshev expansion from level `ℓ + b + s + 1` to level `ℓ`.
 * `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSErr`: canonical-embedding `ℓ_∞` error bound tracked along
-  `ckksChebBSGS` for real inputs in `[-1, 1]`.
+  `ckksChebBSGS` for real inputs in `[-1, 1]`, backed by the `@[expose]` step bounds
+  `Cslib.Crypto.RLWE.CKKS.linCombErr`, `Cslib.Crypto.RLWE.CKKS.dropErr`,
+  `Cslib.Crypto.RLWE.CKKS.babyTableErr`, `Cslib.Crypto.RLWE.CKKS.giantHeadErr`, and
+  `Cslib.Crypto.RLWE.CKKS.bsgsRecErr`.
 
 ## Main results
 
@@ -82,9 +85,8 @@ out of scope. No `CslibFrontierResults/` entry is claimed.
   error bound (at most `ckksChebBSGSErr`) for `ckksChebBSGS` on real inputs in `[-1, 1]`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksChebBSGS_error_le`: slotwise decryption error bound (at most
   `ckksChebBSGSErr / P.Δ ℓ`) under a no-wrap-around budget.
-* `Cslib.Crypto.RLWE.CKKS.bootstrap_modReduce_of_chebyshev`: end-to-end homomorphic modular
-  reduction error bound composing `decrypt_ckksChebBSGS_error_le` with
-  `CKKS.bootstrap_modReduce_error_le`.
+* `Cslib.Crypto.RLWE.CKKS.bootstrap_modReduce_of_chebyshev`: combined modular-reduction error bound
+  discharging `y₀` in `CKKS.bootstrap_modReduce_error_le` from `ckksChebBSGS`.
 
 ## References
 
@@ -105,38 +107,15 @@ namespace Cslib.Crypto.RLWE.CKKS
 open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev
 open Polynomial Polynomial.Chebyshev Finset
 
-private lemma eval_T_mul_T {R : Type*} [CommRing R] (m k : ℤ) (x : R) :
-    2 * (T R m).eval x * (T R k).eval x = (T R (m + k)).eval x + (T R (m - k)).eval x := by
-  simpa only [eval_mul, eval_add, eval_ofNat] using congrArg (eval x) (T_mul_T (R := R) m k)
-
 /-! ### Leveled Homomorphic CKKS Chebyshev Evaluation -/
 
-/-- Minimal validity predicate for leveled CKKS evaluation using only secret-key coefficient bounds
-and relinearization keys (no rotation keys). -/
-structure LeveledParams.ValidRelinKeys {m : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
-    (rlk : (ℓ : ℕ) → KeySwitchKey (2 ^ m) (P.q ℓ) (P.ksLen ℓ)) : Prop where
-  /-- Every coefficient of `s_key` has absolute value at most `P.secretBound`. -/
-  secret_le : ∀ i : Fin (2 ^ m), |s_key.coeffs i| ≤ P.secretBound
-  /-- Every level `ℓ` has a valid relinearization key with noise at most `P.kskBound`. -/
-  rlk_valid : ∀ ℓ : ℕ, ∃ e_rlk : Fin (P.ksLen ℓ) → Negacyclic ℤ (2 ^ m),
-    IsKSK P.b (castPoly (q := P.q ℓ) s_key) ((castPoly (q := P.q ℓ) s_key) ^ 2) (rlk ℓ) e_rlk ∧
-    ∀ j i, |(e_rlk j).coeffs i| ≤ P.kskBound
-
-/-- Project `LeveledParams.ValidKeys` onto `LeveledParams.ValidRelinKeys` by dropping rotation
-keys. -/
-theorem LeveledParams.ValidKeys.toValidRelinKeys {m : ℕ} {P : LeveledParams m}
-    {s_key : Negacyclic ℤ (2 ^ m)}
-    {rlk rotk : (ℓ : ℕ) → KeySwitchKey (2 ^ m) (P.q ℓ) (P.ksLen ℓ)}
-    (h : P.ValidKeys s_key rlk rotk) : P.ValidRelinKeys s_key rlk :=
-  ⟨h.1, h.2.1⟩
-
 /-- Trivial noiseless-mask CKKS encryption of a constant real scalar `a` at level `ℓ`. -/
-@[expose] noncomputable def ckksScalar {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (a : ℝ) :
+private noncomputable def ckksScalar {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (a : ℝ) :
     Ciphertext (2 ^ m) (P.q ℓ) :=
   ⟨0, (round (P.Δ ℓ * a) : ZMod (P.q ℓ)) • (1 : Negacyclic (ZMod (P.q ℓ)) (2 ^ m))⟩
 
 /-- Real-scalar linear combination of level-`ℓ + 1` ciphertexts followed by rescaling to `ℓ`. -/
-@[expose] noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+private noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (c : Fin N → ℝ) (cts : Fin N → Ciphertext (2 ^ m) (P.q (ℓ + 1))) :
     Ciphertext (2 ^ m) (P.q ℓ) :=
   rescale (P.q (ℓ + 1)) (P.q ℓ)
@@ -145,19 +124,13 @@ theorem LeveledParams.ValidKeys.toValidRelinKeys {m : ℕ} {P : LeveledParams m}
 
 /-- Drop a ciphertext from level `ℓ + 1` to level `ℓ` via scalar multiplication by `1` and
 rescaling. -/
-@[expose] noncomputable def ckksDropLevel {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+private noncomputable def ckksDropLevel {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   ckksLinCombRescale P ℓ (fun _ : Fin 1 => (1 : ℝ)) (fun _ => ct)
 
-/-- Multiply two level-`ℓ + 1` ciphertexts with relinearization and rescale to level `ℓ`. -/
-@[expose] def ckksMulRescale {m : ℕ} (P : LeveledParams m)
-    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
-    (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
-  rescale (P.q (ℓ + 1)) (P.q ℓ) (mulRelin P.b (P.ksLen (ℓ + 1)) (rlk (ℓ + 1)) ct₁ ct₂)
-
 /-- Recursive (unmemoized) homomorphic evaluation of `T_n(x)` for `n ≤ 2 ^ r` at level `ℓ` from an
 encryption of `x` at level `ℓ + r`. -/
-@[expose] noncomputable def ckksBabyTable {m : ℕ} (P : LeveledParams m)
+private noncomputable def ckksBabyTable {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) →
     (n : ℕ) → n ≤ 2 ^ r → Ciphertext (2 ^ m) (P.q ℓ)
@@ -168,14 +141,14 @@ encryption of `x` at level `ℓ + r`. -/
       if n = 0 then ckksScalar P ℓ 1
       else if hle : n ≤ 2 ^ r then ckksDropLevel P ℓ (prev n hle)
       else if hev : n % 2 = 0 then
-        let t := ckksMulRescale P rlk ℓ (prev (n / 2) (by omega)) (prev (n / 2) (by omega))
+        let t := mulRescale P rlk ℓ (prev (n / 2) (by omega)) (prev (n / 2) (by omega))
         (t + t) - ckksScalar P ℓ 1
       else
-        let t := ckksMulRescale P rlk ℓ (prev (n / 2 + 1) (by omega)) (prev (n / 2) (by omega))
+        let t := mulRescale P rlk ℓ (prev (n / 2 + 1) (by omega)) (prev (n / 2) (by omega))
         (t + t) - ckksDropLevel P ℓ (prev 1 Nat.one_le_two_pow)
 
 /-- Level-aligned chain of `s` giant-step Chebyshev ciphertexts anchored at output level `ℓ`. -/
-inductive GiantChain {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → Type
+private inductive GiantChain {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → Type
   /-- Empty chain for `s = 0` at output level `ℓ`. -/
   | nil (ℓ : ℕ) : GiantChain P ℓ 0
   /-- Cons a top giant-step ciphertext at level `ℓ + 1` onto a chain of length `s` at `ℓ + 1`. -/
@@ -184,7 +157,7 @@ inductive GiantChain {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → Type
 
 /-- Build a `GiantChain` of length `s` by repeatedly applying `2 * g ^ 2 - 1` starting from `g` at
 level `ℓ + s`. -/
-@[expose] noncomputable def buildGiantChain {m : ℕ} (P : LeveledParams m)
+private noncomputable def buildGiantChain {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :
     (s ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + s)) → GiantChain P ℓ s
   | 0, ℓ, _ => .nil ℓ
@@ -193,12 +166,12 @@ level `ℓ + s`. -/
       match buildGiantChain P rlk (s + 1) (ℓ + 1)
           (congrArg P.q (Nat.add_right_comm ℓ (s + 1) 1) ▸ g) with
       | .cons h tl =>
-        let t := ckksMulRescale P rlk (ℓ + 1) h h
+        let t := mulRescale P rlk (ℓ + 1) h h
         .cons ((t + t) - ckksScalar P (ℓ + 1) 1) (.cons h tl)
 
 /-- Recursive homomorphic baby-step / giant-step evaluator given a prebuilt `GiantChain` and
 baby-step encryptions of `T_0(x), ..., T_{2 ^ b - 1}(x)`. -/
-@[expose] noncomputable def ckksChebBSGSRec {m : ℕ} (P : LeveledParams m)
+private noncomputable def ckksChebBSGSRec {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (b : ℕ) :
     {s ℓ : ℕ} → GiantChain P ℓ s →
     (Fin (2 ^ b) → Ciphertext (2 ^ m) (P.q (ℓ + s + 1))) →
@@ -212,11 +185,11 @@ baby-step encryptions of `T_0(x), ..., T_{2 ^ b - 1}(x)`. -/
         fun i => c (Fin.cast (by rw [Nat.add_succ, pow_succ']) i)
       let qCt := ckksChebBSGSRec P rlk b tl baby' (chebQuot (2 ^ (b + s)) c')
       let rCt := ckksChebBSGSRec P rlk b tl baby' (chebRem (2 ^ (b + s)) c')
-      ckksMulRescale P rlk ℓ hd qCt + ckksDropLevel P ℓ rCt
+      mulRescale P rlk ℓ hd qCt + ckksDropLevel P ℓ rCt
 
 /-- Leveled homomorphic CKKS evaluation of the real Chebyshev expansion `c : Fin (2 ^ (b + s)) → ℝ`
 via baby-step / giant-step evaluation, consuming `b + s + 1` rescaling levels. -/
-@[expose] noncomputable def ckksChebBSGS {m : ℕ} (P : LeveledParams m)
+noncomputable def ckksChebBSGS {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (b s ℓ : ℕ) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + b + s + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
@@ -225,46 +198,36 @@ via baby-step / giant-step evaluation, consuming `b + s + 1` rescaling levels. -
   let giants := buildGiantChain P rlk s ℓ (ckksDropLevel P (ℓ + s) (tbl (2 ^ b) le_rfl))
   ckksChebBSGSRec P rlk b giants (fun i => tbl i.val i.isLt.le) c
 
-/-- Additive canonical-embedding rescaling rounding noise `(d / 2) * (1 + d * secretBound)`. -/
-@[expose] noncomputable def chebRescaleNoise {m : ℕ} (P : LeveledParams m) : ℝ :=
-  (((2 ^ m : ℕ) : ℝ) / 2) * (1 + ((2 ^ m : ℕ) : ℝ) * (P.secretBound : ℝ))
-
-/-- Canonical-embedding error bound for `ckksMulRescale` from level `ℓ + 1` to level `ℓ`. -/
-@[expose] noncomputable def mulRescaleErr {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
-    (M₁ M₂ E₁ E₂ : ℝ) : ℝ :=
-  let d : ℝ := (2 ^ m : ℕ)
-  ((P.q ℓ : ℝ) / (P.q (ℓ + 1) : ℝ)) *
-    (P.Δ (ℓ + 1) * M₁ * E₂ + P.Δ (ℓ + 1) * M₂ * E₁ + E₁ * E₂ +
-      d * (P.ksLen (ℓ + 1) : ℝ) * d * ((2 ^ P.b - 1 : ℕ) : ℝ) * (P.kskBound : ℝ)) +
-    chebRescaleNoise P
-
-/-- Canonical-embedding error bound for `ckksLinCombRescale` from level `ℓ + 1` to level `ℓ`. -/
+/-- Canonical-embedding error bound for a real-scalar linear combination and rescale from level
+`ℓ + 1` to level `ℓ`. -/
 @[expose] noncomputable def linCombErr {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (c : Fin N → ℝ) (M E : ℝ) : ℝ :=
   ((P.q ℓ : ℝ) / (P.q (ℓ + 1) : ℝ)) *
     (∑ i : Fin N, ((P.Δ (ℓ + 1) * |c i| + 1 / 2) * E + P.Δ (ℓ + 1) * M / 2)) +
-    chebRescaleNoise P
+    rescaleNoise P
 
-/-- Canonical-embedding error bound for `ckksDropLevel` from level `ℓ + 1` to level `ℓ`. -/
+/-- Canonical-embedding error bound for dropping a level from `ℓ + 1` to `ℓ` via rescaling. -/
 @[expose] noncomputable def dropErr {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (M E : ℝ) : ℝ :=
   ((P.q ℓ : ℝ) / (P.q (ℓ + 1) : ℝ)) * ((P.Δ (ℓ + 1) + 1 / 2) * E + P.Δ (ℓ + 1) * M / 2) +
-    chebRescaleNoise P
+    rescaleNoise P
 
-/-- Uniform canonical-embedding error bound for `ckksBabyTable` after `r` doubling rounds. -/
+/-- Uniform canonical-embedding error bound for the baby-step table after `r` doubling rounds. -/
 @[expose] noncomputable def babyTableErr {m : ℕ} (P : LeveledParams m) (E_in : ℝ) : ℕ → ℕ → ℝ
   | 0, _ => max (1 / 2) E_in
   | r + 1, ℓ =>
       let E := babyTableErr P E_in r (ℓ + 1)
       max (1 / 2) (dropErr P ℓ 1 E) + 2 * mulRescaleErr P ℓ 1 1 E E
 
-/-- Canonical-embedding error bound for the head of a length-`j + 1` `GiantChain` at level `ℓ`. -/
+/-- Canonical-embedding error bound for the head of a length-`j + 1` giant-step chain at level
+`ℓ`. -/
 @[expose] noncomputable def giantHeadErr {m : ℕ} (P : LeveledParams m) (E_g0 : ℝ) : ℕ → ℕ → ℝ
   | 0, _ => E_g0
   | j + 1, ℓ =>
       let E := giantHeadErr P E_g0 j (ℓ + 1)
       2 * mulRescaleErr P (ℓ + 1) 1 1 E E + 1 / 2
 
-/-- Recursive canonical-embedding error bound matching `ckksChebBSGSRec` on inputs in `[-1, 1]`. -/
+/-- Recursive canonical-embedding error bound matching `ckksChebBSGS` recursion on inputs in
+`[-1, 1]`. -/
 @[expose] noncomputable def bsgsRecErr {m : ℕ} (P : LeveledParams m) (b : ℕ)
     (E_leaf E_g0 : ℝ) : (s ℓ : ℕ) → (Fin (2 ^ (b + s)) → ℝ) → ℝ
   | 0, ℓ, c => linCombErr P ℓ (fun i : Fin (2 ^ b) => c (Fin.cast (by rw [add_zero]) i)) 1 E_leaf
@@ -304,22 +267,22 @@ private lemma approxAt_cast {m ℓ₁ ℓ₂ : ℕ} {P : LeveledParams m} {s_key
     ApproxAt P s_key ℓ₂ (congrArg P.q hℓ ▸ ct) t E := by
   subst hℓ; exact h
 
-private lemma chebRescaleNoise_nonneg {m : ℕ} (P : LeveledParams m) : 0 ≤ chebRescaleNoise P := by
-  unfold chebRescaleNoise; positivity
+private lemma rescaleNoise_nonneg {m : ℕ} (P : LeveledParams m) : 0 ≤ rescaleNoise P := by
+  unfold rescaleNoise; positivity
 
 private lemma mulRescaleErr_nonneg {m ℓ : ℕ} (P : LeveledParams m) {M₁ M₂ E₁ E₂ : ℝ}
     (hM₁ : 0 ≤ M₁) (hM₂ : 0 ≤ M₂) (hE₁ : 0 ≤ E₁) (hE₂ : 0 ≤ E₂) :
     0 ≤ mulRescaleErr P ℓ M₁ M₂ E₁ E₂ := by
   unfold mulRescaleErr
   have hΔ := (P.Δ_pos (ℓ + 1)).le
-  have hr := chebRescaleNoise_nonneg P
+  have hr := rescaleNoise_nonneg P
   positivity
 
 private lemma dropErr_nonneg {m ℓ : ℕ} (P : LeveledParams m) {M E : ℝ} (hM : 0 ≤ M) (hE : 0 ≤ E) :
     0 ≤ dropErr P ℓ M E := by
   unfold dropErr
   have hΔ := (P.Δ_pos (ℓ + 1)).le
-  have hr := chebRescaleNoise_nonneg P
+  have hr := rescaleNoise_nonneg P
   positivity
 
 private lemma babyTableErr_nonneg {m : ℕ} (P : LeveledParams m) (E_in : ℝ) :
@@ -371,7 +334,7 @@ private lemma approxAt_mulRescale {m ℓ : ℕ} {P : LeveledParams m} {s_key : N
     {ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))} {t₁ t₂ : Fin (2 ^ m / 2) → ℝ} {M₁ M₂ E₁ E₂ : ℝ}
     (h₁ : ApproxAt P s_key (ℓ + 1) ct₁ t₁ E₁) (h₂ : ApproxAt P s_key (ℓ + 1) ct₂ t₂ E₂)
     (hM₁ : ∀ j, |t₁ j| ≤ M₁) (hM₂ : ∀ j, |t₂ j| ≤ M₂) :
-    ApproxAt P s_key ℓ (ckksMulRescale P rlk ℓ ct₁ ct₂) (fun j => t₁ j * t₂ j)
+    ApproxAt P s_key ℓ (mulRescale P rlk ℓ ct₁ ct₂) (fun j => t₁ j * t₂ j)
       (mulRescaleErr P ℓ M₁ M₂ E₁ E₂) := by
   have : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos (ℓ + 1)).ne'⟩
   obtain ⟨v₁, hp₁, he₁⟩ := h₁; obtain ⟨v₂, hp₂, he₂⟩ := h₂
@@ -383,7 +346,7 @@ private lemma approxAt_mulRescale {m ℓ : ℕ} {P : LeveledParams m} {s_key : N
     (fun j => by simpa [Complex.norm_real] using hM₁ j)
     (fun j => by simpa [Complex.norm_real] using hM₂ j) he₁ he₂
   exact ⟨v', hp', fun j => by
-    simpa only [mulRescaleErr, chebRescaleNoise, Complex.ofReal_mul] using he' j⟩
+    simpa only [mulRescaleErr, rescaleNoise, Complex.ofReal_mul] using he' j⟩
 
 private lemma approxAt_linCombRescale {m N ℓ : ℕ} {P : LeveledParams m}
     {s_key : Negacyclic ℤ (2 ^ m)} (hs : ∀ i, |s_key.coeffs i| ≤ P.secretBound)
@@ -447,7 +410,7 @@ private lemma approxAt_linCombRescale {m N ℓ : ℕ} {P : LeveledParams m}
     ring]
   refine (norm_add_le _ _).trans ?_
   rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hr_nn]
-  unfold linCombErr chebRescaleNoise
+  unfold linCombErr rescaleNoise
   nlinarith [mul_le_mul_of_nonneg_left hinner hr_nn, hrs_emb j]
 
 private lemma approxAt_dropLevel {m ℓ : ℕ} {P : LeveledParams m} {s_key : Negacyclic ℤ (2 ^ m)}
@@ -697,12 +660,11 @@ theorem decrypt_ckksChebBSGS_error_le {m b s ℓ : ℕ} (P : LeveledParams m)
 
 /-! ### Bridge to Homomorphic-Sine Modular Reduction -/
 
-/-- End-to-end homomorphic modular reduction error bound when the initial cosine approximation in
-`CKKS.bootstrap_modReduce_error_le` is produced by decrypting slot `j` of `ckksChebBSGS` on real
-slot inputs `u` with `|u i| ≤ 1` (for `0 < q_boot`, pointwise polynomial approximation error at
-most `ε_approx` at `u j`, the no-wrap-around budget `hnowrap`, and the double-angle budget `hδ`). A
-uniform approximation bound on `[-1, 1]` for a scaled input `u j = x_c2s / B` instantiates
-`happrox` directly. -/
+/-- Combined modular-reduction error bound discharging `y₀` in `CKKS.bootstrap_modReduce_error_le`
+from `ckksChebBSGS` on real slot inputs `u` with `|u i| ≤ 1` (for `0 < q_boot`, pointwise
+polynomial approximation error at most `ε_approx` at `u j`, the no-wrap-around budget `hnowrap`,
+and the double-angle budget `hδ`). A uniform approximation bound on `[-1, 1]` for a scaled input
+`u j = x_c2s / B` instantiates `happrox` directly. -/
 theorem bootstrap_modReduce_of_chebyshev {m b s ℓ : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m))
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
@@ -767,57 +729,110 @@ private example :
 private example : (1 : ℝ) < (T ℝ 2).eval 2 := by
   rw [T_two]; norm_num
 
--- Non-vacuity with an active giant step (`s = 1`, `m = 1`, `b = 1`, `ℓ = 0`, `N = 4`): verifies
--- `ValidKeys.toValidRelinKeys`, `ckksChebBSGSErr < 100`, `hnowrap`, `hδ` at `r = 1`, and
--- `decrypt_ckksChebBSGS_error_le`.
+private noncomputable def witnessParams : LeveledParams 2 where
+  q k := 2 ^ (40 + 30 * k)
+  q_pos _ := by positivity
+  Δ _ := (2 : ℝ) ^ 30
+  Δ_pos _ := by positivity
+  scale_step k := by
+    have hpow : (2 : ℝ) ^ (40 + 30 * (k + 1)) = (2 : ℝ) ^ (40 + 30 * k) * (2 : ℝ) ^ 30 := by
+      rw [← pow_add]
+      congr 1
+    push_cast
+    rw [hpow, div_mul_eq_div_div, div_self (by positivity), one_div]
+    ring
+  b := 10
+  ksLen k := 4 + 3 * k
+  q_le_gadget k := Nat.pow_le_pow_right (by decide) (by omega)
+  kskBound := 1
+  secretBound := 1
+  freshBound := 4
+
+-- Joint-satisfiability instantiation (not an independent numeric evaluation) with `m = 2` (2
+-- slots), `b = 1`, `s = 2` (exercising the giant-step squaring branch of `buildGiantChain` and
+-- `giantHeadErr`), `ℓ = 0`, `N = 8`, nonzero ternary secret (`secretBound = 1`), nonzero KSK and
+-- fresh noise (`kskBound = 1`, `E_in = 6`), distinct nonzero real slots `u = (1 / 2, -1 / 2)`,
+-- degree-7 `c`, `decrypt_ckksChebBSGS_error_le`, and `bootstrap_modReduce_of_chebyshev` (`< 1`).
 private example :
-    let P : LeveledParams 1 :=
-      { q := fun k => 2 ^ (30 + 20 * k)
-        q_pos := fun _ => by positivity
-        Δ := fun _ => (2 : ℝ) ^ 20
-        Δ_pos := fun _ => by positivity
-        scale_step := fun k => by
-          push_cast
-          have hpow : (2 : ℝ) ^ (30 + 20 * (k + 1)) = (2 : ℝ) ^ (30 + 20 * k) * (2 : ℝ) ^ 20 := by
-            rw [← pow_add]; congr 1
-          rw [hpow, div_mul_eq_div_div, div_self (by positivity), one_div]
-          ring
-        b := 10
-        ksLen := fun k => 3 + 2 * k
-        q_le_gadget := fun k => Nat.pow_le_pow_right (by decide) (by omega)
-        kskBound := 0
-        secretBound := 0
-        freshBound := 0 }
-    let rlk : (k : ℕ) → KeySwitchKey (2 ^ 1) (P.q k) (P.ksLen k) := fun _ => ⟨fun _ => ⟨0, 0⟩⟩
-    let c : Fin (2 ^ (1 + 1)) → ℝ := fun _ => 1 / 4
-    let E := ckksChebBSGSErr P 1 1 0 0 c
-    P.ValidRelinKeys 0 rlk ∧ E < 100 ∧
-      P.Δ 0 * (∑ i : Fin (2 ^ (1 + 1)), |c i|) + E < (P.q 0 : ℝ) / 2 ∧
-      ((1 : ℕ) ≠ 0 → 5 ^ (1 - 1) * ((1 / 4 : ℝ) + E / P.Δ 0) ≤ 1 / 2) ∧
-      ∀ j : Fin (2 ^ 1 / 2), ‖decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly 0)
-          (ckksChebBSGS P rlk 1 1 0 c 0) j - ((chebSum c (0 : ℝ) : ℝ) : ℂ)‖ ≤ E / P.Δ 0 := by
-  intro P rlk c E
-  have hkeys : P.ValidKeys 0 rlk rlk :=
-    ⟨fun _ => by simp,
-     fun k => ⟨fun _ => 0, fun _ => by simp [P, rlk, Ciphertext.phase], fun _ _ => by simp⟩,
-     fun k => ⟨fun _ => 0, fun _ => by simp [P, rlk, Ciphertext.phase], fun _ _ => by simp⟩⟩
-  have hrlk : P.ValidRelinKeys 0 rlk := hkeys.toValidRelinKeys
-  have herr : E < 100 := by
+    let P := witnessParams
+    let s_key : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![1, 0, -1, 1]
+    let e_err : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![1, 0, -1, 0]
+    let a_k (k : ℕ) : Negacyclic (ZMod (P.q k)) (2 ^ 2) := Negacyclic.ofCoeffs ![3, 5, 7, 11]
+    let rlk : (k : ℕ) → KeySwitchKey (2 ^ 2) (P.q k) (P.ksLen k) := fun k =>
+      ⟨fun j => let s' := castPoly (q := P.q k) s_key
+        ⟨a_k k, a_k k * s' + (2 ^ (j.val * P.b) : ZMod (P.q k)) • s' ^ 2 + castPoly e_err⟩⟩
+    let u : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then (1 / 2 : ℝ) else -(1 / 2 : ℝ)
+    let ct_x := encrypt (castPoly (q := P.q 4) s_key) (a_k 4)
+      (encode (m := 2) (by decide) (P.Δ 4) (fun j => (u j : ℂ))) e_err
+    let c : Fin (2 ^ (1 + 2)) → ℝ := fun i =>
+      if i.val = 0 ∨ i.val = 7 then (1 / 200 : ℝ) else 0
+    let E := ckksChebBSGSErr P 1 2 0 6 c
+    let y₀ := (decrypt (pow_ne_zero 2 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) s_key)
+      (ckksChebBSGS P rlk 1 2 0 c ct_x) ⟨0, by decide⟩).re
+    let out_eval : ℂ := ((4 / (2 * Real.pi)) * doubleAngleStep^[1] y₀ : ℝ)
+    P.ValidRelinKeys s_key rlk ∧ E < 2 ^ 15 ∧
+      (∀ j : Fin (2 ^ 2 / 2), ‖decrypt (pow_ne_zero 2 two_ne_zero) (P.Δ 0)
+          (castPoly (q := P.q 0) s_key) (ckksChebBSGS P rlk 1 2 0 c ct_x) j -
+        ((chebSum c (u j) : ℝ) : ℂ)‖ ≤ E / P.Δ 0) ∧
+      ‖out_eval - ((-1 : ℝ) : ℂ)‖ < 1 := by
+  intro P s_key e_err a_k rlk u ct_x c E y₀ out_eval
+  have hs : ∀ i : Fin (2 ^ 2), |s_key.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
+  have he : ∀ i : Fin (2 ^ 2), |e_err.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
+  let rotk : (k : ℕ) → KeySwitchKey (2 ^ 2) (P.q k) (P.ksLen k) := fun k =>
+    ⟨fun j => let s' := castPoly (q := P.q k) s_key
+      ⟨a_k k, a_k k * s' + (2 ^ (j.val * P.b) : ZMod (P.q k)) •
+        galoisAutomorph 5 odd_five s' + castPoly e_err⟩⟩
+  have hkeys : P.ValidKeys s_key rlk rotk :=
+    ⟨⟨hs, fun _ => ⟨fun _ => e_err, fun _ => by simp only [rlk, Ciphertext.phase]; ring,
+        fun _ => he⟩⟩,
+      fun _ => ⟨fun _ => e_err, fun _ => by simp only [rotk, Ciphertext.phase]; ring,
+        fun _ => he⟩⟩
+  have hE_in : ∀ j : Fin (2 ^ 2 / 2),
+      ‖embedInt (pow_ne_zero 2 two_ne_zero)
+          (encode (m := 2) (by decide) (P.Δ 4) (fun i => (u i : ℂ)) + e_err) j -
+        (P.Δ 4 : ℂ) * (u j : ℂ)‖ ≤ 6 := fun j => by
+    rw [map_add, Pi.add_apply, add_sub_right_comm]
+    have h1 := norm_embedInt_encode_sub_le (m := 2) (by decide) (P.Δ_pos 4) (fun i => (u i : ℂ)) j
+    have h2 := norm_embedInt_le (pow_ne_zero 2 two_ne_zero) e_err (B := 1)
+      (fun i => by exact_mod_cast he i) j
+    exact (norm_add_le _ _).trans ((add_le_add h1 h2).trans (by norm_num))
+  have herr : E < 2 ^ 15 := by
     simp only [E, ckksChebBSGSErr, bsgsRecErr, linCombErr, babyTableErr, giantHeadErr, dropErr,
-      mulRescaleErr, chebRescaleNoise, chebQuot, chebRem, P, c, Nat.cast_pow, Nat.cast_ofNat,
-      Nat.cast_zero, Finset.sum_fin_eq_sum_range, add_zero, pow_one, Finset.sum_range_succ,
+      mulRescaleErr, rescaleNoise, chebQuot, chebRem, P, witnessParams, c,
+      Finset.sum_fin_eq_sum_range, Nat.reduceAdd, Nat.reduceMul, Nat.reducePow,
+      Finset.sum_range_succ, Finset.sum_range_zero, Nat.cast_ofNat]
+    norm_num
+  have hc : ∑ i : Fin (2 ^ (1 + 2)), |c i| = 1 / 100 := by
+    simp only [c, Finset.sum_fin_eq_sum_range, Nat.reduceAdd, Nat.reducePow, Finset.sum_range_succ,
       Finset.sum_range_zero]
     norm_num
-  have hnowrap : P.Δ 0 * (∑ i : Fin (2 ^ (1 + 1)), |c i|) + E < (P.q 0 : ℝ) / 2 := by
-    have hc : ∑ i : Fin (2 ^ (1 + 1)), |c i| = 1 := by simp [c]
+  have hnowrap : P.Δ 0 * (∑ i : Fin (2 ^ (1 + 2)), |c i|) + E < (P.q 0 : ℝ) / 2 := by
     rw [hc]
-    simp only [P, Nat.cast_pow, Nat.cast_ofNat]
+    simp only [P, witnessParams, Nat.cast_pow, Nat.cast_ofNat]
     linarith
-  have hδ : (1 : ℕ) ≠ 0 → 5 ^ (1 - 1) * ((1 / 4 : ℝ) + E / P.Δ 0) ≤ 1 / 2 := by
-    intro _
-    simp only [P]
+  have hu : ∀ j : Fin (2 ^ 2 / 2), |u j| ≤ 1 := fun j => by
+    simp only [u]
+    split_ifs <;> norm_num
+  have happrox : |chebSum c (u ⟨0, by decide⟩) -
+      Real.cos ((2 * Real.pi * 3 / 4 - Real.pi / 2) / 2 ^ 1)| ≤ 1 / 100 := by
+    rw [show (2 * Real.pi * 3 / 4 - Real.pi / 2) / 2 ^ 1 = Real.pi / 2 by ring,
+      Real.cos_pi_div_two, sub_zero, ← hc]
+    exact abs_chebSum_le c (hu ⟨0, by decide⟩)
+  have hδ : (1 : ℕ) ≠ 0 → 5 ^ (1 - 1) * ((1 / 100 : ℝ) + E / P.Δ 0) ≤ 1 / 2 := fun _ => by
+    simp only [P, witnessParams]
     linarith
-  exact ⟨hrlk, herr, hnowrap, hδ, decrypt_ckksChebBSGS_error_le P 0 rlk hrlk c 0 0 0
-    (E_in := (0 : ℝ)) (by simp [Ciphertext.phase]) (fun _ => by simp) (fun _ => by simp) hnowrap⟩
+  have hboot := bootstrap_modReduce_of_chebyshev P s_key rlk hkeys.toValidRelinKeys c ct_x _ u
+    (phase_encrypt _ _ _ _) hu hE_in hnowrap ⟨0, by decide⟩ (q_boot := 4) (msg := -1) (ε := 1)
+    (x := 3) (x_c2s := 3) (ε_c2s := 0) (ε_approx := 1 / 100) (ε_eval := 0) (k := 1) (r := 1)
+    (out_eval := out_eval) (by norm_num) (by norm_num) (by norm_num) (by norm_num) happrox hδ
+    (by simp [out_eval, y₀])
+  refine ⟨hkeys.toValidRelinKeys, herr, decrypt_ckksChebBSGS_error_le P s_key rlk
+    hkeys.toValidRelinKeys c ct_x _ u (phase_encrypt _ _ _ _) hu hE_in hnowrap, hboot.trans_lt ?_⟩
+  have hfrac : (4 : ℝ) / (2 * Real.pi) < 2 / 3 :=
+    (div_lt_iff₀ (by linarith [Real.pi_gt_three])).mpr (by linarith [Real.pi_gt_three])
+  have hdiv : ckksChebBSGSErr P 1 2 0 6 c / P.Δ 0 < 1 / 100 := by
+    have : E / witnessParams.Δ 0 < 1 / 100 := by simp only [witnessParams]; linarith
+    exact this
+  nlinarith [Real.pi_gt_three, Real.pi_lt_four, show 0 < (4 : ℝ) / (2 * Real.pi) by positivity]
 
 end Cslib.Crypto.RLWE.CKKS

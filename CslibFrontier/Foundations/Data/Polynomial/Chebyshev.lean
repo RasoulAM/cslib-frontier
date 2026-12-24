@@ -39,6 +39,8 @@ Properties of the Chebyshev polynomials `T_n` of the first kind (`Polynomial.Che
 
 * `Cslib.ForMathlib.Polynomial.Chebyshev.one_add_sq_mul_le_eval_T`:
   `T_n(1 + μ) ≥ 1 + n² μ` for `μ ≥ 0`.
+* `Cslib.ForMathlib.Polynomial.Chebyshev.eval_T_mul_T`: product-to-sum identity
+  `2 * T_m(x) * T_k(x) = T_{m + k}(x) + T_{m - k}(x)` over any commutative ring.
 * `Cslib.ForMathlib.Polynomial.Chebyshev.chebSum_split`: exact splitting identity
   `chebSum c x = (Polynomial.Chebyshev.T R M).eval x * chebSum (chebQuot M c) x +
   chebSum (chebRem M c) x`.
@@ -70,6 +72,12 @@ theorem one_add_sq_mul_le_eval_T (n : ℕ) {μ : ℝ} (hμ : 0 ≤ μ) :
     have ha : μ ≤ μ * a (k + 1) := by nlinarith
     rw [hrec]
     cast_nlinarith
+
+/-- Product-to-sum identity for evaluated Chebyshev polynomials of the first kind:
+`2 * T_m(x) * T_k(x) = T_{m + k}(x) + T_{m - k}(x)`. -/
+theorem eval_T_mul_T {R : Type*} [CommRing R] (m k : ℤ) (x : R) :
+    2 * (T R m).eval x * (T R k).eval x = (T R (m + k)).eval x + (T R (m - k)).eval x := by
+  simpa only [eval_mul, eval_add, eval_ofNat] using congrArg (eval x) (T_mul_T (R := R) m k)
 
 /-- Quotient Chebyshev coefficient vector of length `M` for splitting `c : Fin (2 * M) → R` at
 `T_M`. -/
@@ -121,12 +129,11 @@ theorem chebSum_split {R : Type*} [CommRing R] {M : ℕ} (c : Fin (2 * M) → R)
       · refine Finset.sum_congr rfl fun j _ => ?_
         have h : 2 * (T R ((m + 1 : ℕ) : ℤ)).eval x * (T R ((j.val + 1 : ℕ) : ℤ)).eval x =
             (T R ((m + 1 + (j.val + 1) : ℕ) : ℤ)).eval x + (T R ((m - j.val : ℕ) : ℤ)).eval x := by
-          have hmul := congrArg (eval x) (T_mul_T (R := R) (m + 1 : ℕ) (j.val + 1 : ℕ))
           have hadd : ((m + 1 : ℕ) : ℤ) + ((j.val + 1 : ℕ) : ℤ) =
               ((m + 1 + (j.val + 1) : ℕ) : ℤ) := by omega
           have hsub : ((m + 1 : ℕ) : ℤ) - ((j.val + 1 : ℕ) : ℤ) = ((m - j.val : ℕ) : ℤ) := by
             have := j.isLt; omega
-          simpa only [eval_mul, eval_add, eval_ofNat, hadd, hsub] using hmul
+          simpa only [hadd, hsub] using eval_T_mul_T (R := R) (m + 1 : ℕ) (j.val + 1 : ℕ) x
         calc _ = c ⟨m + 1 + (j.val + 1), by omega⟩ *
               (2 * (T R ((m + 1 : ℕ) : ℤ)).eval x * (T R ((j.val + 1 : ℕ) : ℤ)).eval x) := by ring
           _ = _ := by rw [h, mul_add]
