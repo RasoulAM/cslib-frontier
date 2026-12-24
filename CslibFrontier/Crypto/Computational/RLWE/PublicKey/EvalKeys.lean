@@ -28,9 +28,9 @@ import CslibFrontier.Tactic.UniformRelabel
 # Word-Level BFV/BGV Public-Key Decryption, Failure Games, and Evaluation-Key IND-CPA
 
 Extends `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` with full word-level BFV and BGV
-decryption, decryption-failure probability bounds, and uniform strict PPT `Encryption.INDCPAOf`
-security in the presence of public evaluation keys (background: [LyubashevskyPeikertRegev2010],
-[FanVercauteren2012], [BrakerskiGentryVaikuntanathan2014]):
+decryption, decryption-failure probability bounds, and uniform strict PPT conditional
+`Encryption.INDCPAOf` security with public evaluation keys (background:
+[LyubashevskyPeikertRegev2010], [FanVercauteren2012], [BrakerskiGentryVaikuntanathan2014]):
 
 1. **Word-level BFV and BGV decryption** (`bfvDecryptWord`, `bgvDecryptWord`, `bfvDecryptWord_eq`,
    `bgvDecryptWord_eq`, `computableInPolyTime_bfvDecryptWord`,
@@ -53,9 +53,10 @@ security in the presence of public evaluation keys (background: [LyubashevskyPei
    `isPPTOn_bfvKeyGenWithRelin`, `bfv_indCPAOf_withRelin_of_circularSecure`,
    `bgvKeyGenWithEvalKeys`, `isPPTOn_bgvKeyGenWithEvalKeys`,
    `bgv_indCPAOf_withEvalKeys_of_circularSecure`): samples relinearization keys (`s^2 → s`) and,
-   for BGV, Galois substitution keys (`τ_k(s) → s`, reusing `galoisAutomorphResidues`) alongside
-   the public key, proving `Encryption.INDCPAOf` directly from `RLWE.BFV.CircularSecure` /
-   `RLWE.BGV.CircularSecure` and rank-1 two-sample `DecisionModuleLWEWith`.
+   for BGV, substitution keys (`τ_k(s) → s`, reusing `galoisAutomorphResidues`; Galois when
+   `Nat.Coprime k d`) alongside the public key, proving conditional `Encryption.INDCPAOf` directly
+   from `RLWE.BFV.CircularSecure` / `RLWE.BGV.CircularSecure` and rank-1 two-sample
+   `DecisionModuleLWEWith`.
 
 ## Scope
 
@@ -66,9 +67,9 @@ without word-level decryption or evaluation keys),
 secret-key `evalKey_fixedMessage_of_circularSecure`). BFV and BGV circular security
 (`Cslib.Crypto.RLWE.BFV.CircularSecure`, `Cslib.Crypto.RLWE.BGV.CircularSecure`) are kept strictly
 separate from rank-1 two-sample `DecisionModuleLWEWith`; no new hardness assumption is introduced.
-Key-generation errors for `rlk` and `autk` share the marginal law `F.pkErrorLaw` of the public key,
-matching the existing `CircularSecure` definitions. CKKS approximate decryption, multi-level key
-chains, and `IND-CPA^D` security are outside scope.
+Key-generation errors for `rlk` and `autk` share the raw marginal law `F.pkErrorLaw` of the public
+key (scaled by `η = F.η κ` in BGV), matching the existing `CircularSecure` definitions. CKKS
+approximate decryption, multi-level key chains, and `IND-CPA^D` security are outside scope.
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
@@ -78,10 +79,12 @@ No `CslibFrontierResults/` entry is claimed.
   word-level BFV and BGV decryption algorithms.
 * `Cslib.Crypto.RLWE.PublicKey.exceedsBoundRes`, `Cslib.Crypto.RLWE.PublicKey.pkDecryptErrorGame`:
   centered-magnitude tail-event predicate and public-key decryption-failure game.
-* `Cslib.Crypto.RLWE.PublicKey.encryptWithEvalKey`: encryption under a framed `(evk, pk)` word.
-* `Cslib.Crypto.RLWE.PublicKey.bfvKeyGenWithRelin`,
-  `Cslib.Crypto.RLWE.PublicKey.bgvKeyGenWithEvalKeys`: word-level BFV key generation with `rlk`
-  and BGV key generation with `(rlk, autk)`.
+* `Cslib.Crypto.RLWE.PublicKey.encryptWithEvalKey` (interface lemma `encryptWithEvalKey_encProd`):
+  encryption under a framed `(evk, pk)` word.
+* `Cslib.Crypto.RLWE.PublicKey.bfvKeyGenWithRelin` (interface lemmas `eval_bfvKeyGenWithRelin`,
+  `bfvKeyGenWithRelin_map_pk_sk`), `Cslib.Crypto.RLWE.PublicKey.bgvKeyGenWithEvalKeys` (interface
+  lemmas `eval_bgvKeyGenWithEvalKeys`, `bgvKeyGenWithEvalKeys_map_pk_sk`): word-level BFV key
+  generation with `rlk` and BGV key generation with `(rlk, autk)`.
 
 ## Main results
 
@@ -410,6 +413,12 @@ noncomputable def encryptWithEvalKey (F : Family) (κ : ℕ) (epk msg : List Boo
     ProbComp (List Bool) :=
   F.encrypt κ ((Decoder.pair Decoder.bits Decoder.bits).decode epk).2 msg
 
+/-- Encrypting under a framed extended public key `encProd encBits encBits (evk, pk)` runs
+`F.encrypt κ pk msg` directly. -/
+theorem encryptWithEvalKey_encProd (F : Family) (κ : ℕ) (evk pk msg : List Bool) :
+    encryptWithEvalKey F κ (encProd encBits encBits (evk, pk)) msg = F.encrypt κ pk msg := by
+  simp only [encryptWithEvalKey, Decoder.decode_enc]
+
 /-- `encryptWithEvalKey` is uniform strict PPT whenever `F.encrypt` is. -/
 theorem isPPTOn_encryptWithEvalKey {F : Family} (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
@@ -569,6 +578,25 @@ private theorem closeTo_sampleUniformKSK (κ d q ℓ : ℕ) [NeZero q] :
     · refine congrArg List.ofFn (funext fun i => congrArg ZMod.val (congrArg _ (Fin.ext ?_)))
       simp only [show (2 * j + 1) * d + i.val = i.val + d * (1 + 2 * j) by ring]
       simp
+
+private theorem formatKSK_eq_encodeKSK_list {d q : ℕ} [NeZero q] (η b ℓ : ℕ)
+    (s payload rawA : List ℕ) (eList : List (List ℕ)) :
+    formatKSK d q η b ℓ s payload rawA eList =
+      encodeKSK (d := d) (q := q) (ℓ := ℓ) ⟨fun j =>
+        let a := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+        ⟨a, a * decodePolyResidues d q s + (2 ^ (j.val * b) : ZMod q) •
+          decodePolyResidues d q payload +
+          (η : ZMod q) • decodePolyResidues d q (eList.getD j.val [])⟩⟩ := by
+  unfold formatKSK encodeKSK
+  congr 1
+  refine List.ext_getElem (by simp) fun j hj _ => ?_
+  simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, padResidues_eq_polyResidues,
+    mulAddRes_eq, scaleResidues_polyResidues, powMod_of_ne_zero (NeZero.ne q), ZMod.natCast_mod,
+    addResidues_polyResidues, ← ctWord_eq]
+  refine congrArg (ctWord d q _) (congrArg polyResidues (funext fun i => ?_))
+  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, coeffs_add, coeffs_smul, Nat.cast_pow,
+    Nat.cast_ofNat]
+  ring
 
 private theorem formatKSK_eq_encodeKSK {d q : ℕ} [NeZero q] (η b ℓ : ℕ) (s payload : List ℕ)
     (v : Fin (ℓ * d) → ZMod q) (eList : List (List ℕ)) :
@@ -745,6 +773,49 @@ private theorem closeTo_samplePKWord (κ d q η : ℕ) [NeZero q] (sampleE : Pro
         ext i
         simp [decodePolyResidues]]
 
+/-- Joint `(epk, sk)` semantics of `bfvKeyGenWithRelin`: samples `s`, an unscaled relinearization
+key `rlk` for `s * s` under `s` (encoded via `encodeKSK`), and a fresh `η = 1` public key
+`encodeCiphertext (keyGenDet 1 sP aP eP)`, returning the framed pair `(rlk, pk)` together with
+`encList encNat s`. -/
+theorem eval_bfvKeyGenWithRelin (F : Family) (b ℓ : ℕ → ℕ) (κ : ℕ) :
+    let d := F.d κ
+    let q := F.q κ
+    ProbComp.eval (bfvKeyGenWithRelin F b ℓ κ) = do
+      let s ← ProbComp.eval (F.sampleS κ)
+      let sP := decodePolyResidues d q s
+      let rawA ← ProbComp.eval (OracleComp.replicate (ℓ κ * d)
+        (ProbComp.sampleModNat (κ + ℓ κ * d + q.size) q))
+      let eRlk ← ProbComp.eval (OracleComp.replicate (ℓ κ) (F.sampleEPk κ))
+      let rlk := encodeKSK (d := d) (q := q) (ℓ := ℓ κ) ⟨fun j =>
+        let aj := decodePolyResidues d q ((rawA.drop (j.val * d)).take d)
+        let ej := decodePolyResidues d q (eRlk.getD j.val [])
+        ⟨aj, aj * sP + (2 ^ (j.val * b κ) : ZMod q) • (sP * sP) + ej⟩⟩
+      let aL ← ProbComp.eval (OracleComp.replicate d
+        (ProbComp.sampleModNat (κ + d + q.size) q))
+      let e ← ProbComp.eval (F.sampleEPk κ)
+      let pk := encodeCiphertext (keyGenDet 1 sP (decodePolyResidues d q aL)
+        (decodePolyResidues d q e))
+      return (encProd encBits encBits (rlk, pk), encList encNat s) := by
+  unfold bfvKeyGenWithRelin sampleKSK
+  simp only [pmf_norm]
+  refine congrArg _ (funext fun s => congrArg _ (funext fun rawA =>
+    congrArg _ (funext fun eRlk => congrArg _ (funext fun aL => congrArg _ (funext fun e => ?_)))))
+  rw [formatKSK_eq_encodeKSK_list, negacyclicMulResidues_sq]
+  simp only [Nat.cast_one, one_smul, padResidues_eq_polyResidues, mulAddRes_eq, ← ctWord_eq,
+    keyGenDet, sq]
+
+/-- Extracting `(pk, sk)` from `bfvKeyGenWithRelin` yields the exact joint law of `F.keyGen κ`
+whenever `F.η κ = 1`. -/
+theorem bfvKeyGenWithRelin_map_pk_sk (F : Family) (b ℓ : ℕ → ℕ) (κ : ℕ) (hη1 : F.η κ = 1) :
+    (ProbComp.eval (bfvKeyGenWithRelin F b ℓ κ)).map
+      (fun p => (((Decoder.pair Decoder.bits Decoder.bits).decode p.1).2, p.2)) =
+      ProbComp.eval (F.keyGen κ) := by
+  unfold bfvKeyGenWithRelin
+  rw [F.eval_keyGen κ, hη1]
+  simp only [pmf_norm, PMF.map, Decoder.decode_enc, PMF.bind_const, padResidues_eq_polyResidues,
+    mulAddRes_eq, ← ctWord_eq, keyGenDet]
+  pmf_swap
+
 /-- `bfvKeyGenWithRelin` is uniform strict PPT for unary `d, ℓ`, binary `q, b`, and PPT
 `sampleS`, `sampleEPk`. -/
 theorem isPPTOn_bfvKeyGenWithRelin {F : Family} {b ℓ : ℕ → ℕ}
@@ -765,8 +836,8 @@ theorem isPPTOn_bfvKeyGenWithRelin {F : Family} {b ℓ : ℕ → ℕ}
     isPPTOn_sampleModNat (by realize_ppt) hq
   realize_ppt [bfvKeyGenWithRelin, ctWord, mulAddRes]
 
-/-- BFV `IND-CPA` step with a public relinearization key (`F.η κ = 1`): follows from
-`RLWE.BFV.CircularSecure` and rank-1 two-sample `DecisionModuleLWEWith`. -/
+/-- Conditional step deriving BFV `IND-CPA` with a public relinearization key (`F.η κ = 1`):
+follows from `RLWE.BFV.CircularSecure` and rank-1 two-sample `DecisionModuleLWEWith`. -/
 theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → ℕ}
     (hη1 : ∀ κ, F.η κ = 1)
     (hd : ComputableInPolyTime F.d encUnary encUnary)
@@ -850,6 +921,66 @@ noncomputable def bgvKeyGenWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ) (κ
   let a := padResidues (F.d κ) (F.q κ) aL
   return (encProd (encProd encBits encBits) encBits ((rlk, autk),
     ctWord (F.d κ) (F.q κ) a (mulAddRes (F.d κ) (F.q κ) (F.η κ) a s e)), encList encNat s)
+
+/-- Joint `(epk, sk)` semantics of `bgvKeyGenWithEvalKeys`: samples `s`, an `η`-scaled
+relinearization key `rlk` for `s * s`, an `η`-scaled substitution key `autk` for
+`galoisAutomorph (k κ) hk_odd s`, and a fresh public key `encodeCiphertext (keyGenDet η sP aP eP)`,
+returning the framed pair `((rlk, autk), pk)` together with `encList encNat s`. -/
+theorem eval_bgvKeyGenWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ) (κ : ℕ) (hk_odd : Odd (k κ)) :
+    let d := F.d κ
+    let q := F.q κ
+    let η := F.η κ
+    ProbComp.eval (bgvKeyGenWithEvalKeys F b ℓ k κ) = do
+      let s ← ProbComp.eval (F.sampleS κ)
+      let sP := decodePolyResidues d q s
+      let rawA1 ← ProbComp.eval (OracleComp.replicate (ℓ κ * d)
+        (ProbComp.sampleModNat (κ + ℓ κ * d + q.size) q))
+      let eRlk ← ProbComp.eval (OracleComp.replicate (ℓ κ) (F.sampleEPk κ))
+      let rlk := encodeKSK (d := d) (q := q) (ℓ := ℓ κ) ⟨fun j =>
+        let aj := decodePolyResidues d q ((rawA1.drop (j.val * d)).take d)
+        let ej := decodePolyResidues d q (eRlk.getD j.val [])
+        ⟨aj, aj * sP + (2 ^ (j.val * b κ) : ZMod q) • (sP * sP) + (η : ZMod q) • ej⟩⟩
+      let rawA2 ← ProbComp.eval (OracleComp.replicate (ℓ κ * d)
+        (ProbComp.sampleModNat (κ + ℓ κ * d + q.size) q))
+      let eAut ← ProbComp.eval (OracleComp.replicate (ℓ κ) (F.sampleEPk κ))
+      let autk := encodeKSK (d := d) (q := q) (ℓ := ℓ κ) ⟨fun j =>
+        let aj := decodePolyResidues d q ((rawA2.drop (j.val * d)).take d)
+        let ej := decodePolyResidues d q (eAut.getD j.val [])
+        ⟨aj, aj * sP + (2 ^ (j.val * b κ) : ZMod q) • galoisAutomorph (k κ) hk_odd sP +
+          (η : ZMod q) • ej⟩⟩
+      let aL ← ProbComp.eval (OracleComp.replicate d
+        (ProbComp.sampleModNat (κ + d + q.size) q))
+      let e ← ProbComp.eval (F.sampleEPk κ)
+      let pk := encodeCiphertext (keyGenDet η sP (decodePolyResidues d q aL)
+        (decodePolyResidues d q e))
+      return (encProd (encProd encBits encBits) encBits ((rlk, autk), pk), encList encNat s) := by
+  unfold bgvKeyGenWithEvalKeys sampleKSK
+  simp only [pmf_norm]
+  refine congrArg _ (funext fun s => congrArg _ (funext fun rawA1 =>
+    congrArg _ (funext fun eRlk => congrArg _ (funext fun rawA2 =>
+      congrArg _ (funext fun eAut => congrArg _ (funext fun aL =>
+        congrArg _ (funext fun e => ?_)))))))
+  rw [formatKSK_eq_encodeKSK_list, formatKSK_eq_encodeKSK_list, negacyclicMulResidues_sq]
+  simp only [padResidues_eq_polyResidues, galoisAutomorphResidues_polyResidues (k κ) hk_odd,
+    decodePolyResidues_polyResidues, mulAddRes_eq, ← ctWord_eq, keyGenDet, sq]
+
+/-- Extracting `(pk, sk)` from `bgvKeyGenWithEvalKeys` yields the exact joint law of
+`F.keyGen κ`. -/
+theorem bgvKeyGenWithEvalKeys_map_pk_sk (F : Family) (b ℓ k : ℕ → ℕ) (κ : ℕ) :
+    (ProbComp.eval (bgvKeyGenWithEvalKeys F b ℓ k κ)).map
+      (fun p => (((Decoder.pair Decoder.bits Decoder.bits).decode p.1).2, p.2)) =
+      ProbComp.eval (F.keyGen κ) := by
+  have hdec (u v w : List Bool) :
+      ((Decoder.pair Decoder.bits Decoder.bits).decode
+        (encProd (encProd encBits encBits) encBits ((u, v), w))).2 = w := by
+    change ((Decoder.pair Decoder.bits Decoder.bits).decode
+      (encProd encBits encBits (encProd encBits encBits (u, v), w))).2 = w
+    simp only [Decoder.decode_enc]
+  unfold bgvKeyGenWithEvalKeys
+  rw [F.eval_keyGen κ]
+  simp only [pmf_norm, PMF.map, hdec, PMF.bind_const, padResidues_eq_polyResidues, mulAddRes_eq,
+    ← ctWord_eq, keyGenDet]
+  pmf_swap
 
 /-- `bgvKeyGenWithEvalKeys` is uniform strict PPT for unary `d, ℓ, k`, binary `q, η, b`, and PPT
 `sampleS`, `sampleEPk`. -/
@@ -939,8 +1070,8 @@ private theorem statInd_bgvReal (F : Family) (b ℓ k : ℕ → ℕ) (hk_odd : �
         ext; simp [centerLiftPoly], map_zero, add_zero]
     rfl
 
-/-- BGV `IND-CPA` step with public relinearization and substitution keys: follows from
-`RLWE.BGV.CircularSecure` (post-processed via `BGV.evalKeyScaleShiftWord` at `m = 0`),
+/-- Conditional step deriving BGV `IND-CPA` with public relinearization and substitution keys:
+follows from `RLWE.BGV.CircularSecure` (post-processed via `BGV.evalKeyScaleShiftWord` at `m = 0`),
 `Nat.Coprime (F.η κ) (F.q κ)`, and rank-1 two-sample `DecisionModuleLWEWith`. -/
 theorem bgv_indCPAOf_withEvalKeys_of_circularSecure {F : Family} {b ℓ k : ℕ → ℕ}
     (hk_odd : ∀ κ, Odd (k κ))
@@ -1131,9 +1262,10 @@ private noncomputable def witParamFamily (ηVal : ℕ) : Family where
   sampleE1 κ := OracleComp.replicate (κ + 1) (ProbComp.sampleModNat 1 2)
 
 -- Witness 3 (closed instantiation of all PPT entrypoints): concrete `PublicKey.Family` instances at
--- `d κ = κ + 1`, `q κ = 6 * κ + 5`, `b κ = 1`, `ℓ κ = κ + 2`, `k κ = 3` for both BFV (`η = 1`) and
--- BGV (`η = t = 3`), directly discharging `computableInPolyTime_{bfv,bgv}DecryptWord`,
--- `isPPTOn_encryptWithEvalKey`, `isPPTOn_bfvKeyGenWithRelin`, and `isPPTOn_bgvKeyGenWithEvalKeys`.
+-- `d κ = κ + 1`, `q κ = 6 * κ + 5`, `b κ = 1`, `ℓ κ = κ + 2`, `k κ = 3` (an odd substitution,
+-- invertible/Galois when `3 ∤ d κ`) for both BFV (`η = 1`) and BGV (`η = t = 3`), directly
+-- discharging `computableInPolyTime_{bfv,bgv}DecryptWord`, `isPPTOn_encryptWithEvalKey`,
+-- `isPPTOn_bfvKeyGenWithRelin`, and `isPPTOn_bgvKeyGenWithEvalKeys`.
 private example :
     let Fbfv := witParamFamily 1
     let Fbgv := witParamFamily 3
