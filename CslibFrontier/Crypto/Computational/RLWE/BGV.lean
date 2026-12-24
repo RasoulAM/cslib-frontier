@@ -72,7 +72,8 @@ No primary-source internal theorem/section locators or `register_result` entries
   `Cslib.Crypto.RLWE.BGV.encodedEnsemble`: fixed-secret encryption step built on
   `Cslib.Crypto.RLWE.BGV.encryptMod`, symmetric BGV ciphertext law, and encoded ciphertext ensemble
   (the `t`-scaling reduction map `Cslib.Crypto.RLWE.scaleShiftWord` lives in `RankOne`).
-* `Cslib.Crypto.RLWE.BGV.EvalKeyPair`, `Cslib.Crypto.RLWE.BGV.withEvalKeysLaw`,
+* `Cslib.Crypto.RLWE.BGV.EvalKeyPair`, `Cslib.Crypto.RLWE.BGV.EvalKeyPair.equivTuple`,
+  `Cslib.Crypto.RLWE.BGV.withEvalKeysLaw`,
   `Cslib.Crypto.RLWE.BGV.evalKeySampleProj`, `Cslib.Crypto.RLWE.BGV.evalKeyScaleShiftWord`,
   `Cslib.Crypto.RLWE.BGV.CircularSecure`: evaluation-key pair record, joint evaluation-key and
   ciphertext law factored through `encryptLaw`, sample projection, word-level evaluation-key shift
@@ -930,17 +931,19 @@ structure EvalKeyPair (d q ℓ : ℕ) where
   /-- Substitution key switching `τ_k(s) → s` (a Galois key when `Nat.Coprime k d`). -/
   autk : KeySwitchKey d q ℓ
 
+/-- Equivalence identifying `EvalKeyPair d q ℓ` with a pair of raw `(mask, body)` entry tables. -/
+@[expose] def EvalKeyPair.equivTuple (d q ℓ : ℕ) :
+    (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ×
+      (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ≃ EvalKeyPair d q ℓ where
+  toFun p := ⟨⟨fun j => ⟨(p.1 j).1, (p.1 j).2⟩⟩, ⟨fun j => ⟨(p.2 j).1, (p.2 j).2⟩⟩⟩
+  invFun evk :=
+    (fun j => ((evk.rlk.entries j).mask, (evk.rlk.entries j).body),
+     fun j => ((evk.autk.entries j).mask, (evk.autk.entries j).body))
+  left_inv _ := rfl
+  right_inv _ := rfl
+
 instance {d q ℓ : ℕ} [NeZero q] : Fintype (EvalKeyPair d q ℓ) :=
-  Fintype.ofEquiv
-    ((Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ×
-      (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d))
-    { toFun := fun p =>
-        ⟨⟨fun j => ⟨(p.1 j).1, (p.1 j).2⟩⟩, ⟨fun j => ⟨(p.2 j).1, (p.2 j).2⟩⟩⟩
-      invFun := fun evk =>
-        (fun j => ((evk.rlk.entries j).mask, (evk.rlk.entries j).body),
-         fun j => ((evk.autk.entries j).mask, (evk.autk.entries j).body))
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
+  Fintype.ofEquiv _ (EvalKeyPair.equivTuple d q ℓ)
 
 instance {d q ℓ : ℕ} : Nonempty (EvalKeyPair d q ℓ) :=
   ⟨⟨⟨fun _ => 0⟩, ⟨fun _ => 0⟩⟩⟩

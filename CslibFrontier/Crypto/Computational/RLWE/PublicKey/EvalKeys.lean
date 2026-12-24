@@ -48,10 +48,10 @@ evaluation keys (background: [LyubashevskyPeikertRegev2010], [FanVercauteren2012
 This module complements `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` (single-key PKE
 without evaluation keys), `CslibFrontier/Crypto/Computational/RLWE/BFV.lean` (fixed-message
 secret-key one-time `relinEncodedEnsemble`), and `CslibFrontier/Crypto/Computational/RLWE/BGV.lean`
-(fixed-message secret-key `evalKey_fixedMessage_of_circularSecure`). Word-level decryptors and
-fresh-encryption decryption-failure bounds are planned for a separate follow-up module connecting
-via `bfvKeyGenWithRelin_map_pk_sk` and `bgvKeyGenWithEvalKeys_map_pk_sk`. BFV and
-BGV circular security (`Cslib.Crypto.RLWE.BFV.CircularSecure`,
+(fixed-message secret-key `evalKey_fixedMessage_of_circularSecure`). This module defines no
+word-level decryptor or fresh-encryption decryption-failure bound; `bfvKeyGenWithRelin_map_pk_sk`
+and `bgvKeyGenWithEvalKeys_map_pk_sk` identify the `(pk, sk)` marginals with `Family.keyGen`. BFV
+and BGV circular security (`Cslib.Crypto.RLWE.BFV.CircularSecure`,
 `Cslib.Crypto.RLWE.BGV.CircularSecure`) are kept strictly separate from rank-1 two-sample
 `DecisionModuleLWEWith`; no new hardness assumption is introduced. Key-generation errors for `rlk`
 and `autk` share the raw marginal law `F.pkErrorLaw` of the public key (scaled by `η = F.η κ` in
@@ -648,15 +648,6 @@ theorem isPPTOn_bgvKeyGenWithEvalKeys {F : Family} {b ℓ k : ℕ → ℕ}
   have hpk := Family.isPPTOn_samplePKWord hd hq hη hEPk
   realize_ppt [bgvKeyGenWithEvalKeys]
 
-private def bgvEvalKeyPairEquiv (d q ℓ : ℕ) :
-    (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ×
-      (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ≃ BGV.EvalKeyPair d q ℓ where
-  toFun p := ⟨⟨fun j => ⟨(p.1 j).1, (p.1 j).2⟩⟩, ⟨fun j => ⟨(p.2 j).1, (p.2 j).2⟩⟩⟩
-  invFun e := (fun j => ((e.rlk.entries j).mask, (e.rlk.entries j).body),
-    fun j => ((e.autk.entries j).mask, (e.autk.entries j).body))
-  left_inv := fun ⟨_, _⟩ => rfl
-  right_inv := fun ⟨⟨_⟩, ⟨_⟩⟩ => rfl
-
 private theorem statInd_bgvIdealPair (d q ℓ : ℕ → ℕ) [∀ κ, NeZero (q κ)] :
     StatisticallyIndistinguishable
       (fun κ => ProbComp.eval do
@@ -673,11 +664,11 @@ private theorem statInd_bgvIdealPair (d q ℓ : ℕ → ℕ) [∀ κ, NeZero (q 
   convert hc.mono (δ := ↑((1 / 2 ^ κ + 1 / 2 ^ κ : ℝ≥0))) (by push_cast; simp) using 1
   · simp [pmf_norm]
   · symm
-    let e := bgvEvalKeyPairEquiv (d κ) (q κ) (ℓ κ)
+    let e := BGV.EvalKeyPair.equivTuple (d κ) (q κ) (ℓ κ)
     trans (PMF.uniformOfFintype _).map fun p =>
       encProd encBits encBits (encodeKSK (e p).rlk, encodeKSK (e p).autk)
     · rw [← Cslib.Probability.PMF.uniformOfFintype_prod]
-      simp [uniformKSK, e, bgvEvalKeyPairEquiv, pmf_norm]
+      simp [uniformKSK, e, BGV.EvalKeyPair.equivTuple, pmf_norm]
     · relabel_uniform e
 
 private theorem statInd_bgvReal (F : Family) (b ℓ k : ℕ → ℕ) (hk_odd : ∀ κ, Odd (k κ)) :
