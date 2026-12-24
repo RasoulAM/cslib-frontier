@@ -31,8 +31,10 @@ Kernel-checked test vectors (via `decide` / `rfl`, zero `native_decide`) and joi
 non-vacuity witnesses for:
 
 1. RFC 4251 / RFC 4253 binary packet framing (both encrypted-length `valid 8 true` and
-   length-separated AEAD `valid 8 false` modes, minimum padding bounds, truncation rejection) and
-   Strict KEX sequence-number state machine.
+   length-separated AEAD `valid 8 false` modes, 16-byte minimum encrypted packet size, checked
+   `encodeBody`/`encode`/`encodeValid`/`decode`/`decodeValid` padding-bound enforcement,
+   truncation rejection) and Strict KEX sequence-number state machine (including rekey
+   `SSH_MSG_NEWKEYS` resets).
 2. RFC 10042 (`mlkem768x25519-sha256`) and RFC 9941 (`sntrup761x25519-sha512`) hybrid KEX framing,
    all-zero X25519 rejection, combined shared secret `K = HASH(K_PQ ‖ K_CL)`, 8-field exchange hash
    `H`, and 64-byte key derivation.
@@ -47,7 +49,8 @@ non-vacuity witnesses for:
    `HybridKEXSecurity` (`advantage_sshHybridKex_le_pq`, `advantage_sshHybridKex_le_cl`,
    `sshHybridKexSecure_of_pq`, `sshHybridKexSecure_of_cl`, `sshHybridKexSecure_bestOfBothWorlds`,
    `sshHybridKexSecure_of_pq_or_ddh`, `not_sshHybridKexSecure_constKdf`,
-   `not_sshHybridKexSecure_clOnlyCombiner`), `LengthHidingIntegrity`
+   `not_sshHybridKexSecure_clOnlyCombiner`, plus negative combiner regression guards
+   `not_dualPRF_unrestricted` and `witness_expandingCombiner_not_prfOn_id`), `LengthHidingIntegrity`
    (`not_ciphertextIntegrity_unauthenticatedLength`, `sshLengthHiding_ciphertextIntegrity` on a
    concrete PRF-tagged `NonceCipher`, `sshLengthHiding_intCtxt`,
    `sshLengthHidingCipher_decrypt_encrypt`), and `LengthHidingSecurity` (`sshLengthHiding_indcpaAD`,
@@ -87,32 +90,27 @@ theorem test_binaryPacket_valid_and_roundtrip :
     sampleBlockExtInfoPacket.packetLength = 12 ∧
     sampleBlockExtInfoPacket.valid 8 true = true ∧
     sampleBlockExtInfoPacket.valid 8 false = false ∧
-    BinaryPacket.decode (sampleBlockExtInfoPacket.encode ++ [0xff]) =
-      some (sampleBlockExtInfoPacket, [0xff]) ∧
+    (sampleBlockExtInfoPacket.encodeValid 8 true).bind
+      (fun enc => BinaryPacket.decodeValid 8 true (enc ++ [0xff])) =
+        some (sampleBlockExtInfoPacket, [0xff]) ∧
+    sampleBlockExtInfoPacket.encodeValid 8 false = none ∧
     sampleExtInfoPacket.packetLength = 16 ∧
     sampleExtInfoPacket.valid 8 true = false ∧
     sampleExtInfoPacket.valid 8 false = true ∧
-    BinaryPacket.decode (sampleExtInfoPacket.encode ++ [0xff]) =
-      some (sampleExtInfoPacket, [0xff]) ∧
+    (sampleExtInfoPacket.encodeValid 8 false).bind
+      (fun enc => BinaryPacket.decodeValid 8 false (enc ++ [0xff])) =
+        some (sampleExtInfoPacket, [0xff]) ∧
+    sampleExtInfoPacket.encodeValid 8 true = none ∧
     sampleNewKeysPacket.packetLength = 8 ∧
     sampleNewKeysPacket.valid 8 false = true ∧
-    BinaryPacket.decode sampleNewKeysPacket.encode = some (sampleNewKeysPacket, []) := by
+    (sampleNewKeysPacket.encodeValid 8 false).bind (BinaryPacket.decodeValid 8 false) =
+      some (sampleNewKeysPacket, []) := by
   decide
 
-/-- Specification of `BinaryPacket.valid`: acceptance holds iff RFC 4253 Section 6 padding
-bounds (`4 ≤ padding.length ≤ 255`), `packetLength < 2 ^ 32`, and block alignment all hold. -/
-theorem test_binaryPacket_valid_eq_true_iff (pkt : BinaryPacket) (blockSize : ℕ)
-    (lengthEncryptedInBlock : Bool) :
-    pkt.valid blockSize lengthEncryptedInBlock = true ↔
-      4 ≤ pkt.padding.length ∧ pkt.padding.length ≤ 255 ∧
-      pkt.packetLength < 2 ^ 32 ∧
-      (if lengthEncryptedInBlock then 4 + pkt.packetLength else pkt.packetLength) %
-        max 8 blockSize = 0 := by
-  simp only [BinaryPacket.valid, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
-
-/-- Regression test: RFC 4253 Section 6 minimum 4-byte padding check in `BinaryPacket.valid`
-rejects block-aligned packets with 0, 1, 2, or 3 padding bytes in both encrypted-length and
-length-separated AEAD modes, while accepting the 4-byte boundary. -/
+/-- Regression test: RFC 4253 Section 6 minimum 4-byte padding and minimum 16-byte encrypted-length
+packet size in `BinaryPacket.valid` reject short padding (0..3 bytes) and sub-16-byte aligned
+packets (e.g., `blockSize = 9`, `total = 9`), while accepting the 4-byte padding, 16-byte
+encrypted-length, 18-byte `blockSize = 9`, and 8-byte OpenSSH length-separated boundaries. -/
 theorem test_binaryPacket_valid_rejects_short_padding :
     ({ payload := [msgIgnore, 0, 0], padding := [] } : BinaryPacket).valid 8 true = false ∧
     ({ payload := [msgIgnore, 0], padding := [1] } : BinaryPacket).valid 8 true = false ∧
@@ -122,18 +120,120 @@ theorem test_binaryPacket_valid_rejects_short_padding :
       false ∧
     ({ payload := [msgIgnore, 0, 0, 0], padding := [1, 2, 3] } : BinaryPacket).valid 8 false =
       false ∧
+    ({ payload := [], padding := [0, 0, 0, 0] } : BinaryPacket).valid 9 true = false ∧
+    ({ payload := [], padding := [0, 0, 0, 0] } : BinaryPacket).encodeValid 9 true = none ∧
+    ({ payload := List.replicate 9 0x41, padding := [0, 0, 0, 0] } : BinaryPacket).valid 9 true =
+      true ∧
     ({ payload := [msgIgnore, 0, 0, 0, 0, 0, 0], padding := [1, 2, 3, 4] } :
       BinaryPacket).valid 8 true = true ∧
     ({ payload := [msgIgnore, 0, 0], padding := [1, 2, 3, 4] } :
       BinaryPacket).valid 8 false = true := by
   decide
 
+/-- Regression test: `BinaryPacket.decode` enforces RFC 4253 Section 6's mandatory `4 ≤ padLen`
+bound, rejecting malformed packets with 0, 1, 2, or 3 padding bytes (including 8-byte-aligned
+frames), while `BinaryPacket.decodeValid` additionally rejects valid-framing packets that fail
+block alignment or the encrypted-length 16-byte minimum. -/
+theorem test_binaryPacket_decode_rejects_short_padding_and_misaligned :
+    BinaryPacket.decode [0x00, 0x00, 0x00, 0x01, 0x00] = none ∧
+    BinaryPacket.decode [0x00, 0x00, 0x00, 0x03, 0x01, 0x15, 0xaa] = none ∧
+    BinaryPacket.decode [0x00, 0x00, 0x00, 0x04, 0x02, 0x15, 0xaa, 0xbb] = none ∧
+    BinaryPacket.decode
+      [0x00, 0x00, 0x00, 0x0c, 0x03, 0x14, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0xff, 0xff,
+        0xff] = none ∧
+    BinaryPacket.decodeValid 9 true [0x00, 0x00, 0x00, 0x05, 0x04, 0x00, 0x00, 0x00, 0x00] =
+      none ∧
+    (sampleExtInfoPacket.encode).bind (BinaryPacket.decodeValid 8 true) = none ∧
+    (sampleBlockExtInfoPacket.encode).bind (BinaryPacket.decodeValid 8 false) = none ∧
+    BinaryPacket.decode [0x00, 0x00, 0x00, 0x05, 0x04, 0x00, 0x00, 0x00, 0x00] =
+      some ({ payload := [], padding := [0, 0, 0, 0] }, []) := by
+  decide
+
+/-- Regression test: checked `BinaryPacket.encodeBody`, `BinaryPacket.encode`, and
+`BinaryPacket.encodeValid` reject padding outside `[4, 255]` (ruling out modulo-256 truncation on
+256-, 260-, and 516-byte padding) and `packetLength ≥ 2 ^ 32`, while accepting the 255-byte
+boundary with exact length and `decodeValid` round-trip. -/
+theorem test_binaryPacket_encode_rejects_bad_padding_and_overflow :
+    let pad3 : BinaryPacket := { payload := [], padding := [1, 2, 3] }
+    let pad256 : BinaryPacket := { payload := [], padding := List.replicate 256 0xaa }
+    let pad260 : BinaryPacket :=
+      { payload := List.replicate 7 0x41, padding := List.replicate 260 0xaa }
+    let pad516 : BinaryPacket :=
+      { payload := List.replicate 7 0x41, padding := List.replicate 516 0xaa }
+    let pad255 : BinaryPacket :=
+      { payload := [msgIgnore, 1, 2, 3], padding := List.replicate 255 0xaa }
+    let huge : BinaryPacket := { payload := List.replicate (2 ^ 32 - 5) 0, padding := [0, 0, 0, 0] }
+    pad3.encodeBody = none ∧ pad3.encode = none ∧
+    pad256.encodeBody = none ∧ pad256.encode = none ∧ pad256.encodeValid 8 true = none ∧
+    pad260.encodeBody = none ∧ pad260.encode = none ∧
+    pad516.encodeBody = none ∧ pad516.encode = none ∧
+    huge.encode = none ∧
+    (∃ enc, pad255.encodeValid 8 true = some enc ∧
+      enc.length = 264 ∧
+      BinaryPacket.decodeValid 8 true (enc ++ [0xee]) = some (pad255, [0xee])) := by
+  dsimp only
+  have hBadPad : ∀ pkt : BinaryPacket, (pkt.padding.length < 4 ∨ 255 < pkt.padding.length) →
+      pkt.encodeBody = none ∧ pkt.encode = none := fun pkt hbad => by
+    have hbody : pkt.encodeBody = none := by
+      cases hb : pkt.encodeBody with
+      | none => rfl
+      | some _ =>
+        have h := (BinaryPacket.encodeBody_isSome_iff pkt).mp (by simp [hb])
+        omega
+    have henc : pkt.encode = none := by
+      cases he : pkt.encode with
+      | none => rfl
+      | some _ =>
+        have h := (BinaryPacket.encode_isSome_iff pkt).mp (by simp [he])
+        omega
+    exact ⟨hbody, henc⟩
+  have h3 := hBadPad { payload := [], padding := [1, 2, 3] } (by decide)
+  have h256 := hBadPad { payload := [], padding := List.replicate 256 0xaa }
+    (by dsimp only; rw [List.length_replicate]; omega)
+  have h256Val : ({ payload := [], padding := List.replicate 256 0xaa } :
+      BinaryPacket).encodeValid 8 true = none := by
+    simp only [BinaryPacket.encodeValid, h256.2, ite_self]
+  have h260 := hBadPad { payload := List.replicate 7 0x41, padding := List.replicate 260 0xaa }
+    (by dsimp only; rw [List.length_replicate]; omega)
+  have h516 := hBadPad { payload := List.replicate 7 0x41, padding := List.replicate 516 0xaa }
+    (by dsimp only; rw [List.length_replicate]; omega)
+  let hugePkt : BinaryPacket :=
+    { payload := List.replicate (2 ^ 32 - 5) 0, padding := [0, 0, 0, 0] }
+  have hHuge : hugePkt.encode = none := by
+    cases he : hugePkt.encode with
+    | none => rfl
+    | some _ =>
+      have hlt := ((BinaryPacket.encode_isSome_iff hugePkt).mp (by simp [he])).2.2
+      simp only [hugePkt, BinaryPacket.packetLength, List.length_replicate, List.length_cons,
+        List.length_nil] at hlt
+      omega
+  let pad255Pkt : BinaryPacket :=
+    { payload := [msgIgnore, 1, 2, 3], padding := List.replicate 255 0xaa }
+  have h255Val : pad255Pkt.valid 8 true = true := by
+    rw [BinaryPacket.valid_eq_true_iff]
+    dsimp only [pad255Pkt, BinaryPacket.packetLength]
+    rw [List.length_replicate]
+    decide
+  have h255Some := (BinaryPacket.encodeValid_isSome_iff pad255Pkt 8 true).mpr h255Val
+  obtain ⟨enc, henc⟩ := Option.isSome_iff_exists.mp h255Some
+  have hencRaw : pad255Pkt.encode = some enc := by
+    simpa only [BinaryPacket.encodeValid, h255Val, ↓reduceIte] using henc
+  have hencLen : enc.length = 264 := by
+    rw [BinaryPacket.encode_length hencRaw]
+    dsimp only [pad255Pkt, BinaryPacket.packetLength]
+    rw [List.length_replicate]
+    decide
+  exact ⟨h3.1, h3.2, h256.1, h256.2, h256Val, h260.1, h260.2, h516.1, h516.2, hHuge,
+    enc, henc, hencLen, BinaryPacket.decodeValid_encodeValid_append henc [0xee]⟩
+
 /-- Converse soundness of `BinaryPacket.decode`: any accepted byte buffer decomposes exactly as
-`pkt.encode ++ trailing`, ruling out silent acceptance of truncated `packet_length` prefixes,
-with `pkt.padding.length < 256` and `pkt.packetLength < 2 ^ 32`. -/
+`enc ++ trailing` for `pkt.encode = some enc`, ruling out silent acceptance of truncated
+`packet_length` prefixes and enforcing `4 ≤ pkt.padding.length ≤ 255` and
+`pkt.packetLength < 2 ^ 32`. -/
 theorem test_binaryPacket_decode_sound {raw : List Byte} {pkt : BinaryPacket}
     {trailing : List Byte} (h : BinaryPacket.decode raw = some (pkt, trailing)) :
-    pkt.encode ++ trailing = raw ∧ pkt.padding.length < 256 ∧ pkt.packetLength < 2 ^ 32 := by
+    (∃ enc, pkt.encode = some enc ∧ enc ++ trailing = raw) ∧
+      4 ≤ pkt.padding.length ∧ pkt.padding.length ≤ 255 ∧ pkt.packetLength < 2 ^ 32 := by
   rcases raw with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩
   · simp [BinaryPacket.decode, decodeUint32] at h
   · simp [BinaryPacket.decode, decodeUint32] at h
@@ -149,7 +249,7 @@ theorem test_binaryPacket_decode_sound {raw : List Byte} {pkt : BinaryPacket}
       | cons padLenByte bodyRest =>
         simp only [htake] at h
         split at h
-        · rename_i hpadLe
+        · rename_i hpadBounds
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨hpkt, rfl⟩
           have htakeLen : (rest.take pktLen).length = pktLen :=
@@ -160,25 +260,34 @@ theorem test_binaryPacket_decode_sound {raw : List Byte} {pkt : BinaryPacket}
           have hpadLen : pkt.padding.length = padLenByte.val := by
             rw [← hpkt, List.length_drop]
             omega
+          have hpadMin : 4 ≤ pkt.padding.length := hpadLen ▸ hpadBounds.1
+          have hpadMax : pkt.padding.length ≤ 255 := by
+            have := padLenByte.isLt
+            omega
           have hplen : pkt.packetLength = pktLen := by
             simp only [← hpkt, BinaryPacket.packetLength, List.length_take, List.length_drop]
             omega
           have hlt4 : pktLen < 256 ^ 4 := by
             simpa only [hpktLen, List.length_cons, List.length_nil] using
               os2ip_lt_pow [b0, b1, b2, b3]
-          have hhdr : (encodeUint32BE pktLen).toList = [b0, b1, b2, b3] :=
-            Option.some.inj ((i2osp_eq_natToFixedBytesBE hlt4).symm.trans
-              (by simpa only [hpktLen, List.length_cons, List.length_nil] using
-                i2osp_os2ip [b0, b1, b2, b3]))
-          refine ⟨?_, ?_, ?_⟩
-          · simp only [BinaryPacket.encode, BinaryPacket.encodeHeader, BinaryPacket.encodeBody,
-              hplen, hhdr, hpadLen, Nat.mod_eq_of_lt padLenByte.isLt, Fin.eta]
-            rw [← hpkt, List.take_append_drop, List.append_assoc, ← htake, List.take_append_drop]
-            rfl
-          · simpa only [hpadLen] using padLenByte.isLt
-          · rw [hplen]
+          have hplenLt : pkt.packetLength < 2 ^ 32 := by
+            rw [hplen]
             have hpow : (256 : ℕ) ^ 4 = 2 ^ 32 := by decide
             omega
+          have hhdr : encodeUint32 pkt.packetLength = some [b0, b1, b2, b3] := by
+            simpa only [encodeUint32, hplen, hpktLen, List.length_cons, List.length_nil] using
+              i2osp_os2ip [b0, b1, b2, b3]
+          have hbody : pkt.encodeBody = some (padLenByte :: bodyRest) := by
+            simp only [BinaryPacket.encodeBody, hpadMin, hpadMax, and_self, ↓reduceDIte,
+              Option.some.injEq, List.cons.injEq]
+            refine ⟨Fin.ext hpadLen, ?_⟩
+            rw [← hpkt, List.take_append_drop]
+          have henc : pkt.encode = some ([b0, b1, b2, b3] ++ (padLenByte :: bodyRest)) := by
+            simp only [BinaryPacket.encode, hhdr, hbody]
+          refine ⟨⟨[b0, b1, b2, b3] ++ (padLenByte :: bodyRest), henc, ?_⟩,
+            hpadMin, hpadMax, hplenLt⟩
+          rw [List.append_assoc, ← htake, List.take_append_drop]
+          rfl
         · simp at h
     · simp at h
 
@@ -186,9 +295,9 @@ theorem test_binaryPacket_decode_sound {raw : List Byte} {pkt : BinaryPacket}
 `packet_length` exceeds the remaining buffer length, even when `padding_length` fits inside
 the truncated body. -/
 theorem test_binaryPacket_decode_rejects_truncated :
-    BinaryPacket.decode (sampleBlockExtInfoPacket.encode.take 15) = none ∧
-    BinaryPacket.decode (sampleExtInfoPacket.encode.take 19) = none ∧
-    BinaryPacket.decode (sampleNewKeysPacket.encode.take 11) = none ∧
+    (sampleBlockExtInfoPacket.encode).bind (fun enc => BinaryPacket.decode (enc.take 15)) = none ∧
+    (sampleExtInfoPacket.encode).bind (fun enc => BinaryPacket.decode (enc.take 19)) = none ∧
+    (sampleNewKeysPacket.encode).bind (fun enc => BinaryPacket.decode (enc.take 11)) = none ∧
     BinaryPacket.decode [0, 0, 0, 12, 4, msgExtInfo, 1, 2, 3, 4] = none ∧
     BinaryPacket.decode [0, 0, 0, 2, 0] = none ∧
     BinaryPacket.decode [0, 0, 0, 0] = none := by
@@ -222,8 +331,24 @@ theorem test_strictKex_stateMachine_vectors :
         some { mode := .legacy, phase := .postNewKeys, seq := 3 } ∧
     runDirection (DirectionState.init .legacy)
       [msgKexInit, msgKexHybridInit, msgIgnore, msgNewKeys] =
-        some { mode := .legacy, phase := .postNewKeys, seq := 4 } := by
-  decide
+        some { mode := .legacy, phase := .postNewKeys, seq := 4 } ∧
+    stepDirection { mode := .strictKex, phase := .postNewKeys, seq := 5 } msgNewKeys =
+      some { mode := .strictKex, phase := .postNewKeys, seq := 0 } ∧
+    runDirection { mode := .strictKex, phase := .postNewKeys, seq := 5 }
+      [msgKexInit, msgKexHybridInit, msgNewKeys] =
+        some { mode := .strictKex, phase := .postNewKeys, seq := 0 } ∧
+    runDirection { mode := .strictKex, phase := .postNewKeys, seq := 5 }
+      [msgServiceRequest, msgExtInfo] =
+        some { mode := .strictKex, phase := .postNewKeys, seq := 7 } ∧
+    stepDirection { mode := .legacy, phase := .postNewKeys, seq := 5 } msgNewKeys =
+      some { mode := .legacy, phase := .postNewKeys, seq := 6 } ∧
+    runDirection { mode := .legacy, phase := .postNewKeys, seq := 5 }
+      [msgKexInit, msgKexHybridInit, msgNewKeys] =
+        some { mode := .legacy, phase := .postNewKeys, seq := 8 } := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    strictKex_postNewKeys_newKeys_resets_seq 5, by decide, ?_, by decide, by decide⟩
+  simpa using runDirection_postNewKeys .strictKex (seq := 5) (by decide)
+    [msgServiceRequest, msgExtInfo] (fun _ => by decide)
 
 /-! ### 2. Kernel-checked RFC 10042 & RFC 9941 hybrid KEX vectors -/
 
@@ -379,8 +504,24 @@ private def flipFirstListByte : List Byte → List Byte
 theorem test_sshChaCha_keySplit_and_nonce :
     joinOpenSSHKey sampleOpenSSHKey = sampleKey64 ∧
     (seqnoToNonce12 3).toList = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] ∧
-    (seqnoToNonce12 4).toList = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4] := by
-  refine ⟨joinOpenSSHKey_split sampleKey64, by decide, by decide⟩
+    (seqnoToNonce12 4).toList = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4] ∧
+    OpenSSHPacketPlaintext.ofBinaryPacket sampleExtInfoPacket = some samplePtExtInfo ∧
+    OpenSSHPacketPlaintext.ofBinaryPacket sampleBlockExtInfoPacket = none ∧
+    OpenSSHPacketPlaintext.ofBinaryPacket
+      { payload := [msgIgnore, 0, 0, 0], padding := [1, 2, 3] } = none ∧
+    OpenSSHPacketPlaintext.ofBinaryPacket
+      { payload := List.replicate 7 0x41, padding := List.replicate 260 0xaa } = none := by
+  refine ⟨joinOpenSSHKey_split sampleKey64, by decide, by decide, rfl, by decide, by decide, ?_⟩
+  let pkt260 : BinaryPacket :=
+    { payload := List.replicate 7 0x41, padding := List.replicate 260 0xaa }
+  cases h : OpenSSHPacketPlaintext.ofBinaryPacket pkt260 with
+  | none => rfl
+  | some _ =>
+    have hpad := ((BinaryPacket.valid_eq_true_iff pkt260 8 false).mp
+      ((OpenSSHPacketPlaintext.ofBinaryPacket_isSome_iff pkt260).mp (by simp [h]))).2.1
+    dsimp only [pkt260] at hpad
+    rw [List.length_replicate] at hpad
+    omega
 
 private def sampleOtk3Expected : List Byte :=
   [0x75, 0xb7, 0xf2, 0xce, 0x44, 0x63, 0x78, 0x8d,
@@ -553,6 +694,32 @@ theorem test_terrapin_legacy_sshChaCha_and_strictKex_reject :
   simp only [decryptPostNewKeys, decryptPostNewKeysAux, sshChaChaNonceCipher, postNewKeysSeq,
     Nat.add_zero, Nat.zero_mod, sshChaChaOpen, test_sshChaCha_polyKey_seq0_vector, hv0,
     Bool.false_eq_true, ↓reduceIte, Option.bind_none]
+
+/-- Regression test: `strictKex_run_ending_newKeys_seq_zero` and
+`strictKex_prefixTruncation_yields_fresh_forgery` apply directly to post-rekey traces containing
+prior `SSH_MSG_NEWKEYS` messages (no `msgNewKeys ∉ pre` restriction). -/
+theorem test_strictKex_rekey_seq_zero_and_forgery_extraction :
+    let E : NonceCipher Unit Bool Unit Bool (Fin (2 ^ 32)) :=
+      { encrypt := fun _ m _ _ => m, decrypt := fun _ c _ _ => some c }
+    (∀ (mid : List Byte) (st : DirectionState),
+      runDirection (DirectionState.init .strictKex)
+        (([msgKexInit, msgNewKeys] ++ mid) ++ [msgNewKeys]) = some st →
+        st = { mode := .strictKex, phase := .postNewKeys, seq := 0 }) ∧
+    (∃ c' j,
+      findFirstCiphertextMismatch (encryptPostNewKeys E () 0 [false, true]) [true] =
+        some (c', j) ∧
+      NonceCipher.Forgery.mk c' () (postNewKeysSeq 0 j) ∉
+        honestPostNewKeysRecords E () 0 [false, true] ∧
+      (E.decrypt () c' () (postNewKeysSeq 0 j)).isSome = true) := by
+  refine ⟨fun _ _ => strictKex_run_ending_newKeys_seq_zero, ?_⟩
+  exact strictKex_prefixTruncation_yields_fresh_forgery (fun _ _ _ _ => rfl) ()
+    (preTx := [msgKexInit, msgKexHybridInit, msgNewKeys, msgServiceRequest, msgKexInit,
+      msgKexHybridInit])
+    (preRx := [msgKexInit, msgKexHybridInit, msgNewKeys, msgExtInfo, msgKexInit,
+      msgKexHybridInit])
+    (stTx := { mode := .strictKex, phase := .postNewKeys, seq := 0 })
+    (stRx := { mode := .strictKex, phase := .postNewKeys, seq := 0 })
+    (by decide) (by decide) (by decide) (by decide) rfl (by decide)
 
 /-! ### 4. Joint-satisfiability & non-vacuity witnesses for all reductions and counterexamples -/
 
@@ -951,7 +1118,16 @@ theorem witness_strictKex_prfTaggedCipher
     (prfTaggedCipher_ctLen (fun k q => hF.length_eq k q rfl))
     (prfTaggedCipher_ciphertextIntegrity hF)
 
-/-- Concrete `HybridKexScheme` with a constant-zero session KDF witnessing both `Efficient` and
+private theorem sampleListPair_fst_length {n : ℕ} {enc : List Bool × List Bool}
+    (henc : enc ∈ (ProbComp.eval (do let s ← BitString.sampleList n; return (s, s))).support) :
+    enc.1.length = n := by
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList,
+    PMF.mem_support_bind_iff, PMF.support_pure, Set.mem_singleton_iff] at henc
+  obtain ⟨s, hs, rfl⟩ := henc
+  exact BitString.length_of_mem_support_uniformList hs
+
+/-- Concrete `HybridKexScheme` with a growing session-key length schedule (`skLen n = n + 1`) and
+all-zero session KDF (`0^(k.length + 1)`) witnessing both `Efficient` and
 `not_sshHybridKexSecure_constKdf`. -/
 private noncomputable def witnessConstKdfScheme : HybridKexScheme where
   pqKeyGen n := do
@@ -967,9 +1143,9 @@ private noncomputable def witnessConstKdfScheme : HybridKexScheme where
     let s ← BitString.sampleList n
     return (s, s)
   combine ssPQ _ := ssPQ
-  sessionKDF _ _ := List.replicate 8 false
+  sessionKDF k _ := List.replicate (k.length + 1) false
   context _ := []
-  skLen _ := 8
+  skLen n := n + 1
 
 theorem witness_constKdfScheme_efficient : witnessConstKdfScheme.Efficient where
   pqKeyGen := by realize_ppt [witnessConstKdfScheme]
@@ -986,7 +1162,8 @@ theorem witness_not_sshHybridKexSecure_constKdf :
   not_sshHybridKexSecure_constKdf
     witness_constKdfScheme_efficient.skLen
     (fun _ => by dsimp [witnessConstKdfScheme]; omega)
-    (fun _ _ _ => rfl)
+    (fun _ _ _ _ _ _ hpqE _ _ => sampleListPair_fst_length hpqE)
+    (fun _ _ _ hk => by simp [witnessConstKdfScheme, hk])
 
 /-- Concrete `HybridKexScheme` dropping `ssPQ` with a leaking classical leg witnessing
 `not_sshHybridKexSecure_clOnlyCombiner`. -/
@@ -1021,74 +1198,126 @@ theorem witness_not_sshHybridKexSecure_clOnlyCombiner :
   obtain ⟨s, _, rfl⟩ := henc
   rfl
 
-/-- Concrete `HybridKexScheme` with left-length-preserving combiner and key-preserving KDF,
-unconditionally witnessing `advantage_sshHybridKex_le_pq`. -/
-private noncomputable def witnessLeftBoundScheme : HybridKexScheme where
+/-- Concrete single `HybridKexScheme` using symmetric bitwise XOR (`List.zipWith Bool.xor`) as its
+combiner, jointly witnessing `Efficient`, both `n`-bit shared-secret length invariants, and both
+left and right restricted dual-PRF length laws (`q.length = k.length → (combine k q).length =
+k.length` and `q.length = k.length → (combine q k).length = k.length`) simultaneously on one
+scheme, as well as both `advantage_sshHybridKex_le_pq` and `advantage_sshHybridKex_le_cl`. -/
+private noncomputable def witnessXorDualScheme : HybridKexScheme where
   pqKeyGen n := do let s ← BitString.sampleList n; return (s, s)
   pqEncaps n _ := do let s ← BitString.sampleList n; return (s, s)
   clKeyGen n := do let s ← BitString.sampleList n; return (s, s)
   clEncaps n _ := do let s ← BitString.sampleList n; return (s, s)
-  combine ssPQ _ := ssPQ
+  combine a b := List.zipWith Bool.xor a b
   sessionKDF k _ := k
   context _ := []
   skLen := id
 
-/-- Concrete `HybridKexScheme` with right-length-preserving combiner and key-preserving KDF,
-unconditionally witnessing `advantage_sshHybridKex_le_cl`. -/
-private noncomputable def witnessRightBoundScheme : HybridKexScheme where
-  pqKeyGen n := do let s ← BitString.sampleList n; return (s, s)
-  pqEncaps n _ := do let s ← BitString.sampleList n; return (s, s)
-  clKeyGen n := do let s ← BitString.sampleList n; return (s, s)
-  clEncaps n _ := do let s ← BitString.sampleList n; return (s, s)
-  combine _ ssCL := ssCL
-  sessionKDF k _ := k
-  context _ := []
-  skLen := id
+/-- Concrete joint non-vacuity witness for `witnessXorDualScheme`: simultaneously satisfies
+`Efficient`, both `n`-bit shared-secret length invariants, and both left and right fixed-width
+combiner PRF length laws on a single fixed scheme. -/
+theorem witness_xorDualScheme_joint_dualPRF_laws :
+    witnessXorDualScheme.Efficient ∧
+    (∀ n, ∀ keys ∈ (ProbComp.eval (witnessXorDualScheme.pqKeyGen n)).support,
+      ∀ enc ∈ (ProbComp.eval (witnessXorDualScheme.pqEncaps n keys.1)).support,
+      enc.1.length = n) ∧
+    (∀ n, ∀ keys ∈ (ProbComp.eval (witnessXorDualScheme.clKeyGen n)).support,
+      ∀ enc ∈ (ProbComp.eval (witnessXorDualScheme.clEncaps n keys.1)).support,
+      enc.1.length = n) ∧
+    (∀ k q, (q.length == k.length) = true →
+      (witnessXorDualScheme.combine k q).length = id k.length) ∧
+    (∀ k q, (q.length == k.length) = true →
+      (witnessXorDualScheme.combine q k).length = id k.length) := by
+  refine ⟨?_, fun _ _ _ _ henc => sampleListPair_fst_length henc,
+    fun _ _ _ _ henc => sampleListPair_fst_length henc, ?_, ?_⟩
+  · exact
+      { pqKeyGen := by realize_ppt [witnessXorDualScheme]
+        pqEncaps := by realize_ppt [witnessXorDualScheme]
+        clKeyGen := by realize_ppt [witnessXorDualScheme]
+        clEncaps := by realize_ppt [witnessXorDualScheme]
+        combine := ComputableInPolyTime.bitsZipWith Bool.xor
+        sessionKDF := by realize_ppt [witnessXorDualScheme]
+        context := by realize_ppt [witnessXorDualScheme]
+        skLen := by realize_ppt [witnessXorDualScheme] }
+  · intro k q hq
+    have heq := beq_iff_eq.mp hq
+    simp [witnessXorDualScheme, heq]
+  · intro k q hq
+    have heq := beq_iff_eq.mp hq
+    simp [witnessXorDualScheme, heq]
 
-/-- Unconditional concrete non-vacuity witnesses for the 3-hop concrete bounds
-`advantage_sshHybridKex_le_pq` and `advantage_sshHybridKex_le_cl`. -/
+/-- Negative combiner boundary witness: a length-doubling concatenation combiner `fun a b => a ++ b`
+violates the `id` output-length law of `PseudorandomFunctionOn (fun n q => q.length == n) id`. -/
+theorem witness_expandingCombiner_not_prfOn_id :
+    ¬ PseudorandomFunctionOn (fun n q => q.length == n) id
+        (fun a b : List Bool => a ++ b) := by
+  intro hPRF
+  have hlen := hPRF.length_eq [false] [true] rfl
+  simp at hlen
+
+/-- Negative regression guard: no combiner `combine : List Bool → List Bool → List Bool` can
+satisfy both left and right unrestricted `PseudorandomFunctionOn (fun _ _ => true) id`
+simultaneously, because `(combine [] [false]).length` cannot equal both `0` and `1`. Restricting
+the combiner PRF domain to `n`-bit queries (`fun n q => q.length == n`) resolves this
+obstruction. -/
+theorem not_dualPRF_unrestricted (combine : List Bool → List Bool → List Bool) :
+    ¬ (PseudorandomFunctionOn (fun _ _ => true) id combine ∧
+      PseudorandomFunctionOn (fun _ _ => true) id (fun k q => combine q k)) := by
+  rintro ⟨hL, hR⟩
+  have h0 := hL.length_eq [] [false] rfl
+  have h1 := hR.length_eq [false] [] rfl
+  simp only [List.length_nil, List.length_cons, id_eq] at h0 h1
+  omega
+
+/-- Unconditional concrete non-vacuity witness for both 3-hop concrete bounds
+`advantage_sshHybridKex_le_pq` and `advantage_sshHybridKex_le_cl` on the single fixed dual-PRF
+scheme `witnessXorDualScheme`. -/
 theorem witness_advantage_sshHybridKex_le (D : Distinguisher) (n : ℕ) :
-    (Game.advantage (ProbComp.eval (sshHybridKexRealGame witnessLeftBoundScheme D n))
-        (ProbComp.eval (sshHybridKexIdealGame witnessLeftBoundScheme D n)) ≤
+    (Game.advantage (ProbComp.eval (sshHybridKexRealGame witnessXorDualScheme D n))
+        (ProbComp.eval (sshHybridKexIdealGame witnessXorDualScheme D n)) ≤
       Game.advantage
-        (ProbComp.eval (Encryption.kemRealGame witnessLeftBoundScheme.pqKeyGen
-          witnessLeftBoundScheme.pqEncaps (sshKexToPQKEM witnessLeftBoundScheme D) n))
-        (ProbComp.eval (Encryption.kemIdealGame id witnessLeftBoundScheme.pqKeyGen
-          witnessLeftBoundScheme.pqEncaps (sshKexToPQKEM witnessLeftBoundScheme D) n)) +
+        (ProbComp.eval (Encryption.kemRealGame witnessXorDualScheme.pqKeyGen
+          witnessXorDualScheme.pqEncaps (sshKexToPQKEM witnessXorDualScheme D) n))
+        (ProbComp.eval (Encryption.kemIdealGame id witnessXorDualScheme.pqKeyGen
+          witnessXorDualScheme.pqEncaps (sshKexToPQKEM witnessXorDualScheme D) n)) +
       Game.advantage
-        (ProbComp.eval (prfRealGameOn (fun _ _ => true) witnessLeftBoundScheme.combine
-          (sshKexToLeftCombPRF witnessLeftBoundScheme D) n))
-        (ProbComp.eval (prfIdealGameOn (fun _ _ => true) id
-          (sshKexToLeftCombPRF witnessLeftBoundScheme D) n)) +
+        (ProbComp.eval (prfRealGameOn (fun m q => q.length == m) witnessXorDualScheme.combine
+          (sshKexToLeftCombPRF witnessXorDualScheme D) n))
+        (ProbComp.eval (prfIdealGameOn (fun m q => q.length == m) id
+          (sshKexToLeftCombPRF witnessXorDualScheme D) n)) +
       Game.advantage
-        (ProbComp.eval (prfRealGameOn (fun _ _ => true) witnessLeftBoundScheme.sessionKDF
-          (sshKexToSessionKDF witnessLeftBoundScheme D) n))
-        (ProbComp.eval (prfIdealGameOn (fun _ _ => true) witnessLeftBoundScheme.skLen
-          (sshKexToSessionKDF witnessLeftBoundScheme D) n))) ∧
-    (Game.advantage (ProbComp.eval (sshHybridKexRealGame witnessRightBoundScheme D n))
-        (ProbComp.eval (sshHybridKexIdealGame witnessRightBoundScheme D n)) ≤
+        (ProbComp.eval (prfRealGameOn (fun _ _ => true) witnessXorDualScheme.sessionKDF
+          (sshKexToSessionKDF witnessXorDualScheme D) n))
+        (ProbComp.eval (prfIdealGameOn (fun _ _ => true) witnessXorDualScheme.skLen
+          (sshKexToSessionKDF witnessXorDualScheme D) n))) ∧
+    (Game.advantage (ProbComp.eval (sshHybridKexRealGame witnessXorDualScheme D n))
+        (ProbComp.eval (sshHybridKexIdealGame witnessXorDualScheme D n)) ≤
       Game.advantage
-        (ProbComp.eval (Encryption.kemRealGame witnessRightBoundScheme.clKeyGen
-          witnessRightBoundScheme.clEncaps (sshKexToCLKEM witnessRightBoundScheme D) n))
-        (ProbComp.eval (Encryption.kemIdealGame id witnessRightBoundScheme.clKeyGen
-          witnessRightBoundScheme.clEncaps (sshKexToCLKEM witnessRightBoundScheme D) n)) +
+        (ProbComp.eval (Encryption.kemRealGame witnessXorDualScheme.clKeyGen
+          witnessXorDualScheme.clEncaps (sshKexToCLKEM witnessXorDualScheme D) n))
+        (ProbComp.eval (Encryption.kemIdealGame id witnessXorDualScheme.clKeyGen
+          witnessXorDualScheme.clEncaps (sshKexToCLKEM witnessXorDualScheme D) n)) +
       Game.advantage
-        (ProbComp.eval (prfRealGameOn (fun _ _ => true)
-          (fun k q => witnessRightBoundScheme.combine q k)
-          (sshKexToRightCombPRF witnessRightBoundScheme D) n))
-        (ProbComp.eval (prfIdealGameOn (fun _ _ => true) id
-          (sshKexToRightCombPRF witnessRightBoundScheme D) n)) +
+        (ProbComp.eval (prfRealGameOn (fun m q => q.length == m)
+          (fun k q => witnessXorDualScheme.combine q k)
+          (sshKexToRightCombPRF witnessXorDualScheme D) n))
+        (ProbComp.eval (prfIdealGameOn (fun m q => q.length == m) id
+          (sshKexToRightCombPRF witnessXorDualScheme D) n)) +
       Game.advantage
-        (ProbComp.eval (prfRealGameOn (fun _ _ => true) witnessRightBoundScheme.sessionKDF
-          (sshKexToSessionKDF witnessRightBoundScheme D) n))
-        (ProbComp.eval (prfIdealGameOn (fun _ _ => true) witnessRightBoundScheme.skLen
-          (sshKexToSessionKDF witnessRightBoundScheme D) n))) :=
-  ⟨advantage_sshHybridKex_le_pq witnessLeftBoundScheme D n (fun _ _ => rfl) (fun _ _ => rfl),
-   advantage_sshHybridKex_le_cl witnessRightBoundScheme D n (fun _ _ => rfl) (fun _ _ => rfl)⟩
+        (ProbComp.eval (prfRealGameOn (fun _ _ => true) witnessXorDualScheme.sessionKDF
+          (sshKexToSessionKDF witnessXorDualScheme D) n))
+        (ProbComp.eval (prfIdealGameOn (fun _ _ => true) witnessXorDualScheme.skLen
+          (sshKexToSessionKDF witnessXorDualScheme D) n))) :=
+  ⟨advantage_sshHybridKex_le_pq witnessXorDualScheme D n
+      (fun _ _ _ henc => sampleListPair_fst_length henc)
+      (fun k q hq => by simp [witnessXorDualScheme, hq]) (fun _ _ => rfl),
+   advantage_sshHybridKex_le_cl witnessXorDualScheme D n
+      (fun _ _ _ henc => sampleListPair_fst_length henc)
+      (fun k q hq => by simp [witnessXorDualScheme, hq]) (fun _ _ => rfl)⟩
 
 /-- Conditional joint-satisfiability witness for `sshHybridKexSecure_of_pq`: discharges
-`HybridKexScheme.Efficient` for concrete `clKeyGen`, `clEncaps`, `context := fun _ => []`, and
-`skLen := id`, leaving only PQ KEM PPT/IND-CPA and left combiner / session KDF PRF premises. -/
+`HybridKexScheme.Efficient` and classical `n`-bit shared-secret length for concrete `clKeyGen`,
+`clEncaps`, `context := fun _ => []`, and `skLen := id`. -/
 theorem witness_sshHybridKexSecure_of_pq
     {pqKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {pqEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
@@ -1097,7 +1326,7 @@ theorem witness_sshHybridKexSecure_of_pq
     (hpqEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => pqEncaps p.1 p.2))
     (hPQ : Encryption.KEMINDCPA id pqKeyGen pqEncaps)
-    (hComb : PseudorandomFunctionOn (fun _ _ => true) id combine)
+    (hComb : PseudorandomFunctionOn (fun n q => q.length == n) id combine)
     (hKdf : PseudorandomFunctionOn (fun _ _ => true) id sessionKDF) :
     SSHHybridKexSecure
       { pqKeyGen := pqKeyGen
@@ -1117,12 +1346,12 @@ theorem witness_sshHybridKexSecure_of_pq
       sessionKDF := hKdf.polyTime
       context := by realize_ppt
       skLen := by realize_ppt }
+    (fun _ _ _ _ henc => sampleListPair_fst_length henc)
     hPQ hComb hKdf
 
 /-- Conditional joint-satisfiability witness for `sshHybridKexSecure_of_cl`: discharges
-`HybridKexScheme.Efficient` for concrete `pqKeyGen`, `pqEncaps`, `context := fun _ => []`, and
-`skLen := id`, leaving only classical KEM PPT/IND-CPA and right combiner / session KDF PRF
-premises. -/
+`HybridKexScheme.Efficient` and PQ `n`-bit shared-secret length for concrete `pqKeyGen`,
+`pqEncaps`, `context := fun _ => []`, and `skLen := id`. -/
 theorem witness_sshHybridKexSecure_of_cl
     {clKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {clEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
@@ -1131,7 +1360,7 @@ theorem witness_sshHybridKexSecure_of_cl
     (hclEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => clEncaps p.1 p.2))
     (hCL : Encryption.KEMINDCPA id clKeyGen clEncaps)
-    (hComb : PseudorandomFunctionOn (fun _ _ => true) id (fun k q => combine q k))
+    (hComb : PseudorandomFunctionOn (fun n q => q.length == n) id (fun k q => combine q k))
     (hKdf : PseudorandomFunctionOn (fun _ _ => true) id sessionKDF) :
     SSHHybridKexSecure
       { pqKeyGen := fun n => do let s ← BitString.sampleList n; return (s, s)
@@ -1152,13 +1381,14 @@ theorem witness_sshHybridKexSecure_of_cl
       sessionKDF := hKdf.polyTime
       context := by realize_ppt
       skLen := by realize_ppt }
+    (fun _ _ _ _ henc => sampleListPair_fst_length henc)
     hCL hComb hKdf
 
-/-- Conditional joint-satisfiability witness for `sshHybridKexSecure_bestOfBothWorlds`: takes the
-disjunction `hEither` rather than a conjunction (note that left and right
-`PseudorandomFunctionOn (fun _ _ => true) id` length laws cannot hold simultaneously on a single
-unrestricted combiner because `(combine [] [false]).length` cannot equal both `0` and `1`). -/
-theorem witness_sshHybridKexSecure_bestOfBothWorlds
+/-- Conditional joint-satisfiability witness for `sshHybridKexSecure_bestOfBothWorlds` under a
+**conjunctive** dual-PRF hypothesis `hCombL ∧ hCombR` on a single fixed combiner `combine` over the
+fixed-width domain `fun n q => q.length == n` (see `witness_xorDualScheme_joint_dualPRF_laws` for
+concrete joint satisfiability of the non-crypto efficiency and dual-length laws). -/
+theorem witness_sshHybridKexSecure_of_dualPRF
     {pqKeyGen clKeyGen : ℕ → ProbComp (List Bool × List Bool)}
     {pqEncaps clEncaps : ℕ → List Bool → ProbComp (List Bool × List Bool)}
     {combine sessionKDF : List Bool → List Bool → List Bool}
@@ -1168,12 +1398,15 @@ theorem witness_sshHybridKexSecure_bestOfBothWorlds
     (hclKeyGen : IsPPTOn encUnary (encProd encBits encBits) clKeyGen)
     (hclEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => clEncaps p.1 p.2))
+    (hpqLen : ∀ n, ∀ keys ∈ (ProbComp.eval (pqKeyGen n)).support,
+      ∀ enc ∈ (ProbComp.eval (pqEncaps n keys.1)).support, enc.1.length = n)
+    (hclLen : ∀ n, ∀ keys ∈ (ProbComp.eval (clKeyGen n)).support,
+      ∀ enc ∈ (ProbComp.eval (clEncaps n keys.1)).support, enc.1.length = n)
+    (hCombL : PseudorandomFunctionOn (fun n q => q.length == n) id combine)
+    (hCombR : PseudorandomFunctionOn (fun n q => q.length == n) id (fun k q => combine q k))
     (hKdf : PseudorandomFunctionOn (fun _ _ => true) id sessionKDF)
-    (hEither :
-      (Encryption.KEMINDCPA id pqKeyGen pqEncaps ∧
-        PseudorandomFunctionOn (fun _ _ => true) id combine) ∨
-      (Encryption.KEMINDCPA id clKeyGen clEncaps ∧
-        PseudorandomFunctionOn (fun _ _ => true) id (fun k q => combine q k))) :
+    (hKEM : Encryption.KEMINDCPA id pqKeyGen pqEncaps ∨
+      Encryption.KEMINDCPA id clKeyGen clEncaps) :
     SSHHybridKexSecure
       { pqKeyGen := pqKeyGen
         pqEncaps := pqEncaps
@@ -1182,27 +1415,25 @@ theorem witness_sshHybridKexSecure_bestOfBothWorlds
         combine := combine
         sessionKDF := sessionKDF
         context := fun _ => []
-        skLen := id } := by
-  have hCombP : ComputableInPolyTime (fun p : List Bool × List Bool => combine p.1 p.2)
-      (encProd encBits encBits) encBits := by
-    rcases hEither with ⟨_, hComb⟩ | ⟨_, hComb⟩
-    · exact hComb.polyTime
-    · exact hComb.polyTime.comp
-        ((ComputableInPolyTime.snd encBits encBits).prod (ComputableInPolyTime.fst encBits encBits))
-  exact sshHybridKexSecure_bestOfBothWorlds
+        skLen := id } :=
+  sshHybridKexSecure_bestOfBothWorlds
     { pqKeyGen := hpqKeyGen
       pqEncaps := hpqEncaps
       clKeyGen := hclKeyGen
       clEncaps := hclEncaps
-      combine := hCombP
+      combine := hCombL.polyTime
       sessionKDF := hKdf.polyTime
       context := by realize_ppt
       skLen := by realize_ppt }
-    hKdf hEither
+    hpqLen hclLen hKdf
+    (hKEM.imp (fun hPQ => ⟨hPQ, hCombL⟩) (fun hCL => ⟨hCL, hCombR⟩))
 
-/-- Conditional joint-satisfiability witness for `sshHybridKexSecure_of_pq_or_ddh`: discharges
-`context`, `skLen`, `combine`, and `sessionKDF` polytime premises from `hKdf` and the disjunction
-`hEither`. -/
+/-- Conditional joint-satisfiability witness for `sshHybridKexSecure_of_pq_or_ddh` under a
+**conjunctive** dual-PRF hypothesis `hCombL ∧ hCombR` on a single fixed combiner `combine` over
+the fixed-width domain `fun n q => q.length == n`, deriving `SSHHybridKexSecure` from the pure
+hardness disjunction `KEMINDCPA id pqKeyGen pqEncaps ∨ (F.DDH ∧ F.SecureKDF)` (see
+`witness_xorDualScheme_joint_dualPRF_laws` for concrete joint satisfiability of the non-crypto
+efficiency and dual-length laws). -/
 theorem witness_sshHybridKexSecure_of_pq_or_ddh
     {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {d : ℕ → F.Desc}
     {pqKeyGen : ℕ → ProbComp (List Bool × List Bool)}
@@ -1211,15 +1442,17 @@ theorem witness_sshHybridKexSecure_of_pq_or_ddh
     (hpqKeyGen : IsPPTOn encUnary (encProd encBits encBits) pqKeyGen)
     (hpqEncaps : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
       (fun p => pqEncaps p.1 p.2))
+    (hpqLen : ∀ n, ∀ keys ∈ (ProbComp.eval (pqKeyGen n)).support,
+      ∀ enc ∈ (ProbComp.eval (pqEncaps n keys.1)).support, enc.1.length = n)
     (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
+    (hHLen : ∀ n (g : F.Carrier (d n)), (H (d n, F.encode (d n) g)).length = n)
     (hd : ComputableInPolyTime d encUnary F.encDesc)
+    (hCombL : PseudorandomFunctionOn (fun n q => q.length == n) id combine)
+    (hCombR : PseudorandomFunctionOn (fun n q => q.length == n) id (fun k q => combine q k))
     (hKdf : PseudorandomFunctionOn (fun _ _ => true) id sessionKDF)
     (hEither :
-      (Encryption.KEMINDCPA id pqKeyGen pqEncaps ∧
-        PseudorandomFunctionOn (fun _ _ => true) id combine) ∨
-      (F.DDH (fun n => PMF.pure (d n)) ∧
-        F.SecureKDF (fun n => PMF.pure (d n)) H id ∧
-        PseudorandomFunctionOn (fun _ _ => true) id (fun k q => combine q k))) :
+      Encryption.KEMINDCPA id pqKeyGen pqEncaps ∨
+      (F.DDH (fun n => PMF.pure (d n)) ∧ F.SecureKDF (fun n => PMF.pure (d n)) H id)) :
     SSHHybridKexSecure
       { pqKeyGen := pqKeyGen
         pqEncaps := pqEncaps
@@ -1228,15 +1461,10 @@ theorem witness_sshHybridKexSecure_of_pq_or_ddh
         combine := combine
         sessionKDF := sessionKDF
         context := fun _ => []
-        skLen := id } := by
-  have hCombP : ComputableInPolyTime (fun p : List Bool × List Bool => combine p.1 p.2)
-      (encProd encBits encBits) encBits := by
-    rcases hEither with ⟨_, hComb⟩ | ⟨_, _, hComb⟩
-    · exact hComb.polyTime
-    · exact hComb.polyTime.comp
-        ((ComputableInPolyTime.snd encBits encBits).prod (ComputableInPolyTime.fst encBits encBits))
-  exact sshHybridKexSecure_of_pq_or_ddh hpqKeyGen hpqEncaps hH hd hCombP hKdf.polyTime
-    (by realize_ppt) (by realize_ppt) hKdf hEither
+        skLen := id } :=
+  sshHybridKexSecure_of_pq_or_ddh hpqKeyGen hpqEncaps hpqLen hH hHLen hd
+    (by realize_ppt) hKdf
+    (hEither.imp (fun hPQ => ⟨hPQ, hCombL⟩) (fun ⟨hDDH, hGroupKDF⟩ => ⟨hDDH, hGroupKDF, hCombR⟩))
 
 /-- Non-vacuity witness for `not_ciphertextIntegrity_unauthenticatedLength`: all hypotheses are
 jointly satisfied on `witnessIdCipher` at `lenBits := 32`. -/
@@ -1280,14 +1508,19 @@ theorem witness_sshLengthHiding_ciphertextIntegrity_prfTagged
       (prfTaggedCipher_ctLen (fun k q => hF.length_eq k q rfl))
       (prfTaggedCipher_ciphertextIntegrity hF)⟩
 
-/-- Concrete witness that `sshLHValidPair` admits distinct 32-bit length headers (`0x00000000` vs
-`0xffffffff`) paired with equal-length payloads. -/
+/-- Concrete witness that `sshLHValidPair` admits distinct synthetic 32-bit headers (`0x00000000`
+vs `0xffffffff`, unlinked to the 2-bit payload lengths) on equal-length messages, while collapsing
+to equal-length messages and rejecting unequal-length packets under an equal-length
+`mainValidPair`. -/
 theorem witness_sshLHValidPair_distinct_headers :
     sshLHValidPair 32 (fun m₀ m₁ => decide (m₀.length = m₁.length))
       (List.replicate 32 false ++ [true, false])
       (List.replicate 32 true ++ [false, true]) = true ∧
     (List.replicate 32 false ++ [true, false]).take 32 ≠
-      (List.replicate 32 true ++ [false, true]).take 32 := by
+      (List.replicate 32 true ++ [false, true]).take 32 ∧
+    sshLHValidPair 32 (fun m₀ m₁ => decide (m₀.length = m₁.length))
+      (List.replicate 32 false ++ [true, false])
+      (List.replicate 32 false ++ [true, false, true, false]) = false := by
   decide
 
 /-- Parametric non-vacuity witness for `sshLengthHidingCipher_decrypt_encrypt`,

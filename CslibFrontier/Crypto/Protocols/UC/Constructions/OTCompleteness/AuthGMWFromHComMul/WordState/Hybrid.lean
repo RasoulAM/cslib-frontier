@@ -48,7 +48,10 @@ All definitions operate in this library's two-party, static-corruption, pull-bas
 
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4.
 * [O. Goldreich, *Foundations of Cryptography, Volume 2: Basic Applications*][Goldreich2004],
-  Section 7.5.2.3 (pp. 705–707): malicious Boolean-circuit evaluation from authenticated shares.
+  Section 7.5.2.3 (pp. 705-706, Construction 7.5.10): semi-honest multi-party Boolean-circuit
+  evaluation background; Sections 7.5.3-7.5.4 treat malicious security via the GMW zero-knowledge
+  compiler (this construction instead evaluates Boolean circuits via committed authenticated
+  shares).
 -/
 
 public section
@@ -215,11 +218,14 @@ theorem agmwPartyState_eq {p₁ p₂ : AGMWPartyState}
   { party0 := if 0 ∈ C then st.party0 else { st.party0 with ready := w :: st.party0.ready }
     party1 := if 1 ∈ C then st.party1 else { st.party1 with ready := w :: st.party1.ready } }
 
-/-- Mark all honest parties aborted in `AGMW2HybridWordState`. -/
+/-- Mark all honest parties aborted in `AGMW2HybridWordState` when at least one party is corrupted
+(`0 ∈ C ∨ 1 ∈ C`, i.e., `C.Nonempty`); no-op when `C = ∅`. -/
 @[expose] def agmwSetAbortWord (C : Finset (Fin 2)) (st : AGMW2HybridWordState) :
     AGMW2HybridWordState :=
-  { party0 := if 0 ∈ C then st.party0 else { st.party0 with aborted := true }
-    party1 := if 1 ∈ C then st.party1 else { st.party1 with aborted := true } }
+  if 0 ∈ C ∨ 1 ∈ C then
+    { party0 := if 0 ∈ C then st.party0 else { st.party0 with aborted := true }
+      party1 := if 1 ∈ C then st.party1 else { st.party1 with aborted := true } }
+  else st
 
 /-- Word-state `initZero` handler. -/
 @[expose] def netInitZeroWord (C : Finset (Fin 2)) (i : Fin 2) (st : AGMW2HybridWordState) :
@@ -417,11 +423,15 @@ theorem toAGMW2HybridState_setReady (C : Finset (Fin 2)) (w : ℕ)
 /-- `agmwSetAbortWord` interprets to `agmwSetAbort`. -/
 theorem toAGMW2HybridState_setAbort (C : Finset (Fin 2)) (st : AGMW2HybridWordState) :
     (agmwSetAbortWord C st).toAGMW2HybridState = agmwSetAbort C st.toAGMW2HybridState := by
-  funext i
-  dsimp only [AGMW2HybridWordState.toAGMW2HybridState, agmwSetAbortWord, agmwSetAbort,
-    AGMW2HybridWordState.partyList]
-  rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
-    simp only [Fin.reduceEq, ↓reduceIte] <;> split_ifs <;> rfl
+  have hne : (0 ∈ C ∨ 1 ∈ C) ↔ C.Nonempty := Fin.exists_fin_two.symm
+  by_cases h : 0 ∈ C ∨ 1 ∈ C
+  · funext i
+    dsimp only [AGMW2HybridWordState.toAGMW2HybridState, agmwSetAbortWord, agmwSetAbort,
+      AGMW2HybridWordState.partyList]
+    rw [ite_eq_left h, ite_eq_left (hne.mp h)]
+    rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
+      simp only [Fin.reduceEq, ↓reduceIte] <;> split_ifs <;> rfl
+  · rw [agmwSetAbortWord, agmwSetAbort, ite_eq_right h, ite_eq_right (mt hne.mpr h)]
 
 private theorem toAGMWPartyState_stepInput (c : ℕ) (i : Fin 2) (x : AuthGMWInput 2)
     (p : AGMWPartyWordState) :

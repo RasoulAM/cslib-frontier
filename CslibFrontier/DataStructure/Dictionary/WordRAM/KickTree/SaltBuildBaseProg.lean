@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.SaltConc
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.SlotPayloadProg
-import CslibFrontier.Computability.WordRAM.Realization.BoundedTactic
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.FourRussiansProg.Init
 import CslibFrontier.Tactic.Realize
@@ -53,8 +52,10 @@ large-capacity quotiented `k`-kick tree (`kickThreshold c ≤ n_max`,
 
 ## Main results
 
-* `Cslib.DataStructure.Dictionary.WordRAM.KickTree.bktTableCells_le_z2PageCells`: mini-table cell
-  bound `bktTableCells m ≤ z2PageCells n_max` for `m ≤ z2CapKick c n_max`.
+* `Cslib.DataStructure.Dictionary.WordRAM.KickTree.bktTableCells_le_z2PageCells`,
+  `bfr_bounds_of_kickThreshold`, `baseSubChunk_bounds`: mini-table cell bound
+  `bktTableCells m ≤ z2PageCells n_max` for `m ≤ z2CapKick c n_max`, large-regime Four-Russians
+  block-width bounds for `bfr n_max`, and sizing/divisibility bounds for `baseSubChunk n_max`.
 * `Cslib.DataStructure.Dictionary.WordRAM.KickTree.slotPayloadEnv_mkSlotPayloadCtx`,
   `sPrefVBAEnv_mkSlotPayloadCtx`, `frTablesValid_mkFRTablesParams`,
   `slotPayloadPre_mkSlotPayloadCtx`: safety envelopes and frontier preconditions for
@@ -67,9 +68,11 @@ large-capacity quotiented `k`-kick tree (`kickThreshold c ≤ n_max`,
   frontier-bounded compilation certificate, `∅`-frame `Memory.FramedTriple`, low-bit masking
   identity, and exact `evalSingleSeed` specs for `evalSaltedAtProg`.
 * `Cslib.DataStructure.Dictionary.WordRAM.KickTree.offAuxRegion_mono`, `offAuxRegion_add`,
-  `offAuxRegion_succ_le`, `aux27_cap_fit`, `levelTabsRep_congr_mem`, `slotRecordAt_congr_mem`,
+  `offAuxRegion_succ_le`, `offAuxRegion_32_le_totalSpace`, `aux27_cap_fit`,
+  `frp_allRegion_bounds_mkSlotPayloadCtx`, `levelTabsRep_congr_mem`, `slotRecordAt_congr_mem`,
   `slotDecodeInvs_of_outside_aux27`: auxiliary-region offset arithmetic, `AuxRegion 27` fit,
-  reusable memory-congruence lemmas, and cross-region invariant preservation.
+  Four-Russians footprint bounds, reusable memory-congruence lemmas, and cross-region invariant
+  preservation.
 * `Cslib.DataStructure.Dictionary.WordRAM.KickTree.SaltBuildEnv.exists_init_witness`: initialized
   large-regime arena witness at `c = 1`, `U = V = n_max = kickThreshold 1`,
   `w = 2 * bMinKick 1 + 100`, `k = 1`, and `base = 0` preserving a given initial memory outside
@@ -174,7 +177,9 @@ private theorem pow6_scaled_le_two_pow_pred {e : ℕ} (he : 65 ≤ e) :
           rw [Nat.add_sub_cancel]
           conv_rhs => rw [← Nat.sub_add_cancel (by omega : 1 ≤ m), Nat.pow_succ']
 
-private theorem bfr_bounds_of_kickThreshold {c n_max : ℕ} (hth : kickThreshold c ≤ n_max) :
+/-- Large-regime sizing bounds for the Four-Russians block width `bfr n_max` relative to
+`Nat.log 2 n_max` and `ell = Dynamic.logLogFactor n_max`. -/
+theorem bfr_bounds_of_kickThreshold {c n_max : ℕ} (hth : kickThreshold c ≤ n_max) :
     let ell := Dynamic.logLogFactor n_max
     bfr n_max = Nat.log 2 n_max / 64 ∧
       bfr n_max ≤ 2 ^ ell / 64 ∧
@@ -249,6 +254,14 @@ private theorem baseSubChunk_bounds_of_ell {ell : ℕ} (hell : 65 ≤ ell) :
     exact Nat.pow_le_pow_left hpow_le 3
   have hlog_le : Nat.log 2 ell ≤ ell := Nat.log_le_self 2 ell
   exact ⟨by omega, h8, hle_cube, Nat.pow_dvd_pow 2 (by omega)⟩
+
+/-- Lower, upper, and cubby-divisibility bounds for `baseSubChunk n_max` whenever
+`65 ≤ Dynamic.logLogFactor n_max`. -/
+theorem baseSubChunk_bounds {n_max : ℕ} (hell : 65 ≤ Dynamic.logLogFactor n_max) :
+    let ell := Dynamic.logLogFactor n_max
+    2 ≤ baseSubChunk n_max ∧ 8 * ell ≤ baseSubChunk n_max ∧
+      baseSubChunk n_max ≤ ell ^ 3 ∧ baseSubChunk n_max ∣ 2 ^ (6 * ell) :=
+  baseSubChunk_bounds_of_ell hell
 
 private theorem coDepthG_ge_eight_mul {ell : ℕ} (hell : 65 ≤ ell) :
     8 * ell ≤ cubbyCoDepthG ell := by
@@ -349,7 +362,8 @@ theorem offAuxRegion_succ_le {c w n_max r₁ r₂ : ℕ} (h : r₁ + 1 ≤ r₂)
   rw [← Nat.one_mul (auxRegionWords w n_max), offAuxRegion_add]
   exact offAuxRegion_mono h
 
-private theorem offAuxRegion_32_le_totalSpace (c U V w k n_max : ℕ) :
+/-- All `32` auxiliary metadata regions end at or before `totalSpace (largeParams ...)`. -/
+theorem offAuxRegion_32_le_totalSpace (c U V w k n_max : ℕ) :
     offAuxRegion c w n_max 32 ≤ totalSpace (largeParams c U V w k n_max) := by
   have haux_tot : auxTotalWords w n_max = 32 * auxRegionWords w n_max := by
     unfold auxTotalWords auxRegionWords numAuxRegions
@@ -959,7 +973,9 @@ private theorem ltp_region_bounds_mkSlotPayloadCtx {c U V w k n_max base a : ℕ
     rw [← Nat.one_mul (auxRegionWords w n_max), offAuxRegion_add]
   omega
 
-private theorem frp_allRegion_bounds_mkSlotPayloadCtx {c w n_max base a : ℕ}
+/-- Every word in `(mkFRTablesParams c w n_max base).allRegion` lies inside `AuxRegion 0` or
+`AuxRegions 2..3`. -/
+theorem frp_allRegion_bounds_mkSlotPayloadCtx {c w n_max base a : ℕ}
     (hth : kickThreshold c ≤ n_max) (hn : n_max < 2 ^ w)
     (ha : a ∈ (mkFRTablesParams c w n_max base).allRegion) :
     (base + offAuxRegion c w n_max 0 ≤ a ∧ a < base + offAuxRegion c w n_max 1) ∨

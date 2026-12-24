@@ -12,7 +12,7 @@ import CslibFrontier.Foundations.NumberTheory.StarkSiegelZero
 /-! # Collected results: Stark (1974) Lemmas 1 and 2 -/
 
 register_result "stark-siegel-zero" where
-  title := "Stark (1974) Hadamard log-derivative formula and effective Siegel-zero bound"
+  title := "Stark (1974) Lemmas 1-2: Hadamard log-derivative formula and effective f(1) lower bound"
   topic := "number theory"
   sources := [
     { paper := Stark1974,
@@ -24,6 +24,8 @@ register_result "stark-siegel-zero" where
     Cslib.NumberTheory.StarkSiegelZero.stark_lemma_two
   ]
   corollaries := [
+    Cslib.NumberTheory.StarkSiegelZero.summable_pair_sub,
+    Cslib.NumberTheory.StarkSiegelZero.stark_lemma_one_tsum,
     Cslib.NumberTheory.StarkSiegelZero.stark_exceptional_zero_is_real
   ]
   review := .externalAgentReviewed
@@ -43,9 +45,11 @@ register_result "stark-siegel-zero" where
     [Stark1974] for completed entire functions g(s) = α^(s/2) Γ(s/2)^a Γ((s+1)/2)^b Γ(s)^c f(s) \
     (a, b, c : ℕ, α > 0) of order at most 1 satisfying g(1 - s) = g(s), positivity of f on \
     (1, ∞), and zeros of g in 0 < Re ρ < 1 (bundled in CompletedLData). In Lemma 1, grouping \
-    each zero p.val with conj p.val and halving yields (1/2) ∑' p, (1/(s - p.val) + \
-    1/(s - conj p.val)) = (1/2) log α + (a/2) ψ(s/2) + (b/2) ψ((s+1)/2) + c ψ(s) + (f'/f)(s), \
-    eliminating the Hadamard linear term via g(1 - s) = g(s) and real-axis symmetry. In Lemma 2, \
+    each zero p.val with conj p.val and halving yields HasSum (fun p => (1/2) * (1/(s - p.val) + \
+    1/(s - conj p.val))) ((1/2) log α + (a/2) ψ(s/2) + (b/2) ψ((s+1)/2) + c ψ(s) + (f'/f)(s)) \
+    (certifying unconditional convergence directly, with summable_pair_sub and \
+    stark_lemma_one_tsum exposing summability and the tsum identity), eliminating the Hadamard \
+    linear term via g(1 - s) = g(s) and real-axis symmetry. In Lemma 2, \
     stark_lemma_two proves the strict inequality (starkConst c₁ c₂)⁻¹ * starkZeroFactor D.f d * \
     (D.f σ₀).re < (D.f 1).re with σ₀ = 1 + (4 log d)⁻¹ (from which Eq. (6)'s ≥ follows by .le), \
     explicit starkConst c₁ c₂ = exp (21/8 + c₁/2 - (c₂/8) * (Γ'(1/2)/Γ(1/2))) (Eq. (7)), and \
@@ -56,4 +60,6 @@ register_result "stark-siegel-zero" where
     such zero is real in (0, 1). Non-vacuity is discharged unconditionally by the Riemann \
     s(s - 1)ζ(s) specialization (riemannCompletedLData, stark_lemma_one_riemannXi, \
     exists_stark_lemma_two_riemannXi for all d ≥ d₀ ≥ 3) and an inline simple-exceptional-zero \
-    witness."
+    witness. Rearranging stark_lemma_two gives an upper bound on 1 - β₀; Stark's effective upper \
+    bound on β₀ (keeping a Siegel zero away from 1) and Dedekind-zeta or Dirichlet-L \
+    instantiations are not formalized here."

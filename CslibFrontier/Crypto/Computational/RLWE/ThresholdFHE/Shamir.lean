@@ -80,6 +80,8 @@ BonehGennaroGoldfederJainKimRasmussenSahai2018].
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.ThresholdFHE.abs_lagrangeInt_le`: upper bound
+  `|ThresholdRSA.lagrangeInt n S i| ≤ (n!) ^ 2` on cleared integer Lagrange weights.
 * `Cslib.Crypto.RLWE.ThresholdFHE.sum_lagrangeInt_smul_shamirShare`: integer-Lagrange
   reconstruction of `shamirShare` gives `(n!) • s` for every `S` with `k + 1 ≤ S.card`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombine_scaled_eq`: exact combined phase identity yielding
@@ -223,7 +225,9 @@ theorem shamirCombine_scaled_eq (scale : ℤ) {d q k n : ℕ} [Fact q.Prime] (hk
   rw [mul_smul_comm, ← mul_smul, ← sq, Nat.cast_pow]
   abel
 
-private theorem abs_lagrangeInt_le (n : ℕ) (S : Finset (Fin n)) (i : Fin n) :
+/-- Upper bound `|ThresholdRSA.lagrangeInt n S i| ≤ (n!) ^ 2` on cleared integer Lagrange
+weights. -/
+theorem abs_lagrangeInt_le (n : ℕ) (S : Finset (Fin n)) (i : Fin n) :
     |ThresholdRSA.lagrangeInt n S i| ≤ ((Nat.factorial n ^ 2 : ℕ) : ℤ) := by
   have hnum_dvd : (∏ j ∈ S.erase i, (j.val + 1)) ∣ Nat.factorial n :=
     ThresholdRSA.prod_dvd_factorial_of_injOn (fun j : Fin n => j.val + 1)
@@ -629,9 +633,11 @@ theorem multiShamir_closeTo {d q k n Q : ℕ} [Fact q.Prime]
           rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Nat.cast_mul]
           exact mul_le_mul (hc_bd i.val) (herr cIdx j) (abs_nonneg _)
             (Int.natCast_nonneg _)).symm)).mono (Finset.sum_le_sum fun cIdx _ => ?_)
-  rw [Finset.sum_const, Finset.card_univ, Fintype.card_coe, nsmul_eq_mul,
-    ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg _), ← ENNReal.ofReal_coe_nnreal]
-  exact le_of_eq (congrArg ENNReal.ofReal (by push_cast; ring))
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_coe, nsmul_eq_mul, ← ENNReal.coe_natCast,
+    ← ENNReal.coe_mul]
+  refine le_of_eq (congrArg ENNReal.ofNNReal ?_)
+  push_cast
+  ring
 
 /-! ### 4. Boundary and Non-Vacuity Witnesses -/
 

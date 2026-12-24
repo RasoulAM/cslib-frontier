@@ -65,8 +65,11 @@ register_result "extensive-sequence-form-lp-minimax" where
     Cslib.GameTheory.Extensive.isBehaviorNash_iff_isSeqNash,
     Cslib.GameTheory.Extensive.exists_isSeqNash,
     Cslib.GameTheory.Extensive.exists_isBehaviorNash,
+    Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.seq_weak_duality_lower,
     Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.seq_weak_duality,
+    Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.isSeqNash_of_seq_lp_eq,
     Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.exists_seq_lp_minimax,
+    Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.isSeqNash_iff_exists_seq_lp_optimal,
     Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.exists_behavior_minimax
   ]
   scope := "Finite extensive-form game trees over ℝ with PerfectRecall and nonempty finite \
@@ -79,15 +82,21 @@ register_result "extensive-sequence-form-lp-minimax" where
     best-response and Nash complementarity characterizations (isSeqNash_iff_complementarity), \
     equivalences between mixed, behavioral, and sequence-form Nash equilibria, existence of \
     sequence-form Nash equilibria (exists_isSeqNash), and, under ExtensiveTree.IsZeroSum \
-    (z.payoff false + z.payoff true = 0 at every leaf), LP minimax duality and minimax \
-    behavioral Nash equilibria (exists_seq_lp_minimax, exists_behavior_minimax). For any \
-    [Finite ι] players with [DecidableEq ι], [∀ i h, Fintype (Act i h)] and [∀ i h, \
+    (z.payoff false + z.payoff true = 0 at every leaf), LP minimax duality with universal \
+    optimality-to-equilibrium certification and exact LP-optimality characterization of \
+    sequence-form Nash equilibria (isSeqNash_of_seq_lp_eq, exists_seq_lp_minimax, \
+    isSeqNash_iff_exists_seq_lp_optimal, exists_behavior_minimax). For any \
+    type ι of players with [DecidableEq ι], [∀ i h, Fintype (Act i h)] and [∀ i h, \
     Nonempty (Act i h)] (at every element of H i, occurring or not), and PerfectRecall T i for \
-    every player, a behavioral Nash equilibrium exists (exists_isBehaviorNash). Here H i may \
-    be any type: only finitely many of its elements label decision nodes of T, and the \
-    equilibrium is a behavior strategy at the others as well. This goes beyond the cited \
+    every player, a behavioral Nash equilibrium exists (exists_isBehaviorNash). Here ι and \
+    H i may be any types: only finitely many players move in T and only finitely many \
+    elements of H i label its decision nodes, and the equilibrium is a behavior strategy \
+    for every player at every element of H i. This goes beyond the cited \
     source, which treats two players only ([vonStengel2007] §3.1, p. 53) and states no \
-    existence theorem for general-sum extensive games: the theorem follows from Nash's \
+    existence theorem for general-sum extensive games with imperfect information (for perfect \
+    information, p. 69 states existence in pure strategies): the theorem follows from Nash's \
     existence theorem for finite games (nash-existence, [Nash1951] Theorem 1) applied to \
-    T.toCostGame and Kuhn's theorem ([vonStengel2007] Corollary 3.12, p. 71), not from \
+    a finite game of the players who move in T, with pure strategies on the information \
+    sets occurring on its terminal paths, and Kuhn's theorem ([vonStengel2007] \
+    Corollary 3.12, p. 71), not from \
     Theorems 3.13–3.14. Lemke's LCP pivoting algorithm remains open in #7789."
