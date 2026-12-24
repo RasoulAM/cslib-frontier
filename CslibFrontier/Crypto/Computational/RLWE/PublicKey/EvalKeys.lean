@@ -44,7 +44,8 @@ security in the presence of public evaluation keys (background: [LyubashevskyPei
    five sampler tail bounds `δ_s + δ_epk + δ_u + δ_e0 + δ_e1` (using `bfv_decrypt_encryptDet` and
    `bgv_decrypt_encryptDet`, which hold for every mask `a`).
 3. **Generic evaluation-key IND-CPA** (`encryptWithEvalKey`, `isPPTOn_encryptWithEvalKey`,
-   `indCPAOf_withEvalKey`): proves unrestricted `Encryption.INDCPAOf` whenever the extended public
+   `indCPAOf_withEvalKey_of_keyIndistinguishable`): conditional step deriving unrestricted
+   `Encryption.INDCPAOf` assuming key-generator indistinguishability — whenever the extended public
    key `(evk, pk)` is computationally indistinguishable from an independent efficiently-samplable
    ideal evaluation key paired with a uniform public key, delegating the ciphertext hop directly to
    `Family.uniformPK_advantage_negligible`.
@@ -91,14 +92,15 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.PublicKey.succProbability_bgvDecryptErrorGame_le`: five-term union bounds on
   BFV and BGV public-key decryption failure probability.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_encryptWithEvalKey`,
-  `Cslib.Crypto.RLWE.PublicKey.indCPAOf_withEvalKey`: efficiency and generic `IND-CPA` with an
-  auxiliary public evaluation key.
+  `Cslib.Crypto.RLWE.PublicKey.indCPAOf_withEvalKey_of_keyIndistinguishable`: efficiency and
+  conditional `IND-CPA` step with an auxiliary public evaluation key assuming key-generator
+  indistinguishability.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_bfvKeyGenWithRelin`,
   `Cslib.Crypto.RLWE.PublicKey.bfv_indCPAOf_withRelin_of_circularSecure`: PPT realizability and
-  `IND-CPA` for BFV with a public relinearization key.
+  conditional `IND-CPA` step for BFV with a public relinearization key.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_bgvKeyGenWithEvalKeys`,
   `Cslib.Crypto.RLWE.PublicKey.bgv_indCPAOf_withEvalKeys_of_circularSecure`: PPT realizability and
-  `IND-CPA` for BGV with public relinearization and substitution keys.
+  conditional `IND-CPA` step for BGV with public relinearization and substitution keys.
 
 ## References
 
@@ -423,13 +425,13 @@ theorem isPPTOn_encryptWithEvalKey {F : Family} (hd : ComputableInPolyTime F.d e
     realize_ppt
   exact (Family.isPPTOn_encrypt hd hq hη hU hE0 hE1).preprocess hprep
 
-/-- **Generic `IND-CPA` with public evaluation keys**: if the extended public key `(evk, pk)` of
-`extKeyGen` is computationally indistinguishable from an independent ideal evaluation key paired
-with a uniform one-sample public key, and the ideal evaluation key is statistically
-indistinguishable from a uniform strict PPT sampler `sampleIdealEvk`, then `(extKeyGen,
-encryptWithEvalKey F)` satisfies `Encryption.INDCPAOf` under rank-1 two-sample
-`DecisionModuleLWEWith`. -/
-theorem indCPAOf_withEvalKey {F : Family}
+/-- Step deriving `Encryption.INDCPAOf` with public evaluation keys assuming key-generator
+indistinguishability: if the extended public key `(evk, pk)` of `extKeyGen` is computationally
+indistinguishable from an independent ideal evaluation key paired with a uniform one-sample public
+key, and the ideal evaluation key is statistically indistinguishable from a uniform strict PPT
+sampler `sampleIdealEvk`, then `(extKeyGen, encryptWithEvalKey F)` satisfies `Encryption.INDCPAOf`
+under rank-1 two-sample `DecisionModuleLWEWith`. -/
+theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
     (extKeyGen : ℕ → ProbComp (List Bool × List Bool))
     (idealEvk : ℕ → PMF (List Bool)) (sampleIdealEvk : ℕ → ProbComp (List Bool))
     (hsample_ppt : IsPPTOn encUnary encBits sampleIdealEvk)
@@ -826,7 +828,7 @@ theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → �
           encProd encBits encBits (evk, pk)) := funext fun κ => by
     simp [BFV.circularIdealEnsemble, BFV.encodeRelinAndSample, ModuleLWE.uniformEnsemble,
       PMF.map, pmf_norm]
-  exact indCPAOf_withEvalKey (bfvKeyGenWithRelin F b ℓ) _ _
+  exact indCPAOf_withEvalKey_of_keyIndistinguishable (bfvKeyGenWithRelin F b ℓ) _ _
     (isPPTOn_sampleUniformKSK hd hq hℓ) hstat_evk
     (hstat_real.computationallyIndistinguishable.trans (hideal ▸ hcirc))
     hd hq hη hU hE0 hE1 (fun κ => (hη1 κ).symm ▸ Nat.coprime_one_left _) henc
@@ -970,7 +972,8 @@ theorem bgv_indCPAOf_withEvalKeys_of_circularSecure {F : Family} {b ℓ k : ℕ 
       (encList encNat)).of_enc_eq fun κ => congrArg (encList encNat) (List.ext_getElem
         (by simp [mc0, coeffResidues]) fun _ _ _ => by
           simp [mc0, coeffResidues, centerLiftPoly, flattenPolyVec, Fin.modNat])
-  refine indCPAOf_withEvalKey (bgvKeyGenWithEvalKeys F b ℓ k) idealPair samplePair
+  refine indCPAOf_withEvalKey_of_keyIndistinguishable (bgvKeyGenWithEvalKeys F b ℓ k)
+    idealPair samplePair
     hsample_ppt (statInd_bgvIdealPair F.d F.q ℓ)
     ((statInd_bgvReal F b ℓ k hk_odd).computationallyIndistinguishable.trans ?_)
     hd hq hη hU hE0 hE1 hcop henc
