@@ -664,7 +664,7 @@ private theorem statInd_bgvIdealPair (d q ℓ : ℕ → ℕ) [∀ κ, NeZero (q 
   convert hc.mono (δ := ↑((1 / 2 ^ κ + 1 / 2 ^ κ : ℝ≥0))) (by push_cast; simp) using 1
   · simp [pmf_norm]
   · symm
-    let e := BGV.EvalKeyPair.equivTuple (d κ) (q κ) (ℓ κ)
+    let e := (BGV.EvalKeyPair.equivTuple (d κ) (q κ) (ℓ κ)).symm
     trans (PMF.uniformOfFintype _).map fun p =>
       encProd encBits encBits (encodeKSK (e p).rlk, encodeKSK (e p).autk)
     · rw [← Cslib.Probability.PMF.uniformOfFintype_prod]

@@ -35,8 +35,9 @@ and the shared RLWE operations (`KeySwitch`, `CenterLift`, `Tensor`, `RankOne`):
 3. **Fixed-message confidentiality from rank-1 Module-LWE and joint pseudorandomness**
    (`scaleShiftCt`, `encryptLaw`, `ciphertextLaw`, `ciphertextLaw_eq_moduleLWE_map`,
    `fixedMessage_advantage_le`, `fixedMessage_of_moduleLWEWith`, `fixedMessage_of_moduleLWE`,
-   `EvalKeyPair`, `withEvalKeysLaw`, `evalKey_fixedMessage_advantage_le`, `CircularSecure`,
-   `CircularSecure.decisionModuleLWEWith`, `evalKey_fixedMessage_of_circularSecure`): `Nat.Coprime
+   `EvalKeyPair`, `EvalKeyPair.equivTuple`, `withEvalKeysLaw`, `evalKey_fixedMessage_advantage_le`,
+   `CircularSecure`, `CircularSecure.decisionModuleLWEWith`,
+   `evalKey_fixedMessage_of_circularSecure`): `Nat.Coprime
    t q` scaling bijection transporting rank-1 `DecisionModuleLWEWith` / `DecisionModuleLWE`,
    concrete four-hop bound with evaluation keys, and asymptotic fixed-message confidentiality with
    evaluation keys under the explicit novel joint pseudorandomness assumption `CircularSecure`.
@@ -933,17 +934,18 @@ structure EvalKeyPair (d q ℓ : ℕ) where
 
 /-- Equivalence identifying `EvalKeyPair d q ℓ` with a pair of raw `(mask, body)` entry tables. -/
 @[expose] def EvalKeyPair.equivTuple (d q ℓ : ℕ) :
-    (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ×
-      (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ≃ EvalKeyPair d q ℓ where
-  toFun p := ⟨⟨fun j => ⟨(p.1 j).1, (p.1 j).2⟩⟩, ⟨fun j => ⟨(p.2 j).1, (p.2 j).2⟩⟩⟩
-  invFun evk :=
+    EvalKeyPair d q ℓ ≃
+      (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) ×
+        (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) where
+  toFun evk :=
     (fun j => ((evk.rlk.entries j).mask, (evk.rlk.entries j).body),
      fun j => ((evk.autk.entries j).mask, (evk.autk.entries j).body))
+  invFun p := ⟨⟨fun j => ⟨(p.1 j).1, (p.1 j).2⟩⟩, ⟨fun j => ⟨(p.2 j).1, (p.2 j).2⟩⟩⟩
   left_inv _ := rfl
   right_inv _ := rfl
 
 instance {d q ℓ : ℕ} [NeZero q] : Fintype (EvalKeyPair d q ℓ) :=
-  Fintype.ofEquiv _ (EvalKeyPair.equivTuple d q ℓ)
+  Fintype.ofEquiv _ (EvalKeyPair.equivTuple d q ℓ).symm
 
 instance {d q ℓ : ℕ} : Nonempty (EvalKeyPair d q ℓ) :=
   ⟨⟨⟨fun _ => 0⟩, ⟨fun _ => 0⟩⟩⟩
