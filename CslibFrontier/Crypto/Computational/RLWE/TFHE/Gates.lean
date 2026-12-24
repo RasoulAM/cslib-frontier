@@ -33,12 +33,13 @@ evaluates De Morgan Boolean circuits
    the negacyclic table sending the residues `[0, d)` of `ZMod (2 * d)` to `+(q / 8)` and
    `[d, 2 * d)` to `-(q / 8)`, and the bundled bootstrapping and key-switching validity witnesses
    for a `TFHEEvalKey`.
-3. **Homomorphic De Morgan interpretation and single-PBS XOR** (`bootInterpretation`,
-   `bootGateMarginOK`, `gateOutputNoise`, `encryptsBool_bootInterpretation`, `bootXor`,
-   `encryptsBool_bootXor`): `.const` is a noiseless trivial ciphertext and `.not` negates mask and
-   body, neither calling `pbs`; `.and`, `.or` and `bootXor` each apply a single `pbs` call with
-   `signLUT` to a shifted multiple of the sum of their inputs, which resets the noise to the
-   input-independent `pbsNoiseBound` (`bootXor` uses scale `2` under the margin
+3. **Homomorphic De Morgan interpretation and single-PBS XOR** (`BootBinGate`,
+   `BootBinGate.affineInput`, `bootInterpretation`, `bootGateMarginOK`, `gateOutputNoise`,
+   `encryptsBool_bootInterpretation`, `bootXor`, `encryptsBool_bootXor`, `signLUT_modSwitch_eq`,
+   `signLUT_modSwitch_affine`): `.const` is a noiseless trivial ciphertext and `.not` negates mask
+   and body, neither calling `pbs`; `.and`, `.or` and `bootXor` each apply a single `pbs` call
+   with `signLUT` to the shared `BootBinGate.affineInput` ciphertext, which resets the noise to
+   the input-independent `pbsNoiseBound` (`bootXor` uses scale `2` under the margin
    `16 * d * B + q * (1 + BitString.weight s) < d * q`).
 4. **Arbitrary-depth circuit evaluation** (`encryptsBool_program_trace`, `decodeBool_circuit_eval`):
    propagates `EncryptsBool q s (max B_init (pbsNoiseBound ...))` across every wire of a
@@ -77,7 +78,9 @@ No `register_result` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.decodeBool`: upper-half-circle sign-bit decoder for `LWECiphertext n q`.
 * `Cslib.Crypto.RLWE.TFHE.signLUT`: negacyclic sign lookup table with values `±(q / 8)`.
 * `Cslib.Crypto.RLWE.TFHE.ValidEvalKey`: bundled validity predicate for `TFHEEvalKey`.
-* `Cslib.Crypto.RLWE.TFHE.bootInterpretation`: homomorphic `Cslib.Circuits.Interpretation` of
+* `Cslib.Crypto.RLWE.TFHE.BootBinGate`, `Cslib.Crypto.RLWE.TFHE.BootBinGate.affineInput`,
+  `Cslib.Crypto.RLWE.TFHE.bootInterpretation`: bootstrapped binary gate selector, shared affine
+  input construction, and homomorphic `Cslib.Circuits.Interpretation` of
   `Cslib.Circuits.Boolean.signature` on `LWECiphertext n q`.
 * `Cslib.Crypto.RLWE.TFHE.bootGateMarginOK`: natural-number noise-margin guard
   `16 * d * B + 2 * q * (1 + BitString.weight s) < d * q`.
@@ -88,6 +91,9 @@ No `register_result` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.TFHE.decodeBool_of_encryptsBool`: decoding soundness under `B < q / 8`.
+* `Cslib.Crypto.RLWE.TFHE.signLUT_modSwitch_eq`,
+  `Cslib.Crypto.RLWE.TFHE.signLUT_modSwitch_affine`: deterministic post-modulus-switch
+  `signLUT` phase correctness before accounting for evaluation-key noise.
 * `Cslib.Crypto.RLWE.TFHE.encryptsBool_bootInterpretation`: correctness and noise refresh for
   every operation in `Cslib.Circuits.Boolean.Op`, under `8 ∣ q` and `bootGateMarginOK`.
 * `Cslib.Crypto.RLWE.TFHE.encryptsBool_bootXor`: correctness and noise refresh for `bootXor` under
@@ -199,41 +205,34 @@ structure ValidEvalKey {d n q ℓ ℓ_ks : ℕ} (b_g b_ks B_rgsw B_lweks : ℕ)
     IsLWEKeySwitchKey b_ks (binarySecret q s) S.coeffs ek.ksk e_ksk ∧
     ∀ j r, |e_ksk j r| ≤ B_lweks
 
-/-- One `pbs` call with `signLUT` returns the half-circle of its input phase: if the phase is
-`k * (q / 8) + e` with `|e| ≤ E`, the centre `k` lies at least `rad` eighths inside the half-circle
-encoding `b`, and `8 * d * E + 2 * q * (1 + BitString.weight s) < rad * d * q`, then the output
-encrypts `b` with noise at most `pbsNoiseBound`. -/
-private theorem encryptsBool_pbs_signLUT {d n q ℓ ℓ_ks : ℕ} [NeZero d]
-    {b_g b_ks B_rgsw B_lweks : ℕ} {S : Negacyclic (ZMod q) d} {s : Fin n → Bool}
-    {ek : TFHEEvalKey d n q ℓ ℓ_ks}
-    (hq8 : 8 ∣ q) (hek : ValidEvalKey b_g b_ks B_rgsw B_lweks S s ek)
-    {ct : LWECiphertext n q} {k rad E : ℕ} {e : ℤ} {b : Bool}
+/-- Deterministic post-modulus-switch `signLUT` phase correctness: if `ct`'s phase is
+`k * (q / 8) + e` with `|e| ≤ E`, `k` lies at least `rad` eighths inside the half-circle encoding
+`b`, and `8 * d * E + 2 * q * (1 + BitString.weight s) < rad * d * q`, then `signLUT d q` at the
+modulus-switched phase evaluates to `boolPhase q b`. -/
+theorem signLUT_modSwitch_eq {d n q : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+    {s : Fin n → Bool} {ct : LWECiphertext n q} {k rad E : ℕ} {e : ℤ} {b : Bool}
     (hct : ct.phase (binarySecret q s) = (((k : ℤ) * (q / 8 : ℕ) + e : ℤ) : ZMod q))
     (he : |e| ≤ (E : ℤ))
     (hk : if b then rad ≤ k ∧ k + rad ≤ 4 else 4 + rad ≤ k ∧ k + rad ≤ 8)
     (hmargin : 8 * d * E + 2 * q * (1 + BitString.weight s) < rad * d * q) :
-    EncryptsBool q s (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)
-      (pbs b_g b_ks ek.bk ek.ksk (signLUT d q) ct) b := by
+    signLUT d q ((lweModSwitch (2 * d) ct).phase (binarySecret (2 * d) s)) =
+      (boolPhase q b : ZMod q) := by
   have hd : 0 < d := NeZero.pos d
   have hq : 0 < q := Nat.pos_of_mul_pos_left (Nat.lt_of_le_of_lt (Nat.zero_le _) hmargin)
   have : NeZero q := ⟨hq.ne'⟩
   have : NeZero (2 * d) := ⟨by omega⟩
   obtain ⟨Δ, hΔ⟩ := hq8
   rw [show q / 8 = Δ by omega] at hct
-  obtain ⟨e₀, e₁, hbk, he₀, he₁⟩ := hek.hbk
-  obtain ⟨e_ksk, hksk, he_ksk⟩ := hek.hksk
-  obtain ⟨μ, e_out, -, hμ, hph, he_out⟩ := phase_pbs b_g b_ks B_rgsw B_lweks hek.hq_g hek.hq_ks
-    S s ek.bk e₀ e₁ hbk he₀ he₁ ek.ksk e_ksk hksk he_ksk (signLUT d q) isNegacyclicLUT_signLUT
-    ct _ hct
+  obtain ⟨μ, hμ_ph, hμ⟩ := phase_lweModSwitch_error_le hq (by omega : 0 < 2 * d) s ct _ hct
+  rw [hμ_ph]
   -- Clearing denominators in `hμ` places `4 * μ` within `rad * d` of `k * d`.
   have hwin : |4 * μ - (k : ℤ) * d| < (rad : ℤ) * d := by
     have hΔQ : (0 : ℚ) < Δ := by exact_mod_cast (show 0 < Δ by omega)
-    have hΔne : (Δ : ℚ) ≠ 0 := hΔQ.ne'
     have hqQ : (q : ℚ) = 8 * Δ := by exact_mod_cast hΔ
     have hmQ : 8 * (d : ℚ) * E + 2 * q * (1 + (BitString.weight s : ℚ)) < rad * d * q := by
       exact_mod_cast hmargin
     have hkey : (Δ : ℚ) * (4 * μ - k * d) =
-        4 * Δ * ((μ : ℚ) - 2 * d / q * (((k : ℤ) * (Δ : ℕ) + e : ℤ) : ℚ)) + d * e := by
+        4 * Δ * ((μ : ℚ) - (2 * d : ℕ) / q * (((k : ℤ) * (Δ : ℕ) + e : ℤ) : ℚ)) + d * e := by
       rw [hqQ]
       push_cast
       field_simp
@@ -258,21 +257,63 @@ private theorem encryptsBool_pbs_signLUT {d n q ℓ ℓ_ks : ℕ} [NeZero d]
     rw [← Nat.add_mul]; exact Nat.mul_le_mul_right d hk8.2
   have hval : (((μ : ZMod (2 * d)).val : ℕ) : ℤ) = μ := by
     rw [ZMod.val_intCast, Int.emod_eq_of_lt (by omega) (by omega)]
-  have hsign : signLUT d q (μ : ZMod (2 * d)) = (boolPhase q b : ZMod q) := by
-    cases b with
-    | true =>
-      simp only [↓reduceIte] at hk
-      have hkd₃ : k * d + rad * d ≤ 4 * d := by
-        rw [← Nat.add_mul]; exact Nat.mul_le_mul_right d hk.2
-      simp only [signLUT, show (μ : ZMod (2 * d)).val < d by omega, ↓reduceIte, boolPhase,
-        Int.cast_natCast]
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte] at hk
-      have hkd₃ : 4 * d + rad * d ≤ k * d := by
-        rw [← Nat.add_mul]; exact Nat.mul_le_mul_right d hk.1
-      simp only [signLUT, show ¬ (μ : ZMod (2 * d)).val < d by omega, ↓reduceIte, boolPhase,
-        Bool.false_eq_true, Int.cast_neg, Int.cast_natCast]
-  exact ⟨e_out, by rw [hph, hsign, Int.cast_add], he_out⟩
+  cases b with
+  | true =>
+    simp only [↓reduceIte] at hk
+    have hkd₃ : k * d + rad * d ≤ 4 * d := by
+      rw [← Nat.add_mul]; exact Nat.mul_le_mul_right d hk.2
+    simp only [signLUT, show (μ : ZMod (2 * d)).val < d by omega, ↓reduceIte, boolPhase,
+      Int.cast_natCast]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at hk
+    have hkd₃ : 4 * d + rad * d ≤ k * d := by
+      rw [← Nat.add_mul]; exact Nat.mul_le_mul_right d hk.1
+    simp only [signLUT, show ¬ (μ : ZMod (2 * d)).val < d by omega, ↓reduceIte, boolPhase,
+      Bool.false_eq_true, Int.cast_neg, Int.cast_natCast]
+
+/-- Deterministic post-modulus-switch `signLUT` phase correctness for affine gate combinations
+`shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩`. -/
+theorem signLUT_modSwitch_affine {d n q B : ℕ} [NeZero d] (hq8 : 8 ∣ q)
+    {s : Fin n → Bool} {f : Bool → Bool → Bool} {scale rad : ℕ} {off : ℤ} {offset : ZMod q}
+    (hoff : offset = (off : ZMod q) * ((q / 8 : ℕ) : ZMod q))
+    (hf : ∀ b₁ b₂ : Bool,
+      let k := (((scale : ℤ) * ((if b₁ then 1 else -1) + (if b₂ then 1 else -1)) + off) % 8).toNat
+      if f b₁ b₂ then rad ≤ k ∧ k + rad ≤ 4 else 4 + rad ≤ k ∧ k + rad ≤ 8)
+    (hmargin : 8 * d * (2 * scale * B) + 2 * q * (1 + BitString.weight s) < rad * d * q)
+    {ct₁ ct₂ : LWECiphertext n q} {b₁ b₂ : Bool} {e₁ e₂ : ℤ}
+    (hp₁ : ct₁.phase (binarySecret q s) = ((boolPhase q b₁ + e₁ : ℤ) : ZMod q))
+    (hp₂ : ct₂.phase (binarySecret q s) = ((boolPhase q b₂ + e₂ : ℤ) : ZMod q))
+    (he₁ : |e₁| ≤ (B : ℤ)) (he₂ : |e₂| ≤ (B : ℤ)) :
+    signLUT d q ((lweModSwitch (2 * d)
+        (shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩)).phase
+        (binarySecret (2 * d) s)) = (boolPhase q (f b₁ b₂) : ZMod q) := by
+  have hk := hf b₁ b₂
+  dsimp only at hk
+  generalize hc : (scale : ℤ) * ((if b₁ then 1 else -1) + (if b₂ then 1 else -1)) + off = c at hk
+  have h8 : (8 : ZMod q) * ((q / 8 : ℕ) : ZMod q) = 0 := by
+    rw [← Nat.cast_ofNat, ← Nat.cast_mul, Nat.mul_div_cancel' hq8, ZMod.natCast_self]
+  have hb_cast : ∀ x : Bool, (boolPhase q x : ZMod q) =
+      ((if x then (1 : ℤ) else -1 : ℤ) : ZMod q) * ((q / 8 : ℕ) : ZMod q) := by
+    intro x; cases x <;> simp only [boolPhase, Bool.false_eq_true, ↓reduceIte, Int.cast_neg,
+      Int.cast_one, Int.cast_natCast, neg_one_mul, one_mul]
+  -- Reduce the centre modulo `8`: `8 * (q / 8)` vanishes in `ZMod q`.
+  have hdiff : (scale : ZMod q) * (((if b₁ then (1 : ℤ) else -1 : ℤ) : ZMod q) +
+      ((if b₂ then (1 : ℤ) else -1 : ℤ) : ZMod q)) + (off : ZMod q) =
+      (((c % 8).toNat : ℕ) : ZMod q) + 8 * ((c / 8 : ℤ) : ZMod q) := by
+    have h := congrArg (Int.cast : ℤ → ZMod q)
+      (hc.trans (show c = ((c % 8).toNat : ℤ) + 8 * (c / 8) by omega))
+    simpa only [Int.cast_add, Int.cast_mul, Int.cast_natCast, Int.cast_ofNat] using h
+  refine signLUT_modSwitch_eq hq8 (k := (c % 8).toNat) (E := 2 * scale * B)
+    (e := (scale : ℤ) * (e₁ + e₂)) ?_ ?_ hk hmargin
+  · rw [phase_shiftLWECt, LWECiphertext.phase, smul_dotProduct, add_dotProduct, ← smul_sub,
+      add_sub_add_comm, ← LWECiphertext.phase, ← LWECiphertext.phase, hp₁, hp₂, nsmul_eq_mul,
+      hoff]
+    simp only [Int.cast_add, Int.cast_mul, Int.cast_natCast, hb_cast]
+    linear_combination ((q / 8 : ℕ) : ZMod q) * hdiff + ((c / 8 : ℤ) : ZMod q) * h8
+  · rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg scale)]
+    have := abs_add_le e₁ e₂
+    push_cast
+    nlinarith
 
 /-- Bootstrapped affine gate: one `pbs` call with `signLUT` on `scale • (ct₁ + ct₂)` shifted by
 `off * (q / 8)` encrypts `f b₁ b₂` with noise at most `pbsNoiseBound`, provided that for all input
@@ -294,50 +335,52 @@ private theorem encryptsBool_pbs_affine {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
       (pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
         (shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩))
       (f b₁ b₂) := by
+  have hq : 0 < q := Nat.pos_of_mul_pos_left (Nat.lt_of_le_of_lt (Nat.zero_le _) hmargin)
+  have : NeZero q := ⟨hq.ne'⟩
   obtain ⟨e₁, hp₁, he₁⟩ := h₁
   obtain ⟨e₂, hp₂, he₂⟩ := h₂
-  have hk := hf b₁ b₂
-  dsimp only at hk
-  generalize hc : (scale : ℤ) * ((if b₁ then 1 else -1) + (if b₂ then 1 else -1)) + off = c at hk
-  have h8 : (8 : ZMod q) * ((q / 8 : ℕ) : ZMod q) = 0 := by
-    rw [← Nat.cast_ofNat, ← Nat.cast_mul, Nat.mul_div_cancel' hq8, ZMod.natCast_self]
-  have hb_cast : ∀ x : Bool, (boolPhase q x : ZMod q) =
-      ((if x then (1 : ℤ) else -1 : ℤ) : ZMod q) * ((q / 8 : ℕ) : ZMod q) := by
-    intro x; cases x <;> simp only [boolPhase, Bool.false_eq_true, ↓reduceIte, Int.cast_neg,
-      Int.cast_one, Int.cast_natCast, neg_one_mul, one_mul]
-  -- Reduce the centre modulo `8`: `8 * (q / 8)` vanishes in `ZMod q`.
-  have hdiff : (scale : ZMod q) * (((if b₁ then (1 : ℤ) else -1 : ℤ) : ZMod q) +
-      ((if b₂ then (1 : ℤ) else -1 : ℤ) : ZMod q)) + (off : ZMod q) =
-      (((c % 8).toNat : ℕ) : ZMod q) + 8 * ((c / 8 : ℤ) : ZMod q) := by
-    have h := congrArg (Int.cast : ℤ → ZMod q)
-      (hc.trans (show c = ((c % 8).toNat : ℤ) + 8 * (c / 8) by omega))
-    simpa only [Int.cast_add, Int.cast_mul, Int.cast_natCast, Int.cast_ofNat] using h
-  refine encryptsBool_pbs_signLUT hq8 hek (k := (c % 8).toNat) (E := 2 * scale * B)
-    (e := (scale : ℤ) * (e₁ + e₂)) ?_ ?_ hk hmargin
-  · rw [phase_shiftLWECt, LWECiphertext.phase, smul_dotProduct, add_dotProduct, ← smul_sub,
-      add_sub_add_comm, ← LWECiphertext.phase, ← LWECiphertext.phase, hp₁, hp₂, nsmul_eq_mul,
-      hoff]
-    simp only [Int.cast_add, Int.cast_mul, Int.cast_natCast, hb_cast]
-    linear_combination ((q / 8 : ℕ) : ZMod q) * hdiff + ((c / 8 : ℤ) : ZMod q) * h8
-  · rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg scale)]
-    have := abs_add_le e₁ e₂
-    push_cast
-    nlinarith
+  obtain ⟨e₀, e₁', hbk, he₀, he₁'⟩ := hek.hbk
+  obtain ⟨e_ksk, hksk, he_ksk⟩ := hek.hksk
+  let ct_in := shiftLWECt offset ⟨scale • (ct₁.mask + ct₂.mask), scale • (ct₁.body + ct₂.body)⟩
+  obtain ⟨μ, e_out, hms, -, hph, he_out⟩ := phase_pbs b_g b_ks B_rgsw B_lweks hek.hq_g hek.hq_ks
+    S s ek.bk e₀ e₁' hbk he₀ he₁' ek.ksk e_ksk hksk he_ksk (signLUT d q) isNegacyclicLUT_signLUT
+    ct_in ((ct_in.phase (binarySecret q s)).val : ℤ)
+      (by rw [Int.cast_natCast, ZMod.natCast_zmod_val])
+  have hsign := signLUT_modSwitch_affine hq8 hoff hf hmargin hp₁ hp₂ he₁ he₂
+  rw [← hms] at hph
+  exact ⟨e_out, by rw [hph, hsign, Int.cast_add], he_out⟩
 
 /-! ### Homomorphic De Morgan Interpretation and Single-PBS XOR -/
 
+/-- Bootstrapped binary gate selector (`and`, `or`, `xor`). -/
+inductive BootBinGate where
+  /-- Homomorphic logical AND. -/
+  | and
+  /-- Homomorphic logical OR. -/
+  | or
+  /-- Homomorphic logical XOR (`bootXor`). -/
+  | xor
+  deriving DecidableEq
+
+/-- Affine shifted-sum LWE ciphertext fed to `pbs ... (signLUT d q)` for a `BootBinGate`. -/
+@[expose] def BootBinGate.affineInput {n q : ℕ} (ct₁ ct₂ : LWECiphertext n q) :
+    BootBinGate → LWECiphertext n q
+  | .and => shiftLWECt (-((q / 8 : ℕ) : ZMod q)) ⟨ct₁.mask + ct₂.mask, ct₁.body + ct₂.body⟩
+  | .or => shiftLWECt ((q / 8 : ℕ) : ZMod q) ⟨ct₁.mask + ct₂.mask, ct₁.body + ct₂.body⟩
+  | .xor => shiftLWECt ((2 * (q / 8) : ℕ) : ZMod q)
+      ⟨2 • (ct₁.mask + ct₂.mask), 2 • (ct₁.body + ct₂.body)⟩
+
 /-- Homomorphic interpretation of `Cslib.Circuits.Boolean.signature` on `LWECiphertext n q`.
 A constant is a noiseless trivial ciphertext and negation negates mask and body, neither calling
-`pbs`; `and` and `or` each apply one `pbs` call with `signLUT` to the sum of their inputs shifted
-by `-(q / 8)` and `+(q / 8)` respectively. -/
+`pbs`; `and` and `or` each apply one `pbs` call with `signLUT` to `BootBinGate.affineInput`. -/
 @[expose] def bootInterpretation {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_ks : ℕ)
     (ek : TFHEEvalKey d n q ℓ ℓ_ks) : Interpretation Boolean.signature (LWECiphertext n q)
   | .const b, _ => ⟨0, (boolPhase q b : ZMod q)⟩
   | .not, x => ⟨-(x 0).mask, -(x 0).body⟩
   | .and, x => pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
-      (shiftLWECt (-((q / 8 : ℕ) : ZMod q)) ⟨(x 0).mask + (x 1).mask, (x 0).body + (x 1).body⟩)
+      (BootBinGate.and.affineInput (x 0) (x 1))
   | .or, x => pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
-      (shiftLWECt ((q / 8 : ℕ) : ZMod q) ⟨(x 0).mask + (x 1).mask, (x 0).body + (x 1).body⟩)
+      (BootBinGate.or.affineInput (x 0) (x 1))
 
 /-- Natural-number noise-margin guard for bootstrapped `and` and `or` gates. -/
 @[expose] def bootGateMarginOK (d q B : ℕ) {n : ℕ} (s : Fin n → Bool) : Prop :=
@@ -378,21 +421,20 @@ theorem encryptsBool_bootInterpretation {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
     cases bits 0 <;> simp only [boolPhase, Bool.not_false, Bool.not_true, ↓reduceIte,
       Bool.false_eq_true, Int.cast_add, Int.cast_neg] <;> ring
   | and =>
-    simpa only [one_smul, bootInterpretation, gateOutputNoise, Boolean.interpretation] using
+    simpa only [one_smul, bootInterpretation, BootBinGate.affineInput, gateOutputNoise,
+      Boolean.interpretation] using
       encryptsBool_pbs_affine hq8 hek (f := (· && ·)) (scale := 1) (rad := 1) (off := -1)
         (offset := -((q / 8 : ℕ) : ZMod q)) (by simp) (by decide) hm (hargs 0) (hargs 1)
   | or =>
-    simpa only [one_smul, bootInterpretation, gateOutputNoise, Boolean.interpretation] using
+    simpa only [one_smul, bootInterpretation, BootBinGate.affineInput, gateOutputNoise,
+      Boolean.interpretation] using
       encryptsBool_pbs_affine hq8 hek (f := (· || ·)) (scale := 1) (rad := 1) (off := 1)
         (offset := ((q / 8 : ℕ) : ZMod q)) (by simp) (by decide) hm (hargs 0) (hargs 1)
 
-/-- Single-PBS homomorphic XOR: one `pbs` call with `signLUT` on twice the sum of the inputs
-shifted by `2 * (q / 8)`. -/
+/-- Single-PBS homomorphic XOR: one `pbs` call with `signLUT` on `BootBinGate.xor.affineInput`. -/
 @[expose] def bootXor {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b_ks : ℕ)
     (ek : TFHEEvalKey d n q ℓ ℓ_ks) (ct₁ ct₂ : LWECiphertext n q) : LWECiphertext n q :=
-  pbs b_g b_ks ek.bk ek.ksk (signLUT d q)
-    (shiftLWECt ((2 * (q / 8) : ℕ) : ZMod q)
-      ⟨2 • (ct₁.mask + ct₂.mask), 2 • (ct₁.body + ct₂.body)⟩)
+  pbs b_g b_ks ek.bk ek.ksk (signLUT d q) (BootBinGate.xor.affineInput ct₁ ct₂)
 
 /-- Correctness and noise refresh for `bootXor`: if `8 ∣ q`, the evaluation key is valid and
 `16 * d * B + q * (1 + BitString.weight s) < d * q`, then `bootXor` maps encryptions of `b₁` and
@@ -407,8 +449,9 @@ theorem encryptsBool_bootXor {d n q ℓ ℓ_ks B : ℕ} [NeZero d]
     EncryptsBool q s (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks)
       (bootXor b_g b_ks ek ct₁ ct₂) (xor b₁ b₂) := by
   have hm : 8 * d * (2 * 2 * B) + 2 * q * (1 + BitString.weight s) < 2 * d * q := by linarith
-  exact encryptsBool_pbs_affine hq8 hek (f := xor) (scale := 2) (rad := 2) (off := 2)
-    (by simp only [Nat.cast_mul, Nat.cast_ofNat, Int.cast_ofNat]) (by decide) hm h₁ h₂
+  simpa only [bootXor, BootBinGate.affineInput] using
+    encryptsBool_pbs_affine hq8 hek (f := xor) (scale := 2) (rad := 2) (off := 2)
+      (by simp only [Nat.cast_mul, Nat.cast_ofNat, Int.cast_ofNat]) (by decide) hm h₁ h₂
 
 /-! ### Depth-Independent Circuit Evaluation -/
 
