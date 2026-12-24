@@ -91,8 +91,8 @@ claimed.
 * `Family.isPPTOn_samplePKWord`, `Family.isPPTOn_keyGen`, `Family.isPPTOn_encrypt`,
   `Family.eval_keyGen`, `Family.eval_encrypt`: efficiency, and the word scheme computes `keyGenDet`
   (jointly with the secret key) and `encryptDet`.
-* `Family.closeTo_samplePKWord`: statistical distance `1 / 2 ^ κ` between `samplePKWord κ s` and
-  `idealPKWord κ s`.
+* `Family.closeTo_samplePKWord`: statistical distance at most `1 / 2 ^ κ` between
+  `samplePKWord κ s` and `idealPKWord κ s`.
 * `Cslib.Crypto.RLWE.PublicKey.Family.uniformPK_advantage_negligible`,
   `Family.indCPAOf_of_decisionModuleLWEWith`: uniform-public-key second hop and chosen-message
   security.
@@ -213,15 +213,12 @@ theorem bgv_decrypt_encryptDet {d t q B_s B_e B_u B_e' : ℕ} [NeZero t]
 
 /-! ### Residue words -/
 
-private theorem coeffResidues_eq_polyResidues {d q : ℕ} (p : Negacyclic (ZMod q) d) :
-    coeffResidues p = polyResidues p.coeffs := by
-  exact List.ext_getElem (by simp [coeffResidues, polyResidues]) fun i hi _ => by
-    have hid : i < d := by simpa [coeffResidues] using hi
-    simp [coeffResidues, polyResidues, flattenPolyVec, Fin.modNat, Nat.mod_eq_of_lt hid]
-
 private theorem padResidues_eq_coeffResidues {d q : ℕ} (l : List ℕ) :
     padResidues d q l = coeffResidues (decodePolyResidues d q l) := by
-  rw [padResidues_eq_polyResidues, coeffResidues_eq_polyResidues]
+  rw [padResidues_eq_polyResidues]
+  exact List.ext_getElem (by simp [coeffResidues, polyResidues]) fun i hi _ => by
+    have hid : i < d := by simpa [polyResidues] using hi
+    simp [coeffResidues, polyResidues, flattenPolyVec, Fin.modNat, Nat.mod_eq_of_lt hid]
 
 /-- `a * u + c • e` on residue lists, reading `u` and `e` with `decodePolyResidues`. -/
 @[expose] def mulAddRes (d q c : ℕ) (a u e : List ℕ) : List ℕ :=
@@ -247,8 +244,8 @@ theorem mulAddRes_eq {d q : ℕ} [NeZero q] (c : ℕ) (a : Negacyclic (ZMod q) d
 /-- `ctWord` on `polyResidues` equals `encodeCiphertext`. -/
 theorem ctWord_eq {d q : ℕ} [NeZero q] (ct : Ciphertext d q) :
     ctWord d q (polyResidues ct.mask.coeffs) (polyResidues ct.body.coeffs) =
-      encodeCiphertext ct := by
-  exact encodeRLWEBatchResidues_polyResidues (fun _ : Fin 1 => ct)
+      encodeCiphertext ct :=
+  encodeRLWEBatchResidues_polyResidues (fun _ : Fin 1 => ct)
 
 private theorem decode_encodeCiphertext {d q : ℕ} (ct : Ciphertext d q) :
     decodeRLWEBatchResidues 1 d (encodeCiphertext ct) =

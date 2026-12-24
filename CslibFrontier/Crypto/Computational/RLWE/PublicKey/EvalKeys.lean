@@ -49,8 +49,8 @@ This module complements `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean`
 without evaluation keys), `CslibFrontier/Crypto/Computational/RLWE/BFV.lean` (fixed-message
 secret-key one-time `relinEncodedEnsemble`), and `CslibFrontier/Crypto/Computational/RLWE/BGV.lean`
 (fixed-message secret-key `evalKey_fixedMessage_of_circularSecure`). Word-level decryptors and
-fresh-encryption decryption-failure bounds are outside this module and connect via the public
-marginal equations `bfvKeyGenWithRelin_map_pk_sk` and `bgvKeyGenWithEvalKeys_map_pk_sk`. BFV and
+fresh-encryption decryption-failure bounds are planned for a separate follow-up module connecting
+via `bfvKeyGenWithRelin_map_pk_sk` and `bgvKeyGenWithEvalKeys_map_pk_sk`. BFV and
 BGV circular security (`Cslib.Crypto.RLWE.BFV.CircularSecure`,
 `Cslib.Crypto.RLWE.BGV.CircularSecure`) are kept strictly separate from rank-1 two-sample
 `DecisionModuleLWEWith`; no new hardness assumption is introduced. Key-generation errors for `rlk`
@@ -553,7 +553,7 @@ theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → �
 /-- BGV key generation returning `(encProd (encProd encBits encBits) encBits ((rlk, autk), pk), sk)`
 with `η`-scaled relinearization key `rlk` (`s^2 → s`), substitution key `autk` (`τ_k(s) → s`), and
 public key `pk`. The algorithm is total in `k`; its ring-substitution equation
-(`eval_bgvKeyGenWithEvalKeys`) requires `Odd (k κ)`, and invertibility of `τ_k` requires
+(`eval_bgvKeyGenWithEvalKeys`) requires `Odd (k κ)`, and `τ_k` is invertible when
 `Nat.Coprime (k κ) (F.d κ)`. -/
 noncomputable def bgvKeyGenWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ) (κ : ℕ) :
     ProbComp (List Bool × List Bool) := do
