@@ -8,9 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Computational.RLWE.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
 public import CslibFrontier.Crypto.Computational.RLWE.RNSArithmetic
 
+import CslibFrontier.Crypto.Computational.RLWE.CKKS
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -19,18 +20,17 @@ import Mathlib.Tactic.Ring
 /-!
 # Full-RNS CKKS Approximate Arithmetic Homomorphic Encryption
 
-Formalizes pure-RNS CKKS symmetric encryption, addition, modulus dropping, relinearized
-multiplication, prime-dropping rescaling, combined multiplication-relinearization-rescaling, and
-approximate decryption over an `RNSBasis` `B` (background: [CheonKimKimSong2017],
-[BajardEynardHasanZucca2017], [HaleviPolyakovShoup2019], [LeeLeeLeeKimNo2021]).
+Formalizes pure-RNS CKKS symmetric encryption, addition, relinearized multiplication,
+prime-dropping rescaling, combined multiplication-relinearization-rescaling, and approximate
+decryption over an `RNSBasis` `B` (background: [CheonKimKimSong2017], [BajardEynardHasanZucca2017],
+[HaleviPolyakovShoup2019], [LeeLeeLeeKimNo2021]).
 
 A level-`k` RNS-CKKS ciphertext over `B : RNSBasis k` is represented limbwise as
 `∀ i : Fin k, Ciphertext d (B.q i)`, so every homomorphic operation operates strictly on limb
 residues without reconstructing elements of `ZMod B.Q`:
 
-1. **Encryption, addition, and level dropping** (`rnsEncrypt`, `rnsAdd`, `rnsDropLevel`): limbwise
-   RLWE encryption, componentwise addition, and dropping the last modulus `B.q (Fin.last k)` without
-   rescaling (preserving exact integer phase and canonical-embedding error).
+1. **Encryption and addition** (`rnsEncrypt`, `rnsAdd`): limbwise RLWE encryption and componentwise
+   addition over `B`.
 2. **Relinearized multiplication** (`rnsMulRelin`, `rnsMulRelinError`): limbwise `RLWE.tensorMul`
    followed by the shared `Cslib.Crypto.RLWE.rnsRelin` using centered CRT digits without a special
    modulus, parameterized by arbitrary per-operand complex targets `w₁, w₂` so non-uniform RNS
@@ -63,7 +63,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.rnsEncrypt`: limbwise symmetric CKKS encryption over `RNSBasis k`.
 * `Cslib.Crypto.RLWE.CKKS.rnsAdd`: limbwise homomorphic addition of RNS-CKKS ciphertexts.
-* `Cslib.Crypto.RLWE.CKKS.rnsDropLevel`: modulus dropping from `B` to `B.init` without rescaling.
 * `Cslib.Crypto.RLWE.CKKS.rnsMulRelin`, `Cslib.Crypto.RLWE.CKKS.rnsMulRelinError`: pure-RNS
   multiplication with relinearization and its canonical-embedding `ℓ_∞` error bound.
 * `Cslib.Crypto.RLWE.CKKS.rnsRescale`, `Cslib.Crypto.RLWE.CKKS.rnsRescaleNoise`: pure-RNS
@@ -81,8 +80,6 @@ No `CslibFrontierResults/` entry is claimed.
   canonical-embedding error bound for `rnsEncrypt`.
 * `Cslib.Crypto.RLWE.CKKS.rnsAdd_phase_and_error_le`: additive phase and canonical-embedding error
   bound for `rnsAdd`.
-* `Cslib.Crypto.RLWE.CKKS.rnsDropLevel_phase_eq`: `rnsDropLevel` preserves the exact integer phase
-  on every remaining limb.
 * `Cslib.Crypto.RLWE.CKKS.rnsMulRelin_phase_and_error_le`: phase identity and canonical-embedding
   error bound for `rnsMulRelin`.
 * `Cslib.Crypto.RLWE.CKKS.rnsRescale_phase_and_coeff_error_le`,
@@ -127,11 +124,6 @@ open Cslib Cslib.Crypto.RLWE Finset
 @[expose] def rnsAdd {k d : ℕ} (B : RNSBasis k)
     (rct₁ rct₂ : ∀ i : Fin k, Ciphertext d (B.q i)) : ∀ i : Fin k, Ciphertext d (B.q i) :=
   fun i => rct₁ i + rct₂ i
-
-/-- Drop the last modulus `B.q (Fin.last k)` from an RNS-CKKS ciphertext without rescaling. -/
-@[expose] def rnsDropLevel {k d : ℕ} (B : RNSBasis (k + 1))
-    (rct : ∀ i : Fin (k + 1), Ciphertext d (B.q i)) : ∀ i : Fin k, Ciphertext d (B.init.q i) :=
-  fun i => rct i.castSucc
 
 /-- Pure-RNS CKKS multiplication: limbwise `tensorMul` followed by shared `RLWE.rnsRelin`. -/
 @[expose] def rnsMulRelin {k d : ℕ} (B : RNSBasis k)
@@ -218,15 +210,6 @@ theorem rnsAdd_phase_and_error_le {k d : ℕ} (hd : d ≠ 0) (B : RNSBasis k)
   rw [map_add, Pi.add_apply, add_sub_add_comm]
   exact (norm_add_le _ _).trans (add_le_add (hE₁ j) (hE₂ j))
 
-/-- `rnsDropLevel` preserves the exact limbwise decryption phase `castPoly p` on every limb of
-`B.init`. -/
-theorem rnsDropLevel_phase_eq {k d : ℕ} (B : RNSBasis (k + 1))
-    (s : ∀ i : Fin (k + 1), Negacyclic (ZMod (B.q i)) d)
-    (rct : ∀ i : Fin (k + 1), Ciphertext d (B.q i)) (p : Negacyclic ℤ d)
-    (hph : ∀ i, (rct i).phase (s i) = castPoly p) (i : Fin k) :
-    (rnsDropLevel B rct i).phase (s i.castSucc) = castPoly p :=
-  hph i.castSucc
-
 /-- Phase and canonical-embedding error bound for `rnsMulRelin`: parameterized by arbitrary complex
 slot targets `w₁, w₂` (supporting distinct per-level scales `Δ₁, Δ₂`) with `‖w_r j‖ ≤ M_r` and
 `‖σ(p_r) j - w_r j‖ ≤ E_r`. -/
@@ -293,12 +276,7 @@ theorem rnsRescale_phase_and_coeff_error_le {k d : ℕ} (B : RNSBasis (k + 1))
     funext i
     rw [rnsPolyEquiv_castPoly, rnsPolyEquiv_castPoly, map_sub, map_mul, hlift _ i, hlift _ i]
     exact hph i
-  have hdvd (r : Fin d) : (B.Q : ℤ) ∣ (b_int - a_int * s).coeffs r - p.coeffs r := by
-    rw [← ZMod.intCast_zmod_eq_zero_iff_dvd, Int.cast_sub, sub_eq_zero]
-    have h := congrArg (fun g : Negacyclic (ZMod B.Q) d => g.coeffs r) hphQ
-    simpa only [castPoly, coeffs_mapPoly, Int.coe_castRingHom] using h
-  choose u_fn hu_fn using hdvd
-  let u := Negacyclic.ofCoeffs u_fn
+  obtain ⟨u, hu⟩ := exists_quot_of_castPoly_eq B.Q (b_int - a_int * s) p hphQ
   obtain ⟨ha_eq, hb_eq, -, herr_q⟩ := bgvRNSModDownPoly_phase_error_le B.init 1 q_last
     (B.q_pos (Fin.last k)) B.coprime_init_Q_last (Nat.coprime_one_left q_last) a_int b_int s
   let a' := bgvRNSModDownPolyInt 1 q_last a_int
@@ -322,15 +300,15 @@ theorem rnsRescale_phase_and_coeff_error_le {k d : ℕ} (B : RNSBasis (k + 1))
     rw [hmod _ ha_eq, hmod _ hb_eq, map_sub, map_sub, map_mul, castPoly_Q_smul B.init u i, sub_zero]
   · have hq_ne : (q_last : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (B.q_ne_zero (Fin.last k))
     have hsplit : ((b_int - a_int * s).coeffs r : ℝ) =
-        (p.coeffs r : ℝ) + (B.init.Q : ℝ) * (q_last : ℝ) * (u_fn r : ℝ) := by
-      have hZ := hu_fn r
-      rw [B.Q_eq_init_mul_last, Nat.cast_mul, sub_eq_iff_eq_add'] at hZ
+        (p.coeffs r : ℝ) + (B.init.Q : ℝ) * (q_last : ℝ) * (u.coeffs r : ℝ) := by
+      have hZ := congrArg (fun g : Negacyclic ℤ d => g.coeffs r) hu
+      rw [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
+        smul_eq_mul, B.Q_eq_init_mul_last, Nat.cast_mul] at hZ
       exact_mod_cast hZ
     have heq_r : ((b' - a' * s - (B.init.Q : ℤ) • u).coeffs r : ℝ) - (p.coeffs r : ℝ) / q_last =
         ((b' - a' * s).coeffs r : ℝ) - ((b_int - a_int * s).coeffs r : ℝ) / q_last := by
       rw [hsplit, Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub, Negacyclic.coeffs_smul,
         Pi.smul_apply, smul_eq_mul, Int.cast_mul, Int.cast_natCast]
-      dsimp only [u]
       field_simp
       ring
     simpa only [heq_r, a', b', q_last, Rat.cast_abs, Rat.cast_sub, Rat.cast_intCast, Rat.cast_div,
@@ -667,9 +645,5 @@ private example :
     exact ⟨p', hp', fun j => by
       rw [← show (basisBig.q (Fin.last 2) : ℂ) = 1019 by exact_mod_cast hql]
       exact he' j⟩
-
--- Negative boundary witness: non-coprime moduli (`6, 10`) violate `Nat.Coprime`, and `q_last = 1`
--- violates `1 < q i`.
-private example : ¬ Nat.Coprime 6 10 ∧ ¬ (1 < 1) := by decide
 
 end Cslib.Crypto.RLWE.CKKS
