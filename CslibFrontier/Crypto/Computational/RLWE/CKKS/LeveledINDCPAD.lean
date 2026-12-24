@@ -291,11 +291,6 @@ structure LeveledCt (d L : ℕ) (moduli : Fin (L + 1) → ℕ) where
       rawStepMeta P op us = some info ∧ admissibleMeta P info = true :=
   Option.filter_eq_some_iff
 
-private theorem abs_mul_poly_le {d A B : ℕ} {p r : Negacyclic ℤ d}
-    (hp : ∀ i, |p.coeffs i| ≤ (A : ℤ)) (hr : ∀ i, |r.coeffs i| ≤ (B : ℤ)) (i : Fin d) :
-    |(p * r).coeffs i| ≤ ((d * A * B : ℕ) : ℤ) := by
-  simpa only [Negacyclic.coeffs_mul, Nat.cast_mul] using abs_negacyclicMul_le hp hr i
-
 private theorem abs_polyNormInf_le {d : ℕ} (p : Negacyclic ℤ d) (i : Fin d) :
     |p.coeffs i| ≤ (polyNormInf p : ℤ) := by
   rw [← Int.natCast_natAbs]
@@ -345,9 +340,11 @@ private theorem abs_roundScalePoly_le {d q' q M : ℕ} (hq : 0 < q) {p : Negacyc
     at htri
   have hz : (q' : ℤ) * |p.coeffs i| ≤ (q' : ℤ) * (M : ℤ) :=
     mul_le_mul_of_nonneg_left (hp i) (Int.natCast_nonneg q')
-  have hmul : |(roundScalePoly q' q p).coeffs i| * (2 * (q : ℤ)) ≤
-      ((2 * q' * M + q : ℕ) : ℤ) := by push_cast; nlinarith
-  exact ((Int.le_ediv_iff_mul_le (by omega)).mpr hmul).trans_eq (by push_cast; rfl)
+  have hmul : |(roundScalePoly q' q p).coeffs i| * ((2 * q : ℕ) : ℤ) ≤
+      ((2 * q' * M + q : ℕ) : ℤ) := by
+    push_cast
+    nlinarith
+  exact ((Int.le_ediv_iff_mul_le (by omega)).mpr hmul).trans_eq (Int.natCast_ediv _ _).symm
 
 /-- Plaintext semantics of a leveled CKKS operation on `Option`-wrapped admissible messages.
 Returns `none` on `none` inputs, wrong arity, level mismatch, level-`0` rescaling, budget overflow,
@@ -386,7 +383,7 @@ or modulus wrap-around. -/
         dsimp only [rawStepMeta] at hr
         split at hr
         · cases hr
-          exact abs_mul_poly_le x₁.bound x₂.bound i
+          exact Negacyclic.abs_mul_coeffs_le x₁.bound x₂.bound i
         · cases hr
   | .rescale, [some x] =>
       mkPlain .rescale [x.info]
@@ -407,7 +404,7 @@ or modulus wrap-around. -/
       mkPlain (.mulConst c) [x.info] (fun _ => c * x.poly) fun info hr i => by
         dsimp only [rawStepMeta] at hr
         cases hr
-        exact abs_mul_poly_le (abs_polyNormInf_le c) x.bound i
+        exact Negacyclic.abs_mul_coeffs_le (abs_polyNormInf_le c) x.bound i
   | _, _ => none
 
 /-- Homomorphic ciphertext evaluation under `pk`, applying the exact same `stepMeta` gate as
@@ -643,9 +640,9 @@ theorem mulRelin_phase_coeff_error_le {d b ksLen kskBd q M₁ M₂ E₁ E₂ : �
       dsimp only [tensorMul]
       ring)
   · intro i
-    have h1 := abs_le.mp (abs_mul_poly_le hm₁ he₂ i)
-    have h2 := abs_le.mp (abs_mul_poly_le hm₂ he₁ i)
-    have h3 := abs_le.mp (abs_mul_poly_le he₁ he₂ i)
+    have h1 := abs_le.mp (Negacyclic.abs_mul_coeffs_le hm₁ he₂ i)
+    have h2 := abs_le.mp (Negacyclic.abs_mul_coeffs_le hm₂ he₁ i)
+    have h3 := abs_le.mp (Negacyclic.abs_mul_coeffs_le he₁ he₂ i)
     have h4 := abs_le.mp (hbd i)
     simp only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_mul, tensorMul]
       at h1 h2 h3 h4 ⊢
@@ -663,7 +660,8 @@ theorem rescale_roundScalePoly_phase_error_le {d q q' B_s E : ℕ} [NeZero q]
     ∃ e', (CKKS.rescale q q' ct).phase (castPoly s) = castPoly (roundScalePoly q' q p + e') ∧
       ∀ i, |e'.coeffs i| ≤ (((2 * q' * E + q * (2 + d * B_s)) / (2 * q) : ℕ) : ℤ) := by
   by_cases hd : d = 0
-  · subst hd; exact ⟨0, Negacyclic.ext (funext fun i => i.elim0), fun i => i.elim0⟩
+  · subst hd
+    exact ⟨0, Negacyclic.ext (funext fun i => i.elim0), fun i => i.elim0⟩
   have hq_pos : 0 < q := NeZero.pos q
   obtain ⟨v', e_rs, hv'_ph, hv'_eq, he_rs, _⟩ := CKKS.rescale_phase_error_le hd s ct (p + e) hph
   refine ⟨v' - roundScalePoly q' q p, by rwa [add_sub_cancel], fun i =>
@@ -752,7 +750,7 @@ theorem validPair_eval {m L : ℕ} (P : LeveledFloodParams m L)
         simp only [h1.1, hs, ↓reduceDIte]
         exact validPair_sameLevel_un h1 fun _ e hph he => ⟨c0 * e,
           by rw [Ciphertext.phase_mulConst, hph, ← map_mul, mul_add],
-          fun i => (abs_mul_poly_le (abs_polyNormInf_le c0) he i).trans
+          fun i => (Negacyclic.abs_mul_coeffs_le (abs_polyNormInf_le c0) he i).trans
             (Int.ofNat_le.mpr (le_max_right _ _))⟩
       next hs => simp only [h1.1, hs, ValidPair]
     | _ => trivial
