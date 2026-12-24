@@ -383,8 +383,7 @@ theorem rnsDecrypt_rnsMulRescale {k m : ℕ} (B : RNSBasis (k + 1)) (s : Negacyc
     (fun i => z₁ i * z₂ i) hp' (fun r => (abs_coeffs_int_le_of_embedInt hm p' (fun i => ?_) r
       ).trans_lt hnowrap) herr j
   have hM12 (l : Fin (2 ^ m / 2)) : ‖z₁ l * z₂ l‖ ≤ M₁ * M₂ :=
-    (norm_mul _ _).le.trans (mul_le_mul (hM₁ l) (hM₂ l) (norm_nonneg _)
-      ((norm_nonneg _).trans (hM₁ l)))
+    norm_mul_le_of_le (hM₁ l) (hM₂ l)
   have hpl := hscale Δ_out hΔ_out (fun l => z₁ l * z₂ l) (M₁ * M₂) hM12 i
   linarith [norm_sub_norm_le (embedInt (pow_ne_zero m two_ne_zero) p' i)
     ((Δ_out : ℂ) * (z₁ i * z₂ i)), herr i]

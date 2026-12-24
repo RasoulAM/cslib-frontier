@@ -425,9 +425,7 @@ theorem Circuit.norm_evalPlain_le {m : ℕ} (hm : 1 ≤ m)
   induction c with
   | input ℓ idx => exact hin ℓ idx
   | add _ _ ih₁ ih₂ => exact fun j => (norm_add_le _ _).trans (add_le_add (ih₁ j) (ih₂ j))
-  | mulRescale _ _ ih₁ ih₂ =>
-    exact fun j => (norm_mul _ _).le.trans
-      (mul_le_mul (ih₁ j) (ih₂ j) (norm_nonneg _) ((norm_nonneg _).trans (ih₁ j)))
+  | mulRescale _ _ ih₁ ih₂ => exact fun j => norm_mul_le_of_le (ih₁ j) (ih₂ j)
   | rotate _ ih => exact fun _ => ih _
 
 /-- Minimal validity predicate for leveled CKKS evaluation using only secret-key coefficient

@@ -62,7 +62,7 @@ automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
 * `Cslib.Crypto.RLWE.CKKS.centerLiftPoly_castPoly_eq_of_real`,
   `Cslib.Crypto.RLWE.CKKS.norm_mul_approx_add_le`, `Cslib.Crypto.RLWE.CKKS.norm_decode_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.exists_rescale_real_error_le`: centered-lift guard, slotwise product,
-  decoding and rescaling error estimates shared by the single-key and multi-key CKKS modules.
+  decoding and rescaling error estimates shared by the single-key, RNS, and multi-key CKKS modules.
 
 ## Scope
 

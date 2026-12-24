@@ -34,8 +34,8 @@ security reduction, sampling law, or native runtime bound is claimed.
   from arbitrary integer lifts and an explicit carry equation (for any `p : ℕ`, including `0`).
 * `exists_moduleLWEModulusSwitch_phase_of_intCast`: the bound from any integer phase representative
   for any target modulus `p : ℕ`, including `0`.
-* `exists_moduleLWEModulusSwitch_phase`: the bound for the canonical original phase,
-  constructing the carry polynomial automatically.
+* `exists_moduleLWEModulusSwitch_phase`: the bound for the canonical original phase (for any
+  `p : ℕ`, including `0`), constructing the carry polynomial automatically.
 -/
 
 public section

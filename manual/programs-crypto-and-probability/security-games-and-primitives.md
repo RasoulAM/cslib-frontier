@@ -1110,8 +1110,8 @@ For numerical modulus conversion, import
 [`ZMod.modulusSwitch`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Foundations/Data/ZMod/ModulusSwitch.lean): take
 `valMinAbs`, multiply by the rational ratio `p / q`, round to the nearest integer with half
 ties toward positive infinity, and reduce modulo `p`. It is not a ring homomorphism.
-For `q,p > 0`, `exists_moduleLWEModulusSwitch_phase` supplies an integer representative of
-the target phase whose distance from the scaled canonical source phase is at most
+For `q > 0` and any `p` (including `0`), `exists_moduleLWEModulusSwitch_phase` supplies an integer
+representative of the target phase whose distance from the scaled canonical source phase is at most
 `(1 + ∑ j, ∑ l, |s j l|) / 2`. The secret at both moduli is the cast of the same integer
 vector. The representative supplied at the target need not be its centered lift.
 `exists_moduleLWEModulusSwitch_phase_of_lifts` exposes arbitrary integer lifts and their
