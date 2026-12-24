@@ -184,15 +184,6 @@ theorem norm_embedInt_ks_le {d b ℓ B_ksk : ℕ} (hd : d ≠ 0) (e_ks : Negacyc
   simpa only [Nat.cast_mul, mul_assoc] using norm_embedInt_le hd e_ks
     (B := ((ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) : ℝ)) (fun i => by exact_mod_cast hbd i) j
 
-private theorem norm_mul_approx_add_le {a b x y k : ℂ} {M₁ M₂ E₁ E₂ K : ℝ}
-    (hM₁ : ‖a‖ ≤ M₁) (hM₂ : ‖b‖ ≤ M₂) (hE₁ : ‖x - a‖ ≤ E₁) (hE₂ : ‖y - b‖ ≤ E₂)
-    (hK : ‖k‖ ≤ K) : ‖x * y + k - a * b‖ ≤ M₁ * E₂ + M₂ * E₁ + E₁ * E₂ + K := by
-  have hm {u v : ℂ} {U V : ℝ} (hu : ‖u‖ ≤ U) (hv : ‖v‖ ≤ V) : ‖u * v‖ ≤ U * V :=
-    (norm_mul u v).le.trans (mul_le_mul hu hv (norm_nonneg _) ((norm_nonneg _).trans hu))
-  rw [show x * y + k - a * b = a * (y - b) + b * (x - a) + (x - a) * (y - b) + k by ring]
-  exact norm_add_le_of_le (norm_add_le_of_le (norm_add_le_of_le (hm hM₁ hE₂) (hm hM₂ hE₁))
-    (hm hE₁ hE₂)) hK
-
 /-- CKKS multiplication + relinearization error bound:
 `‖σ(e_mul) j‖ ≤ ‖σ(m₁) j‖ * B₂ + ‖σ(m₂) j‖ * B₁ + B₁ * B₂ + d * ℓ * d * (2^b - 1) * B_ksk`. -/
 theorem mulRelin_error_le {d q : ℕ} [NeZero q] (hd : d ≠ 0) (b ℓ B_ksk : ℕ)
@@ -252,37 +243,26 @@ theorem rescale_phase_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
       (∀ j : Fin (d / 2),
         ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤
           (d : ℝ) * ((1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2)) := by
-  by_cases hq' : q' = 0
-  · subst hq'
-    have h0 (p : Negacyclic (ZMod q) d) :
-        Negacyclic.ofCoeffs (fun i => ZMod.modulusSwitch 0 (p.coeffs i)) = 0 :=
-      Negacyclic.ext (funext fun i => by simp [ZMod.modulusSwitch])
-    have hnn : 0 ≤ (1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2 := by positivity
-    exact ⟨0, 0, by simp [Ciphertext.phase, rescale, h0], by simp, fun _ => by simpa using hnn,
-      fun _ => by simpa using mul_nonneg (Nat.cast_nonneg d) hnn⟩
-  · have hc {q₀} (p : Negacyclic ℤ d) :
-        (castPoly (q := q₀) p).coeffs = fun l => (p.coeffs l : ZMod q₀) :=
-      funext fun _ => by simp [castPoly]
-    obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast
-      (NeZero.pos q) (Nat.pos_of_ne_zero hq') (fun _ : Fin 1 => ct.mask.coeffs, ct.body.coeffs)
-      (fun _ : Fin 1 => s.coeffs) v.coeffs (funext fun i => by
-        simpa only [Ciphertext.phase, Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, Pi.sub_apply,
-          hc, innerPoly, Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton] using
-          congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i) hph.symm)
-    let e_rs : Negacyclic ℝ d := mapPoly (Int.castRingHom ℝ) (Negacyclic.ofCoeffs e') -
-      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v
-    have he_coeff (i : Fin d) : |e_rs.coeffs i| ≤ (1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2 := by
-      have hq := he'_near i
-      simp only [Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton] at hq
-      rw [show e_rs.coeffs i = (((e' i : ℚ) - (q' : ℚ) / (q : ℚ) * (v.coeffs i : ℚ) : ℚ) : ℝ)
-        by simp [e_rs], ← Rat.cast_abs]
-      exact_mod_cast hq
-    refine ⟨Negacyclic.ofCoeffs e', e_rs, Negacyclic.ext (funext fun i => by
-      simpa only [moduleLWEModulusSwitch, rescale, Ciphertext.phase, Negacyclic.coeffs_sub,
-        Negacyclic.coeffs_mul, Pi.sub_apply, hc, innerPoly, Finset.univ_unique,
-        Fin.default_eq_zero, Finset.sum_singleton] using congrFun he'_ph i),
-      by simp [e_rs], he_coeff,
-      fun j => norm_canonicalEmbed_le d hd _ (fun k => by simpa using he_coeff k) j⟩
+  have hc {q₀} (p : Negacyclic ℤ d) :
+      (castPoly (q := q₀) p).coeffs = fun l => (p.coeffs l : ZMod q₀) :=
+    funext fun _ => by simp [castPoly]
+  obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg
+    (p := q') (NeZero.pos q) (fun _ : Fin 1 => ct.mask.coeffs, ct.body.coeffs)
+    (fun _ : Fin 1 => s.coeffs) v.coeffs (funext fun i => by
+      simpa only [Ciphertext.phase, Negacyclic.coeffs_sub, Negacyclic.coeffs_mul, Pi.sub_apply,
+        hc, innerPoly, Finset.univ_unique, Fin.default_eq_zero, Finset.sum_singleton] using
+        congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs i) hph.symm)
+  obtain ⟨e_rs, hrs, hco, hemb⟩ :=
+    exists_rescale_real_error_le hd q q' (Negacyclic.ofCoeffs e') v he'_near
+  have hB : (((1 + ∑ _j : Fin 1, ∑ l : Fin d, |(s.coeffs l : ℚ)|) / 2 : ℚ) : ℝ) =
+      (1 + ∑ l : Fin d, |(s.coeffs l : ℝ)|) / 2 := by
+    push_cast
+    simp
+  refine ⟨Negacyclic.ofCoeffs e', e_rs, Negacyclic.ext (funext fun i => by
+    simpa only [moduleLWEModulusSwitch, rescale, Ciphertext.phase, Negacyclic.coeffs_sub,
+      Negacyclic.coeffs_mul, Pi.sub_apply, hc, innerPoly, Finset.univ_unique,
+      Fin.default_eq_zero, Finset.sum_singleton] using congrFun he'_ph i),
+    hrs, fun i => (hco i).trans_eq hB, fun j => (hemb j).trans_eq (by rw [hB])⟩
 
 /-- CKKS cyclic 1-slot homomorphic rotation via `automorphKeySwitch` with `k = 5`. -/
 def rotate {d q : ℕ} (b ℓ : ℕ)
@@ -340,12 +320,8 @@ theorem decrypt_approx_error_le {d q : ℕ} (hd : d ≠ 0) {Δ : ℝ} (hΔ : 0 <
     (herr : ∀ j : Fin (d / 2), ‖embedInt hd v j - (Δ : ℂ) * target j‖ ≤ B)
     (j : Fin (d / 2)) :
     ‖decrypt hd Δ s ct j - target j‖ ≤ B / Δ := by
-  rw [decrypt, hph, centerLiftPoly_castPoly_eq_of_real hnowrap,
-    show decode hd Δ v j - target j = ((Δ : ℂ)⁻¹) * (embedInt hd v j - (Δ : ℂ) * target j) by
-      rw [decode_apply, ← embedInt_apply, mul_sub,
-        inv_mul_cancel_left₀ (Complex.ofReal_ne_zero.mpr hΔ.ne')],
-    norm_mul, norm_inv, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ, inv_mul_eq_div]
-  exact div_le_div_of_nonneg_right (herr j) hΔ.le
+  rw [decrypt, hph, centerLiftPoly_castPoly_eq_of_real hnowrap]
+  exact norm_decode_sub_le hd hΔ v target j (herr j)
 
 /-- Parameters for a leveled CKKS circuit with modulus chain `q`, scale chain `Δ`, base-`2^b`
 key-switching gadget `(b, ksLen, kskBound)`, secret bound `secretBound`, and fresh noise bound

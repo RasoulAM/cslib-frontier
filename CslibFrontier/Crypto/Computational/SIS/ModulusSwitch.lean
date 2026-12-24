@@ -33,6 +33,8 @@ security reduction, sampling law, or native runtime bound is claimed.
 * `exists_moduleLWEModulusSwitch_phase_of_lifts`: phase identity and rounding-error bounds
   from arbitrary integer lifts and an explicit carry equation.
 * `exists_moduleLWEModulusSwitch_phase_of_intCast`: the bound from any integer phase representative.
+* `exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg`: the same bound for every target modulus,
+  including `0`.
 * `exists_moduleLWEModulusSwitch_phase`: the bound for the canonical original phase,
   constructing the carry polynomial automatically.
 -/
@@ -178,6 +180,30 @@ theorem exists_moduleLWEModulusSwitch_phase_of_intCast {k n q p : ℕ}
   refine exists_moduleLWEModulusSwitch_phase_of_lifts hq hp ct u s v e w hu hv (funext fun i => ?_)
   have hi := hw i
   dsimp only [Pi.sub_apply]; linarith
+
+/-- `exists_moduleLWEModulusSwitch_phase_of_intCast` for every target modulus `p`: switching to
+`p = 0` gives the zero ciphertext, whose phase is the zero representative. -/
+theorem exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg {k n q p : ℕ}
+    (hq : 0 < q) (ct : ModuleLWECiphertext k n q)
+    (s : Fin k → Fin n → ℤ) (e : Fin n → ℤ)
+    (he : (fun i => (e i : ZMod q)) =
+      ct.2 - innerPoly ct.1 (fun j l => (s j l : ZMod q))) :
+    ∃ e' : Fin n → ℤ,
+      (moduleLWEModulusSwitch p ct).2 -
+          innerPoly (moduleLWEModulusSwitch p ct).1 (fun j i => (s j i : ZMod p)) =
+        (fun i => (e' i : ZMod p)) ∧
+      (∀ i, |(e' i : ℚ) - (p : ℚ) / q * e i| ≤
+        (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2) ∧
+      (∀ i, |(e' i : ℚ)| ≤ (p : ℚ) / q * |(e i : ℚ)| +
+        (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2) := by
+  rcases Nat.eq_zero_or_pos p with rfl | hp
+  · have hnn : 0 ≤ (1 + ∑ j, ∑ l, |(s j l : ℚ)|) / 2 :=
+      div_nonneg (add_nonneg zero_le_one (Finset.sum_nonneg fun _ _ =>
+        Finset.sum_nonneg fun _ _ => abs_nonneg _)) zero_le_two
+    exact ⟨0, funext fun i => by
+      simp [moduleLWEModulusSwitch, ZMod.modulusSwitch, innerPoly, ← Pi.zero_def],
+      fun _ => by simpa using hnn, fun _ => by simpa using hnn⟩
+  · exact exists_moduleLWEModulusSwitch_phase_of_intCast hq hp ct s e he
 
 /-- The actual switched ciphertext phase is close to the scaled canonical original phase.
 Integer carries exist automatically; no no-wrap assumption is needed. The secret at the new

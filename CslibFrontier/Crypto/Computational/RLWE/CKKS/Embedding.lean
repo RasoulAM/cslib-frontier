@@ -58,6 +58,9 @@ automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
   `Cslib.Crypto.RLWE.CKKS.embedInt_automorph_neg_one`,
   `Cslib.Crypto.RLWE.CKKS.decode_encode_error_le`,
   `Cslib.Crypto.RLWE.CKKS.norm_embedInt_encode_sub_le`.
+* `Cslib.Crypto.RLWE.CKKS.norm_mul_approx_add_le`, `Cslib.Crypto.RLWE.CKKS.norm_decode_sub_le`,
+  `Cslib.Crypto.RLWE.CKKS.exists_rescale_real_error_le`: slotwise product, decoding and rescaling
+  error estimates shared by the single-key and multi-key CKKS modules.
 
 ## Scope
 
@@ -756,5 +759,48 @@ theorem norm_embedInt_encode_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ : ℝ} (hΔ : 0
     norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ]
   exact (mul_le_mul_of_nonneg_left (decode_encode_error_le hm hΔ z j) hΔ.le).trans_eq
     (by field_simp [hΔ.ne'])
+
+/-! ### Shared Error Estimates -/
+
+/-- Product estimate in one slot: if `x, y` are within `E₁, E₂` of `a, b` with `‖a‖ ≤ M₁`,
+`‖b‖ ≤ M₂` and `‖k‖ ≤ K`, then `‖x * y + k - a * b‖` is at most `M₁ E₂ + M₂ E₁ + E₁ E₂ + K`. -/
+theorem norm_mul_approx_add_le {a b x y k : ℂ} {M₁ M₂ E₁ E₂ K : ℝ}
+    (hM₁ : ‖a‖ ≤ M₁) (hM₂ : ‖b‖ ≤ M₂) (hE₁ : ‖x - a‖ ≤ E₁) (hE₂ : ‖y - b‖ ≤ E₂)
+    (hK : ‖k‖ ≤ K) : ‖x * y + k - a * b‖ ≤ M₁ * E₂ + M₂ * E₁ + E₁ * E₂ + K := by
+  have hm {u v : ℂ} {U V : ℝ} (hu : ‖u‖ ≤ U) (hv : ‖v‖ ≤ V) : ‖u * v‖ ≤ U * V :=
+    (norm_mul u v).le.trans (mul_le_mul hu hv (norm_nonneg _) ((norm_nonneg _).trans hu))
+  rw [show x * y + k - a * b = a * (y - b) + b * (x - a) + (x - a) * (y - b) + k by ring]
+  exact norm_add_le_of_le (norm_add_le_of_le (norm_add_le_of_le (hm hM₁ hE₂) (hm hM₂ hE₁))
+    (hm hE₁ hE₂)) hK
+
+/-- Decoding estimate in one slot: for `Δ > 0`, if `‖σ(v) j - Δ * target j‖ ≤ B`, then
+`‖decode hd Δ v j - target j‖` is at most `B / Δ`. -/
+theorem norm_decode_sub_le {d : ℕ} (hd : d ≠ 0) {Δ : ℝ} (hΔ : 0 < Δ) (v : Negacyclic ℤ d)
+    (target : Fin (d / 2) → ℂ) {B : ℝ} (j : Fin (d / 2))
+    (herr : ‖embedInt hd v j - (Δ : ℂ) * target j‖ ≤ B) :
+    ‖decode hd Δ v j - target j‖ ≤ B / Δ := by
+  rw [show decode hd Δ v j - target j = ((Δ : ℂ)⁻¹) * (embedInt hd v j - (Δ : ℂ) * target j) by
+      rw [decode_apply, ← embedInt_apply, mul_sub,
+        inv_mul_cancel_left₀ (Complex.ofReal_ne_zero.mpr hΔ.ne')],
+    norm_mul, norm_inv, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ, inv_mul_eq_div]
+  exact div_le_div_of_nonneg_right herr hΔ.le
+
+/-- Real form of a rescaling error: if every coefficient of `e'` is within `B` of `q' / q` times
+the corresponding coefficient of `v`, then `e' = (q' / q) • v + e_rs` over `ℝ` with
+`‖e_rs‖_∞ ≤ B` and canonical-embedding error at most `d * B`. -/
+theorem exists_rescale_real_error_le {d : ℕ} (hd : d ≠ 0) (q q' : ℕ) (e' v : Negacyclic ℤ d)
+    {B : ℚ} (hnear : ∀ i, |(e'.coeffs i : ℚ) - (q' : ℚ) / q * v.coeffs i| ≤ B) :
+    ∃ e_rs : Negacyclic ℝ d,
+      mapPoly (Int.castRingHom ℝ) e' = ((q' : ℝ) / q) • mapPoly (Int.castRingHom ℝ) v + e_rs ∧
+      (∀ i, |e_rs.coeffs i| ≤ (B : ℝ)) ∧
+      ∀ j, ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤ d * (B : ℝ) := by
+  let e_rs : Negacyclic ℝ d :=
+    mapPoly (Int.castRingHom ℝ) e' - ((q' : ℝ) / q) • mapPoly (Int.castRingHom ℝ) v
+  have he (i : Fin d) : |e_rs.coeffs i| ≤ (B : ℝ) := by
+    rw [show e_rs.coeffs i = (((e'.coeffs i : ℚ) - (q' : ℚ) / q * v.coeffs i : ℚ) : ℝ) by
+      simp [e_rs], ← Rat.cast_abs]
+    exact_mod_cast hnear i
+  exact ⟨e_rs, by simp [e_rs], he,
+    fun j => norm_canonicalEmbed_le d hd _ (fun k => by simpa using he k) j⟩
 
 end Cslib.Crypto.RLWE.CKKS

@@ -118,10 +118,6 @@ to `q'`. -/
 @[expose] noncomputable def mkRescaleNoise (n d B_s : ℕ) : ℝ :=
   ((d : ℝ) / 2) * (1 + (n : ℝ) * (d : ℝ) * (B_s : ℝ))
 
-private theorem castPoly_coeffs_eq {d q₀ : ℕ} (p : Negacyclic ℤ d) :
-    (castPoly (q := q₀) p).coeffs = fun l => (p.coeffs l : ZMod q₀) :=
-  funext fun _ => by simp [castPoly]
-
 private theorem mkPhase_coeffs_eq_innerPoly {n d q₀ : ℕ} (s : Fin n → Negacyclic ℤ d)
     (ct : MKCiphertext n d q₀) :
     (ct.phase (fun i => castPoly (q := q₀) (s i))).coeffs =
@@ -129,7 +125,8 @@ private theorem mkPhase_coeffs_eq_innerPoly {n d q₀ : ℕ} (s : Fin n → Nega
         (fun i l => ((s i).coeffs l : ZMod q₀)) := by
   ext l
   simp only [MKCiphertext.phase, Negacyclic.coeffs_sub, Negacyclic.coeffs_sum,
-    Negacyclic.coeffs_mul, castPoly_coeffs_eq, Pi.sub_apply, Finset.sum_apply, innerPoly]
+    Negacyclic.coeffs_mul, Pi.sub_apply, Finset.sum_apply, innerPoly]
+  rfl
 
 /-- Multi-key CKKS rescaling phase and `ℓ₁`-sharp error bound, derived from
 `exists_moduleLWEModulusSwitch_phase_of_intCast`: rescaling `ct` from `q` to `q'` maps phase `v`
@@ -148,31 +145,19 @@ theorem mkRescale_phase_and_error_le {n d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
       (∀ j : Fin (d / 2),
         ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤
           (d : ℝ) * ((1 + ∑ i : Fin n, ∑ l : Fin d, |((s i).coeffs l : ℝ)|) / 2)) := by
-  by_cases hq' : q' = 0
-  · subst hq'
-    have h0 (p : Negacyclic (ZMod q) d) :
-        Negacyclic.ofCoeffs (fun k => ZMod.modulusSwitch 0 (p.coeffs k)) = 0 :=
-      Negacyclic.ext (funext fun k => by simp [ZMod.modulusSwitch])
-    have hnn : 0 ≤ (1 + ∑ i : Fin n, ∑ l : Fin d, |((s i).coeffs l : ℝ)|) / 2 := by positivity
-    exact ⟨0, 0, by simp [MKCiphertext.phase, mkRescale, h0], by simp,
-      fun _ => by simpa using hnn,
-      fun _ => by simpa using mul_nonneg (Nat.cast_nonneg d) hnn⟩
-  · obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast
-      (NeZero.pos q) (Nat.pos_of_ne_zero hq') (fun i => (ct.masks i).coeffs, ct.body.coeffs)
-      (fun i => (s i).coeffs) v.coeffs (by
-        rw [← mkPhase_coeffs_eq_innerPoly, hph, castPoly_coeffs_eq])
-    let e_rs : Negacyclic ℝ d := mapPoly (Int.castRingHom ℝ) (Negacyclic.ofCoeffs e') -
-      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v
-    have he_coeff (k : Fin d) :
-        |e_rs.coeffs k| ≤ (1 + ∑ i : Fin n, ∑ l : Fin d, |((s i).coeffs l : ℝ)|) / 2 := by
-      have hq := he'_near k
-      rw [show e_rs.coeffs k = (((e' k : ℚ) - (q' : ℚ) / (q : ℚ) * (v.coeffs k : ℚ) : ℚ) : ℝ)
-        by simp [e_rs], ← Rat.cast_abs]
-      exact_mod_cast hq
-    refine ⟨Negacyclic.ofCoeffs e', e_rs, Negacyclic.ext ?_, by simp [e_rs], he_coeff,
-      fun j => norm_canonicalEmbed_le d hd _ (fun k => by simpa using he_coeff k) j⟩
-    rw [mkPhase_coeffs_eq_innerPoly, castPoly_coeffs_eq]
-    exact he'_ph
+  obtain ⟨e', he'_ph, he'_near, _⟩ := exists_moduleLWEModulusSwitch_phase_of_intCast_nonneg
+    (p := q') (NeZero.pos q) (fun i => (ct.masks i).coeffs, ct.body.coeffs)
+    (fun i => (s i).coeffs) v.coeffs (by rw [← mkPhase_coeffs_eq_innerPoly, hph]; rfl)
+  obtain ⟨e_rs, hrs, hco, hemb⟩ :=
+    exists_rescale_real_error_le hd q q' (Negacyclic.ofCoeffs e') v he'_near
+  have hB : (((1 + ∑ i : Fin n, ∑ l : Fin d, |((s i).coeffs l : ℚ)|) / 2 : ℚ) : ℝ) =
+      (1 + ∑ i : Fin n, ∑ l : Fin d, |((s i).coeffs l : ℝ)|) / 2 := by
+    push_cast
+    rfl
+  refine ⟨Negacyclic.ofCoeffs e', e_rs, Negacyclic.ext ?_, hrs, fun k => (hco k).trans_eq hB,
+    fun j => (hemb j).trans_eq (by rw [hB])⟩
+  rw [mkPhase_coeffs_eq_innerPoly]
+  exact he'_ph
 
 /-! ### 2. Homomorphic Addition and Multi-Key Multiplication-Relinearization-Rescaling -/
 
@@ -191,15 +176,6 @@ theorem mkCKKSAdd_phase_and_error_le {n d q : ℕ} (hd : d ≠ 0) {Δ E₁ E₂ 
       (embedInt hd v₁ j - (Δ : ℂ) * z₁ j) + (embedInt hd v₂ j - (Δ : ℂ) * z₂ j) by
     simp only [map_add, Pi.add_apply]; ring]
   exact (norm_add_le _ _).trans (add_le_add (hE₁ j) (hE₂ j))
-
-private theorem norm_mul_approx_add_le {a b x y k : ℂ} {M₁ M₂ E₁ E₂ K : ℝ}
-    (hM₁ : ‖a‖ ≤ M₁) (hM₂ : ‖b‖ ≤ M₂) (hE₁ : ‖x - a‖ ≤ E₁) (hE₂ : ‖y - b‖ ≤ E₂)
-    (hK : ‖k‖ ≤ K) : ‖x * y + k - a * b‖ ≤ M₁ * E₂ + M₂ * E₁ + E₁ * E₂ + K := by
-  have hm {u v : ℂ} {U V : ℝ} (hu : ‖u‖ ≤ U) (hv : ‖v‖ ≤ V) : ‖u * v‖ ≤ U * V :=
-    (norm_mul u v).le.trans (mul_le_mul hu hv (norm_nonneg _) ((norm_nonneg _).trans hu))
-  rw [show x * y + k - a * b = a * (y - b) + b * (x - a) + (x - a) * (y - b) + k by ring]
-  exact norm_add_le_of_le (norm_add_le_of_le (norm_add_le_of_le (hm hM₁ hE₂) (hm hM₂ hE₁))
-    (hm hE₁ hE₂)) hK
 
 /-- Multi-key CKKS multiplication + non-interactive relinearization (`mkRelin` at `η = 1`)
 canonical-embedding error bound before rescaling. -/
@@ -307,7 +283,8 @@ theorem mkCKKSMulRescale_phase_and_error_le {n d q q' ℓ b B_s B_r B_b B_d B_f 
 /-! ### 3. Multi-Key 1-Round Approximate Decryption -/
 
 /-- Multi-key CKKS approximate decryption from combined 1-round partial decryption shares:
-centers `mkCombine ct shares` to `(-q/2, q/2]` and decodes at scale `Δ`. -/
+centers `mkCombine ct shares` with `centerLiftPoly` (into `(-q/2, q/2]` for `q > 0`; the identity
+for `q = 0`) and decodes at scale `Δ`. -/
 noncomputable def mkCKKSDecrypt {n d q : ℕ} (hd : d ≠ 0) (Δ : ℝ) (ct : MKCiphertext n d q)
     (shares : Fin n → Negacyclic (ZMod q) d) : Fin (d / 2) → ℂ :=
   decode hd Δ (centerLiftPoly (mkCombine ct shares))
@@ -318,17 +295,17 @@ noncomputable def mkCKKSDecrypt {n d q : ℕ} (hd : d ≠ 0) (Δ : ℝ) (ct : MK
     mkCKKSDecrypt hd Δ ct shares = decode hd Δ (centerLiftPoly (mkCombine ct shares)) := by
   rfl
 
-/-- Multi-key CKKS approximate decryption error bound from 1-round partial decryption shares
-`mkPartial 1 ct i (s i) (e_sm i)` (`η = 1`), given phase `castPoly v` with no-wrap guard
-`|v_k| + n * B_sm < q / 2` and canonical-embedding error `‖σ(v) j - Δ * target j‖ ≤ B`. -/
+/-- Multi-key CKKS approximate decryption error bound at slot `j` from 1-round partial decryption
+shares `mkPartial 1 ct i (s i) (e_sm i)` (`η = 1`), given phase `castPoly v` with no-wrap guard
+`|v_k| + n * B_sm < q / 2` and canonical-embedding error `‖σ(v) j - Δ * target j‖ ≤ B` at that
+slot. -/
 theorem mkCKKSDecrypt_approx_error_le {n d q B_sm : ℕ} (hd : d ≠ 0) {Δ B : ℝ} (hΔ : 0 < Δ)
     (s : Fin n → Negacyclic (ZMod q) d) (ct : MKCiphertext n d q) (v : Negacyclic ℤ d)
     (e_sm : Fin n → Negacyclic ℤ d) (target : Fin (d / 2) → ℂ)
     (hph : ct.phase s = castPoly (q := q) v)
     (hsm : ∀ i k, |(e_sm i).coeffs k| ≤ B_sm)
     (hnowrap : ∀ k : Fin d, |(v.coeffs k : ℝ)| + (n : ℝ) * (B_sm : ℝ) < (q : ℝ) / 2)
-    (herr : ∀ j : Fin (d / 2), ‖embedInt hd v j - (Δ : ℂ) * target j‖ ≤ B)
-    (j : Fin (d / 2)) :
+    (j : Fin (d / 2)) (herr : ‖embedInt hd v j - (Δ : ℂ) * target j‖ ≤ B) :
     ‖mkCKKSDecrypt hd Δ ct (fun i => mkPartial 1 ct i (s i) (e_sm i)) j - target j‖ ≤
       (B + (d : ℝ) * (n : ℝ) * (B_sm : ℝ)) / Δ := by
   let w := v - ∑ i, e_sm i
@@ -343,17 +320,13 @@ theorem mkCKKSDecrypt_approx_error_le {n d q B_sm : ℕ} (hd : d ≠ 0) {Δ B : 
       exact (abs_sub _ _).trans (add_le_add le_rfl (hsum_sm k))
     exact_mod_cast (show (2 : ℝ) * |(w.coeffs k : ℝ)| < q by linarith [hnowrap k])
   rw [mkCKKSDecrypt, mkCombine_eq, hph, Nat.cast_one, one_smul, ← map_sub,
-    centerLiftPoly_castPoly_eq hw_nowrap,
-    show decode hd Δ w j - target j = ((Δ : ℂ)⁻¹) * (embedInt hd w j - (Δ : ℂ) * target j) by
-      rw [decode_apply, ← embedInt_apply, mul_sub,
-        inv_mul_cancel_left₀ (Complex.ofReal_ne_zero.mpr hΔ.ne')],
-    norm_mul, norm_inv, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ, inv_mul_eq_div]
-  refine div_le_div_of_nonneg_right ?_ hΔ.le
+    centerLiftPoly_castPoly_eq hw_nowrap]
+  refine norm_decode_sub_le hd hΔ w target j ?_
   rw [show embedInt hd w j - (Δ : ℂ) * target j =
       (embedInt hd v j - (Δ : ℂ) * target j) - embedInt hd (∑ i, e_sm i) j by
     simp only [w, map_sub, Pi.sub_apply]; ring]
   exact (norm_sub_le _ _).trans
-    (add_le_add (herr j) ((norm_embedInt_le hd (∑ i, e_sm i) hsum_sm j).trans_eq (by ring)))
+    (add_le_add herr ((norm_embedInt_le hd (∑ i, e_sm i) hsum_sm j).trans_eq (by ring)))
 
 /-- End-to-end multi-key CKKS multiplication, relinearization, rescaling, and 1-round partial
 decryption bound over `Negacyclic (ZMod q) (2 ^ m)` (`1 ≤ m`): verifies no-wrap automatically
@@ -402,8 +375,8 @@ theorem mkCKKSDecrypt_mulRescale {n m q q' ℓ b B_s B_r B_b B_d B_f B_sm : ℕ}
   obtain ⟨v', hph', herr'⟩ := mkCKKSMulRescale_phase_and_error_le (pow_ne_zero m two_ne_zero) hq
     hΔ₁ hΔ₂ hstep a a' s r rks eb ed ef hrk hs hr heb hed hef ct₁ ct₂ v₁ v₂ z₁ z₂
     hph₁ hph₂ hM₁ hM₂ hE₁ hE₂
-  refine mkCKKSDecrypt_approx_error_le (pow_ne_zero m two_ne_zero) hΔ' _ _ v' e_sm _
-    hph' hsm (fun k => ?_) herr' j
+  refine mkCKKSDecrypt_approx_error_le (pow_ne_zero m two_ne_zero) hΔ' _ _ v' e_sm
+    (fun j => z₁ j * z₂ j) hph' hsm (fun k => ?_) j (herr' j)
   have hv' : ∀ j', ‖embedInt (pow_ne_zero m two_ne_zero) v' j'‖ ≤ Δ' * (M₁ * M₂) +
       mkCKKSMulRescaleErr n (2 ^ m) q q' b ℓ B_s B_r B_b B_d B_f Δ₁ Δ₂ M₁ M₂ E₁ E₂ := fun j' => by
     have hprod : ‖(Δ' : ℂ) * (z₁ j' * z₂ j')‖ ≤ Δ' * (M₁ * M₂) := by
