@@ -763,7 +763,7 @@ theorem isPPTOn_bfvKeyGenWithRelin {F : Family} {b ℓ : ℕ → ℕ}
     isPPTOn_sampleModNat (by realize_ppt) hq
   realize_ppt [bfvKeyGenWithRelin, ctWord, mulAddRes]
 
-/-- **BFV `IND-CPA` with a public relinearization key** (`F.η κ = 1`): follows from
+/-- BFV `IND-CPA` step with a public relinearization key (`F.η κ = 1`): follows from
 `RLWE.BFV.CircularSecure` and rank-1 two-sample `DecisionModuleLWEWith`. -/
 theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → ℕ}
     (hη1 : ∀ κ, F.η κ = 1)
@@ -937,7 +937,7 @@ private theorem statInd_bgvReal (F : Family) (b ℓ k : ℕ → ℕ) (hk_odd : �
         ext; simp [centerLiftPoly], map_zero, add_zero]
     rfl
 
-/-- **BGV `IND-CPA` with public relinearization and substitution keys**: follows from
+/-- BGV `IND-CPA` step with public relinearization and substitution keys: follows from
 `RLWE.BGV.CircularSecure` (post-processed via `BGV.evalKeyScaleShiftWord` at `m = 0`),
 `Nat.Coprime (F.η κ) (F.q κ)`, and rank-1 two-sample `DecisionModuleLWEWith`. -/
 theorem bgv_indCPAOf_withEvalKeys_of_circularSecure {F : Family} {b ℓ k : ℕ → ℕ}
