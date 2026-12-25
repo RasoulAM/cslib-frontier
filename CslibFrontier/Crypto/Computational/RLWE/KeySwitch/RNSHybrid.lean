@@ -316,15 +316,16 @@ key-switches `⟨-qct.c2, qct.c0⟩` from `s ^ 2` to `s` via `rnsHybridKeySwitch
 
 /-- Materialized `Vector`-backed compiler implementation of `rnsHybridRelin`: materializes
 `qct.c1`, delegates key-switching to `rnsHybridKeySwitchImpl`, and tabulates the output ciphertext
-into flat `Vector` buffers to avoid closure-tree blowup across chained relinearizations. -/
+coefficients into flat `Vector` buffers between calls. -/
 def rnsHybridRelinImpl {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
     (rlk : KeySwitchKey d (B.Q * P) k) (qct : QuadCiphertext (ZMod B.Q) d) : Ciphertext d B.Q :=
   let c1 := materializePoly qct.c1
   let sw := rnsHybridKeySwitchImpl B t P rlk ⟨-qct.c2, qct.c0⟩
   materializeCiphertext ⟨-c1 + sw.mask, sw.body⟩
 
-/-- Compiled code replaces `rnsHybridRelin` with `rnsHybridRelinImpl`, preventing exponential
-closure blowup across chained relinearizations. -/
+/-- Compiled code replaces `rnsHybridRelin` with `rnsHybridRelinImpl`, establishing output
+agreement while materializing `qct.c1` and the output ciphertext coefficients into flat `Vector`
+buffers between calls. -/
 @[csimp] theorem rnsHybridRelin_eq_rnsHybridRelinImpl :
     @rnsHybridRelin = @rnsHybridRelinImpl := by
   funext k d B t P rlk qct

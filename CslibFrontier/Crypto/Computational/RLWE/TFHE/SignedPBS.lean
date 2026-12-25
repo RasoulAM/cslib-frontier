@@ -152,19 +152,6 @@ open scoped BigOperators _root_.Matrix
   -keySwitchApproxSigned b ℓ shift ⟨C.maskPart⟩ ⟨ct.mask, 0⟩ +
     -keySwitchApproxSigned b ℓ shift ⟨C.bodyPart⟩ ⟨ct.body, 0⟩
 
-private def matPoly {d q : ℕ} (p : Negacyclic (ZMod q) d) : Negacyclic (ZMod q) d :=
-  Negacyclic.ofCoeffs (Vector.ofFn p.coeffs).get
-
-private theorem matPoly_eq {d q : ℕ} (p : Negacyclic (ZMod q) d) : matPoly p = p :=
-  Negacyclic.ext (funext fun j => Vector.getElem_ofFn j.isLt)
-
-private def matCt {d q : ℕ} (ct : Ciphertext d q) : Ciphertext d q :=
-  ⟨matPoly ct.mask, matPoly ct.body⟩
-
-private theorem matCt_eq {d q : ℕ} (ct : Ciphertext d q) : matCt ct = ct := by
-  cases ct
-  simp only [matCt, matPoly_eq]
-
 private theorem foldl_ct_add {d q n : ℕ} (g₁ g₂ : Fin n → Negacyclic (ZMod q) d)
     (init : Ciphertext d q) :
     Fin.foldl n (fun acc j => (⟨acc.mask + g₁ j, acc.body + g₂ j⟩ : Ciphertext d q)) init =
@@ -198,9 +185,9 @@ def approxSignedRGSWExtProdImpl {d q : ℕ} (b ℓ shift : ℕ)
   Fin.foldl ℓ (fun acc j =>
     let u₀ : Negacyclic (ZMod q) d := Negacyclic.ofCoeffs fun i => u₀Tab[i.val][j.val]
     let u₁ : Negacyclic (ZMod q) d := Negacyclic.ofCoeffs fun i => u₁Tab[i.val][j.val]
-    let cm := matCt (C.maskPart j)
-    let cb := matCt (C.bodyPart j)
-    matCt ⟨acc.mask + (u₀ * cm.mask + u₁ * cb.mask),
+    let cm := materializeCiphertext (C.maskPart j)
+    let cb := materializeCiphertext (C.bodyPart j)
+    materializeCiphertext ⟨acc.mask + (u₀ * cm.mask + u₁ * cb.mask),
       acc.body + (u₀ * cm.body + u₁ * cb.body)⟩) ⟨0, 0⟩
 
 /-- Compiled code replaces `approxSignedRGSWExtProd` with `approxSignedRGSWExtProdImpl`,
@@ -220,7 +207,7 @@ preventing exponential `Negacyclic` and `Radix.intDecomp` closure blowup across 
     ext i
     simp only [Vector.getElem_ofFn, coeffs_mapPoly, Int.coe_castRingHom,
       coeffs_approxSignedPolyDecomp]
-  simp only [approxSignedRGSWExtProdImpl, matCt_eq, hu, foldl_ct_add]
+  simp only [approxSignedRGSWExtProdImpl, materializeCiphertext_eq, hu, foldl_ct_add]
   ext <;> simp [approxSignedRGSWExtProd, keySwitchApproxSigned, keySwitchWith,
     Finset.sum_add_distrib]
 
@@ -463,9 +450,10 @@ def approxSignedBlindRotateImpl {d q ℓ n : ℕ} (b_g shift : ℕ)
     (tv : Negacyclic (ZMod q) d) : Ciphertext d q :=
   Fin.foldl n
     (fun acc i =>
-      let accRot := matCt (acc.mulConst (negacyclicMonomial (a i).val))
-      matCt (approxSignedRGSWCMux b_g ℓ shift (bk i) acc accRot))
-    (matCt ((⟨0, tv⟩ : Ciphertext d q).mulConst (negacyclicMonomial (2 * d - b.val))))
+      let accRot := materializeCiphertext (acc.mulConst (negacyclicMonomial (a i).val))
+      materializeCiphertext (approxSignedRGSWCMux b_g ℓ shift (bk i) acc accRot))
+    (materializeCiphertext
+      ((⟨0, tv⟩ : Ciphertext d q).mulConst (negacyclicMonomial (2 * d - b.val))))
 
 /-- Compiled code replaces `approxSignedBlindRotate` with `approxSignedBlindRotateImpl`,
 preventing exponential `Negacyclic` closure blowup across `n` steps in
@@ -473,7 +461,8 @@ preventing exponential `Negacyclic` closure blowup across `n` steps in
 @[csimp] theorem approxSignedBlindRotate_eq_approxSignedBlindRotateImpl :
     @approxSignedBlindRotate = @approxSignedBlindRotateImpl := by
   funext d q ℓ n b_g shift bk a b tv
-  simp only [approxSignedBlindRotate, blindRotateAccWith_eq, approxSignedBlindRotateImpl, matCt_eq]
+  simp only [approxSignedBlindRotate, blindRotateAccWith_eq, approxSignedBlindRotateImpl,
+    materializeCiphertext_eq]
 
 /-- Approximate-signed TFHE programmable bootstrapping (`approxSignedPBS`): shares
 `let ct' := lweModSwitch (2 * d) ct`, runs `approxSignedBlindRotate`, sample-extracts coefficient

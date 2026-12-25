@@ -31,10 +31,10 @@ External-module concrete witnesses for `CslibFrontier.Crypto.Computational.RLWE.
    `bgvRNSModDownPoly_phase_error_le`.
 4. **Materialized RNS-CRT Hybrid Key-Switching Compiled `#eval` Checks (`section RNSHybrid`)**:
    finite regression checks verifying functional agreement, non-vacuous phase bounds (`< 38` in
-   `ZMod 77`), and avoidance of closure-tree blowup at `steps = 16` for `rnsHybridKeySwitch`,
-   `rnsHybridRelin`, `rnsHybridAutomorphKeySwitch`, `16`-step chained `rnsHybridAutomorphKeySwitch`
-   (`g = 5`), and `16`-step chained `rnsHybridRelin` (both repeated multiplication and repeated
-   squaring) on `d = 4, B = [7, 11], P = 13` via `@[csimp]`.
+   `ZMod 77`), and `16`-step execution for `rnsHybridKeySwitch`, `rnsHybridRelin`,
+   `rnsHybridAutomorphKeySwitch`, `16`-step chained `rnsHybridAutomorphKeySwitch` (`g = 5`), and
+   `16`-step chained `rnsHybridRelin` via `@[csimp]` on `d = 4, B = [7, 11]` (with `P = 13` for
+   the five noisy fixtures and `P = 1` for the exact repeated-squaring fixture `relSqN`).
 -/
 
 set_option linter.privateModule false
@@ -299,6 +299,7 @@ private meta def runMaterializedRNSHybrid (steps : ℕ) :
   let rot1 := rnsHybridAutomorphKeySwitch B 1 13 5 hg autk1 ct₁
   let rotN := Fin.foldl steps (fun c _ => rnsHybridAutomorphKeySwitch B 1 13 5 hg autk1 c) ct₁
   let relMulN := Fin.foldl steps (fun c _ => rnsHybridRelin B 1 13 rlk1 (tensorMul c ctUnit)) ct₁
+  -- Exact repeated squaring (`P = 1`, zero key-switch error).
   let relSqN :=
     Fin.foldl steps (fun c _ => rnsHybridRelin B 1 1 rlkExact (tensorMul c c)) ctUnit
   (errLe (sw2.phase (castPoly s₂) - ct₁.phase (castPoly s₁)) 8,
