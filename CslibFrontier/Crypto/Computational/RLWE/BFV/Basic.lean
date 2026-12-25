@@ -59,11 +59,13 @@ internal theorem or section locators.
   `Cslib.Crypto.RLWE.BFV.decrypt_correct_int`, `Cslib.Crypto.RLWE.BFV.decrypt_correct`,
   `Cslib.Crypto.RLWE.BFV.decrypt_correct_of_rat_bound`, `Cslib.Crypto.RLWE.BFV.decrypt_encrypt`:
   decryption correctness for fresh and evaluated BFV ciphertexts.
-* `Cslib.Crypto.RLWE.BFV.castPoly_delta_mul_t`, `Cslib.Crypto.RLWE.BFV.plainLift_add_eq`,
-  `Cslib.Crypto.RLWE.BFV.abs_addWrap_le_one`, `Cslib.Crypto.RLWE.BFV.plainLift_add_sum_eq`:
+* `Cslib.Crypto.RLWE.BFV.castPoly_delta_mul_t`, `Cslib.Crypto.RLWE.BFV.plainLift_one`,
+  `Cslib.Crypto.RLWE.BFV.plainLift_add_eq`, `Cslib.Crypto.RLWE.BFV.abs_addWrap_le_one`,
+  `Cslib.Crypto.RLWE.BFV.plainLift_add_sum_eq`:
   remainder-carry polynomial identities for modular plaintext sums.
-* `Cslib.Crypto.RLWE.BFV.phase_add_noise_le`, `Cslib.Crypto.RLWE.BFV.decrypt_add`: homomorphic
-  addition phase identity, wrap-around noise bound `B₁ + B₂ + q % t`, and decryption correctness.
+* `Cslib.Crypto.RLWE.BFV.phase_add_noise_le`, `Cslib.Crypto.RLWE.BFV.phase_encrypt_add_shift`,
+  `Cslib.Crypto.RLWE.BFV.decrypt_add`: homomorphic addition phase identity, shifted-encryption
+  phase identity, wrap-around noise bound `B₁ + B₂ + q % t`, and decryption correctness.
 
 ## References
 
@@ -118,6 +120,16 @@ theorem castPoly_delta_mul_t {d M t : ℕ} (w : Negacyclic ℤ d) :
     castPoly (q := t) (plainLift m) = m := by
   ext i
   simp [plainLift]
+
+/-- For `1 < t`, `plainLift (1 : Negacyclic (ZMod t) d) = 1`. -/
+theorem plainLift_one {d t : ℕ} (ht : 1 < t) :
+    plainLift (1 : Negacyclic (ZMod t) d) = 1 := by
+  have : Fact (1 < t) := ⟨ht⟩
+  ext k
+  simp only [coeffs_plainLift, Negacyclic.coeffs_one]
+  split_ifs
+  · exact_mod_cast ZMod.val_one t
+  · simp
 
 /-- Every coefficient of `plainLift m` is nonnegative. -/
 theorem plainLift_nonneg {d t : ℕ} (m : Negacyclic (ZMod t) d) (i : Fin d) :
@@ -347,6 +359,26 @@ theorem phase_add_noise_le {d t q B₁ B₂ : ℕ} [NeZero t]
     rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg _)] at h1
     linarith [abs_add_le (v₁.coeffs i) (v₂.coeffs i), hv₁ i, hv₂ i,
       mul_le_mul_of_nonneg_left (abs_addWrap_le_one m₁ m₂ i) (Int.natCast_nonneg (q % t))]
+
+/-- Shifting a BFV encryption's error polynomial by `(delta q t : ℤ) • plainLift δm` yields a phase
+for `m + δm` with explicit wrap-around noise `v = e - ((q % t : ℕ) : ℤ) • addWrap m δm` bounded
+entrywise by `B + q % t`. -/
+theorem phase_encrypt_add_shift {d t q B : ℕ} [NeZero t]
+    (s a : Negacyclic (ZMod q) d) (e : Negacyclic ℤ d) (he : ∀ l, |e.coeffs l| ≤ (B : ℤ))
+    (m δm : Negacyclic (ZMod t) d) :
+    let v : Negacyclic ℤ d := e - ((q % t : ℕ) : ℤ) • addWrap m δm
+    (encrypt t s a (e + (delta q t : ℤ) • plainLift δm) m).phase s =
+        castPoly ((delta q t : ℤ) • plainLift (m + δm) + v) ∧
+      ∀ l, |v.coeffs l| ≤ ((B + q % t : ℕ) : ℤ) := by
+  have hph : (encrypt t s a (e + (delta q t : ℤ) • plainLift δm) m).phase s =
+      (encrypt t s a e m + trivialCt t (plainLift δm)).phase s := by
+    rw [phase_encrypt, Ciphertext.phase_add, phase_encrypt, phase_trivialCt, ← map_add]
+    congr 1
+    abel
+  have hadd := phase_add_noise_le (B₁ := B) (B₂ := 0) s (encrypt t s a e m)
+    (trivialCt t (plainLift δm)) m δm e 0 (phase_encrypt t s a e m)
+    (phaseRel_trivialCt (plainLift δm)) he (by simp)
+  simpa only [hph, add_zero] using hadd
 
 /-- BFV homomorphic addition decryption correctness: `ct₁ + ct₂` decrypts to `m₁ + m₂` whenever
 `2 * (t * (B₁ + B₂ + q % t) + (q % t) * (t - 1)) < q`. -/

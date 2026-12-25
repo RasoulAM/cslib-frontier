@@ -26,7 +26,7 @@ Reusable `ℓ_∞` union bounds for `Negacyclic ℤ d` polynomials and finite in
 
 ## Scope
 
-* Both results wrap `Cslib.Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian` for
+* The first two results wrap `Cslib.Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian` for
   `Negacyclic.ofCoeffs`, covering single polynomials (`Fin d`) and arbitrary finite indexed
   families (`ι × Fin d`, including vectors of polynomials and multi-key key-switching error
   tables `Fin n × Fin ℓ`).

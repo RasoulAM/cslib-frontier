@@ -206,13 +206,7 @@ private theorem rnsEncrypt_shift_phase {k d t B_v : ℕ} (ht : 1 < t) (B : RNSBa
         castPoly ((delta B.Q t : ℤ) • plainLift (m + 1) + v')) ∧
       ∀ j : Fin d, |v'.coeffs j| ≤ ((B_v + B.Q % t : ℕ) : ℤ) := by
   have : NeZero t := ⟨by omega⟩
-  have : Fact (1 < t) := ⟨ht⟩
-  have h1 : plainLift (1 : Negacyclic (ZMod t) d) = 1 := by
-    ext j
-    simp only [coeffs_plainLift, Negacyclic.coeffs_one]
-    split_ifs
-    · exact_mod_cast ZMod.val_one t
-    · simp
+  have h1 := plainLift_one (d := d) ht
   refine ⟨fun i => ?_, fun j => ?_⟩
   · have hrearr : (delta B.Q t : ℤ) • plainLift m + (v + (delta B.Q t : ℤ) • (1 : Negacyclic ℤ d)) =
         (delta B.Q t : ℤ) • (plainLift m + plainLift (1 : Negacyclic (ZMod t) d)) + v := by

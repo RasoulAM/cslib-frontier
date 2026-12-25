@@ -251,31 +251,6 @@ private theorem toOuterMeasure_bfvBootstrapGame_bind_le
     (not_not.mp hso) ⟨e_rlk, hrlk_ph, hrlk_bd⟩ ⟨e_bk, hbk_ph, hbk_bd⟩ (not_not.mp hin_ok)
   simp only [PMF.toOuterMeasure_pure_apply, ite_eq_right hnot, le_rfl]
 
-private theorem encrypt_shift_phase {d q_in t B_in : ℕ} (ht : 1 < t)
-    (s a : Negacyclic (ZMod q_in) d) (e_in : Negacyclic ℤ d)
-    (m : Negacyclic (ZMod t) d) (he_in : ∀ k : Fin d, |e_in.coeffs k| ≤ (B_in : ℤ)) :
-    let e_shift : Negacyclic ℤ d := (delta q_in t : ℤ) • (1 : Negacyclic ℤ d)
-    let v' : Negacyclic ℤ d := e_in - ((q_in % t : ℕ) : ℤ) • addWrap m 1
-    PhaseRel t s (encrypt t s a (e_in + e_shift) m) (plainLift (m + 1)) v' ∧
-      ∀ k : Fin d, |v'.coeffs k| ≤ ((B_in + q_in % t : ℕ) : ℤ) := by
-  have : NeZero t := ⟨by omega⟩
-  have : Fact (1 < t) := ⟨ht⟩
-  have h1 : plainLift (1 : Negacyclic (ZMod t) d) = 1 := by
-    ext k
-    simp only [coeffs_plainLift, Negacyclic.coeffs_one]
-    split_ifs
-    · exact_mod_cast ZMod.val_one t
-    · simp
-  have hph : (encrypt t s a (e_in + (delta q_in t : ℤ) • 1) m).phase s =
-      (encrypt t s a e_in m + trivialCt t (plainLift (1 : Negacyclic (ZMod t) d))).phase s := by
-    rw [phase_encrypt, Ciphertext.phase_add, phase_encrypt, phase_trivialCt, ← map_add, h1]
-    congr 1
-    abel
-  have hadd := phase_add_noise_le (B₁ := B_in) (B₂ := 0) s (encrypt t s a e_in m)
-    (trivialCt t (plainLift 1)) m 1 e_in 0 (phase_encrypt t s a e_in m)
-    (phaseRel_trivialCt (plainLift 1)) he_in (by simp)
-  simpa only [PhaseRel, hph, add_zero] using hadd
-
 /-! ### 3. Five-Tail Union Bound, Sub-Gaussian Specialization, and MSB-Shift Sharpness -/
 
 /-- Five-tail union bound for `bfvBootstrapDecodeErrorGame`: under prime `p`, `p ^ (e + r) ∣ Q`,
@@ -417,7 +392,9 @@ theorem succProbability_bfvBootstrapDecodeErrorGame_shift_eq_one
           m))
       fun s_in s_out rlk bk a e_in hsi hso ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩
           he_in => by
-        obtain ⟨hph, hbd⟩ := encrypt_shift_phase ht (castPoly s_in) a e_in m he_in
+        have : NeZero (p ^ e) := ⟨by omega⟩
+        obtain ⟨hph, hbd⟩ := phase_encrypt_add_shift (castPoly s_in) a e_in he_in m 1
+        rw [plainLift_one ht] at hph
         have hdec := bfvBootstrap_decrypt_eq (NeZero.pos q_in) hp hdvd P s_in s_out rlk e_rlk hso
           hrlk_ok he_rlk bk e_bk hbk_ok he_bk _ (m + 1) _ hph hbd (hmargin_of_linf hsi hmargin) hQ
         have hne : m + 1 ≠ m := fun heq => by
@@ -627,33 +604,19 @@ private example :
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     m (by norm_num) hQ_ok
   refine ⟨by decide, by decide, by decide, hle.trans_lt (NNReal.coe_lt_coe.mp ?_)⟩
-  have hexp92 : Real.exp (-(9 / 2 : ℝ)) ≤ 8 / 125 := by
-    have h1 : (5 / 2 : ℝ) ^ 3 ≤ (Real.exp (3 / 2 : ℝ)) ^ 3 :=
-      pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (3 / 2 : ℝ)]) 3
-    rw [← Real.exp_natCast_mul] at h1
-    rw [Real.exp_neg]
-    have h2 : (125 / 8 : ℝ) ≤ Real.exp (9 / 2 : ℝ) := by
-      norm_num at h1 ⊢
-      linarith
-    exact (inv_anti₀ (by norm_num) h2).trans_eq (by norm_num)
-  have hexp2 : (3 : ℝ) ≤ Real.exp 2 := by linarith [Real.add_one_le_exp (2 : ℝ)]
-  have hexp8 : Real.exp (-(8 : ℝ)) ≤ 1 / 81 := by
-    have h1 : (3 : ℝ) ^ 4 ≤ (Real.exp 2) ^ 4 := pow_le_pow_left₀ (by norm_num) hexp2 4
-    rw [← Real.exp_natCast_mul] at h1
-    rw [Real.exp_neg, one_div]
-    have h2 : (81 : ℝ) ≤ Real.exp (8 : ℝ) := by
-      norm_num at h1 ⊢
-      linarith
-    exact inv_anti₀ (by norm_num) h2
-  have hexp492 : Real.exp (-(49 / 2 : ℝ)) ≤ 1 / 531441 := by
-    have h1 : (3 : ℝ) ^ 12 ≤ (Real.exp 2) ^ 12 := pow_le_pow_left₀ (by norm_num) hexp2 12
-    rw [← Real.exp_natCast_mul] at h1
-    rw [Real.exp_neg, one_div]
-    have h2 : (531441 : ℝ) ≤ Real.exp (49 / 2 : ℝ) := by
-      have hle24 : Real.exp 24 ≤ Real.exp (49 / 2 : ℝ) := Real.exp_le_exp.mpr (by norm_num)
-      norm_num at h1
-      exact h1.trans hle24
-    exact inv_anti₀ (by norm_num) h2
+  have hexp_le : ∀ {a x : ℝ} (n : ℕ), 0 ≤ a → (n : ℝ) * a ≤ x →
+      Real.exp (-x) ≤ (a + 1)⁻¹ ^ n := fun {a x} n ha hax => by
+    have h1 : (a + 1) ^ n ≤ Real.exp ((n : ℝ) * a) := by
+      rw [Real.exp_natCast_mul]
+      exact pow_le_pow_left₀ (by linarith) (Real.add_one_le_exp a) n
+    rw [Real.exp_neg, inv_pow]
+    exact inv_anti₀ (by positivity) (h1.trans (Real.exp_le_exp.mpr hax))
+  have hexp92 : Real.exp (-(9 / 2 : ℝ)) ≤ 8 / 125 :=
+    (hexp_le 3 (a := 3 / 2) (by norm_num) (by norm_num)).trans_eq (by norm_num)
+  have hexp8 : Real.exp (-(8 : ℝ)) ≤ 1 / 81 :=
+    (hexp_le 4 (a := 2) (by norm_num) (by norm_num)).trans_eq (by norm_num)
+  have hexp492 : Real.exp (-(49 / 2 : ℝ)) ≤ 1 / 531441 :=
+    (hexp_le 12 (a := 2) (by norm_num) (by norm_num)).trans_eq (by norm_num)
   rw [NNReal.coe_add, NNReal.coe_add, NNReal.coe_add, NNReal.coe_add, NNReal.coe_mul,
     NNReal.coe_mul, NNReal.coe_zero, Real.coe_toNNReal _ (by positivity),
     Real.coe_toNNReal _ (by positivity), Real.coe_toNNReal _ (by positivity)]
