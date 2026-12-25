@@ -444,9 +444,9 @@ theorem ckksScalar_phase_and_error_le {m ℓ : ℕ} (P : LeveledParams m)
 /-- Phase and canonical-embedding error bound for `ckksLinCombRescale`: if each `cts i` has phase
 `v i` with `‖σ(v i) j - Δ_{ℓ + 1} * t i j‖ ≤ E` and `|t i j| ≤ M`, then
 `ckksLinCombRescale P ℓ c cts` has a phase `v'` approximating `Δ_ℓ * ∑ i, c i * t i j` within
-`linCombErr P ℓ c M E`. -/
+`linCombErr P ℓ c M E`. The secret-key bound is only required when `N ≠ 0`. -/
 theorem ckksLinCombRescale_phase_and_error_le {m N ℓ : ℕ} (P : LeveledParams m)
-    {s_key : Negacyclic ℤ (2 ^ m)} (hs : ∀ i, |s_key.coeffs i| ≤ P.secretBound)
+    {s_key : Negacyclic ℤ (2 ^ m)} (hs : N ≠ 0 → ∀ i, |s_key.coeffs i| ≤ P.secretBound)
     (c : Fin N → ℝ) (cts : Fin N → Ciphertext (2 ^ m) (P.q (ℓ + 1)))
     (v : Fin N → Negacyclic ℤ (2 ^ m)) (t : Fin N → Fin (2 ^ m / 2) → ℝ) {M E : ℝ}
     (hM : ∀ i j, |t i j| ≤ M)
@@ -458,8 +458,24 @@ theorem ckksLinCombRescale_phase_and_error_le {m N ℓ : ℕ} (P : LeveledParams
       (ckksLinCombRescale P ℓ c cts).phase (castPoly (q := P.q ℓ) s_key) =
         castPoly (q := P.q ℓ) v' ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j -
-        (P.Δ ℓ : ℂ) * ((∑ i, c i * t i j : ℝ) : ℂ)‖ ≤ linCombErr P ℓ c M E :=
-  approxAt_linCombRescale hs c cts t hM fun i => ⟨v i, hph i, hE i⟩
+        (P.Δ ℓ : ℂ) * ((∑ i, c i * t i j : ℝ) : ℂ)‖ ≤ linCombErr P ℓ c M E := by
+  rcases Nat.eq_zero_or_pos N with rfl | hN
+  · refine ⟨0, ?_, fun j => ?_⟩
+    · have h0 : ZMod.modulusSwitch (P.q ℓ) (0 : ZMod (P.q (ℓ + 1))) = 0 := by
+        simp [ZMod.modulusSwitch]
+      simp only [ckksLinCombRescale, Finset.univ_eq_empty, Finset.sum_empty, Ciphertext.phase,
+        map_zero]
+      have hm : (rescale (P.q (ℓ + 1)) (P.q ℓ) (d := 2 ^ m) ⟨0, 0⟩).mask = 0 := by
+        ext i
+        simpa only [rescale_mask_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply] using h0
+      have hb : (rescale (P.q (ℓ + 1)) (P.q ℓ) (d := 2 ^ m) ⟨0, 0⟩).body = 0 := by
+        ext i
+        simpa only [rescale_body_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply] using h0
+      rw [hm, hb, zero_mul, sub_self]
+    · simp only [map_zero, Pi.zero_apply, Finset.univ_eq_empty, Finset.sum_empty,
+        Complex.ofReal_zero, mul_zero, sub_self, norm_zero, linCombErr, zero_add]
+      exact rescaleNoise_nonneg P
+  · exact approxAt_linCombRescale (hs hN.ne') c cts t hM fun i => ⟨v i, hph i, hE i⟩
 
 /-- Phase and canonical-embedding error bound for `ckksDropLevel`: if `ct` has phase `v` with
 `‖σ(v) j - Δ_{ℓ + 1} * t j‖ ≤ E` and `|t j| ≤ M`, then `ckksDropLevel P ℓ ct` has a phase `v'`

@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev
 public import CslibFrontier.Init
 
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -25,12 +24,10 @@ it homomorphically in leveled CKKS using `ckksLinCombRescale` and `ckksScalar` (
 `CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev`) followed by `r` materialized squarings
 (background: [CheonKimKimSong2017]):
 
-1. **Real analysis** (`expApprox`, `expApprox_pos`, `expApprox_le_exp`, `exp_sub_expApprox_bounds`,
-   `abs_expApprox_sub_exp_le`): `0 < expApprox r x` for `-(2 ^ r : ℝ) < x`, and for all
-   `-(2 ^ r : ℝ) ≤ x` (with no upper cap on `x`), `expApprox r x ≤ Real.exp x` (via
-   `Real.one_add_pow_le_exp`) and
-   `Real.exp x - expApprox r x ≤ (x ^ 2 / 2 ^ r) * Real.exp x` (via `Real.add_one_le_exp` and
-   `abs_pow_sub_pow_le`).
+1. **Real analysis** (`expApprox`, `expApprox_pos`, `exp_sub_expApprox_bounds`):
+   `0 < expApprox r x` for `-(2 ^ r : ℝ) < x`, and for all `-(2 ^ r : ℝ) ≤ x` (with no upper cap on
+   `x`), `0 ≤ Real.exp x - expApprox r x ≤ (x ^ 2 / 2 ^ r) * Real.exp x` (via
+   `Real.one_add_div_pow_le_exp`, `Real.add_one_le_exp`, and `abs_pow_sub_pow_le`).
 2. **Repeated squaring** (`ckksRepeatSquare`, `repeatSquareErr`,
    `ckksRepeatSquare_phase_and_error_le`): `r` applications of `mulRescale` to a ciphertext and
    itself, each wrapped in `RLWE.materializeCiphertext`, from level `ℓ + r` to level `ℓ`, analyzed
@@ -45,15 +42,15 @@ it homomorphically in leveled CKKS using `ckksLinCombRescale` and `ckksScalar` (
 
 All bounds are deterministic worst-case canonical-embedding `ℓ_∞` bounds for real slot inputs.
 `ckksRepeatSquare` is computable and wraps each squaring output with `RLWE.materializeCiphertext` to
-avoid exponential closure sharing across repeated squarings; `ckksRepeatSquare` and `ckksExp` are
-kept unexposed (matching `rescale`, `decrypt`, and `ckksDropLevel`), the scaling-and-offset step is
-`private` and reuses `ckksLinCombRescale` / `ckksScalar`, and the error bounds `repeatSquareErr`,
-`expBaseErr`, and `ckksExpErr` are `@[expose]` so ordinary `module` clients can unfold them to
-evaluate concrete budgets. On `ckksExp_phase_and_error_le` and `decrypt_ckksExp_error_le`, the
-separate secret-key coefficient bound is guarded by `r = 0 →` (used by the base-step rescaling when
-no relinearization keys are supplied), while `r ≠ 0 →` supplies `LeveledParams.ValidRelinKeys`.
-Range reduction, higher-order Taylor or minimax approximations, and softmax normalization are out of
-scope.
+avoid exponential closure recomputation across repeated squarings; `ckksRepeatSquare` and `ckksExp`
+are kept unexposed (matching `rescale`, `decrypt`, and `ckksDropLevel`), the scaling-and-offset
+step is `private` and reuses `ckksLinCombRescale` / `ckksScalar`, and the error bounds
+`repeatSquareErr`, `expBaseErr`, and `ckksExpErr` are `@[expose]` so ordinary `module` clients can
+unfold them to evaluate concrete budgets. On `ckksExp_phase_and_error_le` and
+`decrypt_ckksExp_error_le`, the separate secret-key coefficient bound is guarded by `r = 0 →`
+(used by the base-step rescaling when no relinearization keys are supplied), while `r ≠ 0 →`
+supplies `LeveledParams.ValidRelinKeys`. Range reduction, higher-order Taylor or minimax
+approximations, and softmax normalization are out of scope.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -68,10 +65,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.CKKS.exp_sub_expApprox_bounds`,
-  `Cslib.Crypto.RLWE.CKKS.abs_expApprox_sub_exp_le`: one-sided and two-sided real error bounds.
-* `Cslib.Crypto.RLWE.CKKS.expApprox_pos`, `Cslib.Crypto.RLWE.CKKS.expApprox_le_exp`: positivity
-  and the upper bound `Real.exp x`.
+* `Cslib.Crypto.RLWE.CKKS.exp_sub_expApprox_bounds`: one-sided real error bound.
+* `Cslib.Crypto.RLWE.CKKS.expApprox_pos`: positivity on `-(2 ^ r : ℝ) < x`.
 * `Cslib.Crypto.RLWE.CKKS.ckksRepeatSquare_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksExp_phase_and_error_le`: phase and canonical-embedding error bounds.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksExp_error_le`: decryption error bound against
@@ -111,20 +106,14 @@ theorem expApprox_pos {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) < x) : 0 < expApp
   rw [one_add_div h2.ne']
   exact div_pos (by linarith) h2
 
-/-- `expApprox r x` is at most `Real.exp x` whenever `-(2 ^ r : ℝ) ≤ x`. -/
-theorem expApprox_le_exp {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) ≤ x) : expApprox r x ≤ Real.exp x := by
-  have h := Real.one_add_pow_le_exp (one_add_div_two_pow_nonneg hx) (2 ^ r)
-  have hmul : ((2 ^ r : ℕ) : ℝ) * (x / 2 ^ r) = x := by
-    push_cast
-    exact mul_div_cancel₀ x (by positivity)
-  rwa [hmul] at h
-
 /-- One-sided error of `expApprox`: for every `-(2 ^ r : ℝ) ≤ x`,
 `0 ≤ Real.exp x - expApprox r x ≤ (x ^ 2 / 2 ^ r) * Real.exp x`. -/
 theorem exp_sub_expApprox_bounds {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) ≤ x) :
     0 ≤ Real.exp x - expApprox r x ∧
       Real.exp x - expApprox r x ≤ x ^ 2 / 2 ^ r * Real.exp x := by
-  refine ⟨sub_nonneg.2 (expApprox_le_exp hx), ?_⟩
+  refine ⟨sub_nonneg.2 (by
+    simpa only [expApprox, Nat.cast_pow, Nat.cast_ofNat] using
+      Real.one_add_div_pow_le_exp (m := 2 ^ r) (by simpa using hx)), ?_⟩
   set u : ℝ := x / 2 ^ r with hu_def
   have hb : 0 ≤ 1 + u := one_add_div_two_pow_nonneg hx
   have hab : 1 + u ≤ Real.exp u := by linarith [Real.add_one_le_exp u]
@@ -159,12 +148,6 @@ theorem exp_sub_expApprox_bounds {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) ≤ x)
         rw [hu_def, div_pow, sq (2 ^ r : ℝ), div_mul_eq_mul_div,
           mul_div_mul_right _ _ (by positivity)]
 
-/-- Two-sided form of `exp_sub_expApprox_bounds`. -/
-theorem abs_expApprox_sub_exp_le {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) ≤ x) :
-    |expApprox r x - Real.exp x| ≤ x ^ 2 / 2 ^ r * Real.exp x := by
-  obtain ⟨h0, h1⟩ := exp_sub_expApprox_bounds hx
-  rwa [abs_sub_comm, abs_of_nonneg h0]
-
 /-! ### Homomorphic repeated squaring and exponential -/
 
 /-- `r` homomorphic squarings (`mulRescale` of a ciphertext with itself), materializing each square
@@ -183,41 +166,39 @@ def ckksRepeatSquare {m : ℕ} (P : LeveledParams m)
   | 0, _, _, E => E
   | r + 1, ℓ, M, E => repeatSquareErr P r ℓ (M ^ 2) (mulRescaleErr P (ℓ + r) M M E E)
 
-/-- Phase and error bound for `ckksRepeatSquare`: for real slot values `t` with `|t j| ≤ M` (when
-`r ≠ 0`) and input error at most `E`, the output phase approximates `P.Δ ℓ * t ^ (2 ^ r)` within
-`repeatSquareErr P r ℓ M E`. Neither relinearization keys nor `M` are used when `r = 0`. -/
+/-- Phase and error bound for `ckksRepeatSquare`: for complex slot values `z` with `‖z j‖ ≤ M`
+(when `r ≠ 0`) and input error at most `E`, the output phase approximates `P.Δ ℓ * z ^ (2 ^ r)`
+within `repeatSquareErr P r ℓ M E`. Neither relinearization keys nor `M` are used when `r = 0`. -/
 theorem ckksRepeatSquare_phase_and_error_le {m : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (hrlk : r ≠ 0 → P.ValidRelinKeys s_key rlk)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + r))) (v : Negacyclic ℤ (2 ^ m))
-    (t : Fin (2 ^ m / 2) → ℝ) {M E : ℝ}
+    (z : Fin (2 ^ m / 2) → ℂ) {M E : ℝ}
     (hph : ct.phase (castPoly (q := P.q (ℓ + r)) s_key) = castPoly (q := P.q (ℓ + r)) v)
-    (hM : r ≠ 0 → ∀ j, |t j| ≤ M)
-    (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (P.Δ (ℓ + r) : ℂ) * (t j : ℂ)‖ ≤ E) :
+    (hM : r ≠ 0 → ∀ j, ‖z j‖ ≤ M)
+    (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (P.Δ (ℓ + r) : ℂ) * z j‖ ≤ E) :
     ∃ v' : Negacyclic ℤ (2 ^ m),
       (ckksRepeatSquare P rlk r ℓ ct).phase (castPoly (q := P.q ℓ) s_key) =
         castPoly (q := P.q ℓ) v' ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j -
-        (P.Δ ℓ : ℂ) * ((t j ^ 2 ^ r : ℝ) : ℂ)‖ ≤ repeatSquareErr P r ℓ M E := by
-  induction r generalizing t M E v with
+        (P.Δ ℓ : ℂ) * z j ^ 2 ^ r‖ ≤ repeatSquareErr P r ℓ M E := by
+  induction r generalizing z M E v with
   | zero =>
     exact ⟨v, hph, fun j => by
       simpa only [repeatSquareErr, pow_zero, pow_one, Nat.add_zero] using hE j⟩
   | succ r ih =>
     have hv := hrlk r.succ_ne_zero
     have hM' := hM r.succ_ne_zero
-    have hMc (j : Fin (2 ^ m / 2)) : ‖(t j : ℂ)‖ ≤ M := by
-      simpa only [Complex.norm_real, Real.norm_eq_abs] using hM' j
     obtain ⟨v₁, hp₁, he₁⟩ := mulRescale_phase_and_error_le_of_validRelinKeys (ℓ := ℓ + r) P hv ct ct
-      v v (fun j => (t j : ℂ)) (fun j => (t j : ℂ)) hMc hMc hph hph hE hE
+      v v z z hM' hM' hph hph hE hE
     rw [← materializeCiphertext_eq (mulRescale P rlk (ℓ + r) ct ct)] at hp₁
-    obtain ⟨v₂, hp₂, he₂⟩ := ih (fun _ => hv) _ v₁ (fun j => t j ^ 2) hp₁
+    obtain ⟨v₂, hp₂, he₂⟩ := ih (fun _ => hv) _ v₁ (fun j => z j ^ 2) hp₁
       (fun _ j => by
-        rw [abs_pow]
-        exact pow_le_pow_left₀ (abs_nonneg _) (hM' j) 2)
-      (fun j => by simpa only [sq, Complex.ofReal_mul] using he₁ j)
+        rw [norm_pow]
+        exact pow_le_pow_left₀ (norm_nonneg _) (hM' j) 2)
+      (fun j => by simpa only [sq] using he₁ j)
     refine ⟨v₂, hp₂, fun j => ?_⟩
-    rw [show t j ^ 2 ^ (r + 1) = (t j ^ 2) ^ 2 ^ r by rw [pow_succ', pow_mul]]
+    rw [show z j ^ 2 ^ (r + 1) = (z j ^ 2) ^ 2 ^ r by rw [pow_succ', pow_mul]]
     exact he₂ j
 
 /-- Scale a level-`ℓ + r + 1` encryption of `x` by `1 / 2 ^ r` and rescale via
@@ -263,7 +244,7 @@ theorem ckksExp_phase_and_error_le {m : ℕ} (P : LeveledParams m)
         (P.Δ ℓ : ℂ) * (expApprox r (x j) : ℂ)‖ ≤ ckksExpErr P r ℓ B E := by
   have hs' : ∀ i, |s_key.coeffs i| ≤ P.secretBound :=
     if hr : r = 0 then hs hr else (hrlk hr).secret_le
-  obtain ⟨v₁, hp₁, he₁⟩ := ckksLinCombRescale_phase_and_error_le P hs'
+  obtain ⟨v₁, hp₁, he₁⟩ := ckksLinCombRescale_phase_and_error_le P (fun _ => hs')
     (fun _ : Fin 1 => (1 : ℝ) / 2 ^ r) (fun _ => ct) (fun _ => v) (fun _ => x)
     (fun _ => hx) (fun _ => hph) (fun _ => hE)
   obtain ⟨v₂, hp₂, he₂⟩ := ckksScalar_phase_and_error_le P (ℓ := ℓ + r) s_key 1
@@ -281,19 +262,22 @@ theorem ckksExp_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       push_cast
       ring]
     exact (norm_add_le _ _).trans (add_le_add h1 (by simpa only [Complex.ofReal_one] using he₂ j))
-  have hM (_ : r ≠ 0) (j : Fin (2 ^ m / 2)) : |1 + x j / 2 ^ r| ≤ 1 + B / 2 ^ r := by
+  have hM (_ : r ≠ 0) (j : Fin (2 ^ m / 2)) : ‖((1 + x j / 2 ^ r : ℝ) : ℂ)‖ ≤ 1 + B / 2 ^ r := by
+    rw [Complex.norm_real, Real.norm_eq_abs]
     have h2 : (0 : ℝ) < 2 ^ r := by positivity
     have hxd : |x j / 2 ^ r| ≤ B / 2 ^ r := by
       rw [abs_div, abs_of_pos h2]
       exact div_le_div_of_nonneg_right (hx j) h2.le
     rw [abs_le]
     constructor <;> linarith [(abs_le.mp hxd).1, (abs_le.mp hxd).2]
-  exact ckksRepeatSquare_phase_and_error_le P s_key rlk r ℓ hrlk _ (v₁ + v₂) _ hpBase hM heBase
+  obtain ⟨v', hp', he'⟩ := ckksRepeatSquare_phase_and_error_le P s_key rlk r ℓ hrlk _
+    (v₁ + v₂) (fun j => ((1 + x j / 2 ^ r : ℝ) : ℂ)) hpBase hM heBase
+  exact ⟨v', hp', fun j => by simpa only [ckksExpErr, expApprox, Complex.ofReal_pow] using he' j⟩
 
-/-- Decrypted homomorphic exponential: for `|x j| ≤ B` and `-(2 ^ r : ℝ) ≤ x j` in every slot,
-input error at most `E`, and the no-wrap budget `P.Δ ℓ * Real.exp B + ckksExpErr < q_ℓ / 2`, the
-decryption of `ckksExp` is within `ckksExpErr / P.Δ ℓ + (x j ^ 2 / 2 ^ r) * Real.exp (x j)` of
-`Real.exp (x j)`. -/
+/-- Decrypted homomorphic exponential: for `|x j| ≤ B` in every slot, `-(2 ^ r : ℝ) ≤ x j` at the
+target slot `j`, input error at most `E`, and the no-wrap budget
+`P.Δ ℓ * Real.exp B + ckksExpErr < q_ℓ / 2`, the decryption of `ckksExp` is within
+`ckksExpErr / P.Δ ℓ + (x j ^ 2 / 2 ^ r) * Real.exp (x j)` of `Real.exp (x j)`. -/
 theorem decrypt_ckksExp_error_le {m : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (r ℓ : ℕ) (hs : r = 0 → ∀ i, |s_key.coeffs i| ≤ P.secretBound)
@@ -301,11 +285,11 @@ theorem decrypt_ckksExp_error_le {m : ℕ} (P : LeveledParams m)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + r + 1))) (v : Negacyclic ℤ (2 ^ m))
     (x : Fin (2 ^ m / 2) → ℝ) {B E : ℝ}
     (hph : ct.phase (castPoly (q := P.q (ℓ + r + 1)) s_key) = castPoly (q := P.q (ℓ + r + 1)) v)
-    (hx : ∀ j, |x j| ≤ B) (hlow : ∀ j, -(2 ^ r : ℝ) ≤ x j)
+    (hx : ∀ j, |x j| ≤ B)
     (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j -
       (P.Δ (ℓ + r + 1) : ℂ) * (x j : ℂ)‖ ≤ E)
     (hnowrap : P.Δ ℓ * Real.exp B + ckksExpErr P r ℓ B E < (P.q ℓ : ℝ) / 2)
-    (j : Fin (2 ^ m / 2)) :
+    (j : Fin (2 ^ m / 2)) (hlow : -(2 ^ r : ℝ) ≤ x j) :
     ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
         (ckksExp P rlk r ℓ ct) j - (Real.exp (x j) : ℂ)‖ ≤
       ckksExpErr P r ℓ B E / P.Δ ℓ + x j ^ 2 / 2 ^ r * Real.exp (x j) := by
@@ -317,18 +301,25 @@ theorem decrypt_ckksExp_error_le {m : ℕ} (P : LeveledParams m)
     subst hm0
     norm_num at hj
   have hmag (j' : Fin (2 ^ m / 2)) : ‖(expApprox r (x j') : ℂ)‖ ≤ Real.exp B := by
-    rw [Complex.norm_real, Real.norm_eq_abs,
-      abs_of_nonneg (show 0 ≤ expApprox r (x j') from
-        pow_nonneg (one_add_div_two_pow_nonneg (hlow j')) _)]
-    exact (expApprox_le_exp (hlow j')).trans (Real.exp_le_exp.2 (le_of_abs_le (hx j')))
+    rw [Complex.norm_real, Real.norm_eq_abs, expApprox, abs_pow]
+    have h1 : |1 + x j' / 2 ^ r| ≤ 1 + B / 2 ^ r := by
+      have h2 : (0 : ℝ) < 2 ^ r := by positivity
+      refine (abs_add_le _ _).trans ?_
+      rw [abs_one, abs_div, abs_of_pos h2]
+      exact add_le_add le_rfl (div_le_div_of_nonneg_right (hx j') h2.le)
+    have hB0 : 0 ≤ B := (abs_nonneg _).trans (hx j')
+    exact (pow_le_pow_left₀ (abs_nonneg _) h1 _).trans <| by
+      simpa only [Nat.cast_pow, Nat.cast_ofNat] using
+        Real.one_add_div_pow_le_exp (m := 2 ^ r) (by linarith [show (0 : ℝ) < 2 ^ r by positivity])
   have h₁ := decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (P.Δ_pos ℓ) (castPoly s_key) _ v'
     (fun j' => (expApprox r (x j') : ℂ)) hp
     (fun i => (abs_coeffs_int_le_of_approx hm (P.Δ_pos ℓ).le v' _ hmag he i).trans_lt hnowrap)
     he j
+  obtain ⟨h0, hup⟩ := exp_sub_expApprox_bounds hlow
   have h₂ : ‖(expApprox r (x j) : ℂ) - (Real.exp (x j) : ℂ)‖ ≤
       x j ^ 2 / 2 ^ r * Real.exp (x j) := by
-    rw [← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs]
-    exact abs_expApprox_sub_exp_le (hlow j)
+    rw [← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs, abs_sub_comm, abs_of_nonneg h0]
+    exact hup
   exact (norm_sub_le_norm_sub_add_norm_sub _ _ _).trans (add_le_add h₁ h₂)
 
 /-! ### Witnesses -/
@@ -381,14 +372,14 @@ private theorem norm_expCt_err_le (ℓ : ℕ) (x : Fin (2 ^ 2 / 2) → ℝ) (j :
     ‖embedInt (pow_ne_zero 2 two_ne_zero)
         (encode (m := 2) (by decide) (expParams.Δ ℓ) (fun i => (x i : ℂ)) + expNoise) j -
       (expParams.Δ ℓ : ℂ) * (x j : ℂ)‖ ≤ 6 := by
-  have henc := norm_embedInt_encode_sub_le (m := 2) (by decide) (expParams.Δ_pos ℓ)
-    (fun i => (x i : ℂ)) j
-  have hnoise := norm_embedInt_le (pow_ne_zero 2 two_ne_zero) expNoise (B := 1)
-    (fun i => by exact_mod_cast abs_expNoise_le i) j
   rw [map_add, Pi.add_apply, add_sub_right_comm]
-  calc _ ≤ _ := norm_add_le _ _
-    _ ≤ ((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * 1 := add_le_add henc hnoise
-    _ = 6 := by norm_num
+  linarith [norm_add_le
+    (embedInt (pow_ne_zero 2 two_ne_zero) (encode (m := 2) (by decide) (expParams.Δ ℓ)
+      (fun i => (x i : ℂ))) j - (expParams.Δ ℓ : ℂ) * (x j : ℂ))
+    (embedInt (pow_ne_zero 2 two_ne_zero) expNoise j),
+    norm_embedInt_encode_sub_le (m := 2) (by decide) (expParams.Δ_pos ℓ) (fun i => (x i : ℂ)) j,
+    norm_embedInt_le (pow_ne_zero 2 two_ne_zero) expNoise (B := 1)
+      (fun i => by exact_mod_cast abs_expNoise_le i) j]
 
 private theorem exp_half_lt_two : Real.exp (1 / 2) < 2 := by
   have h : (1 / 2 : ℝ) < Real.exp (-(1 / 2)) := by
@@ -431,10 +422,10 @@ private example :
     norm_num
   have hslots := abs_expSlots_le (u := -(1 / 2)) (w := 1 / 2) (B := 1 / 2)
     (by norm_num) (by norm_num)
-  have hb := decrypt_ckksExp_error_le expParams expKey expRlk 2 0 (fun h => absurd h (by decide))
-    (fun _ => expRlk_valid) (expCt 3 _) _ _ (phase_encrypt _ _ _ _) hslots
-    (fun j => by linarith [(abs_le.mp (hslots j)).1]) (norm_expCt_err_le 3 _)
-    (exp_witness_nowrap exp_half_lt_two herr)
+  have hb (j : Fin (2 ^ 2 / 2)) := decrypt_ckksExp_error_le expParams expKey expRlk 2 0
+    (fun h => absurd h (by decide)) (fun _ => expRlk_valid) (expCt 3 _) _ _ (phase_encrypt _ _ _ _)
+    hslots (norm_expCt_err_le 3 _) (exp_witness_nowrap exp_half_lt_two herr) j
+    (by linarith [(abs_le.mp (hslots j)).1])
   have hd := exp_witness_div_lt herr
   have he := exp_half_lt_two
   have hneg : Real.exp (-(1 / 2)) ≤ 1 := Real.exp_le_one_iff.mpr (by norm_num)
@@ -470,10 +461,10 @@ private example :
   have hneg : Real.exp (-(1 / 4)) ≤ 1 := Real.exp_le_one_iff.mpr (by norm_num)
   have hslots := abs_expSlots_le (u := 1 / 4) (w := -(1 / 4)) (B := 1 / 4)
     (by norm_num) (by norm_num)
-  have hb := decrypt_ckksExp_error_le expParams expKey rlk 0 0 (fun _ => abs_expKey_le)
-    (fun h => absurd rfl h) (expCt 1 _) _ _ (phase_encrypt _ _ _ _) hslots
-    (fun j => by linarith [(abs_le.mp (hslots j)).1]) (norm_expCt_err_le 1 _)
-    (exp_witness_nowrap he herr)
+  have hb (j : Fin (2 ^ 2 / 2)) := decrypt_ckksExp_error_le expParams expKey rlk 0 0
+    (fun _ => abs_expKey_le) (fun h => absurd rfl h) (expCt 1 _) _ _ (phase_encrypt _ _ _ _)
+    hslots (norm_expCt_err_le 1 _) (exp_witness_nowrap he herr) j
+    (by linarith [(abs_le.mp (hslots j)).1])
   have hd := exp_witness_div_lt herr
   refine ⟨fun x => by simp [expApprox], ?_, ?_⟩
   · have h := hb ⟨0, by decide⟩
