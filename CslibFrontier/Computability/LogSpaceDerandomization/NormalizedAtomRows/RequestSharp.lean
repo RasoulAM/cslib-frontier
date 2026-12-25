@@ -28,6 +28,11 @@ open Finset Cslib Cslib.Probability Matrix Cslib.LogSpaceDerandomization
 open Cslib.LogSpaceDerandomization.FourthRootHierarchyParams
 open Cslib.LogSpaceDerandomization.FourthRootHierarchyParams.NormalizedRow
 open scoped BigOperators
+
+universe u
+
+section
+
 variable {P J : ℕ} [Fact P.Prime]
 
 /-- The actual request's second channel is the uncentered, narrower usage-masked mean. -/
@@ -65,15 +70,47 @@ theorem normalizedRequest_eq_output {V : Type*} [Fintype V] {k : ℕ}
       firstRank, max_eq_right kthLargest_nonneg, rowGate]
   · simp only [hy, ↓reduceIte]
 
-variable {V : Type*} [Fintype V]
+private lemma request_mean_range {V : Type*} {k : ℕ}
+    (D : ZMod P) (ident : V → ZMod P) (r : HierarchyTask.Request k (Fin J) (ZMod P))
+    (prep : Environment P J → Matrix V V ℝ) (hp : ∀ τ x y, prep τ x y ∈ Set.Icc 0 1)
+    (x y : V) :
+    rowSliceMean (fun τ v => r.source.retains (channels D) τ (ident v))
+      (fun τ v => r.usage.retains (channels D) τ (ident v)) prep x y ∈ Set.Icc 0 1 := by
+  classical
+  unfold rowSliceMean
+  refine ⟨expect_nonneg (fun τ _ => (hp τ x y).1), ?_⟩
+  by_cases hs : ({τ | r.source.retains (channels D) τ (ident x) ∧
+      r.usage.retains (channels D) τ (ident y)} : Finset (Environment P J)).Nonempty
+  · exact expect_le hs (fun τ _ => (hp τ x y).2)
+  · rw [not_nonempty_iff_eq_empty.mp hs]
+    simp only [expect_empty]
+    norm_num
+
+private lemma request_second_bound {V : Type*} {k : ℕ} {ζ scale : ℝ} (hζ : 0 < ζ)
+    (hsmall : ζ ≤ scale / 2)
+    (D : ZMod P) (ident : V → ZMod P) (r : HierarchyTask.Request k (Fin J) (ZMod P))
+    (raw prep : Environment P J → Matrix V V ℝ) (σ : Environment P J) (x y : V)
+    (hc : rowSliceMean (fun τ v => r.source.retains (channels D) τ (ident v))
+      (fun τ v => r.usage.retains (channels D) τ (ident v)) prep x y ∈ Set.Icc 0 1) :
+    |requestSignals ζ D ident r raw prep σ x y 1| ≤ scale / 2 := by
+  classical
+  simp only [requestSignals, Fin.isValue, one_ne_zero, ↓reduceIte]
+  split_ifs
+  · rw [abs_mul, abs_of_pos hζ, abs_of_nonneg hc.1]
+    exact (mul_le_of_le_one_right hζ.le hc.2).trans hsmall
+  · simp only [mul_zero, abs_zero]; linarith
+
+end
 
 /-- Actual full-environment output comparison on the no-overflow event. The final
-coefficient is fixed before choosing compressionScale; no lower prep-mean bound is required. -/
+coefficient is fixed before choosing `δ` and is uniform across all primes `P`, channel
+counts `J`, and finite vertex sets `V`; no lower prep-mean bound is required. -/
 theorem normalizedRequest_sharp_noOverflow
     (HP : FourthRootHierarchyParams 16 1 16 32 8)
     {ζ scale : ℝ} (hζ : 0 < ζ) (hs : 0 < scale) (hmargin : scale ≤ HP.η) :
     ∃ Cfinal : ℝ, 0 ≤ Cfinal ∧ ∀ δ : ℝ, 0 < δ → δ ≤ scale →
-      ∃ Cpre : ℝ, 0 ≤ Cpre ∧ ∀ {k : ℕ} (D : ZMod P) (ident : V → ZMod P)
+      ∃ Cpre : ℝ, 0 ≤ Cpre ∧ ∀ {P J : ℕ} [Fact P.Prime] {V : Type u} [Fintype V]
+      {k : ℕ} (D : ZMod P) (ident : V → ZMod P)
       (r : HierarchyTask.Request k (Fin J) (ZMod P)), Admissible r →
       ∀ (raw prep trueRaw truePrep : Environment P J → Matrix V V ℝ)
       (σ : Environment P J) (x : V) (n : ℕ → ℕ)
@@ -101,7 +138,7 @@ theorem normalizedRequest_sharp_noOverflow
   obtain ⟨Cf, hCf, hf⟩ := hfun.sharp_noOverflow (rank_pos HP) hs hmargin
   refine ⟨Cf, hCf, fun δ hδ hδs => ?_⟩
   obtain ⟨Cp, hCp, hp⟩ := hf δ hδ hδs
-  refine ⟨Cp, hCp, fun D ident r hr raw prep trueRaw truePrep σ x n Δ m
+  refine ⟨Cp, hCp, fun {P J} _ {V} _ {k} D ident r hr raw prep trueRaw truePrep σ x n Δ m
       hno hd ε hε herr εf hεf herrf y hy => ?_⟩
   rw [normalizedRequest_eq_output HP hζ D ident r hr]
   split_ifs
@@ -110,46 +147,17 @@ theorem normalizedRequest_sharp_noOverflow
     exact add_nonneg (mul_nonneg hCp (sum_nonneg fun i hi =>
       mul_nonneg (by positivity) (hε i (mem_range.mp hi)))) (mul_nonneg hCf hεf)
 
-
-omit [Fintype V] in
-private lemma request_mean_range {k : ℕ}
-    (D : ZMod P) (ident : V → ZMod P) (r : HierarchyTask.Request k (Fin J) (ZMod P))
-    (prep : Environment P J → Matrix V V ℝ) (hp : ∀ τ x y, prep τ x y ∈ Set.Icc 0 1)
-    (x y : V) :
-    rowSliceMean (fun τ v => r.source.retains (channels D) τ (ident v))
-      (fun τ v => r.usage.retains (channels D) τ (ident v)) prep x y ∈ Set.Icc 0 1 := by
-  classical
-  unfold rowSliceMean
-  refine ⟨expect_nonneg (fun τ _ => (hp τ x y).1), ?_⟩
-  by_cases hs : ({τ | r.source.retains (channels D) τ (ident x) ∧
-      r.usage.retains (channels D) τ (ident y)} : Finset (Environment P J)).Nonempty
-  · exact expect_le hs (fun τ _ => (hp τ x y).2)
-  · rw [not_nonempty_iff_eq_empty.mp hs]
-    simp only [expect_empty]
-    norm_num
-
-omit [Fintype V] in
-private lemma request_second_bound {k : ℕ} {ζ scale : ℝ} (hζ : 0 < ζ) (hsmall : ζ ≤ scale / 2)
-    (D : ZMod P) (ident : V → ZMod P) (r : HierarchyTask.Request k (Fin J) (ZMod P))
-    (raw prep : Environment P J → Matrix V V ℝ) (σ : Environment P J) (x y : V)
-    (hc : rowSliceMean (fun τ v => r.source.retains (channels D) τ (ident v))
-      (fun τ v => r.usage.retains (channels D) τ (ident v)) prep x y ∈ Set.Icc 0 1) :
-    |requestSignals ζ D ident r raw prep σ x y 1| ≤ scale / 2 := by
-  classical
-  simp only [requestSignals, Fin.isValue, one_ne_zero, ↓reduceIte]
-  split_ifs
-  · rw [abs_mul, abs_of_pos hζ, abs_of_nonneg hc.1]
-    exact (mul_le_of_le_one_right hζ.le hc.2).trans hsmall
-  · simp only [mul_zero, abs_zero]; linarith
-
-/-- The same actual request after its first overflow. The uncentered prep signal is bounded
-using the one full-environment mean; no independent preparatory environment is introduced. -/
+/-- The same actual request after its first overflow. The constants `Ctail` and `Cpre` are
+uniform across all primes `P`, channel counts `J`, and finite vertex sets `V`. The uncentered
+prep signal is bounded using the one full-environment mean; no independent preparatory
+environment is introduced. -/
 theorem normalizedRequest_sharp_firstOverflow
     (HP : FourthRootHierarchyParams 16 1 16 32 8)
     {ζ scale : ℝ} (hζ : 0 < ζ) (hs : 0 < scale) (hmargin : scale ≤ HP.η) (hsmall : ζ ≤ scale / 2)
     (hcapscale : scale ≤ HP.toHierarchyParams.atomCap / 10000) :
     ∃ Ctail : ℝ, 0 ≤ Ctail ∧ ∀ δ : ℝ, 0 < δ → δ ≤ scale →
-      ∃ Cpre : ℝ, 0 ≤ Cpre ∧ ∀ {k : ℕ} (D : ZMod P) (ident : V → ZMod P)
+      ∃ Cpre : ℝ, 0 ≤ Cpre ∧ ∀ {P J : ℕ} [Fact P.Prime] {V : Type u} [Fintype V]
+      {k : ℕ} (D : ZMod P) (ident : V → ZMod P)
       (r : HierarchyTask.Request k (Fin J) (ZMod P)), Admissible r →
       ∀ (raw prep trueRaw truePrep : Environment P J → Matrix V V ℝ)
       (σ : Environment P J) (x : V) (n : ℕ → ℕ)
@@ -178,7 +186,7 @@ theorem normalizedRequest_sharp_firstOverflow
   obtain ⟨Ct, hCt, ht⟩ := hfun.sharp_firstOverflow (rank_pos HP) hs hmargin hcapscale
   refine ⟨Ct, hCt, fun δ hδ hδs => ?_⟩
   obtain ⟨Cp, hCp, hp⟩ := ht δ hδ hδs
-  refine ⟨Cp, hCp, fun D ident r hr raw prep trueRaw truePrep σ x n Δ m j hj
+  refine ⟨Cp, hCp, fun {P J} _ {V} _ {k} D ident r hr raw prep trueRaw truePrep σ x n Δ m j hj
       hover hd hc hn ε hε herrpre herrtail y hy => ?_⟩
   rw [normalizedRequest_eq_output HP hζ D ident r hr]
   split_ifs
