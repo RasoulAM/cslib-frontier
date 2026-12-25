@@ -626,6 +626,7 @@ private noncomputable def witCoeffs : Fin (2 ^ (1 + 1)) → ℝ :=
   let β := -Real.pi / (2 : ℝ) ^ 19
   ![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0]
 
+open Polynomial.Chebyshev in
 private theorem witCoeffs_approx (y : ℝ) (hy : |y| ≤ 1) :
     |chebSum witCoeffs y -
       Real.cos ((2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) /
@@ -634,12 +635,20 @@ private theorem witCoeffs_approx (y : ℝ) (hy : |y| ≤ 1) :
   have hθ : (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 18 = θ := by
     simp only [θ, Nat.cast_pow, Nat.cast_ofNat]
     ring
+  have hcs : chebSum witCoeffs y = 1 - θ ^ 2 / 2 := by
+    change ∑ i : Fin 4, witCoeffs i * (T ℝ (i.val : ℤ)).eval y = _
+    simp only [Fin.sum_univ_four, witCoeffs, Fin.val_zero, Fin.val_one, Fin.val_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one,
+      Nat.cast_ofNat, T_zero, T_one, T_two, θ, Polynomial.eval_one, Polynomial.eval_X,
+      Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow,
+      zero_mul, add_zero]
+    ring
   have ⟨hlo, hhi⟩ := abs_le.mp hy
   have hθ_bd : |θ| ≤ 1 / (2 : ℝ) ^ 12 := by
     rw [abs_le]
     constructor <;> nlinarith [Real.pi_pos, Real.pi_lt_four]
-  rw [hθ]
-  exact (abs_chebSum_quadCos_sub_cos_le (hθ_bd.trans (by norm_num))).trans
+  rw [hθ, hcs, abs_sub_comm]
+  exact (Real.cos_bound (hθ_bd.trans (by norm_num))).trans
     (show |θ| ^ 4 * (5 / 96) ≤ 1 / (2 : ℝ) ^ 52 by
       linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
 
@@ -754,52 +763,57 @@ private theorem witSetup :
     by norm_num
   linarith
 
+private theorem witInPhase_supp {z : Fin (2 ^ 2 / 2) → ℂ} (hz : ∀ j, ‖z j‖ ≤ 1)
+    {v_in : Negacyclic ℤ (2 ^ 2)}
+    (hv : v_in ∈ (witCoinPolyLaw.map
+      (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + ·)).support) :
+    (∀ i : Fin (2 ^ 2), |v_in.coeffs i| ≤ (2 ^ 68 : ℕ)) ∧
+    ∀ j : Fin (2 ^ 2 / 2),
+      ‖embedInt (pow_ne_zero 2 two_ne_zero) v_in j - (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
+  let hd := pow_ne_zero 2 two_ne_zero
+  obtain ⟨e_in, he_in, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hv
+  have hslot (j : Fin (2 ^ 2 / 2)) :
+      ‖embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + e_in) j -
+        (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
+    rw [map_add, Pi.add_apply, add_sub_right_comm]
+    have h1 := norm_embedInt_encode_sub_le (by decide) (by positivity : (0 : ℝ) < 2 ^ 67) z j
+    have h2 := norm_embedInt_le hd e_in (B := 1)
+      (fun i => by exact_mod_cast abs_coeffs_witCoinPolyLaw he_in i) j
+    linarith [norm_add_le (embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z) j -
+        (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j) (embedInt hd e_in j),
+      show ((2 ^ 2 : ℕ) : ℝ) / 2 = 2 by norm_num, show ((2 ^ 2 : ℕ) : ℝ) * 1 = 4 by norm_num]
+  refine ⟨fun i => Int.cast_le (R := ℝ) |>.mp ?_, hslot⟩
+  simpa only [Int.cast_abs, Int.cast_natCast, Nat.cast_pow, Nat.cast_ofNat] using
+    abs_coeffs_int_le_of_embedInt (by decide) _ (fun j => by
+      have hnz : ‖(((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 2 ^ 67 := by
+        rw [norm_mul, Complex.norm_real, Real.norm_eq_abs,
+          abs_of_pos (by positivity : (0 : ℝ) < 2 ^ 67)]
+        exact mul_le_of_le_one_right (by positivity) (hz j)
+      exact (norm_le_norm_sub_add _ ((((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j)).trans
+        ((add_le_add (hslot j) hnz).trans (by norm_num))) i
+
 -- Witness 1: non-collapsed `< 1` instantiation of `succProbability_ckksBootstrapErrorGame_le`
 -- (sub-Gaussian form) at `m = 2` (`d = 4`, 2 slots), `b = s = 1, r = 18, ℓ_out = 0, L_top = 21`,
 -- uniform masks, fair `±1` coin secret, fresh input noise, and key errors (`σ = 1`,
--- `B_ksk = 1000`), nonzero target `z = ![1 / 2, -(1 / 2)]`, and `ε_target = 1`.
+-- `B_ksk = 1000`), nonzero target `z = ![1, -1]`, and `ε_target = 3 / 4` (`< 1 = ‖z j‖`,
+-- excluding constant-zero decoding).
 private example :
     ∃ (P : LeveledParams 2) (diags : BootstrapDiags 2),
-      let z : Fin (2 ^ 2 / 2) → ℂ := ![(1 / 2 : ℂ), -(1 / 2 : ℂ)]
+      let z : Fin (2 ^ 2 / 2) → ℂ := ![(1 : ℂ), -1]
       let inPhaseLaw := witCoinPolyLaw.map (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + ·)
       (ckksBootstrapErrorGame P 1 1 18 0 (2 ^ 80) ⟨1, P.ksLen 21, 1000⟩ ⟨1, P.ksLen 0, 1000⟩
         witCoinPolyLaw (fun _ => witCoinPolyLaw) (fun _ => witCoinPolyLaw) witCoinPolyLaw
         (fun _ => witCoinPolyLaw) inPhaseLaw diags witCoeffs ((2 : ℝ) ^ 140 * (2 : ℝ) ^ 67) z
-        1).succProbability < 1 := by
+        (3 / 4)).succProbability < 1 := by
   obtain ⟨P, diags, hksk, hsec, hlen, hq_c2s, hq_s2c, hK, hdiags, hnw, herr_lt⟩ := witSetup
   refine ⟨P, diags, ?_⟩
   intro z inPhaseLaw
-  let hd := pow_ne_zero 2 two_ne_zero
   let hsg := Probability.PMF.hasSubgaussianMGF_fairBoolCoin
-  have hz_supp (v_in : Negacyclic ℤ (2 ^ 2)) (hv : v_in ∈ inPhaseLaw.support) :
-      (∀ i : Fin (2 ^ 2), |v_in.coeffs i| ≤ (2 ^ 68 : ℕ)) ∧
-      ∀ j : Fin (2 ^ 2 / 2), ‖embedInt hd v_in j - (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
-    obtain ⟨e_in, he_in, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hv
-    have hslot (j : Fin (2 ^ 2 / 2)) :
-        ‖embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + e_in) j -
-          (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
-      rw [map_add, Pi.add_apply, add_sub_right_comm]
-      have h1 := norm_embedInt_encode_sub_le (by decide) (by positivity : (0 : ℝ) < 2 ^ 67) z j
-      have h2 := norm_embedInt_le hd e_in (B := 1)
-        (fun i => by exact_mod_cast abs_coeffs_witCoinPolyLaw he_in i) j
-      linarith [norm_add_le (embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z) j -
-          (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j) (embedInt hd e_in j),
-        show ((2 ^ 2 : ℕ) : ℝ) / 2 = 2 by norm_num, show ((2 ^ 2 : ℕ) : ℝ) * 1 = 4 by norm_num]
-    refine ⟨fun i => Int.cast_le (R := ℝ) |>.mp ?_, hslot⟩
-    simpa only [Int.cast_abs, Int.cast_natCast, Nat.cast_pow, Nat.cast_ofNat] using
-      abs_coeffs_int_le_of_embedInt (by decide) _ (fun j => by
-        have hnz : ‖(((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ = 2 ^ 66 := by
-          have hz1 : ‖z j‖ = 1 / 2 := by fin_cases j <;> simp [z]
-          rw [norm_mul, Complex.norm_real, Real.norm_eq_abs,
-            abs_of_pos (by positivity : (0 : ℝ) < 2 ^ 67), hz1]
-          norm_num
-        exact (norm_le_norm_sub_add _ ((((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j)).trans
-          ((add_le_add (hslot j) hnz.le).trans (by norm_num))) i
   have hbud : (6 : ℝ) / 2 ^ 67 + ckksBootstrapErr P 1 1 18 0 (2 ^ 80) (2 ^ 68)
       ⟨1, P.ksLen 21, 1000⟩ ⟨1, P.ksLen 0, 1000⟩ witCoeffs ((2 : ℝ) ^ 82) ((2 : ℝ) ^ 140) 10 10
-      (1 / (2 : ℝ) ^ 52) / ((2 : ℝ) ^ 140 * 2 ^ 67) ≤ 1 := by
+      (1 / (2 : ℝ) ^ 52) / ((2 : ℝ) ^ 140 * 2 ^ 67) ≤ 3 / 4 := by
     linarith [div_lt_div_of_pos_right herr_lt (by positivity : (0 : ℝ) < 2 ^ 140 * 2 ^ 67),
-      show (6 : ℝ) / 2 ^ 67 + 2 ^ 206 / (2 ^ 140 * 2 ^ 67) < 1 by norm_num]
+      show (6 : ℝ) / 2 ^ 67 + 2 ^ 206 / (2 ^ 140 * 2 ^ 67) < 3 / 4 by norm_num]
   let u := PMF.uniformOfFintype Bool
   have hbd := succProbability_ckksBootstrapErrorGame_le_of_subgaussian (q₀ := 2 ^ 80)
     (B_v := 2 ^ 68) (by norm_num) P hq_c2s hq_s2c witCoinPolyLaw inPhaseLaw witCoinVal
@@ -810,7 +824,7 @@ private example :
       not_not.mpr fun i => by
         simpa only [hsec, Nat.cast_one] using abs_coeffs_witCoinPolyLaw hp i).le
     (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ hp =>
-      not_not.mpr (hz_supp _ hp)).le
+      not_not.mpr (witInPhase_supp (fun j => by fin_cases j <;> simp [z]) hp)).le
   simp only [show ((Probability.PMF.pi fun _ : Fin (2 ^ 2) => u).map
       fun ω => Negacyclic.ofCoeffs fun i => witCoinVal (ω i)) = witCoinPolyLaw from rfl] at hbd
   refine lt_of_le_of_lt hbd ?_
@@ -826,38 +840,40 @@ private example :
   nlinarith [Real.add_one_lt_exp (x := (1001 : ℝ) ^ 2 / 2) (by norm_num)]
 
 -- Witness 2: non-collapsed `= 1` negative witness at `m = 2` (`d = 4`, 2 slots), uniform masks,
--- fair `±1` coin secret, input phase, and key errors (single-slot mismatch `z_actual = ![0, 0]`,
--- target `z = ![2, 0]`, non-negative `ε_target = 1 / 2`), showing `ckksBootstrapErrorGame`
--- achieves probability `1` via `succProbability_ckksBootstrapErrorGame_eq_one`.
+-- fair `±1` coin secret, fresh input noise, and key errors (single-slot mismatch
+-- `z_actual = ![1, -1]`, target `z = ![3, -1]`, `ε_target = 3 / 4`), showing
+-- `ckksBootstrapErrorGame` achieves probability `1` via
+-- `succProbability_ckksBootstrapErrorGame_eq_one`.
 private example :
     ∃ (P : LeveledParams 2) (diags : BootstrapDiags 2),
+      let z_actual : Fin (2 ^ 2 / 2) → ℂ := ![(1 : ℂ), -1]
+      let z : Fin (2 ^ 2 / 2) → ℂ := ![(3 : ℂ), -1]
+      let inPhaseLaw :=
+        witCoinPolyLaw.map (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z_actual + ·)
       (ckksBootstrapErrorGame P 1 1 18 0 (2 ^ 80) ⟨1, P.ksLen 21, 1000⟩ ⟨1, P.ksLen 0, 1000⟩
         witCoinPolyLaw (fun _ => witCoinPolyLaw) (fun _ => witCoinPolyLaw) witCoinPolyLaw
-        (fun _ => witCoinPolyLaw) witCoinPolyLaw diags witCoeffs ((2 : ℝ) ^ 140 * (2 : ℝ) ^ 67)
-        (![(2 : ℂ), 0] : Fin (2 ^ 2 / 2) → ℂ) (1 / 2)).succProbability = 1 := by
+        (fun _ => witCoinPolyLaw) inPhaseLaw diags witCoeffs ((2 : ℝ) ^ 140 * (2 : ℝ) ^ 67) z
+        (3 / 4)).succProbability = 1 := by
   obtain ⟨P, diags, hksk, hsec, -, hq_c2s, hq_s2c, hK, hdiags, hnw, herr_lt⟩ := witSetup
   refine ⟨P, diags, ?_⟩
-  have hmis : (1 / 2 : ℝ) + ((4 : ℝ) / (2 : ℝ) ^ 67 +
+  intro z_actual z inPhaseLaw
+  have hnorm : ‖z_actual ⟨0, by decide⟩ - z ⟨0, by decide⟩‖ = 2 := by
+    change ‖(1 : ℂ) - 3‖ = 2
+    rw [show (1 : ℂ) - 3 = -(2 : ℂ) by ring, norm_neg, Complex.norm_ofNat]
+  have hmis : (3 / 4 : ℝ) + ((6 : ℝ) / (2 : ℝ) ^ 67 +
       ckksBootstrapErr P 1 1 18 0 (2 ^ 80) (2 ^ 68) ⟨1, P.ksLen 21, 1000⟩ ⟨1, P.ksLen 0, 1000⟩
         witCoeffs ((2 : ℝ) ^ 82) ((2 : ℝ) ^ 140) 10 10 (1 / (2 : ℝ) ^ 52) /
         ((2 : ℝ) ^ 140 * (2 : ℝ) ^ 67)) <
-        ‖(![(0 : ℂ), 0] : Fin (2 ^ 2 / 2) → ℂ) ⟨0, by decide⟩ -
-          (![(2 : ℂ), 0] : Fin (2 ^ 2 / 2) → ℂ) ⟨0, by decide⟩‖ := by
+        ‖z_actual ⟨0, by decide⟩ - z ⟨0, by decide⟩‖ := by
     have hdiv := div_lt_div_of_pos_right herr_lt (by positivity : (0 : ℝ) < 2 ^ 140 * 2 ^ 67)
-    simp only [Fin.zero_eta, Matrix.cons_val_zero, zero_sub, norm_neg, Complex.norm_ofNat]
-    linarith [show (1 / 2 : ℝ) + (4 / 2 ^ 67 + 2 ^ 206 / (2 ^ 140 * 2 ^ 67)) < 2 by norm_num]
+    rw [hnorm]
+    linarith [show (3 / 4 : ℝ) + (6 / 2 ^ 67 + 2 ^ 206 / (2 ^ 140 * 2 ^ 67)) < 2 by norm_num]
   exact succProbability_ckksBootstrapErrorGame_eq_one (q₀ := 2 ^ 80) (B_v := 2 ^ 68) (by norm_num)
     P hq_c2s hq_s2c witCoinPolyLaw (fun _ => witCoinPolyLaw) (fun _ => witCoinPolyLaw)
-    witCoinPolyLaw (fun _ => witCoinPolyLaw) witCoinPolyLaw diags witCoeffs (by positivity)
-    (by positivity) (by positivity) hK hdiags witCoeffs_approx
-    (![(0 : ℂ), 0] : Fin (2 ^ 2 / 2) → ℂ) (![(2 : ℂ), 0] : Fin (2 ^ 2 / 2) → ℂ) hnw
-    ⟨0, by decide⟩ hmis
+    witCoinPolyLaw (fun _ => witCoinPolyLaw) inPhaseLaw diags witCoeffs (by positivity)
+    (by positivity) (by positivity) hK hdiags witCoeffs_approx z_actual z hnw ⟨0, by decide⟩ hmis
     (fun _ hp i => by simpa only [hsec, Nat.cast_one] using abs_coeffs_witCoinPolyLaw hp i)
-    (fun v_in hv => ⟨fun i => (abs_coeffs_witCoinPolyLaw hv i).trans (by norm_num), fun j => by
-      have hz0 : (![(0 : ℂ), 0] : Fin (2 ^ 2 / 2) → ℂ) j = 0 := by fin_cases j <;> rfl
-      simpa only [hz0, mul_zero, sub_zero] using
-        (norm_embedInt_le (pow_ne_zero 2 two_ne_zero) v_in (B := 1)
-          (fun i => by exact_mod_cast abs_coeffs_witCoinPolyLaw hv i) j).trans (by norm_num)⟩)
+    (fun _ hv => witInPhase_supp (fun j => by fin_cases j <;> simp [z_actual]) hv)
     (fun _ _ hp i => (abs_coeffs_witCoinPolyLaw hp i).trans (by omega))
     (fun _ _ hp i => (abs_coeffs_witCoinPolyLaw hp i).trans (by norm_num))
     (fun _ hp i => (abs_coeffs_witCoinPolyLaw hp i).trans (by norm_num))

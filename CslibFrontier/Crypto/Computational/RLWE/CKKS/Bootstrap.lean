@@ -89,8 +89,6 @@ No `CslibFrontierResults/` entry is claimed.
   bound (`ckksBootstrapErr`) for `ckksBootstrap` relative to `Δ_out * embedInt hd v_in`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksBootstrap_error_le`: end-to-end decryption error bound
   `E_msg / Δ_msg + ckksBootstrapErr / (Δ_out * Δ_msg)` under the no-wrap guard at level `ℓ_out`.
-* `Cslib.Crypto.RLWE.CKKS.abs_chebSum_quadCos_sub_cos_le`: degree-2 Chebyshev approximation bound
-  for `Real.cos (α * y + β)` on `|α * y + β| ≤ 1`.
 
 ## References
 
@@ -686,26 +684,6 @@ theorem decrypt_ckksBootstrap_error_le {m b s r ℓ_out q₀ B_v : ℕ} (hBv : 2
     j).trans_eq ?_
   field_simp [hΔ_out.ne', hΔ_msg.ne']
 
-/-- Degree-2 Chebyshev approximation of `cos (α * y + β)`: whenever `|α * y + β| ≤ 1`, evaluating
-the degree-2 Chebyshev expansion `![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0]` at `y`
-approximates `Real.cos (α * y + β)` within `|α * y + β| ^ 4 * (5 / 96)`. -/
-theorem abs_chebSum_quadCos_sub_cos_le {α β y : ℝ} (hθ : |α * y + β| ≤ 1) :
-    |chebSum (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin (2 ^ (1 + 1)) → ℝ) y -
-      Real.cos (α * y + β)| ≤ |α * y + β| ^ 4 * (5 / 96) := by
-  have hcs :
-      chebSum (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin (2 ^ (1 + 1)) → ℝ) y =
-        1 - (α * y + β) ^ 2 / 2 := by
-    change ∑ i : Fin 4,
-        (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin 4 → ℝ) i *
-          (T ℝ (i.val : ℤ)).eval y = _
-    simp only [Fin.sum_univ_four, Fin.val_zero, Fin.val_one, Fin.val_two, Matrix.cons_val_zero,
-      Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one, Nat.cast_ofNat,
-      T_zero, T_one, T_two, Polynomial.eval_one, Polynomial.eval_X, Polynomial.eval_sub,
-      Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow, zero_mul, add_zero]
-    ring
-  rw [hcs, abs_sub_comm]
-  exact Real.cos_bound hθ
-
 /-! ### Boundary and Joint-Satisfiability Witnesses -/
 
 private theorem pow2_step_ratio (k : ℕ) :
@@ -739,14 +717,21 @@ private theorem bootWitness_cheb_approx (y : ℝ) (hy : |y| ≤ 1) :
   have hθ : (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 18 = θ := by
     simp only [θ, Nat.cast_pow, Nat.cast_ofNat]
     ring
-  rw [hθ]
+  have hcs : chebSum bootWitnessCoeffs y = 1 - θ ^ 2 / 2 := by
+    change ∑ i : Fin 4, bootWitnessCoeffs i * (T ℝ (i.val : ℤ)).eval y = _
+    simp only [Fin.sum_univ_four, bootWitnessCoeffs, Fin.val_zero, Fin.val_one, Fin.val_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one,
+      Nat.cast_ofNat, T_zero, T_one, T_two, θ, Polynomial.eval_one, Polynomial.eval_X,
+      Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow,
+      zero_mul, add_zero]
+    ring
+  rw [hθ, hcs, abs_sub_comm]
   have hy' := abs_le.mp hy
   have hθ_bd : |θ| ≤ 1 / (2 : ℝ) ^ 12 := by
     rw [abs_le]
     constructor <;> nlinarith [Real.pi_pos, Real.pi_lt_four]
-  exact (abs_chebSum_quadCos_sub_cos_le (hθ_bd.trans (by norm_num))).trans
-    (show |θ| ^ 4 * (5 / 96) ≤ 1 / (2 : ℝ) ^ 52 by
-      linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
+  exact (Real.cos_bound (hθ_bd.trans (by norm_num))).trans
+    (by linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
 
 private theorem bootWitness_da_step (P : LeveledParams 2) (hb : P.b = 1) (hks : P.kskBound = 1)
     (hs : P.secretBound = 1) (hΔ : ∀ k, P.Δ k = (2 : ℝ) ^ 180)
