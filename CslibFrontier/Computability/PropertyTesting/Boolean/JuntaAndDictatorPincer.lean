@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.PCP.LocalTest.Repetition
 public import CslibFrontier.Computability.QueryComplexity.Randomized
 public import CslibFrontier.Foundations.BooleanAnalysis.Fourier
+public import CslibFrontier.Foundations.BooleanAnalysis.Influence
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Algebra.Order.Floor.Semiring
@@ -29,19 +30,18 @@ import CslibFrontier.Foundations.Data.Finset.ExpectResample
 import CslibFrontier.Foundations.Data.Fintype.AgreeOn
 import CslibFrontier.Probability.BitString.Rademacher
 import CslibFrontier.Tactic.LinarithCast
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Dimension-Free `k`-Junta Testing, Chockler–Gutfreund Adaptive LBs, and Dictatorship Testing
 
-1. **FKRSS / Blais dimension-free `k`-junta tester (`blockInfluence`, `juntaTest`)**
-   [FischerKindlerRonSafraSamorodnitsky2004] [Blais2009]:
-   Fourier identity, monotonicity, subadditivity, random `r`-partition lemma, and
-   `O(k ^ 6 / ε ^ 3)` non-adaptive one-sided tester independent of `Fintype.card ι`.
+1. **Dimension-free `k`-junta tester (`blockInfluence`, `juntaTest`)**
+   (Boolean-cube variant of the size test in [FischerKindlerRonSafraSamorodnitsky2004],
+   Section 3 and Section 3.1; related adaptive tester in [Blais2009], Lemma 3.1 /
+   Section 3.1 / Theorem 1.1):
+   Fourier identity, monotonicity, subadditivity, random `r`-partition lemma on the
+   uniform Boolean cube with explicit parameters and a second-moment bound, and an
+   `O((k + 1) ^ 6 / ε ^ 3)` non-adaptive one-sided tester independent of `Fintype.card ι`.
 2. **Chockler–Gutfreund adaptive `k`-junta lower bounds (`chocklerGutfreund_adaptive_lower`)**
    [ChocklerGutfreund2004] [Yao1977]:
    exact `k + 1` one-sided and unconditional `k + 1 ≤ 7 * μ.depth` two-sided adaptive lower bounds
@@ -56,7 +56,9 @@ import Mathlib.Tactic.Ring
 ## Main definitions
 
 * `Cslib.BitString.IsJunta`: `k`-junta predicate on `(ι → Bool) → Bool`.
-* `Cslib.BitString.blockInfluence`: block influence `Inf_T(f)`.
+* `Cslib.BitString.blockInfluence`: block influence
+  `Inf_T(f) = 2 * Pr_{x, y}[f x ≠ f (T.piecewise y x)]` (equal to the Fourier weight on sets
+  meeting `T` and matching `Cslib.BitString.influence` on singletons).
 * `Cslib.BitString.juntaTest`: dimension-free non-adaptive `k`-junta `PCP.LocalTest`.
 * `Cslib.BitString.IsBoolDictator`: dictatorship predicate on `(ι → Bool) → Bool`.
 * `Cslib.BitString.dictatorTest`: 8-query self-corrected dictatorship `PCP.LocalTest`.
@@ -65,8 +67,10 @@ import Mathlib.Tactic.Ring
 
 * `Cslib.BitString.blockInfluence_fourier_and_subadditive`: Fourier identity, monotonicity, and
   subadditivity of `blockInfluence`.
+* `Cslib.BitString.blockInfluence_singleton`: singleton bridge
+  `blockInfluence {i} f = influence i (fun x => signVal (f x))`.
 * `Cslib.BitString.exists_dependsOn_relDist_le_blockInfluence_compl`: relative distance from `f`
-  to a `J`-junta is at most `blockInfluence Jᶜ f`.
+  to a `J`-junta is at most `blockInfluence Jᶜ f / 2`.
 * `Cslib.BitString.card_partitions_many_influential_blocks`: random `r`-partition lemma yielding
   at least `k + 1` influential blocks with probability at least `3 / 4`.
 * `Cslib.BitString.juntaTest_complete_and_sound`: dimension-free completeness and soundness of
@@ -109,9 +113,12 @@ variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 @[expose] def IsJunta (k : ℕ) (f : (ι → Bool) → Bool) : Prop :=
   ∃ J : Finset ι, #J ≤ k ∧ DependsOn f (J : Set ι)
 
-/-- **Block influence** `Inf_T(f)` [FischerKindlerRonSafraSamorodnitsky2004]. -/
+/-- **Block influence** `Inf_T(f) = 2 * Pr_{x, y}[f x ≠ f (T.piecewise y x)]`
+[FischerKindlerRonSafraSamorodnitsky2004]. Equals
+`∑ S with (S ∩ T).Nonempty, fourierCoeff (fun x => signVal (f x)) S ^ 2`, coinciding with
+`Cslib.BitString.influence i (fun x => signVal (f x))` on singleton blocks `{i}`. -/
 @[expose] noncomputable def blockInfluence (T : Finset ι) (f : (ι → Bool) → Bool) : ℝ :=
-  𝔼 x, 𝔼 y, if f x = f (T.piecewise y x) then 0 else 1
+  2 * 𝔼 x, 𝔼 y, if f x = f (T.piecewise y x) then 0 else 1
 
 private theorem not_subset_compl_iff_inter_nonempty (S T : Finset ι) :
     ¬S ⊆ Tᶜ ↔ (S ∩ T).Nonempty := by
@@ -120,44 +127,44 @@ private theorem not_subset_compl_iff_inter_nonempty (S T : Finset ι) :
 
 private theorem blockInfluence_eq_fourier (f : (ι → Bool) → Bool) (T : Finset ι) :
     blockInfluence T f =
-      (∑ S : Finset ι with (S ∩ T).Nonempty,
-        fourierCoeff (fun x => signVal (f x)) S ^ 2) / 2 := by
+      ∑ S : Finset ι with (S ∩ T).Nonempty,
+        fourierCoeff (fun x => signVal (f x)) S ^ 2 := by
   unfold blockInfluence
   have hswap :
       (𝔼 x, 𝔼 y, if f x = f (T.piecewise y x) then (0 : ℝ) else 1) =
         𝔼 x, 𝔼 y, if f x = f ((Tᶜ).piecewise x y) then (0 : ℝ) else 1 := by
     simp only [Finset.piecewise_compl]
-  rw [hswap, expect_expect_piecewise_ne]
-  congr 1
+  rw [hswap, expect_expect_piecewise_ne, mul_div_cancel₀ _ (by norm_num)]
   refine sum_congr ?_ fun _ _ => rfl
   ext S
   simp only [mem_filter, mem_univ, true_and, not_subset_compl_iff_inter_nonempty]
 
 private theorem blockInfluence_le_one (T : Finset ι) (f : (ι → Bool) → Bool) :
     blockInfluence T f ≤ 1 := by
-  calc blockInfluence T f
-      ≤ 𝔼 _x : ι → Bool, 𝔼 _y : ι → Bool, (1 : ℝ) :=
-        expect_le_expect fun _ _ => expect_le_expect fun _ _ => by split_ifs <;> norm_num
-    _ = 1 := by simp
+  rw [blockInfluence_eq_fourier]
+  calc ∑ S : Finset ι with (S ∩ T).Nonempty, fourierCoeff (fun x => signVal (f x)) S ^ 2
+      ≤ ∑ S : Finset ι, fourierCoeff (fun x => signVal (f x)) S ^ 2 :=
+        sum_le_sum_of_subset_of_nonneg (filter_subset _ _) fun _ _ _ => sq_nonneg _
+    _ = 𝔼 x : ι → Bool, signVal (f x) ^ 2 := (expect_sq_eq_sum_fourierCoeff_sq _).symm
+    _ = 1 := by
+        have hsq (x : ι → Bool) : signVal (f x) ^ 2 = (1 : ℝ) := by cases f x <;> norm_num
+        simp only [hsq, Fintype.expect_const]
 
 /-- Exact Fourier identity, monotonicity, and subadditivity of `blockInfluence`
 [FischerKindlerRonSafraSamorodnitsky2004]. -/
 theorem blockInfluence_fourier_and_subadditive (f : (ι → Bool) → Bool) (T₁ T₂ : Finset ι) :
     blockInfluence T₁ f =
-      (∑ S : Finset ι with (S ∩ T₁).Nonempty, fourierCoeff (fun x => signVal (f x)) S ^ 2) / 2 ∧
+      ∑ S : Finset ι with (S ∩ T₁).Nonempty, fourierCoeff (fun x => signVal (f x)) S ^ 2 ∧
     (T₁ ⊆ T₂ → blockInfluence T₁ f ≤ blockInfluence T₂ f) ∧
     blockInfluence (T₁ ∪ T₂) f ≤ blockInfluence T₁ f + blockInfluence T₂ f := by
   refine ⟨blockInfluence_eq_fourier f T₁, ?_, ?_⟩
   · intro h12
     rw [blockInfluence_eq_fourier, blockInfluence_eq_fourier]
-    refine div_le_div_of_nonneg_right ?_ (by norm_num)
     refine sum_le_sum_of_subset_of_nonneg ?_ fun _ _ _ => sq_nonneg _
     intro S hS
     simp only [mem_filter, mem_univ, true_and] at hS ⊢
     exact hS.mono (inter_subset_inter_left h12)
-  · rw [blockInfluence_eq_fourier, blockInfluence_eq_fourier, blockInfluence_eq_fourier,
-      ← add_div]
-    refine div_le_div_of_nonneg_right ?_ (by norm_num)
+  · rw [blockInfluence_eq_fourier, blockInfluence_eq_fourier, blockInfluence_eq_fourier]
     have hunion :
         (univ.filter fun S : Finset ι => (S ∩ (T₁ ∪ T₂)).Nonempty) =
           (univ.filter fun S : Finset ι => (S ∩ T₁).Nonempty) ∪
@@ -175,24 +182,33 @@ theorem blockInfluence_fourier_and_subadditive (f : (ι → Bool) → Bool) (T�
       sum_nonneg fun _ _ => sq_nonneg _
     linarith
 
-/-- **Junta-distance-to-tail-influence bound**: `relDist(f, J-junta) ≤ blockInfluence Jᶜ f`
+/-- On a singleton block `{i}`, `blockInfluence {i} f` coincides with
+`Cslib.BitString.influence i (fun x => signVal (f x))`. -/
+theorem blockInfluence_singleton (f : (ι → Bool) → Bool) (i : ι) :
+    blockInfluence {i} f = influence i (fun x => signVal (f x)) := by
+  rw [blockInfluence_eq_fourier, influence_eq_sum_fourierCoeff_sq]
+  refine sum_congr ?_ fun _ _ => rfl
+  ext S
+  simp only [mem_filter, mem_univ, true_and, Finset.Nonempty, mem_inter, mem_singleton,
+    exists_eq_right]
+
+/-- **Junta-distance-to-tail-influence bound**: `relDist(f, J-junta) ≤ blockInfluence Jᶜ f / 2`
 [FischerKindlerRonSafraSamorodnitsky2004] [ODonnell2014]. -/
 theorem exists_dependsOn_relDist_le_blockInfluence_compl (f : (ι → Bool) → Bool) (J : Finset ι) :
     ∃ g : (ι → Bool) → Bool, DependsOn g (J : Set ι) ∧
-      (hammingDist f g : ℝ) / 2 ^ Fintype.card ι ≤ blockInfluence Jᶜ f := by
+      (hammingDist f g : ℝ) / 2 ^ Fintype.card ι ≤ blockInfluence Jᶜ f / 2 := by
   obtain ⟨g, hg, hfg⟩ :=
     exists_dependsOn_two_mul_hammingDist_div_le_sum_not_subset_fourierCoeff_sq f J
   refine ⟨g, hg, ?_⟩
   have hbi : blockInfluence Jᶜ f =
-      (∑ S : Finset ι with ¬S ⊆ J, fourierCoeff (fun x => signVal (f x)) S ^ 2) / 2 := by
+      ∑ S : Finset ι with ¬S ⊆ J, fourierCoeff (fun x => signVal (f x)) S ^ 2 := by
     rw [blockInfluence_eq_fourier]
-    congr 1
     refine sum_congr ?_ fun _ _ => rfl
     ext S
     simp only [mem_filter, mem_univ, true_and, ← not_subset_compl_iff_inter_nonempty, compl_compl]
   linarith
 
-/-! ### Random `r`-partition lemma (FKRSS 2004 / Blais 2009) -/
+/-! ### Random `r`-partition lemma (Boolean-cube variant of FKRSS 2004, Section 3.1) -/
 
 private theorem expect_eval_eq_const {r : ℕ} (hr : 0 < r) (i : ι) (b : Fin r) :
     (𝔼 π : ι → Fin r, if π i = b then (1 : ℝ) else 0) = 1 / (r : ℝ) := by
@@ -346,10 +362,10 @@ private theorem sum_tailCoordWeight (f : (ι → Bool) → Bool) (H : Finset ι)
     exact ⟨hne.choose, (mem_inter.1 hne.choose_spec).2, hne, hne, rfl⟩
 
 open scoped Classical in
-private theorem tailCoordWeight_le_two_mul_blockInfluence_singleton (f : (ι → Bool) → Bool)
+private theorem tailCoordWeight_le_blockInfluence_singleton (f : (ι → Bool) → Bool)
     (H : Finset ι) (i : ι) :
-    tailCoordWeight f H i ≤ 2 * blockInfluence {i} f := by
-  rw [blockInfluence_eq_fourier, mul_div_cancel₀ _ (by norm_num)]
+    tailCoordWeight f H i ≤ blockInfluence {i} f := by
+  rw [blockInfluence_eq_fourier]
   refine sum_le_sum_of_subset_of_nonneg ?_ fun _ _ _ => sq_nonneg _
   intro S hS
   obtain ⟨_, hne, hch⟩ := mem_filter.1 hS
@@ -358,11 +374,11 @@ private theorem tailCoordWeight_le_two_mul_blockInfluence_singleton (f : (ι →
   exact (mem_inter.1 hne.choose_spec).1
 
 open scoped Classical in
-private theorem sum_filter_tailCoordWeight_le_two_mul_blockInfluence {r : ℕ}
+private theorem sum_filter_tailCoordWeight_le_blockInfluence {r : ℕ}
     (f : (ι → Bool) → Bool) (H : Finset ι) (b : Fin r) (π : ι → Fin r) :
     (∑ i ∈ Hᶜ, if π i = b then tailCoordWeight f H i else 0) ≤
-      2 * blockInfluence (univ.filter (π · = b)) f := by
-  rw [blockInfluence_eq_fourier, mul_div_cancel₀ _ (by norm_num), ← sum_filter]
+      blockInfluence (univ.filter (π · = b)) f := by
+  rw [blockInfluence_eq_fourier, ← sum_filter]
   dsimp only [tailCoordWeight]
   rw [← sum_biUnion (pairwiseDisjoint_tailCoordSets H _)]
   refine sum_le_sum_of_subset_of_nonneg ?_ fun _ _ _ => sq_nonneg _
@@ -375,10 +391,10 @@ private theorem sum_filter_tailCoordWeight_le_two_mul_blockInfluence {r : ℕ}
   exact (mem_inter.1 hne.choose_spec).1
 
 private theorem variance_blockWeight_le {r : ℕ} (hr_pos : 0 < r) (U : Finset ι) (w : ι → ℝ)
-    {θ W : ℝ} (hw_nn : ∀ i ∈ U, 0 ≤ w i) (hw_le : ∀ i ∈ U, w i ≤ 2 * θ)
+    {θ W : ℝ} (hw_nn : ∀ i ∈ U, 0 ≤ w i) (hw_le : ∀ i ∈ U, w i ≤ θ)
     (hw_sum : ∑ i ∈ U, w i = W) (b : Fin r) :
     (𝔼 π : ι → Fin r, ((∑ i ∈ U, if π i = b then w i else 0) - W / (r : ℝ)) ^ 2) ≤
-      2 * θ * W / (r : ℝ) := by
+      θ * W / (r : ℝ) := by
   have : Nonempty (Fin r) := ⟨⟨0, hr_pos⟩⟩
   have hdiff (π : ι → Fin r) :
       (∑ i ∈ U, if π i = b then w i else 0) - W / (r : ℝ) =
@@ -409,31 +425,31 @@ private theorem variance_blockWeight_le {r : ℕ} (hr_pos : 0 < r) (U : Finset �
     _ ≤ ∑ i ∈ U, (w i * w i) * (1 / (r : ℝ)) :=
         sum_le_sum fun i hi => mul_le_mul_of_nonneg_left (expect_centered_indicator_sq hr_pos i b)
           (mul_nonneg (hw_nn i hi) (hw_nn i hi))
-    _ ≤ ∑ i ∈ U, (2 * θ * w i) * (1 / (r : ℝ)) :=
+    _ ≤ ∑ i ∈ U, (θ * w i) * (1 / (r : ℝ)) :=
         sum_le_sum fun i hi => mul_le_mul_of_nonneg_right
           (mul_le_mul_of_nonneg_right (hw_le i hi) (hw_nn i hi)) (by positivity)
-    _ = 2 * θ * W / (r : ℝ) := by rw [← sum_mul, ← mul_sum, hw_sum]; ring
+    _ = θ * W / (r : ℝ) := by rw [← sum_mul, ← mul_sum, hw_sum]; ring
 
 private theorem chebyshev_blockWeight_lt {k r : ℕ} (hr_pos : 0 < r) (U : Finset ι) (w : ι → ℝ)
     {ε W : ℝ} (hε0 : 0 < ε) (hW_ge : 2 * ε ≤ W) (hw_nn : ∀ i ∈ U, 0 ≤ w i)
-    (hw_le : ∀ i ∈ U, w i ≤ 2 * (ε / (32 * (k + 1 : ℝ) * (r : ℝ)))) (hw_sum : ∑ i ∈ U, w i = W)
+    (hw_le : ∀ i ∈ U, w i ≤ ε / (16 * (k + 1 : ℝ) * (r : ℝ))) (hw_sum : ∑ i ∈ U, w i = W)
     (b : Fin r) :
     (𝔼 π : ι → Fin r,
-      if (∑ i ∈ U, if π i = b then w i else 0) < 2 * (ε / (32 * (k + 1 : ℝ) * (r : ℝ)))
+      if (∑ i ∈ U, if π i = b then w i else 0) < ε / (16 * (k + 1 : ℝ) * (r : ℝ))
         then (1 : ℝ) else 0) ≤ 1 / (8 * (k + 1 : ℝ)) := by
-  set θ : ℝ := ε / (32 * (k + 1 : ℝ) * (r : ℝ))
+  set θ : ℝ := ε / (16 * (k + 1 : ℝ) * (r : ℝ))
   have hk1_pos : (0 : ℝ) < (k + 1 : ℝ) := by positivity
   have hr_pos_R : (0 : ℝ) < (r : ℝ) := Nat.cast_pos.2 hr_pos
   have hW_pos : 0 < W := by linarith
   have hvar := variance_blockWeight_le hr_pos U w hw_nn hw_le hw_sum b
-  have h2θ_le : 2 * θ ≤ W / (2 * (r : ℝ)) := by
+  have hθ_le : θ ≤ W / (2 * (r : ℝ)) := by
     rw [le_div_iff₀ (by positivity)]
-    have h1 : 2 * θ * (2 * (r : ℝ)) = ε / (8 * (k + 1 : ℝ)) := by
+    have h1 : θ * (2 * (r : ℝ)) = ε / (8 * (k + 1 : ℝ)) := by
       dsimp only [θ]; field_simp; ring
     have h2 : ε / (8 * (k + 1 : ℝ)) ≤ ε := (div_le_iff₀ (by positivity)).2 (by nlinarith)
     linarith
   have hgap : (W / (2 * (r : ℝ))) ^ 2 *
-      (𝔼 π : ι → Fin r, if (∑ i ∈ U, if π i = b then w i else 0) < 2 * θ then (1 : ℝ) else 0) ≤
+      (𝔼 π : ι → Fin r, if (∑ i ∈ U, if π i = b then w i else 0) < θ then (1 : ℝ) else 0) ≤
       𝔼 π : ι → Fin r, ((∑ i ∈ U, if π i = b then w i else 0) - W / (r : ℝ)) ^ 2 := by
     rw [mul_expect]
     refine expect_le_expect fun π _ => ?_
@@ -444,31 +460,31 @@ private theorem chebyshev_blockWeight_lt {k r : ℕ} (hr_pos : 0 < r) (U : Finse
       nlinarith
     · rw [mul_zero]; exact sq_nonneg _
   have hbound : (𝔼 π : ι → Fin r,
-      if (∑ i ∈ U, if π i = b then w i else 0) < 2 * θ then (1 : ℝ) else 0) ≤
-      (2 * θ * W / (r : ℝ)) / (W / (2 * (r : ℝ))) ^ 2 :=
+      if (∑ i ∈ U, if π i = b then w i else 0) < θ then (1 : ℝ) else 0) ≤
+      (θ * W / (r : ℝ)) / (W / (2 * (r : ℝ))) ^ 2 :=
     (le_div_iff₀' (by positivity)).2 (hgap.trans hvar)
-  have hsimp : (2 * θ * W / (r : ℝ)) / (W / (2 * (r : ℝ))) ^ 2 = 8 * θ * (r : ℝ) / W := by
+  have hsimp : (θ * W / (r : ℝ)) / (W / (2 * (r : ℝ))) ^ 2 = 4 * θ * (r : ℝ) / W := by
     field_simp; ring
   rw [hsimp] at hbound
   refine hbound.trans ?_
-  have h8θr : 8 * θ * (r : ℝ) = ε / (4 * (k + 1 : ℝ)) := by dsimp only [θ]; field_simp; ring
-  rw [h8θr, div_le_div_iff₀ hW_pos (by positivity)]
+  have h4θr : 4 * θ * (r : ℝ) = ε / (4 * (k + 1 : ℝ)) := by dsimp only [θ]; field_simp; ring
+  rw [h4θr, div_le_div_iff₀ hW_pos (by positivity)]
   have hmul : ε / (4 * (k + 1 : ℝ)) * (8 * (k + 1 : ℝ)) = 2 * ε := by field_simp; ring
   rw [hmul, one_mul]
   exact hW_ge
 
 private theorem few_blocks_le_sum_light_blocks {k r : ℕ} {f : (ι → Bool) → Bool} {θ : ℝ}
     (hk1_le_r : k + 1 ≤ r) (X : Fin r → (ι → Fin r) → ℝ)
-    (hX_le : ∀ b π, X b π ≤ 2 * blockInfluence (univ.filter (π · = b)) f) (π : ι → Fin r) :
+    (hX_le : ∀ b π, X b π ≤ blockInfluence (univ.filter (π · = b)) f) (π : ι → Fin r) :
     (if k + 1 ≤ #{b : Fin r | θ ≤ blockInfluence (univ.filter (π · = b)) f} then (0 : ℝ) else 1) ≤
-      ∑ j : Fin (k + 1), if X ⟨j.val, lt_of_lt_of_le j.isLt hk1_le_r⟩ π < 2 * θ
+      ∑ j : Fin (k + 1), if X ⟨j.val, lt_of_lt_of_le j.isLt hk1_le_r⟩ π < θ
         then (1 : ℝ) else 0 := by
   let idx (j : Fin (k + 1)) : Fin r := ⟨j.val, lt_of_lt_of_le j.isLt hk1_le_r⟩
   by_cases hgood : k + 1 ≤ #{b : Fin r | θ ≤ blockInfluence (univ.filter (π · = b)) f}
   · simp only [hgood, ↓reduceIte]
     exact sum_nonneg fun _ _ => by split_ifs <;> norm_num
   · simp only [hgood, ↓reduceIte]
-    have hex : ∃ j : Fin (k + 1), X (idx j) π < 2 * θ := by
+    have hex : ∃ j : Fin (k + 1), X (idx j) π < θ := by
       by_contra hall
       push Not at hall
       have hsub : (univ : Finset (Fin (k + 1))).image idx ⊆
@@ -484,8 +500,8 @@ private theorem few_blocks_le_sum_light_blocks {k r : ℕ} {f : (ι → Bool) �
           _ ≤ _ := card_le_card hsub
       exact hgood hcard
     obtain ⟨j, hj⟩ := hex
-    exact (by simp [hj] : (1 : ℝ) = if X (idx j) π < 2 * θ then 1 else 0).trans_le
-      (single_le_sum (f := fun j' => if X (idx j') π < 2 * θ then (1 : ℝ) else 0)
+    exact (by simp [hj] : (1 : ℝ) = if X (idx j) π < θ then 1 else 0).trans_le
+      (single_le_sum (f := fun j' => if X (idx j') π < θ then (1 : ℝ) else 0)
         (fun _ _ => by split_ifs <;> norm_num) (mem_univ j))
 
 open scoped Classical in
@@ -493,12 +509,12 @@ private theorem expect_few_blocks_of_few_heavy {k r : ℕ} {f : (ι → Bool) �
     (hε0 : 0 < ε) (hr_ge_64 : 64 * ((k + 1 : ℝ) ^ 2) ≤ (r : ℝ))
     (hfar : ∀ g : (ι → Bool) → Bool, IsJunta k g →
       ε ≤ (hammingDist f g : ℝ) / 2 ^ Fintype.card ι)
-    (hH_le : #{i : ι | ε / (32 * (k + 1 : ℝ) * (r : ℝ)) ≤ blockInfluence {i} f} ≤ k) :
+    (hH_le : #{i : ι | ε / (16 * (k + 1 : ℝ) * (r : ℝ)) ≤ blockInfluence {i} f} ≤ k) :
     (𝔼 π : ι → Fin r,
       if k + 1 ≤ #{b : Fin r |
-        ε / (32 * (k + 1 : ℝ) * (r : ℝ)) ≤ blockInfluence (univ.filter (π · = b)) f}
+        ε / (16 * (k + 1 : ℝ) * (r : ℝ)) ≤ blockInfluence (univ.filter (π · = b)) f}
         then (0 : ℝ) else 1) ≤ 1 / 4 := by
-  set θ : ℝ := ε / (32 * (k + 1 : ℝ) * (r : ℝ))
+  set θ : ℝ := ε / (16 * (k + 1 : ℝ) * (r : ℝ))
   set H : Finset ι := univ.filter fun i => θ ≤ blockInfluence {i} f
   have hk1_pos : (0 : ℝ) < (k + 1 : ℝ) := by positivity
   have hr_pos_R : (0 : ℝ) < (r : ℝ) := by nlinarith
@@ -507,20 +523,20 @@ private theorem expect_few_blocks_of_few_heavy {k r : ℕ} {f : (ι → Bool) �
   obtain ⟨g, hg_dep, hg_dist⟩ := exists_dependsOn_relDist_le_blockInfluence_compl f H
   set W : ℝ := ∑ S : Finset ι with (S ∩ Hᶜ).Nonempty, fourierCoeff (fun x => signVal (f x)) S ^ 2
   have hW_ge : 2 * ε ≤ W := by
-    have h1 : ε ≤ blockInfluence Hᶜ f := (hfar g ⟨H, hH_le, hg_dep⟩).trans hg_dist
+    have h1 : ε ≤ blockInfluence Hᶜ f / 2 := (hfar g ⟨H, hH_le, hg_dep⟩).trans hg_dist
     rw [blockInfluence_eq_fourier] at h1
     linarith
   have hw_nn (i : ι) (_ : i ∈ Hᶜ) : 0 ≤ tailCoordWeight f H i := sum_nonneg fun _ _ => sq_nonneg _
-  have hw_le (i : ι) (hi : i ∈ Hᶜ) : tailCoordWeight f H i ≤ 2 * θ := by
+  have hw_le (i : ι) (hi : i ∈ Hᶜ) : tailCoordWeight f H i ≤ θ := by
     have hbi : blockInfluence {i} f < θ :=
       lt_of_not_ge (by simpa [H, mem_compl, mem_filter] using hi)
-    linarith [tailCoordWeight_le_two_mul_blockInfluence_singleton f H i]
+    linarith [tailCoordWeight_le_blockInfluence_singleton f H i]
   let X (b : Fin r) (π : ι → Fin r) : ℝ := ∑ i ∈ Hᶜ, if π i = b then tailCoordWeight f H i else 0
   let idx (j : Fin (k + 1)) : Fin r := ⟨j.val, lt_of_lt_of_le j.isLt hk1_le_r⟩
-  calc _ ≤ 𝔼 π : ι → Fin r, ∑ j : Fin (k + 1), if X (idx j) π < 2 * θ then (1 : ℝ) else 0 :=
+  calc _ ≤ 𝔼 π : ι → Fin r, ∑ j : Fin (k + 1), if X (idx j) π < θ then (1 : ℝ) else 0 :=
         expect_le_expect fun π _ => few_blocks_le_sum_light_blocks hk1_le_r X
-          (fun b π => sum_filter_tailCoordWeight_le_two_mul_blockInfluence f H b π) π
-    _ = ∑ j : Fin (k + 1), 𝔼 π : ι → Fin r, if X (idx j) π < 2 * θ then (1 : ℝ) else 0 :=
+          (fun b π => sum_filter_tailCoordWeight_le_blockInfluence f H b π) π
+    _ = ∑ j : Fin (k + 1), 𝔼 π : ι → Fin r, if X (idx j) π < θ then (1 : ℝ) else 0 :=
         expect_sum_comm _ _ _
     _ ≤ ∑ _j : Fin (k + 1), (1 / (8 * (k + 1 : ℝ))) :=
         sum_le_sum fun j _ => chebyshev_blockWeight_lt hr_pos Hᶜ (tailCoordWeight f H) hε0 hW_ge
@@ -530,14 +546,17 @@ private theorem expect_few_blocks_of_few_heavy {k r : ℕ} {f : (ι → Bool) �
     _ ≤ 1 / 4 := by norm_num
 
 open scoped Classical in
-/-- **FKRSS / Blais random `r`-partition lemma** (`r = ⌈64 * (k + 1) ^ 2 / ε⌉₊`)
-[FischerKindlerRonSafraSamorodnitsky2004] [Blais2009]. -/
+/-- **Random `r`-partition lemma on the uniform Boolean cube** (`r = ⌈64 * (k + 1) ^ 2 / ε⌉₊`,
+`θ = ε / (16 * (k + 1) * r)`). This is a Boolean-cube variant of the partition analysis in
+[FischerKindlerRonSafraSamorodnitsky2004] (Section 3 and Section 3.1), using explicit
+parameters and a second-moment (Chebyshev) bound in the few-heavy-coordinates case; see
+[Blais2009] (Lemma 3.1 / Section 3.1 / Theorem 1.1) for the related adaptive junta tester. -/
 theorem card_partitions_many_influential_blocks {k : ℕ} {f : (ι → Bool) → Bool} {ε : ℝ}
     (hε0 : 0 < ε) (hε1 : ε ≤ 1)
     (hfar : ∀ g : (ι → Bool) → Bool, IsJunta k g →
       ε ≤ (hammingDist f g : ℝ) / 2 ^ Fintype.card ι) :
     let r := ⌈64 * ((k + 1 : ℝ) ^ 2) / ε⌉₊
-    let θ := ε / (32 * (k + 1 : ℝ) * (r : ℝ))
+    let θ := ε / (16 * (k + 1 : ℝ) * (r : ℝ))
     (3 / 4 : ℝ) ≤
       (𝔼 π : ι → Fin r,
         if k + 1 ≤ #{b : Fin r | θ ≤ blockInfluence (univ.filter (π · = b)) f} then 1 else 0) := by
@@ -576,8 +595,9 @@ theorem card_partitions_many_influential_blocks {k : ℕ} {f : (ι → Bool) →
 /-! ### Dimension-free one-sided `k`-junta tester -/
 
 variable (ι) in
-/-- **Dimension-free one-sided non-adaptive `k`-junta `PCP.LocalTest`** (`2 * r * s` queries)
-[FischerKindlerRonSafraSamorodnitsky2004]. -/
+/-- **Dimension-free one-sided non-adaptive `k`-junta `PCP.LocalTest`** (`2 * r * s` queries),
+a Boolean-cube variant of the FKRSS size test [FischerKindlerRonSafraSamorodnitsky2004]
+(Section 3 and Section 3.1). -/
 @[expose] def juntaTest (k r s : ℕ) :
     PCP.LocalTest (ι → Bool) ((ι → Fin r) × (Fin r → Fin s → (ι → Bool) × (ι → Bool)))
       (Fin r × Fin s × Bool) Bool where
@@ -599,7 +619,7 @@ private theorem expect_all_trials_agree {r s : ℕ} (f : (ι → Bool) → Bool)
     (𝔼 smp : Fin r → Fin s → (ι → Bool) × (ι → Bool),
       if ∀ t : Fin s, f (smp b t).1 = f ((univ.filter (π · = b)).piecewise (smp b t).2 (smp b t).1)
         then (1 : ℝ) else 0) =
-      (1 - blockInfluence (univ.filter (π · = b)) f) ^ s := by
+      (1 - blockInfluence (univ.filter (π · = b)) f / 2) ^ s := by
   rw [← Fintype.expect_expect_update
     (fun smp : Fin r → Fin s → (ι → Bool) × (ι → Bool) =>
       if ∀ t : Fin s, f (smp b t).1 = f ((univ.filter (π · = b)).piecewise (smp b t).2 (smp b t).1)
@@ -621,10 +641,11 @@ private theorem expect_all_trials_agree {r s : ℕ} (f : (ι → Bool) → Bool)
   have hbase :
       (𝔼 p : (ι → Bool) × (ι → Bool),
           if f p.1 = f ((univ.filter (π · = b)).piecewise p.2 p.1) then (1 : ℝ) else 0) =
-        1 - blockInfluence (univ.filter (π · = b)) f := by
+        1 - blockInfluence (univ.filter (π · = b)) f / 2 := by
     rw [Fintype.expect_prod_type]
     unfold blockInfluence
     simp only [h1, expect_sub_distrib, Fintype.expect_const]
+    ring
   rw [← hbase, Finset.expect_pow, Fintype.piFinset_univ]
 
 private theorem juntaTest_complete {k r s : ℕ} (hr_pos : 0 < r) {g : (ι → Bool) → Bool}
@@ -687,7 +708,7 @@ private theorem passes_juntaTest_le_sum_all_agree {k r s : ℕ} {f : (ι → Boo
 
 open scoped Classical in
 private theorem juntaTest_good_partition_accept_le {k r s : ℕ} {f : (ι → Bool) → Bool} {θ : ℝ}
-    (hθ0 : 0 ≤ θ) (hθ1 : θ ≤ 1) (hsθ : 16 * (k + 1 : ℝ) ≤ (s : ℝ) * θ)
+    (hθ0 : 0 ≤ θ) (hθ1 : θ ≤ 2) (hsθ : 16 * (k + 1 : ℝ) ≤ (s : ℝ) * (θ / 2))
     (π : ι → Fin r)
     (hπ : k + 1 ≤ #{b : Fin r | θ ≤ blockInfluence (univ.filter (π · = b)) f}) :
     (𝔼 smp : Fin r → Fin s → (ι → Bool) × (ι → Bool),
@@ -698,21 +719,25 @@ private theorem juntaTest_good_partition_accept_le {k r s : ℕ} {f : (ι → Bo
             f (smp b t).1 = f ((univ.filter (π · = b)).piecewise (smp b t).2 (smp b t).1)
             then (1 : ℝ) else 0 :=
         expect_le_expect fun smp _ => passes_juntaTest_le_sum_all_agree π hB_card smp
-    _ = ∑ b ∈ B, (1 - blockInfluence (univ.filter (π · = b)) f) ^ s := by
+    _ = ∑ b ∈ B, (1 - blockInfluence (univ.filter (π · = b)) f / 2) ^ s := by
         rw [expect_sum_comm]
         exact sum_congr rfl fun b _ => expect_all_trials_agree f π b
-    _ ≤ ∑ _b ∈ B, (1 - θ) ^ s := sum_le_sum fun b hb =>
+    _ ≤ ∑ _b ∈ B, (1 - θ / 2) ^ s := sum_le_sum fun b hb =>
         pow_le_pow_left₀ (by linarith [blockInfluence_le_one (univ.filter (π · = b)) f])
           (by linarith [(mem_filter.1 (hB_sub hb)).2]) s
-    _ ≤ ∑ _b ∈ B, (1 / (1 + (s : ℝ) * θ)) :=
-        sum_le_sum fun _ _ => Real.one_sub_pow_le_one_div_one_add_mul hθ0 hθ1 s
+    _ ≤ ∑ _b ∈ B, (1 / (1 + (s : ℝ) * (θ / 2))) :=
+        sum_le_sum fun _ _ => Real.one_sub_pow_le_one_div_one_add_mul (by linarith) (by linarith) s
     _ ≤ ∑ _b ∈ B, (1 / (16 * (k + 1 : ℝ))) :=
         sum_le_sum fun _ _ => one_div_le_one_div_of_le (by positivity) (by linarith)
     _ = (#B : ℝ) * (1 / (16 * (k + 1 : ℝ))) := by simp
     _ = 1 / 16 := by rw [hB_card, Nat.cast_add, Nat.cast_one]; field_simp
 
-/-- **Dimension-free one-sided `k`-junta testing theorem** (`O(k ^ 6 / ε ^ 3)` queries)
-[FischerKindlerRonSafraSamorodnitsky2004] [Blais2009]. -/
+/-- **Dimension-free one-sided non-adaptive `k`-junta testing theorem**
+(`O((k + 1) ^ 6 / ε ^ 3)` queries, covering `k = 0`). Formalizes a Boolean-cube variant of
+the FKRSS size test [FischerKindlerRonSafraSamorodnitsky2004] (Section 3 and Section 3.1)
+with explicit parameters `r = ⌈64 * (k + 1) ^ 2 / ε⌉₊`, `s = ⌈512 * (k + 1) ^ 2 * r / ε⌉₊`,
+and a second-moment partition bound on the uniform Boolean cube; see [Blais2009]
+(Lemma 3.1 / Section 3.1 / Theorem 1.1) for the related adaptive junta tester. -/
 theorem juntaTest_complete_and_sound (k : ℕ) {ε : ℝ} (hε0 : 0 < ε) (hε1 : ε ≤ 1) :
     let r := ⌈64 * ((k + 1 : ℝ) ^ 2) / ε⌉₊
     let s := ⌈512 * ((k + 1 : ℝ) ^ 2) * (r : ℝ) / ε⌉₊
@@ -731,16 +756,16 @@ theorem juntaTest_complete_and_sound (k : ℕ) {ε : ℝ} (hε0 : 0 < ε) (hε1 
   refine ⟨by simp only [Fintype.card_prod, Fintype.card_fin, Fintype.card_bool]; ring,
     fun _ hg => juntaTest_complete hr_pos hg, fun f hfar => ?_⟩
   classical
-  set θ : ℝ := ε / (32 * (k + 1 : ℝ) * (r : ℝ))
+  set θ : ℝ := ε / (16 * (k + 1 : ℝ) * (r : ℝ))
   have hθ_pos : 0 < θ := by positivity
-  have hθ1 : θ ≤ 1 := by
-    rw [div_le_one (by positivity)]
+  have hθ2 : θ ≤ 2 := by
+    rw [div_le_iff₀ (by positivity)]
     cast_nlinarith
-  have hsθ : 16 * (k + 1 : ℝ) ≤ (s : ℝ) * θ := by
-    have h1 : (512 * ((k + 1 : ℝ) ^ 2) * (r : ℝ) / ε) * θ = 16 * (k + 1 : ℝ) := by
+  have hsθ : 16 * (k + 1 : ℝ) ≤ (s : ℝ) * (θ / 2) := by
+    have h1 : (512 * ((k + 1 : ℝ) ^ 2) * (r : ℝ) / ε) * (θ / 2) = 16 * (k + 1 : ℝ) := by
       dsimp only [θ]; field_simp; ring
     linarith [mul_le_mul_of_nonneg_right (Nat.le_ceil (512 * ((k + 1 : ℝ) ^ 2) * (r : ℝ) / ε))
-      hθ_pos.le]
+      (half_pos hθ_pos).le]
   have hpart := card_partitions_many_influential_blocks (k := k) hε0 hε1 hfar
   dsimp only at hpart
   rw [PCP.LocalTest.acceptProb, Fintype.expect_prod_type]
@@ -751,7 +776,7 @@ theorem juntaTest_complete_and_sound (k : ℕ) {ε : ℝ} (hε0 : 0 < ε) (hε1 
       𝔼 π : ι → Fin r, if good π then (1 / 16 : ℝ) else 1 := by
     refine expect_le_expect fun π _ => ?_
     split_ifs with hπ
-    · exact juntaTest_good_partition_accept_le hθ_pos.le hθ1 hsθ π hπ
+    · exact juntaTest_good_partition_accept_le hθ_pos.le hθ2 hsθ π hπ
     · exact (expect_le_expect fun _ _ => by split_ifs <;> norm_num).trans_eq
         (Fintype.expect_const (1 : ℝ))
   have hsplit : (𝔼 π : ι → Fin r, if good π then (1 / 16 : ℝ) else 1) =
