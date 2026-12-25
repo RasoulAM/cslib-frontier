@@ -508,22 +508,110 @@ def bfvPolyEvalBSGS {d q : ℕ} (t b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
           (offset * k) k
       evalGiantTreeWith addCt mulCt chunk gs r 0
 
-/-- Computable worst-case `ℕ` noise bound matching `bfvPolyEvalBSGS` node-for-node by instantiating
-the exact same private table and tree combinators on `ℕ` using the shared `BFV.mulNoise`. -/
-def bfvPolyEvalBSGSNoise (d t q b ℓ B_ksk B_s B_in k r : ℕ) (cs : ℕ → ℤ) : ℕ :=
+/-- Evaluating `bfvPolyEvalBSGS` at baby-step width `k = 0` immediately returns `trivialCt t 0`. -/
+theorem bfvPolyEvalBSGS_zero {d q : ℕ} (t b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (r : ℕ) (cs : ℕ → ℤ) (ct : Ciphertext d q) :
+    bfvPolyEvalBSGS t b ℓ rlk 0 r cs ct = trivialCt t 0 := by
+  simp [bfvPolyEvalBSGS]
+
+/-- Computable worst-case `ℕ` noise bound matching `bfvPolyEvalBSGS` node-for-node using the
+shared `BFV.mulNoise`. Exposed via `Nat.rec` so external `module` callers can unfold or `decide`
+it directly without exposing the private table and tree combinators. -/
+@[expose] def bfvPolyEvalBSGSNoise (d t q b ℓ B_ksk B_s B_in k r : ℕ) (cs : ℕ → ℤ) : ℕ :=
   if k = 0 then 0
   else
     let mulN := mulNoise d t q b ℓ B_ksk B_s
-    let addN := fun B₁ B₂ => B₁ + B₂ + q % t
-    let scaleN := fun (c : ℤ) B => c.natAbs * (B + q % t)
-    if r = 0 then
-      let baby := babyTableWith mulN 0 B_in (k - 1)
-      evalBabyChunkWith addN scaleN 0 cs baby 0 k
+    let babyOf : ℕ → List ℕ := Nat.rec [0] fun n ih =>
+      Nat.casesOn n [B_in, 0] fun n' =>
+        mulN (ih.getD (n' + 1 - (n' + 2) / 2) 0)
+          (ih.getD (n' + 1 - (n' + 2 - (n' + 2) / 2)) 0) :: ih
+    let chunkOf (baby : List ℕ) (base : ℕ) : ℕ → ℕ := Nat.rec 0 fun j rest =>
+      let c := cs (base + j)
+      if c = 0 then rest
+      else rest + c.natAbs * (baby.getD (baby.length - 1 - j) 0 + q % t) + q % t
+    if r = 0 then chunkOf (babyOf (k - 1)) 0 k
     else
-      let baby := babyTableWith mulN 0 B_in k
-      let gs := giantTableWith mulN (baby.getD 0 0) r
-      let chunk := fun offset => evalBabyChunkWith addN scaleN 0 cs baby (offset * k) k
-      evalGiantTreeWith addN mulN chunk gs r 0
+      let baby := babyOf k
+      let xk := baby.getD 0 0
+      let gs : List ℕ := Nat.rec [] (fun r' ih =>
+        Nat.casesOn r' [xk] fun _ => mulN (ih.headD xk) (ih.headD xk) :: ih) r
+      let treeOf : ℕ → ℕ → ℕ := Nat.rec (fun offset => chunkOf baby (offset * k) k)
+        fun r' ih offset =>
+          let lo := ih offset
+          let hi := ih (offset + 2 ^ r')
+          lo + mulN (gs.getD (gs.length - 1 - r') lo) hi + q % t
+      treeOf r 0
+
+private theorem natRec_eq_babyTableWith (mul : ℕ → ℕ → ℕ) (B_in : ℕ) :
+    ∀ n : ℕ,
+      Nat.rec (motive := fun _ => List ℕ) [0] (fun n ih =>
+        Nat.casesOn n [B_in, 0] fun n' =>
+          mul (ih.getD (n' + 1 - (n' + 2) / 2) 0)
+            (ih.getD (n' + 1 - (n' + 2 - (n' + 2) / 2)) 0) :: ih) n =
+      babyTableWith mul 0 B_in n
+  | 0 => rfl
+  | 1 => rfl
+  | n + 2 => congrArg (fun prev =>
+      mul (prev.getD (n + 1 - (n + 2) / 2) 0)
+        (prev.getD (n + 1 - (n + 2 - (n + 2) / 2)) 0) :: prev)
+      (natRec_eq_babyTableWith mul B_in (n + 1))
+
+private theorem natRec_eq_evalBabyChunkWith (qt : ℕ) (cs : ℕ → ℤ) (baby : List ℕ) (base : ℕ) :
+    ∀ j : ℕ,
+      Nat.rec (motive := fun _ => ℕ) 0 (fun j rest =>
+        let c := cs (base + j)
+        if c = 0 then rest
+        else rest + c.natAbs * (baby.getD (baby.length - 1 - j) 0 + qt) + qt) j =
+      evalBabyChunkWith (fun B₁ B₂ => B₁ + B₂ + qt) (fun c B => c.natAbs * (B + qt))
+        0 cs baby base j
+  | 0 => rfl
+  | j + 1 => congrArg (fun rest =>
+      let c := cs (base + j)
+      if c = 0 then rest
+      else rest + c.natAbs * (baby.getD (baby.length - 1 - j) 0 + qt) + qt)
+      (natRec_eq_evalBabyChunkWith qt cs baby base j)
+
+private theorem natRec_eq_giantTableWith (mul : ℕ → ℕ → ℕ) (xk : ℕ) :
+    ∀ r' : ℕ,
+      Nat.rec (motive := fun _ => List ℕ) [] (fun r' ih =>
+        Nat.casesOn r' [xk] fun _ => mul (ih.headD xk) (ih.headD xk) :: ih) r' =
+      giantTableWith mul xk r'
+  | 0 => rfl
+  | 1 => rfl
+  | r' + 2 => congrArg (fun prev => mul (prev.headD xk) (prev.headD xk) :: prev)
+      (natRec_eq_giantTableWith mul xk (r' + 1))
+
+private theorem natRec_eq_evalGiantTreeWith (qt : ℕ) (mul : ℕ → ℕ → ℕ)
+    (chunk : ℕ → ℕ) (gs : List ℕ) :
+    ∀ r' offset : ℕ,
+      Nat.rec (motive := fun _ => ℕ → ℕ) chunk (fun r' ih offset =>
+        let lo := ih offset
+        let hi := ih (offset + 2 ^ r')
+        lo + mul (gs.getD (gs.length - 1 - r') lo) hi + qt) r' offset =
+      evalGiantTreeWith (fun B₁ B₂ => B₁ + B₂ + qt) mul chunk gs r' offset
+  | 0, _ => rfl
+  | r' + 1, offset => by
+    dsimp only [evalGiantTreeWith]
+    rw [natRec_eq_evalGiantTreeWith qt mul chunk gs r' offset,
+        natRec_eq_evalGiantTreeWith qt mul chunk gs r' (offset + 2 ^ r')]
+
+private theorem bfvPolyEvalBSGSNoise_eq (d t q b ℓ B_ksk B_s B_in k r : ℕ) (cs : ℕ → ℤ) :
+    bfvPolyEvalBSGSNoise d t q b ℓ B_ksk B_s B_in k r cs =
+      if k = 0 then 0
+      else
+        let mulN := mulNoise d t q b ℓ B_ksk B_s
+        let addN := fun B₁ B₂ => B₁ + B₂ + q % t
+        let scaleN := fun (c : ℤ) B => c.natAbs * (B + q % t)
+        if r = 0 then
+          evalBabyChunkWith addN scaleN 0 cs (babyTableWith mulN 0 B_in (k - 1)) 0 k
+        else
+          let baby := babyTableWith mulN 0 B_in k
+          let gs := giantTableWith mulN (baby.getD 0 0) r
+          let chunk := fun offset => evalBabyChunkWith addN scaleN 0 cs baby (offset * k) k
+          evalGiantTreeWith addN mulN chunk gs r 0 := by
+  unfold bfvPolyEvalBSGSNoise
+  simp only [natRec_eq_babyTableWith, natRec_eq_evalBabyChunkWith,
+    natRec_eq_giantTableWith, natRec_eq_evalGiantTreeWith]
 
 private theorem plainLift_zero_eq {d t : ℕ} :
     plainLift (0 : Negacyclic (ZMod t) d) = 0 := by
@@ -680,74 +768,64 @@ theorem bfvPolyEvalBSGS_phase_and_noise_le {d t q : ℕ}
         (plainLift (∑ idx ∈ Finset.range (k * 2 ^ r), (cs idx : ZMod t) • m ^ idx)) v ∧
       ∀ i : Fin d, |v.coeffs i| ≤ bfvPolyEvalBSGSNoise d t q b ℓ B_ksk B_s B_in k r cs := by
   classical
+  rw [bfvPolyEvalBSGSNoise_eq]
   by_cases hk0 : k = 0
   · subst hk0
-    refine ⟨0, ?_, fun _ => by simp [bfvPolyEvalBSGSNoise]⟩
-    simpa [bfvPolyEvalBSGS, plainLift_zero_eq] using phaseRel_trivialCt (s := castPoly s) 0
+    exact ⟨0, by simpa [bfvPolyEvalBSGS, plainLift_zero_eq] using phaseRel_trivialCt 0,
+      fun _ => by simp⟩
   let mulCt (x y : Ciphertext d q) := materializeCiphertext (mul t b ℓ rlk x y)
   let addCt (x y : Ciphertext d q) := materializeCiphertext (x + y)
   let oneCt : Ciphertext d q := trivialCt t (plainLift (1 : Negacyclic (ZMod t) d))
   let mulN := mulNoise d t q b ℓ B_ksk B_s
-  let f_t := ∑ idx ∈ Finset.range (k * 2 ^ r),
-    Polynomial.monomial idx ((cs idx : ZMod t) • (1 : Negacyclic (ZMod t) d))
   let P (a : Negacyclic (ZMod t) d) (b : Ciphertext d q) (c : ℕ) :=
     ∃ v, PhaseRel t (castPoly s) b (plainLift a) v ∧ ∀ i : Fin d, |v.coeffs i| ≤ c
   rw [← evalPolyBSGS_monomial_sum cs m k r]
   by_cases hr0 : r = 0
   · subst hr0
     have hbaby := babyTableWith_bfv_rel b ℓ B_ksk B_s B_in (k - 1) k 0
-      (fun h => Or.inl (by omega)) (fun h => by
-        simp only [pow_zero, mul_one]
-        omega) hq_pos hq_decomp s hs rlk e_rlk hrlk
-      he ct m hph_in
+      (fun h => Or.inl (by omega))
+      (fun h => by simpa only [pow_zero, mul_one] using (show 1 < k by omega))
+      hq_pos hq_decomp s hs rlk e_rlk hrlk he ct m hph_in
     have hchunk := evalBabyChunkWith_bfv_rel s m cs
       (babyTableWith mulCt oneCt ct (k - 1)) (babyTableWith mulN 0 B_in (k - 1)) (k - 1) 0
       (length_babyTableWith _ _ _ (k - 1)) (length_babyTableWith _ _ _ (k - 1)) hbaby k (by omega)
     have h0 := evalBabyChunk_range_eq cs m (k - 1) k 0 0 (by omega) one_pos
-    simp only [zero_mul] at h0
+    rw [show 0 * k = 0 from zero_mul k] at h0
     rw [← h0] at hchunk
-    simpa only [bfvPolyEvalBSGS, bfvPolyEvalBSGSNoise, evalPolyBSGS, hk0, ↓reduceIte,
-      zero_mul] using hchunk
+    simpa only [bfvPolyEvalBSGS, evalPolyBSGS, hk0, ↓reduceIte, zero_mul] using hchunk
   have hmul : 2 < k ∨ (0 < k ∧ 0 < r) := Or.inr ⟨Nat.pos_of_ne_zero hk0, Nat.pos_of_ne_zero hr0⟩
   have hbaby := babyTableWith_bfv_rel b ℓ B_ksk B_s B_in k k r
     (fun _ => hmul) (fun h => by nlinarith [Nat.one_lt_pow hr0 Nat.one_lt_two])
     hq_pos hq_decomp s hs rlk e_rlk hrlk he ct m hph_in
-  have hchunk : ∀ offset < 2 ^ r, P
-      (evalBabyChunkWith (· + ·) (· * ·) 0 f_t.coeff (babyTableWith (· * ·) 1 m k) (offset * k) k)
-      (evalBabyChunkWith addCt bfvScalarMul (trivialCt t 0) cs (babyTableWith mulCt oneCt ct k)
-        (offset * k) k)
-      (evalBabyChunkWith (fun B₁ B₂ => B₁ + B₂ + q % t) (fun c B => c.natAbs * (B + q % t)) 0 cs
-        (babyTableWith mulN 0 B_in k) (offset * k) k) := fun offset hoff => by
-    rw [evalBabyChunk_range_eq cs m k k r offset (by omega) hoff]
-    exact evalBabyChunkWith_bfv_rel s m cs _ _ k (offset * k)
-      (length_babyTableWith _ _ _ k) (length_babyTableWith _ _ _ k) hbaby k (by omega)
   have : NeZero q := ⟨(hq_pos hmul).ne'⟩
   have hmul_rel : ∀ {m₁ m₂ ct₁ ct₂ B₁ B₂}, P m₁ ct₁ B₁ → P m₂ ct₂ B₂ →
-      P (m₁ * m₂) (mulCt ct₁ ct₂) (mulN B₁ B₂) := fun h₁ h₂ => by
-    rw [show mulCt _ _ = _ from materializeCiphertext_eq _]
-    exact mul_phaseRel_le b ℓ B_ksk B_s _ _ (hq_decomp hmul) s (hs hmul) rlk e_rlk (hrlk hmul)
-      (he hmul) h₁ h₂
+      P (m₁ * m₂) (mulCt ct₁ ct₂) (mulN B₁ B₂) := fun h₁ h₂ =>
+    (show mulCt _ _ = _ from materializeCiphertext_eq _).symm ▸
+      mul_phaseRel_le b ℓ B_ksk B_s _ _ (hq_decomp hmul) s (hs hmul) rlk e_rlk (hrlk hmul)
+        (he hmul) h₁ h₂
+  let g0 := (babyTableWith mulCt oneCt ct k).getD 0 oneCt
   have hgs_bfv := giantTableWith_rel (P := fun u ct' B' => P (m ^ (k * 2 ^ u)) ct' B') mulCt mulN
-    ((babyTableWith mulCt oneCt ct k).getD 0 oneCt) ((babyTableWith mulN 0 B_in k).getD 0 0)
+    g0 ((babyTableWith mulN 0 B_in k).getD 0 0)
     (by simpa only [Nat.sub_self, pow_zero, mul_one] using hbaby k le_rfl)
     (fun u _ _ _ _ ha hb => by
       simpa only [pow_add, show k * (2 ^ u * 2 ^ 1) = k * 2 ^ u + k * 2 ^ u by ring, mulN] using
         hmul_rel ha hb) r
-  simp only [bfvPolyEvalBSGS, bfvPolyEvalBSGSNoise, evalPolyBSGS, hk0, hr0, ↓reduceIte]
-  exact evalGiantTreeWith_rel3 (P := P) (· + ·) (· * ·) addCt mulCt
+  have hgl := @length_giantTableWith
+  simp only [bfvPolyEvalBSGS, evalPolyBSGS, hk0, hr0, ↓reduceIte]
+  refine evalGiantTreeWith_rel3 (P := P) (· + ·) (· * ·) addCt mulCt
     (fun B₁ B₂ => B₁ + B₂ + q % t) mulN _ _ _ _ _ _ 0 (trivialCt t 0) 0 (2 ^ r)
-    (fun _ _ _ _ _ _ h₁ h₂ => by
-      rw [show addCt _ _ = _ from materializeCiphertext_eq _]
-      exact phaseRel_add_le (castPoly s) h₁ h₂)
-    (fun _ _ _ _ _ _ h₁ h₂ => hmul_rel h₁ h₂) hchunk r (length_giantTableWith _ _ r).ge
-    (length_giantTableWith _ _ r).ge (length_giantTableWith _ _ r).ge (fun u hu => by
-      have hlt : r - 1 - u < r := by omega
-      rw [giantTableWith_pow_eq m k r u hu, length_giantTableWith, length_giantTableWith,
-        List.getD_congr_default ((length_giantTableWith _ _ r).symm ▸ hlt) _
-          ((babyTableWith mulCt oneCt ct k).getD 0 oneCt),
-        List.getD_congr_default ((length_giantTableWith _ _ r).symm ▸ hlt) _
-          ((babyTableWith mulN 0 B_in k).getD 0 0)]
-      exact hgs_bfv u hu) 0 (by simp)
+    (fun _ _ _ _ _ _ h₁ h₂ =>
+      (show addCt _ _ = _ from materializeCiphertext_eq _).symm ▸ phaseRel_add_le _ h₁ h₂)
+    (fun _ _ _ _ _ _ h₁ h₂ => hmul_rel h₁ h₂) (fun offset hoff => ?_) r
+    (hgl _ _ r).ge (hgl _ _ r).ge (hgl _ _ r).ge (fun u hu => ?_) 0 (by simp)
+  · rw [evalBabyChunk_range_eq cs m k k r offset (by omega) hoff]
+    exact evalBabyChunkWith_bfv_rel s m cs _ _ k (offset * k)
+      (length_babyTableWith _ _ _ k) (length_babyTableWith _ _ _ k) hbaby k (by omega)
+  · have hlt : r - 1 - u < r := by omega
+    rw [giantTableWith_pow_eq m k r u hu, hgl, hgl,
+      List.getD_congr_default ((hgl _ _ r).symm ▸ hlt) _ g0,
+      List.getD_congr_default ((hgl _ _ r).symm ▸ hlt) _ ((babyTableWith mulN 0 B_in k).getD 0 0)]
+    exact hgs_bfv u hu
 
 /-- Decryption correctness of homomorphic BFV BSGS evaluation for any `f : Polynomial ℤ` supported
 below `k * 2 ^ r`: `hq_decomp`, `hs`, `hrlk`, and `he` are guarded by
@@ -852,7 +930,8 @@ private example :
     change 2 * (3 * bfvPolyEvalBSGSNoise 2 3 3145729 1 22 1 1 1 2 2 (fun i => witBSGSPoly.coeff i) +
       (3145729 % 3) * (3 - 1)) < 3145729
     rw [funext coeff_witBSGSPoly]
-    simp only [bfvPolyEvalBSGSNoise, evalGiantTreeWith, giantTableWith, babyTableWith,
+    rw [bfvPolyEvalBSGSNoise_eq]
+    simp only [evalGiantTreeWith, giantTableWith, babyTableWith,
       evalBabyChunkWith, witBSGSCoeffs, List.getD_cons_zero, List.getD_cons_succ, List.length_cons,
       List.length_nil, List.headD_cons, Nat.sub_self, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv,
       Nat.reducePow, Nat.reduceMul, Nat.reduceMod, Int.natAbs_one, Int.natAbs_neg,
@@ -952,7 +1031,8 @@ private example :
     change 2 * (3 * bfvPolyEvalBSGSNoise 2 3 3145729 1 22 1 1 1 3 0 (fun i => f.coeff i) +
       (3145729 % 3) * (3 - 1)) < 3145729
     rw [hfc]
-    simp only [bfvPolyEvalBSGSNoise, babyTableWith, evalBabyChunkWith,
+    rw [bfvPolyEvalBSGSNoise_eq]
+    simp only [babyTableWith, evalBabyChunkWith,
       List.getD_cons_zero, List.getD_cons_succ, List.length_cons, List.length_nil,
       Nat.sub_self, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Nat.reduceMod,
       Int.natAbs_one, zero_add, add_zero, one_mul, mul_one, OfNat.ofNat_ne_zero, ↓reduceIte]
@@ -976,8 +1056,9 @@ private example :
     _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, witBSGS_one_bd⟩) hdec, hout,
     fun h0 => absurd (congrArg (·.coeffs 0) (hout.symm.trans h0)) (by decide)⟩
 
--- W4: Linear baby-step boundary (`k = 2, r = 0, b = 0, ℓ = 0`): evaluates `1 + 2 * X` at
--- `m = ![2, 1]` with arbitrary dummy `rlk` and unverified `hq_decomp`, `hs`, `hrlk`, and `he`.
+-- W4: Linear baby-step boundary (`k = 2, r = 0, b = 0, ℓ = 0`) plus zero-width shortcut (`k = 0,
+-- r = 2` returning `trivialCt 3 0` by `rfl`): evaluates `1 + 2 * X` at `m = ![2, 1]` with arbitrary
+-- dummy `rlk` and unverified `hq_decomp`, `hs`, `hrlk`, and `he`.
 private example :
     ∀ (rlk : KeySwitchKey 2 3145729 0),
       let s : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![0, 1]
