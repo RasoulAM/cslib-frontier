@@ -522,7 +522,7 @@ private example :
   intro u64 _
   refine wit_m2_floatFFT_lt_one (u := u64) (by positivity) 0 ?_ (by decide)
   have h := fftNegacyclicErrorBound_le_linear (m := 2) (B_x := 2 ^ 1 - 1) (B_y := 2 ^ 20 / 2)
-    (u := u64) (by positivity) (by norm_num [u64]) (by norm_num [u64])
+    (u := u64) (by positivity) (by norm_num [u64])
   rw [Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)] at h
   linarith [h.trans_lt (by norm_num [u64] : _ < (1 / 2 : ℝ))]
 
@@ -542,7 +542,7 @@ private example :
   intro u32 _
   refine wit_m2_floatFFT_lt_one (u := u32) (by positivity) 67 ?_ (by decide)
   have h := fftNegacyclicErrorBound_le_linear (m := 2) (B_x := 2 ^ 1 - 1) (B_y := 2 ^ 20 / 2)
-    (u := u32) (by positivity) (by norm_num [u32]) (by norm_num [u32])
+    (u := u32) (by positivity) (by norm_num [u32])
   rw [Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)] at h
   linarith [h.trans_lt (by norm_num [u32] : _ < (67 + 1 / 2 : ℝ))]
 
@@ -563,7 +563,7 @@ private example :
   have hb32 : fftNegacyclicErrorBound 2 u32 u32 0 (2 ^ 1 - 1) (2 ^ 20 / 2) + 1 / 2 <
       ((67 : ℕ) : ℝ) + 1 := by
     have h := fftNegacyclicErrorBound_le_linear (m := 2) (B_x := 2 ^ 1 - 1) (B_y := 2 ^ 20 / 2)
-      (u := u32) (by positivity) (by norm_num [u32]) (by norm_num [u32])
+      (u := u32) (by positivity) (by norm_num [u32])
     rw [Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)] at h
     linarith [h.trans_lt (by norm_num [u32] : _ < (67 + 1 / 2 : ℝ))]
   have hmul32 := isApproxNegacyclicMul_floatNegacyclicMul M32 ω₀
