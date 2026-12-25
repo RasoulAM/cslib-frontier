@@ -21,7 +21,6 @@ import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
-import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -70,10 +69,9 @@ Probabilistic decoding-error bounds for the approximate-signed programmable boot
 * **Modulus and output-modulus assumptions**: `approxSignedPBSDecodeErrorGame` omits `[NeZero p]`.
   All three theorems derive `NeZero q` internally from the strict budget `hbudget`. The two
   upper-bound theorems keep essential `[NeZero d] [NeZero p]`; the half-modulus sharpness theorem
-  derives `NeZero d` from `hdq : 2 * d ∣ q` and `NeZero q` (and does not require `p ∣ q`), and
-  retains `[NeZero p]` solely for the `modulusSwitch_neg_scaled_add_eq` proof route (at `p = 0`,
-  `ZMod.modulusSwitch 0` is identically `0` and `outMsg ≠ -outMsg` in `ZMod 0 = ℤ` already forces
-  `outMsg ≠ 0`).
+  omits `[NeZero p]` (handling `p = 0` directly since `ZMod.modulusSwitch 0` is identically `0` and
+  `outMsg ≠ -outMsg` forces `outMsg ≠ 0`) and derives `NeZero d` from `hdq : 2 * d ∣ q` and
+  `NeZero q` (without requiring `p ∣ q`).
 * **Zero-proxy convention**: `σ_S`, `σ_bk`, `σ_ksk : ℝ≥0` carry no positivity guard; when a proxy
   is `0`, division by `0` in `ℝ` yields `-((B + 1) ^ 2) / 0 = 0`, giving the trivial tail `2` per
   coordinate. Sharp zero-tail behavior at `σ = 0` follows from
@@ -376,7 +374,7 @@ supports satisfy the strict noise budget `hbudget`, injecting `e_in = q / 2` mov
 where `f (m + d) = -f m` decodes to `-outMsg ≠ outMsg` via `modulusSwitch_neg_scaled_add_eq`
 (without requiring `p ∣ q`). When `n = 0` or `shift = 0`, `hS_supp` is vacuous. -/
 theorem succProbability_approxSignedPBSDecodeErrorGame_halfModulus_eq_one
-    {d q ℓ ℓ_ks n p : ℕ} [NeZero p] (b_g shift b_ks W B_S B_rgsw B_lweks : ℕ)
+    {d q ℓ ℓ_ks n p : ℕ} (b_g shift b_ks W B_S B_rgsw B_lweks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
     (bkErrLaw : PMF ((Fin n → Fin ℓ → Negacyclic ℤ d) × (Fin n → Fin ℓ → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
@@ -430,9 +428,14 @@ theorem succProbability_approxSignedPBSDecodeErrorGame_halfModulus_eq_one
     S hSB s_in bk e₀ e₁ hbk_ok he₀ he₁ ksk e_ksk hksk_ok he_ksk f hf _ (m + (d : ZMod (2 * d))) _ 0
     (phase_lweEncrypt (binarySecret q s_in) a_in _) (exists_halfModulus_scaled_eq hdq m) hflat
   dsimp only
-  rw [hph, hf, hfout, modulusSwitch_neg_scaled_add_eq outMsg hbd hbudget']
-  simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, ne_eq, not_not, hne.symm,
-    not_false_eq_true]
+  rcases eq_or_ne p 0 with rfl | hp
+  · have hout : (0 : ZMod 0) ≠ outMsg := fun h => hne (by rw [← h, neg_zero])
+    simp only [ZMod.modulusSwitch, Nat.cast_zero, zero_div, zero_mul, round_zero, Int.cast_zero,
+      Set.mem_singleton_iff, decide_eq_false_iff_not, ne_eq, not_not, hout, not_false_eq_true]
+  · have : NeZero p := ⟨hp⟩
+    rw [hph, hf, hfout, modulusSwitch_neg_scaled_add_eq outMsg hbd hbudget']
+    simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, ne_eq, not_not, hne.symm,
+      not_false_eq_true]
 
 /-! ### 4. Joint-Satisfiability and Noise-Overflow Witnesses -/
 
