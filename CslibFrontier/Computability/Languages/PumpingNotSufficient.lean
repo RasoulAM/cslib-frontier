@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Languages.ContextPumping
 public import CslibFrontier.Computability.Languages.RegularityConditions
+import CslibFrontier.Computability.Languages.RegularLanguage
 
 /-!
 # The classical pumping condition does not imply regularity
@@ -16,17 +17,23 @@ public import CslibFrontier.Computability.Languages.RegularityConditions
 Yu's Example 4.1 [Yu1997, §4.1]: for an arbitrary language `L ⊆ Σ*` and a fresh letter `#`,
 the language `L# = #⁺ L ∪ Σ*` satisfies the pumping condition of Lemma 4.1 with constant `1`,
 yet `L#` is regular only if `L` is. Taking `L` nonregular gives nonregular languages that
-satisfy the classical pumping lemma.
+satisfy the classical pumping lemma. Example 4.2(2) gives such languages without a fresh letter:
+for `L ⊆ b*`, the language `b* ∪ aL ∪ aa⁺{a,b}*`.
 
 ## Main definitions
 
 * `Language.hashPad L`: the language `L# = #⁺ L ∪ Σ*` over `Option α`, with `none` as `#`.
+* `Cslib.ForMathlib.Language.aaPad a b L`: Yu's language `b* ∪ aL ∪ aa⁺{a,b}*` of Example 4.2(2).
 
 ## Main results
 
 * `Language.hasPumpingProperty_hashPad` [Yu1997, §4.1, Example 4.1]: `L#` has the classical
   pumping property `Cslib.Language.HasPumpingProperty` (Lemma 4.1's condition) with length `1`.
 * `Language.IsRegular.of_hashPad` [Yu1997, §4.1, Example 4.1]: if `L#` is regular, so is `L`.
+* `Cslib.ForMathlib.Language.hasPumpingProperty_aaPad`,
+  `Cslib.ForMathlib.Language.IsRegular.of_aaPad` [Yu1997, §4.1, Example 4.2(2)]: for `L ⊆ b*`,
+  `b* ∪ aL ∪ aa⁺{a,b}*` has the classical pumping property with length `3`, and for `a ≠ b` it is
+  regular only if `L` is.
 * `Language.not_pumping_in_context_hashPad_anbn` [Yu1997, §4.1, p. 85]: for `L = {aⁿ bⁿ}`,
   `L#` violates the pumping-in-context condition of Lemma 4.2, so Lemma 4.2 is strictly stronger.
 
@@ -156,3 +163,69 @@ theorem not_pumping_in_context_hashPad_anbn {a b : α} (hab : a ≠ b) :
   omega
 
 end Language
+
+/-! ### Example 4.2(2): `b* ∪ aL ∪ aa⁺{a,b}*` -/
+
+namespace Cslib.ForMathlib.Language
+
+variable {α : Type*}
+
+/-- Yu's language `b* ∪ aL ∪ aa⁺{a,b}*` [Yu1997, §4.1, Example 4.2(2)]. The last part,
+`aa⁺{a,b}* = aa{a,b}*`, is the set of words over `{a, b}` beginning with `aa`. -/
+@[expose] def aaPad (a b : α) (L : Language α) : Language α :=
+  {w | (∀ c ∈ w, c = b) ∨ (∃ u ∈ L, w = a :: u) ∨
+    ∃ v, (∀ c ∈ v, c = a ∨ c = b) ∧ w = a :: a :: v}
+
+/-- For `L ⊆ b*`, the language `b* ∪ aL ∪ aa⁺{a,b}*` has the classical pumping property
+(Lemma 4.1) with pumping length `3` [Yu1997, §4.1, Example 4.2(2)]. -/
+theorem hasPumpingProperty_aaPad {a b : α} {L : Language α}
+    (hL : ∀ u ∈ L, ∀ c ∈ u, c = b) : Cslib.Language.HasPumpingProperty (aaPad a b L) := by
+  refine ⟨3, by norm_num, ?_⟩
+  rintro w (hw | ⟨u, hu, rfl⟩ | ⟨v, hv, rfl⟩) hlen
+  · obtain ⟨c, w', rfl⟩ :=
+      List.exists_cons_of_ne_nil (l := w) (List.ne_nil_of_length_pos (by omega))
+    refine ⟨[], [c], w', by simp, by simp, by simp, fun x hx => ?_⟩
+    obtain ⟨t, rfl⟩ := Cslib.Language.mem_pumpSet_iff.mp hx
+    refine Or.inl fun d hd => ?_
+    rw [List.flatten_replicate_singleton, List.nil_append, List.mem_append,
+      List.mem_replicate] at hd
+    rcases hd with ⟨-, rfl⟩ | hd
+    · exact hw d List.mem_cons_self
+    · exact hw d (List.mem_cons_of_mem _ hd)
+  · refine ⟨[], [a], u, by simp, by simp, by simp, fun x hx => ?_⟩
+    obtain ⟨t, rfl⟩ := Cslib.Language.mem_pumpSet_iff.mp hx
+    rw [List.flatten_replicate_singleton, List.nil_append]
+    rcases t with _ | _ | t
+    · exact Or.inl (hL u hu)
+    · exact Or.inr (Or.inl ⟨u, hu, rfl⟩)
+    · refine Or.inr (Or.inr ⟨List.replicate t a ++ u, fun c hc => ?_, rfl⟩)
+      rw [List.mem_append, List.mem_replicate] at hc
+      rcases hc with ⟨-, rfl⟩ | hc
+      · exact Or.inl rfl
+      · exact Or.inr (hL u hu c hc)
+  · obtain ⟨c, v', rfl⟩ := List.exists_cons_of_ne_nil (l := v) (by rintro rfl; simp at hlen)
+    refine ⟨[a, a], [c], v', by simp, by simp, by simp, fun x hx => ?_⟩
+    obtain ⟨t, rfl⟩ := Cslib.Language.mem_pumpSet_iff.mp hx
+    refine Or.inr (Or.inr ⟨List.replicate t c ++ v', fun d hd => ?_, by
+      rw [List.flatten_replicate_singleton]; rfl⟩)
+    rw [List.mem_append, List.mem_replicate] at hd
+    rcases hd with ⟨-, rfl⟩ | hd
+    · exact hv d List.mem_cons_self
+    · exact hv d (List.mem_cons_of_mem _ hd)
+
+/-- For distinct letters `a ≠ b` and `L ⊆ b*`, if `b* ∪ aL ∪ aa⁺{a,b}*` is regular then so is
+`L` [Yu1997, §4.1, Example 4.2(2)]: `L` is the left quotient by `a` intersected with `b*`. -/
+theorem IsRegular.of_aaPad {a b : α} (hab : a ≠ b) {L : Language α}
+    (hL : ∀ u ∈ L, ∀ c ∈ u, c = b) (h : (aaPad a b L).IsRegular) : L.IsRegular := by
+  convert (Cslib.Language.IsRegular.leftQuotient {[a]} h).inf
+    (Cslib.Language.IsRegular.setOf_forall_mem (· = b)) using 1
+  ext u
+  refine ⟨fun hu => ⟨⟨[a], rfl, Or.inr (Or.inl ⟨u, hu, rfl⟩)⟩, hL u hu⟩, ?_⟩
+  rintro ⟨⟨x, rfl, hx⟩, hb⟩
+  rw [List.singleton_append] at hx
+  rcases hx with hw | ⟨u', hu', hu⟩ | ⟨v, -, hv⟩
+  · exact absurd (hw a List.mem_cons_self) hab
+  · exact (List.cons.inj hu).2 ▸ hu'
+  · exact absurd (hb a ((List.cons.inj hv).2 ▸ List.mem_cons_self)) hab
+
+end Cslib.ForMathlib.Language
