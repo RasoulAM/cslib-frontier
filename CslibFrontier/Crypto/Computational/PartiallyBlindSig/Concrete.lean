@@ -18,7 +18,6 @@ import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security for computational partially blind signatures
@@ -402,17 +401,22 @@ private noncomputable def pbsConcreteForkPairFromKey (F : PrimeOrderGroupFamily)
 
 /-- Uncurried concrete coin-flipped two-branch ROM forking discrete-logarithm solver taking a unary
 parameter triple `(clock, q, pkLen)` paired with a discrete-logarithm input `(n, d, uWord)` and
-running `machine` for at most `clock` steps via `MultiTapePTM.runCoins`. -/
+running `machine` for at most `clock` steps via `MultiTapePTM.runCoins`. Short-circuits with `[]`
+on `uWord == F.encode d 0` and otherwise embeds `uWord` with a nonzero complementary exponent
+`β ← F.sampleNonzeroExp n d`. -/
 noncomputable def pbsConcreteForkCore (F : PrimeOrderGroupFamily) {k : ℕ} {Control : Type}
     (machine : MultiTapePTM k Bool Control Bool) (width : ℕ → ℕ)
     (args : (ℕ × ℕ × ℕ) × ℕ × F.Desc × List Bool) : ProbComp (List Bool) := do
   let (params, (n, d, uWord)) := args
-  let coinWord ← BitString.sampleList 1
-  let coin := coinWord == [true]
-  let β ← F.sampleExp n d
-  let vWord := F.smul (d, β, F.encode d (F.generator d))
-  let pkz := if coin then encPbsKeyPairWord (vWord, uWord) else encPbsKeyPairWord (uWord, vWord)
-  pbsConcreteForkPairFromKey F machine width params n d pkz coin
+  if uWord == F.encode d 0 then
+    return []
+  else
+    let coinWord ← BitString.sampleList 1
+    let coin := coinWord == [true]
+    let β ← F.sampleNonzeroExp n d
+    let vWord := F.smul (d, β, F.encode d (F.generator d))
+    let pkz := if coin then encPbsKeyPairWord (vWord, uWord) else encPbsKeyPairWord (uWord, vWord)
+    pbsConcreteForkPairFromKey F machine width params n d pkz coin
 
 /-- Concrete parameter-indexed coin-flipped two-branch forking discrete-logarithm adversary backed
 by an explicit `MultiTapePTM` machine `machine` (run for at most `clock` steps via
@@ -423,7 +427,7 @@ length cap `pkLen`. Uncurries directly to `pbsConcreteForkCore`. -/
     (clock q pkLen : ℕ) (n : ℕ) (input : F.Desc × List Bool) : ProbComp (List Bool) :=
   pbsConcreteForkCore F machine width ((clock, q, pkLen), (n, input))
 
-attribute [local fun_prop] IsPPTOn.replicate PrimeOrderGroupFamily.isPPTOn_sampleExp
+attribute [local fun_prop] IsPPTOn.replicate PrimeOrderGroupFamily.isPPTOn_sampleNonzeroExp
 
 /-- Uniform single-machine strict PPT certificate for `pbsConcreteForkCore` over unary-encoded
 `(clock, q, pkLen)` paired with `F.encDiscreteLogInput` (`F.encSchnorrConcreteForkInput`): one
@@ -561,9 +565,7 @@ private theorem keyGen_length_le_of_pair_le (F : DecodablePrimeOrderGroupFamily)
       (encPbsKeyPairWord (F.encode d u, F.encode d v)).length ≤ pkLen) :
     ∀ keys ∈ (F.pbsStaticInfoNativeROMScheme n d m).keyGen.support, keys.1.length ≤ pkLen := by
   intro keys hkeys
-  unfold pbsStaticInfoNativeROMScheme pbsStaticInfoEncodedROMScheme pbsStaticInfoKeyGen at hkeys
-  simp only [ProbComp.eval_bind, eval_schnorrSigKeyGen, ProbComp.eval_pure] at hkeys
-  supp_cases hkeys with ⟨_, ⟨x, -, rfl⟩, _, ⟨α, -, rfl⟩, rfl⟩
+  obtain ⟨x, α, -, -, -, -, rfl⟩ := F.exists_of_mem_support_pbsStaticInfoKeyGen n d hkeys
   exact hpk (x • F.generator d) (α • F.generator d)
 
 /-- **Unblinded static-info concrete ROM EUF-CMA bound** for `pbsStaticInfoNativeROMScheme`
