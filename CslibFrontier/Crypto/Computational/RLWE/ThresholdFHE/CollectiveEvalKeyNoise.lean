@@ -18,8 +18,8 @@ import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -157,15 +157,6 @@ private theorem abs_one_coeffs_le {d : ℕ} (i : Fin d) :
     |(1 : Negacyclic ℤ d).coeffs i| ≤ 1 := by
   rw [Negacyclic.coeffs_one]
   split_ifs <;> simp
-
-private theorem outerMeasure_shift_le_zero {d B : ℕ} (μ : PMF (Negacyclic ℤ d))
-    (shift : Negacyclic ℤ d) (h : ∀ e ∈ μ.support, ∀ r, |e.coeffs r| ≤ (B : ℤ)) :
-    (μ.map fun e => e + shift).toOuterMeasure {e | ¬ ∀ r, |(e - shift).coeffs r| ≤ (B : ℤ)} ≤
-      (0 : ℝ≥0) := by
-  rw [PMF.toOuterMeasure_map_apply, ENNReal.coe_zero]
-  simpa only [Set.preimage_ofPred_eq, add_sub_cancel_right] using
-    (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support μ
-      fun _ hx => not_not.mpr (h _ hx)).le
 
 /-! ### 1. 1-Round Collective Automorphism Key Generation (`RTG`) -/
 
@@ -356,9 +347,8 @@ theorem succProbability_collectiveAutBgvDecodeErrorGame_shift_eq_one
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_collectiveAutGame_le b k hk sLaw kskErrLaw _ m (((q / t : ℕ) : ℤ) • 1) 0 0
       {false}
-      (fun hne => (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support kskErrLaw
-        fun _ hx => not_not.mpr (he_supp hne _ hx)).le)
-      (outerMeasure_shift_le_zero vLaw _ hv_supp)
+      (fun hne => toOuterMeasure_bad_le_zero_of_supp (he_supp hne))
+      (toOuterMeasure_shift_le_zero vLaw _ hv_supp)
       fun s a_ksk e_ksk a_in v_in he hv_in => ?_).trans (by simp)
   obtain ⟨hph_s, hmod_s, hbd_s⟩ := BGV.phase_encrypt_add_shift (q := q) (∑ i, s i) a_in
     (v_in - ((q / t : ℕ) : ℤ) • 1) 1 hv_in abs_one_coeffs_le m
@@ -804,7 +794,7 @@ theorem succProbability_collectiveRkgBgvMulDecodeErrorGame_shift_eq_one
   let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hdec).ne'⟩
   have hzero {α : Type} (μ : PMF α) {P : α → Prop}
       (h : ∀ x ∈ μ.support, P x) : μ.toOuterMeasure {x | ¬ P x} ≤ (0 : ℝ≥0) :=
-    (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support μ fun _ hx => not_not.mpr (h _ hx)).le
+    toOuterMeasure_bad_le_zero_of_supp h
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_collectiveRkgGame_le b sLaw ePkLaw uLaw e₀Law e₁Law rLaw e₂Law e₃Law _ v₂Law
       m₁ m₂ (((q / t : ℕ) : ℤ) • 1) 0 0 0 0 0 0 0 0 0 0 {false}
@@ -812,7 +802,7 @@ theorem succProbability_collectiveRkgBgvMulDecodeErrorGame_shift_eq_one
       (fun hne => hzero uLaw (hu_supp hne)) (fun hne => hzero e₀Law (he₀_supp hne))
       (fun hne => hzero e₁Law (he₁_supp hne)) (fun hne => hzero rLaw (hr_supp hne))
       (fun hne => hzero e₂Law (he₂_supp hne)) (fun hne => hzero e₃Law (he₃_supp hne))
-      (outerMeasure_shift_le_zero v₁Law _ hv₁_supp) (hzero v₂Law hv₂_supp)
+      (toOuterMeasure_shift_le_zero v₁Law _ hv₁_supp) (hzero v₂Law hv₂_supp)
       fun s rlk a₁ a₂ v₁ v₂ hrlk hv₁' hv₂' => ?_).trans (by simp)
   obtain ⟨hph_s, hmod_s, hbd_s⟩ := BGV.phase_encrypt_add_shift (q := q) (castPoly (∑ i, s i)) a₁
     (v₁ - ((q / t : ℕ) : ℤ) • 1) 1 hv₁' abs_one_coeffs_le m₁
@@ -836,15 +826,6 @@ private def witCoin (x : Bool) : ℤ := if x then 1 else -1
 
 private theorem abs_witCoin_le_one (x : Bool) : |witCoin x| ≤ (1 : ℤ) := by
   cases x <;> decide
-
-private theorem exp_neg_18_le :
-    Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
-  rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -18 by norm_num, Real.exp_neg, one_div]
-  have hpow : (2 : ℝ) ^ 18 ≤ (Real.exp 1) ^ 18 :=
-    pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) 18
-  rw [← Real.exp_natCast_mul] at hpow
-  norm_num at hpow
-  exact inv_anti₀ (by norm_num) (by linarith)
 
 private theorem odd_three : Odd 3 := ⟨1, rfl⟩
 
@@ -875,7 +856,10 @@ private example :
     _ witCoin 1 _ witCoin 1
     (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) witM₂ (by norm_num)) ?_
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   rw [← NNReal.coe_lt_coe]
   push_cast at he ⊢
   simp only [or_self, ↓reduceIte]
@@ -929,7 +913,10 @@ private example :
     (fun _ => hsub) (fun _ => hsub) (fun _ => hsub) (fun _ => hsub) (fun _ => hsub)
     (fun _ => hsub) (fun _ => hsub) (fun _ => hsub) hsub hsub witM₁ witM₂
     (by norm_num [rkgNoiseBound, PublicKey.pkNoiseBound])) ?_
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   have hrw (c : ℝ) (hc : 0 ≤ c) :
       ((Real.toNNReal (c * (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))))) : ℝ) =
         c * (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))) :=

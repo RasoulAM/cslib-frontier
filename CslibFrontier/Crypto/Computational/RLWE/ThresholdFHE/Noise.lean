@@ -12,6 +12,8 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.BindFailure
+import CslibFrontier.Probability.PMF.EventBind
+import CslibFrontier.Probability.PMF.EventCalculus
 
 /-!
 # Shared Tail-Peel and Two-Tail Game Reductions for Threshold FHE
@@ -22,6 +24,12 @@ noise smudging [AsharovJainLopezAltTromerVaikuntanathanWichs2012,
 BonehGennaroGoldfederJainKimRasmussenSahai2018].
 
 * `toOuterMeasure_bind_tail_le`: single-stage tail-peel bound for `PMF.bind` on a clean event.
+* `toOuterMeasure_guard_bind_le`: optional single-stage tail-peel bound for `PMF.bind` that drops
+  its tail charge `δ` when a decidable `skip` predicate holds.
+* `toOuterMeasure_bad_le_zero_of_supp`: outer measure `0` on `{x | ¬ good x}` when `good` holds on
+  all of `p.support`.
+* `toOuterMeasure_shift_le_zero`: outer measure `0` on `{x | ¬ good (x - shift)}` after shifting
+  `p` by `shift` when `good` holds on all of `p.support`.
 * `toOuterMeasure_map_true_le_of_clean`: last-stage `PMF.map` outer-measure bound when `fail`
   returns `false` on a clean event.
 * `succProbability_twoTail_le_of_clean`: bounds `Game.succProbability` of the two-stage error draw
@@ -42,6 +50,12 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_bind_tail_le`: single-stage `PMF.bind` tail-peel
   bound.
+* `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_guard_bind_le`: conditionally skipped single-stage
+  `PMF.bind` tail-peel bound.
+* `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp`: zero bad-event outer measure
+  from a support-wide clean invariant.
+* `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_shift_le_zero`: zero shifted bad-event outer
+  measure from a support-wide clean invariant.
 * `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_map_true_le_of_clean`: last-stage `PMF.map`
   outer-measure bound on a clean event.
 * `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_twoTail_le_of_clean`: arity-free 2-tail union
@@ -79,6 +93,35 @@ theorem toOuterMeasure_bind_tail_le {α β : Type*} (p : PMF α) (k : α → PMF
   rw [ENNReal.coe_add]
   exact (PMF.toOuterMeasure_bind_le_add p k {x | ¬ good x} event (err : ℝ≥0∞)
     fun x _ hx => hk x (not_not.mp hx)).trans (add_le_add hp le_rfl)
+
+/-- Conditionally skipped single-stage tail-peel bound for `PMF.bind`: drops the tail charge `δ`
+when `skip` holds, and otherwise delegates to `toOuterMeasure_bind_tail_le`. -/
+theorem toOuterMeasure_guard_bind_le {α β : Type*} (p : PMF α) (f : α → PMF β)
+    (skip : Prop) [Decidable skip] (good : α → Prop) (δ err : ℝ≥0) (ev : Set β)
+    (hp : ¬ skip → p.toOuterMeasure {x | ¬ good x} ≤ δ)
+    (hf : ∀ x, (¬ skip → good x) → (f x).toOuterMeasure ev ≤ err) :
+    (p.bind f).toOuterMeasure ev ≤ ((if skip then 0 else δ) + err : ℝ≥0) := by
+  by_cases hs : skip
+  · simpa only [hs, ↓reduceIte, zero_add] using
+      PMF.toOuterMeasure_bind_le p f ev fun x => hf x fun h => absurd hs h
+  · simpa only [hs, ↓reduceIte] using
+      toOuterMeasure_bind_tail_le p f good ev (hp hs) fun x hx => hf x fun _ => hx
+
+/-- If `good` holds on the entire support of `p`, then `{x | ¬ good x}` has outer measure `≤ 0`. -/
+theorem toOuterMeasure_bad_le_zero_of_supp {α : Type*} {p : PMF α} {good : α → Prop}
+    (hsupp : ∀ x ∈ p.support, good x) :
+    p.toOuterMeasure {x | ¬ good x} ≤ (0 : ℝ≥0) :=
+  (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+    fun x hx => not_not.mpr (hsupp x hx)).le
+
+/-- If `good` holds on the entire support of `p`, then shifting `p` by `shift` keeps
+`{x | ¬ good (x - shift)}` at outer measure `≤ 0`. -/
+theorem toOuterMeasure_shift_le_zero {α : Type*} [AddGroup α] (p : PMF α)
+    (shift : α) {good : α → Prop} (hsupp : ∀ x ∈ p.support, good x) :
+    (p.map fun x => x + shift).toOuterMeasure {x | ¬ good (x - shift)} ≤ (0 : ℝ≥0) := by
+  rw [PMF.toOuterMeasure_map_apply]
+  simpa only [Set.preimage_ofPred_eq, add_sub_cancel_right] using
+    toOuterMeasure_bad_le_zero_of_supp hsupp
 
 /-- Last-stage outer-measure bound for `PMF.map`: if `fail x = false` whenever `good x` holds,
 then `(p.map fail).toOuterMeasure {true} ≤ p.toOuterMeasure {x | ¬ good x}`. -/

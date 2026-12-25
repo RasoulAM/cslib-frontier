@@ -18,8 +18,8 @@ import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -531,15 +531,9 @@ theorem succProbability_ckksBSGSDiagErrorGame_shift_eq_one {m q : ℕ} (b ℓ n�
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_ckksBSGSGame_le b ℓ n₁ n₂ B_in B_ksk Δ sLaw _ babyErrLaw giantErrLaw
       dummyBaby dummyGiant preDiag M_target msg shift ε_out 0 0 0 {false}
-      (fun hq1 => by
-        rw [PMF.toOuterMeasure_map_apply, ENNReal.coe_zero]
-        simpa only [Set.preimage_ofPred_eq, add_sub_cancel_right] using
-          (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support inErrLaw
-            fun _ hx => not_not.mpr (hin_supp hq1 _ hx)).le)
-      (fun hq1 h1 => (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support babyErrLaw
-        fun _ hx => not_not.mpr (hbaby_supp hq1 h1 _ hx)).le)
-      (fun hq1 h2 => (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support giantErrLaw
-        fun _ hx => not_not.mpr (hgiant_supp hq1 h2 _ hx)).le)
+      (fun hq1 => ThresholdFHE.toOuterMeasure_shift_le_zero inErrLaw shift (hin_supp hq1))
+      (fun hq1 h1 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hbaby_supp hq1 h1))
+      (fun hq1 h2 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hgiant_supp hq1 h2))
       fun s a_in e_in a_b e_b a_g e_g he_in he_b he_g => ?_).trans (by simp)
   intro babyKeys giantKeys
   have hdec := decrypt_bsgsDiag_approx_le hm hn b ℓ B_in B_ksk hΔ (fun h1 => ⟨NeZero.pos q, hq h1⟩)
@@ -574,15 +568,6 @@ theorem succProbability_ckksBSGSDiagErrorGame_shift_eq_one {m q : ℕ} (b ℓ n�
 /-! ### 4. Non-Circulant and Shift-Sharpness Witnesses -/
 
 private def witCoin (x : Bool) : ℤ := if x then 1 else -1
-
-private theorem exp_neg_18_le :
-    Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
-  rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -18 by norm_num, Real.exp_neg, one_div]
-  have hpow : (2 : ℝ) ^ 18 ≤ (Real.exp 1) ^ 18 :=
-    pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) 18
-  rw [← Real.exp_natCast_mul] at hpow
-  norm_num at hpow
-  exact inv_anti₀ (by norm_num) (by linarith)
 
 private def witPreDiag : Fin 2 → Fin 2 → Negacyclic ℤ 8 :=
   ![![(10 : ℤ) • 1, (3 : ℤ) • 1],
@@ -678,7 +663,10 @@ private example :
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)) ?_⟩
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   rw [ite_eq_left (by decide), ite_eq_left (by decide), ← NNReal.coe_lt_coe]
   push_cast at he ⊢
   rw [Real.coe_toNNReal _ (by positivity)]
