@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Languages.Code.ChannelSynchronization
+import CslibFrontier.Computability.Languages.Code.ChannelsDeletionPChannel
 
 /-!
 # Right decodability for `η = ≤ω` and Example 4.3
@@ -26,10 +27,6 @@ claims of Example 4.3.
 ## Main results
 
 * `Channel.IsRightDecodableLeOmega.isRightDecodable`: the `≤ω` notion implies the `*` notion.
-* `eraseFrom_eq_or_eraseIdx`: if at most one of any `l` consecutive positions is deleted, a word
-  of length at most `l` loses at most one letter.
-* `IsDeletion.exists_eraseFrom_take_eq`: deleting letters from a prefix of a right-infinite input
-  gives a prefix of the output.
 * `Channel.isOmegaCorrecting_deletion_example43`: Example 4.3, first claim: `K` is
   `(δ(1, 4), ω)`-correcting. The source gives no proof; the argument here is original: reading
   two factorizations of a common output codeword by codeword, their positions in the output stay
@@ -42,12 +39,20 @@ claims of Example 4.3.
 * `Channel.eq_of_mem_outputs_deletion_example43`: the first conclusion of Definition 4.4 with
   delay `0` holds: if `x` is an output on the codeword `u` and `x w'` is an output on `u' w`, then
   `u = u'`.
-* `Channel.not_isRightDecodableLeOmega_deletion_example43`,
-  `Channel.not_isRightDecodable_deletion_example43`: Example 4.3 claims that `K` is right
-  `(γ, ω)`-decodable with delay `0`. As Definition 4.4 is stated, this is false for `η = *` and
-  for `η = ≤ω`, even with `w` restricted to ω-messages: `x = 001` is an output on `u = 0011` and
-  a prefix of the output `0011(0011)^ω` on `u (0011)^ω`, but the remainder `1(0011)^ω` is not an
-  output on `(0011)^ω`.
+
+## Original companion results: the zero-delay extension
+
+Example 4.3 also asserts that `K` is right `(γ, ω)`-decodable with delay `0`. Definition 4.4
+covers only `η ∈ {*, ≤ω}` and positive delays (`d ∈ ℕ`, the positive integers by p. 516), so this
+claim lies outside the printed definition. The predicates here extend Definition 4.4 to delay `0`:
+`x` and `y` are finite words, admissibility is read with empty factors (`v = λ`), and both
+conclusions of the definition are required. For this extension the claim fails; these
+refutations are original and say nothing about positive delays.
+
+* `Channel.not_isRightDecodableLeOmega_deletion_example43`: `η = ≤ω`, even with `w` restricted
+  to ω-messages: `x = 001` is an output on `u = 0011` and a prefix of the output `0011(0011)^ω`
+  on `u (0011)^ω`, but the remainder `1(0011)^ω` is not an output on `(0011)^ω`.
+* `Channel.not_isRightDecodable_deletion_example43`: `η = *`, with `w = λ`.
 
 ## References
 
@@ -65,80 +70,6 @@ variable {α : Type*}
 
 /-! ### Deletions -/
 
-/-- If at most one of any `l` consecutive positions is deleted, a word of length at most `l`
-loses at most one letter. -/
-theorem eraseFrom_eq_or_eraseIdx {l : ℕ} {D : Set ℕ} (hD : IsWindowed 1 l D) (k : ℕ)
-    {w : List α} (hw : w.length ≤ l) :
-    eraseFrom D k w = w ∨ ∃ i < w.length, k + i ∈ D ∧ eraseFrom D k w = w.eraseIdx i := by
-  by_cases hi : ∃ i < w.length, k + i ∈ D
-  · obtain ⟨i, hiw, hiD⟩ := hi
-    refine .inr ⟨i, hiw, hiD, ?_⟩
-    rw [← eraseFrom_singleton k i w]
-    refine eraseFrom_congr fun j _ hj => ⟨fun hjD => ?_, fun h => h ▸ hiD⟩
-    rcases lt_trichotomy (k + i) j with hij | hij | hij
-    · have := isWindowed_one_iff.mp hD _ hiD j hjD hij; omega
-    · exact hij.symm
-    · have := isWindowed_one_iff.mp hD j hjD _ hiD hij; omega
-  · refine .inl ?_
-    rw [eraseFrom_congr (D' := ∅) fun j hj hj' => ⟨fun h => hi ⟨j - k, by omega, by
-      rwa [Nat.add_sub_cancel' hj]⟩, fun h => h.elim⟩, eraseFrom_empty]
-
-/-- Deleting the letters at the positions of `D` from a prefix of an infinite input gives a
-prefix of the output. -/
-theorem IsDeletion.exists_eraseFrom_take_eq {D : Set ℕ} {s s' : ωSequence α}
-    (h : IsDeletion D (.inf s) (.inf s')) (N : ℕ) : ∃ k, eraseFrom D 0 (s.take N) = s'.take k := by
-  obtain ⟨g, hg, hrange, hs⟩ := h
-  suffices ∀ N, ∃ k, eraseFrom D 0 (s.take N) = s'.take k ∧ ∀ j, g j < N ↔ j < k from
-    (this N).imp fun _ => And.left
-  intro N
-  induction N with
-  | zero => exact ⟨0, by simp [take_zero], fun j => by simp⟩
-  | succ N ih =>
-    obtain ⟨k, hk, hgk⟩ := ih
-    rw [take_succ', eraseFrom_append, hk, length_take, zero_add]
-    by_cases hN : N ∈ D
-    · refine ⟨k, by rw [eraseFrom_cons_of_mem _ _ hN, eraseFrom_nil, List.append_nil],
-        fun j => ?_⟩
-      have hne : g j ≠ N := fun h => (hrange ▸ Set.mem_range_self j : g j ∈ Dᶜ) (h ▸ hN)
-      rw [← hgk j]
-      omega
-    · obtain ⟨m, hm⟩ : N ∈ Set.range g := hrange ▸ hN
-      have hmk : m = k := by
-        have h1 : ¬m < k := fun h => lt_irrefl N (hm ▸ (hgk m).mpr h)
-        have h2 : ¬k < m := fun h => lt_irrefl k ((hgk k).mp (hm ▸ hg h))
-        omega
-      subst hm hmk
-      refine ⟨m + 1, ?_, fun j => ?_⟩
-      · rw [eraseFrom_cons_of_notMem _ _ hN, eraseFrom_nil, ← hs m, concat_take_get]
-      · rw [Nat.lt_succ_iff, Nat.lt_succ_iff, hg.le_iff_le]
-
-open Classical in
-/-- If deleting the letters at the positions of `D` from every prefix of `s` gives a prefix of
-`s'`, and infinitely many positions are kept, then `s'` is `s` with these letters deleted. (The
-open PR #21381 proves a more general characterization, isDeletion_inf_inf_iff; this helper can
-be replaced by it once that PR is merged.) -/
-private theorem isDeletion_inf_of_forall_exists_take_eq {D : Set ℕ} {s s' : ωSequence α}
-    (hD : Dᶜ.Infinite) (h : ∀ N, ∃ k, eraseFrom D 0 (s.take N) = s'.take k) :
-    IsDeletion D (.inf s) (.inf s') := by
-  refine ⟨Nat.nth (· ∉ D), Nat.nth_strictMono hD, Nat.range_nth_of_infinite hD, fun k => ?_⟩
-  have hlen : ∀ N, (eraseFrom D 0 (s.take N)).length = Nat.count (· ∉ D) N := by
-    intro N
-    induction N with
-    | zero => simp [take_zero]
-    | succ N ih =>
-      rw [take_succ', eraseFrom_append, List.length_append, ih, Nat.count_succ, length_take,
-        zero_add]
-      by_cases hN : N ∈ D <;> simp [eraseFrom, hN]
-  have hmem : Nat.nth (· ∉ D) k ∉ D := Nat.nth_mem_of_infinite hD k
-  obtain ⟨m, hm⟩ := h (Nat.nth (· ∉ D) k + 1)
-  have hmk : m = k + 1 := by
-    rw [← length_take m s', ← hm, hlen, Nat.count_succ, Nat.count_nth_of_infinite hD]
-    simp [hmem]
-  subst hmk
-  rw [take_succ', eraseFrom_append, zero_add, length_take, eraseFrom_cons_of_notMem _ _ hmem,
-    eraseFrom_nil, take_succ'] at hm
-  simpa using ((List.append_inj' hm rfl).2).symm
-
 /-- If deleting the letters at the positions of `D` from the first `j` factors of `φ` gives the
 first `j` factors of `φ'`, for every `j`, and infinitely many positions are kept, then
 `φ'.flatten` is `φ.flatten` with these letters deleted. -/
@@ -148,7 +79,7 @@ private theorem isDeletion_flatten [Inhabited α] {D : Set ℕ} {φ φ' : ωSequ
     IsDeletion D (.inf φ.flatten) (.inf φ'.flatten) := by
   have hpos : ∀ k, 0 < (φ k).length := fun k => List.length_pos_iff.mpr (hφ k)
   have hpos' : ∀ k, 0 < (φ' k).length := fun k => List.length_pos_iff.mpr (hφ' k)
-  refine isDeletion_inf_of_forall_exists_take_eq hD fun N => ?_
+  refine isDeletion_inf_inf_iff.mpr ⟨hD, fun N => ⟨N, le_rfl, ?_⟩⟩
   have hN : N ≤ φ.cumLen N := (cumLen_strictMono hpos).id_le N
   have hpre : eraseFrom D 0 (φ.flatten.take N) <+: φ'.flatten.take (φ'.cumLen N) := by
     rw [← flatten_take hpos', ← h N, flatten_take hpos, ← Nat.add_sub_cancel' hN, take_add,
@@ -277,9 +208,7 @@ private theorem mem_example43 {c : List Bool} : c ∈ example43 ↔ ∃ a, c = c
   · rintro ⟨(_ | _), rfl⟩ <;> simp [example43, cw43]
 
 /-- The codeword `cw43 a` after deleting the letter at position `t`, if any. -/
-private def blk43 (a : Bool) : Option (Fin 4) → List Bool
-  | none => cw43 a
-  | some i => (cw43 a).eraseIdx i
+private abbrev blk43 (a : Bool) (t : Option (Fin 4)) : List Bool := eraseIdxOpt (cw43 a) t
 
 private theorem three_le_length_blk43 : ∀ (a : Bool) (t : Option (Fin 4)),
     3 ≤ (blk43 a t).length := by
@@ -313,12 +242,9 @@ private theorem exists_blk43 {ls : ωSequence (List Bool)} (h : ∀ k, ls k ∈ 
     obtain ⟨a, ha⟩ := mem_example43.mp (h k); rw [ha]; rfl
   obtain ⟨a, ha⟩ := mem_example43.mp (h j)
   rw [take_succ', List.flatten_append, eraseFrom_append, zero_add, hlen, ha]
-  rcases eraseFrom_eq_or_eraseIdx hD (4 * j) (w := cw43 a) (by simp [cw43]) with
-    h₀ | ⟨i, hi, hiD, h₁⟩
-  · exact ⟨a, none, rfl, by simp [h₀, blk43], by simp⟩
-  · refine ⟨a, some ⟨i, by simpa [cw43] using hi⟩, rfl, by simp [h₁, blk43], ?_⟩
-    rintro _ ⟨⟩
-    exact hiD
+  obtain ⟨t, -, he, ht⟩ :=
+    exists_eraseFrom_eq_eraseIdxOpt hD (4 * j) (w := cw43 a) (by simp [cw43])
+  exact ⟨a, t, rfl, by rw [List.flatten_singleton, he], ht⟩
 
 /-- One step of the decoding argument: the next codewords agree, and the factorizations stay
 synchronized or one letter apart. -/
@@ -629,7 +555,7 @@ private theorem firstLetter_example43 {u : List Bool} (hu : u ∈ example43) {w 
 /-- **[JurgensenKonstantinidis1997, Example 4.3]**, first conclusion of Definition 4.4 with
 delay `0`: if `x` is an output of `δ(1, 4)` on a codeword `u` of `{0011, 1100}` and `x w'` is an
 output on `u' w` for a codeword `u'` and any word schema `w`, then `u = u'`. The second
-conclusion, that `w'` is an output on `w`, fails
+conclusion, that `w'` is an output on `w`, fails for delay `0`
 (`not_isRightDecodableLeOmega_deletion_example43`). -/
 theorem eq_of_mem_outputs_deletion_example43 {u u' x : List Bool} (hu : u ∈ example43)
     (hu' : u' ∈ example43) {w w' : WordSchema Bool}
@@ -666,13 +592,13 @@ private theorem mem_outputs_zeroZeroOne :
   rw [outputs_deletion_one_of_length_le (by simp)]
   exact .inr ⟨3, by simp, rfl⟩
 
-/-- **[JurgensenKonstantinidis1997, Example 4.3]** The claim that `{0011, 1100}` is right
-`(δ(1, 4), ω)`-decodable with delay `0` fails for Definition 4.4 with `η = ≤ω`, already for an
-ω-message `w`: with `u = u' = 0011` and `w = (0011)^ω`, the word `x = 001` is an output on `u`
-and `x w'` with `w' = 1(0011)^ω` is the error-free output on `u' w`, but `w'` is not an output
-on `w`, since every output on `w` starts with `0`. (Definition 4.4 takes `d ∈ ℕ`, the positive
-integers by p. 516; like `Channel.IsRightDecodable`, `Channel.IsRightDecodableLeOmega` also
-admits `d = 0`, the delay of the example.) -/
+/-- Original companion result to **[JurgensenKonstantinidis1997, Example 4.3]**, which asserts that
+`{0011, 1100}` is right `(δ(1, 4), ω)`-decodable with delay `0`; Definition 4.4 itself takes `η ∈
+{*, ≤ω}` and a positive delay. For the extension `Channel.IsRightDecodableLeOmega` of Definition 4.4
+(`η = ≤ω`) to delay `0`, the claim fails, already for an ω-message `w`: with `u = u' = 0011` and `w
+= (0011)^ω`, the word `x = 001` is an output on `u` and `x w'` with `w' = 1(0011)^ω` is the
+error-free output on `u' w`, but `w'` is not an output on `w`, since every output on `w` starts with
+`0`. -/
 theorem not_isRightDecodableLeOmega_deletion_example43 :
     ¬(deletion 1 4 : Channel Bool).IsRightDecodableLeOmega example43 0 := by
   intro h
@@ -695,9 +621,10 @@ theorem not_isRightDecodableLeOmega_deletion_example43 :
   have := firstLetter_example43 hu hw'
   simp [firstLetter] at this
 
-/-- **[JurgensenKonstantinidis1997, Example 4.3]** `{0011, 1100}` is not right
-`(δ(1, 4), *)`-decodable with delay `0`: with `u = u' = 0011` and `w = λ`, the word `x = 001` is
-an output on `u` and a prefix of the output `0011` on `u' w`, but `1` is not an output on `λ`. -/
+/-- Original companion result to **[JurgensenKonstantinidis1997, Example 4.3]**: for the extension
+`Channel.IsRightDecodable` of Definition 4.4 (`η = *`) to delay `0`, `{0011, 1100}` is not right
+`(δ(1, 4), *)`-decodable with delay `0`: with `u = u' = 0011` and `w = λ`, the word `x = 001` is an
+output on `u` and a prefix of the output `0011` on `u' w`, but `1` is not an output on `λ`. -/
 theorem not_isRightDecodable_deletion_example43 :
     ¬(deletion 1 4 : Channel Bool).IsRightDecodable example43 0 := by
   intro h
