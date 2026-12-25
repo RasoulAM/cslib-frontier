@@ -7,12 +7,17 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Correctness
+public import Cslib.Algorithms.Lean.Query.FreeM
+public import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Defs
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.ApproxMul
+public import CslibFrontier.Foundations.Algebra.DFT
+public import CslibFrontier.Foundations.Data.Fin.ZeroPad
 public import CslibFrontier.Init
 
 import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Complex
+import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Correctness
 import CslibFrontier.Algorithms.Lean.Query.FreeM.MOfFn
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -66,7 +71,8 @@ from `CslibFrontier.Crypto.Computational.RLWE.TFHE.ApproxMul` (background:
     `d = 1024, B_x = 63, B_y = 2 ^ 20`, and explicit nonzero error `B_err = 184` at full-range
     `d = 1024, B_x = 63, B_y = 2 ^ 31`;
   - IEEE-754 binary32 (`u = δ_w = 2 ^ (-24)`, `δ_n = 0`) nonzero error `B_err = 2` at
-    `d = 16, B_x = 3, B_y = 512` (closed non-vacuity via `Cslib.Query.complexRootPowTwo`);
+    `d = 16, B_x = 3, B_y = 512` (closed non-vacuity via an inexact `FloatRealModel u` and
+    `Cslib.Query.complexRootPowTwo`);
   - end-to-end `floatNegacyclicMul_approxPBS_decode_correct` at `d = 4, n = 1, p = 3, q = 16384`
     for any `(M64, M32, w64, w32, ω₀)` meeting the binary64 (`B_err = 0`) and binary32
     (`B_err = 7`) error hypotheses.
@@ -102,6 +108,9 @@ No `CslibFrontierResults/` entry is claimed.
   with inverse-length error `δ_n`.
 * `Cslib.Crypto.RLWE.TFHE.l2_eval_cyclicMul_sub_le`: `ℓ₂` rounding-error bound for
   `Cslib.Query.cyclicMul (m + 1)` relative to `Cslib.cyclicConv`.
+* `Cslib.Crypto.RLWE.TFHE.cyclicConv_zeroPad_sub`: recovers `x * y` over any commutative ring `R`
+  by subtracting the upper half from the lower half of the length-`2 * d` cyclic convolution of
+  zero-padded coefficient vectors.
 * `Cslib.Crypto.RLWE.TFHE.isApproxNegacyclicMul_floatNegacyclicMul`: discharges
   `IsApproxNegacyclicMul (2 ^ m) B_x B_y B_err` for `floatNegacyclicMul`.
 * `Cslib.Crypto.RLWE.TFHE.floatNegacyclicMul_approxPBS_correct`: end-to-end `approxPBS` phase and
@@ -331,35 +340,6 @@ private theorem sum_fin_two_pow_succ {β : Type*} [AddCommMonoid β] (k : ℕ)
     Fin.ext (by simp [e])
   rw [h1, h2]
 
-private theorem sum_fin_even_odd {β : Type*} [AddCommMonoid β] (k : ℕ)
-    (f : Fin (2 ^ (k + 1)) → β) :
-    ∑ i : Fin (2 ^ (k + 1)), f i =
-      ∑ j : Fin (2 ^ k), f ⟨2 * j, two_mul_lt_two_pow_succ j.isLt⟩ +
-      ∑ j : Fin (2 ^ k), f ⟨2 * j + 1, two_mul_add_one_lt_two_pow_succ j.isLt⟩ := by
-  let e : Fin (2 ^ k) × Fin 2 ≃ Fin (2 ^ (k + 1)) :=
-    { toFun := fun p => ⟨2 * p.1.val + p.2.val, by
-        have hp1 := p.1.isLt
-        have hp2 := p.2.isLt
-        rw [Nat.pow_succ']
-        omega⟩
-      invFun := fun i => (⟨i.val / 2, by
-        have hi : i.val < 2 * 2 ^ k := (Nat.pow_succ' (n := k) (m := 2)) ▸ i.isLt
-        omega⟩,
-        ⟨i.val % 2, Nat.mod_lt _ (by decide)⟩)
-      left_inv := fun ⟨a, b⟩ => by
-        ext
-        · dsimp only
-          omega
-        · dsimp only
-          omega
-      right_inv := fun i => by
-        ext
-        dsimp only
-        omega }
-  rw [← e.sum_comp, Fintype.sum_prod_type]
-  simp only [Fin.sum_univ_two, Finset.sum_add_distrib, e, Equiv.coe_fn_mk, Fin.val_zero,
-    Fin.val_one, add_zero]
-
 private theorem l2_add_real_le {n : ℕ} {f g h : Fin n → ℝ} (hf : ∀ i, 0 ≤ f i)
     (hg : ∀ i, 0 ≤ g i) (hh : ∀ i, 0 ≤ h i) (hpt : ∀ i, f i ≤ g i + h i) :
     Real.sqrt (∑ i, f i ^ 2) ≤ Real.sqrt (∑ i, g i ^ 2) + Real.sqrt (∑ i, h i ^ 2) := by
@@ -445,7 +425,7 @@ theorem sum_norm_sq_eval_fft_honest (k : ℕ) (w₀ : ℕ → ℂ) (a : Fin (2 ^
                   honest j‖ ^ 2) := by
           rw [← Finset.mul_sum, Finset.sum_add_distrib]
       _ = (2 ^ (k + 1) : ℝ) * ∑ i : Fin (2 ^ (k + 1)), ‖a i‖ ^ 2 := by
-          rw [ih _ _ hw_sub, ih _ _ hw_sub, sum_fin_even_odd k (fun i => ‖a i‖ ^ 2)]
+          rw [ih _ _ hw_sub, ih _ _ hw_sub, sum_even_add_sum_odd (Nat.pow_succ' (n := k))]
           ring
 
 private theorem norm_oracle_mul_scaled_sub_le {δ_a δ_m δ_s : ℝ}
@@ -572,82 +552,67 @@ private theorem fft_l2_step {k : ℕ} {δ_a δ_m δ_w α β : ℝ}
         ((ρ * α) * Real.sqrt (∑ j, ‖ae j - ae₀ j‖ ^ 2 + ∑ j, ‖ao j - ao₀ j‖ ^ 2) +
          (ρ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ae₀ j‖ ^ 2 + ∑ j, ‖ao₀ j‖ ^ 2)) := by
   intro t t₀ out out₀ ρ
-  have hda := ho.delta_a_nonneg
-  have hdm := ho.delta_m_nonneg
   set σ : ℝ := (1 + δ_w) * (1 + δ_m)
-  have hσ1 : 1 ≤ σ := by nlinarith
-  have ho_sq : Real.sqrt (∑ j, ‖o₀ j‖ ^ 2) = Real.sqrt (2 ^ k) * Real.sqrt (∑ j, ‖ao₀ j‖ ^ 2) := by
-    rw [ho₀_norm, Real.sqrt_mul (by positivity)]
+  have hσ1 : 1 ≤ σ := by nlinarith [ho.delta_m_nonneg]
+  have ho_sq := ho₀_norm ▸ Real.sqrt_mul (by positivity : (0 : ℝ) ≤ 2 ^ k) (∑ j, ‖ao₀ j‖ ^ 2)
   have ht_err : Real.sqrt (∑ j, ‖t j - t₀ j‖ ^ 2) ≤
       Real.sqrt (2 ^ k) * (σ * α) * Real.sqrt (∑ j, ‖ao j - ao₀ j‖ ^ 2) +
-        Real.sqrt (2 ^ k) * (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ao₀ j‖ ^ 2) := by
-    have h := l2_scaled_mul_err_le
-      (α := Real.sqrt (2 ^ k) * (α * Real.sqrt (∑ j, ‖ao j - ao₀ j‖ ^ 2)))
+        Real.sqrt (2 ^ k) * (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ao₀ j‖ ^ 2) :=
+    (l2_scaled_mul_err_le (α := Real.sqrt (2 ^ k) * (α * Real.sqrt (∑ j, ‖ao j - ao₀ j‖ ^ 2)))
       (β := β) hδ_w ho (fun j => w j) (fun j => w₀ j) zero_le_one o o₀
       (fun j => by simpa only [(hw j).1, mul_one] using (hw j).2) (fun j => (hw j).1.le)
-      (ho_err.trans_eq (by
-        rw [ho_sq]
-        ring))
-    rw [one_mul] at h
-    exact h.trans_eq (by
-      rw [ho_sq]
-      simp only [σ]
-      ring)
-  have he_err' : Real.sqrt (∑ j, ‖e j - e₀ j‖ ^ 2) ≤
+      (ho_err.trans_eq (ho_sq ▸ by ring))).trans_eq (by
+        rw [one_mul, ho_sq, show σ = (1 + δ_w) * (1 + δ_m) from rfl]
+        ring)
+  have he_err' := (he.trans (mul_le_mul_of_nonneg_left (add_le_add
+    (mul_le_mul_of_nonneg_right (show α ≤ σ * α by nlinarith) (Real.sqrt_nonneg _))
+    (mul_le_mul_of_nonneg_right (show β ≤ σ * (1 + β) - 1 by nlinarith) (Real.sqrt_nonneg _)))
+    (Real.sqrt_nonneg _))).trans_eq (by ring :
+      Real.sqrt (2 ^ k) * (σ * α * Real.sqrt (∑ j, ‖ae j - ae₀ j‖ ^ 2) +
+        (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ae₀ j‖ ^ 2)) =
       Real.sqrt (2 ^ k) * (σ * α) * Real.sqrt (∑ j, ‖ae j - ae₀ j‖ ^ 2) +
-        Real.sqrt (2 ^ k) * (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ae₀ j‖ ^ 2) :=
-    (he.trans (mul_le_mul_of_nonneg_left (add_le_add
-      (mul_le_mul_of_nonneg_right (show α ≤ σ * α by nlinarith) (Real.sqrt_nonneg _))
-      (mul_le_mul_of_nonneg_right (show β ≤ σ * (1 + β) - 1 by nlinarith) (Real.sqrt_nonneg _)))
-      (Real.sqrt_nonneg _))).trans_eq (by ring)
+        Real.sqrt (2 ^ k) * (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ae₀ j‖ ^ 2))
   let dVec (i : Fin (2 ^ (k + 1))) : ℝ :=
     if h : i.val < 2 ^ k then ‖(e ⟨i, h⟩ - e₀ ⟨i, h⟩) + (t ⟨i, h⟩ - t₀ ⟨i, h⟩)‖
     else ‖(e ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩ - e₀ ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩) -
           (t ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩ - t₀ ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩)‖
-  have hmain := l2_mul_bound_real (by linarith : 0 ≤ 1 + δ_a) hda
+  have hmain := l2_mul_bound_real (by linarith [ho.delta_a_nonneg] : 0 ≤ 1 + δ_a) ho.delta_a_nonneg
     (u := dVec) (v := fun i => ‖out₀ i‖) (r := fun i => ‖out i - out₀ i‖)
     (fun i => by
       dsimp only [dVec]
       split_ifs <;> positivity)
-    (fun i => norm_nonneg (out₀ i)) (fun i => norm_nonneg (out i - out₀ i))
-    (fun i => by
+    (fun _ => norm_nonneg _) (fun _ => norm_nonneg _) fun i => by
       by_cases h : i.val < 2 ^ k
-      · simp only [out, out₀, dite_eq_left h]
-        simpa only [dVec, dite_eq_left h, Bool.false_eq_true, ↓reduceIte] using
+      · simpa only [out, out₀, dite_eq_left h, dVec, Bool.false_eq_true, ↓reduceIte] using
           norm_oracle_addsub_sub_le false ho (e ⟨i, h⟩) (e₀ ⟨i, h⟩) (t ⟨i, h⟩) (t₀ ⟨i, h⟩)
-      · simp only [out, out₀, dite_eq_right h]
-        simpa only [dVec, dite_eq_right h, ↓reduceIte] using
+      · simpa only [out, out₀, dite_eq_right h, dVec, ↓reduceIte] using
           norm_oracle_addsub_sub_le true ho
             (e ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩) (e₀ ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩)
-            (t ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩) (t₀ ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩))
-  have hsum_out₀ : ∑ i, ‖out₀ i‖ ^ 2 =
-      2 ^ (k + 1) * (∑ j, ‖ae₀ j‖ ^ 2 + ∑ j, ‖ao₀ j‖ ^ 2) := by
-    have hnorm : ∑ i, ‖out₀ i‖ ^ 2 = 2 * (∑ j, ‖e₀ j‖ ^ 2 + ∑ j, ‖t₀ j‖ ^ 2) := by
-      simpa only [out₀, apply_dite norm] using sum_butterfly_norm_sq e₀ t₀
-    have ht₀_eq : ∑ j, ‖t₀ j‖ ^ 2 = ∑ j, ‖o₀ j‖ ^ 2 :=
-      Finset.sum_congr rfl fun j _ => by simp only [t₀, norm_mul, (hw j).1, one_mul]
-    rw [hnorm, ht₀_eq, he₀_norm, ho₀_norm]
-    ring
-  have hsum_d : ∑ i, dVec i ^ 2 = 2 * (∑ j, ‖e j - e₀ j‖ ^ 2 + ∑ j, ‖t j - t₀ j‖ ^ 2) :=
-    sum_butterfly_norm_sq (fun j => e j - e₀ j) (fun j => t j - t₀ j)
+            (t ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩) (t₀ ⟨i - 2 ^ k, sub_two_pow_lt i.isLt h⟩)
   have hpair := l2_comb_le (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
     (mul_nonneg (Real.sqrt_nonneg _) (by positivity))
     (mul_nonneg (Real.sqrt_nonneg _) (by nlinarith)) he_err' ht_err
     (Real.sqrt_nonneg _) (Real.sqrt_nonneg _) (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
   simp only [Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)] at hpair
-  have hsqrt_pow : Real.sqrt 2 * Real.sqrt (2 ^ k) = Real.sqrt (2 ^ (k + 1)) := by
-    rw [← Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2), ← pow_succ']
-  have hd_le : Real.sqrt (∑ i, dVec i ^ 2) ≤ Real.sqrt (2 ^ (k + 1)) *
-      ((σ * α) * Real.sqrt (∑ j, ‖ae j - ae₀ j‖ ^ 2 + ∑ j, ‖ao j - ao₀ j‖ ^ 2) +
-       (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ae₀ j‖ ^ 2 + ∑ j, ‖ao₀ j‖ ^ 2)) := by
-    rw [hsum_d, Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2)]
-    exact (mul_le_mul_of_nonneg_left hpair (Real.sqrt_nonneg 2)).trans_eq (by
-      rw [← hsqrt_pow]
-      ring)
-  rw [hsum_out₀, Real.sqrt_mul (by positivity)] at hmain
-  exact (hmain.trans (add_le_add (mul_le_mul_of_nonneg_left hd_le (by linarith))
-    le_rfl)).trans_eq (by
-      simp only [ρ, σ]
+  have hd_le := (mul_le_mul_of_nonneg_left hpair (Real.sqrt_nonneg 2)).trans_eq (by
+    rw [show Real.sqrt (2 ^ (k + 1)) = Real.sqrt 2 * Real.sqrt (2 ^ k) by
+      rw [← Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2), ← pow_succ']]
+    ring : Real.sqrt 2 * (Real.sqrt (2 ^ k) * (σ * α) * _ +
+      Real.sqrt (2 ^ k) * (σ * (1 + β) - 1) * _) = Real.sqrt (2 ^ (k + 1)) *
+        ((σ * α) * Real.sqrt (∑ j, ‖ae j - ae₀ j‖ ^ 2 + ∑ j, ‖ao j - ao₀ j‖ ^ 2) +
+         (σ * (1 + β) - 1) * Real.sqrt (∑ j, ‖ae₀ j‖ ^ 2 + ∑ j, ‖ao₀ j‖ ^ 2)))
+  rw [← Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2),
+    ← sum_butterfly_norm_sq (fun j => e j - e₀ j) (fun j => t j - t₀ j)] at hd_le
+  rw [show ∑ i, ‖out₀ i‖ ^ 2 = 2 ^ (k + 1) * (∑ j, ‖ae₀ j‖ ^ 2 + ∑ j, ‖ao₀ j‖ ^ 2) by
+    rw [show ∑ i, ‖out₀ i‖ ^ 2 = 2 * (∑ j, ‖e₀ j‖ ^ 2 + ∑ j, ‖t₀ j‖ ^ 2) by
+      simpa only [out₀, apply_dite norm] using sum_butterfly_norm_sq e₀ t₀,
+      show ∑ j, ‖t₀ j‖ ^ 2 = ∑ j, ‖o₀ j‖ ^ 2 from
+        Finset.sum_congr rfl fun j _ => by simp only [t₀, norm_mul, (hw j).1, one_mul],
+      he₀_norm, ho₀_norm]
+    ring, Real.sqrt_mul (by positivity)] at hmain
+  exact (hmain.trans (add_le_add
+    (mul_le_mul_of_nonneg_left hd_le (by linarith [ho.delta_a_nonneg])) le_rfl)).trans_eq (by
+      dsimp [ρ, σ]
       ring)
 
 /-- `k`-stage `ℓ₂` rounding-error bound directly on `Cslib.Query.fft`: under a
@@ -695,8 +660,8 @@ theorem l2_eval_fft_sub_le (k : ℕ) {δ_a δ_m δ_w : ℝ}
       (sum_norm_sq_eval_fft_honest k (fun j => w₀ (2 * j)) ao₀ hw₀_sub)
       (ih (fun j => w (2 * j)) (fun j => w₀ (2 * j)) ae ae₀ hw_sub)
       (ih (fun j => w (2 * j)) (fun j => w₀ (2 * j)) ao ao₀ hw_sub)
-    rw [← sum_fin_even_odd k (fun i => ‖a i - a₀ i‖ ^ 2),
-      ← sum_fin_even_odd k (fun i => ‖a₀ i‖ ^ 2)] at hstep
+    rw [← sum_even_add_sum_odd (Nat.pow_succ' (n := k)) (fun i => ‖a i - a₀ i‖ ^ 2),
+      ← sum_even_add_sum_odd (Nat.pow_succ' (n := k)) (fun i => ‖a₀ i‖ ^ 2)] at hstep
     simp only [fft, FreeM.eval_bind, FreeM.eval_pure, FreeM.eval_mOfFn, List.Vector.get_ofFn,
       FFT.butterfly, doMul, doAdd, doSub, FreeM.eval_lift, honest]
     rw [show ρ ^ (k + 1) = ρ * ρ ^ k by rw [pow_succ']]
@@ -786,56 +751,41 @@ private theorem l2_pointwise_mul_oracle_sub_le {N : ℕ} {δ_a δ_m r A_n B_n : 
     Real.sqrt (∑ j, ‖A₀ j * B₀ j‖ ^ 2) ≤ A_n * B_n ∧
     Real.sqrt (∑ j, ‖oracle (.mul (A j) (B j)) - A₀ j * B₀ j‖ ^ 2) ≤
       ((1 + δ_m) * r ^ 2 - 1) * (A_n * B_n) := by
-  have hdm := ho.delta_m_nonneg
   have hC₀_le : Real.sqrt (∑ j, ‖A₀ j * B₀ j‖ ^ 2) ≤ A_n * B_n := by
-    have hsum : ∑ j, ‖A₀ j * B₀ j‖ ^ 2 ≤ (∑ j, ‖A₀ j‖ ^ 2) * (∑ j, ‖B₀ j‖ ^ 2) := by
-      calc ∑ j, ‖A₀ j * B₀ j‖ ^ 2
-          = ∑ j, ‖A₀ j‖ ^ 2 * ‖B₀ j‖ ^ 2 :=
-              Finset.sum_congr rfl fun j _ => by simp only [norm_mul, mul_pow]
-        _ ≤ ∑ j, ‖A₀ j‖ ^ 2 * (∑ l, ‖B₀ l‖ ^ 2) :=
-              Finset.sum_le_sum fun j _ => mul_le_mul_of_nonneg_left
-                (Finset.single_le_sum (fun l _ => sq_nonneg ‖B₀ l‖) (Finset.mem_univ j))
-                (sq_nonneg _)
-        _ = (∑ j, ‖A₀ j‖ ^ 2) * (∑ j, ‖B₀ j‖ ^ 2) := (Finset.sum_mul ..).symm
-    calc Real.sqrt (∑ j, ‖A₀ j * B₀ j‖ ^ 2)
-        ≤ Real.sqrt ((∑ j, ‖A₀ j‖ ^ 2) * (∑ j, ‖B₀ j‖ ^ 2)) := Real.sqrt_le_sqrt hsum
-      _ = A_n * B_n := by
-            rw [Real.sqrt_mul (Finset.sum_nonneg fun _ _ => sq_nonneg _), hA₀, hB₀]
+    rw [← hA₀, ← hB₀, ← Real.sqrt_mul (Finset.sum_nonneg fun _ _ => sq_nonneg _), Finset.sum_mul]
+    exact Real.sqrt_le_sqrt (Finset.sum_le_sum fun j _ => by
+      rw [norm_mul, mul_pow]
+      exact mul_le_mul_of_nonneg_left
+        (Finset.single_le_sum (fun l _ => sq_nonneg ‖B₀ l‖) (Finset.mem_univ j)) (sq_nonneg _))
   have hB_norm : Real.sqrt (∑ i, ‖B i‖ ^ 2) ≤ r * B_n := by
-    have h := l2_norm_add_le (fun i => B i - B₀ i) B₀
-    simp only [sub_add_cancel] at h
-    linarith [hB₀]
+    linarith [l2_norm_add_le (fun i => B i - B₀ i) B₀ |> fun h => by
+      simpa only [sub_add_cancel, hB₀] using h]
   have hC_diff : Real.sqrt (∑ j, ‖A j * B j - A₀ j * B₀ j‖ ^ 2) ≤ (r ^ 2 - 1) * (A_n * B_n) := by
-    have hpt (j : Fin N) : ‖A j * B j - A₀ j * B₀ j‖ ≤
-        Real.sqrt (∑ l, ‖B l‖ ^ 2) * ‖A j - A₀ j‖ +
-        Real.sqrt (∑ l, ‖A₀ l‖ ^ 2) * ‖B j - B₀ j‖ := by
-      rw [show A j * B j - A₀ j * B₀ j = (A j - A₀ j) * B j + A₀ j * (B j - B₀ j) by ring]
-      refine (norm_add_le _ _).trans (add_le_add ?_ ?_)
-      · rw [norm_mul, mul_comm]
-        exact mul_le_mul_of_nonneg_right (norm_le_l2 B j) (norm_nonneg _)
-      · rw [norm_mul]
-        exact mul_le_mul_of_nonneg_right (norm_le_l2 A₀ j) (norm_nonneg _)
     have hm := l2_mul_bound_real (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
-      (fun j => norm_nonneg (A j - A₀ j)) (fun j => norm_nonneg (B j - B₀ j))
-      (fun j => norm_nonneg _) hpt
-    have h1 := mul_le_mul hB_norm hA_err (Real.sqrt_nonneg _) (by positivity)
-    have h2 := mul_le_mul_of_nonneg_left hB_err (Real.sqrt_nonneg (∑ j, ‖A₀ j‖ ^ 2))
-    rw [hA₀] at hm h2
-    linarith [hm, h1, h2, show r * B_n * ((r - 1) * A_n) + A_n * ((r - 1) * B_n) =
-      (r ^ 2 - 1) * (A_n * B_n) by ring]
-  refine ⟨hC₀_le, ?_⟩
-  have hpt (j : Fin N) : ‖oracle (.mul (A j) (B j)) - A₀ j * B₀ j‖ ≤
-      (1 + δ_m) * ‖A j * B j - A₀ j * B₀ j‖ + δ_m * ‖A₀ j * B₀ j‖ := by
-    have hm := ho.2.2 (A j) (B j)
-    rw [mul_assoc, ← norm_mul] at hm
-    have hnorm := norm_add_le (A j * B j - A₀ j * B₀ j) (A₀ j * B₀ j)
-    rw [sub_add_cancel] at hnorm
-    have htri := norm_add_le (oracle (.mul (A j) (B j)) - A j * B j) (A j * B j - A₀ j * B₀ j)
-    rw [sub_add_sub_cancel] at htri
-    nlinarith
-  have hm := l2_mul_bound_real (by linarith : 0 ≤ 1 + δ_m) hdm
-    (fun j => norm_nonneg _) (fun j => norm_nonneg _) (fun j => norm_nonneg _) hpt
-  nlinarith [hC_diff, hC₀_le]
+      (r := fun j => ‖A j * B j - A₀ j * B₀ j‖)
+      (u := fun j => ‖A j - A₀ j‖) (v := fun j => ‖B j - B₀ j‖)
+      (fun _ => norm_nonneg _) (fun _ => norm_nonneg _) (fun _ => norm_nonneg _) fun j => by
+        rw [show A j * B j - A₀ j * B₀ j = (A j - A₀ j) * B j + A₀ j * (B j - B₀ j) by ring]
+        refine (norm_add_le _ _).trans (add_le_add ?_ ?_)
+        · rw [norm_mul, mul_comm]
+          exact mul_le_mul_of_nonneg_right (norm_le_l2 B j) (norm_nonneg _)
+        · rw [norm_mul]
+          exact mul_le_mul_of_nonneg_right (norm_le_l2 A₀ j) (norm_nonneg _)
+    rw [hA₀] at hm
+    nlinarith [mul_le_mul hB_norm hA_err (Real.sqrt_nonneg _) (by positivity),
+      mul_le_mul_of_nonneg_left hB_err (show 0 ≤ A_n from hA₀ ▸ Real.sqrt_nonneg _)]
+  have hm := l2_mul_bound_real (by linarith [ho.delta_m_nonneg] : 0 ≤ 1 + δ_m) ho.delta_m_nonneg
+    (r := fun j => ‖oracle (.mul (A j) (B j)) - A₀ j * B₀ j‖)
+    (u := fun j => ‖A j * B j - A₀ j * B₀ j‖) (v := fun j => ‖A₀ j * B₀ j‖)
+    (fun _ => norm_nonneg _) (fun _ => norm_nonneg _) (fun _ => norm_nonneg _) fun j => by
+      have h1 := ho.2.2 (A j) (B j)
+      rw [mul_assoc, ← norm_mul] at h1
+      have hnorm := norm_add_le (A j * B j - A₀ j * B₀ j) (A₀ j * B₀ j)
+      have htri := norm_add_le (oracle (.mul (A j) (B j)) - A j * B j) (A j * B j - A₀ j * B₀ j)
+      rw [sub_add_cancel] at hnorm
+      rw [sub_add_sub_cancel] at htri
+      nlinarith [ho.delta_m_nonneg]
+  exact ⟨hC₀_le, by nlinarith [ho.delta_m_nonneg, hC_diff, hC₀_le]⟩
 
 /-- `ℓ₂` rounding-error bound directly on `Cslib.Query.cyclicMul (m + 1)` relative to the exact
 cyclic convolution `Cslib.cyclicConv`: under `ω₀ ^ 2 ^ m = -1`, twiddle error `δ_w`, and
@@ -853,191 +803,154 @@ theorem l2_eval_cyclicMul_sub_le (m : ℕ) {δ_a δ_m δ_w δ_n : ℝ}
       γ * Real.sqrt (2 ^ (m + 1)) *
         Real.sqrt (∑ i, ‖a i‖ ^ 2) * Real.sqrt (∑ i, ‖b i‖ ^ 2) := by
   intro ρ γ
-  have hω_norm : ‖ω₀‖ = 1 := by
-    have hpow : ‖ω₀‖ ^ 2 ^ m = 1 := by rw [← norm_pow, hω₀, norm_neg, norm_one]
-    by_contra hne
-    rcases lt_or_gt_of_ne hne with hlt | hgt
-    · linarith [pow_lt_one₀ (norm_nonneg ω₀) hlt (pow_ne_zero m two_ne_zero)]
-    · linarith [one_lt_pow₀ hgt (pow_ne_zero m two_ne_zero)]
+  have hω_norm := (pow_eq_one_iff_of_nonneg (norm_nonneg ω₀) (pow_ne_zero m two_ne_zero)).mp
+    (by rw [← norm_pow, hω₀, norm_neg, norm_one])
   have hw_full : ∀ j : ℕ, 2 * j + 1 < 2 ^ (m + 1) → ‖ω₀ ^ j‖ = 1 ∧ ‖w j - ω₀ ^ j‖ ≤ δ_w :=
     fun j hj => ⟨by rw [norm_pow, hω_norm, one_pow], hw j (by
       rw [Nat.pow_succ'] at hj
       omega)⟩
   have hδ_w : 0 ≤ δ_w := (norm_nonneg _).trans (hw 0 (Nat.two_pow_pos m))
-  have hn₀_inv : (2 ^ (m + 1) : ℂ)⁻¹ * (2 ^ (m + 1) : ℂ) = 1 :=
-    inv_mul_cancel₀ (pow_ne_zero _ (by norm_num))
-  have hn₀_norm : ‖(2 ^ (m + 1) : ℂ)⁻¹‖ = (2 ^ (m + 1) : ℝ)⁻¹ := by
-    rw [norm_inv, norm_pow, show ‖(2 : ℂ)‖ = 2 by norm_num]
   have hδ_n : 0 ≤ δ_n := delta_n_nonneg_of_bound (inv_ne_zero (pow_ne_zero _ (by norm_num))) hn
-  have hda := ho.delta_a_nonneg
-  have hdm := ho.delta_m_nonneg
-  have hρ1 : 1 ≤ ρ := one_le_fft_rho hda hδ_w hdm
   set N_sqrt : ℝ := Real.sqrt (2 ^ (m + 1))
   set A_n : ℝ := Real.sqrt (∑ i, ‖a i‖ ^ 2)
   set B_n : ℝ := Real.sqrt (∑ i, ‖b i‖ ^ 2)
   set r : ℝ := ρ ^ (m + 1)
-  have hr1 : 1 ≤ r := one_le_pow₀ hρ1
+  have hr1 : 1 ≤ r := one_le_pow₀ (one_le_fft_rho ho.delta_a_nonneg hδ_w ho.delta_m_nonneg)
   let A := (fft (m + 1) w a).eval oracle
   let A₀ := (fft (m + 1) (fun j => ω₀ ^ j) a).eval honest
   let B := (fft (m + 1) w b).eval oracle
   let B₀ := (fft (m + 1) (fun j => ω₀ ^ j) b).eval honest
-  have hself (v : Fin (2 ^ (m + 1)) → ℂ) :
-      Real.sqrt (∑ i, ‖(fft (m + 1) w v).eval oracle i -
-          (fft (m + 1) (fun j => ω₀ ^ j) v).eval honest i‖ ^ 2) ≤
-        (r - 1) * (N_sqrt * Real.sqrt (∑ i, ‖v i‖ ^ 2)) := by
-    have h := l2_eval_fft_sub_le (m + 1) ho w (fun j => ω₀ ^ j) v v hw_full
-    have h' : Real.sqrt (∑ i, ‖(fft (m + 1) w v).eval oracle i -
-        (fft (m + 1) (fun j => ω₀ ^ j) v).eval honest i‖ ^ 2) ≤
-        N_sqrt * ((r - 1) * Real.sqrt (∑ i, ‖v i‖ ^ 2)) := by
-      simpa only [sub_self, norm_zero, zero_pow two_ne_zero, Finset.sum_const_zero,
-        Real.sqrt_zero, mul_zero, zero_add, N_sqrt, r, ρ] using h
-    exact h'.trans_eq (by ring)
-  have hA₀ : Real.sqrt (∑ i, ‖A₀ i‖ ^ 2) = N_sqrt * A_n := by
-    rw [sum_norm_sq_eval_fft_honest (m + 1) _ a (fun j hj => (hw_full j hj).1),
-      Real.sqrt_mul (by positivity)]
-  have hB₀ : Real.sqrt (∑ i, ‖B₀ i‖ ^ 2) = N_sqrt * B_n := by
-    rw [sum_norm_sq_eval_fft_honest (m + 1) _ b (fun j hj => (hw_full j hj).1),
-      Real.sqrt_mul (by positivity)]
+  have hself (v : Fin (2 ^ (m + 1)) → ℂ) :=
+    (l2_eval_fft_sub_le (m + 1) ho w (fun j => ω₀ ^ j) v v hw_full).trans_eq (by
+      simp only [sub_self, norm_zero, zero_pow two_ne_zero, Finset.sum_const_zero,
+        Real.sqrt_zero, mul_zero, zero_add]
+      dsimp only [N_sqrt, r, ρ]
+      ring : _ = (r - 1) * (N_sqrt * Real.sqrt (∑ i, ‖v i‖ ^ 2)))
+  have hnorm_fft (v : Fin (2 ^ (m + 1)) → ℂ) :=
+    (sum_norm_sq_eval_fft_honest (m + 1) _ v (fun j hj => (hw_full j hj).1)) ▸
+      Real.sqrt_mul (by positivity : (0 : ℝ) ≤ 2 ^ (m + 1)) (∑ i, ‖v i‖ ^ 2)
   obtain ⟨hC₀_le, hC_err⟩ := l2_pointwise_mul_oracle_sub_le hr1 (by positivity)
-    ho A A₀ B B₀ hA₀ hB₀ (hself a) (hself b)
+    ho A A₀ B B₀ (hnorm_fft a) (hnorm_fft b) (hself a) (hself b)
   let C (j : Fin (2 ^ (m + 1))) := oracle (.mul (A j) (B j))
   let C₀ (j : Fin (2 ^ (m + 1))) := A₀ j * B₀ j
   have hifft := l2_eval_ifft_sub_le (m + 1) ho w (fun j => ω₀ ^ j) nInv (2 ^ (m + 1) : ℂ)⁻¹ C C₀
     hw_full hn
   have heq_honest : (ifft (m + 1) (fun j => ω₀ ^ j) (2 ^ (m + 1) : ℂ)⁻¹ C₀).eval honest =
       cyclicConv a b := by
-    have := eval_cyclicMul (α := ℂ) (k := m) (ω := ω₀) (w := fun j => ω₀ ^ j)
-      (fun _ _ => rfl) hω₀ (nInv := (2 ^ (m + 1) : ℂ)⁻¹) hn₀_inv a b
     simpa only [cyclicMul, FreeM.eval_bind, FreeM.eval_mOfFn,
       show (List.Vector.ofFn (fun i => A₀ i * B₀ i)).get = C₀ from funext (List.Vector.get_ofFn _),
-      doMul, FreeM.eval_lift, honest, C₀, A₀, B₀] using this
+      doMul, FreeM.eval_lift, honest, C₀, A₀, B₀] using
+      eval_cyclicMul (α := ℂ) (k := m) (ω := ω₀) (w := fun j => ω₀ ^ j) (fun _ _ => rfl) hω₀
+        (nInv := (2 ^ (m + 1) : ℂ)⁻¹) (inv_mul_cancel₀ (pow_ne_zero _ (by norm_num))) a b
   have hcancel : ‖(2 ^ (m + 1) : ℂ)⁻¹‖ * N_sqrt * N_sqrt = 1 := by
-    rw [hn₀_norm, mul_assoc, Real.mul_self_sqrt (by positivity), inv_mul_cancel₀ (by positivity)]
+    rw [norm_inv, norm_pow, show ‖(2 : ℂ)‖ = 2 by norm_num, mul_assoc,
+      Real.mul_self_sqrt (by positivity), inv_mul_cancel₀ (by positivity)]
   have hcomb : (cyclicMul (m + 1) w nInv a b).eval oracle =
       (ifft (m + 1) w nInv C).eval oracle := by
     simp only [cyclicMul, FreeM.eval_bind, FreeM.eval_mOfFn, doMul, FreeM.eval_lift, C, A, B]
     exact congrArg (fun v => (ifft (m + 1) w nInv v).eval oracle)
       (funext (List.Vector.get_ofFn _))
   rw [hcomb, ← heq_honest]
-  have hτ_ge1 : 1 ≤ (1 + δ_n) * (1 + δ_m) * r := by
-    have : 1 ≤ (1 + δ_n) * (1 + δ_m) := by nlinarith
-    nlinarith
-  calc _ ≤ ‖(2 ^ (m + 1) : ℂ)⁻¹‖ * N_sqrt *
-            (((1 + δ_n) * (1 + δ_m) * r) * (((1 + δ_m) * r ^ 2 - 1) * ((N_sqrt * A_n) *
-              (N_sqrt * B_n))) +
-             ((1 + δ_n) * (1 + δ_m) * r - 1) * ((N_sqrt * A_n) * (N_sqrt * B_n))) :=
-          hifft.trans (mul_le_mul_of_nonneg_left (add_le_add
-            (mul_le_mul_of_nonneg_left hC_err (by positivity))
-            (mul_le_mul_of_nonneg_left hC₀_le (sub_nonneg.mpr hτ_ge1))) (by positivity))
-    _ = (‖(2 ^ (m + 1) : ℂ)⁻¹‖ * N_sqrt * N_sqrt) *
-          (((1 + δ_n) * (1 + δ_m) ^ 2 * r ^ 3 - 1) * N_sqrt * A_n * B_n) := by ring
-    _ = γ * N_sqrt * A_n * B_n := by
-          rw [hcancel, one_mul]
-          simp only [γ, r, ← pow_mul, mul_comm (m + 1) 3]
+  have hτ1 : 1 ≤ (1 + δ_n) * (1 + δ_m) * r :=
+    by nlinarith [show 1 ≤ (1 + δ_n) * (1 + δ_m) by nlinarith [ho.delta_m_nonneg, hδ_n], hr1]
+  refine (hifft.trans (mul_le_mul_of_nonneg_left (add_le_add
+    (mul_le_mul_of_nonneg_left hC_err (by positivity))
+    (mul_le_mul_of_nonneg_left hC₀_le (sub_nonneg.mpr hτ1))) (by positivity))).trans_eq ?_
+  rw [show ‖(2 ^ (m + 1) : ℂ)⁻¹‖ * N_sqrt *
+        (((1 + δ_n) * (1 + δ_m) * r) * (((1 + δ_m) * r ^ 2 - 1) * ((N_sqrt * A_n) * (N_sqrt * B_n)))
+          + ((1 + δ_n) * (1 + δ_m) * r - 1) * ((N_sqrt * A_n) * (N_sqrt * B_n))) =
+      (‖(2 ^ (m + 1) : ℂ)⁻¹‖ * N_sqrt * N_sqrt) *
+        (((1 + δ_n) * (1 + δ_m) ^ 2 * r ^ 3 - 1) * N_sqrt * A_n * B_n) by ring, hcancel, one_mul]
+  simp only [γ, r, ← pow_mul, mul_comm]
 
 /-! ### 3. Negacyclic FFT Multiplier and TFHE PBS Bridge -/
 
-private def zeroPadComplex {m : ℕ} (x : Negacyclic ℤ (2 ^ m)) : Fin (2 ^ (m + 1)) → ℂ :=
-  fun i => if h : (i : ℕ) < 2 ^ m then (x.coeffs ⟨i, h⟩ : ℂ) else 0
+/-- Subtracting the upper half from the lower half of the length-`2 * d` cyclic convolution of
+zero-padded coefficient vectors recovers the negacyclic product `x * y` over any commutative ring
+`R`. -/
+theorem cyclicConv_zeroPad_sub {R : Type*} [CommRing R] {d : ℕ}
+    (x y : Negacyclic R d) (i : Fin d) :
+    cyclicConv (ForMathlib.Fin.zeroPad (2 * d) x.coeffs)
+        (ForMathlib.Fin.zeroPad (2 * d) y.coeffs) ⟨i, by omega⟩ -
+      cyclicConv (ForMathlib.Fin.zeroPad (2 * d) x.coeffs)
+        (ForMathlib.Fin.zeroPad (2 * d) y.coeffs) ⟨i + d, by omega⟩ =
+      (x * y).coeffs i := by
+  have hsub (k : Fin (2 * d)) :
+      cyclicConv (ForMathlib.Fin.zeroPad (2 * d) x.coeffs)
+        (ForMathlib.Fin.zeroPad (2 * d) y.coeffs) k =
+        ∑ j : Fin d, x.coeffs j *
+          ForMathlib.Fin.zeroPad (2 * d) y.coeffs (k - ⟨j, by omega⟩) := by
+    rw [cyclicConv, ← (finCongr (two_mul d).symm).sum_comp, Fin.sum_univ_add]
+    have hhi : ∑ j : Fin d,
+        ForMathlib.Fin.zeroPad (2 * d) x.coeffs (finCongr (two_mul d).symm (Fin.natAdd d j)) *
+          ForMathlib.Fin.zeroPad (2 * d) y.coeffs
+            (k - finCongr (two_mul d).symm (Fin.natAdd d j)) = 0 :=
+      Finset.sum_eq_zero fun j _ => by
+        rw [ForMathlib.Fin.zeroPad_of_not_lt _ (by simp), zero_mul]
+    rw [hhi, add_zero]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    have hj : finCongr (two_mul d).symm (Fin.castAdd d j) = ⟨j, by omega⟩ := Fin.ext (by simp)
+    rw [hj, ForMathlib.Fin.zeroPad_of_lt _ (by exact j.isLt)]
+  rw [hsub, hsub, ← Finset.sum_sub_distrib, show (x * y).coeffs i = (y * x).coeffs i by
+    rw [mul_comm]]
+  simp only [Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, rotMatrix,
+    Matrix.of_apply]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  have hv1 : ((⟨i.val, by omega⟩ - ⟨j.val, by omega⟩ : Fin (2 * d)) : ℕ) =
+      if j.val ≤ i.val then i.val - j.val else 2 * d + i.val - j.val := by
+    rw [Fin.sub_def]
+    dsimp only
+    split_ifs with h
+    · rw [show 2 * d - j.val + i.val = (i.val - j.val) + 2 * d by omega,
+        Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+    · rw [show 2 * d - j.val + i.val = 2 * d + i.val - j.val by omega,
+        Nat.mod_eq_of_lt (by omega)]
+  have hv2 : ((⟨i.val + d, by omega⟩ - ⟨j.val, by omega⟩ : Fin (2 * d)) : ℕ) =
+      d + i.val - j.val := by
+    rw [Fin.sub_def]
+    dsimp only
+    rw [show 2 * d - j.val + (i.val + d) = (d + i.val - j.val) + 2 * d by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+  by_cases hij : j.val ≤ i.val
+  · rw [ForMathlib.Fin.zeroPad_of_lt _ (by
+        rw [hv1, ite_eq_left hij]
+        omega),
+      ForMathlib.Fin.zeroPad_of_not_lt _ (by
+        rw [hv2]
+        omega),
+      mul_zero, sub_zero, dite_eq_left hij, mul_comm]
+    exact congrArg (· * x.coeffs j) (congrArg y.coeffs (Fin.ext (by rw [hv1, ite_eq_left hij])))
+  · rw [ForMathlib.Fin.zeroPad_of_not_lt _ (by
+        rw [hv1, ite_eq_right hij]
+        omega),
+      ForMathlib.Fin.zeroPad_of_lt _ (by
+        rw [hv2]
+        omega),
+      mul_zero, zero_sub, dite_eq_right hij, neg_mul, mul_comm]
+    exact congrArg (-(· * x.coeffs j)) (congrArg y.coeffs (Fin.ext hv2))
 
-private theorem l2_zeroPadComplex_le {m B : ℕ} {x : Negacyclic ℤ (2 ^ m)}
+private theorem l2_zeroPad_le {m B : ℕ} {x : Negacyclic ℤ (2 ^ m)}
     (hx : ∀ i, |x.coeffs i| ≤ (B : ℤ)) :
-    Real.sqrt (∑ i, ‖zeroPadComplex x i‖ ^ 2) ≤ Real.sqrt (2 ^ m) * (B : ℝ) := by
+    Real.sqrt (∑ i, ‖ForMathlib.Fin.zeroPad (2 ^ (m + 1)) (fun j => (x.coeffs j : ℂ)) i‖ ^ 2) ≤
+      Real.sqrt (2 ^ m) * (B : ℝ) := by
   rw [sum_fin_two_pow_succ]
   have hsum : ∑ j : Fin (2 ^ m),
-      (‖zeroPadComplex x ⟨j, lt_two_pow_succ j.isLt⟩‖ ^ 2 +
-       ‖zeroPadComplex x ⟨j + 2 ^ m, add_two_pow_lt j.isLt⟩‖ ^ 2) ≤
-      (2 ^ m : ℝ) * (B : ℝ) ^ 2 := by
+      (‖ForMathlib.Fin.zeroPad (2 ^ (m + 1)) (fun r => (x.coeffs r : ℂ))
+          ⟨j, lt_two_pow_succ j.isLt⟩‖ ^ 2 +
+       ‖ForMathlib.Fin.zeroPad (2 ^ (m + 1)) (fun r => (x.coeffs r : ℂ))
+          ⟨j + 2 ^ m, add_two_pow_lt j.isLt⟩‖ ^ 2) ≤ (2 ^ m : ℝ) * (B : ℝ) ^ 2 := by
     calc ∑ j : Fin (2 ^ m), _
-        = ∑ j : Fin (2 ^ m), ((x.coeffs j : ℝ) ^ 2) :=
-          Finset.sum_congr rfl fun j _ => by
-            simp only [zeroPadComplex, dite_eq_left j.isLt,
-              dite_eq_right (by omega : ¬ j.val + 2 ^ m < 2 ^ m),
-              norm_zero, zero_pow two_ne_zero, add_zero, Complex.norm_intCast]
-            rw [sq_abs]
-      _ ≤ ∑ _j : Fin (2 ^ m), (B : ℝ) ^ 2 :=
-          Finset.sum_le_sum fun j _ => by
-            have hj : |(x.coeffs j : ℝ)| ≤ (B : ℝ) := by exact_mod_cast hx j
+        = ∑ j : Fin (2 ^ m), (x.coeffs j : ℝ) ^ 2 := Finset.sum_congr rfl fun j _ => by
+            rw [ForMathlib.Fin.zeroPad_of_lt _ (by exact j.isLt),
+              ForMathlib.Fin.zeroPad_of_not_lt _ (by omega : ¬ j.val + 2 ^ m < 2 ^ m),
+              norm_zero, zero_pow two_ne_zero, add_zero, Complex.norm_intCast, sq_abs]
+      _ ≤ ∑ _j : Fin (2 ^ m), (B : ℝ) ^ 2 := Finset.sum_le_sum fun j _ => by
+            have hj : |(x.coeffs j : ℝ)| ≤ B := by exact_mod_cast hx j
             have h := pow_le_pow_left₀ (abs_nonneg _) hj 2
             rwa [sq_abs] at h
-      _ = (2 ^ m : ℝ) * (B : ℝ) ^ 2 := by
-          simp [Finset.sum_const, Fintype.card_fin]
-  calc _ ≤ Real.sqrt ((2 ^ m : ℝ) * (B : ℝ) ^ 2) := Real.sqrt_le_sqrt hsum
-    _ = Real.sqrt (2 ^ m) * (B : ℝ) := by
-        rw [Real.sqrt_mul (by positivity), Real.sqrt_sq (Nat.cast_nonneg B)]
-
-private theorem cyclicConv_zeroPadComplex_sub {m : ℕ} (x y : Negacyclic ℤ (2 ^ m))
-    (i : Fin (2 ^ m)) :
-    (cyclicConv (zeroPadComplex x) (zeroPadComplex y) ⟨i, lt_two_pow_succ i.isLt⟩ -
-      cyclicConv (zeroPadComplex x) (zeroPadComplex y)
-        ⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩).re = ((x * y).coeffs i : ℝ) := by
-  have hpow : 2 ^ (m + 1) = 2 ^ m + 2 ^ m := by rw [Nat.pow_succ', two_mul]
-  have hsub (k : Fin (2 ^ (m + 1))) :
-      cyclicConv (zeroPadComplex x) (zeroPadComplex y) k =
-        ∑ j : Fin (2 ^ m), zeroPadComplex x ⟨j, lt_two_pow_succ j.isLt⟩ *
-          zeroPadComplex y (k - ⟨j, lt_two_pow_succ j.isLt⟩) := by
-    rw [cyclicConv, sum_fin_two_pow_succ]
-    exact Finset.sum_congr rfl fun j _ => by simp [zeroPadComplex]
-  have hterm (j : Fin (2 ^ m)) :
-      (zeroPadComplex x ⟨j, lt_two_pow_succ j.isLt⟩ *
-          zeroPadComplex y (⟨i, lt_two_pow_succ i.isLt⟩ - ⟨j, lt_two_pow_succ j.isLt⟩) -
-        zeroPadComplex x ⟨j, lt_two_pow_succ j.isLt⟩ *
-          zeroPadComplex y (⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩ -
-            ⟨j, lt_two_pow_succ j.isLt⟩)).re =
-      ((if h : j.val ≤ i.val then y.coeffs ⟨i.val - j.val, by omega⟩
-        else -y.coeffs ⟨2 ^ m + i.val - j.val, by omega⟩) * x.coeffs j : ℤ) := by
-    have hlt_j := j.isLt
-    have hlt_i := i.isLt
-    have hv1 : ((⟨i.val, lt_two_pow_succ hlt_i⟩ - ⟨j.val, lt_two_pow_succ hlt_j⟩ :
-        Fin (2 ^ (m + 1))) : ℕ) =
-        if j.val ≤ i.val then i.val - j.val else 2 ^ (m + 1) + i.val - j.val := by
-      rw [Fin.sub_def]
-      dsimp only
-      split_ifs with h
-      · rw [show 2 ^ (m + 1) - j.val + i.val = (i.val - j.val) + 2 ^ (m + 1) by omega,
-          Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-      · rw [show 2 ^ (m + 1) - j.val + i.val = 2 ^ (m + 1) + i.val - j.val by omega,
-          Nat.mod_eq_of_lt (by omega)]
-    have hv2 : ((⟨i.val + 2 ^ m, add_two_pow_lt hlt_i⟩ - ⟨j.val, lt_two_pow_succ hlt_j⟩ :
-        Fin (2 ^ (m + 1))) : ℕ) = 2 ^ m + i.val - j.val := by
-      rw [Fin.sub_def]
-      dsimp only
-      rw [show 2 ^ (m + 1) - j.val + (i.val + 2 ^ m) = (2 ^ m + i.val - j.val) + 2 ^ (m + 1) by
-          omega, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    by_cases hij : j.val ≤ i.val
-    · have h1_lt : ((⟨i.val, lt_two_pow_succ hlt_i⟩ - ⟨j.val, lt_two_pow_succ hlt_j⟩ :
-          Fin (2 ^ (m + 1))) : ℕ) < 2 ^ m := by
-        rw [hv1, ite_eq_left hij]
-        omega
-      have h2_ge : ¬ ((⟨i.val + 2 ^ m, add_two_pow_lt hlt_i⟩ - ⟨j.val, lt_two_pow_succ hlt_j⟩ :
-          Fin (2 ^ (m + 1))) : ℕ) < 2 ^ m := by
-        rw [hv2]
-        omega
-      simp only [zeroPadComplex, dite_eq_left hlt_j, dite_eq_left h1_lt, dite_eq_right h2_ge,
-        mul_zero, sub_zero, dite_eq_left hij, Int.cast_mul, Complex.mul_re, Complex.intCast_re,
-        Complex.intCast_im]
-      rw [show (⟨_, h1_lt⟩ : Fin (2 ^ m)) = ⟨i.val - j.val, by omega⟩ from
-        Fin.ext (by rw [hv1, ite_eq_left hij])]
-      ring
-    · have h1_ge : ¬ ((⟨i.val, lt_two_pow_succ hlt_i⟩ - ⟨j.val, lt_two_pow_succ hlt_j⟩ :
-          Fin (2 ^ (m + 1))) : ℕ) < 2 ^ m := by
-        rw [hv1, ite_eq_right hij]
-        omega
-      have h2_lt : ((⟨i.val + 2 ^ m, add_two_pow_lt hlt_i⟩ - ⟨j.val, lt_two_pow_succ hlt_j⟩ :
-          Fin (2 ^ (m + 1))) : ℕ) < 2 ^ m := by
-        rw [hv2]
-        omega
-      simp only [zeroPadComplex, dite_eq_left hlt_j, dite_eq_right h1_ge, dite_eq_left h2_lt,
-        mul_zero, zero_sub, dite_eq_right hij, Int.cast_mul, Int.cast_neg, Complex.neg_re,
-        Complex.mul_re, Complex.intCast_re, Complex.intCast_im, sub_zero]
-      rw [show (⟨_, h2_lt⟩ : Fin (2 ^ m)) = ⟨2 ^ m + i.val - j.val, by omega⟩ from
-        Fin.ext hv2]
-      ring
-  rw [hsub, hsub, ← Finset.sum_sub_distrib, Complex.re_sum,
-    show (x * y).coeffs i = (y * x).coeffs i by rw [mul_comm]]
-  simp only [Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, rotMatrix,
-    Matrix.of_apply, Int.cast_sum]
-  exact Finset.sum_congr rfl fun j _ => hterm j
+      _ = (2 ^ m : ℝ) * (B : ℝ) ^ 2 := by simp [Finset.sum_const, Fintype.card_fin]
+  exact (Real.sqrt_le_sqrt hsum).trans_eq (by
+    rw [Real.sqrt_mul (by positivity), Real.sqrt_sq (Nat.cast_nonneg B)])
 
 /-- Worst-case additive real error bound (before final integer rounding) for `floatNegacyclicMul`
 on degree-`2 ^ m` integer polynomials bounded by `(B_x, B_y)`, under real unit roundoff `u`,
@@ -1049,85 +962,49 @@ twiddle-table error `δ_w`, and inverse-length error `δ_n`. -/
   (2 * (1 + u) * γ * Real.sqrt (2 ^ m) + u) * ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ)
 
 /-- Rounded negacyclic polynomial multiplier built from `Cslib.Query.cyclicMul (m + 1)` evaluated
-under `M.complexOracle` on zero-padded inputs, folding
+under `M.complexOracle` on `Cslib.ForMathlib.Fin.zeroPad`-padded inputs, folding
 `i ↦ round (M.fsub (c i).re (c (i + 2 ^ m)).re)`. -/
 @[expose] noncomputable def floatNegacyclicMul {m : ℕ} {u : ℝ} (M : FloatRealModel u)
     (w : ℕ → ℂ) (nInv : ℂ) (x y : Negacyclic ℤ (2 ^ m)) : Negacyclic ℤ (2 ^ m) :=
-  let pad (p : Negacyclic ℤ (2 ^ m)) : Fin (2 ^ (m + 1)) → ℂ :=
-    fun i => if h : (i : ℕ) < 2 ^ m then (p.coeffs ⟨i, h⟩ : ℂ) else 0
-  let c := (cyclicMul (m + 1) w nInv (pad x) (pad y)).eval M.complexOracle
+  let c := (cyclicMul (m + 1) w nInv
+    (ForMathlib.Fin.zeroPad (2 ^ (m + 1)) fun j => (x.coeffs j : ℂ))
+    (ForMathlib.Fin.zeroPad (2 ^ (m + 1)) fun j => (y.coeffs j : ℂ))).eval M.complexOracle
   Negacyclic.ofCoeffs fun i =>
     round (M.fsub
-      (c ⟨i, by
-        rw [Nat.pow_succ']
-        exact Nat.lt_of_lt_of_le i.isLt (Nat.le_mul_of_pos_left _ two_pos)⟩).re
+      (c ⟨i, lt_of_lt_of_le i.isLt (Nat.pow_le_pow_right two_pos (Nat.le_succ m))⟩).re
       (c ⟨i + 2 ^ m, by
         have hi := i.isLt
         rw [Nat.pow_succ']
         omega⟩).re)
 
-private theorem abs_float_fold_err_le {m B_x B_y : ℕ} {u δ_w δ_n : ℝ}
-    (M : FloatRealModel u) (c c₀ : Fin (2 ^ (m + 1)) → ℂ) (tgt : ℝ)
-    (i₁ i₂ : Fin (2 ^ (m + 1))) (hne : i₁ ≠ i₂)
-    (hl2 : Real.sqrt (∑ j, ‖c j - c₀ j‖ ^ 2) ≤
-      ((1 + δ_n) * (1 + Real.sqrt 2 * u * (2 + u)) ^ 2 *
-          ((1 + u) * (1 + δ_w) * (1 + Real.sqrt 2 * u * (2 + u))) ^ (3 * (m + 1)) - 1) *
-        Real.sqrt 2 * ((2 ^ m : ℕ) : ℝ) * Real.sqrt (2 ^ m) * (B_x : ℝ) * (B_y : ℝ))
-    (hxy_eq : (c₀ i₁).re - (c₀ i₂).re = tgt)
-    (hxy_bd : |tgt| ≤ ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ)) :
-    |M.fsub (c i₁).re (c i₂).re - tgt| ≤ fftNegacyclicErrorBound m u δ_w δ_n B_x B_y := by
+private theorem abs_float_fold_err_le {N : ℕ} {u B : ℝ} (M : FloatRealModel u)
+    (c c₀ : Fin N → ℂ) (i₁ i₂ : Fin N) (hne : i₁ ≠ i₂)
+    (hl2 : Real.sqrt (∑ j, ‖c j - c₀ j‖ ^ 2) ≤ B) :
+    |M.fsub (c i₁).re (c i₂).re - ((c₀ i₁).re - (c₀ i₂).re)| ≤
+      (1 + u) * (Real.sqrt 2 * B) + u * |(c₀ i₁).re - (c₀ i₂).re| := by
   have hu := M.unit_nonneg
-  set γ : ℝ := (1 + δ_n) * (1 + Real.sqrt 2 * u * (2 + u)) ^ 2 *
-    ((1 + u) * (1 + δ_w) * (1 + Real.sqrt 2 * u * (2 + u))) ^ (3 * (m + 1)) - 1
-  set B : ℝ := γ * Real.sqrt 2 * ((2 ^ m : ℕ) : ℝ) * Real.sqrt (2 ^ m) * (B_x : ℝ) * (B_y : ℝ)
-  set d : ℝ := |((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re)|
   have hre (z : ℂ) : z.re ^ 2 ≤ ‖z‖ ^ 2 := by
     rw [norm_sq_eq_re_sq_add_im_sq]
     linarith [sq_nonneg z.im]
-  have h1r := hre (c i₁ - c₀ i₁)
-  have h2r := hre (c i₂ - c₀ i₂)
-  rw [Complex.sub_re] at h1r h2r
   have hsq : ((c i₁).re - (c₀ i₁).re) ^ 2 + ((c i₂).re - (c₀ i₂).re) ^ 2 ≤ B ^ 2 := by
-    refine le_trans (add_le_add h1r h2r) ?_
-    rw [← Finset.sum_pair hne (f := fun j => ‖c j - c₀ j‖ ^ 2)]
-    refine le_trans (Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
-      fun _ _ _ => sq_nonneg _) ?_
     have hpow := pow_le_pow_left₀ (Real.sqrt_nonneg _) hl2 2
-    rwa [Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)] at hpow
-  have hdiff_fold : d ≤ Real.sqrt 2 * B := by
+    rw [Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)] at hpow
+    exact (add_le_add (by simpa only [Complex.sub_re] using hre (c i₁ - c₀ i₁))
+      (by simpa only [Complex.sub_re] using hre (c i₂ - c₀ i₂))).trans
+      ((Finset.sum_pair hne (f := fun j => ‖c j - c₀ j‖ ^ 2)).symm.le.trans
+        ((Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
+          fun _ _ _ => sq_nonneg _).trans hpow))
+  have hd : |((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re)| ≤ Real.sqrt 2 * B := by
     refine le_of_sq_le_sq ?_ (mul_nonneg (Real.sqrt_nonneg _) ((Real.sqrt_nonneg _).trans hl2))
-    rw [show d ^ 2 = (((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re)) ^ 2 from sq_abs _,
-      mul_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
-    have hpar : (((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re)) ^ 2 +
-        (((c i₁).re - (c₀ i₁).re) + ((c i₂).re - (c₀ i₂).re)) ^ 2 =
-        2 * (((c i₁).re - (c₀ i₁).re) ^ 2 + ((c i₂).re - (c₀ i₂).re) ^ 2) := by ring
-    exact (le_add_of_nonneg_right (sq_nonneg _)).trans
-      (hpar.le.trans (mul_le_mul_of_nonneg_left hsq (by norm_num)))
-  have hsq2 : Real.sqrt 2 * Real.sqrt 2 = 2 := Real.mul_self_sqrt (by norm_num)
-  have hfold_bd : d ≤ 2 * γ * Real.sqrt (2 ^ m) * ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ) :=
-    hdiff_fold.trans_eq (by
-      rw [show Real.sqrt 2 * B = (Real.sqrt 2 * Real.sqrt 2) * γ * Real.sqrt (2 ^ m) *
-        ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ) by
-          dsimp only [B]
-          ring, hsq2])
-  have hnorm_c : |(c i₁).re - (c i₂).re| ≤ d + |tgt| := by
-    have h := abs_add_le (((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re))
-      ((c₀ i₁).re - (c₀ i₂).re)
-    rw [sub_add_cancel] at h
-    exact h.trans_eq (congrArg (d + |·|) hxy_eq)
+    rw [sq_abs, mul_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+    nlinarith [sq_nonneg (((c i₁).re - (c₀ i₁).re) + ((c i₂).re - (c₀ i₂).re))]
+  have hnorm := abs_add_le (((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re))
+    ((c₀ i₁).re - (c₀ i₂).re)
+  rw [sub_add_cancel] at hnorm
   have htri := abs_add_le (M.fsub (c i₁).re (c i₂).re - ((c i₁).re - (c i₂).re))
     (((c i₁).re - (c i₂).re) - ((c₀ i₁).re - (c₀ i₂).re))
-  rw [sub_add_sub_cancel, hxy_eq] at htri
-  have h1 := htri.trans (add_le_add (M.hsub (c i₁).re (c i₂).re)
-    (le_of_eq (congrArg (fun z => |(c i₁).re - (c i₂).re - z|) hxy_eq.symm)))
-  have h2 : u * |(c i₁).re - (c i₂).re| + d ≤ (1 + u) * d + u * |tgt| :=
-    (add_le_add (mul_le_mul_of_nonneg_left hnorm_c hu) le_rfl).trans_eq (by ring)
-  exact (h1.trans h2).trans ((add_le_add
-    (mul_le_mul_of_nonneg_left hfold_bd (by linarith only [hu]))
-    (mul_le_mul_of_nonneg_left hxy_bd hu)).trans_eq (by
-      change _ = (2 * (1 + u) * γ * Real.sqrt (2 ^ m) + u) *
-        ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ)
-      ring))
+  rw [sub_add_sub_cancel] at htri
+  nlinarith [M.hsub (c i₁).re (c i₂).re]
 
 /-- Discharges `TFHE.IsApproxNegacyclicMul` for `floatNegacyclicMul` for every `m : ℕ` (including
 `m = 0` and exact arithmetic `u = 0`) whenever
@@ -1139,57 +1016,80 @@ theorem isApproxNegacyclicMul_floatNegacyclicMul {m B_x B_y B_err : ℕ} {u δ_w
     (hB : fftNegacyclicErrorBound m u δ_w δ_n B_x B_y + 1 / 2 < (B_err : ℝ) + 1) :
     IsApproxNegacyclicMul (2 ^ m) B_x B_y B_err (floatNegacyclicMul M w nInv) := by
   have hu := M.unit_nonneg
-  have ho := M.isBoundedComplexOracle_complexOracle
+  have hδ_w : 0 ≤ δ_w := (norm_nonneg _).trans (hw 0 (Nat.two_pow_pos m))
+  have hδ_n : 0 ≤ δ_n := delta_n_nonneg_of_bound (inv_ne_zero (pow_ne_zero _ (by norm_num))) hn
   set δ_m : ℝ := Real.sqrt 2 * u * (2 + u)
   set ρ : ℝ := (1 + u) * (1 + δ_w) * (1 + δ_m)
   set γ : ℝ := (1 + δ_n) * (1 + δ_m) ^ 2 * ρ ^ (3 * (m + 1)) - 1
-  have hδ_w : 0 ≤ δ_w := (norm_nonneg _).trans (hw 0 (Nat.two_pow_pos m))
-  have hδ_n : 0 ≤ δ_n := delta_n_nonneg_of_bound (inv_ne_zero (pow_ne_zero _ (by norm_num))) hn
   have hγ : 0 ≤ γ := by
-    have hdm : 0 ≤ δ_m := by positivity
-    have hρ1 : 1 ≤ ρ := one_le_fft_rho hu hδ_w hdm
-    have h1 : 1 ≤ (1 + δ_n) * (1 + δ_m) ^ 2 := by nlinarith
-    have h2 : 1 ≤ ρ ^ (3 * (m + 1)) := one_le_pow₀ hρ1
-    nlinarith
+    have hρ1 : 1 ≤ ρ := one_le_fft_rho hu hδ_w (by positivity)
+    have h1 : 1 ≤ (1 + δ_n) * (1 + δ_m) ^ 2 := by nlinarith [show 0 ≤ δ_m by positivity]
+    nlinarith [one_le_pow₀ hρ1 (n := 3 * (m + 1))]
+  let pad (p : Negacyclic ℤ (2 ^ m)) :=
+    ForMathlib.Fin.zeroPad (2 ^ (m + 1)) fun j => (p.coeffs j : ℂ)
   refine isApproxNegacyclicMul_of_real_round
     (fun x y => Negacyclic.ofCoeffs fun i =>
-      let c := (cyclicMul (m + 1) w nInv (zeroPadComplex x) (zeroPadComplex y)).eval M.complexOracle
-      M.fsub
-        (c ⟨i, lt_two_pow_succ i.isLt⟩).re
-        (c ⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩).re)
+      let c := (cyclicMul (m + 1) w nInv (pad x) (pad y)).eval M.complexOracle
+      M.fsub (c ⟨i, lt_two_pow_succ i.isLt⟩).re (c ⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩).re)
     (fun x y hx hy i => ?_) hB
   have hne : (⟨i, lt_two_pow_succ i.isLt⟩ : Fin (2 ^ (m + 1))) ≠
       ⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩ := fun h => by
     have hv := congrArg Fin.val h
-    have := Nat.two_pow_pos m
     dsimp only at hv
+    have := Nat.two_pow_pos m
     omega
-  refine abs_float_fold_err_le M _ (cyclicConv (zeroPadComplex x) (zeroPadComplex y))
-    ((x * y).coeffs i : ℝ) _ _ hne ?_
-    (by simpa only [Complex.sub_re] using cyclicConv_zeroPadComplex_sub x y i)
-    (by exact_mod_cast Negacyclic.abs_mul_coeffs_le hx hy i)
-  have hc := l2_eval_cyclicMul_sub_le m ho ω₀ hω₀ w nInv hw hn (zeroPadComplex x) (zeroPadComplex y)
-  have hsqrt_N : Real.sqrt (2 ^ (m + 1)) = Real.sqrt 2 * Real.sqrt (2 ^ m) := by
-    rw [pow_succ', Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2)]
-  have hprod_le : Real.sqrt (∑ j, ‖zeroPadComplex x j‖ ^ 2) *
-      Real.sqrt (∑ j, ‖zeroPadComplex y j‖ ^ 2) ≤
-      ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ) := by
-    refine (mul_le_mul (l2_zeroPadComplex_le hx) (l2_zeroPadComplex_le hy)
-      (Real.sqrt_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) (Nat.cast_nonneg _))).trans_eq ?_
-    rw [show (Real.sqrt (2 ^ m) * (B_x : ℝ)) * (Real.sqrt (2 ^ m) * (B_y : ℝ)) =
-      (Real.sqrt (2 ^ m) * Real.sqrt (2 ^ m)) * (B_x : ℝ) * (B_y : ℝ) by ring,
-      Real.mul_self_sqrt (pow_nonneg (by norm_num) m), Nat.cast_pow, Nat.cast_ofNat]
-  have h1 : Real.sqrt (∑ j, ‖(cyclicMul (m + 1) w nInv (zeroPadComplex x) (zeroPadComplex y)).eval
-      M.complexOracle j - cyclicConv (zeroPadComplex x) (zeroPadComplex y) j‖ ^ 2) ≤
-      γ * Real.sqrt (2 ^ (m + 1)) * (Real.sqrt (∑ j, ‖zeroPadComplex x j‖ ^ 2) *
-        Real.sqrt (∑ j, ‖zeroPadComplex y j‖ ^ 2)) :=
-    hc.trans_eq (by
-      dsimp only [γ, ρ]
-      ring)
-  exact (h1.trans (mul_le_mul_of_nonneg_left hprod_le
-    (mul_nonneg hγ (Real.sqrt_nonneg _)))).trans_eq (by
-      rw [hsqrt_N]
-      ring)
+  have hprod : Real.sqrt (∑ j, ‖pad x j‖ ^ 2) * Real.sqrt (∑ j, ‖pad y j‖ ^ 2) ≤
+      ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ) :=
+    (mul_le_mul (l2_zeroPad_le hx) (l2_zeroPad_le hy) (Real.sqrt_nonneg _)
+      (by positivity)).trans_eq (by
+      rw [show (Real.sqrt (2 ^ m) * (B_x : ℝ)) * (Real.sqrt (2 ^ m) * (B_y : ℝ)) =
+        (Real.sqrt (2 ^ m) * Real.sqrt (2 ^ m)) * (B_x : ℝ) * (B_y : ℝ) by ring,
+        Real.mul_self_sqrt (by positivity), Nat.cast_pow, Nat.cast_ofNat])
+  have hl2 : Real.sqrt (∑ j, ‖(cyclicMul (m + 1) w nInv (pad x) (pad y)).eval
+      M.complexOracle j - cyclicConv (pad x) (pad y) j‖ ^ 2) ≤
+      γ * Real.sqrt (2 ^ (m + 1)) * (((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ)) :=
+    ((l2_eval_cyclicMul_sub_le m M.isBoundedComplexOracle_complexOracle ω₀ hω₀ w nInv hw hn
+      (pad x) (pad y)).trans_eq (by
+        dsimp [γ, ρ]
+        ring)).trans
+      (mul_le_mul_of_nonneg_left hprod (mul_nonneg hγ (Real.sqrt_nonneg _)))
+  have hpow : 2 ^ (m + 1) = 2 * 2 ^ m := Nat.pow_succ' (n := m)
+  have hzp (p : Negacyclic ℤ (2 ^ m)) (l : Fin (2 ^ (m + 1))) :
+      pad p l = ((ForMathlib.Fin.zeroPad (2 * 2 ^ m) p.coeffs (finCongr hpow l) : ℤ) : ℂ) := by
+    by_cases hl : l.val < 2 ^ m <;>
+      simp [pad, ForMathlib.Fin.zeroPad_of_lt, ForMathlib.Fin.zeroPad_of_not_lt, hl]
+  have hmap (k : Fin (2 ^ (m + 1))) : (cyclicConv (pad x) (pad y) k).re =
+      ((cyclicConv (ForMathlib.Fin.zeroPad (2 * 2 ^ m) x.coeffs)
+        (ForMathlib.Fin.zeroPad (2 * 2 ^ m) y.coeffs) (finCongr hpow k) : ℤ) : ℝ) := by
+    simp only [cyclicConv, Complex.re_sum, Int.cast_sum]
+    refine (Equiv.sum_comp (finCongr hpow).symm _).symm.trans (Finset.sum_congr rfl fun j _ => ?_)
+    rw [hzp x _, hzp y _, ← Int.cast_mul, Complex.intCast_re, (finCongr hpow).apply_symm_apply j]
+    congr 2
+    exact congrArg (ForMathlib.Fin.zeroPad (2 * 2 ^ m) y.coeffs) (Fin.ext (by
+      simp [Fin.sub_def, hpow]))
+  have hfold := abs_float_fold_err_le M _ (cyclicConv (pad x) (pad y))
+    ⟨i, lt_two_pow_succ i.isLt⟩ ⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩ hne hl2
+  rw [hmap, hmap, ← Int.cast_sub,
+    show ((cyclicConv (ForMathlib.Fin.zeroPad (2 * 2 ^ m) x.coeffs)
+      (ForMathlib.Fin.zeroPad (2 * 2 ^ m) y.coeffs)
+      (finCongr hpow ⟨i, lt_two_pow_succ i.isLt⟩) -
+      cyclicConv (ForMathlib.Fin.zeroPad (2 * 2 ^ m) x.coeffs)
+      (ForMathlib.Fin.zeroPad (2 * 2 ^ m) y.coeffs)
+      (finCongr hpow ⟨i + 2 ^ m, add_two_pow_lt i.isLt⟩) : ℤ) : ℝ) = ((x * y).coeffs i : ℝ) by
+      exact_mod_cast cyclicConv_zeroPad_sub x y i] at hfold
+  refine hfold.trans ((add_le_add le_rfl (mul_le_mul_of_nonneg_left
+    (by exact_mod_cast Negacyclic.abs_mul_coeffs_le hx hy i :
+      |((x * y).coeffs i : ℝ)| ≤ ((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ))
+    hu)).trans_eq ?_)
+  rw [show Real.sqrt (2 ^ (m + 1)) = Real.sqrt 2 * Real.sqrt (2 ^ m) by
+    rw [pow_succ', Real.sqrt_mul (by norm_num : (0 : ℝ) ≤ 2)]]
+  rw [show Real.sqrt 2 * (γ * (Real.sqrt 2 * Real.sqrt (2 ^ m)) *
+      (((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ))) =
+    (Real.sqrt 2 * Real.sqrt 2) * γ * Real.sqrt (2 ^ m) *
+      (((2 ^ m : ℕ) : ℝ) * (B_x : ℝ) * (B_y : ℝ)) by ring,
+    Real.mul_self_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+  dsimp [fftNegacyclicErrorBound, γ, ρ, δ_m]
+  ring
 
 /-- End-to-end `approxPBS` phase and `approxPBSNoiseBound` correctness instantiated with
 `floatNegacyclicMul`. -/
@@ -1271,10 +1171,7 @@ theorem floatNegacyclicMul_approxPBS_decode_correct {m q ℓ ℓ_ks n p : ℕ} [
 
 private theorem wit_pow_one_add_le {x : ℝ} (hx : 0 ≤ x) (k : ℕ) (hk : (k : ℝ) * x ≤ 1 / 16) :
     (1 + x) ^ k ≤ 1 + (16 / 15 : ℝ) * (k : ℝ) * x := by
-  have h1 : (1 + x) ^ k ≤ Real.exp ((k : ℝ) * x) := by
-    calc (1 + x) ^ k ≤ (Real.exp x) ^ k :=
-          pow_le_pow_left₀ (by linarith) (add_comm x 1 ▸ Real.add_one_le_exp x) k
-      _ = Real.exp ((k : ℝ) * x) := by rw [← Real.exp_natCast_mul]
+  have h1 : (1 + x) ^ k ≤ Real.exp ((k : ℝ) * x) := Real.one_add_pow_le_exp (by linarith) k
   have h2 : 1 - (k : ℝ) * x ≤ Real.exp (-((k : ℝ) * x)) := by
     linarith [Real.add_one_le_exp (-((k : ℝ) * x))]
   have hpos : 0 < 1 - (k : ℝ) * x := by linarith
@@ -1405,21 +1302,23 @@ private example {u : ℝ} (hu : u = (2 : ℝ) ^ (-53 : ℤ)) (M : FloatRealModel
       (by simp only [sub_self, norm_zero, zero_mul, le_rfl]) hb184⟩
 
 -- Witness 2: IEEE-754 binary32 (`u = δ_w = 2 ^ (-24)`, `δ_n = 0`) at `d = 16` (`m = 4`),
--- `B_x = 3, B_y = 512`, yielding nonzero `B_err = 2` (instantiated with exact `FloatRealModel`
--- and `Cslib.Query.complexRootPowTwo` for closed non-vacuity).
+-- `B_x = 3, B_y = 512`, yielding nonzero `B_err = 2` (instantiated with a genuinely inexact
+-- `FloatRealModel u` attaining the relative error `u` and `Cslib.Query.complexRootPowTwo`).
 private example :
     let u : ℝ := (2 : ℝ) ^ (-24 : ℤ)
     let M : FloatRealModel u :=
-      ⟨(· + ·), (· - ·), (· * ·),
+      ⟨fun x y => (1 + u) * (x + y),
+        fun x y => (1 + u) * (x - y),
+        fun x y => (1 + u) * (x * y),
         fun x y => by
-          rw [sub_self, abs_zero]
-          exact mul_nonneg (by positivity) (abs_nonneg (x + y)),
+          rw [show (1 + u) * (x + y) - (x + y) = u * (x + y) by ring, abs_mul,
+            abs_of_nonneg (by positivity : 0 ≤ u)],
         fun x y => by
-          rw [sub_self, abs_zero]
-          exact mul_nonneg (by positivity) (abs_nonneg (x - y)),
+          rw [show (1 + u) * (x - y) - (x - y) = u * (x - y) by ring, abs_mul,
+            abs_of_nonneg (by positivity : 0 ≤ u)],
         fun x y => by
-          rw [sub_self, abs_zero, abs_mul]
-          exact mul_nonneg (by positivity) (mul_nonneg (abs_nonneg x) (abs_nonneg y))⟩
+          rw [show (1 + u) * (x * y) - x * y = u * (x * y) by ring, abs_mul,
+            abs_of_nonneg (by positivity : 0 ≤ u)]⟩
     ∃ ω₀ : ℂ, ω₀ ^ 2 ^ 4 = -1 ∧
       IsApproxNegacyclicMul (2 ^ 4) 3 512 2
         (floatNegacyclicMul M (fun j => ω₀ ^ j) (2 ^ 5 : ℂ)⁻¹) := by
@@ -1445,7 +1344,7 @@ private example :
 -- `d = 4` (`m = 2`), `n = 1`, `p = 3`, `q = 16384`, `b_g = ℓ = b_ks = ℓ_ks = 4`, universally
 -- quantified over any `(M64, M32, w64, w32, ω₀)` satisfying the binary64 (`u = 2 ^ (-53)`,
 -- `B_err = 0`) and binary32 (`u = 2 ^ (-24)`, `B_err = 7`) hypotheses (existence of `ω₀` and
--- exact `FloatRealModel` instances follows from `Cslib.Query.complexRootPowTwo` and Witness 2).
+-- inexact `FloatRealModel` instances follows from `Cslib.Query.complexRootPowTwo` and Witness 2).
 private example {u64 u32 : ℝ} (hu64 : u64 = (2 : ℝ) ^ (-53 : ℤ))
     (hu32 : u32 = (2 : ℝ) ^ (-24 : ℤ))
     (M64 : FloatRealModel u64) (M32 : FloatRealModel u32)
