@@ -719,7 +719,9 @@ theorem decode_automorph_neg_one {d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
     embedInt_automorph_neg_one, star_mul', star_inv₀, Complex.star_def, Complex.conj_ofReal,
     mul_comm]
 
-private theorem norm_embedInt_encode_sub_le_any {m : ℕ} (hm : 1 ≤ m) (Δ : ℝ)
+/-- Unscaled encode-embedding approximation bound: for any real scale `Δ`,
+`‖σ(encode hm Δ z) j - Δ * z j‖ ≤ d / 2`. -/
+theorem norm_embedInt_encode_sub_le {m : ℕ} (hm : 1 ≤ m) (Δ : ℝ)
     (z : Fin (2 ^ m / 2) → ℂ) (j : Fin (2 ^ m / 2)) :
     ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j‖ ≤
       ((2 ^ m : ℕ) : ℝ) / 2 := by
@@ -754,21 +756,8 @@ theorem decode_encode_error_le {m : ℕ} (hm : 1 ≤ m) {Δ : ℝ} (hΔ : 0 < Δ
         (embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j) by
       rw [decode_apply, ← embedInt_apply, mul_sub, inv_mul_cancel_left₀ hΔC],
     norm_mul, norm_inv, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ]
-  exact (mul_le_mul_of_nonneg_left (norm_embedInt_encode_sub_le_any hm Δ z j)
+  exact (mul_le_mul_of_nonneg_left (norm_embedInt_encode_sub_le hm Δ z j)
     (inv_nonneg.mpr hΔ.le)).trans_eq (by ring)
-
-/-- Unscaled encode-embedding approximation bound: `‖σ(encode hm Δ z) j - Δ * z j‖ ≤ d / 2`. -/
-theorem norm_embedInt_encode_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ : ℝ} (hΔ : 0 < Δ)
-    (z : Fin (2 ^ m / 2) → ℂ) (j : Fin (2 ^ m / 2)) :
-    ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j‖ ≤
-      ((2 ^ m : ℕ) : ℝ) / 2 := by
-  have hΔC : (Δ : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hΔ.ne'
-  rw [show embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j =
-      (Δ : ℂ) * (decode (pow_ne_zero m two_ne_zero) Δ (encode hm Δ z) j - z j) by
-        simp only [decode_apply, embedInt_apply]; field_simp [hΔC],
-    norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ]
-  exact (mul_le_mul_of_nonneg_left (decode_encode_error_le hm hΔ z j) hΔ.le).trans_eq
-    (by field_simp [hΔ.ne'])
 
 /-- Unscaled noisy-encoding approximation bound: if `|e.coeffs i| ≤ B` for every `i`, then
 `‖σ(encode hm Δ z + e) j - Δ * z j‖ ≤ d / 2 + d * B` for any real scale `Δ`. -/
@@ -778,7 +767,7 @@ theorem norm_embedInt_encode_add_sub_le_of_coeff_le {m : ℕ} (hm : 1 ≤ m) (Δ
     ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z + e) j - (Δ : ℂ) * z j‖ ≤
       ((2 ^ m : ℕ) : ℝ) / 2 + ((2 ^ m : ℕ) : ℝ) * B := by
   rw [map_add, Pi.add_apply, add_sub_right_comm]
-  exact (norm_add_le _ _).trans (add_le_add (norm_embedInt_encode_sub_le_any hm Δ z j)
+  exact (norm_add_le _ _).trans (add_le_add (norm_embedInt_encode_sub_le hm Δ z j)
     (norm_embedInt_le (pow_ne_zero m two_ne_zero) e he j))
 
 /-! ### Shared Error Estimates -/

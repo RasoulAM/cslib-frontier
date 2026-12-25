@@ -662,12 +662,8 @@ private theorem witSetup :
     rw [Nat.cast_pow, Nat.cast_ofNat]
     exact pow_lt_pow_right₀ (by norm_num) (by decide)
   have hdiags : ValidBootstrapDiags Δ_c2s Δ_s2c 10 10 diags :=
-    ⟨fun hi j k => (norm_embedInt_encode_sub_le (by decide) (by
-        simp only [Δ_c2s, P]
-        positivity) _ j).trans (by norm_num),
-     fun hi j k => (norm_embedInt_encode_sub_le (by decide) (by
-        simp only [Δ_s2c, P]
-        positivity) _ j).trans (by norm_num)⟩
+    ⟨fun hi j k => (norm_embedInt_encode_sub_le (by decide) Δ_c2s _ j).trans (by norm_num),
+     fun hi j k => (norm_embedInt_encode_sub_le (by decide) Δ_s2c _ j).trans (by norm_num)⟩
   refine ⟨P, diags, rfl, rfl, fun _ => rfl, P.q_le_gadget 21, P.q_le_gadget 0, by norm_num [P],
     hdiags, ?_, herr_lt⟩
   change (2 : ℝ) ^ 140 * (((2 ^ 2 : ℕ) : ℝ) * ((2 ^ 68 : ℕ) : ℝ)) + _ <

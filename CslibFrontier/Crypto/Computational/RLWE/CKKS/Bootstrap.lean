@@ -883,10 +883,8 @@ private example :
     · simpa only [hb] using hmk (P.q k) (P.ksLen k) _
     · simpa only [hks] using fun _ => he
   have hdiags : ValidBootstrapDiags Δ_c2s Δ_s2c 10 10 diags :=
-    ⟨fun hi j k => (norm_embedInt_encode_sub_le (by decide)
-      (by have := P.Δ_pos 22; positivity) _ j).trans (by norm_num),
-     fun hi j k => (norm_embedInt_encode_sub_le (by decide)
-      (by have := P.Δ_pos 1; positivity) _ j).trans (by norm_num)⟩
+    ⟨fun hi j k => (norm_embedInt_encode_sub_le (by decide) Δ_c2s _ j).trans (by norm_num),
+     fun hi j k => (norm_embedInt_encode_sub_le (by decide) Δ_s2c _ j).trans (by norm_num)⟩
   have hz (j : Fin (2 ^ 2 / 2)) : ‖embedInt (pow_ne_zero 2 two_ne_zero) v_in j -
       ((2 ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 :=
     (norm_embedInt_encode_add_sub_le_of_coeff_le (by decide) ((2 : ℝ) ^ 67) (B := 1) z e_err

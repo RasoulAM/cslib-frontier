@@ -43,11 +43,12 @@ multiplicative depth `3` (independent of `r`) using active-subset diagonal linea
 3. **Depth-3 homomorphic matrix multiplication and decryption error** (`MatMulKeys`,
    `ValidMatMulKeys`, `MatMulDiags`, `ValidMatMulDiags`, `encodeMatMulDiags`, `ckksMatMul`,
    `ckksMatMulErr`, `ckksMatMul_phase_and_error_le`, `decrypt_ckksMatMul_error_le`): implements
-   the three-step schedule of [JiangKimLauterSong2018], Algorithm 2 — two rescaled sparse diagonal
-   linear-transform levels (`σ`/`τ` at `ℓ + 3 → ℓ + 2` and `φ_k`/`ψ_k` at `ℓ + 2 → ℓ + 1`) plus
-   one relinearized multiplication-and-rescaling level (`ℓ + 1 → ℓ`), materializing intermediate
-   ciphertexts via `RLWE.materializeCiphertext` — and proves worst-case canonical-embedding and
-   approximate decryption error bounds.
+   the CKKS realization of the three-step permutation/aggregate schedule of
+   [JiangKimLauterSong2018], Algorithm 2 — two rescaled sparse diagonal linear-transform levels
+   (`σ`/`τ` at `ℓ + 3 → ℓ + 2` and `φ_k`/`ψ_k` at `ℓ + 2 → ℓ + 1`) plus one relinearized
+   multiplication-and-rescaling level (`ℓ + 1 → ℓ`), materializing intermediate ciphertexts via
+   `RLWE.materializeCiphertext` — and proves worst-case canonical-embedding and approximate
+   decryption error bounds.
 
 ## Scope
 
@@ -55,6 +56,13 @@ multiplicative depth `3` (independent of `r`) using active-subset diagonal linea
   [JiangKimLauterSong2018] (§3.1, Eq. (2), §3.2, and §§3.3.1--3.3.2, Algorithm 2). Matrices are
   fully packed into all `2 ^ m / 2` CKKS slots (`hr : r * r = 2 ^ m / 2`, so positive dimensions
   require odd `m` and power-of-two `r`, with no zero-padding; `r = m = 0` is handled vacuously).
+  The three stages realize the source's permutation/aggregate schedule in CKKS with two
+  second-level differences from Algorithm 2 / §3.3.2: (a) Algorithm 2 starts its shift loop at
+  `k = 1` and reuses the step-1 ciphertexts directly for the `k = 0` product, whereas Lean applies
+  rescaled identity transforms to both `k = 0` branches; and (b) §3.3.2 implements each nonzero
+  `W_k` shift by rotation alone, whereas Lean multiplies by an encoded all-ones diagonal and
+  rescales, putting all branches at a common scale (affecting plaintext multiplication and error
+  accounting).
 * All error bounds are deterministic worst-case bounds over `LeveledParams m` using base-`2^b`
   gadget key-switching (`automorphKeySwitch` and `mulRelin`); offset `0` is still key-switched
   inside `sparseDiagLinear` (matching `CKKS.diagLinear`, unlike `RLWE.rotStep`). Probabilistic
@@ -143,26 +151,30 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE
   simp [matToVec, Matrix.vec]
 
 /-- Row-selection matrix induced by an arbitrary map `π : Fin n → Fin n` (not necessarily
-bijective): entry `(idx, idx')` is `1` when `idx' = π idx` and `0` otherwise. -/
+bijective), defined as `(1 : Matrix (Fin n) (Fin n) R).submatrix π id`: entry `(idx, idx')` is
+`1` when `idx' = π idx` and `0` otherwise. -/
 @[expose] def rowSelectMatrix {R : Type*} [Zero R] [One R] {n : ℕ} (π : Fin n → Fin n) :
     Matrix (Fin n) (Fin n) R :=
-  Matrix.of fun idx idx' => if idx' = π idx then 1 else 0
+  Matrix.submatrix (1 : Matrix (Fin n) (Fin n) R) π id
 
 /-- Multiplying a vector by `rowSelectMatrix π` composes with `π`. -/
 @[simp] theorem rowSelectMatrix_mulVec {R : Type*} [NonAssocSemiring R] {n : ℕ}
     (π : Fin n → Fin n) (v : Fin n → R) (idx : Fin n) :
     (rowSelectMatrix (R := R) π).mulVec v idx = v (π idx) := by
-  simp [Matrix.mulVec, dotProduct, rowSelectMatrix]
+  have h := congrFun (Matrix.submatrix_mulVec_equiv (1 : Matrix (Fin n) (Fin n) R) v π
+    (Equiv.refl (Fin n))) idx
+  simpa only [rowSelectMatrix, Equiv.coe_refl, Equiv.refl_symm, id_eq, Matrix.one_mulVec,
+    Function.comp_def] using h
 
 /-- Every row of `rowSelectMatrix π` over `ℂ` has `ℓ₁`-norm `1`. -/
 theorem rowSelectMatrix_row_l1_norm {n : ℕ} (π : Fin n → Fin n) (idx : Fin n) :
     ∑ idx' : Fin n, ‖(rowSelectMatrix (R := ℂ) π) idx idx'‖ = 1 := by
-  simp [rowSelectMatrix, apply_ite norm]
+  simp [rowSelectMatrix, Matrix.one_apply, apply_ite norm]
 
 private theorem rowSelectMatrix_diag_eq_zero_of_ne {R : Type*} [Zero R] [One R] {n : ℕ}
     (π : Fin n → Fin n) {idx δ : Fin n} (h : idx + δ ≠ π idx) :
     rowSelectMatrix (R := R) π idx (idx + δ) = 0 := by
-  simp [rowSelectMatrix, h]
+  simp [rowSelectMatrix, h.symm]
 
 /-- Initial row-skew map `σ` on `Fin (r * r)`: sends `(i, j)` to `(i, i + j)` mod `r`. -/
 @[expose] def sigmaPerm (r : ℕ) (idx : Fin (r * r)) : Fin (r * r) :=
@@ -681,10 +693,10 @@ noncomputable def encodeMatMulDiags {m r : ℕ} (hm : 1 ≤ m) (P : LeveledParam
 theorem validMatMulDiags_encodeMatMulDiags {m r : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
     (ℓ : ℕ) (hr : r * r = 2 ^ m / 2) :
     ValidMatMulDiags P ℓ hr (((2 ^ m : ℕ) : ℝ) / 2) (encodeMatMulDiags hm P ℓ hr) where
-  sigma_approx _ _ j := norm_embedInt_encode_sub_le hm (P.Δ_pos (ℓ + 3)) _ j
-  tau_approx _ _ j := norm_embedInt_encode_sub_le hm (P.Δ_pos (ℓ + 3)) _ j
-  phi_approx _ _ _ j := norm_embedInt_encode_sub_le hm (P.Δ_pos (ℓ + 2)) _ j
-  psi_approx _ _ _ j := norm_embedInt_encode_sub_le hm (P.Δ_pos (ℓ + 2)) _ j
+  sigma_approx _ _ j := norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 3)) _ j
+  tau_approx _ _ j := norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 3)) _ j
+  phi_approx _ _ _ j := norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 2)) _ j
+  psi_approx _ _ _ j := norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 2)) _ j
 
 /-- Depth-3 homomorphic CKKS matrix multiplication from level `ℓ + 3` down to level `ℓ`,
 materializing intermediate ciphertexts via `RLWE.materializeCiphertext`:
@@ -1155,7 +1167,7 @@ private example
         matPhi_diag_eq_zero ⟨1, by decide⟩ ((finCongr hr).symm j) ((finCongr hr).symm δ) hnot)
     (fun k hk j => by
       simpa only [diagPt, hk, ↓reduceIte, goodDiags, encodeMatMulDiags] using
-        (norm_embedInt_encode_sub_le (m := 3) (by decide) (P.Δ_pos 2) _ j).trans (by norm_num))
+        (norm_embedInt_encode_sub_le (m := 3) (by decide) (P.Δ 2) _ j).trans (by norm_num))
     ct _ z (fun _ => phase_encrypt _ _ _ _)
     (fun _ j => by fin_cases j <;> simp [z])
     (fun _ j => (norm_embedInt_encode_add_sub_le_of_coeff_le (m := 3) (by decide) (P.Δ 2) z e
