@@ -36,9 +36,10 @@ then the rank `R` of the flattening of `z` satisfies
 
 The source takes `r` to be the rank of the flattening of `Y` and states that it is the product of
 the crossing sizes. Here `r` is that product. The second theorem, with `z = Y` and `g = 0`,
-shows that the flattening of `Y` has rank at least `r`; the reverse inequality is not proved
-here. The source fixes a cut with two nonempty sides, while `c` here is arbitrary: with an
-empty side no index crosses and `r = 1`.
+shows that the flattening of `Y` has rank at least `r`. Equality, and the theorem with `r` the
+rank, are `Cslib.PartyTensor.rank_toMatrix_push_sharedIndices` and
+`Cslib.PartyTensor.rank_bound_sharedIndices_flattening`. The source fixes a cut with two nonempty
+sides, while `c` here is arbitrary: with an empty side no index crosses and `r = 1`.
 
 ## Main definitions
 
@@ -325,19 +326,25 @@ private theorem map_cast_eq_toMatrix (z : (∀ p, (sharedIndices ℝ π d).Index
   ext x y
   exact (toMatrix_push_apply c ((sharedIndices ℝ π d).withEntry fun x => (z x : ℝ)) x y).symm
 
+/-- The block with every internal value `0`, when the internal indices have positive sizes. -/
+private def blockZero (hd : ∀ l, (∃ j, c (π l j) = 0) ≠ (∃ j, c (π l j) = 1) → 0 < d l) :
+    Block c π d :=
+  (fun ⟨l, h0, h1⟩ => ⟨0, hd l (by simp [h0, h1])⟩, fun ⟨l, h1, h0⟩ => ⟨0, hd l (by simp [h0, h1])⟩)
+
 end Shared
 
 /-! ### Rank under a norm error and a divisible error -/
 
 /-- **Rank under a norm error and a divisible error**
 [OpenAI2026ArithmeticTensorGeometry, Theorem 2.1]. Let `Y = ⊗_l D_{J l}(d l)` be a product of
-shared indices with positive sizes, and let `r` be the product of the sizes of the indices that
-cross the cut `c`, with legs on both sides. If `Y = 2 ^ (-b) z + 2 ^ q g + e` entrywise with
-integer arrays `z` and `g` and `‖e‖ ≤ ε ‖Y‖` with `0 ≤ ε < 1`, then every `R` at least the rank of
-the flattening of `z` across `c` satisfies
+shared indices whose internal indices have positive sizes, and let `r` be the product of the sizes
+of the indices that cross the cut `c`, with legs on both sides. If `Y = 2 ^ (-b) z + 2 ^ q g + e`
+entrywise with integer arrays `z` and `g` and `‖e‖ ≤ ε ‖Y‖` with `0 ≤ ε < 1`, then every `R` at
+least the rank of the flattening of `z` across `c` satisfies
 `(1 - ε ^ 2) r (q - log₂ (1 + ε / √(1 - ε ^ 2))) ≤ (q + b) R`. -/
-theorem rank_bound_sharedIndices {π : ∀ l, J l → I} {d : L → ℕ} (hd : ∀ l, 0 < d l)
-    (c : I → Fin 2) {z g : (∀ p, (sharedIndices ℝ π d).Index p) → ℤ}
+theorem rank_bound_sharedIndices {π : ∀ l, J l → I} {d : L → ℕ} (c : I → Fin 2)
+    (hd : ∀ l, (∃ j, c (π l j) = 0) ≠ (∃ j, c (π l j) = 1) → 0 < d l)
+    {z g : (∀ p, (sharedIndices ℝ π d).Index p) → ℤ}
     {e : (∀ p, (sharedIndices ℝ π d).Index p) → ℝ} {b q R : ℕ} {ε : ℝ}
     (hY : ∀ x, (sharedIndices ℝ π d).entry x = ((2 : ℝ) ^ b)⁻¹ * z x + (2 : ℝ) ^ q * g x + e x)
     (hε0 : 0 ≤ ε) (hε1 : ε < 1)
@@ -345,7 +352,7 @@ theorem rank_bound_sharedIndices {π : ∀ l, J l → I} {d : L → ℕ} (hd : �
     (hR : (push c ((sharedIndices ℝ π d).withEntry fun x => (z x : ℝ))).toMatrix.rank ≤ R) :
     (1 - ε ^ 2) * (∏ l with (∃ j, c (π l j) = 0) ∧ ∃ j, c (π l j) = 1, d l : ℕ) *
       (q - Real.logb 2 (1 + ε / √(1 - ε ^ 2))) ≤ (q + b) * R := by
-  have : Nonempty (Block c π d) := ⟨(fun l => ⟨0, hd l⟩, fun l => ⟨0, hd l⟩)⟩
+  have : Nonempty (Block c π d) := ⟨blockZero hd⟩
   rw [← card_crossing]
   refine Cslib.ForMathlib.Matrix.rank_bound_of_identity_blocks
     (Y := (push c (sharedIndices ℝ π d)).toMatrix) (ρ := blockRow) (κ := blockCol)
@@ -365,15 +372,16 @@ theorem rank_bound_sharedIndices {π : ∀ l, J l → I} {d : L → ℕ} (hd : �
   · rwa [map_cast_eq_toMatrix]
 
 /-- **Undiminished cut rank** [OpenAI2026ArithmeticTensorGeometry, §2]. If a product of shared
-indices with positive sizes is `Y = z + 2 ^ q g` entrywise with integer arrays `z` and `g` and
-`q ≥ 1`, then the flattening of `z` across the cut `c` has rank at least the product `r` of the
-sizes of the crossing indices, however large `g` is. -/
-theorem le_rank_sharedIndices {π : ∀ l, J l → I} {d : L → ℕ} (hd : ∀ l, 0 < d l)
-    (c : I → Fin 2) {z g : (∀ p, (sharedIndices ℝ π d).Index p) → ℤ} {q : ℕ} (hq : 1 ≤ q)
+indices whose internal indices have positive sizes is `Y = z + 2 ^ q g` entrywise with integer
+arrays `z` and `g` and `q ≥ 1`, then the flattening of `z` across the cut `c` has rank at least the
+product `r` of the sizes of the crossing indices, however large `g` is. -/
+theorem le_rank_sharedIndices {π : ∀ l, J l → I} {d : L → ℕ} (c : I → Fin 2)
+    (hd : ∀ l, (∃ j, c (π l j) = 0) ≠ (∃ j, c (π l j) = 1) → 0 < d l)
+    {z g : (∀ p, (sharedIndices ℝ π d).Index p) → ℤ} {q : ℕ} (hq : 1 ≤ q)
     (hY : ∀ x, (sharedIndices ℝ π d).entry x = z x + (2 : ℝ) ^ q * g x) :
     ∏ l with (∃ j, c (π l j) = 0) ∧ ∃ j, c (π l j) = 1, d l ≤
       (push c ((sharedIndices ℝ π d).withEntry fun x => (z x : ℝ))).toMatrix.rank := by
-  let β : Block c π d := (fun l => ⟨0, hd l⟩, fun l => ⟨0, hd l⟩)
+  let β : Block c π d := blockZero hd
   rw [← map_cast_eq_toMatrix, ← card_crossing]
   refine Cslib.ForMathlib.Matrix.le_rank_of_submatrix_eq_one (blockRow β) (blockCol β)
     (toMatrix_block β)
@@ -397,7 +405,7 @@ private example (n : ℕ) (hn : 0 < n)
     (hR : (push id ((sharedIndices ℝ (fun _ : Unit => ![(0 : Fin 2), 1]) fun _ => n).withEntry
       fun x => (z x : ℝ))).toMatrix.rank ≤ R) :
     (1 - (1 / 2) ^ 2) * n * (q - Real.logb 2 (1 + 1 / 2 / √(1 - (1 / 2) ^ 2))) ≤ (q + b) * R := by
-  have h := rank_bound_sharedIndices (fun _ => hn) id hY (by norm_num) (by norm_num) he hR
+  have h := rank_bound_sharedIndices id (fun _ _ => hn) hY (by norm_num) (by norm_num) he hR
   rwa [filter_true_of_mem fun _ _ => by decide, prod_const, card_univ, Fintype.card_unit,
     pow_one] at h
 
@@ -411,7 +419,7 @@ private example (n₁ n₂ m : ℕ) (h₁ : 0 < n₁) (h₂ : 0 < n₂) (hm : 0 
       ![![0, 1], ![1, 0], ![1, 1]] ![n₁, n₂, m]).withEntry fun x =>
         (((if ∀ l (j j' : Fin 2), entryLeg x l j = entryLeg x l j' then 1 else 0) - 2 * g x : ℤ) :
           ℝ))).toMatrix.rank := by
-  have h := le_rank_sharedIndices (fun l => by fin_cases l <;> assumption) id (q := 1) le_rfl
+  have h := le_rank_sharedIndices id (fun l _ => by fin_cases l <;> assumption) (q := 1) le_rfl
     (g := g) (z := fun x => (if ∀ l (j j' : Fin 2), entryLeg x l j = entryLeg x l j' then 1 else 0)
       - 2 * g x) fun x => by
       rw [sharedIndices_entry]
