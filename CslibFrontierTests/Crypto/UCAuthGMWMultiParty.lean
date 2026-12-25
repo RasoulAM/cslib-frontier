@@ -11,6 +11,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWCollusion
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWHonest
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWRealStepEval
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState.NetPPT
 
@@ -45,6 +46,11 @@ Exercises the public surface of `AuthGMWMultiParty/` from an external `module` c
 * Strict-PPT certificates at `n = 1, 2, 3` (total party word ports need `n ≥ 1`):
   `fAuthGMWWord_isPPT`, `authGMWSubFamilyWord_isPPT`, `authGMWHybridWord_isPPT`,
   `authGMWWordProtocol_isPPT`, and its `corruptRouter` lift onto `authGMWRealNetPort`.
+* Intermediate synchronous-barrier call-bounded statistical UC realization steps
+  (`advantage_authGMW_dummy_le`, `realizesWithin_authGMW_of_syncBarrier`,
+  `realizes_authGMW_of_syncBarrier`) across `n = 0, 1, 3, 4` and boundary/nontrivial corruption
+  sets (`∅`, `{0}`, `{0, 2}`, `{1, 2}`), plus instantiated `PolyBounded` adversary/environment
+  witnesses.
 -/
 
 set_option linter.privateModule false
@@ -52,7 +58,7 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.Crypto.UCAuthGMWMultiParty
 
 open Cslib Cslib.Crypto.Protocols.UC Cslib.Probability
-open scoped ENNReal
+open scoped NNReal ENNReal
 
 /-- End-to-end honest `UC.exec` witness (`C = ∅`) across all four input pairs at `cap := 3` and
 `κ = 0, 1`, verifying that party `0` opens `a && b` with probability `1`. -/
@@ -503,5 +509,99 @@ private example {AdvQ AdvR : Type}
     eval_exec_authGMWWordProtocol_eq 3 _ AR₃ ∅ Z₃ κ z,
     eval_exec_authGMWWordProtocol_eq 3 _ AR₃ {0, 2} Z₃ κ z,
     eval_exec_authGMWWordProtocol_eq 3 _ AR₃ Finset.univ Z₃ κ z⟩
+
+/-- External-`module` intermediate synchronous-barrier call-bounded statistical UC realization
+witnesses for `authGMWProtocol` across `n = 0, 1, 3, 4` and static corruption sets `∅`, `{0}`,
+`{0, 2}`, and `{1, 2}`: concrete dummy-adversary bounds (`advantage_authGMW_dummy_le`, vanishing
+at `C = ∅` and `n ≤ 1`, strictly below `1 / 4` at `n = 3, C = {0, 2}, κ = 10` for
+`cap κ = κ + 4`), concrete `RealizesWithin` with black-box overhead
+`compSimPoly (Polynomial.C (authGMWSimBudget n))`, and asymptotic `Realizes`. -/
+private example (z : List Bool)
+    (Z₀ : Environment 0 (AuthGMWInput 0) AuthGMWOutput (AuthGMWRealQ 0) (AuthGMWRealR 0))
+    (Z₁ : Environment 1 (AuthGMWInput 1) AuthGMWOutput (AuthGMWRealQ 1) (AuthGMWRealR 1))
+    (Z₃ : Environment 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWRealQ 3) (AuthGMWRealR 3))
+    (Z₄ : Environment 4 (AuthGMWInput 4) AuthGMWOutput (AuthGMWRealQ 4) (AuthGMWRealR 4)) :
+    let cap3 : ℕ → ℕ := fun κ => κ + 4
+    let cap4 : ℕ → ℕ := fun _ => 3
+    advantage (authGMWProtocol 3 cap3) (fAuthGMW 3 cap3).toProtocol
+        (dummyAdversary 3 _ _) (authGMWSim 3 cap3) ({0, 2} : Finset (Fin 3)) Z₃ 10 z <
+      (4 : ℝ≥0)⁻¹ ∧
+    advantage (authGMWProtocol 3 cap3) (fAuthGMW 3 cap3).toProtocol
+        (dummyAdversary 3 _ _) (authGMWSim 3 cap3) ∅ Z₃ 10 z = 0 ∧
+    advantage (authGMWProtocol 1 cap4) (fAuthGMW 1 cap4).toProtocol
+        (dummyAdversary 1 _ _) (authGMWSim 1 cap4) ∅ Z₁ 5 z = 0 ∧
+    advantage (authGMWProtocol 1 cap4) (fAuthGMW 1 cap4).toProtocol
+        (dummyAdversary 1 _ _) (authGMWSim 1 cap4) ({0} : Finset (Fin 1)) Z₁ 5 z = 0 ∧
+    advantage (authGMWProtocol 0 (fun _ => 0)) (fAuthGMW 0 (fun _ => 0)).toProtocol
+        (dummyAdversary 0 _ _) (authGMWSim 0 (fun _ => 0)) ∅ Z₀ 0 z = 0 ∧
+    advantage (authGMWProtocol 4 cap4) (fAuthGMW 4 cap4).toProtocol
+        (dummyAdversary 4 _ _) (authGMWSim 4 cap4) ({1, 2} : Finset (Fin 4)) Z₄ 10 z ≤
+      180 * (2 : ℝ≥0)⁻¹ ^ 11 ∧
+    RealizesWithin (authGMWProtocol 3 cap3) (fAuthGMW 3 cap3)
+      (compSimPoly (Polynomial.C (authGMWSimBudget 3)))
+      (fun _ _ κ =>
+        (cap3 κ : ℝ≥0) * ((3 * (3 - 1) * (κ + 5) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+    RealizesWithin (authGMWProtocol 4 cap4) (fAuthGMW 4 cap4)
+      (compSimPoly (Polynomial.C (authGMWSimBudget 4)))
+      (fun _ _ κ =>
+        (cap4 κ : ℝ≥0) * ((4 * (4 - 1) * (κ + 5) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+    Realizes (authGMWProtocol 0 (fun _ => 0)) (fAuthGMW 0 (fun _ => 0)) ∧
+    Realizes (authGMWProtocol 1 (fun _ => 2)) (fAuthGMW 1 (fun _ => 2)) ∧
+    Realizes (authGMWProtocol 3 cap3) (fAuthGMW 3 cap3) ∧
+    Realizes (authGMWProtocol 4 cap4) (fAuthGMW 4 cap4) := by
+  intro cap3 cap4
+  have hcap3 : PolynomiallyBounded cap3 := by fun_prop
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_,
+    realizesWithin_authGMW_of_syncBarrier 3 cap3,
+    realizesWithin_authGMW_of_syncBarrier 4 cap4,
+    realizes_authGMW_of_syncBarrier 0 (PolynomiallyBounded.const 0),
+    realizes_authGMW_of_syncBarrier 1 (PolynomiallyBounded.const 2),
+    realizes_authGMW_of_syncBarrier 3 hcap3,
+    realizes_authGMW_of_syncBarrier 4 (PolynomiallyBounded.const 3)⟩
+  · refine lt_of_le_of_lt (advantage_authGMW_dummy_le 3 cap3 {0, 2} Z₃ 10 z) ?_
+    norm_num [cap3]
+  · refine le_antisymm ?_ zero_le
+    simpa using advantage_authGMW_dummy_le 3 cap3 ∅ Z₃ 10 z
+  · refine le_antisymm ?_ zero_le
+    simpa using advantage_authGMW_dummy_le 1 cap4 ∅ Z₁ 5 z
+  · refine le_antisymm ?_ zero_le
+    simpa using advantage_authGMW_dummy_le 1 cap4 {0} Z₁ 5 z
+  · refine le_antisymm ?_ zero_le
+    simpa using advantage_authGMW_dummy_le 0 (fun _ => 0) ∅ Z₀ 0 z
+  · refine (advantage_authGMW_dummy_le 4 cap4 {1, 2} Z₄ 10 z).trans ?_
+    exact le_of_eq (by norm_num [cap4])
+
+/-- External-`module` instantiation of `realizes_authGMW_of_syncBarrier` and
+`realizesWithin_authGMW_of_syncBarrier` for arbitrary budgeted adversary `A` and environment `Z` at
+`n = 3`, `C = {0, 2}`: simulator existence with polynomial call budget and negligible statistical
+advantage, plus concrete `SimPolyBound (compSimPoly (Polynomial.C 5))` overhead. -/
+private example {AdvQ AdvR : Type}
+    (A : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWCompNetQ 3) (AuthGMWCompNetR 3)
+      AdvQ AdvR)
+    {pA pZ : Polynomial ℕ} (hA : A.PolyBounded pA)
+    (Z : Environment 3 (AuthGMWInput 3) AuthGMWOutput AdvQ AdvR) (hZ : Z.PolyBounded pZ) :
+    let cap : ℕ → ℕ := fun κ => κ + 4
+    (∃ (S : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBackQ 3) (AuthGMWBackR 3)
+        AdvQ AdvR) (pS : Polynomial ℕ),
+      S.PolyBounded pS ∧
+        ∃ ν : ℕ → ℝ≥0, Crypto.Negligible ν ∧ ∀ κ z,
+          advantage (authGMWProtocol 3 cap) (fAuthGMW 3 cap).toProtocol
+            A S ({0, 2} : Finset (Fin 3)) Z κ z ≤ ν κ) ∧
+    (∃ (S : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBackQ 3) (AuthGMWBackR 3)
+        AdvQ AdvR) (pS : Polynomial ℕ),
+      S.PolyBounded pS ∧ SimPolyBound (compSimPoly (Polynomial.C (authGMWSimBudget 3))) pA pS ∧
+        ∀ κ z,
+          advantage (authGMWProtocol 3 cap) (fAuthGMW 3 cap).toProtocol
+            A S ({0, 2} : Finset (Fin 3)) Z κ z ≤
+            (cap κ : ℝ≥0) * ((3 * (3 - 1) * (κ + 5) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) := by
+  intro cap
+  have hcap : PolynomiallyBounded cap := by fun_prop
+  obtain ⟨S₁, pS₁, hS₁, hbound⟩ :=
+    realizes_authGMW_of_syncBarrier 3 hcap AdvQ AdvR A pA hA
+  obtain ⟨ν, hneg, hle⟩ := hbound pZ
+  obtain ⟨S₂, pS₂, hS₂, hpoly₂, hle₂⟩ :=
+    realizesWithin_authGMW_of_syncBarrier 3 cap AdvQ AdvR A pA hA
+  exact ⟨⟨S₁, pS₁, hS₁, ν, hneg, fun κ z => hle ({0, 2} : Finset (Fin 3)) Z hZ κ z⟩,
+    ⟨S₂, pS₂, hS₂, hpoly₂, fun κ z => hle₂ ({0, 2} : Finset (Fin 3)) Z pZ hZ κ z⟩⟩
 
 end CslibFrontierTests.Crypto.UCAuthGMWMultiParty
