@@ -76,6 +76,7 @@ input noise, or the key errors leave their bounds.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.BFV.gate_phase_and_noise_le`: single-gate phase invariant and noise bound.
 * `Cslib.Crypto.RLWE.BFV.program_trace_phase_and_noise_le`: phase invariant and noise bound on
   every wire of a program.
 * `Cslib.Crypto.RLWE.BFV.decrypt_circuit_eval`: decryption correctness of circuit outputs.
@@ -212,7 +213,7 @@ private theorem exists_phaseRel_abs_le {q N : ℕ} [NeZero q] (hN : q ≤ 2 * N)
 noise at most their bounds, its output encrypts the gate's plaintext value with noise at most the
 gate's bound. A multiplication whose bound is below `q / 2` has operand bounds below `q / 2`, as
 `mul_phase_and_noise_le` requires; otherwise its bound holds for every ciphertext. -/
-private theorem gate_phase_and_noise_le {q : ℕ} [NeZero t] [NeZero q] (P : LeveledParams q)
+theorem gate_phase_and_noise_le {q : ℕ} [NeZero t] [NeZero q] (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) {s : Negacyclic ℤ d}
     {rlk : KeySwitchKey d q P.ksLen} {e_rlk : Fin P.ksLen → Negacyclic ℤ d}
     {autk : Fin m → KeySwitchKey d q P.ksLen} {e_aut : Fin m → Fin P.ksLen → Negacyclic ℤ d}
