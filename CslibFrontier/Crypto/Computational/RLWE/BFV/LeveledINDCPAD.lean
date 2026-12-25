@@ -179,7 +179,7 @@ structure LeveledLawBounds {d q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
 
 /-- Match a list `xs` against the exact arity `n`, returning `some (Fin n → α)` iff
 `xs.length = n`. -/
-def listToFin? {α : Type} : (n : ℕ) → List α → Option (Fin n → α)
+@[expose] def listToFin? {α : Type} : (n : ℕ) → List α → Option (Fin n → α)
   | 0, [] => some Fin.elim0
   | n + 1, x :: xs => (listToFin? n xs).map fun f => Fin.cons x f
   | _, _ => none
@@ -208,7 +208,7 @@ private theorem listToFin?_eq_some_iff {α : Type} {n : ℕ} {xs : List α} {f :
           funext fun i => Fin.cases (by simpa using (hf 0).symm) (fun _ => rfl) i⟩
 
 /-- Traverse an `Option`-valued vector `Fin n → Option α` into `Option (Fin n → α)`. -/
-def seqFinOption {α : Type} : {n : ℕ} → (Fin n → Option α) → Option (Fin n → α)
+@[expose] def seqFinOption {α : Type} : {n : ℕ} → (Fin n → Option α) → Option (Fin n → α)
   | 0, _ => some Fin.elim0
   | _ + 1, f => (f 0).bind fun x => (seqFinOption fun i => f i.succ).map (Fin.cons x)
 
