@@ -68,6 +68,7 @@ input noise, or the key errors leave their bounds.
 * `Cslib.Crypto.RLWE.BFV.LeveledParams`: gadget parameters and key bounds at modulus `q`.
 * `Cslib.Crypto.RLWE.BFV.CircuitOp`, `Cslib.Crypto.RLWE.BFV.circuitSignature`: arithmetic and
   automorphism gates.
+* `Cslib.Crypto.RLWE.BFV.mulNoise`: worst-case `ℓ_∞` noise bound in `ℕ` for `BFV.mul`.
 * `Cslib.Crypto.RLWE.BFV.plainInterpretation`, `Cslib.Crypto.RLWE.BFV.ctInterpretation`,
   `Cslib.Crypto.RLWE.BFV.noiseInterpretation`: plaintext semantics, homomorphic evaluation, and
   noise bound.
@@ -76,6 +77,8 @@ input noise, or the key errors leave their bounds.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.BFV.mul_phaseRel_le`: single-gate `BFV.mul` phase invariant and noise bound
+  `mulNoise`.
 * `Cslib.Crypto.RLWE.BFV.program_trace_phase_and_noise_le`: phase invariant and noise bound on
   every wire of a program.
 * `Cslib.Crypto.RLWE.BFV.decrypt_circuit_eval`: decryption correctness of circuit outputs.
@@ -154,14 +157,18 @@ constants as `trivialCt`, and automorphism `j` key-switched with `autk j`. -/
   | .automorph j, x =>
       automorphKeySwitch P.b P.ksLen (auts j).val (auts j).property.1 (autk j) (x 0)
 
+/-- Worst-case `ℓ_∞` noise bound in `ℕ` for one BFV multiplication (`BFV.mul`):
+`⌊tensorNoiseBound ...⌋₊` plus relinearization noise `ℓ * d * (2 ^ b - 1) * B_ksk`. -/
+@[expose] def mulNoise (d t q b ℓ B_ksk B_s B₁ B₂ : ℕ) : ℕ :=
+  ⌊tensorNoiseBound d t q B_s B₁ B₂⌋₊ + ℓ * d * (2 ^ b - 1) * B_ksk
+
 /-- Worst-case `ℓ_∞` noise bound in `ℕ`: `B₁ + B₂ + q % t` for addition,
-`⌊tensorNoiseBound⌋₊` plus relinearization noise for multiplication, `0` for constants, and
-key-switching noise plus `q % t` for automorphisms. -/
+`mulNoise` for multiplication, `0` for constants, and key-switching noise plus `q % t` for
+automorphisms. -/
 @[expose] def noiseInterpretation {q : ℕ} (P : LeveledParams q) :
     Interpretation (circuitSignature d t m) ℕ
   | .arith .add, B => B 0 + B 1 + q % t
-  | .arith .mul, B =>
-      ⌊tensorNoiseBound d t q P.secretBd (B 0) (B 1)⌋₊ + P.ksLen * d * (2 ^ P.b - 1) * P.kskBd
+  | .arith .mul, B => mulNoise d t q P.b P.ksLen P.kskBd P.secretBd (B 0) (B 1)
   | .arith (.const _), _ => 0
   | .automorph _, B => B 0 + P.ksLen * d * (2 ^ P.b - 1) * P.kskBd + q % t
 
@@ -208,6 +215,46 @@ private theorem exists_phaseRel_abs_le {q N : ℕ} [NeZero q] (hN : q ≤ 2 * N)
   ⟨centerLiftPoly (ct.phase s - castPoly ((delta q t : ℤ) • M)), by simp [PhaseRel, map_add],
     fun i => (abs_centerLiftPoly_le _ i).trans (by exact_mod_cast (by omega : q / 2 ≤ N))⟩
 
+/-- Single-gate BFV multiplication preserves `PhaseRel` with worst-case noise bound `mulNoise`.
+If `q ≤ 2 * mulNoise ...`, the bound holds for every ciphertext via a centered-lift noise
+representative; otherwise both operand bounds lie below `q / 2`, discharging
+`mul_phase_and_noise_le`. -/
+theorem mul_phaseRel_le {q : ℕ} [NeZero q]
+    (b ℓ B_ksk B_s B₁ B₂ : ℕ) (hq_decomp : q ≤ 2 ^ (ℓ * b))
+    (s : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s.coeffs i| ≤ B_s)
+    (rlk : KeySwitchKey d q ℓ) (e_rlk : Fin ℓ → Negacyclic ℤ d)
+    (hrlk : IsKSK b (castPoly s) ((castPoly s) ^ 2) rlk e_rlk)
+    (he : ∀ j i, |(e_rlk j).coeffs i| ≤ B_ksk)
+    {ct₁ ct₂ : Ciphertext d q} {m₁ m₂ : Negacyclic (ZMod t) d}
+    (h₁ : ∃ v₁, PhaseRel t (castPoly s) ct₁ (plainLift m₁) v₁ ∧ ∀ i, |v₁.coeffs i| ≤ B₁)
+    (h₂ : ∃ v₂, PhaseRel t (castPoly s) ct₂ (plainLift m₂) v₂ ∧ ∀ i, |v₂.coeffs i| ≤ B₂) :
+    ∃ v, PhaseRel t (castPoly s) (BFV.mul t b ℓ rlk ct₁ ct₂) (plainLift (m₁ * m₂)) v ∧
+      ∀ i, |v.coeffs i| ≤ mulNoise d t q b ℓ B_ksk B_s B₁ B₂ := by
+  rcases Nat.eq_zero_or_pos t with rfl | ht
+  · have hrs0 : ∀ p : Negacyclic ℤ d, roundScalePoly 0 q p = 0 := fun p =>
+      Negacyclic.ext (funext fun _ => by simp [coeffs_roundScalePoly])
+    have hpd0 : polyDecomp b ℓ (0 : Negacyclic (ZMod q) d) = 0 :=
+      funext fun _ => Negacyclic.ext (funext fun _ => by simp [coeffs_polyDecomp])
+    have hmul0 : BFV.mul 0 b ℓ rlk ct₁ ct₂ = 0 := by
+      refine Ciphertext.ext ?_ ?_ <;>
+        simp [BFV.mul, tensorMul, tensorMulInt, QuadCiphertext.map, relin,
+          keySwitch, keySwitchWith, hrs0, hpd0]
+    exact ⟨0, by simp [PhaseRel, hmul0, delta], fun _ => by simp⟩
+  have : NeZero t := ⟨ht.ne'⟩
+  rcases Nat.eq_zero_or_pos d with rfl | hd
+  · exact ⟨0, Negacyclic.ext (funext fun i => i.elim0), fun i => i.elim0⟩
+  rcases le_or_gt q (2 * mulNoise d t q b ℓ B_ksk B_s B₁ B₂) with hq | hq
+  · exact exists_phaseRel_abs_le hq _ _ _
+  · obtain ⟨v₁, hph₁, hv₁⟩ := h₁
+    obtain ⟨v₂, hph₂, hv₂⟩ := h₂
+    have hfl : B₁ + B₂ ≤ ⌊tensorNoiseBound d t q B_s B₁ B₂⌋₊ := Nat.le_floor (by
+      rw [Nat.cast_add]
+      exact add_le_tensorNoiseBound hd (NeZero.pos t) B_s B₁ B₂)
+    dsimp only [mulNoise] at hq
+    obtain ⟨_, _, v, _, hph, hv⟩ := mul_phase_and_noise_le b ℓ B_ksk B_s B₁ B₂ hq_decomp
+      s hs rlk e_rlk hrlk he ct₁ ct₂ m₁ m₂ v₁ v₂ hph₁ hph₂ hv₁ hv₂ (by omega) (by omega)
+    exact ⟨v, hph, fun i => abs_le_floor_add (hv i)⟩
+
 /-- One gate preserves the phase invariant: if its operands encrypt their plaintext values with
 noise at most their bounds, its output encrypts the gate's plaintext value with noise at most the
 gate's bound. A multiplication whose bound is below `q / 2` has operand bounds below `q / 2`, as
@@ -232,18 +279,8 @@ private theorem gate_phase_and_noise_le {q : ℕ} [NeZero t] [NeZero q] (P : Lev
   · obtain ⟨v₁, hph₁, hv₁⟩ := h 0
     obtain ⟨v₂, hph₂, hv₂⟩ := h 1
     exact ⟨_, phase_add_noise_le _ _ _ _ _ v₁ v₂ hph₁ hph₂ hv₁ hv₂⟩
-  · rcases le_or_gt q (2 * noiseInterpretation P (.arith .mul) B) with hq | hq
-    · exact exists_phaseRel_abs_le hq _ _ _
-    · obtain ⟨v₁, hph₁, hv₁⟩ := h 0
-      obtain ⟨v₂, hph₂, hv₂⟩ := h 1
-      have hfl : B 0 + B 1 ≤ ⌊tensorNoiseBound d t q P.secretBd (B 0) (B 1)⌋₊ := Nat.le_floor (by
-        rw [Nat.cast_add]
-        exact add_le_tensorNoiseBound hd (NeZero.pos t) P.secretBd (B 0) (B 1))
-      replace hq : 2 * (⌊tensorNoiseBound d t q P.secretBd (B 0) (B 1)⌋₊ + _) < q := hq
-      obtain ⟨_, _, v, _, hph, hv⟩ := mul_phase_and_noise_le P.b P.ksLen P.kskBd P.secretBd _ _
-        P.hq_decomp s hkeys.secret_le rlk e_rlk hkeys.rlk_isKSK hkeys.rlk_err_le _ _ _ _ v₁ v₂
-        hph₁ hph₂ hv₁ hv₂ (by omega) (by omega)
-      exact ⟨v, hph, fun i => abs_le_floor_add (hv i)⟩
+  · exact mul_phaseRel_le P.b P.ksLen P.kskBd P.secretBd (B 0) (B 1) P.hq_decomp s
+      hkeys.secret_le rlk e_rlk hkeys.rlk_isKSK hkeys.rlk_err_le (h 0) (h 1)
   · refine ⟨0, ?_, fun i => by simp [noiseInterpretation]⟩
     simp [ctInterpretation, plainInterpretation, arithInterpretation, PhaseRel]
   · obtain ⟨v, hph, hv⟩ := h 0
