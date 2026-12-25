@@ -282,7 +282,7 @@ example :
         (fun skWord => (skEncryptWord biDecodablePrimePairing pk 3 4 mWord).bind
           (skDecrypt biDecodablePrimePairing pk skWord)) = some mWord := by
   have hex := skExtract_eq_encode biDecodablePrimePairing.toPairingGroupFamily ⟨d7, 3, 2⟩ 3
-    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
   have h1 : (3 : ZMod 7) * ((2 : ZMod 7) + 3) = 1 := by decide
   have hc : ((2 : ZMod 7) + 3) ≠ 0 := by decide
   have hinv : ((2 : ZMod 7) + 3)⁻¹ = 3 := by
@@ -297,8 +297,8 @@ example :
     decide
   refine ⟨hexVal, by decide, by decide, by decide, ?_, ?_, ?_, ?_, ?_⟩
   · rw [skEncryptWord_eq_none_iff]
-    intro h
-    apply h.2.2.2.2.2.2
+    rintro ⟨-, -, -, -, -, -, -, hbase⟩
+    apply hbase
     change PrimeFieldGroups.primeFields.add (d7,
         PrimeFieldGroups.primeFields.smul (d7, 4,
           PrimeFieldGroups.primeFields.encode d7 (1 : ZMod 7)),
@@ -309,14 +309,14 @@ example :
       PrimeFieldGroups.primeFields.add_encode]
     exact congrArg (PrimeFieldGroups.primeFields.encode d7) (by decide)
   · rw [skEncryptWord_eq_none_iff]
-    intro h
-    exact absurd h.2.2.2.1 (by decide)
+    rintro ⟨-, -, -, -, hid, -⟩
+    exact absurd hid (by decide)
   · rw [skEncryptWord_eq_none_iff]
-    intro h
-    exact absurd h.2.2.2.2.1 (by decide)
+    rintro ⟨-, -, -, -, -, hr0, -⟩
+    exact absurd hr0 (by decide)
   · rw [skEncryptWord_eq_none_iff]
-    intro h
-    exact h.2.1 rfl
+    rintro ⟨-, hg0, -⟩
+    exact hg0 rfl
   · have hpk : (skKeyGenPair biDecodablePrimePairing.toPairingGroupFamily d7 3 2).1 =
         { desc := d7,
           g₁Word := biDecodablePrimePairing.G₀.encode d7
@@ -327,7 +327,7 @@ example :
       rw [biDecodablePrimePairing.G₀.smul_encode, biDecodablePrimePairing.G₁.smul_encode]
       simp only [Nat.cast_ofNat]
     have hdec := skDecrypt_skEncryptWord biDecodablePrimePairing d7 (β := (3 : ZMod 7))
-      (by decide) (2 : ZMod 7) (idTag := 3) (rNat := 4)
+      (by decide) (s := (2 : ZMod 7)) (by decide) (idTag := 3) (rNat := 4)
       (by decide) (by decide) (by decide) (5 : ZMod 7) hc
     simp only [Nat.cast_ofNat] at hdec hex
     dsimp only
@@ -379,22 +379,22 @@ example (d : Cofactor2OddPrime)
     simpa [one_add_one_eq_two] using h2ne
   refine ⟨?_, ?_, ?_, fun h => hsh.1 (congrArg CiphertextWord.uWord h), ?_, ?_, ?_⟩
   · rw [skDecrypt_eq_none_iff]
-    intro h
-    exact Bool.noConfusion (h.2.2.1.symm.trans htor.2)
+    rintro ⟨-, -, -, -, -, -, hct1, -⟩
+    exact Bool.noConfusion (hct1.symm.trans htor.2)
   · rw [skDecrypt_eq_none_iff]
-    intro h
-    exact h.2.2.2 rfl
+    rintro ⟨-, -, -, -, -, -, -, hct0⟩
+    exact hct0 rfl
   · rw [skDecrypt_eq_none_iff]
-    intro h
-    exact Bool.noConfusion (h.2.2.1.symm.trans hsh.2)
+    rintro ⟨-, -, -, -, -, -, hct1, -⟩
+    exact Bool.noConfusion (hct1.symm.trans hsh.2)
   · rw [skDecrypt_eq_none_iff]
-    intro h
-    exact Bool.noConfusion (h.1.symm.trans htor0)
+    rintro ⟨-, -, -, -, hsk0, -⟩
+    exact Bool.noConfusion (hsk0.symm.trans htor0)
   · rw [skDecrypt_eq_none_iff]
-    intro h
-    exact h.2.1 rfl
+    rintro ⟨-, -, -, -, -, hskne, -⟩
+    exact hskne rfl
   · have hex := skExtract_eq_encode cofactor2PairingFamily.toPairingGroupFamily ⟨d, 1, 1⟩ 1
-      Nat.zero_lt_one h1lt h1lt h1lt h2ne
+      Nat.zero_lt_one h1lt Nat.zero_lt_one h1lt h1lt h2ne
     have hpk : (skKeyGenPair cofactor2PairingFamily.toPairingGroupFamily d 1 1).1 =
         { desc := d,
           g₁Word := cofactor2PairingFamily.G₀.encode d
@@ -404,7 +404,7 @@ example (d : Cofactor2OddPrime)
       unfold skKeyGenPair
       rw [cofactor2PairingFamily.G₀.smul_encode, cofactor2PairingFamily.G₁.smul_encode]
       simp only [Nat.cast_one]
-    have hdec := skDecrypt_skEncryptWord cofactor2PairingFamily d h1ne (1 : ZMod d.val)
+    have hdec := skDecrypt_skEncryptWord cofactor2PairingFamily d h1ne (s := (1 : ZMod d.val)) h1ne
       (idTag := 1) (rNat := 1) h1lt Nat.zero_lt_one h1lt m (by simpa using h11ne)
     simp only [Nat.cast_one] at hex hdec
     dsimp only
@@ -464,26 +464,119 @@ example (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc) (βNat sNat idTag 
   have hge : P.G₀.order d ≤ idTag + k * P.G₀.order d := by nlinarith
   refine ⟨by nlinarith, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [skExtract_eq_none_iff]
-    intro h
-    exact Nat.not_lt_of_ge hge h.2.2.2.1
+    rintro ⟨-, -, -, -, hid, -⟩
+    exact Nat.not_lt_of_ge hge hid
   · rw [skEncryptWord_eq_none_iff]
-    intro h
-    exact Nat.not_lt_of_ge hge h.2.2.2.1
+    rintro ⟨-, -, -, -, hid, -⟩
+    exact Nat.not_lt_of_ge hge hid
   · rw [skExtract_eq_none_iff]
-    intro h
-    exact h.2.2.2.2 (by simp)
+    rintro ⟨-, -, hs0, -⟩
+    exact Nat.lt_irrefl 0 hs0
   · rw [skEncryptWord_eq_none_iff]
-    intro h
-    apply h.2.2.2.2.2.2
-    simp only [skKeyGenPair, P.G₁.smul_encode, P.G₁.add_encode, Nat.cast_zero, zero_smul,
-      add_zero]
+    rintro ⟨-, -, -, hpk0, -⟩
+    exact hpk0 (by simp only [skKeyGenPair, P.G₁.smul_encode, Nat.cast_zero, zero_smul]; rfl)
+  · rw [skExtract_eq_none_iff]
+    rintro ⟨hβ0, -⟩
+    exact Nat.lt_irrefl 0 hβ0
+  · rw [skEncryptWord_eq_none_iff]
+    rintro ⟨-, -, -, -, -, hr0, -⟩
+    exact Nat.lt_irrefl 0 hr0
+
+/-- Universal nonzero-master-secret and `pk`-validation regression across every
+`BiDecodablePairingGroupFamily`: `skKeyGen` never samples `s = 0` or `pk.pkWord = 0`, `skExtract`
+and `skEncryptWord` reject `s = 0` for every `idTag` (including `0 < idTag < q`), and `skDecrypt`
+rejects identity `pk.g₁Word` / `pk.pkWord` as well as malformed `⟨d7, [], []⟩` on
+`biDecodablePrimePairing` and torsion `pk` words on `cofactor2PairingFamily`. -/
+example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) (βNat idTag rNat : ℕ)
+    (g₁Word pkWord skWord mWord : List Bool) (ct : CiphertextWord) (dC : Cofactor2OddPrime) :
+    (∀ pk sk, (pk, sk) ∈ (ProbComp.eval (skKeyGen P.toPairingGroupFamily n d)).support →
+        0 < sk.sNat ∧ sk.sNat < P.G₀.order d ∧ pk.pkWord ≠ P.G₁.encode d 0) ∧
+      skExtract P.toPairingGroupFamily ⟨d, βNat, 0⟩ idTag = none ∧
+      skEncryptWord P (skKeyGenPair P.toPairingGroupFamily d βNat 0).1 idTag rNat mWord = none ∧
+      skDecrypt P ⟨d, P.G₀.encode d 0, pkWord⟩ skWord ct = none ∧
+      skDecrypt P ⟨d, g₁Word, P.G₁.encode d 0⟩ skWord ct = none ∧
+      skDecrypt biDecodablePrimePairing ⟨d7, [], []⟩ skWord ct = none ∧
+      skDecrypt cofactor2PairingFamily ⟨dC, cofactor2TorsionWord dC, pkWord⟩ skWord ct = none ∧
+      skDecrypt cofactor2PairingFamily ⟨dC, g₁Word, cofactor2TorsionWord dC⟩ skWord ct = none := by
+  have htor := (cofactor2TorsionWord_spec dC).2
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro pk sk hk
+    simp only [skKeyGen, ProbComp.eval_bind, ProbComp.eval_pure,
+      _root_.PMF.mem_support_bind_iff, _root_.PMF.mem_support_pure_iff] at hk
+    rcases hk with ⟨β, _, s, hs, hEq⟩
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hEq
+    have ⟨hs1, hsq⟩ := P.G₀.mem_support_sampleNonzeroExp n d hs
+    have hsne := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hs
+    refine ⟨Nat.succ_le_iff.mp hs1, hsq, fun h0 => ?_⟩
+    simp only [P.G₁.smul_encode] at h0
+    have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+    exact smul_ne_zero hsne (P.G₁.generator_ne_zero d) (P.G₁.encode_injective d h0)
+  · exact (skExtract_eq_none_iff _ _ _).mpr fun ⟨_, _, hs0, _⟩ => Nat.lt_irrefl 0 hs0
+  · exact (skEncryptWord_eq_none_iff _ _ _ _ _).mpr fun ⟨_, _, _, hpk0, _⟩ =>
+      hpk0 (by simp only [skKeyGenPair, P.G₁.smul_encode, Nat.cast_zero, zero_smul]; rfl)
+  · exact (skDecrypt_eq_none_iff _ _ _ _).mpr fun ⟨_, hg0, _⟩ => hg0 rfl
+  · exact (skDecrypt_eq_none_iff _ _ _ _).mpr fun ⟨_, _, _, hpk0, _⟩ => hpk0 rfl
+  · exact (skDecrypt_eq_none_iff _ _ _ _).mpr fun ⟨_, hg0, _⟩ => hg0 rfl
+  · exact (skDecrypt_eq_none_iff _ _ _ _).mpr fun ⟨his0, _⟩ =>
+      Bool.noConfusion (his0.symm.trans htor)
+  · exact (skDecrypt_eq_none_iff _ _ _ _).mpr fun ⟨_, _, his1, _⟩ =>
+      Bool.noConfusion (his1.symm.trans htor)
+
+/-- Exact-uniform RO witness on `biDecodablePrimePairing` at `d7`: a fresh query to
+`realLookupOrSample` or `realROHandler` produces each canonical tag `w < 7` with exact probability
+`1 / 7` and `7` with probability `0`, repeated lookups return the cached tag deterministically,
+target extraction sets `queriedTarget := true` without modifying the cache, and by contrast the
+dyadic sampler `sampleExp 0 d7` is biased (`Pr[0] = 1 / 4 ≠ 1 / 7`). -/
+example (idStar idWord : List Bool) (st : RealROMState) :
+    let sk : SecretKey biDecodablePrimePairing.toPairingGroupFamily := ⟨d7, 3, 2⟩
+    (∀ w < 7,
+        ((realLookupOrSample biDecodablePrimePairing.toPairingGroupFamily d7 idWord []).map
+          Prod.fst) w = (7 : ENNReal)⁻¹) ∧
+      (∀ w < 7,
+        ((realROHandler biDecodablePrimePairing.toPairingGroupFamily idStar sk (false, idWord)
+          ⟨[], false⟩).map Prod.fst) (encNat w) = (7 : ENNReal)⁻¹) ∧
+      ((realLookupOrSample biDecodablePrimePairing.toPairingGroupFamily d7 idWord []).map
+          Prod.fst) 7 = 0 ∧
+      realLookupOrSample biDecodablePrimePairing.toPairingGroupFamily d7 idWord [(idWord, 3)] =
+        PMF.pure (3, [(idWord, 3)]) ∧
+      realROHandler biDecodablePrimePairing.toPairingGroupFamily idStar sk (true, idStar) st =
+        PMF.pure ([], ⟨st.cache, true⟩) ∧
+      ProbComp.eval (biDecodablePrimePairing.G₀.sampleExp 0 d7) 0 = (4 : ENNReal)⁻¹ ∧
+      (4 : ENNReal)⁻¹ ≠ (7 : ENNReal)⁻¹ := by
+  have hfresh :
+      (realLookupOrSample biDecodablePrimePairing.toPairingGroupFamily d7 idWord []).map Prod.fst =
+        (PMF.uniformOfFintype (ZMod 7)).map ZMod.val := by
+    simp only [realLookupOrSample, Cslib.memoize_nil, PMF.monad_bind_eq_bind,
+      PMF.monad_pure_eq_pure, PMF.bind_map, PMF.map_bind, Function.comp_apply, PMF.pure_map]
     rfl
-  · rw [skExtract_eq_none_iff]
-    intro h
-    exact Nat.lt_irrefl 0 h.1
-  · rw [skEncryptWord_eq_none_iff]
-    intro h
-    exact Nat.lt_irrefl 0 h.2.2.2.2.1
+  have hval (w : ℕ) (hw : w < 7) :
+      ((PMF.uniformOfFintype (ZMod 7)).map ZMod.val) w = (7 : ENNReal)⁻¹ := by
+    rw [PMF.map_apply, tsum_eq_single (w : ZMod 7) (fun z hz => by
+      simp [show w ≠ z.val from fun h => hz (by rw [h, ZMod.natCast_zmod_val])])]
+    simp [ZMod.val_natCast_of_lt hw, PMF.uniformOfFintype_apply]
+  refine ⟨fun w hw => by rw [hfresh, hval w hw], fun w hw => ?_, ?_, ?_, ?_, ?_, by norm_num⟩
+  · have hro : (realROHandler biDecodablePrimePairing.toPairingGroupFamily idStar ⟨d7, 3, 2⟩
+        (false, idWord) ⟨[], false⟩).map Prod.fst =
+        ((realLookupOrSample biDecodablePrimePairing.toPairingGroupFamily d7 idWord []).map
+          Prod.fst).map encNat := by
+      simp only [realROHandler, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+        PMF.map_comp, Function.comp_def]
+    rw [hro, PMF.map_apply, tsum_eq_single w (fun u hu => by simp [hu.symm])]
+    simp [hfresh, hval w hw]
+  · rw [hfresh, PMF.map_apply]
+    exact tsum_eq_zero_iff.mpr fun z => by simp [(ZMod.val_lt z).ne']
+  · simp [realLookupOrSample, Cslib.memoize_of_some]
+  · simp [realROHandler]
+  · rw [PrimeOrderGroupFamily.sampleExp, ProbComp.eval_sampleModNat, PMF.map_apply]
+    simp only [PMF.uniformOfFintype_apply, Fintype.card_fin]
+    have hw : 0 + (encNat (biDecodablePrimePairing.G₀.order d7)).length = 3 := by decide
+    rw [hw, tsum_fintype]
+    change (∑ b : Fin 8, if 0 = b.val % 7 then ((8 : ℕ) : ENNReal)⁻¹ else 0) = 4⁻¹
+    rw [Fin.sum_univ_eight]
+    norm_num
+    rw [show (8 : ENNReal) = 2 * 4 by norm_num,
+      ENNReal.mul_inv (.inl two_ne_zero) (.inl ENNReal.ofNat_ne_top), ← two_mul, ← mul_assoc,
+      ENNReal.mul_inv_cancel two_ne_zero ENNReal.ofNat_ne_top, one_mul]
 
 /-- Non-trivial input-reading `SelectiveIBEAdversaryOf ℕ Bool` witness querying channel `false`
 in both `choose` and `guess`. -/
