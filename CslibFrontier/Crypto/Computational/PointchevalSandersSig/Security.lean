@@ -689,7 +689,7 @@ private noncomputable def psIdealVecOracle (P : PairingGroupFamily) (d : P.G₀.
 
 private theorem closeTo_signingOracle_psIdealFunctionOracle (P : DecodablePairingGroupFamily)
     (n : ℕ) (d : P.G₀.Desc) (r : ℕ) (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d))
-    (req : Unit × List Bool) (queried : List (List Bool)) :
+    (hx : x ≠ 0) (hy : ∀ i, y i ≠ 0) (req : Unit × List Bool) (queried : List (List Bool)) :
     CloseTo
       (psIdealFunctionOracle P.toPairingGroupFamily d r x y req queried)
       (ProbComp.eval (SignatureScheme.signingOracleOn (isMsgVector (P.G₀.order d) r)
@@ -697,21 +697,27 @@ private theorem closeTo_signingOracle_psIdealFunctionOracle (P : DecodablePairin
       ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   have hnz : NeZero (P.G₀.order d) := ⟨hprime.elim.ne_zero⟩
+  have hx_pos : decide (0 < x.val) = true :=
+    decide_eq_true (Nat.pos_of_ne_zero fun h => hx ((ZMod.val_eq_zero x).mp h))
+  have hx_lt : decide (x.val < P.G₀.order d) = true := decide_eq_true (ZMod.val_lt x)
+  have hallY : (List.ofFn fun i : Fin r => (y i).val).all
+      (fun v => decide (0 < v) && decide (v < P.G₀.order d)) = true := by
+    simp only [List.all_eq_true, List.mem_ofFn, Bool.and_eq_true, decide_eq_true_eq]
+    rintro _ ⟨i, rfl⟩
+    exact ⟨Nat.pos_of_ne_zero fun h => hy i ((ZMod.val_eq_zero (y i)).mp h), ZMod.val_lt (y i)⟩
   have hskDec : skPayloadDecoder.decode (psSKWord P.toPairingGroupFamily d r x y) =
       some (x.val, List.ofFn fun i => (y i).val) :=
     skPayloadDecoder.decode_enc _
   cases hdec : decodeMsgVector (P.G₀.order d) r req.2 with
   | none =>
-    have his : isMsgVector (P.G₀.order d) r req.2 = false := by
-      rw [isMsgVector_eq_isSome_decodeMsgVector, hdec]
-      rfl
+    have his : isMsgVector (P.G₀.order d) r req.2 = false :=
+      (isMsgVector_eq_isSome_decodeMsgVector ..).trans (congrArg Option.isSome hdec)
     simp only [psIdealFunctionOracle, hdec, SignatureScheme.signingOracleOn, his,
       Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
     exact (CloseTo.refl _).mono (bot_le)
   | some m =>
-    have his : isMsgVector (P.G₀.order d) r req.2 = true := by
-      rw [isMsgVector_eq_isSome_decodeMsgVector, hdec]
-      rfl
+    have his : isMsgVector (P.G₀.order d) r req.2 = true :=
+      (isMsgVector_eq_isSome_decodeMsgVector ..).trans (congrArg Option.isSome hdec)
     have hmDec := natListDecoder_decode_of_decodeMsgVector_eq_some hdec
     have hall := list_ofFn_zmodVal_all_lt m
     have hexp : (x.val + PrimeOrderGroupFamily.dotProductNat (P.G₀.order d)
@@ -720,24 +726,21 @@ private theorem closeTo_signingOracle_psIdealFunctionOracle (P : DecodablePairin
       rw [PrimeOrderGroupFamily.dotProductNat_ofFn_val, ← ZMod.val_add]
       rfl
     let resp : ZMod (P.G₀.order d) → List Bool × List (List Bool) := fun unz =>
-      let h := unz • P.G₀.generator d
-      let s₂ := (unz * (x + ∑ i : Fin r, m i * y i)) • P.G₀.generator d
-      (encProd encBits encBits (P.G₀.encode d h, P.G₀.encode d s₂), req.2 :: queried)
+      (encProd encBits encBits (P.G₀.encode d (unz • P.G₀.generator d),
+        P.G₀.encode d ((unz * (x + ∑ i : Fin r, m i * y i)) • P.G₀.generator d)), req.2 :: queried)
     have hsign : ProbComp.eval (SignatureScheme.signingOracleOn (isMsgVector (P.G₀.order d) r)
         (psVectorSign P n d r) (psSKWord P.toPairingGroupFamily d r x y) req queried) =
         ((ProbComp.eval (P.G₀.sampleNonzeroExp n d)).map
           (Nat.cast : ℕ → ZMod (P.G₀.order d))).map resp := by
       simp only [SignatureScheme.signingOracleOn, his, ↓reduceIte, ProbComp.eval_bind,
         ProbComp.eval_pure, psVectorSign, hskDec, hmDec, List.length_ofFn, beq_self_eq_true,
-        hall, Bool.and_self, hexp, P.G₀.smul_encode, pmf_norm, resp]
+        hx_pos, hx_lt, hallY, hall, Bool.and_self, hexp, P.G₀.smul_encode, pmf_norm, resp]
       refine congrArg (PMF.bind (ProbComp.eval (P.G₀.sampleNonzeroExp n d)))
         (funext fun u => congrArg PMF.pure ?_)
       simp only [ZMod.natCast_zmod_val, mul_comm (x + ∑ i, m i * y i), smul_smul]
     have hL : psIdealFunctionOracle P.toPairingGroupFamily d r x y req queried =
         ((PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).map Units.val).map resp := by
-      rw [psIdealFunctionOracle, hdec]
-      dsimp only [resp]
-      simp only [← PMF.bind_pure_comp, pmf_norm]
+      simp only [psIdealFunctionOracle, hdec, resp, ← PMF.bind_pure_comp, pmf_norm]
     rw [hsign, hL]
     exact ((P.G₀.closeTo_sampleNonzeroExp_units n d).symm).map resp
 
@@ -773,15 +776,13 @@ private noncomputable def psIdealVecGameFixed (P : BiDecodablePairingGroupFamily
 
 private noncomputable def psKeyGenEufFixed (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     (r : ℕ) (adversary : Forger) (n : ℕ) : Game :=
-  (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun x =>
-    (PMF.uniformOfFintype (Fin r → ZMod (P.G₀.order d))).bind fun y =>
-      (ProbOracleComp.runWith (fun req s =>
-        ProbComp.eval (SignatureScheme.signingOracleOn (isMsgVector (P.G₀.order d) r)
-          (psVectorSign P.toDecodablePairingGroupFamily n d r)
-          (psSKWord P.toPairingGroupFamily d r x y) req s))
-        (adversary n (psForgerInput P.toPairingGroupFamily d r x y)) []).map fun out =>
-        isMsgVector (P.G₀.order d) r out.1.1 && !out.2.contains out.1.1 &&
-          psVectorVerify P d r (psPKWord P.toPairingGroupFamily d r x y) out.1.1 out.1.2
+  ((ProbComp.eval (P.G₀.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (P.G₀.order d))).bind
+    fun x => ((ProbComp.eval (OracleComp.replicateFin r (P.G₀.sampleNonzeroExp n d))).map
+      fun v i => (v i : ZMod (P.G₀.order d))).bind fun y =>
+        (ProbOracleComp.runWith (psIdealFunctionOracle P.toPairingGroupFamily d r x y)
+          (adversary n (psForgerInput P.toPairingGroupFamily d r x y)) []).map fun out =>
+          isMsgVector (P.G₀.order d) r out.1.1 && !out.2.contains out.1.1 &&
+            psVectorVerify P d r (psPKWord P.toPairingGroupFamily d r x y) out.1.1 out.1.2
 
 private theorem psIdealVecGameFixed_eq_word (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) (r : ℕ) (adversary : Forger) (n : ℕ) :
@@ -852,10 +853,11 @@ private theorem closeTo_replicateFin_sampleNonzeroExp (F : PrimeOrderGroupFamily
   rw [mul_add, mul_one_div, add_comm]
 
 private theorem psKeyGenEufFixed_closeTo_real (P : BiDecodablePairingGroupFamily)
-    (n : ℕ) (d : P.G₀.Desc) (r : ℕ) (adversary : Forger) :
+    (n : ℕ) (d : P.G₀.Desc) (r Q : ℕ) (adversary : Forger)
+    (hQ : ∀ x : ZMod (P.G₀.order d), ∀ y : Fin r → ZMod (P.G₀.order d),
+      (adversary n (psForgerInput P.toPairingGroupFamily d r x y)).IsQueryBounded Q) :
     CloseTo (psKeyGenEufFixed P d r adversary n) (psVectorEufCmaFixed P d r adversary n)
-      ((((r + 1 : ℕ) : ℝ≥0) / 2 ^ n + ((r + 1 : ℕ) : ℝ≥0) * (P.G₀.order d : ℝ≥0)⁻¹ : ℝ≥0) :
-        ℝ≥0∞) := by
+      (((Q : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   have heuf : psVectorEufCmaFixed P d r adversary n =
       ((ProbComp.eval (P.G₀.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (P.G₀.order d))).bind
@@ -881,13 +883,18 @@ private theorem psKeyGenEufFixed_closeTo_real (P : BiDecodablePairingGroupFamily
     rw [hsk_eq, ProbOracleComp.eval_run_interpret_eq_runWith, ← PMF.bind_pure_comp]
     rfl
   rw [heuf]
-  refine ((closeTo_uniform_sampleNonzeroExp P.G₀ n d).bind fun _ _ =>
-    (closeTo_replicateFin_sampleNonzeroExp P.G₀ n d r).bind fun _ _ => CloseTo.refl _).mono
-    (le_of_eq ?_)
-  rw [add_zero, ← ENNReal.coe_add]
-  congr 1
-  simp only [Nat.cast_add, Nat.cast_one, add_div, add_mul, one_mul]
-  ring
+  unfold psKeyGenEufFixed
+  peel_binds x y
+  have hx_ne : (x : ZMod (P.G₀.order d)) ≠ 0 :=
+    P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d x_mem
+  have hy_ne : ∀ i : Fin r, (y i : ZMod (P.G₀.order d)) ≠ 0 := fun i =>
+    P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d
+      ((ProbComp.mem_support_replicateFin_iff r _ _).mp y_mem i)
+  exact ((ProbOracleComp.closeTo_runWith_of_isQueryBounded
+      (closeTo_signingOracle_psIdealFunctionOracle P.toDecodablePairingGroupFamily n d r _ _
+        hx_ne hy_ne)
+      (hQ _ _) []).map _).mono
+    (le_of_eq (by rw [← ENNReal.coe_natCast Q, ← ENNReal.coe_mul, mul_one_div]))
 
 private theorem psVectorEufCmaFixed_closeTo_idealVec (P : BiDecodablePairingGroupFamily)
     (n : ℕ) (d : P.G₀.Desc) (r Q : ℕ) (adversary : Forger)
@@ -896,18 +903,17 @@ private theorem psVectorEufCmaFixed_closeTo_idealVec (P : BiDecodablePairingGrou
     CloseTo (psIdealVecGameFixed P d r adversary n) (psVectorEufCmaFixed P d r adversary n)
       ((((r + 1 : ℕ) : ℝ≥0) / 2 ^ n + (Q : ℝ≥0) / 2 ^ n +
         ((r + 1 : ℕ) : ℝ≥0) * (P.G₀.order d : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) := by
+  have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   have h1 : CloseTo (psIdealVecGameFixed P d r adversary n) (psKeyGenEufFixed P d r adversary n)
-      (((Q : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      ((((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) +
+        ((((r : ℝ≥0) / 2 ^ n + (r : ℝ≥0) * (P.G₀.order d : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) + 0)) := by
     rw [psIdealVecGameFixed_eq_word]
-    unfold psKeyGenEufFixed
-    peel_binds x y
-    exact ((ProbOracleComp.closeTo_runWith_of_isQueryBounded
-        (closeTo_signingOracle_psIdealFunctionOracle P.toDecodablePairingGroupFamily n d r x y)
-        (hQ x y) []).map _).mono
-      (le_of_eq (by rw [← ENNReal.coe_natCast Q, ← ENNReal.coe_mul, mul_one_div]))
-  refine (h1.trans (psKeyGenEufFixed_closeTo_real P n d r adversary)).mono (le_of_eq ?_)
-  rw [← ENNReal.coe_add]
+    exact (closeTo_uniform_sampleNonzeroExp P.G₀ n d).bind fun _ _ =>
+      (closeTo_replicateFin_sampleNonzeroExp P.G₀ n d r).bind fun _ _ => CloseTo.refl _
+  refine (h1.trans (psKeyGenEufFixed_closeTo_real P n d r Q adversary hQ)).mono (le_of_eq ?_)
+  rw [add_zero, ← ENNReal.coe_add, ← ENNReal.coe_add]
   congr 1
+  simp only [Nat.cast_add, Nat.cast_one, add_div, add_mul, one_mul]
   ring
 
 private theorem psIdealVecOracle_length_step (P : PairingGroupFamily) (d : P.G₀.Desc) (r : ℕ)
