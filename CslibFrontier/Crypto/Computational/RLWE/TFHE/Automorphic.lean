@@ -80,6 +80,16 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.phase_autPBS`, `Cslib.Crypto.RLWE.TFHE.autPBS_correct`,
   `Cslib.Crypto.RLWE.TFHE.autPBS_decode_correct`: raw phase identity, LUT evaluation correctness
   with input-independent noise `≤ autPBSNoiseBound`, and rounded `ZMod.modulusSwitch p` decoding.
+* `Cslib.Crypto.RLWE.TFHE.countEq`, `Cslib.Crypto.RLWE.TFHE.bucketSum`,
+  `Cslib.Crypto.RLWE.TFHE.mulBucket`: bucket cardinality, weighted sum, and RGSW bucket
+  accumulation helper.
+* `Cslib.Crypto.RLWE.TFHE.negTarget_inj`, `Cslib.Crypto.RLWE.TFHE.posTarget_inj`,
+  `Cslib.Crypto.RLWE.TFHE.negTarget_ne_posTarget`, `Cslib.Crypto.RLWE.TFHE.sum_coset_buckets`,
+  `Cslib.Crypto.RLWE.TFHE.sum_countEq_cosets`, `Cslib.Crypto.RLWE.TFHE.phase_mulBucket`,
+  `Cslib.Crypto.RLWE.TFHE.phase_automorphStep`,
+  `Cslib.Crypto.RLWE.TFHE.galoisAutomorph_five_pow_halfDim`,
+  `Cslib.Crypto.RLWE.TFHE.galoisAutomorph_conj_invol`: reusable coset-disjointness,
+  bucket-multiplication, automorphism-involution, and key-switch step lemmas.
 
 ## References
 
@@ -142,14 +152,17 @@ entries are multiplied in across both cosets. -/
   autBRNoiseBound m b_g ℓ_g B_rgsw b_ak ℓ_ak B_ak n +
     2 ^ m * ℓ_ks * (2 ^ b_ks - 1) * B_lweks
 
-private def countEq {α : Type*} [DecidableEq α] {n : ℕ} (a : Fin n → α) (target : α) : ℕ :=
+/-- Number of indices `i : Fin n` satisfying `a i = target`. -/
+@[expose] def countEq {α : Type*} [DecidableEq α] {n : ℕ} (a : Fin n → α) (target : α) : ℕ :=
   (Finset.univ.filter fun i : Fin n => a i = target).card
 
-private def bucketSum {m n : ℕ} (a : Fin n → ZMod (2 * 2 ^ m)) (s_in : Fin n → ℤ)
+/-- Sum of secret entries `s_in i` (cast to `ZMod (2 * 2 ^ m)`) over indices with `a i = target`. -/
+@[expose] def bucketSum {m n : ℕ} (a : Fin n → ZMod (2 * 2 ^ m)) (s_in : Fin n → ℤ)
     (target : ZMod (2 * 2 ^ m)) : ZMod (2 * 2 ^ m) :=
   ∑ i : Fin n, if a i = target then (s_in i : ZMod (2 * 2 ^ m)) else 0
 
-private def mulBucket {m q ℓ_g n : ℕ} (b_g : ℕ)
+/-- Accumulate RGSW external products for all indices `i` with `a i = target` onto `acc`. -/
+@[expose] def mulBucket {m q ℓ_g n : ℕ} (b_g : ℕ)
     (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
     (a : Fin n → ZMod (2 * 2 ^ m)) (target : ZMod (2 * 2 ^ m))
     (acc : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
@@ -592,7 +605,7 @@ private theorem odd_of_eq_sign_five_pow {m : ℕ} (s : Fin 2) (e : ℕ)
     Nat.mod_mod_of_dvd _ (⟨2 ^ m, rfl⟩ : 2 ∣ 2 * 2 ^ m)]
   exact Nat.odd_iff.mp hk
 
-private theorem negTarget_inj {m : ℕ} (hm : 1 ≤ m) {r₁ r₂ : Fin (2 ^ m / 2)}
+theorem negTarget_inj {m : ℕ} (hm : 1 ≤ m) {r₁ r₂ : Fin (2 ^ m / 2)}
     (heq : -((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r₁.val)) =
       -((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r₂.val))) :
     r₁ = r₂ := by
@@ -607,7 +620,7 @@ private theorem negTarget_inj {m : ℕ} (hm : 1 ≤ m) {r₁ r₂ : Fin (2 ^ m /
   have hval := five_pow_inj hm (by split_ifs <;> omega) (by split_ifs <;> omega) h5
   exact Fin.ext (by split_ifs at hval <;> omega)
 
-private theorem posTarget_inj {m : ℕ} (hm : 1 ≤ m) {r₁ r₂ : Fin (2 ^ m / 2)}
+theorem posTarget_inj {m : ℕ} (hm : 1 ≤ m) {r₁ r₂ : Fin (2 ^ m / 2)}
     (heq : (5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - 1 - r₁.val) =
       (5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - 1 - r₂.val)) :
     r₁ = r₂ := by
@@ -642,7 +655,7 @@ private theorem odd_iff_in_cosets {m : ℕ} (hm : 1 ≤ m) (x : ZMod (2 * 2 ^ m)
     · exact odd_of_eq_sign_five_pow 1 (2 ^ m / 2 - r.val) (by simpa using hr)
     · exact odd_of_eq_sign_five_pow 0 (2 ^ m / 2 - 1 - r.val) (by simpa using hr)
 
-private theorem negTarget_ne_posTarget {m : ℕ} (hm : 1 ≤ m) (r₁ r₂ : Fin (2 ^ m / 2)) :
+theorem negTarget_ne_posTarget {m : ℕ} (hm : 1 ≤ m) (r₁ r₂ : Fin (2 ^ m / 2)) :
     -((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r₁.val)) ≠
       (5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - 1 - r₂.val) := by
   have hred : (5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r₁.val) =
@@ -694,7 +707,7 @@ private theorem sum_coset_partition {m n : ℕ} {M : Type*} [AddCommMonoid M] (h
           simp [hne],
       add_zero]
 
-private theorem sum_coset_buckets {m n : ℕ} (hm : 1 ≤ m)
+theorem sum_coset_buckets {m n : ℕ} (hm : 1 ≤ m)
     (a : Fin n → ZMod (2 * 2 ^ m)) (s_in : Fin n → ℤ)
     (ha : ∀ i, a i = 0 ∨ Odd (a i).val) :
     (∑ r : Fin (2 ^ m / 2),
@@ -716,7 +729,7 @@ private theorem sum_coset_buckets {m n : ℕ} (hm : 1 ≤ m)
   · simp [h0]
   · simp [hodd]
 
-private theorem sum_countEq_cosets {m n : ℕ} (hm : 1 ≤ m) (a : Fin n → ZMod (2 * 2 ^ m)) :
+theorem sum_countEq_cosets {m n : ℕ} (hm : 1 ≤ m) (a : Fin n → ZMod (2 * 2 ^ m)) :
     (∑ r : Fin (2 ^ m / 2), countEq a (-((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r.val)))) +
       (∑ r : Fin (2 ^ m / 2), countEq a ((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - 1 - r.val))) =
       countOdd a := by
@@ -728,7 +741,7 @@ private theorem sum_countEq_cosets {m n : ℕ} (hm : 1 ≤ m) (a : Fin n → ZMo
 
 /-! ### 3. Blind Rotation Phase and Noise Proofs -/
 
-private theorem phase_mulBucket {m q ℓ_g n : ℕ} [NeZero q]
+theorem phase_mulBucket {m q ℓ_g n : ℕ} [NeZero q]
     (b_g B_rgsw : ℕ) (hq_g : q ≤ 2 ^ (ℓ_g * b_g))
     (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ)
     (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
@@ -791,7 +804,7 @@ private theorem phase_mulBucket {m q ℓ_g n : ℕ} [NeZero q]
         by simpa only [hfold, hsum, ite_eq_right hm, add_zero] using hprev_ph,
         fun i => by simpa only [hcnt, ite_eq_right hm, add_zero] using hprev_bd i⟩
 
-private theorem phase_automorphStep {m q ℓ_ak : ℕ} [NeZero q]
+theorem phase_automorphStep {m q ℓ_ak : ℕ} [NeZero q]
     (b_ak B_ak : ℕ) (hq_ak : q ≤ 2 ^ (ℓ_ak * b_ak))
     (k : ℕ) (hk : Odd k) (S : Negacyclic (ZMod q) (2 ^ m))
     (ak : KeySwitchKey (2 ^ m) q ℓ_ak) (e_ak : Fin ℓ_ak → Negacyclic ℤ (2 ^ m))
@@ -823,7 +836,7 @@ private theorem galoisAutomorph_five_step {m q : ℕ} (k : ℕ) (p : Negacyclic 
   rw [galoisAutomorph_comp]
   exact galoisAutomorph_congr _ _ (by rw [pow_succ']) _
 
-private theorem galoisAutomorph_five_pow_halfDim {m q : ℕ} (hm : 1 ≤ m)
+theorem galoisAutomorph_five_pow_halfDim {m q : ℕ} (hm : 1 ≤ m)
     (p : Negacyclic (ZMod q) (2 ^ m)) :
     galoisAutomorph (5 ^ (2 ^ m / 2)) odd_five.pow p = p := by
   have : NeZero (2 * 2 ^ m) := ⟨by positivity⟩
@@ -834,6 +847,26 @@ private theorem galoisAutomorph_five_pow_halfDim {m q : ℕ} (hm : 1 ≤ m)
       by simp, ZMod.val_natCast, ZMod.val_one,
       ← Nat.mod_eq_of_lt (Fact.out (p := 1 < 2 * 2 ^ m))] at hv
     exact hv
+  exact (galoisAutomorph_congr _ odd_one hmod _).trans (galoisAutomorph_one _)
+
+/-- Conjugation automorphism `τ_{2 * 2 ^ m - 1}` is an involution on `Negacyclic (ZMod q) (2 ^ m)`.
+-/
+theorem galoisAutomorph_conj_invol {m q : ℕ} (p : Negacyclic (ZMod q) (2 ^ m)) :
+    galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m)
+      (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p) = p := by
+  have : NeZero (2 * 2 ^ m) := ⟨by positivity⟩
+  have hgt : 1 < 2 * 2 ^ m := by
+    have := Nat.two_pow_pos m
+    omega
+  have : Fact (1 < 2 * 2 ^ m) := ⟨hgt⟩
+  have hmod : ((2 * 2 ^ m - 1) * (2 * 2 ^ m - 1)) % (2 * 2 ^ m) = 1 % (2 * 2 ^ m) := by
+    have hsq : (((2 * 2 ^ m - 1) * (2 * 2 ^ m - 1) : ℕ) : ZMod (2 * 2 ^ m)) = 1 := by
+      rw [Nat.cast_mul, ZMod.natCast_self_sub_one]
+      ring
+    have hv := congrArg ZMod.val hsq
+    rw [ZMod.val_natCast, ZMod.val_one, ← Nat.mod_eq_of_lt hgt] at hv
+    simpa only [Nat.mod_eq_of_lt hgt] using hv
+  rw [galoisAutomorph_comp]
   exact (galoisAutomorph_congr _ odd_one hmod _).trans (galoisAutomorph_one _)
 
 private theorem phase_negCosetWalk {m q ℓ_g ℓ_ak n : ℕ} [NeZero q] (hm : 1 ≤ m)
@@ -1023,20 +1056,7 @@ theorem phase_autBlindRotate {m q ℓ_g ℓ_ak n : ℕ} [NeZero q] (hm : 1 ≤ m
     e₀ e₁ e₅ e_neg habk he₀ he₁ he₅ a tv
   obtain ⟨e₂, hph₂, hbd₂⟩ := phase_automorphStep b_ak B_ak hq_ak (2 * 2 ^ m - 1)
     (odd_two_mul_two_pow_sub_one m) S abk.akNeg e_neg habk.2.2 he_neg _ _ _ e₁' _ hph₁ hbd₁
-  have hinv_tv : galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m)
-      (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) tv) = tv := by
-    have : NeZero (2 * 2 ^ m) := ⟨by positivity⟩
-    have : Fact (1 < 2 * 2 ^ m) := ⟨by have := Nat.two_pow_pos m; omega⟩
-    have hmod : ((2 * 2 ^ m - 1) * (2 * 2 ^ m - 1)) % (2 * 2 ^ m) = 1 % (2 * 2 ^ m) := by
-      have hsq : (((2 * 2 ^ m - 1) * (2 * 2 ^ m - 1) : ℕ) : ZMod (2 * 2 ^ m)) = 1 := by
-        rw [Nat.cast_mul, ZMod.natCast_self_sub_one]; ring
-      have hv := congrArg ZMod.val hsq
-      rw [ZMod.val_natCast, ZMod.val_one] at hv
-      have h1mod : 1 % (2 * 2 ^ m) = 1 := Nat.mod_eq_of_lt (Fact.out (p := 1 < 2 * 2 ^ m))
-      exact hv.trans h1mod.symm
-    rw [galoisAutomorph_comp]
-    exact (galoisAutomorph_congr _ odd_one hmod _).trans (galoisAutomorph_one _)
-  rw [hinv_tv, ZMod.natCast_self_sub_one] at hph₂
+  rw [galoisAutomorph_conj_invol tv, ZMod.natCast_self_sub_one] at hph₂
   obtain ⟨e₃, hph₃, hbd₃⟩ := phase_posCosetWalk hm b_g b_ak B_rgsw B_ak hq_g hq_ak S s_in abk
     e₀ e₁ e₅ e_neg habk he₀ he₁ he₅ a _ tv _ e₂ _ hph₂ hbd₂
   have hsum_eq :
