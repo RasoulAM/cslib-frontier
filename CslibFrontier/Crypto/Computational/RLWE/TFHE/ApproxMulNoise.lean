@@ -17,7 +17,6 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Complex
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -178,30 +177,23 @@ private theorem toOuterMeasure_approxPBS_bind_le {d q ℓ ℓ_ks n : ℕ} [NeZer
             (tfheEvalKeyLaw b_g b_ks (castPoly S) s_in bkErrLaw kskErrLaw).bind fun ek =>
               pure (out s_in S a_in e_in ek)).toOuterMeasure ev ≤
       ↑(δ_S + δ_in + δ_bk + δ_ks) := by
-  have hstep :
-      (sInLaw.bind fun s_in =>
-        sRLWELaw.bind fun S =>
-          (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun a_in =>
-            inErrLaw.bind fun e_in =>
-              (tfheEvalKeyLaw b_g b_ks (castPoly S) s_in bkErrLaw kskErrLaw).bind fun ek =>
-                pure (out s_in S a_in e_in ek)).toOuterMeasure ev ≤
-        (δ_S : ℝ≥0∞) + ((δ_in : ℝ≥0∞) + ↑(δ_bk + δ_ks)) := by
-    refine Probability.PMF.toOuterMeasure_bind_le sInLaw _ _ fun s_in => ?_
-    refine (PMF.toOuterMeasure_bind_le_add sRLWELaw _ _ ev _ fun S _ hS' => ?_).trans
-      (add_le_add hS le_rfl)
-    refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a_in => ?_
-    refine (PMF.toOuterMeasure_bind_le_add inErrLaw _ badIn ev _ fun e_in _ he_in => ?_).trans
-      (add_le_add hin le_rfl)
-    simp only [tfheEvalKeyLaw, bkLaw, pmf_norm]
-    refine toOuterMeasure_rgswVec_bind_le b_g B_rgsw (castPoly S) (fun i => if s_in i then 1 else 0)
-      bkErrLaw δ_bk δ_ks ev _ hbk fun bk hbk_ek => ?_
-    refine toOuterMeasure_lweKskLaw_bind_le b_ks B_lweks (binarySecret q s_in) (castPoly S).coeffs
-      kskErrLaw δ_ks ev _ hksk fun ksk hksk_ek => ?_
-    have hnot := hgood s_in S a_in e_in ⟨bk, ksk⟩ (not_not.mp hS') he_in hbk_ek hksk_ek
-    simp only [PMF.toOuterMeasure_pure_apply, hnot, ↓reduceIte, le_rfl]
-  refine hstep.trans_eq ?_
-  simp only [ENNReal.coe_add]
-  ring
+  rw [show (↑(δ_S + δ_in + δ_bk + δ_ks) : ℝ≥0∞) =
+      (δ_S : ℝ≥0∞) + ((δ_in : ℝ≥0∞) + ↑(δ_bk + δ_ks)) by
+    simp only [ENNReal.coe_add]
+    ring]
+  refine Probability.PMF.toOuterMeasure_bind_le sInLaw _ _ fun s_in => ?_
+  refine (PMF.toOuterMeasure_bind_le_add sRLWELaw _ _ ev _ fun S _ hS' => ?_).trans
+    (add_le_add hS le_rfl)
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a_in => ?_
+  refine (PMF.toOuterMeasure_bind_le_add inErrLaw _ badIn ev _ fun e_in _ he_in => ?_).trans
+    (add_le_add hin le_rfl)
+  simp only [tfheEvalKeyLaw, bkLaw, pmf_norm]
+  refine toOuterMeasure_rgswVec_bind_le b_g B_rgsw (castPoly S) (fun i => if s_in i then 1 else 0)
+    bkErrLaw δ_bk δ_ks ev _ hbk fun bk hbk_ek => ?_
+  refine toOuterMeasure_lweKskLaw_bind_le b_ks B_lweks (binarySecret q s_in) (castPoly S).coeffs
+    kskErrLaw δ_ks ev _ hksk fun ksk hksk_ek => ?_
+  have hnot := hgood s_in S a_in e_in ⟨bk, ksk⟩ (not_not.mp hS') he_in hbk_ek hksk_ek
+  simp only [PMF.toOuterMeasure_pure_apply, hnot, ↓reduceIte, le_rfl]
 
 /-! ### 2. Tail Union Bound, Sub-Gaussian and Float-FFT Specializations, and `= 1` Sharpness -/
 
@@ -455,64 +447,6 @@ private theorem witPoly_bd {S : Negacyclic ℤ 4} (h : S ∈ witCoinPolyLaw.supp
   obtain ⟨ω, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
   exact abs_witSign_le (ω i)
 
-private def witInexactModel (u : ℝ) (hu : 0 ≤ u) : FloatRealModel u :=
-  ⟨fun x y => (1 + u) * (x + y),
-    fun x y => (1 + u) * (x - y),
-    fun x y => (1 + u) * (x * y),
-    fun x y => by rw [show (1 + u) * (x + y) - (x + y) = u * (x + y) by ring, abs_mul,
-      abs_of_nonneg hu],
-    fun x y => by rw [show (1 + u) * (x - y) - (x - y) = u * (x - y) by ring, abs_mul,
-      abs_of_nonneg hu],
-    fun x y => by rw [show (1 + u) * (x * y) - x * y = u * (x * y) by ring, abs_mul,
-      abs_of_nonneg hu]⟩
-
-private theorem wit_fft_m2_bound_le {u : ℝ} (hu : 0 ≤ u) (hu_small : 66 * u ≤ 1 / 2) :
-    fftNegacyclicErrorBound 2 u u 0 (2 ^ 1 - 1) (2 ^ 20 / 2) ≤ 535 * u * (2 ^ 21 : ℝ) := by
-  have hu1 : u ≤ 1 / 100 := by linarith
-  have hsq2 : Real.sqrt 2 ≤ 3 / 2 := (Real.sqrt_le_iff).mpr ⟨by norm_num, by norm_num⟩
-  have hdm : Real.sqrt 2 * u * (2 + u) ≤ 4 * u := by
-    have := mul_le_mul_of_nonneg_right hsq2 (by positivity : 0 ≤ u * (2 + u))
-    nlinarith
-  have hρ : (1 + u) * (1 + u) * (1 + Real.sqrt 2 * u * (2 + u)) ≤ 1 + 6 * u := by
-    have h1 := mul_le_mul (show (1 + u) * (1 + u) ≤ 1 + 201 / 100 * u by nlinarith)
-      (show 1 + Real.sqrt 2 * u * (2 + u) ≤ 1 + 4 * u by linarith) (by positivity) (by positivity)
-    nlinarith
-  have hprod_pow : (1 + 0) * (1 + Real.sqrt 2 * u * (2 + u)) ^ 2 *
-      ((1 + u) * (1 + u) * (1 + Real.sqrt 2 * u * (2 + u))) ^ (3 * (2 + 1)) ≤
-      (1 + 6 * u) ^ 11 := by
-    rw [add_zero, one_mul, show (1 + 6 * u) ^ 11 = (1 + 6 * u) ^ 2 * (1 + 6 * u) ^ 9 by ring]
-    exact mul_le_mul (pow_le_pow_left₀ (by positivity) (by linarith) 2)
-      (pow_le_pow_left₀ (by positivity) hρ 9) (by positivity) (by positivity)
-  have hexp : (1 + 6 * u) ^ 11 ≤ 1 + 132 * u := by
-    have h1 : (1 + 6 * u) ^ 11 ≤ Real.exp (66 * u) := by
-      simpa only [Nat.cast_ofNat, show (11 : ℝ) * (6 * u) = 66 * u by ring] using
-        Real.one_add_pow_le_exp (x := 6 * u) (by linarith) 11
-    have h2 : 1 - 66 * u ≤ Real.exp (-(66 * u)) := by linarith [Real.add_one_le_exp (-(66 * u))]
-    have h3 : Real.exp (66 * u) ≤ (1 - 66 * u)⁻¹ := by
-      rw [← inv_inv (Real.exp (66 * u)), ← Real.exp_neg]
-      exact inv_anti₀ (by linarith) h2
-    have h4 : (1 - 66 * u)⁻¹ ≤ 1 + 132 * u := by
-      rw [inv_le_iff_one_le_mul₀ (by linarith)]
-      nlinarith
-    exact h1.trans (h3.trans h4)
-  have hsq4 : Real.sqrt (2 ^ 2) = 2 := by
-    rw [show (2 : ℝ) ^ 2 = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
-  dsimp only [fftNegacyclicErrorBound]
-  rw [hsq4]
-  have hγ : (1 + 0) * (1 + Real.sqrt 2 * u * (2 + u)) ^ 2 *
-      ((1 + u) * (1 + u) * (1 + Real.sqrt 2 * u * (2 + u))) ^ (3 * (2 + 1)) - 1 ≤ 132 * u := by
-    linarith
-  have hstep := mul_le_mul_of_nonneg_left hγ (by positivity : 0 ≤ 2 * (1 + u))
-  have hcoef : 2 * (1 + u) * ((1 + 0) * (1 + Real.sqrt 2 * u * (2 + u)) ^ 2 *
-      ((1 + u) * (1 + u) * (1 + Real.sqrt 2 * u * (2 + u))) ^ (3 * (2 + 1)) - 1) * 2 + u ≤
-      535 * u := by nlinarith
-  have hcast :
-      ((2 ^ 2 : ℕ) : ℝ) * (((2 ^ 1 - 1 : ℕ) : ℝ) * ((2 ^ 20 / 2 : ℕ) : ℝ)) = (2 ^ 21 : ℝ) := by
-    norm_num
-  rw [mul_assoc, mul_assoc, hcast]
-  have hmul := mul_le_mul_of_nonneg_right hcoef (by positivity : (0 : ℝ) ≤ 2 ^ 21)
-  linarith
-
 private theorem wit_m2_floatFFT_lt_one {u : ℝ} (hu : 0 ≤ u) (B_err : ℕ)
     (hB : fftNegacyclicErrorBound 2 u u 0 (2 ^ 1 - 1) (2 ^ 20 / 2) + 1 / 2 < (B_err : ℝ) + 1)
     (hbudget :
@@ -520,7 +454,7 @@ private theorem wit_m2_floatFFT_lt_one {u : ℝ} (hu : 0 ≤ u) (B_err : ℕ)
         2 * (3 - 1) * (2 ^ 20 % 3) < 2 ^ 20) :
     let ω₀ : ℂ := Cslib.Query.complexRootPowTwo 2
     (approxPBSDecodeErrorGame (d := 2 ^ 2) (q := 2 ^ 20) 1 1
-      (floatNegacyclicMul (witInexactModel u hu) (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹)
+      (floatNegacyclicMul (FloatRealModel.mulOneAdd u hu) (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹)
       (PMF.uniformOfFintype (Fin 2 → Bool)) witCoinPolyLaw
       ((PMF.uniformOfFintype Bool).map witSign)
       (bkErrLawOfCoeff witSign witCoinBK)
@@ -543,7 +477,7 @@ private theorem wit_m2_floatFFT_lt_one {u : ℝ} (hu : 0 ≤ u) (B_err : ℕ)
       exact not_not.mpr (abs_witSign_le b)).le
   have hle := succProbability_approxPBSDecodeErrorGame_le_of_floatFFT
     (m := 2) (q := 2 ^ 20) (ℓ := 20) (ℓ_ks := 20) (n := 2) (p := 3)
-    1 1 1 1 89 B_err 89 (witInexactModel u hu) ω₀
+    1 1 1 1 89 B_err 89 (FloatRealModel.mulOneAdd u hu) ω₀
     (Cslib.Query.complexRootPowTwo_pow_eq_neg_one 2) (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹
     (fun _ _ => by
       simp only [sub_self, norm_zero]
@@ -573,12 +507,13 @@ private theorem wit_m2_floatFFT_lt_one {u : ℝ} (hu : 0 ≤ u) (B_err : ℕ)
 -- Witness 1a (`< 1` IEEE-754 binary64 Float-FFT PBS sub-Gaussian witness, `B_err = 0`):
 -- `m = 2, d = 4, n = 2, p = 3, q = 2 ^ 20`, `b_g = b_ks = 1, ℓ = ℓ_ks = 20`,
 -- `B_rgsw = B_lweks = 89`, `σ = 1`, `msg = 6`, `outMsg = 2 ≠ 0`, genuinely inexact
--- `FloatRealModel u`, and explicit `Cslib.Query.complexRootPowTwo 2`.
+-- `FloatRealModel.mulOneAdd u`, and explicit `Cslib.Query.complexRootPowTwo 2`.
 private example :
     let u64 : ℝ := (2 : ℝ) ^ (-53 : ℤ)
     let ω₀ : ℂ := Cslib.Query.complexRootPowTwo 2
     (approxPBSDecodeErrorGame (d := 2 ^ 2) (q := 2 ^ 20) 1 1
-      (floatNegacyclicMul (witInexactModel u64 (by positivity)) (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹)
+      (floatNegacyclicMul (FloatRealModel.mulOneAdd u64 (by positivity))
+        (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹)
       (PMF.uniformOfFintype (Fin 2 → Bool)) witCoinPolyLaw
       ((PMF.uniformOfFintype Bool).map witSign)
       (bkErrLawOfCoeff witSign witCoinBK)
@@ -586,16 +521,19 @@ private example :
       witNegLUT 6 (2 : ZMod 3)).succProbability < 1 := by
   intro u64 _
   refine wit_m2_floatFFT_lt_one (u := u64) (by positivity) 0 ?_ (by decide)
-  have h := wit_fft_m2_bound_le (u := u64) (by positivity) (by norm_num [u64])
+  have h := fftNegacyclicErrorBound_le_linear (m := 2) (B_x := 2 ^ 1 - 1) (B_y := 2 ^ 20 / 2)
+    (u := u64) (by positivity) (by norm_num [u64]) (by norm_num [u64])
+  rw [Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)] at h
   linarith [h.trans_lt (by norm_num [u64] : _ < (1 / 2 : ℝ))]
 
 -- Witness 1b (`< 1` IEEE-754 binary32 Float-FFT PBS sub-Gaussian witness, nonzero `B_err = 67`):
--- same parameters and genuinely inexact `FloatRealModel u` at `u = 2 ^ (-24)`.
+-- same parameters and genuinely inexact `FloatRealModel.mulOneAdd u` at `u = 2 ^ (-24)`.
 private example :
     let u32 : ℝ := (2 : ℝ) ^ (-24 : ℤ)
     let ω₀ : ℂ := Cslib.Query.complexRootPowTwo 2
     (approxPBSDecodeErrorGame (d := 2 ^ 2) (q := 2 ^ 20) 1 1
-      (floatNegacyclicMul (witInexactModel u32 (by positivity)) (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹)
+      (floatNegacyclicMul (FloatRealModel.mulOneAdd u32 (by positivity))
+        (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹)
       (PMF.uniformOfFintype (Fin 2 → Bool)) witCoinPolyLaw
       ((PMF.uniformOfFintype Bool).map witSign)
       (bkErrLawOfCoeff witSign witCoinBK)
@@ -603,7 +541,9 @@ private example :
       witNegLUT 6 (2 : ZMod 3)).succProbability < 1 := by
   intro u32 _
   refine wit_m2_floatFFT_lt_one (u := u32) (by positivity) 67 ?_ (by decide)
-  have h := wit_fft_m2_bound_le (u := u32) (by positivity) (by norm_num [u32])
+  have h := fftNegacyclicErrorBound_le_linear (m := 2) (B_x := 2 ^ 1 - 1) (B_y := 2 ^ 20 / 2)
+    (u := u32) (by positivity) (by norm_num [u32]) (by norm_num [u32])
+  rw [Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)] at h
   linarith [h.trans_lt (by norm_num [u32] : _ < (67 + 1 / 2 : ℝ))]
 
 -- Witness 2 (`= 1` half-modulus shift sharpness with IEEE-754 binary32 `floatNegacyclicMul` at
@@ -612,7 +552,7 @@ private example :
 private example :
     let u32 : ℝ := (2 : ℝ) ^ (-24 : ℤ)
     let ω₀ : ℂ := Cslib.Query.complexRootPowTwo 2
-    let M32 := witInexactModel u32 (by positivity)
+    let M32 := FloatRealModel.mulOneAdd u32 (by positivity)
     let bkLaw := bkErrLawOfCoeff witSign witCoinBK
     let kskLaw := (Probability.PMF.pi witCoinKSK).map fun ω j r => witSign (ω (j, r))
     (approxPBSDecodeErrorGame (d := 2 ^ 2) (q := 2 ^ 20) 1 1
@@ -622,7 +562,9 @@ private example :
   intro u32 ω₀ M32 bkLaw kskLaw
   have hb32 : fftNegacyclicErrorBound 2 u32 u32 0 (2 ^ 1 - 1) (2 ^ 20 / 2) + 1 / 2 <
       ((67 : ℕ) : ℝ) + 1 := by
-    have h := wit_fft_m2_bound_le (u := u32) (by positivity) (by norm_num [u32])
+    have h := fftNegacyclicErrorBound_le_linear (m := 2) (B_x := 2 ^ 1 - 1) (B_y := 2 ^ 20 / 2)
+      (u := u32) (by positivity) (by norm_num [u32]) (by norm_num [u32])
+    rw [Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)] at h
     linarith [h.trans_lt (by norm_num [u32] : _ < (67 + 1 / 2 : ℝ))]
   have hmul32 := isApproxNegacyclicMul_floatNegacyclicMul M32 ω₀
     (Cslib.Query.complexRootPowTwo_pow_eq_neg_one 2) (fun j => ω₀ ^ j) (2 ^ 3 : ℂ)⁻¹
