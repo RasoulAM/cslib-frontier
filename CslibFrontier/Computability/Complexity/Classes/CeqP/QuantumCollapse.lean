@@ -39,6 +39,7 @@ import CslibFrontier.Computability.Complexity.Classes.PP.Vinodchandran
 import CslibFrontier.Computability.Complexity.Classes.QMA.Counting
 import CslibFrontier.Computability.Complexity.Classes.QMA.MA
 import CslibFrontier.Computability.Complexity.Classes.S2P.Cai
+import CslibFrontier.Computability.Complexity.Classes.Sparse.Meyer
 import CslibFrontier.Computability.Complexity.Classes.SharpP.Closure
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
 import CslibFrontier.Computability.Complexity.CookLevin.Counting

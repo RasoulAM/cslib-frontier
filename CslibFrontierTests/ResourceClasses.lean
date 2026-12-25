@@ -231,11 +231,11 @@ example :
 example : PolyTimeSublinearTTReducible 1 2 encBool encBool {true} {true} ∧
     PolyMembershipComparable (fun _ => 1) encBool {true} := by
   have hsub : PolyTimeSublinearTTReducible 1 2 encBool encBool {true} {true} :=
-    ⟨fun _ => 1, fun p => p.1, fun p => p.2.getD 0 false, 1,
+    ⟨fun _ => 1, fun p => p.1, fun p => p.2.getD 0 false,
       ⟨ComputableInPolyTime.const 1, ComputableInPolyTime.fst _ _,
         ComputableInPolyTime.bitsGetDWithInput (ComputableInPolyTime.snd _ _)
           (ComputableInPolyTime.const 0) false,
-        fun x => by simp⟩,
+        1, fun x => by simp⟩,
       fun x => by cases x <;> simp [truthTableAnswers]⟩
   have hmc : PolyMembershipComparable (fun _ => 1) encBool {true} :=
     ⟨fun xs => xs.map (!·),
@@ -249,27 +249,96 @@ example : PolyTimeSublinearTTReducible 1 2 encBool encBool {true} {true} ∧
           have h0 := congrArg List.head? heq
           simp only [List.map_cons, List.head?_cons, Option.some.injEq] at h0
           cases b <;> simp at h0⟩⟩
-  obtain ⟨r, q, d, C, ⟨hr, hq, hd, hbd⟩, hred⟩ := hsub
+  obtain ⟨r, q, d, ⟨hr, hq, hd, C, hbd⟩, hred⟩ := hsub
   obtain ⟨f, hfp, hf⟩ := hmc
   have _ : r true ^ 2 ≤ C * ((encBool true).length + 1) ^ 1 := hbd true
   have _ : (f [true]).length = 1 := (hf [true] le_rfl).1
-  exact ⟨⟨r, q, d, C, ⟨hr, hq, hd, hbd⟩, hred⟩, ⟨f, hfp, hf⟩⟩
+  exact ⟨⟨r, q, d, ⟨hr, hq, hd, C, hbd⟩, hred⟩, ⟨f, hfp, hf⟩⟩
 
-example {β : Type} {encB : β ↪ List Bool} {B : Set β} (hB : B ∈ PSel encB)
-    {α : Type} (enc : α ↪ List Bool) :
-    (∀ {a b : ℕ}, a < b → PolyTimeSublinearTTReducible a b encCNF encB SAT B → P enc = NP enc) ∧
-    (PolyTimeBTTReducible encCNF encB SAT B → P enc = NP enc) ∧
-    (PolyTimeBTTReducible encCNF encB UNSAT B → P enc = NP enc) ∧
-    (PolyTimeTruthTableReducible encCNF encB SAT B →
-      P enc = UP enc ∧ PromiseUSAT ∈ PromiseP encCNF ∧ NP enc = RP enc ∧
-        PH enc = SigmaP 2 enc ∧ SAT ∈ Circuits.Boolean.PPolyOn encCNF) :=
-  ⟨fun hab h => P_eq_NP_of_mem_PSel_of_sublinearTT hab h hB enc,
-    fun h => P_eq_NP_of_mem_PSel_of_btt h hB enc,
-    fun h => P_eq_NP_of_mem_PSel_of_UNSAT_btt h hB enc,
-    fun h => ⟨P_eq_UP_of_SAT_tt_mem_PSel h hB enc,
-      PromiseUSAT_mem_PromiseP_of_SAT_tt_mem_PSel h hB,
-      NP_eq_RP_of_SAT_tt_mem_PSel h hB enc,
-      PH_eq_SigmaP_two_of_SAT_tt_mem_PSel h hB enc, h.mem_PPolyOn_of_mem_PSel hB⟩⟩
+private def optCyclicSel : Option (Fin 3) × Option (Fin 3) → Bool
+  | (some u, some v) => cyclicSel (u, v)
+  | (some _, none) => true
+  | (none, _) => false
+
+-- Concrete `batchCandidates` client with cyclic selector lifted with a nonmember `none`,
+-- repeated queries across and within blocks (`some 0`, `some 2`), and a zero-query block (`1`)
+-- between two nonempty blocks (`0` and `2`).
+example :
+    let r : ℕ → ℕ := fun x => if x = 0 then 3 else if x = 2 then 3 else 0
+    let q : ℕ × ℕ → Option (Fin 3) := fun p =>
+      if p.1 = 0 then [some 0, some 1, none].getD p.2 none
+      else if p.1 = 2 then [some 2, some 0, some 2].getD p.2 none
+      else none
+    let d : ℕ × List Bool → Bool := fun p =>
+      if p.1 = 0 then p.2.all id
+      else if p.1 = 1 then p.2.isEmpty
+      else if p.1 = 2 then p.2.getD 0 false && p.2.getD 1 false && p.2.getD 2 false
+      else false
+    let cands := batchCandidates r q d optCyclicSel [0, 1, 2]
+    [false, true, true] ∈ cands ∧ [false, false, true] ∉ cands ∧
+      cands.length = 7 ∧ ∀ v ∈ cands, v.length = 3 := by
+  intro r q d cands
+  let B : Set (Option (Fin 3)) := {x | x.isSome}
+  let L : Set ℕ := {x | d (x, truthTableAnswers (q ⁻¹' B) r x) = true}
+  have hsel : ∀ u v, u ∈ B ∨ v ∈ B → (if optCyclicSel (u, v) then u else v) ∈ B := by
+    rintro (_ | u) (_ | v) huv
+    · simp [B] at huv
+    · simp [B, optCyclicSel]
+    · simp [B, optCyclicSel]
+    · cases optCyclicSel (some u, some v) <;> simp [B]
+  have hmem := trueVec_mem_batchCandidates (L := L) (r := r) (q := q) (d := d) hsel
+    (fun _ => Iff.rfl) [0, 1, 2]
+  have htrue : (letI := Classical.propDecidable;
+      [0, 1, 2].map fun x => decide (x ∈ L)) = [false, true, true] := by
+    have hex : ∃ x : Fin 3, [some (0 : Fin 3), some 1, none][x.val] = none := by decide
+    have h0 : 0 ∉ L := by simpa [L, B, r, q, d, truthTableAnswers] using hex
+    have h1 : 1 ∈ L := by simp [L, r, d, truthTableAnswers]
+    have h2 : 2 ∈ L := by simp [L, B, r, q, d, truthTableAnswers]
+    simp [h0, h1, h2]
+  refine ⟨htrue ▸ hmem, by decide +kernel, by simp [cands, length_batchCandidates, r],
+    fun v hv => by simpa using length_of_mem_batchCandidates hv⟩
+
+-- Non-constant query reduction `r w = w.length` matches ordinary truth-table reducibility
+-- against the vacuous `b = 0` parameter, and bounded-truth-table embedding lands at `(0, 1)`.
+example :
+    (PolyTimeTruthTableReducible encBits encBool {w : List Bool | w.any id} {true} ∧
+      PolyTimeSublinearTTReducible 0 0 encBits encBool {w : List Bool | w.any id} {true} ∧
+      PolyTimeSublinearTTReducible 2 0 encBits encBool {w : List Bool | w.any id} {true}) ∧
+    (PolyTimeSublinearTTReducible 0 1 encBool encBool {true} {true} ∧
+      PolyTimeSublinearTTReducible 1 1 encBool encBool {true}ᶜ {true}ᶜ) := by
+  have htt : PolyTimeTruthTableReducible encBits encBool {w : List Bool | w.any id} {true} := by
+    let r : List Bool → ℕ := List.length
+    let q : List Bool × ℕ → Bool := fun p => p.1.getD p.2 false
+    let d : List Bool × List Bool → Bool := fun p => p.2.any id
+    refine ⟨r, q, d, ⟨?_, ?_, ?_⟩, fun w => ?_⟩
+    · exact ComputableInPolyTime.length_bits
+    · exact ComputableInPolyTime.bitsGetDWithInput
+        (ComputableInPolyTime.fst _ _) (ComputableInPolyTime.snd _ _) false
+    · exact ComputableInPolyTime.anyWithInput
+        ((bits_encList_polyTime encBool).1.comp (ComputableInPolyTime.snd _ _))
+        (ComputableInPolyTime.snd _ _)
+    · have hans : truthTableAnswers (q ⁻¹' {true}) r w = w :=
+        List.ext_getElem (by simp [r]) fun i _ hi => by
+          simp [truthTableAnswers, q, List.getD_eq_getElem?_getD, hi]
+      simp [hans, d]
+  have hb0 : PolyTimeSublinearTTReducible 0 0 encBits encBool {w : List Bool | w.any id} {true} :=
+    htt.polyTimeSublinearTTReducible_zero 0
+  have hb0_back : PolyTimeTruthTableReducible encBits encBool {w : List Bool | w.any id} {true} :=
+    hb0.polyTimeTruthTableReducible
+  have hbtt : PolyTimeBTTReducible encBool encBool {true} {true} :=
+    ⟨2, fun _ => 2, fun p => p.1, fun p => p.2.getD 0 false && p.2.getD 1 false,
+      ⟨ComputableInPolyTime.const 2, ComputableInPolyTime.fst _ _,
+        ComputableInPolyTime.bool_and.comp
+          ((ComputableInPolyTime.bitsGetDWithInput (ComputableInPolyTime.snd _ _)
+              (ComputableInPolyTime.const 0) false).prod
+            (ComputableInPolyTime.bitsGetDWithInput (ComputableInPolyTime.snd _ _)
+              (ComputableInPolyTime.const 1) false)),
+        fun _ => le_rfl⟩,
+      fun b => by cases b <;> simp [truthTableAnswers]⟩
+  have h01 : PolyTimeSublinearTTReducible 0 1 encBool encBool {true} {true} :=
+    hbtt.polyTimeSublinearTTReducible
+  exact ⟨⟨hb0_back, hb0, htt.polyTimeSublinearTTReducible_zero 2⟩,
+    ⟨h01, (h01.mono (by decide) le_rfl).compl_left.compl_right⟩⟩
 
 end Selective
 
