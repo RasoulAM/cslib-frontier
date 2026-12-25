@@ -9,7 +9,9 @@ module
 
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.TFHEVariance
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.Automorphic
+meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.WindowedAutomorphic
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.Concrete
+meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.SignedPBS
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Support
@@ -56,6 +58,11 @@ External-module tests and multi-premise non-vacuity witnesses for
    encrypted-accumulator `phase_blindRotateAcc` with nonzero initial mask and noise, wrong-key and
    half-step initial-noise boundary refutations at `n = 16`, and linear-time compiled evaluation of
    `blindRotateAcc`, `blindRotate`, and `pbs` across `n = 4, 8, 16`.
+8. **Materialized approximate-signed blind-rotation and PBS compiled `#eval` regression checks
+   (`section SignedPBS`)**: verifies polynomial-time compiled evaluation of
+   `approxSignedBlindRotate` (`n = 4, 8, 16`) and `approxSignedPBS` (`n = 8, 16`) under both
+   approximate (`shift = 2, ℓ = 3`) and exact (`shift = 0, ℓ = 4`) signed gadgets at `q = 16384`,
+   plus a wrong-key negative check at `n = 16`.
 -/
 
 set_option linter.privateModule false
@@ -1023,6 +1030,66 @@ private meta def checkAutBlindRotateEvenSkip : Bool :=
   checkAutPBS_m3,
   checkAutBlindRotateEvenSkip)
 
+private meta def mkTestWBK (w m q ℓ_g ℓ_ak n b_g b_ak : ℕ)
+    (S : Negacyclic (ZMod q) (2 ^ m)) (s_in : Fin n → ℤ) :
+    WindowedAutBootKey w m q ℓ_g ℓ_ak n where
+  bk i := rgswEncrypt b_g S (negacyclicMonomial (s_in i : ZMod (2 * 2 ^ m)).val)
+    (fun _ => 1 + negacyclicX) (fun _ => 1) (fun _ => 0) (fun _ => 0)
+  ak r := mkTestKSK (2 ^ m) q ℓ_ak b_ak S (galoisAutomorph (5 ^ (r.val + 1)) odd_five.pow S)
+  akNeg := mkTestKSK (2 ^ m) q ℓ_ak b_ak S
+    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) S)
+
+private meta def checkWindowedAutMask {n : ℕ} (w m q ℓ b : ℕ) (a : Fin n → ZMod (2 * 2 ^ m)) :
+    Bool :=
+  let S : Negacyclic (ZMod q) (2 ^ m) := 1 + negacyclicX
+  let s_in : Fin n → ℤ := fun i => if i.val % 2 = 0 then 1 else -1
+  let body : ZMod (2 * 2 ^ m) := 4
+  let tv : Negacyclic (ZMod q) (2 ^ m) := Negacyclic.ofCoeffs fun i => ((i.val + 1 : ℕ) : ZMod q)
+  let wbk := mkTestWBK w m q ℓ ℓ n b b S s_in
+  let ct := windowedAutBlindRotate b b wbk a body tv
+  let rot := body - ∑ i : Fin n, a i * (s_in i : ZMod (2 * 2 ^ m))
+  let expected := negacyclicMonomial (2 * 2 ^ m - rot.val) * tv
+  decide (ct.phase S = expected)
+
+private meta def checkWindowedAutPBS_m3 : ZMod 3 :=
+  let q := 16383
+  let S : Negacyclic (ZMod q) (2 ^ 3) := 1 + negacyclicX
+  let s_in : Fin 2 → ℤ := ![1, -1]
+  let wbk := mkTestWBK 2 3 q 14 14 2 1 1 S s_in
+  let ksk : LWEKeySwitchKey (2 ^ 3) 2 q 14 :=
+    ⟨fun j r => ⟨![1, 1], (![1, 1] : Fin 2 → ZMod q) ⬝ᵥ (fun i => (s_in i : ZMod q)) +
+      (2 ^ (r.val * 1) : ZMod q) * S.coeffs j + (1 : ℤ)⟩⟩
+  let f : ZMod (2 * 2 ^ 3) → ZMod q := fun k => if k.val < 8 then 5461 else -5461
+  let ct_in : LWECiphertext 2 q :=
+    ⟨![1, 1], (![1, 1] : Fin 2 → ZMod q) ⬝ᵥ (fun i => (s_in i : ZMod q)) +
+      ((4093 : ℤ) : ZMod q)⟩
+  ZMod.modulusSwitch 3
+    ((windowedAutPBS 1 1 1 wbk ksk f ct_in).phase (fun i => (s_in i : ZMod q)))
+
+private meta def checkWindowedAutBoundary : Bool :=
+  let S : Negacyclic (ZMod 17) (2 ^ 2) := 1 + negacyclicX
+  let s_in : Fin 1 → ℤ := ![1]
+  let tv : Negacyclic (ZMod 17) (2 ^ 2) := Negacyclic.ofCoeffs fun i => ((i.val + 1 : ℕ) : ZMod 17)
+  let wbk2 := mkTestWBK 2 2 17 2 2 1 3 3 S s_in
+  let ctEven := windowedAutBlindRotate 3 3 wbk2 ![2] 0 tv
+  let expEven := negacyclicMonomial (2 * 2 ^ 2 - (0 - (2 : ZMod (2 * 2 ^ 2)) * (1 : ℤ)).val) * tv
+  let wbk0 := mkTestWBK 0 2 17 2 2 1 3 3 S s_in
+  let ct0 := windowedAutBlindRotate 3 3 wbk0 ![5] 0 tv
+  let exp0 := negacyclicMonomial (2 * 2 ^ 2 - (0 - (5 : ZMod (2 * 2 ^ 2)) * (1 : ℤ)).val) * tv
+  decide (ctEven.phase S ≠ expEven ∧ ct0.phase S ≠ exp0)
+
+/-- info: (true, true, true, true, true, true, true, 1, true) -/
+#guard_msgs in
+#eval (checkWindowedAutMask 2 3 17 3 2 (![5, 3] : Fin 2 → ZMod (2 * 2 ^ 3)),
+  checkWindowedAutMask 2 3 17 3 2 (![15, 1] : Fin 2 → ZMod (2 * 2 ^ 3)),
+  checkWindowedAutMask 2 3 17 3 2 (![13] : Fin 1 → ZMod (2 * 2 ^ 3)),
+  checkWindowedAutMask 2 3 17 3 2 (![15] : Fin 1 → ZMod (2 * 2 ^ 3)),
+  checkWindowedAutMask 2 3 17 3 2 (![0] : Fin 1 → ZMod (2 * 2 ^ 3)),
+  checkWindowedAutMask 2 4 17 4 2 (fun i : Fin 4 => ((2 * i.val + 1 : ℕ) : ZMod (2 * 2 ^ 4))),
+  checkWindowedAutMask 3 4 17 4 2 (![1, 31] : Fin 2 → ZMod (2 * 2 ^ 4)),
+  checkWindowedAutPBS_m3,
+  checkWindowedAutBoundary)
+
 end Automorphic
 
 end Concrete
@@ -1083,3 +1150,59 @@ private meta def runMaterializedPBS2048 (n : ℕ) (eIn : ℤ) : ℕ :=
   runMaterializedBlindRotate16 16 false (-2),
   runMaterializedPBS2048 8 10,
   runMaterializedPBS2048 8 1024)
+
+section SignedPBS
+
+private meta def runMaterializedSignedBR (n ℓ shift : ℕ) (useWrongKey : Bool) : ℕ :=
+  let q := 16384
+  let S : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, -1, 0, 1]
+  let s_in : Fin n → Bool := fun i => if useWrongKey then false else decide (i.val = 0)
+  let e : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, -1, 1, 0]
+  let a₀ : Fin n → Fin ℓ → Negacyclic (ZMod q) 4 := fun i j =>
+    Negacyclic.ofCoeffs fun r => ((3 * i.val + 5 * j.val + 7 * r.val + 3 : ℕ) : ZMod q)
+  let a₁ : Fin n → Fin ℓ → Negacyclic (ZMod q) 4 := fun i j =>
+    Negacyclic.ofCoeffs fun r => ((5 * i.val + 3 * j.val + 11 * r.val + 2 : ℕ) : ZMod q)
+  let bk : Fin n → RGSWCiphertext 4 q ℓ := fun i =>
+    rgswEncrypt 4 (castPoly S) ((2 ^ shift : ZMod q) • (if s_in i then 1 else 0))
+      (a₀ i) (a₁ i) (fun _ => e) (fun _ => e)
+  let f : ZMod 8 → ZMod q := fun x =>
+    if x.val < 4 then -((2 * (q / 3) : ℕ) : ZMod q) else ((2 * (q / 3) : ℕ) : ZMod q)
+  let a_br : Fin n → ZMod 8 := fun i => if i.val = 0 then 4 else 0
+  let ct := approxSignedBlindRotate 4 shift bk a_br 3 (testPoly f)
+  (ZMod.modulusSwitch 3 ((ct.phase (castPoly S)).coeffs 0)).val
+
+private meta def runMaterializedSignedPBS (n ℓ shift : ℕ) : ℕ :=
+  let q := 16384
+  let S : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, -1, 0, 1]
+  let s_in : Fin n → Bool := fun i => decide (i.val = 0)
+  let e : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, -1, 1, 0]
+  let a₀ : Fin n → Fin ℓ → Negacyclic (ZMod q) 4 := fun i j =>
+    Negacyclic.ofCoeffs fun r => ((3 * i.val + 5 * j.val + 7 * r.val + 3 : ℕ) : ZMod q)
+  let a₁ : Fin n → Fin ℓ → Negacyclic (ZMod q) 4 := fun i j =>
+    Negacyclic.ofCoeffs fun r => ((5 * i.val + 3 * j.val + 11 * r.val + 2 : ℕ) : ZMod q)
+  let bk : Fin n → RGSWCiphertext 4 q ℓ := fun i =>
+    rgswEncrypt 4 (castPoly S) ((2 ^ shift : ZMod q) • (if s_in i then 1 else 0))
+      (a₀ i) (a₁ i) (fun _ => e) (fun _ => e)
+  let ksk : LWEKeySwitchKey 4 n q 4 := ⟨fun j r =>
+    let mask : Fin n → ZMod q :=
+      fun i => ((7 * j.val + 3 * r.val + 5 * i.val + 7 : ℕ) : ZMod q)
+    ⟨mask, mask ⬝ᵥ binarySecret q s_in +
+      ((2 ^ (r.val * 4) : ZMod q) * (castPoly (q := q) S).coeffs j + 1)⟩⟩
+  let f : ZMod 8 → ZMod q := fun x =>
+    if x.val < 4 then -((2 * (q / 3) : ℕ) : ZMod q) else ((2 * (q / 3) : ℕ) : ZMod q)
+  let a_in : Fin n → ZMod q := fun i => if i.val = 0 then (2048 : ZMod q) else 0
+  let ct_in : LWECiphertext n q := ⟨a_in, ((-2047 : ℤ) : ZMod q)⟩
+  let ct_out := approxSignedPBS 4 shift 4 bk ksk f ct_in
+  (ZMod.modulusSwitch 3 (ct_out.phase (binarySecret q s_in))).val
+
+/-- info: (2, 2, 2, 1, 2, 2, 2) -/
+#guard_msgs in
+#eval (runMaterializedSignedBR 4 3 2 false,
+  runMaterializedSignedBR 8 3 2 false,
+  runMaterializedSignedBR 16 3 2 false,
+  runMaterializedSignedBR 16 3 2 true,
+  runMaterializedSignedPBS 8 3 2,
+  runMaterializedSignedPBS 16 3 2,
+  runMaterializedSignedPBS 8 4 0)
+
+end SignedPBS
