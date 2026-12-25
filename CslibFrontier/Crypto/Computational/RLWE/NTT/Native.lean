@@ -60,12 +60,10 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.negacyclicNTTMulResidues`: negacyclic polynomial multiplication on `List ℕ`
   via forward NTT, pointwise modular product, and inverse NTT.
 
+All four transforms return lists of length `2 ^ m`.
+
 ## Main results
 
-* `Cslib.Crypto.RLWE.length_radix2NTTResidues`,
-  `Cslib.Crypto.RLWE.length_negacyclicNTTResidues`,
-  `Cslib.Crypto.RLWE.length_negacyclicINTTResidues`,
-  `Cslib.Crypto.RLWE.length_negacyclicNTTMulResidues`: exact output lengths `2 ^ m`.
 * `Cslib.Crypto.RLWE.radix2NTTResidues_polyResidues`,
   `Cslib.Crypto.RLWE.negacyclicNTTResidues_eval_negacyclicNTT`,
   `Cslib.Crypto.RLWE.negacyclicINTTResidues_eval_negacyclicINTT`,
@@ -398,12 +396,19 @@ theorem negacyclicNTTResidues_crtEquiv {m q ψ : ℕ} [Fact q.Prime]
 
 /-- Unconditional equivalence between `negacyclicINTTResidues` and `negacyclicINTT` under
 `ArithQuery.honest`. -/
-theorem negacyclicINTTResidues_eval_negacyclicINTT {m q : ℕ} [NeZero q] (ψ : ℕ)
+theorem negacyclicINTTResidues_eval_negacyclicINTT {m q : ℕ} (ψ : ℕ)
     (y : Fin (2 ^ m) → ZMod q) :
     negacyclicINTTResidues m q ψ (polyResidues y) =
       polyResidues ((negacyclicINTT m (fun j => (ψ : ZMod q) ^ j)
         (fun j => (BinaryGcd.modInv ψ q : ZMod q) ^ j)
         (BinaryGcd.modInv (2 ^ m) q : ZMod q) y).eval honest).coeffs := by
+  rcases eq_or_ne q 0 with rfl | hq
+  · have hn0 : BinaryGcd.modInv (2 ^ m) 0 = 0 :=
+      Nat.eq_zero_of_le_zero (BinaryGcd.modInv_le (2 ^ m) 0)
+    apply List.ext_getElem (by simp [negacyclicINTTResidues, polyResidues]) fun i _ _ => ?_
+    simp [negacyclicINTTResidues, hn0, polyResidues, negacyclicINTT, ifft, FreeM.eval_bind,
+      FreeM.eval_mOfFn, doMul, FreeM.eval_lift, honest]
+  have : NeZero q := ⟨hq⟩
   rw [negacyclicINTTResidues, radix2NTTResidues_polyResidues, natCast_sq_mod_pow]
   apply List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
   have him : i < 2 ^ m := by simpa using hi
@@ -504,11 +509,19 @@ private theorem eval_fft_congr {R : Type} [CommRing R] :
 
 /-- Unconditional equivalence between `negacyclicNTTMulResidues` and `negacyclicNTTMul` under
 `ArithQuery.honest`. -/
-theorem negacyclicNTTMulResidues_eval_negacyclicNTTMul {m q : ℕ} [NeZero q] (ψ : ℕ)
+theorem negacyclicNTTMulResidues_eval_negacyclicNTTMul {m q : ℕ} (ψ : ℕ)
     (a b : Negacyclic (ZMod q) (2 ^ m)) :
     negacyclicNTTMulResidues m q ψ (polyResidues a.coeffs) (polyResidues b.coeffs) =
       polyResidues ((negacyclicNTTMul m (ψ : ZMod q) (BinaryGcd.modInv ψ q : ZMod q)
         (BinaryGcd.modInv (2 ^ m) q : ZMod q) a b).eval honest).coeffs := by
+  rcases eq_or_ne q 0 with rfl | hq
+  · have hn0 : BinaryGcd.modInv (2 ^ m) 0 = 0 :=
+      Nat.eq_zero_of_le_zero (BinaryGcd.modInv_le (2 ^ m) 0)
+    apply List.ext_getElem
+      (by simp [negacyclicNTTMulResidues, negacyclicINTTResidues, polyResidues]) fun i _ _ => ?_
+    simp [negacyclicNTTMulResidues, negacyclicINTTResidues, hn0, polyResidues, negacyclicNTTMul,
+      negacyclicINTT, ifft, FreeM.eval_bind, FreeM.eval_mOfFn, doMul, FreeM.eval_lift, honest]
+  have : NeZero q := ⟨hq⟩
   have hpow (r : ZMod q) (j : ℕ) (hj : j < 2 ^ m) :
       ((FFT.powersFrom r (2 ^ m) 1).eval honest).getD j 1 = r ^ j := by
     have hlen := FFT.length_eval_powersFrom (fun {ι} => (honest : ArithQuery (ZMod q) ι → ι))
@@ -553,16 +566,40 @@ theorem negacyclicNTTMulResidues_polyResidues {m q ψ : ℕ}
   rw [negacyclicNTTMulResidues_eval_negacyclicNTTMul, eval_negacyclicNTTMul hζ hψInv hnInv]
 
 /-- Exact agreement between radix-2 NTT multiplication `negacyclicNTTMulResidues` and the
-schoolbook negacyclic residue multiplier `Cslib.negacyclicMulResidues`. -/
+schoolbook negacyclic residue multiplier `Cslib.negacyclicMulResidues` on arbitrary coefficient
+lists `a b : List ℕ`. -/
 theorem negacyclicNTTMulResidues_eq_negacyclicMulResidues {m q ψ : ℕ}
-    (hζ : (ψ : ZMod q) ^ (2 ^ m) = -1) (hcopN : Nat.Coprime (2 ^ m) q)
-    (a b : Negacyclic (ZMod q) (2 ^ m)) :
-    negacyclicNTTMulResidues m q ψ (polyResidues a.coeffs) (polyResidues b.coeffs) =
-      Cslib.negacyclicMulResidues (2 ^ m) q (polyResidues a.coeffs) (polyResidues b.coeffs) := by
+    (hζ : (ψ : ZMod q) ^ (2 ^ m) = -1) (hcopN : Nat.Coprime (2 ^ m) q) (a b : List ℕ) :
+    negacyclicNTTMulResidues m q ψ a b = Cslib.negacyclicMulResidues (2 ^ m) q a b := by
   have : NeZero q := neZero_of_natCast_pow_eq_neg_one hζ
-  rw [negacyclicNTTMulResidues_polyResidues hζ hcopN]
-  simpa only [polyResidues, Negacyclic.coeffs_mul] using
-    (negacyclicMulResidues_ofFn (NeZero.pos q) a.coeffs b.coeffs).symm
+  let pa := decodePolyResidues (2 ^ m) q a
+  let pb := decodePolyResidues (2 ^ m) q b
+  have hof (l : List ℕ) : Polynomial.ofCoeffList ((l.take (2 ^ m)).map Int.ofNat) =
+      Polynomial.ofCoeffList (List.ofFn fun j : Fin (2 ^ m) => (l.getD j.val 0 : ℤ)) := by
+    ext k
+    by_cases hk : k < 2 ^ m
+    · simp only [Polynomial.coeff_ofCoeffList, List.getD_eq_getElem?_getD, List.getElem?_map,
+        List.getElem?_take_of_lt hk, List.getElem?_ofFn, hk, ↓reduceDIte, Option.getD_some]
+      cases l[k]? <;> rfl
+    · simp [Polynomial.coeff_ofCoeffList, List.getD_eq_getElem?_getD, hk]
+  have hlhs : negacyclicNTTMulResidues m q ψ a b = polyResidues (pa * pb).coeffs := by
+    dsimp only [negacyclicNTTMulResidues]
+    rw [negacyclicNTTResidues_padResidues (a := a), negacyclicNTTResidues_padResidues (a := b),
+      padResidues_eq_polyResidues, padResidues_eq_polyResidues]
+    exact negacyclicNTTMulResidues_polyResidues hζ hcopN pa pb
+  rw [hlhs]
+  refine List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
+  have him : i < 2 ^ m := by simpa [polyResidues] using hi
+  have hcast := congrFun (map_negacyclicMul (Int.castRingHom (ZMod q))
+    (fun j : Fin (2 ^ m) => (a.getD j.val 0 : ℤ)) (fun j => (b.getD j.val 0 : ℤ))) ⟨i, him⟩
+  simp only [polyResidues, List.getElem_ofFn, Cslib.negacyclicMulResidues, List.getElem_map,
+    List.getElem_range]
+  rw [← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet (by omega),
+    ← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet (by omega),
+    hof a, hof b, ← negacyclicMul_eq_coeff_mul _ _ ⟨i, him⟩, ← ZMod.val_intCast,
+    Int.toNat_natCast]
+  simpa [pa, pb, decodePolyResidues, Negacyclic.coeffs_mul, Function.comp_def] using
+    congrArg ZMod.val hcast.symm
 
 /-! ### 3. Polynomial-Time Turing Machine Certificates -/
 
@@ -704,17 +741,6 @@ theorem computableInPolyTime_negacyclicNTTMulResidues {α : Type} {enc : α ↪ 
 
 /-! ### 4. Concrete Non-Degenerate Witnesses -/
 
-private theorem modInv_eq_of_mul {q a r : ℕ} [NeZero q] (hcop : Nat.Coprime a q) (hr : r < q)
-    (hmul : (a : ZMod q) * (r : ZMod q) = 1) : BinaryGcd.modInv a q = r := by
-  have h1 : (BinaryGcd.modInv a q : ZMod q) * (a : ZMod q) = 1 := modInv_mul_self_eq_one hcop
-  have h2 : (BinaryGcd.modInv a q : ZMod q) = (r : ZMod q) := by
-    calc (BinaryGcd.modInv a q : ZMod q)
-        = (BinaryGcd.modInv a q : ZMod q) * ((a : ZMod q) * (r : ZMod q)) := by
-          rw [hmul, mul_one]
-      _ = (r : ZMod q) := by rw [← mul_assoc, h1, one_mul]
-  simpa only [ZMod.val_natCast_of_lt (BinaryGcd.modInv_lt (a := a) (NeZero.pos q)),
-    ZMod.val_natCast_of_lt hr] using congrArg ZMod.val h2
-
 private example :
     let a : Negacyclic (ZMod 17) 4 := Negacyclic.ofCoeffs ![1, 2, 3, 4]
     let b : Negacyclic (ZMod 17) 4 := Negacyclic.ofCoeffs ![5, 6, 7, 8]
@@ -725,12 +751,12 @@ private example :
       negacyclicNTTMulResidues 2 17 2 (polyResidues a.coeffs) (polyResidues b.coeffs) =
         polyResidues (a * b).coeffs ∧
       polyResidues (a * b).coeffs = [12, 15, 2, 9] := by
-  have hinv2 : BinaryGcd.modInv 2 17 = 9 :=
-    modInv_eq_of_mul (by decide) (by decide) (by decide)
-  have hinv4 : BinaryGcd.modInv (2 ^ 2) 17 = 13 :=
-    modInv_eq_of_mul (by decide) (by decide) (by decide)
+  have : Fact (1 < 17) := ⟨by decide⟩
   dsimp only [negacyclicNTTMulResidues, negacyclicINTTResidues]
-  rw [hinv2, hinv4]
+  rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    ZMod.inv_eq_of_mul_eq_one 17 ((2 : ℕ) : ZMod 17) 9 (by decide),
+    ZMod.inv_eq_of_mul_eq_one 17 ((2 ^ 2 : ℕ) : ZMod 17) 13 (by decide)]
   decide
 
 private example :
@@ -740,12 +766,12 @@ private example :
       negacyclicNTTMulResidues 1 85 38 (polyResidues a.coeffs) (polyResidues b.coeffs) =
         polyResidues (a * b).coeffs ∧
       polyResidues (a * b).coeffs = [27, 31] := by
-  have hinv38 : BinaryGcd.modInv 38 85 = 47 :=
-    modInv_eq_of_mul (by decide) (by decide) (by decide)
-  have hinv2 : BinaryGcd.modInv (2 ^ 1) 85 = 43 :=
-    modInv_eq_of_mul (by decide) (by decide) (by decide)
+  have : Fact (1 < 85) := ⟨by decide⟩
   dsimp only [negacyclicNTTMulResidues, negacyclicINTTResidues]
-  rw [hinv38, hinv2]
+  rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    ZMod.inv_eq_of_mul_eq_one 85 ((38 : ℕ) : ZMod 85) 47 (by decide),
+    ZMod.inv_eq_of_mul_eq_one 85 ((2 ^ 1 : ℕ) : ZMod 85) 43 (by decide)]
   decide
 
 end Cslib.Crypto.RLWE
