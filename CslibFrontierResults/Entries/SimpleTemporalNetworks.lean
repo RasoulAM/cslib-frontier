@@ -11,6 +11,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.Decoupling
 import CslibFrontier.Algorithms.TemporalNetworks.Dispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.IncrementalPathConsistency
 import CslibFrontier.Algorithms.TemporalNetworks.LessGreedyDecoupling
+import CslibFrontier.Algorithms.TemporalNetworks.LocalIncrementalPathConsistency
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalDecoupling
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalDispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalNetwork
@@ -18,6 +19,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.RelativeDecoupling
 import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.SimultaneousTimePoints
 import CslibFrontier.Algorithms.TemporalNetworks.StartTimePoint
+import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.ConstraintTightening
 
 /-! # Simple temporal networks: consistency, the minimal network, dispatchability and decoupling -/
 
@@ -510,9 +512,10 @@ register_result "incremental-partial-path-consistency" where
     (https://github.com/cslib-community/cslib-frontier/pull/22278#issuecomment-8055662905). \
     It compared the statements and definitions with the published paper and tested the algorithm \
     on random networks, but did not run a full build."
-  scope := "Correctness only: the time and space bound of Theorem 3 is not formalized, and \
-    neither is the improved variant of Theorem 5. The graph is finite and chordal, and need not \
-    be connected; the tightened pair is an edge; the new bound is finite; weights lie in a \
+  scope := "Correctness only: the time bound of Theorem 3 is in the entry \
+    word-ram-incremental-partial-path-consistency, and the space bound is not formalized. The \
+    improved variant of Theorem 5 is a separate entry. The graph is finite and chordal, and need \
+    not be connected; the tightened pair is an edge; the new bound is finite; weights lie in a \
     linearly ordered commutative monoid instead of the reals, with cancellation for the results \
     on schedules and on the distances of the tightened network. Partial path consistency is \
     defined by the triangle inequality in every triangle, and isPartiallyPathConsistent_iff \
@@ -524,3 +527,88 @@ register_result "incremental-partial-path-consistency" where
     is still right. Lemma 1 is the corollary on maximum cardinality search, for every way to \
     break ties; the algorithm takes the first vertex of the input list. Line 9 of Algorithm 1 is \
     read as a maximum over the unvisited vertices, as its text intends."
+
+open Cslib.Algorithms.TemporalNetworks IncrementalPathConsistency in
+register_result "local-incremental-partial-path-consistency" where
+  title := "After a constraint is tightened, partial path consistency can be restored by full \
+    visits only of the ends of changed entries (after Planken, de Weerdt and Yorke-Smith 2010)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := PlankenDeWeerdtYorkeSmith2010,
+      theorem := "Theorem 5 (correctness), with Procedure Tag-improved",
+      locator := "Section 3, pp. 131-132: Lemma 4, Procedure Tag-improved, Theorem 5" }
+  ]
+  theorems := [
+    tightenLocal_eq_tighten,
+    mem_localRun_iff
+  ]
+  corollaries := [nodup_localRun]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-24, at commit 5568fc1ef5a79af83cfc40045d3a92f589c812cd, \
+    recorded on #22302 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22302#issuecomment-8057038292). \
+    It compared the statements and definitions with the published paper and tested the algorithm \
+    on random networks, but did not run a full build. The statement of tightenLocal_eq_tighten \
+    then changed, and was checked again in the same way at commit \
+    01e9f9db8ee418faa8296b54fd8844384dc7e8b2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22302#issuecomment-8058170898)."
+  scope := "Correctness only: the time bounds of Theorem 5 are in the entry \
+    word-ram-incremental-partial-path-consistency. The improved \
+    algorithm returns the same as the basic algorithm of the entry \
+    incremental-partial-path-consistency, for the same networks, so the results there carry over. \
+    The two agree for every list of vertices, also if some are missing, but the correctness \
+    results need a list with all vertices. \
+    The vertices visited in full are exactly the start of the tightened arc and the ends of the \
+    changed entries; this part holds for every network. If the bound does not change, the start \
+    is visited in full although no entry changes. Lemma 4 is not stated by itself. It says that \
+    any updated shortest path stays within the ends of changed entries, which can fail for ties; \
+    the module proves by a perfect elimination order that some shortest paths do. Line 9 of \
+    Algorithm 1 is read as a maximum over the unvisited vertices. The stored distances of a \
+    visited vertex without changed entries may be lowered later, unlike in the source, but they \
+    are not read again."
+
+open Cslib.Algorithms.WordRAM.ConstraintTightening in
+register_result "word-ram-incremental-partial-path-consistency" where
+  title := "Partial path consistency can be restored after a constraint is tightened in time \
+    linear in the degrees of the ends of changed entries (after Planken, de Weerdt and \
+    Yorke-Smith 2010)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := PlankenDeWeerdtYorkeSmith2010,
+      theorem := "Theorems 3 and 5 (running time)",
+      locator := "Section 3, pp. 130-132: Algorithm 1, Theorem 3, Procedure Tag-improved, \
+        Theorem 5" }
+  ]
+  theorems := [exists_tighten_program]
+  corollaries := [exists_tighten_program_min]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-25, at commit d65dcaf6198ef94d7dd2573979c0fe50c41a17cb, \
+    recorded on #22320 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22320#issuecomment-8058389357). \
+    It compared the statements and definitions with the published paper and ran the Lean program \
+    on random networks, but did not run a full build. Later changes to proofs and to the \
+    definition of the arc swap were checked at commit \
+    1c9adee16cf460c91110500721bd27c85193bfdd \
+    (https://github.com/cslib-community/cslib-frontier/pull/22320#issuecomment-8059183869)."
+  scope := "A fixed word-RAM program for one update of a network with integer or infinite \
+    entries on n numbered vertices and m edges, at every word width that fits a bound linear in \
+    n, m and n times the largest absolute value of an entry or the new bound. It returns the \
+    entries of the entry incremental-partial-path-consistency, or finds that the network becomes \
+    inconsistent. The number of instructions is at most a constant, which is not given, times \
+    the sum of the degrees of the touched vertices: the tail of the tightened arc and the ends \
+    of the changed entries. So it is at most a constant times m, and a constant times the number \
+    of touched vertices times the greatest degree. The first bound of the source is stated for \
+    Algorithm 1 too, which has no program here; the program for the improved algorithm has the \
+    same output within this bound. The space bound is not formalized. The source counts the tail \
+    among the ends of changed entries, which is not so when no entry changes; here it always \
+    counts as touched, and it is the only touched vertex if the network becomes inconsistent. \
+    The source does not discuss the time for initial values, which cost nothing here because \
+    unused memory is zero. The program does not clear its workspace, so a second update in the \
+    same memory is not covered; the source resets its arrays in every call. The input is in \
+    memory at the start, and the time to load it is not counted. The source assumes a connected \
+    graph; this is not needed here. The graph is given by its arcs, sorted by their tails, with \
+    the start of each vertex in this list. Opposite arcs have numbers 2k and 2k + 1, and the new \
+    bound comes with the number of its arc. That it is chordal and the network is partially \
+    path-consistent is assumed, not tested. The new entries replace the old ones in memory."
