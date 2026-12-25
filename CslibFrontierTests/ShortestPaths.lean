@@ -5,9 +5,8 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.Algorithms.Lean.Query.ShortestPaths.MinPlus
-import CslibFrontier.Algorithms.ShortestPaths.Power
-import CslibFrontier.Algorithms.ShortestPaths.Potential
-import Mathlib.Data.Fin.VecNotation
+import CslibFrontier.Algorithms.ShortestPaths.Closure
+import Mathlib.Data.ZMod.Defs
 
 /-!
 # All-pairs shortest paths and certifying Bellman–Ford potential tests
@@ -17,7 +16,12 @@ Kernel-checked runs of:
   `MinTropical (WithTop ℤ)` with a negative edge and exact query counts;
 * Certifying Bellman–Ford (`ArcGraph.findNegCycleOrPotential`) on boundary multigraphs: a feasible
   graph with a negative edge, a negative 2-cycle, parallel arcs between the same endpoints, and a
-  negative self-loop.
+  negative self-loop;
+* `close` and its materialized `@[csimp]` replacement `closeImpl` across empty pivot lists,
+  negative-cycle stops, duplicate and partial pivot lists (exercising off-pivot replay and
+  coincidental pivot row/column matches with distinct direct entries), a non-monotone linearly
+  ordered commutative monoid (`ZMod 3`), and compiled `#guard` all-pairs checks on 40-vertex DAG
+  and dense matrices.
 -/
 
 namespace CslibFrontierTests.ShortestPaths
@@ -138,5 +142,119 @@ example :
     (testGraph (Fin 1)).findNegCycleOrPotential (List.finRange 1) [⟨0, 0, -1⟩] =
       Sum.inl [⟨0, 0, -1⟩] := by
   decide +kernel
+
+/-! ### Materialized `closeImpl` correctness and boundary regressions -/
+
+private def closeTestMat (D : Fin 4 → Fin 4 → WithTop ℤ) (ks : List (Fin 4)) :
+    Fin 4 ⊕ List (List (WithTop ℤ)) :=
+  match closeImpl D ks with
+  | .inl k => .inl k
+  | .inr D' => .inr ((List.finRange 4).map fun i => (List.finRange 4).map fun j => D' i j)
+
+private def closeSpecMat (D : Fin 4 → Fin 4 → WithTop ℤ) (ks : List (Fin 4)) :
+    Fin 4 ⊕ List (List (WithTop ℤ)) :=
+  match closeWith (fun M => M) relax D ks with
+  | .inl k => .inl k
+  | .inr D' => .inr ((List.finRange 4).map fun i => (List.finRange 4).map fun j => D' i j)
+
+/-- A 4-vertex matrix with negative edge `1 -> 2` (`-2`), positive return `2 -> 1` (`3`),
+and an off-pivot vertex `3`. -/
+private def partialD : Fin 4 → Fin 4 → WithTop ℤ := fun i j =>
+  match i.val, j.val with
+  | 0, 1 => (4 : ℤ)
+  | 0, 2 => (5 : ℤ)
+  | 1, 2 => (-2 : ℤ)
+  | 2, 1 => (3 : ℤ)
+  | 2, 3 => (1 : ℤ)
+  | 3, 0 => (2 : ℤ)
+  | _, _ => ⊤
+
+/-- Empty pivot list returns the original matrix unchanged. -/
+example : closeTestMat partialD [] = closeSpecMat partialD [] := by
+  decide +kernel
+
+/-- Partial pivot list with a repeated pivot `[1, 2, 1]` exercises both pivot-table hits and
+off-pivot fallback replay for vertices `0` and `3`. -/
+example : closeTestMat partialD [1, 2, 1] = closeSpecMat partialD [1, 2, 1] := by
+  decide +kernel
+
+/-- Closing through all 4 vertices agrees entrywise between `closeImpl` and `closeWith`. -/
+example : closeTestMat partialD (List.finRange 4) = closeSpecMat partialD (List.finRange 4) := by
+  decide +kernel
+
+/-- Negative cycle `1 -> 2 -> 1` (weight `-1`) stops at pivot `2` in both `closeImpl` and
+`closeWith`. -/
+private def negCycleD : Fin 4 → Fin 4 → WithTop ℤ := fun i j =>
+  if i = 2 ∧ j = 1 then (1 : ℤ) else partialD i j
+
+example : closeTestMat negCycleD (List.finRange 4) = .inl 2 ∧
+    closeSpecMat negCycleD (List.finRange 4) = .inl 2 := by
+  decide +kernel
+
+/-- Off-pivot vertex `2` has the exact same row and column against pivots `[0, 1]` as pivot `0`,
+but a different direct entry `D 2 2 = 10` vs `D 0 0 = 7`; the direct-entry guard prevents returning
+`P_final[0][0]` for `(2, 2)`. -/
+private def dupRowColD : Fin 3 → Fin 3 → WithTop ℤ := fun i j =>
+  match i.val, j.val with
+  | 0, 0 => (7 : ℤ)
+  | 0, 1 => (5 : ℤ)
+  | 1, 0 => (5 : ℤ)
+  | 1, 1 => (0 : ℤ)
+  | 2, 0 => (7 : ℤ)
+  | 2, 1 => (5 : ℤ)
+  | 0, 2 => (7 : ℤ)
+  | 1, 2 => (5 : ℤ)
+  | 2, 2 => (10 : ℤ)
+  | _, _ => ⊤
+
+example :
+    (match closeImpl dupRowColD [0, 1] with
+     | .inl _ => none
+     | .inr D' => some (D' 2 2, D' 0 0)) =
+      some (((10 : ℤ) : WithTop ℤ), ((7 : ℤ) : WithTop ℤ)) ∧
+    (match closeWith (fun M => M) relax dupRowColD [0, 1] with
+     | .inl _ => none
+     | .inr D' => some (D' 2 2, D' 0 0)) =
+      some (((10 : ℤ) : WithTop ℤ), ((7 : ℤ) : WithTop ℤ)) := by
+  decide +kernel
+
+/-- Non-monotone linearly ordered commutative monoid (`ZMod 3` with `0 < 1 < 2`): `close` and
+`closeImpl` both return `1` (not `2`), confirming soundness without `IsOrderedAddMonoid`. -/
+example :
+    letI : LinearOrder (ZMod 3) := inferInstanceAs (LinearOrder (Fin 3))
+    (match closeImpl (G := ZMod 3) (fun _ _ : Fin 1 => ((2 : ZMod 3) : WithTop (ZMod 3))) [0] with
+     | .inl _ => none
+     | .inr D' => some (D' 0 0)) = some ((1 : ZMod 3) : WithTop (ZMod 3)) := by
+  decide +kernel
+
+/-- Equational check linking `close` to `closeImpl` via `close_eq_closeImpl`. -/
+example : close partialD [1, 2, 1] = closeImpl partialD [1, 2, 1] := by
+  rw [close_eq_closeImpl]
+
+private def allPairsChecksum (m : ℕ) (dense : Bool) : ℕ :=
+  let D : Fin m → Fin m → WithTop ℤ := fun i j =>
+    if i == j then (0 : ℤ)
+    else if i.val + 1 == j.val then (1 : ℤ)
+    else if i.val < j.val then ((j.val - i.val + 2 : ℕ) : ℤ)
+    else if dense then ((i.val - j.val + 5 : ℕ) : ℤ)
+    else ⊤
+  match close D (List.finRange m) with
+  | .inl k => k.val
+  | .inr D' =>
+    (List.finRange m).foldl (fun acc i =>
+      (List.finRange m).foldl (fun acc2 j =>
+        match D' i j with
+        | ⊤ => acc2
+        | (z : ℤ) => acc2 + z.natAbs) acc) 0
+
+-- Compiled runtime checks verifying `closeImpl` on 40-vertex DAG and dense graphs.
+set_option linter.hashCommand false in
+#guard allPairsChecksum 10 false = 165
+
+set_option linter.hashCommand false in
+#guard allPairsChecksum 40 false = 10660
+
+set_option linter.hashCommand false in
+#guard allPairsChecksum 40 true = 25220
 
 end CslibFrontierTests.ShortestPaths
