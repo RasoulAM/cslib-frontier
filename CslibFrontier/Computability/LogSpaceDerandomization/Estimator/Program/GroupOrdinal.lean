@@ -31,7 +31,8 @@ the list before the group at the representative of the candidate, and zero witho
 Likewise `encodedCand_oldLen_add` unfolds the candidates at the new terms: the candidate
 `n + e` is the endpoint of the descriptor `e`, so it is a candidate `y` exactly when the
 descriptor `e` ends at the value of `y` (`encodedCand_oldLen_add_eq_some_iff`, for endpoints
-below `P`).
+below `P`). `representatives_eq` unfolds the representatives: a candidate without a smaller one
+at the same position (`IsRep`), and none otherwise.
 
 ## Main definitions
 
@@ -111,6 +112,18 @@ theorem encodedOldEntry_eq_lookup (j c' : ℕ) (ν : Fin 2) :
         fun y => (encodedGroupDigits read p N ζBits ηBits c margin τ M σ x j).lookup
           (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j) y ν := by
   rw [encodedOldEntry]
+
+open Classical in
+/-- The representative of the candidate `c'` of the group `j` is the candidate itself if no
+smaller candidate has its position (`IsRep`), and none otherwise (the interface of
+`encodedCand` in `ClampedRowDigits.representatives`). -/
+theorem representatives_eq (j c' : ℕ) :
+    (encodedGroupDigits read p N ζBits ηBits c margin τ M σ x j).representatives
+        (encodedCandidateRow read p N τ M σ x) concreteParams.K M j c' =
+      if IsRep (encodedCand read p N ζBits ηBits c margin τ M σ x j) c' then
+        encodedCand read p N ζBits ηBits c margin τ M σ x j c' else none := by
+  rw [encodedCand]
+  rfl
 
 open Classical in
 /-- **The ordinal lemma.** The old entry at a representative `c'` below the length of the list

@@ -7,7 +7,8 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Program.GroupOld
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Program.GroupCand
+public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Program.GroupIncr
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Program.Increment
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.WithCallsDigits.PrimSet
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
@@ -28,6 +29,10 @@ registers of the outer frame and puts them back. The file also gives the represe
 candidate as a test procedure (`repTestBody_testProc`), which gates the increment: without a
 representative the increment is zero.
 
+The increment procedure of a group is that gate around the sum tree (`gateBody`), with the
+endpoint test of `incrTestBody` at the leaves (`incrTestBody_sumTestProc`); it meets its
+specification `IncrAt` (`incrBody_incrAt`).
+
 ## Main definitions
 
 * `repTestBody`: the representative test of the candidate of a request.
@@ -39,6 +44,8 @@ representative the increment is zero.
 * `repTestBody_testProc`: the representative test answers `IsRep`.
 * `incrSum_digitProc`: the sum tree in its frame answers the increment digits at the registers of
   a request.
+* `incrTestBody_sumTestProc`: the endpoint test is the test of the leaves of the sum tree.
+* `incrBody_incrAt`: the gated increment sum meets `IncrAt`.
 -/
 
 public section
@@ -404,5 +411,273 @@ theorem incrSum_digitProc {m sb ksl kcn kdk khf kz ib ig st' dd cl' tst pl J JL 
   rintro r (rfl | rfl | rfl | rfl | rfl | hr)
   exacts [⟨Ne.symm hplsl, hslL⟩, ⟨Ne.symm hplc, hcnt.2.2⟩, ⟨Ne.symm hpldk, hdk.2.2⟩,
     ⟨Ne.symm hplh, hhalf.2.2⟩, ⟨Ne.symm hplo, hidx ▸ hidxL⟩, ⟨fun h => hplO (h ▸ hr), hout r hr⟩]
+
+/-! ### The increment procedure -/
+
+section Incr
+
+variable {P : ℕ} [Fact P.Prime] {read : DescriptorRead concreteParams.m} {p : EstimatorParams}
+  {N ζBits ηBits c margin M : ℕ} {pl : ℕ} {Ok : List ℕ → Prop} {Y : RowCallIdx} {A : RowArgIdx}
+  {E : GroupArgIdx}
+
+/-- **The endpoint test at the leaves of the sum tree.** At the registers `g₀` of a request of
+the group `j` whose candidate is the candidate `y` of the task `τ` (`hτ`, `hy`), the endpoint test
+`incrTestBody` is the test of the leaves of `incrSum_digitProc`: at the decoded registers of the
+sum tree over `incrSumRegs … g₀`, it answers whether the descriptor ends at `y` with the signal of
+the request. The comparisons (`EndCallsAt`) are asked at registers that agree with `g₀` outside
+the place register, the registers of the tree and the fields. -/
+theorem incrTestBody_sumTestProc {ad : DescentIdx} {a : SumIdx} {R : DecodeIdx} {S : Spec}
+    {tst cap same nS JL n V L s j : ℕ} {g₀ : List ℕ} {τ : RowTask P concreteParams}
+    {σ : Environment P 3} {x y : ZMod P}
+    (ht : Q.body tst = incrTestBody ad R.kind E.signal R.idx E.index A.budget E.group cap same)
+    (hcap : PrimComputes Q cap fun M j =>
+      CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j)
+    (hpair : PrimComputes Q ad.pair Nat.pair)
+    (hE : EndCallsAt P read p N ζBits ηBits c margin M Q w W G Ok Y A E S same nS
+      (pl :: a.off :: a.half :: a.dk :: a.cnt :: R.slack :: R.outputs) j)
+    (hA : E.At A Ok M j g₀)
+    (hτ : candRead P read p N ζBits ηBits c margin Y A j g₀ =
+      encodedCand read p N ζBits ηBits c margin τ M σ x j)
+    (hy : encodedCand read p N ζBits ηBits c margin τ M σ x j (g₀.getD E.index 0) = some y)
+    (hlt : ∀ e < descCount concreteParams.m p.walk N (dyadicSlack (groups M) j), ∀ v,
+      (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) e).encodedEndpoint
+        read.basePort p (.ofTask τ) concreteParams.k N M (dyadicSlack (groups M) j) P (ofEnv σ)
+        read.position x.val = some v → v < P)
+    (hsz : ∀ e < descCount concreteParams.m p.walk N (dyadicSlack (groups M) j),
+      Nat.pair (candCode (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j)
+          (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j + e))
+        (candCode (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j)
+          (g₀.getD E.index 0)) < 2 ^ s)
+    (hN : CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j < 2 ^ s)
+    (hidx : R.idx = a.off) (hidxL : R.idx < L)
+    (hcnt : a.cnt ≠ a.off ∧ a.cnt ≠ a.half ∧ a.cnt ≠ a.dk ∧ a.cnt ∉ R.outputs)
+    (hnd : R.outputs.Nodup)
+    (hio : ∀ i ∈ R.inputs, i ∉ R.outputs) (hout : ∀ o ∈ R.outputs, o < L) (hplL : pl < L)
+    (hplI : pl ∉ R.inputs) (hplO : pl ∉ R.outputs)
+    (hreq : ∀ r ∈ [E.signal, E.index, A.budget, E.group],
+      r ∉ pl :: a.off :: a.half :: a.dk :: a.cnt :: R.slack :: R.outputs)
+    (hVs : V < 2 ^ s) (hJ : JL < 2 ^ s) (hW : 16 * (2 * s + 1) ≤ W)
+    (hG : L * (2 * s + 1) ≤ G) (hn : 16 * (2 * s + 1) + 1 + nS ≤ n) :
+    TestProc Q w W G pl tst (fun g' => ∃ g,
+        (R.SumBase concreteParams.m p (.ofTask τ) N M (dyadicSlack (groups M) j) P ζBits c margin
+          V L a.cnt (fun g => ∀ r ∉ [a.off, a.half, a.dk],
+            g.getD r 0 = (incrSumRegs a R concreteParams.m p.walk N M j g₀).getD r 0) g ∧
+          g.getD a.off 0 < g.getD a.cnt 0) ∧ g' = R.decoded concreteParams.m g)
+      (fun g => decide ((R.desc concreteParams.m g).encodedEndpoint read.basePort p (.ofTask τ)
+        concreteParams.k N M (dyadicSlack (groups M) j) P (ofEnv σ) read.position x.val =
+          some y.val ∧ E.signalAt g₀ = (R.desc concreteParams.m g).kind.signal)) JL n := by
+  have hidxI : R.idx ∈ R.inputs := by simp [DecodeIdx.inputs]
+  have hkey : ∀ g, ∀ q ∈ R.fieldsAt concreteParams.m g, q.1 ∈ R.outputs := fun g q hq =>
+    (show (R.fieldsAt concreteParams.m g).map Prod.fst = R.outputs from rfl) ▸
+      List.mem_map_of_mem hq
+  refine incrTestBody_testProc ht hcap hpair hE hA hτ hy (fun g' ⟨g, ⟨hB, hlt'⟩, he⟩ => ?_) hlt
+    hsz hN (by simp) (hreq _ (by simp)) (hreq _ (by simp)) (hreq _ (by simp)) (hreq _ (by simp))
+    (fun h => hplO (h ▸ by simp [DecodeIdx.outputs])) (fun h => hplI (h ▸ hidxI)) hplL hJ hW
+    hG hn
+  subst he
+  have hidxO : R.idx ∉ R.outputs := hio _ hidxI
+  have hbd := hB.2.2.2.2.1 _ hlt'
+  rw [← hidx, write_getD_self (by rw [hB.1]; exact hidxL)] at hbd
+  obtain ⟨c₁, c₂, c₃, c₄⟩ := hcnt
+  have hc : g.getD a.cnt 0 = descCount concreteParams.m p.walk N (dyadicSlack (groups M) j) := by
+    rw [hB.2.2.2.2.2 a.cnt (by simp [c₁, c₂, c₃])]
+    simp only [incrSumRegs, List.cons_append, List.nil_append, List.map_cons, writes]
+    rw [getD_writes_of_not_mem (by simpa [Function.comp_def] using c₄)]
+    simp [getD_write, c₁, c₂, c₃]
+  refine ⟨⟨((length_writes fun q hq => hB.1 ▸ hout _ (hkey g q hq)).trans hB.1).le,
+    forall_mem_writes (p := (· < 2 ^ s)) (Nat.two_pow_pos s)
+      (fun v hv => (hB.2.1 v hv).trans_lt hVs) fun q hq => (hbd.2.2.2 q hq).trans_lt hVs⟩,
+    fun r hr => ?_, by rw [R.desc_decoded hio, hB.2.2.2.1.desc_eq, R.getD_decoded_of_not_mem hidxO],
+    by rw [R.getD_decoded_of_not_mem hidxO, hidx, ← hc]; exact hlt', by
+      rw [R.desc_decoded hio]
+      exact R.getD_decoded hnd (by simp [DecodeIdx.fieldsAt, DecodeIdx.fields])⟩
+  simp only [List.mem_cons, not_or] at hr
+  obtain ⟨-, r₁, r₂, r₃, r₄, r₅, r₆⟩ := hr
+  rw [R.getD_decoded_of_not_mem r₆, hB.2.2.2.2.2 r (by simp [r₁, r₂, r₃]), incrSumRegs,
+    getD_writes_of_not_mem (by simp [Function.comp_def, r₁, r₂, r₃, r₄, r₅, r₆])]
+
+open Classical in
+/-- **The increment procedure meets its specification** (`IncrAt`) at the group `j`. The body at
+`d` gates the increment sum `sb` of `incrSum_digitProc` by the representative test `rt`
+(`repTestBody_testProc`, from the position tests `RepCallsAt`); the leaves of the sum tree ask the
+endpoint test `tst` (`incrTestBody_sumTestProc`, from the comparisons `EndCallsAt`). Without a
+representative the gate answers zero, as does the increment. At every request the `L` registers
+are at most `V < 2 ^ s` and the codes of the representative test are below `2 ^ s`; at a request
+with a representative (`hrow`) the codes of the endpoint test are below `2 ^ s`, and on the stored
+task the decoding inputs are pinned at the set registers and bounded, the endpoints are below
+`P`, and the value operand procedure `t.opnd` with its bounds is given, at the registers of the
+tree that agree with the set registers of the request outside `a.off`, `a.half` and `a.dk`. The
+frame of the sum tree saves and restores its registers, so nothing is asked of their values at a
+request. -/
+theorem incrBody_incrAt {ad : DescentIdx} {a : SumIdx} {R : DecodeIdx} {t : TermIdx} {S : Spec}
+    {d rt sb ksl kcn kdk khf kz cap rp reach same tst st' dd cl' nR nS J JL Jt D b B V L s α β c₀
+      j : ℕ}
+    (hd : Q.body d = gateBody rt sb)
+    (hrt : Q.body rt = repTestBody E.index A.budget E.group cap rp)
+    (hcap : PrimComputes Q cap fun M j =>
+      CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j)
+    (hrp : Q.body rp = isRepBody ad reach same) (hpair : PrimComputes Q ad.pair Nat.pair)
+    (hR : RepCallsAt P read p N ζBits ηBits c margin M Q w W G pl Ok Y A E J S reach same nR nS j)
+    (hsb : Q.body sb = withPrimsBody ([(R.slack, ksl), (a.cnt, kcn), (a.dk, kdk), (a.half, khf)] ++
+      (a.off :: R.outputs).map (·, kz)) A.budget E.group a.dbl)
+    (h₁ : (Q.prim ksl).f ([M, j], w) = dyadicSlack (groups M) j)
+    (h₂ : (Q.prim kcn).f ([M, j], w) =
+      descCount concreteParams.m p.walk N (dyadicSlack (groups M) j))
+    (h₃ : (Q.prim kdk).f ([M, j], w) =
+      (descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2 + 1)
+    (h₄ : (Q.prim khf).f ([M, j], w) =
+      2 ^ ((descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2 + 1))
+    (h₀ : (Q.prim kz).f ([M, j], w) = 0)
+    (hnode : Q.body a.node = nodeBody a) (hclip : Q.body a.clip = clipBody pl a.avg 0)
+    (havg : Q.body a.avg = avgBody pl a.left a.right) (hleft : Q.body a.left = leftBody a)
+    (hright : Q.body a.right = rightBody a) (hdbl : Q.body a.dbl = dblBody a)
+    (hdclip : Q.body a.dclip = clipBody pl a.davg 1)
+    (hdavg : Q.body a.davg = avgBody pl a.dwrap a.dwrap) (hdwrap : Q.body a.dwrap = dwrapBody a)
+    (hself : Q.body a.leaf = setBody st' dd cl') (hst' : Q.body st' = decodeBody concreteParams.m R)
+    (hcl' : Q.body cl' = clearBody R) (hdd : Q.body dd = gateBody tst t.self)
+    (hterm : Q.body t.self = termBody t) (hneg : Q.body t.neg = negBody t.mul)
+    (hmul : Q.body t.mul = prodBody pl t.cst t.opnd)
+    (hcst : Q.body t.cst = constVarBody pl t.num t.den)
+    (ht : t.num = R.num ∧ t.den = R.den ∧ t.flag = R.neg) (hidx : R.idx = a.off)
+    (htst : Q.body tst = incrTestBody ad R.kind E.signal R.idx E.index A.budget E.group cap same)
+    (hE : EndCallsAt P read p N ζBits ηBits c margin M Q w W G Ok Y A E S same nS
+      (pl :: a.off :: a.half :: a.dk :: a.cnt :: R.slack :: R.outputs) j)
+    (hpl : pl ≠ a.half ∧ pl ≠ a.cnt ∧ pl ≠ a.dk)
+    (hreg : a.half ≠ a.cnt ∧ a.half ≠ a.dk ∧ a.cnt ≠ a.dk)
+    (hhalf : a.half ∉ R.inputs ∧ a.half ∉ R.outputs ∧ a.half < L)
+    (hdk : a.dk ∉ R.inputs ∧ a.dk ∉ R.outputs ∧ a.dk < L)
+    (hcnt : a.off ≠ a.cnt ∧ a.cnt ∉ R.outputs ∧ a.cnt < L)
+    (hidxT : R.idx ∉ R.inputs.tail) (hidxL : R.idx < L) (hslL : R.slack < L)
+    (hnd : R.outputs.Nodup) (hio : ∀ i ∈ R.inputs, i ∉ R.outputs)
+    (hout : ∀ o ∈ R.outputs, o < L) (hplL : pl < L) (hplI : pl ∉ R.inputs)
+    (hplO : pl ∉ R.outputs)
+    (hreq : ∀ r ∈ [E.signal, E.index, A.budget, E.group],
+      r ∉ pl :: a.off :: a.half :: a.dk :: a.cnt :: R.slack :: R.outputs)
+    (hgr : ∀ g, E.At A Ok M j g → g.length = L ∧ (∀ v ∈ g, v ≤ V) ∧
+      ∀ i ≤ g.getD E.index 0, Nat.pair
+        (candCode (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j) i)
+        (candCode (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j) i) <
+          2 ^ s)
+    (hrow : ∀ g, E.At A Ok M j g →
+      IsRep (candRead P read p N ζBits ηBits c margin Y A j g) (g.getD E.index 0) →
+      (∀ e < descCount concreteParams.m p.walk N (dyadicSlack (groups M) j),
+        Nat.pair (candCode (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j)
+            (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j + e))
+          (candCode (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j)
+            (g.getD E.index 0)) < 2 ^ s) ∧
+      RowCallData.taskRead P (A.call concreteParams.m Y g) (fun τ _ σ =>
+        R.Pinned p (.ofTask τ) N M (dyadicSlack (groups M) j) P ζBits c margin
+          (incrSumRegs a R concreteParams.m p.walk N M j g) ∧
+        (∀ i < descCount concreteParams.m p.walk N (dyadicSlack (groups M) j),
+          R.Bounded concreteParams.m V (write (incrSumRegs a R concreteParams.m p.walk N M j g)
+            R.idx i)) ∧
+        (∀ e < descCount concreteParams.m p.walk N (dyadicSlack (groups M) j), ∀ v,
+          (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) e).encodedEndpoint
+            read.basePort p (.ofTask τ) concreteParams.k N M (dyadicSlack (groups M) j) P
+            (ofEnv σ) read.position (Y.curAt g : ZMod P).val = some v → v < P) ∧
+        ∀ y, encodedCand read p N ζBits ηBits c margin τ M σ (Y.curAt g) j (g.getD E.index 0) =
+            some y →
+          DigitProc Q w W G pl t.opnd (R.EndsOk concreteParams.m (fun g' =>
+              R.SumBase concreteParams.m p (.ofTask τ) N M (dyadicSlack (groups M) j) P ζBits c
+                margin V L a.cnt (fun g'' => ∀ r ∉ [a.off, a.half, a.dk],
+                  g''.getD r 0 = (incrSumRegs a R concreteParams.m p.walk N M j g).getD r 0) g' ∧
+                g'.getD a.off 0 < g'.getD a.cnt 0) read p
+              (.ofTask τ) concreteParams.k N M (dyadicSlack (groups M) j) P (ofEnv σ)
+              (Y.curAt g : ZMod P).val y.val (E.signalAt g))
+            (fun g' t => ((R.desc concreteParams.m g').portDigits read c p (.ofTask τ)
+              concreteParams.k N M (dyadicSlack (groups M) j) P (ofEnv σ)
+              (Y.curAt g : ZMod P).val t).val) Jt D b ∧
+          (∀ i < descCount concreteParams.m p.walk N (dyadicSlack (groups M) j),
+            (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) i).encodedEndpoint
+              read.basePort p (.ofTask τ) concreteParams.k N M (dyadicSlack (groups M) j) P
+              (ofEnv σ) read.position (Y.curAt g : ZMod P).val = some y.val →
+            E.signalAt g =
+              (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) i).kind.signal →
+            |streamVal fun t => ((Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j)
+              i).portDigits read c p (.ofTask τ) concreteParams.k N M (dyadicSlack (groups M) j) P
+              (ofEnv σ) (Y.curAt g : ZMod P).val t).val| ≤ 1 ∧
+            0 < (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) i).scaleDen ζBits
+              margin P τ.frame.a p.walk M (dyadicSlack (groups M) j) ∧
+            (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) i).scaleNum P τ.frame.a
+              (dyadicSlack (groups M) j) ≤
+              (Desc.ofNat concreteParams.m N (dyadicSlack (groups M) j) i).scaleDen ζBits margin
+                P τ.frame.a p.walk M (dyadicSlack (groups M) j))) False)
+    (hN : CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j < 2 ^ s)
+    (hdV : dyadicSlack (groups M) j ≤ V)
+    (huV : 2 ^ ((descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2 + 1) ≤ V)
+    (hVs : V < 2 ^ s) (hJV : JL ≤ V)
+    (hJ : J + 21 * ((descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2 + 1) ≤
+      JL)
+    (hG : L * (2 * s + 1) ≤ G) (hW : 27 * (2 * s + 1) ≤ W) (hD : 8 ≤ D)
+    (hWB : 16 * (2 * B + 1) ≤ W) (hB : Jt / 4 + 24 ≤ B) (hJt : JL + 16 ≤ Jt)
+    (hneed : max (max (b + 16 * D + 2008) (16 * (2 * s + 1) + 1 + nS) + 4 + 10 + 12 +
+      ((descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2 + 1) *
+        sumLevelCost D +
+      ((descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2 + 1) *
+        sumDblCost D + 27 * (2 * s + 1) + 1)
+        (5 * (2 * s + 1) + 1 + (16 * (2 * s + 1) + 1 + max nR nS)) + 4 ≤
+      groupNeed α β c₀ M j) :
+    IncrAt P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J D α β c₀ j := by
+  have hne : ∀ r ∈ [E.signal, E.index, A.budget, E.group], r ≠ pl := fun r hr h =>
+    hreq r hr (h ▸ List.mem_cons_self)
+  have hs : 0 < s := Nat.pos_of_ne_zero fun h => by
+    have := Nat.pow_le_pow_right (n := 2) (by norm_num)
+      (Nat.succ_pos (descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)).log2)
+    rw [h, pow_zero] at hVs
+    omega
+  have htest := repTestBody_testProc (L := L) (s := s) hrt (hcap _) hrp hpair hR
+    (fun g hg => ⟨⟨(hgr g hg).1.le, fun v hv => ((hgr g hg).2.1 v hv).trans_lt hVs⟩,
+      (hgr g hg).2.2⟩)
+    hN (hne _ (by simp)) (hne _ (by simp)) (hne _ (by simp)) hplL (by omega) hs (by omega) hG le_rfl
+  let X : List ℕ → ℕ → ℤ := fun g t => (RowCallData.taskRead P (A.call concreteParams.m Y g)
+    (fun τ M' σ => encodedCandIncr read p N ζBits ηBits c margin τ M' σ (Y.curAt g : ZMod P) j
+      (g.getD E.index 0) (E.signalAt g)) fun _ => zeroDig) t |>.val
+  refine ((gateBody_digitProc (x := X) hd htest (fun g₀ ⟨hA, hT⟩ => ?_)
+    (fun _ _ _ => isSignedStream_val _)
+    (le_trans (by decide) (show 27 ≤ W by omega))).congr fun g hA => ?_).mono hneed
+  · have hT' := of_decide_eq_true hT
+    obtain ⟨hsz, hrd⟩ := hrow g₀ hA hT'
+    by_cases hv : (A.call concreteParams.m Y g₀).task.frame.source ≠
+        (A.call concreteParams.m Y g₀).task.frame.terminal ∧
+        (A.call concreteParams.m Y g₀).task.frame.a ≤ (A.call concreteParams.m Y g₀).task.frame.t
+    swap
+    · simp [candRead, RowCallData.taskRead, hv, IsRep] at hT'
+    have hclock : (A.call concreteParams.m Y g₀).clock = M := hA.2.1
+    have hτ : candRead P read p N ζBits ηBits c margin Y A j g₀ = encodedCand read p N ζBits ηBits
+        c margin ((A.call concreteParams.m Y g₀).task.toTask hv.1 hv.2) M
+        (toEnv P (A.call concreteParams.m Y g₀).environment) (Y.curAt g₀) j := by
+      rw [candRead, RowCallData.taskRead, dite_eq_left hv, hclock]
+    rw [hτ] at hT'
+    obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.mp hT'.1
+    rw [RowCallData.taskRead, dite_eq_left hv] at hrd
+    obtain ⟨hpin, hbd, hlt, hzy⟩ := hrd
+    obtain ⟨hz, hzq⟩ := hzy y hy
+    refine ((incrSum_digitProc (s := s) (V := V) (L := L) (n := 16 * (2 * s + 1) + 1 + nS)
+      read p _ concreteParams.k N M P ζBits c margin _ _ j y.val (E.signalAt g₀) hsb h₁ h₂ h₃ h₄
+      h₀ hnode hclip havg hleft hright hdbl hdclip hdavg hdwrap hself hst' hcl' hdd hterm hneg
+      hmul hcst ht hidx ⟨hpl.1, hpl.2.1, hpl.2.2, hne _ (by simp) |>.symm,
+        hne _ (by simp) |>.symm⟩ hreg hhalf hdk hcnt hidxT hidxL hslL hnd hio hout hplL hplI hplO
+      ⟨(hgr g₀ hA).1, (hgr g₀ hA).2.1, hA.2.1, hA.2.2.1⟩ hpin hbd
+      (incrTestBody_sumTestProc htst hcap hpair hE hA hτ hy hlt (hsz) hN hidx hidxL
+        ⟨Ne.symm hcnt.1, Ne.symm hreg.1, hreg.2.2, hcnt.2.1⟩ hnd hio hout hplL hplI
+        hplO hreq hVs (by omega) (by omega) hG le_rfl)
+      hz (fun i hi h1 h2 => (hzq i hi h1 h2).1) (fun i hi h1 h2 => (hzq i hi h1 h2).2) hdV huV hVs
+      hJV hJ hG hW hD hWB hB hJt le_rfl).congr (y := X) fun g hg => ?_) g₀ rfl
+    subst hg
+    funext t
+    simp only [X, RowCallData.taskRead, dite_eq_left hv, hclock, encodedCandIncr,
+      representatives_eq, hT', ↓reduceIte, hy, Option.elim_some]
+    rfl
+  · funext t
+    by_cases hT : IsRep (candRead P read p N ζBits ηBits c margin Y A j g) (g.getD E.index 0)
+    · simp only [hT, decide_true, ↓reduceIte, X]
+    simp only [hT, decide_false, Bool.false_eq_true, ↓reduceIte, RowCallData.taskRead]
+    split_ifs with hv
+    · simp only [candRead, RowCallData.taskRead, dite_eq_left hv] at hT
+      rw [encodedCandIncr, representatives_eq, ite_eq_right hT]
+      rfl
+    · rfl
+
+end Incr
 
 end Cslib.LogSpaceDerandomization.HierarchyParams.H4RankEnvironment
