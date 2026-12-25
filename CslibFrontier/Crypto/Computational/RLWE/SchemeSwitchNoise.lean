@@ -14,7 +14,7 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.BootstrapNoise
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
@@ -63,7 +63,9 @@ evaluation `ckksEvalLUT` (`CslibFrontier.Crypto.Computational.RLWE.SchemeSwitch`
   deterministic worst-case envelope of `ckksEvalLUT_phase_and_error_le` and
   `CKKS.decrypt_approx_error_le`; variance-based propagation across switching stages is outside
   scope.
-* **Parameter constraints:** inheriting `ckksEvalLUT_phase_and_error_le`, the main theorems
+* **Parameter constraints:** `ckksEvalLUTDecodeErrorGame` takes only structural key-switch
+  parameters (`b_*`, `ℓ_*`), keeping analysis-only `KeySwitchSpec.noiseBound` fields out of the
+  game expression. Inheriting `ckksEvalLUT_phase_and_error_le`, the main theorems
   assume `1 ≤ m` and `Odd q` (deriving `NeZero q` from `Odd q`, and ensuring `2 ^ m` is invertible
   modulo `q` for `InspiRING.Pack`). Decryption correctness requires `0 < Δ_c2s` and the
   no-wraparound guard `Δ_c2s * 2 ^ m * B_f + E_out < q / 2` (for `q > 0`, `centerLiftPoly` maps
@@ -187,7 +189,7 @@ uniform masks `(aLo, aHi)`, integer input errors `(errLo, errHi)`, and evaluatio
 more than `ε_target`. -/
 @[expose] noncomputable def ckksEvalLUTDecodeErrorGame
     {m q ℓ_g ℓ_ks n : ℕ} [NeZero q]
-    (ksS2C ksC2S : KeySwitchSpec) (b_g b_ks b_pk ℓ_pk : ℕ)
+    (b_s2c ℓ_s2c b_c2s ℓ_c2s b_g b_ks b_pk ℓ_pk : ℕ)
     (sRLWELaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
     (sInLaw : PMF (Fin n → Bool))
     (rotS2CErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -208,12 +210,12 @@ more than `ε_target`. -/
   let aHi ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
   let errLo ← errLoLaw
   let errHi ← errHiLaw
-  let keys : SchemeSwitchKeys m q ksS2C.ℓ ℓ_g ℓ_ks ℓ_pk ksC2S.ℓ n ←
-    schemeSwitchKeysLaw ksS2C.b b_g b_ks b_pk ksC2S.b s s_in
+  let keys : SchemeSwitchKeys m q ℓ_s2c ℓ_g ℓ_ks ℓ_pk ℓ_c2s n ←
+    schemeSwitchKeysLaw b_s2c b_g b_ks b_pk b_c2s s s_in
       rotS2CErrLaw bkErrLaw kskErrLaw kb5ErrLaw kbNegErrLaw rotC2SErrLaw ckErrLaw
   let ctLo : Ciphertext (2 ^ m) q := ⟨aLo, aLo * s + castPoly (msgLo + errLo)⟩
   let ctHi : Ciphertext (2 ^ m) q := ⟨aHi, aHi * s + castPoly (msgHi + errHi)⟩
-  let out := ckksEvalLUT ksS2C.b b_g b_ks b_pk ksC2S.b keys.rotS2C diagLoS2C diagHiS2C
+  let out := ckksEvalLUT b_s2c b_g b_ks b_pk b_c2s keys.rotS2C diagLoS2C diagHiS2C
     keys.bk keys.ksk f keys.kb keys.rotC2S keys.ck diagLoC2S diagHiC2S ctLo ctHi
   let Δ_out := Δ_c2s * ((2 ^ m : ℕ) : ℝ)
   pure (decide (∃ j : Fin (2 ^ m / 2),
@@ -509,9 +511,9 @@ theorem succProbability_ckksEvalLUTDecodeErrorGame_le
       {e | ¬ ∀ i, |e.coeffs i| ≤ (ksC2S.noiseBound : ℤ)} ≤ δ_rotC2S j)
     (hck : ckErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (ksC2S.noiseBound : ℤ)} ≤ δ_ck) :
     letI : NeZero q := ⟨hq_odd.pos.ne'⟩
-    (ckksEvalLUTDecodeErrorGame ksS2C ksC2S b_g b_ks b_pk ℓ_pk sRLWELaw sInLaw rotS2CErrLaw
-      bkErrLaw kskErrLaw kb5ErrLaw kbNegErrLaw rotC2SErrLaw ckErrLaw errLoLaw errHiLaw msgLo msgHi
-      diagLoS2C diagHiS2C f diagLoC2S diagHiC2S Δ_c2s fVal ε_target).succProbability ≤
+    (ckksEvalLUTDecodeErrorGame ksS2C.b ksS2C.ℓ ksC2S.b ksC2S.ℓ b_g b_ks b_pk ℓ_pk sRLWELaw sInLaw
+      rotS2CErrLaw bkErrLaw kskErrLaw kb5ErrLaw kbNegErrLaw rotC2SErrLaw ckErrLaw errLoLaw errHiLaw
+      msgLo msgHi diagLoS2C diagHiS2C f diagLoC2S diagHiC2S Δ_c2s fVal ε_target).succProbability ≤
       δ_errLo + δ_errHi +
         (∑ j : Fin (2 ^ m / 2), (ksS2C.ℓ : ℝ≥0) * δ_rotS2C j) +
         (∑ j : Fin (2 ^ m / 2), (ksC2S.ℓ : ℝ≥0) * δ_rotC2S j) +
@@ -650,7 +652,7 @@ theorem succProbability_ckksEvalLUTDecodeErrorGame_le_of_subgaussian
       (Probability.PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun i => val (ω i)
     let errTail (B : ℕ) (σ : ℝ≥0) :=
       Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2)))
-    (ckksEvalLUTDecodeErrorGame ksS2C ksC2S b_g b_ks b_pk ℓ_pk sRLWELaw sInLaw
+    (ckksEvalLUTDecodeErrorGame ksS2C.b ksS2C.ℓ ksC2S.b ksC2S.ℓ b_g b_ks b_pk ℓ_pk sRLWELaw sInLaw
       (fun j => polyLaw (μ_rotS2C j))
       (bkErrLawOfCoeff val μ_bk)
       ((Probability.PMF.pi μ_ksk).map fun ω j r => val (ω (j, r)))
@@ -777,9 +779,10 @@ theorem succProbability_ckksEvalLUTDecodeErrorGame_eq_one
       |e.coeffs i| ≤ (ksC2S.noiseBound : ℤ))
     (hck_supp : ∀ e ∈ ckErrLaw.support, ∀ i, |e.coeffs i| ≤ (ksC2S.noiseBound : ℤ)) :
     letI : NeZero q := ⟨hq_odd.pos.ne'⟩
-    (ckksEvalLUTDecodeErrorGame ksS2C ksC2S b_g b_ks b_pk ℓ_pk sRLWELaw sInLaw rotS2CErrLaw
-      bkErrLaw kskErrLaw kb5ErrLaw kbNegErrLaw rotC2SErrLaw ckErrLaw errLoLaw errHiLaw msgLo msgHi
-      diagLoS2C diagHiS2C f diagLoC2S diagHiC2S Δ_c2s fVal ε_target).succProbability = 1 := by
+    (ckksEvalLUTDecodeErrorGame ksS2C.b ksS2C.ℓ ksC2S.b ksC2S.ℓ b_g b_ks b_pk ℓ_pk sRLWELaw sInLaw
+      rotS2CErrLaw bkErrLaw kskErrLaw kb5ErrLaw kbNegErrLaw rotC2SErrLaw ckErrLaw errLoLaw errHiLaw
+      msgLo msgHi diagLoS2C diagHiS2C f diagLoC2S diagHiC2S Δ_c2s fVal ε_target).succProbability =
+      1 := by
   let : NeZero q := ⟨hq_odd.pos.ne'⟩
   have z0 {α : Type} (μ : PMF α) {p : α → Prop} (h : ∀ x ∈ μ.support, p x) :
       μ.toOuterMeasure {x | ¬ p x} ≤ 0 :=
@@ -1040,7 +1043,7 @@ private example :
     let sRLWELaw := witCoinPolyLaw.map (castPoly (q := witQ))
     let u := PMF.uniformOfFintype Bool
     (∀ r, (10000000 : ℝ) < ‖(witFVal r : ℂ)‖) ∧
-    (ckksEvalLUTDecodeErrorGame witKS witKS 1 1 1 49 sRLWELaw (PMF.pure ![true])
+    (ckksEvalLUTDecodeErrorGame 1 49 1 49 1 1 1 49 sRLWELaw (PMF.pure ![true])
       (fun _ => witCoinPolyLaw) (bkErrLawOfCoeff (ℓ := 49) witCoinVal fun _ _ => u)
       ((Probability.PMF.pi fun _ : Fin (2 ^ 2) × Fin 49 => u).map
         fun ω j r => witCoinVal (ω (j, r)))
@@ -1095,7 +1098,7 @@ private example :
     let sRLWELaw := witCoinPolyLaw.map (castPoly (q := witQ))
     let u := PMF.uniformOfFintype Bool
     (∀ r, (10000000 : ℝ) < ‖(witFValBad r : ℂ)‖) ∧
-    (ckksEvalLUTDecodeErrorGame witKS witKS 1 1 1 49 sRLWELaw (PMF.pure ![true])
+    (ckksEvalLUTDecodeErrorGame 1 49 1 49 1 1 1 49 sRLWELaw (PMF.pure ![true])
       (fun _ => witCoinPolyLaw) (bkErrLawOfCoeff (ℓ := 49) witCoinVal fun _ _ => u)
       ((Probability.PMF.pi fun _ : Fin (2 ^ 2) × Fin 49 => u).map
         fun ω j r => witCoinVal (ω (j, r)))
