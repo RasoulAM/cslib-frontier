@@ -15,6 +15,9 @@ public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
+import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.Mixture
+import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum.Prime
@@ -43,8 +46,9 @@ sub-Gaussian tail bounds [Hoeffding1963, Vershynin2018].
    covers additive sharing and monotone access structures via `replicatedEffectiveShare` in one
    game. Proves a 2-tail union bound `δ_e + δ_sm` via `ckks_decrypt_approx_error_of_sum`, a
    sub-Gaussian `(d + S.card * d)` exponential tail corollary reusing
-   `toOuterMeasure_polyOfCoeffLaw_le` and `polyVec_subset_tail_subgaussian_le`, and exact `= 1`
-   failure under a target-slot mismatch exceeding `ε_target` plus the error envelope.
+   `RLWE.toOuterMeasure_polyOfCoeffLaw_le` and
+   `RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_subset_le`, and exact `= 1` failure under a
+   single-slot target mismatch exceeding `ε_target` plus the error envelope.
 2. **Shamir `(k + 1)`-of-`n` threshold CKKS decoding-error game** (`shamirCkksDecryptErrorGame`,
    `succProbability_shamirCkksDecryptErrorGame_le`,
    `succProbability_shamirCkksDecryptErrorGame_le_of_subgaussian`,
@@ -53,9 +57,9 @@ sub-Gaussian tail bounds [Hoeffding1963, Vershynin2018].
    `shamirShare`, `shamirPartial` (`scale = 1`), and `ckksShamirDecrypt` over `S` (prime `q`,
    `k < n < q`). Proves the matching 2-tail union bound via
    `ckks_shamir_decrypt_approx_error_le`, sub-Gaussian tail corollary, and exact `= 1`
-   target-mismatch theorem, reusing `succProbability_shamir2_le_of_clean`,
-   `succProbability_shamir2_eq_one_of_fail`, `toOuterMeasure_polyOfCoeffLaw_le`, and
-   `polyVec_subset_tail_subgaussian_le`.
+   single-slot target-mismatch theorem, reusing `succProbability_twoTail_le_of_clean`,
+   `RLWE.toOuterMeasure_polyOfCoeffLaw_le`, and
+   `RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_subset_le`.
 
 ## Scope
 
@@ -71,8 +75,9 @@ sub-Gaussian tail bounds [Hoeffding1963, Vershynin2018].
   `ckks_shamir_decrypt_approx_error_of_lagrange_le` in
   `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CKKS` for the Lagrange-weighted bound.
 * Contrast with sibling modules:
-  - `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise` supplies the scheme-agnostic
-    5-stage game reduction and subset-restricted sub-Gaussian tail helpers shared with BFV/BGV.
+  - `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise` supplies the arity-free 2-tail
+    game reduction helper shared with BFV/BGV; `CslibFrontier.Crypto.Computational.RLWE.SubGaussian`
+    supplies the single-polynomial and subset-restricted polynomial-family sub-Gaussian tails.
   - `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CKKS` proves the deterministic threshold
     CKKS bounds and `IND-CPA^D` statistical-simulation step for fresh encryptions.
   - `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirNoise` treats exact Shamir BFV and
@@ -213,6 +218,19 @@ private theorem gt_of_approx_mismatch {out z z_target : ℂ} {ε_target err : �
     exact (norm_sub_le _ _).trans_eq (add_comm _ _)
   linarith
 
+private theorem embedInt_sub_slotExtend_le {d : ℕ} (hd : d ≠ 0) {Δ ε_m : ℝ} (hΔ : 0 < Δ)
+    (m : Negacyclic ℤ d) (j₀ : Fin (d / 2)) (z₀ : ℂ)
+    (hm : ‖CKKS.embedInt hd m j₀ - (Δ : ℂ) * z₀‖ ≤ ε_m) (j : Fin (d / 2)) :
+    ‖CKKS.embedInt hd m j -
+      (Δ : ℂ) * (if j = j₀ then z₀ else CKKS.decode hd Δ m j)‖ ≤ ε_m := by
+  by_cases hj : j = j₀
+  · subst hj
+    simpa only [↓reduceIte] using hm
+  · have hΔC : (Δ : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hΔ.ne'
+    have hε : 0 ≤ ε_m := (norm_nonneg _).trans hm
+    simpa only [hj, ↓reduceIte, CKKS.decode_apply, CKKS.embedInt_apply,
+      mul_inv_cancel_left₀ hΔC, sub_self, norm_zero] using hε
+
 /-! ### Section 1: General Share-Sum Threshold CKKS Decoding-Error Game -/
 
 /-- Probabilistic approximate decoding-error game for 1-round share-sum (additive or replicated)
@@ -257,22 +275,11 @@ theorem succProbability_thresholdCkksDecryptErrorGame_le {d q B_e B_sm : ℕ} [N
     (thresholdCkksDecryptErrorGame hd Δ S shareLaw errLaw smudgLaw m z_target
       ε_target).succProbability ≤ δ_e + δ_sm := by
   classical
-  have hrewrite : thresholdCkksDecryptErrorGame hd Δ S shareLaw errLaw smudgLaw m z_target
-      ε_target =
-      shareLaw.bind fun s_share =>
-        (PMF.pure ()).bind fun _ =>
-          (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
-            errLaw.bind fun e =>
-              smudgLaw.map fun e_sm =>
-                let ct := CKKS.encrypt (∑ i ∈ S, s_share i) a m e
-                decide (∃ j : Fin (d / 2),
-                  ε_target < ‖ckksDecrypt hd Δ S ct
-                    (fun i => partialScaled 1 ct (s_share i) (e_sm i)) j - z_target j‖) := by
-    unfold thresholdCkksDecryptErrorGame
-    simp only [PMF.pure_bind]
-  rw [hrewrite]
-  refine succProbability_shamir2_le_of_clean _ _ _ _ _ _ _ _
-    (fun s_share _ a e e_sm he' hsm' => ?_) he hsm
+  unfold thresholdCkksDecryptErrorGame
+  refine Game.succProbability_bind_le_of_support shareLaw _ fun s_share _ =>
+    Game.succProbability_bind_le_of_support _ _ fun a _ =>
+      succProbability_twoTail_le_of_clean errLaw smudgLaw _ _ _
+        (fun e e_sm he' hsm' => ?_) he hsm
   have hnot : ¬ ∃ j : Fin (d / 2),
       ε_target < ‖ckksDecrypt hd Δ S (CKKS.encrypt (∑ i ∈ S, s_share i) a m e)
         (fun i => partialScaled 1 (CKKS.encrypt (∑ i ∈ S, s_share i) a m e) (s_share i)
@@ -314,11 +321,11 @@ theorem succProbability_thresholdCkksDecryptErrorGame_le_of_subgaussian
         (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_thresholdCkksDecryptErrorGame_le hd hΔ S shareLaw _ _ m z_target hm hbudget
     hnowrap (toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
-    (polyVec_subset_tail_subgaussian_le S μ_sm val_sm σ_sm hsub_sm)
+    (toOuterMeasure_polyFamilyOfCoeffLaw_subset_le S μ_sm val_sm σ_sm B_sm hsub_sm)
 
 /-- Exact `= 1` target-mismatch failure for `thresholdCkksDecryptErrorGame`: if `m` approximates
-`z` within `ε_m`, every supported `(e, e_sm)` satisfies `(B_e, B_sm)` and no-wrap holds, and some
-slot `j₀` separates `z j₀` from `z_target j₀` by more than `ε_target` plus the error envelope,
+`z₀` at slot `j₀` within `ε_m`, every supported `(e, e_sm)` satisfies `(B_e, B_sm)` and no-wrap
+holds, and `z₀` separates from `z_target j₀` by more than `ε_target` plus the error envelope,
 then failure probability equals `1`. -/
 theorem succProbability_thresholdCkksDecryptErrorGame_mismatch_eq_one
     {d q B_e B_sm : ℕ} [NeZero q] {ι : Type*}
@@ -328,38 +335,29 @@ theorem succProbability_thresholdCkksDecryptErrorGame_mismatch_eq_one
     (smudgLaw : PMF (ι → Negacyclic ℤ d))
     (he : ∀ e ∈ errLaw.support, ∀ l : Fin d, |e.coeffs l| ≤ (B_e : ℤ))
     (hsm : ∀ e_sm ∈ smudgLaw.support, ∀ i ∈ S, ∀ l : Fin d, |(e_sm i).coeffs l| ≤ (B_sm : ℤ))
-    (m : Negacyclic ℤ d) (z z_target : Fin (d / 2) → ℂ)
-    (hm : ∀ j : Fin (d / 2), ‖CKKS.embedInt hd m j - (Δ : ℂ) * z j‖ ≤ ε_m)
+    (m : Negacyclic ℤ d) (z_target : Fin (d / 2) → ℂ)
+    (j₀ : Fin (d / 2)) (z₀ : ℂ)
+    (hm : ‖CKKS.embedInt hd m j₀ - (Δ : ℂ) * z₀‖ ≤ ε_m)
     (hnowrap : ∀ l : Fin d, |(m.coeffs l : ℝ)| + (B_e : ℝ) + (S.card : ℝ) * (B_sm : ℝ) <
       (q : ℝ) / 2)
-    (j₀ : Fin (d / 2))
     (hmis : ε_target + (ε_m + (d : ℝ) * ((B_e : ℝ) + (S.card : ℝ) * (B_sm : ℝ))) / Δ <
-      ‖z j₀ - z_target j₀‖) :
+      ‖z₀ - z_target j₀‖) :
     (thresholdCkksDecryptErrorGame hd Δ S shareLaw errLaw smudgLaw m z_target
       ε_target).succProbability = 1 := by
   classical
-  have hrewrite : thresholdCkksDecryptErrorGame hd Δ S shareLaw errLaw smudgLaw m z_target
-      ε_target =
-      shareLaw.bind fun s_share =>
-        (PMF.pure ()).bind fun _ =>
-          (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
-            errLaw.bind fun e =>
-              smudgLaw.map fun e_sm =>
-                let ct := CKKS.encrypt (∑ i ∈ S, s_share i) a m e
-                decide (∃ j : Fin (d / 2),
-                  ε_target < ‖ckksDecrypt hd Δ S ct
-                    (fun i => partialScaled 1 ct (s_share i) (e_sm i)) j - z_target j‖) := by
-    unfold thresholdCkksDecryptErrorGame
-    simp only [PMF.pure_bind]
-  rw [hrewrite]
-  refine succProbability_shamir2_eq_one_of_fail _ _ _ _ _ _
-    fun s_share _ _ _ a _ e he' e_sm hsm' => ?_
+  unfold thresholdCkksDecryptErrorGame
+  refine Game.succProbability_eq_one_iff.mpr <|
+    PMF.bind_eq_pure_of_forall_mem_support fun s_share _ =>
+    PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
+    PMF.bind_eq_pure_of_forall_mem_support fun e he' =>
+    PMF.map_eq_pure_iff.mpr fun e_sm hsm' => ?_
   have happrox := ckks_decrypt_approx_error_of_sum hd hΔ S (∑ i ∈ S, s_share i) s_share rfl
-    (CKKS.encrypt (∑ i ∈ S, s_share i) a m e) m e e_sm z (CKKS.phase_encrypt _ _ _ _)
-    hm (he e he') (hsm e_sm hsm') (additive_nowrap_of_coeff_bound S (he e he') (hsm e_sm hsm')
-      hnowrap) j₀
-  have hgt := gt_of_approx_mismatch happrox hmis
-  exact decide_eq_true ⟨j₀, hgt⟩
+    (CKKS.encrypt (∑ i ∈ S, s_share i) a m e) m e e_sm
+    (fun j => if j = j₀ then z₀ else CKKS.decode hd Δ m j) (CKKS.phase_encrypt _ _ _ _)
+    (embedInt_sub_slotExtend_le hd hΔ m j₀ z₀ hm) (he e he') (hsm e_sm hsm')
+    (additive_nowrap_of_coeff_bound S (he e he') (hsm e_sm hsm') hnowrap) j₀
+  simp only [↓reduceIte] at happrox
+  exact decide_eq_true ⟨j₀, gt_of_approx_mismatch happrox hmis⟩
 
 /-! ### Section 2: Shamir `(k + 1)`-of-`n` Threshold CKKS Decoding-Error Game -/
 
@@ -409,8 +407,11 @@ theorem succProbability_shamirCkksDecryptErrorGame_le {d q k n B_e B_sm : ℕ} [
       ε_target).succProbability ≤ δ_e + δ_sm := by
   classical
   unfold shamirCkksDecryptErrorGame
-  refine succProbability_shamir2_le_of_clean _ _ _ _ _ _ _ _
-    (fun s r a e e_sm he' hsm' => ?_) he hsm
+  refine Game.succProbability_bind_le_of_support secretLaw _ fun s _ =>
+    Game.succProbability_bind_le_of_support _ _ fun r _ =>
+      Game.succProbability_bind_le_of_support _ _ fun a _ =>
+        succProbability_twoTail_le_of_clean errLaw smudgLaw _ _ _
+          (fun e e_sm he' hsm' => ?_) he hsm
   have hnot : ¬ ∃ j : Fin (d / 2),
       ε_target < ‖ckksShamirDecrypt hd Δ S (CKKS.encrypt s a m e)
         (fun i => shamirPartial n 1 (CKKS.encrypt s a m e) (shamirShare hkn hnq r s i)
@@ -452,11 +453,11 @@ theorem succProbability_shamirCkksDecryptErrorGame_le_of_subgaussian
         (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirCkksDecryptErrorGame_le hkn hnq hd hΔ S hS secretLaw _ _ m z_target hm
     hbudget hnowrap (toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
-    (polyVec_subset_tail_subgaussian_le S μ_sm val_sm σ_sm hsub_sm)
+    (toOuterMeasure_polyFamilyOfCoeffLaw_subset_le S μ_sm val_sm σ_sm B_sm hsub_sm)
 
 /-- Exact `= 1` target-mismatch failure for `shamirCkksDecryptErrorGame`: if `k + 1 ≤ S.card`, `m`
-approximates `z` within `ε_m`, every supported `(e, e_sm)` satisfies `(B_e, B_sm)`, no-wrap holds
-at scale `(n!) ^ 2`, and some slot `j₀` separates `z j₀` from `z_target j₀` by more than `ε_target`
+approximates `z₀` at slot `j₀` within `ε_m`, every supported `(e, e_sm)` satisfies `(B_e, B_sm)`,
+no-wrap holds at scale `(n!) ^ 2`, and `z₀` separates from `z_target j₀` by more than `ε_target`
 plus the error envelope, then failure probability equals `1`. -/
 theorem succProbability_shamirCkksDecryptErrorGame_mismatch_eq_one
     {d q k n B_e B_sm : ℕ} [Fact q.Prime]
@@ -467,24 +468,29 @@ theorem succProbability_shamirCkksDecryptErrorGame_mismatch_eq_one
     (smudgLaw : PMF (Fin n → Negacyclic ℤ d))
     (he : ∀ e ∈ errLaw.support, ∀ l : Fin d, |e.coeffs l| ≤ (B_e : ℤ))
     (hsm : ∀ e_sm ∈ smudgLaw.support, ∀ i ∈ S, ∀ l : Fin d, |(e_sm i).coeffs l| ≤ (B_sm : ℤ))
-    (m : Negacyclic ℤ d) (z z_target : Fin (d / 2) → ℂ)
-    (hm : ∀ j : Fin (d / 2), ‖CKKS.embedInt hd m j - (Δ : ℂ) * z j‖ ≤ ε_m)
+    (m : Negacyclic ℤ d) (z_target : Fin (d / 2) → ℂ)
+    (j₀ : Fin (d / 2)) (z₀ : ℂ)
+    (hm : ‖CKKS.embedInt hd m j₀ - (Δ : ℂ) * z₀‖ ≤ ε_m)
     (hnowrap : ∀ l : Fin d, ((Nat.factorial n ^ 2 : ℕ) : ℝ) *
       (|(m.coeffs l : ℝ)| + (B_e : ℝ) + (S.card : ℝ) * (B_sm : ℝ)) < (q : ℝ) / 2)
-    (j₀ : Fin (d / 2))
     (hmis : ε_target + (ε_m + (d : ℝ) * ((B_e : ℝ) + (S.card : ℝ) * (B_sm : ℝ))) / Δ <
-      ‖z j₀ - z_target j₀‖) :
+      ‖z₀ - z_target j₀‖) :
     (shamirCkksDecryptErrorGame hkn hnq hd Δ S secretLaw errLaw smudgLaw m z_target
       ε_target).succProbability = 1 := by
   classical
   unfold shamirCkksDecryptErrorGame
-  refine succProbability_shamir2_eq_one_of_fail _ _ _ _ _ _ fun s _ r _ a _ e he' e_sm hsm' => ?_
+  refine Game.succProbability_eq_one_iff.mpr <|
+    PMF.bind_eq_pure_of_forall_mem_support fun s _ => PMF.bind_eq_pure_of_forall_mem_support
+      fun r _ => PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
+      PMF.bind_eq_pure_of_forall_mem_support fun e he' =>
+      PMF.map_eq_pure_iff.mpr fun e_sm hsm' => ?_
   have happrox := ckks_shamir_decrypt_approx_error_le hkn hnq hd hΔ S hS r s
-    (CKKS.encrypt s a m e) m e e_sm z (CKKS.phase_encrypt _ _ _ _)
-    hm (he e he') (hsm e_sm hsm') (shamir_nowrap_of_coeff_bound S (he e he') (hsm e_sm hsm')
-      hnowrap) j₀
-  have hgt := gt_of_approx_mismatch happrox hmis
-  exact decide_eq_true ⟨j₀, hgt⟩
+    (CKKS.encrypt s a m e) m e e_sm
+    (fun j => if j = j₀ then z₀ else CKKS.decode hd Δ m j) (CKKS.phase_encrypt _ _ _ _)
+    (embedInt_sub_slotExtend_le hd hΔ m j₀ z₀ hm) (he e he') (hsm e_sm hsm')
+    (shamir_nowrap_of_coeff_bound S (he e he') (hsm e_sm hsm') hnowrap) j₀
+  simp only [↓reduceIte] at happrox
+  exact decide_eq_true ⟨j₀, gt_of_approx_mismatch happrox hmis⟩
 
 /-! ### Section 3: Non-Vacuous Witnesses (`d = 4`, `k = 1`, `n = 3`, `S = {0, 2}`, `q = 16001`) -/
 
@@ -617,12 +623,12 @@ private example :
     (fun _ he => (mem_support_polyUniformPMF 4 1 _).mp he)
     (fun _ hsm i _ =>
       (mem_support_polyUniformPMF 4 1 _).mp ((mem_support_piFintype_iff _ _).mp hsm i))
-    witMsg witTarget witBadTarget witTarget_approx
+    witMsg witBadTarget 0 (witTarget 0) (witTarget_approx 0)
     (fun l => by
       have : S.card = 2 := by decide
       rw [this]
       linarith [witMsg_abs_le l])
-    0 (by simpa only [Nat.cast_ofNat, Nat.cast_one] using hsep)
+    (by simpa only [Nat.cast_ofNat, Nat.cast_one] using hsep)
 
 -- Witness 3 (Shamir `< 1` sub-Gaussian): `d = 4`, `k = 1`, `n = 3`, `S = {0, 2}`, prime
 -- `q = 16001`, `Δ = 100`, `ε_target = 1 < ‖witTarget j‖`, ternary secret law, fair `±1` coin
@@ -689,12 +695,12 @@ private example :
     (fun _ he => (mem_support_polyUniformPMF 4 1 _).mp he)
     (fun _ hsm i _ =>
       (mem_support_polyUniformPMF 4 1 _).mp ((mem_support_piFintype_iff _ _).mp hsm i))
-    witMsg witTarget (fun j => witTarget j + 3) witTarget_approx
+    witMsg (fun j => witTarget j + 3) 0 (witTarget 0) (witTarget_approx 0)
     (fun l => by
       have : ({0, 2} : Finset (Fin 3)).card = 2 := by decide
       have hfac : ((Nat.factorial 3 ^ 2 : ℕ) : ℝ) = 36 := by norm_num [Nat.factorial]
       rw [this, hfac]
       linarith [witMsg_abs_le l])
-    0 (by simpa only [Nat.cast_ofNat, Nat.cast_one] using hsep)
+    (by simpa only [Nat.cast_ofNat, Nat.cast_one] using hsep)
 
 end Cslib.Crypto.RLWE.ThresholdFHE

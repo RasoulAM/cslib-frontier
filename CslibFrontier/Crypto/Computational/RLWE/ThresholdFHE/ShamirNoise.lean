@@ -15,6 +15,9 @@ public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
+import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.Mixture
+import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.Linarith
@@ -41,8 +44,9 @@ bounds [Hoeffding1963, Vershynin2018].
    `e ← errLaw`, and party smudging polynomials `e_sm ← smudgLaw`, then runs `shamirShare`,
    `shamirPartial` (`scale = 1`), and `shamirBfvDecrypt` over `S`. Proves a 2-tail union bound
    `δ_e + δ_sm` via `shamirBfvDecrypt_correct`, a sub-Gaussian exponential tail corollary via
-   `Cslib.Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian`, and exact `= 1` decryption
-   failure under the plaintext-step shift `(BFV.delta q t : ℤ) • BFV.plainLift δm` (`δm ≠ 0`).
+   `RLWE.toOuterMeasure_polyOfCoeffLaw_le` and
+   `RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_subset_le`, and exact `= 1` decryption failure under
+   the plaintext-step shift `(BFV.delta q t : ℤ) • BFV.plainLift δm` (`δm ≠ 0`).
 2. **Shamir threshold BGV decoding-error game** (`shamirBgvDecryptErrorGame`,
    `succProbability_shamirBgvDecryptErrorGame_le`,
    `succProbability_shamirBgvDecryptErrorGame_le_of_subgaussian`,
@@ -167,8 +171,11 @@ theorem succProbability_shamirBfvDecryptErrorGame_le {d t q k n B_e B_sm : ℕ}
     (shamirBfvDecryptErrorGame hkn hnq hcop S secretLaw errLaw smudgLaw m).succProbability ≤
       δ_e + δ_sm := by
   unfold shamirBfvDecryptErrorGame
-  refine succProbability_shamir2_le_of_clean _ _ _ _ _ _ _ _
-    (fun s r a e e_sm he' hsm' => ?_) he hsm
+  refine Game.succProbability_bind_le_of_support secretLaw _ fun s _ =>
+    Game.succProbability_bind_le_of_support _ _ fun r _ =>
+      Game.succProbability_bind_le_of_support _ _ fun a _ =>
+        succProbability_twoTail_le_of_clean errLaw smudgLaw _ _ _
+          (fun e e_sm he' hsm' => ?_) he hsm
   have hdec := shamirBfvDecrypt_correct hkn hnq hcop r s S hS
     (BFV.encrypt t s a e m) m e e_sm (BFV.phase_encrypt t s a e m) he' hsm' hq
   simp [hdec]
@@ -201,7 +208,7 @@ theorem succProbability_shamirBfvDecryptErrorGame_le_of_subgaussian {d t q k n B
         (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirBfvDecryptErrorGame_le hkn hnq hcop S hS secretLaw _ _ m hq
     (toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
-    (polyVec_subset_tail_subgaussian_le S μ_sm val_sm σ_sm hsub_sm)
+    (toOuterMeasure_polyFamilyOfCoeffLaw_subset_le S μ_sm val_sm σ_sm B_sm hsub_sm)
 
 /-- Exact `= 1` overflow failure for `shamirBfvDecryptErrorGame`: shifting any `B_e`-supported
 error law `errLaw` by `e_shift = (BFV.delta q t : ℤ) • BFV.plainLift δm` (`δm ≠ 0`) forces
@@ -223,7 +230,11 @@ theorem succProbability_shamirBfvDecryptErrorGame_shift_eq_one {d t q k n B_e B_
       m).succProbability = 1 := by
   intro e_shift
   unfold shamirBfvDecryptErrorGame
-  refine succProbability_shamir2_eq_one_of_fail _ _ _ _ _ _ fun s _ r _ a _ e' he' e_sm hsm' => ?_
+  refine Game.succProbability_eq_one_iff.mpr <|
+    PMF.bind_eq_pure_of_forall_mem_support fun s _ => PMF.bind_eq_pure_of_forall_mem_support
+      fun r _ => PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
+      PMF.bind_eq_pure_of_forall_mem_support fun e' he' =>
+      PMF.map_eq_pure_iff.mpr fun e_sm hsm' => ?_
   obtain ⟨e, he_supp, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he'
   let e_eff : Negacyclic ℤ d := e - ((q % t : ℕ) : ℤ) • BFV.addWrap m δm
   have hphase : (BFV.encrypt t s a (e + e_shift) m).phase s =
@@ -291,8 +302,11 @@ theorem succProbability_shamirBgvDecryptErrorGame_le {d t q k n B_e B_sm : ℕ}
     (shamirBgvDecryptErrorGame hkn hnq hcop S secretLaw errLaw smudgLaw m).succProbability ≤
       δ_e + δ_sm := by
   unfold shamirBgvDecryptErrorGame
-  refine succProbability_shamir2_le_of_clean _ _ _ _ _ _ _ _
-    (fun s r a e e_sm he' hsm' => ?_) he hsm
+  refine Game.succProbability_bind_le_of_support secretLaw _ fun s _ =>
+    Game.succProbability_bind_le_of_support _ _ fun r _ =>
+      Game.succProbability_bind_le_of_support _ _ fun a _ =>
+        succProbability_twoTail_le_of_clean errLaw smudgLaw _ _ _
+          (fun e e_sm he' hsm' => ?_) he hsm
   have hv : ∀ j : Fin d, |(centerLiftPoly m + (t : ℤ) • e).coeffs j| ≤
       ((t / 2 + t * B_e : ℕ) : ℤ) := fun j => by
     have htri : |(centerLiftPoly m + (t : ℤ) • e).coeffs j| ≤
@@ -338,7 +352,7 @@ theorem succProbability_shamirBgvDecryptErrorGame_le_of_subgaussian {d t q k n B
         (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirBgvDecryptErrorGame_le hkn hnq hcop S hS secretLaw _ _ m hq
     (toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
-    (polyVec_subset_tail_subgaussian_le S μ_sm val_sm σ_sm hsub_sm)
+    (toOuterMeasure_polyFamilyOfCoeffLaw_subset_le S μ_sm val_sm σ_sm B_sm hsub_sm)
 
 /-- Exact `= 1` mod-`q` wrap-around failure for `shamirBgvDecryptErrorGame`: shifting any
 `B_e`-supported error law `errLaw` by `e_shift = Negacyclic.ofCoeffs fun _ => ((q / t : ℕ) : ℤ)`
@@ -368,7 +382,11 @@ theorem succProbability_shamirBgvDecryptErrorGame_shift_eq_one {d t q k n B_e B_
     omega⟩
   intro e_shift
   unfold shamirBgvDecryptErrorGame
-  refine succProbability_shamir2_eq_one_of_fail _ _ _ _ _ _ fun s _ r _ a _ e' he' e_sm hsm' => ?_
+  refine Game.succProbability_eq_one_iff.mpr <|
+    PMF.bind_eq_pure_of_forall_mem_support fun s _ => PMF.bind_eq_pure_of_forall_mem_support
+      fun r _ => PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
+      PMF.bind_eq_pure_of_forall_mem_support fun e' he' =>
+      PMF.map_eq_pure_iff.mpr fun e_sm hsm' => ?_
   obtain ⟨e, he_supp, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he'
   let oneZ : Negacyclic ℤ d := Negacyclic.ofCoeffs fun _ => (1 : ℤ)
   let v_eff : Negacyclic ℤ d := centerLiftPoly m + (t : ℤ) • (e + e_shift) - (q : ℤ) • oneZ
