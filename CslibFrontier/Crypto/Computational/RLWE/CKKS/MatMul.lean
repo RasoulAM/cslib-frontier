@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS
 public import CslibFrontier.Init
+public import Mathlib.LinearAlgebra.Matrix.Vec
 
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -19,18 +20,21 @@ import Mathlib.Tactic.Ring
 /-!
 # Homomorphic Encrypted Matrix Multiplication in CKKS
 
-Formalizes fully packed row-major SIMD `r × r` matrix multiplication (`hr : r * r = 2 ^ m / 2`,
-forcing `m` odd and `r = 2 ^ ((m - 1) / 2)` for `0 < r`, or `r = m = 0`) in leveled CKKS at
-constant multiplicative depth `3` (independent of `r`) using active-subset diagonal linear
-transforms (`CKKS.sparseDiagLinear`) (background: [CheonHanKimKimSong2018],
-[CheonKimKimSong2017]):
+Formalizes the Jiang--Kim--Lauter--Song encrypted square matrix multiplication algorithm
+([JiangKimLauterSong2018], §3.1, Eq. (2), §3.2, and §§3.3.1--3.3.2, Algorithm 2) as a **fully
+packed CKKS instantiation with deterministic error bounds** (`hr : r * r = 2 ^ m / 2`, forcing `m`
+odd and `r = 2 ^ ((m - 1) / 2)` for `0 < r`, or `r = m = 0`) in leveled CKKS at constant
+multiplicative depth `3` (independent of `r`) using active-subset diagonal linear transforms
+(`CKKS.sparseDiagLinear`). Background references: [CheonKimKimSong2017] (CKKS rescaling) and
+[CheonHanKimKimSong2018] (§4.3, diagonal transforms).
 
 1. **Row-major encoding and diagonal-sparse row-selection matrices** (`matToVec`,
    `rowSelectMatrix`, `matSigma`, `matTau`, `matPhi`, `matPsi`, `diagMatMul_eq_mul`): encodes an
    `r × r` matrix over any non-associative semiring `R` into `Fin (r * r)` in row-major order and
-   proves the algebraic identity expressing `matToVec (A * B)` as a sum of `r` slotwise products
-   of permuted copies of `A` and `B`, together with diagonal support bounds `sigmaDiags`,
-   `tauDiags`, `phiDiags`, `psiDiags` of cardinalities `2 * r - 1`, `r`, `1` or `2`, and `1`.
+   proves the four-permutation Hadamard-sum identity ([JiangKimLauterSong2018], §3.2, Eq. (2))
+   expressing `matToVec (A * B)` as a sum of `r` slotwise products of permuted copies of `A` and
+   `B`, together with diagonal support bounds `sigmaDiags`, `tauDiags`, `phiDiags`, `psiDiags` of
+   cardinalities `2 * r - 1`, `r`, `1` or `2`, and `1` (§§3.3.1--3.3.2).
 2. **Rescaled sparse diagonal linear transforms** (`sparseDiagLinearRescale`,
    `sparseDiagLinearErr`, `sparseDiagLinearRescaleErr`,
    `sparseDiagLinearRescale_phase_and_error_le`): combines `CKKS.sparseDiagLinear` and
@@ -38,17 +42,19 @@ transforms (`CKKS.sparseDiagLinear`) (background: [CheonHanKimKimSong2018],
    diagonal approximation, and input/modulus premises only when `S.Nonempty`.
 3. **Depth-3 homomorphic matrix multiplication and decryption error** (`MatMulKeys`,
    `ValidMatMulKeys`, `MatMulDiags`, `ValidMatMulDiags`, `encodeMatMulDiags`, `ckksMatMul`,
-   `ckksMatMulErr`, `ckksMatMul_phase_and_error_le`, `decrypt_ckksMatMul_error_le`): combines two
-   rescaled sparse diagonal linear-transform levels (`σ`/`τ` at `ℓ + 3 → ℓ + 2` and `φ_k`/`ψ_k` at
-   `ℓ + 2 → ℓ + 1`) with one relinearized multiplication-and-rescaling level (`ℓ + 1 → ℓ`),
-   materializing intermediate ciphertexts via `RLWE.materializeCiphertext`, and proves worst-case
-   canonical-embedding and approximate decryption error bounds.
+   `ckksMatMulErr`, `ckksMatMul_phase_and_error_le`, `decrypt_ckksMatMul_error_le`): implements
+   the three-step schedule of [JiangKimLauterSong2018], Algorithm 2 — two rescaled sparse diagonal
+   linear-transform levels (`σ`/`τ` at `ℓ + 3 → ℓ + 2` and `φ_k`/`ψ_k` at `ℓ + 2 → ℓ + 1`) plus
+   one relinearized multiplication-and-rescaling level (`ℓ + 1 → ℓ`), materializing intermediate
+   ciphertexts via `RLWE.materializeCiphertext` — and proves worst-case canonical-embedding and
+   approximate decryption error bounds.
 
 ## Scope
 
-* Matrices are fully packed into all `2 ^ m / 2` CKKS slots (`hr : r * r = 2 ^ m / 2`, so positive
-  dimensions require odd `m` and power-of-two `r`, with no zero-padding; `r = m = 0` is handled
-  vacuously).
+* This module is a fully packed CKKS instantiation with deterministic error bounds of
+  [JiangKimLauterSong2018] (§3.1, Eq. (2), §3.2, and §§3.3.1--3.3.2, Algorithm 2). Matrices are
+  fully packed into all `2 ^ m / 2` CKKS slots (`hr : r * r = 2 ^ m / 2`, so positive dimensions
+  require odd `m` and power-of-two `r`, with no zero-padding; `r = m = 0` is handled vacuously).
 * All error bounds are deterministic worst-case bounds over `LeveledParams m` using base-`2^b`
   gadget key-switching (`automorphKeySwitch` and `mulRelin`); offset `0` is still key-switched
   inside `sparseDiagLinear` (matching `CKKS.diagLinear`, unlike `RLWE.rotStep`). Probabilistic
@@ -103,14 +109,18 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## References
 
-Background references only.
-
+* [X. Jiang, M. Kim, K. Lauter, and Y. Song, *Secure Outsourced Matrix Computation and Application
+  to Neural Networks*][JiangKimLauterSong2018], Proceedings of the 2018 ACM SIGSAC Conference on
+  Computer and Communications Security (CCS '18), pp. 1209--1222, ACM, 2018 (IACR ePrint
+  2018/1041). Primary algorithm reference: §3.1, Eq. (2), §3.2, and §§3.3.1--3.3.2, Algorithm 2
+  (four permutations, Hadamard-sum identity, and three-step schedule).
 * [J. H. Cheon, K. Han, A. Kim, M. Kim, and Y. Song, *Bootstrapping for Approximate Homomorphic
   Encryption*][CheonHanKimKimSong2018], Advances in Cryptology -- EUROCRYPT 2018, Lecture Notes in
-  Computer Science, pp. 360--384, Springer International Publishing, 2018.
+  Computer Science, pp. 360--384, Springer International Publishing, 2018. Background reference
+  (§4.3, diagonal transforms).
 * [J. H. Cheon, A. Kim, M. Kim, and Y. Song, *Homomorphic Encryption for Arithmetic of Approximate
   Numbers*][CheonKimKimSong2017], Advances in Cryptology -- ASIACRYPT 2017, Lecture Notes in
-  Computer Science 10624, pp. 409--437, Springer, 2017.
+  Computer Science 10624, pp. 409--437, Springer, 2017. Background reference (CKKS rescaling).
 -/
 
 public section
@@ -121,17 +131,16 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE
 
 /-! ### 1. Row-Major Encoding and Row-Selection Matrices -/
 
-/-- Row-major vectorization of an `r × r` matrix: slot `i * r + j` holds entry `A i j`. -/
+/-- Row-major vectorization of an `r × r` matrix via `Matrix.vec` on `A.transpose` composed with
+`finProdFinEquiv.symm`: slot `i * r + j` holds entry `A i j`. -/
 @[expose] def matToVec {R : Type*} {r : ℕ} (A : Matrix (Fin r) (Fin r) R) : Fin (r * r) → R :=
-  fun idx =>
-    let p := finProdFinEquiv.symm idx
-    A p.1 p.2
+  Matrix.vec A.transpose ∘ finProdFinEquiv.symm
 
 /-- Evaluating `matToVec A` at row-major index `(i, j)` recovers `A i j`. -/
 @[simp] theorem matToVec_finProdFinEquiv {R : Type*} {r : ℕ}
     (A : Matrix (Fin r) (Fin r) R) (i j : Fin r) :
     matToVec A (finProdFinEquiv (i, j)) = A i j := by
-  simp [matToVec]
+  simp [matToVec, Matrix.vec]
 
 /-- Row-selection matrix induced by an arbitrary map `π : Fin n → Fin n` (not necessarily
 bijective): entry `(idx, idx')` is `1` when `idx' = π idx` and `0` otherwise. -/
@@ -720,14 +729,6 @@ private theorem finCongr_add {a b : ℕ} (h : a = b) (x y : Fin a) :
   subst h
   rfl
 
-private theorem reindex_rowSelectMatrix_mulVec {a b : ℕ} (h : a = b) (π : Fin a → Fin a)
-    (z : Fin a → ℂ) (j : Fin b) :
-    ((rowSelectMatrix (R := ℂ) π).reindex (finCongr h) (finCongr h)).mulVec
-        (z ∘ (finCongr h).symm) j =
-      ((rowSelectMatrix (R := ℂ) π).mulVec z) ((finCongr h).symm j) := by
-  subst h
-  rfl
-
 private theorem sparseDiagLinearRescale_sel_phase_and_error_le {m r : ℕ}
     (P : LeveledParams m) (k : ℕ) (hr : r * r = 2 ^ m / 2)
     (s : Negacyclic ℤ (2 ^ m)) (hs : ∀ i : Fin (2 ^ m), |s.coeffs i| ≤ P.secretBound)
@@ -784,8 +785,9 @@ private theorem sparseDiagLinearRescale_sel_phase_and_error_le {m r : ℕ}
       sparseDiagLinearRescaleErr m (P.q (k + 1)) (P.q k) P.b (P.ksLen (k + 1)) P.kskBound
         P.secretBound S.card (P.Δ (k + 1)) 1 M_z E_in ε_diag := by
     have hEj := hE' j
-    rw [hrow' j] at hEj
-    simpa only [castDiags, Finset.card_map, castMat, reindex_rowSelectMatrix_mulVec hr] using hEj
+    rw [hrow' j, castMat, Matrix.reindex_apply, Matrix.submatrix_mulVec_equiv, Equiv.symm_symm,
+      Function.comp_apply, Function.comp_assoc, Equiv.symm_comp_self, Function.comp_id] at hEj
+    simpa only [castDiags, Finset.card_map] using hEj
   rcases eq_or_lt_of_le hc with heq | hlt
   · rwa [← heq]
   · refine hbound.trans ?_
@@ -857,7 +859,8 @@ theorem ckksMatMul_phase_and_error_le {m r : ℕ} (P : LeveledParams m) (ℓ : �
             Finset.subset_union_left) h))
         (diags.diagPhi k) (hdiags.phi_approx k) (fun _ j => (norm_nonneg _).trans
           (hdiags.psi_approx k _ (Finset.mem_map.mpr ⟨_, Finset.mem_singleton_self _, rfl⟩) j))
-        ct_A0 v_A0 _ hph_A0 (fun _ => by simpa [matSigma, matToVec] using hM_A _ _) hE_A0
+        ct_A0 v_A0 _ hph_A0
+          (fun _ => by simpa [matSigma, matToVec, Matrix.vec] using hM_A _ _) hE_A0
       let ⟨v_Bk, hph_Bk, hE_Bk⟩ := sparseDiagLinearRescale_sel_phase_and_error_le
         (M_z := M_B) P (ℓ + 1) hr s (hkeys.secret_le hr_pos) (psiPerm r k) (psiDiags r k) 1
         (card_psiDiags r k).le
@@ -866,13 +869,13 @@ theorem ckksMatMul_phase_and_error_le {m r : ℕ} (P : LeveledParams m) (ℓ : �
             Finset.subset_union_right) h))
         (diags.diagPsi k) (hdiags.psi_approx k)
         (fun hlt _ => (lt_irrefl _ (card_psiDiags r k ▸ hlt)).elim)
-        ct_B0 v_B0 _ hph_B0 (fun _ => by simpa [matTau, matToVec] using hM_B _ _) hE_B0
+        ct_B0 v_B0 _ hph_B0 (fun _ => by simpa [matTau, matToVec, Matrix.vec] using hM_B _ _) hE_B0
       let ⟨e_rlk, hrlk, he_rlk⟩ := hkeys.rlk_valid hr_pos
       mulRescale_phase_and_error_le (pow_ne_zero m two_ne_zero) P.b (P.ksLen (ℓ + 1))
         P.kskBound P.secretBound (P.q_le_gadget (ℓ + 1)) (P.Δ_pos (ℓ + 1)) (P.scale_step ℓ) s
         (hkeys.secret_le hr_pos) keys.rlk e_rlk hrlk he_rlk _ _ v_Ak v_Bk _ _ hph_Ak hph_Bk
-        (fun _ => by simpa [matPhi, matSigma, matToVec] using hM_A _ _)
-        (fun _ => by simpa [matPsi, matTau, matToVec] using hM_B _ _) hE_Ak hE_Bk
+        (fun _ => by simpa [matPhi, matSigma, matToVec, Matrix.vec] using hM_A _ _)
+        (fun _ => by simpa [matPsi, matTau, matToVec, Matrix.vec] using hM_B _ _) hE_Ak hE_Bk
     choose v_k hv_ph hv_E using hstep_k
     refine ⟨∑ k : Fin r, v_k k, ?_, fun j => ?_⟩
     · simp only [Ciphertext.phase, ckksMatMul, materializeCiphertext_eq, Finset.sum_mul,

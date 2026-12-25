@@ -687,14 +687,9 @@ private theorem witInPhase_supp {z : Fin (2 ^ 2 / 2) → ℂ} (hz : ∀ j, ‖z 
   obtain ⟨e_in, he_in, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hv
   have hslot (j : Fin (2 ^ 2 / 2)) :
       ‖embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + e_in) j -
-        (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
-    rw [map_add, Pi.add_apply, add_sub_right_comm]
-    have h1 := norm_embedInt_encode_sub_le (by decide) (by positivity : (0 : ℝ) < 2 ^ 67) z j
-    have h2 := norm_embedInt_le hd e_in (B := 1)
-      (fun i => by exact_mod_cast abs_coeffs_witCoinPolyLaw he_in i) j
-    linarith [norm_add_le (embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z) j -
-        (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j) (embedInt hd e_in j),
-      show ((2 ^ 2 : ℕ) : ℝ) / 2 = 2 by norm_num, show ((2 ^ 2 : ℕ) : ℝ) * 1 = 4 by norm_num]
+        (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 :=
+    (norm_embedInt_encode_add_sub_le_of_coeff_le (by decide) ((2 : ℝ) ^ 67) (B := 1) z e_in
+      (fun i => by exact_mod_cast abs_coeffs_witCoinPolyLaw he_in i) j).trans (by norm_num)
   refine ⟨fun i => Int.cast_le (R := ℝ) |>.mp ?_, hslot⟩
   simpa only [Int.cast_abs, Int.cast_natCast, Nat.cast_pow, Nat.cast_ofNat] using
     abs_coeffs_int_le_of_embedInt (by decide) _ (fun j => by
