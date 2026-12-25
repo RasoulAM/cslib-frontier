@@ -107,8 +107,8 @@ No `CslibFrontierResults/` entry is claimed.
   `ckksCircuitErrorGame` scoped to `c.usedRelinLevels`, `c.usedRotLevels`, and `c.usedInputs`.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksCircuitErrorGame_le_of_subgaussian`: independent
   sub-Gaussian specialization of `succProbability_ckksCircuitErrorGame_le` across secret (when
-  `c.usedRelinLevels.Nonempty`), active relinearization keys, active rotation keys, and active
-  input errors.
+  `c.usedRelinLevels.Nonempty`), active relinearization-key errors, active rotation-key errors, and
+  active input errors.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksCircuitErrorGame_noiseShift_eq_one`: exact `= 1`
   failure of `ckksCircuitErrorGame` under constant-term integer input-noise shifts `(k p) • 1`
   (witnessing genuine noise-overflow failure at the true circuit output when `k ≠ 0`).
@@ -500,10 +500,10 @@ theorem succProbability_ckksCircuitErrorGame_le {m ℓ_out : ℕ} (hm : 1 ≤ m)
   linarith [hbudget r]
 
 /-- Independent sub-Gaussian specialization of `succProbability_ckksCircuitErrorGame_le`:
-specializes the secret (when `c.usedRelinLevels.Nonempty`), active relinearization keys, active
-rotation keys, and active fresh input errors to independent coordinate-product sub-Gaussian laws
-over distinct `[Finite]` carriers with variance proxies `(σ_s ^ 2, σ_rlk ^ 2, σ_rot ^ 2, σ_in ^ 2)`
-(with no positivity assumption on the proxies). -/
+specializes the secret (when `c.usedRelinLevels.Nonempty`), active relinearization-key errors,
+active rotation-key errors, and active fresh input errors to independent coordinate-product
+sub-Gaussian laws over distinct `[Finite]` carriers with variance proxies
+`(σ_s ^ 2, σ_rlk ^ 2, σ_rot ^ 2, σ_in ^ 2)` (with no positivity assumption on the proxies). -/
 theorem succProbability_ckksCircuitErrorGame_le_of_subgaussian {m ℓ_out : ℕ} (hm : 1 ≤ m)
     (P : LeveledParams m) (c : Circuit m ℓ_out) {Ω_s Ω_rlk Ω_rot Ω_in : Type*}
     [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
