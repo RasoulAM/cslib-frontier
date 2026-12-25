@@ -56,7 +56,7 @@ is allowed, including the all-zero seed that [BonehShoup2023] excludes.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Section 3.8, p. 75.
+  Section 3.8 (pp. 74-77; LFSR definition and Figure 3.10 on p. 75).
 -/
 
 public section

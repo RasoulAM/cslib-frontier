@@ -33,7 +33,7 @@ as a Boolean `Game` (`seedRecoveryGame`, guarded by `[NeZero P.q]` and `0 < P.w`
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
-  Section 3.7.1, pp. 70–71.
+  Section 3.7.1, pp. 70-73.
 -/
 
 public section

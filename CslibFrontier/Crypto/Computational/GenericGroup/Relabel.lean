@@ -42,7 +42,7 @@ the proof of Theorem 16.3. The names in this file are this library's.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Section 16.3, pp. 693–695.
+  Section 16.3 (pp. 692-696; generic-group model and Theorem 16.3 on pp. 693-695).
 -/
 
 public section

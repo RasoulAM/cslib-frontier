@@ -62,7 +62,8 @@ plugs directly into `UC.composeDyn` and `UC.composeHetFamily`.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.7
-  (p. 1056): ideal 1-out-of-2 oblivious transfer (with explicit abort following `UC.fot`).
+  (printed pp. 1056-1061; ideal functionality F_ot defined on p. 1056): ideal 1-out-of-2 oblivious
+  transfer (with explicit abort following `UC.fot`).
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4: UC ideal functionalities.
 -/
 

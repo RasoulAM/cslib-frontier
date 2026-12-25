@@ -70,7 +70,8 @@ Extends the generic-group formalization in `CslibFrontier/Crypto/Computational/G
 ## References
 
 * Generic-group model framework: [D. Boneh, V. Shoup, *A Graduate Course in Applied
-  Cryptography*][BonehShoup2023], Section 16.3, p. 693.
+  Cryptography*][BonehShoup2023], Section 16.3 (pp. 692-696; generic-group model and Theorem 16.3
+  on pp. 693-695).
 * Background motivation for the GGM-to-AGM bridge (primary PDF not locally inspected for section
   locators): [G. Fuchsbauer, E. Kiltz, and J. Loss, *The Algebraic Group Model and its
   Applications*][FuchsbauerKiltzLoss2018], IACR ePrint 2017/620.

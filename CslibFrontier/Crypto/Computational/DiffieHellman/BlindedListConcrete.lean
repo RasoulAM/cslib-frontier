@@ -73,9 +73,9 @@ the `2 / 2 ^ n` or `1 / 2 ^ n` fair-coin sampling losses of the reductions in `B
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 11.5.1 (Theorem 11.4, pp. 446–448), Section 21.11.4
-  (p. 908), and Section 21.11.5 (Lemmas 21.7 and 21.8, pp. 910–911), for the underlying
-  List-CDH and Blinded-CDH experiments.
+  Version 0.6][BonehShoup2023], Section 11.5.1 (Theorem 11.4, pp. 446-448), Section 21.11.4
+  (pp. 907-909; PAKE1 guessing reduction on p. 908), and Section 21.11.5 (Lemmas 21.7 and 21.8,
+  pp. 910-911), for the underlying List-CDH and Blinded-CDH experiments.
 -/
 
 public section

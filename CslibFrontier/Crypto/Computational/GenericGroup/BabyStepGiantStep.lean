@@ -71,7 +71,8 @@ about running time in a machine model.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Section 16.1.1, pp. 682–683, and Section 16.3, p. 693.
+  Section 16.1.1 (pp. 682-684; BSGS algorithm on pp. 682-683) and Section 16.3 (pp. 692-696;
+  generic-group model and Theorem 16.3 on pp. 693-695).
 -/
 
 public section

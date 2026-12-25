@@ -53,9 +53,9 @@ power-of-two refutations.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Section
-  16.1.1 (pp. 682–683, BSGS), Section 16.1.2.1–16.1.2.2 (pp. 684–686, Algorithm RDL /
-  `recursiveDlog`), Section 16.3, Theorem 16.3 (pp. 693–695), and Section 16.7, Exercise 16.5(a)
-  (p. 708).
+  16.1.1 (pp. 682-684; BSGS algorithm on pp. 682-683), Section 16.1.2.1-16.1.2.2 (pp. 684-686,
+  Algorithm RDL / `recursiveDlog`), Section 16.3, Theorem 16.3 (pp. 693-695), and Section 16.7,
+  Exercise 16.5(a) (p. 708).
 -/
 
 public section

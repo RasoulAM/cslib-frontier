@@ -19,7 +19,8 @@ import CslibFrontier.Foundations.Data.Polynomial.LagrangeEval
 
 This module constructs a recursive Shamir/Vandermonde monotone-span-program compiler
 (`ThresholdFormula.toMonotoneSpanProgram`) as an intermediate step toward [BonehShoup2023],
-Theorem 22.16 (Section 22.5.2.4, pp. 982–983; tracked in #5684). Given a valid monotone
+Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984;
+tracked in #5684). Given a valid monotone
 threshold formula `φ` over `Party` (whose leaves are labeled by parties `p : Party` and whose
 internal gates `threshold k args` satisfy `1 ≤ k ≤ args.length`, generalizing `n`-ary AND
 `k = args.length` and `n`-ary OR `k = 1`) and a field `F` admitting enough distinct nonzero
@@ -35,7 +36,8 @@ monotone span program `P : MonotoneSpanProgram F Party` such that:
 
 ## Scope
 
-* `[BonehShoup2023]`, Theorem 22.16 (Section 22.5.2.4, pp. 982–983) is stated for monotone
+* `[BonehShoup2023]`, Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983,
+  sketch/worked MSP pp. 983-984) is stated for monotone
   formulas with `N` inputs over a finite prime field `ℤ_q` with `q > |φ|`, yielding an MSP and
   derived LSSS with share dimension `|φ|_i`. Here `[Field F]` and `[Fintype Party]` generalize
   `ℤ_q` and `{1, ..., N}`, `φ.maxFanin < Fintype.card F` strictly weakens `q > |φ|` (since
@@ -94,7 +96,8 @@ monotone span program `P : MonotoneSpanProgram F Party` such that:
 ## References
 
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Version 0.6, Section 22.5.2.4, Theorem 22.16 (pp. 982–983) and Construction 22.2 (pp. 979–980).
+  Version 0.6, Section 22.5.2 (pp. 977-984), Construction 22.2 (pp. 979-980), and
+  Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984).
 -/
 
 public section
@@ -108,7 +111,8 @@ open Cslib.Crypto.Protocols.SecretSharing
 section Combinators
 
 /-- Single-party monotone span program accepting coalitions containing `p`
-(leaf base case toward [BonehShoup2023], Section 22.5.2.4, Theorem 22.16, pp. 982–983).
+(leaf base case toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984), Theorem 22.16
+(statement p. 983, sketch/worked MSP pp. 983-984)).
 Party `p` holds the single `1 × 1` matrix `!![1]`, and every other party holds `0` rows. -/
 @[expose] def ofParty (F : Type*) [One F] {Party : Type*} [DecidableEq Party] (p : Party) :
     MonotoneSpanProgram F Party where
@@ -140,7 +144,8 @@ theorem accepts_ofParty_iff {F Party : Type*} [Field F] [DecidableEq Party]
       absurd r.isLt (by simp [ofParty, Subtype.coe_ne_coe.mpr hne])
 
 /-- `k`-out-of-`m` Shamir/Vandermonde row-substitution combinator on monotone span programs
-(inductive gate step toward [BonehShoup2023], Section 22.5.2.4, Theorem 22.16, pp. 982–983).
+(inductive gate step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984), Theorem 22.16
+(statement p. 983, sketch/worked MSP pp. 983-984)).
 Given evaluation points `pts : Fin m → F` and child programs `sub`, each row `(a, b)` of
 `sub i` is expanded to `(a, a * pts i, …, a * pts i ^ (k - 1), 0, …, b, …, 0)` with `b` placed
 in child `i`'s disjoint auxiliary block. -/
@@ -405,8 +410,9 @@ open Cslib.Circuits.MonotoneSpanProgram
 
 universe u v
 
-/-- A monotone threshold formula over `Party` (step toward [BonehShoup2023], Section 22.5.2.4,
-Theorem 22.16, pp. 982–983): leaves are labeled by parties `p : Party`, and internal nodes
+/-- A monotone threshold formula over `Party` (step toward [BonehShoup2023], Section 22.5.2.4
+(pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)): leaves are
+labeled by parties `p : Party`, and internal nodes
 `threshold k args` compute the `k`-out-of-`args.length` threshold function on their child
 subformulas (generalizing `n`-ary AND `k = args.length` and `n`-ary OR `k = 1`). -/
 inductive ThresholdFormula (Party : Type*) : Type _ where
@@ -466,8 +472,8 @@ instance decidableIsValid (φ : ThresholdFormula Party) : Decidable φ.IsValid :
 
 mutual
 
-/-- Total number of leaves in `φ` ([BonehShoup2023], Section 22.5.2.4, Theorem 22.16 formula size,
-pp. 982–983). -/
+/-- Total number of leaves in `φ` ([BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 formula size, statement p. 983, sketch/worked MSP pp. 983-984). -/
 @[expose] def leafCount : ThresholdFormula Party → ℕ
   | .leaf _ => 1
   | .threshold _ args => leafCountList args
@@ -617,8 +623,8 @@ mutual
 
 /-- Recursive Shamir/Vandermonde row-substitution compiler converting a monotone threshold formula
 `φ` into a `MonotoneSpanProgram F Party`, using evaluation points `pts : Fin n → F` with
-`hφ : φ.maxFanin ≤ n` (intermediate step toward [BonehShoup2023], Section 22.5.2.4, Theorem 22.16,
-pp. 982–983). -/
+`hφ : φ.maxFanin ≤ n` (intermediate step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)). -/
 @[expose] def toMonotoneSpanProgram {F : Type u} {Party : Type v}
     [Semiring F] [DecidableEq Party] {n : ℕ} (pts : Fin n → F) :
     (φ : ThresholdFormula Party) → φ.maxFanin ≤ n → MonotoneSpanProgram F Party
@@ -696,8 +702,9 @@ theorem tailDim_toMonotoneSpanProgram_add_one_le {F : Type u} {Party : Type v}
       smul_eq_mul, mul_one] at hsum
     omega
 
-/-- **Acceptance Equivalence** (step toward [BonehShoup2023], Section 22.5.2.4, Theorem 22.16,
-pp. 982–983): for any valid monotone threshold formula `φ` and any injective nonzero
+/-- **Acceptance Equivalence** (step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)): for any valid monotone
+threshold formula `φ` and any injective nonzero
 evaluation-point assignment `pts : Fin n → F` with `φ.maxFanin ≤ n`,
 `φ.toMonotoneSpanProgram pts hφ` accepts coalition `S` iff `φ.eval S = true`. -/
 theorem accepts_toMonotoneSpanProgram_iff {F : Type u} {Party : Type v}
@@ -744,8 +751,9 @@ private theorem exists_monotoneSpanProgram_of_pts {F : Type u} {Party : Type v}
     sum_rowDim_toMonotoneSpanProgram pts φ le_rfl,
     tailDim_toMonotoneSpanProgram_add_one_le pts φ hvalid le_rfl⟩
 
-/-- Intermediate finite-field MSP step toward [BonehShoup2023], Theorem 22.16
-(Section 22.5.2.4, pp. 982–983; tracked in #5684): for every valid monotone threshold formula `φ`
+/-- Intermediate finite-field MSP step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984; tracked in #5684): for every
+valid monotone threshold formula `φ`
 and finite field `F` with `φ.maxFanin < Fintype.card F`, there exists a
 `MonotoneSpanProgram F Party` recognizing `φ.accessStructure` with per-party row counts
 `φ.leafCountOf`, total row count `φ.leafCount`, and column count at most `φ.leafCount`.
@@ -768,8 +776,9 @@ theorem exists_monotoneSpanProgram_of_lt_card {F : Type u} {Party : Type v}
     (Subtype.val_injective.comp (e.symm.injective.comp (Fin.castLE_injective hle)))
     fun i => (e.symm (Fin.castLE hle i)).property
 
-/-- Infinite-field MSP extension (beyond [BonehShoup2023], Theorem 22.16, Section 22.5.2.4,
-pp. 982–983, which is stated for finite prime fields `ℤ_q`): every valid monotone threshold formula
+/-- Infinite-field MSP extension (beyond [BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984), which is stated for finite
+prime fields `ℤ_q`): every valid monotone threshold formula
 `φ` over an infinite field `F` has a `MonotoneSpanProgram F Party` recognizing `φ.accessStructure`
 with total row count `φ.leafCount` and column count at most `φ.leafCount`. -/
 theorem exists_monotoneSpanProgram_of_infinite {F : Type u} {Party : Type v}

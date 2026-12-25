@@ -61,7 +61,7 @@ constructions for #5684:
 ## References
 
 * [BonehShoup2023] Dan Boneh and Victor Shoup, *A Graduate Course in Applied Cryptography*, v0.6,
-  Section 22.5.2, Construction 22.2, pp. 978–982.
+  Section 22.5.2 (pp. 977-984; Construction 22.2 on pp. 979-980).
 * M. Karchmer and A. Wigderson, *On Span Programs*, Proceedings of Structure in Complexity Theory,
   pp. 102–111, 1993 (locator not verified).
 * J. Benaloh and J. Leichter, *Generalized Secret Sharing and Monotone Functions*, CRYPTO 1988,
