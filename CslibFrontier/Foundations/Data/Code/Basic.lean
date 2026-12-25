@@ -36,6 +36,7 @@ distance `s` of one of two words more than `s + t` apart is more than `t` away f
 
 * `Cslib.Code.le_minDist_iff`, `Cslib.Code.natCast_lt_minDist_iff`: lower bounds on the minimum
   distance.
+* `Cslib.Code.minDist_image_piMap`: coordinatewise injective maps preserve the minimum distance.
 * `Cslib.Code.minDist_eq_top_iff`: the minimum distance is `⊤` exactly for codes with at most one
   word.
 * `Cslib.Code.exists_hammingDist_eq_minDist`: the minimum distance is attained.
@@ -82,12 +83,30 @@ theorem minDist_le_hammingDist (hx : x ∈ C) (hy : y ∈ C) (hxy : x ≠ y) :
 theorem minDist_anti (h : C ⊆ D) : minDist D ≤ minDist C :=
   le_minDist_iff.2 fun _ hx _ hy hxy => minDist_le_hammingDist (h hx) (h hy) hxy
 
+/-- Minimum distance is unchanged by a coordinatewise injective map, such as scaling every
+coordinate by a unit. -/
+theorem minDist_image_piMap {γ : ι → Type*} [∀ i, DecidableEq (γ i)] {f : ∀ i, γ i → β i}
+    (hf : ∀ i, Function.Injective (f i)) (C : Set (∀ i, γ i)) :
+    minDist (Pi.map f '' C) = minDist C := by
+  refine le_antisymm ((le_minDist_iff).2 fun x hx y hy hxy => ?_) ((le_minDist_iff).2 ?_)
+  · rw [← hammingDist_comp f hf (x := x)]
+    exact minDist_le_hammingDist ⟨x, hx, rfl⟩ ⟨y, hy, rfl⟩ fun h =>
+      hxy (Function.Injective.piMap hf h)
+  · rintro _ ⟨x, hx, rfl⟩ _ ⟨y, hy, rfl⟩ hxy
+    exact (hammingDist_comp f hf (x := x) (y := y)).symm ▸
+      minDist_le_hammingDist hx hy fun h => hxy (h ▸ rfl)
+
 /-- The minimum distance is `⊤` exactly for codes with at most one codeword. -/
 theorem minDist_eq_top_iff : minDist C = ⊤ ↔ C.Subsingleton := by
   rw [← top_le_iff, le_minDist_iff]
   refine ⟨fun h x hx y hy => ?_, fun h x hx y hy hxy => absurd (h hx hy) hxy⟩
   by_contra hxy
   exact ENat.natCast_ne_top _ (top_le_iff.1 (h x hx y hy hxy))
+
+/-- The minimum distance is never `0`: distinct codewords differ somewhere. -/
+theorem minDist_ne_zero (C : Set (∀ i, β i)) : minDist C ≠ 0 := by
+  refine (zero_lt_one.trans_le (le_minDist_iff.2 fun x _ y _ hxy => ?_)).ne'
+  exact_mod_cast hammingDist_pos.2 hxy
 
 /-- The empty code has minimum distance `⊤`. -/
 @[simp]
