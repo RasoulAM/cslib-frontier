@@ -16,6 +16,8 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMul
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComSecurity
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComSteps
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordRealize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.Protocol.Completeness
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.ProtocolWord.Hybrid
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.Realize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.WordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ROCommitment.HonestIdealGame
@@ -1843,6 +1845,202 @@ private example {Q R : Type} (control : WordPort Q R) (C : Finset (Fin 2)) :
     wC.bound 4 (budget 4) C Z draw ⟨trivial, Nat.zero_le _, hrun 4⟩⟩
 
 end ComAndEmulatesTests
+
+section ComAndProtocolWordTests
+
+open Cslib.Probability ComAndProtocolWord
+
+/-- Head-shadowing, directional isolation, off-image out-of-bounds filtering, challenge-length
+filtering, `c = 0` boundary, and `openedBit?` extraction for `ComAndHybridWordState`. -/
+private example :
+    let sB := ((({} : ComAndHybridWordState).setBit 0 1 false).setBit 0 1 true).setBit 0 3 true
+    let sP := (({} : ComAndHybridWordState).setProver 0 2 (.committed 0 1 [true])).setProver
+      0 2 (.responded 0 1)
+    let sPBad := (((sP.setProver 0 2 (.committed 3 0 [])).setProver 0 1 (.responded 0 3)).setProver
+      0 3 (.responded 0 1))
+    let sV := (({} : ComAndHybridWordState).setVerifier 0 2
+      (.challenged 0 1 [true, false])).setVerifier 0 2 (.verified 0 1)
+    let sVCh := ((({} : ComAndHybridWordState).setVerifier 1 2
+      (.challenged 0 1 [true, false])).setVerifier 1 1 (.challenged 0 1 [true])).setVerifier
+      1 0 (.challenged 0 1 [])
+    let sVAb := (((({} : ComAndHybridWordState).setVerifier 0 2 .aborted).setVerifier
+      0 3 .aborted).setVerifier 0 1 (.verified 3 0)).setVerifier 0 0 (.challenged 0 3 [true, false])
+    sB.bitAt 3 0 1 = some true ∧ sB.bitAt 3 1 1 = none ∧ sB.bitAt 3 0 3 = none ∧
+      (({} : ComAndHybridWordState).setBit 0 0 true).bitAt 0 0 0 = none ∧
+      (1 < 3) ∧
+      sP.proverAt 3 0 2 = .responded 0 1 ∧ sP.proverAt 3 1 2 = .idle ∧
+      sPBad.proverAt 3 0 2 = .idle ∧ sPBad.proverAt 3 0 1 = .idle ∧
+      sPBad.proverAt 3 0 3 = .idle ∧ sP.proverAt 0 0 2 = .idle ∧
+      (2 < 3 ∧ proverInBounds 3 (sP.proverAt 3 0 2) = true) ∧
+      sV.verifierAt 3 2 0 2 = .verified 0 1 ∧ sV.verifierAt 3 2 1 2 = .idle ∧
+      sVCh.verifierAt 3 2 1 2 = .challenged 0 1 [true, false] ∧
+      sVCh.verifierAt 3 2 1 1 = .idle ∧
+      sVCh.verifierAt 3 0 1 0 = .challenged 0 1 [] ∧
+      sVAb.verifierAt 3 2 0 2 = .aborted ∧ sVAb.verifierAt 3 2 0 3 = .idle ∧
+      sVAb.verifierAt 3 2 0 1 = .idle ∧ sVAb.verifierAt 3 2 0 0 = .idle ∧
+      sV.verifierAt 0 2 0 2 = .idle ∧
+      (2 < 3 ∧ verifierInBounds 3 2 (sVCh.verifierAt 3 2 1 2) = true) ∧
+      openedBit? (some (.openedLin [0, 1] true)) = some true ∧
+      openedBit? (some (.committed 0)) = none ∧
+      openedBit? (some .aborted) = none ∧ openedBit? none = none := by
+  intro sB sP sPBad sV sVCh sVAb
+  have hb : sB.bitAt 3 0 1 = some true := rfl
+  have hpEq : sP.proverAt 3 0 2 = .responded 0 1 := rfl
+  have hp : sP.proverAt 3 0 2 ≠ .idle := fun h => ProverProofState.noConfusion (hpEq.symm.trans h)
+  have hvEq : sVCh.verifierAt 3 2 1 2 = .challenged 0 1 [true, false] := rfl
+  have hv : sVCh.verifierAt 3 2 1 2 ≠ .idle :=
+    fun h => VerifierProofState.noConfusion (hvEq.symm.trans h)
+  exact ⟨hb, rfl, rfl, rfl, bitAt_lt hb, hpEq, rfl, rfl, rfl, rfl, rfl, proverAt_inBounds hp,
+    rfl, rfl, hvEq, rfl, rfl, rfl, rfl, rfl, rfl, rfl, verifierAt_inBounds hv,
+    rfl, rfl, rfl, rfl⟩
+
+/-- Direct handler checks for `comAndHybridWord`: corrupted-party/verifier short-circuiting,
+off-image `readProof` filtering, stored-challenge replay, and `m = 0` loop boundaries. -/
+private example :
+    let cap3 : ℕ → ℕ := fun _ => 3
+    let sGood := ({} : ComAndHybridWordState).setProver 0 2 (.committed 0 1 [true, false])
+    let sBad := ({} : ComAndHybridWordState).setProver 0 2 (.committed 3 0 [])
+    let sCh := ({} : ComAndHybridWordState).setVerifier 0 2 (.challenged 0 1 [true, false])
+    partyHandleWord cap3 2 {0} 0 (.commit 0 true) sGood = pure (none, sGood) ∧
+      netHandleWord cap3 2 {0} (.readProof 0 2) sGood = pure (.proofAnn none, sGood) ∧
+      netHandleWord cap3 2 ∅ (.readProof 0 2) sBad = pure (.proofAnn none, sBad) ∧
+      netHandleWord cap3 2 ∅ (.readProof 0 2) sGood = pure (.proofAnn (some (0, 1)), sGood) ∧
+      netHandleWord cap3 2 ∅ (.sendChallenge 0 0 1 2) sCh =
+        pure (.challenge (some [true, false]), sCh) ∧
+      netHandleWord cap3 2 {1} (.sendChallenge 0 0 1 2) sCh = pure (.challenge none, sCh) ∧
+      netHandleWord cap3 2 {0} (.deliverChallenge 0 2 [true, false]) sGood = pure (.ack, sGood) ∧
+      netHandleWord cap3 2 {1} (.finishVerify 0 2) sCh = pure (.ack, sCh) ∧
+      checkAuxComLoopWord 1 3 0 2 0 = pure true ∧
+      verifyAuxLoopWord 1 3 0 2 0 1 [] 0 = pure .accepted ∧
+      senderPairLoopWord 0 (fun _ => .commit 0 false) (fun _ => .commit 1 false) 0 = pure () := by
+  refine ⟨by simp [partyHandleWord], by simp [netHandleWord], ?_, ?_, ?_,
+    by simp [netHandleWord], by simp [netHandleWord], by simp [netHandleWord],
+    by simp [checkAuxComLoopWord, indexedLoop, OracleComp.iterate],
+    by simp [verifyAuxLoopWord, indexedLoop, OracleComp.iterate],
+    by simp [senderPairLoopWord, indexedLoop, OracleComp.iterate]⟩
+  · have h : (({} : ComAndHybridWordState).setProver 0 2
+        (.committed 3 0 [])).proverAt 3 0 2 = .idle := rfl
+    simp [netHandleWord, h, ProverProofState.ann?]
+  · have h : (({} : ComAndHybridWordState).setProver 0 2
+        (.committed 0 1 [true, false])).proverAt 3 0 2 = .committed 0 1 [true, false] := rfl
+    simp [netHandleWord, h, ProverProofState.ann?]
+  · have h : (({} : ComAndHybridWordState).setVerifier 0 2
+        (.challenged 0 1 [true, false])).verifierAt 3 2 0 2 =
+          .challenged 0 1 [true, false] := rfl
+    simp [netHandleWord, h]
+
+/-- Concrete multi-step honest-run completeness of `comAndWordProtocol` (both directions, `κ = 0`
+boundary, and scaling `cap κ = κ`), exact execution equivalence across all four static corruption
+sets and boundary schedules (`cap = 0`, `cap κ = 2 ^ κ`), and statistical advantage transfer against
+`fHComAndWord`. -/
+private example {AdvQ AdvR : Type}
+    (A : ExecAdversary 2 HComAndInput HComAndOutput ComAndFullNetQ ComAndFullNetR AdvQ AdvR)
+    (Z : Environment 2 HComAndInput HComAndOutput AdvQ AdvR) (z : List Bool) :
+    let cap0 : ℕ → ℕ := fun _ => 0
+    let cap3 : ℕ → ℕ := fun _ => 3
+    let capId : ℕ → ℕ := fun k => k
+    let capExp : ℕ → ℕ := fun k => 2 ^ k
+    let D := dummyAdversary 2 (RoutedNetQ 2 HComAndInput ComAndFullNetQ)
+      (RoutedNetR HComAndOutput ComAndFullNetR)
+    let eqW (cap : ℕ → ℕ) (C : Finset (Fin 2)) (κ : ℕ) :=
+      (exec (comAndWordProtocol cap) A C Z κ z).eval = (exec (comAndProtocol cap) A C Z κ z).eval
+    (exec (comAndWordProtocol cap3) D ∅ (comAndHonestEnv cap3 0 0 1 2 true true) 2 []).eval =
+        PMF.pure true ∧
+      0 < (exec (comAndWordProtocol cap3) D ∅
+        (comAndHonestEnv cap3 0 0 1 2 true true) 2 []).eval true ∧
+      (exec (comAndWordProtocol cap3) D ∅ (comAndHonestEnv cap3 1 0 1 2 true false) 0 []).eval =
+        PMF.pure true ∧
+      (exec (comAndWordProtocol capId) D ∅ (comAndHonestEnv capId 0 0 1 2 false true) 3 z).eval =
+        PMF.pure true ∧
+      eqW capId ∅ 4 ∧ eqW capId {0} 4 ∧ eqW capId {1} 4 ∧ eqW capId {0, 1} 4 ∧
+      eqW cap0 ∅ 0 ∧ eqW capExp {1} 5 ∧
+      advantage (comAndWordProtocol capId) (fHComAndWord capId).toProtocol A
+        (compSim (comAndSimWord capId) A) {0} Z 4 z ≤ (4 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 4 := by
+  intro cap0 cap3 capId capExp D eqW
+  have h0 := (eval_exec_comAndWordProtocol_eq cap3 D ∅ _ 2 []).trans
+    (eval_exec_comAndHonestEnv cap3 0 (idA := 0) (idB := 1) (idD := 2) true true 2 []
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+  have h1 := (eval_exec_comAndWordProtocol_eq cap3 D ∅ _ 0 []).trans
+    (eval_exec_comAndHonestEnv cap3 1 (idA := 0) (idB := 1) (idD := 2) true false 0 []
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+  have h2 := (eval_exec_comAndWordProtocol_eq capId D ∅ _ 3 z).trans
+    (eval_exec_comAndHonestEnv capId 0 (idA := 0) (idB := 1) (idD := 2) false true 3 z
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+  have hadv : advantage (comAndWordProtocol capId) (fHComAndWord capId).toProtocol A
+      (compSim (comAndSimWord capId) A) {0} Z 4 z ≤ (4 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 4 := by
+    dsimp only [advantage]
+    rw [eval_exec_comAndWordProtocol_eq, eval_exec_fHComAndWord_eq]
+    simpa [advantage, capId] using advantage_comAndWord_compSim_le capId A {0} Z 4 z
+  exact ⟨h0, by simp [h0], h1, h2,
+    eval_exec_comAndWordProtocol_eq capId A ∅ Z 4 z,
+    eval_exec_comAndWordProtocol_eq capId A {0} Z 4 z,
+    eval_exec_comAndWordProtocol_eq capId A {1} Z 4 z,
+    eval_exec_comAndWordProtocol_eq capId A {0, 1} Z 4 z,
+    eval_exec_comAndWordProtocol_eq cap0 A ∅ Z 0 z,
+    eval_exec_comAndWordProtocol_eq capExp A {1} Z 5 z, hadv⟩
+
+/-- Concrete `C = {0}` partial-corruption execution trace on `comAndWordProtocol`: corrupted sender
+`0` commits slot `0` through the routed subroutine port, the adversary delivers slot `0` and queries
+`readProof 0 0` (receiving `none`), and honest receiver `1` observes `some (.committed 0)` while an
+out-of-range `queryCommit 3` is redirected to the sentinel slot and returns `none`. -/
+private example :
+    let cap3 : ℕ → ℕ := fun _ => 3
+    let envSpec := protocolSpec 2 HComAndInput HComAndOutput
+      (RoutedNetQ 2 HComAndInput ComAndFullNetQ) (RoutedNetR HComAndOutput ComAndFullNetR)
+    let D := dummyAdversary 2 (RoutedNetQ 2 HComAndInput ComAndFullNetQ)
+      (RoutedNetR HComAndOutput ComAndFullNetR)
+    let zCorrupt : Environment 2 HComAndInput HComAndOutput
+        (RoutedNetQ 2 HComAndInput ComAndFullNetQ)
+        (RoutedNetR HComAndOutput ComAndFullNetR) := fun _ _ => do
+      let _ ← ProbOracleComp.query (spec := envSpec)
+        (.inr (.inr (.inr (.inl (0, .commit 0 true)))))
+      let _ ← ProbOracleComp.query (spec := envSpec)
+        (.inr (.inr (.inr (.inr ⟨0, .deliverCommit 0⟩))))
+      let rProof : RoutedNetR HComAndOutput ComAndFullNetR ←
+        ProbOracleComp.query (spec := envSpec) (.inr (.inr (.inl (.readProof 0 0))))
+      let rOk : Option HComAndOutput ←
+        ProbOracleComp.query (spec := envSpec) (.inl (1, .queryCommit 0))
+      let rOob : Option HComAndOutput ←
+        ProbOracleComp.query (spec := envSpec) (.inl (1, .queryCommit 3))
+      pure (match rProof, rOk, rOob with
+        | .inr (.inl (.proofAnn none)), some (.committed 0), none => true
+        | _, _, _ => false)
+    (exec (comAndWordProtocol cap3) D {0} zCorrupt 2 []).eval = PMF.pure true := by
+  intro cap3 envSpec D zCorrupt
+  rw [eval_exec_comAndWordProtocol_eq, exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
+  refine ((congrArg (PMF.bind · _) (realMachine_init_eval cap3 2 {0})).trans <|
+    (PMF.pure_bind ..).trans
+      (congrArg (PMF.map Prod.fst) (Machine.closeEval_runFrom ..))).trans ?_
+  let step (q : (Fin 2 × HComAndInput) ⊕ RoutedNetQ 2 HComAndInput ComAndFullNetQ)
+      (st : ComAndHybridState × HCom2State) :
+      PMF (envSpec q × (ComAndHybridState × HCom2State)) :=
+    Machine.closeEval (((corruptRouter {0} (comAndProtocol cap3 2 {0})).handle q).run st)
+  change (ProbOracleComp.runWith step (zCorrupt 2 []) ({}, HCom2State.init (extCap cap3 2))).map
+    Prod.fst = PMF.pure true
+  have hsub (sq : RoutedNetQ 2 HComInput HCom2Backdoor) (st : ComAndHybridState × HCom2State) :
+      step (.inr (.inr (.inr sq))) st =
+        PMF.pure (.inr (.inr (routedPure {0} HCom2State.stepInput HCom2State.stepBackdoor sq
+          st.2).1), (st.1, (routedPure {0} HCom2State.stepInput HCom2State.stepBackdoor sq
+          st.2).2)) :=
+    closeEval_comAndProtocol_subNet cap3 2 {0} sq st
+  have hread (st : ComAndHybridState × HCom2State) :
+      step (.inr (.inr (.inl (.readProof 0 0)))) st =
+        PMF.pure (.inr (.inl (.proofAnn none)), st) :=
+    (closeEval_real_readProof 0 0 st.1 st.2).trans (by
+      simp only [Finset.mem_singleton, ↓reduceIte]
+      rfl)
+  have hqc (id : ℕ) (st : ComAndHybridState × HCom2State) :
+      step (.inl (1, .queryCommit id)) st =
+        let q := HComInput.queryCommit (if id < 3 then id else extCap cap3 2)
+        PMF.pure ((st.2.stepInput 1 q).1.map HComOutput.toAnd, (st.1, (st.2.stepInput 1 q).2)) :=
+    closeEval_real_queryCommit (by decide) id st.1 st.2
+  simp only [zCorrupt, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hsub, hread, hqc,
+    PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
+  simp [routedPure, routeNet, HCom2State.init, HCom2State.stepInput, HCom2State.stepBackdoor,
+    HComState.stepSender, HComState.stepBackdoor, HComState.stepReceiver, HComOutput.toAnd,
+    extCap, cap3]
+
+end ComAndProtocolWordTests
 
 /-! ### Computational strict-PPT UC emulation of `multiHComWordProtocol` -/
 
