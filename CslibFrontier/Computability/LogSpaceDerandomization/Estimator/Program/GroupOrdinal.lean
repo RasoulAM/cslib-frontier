@@ -26,8 +26,10 @@ entry is the default of the previous group for the signal `0` (zero before the f
 zero for the signal `1`. So the old entries are read by ordinal, and a procedure computing them
 need not hold an endpoint.
 
-The candidates are not exposed; `encodedCand_oldLen_add` unfolds them at the new terms: the
-candidate `n + e` is the endpoint of the descriptor `e`, so it is a candidate `y` exactly when the
+The old entry is not exposed; `encodedOldEntry_eq_lookup` is its unfolding interface: the lookup of
+the list before the group at the representative of the candidate, and zero without one.
+Likewise `encodedCand_oldLen_add` unfolds the candidates at the new terms: the candidate
+`n + e` is the endpoint of the descriptor `e`, so it is a candidate `y` exactly when the
 descriptor `e` ends at the value of `y` (`encodedCand_oldLen_add_eq_some_iff`, for endpoints
 below `P`).
 
@@ -99,6 +101,16 @@ theorem encodedCand_oldLen_add_eq_some_iff (j e : ℕ) (y : ZMod P)
     rw [hv, ZMod.val_natCast_of_lt (hlt v hv)]
   · intro h
     exact ⟨y.val, h, ZMod.natCast_zmod_val y⟩
+
+/-- The old entry is the lookup of the list before the group at the representative of the
+candidate `c'`, and zero without a representative (the interface of `encodedOldEntry`). -/
+theorem encodedOldEntry_eq_lookup (j c' : ℕ) (ν : Fin 2) :
+    encodedOldEntry read p N ζBits ηBits c margin τ M σ x j c' ν =
+      ((encodedGroupDigits read p N ζBits ηBits c margin τ M σ x j).representatives
+        (encodedCandidateRow read p N τ M σ x) concreteParams.K M j c').elim (fun _ => zeroDig)
+        fun y => (encodedGroupDigits read p N ζBits ηBits c margin τ M σ x j).lookup
+          (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j) y ν := by
+  rw [encodedOldEntry]
 
 open Classical in
 /-- **The ordinal lemma.** The old entry at a representative `c'` below the length of the list
