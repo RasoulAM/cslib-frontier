@@ -56,6 +56,8 @@ above rank seven remains open in #10719.
   replies and a proof for the multiplied word.
 * `reedSolomonEncodedOracleCheckOnTapePaired`: test the original word and its multiple on
   one tape, with a separate proof channel for each.
+* `reedSolomonEncodedOnTapePlan`: precompute the terminal queries and reply routing.
+* `reedSolomonPairedLeafDecision`: decide both tests from a precomputed plan and fixed replies.
 
 ## Main results
 
@@ -67,8 +69,8 @@ above rank seven remains open in #10719.
 * `isOraclePPTOn_reedSolomonEncodedOracleCheckOnTapePaired`: strict oracle time for both tests.
 * `run_reedSolomonEncodedOracleCheckOnTapeShifted`: fixed-reply agreement with the verifier
   on the multiplied field word.
-* `exists_run_reedSolomonEncodedOracleCheckOnTapePaired_eq_pure`: each fixed tape and
-  reply function give a deterministic verdict.
+* `run_reedSolomonEncodedOracleCheckOnTapePaired_eq_pure`: the oracle run agrees with the
+  deterministic leaf decision on fixed replies.
 * `isCostBounded_reedSolomonEncodedOracleCheck`: separate charges for coins and external calls.
 * `isCostBounded_reedSolomonEncodedOracleCheckOnTapePaired`: the external calls of the two
   fixed-tape subchecks.
@@ -105,6 +107,22 @@ open scoped Polynomial
 private abbrev encodedPathPlan (width : ℕ) (table : List (List (List Bool)))
     (path : ReedSolomonEncodedPath) : ReedSolomonLeafRequestPlan :=
   ReedSolomonLeafRequestPlan.ofPathFrames width table path.frames path.basis
+
+/-- Compile the fixed tape's terminal query and routing plan without reading any replies. -/
+def reedSolomonEncodedOnTapePlan (width : ℕ) (table : List (List (List Bool)))
+    (parent : List (List Bool)) (tape : List Bool) : ReedSolomonLeafRequestPlan :=
+  encodedPathPlan width table ((replayReedSolomonEncodedPath width table parent).run tape).1
+
+private theorem width_reedSolomonEncodedOnTapePlan (width : ℕ)
+    (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool) :
+    (reedSolomonEncodedOnTapePlan width table parent tape).width = width :=
+  ReedSolomonLeafRequestPlan.width_ofPathFrames width table _ _
+
+/-- The terminal predicate needs at most 64 evaluation rows for any tape. -/
+theorem length_rows_reedSolomonEncodedOnTapePlan_le (width : ℕ)
+    (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool) :
+    (reedSolomonEncodedOnTapePlan width table parent tape).rows.length ≤ 64 :=
+  ReedSolomonLeafRequestPlan.length_rows_ofPathFrames_le width table _ _
 
 private def checkEncodedPath (width : ℕ) (table : List (List (List Bool)))
     (path : ReedSolomonEncodedPath) : FunctionOracleComp Bool Bool :=
@@ -146,6 +164,20 @@ private def powerShiftWord (width : ℕ) (table : List (List (List Bool))) (expo
     (address value : List Bool) : List Bool :=
   (BinaryField.fieldMul table (BinaryField.powerWordBinary table address exponent) value).take width
 
+open ComputableInPolyTime in
+private theorem computableInPolyTime_powerShiftWord {I : Type} {enc : I ↪ List Bool}
+    {width : I → ℕ} {table : I → List (List (List Bool))} {exponent : I → ℕ}
+    (hwidth : ComputableInPolyTime width enc encUnary)
+    (htable : ComputableInPolyTime table enc BinaryField.encTable)
+    (hexponent : ComputableInPolyTime exponent enc encNat) :
+    ComputableInPolyTime (fun p => powerShiftWord (width p.1.1) (table p.1.1)
+      (exponent p.1.1) p.1.2 p.2) (encProd (encProd enc encBits) encBits) encBits := by
+  have hinput := fst' (fst' (id' (encIn := encProd (encProd enc encBits) encBits)))
+  have htab := htable.comp hinput
+  have hpow := BinaryField.powerWordBinary_polyTime htab (snd' (fst' id')) (hexponent.comp hinput)
+  have hmul := BinaryField.computableInPolyTime_fieldMul' htab hpow (snd' id')
+  exact bitsTakeWithInput hmul (hwidth.comp hinput)
+
 /-- Test the word obtained by multiplying the value at each data address by that point to the
 supplied binary exponent. Proof replies certify this multiplied word. Both reads are capped at
 the coordinate width, and the data reply is capped again after multiplication. -/
@@ -173,16 +205,46 @@ private def routeLeafRequests {Op : Type} (inputChannel proofChannel : Op)
     (plan : ReedSolomonLeafRequestPlan) : List (Op × List Bool) :=
   plan.requests.map fun q => (if q.1 then proofChannel else inputChannel, q.2)
 
+/-- Route a prepared leaf's original and shifted requests to their respective channels. -/
+def ReedSolomonLeafRequestPlan.pairedRequests {Op : Type} (plan : ReedSolomonLeafRequestPlan)
+    (inputChannel proofChannel shiftedProofChannel : Op) : List (Op × List Bool) :=
+  routeLeafRequests inputChannel proofChannel plan ++
+    routeLeafRequests inputChannel shiftedProofChannel plan
+
+open ComputableInPolyTime in
+/-- Routing the leaf plan uses polynomial time in its encoded request list. -/
+theorem ReedSolomonLeafRequestPlan.computableInPolyTime_pairedRequests {Op : Type}
+    (encOp : Op ↪ List Bool) (inputChannel proofChannel shiftedProofChannel : Op) :
+    ComputableInPolyTime
+      (fun p : ReedSolomonLeafRequestPlan =>
+        p.pairedRequests inputChannel proofChannel shiftedProofChannel)
+      ReedSolomonLeafRequestPlan.enc (encList (encProd encOp encBits)) := by
+  have hroute (channel : Op) :
+      ComputableInPolyTime (routeLeafRequests inputChannel channel) ReedSolomonLeafRequestPlan.enc
+        (encList (encProd encOp encBits)) :=
+    (map ((ComputableInPolyTime.ite (fst encBool encBits)
+      (const channel) (const inputChannel)).prod (snd encBool encBits))).comp
+        (ReedSolomonLeafRequestPlan.enc_requests_polyTime id')
+  exact listAppend' (hroute proofChannel) (hroute shiftedProofChannel)
+
 /-- The requests of both fixed-tape Reed–Solomon tests, in original-test then shifted-test
 order. It includes the shifted requests even when the original test rejects. -/
 def reedSolomonEncodedPairedRequests {Op : Type}
     (inputChannel proofChannel shiftedProofChannel : Op)
     (width : ℕ) (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool) :
     List (Op × List Bool) :=
-  let path := ((replayReedSolomonEncodedPath width table parent).run tape).1
-  let plan := encodedPathPlan width table path
-  routeLeafRequests inputChannel proofChannel plan ++
-    routeLeafRequests inputChannel shiftedProofChannel plan
+  (reedSolomonEncodedOnTapePlan width table parent tape).pairedRequests
+    inputChannel proofChannel shiftedProofChannel
+
+/-- Routing the prepared leaf gives the original ordered requests of the two tape tests. -/
+theorem reedSolomonEncodedPairedRequests_eq_pairedRequests {Op : Type}
+    (inputChannel proofChannel shiftedProofChannel : Op)
+    (width : ℕ) (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool) :
+    reedSolomonEncodedPairedRequests inputChannel proofChannel shiftedProofChannel
+        width table parent tape =
+      (reedSolomonEncodedOnTapePlan width table parent tape).pairedRequests
+        inputChannel proofChannel shiftedProofChannel := by
+  rw [reedSolomonEncodedPairedRequests]
 
 private theorem queriesSatisfy_checkEncodedOnTapeWithTransform {Op : Type}
     (inputChannel proofChannel : Op) (width : ℕ) (table : List (List (List Bool)))
@@ -211,6 +273,7 @@ theorem queriesSatisfy_reedSolomonEncodedOracleCheckOnTapePaired {Op : Type}
       (· ∈ reedSolomonEncodedPairedRequests inputChannel proofChannel shiftedProofChannel
         width table parent tape) := by
   unfold reedSolomonEncodedOracleCheckOnTapePaired reedSolomonEncodedPairedRequests
+    ReedSolomonLeafRequestPlan.pairedRequests
     reedSolomonEncodedOracleCheckOnTapeWithChannels reedSolomonEncodedOracleCheckOnTapeShifted
   refine OracleComp.QueriesSatisfy.bind
     ((queriesSatisfy_checkEncodedOnTapeWithTransform inputChannel proofChannel width table parent
@@ -231,8 +294,9 @@ theorem length_reedSolomonEncodedPairedRequests_le {Op : Type}
   let path := ((replayReedSolomonEncodedPath width table parent).run tape).1
   have h := ReedSolomonLeafRequestPlan.length_requests_ofPathFrames_le
     width table path.frames path.basis
-  simpa only [reedSolomonEncodedPairedRequests, routeLeafRequests, List.length_append,
-    List.length_map] using Nat.add_le_add h h
+  simpa only [reedSolomonEncodedPairedRequests, ReedSolomonLeafRequestPlan.pairedRequests,
+    reedSolomonEncodedOnTapePlan, routeLeafRequests, List.length_append, List.length_map] using
+    Nat.add_le_add h h
 
 private theorem run_checkEncodedOnTapeWithTransform {Op : Type} (inputChannel proofChannel : Op)
     (width : ℕ) (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool)
@@ -319,39 +383,115 @@ theorem run_reedSolomonEncodedOracleCheckOnTapeShifted {Op F : Type} [Field F] [
       BinaryField.fieldOfBits_take, BinaryField.fieldOfBits_fieldBits]
   · simp only [ite_true, BitString.ofList_take]
 
-private theorem exists_run_reedSolomonEncodedOracleCheckOnTape_eq_pure (width : ℕ)
+private def routedLeafDecision {Op : Type} (inputChannel proofChannel : Op)
+    (table : List (List (List Bool))) (plan : ReedSolomonLeafRequestPlan)
+    (transform : List Bool → List Bool → List Bool) (reply : Op × List Bool → List Bool) : Bool :=
+  reedSolomonLeafCheck table plan.width (plan.assemble (plan.requests.map fun q =>
+    if q.1 then (reply (proofChannel, q.2)).take plan.width
+    else transform q.2 ((reply (inputChannel, q.2)).take plan.width)))
+
+/-- Evaluate the original and shifted Reed–Solomon checks on fixed replies using only the
+precomputed leaf plan, multiplication table and shift exponent. -/
+def reedSolomonPairedLeafDecision {Op : Type}
+    (inputChannel proofChannel shiftedProofChannel : Op) (table : List (List (List Bool)))
+    (plan : ReedSolomonLeafRequestPlan) (exponent : ℕ)
+    (reply : Op × List Bool → List Bool) : Bool :=
+  routedLeafDecision inputChannel proofChannel table plan (fun _ word => word) reply &&
+    routedLeafDecision inputChannel shiftedProofChannel table plan
+      (powerShiftWord plan.width table exponent) reply
+
+open ComputableInPolyTime in
+private theorem computableInPolyTime_routedLeafDecision {I Op : Type} {enc : I ↪ List Bool}
+    {encOp : Op ↪ List Bool} (inputChannel proofChannel : Op)
+    {table : I → List (List (List Bool))} {plan : I → ReedSolomonLeafRequestPlan}
+    {transform : I → List Bool → List Bool → List Bool}
+    {reply : I → Op × List Bool → List Bool}
+    (htable : ComputableInPolyTime table enc BinaryField.encTable)
+    (hplan : ComputableInPolyTime plan enc ReedSolomonLeafRequestPlan.enc)
+    (htransform : ComputableInPolyTime (fun p => transform p.1.1 p.1.2 p.2)
+      (encProd (encProd enc encBits) encBits) encBits)
+    (hreply : ComputableInPolyTime (fun p => reply p.1 p.2)
+      (encProd enc (encProd encOp encBits)) encBits) :
+    ComputableInPolyTime (fun a => routedLeafDecision inputChannel proofChannel
+      (table a) (plan a) (transform a) (reply a)) enc encBool := by
+  let encRequest := encProd encBool encBits
+  have hwidth := ReedSolomonLeafRequestPlan.enc_width_polyTime hplan
+  have hread (op : Op) : ComputableInPolyTime
+      (fun p : I × (Bool × List Bool) =>
+        (reply p.1 (op, p.2.2)).take (plan p.1).width) (encProd enc encRequest) encBits :=
+    bitsTakeWithInput
+      (hreply.comp ((fst enc encRequest).prod ((const op).prod (snd enc encRequest).snd')))
+      (hwidth.comp (fst enc encRequest))
+  have hviews : ComputableInPolyTime
+      (fun a => (plan a).requests.map fun q =>
+        if q.1 then (reply a (proofChannel, q.2)).take (plan a).width
+        else transform a q.2 ((reply a (inputChannel, q.2)).take (plan a).width))
+      enc (encList encBits) :=
+    mapWith (ComputableInPolyTime.ite (snd enc encRequest).fst' (hread proofChannel)
+      (htransform.comp (((fst enc encRequest).prod (snd enc encRequest).snd').prod
+        (hread inputChannel)))) id' (ReedSolomonLeafRequestPlan.enc_requests_polyTime hplan)
+  exact computableInPolyTime_reedSolomonLeafCheck htable hwidth
+    (ReedSolomonLeafRequestPlan.computableInPolyTime_assemble.comp (hplan.prod hviews))
+
+open ComputableInPolyTime in
+/-- Evaluate the two prepared leaf tests in polynomial time when replies are obtained
+from an encoded polynomial-time lookup. -/
+theorem computableInPolyTime_reedSolomonPairedLeafDecision {I Op : Type}
+    {enc : I ↪ List Bool} {encOp : Op ↪ List Bool}
+    (inputChannel proofChannel shiftedProofChannel : Op)
+    {table : I → List (List (List Bool))} {plan : I → ReedSolomonLeafRequestPlan}
+    {exponent : I → ℕ} {reply : I → Op × List Bool → List Bool}
+    (htable : ComputableInPolyTime table enc BinaryField.encTable)
+    (hplan : ComputableInPolyTime plan enc ReedSolomonLeafRequestPlan.enc)
+    (hexponent : ComputableInPolyTime exponent enc encNat)
+    (hreply : ComputableInPolyTime (fun p => reply p.1 p.2)
+      (encProd enc (encProd encOp encBits)) encBits) :
+    ComputableInPolyTime (fun a => reedSolomonPairedLeafDecision inputChannel proofChannel
+      shiftedProofChannel (table a) (plan a) (exponent a) (reply a)) enc encBool := by
+  have hwidth := ReedSolomonLeafRequestPlan.enc_width_polyTime hplan
+  exact bool_and' (computableInPolyTime_routedLeafDecision inputChannel proofChannel
+    htable hplan (snd _ _) hreply)
+    (computableInPolyTime_routedLeafDecision inputChannel shiftedProofChannel htable hplan
+      (computableInPolyTime_powerShiftWord hwidth htable hexponent) hreply)
+
+private theorem run_reedSolomonEncodedOracleCheckOnTape_eq_assemble (width : ℕ)
     (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool)
     (reply : Bool × List Bool → List Bool) :
-    ∃ accept, (reedSolomonEncodedOracleCheckOnTape width table parent tape).run
-      (fun q => pure (reply q)) = pure accept := by
-  simp only [reedSolomonEncodedOracleCheckOnTape, checkEncodedPath]
-  exact exists_run_reedSolomonLeafOracleCheck_eq_pure _ _ _
+    let plan := reedSolomonEncodedOnTapePlan width table parent tape
+    (reedSolomonEncodedOracleCheckOnTape width table parent tape).run (fun q => pure (reply q)) =
+      pure (reedSolomonLeafCheck table plan.width (plan.assemble (plan.requests.map reply))) :=
+  run_reedSolomonLeafOracleCheck_eq_assemble table _ reply
 
-private theorem exists_run_checkEncodedOnTapeWithTransform_eq_pure {Op : Type}
+private theorem run_checkEncodedOnTapeWithTransform_eq_pure {Op : Type}
     (inputChannel proofChannel : Op) (width : ℕ) (table : List (List (List Bool)))
     (parent : List (List Bool)) (tape : List Bool) (transform : List Bool → List Bool → List Bool)
     (reply : Op × List Bool → List Bool) :
-    ∃ accept, (checkEncodedOnTapeWithTransform inputChannel proofChannel width table parent tape
-      transform).run (fun q => pure (reply q)) = pure accept := by
-  rw [run_checkEncodedOnTapeWithTransform]
-  exact exists_run_reedSolomonEncodedOracleCheckOnTape_eq_pure _ _ _ _ _
+    (checkEncodedOnTapeWithTransform inputChannel proofChannel width table parent tape
+      transform).run (fun q => pure (reply q)) =
+      pure (routedLeafDecision inputChannel proofChannel table
+        (reedSolomonEncodedOnTapePlan width table parent tape) transform reply) := by
+  simp only [run_checkEncodedOnTapeWithTransform,
+    run_reedSolomonEncodedOracleCheckOnTape_eq_assemble, routedLeafDecision,
+    width_reedSolomonEncodedOnTapePlan]
 
-/-- With a fixed tape and fixed oracle replies, the paired checker returns one Boolean.
-This holds for arbitrary tables, basis words and reply lengths. -/
-theorem exists_run_reedSolomonEncodedOracleCheckOnTapePaired_eq_pure {Op : Type}
+/-- With fixed oracle replies, the paired check returns the decision of the tape's
+precomputed leaf plan. This holds for arbitrary tables, tapes and reply lengths. -/
+theorem run_reedSolomonEncodedOracleCheckOnTapePaired_eq_pure {Op : Type}
     (inputChannel proofChannel shiftedProofChannel : Op) (width : ℕ)
     (table : List (List (List Bool))) (parent : List (List Bool)) (tape : List Bool)
     (exponent : ℕ) (reply : Op × List Bool → List Bool) :
-    ∃ accept, (reedSolomonEncodedOracleCheckOnTapePaired inputChannel proofChannel
+    (reedSolomonEncodedOracleCheckOnTapePaired inputChannel proofChannel
       shiftedProofChannel width table parent tape exponent).run (fun q => pure (reply q)) =
-        pure accept := by
-  obtain ⟨original, horiginal⟩ := exists_run_checkEncodedOnTapeWithTransform_eq_pure
-    inputChannel proofChannel width table parent tape (fun _ r => r) reply
+      pure (reedSolomonPairedLeafDecision inputChannel proofChannel shiftedProofChannel table
+        (reedSolomonEncodedOnTapePlan width table parent tape) exponent reply) := by
   simp only [reedSolomonEncodedOracleCheckOnTapePaired,
-    reedSolomonEncodedOracleCheckOnTapeWithChannels, ProbOracleComp.run_bind, horiginal, pure_bind]
-  cases original
-  · exact ⟨false, ProbOracleComp.run_pure _ _⟩
-  · exact exists_run_checkEncodedOnTapeWithTransform_eq_pure inputChannel shiftedProofChannel
+    reedSolomonEncodedOracleCheckOnTapeWithChannels, ProbOracleComp.run_bind,
+    run_checkEncodedOnTapeWithTransform_eq_pure, pure_bind, reedSolomonPairedLeafDecision,
+    width_reedSolomonEncodedOnTapePlan]
+  cases routedLeafDecision inputChannel proofChannel table
+    (reedSolomonEncodedOnTapePlan width table parent tape) (fun _ word => word) reply
+  · rfl
+  · exact run_checkEncodedOnTapeWithTransform_eq_pure inputChannel shiftedProofChannel
       width table parent tape (powerShiftWord width table exponent) reply
 
 /-- With fixed replies, sampling a tape of the coin budget for the fixed-tape verifier
@@ -470,16 +610,29 @@ private theorem eval_run_reedSolomonEncodedOracleCheck_of_split
     @AdditiveReedSolomonPath.eval_uniformBasisBits _ _ _ _ (Fintype.ofFinite _) _,
     PMF.bind_map] <;> rfl
 
-private theorem isOraclePPTOn_checkEncodedPath {γ : Type} {input : γ ↪ List Bool}
+private theorem computableInPolyTime_encodedPathPlan {γ : Type} {input : γ ↪ List Bool}
     {width : γ → ℕ} {table : γ → List (List (List Bool))} {path : γ → ReedSolomonEncodedPath}
     (hwidth : ComputableInPolyTime width input encUnary)
     (htable : ComputableInPolyTime table input BinaryField.encTable)
     (hpath : ComputableInPolyTime path input ReedSolomonEncodedPath.enc) :
-    IsOraclePPTOn input encBool (fun x => checkEncodedPath (width x) (table x) (path x)) :=
-  isOraclePPTOn_reedSolomonLeafOracleCheck htable
-    (ReedSolomonLeafRequestPlan.computableInPolyTime_ofPathFrames hwidth htable
+    ComputableInPolyTime (fun x => encodedPathPlan (width x) (table x) (path x))
+      input ReedSolomonLeafRequestPlan.enc :=
+  ReedSolomonLeafRequestPlan.computableInPolyTime_ofPathFrames hwidth htable
       (ReedSolomonEncodedPath.enc_frames_polyTime hpath)
-      (ReedSolomonEncodedPath.enc_basis_polyTime hpath))
+      (ReedSolomonEncodedPath.enc_basis_polyTime hpath)
+
+/-- Computing the leaf plan takes polynomial time in the encoded width, table, basis and tape. -/
+theorem computableInPolyTime_reedSolomonEncodedOnTapePlan {γ : Type} {input : γ ↪ List Bool}
+    {width : γ → ℕ} {table : γ → List (List (List Bool))} {parent : γ → List (List Bool)}
+    {tape : γ → List Bool}
+    (hwidth : ComputableInPolyTime width input encUnary)
+    (htable : ComputableInPolyTime table input BinaryField.encTable)
+    (hparent : ComputableInPolyTime parent input (encList encBits))
+    (htape : ComputableInPolyTime tape input encBits) :
+    ComputableInPolyTime (fun x => reedSolomonEncodedOnTapePlan (width x) (table x)
+      (parent x) (tape x)) input ReedSolomonLeafRequestPlan.enc :=
+  computableInPolyTime_encodedPathPlan hwidth htable
+    (computableInPolyTime_replayReedSolomonEncodedPath hwidth htable hparent htape).fst'
 
 /-- The entire check is strict oracle PPT. The input preparation computes the unary width,
 table and root basis, and every external reply is processed at the supplied width. -/
@@ -491,8 +644,9 @@ theorem isOraclePPTOn_reedSolomonEncodedOracleCheck {γ : Type} {input : γ ↪ 
     IsOraclePPTOn input encBool
       (fun x => reedSolomonEncodedOracleCheck (width x) (table x) (parent x)) :=
   (isPPTOn_sampleReedSolomonEncodedPath hwidth htable hparent).isOraclePPTOn.bind_with
-    (isOraclePPTOn_checkEncodedPath (hwidth.comp (ComputableInPolyTime.fst _ _))
-      (htable.comp (ComputableInPolyTime.fst _ _)) (ComputableInPolyTime.snd _ _))
+    (isOraclePPTOn_reedSolomonLeafOracleCheck (htable.comp (ComputableInPolyTime.fst _ _))
+      (computableInPolyTime_encodedPathPlan (hwidth.comp (ComputableInPolyTime.fst _ _))
+        (htable.comp (ComputableInPolyTime.fst _ _)) (ComputableInPolyTime.snd _ _)))
 
 /-- The fixed-tape verifier is strict oracle PPT in the prepared unary width, table, framed
 root basis and tape. The certificate permits arbitrary encodings and tape lengths. -/
@@ -505,8 +659,8 @@ theorem isOraclePPTOn_reedSolomonEncodedOracleCheckOnTape {γ : Type} {input : �
     (htape : ComputableInPolyTime tape input encBits) :
     IsOraclePPTOn input encBool
       (fun x => reedSolomonEncodedOracleCheckOnTape (width x) (table x) (parent x) (tape x)) :=
-  isOraclePPTOn_checkEncodedPath hwidth htable
-    (computableInPolyTime_replayReedSolomonEncodedPath hwidth htable hparent htape).fst'
+  isOraclePPTOn_reedSolomonLeafOracleCheck htable
+    (computableInPolyTime_reedSolomonEncodedOnTapePlan hwidth htable hparent htape)
 
 private theorem isOraclePPTOn_checkEncodedOnTapeWithTransform {Op γ : Type}
     [DecidableEq Op] [Finite Op] {input : γ ↪ List Bool} (inputChannel proofChannel : Op)
@@ -561,14 +715,9 @@ theorem isOraclePPTOn_reedSolomonEncodedOracleCheckOnTapeShifted {Op γ : Type}
     (htape : ComputableInPolyTime tape input encBits)
     (hexponent : ComputableInPolyTime exponent input encNat) :
     IsOraclePPTOn input encBool (fun x => reedSolomonEncodedOracleCheckOnTapeShifted
-      inputChannel proofChannel (width x) (table x) (parent x) (tape x) (exponent x)) := by
-  open ComputableInPolyTime in
-  have h1 := fst' (fst' (id' (encIn := encProd (encProd input encBits) encBits)))
-  have htab := htable.comp h1
-  have hpow := BinaryField.powerWordBinary_polyTime htab (snd' (fst' id')) (hexponent.comp h1)
-  have hmul := BinaryField.computableInPolyTime_fieldMul' htab hpow (snd' id')
-  exact isOraclePPTOn_checkEncodedOnTapeWithTransform inputChannel proofChannel
-    hwidth htable hparent htape (bitsTakeWithInput hmul (hwidth.comp h1))
+      inputChannel proofChannel (width x) (table x) (parent x) (tape x) (exponent x)) :=
+  isOraclePPTOn_checkEncodedOnTapeWithTransform inputChannel proofChannel
+    hwidth htable hparent htape (computableInPolyTime_powerShiftWord hwidth htable hexponent)
 
 /-- The paired checker is strict oracle PPT in the same prepared inputs as the shifted check. -/
 theorem isOraclePPTOn_reedSolomonEncodedOracleCheckOnTapePaired {Op γ : Type}
@@ -999,11 +1148,11 @@ private theorem eval_checkOnTape_eq_pure_true_of_eval_check_eq_pure_true (w : �
       (fun q => pure (reply q))) = PMF.pure true) :
     ProbComp.eval ((reedSolomonEncodedOracleCheckOnTape w table parent tape).run
       (fun q => pure (reply q))) = PMF.pure true := by
-  obtain ⟨accept, haccept⟩ := exists_run_reedSolomonEncodedOracleCheckOnTape_eq_pure
-    w table parent tape reply
+  let plan := reedSolomonEncodedOnTapePlan w table parent tape
+  let accept := reedSolomonLeafCheck table plan.width (plan.assemble (plan.requests.map reply))
   have hpoint : ProbComp.eval ((reedSolomonEncodedOracleCheckOnTape w table parent tape).run
-      (fun q => pure (reply q))) = PMF.pure accept := (congrArg ProbComp.eval haccept).trans
-    (ProbComp.eval_pure accept)
+      (fun q => pure (reply q))) = PMF.pure accept := by
+    rw [run_reedSolomonEncodedOracleCheckOnTape_eq_assemble, ProbComp.eval_pure]
   rw [eval_run_reedSolomonEncodedOracleCheck_eq_onTape] at h
   have hmem : accept ∈ (PMF.pure true).support := by
     rw [← h, PMF.mem_support_bind_iff]
