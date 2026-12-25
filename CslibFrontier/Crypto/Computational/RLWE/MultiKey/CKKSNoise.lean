@@ -7,8 +7,8 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.BFVNoise
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Simulation
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
@@ -39,7 +39,7 @@ multi-key CKKS over `Negacyclic (ZMod q) (2 ^ m)` (background:
    `mkCKKSMulRescaleDecodeErrorGame`): draws party secrets, fresh uniform masks, input errors,
    independent `PMF.iid` smudging polynomials from `ThresholdFHE.polyUniformPMF (2 ^ m) B_sm`, and
    (for multiplication) auxiliary randomness, uniform CRS vectors, and `η = 1` relinearization keys
-   from `mkBFVRelinKeysLaw` (`CslibFrontier/Crypto/Computational/RLWE/MultiKey/BFVNoise.lean`), then
+   from `mkRelinKeysLaw` (`CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`), then
    checks whether any slot of `mkCKKSDecrypt` deviates from its target vector by strictly more than
    `ε_target`.
 2. **Zero-slot, union-bound, sub-Gaussian, and exact `= 1` mismatch theorems**
@@ -59,17 +59,17 @@ multi-key CKKS over `Negacyclic (ZMod q) (2 ^ m)` (background:
 
 ## Scope
 
-* Reuses `Cslib.Crypto.RLWE.MultiKey.mkBFVRelinKeysLaw`,
+* Reuses `Cslib.Crypto.RLWE.MultiKey.mkRelinKeysLaw`,
   `Cslib.Crypto.RLWE.MultiKey.isMKRelinKey_of_kskEncrypt`,
-  `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkBFVAdd_bind_le`,
-  `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkBFVMul_bind_le`, and
-  `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkRkErr_subgaussian_le` from
-  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BFVNoise.lean`,
+  `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkAdd_bind_le`, and
+  `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkMul_bind_le` from
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`,
   `Cslib.Crypto.RLWE.MultiKey.abs_coeffs_sub_encode_le` and
   `Cslib.Crypto.RLWE.MultiKey.mkCKKSMulRescale_encode_phase_le` from
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/CKKS.lean`,
-  `Cslib.Crypto.RLWE.toOuterMeasure_polyOfCoeffLaw_le` and
-  `Cslib.Crypto.RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le` from
+  `Cslib.Crypto.RLWE.toOuterMeasure_polyOfCoeffLaw_le`,
+  `Cslib.Crypto.RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le`, and
+  `Cslib.Crypto.RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le` from
   `CslibFrontier/Crypto/Computational/RLWE/SubGaussian.lean`, and
   `Game.succProbability_le_of_toOuterMeasure_true_le` and
   `Game.succProbability_eq_one_of_toOuterMeasure_false_zero` from
@@ -169,7 +169,7 @@ deviates from `z₁ j + z₂ j` by strictly more than `ε_target`. -/
 open Classical in
 /-- Probabilistic 1-round smudged approximate decoding-error game for `mkCKKSMulRescale`:
 draws integer secrets `s ← secretLaw`, auxiliary randomness `r ← randLaw`, uniform CRS vectors
-`(a, a')`, `η = 1` relinearization keys `rks ← mkBFVRelinKeysLaw b a a' s r ebLaw edLaw efLaw`,
+`(a, a')`, `η = 1` relinearization keys `rks ← mkRelinKeysLaw b a a' s r ebLaw edLaw efLaw`,
 fresh uniform masks `(a₁, a₂)`, integer errors `(e₁, e₂)`, and `n` independent smudging
 polynomials, runs `mkCKKSMulRescale q q' b a' rks`, decodes at scale
 `Δ' = (q' / q) * (Δ₁ * Δ₂)`, and returns `true` iff some slot deviates from `z₁ j * z₂ j` by
@@ -186,7 +186,7 @@ strictly more than `ε_target`. -/
     randLaw.bind fun r =>
       (Probability.PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) (2 ^ m))).bind fun a =>
         (Probability.PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) (2 ^ m))).bind fun a' =>
-          (mkBFVRelinKeysLaw b a a' s r ebLaw edLaw efLaw).bind fun rks =>
+          (mkRelinKeysLaw b a a' s r ebLaw edLaw efLaw).bind fun rks =>
             (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))).bind fun a₁ =>
               (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))).bind fun a₂ =>
                 errLaw₁.bind fun e₁ =>
@@ -366,7 +366,7 @@ theorem succProbability_mkCKKSAddDecodeErrorGame_le {n m q B₁ B₂ B_sm : ℕ}
   · rw [succProbability_mkCKKSAddDecodeErrorGame_zero]
     exact bot_le
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  refine toOuterMeasure_mkBFVAdd_bind_le (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw errLaw₁
+  refine toOuterMeasure_mkAdd_bind_le (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw errLaw₁
     errLaw₂ {true} δ₁ δ₂ hδ₁ hδ₂ _ fun s a₁ a₂ e₁ e₂ e_sm he₁ he₂ hsm => ?_
   simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_exists, not_lt]
   exact fun j => (mkCKKSAdd_approx_le hm p₁ p₂ s a₁ a₂ m₁ m₂ e₁ e₂ e_sm hΔ z₁ z₂
@@ -430,7 +430,7 @@ theorem succProbability_mkCKKSAddDecodeErrorGame_eq_one {n m q B₁ B₂ B_sm : 
   have hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr fun h0 =>
     Fin.elim0 (cast (congrArg (fun t => Fin (2 ^ t / 2)) h0) j₀)
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  refine (toOuterMeasure_mkBFVAdd_bind_le (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw errLaw₁
+  refine (toOuterMeasure_mkAdd_bind_le (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw errLaw₁
     errLaw₂ {false} 0 0 hδ₁ hδ₂ _ fun s a₁ a₂ e₁ e₂ e_sm he₁ he₂ hsm => ?_).trans (by simp)
   simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
   refine ⟨j₀, ?_⟩
@@ -461,7 +461,7 @@ theorem succProbability_mkCKKSMulRescaleDecodeErrorGame_zero {n ℓ : ℕ} (q q'
       ebLaw edLaw efLaw m₁ m₂ Δ₁ Δ₂ z₁ z₂ ε_target).succProbability = 0 := by
   have hfalse : ∀ p : Fin (2 ^ 0 / 2) → Prop, ¬ ∃ j : Fin (2 ^ 0 / 2), p j :=
     fun _ ⟨j, _⟩ => Fin.elim0 j
-  simp only [mkCKKSMulRescaleDecodeErrorGame, mkBFVRelinKeysLaw, Game.succProbability, hfalse,
+  simp only [mkCKKSMulRescaleDecodeErrorGame, mkRelinKeysLaw, Game.succProbability, hfalse,
     decide_false, _root_.PMF.bind_const, _root_.PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
     ENNReal.toNNReal_zero]
 
@@ -502,9 +502,9 @@ theorem succProbability_mkCKKSMulRescaleDecodeErrorGame_le
   · rw [succProbability_mkCKKSMulRescaleDecodeErrorGame_zero]
     exact bot_le
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  unfold mkCKKSMulRescaleDecodeErrorGame mkBFVRelinKeysLaw
+  unfold mkCKKSMulRescaleDecodeErrorGame mkRelinKeysLaw
   simp only [_root_.PMF.bind_bind, _root_.PMF.pure_bind]
-  refine toOuterMeasure_mkBFVMul_bind_le (B_s := B_s) (B_r := B_r) (B_b := B_b) (B_d := B_d)
+  refine toOuterMeasure_mkMul_bind_le (B_s := B_s) (B_r := B_r) (B_b := B_b) (B_d := B_d)
     (B_f := B_f) (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw randLaw errLaw₁ errLaw₂ ebLaw
     edLaw efLaw {true} δ_s δ_r δ₁ δ₂ δ_b δ_d δ_f hδs hδr hδ₁ hδ₂ hδb hδd hδf _
     fun s r a a' eb ed ef a₁ a₂ e₁ e₂ e_sm hs hr heb hed hef he₁ he₂ hsm => ?_
@@ -589,12 +589,18 @@ theorem succProbability_mkCKKSMulRescaleDecodeErrorGame_le_of_subgaussian
       RLWE.toOuterMeasure_polyOfCoeffLaw_le μ₁ val₁ σ₁ B₁ hsub₁)
     (by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
       RLWE.toOuterMeasure_polyOfCoeffLaw_le μ₂ val₂ σ₂ B₂ hsub₂)
-    (by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
-      toOuterMeasure_mkRkErr_subgaussian_le (B := B_b) μ_b val_b σ_b hsub_b)
-    (by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
-      toOuterMeasure_mkRkErr_subgaussian_le (B := B_d) μ_d val_d σ_d hsub_d)
-    (by simpa only [Nat.cast_pow, Nat.cast_ofNat] using
-      toOuterMeasure_mkRkErr_subgaussian_le (B := B_f) μ_f val_f σ_f hsub_f)
+    (by
+      simpa only [Fintype.card_fin, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
+        RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (ι := Fin n) (κ := Fin ℓ) μ_b val_b σ_b B_b
+          hsub_b)
+    (by
+      simpa only [Fintype.card_fin, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
+        RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (ι := Fin n) (κ := Fin ℓ) μ_d val_d σ_d B_d
+          hsub_d)
+    (by
+      simpa only [Fintype.card_fin, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
+        RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (ι := Fin n) (κ := Fin ℓ) μ_f val_f σ_f B_f
+          hsub_f)
 
 /-- Exact `= 1` target-mismatch theorem for `mkCKKSMulRescaleDecodeErrorGame`: if `m₁, m₂`
 encode `z₁_bad, z₂_bad` within `ε₁, ε₂` and slot `j₀` separates `z₁_bad j₀ * z₂_bad j₀` from
@@ -631,9 +637,9 @@ theorem succProbability_mkCKKSMulRescaleDecodeErrorGame_eq_one
   have hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr fun h0 =>
     Fin.elim0 (cast (congrArg (fun t => Fin (2 ^ t / 2)) h0) j₀)
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  unfold mkCKKSMulRescaleDecodeErrorGame mkBFVRelinKeysLaw
+  unfold mkCKKSMulRescaleDecodeErrorGame mkRelinKeysLaw
   simp only [_root_.PMF.bind_bind, _root_.PMF.pure_bind]
-  refine (toOuterMeasure_mkBFVMul_bind_le (B_s := B_s) (B_r := B_r) (B_b := B_b) (B_d := B_d)
+  refine (toOuterMeasure_mkMul_bind_le (B_s := B_s) (B_r := B_r) (B_b := B_b) (B_d := B_d)
     (B_f := B_f) (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw randLaw errLaw₁ errLaw₂ ebLaw
     edLaw efLaw {false} 0 0 0 0 0 0 0 hδs hδr hδ₁ hδ₂ hδb hδd hδf _
     fun s r a a' eb ed ef a₁ a₂ e₁ e₂ e_sm hs hr heb hed hef he₁ he₂ hsm => ?_).trans (by simp)
