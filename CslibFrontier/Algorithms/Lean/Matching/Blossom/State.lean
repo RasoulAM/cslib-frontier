@@ -51,7 +51,8 @@ and polynomial-time Christofides `3/2`-approximation for metric TSP.
   transfer under blossom permutation and odd-cycle wrapping.
 * `PhaseState.exposedCount_add_length_endpoints`: exposed and matched top-level blossoms partition
   `st.entries`.
-* `PhaseState.Valid.potential_le`: `st.potential ≤ 2 * n`.
+* `PhaseState.Valid.potential_le`, `PhaseState.Valid.length_entries_le`: `st.potential ≤ 2 * n`
+  and `st.entries.length ≤ n`.
 * `PhaseState.valid_initState`, `PhaseState.valid_startPhase_of_pre`,
   `PhaseState.valid_startPhase`: initialization and phase reset preserve `Valid`.
 * `PhaseState.valid_growStep`, `PhaseState.potential_growStep_lt`: tree growth preserves `Valid`
@@ -516,18 +517,29 @@ theorem oddSets_filter_pos_perm_of_unwrap {st₁ st₂ : PhaseState n}
     simp
   exact (hp1.filter _).trans (hfilt ▸ (hp2.filter _).symm)
 
-/-! ### Basic consequences of `Valid` and potential bound -/
+/-! ### Basic consequences of `IsPartition`, `Valid`, and potential bound -/
+
+theorem entry_structValid_of_isPartition {st : PhaseState n} (hp : st.toDualState.IsPartition)
+    {fe : ForestEntry n} (hfe : fe ∈ st.entries) : fe.blossom.StructValid :=
+  hp.1 ⟨fe.blossom, fe.label⟩ (List.mem_map_of_mem hfe)
+
+theorem unique_entry_idx_of_isPartition {st : PhaseState n} (hp : st.toDualState.IsPartition)
+    {i j : ℕ} (hi : i < st.entries.length) (hj : j < st.entries.length)
+    {v : Fin n} (hv₁ : v ∈ st.entries[i].blossom.verts)
+    (hv₂ : v ∈ st.entries[j].blossom.verts) : i = j :=
+  hp.unique_idx (by simpa [toDualState] using hi) (by simpa [toDualState] using hj)
+    (by simpa [toDualState] using hv₁) (by simpa [toDualState] using hv₂)
 
 theorem Valid.entry_structValid {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
     (hv : st.Valid δ) {fe : ForestEntry n} (hfe : fe ∈ st.entries) : fe.blossom.StructValid :=
-  hv.isPart.1 ⟨fe.blossom, fe.label⟩ (List.mem_map_of_mem hfe)
+  entry_structValid_of_isPartition hv.isPart hfe
 
 theorem Valid.pairwise_disjoint {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
     (hv : st.Valid δ) :
     st.entries.Pairwise fun fe₁ fe₂ => Disjoint fe₁.blossom.verts fe₂.blossom.verts := by
-  have hp := hv.isPart.2.1
-  simp only [toDualState, List.pairwise_map] at hp
-  exact hp
+  have h := hv.isPart.2.1
+  simp only [toDualState, List.pairwise_map] at h
+  exact h
 
 theorem Valid.nodup_entries {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
     (hv : st.Valid δ) : st.entries.Nodup := by
@@ -539,13 +551,8 @@ theorem Valid.nodup_entries {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
 theorem Valid.unique_entry_idx {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
     (hv : st.Valid δ) {i j : ℕ} (hi : i < st.entries.length) (hj : j < st.entries.length)
     {v : Fin n} (hv₁ : v ∈ st.entries[i].blossom.verts)
-    (hv₂ : v ∈ st.entries[j].blossom.verts) : i = j := by
-  by_contra hij
-  rcases Nat.lt_or_gt_of_ne hij with hlt | hgt
-  · exact Finset.disjoint_left.mp
-      (List.pairwise_iff_getElem.mp hv.pairwise_disjoint i j hi hj hlt) hv₁ hv₂
-  · exact Finset.disjoint_left.mp
-      (List.pairwise_iff_getElem.mp hv.pairwise_disjoint j i hj hi hgt) hv₂ hv₁
+    (hv₂ : v ∈ st.entries[j].blossom.verts) : i = j :=
+  unique_entry_idx_of_isPartition hv.isPart hi hj hv₁ hv₂
 
 theorem Valid.unique_entry_of_mem {st : PhaseState n} {δ : Fin n → Fin n → ℕ}
     (hv : st.Valid δ) {fe₁ fe₂ : ForestEntry n} (h₁ : fe₁ ∈ st.entries) (h₂ : fe₂ ∈ st.entries)
@@ -631,6 +638,16 @@ theorem Valid.sum_verts_card_eq {st : PhaseState n} {δ : Fin n → Fin n → �
     (List.pairwise_map.mpr hv.pairwise_disjoint)
   rw [hv.foldr_union_verts_eq_univ, Finset.card_univ, Fintype.card_fin] at h
   simpa only [List.map_map, Function.comp_def] using h.symm
+
+/-- Every valid phase state has at most `n` top-level entries. -/
+theorem Valid.length_entries_le {st : PhaseState n} {δ : Fin n → Fin n → ℕ} (hv : st.Valid δ) :
+    st.entries.length ≤ n := by
+  have h1 := List.length_le_sum_of_one_le (st.entries.map fun fe => fe.blossom.verts.card)
+    fun c hc => by
+      obtain ⟨fe, _, rfl⟩ := List.mem_map.mp hc
+      exact Finset.card_pos.mpr ⟨fe.blossom.base, Blossom.base_mem_verts _⟩
+  rw [List.length_map, hv.sum_verts_card_eq] at h1
+  exact h1
 
 theorem Valid.sum_nonTrivialCount_le {st : PhaseState n} {δ : Fin n → Fin n → ℕ} (hv : st.Valid δ) :
     (st.entries.map fun fe => fe.blossom.nonTrivialCount).sum ≤ n := by

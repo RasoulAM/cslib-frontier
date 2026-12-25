@@ -56,7 +56,8 @@ top-level blossom is unchanged, and every cross-blossom edge changes by
 
 ## Main results
 
-* `DualState.isPartition_update`: dual updates preserve `IsPartition`.
+* `DualState.isPartition_update`, `DualState.isPartition_of_update`: dual updates preserve and
+  reflect `IsPartition`.
 * `DualState.effPot_update`: exact change of `effPot` by `label.sign * Δ`.
 * `DualState.edgeDual_eq_effPot_add_of_diff_blossom`: across distinct top-level blossoms,
   `edgeDual (u, v) = effPot u + effPot v`.
@@ -158,13 +159,12 @@ theorem allEdges_updateTopWeight (lbl : BlossomLabel) (Δ : ℕ) (b : Blossom n)
   | node w head tail =>
     cases lbl <;> simp only [updateTopWeight, allEdges_node]
 
-theorem structValid_updateTopWeight (lbl : BlossomLabel) (Δ : ℕ) {b : Blossom n}
-    (hb : b.StructValid) : (b.updateTopWeight lbl Δ).StructValid := by
+theorem structValid_updateTopWeight_iff (lbl : BlossomLabel) (Δ : ℕ) {b : Blossom n} :
+    (b.updateTopWeight lbl Δ).StructValid ↔ b.StructValid := by
   cases b with
-  | leaf v => exact hb
+  | leaf v => rfl
   | node w head tail =>
-    rw [structValid_node_iff] at hb
-    cases lbl <;> simp only [updateTopWeight, structValid_node_iff] <;> exact hb
+    cases lbl <;> simp only [updateTopWeight, structValid_node_iff]
 
 end Blossom
 
@@ -204,19 +204,26 @@ structurally valid, their vertex sets are pairwise disjoint, and they cover all 
 
 /-! ### Partition and uniqueness helpers -/
 
+/-- Two top-level positions in a partition that share a vertex must be the same index. -/
+theorem IsPartition.unique_idx {st : DualState n} (hp : st.IsPartition)
+    {i j : ℕ} (hi : i < st.topLevel.length) (hj : j < st.topLevel.length)
+    {v : Fin n} (hv₁ : v ∈ st.topLevel[i].blossom.verts)
+    (hv₂ : v ∈ st.topLevel[j].blossom.verts) : i = j := by
+  by_contra hij
+  rcases Nat.lt_or_gt_of_ne hij with hlt | hgt
+  · exact Finset.disjoint_left.mp
+      (List.pairwise_iff_getElem.mp hp.2.1 i j hi hj hlt) hv₁ hv₂
+  · exact Finset.disjoint_left.mp
+      (List.pairwise_iff_getElem.mp hp.2.1 j i hj hi hgt) hv₂ hv₁
+
 theorem IsPartition.unique_of_mem {st : DualState n} (hp : st.IsPartition)
     {lb₁ lb₂ : LabeledBlossom n} (h₁ : lb₁ ∈ st.topLevel) (h₂ : lb₂ ∈ st.topLevel)
     {v : Fin n} (hv₁ : v ∈ lb₁.blossom.verts) (hv₂ : v ∈ lb₂.blossom.verts) :
     lb₁ = lb₂ := by
   obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp h₁
   obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp h₂
-  by_contra hne
-  have hij : i ≠ j := fun h => hne (by subst h; rfl)
-  rcases lt_or_gt_of_ne hij with hlt | hgt
-  · exact Finset.disjoint_left.mp
-      ((List.pairwise_iff_getElem.mp hp.2.1) i j hi hj hlt) hv₁ hv₂
-  · exact Finset.disjoint_left.mp
-      ((List.pairwise_iff_getElem.mp hp.2.1) j i hj hi hgt) hv₂ hv₁
+  cases hp.unique_idx hi hj hv₁ hv₂
+  rfl
 
 theorem findTop_eq_some_of_mem {st : DualState n} (hp : st.IsPartition)
     {lb : LabeledBlossom n} (hlb : lb ∈ st.topLevel) {v : Fin n} (hv : v ∈ lb.blossom.verts) :
@@ -237,7 +244,7 @@ theorem isPartition_update {st : DualState n} (hp : st.IsPartition) (Δ : ℕ) :
   refine ⟨?_, ?_, ?_⟩
   · intro lb' hlb'
     obtain ⟨lb, hlb, rfl⟩ := List.mem_map.mp hlb'
-    exact Blossom.structValid_updateTopWeight lb.label Δ (hp.1 lb hlb)
+    exact (Blossom.structValid_updateTopWeight_iff lb.label Δ).mpr (hp.1 lb hlb)
   · simp only [update, List.pairwise_map]
     refine hp.2.1.imp fun {a b} hd => ?_
     simpa only [Blossom.verts_updateTopWeight] using hd
@@ -245,6 +252,20 @@ theorem isPartition_update {st : DualState n} (hp : st.IsPartition) (Δ : ℕ) :
     obtain ⟨lb, hlb, hv⟩ := hp.2.2 v
     refine ⟨⟨lb.blossom.updateTopWeight lb.label Δ, lb.label⟩, List.mem_map_of_mem hlb, ?_⟩
     simpa only [Blossom.verts_updateTopWeight] using hv
+
+theorem isPartition_of_update {st : DualState n} {Δ : ℕ} (hp : (st.update Δ).IsPartition) :
+    st.IsPartition := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro lb hlb
+    exact (Blossom.structValid_updateTopWeight_iff lb.label Δ).mp
+      (hp.1 _ (List.mem_map_of_mem hlb))
+  · have hpw := hp.2.1
+    simp only [update, List.pairwise_map] at hpw
+    exact hpw.imp fun {a b} hd => by simpa only [Blossom.verts_updateTopWeight] using hd
+  · intro v
+    obtain ⟨lb', hlb', hv⟩ := hp.2.2 v
+    obtain ⟨lb, hlb, rfl⟩ := List.mem_map.mp hlb'
+    exact ⟨lb, hlb, by simpa only [Blossom.verts_updateTopWeight] using hv⟩
 
 /-! ### Effective potential and edge dual update laws -/
 

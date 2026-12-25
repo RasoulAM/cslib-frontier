@@ -7,9 +7,12 @@ Authors: Karn Seth, Samuel Schlesinger, Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCompleteness
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulProtocolWord.MultiOT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
@@ -18,6 +21,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimOneCorrupt
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd
+import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.AndWordState -- shake: keep
 
 /-!
 # UC GMW 2PC, receiver AND, OT-completeness malicious GMW, and helper OT tests
@@ -1537,6 +1541,147 @@ private example :
 
 end CslibFrontierTests.Crypto.OTCompletenessConcrete
 
+/-!
+## External `module`-mode tests for `fMulOTWord` and `fHComAndWord` linear certificates
+-/
+namespace CslibFrontierTests.Crypto.HComMulWordOTTests
+
+open Cslib Cslib.Crypto.Protocols.UC Turing.MultiTapeTM
+
+/-- External `module`-mode strict-PPT and linear-certificate instantiation tests for
+`fHComAndWord_exists_linear_cert`, `fHComAndWord_isPPT`, `fMulOTWord_exists_linear_cert`, and
+`fMulOTWord_isPPT`. -/
+private example :
+    (fHComAndWord (fun _ => 0)).IsPPT hcomAndPartyPort hcomAndBackPort ∧
+      (fMulOTWord (fun _ => 0)).IsPPT mulOTPartyPort mulOTBackPort ∧
+      (fMulOTWord mulOTLen).IsPPT mulOTPartyPort mulOTBackPort ∧
+      (∃ cert : PPTCertificate
+          (fun κ C => corruptRouter C ((fHComAndWord (fun κ => κ + 2)).toProtocol κ C))
+          WordInterface.empty
+          (WordInterface.protocol hcomAndPartyPort
+            (WordPort.sum hcomAndPartyPort hcomAndBackPort)),
+        ∀ (p : PPTParam 2) q s y,
+          y ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty p.replyBound
+            (((corruptRouter p.corrupted
+              ((fHComAndWord (fun κ => κ + 2)).toProtocol p.secParam p.corrupted)).handle q).run
+              s)) →
+          ((WordInterface.protocol hcomAndPartyPort
+              (WordPort.sum hcomAndPartyPort hcomAndBackPort)).reply q y.1).length ≤
+            ((cert.codec p.secParam p.corrupted).enc s).length +
+              32 * ((WordInterface.protocol hcomAndPartyPort
+                (WordPort.sum hcomAndPartyPort hcomAndBackPort)).request q).length + 192 ∧
+          ((cert.codec p.secParam p.corrupted).enc y.2).length ≤
+            ((cert.codec p.secParam p.corrupted).enc s).length +
+              32 * ((WordInterface.protocol hcomAndPartyPort
+                (WordPort.sum hcomAndPartyPort hcomAndBackPort)).request q).length + 192) ∧
+      (∃ cert : PPTCertificate
+          (fun κ C => corruptRouter C ((fMulOTWord mulOTLen).toProtocol κ C))
+          WordInterface.empty
+          (WordInterface.protocol mulOTPartyPort (WordPort.sum mulOTPartyPort mulOTBackPort)),
+        ∀ (p : PPTParam 2) q s y,
+          y ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty p.replyBound
+            (((corruptRouter p.corrupted
+              ((fMulOTWord mulOTLen).toProtocol p.secParam p.corrupted)).handle q).run s)) →
+          ((WordInterface.protocol mulOTPartyPort
+              (WordPort.sum mulOTPartyPort mulOTBackPort)).reply q y.1).length ≤
+            ((cert.codec p.secParam p.corrupted).enc s).length +
+              16 * ((WordInterface.protocol mulOTPartyPort
+                (WordPort.sum mulOTPartyPort mulOTBackPort)).request q).length + 64 ∧
+          ((cert.codec p.secParam p.corrupted).enc y.2).length ≤
+            ((cert.codec p.secParam p.corrupted).enc s).length +
+              16 * ((WordInterface.protocol mulOTPartyPort
+                (WordPort.sum mulOTPartyPort mulOTBackPort)).request q).length + 64) := by
+  have hlin : ComputableInPolyTime (fun κ => κ + 2) encUnary encNat :=
+    ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.unary_add' .id' (.const 2))
+  have hmul : ComputableInPolyTime mulOTLen encUnary encUnary :=
+    (ComputableInPolyTime.unary_mul' (.const 2)
+      (ComputableInPolyTime.unary_add' .id' (.const 1))).unary_add' (.const 1)
+  exact ⟨fHComAndWord_isPPT (.const 0), fMulOTWord_isPPT (.const 0), fMulOTWord_isPPT hmul,
+    fHComAndWord_exists_linear_cert hlin, fMulOTWord_exists_linear_cert hmul⟩
+
+/-- Concrete behavioral external `module`-mode witness for `eval_exec_fMulOTWord_eq`: both
+`(fMulOTWord (fun _ => 2)).toProtocol` and `(fotFixedLen (fun _ => 2)).multiSession MulOTSID`
+deliver `[false, true]` when party `0` sends `([true, false], [false, true])`, party `1` chooses
+`true`, and the backdoor delivers the session. -/
+private example :
+    let sid : MulOTSID := ⟨⟨0, 0, 1, 1⟩, 0, 0⟩
+    let ZOT : Environment 2 (SubSessionInput MulOTSID (OTInput (List Bool))) (OTOutput (List Bool))
+        (RoutedNetQ 2 (SubSessionInput MulOTSID (OTInput (List Bool)))
+          (SubSessionBackdoor MulOTSID OTBackdoor))
+        (RoutedNetR (OTOutput (List Bool)) OTBackdoorReply) := fun _ _ => do
+      let _ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _)
+        (.inl ((0 : Fin 2), ⟨sid, .send ⟨[true, false], [false, true]⟩⟩))
+      let _ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _)
+        (.inl ((1 : Fin 2), ⟨sid, .choose true⟩))
+      let _ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _) (.inr (.inr ⟨sid, .deliver⟩))
+      let r ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _) (.inl ((1 : Fin 2), ⟨sid, .query⟩))
+      pure (r == some (.delivered [false, true]))
+    (exec (fMulOTWord (fun _ => 2)).toProtocol (dummyAdversary 2 _ _) ∅ ZOT 0 []).eval =
+        PMF.pure true ∧
+      (exec ((fotFixedLen (fun _ => 2)).multiSession MulOTSID).toProtocol
+        (dummyAdversary 2 _ _) ∅ ZOT 0 []).eval = PMF.pure true := by
+  intro sid ZOT
+  have hs :
+      (exec ((fotFixedLen (fun _ => 2)).multiSession MulOTSID).toProtocol
+          (dummyAdversary 2 _ _) ∅ ZOT 0 []).eval = PMF.pure true := by
+    rw [exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
+    let M := corruptRouter ∅ (((fotFixedLen (fun _ => 2)).multiSession MulOTSID).toProtocol 0 ∅)
+    let ot1 : FixedLenOTState :=
+      { msgLen := 2, ot := { senderMsgs := some { m₀ := [true, false], m₁ := [false, true] } } }
+    let ot2 : FixedLenOTState := { ot1 with ot := { ot1.ot with receiverChoice := some true } }
+    let ot3 : FixedLenOTState := { ot2 with ot := { ot2.ot with delivered := true } }
+    let sess0 : MulOTSID → Option FixedLenOTState := fun _ => none
+    let sess1 := Function.update sess0 sid (some ot1)
+    let sess2 := Function.update sess1 sid (some ot2)
+    let sess3 := Function.update sess2 sid (some ot3)
+    let mkOT : (MulOTSID → Option FixedLenOTState) → M.State := fun sess =>
+      show MultiSessionState 2 MulOTSID FixedLenOTState from
+        { secParam := 0, corrupted := ∅, sessions := sess }
+    change (M.init.eval.bind fun s => (Machine.closeEval (M.runFrom (ZOT 0 []) s)).map
+      Prod.fst) = PMF.pure true
+    have hinit : M.init.eval = PMF.pure (mkOT sess0) := by
+      simp only [M, mkOT, sess0, corruptRouter, IdealFunctionality.toProtocol,
+        IdealFunctionality.multiSession, fotFixedLen, ProbComp.eval_pure]
+    have hq0 : Machine.closeEval ((M.handle (.inl ((0 : Fin 2),
+        ⟨sid, .send ⟨[true, false], [false, true]⟩⟩))).run (mkOT sess0)) =
+          PMF.pure (none, mkOT sess1) := by
+      simp only [M, mkOT, sess0, sess1, corruptRouter, Finset.notMem_empty, ↓reduceIte,
+        IdealFunctionality.toProtocol, IdealFunctionality.multiSession, fotFixedLen,
+        fotFixedLenInput, lazySessionStep, StateT.run, pure_bind, ProbOracleComp.sample_pure,
+        Machine.closeEval_pure, Option.isNone_none]
+      rfl
+    have hq1 : Machine.closeEval ((M.handle (.inl ((1 : Fin 2), ⟨sid, .choose true⟩))).run
+        (mkOT sess1)) = PMF.pure (none, mkOT sess2) := by
+      simp only [M, mkOT, sess1, sess2, corruptRouter, Finset.notMem_empty, ↓reduceIte,
+        IdealFunctionality.toProtocol, IdealFunctionality.multiSession, fotFixedLen,
+        fotFixedLenInput, lazySessionStep, StateT.run, pure_bind, ProbOracleComp.sample_pure,
+        Machine.closeEval_pure, Function.update_self, one_ne_zero]
+      rfl
+    have hq2 : Machine.closeEval ((M.handle (.inr (.inr ⟨sid, .deliver⟩))).run (mkOT sess2)) =
+        PMF.pure (.inr .ack, mkOT sess3) := by
+      simp only [M, mkOT, sess2, sess3, corruptRouter, routeNet_inr, IdealFunctionality.toProtocol,
+        IdealFunctionality.multiSession, fotFixedLen, fotFixedLenBackdoor, lazySessionStep,
+        StateT.run, pure_bind]
+      rfl
+    have hq3 : Machine.closeEval ((M.handle (.inl ((1 : Fin 2), ⟨sid, .query⟩))).run
+        (mkOT sess3)) = PMF.pure (some (.delivered [false, true]), mkOT sess3) := by
+      simp only [M, mkOT, sess3, ot3, ot2, ot1, corruptRouter, Finset.notMem_empty, ↓reduceIte,
+        IdealFunctionality.toProtocol, IdealFunctionality.multiSession, fotFixedLen,
+        fotFixedLenInput, lazySessionStep, StateT.run, pure_bind, ProbOracleComp.sample_pure,
+        Machine.closeEval_pure, Function.update_self, Function.update_idem, one_ne_zero,
+        OTState.receiverOutput, OTMessages.select, Bool.false_eq_true]
+    rw [hinit, PMF.pure_bind, Machine.closeEval_runFrom]
+    dsimp only [ZOT]
+    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hq0, PMF.pure_bind,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hq1, PMF.pure_bind,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hq2, PMF.pure_bind,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hq3, PMF.pure_bind,
+      ProbOracleComp.runWith_pure, PMF.pure_map]
+    simp only [beq_self_eq_true]
+  exact ⟨(eval_exec_fMulOTWord_eq (fun _ => 2) (dummyAdversary 2 _ _) ∅ ZOT 0 []).trans hs, hs⟩
+
+end CslibFrontierTests.Crypto.HComMulWordOTTests
+
 /-! ### Concrete boundary and module-usability witnesses for `HComMulSimWord` -/
 
 section HComMulSimWordTests
@@ -1614,8 +1759,8 @@ private example :
     let sid : MulOTSID := ⟨sp, 0, 0⟩
     let msgs : OTMessages (List Bool) := ⟨[true, false], [true]⟩
     let ot0 : MulOTWordState := {}
-    let ot1 := (ot0.stepIn 0 0 ⟨sid, .send msgs⟩).2
-    let ot2 := (ot1.stepIn 0 1 ⟨sid, .choose true⟩).2
+    let ot1 := (ot0.stepIn (mulOTLen 0) true 0 ⟨sid, .send msgs⟩).2
+    let ot2 := (ot1.stepIn (mulOTLen 0) true 1 ⟨sid, .choose true⟩).2
     let ot3 := (ot2.stepBack ⟨sid, .deliver⟩).2
     let ot4 := (ot3.stepBack ⟨sid, .abort⟩).2
     (ot1.statusOf sid).senderReady = true ∧
@@ -1623,7 +1768,7 @@ private example :
       (ot2.statusOf sid).receiverReady = true ∧
       (ot3.statusOf sid).delivered = true ∧
       (ot3.statusOf sid).aborted = false ∧
-      ot3.recvOut 0 sid = some (.delivered [true, false, false]) ∧
+      ot3.recvOut (mulOTLen 0) sid = some (.delivered [true, false, false]) ∧
       (ot4.statusOf sid).aborted = false := by
   intro sp sid msgs ot0 ot1 ot2 ot3 ot4
   have hsel : (fitOTMessages 3 msgs).select true = [true, false, false] := by
@@ -1631,8 +1776,7 @@ private example :
     rfl
   refine ⟨by decide, by decide, by decide, by decide, by decide, ?_, by decide⟩
   simp [ot0, ot1, ot2, ot3, MulOTWordState.recvOut, MulOTWordState.stepIn,
-    MulOTWordState.stepBack, mulOTLen, mulCheckReps,
-    fitOTMessages_eq (length_fitOTMessages_m₀ _ _) (length_fitOTMessages_m₁ _ _), hsel]
+    MulOTWordState.stepBack, mulOTLen, mulCheckReps, hsel, BitString.listRow]
 
 -- `extractShare0` and `extractShare1` compute the expected Beaver shares from non-empty
 -- multi-repetition (`κ = 1`, `mulCheckReps 1 = 2`) bank-`0` and bank-`1` bits.
@@ -1765,5 +1909,189 @@ private example :
   refine ⟨handle_abortParty_absent cap 0 C 0 1 s0 hreq0, ?_⟩
   simpa [s1', sF1', cap, sim, s0, HComMulSimWordState.init] using
     handle_abortParty_recorded cap 0 C 0 1 s0 h1nmem (by decide) (by decide) rfl hreq1 hndel1
+
+-- External `module`-mode instantiations of `eval_exec_hComMulSimWord_eq` (including `cap = 0`
+-- boundary and `cap κ = κ + 4` across all four static corruption sets).
+private example (cap : ℕ → ℕ)
+    (Z : Environment 2 HComMulInput HComMulOutput
+      (RoutedNetQ 2 HComMulInput HComMulCompNetQ) (RoutedNetR HComMulOutput HComMulCompNetR))
+    (κ : ℕ) (z : List Bool) :
+    (∀ C : Finset (Fin 2),
+      (exec (fHComMul cap).toProtocol (hComMulSimWord cap) C Z κ z).eval =
+        (exec (fHComMul cap).toProtocol (hComMulSim cap) C Z κ z).eval) ∧
+    (exec (fHComMul fun _ => 0).toProtocol (hComMulSimWord fun _ => 0)
+      Finset.univ Z 0 []).eval =
+      (exec (fHComMul fun _ => 0).toProtocol (hComMulSim fun _ => 0)
+        Finset.univ Z 0 []).eval ∧
+    (exec (fHComMul fun n => n + 4).toProtocol (hComMulSimWord fun n => n + 4)
+      ∅ Z 2 [true]).eval =
+      (exec (fHComMul fun n => n + 4).toProtocol (hComMulSim fun n => n + 4)
+        ∅ Z 2 [true]).eval :=
+  ⟨fun C => eval_exec_hComMulSimWord_eq cap C Z κ z,
+    eval_exec_hComMulSimWord_eq (fun _ => 0) Finset.univ Z 0 [],
+    eval_exec_hComMulSimWord_eq (fun n => n + 4) ∅ Z 2 [true]⟩
+
+-- Closed multi-step execution witness for OT simulation (`cap = fun _ => 3`, `C = {0}`, `κ = 0`):
+-- exercises honest `reqMul`, outer `startOT1`, and subroutine-`1` OT `send`/`deliver`/`query`
+-- through both `hComMulSimWord` and `hComMulSim` via `eval_exec_hComMulSimWord_eq`.
+private example :
+    let cap : ℕ → ℕ := fun _ => 3
+    let C : Finset (Fin 2) := {0}
+    let sp : MulSpec := ⟨0, 1, 2, 0⟩
+    let sid : MulOTSID := ⟨sp, 0, 0⟩
+    let msgs : OTMessages (List Bool) := ⟨[true, false, true], [false, true, false]⟩
+    let Z : Environment 2 HComMulInput HComMulOutput
+        (RoutedNetQ 2 HComMulInput HComMulCompNetQ)
+        (RoutedNetR HComMulOutput HComMulCompNetR) := fun _ _ => do
+      let r1 ← queryParty (1 : Fin 2) (.reqMul 0 sp)
+      let rStart ← queryAdv (.inr (HetMultiNetQ.outer (.startOT1 0 0)))
+      let rSend ← queryAdv (.inr (HetMultiNetQ.sub 1 (.inl (0, ⟨sid, .send msgs⟩))))
+      let rDel ← queryAdv (.inr (HetMultiNetQ.sub 1 (.inr ⟨sid, .deliver⟩)))
+      let rQry ← queryAdv (.inr (HetMultiNetQ.sub 1 (.inr ⟨sid, .query⟩)))
+      pure (r1.isNone &&
+        (match rStart with | .inr (.inl .ack) => true | _ => false) &&
+        (match rSend with | .inr (.inr ⟨1, .inl none⟩) => true | _ => false) &&
+        (match rDel with | .inr (.inr ⟨1, .inr .ack⟩) => true | _ => false) &&
+        (match rQry with
+          | .inr (.inr ⟨1, .inr (.status ⟨true, true, true, false⟩)⟩) => true
+          | _ => false))
+    (exec (fHComMul cap).toProtocol (hComMulSimWord cap) C Z 0 []).eval = PMF.pure true ∧
+      (exec (fHComMul cap).toProtocol (hComMulSim cap) C Z 0 []).eval = PMF.pure true := by
+  intro cap C sp sid msgs Z
+  let M := execMachine (fHComMul cap).toProtocol (hComMulSimWord cap) 0 C
+  let mkSt (sS : HComMulSimWordState) (sF : HComMulState) : M.State := (sS, sF)
+  let s0 := HComMulSimWordState.init 3 0
+  let sF0 := HComMulState.init 3 C
+  let sF1 := (HComMulState.stepInput 1 (.reqMul 0 sp) sF0).2
+  let p1' := { s0.p1 with req := [(0, sp)], choice := [((0, 0), false)] }
+  let s1 := { s0 with p1 := p1', ot := (s0.ot.stepIn (mulOTLen 0) true 1 ⟨sid, .choose false⟩).2 }
+  let s2 := { s1 with ot := (s1.ot.stepIn (mulOTLen 0) true 0 ⟨sid, .send msgs⟩).2 }
+  let s3 : HComMulSimWordState := { s2 with ot := (s2.ot.stepBack ⟨sid, .deliver⟩).2 }
+  have hp1 : Machine.closeEval ((M.handle (.inl (1, .reqMul 0 sp))).run (mkSt s0 sF0)) =
+      PMF.pure (none, mkSt s0 sF1) := by
+    refine (closeEval_execMachine_ideal_inl_of_notMem (fHComMul cap) (hComMulSimWord cap)
+      0 (by decide : (1 : Fin 2) ∉ C) (.reqMul 0 sp) (s0, sF0)).trans ?_
+    simp [fHComMul, StateT.run, mkSt, sF1, sF0, sp, HComMulState.stepInput, HComMulState.cap,
+      HComMulState.init, HComAndState.init, HCom2State.init, MulSpec.inBounds]
+    rfl
+  have hStart : Machine.closeEval ((M.handle (.inr (.inr (.outer (.startOT1 0 0))))).run
+      (mkSt s0 sF1)) = PMF.pure (.inr (.inl .ack), mkSt s1 sF1) := by
+    refine (closeEval_execMachine_ideal_inr (fHComMul cap) (hComMulSimWord cap) 0 C
+      (.inr (.outer (.startOT1 0 0))) s0 sF1).trans ?_
+    simp [hComMulSimWord, simHandleWord, simNetWord, simStartOT1Word, HComMulSimWordState.init,
+      StateT.run, qIdealBack, queryNet, ProbOracleComp.runWith_map, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, idealNetOracle_inr, PMF.pure_bind,
+      PMF.pure_map, fHComMul, HComMulState.stepBackdoor, HComMulState.stepInput, HComMulState.cap,
+      HComMulState.setMul, HComMulState.init, HComAndState.init, HCom2State.init, MulSpec.inBounds,
+      extractMulReq, mulCheckReps, mkSt, s0, s1, p1', sF1, sF0, sp, sid, cap, C]
+    rfl
+  have hSub1 (q : RoutedNetQ 2 (HComMulSubIn 1) (HComMulIdealNQ 1)) sA r sB
+      (h : simSub1Word 3 0 C q sA = pure (r, sB)) :
+      Machine.closeEval ((M.handle (.inr (.inr (.sub 1 q)))).run (mkSt sA sF1)) =
+        PMF.pure (.inr (.inr ⟨1, r⟩), mkSt sB sF1) := by
+    refine (closeEval_execMachine_ideal_inr (fHComMul cap) (hComMulSimWord cap) 0 C
+      (.inr (.sub 1 q)) sA sF1).trans ?_
+    dsimp only [fHComMul] at M ⊢
+    simp [hComMulSimWord, simHandleWord, h, StateT.run, ProbOracleComp.runWith_pure,
+      PMF.pure_map, mkSt, cap]
+    rfl
+  suffices hExec : (exec (fHComMul cap).toProtocol (hComMulSimWord cap) C Z 0 []).eval =
+      PMF.pure true from ⟨hExec, (eval_exec_hComMulSimWord_eq cap C Z 0 []).symm.trans hExec⟩
+  rw [exec, Machine.eval_run_eq_bind_closeEval, (by simp [M, mkSt, execMachine, Machine.comp,
+    liftAdversary, Machine.liftRight, corruptRouter, hComMulSimWord, fHComMul,
+    IdealFunctionality.toProtocol, s0, sF0, cap] : M.init.eval = PMF.pure (mkSt s0 sF0)),
+    PMF.pure_bind, Machine.closeEval_runFrom]
+  dsimp only [Z, queryParty, queryAdv]
+  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hp1, PMF.pure_bind,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hStart, PMF.pure_bind,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    hSub1 (.inl (0, ⟨sid, .send msgs⟩)) s1 (.inl none) s2
+      (by simp [simSub1Word, HComMulSimWordState.init, MulOTWordState.stepIn, s2, s1, s0, C]),
+    PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    hSub1 (.inr ⟨sid, .deliver⟩) s2 (.inr .ack) s3 (by simp [simSub1Word, simSub1BackWord,
+      sub1LazyGuard, HComMulSimWordState.init, MulOTWordState.stepBack, MulOTWordState.stepIn,
+      s3, s2, s1, s0, C]),
+    PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    hSub1 (.inr ⟨sid, .query⟩) s3 (.inr (.status ⟨true, true, true, false⟩)) s3
+      (by simp [simSub1Word, simSub1BackWord, HComMulSimWordState.init, MulOTWordState.stepBack,
+        MulOTWordState.statusOf, MulOTWordState.stepIn, s3, s2, s1, s0]),
+    PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
+  rfl
+
+-- Closed multi-step execution witness for corrupt-input suppression and `abortParty` propagation
+-- (`cap = fun _ => 3`, `C = {0}`, `κ = 0`): corrupt `reqMul` is suppressed, honest `reqMul`
+-- records `sp`, outer `abortParty 0 1` aborts honest party `1`, and `queryMul 0` returns
+-- `some .aborted` identically under `hComMulSimWord` and `hComMulSim`.
+private example :
+    let cap : ℕ → ℕ := fun _ => 3
+    let C : Finset (Fin 2) := {0}
+    let sp : MulSpec := ⟨0, 1, 2, 0⟩
+    let Z : Environment 2 HComMulInput HComMulOutput
+        (RoutedNetQ 2 HComMulInput HComMulCompNetQ)
+        (RoutedNetR HComMulOutput HComMulCompNetR) := fun _ _ => do
+      let r0 ← queryParty (0 : Fin 2) (.reqMul 0 sp)
+      let r1 ← queryParty (1 : Fin 2) (.reqMul 0 sp)
+      let rAb ← queryAdv (.inr (HetMultiNetQ.outer (.abortParty 0 1)))
+      let rFin ← queryParty (1 : Fin 2) (.queryMul 0)
+      pure (r0.isNone && r1.isNone &&
+        (match rAb with | .inr (.inl .ack) => true | _ => false) &&
+        (rFin == some .aborted))
+    (exec (fHComMul cap).toProtocol (hComMulSimWord cap) C Z 0 []).eval = PMF.pure true ∧
+      (exec (fHComMul cap).toProtocol (hComMulSim cap) C Z 0 []).eval = PMF.pure true := by
+  intro cap C sp Z
+  let M := execMachine (fHComMul cap).toProtocol (hComMulSimWord cap) 0 C
+  let mkSt (sS : HComMulSimWordState) (sF : HComMulState) : M.State := (sS, sF)
+  let s0 : HComMulSimWordState := HComMulSimWordState.init 3 0
+  let sF0 : HComMulState := HComMulState.init 3 C
+  let sF1 : HComMulState := (HComMulState.stepInput 1 (.reqMul 0 sp) sF0).2
+  let s1 : HComMulSimWordState := { s0 with p1 := { s0.p1 with aborted := [0] } }
+  let sF2 : HComMulState := sF1.abortMulSlot 0 1
+  have hinit : M.init.eval = PMF.pure (mkSt s0 sF0) := by
+    simp [M, mkSt, execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+      hComMulSimWord, fHComMul, IdealFunctionality.toProtocol, s0, sF0, cap]
+  have hp0 : Machine.closeEval ((M.handle (.inl (0, .reqMul 0 sp))).run (mkSt s0 sF0)) =
+      PMF.pure (none, mkSt s0 sF0) :=
+    closeEval_execMachine_ideal_inl_of_mem (fHComMul cap) (hComMulSimWord cap) 0
+      (by decide : (0 : Fin 2) ∈ C) (.reqMul 0 sp) (mkSt s0 sF0)
+  have hp1 : Machine.closeEval ((M.handle (.inl (1, .reqMul 0 sp))).run (mkSt s0 sF0)) =
+      PMF.pure (none, mkSt s0 sF1) := by
+    refine (closeEval_execMachine_ideal_inl_of_notMem (fHComMul cap) (hComMulSimWord cap)
+      0 (by decide : (1 : Fin 2) ∉ C) (.reqMul 0 sp) (s0, sF0)).trans ?_
+    simp [fHComMul, StateT.run, mkSt, sF1, sF0, sp, HComMulState.stepInput, HComMulState.cap,
+      HComMulState.init, HComAndState.init, HCom2State.init, MulSpec.inBounds]
+    rfl
+  have hAb : Machine.closeEval
+      ((M.handle (.inr (.inr (HetMultiNetQ.outer (.abortParty 0 1))))).run (mkSt s0 sF1)) =
+      PMF.pure (.inr (.inl .ack), mkSt s1 sF2) := by
+    refine (closeEval_execMachine_ideal_inr (fHComMul cap) (hComMulSimWord cap) 0 C
+      (.inr (HetMultiNetQ.outer (.abortParty 0 1))) s0 sF1).trans ?_
+    have hreq : (sF1.mulSlots 0).req 1 = some sp := by
+      simp [sF1, sF0, sp, HComMulState.stepInput, HComMulState.cap, HComMulState.setMul,
+        HComMulState.init, HComAndState.init, HCom2State.init, MulSpec.inBounds]
+    have hndel : (sF1.mulSlots 0).delivered 1 = false := by
+      simp [sF1, sF0, sp, HComMulState.stepInput, HComMulState.cap, HComMulState.setMul,
+        HComMulState.init, HComAndState.init, HCom2State.init, MulSpec.inBounds]
+    have hrec := (handle_abortParty_recorded cap 0 C 0 1 s0 (by decide) (by decide) (by decide)
+      rfl hreq hndel).1
+    exact (congrArg (PMF.map fun x => (x.1.1, mkSt x.1.2 x.2)) hrec).trans (PMF.pure_map _ _)
+  have hFin : Machine.closeEval ((M.handle (.inl (1, .queryMul 0))).run (mkSt s1 sF2)) =
+      PMF.pure (some .aborted, mkSt s1 sF2) := by
+    refine (closeEval_execMachine_ideal_inl_of_notMem (fHComMul cap) (hComMulSimWord cap)
+      0 (by decide : (1 : Fin 2) ∉ C) (.queryMul 0) (s1, sF2)).trans ?_
+    simp [fHComMul, StateT.run, mkSt, sF2, sF1, sF0, HComMulState.abortMulSlot,
+      HComMulState.stepInput, HComMulState.cap, HComMulState.setMul, HComMulState.init,
+      HComAndState.init, HCom2State.init, MulSpec.inBounds, sp]
+    rfl
+  have hExec : (exec (fHComMul cap).toProtocol (hComMulSimWord cap) C Z 0 []).eval =
+      PMF.pure true := by
+    rw [exec, Machine.eval_run_eq_bind_closeEval, hinit, PMF.pure_bind, Machine.closeEval_runFrom]
+    dsimp only [Z, queryParty, queryAdv]
+    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hp0, PMF.pure_bind,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hp1, PMF.pure_bind,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hAb, PMF.pure_bind,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hFin, PMF.pure_bind,
+      ProbOracleComp.runWith_pure, PMF.pure_map]
+    rfl
+  exact ⟨hExec, (eval_exec_hComMulSimWord_eq cap C Z 0 []).symm.trans hExec⟩
 
 end HComMulSimWordTests

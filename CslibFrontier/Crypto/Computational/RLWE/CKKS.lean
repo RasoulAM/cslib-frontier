@@ -68,11 +68,14 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
 * `Cslib.Crypto.RLWE.CKKS.add_phase_and_error_le`, `Cslib.Crypto.RLWE.CKKS.mulRelin_error_le`,
   `Cslib.Crypto.RLWE.CKKS.rescale_phase_error_le`,
   `Cslib.Crypto.RLWE.CKKS.rotate_phase_and_error_le`,
-  `Cslib.Crypto.RLWE.CKKS.mulRescale_phase_and_error_le`.
+  `Cslib.Crypto.RLWE.CKKS.mulRescale_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.mulRescale_phase_and_error_le_of_validRelinKeys`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_approx_error_le`,
   `Cslib.Crypto.RLWE.CKKS.circuit_eval_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.approx_eval_error_le`.
 * `Cslib.Crypto.RLWE.CKKS.diagMatVec_eq_mulVec`,
+  `Cslib.Crypto.RLWE.CKKS.sum_norm_row_le_of_approx`,
+  `Cslib.Crypto.RLWE.CKKS.norm_mulVec_sub_le_of_approx`,
   `Cslib.Crypto.RLWE.CKKS.canonicalEmbed_diagTransform_eq_mulVec`,
   `Cslib.Crypto.RLWE.CKKS.diagLinear_phase_and_error_le`.
 * `Cslib.Crypto.RLWE.CKKS.scaled_sine_mod_approx_le`, `Cslib.Crypto.RLWE.CKKS.abs_scaledSin_sub_le`,
@@ -513,6 +516,30 @@ theorem mulRescale_phase_and_error_le {d q q' : ℕ} [NeZero q] (hd : d ≠ 0)
   simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
     mul_le_mul_of_nonneg_left hmul_err (by positivity : 0 ≤ r)
 
+/-- Leveled-parameter specialization of `mulRescale_phase_and_error_le`: under
+`P.ValidRelinKeys s rlk`, multiplying, relinearizing, and rescaling two level-`ℓ + 1` ciphertexts
+approximating `z₁, z₂ : Fin (2 ^ m / 2) → ℂ` with `‖zᵢ j‖ ≤ Mᵢ` and errors at most `Eᵢ` produces a
+level-`ℓ` ciphertext approximating `z₁ * z₂` within `mulRescaleErr P ℓ M₁ M₂ E₁ E₂`. -/
+theorem mulRescale_phase_and_error_le_of_validRelinKeys {m ℓ : ℕ} (P : LeveledParams m)
+    {s : Negacyclic ℤ (2 ^ m)} {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (hrlk : P.ValidRelinKeys s rlk) (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1)))
+    (v₁ v₂ : Negacyclic ℤ (2 ^ m)) (z₁ z₂ : Fin (2 ^ m / 2) → ℂ) {M₁ M₂ E₁ E₂ : ℝ}
+    (hM₁ : ∀ j, ‖z₁ j‖ ≤ M₁) (hM₂ : ∀ j, ‖z₂ j‖ ≤ M₂)
+    (hph₁ : ct₁.phase (castPoly (q := P.q (ℓ + 1)) s) = castPoly (q := P.q (ℓ + 1)) v₁)
+    (hph₂ : ct₂.phase (castPoly (q := P.q (ℓ + 1)) s) = castPoly (q := P.q (ℓ + 1)) v₂)
+    (hE₁ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ (ℓ + 1) : ℂ) * z₁ j‖ ≤ E₁)
+    (hE₂ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₂ j - (P.Δ (ℓ + 1) : ℂ) * z₂ j‖ ≤ E₂) :
+    ∃ v' : Negacyclic ℤ (2 ^ m),
+      (mulRescale P rlk ℓ ct₁ ct₂).phase (castPoly (q := P.q ℓ) s) = castPoly (q := P.q ℓ) v' ∧
+      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j - (P.Δ ℓ : ℂ) * (z₁ j * z₂ j)‖ ≤
+        mulRescaleErr P ℓ M₁ M₂ E₁ E₂ := by
+  have : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos (ℓ + 1)).ne'⟩
+  obtain ⟨e_rlk, hksk, he_rlk⟩ := hrlk.rlk_valid (ℓ + 1)
+  exact mulRescale_phase_and_error_le (pow_ne_zero m two_ne_zero) P.b (P.ksLen (ℓ + 1))
+    P.kskBound P.secretBound (P.q_le_gadget (ℓ + 1)) (P.Δ_pos (ℓ + 1)) (P.scale_step ℓ) s
+    hrlk.secret_le (rlk (ℓ + 1)) e_rlk hksk he_rlk ct₁ ct₂ v₁ v₂ z₁ z₂ hph₁ hph₂ hM₁ hM₂
+    hE₁ hE₂
+
 /-- Structural phase and canonical-embedding error invariant for `Circuit.evalCt`. -/
 theorem circuit_eval_phase_and_error_le {m : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
     (s : Negacyclic ℤ (2 ^ m))
@@ -544,13 +571,10 @@ theorem circuit_eval_phase_and_error_le {m : ℕ} (hm : 1 ≤ m) (P : LeveledPar
       add_sub_add_comm]
     exact (norm_add_le _ _).trans (add_le_add (herr₁ j) (herr₂ j))
   | @mulRescale ℓ c₁ c₂ ih₁ ih₂ =>
-    have : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos (ℓ + 1)).ne'⟩
-    rcases ih₁, ih₂, hkeys.rlk_valid (ℓ + 1) with
-      ⟨⟨v₁, hph₁, herr₁⟩, ⟨v₂, hph₂, herr₂⟩, ⟨e_rlk, hrlk, he_rlk⟩⟩
-    exact mulRescale_phase_and_error_le _ P.b _ _ _ (P.q_le_gadget _) (P.Δ_pos _) (P.scale_step _)
-      s hkeys.secret_le _ e_rlk hrlk he_rlk _ _ v₁ v₂ _ _ hph₁ hph₂
+    rcases ih₁, ih₂ with ⟨⟨v₁, hph₁, herr₁⟩, ⟨v₂, hph₂, herr₂⟩⟩
+    exact mulRescale_phase_and_error_le_of_validRelinKeys P hkeys.toValidRelinKeys _ _ v₁ v₂ _ _
       (c₁.norm_evalPlain_le hm inputs inMag hinMag) (c₂.norm_evalPlain_le hm inputs inMag hinMag)
-      herr₁ herr₂
+      hph₁ hph₂ herr₁ herr₂
   | @rotate ℓ c ih =>
     have : NeZero (P.q ℓ) := ⟨(P.q_pos ℓ).ne'⟩
     rcases ih, hkeys.rotk_valid ℓ with ⟨⟨v, hph, herr⟩, ⟨e_rot, hrot, he_rot⟩⟩
@@ -618,6 +642,28 @@ theorem diagMatVec_eq_mulVec {R : Type*} [NonUnitalNonAssocSemiring R] {n : ℕ}
   have : NeZero n := ⟨Nat.ne_of_gt (Nat.zero_lt_of_lt j.isLt)⟩
   simpa only [Matrix.mulVec, dotProduct, diagMatVec_apply] using
     (Fintype.sum_equiv (Equiv.addLeft j) (fun k => M j (j + k) * v (j + k)) _ fun _ => rfl).symm
+
+/-- Row-sum perturbation bound for `Matrix (Fin n) (Fin n) ℂ`: if `‖M r c - M_target r c‖ ≤ ε`
+in row `r`, then `∑ c, ‖M r c‖ ≤ (∑ c, ‖M_target r c‖) + n * ε`. -/
+theorem sum_norm_row_le_of_approx {n : ℕ} (M M_target : Matrix (Fin n) (Fin n) ℂ) {ε : ℝ}
+    (r : Fin n) (hdiff : ∀ c : Fin n, ‖M r c - M_target r c‖ ≤ ε) :
+    ∑ c : Fin n, ‖M r c‖ ≤ (∑ c : Fin n, ‖M_target r c‖) + (n : ℝ) * ε :=
+  (Finset.sum_le_sum fun c _ => show ‖M r c‖ ≤ ‖M_target r c‖ + ε by
+    linarith [norm_sub_norm_le (M r c) (M_target r c), hdiff c]).trans_eq
+    (by simp [Finset.sum_add_distrib])
+
+/-- Matrix-vector perturbation bound for `Matrix (Fin n) (Fin n) ℂ`: if
+`‖M r c - M_target r c‖ ≤ ε` in row `r` and `‖v c‖ ≤ B` for every column `c`, then
+`‖M.mulVec v r - M_target.mulVec v r‖ ≤ n * ε * B`. -/
+theorem norm_mulVec_sub_le_of_approx {n : ℕ} (M M_target : Matrix (Fin n) (Fin n) ℂ)
+    (v : Fin n → ℂ) {ε B : ℝ} (r : Fin n)
+    (hdiff : ∀ c : Fin n, ‖M r c - M_target r c‖ ≤ ε) (hv : ∀ c : Fin n, ‖v c‖ ≤ B) :
+    ‖M.mulVec v r - M_target.mulVec v r‖ ≤ (n : ℝ) * ε * B := by
+  rw [Matrix.mulVec, dotProduct, Matrix.mulVec, dotProduct, ← Finset.sum_sub_distrib]
+  refine (norm_sum_le _ _).trans ((Finset.sum_le_sum (g := fun _ => ε * B) fun c _ => ?_).trans_eq
+    (by simp [mul_assoc]))
+  rw [← sub_mul, norm_mul]
+  exact mul_le_mul (hdiff c) (hv c) (norm_nonneg _) ((norm_nonneg _).trans (hdiff c))
 
 /-- Plaintext-level `CoeffToSlot` / `SlotToCoeff` identity over `canonicalEmbed`: summing diagonal
 products `diag k * τ_{5^k}(p)` computes `M *ᵥ canonicalEmbed (2 ^ m) hd p` whenever
