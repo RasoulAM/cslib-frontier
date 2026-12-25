@@ -580,44 +580,142 @@ example :
   exact ⟨winKoskForger_callBounded, winKoskForger_callBounded.koskToBls, h1, hsingle,
     by simpa only [hdec, NNReal.coe_one] using hcdh⟩
 
-/-- Word-level `koskWordVerify` boundary witnesses on `primeDecodablePairing` at `d7`:
-1. Accepts an honest 2-signer unweighted multi-signature (`mult = 2`, `coSignerSks = [4]`).
-2. Rejects zero challenge-key multiplicity modulo `7` (`mult = 7`).
-3. Rejects a non-canonical signature word `(7 : ℕ).bits` (`isElem₀ = false`).
-4. Rejects a wrong signature word (`encode 0` on `pk = 3`, `h = 5`). -/
+/-- Word-level `koskWordVerify` boundary witnesses on `biDecodablePrimePairing` at `d7`, exercising
+honest acceptance and killing every single-guard omission (non-canonical `G₁` key, identity `G₁`
+key, non-canonical `G₀` digest, non-canonical `G₀` signature, zero multiplicity, non-canonical
+multiplicity `7` and shifted `9 = 2 + 7`, shifted co-signer scalar `11 = 4 + 7`, and wrong
+signature word). -/
 example :
-    let pk := primeDecodablePairing.G₁.encode d7
-      ((3 : ZMod 7) • primeDecodablePairing.G₁.generator d7)
-    let hWord := primeDecodablePairing.G₀.encode d7 (5 : ZMod 7)
-    let σGood := primeDecodablePairing.G₀.encode d7 (((2 : ZMod 7) * 3 + 4) • (5 : ZMod 7))
-    koskWordVerify primeDecodablePairing d7 pk hWord ⟨2, [4], [false], σGood⟩ = true ∧
-      koskWordVerify primeDecodablePairing d7 pk hWord
-        ⟨7, [4], [false], primeDecodablePairing.G₀.encode d7 ((4 : ZMod 7) • (5 : ZMod 7))⟩ =
-        false ∧
-      koskWordVerify primeDecodablePairing d7 pk hWord ⟨2, [4], [false], (7 : ℕ).bits⟩ = false ∧
-      koskWordVerify primeDecodablePairing d7 pk hWord
-        ⟨2, [4], [false], primeDecodablePairing.G₀.encode d7 (0 : ZMod 7)⟩ = false := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · simpa using koskWordVerify_honest primeDecodablePairing d7 (3 : ZMod 7) 2 [4] [false]
-      (5 : ZMod 7) (by decide)
+    let pk := biDecodablePrimePairing.G₁.encode d7
+      ((3 : ZMod 7) • biDecodablePrimePairing.G₁.generator d7)
+    let pkZero := biDecodablePrimePairing.G₁.encode d7 (0 : ZMod 7)
+    let hWord := biDecodablePrimePairing.G₀.encode d7 (5 : ZMod 7)
+    let σGood := biDecodablePrimePairing.G₀.encode d7 (((2 : ZMod 7) * 3 + 4) • (5 : ZMod 7))
+    let σCoOnly := biDecodablePrimePairing.G₀.encode d7 ((4 : ZMod 7) • (5 : ZMod 7))
+    koskWordVerify biDecodablePrimePairing d7 pk hWord ⟨2, [4], [false], σGood⟩ = true ∧
+      koskWordVerify biDecodablePrimePairing d7 (10 : ℕ).bits hWord
+        ⟨2, [4], [false], σGood⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pkZero hWord
+        ⟨2, [4], [false], σCoOnly⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk (12 : ℕ).bits
+        ⟨2, [4], [false], σGood⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk hWord
+        ⟨2, [4], [false], (8 : ℕ).bits⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk hWord
+        ⟨0, [4], [false], σCoOnly⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk hWord
+        ⟨7, [4], [false], σCoOnly⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk hWord
+        ⟨9, [4], [false], σGood⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk hWord
+        ⟨2, [11], [false], σGood⟩ = false ∧
+      koskWordVerify biDecodablePrimePairing d7 pk hWord
+        ⟨2, [4], [false], biDecodablePrimePairing.G₀.encode d7 (0 : ZMod 7)⟩ = false := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simpa using koskWordVerify_honest biDecodablePrimePairing d7 (3 : ZMod 7) (by decide) 2 [4]
+      [false] (5 : ZMod 7) (by decide) (by decide) (by decide)
+  · exact koskWordVerify_eq_false_of_not_isElem₁ biDecodablePrimePairing d7 _ _ _ (by decide)
+  · exact koskWordVerify_eq_false_of_pk_zero biDecodablePrimePairing d7 _ _
+  · exact koskWordVerify_eq_false_of_not_isElem₀_digest biDecodablePrimePairing d7 _ _ _
+      (by decide)
+  · exact koskWordVerify_eq_false_of_not_isElem₀_sig biDecodablePrimePairing d7 _ _ _ (by decide)
+  · exact koskWordVerify_eq_false_of_mult_eq_zero biDecodablePrimePairing d7 _ _ _ rfl
+  · exact koskWordVerify_eq_false_of_order_le_mult biDecodablePrimePairing d7 _ _ _ (by decide)
+  · exact koskWordVerify_eq_false_of_order_le_mult biDecodablePrimePairing d7 _ _ _ (by decide)
+  · exact koskWordVerify_eq_false_of_coSignerSk_ge biDecodablePrimePairing d7 _ _ _
+      ⟨11, List.mem_singleton_self _, by decide⟩
   · refine Bool.eq_false_iff.mpr fun h => ?_
-    obtain ⟨_, _, hm, _⟩ := (koskWordVerify_eq_true_iff primeDecodablePairing d7 _ _ _).mp h
-    exact hm (by decide)
-  · refine Bool.eq_false_iff.mpr fun h => ?_
-    obtain ⟨σ, hdec, _, _⟩ := (koskWordVerify_eq_true_iff primeDecodablePairing d7 _ _ _).mp h
-    change primeDecode d7 (7 : ℕ).bits = some σ at hdec
-    have hnone : primeDecode d7 (7 : ℕ).bits = none := by decide
-    rw [hnone] at hdec
-    cases hdec
-  · refine Bool.eq_false_iff.mpr fun h => ?_
-    obtain ⟨σ, hdec, _, hver⟩ := (koskWordVerify_eq_true_iff primeDecodablePairing d7 _ _ _).mp h
-    rw [primeDecodablePairing.decode₀_encode, Option.some.injEq] at hdec
-    subst hdec
+    obtain ⟨u, hh, σ, hdecPk, _, hdecH, hdecSig, _, _, _, hver⟩ :=
+      (koskWordVerify_eq_true_iff biDecodablePrimePairing d7 _ _ _).mp h
+    rw [biDecodablePrimePairing.decode₁_encode, Option.some.injEq] at hdecPk
+    rw [biDecodablePrimePairing.decode₀_encode, Option.some.injEq] at hdecH hdecSig
+    subst hdecPk hdecH hdecSig
     have hfalse : (0 : ZMod 7) = 5 * (3 + (3 + 4)) := by
-      simpa [multiVerify, keyAgg, koskKeys, primeDecodablePairing,
+      simpa [multiVerify, keyAgg, koskKeys, biDecodablePrimePairing, primeDecodablePairing,
         DecodablePairingGroupFamily.ofDecodable, primeDecodableFields, primeFields,
         PrimeOrderGroupFamily.self, d7] using hver
     exact (by decide : (0 : ZMod 7) ≠ 5 * (3 + (3 + 4))) hfalse
+
+/-- Universal `< q` scalar-shift malleability regression check across every
+`BiDecodablePairingGroupFamily`: an honest output with nonzero secret key `α`, `0 < mult < q`, and
+`∀ s ∈ s₀ :: rest, s < q` verifies, while shifting either `mult` or `s₀` by `+ P.G₀.order d` yields
+a distinct output rejected by `koskWordVerify`. -/
+example (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
+    (α : ZMod (P.G₀.order d)) (hα : α ≠ 0) (mult s₀ : ℕ) (rest : List ℕ) (msg : List Bool)
+    (h : P.G₀.Carrier d) (hmultPos : 0 < mult) (hmultLt : mult < P.G₀.order d)
+    (hsks : ∀ s ∈ s₀ :: rest, s < P.G₀.order d) :
+    let q := P.G₀.order d
+    let pk := P.G₁.encode d (α • P.G₁.generator d)
+    let hWord := P.G₀.encode d h
+    let sig := P.G₀.encode d
+      (((mult : ZMod q) * α + ((s₀ :: rest).sum : ZMod q)) • h)
+    let out : KoskWordOutput := ⟨mult, s₀ :: rest, msg, sig⟩
+    let outShiftMult : KoskWordOutput := { out with mult := out.mult + q }
+    let outShiftSk : KoskWordOutput := ⟨mult, (s₀ + q) :: rest, msg, sig⟩
+    koskWordVerify P d pk hWord out = true ∧
+      outShiftMult ≠ out ∧ koskWordVerify P d pk hWord outShiftMult = false ∧
+      outShiftSk ≠ out ∧ koskWordVerify P d pk hWord outShiftSk = false := by
+  have hpos : 0 < P.G₀.order d := (P.G₀.prime_order d).pos
+  refine ⟨koskWordVerify_honest P d α hα mult (s₀ :: rest) msg h hmultPos hmultLt hsks,
+    fun heq => by
+      have hm := congrArg KoskWordOutput.mult heq
+      dsimp only at hm
+      omega,
+    koskWordVerify_eq_false_of_order_le_mult P d _ _ _ (Nat.le_add_left _ _),
+    fun heq => by
+      have hs := congrArg KoskWordOutput.coSignerSks heq
+      dsimp only at hs
+      injection hs with hhead _
+      omega,
+    koskWordVerify_eq_false_of_coSignerSk_ge P d _ _ _
+      ⟨s₀ + P.G₀.order d, List.mem_cons_self, Nat.le_add_left _ _⟩⟩
+
+/-- Polytime-certified cofactor-2 `BiDecodablePairingGroupFamily` regression checks for
+`koskWordVerify` over every odd prime `q > 2`:
+1. Honest nonzero `α` with canonical `0 < mult < q` and `∀ s ∈ coSignerSks, s < q` verifies.
+2. Non-identity torsion public key `cofactor2TorsionWord d` (`≠ encode₁ d 0`, `isElem₁ = false`)
+   is rejected on the zero-key forgery `⟨mult, coSignerSks, msg, encode₀ d (coSignerSks.sum • h)⟩`.
+3. Non-subgroup digest `cofactor2TorsionWord d` (`isElem₀ = false`) is rejected against every
+   honest `pk` on `⟨1, [], msg, encode₀ d 0⟩`.
+4. Non-subgroup shifted public key `cofactor2ShiftedWord d (α • g₁)` (`≠ encode₁ d (α • g₁)`,
+   `isElem₁ = false`) is rejected on `(hHonest, outHonest)`, separating it from honest
+   verification. -/
+example (d : Cofactor2OddPrime) (α : ZMod d.val) (h : cofactor2PairingFamily.G₀.Carrier d)
+    (hα : α ≠ 0) (mult : ℕ) (coSignerSks : List ℕ) (msg : List Bool) (hmultPos : 0 < mult)
+    (hmultLt : mult < cofactor2PairingFamily.G₀.order d)
+    (hsks : ∀ s ∈ coSignerSks, s < cofactor2PairingFamily.G₀.order d) :
+    let P := cofactor2PairingFamily
+    let torsion := cofactor2TorsionWord d
+    let u : P.G₁.Carrier d := α • P.G₁.generator d
+    let pkHonest := P.G₁.encode d u
+    let pkShifted := cofactor2ShiftedWord d u
+    let hHonest := P.G₀.encode d h
+    let outHonest : KoskWordOutput :=
+      ⟨mult, coSignerSks, msg,
+        P.G₀.encode d (((mult : ZMod d.val) * α + (coSignerSks.sum : ZMod d.val)) • h)⟩
+    let outTorsion : KoskWordOutput :=
+      ⟨mult, coSignerSks, msg, P.G₀.encode d ((coSignerSks.sum : ZMod d.val) • h)⟩
+    let outZero : KoskWordOutput :=
+      ⟨1, [], msg, P.G₀.encode d (0 : P.G₀.Carrier d)⟩
+    koskWordVerify P d pkHonest hHonest outHonest = true ∧
+      torsion ≠ P.G₁.encode d (0 : P.G₁.Carrier d) ∧
+      P.isElem₁ (d, torsion) = false ∧
+      koskWordVerify P d torsion hHonest outTorsion = false ∧
+      P.isElem₀ (d, torsion) = false ∧
+      koskWordVerify P d pkHonest torsion outZero = false ∧
+      pkShifted ≠ pkHonest ∧
+      P.isElem₁ (d, pkShifted) = false ∧
+      koskWordVerify P d pkShifted hHonest outHonest = false := by
+  have htor := cofactor2TorsionWord_spec d
+  have hshift := cofactor2ShiftedWord_spec d (α • cofactor2PairingFamily.G₁.generator d)
+  exact ⟨koskWordVerify_honest cofactor2PairingFamily d α hα mult coSignerSks msg h
+      hmultPos hmultLt hsks,
+    htor.1, htor.2,
+    koskWordVerify_eq_false_of_not_isElem₁ cofactor2PairingFamily d _ _ _ htor.2,
+    htor.2,
+    koskWordVerify_eq_false_of_not_isElem₀_digest cofactor2PairingFamily d _ _ _ htor.2,
+    hshift.1, hshift.2,
+    koskWordVerify_eq_false_of_not_isElem₁ cofactor2PairingFamily d _ _ _ hshift.2⟩
 
 /-- Nonvacuity of `KoskWordUnforgeable`: fails on `primeDecodablePairing` at constant `d7`,
 because `koskZeroSigWordForger` wins whenever `H₀([]) = 0` (probability at least `1 / 7`). -/
@@ -1841,17 +1939,18 @@ example :
     subst hid
     simp at hlen
 
-/-- Word-level setup PPT and decryption poly-time certificates on `primePairing`
-(`d11`, `ℓ = 3`). -/
+/-- Word-level setup PPT and `BiDecodablePairingGroupFamily` decryption poly-time certificates on
+`biDecodablePrimePairing` (`d11`, `ℓ = 3`). -/
 example :
     IsPPTOn encUnary (encProd (encBBGWordMPK primePairing) (encBBGWordMSK primePairing))
         (bbgWordSetup primePairing (fun _ => 3) (fun _ => pure d11)) ∧
       ComputableInPolyTime
         (fun p : PrimeDesc × BBGWordSK × BBGWordCT =>
-          bbgWordDecrypt primePairing p.1 p.2.1 p.2.2)
-        (encProd primePairing.G₀.encDesc (encProd encBBGWordSK encBBGWordCT)) encBits :=
+          bbgWordDecrypt biDecodablePrimePairing p.1 p.2.1 p.2.2)
+        (encProd biDecodablePrimePairing.G₀.encDesc (encProd encBBGWordSK encBBGWordCT))
+        (encSilentOption encBits) :=
   ⟨isPPTOn_bbgWordSetup primePairing (ComputableInPolyTime.const 3) (by realize_ppt),
-   computableInPolyTime_bbgWordDecrypt primePairing⟩
+   computableInPolyTime_bbgWordDecrypt biDecodablePrimePairing⟩
 
 /-- Canonical `G_T` membership test on `primePairing`. -/
 private def primeIsElemT (p : PrimeDesc × List Bool) : Bool :=
@@ -1937,22 +2036,25 @@ example (P : PairingGroupFamily) (gen : ℕ → ProbComp P.G₀.Desc)
 
 /-- External `module` behavioral & boundary witness for `bbgWordRealKeyOracle` (prefix query
 rejected), `bbgWordSelectiveExperiment` (invalid zero-component target rejected), and
-`bbgWordEncrypt` support decryption correctness. -/
+`bbgWordEncrypt` support decryption correctness over `biDecodablePrimePairing`. -/
 example (bit : Bool) (r : ℕ) (m : ZMod 11) :
-    let mpk := bbgWordMPKOf primePairing d11 2 5 9 [3, 4, 6]
-    let msk : BBGWordMSK primePairing := ⟨d11, 2, 5, 9, [3, 4, 6]⟩
+    let mpk := bbgWordMPKOf biDecodablePrimePairing.toPairingGroupFamily d11 2 5 9 [3, 4, 6]
+    let msk : BBGWordMSK biDecodablePrimePairing.toPairingGroupFamily := ⟨d11, 2, 5, 9, [3, 4, 6]⟩
     let badAdv : Encryption.SelectiveIBEAdversaryOf (List Bool) :=
       { target := fun _ => pure (encList encNat [0], [])
         choose := fun _ _ _ => ProbOracleComp.sample (pure ⟨⟨[], []⟩, []⟩)
         guess := fun _ _ _ => ProbOracleComp.sample (pure true) }
-    bbgWordRealKeyOracle primePairing 0 msk [2, 3] ((), encList encNat [2]) = pure [] ∧
+    bbgWordRealKeyOracle biDecodablePrimePairing.toPairingGroupFamily 0 msk [2, 3]
+        ((), encList encNat [2]) = pure [] ∧
       ProbComp.eval
         (bbgWordSelectiveExperiment primePairing (fun _ => 3) (fun _ => pure d11)
           primeIsElemT badAdv bit 0) = PMF.pure false ∧
-      ∀ ct ∈ (ProbComp.eval
-          (bbgWordEncrypt primePairing 0 mpk [2, 3] (primePairing.GT.encode d11 m))).support,
-        bbgWordDecrypt primePairing d11 (bbgWordSecretKey primePairing msk [2, 3] r) ct =
-          primePairing.GT.encode d11 m := by
+      ∀ ctOpt ∈ (ProbComp.eval
+          (bbgWordEncrypt biDecodablePrimePairing.toPairingGroupFamily 0 mpk [2, 3]
+            (biDecodablePrimePairing.GT.encode d11 m))).support,
+        ctOpt.bind (bbgWordDecrypt biDecodablePrimePairing d11
+          (bbgWordSecretKey biDecodablePrimePairing.toPairingGroupFamily msk [2, 3] r)) =
+          some (biDecodablePrimePairing.GT.encode d11 m) := by
   intro mpk msk badAdv
   have h2 : decodeValidBBGID 11 3 (encList encNat [2]) = some [2] :=
     decodeValidBBGID_eq_some_iff.mpr ⟨rfl, by decide, by decide⟩
@@ -1969,10 +2071,156 @@ example (bit : Bool) (r : ℕ) (m : ZMod 11) :
   · simp only [bbgWordSelectiveExperiment, bbgWordSetup, bbgWordMPKOf, badAdv,
       ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, h0, Option.elim_none,
       PMF.bind_const]
-  · intro ct hct
+  · intro ctOpt hct
     simp only [bbgWordEncrypt, ProbComp.eval_map, PMF.mem_support_map_iff] at hct
     obtain ⟨s, -, rfl⟩ := hct
-    exact bbgWordDecrypt_encryptDet primePairing d11 2 5 9 [3, 4, 6] [2, 3] r s m
+    exact bbgWordDecrypt_encryptDet biDecodablePrimePairing d11 2 5 9 [3, 4, 6] [2, 3]
+      (bbgValidIDNat_eq_true_iff.mpr ⟨by decide, by decide⟩) r s m
+
+/-! ### Subgroup, depth-bounds, and canonical-ID regression tests -/
+
+/-- Regression 1: on the shared `cofactor2PairingFamily`, `bbgWordDecrypt` rejects non-identity
+order-2 torsion ciphertexts (both components or a single component) and non-subgroup secret-key
+components under every key and plaintext. -/
+example (d : Cofactor2OddPrime) (sk : BBGWordSK) (c₀ c₁ m : ZMod d.val) :
+    let ctBoth : BBGWordCT :=
+      ⟨cofactor2TorsionWord d, cofactor2TorsionWord d, cofactor2PairingFamily.GT.encode d m⟩
+    let ctLeft : BBGWordCT :=
+      ⟨cofactor2TorsionWord d, cofactor2PairingFamily.G₁.encode d c₁,
+        cofactor2PairingFamily.GT.encode d m⟩
+    let ctRight : BBGWordCT :=
+      ⟨cofactor2PairingFamily.G₁.encode d c₀, cofactor2TorsionWord d,
+        cofactor2PairingFamily.GT.encode d m⟩
+    let ctHonest : BBGWordCT :=
+      ⟨cofactor2PairingFamily.G₁.encode d c₀, cofactor2PairingFamily.G₁.encode d c₁,
+        cofactor2PairingFamily.GT.encode d m⟩
+    let skBadA0 : BBGWordSK := ⟨cofactor2TorsionWord d, sk.a₁, sk.bs⟩
+    let skBadA1 : BBGWordSK := ⟨sk.a₀, cofactor2TorsionWord d, sk.bs⟩
+    cofactor2TorsionWord d ≠ cofactor2PairingFamily.G₁.encode d (0 : ZMod d.val) ∧
+      cofactor2PairingFamily.isElem₁ (d, cofactor2TorsionWord d) = false ∧
+      bbgWordDecrypt cofactor2PairingFamily d sk ctBoth = none ∧
+      bbgWordDecrypt cofactor2PairingFamily d sk ctLeft = none ∧
+      bbgWordDecrypt cofactor2PairingFamily d sk ctRight = none ∧
+      bbgWordDecrypt cofactor2PairingFamily d skBadA0 ctHonest = none ∧
+      bbgWordDecrypt cofactor2PairingFamily d skBadA1 ctHonest = none := by
+  have hspec := cofactor2TorsionWord_spec d
+  have hnot0 : cofactor2PairingFamily.isElem₀ (d, cofactor2TorsionWord d) = false := hspec.2
+  exact ⟨hspec.1, hspec.2,
+    bbgWordDecrypt_eq_none_of_invalid cofactor2PairingFamily d sk _
+      (Or.inr (Or.inr (Or.inl hspec.2))),
+    bbgWordDecrypt_eq_none_of_invalid cofactor2PairingFamily d sk _
+      (Or.inr (Or.inr (Or.inl hspec.2))),
+    bbgWordDecrypt_eq_none_of_invalid cofactor2PairingFamily d sk _
+      (Or.inr (Or.inr (Or.inr hspec.2))),
+    bbgWordDecrypt_eq_none_of_invalid cofactor2PairingFamily d _ _ (Or.inl hnot0),
+    bbgWordDecrypt_eq_none_of_invalid cofactor2PairingFamily d _ _ (Or.inr (Or.inl hnot0))⟩
+
+/-- Regression 2: on the shared `cofactor2PairingFamily`, honest encryption for a valid canonical
+identity decrypts to `some (GT.encode d m)`, whereas replacing `(c₀, c₁)` with strictly distinct
+non-subgroup `cofactor2ShiftedWord` elements is rejected (`= none`). -/
+example (d : Cofactor2OddPrime) (α β δ : ℕ) (hs ids : List ℕ)
+    (hids : bbgValidIDNat (cofactor2PairingFamily.G₀.order d) hs.length ids = true)
+    (r s : ℕ) (c₀ c₁ m : ZMod d.val) (c₂ : List Bool) :
+    let P2 := cofactor2PairingFamily.toPairingGroupFamily
+    let sk := bbgWordSecretKey P2 ⟨d, α, β, δ, hs⟩ ids r
+    let ctHonest : BBGWordCT :=
+      ⟨cofactor2PairingFamily.G₁.encode d c₀, cofactor2PairingFamily.G₁.encode d c₁, c₂⟩
+    let ctShift : BBGWordCT :=
+      ⟨cofactor2ShiftedWord d c₀, cofactor2ShiftedWord d c₁, c₂⟩
+    (bbgWordEncryptDet P2 (bbgWordMPKOf P2 d α β δ hs) ids s
+        (cofactor2PairingFamily.GT.encode d m)).bind
+        (bbgWordDecrypt cofactor2PairingFamily d sk) =
+        some (cofactor2PairingFamily.GT.encode d m) ∧
+      ctShift ≠ ctHonest ∧
+      cofactor2PairingFamily.isElem₁ (d, ctShift.c₀) = false ∧
+      cofactor2PairingFamily.isElem₁ (d, ctShift.c₁) = false ∧
+      bbgWordDecrypt cofactor2PairingFamily d sk ctShift = none := by
+  have h0 := cofactor2ShiftedWord_spec d c₀
+  have h1 := cofactor2ShiftedWord_spec d c₁
+  refine ⟨bbgWordDecrypt_encryptDet cofactor2PairingFamily d α β δ hs ids hids r s m,
+    fun h => h0.1 (congrArg BBGWordCT.c₀ h), h0.2, h1.2,
+    bbgWordDecrypt_eq_none_of_invalid cofactor2PairingFamily d _ _
+      (Or.inr (Or.inr (Or.inl h0.2)))⟩
+
+/-- Regression 3: valid `bbgWordDelegateDet` produces `some` of the delegated key whose decryption
+recovers messages encrypted to `ids ++ [idNext]`, while over-depth delegation (including honest
+leaf-depth keys), empty/mismatched `sk.bs`, zero `idNext`, and non-canonical `idNext ≥ q` all
+return `none`. -/
+example (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
+    (mpk : BBGWordMPK P.toPairingGroupFamily)
+    (α β δ h₀ h₁ : ℕ) (hs idsOverflow : List ℕ)
+    (hlen : mpk.hsZero.length ≤ idsOverflow.length) (skAny : BBGWordSK)
+    (r s t id₁ id₂ : ℕ) (hid₁ : 0 < id₁ ∧ id₁ < P.G₀.order d)
+    (hid₂ : 0 < id₂ ∧ id₂ < P.G₀.order d) (m : P.GT.Carrier d) :
+    let P0 := P.toPairingGroupFamily
+    let hs2 := h₀ :: h₁ :: hs
+    let mpk2 := bbgWordMPKOf P0 d α β δ hs2
+    let msk2 : BBGWordMSK P0 := ⟨d, α, β, δ, hs2⟩
+    let sk1 := bbgWordSecretKey P0 msk2 [id₁] r
+    let skTrunc : BBGWordSK := ⟨sk1.a₀, sk1.a₁, []⟩
+    let skLeaf := bbgWordSecretKey P0 ⟨d, α, β, δ, [h₀]⟩ [id₁] r
+    bbgWordDelegateDet P0 mpk2 [id₁] sk1 id₂ t =
+        some (bbgWordSecretKey P0 msk2 [id₁, id₂] (r + t)) ∧
+      ((bbgWordDelegateDet P0 mpk2 [id₁] sk1 id₂ t).bind fun sk2 =>
+        (bbgWordEncryptDet P0 mpk2 [id₁, id₂] s (P.GT.encode d m)).bind
+          (bbgWordDecrypt P d sk2)) = some (P.GT.encode d m) ∧
+      bbgWordDelegateDet P0 mpk idsOverflow skAny id₂ t = none ∧
+      bbgWordDelegateDet P0 (bbgWordMPKOf P0 d α β δ [h₀]) [id₁] skLeaf id₂ t = none ∧
+      bbgWordDelegateDet P0 mpk2 [id₁] skTrunc id₂ t = none ∧
+      bbgWordDelegateDet P0 mpk2 [id₁] sk1 0 t = none ∧
+      bbgWordDelegateDet P0 mpk2 [id₁] sk1 (id₂ + P.G₀.order d) t = none := by
+  have hids1 : ∀ x ∈ ([id₁] : List ℕ), 0 < x ∧ x < P.G₀.order d := by
+    intro x hx
+    simp only [List.mem_singleton] at hx
+    exact hx ▸ hid₁
+  have hdel := bbgWordDelegateDet_eq P.toPairingGroupFamily d α β δ (h₀ :: h₁ :: hs) [id₁]
+    (by simp) hids1 r id₂ t hid₂
+  have hvalid12 : bbgValidIDNat (P.G₀.order d) (h₀ :: h₁ :: hs).length [id₁, id₂] = true := by
+    refine bbgValidIDNat_eq_true_iff.mpr ⟨by simp, ?_⟩
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact hid₁
+    · exact hid₂
+  refine ⟨hdel, ?_,
+    bbgWordDelegateDet_eq_none_of_invalid P.toPairingGroupFamily mpk idsOverflow skAny id₂ t
+      (Or.inl hlen),
+    bbgWordDelegateDet_eq_none_of_invalid P.toPairingGroupFamily _ [id₁] _ id₂ t
+      (Or.inl (by simp [bbgWordMPKOf])),
+    bbgWordDelegateDet_eq_none_of_invalid P.toPairingGroupFamily _ [id₁] _ id₂ t
+      (Or.inr (Or.inl (by simp [bbgWordMPKOf]))),
+    bbgWordDelegateDet_eq_none_of_invalid P.toPairingGroupFamily _ [id₁] _ 0 t
+      (Or.inr (Or.inr (Or.inr (Or.inl rfl)))),
+    bbgWordDelegateDet_eq_none_of_invalid P.toPairingGroupFamily _ [id₁] _
+      (id₂ + P.G₀.order d) t
+      (Or.inr (Or.inr (Or.inr (Or.inr (by simp [bbgWordMPKOf])))))⟩
+  rw [hdel, Option.bind_some]
+  exact bbgWordDecrypt_encryptDet P d α β δ (h₀ :: h₁ :: hs) [id₁, id₂] hvalid12 (r + t) s m
+
+/-- Regression 4: `bbgWordEncryptDet` rejects over-depth identities (`ids ++ [x]` past
+`mpk.hsOne.length`), zero components (`[0]`), and non-canonical shifted components
+(`[id + q]`), closing over-depth truncation and modular-reduction identity collisions. -/
+example (P : PairingGroupFamily) (d : P.G₀.Desc) (mpk : BBGWordMPK P) (ids : List ℕ)
+    (hlen : mpk.hsOne.length ≤ ids.length) (x α β δ h₀ : ℕ) (hs : List ℕ)
+    (id s : ℕ) (hid : 0 < id ∧ id < P.G₀.order d) (m : List Bool) :
+    let mpk1 := bbgWordMPKOf P d α β δ (h₀ :: hs)
+    bbgWordEncryptDet P mpk (ids ++ [x]) s m = none ∧
+      bbgWordEncryptDet P mpk1 [0] s m = none ∧
+      bbgWordEncryptDet P mpk1 [id + P.G₀.order d] s m = none ∧
+      (bbgWordEncryptDet P mpk1 [id] s m).isSome = true := by
+  refine ⟨
+    bbgWordEncryptDet_eq_none_of_invalid P mpk (ids ++ [x]) s m (Or.inl (by simp; omega)),
+    bbgWordEncryptDet_eq_none_of_invalid P _ [0] s m
+      (Or.inr ⟨0, List.mem_singleton_self 0, Or.inl rfl⟩),
+    bbgWordEncryptDet_eq_none_of_invalid P _ [id + P.G₀.order d] s m
+      (Or.inr ⟨id + P.G₀.order d, List.mem_singleton_self _, Or.inr (by simp [bbgWordMPKOf])⟩),
+    ?_⟩
+  have hvalid : bbgValidIDNat (P.G₀.order d) (hs.length + 1) [id] = true := by
+    refine bbgValidIDNat_eq_true_iff.mpr ⟨by simp, ?_⟩
+    intro y hy
+    simp only [List.mem_singleton] at hy
+    exact hy ▸ hid
+  simp [bbgWordEncryptDet, bbgWordMPKOf, hvalid]
 
 example : bbgConcreteSlack 2 1 1 6 < 1 := by
   norm_num [bbgConcreteSlack]
