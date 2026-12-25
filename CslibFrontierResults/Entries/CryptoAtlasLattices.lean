@@ -173,9 +173,13 @@ register_result "regev-pke-ind-cpa-and-lor-cpa-from-lwe" where
     (composite for w ≥ 2, vs. Regev 2009 Section 5's prime p) with centered-binomial noise \
     LWE.noiseLaw (w k) (η k) (rather than Regev 2009's rounded Gaussian Ψ̄_α or Peikert 2016's \
     arbitrary error law χ; matching dual-regev-pke-ind-cpa-from-lwe below) and leftover-hash \
-    margin (n + 1) * w + 2 * λ ≤ m, proves concrete and asymptotic single-challenge IND-CPA \
-    (loss 2 plus hidingError = √(2^((n+1)*w) / 2^m)) and adaptive Q-query left-or-right IND-CPA \
-    from DecisionLWE with centered-binomial noise LWE.noiseLaw (w k) (η k) via certified uniform \
+    margin (n + 1) * w + 2 * λ ≤ m: as library-hardening wire checks beyond the typed sources, \
+    encryptSerialized enforces 0 < m, 0 < w, and publicWord.length = m * (n + 1) * w (rejecting \
+    empty or non-canonically sized public-key words with pure []), and decryptSerialized returns \
+    Option Bool (enforcing 0 < w, secretWord.length = n * w, and ciphertextWord.length = \
+    (n + 1) * w). Proves concrete and asymptotic single-challenge IND-CPA (loss 2 plus \
+    hidingError = √(2^((n+1)*w) / 2^m)) and adaptive Q-query left-or-right IND-CPA from \
+    DecisionLWE with centered-binomial noise LWE.noiseLaw (w k) (η k) via certified uniform \
     strict-PPT reductions: lorGameSerialized_advantage_le bounds by the sum of the false and \
     true distinguisher advantages plus Q * hidingError, while \
     lorGameSerialized_advantage_le_two_mul gives the single-distinguisher factor-2 bound."
