@@ -73,6 +73,17 @@ theorem PieceImage.congr_prefix {K : Type} {n j r out : ℕ}
       omega
     exact (keep _ within).trans (image.offsets b i)
 
+/-- Every step out of the same level has the same ordered wires and offsets. -/
+theorem PieceImage.of_step {K : Type} {n j r out out' : ℕ}
+    {A : Level n (2 ^ j) (shrinkBits j r)} {B : Level (n * 2 ^ tagBits (2 ^ j)) out r}
+    {B' : Level (n * 2 ^ tagBits (2 ^ j)) out' r} {step : ShrinkVertexStep A B}
+    {N : A.Network K} {desc : ℕ} {mem : ℕ → ℕ} (image : PieceImage step N desc mem)
+    (other : ShrinkVertexStep A B') : PieceImage other N desc mem := by
+  obtain ⟨G, canon, first, output⟩ := step
+  obtain ⟨H, same, first', output'⟩ := other
+  subst G H
+  exact ⟨image.before, image.ordered, image.offsets⟩
+
 end NativePieceTable
 
 namespace NativeGraphAdmission
@@ -99,6 +110,15 @@ theorem DemandImage.congr_prefix {m : ℕ} {value : Fin m → Demand → ℕ}
   refine ⟨fun i => ?_, fun i => ?_⟩
   · exact (keep _ (by omega)).trans (image.ab i)
   · exact (keep _ (by omega)).trans (image.cd i)
+
+/-- The step budget of the descriptor scan followed by payload admission. -/
+def time (C n j r : ℕ) : ℕ :=
+  let src := arcCount n j r
+  let bundles := bundleCount n j r
+  let q := Geometry.quarter (2 ^ j)
+  let m := bundles * (3 * q)
+  C * (src + bundles + 1) + (59 * src + 2) + ((13 * bundleStride j + 24) * src + 5) +
+    (bundles * (8 * q + 25 * (3 * q) + 17) + 8) + (216 * m + 7)
 
 /-- The admission bit is the decoder verdict. The output also retains the demand widths,
 source arc numbers, ordering and offsets needed to construct the chosen child. -/
@@ -130,8 +150,7 @@ def Builder (k C : ℕ) (program : Code .exact ((NativeOrdered.Registers k + 23)
       let words (i : Fin m) (c : Fin 8) := mem (guesses + i.val * 8 + c.val)
       ∃ y, ExecWithin w program
           (Data.banks (NativePieceTable.initial k T n j r base wb mem) (regs S m L)) y
-          (C * (src + bundles + 1) + (59 * src + 2) + ((13 * bundleStride j + 24) * src + 5) +
-            (bundles * (8 * q + 25 * (3 * q) + 17) + 8) + (216 * m + 7)) ∧
+          (time C n j r) ∧
         y.regs (Fin.natAdd _ NativePayloadLevel.result) =
           ((PayloadCodec.ofIndex idx).read words).isSome.toNat ∧
         (∀ (i : Fin m) (c : Fin 8), let u := gridCopies (idx.demand i) S.resolution S.power
