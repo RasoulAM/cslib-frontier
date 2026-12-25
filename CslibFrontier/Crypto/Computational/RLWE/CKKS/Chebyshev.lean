@@ -93,9 +93,6 @@ rescale are out of scope. No `CslibFrontierResults/` entry is claimed.
   error bound discharging `y₀` in `CKKS.evalMod_realScalar_error_le` from `ckksChebBSGS`.
 * `Cslib.Crypto.RLWE.CKKS.ckksDropLevel_phase_and_error_le`: phase identity and canonical-embedding
   error bound (at most `dropErr`) for `ckksDropLevel`.
-* `Cslib.Crypto.RLWE.CKKS.mulRescale_phase_and_error_le_of_validRelinKeys`: phase identity and
-  canonical-embedding error bound (at most `mulRescaleErr`) for leveled `mulRescale` under
-  `LeveledParams.ValidRelinKeys`.
 
 ## References
 
@@ -345,36 +342,14 @@ private lemma approxAt_mulRescale {m ℓ : ℕ} {P : LeveledParams m} {s_key : N
     (hM₁ : ∀ j, |t₁ j| ≤ M₁) (hM₂ : ∀ j, |t₂ j| ≤ M₂) :
     ApproxAt P s_key ℓ (mulRescale P rlk ℓ ct₁ ct₂) (fun j => t₁ j * t₂ j)
       (mulRescaleErr P ℓ M₁ M₂ E₁ E₂) := by
-  have : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos (ℓ + 1)).ne'⟩
-  obtain ⟨v₁, hp₁, he₁⟩ := h₁; obtain ⟨v₂, hp₂, he₂⟩ := h₂
-  obtain ⟨e_rlk, hksk, he_rlk⟩ := hrlk.rlk_valid (ℓ + 1)
-  obtain ⟨v', hp', he'⟩ := mulRescale_phase_and_error_le (pow_ne_zero m two_ne_zero) P.b
-    (P.ksLen (ℓ + 1)) P.kskBound P.secretBound (P.q_le_gadget (ℓ + 1)) (P.Δ_pos (ℓ + 1))
-    (P.scale_step ℓ) s_key hrlk.secret_le (rlk (ℓ + 1)) e_rlk hksk he_rlk ct₁ ct₂ v₁ v₂
-    (fun j => (t₁ j : ℂ)) (fun j => (t₂ j : ℂ)) hp₁ hp₂
-    (fun j => by simpa [Complex.norm_real] using hM₁ j)
-    (fun j => by simpa [Complex.norm_real] using hM₂ j) he₁ he₂
-  exact ⟨v', hp', fun j => by
-    simpa only [mulRescaleErr, rescaleNoise, Complex.ofReal_mul] using he' j⟩
-
-/-- Phase and canonical-embedding error bound for leveled `mulRescale` under
-`LeveledParams.ValidRelinKeys`: if `ct₁, ct₂` have phases `v₁, v₂` with
-`‖σ(vᵢ) j - Δ_{ℓ + 1} * tᵢ j‖ ≤ Eᵢ` and `|tᵢ j| ≤ Mᵢ`, then `mulRescale P rlk ℓ ct₁ ct₂` has a
-phase `v'` with `‖σ(v') j - Δ_ℓ * (t₁ j * t₂ j)‖ ≤ mulRescaleErr P ℓ M₁ M₂ E₁ E₂`. -/
-theorem mulRescale_phase_and_error_le_of_validRelinKeys {m ℓ : ℕ} (P : LeveledParams m)
-    {s_key : Negacyclic ℤ (2 ^ m)} {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
-    (hrlk : P.ValidRelinKeys s_key rlk) (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1)))
-    (v₁ v₂ : Negacyclic ℤ (2 ^ m)) (t₁ t₂ : Fin (2 ^ m / 2) → ℝ) {M₁ M₂ E₁ E₂ : ℝ}
-    (hM₁ : ∀ j, |t₁ j| ≤ M₁) (hM₂ : ∀ j, |t₂ j| ≤ M₂)
-    (hph₁ : ct₁.phase (castPoly (q := P.q (ℓ + 1)) s_key) = castPoly (q := P.q (ℓ + 1)) v₁)
-    (hph₂ : ct₂.phase (castPoly (q := P.q (ℓ + 1)) s_key) = castPoly (q := P.q (ℓ + 1)) v₂)
-    (hE₁ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ (ℓ + 1) : ℂ) * (t₁ j : ℂ)‖ ≤ E₁)
-    (hE₂ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₂ j - (P.Δ (ℓ + 1) : ℂ) * (t₂ j : ℂ)‖ ≤ E₂) :
-    ∃ v' : Negacyclic ℤ (2 ^ m),
-      (mulRescale P rlk ℓ ct₁ ct₂).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v' ∧
-      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j - (P.Δ ℓ : ℂ) * ((t₁ j * t₂ j : ℝ) : ℂ)‖ ≤
-        mulRescaleErr P ℓ M₁ M₂ E₁ E₂ :=
-  approxAt_mulRescale hrlk ⟨v₁, hph₁, hE₁⟩ ⟨v₂, hph₂, hE₂⟩ hM₁ hM₂
+  obtain ⟨v₁, hp₁, he₁⟩ := h₁
+  obtain ⟨v₂, hp₂, he₂⟩ := h₂
+  obtain ⟨v', hp', he'⟩ := mulRescale_phase_and_error_le_of_validRelinKeys P hrlk ct₁ ct₂ v₁ v₂
+    (fun j => (t₁ j : ℂ)) (fun j => (t₂ j : ℂ))
+    (fun j => by simpa only [Complex.norm_real, Real.norm_eq_abs] using hM₁ j)
+    (fun j => by simpa only [Complex.norm_real, Real.norm_eq_abs] using hM₂ j)
+    hp₁ hp₂ he₁ he₂
+  exact ⟨v', hp', fun j => by simpa only [Complex.ofReal_mul] using he' j⟩
 
 private lemma approxAt_linCombRescale {m N ℓ : ℕ} {P : LeveledParams m}
     {s_key : Negacyclic ℤ (2 ^ m)} (hs : ∀ i, |s_key.coeffs i| ≤ P.secretBound)
@@ -759,12 +734,7 @@ theorem bootstrap_modReduce_of_chebyshev {m b s ℓ : ℕ} (P : LeveledParams m)
 private example :
     let c : Fin 4 → ℤ := ![1, -2, 3, -1]
     chebSum c 3 = -53 ∧ chebSum (chebQuot 2 c) 3 = -3 ∧ chebSum (chebRem 2 c) 3 = -2 := by
-  have hT3 : (T ℤ 3).eval 3 = 99 := by
-    have h2 : (T ℤ 2).eval 3 = 17 := by rw [T_two]; norm_num
-    have h3 := congrArg (eval 3) (T_add_two (R := ℤ) 1)
-    simp only [eval_sub, eval_mul, eval_ofNat, eval_X, T_one] at h3
-    norm_num [h2] at h3
-    exact h3
+  have hT3 : (T ℤ 3).eval 3 = 99 := by norm_num [eval_T_three]
   refine ⟨?_, ?_, ?_⟩
   · simp [chebSum, Fin.sum_univ_four, T_zero, T_one, T_two, hT3]
   · simp [chebSum, chebQuot, Fin.sum_univ_two, T_zero, T_one]

@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev
+public import CslibFrontier.Foundations.Analysis.CubicSign
 public import CslibFrontier.Init
 
 import Mathlib.Tactic.Linarith
@@ -17,22 +18,20 @@ import Mathlib.Tactic.Ring
 /-!
 # Iterative cubic sign approximation and homomorphic CKKS sign, comparison and ReLU
 
-Analyzes the cubic iteration `f(x) = (3 / 2) x - (1 / 2) x ^ 3`, whose iterates converge to the
-sign of `x` on `[-1, 1] \ {0}`, and evaluates it homomorphically in leveled CKKS (background:
-[CheonKimKimSong2017], [LeeLeeLeeKimNo2021]):
+Evaluates the scalar cubic Newton–Schulz sign iteration `cubicSignStep x = (3 * x - x ^ 3) / 2`
+(`CslibFrontier.Foundations.Analysis.CubicSign`) homomorphically in leveled CKKS to build
+homomorphic sign, comparison, and ReLU (background: [CheonKimKimSong2017],
+[LeeLeeLeeKimNo2021]):
 
-1. **Real analysis** (`signIter`, `reluApprox`, `abs_signIter_sub_sign_le`,
-   `abs_reluApprox_sub_max_le`): iterates stay in `[-1, 1]`, are odd, grow by at least a factor
-   `11 / 8` while below `1 / 2`, and then converge quadratically
-   (`1 - f(y) ≤ (3 / 2) (1 - y) ^ 2`). For `δ ≤ |x| ≤ 1` and `1 / 2 ≤ (11 / 8) ^ k₁ * δ` (so
-   `0 < δ`), `k₁ + k₂` steps are within `(2 / 3) * (3 / 4) ^ (2 ^ k₂)` of the sign. The ReLU
-   approximation `x * (1 + signIter k x) / 2` is within
-   `(1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ k₂))` of `max x 0` on all of `[-1, 1]`.
-2. **Chebyshev encodings** (`signStepCoeffs`, `compStepCoeffs`, `chebSum_signStepCoeffs`,
-   `chebSum_compStepCoeffs`): `f = (9 / 8) T_1 - (1 / 8) T_3` and
-   `(1 + f) / 2 = 1 / 2 + (9 / 16) T_1 - (1 / 16) T_3`, evaluated by `ckksChebBSGS` with
-   `b = s = 1` at three levels per step.
-3. **Homomorphic sign, comparison and ReLU** (`ckksIterSign`, `ckksCompare`, `ckksRelu`): phase
+1. **Chebyshev encodings & ReLU approximation** (`signStepCoeffs`, `compStepCoeffs`,
+   `chebSum_signStepCoeffs`, `chebSum_compStepCoeffs`, `reluApprox`, `abs_reluApprox_sub_max_le`):
+   `cubicSignStep x = (9 / 8) T_1(x) - (1 / 8) T_3(x)` and
+   `(1 + cubicSignStep x) / 2 = 1 / 2 + (9 / 16) T_1(x) - (1 / 16) T_3(x)`, evaluated by
+   `ckksChebBSGS` with `b = s = 1` at three levels per step. Pairing the two-phase sign bound
+   `abs_cubicSignStep_iter_sub_sign_le` with `reluApprox k x = x * (1 + cubicSignStep^[k] x) / 2`
+   yields the uniform bound `(1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ k₂))` against `max x 0` on
+   all of `[-1, 1]`.
+2. **Homomorphic sign, comparison and ReLU** (`ckksIterSign`, `ckksCompare`, `ckksRelu`): phase
    and canonical-embedding error bounds from `ckksChebBSGS_phase_and_error_le`,
    `ckksDropLevel_phase_and_error_le`, and `mulRescale_phase_and_error_le_of_validRelinKeys`, and
    decryption error bounds combining the tracked noise with the real-analysis bounds.
@@ -52,24 +51,23 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.signStep`, `Cslib.Crypto.RLWE.CKKS.signIter`: the cubic step and its
-  `k`-fold iterate.
-* `Cslib.Crypto.RLWE.CKKS.reluApprox`: ReLU approximation `x * (1 + signIter k x) / 2`.
+* `Cslib.Crypto.RLWE.CKKS.reluApprox`: ReLU approximation `x * (1 + cubicSignStep^[k] x) / 2`.
 * `Cslib.Crypto.RLWE.CKKS.signStepCoeffs`, `Cslib.Crypto.RLWE.CKKS.compStepCoeffs`: Chebyshev
-  coefficients of `signStep` and of `(1 + signStep) / 2`.
+  coefficients of `cubicSignStep` and of `(1 + cubicSignStep) / 2`.
 * `Cslib.Crypto.RLWE.CKKS.ckksIterSign`, `Cslib.Crypto.RLWE.CKKS.ckksIterSignErr`: `k` homomorphic
   sign steps from level `ℓ + 3 * k` to level `ℓ`, and the tracked error bound.
 * `Cslib.Crypto.RLWE.CKKS.ckksCompare`, `Cslib.Crypto.RLWE.CKKS.ckksCompareErr`: homomorphic
   comparison indicator of `ct_a - ct_b` from level `ℓ + 3 * (k + 1)` to level `ℓ`, and its error
   bound.
-* `Cslib.Crypto.RLWE.CKKS.ckksRelu`, `Cslib.Crypto.RLWE.CKKS.ckksReluErr`: homomorphic ReLU from
-  level `ℓ + 1 + 3 * (k + 1)` to level `ℓ`, and its error bound (via
-  `Cslib.Crypto.RLWE.CKKS.dropLevelsErr`).
+* `Cslib.Crypto.RLWE.CKKS.dropLevelsErr`, `Cslib.Crypto.RLWE.CKKS.ckksRelu`,
+  `Cslib.Crypto.RLWE.CKKS.ckksReluErr`: multi-level drop error bound, homomorphic ReLU from level
+  `ℓ + 1 + 3 * (k + 1)` to level `ℓ`, and its tracked error bound.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.CKKS.abs_signIter_sub_sign_le`: two-phase convergence of `signIter` to the
-  sign under a gap `δ ≤ |x|`.
+* `Cslib.Crypto.RLWE.CKKS.chebSum_signStepCoeffs`,
+  `Cslib.Crypto.RLWE.CKKS.chebSum_compStepCoeffs`: exact Chebyshev evaluations of `cubicSignStep`
+  and `(1 + cubicSignStep) / 2`.
 * `Cslib.Crypto.RLWE.CKKS.abs_reluApprox_sub_max_le`: uniform ReLU bound on `[-1, 1]`.
 * `Cslib.Crypto.RLWE.CKKS.ckksIterSign_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksCompare_phase_and_error_le`,
@@ -96,174 +94,42 @@ public section
 
 namespace Cslib.Crypto.RLWE.CKKS
 
-open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev
+open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib Cslib.ForMathlib.Polynomial.Chebyshev
 open Polynomial Polynomial.Chebyshev
 
-/-! ### The cubic sign iteration -/
+/-! ### Chebyshev encodings and ReLU approximation -/
 
-/-- One step `f(x) = (3 / 2) x - (1 / 2) x ^ 3` of the cubic sign iteration. -/
-@[expose] noncomputable def signStep (x : ℝ) : ℝ := (3 / 2 : ℝ) * x - (1 / 2 : ℝ) * x ^ 3
+/-- ReLU approximation `x * (1 + cubicSignStep^[k] x) / 2`. -/
+@[expose] noncomputable def reluApprox (k : ℕ) (x : ℝ) : ℝ := x * ((1 + cubicSignStep^[k] x) / 2)
 
-/-- `k` steps of the cubic sign iteration. -/
-@[expose] noncomputable def signIter (k : ℕ) (x : ℝ) : ℝ := signStep^[k] x
-
-/-- ReLU approximation `x * (1 + signIter k x) / 2`. -/
-@[expose] noncomputable def reluApprox (k : ℕ) (x : ℝ) : ℝ := x * ((1 + signIter k x) / 2)
-
-/-- Chebyshev coefficients of `signStep`: `(9 / 8) T_1 - (1 / 8) T_3`. -/
+/-- Chebyshev coefficients of `cubicSignStep`: `(9 / 8) T_1 - (1 / 8) T_3`. -/
 @[expose] noncomputable def signStepCoeffs : Fin (2 ^ (1 + 1)) → ℝ := ![0, 9 / 8, 0, -(1 / 8)]
 
-/-- Chebyshev coefficients of `(1 + signStep x) / 2`: `1 / 2 + (9 / 16) T_1 - (1 / 16) T_3`. -/
+/-- Chebyshev coefficients of `(1 + cubicSignStep x) / 2`:
+`1 / 2 + (9 / 16) T_1 - (1 / 16) T_3`. -/
 @[expose] noncomputable def compStepCoeffs : Fin (2 ^ (1 + 1)) → ℝ :=
   ![1 / 2, 9 / 16, 0, -(1 / 16)]
 
-private theorem eval_T_three (x : ℝ) : (T ℝ 3).eval x = 4 * x ^ 3 - 3 * x := by
-  rw [show (3 : ℤ) = 1 + 2 by norm_num, T_add_two, show (1 + 1 : ℤ) = 2 by norm_num, T_two]
-  simp only [T_one, eval_sub, eval_mul, eval_X, eval_pow, eval_ofNat, eval_one]
-  ring
-
-/-- The Chebyshev expansion `signStepCoeffs` evaluates to `signStep`. -/
-theorem chebSum_signStepCoeffs (x : ℝ) : chebSum signStepCoeffs x = signStep x := by
-  simp only [chebSum, signStepCoeffs, signStep, Nat.reduceAdd, Nat.reducePow, Fin.sum_univ_four]
+/-- The Chebyshev expansion `signStepCoeffs` evaluates to `cubicSignStep`. -/
+theorem chebSum_signStepCoeffs (x : ℝ) : chebSum signStepCoeffs x = cubicSignStep x := by
+  simp only [chebSum, signStepCoeffs, cubicSignStep, Nat.reduceAdd, Nat.reducePow,
+    Fin.sum_univ_four]
   norm_num [eval_T_three, T_two]
   ring
 
-/-- The Chebyshev expansion `compStepCoeffs` evaluates to `(1 + signStep x) / 2`. -/
+/-- The Chebyshev expansion `compStepCoeffs` evaluates to `(1 + cubicSignStep x) / 2`. -/
 theorem chebSum_compStepCoeffs (x : ℝ) :
-    chebSum compStepCoeffs x = (1 + signStep x) / 2 := by
-  simp only [chebSum, compStepCoeffs, signStep, Nat.reduceAdd, Nat.reducePow, Fin.sum_univ_four]
+    chebSum compStepCoeffs x = (1 + cubicSignStep x) / 2 := by
+  simp only [chebSum, compStepCoeffs, cubicSignStep, Nat.reduceAdd, Nat.reducePow,
+    Fin.sum_univ_four]
   norm_num [eval_T_three, T_two]
   ring
 
-/-- `signIter k` is odd. -/
-theorem signIter_neg (k : ℕ) (x : ℝ) : signIter k (-x) = -signIter k x := by
-  induction k generalizing x with
-  | zero => rfl
-  | succ k ih =>
-    simp only [signIter, Function.iterate_succ_apply] at ih ⊢
-    have h : signStep (-x) = -signStep x := by
-      simp only [signStep]
-      ring
-    rw [h, ih]
-
-private theorem abs_signStep_le_one {y : ℝ} (hy : |y| ≤ 1) : |signStep y| ≤ 1 := by
-  rw [abs_le] at hy ⊢
-  simp only [signStep]
-  constructor <;> nlinarith [sq_nonneg (y - 1), sq_nonneg (y + 1)]
-
-/-- `signIter k` maps `[-1, 1]` into itself. -/
-theorem abs_signIter_le_one (k : ℕ) {x : ℝ} (hx : |x| ≤ 1) : |signIter k x| ≤ 1 := by
-  induction k generalizing x with
-  | zero => exact hx
-  | succ k ih =>
-    simp only [signIter, Function.iterate_succ_apply] at ih ⊢
-    exact ih (abs_signStep_le_one hx)
-
-private theorem abs_one_add_signIter_div_two_le (k : ℕ) {x : ℝ} (hx : |x| ≤ 1) :
-    |(1 + signIter k x) / 2| ≤ 1 := by
-  have h := abs_le.mp (abs_signIter_le_one k hx)
+private theorem abs_one_add_cubicSignStep_iter_div_two_le (k : ℕ) {x : ℝ} (hx : |x| ≤ 1) :
+    |(1 + cubicSignStep^[k] x) / 2| ≤ 1 := by
+  have h := abs_le.mp (abs_cubicSignStep_iter_le_one k hx)
   rw [abs_le]
   constructor <;> linarith
-
-private theorem signIter_mem_unit (k : ℕ) {x : ℝ} (h0 : 0 ≤ x) (h1 : x ≤ 1) :
-    0 ≤ signIter k x ∧ signIter k x ≤ 1 := by
-  induction k generalizing x with
-  | zero => exact ⟨h0, h1⟩
-  | succ k ih =>
-    simp only [signIter, Function.iterate_succ_apply] at ih ⊢
-    have hx3 : x ^ 3 ≤ x := by
-      nlinarith [mul_nonneg (mul_nonneg h0 h0) (sub_nonneg.2 h1), mul_nonneg h0 (sub_nonneg.2 h1)]
-    refine ih ?_ ?_ <;> simp only [signStep] <;> nlinarith [sq_nonneg (x - 1)]
-
-/-- Growth phase: on `[0, 1]`, `signIter k x` is at least `min (1 / 2) ((11 / 8) ^ k * x)`. -/
-theorem signIter_ge_min_half (k : ℕ) {x : ℝ} (h0 : 0 ≤ x) (h1 : x ≤ 1) :
-    min (1 / 2) ((11 / 8 : ℝ) ^ k * x) ≤ signIter k x := by
-  induction k with
-  | zero => simp [signIter]
-  | succ k ih =>
-    obtain ⟨hy0, hy1⟩ := signIter_mem_unit k h0 h1
-    rw [signIter, Function.iterate_succ_apply', ← signIter]
-    set y := signIter k x
-    have hy3 : y ^ 3 ≤ y := by
-      nlinarith [mul_nonneg (mul_nonneg hy0 hy0) (sub_nonneg.2 hy1),
-        mul_nonneg hy0 (sub_nonneg.2 hy1)]
-    by_cases hy : 1 / 2 ≤ y
-    · have h : (1 / 2 : ℝ) ≤ signStep y := by
-        simp only [signStep]
-        nlinarith
-      exact (min_le_left _ _).trans h
-    · have hk : (11 / 8 : ℝ) ^ k * x ≤ y := by
-        rcases min_le_iff.mp ih with h | h
-        · linarith
-        · exact h
-      refine (min_le_right _ _).trans ?_
-      have hy2 : y ^ 2 ≤ 1 / 4 := by nlinarith
-      have hstep : (11 / 8 : ℝ) * y ≤ signStep y := by
-        simp only [signStep]
-        nlinarith [mul_nonneg hy0 (sub_nonneg.2 hy2)]
-      rw [pow_succ]
-      nlinarith
-
-/-- Quadratic convergence phase: on `[0, 1]`,
-`1 - signIter k x ≤ (2 / 3) * ((3 / 2) * (1 - x)) ^ (2 ^ k)`. -/
-theorem one_sub_signIter_le (k : ℕ) {x : ℝ} (h0 : 0 ≤ x) (h1 : x ≤ 1) :
-    1 - signIter k x ≤ (2 / 3) * ((3 / 2) * (1 - x)) ^ (2 ^ k) := by
-  induction k with
-  | zero =>
-    simp [signIter]
-    linarith
-  | succ k ih =>
-    obtain ⟨hy0, hy1⟩ := signIter_mem_unit k h0 h1
-    rw [signIter, Function.iterate_succ_apply', ← signIter]
-    set y := signIter k x
-    have hstep : 1 - signStep y ≤ (3 / 2) * (1 - y) ^ 2 := by
-      simp only [signStep]
-      nlinarith [sq_nonneg (1 - y)]
-    have hu : (3 / 2) * (1 - y) ≤ ((3 / 2) * (1 - x)) ^ (2 ^ k) := by linarith
-    have hsq := pow_le_pow_left₀ (by linarith) hu 2
-    rw [← pow_mul, ← pow_succ] at hsq
-    nlinarith
-
-private theorem signIter_add (k₁ k₂ : ℕ) (x : ℝ) :
-    signIter (k₁ + k₂) x = signIter k₂ (signIter k₁ x) := by
-  simp only [signIter]
-  rw [add_comm, Function.iterate_add_apply]
-
-private theorem pos_of_half_le_pow_mul {k₁ : ℕ} {δ : ℝ} (hk₁ : 1 / 2 ≤ (11 / 8 : ℝ) ^ k₁ * δ) :
-    0 < δ :=
-  pos_of_mul_pos_right (a := (11 / 8 : ℝ) ^ k₁) (by linarith) (by positivity)
-
-private theorem one_sub_signIter_add_le {k₁ k₂ : ℕ} {δ x : ℝ}
-    (hk₁ : 1 / 2 ≤ (11 / 8 : ℝ) ^ k₁ * δ) (hδx : δ ≤ x) (hx1 : x ≤ 1) :
-    0 ≤ 1 - signIter (k₁ + k₂) x ∧
-      1 - signIter (k₁ + k₂) x ≤ (2 / 3) * (3 / 4) ^ (2 ^ k₂) := by
-  have hx0 : 0 ≤ x := (pos_of_half_le_pow_mul hk₁).le.trans hδx
-  obtain ⟨hy0, hy1⟩ := signIter_mem_unit k₁ hx0 hx1
-  have hyh : 1 / 2 ≤ signIter k₁ x := (le_min le_rfl (hk₁.trans
-    (mul_le_mul_of_nonneg_left hδx (by positivity)))).trans (signIter_ge_min_half k₁ hx0 hx1)
-  rw [signIter_add]
-  refine ⟨by linarith [(signIter_mem_unit k₂ hy0 hy1).2],
-    (one_sub_signIter_le k₂ hy0 hy1).trans (mul_le_mul_of_nonneg_left ?_ (by norm_num))⟩
-  exact pow_le_pow_left₀ (by linarith) (by linarith) _
-
-/-- Two-phase sign bound: for `δ ≤ |x| ≤ 1` and `1 / 2 ≤ (11 / 8) ^ k₁ * δ` (so `0 < δ`), after
-`k₁ + k₂` steps `signIter` is within `(2 / 3) * (3 / 4) ^ (2 ^ k₂)` of the sign of `x`. -/
-theorem abs_signIter_sub_sign_le {k₁ k₂ : ℕ} {δ x : ℝ}
-    (hk₁ : 1 / 2 ≤ (11 / 8 : ℝ) ^ k₁ * δ) (hδx : δ ≤ |x|) (hx : |x| ≤ 1) :
-    |signIter (k₁ + k₂) x - (if 0 < x then 1 else -1)| ≤ (2 / 3) * (3 / 4) ^ (2 ^ k₂) := by
-  obtain ⟨h0, h1⟩ := one_sub_signIter_add_le (k₂ := k₂) hk₁ hδx hx
-  have hδ := pos_of_half_le_pow_mul hk₁
-  have hx0 : x ≠ 0 := by
-    rintro rfl
-    rw [abs_zero] at hδx
-    linarith
-  rcases lt_or_gt_of_ne hx0 with hneg | hpos
-  · rw [abs_of_neg hneg, signIter_neg] at h0 h1
-    rw [ite_eq_right (not_lt.mpr hneg.le), abs_le]
-    constructor <;> linarith
-  · rw [abs_of_pos hpos] at h0 h1
-    rw [ite_eq_left hpos, abs_le]
-    constructor <;> linarith
 
 /-- Uniform ReLU bound on all of `[-1, 1]` (including `x = 0`): for `1 / 2 ≤ (11 / 8) ^ k₁ * δ`
 (so `0 < δ`), `reluApprox (k₁ + k₂) x` is within
@@ -274,24 +140,25 @@ theorem abs_reluApprox_sub_max_le {k₁ k₂ : ℕ} {δ x : ℝ}
   have hmax := le_max_left δ ((2 / 3) * (3 / 4) ^ (2 ^ k₂))
   have hmax' := le_max_right δ ((2 / 3) * (3 / 4) ^ (2 ^ k₂))
   rcases le_or_gt δ |x| with hbig | hsmall
-  · have h := abs_signIter_sub_sign_le (k₂ := k₂) hk₁ hbig hx
+  · have h := abs_cubicSignStep_iter_sub_sign_le (k₂ := k₂) hk₁ hbig hx
     have heq : reluApprox (k₁ + k₂) x - max x 0 =
-        x * (signIter (k₁ + k₂) x - (if 0 < x then 1 else -1)) / 2 := by
+        x * (cubicSignStep^[k₁ + k₂] x - (if 0 < x then 1 else -1)) / 2 := by
       rcases lt_or_ge 0 x with hp | hn
       · rw [ite_eq_left hp, max_eq_left hp.le, reluApprox]
         ring
       · rw [ite_eq_right (not_lt.mpr hn), max_eq_right hn, reluApprox]
         ring
     rw [heq, abs_div, abs_mul, abs_two]
-    nlinarith [abs_nonneg x, abs_nonneg (signIter (k₁ + k₂) x - (if 0 < x then 1 else -1))]
+    nlinarith [abs_nonneg x,
+      abs_nonneg (cubicSignStep^[k₁ + k₂] x - (if 0 < x then 1 else -1))]
   · rcases le_total 0 x with hp | hn
-    · obtain ⟨hs0, hs1⟩ := signIter_mem_unit (k₁ + k₂) hp (le_of_abs_le hx)
+    · obtain ⟨hs0, hs1⟩ := cubicSignStep_iter_mem_Icc (k₁ + k₂) hp (le_of_abs_le hx)
       rw [max_eq_left hp, reluApprox, abs_le]
       rw [abs_of_nonneg hp] at hsmall
       constructor <;> nlinarith
-    · obtain ⟨hs0, hs1⟩ := signIter_mem_unit (k₁ + k₂) (neg_nonneg.2 hn)
+    · obtain ⟨hs0, hs1⟩ := cubicSignStep_iter_mem_Icc (k₁ + k₂) (neg_nonneg.2 hn)
         (by linarith [neg_abs_le x])
-      rw [signIter_neg] at hs0 hs1
+      rw [cubicSignStep_iter_neg] at hs0 hs1
       rw [max_eq_right hn, reluApprox, abs_le]
       rw [abs_of_nonpos hn] at hsmall
       constructor <;> nlinarith
@@ -317,12 +184,7 @@ private theorem norm_decrypt_sub_le {m ℓ : ℕ} (P : LeveledParams m)
     (hnowrap : P.Δ ℓ + E < (P.q ℓ : ℝ) / 2) (j : Fin (2 ^ m / 2)) :
     ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key) ct j - (t j : ℂ)‖ ≤
       E / P.Δ ℓ := by
-  have hm : 1 ≤ m := by
-    by_contra h
-    have hm0 : m = 0 := by omega
-    have hj := j.isLt
-    subst hm0
-    norm_num at hj
+  have hm : 1 ≤ m := Nat.pos_of_ne_zero (n := m) fun hm0 => (hm0 ▸ j : Fin (2 ^ 0 / 2)).elim0
   refine decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (P.Δ_pos ℓ) (castPoly s_key) ct v
     (fun j' => (t j' : ℂ)) hph (fun i => ?_) hE j
   have h := abs_coeffs_int_le_of_approx hm (P.Δ_pos ℓ).le v (fun j' => (t j' : ℂ)) (M := 1)
@@ -344,7 +206,7 @@ noncomputable def ckksIterSign {m : ℕ} (P : LeveledParams m)
   | k + 1, ℓ, E => ckksIterSignErr P k ℓ (ckksChebBSGSErr P 1 1 (ℓ + 3 * k) E signStepCoeffs)
 
 /-- Phase and error bound for `ckksIterSign`: for slot inputs `x` in `[-1, 1]` with input error at
-most `E_in`, the output phase approximates `P.Δ ℓ * signIter k x` within
+most `E_in`, the output phase approximates `P.Δ ℓ * cubicSignStep^[k] x` within
 `ckksIterSignErr P k ℓ E_in`. The relinearization keys are only used when `k ≠ 0`. -/
 theorem ckksIterSign_phase_and_error_le {m : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
@@ -360,17 +222,17 @@ theorem ckksIterSign_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       (ckksIterSign P rlk k ℓ ct).phase (castPoly (q := P.q ℓ) s_key) =
         castPoly (q := P.q ℓ) v_out ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_out j -
-        (P.Δ ℓ : ℂ) * (signIter k (x j) : ℂ)‖ ≤ ckksIterSignErr P k ℓ E_in := by
+        (P.Δ ℓ : ℂ) * (cubicSignStep^[k] (x j) : ℂ)‖ ≤ ckksIterSignErr P k ℓ E_in := by
   induction k generalizing x E_in v_in with
   | zero => exact ⟨v_in, hph, hE⟩
   | succ k ih =>
     obtain ⟨v₁, hp₁, he₁⟩ := ckksChebBSGS_phase_and_error_le (ℓ := ℓ + 3 * k) (b := 1) (s := 1)
       P s_key rlk (hrlk k.succ_ne_zero) signStepCoeffs ct v_in x hph hx hE
-    obtain ⟨v₂, hp₂, he₂⟩ := ih (fun _ => hrlk k.succ_ne_zero) _ v₁ (fun j => signStep (x j)) hp₁
-      (fun j => abs_signStep_le_one (hx j))
+    obtain ⟨v₂, hp₂, he₂⟩ := ih (fun _ => hrlk k.succ_ne_zero) _ v₁ (fun j => cubicSignStep (x j))
+      hp₁ (fun j => abs_cubicSignStep_le_one (hx j))
       (fun j => by simpa only [chebSum_signStepCoeffs] using he₁ j)
     refine ⟨v₂, by simpa only [ckksIterSign] using hp₂, fun j => ?_⟩
-    simpa only [ckksIterSignErr, signIter, Function.iterate_succ_apply] using he₂ j
+    simpa only [ckksIterSignErr, Function.iterate_succ_apply] using he₂ j
 
 private theorem norm_ofReal_sub_le_of_abs {a b ε : ℝ} (h : |a - b| ≤ ε) :
     ‖(a : ℂ) - (b : ℂ)‖ ≤ ε := by
@@ -397,9 +259,10 @@ theorem decrypt_ckksIterSign_error_le {m : ℕ} (P : LeveledParams m)
       ckksIterSignErr P (k₁ + k₂) ℓ E_in / P.Δ ℓ + (2 / 3) * (3 / 4) ^ (2 ^ k₂) := by
   obtain ⟨v_out, hp, he⟩ :=
     ckksIterSign_phase_and_error_le P s_key rlk (k₁ + k₂) ℓ hrlk ct v_in x hph hx hE
-  have h₁ := norm_decrypt_sub_le P s_key _ v_out (fun j => signIter (k₁ + k₂) (x j)) hp
-    (fun j => abs_signIter_le_one _ (hx j)) he hnowrap j
-  have h₂ := norm_ofReal_sub_le_of_abs (abs_signIter_sub_sign_le (k₂ := k₂) hk₁ hxj (hx j))
+  have h₁ := norm_decrypt_sub_le P s_key _ v_out (fun j => cubicSignStep^[k₁ + k₂] (x j)) hp
+    (fun j => abs_cubicSignStep_iter_le_one _ (hx j)) he hnowrap j
+  have h₂ :=
+    norm_ofReal_sub_le_of_abs (abs_cubicSignStep_iter_sub_sign_le (k₂ := k₂) hk₁ hxj (hx j))
   exact (norm_sub_le_norm_sub_add_norm_sub _ _ _).trans (add_le_add h₁ h₂)
 
 /-- Homomorphic comparison: `k` steps of `signStepCoeffs` followed by one step of
@@ -416,7 +279,7 @@ noncomputable def ckksCompare {m : ℕ} (P : LeveledParams m)
 
 /-- Phase and error bound for `ckksCompare`: for slot inputs `a, b` with `|a j - b j| ≤ 1` and input
 errors at most `E_a, E_b`, the output phase approximates
-`P.Δ ℓ * (1 + signIter (k + 1) (a - b)) / 2` within `ckksCompareErr P k ℓ (E_a + E_b)`. -/
+`P.Δ ℓ * (1 + cubicSignStep^[k + 1] (a - b)) / 2` within `ckksCompareErr P k ℓ (E_a + E_b)`. -/
 theorem ckksCompare_phase_and_error_le {m : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (k ℓ : ℕ) (hrlk : P.ValidRelinKeys s_key rlk)
@@ -435,7 +298,7 @@ theorem ckksCompare_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       (ckksCompare P rlk k ℓ ct_a ct_b).phase (castPoly (q := P.q ℓ) s_key) =
         castPoly (q := P.q ℓ) v_out ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_out j -
-        (P.Δ ℓ : ℂ) * (((1 + signIter (k + 1) (a j - b j)) / 2 : ℝ) : ℂ)‖ ≤
+        (P.Δ ℓ : ℂ) * (((1 + cubicSignStep^[k + 1] (a j - b j)) / 2 : ℝ) : ℂ)‖ ≤
           ckksCompareErr P k ℓ (E_a + E_b) := by
   have hsub : (ct_a - ct_b).phase (castPoly (q := P.q (ℓ + 3 * (k + 1))) s_key) =
       castPoly (q := P.q (ℓ + 3 * (k + 1))) (v_a - v_b) := by
@@ -449,16 +312,15 @@ theorem ckksCompare_phase_and_error_le {m : ℕ} (P : LeveledParams m)
   obtain ⟨v₂, hp₂, he₂⟩ := ckksIterSign_phase_and_error_le P s_key rlk k (ℓ + 3) (fun _ => hrlk)
     _ _ (fun j => a j - b j) hp₁ hab he₁
   obtain ⟨v₃, hp₃, he₃⟩ := ckksChebBSGS_phase_and_error_le (ℓ := ℓ) (b := 1) (s := 1) P s_key rlk
-    hrlk compStepCoeffs _ v₂ _ hp₂ (fun j => abs_signIter_le_one k (hab j)) he₂
+    hrlk compStepCoeffs _ v₂ _ hp₂ (fun j => abs_cubicSignStep_iter_le_one k (hab j)) he₂
   refine ⟨v₃, hp₃, fun j => ?_⟩
   have h := he₃ j
-  rwa [chebSum_compStepCoeffs, show signStep (signIter k (a j - b j)) =
-    signIter (k + 1) (a j - b j) from (Function.iterate_succ_apply' signStep k _).symm] at h
+  rwa [chebSum_compStepCoeffs, ← Function.iterate_succ_apply' cubicSignStep k] at h
 
 /-- Decrypted homomorphic comparison: under the no-wrap budget `P.Δ ℓ + ckksCompareErr < q_ℓ / 2`,
 for a slot with `δ ≤ |a j - b j|` and `1 / 2 ≤ (11 / 8) ^ k₁ * δ` (so `0 < δ`), the decrypted
-output of
-`ckksCompare` with `k₁ + k₂` sign steps is within
+output of `ckksCompare` (`k₁ + k₂` sign steps followed by one `compStepCoeffs` step, for
+`k₁ + k₂ + 1` cubic steps total) is within
 `ckksCompareErr / P.Δ ℓ + (1 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1))` of `1` if `b j < a j` and of `0`
 otherwise. -/
 theorem decrypt_ckksCompare_error_le {m : ℕ} (P : LeveledParams m)
@@ -483,10 +345,10 @@ theorem decrypt_ckksCompare_error_le {m : ℕ} (P : LeveledParams m)
   obtain ⟨v_out, hp, he⟩ := ckksCompare_phase_and_error_le P s_key rlk (k₁ + k₂) ℓ hrlk ct_a ct_b
     v_a v_b a b hph_a hph_b hab hE_a hE_b
   have h₁ := norm_decrypt_sub_le P s_key _ v_out _ hp
-    (fun j' => abs_one_add_signIter_div_two_le _ (hab j')) he hnowrap j
-  have hs := abs_signIter_sub_sign_le (k₂ := k₂ + 1) hk₁ hj (hab j)
+    (fun j' => abs_one_add_cubicSignStep_iter_div_two_le _ (hab j')) he hnowrap j
+  have hs := abs_cubicSignStep_iter_sub_sign_le (k₂ := k₂ + 1) hk₁ hj (hab j)
   rw [← add_assoc] at hs
-  have h₂ : |(1 + signIter (k₁ + k₂ + 1) (a j - b j)) / 2 - (if b j < a j then 1 else 0)| ≤
+  have h₂ : |(1 + cubicSignStep^[k₁ + k₂ + 1] (a j - b j)) / 2 - (if b j < a j then 1 else 0)| ≤
       (1 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1)) := by
     by_cases hlt : b j < a j
     · rw [ite_eq_left (sub_pos.2 hlt)] at hs
@@ -531,7 +393,7 @@ private theorem ckksDropLevels_phase_and_error_le {m : ℕ} (P : LeveledParams m
     · change _ ≤ dropLevelsErr P r ℓ (dropErr P (ℓ + r) 1 E)
       exact he₂ j
 
-/-- Homomorphic ReLU on `[-1, 1]`: the indicator `(1 + signIter (k + 1) x) / 2` computed by
+/-- Homomorphic ReLU on `[-1, 1]`: the indicator `(1 + cubicSignStep^[k + 1] x) / 2` computed by
 `ckksCompare` against the zero ciphertext, multiplied (with relinearization and rescaling) by the
 input dropped to the same level; from level `ℓ + 1 + 3 * (k + 1)` to level `ℓ`. -/
 noncomputable def ckksRelu {m : ℕ} (P : LeveledParams m)
@@ -563,20 +425,21 @@ theorem ckksRelu_phase_and_error_le {m : ℕ} (P : LeveledParams m)
   obtain ⟨v₁, hp₁, he₁⟩ := ckksDropLevels_phase_and_error_le P hrlk.secret_le (3 * (k + 1))
     (ℓ + 1) ct v_in x hx hph hE
   obtain ⟨v₂, hp₂, he₂⟩ := ckksCompare_phase_and_error_le (E_b := 0) P s_key rlk k (ℓ + 1) hrlk
-    ct 0 v_in 0 x (fun _ => 0) hph (by simp [Ciphertext.phase]) (fun j => by simpa using hx j) hE
-    (fun j => by simp)
-  obtain ⟨v', hp', he'⟩ := mulRescale_phase_and_error_le_of_validRelinKeys P hrlk _ _ v₁ v₂ x
-    (fun j => (1 + signIter (k + 1) (x j - 0)) / 2) hx
-    (fun j => abs_one_add_signIter_div_two_le _ (by simpa using hx j)) hp₁ hp₂ he₁
-    (fun j => by simpa only [add_zero] using he₂ j)
+    ct 0 v_in 0 x (fun _ => 0) hph (by simp) (fun j => by simpa using hx j) hE (fun j => by simp)
+  obtain ⟨v', hp', he'⟩ := mulRescale_phase_and_error_le_of_validRelinKeys P hrlk _ _ v₁ v₂
+    (fun j => (x j : ℂ)) (fun j => (((1 + cubicSignStep^[k + 1] (x j - 0)) / 2 : ℝ) : ℂ))
+    (fun j => by simpa only [Complex.norm_real, Real.norm_eq_abs] using hx j)
+    (fun j => by
+      simpa only [Complex.norm_real, Real.norm_eq_abs] using
+        abs_one_add_cubicSignStep_iter_div_two_le (k + 1) (by simpa using hx j))
+    hp₁ hp₂ he₁ (fun j => by simpa only [add_zero] using he₂ j)
   refine ⟨v', hp', fun j => ?_⟩
-  have h := he' j
-  rw [sub_zero] at h
-  exact h
+  simpa only [ckksReluErr, reluApprox, Complex.ofReal_mul, sub_zero] using he' j
 
 /-- Decrypted homomorphic ReLU on all of `[-1, 1]`: under the no-wrap budget
 `P.Δ ℓ + ckksReluErr < q_ℓ / 2`, for `1 / 2 ≤ (11 / 8) ^ k₁ * δ` (so `0 < δ`), the decrypted
-output of `ckksRelu` with `k₁ + k₂` sign steps is within
+output of `ckksRelu` (`k₁ + k₂` sign steps followed by one `compStepCoeffs` step, for
+`k₁ + k₂ + 1` cubic steps total) is within
 `ckksReluErr / P.Δ ℓ + (1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1)))` of `max (x j) 0` in
 every slot, including `x j = 0`. -/
 theorem decrypt_ckksRelu_error_le {m : ℕ} (P : LeveledParams m)
@@ -598,9 +461,9 @@ theorem decrypt_ckksRelu_error_le {m : ℕ} (P : LeveledParams m)
   obtain ⟨v_out, hp, he⟩ :=
     ckksRelu_phase_and_error_le P s_key rlk (k₁ + k₂) ℓ hrlk ct v_in x hph hx hE
   have hu (j' : Fin (2 ^ m / 2)) : |reluApprox (k₁ + k₂ + 1) (x j')| ≤ 1 := by
-    have hy := abs_one_add_signIter_div_two_le (k₁ + k₂ + 1) (hx j')
+    have hy := abs_one_add_cubicSignStep_iter_div_two_le (k₁ + k₂ + 1) (hx j')
     rw [reluApprox, abs_mul]
-    nlinarith [abs_nonneg (x j'), abs_nonneg ((1 + signIter (k₁ + k₂ + 1) (x j')) / 2), hx j']
+    nlinarith [abs_nonneg (x j'), abs_nonneg ((1 + cubicSignStep^[k₁ + k₂ + 1] (x j')) / 2), hx j']
   have h₁ := norm_decrypt_sub_le P s_key _ v_out _ hp hu he hnowrap j
   have h₂ := abs_reluApprox_sub_max_le (k₂ := k₂ + 1) hk₁ (hx j)
   rw [← add_assoc] at h₂
@@ -799,11 +662,13 @@ private example :
     linarith
 
 -- Real-iteration gap-necessity witness (not a decryption counterexample): at `x = 0` every iterate
--- vanishes, so `signIter` stays at distance `1` from both signs and the gap hypothesis `δ ≤ |x|` of
--- `abs_signIter_sub_sign_le` cannot be dropped, while `reluApprox k 0 = max 0 0` holds exactly.
+-- vanishes, so `cubicSignStep^[k] 0` stays at distance `1` from both signs and the gap hypothesis
+-- `δ ≤ |x|` of `abs_cubicSignStep_iter_sub_sign_le` cannot be dropped, while
+-- `reluApprox k 0 = max 0 0` holds exactly.
 private example (k : ℕ) :
-    |signIter k 0 - 1| = 1 ∧ |signIter k 0 - (-1)| = 1 ∧ reluApprox k 0 = max 0 0 := by
-  have h0 : signIter k 0 = 0 := Function.iterate_fixed (by norm_num [signStep]) k
+    |cubicSignStep^[k] 0 - 1| = 1 ∧ |cubicSignStep^[k] 0 - (-1)| = 1 ∧
+      reluApprox k 0 = max 0 0 := by
+  have h0 : cubicSignStep^[k] 0 = 0 := Function.iterate_fixed (by norm_num [cubicSignStep]) k
   refine ⟨?_, ?_, by simp only [reluApprox, zero_mul, max_self]⟩ <;> rw [h0] <;> norm_num
 
 end Cslib.Crypto.RLWE.CKKS
