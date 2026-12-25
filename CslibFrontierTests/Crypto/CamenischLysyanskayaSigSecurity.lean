@@ -159,6 +159,93 @@ example :
 -- Malformed signature frame is rejected.
 example : clVerifyWord biDecodablePrimePairing pk23 (encNat 4) [] = false := by decide
 
+-- Non-canonical message rejection in `clSignWord`: trailing-zero `[true, false]` (aliasing
+-- `ofBits [true, false] = 1 = ofBits (encNat 1)`), `[false]`, and out-of-range `encNat 8` all
+-- return `pure []` rather than emitting a signature that silently verifies on `encNat 1`.
+example (n : ℕ) (sk : WordSecretKey biDecodablePrimePairing.toPairingGroupFamily)
+    (hsk : sk.groupParameters = d7) :
+    clSignWord biDecodablePrimePairing.toPairingGroupFamily n sk [true, false] = pure [] ∧
+      clSignWord biDecodablePrimePairing.toPairingGroupFamily n sk [false] = pure [] ∧
+      clSignWord biDecodablePrimePairing.toPairingGroupFamily n sk (encNat 8) = pure [] ∧
+      ∀ sig ∈ (ProbComp.eval
+        (clSignWord biDecodablePrimePairing.toPairingGroupFamily n sk [true, false])).support,
+        clVerifyWord biDecodablePrimePairing pk23 (encNat 1) sig = false := by
+  have h1 : isValidMsg biDecodablePrimePairing.G₀ sk.groupParameters [true, false] = false := by
+    rw [hsk]; decide
+  have h2 : isValidMsg biDecodablePrimePairing.G₀ sk.groupParameters [false] = false := by
+    rw [hsk]; decide
+  have h3 : isValidMsg biDecodablePrimePairing.G₀ sk.groupParameters (encNat 8) = false := by
+    rw [hsk]; decide
+  have hs1 := clSignWord_eq_pure_nil_of_invalid
+    biDecodablePrimePairing.toPairingGroupFamily n sk [true, false] h1
+  refine ⟨hs1,
+    clSignWord_eq_pure_nil_of_invalid _ n sk [false] h2,
+    clSignWord_eq_pure_nil_of_invalid _ n sk (encNat 8) h3, fun sig hsig => ?_⟩
+  rw [hs1, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hsig
+  subst hsig
+  decide
+
+-- Malformed and non-canonical signature rejection in `clRerandWord`: empty `[]`, trailing-garbage
+-- `sig23_4_5 ++ [true]` (which `clSigDecoder.decode` strips to a valid triple), and non-canonical
+-- `G₀` component `(8 : ℕ).bits` (which `smul` mod 7 would reduce into `G₀`) all return `pure []`
+-- and cannot be laundered into a verifying signature.
+example (n : ℕ) :
+    let trailingGarbage := sig23_4_5 ++ [true]
+    let unreducedG0 := encWordSig ⟨(8 : ℕ).bits,
+      biDecodablePrimePairing.G₀.encode d7 (3 : ZMod 7),
+      biDecodablePrimePairing.G₀.encode d7 (2 : ZMod 7)⟩
+    clRerandWord biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 [] = pure [] ∧
+      clRerandWord biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 trailingGarbage =
+        pure [] ∧
+      clRerandWord biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 unreducedG0 =
+        pure [] ∧
+      ∀ sig' ∈ (ProbComp.eval
+        (clRerandWord biDecodablePrimePairing.toDecodablePairingGroupFamily n d7
+          trailingGarbage)).support,
+        clVerifyWord biDecodablePrimePairing pk23 (encNat 4) sig' = false := by
+  have hd1 : decodeSig biDecodablePrimePairing.toDecodablePairingGroupFamily d7 [] = none := by
+    decide
+  have hd2 : decodeSig biDecodablePrimePairing.toDecodablePairingGroupFamily d7
+      (sig23_4_5 ++ [true]) = none := by decide
+  have hd3 : decodeSig biDecodablePrimePairing.toDecodablePairingGroupFamily d7
+      (encWordSig ⟨(8 : ℕ).bits,
+        biDecodablePrimePairing.G₀.encode d7 (3 : ZMod 7),
+        biDecodablePrimePairing.G₀.encode d7 (2 : ZMod 7)⟩) = none := by decide
+  have hr1 := clRerandWord_eq_pure_nil_of_invalid
+    biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 [] hd1
+  have hr2 := clRerandWord_eq_pure_nil_of_invalid
+    biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 (sig23_4_5 ++ [true]) hd2
+  have hr3 := clRerandWord_eq_pure_nil_of_invalid
+    biDecodablePrimePairing.toDecodablePairingGroupFamily n d7
+    (encWordSig ⟨(8 : ℕ).bits,
+      biDecodablePrimePairing.G₀.encode d7 (3 : ZMod 7),
+      biDecodablePrimePairing.G₀.encode d7 (2 : ZMod 7)⟩) hd3
+  dsimp only
+  refine ⟨hr1, hr2, hr3, fun sig' hsig' => ?_⟩
+  rw [hr2, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hsig'
+  subst hsig'
+  decide
+
+-- Zero-exponent exclusion in `clKeyGenWord`: neither `(0, 0)` nor `(x, 0)` nor `(0, y)` lies in
+-- the support of `clKeyGenWord` for any `BiDecodablePairingGroupFamily`.
+example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {kp : WordKeyPair P.toPairingGroupFamily}
+    (hkp : kp ∈ (ProbComp.eval (clKeyGenWord P.toPairingGroupFamily n d)).support) :
+    (kp.secretKey.expX : ZMod (P.G₀.order d)) ≠ 0 ∧
+      (kp.secretKey.expY : ZMod (P.G₀.order d)) ≠ 0 ∧
+      kp.publicKey.pubX ≠ P.G₁.encode d 0 ∧
+      kp.publicKey.pubY ≠ P.G₁.encode d 0 := by
+  have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+  simp only [clKeyGenWord, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hkp
+  rcases hkp with ⟨x, hx, y, hy, rfl⟩
+  have hxNz := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hx
+  have hyNz := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hy
+  dsimp only
+  refine ⟨hxNz, hyNz, ?_, ?_⟩ <;> rw [P.G₁.smul_encode]
+  · exact fun h => smul_ne_zero hxNz (P.G₁.generator_ne_zero d) (P.G₁.encode_injective d h)
+  · exact fun h => smul_ne_zero hyNz (P.G₁.generator_ne_zero d) (P.G₁.encode_injective d h)
+
 -- Exhaustive verification completeness (nonzero keys) and zero-key rejection over `ZMod 7`.
 example :
     ∀ x y m r : ZMod 7,
@@ -284,22 +371,22 @@ example (nKey nSign nRerand : ℕ) (d : Cofactor2OddPrime)
       (clSignWord cofactor2PairingFamily.toPairingGroupFamily nSign kp.secretKey
         (encNat m))).support)
     (hsig' : sig' ∈ (ProbComp.eval
-      (clRerandWord cofactor2PairingFamily.toPairingGroupFamily nRerand
+      (clRerandWord cofactor2PairingFamily.toDecodablePairingGroupFamily nRerand
         kp.publicKey.groupParameters sig)).support) :
     clVerifyWord cofactor2PairingFamily kp.publicKey (encNat m) sig = true ∧
       clVerifyWord cofactor2PairingFamily kp.publicKey (encNat m) sig' = true ∧
       CloseTo
-        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toPairingGroupFamily nRerand
+        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toDecodablePairingGroupFamily nRerand
           kp.publicKey.groupParameters sig))
-        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toPairingGroupFamily nRerand
+        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toDecodablePairingGroupFamily nRerand
           kp.publicKey.groupParameters sig'))
         (2 / 2 ^ nRerand : ℝ≥0) := by
   have hmsg : isValidMsg cofactor2PairingFamily.G₀ d (encNat m) = true := by
     simp [isValidMsg, hm]
   have h1 := clVerifyWord_clSignWord_of_clKeyGenWord cofactor2PairingFamily nKey nSign d hkp
     (encNat m) hmsg hsig
-  have h2 := clVerifyWord_clRerandWord cofactor2PairingFamily nRerand kp.publicKey (encNat m)
-    sig h1 hsig'
+  have h2 := (clVerifyWord_clRerandWord cofactor2PairingFamily nRerand kp.publicKey (encNat m)
+    sig hsig').trans h1
   exact ⟨h1, h2, closeTo_clRerandWord_unlinkable cofactor2PairingFamily nRerand kp.publicKey
     (encNat m) sig sig' h1 h2⟩
 
@@ -323,16 +410,16 @@ example (n : ℕ) (pk : WordPublicKey cofactor2PairingFamily.toPairingGroupFamil
     (h₁ : clVerifyWord cofactor2PairingFamily pk msg sig₁ = true)
     (h₂ : clVerifyWord cofactor2PairingFamily pk msg sig₂ = true)
     (hsig' : sig' ∈ (ProbComp.eval
-      (clRerandWord cofactor2PairingFamily.toPairingGroupFamily n
+      (clRerandWord cofactor2PairingFamily.toDecodablePairingGroupFamily n
         pk.groupParameters sig₁)).support) :
     clVerifyWord cofactor2PairingFamily pk msg sig' = true ∧
       CloseTo
-        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toPairingGroupFamily n
+        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toDecodablePairingGroupFamily n
           pk.groupParameters sig₁))
-        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toPairingGroupFamily n
+        (ProbComp.eval (clRerandWord cofactor2PairingFamily.toDecodablePairingGroupFamily n
           pk.groupParameters sig₂))
         (2 / 2 ^ n : ℝ≥0) :=
-  ⟨clVerifyWord_clRerandWord cofactor2PairingFamily n pk msg sig₁ h₁ hsig',
+  ⟨(clVerifyWord_clRerandWord cofactor2PairingFamily n pk msg sig₁ hsig').trans h₁,
     closeTo_clRerandWord_unlinkable cofactor2PairingFamily n pk msg sig₁ sig₂ h₁ h₂⟩
 
 /-! ### Nonvacuity of `LRSWHard` (constant setup and symmetric pairing) -/

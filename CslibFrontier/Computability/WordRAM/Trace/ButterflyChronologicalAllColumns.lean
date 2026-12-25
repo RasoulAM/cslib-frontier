@@ -137,6 +137,15 @@ theorem initial_mem (r k : ℕ) (input : Data s) (scratch : Data (6 + s)) :
   change (seed r k input).mem = input.mem
   rfl
 
+/-- The registers of the sweep depend only on the registers of its input. -/
+theorem initial_regs_congr (r k : ℕ) {input input' : Data s} (h : input.regs = input'.regs)
+    (scratch : Data (6 + s)) :
+    (initial r k input scratch).regs = (initial r k input' scratch).regs := by
+  obtain ⟨regs, mem⟩ := input
+  obtain ⟨regs', mem'⟩ := input'
+  cases h
+  rfl
+
 /-- Location of a live register in the saved copy of the column input. -/
 abbrev saved (i : Fin s) : Fin (4 + (6 + s) + (6 + s)) :=
   Fin.castAdd (6 + s) (Fin.natAdd 4 (Fin.natAdd 6 i))

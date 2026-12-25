@@ -5569,15 +5569,27 @@ register_result "nayak-wu-kth-smallest" where
   theorems := [
     Cslib.Quantum.one_sub_mul_kthSmallest_le,
     Cslib.Quantum.kthSmallest_lower_bound,
-    Cslib.Quantum.kthSmallest_involution_lower_bound,
-    Cslib.Quantum.kthSmallest_index_lower_bound
+    Cslib.Quantum.kthSmallest_involution_lower_bound
   ]
-  scope := "T-query value-query quantum algorithm over a finite index type and linearly ordered \
-    alphabet returning an element within rank distance < Δ of k (or any relaxed value) with \
-    failure probability at most ε <= 1/2, for 1 <= k <= n, 1 <= Δ, 4Δ <= n. Proves explicit \
-    constants 32T (576T at ε = 1/3), 16T (288T) for involutive-difference oracle steps, and \
-    the same bound on T + 1 for index-returning algorithms. Comparison-tree oracles are not \
-    formalized."
+  corollaries := [
+    Cslib.Quantum.kthSmallest_index_lower_bound,
+    Cslib.Quantum.kthSmallest_involution_index_lower_bound
+  ]
+  scope := "Value-returning T-query quantum algorithms over a finite index type and linearly \
+    ordered alphabet for 1 <= k <= n, 1 <= Δ, 4Δ <= n (Theorem 1.5 of arXiv:quant-ph/9804066v2 \
+    is value-returning). General-ε (2ε <= 1) value bounds use the relaxed predicate \
+    IsApproxKthSmallestRelaxed (one_sub_mul_kthSmallest_le over all inputs gives 32T; \
+    two-value and involutive-difference variants hold on a fixed two-value {a0, a1} promise, \
+    with 16T for involutive-difference steps). Bounded-error (ε = 1/3) value bounds use the \
+    strict predicate IsApproxKthSmallest (kthSmallest_lower_bound over all inputs gives 576T; \
+    kthSmallest_involution_lower_bound on a fixed {a0, a1} promise gives 288T). The two \
+    index-returning T + 1 endpoints in corollaries (kthSmallest_index_lower_bound at 576(T + 1) \
+    and kthSmallest_involution_index_lower_bound at 288(T + 1)) are derived corollaries at \
+    ε = 1/3 for strict IsApproxKthSmallest on a fixed {a0, a1} promise (with relaxed general-ε \
+    companions one_sub_mul_kthSmallest_index_le and \
+    one_sub_mul_kthSmallest_index_le_of_involution). Both the readout-free arbitrary-unitary \
+    extension and the tighter involutive-difference constants come from the Lean value-query \
+    simulations; comparison-tree oracles are not formalized."
 
 register_result "nayak-wu-median" where
   title := "Nayak–Wu: quantum query lower bound for approximate median"

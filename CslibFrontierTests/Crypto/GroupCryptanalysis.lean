@@ -11,12 +11,13 @@ import CslibFrontier.Crypto.Computational.Factoring.LinearRelation
 import Mathlib.Tactic.NormNum.NatSqrt
 import Mathlib.Tactic.NormNum.Prime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Crypto.Computational.DiscreteLog.GroupHashConcrete
-import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Computational.DiscreteLog.PohligHellman
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
 import CslibFrontier.Crypto.Computational.Factoring.PollardRho
+import CslibFrontier.Probability.PMF.Support
 
 /-!
 # Group Cryptanalysis and Factoring Linear-Relation Tests
@@ -206,22 +207,23 @@ example :
 
 /-- On `d23` with `h = 2 ^ 3 mod 23 = 8` (`Nat.bits 8`) and `3`-bit blocks
 `x₁ = [false, false, true]` (`ofBits x₁ = 4`) and `x₂ = [true, false, true]`
-(`ofBits x₂ = 5`), `groupHash` computes `2 ^ 4 · 8 ^ 5 ≡ 3 (mod 23)` (`Nat.bits 3`). -/
+(`ofBits x₂ = 5`), `groupHash` computes `some (Nat.bits 3)` (`2 ^ 4 · 8 ^ 5 ≡ 3 (mod 23)`). -/
 example :
     schnorrGroups.groupHash (fun _ => 3) (d23, Nat.bits 8)
-      [false, false, true, true, false, true] = Nat.bits 3 := by decide
+      [false, false, true, true, false, true] = some (Nat.bits 3) := by decide
 
 /-- With the same key `(d23, Nat.bits 8)` (`α = 3`), the distinct `6`-bit message
 `[false, true, false, false, true, false]` (`x₁ = 2`, `x₂ = 2`) collides with
-`[false, false, true, true, false, true]` (`x₁ = 4`, `x₂ = 5`) at `Nat.bits 3`. -/
+`[false, false, true, true, false, true]` (`x₁ = 4`, `x₂ = 5`) at `some (Nat.bits 3)`. -/
 example :
     schnorrGroups.groupHash (fun _ => 3) (d23, Nat.bits 8)
-      [false, true, false, false, true, false] = Nat.bits 3 := by decide
+      [false, true, false, false, true, false] = some (Nat.bits 3) := by decide
 
 /-- `isCollisionFor` accepts the concrete `6`-bit collision pair on `(d23, Nat.bits 8)`, and
 `extractNat` recovers the discrete logarithm `α = 3`. -/
 example :
-    isCollisionFor (Param := schnorrGroups.Desc × List Bool) (Digest := fun _ => List Bool)
+    isCollisionFor (Param := schnorrGroups.Desc × List Bool)
+      (Digest := fun _ => Option (List Bool))
       (schnorrGroups.groupHash (fun _ => 3))
       (schnorrGroups.validGroupHashInput (fun _ => 3))
       0 (d23, Nat.bits 8)
@@ -230,6 +232,34 @@ example :
     extractNat 11
       (ofBits [false, true, false]) (ofBits [false, false, true])
       (ofBits [true, false, true]) (ofBits [false, true, false]) = 3 := by decide
+
+/-- Concrete length-guard checks on `d23`: trailing-`false` extensions and short words fail closed
+to `none` for `blockLen = 3`, while for `blockLen = 0` the empty word hashes to `some (Nat.bits 1)`
+and `[false]` fails closed to `none`. -/
+example :
+    schnorrGroups.groupHash (fun _ => 3) (d23, Nat.bits 8)
+      ([false, false, true, true, false, true] ++ [false]) = none ∧
+    schnorrGroups.groupHash (fun _ => 3) (d23, Nat.bits 8) [] = none ∧
+    schnorrGroups.groupHash (fun _ => 3) (d23, Nat.bits 8) [false] = none ∧
+    schnorrGroups.groupHash (fun _ => 0) (d23, Nat.bits 8) [] = some (Nat.bits 1) ∧
+    schnorrGroups.groupHash (fun _ => 0) (d23, Nat.bits 8) [false] = none := by decide
+
+/-- Boundary checks for `groupHash_append_of_length_eq` at `blockLen ∈ {0, 1, 2}` and mismatched
+second block returning `none`. -/
+example (F : PrimeOrderGroupFamily) (d : F.Desc) (h : F.Carrier d) :
+    F.groupHash (fun _ => 0) (d, F.encode d h) ([] ++ []) =
+      some (F.encode d (F.pedersenCommit d h (ofBits []) (ofBits []))) ∧
+    F.groupHash (fun _ => 1) (d, F.encode d h) ([true] ++ [false]) =
+      some (F.encode d (F.pedersenCommit d h (ofBits [true]) (ofBits [false]))) ∧
+    F.groupHash (fun _ => 2) (d, F.encode d h) ([true, false] ++ [false, true]) =
+      some (F.encode d (F.pedersenCommit d h (ofBits [true, false]) (ofBits [false, true]))) ∧
+    F.groupHash (fun _ => 1) (d, F.encode d h) ([true] ++ []) = none :=
+  ⟨F.groupHash_append_of_length_eq (fun _ => 0) d h rfl rfl,
+   F.groupHash_append_of_length_eq (fun _ => 1) d h rfl rfl,
+   F.groupHash_append_of_length_eq (fun _ => 2) d h rfl rfl,
+   by
+     simp only [groupHash_encode]
+     rfl⟩
 
 /-- The block length `blockLen d = Nat.log 2 (order d)` satisfies the size hypothesis of
 `DiscreteLog.collisionResistantForOn_groupHash_setupProb` for every Schnorr group, and is
@@ -251,7 +281,7 @@ example (setup : ℕ → PMF schnorrGroups.Desc) (hDL : schnorrGroups.DiscreteLo
       (∀ n, ProbComp.eval (schnorrGroups.groupHashGenProb (fun _ => pure d23) n) =
         schnorrGroups.groupHashSetupProb (fun _ => PMF.pure d23) n) ∧
       CollisionResistantForOn (Param := schnorrGroups.Desc × List Bool)
-        (Digest := fun _ => List Bool)
+        (Digest := fun _ => Option (List Bool))
         (encProd schnorrGroups.encDesc encBits)
         (schnorrGroups.groupHashSetupProb setup)
         (schnorrGroups.groupHash fun d => Nat.log 2 (schnorrGroups.order d))
@@ -272,7 +302,7 @@ probability at least `1 / 2` for all `n ≥ 1` (by `closeTo_groupHashSetupProb`)
 `CollisionResistantForOn` under `groupHashSetupProb`. -/
 example :
     ¬ CollisionResistantForOn (Param := schnorrGroups.Desc × List Bool)
-        (Digest := fun _ => List Bool)
+        (Digest := fun _ => Option (List Bool))
         (encProd schnorrGroups.encDesc encBits)
         (schnorrGroups.groupHashSetupProb fun _ => PMF.pure d23)
         (schnorrGroups.groupHash fun _ => 4)
@@ -282,7 +312,8 @@ example :
     (isPPTOn_smallOrderCollider schnorrGroups (ComputableInPolyTime.const 4))
   have hev : ∀ᶠ n in Filter.atTop,
       Game.succProbability
-        (collisionGameFor (Param := schnorrGroups.Desc × List Bool) (Digest := fun _ => List Bool)
+        (collisionGameFor (Param := schnorrGroups.Desc × List Bool)
+          (Digest := fun _ => Option (List Bool))
           (schnorrGroups.groupHashSetupProb fun _ => PMF.pure d23)
           (schnorrGroups.groupHash fun _ => 4)
           (schnorrGroups.validGroupHashInput fun _ => 4)
@@ -296,7 +327,8 @@ example :
   have hadv : Game.advantage
       (groupHashCollisionGame schnorrGroups (fun _ => PMF.pure d23) (fun _ => 4)
         (smallOrderCollider schnorrGroups fun _ => 4) n)
-      (collisionGameFor (Param := schnorrGroups.Desc × List Bool) (Digest := fun _ => List Bool)
+      (collisionGameFor (Param := schnorrGroups.Desc × List Bool)
+        (Digest := fun _ => Option (List Bool))
         (schnorrGroups.groupHashSetupProb fun _ => PMF.pure d23)
         (schnorrGroups.groupHash fun _ => 4)
         (schnorrGroups.validGroupHashInput fun _ => 4)
@@ -313,44 +345,193 @@ example :
   push_cast at hle hlt
   linarith
 
-/-- Negative ideal-sampling boundary witness on `d23` (`order = 11`): exact-uniform
-`groupHashSetup (fun _ => PMF.pure d23)` assigns probability `1 / 11` to `(d23, encode d23 0)`,
-which is non-dyadic (`k / 2 ^ T ≠ 1 / 11` for all `k, T : ℕ`), explaining why `groupHashSetup` is
-the ideal-sampling step whereas `groupHashGenProb` is realized by an `IsPPTOn` fair-coin machine.
--/
+/-- Negative ideal-sampling boundary witness on `d23` (`order = 11`, `|(ZMod 11)ˣ| = 10`):
+`groupHashSetup (fun _ => PMF.pure d23)` excludes the identity generator `(d23, encode d23 0)`
+(probability `0`) and assigns probability `1 / 10` to `(d23, encode d23 (generator d23))`, which
+is non-dyadic (`k / 2 ^ T ≠ 1 / 10` for all `k, T : ℕ`), explaining why `groupHashSetup` is the
+ideal-sampling step whereas `groupHashGenProb` is realized by an `IsPPTOn` fair-coin machine. -/
 example (n : ℕ) :
-    schnorrGroups.groupHashSetup (fun _ => PMF.pure d23) n (d23, schnorrGroups.encode d23 0) =
-        (11 : ENNReal)⁻¹ ∧
-      ∀ k T : ℕ, ((k : ENNReal) / 2 ^ T) ≠ (11 : ENNReal)⁻¹ := by
-  refine ⟨?_, fun k T h => ?_⟩
+    schnorrGroups.groupHashSetup (fun _ => PMF.pure d23) n (d23, schnorrGroups.encode d23 0) = 0 ∧
+      schnorrGroups.groupHashSetup (fun _ => PMF.pure d23) n
+        (d23, schnorrGroups.encode d23 (schnorrGroups.generator d23)) = (10 : ENNReal)⁻¹ ∧
+      ∀ k T : ℕ, ((k : ENNReal) / 2 ^ T) ≠ (10 : ENNReal)⁻¹ := by
+  refine ⟨?_, ?_, fun k T h => ?_⟩
   · dsimp only [groupHashSetup, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
-    rw [PMF.pure_bind, PMF.bind_apply]
-    rw [tsum_eq_single (0 : ZMod (schnorrGroups.order d23))]
-    · simp only [zero_smul, PMF.pure_apply_self, mul_one, PMF.uniformOfFintype_apply, ZMod.card]
-      rfl
+    rw [PMF.pure_bind, PMF.bind_apply, tsum_eq_zero_iff]
+    intro α
+    have hne : (d23, schnorrGroups.encode d23
+        ((α : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23)) ≠
+        (d23, schnorrGroups.encode d23 0) := fun heq =>
+      α.ne_zero (schnorrGroups.smul_generator_injective d23
+        (by simpa only [zero_smul] using schnorrGroups.encode_injective d23 (Prod.mk.inj heq).2))
+    simp only [PMF.pure_apply_of_ne _ _ hne.symm, mul_zero]
+  · dsimp only [groupHashSetup, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+    rw [PMF.pure_bind, PMF.bind_apply, tsum_eq_single (1 : (ZMod (schnorrGroups.order d23))ˣ)]
+    · have hcard : Fintype.card (ZMod (schnorrGroups.order d23))ˣ = 10 := by
+        rw [ZMod.card_units_eq_totient]
+        decide
+      simp only [Units.val_one, one_smul, PMF.pure_apply_self, mul_one, PMF.uniformOfFintype_apply,
+        hcard, Nat.cast_ofNat]
     · intro α hα
-      have hne : (d23, schnorrGroups.encode d23 (α • schnorrGroups.generator d23)) ≠
-          (d23, schnorrGroups.encode d23 0) := by
-        intro heq
-        have h1 := schnorrGroups.encode_injective d23 (Prod.mk.inj heq).2
-        exact hα (schnorrGroups.smul_generator_injective d23 (by simpa using h1))
-      simp [PMF.pure_apply_of_ne _ _ hne.symm]
-  · have hmul : (k : ENNReal) * 11 = (2 ^ T : ENNReal) := by
-      have h1 : (k : ENNReal) / 2 ^ T * (2 ^ T * 11) = (11 : ENNReal)⁻¹ * (2 ^ T * 11) :=
-        congrArg (· * (2 ^ T * 11)) h
+      have hne : (d23, schnorrGroups.encode d23
+          ((α : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23)) ≠
+          (d23, schnorrGroups.encode d23 (schnorrGroups.generator d23)) := fun heq =>
+        hα (Units.ext (schnorrGroups.smul_generator_injective d23
+          (by simpa only [Units.val_one, one_smul] using
+            schnorrGroups.encode_injective d23 (Prod.mk.inj heq).2)))
+      simp only [PMF.pure_apply_of_ne _ _ hne.symm, mul_zero]
+  · have hmul : (k : ENNReal) * 10 = (2 ^ T : ENNReal) := by
+      have h1 : (k : ENNReal) / 2 ^ T * (2 ^ T * 10) = (10 : ENNReal)⁻¹ * (2 ^ T * 10) :=
+        congrArg (· * (2 ^ T * 10)) h
       have h2ne : (2 : ENNReal) ^ T ≠ 0 := pow_ne_zero T (by norm_num)
       have h2top : (2 : ENNReal) ^ T ≠ ⊤ := ENNReal.pow_ne_top (by norm_num)
-      have h11ne : (11 : ENNReal) ≠ 0 := by norm_num
-      have h11top : (11 : ENNReal) ≠ ⊤ := by norm_num
+      have h10ne : (10 : ENNReal) ≠ 0 := by norm_num
+      have h10top : (10 : ENNReal) ≠ ⊤ := by norm_num
       rw [← mul_assoc, ENNReal.div_mul_cancel h2ne h2top] at h1
-      rw [mul_comm ((2 : ENNReal) ^ T) 11, ← mul_assoc, ENNReal.inv_mul_cancel h11ne h11top,
+      rw [mul_comm ((2 : ENNReal) ^ T) 10, ← mul_assoc, ENNReal.inv_mul_cancel h10ne h10top,
         one_mul] at h1
       exact h1
-    have hnat : k * 11 = 2 ^ T := by exact_mod_cast hmul
-    have hdvd : 11 ∣ 2 ^ T := ⟨k, by linarith⟩
-    have hprime : Nat.Prime 11 := by norm_num
-    have h2 : 11 ∣ 2 := hprime.dvd_of_dvd_pow hdvd
+    have hnat : k * 10 = 2 ^ T := by exact_mod_cast hmul
+    have hdvd : 5 ∣ 2 ^ T := ⟨k * 2, by linarith⟩
+    have h2 : 5 ∣ 2 := (by norm_num : Nat.Prime 5).dvd_of_dvd_pow hdvd
     omega
+
+/-- Nonzero-generator hardening regression: `(d, F.encode d 0)` is excluded from the support of
+`groupHashKeyGenProb`, `groupHashSetupProb`, and `groupHashSetup` for every family, setup, `n`, and
+`d`. -/
+example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc) (n : ℕ) (d : F.Desc) :
+    (d, F.encode d 0) ∉ (ProbComp.eval (F.groupHashKeyGenProb n d)).support ∧
+      (d, F.encode d 0) ∉ (F.groupHashSetupProb setup n).support ∧
+      (d, F.encode d 0) ∉ (F.groupHashSetup setup n).support := by
+  have hkg : (d, F.encode d 0) ∉ (ProbComp.eval (F.groupHashKeyGenProb n d)).support := by
+    simp only [groupHashKeyGenProb, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, F.smul_encode, not_exists, not_and]
+    intro r hr heq
+    have h0 := F.encode_injective d (Prod.mk.inj heq).2
+    exact F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr
+      (F.smul_generator_injective d (by simpa only [zero_smul] using h0.symm))
+  refine ⟨hkg, ?_, ?_⟩
+  · simp only [groupHashSetupProb, PMF.monad_bind_eq_bind, PMF.mem_support_bind_iff, not_exists,
+      not_and]
+    intro d' _ hmem
+    have hdd' : d' = d := by
+      simp only [groupHashKeyGenProb, ProbComp.eval_bind, ProbComp.eval_pure,
+        PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+      rcases hmem with ⟨_, _, heq⟩
+      exact (Prod.mk.inj heq).1.symm
+    exact hkg (hdd' ▸ hmem)
+  · simp only [groupHashSetup, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, not_exists, not_and]
+    intro d' _ α _ heq
+    have hdd' : d' = d := (Prod.mk.inj heq).1.symm
+    subst hdd'
+    have h0 := F.encode_injective d' (Prod.mk.inj heq).2
+    exact α.ne_zero (F.smul_generator_injective d' (by simpa only [zero_smul] using h0.symm))
+
+/-- Zero-work collision hardening regression: the constant adversary outputting `(0, 0)` and
+`(0, 1)` in `2 * blockLen pk.1` bits achieves exact collision probability `0` under both
+`groupHashSetupProb` and `groupHashSetup` for every family, setup, `blockLen`, and `n`. -/
+example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc) (blockLen : F.Desc → ℕ) (n : ℕ) :
+    let adv : CollisionFinderFor (F.Desc × List Bool) := fun _ pk =>
+      let w := blockLen pk.1
+      pure (List.replicate (2 * w) false,
+        List.replicate w false ++ true :: List.replicate (w - 1) false)
+    Game.succProbability
+      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
+        (F.groupHashSetupProb setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen)
+        adv n) = 0 ∧
+    Game.succProbability
+      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
+        (F.groupHashSetup setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen)
+        adv n) = 0 := by
+  intro adv
+  have hfalse : ∀ (d : F.Desc) (α : ZMod (F.order d)), α ≠ 0 →
+      isCollisionFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
+        (F.groupHash blockLen) (F.validGroupHashInput blockLen) n
+        (d, F.encode d (α • F.generator d))
+        (List.replicate (2 * blockLen d) false)
+        (List.replicate (blockLen d) false ++ true :: List.replicate (blockLen d - 1) false) =
+        false := by
+    intro d α hα
+    rw [Bool.eq_false_iff]
+    intro hcoll
+    rw [isCollisionFor_eq_true_iff, validGroupHashInput_eq_true_iff,
+      validGroupHashInput_eq_true_iff] at hcoll
+    rcases hcoll with ⟨hx, hy, _, hhash⟩
+    cases hw : blockLen d with
+    | zero =>
+      simp only [hw, List.length_append, List.length_replicate, List.length_cons,
+        Nat.zero_sub, Nat.mul_zero] at hy
+      omega
+    | succ k =>
+      rw [groupHash_encode, groupHash_encode, ite_eq_left hx, ite_eq_left hy] at hhash
+      have hcomm := F.encode_injective d (Option.some.inj hhash)
+      rw [hw, Nat.add_sub_cancel, List.take_replicate, List.drop_replicate,
+        Nat.min_eq_left (by omega : k + 1 ≤ 2 * (k + 1)),
+        show 2 * (k + 1) - (k + 1) = k + 1 by omega,
+        List.take_left' (List.length_replicate (n := k + 1) (a := false)),
+        List.drop_left' (List.length_replicate (n := k + 1) (a := false)),
+        ofBits_replicate_false,
+        show ofBits (true :: List.replicate k false) = 1 from by
+          change Nat.bit true (ofBits (List.replicate k false)) = 1
+          rw [ofBits_replicate_false]
+          rfl] at hcomm
+      simp only [pedersenCommit, Nat.cast_zero, Nat.cast_one, zero_smul, one_smul,
+        zero_add] at hcomm
+      exact hα (F.smul_generator_injective d (by simpa only [zero_smul] using hcomm.symm))
+  have hzero_of_eq : ∀ G : Game, G = PMF.pure false → Game.succProbability G = 0 := fun G h => by
+    rw [h]
+    simp [Game.succProbability]
+  refine ⟨hzero_of_eq _ ?_, hzero_of_eq _ ?_⟩
+  · dsimp only [collisionGameFor, Game.withSetup, collisionExperiment, groupHashSetupProb,
+      groupHashKeyGenProb, adv, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+    simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, F.smul_encode]
+    refine PMF.bind_eq_pure_of_forall_mem_support fun d _ =>
+      PMF.bind_eq_pure_of_forall_mem_support fun r hr => ?_
+    rw [hfalse d (r : ZMod (F.order d)) (F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr)]
+  · dsimp only [collisionGameFor, Game.withSetup, collisionExperiment, groupHashSetup, adv,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+    simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+    refine PMF.bind_eq_pure_of_forall_mem_support fun d _ =>
+      PMF.bind_eq_pure_of_forall_mem_support fun α _ => ?_
+    rw [hfalse d (α : ZMod (F.order d)) α.ne_zero]
+
+/-- Input-length hardening regression: `groupHash` rejects any word whose length differs from
+`2 * blockLen pk.1` with `none`, so trailing-`false` extensions of valid inputs never collide with
+them, `[]` and `[false]` never collide when `blockLen pk.1 = 0`, and both `[]` and `[false]` fail
+closed to `none` whenever `1 ≤ blockLen pk.1`. -/
+example (F : PrimeOrderGroupFamily) (blockLen : F.Desc → ℕ) (pk : F.Desc × List Bool)
+    (x : List Bool) (hx : x.length = 2 * blockLen pk.1) :
+    F.groupHash blockLen pk (x ++ [false]) = none ∧
+      F.groupHash blockLen pk (x ++ [false]) ≠ F.groupHash blockLen pk x ∧
+      (blockLen pk.1 = 0 →
+        F.groupHash blockLen pk [] ≠ F.groupHash blockLen pk [false]) ∧
+      (1 ≤ blockLen pk.1 →
+        F.groupHash blockLen pk [] = none ∧ F.groupHash blockLen pk [false] = none) := by
+  have hsnoc_ne : (x ++ [false]).length ≠ 2 * blockLen pk.1 := by
+    rw [List.length_append, List.length_singleton, hx]
+    omega
+  have hsnoc : F.groupHash blockLen pk (x ++ [false]) = none := by
+    simp only [groupHash, validGroupHashInput, beq_iff_eq, ite_eq_right hsnoc_ne]
+  have hvalid : F.groupHash blockLen pk x =
+      some (F.encodePedersenCommit
+        (pk.1, pk.2, ofBits (x.take (blockLen pk.1)), ofBits (x.drop (blockLen pk.1)))) := by
+    simp only [groupHash, validGroupHashInput, beq_iff_eq, ite_eq_left hx]
+  refine ⟨hsnoc, hsnoc ▸ hvalid ▸ (Option.some_ne_none _).symm, ?_, ?_⟩
+  · intro h0
+    have hnil : ([] : List Bool).length = 2 * blockLen pk.1 := by simp [h0]
+    have h1 : ([false] : List Bool).length ≠ 2 * blockLen pk.1 := by simp [h0]
+    simp only [groupHash, validGroupHashInput, beq_iff_eq, ite_eq_left hnil, ite_eq_right h1]
+    exact Option.some_ne_none _
+  · intro hpos
+    have hnil : ([] : List Bool).length ≠ 2 * blockLen pk.1 := by
+      simp only [List.length_nil]
+      omega
+    have h1 : ([false] : List Bool).length ≠ 2 * blockLen pk.1 := by
+      simp only [List.length_singleton]
+      omega
+    simp only [groupHash, validGroupHashInput, beq_iff_eq, ite_eq_right hnil, ite_eq_right h1,
+      and_self]
 
 /-- The discrete logarithms `(1, 3)` of the generators `g` and `3 • g` on `d23`. -/
 def αs23 : Fin 2 → ZMod (schnorrGroups.order d23) :=

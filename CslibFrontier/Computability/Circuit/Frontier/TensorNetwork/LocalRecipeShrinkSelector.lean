@@ -16,7 +16,9 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.Prepare
 
 `shrinkMap` uses the physical addresses of the demand and incident supply
 records. `encodes_shrinkMap` identifies the decoded labels from the reads of
-those records in a given environment.
+those records in a given environment. When the labels are read off the scalars,
+`table_shrinkMap` identifies the table of the map with the catalog
+`ShrinkGrid.partyCatalog` of its grid direction.
 -/
 
 public section
@@ -44,6 +46,15 @@ variable {K : Type} {n j r out : ℕ}
     (address (step.partyKey v m (.inr (.inl ())))) number
 
 local notation "eval" => step.preparedTerm N term S grid
+
+/-- **The table is a catalog.** If `number` numbers each parameter at the party of `m` by `label`
+of its scalar, the table of the map of `m` is the catalog of its grid direction at its party. -/
+theorem table_shrinkMap (label : K → ℕ)
+    (hnumber : ∀ a, a.party = m.party → number a = label (S.scalar (grid.direction m.motif) a)) :
+    (step.shrinkMap N term v S grid address m inc number).table =
+      S.partyCatalog (grid.direction m.motif) inc label :=
+  congrArg List.ofFn (funext fun _ => congrArg List.ofFn (funext fun _ =>
+    hnumber _ (party_decodeEntryKey _ _ _ _ _)))
 
 /-- Only the incident supply words and the padded demand need to be read correctly. -/
 theorem encodes_shrinkMap (z : step.PreparedHidden N term v)

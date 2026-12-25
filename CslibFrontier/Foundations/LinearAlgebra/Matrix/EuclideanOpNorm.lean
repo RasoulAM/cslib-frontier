@@ -48,6 +48,8 @@ Bilinear operator-norm characterization, Schur's test, and entry bounds for the 
   does not increase its Euclidean operator norm.
 * `Matrix.abs_quad_le_opNorm_mul_dotProduct`: quadratic-form bound
   `|z ⬝ᵥ (E *ᵥ z)| ≤ ‖Matrix.toEuclideanCLM (𝕜 := ℝ) E‖ * (z ⬝ᵥ z)`.
+* `Matrix.abs_quad_le_of_abs_entry`: entrywise bound `|E i j| ≤ b` implies the quadratic-form
+  bound `|z ⬝ᵥ (E *ᵥ z)| ≤ |ι| * b * (z ⬝ᵥ z)`.
 -/
 
 public section
@@ -269,5 +271,15 @@ theorem abs_sum_sum_le_l2_opNorm {X Y : Type*} [Fintype X] [Fintype Y] [Decidabl
   have h := abs_sum_mul_le_l2_opNorm M (fun x => if x ∈ A then 1 else 0)
     (fun y => if y ∈ B then 1 else 0)
   simpa [ite_mul, mul_ite] using h
+
+/-- Entrywise bound to quadratic-form bound: if `|E i j| ≤ b` for all `i, j`, then
+`|z ⬝ᵥ (E *ᵥ z)| ≤ |ι| * b * (z ⬝ᵥ z)`. -/
+theorem abs_quad_le_of_abs_entry {ι : Type*} [Fintype ι]
+    {E : Matrix ι ι ℝ} {b : ℝ} (h : ∀ i j : ι, |E i j| ≤ b) (z : ι → ℝ) :
+    |z ⬝ᵥ (E *ᵥ z)| ≤ (Fintype.card ι : ℝ) * b * (z ⬝ᵥ z) :=
+  open scoped Classical in
+  (abs_quad_le_opNorm_mul_dotProduct E z).trans
+    (mul_le_mul_of_nonneg_right (opNorm_toEuclideanCLM_le_of_abs_entry h)
+      (Finset.sum_nonneg fun _ _ => mul_self_nonneg _))
 
 end Matrix

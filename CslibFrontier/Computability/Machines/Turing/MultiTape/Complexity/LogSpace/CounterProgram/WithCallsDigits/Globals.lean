@@ -72,7 +72,7 @@ theorem getD_writes_of_not_mem {g : List ℕ} {j : ℕ} :
 
 /-- The register `j` holds the value of the last write to it, if every write to it has the
 value `v`. -/
-private theorem getD_writes_of_forall {j v : ℕ} :
+theorem getD_writes_of_forall {j v : ℕ} :
     ∀ {l : List (ℕ × ℕ)} {g : List ℕ}, j ∈ l.map Prod.fst → (∀ p ∈ l, p.1 = j → p.2 = v) →
       (writes g l).getD j 0 = v
   | [], _, h, _ => absurd h (by simp)

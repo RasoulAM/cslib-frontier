@@ -396,7 +396,8 @@ private theorem runEq_initR (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) 
     exact hg.1.1
   refine runEq_queryMul_req cap κ C hWF hm 0 _ _ (fun sp hsp => ?_) s
   dsimp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State]
-  rw [reqGet_cons_of_inBounds mId s.p0.req hsp, lookup_cons_eq_functionUpdate, stepInput_snd]
+  rw [lookupMulReq_cons_of_inBounds mId s.p0.req hsp, lookup_cons_eq_functionUpdate,
+    stepInput_snd]
 
 private theorem simEq_startOT0 (c κ : ℕ) (C : Finset (Fin 2)) (mId j : ℕ)
     (s : HComMulSimWordState) :
@@ -411,7 +412,7 @@ private theorem simEq_startOT0 (c κ : ℕ) (C : Finset (Fin 2)) (mId j : ℕ)
     by dsimp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State]
        cases s.p0.otStarted.contains (mId, j) <;> rfl
   rw [hot]
-  cases hrb : s.p0.rBit.lookup mId <;> cases hr : reqGet c s.p0.req mId
+  cases hrb : s.p0.rBit.lookup mId <;> cases hr : lookupMulReq c s.p0.req mId
   all_goals
     simp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State, hrb, hr,
       Option.isSome_none, Option.isSome_some, Bool.and_false, Bool.and_true, Bool.false_eq_true,
@@ -441,7 +442,7 @@ private theorem simEq_respondChal1 (c κ : ℕ) (C : Finset (Fin 2)) (mId j : �
   rw [hot]
   dsimp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State]
   refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
-  cases reqGet c s.p0.req mId with
+  cases lookupMulReq c s.p0.req mId with
   | none => exact simEq_pure rfl
   | some sp =>
     refine simEq_bind _ fun ys => ?_
@@ -471,7 +472,7 @@ private theorem simEq_sendChal2 (c κ : ℕ) (C : Finset (Fin 2)) (mId j : ℕ)
   | none =>
     dsimp only
     refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
-    cases reqGet c s.p0.req mId with
+    cases lookupMulReq c s.p0.req mId with
     | none => exact simEq_pure rfl
     | some sp =>
       dsimp only
@@ -519,7 +520,7 @@ private theorem simEq_openD (c κ : ℕ) (C : Finset (Fin 2)) (mId : ℕ) (s : H
   · simp only [h0, not_true_eq_false, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     exact simEq_pure rfl
   simp only [h0, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte, allLookupTrue_eq]
-  cases hrb : s.p0.rBit.lookup mId <;> cases hr : reqGet c s.p0.req mId
+  cases hrb : s.p0.rBit.lookup mId <;> cases hr : lookupMulReq c s.p0.req mId
   all_goals
     simp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State, hrb, hr,
       Option.isSome_none, Option.isSome_some, Bool.and_false, Bool.and_true, Bool.false_eq_true,
@@ -544,7 +545,7 @@ private theorem simEq_commitU (c κ : ℕ) (C : Finset (Fin 2)) (mId : ℕ) (s :
   · simp only [h0, not_true_eq_false, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     exact simEq_pure rfl
   simp only [h0, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte]
-  cases hrb : s.p0.rBit.lookup mId <;> cases hr : reqGet c s.p0.req mId <;>
+  cases hrb : s.p0.rBit.lookup mId <;> cases hr : lookupMulReq c s.p0.req mId <;>
     cases hd : s.p0.beaverD.lookup mId
   all_goals
     simp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State, hrb, hr, hd,
@@ -595,7 +596,7 @@ private theorem simEq_finish0 (c κ : ℕ) (C : Finset (Fin 2)) (mId : ℕ) (s :
   simp only [h0, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte]
   dsimp only [HComMulSimWordState.toSimState, MulP0SimWord.toP0State]
   refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
-  cases reqGet c s.p0.req mId <;> cases s.p0.beaverD.lookup mId <;>
+  cases lookupMulReq c s.p0.req mId <;> cases s.p0.beaverD.lookup mId <;>
     cases s.p0.beaverU.lookup mId <;> dsimp only
   case some.some.some sp d uSim =>
     rw [stepInput_fst]
@@ -634,7 +635,8 @@ private theorem runEq_startOT1 (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2
     exact hg.1.1.1
   refine runEq_queryMul_req cap κ C hWF hm 1 _ _ (fun sp hsp => ?_) s
   dsimp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State]
-  rw [reqGet_cons_of_inBounds mId s.p1.req hsp, lookup_pair_cons_eq_functionUpdate, ot_stepIn_snd]
+  rw [lookupMulReq_cons_of_inBounds mId s.p1.req hsp, lookup_pair_cons_eq_functionUpdate,
+    ot_stepIn_snd]
 
 private theorem simEq_commitOT1 (c κ : ℕ) (C : Finset (Fin 2)) (mId j : ℕ)
     (s : HComMulSimWordState) :
@@ -645,7 +647,7 @@ private theorem simEq_commitOT1 (c κ : ℕ) (C : Finset (Fin 2)) (mId j : ℕ)
   · simp only [h1, not_true_eq_false, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     exact simEq_pure rfl
   simp only [h1, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte]
-  cases hch : s.p1.choice.lookup (mId, j) <;> cases hr : reqGet c s.p1.req mId
+  cases hch : s.p1.choice.lookup (mId, j) <;> cases hr : lookupMulReq c s.p1.req mId
   all_goals
     simp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State, hch, hr,
       Option.isSome_none, Option.isSome_some, Bool.and_false, Bool.and_true, Bool.false_eq_true,
@@ -700,7 +702,7 @@ private theorem simEq_check0Com (c κ : ℕ) (C : Finset (Fin 2)) (mId j : ℕ)
         simp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State,
           contains_pair_cons_eq_functionUpdate]))
     · rw [allContainsPair_eq, ← contains_pair_cons_eq_functionUpdate]
-    · cases reqGet c s.p1.req mId with
+    · cases lookupMulReq c s.p1.req mId with
       | none =>
         exact simEq_pure (by
           simp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State,
@@ -829,7 +831,7 @@ private theorem simEq_openE (c κ : ℕ) (C : Finset (Fin 2)) (mId : ℕ) (s : H
   simp only [h1, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte, allLookupTrue_eq]
   dsimp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State]
   refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
-  cases reqGet c s.p1.req mId with
+  cases lookupMulReq c s.p1.req mId with
   | none => exact simEq_pure rfl
   | some sp =>
     refine simEq_bind _ fun oc => ?_
@@ -849,7 +851,7 @@ private theorem simEq_commitV (c κ : ℕ) (C : Finset (Fin 2)) (mId : ℕ) (s :
   simp only [h1, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte]
   dsimp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State]
   refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
-  cases reqGet c s.p1.req mId <;> cases s.p1.beaverE.lookup mId <;> dsimp only
+  cases lookupMulReq c s.p1.req mId <;> cases s.p1.beaverE.lookup mId <;> dsimp only
   case some.some sp e =>
     refine simEq_bind _ fun ocv => ?_
     refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
@@ -894,7 +896,7 @@ private theorem simEq_finish1 (c κ : ℕ) (C : Finset (Fin 2)) (mId : ℕ) (s :
   simp only [h1, not_false_eq_true, decide_true, Bool.true_and, ↓reduceIte]
   dsimp only [HComMulSimWordState.toSimState, MulP1SimWord.toP1State]
   refine simEq_ite Iff.rfl (fun _ => ?_) (fun _ => simEq_pure rfl)
-  cases reqGet c s.p1.req mId <;> cases s.p1.beaverE.lookup mId <;>
+  cases lookupMulReq c s.p1.req mId <;> cases s.p1.beaverE.lookup mId <;>
     cases s.p1.beaverV.lookup mId <;> dsimp only
   case some.some.some sp e vSim =>
     have hab : SimEq c κ

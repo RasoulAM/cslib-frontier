@@ -11,11 +11,10 @@ public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
 public import CslibFrontier.Crypto.Computational.RSAUnitInversion.Concrete
 public import CslibFrontier.Crypto.Computational.ShamirIBS.Security
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.SupportTsum
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Concrete Security Bounds, Finite-Control Transfers, and Separations for RSA Shamir IBS
@@ -49,22 +48,24 @@ identity-based signatures:
   oracle-machine overhead lifting remains open under `#4088` and `#5285`) and therefore do not by
   themselves yield a concrete `< 1` bound at a fixed `n` against an arbitrary profile-dependent
   surface `εRSA`.
-* **Sharpness & refutation witnesses (`zeroQueryOneForger`, `signReplayForger`, `eOneForger`):**
-  - `zeroQueryOneForger`: `0`-query uniform strict-PPT forger outputting `(1, 1)`, succeeding with
-    exact totient-inverse average `(∑' desc, gen n desc * (desc.modulus.totient : ℝ≥0∞)⁻¹)` and
-    refuting `EUFIDCMA` on any totient-bounded generator.
+* **Sharpness, refutation, and rejection witnesses (`zeroQueryNegOneForger`, `signReplayForger`,
+  `shamirIBSEufIdCmaGame_eq_pure_false_of_e_le_one`):**
+  - `zeroQueryNegOneForger`: `0`-query uniform strict-PPT forger decoding `N` from `pk` and
+    outputting `(N - 1, 1)`, succeeding with probability at least `(2 * M)⁻¹` on keys with
+    `1 < desc.e` and `desc.modulus.totient ≤ M`, refuting `EUFIDCMA` on any totient-bounded
+    generator with `1 < desc.e`.
   - `signReplayForger`: `1`-`sign`-query uniform strict-PPT forger replaying `(t, s)` on a fresh
     message `[true]`, succeeding with probability at least `(2 ^ challengeWidth n)⁻¹` for every
-    `RSAGen` and `challengeWidth` and refuting `EUFIDCMA` whenever `1 / 2 ^ challengeWidth n` is
+    `RSAGen` with `1 < desc.e` and refuting `EUFIDCMA` whenever `1 / 2 ^ challengeWidth n` is
     non-negligible.
-  - `eOneForger`: `1`-`hashId`-query uniform strict-PPT forger succeeding with probability `1`
-    whenever `desc.e = 1`, witnessing the necessity of exponent lower bounds.
+  - `shamirIBSEufIdCmaGame_eq_pure_false_of_e_le_one`: keys with `desc.e ≤ 1` are unconditionally
+    rejected by `verifyWord`, forcing `shamirIBSEufIdCmaGame` to return `PMF.pure false`.
 
 ## Main definitions
 
 * `Cslib.Crypto.ShamirIBS.shamirConcreteError`: concrete `ℝ≥0` EUF-ID-CMA forking error bound.
-* `Cslib.Crypto.ShamirIBS.zeroQueryOneForger`, `Cslib.Crypto.ShamirIBS.signReplayForger`,
-  `Cslib.Crypto.ShamirIBS.eOneForger`: `0`-query and `1`-query uniform strict-PPT Shamir forgers.
+* `Cslib.Crypto.ShamirIBS.zeroQueryNegOneForger`, `Cslib.Crypto.ShamirIBS.signReplayForger`:
+  `0`-query and `1`-query uniform strict-PPT Shamir forgers.
 
 ## Main results
 
@@ -82,17 +83,16 @@ identity-based signatures:
   `Cslib.Crypto.shamirIBSEufIdCma_of_rsaControlWithin`: intermediate existential per-forger
   `IsPPTOn`-level `ControlProfile` unpackings (hoisted ahead of `gen`, `εRSA`, and `program`, with
   no explicit overhead map from forger resources to `b`; `#4088`, `#5285`) and asymptotic recovery.
-* `Cslib.Crypto.ShamirIBS.isOraclePPT_zeroQueryOneForger`,
-  `Cslib.Crypto.ShamirIBS.inv_totient_le_succProbability_zeroQueryOneForger`,
+* `Cslib.Crypto.ShamirIBS.isOraclePPT_zeroQueryNegOneForger`,
+  `Cslib.Crypto.ShamirIBS.inv_two_mul_totient_le_succProbability_zeroQueryNegOneForger`,
   `Cslib.Crypto.ShamirIBS.not_eufIdCma_of_bounded_totient`: `0`-query totient lower bound and
   refutation.
 * `Cslib.Crypto.ShamirIBS.isOraclePPT_signReplayForger`,
   `Cslib.Crypto.ShamirIBS.inv_two_pow_le_succProbability_signReplayForger`,
-  `Cslib.Crypto.ShamirIBS.not_eufIdCma_of_not_negligible_challenge`: unconditional `2 ^ (-w)`
+  `Cslib.Crypto.ShamirIBS.not_eufIdCma_of_not_negligible_challenge`: `1`-`sign`-query `2 ^ (-w)`
   replay lower bound and challenge-width necessity.
-* `Cslib.Crypto.ShamirIBS.isOraclePPT_eOneForger`,
-  `Cslib.Crypto.ShamirIBS.shamirIBSEufIdCmaGame_eOneForger_eq_pure_true`,
-  `Cslib.Crypto.ShamirIBS.not_eufIdCma_of_e_eq_one`: exact `e = 1` break.
+* `Cslib.Crypto.ShamirIBS.shamirIBSEufIdCmaGame_eq_pure_false_of_e_le_one`: unconditional game-level
+  rejection of `e ≤ 1` keys.
 
 ## References
 
@@ -492,83 +492,116 @@ namespace Cslib.Crypto.ShamirIBS
 open Probability OracleComp Turing.MultiTapeTM
 open scoped ENNReal NNReal
 
-/-! ### Zero-query, sign-replay, and `e = 1` sharpness witnesses -/
+/-! ### Zero-query, sign-replay, and `e ≤ 1` rejection witnesses -/
 
-/-- `0`-query Shamir IBS forger returning `([], [], encodeSig (1, 1))`, winning whenever
-`H₁([]) = 1` modulo `N`. -/
-def zeroQueryOneForger :
+/-- `0`-query Shamir IBS forger decoding `N` from `pk` and returning
+`([], [], encodeSig (N - 1, 1))`, winning whenever `H₁([]) = -1` modulo `N` and
+`H₂([], N - 1, [])` produces an odd challenge `challengeVal`. -/
+def zeroQueryNegOneForger :
     ℕ → List Bool → FunctionOracleComp ShamirOracleOp (List Bool × List Bool × List Bool) :=
-  fun _ _ => pure ([], [], encodeSig (1, 1))
+  fun _ pk => pure ([], [], encodeSig (((Decoder.nat.pair Decoder.nat).decode pk).1 - 1, 1))
 
-/-- `zeroQueryOneForger` is uniform strict oracle PPT. -/
-theorem isOraclePPT_zeroQueryOneForger : IsOraclePPT encShamirForgery zeroQueryOneForger :=
-  (ComputableInPolyTime.const (([] : List Bool), ([] : List Bool), encodeSig (1, 1))).isOraclePPTOn
+/-- `zeroQueryNegOneForger` is uniform strict oracle PPT. -/
+theorem isOraclePPT_zeroQueryNegOneForger :
+    IsOraclePPT encShamirForgery zeroQueryNegOneForger := by
+  have _ := (Decoder.nat.pair Decoder.nat).computableInPolyTime
+  realize_ppt [zeroQueryNegOneForger]
 
-private theorem verifyWord_encodeSig_one_one (desc : RSADesc) (u : (ZMod desc.modulus)ˣ)
-    (c : ℕ) :
-    verifyWord desc.publicKey (zmodUnitToNat u) c (encodeSig (1, 1)) = decide (u = 1) := by
-  have h1 : 1 < desc.modulus := desc.modulus_gt_one
+private theorem verifyWord_encodeSig_negOne_one (desc : RSADesc) (he : 1 < desc.e) {c : ℕ}
+    (hc : Odd c) :
+    verifyWord desc.publicKey (zmodUnitToNat (-1 : (ZMod desc.modulus)ˣ)) c
+      (encodeSig (desc.modulus - 1, 1)) = true := by
   have : NeZero desc.modulus := ⟨desc.modulus_pos.ne'⟩
-  have : Fact (1 < desc.modulus) := ⟨h1⟩
-  simp only [verifyWord, decodeSig_encodeSig, h1, decide_true, beq_self_eq_true,
-    zmodUnitToNat_lt u, Bool.true_and, powMod_of_ne_zero desc.modulus_pos.ne', one_pow,
-    Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt (zmodUnitToNat_lt u), mul_one]
-  apply Bool.eq_iff_iff.mpr
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-  refine ⟨fun h => Units.ext (ZMod.val_injective _ ?_),
-    fun h => h ▸ by simp [zmodUnitToNat, ZMod.val_one]⟩
-  rw [Units.val_one, ZMod.val_one]
-  exact h.2.symm
+  have hN2 := two_lt_modulus desc
+  have : Fact (1 < desc.modulus) := ⟨desc.modulus_gt_one⟩
+  have hval : zmodUnitToNat (-1 : (ZMod desc.modulus)ˣ) = desc.modulus - 1 := by
+    rw [zmodUnitToNat, Units.val_neg, Units.val_one, ZMod.val_neg_of_ne_zero, ZMod.val_one]
+  rw [verifyWord_eq_true_iff_verify, decodeSig_encodeSig, hval]
+  dsimp only [RSADesc.publicKey]
+  refine ⟨desc.modulus_gt_one, he, hc.pos, rfl, by omega, by omega, by omega,
+    desc.modulus_gt_one, hval ▸ coprime_zmodUnitToNat _, hval ▸ coprime_zmodUnitToNat _,
+    Nat.coprime_one_left _, ?_⟩
+  have hu : ZMod.unitOfCoprime (desc.modulus - 1) (hval ▸ coprime_zmodUnitToNat _) = -1 := by
+    simpa only [← hval] using unitOfCoprime_zmodUnitToNat (-1 : (ZMod desc.modulus)ˣ)
+  have h1 : ZMod.unitOfCoprime 1 (Nat.coprime_one_left desc.modulus) = 1 := Units.ext (by simp)
+  simp [Protocols.ShamirIBS.Verify, hu, h1, hc.neg_one_pow]
 
-private theorem shamirIBSEufIdCmaGame_zeroQueryOneForger_apply_true
-    (gen : RSAGen) (challengeWidth : ℕ → ℕ) (n : ℕ) :
-    shamirIBSEufIdCmaGame gen challengeWidth zeroQueryOneForger n true =
-      ∑' desc : RSADesc, gen n desc * (desc.modulus.totient : ℝ≥0∞)⁻¹ := by
-  unfold shamirIBSEufIdCmaGame
-  simp only [zeroQueryOneForger, ProbOracleComp.runWith_pure, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, PMF.pure_bind, shamirFinishCheck, decodeSig_encodeSig,
-    realH1Query, realH2Query, memoize, List.lookup_nil, List.contains_nil, Bool.not_false,
-    Bool.and_true, PMF.bind_bind]
-  simp only [verifyWord_encodeSig_one_one, PMF.bind_const, PMF.bind_apply, PMF.pure_apply,
-    eq_comm (a := true)]
-  refine tsum_congr fun desc => ?_
-  have : NeZero desc.modulus := ⟨desc.modulus_pos.ne'⟩
-  congr 1
-  rw [tsum_fintype, Finset.sum_eq_single (1 : (ZMod desc.modulus)ˣ)
-    (fun u _ hu => by simp [hu]) (fun h1 => absurd (Finset.mem_univ _) h1)]
-  simp [PMF.uniformOfFintype_apply, ZMod.card_units_eq_totient]
+private theorem half_le_uniformList_odd_challengeVal (w : ℕ) :
+    (2 : ℝ≥0∞)⁻¹ ≤ ((BitString.uniformList w).bind fun ch =>
+      PMF.pure (decide (Odd (challengeVal ch)))) true := by
+  cases w with
+  | zero =>
+    have hodd0 : Odd (challengeVal []) := ⟨0, rfl⟩
+    simp only [BitString.uniformList_zero, PMF.pure_bind, PMF.pure_apply, hodd0, decide_true,
+      ↓reduceIte]
+    exact ENNReal.inv_le_one.mpr (by norm_num)
+  | succ k =>
+    rw [BitString.uniformList_succ, PMF.bind_bind, PMF.bind_apply, tsum_bool]
+    refine le_trans ?_ le_self_add
+    have hodd (tail : List Bool) : Odd (challengeVal (false :: tail)) := by
+      refine ⟨ofBits tail, ?_⟩
+      change Nat.bit false (ofBits tail) + 1 = 2 * ofBits tail + 1
+      simp [Nat.bit]
+    simp [PMF.bind_map, hodd, PMF.uniformOfFintype_apply]
 
-/-- Whenever every key in `(gen n).support` has `desc.modulus.totient ≤ M`, `zeroQueryOneForger`
-breaks `shamirIBSEufIdCmaGame gen challengeWidth` with probability at least `(M : ℝ≥0)⁻¹`. -/
-theorem inv_totient_le_succProbability_zeroQueryOneForger
+/-- Whenever every key in `(gen n).support` has `1 < desc.e` and `desc.modulus.totient ≤ M`,
+`zeroQueryNegOneForger` breaks `shamirIBSEufIdCmaGame gen challengeWidth` with probability at least
+`(2 * M : ℝ≥0)⁻¹`. -/
+theorem inv_two_mul_totient_le_succProbability_zeroQueryNegOneForger
     (gen : RSAGen) (challengeWidth : ℕ → ℕ) {n M : ℕ}
-    (hle : ∀ desc ∈ (gen n).support, desc.modulus.totient ≤ M) :
-    (M : ℝ≥0)⁻¹ ≤
-      Game.succProbability (shamirIBSEufIdCmaGame gen challengeWidth zeroQueryOneForger n) := by
+    (hle : ∀ desc ∈ (gen n).support, 1 < desc.e ∧ desc.modulus.totient ≤ M) :
+    (2 * M : ℝ≥0)⁻¹ ≤
+      Game.succProbability (shamirIBSEufIdCmaGame gen challengeWidth zeroQueryNegOneForger n) := by
   rcases eq_or_ne M 0 with rfl | hM
   · simp
   refine Game.le_succProbability_iff_le_apply_true.mpr ?_
-  rw [shamirIBSEufIdCmaGame_zeroQueryOneForger_apply_true,
-    ENNReal.coe_inv (Nat.cast_ne_zero.mpr hM), ENNReal.coe_natCast]
-  exact Probability.PMF.le_tsum_mul_of_support (gen n) fun desc hdesc =>
-    ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hle desc hdesc))
+  rw [ENNReal.coe_inv (mul_ne_zero two_ne_zero (Nat.cast_ne_zero.mpr hM)), ENNReal.coe_mul,
+    ENNReal.coe_ofNat, ENNReal.coe_natCast]
+  unfold shamirIBSEufIdCmaGame
+  refine Probability.PMF.le_bind_apply_on_support (gen n) fun desc hdesc => ?_
+  have : NeZero desc.modulus := ⟨desc.modulus_pos.ne'⟩
+  have hdec : ((Decoder.nat.pair Decoder.nat).decode (encRSAPublicKey desc.publicKey)).1 =
+      desc.modulus := by
+    rw [encRSAPublicKey_apply, (Decoder.nat.pair Decoder.nat).decode_enc]
+  simp only [zeroQueryNegOneForger, hdec, ProbOracleComp.runWith_pure, PMF.monad_bind_eq_bind,
+    PMF.monad_pure_eq_pure, PMF.pure_bind, shamirFinishCheck, decodeSig_encodeSig,
+    realH1Query, realH2Query, memoize, List.lookup_nil, List.contains_nil, Bool.not_false,
+    Bool.and_true, PMF.bind_bind]
+  rw [PMF.bind_apply, tsum_fintype]
+  refine le_trans ?_ (Finset.single_le_sum (f := fun u : (ZMod desc.modulus)ˣ =>
+    PMF.uniformOfFintype (ZMod desc.modulus)ˣ u *
+      ((BitString.uniformList (challengeWidth n)).bind fun ch =>
+        PMF.pure (verifyWord desc.publicKey (zmodUnitToNat u) (challengeVal ch)
+          (encodeSig (desc.modulus - 1, 1)))) true)
+    (fun _ _ => zero_le) (Finset.mem_univ (-1 : (ZMod desc.modulus)ˣ)))
+  rw [PMF.uniformOfFintype_apply, ZMod.card_units_eq_totient,
+    ENNReal.mul_inv (Or.inl two_ne_zero) (Or.inl ENNReal.ofNat_ne_top), mul_comm (2 : ℝ≥0∞)⁻¹]
+  refine mul_le_mul' (ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hle desc hdesc).2)) ?_
+  refine (half_le_uniformList_odd_challengeVal (challengeWidth n)).trans ?_
+  refine Probability.PMF.bind_apply_mono_on_support _ true fun ch _ => ?_
+  by_cases hodd : Odd (challengeVal ch)
+  · simp [hodd, verifyWord_encodeSig_negOne_one desc (hle desc hdesc).1 hodd]
+  · simp [hodd]
 
-/-- Any RSA generator whose supported totients are frequently bounded by a constant `M` violates
-`EUFIDCMA gen challengeWidth` (for any `challengeWidth`), witnessed by `0`-query
-`zeroQueryOneForger`. -/
+/-- Any RSA generator whose supported keys frequently satisfy `1 < desc.e` and
+`desc.modulus.totient ≤ M` violates `EUFIDCMA gen challengeWidth` (for any `challengeWidth`),
+witnessed by `0`-query `zeroQueryNegOneForger`. -/
 theorem not_eufIdCma_of_bounded_totient {gen : RSAGen} (challengeWidth : ℕ → ℕ)
-    (M : ℕ) (hM : ∃ᶠ n in Filter.atTop, ∀ desc ∈ (gen n).support, desc.modulus.totient ≤ M) :
+    (M : ℕ)
+    (hM : ∃ᶠ n in Filter.atTop, ∀ desc ∈ (gen n).support, 1 < desc.e ∧ desc.modulus.totient ≤ M) :
     ¬ EUFIDCMA gen challengeWidth := by
   intro heuf
-  have hneg := heuf zeroQueryOneForger isOraclePPT_zeroQueryOneForger
+  have hneg := heuf zeroQueryNegOneForger isOraclePPT_zeroQueryNegOneForger
   rcases eq_or_ne M 0 with rfl | hMpos
   · obtain ⟨n, hn⟩ := hM.exists
     obtain ⟨desc, hdesc⟩ := (gen n).support_nonempty
-    have h0 := hn desc hdesc
+    have h0 := (hn desc hdesc).2
     have hpos := Nat.totient_pos.mpr desc.modulus_pos
     omega
-  exact not_negligible_of_frequently_ge (inv_ne_zero (Nat.cast_ne_zero.mpr hMpos))
-    (hM.mono fun _ h => inv_totient_le_succProbability_zeroQueryOneForger gen challengeWidth h) hneg
+  exact not_negligible_of_frequently_ge
+    (inv_ne_zero (mul_ne_zero two_ne_zero (Nat.cast_ne_zero.mpr hMpos)))
+    (hM.mono fun _ h => inv_two_mul_totient_le_succProbability_zeroQueryNegOneForger
+      gen challengeWidth h) hneg
 
 /-- `1`-`sign`-query Shamir IBS forger: queries `sign ([], [])` and replays the returned signature
 on the fresh message `[true]`, succeeding whenever the two independent `H₂` draws collide. -/
@@ -604,7 +637,8 @@ private theorem length_encodeSig_lt_of_lt {N e t s : ℕ} (ht : t < N) (hs : s <
   simp only [Nat.size_eq_bits_len] at htsize hssize ⊢
   omega
 
-private theorem shamirIBSEufIdCmaGame_signReplayForger_desc_ge (n : ℕ) (w : ℕ) (desc : RSADesc) :
+private theorem shamirIBSEufIdCmaGame_signReplayForger_desc_ge (n w : ℕ) (desc : RSADesc)
+    (he : 1 < desc.e) :
     (2 ^ w : ℝ≥0∞)⁻¹ ≤
       ((ProbOracleComp.runWith (realShamirOracle n w desc)
         (signReplayForger n (encRSAPublicKey desc.publicKey)) ⟨[], [], [], []⟩).bind
@@ -629,115 +663,56 @@ private theorem shamirIBSEufIdCmaGame_signReplayForger_desc_ge (n : ℕ) (w : �
     have hinj := hashPoint_injective (a₁ := ([], commitWord desc.modulus desc.e r, [true]))
       (a₂ := ([], commitWord desc.modulus desc.e r, [])) heq
     simp at hinj
-  have hr_cop : Nat.Coprime r desc.modulus := by
-    simp only [sampleNonceWord, ProbComp.eval_map, PMF.mem_support_map_iff] at hr
-    rcases hr with ⟨m, _, rfl⟩
-    exact coprime_unitOrOne desc.modulus m
-  have hver := verifyWord_signCoreWord_extractKey desc (zmodUnitToNat_lt u)
-    (coprime_zmodUnitToNat u) hr_cop (challengeVal ch0)
+  have hver := verifyWord_signCoreWord_of_mem_support_sampleNonceWord desc he
+    (zmodUnitToNat_lt u) (coprime_zmodUnitToNat u) hr (challengeVal_pos ch0)
   simp only [signCoreWord] at hver
   simp only [signCoreWord, decodeSig_encodeSig, List.lookup_cons, beq_self_eq_true,
     beq_false_of_ne hpt_ne, List.lookup_nil, List.contains_nil, List.contains_cons,
     Bool.not_false, Bool.and_true, PMF.bind_bind, PMF.pure_bind, PMF.bind_apply, PMF.pure_apply]
-  have hneq : (([], [true]) == (([] : List Bool), ([] : List Bool))) = false := by decide
   refine le_trans ?_ (le_tsum _ ch0)
-  simp [hver, hneq, BitString.uniformList_apply, BitString.length_of_mem_support_uniformList hch0]
+  simp [hver, BitString.uniformList_apply, BitString.length_of_mem_support_uniformList hch0]
 
-/-- Unconditional `1`-`sign`-query lower bound: for every `RSAGen`, `challengeWidth`, and `n`,
+/-- `1`-`sign`-query lower bound: whenever every key in `(gen n).support` satisfies `1 < desc.e`,
 `signReplayForger` succeeds in `shamirIBSEufIdCmaGame` with probability at least
 `(2 ^ challengeWidth n : ℝ≥0)⁻¹`. -/
 theorem inv_two_pow_le_succProbability_signReplayForger
-    (gen : RSAGen) (challengeWidth : ℕ → ℕ) (n : ℕ) :
+    (gen : RSAGen) (challengeWidth : ℕ → ℕ) {n : ℕ}
+    (he : ∀ desc ∈ (gen n).support, 1 < desc.e) :
     (2 ^ challengeWidth n : ℝ≥0)⁻¹ ≤
       Game.succProbability (shamirIBSEufIdCmaGame gen challengeWidth signReplayForger n) := by
   refine Game.le_succProbability_iff_le_apply_true.mpr ?_
   rw [ENNReal.coe_inv (pow_ne_zero _ two_ne_zero), ENNReal.coe_pow, ENNReal.coe_ofNat]
   unfold shamirIBSEufIdCmaGame
-  exact Probability.PMF.le_bind_apply_on_support _ fun desc _ =>
-    shamirIBSEufIdCmaGame_signReplayForger_desc_ge n (challengeWidth n) desc
+  exact Probability.PMF.le_bind_apply_on_support _ fun desc hdesc =>
+    shamirIBSEufIdCmaGame_signReplayForger_desc_ge n (challengeWidth n) desc (he desc hdesc)
 
-/-- Whenever `fun n => (1 / 2 ^ challengeWidth n : ℝ≥0)` is not negligible, **every** RSA
-generator fails `EUFIDCMA gen challengeWidth`, witnessed by `1`-`sign`-query
-`signReplayForger`. -/
+/-- Whenever supported exponents eventually satisfy `1 < desc.e` and
+`fun n => (1 / 2 ^ challengeWidth n : ℝ≥0)` is not negligible, `EUFIDCMA gen challengeWidth` fails,
+witnessed by `1`-`sign`-query `signReplayForger`. -/
 theorem not_eufIdCma_of_not_negligible_challenge {gen : RSAGen}
     (challengeWidth : ℕ → ℕ)
+    (he : ∀ᶠ n in Filter.atTop, ∀ desc ∈ (gen n).support, 1 < desc.e)
     (hnot : ¬ Negligible fun n => (1 / 2 ^ challengeWidth n : ℝ≥0)) :
-    ¬ EUFIDCMA gen challengeWidth := by
-  intro heuf
-  apply hnot
-  refine negligible_of_le (heuf signReplayForger isOraclePPT_signReplayForger) fun n => ?_
-  simpa [one_div] using inv_two_pow_le_succProbability_signReplayForger gen challengeWidth n
+    ¬ EUFIDCMA gen challengeWidth := fun heuf =>
+  hnot <| negligible_of_eventually_le (heuf signReplayForger isOraclePPT_signReplayForger)
+    (he.mono fun _ h => by
+      simpa only [one_div] using inv_two_pow_le_succProbability_signReplayForger gen _ h)
 
-/-- `1`-`hashId`-query Shamir IBS forger for RSA exponent `e = 1`: queries `hashId []` to recover
-`u = H₁([])` and outputs `([], [], encodeSig (1, u))`, forging unconditionally when `e = 1`. -/
-def eOneForger :
-    ℕ → List Bool → FunctionOracleComp ShamirOracleOp (List Bool × List Bool × List Bool) :=
-  fun _ pk => do
-    let uBits ← List.take pk.length <$>
-      ProbOracleComp.query (ShamirOracleOp.hashId, ([] : List Bool))
-    pure ([], [], encodeSig (1, Decoder.nat.decode uBits))
-
-/-- `eOneForger` is uniform strict oracle PPT. -/
-theorem isOraclePPT_eOneForger : IsOraclePPT encShamirForgery eOneForger := by
-  have hq : IsOraclePPTOn (encProd encUnary encBits) encBits
-      (fun p : ℕ × List Bool => List.take p.2.length <$>
-        ProbOracleComp.query (ShamirOracleOp.hashId, ([] : List Bool))) :=
-    IsOraclePPTOn.query_take_with (opEncoding := encShamirOracleOp)
-      (ComputableInPolyTime.const ShamirOracleOp.hashId)
-      (ComputableInPolyTime.const ([] : List Bool))
-      (ComputableInPolyTime.length_bits_comp ComputableInPolyTime.id'.snd')
-  simpa only [IsOraclePPT, eOneForger, bind_pure_comp] using
-    hq.map_with ((ComputableInPolyTime.const ([] : List Bool)).prod
-      ((ComputableInPolyTime.const ([] : List Bool)).prod
-        (computableInPolyTime_encodeSig.comp ((ComputableInPolyTime.const 1).prod
-          (Decoder.nat.computableInPolyTime.comp ComputableInPolyTime.id'.snd')))))
-
-private theorem length_encNat_lt_encRSAPublicKey {N e u : ℕ} (hu : u < N) :
-    (encNat u).length ≤ (encRSAPublicKey ⟨N, e⟩).length := by
-  have husize : u.size ≤ N.size := Nat.size_le_size hu.le
-  rw [encRSAPublicKey_apply, length_encProd, Encoding.encNat_apply, Encoding.encNat_apply]
-  simp only [Nat.size_eq_bits_len] at husize ⊢
-  omega
-
-/-- Whenever every key in `(gen n).support` has `desc.e = 1`, `eOneForger` wins
-`shamirIBSEufIdCmaGame` with probability `1` (exact `PMF.pure true`). -/
-theorem shamirIBSEufIdCmaGame_eOneForger_eq_pure_true
-    (gen : RSAGen) (challengeWidth : ℕ → ℕ) {n : ℕ}
-    (he1 : ∀ desc ∈ (gen n).support, desc.e = 1) :
-    shamirIBSEufIdCmaGame gen challengeWidth eOneForger n = PMF.pure true := by
+/-- Whenever every key in `(gen n).support` has `desc.e ≤ 1`, `verifyWord` unconditionally rejects
+every signature, so `shamirIBSEufIdCmaGame` returns `PMF.pure false` for every forger. -/
+theorem shamirIBSEufIdCmaGame_eq_pure_false_of_e_le_one
+    (gen : RSAGen) (challengeWidth : ℕ → ℕ)
+    (program : ℕ → List Bool →
+      FunctionOracleComp ShamirOracleOp (List Bool × List Bool × List Bool))
+    {n : ℕ} (he : ∀ desc ∈ (gen n).support, desc.e ≤ 1) :
+    shamirIBSEufIdCmaGame gen challengeWidth program n = PMF.pure false := by
   unfold shamirIBSEufIdCmaGame
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun desc hdesc => ?_).trans
-    (PMF.bind_const _ (PMF.pure true))
-  have : NeZero desc.modulus := ⟨desc.modulus_pos.ne'⟩
-  dsimp only [eOneForger]
-  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-    PMF.bind_map]
-  simp only [ProbOracleComp.runWith_pure, realShamirOracle, realH1Query, realH2Query, memoize,
-    List.lookup_nil, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind,
-    PMF.pure_bind, shamirFinishCheck, Function.comp_def, Prod.map, id_eq]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun u _ => ?_).trans
-    (PMF.bind_const _ (PMF.pure true))
-  rw [List.take_of_length_le (length_encNat_lt_encRSAPublicKey (zmodUnitToNat_lt u)),
-    Decoder.nat.decode_enc]
-  simp only [List.lookup_cons, beq_self_eq_true, List.contains_nil,
-    Bool.not_false, Bool.and_true, PMF.pure_bind]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun ch _ => ?_).trans
-    (PMF.bind_const _ (PMF.pure true))
-  simp only [verifyWord, decodeSig_encodeSig, desc.modulus_gt_one, zmodUnitToNat_lt u,
-    powMod_of_ne_zero desc.modulus_pos.ne', he1 desc hdesc, pow_one, one_pow,
-    Nat.mod_eq_of_lt desc.modulus_gt_one, Nat.mod_eq_of_lt (zmodUnitToNat_lt u), mul_one,
-    beq_self_eq_true, decide_true, Bool.and_true,
-    decide_eq_true (Nat.coprime_one_left _), decide_eq_true (coprime_zmodUnitToNat u)]
-
-/-- Any RSA generator whose supported exponents frequently equal `1` violates
-`EUFIDCMA gen challengeWidth`, witnessed by `1`-`hashId`-query `eOneForger`. -/
-theorem not_eufIdCma_of_e_eq_one {gen : RSAGen} (challengeWidth : ℕ → ℕ)
-    (he1 : ∃ᶠ n in Filter.atTop, ∀ desc ∈ (gen n).support, desc.e = 1) :
-    ¬ EUFIDCMA gen challengeWidth := by
-  intro heuf
-  have hneg := heuf eOneForger isOraclePPT_eOneForger
-  refine not_negligible_of_frequently_ge one_ne_zero (he1.mono fun n hn => ?_) hneg
-  rw [shamirIBSEufIdCmaGame_eOneForger_eq_pure_true gen challengeWidth hn]
-  simp [Game.succProbability]
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun desc hdesc => ?_).trans
+    (PMF.bind_const _ (PMF.pure false))
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun p _ => ?_).trans
+    (PMF.bind_const _ (PMF.pure false))
+  rcases p with ⟨⟨id, msg, sig⟩, st⟩
+  simp only [shamirFinishCheck, verifyWord_of_e_le_one (pk := desc.publicKey) (he desc hdesc),
+    Bool.false_and, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_const]
 
 end Cslib.Crypto.ShamirIBS

@@ -259,7 +259,18 @@ example (n : ℕ) (msg : List Bool) (cache : List (List Bool × BitString 3)) :
     rw [hsmul, hg]
     decide
   rw [← hpk, ← hz]
-  exact schnorrDecodableGroups.pbsSignSessionHonest_complete n d23 3 (Nat.bits 3) _ _ rfl msg cache
+  have hpk0 : ((3 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23) ≠ 0 := by
+    intro h0
+    have := congrArg (schnorrGroups.encode d23) h0
+    rw [hpk] at this
+    exact absurd this (by decide : pk23 ≠ schnorrGroups.encode d23 0)
+  have hz0 : ((5 : ZMod (schnorrGroups.order d23)) • schnorrGroups.generator d23) ≠ 0 := by
+    intro h0
+    have := congrArg (schnorrGroups.encode d23) h0
+    rw [hz] at this
+    exact absurd this (by decide : z23 ≠ schnorrGroups.encode d23 0)
+  exact schnorrDecodableGroups.pbsSignSessionHonest_complete n d23 3 (Nat.bits 3) _ _ hpk0 hz0 rfl
+    msg cache
 
 /-- Concrete stateful cheating signer on `d23` echoing challenges in `(cm₁, resp)` state. -/
 noncomputable def concreteWordSigner :
@@ -845,18 +856,22 @@ theorem pbsROMVerify_rejects_twist_and_zero_tags (d : schnorrDecodableGroups.Des
     have h0 : ofBits [] = 0 := rfl
     simp [SchnorrGroup.isElem, h0]
   refine ⟨htw, hzero, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, htw, ProbOracleComp.runWith_pure]
-  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, htw, ProbOracleComp.runWith_pure]
-  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hzero, ProbOracleComp.runWith_pure]
-  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hzero, ProbOracleComp.runWith_pure]
-  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, htw, ProbOracleComp.runWith_map,
-      PMF.map, PMF.bind_const]
-  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hzero, ProbOracleComp.runWith_map,
-      PMF.map, PMF.bind_const]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, pbsKeyValid, htw,
+      ProbOracleComp.runWith_pure]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, pbsKeyValid, htw,
+      ProbOracleComp.runWith_pure]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, pbsKeyValid, hzero,
+      ProbOracleComp.runWith_pure]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, pbsKeyValid, hzero,
+      ProbOracleComp.runWith_pure]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, pbsKeyValid, htw,
+      ProbOracleComp.runWith_map, PMF.map, PMF.bind_const]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, pbsKeyValid, hzero,
+      ProbOracleComp.runWith_map, PMF.map, PMF.bind_const]
   · simp only [pbsStaticInfoNativeROMScheme, pbsStaticInfoEncodedROMScheme, Decoder.decode_enc,
-      htw, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      pbsKeyValid, htw, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   · simp only [pbsStaticInfoNativeROMScheme, pbsStaticInfoEncodedROMScheme, Decoder.decode_enc,
-      hzero, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      pbsKeyValid, hzero, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 private theorem encPbsSignatureWord_append_false (sig : PbsSignatureWord) :
     encPbsSignatureWord sig ++ [false] =
@@ -868,7 +883,7 @@ trailing-`false` scalar padding, and non-canonical outer wire framing across eve
 `DecodablePrimeOrderGroupFamily`. -/
 theorem pbsROMVerify_rejects_malleated_and_unframed_signatures
     (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
-    (pk z sk msg : List Bool) (u zv : F.Carrier d)
+    (pk z sk msg : List Bool) (u zv : F.Carrier d) (hu : u ≠ 0) (hzv : zv ≠ 0)
     (hsk : (ofBits sk : ZMod (F.order d)) • F.generator d = u)
     (sig : PbsSignatureWord) (cache : List (List Bool × BitString m)) :
     let reply := fun (q : Unit × List Bool) (st : List (List Bool × BitString m)) =>
@@ -917,7 +932,8 @@ theorem pbsROMVerify_rejects_malleated_and_unframed_signatures
   refine ⟨decodeCanonicalPbsSignatureWord_enc sig,
     malleatePbsSigShift_ne_self F.toPrimeOrderGroupFamily d sig,
     malleatePbsSigPad_ne_self sig,
-    F.pbsSignSessionHonest_complete n d m sk u zv hsk msg cache, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    F.pbsSignSessionHonest_complete n d m sk u zv hu hzv hsk msg cache, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩
   · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hsh sig, ProbOracleComp.runWith_pure]
   · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hpd sig, ProbOracleComp.runWith_pure]
   · have hcont : ∀ (r : Unit × List Bool → List (List Bool × BitString m) →
@@ -947,5 +963,128 @@ theorem pbsROMVerify_rejects_malleated_and_unframed_signatures
   · rw [encPbsSignatureWord_append_false]
     simp only [pbsStaticInfoNativeROMScheme, pbsStaticInfoEncodedROMScheme, Decoder.decode_enc,
       hdeltaPad, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+
+/-! ### Identity (`encode d 0`) keygen exclusion, verifier rejection, and support completeness -/
+
+/-- Executable `d23` `pbsKeyValid` positive and identity-element rejection checks. -/
+theorem d23_pbsKeyValid_decide :
+    schnorrDecodableGroups.pbsKeyValid d23 pk23 z23 = true ∧
+    schnorrDecodableGroups.pbsKeyValid d23 pk23 (schnorrGroups.encode d23 0) = false ∧
+    schnorrDecodableGroups.pbsKeyValid d23 (schnorrGroups.encode d23 0) z23 = false ∧
+    schnorrDecodableGroups.pbsKeyValid d23 (schnorrGroups.encode d23 0)
+      (schnorrGroups.encode d23 0) = false := by
+  have hg : schnorrGroups.encode d23 (schnorrGroups.generator d23) = Nat.bits 2 :=
+    (SchnorrGroup.encode_generator d23).trans rfl
+  have hid : schnorrGroups.encode d23 0 = [true] := by
+    have hsmul := (schnorrGroups.smul_encode d23 0 (schnorrGroups.generator d23)).symm
+    simp only [Nat.cast_zero, zero_smul, hg] at hsmul
+    exact hsmul.trans (by decide)
+  simp only [pbsKeyValid, schnorrDecodableGroups_isElem, hid]
+  decide
+
+/-- Universal keygen non-identity support guarantees and full honest-support completeness across
+every `DecodablePrimeOrderGroupFamily`: neither a zero public tag nor a zero public key ever lies in
+`(F.pbsStaticInfoNativeROMScheme n d m).keyGen.support`, every supported key pair satisfies
+`pbsKeyValid`, interactive signing followed by `pbsROMVerify` succeeds with probability `1` on
+every supported key pair, and `pbsStaticInfoNativeROMScheme` satisfies `Scheme.Correct`. -/
+theorem pbsStaticInfoKeyGen_nonzero_support_and_completeness
+    (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (pkWord skWord msg : List Bool) (cache : List (List Bool × BitString m)) :
+    (encPbsKeyPairWord (pkWord, F.encode d 0), skWord) ∉
+      (F.pbsStaticInfoNativeROMScheme n d m).keyGen.support ∧
+    (encPbsKeyPairWord (F.encode d 0, pkWord), skWord) ∉
+      (F.pbsStaticInfoNativeROMScheme n d m).keyGen.support ∧
+    (F.pbsStaticInfoNativeROMScheme n d m).Correct ∧
+    ∀ keys ∈ (ProbComp.eval (F.pbsStaticInfoKeyGen n d)).support,
+      let (pk, z) := (Decoder.bits.pair Decoder.bits).decode keys.1
+      let (sk, _) := (Decoder.bits.pair Decoder.bits).decode keys.2
+      pk ≠ F.encode d 0 ∧ z ≠ F.encode d 0 ∧ F.pbsKeyValid d pk z = true ∧
+      (ProbOracleComp.runWith
+        (fun (q : Unit × List Bool) st =>
+          ((ROMSignature.oracle (BitString m) q.2 st).map (Prod.map List.ofFn id)))
+        (do
+          match ← F.pbsSignSessionHonest n d m pk sk z msg with
+          | none => return false
+          | some sig => F.pbsROMVerify d m pk z msg sig)
+        cache).map Prod.fst = PMF.pure true := by
+  have hkv {keys : List Bool × List Bool}
+      (hkeys : keys ∈ (ProbComp.eval (F.pbsStaticInfoKeyGen n d)).support) :
+      let (pk, z) := (Decoder.bits.pair Decoder.bits).decode keys.1
+      pk ≠ F.encode d 0 ∧ z ≠ F.encode d 0 ∧ F.pbsKeyValid d pk z = true := by
+    obtain ⟨x, α, -, -, hxg, hαg, rfl⟩ := F.exists_of_mem_support_pbsStaticInfoKeyGen n d hkeys
+    simp only [Decoder.decode_enc, F.pbsKeyValid_encode]
+    simp [(F.encode_injective d).eq_iff, hxg, hαg]
+  exact ⟨fun hmem => (hkv hmem).2.1 (by simp only [Decoder.decode_enc]),
+    fun hmem => (hkv hmem).1 (by simp only [Decoder.decode_enc]),
+    F.pbsStaticInfoNativeROMScheme_correct n d m, fun keys hkeys =>
+      ⟨(hkv hkeys).1, (hkv hkeys).2.1, (hkv hkeys).2.2,
+        F.pbsSignSessionHonest_complete_of_mem_support n d m hkeys msg cache⟩⟩
+
+/-- Universal rejection of the group identity `F.encode d 0` as either public tag `z` or public key
+`pk` by both `pbsROMVerify` and `pbsStaticInfoNativeROMScheme.verify`, including the 0-signing-query
+1-RO-query universal forgery programs on every `DecodablePrimeOrderGroupFamily`. -/
+theorem pbsROMVerify_and_nativeScheme_reject_zero_tag_and_zero_pk
+    (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ)
+    (u zv : F.Carrier d) (msg rawSig : List Bool) (sig : PbsSignatureWord)
+    (cache : List (List Bool × BitString m)) :
+    let idW := F.encode d 0
+    let cm0 : PbsCommitPairWord := ⟨idW, idW⟩
+    let reply := fun (q : Unit × List Bool) (st : List (List Bool × BitString m)) =>
+      ((ROMSignature.oracle (BitString m) q.2 st).map (Prod.map List.ofFn id))
+    let sch := F.pbsStaticInfoNativeROMScheme n d m
+    (F.pbsKeyValid d (F.encode d u) (F.encode d zv) = true ↔ u ≠ 0 ∧ zv ≠ 0) ∧
+    F.pbsKeyValid d (F.encode d u) idW = false ∧
+    F.pbsKeyValid d idW (F.encode d zv) = false ∧
+    ProbOracleComp.runWith reply (F.pbsROMVerify d m (F.encode d u) idW msg sig) cache =
+      PMF.pure (false, cache) ∧
+    ProbOracleComp.runWith reply (F.pbsROMVerify d m idW (F.encode d zv) msg sig) cache =
+      PMF.pure (false, cache) ∧
+    (ProbOracleComp.runWith reply (do
+        let eps ← List.take m <$>
+          ProbOracleComp.query ((), encPbsHashInput (cm0, idW, msg))
+        F.pbsROMVerify d m (F.encode d u) idW msg ⟨[], [], [], (ofBits eps % F.order d).bits⟩)
+      cache).map Prod.fst = PMF.pure false ∧
+    (ProbOracleComp.runWith reply (do
+        let eps ← List.take m <$>
+          ProbOracleComp.query ((), encPbsHashInput (cm0, F.encode d zv, msg))
+        F.pbsROMVerify d m idW (F.encode d zv) msg ⟨[], (ofBits eps % F.order d).bits, [], []⟩)
+      cache).map Prod.fst = PMF.pure false ∧
+    sch.verify (encPbsKeyPairWord (F.encode d u, idW)) msg rawSig = pure false ∧
+    sch.verify (encPbsKeyPairWord (idW, F.encode d zv)) msg rawSig = pure false ∧
+    (OracleComp.runWith (ROMSignature.oracle (BitString m)) (do
+        let eps ← OracleComp.query (encPbsHashInput (cm0, idW, msg))
+        let s : PbsSignatureWord := ⟨[], [], [], (ofBits (List.ofFn eps) % F.order d).bits⟩
+        sch.verify (encPbsKeyPairWord (F.encode d u, idW)) msg (encPbsSignatureWord s))
+      cache).map Prod.fst = PMF.pure false ∧
+    (OracleComp.runWith (ROMSignature.oracle (BitString m)) (do
+        let eps ← OracleComp.query (encPbsHashInput (cm0, F.encode d zv, msg))
+        let s : PbsSignatureWord := ⟨[], (ofBits (List.ofFn eps) % F.order d).bits, [], []⟩
+        sch.verify (encPbsKeyPairWord (idW, F.encode d zv)) msg (encPbsSignatureWord s))
+      cache).map Prod.fst = PMF.pure false := by
+  have hkiff : F.pbsKeyValid d (F.encode d u) (F.encode d zv) = true ↔ u ≠ 0 ∧ zv ≠ 0 := by
+    simp [F.pbsKeyValid_encode]
+  have hkz : F.pbsKeyValid d (F.encode d u) (F.encode d 0) = false := by simp
+  have hkpk : F.pbsKeyValid d (F.encode d 0) (F.encode d zv) = false := by simp
+  have hschz (r : List Bool) :
+      (F.pbsStaticInfoNativeROMScheme n d m).verify
+        (encPbsKeyPairWord (F.encode d u, F.encode d 0)) msg r = pure false := by
+    simp only [pbsStaticInfoNativeROMScheme, pbsStaticInfoEncodedROMScheme, Decoder.decode_enc,
+      hkz, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  have hschpk (r : List Bool) :
+      (F.pbsStaticInfoNativeROMScheme n d m).verify
+        (encPbsKeyPairWord (F.encode d 0, F.encode d zv)) msg r = pure false := by
+    simp only [pbsStaticInfoNativeROMScheme, pbsStaticInfoEncodedROMScheme, Decoder.decode_enc,
+      hkpk, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨hkiff, hkz, hkpk, ?_, ?_, ?_, ?_, hschz rawSig, hschpk rawSig, ?_, ?_⟩
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hkz, ProbOracleComp.runWith_pure]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hkpk, ProbOracleComp.runWith_pure]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hkz, ProbOracleComp.runWith_map,
+      PMF.map, PMF.bind_const]
+  · simp [DecodablePrimeOrderGroupFamily.pbsROMVerify, hkpk, ProbOracleComp.runWith_map,
+      PMF.map, PMF.bind_const]
+  · simp only [OracleComp.runWith_bind, hschz, OracleComp.runWith_pure, PMF.map, PMF.bind_bind,
+      PMF.pure_bind, Function.comp_def, PMF.bind_const]
+  · simp only [OracleComp.runWith_bind, hschpk, OracleComp.runWith_pure, PMF.map, PMF.bind_bind,
+      PMF.pure_bind, Function.comp_def, PMF.bind_const]
 
 end CslibFrontierTests.Crypto.PartiallyBlindSigSecurity

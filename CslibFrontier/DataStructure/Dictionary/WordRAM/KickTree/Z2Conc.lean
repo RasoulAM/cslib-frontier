@@ -709,10 +709,6 @@ private theorem toOuterMeasure_z2CubeSumTrunc_le {c U n_max : ℕ} (hth : kickTh
       simp only [hovf (z2Pair_equiv_bucket hth (f, sb)), and_true])
   · have hSB_pos : 0 < SB := Nat.two_pow_pos _
     have : Nonempty (Fin SB) := ⟨⟨0, hSB_pos⟩⟩
-    have hr_pos : 0 < rCap := by
-      dsimp only [rCap, z2CapKick]
-      positivity
-    have hnum_pos : 0 < numZ2Buckets n_max := Nat.two_pow_pos _
     have hB_SB f : #(B_f f) ≤ SB := (hB f).trans_eq (two_pow_z2SubBits_eq n_max).symm
     have hk3 : 3 ≤ 2 * mConc c n_max * (4 * (slabScale n_max) ^ 10) := by
       have hpow : 1 ≤ (slabScale n_max) ^ 10 := one_le_pow₀ (slabScale_pos n_max)
@@ -726,7 +722,7 @@ private theorem toOuterMeasure_z2CubeSumTrunc_le {c U n_max : ℕ} (hth : kickTh
       (a := 96 * numZ2Buckets n_max) hth hh le_rfl B_f hB hdisj
       (fun f ρ => ∑ sb : Fin SB, let m := #{u ∈ (B_f f).attach | ρ u = sb}
         if 2 ≤ m ∧ m ≤ rCap then bktTableCells m else 0)
-      (fun f ρ => ?_) (fun f => ?_) ?_ (by positivity) (by omega) (by omega)
+      (fun f ρ => ?_) (fun f => ?_) ?_ (by omega)
       (z2CubeSumTrunc_budget hth) S (fun t ht => ?_)) (inv_256_pow_five_le_four hth)
     · refine sum_bktTableCells_trunc_le (fun sb => #{u ∈ (B_f f).attach | ρ u = sb}) ?_
       have hfib := (Finset.card_eq_sum_card_fiberwise (f := ρ) (s := (B_f f).attach)

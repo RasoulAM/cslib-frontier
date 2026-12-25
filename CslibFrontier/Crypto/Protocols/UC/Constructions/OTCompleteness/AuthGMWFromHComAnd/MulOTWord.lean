@@ -32,6 +32,9 @@ and `HComMulProtocolWord` (#1212).
   writes, while `fMulOTWord` (`HComMulProtocolWord.MultiOT`) passes `eagerNorm = false` so raw
   submitted sender messages satisfy the request-only additive growth bound and normalize lazily on
   receiver `query` via `BitString.listRow L 0`.
+* **Bounds-checked request lookup:** `lookupMulReq c` (with `lookupMulReq_inBounds` and
+  `lookupMulReq_cons_of_inBounds`) filters stored `MulSpec` association lists by
+  `MulSpec.inBounds c`, shared across `HComMulSimWord` and `HComMulProtocolWord`.
 
 ## Model boundary
 
@@ -50,6 +53,7 @@ model (`CslibFrontier/Crypto/Protocols/UC/WordInterface.lean`,
   `OTOutput (List Bool)`.
 * `Cslib.Crypto.Protocols.UC.mulOTPartyPort`, `mulOTBackPort`: two-party and backdoor word ports for
   `MulOTSID`-indexed multi-session string OT.
+* `Cslib.Crypto.Protocols.UC.lookupMulReq`: bounds-checked multiplication request lookup.
 * `Cslib.Crypto.Protocols.UC.MulOTWordState`, `encMulOTWordState`,
   `mulOTWordStateDecoder`: four-table OT word state and framing codecs.
 * `Cslib.Crypto.Protocols.UC.MulOTWordState.toSession`, `MulOTWordState.recvOut`,
@@ -58,6 +62,8 @@ model (`CslibFrontier/Crypto/Protocols/UC/WordInterface.lean`,
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.lookupMulReq_inBounds`, `lookupMulReq_cons_of_inBounds`:
+  in-bounds guarantee and `Function.update` law for `lookupMulReq`.
 * `Cslib.Crypto.Protocols.UC.MulOTWordState.recvOut_eq_receiverOutput`,
   `MulOTWordState.stepIn_toSession`, `MulOTWordState.stepBack_toSession`: exact single-step
   refinement laws against `fotFixedLenInput` and `fotFixedLenBackdoor` for both eager and lazy
@@ -123,6 +129,38 @@ for the message-independent `OTBackdoor` / `OTBackdoorReply` interface. -/
 @[expose] def mulOTBackPort :
     WordPort (SubSessionBackdoor MulOTSID OTBackdoor) OTBackdoorReply :=
   subSessionBackdoorPort mulOTSIDDecoder fotBoolBackPort
+
+/-! ### Bounds-checked multiplication request lookup -/
+
+/-- Bounds-checked request lookup: returns `l.lookup mId` only when the stored `MulSpec` satisfies
+`MulSpec.inBounds c`, sanitizing unreachable decoded states. -/
+@[expose] def lookupMulReq (c : ℕ) (l : List (ℕ × MulSpec)) (mId : ℕ) : Option MulSpec :=
+  match l.lookup mId with
+  | some sp => if sp.inBounds c then some sp else none
+  | none => none
+
+/-- Every specification returned by `lookupMulReq c` satisfies `MulSpec.inBounds c = true`. -/
+theorem lookupMulReq_inBounds {c : ℕ} {l : List (ℕ × MulSpec)} {mId : ℕ} {sp : MulSpec}
+    (h : lookupMulReq c l mId = some sp) : sp.inBounds c = true := by
+  dsimp only [lookupMulReq] at h
+  cases hl : l.lookup mId with
+  | none => simp [hl] at h
+  | some sp' =>
+    rw [hl] at h
+    by_cases hb : sp'.inBounds c = true
+    · simp only [hb, ↓reduceIte, Option.some.injEq] at h
+      exact h ▸ hb
+    · simp [hb] at h
+
+/-- Prepending an in-bounds `(m, sp)` updates `lookupMulReq c` via `Function.update`. -/
+theorem lookupMulReq_cons_of_inBounds {c : ℕ} (m : ℕ) {sp : MulSpec}
+    (l : List (ℕ × MulSpec)) (hsp : sp.inBounds c = true) :
+    (fun m' => lookupMulReq c ((m, sp) :: l) m') =
+      Function.update (fun m' => lookupMulReq c l m') m (some sp) := by
+  funext m'
+  dsimp only [lookupMulReq]
+  rw [congrFun (lookup_cons_eq_functionUpdate m sp l) m']
+  by_cases hm : m' = m <;> simp [Function.update, hm, hsp]
 
 /-! ### Shared four-table `MulOTWordState`, transitions, and refinement core -/
 

@@ -188,17 +188,14 @@ abbrev CLForger (P : PairingGroupFamily) : Type :=
 @[expose] def CLForger.IsOraclePPT {P : PairingGroupFamily} (forger : CLForger P) : Prop :=
   IsOraclePPTOn (encProd encUnary (encWordPublicKey P)) encWordForgery (fun p => forger p.1 p.2)
 
-/-- Stateful word-level signing oracle for Scheme A: signs canonical messages via `clSignWord` and
-logs the queried message word; answers non-canonical queries with `[]` without logging. -/
+/-- Stateful word-level signing oracle for Scheme A: invokes `clSignWord P n sk req.2` (which
+rejects non-canonical message words with `[]`) and logs the queried message word `req.2`. -/
 @[expose] noncomputable def clSigningOracle (P : PairingGroupFamily) (n : ℕ)
     (sk : WordSecretKey P) (req : Unit × List Bool) :
     StateT (List (List Bool)) ProbComp (List Bool) :=
-  fun queried =>
-    if isValidMsg P.G₀ sk.groupParameters req.2 then do
-      let sig ← clSignWord P n sk req.2
-      return (sig, req.2 :: queried)
-    else
-      return ([], queried)
+  fun queried => do
+    let sig ← clSignWord P n sk req.2
+    return (sig, req.2 :: queried)
 
 /-- Fixed-descriptor adaptive EUF-CMA experiment at `d`: sample `⟨pk, sk⟩ ← clKeyGenWord`, run
 `forger` with `clSigningOracle`, and accept valid forgeries on unqueried message words. -/
@@ -251,7 +248,7 @@ private noncomputable def clIdealFunctionOracle (P : PairingGroupFamily) (d : P.
         (encodeSig P d (sign sk (ofBits req.2 : ZMod (P.G₀.order d))
           ((u : ZMod (P.G₀.order d)) • P.G₀.generator d)), req.2 :: queried)
     else
-      PMF.pure ([], queried)
+      PMF.pure ([], req.2 :: queried)
 
 /-- One step of `clSigningOracle` is within `1 / 2 ^ n` of `clIdealFunctionOracle`. -/
 private theorem closeTo_clSigningOracle_ideal (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
@@ -262,14 +259,16 @@ private theorem closeTo_clSigningOracle_ideal (P : PairingGroupFamily) (n : ℕ)
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   unfold clSigningOracle clIdealFunctionOracle
   by_cases hv : isValidMsg P.G₀ d req.2 = true
-  · simp only [hv, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, eval_clSignWord_eq,
-      PMF.bind_map]
+  · simp only [hv, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
+      eval_clSignWord_eq P n ⟨d, x, y⟩ req.2 hv, PMF.bind_map]
     have h := (P.G₀.closeTo_sampleNonzeroExp_units n d).map
       (fun r => (encodeSig P d (sign ⟨(x : ZMod (P.G₀.order d)), (y : ZMod (P.G₀.order d))⟩
         (ofBits req.2 : ZMod (P.G₀.order d)) (r • P.G₀.generator d)), req.2 :: queried))
     simp only [PMF.map_comp, Function.comp_def] at h
     simpa only [← PMF.bind_pure_comp, Function.comp_def] using h
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
+  · have hfalse : isValidMsg P.G₀ d req.2 = false := Bool.eq_false_iff.mpr hv
+    rw [clSignWord_eq_pure_nil_of_invalid P n ⟨d, x, y⟩ req.2 hfalse]
+    simp only [hfalse, Bool.false_eq_true, ↓reduceIte, bind_pure_comp, map_pure, ProbComp.eval_pure]
     exact (CloseTo.refl _).mono zero_le
 
 /-- Projecting the word query log of `clIdealFunctionOracle` via `filterMap (decodeMsg P.G₀ d)`
@@ -289,8 +288,7 @@ private theorem map_runWith_clIdeal_eq_lrsw (P : PairingGroupFamily) (d : P.G₀
       simp [decodeMsg, hv]
     simp only [hv, ↓reduceIte, hdec, PMF.map_comp, Function.comp_def, List.filterMap_cons]
   · have hdec : decodeMsg P.G₀ d req.2 = none := by simp [decodeMsg, hv]
-    simp only [hv, Bool.false_eq_true, ↓reduceIte, hdec]
-    simp [PMF.map]
+    simp [hv, hdec, PMF.map]
 
 /-- Acceptance predicate implication from word-level verification/log check to the algebraic
 LRSW winning condition. -/

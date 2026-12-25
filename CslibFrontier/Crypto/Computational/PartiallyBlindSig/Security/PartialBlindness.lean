@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.PartiallyBlindSig.Scheme
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.Negligible
 
 /-!
