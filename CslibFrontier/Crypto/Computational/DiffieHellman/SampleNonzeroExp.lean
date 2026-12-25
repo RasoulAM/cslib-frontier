@@ -42,6 +42,8 @@ Sampling an exponent uniformly from the nonzero residues `{1, ..., F.order d - 1
   `{1, ..., F.order d - 1}` and nonvanishing in `ZMod (F.order d)`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_sampleNonzeroExp_units`: `1 / 2 ^ n` statistical
   closeness to uniform units `(ZMod (F.order d))ˣ`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_sampleNonzeroExp_uniform`:
+  `(F.order d)⁻¹ + 1 / 2 ^ n` statistical closeness to uniform `ZMod (F.order d)`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_sampleNonzeroExpUnit`: `1 / 2 ^ n` statistical
   closeness of `sampleNonzeroExpUnit` to `PMF.uniformOfFintype (ZMod (F.order d))ˣ`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_sampleNonzeroExp_units_le`: replacing
@@ -133,6 +135,18 @@ theorem closeTo_sampleNonzeroExp_units (n : ℕ) (d : F.Desc) :
   rw [hmap]
   exact (((closeTo_uniform_sampleUnitZMod (F.order d)
     (n + (encNat (F.order d)).length)).symm).map Units.val).mono (ENNReal.coe_le_coe.mpr hbound)
+
+/-- `F.sampleNonzeroExp n d` cast into `ZMod (F.order d)` lies within statistical distance
+`(F.order d)⁻¹ + 1 / 2 ^ n` of uniform `ZMod (F.order d)`. -/
+theorem closeTo_sampleNonzeroExp_uniform (n : ℕ) (d : F.Desc) :
+    CloseTo (PMF.uniformOfFintype (ZMod (F.order d)))
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (F.order d)))
+      ((F.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) := by
+  let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hq0 : (F.order d : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+  refine ((closeTo_uniformOfFintype_zmod_units (F.order d)).trans
+    (F.closeTo_sampleNonzeroExp_units n d).symm).mono ?_
+  rw [ENNReal.coe_add, ENNReal.coe_inv hq0, ENNReal.coe_natCast]
 
 /-- Replacing `sampleNonzeroExp n d` (cast to `ZMod (F.order d)`) by a uniform unit in
 `(ZMod (F.order d))ˣ` changes `Game.advantage` by at most `1 / 2 ^ n`. -/

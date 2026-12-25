@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.VerifiablyEncryptedSig.Scheme
+import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Crypto.Computational.Pairing.BLSSecurity
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Probabilistic.Oracle.Time
@@ -42,16 +43,17 @@ assumptions**:
    intermediate unforgeability step against uniform strict oracle-PPT forgers with adaptive access
    to three oracles — the random oracle `H`, VES-creation `CreateVES`, and target-key adjudication
    `Adjudicate` — showing that forging a valid VES on any message not queried to `CreateVES`
-   succeeds with negligible probability. Proved by a direct, zero-loss uniform strict-oracle-PPT
+   succeeds with negligible probability. Proved by a direct uniform strict-oracle-PPT
    reduction (`vesToBlsForger`, `isOraclePPT_vesToBlsForger`) to native BLS EUF-CMA security
-   (`PrimeOrderGroupFamily.CoCDH.eufCma_blsNativeROMScheme`). Structured after
-   Boneh–Gentry–Lynn–Shacham (Section 4.1, Definition 4.1, p. 11; and Section 4, Theorem 4.4),
-   **not** full registered BGLS Theorem 4.4 (full deviations-free Theorem 4.4 and primary-source
-   bibliography and registry verification remain open under `#5293` and `#640`), with explicit
-   deviations noted on `CoCDH.vesUnforgeable`: a stronger freshness guard
-   (`!created.contains mStar`), deterministic `description` families inherited from
-   `CoCDH.eufCma_blsNativeROMScheme`, and the Type-3 asymmetric key-pair formulation
-   (`CslibFrontier.Crypto.Computational.VerifiablyEncryptedSig`).
+   (`PrimeOrderGroupFamily.CoCDH.eufCma_blsNativeROMScheme`). Registered as
+   `bgls-verifiably-encrypted-sig-unforgeability` in
+   `CslibFrontierResults.Entries.PairingSignaturesBFKWBGLS` (citing
+   [BonehGentryLynnShacham2003], Section 4.1, Definition 4.1, p. 11; Section 4.4, Theorem 4.4,
+   pp. 13-14), with explicit deviations from full BGLS Theorem 4.4 noted on
+   `CoCDH.vesUnforgeable` (full deviations-free Theorem 4.4 remains open under `#5293`): a
+   stronger freshness guard (`!created.contains mStar`), deterministic `description` families
+   inherited from `CoCDH.eufCma_blsNativeROMScheme`, and the Type-3 asymmetric key-pair
+   formulation (`CslibFrontier.Crypto.Computational.VerifiablyEncryptedSig`).
 2. **No-adjudication opacity step (`VESOpaqueNoAdj`, `CoCDH.vesOpaqueNoAdj`):** an **intermediate
    step** toward BGLS chosen-VES opacity (Boneh–Gentry–Lynn–Shacham, Section 4.1, Definition 4.2,
    p. 11, and Section 4.4, Theorem 4.5, pp. 14-17), **not** full BGLS Theorem 4.5. Adversaries
@@ -85,20 +87,23 @@ assumptions**:
 ## Main results
 
 * `isOraclePPT_vesToBlsForger`, `succProbability_vesUnforgeGame_le_bls`, `CoCDH.vesUnforgeable`:
-  adaptive VES unforgeability step under `P.G₀.CoCDH P.G₁` (`#5293` and `#640` track full
-  deviations-free Theorem 4.4 and BGLS bibliography/registry verification).
+  adaptive VES unforgeability under `P.G₀.CoCDH P.G₁`, registered as
+  `bgls-verifiably-encrypted-sig-unforgeability` in
+  `CslibFrontierResults.Entries.PairingSignaturesBFKWBGLS` (`#5293` tracks full
+  deviations-free Theorem 4.4).
 * `isPPT_vesOpacityNoAdjToCoCDHAdversary`, `succProbability_vesOpacityNoAdjGame_le_coCdh`,
   `CoCDH.vesOpaqueNoAdj`: no-adjudication opacity step under `P.G₀.CoCDH P.G₁` (`#5293` tracks
   full-adjudication opacity).
 
 ## References
 
-* D. Boneh, C. Gentry, B. Lynn, and H. Shacham, *Aggregate and Verifiably Encrypted Signatures from
-  Bilinear Maps*, EUROCRYPT 2003 (authors' full version `aggreg.pdf`, Section 4.1: Definition 4.1
-  and Definition 4.2, p. 11; Section 4.4: Theorem 4.4, pp. 13-14, and Theorem 4.5, pp. 14-17). No
-  `references.bib` or `register_result` entry is added here (left open for primary-source BGLS
-  bibliography and registry verification alongside `Pairing.BLSSecurity` under `#5293` and `#640`;
-  see `VerifiablyEncryptedSig`).
+* [D. Boneh, C. Gentry, B. Lynn, and H. Shacham, *Aggregate and Verifiably Encrypted Signatures
+  from Bilinear Maps*, EUROCRYPT 2003][BonehGentryLynnShacham2003] (authors' full version
+  `aggreg.pdf`, Section 4.1: Definition 4.1 and Definition 4.2, p. 11; Section 4.4: Theorem 4.4,
+  pp. 13-14, and Theorem 4.5, pp. 14-17). `CoCDH.vesUnforgeable` is registered as
+  `bgls-verifiably-encrypted-sig-unforgeability` in
+  `CslibFrontierResults.Entries.PairingSignaturesBFKWBGLS`; full deviations-free Theorem 4.4
+  and full-adjudication opacity (Theorem 4.5) remain open under `#5293`.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
   Version 0.6][BonehShoup2023], Section 15.5.1 (pp. 627–629).
 -/
@@ -163,13 +168,15 @@ abbrev VESForger (P : PairingGroupFamily) : Type :=
     (fun x => A x.secParam x.groupParameters x.signerPK x.adjPK₁ x.adjPK₂)
 
 /-- Adjudication reply word for payload `payload` against digest word `hWord`: validates exact pair
-framing `(m, ves)` and `vesVerifyWord`, returning `encWordPair ([true], σ)` on valid VES and `[]`
-otherwise. -/
+framing `(m, ves)` and delegates to checked `vesAdjudicateWord`, returning
+`encWordPair ([true], σ)` on valid VES and `[]` otherwise. -/
 @[expose] def vesAdjudicateReplyWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     (pkS pkA₂ skA hWord payload : List Bool) : List Bool :=
   let p := vesPairDecoder.decode payload
-  if encWordPair p = payload ∧ vesVerifyWord P d pkS pkA₂ hWord p.2 = true then
-    encWordPair ([true], vesAdjudicateWord P.toPairingGroupFamily d skA p.2)
+  if encWordPair p = payload then
+    match vesAdjudicateWord P d pkS pkA₂ skA hWord p.2 with
+    | some sigWord => encWordPair ([true], sigWord)
+    | none => []
   else
     []
 
@@ -193,15 +200,15 @@ where `hashCache` is the shared lazy random-oracle cache and `created` logs mess
       let (h, cache') ← ROMSignature.oracle (P.G₀.Carrier d) p.1 cache
       return (vesAdjudicateReplyWord P d pkS pkA₂ skA (P.G₀.encode d h) payload, (cache', created))
 
-/-- The adaptive word-level VES unforgeability game in the random-oracle model: generates signer
-and adjudicator keys, runs `A` with `hash`, `createVES`, and `adjudicate` oracles, and accepts when
-the output `(mStar, vesStar)` verifies under the shared random oracle and `mStar` was never queried
-to `createVES`. -/
+/-- The adaptive word-level VES unforgeability game in the random-oracle model: generates nonzero
+signer and adjudicator keys via `vesSignerKeyGenWord` and `vesAdjKeyGenWord`, runs `A` with
+`hash`, `createVES`, and `adjudicate` oracles, and accepts when the output `(mStar, vesStar)`
+verifies under the shared random oracle and `mStar` was never queried to `createVES`. -/
 @[expose] noncomputable def vesUnforgeGame (P : BiDecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc) [∀ n, Fintype (P.G₀.Carrier (description n))]
     (A : VESForger P.toPairingGroupFamily) (n : ℕ) : Game := do
   let d := description n
-  let (pkS, skS) ← ProbComp.eval (P.G₁.toFamily.schnorrSigKeyGen n d)
+  let (pkS, skS) ← ProbComp.eval (vesSignerKeyGenWord P.toPairingGroupFamily n d)
   let ((pkA₁, pkA₂), skA) ← ProbComp.eval (vesAdjKeyGenWord P.toPairingGroupFamily n d)
   let ((mStar, vesStar), (cache, created)) ←
     ProbOracleComp.runWith (vesUnforgeOracle P n d pkS skS pkA₁ pkA₂ skA)
@@ -258,7 +265,7 @@ private noncomputable def vesToBlsHandler (P : BiDecodablePairingGroupFamily) (c
       let d := caller.groupParameters
       let σWord ← List.take (vesReplyCap P.toPairingGroupFamily cL kL d) <$>
         ProbOracleComp.query (false, m)
-      let r ← ProbOracleComp.sample (P.G₀.sampleExp caller.secParam d)
+      let r ← ProbOracleComp.sample (P.G₀.sampleNonzeroExp caller.secParam d)
       let ω := P.G₀.add (d, σWord, P.G₀.smul (d, r, caller.adjPK₁))
       let μ := P.G₀.smul (d, r, P.G₀.encode d (P.G₀.generator d))
       return encWordPair (ω, μ)
@@ -271,7 +278,8 @@ private noncomputable def vesToBlsHandler (P : BiDecodablePairingGroupFamily) (c
 
 /-- Direct uniform oracle-PPT reduction from VES unforgeability to native BLS EUF-CMA: generates
 its own adjudicator key pair `(pkA₁, pkA₂, skA)`, simulates `hash`, `createVES`, and `adjudicate`
-via the BLS signing and random oracles, and adjudicates the final forged VES using `skA`. -/
+via the BLS signing and random oracles, and extracts the candidate BLS signature from the final
+forged VES using `vesExtractRawWord` (validated by native BLS verification). -/
 noncomputable def vesToBlsForger (P : BiDecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc) (cL kL : ℕ) (A : VESForger P.toPairingGroupFamily) :
     ℕ → List Bool → FunctionOracleComp Bool (List Bool × List Bool) :=
@@ -283,7 +291,7 @@ noncomputable def vesToBlsForger (P : BiDecodablePairingGroupFamily)
       (OracleComp.sumHandler (fun m => ProbOracleComp.sample (ProbComp.unifFin m))
         (vesToBlsHandler P cL kL caller))
       (A n d pkS pkA₁ pkA₂)
-    return (msig.1, vesAdjudicateWord P.toPairingGroupFamily d skA msig.2)
+    return (msig.1, vesExtractRawWord P.toPairingGroupFamily d skA msig.2)
 
 /-- `vesToBlsForger` is uniform strict oracle-PPT whenever `description` is computable in
 polynomial time from unary `n` and `A` is uniform strict oracle-PPT. -/
@@ -296,14 +304,32 @@ theorem isOraclePPT_vesToBlsForger (P : BiDecodablePairingGroupFamily)
   have hcap : ComputableInPolyTime (vesReplyCap P.toPairingGroupFamily cL kL) P.G₀.encDesc
       encUnary := by realize_ppt [vesReplyCap]
   have hver := computableInPolyTime_vesVerifyWord P
-  have hadj := computableInPolyTime_vesAdjudicateWord P.toPairingGroupFamily
+  have hraw := computableInPolyTime_vesExtractRawWord P.toPairingGroupFamily
   have hkey := isPPTOn_vesAdjKeyGenWord P.toPairingGroupFamily
   have henc : ComputableInPolyTime encWordPair encWordPair encBits :=
     ComputableInPolyTime.id'.encoding_comp
+  have hreply : ComputableInPolyTime
+      (fun x : P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool =>
+        vesAdjudicateReplyWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2)
+      (encVESAdjudicateInput P.toPairingGroupFamily) encBits := by
+    have hEq :
+        (fun x : P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool =>
+          vesAdjudicateReplyWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2) =
+        (fun x =>
+          let p := vesPairDecoder.decode x.2.2.2.2.2
+          if encWordPair p = x.2.2.2.2.2 ∧
+              vesVerifyWord P x.1 x.2.1 x.2.2.1 x.2.2.2.2.1 p.2 = true then
+            encWordPair ([true], vesExtractRawWord P.toPairingGroupFamily x.1 x.2.2.2.1 p.2)
+          else []) := by
+      funext x
+      dsimp only [vesAdjudicateReplyWord, vesAdjudicateWord]
+      split_ifs <;> simp_all
+    rw [hEq]
+    realize_ppt
   have hhand : IsOraclePPTOn (encProd (encVESToBLSCaller P.toPairingGroupFamily)
       (encProd (encFinEnum VESOracleOp) encBits)) encBits
       (fun p => vesToBlsHandler P cL kL p.1 p.2) := by
-    realize_oracle_ppt [vesToBlsHandler, vesAdjudicateReplyWord]
+    realize_oracle_ppt [vesToBlsHandler]
   realize_oracle_ppt [vesToBlsForger]
 
 private theorem vesToBls_step_sim (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
@@ -330,27 +356,44 @@ private theorem vesToBls_step_sim (P : BiDecodablePairingGroupFamily) (n : ℕ) 
   · simp [P.G₀.smul_encode, hsk, List.take_of_length_le (hlen (α • hc.1))]
   · simp [List.take_of_length_le (hlen hc.1)]
 
-/-- **Concrete zero-loss reduction from VES unforgeability to native BLS EUF-CMA**: for any
-`cL, kL` bounding `(P.G₀.encode (description n) x).length`, `vesUnforgeGame` wins with probability
-at most `wordEufCmaGame` of `vesToBlsForger` against `P.blsNativeROMScheme`. -/
-theorem succProbability_vesUnforgeGame_le_bls (P : BiDecodablePairingGroupFamily)
+private noncomputable def vesUnforgeBody (P : BiDecodablePairingGroupFamily)
+    (n : ℕ) (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
+    (A : VESForger P.toPairingGroupFamily) (keys : List Bool × List Bool) : Game :=
+  (ProbComp.eval (vesAdjKeyGenWord P.toPairingGroupFamily n d)).bind fun adj =>
+    (ProbOracleComp.runWith (vesUnforgeOracle P n d keys.1 keys.2 adj.1.1 adj.1.2 adj.2)
+        (A n d keys.1 adj.1.1 adj.1.2) ([], [])).bind fun r =>
+      (ROMSignature.oracle (P.G₀.Carrier d) r.1.1 r.2.1).bind fun h =>
+        PMF.pure (vesVerifyWord P d keys.1 adj.1.2 (P.G₀.encode d h.1) r.1.2 &&
+          !r.2.2.contains r.1.1)
+
+private noncomputable def vesToBlsBody (P : BiDecodablePairingGroupFamily)
+    (description : ℕ → P.G₀.Desc) (n : ℕ) [Fintype (P.G₀.Carrier (description n))]
+    (cL kL : ℕ) (A : VESForger P.toPairingGroupFamily) (keys : List Bool × List Bool) : Game :=
+  let d := description n
+  (ProbOracleComp.runWith (forgerWorldImpl (P.blsNativeROMScheme n d) keys.2)
+      (runLoggedForger (routeWordProgram ⟨P.G₀.encode d, P.G₀.encode_injective d⟩
+        (vesToBlsForger P description cL kL A n keys.1))) []).bind fun r =>
+    ((OracleComp.interpret (ROMSignature.oracle (P.G₀.Carrier d))
+        ((P.blsNativeROMScheme n d).verify keys.1 r.1.1.1 r.1.1.2)).run r.2).bind fun b =>
+      PMF.pure (b.1 && !(r.1.2.map Prod.fst).contains r.1.1.1)
+
+private theorem vesUnforge_le_bls_at_key (P : BiDecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc) [∀ n, Fintype (P.G₀.Carrier (description n))]
     (cL kL : ℕ) (A : VESForger P.toPairingGroupFamily) (n : ℕ)
     (hlen : ∀ x : P.G₀.Carrier (description n),
       (P.G₀.encode (description n) x).length ≤ vesReplyCap P.toPairingGroupFamily cL kL
-        (description n)) :
-    Game.succProbability (vesUnforgeGame P description A n) ≤
-      Game.succProbability (wordEufCmaGame
-        ⟨P.G₀.encode (description n), P.G₀.encode_injective _⟩
-        (P.blsNativeROMScheme n (description n))
-        (vesToBlsForger P description cL kL A n)) := by
+        (description n))
+    (α : ZMod (P.G₀.order (description n))) :
+    vesUnforgeBody P n (description n) A
+        (P.G₁.encode (description n) (α • P.G₁.generator (description n)),
+          P.G₁.toFamily.encScalar (description n) α) true ≤
+      vesToBlsBody P description n cL kL A
+        (P.G₁.encode (description n) (α • P.G₁.generator (description n)),
+          P.G₁.toFamily.encScalar (description n) α) true := by
   let d := description n
-  apply Game.succProbability_mono
-  simp only [vesUnforgeGame, wordEufCmaGame, worldGame, eval_world_worldRealize, pmf_norm]
-  refine PMF.bind_apply_mono_on_support _ true fun keys hkeys => ?_
-  supp_cases hkeys [PrimeOrderGroupFamily.eval_schnorrSigKeyGen] with ⟨α, -, rfl⟩
+  simp only [vesUnforgeBody, vesToBlsBody, pmf_norm]
   rw [P.runWith_runLogged_routeWord_blsNativeROMScheme n d α]
-  simp only [vesToBlsForger, PrimeOrderGroupFamily.Companion.toFamily, runWith_norm, pmf_norm]
+  simp only [vesToBlsForger, runWith_norm, pmf_norm]
   refine PMF.bind_apply_mono_on_support _ true fun adjKeys hadj => ?_
   supp_cases hadj [eval_vesAdjKeyGenWord] with ⟨skA, -, rfl⟩
   dsimp only
@@ -371,22 +414,81 @@ theorem succProbability_vesUnforgeGame_le_bls (P : BiDecodablePairingGroupFamily
       !(pairs.map Prod.fst).contains mStar with _ | _
   · simp [PMF.pure_apply]
   · obtain ⟨hv, hnc⟩ := Bool.and_eq_true_iff.mp h1
-    obtain ⟨helem, hpair⟩ := blsVerify_vesAdjudicateWord_of_vesVerifyWord P d hv
-    dsimp only [d] at helem hpair
+    obtain ⟨helem, hpair⟩ := blsVerify_vesExtractRawWord_of_vesVerifyWord P d hv
+    dsimp only [d] at helem hpair ⊢
     simp [PMF.pure_apply, helem, hpair, by simpa using hnc]
 
-/-- **Intermediate step toward adaptive EUF-CMA unforgeability of word-level Type-3 BGLS VES from
-co-CDH**: an unregistered intermediate step after Boneh–Gentry–Lynn–Shacham (*Aggregate and
-Verifiably Encrypted Signatures from Bilinear Maps*, full version `aggreg.pdf`, Section 4.1:
-Definition 4.1, p. 11; and Section 4, Theorem 4.4), **not** full registered BGLS Theorem 4.4 (full
-deviations-free Theorem 4.4 and primary-source bibliography and registry verification remain open
-under `#5293` and `#640`, alongside `Pairing.BLSSecurity`).
+/-- **Concrete reduction from VES unforgeability to native BLS EUF-CMA**: for any `cL, kL` bounding
+`(P.G₀.encode (description n) x).length`, `vesUnforgeGame` wins with probability at most
+`wordEufCmaGame` of `vesToBlsForger` against `P.blsNativeROMScheme` plus the signer key-generation
+statistical distance `(P.G₀.order (description n))⁻¹ + 2 / 2 ^ n` between `vesSignerKeyGenWord`
+and `schnorrSigKeyGen`. -/
+theorem succProbability_vesUnforgeGame_le_bls (P : BiDecodablePairingGroupFamily)
+    (description : ℕ → P.G₀.Desc) [∀ n, Fintype (P.G₀.Carrier (description n))]
+    (cL kL : ℕ) (A : VESForger P.toPairingGroupFamily) (n : ℕ)
+    (hlen : ∀ x : P.G₀.Carrier (description n),
+      (P.G₀.encode (description n) x).length ≤ vesReplyCap P.toPairingGroupFamily cL kL
+        (description n)) :
+    Game.succProbability (vesUnforgeGame P description A n) ≤
+      Game.succProbability (wordEufCmaGame
+        ⟨P.G₀.encode (description n), P.G₀.encode_injective _⟩
+        (P.blsNativeROMScheme n (description n))
+        (vesToBlsForger P description cL kL A n)) +
+        (P.G₀.order (description n) : ℝ≥0)⁻¹ + (2 : ℝ≥0) / 2 ^ n := by
+  let d := description n
+  let mid1 := (P.G₁.toFamily.schnorrIdealKeyGen d).bind fun keys => vesUnforgeBody P n d A keys
+  let mid2 := (P.G₁.toFamily.schnorrIdealKeyGen d).bind fun keys =>
+    vesToBlsBody P description n cL kL A keys
+  have h1 : Game.advantage (vesUnforgeGame P description A n) mid1 ≤
+      (P.G₀.order d : ℝ≥0)⁻¹ + (1 : ℝ≥0) / 2 ^ n := by
+    have hvesEq : vesUnforgeGame P description A n =
+        (ProbComp.eval (vesSignerKeyGenWord P.toPairingGroupFamily n d)).bind
+          (fun keys => vesUnforgeBody P n d A keys) := by
+      simp only [vesUnforgeGame, vesUnforgeBody, pmf_norm, d]
+    rw [hvesEq]
+    exact Game.closeTo_iff_advantage_le.mp
+      ((closeTo_vesSignerKeyGenWord_uniform P.toPairingGroupFamily n d).symm.bind_left _)
+  have h2 : Game.succProbability mid1 ≤ Game.succProbability mid2 := by
+    apply Game.succProbability_mono
+    simp only [mid1, mid2, PrimeOrderGroupFamily.schnorrIdealKeyGen, PMF.bind_map]
+    refine PMF.bind_apply_mono_on_support _ true fun α _ => ?_
+    change ZMod (P.G₀.order (description n)) at α
+    dsimp only [PrimeOrderGroupFamily.Companion.toFamily, Function.comp_def, d]
+    exact vesUnforge_le_bls_at_key P description cL kL A n hlen α
+  have h3 : Game.advantage mid2
+      (wordEufCmaGame ⟨P.G₀.encode d, P.G₀.encode_injective _⟩
+        (P.blsNativeROMScheme n d) (vesToBlsForger P description cL kL A n)) ≤
+      (1 : ℝ≥0) / 2 ^ n := by
+    have hblsEq : wordEufCmaGame ⟨P.G₀.encode d, P.G₀.encode_injective _⟩
+        (P.blsNativeROMScheme n d) (vesToBlsForger P description cL kL A n) =
+        (ProbComp.eval (P.G₁.toFamily.schnorrSigKeyGen n d)).bind
+          (fun keys => vesToBlsBody P description n cL kL A keys) := by
+      simp only [wordEufCmaGame, worldGame, eval_world_worldRealize, vesToBlsBody, pmf_norm, d]
+      rfl
+    rw [hblsEq]
+    exact Game.closeTo_iff_advantage_le.mp
+      ((P.G₁.toFamily.closeTo_schnorrSigKeyGen n d).bind_left _)
+  have hb1 := Game.coe_succProbability_le_add_of_advantage_le (NNReal.coe_le_coe.mpr h1)
+  have hb2 := NNReal.coe_le_coe.mpr h2
+  have hb3 := Game.coe_succProbability_le_add_of_advantage_le (NNReal.coe_le_coe.mpr h3)
+  dsimp only [d] at hb1 hb2 hb3
+  rw [← NNReal.coe_le_coe]
+  push_cast at hb1 hb2 hb3 ⊢
+  have : (1 : ℝ) / 2 ^ n + 1 / 2 ^ n = 2 / 2 ^ n := by ring
+  linarith
+
+/-- **Adaptive EUF-CMA unforgeability of word-level Type-3 BGLS VES from co-CDH**: registered as
+`bgls-verifiably-encrypted-sig-unforgeability` in
+`CslibFrontierResults.Entries.PairingSignaturesBFKWBGLS` (citing
+[BonehGentryLynnShacham2003], authors' full version `aggreg.pdf`, Section 4.1: Definition 4.1,
+p. 11; and Section 4.4: Theorem 4.4, pp. 13-14), with explicit deviations from full BGLS
+Theorem 4.4 listed below (full deviations-free Theorem 4.4 remains open under `#5293`).
 
 If `P.G₀.CoCDH P.G₁ (fun n => PMF.pure (description n))` holds for a polynomial-time computable
 sequence of group descriptions `description`, then word-level BGLS VES satisfies `VESUnforgeable`
 against every uniform strict oracle-PPT forger with `hash`, `createVES`, and `adjudicate` oracles
-by direct zero-loss reduction to `PrimeOrderGroupFamily.CoCDH.eufCma_blsNativeROMScheme`, with the
-following deviations:
+by reduction to `PrimeOrderGroupFamily.CoCDH.eufCma_blsNativeROMScheme`, with the following
+deviations:
 
 1. **Stronger freshness condition:** `vesUnforgeGame` forbids only a prior `createVES` query at
    `mStar` (`!created.contains mStar`), whereas Definition 4.1 (p. 11) forbids querying either the
@@ -408,6 +510,7 @@ theorem CoCDH.vesUnforgeable (P : BiDecodablePairingGroupFamily)
     P.toDecodablePairingGroupFamily hCoCDH
     (polynomiallyBounded_iff_le.mpr (by
       simpa only [encUnary_apply, List.length_replicate] using hdesc.polyBounded_length.exists_le))
+  have hinv := hCoCDH.cdh.negligible_inv_order
   obtain ⟨cL, kL, hlen⟩ := P.G₀.exists_length_encode_le
   intro A hA
   have hneg := hEuf.negligible _ (isOraclePPT_vesToBlsForger P hdesc cL kL hA)
@@ -444,14 +547,15 @@ adjudication channel is provided). -/
       let ves ← ProbComp.eval (vesCreateWord P n d skS pkA₁ (P.G₀.encode d h))
       return (ves, cache')
 
-/-- Fixed-group no-adjudication chosen-VES opacity experiment: samples signer and adjudicator keys,
-runs `A` against `vesOpacityNoAdjOracle`, and checks whether `(mStar, sigStar)` passes
+/-- Fixed-group no-adjudication chosen-VES opacity experiment: samples nonzero signer and
+adjudicator keys via `vesSignerKeyGenWord` and `vesAdjKeyGenWord`, runs `A` against
+`vesOpacityNoAdjOracle`, and checks whether `(mStar, sigStar)` passes
 `(P.blsNativeROMScheme n d).verify` against the shared random oracle (extracted without `skA`, even
 if `CreateVES(mStar)` was queried, without access to an adjudication oracle). -/
 @[expose] noncomputable def vesOpacityNoAdjExperiment (P : DecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) [Fintype (P.G₀.Carrier d)]
     (A : VESOpacityNoAdjAdversary P.toPairingGroupFamily) : Game := do
-  let (pkS, skS) ← ProbComp.eval (P.G₁.toFamily.schnorrSigKeyGen n d)
+  let (pkS, skS) ← ProbComp.eval (vesSignerKeyGenWord P.toPairingGroupFamily n d)
   let ((pkA₁, pkA₂), _) ← ProbComp.eval (vesAdjKeyGenWord P.toPairingGroupFamily n d)
   let ((mStar, sigStar), cache) ←
     ProbOracleComp.runWith (vesOpacityNoAdjOracle P.toPairingGroupFamily n d skS pkA₁)
@@ -805,8 +909,13 @@ private theorem vesOpacityReal_closeTo_ideal (P : DecodablePairingGroupFamily) (
         (P.G₀.encode d (skA • P.G₀.generator d))
         (P.G₁.encode d (skA • P.G₁.generator d))).IsQueryBounded Q) :
     Game.advantage (vesOpacityNoAdjExperiment P n d A) (vesOpacityIdealGame P n d A) ≤
-      ((Q + 2 : ℕ) : ℝ≥0) / 2 ^ n := by
+      ((Q + 2 : ℕ) : ℝ≥0) * (P.G₀.order d : ℝ≥0)⁻¹ + ((Q + 2 : ℕ) : ℝ≥0) / 2 ^ n := by
   refine Game.closeTo_iff_advantage_le.mp ?_
+  let ε : ℝ≥0 := (P.G₀.order d : ℝ≥0)⁻¹ + (1 : ℝ≥0) / 2 ^ n
+  let adjUniform : PMF ((List Bool × List Bool) × List Bool) :=
+    (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map fun skA =>
+      ((P.G₀.encode d (skA • P.G₀.generator d), P.G₁.encode d (skA • P.G₁.generator d)),
+        P.G₀.encScalar d skA)
   let cont (ks : List Bool × List Bool) (adj : (List Bool × List Bool) × List Bool) : Game := do
     let ((mStar, sigStar), cache) ←
       ProbOracleComp.runWith (vesOpacityNoAdjOracle P.toPairingGroupFamily n d ks.2 adj.1.1)
@@ -816,29 +925,34 @@ private theorem vesOpacityReal_closeTo_ideal (P : DecodablePairingGroupFamily) (
       decide (P.pairEncoded (d, P.G₀.encode d hStar, ks.1) =
         P.pairEncoded (d, sigStar, P.G₁.encode d (P.G₁.generator d)))
   rw [show vesOpacityNoAdjExperiment P n d A =
-      (ProbComp.eval (P.G₁.toFamily.schnorrSigKeyGen n d)).bind fun ks =>
+      (ProbComp.eval (vesSignerKeyGenWord P.toPairingGroupFamily n d)).bind fun ks =>
         (ProbComp.eval (vesAdjKeyGenWord P.toPairingGroupFamily n d)).bind (cont ks) from by
     simp only [vesOpacityNoAdjExperiment, DecodablePairingGroupFamily.blsNativeROMScheme, cont,
       runWith_norm, pmf_norm, ← PMF.bind_pure_comp]]
-  refine (CloseTo.trans (δ := (Q : ℝ≥0∞) * ((1 : ℝ≥0) / 2 ^ n : ℝ≥0))
-    ((P.G₁.toFamily.closeTo_schnorrSigKeyGen n d).symm.bind fun ks _ =>
-      (closeTo_vesAdjKeyGenWord P.toPairingGroupFamily n d).symm.bind_left (cont ks)) ?_).mono ?_
-  · simp only [vesOpacityIdealGame, cont, PrimeOrderGroupFamily.schnorrIdealKeyGen,
-      PrimeOrderGroupFamily.Companion.toFamily, vesAdjIdealKeyGen, pmf_norm]
+  have hadjClose : CloseTo (ProbComp.eval (vesAdjKeyGenWord P.toPairingGroupFamily n d))
+      adjUniform (ε : ℝ≥0∞) := by
+    rw [eval_vesAdjKeyGenWord]
+    exact (P.G₀.closeTo_sampleNonzeroExp_uniform n d).symm.map _
+  refine (CloseTo.trans (δ := (Q : ℝ≥0∞) * (ε : ℝ≥0∞))
+    ((closeTo_vesSignerKeyGenWord_uniform P.toPairingGroupFamily n d).symm.bind fun ks _ =>
+      hadjClose.bind_left (cont ks)) ?_).mono ?_
+  · simp only [vesOpacityIdealGame, cont, adjUniform, PrimeOrderGroupFamily.schnorrIdealKeyGen,
+      PrimeOrderGroupFamily.Companion.toFamily, pmf_norm]
     peel_binds a skA
-    refine (ProbOracleComp.closeTo_runWith_of_isQueryBounded (ε := ((1 : ℝ≥0) / 2 ^ n : ℝ≥0))
+    refine (ProbOracleComp.closeTo_runWith_of_isQueryBounded (ε := (ε : ℝ≥0∞))
       (fun q cache => ?_) (hQ a skA) []).bind_left _
     rcases q with ⟨_ | _, m⟩ <;>
       simp only [vesOpacityNoAdjOracle, vesOpacityIdealOracle, pmf_norm]
     · peel_binds hc
       rw [eval_vesCreateWord_eq, PMF.bind_map]
       simpa only [← PMF.bind_pure_comp, Function.comp_def] using
-        (P.G₀.closeTo_uniform_sampleExp n d).symm.map fun r =>
+        (P.G₀.closeTo_sampleNonzeroExp_uniform n d).symm.map fun r =>
           (encodeVES P.toPairingGroupFamily d
             ((toParams P.toPairingGroupFamily d).createVES a (skA • P.G₀.generator d) hc.1 r),
             hc.2)
     · exact (CloseTo.refl _).mono zero_le
-  · ennreal_to_real
+  · dsimp only [ε]
+    ennreal_to_real
     push_cast
     exact le_of_eq (by ring)
 
@@ -965,8 +1079,9 @@ private theorem vesOpacityCoCDH_closeTo_ideal (P : DecodablePairingGroupFamily) 
 /-- **Concrete co-CDH bound for the no-adjudication chosen-VES opacity step**: in this
 restricted no-adjudication game (`vesOpacityNoAdjGame`), if `A` makes at most `Q` oracle queries
 on every canonical key tuple for `d ∈ (setup n).support`, then its success probability is at most
-the co-CDH success probability of `vesOpacityNoAdjToCoCDHAdversary P A` plus `(3 * Q + 4) / 2 ^ n`
-(unit loss factor `1` within the restricted game, not full BGLS Theorem 4.5). -/
+the co-CDH success probability of `vesOpacityNoAdjToCoCDHAdversary P A` plus
+`(Q + 2) * E[(P.G₀.order d)⁻¹] + (3 * Q + 4) / 2 ^ n` (unit loss factor `1` within the restricted
+game, not full BGLS Theorem 4.5). -/
 theorem succProbability_vesOpacityNoAdjGame_le_coCdh (P : DecodablePairingGroupFamily)
     (setup : ℕ → PMF P.G₀.Desc) [∀ d, Fintype (P.G₀.Carrier d)]
     (A : VESOpacityNoAdjAdversary P.toPairingGroupFamily) (n Q : ℕ)
@@ -977,23 +1092,35 @@ theorem succProbability_vesOpacityNoAdjGame_le_coCdh (P : DecodablePairingGroupF
     Game.succProbability (vesOpacityNoAdjGame P setup A n) ≤
       Game.succProbability (P.G₀.coCdhGame P.G₁ setup
         (vesOpacityNoAdjToCoCDHAdversary P A) n) +
+        ((Q + 2 : ℕ) : ℝ≥0) * (∑' d, setup n d * (P.G₀.order d : ℝ≥0∞)⁻¹).toNNReal +
         ((3 * Q + 4 : ℕ) : ℝ≥0) / 2 ^ n := by
-  rw [← ENNReal.coe_le_coe, ENNReal.coe_add, Game.coe_succProbability_ennreal,
-    Game.coe_succProbability_ennreal]
+  rw [← ENNReal.coe_le_coe, ENNReal.coe_add, ENNReal.coe_add, ENNReal.coe_mul,
+    ENNReal.coe_toNNReal (P.G₀.expected_inv_order_ne_top (setup n)),
+    Game.coe_succProbability_ennreal, Game.coe_succProbability_ennreal]
   simp only [vesOpacityNoAdjGame, PrimeOrderGroupFamily.coCdhGame, Game.withSetup, PMF.bind_apply]
-  refine (PMF.tsum_mul_mono_support (setup n)
-    (g := fun d => ProbComp.eval (coCdhExperiment (P.G₀.order d) (P.G₀.generator d)
-      (P.G₁.generator d) (vesOpacityNoAdjToCoCDHAdversary P A n d)) true +
-      (((3 * Q + 4 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0)) fun d hd => ?_).trans_eq
-    (by simpa only [one_mul] using PMF.tsum_mul_affine (setup n) _ 1 _)
+  have htsum :
+      ∑' d, setup n d * (ProbComp.eval (coCdhExperiment (P.G₀.order d) (P.G₀.generator d)
+          (P.G₁.generator d) (vesOpacityNoAdjToCoCDHAdversary P A n d)) true +
+          (((Q + 2 : ℕ) : ℝ≥0) : ℝ≥0∞) * (P.G₀.order d : ℝ≥0∞)⁻¹ +
+          (((3 * Q + 4 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0)) =
+        (∑' d, setup n d * ProbComp.eval (coCdhExperiment (P.G₀.order d) (P.G₀.generator d)
+            (P.G₁.generator d) (vesOpacityNoAdjToCoCDHAdversary P A n d)) true) +
+          (((Q + 2 : ℕ) : ℝ≥0) : ℝ≥0∞) * (∑' d, setup n d * (P.G₀.order d : ℝ≥0∞)⁻¹) +
+          (((3 * Q + 4 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) := by
+    simp_rw [mul_add, tsum_add, ← mul_assoc,
+      mul_comm (setup n _) (((Q + 2 : ℕ) : ℝ≥0) : ℝ≥0∞),
+      mul_assoc, ENNReal.tsum_mul_left, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+  refine (PMF.tsum_mul_mono_support (setup n) fun d hd => ?_).trans_eq htsum
   have h1 := Game.coe_succProbability_le_add_of_advantage_le
     (NNReal.coe_le_coe.mpr (vesOpacityReal_closeTo_ideal P n d A (hQ d hd)))
   have h2 := NNReal.coe_le_coe.mpr (vesOpacityIdeal_le_idealCoCDH P n d A)
   have h3 := Game.coe_succProbability_le_add_of_advantage_le
     (NNReal.coe_le_coe.mpr ((Game.advantage_comm _ _).trans_le
       (vesOpacityCoCDH_closeTo_ideal P n d A (hQ d hd))))
-  rw [← Game.coe_succProbability_ennreal, ← Game.coe_succProbability_ennreal, ← ENNReal.coe_add,
-    ENNReal.coe_le_coe, ← NNReal.coe_le_coe]
+  have hq0 : (P.G₀.order d : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (P.G₀.prime_order d).ne_zero
+  rw [← Game.coe_succProbability_ennreal, ← Game.coe_succProbability_ennreal,
+    ← ENNReal.coe_natCast (P.G₀.order d), ← ENNReal.coe_inv hq0, ← ENNReal.coe_mul,
+    ← ENNReal.coe_add, ← ENNReal.coe_add, ENNReal.coe_le_coe, ← NNReal.coe_le_coe]
   push_cast at h1 h2 h3 ⊢
   have : ((Q : ℝ) + 2) / 2 ^ n + (2 * (Q : ℝ) + 2) / 2 ^ n = (3 * (Q : ℝ) + 4) / 2 ^ n := by ring
   linarith
@@ -1002,7 +1129,7 @@ theorem succProbability_vesOpacityNoAdjGame_le_coCdh (P : DecodablePairingGroupF
 `setup : ℕ → PMF P.G₀.Desc` whose supported descriptions have polynomially bounded encoding
 lengths, `P.G₀.CoCDH P.G₁ setup` implies `VESOpaqueNoAdj P setup`.
 
-This is an intermediate step toward Boneh–Gentry–Lynn–Shacham (*Aggregate and Verifiably Encrypted
+This is an intermediate step toward Boneh-Gentry-Lynn-Shacham (*Aggregate and Verifiably Encrypted
 Signatures from Bilinear Maps*, full version `aggreg.pdf`, Section 4.1, Definition 4.2, p. 11,
 and Section 4.4, Theorem 4.5, pp. 14-17), **not** full BGLS Theorem 4.5: `VESOpaqueNoAdj` grants
 the adversary only `H` and
@@ -1027,6 +1154,7 @@ theorem CoCDH.vesOpaqueNoAdj (P : DecodablePairingGroupFamily)
   let L (n : ℕ) := 2 * n + 2 * L0 n + 2 * (c₁ * (L0 n + 1) ^ k₁) +
     2 * (c₀ * (L0 n + 1) ^ k₀) + c₁ * (L0 n + 1) ^ k₁ + 16
   have hbreak := hCoCDH _ (isPPT_vesOpacityNoAdjToCoCDHAdversary P hA)
+  have hord := hCoCDH.cdh.negligible_expected_inv_order
   negligible using fun n =>
     succProbability_vesOpacityNoAdjGame_le_coCdh P setup A n (cT * (L n + 1) ^ kT)
       fun d hd a skA => by
