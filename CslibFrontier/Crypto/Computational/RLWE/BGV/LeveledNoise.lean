@@ -67,7 +67,10 @@ sharpness (background: [BrakerskiGentryVaikuntanathan2014], [GentryHaleviSmart20
   BGV games).
 * Only active multiplication levels `1, ..., L` are sampled in `bgvLeveledKeyLaw`, since
   `Circuit.evalCt` never reads a relinearization key at bottom output level `0`; the unused
-  level-`0` slot is populated deterministically with a noiseless `kskEncrypt`.
+  level-`0` slot is populated deterministically with a noiseless `kskEncrypt`. When `m = 0`, no
+  fresh inputs are sampled, so `hfresh_bd`, `hin`, and `hsub_in` are guarded by `m ≠ 0 →`; when
+  `L = 0`, no relinearization keys are sampled, so `hrlk` and `hsub_rlk` are guarded by `L ≠ 0 →`.
+  The secret-norm tail `hs` is inherited from `BGV.circuit_eval_phase_and_noise_le`.
 * Directly reuses `Cslib.ForMathlib.Fin.zeroPadNat`,
   `RLWE.toOuterMeasure_pi_scaledKskLaw_bind_le`, `RLWE.toOuterMeasure_pi_bind_err_bad_le`, and
   `RLWE.toOuterMeasure_polyOfCoeffLaw_le`.
@@ -183,7 +186,7 @@ private theorem bgvLeveled_decrypt_eq {d t L ℓ m B_in : ℕ} (P : LeveledParam
       (ctsFin idx).phase (castPoly (q := P.q L) s_int) =
         castPoly (centerLiftPoly (inputs' idx) + (t : ℤ) • e_in idx))
     (he_in : ∀ idx i, |(e_in idx).coeffs i| ≤ (B_in : ℤ))
-    (c : Circuit d t L ℓ) (hfresh_bd : t / 2 + t * B_in ≤ P.freshBd)
+    (c : Circuit d t L ℓ) (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
     (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ)) :
     let rlk : ∀ j : ℕ, KeySwitchKey d (P.q j) (P.ksLen j) := fun j =>
       match j with
@@ -221,7 +224,7 @@ private theorem bgvLeveled_decrypt_eq {d t L ℓ m B_in : ℕ} (P : LeveledParam
         by simp only [zeroPadNat_of_lt _ h, map_add, castPoly_centerLiftPoly,
           castPoly_smul_self, add_zero],
         fun i => (abs_encrypt_phase_le (inputs' ⟨idx, h⟩) (he_in ⟨idx, h⟩) i).trans
-          (by exact_mod_cast hfresh_bd)⟩
+          (by exact_mod_cast hfresh_bd (Nat.ne_of_gt (Nat.zero_lt_of_lt h)))⟩
     · exact ⟨0, by simp only [cts, h, ↓reduceDIte, phase_encrypt,
         show centerLiftPoly (0 : Negacyclic (ZMod t) d) = 0 from
           Negacyclic.ext (funext fun _ => by simp), smul_zero, add_zero],
@@ -239,9 +242,9 @@ private theorem toOuterMeasure_bgvLeveledGame_le {d t L ℓ m B_in : ℕ} (P : L
     (c : Circuit d t L ℓ) (expected : Negacyclic (ZMod t) d) (ev : Set Bool)
     (δ_s δ_in δ_rlk : ℝ≥0)
     (hs : secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ δ_s)
-    (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |(e - δ_e).coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
-    (hrlk : rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk)
-    (hfresh_bd : t / 2 + t * B_in ≤ P.freshBd)
+    (hin : m ≠ 0 → inErrLaw.toOuterMeasure {e | ¬ ∀ i, |(e - δ_e).coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
+    (hrlk : L ≠ 0 → rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk)
+    (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
     (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ))
     (hev : decide (c.evalPlain (zeroPadNat inputs') ≠ expected) ∉ ev) :
     (bgvLeveledDecodeErrorGame P secretLaw inErrLaw rlkErrLaw inputs c expected).toOuterMeasure
@@ -262,7 +265,8 @@ private theorem toOuterMeasure_bgvLeveledGame_le {d t L ℓ m B_in : ℕ} (P : L
     (add_le_add hs le_rfl)
   refine toOuterMeasure_pi_scaledKskLaw_bind_le (fun j : Fin L => P.b (j.val + 1)) t P.kskBd
     (fun _ => rlkErrLaw) (fun j => castPoly s_int) (fun j => (castPoly s_int) ^ 2) (fun _ => δ_rlk)
-    (fun _ => hrlk) ev _ (errRest := (m : ℝ≥0) * δ_in) fun rlkFin hrlk_all => ?_
+    (fun j => hrlk (Nat.ne_of_gt (Nat.zero_lt_of_lt j.isLt))) ev _ (errRest := (m : ℝ≥0) * δ_in)
+    fun rlkFin hrlk_all => ?_
   choose e_rlk hrlk_ksk hrlk_bd using hrlk_all
   have hpi_eq : (Probability.PMF.pi fun idx : Fin m =>
       encryptLaw (t := t) (inErrLaw.map (castPoly (q := P.q L))) (castPoly s_int) (inputs idx)) =
@@ -274,22 +278,32 @@ private theorem toOuterMeasure_bgvLeveledGame_le {d t L ℓ m B_in : ℕ} (P : L
     funext idx
     simp only [encryptLaw_map_castPoly, Bind.bind, Pure.pure, PMF.bind_map, Function.comp_def,
       sub_add_cancel]
-  have hct_bad := toOuterMeasure_pi_bind_err_bad_le
-    (fun _ : Fin m => PMF.uniformOfFintype (Negacyclic (ZMod (P.q L)) d)) (inErrLaw.map (· - δ_e))
-    B_in (by simpa only [PMF.toOuterMeasure_map_apply, Set.preimage_ofPred_eq] using hin)
-    (fun idx a e' => encrypt t (castPoly s_int) a (e' + δ_e) (inputs idx))
-    (fun idx ct e' => ct.phase (castPoly s_int) =
-      castPoly (centerLiftPoly (inputs' idx) + (t : ℤ) • e'))
-    fun idx a e' => by
-      rw [phase_encrypt, smul_add, map_add, map_add, map_add, hshift idx, map_sub]
-      abel
   rw [hpi_eq, ← PMF.bind_pure_comp]
-  refine (PMF.toOuterMeasure_bind_le_add _ _ _ ev 0 fun ctsFin _ hcts_ok => ?_).trans
-    (by simpa only [add_zero] using hct_bad)
-  choose e_in hcts_ph he_in using not_not.mp hcts_ok
-  have hdec_eq := bgvLeveled_decrypt_eq P s_int (not_not.mp hs_ok) rlkFin e_rlk hrlk_ksk hrlk_bd
-    inputs' ctsFin e_in hcts_ph he_in c hfresh_bd hdec
-  simp only [Function.comp_apply, PMF.toOuterMeasure_pure_apply, hdec_eq, ite_eq_right hev, le_rfl]
+  refine (PMF.toOuterMeasure_bind_le_add _ _
+    {cts | ¬ ∀ idx : Fin m, ∃ e' : Negacyclic ℤ d,
+      (cts idx).phase (castPoly s_int) = castPoly (centerLiftPoly (inputs' idx) + (t : ℤ) • e') ∧
+      ∀ i : Fin d, |e'.coeffs i| ≤ (B_in : ℤ)} ev 0 fun ctsFin _ hcts_ok => ?_).trans ?_
+  · choose e_in hcts_ph he_in using not_not.mp hcts_ok
+    have hdec_eq := bgvLeveled_decrypt_eq P s_int (not_not.mp hs_ok) rlkFin e_rlk hrlk_ksk hrlk_bd
+      inputs' ctsFin e_in hcts_ph he_in c hfresh_bd hdec
+    simp only [Function.comp_apply, PMF.toOuterMeasure_pure_apply, hdec_eq, ite_eq_right hev,
+      le_rfl]
+  · rw [add_zero]
+    by_cases hm0 : m = 0
+    · subst hm0
+      rw [PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+        fun _ _ => not_not.mpr fun idx => idx.elim0]
+      exact bot_le
+    · exact toOuterMeasure_pi_bind_err_bad_le
+        (fun _ : Fin m => PMF.uniformOfFintype (Negacyclic (ZMod (P.q L)) d))
+        (inErrLaw.map (· - δ_e)) B_in
+        (by simpa only [PMF.toOuterMeasure_map_apply, Set.preimage_ofPred_eq] using hin hm0)
+        (fun idx a e' => encrypt t (castPoly s_int) a (e' + δ_e) (inputs idx))
+        (fun idx ct e' => ct.phase (castPoly s_int) =
+          castPoly (centerLiftPoly (inputs' idx) + (t : ℤ) • e'))
+        fun idx a e' => by
+          rw [phase_encrypt, smul_add, map_add, map_add, map_add, hshift idx, map_sub]
+          abel
 
 /-! ### 3. General, Chain, Sub-Gaussian, and Noise-Shift Theorems -/
 
@@ -301,19 +315,19 @@ theorem succProbability_bgvLeveledDecodeErrorGame_le {d t L ℓ m B_in : ℕ}
     (P : LeveledParams d t L)
     (secretLaw inErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
     (inputs : Fin m → Negacyclic (ZMod t) d) (c : Circuit d t L ℓ)
-    (hfresh_bd : t / 2 + t * B_in ≤ P.freshBd)
+    (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
     (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ))
     (δ_s δ_in δ_rlk : ℝ≥0)
     (hs : secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ δ_s)
-    (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
-    (hrlk : rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk) :
+    (hin : m ≠ 0 → inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
+    (hrlk : L ≠ 0 → rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk) :
     (bgvLeveledDecodeErrorGame P secretLaw inErrLaw rlkErrLaw inputs c
         (c.evalPlain (zeroPadNat inputs))).succProbability ≤
       δ_s + (m : ℝ≥0) * δ_in + (∑ j : Fin L, (P.ksLen (j.val + 1) : ℝ≥0)) * δ_rlk :=
   Game.succProbability_le_of_toOuterMeasure_true_le
     (toOuterMeasure_bgvLeveledGame_le P secretLaw inErrLaw rlkErrLaw inputs inputs 0
-      (by simp) c _ {true} δ_s δ_in δ_rlk hs (by simpa only [sub_zero] using hin) hrlk
-      hfresh_bd hdec (by simp))
+      (by simp) c _ {true} δ_s δ_in δ_rlk hs (fun hm0 => by simpa only [sub_zero] using hin hm0)
+      hrlk hfresh_bd hdec (by simp))
 
 /-- Chain-bound corollary of `succProbability_bgvLeveledDecodeErrorGame_le` for any circuit
 `c : Circuit d t L ℓ` satisfying `P.SatisfiesChain A B`, `c.maxAddFactor ≤ A`, and
@@ -322,13 +336,13 @@ theorem succProbability_bgvLeveledDecodeErrorGame_le_of_chain {d t L ℓ m A B_i
     (P : LeveledParams d t L)
     (secretLaw inErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
     (inputs : Fin m → Negacyclic (ZMod t) d) (c : Circuit d t L ℓ)
-    (hfresh_bd : t / 2 + t * B_in ≤ P.freshBd)
+    (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
     (hchain : P.SatisfiesChain A B) (hdec : 2 * ((A : ℝ) * B) < (P.q ℓ : ℝ))
     (hA : c.maxAddFactor ≤ A)
     (δ_s δ_in δ_rlk : ℝ≥0)
     (hs : secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ δ_s)
-    (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
-    (hrlk : rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk) :
+    (hin : m ≠ 0 → inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
+    (hrlk : L ≠ 0 → rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk) :
     (bgvLeveledDecodeErrorGame P secretLaw inErrLaw rlkErrLaw inputs c
         (c.evalPlain (zeroPadNat inputs))).succProbability ≤
       δ_s + (m : ℝ≥0) * δ_in + (∑ j : Fin L, (P.ksLen (j.val + 1) : ℝ≥0)) * δ_rlk := by
@@ -354,12 +368,12 @@ theorem succProbability_bgvLeveledDecodeErrorGame_le_of_subgaussian
     (μ_in : Fin d → PMF Ω_in) (val_in : Ω_in → ℤ) (σ_in : ℝ≥0)
     (μ_rlk : Fin d → PMF Ω_rlk) (val_rlk : Ω_rlk → ℤ) (σ_rlk : ℝ≥0)
     (hsub_s : ∀ i : Fin d, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s i).toMeasure)
-    (hsub_in : ∀ i : Fin d,
+    (hsub_in : m ≠ 0 → ∀ i : Fin d,
       HasSubgaussianMGF (fun x => (val_in x : ℝ)) (σ_in ^ 2) (μ_in i).toMeasure)
-    (hsub_rlk : ∀ i : Fin d,
+    (hsub_rlk : L ≠ 0 → ∀ i : Fin d,
       HasSubgaussianMGF (fun x => (val_rlk x : ℝ)) (σ_rlk ^ 2) (μ_rlk i).toMeasure)
     (inputs : Fin m → Negacyclic (ZMod t) d) (c : Circuit d t L ℓ)
-    (hfresh_bd : t / 2 + t * B_in ≤ P.freshBd)
+    (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
     (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ)) :
     (bgvLeveledDecodeErrorGame P
       ((Probability.PMF.pi μ_s).map fun ω => Negacyclic.ofCoeffs fun i => val_s (ω i))
@@ -374,8 +388,8 @@ theorem succProbability_bgvLeveledDecodeErrorGame_le_of_subgaussian
         ((d : ℝ) * (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2)))) :=
   succProbability_bgvLeveledDecodeErrorGame_le P _ _ _ inputs c hfresh_bd hdec _ _ _
     (toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBd hsub_s)
-    (toOuterMeasure_polyOfCoeffLaw_le μ_in val_in σ_in B_in hsub_in)
-    (toOuterMeasure_polyOfCoeffLaw_le μ_rlk val_rlk σ_rlk P.kskBd hsub_rlk)
+    (fun hm0 => toOuterMeasure_polyOfCoeffLaw_le μ_in val_in σ_in B_in (hsub_in hm0))
+    (fun hL0 => toOuterMeasure_polyOfCoeffLaw_le μ_rlk val_rlk σ_rlk P.kskBd (hsub_rlk hL0))
 
 /-- Exact `= 1` noise-shift failure sharpness for `bgvLeveledDecodeErrorGame`: when `inputs'`
 satisfies `c.evalPlain (zeroPadNat inputs') ≠ expected`, `δ_e` shifts every input's top-level
@@ -390,11 +404,11 @@ theorem succProbability_bgvLeveledDecodeErrorGame_noiseShift_eq_one {d t L ℓ m
       castPoly (q := P.q L) (centerLiftPoly (inputs' idx) - centerLiftPoly (inputs idx)))
     (c : Circuit d t L ℓ) (expected : Negacyclic (ZMod t) d)
     (hne : c.evalPlain (zeroPadNat inputs') ≠ expected)
-    (hfresh_bd : t / 2 + t * B_in ≤ P.freshBd)
+    (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
     (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ))
     (hs : secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ 0)
-    (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |(e - δ_e).coeffs i| ≤ (B_in : ℤ)} ≤ 0)
-    (hrlk : rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ 0) :
+    (hin : m ≠ 0 → inErrLaw.toOuterMeasure {e | ¬ ∀ i, |(e - δ_e).coeffs i| ≤ (B_in : ℤ)} ≤ 0)
+    (hrlk : L ≠ 0 → rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBd : ℤ)} ≤ 0) :
     (bgvLeveledDecodeErrorGame P secretLaw inErrLaw rlkErrLaw inputs c expected).succProbability =
       1 :=
   Game.succProbability_eq_one_of_toOuterMeasure_false_zero <| by
@@ -489,7 +503,8 @@ private example :
     witnessParams (fun _ => PMF.uniformOfFintype Bool) witnessCoinVal 1
     (fun _ => PMF.uniformOfFintype Bool) witnessCoinVal 1
     (fun _ => PMF.uniformOfFintype Bool) witnessCoinVal 1
-    hsub hsub hsub witnessInputs witnessCircuit (by decide) witness_noise_guard
+    hsub (fun _ => hsub) (fun _ => hsub) witnessInputs witnessCircuit (fun _ => by decide)
+      witness_noise_guard
   have htail_lt :
       Real.toNNReal ((2 : ℝ) * (2 * Real.exp (-((3 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)))) +
       (2 : ℝ≥0) *
@@ -551,7 +566,8 @@ private example :
     exact absurd h1 (by decide)
   refine succProbability_bgvLeveledDecodeErrorGame_noiseShift_eq_one (B_in := 3)
     witnessParams _ _ _ witnessInputs witnessInputs' δ_e hshift witnessCircuit _ hne
-    (by decide) witness_noise_guard witness_coin_support_zero ?_ witness_coin_support_zero
+    (fun _ => by decide) witness_noise_guard witness_coin_support_zero (fun _ => ?_)
+    (fun _ => witness_coin_support_zero)
   rw [PMF.toOuterMeasure_map_apply]
   simpa only [δ_e, Set.preimage_ofPred_eq, add_sub_cancel_left, Nat.cast_ofNat] using
     witness_coin_support_zero
