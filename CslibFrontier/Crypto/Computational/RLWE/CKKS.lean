@@ -581,14 +581,10 @@ theorem approx_eval_error_le {m ℓ : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
   have : NeZero (P.q ℓ) := ⟨(P.q_pos ℓ).ne'⟩
   obtain ⟨v, hph, herr⟩ :=
     circuit_eval_phase_and_error_le hm P s rlk rotk inputs inMag inCt hkeys hinCt hinMag c
-  refine decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (P.Δ_pos ℓ) (castPoly s) _ v
+  exact decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (P.Δ_pos ℓ) (castPoly s) _ v
     (c.evalPlain hm inputs) hph
-    (fun i => (abs_coeffs_int_le_of_embedInt hm v (fun j' => ?_) i).trans_lt hnowrap) herr j
-  have hpl : ‖(P.Δ ℓ : ℂ) * c.evalPlain hm inputs j'‖ ≤ P.Δ ℓ * c.plainBound inMag := by
-    simpa [abs_of_pos (P.Δ_pos ℓ)] using
-      mul_le_mul_of_nonneg_left (c.norm_evalPlain_le hm inputs inMag hinMag j') (P.Δ_pos ℓ).le
-  linarith [norm_sub_norm_le (embedInt (pow_ne_zero m two_ne_zero) v j')
-    ((P.Δ ℓ : ℂ) * c.evalPlain hm inputs j'), herr j']
+    (fun i => (abs_coeffs_int_le_of_approx hm (P.Δ_pos ℓ).le v (c.evalPlain hm inputs)
+      (c.norm_evalPlain_le hm inputs inMag hinMag) herr i).trans_lt hnowrap) herr j
 
 end
 

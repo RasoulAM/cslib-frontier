@@ -327,7 +327,7 @@ theorem mkCKKSDecrypt_approx_error_le {n d q B_sm : ℕ} (hd : d ≠ 0) {Δ B : 
 
 /-- End-to-end multi-key CKKS multiplication, relinearization, rescaling, and 1-round partial
 decryption bound over `Negacyclic (ZMod q) (2 ^ m)` (`1 ≤ m`): verifies no-wrap automatically
-from `Δ' * (M₁ * M₂) + E' + n * B_sm < q' / 2` via `abs_coeffs_int_le_of_embedInt`. -/
+from `Δ' * (M₁ * M₂) + E' + n * B_sm < q' / 2` via `abs_coeffs_int_le_of_approx`. -/
 theorem mkCKKSDecrypt_mulRescale {n m q q' ℓ b B_s B_r B_b B_d B_f B_sm : ℕ}
     [NeZero q] (hm : 1 ≤ m) (hq : q ≤ 2 ^ (ℓ * b)) {Δ₁ Δ₂ Δ' M₁ M₂ E₁ E₂ : ℝ}
     (hΔ₁ : 0 < Δ₁) (hΔ₂ : 0 < Δ₂) (hstep : Δ' = ((q' : ℝ) / (q : ℝ)) * (Δ₁ * Δ₂))
@@ -374,17 +374,8 @@ theorem mkCKKSDecrypt_mulRescale {n m q q' ℓ b B_s B_r B_b B_d B_f B_sm : ℕ}
     hph₁ hph₂ hM₁ hM₂ hE₁ hE₂
   refine mkCKKSDecrypt_approx_error_le (pow_ne_zero m two_ne_zero) hΔ' _ _ v' e_sm
     (fun j => z₁ j * z₂ j) hph' hsm (fun k => ?_) j (herr' j)
-  have hv' : ∀ j', ‖embedInt (pow_ne_zero m two_ne_zero) v' j'‖ ≤ Δ' * (M₁ * M₂) +
-      mkCKKSMulRescaleErr n (2 ^ m) q q' b ℓ B_s B_r B_b B_d B_f Δ₁ Δ₂ M₁ M₂ E₁ E₂ := fun j' => by
-    have hprod : ‖(Δ' : ℂ) * (z₁ j' * z₂ j')‖ ≤ Δ' * (M₁ * M₂) := by
-      simpa [abs_of_pos hΔ'] using
-        mul_le_mul_of_nonneg_left (norm_mul_le_of_le (hM₁ j') (hM₂ j')) hΔ'.le
-    calc
-      ‖embedInt (pow_ne_zero m two_ne_zero) v' j'‖
-          = ‖(embedInt (pow_ne_zero m two_ne_zero) v' j' - (Δ' : ℂ) * (z₁ j' * z₂ j')) +
-              (Δ' : ℂ) * (z₁ j' * z₂ j')‖ := by ring_nf
-      _ ≤ _ := (norm_add_le _ _).trans ((add_le_add (herr' j') hprod).trans_eq (add_comm _ _))
-  linarith [abs_coeffs_int_le_of_embedInt hm v' hv' k]
+  linarith [abs_coeffs_int_le_of_approx hm hΔ'.le v' (fun j' => z₁ j' * z₂ j')
+    (fun j' => norm_mul_le_of_le (hM₁ j') (hM₂ j')) herr' k]
 
 /-! ### 4. Single-Honest-Party Smudging Simulation -/
 

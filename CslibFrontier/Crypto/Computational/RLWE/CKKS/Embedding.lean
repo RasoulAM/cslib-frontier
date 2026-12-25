@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
-public import CslibFrontier.Crypto.Computational.RLWE.CenterLift
 public import Mathlib.Analysis.Complex.Basic
 
 import Mathlib.Analysis.SpecialFunctions.Complex.Circle
@@ -59,10 +58,10 @@ automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
   `Cslib.Crypto.RLWE.CKKS.embedInt_automorph_neg_one`,
   `Cslib.Crypto.RLWE.CKKS.decode_encode_error_le`,
   `Cslib.Crypto.RLWE.CKKS.norm_embedInt_encode_sub_le`.
-* `Cslib.Crypto.RLWE.CKKS.centerLiftPoly_castPoly_eq_of_real`,
+* `Cslib.Crypto.RLWE.CKKS.abs_coeffs_int_le_of_approx`,
   `Cslib.Crypto.RLWE.CKKS.norm_mul_approx_add_le`, `Cslib.Crypto.RLWE.CKKS.norm_decode_sub_le`,
-  `Cslib.Crypto.RLWE.CKKS.exists_rescale_real_error_le`: centered-lift guard, slotwise product,
-  decoding and rescaling error estimates shared by the single-key, RNS, and multi-key CKKS modules.
+  `Cslib.Crypto.RLWE.CKKS.exists_rescale_real_error_le`: coefficient, slotwise product, decoding,
+  and rescaling error estimates shared by the single-key, RNS, and multi-key CKKS modules.
 
 ## Scope
 
@@ -764,13 +763,22 @@ theorem norm_embedInt_encode_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ : ℝ} (hΔ : 0
 
 /-! ### Shared Error Estimates -/
 
-/-- Real-guard form of `centerLiftPoly_castPoly_eq`: if `∀ i, |(v.coeffs i : ℝ)| < q / 2`,
-then `centerLiftPoly (castPoly v) = v`. -/
-theorem centerLiftPoly_castPoly_eq_of_real {d q : ℕ} {v : Negacyclic ℤ d}
-    (hv : ∀ i : Fin d, |(v.coeffs i : ℝ)| < (q : ℝ) / 2) :
-    centerLiftPoly (castPoly (q := q) v) = v :=
-  centerLiftPoly_castPoly_eq fun i => by
-    exact_mod_cast (show (2 : ℝ) * |(v.coeffs i : ℝ)| < q by linarith [hv i])
+/-- Coefficient bound from a slotwise approximation: for `d = 2 ^ m` (`1 ≤ m`) and `0 ≤ Δ`,
+if `‖z j‖ ≤ M` and `‖σ(v) j - Δ * z j‖ ≤ E` in every slot `j`, then every coefficient of `v`
+satisfies `|(v.coeffs k : ℝ)| ≤ Δ * M + E`. -/
+theorem abs_coeffs_int_le_of_approx {m : ℕ} (hm : 1 ≤ m) {Δ M E : ℝ} (hΔ : 0 ≤ Δ)
+    (v : Negacyclic ℤ (2 ^ m)) (z : Fin (2 ^ m / 2) → ℂ)
+    (hM : ∀ j, ‖z j‖ ≤ M)
+    (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (Δ : ℂ) * z j‖ ≤ E)
+    (k : Fin (2 ^ m)) : |(v.coeffs k : ℝ)| ≤ Δ * M + E := by
+  refine abs_coeffs_int_le_of_embedInt hm v (fun j => ?_) k
+  have hpl : ‖(Δ : ℂ) * z j‖ ≤ Δ * M := by
+    simpa [abs_of_nonneg hΔ] using mul_le_mul_of_nonneg_left (hM j) hΔ
+  calc ‖embedInt (pow_ne_zero m two_ne_zero) v j‖
+      = ‖(embedInt (pow_ne_zero m two_ne_zero) v j - (Δ : ℂ) * z j) + (Δ : ℂ) * z j‖ := by
+        rw [sub_add_cancel]
+    _ ≤ E + Δ * M := (norm_add_le _ _).trans (add_le_add (hE j) hpl)
+    _ = Δ * M + E := add_comm _ _
 
 /-- Product estimate in one slot: if `x, y` are within `E₁, E₂` of `a, b` with `‖a‖ ≤ M₁`,
 `‖b‖ ≤ M₂` and `‖k‖ ≤ K`, then `‖x * y + k - a * b‖` is at most `M₁ E₂ + M₂ E₁ + E₁ E₂ + K`. -/

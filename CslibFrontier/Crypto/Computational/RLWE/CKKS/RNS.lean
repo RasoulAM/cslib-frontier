@@ -373,14 +373,10 @@ theorem rnsDecrypt_rnsMulRescale {k m : ℕ} (B : RNSBasis (k + 1)) (s : Negacyc
       simp only [Δ_out]
       push_cast
       ring] using he' i
-  refine rnsDecrypt_approx_error_le (pow_ne_zero m two_ne_zero) B.init hΔ_out _ _ p'
-    (fun i => z₁ i * z₂ i) hp' (fun r => (abs_coeffs_int_le_of_embedInt hm p' (fun i => ?_) r
-      ).trans_lt hnowrap) herr j
-  have hM12 (l : Fin (2 ^ m / 2)) : ‖z₁ l * z₂ l‖ ≤ M₁ * M₂ :=
-    norm_mul_le_of_le (hM₁ l) (hM₂ l)
-  have hpl := hscale Δ_out hΔ_out (fun l => z₁ l * z₂ l) (M₁ * M₂) hM12 i
-  linarith [norm_sub_norm_le (embedInt (pow_ne_zero m two_ne_zero) p' i)
-    ((Δ_out : ℂ) * (z₁ i * z₂ i)), herr i]
+  exact rnsDecrypt_approx_error_le (pow_ne_zero m two_ne_zero) B.init hΔ_out _ _ p'
+    (fun i => z₁ i * z₂ i) hp'
+    (fun r => (abs_coeffs_int_le_of_approx hm hΔ_out.le p' (fun i => z₁ i * z₂ i)
+      (fun l => norm_mul_le_of_le (hM₁ l) (hM₂ l)) herr r).trans_lt hnowrap) herr j
 
 /-! ### Witnesses -/
 
