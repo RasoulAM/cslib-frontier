@@ -19,10 +19,12 @@ import Mathlib.Tactic.Ring
 # TFHE Vertical Packing and Vertically Packed Without-Padding PBS
 
 Formalizes TFHE vertical packing (a depth-`k_hi` CMux tree over `2 ^ k_hi` degree-`d` packed LUT
-polynomials followed by a `k_lo`-step blind rotation and `sampleExtract`) and its composition with
-`extractBits` and `circuitBootstrap` into vertically packed without-padding programmable
-bootstrapping (`wopPBSVertical`) (background: [ChillottiGamaGeorgievaIzabachene2016],
-[GentrySahaiWaters2013]):
+polynomials followed by a `k_lo`-step blind rotation and `sampleExtract`, following
+[ChillottiGamaGeorgievaIzabachene2017], ePrint 2017/430, §3.1, Algorithm 5, PDF p. 16) and its
+composition with `extractBits` and `circuitBootstrap` into vertically packed without-padding
+programmable bootstrapping (`wopPBSVertical`, following
+[BergeratBoudiBourgerieChillottiLigierOrfilaTap2023], ePrint 2022/704, §4.2.1, Algorithm 3,
+PDF p. 72; background: [ChillottiGamaGeorgievaIzabachene2016], [GentrySahaiWaters2013]):
 
 1. **Packed LUT polynomials (`packLUTPoly`)**: splits a `2 ^ (k_hi + k_lo)`-entry table into
    `2 ^ k_hi` polynomials in `Negacyclic (ZMod q) d` (each holding `2 ^ k_lo` entries in its lowest
@@ -58,6 +60,15 @@ bootstrapping (`wopPBSVertical`) (background: [ChillottiGamaGeorgievaIzabachene2
   even `q`, `q = 0`, or arbitrary `ksk`), with exact noise `e_out = 0`;
   `wopPBSVertical_decode_correct` derives `NeZero q` from `hdec` and keeps essential
   `[NeZero p_out]`.
+* **Differences from published constructions**: compared with
+  [ChillottiGamaGeorgievaIzabachene2017] (§3.1, Algorithm 5), `verticalPack` uses public trivial
+  leaves, permits a packed block shorter than the ring dimension (`2 ^ k_lo ≤ d` with zero
+  padding), and proves deterministic finite-ring phase bounds with full gadget coverage. Compared
+  with [BergeratBoudiBourgerieChillottiLigierOrfilaTap2023] (§4.2.1, Algorithm 3), `wopPBSVertical`
+  takes a single scaled binary input, uses the library's odd-modulus bit extraction and circuit
+  bootstrapping, and explicitly LWE key-switches the single output back to the input key. The Lean
+  correctness statements (`verticalPack_correct`, `wopPBSVertical_correct`,
+  `wopPBSVertical_decode_correct`) are independent formulations.
 * **Relation to sibling modules**: contrasts with
   `CslibFrontier/Crypto/Computational/RLWE/TFHE/LargePrecision.lean` (`wopPBS`, which evaluates a
   flat `2 ^ p`-leaf `cmuxTree` over scalar trivial leaves without `2 ^ k_lo ≤ d`). Probabilistic
@@ -88,11 +99,22 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## References
 
-Background references only.
+Constructions follow [ChillottiGamaGeorgievaIzabachene2017] (§3.1, Algorithm 5, PDF p. 16) and
+[BergeratBoudiBourgerieChillottiLigierOrfilaTap2023] (§4.2.1, Algorithm 3, PDF p. 72) with the
+material differences noted in `## Scope`; the Lean correctness statements are independent
+formulations. The remaining entries are background references.
 
+* [L. Bergerat, A. Boudi, Q. Bourgerie, I. Chillotti, D. Ligier, J.-B. Orfila, and S. Tap,
+  *Parameter Optimization & Larger Precision for
+  (T)FHE*][BergeratBoudiBourgerieChillottiLigierOrfilaTap2023], Journal of Cryptology 36,
+  Article 28, 2023 (Cryptology ePrint Archive, Report 2022/704).
 * [I. Chillotti, N. Gama, M. Georgieva, and M. Izabachène, *Faster Fully Homomorphic Encryption:
   Bootstrapping in Less Than 0.1 Seconds*][ChillottiGamaGeorgievaIzabachene2016], Advances in
   Cryptology -- ASIACRYPT 2016, LNCS 10031, Springer, 2016, pp. 3–33.
+* [I. Chillotti, N. Gama, M. Georgieva, and M. Izabachène, *Faster Packed Homomorphic Operations
+  and Efficient Circuit Bootstrapping for TFHE*][ChillottiGamaGeorgievaIzabachene2017], Advances in
+  Cryptology -- ASIACRYPT 2017, LNCS 10625, Springer, 2017, pp. 377–408 (Cryptology ePrint Archive,
+  Report 2017/430).
 * [C. Gentry, A. Sahai, and B. Waters, *Homomorphic Encryption from Learning with Errors:
   Conceptually-Simpler, Asymptotically-Faster, Attribute-Based*][GentrySahaiWaters2013], Advances
   in Cryptology -- CRYPTO 2013, LNCS 8042, Springer, 2013, pp. 75–92.
@@ -107,14 +129,6 @@ open scoped BigOperators _root_.Matrix
 
 /-! ### 1. Packed LUT Polynomials and Bit-Splitting -/
 
-/-- Index bound for packing high index `i < 2 ^ k_hi` and low index `j < 2 ^ k_lo` into
-`Fin (2 ^ (k_hi + k_lo))`. -/
-theorem packLUTIdx_lt {k_hi k_lo i j : ℕ} (hi : i < 2 ^ k_hi) (hj : j < 2 ^ k_lo) :
-    i * 2 ^ k_lo + j < 2 ^ (k_hi + k_lo) := by
-  rw [pow_add]
-  exact lt_of_lt_of_le (Nat.add_lt_add_left hj _)
-    (by simpa only [Nat.succ_mul] using Nat.mul_le_mul_right (2 ^ k_lo) hi)
-
 /-- Pack the `idxHi`-th block of `2 ^ k_lo` entries of `table : Fin (2 ^ (k_hi + k_lo)) → ZMod q`
 into the lowest coefficients of a degree-`d` polynomial in `Negacyclic (ZMod q) d`, zero-padding
 coefficients at indices `≥ 2 ^ k_lo`. -/
@@ -122,17 +136,8 @@ coefficients at indices `≥ 2 ^ k_lo`. -/
     (idxHi : Fin (2 ^ k_hi)) : Negacyclic (ZMod q) d :=
   Negacyclic.ofCoeffs fun j : Fin d =>
     if hj : j.val < 2 ^ k_lo then
-      table ⟨idxHi.val * 2 ^ k_lo + j.val, packLUTIdx_lt idxHi.isLt hj⟩
+      table ((finProdFinEquiv (idxHi, ⟨j.val, hj⟩)).cast (pow_add 2 k_hi k_lo).symm)
     else 0
-
-/-- Coefficient formula for `packLUTPoly`. -/
-theorem coeffs_packLUTPoly (d q k_hi k_lo : ℕ) (table : Fin (2 ^ (k_hi + k_lo)) → ZMod q)
-    (idxHi : Fin (2 ^ k_hi)) (j : Fin d) :
-    (packLUTPoly d q k_hi k_lo table idxHi).coeffs j =
-      if hj : j.val < 2 ^ k_lo then
-        table ⟨idxHi.val * 2 ^ k_lo + j.val, packLUTIdx_lt idxHi.isLt hj⟩
-      else 0 :=
-  rfl
 
 private theorem val_equivFin_eq_of_eq {a b : ℕ} (h : a = b) (u : BitString a) (v : BitString b)
     (huv : ∀ i : Fin a, u i = v ⟨i.val, h ▸ i.isLt⟩) :
@@ -200,7 +205,7 @@ theorem verticalPack_correct {d q : ℕ} (b ℓ k_hi k_lo B_rgsw : ℕ)
     let idxHi := BitString.equivFin k_hi bitsHi
     ∃ e_out : ℤ,
       (verticalPack (d := d) b ℓ k_hi k_lo selsLo selsHi table).phase S.coeffs =
-        table ⟨idxHi.val * 2 ^ k_lo + idxLo.val, packLUTIdx_lt idxHi.isLt idxLo.isLt⟩ +
+        table ((finProdFinEquiv (idxHi, idxLo)).cast (pow_add 2 k_hi k_lo).symm) +
           (e_out : ZMod q) ∧
       |e_out| ≤ (verticalPackNoiseBound k_hi k_lo d b ℓ B_rgsw : ℤ) := by
   let _ : NeZero d := ⟨(Nat.lt_of_lt_of_le (Nat.two_pow_pos k_lo) hlo).ne'⟩
@@ -255,8 +260,8 @@ theorem verticalPack_correct {d q : ℕ} (b ℓ k_hi k_lo B_rgsw : ℕ)
   have hc := congrArg (fun p : Negacyclic (ZMod q) d => p.coeffs 0) hbr_ph
   simp only [Negacyclic.coeffs_add, Pi.add_apply,
     coeffs_negacyclicMonomial_two_mul_sub_mul (le_trans idxLo.isLt.le hlo), Fin.val_zero,
-    Nat.zero_add, lt_of_lt_of_le idxLo.isLt hlo, ↓reduceDIte,
-    coeffs_packLUTPoly, idxLo.isLt, coeffs_mapPoly, Int.coe_castRingHom] at hc
+    Nat.zero_add, lt_of_lt_of_le idxLo.isLt hlo, ↓reduceDIte, packLUTPoly,
+    idxLo.isLt, coeffs_mapPoly, Int.coe_castRingHom] at hc
   simpa only [verticalPack, phase_sampleExtract] using hc
 
 /-! ### 3. Vertically Packed Without-Padding PBS (`wopPBSVertical`) -/
@@ -288,7 +293,7 @@ private theorem wopPBSVertical_zero_phase {n d q ℓ_br ℓ_pf ℓ_ks : ℕ} [Ne
   subst hm
   simp [wopPBSVertical, verticalPack, cmuxTree, blindRotateAcc_eq, Ciphertext.mulConst, hmon,
     LWECiphertext.phase, lweKeySwitch_mask, lweKeySwitch_body, sampleExtract_mask,
-    sampleExtract_body, hdig, packLUTPoly]
+    sampleExtract_body, hdig, packLUTPoly, finProdFinEquiv]
 
 /-- End-to-end correctness of `wopPBSVertical`: evaluates any `table : Fin (2 ^ (k_hi + k_lo)) →
 ZMod q` with no padding bit or negacyclicity restriction and noise bounded by
@@ -374,12 +379,11 @@ theorem wopPBSVertical_correct {n d q ℓ_br ℓ_pf ℓ_ks : ℕ}
     (fun r => hR ⟨r.val, by omega⟩) (fun r => hR ⟨k_lo + r.val, by omega⟩)
     (fun r => heR0 ⟨r.val, by omega⟩) (fun r => heR1 ⟨r.val, by omega⟩)
     (fun r => heR0 ⟨k_lo + r.val, by omega⟩) (fun r => heR1 ⟨k_lo + r.val, by omega⟩) table
-  have hm_idx : ∀ hlt, (⟨(BitString.equivFin k_hi fun r => bits ⟨k_lo + r.val, by omega⟩).val *
-      2 ^ k_lo + (BitString.equivFin k_lo fun r => bits ⟨r.val, by omega⟩).val, hlt⟩ :
-      Fin (2 ^ (k_hi + k_lo))) = m := fun _ => by
-    apply Fin.ext
-    dsimp only
-    rw [add_comm, mul_comm, ← BitString.val_equivFin_append,
+  have hm_idx : (finProdFinEquiv (BitString.equivFin k_hi fun r => bits ⟨k_lo + r.val, by omega⟩,
+      BitString.equivFin k_lo fun r => bits ⟨r.val, by omega⟩)).cast (pow_add 2 k_hi k_lo).symm =
+      m := Fin.ext <| by
+    simp only [Fin.val_cast, finProdFinEquiv, Equiv.coe_fn_mk]
+    rw [← BitString.val_equivFin_append,
       val_equivFin_eq_of_eq (Nat.add_comm k_lo k_hi) _ bits (fun i => by
         refine Fin.addCases (fun _ => ?_) (fun _ => ?_) i <;>
           simp [Fin.append_left, Fin.append_right])]
@@ -569,28 +573,30 @@ private example (S : Negacyclic (ZMod 17) 2) (table1 : Fin 1 → ZMod 17)
       (∃ e_out : ℤ,
         (verticalPack 1 5 1 0 Fin.elim0 (fun _ => rgswEncrypt 1 S 1 0 0 0 0) table2).phase
           S.coeffs = table2 1 + (e_out : ZMod 17) ∧ |e_out| ≤ 0) := by
-  have h0 : (BitString.equivFin 0 Fin.elim0).val = 0 := by simp
-  have h1 : (BitString.equivFin 1 fun _ => true).val = 1 := by
+  have h0 : BitString.equivFin 0 Fin.elim0 = 0 := Fin.ext (by simp)
+  have h1 : BitString.equivFin 1 (fun _ => true) = 1 := Fin.ext <| by
     rw [show (BitString.equivFin 1 fun _ => true : ℕ) = _ from
       BitString.val_equivFin_eq_sum (fun _ : Fin 1 => true)]
     simp
-  have hf0 : ∀ h, (⟨0, h⟩ : Fin 1) = 0 := fun _ => rfl
-  have hf1 : ∀ h, (⟨1, h⟩ : Fin 2) = 1 := fun _ => rfl
+  have hf0 : (finProdFinEquiv ((0 : Fin (2 ^ 0)), (0 : Fin (2 ^ 0)))).cast
+      (pow_add 2 0 0).symm = 0 := rfl
+  have hf1 : (finProdFinEquiv ((0 : Fin (2 ^ 0)), (1 : Fin (2 ^ 1)))).cast
+      (pow_add 2 0 1).symm = 1 := rfl
+  have hf2 : (finProdFinEquiv ((1 : Fin (2 ^ 1)), (0 : Fin (2 ^ 0)))).cast
+      (pow_add 2 1 0).symm = 1 := rfl
   refine ⟨by decide, by decide, ?_, ?_, ?_⟩
-  · simpa only [verticalPackNoiseBound, h0, Nat.add_zero, zero_mul, Nat.cast_zero, hf0] using
+  · simpa only [verticalPackNoiseBound, h0, hf0, Nat.add_zero, zero_mul, Nat.cast_zero] using
       verticalPack_correct 0 0 0 0 0 (by decide) (fun h => by simp at h) S Fin.elim0 Fin.elim0
         Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0
         (fun r => r.elim0) (fun r => r.elim0) (fun r => r.elim0) (fun r => r.elim0)
         (fun r => r.elim0) (fun r => r.elim0) table1
-  · simpa only [verticalPackNoiseBound, h0, h1, zero_mul, Nat.zero_add, mul_zero,
-      Nat.cast_zero, hf1] using
+  · simpa only [verticalPackNoiseBound, h0, h1, hf1, mul_zero, Nat.cast_zero] using
       verticalPack_correct 1 5 0 1 0 (by decide) (fun _ => by decide) S (fun _ => true)
         Fin.elim0 (fun _ => rgswEncrypt 1 S 1 0 0 0 0) Fin.elim0 0 0 Fin.elim0 Fin.elim0
         (fun _ => isRGSW_rgswEncrypt 1 S 1 0 0 0 0) (fun r => r.elim0)
         (fun _ _ _ => by simp) (fun _ _ _ => by simp)
         (fun r => r.elim0) (fun r => r.elim0) table2
-  · simpa only [verticalPackNoiseBound, h0, h1, pow_zero, mul_one, Nat.add_zero, mul_zero,
-      Nat.cast_zero, hf1] using
+  · simpa only [verticalPackNoiseBound, h0, h1, hf2, mul_zero, Nat.cast_zero] using
       verticalPack_correct 1 5 1 0 0 (by decide) (fun _ => by decide) S Fin.elim0
         (fun _ => true) Fin.elim0 (fun _ => rgswEncrypt 1 S 1 0 0 0 0) Fin.elim0 Fin.elim0 0 0
         (fun r => r.elim0) (fun _ => isRGSW_rgswEncrypt 1 S 1 0 0 0 0)
