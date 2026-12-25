@@ -232,9 +232,7 @@ private theorem toOuterMeasure_mkBFVDecrypt_bind_le {n d q B_e B_sm : ℕ} [NeZe
   rw [_root_.PMF.mem_support_bind_iff] at hb
   obtain ⟨e_sm, hsm, hbe⟩ := hb
   rw [_root_.PMF.mem_support_pure_iff] at hbe
-  exact hbe ▸ hgood s a e e_sm (not_not.mp he) fun i l =>
-    (ThresholdFHE.mem_support_polyUniformPMF d B_sm (e_sm i)).mp
-      ((Probability.PMF.mem_support_iid_iff _ e_sm).mp hsm i) l
+  exact hbe ▸ hgood s a e e_sm (not_not.mp he) (mem_support_iid_polyUniform hsm)
 
 /-! ### 3. Fresh Decryption and Addition Error Bounds and Sharpness -/
 

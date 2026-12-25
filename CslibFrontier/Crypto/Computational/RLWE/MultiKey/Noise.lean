@@ -34,9 +34,10 @@ games over `Negacyclic (ZMod q) d`, independent of the plaintext encoding (BFV, 
 
 ## Scope
 
-* All definitions and theorems live purely over
+* All definitions and theorems live over
   `CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic` and `CslibFrontier.Probability.IID`,
-  with zero dependency on BFV, BGV, CKKS, or sub-Gaussian libraries.
+  with no direct scheme imports; in particular neither `MultiKey.BFV` nor `MultiKey.BFVNoise` is
+  imported.
 * Sub-Gaussian tail specialization is provided separately in
   `CslibFrontier/Crypto/Computational/RLWE/SubGaussian.lean`.
 
@@ -51,6 +52,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.MultiKey.isMKRelinKey_of_kskEncrypt`: certifies `IsMKRelinKey` at `η = 1` for
   a party's relinearization key constructed via `kskEncrypt`.
+* `Cslib.Crypto.RLWE.MultiKey.mem_support_iid_polyUniform`: extracts entrywise `ℓ_∞` bounds
+  `≤ B_sm` for every tuple in the support of `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n`.
 * `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkAdd_bind_le`: two-tail outer-measure bind bound
   for multi-key addition games with uniform masks and `PMF.iid` smudging polynomials.
 * `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkMul_bind_le`: seven-tail outer-measure bind bound
@@ -109,7 +112,9 @@ theorem isMKRelinKey_of_kskEncrypt {d q ℓ : ℕ} (b : ℕ)
    fun k => by
      simpa only [kskEncrypt, Nat.cast_one, one_smul] using isKSK_kskEncrypt b s r a' ef k⟩
 
-private theorem mem_support_iid_polyUniform {n d B_sm : ℕ} {e_sm : Fin n → Negacyclic ℤ d}
+/-- Every tuple in the support of `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n` has all
+coefficients bounded in absolute value by `B_sm`. -/
+theorem mem_support_iid_polyUniform {n d B_sm : ℕ} {e_sm : Fin n → Negacyclic ℤ d}
     (h : e_sm ∈ (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).support) :
     ∀ i : Fin n, ∀ l : Fin d, |(e_sm i).coeffs l| ≤ (B_sm : ℤ) := fun i l =>
   (ThresholdFHE.mem_support_polyUniformPMF d B_sm (e_sm i)).mp
@@ -118,13 +123,13 @@ private theorem mem_support_iid_polyUniform {n d B_sm : ℕ} {e_sm : Fin n → N
 /-- Two-tail outer-measure bind bound for multi-key addition games with uniform masks, two error
 laws `errLaw₁, errLaw₂`, and independent `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n` smudging
 polynomials. -/
-theorem toOuterMeasure_mkAdd_bind_le {n d q B₁ B₂ B_sm : ℕ} [NeZero q]
+theorem toOuterMeasure_mkAdd_bind_le {n d q B₁ B₂ B_sm : ℕ} {β : Type*} [NeZero q]
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
-    (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d)) (ev : Set Bool) (δ₁ δ₂ : ℝ≥0)
+    (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d)) (ev : Set β) (δ₁ δ₂ : ℝ≥0)
     (hδ₁ : errLaw₁.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B₁ : ℤ)} ≤ δ₁)
     (hδ₂ : errLaw₂.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B₂ : ℤ)} ≤ δ₂)
     (f : (Fin n → Negacyclic (ZMod q) d) → Negacyclic (ZMod q) d → Negacyclic (ZMod q) d →
-      Negacyclic ℤ d → Negacyclic ℤ d → (Fin n → Negacyclic ℤ d) → Bool)
+      Negacyclic ℤ d → Negacyclic ℤ d → (Fin n → Negacyclic ℤ d) → β)
     (hgood : ∀ s a₁ a₂ e₁ e₂ e_sm, (∀ l, |e₁.coeffs l| ≤ (B₁ : ℤ)) →
       (∀ l, |e₂.coeffs l| ≤ (B₂ : ℤ)) → (∀ i l, |(e_sm i).coeffs l| ≤ (B_sm : ℤ)) →
       f s a₁ a₂ e₁ e₂ e_sm ∉ ev) :
@@ -154,10 +159,10 @@ theorem toOuterMeasure_mkAdd_bind_le {n d q B₁ B₂ B_sm : ℕ} [NeZero q]
 randomness, three relinearization-key error, and two input error laws, uniform CRS/mask vectors,
 and independent `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n` smudging polynomials. -/
 theorem toOuterMeasure_mkMul_bind_le {n d q ℓ B_s B_r B_b B_d B_f B₁ B₂ B_sm : ℕ}
-    [NeZero q] (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ d))
+    {β : Type*} [NeZero q] (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d))
     (ebLaw edLaw efLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d))
-    (ev : Set Bool) (δ_s δ_r δ₁ δ₂ δ_b δ_d δ_f : ℝ≥0)
+    (ev : Set β) (δ_s δ_r δ₁ δ₂ δ_b δ_d δ_f : ℝ≥0)
     (hδs : secretLaw.toOuterMeasure {s | ¬ ∀ i l, |(s i).coeffs l| ≤ (B_s : ℤ)} ≤ δ_s)
     (hδr : randLaw.toOuterMeasure {r | ¬ ∀ i l, |(r i).coeffs l| ≤ (B_r : ℤ)} ≤ δ_r)
     (hδ₁ : errLaw₁.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B₁ : ℤ)} ≤ δ₁)
@@ -169,7 +174,7 @@ theorem toOuterMeasure_mkMul_bind_le {n d q ℓ B_s B_r B_b B_d B_f B₁ B₂ B_
       (Fin ℓ → Negacyclic (ZMod q) d) → (Fin ℓ → Negacyclic (ZMod q) d) →
       (Fin n → Fin ℓ → Negacyclic ℤ d) → (Fin n → Fin ℓ → Negacyclic ℤ d) →
       (Fin n → Fin ℓ → Negacyclic ℤ d) → Negacyclic (ZMod q) d → Negacyclic (ZMod q) d →
-      Negacyclic ℤ d → Negacyclic ℤ d → (Fin n → Negacyclic ℤ d) → Bool)
+      Negacyclic ℤ d → Negacyclic ℤ d → (Fin n → Negacyclic ℤ d) → β)
     (hgood : ∀ s r a a' eb ed ef a₁ a₂ e₁ e₂ e_sm,
       (∀ i l, |(s i).coeffs l| ≤ (B_s : ℤ)) → (∀ i l, |(r i).coeffs l| ≤ (B_r : ℤ)) →
       (∀ i k l, |(eb i k).coeffs l| ≤ (B_b : ℤ)) → (∀ i k l, |(ed i k).coeffs l| ≤ (B_d : ℤ)) →
