@@ -13,12 +13,9 @@ public import CslibFrontier.Init
 public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
-import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Support
-import CslibFrontier.Probability.Product.Event
+import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Probability.Product.SubGaussian
-import CslibFrontier.Tactic.ENNRealToNNReal
-import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum.Prime
@@ -126,122 +123,7 @@ namespace Cslib.Crypto.RLWE.ThresholdFHE
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.SecretSharing
 open Cslib.Probability Cslib.Probability.PMF ProbabilityTheory
-open scoped ENNReal NNReal
-
-/-! ### Shared Probabilistic Shamir-Game Helpers -/
-
-private theorem succProbability_shamir2_le_of_clean {α β γ ε ζ : Type*}
-    (pS : PMF α) (pR : PMF β) (pA : PMF γ) (pE : PMF ε) (pSm : PMF ζ)
-    (goodE : ε → Prop) (goodSm : ζ → Prop) (fail : α → β → γ → ε → ζ → Bool)
-    (hclean : ∀ s r a e e_sm, goodE e → goodSm e_sm → fail s r a e e_sm = false)
-    {δE δSm : ℝ≥0}
-    (hE : pE.toOuterMeasure {e | ¬ goodE e} ≤ δE)
-    (hSm : pSm.toOuterMeasure {e_sm | ¬ goodSm e_sm} ≤ δSm) :
-    Game.succProbability (pS.bind fun s => pR.bind fun r => pA.bind fun a =>
-      pE.bind fun e => pSm.map fun e_sm => fail s r a e e_sm) ≤ δE + δSm := by
-  have houter : (pS.bind fun s => pR.bind fun r => pA.bind fun a =>
-      pE.bind fun e => pSm.map fun e_sm => fail s r a e e_sm).toOuterMeasure {true} ≤
-      (δE : ℝ≥0∞) + δSm := by
-    refine (PMF.toOuterMeasure_bind_le_add pS _ ∅ {true} ((δE : ℝ≥0∞) + δSm)
-      fun s _ _ => ?_).trans_eq (by simp)
-    refine (PMF.toOuterMeasure_bind_le_add pR _ ∅ {true} ((δE : ℝ≥0∞) + δSm)
-      fun r _ _ => ?_).trans_eq (by simp)
-    refine (PMF.toOuterMeasure_bind_le_add pA _ ∅ {true} ((δE : ℝ≥0∞) + δSm)
-      fun a _ _ => ?_).trans_eq (by simp)
-    refine (PMF.toOuterMeasure_bind_le_add pE _ {e | ¬ goodE e} {true} (δSm : ℝ≥0∞)
-      fun e _ he => ?_).trans (add_le_add hE le_rfl)
-    refine le_trans ?_ hSm
-    rw [PMF.toOuterMeasure_map_apply]
-    refine MeasureTheory.OuterMeasure.mono _ fun e_sm hesm hgood => ?_
-    have htrue : fail s r a e e_sm = true := by
-      simpa only [Set.mem_preimage, Set.mem_singleton_iff] using hesm
-    rw [hclean s r a e e_sm (not_not.mp he) hgood] at htrue
-    exact Bool.false_ne_true htrue
-  rw [PMF.toOuterMeasure_apply_singleton] at houter
-  ennreal_to_nnreal [Game.succProbability] using houter
-
-private theorem succProbability_shamir2_eq_one_of_fail {α β γ ε ζ : Type*}
-    (pS : PMF α) (pR : PMF β) (pA : PMF γ) (pE : PMF ε) (pSm : PMF ζ)
-    (fail : α → β → γ → ε → ζ → Bool)
-    (hfail : ∀ s ∈ pS.support, ∀ r ∈ pR.support, ∀ a ∈ pA.support,
-      ∀ e ∈ pE.support, ∀ e_sm ∈ pSm.support, fail s r a e e_sm = true) :
-    Game.succProbability (pS.bind fun s => pR.bind fun r => pA.bind fun a =>
-      pE.bind fun e => pSm.map fun e_sm => fail s r a e e_sm) = 1 := by
-  have hpure : (pS.bind fun s => pR.bind fun r => pA.bind fun a =>
-      pE.bind fun e => pSm.map fun e_sm => fail s r a e e_sm) = PMF.pure true :=
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun s hs =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun r hr =>
-        Probability.PMF.bind_eq_pure_of_forall_mem_support fun a ha =>
-          Probability.PMF.bind_eq_pure_of_forall_mem_support fun e he =>
-            Probability.PMF.map_eq_pure_iff.mpr fun e_sm hsm =>
-              hfail s hs r hr a ha e he e_sm hsm
-  rw [hpure]
-  simp [Game.succProbability]
-
-private theorem poly_tail_subgaussian_le {d B : ℕ} {Ω : Type*} [Finite Ω]
-    [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
-    (μ : Fin d → PMF Ω) (val : Ω → ℤ) (σ : ℝ≥0)
-    (hsub : ∀ j : Fin d, HasSubgaussianMGF (fun x => (val x : ℝ)) (σ ^ 2) (μ j).toMeasure) :
-    ((PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun j => val (ω j)).toOuterMeasure
-        {e | ¬ ∀ j : Fin d, |e.coeffs j| ≤ (B : ℤ)} ≤
-      Real.toNNReal ((d : ℝ) *
-        (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2)))) := by
-  simpa only [Fintype.card_fin] using
-    PMF.toOuterMeasure_map_pi_le_of_subgaussian μ val σ B hsub
-      (fun ω => Negacyclic.ofCoeffs fun j => val (ω j))
-      {e | ¬ ∀ j : Fin d, |e.coeffs j| ≤ (B : ℤ)}
-      (fun ω hω => by simpa only [Set.mem_ofPred_eq, Negacyclic.coeffs_ofCoeffs] using hω)
-
-private theorem polyVec_subset_tail_subgaussian_le {n d B : ℕ} {Ω : Type*} [Finite Ω]
-    [MeasurableSpace Ω] [MeasurableSingletonClass Ω] (S : Finset (Fin n))
-    (μ : Fin n × Fin d → PMF Ω) (val : Ω → ℤ) (σ : ℝ≥0)
-    (hsub : ∀ i ∈ S, ∀ j : Fin d,
-      HasSubgaussianMGF (fun x => (val x : ℝ)) (σ ^ 2) (μ (i, j)).toMeasure) :
-    ((PMF.pi μ).map fun ω i => Negacyclic.ofCoeffs fun j => val (ω (i, j))).toOuterMeasure
-        {e_sm | ¬ ∀ i ∈ S, ∀ j : Fin d, |(e_sm i).coeffs j| ≤ (B : ℤ)} ≤
-      Real.toNNReal (((S.card * d : ℕ) : ℝ) *
-        (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2)))) := by
-  let δ : ℝ := 2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))
-  let bad (idx : Fin n × Fin d) : Set Ω :=
-    if idx.1 ∈ S then {x | ((B + 1 : ℕ) : ℝ) ≤ |(val x : ℝ)|} else ∅
-  let φ : (Fin n × Fin d → Ω) → (Fin n → Negacyclic ℤ d) :=
-    fun ω i => Negacyclic.ofCoeffs fun j => val (ω (i, j))
-  have hsub_ev : φ ⁻¹' {e_sm | ¬ ∀ i ∈ S, ∀ j : Fin d, |(e_sm i).coeffs j| ≤ (B : ℤ)} ⊆
-      {ω | ∃ idx, ω idx ∈ bad idx} := fun ω hω => by
-    simp only [φ, Set.mem_preimage, Set.mem_ofPred_eq, not_forall] at hω
-    obtain ⟨i, hi, j, hij⟩ := hω
-    refine ⟨(i, j), ?_⟩
-    simp only [bad, hi, ↓reduceIte, Set.mem_ofPred_eq]
-    exact_mod_cast show (B : ℤ) + 1 ≤ |val (ω (i, j))| by omega
-  have hmono : ((PMF.pi μ).map φ).toOuterMeasure
-        {e_sm | ¬ ∀ i ∈ S, ∀ j : Fin d, |(e_sm i).coeffs j| ≤ (B : ℤ)} ≤
-      (PMF.pi μ).toOuterMeasure {ω | ∃ idx, ω idx ∈ bad idx} := by
-    rw [PMF.toOuterMeasure_map_apply]
-    exact MeasureTheory.OuterMeasure.mono _ hsub_ev
-  have hsum := toOuterMeasure_pi_exists_le μ bad
-  ennreal_to_real at hmono hsum
-  have hterm : ∑ idx : Fin n × Fin d, ((μ idx).toOuterMeasure (bad idx)).toReal ≤
-      ((S.card * d : ℕ) : ℝ) * δ := by
-    calc ∑ idx : Fin n × Fin d, ((μ idx).toOuterMeasure (bad idx)).toReal
-        = ∑ idx ∈ S ×ˢ (Finset.univ : Finset (Fin d)),
-            ((μ idx).toOuterMeasure {x | ((B + 1 : ℕ) : ℝ) ≤ |(val x : ℝ)|}).toReal := by
-          have hfilt : (Finset.univ : Finset (Fin n × Fin d)).filter (fun idx => idx.1 ∈ S) =
-              S ×ˢ (Finset.univ : Finset (Fin d)) := by
-            ext ⟨i, j⟩
-            simp
-          rw [← hfilt, Finset.sum_filter]
-          refine Finset.sum_congr rfl fun idx _ => ?_
-          by_cases hi : idx.1 ∈ S <;> simp [bad, hi]
-      _ ≤ ∑ _idx ∈ S ×ˢ (Finset.univ : Finset (Fin d)), δ :=
-          Finset.sum_le_sum fun ⟨i, j⟩ hidx => by
-            have hi : i ∈ S := (Finset.mem_product.mp hidx).1
-            simpa only [δ, NNReal.coe_pow] using
-              toOuterMeasure_abs_ge_toReal_le (μ (i, j)) (fun x => (val x : ℝ)) (σ ^ 2)
-                (Nat.cast_nonneg (B + 1)) (hsub i hi j)
-      _ = ((S.card * d : ℕ) : ℝ) * δ := by
-          simp [Finset.card_product, nsmul_eq_mul]
-  rw [← ENNReal.ofReal_toReal (PMF.toOuterMeasure_ne_top _ _)]
-  exact ENNReal.ofReal_le_ofReal ((hmono.trans hsum).trans hterm)
+open scoped NNReal
 
 /-! ### Section 1: Shamir Threshold BFV Decryption-Error Game -/
 
@@ -318,7 +200,7 @@ theorem succProbability_shamirBfvDecryptErrorGame_le_of_subgaussian {d t q k n B
       Real.toNNReal (((S.card * d : ℕ) : ℝ) *
         (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirBfvDecryptErrorGame_le hkn hnq hcop S hS secretLaw _ _ m hq
-    (poly_tail_subgaussian_le μ_e val_e σ_e hsub_e)
+    (toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
     (polyVec_subset_tail_subgaussian_le S μ_sm val_sm σ_sm hsub_sm)
 
 /-- Exact `= 1` overflow failure for `shamirBfvDecryptErrorGame`: shifting any `B_e`-supported
@@ -455,7 +337,7 @@ theorem succProbability_shamirBgvDecryptErrorGame_le_of_subgaussian {d t q k n B
       Real.toNNReal (((S.card * d : ℕ) : ℝ) *
         (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirBgvDecryptErrorGame_le hkn hnq hcop S hS secretLaw _ _ m hq
-    (poly_tail_subgaussian_le μ_e val_e σ_e hsub_e)
+    (toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
     (polyVec_subset_tail_subgaussian_le S μ_sm val_sm σ_sm hsub_sm)
 
 /-- Exact `= 1` mod-`q` wrap-around failure for `shamirBgvDecryptErrorGame`: shifting any
