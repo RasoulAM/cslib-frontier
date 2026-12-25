@@ -10,13 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.Defs
 import CslibFrontier.Tactic.SumRing
-import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Algebra.Order.Ring.Pow
-import Mathlib.Data.Fintype.Pi
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Universal `(L + 1)`-Pseudo-Cube Expected-Error Lower Bound
@@ -33,8 +27,8 @@ inequality (`one_add_mul_le_pow`) yields expected `L`-list error at least
 
 - `listPseudoCube_expectedError_lowerBound` (**Theorem 10**): if `ListDSShatters L C W` with
   `2 ≤ W.card`, `1 ≤ m`, and `W.card - 1 ≤ 2 * m`, then every deterministic `L`-list learner
-  `A` incurs `discreteExpectedListError W p A c ≥ (W.card - 1) / (4 * (L + 1) * m)` for some
-  distribution `p` supported on `W` and target `c ∈ C`.
+  `A` incurs `discreteExpectedListError p A c ≥ (W.card - 1) / (4 * (L + 1) * m)` for some
+  discrete distribution `p : PMF α` with `p.support ⊆ (W : Set α)` and target `c ∈ C`.
 
 ## References
 
@@ -47,6 +41,7 @@ inequality (`one_add_mul_le_pow`) yields expected `L`-list error at least
 public section
 
 open Finset BigOperators
+open scoped ENNReal
 
 namespace Cslib.MachineLearning.PACLearning
 
@@ -137,148 +132,143 @@ private theorem sum_unseen_prod_eq_pow {α : Type*} [DecidableEq α] {m : ℕ}
 
 private theorem sum_discreteExpectedListError_ge_unseen {α β : Type*} [DecidableEq α] {L m : ℕ}
     {W : Finset α} {w₀ : α} {P : Finset (W → β)} (hP : IsListPseudoCube L P)
-    (p : α → ℝ) (hp0 : ∀ z ∈ W, 0 ≤ p z)
+    (p : PMF α) (hsupp : p.support ⊆ (W : Set α))
     (A : LabeledSample α β m → α → Finset β) (hA : ∀ S x, (A S x).card ≤ L)
     (cOf : P → α → β) (hcOf_eq : ∀ (f : P) (x : W), cOf f x.val = f.val x) :
-    ∑ z ∈ W.erase w₀, p z *
+    ∑ z ∈ W.erase w₀, (p z).toReal *
       ∑ x ∈ (Finset.univ : Finset (Fin m → W)).filter (fun x => ∀ j, (x j).val ≠ z),
-        (∏ j : Fin m, p (x j).val) * ((P.card : ℝ) / ((L : ℝ) + 1)) ≤
-    ∑ f : P, discreteExpectedListError W p A (cOf f) := by
+        (∏ j : Fin m, (p (x j).val).toReal) * ((P.card : ℝ) / ((L : ℝ) + 1)) ≤
+    ∑ f : P, discreteExpectedListError p A (cOf f) := by
   classical
-  have hrhs_eq : ∑ f : P, discreteExpectedListError W p A (cOf f) =
-      ∑ x : Fin m → W, (∏ j : Fin m, p (x j).val) *
-        ∑ z : W, p z.val *
+  have hrhs_eq : ∑ f : P, discreteExpectedListError p A (cOf f) =
+      ∑ x : Fin m → W, (∏ j : Fin m, (p (x j).val).toReal) *
+        ∑ z : W, (p z.val).toReal *
           ∑ f : P,
             (if f.val z ∈ A (fun j => ((x j).val, f.val (x j))) z.val
               then (0 : ℝ) else 1) := by
-    have hrew (x : Fin m → W) (f : P) : ∑ z ∈ W, p z *
+    have hrew (x : Fin m → W) (f : P) : ∑ z ∈ W, (p z).toReal *
           (if cOf f z ∈ A (fun j => ((x j).val, cOf f (x j).val)) z then (0 : ℝ) else 1) =
-        ∑ z : W, p z.val *
+        ∑ z : W, (p z.val).toReal *
           (if f.val z ∈ A (fun j => ((x j).val, f.val (x j))) z.val then (0 : ℝ) else 1) := by
       rw [← Finset.sum_coe_sort W]
       refine Finset.sum_congr rfl fun z _ => ?_
-      have hS : (fun j : Fin m => ((x j).val, cOf f (x j).val)) =
-          fun j => ((x j).val, f.val (x j)) :=
-        funext fun j => by rw [hcOf_eq f (x j)]
-      rw [hcOf_eq f z, hS]
-    sum_ring [discreteExpectedListError, hrew]
+      rw [hcOf_eq f z, show (fun j : Fin m => ((x j).val, cOf f (x j).val)) =
+          fun j => ((x j).val, f.val (x j)) from funext fun j => by rw [hcOf_eq f (x j)]]
+    simp_rw [discreteExpectedListError_eq_sum_of_support_subset hsupp]
+    sum_ring [hrew]
   rw [hrhs_eq]
   have h1 :
-      ∑ x : Fin m → W, (∏ j : Fin m, p (x j).val) *
-        ∑ z : W, p z.val *
+      ∑ x : Fin m → W, (∏ j : Fin m, (p (x j).val).toReal) *
+        ∑ z : W, (p z.val).toReal *
           (if ∀ j : Fin m, x j ≠ z then (P.card : ℝ) / ((L : ℝ) + 1) else 0) ≤
-      ∑ x : Fin m → W, (∏ j : Fin m, p (x j).val) *
-        ∑ z : W, p z.val *
+      ∑ x : Fin m → W, (∏ j : Fin m, (p (x j).val).toReal) *
+        ∑ z : W, (p z.val).toReal *
           ∑ f : P,
             (if f.val z ∈ A (fun j => ((x j).val, f.val (x j))) z.val
               then (0 : ℝ) else 1) := by
     refine Finset.sum_le_sum fun x _ => mul_le_mul_of_nonneg_left
-      (Finset.sum_le_sum fun z _ => mul_le_mul_of_nonneg_left ?_ (hp0 z.val z.property))
-      (Finset.prod_nonneg fun j _ => hp0 (x j).val (x j).property)
+      (Finset.sum_le_sum fun z _ => mul_le_mul_of_nonneg_left ?_ ENNReal.toReal_nonneg)
+      (Finset.prod_nonneg fun _ _ => ENNReal.toReal_nonneg)
     split_ifs with hunseen
     · exact fiber_miss_sum_ge hP A hA x z hunseen
     · exact Finset.sum_nonneg fun _ _ => by split_ifs <;> linarith
   refine le_trans ?_ h1
   have hswap :
-      ∑ x : Fin m → W, (∏ j : Fin m, p (x j).val) *
-        ∑ z : W, p z.val *
+      ∑ x : Fin m → W, (∏ j : Fin m, (p (x j).val).toReal) *
+        ∑ z : W, (p z.val).toReal *
           (if ∀ j : Fin m, x j ≠ z then (P.card : ℝ) / ((L : ℝ) + 1) else 0) =
-      ∑ z : W, p z.val *
+      ∑ z : W, (p z.val).toReal *
         ∑ x ∈ (Finset.univ : Finset (Fin m → W)).filter (fun x => ∀ j, (x j).val ≠ z.val),
-          (∏ j : Fin m, p (x j).val) * ((P.card : ℝ) / ((L : ℝ) + 1)) := by
-    simp_rw [Finset.mul_sum]; rw [Finset.sum_comm]
+          (∏ j : Fin m, (p (x j).val).toReal) * ((P.card : ℝ) / ((L : ℝ) + 1)) := by
+    simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun z _ => ?_
     rw [Finset.sum_filter]
     refine Finset.sum_congr rfl fun x _ => ?_
     have hiff : (∀ j : Fin m, x j ≠ z) ↔ (∀ j : Fin m, (x j).val ≠ z.val) :=
-      forall_congr' fun _ =>
-        ⟨fun h h' => h (Subtype.ext h'), fun h h' => h (congrArg Subtype.val h')⟩
+      forall_congr' fun _ => Subtype.coe_ne_coe.symm
     by_cases hu : ∀ j : Fin m, (x j).val ≠ z.val
-    · have := hiff.mpr hu; split_ifs; ring
-    · have : ¬ ∀ j : Fin m, x j ≠ z := fun h => hu (hiff.mp h)
-      split_ifs; simp only [mul_zero]
-  rw [hswap, Finset.sum_coe_sort W (fun z => p z *
+    · rw [ite_eq_left (hiff.mpr hu), ite_eq_left hu]
+      ring
+    · rw [ite_eq_right (mt hiff.mp hu), ite_eq_right hu, mul_zero, mul_zero]
+  rw [hswap, Finset.sum_coe_sort W (fun z => (p z).toReal *
     ∑ x ∈ (Finset.univ : Finset (Fin m → W)).filter (fun x => ∀ j, (x j).val ≠ z),
-      (∏ j : Fin m, p (x j).val) * ((P.card : ℝ) / ((L : ℝ) + 1)))]
-  exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.erase_subset w₀ W) fun z hz _ =>
-    mul_nonneg (hp0 z hz) (Finset.sum_nonneg fun x _ =>
-      mul_nonneg (Finset.prod_nonneg fun j _ => hp0 (x j).val (x j).property) (by positivity))
+      (∏ j : Fin m, (p (x j).val).toReal) * ((P.card : ℝ) / ((L : ℝ) + 1)))]
+  exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.erase_subset w₀ W) fun _ _ _ =>
+    mul_nonneg ENNReal.toReal_nonneg (Finset.sum_nonneg fun _ _ =>
+      mul_nonneg (Finset.prod_nonneg fun _ _ => ENNReal.toReal_nonneg) (by positivity))
 
 /-- **Theorem 10 (Universal `(L + 1)`-Pseudo-Cube Expected-Error Lower Bound):** If `C`
 `L`-DS-shatters a finite set `W` with `2 ≤ W.card`, then for every `m ≥ 1` with
-`W.card - 1 ≤ 2 * m` and every deterministic `L`-list learner `A`, there exist a distribution `p`
-supported on `W` and a target `c ∈ C` with expected `L`-list error at least
-`(W.card - 1) / (4 (L + 1) m)`. -/
+`W.card - 1 ≤ 2 * m` and every deterministic `L`-list learner `A`, there exist a discrete
+probability distribution `p : PMF α` with `p.support ⊆ (W : Set α)` and a target `c ∈ C` with
+expected `L`-list error at least `(W.card - 1) / (4 (L + 1) m)`. -/
 theorem listPseudoCube_expectedError_lowerBound {α β : Type*} {L m : ℕ}
     {C : ConceptClass α β} {W : Finset α} (hW : ListDSShatters L C W) (hW2 : 2 ≤ W.card)
     (hm1 : 1 ≤ m) (hmd : W.card - 1 ≤ 2 * m)
     (A : LabeledSample α β m → α → Finset β) (hA : ∀ S x, (A S x).card ≤ L) :
-    ∃ (p : α → ℝ) (c : α → β),
-      c ∈ C ∧ (∀ z ∈ W, 0 ≤ p z) ∧ (∑ z ∈ W, p z = 1) ∧
+    ∃ (p : PMF α) (c : α → β),
+      c ∈ C ∧ p.support ⊆ (W : Set α) ∧
       ((W.card - 1 : ℕ) : ℝ) / (4 * ((L : ℝ) + 1) * (m : ℝ)) ≤
-        discreteExpectedListError W p A c := by
+        discreteExpectedListError p A c := by
   classical
   rcases hW with ⟨P, hPcube, hPmem⟩
   obtain ⟨w₀, hw₀W⟩ := Finset.card_pos.mp (by omega : 0 < W.card)
-  let d : ℕ := W.card
-  let α_p : ℝ := ((d - 1 : ℕ) : ℝ) / (2 * (m : ℝ))
-  have hm_pos : (0 : ℝ) < (m : ℝ) := by exact_mod_cast hm1
-  have hd1_pos : (0 : ℝ) < ((d - 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 1 ≤ d - 1)
-  have hα_pos : 0 < α_p := div_pos hd1_pos (by positivity)
-  have hα_le1 : α_p ≤ 1 := by
-    rw [div_le_one (by positivity)]; exact_mod_cast hmd
-  let p : α → ℝ := fun z => if z = w₀ then 1 - α_p else α_p / ((d - 1 : ℕ) : ℝ)
-  have hp0 : ∀ z ∈ W, 0 ≤ p z := fun z _ => by
-    dsimp only [p]; split_ifs
-    · linarith
-    · exact div_nonneg hα_pos.le hd1_pos.le
-  have hsum_er_p : ∑ z ∈ W.erase w₀, p z = α_p := by
-    have hconst : ∑ z ∈ W.erase w₀, p z = ∑ _z ∈ W.erase w₀, (α_p / ((d - 1 : ℕ) : ℝ)) :=
-      Finset.sum_congr rfl fun z hz => by simp only [p, (Finset.mem_erase.mp hz).1, ↓reduceIte]
-    rw [hconst, Finset.sum_const, nsmul_eq_mul, Finset.card_erase_of_mem hw₀W]
-    change ((d - 1 : ℕ) : ℝ) * (α_p / ((d - 1 : ℕ) : ℝ)) = α_p
-    field_simp [hd1_pos.ne']
+  have hm1' : (1 : ℝ) ≤ (m : ℝ) := by exact_mod_cast hm1
+  let p : α → ℝ := fun z => if z ∈ W then
+    (if z = w₀ then 1 - ((W.card - 1 : ℕ) : ℝ) / (2 * (m : ℝ)) else 1 / (2 * (m : ℝ))) else 0
+  have hp0 : ∀ z ∈ W, 0 ≤ p z := fun z hz => by
+    simp only [p, hz, ↓reduceIte]
+    split_ifs
+    · linarith [(div_le_one (by positivity : (0 : ℝ) < 2 * m)).mpr
+        (by exact_mod_cast hmd : ((W.card - 1 : ℕ) : ℝ) ≤ 2 * m)]
+    · positivity
+  have hp_er : ∀ z ∈ W.erase w₀, p z = 1 / (2 * (m : ℝ)) := fun z hz => by
+    simp only [p, Finset.mem_of_mem_erase hz, (Finset.mem_erase.mp hz).1, ↓reduceIte]
+  have hsum_er_p : ∑ z ∈ W.erase w₀, p z = ((W.card - 1 : ℕ) : ℝ) / (2 * (m : ℝ)) := by
+    rw [Finset.sum_congr rfl hp_er, Finset.sum_const, nsmul_eq_mul, Finset.card_erase_of_mem hw₀W]
+    ring
   have hp1 : ∑ z ∈ W, p z = 1 := by
-    rw [← Finset.add_sum_erase W p hw₀W, hsum_er_p]; simp only [p, ↓reduceIte]; ring
+    rw [← Finset.add_sum_erase W p hw₀W, hsum_er_p,
+      show p w₀ = 1 - ((W.card - 1 : ℕ) : ℝ) / (2 * (m : ℝ)) by simp only [p, hw₀W, ↓reduceIte]]
+    ring
+  have h0 : ∀ z ∉ W, ENNReal.ofReal (p z) = 0 := fun z hz => by
+    simp only [p, hz, ↓reduceIte, ENNReal.ofReal_zero]
+  let pPMF : PMF α := PMF.ofFinset (fun z => ENNReal.ofReal (p z)) W
+    (by rw [← ENNReal.ofReal_sum_of_nonneg hp0, hp1, ENNReal.ofReal_one]) h0
+  have hsupp : pPMF.support ⊆ (W : Set α) := fun z hz =>
+    by_contra fun hzW => (pPMF.mem_support_iff z).mp hz (h0 z hzW)
+  have hp_toReal : ∀ z ∈ W, (pPMF z).toReal = p z := fun z hz => by
+    simp only [pPMF, PMF.ofFinset_apply, ENNReal.toReal_ofReal (hp0 z hz)]
   choose cOf hcOf_mem hcOf_eq using fun f : P => hPmem f.val f.property
-  have hhalf : ∀ z ∈ W.erase w₀, (1 : ℝ) / 2 ≤ (1 - p z) ^ m := fun z hz => by
-    have hpz : p z = 1 / (2 * (m : ℝ)) := by
-      simp only [p, (Finset.mem_erase.mp hz).1, ↓reduceIte, α_p]
-      field_simp [hd1_pos.ne', hm_pos.ne']
-    rw [hpz]
-    have hm1' : (1 : ℝ) ≤ (m : ℝ) := by exact_mod_cast hm1
-    have h2 : (1 : ℝ) / (2 * (m : ℝ)) ≤ 1 := by rw [div_le_one (by positivity)]; linarith
-    have hb := one_add_mul_le_pow (a := -((1 : ℝ) / (2 * (m : ℝ)))) (by linarith) m
-    have hcalc : (1 : ℝ) + (m : ℝ) * -((1 : ℝ) / (2 * (m : ℝ))) = 1 / 2 := by
-      field_simp [hm_pos.ne']; ring
+  have hhalf : (1 : ℝ) / 2 ≤ (1 - 1 / (2 * (m : ℝ))) ^ m := by
+    have hdiv : (1 : ℝ) / (2 * (m : ℝ)) ≤ 1 := (div_le_one (by positivity)).mpr (by linarith)
+    have hmul : (m : ℝ) * (1 / (2 * (m : ℝ))) = 1 / 2 := by field_simp
     rw [sub_eq_add_neg]
-    exact (by linarith : (1 : ℝ) / 2 ≤ 1 + (m : ℝ) * -((1 : ℝ) / (2 * (m : ℝ)))).trans hb
-  have havg_ge : (P.card : ℝ) * (((d - 1 : ℕ) : ℝ) / (4 * ((L : ℝ) + 1) * (m : ℝ))) ≤
-      ∑ f : P, discreteExpectedListError W p A (cOf f) := by
-    calc (P.card : ℝ) * (((d - 1 : ℕ) : ℝ) / (4 * ((L : ℝ) + 1) * (m : ℝ)))
-        = (∑ z ∈ W.erase w₀, p z) * ((1 : ℝ) / 2 * ((P.card : ℝ) / ((L : ℝ) + 1))) := by
-            rw [hsum_er_p]; dsimp only [α_p]
-            have hL1 : (L : ℝ) + 1 ≠ 0 := by positivity
-            field_simp [hm_pos.ne', hL1]; ring
-      _ = ∑ z ∈ W.erase w₀, p z * ((1 : ℝ) / 2 * ((P.card : ℝ) / ((L : ℝ) + 1))) :=
-            Finset.sum_mul _ _ _
-      _ ≤ ∑ z ∈ W.erase w₀, p z * ((1 - p z) ^ m * ((P.card : ℝ) / ((L : ℝ) + 1))) :=
-            Finset.sum_le_sum fun z hz => mul_le_mul_of_nonneg_left
-              (mul_le_mul_of_nonneg_right (hhalf z hz) (by positivity))
-              (hp0 z (Finset.mem_of_mem_erase hz))
-      _ = ∑ z ∈ W.erase w₀, p z *
+    linarith [one_add_mul_le_pow (a := -(1 / (2 * (m : ℝ)))) (by linarith) m]
+  have havg_ge : (P.card : ℝ) * (((W.card - 1 : ℕ) : ℝ) / (4 * ((L : ℝ) + 1) * (m : ℝ))) ≤
+      ∑ f : P, discreteExpectedListError pPMF A (cOf f) := by
+    calc (P.card : ℝ) * (((W.card - 1 : ℕ) : ℝ) / (4 * ((L : ℝ) + 1) * (m : ℝ)))
+        = ∑ z ∈ W.erase w₀, p z * ((1 : ℝ) / 2 * ((P.card : ℝ) / ((L : ℝ) + 1))) := by
+            rw [← Finset.sum_mul, hsum_er_p]
+            field_simp
+            ring
+      _ ≤ ∑ z ∈ W.erase w₀, (pPMF z).toReal *
             ∑ x ∈ (Finset.univ : Finset (Fin m → W)).filter (fun x => ∀ j, (x j).val ≠ z),
-              (∏ j : Fin m, p (x j).val) * ((P.card : ℝ) / ((L : ℝ) + 1)) :=
-            Finset.sum_congr rfl fun z hz => by
-              rw [← Finset.sum_mul, sum_unseen_prod_eq_pow W p hp1 (Finset.mem_of_mem_erase hz)]
-      _ ≤ _ := sum_discreteExpectedListError_ge_unseen hPcube p hp0 A hA cOf hcOf_eq
+              (∏ j : Fin m, (pPMF (x j).val).toReal) * ((P.card : ℝ) / ((L : ℝ) + 1)) :=
+            Finset.sum_le_sum fun z hz => by
+              rw [hp_toReal z (Finset.mem_of_mem_erase hz), ← Finset.sum_mul,
+                Finset.sum_congr rfl fun x _ => Finset.prod_congr rfl fun j _ =>
+                  hp_toReal (x j).val (x j).property,
+                sum_unseen_prod_eq_pow W p hp1 (Finset.mem_of_mem_erase hz)]
+              exact mul_le_mul_of_nonneg_left
+                (mul_le_mul_of_nonneg_right (hp_er z hz ▸ hhalf) (by positivity))
+                (hp0 z (Finset.mem_of_mem_erase hz))
+      _ ≤ _ := sum_discreteExpectedListError_ge_unseen hPcube pPMF hsupp A hA cOf hcOf_eq
   by_contra hno
-  have hall_lt : ∀ f : P, discreteExpectedListError W p A (cOf f) <
-      ((d - 1 : ℕ) : ℝ) / (4 * ((L : ℝ) + 1) * (m : ℝ)) := fun f => by
-    by_contra hge; exact hno ⟨p, cOf f, hcOf_mem f, hp0, hp1, not_lt.mp hge⟩
-  have hPne' : (Finset.univ : Finset P).Nonempty :=
-    let ⟨f₀, hf₀⟩ := hPcube.1; ⟨⟨f₀, hf₀⟩, Finset.mem_univ _⟩
-  have hlt := Finset.sum_lt_sum_of_nonempty hPne' fun f _ => hall_lt f
+  have hlt := Finset.sum_lt_sum_of_nonempty
+    (let ⟨f₀, hf₀⟩ := hPcube.1; ⟨⟨f₀, hf₀⟩, Finset.mem_univ _⟩) fun f _ =>
+      lt_of_not_ge fun hge => hno ⟨pPMF, cOf f, hcOf_mem f, hsupp, hge⟩
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_coe, nsmul_eq_mul] at hlt
   linarith
 
