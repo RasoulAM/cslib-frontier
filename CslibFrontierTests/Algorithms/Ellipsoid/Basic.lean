@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Ellipsoid.Basic
+public import CslibFrontier.Algorithms.Ellipsoid.Rounded
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FinCases
@@ -24,6 +25,12 @@ answers `none` at the center and cuts at a point outside (from `[-1, 1]` towards
 is `1 / 2`), and the ball sandwich theorem with it
 finds a point of any unit disk `B(z, 1)` with `z ⬝ᵥ z ≤ 1` within `9` steps from the disk of radius
 `2` about the origin.
+
+With rounding: in the plane, the enlarged cut of the unit disk with normal `(1, 0)` has shape
+`diag (11 / 24, 11 / 8)` and center `(-1 / 3, 0)`. Taking exactly these values is a rounded step
+with `δ = 0`, so a one-step run from the unit disk meets the hypotheses of the run theorems and
+they are not vacuous. The new ellipsoid contains the left half of the disk and has at most
+`exp (-1 / 10)` times its volume.
 -/
 
 @[expose] public section
@@ -169,5 +176,65 @@ example (z : Fin 2 → ℝ) (hz : z ⬝ᵥ z ≤ 1) :
     have := Real.log_two_lt_d9
     push_cast
     linarith
+
+/-! ### The method with rounding -/
+
+private lemma dir_eq : centralCutDir (1 : Matrix (Fin 2) (Fin 2) ℝ) ![1, 0] = ![1, 0] := by
+  ext i
+  fin_cases i <;> simp [centralCutDir, dotProduct, Fin.sum_univ_two]
+
+/-- The enlarged shape after cutting the unit disk with normal `(1, 0)`. -/
+theorem enlargedCutShape_eq :
+    enlargedCutShape (1 : Matrix (Fin 2) (Fin 2) ℝ) ![1, 0] = !![11 / 24, 0; 0, 11 / 8] := by
+  ext i j
+  fin_cases i <;> fin_cases j <;> simp [enlargedCutShape, dir_eq] <;> norm_num
+
+/-- The new center after cutting the unit disk with normal `(1, 0)`. -/
+example : centralCutCenter (1 : Matrix (Fin 2) (Fin 2) ℝ) 0 ![1, 0] = ![-1 / 3, 0] := by
+  ext i
+  fin_cases i <;> norm_num [centralCutCenter, dir_eq]
+
+/-- The exact enlarged step is a rounded step with `δ = 0`. -/
+theorem isRoundedCut_exact : IsRoundedCut 0 (1 : Matrix (Fin 2) (Fin 2) ℝ) 0 ![1, 0]
+    (enlargedCutShape 1 ![1, 0]) (centralCutCenter 1 0 ![1, 0]) where
+  ne_zero := by simp
+  isSymm := by
+    rw [enlargedCutShape_eq]
+    ext i j
+    fin_cases i <;> fin_cases j <;> rfl
+  abs_shape_sub_le := by simp
+  abs_center_sub_le := by simp
+
+/-- The shapes of a one-step run from the unit disk. -/
+noncomputable def runShape : ℕ → Matrix (Fin 2) (Fin 2) ℝ
+  | 0 => 1
+  | _ + 1 => enlargedCutShape 1 ![1, 0]
+
+/-- The centers of a one-step run from the unit disk. -/
+noncomputable def runCenter : ℕ → Fin 2 → ℝ
+  | 0 => 0
+  | _ + 1 => centralCutCenter 1 0 ![1, 0]
+
+theorem isRoundedRun : IsRoundedRun 1 0 1 runShape runCenter fun _ => ![1, 0] where
+  shape_zero := by simp [runShape]
+  step k hk := by
+    obtain rfl : k = 0 := by omega
+    exact isRoundedCut_exact
+
+/-- The new ellipsoid contains the left half of the unit disk. -/
+example : ellipsoid (1 : Matrix (Fin 2) (Fin 2) ℝ) 0 ∩ {y | ![1, 0] ⬝ᵥ y ≤ 0} ⊆
+    ellipsoid (runShape 1) (runCenter 1) :=
+  isRoundedRun.subset_ellipsoid (by decide) one_pos (by norm_num) (by norm_num)
+    (fun y hy => by simpa [runShape, runCenter] using hy.1)
+    (fun k hk y hy => by
+      obtain rfl : k = 0 := by omega
+      simpa [runCenter] using hy.2) le_rfl
+
+/-- The new ellipsoid has at most `exp (-1 / 10)` times the volume of the unit disk. -/
+example : volume (ellipsoid (runShape 1) (runCenter 1)) ≤
+    ENNReal.ofReal (Real.exp (-1 / 10)) * volume (ellipsoid (1 : Matrix (Fin 2) (Fin 2) ℝ) 0) := by
+  have := isRoundedRun.volume_le (by decide) one_pos (by norm_num) (k := 1) le_rfl
+  norm_num [runShape, runCenter] at this ⊢
+  exact this
 
 end Cslib.Algorithms.EllipsoidTests
