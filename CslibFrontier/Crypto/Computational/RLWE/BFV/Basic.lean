@@ -60,8 +60,8 @@ internal theorem or section locators.
   `Cslib.Crypto.RLWE.BFV.decrypt_correct_of_rat_bound`, `Cslib.Crypto.RLWE.BFV.decrypt_encrypt`:
   decryption correctness for fresh and evaluated BFV ciphertexts.
 * `Cslib.Crypto.RLWE.BFV.castPoly_delta_mul_t`, `Cslib.Crypto.RLWE.BFV.plainLift_one`,
-  `Cslib.Crypto.RLWE.BFV.plainLift_add_eq`, `Cslib.Crypto.RLWE.BFV.abs_addWrap_le_one`,
-  `Cslib.Crypto.RLWE.BFV.plainLift_add_sum_eq`:
+  `Cslib.Crypto.RLWE.BFV.ne_self_add_one`, `Cslib.Crypto.RLWE.BFV.plainLift_add_eq`,
+  `Cslib.Crypto.RLWE.BFV.abs_addWrap_le_one`, `Cslib.Crypto.RLWE.BFV.plainLift_add_sum_eq`:
   remainder-carry polynomial identities for modular plaintext sums.
 * `Cslib.Crypto.RLWE.BFV.phase_add_noise_le`, `Cslib.Crypto.RLWE.BFV.phase_encrypt_add_shift`,
   `Cslib.Crypto.RLWE.BFV.decrypt_add`: homomorphic addition phase identity, shifted-encryption
@@ -130,6 +130,16 @@ theorem plainLift_one {d t : ℕ} (ht : 1 < t) :
   split_ifs
   · exact_mod_cast ZMod.val_one t
   · simp
+
+/-- For `1 < t` and `[NeZero d]`, `m + 1 ≠ m` in `Negacyclic (ZMod t) d`. -/
+theorem ne_self_add_one {d t : ℕ} [NeZero d] (ht : 1 < t) (m : Negacyclic (ZMod t) d) :
+    m + 1 ≠ m := by
+  have : Fact (1 < t) := ⟨ht⟩
+  intro h
+  have h1 : (1 : Negacyclic (ZMod t) d) = 0 := add_eq_left.mp h
+  have h0 := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, NeZero.pos d⟩) h1
+  simp only [Negacyclic.coeffs_one, ↓reduceIte, Negacyclic.coeffs_zero, Pi.zero_apply] at h0
+  exact one_ne_zero h0
 
 /-- Every coefficient of `plainLift m` is nonnegative. -/
 theorem plainLift_nonneg {d t : ℕ} (m : Negacyclic (ZMod t) d) (i : Fin d) :
