@@ -57,6 +57,8 @@ register_result "intercodes-of-index-n" where
     comma-free; 𝓛_1-inter = Q; the m-intercodes of index n are 𝓛_{m+1,{D_inter_n}} and, by \
     Theorem 7.5(b), equal the intercodes of index n for m ≥ 2n + 1 (Fig. 6.2). The separations \
     𝓛_1-inter ⊊ 𝓛_2-code and 𝓛_2-inter ⊊ 𝓛_b ∩ Q and the (m+1)-dependence systems D_m-inter_n, \
-    D_m-inter are in intercode-hierarchy-separations. Not formalized: properness of \
-    𝓛_inter ⊆ 𝓛_b ∩ 𝓛_unif-synch ∩ Q, of 𝓛_inter_n ⊆ 𝓛_inter_{n+1} for n ≥ 2 and of the other \
-    Fig. 6.2 inclusions."
+    D_m-inter are in intercode-hierarchy-separations. The properness of \
+    𝓛_inter_n ⊆ 𝓛_inter_{n+1} for all n and of the other Fig. 6.2 inclusions among the \
+    m-intercodes is in intercode-hierarchy-properness and intercode-hierarchy-column-edges; \
+    𝓛_inter ⊆ 𝓛_b ∩ 𝓛_unif-synch ∩ Q is an equality (intercodes-bifix-uniformly-synchronous), \
+    so its printed properness fails."

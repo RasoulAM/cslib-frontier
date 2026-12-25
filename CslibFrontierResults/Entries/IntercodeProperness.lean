@@ -49,11 +49,12 @@ register_result "intercode-hierarchy-properness" where
     row edges 𝓛_(m+1)-inter_n ⊊ 𝓛_m-inter_n for m ≤ 2n (Fig. 6.2 draws rows from m = 2; \
     m ∈ {0, 1} are additions) (including \
     𝓛_inter_n = 𝓛_(2n+1)-inter_n ⊊ 𝓛_2n-inter_n), the top edges 𝓛_(m+1)-inter ⊊ 𝓛_m-inter, \
-    and 𝓛_inter ⊊ 𝓛_m-inter for every m. Not covered: the column edges \
-    𝓛_m-inter_n ⊊ 𝓛_m-inter_{n+1} and 𝓛_m-inter_n ⊊ 𝓛_m-inter for 2 ≤ m ≤ 2n (for m ≥ 2n + 1 \
-    they follow from the linear witnesses and the collapse at m = 2n + 1); a violation of \
-    C_inter_n among the two-letter encoded words is a chain, and a chain of 2n + 1 words with \
-    at most 2n distinct words can be pumped, so these witnesses cannot separate them."
+    and 𝓛_inter ⊊ 𝓛_m-inter for every m. The column edges 𝓛_m-inter_n ⊊ 𝓛_m-inter_{n+1} and \
+    𝓛_m-inter_n ⊊ 𝓛_m-inter for 2 ≤ m ≤ 2n are not covered by these witnesses (for \
+    m ≥ 2n + 1 they follow from the linear witnesses and the collapse at m = 2n + 1); a \
+    violation of C_inter_n among the two-letter encoded words is a chain, and a chain of \
+    2n + 1 words with at most 2n distinct words can be pumped. They are in \
+    intercode-hierarchy-column-edges."
 
 register_result "intercodes-bifix-uniformly-synchronous" where
   title := "Intercodes of index n are exactly the bifix codes that are uniformly synchronous with \

@@ -30,6 +30,14 @@ word inside an encoded word always starts and ends at block boundaries, so a vio
   chains of every length, so it is not an intercode, but every chain of length `2n + 2 ≥ c + 1`
   uses all `c` words, so every subset with fewer than `c` words is an intercode of index `n`.
 
+Chains of two-letter words cannot separate `𝓛_{m-inter_n}` from `𝓛_{m-inter_{n+1}}` for
+`2 ≤ m ≤ 2n` (a chain with at most `2n` distinct words can be pumped). For these column edges,
+`columnIntercodeWitness a b n` encodes the two words `0` and `1 0ⁿ 2`. The product `(1 0ⁿ 2) 0ⁿ`
+of `n + 1` words contains the product `0ⁿ` of `n` words strictly inside. On the other hand, a
+product of `n + 1` words contains the letter `1`, which only starts a word, or is `0ⁿ⁺¹`, which is
+not a factor of `1 0ⁿ 2`; both occur only at factor boundaries. So it is an intercode of index
+`n + 1` but not an `m`-intercode of index `n` for any `m ≥ 2`.
+
 On the other hand, the inclusion `𝓛_{inter} ⊆ 𝓛_b ∩ 𝓛_{unif-synch} ∩ Q` of p. 555 is an
 equality for uniform synchronization in the sense of Definition 4.2 for the noiseless channel
 and `η = *` (`IsUniformlySynchronous`): a bifix code that is uniformly synchronous with delay
@@ -39,8 +47,8 @@ properness stated on p. 555 does not hold for that definition.
 ## Main definitions
 
 * `Cslib.Language.blockWord`: the encoding `i ↦ a bⁱ⁺¹ a` of words over `ℕ`.
-* `Cslib.Language.linearIntercodeWitness`, `Cslib.Language.cyclicIntercodeWitness`: the witness
-  families.
+* `Cslib.Language.linearIntercodeWitness`, `Cslib.Language.cyclicIntercodeWitness`,
+  `Cslib.Language.columnIntercodeWitness`: the witness families.
 
 ## Main results
 
@@ -51,6 +59,9 @@ properness stated on p. 555 does not hold for that definition.
 * `isMIntercode_cyclicIntercodeWitness`, `not_isMIntercode_cyclicIntercodeWitness`,
   `not_isIntercode_cyclicIntercodeWitness`: `𝓛_{(m+1)-inter} ⊊ 𝓛_{m-inter}` and
   `𝓛_{inter} ⊊ 𝓛_{m-inter}` for every `m` (Fig. 6.2).
+* `isIntercode_succ_columnIntercodeWitness`, `not_isMIntercodeOfIndex_columnIntercodeWitness`:
+  the column edges `𝓛_{m-inter_n} ⊊ 𝓛_{m-inter_{n+1}}` and `𝓛_{m-inter_n} ⊊ 𝓛_{m-inter}` for
+  `2 ≤ m` (Fig. 6.2).
 * `isIntercode_iff_isBiprefix_isUniformlySynchronous`: `𝓛_{inter_n}` is the class of bifix
   codes that are uniformly synchronous with delay `n`; hence
   `𝓛_{inter} = 𝓛_b ∩ 𝓛_{unif-synch} ∩ Q` (`exists_isIntercode_iff`).
@@ -554,5 +565,154 @@ theorem not_isMIntercode_cyclicIntercodeWitness (m : ℕ) :
   exact not_isIntercode_cyclicIntercodeWitness m.succ_ne_zero n hn
 
 end Witnesses
+
+/-! ### Two-word witnesses for the column edges -/
+
+/-- The letter-level language `{0, 1 0ⁿ 2}`. -/
+private def columnLetters (n : ℕ) : Set (List ℕ) := {[0], 1 :: (List.replicate n 0 ++ [2])}
+
+/-- In a product of words of `columnLetters n`, every occurrence of the letter `1` starts a
+factor. -/
+private theorem exists_take_eq_of_flatten_eq_one {n : ℕ} :
+    ∀ {us : List (List ℕ)}, (∀ u ∈ us, u ∈ columnLetters n) → ∀ {Q R : List ℕ},
+      us.flatten = Q ++ 1 :: R → ∃ k, (us.take k).flatten = Q
+  | [], _, Q, R, h => by simp at h
+  | u :: us, hus, Q, R, h => by
+    rw [List.flatten_cons] at h
+    rcases List.append_eq_append_iff.mp h with ⟨c, rfl, hc⟩ | ⟨c, rfl, hc⟩
+    · obtain ⟨k, hk⟩ :=
+        exists_take_eq_of_flatten_eq_one (fun v hv => hus v (by simp [hv])) hc
+      exact ⟨k + 1, by simp [hk]⟩
+    rcases c with _ | ⟨x, c⟩
+    · exact ⟨1, by simp⟩
+    obtain ⟨rfl, -⟩ := List.cons.inj hc
+    refine ⟨0, ?_⟩
+    rcases Q with _ | ⟨y, Q⟩
+    · rfl
+    rcases hus _ (List.mem_cons_self ..) with h | h
+    · simp at h
+    · have : (1 : ℕ) ∈ List.replicate n 0 ++ [2] := (List.cons.inj h).2 ▸ by simp
+      simp at this
+
+/-- In a product of words of `columnLetters n`, every occurrence of `0ⁿ⁺¹` starts a factor. -/
+private theorem exists_take_eq_of_flatten_eq_replicate {n : ℕ} :
+    ∀ {us : List (List ℕ)}, (∀ u ∈ us, u ∈ columnLetters n) → ∀ {P S : List ℕ},
+      us.flatten = P ++ (List.replicate (n + 1) 0 ++ S) → ∃ k, (us.take k).flatten = P
+  | [], _, P, S, h => by simp [List.replicate_succ] at h
+  | u :: us, hus, P, S, h => by
+    rcases P with _ | ⟨x, P⟩
+    · exact ⟨0, rfl⟩
+    have hus' : ∀ v ∈ us, v ∈ columnLetters n := fun v hv => hus v (by simp [hv])
+    rw [List.flatten_cons] at h
+    rcases hus u (by simp) with rfl | rfl
+    · simp only [List.cons_append, List.cons.injEq] at h
+      obtain ⟨k, hk⟩ := exists_take_eq_of_flatten_eq_replicate hus' h.2
+      exact ⟨k + 1, by simp [hk, h.1]⟩
+    rcases List.append_eq_append_iff.mp h with ⟨c, hc, hc'⟩ | ⟨c, hc, hc'⟩
+    · obtain ⟨k, hk⟩ := exists_take_eq_of_flatten_eq_replicate hus' hc'
+      exact ⟨k + 1, by simp [hk, hc]⟩
+    rcases c with _ | ⟨z, c⟩
+    · exact ⟨1, by simpa using hc⟩
+    exfalso
+    simp only [List.cons_append, List.cons.injEq] at hc
+    have hlen := congrArg List.length hc.2
+    simp only [List.length_append, List.length_replicate, List.length_cons,
+      List.length_nil] at hlen
+    have hpre : z :: c <+: List.replicate (n + 1) 0 := by
+      have := (List.prefix_append (z :: c) us.flatten)
+      rw [← hc'] at this
+      exact List.prefix_of_prefix_length_le this (List.prefix_append _ _) (by simp; omega)
+    rw [List.prefix_replicate_iff] at hpre
+    have := congrArg List.getLast? hc.2
+    rw [List.getLast?_append_of_ne_nil P (List.cons_ne_nil z c), hpre.2] at this
+    simp [List.getLast?_replicate] at this
+
+private theorem isBiprefix_columnLetters (n : ℕ) : IsBiprefix (columnLetters n) := by
+  constructor <;> rintro x (rfl | rfl) y (rfl | rfl) h <;>
+    first
+    | rfl
+    | (have := h.length_le; simp at this; done)
+    | simp [List.cons_prefix_cons] at h
+
+/-- `columnLetters n` is an intercode of index `n + 1`: a product of `n + 1` of its words
+contains the letter `1` or is `0ⁿ⁺¹`, and both occur only at factor boundaries. -/
+private theorem isIntercode_succ_columnLetters (n : ℕ) :
+    IsIntercode (n + 1) (columnLetters n) := by
+  have hb := isBiprefix_columnLetters n
+  refine hb.isIntercode_of_isUniformlySynchronous (by simp [columnLetters])
+    fun L hL hLK u v huv => ?_
+  obtain ⟨us, hus, huK⟩ := Language.mem_kstar.mp huv
+  suffices ∃ A B k, L = A ++ B ∧ (us.take k).flatten = u ++ A.flatten by
+    obtain ⟨A, B, k, rfl, hk⟩ := this
+    have hAK : ∀ w ∈ A, w ∈ columnLetters n := fun w hw => hLK w (by simp [hw])
+    obtain ⟨Lu, hLu, rfl⟩ := exists_flatten_of_isSuffixFree hb.2 hAK
+      (fun w hw => huK w (List.mem_of_mem_take hw)) hk
+    have hrest : (A ++ B).flatten ++ v = (A ++ us.drop k).flatten := by
+      have h₂ := hus
+      rw [← List.take_append_drop k us, List.flatten_append, List.flatten_append, hk] at h₂
+      simp only [List.flatten_append, List.append_assoc] at h₂ ⊢
+      exact List.append_cancel_left h₂
+    have hrK : ∀ w ∈ A ++ us.drop k, w ∈ columnLetters n := by
+      simp only [List.mem_append]
+      rintro w (hw | hw)
+      exacts [hAK w hw, huK w (List.mem_of_mem_drop hw)]
+    obtain ⟨Lv, hLv, rfl⟩ := exists_flatten_of_isPrefixFree hb.1 hLK hrK hrest.symm
+    refine ⟨?_, hrest ▸ Language.join_mem_kstar hrK⟩
+    rw [← List.flatten_append]
+    exact Language.join_mem_kstar fun w hw => by
+      rcases List.mem_append.mp hw with hw | hw
+      exacts [hLu w hw, hLK w hw]
+  by_cases hy : 1 :: (List.replicate n 0 ++ [2]) ∈ L
+  · obtain ⟨A, B, rfl⟩ := List.append_of_mem hy
+    obtain ⟨k, hk⟩ := exists_take_eq_of_flatten_eq_one huK (Q := u ++ A.flatten)
+      (R := List.replicate n 0 ++ [2] ++ B.flatten ++ v) (by rw [← hus]; simp)
+    exact ⟨A, _, k, rfl, hk⟩
+  · have hL0 : L = List.replicate (n + 1) [0] :=
+      List.eq_replicate_iff.mpr ⟨hL, fun w hw =>
+        (hLK w hw).resolve_right (by rintro rfl; exact hy hw)⟩
+    obtain ⟨k, hk⟩ := exists_take_eq_of_flatten_eq_replicate huK (P := u) (S := v)
+      (by rw [← hus, hL0]; simp)
+    exact ⟨[], L, k, rfl, by simpa using hk⟩
+
+/-- `columnLetters n` is not an intercode of index `n`: `(1 0ⁿ 2) 0ⁿ = 1 · 0ⁿ · 2 0ⁿ`. -/
+private theorem not_isIntercode_columnLetters (n : ℕ) : ¬ IsIntercode n (columnLetters n) :=
+  fun h => h.2 ((1 :: (List.replicate n 0 ++ [2])) :: List.replicate n [0])
+    (List.replicate n [0]) (by simp) (by simp) (by simp [columnLetters])
+    (by simp [columnLetters]) [1] (2 :: List.replicate n 0) (by simp) (by simp) (by simp)
+
+/-- The words `aba` and `abba (aba)ⁿ abbba`, the block encodings of `[0]` and `1 0ⁿ 2`. This
+two-word language is an intercode of index `n + 1` but not of index `n`; it is original to this
+formalization. -/
+@[expose] def columnIntercodeWitness (a b : α) (n : ℕ) : Set (List α) :=
+  blockWord a b '' {[0], 1 :: (List.replicate n 0 ++ [2])}
+
+section ColumnWitness
+
+variable {a b : α}
+
+/-- [JurgensenKonstantinidis1997, Fig. 6.2]: `columnIntercodeWitness a b n` is an intercode of
+index `n + 1`, hence an `m`-intercode of index `n + 1` and an `m`-intercode for every `m`
+(`IsIntercode.isMIntercodeOfIndex`, `IsMIntercodeOfIndex.isMIntercode`). -/
+theorem isIntercode_succ_columnIntercodeWitness (hab : a ≠ b) (n : ℕ) :
+    IsIntercode (n + 1) (columnIntercodeWitness a b n) :=
+  (isIntercode_succ_columnLetters n).image_blockWord hab n.succ_ne_zero
+
+/-- [JurgensenKonstantinidis1997, Fig. 6.2]: `columnIntercodeWitness a b n` is not an intercode
+of index `n`. -/
+theorem not_isIntercode_columnIntercodeWitness (n : ℕ) :
+    ¬ IsIntercode n (columnIntercodeWitness a b n) :=
+  fun h => not_isIntercode_columnLetters n h.of_image_blockWord
+
+/-- [JurgensenKonstantinidis1997, Fig. 6.2]: for `2 ≤ m`, `columnIntercodeWitness a b n` is not an
+`m`-intercode of index `n`. With `isIntercode_succ_columnIntercodeWitness`, this gives the column
+edges `𝓛_{m-inter_n} ⊊ 𝓛_{m-inter_{n+1}}` and `𝓛_{m-inter_n} ⊊ 𝓛_{m-inter}` for `2 ≤ m`. -/
+theorem not_isMIntercodeOfIndex_columnIntercodeWitness {m : ℕ} (hm : 2 ≤ m) (n : ℕ) :
+    ¬ IsMIntercodeOfIndex m n (columnIntercodeWitness a b n) := by
+  refine fun h => not_isIntercode_columnIntercodeWitness n (h _ subset_rfl ?_)
+  refine (Set.encard_image_le _ _).trans ?_
+  rw [Set.encard_pair (by simp)]
+  exact_mod_cast hm
+
+end ColumnWitness
 
 end Cslib.Language
