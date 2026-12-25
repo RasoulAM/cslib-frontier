@@ -11,13 +11,8 @@ public import CslibFrontier.GameTheory.Mechanism.Online.Basic
 import CslibFrontier.GameTheory.Mechanism.Online.DynamicVCG
 public import CslibFrontier.GameTheory.Mechanism.Online.ExpiringItems
 import CslibFrontier.GameTheory.Mechanism.Online.PostedPrice
-import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.Expect
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Fin.VecNotation
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
+import CslibFrontier.Probability.PMF.RealExpect
 
 /-!
 # Online mechanism design tests and boundary witnesses
@@ -961,7 +956,7 @@ theorem iceCream_dynamicPivot_witness :
     · simp only [hQ_no1]; norm_num
   have hdelay1 :
       iceCreamEnv.delayedUtility 1 (truthfulStrategy 1) 1 0 2 [] false θ_true = 0 := by
-    simp only [DynamicEnv.delayedUtility, hact_no1]
+    simp only [DynamicEnv.delayedUtility, DynamicEnv.delayedUtilityWith, hact_no1]
     have hdisc1 : iceCreamEnv.discount = 1 := rfl
     have hct : iceCreamEnv.centerTrans = iceCreamCenterTrans := rfl
     have hv1 : iceCreamEnv.val 1 0 false (θ_true 1) 1 = 0 := rfl
@@ -1063,8 +1058,8 @@ theorem publicProject_delayedUtility_signed_boundary :
     simp only [DynamicEnv.bellmanValue, mul_zero, Finset.sum_const_zero, add_zero, hothers0]
     norm_num
   refine ⟨?_, ?_, ?_, ?_⟩
-  · simp only [DynamicEnv.delayedUtility, hact_no0, DynamicEnv.expectedUtility, mul_zero,
-      Finset.sum_const_zero, add_zero]
+  · simp only [DynamicEnv.delayedUtility, DynamicEnv.delayedUtilityWith, hact_no0,
+      DynamicEnv.expectedUtility, mul_zero, Finset.sum_const_zero, add_zero]
     simp [publicProjectEnv, θ_pos]
   · rw [publicProjectEnv.expectedUtility_truthfulProfile, hW_no0]
     unfold DynamicEnv.optimalValue DynamicEnv.bellmanValue
@@ -1072,8 +1067,8 @@ theorem publicProject_delayedUtility_signed_boundary :
     simp only [DynamicEnv.bellmanValue, mul_zero, Finset.sum_const_zero, add_zero,
       DynamicEnv.totalVal, Fin.sum_univ_two, publicProjectEnv, θ_pos, Matrix.cons_val_zero]
     norm_num
-  · simp only [DynamicEnv.delayedUtility, hact_no0, DynamicEnv.expectedUtility, mul_zero,
-      Finset.sum_const_zero, add_zero]
+  · simp only [DynamicEnv.delayedUtility, DynamicEnv.delayedUtilityWith, hact_no0,
+      DynamicEnv.expectedUtility, mul_zero, Finset.sum_const_zero, add_zero]
     simp [publicProjectEnv, θ_neg]
   · rw [publicProjectEnv.expectedUtility_truthfulProfile, hW_no0]
     unfold DynamicEnv.optimalValue DynamicEnv.bellmanValue
@@ -1081,6 +1076,103 @@ theorem publicProject_delayedUtility_signed_boundary :
     simp only [DynamicEnv.bellmanValue, mul_zero, Finset.sum_const_zero, add_zero,
       DynamicEnv.totalVal, Fin.sum_univ_two, publicProjectEnv, θ_neg, Matrix.cons_val_zero]
     norm_num
+
+private noncomputable def tiedDelayEnv :
+    DynamicEnv (Fin 2) Bool (fun _ => Unit) (Fin 2) where
+  discount := 1
+  discount_nonneg := by norm_num
+  centerTrans s k := PMF.pure (s || decide (k = 1))
+  typeTrans _ _ _ _ := PMF.pure ()
+  val i t s _ k :=
+    match i, t, s with
+    | 0, 1, false => if k = 1 then 10 else 0
+    | _, _, _ => 0
+
+/-- Two-action tied boundary witness separating without-agent tie-breaking policies: on
+`tiedDelayEnv`, agent `1` has zero valuation everywhere so both `0` (idle) and `1` (serve absent
+agent `0`, consuming capacity `s₀ = true`) are Bellman-optimal without agent `0` (`Q_{-0} = 0`)
+and incur zero `pivotPayment` via `pivotPayment_eq_zero_of_qValue_eq`. Choosing
+`actIdle := fun _ _ _ _ => 0` yields `delayedUtilityWith = 10` (tight against truthful utility
+`10`), whereas `actServe := fun _ _ _ _ => 1` yields `0 < 10`, every without-agent policy
+satisfies `delayedUtilityWith_le_truthful`, and canonical `delayedUtility` evaluates to
+`if optimalActionWithout 0 0 1 false _ = 1 then 0 else 10`. -/
+theorem tiedDelay_policy_separation_witness :
+    let θ : (j : Fin 2) → Unit := fun _ => ()
+    let actIdle : ℕ → ℕ → Bool → OthersProfile (fun _ : Fin 2 => Unit) 0 → Fin 2 :=
+      fun _ _ _ _ => 0
+    let actServe : ℕ → ℕ → Bool → OthersProfile (fun _ : Fin 2 => Unit) 0 → Fin 2 :=
+      fun _ _ _ _ => 1
+    (∀ (t h : ℕ) (s₀ : Bool) (θO : OthersProfile (fun _ : Fin 2 => Unit) 0) (k : Fin 2),
+      tiedDelayEnv.qValue (tiedDelayEnv.othersProfileTrans 0) (tiedDelayEnv.othersVal 0)
+        t h s₀ θO k = tiedDelayEnv.optimalValueWithout 0 t (h + 1) s₀ θO ∧
+      tiedDelayEnv.pivotPayment 0 t h s₀ θO k = 0) ∧
+    tiedDelayEnv.delayedUtilityWith 0 actIdle (truthfulStrategy 0) 1 0 2 [] false θ = 10 ∧
+    tiedDelayEnv.delayedUtilityWith 0 actServe (truthfulStrategy 0) 1 0 2 [] false θ = 0 ∧
+    tiedDelayEnv.expectedUtility tiedDelayEnv.dynamicPivotMechanism 0 truthfulProfile
+      0 2 [] false θ = 10 ∧
+    (∀ act : ℕ → ℕ → Bool → OthersProfile (fun _ : Fin 2 => Unit) 0 → Fin 2,
+      tiedDelayEnv.delayedUtilityWith 0 act (truthfulStrategy 0) 1 0 2 [] false θ ≤
+        tiedDelayEnv.expectedUtility tiedDelayEnv.dynamicPivotMechanism 0 truthfulProfile
+          0 2 [] false θ) ∧
+    tiedDelayEnv.delayedUtility 0 (truthfulStrategy 0) 1 0 2 [] false θ =
+      if tiedDelayEnv.optimalActionWithout 0 0 1 false (omitAgent 0 θ) = 1 then 0 else 10 := by
+  intro θ actIdle actServe
+  have hsup2 (f : Fin 2 → ℝ) : Finset.univ.sup' Finset.univ_nonempty f = max (f 0) (f 1) := by
+    simp only [Finset.univ_fin2, Finset.sup'_insert (Finset.singleton_nonempty (1 : Fin 2)),
+      Finset.sup'_singleton]
+  have hsum_unit (p : PMF ((j : Fin 2) → Unit)) (f : ((j : Fin 2) → Unit) → ℝ) :
+      ∑ θ', (p θ').toReal * f θ' = f θ :=
+    (Finset.sum_congr rfl fun θ' _ => by rw [Subsingleton.elim θ' θ]).trans
+      (Cslib.Probability.PMF.sum_toReal_mul_const p (f θ))
+  have hothers0 (t : ℕ) (s : Bool) (θO : OthersProfile (fun _ : Fin 2 => Unit) 0) (k : Fin 2) :
+      tiedDelayEnv.othersVal 0 t s θO k = 0 :=
+    Finset.sum_eq_zero fun | ⟨0, h⟩, _ => absurd rfl h | ⟨1, _⟩, _ => rfl
+  have hW_no0 (h : ℕ) : ∀ t s θO, tiedDelayEnv.bellmanValue (tiedDelayEnv.othersProfileTrans 0)
+      (tiedDelayEnv.othersVal 0) t h s θO = 0 := by
+    induction h with
+    | zero => exact fun _ _ _ => rfl
+    | succ h ih =>
+      intro t s θO
+      simp only [DynamicEnv.bellmanValue, hothers0, ih, mul_zero, Finset.sum_const_zero, add_zero,
+        Finset.sup'_const]
+  have hall_opt (t h : ℕ) (s₀ : Bool) (θO : _) (k : Fin 2) :
+      tiedDelayEnv.qValue (tiedDelayEnv.othersProfileTrans 0) (tiedDelayEnv.othersVal 0)
+        t h s₀ θO k = tiedDelayEnv.optimalValueWithout 0 t (h + 1) s₀ θO := by
+    simp only [DynamicEnv.qValue, DynamicEnv.optimalValueWithout, hothers0, hW_no0, mul_zero,
+      Finset.sum_const_zero, add_zero]
+  have hcont (k : Fin 2) :
+      ∑ s₀' : Bool, (tiedDelayEnv.centerTrans false k s₀').toReal *
+        ∑ θ', (tiedDelayEnv.profileTrans false θ k θ').toReal *
+          tiedDelayEnv.bellmanValue tiedDelayEnv.profileTrans tiedDelayEnv.totalVal 1 1 s₀' θ' =
+        if k = 1 then 0 else 10 := by
+    change ∑ s₀' : Bool, (PMF.pure (false || decide (k = 1)) s₀').toReal * _ = _
+    rw [Cslib.Probability.PMF.sum_pure_toReal_mul (Finset.mem_univ _), hsum_unit]
+    fin_cases k <;> simp [DynamicEnv.bellmanValue, hsup2, DynamicEnv.totalVal, Fin.sum_univ_two,
+      tiedDelayEnv]
+  have hW0 : tiedDelayEnv.optimalValue 0 2 false θ = 10 := by
+    rw [DynamicEnv.optimalValue, DynamicEnv.bellmanValue, hsup2]
+    simp only [Nat.zero_add, hcont]
+    simp [DynamicEnv.totalVal, tiedDelayEnv]
+  have hdel_any (act : _) :
+      tiedDelayEnv.delayedUtilityWith 0 act (truthfulStrategy 0) 1 0 2 [] false θ =
+        if act 0 1 false (omitAgent 0 θ) = 1 then 0 else 10 := by
+    simp only [DynamicEnv.delayedUtilityWith,
+      show Function.update truthfulProfile 0 (truthfulStrategy 0) =
+          (truthfulProfile : (j : Fin 2) → ReportStrategy (Fin 2) Bool (fun _ => Unit) (Fin 2) j)
+        from Function.update_eq_self 0 truthfulProfile,
+      tiedDelayEnv.expectedUtility_truthfulProfile, DynamicEnv.optimalValue,
+      DynamicEnv.optimalValueWithout, hW_no0, sub_zero, Nat.zero_add, hcont]
+    simp [tiedDelayEnv]
+  refine ⟨fun t h s₀ θO k =>
+      ⟨hall_opt t h s₀ θO k,
+        tiedDelayEnv.pivotPayment_eq_zero_of_qValue_eq 0 t h s₀ θO k (hall_opt t h s₀ θO k)⟩,
+    by simpa [actIdle] using hdel_any actIdle,
+    by simpa [actServe] using hdel_any actServe,
+    by simp only [tiedDelayEnv.expectedUtility_truthfulProfile, DynamicEnv.optimalValueWithout,
+      hW0, hW_no0, sub_zero],
+    fun act => tiedDelayEnv.delayedUtilityWith_le_truthful 0 act
+      (fun t h s₀ θO => hall_opt t h s₀ θO _) (truthfulStrategy 0) 1 0 2 [] false θ,
+    hdel_any (tiedDelayEnv.optimalActionWithout 0)⟩
 
 end DynamicVCGWitness
 
