@@ -155,19 +155,8 @@ private theorem initial_regs {h w : ℕ} (program : ProgramTape.Layout) (v : Pos
     (BucketVerifier.initial program v low t r k base fixedAt tape advice mem inner columns events
       scratch).regs = (BucketVerifier.initial program v low t r k base fixedAt tape advice mem'
       inner columns events scratch).regs := by
-  have sweep (x x' : Data 193) (hx : x.regs = x'.regs) :
-      (Chronological.Geometry.successorInput r k w x inner).regs =
-        (Chronological.Geometry.successorInput r k w x' inner).regs := by
-    obtain ⟨xr, xm⟩ := x
-    obtain ⟨xr', xm'⟩ := x'
-    cases hx
-    unfold Chronological.Geometry.successorInput
-    refine Chronological.AllColumns.initial_regs_congr (s := 256) r k ?_ inner
-    rfl
-  simp only [BucketVerifier.initial, Data.banks, Chronological.OffsetSweep.initial,
-    sweep (Chronological.Geometry.initial program _ 0 r k w mem)
-      (Chronological.Geometry.initial program _ 0 r k w mem') rfl,
-    SortedMemoryBucket.initial_regs _ _ _ _ _ _ mem mem']
+  simp only [BucketVerifier.initial, Chronological.Geometry.successorInput,
+    Chronological.AllColumns.initial_eq, SortedMemoryBucket.initial_eq]
   rfl
 
 /-- The loaded memory of a bucket job holds the four ports at the addresses of the relay scan, the
