@@ -19,6 +19,7 @@ import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -568,15 +569,6 @@ theorem succProbability_ckksBSGSDiagErrorGame_shift_eq_one {m q : ℕ} (b ℓ n�
 
 private def witCoin (x : Bool) : ℤ := if x then 1 else -1
 
-private theorem exp_neg_18_le :
-    Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
-  rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -18 by norm_num, Real.exp_neg, one_div]
-  have hpow : (2 : ℝ) ^ 18 ≤ (Real.exp 1) ^ 18 :=
-    pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) 18
-  rw [← Real.exp_natCast_mul] at hpow
-  norm_num at hpow
-  exact inv_anti₀ (by norm_num) (by linarith)
-
 private def witPreDiag : Fin 2 → Fin 2 → Negacyclic ℤ 8 :=
   ![![(10 : ℤ) • 1, (3 : ℤ) • 1],
     ![Negacyclic.ofCoeffs ![0, 2, 0, 0, 0, 0, 0, 0], (1 : ℤ) • 1]]
@@ -671,7 +663,10 @@ private example :
       (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
       (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)) ?_⟩
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   rw [ite_eq_left (by decide), ite_eq_left (by decide), ← NNReal.coe_lt_coe]
   push_cast at he ⊢
   rw [Real.coe_toNNReal _ (by positivity)]

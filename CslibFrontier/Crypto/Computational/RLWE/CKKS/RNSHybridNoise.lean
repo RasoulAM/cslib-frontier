@@ -19,6 +19,7 @@ import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -1049,13 +1050,6 @@ private def witCoin (x : Bool) : ℤ := if x then 1 else -1
 private theorem abs_witCoin_le_one (x : Bool) : |witCoin x| ≤ (1 : ℤ) := by
   cases x <;> decide
 
-private theorem exp_neg_18_le :
-    Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
-  rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -18 by norm_num, Real.exp_neg, one_div]
-  exact (inv_anti₀ (by norm_num : (0 : ℝ) < 2 ^ 18)
-    ((pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) 18).trans_eq
-      (by norm_num [← Real.exp_natCast_mul]))).trans (by norm_num)
-
 private def witMsg₁ : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![100, 10, 0, 0]
 
 private theorem witMsg₁_le (r : Fin 2) :
@@ -1124,7 +1118,10 @@ private example :
         rw [map_mul, Pi.mul_apply, wit_embedInt_zsmul 100000, wit_embedInt_zsmul 1000, hQ]
         norm_num [rnsHybridKSNoiseBound, hS, norm_mul, norm_inv, Complex.norm_real])
       (fun _ => hp) (fun _ => hp) (fun _ => hp) (fun _ => hk)⟩
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   rw [ite_eq_left (by decide), ← NNReal.coe_lt_coe]
   push_cast at he ⊢
   rw [Real.coe_toNNReal _ (by positivity), Real.coe_toNNReal _ (by positivity)]
@@ -1197,7 +1194,10 @@ private example :
         rw [map_zsmul, map_one, wit_embedInt_zsmul 100000]
         norm_num [rnsHybridKSNoiseBound, hS, norm_mul, norm_inv, Complex.norm_real])
       (fun _ _ => hp) (fun _ => hp) (fun _ => hk)⟩
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   rw [ite_eq_left (by decide), ite_eq_right (by decide), ← NNReal.coe_lt_coe]
   push_cast at he ⊢
   rw [Real.coe_toNNReal _ (by positivity), Real.coe_toNNReal _ (by positivity)]
@@ -1256,7 +1256,10 @@ private example :
         rw [wit_embedInt_zsmul 100000]
         norm_num [rnsHybridKSNoiseBound, hS, norm_mul, norm_inv, Complex.norm_real])
       (fun _ _ => hp) (fun _ => hp) (fun _ => hk)⟩
-  have he := exp_neg_18_le
+  have he : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
+    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = (18 : ℕ) * (-1 : ℝ) by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (by positivity) Real.exp_neg_one_lt_half.le 18).trans (by norm_num)
   rw [ite_eq_left (by decide), ite_eq_right (by decide), ← NNReal.coe_lt_coe]
   push_cast at he ⊢
   rw [Real.coe_toNNReal _ (by positivity), Real.coe_toNNReal _ (by positivity)]
