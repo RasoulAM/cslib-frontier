@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.LinearProgramming
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Perturbation
 import Mathlib.Algebra.Order.Field.Rat
 import Mathlib.LinearAlgebra.Matrix.Notation
 import Mathlib.Tactic.FinCases
@@ -25,13 +26,18 @@ feasible. The program `max x₀ + x₁` subject to `x₀ ≤ 1, x₁ ≤ 2` has 
 programs, and complementary slackness identifies its optimal pairs. The program `max x` subject to
 `-x ≤ 0` is unbounded and its dual is infeasible. The canonical program
 `max 2 x₀ + x₁` subject to `x₀ + 2 x₁ ≤ 4`, `3 x₀ + x₁ ≤ 6`, `x ≥ 0` has value `22 / 5`.
+
+Loosening: the infeasible system `x ≤ 0, -x ≤ -1` stays infeasible when both bounds are loosened
+by `1 / 1000`, which is small enough for its certificate bound `C = 162`. The system
+`x ≤ 0, -x ≤ 0`, whose only solution is `0`, has a box of half-width `1 / 2` inside its loosening by
+`1`.
 -/
 
 @[expose] public section
 
 namespace Cslib.LinearAlgebra.LinearProgrammingTests
 
-open Matrix
+open Matrix Cslib.ForMathlib.Matrix
 
 /-! ### Fourier–Motzkin elimination -/
 
@@ -138,5 +144,28 @@ example : ∃ y : Fin 2 → ℚ, 0 ≤ y ∧ y ᵥ* !![1; -1] = ![1] ∧ y ⬝�
   exists_dual_le_of_forall_le _ _ _ _ ⟨0, fun i => by fin_cases i <;> simp⟩ fun x hx => by
     have := hx 0
     simpa [mulVec, dotProduct] using this
+
+/-! ### Loosening a system -/
+
+/-- The infeasible system `x ≤ 0, -x ≤ -1` stays infeasible when loosened by `1 / 1000`. -/
+example : ¬∃ x : Fin 1 → ℚ, (!![1; -1] : Matrix (Fin 2) (Fin 1) ℤ).map (Int.cast : ℤ → ℚ) *ᵥ x ≤
+    fun i => ((![0, -1] : Fin 2 → ℤ) i : ℚ) + 1 / 1000 := by
+  rw [exists_mulVec_le_add_iff (B := 1) (by decide) (by decide) (by norm_num)
+    (by norm_num [Nat.factorial])]
+  rintro ⟨x, hx⟩
+  have h0 := hx 0
+  have h1 := hx 1
+  simp [mulVec, dotProduct] at h0 h1
+  linarith
+
+/-- The system `x ≤ 0, -x ≤ 0`, with the single solution `0`, has a box of half-width `1 / 2`
+inside its loosening by `1`. -/
+example : ∃ x : Fin 1 → ℚ, ∀ z : Fin 1 → ℚ, (∀ j, |z j - x j| ≤ 1 / 2) →
+    (!![1; -1] : Matrix (Fin 2) (Fin 1) ℤ).map (Int.cast : ℤ → ℚ) *ᵥ z ≤
+      fun i => ((![0, 0] : Fin 2 → ℤ) i : ℚ) + 1 := by
+  obtain ⟨x, -, -, hx⟩ := exists_box_subset_mulVec_le_add (K := ℚ)
+    (A := !![1; -1]) (b := ![0, 0]) (B := 1) (by decide) (by decide)
+    ⟨0, fun i => by fin_cases i <;> simp⟩ (ε := (1 : ℚ)) zero_le_one
+  exact ⟨x, fun z hz => hx z fun j => by simpa using (hz j).trans (by norm_num)⟩
 
 end Cslib.LinearAlgebra.LinearProgrammingTests
