@@ -10,6 +10,7 @@ import CslibFrontierGuide.ComplexityClasses
 import CslibFrontierGuide.Cryptography
 import CslibFrontierGuide.UniversalComposability
 import CslibFrontierGuide.DifferentialPrivacy
+import CslibFrontierGuide.WordRAM
 import CslibFrontierGuide.Algorithms
 import CslibFrontierGuide.Matching
 import CslibFrontierGuide.Streaming
@@ -49,8 +50,9 @@ After *First Steps*, the chapters follow four threads:
   composition, strict-PPT emulation, global setup and auditing UC theorems), and *Differential
   Privacy* (neighboring datasets, randomized response, noisy counts, composition,
   private selection and reconstruction).
-* *Algorithms and data structures:* *Verified Algorithms* (pure executable algorithms, exact `FreeM`
-  query/comparison bounds and machine-certified Word-RAM specifications), *Unweighted Graph
+* *Algorithms and data structures:* *Word RAM Programs* (writing a small machine program, counting
+  its instructions and proving it correct), *Verified Algorithms* (pure executable algorithms, exact
+  `FreeM` query/comparison bounds and machine-certified Word-RAM specifications), *Unweighted Graph
   Matching*, and *Streaming and Sketching* (the Count-Min sketch).
 * *Discrete analysis, economics and learning:* *Analysis of Boolean Functions* (Fourier expansion,
   influences, noise stability, Kalai's proof of Arrow's theorem and Huang's sensitivity theorem),
@@ -92,6 +94,8 @@ type, docstring and source. Other entry points:
 {include 1 CslibFrontierGuide.UniversalComposability}
 
 {include 1 CslibFrontierGuide.DifferentialPrivacy}
+
+{include 1 CslibFrontierGuide.WordRAM}
 
 {include 1 CslibFrontierGuide.Algorithms}
 
