@@ -86,9 +86,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BFV.bfvModSwitch_phase_le`: phase identity (with witness independent of the
-  input noise bound) and pointwise rational `ℓ_∞` noise bound for
-  `ciphertextModSwitch (p ^ (e + r)) ct_in`.
+* `Cslib.Crypto.RLWE.BFV.bfvModSwitch_phase_le`: phase identity and pointwise rational `ℓ_∞` noise
+  bound (in terms of `|(v_in.coeffs i : ℚ)|`) for `ciphertextModSwitch (p ^ (e + r)) ct_in`.
 * `Cslib.Crypto.RLWE.BFV.bfvHomCoeffPhase_phase_and_noise_le`: `PhaseRel` invariant and `ℓ_∞`
   noise bound `bfvHomCoeffPhaseNoise d p e r B_bk` for `bfvHomCoeffPhase`.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff_phase_and_noise_le`: single-coefficient `PhaseRel`
@@ -127,24 +126,23 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Negacyclic
 /-! ### Modulus Switching to `p ^ (e + r)` -/
 
 /-- Phase identity and pointwise rational `ℓ_∞` noise bound for modulus-switching a BFV ciphertext
-from `q_in` (plaintext modulus `p ^ e`) to `p ^ (e + r)`. The switched noise witness `v_ms` depends
-only on the input phase relation, not on `B_in`. -/
-theorem bfvModSwitch_phase_le {d q_in p e r B_in : ℕ}
+from `q_in` (plaintext modulus `p ^ e`) to `p ^ (e + r)`. -/
+theorem bfvModSwitch_phase_le {d q_in p e r : ℕ}
     (hq : 0 < q_in) (hp : 0 < p) (s_in : Negacyclic ℤ d)
     (ct_in : Ciphertext d q_in) (m : Negacyclic (ZMod (p ^ e)) d) (v_in : Negacyclic ℤ d)
     (hphase : PhaseRel (p ^ e) (castPoly s_in) ct_in (plainLift m) v_in) :
     ∃ v_ms : Negacyclic ℤ d,
       (ciphertextModSwitch (p ^ (e + r)) ct_in).phase (castPoly s_in) =
         castPoly ((p ^ r : ℤ) • plainLift m + v_ms) ∧
-      ∀ i, |v_in.coeffs i| ≤ B_in → |(v_ms.coeffs i : ℚ)| ≤
-        (p ^ (e + r) : ℚ) / q_in * B_in +
+      ∀ i, |(v_ms.coeffs i : ℚ)| ≤
+        (p ^ (e + r) : ℚ) / q_in * |(v_in.coeffs i : ℚ)| +
           ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
           (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 := by
   have : NeZero (p ^ e) := ⟨(pow_pos hp e).ne'⟩
   let e_tot : Negacyclic ℤ d := (delta q_in (p ^ e) : ℤ) • plainLift m + v_in
   obtain ⟨e', he'_ph, he'_near⟩ := ciphertextModSwitch_phase_error_le (q' := p ^ (e + r)) hq s_in
     ct_in e_tot hphase
-  refine ⟨e' - (p ^ r : ℤ) • plainLift m, by rw [he'_ph, add_sub_cancel], fun i hvi => ?_⟩
+  refine ⟨e' - (p ^ r : ℤ) • plainLift m, by rw [he'_ph, add_sub_cancel], fun i => ?_⟩
   have hq0 : (q_in : ℚ) ≠ 0 := Nat.cast_ne_zero.mpr hq.ne'
   have hdiv_nat : delta q_in (p ^ e) * p ^ e + q_in % p ^ e = q_in := by
     rw [delta, mul_comm, Nat.div_add_mod]
@@ -167,7 +165,6 @@ theorem bfvModSwitch_phase_le {d q_in p e r B_in : ℕ}
   have h1 : |(e'.coeffs i : ℚ) - c₁ * e_tot.coeffs i| ≤
       (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 := by
     simpa [c₁] using he'_near i
-  have h2 : |(v_in.coeffs i : ℚ)| ≤ B_in := by exact_mod_cast hvi
   have h3 : |((plainLift m).coeffs i : ℚ)| ≤ ((p ^ e - 1 : ℕ) : ℚ) := by
     exact_mod_cast abs_plainLift_le m i
   have hsub := abs_sub (c₁ * (v_in.coeffs i : ℚ)) (c₂ * ((plainLift m).coeffs i : ℚ))
@@ -175,7 +172,7 @@ theorem bfvModSwitch_phase_le {d q_in p e r B_in : ℕ}
   have hadd := abs_add_le ((e'.coeffs i : ℚ) - c₁ * e_tot.coeffs i)
     (c₁ * (v_in.coeffs i : ℚ) - c₂ * ((plainLift m).coeffs i : ℚ))
   rw [heq, Nat.cast_mul, mul_div_right_comm]
-  linarith [mul_le_mul_of_nonneg_left h2 hc₁, mul_le_mul_of_nonneg_left h3 hc₂]
+  linarith [mul_le_mul_of_nonneg_left h3 hc₂]
 
 /-! ### Homomorphic Evaluation of Shifted Phase Coefficients -/
 
@@ -332,8 +329,12 @@ theorem bfvBootstrapCoeff_phase_and_noise_le {d q_in Q p e r B_in B_bk : ℕ} [N
     hphase
   set h := (p ^ r - 1) / 2
   have hv_le : |v_ms.coeffs i| ≤ (h : ℤ) := by
-    have : |(v_ms.coeffs i : ℚ)| ≤ ((h : ℤ) : ℚ) := by simpa using (hms_bd i hv).trans hmargin
-    exact_mod_cast this
+    have hvq : |(v_in.coeffs i : ℚ)| ≤ B_in := by exact_mod_cast hv
+    have hc₁ : 0 ≤ (p ^ (e + r) : ℚ) / q_in :=
+      div_nonneg (pow_nonneg (Nat.cast_nonneg _) _) (Nat.cast_nonneg _)
+    have hms_q : |(v_ms.coeffs i : ℚ)| ≤ (h : ℚ) := by
+      linarith [hms_bd i, mul_le_mul_of_nonneg_left hvq hc₁, hmargin]
+    exact_mod_cast hms_q
   have hpr : 0 < p ^ r := pow_pos hp.pos r
   let shift : ℕ := (v_ms.coeffs i + (h : ℤ)).toNat
   have hshift_z : (shift : ℤ) = v_ms.coeffs i + (h : ℤ) :=
