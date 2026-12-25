@@ -97,6 +97,23 @@ example : decodeBits (Equiv.refl (Fin 3)) [true, true] = none := by
 example : decodeBits (Equiv.refl (Fin 3)) [true] = none := by
   decide
 
+/-- Empty bit strings decode to `[]` when fuel is positive and fail on zero fuel. -/
+example : bitsToPairs (Equiv.refl (Fin 2)) 1 0 [] = some [] ∧
+    bitsToPairs (Equiv.refl (Fin 2)) 0 0 [] = none ∧
+    decodeBits (Equiv.refl (Fin 2)) [] = some [] := by
+  decide
+
+/-- At phrase `i = 2` (`w = ⌈log₂ 3⌉ = 2` pointer bits, valid pointers `{0, 1, 2}`), out-of-range
+pointer `3` (`[true, true]`) is rejected while valid pointer `2` (`[false, true]`) decodes. -/
+example :
+    bitsToPairs (Equiv.refl (Fin 2)) 7 0 [false, false, false, true, true, false] = none ∧
+    decodeBits (Equiv.refl (Fin 2)) [false, false, false, true, true, false] = none ∧
+    bitsToPairs (Equiv.refl (Fin 2)) 2 2 [true, true, false] = none ∧
+    bitsToPairs (Equiv.refl (Fin 2)) 2 2 [false, true, false] = some [(2, 0)] ∧
+    decodeBits (Equiv.refl (Fin 2)) [false, false, true, false, true, false] =
+      some [0, 1, 1, 0] := by
+  decide
+
 /-! ### A long run -/
 
 /-- `1 ^ 100` parses into the phrases `1 ^ 1, …, 1 ^ 13` and the repeated `1 ^ 9`. -/

@@ -76,7 +76,8 @@ pointer of `⌈log₂ (i + 1)⌉` bits and a symbol of `⌈log₂ k⌉` bits. -/
     lowBits (Nat.clog 2 (i + 1)) j ++ lowBits (Nat.clog 2 k) (e a) ++ pairsToBits e (i + 1) ps
 
 /-- Read (pointer, symbol) pairs written by `pairsToBits`, starting at position `i`, with `fuel`
-steps. Fails on a truncated pair or a symbol number `≥ k`. -/
+steps. Fails on exhausted `fuel`, a truncated pair, a pointer `≥ i + 1`, or a symbol number
+`≥ k`. -/
 @[expose] def bitsToPairs (e : α ≃ Fin k) : ℕ → ℕ → List Bool → Option (List (ℕ × α))
   | 0, _, _ => none
   | fuel + 1, i, bs =>
@@ -85,10 +86,13 @@ steps. Fails on a truncated pair or a symbol number `≥ k`. -/
       let w := Nat.clog 2 (i + 1)
       let b := Nat.clog 2 k
       if w + b ≤ bs.length then
+        let j := lsbValue (bs.take w)
         let v := lsbValue ((bs.drop w).take b)
-        if hv : v < k then
-          (bitsToPairs e fuel (i + 1) (bs.drop (w + b))).map
-            fun ps => (lsbValue (bs.take w), e.symm ⟨v, hv⟩) :: ps
+        if j < i + 1 then
+          if hv : v < k then
+            (bitsToPairs e fuel (i + 1) (bs.drop (w + b))).map
+              fun ps => (j, e.symm ⟨v, hv⟩) :: ps
+          else none
         else none
       else none
 
@@ -158,14 +162,17 @@ private theorem bitsToPairs_pairsToBits (e : α ≃ Fin k) (hk : 2 ≤ k) (ps : 
       List.ne_nil_of_length_pos (by simp [length_lowBits]; omega)
     have hlen : w + b ≤ (lowBits w j ++ lowBits b (e a) ++ rest).length := by
       simp [length_lowBits]
+    have hj_val : lsbValue ((lowBits w j ++ lowBits b (e a) ++ rest).take w) = j := by
+      rw [List.append_assoc, List.take_left' (length_lowBits w j),
+        lsbValue_lowBits (hj.trans_le (Nat.le_pow_clog (by norm_num) _))]
+    have hji : lsbValue ((lowBits w j ++ lowBits b (e a) ++ rest).take w) < i + 1 := by
+      rwa [hj_val]
     have hvk : lsbValue (((lowBits w j ++ lowBits b (e a) ++ rest).drop w).take b) < k := by
       rw [hv]; exact (e a).isLt
     have hsa : e.symm ⟨_, hvk⟩ = a := (Equiv.symm_apply_eq e).2 (Fin.ext hv)
-    rw [pairsToBits, bitsToPairs, ite_eq_right hne, ite_eq_left hlen, dite_eq_left hvk, hsa,
-      ← List.drop_drop, hdrop, List.drop_left' (length_lowBits b _),
-      ih (i + 1) fuel hp (Nat.lt_of_succ_lt_succ hfuel), Option.map_some, List.append_assoc,
-      List.take_left' (length_lowBits w j),
-      lsbValue_lowBits (hj.trans_le (Nat.le_pow_clog (by norm_num) _))]
+    rw [pairsToBits, bitsToPairs, ite_eq_right hne, ite_eq_left hlen, ite_eq_left hji,
+      dite_eq_left hvk, hsa, ← List.drop_drop, hdrop, List.drop_left' (length_lowBits b _),
+      ih (i + 1) fuel hp (Nat.lt_of_succ_lt_succ hfuel), Option.map_some, hj_val]
 
 /-- **The LZ78 bit code is lossless** for an alphabet of size `k ≥ 2`. -/
 theorem decodeBits_encodeBits [DecidableEq α] (e : α ≃ Fin k) (hk : 2 ≤ k) (x : List α) :

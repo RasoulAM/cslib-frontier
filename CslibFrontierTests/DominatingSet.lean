@@ -59,20 +59,24 @@ example : DominatingSet.isDominating edgeIso [0, 2] = true := by decide
 -- A self-loop does not dominate its vertex, and the undeclared vertex `5` needs no domination.
 example : DominatingSet.isDominating junk [] = false := by decide
 example : DominatingSet.isDominating junk [0] = true := by decide
--- The test reads adjacency off the edge list, so the undeclared `5` passes it. Certificates
--- select declared vertices only (`mem_DominatingSet_iff` asks for `S ⊆ G.vertices`).
-example : DominatingSet.isDominating junk [5] = true := by decide
+-- Undeclared vertices in the candidate list are rejected, even when listed edges touch them.
+example : DominatingSet.isDominating junk [5] = false := by decide
+example : DominatingSet.isDominating junk [0, 5] = false := by decide
+example : DominatingSet.isDominating ⟨[0, 1], [(0, 99), (1, 99)]⟩ [99] = false ∧
+    DominatingSet.isDominating ⟨[0, 1], [(0, 99), (1, 99)]⟩ [0, 1] = true ∧
+    DominatingSet.isDominating ⟨[], [(0, 1)]⟩ [] = true ∧
+    DominatingSet.isDominating ⟨[], [(0, 1)]⟩ [0] = false := by decide
 
 /-! ### Dominating sets -/
 
 example : (⟨path, 1⟩ : DominatingSetInstance) ∈ DominatingSet :=
   mem_DominatingSet_iff.2 ⟨{1}, by decide,
-    DominatingSet.isDominating_eq_true_iff.1 (by decide), rfl⟩
+    (DominatingSet.isDominating_eq_true_iff.1 (by decide)).2, rfl⟩
 
 -- Three vertices dominate the path too, but four distinct declared vertices do not exist.
 example : (⟨path, 3⟩ : DominatingSetInstance) ∈ DominatingSet :=
   mem_DominatingSet_iff.2 ⟨{0, 1, 2}, by decide,
-    DominatingSet.isDominating_eq_true_iff.1 (by decide), rfl⟩
+    (DominatingSet.isDominating_eq_true_iff.1 (by decide)).2, rfl⟩
 
 example : (⟨path, 4⟩ : DominatingSetInstance) ∉ DominatingSet := fun h => by
   have := (mem_DominatingSet_iff_exists_card_le.1 h).1
@@ -82,7 +86,7 @@ example : (⟨path, 4⟩ : DominatingSetInstance) ∉ DominatingSet := fun h => 
 -- The repeated entry counts once.
 example : (⟨junk, 1⟩ : DominatingSetInstance) ∈ DominatingSet :=
   mem_DominatingSet_iff.2 ⟨{0}, by decide,
-    DominatingSet.isDominating_eq_true_iff.1 (by decide), rfl⟩
+    (DominatingSet.isDominating_eq_true_iff.1 (by decide)).2, rfl⟩
 
 example : (⟨junk, 2⟩ : DominatingSetInstance) ∉ DominatingSet := fun h => by
   have := (mem_DominatingSet_iff_exists_card_le.1 h).1

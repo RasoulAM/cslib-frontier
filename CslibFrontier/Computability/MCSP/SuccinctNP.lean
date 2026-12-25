@@ -36,7 +36,8 @@ function `sampleFunction samples` of circuit complexity at most `samples.card * 
 (`complexity_sampleFunction_le`). A certificate for `SuccinctMCSP` can therefore be capped at
 `MCSP.sampleBudget n samples.card s = min s (samples.card * (2 * n + 3) + 1)` gates, which is
 polynomial in the encoded instance length even when `samples.card ≪ 2 ^ n` and the threshold `s` is
-given in binary. The verifier instantiates `MCSP.checkCertificateOn` with the listed samples.
+given in binary. The verifier checks that every listed sample input has length equal to the arity
+and instantiates `MCSP.checkCertificateOn` with the listed samples.
 
 ## Main definitions
 
@@ -256,12 +257,14 @@ arity `n`, the sample count `S.card`, and the threshold `s`. -/
 
 /-! ### Verifier and correctness -/
 
-/-- The verifier on raw data `(((n, samples), s), w)`: instantiates `MCSP.checkCertificateOn` on
-the sample list `samples` at gate budget `MCSP.sampleBudget n samples.length s`. -/
+/-- The verifier on raw data `(((n, samples), s), w)`: checks that every sample input in `samples`
+has length `n` and instantiates `MCSP.checkCertificateOn` on `samples` at gate budget
+`MCSP.sampleBudget n samples.length s`. -/
 def rawVerifier : ((ℕ × List (List Bool × Bool)) × ℕ) × List Bool → Bool
   | (((n, samples), s), w) =>
-    MCSP.checkCertificateOn samples Prod.fst (fun p out => out == p.2)
-      n (MCSP.sampleBudget n samples.length s) w
+    samples.all (fun p => p.1.length == n) &&
+      MCSP.checkCertificateOn samples Prod.fst (fun p out => out == p.2)
+        n (MCSP.sampleBudget n samples.length s) w
 
 /-- The `NP` verifier for `SuccinctMCSP`. -/
 def verifier (p : Instance × List Bool) : Bool :=
@@ -271,7 +274,9 @@ theorem verifier_eq (x : Instance) (w : List Bool) :
     verifier (x, w) =
       MCSP.checkCertificateOn (rawSamples x) Prod.fst (fun p out => out == p.2)
         x.arity (MCSP.sampleBudget x.arity x.samples.card x.threshold) w := by
-  simp [verifier, rawVerifier, toRaw_apply]
+  have hall : (rawSamples x).all (fun p => p.1.length == x.arity) = true := by
+    simp [rawSamples]
+  simp [verifier, rawVerifier, toRaw_apply, hall]
 
 /-- **Soundness of the verifier.** An instance with an accepted certificate, of any length, is in
 `SuccinctMCSP`. -/
@@ -327,13 +332,20 @@ theorem computableInPolyTime_rawVerifier :
         (encProd encArityAndSamples encNat)
         encBits)
       encBool := by
-  change ComputableInPolyTime
-    (fun r : ((ℕ × List (List Bool × Bool)) × ℕ) × List Bool =>
-      MCSP.checkCertificateOn r.1.1.2 Prod.fst (fun p out => out == p.2)
-        r.1.1.1 (MCSP.sampleBudget r.1.1.1 r.1.1.2.length r.1.2) r.2) _ _
-  exact MCSP.computableInPolyTime_checkCertificateOn (by polytime)
-    (MCSP.computableInPolyTime_sampleBudget (by polytime) (by polytime) (by polytime))
-    (by polytime) (by polytime) (by polytime) (by polytime)
+  let encIn := encProd (encProd encArityAndSamples encNat) encBits
+  have hlen : ComputableInPolyTime
+      (fun r : ((ℕ × List (List Bool × Bool)) × ℕ) × List Bool =>
+        r.1.1.2.all fun p => p.1.length == r.1.1.1)
+      encIn encBool := by polytime
+  have hcheck : ComputableInPolyTime
+      (fun r : ((ℕ × List (List Bool × Bool)) × ℕ) × List Bool =>
+        MCSP.checkCertificateOn r.1.1.2 Prod.fst (fun p out => out == p.2)
+          r.1.1.1 (MCSP.sampleBudget r.1.1.1 r.1.1.2.length r.1.2) r.2)
+      encIn encBool :=
+    MCSP.computableInPolyTime_checkCertificateOn (by polytime)
+      (MCSP.computableInPolyTime_sampleBudget (by polytime) (by polytime) (by polytime))
+      (by polytime) (by polytime) (by polytime) (by polytime)
+  exact ComputableInPolyTime.bool_and.comp (hlen.prod hcheck)
 
 /-- The `SuccinctMCSP` verifier is computable in polynomial time under `encBinary`. -/
 theorem computableInPolyTime_verifier_encBinary :
