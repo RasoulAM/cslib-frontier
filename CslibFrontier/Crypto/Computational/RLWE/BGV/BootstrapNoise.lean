@@ -67,7 +67,8 @@ bootstrapping (background: [BrakerskiGentryVaikuntanathan2014], [Gentry2009],
   needed. Conditional on `(s_in, s_out)`, the masks and integer errors of `rlk`, `bk`, and `ct_in`
   are sampled independently.
 * Noise propagation feeds entrywise `ℓ_∞` tails into the deterministic worst-case margin `hmargin`
-  (unsatisfiable when `r = 0`, or when `p = 2` and `r = 1`) and `bgvBootstrapNoise` envelope.
+  (unsatisfiable when `r = 0`, or when `p = 2` and `r = 1`, whenever `0 < q₀` or `1 ≤ e`) and
+  `bgvBootstrapNoise` envelope.
 * Sub-Gaussian theorems require no positivity side condition on `σ_s, σ_in, σ_rlk, σ_bk : ℝ≥0`:
   at `σ = 0`, Lean's division-by-zero convention yields `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`,
   giving a valid (trivial) upper bound matching `HasSubgaussianMGF`.
@@ -555,10 +556,10 @@ private theorem witness_hQ_ok : 2 * bgvBootstrapNoise 2 2 1 3 32 96 5 3 99 < 2 ^
   have h2add {a b : ℕ} (h : a < b) : 2 ^ a + 2 ^ a ≤ 2 ^ b :=
     (show 2 ^ a + 2 ^ a = 2 ^ (a + 1) by rw [pow_succ, mul_two]) ▸
       Nat.pow_le_pow_right (by decide) h
-  have hstep : ∀ {T B m a n k kT : ℕ}, T ≤ 16 → T / 2 = 2 ^ kT → 1 ≤ n →
+  have hstep : ∀ {T B m a n k kT : ℕ}, T ≤ 16 → T / 2 = 2 ^ kT →
       a + (n - 1) * (m + 1) = k → B < 2 ^ m → m + kT + 1 < a → 46 ≤ m + kT + 1 → m < k →
       (B + bgvHornerNoise 2 T 16 32 96 5 B n) / 2 < 2 ^ k := by
-    intro T B m a n k kT hT hkT hn hidx hB ha h46 hmk
+    intro T B m a n k kT hT hkT hidx hB ha h46 hmk
     set C := 16 * 96 * 2 * (2 ^ 32 - 1) * 5 + T / 2
     have hKT : C ≤ 2 ^ 46 :=
       (Nat.add_le_add (by simp : 16 * 96 * 2 * (2 ^ 32 - 1) * 5 ≤ 16 * 96 * 2 * 2 ^ 32 * 5)
@@ -572,34 +573,17 @@ private theorem witness_hQ_ok : 2 * bgvBootstrapNoise 2 2 1 3 32 96 5 3 99 < 2 ^
         (Nat.mul_le_mul_left 2 (Nat.le_of_lt hB))) hKT).trans ha'
     have h2 : 2 * B + 1 ≤ 2 ^ (m + 1) :=
       (Nat.succ_le_of_lt (Nat.mul_lt_mul_of_pos_left hB (by decide))).trans (by rw [← pow_succ'])
-    have hpow : ∀ j : ℕ, 1 ≤ j →
-        bgvHornerNoise 2 T 16 32 96 5 B j ≤ 2 ^ (a + (j - 1) * (m + 1)) := by
-      intro j hj
-      induction j with
-      | zero => omega
-      | succ j ih =>
-        cases j with
-        | zero => simpa [bgvHornerNoise, C, add_assoc] using h1
-        | succ j =>
-          calc bgvHornerNoise 2 T 16 32 96 5 B (j + 2)
-              = 2 * B * bgvHornerNoise 2 T 16 32 96 5 B (j + 1) + C := by
-                simp [bgvHornerNoise, C, add_assoc]
-            _ ≤ 2 * B * 2 ^ (a + j * (m + 1)) + 2 ^ (a + j * (m + 1)) := Nat.add_le_add
-                (Nat.mul_le_mul_left _ (ih (Nat.succ_pos j)))
-                (hKT.trans (Nat.pow_le_pow_right (by decide) (by omega)))
-            _ = (2 * B + 1) * 2 ^ (a + j * (m + 1)) := by ring
-            _ ≤ 2 ^ (m + 1) * 2 ^ (a + j * (m + 1)) := Nat.mul_le_mul_right _ h2
-            _ = 2 ^ (a + (j + 1) * (m + 1)) := by
-                rw [← pow_add, show m + 1 + (a + j * (m + 1)) = a + (j + 1) * (m + 1) by ring]
+    have hH := bgvHornerNoise_le_pow (d := 2) (T := T) (T_max := 16) (b := 32) (ksLen := 96)
+      (kskBd := 5) (B := B) (a := a) (c := m + 1) h1 h2 n
     exact Nat.div_lt_of_lt_mul (by
       linarith [Nat.add_lt_add_of_lt_of_le
-        (hB.trans (Nat.pow_lt_pow_right (show 1 < 2 by decide) hmk)) (hidx ▸ hpow n hn)])
+        (hB.trans (Nat.pow_lt_pow_right (show 1 < 2 by decide) hmk)) (hidx ▸ hH)])
   have hB1 : (904 + bgvHornerNoise 2 16 16 32 96 5 904 8) / 2 < 2 ^ 122 := by
     norm_num [bgvHornerNoise]
   have hstep1 := hstep (T := 8) (m := 122) (a := 126) (n := 6) (k := 741) (kT := 2)
-    (by decide) (by decide) (by decide) (by decide) hB1 (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) hB1 (by decide) (by decide) (by decide)
   have hstep2 := hstep (T := 4) (m := 741) (a := 744) (n := 4) (k := 2970) (kT := 1)
-    (by decide) (by decide) (by decide) (by decide) hstep1 (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) hstep1 (by decide) (by decide) (by decide)
   have h113 : 113 ≤ 2 ^ 2970 :=
     (by decide : 113 ≤ 2 ^ 7).trans (pow_le_pow_right₀ (by decide) (by decide : 7 ≤ 2970))
   have hfin : 2 * bgvBootstrapNoise 2 2 1 3 32 96 5 3 99 ≤ 2 ^ 2973 :=
