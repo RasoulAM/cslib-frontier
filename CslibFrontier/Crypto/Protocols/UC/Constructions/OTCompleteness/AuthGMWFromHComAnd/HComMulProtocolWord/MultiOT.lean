@@ -429,109 +429,37 @@ private theorem length_mulOT_stepInput_le
     (q : Fin 2 × SubSessionInput MulOTSID (OTInput (List Bool))) (s : FixedLenMulOTWordState) :
     (encFixedLenMulOTWordState (s.stepInput q.1 q.2).2).length ≤
       (encFixedLenMulOTWordState s).length + 16 * (mulOTPartyPort.query q).length + 64 := by
-  rcases q with ⟨i, ⟨sid, inp⟩⟩
-  dsimp only [FixedLenMulOTWordState.stepInput, MulOTWordState.stepIn]
-  have hq : (encMulOTSID sid).length + (encOTBitsInput inp).length ≤
-      (mulOTPartyPort.query (i, ⟨sid, inp⟩)).length := by
+  have hq : (encMulOTSID q.2.ssid).length + (encOTBitsInput q.2.input).length ≤
+      (mulOTPartyPort.query q).length := by
     change _ ≤ (encProd (encFinEnum (Fin 2))
-      (encSubSessionInput MulOTSID (OTInput (List Bool)) encMulOTSID encOTBitsInput)
-      (i, ⟨sid, inp⟩)).length
+      (encSubSessionInput MulOTSID (OTInput (List Bool)) encMulOTSID encOTBitsInput) q).length
     enc_len [encSubSessionInput_apply]
-  by_cases hi : i = 0
-  · subst hi
-    simp only [↓reduceIte]
-    cases inp with
-    | send msgs =>
-      dsimp only
-      by_cases hm0 : (s.ot.msgs.lookup sid).isNone = true
-      · simp only [hm0, ↓reduceIte, Bool.false_eq_true]
-        have hm : (encOTBitsMsgs msgs).length ≤ (encOTBitsInput (.send msgs)).length := by
-          change _ ≤ (encSum encOTBitsMsgs (encSilentOption encBool) (.inl msgs)).length
-          enc_len
-        enc_len [encFixedLenMulOTWordState_apply, encMulOTWordState_apply, hq, hm]
-      · simp only [hm0, Bool.false_eq_true, ↓reduceIte]
-        enc_len [encFixedLenMulOTWordState_apply]
-    | choose _ | query =>
-      enc_len [encFixedLenMulOTWordState_apply]
-  · simp only [hi, ↓reduceIte]
-    cases inp with
-    | choose b =>
-      dsimp only
-      by_cases hc0 : (s.ot.choice.lookup sid).isNone = true
-      · simp only [hc0, ↓reduceIte]
-        enc_len [encFixedLenMulOTWordState_apply, encMulOTWordState_apply, hq]
-      · simp only [hc0, Bool.false_eq_true, ↓reduceIte]
-        enc_len [encFixedLenMulOTWordState_apply]
-    | send _ | query =>
-      enc_len [encFixedLenMulOTWordState_apply]
+  have h := s.ot.length_stepIn_le s.msgLen false q.1 q.2
+  simp only [Bool.false_eq_true, ↓reduceIte] at h
+  enc_len [encFixedLenMulOTWordState_apply, FixedLenMulOTWordState.stepInput]
 
 private theorem length_mulOT_stepBackdoor_le
     (q : SubSessionBackdoor MulOTSID OTBackdoor) (s : FixedLenMulOTWordState) :
     (encFixedLenMulOTWordState (s.stepBackdoor q).2).length ≤
       (encFixedLenMulOTWordState s).length + 16 * (mulOTBackPort.query q).length + 64 := by
-  rcases q with ⟨sid, cmd⟩
-  have hq : (encMulOTSID sid).length ≤ (mulOTBackPort.query ⟨sid, cmd⟩).length := by
+  have hq : (encMulOTSID q.ssid).length ≤ (mulOTBackPort.query q).length := by
     change _ ≤ (encSubSessionBackdoor MulOTSID OTBackdoor encMulOTSID fotBoolBackPort.query
-      ⟨sid, cmd⟩).length
+      q).length
     enc_len [encSubSessionBackdoor_apply]
-  dsimp only [FixedLenMulOTWordState.stepBackdoor, MulOTWordState.stepBack]
-  cases cmd with
-  | query =>
-    enc_len [encFixedLenMulOTWordState_apply]
-  | deliver =>
-    dsimp only
-    by_cases hd : ((s.ot.msgs.lookup sid).isSome && (s.ot.choice.lookup sid).isSome &&
-        !s.ot.abort.contains sid) = true
-    · simp only [hd, ↓reduceIte]
-      enc_len [encFixedLenMulOTWordState_apply, encMulOTWordState_apply, hq]
-    · simp only [hd, Bool.false_eq_true, ↓reduceIte]
-      enc_len [encFixedLenMulOTWordState_apply]
-  | abort =>
-    dsimp only
-    by_cases ha : (!s.ot.deliv.contains sid) = true
-    · simp only [ha, ↓reduceIte]
-      enc_len [encFixedLenMulOTWordState_apply, encMulOTWordState_apply, hq]
-    · simp only [ha, Bool.false_eq_true, ↓reduceIte]
-      enc_len [encFixedLenMulOTWordState_apply]
+  have h := s.ot.length_stepBack_le q
+  enc_len [encFixedLenMulOTWordState_apply, FixedLenMulOTWordState.stepBackdoor]
 
 private theorem length_reply_mulOT_stepInput_le
     (q : Fin 2 × SubSessionInput MulOTSID (OTInput (List Bool))) (s : FixedLenMulOTWordState) :
     (mulOTPartyPort.reply (s.stepInput q.1 q.2).1).length ≤
       (encFixedLenMulOTWordState s).length + 16 := by
-  have hlen : s.msgLen ≤ (encFixedLenMulOTWordState s).length := by
-    enc_len [encFixedLenMulOTWordState_apply]
-  rcases q with ⟨i, ⟨sid, inp⟩⟩
-  dsimp only [FixedLenMulOTWordState.stepInput, MulOTWordState.stepIn]
-  by_cases hi : i = 0
-  · subst hi
-    simp only [↓reduceIte]
-    cases inp <;> dsimp only <;> (try split_ifs) <;> exact Nat.zero_le _
-  · simp only [hi, ↓reduceIte]
-    cases inp with
-    | send _ => exact Nat.zero_le _
-    | choose _ =>
-      dsimp only
-      split_ifs <;> exact Nat.zero_le _
-    | query =>
-      dsimp only [MulOTWordState.recvOut]
-      split_ifs
-      · change 1 ≤ _
-        omega
-      · cases s.ot.msgs.lookup sid <;> cases s.ot.choice.lookup sid
-        all_goals try exact Nat.zero_le _
-        change (true :: true :: BitString.listRow s.msgLen 0 _).length ≤ _
-        simp only [List.length_cons, BitString.length_listRow]
-        omega
-      · exact Nat.zero_le _
+  refine (s.ot.length_reply_stepIn_le s.msgLen false q.1 q.2).trans ?_
+  enc_len [encFixedLenMulOTWordState_apply]
 
 private theorem length_reply_mulOT_stepBackdoor_le
     (q : SubSessionBackdoor MulOTSID OTBackdoor) (s : FixedLenMulOTWordState) :
-    (mulOTBackPort.reply (s.stepBackdoor q).1).length ≤ 16 := by
-  have hst : ∀ r : OTBackdoorReply, (fotBoolBackPort.reply r).length ≤ 16 := by
-    rintro (⟨a, b, c, d⟩ | _)
-    · cases a <;> cases b <;> cases c <;> cases d <;> decide
-    · decide
-  exact hst _
+    (mulOTBackPort.reply (s.stepBackdoor q).1).length ≤ 16 :=
+  length_mulOTBackPort_reply_le _
 
 /-! ### Strict-PPT and linear-growth certificates -/
 

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Phillipp Schoppmann. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Phillipp Schoppmann
 -/
 
 module
@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 # Range-indexed list folds and zip-range helpers
 
 Generic list lemmas for folding over paired even/odd range buckets (`foldl_range_two_mul`),
+stepwise accumulator growth over `List.range k` (`foldl_range_growth`),
 folding an index-matching lookup over `List.zipWith Prod.mk xs (List.range xs.length)`
 (`foldl_pickIndexed_eq`), and membership bounds for `List.zipWith Prod.mk xs (List.range xs.length)`
 (`zipWith_range_mem_lt`).
@@ -21,6 +22,8 @@ folding an index-matching lookup over `List.zipWith Prod.mk xs (List.range xs.le
 
 * `Cslib.ForMathlib.List.foldl_range_two_mul`: splits a bucket fold over `List.range (2 * T)` into
   paired `2 * t` and `2 * t + 1` steps.
+* `Cslib.ForMathlib.List.foldl_range_growth`: bounds `sz` after folding over `List.range k` by
+  `sz init + k * d` when each step increases `sz` by at most `d`.
 * `Cslib.ForMathlib.List.foldl_pickIndexed_eq`: an index-matching fold over `xs` zipped with its
   indices recovers `xs[idx]`.
 * `Cslib.ForMathlib.List.zipWith_range_mem_lt`: every pair `(a, i)` in `xs` zipped with
@@ -82,5 +85,18 @@ theorem zipWith_range_mem_lt {α : Type*} {xs : List α} {p : α × ℕ}
   simp only [List.length_zipWith, List.length_range, min_self] at hj
   simp only [List.getElem_zipWith, List.getElem_range]
   exact ⟨List.getElem_mem hj, hj⟩
+
+/-- Bounds `sz` after folding `step` over `List.range k` by `sz init + k * d` when each step
+increases `sz` by at most `d`. -/
+theorem foldl_range_growth {α : Type*} (sz : α → ℕ) (step : α → ℕ → α)
+    {k d : ℕ} (hstep : ∀ acc t, t < k → sz (step acc t) ≤ sz acc + d) (init : α) :
+    sz ((List.range k).foldl step init) ≤ sz init + k * d := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, Nat.succ_mul]
+    have h1 := ih fun acc t ht => hstep acc t (Nat.lt_succ_of_lt ht)
+    have h2 := hstep ((List.range k).foldl step init) k (Nat.lt_succ_self k)
+    omega
 
 end Cslib.ForMathlib.List

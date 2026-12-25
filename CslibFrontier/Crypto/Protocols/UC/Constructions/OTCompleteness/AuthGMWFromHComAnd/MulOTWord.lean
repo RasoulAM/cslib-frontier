@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Functionality.StringOT
 public import CslibFrontier.Crypto.Protocols.UC.ObliviousTransfer.Ports
 public import CslibFrontier.Crypto.Protocols.UC.SubSessionPorts
 import CslibFrontier.Foundations.Data.List.LookupUpdate
+import CslibFrontier.Tactic.EncLen
 
 /-!
 # Shared Word Ports and Session State for `MulOTSID` Multi-Session String OT
@@ -68,6 +69,9 @@ model (`CslibFrontier/Crypto/Protocols/UC/WordInterface.lean`,
   `MulOTWordState.stepIn_toSession`, `MulOTWordState.stepBack_toSession`: exact single-step
   refinement laws against `fotFixedLenInput` and `fotFixedLenBackdoor` for both eager and lazy
   normalization modes.
+* `Cslib.Crypto.Protocols.UC.MulOTWordState.length_stepIn_le`,
+  `MulOTWordState.length_stepBack_le`, `MulOTWordState.length_reply_stepIn_le`,
+  `length_mulOTBackPort_reply_le`: encoded state-growth and reply-length bounds for one step.
 
 ## References
 
@@ -349,6 +353,71 @@ theorem MulOTWordState.stepBack_toSession (L : ℕ) (q : SubSessionBackdoor MulO
       rw [congrFun (contains_cons_eq_functionUpdate q.ssid ot.abort) sid']
       by_cases hs : sid' = q.ssid <;> simp [Function.update, hs, MulOTWordState.toSession]
     · simp only [h, Bool.false_eq_true, ↓reduceIte, Function.update_eq_self]
+
+/-! ### Encoded state-growth and reply-length bounds -/
+
+/-- Encoded-state growth of one `MulOTWordState.stepIn`: eager writes grow by the width `L`, raw
+writes only by the submitted input. -/
+theorem MulOTWordState.length_stepIn_le (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
+    (req : SubSessionInput MulOTSID (OTInput (List Bool))) (ot : MulOTWordState) :
+    (encMulOTWordState (ot.stepIn L eagerNorm i req).2).length ≤
+      (encMulOTWordState ot).length + 8 * (encMulOTSID req.ssid).length +
+        (if eagerNorm then 12 * L else 4 * (encOTBitsInput req.input).length) + 10 := by
+  rcases req with ⟨sid, inp⟩
+  dsimp only [MulOTWordState.stepIn]
+  by_cases hi : i = 0
+  · simp only [hi, ↓reduceIte]
+    cases inp with
+    | send msgs =>
+      have hm : (encOTBitsMsgs msgs).length + 1 = (encOTBitsInput (.send msgs)).length := rfl
+      dsimp only
+      split_ifs <;>
+        enc_len [encMulOTWordState_apply, encOTBitsMsgs_apply, length_fitOTMessages_m₀,
+          length_fitOTMessages_m₁] at hm ⊢
+    | choose _ | query => dsimp only; omega
+  · simp only [hi, ↓reduceIte]
+    cases inp with
+    | choose b => dsimp only; split_ifs <;> enc_len [encMulOTWordState_apply]
+    | send _ | query => dsimp only; omega
+
+/-- Encoded-state growth of one `MulOTWordState.stepBack`. -/
+theorem MulOTWordState.length_stepBack_le (q : SubSessionBackdoor MulOTSID OTBackdoor)
+    (ot : MulOTWordState) :
+    (encMulOTWordState (ot.stepBack q).2).length ≤
+      (encMulOTWordState ot).length + 4 * (encMulOTSID q.ssid).length + 2 := by
+  rcases q with ⟨sid, cmd⟩
+  cases cmd <;> dsimp only [MulOTWordState.stepBack] <;> (try split_ifs) <;>
+    enc_len [encMulOTWordState_apply]
+
+/-- Encoded-reply bound for `MulOTWordState.stepIn` over `mulOTPartyPort`. -/
+theorem MulOTWordState.length_reply_stepIn_le (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
+    (req : SubSessionInput MulOTSID (OTInput (List Bool))) (ot : MulOTWordState) :
+    (mulOTPartyPort.reply (ot.stepIn L eagerNorm i req).1).length ≤ L + 2 := by
+  rcases req with ⟨sid, inp⟩
+  dsimp only [MulOTWordState.stepIn]
+  by_cases hi : i = 0
+  · simp only [hi, ↓reduceIte]
+    cases inp <;> dsimp only <;> (try split_ifs) <;> exact Nat.zero_le _
+  · simp only [hi, ↓reduceIte]
+    cases inp with
+    | send _ => exact Nat.zero_le _
+    | choose _ => dsimp only; split_ifs <;> exact Nat.zero_le _
+    | query =>
+      dsimp only [MulOTWordState.recvOut]
+      split_ifs
+      · exact Nat.le_add_left 1 _
+      · cases ot.msgs.lookup sid <;> cases ot.choice.lookup sid
+        all_goals try exact Nat.zero_le _
+        change (true :: true :: BitString.listRow L 0 _).length ≤ _
+        simp only [List.length_cons, BitString.length_listRow, le_refl]
+      · exact Nat.zero_le _
+
+/-- Every `mulOTBackPort` reply has constant encoded length. -/
+theorem length_mulOTBackPort_reply_le (r : OTBackdoorReply) :
+    (mulOTBackPort.reply r).length ≤ 16 := by
+  rcases r with ⟨a, b, c, d⟩ | _
+  · cases a <;> cases b <;> cases c <;> cases d <;> decide
+  · decide
 
 /-! ### Checked wire-layout and parameterized OT trace witnesses -/
 
