@@ -17,8 +17,9 @@ import CslibFrontier.Foundations.Data.List.Lookup
 # Numerical keys of six-party selector rows
 
 `decodeEntryKey` splits a row index into its incident supply words and its
-single demand word. The lookup theorem `getD_entryKey` identifies the label
-at the little-endian key used by a recipe.
+single demand word, at the party of the incident order (`party_decodeEntryKey`).
+The lookup theorem `getD_entryKey` identifies the label at the little-endian key
+used by a recipe.
 -/
 
 public section
@@ -40,6 +41,12 @@ def decodeEntryKey (t : Fin (2 ^ entryKeyWidth width target inc sel)) : EntryInd
     ((BitString.equivFin (entryKeyWidth width target inc sel)).symm t)
   ⟨sel, p, Equiv.piCongrLeft (fun e : Incident p => BitString (width sel e.val)) inc
     (sliceFields (fun i => width sel (inc i).val) w.1), w.2⟩
+
+/-- A decoded key lies at the party of the incident order. -/
+theorem party_decodeEntryKey (t : Fin (2 ^ entryKeyWidth width target inc sel)) :
+    (decodeEntryKey width target inc sel t).party = p := by
+  unfold decodeEntryKey
+  rfl
 
 /-- Tabulating any entry label by numerical key gives the original label on lookup. -/
 theorem getD_entryKey {α : Type*} (label : EntryIndex width target → α) (fallback : α)

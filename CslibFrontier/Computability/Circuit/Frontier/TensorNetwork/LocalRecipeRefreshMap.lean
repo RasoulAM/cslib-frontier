@@ -17,6 +17,10 @@ import CslibFrontier.Foundations.Data.List.Lookup
 `encodes_tabulatedPort` verifies the width rows, deduplicated payload
 checks and scalar table of a port map. Only the physical supply and
 per-copy demand reads depend on the placement of the source fields.
+`RefreshTable.portCatalog` is the table of a refresh table at a port with
+each entry numbered through its scalar; it depends only on the table, the
+incident and tie orders and the numbering of the scalars, and
+`RefreshTable.portCatalog_congr` transports it along the base widths.
 -/
 
 public section
@@ -74,3 +78,29 @@ theorem encodes_tabulatedPort (env : Env)
     exact T.table.getD_portKey inc ties sel number 0 src o
 
 end Cslib.Circuits.Frontier.ShrinkPacking.Recipe.SelectorMap
+
+namespace Cslib.RotationMap.RefreshTable
+
+open Circuits.Frontier.PortRefresh
+
+variable {V D : Type} {K : Type*} {G : RotationMap V D} {base : RefreshTie V → ℕ}
+  (S : RefreshTable G base K) {v : V} {m t : ℕ} (inc : Fin m ≃ G.PortArcs v)
+  (ties : Fin t ≃ TieEnd v) (label : K → ℕ)
+
+/-- The table of `S` at the port of `inc`, each entry numbered by `label`: `table[sel][key]`,
+with keys decoded in the incident order `inc` and the tie order `ties`. -/
+@[expose] def portCatalog : List (List ℕ) :=
+  List.ofFn fun sel => List.ofFn fun key =>
+    let a := S.decodePortKey inc ties sel key
+    label (S.entry a.term a.port a.demand a.supply)
+
+variable {S} in
+/-- The catalog depends only on the table, transported along its base widths. -/
+theorem portCatalog_congr {base' : RefreshTie V → ℕ} {S' : RefreshTable G base' K}
+    (hb : base = base') (hS : HEq S S') :
+    S.portCatalog inc ties label = S'.portCatalog inc ties label := by
+  subst hb
+  cases hS
+  rfl
+
+end Cslib.RotationMap.RefreshTable
