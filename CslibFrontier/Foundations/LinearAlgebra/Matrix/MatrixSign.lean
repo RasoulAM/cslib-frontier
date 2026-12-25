@@ -87,37 +87,28 @@ private theorem nsScalar_iter_close_of_ge {x μ κ : ℝ} (hxμ : μ ≤ x) (hx1
     1 - cubicSignStep^[m] x ≤ κ := by
   set k₁ : ℕ := Nat.ceil (5 * Real.log (1 / μ))
   set k₂ : ℕ := Nat.ceil (4 * Real.log (1 / κ))
-  have hx0 : 0 ≤ x := hμ0.le.trans hxμ
+  have hxpos : 0 < x := hμ0.trans_le hxμ
   have h54_pow : (1 / μ : ℝ) ≤ (5 / 4 : ℝ) ^ k₁ := by
     simpa only [Nat.cast_ofNat] using
       inv_le_pow_ceil_log (k := 5) hμ0 (by norm_num) (Real.exp_one_lt_three.le.trans (by norm_num))
-  have h118_pow : (1 / μ : ℝ) ≤ (11 / 8 : ℝ) ^ k₁ :=
-    h54_pow.trans (pow_le_pow_left₀ (by norm_num) (by norm_num) k₁)
-  have hmid : (1 / 2 : ℝ) ≤ cubicSignStep^[k₁] x ∧ cubicSignStep^[k₁] x ≤ 1 := by
-    refine ⟨(le_min le_rfl ?_).trans (cubicSignStep_iter_ge_min_half k₁ hx0 hx1),
-      (cubicSignStep_iter_mem_Icc k₁ hx0 hx1).2⟩
-    have h1 := mul_le_mul h118_pow hxμ hμ0.le (pow_nonneg (by norm_num) _)
+  have hk₁ : (1 / 2 : ℝ) ≤ (11 / 8 : ℝ) ^ k₁ * μ := by
+    have h1 := mul_le_mul_of_nonneg_right
+      (h54_pow.trans (pow_le_pow_left₀ (b := 11 / 8) (by norm_num) (by norm_num) k₁)) hμ0.le
     rw [one_div_mul_cancel hμ0.ne'] at h1
     linarith
   have h34_pow : (3 / 4 : ℝ) ^ k₂ ≤ κ := by
     have h4 : (1 / κ : ℝ) ≤ (4 / 3 : ℝ) ^ k₂ := by
-      simpa only [Nat.cast_ofNat] using
-        inv_le_pow_ceil_log (k := 4) hκ0 (by norm_num)
-          (Real.exp_one_lt_three.le.trans (by norm_num))
+      simpa only [Nat.cast_ofNat] using inv_le_pow_ceil_log (k := 4) hκ0 (by norm_num)
+        (Real.exp_one_lt_three.le.trans (by norm_num))
     have h5 := inv_anti₀ (one_div_pos.mpr hκ0) h4
-    rw [one_div, inv_inv, ← inv_pow, show ((4 / 3 : ℝ)⁻¹) = 3 / 4 by norm_num] at h5
-    exact h5
-  have hc1 : 1 - cubicSignStep^[k₂] (cubicSignStep^[k₁] x) ≤ (2 / 3) * (3 / 4 : ℝ) ^ (2 ^ k₂) :=
-    (one_sub_cubicSignStep_iter_le k₂ (by linarith [hmid.1]) hmid.2).trans
-      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by linarith [hmid.2])
-        (by linarith [hmid.1]) _) (by norm_num))
+    rwa [one_div, inv_inv, ← inv_pow, show ((4 / 3 : ℝ)⁻¹) = 3 / 4 by norm_num] at h5
+  have habs := abs_cubicSignStep_iter_sub_sign_le (k₂ := k₂) hk₁
+    (by rwa [abs_of_pos hxpos]) (by rwa [abs_of_pos hxpos])
+  rw [ite_eq_left hxpos, abs_le] at habs
   have hc2 : (3 / 4 : ℝ) ^ (2 ^ k₂) ≤ (3 / 4 : ℝ) ^ k₂ :=
     pow_le_pow_of_le_one (by norm_num) (by norm_num) Nat.lt_two_pow_self.le
-  have hc : 1 - cubicSignStep^[k₁ + k₂] x ≤ κ := by
-    rw [add_comm, Function.iterate_add_apply]
-    have hnn : (0 : ℝ) ≤ (3 / 4 : ℝ) ^ k₂ := pow_nonneg (by norm_num) k₂
-    linarith
-  linarith [cubicSignStep_iter_mono hx0 hx1 hm]
+  linarith [pow_nonneg (show (0 : ℝ) ≤ 3 / 4 by norm_num) k₂,
+    cubicSignStep_iter_mono hxpos.le hx1 hm]
 
 end Scalar
 
