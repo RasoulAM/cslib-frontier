@@ -115,7 +115,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rnsHybridKSNoiseBound_one`: simplification at `P = 1` recovering the unscaled
   RNS noise bound `d * (∑ j, B.q j / 2) * B_ksk`.
 * `Cslib.Crypto.RLWE.rnsHybridKSNoiseBound_sum_le`: monotonicity of `rnsHybridKSNoiseBound` from an
-  entrywise `ℓ_∞` secret bound (guarded on `P ≠ 1 →`).
+  entrywise `ℓ_∞` secret bound (guarded on `2 ≤ P →`).
 * `Cslib.Crypto.RLWE.phase_rnsHybridKeySwitch_noise_le`: `t`-scaled (BGV) and unscaled `t = 1`
   (BFV/CKKS) RNS hybrid key-switching phase identity and `rnsHybridKSNoiseBound` bound.
 * `Cslib.Crypto.RLWE.phase_rnsHybridRelin_noise_le`: phase identity and `rnsHybridKSNoiseBound`

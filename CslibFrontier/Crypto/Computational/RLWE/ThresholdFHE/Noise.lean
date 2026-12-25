@@ -28,6 +28,8 @@ BonehGennaroGoldfederJainKimRasmussenSahai2018].
   its tail charge `δ` when a decidable `skip` predicate holds.
 * `toOuterMeasure_bad_le_zero_of_supp`: outer measure `0` on `{x | ¬ good x}` when `good` holds on
   all of `p.support`.
+* `toOuterMeasure_shift_le_zero`: outer measure `0` on `{x | ¬ good (x - shift)}` after shifting
+  `p` by `shift` when `good` holds on all of `p.support`.
 * `toOuterMeasure_map_true_le_of_clean`: last-stage `PMF.map` outer-measure bound when `fail`
   returns `false` on a clean event.
 * `succProbability_twoTail_le_of_clean`: bounds `Game.succProbability` of the two-stage error draw
@@ -52,6 +54,8 @@ No `CslibFrontierResults/` entry is claimed.
   `PMF.bind` tail-peel bound.
 * `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp`: zero bad-event outer measure
   from a support-wide clean invariant.
+* `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_shift_le_zero`: zero shifted bad-event outer
+  measure from a support-wide clean invariant.
 * `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_map_true_le_of_clean`: last-stage `PMF.map`
   outer-measure bound on a clean event.
 * `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_twoTail_le_of_clean`: arity-free 2-tail union
@@ -109,6 +113,15 @@ theorem toOuterMeasure_bad_le_zero_of_supp {α : Type*} {p : PMF α} {good : α 
     p.toOuterMeasure {x | ¬ good x} ≤ (0 : ℝ≥0) :=
   (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
     fun x hx => not_not.mpr (hsupp x hx)).le
+
+/-- If `good` holds on the entire support of `p`, then shifting `p` by `shift` keeps
+`{x | ¬ good (x - shift)}` at outer measure `≤ 0`. -/
+theorem toOuterMeasure_shift_le_zero {α : Type*} [AddGroup α] (p : PMF α)
+    (shift : α) {good : α → Prop} (hsupp : ∀ x ∈ p.support, good x) :
+    (p.map fun x => x + shift).toOuterMeasure {x | ¬ good (x - shift)} ≤ (0 : ℝ≥0) := by
+  rw [PMF.toOuterMeasure_map_apply]
+  simpa only [Set.preimage_ofPred_eq, add_sub_cancel_right] using
+    toOuterMeasure_bad_le_zero_of_supp hsupp
 
 /-- Last-stage outer-measure bound for `PMF.map`: if `fail x = false` whenever `good x` holds,
 then `(p.map fail).toOuterMeasure {true} ≤ p.toOuterMeasure {x | ¬ good x}`. -/

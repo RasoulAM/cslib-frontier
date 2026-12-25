@@ -18,7 +18,6 @@ import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -145,14 +144,6 @@ open Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
 /-! ### 1. Shared Private Helpers -/
-
-private theorem toOuterMeasure_shift_zero {d B : ℕ} (p : PMF (Negacyclic ℤ d))
-    (shift : Negacyclic ℤ d) (h : ∀ e ∈ p.support, ∀ r, |e.coeffs r| ≤ (B : ℤ)) :
-    (p.map fun e => e + shift).toOuterMeasure {e | ¬ ∀ r, |(e - shift).coeffs r| ≤ (B : ℤ)} ≤
-      (0 : ℝ≥0) := by
-  rw [PMF.toOuterMeasure_map_apply, ENNReal.coe_zero]
-  simpa only [Set.preimage_ofPred_eq, add_sub_cancel_right] using
-    (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support p fun _ hx => not_not.mpr (h _ hx)).le
 
 private theorem one_le_of_fin_half {m : ℕ} (r₀ : Fin (2 ^ m / 2)) : 1 ≤ m := by
   have hr := r₀.isLt
@@ -549,7 +540,7 @@ theorem succProbability_ckksRNSHybridKSDecodeErrorGame_shift_eq_one {k m B_s B_e
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_ksGame_le B P Δ s₁Law s₂Law _ kskErrLaw msg shift ε_out 0 0 0 {false}
       (fun hk hp => toOuterMeasure_bad_le_zero_of_supp (hs_supp hk hp))
-      (fun hk => toOuterMeasure_shift_zero eLaw shift (he_supp hk))
+      (fun hk => toOuterMeasure_shift_le_zero eLaw shift (he_supp hk))
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (hksk_supp hk))
       fun s₁ s₂ a_in e a_ksk e_ksk hs₂ he' hk' => ?_).trans (by simp)
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridKeySwitch_noise_le B 1 P (NeZero.pos P)
@@ -831,7 +822,7 @@ theorem succProbability_ckksRNSHybridMulRescaleDecodeErrorGame_shift_eq_one
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_mulGame_le B P q' Δ_out sLaw _ e₂Law rlkErrLaw msg₁ msg₂ shift₁ ε_out 0 0 0 0
       {false} (fun hk => toOuterMeasure_bad_le_zero_of_supp (hs_supp hk))
-      (fun hk => toOuterMeasure_shift_zero e₁Law shift₁ (he₁_supp hk))
+      (fun hk => toOuterMeasure_shift_le_zero e₁Law shift₁ (he₁_supp hk))
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (he₂_supp hk))
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (hrlk_supp hk))
       fun s a₁ e₁ a₂ e₂ a_rlk e_rlk hs' he₁' he₂' hr' => ?_).trans (by simp)
@@ -1022,7 +1013,7 @@ theorem succProbability_ckksRNSHybridRotDecodeErrorGame_shift_eq_one {k m B_s B_
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_rotGame_le B P g hg Δ sLaw _ autkErrLaw msg shift ε_out 0 0 0 {false}
       (fun hk hp => toOuterMeasure_bad_le_zero_of_supp (hs_supp hk hp))
-      (fun hk => toOuterMeasure_shift_zero eLaw shift (he_supp hk))
+      (fun hk => toOuterMeasure_shift_le_zero eLaw shift (he_supp hk))
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (hautk_supp hk))
       fun s a_in e a_autk e_autk hs' he' ha' => ?_).trans (by simp)
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridAutomorphKeySwitch_noise_le B 1 P g (NeZero.pos P)
@@ -1061,11 +1052,9 @@ private theorem abs_witCoin_le_one (x : Bool) : |witCoin x| ≤ (1 : ℤ) := by
 private theorem exp_neg_18_le :
     Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 10000 := by
   rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -18 by norm_num, Real.exp_neg, one_div]
-  have hpow : (2 : ℝ) ^ 18 ≤ (Real.exp 1) ^ 18 :=
-    pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) 18
-  rw [← Real.exp_natCast_mul] at hpow
-  norm_num at hpow
-  exact inv_anti₀ (by norm_num) (by linarith)
+  exact (inv_anti₀ (by norm_num : (0 : ℝ) < 2 ^ 18)
+    ((pow_le_pow_left₀ (by norm_num) (by linarith [Real.add_one_le_exp (1 : ℝ)]) 18).trans_eq
+      (by norm_num [← Real.exp_natCast_mul]))).trans (by norm_num)
 
 private def witMsg₁ : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![100, 10, 0, 0]
 

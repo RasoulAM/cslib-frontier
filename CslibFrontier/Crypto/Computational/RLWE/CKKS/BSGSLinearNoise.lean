@@ -18,7 +18,6 @@ import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -531,15 +530,9 @@ theorem succProbability_ckksBSGSDiagErrorGame_shift_eq_one {m q : ℕ} (b ℓ n�
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero <|
     (toOuterMeasure_ckksBSGSGame_le b ℓ n₁ n₂ B_in B_ksk Δ sLaw _ babyErrLaw giantErrLaw
       dummyBaby dummyGiant preDiag M_target msg shift ε_out 0 0 0 {false}
-      (fun hq1 => by
-        rw [PMF.toOuterMeasure_map_apply, ENNReal.coe_zero]
-        simpa only [Set.preimage_ofPred_eq, add_sub_cancel_right] using
-          (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support inErrLaw
-            fun _ hx => not_not.mpr (hin_supp hq1 _ hx)).le)
-      (fun hq1 h1 => (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support babyErrLaw
-        fun _ hx => not_not.mpr (hbaby_supp hq1 h1 _ hx)).le)
-      (fun hq1 h2 => (PMF.toOuterMeasure_eq_zero_of_forall_notMem_support giantErrLaw
-        fun _ hx => not_not.mpr (hgiant_supp hq1 h2 _ hx)).le)
+      (fun hq1 => ThresholdFHE.toOuterMeasure_shift_le_zero inErrLaw shift (hin_supp hq1))
+      (fun hq1 h1 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hbaby_supp hq1 h1))
+      (fun hq1 h2 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hgiant_supp hq1 h2))
       fun s a_in e_in a_b e_b a_g e_g he_in he_b he_g => ?_).trans (by simp)
   intro babyKeys giantKeys
   have hdec := decrypt_bsgsDiag_approx_le hm hn b ℓ B_in B_ksk hΔ (fun h1 => ⟨NeZero.pos q, hq h1⟩)
