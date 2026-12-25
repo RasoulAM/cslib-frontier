@@ -21,10 +21,11 @@ import Mathlib.Tactic.Ring
 # RNS-CRT Digit-Decomposed Hybrid Key-Switching, Relinearization, and Rotation
 
 Defines and analyzes RNS-CRT digit-decomposed special-modulus (`B.Q * P`) hybrid key-switching,
-quadratic relinearization, and Galois automorphism rotation over `Negacyclic (ZMod B.Q) d` for an
-`RNSBasis k` `B` (background: [BajardEynardHasanZucca2017], [BrakerskiGentryVaikuntanathan2014],
-[CheonHanKimKimSong2018], [CheonKimKimSong2017], [FanVercauteren2012], [GentryHaleviSmart2012],
-[GentryHaleviSmart2012b], [HaleviPolyakovShoup2019]):
+quadratic relinearization, and odd Galois substitution/rotation key-switching over
+`Negacyclic (ZMod B.Q) d` for an `RNSBasis k` `B` (background: [BajardEynardHasanZucca2017],
+[BrakerskiGentryVaikuntanathan2014], [CheonHanKimKimSong2018], [CheonKimKimSong2017],
+[FanVercauteren2012], [GentryHaleviSmart2012], [GentryHaleviSmart2012b],
+[HaleviPolyakovShoup2019]):
 
 1. **RNS-CRT digit decomposition (`rnsDigitDecomp`, `coeffs_rnsDigitDecomp`,
    `abs_rnsDigitDecomp_le`, `rnsDigitDecomp_recompose`):** decomposes a polynomial
@@ -46,8 +47,9 @@ quadratic relinearization, and Galois automorphism rotation over `Negacyclic (ZM
    `rnsHybridAutomorphKeySwitch`, `phase_rnsHybridAutomorphKeySwitch_noise_le`,
    `rnsHybridKSNoiseBound_lt_one_iff`):** applies `rnsHybridKeySwitch` to degree-2 `QuadCiphertext`
    relinearization (`s ^ 2 → s`, with its own `Vector`-materialized `@[csimp]` implementation
-   `rnsHybridRelinImpl` for linear-time chained multiplications) and odd Galois automorphisms `τ_g`
-   (`τ_g(s) → s`), and characterizes exactly when the auxiliary modulus `P` strictly suppresses
+   `rnsHybridRelinImpl` avoiding closure-tree blowup across chained multiplications) and odd
+   Galois substitutions `τ_g` (`τ_g(s) → s`, which are automorphisms/rotations when
+   `Nat.Coprime g d`), and characterizes exactly when the auxiliary modulus `P` strictly suppresses
    key-switching noise below unscaled (`P = 1`) RNS digit key-switching.
 
 ## Scope
@@ -57,9 +59,16 @@ All eight public definitions (`rnsDigitDecomp`, `IsRNSHybridKSK`, `rnsHybridKeyS
 `rnsHybridAutomorphKeySwitch`) are `100%` computable (`0` `noncomputable` definitions); six are
 `@[expose]`, while `rnsHybridKeySwitchImpl` and `rnsHybridRelinImpl` are wired via `@[csimp]` so
 single and chained calls materialize intermediate `Negacyclic` polynomials and CRT digits into flat
-`Vector` buffers once per call. `t = 1` specializes `phase_rnsHybridKeySwitch_noise_le` to the
-unscaled BFV/CKKS case directly via `Nat.coprime_one_left P` without duplicate wrapper lemmas. All
-theorems derive `NeZero B.Q` internally from `B.Q_ne_zero` without redundant typeclass premises.
+`Vector` buffers once per call (reusing `materializePoly` and `materializeCiphertext` from
+`CslibFrontier/Crypto/Computational/RLWE/KeySwitch.lean`). Compiled `#eval` checks in
+`CslibFrontierTests.Crypto.RNSArithmetic` serve strictly as finite regression tests at
+`steps = 16`, not asymptotic runtime certificates. For `rnsHybridAutomorphKeySwitch`, `Odd g`
+suffices for the ring substitution endomorphism `galoisAutomorph g hg` (`X ↦ X ^ g`) and its
+phase identity, while an automorphism / slot rotation additionally requires `Nat.Coprime g d`
+(automatic for power-of-two `d`, whereas e.g. at `d = g = 3` the substitution sends `X ↦ -1`).
+`t = 1` specializes `phase_rnsHybridKeySwitch_noise_le` to the unscaled BFV/CKKS case directly via
+`Nat.coprime_one_left P` without duplicate wrapper lemmas. All theorems derive `NeZero B.Q`
+internally from `B.Q_ne_zero` without redundant typeclass premises.
 
 Multi-digit RNS gadget partitioning (grouping multiple primes per digit `dnum`), pure-RNS `ModUp`
 base extension onto an auxiliary RNS basis `P = ∏ p_r`, probabilistic/sub-Gaussian noise bounds,
@@ -84,8 +93,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rnsHybridRelin`, `Cslib.Crypto.RLWE.rnsHybridRelinImpl`: RNS-CRT hybrid
   relinearization of a `QuadCiphertext` and its `Vector`-materialized `@[csimp]` compiler
   implementation.
-* `Cslib.Crypto.RLWE.rnsHybridAutomorphKeySwitch`: Galois automorphism `τ_g` followed by RNS-CRT
-  hybrid key-switching from `τ_g(s)` back to `s`.
+* `Cslib.Crypto.RLWE.rnsHybridAutomorphKeySwitch`: odd Galois substitution `τ_g` (an automorphism /
+  rotation when `Nat.Coprime g d`) followed by RNS-CRT hybrid key-switching from `τ_g(s)` back to
+  `s`.
 
 ## Main results
 
@@ -197,19 +207,6 @@ Setting `t = 1` specializes to unscaled BFV/CKKS keys; general `t` covers BGV. -
     (ksk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q) : Ciphertext d B.Q :=
   hybridKeySwitchWith t P (rnsDigitDecomp B ct.mask) ksk ct
 
-private def matPoly {d q : ℕ} (p : Negacyclic (ZMod q) d) : Negacyclic (ZMod q) d :=
-  Negacyclic.ofCoeffs (Vector.ofFn p.coeffs).get
-
-private theorem matPoly_eq {d q : ℕ} (p : Negacyclic (ZMod q) d) : matPoly p = p :=
-  Negacyclic.ext (funext fun r => Vector.getElem_ofFn r.isLt)
-
-private def matCt {d q : ℕ} (ct : Ciphertext d q) : Ciphertext d q :=
-  ⟨matPoly ct.mask, matPoly ct.body⟩
-
-private theorem matCt_eq {d q : ℕ} (ct : Ciphertext d q) : matCt ct = ct := by
-  cases ct
-  simp only [matCt, matPoly_eq]
-
 /-- Materialized `Vector`-backed compiler implementation of `rnsHybridKeySwitch`: tabulates
 `ct.mask`, `ct.body`, the `k` centered CRT digits, each `ksk.entries j`, the running
 `ZMod (B.Q * P)` sum, and the final `modDownPoly` output into flat `Vector` buffers once per call,
@@ -224,9 +221,9 @@ def rnsHybridKeySwitchImpl {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
   let acc : Negacyclic (ZMod (B.Q * P)) d × Negacyclic (ZMod (B.Q * P)) d :=
     Fin.foldl k (fun s j =>
       let uj : Negacyclic (ZMod (B.Q * P)) d := Negacyclic.ofCoeffs fun r => uTab[r.val][j.val]
-      let kj := matCt (ksk.entries j)
-      (matPoly (s.1 + uj * kj.mask), matPoly (s.2 + uj * kj.body))) (0, 0)
-  matCt ⟨modDownPoly t P B.Q (-acc.1),
+      let kj := materializeCiphertext (ksk.entries j)
+      (materializePoly (s.1 + uj * kj.mask), materializePoly (s.2 + uj * kj.body))) (0, 0)
+  materializeCiphertext ⟨modDownPoly t P B.Q (-acc.1),
     Negacyclic.ofCoeffs ctBody.get + modDownPoly t P B.Q (-acc.2)⟩
 
 /-- Compiled code replaces `rnsHybridKeySwitch` with `rnsHybridKeySwitchImpl`, computing the
@@ -258,8 +255,10 @@ def rnsHybridKeySwitchImpl {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
       (0 : Negacyclic (ZMod (B.Q * P)) d × Negacyclic (ZMod (B.Q * P)) d)
     rw [zero_add] at h
     exact h.trans (Prod.ext (by simp only [Prod.fst_sum]) (by simp only [Prod.snd_sum]))
-  have hbody : Negacyclic.ofCoeffs (Vector.ofFn ct.body.coeffs).get = ct.body := matPoly_eq ct.body
-  simp only [rnsHybridKeySwitchImpl, matPoly_eq, matCt_eq, hu, hfold, hbody]
+  have hbody : Negacyclic.ofCoeffs (Vector.ofFn ct.body.coeffs).get = ct.body :=
+    materializePoly_eq ct.body
+  simp only [rnsHybridKeySwitchImpl, materializePoly_eq, materializeCiphertext_eq, hu, hfold,
+    hbody]
   simp only [rnsHybridKeySwitch, hybridKeySwitchWith, keySwitchWith, Ciphertext.body_zero,
     zero_sub]
 
@@ -317,19 +316,19 @@ key-switches `⟨-qct.c2, qct.c0⟩` from `s ^ 2` to `s` via `rnsHybridKeySwitch
 
 /-- Materialized `Vector`-backed compiler implementation of `rnsHybridRelin`: materializes
 `qct.c1`, delegates key-switching to `rnsHybridKeySwitchImpl`, and tabulates the output ciphertext
-into flat `Vector` buffers so chained relinearized multiplications run in linear time. -/
+into flat `Vector` buffers to avoid closure-tree blowup across chained relinearizations. -/
 def rnsHybridRelinImpl {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
     (rlk : KeySwitchKey d (B.Q * P) k) (qct : QuadCiphertext (ZMod B.Q) d) : Ciphertext d B.Q :=
-  let c1 := matPoly qct.c1
+  let c1 := materializePoly qct.c1
   let sw := rnsHybridKeySwitchImpl B t P rlk ⟨-qct.c2, qct.c0⟩
-  matCt ⟨-c1 + sw.mask, sw.body⟩
+  materializeCiphertext ⟨-c1 + sw.mask, sw.body⟩
 
 /-- Compiled code replaces `rnsHybridRelin` with `rnsHybridRelinImpl`, preventing exponential
 closure blowup across chained relinearizations. -/
 @[csimp] theorem rnsHybridRelin_eq_rnsHybridRelinImpl :
     @rnsHybridRelin = @rnsHybridRelinImpl := by
   funext k d B t P rlk qct
-  simp only [rnsHybridRelin, rnsHybridRelinImpl, matPoly_eq, matCt_eq,
+  simp only [rnsHybridRelin, rnsHybridRelinImpl, materializePoly_eq, materializeCiphertext_eq,
     ← rnsHybridKeySwitch_eq_rnsHybridKeySwitchImpl]
   cases rnsHybridKeySwitch B t P rlk ⟨-qct.c2, qct.c0⟩ with
   | mk m b =>
@@ -357,16 +356,20 @@ theorem phase_rnsHybridRelin_noise_le {k d B_ksk : ℕ} (B : RNSBasis k) (t P : 
   simp only [Ciphertext.phase, QuadCiphertext.phase]
   ring
 
-/-- RNS-CRT hybrid Galois automorphism key-switching: applies odd Galois endomorphism `τ_g` to `ct`
-and switches from `τ_g(s)` back to `s` via `rnsHybridKeySwitch`. -/
+/-- RNS-CRT hybrid Galois substitution key-switching: applies the odd ring substitution
+endomorphism `τ_g` (`X ↦ X ^ g`) to `ct` and switches from `τ_g(s)` back to `s` via
+`rnsHybridKeySwitch`. When `Nat.Coprime g d` (automatic for power-of-two `d`), `τ_g` is an
+automorphism / rotation; e.g. at `d = g = 3`, `τ_g` sends `X ↦ -1` and is not a rotation. -/
 @[expose] def rnsHybridAutomorphKeySwitch {k d : ℕ} (B : RNSBasis k) (t P g : ℕ) (hg : Odd g)
     (autk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q) : Ciphertext d B.Q :=
   rnsHybridKeySwitch B t P autk (ct.mapAut g hg)
 
 /-- Exact phase identity and `rnsHybridKSNoiseBound` noise bound for `rnsHybridAutomorphKeySwitch`:
-for `0 < P`, `Nat.Coprime t P`, odd `g`, and a `t`-scaled automorphism key `autk` from `τ_g(s)` to
-`s`, the rotated phase equals
-`galoisAutomorph g hg (ct.phase (castPoly s)) - (t : ZMod B.Q) • castPoly q_err`. -/
+for `0 < P`, `Nat.Coprime t P`, odd `g`, and a `t`-scaled key `autk` from `τ_g(s)` to `s`, the
+switched phase equals `galoisAutomorph g hg (ct.phase (castPoly s)) - (t : ZMod B.Q) • castPoly
+q_err`. This holds for every odd `g` (the substitution endomorphism `X ↦ X ^ g`); interpreting
+`τ_g` as an automorphism / slot rotation additionally requires `Nat.Coprime g d` (automatic for
+power-of-two `d`, whereas e.g. `d = g = 3` sends `X ↦ -1`). -/
 theorem phase_rnsHybridAutomorphKeySwitch_noise_le {k d B_ksk : ℕ} (B : RNSBasis k)
     (t P g : ℕ) (hP : 0 < P) (hcop : Nat.Coprime t P) (hg : Odd g)
     (autk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q)

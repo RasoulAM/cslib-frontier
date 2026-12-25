@@ -220,21 +220,6 @@ theorem blindRotateAcc_eq {d q ℓ n : ℕ} (b_g : ℕ)
         (acc₀.mulConst (negacyclicMonomial (2 * d - b.val))) := by
   rfl
 
-private def materializePoly {R : Type*} {d : ℕ} (p : Negacyclic R d) : Negacyclic R d :=
-  Negacyclic.ofCoeffs (Vector.ofFn p.coeffs).get
-
-private theorem materializePoly_eq {R : Type*} {d : ℕ} (p : Negacyclic R d) :
-    materializePoly p = p :=
-  Negacyclic.ext (funext fun j => Vector.getElem_ofFn j.isLt)
-
-private def materializeCiphertext {d q : ℕ} (ct : Ciphertext d q) : Ciphertext d q :=
-  ⟨materializePoly ct.mask, materializePoly ct.body⟩
-
-private theorem materializeCiphertext_eq {d q : ℕ} (ct : Ciphertext d q) :
-    materializeCiphertext ct = ct := by
-  cases ct
-  simp only [materializeCiphertext, materializePoly_eq]
-
 /-- Materialized `Vector`-backed compiler implementation of `blindRotateAcc`: tabulates the
 `Negacyclic (ZMod q) d` mask and body coefficients of the initial accumulator, each step's
 monomial-rotated candidate, and each `rgswCMux` output into `Vector (ZMod q) d` arrays so every
