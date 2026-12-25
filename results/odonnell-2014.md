@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 83 | 0 | 30 | 0 | 23 | **61.0%** | 55.3% |
 | Theorem | 309 | 9 | 2.9% | 300 | 129 | 4 | 75 | 0 | 92 | **44.3%** | 43.0% |
 | Lemma | 142 | 76 | 53.5% | 66 | 33 | 0 | 14 | 0 | 19 | **50.0%** | 23.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 67 | 0 | 39 | 0 | 219 | **20.6%** | 15.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **312** | **4** | **158** | **0** | **353** | **38.2%** | **30.4%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 71 | 0 | 39 | 0 | 215 | **21.8%** | 16.1% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **316** | **4** | **158** | **0** | **349** | **38.7%** | **30.7%** |
 
 ### Rationale for non-reusable items
 
@@ -32,7 +32,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter | Title | Total | Not reusable | Formalizable | Covered | Source corrected | Partial | Not located | Covered / Formalizable % |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
-| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 68 | 0 | 17 | 21 | **64.2%** |
+| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 72 | 0 | 17 | 17 | **67.9%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 27 | 0 | 22 | 26 | **36.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 8 | 0 | 18 | 20 | **17.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
@@ -116,7 +116,7 @@ Audited 64 items (55 formalizable, 9 not reusable): **55 covered** (100.0% of fo
 
 ## Chapter 2: Basic concepts and social choice
 
-Audited 122 items (106 formalizable, 16 not reusable): **68 covered** (64.2% of formalizable; 68 direct, 0 source corrected), 17 partial, 21 not located.
+Audited 122 items (106 formalizable, 16 not reusable): **72 covered** (67.9% of formalizable; 72 direct, 0 source corrected), 17 partial, 17 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -201,7 +201,7 @@ Audited 122 items (106 formalizable, 16 not reusable): **68 covered** (64.2% of 
 | Ex. 2.15, Prove Proposition 2.24 | Exercise | 62 | **Not reusable.** Proof-completion exercise duplicating Proposition 2.24 with no separate reusable statement. |
 | Ex. 2.16, Prove Proposition 2.26 | Exercise | 62 | **Not reusable.** Proof-completion exercise duplicating Proposition 2.26 with no separate reusable statement. |
 | Ex. 2.17, Prove Proposition 2.37 | Exercise | 62 | **Not reusable.** Proof-completion exercise duplicating Proposition 2.37 with no separate reusable statement. |
-| Ex. 2.18, Laplacian as derivative of noise operator at ρ = 1 | Exercise | 62 | **Not located.** Pointwise derivative `L f(x) = d/dρ T_ρ f(x)` at `ρ = 1` is not stated (Gaussian analogue is in [OrnsteinUhlenbeck.lean](../CslibFrontier/Foundations/Probability/Gaussian/OrnsteinUhlenbeck.lean)). |
+| Ex. 2.18, Laplacian as derivative of noise operator at ρ = 1 | Exercise | 62 | **Covered.** `Cslib.BitString.hasDerivAt_noiseOp_one` and `Cslib.BitString.hasDerivAt_noiseOp_exp_neg_zero` in [StabilityConvexity.lean](../CslibFrontier/Foundations/BooleanAnalysis/StabilityConvexity.lean) (registered `odonnell-laplacian-deriv-noise-op`). |
 | Ex. 2.19, Covariance of shifted derivatives for non-dependent coordinates | Exercise | 62 | **Not located.** Identity `E[x_i x_j f g] = E[D_j f D_i g]` is not located. |
 | Ex. 2.20, Second moment of sensitivity equals second spectral moment | Exercise | 62 | **Not located.** Identity `E[sens_f(x)^2] = E[card(S)^2]` (and third-moment counterexample) is not located. |
 | Ex. 2.21, Influence via conditional variance and Efron-Stein form | Exercise | 62 | **Partial.** Uniform-product Efron-Stein variance inequality is `Fintype.expect_sq_sub_expect_le_sum_expect_sq_sub_update` in [EfronStein.lean](../CslibFrontier/Foundations/Probability/EfronStein.lean), without the Boolean `Var_i f` wrapper. |
@@ -224,14 +224,14 @@ Audited 122 items (106 formalizable, 16 not reusable): **68 covered** (64.2% of 
 | Ex. 2.38, Compute Stab_ρ[Tribes_{w,s}] | Exercise | 64 | **Not located.** Closed-form noise stability of `Tribes_{w,s}` is not located. |
 | Ex. 2.39, Noise sensitivity bound NS_δ[f] ≤ 2α for nearly constant functions | Exercise | 64 | **Covered.** `Cslib.BitString.noiseSensitivity_le_two_mul_min` in [Noise.lean](../CslibFrontier/Foundations/BooleanAnalysis/Noise.lean) (registered `odonnell-nearly-constant-noise-sensitivity`). |
 | Ex. 2.40, Verify Fact 2.53 | Exercise | 64 | **Not reusable.** Proof-completion exercise duplicating Fact 2.53 (`Cslib.BitString.hasDerivAt_noiseStability` and `Cslib.BitString.totalStableInfluence_eq_sum`) with no separate reusable statement. |
-| Ex. 2.41, Convexity of Stab_ρ[f] on [0,1] | Exercise | 64 | **Not located.** Convexity of `ρ ↦ Stab_ρ[f]` on `[0, 1]` is not stated separately. |
+| Ex. 2.41, Convexity of Stab_ρ[f] on [0,1] | Exercise | 64 | **Covered.** `Cslib.BitString.convexOn_noiseStability` (on `[0, ∞)`, restricting to `[0, 1]`) in [StabilityConvexity.lean](../CslibFrontier/Foundations/BooleanAnalysis/StabilityConvexity.lean) (registered `odonnell-noise-stability-convex`). |
 | Ex. 2.42, Noise sensitivity bounded by δ times total influence | Exercise | 64 | **Covered.** `Cslib.BitString.noiseSensitivity_le_mul_totalInfluence` in [Noise.lean](../CslibFrontier/Foundations/BooleanAnalysis/Noise.lean). |
 | Ex. 2.43, Average influence and NS_{1/n}[f] comparison | Exercise | 64 | **Not located.** Comparison between `NS_{1/n}[f]` and average influence `(1/n) I[f]` is not located. |
 | Ex. 2.44, Subadditivity of noise sensitivity under composition | Exercise | 64 | **Not located.** Union bound `NS_δ[g(f_1, ..., f_s)] ≤ ∑ ε_i` is not located. |
 | Ex. 2.45, Elementary inequality (1 - δ)^{k-1} k ≤ 1/δ | Exercise | 64 | **Not reusable.** One-line algebraic step inside the proof of Proposition 2.54 (`Cslib.BitString.mul_totalStableInfluence_le` in [StableInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluence.lean)) with no independent theorem status. |
-| Ex. 2.46, Lipschitz bound for Stab_ρ[f] | Exercise | 64 | **Not located.** Mean-value Lipschitz bound `abs(Stab_ρ[f] - Stab_{ρ-ε}[f]) ≤ (ε/(1-ρ)) Var[f]` is not located. |
+| Ex. 2.46, Lipschitz bound for Stab_ρ[f] | Exercise | 64 | **Covered.** `Cslib.BitString.abs_noiseStability_sub_le` in [StabilityConvexity.lean](../CslibFrontier/Foundations/BooleanAnalysis/StabilityConvexity.lean) (registered `odonnell-noise-stability-lipschitz`). |
 | Ex. 2.47, Transitivity of Aut(f) and uniform image probability | Exercise | 64 | **Partial.** `Cslib.BitString.isPretransitive_aut_iff` in [TransitiveSymmetric.lean](../CslibFrontier/Foundations/BooleanAnalysis/TransitiveSymmetric.lean) formalizes the transitivity equivalence; the uniform probability `Pr_{π∼Aut(f)}[π(i) = j] = 1/n` is not stated. |
-| Ex. 2.48, Convexity of nonnegative quadratic spectral functionals | Exercise | 65 | **Not located.** General convexity of `F[f] = ∑ c_S f̂(S)^2` (`c_S ≥ 0`) is not located. |
+| Ex. 2.48, Convexity of nonnegative quadratic spectral functionals | Exercise | 65 | **Covered.** `Cslib.BitString.convexOn_sum_mul_fourierCoeff_sq` in [StabilityConvexity.lean](../CslibFrontier/Foundations/BooleanAnalysis/StabilityConvexity.lean) (registered `odonnell-quadratic-spectral-convex`). |
 | Ex. 2.49, Extension of FKN Theorem to W^{≤1}[f] ≥ 1 - δ | Exercise | 65 | **Not located.** 1-junta FKN extension from `W^1` to `W^{≤1}` is not located. |
 | Ex. 2.50, Condorcet probability for Maj_3 with 3 voters | Exercise | 65 | **Not reusable.** Concrete 3-voter numerical drill (`Maj_3` Condorcet probability `17/18`) with no general reusable theorem; checked as a test example `CslibFrontierTests.BooleanAnalysisCondorcetElection.condorcetWinnerProb_majority_three` in [BooleanAnalysisCondorcetElection.lean](../CslibFrontierTests/BooleanAnalysisCondorcetElection.lean). |
 | Ex. 2.51, Arrow's Theorem for three distinct rules and >3 candidates | Exercise | 65 | **Partial.** Part (a) (three distinct rules) is covered and registered via `Cslib.BitString.eq_of_forall_exists_isCondorcetWinner` and `Cslib.BitString.exists_forall_eq_of_forall_exists_isCondorcetWinner` in [CondorcetElection.lean](../CslibFrontier/Foundations/BooleanAnalysis/CondorcetElection.lean) (`odonnell-arrow-three-rules`); part (b) (>3 candidates) is not formalized in this Condorcet model (general Arrow for `≥3` candidates via Geanakoplos is in [Arrow.lean](../CslibFrontier/GameTheory/SocialChoice/Arrow.lean)). |
