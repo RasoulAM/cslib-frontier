@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
 public import CslibFrontier.Crypto.Computational.RLWE.RNSArithmetic
 
-import CslibFrontier.Crypto.Computational.RLWE.CKKS
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -312,9 +311,9 @@ theorem rnsMulRescale_phase_and_error_le {k d : ℕ} (hd : d ≠ 0) (B : RNSBasi
     rlk e_rlk hrlk he_rlk rct₁ rct₂ p₁ p₂ w₁ w₂ hph₁ hph₂ hM₁ hM₂ hE₁ hE₂
   exact rnsRescale_phase_and_error_le hd B s _ p_mul (fun j => w₁ j * w₂ j) hp_mul he_mul
 
-/-- Approximate decryption error bound for `rnsDecrypt`, reusing `CKKS.decrypt_approx_error_le`:
-if every limb has phase `castPoly p` with `‖p‖_∞ < B.Q / 2` and `‖σ(p) j - Δ * z j‖ ≤ E` for
-`Δ > 0`, then `‖rnsDecrypt hd B Δ s rct j - z j‖ ≤ E / Δ`. -/
+/-- Approximate decryption error bound for `rnsDecrypt`: if every limb has phase `castPoly p`
+with `‖p‖_∞ < B.Q / 2` and `‖σ(p) j - Δ * z j‖ ≤ E` for `Δ > 0`, then
+`‖rnsDecrypt hd B Δ s rct j - z j‖ ≤ E / Δ`. -/
 theorem rnsDecrypt_approx_error_le {k d : ℕ} (hd : d ≠ 0) (B : RNSBasis k) {Δ E : ℝ} (hΔ : 0 < Δ)
     (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (rct : ∀ i : Fin k, Ciphertext d (B.q i)) (p : Negacyclic ℤ d) (z : Fin (d / 2) → ℂ)
@@ -323,14 +322,9 @@ theorem rnsDecrypt_approx_error_le {k d : ℕ} (hd : d ≠ 0) (B : RNSBasis k) {
     (herr : ∀ j : Fin (d / 2), ‖embedInt hd p j - (Δ : ℂ) * z j‖ ≤ E)
     (j : Fin (d / 2)) :
     ‖rnsDecrypt hd B Δ s rct j - z j‖ ≤ E / Δ := by
-  let ctQ : Ciphertext d B.Q := ⟨0, (rnsPolyEquiv B d).symm fun i => (rct i).phase (s i)⟩
-  have hphQ_eq : ctQ.phase 0 = (rnsPolyEquiv B d).symm fun i => (rct i).phase (s i) := by
-    simp [ctQ, Ciphertext.phase]
-  have hphQ : ctQ.phase 0 = castPoly p := by
-    rw [hphQ_eq]
-    exact rnsPolyEquiv_symm_eq_castPoly B _ p hph
-  simpa only [rnsDecrypt, decrypt_apply, hphQ_eq] using
-    decrypt_approx_error_le hd hΔ 0 ctQ p z hphQ hnowrap herr j
+  rw [rnsDecrypt, rnsPolyEquiv_symm_eq_castPoly B _ p hph,
+    centerLiftPoly_castPoly_eq_of_real hnowrap]
+  exact norm_decode_sub_le hd hΔ p z j (herr j)
 
 /-- End-to-end approximate decryption bound for `rnsMulRescale` at output scale
 `Δ_out = Δ₁ * Δ₂ / B.q (Fin.last k)` for power-of-two ring dimension `2 ^ m`. (Existence of a slot
