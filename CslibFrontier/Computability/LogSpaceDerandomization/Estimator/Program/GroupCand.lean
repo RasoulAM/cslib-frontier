@@ -34,12 +34,14 @@ lookup of the clamped row before the group, and the increment is zero or a sum o
 
 * `encodedCandIncr`, `encodedCandidateEntry`: the increment and the input entry at the
   representative of a candidate.
+* `candEntryRead`: the candidate entries read on the row call of the global registers.
 * `IncrAt`, `CandEntryAt`: the specifications at one group.
 
 ## Main results
 
 * `encodedCandidateEntry_eq`: the input entry is the input expression over the old entry and the
   delayed increment.
+* `abs_streamVal_candEntryRead_le`: the candidate entries are in `[-1, 1]`.
 * `candEntry_candEntryAt`: the compiled input expression meets `CandEntryAt`.
 -/
 
@@ -141,14 +143,21 @@ index register (`encodedCandIncr`). -/
       encodedCandIncr read p N ζBits ηBits c margin τ M' σ (Y.curAt g : ZMod P) j
         (g.getD E.index 0) (E.signalAt g)) fun _ => zeroDig) t |>.val) J D (groupNeed α β c₀ M j)
 
+/-- The input entry at the representative of the candidate `i` of the group `j`, read on the row
+call of the global registers `g` (`encodedCandidateEntry`); zero on a call that stores an invalid
+frame. -/
+@[expose] noncomputable def candEntryRead (j : ℕ) (g : List ℕ) (i : ℕ) (ν : Fin 2) : ℕ → Dig :=
+  RowCallData.taskRead P (A.call concreteParams.m Y g) (fun τ M' σ =>
+    encodedCandidateEntry read p N ζBits ηBits c margin τ M' σ (Y.curAt g : ZMod P) j i ν)
+    fun _ => zeroDig
+
 /-- **The candidate entry procedure of a group.** At the budget `M` and the scheduled group `j`,
 the procedure `d` answers the digits of the input entry at the representative of the candidate in
 the index register (`encodedCandidateEntry`). -/
 @[expose] def CandEntryAt (j : ℕ) : Prop :=
   DigitProc Q w W G pl d (E.At A Ok M j)
-    (fun g t => (RowCallData.taskRead P (A.call concreteParams.m Y g) (fun τ M' σ =>
-      encodedCandidateEntry read p N ζBits ηBits c margin τ M' σ (Y.curAt g : ZMod P) j
-        (g.getD E.index 0) (E.signalAt g)) fun _ => zeroDig) t |>.val) J D (groupNeed α β c₀ M j)
+    (fun g t => (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0)
+      (E.signalAt g) t).val) J D (groupNeed α β c₀ M j)
 
 variable {P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J D α β c₀}
 
@@ -168,11 +177,9 @@ private theorem digits_candLeaves {j : ℕ} {g : List ℕ} (hM : g.getD A.budget
     retentionInputExpr.digits
         (candLeaves (P := P) (read := read) (p := p) (N := N) (ζBits := ζBits) (ηBits := ηBits)
         (c := c) (margin := margin) (M := M) (Y := Y) (A := A) (E := E) j g) =
-      RowCallData.taskRead P (A.call concreteParams.m Y g) (fun τ M' σ =>
-        encodedCandidateEntry read p N ζBits ηBits c margin τ M' σ (Y.curAt g : ZMod P) j
-          (g.getD E.index 0) (E.signalAt g)) fun _ => zeroDig := by
+      candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0) (E.signalAt g) := by
   have hclock : (A.call concreteParams.m Y g).clock = M := hM
-  unfold candLeaves RowCallData.taskRead
+  unfold candLeaves candEntryRead RowCallData.taskRead
   split_ifs with hv
   · beta_reduce
     rw [encodedCandidateEntry_eq, hclock]
@@ -198,6 +205,14 @@ private theorem abs_streamVal_taskRead_le {r : RowCallData concreteParams.m}
   split_ifs
   · exact hf _ _ _
   · exact abs_streamVal_zeroDig
+
+/-- **The candidate entries are in `[-1, 1]`**: the input expression is one scaled sum, and a call
+that stores an invalid frame reads zero. -/
+theorem abs_streamVal_candEntryRead_le (j : ℕ) (g : List ℕ) (i : ℕ) (ν : Fin 2) :
+    |streamVal fun t => (candEntryRead P read p N ζBits ηBits c margin Y A j g i ν t).val| ≤ 1 :=
+  abs_streamVal_taskRead_le fun τ M' σ => by
+    rw [encodedCandidateEntry_eq]
+    exact NumExpr.abs_streamVal_digits_add_le _ 0 1 _ _
 
 /-- The operands of the input expression are normalized: the old entry is zero or a lookup of
 the clamped row before the group, and the increment is zero or a sum of digits, delayed. -/
