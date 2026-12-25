@@ -562,9 +562,7 @@ theorem bgvHomLinearPhase_phase_and_noise_le {d Q T T_bk B_bk : ℕ} [NeZero T_b
             fun j _ => by
               rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul]
               exact mul_le_mul (Int.abs_eq_natAbs _ ▸ Int.ofNat_le.mpr (ZMod.natAbs_valMinAbs_le _))
-                (by simpa only [w_j, Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
-                  (abs_add_le _ _).trans (add_le_add (abs_centerLiftPoly_le _ k)
-                    (abs_natSmul_coeffs_le (he_bk j) k)))
+                (abs_encrypt_phase_le _ (he_bk j) k)
                 (abs_nonneg _) (Nat.cast_nonneg _)).trans_eq
             (by simp [mul_assoc])))
 

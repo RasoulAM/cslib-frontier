@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.BGV.Bootstrap
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.BindFailure
@@ -18,7 +19,6 @@ import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.Event
 import CslibFrontier.Probability.Product.SubGaussian
-import CslibFrontier.Tactic.ENNRealToNNReal
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -231,12 +231,6 @@ private theorem hmargin_of_linf {d q_in q₀ p e r B_s B_v : ℕ} {s_in : Negacy
     mul_le_mul_of_nonneg_left (by linarith) (Int.natCast_nonneg q₀)
   linarith
 
-private theorem encrypt_phase_bound {d t B_e : ℕ} [NeZero t] (m : Negacyclic (ZMod t) d)
-    {e_in : Negacyclic ℤ d} (he : ∀ k, |e_in.coeffs k| ≤ (B_e : ℤ)) (k : Fin d) :
-    |(centerLiftPoly m + (t : ℤ) • e_in).coeffs k| ≤ ((t / 2 + t * B_e : ℕ) : ℤ) := by
-  simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
-    (abs_add_le _ _).trans (add_le_add (abs_centerLiftPoly_le m k) (abs_natSmul_coeffs_le he k))
-
 private theorem toOuterMeasure_bgvBootstrapGame_bind_le
     {d q_in Q p e r b ksLen B_s B_in kskBd B_bk : ℕ} [NeZero q_in] [NeZero Q]
     (secretInLaw : PMF (Negacyclic ℤ d))
@@ -308,18 +302,6 @@ private theorem toOuterMeasure_bgvBootstrapGame_bind_le
     ⟨e_rlk, hrlk_ph, hrlk_bd⟩ ⟨e_bk, hbk_ph, hbk_bd⟩ (not_not.mp hin_ok)
   simp only [PMF.toOuterMeasure_pure_apply, ite_eq_right hnot, le_rfl]
 
-private theorem toOuterMeasure_polyOfCoeffLaw_le {d : ℕ} {Ω : Type*} [Finite Ω]
-    [MeasurableSpace Ω] [MeasurableSingletonClass Ω] (μ : Fin d → PMF Ω) (val : Ω → ℤ)
-    (σ : ℝ≥0) (B : ℕ)
-    (hsub : ∀ k : Fin d, HasSubgaussianMGF (fun x => (val x : ℝ)) (σ ^ 2) (μ k).toMeasure) :
-    ((Probability.PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun k => val (ω k)).toOuterMeasure
-        {p | ¬ ∀ k : Fin d, |p.coeffs k| ≤ (B : ℤ)} ≤
-      Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2)))) := by
-  simpa only [Fintype.card_fin] using
-    Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian μ val σ B hsub
-      (fun ω => Negacyclic.ofCoeffs fun k => val (ω k))
-      {p | ¬ ∀ k : Fin d, |p.coeffs k| ≤ (B : ℤ)} (fun ω hω => by simpa using hω)
-
 /-! ### 3. Four-Tail Union Bound, Sub-Gaussian Specialization, and Wrap-Around Sharpness -/
 
 /-- Four-tail union bound for `bgvBootstrapDecodeErrorGame`: under prime `p`,
@@ -349,42 +331,38 @@ theorem succProbability_bgvBootstrapDecodeErrorGame_le
     (bgvBootstrapDecodeErrorGame q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
       inErrLaw rlkErrLaw bkErrLaw m).succProbability ≤
       δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk := by
-  have hle : (bgvBootstrapDecodeErrorGame q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
-      inErrLaw rlkErrLaw bkErrLaw m).toOuterMeasure {true} ≤
-      ((δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk : ℝ≥0) : ENNReal) := by
-    simp only [bgvBootstrapDecodeErrorGame, encryptLaw_map_castPoly]
-    simp only [pmf_norm]
-    refine toOuterMeasure_bgvBootstrapGame_bind_le (Q := Q) (p := p) (e := e) (r := r) (b := b)
-      (ksLen := ksLen) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw {true}
-      δ_s δ_in δ_rlk δ_bk hs hin hrlk hbk
-      (fun s_in s_out rlk bk a e_in =>
-        decide (decrypt (p ^ e) (castPoly s_out)
+  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
+  simp only [bgvBootstrapDecodeErrorGame, encryptLaw_map_castPoly]
+  simp only [pmf_norm]
+  refine toOuterMeasure_bgvBootstrapGame_bind_le (Q := Q) (p := p) (e := e) (r := r) (b := b)
+    (ksLen := ksLen) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw {true}
+    δ_s δ_in δ_rlk δ_bk hs hin hrlk hbk
+    (fun s_in s_out rlk bk a e_in =>
+      decide (decrypt (p ^ e) (castPoly s_out)
+        (bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk
+          (encrypt (p ^ e) (castPoly s_in) a e_in m)) ≠ m))
+    fun s_in s_out rlk bk a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => by
+      have hdec : decrypt (p ^ e) (castPoly s_out)
           (bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk
-            (encrypt (p ^ e) (castPoly s_in) a e_in m)) ≠ m))
-      fun s_in s_out rlk bk a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => by
-        have hdec : decrypt (p ^ e) (castPoly s_out)
-            (bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk
-              (encrypt (p ^ e) (castPoly s_in) a e_in m)) = m := by
-          cases e with
-          | zero =>
-            have : Subsingleton (ZMod (p ^ 0)) := by
-              rw [pow_zero]
-              infer_instance
-            ext k
-            exact Subsingleton.elim _ _
-          | succ e' =>
-            have : NeZero (p ^ (e' + 1)) := ⟨pow_ne_zero _ hp.ne_zero⟩
-            exact bgvBootstrap_decrypt_eq (NeZero.pos q_in)
-              (pos_q₀_of_hmargin hp (Nat.succ_pos e') hmargin) hp hmod hcop hQ_len s_in s_out hs_in
-              rlk e_rlk hrlk_ok he_rlk bk e_bk hbk_ok he_bk
-              (encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
-              (centerLiftPoly m + ((p ^ (e' + 1) : ℕ) : ℤ) • e_in) m
-              (phase_encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
-              (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-              (encrypt_phase_bound m he_in) (hmargin_of_linf hs_in hmargin) hQ
-        simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not, hdec]
-  rw [PMF.toOuterMeasure_apply_singleton] at hle
-  ennreal_to_nnreal [Game.succProbability] using hle
+            (encrypt (p ^ e) (castPoly s_in) a e_in m)) = m := by
+        cases e with
+        | zero =>
+          have : Subsingleton (ZMod (p ^ 0)) := by
+            rw [pow_zero]
+            infer_instance
+          ext k
+          exact Subsingleton.elim _ _
+        | succ e' =>
+          have : NeZero (p ^ (e' + 1)) := ⟨pow_ne_zero _ hp.ne_zero⟩
+          exact bgvBootstrap_decrypt_eq (NeZero.pos q_in)
+            (pos_q₀_of_hmargin hp (Nat.succ_pos e') hmargin) hp hmod hcop hQ_len s_in s_out hs_in
+            rlk e_rlk hrlk_ok he_rlk bk e_bk hbk_ok he_bk
+            (encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
+            (centerLiftPoly m + ((p ^ (e' + 1) : ℕ) : ℤ) • e_in) m
+            (phase_encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
+            (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+            (abs_encrypt_phase_le m he_in) (hmargin_of_linf hs_in hmargin) hQ
+      simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not, hdec]
 
 /-- Sub-Gaussian tail specialization for `bgvBootstrapDecodeErrorGame`: when `s_in`, `e_in`, and
 each entry of `rlk` and `bk` draw `d` independent sub-Gaussian integer coefficients with variance
@@ -507,7 +485,7 @@ theorem succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one
           have h2 := abs_natSmul_coeffs_le (t := q_in % p ^ e) h1' k
           rw [mul_one] at h2
           simpa only [w, Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
-            (abs_sub _ _).trans (add_le_add (encrypt_phase_bound m he_in k) h2)
+            (abs_sub _ _).trans (add_le_add (abs_encrypt_phase_le m he_in k) h2)
         have hdec := bgvBootstrap_decrypt_eq (NeZero.pos q_in) hq₀ hp hmod hcop hQ_len s_in s_out
           hs_in rlk e_rlk hrlk_ok he_rlk bk e_bk hbk_ok he_bk _ w m' hph hm' hw
           (hmargin_of_linf hs_in hmargin) hQ
@@ -521,12 +499,7 @@ theorem succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one
             (Nat.mod_eq_zero_of_dvd ((ZMod.natCast_eq_zero_iff (q_in % p ^ e) (p ^ e)).mp h0))))
         simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hdec]
         exact hne).trans (by simp)
-  have hfail : (bgvBootstrapDecodeErrorGame q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
-      (inErrLaw.map (· + e_shift)) rlkErrLaw bkErrLaw m).failProbability ≤ 0 := by
-    rw [PMF.toOuterMeasure_apply_singleton] at hle
-    ennreal_to_nnreal [Game.failProbability] using hle
-  exact le_antisymm (Game.succProbability_le_one _)
-    (by simpa only [tsub_zero] using Game.one_sub_le_succProbability_of_failProbability_le hfail)
+  exact Game.succProbability_eq_one_of_toOuterMeasure_false_zero hle
 
 /-! ### 4. Concrete Non-Degenerate `< 1` and `= 1` Witnesses -/
 

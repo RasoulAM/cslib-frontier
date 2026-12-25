@@ -161,6 +161,34 @@ Constraints on numbers that are not time-points are ignored. -/
   ((N.constraints.filter fun c => c.source = i.val ∧ c.target = j.val).map
     fun c => (c.bound : K)).minimum
 
+section Matrix
+
+variable {K : Type*} [IntCast K] [LinearOrder K] {N : TemporalNetwork}
+  {i j : {v // v ∈ N.points}}
+
+/-- An entry of the matrix is at most the bound of each constraint for it. -/
+theorem matrix_le {c : TemporalConstraint} (hc : c ∈ N.constraints) (hi : c.source = i.val)
+    (hj : c.target = j.val) : N.matrix K i j ≤ ((c.bound : K) : WithTop K) :=
+  List.minimum_le_of_mem' (List.mem_map_of_mem (List.mem_filter.mpr ⟨hc, by simp [hi, hj]⟩))
+
+/-- A number is at most an entry of the matrix exactly when it is at most the bound of each
+constraint for it. -/
+theorem coe_le_matrix_iff {a : K} : (a : WithTop K) ≤ N.matrix K i j ↔
+    ∀ c ∈ N.constraints, c.source = i.val → c.target = j.val → a ≤ c.bound := by
+  refine ⟨fun h c hc hi hj => WithTop.coe_le_coe.mp (h.trans (matrix_le hc hi hj)), fun h =>
+    List.le_minimum_of_forall_le ?_⟩
+  simp only [List.mem_map, List.mem_filter, decide_eq_true_eq]
+  rintro _ ⟨c, ⟨hc, hi, hj⟩, rfl⟩
+  exact WithTop.coe_le_coe.mpr (h c hc hi hj)
+
+/-- An entry without constraints is `⊤`. -/
+theorem matrix_eq_top (h : ∀ c ∈ N.constraints, ¬ (c.source = i.val ∧ c.target = j.val)) :
+    N.matrix K i j = ⊤ := by
+  rw [matrix, List.minimum_eq_top, List.map_eq_nil_iff, List.filter_eq_nil_iff]
+  simpa using h
+
+end Matrix
+
 section Part
 
 variable {V K : Type*}
@@ -286,8 +314,8 @@ private theorem matrix_ofGraph (G : Graph) : (ofGraph G).matrix K = zeros G.toDi
   · refine le_antisymm (List.minimum_le_of_mem' ?_)
       (List.le_minimum_of_forall_le fun w hw => by simp [h0 w hw])
     simpa [ofGraph] using show (i.val, j.val) ∈ G.edges from h
-  · rw [List.minimum_eq_top, List.map_eq_nil_iff, List.filter_eq_nil_iff]
-    simp only [ofGraph, List.mem_map, forall_exists_index, and_imp, decide_eq_true_eq]
+  · refine matrix_eq_top ?_
+    simp only [ofGraph, List.mem_map, forall_exists_index, and_imp]
     rintro _ e he rfl ⟨hi, hj⟩
     exact h (show (i.val, j.val) ∈ G.edges from hi ▸ hj ▸ he)
 

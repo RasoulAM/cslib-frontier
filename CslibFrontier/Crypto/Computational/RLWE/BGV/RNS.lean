@@ -311,11 +311,7 @@ theorem rnsDecrypt_rnsEncrypt {k d t B_e : ℕ} [NeZero t] (B : RNSBasis k)
     rnsDecrypt t B s (rnsEncrypt t B s a e m) = m :=
   rnsDecrypt_correct B s _ (centerLiftPoly m + (t : ℤ) • e) m (rnsEncrypt_phase t B s a e m)
     (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-    (fun r => by
-      simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
-        (abs_add_le _ _).trans (add_le_add (abs_centerLiftPoly_le m r)
-          (abs_natSmul_coeffs_le he r)))
-    hQ
+    (abs_encrypt_phase_le m he) hQ
 
 /-- General decryption correctness for `bgvRNSModDownCt`: for any `Nat.Coprime t q_last`, recovers
 `(q_last : ZMod t)⁻¹ • m` whenever `2 * rnsModSwitchNoiseBound B t B_v s < B.init.Q`. -/
@@ -375,10 +371,7 @@ private example :
     let e_k : Fin 3 → Negacyclic ℤ 2 := fun _ => 1
     let a_rlk : Fin 3 → ∀ j : Fin 3, Negacyclic (ZMod (B.q j)) 2 :=
       fun _ _ => Negacyclic.ofCoeffs ![1, 2]
-    let rlk : Fin 3 → ∀ j : Fin 3, Ciphertext 2 (B.q j) := fun i j =>
-      ⟨a_rlk i j,
-        a_rlk i j * castPoly s + B.cofactor i • (castPoly (q := B.q j) s) ^ 2 +
-          castPoly ((3 : ℤ) • e_k i)⟩
+    let rlk := rnsRelinKeyOfErr B (fun _ => castPoly s) a_rlk fun i => (3 : ℤ) • e_k i
     let m₁ : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![1, 1]
     let m₂ : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![2, 1]
     let rct₁ := rnsEncrypt 3 B (fun _ => castPoly s) (fun _ => Negacyclic.ofCoeffs ![2, 1]) 1 m₁
@@ -390,9 +383,8 @@ private example :
       rnsModSwitchNoiseBound B 3 (rnsMulRelinNoiseBound B 2 3 4 4 1) s = 13 ∧
       rnsDecrypt 3 B.init (fun _ => castPoly s) (rnsMulModSwitch 3 B rlk rct₁ rct₂) = m₁ * m₂ := by
   intro B s e_k a_rlk rlk m₁ m₂ rct₁ rct₂
-  have hrlk : IsRNSRelinKey B (fun _ => castPoly s) rlk fun i => (3 : ℤ) • e_k i := fun i j => by
-    dsimp only [rlk, Ciphertext.phase]
-    rw [add_assoc, add_sub_cancel_left]
+  have hrlk := isRNSRelinKey_rnsRelinKeyOfErr B (fun _ => castPoly s) a_rlk
+    fun i => (3 : ℤ) • e_k i
   have he1 : ∀ r : Fin 2, |(1 : Negacyclic ℤ 2).coeffs r| ≤ (1 : ℕ) := fun r => by
     rw [Negacyclic.coeffs_one]; split_ifs <;> simp
   have hm_bd (m : Negacyclic (ZMod 3) 2) (r : Fin 2) :
