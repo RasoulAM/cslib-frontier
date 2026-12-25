@@ -44,8 +44,9 @@ coalition smudging simulation for `n`-party multi-key BGV, BFV, and CKKS over
    `mkAutomorphKeySwitch_bfvDecrypt_eq`, `batchEquiv_mkAut_bgvDecrypt`,
    `batchEquiv_mkAut_bgvDecrypt_swap`, `batchEquiv_mkAut_bfvDecrypt`,
    `batchEquiv_mkAut_bfvDecrypt_swap`, `mkAutomorphKeySwitch_ckksDecrypt_error_le`)**: connects
-   `mkAutomorphKeySwitch` to 1-round smudged decryption across BGV, BFV (tracking the `q % t`
-   plaintext-lift carry), and CKKS over `d = 2 ^ m` (`1 ≤ m`) for
+   `mkAutomorphKeySwitch` to 1-round smudged decryption across BGV, BFV (directly via
+   `BFV.decrypt_correct_int` on `τ_g(plainLift m)`, with no extra `q % t` carry term inside
+   `t * (...)`), and CKKS over `d = 2 ^ m` (`1 ≤ m`) for
    `g = Nat.powMod 5 step (2 * 2 ^ m)` across all three schemes, plus conjugation row swap
    `g = 2 * 2 ^ m - 1` for BGV and BFV.
 3. **Multi-query proper-coalition smudging simulation (`mkAut_multiCombine_closeTo_of_ne_univ`)**:
@@ -127,8 +128,8 @@ open scoped NNReal
 
 namespace MKCiphertext
 
-/-- Apply the Galois automorphism `τ_g` (`Odd g`) to the body and every party mask of an
-`n`-party `MKCiphertext`. -/
+/-- Apply the ring endomorphism `τ_g` (`Odd g`, an automorphism when `Nat.Coprime g d`) to the
+body and every party mask of an `n`-party `MKCiphertext`. -/
 @[expose] def mapAut {n d q : ℕ} (g : ℕ) (hg : Odd g) (ct : MKCiphertext n d q) :
     MKCiphertext n d q where
   masks := fun i => galoisAutomorph g hg (ct.masks i)
@@ -160,34 +161,6 @@ switches `τ_g(ct.masks i)` from `τ_g(s i)` back to `s i` using `rotKeys i`, ta
 @[expose] def mkAutomorphNoiseBound (n d b ℓ B_ksk : ℕ) : ℕ :=
   n * ℓ * d * (2 ^ b - 1) * B_ksk
 
-private theorem phase_keySwitch_scaled_le {d q : ℕ} [NeZero q] (b ℓ η B_ksk : ℕ)
-    (hq : q ≤ 2 ^ (ℓ * b)) (s s_in : Negacyclic (ZMod q) d)
-    (ksk : KeySwitchKey d q ℓ) (e_int : Fin ℓ → Negacyclic ℤ d)
-    (hksk : IsKSK b s s_in ksk fun j => (η : ℤ) • e_int j)
-    (he : ∀ j r, |(e_int j).coeffs r| ≤ B_ksk) (ct : Ciphertext d q) :
-    ∃ e_ks : Negacyclic ℤ d,
-      (keySwitch b ℓ ksk ct).phase s = ct.phase s_in - castPoly ((η : ℤ) • e_ks) ∧
-      ∀ r : Fin d, |e_ks.coeffs r| ≤ (ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) := by
-  rcases Nat.eq_zero_or_pos η with rfl | hη
-  · obtain ⟨hph, _⟩ := phase_keySwitch_noise_le b ℓ 0 hq s s_in ksk
-      (fun _ => 0) (by simpa only [Nat.cast_zero, zero_smul] using hksk) (fun _ _ => by simp) ct
-    exact ⟨0, by simpa only [Nat.cast_zero, zero_smul, map_zero, sub_zero,
-      show (fun _ : Fin ℓ => (0 : Negacyclic ℤ d)) = 0 from rfl, dotProduct_zero] using hph,
-      fun _ => by simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero, Nat.cast_nonneg]⟩
-  · obtain ⟨hph, hbd⟩ := phase_keySwitch_noise_le b ℓ (η * B_ksk) hq s s_in ksk
-      (fun j => (η : ℤ) • e_int j) hksk (fun j r => by
-        simp only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Nat.abs_cast,
-          Nat.cast_mul]
-        exact mul_le_mul_of_nonneg_left (he j r) (Nat.cast_nonneg η)) ct
-    rw [show (fun j => (η : ℤ) • e_int j) = (η : ℤ) • e_int from rfl, dotProduct_smul] at hph hbd
-    refine ⟨_, hph, fun r => ?_⟩
-    have hbd' := hbd r
-    simp only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Nat.abs_cast] at hbd'
-    have hηZ : (0 : ℤ) < η := Int.natCast_pos.mpr hη
-    exact le_of_mul_le_mul_left (hbd'.trans_eq (by
-      push_cast
-      ring)) hηZ
-
 /-- Exact `η`-scaled error decomposition for `mkAutomorphKeySwitch`: requires only `Odd g` (not
 `Nat.Coprime g d`) and guards `hq_pos` and `hq_decomp` by `n ≠ 0 →`. -/
 theorem mkAutomorphKeySwitch_phase_eq {n d q : ℕ} (b ℓ η B_ksk g : ℕ) (hg : Odd g)
@@ -207,10 +180,8 @@ theorem mkAutomorphKeySwitch_phase_eq {n d q : ℕ} (b ℓ η B_ksk g : ℕ) (hg
       fun _ => by simp⟩
   · have hn0 : n ≠ 0 := hn.ne'
     have : NeZero q := ⟨(hq_pos hn0).ne'⟩
-    have hstep (i : Fin n) := phase_keySwitch_scaled_le b ℓ η B_ksk (hq_decomp hn0) (s i)
-      (galoisAutomorph g hg (s i)) (rotKeys i) (e_rot i) (hrot i) (he_rot i)
-      ⟨galoisAutomorph g hg (ct.masks i), 0⟩
-    choose e_i hph_i hbd_i using hstep
+    let u (i : Fin n) := polyDecomp b ℓ (galoisAutomorph g hg (ct.masks i))
+    let e_i (i : Fin n) := u i ⬝ᵥ e_rot i
     refine ⟨∑ i : Fin n, e_i i, ?_, fun r => ?_⟩
     · simp only [mkAutomorphKeySwitch, MKCiphertext.phase, materializePoly_eq,
         Vector.getElem_ofFn, materializeCiphertext_eq]
@@ -222,12 +193,19 @@ theorem mkAutomorphKeySwitch_phase_eq {n d q : ℕ} (b ℓ η B_ksk g : ℕ) (hg
             castPoly ((η : ℤ) • ∑ i : Fin n, e_i i) := by
         rw [← Finset.sum_sub_distrib, Finset.smul_sum, map_sum, ← Finset.sum_neg_distrib,
           ← Finset.sum_sub_distrib]
-        exact Finset.sum_congr rfl fun i _ => by
-          simpa only [Ciphertext.phase, zero_sub] using hph_i i
+        refine Finset.sum_congr rfl fun i _ => ?_
+        have hi := phase_keySwitch b ℓ (hq_decomp hn0) (s i) (galoisAutomorph g hg (s i))
+          (rotKeys i) (fun j => castPoly ((η : ℤ) • e_rot i j)) (hrot i)
+          ⟨galoisAutomorph g hg (ct.masks i), 0⟩
+        have hdot : (∑ j : Fin ℓ, castPoly (q := q) (u i j) * castPoly ((η : ℤ) • e_rot i j)) =
+            castPoly ((η : ℤ) • e_i i) := by
+          simp only [e_i, dotProduct, Finset.smul_sum, map_sum, map_zsmul, map_mul, mul_smul_comm]
+        simpa only [Ciphertext.phase, zero_sub, u, hdot] using hi
       rw [add_sub_assoc, hsum_ph, map_sub, map_sum]
       simp only [map_mul]
       abel
-    · have hsum := Negacyclic.abs_sum_coeffs_le Finset.univ e_i r fun i _ => hbd_i i r
+    · have hsum := Negacyclic.abs_sum_coeffs_le Finset.univ e_i r fun i _ =>
+        abs_dotProduct_le (abs_polyDecomp_le b ℓ _) (he_rot i) r
       simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hsum
       exact hsum.trans_eq (by
         dsimp only [mkAutomorphNoiseBound]
@@ -255,10 +233,7 @@ theorem mkAutomorphKeySwitch_phase_and_noise_le {n d q : ℕ} (b ℓ η B_ksk B_
   obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkAutomorphKeySwitch_phase_eq b ℓ η B_ksk g hg hq_pos
     hq_decomp s rotKeys e_rot hrot he_rot ct
   refine ⟨galoisAutomorph g hg e_in - e_ks, ?_, fun r => ?_⟩
-  · rw [hph_out, hph, map_add, ← mapPoly_galoisAutomorph, smul_sub, map_sub]
-    have hcomm : galoisAutomorph g hg ((η : ℤ) • e_in) = (η : ℤ) • galoisAutomorph g hg e_in :=
-      map_zsmul _ _ _
-    rw [hcomm]
+  · rw [hph_out, hph, map_add, ← mapPoly_galoisAutomorph, galoisAutomorph_smul, smul_sub, map_sub]
     abel
   · simp only [Negacyclic.coeffs_sub, Pi.sub_apply]
     exact (abs_sub _ _).trans (add_le_add (abs_galoisAutomorph_le hg hcop he_in r) (hbd_ks r))
@@ -287,16 +262,13 @@ theorem mkAutomorphKeySwitch_bgvDecrypt_eq {n d t q : ℕ} (b ℓ B_ksk B_v B_sm
     (galoisAutomorph g hg m) e_sm ?_ ?_ (fun r => ?_) hsm hdec
   · rw [hph_out, hph, ← mapPoly_galoisAutomorph, ← map_sub]
   · rw [map_sub, mapPoly_galoisAutomorph, hm, castPoly_smul_self, sub_zero]
-  · simp only [Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, Pi.sub_apply, Pi.smul_apply,
-      smul_eq_mul, Nat.cast_add, Nat.cast_mul]
-    have htri := (abs_sub ((galoisAutomorph g hg v).coeffs r) ((t : ℤ) * e_ks.coeffs r)).trans
-      (add_le_add (abs_galoisAutomorph_le hg hcop hv r) le_rfl)
-    rw [abs_mul, Int.abs_natCast] at htri
-    exact htri.trans (add_le_add le_rfl
-      (mul_le_mul_of_nonneg_left (hbd_ks r) (Int.natCast_nonneg t)))
+  · simp only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul]
+    exact (abs_sub _ _).trans
+      (add_le_add (abs_galoisAutomorph_le hg hcop hv r) (BGV.abs_natSmul_coeffs_le hbd_ks r))
 
-/-- Exact 1-round smudged multi-key BFV decryption after `mkAutomorphKeySwitch`: tracks the
-`q % t` plaintext-lift carry, derives `0 < q` from `hdec`, and guards `hq_decomp` by `n ≠ 0 →`. -/
+/-- Exact 1-round smudged multi-key BFV decryption after `mkAutomorphKeySwitch`: routes directly
+through `BFV.decrypt_correct_int` on `τ_g(plainLift m)` (no extra `q % t` carry inside `t * (...)`),
+derives `0 < q` from `hdec`, and guards `hq_decomp` by `n ≠ 0 →`. -/
 theorem mkAutomorphKeySwitch_bfvDecrypt_eq {n d t q : ℕ} [NeZero t] (b ℓ B_ksk B_v B_sm g : ℕ)
     (hg : Odd g) (hcop : Nat.Coprime g d) (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Fin n → Negacyclic (ZMod q) d) (rotKeys : Fin n → KeySwitchKey d q ℓ)
@@ -307,58 +279,38 @@ theorem mkAutomorphKeySwitch_bfvDecrypt_eq {n d t q : ℕ} [NeZero t] (b ℓ B_k
     (e_sm : Fin n → Negacyclic ℤ d)
     (hph : ct.phase s = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m + v))
     (hv : ∀ r : Fin d, |v.coeffs r| ≤ B_v) (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ B_sm)
-    (hdec : 2 * (t * (B_v + mkAutomorphNoiseBound n d b ℓ B_ksk + q % t + n * B_sm) +
+    (hdec : 2 * (t * (B_v + mkAutomorphNoiseBound n d b ℓ B_ksk + n * B_sm) +
       (q % t) * (t - 1)) < q) :
     let ct' := mkAutomorphKeySwitch b ℓ g hg rotKeys ct
     bfvDecrypt t ct' (fun i => mkPartial 1 ct' i (s i) (e_sm i)) = galoisAutomorph g hg m := by
-  have ht_pos : 0 < t := NeZero.pos t
   obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkAutomorphKeySwitch_phase_eq b ℓ 1 B_ksk g hg
     (fun _ => by omega) hq_decomp s rotKeys e_rot
     (by simpa only [Nat.cast_one, one_smul] using hrot) he_rot ct
-  let m_tau := galoisAutomorph g hg m
-  let m_tau_int := galoisAutomorph g hg (BFV.plainLift m)
-  obtain ⟨w, hw_eq⟩ := exists_quot_of_castPoly_eq t m_tau_int (BFV.plainLift m_tau) (by
-    rw [mapPoly_galoisAutomorph, BFV.castPoly_plainLift, BFV.castPoly_plainLift])
-  have hwr (r : Fin d) : m_tau_int.coeffs r =
-      (BFV.plainLift m_tau).coeffs r + (t : ℤ) * w.coeffs r := by
-    simpa only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Pi.add_apply, Pi.smul_apply,
-      smul_eq_mul] using congrArg (fun p : Negacyclic ℤ d => p.coeffs r) hw_eq
-  have hw_bd : ∀ r : Fin d, |w.coeffs r| ≤ 1 := fun r => by
-    have hm_bd : |m_tau_int.coeffs r| ≤ (t - 1 : ℕ) :=
-      abs_galoisAutomorph_le hg hcop (BFV.abs_plainLift_le m) r
-    have hbd2 : |(t : ℤ) * w.coeffs r| < (t : ℤ) * 2 := by
-      rw [show (t : ℤ) * w.coeffs r = m_tau_int.coeffs r - (BFV.plainLift m_tau).coeffs r by
-        linarith [hwr r]]
-      exact (abs_sub _ _).trans_lt (by
-        have := BFV.abs_plainLift_le m_tau r
-        omega)
-    rw [abs_mul, abs_of_pos (Int.natCast_pos.mpr ht_pos)] at hbd2
-    have hlt2 := lt_of_mul_lt_mul_left hbd2 (Int.natCast_nonneg t)
-    omega
-  let v_aut := galoisAutomorph g hg v - e_ks - ((q % t : ℕ) : ℤ) • w
-  have hqt : (t : ℤ) * ((q / t : ℕ) : ℤ) + ((q % t : ℕ) : ℤ) = (q : ℤ) := by
-    exact_mod_cast Nat.div_add_mod q t
-  refine bfvDecrypt_correct s _ m_tau v_aut e_sm ?_ (fun r => ?_) hsm hdec
-  · rw [hph_out, hph, Nat.cast_one, one_smul, ← mapPoly_galoisAutomorph, map_add,
-      ← map_sub]
-    have hcomm : galoisAutomorph g hg ((BFV.delta q t : ℤ) • BFV.plainLift m) =
-        (BFV.delta q t : ℤ) • m_tau_int := map_zsmul _ _ _
-    rw [hcomm]
-    have hpoly : (BFV.delta q t : ℤ) • m_tau_int + galoisAutomorph g hg v - e_ks =
-        (BFV.delta q t : ℤ) • BFV.plainLift m_tau + v_aut + (q : ℤ) • w := by
-      ext r
-      simp only [v_aut, Negacyclic.coeffs_add, Negacyclic.coeffs_sub, Negacyclic.coeffs_smul,
-        Pi.add_apply, Pi.sub_apply, Pi.smul_apply, smul_eq_mul]
-      rw [hwr r, ← hqt]
-      ring
-    rw [hpoly, map_add, castPoly_smul_self, add_zero]
-  · simp only [v_aut, Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, Pi.sub_apply, Pi.smul_apply,
-      smul_eq_mul, Nat.cast_add]
-    have hrm : |((q % t : ℕ) : ℤ) * w.coeffs r| ≤ ((q % t : ℕ) : ℤ) := by
-      rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg _)]
-      simpa using mul_le_mul_of_nonneg_left (hw_bd r) (Int.natCast_nonneg (q % t))
-    exact (abs_sub _ _).trans (add_le_add
-      ((abs_sub _ _).trans (add_le_add (abs_galoisAutomorph_le hg hcop hv r) (hbd_ks r))) hrm)
+  let ct' := mkAutomorphKeySwitch b ℓ g hg rotKeys ct
+  let m_int := galoisAutomorph g hg (BFV.plainLift m)
+  let e_tot := galoisAutomorph g hg v - e_ks - ∑ i, e_sm i
+  have hdec' := BFV.decrypt_correct_int (t := t) 0
+    ⟨0, mkCombine ct' (fun i => mkPartial 1 ct' i (s i) (e_sm i))⟩ m_int e_tot (by
+      simp only [Ciphertext.phase, zero_mul, sub_zero, mkCombine_eq, Nat.cast_one, one_smul,
+        ct', hph_out, hph, ← mapPoly_galoisAutomorph, map_add, galoisAutomorph_smul, map_sub,
+        m_int, e_tot]
+      abel) (fun r => by
+      have hm_bd := abs_galoisAutomorph_le hg hcop (BFV.abs_plainLift_le m) r
+      have hsum_sm := Negacyclic.abs_sum_coeffs_le Finset.univ e_sm r fun i _ => hsm i r
+      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hsum_sm
+      have he_bd : |e_tot.coeffs r| ≤
+          (B_v + mkAutomorphNoiseBound n d b ℓ B_ksk + n * B_sm : ℕ) := by
+        simp only [e_tot, Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul]
+        exact (abs_sub _ _).trans (add_le_add
+          ((abs_sub _ _).trans (add_le_add (abs_galoisAutomorph_le hg hcop hv r) (hbd_ks r)))
+          hsum_sm)
+      have h1 := mul_le_mul_of_nonneg_left he_bd (Int.natCast_nonneg t)
+      have h2 := mul_le_mul_of_nonneg_left hm_bd (Int.natCast_nonneg (q % t))
+      have hqZ : 2 * ((t : ℤ) * ((B_v + mkAutomorphNoiseBound n d b ℓ B_ksk + n * B_sm : ℕ) : ℤ) +
+          ((q % t : ℕ) : ℤ) * ((t - 1 : ℕ) : ℤ)) < (q : ℤ) := by exact_mod_cast hdec
+      linarith)
+  change BFV.decrypt t 0 ⟨0, mkCombine ct' (fun i => mkPartial 1 ct' i (s i) (e_sm i))⟩ = _
+  rw [hdec', mapPoly_galoisAutomorph, BFV.castPoly_plainLift]
 
 /-- Multi-key BGV cyclic CRT row rotation by `step` using `g = Nat.powMod 5 step (2 * 2 ^ m)`. -/
 theorem batchEquiv_mkAut_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
@@ -437,7 +389,7 @@ theorem batchEquiv_mkAut_bfvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m
     (hph : ct.phase s = castPoly ((BFV.delta q t : ℤ) •
       BFV.plainLift ((SlotBatching.batchEquiv hm ζ hprim).symm u) + v))
     (hv : ∀ r : Fin (2 ^ m), |v.coeffs r| ≤ B_v) (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ B_sm)
-    (hdec : 2 * (t * (B_v + mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk + q % t + n * B_sm) +
+    (hdec : 2 * (t * (B_v + mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk + n * B_sm) +
       (q % t) * (t - 1)) < q)
     (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     let ct' := mkAutomorphKeySwitch b ℓ (Nat.powMod 5 step (2 * 2 ^ m))
@@ -469,7 +421,7 @@ theorem batchEquiv_mkAut_bfvDecrypt_swap {n m t q : ℕ} [Fact t.Prime] (hm : 1 
     (hph : ct.phase s = castPoly ((BFV.delta q t : ℤ) •
       BFV.plainLift ((SlotBatching.batchEquiv hm ζ hprim).symm u) + v))
     (hv : ∀ r : Fin (2 ^ m), |v.coeffs r| ≤ B_v) (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ B_sm)
-    (hdec : 2 * (t * (B_v + mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk + q % t + n * B_sm) +
+    (hdec : 2 * (t * (B_v + mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk + n * B_sm) +
       (q % t) * (t - 1)) < q)
     (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     let ct' := mkAutomorphKeySwitch b ℓ (2 * 2 ^ m - 1)
@@ -504,8 +456,8 @@ theorem mkAutomorphKeySwitch_ckksDecrypt_error_le {n m q : ℕ} (hm : 1 ≤ m)
     (hM : ∀ j : Fin (2 ^ m / 2), ‖z j‖ ≤ M)
     (hE : ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) v j - (Δ : ℂ) * z j‖ ≤ E_in)
     (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ B_sm)
-    (hnowrap : Δ * M + (E_in + ((2 ^ m : ℕ) : ℝ) *
-        (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ)) + (n : ℝ) * (B_sm : ℝ) < (q : ℝ) / 2)
+    (hnowrap : Δ * M + E_in + (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ) +
+        (n : ℝ) * (B_sm : ℝ) < (q : ℝ) / 2)
     (j : Fin (2 ^ m / 2)) :
     let ct' := mkAutomorphKeySwitch b ℓ (Nat.powMod 5 step (2 * 2 ^ m))
       (odd_powMod_five m step) rotKeys ct
@@ -520,44 +472,46 @@ theorem mkAutomorphKeySwitch_ckksDecrypt_error_le {n m q : ℕ} (hm : 1 ≤ m)
   have hE0 : 0 ≤ E_in := (norm_nonneg _).trans (hE ⟨0, halfDim_pos hm⟩)
   have hq_pos : 0 < q := Nat.pos_of_ne_zero fun hq0 => by
     simp only [hq0, Nat.cast_zero, zero_div] at hnowrap
-    have hnn : 0 ≤ Δ * M + (E_in + ((2 ^ m : ℕ) : ℝ) *
-        (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ)) + (n : ℝ) * (B_sm : ℝ) := by
+    have hnn : 0 ≤ Δ * M + E_in + (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ) +
+        (n : ℝ) * (B_sm : ℝ) := by
       have : 0 ≤ Δ * M := mul_nonneg hΔ.le hM0
-      have : 0 ≤ ((2 ^ m : ℕ) : ℝ) * (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ) :=
-        mul_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
       have : 0 ≤ (n : ℝ) * (B_sm : ℝ) := mul_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
-      linarith
+      linarith [Nat.cast_nonneg (α := ℝ) (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk)]
     linarith
   obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkAutomorphKeySwitch_phase_eq b ℓ 1 B_ksk
     (Nat.powMod 5 step (2 * 2 ^ m)) (odd_powMod_five m step) (fun _ => hq_pos) hq_decomp
     s rotKeys e_rot (by simpa only [Nat.cast_one, one_smul] using hrot) he_rot ct
-  let v' := galoisAutomorph (Nat.powMod 5 step (2 * 2 ^ m)) (odd_powMod_five m step) v - e_ks
+  let v_aut := galoisAutomorph (Nat.powMod 5 step (2 * 2 ^ m)) (odd_powMod_five m step) v
+  let v' := v_aut - e_ks
   let target (r : Fin (2 ^ m / 2)) :=
     z ⟨(r.val + step) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩
+  have hemb_aut (r : Fin (2 ^ m / 2)) :
+      embedInt hd v_aut r =
+        embedInt hd v ⟨(r.val + step) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ := by
+    simp only [v_aut, embedInt_apply, galoisAutomorph_powMod_five, mapPoly_galoisAutomorph,
+      canonicalEmbed_automorph_five_pow hm]
+  have hE_aut (r : Fin (2 ^ m / 2)) : ‖embedInt hd v_aut r - (Δ : ℂ) * target r‖ ≤ E_in := by
+    rw [hemb_aut r]
+    exact hE _
   have hE' : ∀ r : Fin (2 ^ m / 2), ‖embedInt hd v' r - (Δ : ℂ) * target r‖ ≤
       E_in + ((2 ^ m : ℕ) : ℝ) * (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ) := fun r => by
-    have hemb_aut : embedInt hd
-        (galoisAutomorph (Nat.powMod 5 step (2 * 2 ^ m)) (odd_powMod_five m step) v) r =
-        embedInt hd v ⟨(r.val + step) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ := by
-      rw [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, galoisAutomorph_powMod_five,
-        mapPoly_galoisAutomorph, mapPoly_galoisAutomorph, canonicalEmbed_automorph_five_pow hm,
-        ← canonicalEmbedReal_apply, ← embedInt_eq_canonicalEmbedReal]
-    have hsub : embedInt hd v' r - (Δ : ℂ) * target r =
-        (embedInt hd v ⟨(r.val + step) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ -
-          (Δ : ℂ) * target r) - embedInt hd e_ks r := by
-      rw [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, map_sub, map_sub, map_sub,
-        Pi.sub_apply, ← canonicalEmbedReal_apply, ← embedInt_eq_canonicalEmbedReal,
-        ← canonicalEmbedReal_apply, ← embedInt_eq_canonicalEmbedReal, hemb_aut]
-      ring
-    rw [hsub]
-    have h2 := norm_embedInt_le hd e_ks
+    rw [show embedInt hd v' r - (Δ : ℂ) * target r =
+        (embedInt hd v_aut r - (Δ : ℂ) * target r) - embedInt hd e_ks r by
+      simp only [v', map_sub, Pi.sub_apply]
+      ring]
+    exact (norm_sub_le _ _).trans (add_le_add (hE_aut r) (norm_embedInt_le hd e_ks
       (B := (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ))
-      (fun i => by exact_mod_cast hbd_ks i) r
-    exact (norm_sub_le _ _).trans (add_le_add (hE _) h2)
+      (fun i => by exact_mod_cast hbd_ks i) r))
   have hdec := mkCKKSDecrypt_approx_error_le hd hΔ s _ v' e_sm target
     (by rw [hph_out, hph, Nat.cast_one, one_smul, ← mapPoly_galoisAutomorph, ← map_sub])
     hsm (fun k => by
-      linarith [abs_coeffs_int_le_of_approx hm hΔ.le v' target (fun r => hM _) hE' k]) j (hE' j)
+      have ha := abs_coeffs_int_le_of_approx hm hΔ.le v_aut target (fun r => hM _) hE_aut k
+      have hk : |(e_ks.coeffs k : ℝ)| ≤ (mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℝ) := by
+        exact_mod_cast hbd_ks k
+      have htri : |(v'.coeffs k : ℝ)| ≤ |(v_aut.coeffs k : ℝ)| + |(e_ks.coeffs k : ℝ)| := by
+        simp only [v', Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub]
+        exact abs_sub _ _
+      linarith) j (hE' j)
   exact hdec.trans_eq (by ring)
 
 /-! ### 3. Multi-Query Proper-Coalition Smudging Simulation -/
@@ -587,13 +541,12 @@ theorem mkAut_multiCombine_closeTo_of_ne_univ {n d q Q B_sm : ℕ} (b ℓ η B_k
         (((d * (B_in r + mkAutomorphNoiseBound n d b ℓ B_ksk) : ℕ) : ℝ≥0) /
           (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
   rcases Nat.eq_zero_or_pos Q with rfl | hQ
-  · have huniq (x y : MultiCombineView n d q 0 C) : x = y := funext fun r => r.elim0
-    have h1 (p : PMF (MultiCombineView n d q 0 C)) (x : MultiCombineView n d q 0 C) : p x = 1 := by
-      simpa only [tsum_eq_single x fun y hy => (hy (huniq y x)).elim] using p.tsum_coe
-    have heq : mkMultiCombineReal η B_sm
+  · have heq : mkMultiCombineReal η B_sm
         (fun r => mkAutomorphKeySwitch b ℓ g hg rotKeys (cts r)) s C =
         mkMultiCombineSim η B_sm (fun r => galoisAutomorph g hg (msgs r)) C :=
-      PMF.ext fun x => by rw [h1, h1]
+      PMF.ext fun x => by
+        simp only [mkMultiCombineReal, mkMultiCombineSim, PMF.piFin_apply,
+          Finset.univ_eq_empty, Finset.prod_empty]
     simp only [Finset.univ_eq_empty, Finset.sum_empty, heq]
     exact CloseTo.refl _
   · have hQ0 : Q ≠ 0 := hQ.ne'
@@ -645,31 +598,18 @@ private example :
           A row.rev col) := by
   intro _ hprim q s A mA rotK ct e_sm ctRot ctSwap
   have h1_bd : ∀ i : Fin 4, |(1 : Negacyclic ℤ 4).coeffs i| ≤ (1 : ℕ) := fun i => by
-    rw [Negacyclic.coeffs_one]
-    split_ifs <;> decide
+    fin_cases i <;> decide
   have hsm_bd : ∀ i r, |(e_sm i).coeffs r| ≤ (1 : ℕ) := fun i r => by
-    fin_cases i
-    · exact h1_bd r
-    · change |(-(1 : Negacyclic ℤ 4)).coeffs r| ≤ (1 : ℕ)
-      simpa only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg] using h1_bd r
+    fin_cases i <;> fin_cases r <;> decide
   have hv_bd : ∀ r : Fin 4, |(centerLiftPoly mA + (17 : ℤ) • (1 : Negacyclic ℤ 4)).coeffs r| ≤
-      (25 : ℕ) := fun r => by
-    simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Pi.add_apply, Pi.smul_apply,
-      smul_eq_mul]
-    have hcl := abs_centerLiftPoly_le mA r
-    have h1 := h1_bd r
-    norm_num at hcl h1 ⊢
-    exact (abs_add_le _ _).trans (by split_ifs <;> norm_num <;> linarith)
-  have hcast17 : castPoly (q := 17) ((17 : ℤ) • (1 : Negacyclic ℤ (2 ^ 2))) = 0 := by
-    ext r
-    simp only [castPoly, coeffs_mapPoly, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
-      Negacyclic.coeffs_zero, Pi.zero_apply, Int.coe_castRingHom, Negacyclic.coeffs_one]
-    split_ifs <;> decide
+      (25 : ℕ) := fun r =>
+    (BGV.abs_encrypt_phase_le mA h1_bd r).trans (by decide)
   have hph : ct.phase s = castPoly (centerLiftPoly mA + (17 : ℤ) • 1) := by
     simp only [ct, MKCiphertext.phase, add_sub_cancel_right]
     rfl
   have hmu : castPoly (q := 17) (centerLiftPoly mA + (17 : ℤ) • 1) = mA := by
-    rw [map_add, castPoly_centerLiftPoly, hcast17, add_zero]
+    rw [map_add, castPoly_centerLiftPoly, show castPoly (q := 17) ((17 : ℤ) • (1 : Negacyclic ℤ _))
+      = 0 from castPoly_smul_self 1, add_zero]
   refine ⟨by decide, by decide, by decide, by decide, fun row col => ?_, fun row col => ?_⟩
   · exact batchEquiv_mkAut_bgvDecrypt (m := 2) (t := 17) (q := q) (by decide) 2 hprim
       1 20 1 25 1 1 (fun _ => by decide) s _ (fun _ _ => 1)
@@ -681,8 +621,9 @@ private example :
       hph hmu hv_bd hsm_bd (by decide) row col
 
 -- W2: 2-party Multi-Key CKKS complex slot rotation (`g = 5`) at `m = 2, d = 4, n = 2, q = 2 ^ 34,
--- Δ = 2 ^ 20` on `z = ![3, -1]` (`z 0 ≠ z 1`), recovering `![-1, 3]` within `< 1 / 100`, plus a
--- nontrivial `< 1` multi-query smudging `CloseTo` bound for `C = {0}` (`B_sm = 2000`).
+-- Δ = 2 ^ 20` on `z = ![3, -1]` (`z 0 ≠ z 1`), recovering `![-1, 3]` within `< 1 / 100` (with
+-- `B_sm = 1`), plus a separate single-query (`Q = 1`) smudging `CloseTo` bound `< 1` for `C = {0}`
+-- at `B_sm = 2000`.
 private example :
     let q : ℕ := 2 ^ 34
     let Δ : ℝ := 2 ^ 20
@@ -716,19 +657,15 @@ private example :
             (2 * 2000 + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
   intro q Δ z s rotKeys v ct e_sm ctRot
   have h1_bd : ∀ i : Fin 4, |(1 : Negacyclic ℤ 4).coeffs i| ≤ (1 : ℕ) := fun i => by
-    rw [Negacyclic.coeffs_one]
-    split_ifs <;> decide
+    fin_cases i <;> decide
   have hsm_bd : ∀ i r, |(e_sm i).coeffs r| ≤ (1 : ℕ) := fun i r => by
-    fin_cases i
-    · exact h1_bd r
-    · change |(-(1 : Negacyclic ℤ 4)).coeffs r| ≤ (1 : ℕ)
-      simpa only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg] using h1_bd r
+    fin_cases i <;> fin_cases r <;> decide
   have hE : ∀ j : Fin (2 ^ 2 / 2),
       ‖embedInt (pow_ne_zero 2 two_ne_zero) v j - (Δ : ℂ) * z j‖ ≤ 6 := fun j => by
     have hadd : embedInt (pow_ne_zero 2 two_ne_zero) v j =
         embedInt (pow_ne_zero 2 two_ne_zero) (encode (m := 2) (by decide) Δ z) j +
           embedInt (pow_ne_zero 2 two_ne_zero) 1 j := by
-      simp only [v, embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, map_add, Pi.add_apply]
+      simp only [v, map_add, Pi.add_apply]
     rw [hadd, add_sub_right_comm]
     have h1 := norm_embedInt_encode_sub_le (m := 2) (by decide) (Δ := Δ) (by norm_num [Δ]) z j
     have h2 := norm_embedInt_le (pow_ne_zero 2 two_ne_zero) (1 : Negacyclic ℤ 4)
@@ -761,7 +698,7 @@ private example :
       (fun _ => h1_bd) {0} (fun _ => by decide)
 
 -- W3: Closed 2-party Multi-Key BFV `2 × 2` CRT row rotation (`g = 5`) and row swap (`g = 7`) at
--- `m = 2, d = 4, t = 17, ζ = 2, q = 2 ^ 20` (`q % t = 16 ≠ 0`, exercising the nonzero carry).
+-- `m = 2, d = 4, t = 17, ζ = 2, q = 2 ^ 20` (`q % t = 16 ≠ 0`, exercising `(q % t) * (t - 1)`).
 private example :
     have : Fact (Nat.Prime 17) := ⟨by decide⟩
     let hprim : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
@@ -794,13 +731,9 @@ private example :
           A row.rev col) := by
   intro _ hprim q s A mA rotK ct e_sm ctRot ctSwap
   have h1_bd : ∀ i : Fin 4, |(1 : Negacyclic ℤ 4).coeffs i| ≤ (1 : ℕ) := fun i => by
-    rw [Negacyclic.coeffs_one]
-    split_ifs <;> decide
+    fin_cases i <;> decide
   have hsm_bd : ∀ i r, |(e_sm i).coeffs r| ≤ (1 : ℕ) := fun i r => by
-    fin_cases i
-    · exact h1_bd r
-    · change |(-(1 : Negacyclic ℤ 4)).coeffs r| ≤ (1 : ℕ)
-      simpa only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg] using h1_bd r
+    fin_cases i <;> fin_cases r <;> decide
   have hph : ct.phase s = castPoly ((BFV.delta q 17 : ℤ) • BFV.plainLift mA + 1) := by
     simp only [ct, MKCiphertext.phase, add_sub_cancel_right]
     rfl
