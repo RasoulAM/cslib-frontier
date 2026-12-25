@@ -155,7 +155,6 @@ theorem toOuterMeasure_bktCubeSum_gt_le {c U n_max : ℕ}
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
     linarith [numFac_mul_cubbies_mul_cubbySize_le n_max]
   · classical
-    have hn_pos : 0 < n_max := (Nat.two_pow_pos _).trans_le hth
     have hK_pos : 0 < K := Nat.two_pow_pos _
     have : Nonempty (Fin K) := ⟨⟨0, hK_pos⟩⟩
     have hcard' f cl : #(Zfc f cl) ≤ K := (hcard f cl).trans_eq (one_mul _)
@@ -165,7 +164,7 @@ theorem toOuterMeasure_bktCubeSum_gt_le {c U n_max : ℕ}
       (fun fc => Finset.card_image_le.trans (hcard' fc.1 fc.2)) hdisj
       (fun fc ρ => ∑ s : Fin K, let ms := hashLoad uSlot (Zfc fc.1 fc.2) inPre ρ s
         if 2 ≤ ms then bktTableCells ms else 0)
-      (fun fc ρ => ?_) (fun fc => ?_) ?_ (by positivity) (by omega) (by omega) h6 S
+      (fun fc ρ => ?_) (fun fc => ?_) ?_ (by omega) h6 S
       (fun t ht => ?_)) (inv_256_pow_five_le_four hth)
     · have hsum : ∑ s : Fin K, hashLoad uSlot (Zfc fc.1 fc.2) inPre ρ s ≤ K :=
         (sum_hashLoad_eq (kExp := cubbyExp n_max) uSlot huSlot (Zfc fc.1 fc.2) inPre ρ).le.trans
@@ -288,7 +287,7 @@ theorem toOuterMeasure_facBktOverflow_gt_le {c U n_max : ℕ}
         (Zfc f cl) inPre ρ).le.trans (hcard f cl)))
     (fun cl => (expect_ovfCubby_le hth uSlot huSlot (Zfc f cl) (hcard f cl) inPre
       (fun u₁ _ u₂ _ => hinj u₁ u₂) (hh.mono hr_ind)).trans_eq Nat.cast_ofNat.symm)
-    ?_ (by omega) (pow_pos (by omega) 9) le_rfl ?_ _ (fun t ht => ?_))
+    ?_ le_rfl ?_ _ (fun t ht => ?_))
     (congrArg (1 / ·) (by ring))
   · have hCf : cubbiesPerFac n_max ≤ 2 * K :=
       (cubbiesPerFac_lt n_max).le.trans_eq Nat.pow_succ'
