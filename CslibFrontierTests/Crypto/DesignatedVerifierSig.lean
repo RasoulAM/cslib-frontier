@@ -12,7 +12,7 @@ import CslibFrontier.Crypto.Protocols.LinkableRingSig
 import CslibFrontier.Crypto.Protocols.DLEQVRF
 import CslibFrontier.Crypto.Protocols.DLEQVRF.Concrete
 import CslibFrontier.Crypto.Protocols.HMQV
-import CslibFrontier.Crypto.Computational.DamgardJurik
+import CslibFrontier.Crypto.Computational.DamgardJurik.Security
 import CslibFrontier.Crypto.Computational.DesignatedVerifierSig.Concrete
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import Mathlib.NumberTheory.Bertrand
@@ -20,7 +20,6 @@ import Mathlib.Tactic.NormNum.Prime
 import CslibFrontier.Crypto.Computational.KurosawaDesmedt.Concrete
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.Support
@@ -1925,6 +1924,204 @@ example :
       dec (n := 15) (s := 2) 8
         ((1 + 15 : ZMod (15 ^ (2 + 1))) ^ 17 * 3 ^ (15 ^ 2)) = 163 := by
   decide +kernel
+
+/- ### Word-level decryption validation (`DamgardJurik.decrypt`) -/
+
+section WordDecrypt
+
+open Cslib Turing.MultiTapeTM
+
+/-- Valid balanced modulus `35 = 5 * 7` (`φ(35) = 24`, `minFac 35 = 5`). -/
+private def desc35 : BalancedModulus.Desc :=
+  ⟨(5, 7), ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩⟩
+
+/-- Positive concrete round-trip checks for `DamgardJurik.decrypt` at `s = 1` (`N = 35`) and
+`s = 2` (`N = 15` and `N = 35`). -/
+example :
+    let sk35 := encProd encNat encNat (35, 24)
+    let sk15 := encProd encNat encNat (15, 8)
+    let c35s2 := (enc (n := 35) (s := 2) (42 : ZMod (35 ^ 2))
+      (ZMod.unitOfCoprime 2 (by decide))).val
+    decrypt 1 sk35 (encNat (ciphertext 35 1 0 2)) = some (encNat 0) ∧
+      decrypt 1 sk35 (encNat (ciphertext 35 1 19 2)) = some (encNat 19) ∧
+      decrypt 1 sk35 (encNat (ciphertext 35 1 34 3)) = some (encNat 34) ∧
+      decrypt 2 sk15 (encNat (ciphertext 15 2 0 2)) = some (encNat 0) ∧
+      decrypt 2 sk15 (encNat (ciphertext 15 2 17 2)) = some (encNat 17) ∧
+      decrypt 2 sk15 (encNat (ciphertext 15 2 224 2)) = some (encNat 224) ∧
+      decrypt 2 sk35 (encNat c35s2) = some (encNat 42) := by
+  decide +kernel
+
+/-- Direct `decrypt_encNat` evaluation on valid canonical unit ciphertexts at `s = 1` (`N = 35`)
+and `s = 2` (`N = 15`). -/
+theorem decrypt_encNat_examples :
+    decrypt 1 (encProd encNat encNat (35, 24)) (encNat (ciphertext 35 1 19 2)) =
+        some (encNat (dec (n := 35) (s := 1) 24 (ciphertext 35 1 19 2 : ZMod (35 ^ 2))).val) ∧
+      decrypt 2 (encProd encNat encNat (15, 8)) (encNat (ciphertext 15 2 17 2)) =
+        some (encNat (dec (n := 15) (s := 2) 8 (ciphertext 15 2 17 2 : ZMod (15 ^ 3))).val) :=
+  ⟨decrypt_encNat 1 (by decide) (by decide) (by norm_num) (by decide) (by decide),
+    decrypt_encNat 2 (by decide) (by decide) (by norm_num) (by decide) (by decide)⟩
+
+/-- Non-vacuity instantiation of `decrypt_encrypt` on `desc35` at `s = 1` (`m = 19 < 35`). -/
+theorem decrypt_encrypt_desc35_s1 (ct : List Bool)
+    (hct : ct ∈ (ProbComp.eval (encrypt (fun _ => 1) 0 (encNat 35) 19)).support) :
+    decrypt 1 (encProd encNat encNat (35, 24)) ct = some (encNat 19) := by
+  have hkeys : (encNat 35, encProd encNat encNat (35, 24)) ∈
+      (ProbComp.eval (Paillier.keyGen (fun _ => pure desc35) 0)).support := by
+    simp [Paillier.keyGen, desc35, BalancedModulus.Desc.modulus, BalancedModulus.Desc.totient,
+      BalancedModulus.Desc.p, BalancedModulus.Desc.q]
+  have hmf : 1 < (35 : ℕ).minFac := by
+    have hp := (Nat.minFac_prime (by decide : (35 : ℕ) ≠ 1)).two_le
+    omega
+  exact decrypt_encrypt (s := fun _ => 1) (gen := fun _ => pure desc35) hkeys
+    (by simpa only [ofBits_encNat] using hmf)
+    (by simp only [ofBits_encNat]; decide)
+    (by simpa [ofBits_encNat] using hct)
+
+/-- Negative concrete regression checks on `desc35` (`N = 35, φ(35) = 24, minFac 35 = 5`) and
+`N = 15` (`φ(15) = 8, minFac 15 = 3`): prime-factor non-units `5` and `7`, non-units `0` and `35`,
+out-of-range shifts `+ 35 ^ (s + 1)`, trailing-`false` padded ciphertexts, malformed secret keys,
+degenerate `(N, t)` keys, positive non-coprime exponents `t ∈ {5, 7, 35}`, and expansion parameters
+`s ≥ N.minFac` (`N = 35, t = 24, s = 5` and `N = 15, t = 8, s = 3`) on honest ciphertexts are all
+rejected with `none`. -/
+example :
+    let sk := encProd encNat encNat (35, 24)
+    let sk15 := encProd encNat encNat (15, 8)
+    let ct1 := encNat (ciphertext 35 1 19 2)
+    let ct2 := encNat 37
+    ¬ Nat.Coprime 5 35 ∧ ¬ Nat.Coprime 7 35 ∧
+      decrypt 1 sk (encNat 5) = none ∧
+      decrypt 1 sk (encNat 7) = none ∧
+      decrypt 2 sk (encNat 5) = none ∧
+      decrypt 2 sk (encNat 7) = none ∧
+      decrypt 1 sk [] = none ∧
+      decrypt 1 sk (encNat 35) = none ∧
+      decrypt 2 sk [] = none ∧
+      decrypt 2 sk (encNat 35) = none ∧
+      decrypt 1 sk (encNat (ciphertext 35 1 19 2 + 35 ^ 2)) = none ∧
+      decrypt 2 sk (encNat (37 + 35 ^ 3)) = none ∧
+      decrypt 1 sk (ct1 ++ [false]) = none ∧
+      decrypt 2 sk (ct2 ++ [false]) = none ∧
+      decrypt 1 [] ct1 = none ∧
+      decrypt 1 [true] ct1 = none ∧
+      decrypt 1 [false] ct1 = none ∧
+      decrypt 1 (sk ++ [false]) ct1 = none ∧
+      decrypt 1 (encProd encNat encNat (0, 24)) ct1 = none ∧
+      decrypt 1 (encProd encNat encNat (1, 24)) ct1 = none ∧
+      decrypt 1 (encProd encNat encNat (35, 0)) ct1 = none ∧
+      decrypt 1 (encProd encNat encNat (35, 5)) ct1 = none ∧
+      decrypt 1 (encProd encNat encNat (35, 7)) ct1 = none ∧
+      decrypt 1 (encProd encNat encNat (35, 35)) ct1 = none ∧
+      decrypt 2 (encProd encNat encNat (35, 5)) ct2 = none ∧
+      decrypt 2 (encProd encNat encNat (35, 35)) ct2 = none ∧
+      decrypt 5 sk (encNat (ciphertext 35 5 1 2)) = none ∧
+      decrypt 6 sk (encNat (ciphertext 35 6 1 2)) = none ∧
+      decrypt 3 sk15 (encNat (ciphertext 15 3 1 2)) = none ∧
+      decrypt 4 sk15 (encNat (ciphertext 15 4 1 2)) = none := by
+  decide +kernel
+
+/-- Universal non-unit rejection: for every balanced modulus `d : BalancedModulus.Desc` and every
+expansion parameter `s`, `decrypt` rejects every ciphertext whose decoded residue is not coprime to
+`d.modulus` (in particular `[]` and `encNat d.modulus`). -/
+theorem decrypt_rejects_nonunits (d : BalancedModulus.Desc) (s : ℕ) :
+    let sk := encProd encNat encNat (d.modulus, d.totient)
+    (∀ ct : List Bool, ¬ Nat.Coprime (ofBits ct) d.modulus → decrypt s sk ct = none) ∧
+      decrypt s sk [] = none ∧
+      decrypt s sk (encNat d.modulus) = none := by
+  intro sk
+  have hN : ofBits (undelimit sk) = d.modulus := by
+    simp only [sk, encProd_apply, undelimit_delimit_append, ofBits_encNat]
+  have hall : ∀ ct : List Bool, ¬ Nat.Coprime (ofBits ct) d.modulus →
+      decrypt s sk ct = none := fun ct hnc =>
+    (decrypt_eq_none_iff s sk ct).mpr fun ⟨_, _, _, _, _, _, hcop⟩ => hnc (hN ▸ hcop)
+  have hN1 := d.one_lt_modulus
+  refine ⟨hall, hall [] ?_, hall (encNat d.modulus) ?_⟩
+  · change ¬ Nat.Coprime 0 d.modulus
+    rw [Nat.coprime_zero_left]
+    omega
+  · rw [ofBits_encNat, Nat.coprime_self]
+    omega
+
+/-- Universal non-canonical ciphertext rejection: for every `d : BalancedModulus.Desc`, `s`, `c`,
+and `k ≥ 1`, `decrypt` rejects both out-of-range shifts `encNat (c + k * d.modulus ^ (s + 1))` and
+trailing-`false` padded words `encNat c ++ [false]`. -/
+theorem decrypt_rejects_noncanonical_ciphertexts
+    (d : BalancedModulus.Desc) (s c k : ℕ) (hk : 1 ≤ k) :
+    let sk := encProd encNat encNat (d.modulus, d.totient)
+    decrypt s sk (encNat (c + k * d.modulus ^ (s + 1))) = none ∧
+      decrypt s sk (encNat c ++ [false]) = none := by
+  intro sk
+  have hN : ofBits (undelimit sk) = d.modulus := by
+    simp only [sk, encProd_apply, undelimit_delimit_append, ofBits_encNat]
+  refine ⟨(decrypt_eq_none_iff _ _ _).mpr fun ⟨_, _, _, _, _, hlt, _⟩ => ?_,
+    (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, _, _, _, hcan, _, _⟩ => ?_⟩
+  · rw [hN, ofBits_encNat] at hlt
+    have hMpos : 0 < d.modulus ^ (s + 1) := pow_pos (Nat.zero_lt_of_lt d.one_lt_modulus) _
+    nlinarith
+  · have hpad : ofBits (encNat c ++ [false]) = c := by
+      simp only [ofBits, List.foldr_append, List.foldr_cons, List.foldr_nil, Nat.bit_false,
+        mul_zero]
+      exact ofBits_encNat c
+    rw [hpad] at hcan
+    have hlen := congrArg List.length hcan
+    simp only [List.length_append, List.length_singleton] at hlen
+    omega
+
+/-- Universal malformed, non-coprime, and over-expanded secret-key rejection: for every `s`, `ct`,
+`N`, and `t`, `decrypt` rejects unframed keys `[]`, `[true]`, `[false]`, trailing-`false` padded
+keys `encProd encNat encNat (N, t) ++ [false]`, degenerate parameters `N ∈ {0, 1}` or `t = 0`,
+non-coprime exponents `¬ Nat.Coprime t N` (including `t = N`), and expansion parameters
+`N.minFac ≤ s`. -/
+theorem decrypt_rejects_malformed_secret_keys (s : ℕ) (ct : List Bool) (N t : ℕ) :
+    decrypt s [] ct = none ∧
+      decrypt s [true] ct = none ∧
+      decrypt s [false] ct = none ∧
+      decrypt s (encProd encNat encNat (N, t) ++ [false]) ct = none ∧
+      decrypt s (encProd encNat encNat (0, t)) ct = none ∧
+      decrypt s (encProd encNat encNat (1, t)) ct = none ∧
+      decrypt s (encProd encNat encNat (N, 0)) ct = none ∧
+      (¬ Nat.Coprime t N → decrypt s (encProd encNat encNat (N, t)) ct = none) ∧
+      decrypt s (encProd encNat encNat (N, N)) ct = none ∧
+      (N.minFac ≤ s → decrypt s (encProd encNat encNat (N, t)) ct = none) := by
+  have hncop : ∀ t', ¬ Nat.Coprime t' N → decrypt s (encProd encNat encNat (N, t')) ct = none :=
+    fun t' hnt => (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, _, htc, _⟩ => by
+      simp only [encProd_apply, undelimit_delimit_append, dropDelimited_delimit_append,
+        ofBits_encNat] at htc
+      exact hnt htc
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, hncop t, ?_, fun hs => ?_⟩
+  · exact (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, _⟩ => absurd hN1 (by decide)
+  · exact (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, _⟩ => absurd hN1 (by decide)
+  · exact (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, _⟩ => absurd hN1 (by decide)
+  · refine (decrypt_eq_none_iff _ _ _).mpr fun ⟨hsk, _⟩ => ?_
+    have hN : ofBits (undelimit (encProd encNat encNat (N, t) ++ [false])) = N := by
+      rw [encProd_apply, List.append_assoc, undelimit_delimit_append, ofBits_encNat]
+    have ht : ofBits (dropDelimited (encProd encNat encNat (N, t) ++ [false])) = t := by
+      rw [encProd_apply, List.append_assoc, dropDelimited_delimit_append]
+      simp only [ofBits, List.foldr_append, List.foldr_cons, List.foldr_nil, Nat.bit_false,
+        mul_zero]
+      exact ofBits_encNat t
+    rw [hN, ht] at hsk
+    have hlen := congrArg List.length hsk
+    simp only [List.length_append, List.length_singleton] at hlen
+    omega
+  · refine (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, _⟩ => ?_
+    simp only [encProd_apply, undelimit_delimit_append, ofBits_encNat] at hN1
+    omega
+  · refine (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, _⟩ => ?_
+    simp only [encProd_apply, undelimit_delimit_append, ofBits_encNat] at hN1
+    omega
+  · refine (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, htc, _⟩ => ?_
+    simp only [encProd_apply, undelimit_delimit_append, dropDelimited_delimit_append,
+      ofBits_encNat, Nat.coprime_zero_left] at hN1 htc
+    omega
+  · refine (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, hN1, htc, _⟩ => ?_
+    simp only [encProd_apply, undelimit_delimit_append, dropDelimited_delimit_append,
+      ofBits_encNat, Nat.coprime_self] at hN1 htc
+    omega
+  · refine (decrypt_eq_none_iff _ _ _).mpr fun ⟨_, _, _, hlt, _⟩ => ?_
+    simp only [encProd_apply, undelimit_delimit_append, ofBits_encNat] at hlt
+    omega
+
+end WordDecrypt
 
 end CslibFrontierTests.Crypto.DamgardJurik
 
