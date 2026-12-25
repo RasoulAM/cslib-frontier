@@ -40,14 +40,15 @@ quadratic relinearization, and odd Galois substitution/rotation key-switching ov
    to `phase_hybridKeySwitchWith_of_dot_le` and `abs_rnsRelinNoise_le` to obtain the sharp
    heterogeneous limb-sum noise bound `(d * (∑ j, B.q j / 2) * B_ksk + (P / 2) * (1 + ‖s₂‖₁)) / P`
    (covering both `t`-scaled BGV and unscaled `t = 1` BFV/CKKS via `Nat.coprime_one_left P`). A
-   `Vector`-materialized `@[csimp]` compiler implementation (`rnsHybridKeySwitchImpl`) prevents
-   closure-stacking blowup across chained switches.
+   `Vector`-materialized `@[csimp]` compiler implementation (`rnsHybridKeySwitchImpl`) tabulates
+   intermediate polynomials and CRT digits into flat `Vector` buffers between calls.
 3. **Hybrid relinearization, Galois rotation, and strict noise suppression (`rnsHybridRelin`,
    `rnsHybridRelinImpl`, `rnsHybridRelin_eq_rnsHybridRelinImpl`, `phase_rnsHybridRelin_noise_le`,
    `rnsHybridAutomorphKeySwitch`, `phase_rnsHybridAutomorphKeySwitch_noise_le`,
    `rnsHybridKSNoiseBound_lt_one_iff`):** applies `rnsHybridKeySwitch` to degree-2 `QuadCiphertext`
    relinearization (`s ^ 2 → s`, with its own `Vector`-materialized `@[csimp]` implementation
-   `rnsHybridRelinImpl` avoiding closure-tree blowup across chained multiplications) and odd
+   `rnsHybridRelinImpl` tabulating intermediate coefficients into flat `Vector` buffers between
+   calls) and odd
    Galois substitutions `τ_g` (`τ_g(s) → s`, which are automorphisms/rotations when
    `Nat.Coprime g d`), and characterizes exactly when the auxiliary modulus `P` strictly suppresses
    key-switching noise below unscaled (`P = 1`) RNS digit key-switching.
@@ -209,8 +210,8 @@ Setting `t = 1` specializes to unscaled BFV/CKKS keys; general `t` covers BGV. -
 
 /-- Materialized `Vector`-backed compiler implementation of `rnsHybridKeySwitch`: tabulates
 `ct.mask`, `ct.body`, the `k` centered CRT digits, each `ksk.entries j`, the running
-`ZMod (B.Q * P)` sum, and the final `modDownPoly` output into flat `Vector` buffers once per call,
-preventing closure-stacking blowup across chained key switches. -/
+`ZMod (B.Q * P)` sum, and the final `modDownPoly` output into flat `Vector` buffers between
+calls. -/
 def rnsHybridKeySwitchImpl {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
     (ksk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q) : Ciphertext d B.Q :=
   let ctMask := Vector.ofFn ct.mask.coeffs

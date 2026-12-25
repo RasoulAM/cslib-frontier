@@ -30,11 +30,12 @@ External-module concrete witnesses for `CslibFrontier.Crypto.Computational.RLWE.
    `hpsRNSBFVDecryptDyadic_correct`, `hps_complexScalingPoly_rns_eq_and_error`, and
    `bgvRNSModDownPoly_phase_error_le`.
 4. **Materialized RNS-CRT Hybrid Key-Switching Compiled `#eval` Checks (`section RNSHybrid`)**:
-   finite regression checks verifying functional agreement, non-vacuous phase bounds (`< 38` in
-   `ZMod 77`), and `16`-step execution for `rnsHybridKeySwitch`, `rnsHybridRelin`,
-   `rnsHybridAutomorphKeySwitch`, `16`-step chained `rnsHybridAutomorphKeySwitch` (`g = 5`), and
-   `16`-step chained `rnsHybridRelin` via `@[csimp]` on `d = 4, B = [7, 11]` (with `P = 13` for
-   the five noisy fixtures and `P = 1` for the exact repeated-squaring fixture `relSqN`).
+   finite regression checks verifying functional agreement and non-vacuous phase bounds (`< 38` in
+   `ZMod 77`) via `@[csimp]` on `d = 4, B = [7, 11]` across three single-shot calls
+   (`rnsHybridKeySwitch`, `rnsHybridRelin`, `rnsHybridAutomorphKeySwitch`) and three `16`-step
+   chains (`16`-step `rnsHybridAutomorphKeySwitch` with `g = 5`, `16`-step repeated
+   multiplication, and `16`-step repeated squaring), with `P = 13` on the five noisy fixtures and
+   `P = 1` on the exact repeated-squaring fixture `relSqN`.
 -/
 
 set_option linter.privateModule false
