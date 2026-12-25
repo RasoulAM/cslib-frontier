@@ -28,7 +28,9 @@ This test module exercises ordinary (`module`) downstream imports of
    diagonal goal rule), checks positive (`K2`) and negative (`LoopVertex`) instances of
    `DatalogProgram.RealizeSNP` and `DatalogProgram.toHornSentence`, exhibits a nontrivial
    existential `2`-pebble winning family `PebbleFamily Language.graph 2 K3 K2` (where no global
-   homomorphism `K3 → K2` exists) to apply `datalog_realizeSNP_of_pebbleFamily`, and applies
+   homomorphism `K3 → K2` exists) to apply `datalog_realizeSNP_of_pebbleFamily`, checks the
+   `W = 0` empty-codomain witness `PebbleFamily Language.empty 0 Unit Empty` and rejection of
+   non-function-preserving maps over a unary-function language, and applies
    `datalog_realizeSNP_of_finite_substructures` to the infinite loopless complete graph on `ℕ`.
 2. **Oligomorphicity, treewidth, CSP, and canonical Datalog (`BoundedTreewidth`).** Exhibits both
    a positive (`K2`) and a negative (`NatLe`, i.e. `(ℕ, ≤)`) instance of `IsOligomorphic`, checks
@@ -225,29 +227,32 @@ theorem not_nonempty_hom_K3_K2 : ¬ Nonempty (K3 →[Language.graph] K2) := by
 defined on subsets of size at most `2` that are injective on their domain. Although no global
 homomorphism `K3 → K2` exists, Duplicator wins the existential `2`-pebble game. -/
 def pebbleFamilyK3K2 : PebbleFamily Language.graph 2 K3 K2 where
-  mem S h := S.card ≤ 2 ∧ ∀ x ∈ S, ∀ y ∈ S, x ≠ y → h x ≠ h y
-  congr hEq := fun ⟨hcard, hinj⟩ =>
-    ⟨hcard, fun x hx y hy hne => by rw [← hEq x hx, ← hEq y hy]; exact hinj x hx y hy hne⟩
-  empty_mem := ⟨fun _ => ⟨0⟩, by simp⟩
+  mem S h := S.card ≤ 2 ∧ Function.Injective h
+  empty_mem := ⟨fun x => (Finset.notMem_empty x.val x.property).elim,
+    by simp, fun x => (Finset.notMem_empty x.val x.property).elim⟩
   card_le h := h.1
-  isPartialHom := fun {_ _} ⟨_, hinj⟩ {_} R x hx hrel => by
+  map_rel := fun {_ _} ⟨_, hinj⟩ {_} R x hrel => by
     cases R
-    exact hinj (x 0) (hx 0) (x 1) (hx 1) hrel
+    exact fun hEq => hrel (congrArg Subtype.val (hinj hEq))
+  map_fun := fun {_ _} _ {_} f => isEmptyElim f
   down := fun ⟨hcard, hinj⟩ hsub =>
-    ⟨(Finset.card_le_card hsub).trans hcard, fun x hx y hy hne => hinj x (hsub hx) y (hsub hy) hne⟩
+    ⟨(Finset.card_le_card hsub).trans hcard,
+      fun _ _ hEq => Subtype.ext (Subtype.mk.inj (hinj hEq))⟩
   forth := fun {hdec} {S} {h} ⟨_, hinj⟩ hlt x => by
     classical
     by_cases hx : x ∈ S
-    · refine ⟨h, fun _ _ => rfl, ?_⟩
+    · let h' : ↥(insert x S) → K2 :=
+        fun z => h ⟨z.val, (Finset.mem_insert.mp z.property).elim (fun hzx => hzx.symm ▸ hx) id⟩
+      refine ⟨h', fun _ => rfl, ?_, fun _ _ hEq => Subtype.ext (Subtype.mk.inj (hinj hEq))⟩
       rw [Finset.insert_eq_of_mem hx]
-      exact ⟨Nat.le_of_lt hlt, hinj⟩
+      exact Nat.le_of_lt hlt
     · have hcard1 : S.card ≤ 1 := Nat.lt_succ_iff.mp hlt
       by_cases hEmpty : S = ∅
       · subst hEmpty
-        refine ⟨h, fun _ hm => False.elim (Finset.notMem_empty _ hm), ?_⟩
-        refine ⟨by simp, fun a ha b hb hne => ?_⟩
-        rw [Finset.mem_singleton.mp ha, Finset.mem_singleton.mp hb] at hne
-        exact absurd rfl hne
+        refine ⟨fun _ => ⟨0⟩, fun y => (Finset.notMem_empty y.val y.property).elim, by simp, ?_⟩
+        intro z₁ z₂ _
+        exact Subtype.ext ((Finset.mem_singleton.mp z₁.property).trans
+          (Finset.mem_singleton.mp z₂.property).symm)
       · obtain ⟨y, hy⟩ := Finset.ne_empty_iff_nonempty.mp hEmpty
         have hSsing : S = {y} :=
           Finset.eq_singleton_iff_unique_mem.mpr ⟨hy, fun z hz => by
@@ -258,36 +263,76 @@ def pebbleFamilyK3K2 : PebbleFamily Language.graph 2 K3 K2 where
                 rcases Finset.mem_insert.mp hu with rfl | hu'
                 · exact hy
                 · rw [Finset.mem_singleton.mp hu']; exact hz
-              have hpair : ({y, z} : Finset K3).card = 2 :=
-                Finset.card_pair (Ne.symm hzy)
-              exact hpair ▸ Finset.card_le_card hsub
+              exact (Finset.card_pair (Ne.symm hzy)) ▸ Finset.card_le_card hsub
             omega⟩
-        let c : K2 := if h y = ⟨0⟩ then ⟨1⟩ else ⟨0⟩
-        have hc : c ≠ h y := by
+        let c : K2 := if h ⟨y, hy⟩ = ⟨0⟩ then ⟨1⟩ else ⟨0⟩
+        have hc : c ≠ h ⟨y, hy⟩ := by
           dsimp only [c]
           split_ifs with h0
           · rw [h0]; decide
           · exact Ne.symm h0
-        let h' : K3 → K2 := fun z => if z = x then c else h z
-        have hyx : y ≠ x := fun hEq => hx (hEq ▸ hy)
-        have hh'x : h' x = c := ite_eq_left_iff.mpr fun hne => absurd rfl hne
-        have hh'y : h' y = h y := ite_eq_right_iff.mpr fun hEq => absurd hEq hyx
-        refine ⟨h', fun z hz => ?_, ?_, ?_⟩
-        · have hzx : z ≠ x := fun hEq => hx (hEq ▸ hz)
-          exact ite_eq_right_iff.mpr fun hEq => absurd hEq hzx
+        let h' : ↥(insert x S) → K2 := fun z =>
+          if hz : z.val ∈ S then h ⟨z.val, hz⟩ else c
+        refine ⟨h', fun z => by simp only [h', z.property, ↓reduceDIte], ?_, ?_⟩
         · rw [Finset.card_insert_of_notMem hx]
           omega
-        · intro a ha b hb hne
-          rw [hSsing] at ha hb
-          rcases Finset.mem_insert.mp ha with rfl | ha' <;>
-            rcases Finset.mem_insert.mp hb with rfl | hb'
-          · exact absurd rfl hne
-          · rw [Finset.mem_singleton.mp hb', hh'x, hh'y]
-            exact hc
-          · rw [Finset.mem_singleton.mp ha', hh'x, hh'y]
-            exact hc.symm
-          · rw [Finset.mem_singleton.mp ha', Finset.mem_singleton.mp hb'] at hne
-            exact absurd rfl hne
+        · intro z₁ z₂ hEq
+          have hz1 : z₁.val = x ∨ z₁.val = y := by
+            simpa only [hSsing, Finset.mem_insert, Finset.mem_singleton] using z₁.property
+          have hz2 : z₂.val = x ∨ z₂.val = y := by
+            simpa only [hSsing, Finset.mem_insert, Finset.mem_singleton] using z₂.property
+          rcases hz1 with h1 | h1 <;> rcases hz2 with h2 | h2
+          · exact Subtype.ext (h1.trans h2.symm)
+          · exfalso
+            simp only [h', h1, h2, hx, hy, ↓reduceDIte] at hEq
+            exact hc hEq
+          · exfalso
+            simp only [h', h1, h2, hx, hy, ↓reduceDIte] at hEq
+            exact hc hEq.symm
+          · exact Subtype.ext (h1.trans h2.symm)
+
+/-- Positive boundary witness: at width `0`, `PebbleFamily Language.empty 0 Unit Empty` is
+inhabited by the singleton family containing the empty partial map, even though `Unit` is nonempty
+and `Empty` is empty. -/
+example :
+    let instU : Language.empty.Structure Unit := ⟨fun f => isEmptyElim f, fun r => isEmptyElim r⟩
+    let instE : Language.empty.Structure Empty := ⟨fun f => isEmptyElim f, fun r => isEmptyElim r⟩
+    Nonempty (@PebbleFamily Language.empty 0 Unit Empty instU instE) := by
+  intro instU instE
+  let _ := instU
+  let _ := instE
+  exact ⟨{ mem := fun S _ => S = ∅
+           empty_mem := ⟨fun x => (Finset.notMem_empty x.val x.property).elim, rfl⟩
+           card_le := fun h => by rw [h]; simp
+           map_rel := fun {_ _} _ {_} R => isEmptyElim R
+           map_fun := fun {_ _} _ {_} f => isEmptyElim f
+           down := fun h hsub => Finset.subset_empty.mp (h ▸ hsub)
+           forth := fun _ hlt => absurd hlt (Nat.not_lt_zero _) }⟩
+
+/-- Negative witness for function preservation: over a language with one unary function symbol, no
+`1`-pebble winning family exists from `(Bool, id)` to `(Bool, not)`. -/
+example :
+    let L : Language.{0, 0} :=
+      { Functions := fun n => match n with | 1 => Unit | _ => Empty
+        Relations := fun _ => Empty }
+    let instId : L.Structure Bool :=
+      { funMap := fun {n} f x => match n, f with | 1, () => x 0
+        RelMap := fun r => isEmptyElim r }
+    let instNot : L.Structure Bool :=
+      { funMap := fun {n} f x => match n, f with | 1, () => !(x 0)
+        RelMap := fun r => isEmptyElim r }
+    ¬ Nonempty (@PebbleFamily L 1 Bool Bool instId instNot) := by
+  intro L instId instNot
+  rintro ⟨H⟩
+  obtain ⟨h₀, h₀Mem⟩ := @PebbleFamily.empty_mem L 1 Bool Bool instId instNot H
+  obtain ⟨h₁, _, h₁Mem⟩ :=
+    @PebbleFamily.forth L 1 Bool Bool instId instNot H _ _ _ h₀Mem (by simp) false
+  have hfun := @PebbleFamily.map_fun L 1 Bool Bool instId instNot H _ _ h₁Mem 1 ()
+    (fun _ => ⟨false, Finset.mem_singleton_self false⟩)
+    (Finset.mem_singleton_self false)
+  change h₁ ⟨false, Finset.mem_singleton_self false⟩ =
+    !(h₁ ⟨false, Finset.mem_singleton_self false⟩) at hfun
+  cases h₁ ⟨false, Finset.mem_singleton_self false⟩ <;> simp at hfun
 
 /-- Exercising `datalog_realizeSNP_of_pebbleFamily`: even though `K3` has no homomorphism to `K2`,
 the existential `2`-pebble family `pebbleFamilyK3K2` transfers `noSelfLoopProg.RealizeSNP` from
