@@ -145,7 +145,8 @@ states this exact `(N, g, h, x)` distinguishing game over an arbitrary `setup : 
 law. Motivated by the informal `p`-subgroup problem of Okamoto and Uchiyama (EUROCRYPT 1998), it
 asserts that no uniform strict-PPT distinguisher can distinguish a uniform element of `⟨h⟩`
 (`h = g ^ N`) from a uniform element of the ambient cyclic subgroup `⟨g⟩` given `(N, g, h)` for
-uniform valid bases `g ∈ validBaseUnits d.p d.q`.
+uniform valid bases `g ∈ validBaseUnits d.p d.q` (requiring `IsUnit (g.val - 1)`, i.e.
+`Nat.gcd (g - 1) N = 1`, in addition to `(reducePSq p q g.val) ^ (p - 1) ≠ 1`).
 
 Relation and plausibility: `PSubgroupHard` implies `ModulusFactoringHard` on the induced
 `p ^ 2 * q` modulus distribution (`PSubgroupHard.modulusFactoringHard`). For hard modulus
@@ -366,7 +367,7 @@ private theorem two_mul_card_filter_validBaseLeftHom_eq_one_le (d : ModulusDesc)
     rw [Nat.card_eq_fintype_card]
     exact (Fintype.card_of_subtype _ fun _ => by simp [K, MonoidHom.mem_ker]).symm
   have hg_nmem : (⟨g.val, Subgroup.mem_zpowers g.val⟩ : Subgroup.zpowers g.val) ∉ K :=
-    (reducePSq_pow_eq_one_iff d g.val).not.mp (Finset.mem_filter.mp g.property).2
+    (reducePSq_pow_eq_one_iff d g.val).not.mp (Finset.mem_filter.mp g.property).2.2
   have hne_one : K.index ≠ 1 :=
     fun h1 => hg_nmem ((Subgroup.index_eq_one.mp h1).symm ▸ trivial)
   have htwo_le : 2 ≤ K.index := by

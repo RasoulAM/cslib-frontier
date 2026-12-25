@@ -1316,7 +1316,7 @@ private def bp35 : BalancedModulus.Desc :=
       (size_eq_three (by norm_num) (by norm_num)).symm⟩⟩
 
 private def d175 : OkamotoUchiyama.Desc :=
-  ⟨⟨bp35, 2⟩, ⟨by decide, by decide, ⟨by decide, by decide⟩⟩⟩
+  ⟨⟨bp35, 2⟩, ⟨by decide, by decide, by decide, ⟨by decide, by decide⟩⟩⟩
 
 private def pk175 : List Bool :=
   encProd encNat (encProd encNat encNat) (d175.modulus, d175.gVal, d175.publicH)

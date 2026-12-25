@@ -6,10 +6,12 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Computational.OkamotoUchiyama.Security
 import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Foundations.Data.Nat.ChineseRemainder
 import Mathlib.NumberTheory.Bertrand
 
 /-!
@@ -314,5 +316,162 @@ theorem not_pSubgroupHard_const (d : ModulusDesc) : ¬ PSubgroupHard (fun _ => P
     simp [modulusFactoringGame, hp1, hpq1, hmul]
   simp only [heval] at hneg
   exact not_negligible_const (by simp [Game.succProbability]) hneg
+
+/-! ### Regression Checks: Mod-`p` / Mod-`q` Trivial-Base Rejection and Non-Degenerate `h ≠ 1` -/
+
+/-- Boundary checks across `0`, `1`, `2`, `(p = 3, q = 5)` (`N = 45`), and the Wieferich prime
+`(p = 1093, q = 5)` (`2 ^ 1092 ≡ 1 (mod 1093 ^ 2)`):
+- `isValidBase` rejects `0`, `1`, mod-`q` trivial bases (`11, 31, 41 ≡ 1 (mod 5)`), mod-`p` trivial
+  bases (`4, 7 ≡ 1 (mod 3)`), and Wieferich base `2` at `p = 1093`, while accepting the exact
+  `6 = (3 - 1) * (3 - 2) * (5 - 2)` valid bases `{2, 14, 23, 29, 32, 38}` modulo `45` and the
+  Wieferich-adjusted CRT base at `(1093, 5)`.
+- At `p = 1, q = 5`, `(validBaseUnits 1 5).card = 0` whereas `isValidBase 1 5 2 = true`, witnessing
+  that `1 < p` in `mem_validBaseUnits_iff_isValidBase` cannot be dropped. -/
+theorem validBase_boundaries_and_wieferich_concrete :
+    isValidBase 0 0 0 = false ∧
+    isValidBase 0 5 2 = false ∧
+    isValidBase 3 0 2 = false ∧
+    isValidBase 2 3 2 = false ∧
+    isValidBase 3 5 0 = false ∧
+    isValidBase 3 5 1 = false ∧
+    isValidBase 3 5 4 = false ∧
+    isValidBase 3 5 7 = false ∧
+    isValidBase 3 5 11 = false ∧
+    isValidBase 3 5 31 = false ∧
+    isValidBase 3 5 41 = false ∧
+    decrypt (secretKeyOf 3 5 31) (encNat 2) = none ∧
+    decrypt (secretKeyOf 3 5 11) (encNat 2) = none ∧
+    decrypt (secretKeyOf 3 5 4) (encNat 2) = none ∧
+    (Finset.range 45).filter (fun g => isValidBase 3 5 g = true) = {2, 14, 23, 29, 32, 38} ∧
+    (validBaseUnits 3 5).card = 6 ∧
+    (validBaseUnits 1 5).card = 0 ∧
+    isValidBase 1 5 2 = true ∧
+    powMod (1093 ^ 2) 2 1092 = 1 ∧
+    isValidBase 1093 5 2 = false ∧
+    isValidBase 1093 5
+      (crtCombine (1093 ^ 2) 5 (2 * (1 + 1093)) 2 (BinaryGcd.modInv (1093 ^ 2) 5)) = true := by
+  decide +kernel
+
+private theorem mod_ne_zero_and_ne_one_of_coprime {r g : ℕ} (hr : r.Prime) (hg0 : 0 < g)
+    (hcg : Nat.Coprime g r) (hcg1 : Nat.Coprime (g - 1) r) :
+    (g : ZMod r) ≠ 0 ∧ (g : ZMod r) ≠ 1 := by
+  refine ⟨fun h0 => ?_, fun h1 => ?_⟩
+  · exact hr.not_dvd_one (hcg ▸ Nat.dvd_gcd ((ZMod.natCast_eq_zero_iff g r).mp h0) (dvd_refl r))
+  · have hsub : ((g - 1 : ℕ) : ZMod r) = 0 := by
+      rw [Nat.cast_sub hg0, h1, Nat.cast_one, sub_self]
+    exact hr.not_dvd_one
+      (hcg1 ▸ Nat.dvd_gcd ((ZMod.natCast_eq_zero_iff (g - 1) r).mp hsub) (dvd_refl r))
+
+private theorem dvd_sub_one_of_zmod_pow_prime_pow {r s g k : ℕ} (hr : r.Prime) (hs : s.Prime)
+    (hg0 : 0 < g) (hcg : Nat.Coprime g r) (hcg1 : Nat.Coprime (g - 1) r)
+    (hpow : (g : ZMod r) ^ (s ^ k) = 1) : s ≤ r - 1 := by
+  have : Fact r.Prime := ⟨hr⟩
+  obtain ⟨hne0, hne1⟩ := mod_ne_zero_and_ne_one_of_coprime hr hg0 hcg hcg1
+  let u : (ZMod r)ˣ := Units.mk0 (g : ZMod r) hne0
+  have hu1 : u ≠ 1 := fun h => hne1 (congrArg Units.val h)
+  have hupow : u ^ (s ^ k) = 1 := Units.ext (by simpa [u] using hpow)
+  obtain ⟨i, _, hi⟩ := (Nat.dvd_prime_pow hs).mp (orderOf_dvd_of_pow_eq_one hupow)
+  have hi_pos : 1 ≤ i := by
+    by_contra h0
+    have hi0 : i = 0 := by omega
+    rw [hi0, pow_zero] at hi
+    exact hu1 (orderOf_eq_one_iff.mp hi)
+  have hs_dvd : s ∣ r - 1 := by
+    have hcard : Fintype.card (ZMod r)ˣ = r - 1 := by
+      rw [ZMod.card_units_eq_totient, Nat.totient_prime hr]
+    exact dvd_trans (hi ▸ dvd_pow_self s (by omega)) (hcard ▸ orderOf_dvd_card (x := u))
+  exact Nat.le_of_dvd (Nat.sub_pos_of_lt hr.one_lt) hs_dvd
+
+/-- Every base `g` accepted by `isValidBase d.p d.q` has `Nat.gcd (g - 1) N = 1`, nontrivial
+residues `g % p ≠ 1` and `g % q ≠ 1`, and nontrivial subgroup generator
+`h = powMod N g N ≠ 1`. -/
+theorem isValidBase_coprime_sub_one_and_powMod_ne_one (d : ModulusDesc) {g : ℕ}
+    (hg : isValidBase d.p d.q g = true) :
+    Nat.gcd (g - 1) (modulus d.p d.q) = 1 ∧
+      g % d.p ≠ 1 ∧ g % d.q ≠ 1 ∧
+      powMod (modulus d.p d.q) g (modulus d.p d.q) ≠ 1 := by
+  obtain ⟨hg0, _, hcop, hcop1, _⟩ := isValidBase_iff.mp hg
+  have hpN : d.p ∣ modulus d.p d.q := ⟨d.p * d.q, by unfold modulus; ring⟩
+  have hqN : d.q ∣ modulus d.p d.q := ⟨d.p ^ 2, by unfold modulus; ring⟩
+  have hcp : Nat.Coprime g d.p := Nat.Coprime.coprime_dvd_right hpN hcop
+  have hcp1 : Nat.Coprime (g - 1) d.p := Nat.Coprime.coprime_dvd_right hpN hcop1
+  have hcq : Nat.Coprime g d.q := Nat.Coprime.coprime_dvd_right hqN hcop
+  have hcq1 : Nat.Coprime (g - 1) d.q := Nat.Coprime.coprime_dvd_right hqN hcop1
+  have hmod_p : g % d.p ≠ 1 := fun h1 =>
+    (mod_ne_zero_and_ne_one_of_coprime d.prime_p hg0 hcp hcp1).2
+      (by rw [← ZMod.natCast_mod, h1, Nat.cast_one])
+  have hmod_q : g % d.q ≠ 1 := fun h1 =>
+    (mod_ne_zero_and_ne_one_of_coprime d.prime_q hg0 hcq hcq1).2
+      (by rw [← ZMod.natCast_mod, h1, Nat.cast_one])
+  refine ⟨hcop1, hmod_p, hmod_q, fun hpow => ?_⟩
+  have hN0 : modulus d.p d.q ≠ 0 := (modulus_pos d.prime_p.pos d.prime_q.pos).ne'
+  have : Fact d.p.Prime := ⟨d.prime_p⟩
+  have : Fact d.q.Prime := ⟨d.prime_q⟩
+  rw [powMod_of_ne_zero hN0] at hpow
+  have hpowZ : (g : ZMod (modulus d.p d.q)) ^ modulus d.p d.q = 1 := by
+    rw [← Nat.cast_pow, ← ZMod.natCast_mod, hpow, Nat.cast_one]
+  have hp_pow : (g : ZMod d.p) ^ (d.q ^ 1) = 1 := by
+    have h := congrArg (ZMod.castHom hpN (ZMod d.p)) hpowZ
+    simpa only [modulus, sq, mul_assoc, pow_mul, map_pow, map_natCast, map_one,
+      ZMod.pow_card, pow_one] using h
+  have hq_pow : (g : ZMod d.q) ^ (d.p ^ 2) = 1 := by
+    have h := congrArg (ZMod.castHom hqN (ZMod d.q)) hpowZ
+    simp only [map_pow, map_natCast, map_one] at h
+    rw [show modulus d.p d.q = d.q * d.p ^ 2 by unfold modulus; ring, pow_mul, ZMod.pow_card] at h
+    exact h
+  have hqp := dvd_sub_one_of_zmod_pow_prime_pow d.prime_p d.prime_q hg0 hcp hcp1 hp_pow
+  have hpq := dvd_sub_one_of_zmod_pow_prime_pow d.prime_q d.prime_p hg0 hcq hcq1 hq_pow
+  have := d.two_lt_p
+  omega
+
+/-- The former weak CRT fallback base `g₀ ≡ 1 + p (mod p ^ 2), 1 (mod q)` is universally rejected
+by `isValidBase` and excluded from both `sampleValidBase` and `validBaseUnits`. -/
+theorem weakCrtBase_rejected_and_excluded (d : ModulusDesc) (n : ℕ) :
+    let g₀ := crtCombine (d.p ^ 2) d.q (1 + d.p) 1 (BinaryGcd.modInv (d.p ^ 2) d.q)
+    isValidBase d.p d.q g₀ = false ∧
+      g₀ ∉ (ProbComp.eval (sampleValidBase n d.p d.q)).support ∧
+      ∀ u ∈ validBaseUnits d.p d.q, (u.val : ZMod (modulus d.p d.q)).val ≠ g₀ := by
+  intro g₀
+  have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
+  have hinv : (BinaryGcd.modInv (d.p ^ 2) d.q : ZMod d.q) * (d.p ^ 2 : ℕ) = 1 := by
+    have hm := BinaryGcd.mul_modInv_modEq_one d.prime_q.pos (modulus_coprime_parts d)
+    rwa [← ZMod.natCast_eq_natCast_iff, Nat.cast_mul, Nat.cast_one, mul_comm] at hm
+  have hmod_q : g₀ % d.q = 1 := by
+    have hm := crtCombine_modEq_right d.prime_q.pos hinv (1 + d.p) 1
+    rwa [Nat.ModEq, Nat.mod_eq_of_lt d.prime_q.one_lt] at hm
+  have hfalse : isValidBase d.p d.q g₀ = false :=
+    Bool.eq_false_iff.mpr fun hv =>
+      (isValidBase_coprime_sub_one_and_powMod_ne_one d hv).2.2.1 hmod_q
+  refine ⟨hfalse, fun hmem => ?_, fun u hu heq => ?_⟩
+  · exact Bool.false_ne_true (hfalse ▸ isValidBase_of_mem_support_sampleValidBase d n hmem)
+  · have hv := (mem_validBaseUnits_iff_isValidBase d.prime_p.one_lt u).mp hu
+    rw [heq] at hv
+    exact Bool.false_ne_true (hfalse ▸ hv)
+
+/-- Every public key in the support of `keyGenFromModulus gen n` or `publicKeyLaw` has
+`Nat.gcd (g - 1) N = 1` and `h ≠ 1`. -/
+theorem keyGenFromModulus_and_publicKeyLaw_publicH_ne_one
+    (gen : ℕ → ProbComp ModulusDesc) (n : ℕ) :
+    (∀ keys ∈ (ProbComp.eval (keyGenFromModulus gen n)).support,
+      let N := pkModulus keys.1
+      let g := ofBits (undelimit (dropDelimited keys.1))
+      let h := ofBits (dropDelimited (dropDelimited keys.1))
+      Nat.gcd (g - 1) N = 1 ∧ h ≠ 1) ∧
+    (∀ pk ∈ (publicKeyLaw (fun k => ProbComp.eval (gen k)) n).support,
+      let N := pkModulus pk
+      let g := ofBits (undelimit (dropDelimited pk))
+      let h := ofBits (dropDelimited (dropDelimited pk))
+      Nat.gcd (g - 1) N = 1 ∧ h ≠ 1) := by
+  refine ⟨fun keys hkeys => ?_, fun pk hpk => ?_⟩
+  · obtain ⟨d, _, g, hg, rfl⟩ := exists_of_mem_support_keyGenFromModulus gen n hkeys
+    obtain ⟨hcop1, _, _, hh⟩ := isValidBase_coprime_sub_one_and_powMod_ne_one d hg
+    simpa [publicKeyOf, pkModulus] using ⟨hcop1, hh⟩
+  · unfold publicKeyLaw at hpk
+    simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hpk
+    obtain ⟨d, _, u, _, rfl⟩ := hpk
+    have hg := (mem_validBaseUnits_iff_isValidBase d.prime_p.one_lt u.val).mp u.property
+    obtain ⟨hcop1, _, _, hh⟩ := isValidBase_coprime_sub_one_and_powMod_ne_one d hg
+    simpa [publicKeyOf, pkModulus] using ⟨hcop1, hh⟩
 
 end CslibFrontierTests.Crypto.OkamotoUchiyamaSecurity
