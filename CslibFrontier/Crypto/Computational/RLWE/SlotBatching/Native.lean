@@ -38,20 +38,24 @@ certificates:
    commutation laws with `slotDecodeResidues`, `slotEncodeResidues`, `addResidues`, and
    `negacyclicMulResidues`.
 4. **Polynomial-time Turing machine certificates**: `@[fun_prop]` `ComputableInPolyTime` witnesses
-   for every native operation with binary scalars (`encNat`, including binary shift `r`) and
-   residue lists (`encList encNat`), deriving polynomial degree from list length so no unary degree
+   for `slotDecodeResidues` and `slotEncodeResidues` with binary scalars (`encNat`) and residue
+   lists (`encList encNat`), deriving polynomial degree from list length so no unary degree
    parameter is required on the top-level operations (the internal helper certificate for
    `slotIndexNat` is `private`).
 
 ## Scope
 
-This module provides native residue-list representation arithmetic and `ComputableInPolyTime`
-certificates for the completely splitting prime-modulus `2 × (2 ^ m / 2)` SIMD slot batching layer
-(`1 ≤ m`, `2 * 2 ^ m ∣ t - 1`); it makes no new hardness assumption or security claim. Galois
-rotation and row-swap equivalences hold for every dimension `2 ^ m` (`m : ℕ`) and every nonzero
-modulus `q`, so they apply uniformly to both plaintexts and ciphertexts. The five native round-trip
-and rotation/swap commutation theorems whose statements do not reference `batchEquiv` likewise hold
-for every `m : ℕ` (yielding empty `2 × 0` rows at `m = 0`).
+This module provides native residue-list representation arithmetic for the completely splitting
+prime-modulus `2 × (2 ^ m / 2)` SIMD slot batching layer (`1 ≤ m`, `2 * 2 ^ m ∣ t - 1`) and
+`ComputableInPolyTime` certificates for `slotDecodeResidues` and `slotEncodeResidues` (consumed
+by `CslibFrontier/Crypto/Computational/RLWE/PublicKey/SlotBatching.lean`); it makes no new
+hardness assumption or security claim. Galois rotation and row-swap equivalences hold for every
+dimension `2 ^ m` (`m : ℕ`) and every nonzero modulus `q`, so they apply uniformly to both
+plaintexts and ciphertexts. `ComputableInPolyTime` certificates for `slotRotateColResidues`,
+`slotSwapRowsResidues`, and `slotRotatePlainResidues` are deferred until a homomorphic-rotation
+or key-switching consumer is added. The five native round-trip and rotation/swap commutation
+theorems whose statements do not reference `batchEquiv` likewise hold for every `m : ℕ` (yielding
+empty `2 × 0` rows at `m = 0`).
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -94,10 +98,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SlotBatching.slotSwapRowsResidues_slotEncodeResidues`: native SIMD addition,
   multiplication, column-rotation, and row-swap commutation theorems.
 * `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotDecodeResidues`,
-  `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotEncodeResidues`,
-  `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotRotateColResidues`,
-  `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotSwapRowsResidues`,
-  `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotRotatePlainResidues`: polynomial-time
+  `Cslib.Crypto.RLWE.SlotBatching.computableInPolyTime_slotEncodeResidues`: polynomial-time
   Turing machine certificates with binary scalars and residue lists.
 
 ## References
@@ -358,39 +359,6 @@ theorem slotRotateColResidues_eq {m q : ℕ} [NeZero q] (r : ℕ)
     galoisAutomorphResidues_polyResidues _ hk_odd,
     galoisAutomorph_congr hk_odd (Odd.pow odd_five) (by rw [hk_eq, Nat.mod_mod])]
 
-/-- `slotRotateColResidues` is computable in polynomial time with binary `q`, binary shift `r`,
-and residue list `p`. -/
-@[fun_prop]
-theorem computableInPolyTime_slotRotateColResidues {α : Type} {enc : α ↪ List Bool}
-    {q r : α → ℕ} {p : α → List ℕ}
-    (hq : ComputableInPolyTime q enc encNat)
-    (hr : ComputableInPolyTime r enc encNat)
-    (hp : ComputableInPolyTime p enc (encList encNat)) :
-    ComputableInPolyTime (fun x => slotRotateColResidues (q x) (r x) (p x))
-      enc (encList encNat) := by
-  have h2d : ComputableInPolyTime (fun x => 2 * (p x).length) enc encUnary := by realize_ppt
-  have hpow : ComputableInPolyTime (fun x => powMod (2 * (p x).length) 5 (r x)) enc encNat :=
-    computableInPolyTime_powMod (by realize_ppt) (by realize_ppt) hr
-  have _ : ComputableInPolyTime
-      (fun x => min (2 * (p x).length) (powMod (2 * (p x).length) 5 (r x))) enc encUnary :=
-    ComputableInPolyTime.binary_min_unary' h2d hpow
-  have hgal : ComputableInPolyTime
-      (fun x => if (p x).length = 0 then []
-        else galoisAutomorphResidues (p x).length (q x)
-          (min (2 * (p x).length) (powMod (2 * (p x).length) 5 (r x))) (p x))
-      enc (encList encNat) := by
-    realize_ppt
-  refine hgal.of_enc_eq fun x => congrArg (encList encNat) ?_
-  dsimp only [slotRotateColResidues]
-  rcases Nat.eq_zero_or_pos (p x).length with h0 | hpos
-  · simp [h0]
-  · have hne : (p x).length ≠ 0 := hpos.ne'
-    simp only [hne, ↓reduceIte]
-    have hlt : powMod (2 * (p x).length) 5 (r x) < 2 * (p x).length := by
-      rw [powMod_of_ne_zero (by omega)]
-      exact Nat.mod_lt _ (by omega)
-    rw [Nat.min_eq_right hlt.le]
-
 /-- Native residue-list Galois row swap `τ_{2 * p.length - 1}` modulo `q`. -/
 @[expose] def slotSwapRowsResidues (q : ℕ) (p : List ℕ) : List ℕ :=
   let d := p.length
@@ -406,16 +374,6 @@ theorem slotSwapRowsResidues_eq {m q : ℕ} [NeZero q] (p : Negacyclic (ZMod q) 
   have hlen : (polyResidues p.coeffs).length = 2 ^ m := by simp [polyResidues]
   dsimp only [slotSwapRowsResidues]
   rw [hlen, ite_eq_right_iff.mpr (fun h => absurd h hd), galoisAutomorphResidues_polyResidues]
-
-/-- `slotSwapRowsResidues` is computable in polynomial time with binary `q` and residue list
-`p`. -/
-@[fun_prop]
-theorem computableInPolyTime_slotSwapRowsResidues {α : Type} {enc : α ↪ List Bool}
-    {q : α → ℕ} {p : α → List ℕ}
-    (hq : ComputableInPolyTime q enc encNat)
-    (hp : ComputableInPolyTime p enc (encList encNat)) :
-    ComputableInPolyTime (fun x => slotSwapRowsResidues (q x) (p x)) enc (encList encNat) := by
-  realize_ppt [slotSwapRowsResidues]
 
 /-- Cyclically left-rotates each row of a two-row slot residue matrix by `r` positions, matching
 the plaintext column shift `rotCol r`. -/
@@ -454,38 +412,6 @@ theorem slotRotatePlainResidues_eq {m t : ℕ} (r : ℕ)
   · dsimp only
     rw [rotRow_ofFn]
     exact congrArg List.ofFn <| funext fun col => congrArg (fun c => (u 1 c).val) (hcol col)
-
-private theorem computableInPolyTime_rotRow {α : Type} {enc : α ↪ List Bool}
-    {r : α → ℕ} {l : α → List ℕ}
-    (hr : ComputableInPolyTime r enc encNat)
-    (hl : ComputableInPolyTime l enc (encList encNat)) :
-    ComputableInPolyTime
-      (fun x => (l x).drop (r x % (l x).length) ++ (l x).take (r x % (l x).length))
-      enc (encList encNat) := by
-  have hlen : ComputableInPolyTime (fun x => (l x).length) enc encUnary := by realize_ppt
-  have hmod : ComputableInPolyTime (fun x => r x % (l x).length) enc encNat := by realize_ppt
-  have hk : ComputableInPolyTime (fun x => min (l x).length (r x % (l x).length)) enc encUnary :=
-    ComputableInPolyTime.binary_min_unary' hlen hmod
-  have hrot : ComputableInPolyTime
-      (fun x => (l x).drop (min (l x).length (r x % (l x).length)) ++
-        (l x).take (min (l x).length (r x % (l x).length))) enc (encList encNat) := by
-    realize_ppt
-  refine hrot.of_enc_eq fun x => congrArg (encList encNat) ?_
-  rcases Nat.eq_zero_or_pos (l x).length with h0 | hpos
-  · simp [List.length_eq_zero_iff.mp h0]
-  · rw [Nat.min_eq_right (Nat.mod_lt (r x) hpos).le]
-
-/-- `slotRotatePlainResidues` is computable in polynomial time with binary shift `r` and slot
-residue rows `slots`. -/
-@[fun_prop]
-theorem computableInPolyTime_slotRotatePlainResidues {α : Type} {enc : α ↪ List Bool}
-    {r : α → ℕ} {slots : α → List ℕ × List ℕ}
-    (hr : ComputableInPolyTime r enc encNat)
-    (hslots : ComputableInPolyTime slots enc encSlotMatrixResidues) :
-    ComputableInPolyTime (fun x => slotRotatePlainResidues (r x) (slots x))
-      enc encSlotMatrixResidues :=
-  (computableInPolyTime_rotRow hr (by realize_ppt)).prod
-    (computableInPolyTime_rotRow hr (by realize_ppt))
 
 /-! ### Native SIMD Addition, Multiplication, Rotation, and Swap Commutation -/
 
@@ -652,19 +578,14 @@ private example :
   exact ⟨by decide, by decide, by decide, by decide,
     hdec, henc, hrot1, hrot5, hrotDec, hswap, hswapDec⟩
 
--- Closed polynomial-time composition of decode, binary-shift column rotation, row swap, plain
--- row rotation, and re-encoding under purely binary/list encodings.
+-- Closed polynomial-time round-trip composition of decode and re-encode under purely binary/list
+-- encodings.
 private example :
     ComputableInPolyTime
-      (fun x : (ℕ × ℕ × ℕ) × List ℕ =>
-        let t := x.1.1
-        let ζ := x.1.2.1
-        let r := x.1.2.2
-        let p := x.2
-        (slotEncodeResidues t ζ (slotRotatePlainResidues r (slotDecodeResidues t ζ p)),
-         slotSwapRowsResidues t (slotRotateColResidues t r p)))
-      (encProd (encProd encNat (encProd encNat encNat)) (encList encNat))
-      encSlotMatrixResidues := by
+      (fun x : (ℕ × ℕ) × List ℕ =>
+        slotEncodeResidues x.1.1 x.1.2 (slotDecodeResidues x.1.1 x.1.2 x.2))
+      (encProd (encProd encNat encNat) (encList encNat))
+      (encList encNat) := by
   realize_ppt
 
 end Cslib.Crypto.RLWE.SlotBatching
