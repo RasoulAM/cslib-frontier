@@ -106,8 +106,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksCircuitErrorGame_le`: four-source tail union bound on
   `ckksCircuitErrorGame` scoped to `c.usedRelinLevels`, `c.usedRotLevels`, and `c.usedInputs`.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksCircuitErrorGame_le_of_subgaussian`: independent
-  sub-Gaussian specialization of `succProbability_ckksCircuitErrorGame_le` across secret, active
-  relinearization keys, active rotation keys, and active input errors.
+  sub-Gaussian specialization of `succProbability_ckksCircuitErrorGame_le` across secret (when
+  `c.usedRelinLevels.Nonempty`), active relinearization keys, active rotation keys, and active
+  input errors.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksCircuitErrorGame_noiseShift_eq_one`: exact `= 1`
   failure of `ckksCircuitErrorGame` under constant-term integer input-noise shifts `(k p) • 1`
   (witnessing genuine noise-overflow failure at the true circuit output when `k ≠ 0`).
@@ -498,18 +499,6 @@ theorem succProbability_ckksCircuitErrorGame_le {m ℓ_out : ℕ} (hm : 1 ≤ m)
       (c.evalCt P rlk rotk inCt) r) (c.evalPlain hm inputs r) (expected r)
   linarith [hbudget r]
 
-private theorem toOuterMeasure_polyOfCoeffLaw_mul_le {d : ℕ} {Ω : Type*} [Finite Ω]
-    [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
-    (val : Ω → ℤ) (μ : Fin d → PMF Ω) (σ : ℝ≥0) (B : ℕ)
-    (hsub : ∀ i, HasSubgaussianMGF (fun y => (val y : ℝ)) (σ ^ 2) (μ i).toMeasure) :
-    ((Probability.PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun i => val (ω i)).toOuterMeasure
-      {e | ¬ ∀ i, |e.coeffs i| ≤ (B : ℤ)} ≤
-      (((d : ℝ≥0) *
-        Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))) : ℝ≥0) :
-        ℝ≥0∞) :=
-  (toOuterMeasure_polyOfCoeffLaw_le μ val σ B hsub).trans_eq (by
-    rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast])
-
 /-- Independent sub-Gaussian specialization of `succProbability_ckksCircuitErrorGame_le`:
 specializes the secret (when `c.usedRelinLevels.Nonempty`), active relinearization keys, active
 rotation keys, and active fresh input errors to independent coordinate-product sub-Gaussian laws
@@ -568,13 +557,12 @@ theorem succProbability_ckksCircuitErrorGame_le_of_subgaussian {m ℓ_out : ℕ}
       (fun i => by exact_mod_cast hall i) r).trans hB_in
   refine (succProbability_ckksCircuitErrorGame_le hm P c _ _ _ _ inputs inMag expected hinMag
     hnowrap hbudget _ _ _ _
-    (fun hrel => toOuterMeasure_polyOfCoeffLaw_mul_le val_s μ_s σ_s P.secretBound (hsub_s hrel))
-    (fun k => toOuterMeasure_polyOfCoeffLaw_mul_le val_rlk (μ_rlk k) σ_rlk P.kskBound
-      (hsub_rlk k))
-    (fun k => toOuterMeasure_polyOfCoeffLaw_mul_le val_rot (μ_rot k) σ_rot P.kskBound
-      (hsub_rot k))
+    (fun hrel => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBound (hsub_s hrel))
+    (fun k => toOuterMeasure_polyOfCoeffLaw_le (μ_rlk k) val_rlk σ_rlk P.kskBound (hsub_rlk k))
+    (fun k => toOuterMeasure_polyOfCoeffLaw_le (μ_rot k) val_rot σ_rot P.kskBound (hsub_rot k))
     (fun p => (MeasureTheory.OuterMeasure.mono _ hsub_in_set).trans
-      (toOuterMeasure_polyOfCoeffLaw_mul_le val_in (μ_in p) σ_in B_in (hsub_in p)))).trans_eq ?_
+      (toOuterMeasure_polyOfCoeffLaw_le (μ_in p) val_in σ_in B_in (hsub_in p)))).trans_eq ?_
+  simp only [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]
   simp only [← mul_assoc, ← Finset.sum_mul, Finset.sum_const, Finset.card_univ, Fintype.card_coe,
     nsmul_eq_mul, Nat.cast_mul, Nat.cast_sum]
   rw [Finset.sum_coe_sort c.usedRelinLevels (fun x => (P.ksLen x : ℝ≥0)),
