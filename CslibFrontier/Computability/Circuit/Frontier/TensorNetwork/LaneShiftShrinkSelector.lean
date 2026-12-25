@@ -24,17 +24,6 @@ namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ShrinkVertexStep
 
 open Geometry Recipe SixPartyLayout ShrinkGrid
 
-private theorem partyMap_eq {K : Type} (S : ShrinkGrid K) {u u' : ℕ}
-    {z z' : Demand → Fin (S.resolution + 1)}
-    {x : PayloadVector u (S.shape z).bound} {x' : PayloadVector u' (S.shape z').bound}
-    (copies : u' = u) (dir : z' = z) (pay : ∀ e, (x' e).val = (x e).val)
-    {p : Party} {c : ℕ} (inc : Fin c ≃ Incident p) (supply : Fin c → ℕ)
-    (demand : ℕ) (number : K → ℕ) :
-    MapSpec.partyMap S z' x' inc supply demand (number ∘ S.scalar z') =
-      MapSpec.partyMap S z x inc supply demand (number ∘ S.scalar z) := by
-  subst u' z'
-  rw [show x' = x from funext fun e => Fin.ext (pay e)]
-
 variable {K : Type} {n j r out : ℕ}
   {A : Level n (2 ^ j) (shrinkBits j r)} {B : Level (n * 2 ^ tagBits (2 ^ j)) out r}
   (step : ShrinkVertexStep A B) (N : A.Network K)
@@ -66,10 +55,11 @@ theorem shrinkMap_shift (t : BitString r) (N' : A.Network K)
         (step.partyKey (shiftNum t v) (step.localMapShift t v m) a) = step.partyKey v m a :=
     (step.recordsShift t v).symm_apply_eq.mpr (step.partyKey_shiftNum t v m a)
   unfold shrinkMap
-  refine Eq.trans ?_ (partyMap_eq S (congrArg (fun old => gridCopies old S.resolution S.power) hd)
-    (grid.direction_eq_of_demand S grid' hd) hp inc
+  refine Eq.trans ?_ (MapSpec.partyMap_congr S inc
     (fun i => address (step.partyKey v m (.inr (.inr (.inl (inc i))))))
-    (address (step.partyKey v m (.inr (.inl ())))) number)
+    (address (step.partyKey v m (.inr (.inl ()))))
+    (congrArg (fun old => gridCopies old S.resolution S.power) hd)
+    (grid.direction_eq_of_demand S grid' hd) hp fun z => number ∘ S.scalar z)
   congr 1
   · exact funext fun i => congrArg address (key _)
   · exact congrArg address (key _)

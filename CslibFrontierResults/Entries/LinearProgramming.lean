@@ -1,0 +1,59 @@
+/-
+Copyright (c) 2026 Brandon Weeks. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Brandon Weeks
+-/
+
+module
+-- upstream: local-only (result registry collection)
+import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.Ellipsoid.Rounded
+
+/-! # The ellipsoid method for linear programming -/
+
+register_result "korte-vygen-ellipsoid-method-with-rounding" where
+  title := "The ellipsoid method with rounding: positive definite shapes with bounded \
+    eigenvalues, containment of the kept half, and volume decrease (Korte and Vygen, Lemmas \
+    4.13-4.15)"
+  topic := "linear programming"
+  sources := [
+    { paper := KorteVygen2008, theorem := "Lemmas 4.13 and 4.14, Lemma 4.15 with ≤ in place of <; \
+        the induction and counting step in the proof of Theorem 4.18",
+      locator := "Section 4.4, pp. 82-86, the method with rounding on p. 82; Section 4.5, \
+        p. 88" }
+  ]
+  theorems := [
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.posDef,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.le_dotProduct_mulVec,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.dotProduct_mulVec_le,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.inter_halfspace_subset,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.volume_succ_le
+  ]
+  corollaries := [
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.subset_ellipsoid,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.volume_le,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.abs_shape_le,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.abs_center_sub_le,
+    Cslib.Algorithms.Ellipsoid.IsRoundedRun.exists_lt_of_ball_subset
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.5), 2026-12-25, at commit 2a872e87f481d16ae6896e0356f91e6f9d15dbec, \
+    recorded on #22559 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22559#issuecomment-8074947025). \
+    It compared the statements and definitions with the book, read from page images, read \
+    the proofs, and built the module, its tests and this entry."
+  scope := "Dimension n ≥ 2 and exact real arithmetic for the analysis; inputs are real, where \
+    the source has rational ones. A step may round the new shape and center in any way that \
+    keeps every entry within δ of the source's unrounded values, with the new shape \
+    symmetric; δ = 2^-p covers the source, which rounds to p places with entrywise error \
+    2^-p. The hypothesis is 108 n³ δ ≤ R² / 4^N, and 108 n³ δ ≤ 1 for containment, instead \
+    of the source's p = ⌈6N + log₂(9n³)⌉; the source's choice implies it whenever N ≥ 1 and \
+    R ≥ 1. \
+    Lemma 4.14 is proved in a stronger form: the new ellipsoid contains the whole kept half, \
+    not only its intersection with the first ball. Lemma 4.13 bounds the shapes as in the \
+    source, but the centers by |x_k i - x_0 i| ≤ k (δ + R 2^k) instead of ‖x_k‖ ≤ ‖x_0‖ + \
+    R 2^k. Lemma 4.15 is proved with ≤ instead of <. The cut keeps aᵀz ≤ aᵀc instead of \
+    aᵀz ≥ aᵀc. The corollaries subset_ellipsoid, volume_le and exists_lt_of_ball_subset are \
+    the induction and counting step in the proof of Theorem 4.18; the theorem itself, about \
+    linear programs, is not covered."

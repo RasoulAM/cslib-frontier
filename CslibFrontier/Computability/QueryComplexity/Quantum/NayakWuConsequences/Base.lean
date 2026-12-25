@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.QueryComplexity.Quantum.ValueQuery
 public import CslibFrontier.Foundations.Data.BitString.Weight
+import CslibFrontier.Computability.QueryComplexity.Quantum.Composition
 import CslibFrontier.Foundations.Quantum.Measurement.ReadoutOverlap
 
 /-!
@@ -44,7 +45,8 @@ without depending on `AmbainisAdversary.WeightLayers`.
   `Cslib.Quantum.lt_of_card_lt_embedSeq`: separates `{a₀, a₁}`-valued instances via Boolean
   phase-oracle simulations.
 * `Cslib.Quantum.index_to_value_bound_of_twoValues`,
-  `Cslib.Quantum.perm_index_to_value_bound_of_twoValues`: lifts value-returning lower bounds to
+  `Cslib.Quantum.perm_index_to_value_bound_of_twoValues`,
+  `Cslib.Quantum.index_to_bool_value_bound_of_sim`: lifts value-returning lower bounds to
   index-returning algorithms with one extra query.
 
 ## References
@@ -302,6 +304,87 @@ theorem perm_index_to_value_bound_of_twoValues {ι V W α : Type*}
   obtain ⟨U', ψ₀', out', hnorm, hsim⟩ := exists_sim_index_to_value_perm π v₀ a₀ a₁ hne U ψ₀ T idx
   simpa only [Nat.cast_add, Nat.cast_one] using htwo U' (hnorm.trans hψ₀) out' fun X hX =>
     (hgood X hX).trans_eq (hsim X hX (P X)).symm
+
+/-- Lifts a `(T_bool + 1)`-query Boolean XOR permutation-oracle value-returning lower bound to a
+`T`-query index-returning value-query algorithm via a `T_bool`-query Boolean phase-oracle
+simulation `(Vsim, φ₀)`, conjugating phase queries by `Cslib.Quantum.hadCtrl` and appending one
+query via `Cslib.Quantum.exists_sim_index_to_value_perm`. Unlike
+`index_to_value_bound_of_twoValues`, this imposes no computational-basis readout hypothesis on
+`step`. -/
+theorem index_to_bool_value_bound_of_sim {ι V W α : Type*}
+    [Fintype ι] [Fintype V] [Fintype W] {n : ℕ} (e : ι ≃ Fin n)
+    (step : α → (EuclideanSpace ℂ V ≃ₗᵢ[ℂ] EuclideanSpace ℂ V))
+    (a₀ a₁ : α)
+    (U : ℕ → ValueState ι V W →ₗᵢ[ℂ] ValueState ι V W)
+    {ψ₀ : ValueState ι V W} (T : ℕ) (idx : ι × V × W → ι)
+    (Vsim : ℕ → State n (V × W) →ₗᵢ[ℂ] State n (V × W))
+    (φ₀ : State n (V × W)) (T_bool : ℕ) (hφ₀ : ‖φ₀‖ = 1)
+    (hsim : ∀ (b : BitString n) (S : Finset (ι × V × W)),
+      measureProb (run Vsim φ₀ b T_bool) (S.map (embedOutcome e)) =
+        measureProb (runValue step U ψ₀ (embedSeq e a₀ a₁ b) T) S)
+    (P : (ι → α) → α → Prop) [∀ X, DecidablePred (P X)]
+    (Q : BitString n → Bool → Prop) [∀ b, DecidablePred (Q b)]
+    (hPQ : ∀ (b : BitString n) (y : Bool),
+      P (embedSeq e a₀ a₁ b) (if y then a₁ else a₀) → Q b y)
+    {ε : ℝ} {L : Prop}
+    (hgood : ∀ X : ι → α, (∀ i, X i = a₀ ∨ X i = a₁) → 1 - ε ≤
+      measureProb (runValue step U ψ₀ X T) (univ.filter fun p => P X (X (idx p))))
+    (hbool : ∀ (π : Bool → Equiv.Perm Bool),
+      (∀ φ, ((permStep π false).symm.trans (permStep π true))
+        (((permStep π false).symm.trans (permStep π true)) φ) = φ) →
+      ∀ (U' : ℕ → ValueState (Fin n) Bool (Bool × Bool × (V × W) × Fin n) →ₗᵢ[ℂ]
+          ValueState (Fin n) Bool (Bool × Bool × (V × W) × Fin n))
+        {ψ₀' : ValueState (Fin n) Bool (Bool × Bool × (V × W) × Fin n)},
+        ‖ψ₀'‖ = 1 →
+        ∀ out' : Fin n × Bool × Bool × Bool × (V × W) × Fin n → Bool,
+          (∀ b : BitString n, 1 - ε ≤
+            measureProb (runValue (permStep π) U' ψ₀' b (T_bool + 1))
+              (univ.filter fun q => Q b (out' q))) → L) :
+    L := by
+  let xorPerm : Bool → Equiv.Perm Bool := fun b =>
+    if b then Equiv.swap false true else Equiv.refl Bool
+  have hhad (ψ : State n (V × W)) : hadCtrl (hadCtrl ψ) = ψ := by
+    have hp : phaseOracle (fun _ : Fin n => false) (hadCtrl ψ) = hadCtrl ψ :=
+      PiLp.ext fun ⟨_, _, _⟩ => by simp
+    have h0 := hp ▸ hadCtrl_phaseOracle_hadCtrl_eq_permute (fun _ : Fin n => false) ψ
+    exact PiLp.ext fun ⟨i, c, vw⟩ => by
+      simpa [permute_apply, bitFlip_apply] using congrArg (fun u => u.ofLp (i, c, vw)) h0
+  have horacle (b : BitString n) (ψ : State n (V × W)) :
+      valueOracle (permStep xorPerm) b ψ = permute (bitFlip b) ψ := by
+    ext ⟨i, c, vw⟩
+    cases hb : b i <;> cases c <;> simp [valueOracle_apply, permStep_apply, xorPerm, hb]
+  let Uxor (t : ℕ) : ValueState (Fin n) Bool (V × W) →ₗᵢ[ℂ] ValueState (Fin n) Bool (V × W) :=
+    (if t = T_bool then LinearIsometry.id else hadCtrl).comp
+      ((Vsim t).comp (if t = 0 then LinearIsometry.id else hadCtrl))
+  have hrun (b : BitString n) (t : ℕ) (ht : t ≤ T_bool) :
+      runValue (permStep xorPerm) Uxor φ₀ b t =
+        (if t = T_bool then LinearIsometry.id else hadCtrl) (run Vsim φ₀ b t) := by
+    induction t with
+    | zero => simp [runValue, run, Uxor]
+    | succ t ih =>
+      have htne : t ≠ T_bool := by omega
+      rw [runValue, ih (by omega)]
+      simp only [htne, ite_false, horacle, ← hadCtrl_phaseOracle_hadCtrl_eq_permute, hhad]
+      simp [Uxor, hhad, run]
+  let idx' : Fin n × Bool × (V × W) → Fin n := fun (j, _, vw) => e (idx (e.symm j, vw))
+  obtain ⟨U', ψ₀', out', hnorm', hsim'⟩ :=
+    exists_sim_index_to_value_perm xorPerm false false true (by decide) Uxor φ₀ T_bool idx'
+  have hinv (φ : EuclideanSpace ℂ Bool) :
+      ((permStep xorPerm false).symm.trans (permStep xorPerm true))
+        (((permStep xorPerm false).symm.trans (permStep xorPerm true)) φ) = φ := by
+    ext c
+    cases c <;> simp [permStep, xorPerm]
+  refine hbool xorPerm hinv U' (hnorm'.trans hφ₀) out' fun b => ?_
+  rw [hsim' b (fun i => by cases b i <;> simp) (Q b), hrun b T_bool le_rfl]
+  simp only [ite_true, LinearIsometry.id_apply]
+  refine (hgood (embedSeq e a₀ a₁ b) fun i => by
+    cases hbi : b (e i) <;> simp [embedSeq, hbi]).trans ?_
+  rw [← hsim b _]
+  refine measureProb_mono _ fun q hq => ?_
+  rcases mem_map.mp hq with ⟨⟨i, v, w⟩, hp, rfl⟩
+  refine mem_filter.mpr ⟨mem_univ _, hPQ b (b (idx' (embedOutcome e (i, v, w)))) ?_⟩
+  simpa only [embedOutcome_apply, idx', Equiv.symm_apply_apply, embedSeq] using
+    (mem_filter.mp hp).2
 
 end TwoValueSimBridge
 

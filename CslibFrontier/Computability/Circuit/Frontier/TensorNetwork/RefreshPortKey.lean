@@ -20,7 +20,8 @@ import CslibFrontier.Foundations.Data.List.Lookup
 For a fixed selector, the key concatenates the incident supply words and
 then the demand words at the tie ends. `getD_portKey` proves that looking
 up this key in the row built with `decodePortKey` returns the entry for
-the original port parameter.
+the original port parameter. A decoded key is a parameter at the port
+(`port_decodePortKey`).
 -/
 
 public section
@@ -58,6 +59,11 @@ def decodePortKey (t : Fin (2 ^ S.portKeyWidth inc ties sel)) : S.PortParameter 
       (sliceFields (fun q => base (ties q).1) w.2) ⟨e, l⟩,
     Equiv.piCongrLeft (fun e : G.PortArcs v => BitString (S.width sel e.val)) inc
       (sliceFields (fun k => S.width sel (inc k).val) w.1)⟩
+
+/-- A decoded key is a parameter at the port of `inc`. -/
+theorem port_decodePortKey (t : Fin (2 ^ S.portKeyWidth inc ties sel)) :
+    (S.decodePortKey inc ties sel t).port = v := by
+  rw [decodePortKey]
 
 /-- A row tabulated by the decoder recovers the label at the actual list key. -/
 theorem getD_portKey {α : Type*} (label : S.PortParameter → α) (fallback : α)

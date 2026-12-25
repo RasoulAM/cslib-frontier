@@ -126,6 +126,13 @@ theorem initial_mem (L : Chronological.Layout) (h low r k w : ℕ) (mem : ℕ �
   change (stepInitial L h low r k w 0 mem).mem = mem
   rfl
 
+/-- The template's registers do not depend on the memory. -/
+theorem initial_regs (L : Chronological.Layout) (h low r k w : ℕ) (mem mem' : ℕ → ℕ)
+    (scratch : Data 79) :
+    (initial L h low r k w mem scratch).regs = (initial L h low r k w mem' scratch).regs := by
+  unfold initial
+  rfl
+
 /-- Final verdict of the sorted-memory bucket. -/
 abbrev verdict : Fin 162 := Chronological.OffsetSweep.verdict 79
 

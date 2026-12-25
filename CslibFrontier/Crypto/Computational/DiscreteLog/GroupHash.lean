@@ -8,12 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.CollisionResistant
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 public import CslibFrontier.Crypto.Computational.PedersenCommitment
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
-import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Negligible.Dyadic
+import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.UniformSubset
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
@@ -23,43 +24,59 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBit
 
 Over a `PrimeOrderGroupFamily`, this module formalizes the encoded collision-resistance reduction
 for Katz and Lindell's discrete-logarithm hash ([KatzLindell2020], Section 9.4.2, Construction 9.78
-and Theorem 9.79, pp. 357–359; [BonehShoup2023], Section 8.5.1). Given a group description
+and Theorem 9.79, pp. 357-359; [BonehShoup2023], Section 8.5.1). Given a group description
 `d ← setup n`, fair-coin key generation `groupHashKeyGenProb` draws an approximately uniform
-exponent `α ← F.sampleExp n d` and outputs `(d, F.smul (d, α, F.encode d (F.generator d)))`
-(`groupHashSetupProb`, with `groupHashGenProb` composing an `IsPPTOn` group generator with
-`groupHashKeyGenProb`). The ideal-sampling step `groupHashSetup` draws exact uniform
-`α ← PMF.uniformOfFintype (ZMod (F.order d))` and outputs `(d, F.encode d (α • F.generator d))`.
-Hashing a `2 * blockLen d`-bit input `x` splits `x` into two `blockLen d`-bit halves `(x₁, x₂)`
-(read as natural numbers in little-endian binary via `ofBits`) and evaluates
-`encode (x₁ • g + x₂ • h)` (`groupHash`).
+nonzero exponent `α ← F.sampleNonzeroExp n d` and outputs
+`(d, F.smul (d, α, F.encode d (F.generator d)))` (`groupHashSetupProb`, with `groupHashGenProb`
+composing an `IsPPTOn` group generator with `groupHashKeyGenProb`). The ideal-sampling step
+`groupHashSetup` draws exact uniform nonzero `α ← PMF.uniformOfFintype (ZMod (F.order d))ˣ` and
+outputs `(d, F.encode d ((α : ZMod (F.order d)) • F.generator d))`. Hashing a bit string `x` checks
+`validGroupHashInput` (`x.length == 2 * blockLen pk.1`), returning `none` on invalid lengths and
+`some (encode (x₁ • g + x₂ • h))` on valid `2 * blockLen d`-bit inputs by splitting `x` into two
+`blockLen d`-bit halves `(x₁, x₂)` (read as natural numbers in little-endian binary via `ofBits`)
+(`groupHash`).
 
 When `2 ^ blockLen d ≤ F.order d`, the two `blockLen d`-bit halves represent elements strictly
 below the prime order `q = F.order d`. Any collision `x ≠ y` of length `2 * blockLen d` with
 `groupHash blockLen (d, encode d (α • g)) x = groupHash blockLen (d, encode d (α • g)) y` satisfies
-`x₁ + x₂ * α = y₁ + y₂ * α` in `ZMod q` with `(y₂ : ZMod q) ≠ x₂`, so `extractNat`
-recovers the discrete logarithm `α = (y₂ - x₂)⁻¹ * (x₁ - y₁)` in deterministic polynomial time.
-This yields an exact zero-loss reduction on the ideal-sampling step
-(`succProbability_collisionGameFor_groupHash_le_discreteLogGame`) and, via
-`closeTo_groupHashSetupProb` (`1 / 2 ^ n` statistical closeness from `F.closeTo_uniform_sampleExp`),
-a fair-coin reduction (`succProbability_collisionGameFor_groupHash_setupProb_le_discreteLogGame`)
-and encoded collision resistance under `groupHashSetupProb`
-(`DiscreteLog.collisionResistantForOn_groupHash_setupProb`).
+`x₁ + x₂ * α = y₁ + y₂ * α` in `ZMod q` with `(y₂ : ZMod q) ≠ x₂`, so `extractNat` recovers the
+discrete logarithm `α = (y₂ - x₂)⁻¹ * (x₁ - y₁)` in deterministic polynomial time. When given the
+identity challenge `h = F.encode d 0`, `groupHashToDLAdversary` immediately returns `[]` (`0`),
+so `uniformOfFintype_units_bind_le_uniformOfFintype` preserves an exact zero-loss reduction on the
+ideal-sampling step (`succProbability_collisionGameFor_groupHash_le_discreteLogGame`). Via
+`closeTo_groupHashSetupProb` (`1 / 2 ^ n` statistical closeness from
+`F.closeTo_sampleNonzeroExp_units`), this gives a fair-coin reduction
+(`succProbability_collisionGameFor_groupHash_setupProb_le_discreteLogGame`) and encoded collision
+resistance under `groupHashSetupProb` (`DiscreteLog.collisionResistantForOn_groupHash_setupProb`).
 
-This is the collision-resistance reduction of Theorem 9.79 for the encoded outputs. It does not
-establish the packaging conditions discussed with Construction 9.78 ([KatzLindell2020],
-pp. 357–358), which remain separate obligations for a client that needs a fixed-length compression
-function:
+This formalization includes two library-hardening guards beyond textbook presentations of
+Construction 9.78 / Pedersen-style discrete-logarithm hashing, and leaves the packaging conditions
+discussed with Construction 9.78 ([KatzLindell2020], pp. 357-358) as separate obligations for a
+client that needs a fixed-length compression function:
 
+* **Nonzero second-generator conditioning (library-hardening guard).** Textbook presentations that
+  sample `h` uniformly over the full group `G` admit the degenerate identity generator `h = 0` with
+  probability `1 / q`, under which the second input block is ignored and a 0-work valid collision
+  exists. Here `groupHashSetup` samples `α ← PMF.uniformOfFintype (ZMod (F.order d))ˣ` and
+  `groupHashKeyGenProb` samples `α ← F.sampleNonzeroExp n d`, excluding `(d, F.encode d 0)` from
+  honest key support while preserving exact zero-loss reduction to `discreteLogGame` (which draws
+  over all of `ZMod (F.order d)`) and exact `1 / 2 ^ n` closeness between `groupHashSetup` and
+  `groupHashSetupProb`.
+* **Strict input-length checking (library-hardening guard).** Rather than decoding arbitrary bit
+  strings with `ofBits` (which would collide trailing-`false` or short words outside the valid
+  domain), `groupHash` enforces `validGroupHashInput` directly and returns `Option (List Bool)`:
+  `some digest` on `2 * blockLen d`-bit inputs and `none` on all other lengths.
 * **Fixed digest width.** `PrimeOrderGroupFamily.encode` may produce variable-length or padded
   encodings, so no fixed output length is asserted; the source pads outputs to a fixed length.
 * **Compression.** `2 ^ blockLen d ≤ F.order d` bounds only the input scalars. The source notes that
   the construction compresses only when group elements are represented in fewer bits than the
   input; no such representation-length bound is assumed here.
 * **Efficient setup and ideal vs. fair-coin exponent sampling.** `groupHashSetup` draws an exact
-  uniform exponent `α ← PMF.uniformOfFintype (ZMod (F.order d))`, which is not realized by a
-  fair-coin `IsPPTOn` machine when `F.order d` is an odd prime; `groupHashSetup` and
+  uniform nonzero exponent `α ← PMF.uniformOfFintype (ZMod (F.order d))ˣ`, which is not realized by
+  a fair-coin `IsPPTOn` machine whenever `F.order d - 1` is not a power of `2` (for example
+  `q = 11`, `q - 1 = 10`); `groupHashSetup` and
   `succProbability_collisionGameFor_groupHash_le_discreteLogGame` are therefore the ideal-sampling
-  intermediate step. Fair-coin exponent sampling is provided by `groupHashKeyGenProb`,
+  intermediate step. Fair-coin nonzero exponent sampling is provided by `groupHashKeyGenProb`,
   `groupHashGenProb`, and `groupHashSetupProb`. In addition, `setup : ℕ → PMF F.Desc` is an
   arbitrary group-parameter distribution with no efficient-generation certificate; when a caller
   supplies an `IsPPTOn` group generator `gen`, `groupHashGenProb gen` is uniform strict PPT
@@ -73,17 +90,19 @@ its linear homomorphisms and coordinate-wise discrete-logarithm extraction ident
 ## Main definitions
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.groupHashSetup`: ideal-sampling public parameter distribution
-  drawing `d ← setup n` and exact uniform `α ← ZMod (F.order d)` and returning
-  `(d, F.encode d (α • F.generator d))`.
+  drawing `d ← setup n` and exact uniform nonzero `α ← (ZMod (F.order d))ˣ` and returning
+  `(d, F.encode d ((α : ZMod (F.order d)) • F.generator d))`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.groupHashKeyGenProb`,
   `Cslib.Crypto.PrimeOrderGroupFamily.groupHashGenProb`,
   `Cslib.Crypto.PrimeOrderGroupFamily.groupHashSetupProb`: fair-coin key generation using
-  `F.sampleExp n d`, its composition with a group generator `gen`, and the resulting setup law.
+  `F.sampleNonzeroExp n d`, its composition with a group generator `gen`, and the resulting setup
+  law.
 * `Cslib.Crypto.PrimeOrderGroupFamily.validGroupHashInput`: domain predicate testing whether an
   input word has length `2 * blockLen pk.1`.
-* `Cslib.Crypto.PrimeOrderGroupFamily.groupHash`: discrete-logarithm hash on
-  `2 * blockLen pk.1`-bit inputs, splitting `x` at `blockLen pk.1` and evaluating
-  `F.encodePedersenCommit` (encoded output; no fixed output width or compression is asserted).
+* `Cslib.Crypto.PrimeOrderGroupFamily.groupHash`: length-checked discrete-logarithm hash returning
+  `some (F.encodePedersenCommit ...)` on `2 * blockLen pk.1`-bit inputs (splitting `x` at
+  `blockLen pk.1`) and `none` on all other input lengths (encoded output; no fixed output width or
+  compression is asserted).
 * `Cslib.Crypto.PrimeOrderGroupFamily.groupHashToDLAdversary`: discrete-logarithm reduction from a
   `groupHash` collision finder via `extractNat`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.multiGeneratorHash`: multi-generator vector hash
@@ -143,21 +162,25 @@ variable (F : PrimeOrderGroupFamily)
 /-! ### Discrete-logarithm hash family (Construction 9.78 & Theorem 9.79) -/
 
 /-- Ideal-sampling setup distribution for the discrete-logarithm hash family (an intermediate step
-toward [KatzLindell2020], Construction 9.78, p. 358): draw `d ← setup n` and an exact uniform
-exponent `α ← PMF.uniformOfFintype (ZMod (F.order d))`, and output the public parameter
-`(d, F.encode d (α • F.generator d))`. Because exact uniform sampling modulo an odd prime order is
-not realized by a fair-coin `IsPPTOn` program, use `groupHashKeyGenProb` / `groupHashSetupProb`
-for fair-coin key generation. -/
+toward [KatzLindell2020], Construction 9.78, p. 358, hardened to exclude the degenerate identity
+second generator): draw `d ← setup n` and an exact uniform nonzero exponent
+`α ← PMF.uniformOfFintype (ZMod (F.order d))ˣ`, and output the public parameter
+`(d, F.encode d ((α : ZMod (F.order d)) • F.generator d))`. Because exact uniform sampling over
+`(ZMod (F.order d))ˣ` is not realized by a fair-coin `IsPPTOn` program whenever `F.order d - 1` is
+not a power of `2`, use `groupHashKeyGenProb` / `groupHashSetupProb` for fair-coin key
+generation. -/
 noncomputable def groupHashSetup (setup : ℕ → PMF F.Desc) (n : ℕ) :
     PMF (F.Desc × List Bool) := do
   let d ← setup n
-  let α ← PMF.uniformOfFintype (ZMod (F.order d))
-  return (d, F.encode d (α • F.generator d))
+  let α ← PMF.uniformOfFintype (ZMod (F.order d))ˣ
+  return (d, F.encode d ((α : ZMod (F.order d)) • F.generator d))
 
-/-- Fair-coin key generation for `groupHash` at group description `d`: draw an approximately uniform
-exponent `α ← F.sampleExp n d` and output `(d, F.smul (d, α, F.encode d (F.generator d)))`. -/
+/-- Fair-coin key generation for `groupHash` at group description `d` (hardened beyond textbook
+full-group sampling to exclude the identity second generator): draw an approximately uniform
+nonzero exponent `α ← F.sampleNonzeroExp n d` and output
+`(d, F.smul (d, α, F.encode d (F.generator d)))`. -/
 noncomputable def groupHashKeyGenProb (n : ℕ) (d : F.Desc) : ProbComp (F.Desc × List Bool) := do
-  let α ← F.sampleExp n d
+  let α ← F.sampleNonzeroExp n d
   return (d, F.smul (d, α, F.encode d (F.generator d)))
 
 /-- `groupHashKeyGenProb` is uniform strict PPT in `(1^n, d)` with output encoding
@@ -165,6 +188,8 @@ noncomputable def groupHashKeyGenProb (n : ℕ) (d : F.Desc) : ProbComp (F.Desc 
 theorem isPPTOn_groupHashKeyGenProb :
     IsPPTOn (encProd encUnary F.encDesc) (encProd F.encDesc encBits)
       (fun p : ℕ × F.Desc => F.groupHashKeyGenProb p.1 p.2) := by
+  have _ := F.isPPTOn_sampleNonzeroExp
+    (ComputableInPolyTime.fst encUnary F.encDesc) (ComputableInPolyTime.snd encUnary F.encDesc)
   realize_ppt [groupHashKeyGenProb]
 
 /-- Composed fair-coin key generator for `groupHash`: run a group-parameter generator `gen n` and
@@ -183,17 +208,18 @@ theorem isPPTOn_groupHashGenProb {gen : ℕ → ProbComp F.Desc}
   realize_ppt [groupHashGenProb]
 
 /-- Fair-coin setup distribution for `groupHash`: draw `d ← setup n` and run
-`F.groupHashKeyGenProb n d` using bounded fair-coin exponent sampling (`F.sampleExp`). -/
+`F.groupHashKeyGenProb n d` using bounded fair-coin nonzero exponent sampling
+(`F.sampleNonzeroExp`). -/
 noncomputable def groupHashSetupProb (setup : ℕ → PMF F.Desc) (n : ℕ) :
     PMF (F.Desc × List Bool) := do
   let d ← setup n
   ProbComp.eval (F.groupHashKeyGenProb n d)
 
-/-- The output law of `groupHashKeyGenProb n d` pushes forward the reduced `sampleExp` residue law
-by `α ↦ (d, F.encode d (α • F.generator d))`. -/
+/-- The output law of `groupHashKeyGenProb n d` pushes forward the reduced `sampleNonzeroExp`
+residue law by `α ↦ (d, F.encode d (α • F.generator d))`. -/
 theorem eval_groupHashKeyGenProb (n : ℕ) (d : F.Desc) :
     ProbComp.eval (F.groupHashKeyGenProb n d) =
-      ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))).map
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))).map
         (fun α => (d, F.encode d (α • F.generator d))) := by
   simp only [groupHashKeyGenProb, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_comp,
     F.smul_encode]
@@ -207,15 +233,17 @@ theorem eval_groupHashGenProb (gen : ℕ → ProbComp F.Desc) (n : ℕ) :
   simp only [groupHashGenProb, groupHashSetupProb, ProbComp.eval_bind, PMF.monad_bind_eq_bind]
 
 open Classical in
-/-- Replacing the exact-uniform exponent draw in `groupHashSetup` with bounded fair-coin sampling
-`groupHashSetupProb` changes the public-parameter distribution by statistical distance at most
-`1 / 2 ^ n`. -/
+/-- Replacing the exact-uniform nonzero exponent draw in `groupHashSetup` with bounded fair-coin
+nonzero sampling `groupHashSetupProb` changes the public-parameter distribution by statistical
+distance at most `1 / 2 ^ n`. -/
 theorem closeTo_groupHashSetupProb (setup : ℕ → PMF F.Desc) (n : ℕ) :
     CloseTo (F.groupHashSetup setup n) (F.groupHashSetupProb setup n) (1 / 2 ^ n : ℝ≥0) := by
   dsimp only [groupHashSetup, groupHashSetupProb, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
   refine CloseTo.bind_right (setup n) fun d _ => ?_
   rw [F.eval_groupHashKeyGenProb]
-  exact (F.closeTo_uniform_sampleExp n d).map fun α => (d, F.encode d (α • F.generator d))
+  simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using
+    (F.closeTo_sampleNonzeroExp_units n d).symm.map fun α =>
+      (d, F.encode d (α • F.generator d))
 
 /-- Domain validity predicate for `groupHash`: at group parameter `pk = (d, h)`, valid inputs are
 bit strings of length `2 * blockLen d`. -/
@@ -229,31 +257,43 @@ theorem validGroupHashInput_eq_true_iff (blockLen : F.Desc → ℕ) (n : ℕ)
     F.validGroupHashInput blockLen n pk x = true ↔ x.length = 2 * blockLen pk.1 :=
   beq_iff_eq
 
-/-- Discrete-logarithm hash function ([KatzLindell2020], Construction 9.78, p. 358), with the
-source's fixed input length `2 * blockLen d` and an encoded group element as output: given public
-parameter `pk = (d, h)` and input `x : List Bool`, split `x` at `w = blockLen d` into
-`(x.take w, x.drop w)` and evaluate
-`F.encodePedersenCommit (d, h, ofBits (x.take w), ofBits (x.drop w))`. -/
-def groupHash (blockLen : F.Desc → ℕ) (pk : F.Desc × List Bool) (x : List Bool) : List Bool :=
-  let w := blockLen pk.1
-  F.encodePedersenCommit (pk.1, pk.2, ofBits (x.take w), ofBits (x.drop w))
+/-- Length-checked discrete-logarithm hash function ([KatzLindell2020], Construction 9.78, p. 358,
+hardened with explicit input-length enforcement): given public parameter `pk = (d, h)` and input
+`x : List Bool`, return `none` unless `F.validGroupHashInput blockLen 0 pk x` holds
+(`x.length = 2 * blockLen d`); on valid inputs, split `x` at `w = blockLen d` into
+`(x.take w, x.drop w)` and return
+`some (F.encodePedersenCommit (d, h, ofBits (x.take w), ofBits (x.drop w)))`. -/
+def groupHash (blockLen : F.Desc → ℕ) (pk : F.Desc × List Bool) (x : List Bool) :
+    Option (List Bool) :=
+  if F.validGroupHashInput blockLen 0 pk x then
+    let w := blockLen pk.1
+    some (F.encodePedersenCommit (pk.1, pk.2, ofBits (x.take w), ofBits (x.drop w)))
+  else
+    none
 
-/-- On an encoded group element `F.encode d h`, `groupHash` computes the encoding of
-`F.pedersenCommit d h (ofBits (x.take (blockLen d))) (ofBits (x.drop (blockLen d)))`. -/
+/-- On an encoded group element `F.encode d h`, `groupHash` returns `some` of the encoding of
+`F.pedersenCommit d h (ofBits (x.take (blockLen d))) (ofBits (x.drop (blockLen d)))` when
+`x.length = 2 * blockLen d`, and `none` otherwise. -/
 @[simp]
 theorem groupHash_encode (blockLen : F.Desc → ℕ) (d : F.Desc) (h : F.Carrier d) (x : List Bool) :
     F.groupHash blockLen (d, F.encode d h) x =
-      F.encode d (F.pedersenCommit d h
-        (ofBits (x.take (blockLen d))) (ofBits (x.drop (blockLen d)))) := by
-  simp [groupHash]
+      if x.length = 2 * blockLen d then
+        some (F.encode d (F.pedersenCommit d h
+          (ofBits (x.take (blockLen d))) (ofBits (x.drop (blockLen d)))))
+      else
+        none := by
+  simp only [groupHash, validGroupHashInput, beq_iff_eq, encodePedersenCommit_encode]
 
-/-- When `x₁` has length `blockLen d`, hashing the concatenation `x₁ ++ x₂` under
-`(d, F.encode d h)` evaluates `F.encode d (F.pedersenCommit d h (ofBits x₁) (ofBits x₂))`. -/
+/-- When `x₁` and `x₂` each have length `blockLen d`, hashing the concatenation `x₁ ++ x₂` under
+`(d, F.encode d h)` returns `some (F.encode d (F.pedersenCommit d h (ofBits x₁) (ofBits x₂)))`. -/
 theorem groupHash_append_of_length_eq (blockLen : F.Desc → ℕ) (d : F.Desc) (h : F.Carrier d)
-    {x₁ x₂ : List Bool} (hx₁ : x₁.length = blockLen d) :
+    {x₁ x₂ : List Bool} (hx₁ : x₁.length = blockLen d) (hx₂ : x₂.length = blockLen d) :
     F.groupHash blockLen (d, F.encode d h) (x₁ ++ x₂) =
-      F.encode d (F.pedersenCommit d h (ofBits x₁) (ofBits x₂)) := by
-  rw [groupHash_encode, List.take_left' hx₁, List.drop_left' hx₁]
+      some (F.encode d (F.pedersenCommit d h (ofBits x₁) (ofBits x₂))) := by
+  have hlen : (x₁ ++ x₂).length = 2 * blockLen d := by
+    rw [List.length_append, hx₁, hx₂]
+    omega
+  rw [groupHash_encode, ite_eq_left hlen, List.take_left' hx₁, List.drop_left' hx₁]
 
 /-- Testing whether an input satisfies `validGroupHashInput blockLen` is computable in polynomial
 time whenever `blockLen` is computable in polynomial time in unary. -/
@@ -271,18 +311,18 @@ theorem computableInPolyTime_groupHash {blockLen : F.Desc → ℕ}
     (hblock : ComputableInPolyTime blockLen F.encDesc encUnary) :
     ComputableInPolyTime
       (fun p : (F.Desc × List Bool) × List Bool => F.groupHash blockLen p.1 p.2)
-      (encProd (encProd F.encDesc encBits) encBits) encBits := by
+      (encProd (encProd F.encDesc encBits) encBits) (encOption encBits) := by
   have _ := F.computableInPolyTime_encodePedersenCommit
-  realize_ppt [groupHash]
+  realize_ppt [groupHash, validGroupHashInput]
 
 /-- **Collision extraction for `groupHash`** (step 2 of the proof of [KatzLindell2020],
-Theorem 9.79, pp. 358–359): if `2 ^ blockLen d ≤ F.order d`, any valid collision `(x, y)` for
+Theorem 9.79, pp. 358-359): if `2 ^ blockLen d ≤ F.order d`, any valid collision `(x, y)` for
 `groupHash blockLen` under `(d, F.encode d (α • F.generator d))` recovers `α` with
 `extractNat`. -/
 theorem extractNat_eq_of_isCollisionFor_groupHash (blockLen : F.Desc → ℕ)
     (n : ℕ) (d : F.Desc) (α : ZMod (F.order d)) {x y : List Bool}
     (hsize : 2 ^ blockLen d ≤ F.order d)
-    (hcoll : isCollisionFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+    (hcoll : isCollisionFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
       (F.groupHash blockLen) (F.validGroupHashInput blockLen)
       n (d, F.encode d (α • F.generator d)) x y = true) :
     let w := blockLen d
@@ -292,9 +332,10 @@ theorem extractNat_eq_of_isCollisionFor_groupHash (blockLen : F.Desc → ℕ)
   dsimp only
   set w := blockLen d
   rw [isCollisionFor_eq_true_iff, validGroupHashInput_eq_true_iff,
-    validGroupHashInput_eq_true_iff, groupHash_encode, groupHash_encode] at hcoll
+    validGroupHashInput_eq_true_iff] at hcoll
   rcases hcoll with ⟨hx_len, hy_len, hne, hhash⟩
   dsimp only at hx_len hy_len
+  rw [groupHash_encode, groupHash_encode, ite_eq_left hx_len, ite_eq_left hy_len] at hhash
   -- Two `w`-bit words that agree modulo the order are equal.
   have hcast {u v : List Bool} (hu : u.length = w) (hv : v.length = w)
       (h : (ofBits u : ZMod (F.order d)) = ofBits v) : u = v := by
@@ -302,30 +343,37 @@ theorem extractNat_eq_of_isCollisionFor_groupHash (blockLen : F.Desc → ℕ)
     rw [ZMod.val_natCast_of_lt ((ofBits_lt_two_pow u).trans_le (hu ▸ hsize)),
       ZMod.val_natCast_of_lt ((ofBits_lt_two_pow v).trans_le (hv ▸ hsize))] at hval
     exact ofBits_injective_of_length_eq (hu.trans hv.symm) hval
-  refine F.extractNat_eq_of_pedersenCommit_eq d α (fun h => hne ?_) (F.encode_injective d hhash)
+  refine F.extractNat_eq_of_pedersenCommit_eq d α (fun h => hne ?_)
+    (F.encode_injective d (Option.some.inj hhash))
   rw [← List.take_append_drop w x, ← List.take_append_drop w y,
     hcast (by rw [List.length_take, hx_len]; omega) (by rw [List.length_take, hy_len]; omega)
       (Prod.mk.inj h).1,
     hcast (by rw [List.length_drop, hx_len]; omega) (by rw [List.length_drop, hy_len]; omega)
       (Prod.mk.inj h).2]
 
-/-- Turn a `groupHash` collision finder into a discrete-logarithm adversary by splitting the two
-candidate colliding words at `blockLen d` and extracting `α` with `extractNat` in binary
-([KatzLindell2020], Theorem 9.79, pp. 358–359). -/
+/-- Turn a `groupHash` collision finder into a discrete-logarithm adversary
+([KatzLindell2020], Theorem 9.79, pp. 358-359): if the challenge element equals the encoded
+identity `F.smul (pk.1, 0, F.encode pk.1 (F.generator pk.1))`, return `[]` (`ofBits [] = 0`);
+otherwise run `adversary`, split the candidate colliding words at `blockLen pk.1`, and extract `α`
+with `extractNat` in binary. Handling the identity challenge directly preserves an exact zero-loss
+reduction from nonzero-generator `groupHashSetup` to full-group `discreteLogGame`. -/
 def groupHashToDLAdversary (blockLen : F.Desc → ℕ)
     (adversary : CollisionFinderFor (F.Desc × List Bool))
-    (n : ℕ) (pk : F.Desc × List Bool) : ProbComp (List Bool) := do
-  let pair ← adversary n pk
-  let w := blockLen pk.1
-  return (extractNat (F.order pk.1)
-    (ofBits (pair.2.drop w)) (ofBits (pair.1.take w))
-    (ofBits (pair.1.drop w)) (ofBits (pair.2.take w))).bits
+    (n : ℕ) (pk : F.Desc × List Bool) : ProbComp (List Bool) :=
+  if pk.2 == F.smul (pk.1, 0, F.encode pk.1 (F.generator pk.1)) then
+    pure []
+  else do
+    let pair ← adversary n pk
+    let w := blockLen pk.1
+    return (extractNat (F.order pk.1)
+      (ofBits (pair.2.drop w)) (ofBits (pair.1.take w))
+      (ofBits (pair.1.drop w)) (ofBits (pair.2.take w))).bits
 
 /-- **Ideal-sampling collision-to-discrete-logarithm reduction step** (a step of [KatzLindell2020],
-Theorem 9.79, pp. 358–359): under the exact-uniform `F.groupHashSetup setup` law, whenever every
-group `d` in the support of `setup n` satisfies `2 ^ blockLen d ≤ F.order d`, the collision-finding
-success probability of `adversary` is at most the discrete-logarithm success probability of
-`F.groupHashToDLAdversary blockLen adversary`. See
+Theorem 9.79, pp. 358-359): under the exact-uniform nonzero `F.groupHashSetup setup` law, whenever
+every group `d` in the support of `setup n` satisfies `2 ^ blockLen d ≤ F.order d`, the
+collision-finding success probability of `adversary` is at most the discrete-logarithm success
+probability of `F.groupHashToDLAdversary blockLen adversary`. See
 `succProbability_collisionGameFor_groupHash_setupProb_le_discreteLogGame` for the fair-coin
 `groupHashSetupProb` transfer with `+ 1 / 2 ^ n` slack. -/
 theorem succProbability_collisionGameFor_groupHash_le_discreteLogGame
@@ -333,23 +381,57 @@ theorem succProbability_collisionGameFor_groupHash_le_discreteLogGame
     (adversary : CollisionFinderFor (F.Desc × List Bool)) (n : ℕ)
     (hsize : ∀ d ∈ (setup n).support, 2 ^ blockLen d ≤ F.order d) :
     Game.succProbability
-      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
         (F.groupHashSetup setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen)
         adversary n) ≤
       Game.succProbability
         (F.discreteLogGame setup (F.groupHashToDLAdversary blockLen adversary) n) := by
+  apply Game.succProbability_mono
   dsimp only [collisionGameFor, Game.withSetup, collisionExperiment, groupHashSetup,
-    discreteLogGame, groupHashToDLAdversary,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+    discreteLogGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
   simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  refine Game.succProbability_bind_mono_on_support (setup n) fun d hd =>
-    Game.succProbability_bind_mono_on_support _ fun α _ =>
-      Game.succProbability_bind_mono_on_support _ fun pair _ => ?_
-  by_cases hcoll : isCollisionFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
-      (F.groupHash blockLen) (F.validGroupHashInput blockLen)
-      n (d, F.encode d (α • F.generator d)) pair.1 pair.2 = true
-  · simp [hcoll, F.extractNat_eq_of_isCollisionFor_groupHash blockLen n d α (hsize d hd) hcoll]
-  · simp [Game.succProbability, Bool.eq_false_iff.mpr hcoll]
+  refine PMF.bind_apply_mono_on_support (setup n) _ fun d hd => ?_
+  let f : ZMod (F.order d) → PMF Bool := fun α =>
+    (ProbComp.eval (F.groupHashToDLAdversary blockLen adversary n
+      (d, F.encode d (α • F.generator d)))).bind fun guess =>
+      PMF.pure (decide ((ofBits guess : ZMod (F.order d)) = α))
+  have hzero : F.smul (d, 0, F.encode d (F.generator d)) =
+      F.encode d ((0 : ZMod (F.order d)) • F.generator d) := by
+    rw [F.smul_encode, Nat.cast_zero]
+  have hle_units :
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun α =>
+        (ProbComp.eval (adversary n
+          (d, F.encode d ((α : ZMod (F.order d)) • F.generator d)))).bind fun pair =>
+          PMF.pure (isCollisionFor (Param := F.Desc × List Bool)
+            (Digest := fun _ => Option (List Bool))
+            (F.groupHash blockLen) (F.validGroupHashInput blockLen)
+            n (d, F.encode d ((α : ZMod (F.order d)) • F.generator d)) pair.1 pair.2)) true ≤
+        ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun α =>
+          f (α : ZMod (F.order d))) true := by
+    refine PMF.bind_apply_mono_on_support _ _ fun α _ => ?_
+    have hne : (F.encode d ((α : ZMod (F.order d)) • F.generator d) ==
+        F.smul (d, 0, F.encode d (F.generator d))) = false := by
+      rw [hzero, beq_eq_false_iff_ne]
+      intro heq
+      exact α.ne_zero (F.smul_generator_injective d (F.encode_injective d heq))
+    simp only [f, groupHashToDLAdversary, hne, Bool.false_eq_true, ↓reduceIte,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+    refine PMF.bind_apply_mono_on_support _ _ fun pair _ => ?_
+    by_cases hcoll : isCollisionFor (Param := F.Desc × List Bool)
+        (Digest := fun _ => Option (List Bool))
+        (F.groupHash blockLen) (F.validGroupHashInput blockLen)
+        n (d, F.encode d ((α : ZMod (F.order d)) • F.generator d)) pair.1 pair.2 = true
+    · simp only [hcoll, ofBits_bits,
+        F.extractNat_eq_of_isCollisionFor_groupHash blockLen n d (α : ZMod (F.order d))
+          (hsize d hd) hcoll,
+        decide_true, le_rfl]
+    · simp only [Bool.eq_false_iff.mpr hcoll, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
+        zero_le]
+  have hf0 : f 0 true = 1 := by
+    simp only [f, groupHashToDLAdversary, hzero, beq_iff_eq, ↓reduceIte, ProbComp.eval_pure,
+      PMF.pure_bind, ofBits, List.foldr_nil, Nat.cast_zero, decide_true, PMF.pure_apply_self]
+  exact hle_units.trans
+    (Cslib.Probability.PMF.uniformOfFintype_units_bind_le_uniformOfFintype f hf0)
 
 /-- `groupHashToDLAdversary` is uniform strict PPT whenever `blockLen` is computable in polynomial
 time in unary and `adversary` is uniform strict PPT. -/
@@ -363,26 +445,26 @@ theorem isPPTOn_groupHashToDLAdversary {blockLen : F.Desc → ℕ}
   realize_ppt [groupHashToDLAdversary]
 
 /-- **Fair-coin collision-to-discrete-logarithm reduction** (a step of [KatzLindell2020],
-Theorem 9.79, pp. 358–359): whenever every group `d` in the support of `setup n` satisfies
+Theorem 9.79, pp. 358-359): whenever every group `d` in the support of `setup n` satisfies
 `2 ^ blockLen d ≤ F.order d`, the collision-finding success probability of `adversary` under the
-fair-coin key distribution `F.groupHashSetupProb setup` is at most the discrete-logarithm success
-probability of `F.groupHashToDLAdversary blockLen adversary` plus `1 / 2 ^ n`. -/
+fair-coin nonzero key distribution `F.groupHashSetupProb setup` is at most the discrete-logarithm
+success probability of `F.groupHashToDLAdversary blockLen adversary` plus `1 / 2 ^ n`. -/
 theorem succProbability_collisionGameFor_groupHash_setupProb_le_discreteLogGame
     (setup : ℕ → PMF F.Desc) (blockLen : F.Desc → ℕ)
     (adversary : CollisionFinderFor (F.Desc × List Bool)) (n : ℕ)
     (hsize : ∀ d ∈ (setup n).support, 2 ^ blockLen d ≤ F.order d) :
     Game.succProbability
-      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
         (F.groupHashSetupProb setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen)
         adversary n) ≤
       Game.succProbability
         (F.discreteLogGame setup (F.groupHashToDLAdversary blockLen adversary) n) +
         1 / 2 ^ n := by
   have hadv : Game.advantage
-      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
         (F.groupHashSetupProb setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen)
         adversary n)
-      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+      (collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
         (F.groupHashSetup setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen)
         adversary n) ≤ 1 / 2 ^ n := by
     dsimp only [collisionGameFor, Game.withSetup, PMF.monad_bind_eq_bind]
@@ -393,19 +475,20 @@ theorem succProbability_collisionGameFor_groupHash_setupProb_le_discreteLogGame
         setup blockLen adversary n hsize) le_rfl)
 
 /-- **Fair-coin encoded collision resistance of `groupHash` under `DiscreteLog`** (encoded
-collision-resistance reduction after [KatzLindell2020], Section 9.4.2, Theorem 9.79, pp. 358–359):
-under `F.groupHashSetupProb setup` (fair-coin `F.sampleExp` exponent sampling via
+collision-resistance reduction after [KatzLindell2020], Section 9.4.2, Theorem 9.79, pp. 358-359):
+under `F.groupHashSetupProb setup` (fair-coin `F.sampleNonzeroExp` nonzero exponent sampling via
 `groupHashKeyGenProb`), if `F.DiscreteLog setup` holds, `blockLen` is computable in polynomial time
 in unary, and `2 ^ blockLen d ≤ F.order d` for every `d ∈ (setup n).support` at all sufficiently
-large `n`, then `F.groupHash blockLen` is collision-resistant on `F.validGroupHashInput blockLen`.
-Fixed digest width, compression, and an efficient group-parameter generator `setup` remain separate
-packaging obligations (when `setup` is realized by an `IsPPTOn` generator `gen`,
-`F.groupHashGenProb gen` is uniform strict PPT by `isPPTOn_groupHashGenProb`). -/
+large `n`, then `F.groupHash blockLen` (with explicit `validGroupHashInput` length checking) is
+collision-resistant on `F.validGroupHashInput blockLen`. Fixed digest width, compression, and an
+efficient group-parameter generator `setup` remain separate packaging obligations (when `setup` is
+realized by an `IsPPTOn` generator `gen`, `F.groupHashGenProb gen` is uniform strict PPT by
+`isPPTOn_groupHashGenProb`). -/
 theorem DiscreteLog.collisionResistantForOn_groupHash_setupProb {F : PrimeOrderGroupFamily}
     {setup : ℕ → PMF F.Desc} (hDL : F.DiscreteLog setup)
     {blockLen : F.Desc → ℕ} (hblock : ComputableInPolyTime blockLen F.encDesc encUnary)
     (hsize : ∀ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, 2 ^ blockLen d ≤ F.order d) :
-    CollisionResistantForOn (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+    CollisionResistantForOn (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
       (encProd F.encDesc encBits) (F.groupHashSetupProb setup) (F.groupHash blockLen)
       (F.validGroupHashInput blockLen) := by
   refine CollisionResistantForOn.of_negligible fun adversary hA => negligible_of_eventually_le

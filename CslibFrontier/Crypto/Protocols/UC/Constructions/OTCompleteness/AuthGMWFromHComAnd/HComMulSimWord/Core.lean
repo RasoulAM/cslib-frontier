@@ -23,16 +23,17 @@ Three representation choices keep additive encoded-state growth and outgoing req
 independent of both the current state and `PPTParam.replyBound` (even on arbitrary off-trace
 decoded states):
 
-1. **In-bounds `MulSpec` filtering (`reqGet`):** `initR` and `startOT1` store a `MulSpec` returned
-   by `queryMul` only when `sp.inBounds c = true`, and `reqGet` filters lookups by `inBounds c`.
-   Against `fHComMul cap` (and `fHComMulWord cap`), every recorded request satisfies `inBounds c`,
-   so no reachable transition changes, while stored specs and outgoing `reqMul` queries stay bounded
-   by `encNat c`.
+1. **In-bounds `MulSpec` filtering (`lookupMulReq`):** `initR` and `startOT1` store a `MulSpec`
+   returned by `queryMul` only when `sp.inBounds c = true`, and `lookupMulReq` (shared via
+   `AuthGMWFromHComAnd.MulOTWord`) filters lookups by `inBounds c`. Against `fHComMul cap` (and
+   `fHComMulWord cap`), every recorded request satisfies `inBounds c`, so no reachable transition
+   changes, while stored specs and outgoing `reqMul` queries stay bounded by `encNat c`.
 2. **Split, width-normalized OT tables (`MulOTWordState`):** per-session `OTState (List Bool)`
    fields live in four separate prepend-only lists (`msgs`, `choice`, `deliv`, `abort`) without
-   storing `msgLen`, and `MulOTWordState.get` normalizes sender messages through
-   `fitOTMessages (mulOTLen κ)`. Updating one field never re-copies another field's payload, and
-   `populateP1ChoicesWord` always copies width-`mulOTLen κ` vectors.
+   storing `msgLen` (shared via `AuthGMWFromHComAnd.MulOTWord`), and `MulOTWordState.toSession`
+   normalizes sender messages through `fitOTMessages (mulOTLen κ)`. Updating one field never
+   re-copies another field's payload, and `populateP1ChoicesWord` always copies width-`mulOTLen κ`
+   vectors.
 3. **Compact party-`0` OT marker and trailing `hcom`:** `hComMulSim` never reads `p0.bits` or
    `p1.bits` and only stores all-zero pairs in `p0.otData`, so `MulP0SimWord.otStarted` tracks only
    the started `(mId, j)` pairs. `hcom : HComAndWordState` is the trailing unframed field of
@@ -161,26 +162,6 @@ dec_structure encMulP1SimWord mulP1SimWordDecoder : MulP1SimWord where
   outShare : (Decoder.list (Decoder.nat.pair Decoder.bool)),
   aborted : (Decoder.list Decoder.nat)
 
-/-- Split prepend-only association-list word state for `MulOTSID → FixedLenOTState` at fixed width
-`mulOTLen κ`. -/
-structure MulOTWordState : Type where
-  /-- Sender message pairs keyed by `MulOTSID`. -/
-  msgs : List (MulOTSID × OTMessages (List Bool)) := []
-  /-- Receiver choice bits keyed by `MulOTSID`. -/
-  choice : List (MulOTSID × Bool) := []
-  /-- Delivered OT session identifiers. -/
-  deliv : List MulOTSID := []
-  /-- Aborted OT session identifiers. -/
-  abort : List MulOTSID := []
-  deriving DecidableEq, Repr
-
-/-- Framed tuple encoding and total decoder for `MulOTWordState`. -/
-dec_structure encMulOTWordState mulOTWordStateDecoder : MulOTWordState where
-  msgs : (Decoder.list (mulOTSIDDecoder.pair otBitsMsgsDecoder)),
-  choice : (Decoder.list (mulOTSIDDecoder.pair Decoder.bool)),
-  deliv : (Decoder.list mulOTSIDDecoder),
-  abort : (Decoder.list mulOTSIDDecoder)
-
 /-- Association-list word state for `hComMulSimWord`, placing `hcom` last so it is unframed. -/
 structure HComMulSimWordState : Type where
   /-- Simulated local state of party `0`. -/
@@ -236,12 +217,6 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
   | failed
 
 /-! ### Pure lookup, bit-vector, layout, and `HComAndWordState` helpers -/
-
-/-- Look up `mId` in a request table, discarding entries outside `MulSpec.inBounds c`. -/
-@[expose] def reqGet (c : ℕ) (l : List (ℕ × MulSpec)) (mId : ℕ) : Option MulSpec :=
-  match l.lookup mId with
-  | some sp => if sp.inBounds c then some sp else none
-  | none => none
 
 /-- Classify an `Option HComAndOutput` opening poll into the finite `OpenPoll` summary. -/
 @[expose] def classifyOpen : Option HComAndOutput → OpenPoll
@@ -408,70 +383,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
         (tr.ys.getD t false)))).1
     verifyB2Step acc pb (tr.as.getD t false)) (.passed [])
 
-/-! ### `MulOTWordState` operations and `populateP1ChoicesWord` -/
-
-/-- Interpret `ot` at session `sid` as a `FixedLenOTState` of width `mulOTLen κ`, normalizing any
-stored sender messages via `fitOTMessages`. -/
-@[expose] def MulOTWordState.get (κ : ℕ) (ot : MulOTWordState) (sid : MulOTSID) :
-    FixedLenOTState where
-  msgLen := mulOTLen κ
-  ot :=
-    { senderMsgs := (ot.msgs.lookup sid).map (fitOTMessages (mulOTLen κ))
-      receiverChoice := ot.choice.lookup sid
-      delivered := ot.deliv.contains sid
-      aborted := ot.abort.contains sid }
-
-/-- Receiver `1`'s observable output for session `sid` using `fitOTMessages`. -/
-@[expose] def MulOTWordState.recvOut (κ : ℕ) (ot : MulOTWordState) (sid : MulOTSID) :
-    Option (OTOutput (List Bool)) :=
-  if ot.abort.contains sid then some .aborted
-  else if ot.deliv.contains sid then
-    match ot.msgs.lookup sid, ot.choice.lookup sid with
-    | some msgs, some b => some (.delivered ((fitOTMessages (mulOTLen κ) msgs).select b))
-    | _, _ => none
-  else none
-
-/-- Public `OTStatus` flags for session `sid`. -/
-@[expose] def MulOTWordState.statusOf (ot : MulOTWordState) (sid : MulOTSID) : OTStatus where
-  senderReady := (ot.msgs.lookup sid).isSome
-  receiverReady := (ot.choice.lookup sid).isSome
-  delivered := ot.deliv.contains sid
-  aborted := ot.abort.contains sid
-
-/-- Word-state counterpart of `multiOTStepIn` at security parameter `κ`. -/
-@[expose] def MulOTWordState.stepIn (κ : ℕ) (i : Fin 2)
-    (req : SubSessionInput MulOTSID (OTInput (List Bool))) (ot : MulOTWordState) :
-    Option (OTOutput (List Bool)) × MulOTWordState :=
-  if i = 0 then
-    match req.input with
-    | .send msgs =>
-      if (ot.msgs.lookup req.ssid).isNone then
-        (none, { ot with msgs := (req.ssid, fitOTMessages (mulOTLen κ) msgs) :: ot.msgs })
-      else (none, ot)
-    | .choose _ | .query => (none, ot)
-  else
-    match req.input with
-    | .choose b =>
-      if (ot.choice.lookup req.ssid).isNone then
-        (none, { ot with choice := (req.ssid, b) :: ot.choice })
-      else (none, ot)
-    | .query => (ot.recvOut κ req.ssid, ot)
-    | .send _ => (none, ot)
-
-/-- Word-state counterpart of `multiOTStepBack`. -/
-@[expose] def MulOTWordState.stepBack (q : SubSessionBackdoor MulOTSID OTBackdoor)
-    (ot : MulOTWordState) :
-    OTBackdoorReply × MulOTWordState :=
-  match q.query with
-  | .query => (.status (ot.statusOf q.ssid), ot)
-  | .deliver =>
-    if (ot.msgs.lookup q.ssid).isSome && (ot.choice.lookup q.ssid).isSome &&
-        !ot.abort.contains q.ssid then
-      (.ack, { ot with deliv := q.ssid :: ot.deliv })
-    else (.ack, ot)
-  | .abort =>
-    if !ot.deliv.contains q.ssid then (.ack, { ot with abort := q.ssid :: ot.abort })
-    else (.ack, ot)
+/-! ### `populateP1ChoicesWord` -/
 
 /-- Single-repetition body of `populateP1ChoicesWord`. -/
 @[expose] def populateP1Step (c κ mId : ℕ) (sp : MulSpec) (cs : List Bool) (ot : MulOTWordState)
@@ -498,7 +410,7 @@ stored sender messages via `fitOTMessages`. -/
 /-- Interpret `MulP0SimWord` as `MulP0State` at `(c, κ)`. -/
 @[expose] def MulP0SimWord.toP0State (c κ : ℕ) (p : MulP0SimWord) : MulP0State where
   bits _ := none
-  req mId := reqGet c p.req mId
+  req mId := lookupMulReq c p.req mId
   rBit mId := p.rBit.lookup mId
   otData mId j :=
     if p.otStarted.contains (mId, j) then
@@ -515,7 +427,7 @@ stored sender messages via `fitOTMessages`. -/
 /-- Interpret `MulP1SimWord` as `MulP1State` at capacity `c`. -/
 @[expose] def MulP1SimWord.toP1State (c : ℕ) (p : MulP1SimWord) : MulP1State where
   bits _ := none
-  req mId := reqGet c p.req mId
+  req mId := lookupMulReq c p.req mId
   choice mId j := p.choice.lookup (mId, j)
   recvV mId j := p.recvV.lookup (mId, j)
   ready0 mId j := p.ready0.contains (mId, j)
@@ -532,7 +444,7 @@ stored sender messages via `fitOTMessages`. -/
     HComMulSimState where
   hyb := { p0 := s.p0.toP0State c κ, p1 := s.p1.toP1State c }
   hcom := s.hcom.toHComAndState
-  ot := s.ot.get κ
+  ot := s.ot.toSession (mulOTLen κ)
   chal1Data mId j := (s.chal1Data.lookup (mId, j)).map fun t => (t.es, t.ys, t.as)
   chal2Data mId j := (s.chal2Data.lookup (mId, j)).map fun t => (t.es, t.ys, t.as)
 
@@ -669,7 +581,8 @@ stored sender messages via `fitOTMessages`. -/
 @[expose] def sub1LazyGuard (c κ : ℕ) (C : Finset (Fin 2)) (sid : MulOTSID)
     (s : HComMulSimWordState) : Bool :=
   decide ((0 : Fin 2) ∉ C) && decide ((1 : Fin 2) ∈ C) && decide (sid.mId < c) &&
-    decide (sid.rep < mulCheckReps κ) && (reqGet c s.p0.req sid.mId == some sid.spec) &&
+    decide (sid.rep < mulCheckReps κ) &&
+    (lookupMulReq c s.p0.req sid.mId == some sid.spec) &&
     (s.ot.msgs.lookup sid).isSome && !s.ot.deliv.contains sid && !s.ot.abort.contains sid
 
 /-- Word-state handler for subroutine `1` (multi-session string OT) backdoor traffic. -/
@@ -703,7 +616,7 @@ stored sender messages via `fitOTMessages`. -/
   match subQ with
   | .inl (i, x) =>
     if i ∈ C then
-      let r := s.ot.stepIn κ i x
+      let r := s.ot.stepIn (mulOTLen κ) true i x
       pure (.inl r.1, { s with ot := r.2 })
     else pure (.inl none, s)
   | .inr bq => simSub1BackWord c κ C bq s
@@ -734,12 +647,12 @@ stored sender messages via `fitOTMessages`. -/
   let L := mulOTLen κ
   if (0 : Fin 2) ∉ C && mId < c && j < K && !s.p0.otStarted.contains (mId, j) &&
       !s.p0.aborted.contains mId && (s.p0.rBit.lookup mId).isSome then
-    match reqGet c s.p0.req mId with
+    match lookupMulReq c s.p0.req mId with
     | some sp =>
       let zsU := List.replicate L false
       let h1 := commitZerosRangeWord 0 (slotMaskR c κ mId j 0) (2 * K) s.hcom
       let h2 := commitZerosRangeWord 0 (slotMaskU c κ mId j 0) L h1
-      let ot' := (s.ot.stepIn κ 0 ⟨⟨sp, mId, j⟩, .send ⟨zsU, zsU⟩⟩).2
+      let ot' := (s.ot.stepIn (mulOTLen κ) true 0 ⟨⟨sp, mId, j⟩, .send ⟨zsU, zsU⟩⟩).2
       { s with p0 := { s.p0 with otStarted := (mId, j) :: s.p0.otStarted }, hcom := h2, ot := ot' }
     | none => s
   else s
@@ -752,7 +665,7 @@ stored sender messages via `fitOTMessages`. -/
   if (0 : Fin 2) ∉ C && mId < c && j < K && s.p0.otStarted.contains (mId, j) &&
       !s.p0.chal1Done.contains (mId, j) && decide (es.length = K) &&
       !s.p0.aborted.contains mId then
-    match reqGet c s.p0.req mId with
+    match lookupMulReq c s.p0.req mId with
     | some sp => do
       let ys ← ProbOracleComp.sample (uniformBits K)
       let as ← sampleOrPure K (deriveA? κ 0 C s.ot ⟨sp, mId, j⟩ es ys)
@@ -775,7 +688,7 @@ stored sender messages via `fitOTMessages`. -/
     | some es => pure (.challenge (some es), s)
     | none =>
       if s.p0.otStarted.contains (mId, j) then
-        match reqGet c s.p0.req mId with
+        match lookupMulReq c s.p0.req mId with
         | some sp =>
           let oc := (s.hcom.stepInput 0 (.queryCommit (slotChoiceC c κ mId j))).1
           let ov := pollRangeWord 0 (slotRecvV c κ mId j 0) L s.hcom
@@ -820,7 +733,7 @@ stored sender messages via `fitOTMessages`. -/
   if (0 : Fin 2) ∉ C && mId < c && (s.p0.beaverD.lookup mId).isNone &&
       !s.p0.aborted.contains mId && allLookupTrue s.p0.sessOk mId (mulCheckReps κ) &&
       (s.p0.rBit.lookup mId).isSome then
-    match reqGet c s.p0.req mId with
+    match lookupMulReq c s.p0.req mId with
     | some sp => do
       let oc ← qIdealHComBack (.hcom ⟨0, .queryCommit sp.idA⟩)
       if oc == some (.committed sp.idA) then
@@ -846,7 +759,7 @@ stored sender messages via `fitOTMessages`. -/
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (0 : Fin 2) ∉ C && mId < c && (s.p0.beaverU.lookup mId).isNone &&
       !s.p0.aborted.contains mId && (s.p0.rBit.lookup mId).isSome then
-    match reqGet c s.p0.req mId, s.p0.beaverD.lookup mId with
+    match lookupMulReq c s.p0.req mId, s.p0.beaverD.lookup mId with
     | some sp, some d => do
       let ocu ← qIdealHComBack (.hcom ⟨0, .queryCommit sp.idU⟩)
       if ocu != some (.committed sp.idU) then
@@ -877,7 +790,7 @@ stored sender messages via `fitOTMessages`. -/
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (0 : Fin 2) ∉ C && mId < c && (s.p0.outShare.lookup mId).isNone &&
       !s.p0.aborted.contains mId then
-    match reqGet c s.p0.req mId, s.p0.beaverD.lookup mId, s.p0.beaverU.lookup mId with
+    match lookupMulReq c s.p0.req mId, s.p0.beaverD.lookup mId, s.p0.beaverU.lookup mId with
     | some sp, some d, some uSim =>
       match classifyOpen (s.hcom.stepInput 0 (.queryOpen (linCheckV c κ mId sp.idV d))).1 with
       | .opened false => do
@@ -902,7 +815,7 @@ stored sender messages via `fitOTMessages`. -/
     match extractMulReq r 1 with
     | some sp =>
       if sp.inBounds c then
-        let ot' := (s.ot.stepIn κ 1 ⟨⟨sp, mId, j⟩, .choose false⟩).2
+        let ot' := (s.ot.stepIn (mulOTLen κ) true 1 ⟨⟨sp, mId, j⟩, .choose false⟩).2
         let p1' := { s.p1 with
           req := (mId, sp) :: s.p1.req
           choice := ((mId, j), false) :: s.p1.choice }
@@ -919,9 +832,9 @@ stored sender messages via `fitOTMessages`. -/
   if (1 : Fin 2) ∉ C && mId < c && j < mulCheckReps κ &&
       (s.p1.recvV.lookup (mId, j)).isNone && !s.p1.aborted.contains mId &&
       (s.p1.choice.lookup (mId, j)).isSome then
-    match reqGet c s.p1.req mId with
+    match lookupMulReq c s.p1.req mId with
     | some sp =>
-      match classifyOT L (s.ot.recvOut κ ⟨sp, mId, j⟩) with
+      match classifyOT L (s.ot.recvOut L ⟨sp, mId, j⟩) with
       | .opened true =>
         let zs := List.replicate L false
         let h1 := (s.hcom.stepInput 1 (.commit (slotChoiceC c κ mId j) false)).2
@@ -950,7 +863,7 @@ stored sender messages via `fitOTMessages`. -/
       let rd' := (mId, j) :: s.p1.ready0
       let p1a := { s.p1 with ready0 := rd' }
       if (0 : Fin 2) ∈ C && allContainsPair rd' mId K then
-        match reqGet c s.p1.req mId with
+        match lookupMulReq c s.p1.req mId with
         | some sp => do
           let cs ← ProbOracleComp.sample (uniformBits K)
           let res := populateP1ChoicesWord c κ mId sp cs s.ot K (p1a, s.hcom)
@@ -1057,7 +970,7 @@ stored sender messages via `fitOTMessages`. -/
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (1 : Fin 2) ∉ C && mId < c && (s.p1.beaverE.lookup mId).isNone &&
       !s.p1.aborted.contains mId && allLookupTrue s.p1.check2Ok mId (mulCheckReps κ) then
-    match reqGet c s.p1.req mId with
+    match lookupMulReq c s.p1.req mId with
     | some sp => do
       let oc ← qIdealHComBack (.hcom ⟨1, .queryCommit sp.idB⟩)
       if oc == some (.committed sp.idB) then
@@ -1082,7 +995,7 @@ stored sender messages via `fitOTMessages`. -/
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (1 : Fin 2) ∉ C && mId < c && (s.p1.beaverV.lookup mId).isNone &&
       !s.p1.aborted.contains mId then
-    match reqGet c s.p1.req mId, s.p1.beaverE.lookup mId with
+    match lookupMulReq c s.p1.req mId, s.p1.beaverE.lookup mId with
     | some sp, some e => do
       let ocv ← qIdealHComBack (.hcom ⟨1, .queryCommit sp.idV⟩)
       if ocv != some (.committed sp.idV) then
@@ -1120,7 +1033,7 @@ stored sender messages via `fitOTMessages`. -/
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (1 : Fin 2) ∉ C && mId < c && (s.p1.outShare.lookup mId).isNone &&
       !s.p1.aborted.contains mId then
-    match reqGet c s.p1.req mId, s.p1.beaverE.lookup mId, s.p1.beaverV.lookup mId with
+    match lookupMulReq c s.p1.req mId, s.p1.beaverE.lookup mId, s.p1.beaverV.lookup mId with
     | some sp, some e, some vSim =>
       let pd := classifyOpen (s.hcom.stepInput 1 (.queryOpen (linD c κ mId sp.idA))).1
       let pw := classifyOpen (s.hcom.stepInput 1 (.queryOpen (linCheckU c κ mId sp.idU e))).1
