@@ -113,7 +113,7 @@ formulations. The remaining entries are background references.
   Cryptology -- ASIACRYPT 2016, LNCS 10031, Springer, 2016, pp. 3–33.
 * [I. Chillotti, N. Gama, M. Georgieva, and M. Izabachène, *Faster Packed Homomorphic Operations
   and Efficient Circuit Bootstrapping for TFHE*][ChillottiGamaGeorgievaIzabachene2017], Advances in
-  Cryptology -- ASIACRYPT 2017, LNCS 10625, Springer, 2017, pp. 377–408 (Cryptology ePrint Archive,
+  Cryptology -- ASIACRYPT 2017, LNCS 10624, Springer, 2017, pp. 377–408 (Cryptology ePrint Archive,
   Report 2017/430).
 * [C. Gentry, A. Sahai, and B. Waters, *Homomorphic Encryption from Learning with Errors:
   Conceptually-Simpler, Asymptotically-Faster, Attribute-Based*][GentrySahaiWaters2013], Advances
