@@ -62,7 +62,8 @@ This module complements three existing components of the library:
 `CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`, projected from `LeveledParams.ValidKeys` via
 `.toValidRelinKeys`) so no rotation keys are required. `ckksChebBSGS` is kept unexposed (matching
 `encrypt`, `decrypt`, `rescale`, `rotate`, and `diagLinear`) and its internal evaluation helpers
-are `private`, except the single-level drop `ckksDropLevel`, which is exported (unexposed) for
+are `private`, except the trivial scalar encryption `ckksScalar`, the linear-combination rescale
+`ckksLinCombRescale`, and the single-level drop `ckksDropLevel`, which are exported (unexposed) for
 reuse by downstream circuits; `ckksChebBSGSErr` and its error helpers (reusing `rescaleNoise` and
 `mulRescaleErr` from `CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`) are marked `@[expose]`
 so ordinary `module` clients can unfold them to evaluate bounds and discharge no-wrap-around
@@ -80,6 +81,9 @@ rescale are out of scope. No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.linCombErr`, `Cslib.Crypto.RLWE.CKKS.dropErr`,
   `Cslib.Crypto.RLWE.CKKS.babyTableErr`, `Cslib.Crypto.RLWE.CKKS.giantHeadErr`, and
   `Cslib.Crypto.RLWE.CKKS.bsgsRecErr`.
+* `Cslib.Crypto.RLWE.CKKS.ckksScalar`: trivial noiseless-mask encryption of a constant real scalar.
+* `Cslib.Crypto.RLWE.CKKS.ckksLinCombRescale`: real-scalar linear combination of level-`ℓ + 1`
+  ciphertexts followed by rescaling to level `ℓ`.
 * `Cslib.Crypto.RLWE.CKKS.ckksDropLevel`: drop a ciphertext by one level via scalar multiplication
   by `1` and rescaling.
 
@@ -91,8 +95,10 @@ rescale are out of scope. No `CslibFrontierResults/` entry is claimed.
   `ckksChebBSGSErr / P.Δ ℓ`) under a no-wrap-around budget.
 * `Cslib.Crypto.RLWE.CKKS.bootstrap_modReduce_of_chebyshev`: combined real-input scalar `EvalMod`
   error bound discharging `y₀` in `CKKS.evalMod_realScalar_error_le` from `ckksChebBSGS`.
-* `Cslib.Crypto.RLWE.CKKS.ckksDropLevel_phase_and_error_le`: phase identity and canonical-embedding
-  error bound (at most `dropErr`) for `ckksDropLevel`.
+* `Cslib.Crypto.RLWE.CKKS.ckksScalar_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.ckksLinCombRescale_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDropLevel_phase_and_error_le`: phase identity and canonical-embedding
+  error bounds for `ckksScalar`, `ckksLinCombRescale`, and `ckksDropLevel`.
 
 ## References
 
@@ -116,12 +122,12 @@ open Polynomial Polynomial.Chebyshev Finset
 /-! ### Leveled Homomorphic CKKS Chebyshev Evaluation -/
 
 /-- Trivial noiseless-mask CKKS encryption of a constant real scalar `a` at level `ℓ`. -/
-private noncomputable def ckksScalar {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (a : ℝ) :
+noncomputable def ckksScalar {m : ℕ} (P : LeveledParams m) (ℓ : ℕ) (a : ℝ) :
     Ciphertext (2 ^ m) (P.q ℓ) :=
   ⟨0, (round (P.Δ ℓ * a) : ZMod (P.q ℓ)) • (1 : Negacyclic (ZMod (P.q ℓ)) (2 ^ m))⟩
 
 /-- Real-scalar linear combination of level-`ℓ + 1` ciphertexts followed by rescaling to `ℓ`. -/
-private noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+noncomputable def ckksLinCombRescale {m N : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (c : Fin N → ℝ) (cts : Fin N → Ciphertext (2 ^ m) (P.q (ℓ + 1))) :
     Ciphertext (2 ^ m) (P.q ℓ) :=
   rescale (P.q (ℓ + 1)) (P.q ℓ)
@@ -425,6 +431,51 @@ private lemma approxAt_dropLevel {m ℓ : ℕ} {P : LeveledParams m} {s_key : Ne
     (fun _ => hM) (fun _ => hct)
   simpa only [ckksDropLevel, linCombErr, dropErr, Fin.sum_univ_one, abs_one, mul_one, one_mul]
     using h
+
+/-- Phase and canonical-embedding error bound for `ckksScalar`: `ckksScalar P ℓ a` has a phase `v`
+with `‖σ(v) j - Δ_ℓ * a‖ ≤ 1 / 2`. -/
+theorem ckksScalar_phase_and_error_le {m ℓ : ℕ} (P : LeveledParams m)
+    (s_key : Negacyclic ℤ (2 ^ m)) (a : ℝ) :
+    ∃ v : Negacyclic ℤ (2 ^ m),
+      (ckksScalar P ℓ a).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v ∧
+      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (P.Δ ℓ : ℂ) * (a : ℂ)‖ ≤ 1 / 2 :=
+  approxAt_scalar P s_key a
+
+/-- Phase and canonical-embedding error bound for `ckksLinCombRescale`: if each `cts i` has phase
+`v i` with `‖σ(v i) j - Δ_{ℓ + 1} * t i j‖ ≤ E` and `|t i j| ≤ M`, then
+`ckksLinCombRescale P ℓ c cts` has a phase `v'` approximating `Δ_ℓ * ∑ i, c i * t i j` within
+`linCombErr P ℓ c M E`. The secret-key bound is only required when `N ≠ 0`. -/
+theorem ckksLinCombRescale_phase_and_error_le {m N ℓ : ℕ} (P : LeveledParams m)
+    {s_key : Negacyclic ℤ (2 ^ m)} (hs : N ≠ 0 → ∀ i, |s_key.coeffs i| ≤ P.secretBound)
+    (c : Fin N → ℝ) (cts : Fin N → Ciphertext (2 ^ m) (P.q (ℓ + 1)))
+    (v : Fin N → Negacyclic ℤ (2 ^ m)) (t : Fin N → Fin (2 ^ m / 2) → ℝ) {M E : ℝ}
+    (hM : ∀ i j, |t i j| ≤ M)
+    (hph : ∀ i, (cts i).phase (castPoly (q := P.q (ℓ + 1)) s_key) =
+      castPoly (q := P.q (ℓ + 1)) (v i))
+    (hE : ∀ i j, ‖embedInt (pow_ne_zero m two_ne_zero) (v i) j -
+      (P.Δ (ℓ + 1) : ℂ) * (t i j : ℂ)‖ ≤ E) :
+    ∃ v' : Negacyclic ℤ (2 ^ m),
+      (ckksLinCombRescale P ℓ c cts).phase (castPoly (q := P.q ℓ) s_key) =
+        castPoly (q := P.q ℓ) v' ∧
+      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j -
+        (P.Δ ℓ : ℂ) * ((∑ i, c i * t i j : ℝ) : ℂ)‖ ≤ linCombErr P ℓ c M E := by
+  rcases Nat.eq_zero_or_pos N with rfl | hN
+  · refine ⟨0, ?_, fun j => ?_⟩
+    · have h0 : ZMod.modulusSwitch (P.q ℓ) (0 : ZMod (P.q (ℓ + 1))) = 0 := by
+        simp [ZMod.modulusSwitch]
+      simp only [ckksLinCombRescale, Finset.univ_eq_empty, Finset.sum_empty, Ciphertext.phase,
+        map_zero]
+      have hm : (rescale (P.q (ℓ + 1)) (P.q ℓ) (d := 2 ^ m) ⟨0, 0⟩).mask = 0 := by
+        ext i
+        simpa only [rescale_mask_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply] using h0
+      have hb : (rescale (P.q (ℓ + 1)) (P.q ℓ) (d := 2 ^ m) ⟨0, 0⟩).body = 0 := by
+        ext i
+        simpa only [rescale_body_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply] using h0
+      rw [hm, hb, zero_mul, sub_self]
+    · simp only [map_zero, Pi.zero_apply, Finset.univ_eq_empty, Finset.sum_empty,
+        Complex.ofReal_zero, mul_zero, sub_self, norm_zero, linCombErr, zero_add]
+      exact rescaleNoise_nonneg P
+  · exact approxAt_linCombRescale (hs hN.ne') c cts t hM fun i => ⟨v i, hph i, hE i⟩
 
 /-- Phase and canonical-embedding error bound for `ckksDropLevel`: if `ct` has phase `v` with
 `‖σ(v) j - Δ_{ℓ + 1} * t j‖ ≤ E` and `|t j| ≤ M`, then `ckksDropLevel P ℓ ct` has a phase `v'`
