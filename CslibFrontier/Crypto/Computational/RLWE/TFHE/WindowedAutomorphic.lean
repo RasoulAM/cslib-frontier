@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Automorphic
 public import CslibFrontier.Init
+public import Mathlib.Algebra.Order.Floor.Div
 
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import Mathlib.Tactic.Linarith
@@ -25,14 +26,16 @@ secrets `s_in : Fin n → ℤ` (background: [ChillottiGamaGeorgievaIzabachene201
 [GentrySahaiWaters2013], [LyubashevskyPeikertRegev2010]):
 
 1. **Key bundle and active-bucket schedule** (`WindowedAutBootKey`, `IsWindowedAutBootKey`,
-   `jumpSteps`, `windowedAutStepCount`, `windowedAutMaxSteps`, `windowedAutStepCount_anti`,
+   `windowedAutStepCount`, `windowedAutMaxSteps`, `windowedAutStepCount_anti`,
    `windowedAutStepCount_le_max`, `windowedAutStepCount_le_unwindowed`): stores `n` monomial RGSW
    keys together with `w` generator automorphism keys `ak r` for `τ_{5 ^ (r.val + 1)}` and
    `akNeg` for `τ_{2d - 1}`. Empty leading slots (and any empty coset) cost zero key-switches,
-   and every gap `δ` between active buckets executes in `⌈δ / w⌉` key-switches via `applyJump`.
+   and every gap `δ` between active buckets executes in `δ ⌈/⌉ w` key-switches via `applyJump`.
 2. **Windowed blind rotation** (`windowedAutBRNoiseBound`, `windowedAutBlindRotate`,
-   `phase_windowedAutBlindRotate`): shares a single list-recursive coset walker across both cosets
-   and proves the exact phase identity with additive noise bounded by
+   `windowedAutBlindRotateImpl`, `windowedAutBlindRotate_eq_windowedAutBlindRotateImpl`,
+   `phase_windowedAutBlindRotate`): shares a single list-recursive coset walker across both cosets,
+   provides a materialized `Vector`-backed `@[csimp]` compiler implementation using
+   `Nat.powMod 5 e (2 * 2 ^ m)`, and proves the exact phase identity with additive noise bounded by
    `windowedAutBRNoiseBound ... (countOdd a) (windowedAutStepCount w m n a)`.
 3. **End-to-end windowed automorphic PBS** (`windowedAutPBS`, `windowedAutPBSNoiseBound`,
    `phase_windowedAutPBS`, `windowedAutPBS_correct`, `windowedAutPBS_decode_correct`): reuses
@@ -58,19 +61,24 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.WindowedAutBootKey`, `Cslib.Crypto.RLWE.TFHE.IsWindowedAutBootKey`:
   windowed `w`-key automorphic bootstrapping key bundle and validity predicate.
-* `Cslib.Crypto.RLWE.TFHE.jumpSteps`, `Cslib.Crypto.RLWE.TFHE.negCosetTarget`,
+* `Cslib.Crypto.RLWE.TFHE.negCosetTarget`,
   `Cslib.Crypto.RLWE.TFHE.posCosetTarget`, `Cslib.Crypto.RLWE.TFHE.activeIndices`,
   `Cslib.Crypto.RLWE.TFHE.gapStepCount`, `Cslib.Crypto.RLWE.TFHE.windowedAutStepCount`,
-  `Cslib.Crypto.RLWE.TFHE.windowedAutMaxSteps`: ceiling step count `⌈δ / w⌉`, coset targets,
-  active index filter, recursive gap accumulator, exact input-dependent automorphism key-switch
-  count, and input-independent worst-case step bound.
+  `Cslib.Crypto.RLWE.TFHE.windowedAutMaxSteps`: coset targets, active index filter, recursive
+  `Nat.ceilDiv` gap accumulator, exact input-dependent automorphism key-switch count, and
+  input-independent worst-case step bound.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBRNoiseBound`,
-  `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate`: additive blind-rotation noise bound and
-  windowed coset-walk blind rotation with empty-bucket skipping.
+  `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate`,
+  `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotateImpl`: additive blind-rotation noise bound,
+  windowed coset-walk blind rotation with empty-bucket skipping, and its materialized
+  `Vector`-backed compiler implementation.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutPBS`, `Cslib.Crypto.RLWE.TFHE.windowedAutPBSNoiseBound`:
   end-to-end windowed automorphic programmable bootstrapping and its worst-case noise bound.
 
 ## Main results
+
+* `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate_eq_windowedAutBlindRotateImpl`: `@[csimp]`
+  compiler replacement eliminating closure nesting and reducing Galois exponents via `Nat.powMod`.
 
 * `Cslib.Crypto.RLWE.TFHE.windowedAutStepCount_anti`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutStepCount_le_max`,
@@ -132,11 +140,6 @@ secret `s_in : Fin n → ℤ`. -/
   IsKSK b_ak S (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) S)
     wbk.akNeg e_neg
 
-/-- Ceiling number of key-switches `⌈δ / w⌉` needed to advance `δ` positions using steps in
-`{1, …, w}` (evaluating to `0` when `w = 0` or `δ = 0`). -/
-@[expose] def jumpSteps (w δ : ℕ) : ℕ :=
-  (δ + w - 1) / w
-
 /-- Negative-coset target residue `-5^(2^m / 2 - r)` in `ZMod (2 * 2 ^ m)`. -/
 @[expose] def negCosetTarget (m r : ℕ) : ZMod (2 * 2 ^ m) :=
   -((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r))
@@ -152,8 +155,8 @@ secret `s_in : Fin n → ℤ`. -/
 
 /-- Total ceiling key-switch count across sorted active indices from `prev` to `endPos`. -/
 @[expose] def gapStepCount (w endPos : ℕ) : ℕ → List ℕ → ℕ
-  | prev, [] => jumpSteps w (endPos - prev)
-  | prev, r :: rs => jumpSteps w (r - prev) + gapStepCount w endPos r rs
+  | prev, [] => (endPos - prev) ⌈/⌉ w
+  | prev, r :: rs => (r - prev) ⌈/⌉ w + gapStepCount w endPos r rs
 
 /-- Exact number of RLWE automorphism key-switches executed by `windowedAutBlindRotate` on mask
 `a` with window width `w`. -/
@@ -167,7 +170,7 @@ secret `s_in : Fin n → ℤ`. -/
   let posSteps := match poss with
     | [] => 0
     | p₀ :: ps =>
-      (if negs.isEmpty then 0 else jumpSteps w (p₀ + 1)) + gapStepCount w (h - 1) p₀ ps
+      (if negs.isEmpty then 0 else (p₀ + 1) ⌈/⌉ w) + gapStepCount w (h - 1) p₀ ps
   negSteps + posSteps
 
 /-- Input-independent upper bound on `windowedAutStepCount w m n a`. -/
@@ -186,40 +189,19 @@ mask entries and `k_steps` automorphism key-switches. -/
   windowedAutBRNoiseBound m b_g ℓ_g B_rgsw b_ak ℓ_ak B_ak n (windowedAutMaxSteps w m n) +
     2 ^ m * ℓ_ks * (2 ^ b_ks - 1) * B_lweks
 
-private theorem jumpSteps_zero (w : ℕ) : jumpSteps w 0 = 0 := by
-  simp only [jumpSteps, zero_add]
+private theorem ceilDiv_anti {w₁ w₂ : ℕ} (h1 : 1 ≤ w₁) (h12 : w₁ ≤ w₂) (δ : ℕ) :
+    δ ⌈/⌉ w₂ ≤ δ ⌈/⌉ w₁ := by
+  refine (ceilDiv_le_iff_le_mul (by omega : 0 < w₂)).mpr ?_
+  calc δ ≤ w₁ * (δ ⌈/⌉ w₁) := (ceilDiv_le_iff_le_mul (by omega : 0 < w₁)).mp le_rfl
+    _ ≤ w₂ * (δ ⌈/⌉ w₁) := Nat.mul_le_mul_right _ h12
+
+private theorem ceilDiv_le_self_nat (δ w : ℕ) : δ ⌈/⌉ w ≤ δ := by
+  rw [Nat.ceilDiv_eq_add_pred_div]
   rcases w with _ | w
   · simp
-  · exact Nat.div_eq_of_lt (by omega)
-
-private theorem jumpSteps_eq_step {w δ : ℕ} (hw : 0 < w) (hδ : 0 < δ) :
-    jumpSteps w δ = 1 + jumpSteps w (δ - min δ w) := by
-  simp only [jumpSteps]
-  by_cases hle : δ ≤ w
-  · rw [min_eq_left hle, Nat.sub_self, zero_add, Nat.div_eq_of_lt (by omega : w - 1 < w),
-      add_zero]
-    exact Nat.div_eq_of_lt_le (by omega : 1 * w ≤ δ + w - 1) (by omega : δ + w - 1 < (1 + 1) * w)
-  · push Not at hle
-    rw [min_eq_right hle.le, show δ + w - 1 = w + (δ - w + w - 1) by omega,
-      Nat.add_div_left _ hw, Nat.add_comm]
-
-private theorem jumpSteps_anti {w₁ w₂ : ℕ} (h1 : 1 ≤ w₁) (h12 : w₁ ≤ w₂) (δ : ℕ) :
-    jumpSteps w₂ δ ≤ jumpSteps w₁ δ := by
-  rcases Nat.eq_zero_or_pos δ with rfl | hδ
-  · simp [jumpSteps_zero]
-  · simp only [jumpSteps]
-    have hq : δ + w₁ - 1 = (δ - 1) + w₁ := by omega
-    have hq2 : δ + w₂ - 1 = (δ - 1) + w₂ := by omega
-    rw [hq, hq2, Nat.add_div_right _ (by omega), Nat.add_div_right _ (by omega)]
-    exact Nat.add_le_add_right (Nat.div_le_div_left h12 (by omega)) 1
-
-private theorem jumpSteps_le_self (w δ : ℕ) : jumpSteps w δ ≤ δ := by
-  rcases w with _ | w
-  · simp [jumpSteps]
   · rcases Nat.eq_zero_or_pos δ with rfl | hδ
-    · simp [jumpSteps_zero]
-    · simp only [jumpSteps]
-      exact (Nat.div_le_iff_le_mul_add_pred (by omega)).mpr (by
+    · simp [Nat.div_eq_of_lt (by omega : w < w + 1)]
+    · exact (Nat.div_le_iff_le_mul_add_pred (by omega)).mpr (by
         have h : w ≤ w * δ := Nat.le_mul_of_pos_right w hδ
         rw [show (w + 1) * δ = w * δ + δ by ring]
         omega)
@@ -228,20 +210,20 @@ private theorem gapStepCount_anti {w₁ w₂ : ℕ} (h1 : 1 ≤ w₁) (h12 : w�
     (endPos prev : ℕ) (rs : List ℕ) :
     gapStepCount w₂ endPos prev rs ≤ gapStepCount w₁ endPos prev rs := by
   induction rs generalizing prev with
-  | nil => exact jumpSteps_anti h1 h12 _
-  | cons r rs ih => exact Nat.add_le_add (jumpSteps_anti h1 h12 _) (ih r)
+  | nil => exact ceilDiv_anti h1 h12 _
+  | cons r rs ih => exact Nat.add_le_add (ceilDiv_anti h1 h12 _) (ih r)
 
 private theorem gapStepCount_le_sub (w endPos prev : ℕ) (rs : List ℕ)
     (hle : prev ≤ endPos) (hpw : (prev :: rs).Pairwise (· < ·))
     (hbnd : ∀ r ∈ rs, r ≤ endPos) :
     gapStepCount w endPos prev rs ≤ endPos - prev := by
   induction rs generalizing prev with
-  | nil => exact jumpSteps_le_self w _
+  | nil => exact ceilDiv_le_self_nat _ w
   | cons r rs ih =>
     have hlt : prev < r := (List.pairwise_cons.mp hpw).1 r (by simp)
     have hr_le : r ≤ endPos := hbnd r (by simp)
     have htail := ih r hr_le (List.pairwise_cons.mp hpw).2 (fun x hx => hbnd x (by simp [hx]))
-    have hstep := jumpSteps_le_self w (r - prev)
+    have hstep := ceilDiv_le_self_nat (r - prev) w
     simp only [gapStepCount]
     omega
 
@@ -251,13 +233,13 @@ private theorem gapStepCount_le_div (w endPos prev : ℕ) (rs : List ℕ)
     gapStepCount w endPos prev rs ≤ (endPos - prev + (rs.length + 1) * (w - 1)) / w := by
   induction rs generalizing prev with
   | nil =>
-    simp only [gapStepCount, jumpSteps, List.length_nil, zero_add, one_mul]
+    simp only [gapStepCount, Nat.ceilDiv_eq_add_pred_div, List.length_nil, zero_add, one_mul]
     exact Nat.div_le_div_right (by omega)
   | cons r rs ih =>
     have hlt : prev < r := (List.pairwise_cons.mp hpw).1 r (by simp)
     have hr_le : r ≤ endPos := hbnd r (by simp)
     have htail := ih r hr_le (List.pairwise_cons.mp hpw).2 (fun x hx => hbnd x (by simp [hx]))
-    simp only [gapStepCount, jumpSteps, List.length_cons]
+    simp only [gapStepCount, Nat.ceilDiv_eq_add_pred_div, List.length_cons]
     have hstep : (r - prev + w - 1) / w = (r - prev + (w - 1)) / w := by
       cases w with
       | zero => simp
@@ -285,7 +267,7 @@ theorem windowedAutStepCount_anti {w₁ w₂ m n : ℕ} (h1 : 1 ≤ w₁) (h12 :
       refine Nat.add_le_add ?_ (gapStepCount_anti h1 h12 _ p₀ ps)
       split_ifs
       · exact le_rfl
-      · exact jumpSteps_anti h1 h12 _
+      · exact ceilDiv_anti h1 h12 _
 
 /-! ### 2. Windowed Coset-Walk Operations -/
 
@@ -336,6 +318,162 @@ def windowedAutBlindRotate {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
       walkActive b_g b_ak wbk.bk wbk.ak a (posCosetTarget m) (h - 1) p₀ ps
         (mulBucket b_g wbk.bk a (posCosetTarget m p₀) pre)
   accPos.mulConst (negacyclicMonomial (2 * 2 ^ m - b.val))
+
+/-! ### 2b. Materialized `Vector`-Backed Implementation of `windowedAutBlindRotate` -/
+
+private theorem odd_powMod_five (m e : ℕ) : Odd (Nat.powMod 5 e (2 * 2 ^ m)) := by
+  rw [Nat.powMod_def, Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (2 ^ m)), ← Nat.odd_iff]
+  exact odd_five.pow
+
+private theorem galoisAutomorph_powMod_five {m q : ℕ} (e : ℕ)
+    (p : Negacyclic (ZMod q) (2 ^ m)) :
+    galoisAutomorph (Nat.powMod 5 e (2 * 2 ^ m)) (odd_powMod_five m e) p =
+      galoisAutomorph (5 ^ e) odd_five.pow p :=
+  galoisAutomorph_congr _ _ (by rw [Nat.powMod_def, Nat.mod_mod]) p
+
+private def applyJumpVec {w m q ℓ_ak : ℕ} (b_ak : ℕ)
+    (akVec : Vector (Vector (Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) ℓ_ak) w)
+    (δ : ℕ) (ct : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) :
+    Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) :=
+  if h : 0 < w ∧ 0 < δ then
+    let s := min δ w
+    have hs : s - 1 < w := by omega
+    let k := Nat.powMod 5 s (2 * 2 ^ m)
+    let ct' := automorphKeySwitchVec (Nat.two_pow_pos m) b_ak k akVec[s - 1] ct
+    applyJumpVec b_ak akVec (δ - s) ct'
+  else ct
+termination_by δ
+
+private theorem vecToCt_applyJumpVec {w m q ℓ_ak : ℕ} (b_ak : ℕ)
+    (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak) (δ : ℕ)
+    (ct : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) :
+    vecToCt (applyJumpVec b_ak (Vector.ofFn fun r => kskToVec (ak r)) δ ct) =
+      applyJump w b_ak ak δ (vecToCt ct) := by
+  induction δ using Nat.strong_induction_on generalizing ct with
+  | ind δ ih =>
+    unfold applyJumpVec applyJump
+    by_cases h : 0 < w ∧ 0 < δ
+    · rw [dite_eq_left h, dite_eq_left h]
+      dsimp only
+      set s := min δ w
+      have hs_lt : s - 1 < w := by omega
+      rw [ih (δ - s) (by omega), Vector.getElem_ofFn,
+        vecToCt_automorphKeySwitchVec (Nat.two_pow_pos m) b_ak
+          (Nat.powMod 5 s (2 * 2 ^ m)) (odd_powMod_five m s)]
+      congr 1
+      simp only [s, automorphKeySwitch, Ciphertext.mapAut, galoisAutomorph_powMod_five]
+    · rw [dite_eq_right h, dite_eq_right h]
+
+private def walkActiveVec {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+    (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
+    (akVec : Vector (Vector (Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) ℓ_ak) w)
+    (aVec : Vector (ZMod (2 * 2 ^ m)) n) (target : ℕ → ZMod (2 * 2 ^ m)) (endPos : ℕ) :
+    ℕ → List ℕ → Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) →
+      Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)
+  | prev, [], acc => applyJumpVec b_ak akVec (endPos - prev) acc
+  | prev, r :: rs, acc =>
+    let acc' := applyJumpVec b_ak akVec (r - prev) acc
+    walkActiveVec b_g b_ak bk akVec aVec target endPos r rs
+      (mulBucketVec b_g bk aVec (target r) acc')
+
+private theorem vecToCt_walkActiveVec {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+    (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
+    (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak)
+    (a : Fin n → ZMod (2 * 2 ^ m)) (target : ℕ → ZMod (2 * 2 ^ m))
+    (endPos prev : ℕ) (rs : List ℕ)
+    (acc : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) :
+    vecToCt (walkActiveVec b_g b_ak bk (Vector.ofFn fun r => kskToVec (ak r)) (Vector.ofFn a)
+      target endPos prev rs acc) =
+      walkActive b_g b_ak bk ak a target endPos prev rs (vecToCt acc) := by
+  induction rs generalizing prev acc with
+  | nil => exact vecToCt_applyJumpVec b_ak ak (endPos - prev) acc
+  | cons r rs ih =>
+    simp only [walkActiveVec, walkActive]
+    rw [ih, vecToCt_mulBucketVec, vecToCt_applyJumpVec]
+
+/-- Materialized `Vector`-backed compiler implementation of `windowedAutBlindRotate`, maintaining
+`(mask, body)` as `Vector (ZMod q) (2 ^ m)` pairs across all jumps and buckets and reducing each
+Galois exponent `5 ^ e` modulo `2 * 2 ^ m` via `Nat.powMod`. -/
+def windowedAutBlindRotateImpl {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+    (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
+    (a : Fin n → ZMod (2 * 2 ^ m)) (b : ZMod (2 * 2 ^ m))
+    (tv : Negacyclic (ZMod q) (2 ^ m)) : Ciphertext (2 ^ m) q :=
+  let hd : 0 < 2 ^ m := Nat.two_pow_pos m
+  let h := 2 ^ m / 2
+  let aVec := Vector.ofFn a
+  let akVec := Vector.ofFn fun r : Fin w => kskToVec (wbk.ak r)
+  let tvVec := polyToVec tv
+  let negs := activeIndices a (negCosetTarget m)
+  let poss := activeIndices a (posCosetTarget m)
+  let accNeg : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) := match negs with
+    | [] => (Vector.replicate (2 ^ m) 0, tvVec)
+    | r₀ :: rs =>
+      let initTv := galoisAutomorphVec hd (Nat.powMod 5 r₀ (2 * 2 ^ m))
+        (galoisAutomorphVec hd (2 * 2 ^ m - 1) tvVec)
+      let c := walkActiveVec b_g b_ak wbk.bk akVec aVec (negCosetTarget m) h r₀ rs
+        (mulBucketVec b_g wbk.bk aVec (negCosetTarget m r₀) (Vector.replicate (2 ^ m) 0, initTv))
+      automorphKeySwitchVec hd b_ak (2 * 2 ^ m - 1) (kskToVec wbk.akNeg) c
+  let accPos : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) := match poss with
+    | [] => accNeg
+    | p₀ :: ps =>
+      let pre : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m) :=
+        if negs.isEmpty then
+          (Vector.replicate (2 ^ m) 0,
+            galoisAutomorphVec hd (Nat.powMod 5 (p₀ + 1) (2 * 2 ^ m)) tvVec)
+        else applyJumpVec b_ak akVec (p₀ + 1) accNeg
+      walkActiveVec b_g b_ak wbk.bk akVec aVec (posCosetTarget m) (h - 1) p₀ ps
+        (mulBucketVec b_g wbk.bk aVec (posCosetTarget m p₀) pre)
+  let mono := polyToVec (negacyclicMonomial (R := ZMod q) (d := 2 ^ m) (2 * 2 ^ m - b.val))
+  vecToCt (negacyclicMulVec mono accPos.1, negacyclicMulVec mono accPos.2)
+
+/-- Compiled code replaces `windowedAutBlindRotate` with `windowedAutBlindRotateImpl`, preventing
+exponential closure nesting across consecutive automorphism key-switches and reducing `5 ^ e`
+modulo `2 * 2 ^ m` via `Nat.powMod`. -/
+@[csimp] theorem windowedAutBlindRotate_eq_windowedAutBlindRotateImpl :
+    @windowedAutBlindRotate = @windowedAutBlindRotateImpl := by
+  funext w m q ℓ_g ℓ_ak n b_g b_ak wbk a b tv
+  unfold windowedAutBlindRotate windowedAutBlindRotateImpl
+  have hmul (c : Vector (ZMod q) (2 ^ m) × Vector (ZMod q) (2 ^ m)) :
+      vecToCt (negacyclicMulVec (polyToVec (negacyclicMonomial (2 * 2 ^ m - b.val))) c.1,
+        negacyclicMulVec (polyToVec (negacyclicMonomial (2 * 2 ^ m - b.val))) c.2) =
+        (vecToCt c).mulConst (negacyclicMonomial (2 * 2 ^ m - b.val)) := by
+    simp only [Ciphertext.mulConst, vecToCt, vecToPoly_negacyclicMulVec, vecToPoly_polyToVec]
+  dsimp only
+  rw [hmul]
+  congr 1
+  cases activeIndices a (negCosetTarget m) with
+  | nil =>
+    cases activeIndices a (posCosetTarget m) with
+    | nil => simp only [vecToCt, vecToPoly_replicate_zero, vecToPoly_polyToVec]
+    | cons p₀ ps =>
+      dsimp only
+      simp only [List.isEmpty_nil, ↓reduceIte]
+      rw [vecToCt_walkActiveVec, vecToCt_mulBucketVec]
+      simp only [vecToCt, vecToPoly_replicate_zero,
+        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_powMod_five m (p₀ + 1)),
+        galoisAutomorph_powMod_five, vecToPoly_polyToVec]
+  | cons r₀ rs =>
+    cases activeIndices a (posCosetTarget m) with
+    | nil =>
+      dsimp only
+      rw [vecToCt_automorphKeySwitchVec (Nat.two_pow_pos m) b_ak (2 * 2 ^ m - 1)
+          (odd_two_mul_two_pow_sub_one m), vecToCt_walkActiveVec, vecToCt_mulBucketVec]
+      simp only [vecToCt, vecToPoly_replicate_zero,
+        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_powMod_five m r₀),
+        galoisAutomorph_powMod_five,
+        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_two_mul_two_pow_sub_one m),
+        vecToPoly_polyToVec]
+    | cons p₀ ps =>
+      dsimp only
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+      rw [vecToCt_walkActiveVec, vecToCt_mulBucketVec, vecToCt_applyJumpVec,
+        vecToCt_automorphKeySwitchVec (Nat.two_pow_pos m) b_ak (2 * 2 ^ m - 1)
+          (odd_two_mul_two_pow_sub_one m), vecToCt_walkActiveVec, vecToCt_mulBucketVec]
+      simp only [vecToCt, vecToPoly_replicate_zero,
+        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_powMod_five m r₀),
+        galoisAutomorph_powMod_five,
+        vecToPoly_galoisAutomorphVec (Nat.two_pow_pos m) _ (odd_two_mul_two_pow_sub_one m),
+        vecToPoly_polyToVec]
 
 /-- End-to-end windowed automorphic TFHE programmable bootstrapping for arbitrary integer LWE
 secrets `s_in : Fin n → ℤ`. -/
@@ -461,7 +599,7 @@ theorem windowedAutStepCount_le_unwindowed {w m n : ℕ} (a : Fin n → ZMod (2 
   have hP : (match activeIndices a (posCosetTarget m) with
       | [] => 0
       | p₀ :: ps => (if (activeIndices a (negCosetTarget m)).isEmpty then 0
-          else jumpSteps w (p₀ + 1)) + gapStepCount w (2 ^ m / 2 - 1) p₀ ps) ≤ 2 ^ m / 2 := by
+          else (p₀ + 1) ⌈/⌉ w) + gapStepCount w (2 ^ m / 2 - 1) p₀ ps) ≤ 2 ^ m / 2 := by
     cases hpe : activeIndices a (posCosetTarget m) with
     | nil => exact Nat.zero_le _
     | cons p₀ ps =>
@@ -470,10 +608,10 @@ theorem windowedAutStepCount_le_unwindowed {w m n : ℕ} (a : Fin n → ZMod (2 
         (hpe ▸ activeIndices_pairwise a _)
         (fun _ hx => Nat.le_sub_one_of_lt (activeIndices_lt_of_eq hpe (.inr hx)))
       have h2 : (if (activeIndices a (negCosetTarget m)).isEmpty then 0
-          else jumpSteps w (p₀ + 1)) ≤ p₀ + 1 := by
+          else (p₀ + 1) ⌈/⌉ w) ≤ p₀ + 1 := by
         split_ifs
         · exact Nat.zero_le _
-        · exact jumpSteps_le_self w _
+        · exact ceilDiv_le_self_nat _ w
       exact (Nat.add_le_add h2 h1).trans (by omega)
   omega
 
@@ -518,9 +656,10 @@ private theorem windowedAutStepCount_le_div_bound {w m n : ℕ} (hm : 1 ≤ m)
       omega
     | cons p₀ ps =>
       have hP := gapStepCount_active_div_le w a _ (2 ^ m / 2 - 1) p₀ ps hpe le_rfl
-      have hlead : jumpSteps w (p₀ + 1) = (p₀ + 1 + (w - 1)) / w := by
+      have hlead : (p₀ + 1) ⌈/⌉ w = (p₀ + 1 + (w - 1)) / w := by
+        rw [Nat.ceilDiv_eq_add_pred_div]
         cases w with
-        | zero => simp [jumpSteps]
+        | zero => simp
         | succ w => exact congrArg (· / (w + 1)) (by omega)
       have hmul := Nat.mul_le_mul_right (w - 1)
         (show rs.length + 1 + 1 + (ps.length + 1) ≤ n + 1 by
@@ -530,7 +669,7 @@ private theorem windowedAutStepCount_le_div_bound {w m n : ℕ} (hm : 1 ≤ m)
       rw [Nat.add_right_comm]
       refine Nat.add_le_add_right ?_ 1
       calc gapStepCount w (2 ^ m / 2) r₀ rs +
-            (jumpSteps w (p₀ + 1) + gapStepCount w (2 ^ m / 2 - 1) p₀ ps)
+            ((p₀ + 1) ⌈/⌉ w + gapStepCount w (2 ^ m / 2 - 1) p₀ ps)
           ≤ (2 ^ m / 2 - r₀ + (rs.length + 1) * (w - 1)) / w +
             ((p₀ + 1 + (w - 1)) / w +
               (2 ^ m / 2 - 1 - p₀ + (ps.length + 1) * (w - 1)) / w) :=
@@ -581,7 +720,7 @@ private theorem phase_applyJump {w m q ℓ_ak : ℕ} [NeZero q] (hw : 1 ≤ w)
         negacyclicMonomial ((5 : ZMod (2 * 2 ^ m)) ^ δ * x).val *
           galoisAutomorph (5 ^ δ) odd_five.pow tv + castPoly e_out ∧
       ∀ i, |e_out.coeffs i| ≤
-        B_acc + jumpSteps w δ * (ℓ_ak * 2 ^ m * (2 ^ b_ak - 1 : ℕ) * B_ak) := by
+        B_acc + (δ ⌈/⌉ w) * (ℓ_ak * 2 ^ m * (2 ^ b_ak - 1 : ℕ) * B_ak) := by
   induction δ using Nat.strong_induction_on generalizing x tv acc e_acc B_acc with
   | ind δ ih =>
     unfold applyJump
@@ -602,15 +741,27 @@ private theorem phase_applyJump {w m q ℓ_ak : ℕ} [NeZero q] (hw : 1 ≤ w)
           exact galoisAutomorph_congr _ _ (by rw [← pow_add, Nat.sub_add_cancel (by omega)]) _
         rw [hph_r, hcomp, ← mul_assoc, Nat.cast_pow, Nat.cast_ofNat, ← pow_add,
           Nat.sub_add_cancel (by omega)]
-      · have h := hbd_r i
-        rw [jumpSteps_eq_step (by omega) hδ]
+      · have hstep : δ ⌈/⌉ w = 1 + (δ - s) ⌈/⌉ w := by
+          rw [Nat.ceilDiv_eq_add_pred_div, Nat.ceilDiv_eq_add_pred_div]
+          by_cases hle : δ ≤ w
+          · rw [show s = δ from min_eq_left hle, Nat.sub_self, zero_add,
+              Nat.div_eq_of_lt (by omega : w - 1 < w), add_zero]
+            exact Nat.div_eq_of_lt_le (by omega : 1 * w ≤ δ + w - 1)
+              (by omega : δ + w - 1 < (1 + 1) * w)
+          · push Not at hle
+            rw [show s = w from min_eq_right hle.le,
+              show δ + w - 1 = w + (δ - w + w - 1) by omega, Nat.add_div_left _ (by omega),
+              Nat.add_comm]
+        have h := hbd_r i
+        rw [hstep]
         push_cast at h ⊢
         linarith
     · rw [dite_eq_right (by omega : ¬ (0 < w ∧ 0 < δ))]
       have hδ0 : δ = 0 := by omega
       subst hδ0
       exact ⟨e_acc, by simpa [galoisAutomorph_one] using hacc, fun i => by
-        simpa [jumpSteps_zero] using he_acc i⟩
+        simpa [Nat.ceilDiv_eq_add_pred_div, Nat.div_eq_of_lt (by omega : w - 1 < w)] using
+          he_acc i⟩
 
 private theorem phase_walkActive {w m q ℓ_g ℓ_ak n : ℕ} [NeZero q] (hw : 1 ≤ w)
     (b_g b_ak B_rgsw B_ak : ℕ) (hq_g : q ≤ 2 ^ (ℓ_g * b_g)) (hq_ak : q ≤ 2 ^ (ℓ_ak * b_ak))
@@ -816,7 +967,7 @@ private theorem phase_posCoset {w m q ℓ_g ℓ_ak n : ℕ} [NeZero q]
             galoisAutomorph (5 ^ (p₀ + 1)) odd_five.pow tv + castPoly e_pr ∧
         ∀ i, |e_pr.coeffs i| ≤ (((negs.map fun r => countEq a (negCosetTarget m r)).sum * G +
           ((match negs with | [] => 0 | r₀ :: rs => gapStepCount w (2 ^ m / 2) r₀ rs + 1) +
-            if negs.isEmpty then 0 else jumpSteps w (p₀ + 1)) * K : ℕ) : ℤ))
+            if negs.isEmpty then 0 else (p₀ + 1) ⌈/⌉ w) * K : ℕ) : ℤ))
     obtain ⟨e_b, hph_b, hbd_b⟩ := phase_mulBucket b_g B_rgsw hq_g S s_in wbk.bk e₀ e₁ hwbk.1
       he₀ he₁ a (posCosetTarget m p₀) _ _ _ e_j _ hph_j hbd_j
     obtain ⟨e_w, hph_w, hbd_w⟩ := phase_walkActive hw b_g b_ak B_rgsw B_ak hq_g hq_ak S s_in
@@ -1154,14 +1305,76 @@ private example :
         exact hct_neg)
       htol hflat (by decide) (by decide)
 
--- Witness 3: Negative boundary checks (`m = 0` fails `1 ≤ m`, `w = 0` fails `1 ≤ w`, even
--- `2 : ZMod 16` lies outside both odd cosets, and `q = 2, p = 3` violates `hbudget`).
+-- Witness 3: Negative boundary checks (`m = 0` fails `1 ≤ m`, `w = 0` fails `1 ≤ w` and leaves
+-- `windowedAutBlindRotate` short of the full-secret phase, even `2 : ZMod 16` lies outside both
+-- odd cosets and causes `windowedAutBlindRotate` to disagree with the full-secret phase, and
+-- `q = 2, p = 3` violates `hbudget`).
 private example :
+    let S : Negacyclic (ZMod 17) (2 ^ 2) := 1 + negacyclicX
+    let s_in : Fin 1 → ℤ := ![1]
+    let tv : Negacyclic (ZMod 17) (2 ^ 2) :=
+      Negacyclic.ofCoeffs fun i => ((i.val + 1 : ℕ) : ZMod 17)
+    let wbk0 := witWBK (w := 0) (ℓ_g := 2) (ℓ_ak := 2) 3 3 S s_in 0
+    let wbk2 := witWBK (w := 2) (ℓ_g := 2) (ℓ_ak := 2) 3 3 S s_in 0
+    let ct0 := windowedAutBlindRotate 3 3 wbk0 ![5] 0 tv
+    let exp0 := negacyclicMonomial (2 * 2 ^ 2 - (0 - (5 : ZMod (2 * 2 ^ 2)) * (1 : ℤ)).val) * tv
+    let ctEven := windowedAutBlindRotate 3 3 wbk2 ![2] 0 tv
+    let expEven :=
+      negacyclicMonomial (2 * 2 ^ 2 - (0 - (2 : ZMod (2 * 2 ^ 2)) * (1 : ℤ)).val) * tv
     2 ^ 0 / 2 = 0 ∧
-    jumpSteps 0 3 = 0 ∧
+    (3 : ℕ) ⌈/⌉ 0 = 0 ∧
+    ct0.phase S ≠ exp0 ∧
     ¬ Odd (2 : ZMod (2 * 2 ^ 3)).val ∧
+    ctEven.phase S ≠ expEven ∧
     ¬ (2 * 3 * windowedAutPBSNoiseBound 2 3 2 1 14 1 1 14 1 1 14 1 +
       2 * (3 - 1) * (2 % 3) < 2) := by
-  decide
+  intro S s_in tv wbk0 wbk2 ct0 exp0 ctEven expEven
+  have hmono8 : negacyclicMonomial (R := ZMod 17) (d := 2 ^ 2) 8 = 1 := by
+    rw [show (8 : ℕ) = 2 * 2 ^ 2 by norm_num, ← negacyclicMonomial_mod_two_mul,
+      Nat.mod_self, negacyclicMonomial_zero]
+  refine ⟨by decide, by decide, ?_, by decide, ?_, by decide⟩
+  · have hne : activeIndices (![5] : Fin 1 → ZMod (2 * 2 ^ 2)) (negCosetTarget 2) = [] := by decide
+    have hpe : activeIndices (![5] : Fin 1 → ZMod (2 * 2 ^ 2)) (posCosetTarget 2) = [0] := by decide
+    obtain ⟨e, heph, hebd⟩ := phase_mulBucket 3 0 (by decide : 17 ≤ 2 ^ (2 * 3)) S s_in
+      wbk0.bk (fun _ _ => 0) (fun _ _ => 0) (isWindowedAutBootKey_witWBK 3 3 S s_in 0).1
+      (fun _ _ _ => by simp) (fun _ _ _ => by simp) ![5] (posCosetTarget 2 0) 0
+      (galoisAutomorph (5 ^ 1) odd_five.pow tv) ⟨0, galoisAutomorph (5 ^ 1) odd_five.pow tv⟩ 0 0
+      (by simp [Ciphertext.phase]) (fun _ => by simp)
+    have he0 : e = 0 := by
+      ext i
+      simpa only [mul_zero, add_zero, Nat.cast_zero, abs_nonpos_iff, Negacyclic.coeffs_zero,
+        Pi.zero_apply] using hebd i
+    have hbs : bucketSum (![5] : Fin 1 → ZMod (2 * 2 ^ 2)) s_in (posCosetTarget 2 0) =
+        (s_in 0 : ZMod (2 * 2 ^ 2)) := by simp [bucketSum, posCosetTarget]
+    have hphase0 : ct0.phase S = negacyclicMonomial (s_in 0 : ZMod (2 * 2 ^ 2)).val *
+        galoisAutomorph (5 ^ 1) odd_five.pow tv := by
+      simp only [ct0, windowedAutBlindRotate, hne, hpe, List.isEmpty_nil, ↓reduceIte,
+        Ciphertext.phase_mulConst, walkActive]
+      rw [applyJump, dite_eq_right (by decide)]
+      simpa [hmono8, he0, hbs] using heph
+    intro h
+    have hc := congrArg (fun p => p.coeffs 1) (hphase0.symm.trans h)
+    have hlhs : (negacyclicMonomial (s_in 0 : ZMod (2 * 2 ^ 2)).val *
+        galoisAutomorph (5 ^ 1) odd_five.pow tv).coeffs 1 = (1 : ZMod 17) := by
+      simp only [Nat.reducePow, Nat.reduceMul, Fin.isValue, pow_one, coeffs_mul]
+      decide
+    have hrhs : exp0.coeffs 1 = (16 : ZMod 17) := by
+      simp only [Nat.reducePow, Fin.isValue]
+      decide
+    rw [hlhs, hrhs] at hc
+    exact absurd hc (by decide)
+  · have hne : activeIndices (![2] : Fin 1 → ZMod (2 * 2 ^ 2)) (negCosetTarget 2) = [] := by decide
+    have hpe : activeIndices (![2] : Fin 1 → ZMod (2 * 2 ^ 2)) (posCosetTarget 2) = [] := by decide
+    have hphaseE : ctEven.phase S = tv := by
+      simp only [ctEven, windowedAutBlindRotate, hne, hpe, Ciphertext.phase_mulConst]
+      simp [hmono8, Ciphertext.phase]
+    intro h
+    have hc := congrArg (fun p => p.coeffs 0) (hphaseE.symm.trans h)
+    have hlhs : tv.coeffs 0 = (1 : ZMod 17) := by simp [tv]
+    have hrhs : expEven.coeffs 0 = (14 : ZMod 17) := by
+      simp only [Nat.reducePow, Fin.isValue]
+      decide
+    rw [hlhs, hrhs] at hc
+    exact absurd hc (by decide)
 
 end Cslib.Crypto.RLWE.TFHE
