@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.PolyTime.Init
 
 /-!
@@ -46,6 +47,9 @@ Sampling an exponent uniformly from the nonzero residues `{1, ..., F.order d - 1
   `(F.order d)⁻¹ + 1 / 2 ^ n` statistical closeness to uniform `ZMod (F.order d)`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_sampleNonzeroExpUnit`: `1 / 2 ^ n` statistical
   closeness of `sampleNonzeroExpUnit` to `PMF.uniformOfFintype (ZMod (F.order d))ˣ`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_replicate_sampleNonzeroExp`: `m / 2 ^ n` statistical
+  closeness of `m` replicated `sampleNonzeroExp` draws to `List.ofFn (fun i => (v i).val + 1)` for
+  uniform `v : Fin m → ZMod (F.order d - 1)`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_sampleNonzeroExp_units_le`: replacing
   `sampleNonzeroExp` with a uniform draw from `(ZMod (F.order d))ˣ` changes `Game.advantage` by at
   most `1 / 2 ^ n`.
@@ -244,5 +248,41 @@ theorem closeTo_familySampleNonzeroExp (n : ℕ) (d : F.Desc) :
       (ProbComp.eval (F.familySampleNonzeroExp n d)) (1 / 2 ^ n : ℝ≥0) := by
   simpa only [familySampleNonzeroExp, ProbComp.eval_map] using
     (F.closeTo_sampleNonzeroExp_units n d).symm
+
+/-- Replicating `PrimeOrderGroupFamily.sampleNonzeroExp n d` `m` times lies within statistical
+distance `m / 2 ^ n` of mapping uniform `v : Fin m → ZMod (F.order d - 1)` to
+`List.ofFn (fun i => (v i).val + 1)`. -/
+theorem closeTo_replicate_sampleNonzeroExp (n : ℕ) (d : F.Desc) (m : ℕ) :
+    have : NeZero (F.order d - 1) := ⟨Nat.sub_ne_zero_of_lt (F.prime_order d).one_lt⟩
+    CloseTo ((PMF.uniformOfFintype (Fin m → ZMod (F.order d - 1))).map
+      fun v => List.ofFn fun i => (v i).val + 1)
+      (ProbComp.eval (OracleComp.replicate m (F.sampleNonzeroExp n d)))
+      ((m : ℝ≥0) / 2 ^ n : ℝ≥0) := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hq : 2 ≤ F.order d := (F.prime_order d).two_le
+  have : NeZero (F.order d - 1) := ⟨by omega⟩
+  have h1 : CloseTo ((PMF.uniformOfFintype (ZMod (F.order d - 1))).map fun a => a.val + 1)
+      (ProbComp.eval (F.sampleNonzeroExp n d)) (1 / 2 ^ n : ℝ≥0) := by
+    have hL : ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).map Units.val).map ZMod.val =
+        (PMF.uniformOfFintype (ZMod (F.order d - 1))).map fun a => a.val + 1 := by
+      rw [← PMF.uniformOfFintype_map_equiv (zmodPredEquivUnits (F.order d)),
+        PMF.map_comp, PMF.map_comp]
+      congr 1 with a
+      simp only [Function.comp_apply, val_zmodPredEquivUnits,
+        ZMod.val_natCast_of_lt (show a.val + 1 < F.order d by have := a.val_lt; omega)]
+    have hR : ((ProbComp.eval (F.sampleNonzeroExp n d)).map
+        (Nat.cast : ℕ → ZMod (F.order d))).map ZMod.val =
+        ProbComp.eval (F.sampleNonzeroExp n d) := by
+      rw [PMF.map_comp]
+      conv_rhs => rw [← PMF.map_id (ProbComp.eval (F.sampleNonzeroExp n d))]
+      refine PMF.map_congr_on_support _ _ _ fun r hr => ?_
+      simp only [Function.comp_apply, id_eq,
+        ZMod.val_natCast_of_lt (F.mem_support_sampleNonzeroExp n d hr).2]
+    rw [← hL, ← hR]
+    exact (F.closeTo_sampleNonzeroExp_units n d).symm.map ZMod.val
+  have hiid := (h1.iid m).map List.ofFn
+  rw [PMF.iid_map, PMF.iid_uniformOfFintype, PMF.map_comp, ← ProbComp.eval_replicate_iid] at hiid
+  refine hiid.mono (le_of_eq ?_)
+  rw [← ENNReal.coe_natCast m, ← ENNReal.coe_mul, mul_one_div]
 
 end Cslib.Crypto.PrimeOrderGroupFamily
