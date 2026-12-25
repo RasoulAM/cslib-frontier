@@ -175,7 +175,7 @@ private theorem arrivalCost_eq_sum (c : Fin (n + 1) → ℝ) (π : Equiv.Perm (F
 @[expose] noncomputable def directCosts (ε : ℝ) : Fin 3 → ℝ :=
   ![2 / 3, 1 / 3 + ε, 2 / 3]
 
-theorem directCosts_pos {ε : ℝ} (hε : 0 < ε) (e : Fin 3) : 0 < directCosts ε e := by
+private theorem directCosts_pos {ε : ℝ} (hε : 0 < ε) (e : Fin 3) : 0 < directCosts ε e := by
   have h : (0 : ℝ) < 2 / 3 := by norm_num
   have h' : 0 < 1 / 3 + ε := by linarith
   exact match e with
