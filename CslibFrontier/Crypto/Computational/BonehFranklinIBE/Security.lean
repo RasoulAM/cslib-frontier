@@ -133,7 +133,8 @@ Given a Decision BDH challenge `(n, d, u₀, u₁, v₀, w₁, z)` where `u₀ =
 * [D. Boneh, M. Franklin, *Identity-Based Encryption from the Weil Pairing*,
   SIAM J. Comput., 2003, 32(3), pp. 586–615][BonehFranklin2003], Section 4.1 (Theorem 4.1).
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
-  Section 15.6 (Attack Games 15.7–15.8, Definitions 15.11–15.12, Section 15.6.3, pp. 647–652).
+  Section 15.6 (Attack Games 15.7-15.8, Definitions 15.11-15.12, Sections 15.6.2.2 and
+  15.6.3.1-15.6.3.3, pp. 647-651).
 -/
 
 public section

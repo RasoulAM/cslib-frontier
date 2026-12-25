@@ -42,7 +42,7 @@ signature security analyses (including [Prest2017] and [JacksonMiller2026]):
    `renyiMoment 2 p q ≤ 1 + δ ^ 2` (exact sharp order-2 bound) and for general `α > 1`,
    `renyiMoment α p q ≤ 1 + α * (α - 1) * δ ^ 2 / (2 * (1 - δ) ^ (α + 1))`, hence
    `PMF.renyiDiv α p q ≤ Real.log (prestRenyiBound α δ) / (α - 1)`.
-   (Note: printed Eq. (29) of [JacksonMiller2026], Lemma 4, p. 13, writes the outer exponent
+   (Note: printed Eq. (43) of [JacksonMiller2026], Lemma 4, p. 13, writes the outer exponent
    `1 / (a + 1)` instead of Prest's exact `1 / (a - 1)`; this module formalizes the exact
    `1 / (α - 1)` normalization.)
 

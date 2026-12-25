@@ -54,14 +54,15 @@ Intermediate algebraic and QROM reduction components toward `#18367` on canonica
   `isEll2Solution_falconVerificationMatrix_of_verify_collision`.
 * `Cslib.Crypto.Falcon.QROM.verify_eq_true_iff_exists_risis`,
   `Cslib.Crypto.Falcon.QROM.falconRISIS_iff_matrix_eq`: exact equivalence between `Falcon.verify`,
-  Hermite-form R-ISIS, and `falconVerificationMatrix` ([JacksonMiller2026], Definition 16, p. 10).
+  Hermite-form R-ISIS, and `falconVerificationMatrix` ([JacksonMiller2026], Definition 14 and
+  Hermite/Ring Lattice Problems remarks, pp. 9-10, and Game G_risis, p. 21).
 * `Cslib.Crypto.Falcon.QROM.falcon_qrom_keyPairConditioned_unconditional_le`,
   `Cslib.Crypto.Falcon.QROM.falcon_qrom_keyConditioned_unconditional_le`: joint `(pk, sk)` and
   public-key-only good-key-conditioned single-stage QROM bounds on canonical `Falcon.verify P`
   (cf. [JacksonMiller2026], Lemmas 11–13, pp. 20–21).
 * `Cslib.Crypto.Falcon.QROM.jm26_computational_threshold`: computational threshold inequality
   `(4 · 2^c + 1)^2 · 4 · adv ≤ 2^{-c}` for all `c : ℕ` when `adv ≤ 2^{-(3c + 7)}` (disclosing the
-  factor-of-4 typo in printed Eq. (84) of [JacksonMiller2026], p. 26).
+  factor-of-4 typo in printed Eq. (155) of [JacksonMiller2026], p. 26).
 
 ## References
 
@@ -113,8 +114,8 @@ namespace NTRUTrapdoor
 
 variable {P : VerificationParams}
 
-/-- **NTRU unimodular kernel lattice equivalence** ([JacksonMiller2026], Lemma 9, p. 17,
-Eqs. (47)–(53)): an integer pair `(s₁, s₂)` lies in the `q`-ary verification kernel
+/-- **NTRU unimodular kernel lattice equivalence** ([JacksonMiller2026], Lemma 9, pp. 17-18,
+Eqs. (87)-(94)): an integer pair `(s₁, s₂)` lies in the `q`-ary verification kernel
 `SigningRelation P T.publicKey 0 s₁ s₂` (`s₁ + s₂ · h ≡ 0 mod q`) if and only if `(s₁, s₂)` is an
 integer negacyclic combination `T.latticeVec a b = (a * g + b * G, -(a * f + b * F))` of the NTRU
 trapdoor basis. -/
@@ -214,8 +215,9 @@ namespace Cslib.Crypto.Falcon.QROM
 
 section RISISAndNTRU
 
-/-- Single-target Hermite-form R-ISIS relation for FALCON ([JacksonMiller2026], Definition 16,
-p. 10): `(s₁, s₂)` satisfies `s₁ + s₂ · h ≡ c mod q` and `‖(s₁, s₂)‖² ≤ P.squaredNormBound`. -/
+/-- Single-target Hermite-form R-ISIS relation for FALCON ([JacksonMiller2026], Definition 14 and
+Hermite/Ring Lattice Problems remarks, pp. 9-10, and Game G_risis, p. 21): `(s₁, s₂)` satisfies
+`s₁ + s₂ · h ≡ c mod q` and `‖(s₁, s₂)‖² ≤ P.squaredNormBound`. -/
 @[expose] def FalconRISISRelation (P : VerificationParams) (h c : Polynomial P)
     (s₁ s₂ : IntegerPolynomial P) : Prop :=
   SigningRelation P h c s₁ s₂ ∧ pairSquaredNorm P s₁ s₂ ≤ P.squaredNormBound
@@ -410,12 +412,13 @@ end KeyConditionedQROM
 
 section ComputationalThreshold
 
-/-- **Computational NTRU / R-ISIS security threshold** (cf. [JacksonMiller2026], Section 4.3.3,
-Eqs. (84)–(85), p. 26): for every `c : ℕ`, `p_GS = 1/4` (`p_GS⁻¹ = 4`), and
+/-- **Computational NTRU / R-ISIS security threshold** (cf. [JacksonMiller2026], Section 4.3
+(Parameter Sets), Eqs. (155)-(156), p. 26): for every `c : ℕ`, `p_GS = 1/4` (`p_GS⁻¹ = 4`), and
 `adv ≤ 2^{-(3c + 7)}`, `(4 · 2^c + 1)^2 · 4 · adv ≤ 2^{-c}`.
-(Note: printed Eq. (84) of [JacksonMiller2026] writes `2^{-c} · 2^2 / (2^{c+2} + 1)^2`, multiplying
-by `p_GS⁻¹ = 4` instead of dividing by it; `2^{-(3c + 7)}` is an exact sufficient condition for
-every `c : ℕ`, since `(4 · 2^c + 1)^2 · 4 ≤ 128 · 4^c = 2^{2c + 7}` already at `c = 0`.) -/
+(Note: printed Eq. (155) of [JacksonMiller2026] writes `2^{-c} · 2^2 / (2^{c+2} + 1)^2`,
+multiplying by `p_GS⁻¹ = 4` instead of dividing by it; `2^{-(3c + 7)}` is an exact sufficient
+condition for every `c : ℕ`, since `(4 · 2^c + 1)^2 · 4 ≤ 128 · 4^c = 2^{2c + 7}` already at
+`c = 0`.) -/
 theorem jm26_computational_threshold {c : ℕ} {adv : ℝ}
     (hadv : adv ≤ (2 : ℝ) ^ (-(3 * c + 7 : ℤ))) :
     (4 * (2 : ℝ) ^ c + 1) ^ 2 * 4 * adv ≤ (2 : ℝ) ^ (-(c : ℤ)) := by

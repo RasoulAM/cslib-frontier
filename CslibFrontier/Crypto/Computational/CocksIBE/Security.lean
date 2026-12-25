@@ -122,7 +122,8 @@ tracked in `#5293`:
 * [J. Katz, Y. Lindell, *Introduction to Modern Cryptography*][KatzLindell2020], Section 15.4
   (Quadratic residuosity assumption).
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Section 11.2
-  (Attack Game 11.1 and Definition 11.2 for chosen-plaintext security).
+  (Attack Game 11.1 and Definition 11.2 for semantic security, pp. 436-437) and Section 11.3.2
+  (Attack Game 11.2, Definition 11.4, and Theorem 11.1 for CPA security, p. 439).
 -/
 
 public section
