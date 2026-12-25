@@ -80,12 +80,9 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirFHERefresh_shamirShare`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirFHEEpochShares_eq_shamirShare`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.sum_lagrangeInt_smul_shamirFHEEpochShares`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBfvDecrypt_epoch_correct`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBgvDecrypt_epoch_correct`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirFHEEpochShares_succ`,
   `Cslib.Crypto.RLWE.ThresholdFHE.multiEpochShamir_closeTo`: proactive refresh invariance,
-  per-epoch BFV/BGV decryption correctness, and mobile-adversary `CloseTo` simulation bound.
+  epoch-to-epoch refresh step, and mobile-adversary `CloseTo` simulation bound.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirReshare_eq_shamirShare`,
   `Cslib.Crypto.RLWE.ThresholdFHE.sum_lagrangeInt_smul_shamirReshare`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirBfvDecrypt_reshare_correct`,
@@ -159,28 +156,19 @@ lifting `Shamir.epochShares` coefficientwise across `Fin d`. -/
   fun i => Negacyclic.ofCoeffs fun j =>
     Shamir.epochShares (Shamir.zmodShamirParams hkn hnq) (s.coeffs j) (r₀ j) (fun t => δ t j) e i
 
-/-- At every epoch `e`, `shamirFHEEpochShares` equals `shamirShare` under the cumulative epoch
-randomness `Shamir.epochRandomness`. -/
-theorem shamirFHEEpochShares_eq_shamirShare {d q k n E : ℕ} [Fact q.Prime]
+/-- Advancing from epoch `t.castSucc` to epoch `t.succ` refreshes the shares with `δ t`. -/
+theorem shamirFHEEpochShares_succ {d q k n E : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q)
     (r₀ : Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
     (δ : Fin E → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
-    (s : Negacyclic (ZMod q) d) (e : Fin (E + 1)) :
-    shamirFHEEpochShares hkn hnq r₀ δ s e =
-      shamirShare hkn hnq
-        (fun j => Shamir.epochRandomness (Shamir.zmodShamirParams hkn hnq) (r₀ j)
-          (fun t => δ t j) e) s := rfl
-
-/-- Integer-Lagrange reconstruction recovers `(n!) • s` at every epoch `e : Fin (E + 1)`. -/
-theorem sum_lagrangeInt_smul_shamirFHEEpochShares {d q k n E : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q)
-    (r₀ : Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
-    (δ : Fin E → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
-    (s : Negacyclic (ZMod q) d) (e : Fin (E + 1)) (S : Finset (Fin n)) (hS : k + 1 ≤ S.card) :
-    ∑ i ∈ S, (ThresholdRSA.lagrangeInt n S i : ZMod q) •
-        shamirFHEEpochShares hkn hnq r₀ δ s e i =
-      (Nat.factorial n : ZMod q) • s :=
-  sum_lagrangeInt_smul_shamirShare hkn hnq _ s S hS
+    (s : Negacyclic (ZMod q) d) (t : Fin E) :
+    shamirFHEEpochShares hkn hnq r₀ δ s t.succ =
+      shamirFHERefresh hkn hnq (δ t) (shamirFHEEpochShares hkn hnq r₀ δ s t.castSucc) := by
+  funext i
+  ext j
+  simpa only [shamirFHEEpochShares, shamirFHERefresh, Negacyclic.coeffs_ofCoeffs] using
+    congrFun (Shamir.epochShares_succ (Shamir.zmodShamirParams hkn hnq) (s.coeffs j)
+      (r₀ j) (fun u => δ u j) t) i
 
 /-- Threshold BFV decryption remains exact at every epoch `e : Fin (E + 1)`. -/
 theorem shamirBfvDecrypt_epoch_correct {d t q k n E B_e B_sm : ℕ} [Fact q.Prime] [NeZero t]
@@ -283,6 +271,9 @@ partial decryptions on `S e \ C e`. -/
   PMF.piFin fun e =>
     multiShamirSim hkn hnq scale (B_sm e) (cts e) (targets e) (S e) (C e) (L e) (hCL e)
 
+-- Kept local to generalize `Cslib.Probability.PMF.piFin_bind` (constant codomain `β` in
+-- `Probability/IID.lean`, 130 direct importers) to dependent per-epoch codomains
+-- `β : Fin E → Type*`.
 private theorem piFin_uniform_bind_eq {α : Type*} [Fintype α] [Nonempty α] :
     ∀ {E : ℕ} {β : Fin E → Type*} (k : ∀ e : Fin E, α → PMF (β e)),
       (PMF.uniformOfFintype (Fin E → α)).bind (fun ρ => PMF.piFin fun e => k e (ρ e)) =
@@ -486,7 +477,8 @@ theorem shamirReshare_dist_eq {d q k n k' n' : ℕ} [Fact q.Prime]
 /-- Real joint transcript across a dynamic committee change `(k, n) → (k', n')`: the old committee
 uses uniform randomness `r`, one honest old dealer `h ∈ S_dealer` samples uniform re-sharing
 randomness `r_h` (while all others contribute fixed `r_adv`), and the adversary sees both the old
-corrupt view on `(C, S_old \ C)` and the new corrupt view on `(C', S_new \ C')`. -/
+corrupt view on `(C, S_old \ C)` and the new corrupt view on `(C', S_new \ C')`. These views omit
+individual re-sharing messages (the sub-shares sent to corrupt members of the new committee). -/
 @[expose] noncomputable def crossCommitteeShamirReal {d q k n k' n' Q Q' : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (scale : ℤ) (B_sm B_sm' : ℕ) (s : Negacyclic (ZMod q) d)
@@ -530,7 +522,9 @@ for the old and new committees. -/
 
 /-- Cross-committee joint simulation bound: with one honest old dealer `h ∈ S_dealer`, the
 joint view of the old `(k, n)` committee and the new `(k', n')` committee is simulated within
-`ε_old + ε_new` by independent `multiShamirSim` simulators. -/
+`ε_old + ε_new` by independent `multiShamirSim` simulators. The views omit individual re-sharing
+messages (sub-shares sent to corrupt members of the new committee); no hypothesis `h ∉ C` is needed
+because `h`'s re-sharing randomness `r_h` is never included in the view. -/
 theorem crossCommitteeShamir_closeTo {d q k n k' n' Q Q' : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (scale : ℤ) (B_sm B_sm' : ℕ) (s : Negacyclic (ZMod q) d)
