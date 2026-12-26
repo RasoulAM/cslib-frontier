@@ -3589,10 +3589,13 @@ Ka Wong Chong, Yijie Han and Tak Wah Lam.
 "Concurrent threads and optimal parallel minimum spanning trees algorithm."
 *Journal of the ACM* 48(2), 297–323, 2001 (bibliography key `ChongHanLam2001`).
 DOI: [10.1145/375827.375847](https://doi.org/10.1145/375827.375847).
-§2 (pp. 300–302) and the Appendix (pp. 320–321) of the journal version were checked against the development below.
+§2 (pp. 300–302), §4 (pp. 305–307) and the Appendix (pp. 320–321) of the journal version were checked against the development below.
 [LightestLeavingEdge.lean](../CslibFrontier/Foundations/Combinatorics/Multigraph/LightestLeavingEdge.lean) formalizes their graph statements: Lemmas 2.1 and 2.2 (p. 300), the stages of procedure Iterative-MST and their invariant (p. 301), Lemma 2.3 (p. 302) and the Claim of the Appendix (p. 320).
 The results are stated for multigraphs that need not be connected, Lemma 2.3 for a vertex subset of a tree where the paper has a connected subtree, and the Claim both for connections in the graph and for connections by the tree's own edges.
-Not formalized: the running times stated in §2 (p. 301), the concurrent threads of §3 to §5, the schedule of §3.2, and the time and processor bounds of §6.
+[Requirements.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Requirements.lean) formalizes §4: the requirements R1 to R5 on the lists of a thread (pp. 305 and 307), Lemma 4.1 (p. 306), the summary that lists of length one report a stage (p. 307), and the lists of Phase 0 (p. 305).
+It differs from the paper in three stated places: R3 is stated for every tree, so that the representation of small trees that the paper's R1 asks for is proved, for trees that an edge leaves; R4 asks for a threshold that is not light; and R5 is the stronger form that the paper states after it.
+Lemma 4.1 is stated for the stages of §2, and the lists of Phase 0 are shown to satisfy the requirements for distinct weights on graphs without loops and parallel edges.
+Not formalized: the running times stated in §2 (p. 301), the phases of §5 and the algorithm of §5.4, the schedule of §3.2, and the time and processor bounds of §6.
 Cited in [SpanningForestAndPRAM.lean](../CslibFrontier/Computability/Circuit/Boolean/UniformNC/SpanningForestAndPRAM.lean) as context for the intermediate `O(log n)`-round parallel pointer-jumping forest-flattening step (Chong–Han–Lam's `O(log n)`-time `EREW` PRAM optimal MST algorithm is not formalized there).
 
 <a id="choukumarsolomon2019"></a>
