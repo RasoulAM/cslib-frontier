@@ -79,10 +79,17 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.SlotBatching.rotCol_finProd`: cyclic column rotation of a row-major
+  `finProdFinEquiv` index without wraparound.
+* `Cslib.Crypto.RLWE.SlotBatching.sum_active_const`: double sum of a constant over active offsets
+  `(dr, dc)` with `dr < H ∧ dc < W` in any semiring `R`.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_conv2DPlainPoly`: exact slotwise agreement between
   `conv2DPlainPoly` and `conv2DZeroPad` across both packed rows.
 * `Cslib.Crypto.RLWE.SlotBatching.slotConv2D_phase_and_noise_le`: unified `η`-scaled phase and
   worst-case `ℓ_∞` noise bound for `slotConv2D` with sharp empty-kernel and `1 × 1` guards.
+* `Cslib.Crypto.RLWE.SlotBatching.slotConv2D_eq_zero_of_active_zero`,
+  `Cslib.Crypto.RLWE.SlotBatching.conv2DZeroPad_eq_zero_of_active_zero`: empty-kernel (`active = 0`)
+  zero-output lemmas shared with downstream CKKS 2D convolution proofs.
 * `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_slotConv2D`: exact packed BFV decryption
   to `conv2DZeroPad` across both rows.
 * `Cslib.Crypto.RLWE.SlotBatching.bgv_batchEquiv_decrypt_slotConv2D`: exact packed BGV decryption
@@ -199,7 +206,9 @@ private theorem conv2DPlainPoly_zsmul {R : Type*} [CommRing R] {m kH kW : ℕ} (
   · rw [map_zsmul, mul_smul_comm]
   · simp
 
-private theorem rotCol_finProd {m H W : ℕ} (hHW : H * W = 2 ^ m / 2)
+/-- Cyclic column rotation by `dr * W + dc` advances a row-major `finProdFinEquiv` index `(r, c)`
+to `(r + dr, c + dc)` whenever the shifted coordinates remain in bounds. -/
+theorem rotCol_finProd {m H W : ℕ} (hHW : H * W = 2 ^ m / 2)
     (r : Fin H) (c : Fin W) (dr dc : ℕ) (h1 : r.val + dr < H) (h2 : c.val + dc < W) :
     rotCol (dr * W + dc) (Fin.cast hHW (finProdFinEquiv (r, c))) =
       Fin.cast hHW (finProdFinEquiv (⟨r.val + dr, h1⟩, ⟨c.val + dc, h2⟩)) := by
@@ -296,19 +305,18 @@ private theorem foldr_ite_ct_eq_zero {α : Type*} {d q : ℕ} (xs : List α) (P 
     simp only [List.foldr_cons, h a (by simp), ↓reduceIte]
     exact ih fun b hb => h b (by simp [hb])
 
-private theorem sum_active_const (H W kH kW c : ℕ) :
+/-- Summing a constant `c` in a semiring `R` over all active offsets `(dr, dc)` with
+`dr < H ∧ dc < W` yields `(slotConv2DActiveCount H W kH kW : R) * c`. -/
+theorem sum_active_const {R : Type*} [Semiring R] (H W kH kW : ℕ) (c : R) :
     (∑ dr : Fin kH, ∑ dc : Fin kW, if dr.val < H ∧ dc.val < W then c else 0) =
-      slotConv2DActiveCount H W kH kW * c := by
+      (slotConv2DActiveCount H W kH kW : R) * c := by
   have hrow (dr : Fin kH) : (∑ dc : Fin kW, if dr.val < H ∧ dc.val < W then c else 0) =
-      if dr.val < H then min kW W * c else 0 := by
+      if dr.val < H then ((min kW W : ℕ) : R) * c else 0 := by
     by_cases hdr : dr.val < H
-    · simp only [hdr, true_and, ↓reduceIte, Finset.sum_ite, Finset.sum_const_zero, add_zero,
-        Finset.sum_const, smul_eq_mul, Fin.card_filter_val_lt]
+    · simp [hdr, Finset.sum_ite, Fin.card_filter_val_lt]
     · simp [hdr]
   simp only [hrow, Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const,
-    smul_eq_mul, Fin.card_filter_val_lt]
-  unfold slotConv2DActiveCount
-  ring
+    nsmul_eq_mul, Fin.card_filter_val_lt, slotConv2DActiveCount, Nat.cast_mul, mul_assoc]
 
 private theorem sum_active_nz_const (H W kH kW c : ℕ) :
     (∑ dr : Fin kH, ∑ dc : Fin kW,
@@ -318,7 +326,8 @@ private theorem sum_active_nz_const (H W kH kW c : ℕ) :
   · exact (Finset.sum_eq_zero fun (_ : Fin kH) _ => Finset.sum_eq_zero fun (_ : Fin kW) _ =>
       ite_eq_right fun ⟨h1, h2⟩ => Nat.mul_ne_zero (by omega) (by omega) h0).trans (by simp [h0])
   simp only [slotConv2DActiveCount, Nat.mul_eq_zero, not_or] at h0
-  rw [Nat.sub_mul, one_mul, ← sum_active_const]
+  rw [Nat.sub_mul, one_mul, ← Nat.cast_id (n := slotConv2DActiveCount H W kH kW),
+    ← sum_active_const]
   apply Nat.eq_sub_of_add_eq
   refine (congrArg (_ + ·) (show c = ∑ dr : Fin kH, ∑ dc : Fin kW,
       if dr = ⟨0, by omega⟩ then if dc = ⟨0, by omega⟩ then c else 0 else 0 by simp)).trans
@@ -419,7 +428,8 @@ private theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
     (w : Negacyclic ℤ (2 ^ m)) (hw : ∀ i, |w.coeffs i| ≤ B_w) (i : Fin (2 ^ m)) :
     |(conv2DPlainPoly H W mask w).coeffs i| ≤
       (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_w) : ℕ) := by
-  rw [conv2DPlainPoly, ← sum_active_const, Nat.cast_sum]
+  rw [conv2DPlainPoly, ← Nat.cast_id (n := slotConv2DActiveCount H W kH kW),
+    ← sum_active_const, Nat.cast_sum]
   refine Negacyclic.abs_sum_coeffs_le Finset.univ _ i fun dr _ => ?_
   rw [Nat.cast_sum]
   refine Negacyclic.abs_sum_coeffs_le Finset.univ _ i fun dc _ => ?_
@@ -431,7 +441,8 @@ private theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
       (fun k => abs_galoisAutomorph_le (Odd.pow odd_five) hcop hw k) i
   · simp [hact]
 
-private theorem slotConv2D_eq_zero_of_active_zero {m q b ℓ H W kH kW : ℕ}
+/-- `slotConv2D` evaluates to `0` whenever `slotConv2DActiveCount H W kH kW = 0`. -/
+theorem slotConv2D_eq_zero_of_active_zero {m q b ℓ H W kH kW : ℕ}
     (rotKeys : Fin kH → Fin kW → KeySwitchKey (2 ^ m) q ℓ)
     (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) q)
     (hact0 : slotConv2DActiveCount H W kH kW = 0) :
@@ -454,7 +465,9 @@ private theorem slotConv2D_eq_zero_of_active_zero {m q b ℓ H W kH kW : ℕ}
     rw [List.foldr_cons, materializeCiphertext_eq, ih]
     exact Ciphertext.ext (add_zero 0) (add_zero 0)
 
-private theorem conv2DZeroPad_eq_zero_of_active_zero {R : Type*} [Semiring R] {H W kH kW : ℕ}
+/-- `conv2DZeroPad` evaluates to `0` whenever `slotConv2DActiveCount H W kH kW = 0`. -/
+theorem conv2DZeroPad_eq_zero_of_active_zero {R : Type*} [NonUnitalNonAssocSemiring R]
+    {H W kH kW : ℕ}
     (K : Fin 2 → Fin kH → Fin kW → R) (img : Fin 2 → Fin H → Fin W → R)
     (hact0 : slotConv2DActiveCount H W kH kW = 0) (row : Fin 2) (r : Fin H) (c : Fin W) :
     conv2DZeroPad K img row r c = 0 :=
