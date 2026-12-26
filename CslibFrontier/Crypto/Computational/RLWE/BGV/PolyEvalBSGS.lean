@@ -28,9 +28,9 @@ Instantiates the generic baby-step/giant-step (BSGS) evaluator
    `bgvPolyEvalBSGS_phase_and_noise_le`, `bgvPolyEvalBSGS_decrypt_correct`)**: materializes
    intermediate additions and `mulRelin` outputs via `RLWE.materializeCiphertext`, uses trivial
    unit `⟨0, 1⟩` (phase bound `1`), and tracks the exact worst-case `ℕ` bound matching
-   `BGV.mul_phase_and_noise_le`. Key-switching hypotheses are guarded by `2 < k ∨ (0 < k ∧ 0 < r) →`,
-   `hph_in` by `1 < k * 2 ^ r →`, and `hdec` by `k ≠ 0 →` (at `k = 0`, decryption returns `0`
-   unconditionally even at `q = 0`). No `[NeZero t]` is needed.
+   `BGV.mul_phase_and_noise_le`. Key-switching hypotheses are guarded by
+   `2 < k ∨ (0 < k ∧ 0 < r) →`, `hph_in` by `1 < k * 2 ^ r →`, and `hdec` by `k ≠ 0 →` (at `k = 0`,
+   decryption returns `0` unconditionally even at `q = 0`). No `[NeZero t]` is needed.
 3. **SIMD slotwise corollary (`batchEquiv_decrypt_bgvPolyEvalBSGS`)**: lifts decryption correctness
    through `SlotBatching.batchEquiv` so each CRT slot evaluates `f` independently over `ZMod t`.
 
