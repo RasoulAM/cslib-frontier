@@ -59,7 +59,8 @@ private def inputReadingForger (P : PairingGroupFamily) : WeakForger P where
   encState := encBits
   commit n d := pure ([P.G₀.order d % (n + 1), 1], P.G₀.encDesc d)
   forge n pk sigs st :=
-    pure (sigs.length + pk.uWord.length + st.length + n, sigs.getD 0 [] ++ pk.g₀Word)
+    pure (sigs.length + pk.uWord.length + st.length + n,
+      (sigs.getD 0 none).getD [] ++ pk.g₀Word)
 
 private theorem inputReadingForger_isPPT (P : PairingGroupFamily) :
     (inputReadingForger P).IsPPT := by
@@ -74,26 +75,8 @@ private theorem inputReadingForger_isPPT (P : PairingGroupFamily) :
         encIn (encList encNat) :=
       hmod.cons' (.const [1])
     exact (hmsgs.prod hd.encoding_comp).isPPTOn
-  · let encIn := encProd encUnary (encProd (encPublicKey P) (encProd (encList encBits) encBits))
-    have hid := ComputableInPolyTime.id' (encIn := encIn)
-    have hpk := hid.snd'.fst'
-    have hsigs := hid.snd'.snd'.fst'
-    have hst := hid.snd'.snd'.snd'
-    have hlenSigs := ComputableInPolyTime.unary_to_binary.comp
-      ((ComputableInPolyTime.length encBits).comp hsigs)
-    have hlenU := ComputableInPolyTime.unary_to_binary.comp
-      ((ComputableInPolyTime.length encBool (encL := encBits)).comp
-        (encPublicKey_uWord_polyTime P hpk))
-    have hlenSt := ComputableInPolyTime.unary_to_binary.comp
-      ((ComputableInPolyTime.length encBool (encL := encBits)).comp hst)
-    have hnBin := ComputableInPolyTime.unary_to_binary.comp hid.fst'
-    have hnum := ComputableInPolyTime.binary_add'
-      (ComputableInPolyTime.binary_add'
-        (ComputableInPolyTime.binary_add' hlenSigs hlenU) hlenSt) hnBin
-    have hword := ComputableInPolyTime.bitsAppend
-      (ComputableInPolyTime.listGetDWithInput hsigs (.const 0) [])
-      (encPublicKey_g₀Word_polyTime P hpk)
-    exact (hnum.prod hword).isPPTOn
+  · dsimp only [inputReadingForger]
+    realize_ppt
 
 private theorem qsdhAdversary_inputReadingForger_isPPT (P : PairingGroupFamily) :
     QSDHAdversary.IsPPT (qsdhAdversary P (fun n => n + 2) (inputReadingForger P)) :=
@@ -152,7 +135,7 @@ private example (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) :
     weakKeyGen P n d =
       (do
         let α ← P.G₀.sampleNonzeroExp n d
-        let x ← P.G₀.sampleExp n d
+        let x ← P.G₀.sampleNonzeroExp n d
         return weakKeyGenPair P d α x) := rfl
 
 private example (P : BiDecodablePairingGroupFamily) (pk : PublicKey P.toPairingGroupFamily)
@@ -164,11 +147,14 @@ private example (P : PairingGroupFamily) (sk : SecretKey P) (m : ℕ) :
     weakSignWord P sk m =
       let q := P.G₀.order sk.desc
       let denom := (sk.xNat + m) % q
-      if denom = 0 then P.G₀.encode sk.desc 0
-      else
+      if decide (0 < sk.αNat) && decide (sk.αNat < q) &&
+          decide (0 < sk.xNat) && decide (sk.xNat < q) &&
+          decide (m < q) && !decide (denom = 0) then
         let inv := BinaryGcd.modInv denom q
-        P.G₀.smul (sk.desc, (inv * sk.αNat) % q,
-          P.G₀.encode sk.desc (P.G₀.generator sk.desc)) := rfl
+        some (P.G₀.smul (sk.desc, (inv * sk.αNat) % q,
+          P.G₀.encode sk.desc (P.G₀.generator sk.desc)))
+      else
+        none := rfl
 
 private example (P : PairingGroupFamily) (deg : ℕ → ℕ) (A : WeakForger P) (n : ℕ)
     (inp : QSDHInput P) (msgs : List ℕ) (st : A.State)
@@ -491,7 +477,9 @@ open CslibFrontierTests.Crypto.Pairing CslibFrontierTests.Crypto.PrimeFieldGroup
 
 private theorem honest_weak_and_full_verifyWord (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) (α x y m r : ℕ)
-    (hα : (α : ZMod (P.G₀.order d)) ≠ 0) (hy : (y : ZMod (P.G₀.order d)) ≠ 0)
+    (hα0 : 0 < α) (hαq : α < P.G₀.order d)
+    (hx0 : 0 < x) (hxq : x < P.G₀.order d)
+    (hy : (y : ZMod (P.G₀.order d)) ≠ 0) (hm : m < P.G₀.order d)
     (hxm : (x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)) ≠ 0)
     (hden : (x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)) +
       (y : ZMod (P.G₀.order d)) * (r : ZMod (P.G₀.order d)) ≠ 0)
@@ -501,90 +489,174 @@ private theorem honest_weak_and_full_verifyWord (P : BiDecodablePairingGroupFami
     let pkFull : FullPublicKeyWord P.toPairingGroupFamily :=
       ⟨d, P.G₀.encode d g₀', P.G₁.encode d ((x : ZMod q) • P.G₁.generator d),
         P.G₁.encode d ((y : ZMod q) • P.G₁.generator d)⟩
+    let σWeak := P.G₀.encode d (weakSignVal g₀' (x : ZMod q) (m : ZMod q))
     let σFull := (fullSignVal g₀' (x : ZMod q) (y : ZMod q) (m : ZMod q) (r : ZMod q)).sig
-    weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d α x).1 m
-        (weakSignWord P.toPairingGroupFamily ⟨d, α, x⟩ m) = true ∧
+    weakSignWord P.toPairingGroupFamily ⟨d, α, x⟩ m = some σWeak ∧
+      weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d α x).1 m σWeak = true ∧
       fullVerifyWord P pkFull m ⟨P.G₀.encode d σFull, r⟩ = true := by
   let q := P.G₀.order d
+  have hα : (α : ZMod q) ≠ 0 := fun h => by
+    have hv := congrArg ZMod.val h
+    rw [ZMod.val_natCast_of_lt hαq, ZMod.val_zero] at hv
+    omega
+  have hx : (x : ZMod q) ≠ 0 := fun h => by
+    have hv := congrArg ZMod.val h
+    rw [ZMod.val_natCast_of_lt hxq, ZMod.val_zero] at hv
+    omega
   have hg₀ne : P.G₀.encode d ((α : ZMod q) • P.G₀.generator d) ≠ P.G₀.encode d 0 :=
     fun h => hα (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h))
+  have hune : P.G₁.encode d ((x : ZMod q) • P.G₁.generator d) ≠ P.G₁.encode d 0 :=
+    fun h => hx (P.G₁.toFamily.smul_generator_injective d
+      (by simpa using P.G₁.encode_injective d h))
   have hvne : P.G₁.encode d ((y : ZMod q) • P.G₁.generator d) ≠ P.G₁.encode d 0 :=
     fun h => hy (P.G₁.toFamily.smul_generator_injective d
       (by simpa using P.G₁.encode_injective d h))
-  constructor
-  · rw [weakVerifyWord_eq_true_iff, weakSignWord_eq_encode_weakSignVal]
+  refine ⟨?_, ?_, ?_⟩
+  · rw [weakSignWord_eq_map_weakSign P.toPairingGroupFamily ⟨d, α, x⟩ m hα0 hαq hx0 hxq hm]
+    simp [weakSign, hxm]
+  · rw [weakVerifyWord_eq_true_iff]
     dsimp only [weakKeyGenPair]
     rw [P.G₀.smul_encode, P.G₁.smul_encode]
-    refine ⟨P.toDecodableG₀.isElem_encode d _, P.toDecodableG₀.isElem_encode d _, hg₀ne,
-      P.G₁Dec.isElem_encode d _, ?_⟩
+    refine ⟨hm, P.toDecodableG₀.isElem_encode d _, P.toDecodableG₀.isElem_encode d _, hg₀ne,
+      P.G₁Dec.isElem_encode d _, hune, ?_⟩
     simp only [P.G₁.smul_encode, P.G₁.add_encode, P.pairEncoded_encode,
       (P.GT.encode_injective d).eq_iff]
     exact weakVerify_weakSignVal (P.pair d) _ (P.G₁.generator d) hxm
-  · dsimp only [fullVerifyWord]
-    have he1 : P.isElem₀ (d, P.G₀.encode d
-        (fullSignVal ((α : ZMod q) • P.G₀.generator d)
-          (x : ZMod q) (y : ZMod q) (m : ZMod q) (r : ZMod q)).sig) = true :=
-      P.toDecodableG₀.isElem_encode d _
-    have he2 : P.isElem₀ (d, P.G₀.encode d ((α : ZMod q) • P.G₀.generator d)) = true :=
-      P.toDecodableG₀.isElem_encode d _
-    have hg₀b : (P.G₀.encode d ((α : ZMod q) • P.G₀.generator d) != P.G₀.encode d 0) = true :=
-      bne_iff_ne.mpr hg₀ne
-    have heU : P.isElem₁ (d, P.G₁.encode d ((x : ZMod q) • P.G₁.generator d)) = true :=
-      P.G₁Dec.isElem_encode d _
-    have heV : P.isElem₁ (d, P.G₁.encode d ((y : ZMod q) • P.G₁.generator d)) = true :=
-      P.G₁Dec.isElem_encode d _
-    have hvb : (P.G₁.encode d ((y : ZMod q) • P.G₁.generator d) != P.G₁.encode d 0) = true :=
-      bne_iff_ne.mpr hvne
-    simp only [decide_eq_true hr, he1, he2, hg₀b, heU, heV, hvb, Bool.true_and, P.G₁.smul_encode,
-      P.G₁.add_encode, P.pairEncoded_encode, beq_iff_eq, (P.GT.encode_injective d).eq_iff]
+  · rw [fullVerifyWord_eq_true_iff]
+    refine ⟨hm, hr, P.toDecodableG₀.isElem_encode d _, P.toDecodableG₀.isElem_encode d _, hg₀ne,
+      P.G₁Dec.isElem_encode d _, hune, P.G₁Dec.isElem_encode d _, hvne, ?_⟩
+    simp only [P.G₁.smul_encode, P.G₁.add_encode, P.pairEncoded_encode,
+      (P.GT.encode_injective d).eq_iff]
     exact fullVerify_fullSignVal (P.pair d) _ (P.G₁.generator d) hden
 
--- Positive honest execution on `biDecodablePrimePairing` (`d7`), covering both `x ≠ 0` and
--- honest `x = 0` keys for `weakVerifyWord` and `fullVerifyWord`.
+-- Positive honest execution (`x = 2 ≠ 0`) vs negative zero-key rejection (`x = 0`) on
+-- `biDecodablePrimePairing` (`d7`) for Weak and Full Boneh-Boyen signing and verification.
 private example :
     let P := biDecodablePrimePairing
+    let g₀' := (3 : ZMod 7) • P.G₀.generator d7
     let pkFull : FullPublicKeyWord P.toPairingGroupFamily :=
-      ⟨d7, P.G₀.encode d7 ((3 : ZMod 7) • P.G₀.generator d7),
+      ⟨d7, P.G₀.encode d7 g₀',
         P.G₁.encode d7 ((2 : ZMod 7) • P.G₁.generator d7),
         P.G₁.encode d7 ((5 : ZMod 7) • P.G₁.generator d7)⟩
     let pkFull0 : FullPublicKeyWord P.toPairingGroupFamily :=
-      ⟨d7, P.G₀.encode d7 ((3 : ZMod 7) • P.G₀.generator d7),
+      ⟨d7, P.G₀.encode d7 g₀',
         P.G₁.encode d7 ((0 : ZMod 7) • P.G₁.generator d7),
         P.G₁.encode d7 ((5 : ZMod 7) • P.G₁.generator d7)⟩
-    weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d7 3 2).1 4
-        (weakSignWord P.toPairingGroupFamily ⟨d7, 3, 2⟩ 4) = true ∧
+    let σWeak := P.G₀.encode d7 (weakSignVal g₀' (2 : ZMod 7) (4 : ZMod 7))
+    weakSignWord P.toPairingGroupFamily ⟨d7, 3, 2⟩ 4 = some σWeak ∧
+      weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d7 3 2).1 4 σWeak = true ∧
       fullVerifyWord P pkFull 4
-        ⟨P.G₀.encode d7 (fullSignVal ((3 : ZMod 7) • P.G₀.generator d7)
-          (2 : ZMod 7) (5 : ZMod 7) (4 : ZMod 7) (1 : ZMod 7)).sig, 1⟩ = true ∧
+        ⟨P.G₀.encode d7 (fullSignVal g₀' (2 : ZMod 7) (5 : ZMod 7) (4 : ZMod 7) (1 : ZMod 7)).sig,
+          1⟩ = true ∧
+      weakSignWord P.toPairingGroupFamily ⟨d7, 3, 0⟩ 1 = none ∧
       weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d7 3 0).1 1
-        (weakSignWord P.toPairingGroupFamily ⟨d7, 3, 0⟩ 1) = true ∧
-      fullVerifyWord P pkFull0 1
-        ⟨P.G₀.encode d7 (fullSignVal ((3 : ZMod 7) • P.G₀.generator d7)
-          (0 : ZMod 7) (5 : ZMod 7) (1 : ZMod 7) (1 : ZMod 7)).sig, 1⟩ = true := by
+        (weakKeyGenPair P.toPairingGroupFamily d7 3 0).1.g₀Word = false ∧
+      fullVerifyWord P pkFull0 1 ⟨P.G₀.encode d7 g₀', 0⟩ = false := by
   have h1 := honest_weak_and_full_verifyWord biDecodablePrimePairing d7 3 2 5 4 1
-    (by decide) (by decide) (by decide) (by decide) (by decide)
-  have h0 := honest_weak_and_full_verifyWord biDecodablePrimePairing d7 3 0 5 1 1
-    (by decide) (by decide) (by decide) (by decide) (by decide)
-  exact ⟨h1.1, h1.2, h0.1, h0.2⟩
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
+  refine ⟨h1.1, h1.2.1, h1.2.2, ?_, ?_, ?_⟩
+  · rw [weakSignWord_eq_none_iff]
+    simp
+  · have h0 : (weakKeyGenPair biDecodablePrimePairing.toPairingGroupFamily d7 3 0).1.uWord =
+        biDecodablePrimePairing.G₁.encode d7 0 := by
+      simpa only [weakKeyGenPair, Nat.cast_zero, zero_smul] using
+        biDecodablePrimePairing.G₁.smul_encode d7 0 (biDecodablePrimePairing.G₁.generator d7)
+    rw [weakVerifyWord, h0]
+    simp
+  · simp [fullVerifyWord]
 
--- Universal negative rejections across EVERY `BiDecodablePairingGroupFamily`:
--- (1) identity base `pk.g₀Word = encode₀ d 0` is rejected by `fullVerifyWord` and `weakVerifyWord`
---     even on the zero signature `encode₀ d 0` and any salt `r < q`;
--- (2) identity `pk.vWord = encode₁ d 0` is rejected by `fullVerifyWord` (closing universal salt
---     malleability);
--- (3) any non-subgroup `uWord` or `vWord` (`isElem₁ = false`) is rejected by both verifiers.
+-- Universal negative verifier rejections across EVERY `BiDecodablePairingGroupFamily`:
+-- (1) identity `pk.g₀Word = encode₀ d 0` is rejected by `fullVerifyWord` and `weakVerifyWord`;
+-- (2) identity `pk.uWord = encode₁ d 0` is rejected by BOTH verifiers (blocking 0-query forgery);
+-- (3) identity `pk.vWord = encode₁ d 0` is rejected by `fullVerifyWord`;
+-- (4) non-subgroup `uWord` or `vWord` (`isElem₁ = false`) is rejected by both verifiers;
+-- (5) out-of-range messages `m + (k + 1) * q` are rejected by BOTH verifiers (blocking mod-order
+--     aliasing forgery).
 private example (P : BiDecodablePairingGroupFamily)
-    (d : P.G₀.Desc) (g₀W uW vW σW : List Bool) (m r : ℕ) (s : FullSigWord) :
+    (d : P.G₀.Desc) (g₀W uW vW σW : List Bool) (m r k : ℕ) (s : FullSigWord) :
+    let q := P.G₀.order d
     fullVerifyWord P ⟨d, P.G₀.encode d 0, uW, vW⟩ m ⟨P.G₀.encode d 0, r⟩ = false ∧
       weakVerifyWord P ⟨d, P.G₀.encode d 0, uW⟩ m (P.G₀.encode d 0) = false ∧
+      weakVerifyWord P ⟨d, g₀W, P.G₁.encode d 0⟩ 1 g₀W = false ∧
+      fullVerifyWord P ⟨d, g₀W, P.G₁.encode d 0, vW⟩ m
+        ⟨P.G₀.smul (d, BinaryGcd.modInv (m % q) q, g₀W), 0⟩ = false ∧
       fullVerifyWord P ⟨d, g₀W, uW, P.G₁.encode d 0⟩ m s = false ∧
       (P.isElem₁ (d, uW) = false →
         fullVerifyWord P ⟨d, g₀W, uW, vW⟩ m s = false ∧
           weakVerifyWord P ⟨d, g₀W, uW⟩ m σW = false) ∧
       (P.isElem₁ (d, vW) = false →
-        fullVerifyWord P ⟨d, g₀W, uW, vW⟩ m s = false) := by
-  refine ⟨?_, ?_, ?_, fun hu => ⟨?_, ?_⟩, fun hv => ?_⟩ <;>
+        fullVerifyWord P ⟨d, g₀W, uW, vW⟩ m s = false) ∧
+      weakVerifyWord P ⟨d, g₀W, uW⟩ (m + (k + 1) * q) σW = false ∧
+      fullVerifyWord P ⟨d, g₀W, uW, vW⟩ (m + (k + 1) * q) s = false := by
+  have hge : ¬ m + (k + 1) * P.G₀.order d < P.G₀.order d := by nlinarith
+  refine ⟨?_, ?_, ?_, ?_, ?_, fun hu => ⟨?_, ?_⟩, fun hv => ?_, ?_, ?_⟩ <;>
     simp [fullVerifyWord, weakVerifyWord, *]
+
+-- Universal keygen-support and signing-domain regressions across EVERY
+-- `BiDecodablePairingGroupFamily`:
+-- (1) `weakKeyGen` and `fullKeyGenWord` never emit `x = 0` (`uWord = encode₁ d 0`);
+-- (2) `weakSignWord` returns `none` at forbidden `m_bad = q - sk.xNat`, at `α = 0` or `x = 0`,
+--     and at `m + (k + 1) * q`, while honest keys on valid `m < q` verify;
+-- (3) `fullSignWord` evaluates to `PMF.pure none` at `γ = 0`, `x = 0`, `y = 0`, or
+--     `m + (k + 1) * q`, while honest keys on `m < q` always output `some s` accepted by
+--     `fullVerifyWord`.
+private example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) (m k : ℕ)
+    (pkW : PublicKey P.toPairingGroupFamily) (skW : SecretKey P.toPairingGroupFamily)
+    (hW : (pkW, skW) ∈ (ProbComp.eval (weakKeyGen P.toPairingGroupFamily n d)).support)
+    (pkF : FullPublicKeyWord P.toPairingGroupFamily)
+    (skF : FullSecretKeyWord P.toPairingGroupFamily)
+    (hF : (pkF, skF) ∈ (ProbComp.eval (fullKeyGenWord P.toPairingGroupFamily n d)).support) :
+    let q := P.G₀.order d
+    (ProbComp.eval (weakKeyGen P.toPairingGroupFamily n d)).support.Nonempty ∧
+      (ProbComp.eval (fullKeyGenWord P.toPairingGroupFamily n d)).support.Nonempty ∧
+      skW.xNat ≠ 0 ∧ pkW.uWord ≠ P.G₁.encode d 0 ∧
+      weakSignWord P.toPairingGroupFamily skW (q - skW.xNat) = none ∧
+      weakSignWord P.toPairingGroupFamily ⟨d, 0, skW.xNat⟩ m = none ∧
+      weakSignWord P.toPairingGroupFamily ⟨d, skW.αNat, 0⟩ m = none ∧
+      weakSignWord P.toPairingGroupFamily skW (m + (k + 1) * q) = none ∧
+      skF.xNat ≠ 0 ∧ pkF.uWord ≠ P.G₁.encode d 0 ∧
+      ProbComp.eval (fullSignWord P.toPairingGroupFamily n ⟨d, 0, skF.xNat, skF.yNat⟩ m) =
+        PMF.pure none ∧
+      ProbComp.eval (fullSignWord P.toPairingGroupFamily n ⟨d, skF.γNat, 0, skF.yNat⟩ m) =
+        PMF.pure none ∧
+      ProbComp.eval (fullSignWord P.toPairingGroupFamily n ⟨d, skF.γNat, skF.xNat, 0⟩ m) =
+        PMF.pure none ∧
+      ProbComp.eval (fullSignWord P.toPairingGroupFamily n skF (m + (k + 1) * q)) =
+        PMF.pure none ∧
+      (m < q →
+        none ∉ (ProbComp.eval (fullSignWord P.toPairingGroupFamily n skF m)).support ∧
+        ∀ s, some s ∈ (ProbComp.eval (fullSignWord P.toPairingGroupFamily n skF m)).support →
+          fullVerifyWord P pkF m s = true) := by
+  obtain ⟨-, hskWd, -, -, hxW1, hxWlt, -, huWeq⟩ :=
+    mem_support_weakKeyGen P.toPairingGroupFamily n d hW
+  obtain ⟨-, hskFd, -, ⟨hxF1, hxFlt⟩, -, -, huFeq, -⟩ :=
+    mem_support_fullKeyGenWord P.toPairingGroupFamily n d hF
+  have huNe {z : ℕ} (hz1 : 1 ≤ z) (hzlt : z < P.G₀.order d) :
+      P.G₁.encode d ((z : ZMod (P.G₀.order d)) • P.G₁.generator d) ≠ P.G₁.encode d 0 := fun h => by
+    have hz0 : (z : ZMod (P.G₀.order d)) = 0 :=
+      P.G₁.toFamily.smul_generator_injective d (by simpa using P.G₁.encode_injective d h)
+    have hv := congrArg ZMod.val hz0
+    rw [ZMod.val_natCast_of_lt hzlt, ZMod.val_zero] at hv
+    omega
+  refine ⟨⟨_, hW⟩, ⟨_, hF⟩, by omega, huWeq ▸ huNe hxW1 hxWlt, ?_, ?_, ?_, ?_,
+    by omega, huFeq ▸ huNe hxF1 hxFlt, ?_, ?_, ?_, ?_,
+    fun hm => ⟨none_not_mem_support_fullSignWord P.toPairingGroupFamily n d hF hm, fun s hs =>
+      fullVerifyWord_fullSignWord P n d hF m hs⟩⟩
+  · rw [weakSignWord_eq_none_iff, hskWd]
+    intro h
+    exact h.2.2.2.2.2 (by rw [Nat.add_sub_of_le hxWlt.le, Nat.mod_self])
+  · exact (weakSignWord_eq_none_iff _ _ _).mpr (by simp)
+  · exact (weakSignWord_eq_none_iff _ _ _).mpr (by simp)
+  · exact (weakSignWord_eq_none_iff _ _ _).mpr fun h => by
+      have hlt : m + (k + 1) * P.G₀.order d < P.G₀.order d := hskWd ▸ h.2.2.2.2.1
+      nlinarith
+  · exact (eval_fullSignWord_eq_pure_none_iff _ _ _ _).mpr (by simp)
+  · exact (eval_fullSignWord_eq_pure_none_iff _ _ _ _).mpr (by simp)
+  · exact (eval_fullSignWord_eq_pure_none_iff _ _ _ _).mpr (by simp)
+  · exact (eval_fullSignWord_eq_pure_none_iff _ _ _ _).mpr fun h => by
+      have hlt : m + (k + 1) * P.G₀.order d < P.G₀.order d := hskFd ▸ h.2.2.2.2.2.2
+      nlinarith
 
 -- Cofactor-2 regression on shared `cofactor2PairingFamily` covering every attack vector and
 -- honest positive contrast:
@@ -617,8 +689,10 @@ private example
          ⟨d5, P.G₀.encode d5 g₀',
            P.G₁.encode d5 (((1 : ℕ) : ZMod (P.G₀.order d5)) • P.G₁.generator d5),
            P.G₁.encode d5 (((3 : ℕ) : ZMod (P.G₀.order d5)) • P.G₁.generator d5)⟩
-       weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d5 2 1).1 2
-           (weakSignWord P.toPairingGroupFamily ⟨d5, 2, 1⟩ 2) = true ∧
+       let σWeak := P.G₀.encode d5 (weakSignVal g₀' ((1 : ℕ) : ZMod (P.G₀.order d5))
+         ((2 : ℕ) : ZMod (P.G₀.order d5)))
+       weakSignWord P.toPairingGroupFamily ⟨d5, 2, 1⟩ 2 = some σWeak ∧
+         weakVerifyWord P (weakKeyGenPair P.toPairingGroupFamily d5 2 1).1 2 σWeak = true ∧
          fullVerifyWord P pkFull 2
            ⟨P.G₀.encode d5 (fullSignVal g₀' ((1 : ℕ) : ZMod (P.G₀.order d5))
              ((3 : ℕ) : ZMod (P.G₀.order d5)) ((2 : ℕ) : ZMod (P.G₀.order d5))
@@ -627,8 +701,9 @@ private example
   obtain ⟨hsuNe, hsu⟩ := cofactor2ShiftedWord_spec d u
   have hsv := (cofactor2ShiftedWord_spec d v).2
   have hhonest := honest_weak_and_full_verifyWord cofactor2PairingFamily ⟨5, by decide⟩
-    2 1 3 2 1 (by decide) (by decide) (by decide) (by decide) (by decide)
-  refine ⟨htNe, hsuNe, ?_, ?_, ?_, ?_, ?_, ?_, hhonest.1, hhonest.2⟩
+    2 1 3 2 1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
+  refine ⟨htNe, hsuNe, ?_, ?_, ?_, ?_, ?_, ?_, hhonest.1, hhonest.2.1, hhonest.2.2⟩
   · simp [fullVerifyWord, ht]
   · simp [weakVerifyWord, ht]
   · simp [fullVerifyWord, ht]

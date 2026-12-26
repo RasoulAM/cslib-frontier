@@ -50,9 +50,11 @@ confidence sequences with a closed-form sub-Gaussian / Hoeffding normal-mixture 
      `Cslib.Probability.PMF.seqProcess_ville_le` directly for discrete `seqProcess` test
      supermartingales without duplicating the proof.
 3. **Anytime-valid confidence sequences and concrete Hoeffding / sub-Gaussian mixture witness:**
-   - `IsConfidenceSequence` and `eProcessConfidenceSeq` define anytime-valid confidence sequences
-     via parameter-indexed e-process inversion and prove uniform time-simultaneous coverage
-     `1 - α ≤ P.real {ω | ∀ t, θ ∈ C t ω}` (`measureReal_forall_mem_eProcessConfidenceSeq_ge`).
+   - `IsConfidenceSequence` and `eProcessConfidenceSeq` define `ℱ`-adapted anytime-valid confidence
+     sequences via parameter-indexed e-process inversion and prove uniform time-simultaneous
+     coverage `1 - α ≤ P.real {ω | ∀ t, θ ∈ C t ω}`
+     (`IsConfidenceSequence.measureReal_forall_mem_ge`,
+     `measureReal_forall_mem_eProcessConfidenceSeq_ge`).
    - Integrating the exponential sub-Gaussian test martingale against a centered Gaussian prior
      `gaussianReal 0 v₀` gives the closed-form e-process `normalMixtureEProcess` and symmetric
      confidence sequence radius `normalMixtureRadius`.
@@ -85,7 +87,8 @@ confidence sequences with a closed-form sub-Gaussian / Hoeffding normal-mixture 
 * `Cslib.Probability.AnytimeValid.IsEProcess.measure_exists_ge_inv_le`,
   `Cslib.Probability.AnytimeValid.IsSeqTestSupermartingale.ville_toReal_le`: general and discrete
   Ville's inequalities.
-* `Cslib.Probability.AnytimeValid.measureReal_forall_mem_eProcessConfidenceSeq_ge`,
+* `Cslib.Probability.AnytimeValid.IsConfidenceSequence.measureReal_forall_mem_ge`,
+  `Cslib.Probability.AnytimeValid.measureReal_forall_mem_eProcessConfidenceSeq_ge`,
   `Cslib.Probability.AnytimeValid.isEProcess_normalMixture`,
   `Cslib.Probability.AnytimeValid.hoeffding_confidenceSequence_infinitePi`: uniform
   time-simultaneous coverage and concrete Hoeffding normal-mixture confidence sequence.
@@ -508,12 +511,16 @@ section ConfidenceSequences
 variable {Ω Θ : Type*} {m : MeasurableSpace Ω}
 
 /-- A sequence of random sets `C : ℕ → Ω → Set Θ` is an **anytime-valid `(1 - α)`-confidence
-sequence** for a parameter-indexed family of models `H : Θ → Set (Measure Ω)` if for every true
-parameter `θ` and every `P ∈ H θ`, the miscoverage probability `P {ω | ∃ t, θ ∉ C t ω}` is at
-most `ENNReal.ofReal α`. -/
-@[expose]
-def IsConfidenceSequence (H : Θ → Set (Measure Ω)) (α : ℝ) (C : ℕ → Ω → Set Θ) : Prop :=
-  ∀ θ : Θ, ∀ P ∈ H θ, P {ω | ∃ t : ℕ, θ ∉ C t ω} ≤ ENNReal.ofReal α
+sequence** for a filtration `ℱ` and parameter-indexed family of models `H : Θ → Set (Measure Ω)`
+if each membership event `{ω | θ ∈ C t ω}` is `ℱ t`-measurable and for every true parameter `θ`
+and every `P ∈ H θ`, the miscoverage probability `P {ω | ∃ t, θ ∉ C t ω}` is at most
+`ENNReal.ofReal α`. -/
+structure IsConfidenceSequence (ℱ : Filtration ℕ m) (H : Θ → Set (Measure Ω)) (α : ℝ)
+    (C : ℕ → Ω → Set Θ) : Prop where
+  /-- At every time `t` and parameter `θ`, membership `θ ∈ C t ω` is `ℱ t`-measurable. -/
+  measurableSet_mem : ∀ θ t, MeasurableSet[ℱ t] {ω | θ ∈ C t ω}
+  /-- Uniform time-simultaneous miscoverage probability is at most `ENNReal.ofReal α`. -/
+  measure_exists_notMem_le : ∀ θ, ∀ P ∈ H θ, P {ω | ∃ t : ℕ, θ ∉ C t ω} ≤ ENNReal.ofReal α
 
 /-- Canonical confidence sequence obtained by inverting a parameter-indexed family of e-processes
 `E : Θ → ℕ → Ω → ℝ≥0∞` at level `α`: `C t ω = {θ | E θ t ω < (ENNReal.ofReal α)⁻¹}`. -/
@@ -529,40 +536,51 @@ theorem mem_eProcessConfidenceSeq {E : Θ → ℕ → Ω → ℝ≥0∞} {α : �
   Iff.rfl
 
 /-- **Anytime-valid confidence sequence by e-process inversion:** if `E θ` is an e-process for
-`H θ` at every parameter `θ : Θ`, then `eProcessConfidenceSeq E α` is a valid `(1 - α)`-confidence
-sequence for all `α > 0`. -/
+`H θ` at every parameter `θ : Θ`, then `eProcessConfidenceSeq E α` is an `ℱ`-adapted
+`(1 - α)`-confidence sequence for all `α > 0`. -/
 theorem isConfidenceSequence_eProcessConfidenceSeq {ℱ : Filtration ℕ m}
     {H : Θ → Set (Measure Ω)} {E : Θ → ℕ → Ω → ℝ≥0∞}
     (hE : ∀ θ, IsEProcess ℱ (H θ) (E θ)) {α : ℝ} (hα : 0 < α) :
-    IsConfidenceSequence H α (eProcessConfidenceSeq E α) := by
-  intro θ P hP
-  have heq : {ω | ∃ t : ℕ, θ ∉ eProcessConfidenceSeq E α t ω} =
-      {ω | ∃ t : ℕ, (ENNReal.ofReal α)⁻¹ ≤ E θ t ω} := by
-    ext ω
-    simp [eProcessConfidenceSeq]
-  rw [heq]
-  exact (hE θ).measure_exists_ge_inv_le hP hα
+    IsConfidenceSequence ℱ H α (eProcessConfidenceSeq E α) where
+  measurableSet_mem θ t := (hE θ).adapted t measurableSet_Iio
+  measure_exists_notMem_le θ P hP := by
+    have heq : {ω | ∃ t : ℕ, θ ∉ eProcessConfidenceSeq E α t ω} =
+        {ω | ∃ t : ℕ, (ENNReal.ofReal α)⁻¹ ≤ E θ t ω} := by
+      ext ω
+      simp [eProcessConfidenceSeq]
+    rw [heq]
+    exact (hE θ).measure_exists_ge_inv_le hP hα
 
 /-- **Uniform time-simultaneous coverage guarantee:** under every probability measure `P ∈ H θ`,
-the inverted e-process confidence sequence covers `θ` simultaneously at all times `t : ℕ` with
-probability at least `1 - α`. -/
+an `ℱ`-adapted `(1 - α)`-confidence sequence (`0 ≤ α`) covers `θ` simultaneously at all times
+`t : ℕ` with probability at least `1 - α`. -/
+theorem IsConfidenceSequence.measureReal_forall_mem_ge {ℱ : Filtration ℕ m}
+    {H : Θ → Set (Measure Ω)} {α : ℝ} {C : ℕ → Ω → Set Θ}
+    (hC : IsConfidenceSequence ℱ H α C) (hα : 0 ≤ α)
+    {θ : Θ} {P : Measure Ω} (hP : P ∈ H θ) [IsProbabilityMeasure P] :
+    1 - α ≤ P.real {ω | ∀ t : ℕ, θ ∈ C t ω} := by
+  set bad : Set Ω := {ω | ∃ t : ℕ, θ ∉ C t ω}
+  have hbad_meas : MeasurableSet bad := by
+    have hbad_eq : bad = ⋃ t : ℕ, {ω | θ ∈ C t ω}ᶜ := by
+      ext ω
+      simp [bad]
+    rw [hbad_eq]
+    exact MeasurableSet.iUnion fun t => (ℱ.le t _ (hC.measurableSet_mem θ t)).compl
+  have hcompl : {ω | ∀ t : ℕ, θ ∈ C t ω} = badᶜ := by
+    ext ω
+    simp [bad]
+  rw [hcompl, probReal_compl_eq_one_sub hbad_meas, measureReal_def]
+  linarith [ENNReal.toReal_le_of_le_ofReal hα (hC.measure_exists_notMem_le θ P hP)]
+
+/-- **Uniform time-simultaneous coverage guarantee for inverted e-processes:** under every
+probability measure `P ∈ H θ`, the inverted e-process confidence sequence covers `θ`
+simultaneously at all times `t : ℕ` with probability at least `1 - α`. -/
 theorem measureReal_forall_mem_eProcessConfidenceSeq_ge {ℱ : Filtration ℕ m}
     {H : Θ → Set (Measure Ω)} {E : Θ → ℕ → Ω → ℝ≥0∞}
     (hE : ∀ θ, IsEProcess ℱ (H θ) (E θ)) {α : ℝ} (hα : 0 < α)
     {θ : Θ} {P : Measure Ω} (hP : P ∈ H θ) [IsProbabilityMeasure P] :
-    1 - α ≤ P.real {ω | ∀ t : ℕ, θ ∈ eProcessConfidenceSeq E α t ω} := by
-  set bad : Set Ω := {ω | ∃ t : ℕ, (ENNReal.ofReal α)⁻¹ ≤ E θ t ω}
-  have hbad_meas : MeasurableSet bad := by
-    have hbad_eq : bad = ⋃ t : ℕ, E θ t ⁻¹' Ici (ENNReal.ofReal α)⁻¹ := by
-      ext ω
-      simp [bad]
-    rw [hbad_eq]
-    exact MeasurableSet.iUnion fun t => ((hE θ).adapted.measurable (i := t)) measurableSet_Ici
-  have hcompl : {ω | ∀ t : ℕ, θ ∈ eProcessConfidenceSeq E α t ω} = badᶜ := by
-    ext ω
-    simp [bad, eProcessConfidenceSeq]
-  rw [hcompl, probReal_compl_eq_one_sub hbad_meas]
-  linarith [(hE θ).measureReal_exists_ge_inv_le hP hα]
+    1 - α ≤ P.real {ω | ∀ t : ℕ, θ ∈ eProcessConfidenceSeq E α t ω} :=
+  (isConfidenceSequence_eProcessConfidenceSeq hE hα).measureReal_forall_mem_ge hα.le hP
 
 end ConfidenceSequences
 

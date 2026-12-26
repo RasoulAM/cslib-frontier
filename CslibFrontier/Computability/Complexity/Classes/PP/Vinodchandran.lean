@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.Circuit.Boolean.PPoly
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin
-public import CslibFrontier.Computability.Complexity.Classes.Oracle
 public import CslibFrontier.Computability.Complexity.Classes.PH
 public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Problems.CountingSAT
@@ -17,7 +16,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.De
 import Cslib.Foundations.Data.Polynomial.Monotone
 import CslibFrontier.Computability.Circuit.Boolean.Advice
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Amplification
-import CslibFrontier.Computability.Complexity.Classes.Oracle.Substitution
 import CslibFrontier.Computability.Complexity.Classes.PH.Kannan
 import CslibFrontier.Computability.Complexity.Classes.PP.SumCheck
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
@@ -25,6 +23,7 @@ import CslibFrontier.Computability.Complexity.Classes.SharpP.Threshold
 import CslibFrontier.Computability.Complexity.Classes.Sparse.Meyer
 import CslibFrontier.Foundations.Data.List.GetD
 import CslibFrontier.Foundations.Data.List.SumBounds
+import Mathlib.Data.List.GetD
 import CslibFrontier.Computability.Complexity.Classes.Toda
 import CslibFrontier.Computability.Complexity.Classes.TruncatedVerifier
 import CslibFrontier.Computability.Complexity.CookLevin.Counting
@@ -43,7 +42,8 @@ For every fixed `k`, some language in `PP` requires circuits of super-`O(n ^ k)`
 The proof combines five steps:
 
 1. **`MA ⊆ PP`** (`MA_subset_PP`, [Vereshchagin][Vereshchagin1992]): transitive through `SBP`.
-2. **Oracle closure of `P/poly`** (`PWithOracle_subset_PPolyOn_of_mem_PPolyOn`): via Meyer's
+2. **Oracle closure of `P/poly`** (`PWithOracle_subset_PPolyOn_of_mem_PPolyOn` in
+   `CslibFrontier.Computability.Complexity.Classes.Sparse.Meyer`): via Meyer's
    `P/poly = P^SPARSE`, any `A ∈ P/poly` satisfies `P^A ⊆ P/poly`. Under `PP ⊆ P/poly`, `#P`
    threshold sets lie in `P/poly` (`mem_PP_image`), so binary search places every polynomial-time
    Boolean postprocessing of a `#P` function into `P/poly`.
@@ -66,8 +66,6 @@ The proof combines five steps:
 * `Cslib.Complexity.MA_subset_PP`: **`MA ⊆ PP`** [Vereshchagin][Vereshchagin1992].
 * `Cslib.Complexity.mem_PP_image`: images of `PP` problems under encodings with decoders lie in
   `PP` on bit strings.
-* `Cslib.Complexity.PWithOracle_subset_PPolyOn_of_mem_PPolyOn`: `P^A ⊆ P/poly` whenever
-  `A ∈ P/poly`.
 * `Cslib.Complexity.SharpSATExact_mem_MA_of_PP_subset_PPolyOn`: if `PP ⊆ P/poly`, then
   `SharpSATExact ∈ MA`.
 * `Cslib.Complexity.PH_subset_MA_of_PP_subset_PPolyOn`: if `PP ⊆ P/poly`, then `PH ⊆ MA`.
@@ -91,7 +89,7 @@ namespace Cslib.Complexity
 
 open Circuits Circuits.Boolean Cslib.Logic.PL Finset Turing.MultiTapeTM
 
-/-! ### `MA ⊆ PP`, images of `PP`, and `P/poly` oracle closure -/
+/-! ### `MA ⊆ PP`, images of `PP`, and `#P` postprocessing in `P/poly` -/
 
 /-- **`MA ⊆ PP`** [Vereshchagin][Vereshchagin1992], via `MA ⊆ SBP ⊆ PP`. -/
 theorem MA_subset_PP {α : Type} {enc : α ↪ List Bool} : MA enc ⊆ PP enc :=
@@ -122,14 +120,6 @@ theorem mem_PP_image {β : Type} {encB : β ↪ List Bool} (D : Decoder encB) {B
     simpa [V'] using (Finset.mem_filter.1 hr).2
   rw [encBits_apply, ← hw, hacc] at hgt
   exact ⟨D.decode w, (hBV _).2 hgt, hw⟩
-
-/-- **`P/poly` is closed under polynomial-time Turing reductions**: `A ∈ P/poly → P^A ⊆ P/poly`
-via `P/poly = P^SPARSE`. -/
-theorem PWithOracle_subset_PPolyOn_of_mem_PPolyOn {α : Type} {A : Set (List Bool)}
-    (hA : A ∈ PPolyOn encBits) (enc : α ↪ List Bool) :
-    PWithOracle A enc ⊆ PPolyOn enc := by
-  obtain ⟨S, hS, hAS⟩ := mem_PPolyOn_iff_exists_mem_SPARSE_mem_PWithOracle.mp hA
-  exact (PWithOracle_subset_of_mem_PWithOracle hAS enc).trans (PWithOracle_subset_PPolyOn hS enc)
 
 /-- Under `PP ⊆ P/poly`, polynomial-time Boolean postprocessing of a `#P` function on a decodable
 encoding lies in `P/poly` via binary search over its `PP` threshold oracle. -/

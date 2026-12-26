@@ -18,7 +18,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.St
 
 Shared session-layer abstractions and common wire/parameter records for authenticated key exchange
 (AKE) security models (mathematical background context: M. Bellare and P. Rogaway, *Entity
-Authentication and Key Distribution*, CRYPTO 1993; [BonehShoup2023], §21.9, pp. 885–888).
+Authentication and Key Distribution*, CRYPTO 1993; [BonehShoup2023], Section 21.9, pp. 885-897,
+Definition 21.1 on p. 888).
 
 Reuses `Cslib.Crypto.AKE.Role` (initiator `.left` / responder `.right`) and `Cslib.Crypto.AKE.Phase`
 (`.running`, `.aborted`, `.finished`) from
@@ -51,7 +52,7 @@ documented `structure`s with explicit framing encodings via `enc_structure` / `d
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Section 21.9, pp. 885–888.
+  Section 21.9, pp. 885-897 (Definition 21.1 on p. 888).
 -/
 
 public section

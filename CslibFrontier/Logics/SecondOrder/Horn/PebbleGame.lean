@@ -11,7 +11,6 @@ public import Mathlib.ModelTheory.Syntax
 public import Mathlib.ModelTheory.Semantics
 public import Mathlib.ModelTheory.Substructures
 public import CslibFrontier.Logics.SecondOrder.Horn
-import Mathlib.Data.Finset.Card
 
 /-!
 # Datalog Programs and the Existential Pebble Game
@@ -388,29 +387,38 @@ theorem datalog_realizeSNP_of_finite_substructures [L.IsRelational]
 /-- An existential `W`-pebble winning family of partial homomorphisms from `M` to `B`. -/
 structure PebbleFamily (L : Language.{u, v}) (W : ℕ) (M B : Type*) [L.Structure M] [L.Structure B]
     where
-  /-- Membership predicate on pairs `(S, h)` (`h` is only inspected on `S`). -/
-  mem : Finset M → (M → B) → Prop
-  /-- Invariance under modifying `h` outside `S`. -/
-  congr : ∀ {S : Finset M} {h₁ h₂ : M → B}, (∀ x ∈ S, h₁ x = h₂ x) → mem S h₁ → mem S h₂
+  /-- Membership predicate on pairs `(S, h)` where `h : S → B` is a partial map on `S`. -/
+  mem : ∀ S : Finset M, (S → B) → Prop
   /-- The empty partial map belongs to the family. -/
-  empty_mem : ∃ h : M → B, mem ∅ h
+  empty_mem : ∃ h : ↥(∅ : Finset M) → B, mem ∅ h
   /-- Every `(S, h)` in the family has `|S| ≤ W`. -/
-  card_le : ∀ {S h}, mem S h → S.card ≤ W
-  /-- Every `(S, h)` in the family is a partial homomorphism on `S`. -/
-  isPartialHom : ∀ {S h}, mem S h → ∀ {r} (R : L.Relations r) (x : Fin r → M),
-    (∀ i, x i ∈ S) → RelMap R x → RelMap R (h ∘ x)
-  /-- Downward closure under subsets. -/
-  down : ∀ {S T : Finset M} {h}, mem S h → T ⊆ S → mem T h
+  card_le : ∀ {S : Finset M} {h : S → B}, mem S h → S.card ≤ W
+  /-- Every `(S, h)` in the family preserves all relations of `L` on tuples in `S`. -/
+  map_rel : ∀ {S : Finset M} {h : S → B}, mem S h → ∀ {r} (R : L.Relations r) (x : Fin r → S),
+    RelMap R (Subtype.val ∘ x) → RelMap R (h ∘ x)
+  /-- Every `(S, h)` in the family preserves all functions of `L` whenever inputs and output
+  lie in `S`. -/
+  map_fun : ∀ {S : Finset M} {h : S → B}, mem S h → ∀ {n} (f : L.Functions n) (x : Fin n → S)
+    (hy : funMap f (Subtype.val ∘ x) ∈ S),
+    h ⟨funMap f (Subtype.val ∘ x), hy⟩ = funMap f (h ∘ x)
+  /-- Downward closure under restricting partial maps to subsets. -/
+  down : ∀ {S T : Finset M} {h : S → B}, mem S h → (hsub : T ⊆ S) →
+    mem T fun x => h ⟨x.val, hsub x.property⟩
   /-- One-element extension property whenever `|S| < W`. -/
-  forth : ∀ [DecidableEq M] {S : Finset M} {h}, mem S h → S.card < W → ∀ x : M,
-    ∃ h' : M → B, (∀ y ∈ S, h' y = h y) ∧ mem (insert x S) h'
+  forth : ∀ [DecidableEq M] {S : Finset M} {h : S → B}, mem S h → S.card < W → ∀ x : M,
+    ∃ h' : ↥(insert x S) → B,
+      (∀ y : S, h' ⟨y.val, Finset.mem_insert_of_mem y.property⟩ = h y) ∧ mem (insert x S) h'
 
 private theorem PebbleFamily.forth_finset {W : ℕ} {M B : Type*} [L.Structure M] [L.Structure B]
-    [DecidableEq M] (H : PebbleFamily L W M B) {S T : Finset M} {h : M → B}
+    [DecidableEq M] (H : PebbleFamily L W M B) {S T : Finset M} {h : S → B}
     (hS : H.mem S h) (hcard : (S ∪ T).card ≤ W) :
-    ∃ h' : M → B, (∀ y ∈ S, h' y = h y) ∧ H.mem (S ∪ T) h' := by
+    ∃ h' : ↥(S ∪ T) → B,
+      (∀ (y : M) (hy : y ∈ S) (hy' : y ∈ S ∪ T), h' ⟨y, hy'⟩ = h ⟨y, hy⟩) ∧
+      H.mem (S ∪ T) h' := by
   induction T using Finset.induction_on generalizing S h with
-  | empty => exact ⟨h, fun _ _ => rfl, by simpa using hS⟩
+  | empty =>
+    rw [Finset.union_empty]
+    exact ⟨h, fun _ _ _ => rfl, hS⟩
   | @insert x T hxT ih =>
     by_cases hxS : x ∈ S
     · have hEq : S ∪ insert x T = S ∪ T := by
@@ -425,18 +433,17 @@ private theorem PebbleFamily.forth_finset {W : ℕ} {M B : Type*} [L.Structure M
           · exact Or.inr (Or.inr h)
       rw [hEq] at hcard ⊢
       exact ih hS hcard
-    · have hcardST : (S ∪ T).card < W := by
-        have hEq : S ∪ insert x T = insert x (S ∪ T) := by
-          ext y; simp only [Finset.mem_union, Finset.mem_insert]; tauto
-        have hxNot : x ∉ S ∪ T := fun hm => (Finset.mem_union.1 hm).elim hxS hxT
-        rw [hEq, Finset.card_insert_of_notMem hxNot] at hcard
+    · have hxNot : x ∉ S ∪ T := fun hm => (Finset.mem_union.1 hm).elim hxS hxT
+      rw [Finset.union_insert] at hcard ⊢
+      have hcardST : (S ∪ T).card < W := by
+        rw [Finset.card_insert_of_notMem hxNot] at hcard
         omega
       obtain ⟨h₁, h₁Eq, h₁Mem⟩ := ih hS (Nat.le_of_lt hcardST)
       obtain ⟨h₂, h₂Eq, h₂Mem⟩ := H.forth h₁Mem hcardST x
-      have hEq : insert x (S ∪ T) = S ∪ insert x T := by
-        ext y; simp only [Finset.mem_union, Finset.mem_insert]; tauto
-      refine ⟨h₂, fun y hy => ?_, hEq ▸ h₂Mem⟩
-      rw [h₂Eq y (Finset.mem_union_left T hy), h₁Eq y hy]
+      refine ⟨h₂, fun y hy hy' => ?_, h₂Mem⟩
+      calc h₂ ⟨y, hy'⟩
+          = h₁ ⟨y, Finset.mem_union_left T hy⟩ := h₂Eq ⟨y, Finset.mem_union_left T hy⟩
+        _ = h ⟨y, hy⟩ := h₁Eq y hy (Finset.mem_union_left T hy)
 
 /-- Existential `W`-pebble game preservation for width-`W` Datalog programs. -/
 theorem datalog_realizeSNP_of_pebbleFamily {W : ℕ} {M B : Type*} [L.Structure M] [L.Structure B]
@@ -446,7 +453,8 @@ theorem datalog_realizeSNP_of_pebbleFamily {W : ℕ} {M B : Type*} [L.Structure 
   classical
   obtain ⟨RB, hRB⟩ := (DatalogProgram.realizeSNP_iff prog B).1 hB
   let RM : ∀ i : prog.Var, Set (Fin (prog.arity i) → M) := fun i =>
-    {t | ∀ (S : Finset M) (h : M → B), H.mem S h → (∀ j, t j ∈ S) → (h ∘ t) ∈ RB i}
+    {t | ∀ (S : Finset M) (h : S → B), H.mem S h →
+      ∀ (ht : ∀ j, t j ∈ S), (fun j => h ⟨t j, ht j⟩) ∈ RB i}
   refine (DatalogProgram.realizeSNP_iff prog M).2
     ⟨RM, fun C hC => (DatalogRule.holds_iff C RM).2 fun v hed hid => ?_⟩
   let T : Finset M := Finset.univ.image v
@@ -455,17 +463,17 @@ theorem datalog_realizeSNP_of_pebbleFamily {W : ℕ} {M B : Type*} [L.Structure 
       _ = C.width := Fintype.card_fin C.width
       _ ≤ prog.maxWidth := prog.width_le_maxWidth hC
       _ ≤ W := hW
-  have hHeadB : ∀ {S' : Finset M} {h' : M → B},
-      H.mem S' h' → (∀ j : Fin C.width, v j ∈ S') →
-      C.head.elim False fun h => h.Holds RB (h' ∘ v) := fun {S' h'} h'Mem hSub => by
-    have hedB : ∀ e ∈ C.edbBody, e.Holds (h' ∘ v) := fun e he => by
-      have hrel := H.isPartialHom h'Mem e.rel (v ∘ e.args) (fun j => hSub (e.args j))
-        ((DatalogAtom.holds_iff e v).1 (hed e he))
-      exact (DatalogAtom.holds_iff e (h' ∘ v)).2 (by simpa [Function.comp_assoc] using hrel)
-    have hidB : ∀ b ∈ C.idbBody, b.Holds RB (h' ∘ v) := fun b hb => by
-      have hbM := hid b hb S' h' h'Mem (fun j => hSub (b.args j))
-      simpa [ESO.Horn.Atom.Holds, Function.comp_assoc] using hbM
-    exact (DatalogRule.holds_iff C RB).1 (hRB C hC) (h' ∘ v) hedB hidB
+  have hHeadB : ∀ {S' : Finset M} {h' : S' → B},
+      H.mem S' h' → ∀ (hSub : ∀ j : Fin C.width, v j ∈ S'),
+      C.head.elim False fun h => h.Holds RB (fun j => h' ⟨v j, hSub j⟩) :=
+    fun {S' h'} h'Mem hSub => by
+      have hedB : ∀ e ∈ C.edbBody, e.Holds (fun j => h' ⟨v j, hSub j⟩) := fun e he =>
+        (DatalogAtom.holds_iff e _).2 <|
+          H.map_rel h'Mem e.rel (fun j => ⟨v (e.args j), hSub (e.args j)⟩)
+            ((DatalogAtom.holds_iff e v).1 (hed e he))
+      have hidB : ∀ b ∈ C.idbBody, b.Holds RB (fun j => h' ⟨v j, hSub j⟩) := fun b hb =>
+        hid b hb S' h' h'Mem (fun j => hSub (b.args j))
+      exact (DatalogRule.holds_iff C RB).1 (hRB C hC) (fun j => h' ⟨v j, hSub j⟩) hedB hidB
   cases hhead : C.head with
   | none =>
     simp only [Option.elim_none]
@@ -481,15 +489,17 @@ theorem datalog_realizeSNP_of_pebbleFamily {W : ℕ} {M B : Type*} [L.Structure 
     have hUnion : S₀ ∪ T = T := Finset.union_eq_right.2 Finset.inter_subset_right
     obtain ⟨h', h'Eq, h'Mem⟩ :=
       H.forth_finset (H.down hS Finset.inter_subset_left) (by rw [hUnion]; exact hTcard)
-    rw [hUnion] at h'Mem
-    have hTsub : ∀ j : Fin C.width, v j ∈ T := fun j =>
-      Finset.mem_image_of_mem v (Finset.mem_univ j)
+    have hTsub : ∀ j : Fin C.width, v j ∈ S₀ ∪ T := fun j =>
+      Finset.mem_union_right S₀ (Finset.mem_image_of_mem v (Finset.mem_univ j))
     have hres := hHeadB h'Mem hTsub
     rw [hhead] at hres
     simp only [Option.elim_some, ESO.Horn.Atom.Holds] at hres
-    have hEqComp : h ∘ (v ∘ a.args) = (h' ∘ v) ∘ a.args := by
+    have hEqComp : (fun j => h ⟨(v ∘ a.args) j, haSub j⟩) =
+        (fun j => h' ⟨v j, hTsub j⟩) ∘ a.args := by
       ext j
-      exact (h'Eq (v (a.args j)) (Finset.mem_inter.2 ⟨haSub j, hTsub (a.args j)⟩)).symm
+      exact (h'Eq (v (a.args j))
+        (Finset.mem_inter.2 ⟨haSub j, Finset.mem_image_of_mem v (Finset.mem_univ _)⟩)
+        (hTsub (a.args j))).symm
     rwa [hEqComp]
 
 end PebblePreservation

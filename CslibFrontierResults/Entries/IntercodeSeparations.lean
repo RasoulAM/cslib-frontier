@@ -56,8 +56,9 @@ register_result "intercode-hierarchy-separations" where
     𝓛_inter_n ⊆ 𝓛_m-inter_n ⊆ 𝓛_m-inter, 𝓛_m-inter_n ⊆ 𝓛_m-inter_n' for n ≤ n', and both \
     classes decrease in m. The witnesses are not in the chapter, which states the separations \
     without proof. The properness of 𝓛_inter_n ⊊ 𝓛_inter_{n+1} for all n and of the row and \
-    top edges of Fig. 6.2 is in intercode-hierarchy-properness. Not formalized: properness of \
-    the column edges 𝓛_m-inter_n ⊊ 𝓛_m-inter_{n+1} and 𝓛_m-inter_n ⊊ 𝓛_m-inter for \
-    2 ≤ m ≤ 2n. The printed properness of 𝓛_inter ⊊ 𝓛_b ∩ 𝓛_unif-synch ∩ Q fails: with \
-    𝓛_unif-synch from Definition 4.2 for the noiseless channel and η = * (finite messages), \
-    intercodes-bifix-uniformly-synchronous proves equality."
+    top edges of Fig. 6.2 is in intercode-hierarchy-properness, and that of the column edges \
+    𝓛_m-inter_n ⊊ 𝓛_m-inter_{n+1} and 𝓛_m-inter_n ⊊ 𝓛_m-inter for 2 ≤ m ≤ 2n is in \
+    intercode-hierarchy-column-edges. The printed properness of \
+    𝓛_inter ⊊ 𝓛_b ∩ 𝓛_unif-synch ∩ Q fails: with 𝓛_unif-synch from Definition 4.2 for the \
+    noiseless channel and η = * (finite messages), intercodes-bifix-uniformly-synchronous \
+    proves equality."

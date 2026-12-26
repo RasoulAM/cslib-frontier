@@ -14,16 +14,21 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Tactic.PolyTime
 
 /-!
-# Linear-size disjunction of CNF formulas
+# Disjunction of CNF formulas via selector variables
 
 Given a list of CNF formulas `fs` and a selector base `selBase` exceeding every variable occurring
 in `fs`, `Cslib.Complexity.SAT.orCNF selBase fs` forms their disjunction using Tseitin selector
 variables `selBase + 0, ..., selBase + (fs.length - 1)`, without distributing clauses across blocks.
+The construction is linear in total clause and literal occurrences (one selector clause of
+`fs.length` literals plus one selector literal prepended to each clause in `fs`), while the bit
+length of encoded CNFs (`encCNF`, bounded in `Cslib.Complexity.SAT.length_encCNF_orCNF_le`) incurs
+an additional logarithmic bit-width factor from the binary variable indices `selBase + i`.
 
 ## Main definitions
 
 * `Cslib.Complexity.SAT.freshVar`: a variable strictly exceeding every variable of a CNF formula.
-* `Cslib.Complexity.SAT.orCNF`: linear-size Tseitin-selector disjunction of a list of CNF formulas.
+* `Cslib.Complexity.SAT.orCNF`: Tseitin-selector disjunction of a list of CNF formulas (linear in
+  clause/literal occurrences; binary indices add a logarithmic factor under `encCNF`).
 
 ## Main results
 
@@ -65,8 +70,12 @@ theorem computableInPolyTime_freshVar : ComputableInPolyTime freshVar encCNF enc
   exact ComputableInPolyTime.binary_add'
     (ComputableInPolyTime.binary_sum.comp computableInPolyTime_vars) (by polytime)
 
-/-- Linear-size Tseitin-selector disjunction of a list of CNF formulas `fs`, using fresh selector
-variables `selBase + 0, ..., selBase + (fs.length - 1)`. -/
+/-- Tseitin-selector disjunction of a list of CNF formulas `fs`, using fresh selector variables
+`selBase + 0, ..., selBase + (fs.length - 1)`. This adds one selector clause of `fs.length`
+literals and prepends one selector literal to every clause in `fs`, so it is linear in total clause
+and literal occurrences (distinct from the bit length of encoded CNFs under `encCNF`, where binary
+variable indices contribute an extra logarithmic/bit-width factor bounded in
+`length_encCNF_orCNF_le`). -/
 @[expose] def orCNF (selBase : ℕ) (fs : List (CNF ℕ)) : CNF ℕ :=
   ((List.range fs.length).map fun i => (selBase + i, true)) ::
     fs.zipIdx.flatMap fun p => p.1.map fun c => (selBase + p.2, false) :: c
@@ -187,8 +196,9 @@ private theorem length_encCNF_orCNF_blocks_le {M B selBase : ℕ} {fs : List (CN
     have hj' : j < fs.length := by simpa using hj
     exact ⟨by simp, by simpa using hj'⟩
 
-/-- Encoded length upper bound for `SAT.orCNF selBase fs` in terms of `selBase.size ≤ S`,
-`fs.length ≤ 2 ^ k`, and per-formula bound `M`. -/
+/-- Bit-length upper bound for `encCNF (SAT.orCNF selBase fs)` in terms of `selBase.size ≤ S`,
+`fs.length ≤ 2 ^ k`, and per-formula encoded length bound `M`, accounting for the `O(S + k)`
+bit width of the binary selector variable indices `selBase + i` in `encCNF`. -/
 theorem length_encCNF_orCNF_le {S M k selBase : ℕ} {fs : List (CNF ℕ)}
     (hsel : selBase.size ≤ S) (hlen : fs.length ≤ 2 ^ k)
     (hψ : ∀ ψ ∈ fs, (encCNF ψ).length ≤ M) :

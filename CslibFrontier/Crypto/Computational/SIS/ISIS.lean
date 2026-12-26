@@ -32,7 +32,7 @@ Concrete `ProbComp`-level reductions between the inhomogeneous short integer sol
 `Matrix (Fin k) (Fin m) (ZMod q)`, together with family-level uniform strict probabilistic
 polynomial-time (`SISParams.Solver.IsPPT` / `SISParams.ISISSolver.IsPPT`) efficiency certificates
 over the infinite input domains `SISParams.Input` and `SISParams.ISISInput`, following
-[JacksonMiller2026], Lemma 14 (p. 24, Eqs. (71)–(77)).
+[JacksonMiller2026], Lemma 14 (p. 24, Eqs. (137)-(142)).
 
 ## Main definitions
 
@@ -56,13 +56,13 @@ over the infinite input domains `SISParams.Input` and `SISParams.ISISInput`, fol
 * `Cslib.Crypto.SIS.sisGame_infNorm_eq_eval_sisExperiment`: exact bridge identifying `ℓ_∞`
   `sisGame` with `ProbComp.eval (sisExperiment q β S)`.
 * `Cslib.Crypto.SIS.isisGame_le_sisGame`, `Cslib.Crypto.SIS.isPPT_isisToSisSolver`,
-  `Cslib.Crypto.SIS.isis_negligible_of_sis`: exact ISIS ≤ SIS reduction (Eq. (71)), uniform
+  `Cslib.Crypto.SIS.isis_negligible_of_sis`: exact ISIS ≤ SIS reduction (Eq. (137)), uniform
   family-level strict PPT efficiency certificate over `P.succCols.Input`, and asymptotic
   negligibility of `ℓ_∞`-ISIS under `SIS P.succCols`.
 * `Cslib.Crypto.SIS.isisGame_sisToIsisSolver_eq`,
   `Cslib.Crypto.SIS.sisGame_le_two_gamma_mul_isisGame`,
-  `Cslib.Crypto.SIS.isPPT_sisToIsisSolver`: exact `PMF` reindexing law (Eqs. (72)–(76)),
-  prime-modulus `(2 γ (m + 1))⁻¹ · Pr[sisGame] ≤ Pr[isisGame]` reduction (Eqs. (71)–(77)), and
+  `Cslib.Crypto.SIS.isPPT_sisToIsisSolver`: exact `PMF` reindexing law (Eqs. (138)-(142)),
+  prime-modulus `(2 γ (m + 1))⁻¹ · Pr[sisGame] ≤ Pr[isisGame]` reduction (Eqs. (137)-(142)), and
   uniform family-level exact fair-coin strict PPT certificate over `P.ISISInput` (using explicit
   bit-string decoding and square-and-multiply modular inversion `powMod`).
 
@@ -309,7 +309,7 @@ private theorem uniform_insertCol_law {q k m : ℕ} [NeZero q] (j : Fin (m + 1))
   rw [Cslib.Probability.PMF.bind_map_prodMk_apply]
   simp [PMF.uniformOfFintype_apply, Fintype.card_prod, Nat.cast_mul, ENNReal.mul_inv]
 
-/-- **ISIS ≤ SIS reduction** ([JacksonMiller2026], Lemma 14, first inequality, p. 24, Eq. (71)):
+/-- **ISIS ≤ SIS reduction** ([JacksonMiller2026], Lemma 14, first inequality, p. 24, Eq. (137)):
 whenever prepending `1` preserves shortness
 (`isShort_m x = true → isShort_m1 (Fin.cons 1 x) = true`), any ISIS solver yields a SIS solver with
 at least the same success probability. -/
@@ -662,7 +662,7 @@ ISIS equation and shortness of `j.removeNth x` after substituting
 
 /-- Exact `PMF` reindexing identity for `isisGame` applied to `sisToIsisSolver`: draws `M`
 uniformly, runs `B_sis M` once to obtain `x`, and then samples `(j, z)` uniformly to test
-`sisToIsisMatch` ([JacksonMiller2026], Lemma 14, Eqs. (72)–(76)). -/
+`sisToIsisMatch` ([JacksonMiller2026], Lemma 14, Eqs. (138)-(142)). -/
 theorem isisGame_sisToIsisSolver_eq (q k m γ : ℕ) [NeZero q] (hq : Nat.Prime q) (hγ0 : 0 < γ)
     (hγq : γ < q) (isShort_m : (Fin m → ℤ) → Bool)
     (B_sis : Matrix (Fin k) (Fin (m + 1)) (ZMod q) → ProbComp (Fin (m + 1) → ℤ)) :
@@ -725,7 +725,7 @@ theorem isisGame_sisToIsisSolver_eq (q k m γ : ℕ) [NeZero q] (hq : Nat.Prime 
             exact congrArg unifM.bind (funext fun M => PMF.bind_comm _ _ _)
 
 /-- **SIS ≤ `2 γ (m + 1)` · ISIS reduction** ([JacksonMiller2026], Lemma 14, second inequality,
-p. 24, Eqs. (71)–(77)): over prime modulus `q`, if every valid SIS solution has coordinates in
+p. 24, Eqs. (137)-(142)): over prime modulus `q`, if every valid SIS solution has coordinates in
 `[-γ, γ]` (`0 < γ < q`) and dropping one coordinate preserves shortness, then
 `(1 / (2 γ (m + 1))) · Pr[sisGame B_sis] ≤ Pr[isisGame (sisToIsisSolver B_sis)]`. -/
 theorem sisGame_le_two_gamma_mul_isisGame (q k m γ : ℕ) [NeZero q] (hq : Nat.Prime q) (hγ0 : 0 < γ)

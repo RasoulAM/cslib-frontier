@@ -35,19 +35,21 @@ import Mathlib.Data.List.GetD
 This module supplies uniform multi-tape Turing-machine bit-operation complexity certificates and
 word-level implementations over prime fields `ZMod q` (and general `FieldOps.IsPolyTime` carriers)
 as intermediate steps toward [BonehShoup2023], Section 22.5, Definition 22.20 (p. 976), and
-Section 22.5.2 (Construction 22.2, Theorems 22.13 and 22.16, pp. 978-983; tracked in #5293 and
-#5684), not those theorems themselves:
+Section 22.5.2 (pp. 977-984; Construction 22.2 on pp. 979-980, Theorem 22.13 on p. 980, and
+Section 22.5.2.4, pp. 982-984, Theorem 22.16, statement p. 983, sketch/worked MSP pp. 983-984;
+tracked in #5293 and #5684), not those theorems themselves:
 
 * **Word-level prime-field LSSS (intermediate step toward [BonehShoup2023], Section 22.5,
-  Definition 22.20 (p. 976), and Section 22.5.2, Construction 22.2 and Theorem 22.13, pp. 978-980;
-  #5293):** `linearShareWord` (`IsPPTOn` via
+  Definition 22.20 (p. 976), and Section 22.5.2 (pp. 977-984; Construction 22.2 on pp. 979-980
+  and Theorem 22.13 on p. 980); #5293):** `linearShareWord` (`IsPPTOn` via
   `ProbComp.sampleModNat`, within total-variation distance `2⁻ⁿ` of `linearUniformAccessScheme`)
   and deterministic `linearCombineWord` (`ComputableInPolyTime` via `WordMSP.recombinationWord`,
   eliminating `Classical.choose`), achieving exact modulo-`q` reconstruction on supported share
   profiles and `2 * 2⁻ⁿ` statistical privacy against unauthorized coalitions rather than Definition
   22.20 / Theorem 22.13's exact equality of unauthorized-view distributions.
 * **Deterministic uniform threshold formula compiler (intermediate step toward [BonehShoup2023],
-  Theorem 22.16, pp. 982–983; #5684):** `compileThresholdWord` deterministically compiles monotone
+  Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP
+  pp. 983-984); #5684):** `compileThresholdWord` deterministically compiles monotone
   `ThresholdFormula ℕ` formulas (with unary leaf parties, thresholds, and arities via
   `encThresholdFormula`) in uniform `ComputableInPolyTime` over arbitrary `FieldOps.IsPolyTime`,
   yielding a `WordMSP` representing `ThresholdFormula.toMonotoneSpanProgram` over any
@@ -153,8 +155,9 @@ Section 22.5.2 (Construction 22.2, Theorems 22.13 and 22.16, pp. 978-983; tracke
 ## References
 
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Version 0.6, Section 22.5, Definition 22.20 (p. 976), and Section 22.5.2 (Construction 22.2,
-  Theorems 22.13 and 22.16, pp. 978-983).
+  Version 0.6, Section 22.5, Definition 22.20 (p. 976), and Section 22.5.2 (pp. 977-984;
+  Construction 22.2 on pp. 979-980, Theorem 22.13 on p. 980, and Section 22.5.2.4, pp. 982-984,
+  Theorem 22.16, statement p. 983, sketch/worked MSP pp. 983-984).
 -/
 
 public section
@@ -697,7 +700,8 @@ private def compilePostorder {α : Type} (ops : FieldOps α) (numParties : ℕ)
   tokens.foldl (compilePostorderStep ops numParties pts) []
 
 /-- Deterministic word-level threshold formula MSP compiler (intermediate step toward
-[BonehShoup2023], Theorem 22.16, pp. 982–983; #5684): compiles `φ : ThresholdFormula ℕ` over `ops`
+[BonehShoup2023], Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983,
+sketch/worked MSP pp. 983-984); #5684): compiles `φ : ThresholdFormula ℕ` over `ops`
 with evaluation points `ops.node (i + 1)` (`i < φ.maxFanin`) into a `WordMSP α` over
 `numParties` parties. -/
 def compileThresholdWord {α : Type} (ops : FieldOps α) (numParties : ℕ)
@@ -927,7 +931,8 @@ private theorem compileThresholdWordRec_toNat_representsMSP {α : Type} {R : Typ
         (le_max_right _ _)).trans hφ)
 
 /-- Uniform correctness of `compileThresholdWord` (intermediate step toward [BonehShoup2023],
-Theorem 22.16, pp. 982–983; #5684): over any ring-lawful `ops`, `compileThresholdWord ops N φ.toNat`
+Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984);
+#5684): over any ring-lawful `ops`, `compileThresholdWord ops N φ.toNat`
 represents `φ.toMonotoneSpanProgram (fun i => toRing (ops.node (i + 1))) le_rfl`. -/
 theorem representsMSP_compileThresholdWord {α : Type} {R : Type*} [CommRing R]
     {ops : FieldOps α} {toRing : α → R} {N : ℕ} (h : ops.RingLawful toRing)
@@ -951,8 +956,9 @@ theorem representsMSP_compileThresholdWord {α : Type} {R : Type*} [CommRing R]
   refine compileThresholdWordRec_toNat_representsMSP h _ _
     (fun i => by rw [List.getD_map_range _ _ i.isLt]) φ le_rfl
 
-/-- Per-party share row count (intermediate step toward [BonehShoup2023], Theorem 22.16,
-pp. 982–983): party `p` receives exactly `φ.leafCountOf p` rows in `compileThresholdWord`. -/
+/-- Per-party share row count (intermediate step toward [BonehShoup2023], Section 22.5.2.4
+(pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)): party `p`
+receives exactly `φ.leafCountOf p` rows in `compileThresholdWord`. -/
 theorem rowDim_compileThresholdWord {α : Type} (ops : FieldOps α) {N : ℕ}
     (φ : ThresholdFormula (Fin N)) (p : Fin N) :
     ((compileThresholdWord ops N φ.toNat).partyRows.getD p.val []).length = φ.leafCountOf p := by
@@ -961,8 +967,9 @@ theorem rowDim_compileThresholdWord {α : Type} (ops : FieldOps α) {N : ℕ}
   exact ((representsMSP_compileThresholdWord htriv φ).rowDim_eq p).trans
     (ThresholdFormula.rowDim_toMonotoneSpanProgram _ φ le_rfl p)
 
-/-- Total row count (intermediate step toward [BonehShoup2023], Theorem 22.16, pp. 982–983):
-the compiled program has total row count `φ.leafCount`. -/
+/-- Total row count (intermediate step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)): the compiled program has total
+row count `φ.leafCount`. -/
 theorem sum_rowDim_compileThresholdWord {α : Type} (ops : FieldOps α) {N : ℕ}
     (φ : ThresholdFormula (Fin N)) :
     ∑ p : Fin N, ((compileThresholdWord ops N φ.toNat).partyRows.getD p.val []).length =
@@ -970,8 +977,9 @@ theorem sum_rowDim_compileThresholdWord {α : Type} (ops : FieldOps α) {N : ℕ
   simp_rw [rowDim_compileThresholdWord ops φ]
   exact φ.sum_leafCountOf
 
-/-- Column bound (intermediate step toward [BonehShoup2023], Theorem 22.16, pp. 982–983): for
-every valid `φ`, `compileThresholdWord` has at most `φ.leafCount` columns. -/
+/-- Column bound (intermediate step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984),
+Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)): for every valid `φ`,
+`compileThresholdWord` has at most `φ.leafCount` columns. -/
 theorem tailDim_compileThresholdWord_add_one_le {α : Type} (ops : FieldOps α) {N : ℕ}
     (φ : ThresholdFormula (Fin N)) (hvalid : φ.IsValid) :
     (compileThresholdWord ops N φ.toNat).tailDim + 1 ≤ φ.leafCount := by
@@ -1342,7 +1350,8 @@ private theorem computableInPolyTime_compilePostorder {π α γ : Type} {ops : �
         (hstk_len.trans hlen_pre)))).1
 
 /-- Uniform polynomial-time threshold compilation certificate (intermediate step toward
-[BonehShoup2023], Theorem 22.16, pp. 982–983; #5684): `compileThresholdWord` runs in uniform
+[BonehShoup2023], Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983,
+sketch/worked MSP pp. 983-984); #5684): `compileThresholdWord` runs in uniform
 polynomial time over any `FieldOps.IsPolyTime` carrier. -/
 theorem computableInPolyTime_compileThresholdWord {π α γ : Type} {ops : π → FieldOps α}
     {encπ : π ↪ List Bool} {encα : α ↪ List Bool} {encIn : γ ↪ List Bool}
@@ -1378,21 +1387,25 @@ end ThresholdFormulaPolyTime
 section ThresholdLSSSEndpoints
 
 /-- Uniform strict-PPT sharing over `ZMod q` for a compiled `ThresholdFormula ℕ` (intermediate
-step toward [BonehShoup2023], Theorem 22.16, pp. 982–983; #5684, with `2 * 2⁻ⁿ` statistical
+step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983,
+sketch/worked MSP pp. 983-984); #5684, with `2 * 2⁻ⁿ` statistical
 privacy via `ProbComp.sampleModNat`). -/
 noncomputable def thresholdShareWord (n q numParties : ℕ) (φ : ThresholdFormula ℕ)
     (secret : ℕ) : ProbComp (List (List ℕ)) :=
   linearShareWord n q (compileThresholdWord (FieldOps.zmodBinOps q) numParties φ) secret
 
 /-- Deterministic polynomial-time combining over `ops` for a compiled `ThresholdFormula ℕ`
-(intermediate step toward [BonehShoup2023], Theorem 22.16, pp. 982–983; #5684). -/
+(intermediate step toward [BonehShoup2023], Section 22.5.2.4 (pp. 982-984), Theorem 22.16
+(statement p. 983, sketch/worked MSP pp. 983-984); #5684). -/
 @[expose] def thresholdCombineWord {α : Type} [DecidableEq α] (ops : FieldOps α)
     (numParties : ℕ) (φ : ThresholdFormula ℕ) (coal : List ℕ) (shares : List (List α)) : α :=
   linearCombineWord ops (compileThresholdWord ops numParties φ) coal shares
 
 /-- Compositional uniform strict-PPT threshold-formula sharing (intermediate step toward
-[BonehShoup2023], Section 22.5, Definition 22.20 (p. 976), and Section 22.5.2 (Construction 22.2,
-Theorems 22.13 and 22.16, pp. 978-983); #5684): `thresholdShareWord` runs in uniform strict PPT
+[BonehShoup2023], Section 22.5, Definition 22.20 (p. 976), and Section 22.5.2 (pp. 977-984;
+Construction 22.2 on pp. 979-980, Theorem 22.13 on p. 980, and Section 22.5.2.4, pp. 982-984,
+Theorem 22.16, statement p. 983, sketch/worked MSP pp. 983-984); #5684): `thresholdShareWord` runs
+in uniform strict PPT
 over computed `n` (unary), `q` (binary), `numParties` (unary), `φ` (`encThresholdFormula`), and
 `secret` (binary), achieving `2 * 2⁻ⁿ` statistical privacy under `φ.IsValid` and `φ.maxFanin < q`
 rather than Definition 22.20 / Theorem 22.13's exact unauthorized-view equality. -/
@@ -1409,7 +1422,8 @@ theorem isPPTOn_thresholdShareWord {γ : Type} {encIn : γ ↪ List Bool}
   isPPTOn_linearShareWord hn hq (computableInPolyTime_compileThresholdWord_zmodBin hq hnum hφ) hsec
 
 /-- Uniform polynomial-time threshold-formula combining (intermediate step toward [BonehShoup2023],
-Theorem 22.16, pp. 982–983; #5684) over any `FieldOps.IsPolyTime`. -/
+Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984);
+#5684) over any `FieldOps.IsPolyTime`. -/
 theorem computableInPolyTime_thresholdCombineWord {π α γ : Type} {ops : π → FieldOps α}
     {encπ : π ↪ List Bool} {encα : α ↪ List Bool} {encIn : γ ↪ List Bool} [DecidableEq α]
     (h : FieldOps.IsPolyTime ops encπ encα)
@@ -1441,8 +1455,10 @@ theorem computableInPolyTime_thresholdCombineWord_zmodBin {γ : Type} {encIn : �
       encIn encNat :=
   computableInPolyTime_thresholdCombineWord FieldOps.zmodBinOps_isPolyTime hq hnum hφ hcoal hsh
 
-/-- Intermediate statistical closeness step toward [BonehShoup2023], Theorems 22.13 and 22.16
-(pp. 980, 982–983): for every prime `q` (`[Fact q.Prime]`), `thresholdShareWord` is within
+/-- Intermediate statistical closeness step toward [BonehShoup2023], Section 22.5.2 (pp. 977-984;
+Theorem 22.13 on p. 980) and Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983,
+sketch/worked MSP pp. 983-984): for every prime `q` (`[Fact q.Prime]`), `thresholdShareWord` is
+within
 total-variation distance `2⁻ⁿ` of `linearUniformAccessScheme` on the compiled monotone span
 program (without requiring `φ.IsValid` or `φ.maxFanin < q`). -/
 theorem closeTo_thresholdShareWord_linearUniformAccessScheme {n q N : ℕ} [Fact q.Prime]
@@ -1463,7 +1479,9 @@ theorem closeTo_thresholdShareWord_linearUniformAccessScheme {n q N : ℕ} [Fact
     (representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := q)) φ) secret
 
 /-- Intermediate statistical privacy step toward [BonehShoup2023], Section 22.5, Definition 22.20
-(p. 976), and Section 22.5.2 (Construction 22.2, Theorems 22.13 and 22.16, pp. 978-983): for every
+(p. 976), and Section 22.5.2 (pp. 977-984; Construction 22.2 on pp. 979-980, Theorem 22.13 on
+p. 980, and Section 22.5.2.4, pp. 982-984, Theorem 22.16, statement p. 983, sketch/worked MSP
+pp. 983-984): for every
 prime `q`, valid `φ` (`φ.IsValid`), `φ.maxFanin < q` (weakening Theorem 22.16's `q > φ.leafCount`),
 and unauthorized coalition `φ.eval s ≠ true`, masked views of any two secrets are within
 statistical distance `2 * 2⁻ⁿ` (rather than Definition 22.20 / Theorem 22.13's exact equality of
@@ -1486,7 +1504,9 @@ theorem closeTo_view_thresholdShareWord_of_not_authorized {n q N : ℕ} [Fact q.
     (representsMSP_compileThresholdWord hz.toRingLawful φ) coal s hcoal hacc m₀ m₁
 
 /-- End-to-end reconstruction correctness of threshold-formula sharing and combining (intermediate
-step toward [BonehShoup2023], Theorems 22.13 and 22.16, pp. 980, 982–983): for every prime `q`,
+step toward [BonehShoup2023], Section 22.5.2 (pp. 977-984; Theorem 22.13 on p. 980) and
+Section 22.5.2.4 (pp. 982-984), Theorem 22.16 (statement p. 983, sketch/worked MSP pp. 983-984)):
+for every prime `q`,
 valid `φ` with `φ.maxFanin < q` (weakening Theorem 22.16's `q > φ.leafCount`), and authorized
 coalition `φ.eval s = true`, `thresholdCombineWord` recovers `secret % q`. -/
 theorem thresholdCombineWord_thresholdShareWord_eq_mod {n q N : ℕ} [Fact q.Prime]

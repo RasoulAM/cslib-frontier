@@ -62,8 +62,8 @@ decidability and `simp`.
 
 ## References
 
-* [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], §21.9,
-  pp. 886–888.
+* [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
+  Section 21.9, pp. 885-897 (Experiments 0 and 1 on pp. 886-888, Definition 21.1 on p. 888).
 -/
 
 public section

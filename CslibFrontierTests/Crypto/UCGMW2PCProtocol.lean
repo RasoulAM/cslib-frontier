@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulProtocolWord.Hybrid
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Cost
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Realize
@@ -1750,6 +1751,48 @@ private example :
   intro h0 h1
   simp [andSlotIsIdle_eq, andSlotIsVerified_eq, HComAndWordState.toHComAndState_andSlots, h1,
     List.lookup]
+
+-- `growth_simHandleWord` at `cap = fun _ => 3`, `κ = 0`, `C = ∅`: the `hR` premise holds for some
+-- `R` at every `replyBound`, and an honest `startOT0` activation that really extends the state
+-- (one started session and one OT message record) stays within the explicit
+-- reply-bound-independent budget `64 * |q| + 49152`.
+private example (b : ℕ) :
+    let sp : MulSpec := ⟨0, 1, 2, 0⟩
+    let s : HComMulSimWordState :=
+      { HComMulSimWordState.init 3 0 with p0 := { req := [(0, sp)], rBit := [(0, false)] } }
+    let q : RoutedNetQ 2 HComMulInput HComMulCompNetQ := .inr (.outer (.startOT0 0 0))
+    let s' := simStartOT0Pure 3 0 ∅ 0 0 s
+    netGrowth 3 0 = 49152 ∧
+      s'.p0.otStarted = [(0, 0)] ∧ s'.ot.msgs.length = 1 ∧
+      (∃ R, ∀ u : List Bool, u.length ≤ b →
+        (hcomMulIdealNetPort.reply (hcomMulIdealNetPort.replyDecoder.decode u)).length ≤ R) ∧
+      slen s' ≤ slen s + 64 * (hcomMulRealNetPort.query q).length + 49152 := by
+  intro sp s q s'
+  obtain ⟨cR, dR, hR⟩ := hcomMulIdealNetPort.exists_decodeReply_length_bound
+  have hG : netGrowth 3 0 = 49152 := by decide
+  refine ⟨hG, by decide, by decide, ⟨_, hR b⟩, hG ▸ (growth_simHandleWord (fun _ => 3)
+    ⟨0, b, ∅⟩ q s (hR b) (y := (.inr (.inl .ack), s')) ?_).2⟩
+  simp [q, s', simHandleWord, simNetWord]
+
+-- `isCostBounded_simHandleWord` at `cap = fun _ => 3`, `κ = 0`: the explicit budget covers an
+-- honest `initR` activation, whose `queryMul` request has positive cost (budget `0` fails), while
+-- the same activation issues no request when party `0` is corrupted.
+private example (s : HComMulSimWordState) (hr : s.p0.rBit = []) (ha : s.p0.aborted = []) :
+    let q : RoutedNetQ 2 HComMulInput HComMulCompNetQ := .inr (.outer (.initR 0))
+    let cost := (WordInterface.net hcomMulIdealNetPort).requestCost
+    64 * (slotBits 3 0 + 1) = 384 ∧
+      (simHandleWord (fun _ => 3) 0 ∅ q s).IsCostBounded cost
+        ((hcomMulRealNetPort.query q).length + 384) ∧
+      ¬ (simHandleWord (fun _ => 3) 0 ∅ q s).IsCostBounded cost 0 ∧
+      (simHandleWord (fun _ => 3) 0 {0} q s).IsCostBounded cost 0 := by
+  intro q cost
+  have hB : 64 * (slotBits 3 0 + 1) = 384 := by decide
+  refine ⟨hB, hB ▸ isCostBounded_simHandleWord (fun _ => 3) 0 ∅ q s, fun h => ?_, ?_⟩
+  · replace h := (OracleComp.isCostBounded_map_iff _ _ _).mp h
+    rw [show simNetWord 3 0 ∅ (.initR 0) s = _ from ite_eq_left (by simp [hr, ha])] at h
+    exact absurd (OracleComp.IsCostBounded.liftBind_iff.mp h).1 (Nat.not_succ_le_zero _)
+  · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
+    simpa [simNetWord, simInitRWord] using OracleComp.IsCostBounded.pure (cost := cost) _ 0
 
 -- Concrete `MulOTWordState` send/choose/deliver/abort transitions update `statusOf` flags,
 -- width-normalize sender messages to `mulOTLen 0 = 3` in `recvOut`, and prevent post-delivery

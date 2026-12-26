@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Sparse.Turing
 public import CslibFrontier.Computability.Complexity.Classes.Tally
 import CslibFrontier.Computability.Circuit.Boolean.Advice
 import CslibFrontier.Computability.Complexity.Classes.Oracle.ListOracle
+import CslibFrontier.Computability.Complexity.Classes.Oracle.Substitution
 import CslibFrontier.Computability.Complexity.Reduction.Turing
 import CslibFrontier.Foundations.Data.List.TakeQuantifiers
 import CslibFrontier.Tactic.EncLen
@@ -76,6 +77,8 @@ giving `NP/poly ⊆ NP^TALLY` (`Cslib.Complexity.exists_mem_TALLY_mem_NPWithOrac
   membership in `P^S` for a sparse, or tally, `S`.
 * `Cslib.Complexity.PPolyOn_eq_iUnion_PWithOracle_SPARSE`,
   `Cslib.Complexity.PPolyOn_eq_iUnion_PWithOracle_TALLY`: `P/poly = P^SPARSE = P^TALLY`.
+* `Cslib.Complexity.PWithOracle_subset_PPolyOn_of_mem_PPolyOn`: `P^A ⊆ P/poly` whenever
+  `A ∈ P/poly`.
 * `Cslib.Complexity.PolyTimeTruthTableReducible.mem_PPolyOn`: `P/poly` is closed downward under
   polynomial-time truth-table reductions.
 * `Cslib.Complexity.NPWithOracle_subset_NPPoly`: `NP^S ⊆ NP/poly` for sparse `S`.
@@ -195,6 +198,14 @@ theorem PPolyOn_eq_iUnion_PWithOracle_TALLY (enc : α ↪ List Bool) :
   rw [Set.mem_iUnion₂, mem_PPolyOn_iff_exists_mem_TALLY_mem_PWithOracle]
   exact exists_congr fun _ => exists_prop.symm
 
+/-- **`P/poly` is closed under polynomial-time Turing reductions**: `A ∈ P/poly → P^A ⊆ P/poly`
+via `P/poly = P^SPARSE`. -/
+theorem PWithOracle_subset_PPolyOn_of_mem_PPolyOn {α : Type} {A : Set (List Bool)}
+    (hA : A ∈ PPolyOn encBits) (enc : α ↪ List Bool) :
+    PWithOracle A enc ⊆ PPolyOn enc := by
+  obtain ⟨S, hS, hAS⟩ := mem_PPolyOn_iff_exists_mem_SPARSE_mem_PWithOracle.mp hA
+  exact (PWithOracle_subset_of_mem_PWithOracle hAS enc).trans (PWithOracle_subset_PPolyOn hS enc)
+
 /-- **`P/poly` is closed downward under polynomial-time truth-table reductions**: if `A ≤ₜₜᵖ B`
 and `B ∈ P/poly`, then `A ∈ P/poly`. -/
 theorem PolyTimeTruthTableReducible.mem_PPolyOn {β : Type} {encB : β ↪ List Bool} {B : Set β}
@@ -206,9 +217,8 @@ theorem PolyTimeTruthTableReducible.mem_PPolyOn {β : Type} {encB : β ↪ List 
     ⟨r, fun p => encB (q p), d, ⟨hr, hq.encoding_comp, hd⟩, fun a => by
       rw [show (fun p => encB (q p)) ⁻¹' L_B = q ⁻¹' B from Set.ext fun p => (hLB_iff (q p)).symm]
       exact hA a⟩
-  obtain ⟨S, hS, hLBS⟩ :=
-    mem_PPolyOn_iff_exists_mem_SPARSE_mem_PWithOracle.mp (mem_PPolyOn_encBits_iff.mpr hLB_pp)
-  exact PWithOracle_subset_PPolyOn hS enc (hA_tt.polyTimeTuringReducible.mem_PWithOracle hLBS)
+  exact PWithOracle_subset_PPolyOn_of_mem_PPolyOn (mem_PPolyOn_encBits_iff.mpr hLB_pp) enc
+    (polyTimeTuringReducible_bits_iff_mem_PWithOracle.mp hA_tt.polyTimeTuringReducible)
 
 /-! ### `NP/poly = NP^SPARSE = NP^TALLY` -/
 

@@ -36,6 +36,7 @@ previous group (`UpdatedEntryAt`, `DefaultAt`) and from the position tests of th
 
 ## Main results
 
+* `prevGroupCall_runs`: the call at the previous group runs the procedure it asks.
 * `oldEntryBody_digitProc`: the old entry procedure answers `oldEntryDig`.
 * `oldEntryBody_oldEntryAt`: the old entry procedure meets `OldEntryAt`.
 -/
@@ -79,7 +80,7 @@ variable {Q : WithCalls} {w : List Bool} {W G : ℕ}
 /-- **A call at the previous group.** If `q` answers the digits `x` at the global registers `g`
 with `j - 1` in the group register, `prevGroupCall` stores the digit at the place `t` in local
 register `0` and keeps the global registers. -/
-private theorem prevGroupCall_runs {ig q pl t j J D b n L s : ℕ} {Ok : List ℕ → Prop}
+theorem prevGroupCall_runs {ig q pl t j J D b n L s : ℕ} {Ok : List ℕ → Prop}
     {x : List ℕ → ℕ → Dig} {g r : List ℕ}
     (hq : DigitProc Q w W G pl q Ok (fun g t => (x g t).val) J D b)
     (hOk : Ok (write g ig (j - 1))) (ht : t ≤ J) (hj : g.getD ig 0 = j)

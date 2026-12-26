@@ -28,6 +28,8 @@ import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListSum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
+import CslibFrontier.Foundations.Data.List.FlatMapPositions
+import CslibFrontier.Foundations.Data.List.FoldMax
 import CslibFrontier.Foundations.Data.List.SumBounds
 import CslibFrontier.Tactic.PolyTime
 import Cslib.Foundations.Data.Polynomial.Monotone
@@ -38,27 +40,36 @@ import Cslib.Foundations.Data.Polynomial.Monotone
 This module formalizes an independent native multi-tape development of the collapses induced by
 polynomial-time truth-table reductions from `SAT` (and `NP`) to `P`-selective sets via a unified
 selector-chain batch engine (`Cslib.Complexity.batchCandidates`), crediting the classical results
-without claiming verified primary-source theorem/page correspondences:
+without claiming verified primary-source theorem/page correspondences beyond the verified native
+statements below:
 
-1. **Ogihara's membership-comparability theorem** [Ogihara1995]: if `SAT` is
-   `c log n`-membership comparable (`Cslib.Complexity.PolyMembershipComparable`) for a constant
-   `c < 1`, then `SAT ∈ P` and `P = NP` (`Cslib.Complexity.SAT.mem_P_of_sublogMC`,
-   `Cslib.Complexity.P_eq_NP_of_SAT_sublogMC`). Every language reducing to a `P`-selective set via
-   a sublinear `O(n^{a/b})-tt` reduction (`a < b`, `Cslib.Complexity.PolyTimeSublinearTTReducible`)
-   is `c log n`-membership comparable for `c < 1`
-   (`Cslib.Complexity.PolyTimeSublinearTTReducible.mem_sublogMC_of_mem_PSel`). Consequently, no
-   `P`-selective set is `≤_{n^α-tt}^p`-hard (`α < 1`) or `≤_{btt}^p`-hard for `NP` (or `coNP`)
-   unless `P = NP` (`Cslib.Complexity.P_eq_NP_of_mem_PSel_of_sublinearTT`,
+1. **Ogihara's membership-comparability theorem** [Ogihara1995]: in the native `encCNF` formulation,
+   if `SAT` is `c log n`-membership comparable (`Cslib.Complexity.PolyMembershipComparable`) for a
+   rational threshold `(a * Nat.log 2 (N + 1) + C) / b + 1` with `a < b` (so `c = a / b < 1`, plus
+   the additive constant and `+ 1`), then `SAT ∈ P encCNF` and `P = NP`
+   (`Cslib.Complexity.SAT.mem_P_of_sublogMC`, `Cslib.Complexity.P_eq_NP_of_SAT_sublogMC`). Every
+   language reducing to a `P`-selective set via a sublinear `O(n^{a/b})-tt` reduction (`a < b`,
+   `Cslib.Complexity.PolyTimeSublinearTTReducible`) is
+   `((2 * a * Nat.log 2 (N + 1) + C₀) / (2 * b - 1) + 1)`-membership comparable
+   (`2 * a < 2 * b - 1`)
+   (`Cslib.Complexity.PolyTimeSublinearTTReducible.mem_sublogMC_of_mem_PSel`; cf. also Agrawal and
+   Arvind, and Beigel, Kummer, and Stephan on sublinear and bounded truth-table collapses for
+   `P`-selective sets). Consequently, no `P`-selective set is `≤_{n^{a/b}-tt}^p`-hard (`a < b`) or
+   `≤_{btt}^p`-hard for `NP` (or `coNP`) unless `P = NP`
+   (`Cslib.Complexity.P_eq_NP_of_mem_PSel_of_sublinearTT`,
    `Cslib.Complexity.P_eq_NP_of_mem_PSel_of_btt`,
    `Cslib.Complexity.P_eq_NP_of_mem_PSel_of_UNSAT_btt`).
 2. **Unbounded truth-table reductions to `P`-selective sets**: whether unbounded `≤ₜₜᵖ`-hardness of
-   a `P`-selective set for `NP` implies `P = NP` is a well-known open question
-   [BuhrmanFortnowTorenvliet1997]. Unconditionally, an unbounded `≤ₜₜᵖ` reduction from `SAT` to a
-   `P`-selective set collapses `UP = P` (`Cslib.Complexity.P_eq_UP_of_SAT_tt_mem_PSel`)
-   [Toda1991Selective], collapses `NP = RP` (`Cslib.Complexity.NP_eq_RP_of_SAT_tt_mem_PSel`) via
-   Valiant–Vazirani isolation [Toda1991Selective], [ValiantVazirani1986], and collapses `PH = Σ₂^P`
-   (`Cslib.Complexity.PH_eq_SigmaP_two_of_SAT_tt_mem_PSel`) via Ko's theorem and Karp–Lipton
-   [Ko1983], [KarpLipton1980].
+   a `P`-selective set for `NP` implies `P = NP` is a well-known open question surveyed by Buhrman,
+   Fortnow, and Torenvliet [BuhrmanFortnowTorenvliet1997]. Unconditionally, a single unbounded
+   `≤ₜₜᵖ` reduction from `SAT` to a `P`-selective set collapses `UP = P`
+   (`Cslib.Complexity.UP.mem_P_of_SAT_tt_mem_PSel`, `Cslib.Complexity.P_eq_UP_of_SAT_tt_mem_PSel`)
+   [Toda1991Selective] (also studied alongside Thierauf, Toda, and Watanabe), places the native
+   `encCNF` promise problem `PromiseUSAT` in `PromiseP encCNF` and collapses `NP = RP` via
+   Valiant–Vazirani isolation (`Cslib.Complexity.PromiseUSAT_mem_PromiseP_of_SAT_tt_mem_PSel`,
+   `Cslib.Complexity.NP_eq_RP_of_SAT_tt_mem_PSel`) [Toda1991Selective], [ValiantVazirani1986], and
+   collapses `PH = Σ₂^P` (`Cslib.Complexity.PH_eq_SigmaP_two_of_SAT_tt_mem_PSel`) via Ko's theorem
+   and Karp–Lipton [Ko1983], [KarpLipton1980].
 
 ## Main definitions
 
@@ -66,25 +77,26 @@ without claiming verified primary-source theorem/page correspondences:
   truth-table reduction to a `P`-selective set.
 * `Cslib.Complexity.maxEncodedLen`: maximum encoded length across a list of instances.
 * `Cslib.Complexity.PolyMembershipComparable`: Ogihara's `g`-membership comparability.
-* `Cslib.Complexity.PolyTimeSublinearTTReducible`: truth-table reduction with query bound
-  `r x ^ b ≤ C * (|encA x| + 1) ^ a`.
+* `Cslib.Complexity.PolyTimeSublinearTTReducible`: truth-table reduction (`TruthTableReducibleBy`)
+  with query bound `(r x) ^ b ≤ C * ((encA x).length + 1) ^ a`.
 
 ## Main results
 
 * `Cslib.Complexity.trueVec_mem_batchCandidates`: the true membership vector of any batch appears
   among the `(xs.map r).sum + 1` selector-chain candidates.
 * `Cslib.Complexity.SAT.mem_P_of_sublogMC`, `Cslib.Complexity.P_eq_NP_of_SAT_sublogMC`: Ogihara's
-  `c log n`-membership-comparability collapse (`c < 1`).
+  rational `c log n`-membership-comparability collapse (`a < b`).
 * `Cslib.Complexity.PolyTimeSublinearTTReducible.mem_sublogMC_of_mem_PSel`,
   `Cslib.Complexity.P_eq_NP_of_mem_PSel_of_sublinearTT`,
   `Cslib.Complexity.P_eq_NP_of_mem_PSel_of_btt`,
-  `Cslib.Complexity.P_eq_NP_of_mem_PSel_of_UNSAT_btt`: sublinear and bounded truth-table hardness
-  for `NP` or `coNP` implies `P = NP`.
-* `Cslib.Complexity.P_eq_UP_of_SAT_tt_mem_PSel`,
+  `Cslib.Complexity.P_eq_NP_of_mem_PSel_of_UNSAT_btt`: sublinear (`a < b`) and `(0, 1)`-embedded
+  bounded truth-table hardness for `NP` or `coNP` implies `P = NP`.
+* `Cslib.Complexity.UP.mem_P_of_SAT_tt_mem_PSel`, `Cslib.Complexity.P_eq_UP_of_SAT_tt_mem_PSel`,
   `Cslib.Complexity.PromiseUSAT_mem_PromiseP_of_SAT_tt_mem_PSel`,
   `Cslib.Complexity.NP_eq_RP_of_SAT_tt_mem_PSel`,
   `Cslib.Complexity.PolyTimeTruthTableReducible.mem_PPolyOn_of_mem_PSel`,
-  `Cslib.Complexity.PH_eq_SigmaP_two_of_SAT_tt_mem_PSel`: unbounded truth-table collapses.
+  `Cslib.Complexity.PH_eq_SigmaP_two_of_SAT_tt_mem_PSel`: unbounded truth-table collapses from
+  `SAT` (or any target language) to a `P`-selective set.
 
 ## References
 
@@ -119,39 +131,22 @@ private theorem length_batchQueries {α β : Type*} (r : α → ℕ) (q : α × 
   simp [batchQueries, List.length_flatMap]
 
 /-- Indexing into `batchQueries` at the offset of `xs[m]` plus `i` recovers `q (xs[m], i)`. -/
-private theorem getElem_batchQueries {α β : Type*} (r : α → ℕ) (q : α × ℕ → β) :
-    ∀ (xs : List α) {m i : ℕ} (hm : m < xs.length), i < r xs[m] →
-      ∃ hlt : ((xs.take m).map r).sum + i < (batchQueries r q xs).length,
-        (batchQueries r q xs)[((xs.take m).map r).sum + i]'hlt = q (xs[m], i)
-  | [], _, _, hm, _ => (Nat.not_lt_zero _ hm).elim
-  | x :: xs, 0, i, _, hi => by
-    simp only [List.getElem_cons_zero] at hi
-    refine ⟨by simp [batchQueries]; omega, ?_⟩
-    simp only [List.take_zero, List.map_nil, List.sum_nil, Nat.zero_add, batchQueries,
-      List.flatMap_cons, List.getElem_cons_zero]
-    rw [List.getElem_append_left (by simp [hi])]
-    simp
-  | x :: xs, m + 1, i, hm, hi => by
-    have hm' : m < xs.length := Nat.lt_of_succ_lt_succ hm
-    simp only [List.getElem_cons_succ] at hi
-    obtain ⟨hlt, hget⟩ := getElem_batchQueries r q xs hm' hi
-    let pre := (List.range (r x)).map fun j => q (x, j)
-    have hpre : pre.length = r x := by simp [pre]
-    have hidx : ((List.take (m + 1) (x :: xs)).map r).sum + i =
-        pre.length + (((xs.take m).map r).sum + i) := by
-      simp [hpre, Nat.add_assoc]
-    have hlt_app : pre.length + (((xs.take m).map r).sum + i) <
-        (pre ++ batchQueries r q xs).length := by
-      rw [List.length_append]; omega
-    have hlt_orig : ((List.take (m + 1) (x :: xs)).map r).sum + i <
-        (batchQueries r q (x :: xs)).length := by
-      rw [hidx]; simpa [batchQueries, pre] using hlt_app
-    refine ⟨hlt_orig, ?_⟩
-    have hget_app : (pre ++ batchQueries r q xs)[pre.length + (((xs.take m).map r).sum + i)]'
-        hlt_app = q (xs[m], i) := by
-      rw [List.getElem_append_right (Nat.le_add_right _ _)]
-      simpa using hget
-    simpa only [batchQueries, List.flatMap_cons, pre, hidx, List.getElem_cons_succ] using hget_app
+private theorem getElem_batchQueries {α β : Type*} (r : α → ℕ) (q : α × ℕ → β)
+    (xs : List α) {m i : ℕ} (hm : m < xs.length) (hi : i < r xs[m]) :
+    ∃ hlt : ((xs.take m).map r).sum + i < (batchQueries r q xs).length,
+      (batchQueries r q xs)[((xs.take m).map r).sum + i]'hlt = q (xs[m], i) := by
+  let f : α → List β := fun x => (List.range (r x)).map fun j => q (x, j)
+  have hpre : ((xs.take m).flatMap f).length = ((xs.take m).map r).sum := by
+    simp [f, List.length_flatMap]
+  have hfi : i < (f xs[m]).length := by simpa [f] using hi
+  have hlt_f := List.flatMap_prefix_add_lt xs f hm hfi
+  have hget_f := List.getElem_flatMap_prefix_add xs f hm hfi
+  simp only [f, List.getElem_map, List.getElem_range] at hget_f
+  refine ⟨hpre ▸ hlt_f, ?_⟩
+  have heq : (batchQueries r q xs)[((xs.take m).map r).sum + i]'(hpre ▸ hlt_f) =
+      (xs.flatMap f)[((xs.take m).flatMap f).length + i]'hlt_f := by
+    simp only [batchQueries, hpre, f]
+  exact heq.trans hget_f
 
 /-- Sort all query indices `0, ..., (batchQueries r q xs).length - 1` into a selector covering
 chain using `selectorChain` on `(batchQueries r q xs).zipIdx`. -/
@@ -328,30 +323,13 @@ theorem computableInPolyTime_batchCandidates {α β : Type} {encA : α ↪ List 
 
 private theorem le_maxEncodedLen_of_mem {α : Type*} (enc : α ↪ List Bool) {xs : List α} {x : α}
     (hx : x ∈ xs) : (enc x).length ≤ maxEncodedLen enc xs := by
-  have hgen : ∀ (l : List α) (init : ℕ),
-      init ≤ l.foldl (fun m y => max m (enc y).length) init ∧
-      ∀ y ∈ l, (enc y).length ≤ l.foldl (fun m z => max m (enc z).length) init := fun l => by
-    induction l with
-    | nil => intro init; exact ⟨le_rfl, fun _ h => nomatch h⟩
-    | cons a l ih =>
-      intro init
-      obtain ⟨h1, h2⟩ := ih (max init (enc a).length)
-      refine ⟨(le_max_left _ _).trans h1, fun y hy => ?_⟩
-      rcases List.mem_cons.mp hy with rfl | hy'
-      · exact (le_max_right _ _).trans h1
-      · exact h2 y hy'
-  exact (hgen xs 0).2 x hx
+  rw [maxEncodedLen, ← List.foldl_map (f := fun y => (enc y).length) (g := max)]
+  exact List.mem_le_foldl_max (List.mem_map_of_mem hx)
 
 private theorem maxEncodedLen_le {α : Type*} (enc : α ↪ List Bool) {xs : List α} {B : ℕ}
     (h : ∀ x ∈ xs, (enc x).length ≤ B) : maxEncodedLen enc xs ≤ B := by
-  have hgen : ∀ (l : List α) (init : ℕ), init ≤ B → (∀ x ∈ l, (enc x).length ≤ B) →
-      l.foldl (fun m x => max m (enc x).length) init ≤ B := fun l => by
-    induction l with
-    | nil => exact fun _ h0 _ => h0
-    | cons a l ih =>
-      exact fun init h0 hl => ih _ (max_le h0 (hl a List.mem_cons_self))
-        fun x hx => hl x (List.mem_cons_of_mem _ hx)
-  exact hgen xs 0 (Nat.zero_le B) h
+  rw [maxEncodedLen, ← List.foldl_map (f := fun y => (enc y).length) (g := max)]
+  exact List.foldl_max_le (Nat.zero_le B) (List.forall_mem_map.mpr h)
 
 /-- **Ogihara's `g`-membership comparability** [Ogihara1995]: a polynomial-time function
 `f : List α → List Bool` rules out one length-`xs.length` membership vector for every list `xs`
@@ -479,56 +457,80 @@ theorem PSel.polyMembershipComparable_two {α : Type} {enc : α ↪ List Bool} {
       have hy : y ∈ A := of_decide_eq_true h1.symm
       exact hx (by simpa [hxy] using hsel x y (.inr hy))
 
-/-- A polynomial-time truth-table reduction from `L` to `B` whose query count satisfies
-`(r x) ^ b ≤ C * ((encA x).length + 1) ^ a` (`O(n^{a/b})` queries). When `a < b`, this is a
-strictly sublinear polynomial query bound. When `b = 0`, `(r x) ^ 0 = 1`, so the bound holds
-trivially with `C ≥ 1` for every polynomial-time truth-table reduction (and similarly `a ≥ b` allows
-superlinear bounds); the collapse theorems below explicitly guard `a < b` (so `1 ≤ b`). -/
+/-- A polynomial-time truth-table reduction (`TruthTableReducibleBy`) from `L` to `B` with unary
+query count `r`, query generator `q`, combiner `d` reading the raw `encBits` answer word, and
+query bound `(r x) ^ b ≤ C * ((encA x).length + 1) ^ a` (`O(n^{a/b})` queries when `b > 0`).
+For `b > 0`, `a < b` is the strictly sublinear regime `o(n)`, `a = b` is the linear regime
+`O(n)`, and `a > b` allows superlinear polynomial query bounds. When `b = 0`, `(r x) ^ 0 = 1`, so
+the bound holds trivially with `C ≥ 1` for every polynomial-time truth-table reduction
+(`PolyTimeTruthTableReducible.polyTimeSublinearTTReducible_zero`). The collapse theorems below
+explicitly guard `a < b` (so `1 ≤ b`). -/
 @[expose] def PolyTimeSublinearTTReducible {α β : Type} (a b : ℕ) (encA : α ↪ List Bool)
     (encB : β ↪ List Bool) (L : Set α) (B : Set β) : Prop :=
-  ∃ (r : α → ℕ) (q : α × ℕ → β) (d : α × List Bool → Bool) (C : ℕ),
-    (ComputableInPolyTime r encA encUnary ∧
+  TruthTableReducibleBy
+    (fun r q d =>
+      ComputableInPolyTime r encA encUnary ∧
       ComputableInPolyTime q (encProd encA encUnary) encB ∧
       ComputableInPolyTime d (encProd encA encBits) encBool ∧
-      ∀ x, (r x) ^ b ≤ C * ((encA x).length + 1) ^ a) ∧
-    ∀ x, x ∈ L ↔ d (x, truthTableAnswers (q ⁻¹' B) r x) = true
+      ∃ C : ℕ, ∀ x, (r x) ^ b ≤ C * ((encA x).length + 1) ^ a)
+    L B
 
-/-- Every sublinear truth-table reduction is a polynomial-time truth-table reduction. -/
+/-- Every `(a, b)`-bounded truth-table reduction is an ordinary polynomial-time truth-table
+reduction. -/
 theorem PolyTimeSublinearTTReducible.polyTimeTruthTableReducible {α β : Type} {a b : ℕ}
     {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
     (h : PolyTimeSublinearTTReducible a b encA encB L B) :
     PolyTimeTruthTableReducible encA encB L B :=
-  let ⟨r, q, d, _, ⟨hr, hq, hd, _⟩, hred⟩ := h
-  ⟨r, q, d, ⟨hr, hq, hd⟩, hred⟩
+  TruthTableReducibleBy.mono (fun _ _ _ ⟨hr, hq, hd, _⟩ => ⟨hr, hq, hd⟩) h
 
-/-- Complementing the source language preserves sublinear truth-table reducibility. -/
+/-- Every polynomial-time truth-table reduction satisfies the vacuous `b = 0` bound
+`(r x) ^ 0 ≤ 1 * (|encA x| + 1) ^ a`. -/
+theorem PolyTimeTruthTableReducible.polyTimeSublinearTTReducible_zero {α β : Type} (a : ℕ)
+    {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
+    (h : PolyTimeTruthTableReducible encA encB L B) :
+    PolyTimeSublinearTTReducible a 0 encA encB L B :=
+  TruthTableReducibleBy.mono
+    (fun _ _ _ ⟨hr, hq, hd⟩ => ⟨hr, hq, hd, 1, fun x => by simp [Nat.one_le_pow]⟩) h
+
+/-- Relaxing the rational query-bound exponent (`a ≤ a'` and `b' ≤ b`) preserves
+`PolyTimeSublinearTTReducible`. -/
+theorem PolyTimeSublinearTTReducible.mono {α β : Type} {a a' b b' : ℕ}
+    {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
+    (h : PolyTimeSublinearTTReducible a b encA encB L B) (ha : a ≤ a') (hb : b' ≤ b) :
+    PolyTimeSublinearTTReducible a' b' encA encB L B :=
+  TruthTableReducibleBy.mono (fun r _ _ ⟨hr, hq, hd, C, hC⟩ => ⟨hr, hq, hd, C + 1, fun x => by
+    have hpow : ((encA x).length + 1) ^ a ≤ ((encA x).length + 1) ^ a' :=
+      Nat.pow_le_pow_right (Nat.succ_pos _) ha
+    rcases Nat.eq_zero_or_pos (r x) with hr0 | hrpos
+    · rcases Nat.eq_zero_or_pos b' with rfl | hb'
+      · simpa [hr0] using Nat.mul_le_mul (Nat.le_add_left 1 C)
+          (Nat.one_le_pow a' ((encA x).length + 1) (Nat.succ_pos _))
+      · simp [hr0, Nat.ne_of_gt hb']
+    · exact (Nat.pow_le_pow_right hrpos hb).trans
+        ((hC x).trans (Nat.mul_le_mul (Nat.le_succ C) hpow))⟩) h
+
+/-- Complementing the source language preserves `PolyTimeSublinearTTReducible`. -/
 theorem PolyTimeSublinearTTReducible.compl_left {α β : Type} {a b : ℕ}
     {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
     (h : PolyTimeSublinearTTReducible a b encA encB L B) :
-    PolyTimeSublinearTTReducible a b encA encB Lᶜ B := by
-  obtain ⟨r, q, d, C, ⟨hr, hq, hd, hbound⟩, hred⟩ := h
-  refine ⟨r, q, fun p => !d p, C, ⟨hr, hq, by fun_prop, hbound⟩, fun x => ?_⟩
-  simp [hred x]
+    PolyTimeSublinearTTReducible a b encA encB Lᶜ B :=
+  TruthTableReducibleBy.compl_left (fun _ _ _ ⟨hr, hq, hd, hC⟩ => ⟨hr, hq, by fun_prop, hC⟩) h
 
-/-- Complementing the target language preserves sublinear truth-table reducibility. -/
+/-- Complementing the target language preserves `PolyTimeSublinearTTReducible`. -/
 theorem PolyTimeSublinearTTReducible.compl_right {α β : Type} {a b : ℕ}
     {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
     (h : PolyTimeSublinearTTReducible a b encA encB L B) :
-    PolyTimeSublinearTTReducible a b encA encB L Bᶜ := by
-  obtain ⟨r, q, d, C, ⟨hr, hq, hd, hbound⟩, hred⟩ := h
-  refine ⟨r, q, fun p => d (p.1, p.2.map (!·)), C, ⟨hr, hq, by fun_prop, hbound⟩, fun x => ?_⟩
-  dsimp only
-  rw [hred x, Set.preimage_compl, truthTableAnswers_compl, List.map_map]
-  simp [Function.comp_def]
+    PolyTimeSublinearTTReducible a b encA encB L Bᶜ :=
+  TruthTableReducibleBy.compl_right (fun _ _ _ ⟨hr, hq, hd, hC⟩ => ⟨hr, hq, by fun_prop, hC⟩) h
 
-/-- Every bounded truth-table reduction is a sublinear `O(1)` (`a = 0, b = 1`) truth-table
-reduction. -/
+/-- Every bounded truth-table reduction is an `O(1)` (`a = 0, b = 1`) reduction. -/
 theorem PolyTimeBTTReducible.polyTimeSublinearTTReducible {α β : Type}
     {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
     (h : PolyTimeBTTReducible encA encB L B) :
-    PolyTimeSublinearTTReducible 0 1 encA encB L B := by
-  obtain ⟨k, r, q, d, ⟨hr, hq, hd, hrk⟩, hred⟩ := h
-  exact ⟨r, q, d, k, ⟨hr, hq, hd, fun x => by simpa using hrk x⟩, hred⟩
+    PolyTimeSublinearTTReducible 0 1 encA encB L B :=
+  let ⟨k, hk⟩ := h
+  TruthTableReducibleBy.mono
+    (fun _ _ _ ⟨hr, hq, hd, hrk⟩ => ⟨hr, hq, hd, k, fun x => by simpa using hrk x⟩) hk
 
 /-! ### Sublinear truth-table reductions to `P`-selective sets yield `c log n`-MC (`c < 1`) -/
 
@@ -618,8 +620,10 @@ private theorem computableInPolyTime_sublinearAvoid {α β : Type} {encA : α �
   · exact (bits_encList_polyTime encBool).2.comp
       (ComputableInPolyTime.replicate (by polytime) (ComputableInPolyTime.const false))
 
-/-- **Sublinear truth-table reductions to `P`-selective sets yield `c log n`-membership
-comparability (`c < 1`)** [Ogihara1995]. -/
+/-- For `a < b`, any `(a, b)`-sublinear truth-table reduction `(r x) ^ b ≤ C * (|encA x| + 1) ^ a`
+to a `P`-selective set yields `C₀` witnessing `PolyMembershipComparable` at the rational threshold
+`(2 * a * Nat.log 2 (N + 1) + C₀) / (2 * b - 1) + 1` (with `2 * a < 2 * b - 1`) [Ogihara1995]
+(see also Agrawal and Arvind; Beigel, Kummer, and Stephan). -/
 theorem PolyTimeSublinearTTReducible.mem_sublogMC_of_mem_PSel {α β : Type} {a b : ℕ}
     {encA : α ↪ List Bool} {encB : β ↪ List Bool} {L : Set α} {B : Set β}
     (hab : a < b) (hred : PolyTimeSublinearTTReducible a b encA encB L B)
@@ -627,7 +631,7 @@ theorem PolyTimeSublinearTTReducible.mem_sublogMC_of_mem_PSel {α β : Type} {a 
     ∃ C₀ : ℕ, PolyMembershipComparable
       (fun N => (2 * a * Nat.log 2 (N + 1) + C₀) / (2 * b - 1) + 1) encA L := by
   classical
-  obtain ⟨r, q, d, C, ⟨hr, hq, hd, hbound⟩, hL⟩ := hred
+  obtain ⟨r, q, d, ⟨hr, hq, hd, C, hbound⟩, hL⟩ := hred
   obtain ⟨g, hg, hsel⟩ := mem_PSel_iff_bool.1 hB
   refine ⟨4 * b * b + 2 * (C + 1) + 2 * a, sublinearAvoid r q d g,
     computableInPolyTime_sublinearAvoid hr hq hd hg, fun xs hxs => ?_⟩
@@ -744,7 +748,7 @@ private def ogiharaPruneOne (f : List (CNF ℕ) → List Bool) (φ : CNF ℕ) (k
   if limit ≤ l.length then
     let queries := (List.range k).map (ogiharaGroupCNF φ limit l)
     let j := min (limit - 1) (ofBits (f queries))
-    l.take j ++ l.drop (j + 1)
+    l.eraseIdx j
   else l
 
 /-- Full Ogihara level pruning: repeat `ogiharaPruneOne` `l.length` times so the surviving list
@@ -753,15 +757,12 @@ private def ogiharaPrune (f : List (CNF ℕ) → List Bool) (φ : CNF ℕ) (k li
     (l : List (List Bool)) : List (List Bool) :=
   (ogiharaPruneOne f φ k limit)^[l.length] l
 
-private theorem ogiharaPruneOne_mem {f : List (CNF ℕ) → List Bool} {φ : CNF ℕ} {k limit : ℕ}
-    {l : List (List Bool)} {u : List Bool} (hu : u ∈ ogiharaPruneOne f φ k limit l) :
-    u ∈ l := by
-  unfold ogiharaPruneOne at hu
-  split_ifs at hu
-  · rcases List.mem_append.mp hu with h1 | h2
-    · exact List.mem_of_mem_take h1
-    · exact List.mem_of_mem_drop h2
-  · exact hu
+private theorem ogiharaPruneOne_sublist (f : List (CNF ℕ) → List Bool) (φ : CNF ℕ)
+    (k limit : ℕ) (l : List (List Bool)) : (ogiharaPruneOne f φ k limit l).Sublist l := by
+  unfold ogiharaPruneOne
+  split_ifs
+  · exact List.eraseIdx_sublist l _
+  · exact List.Sublist.refl l
 
 private theorem ogiharaPruneOne_length {f : List (CNF ℕ) → List Bool} {φ : CNF ℕ} {k limit : ℕ}
     (hlim : 1 ≤ limit) (l : List (List Bool)) :
@@ -769,10 +770,7 @@ private theorem ogiharaPruneOne_length {f : List (CNF ℕ) → List Bool} {φ : 
       if limit ≤ l.length then l.length - 1 else l.length := by
   unfold ogiharaPruneOne
   split_ifs with hle
-  · set j := min (limit - 1) (ofBits (f ((List.range k).map (ogiharaGroupCNF φ limit l))))
-    have hj : j < l.length := (Nat.min_le_left _ _).trans_lt (by omega)
-    rw [List.length_append, List.length_take, List.length_drop, Nat.min_eq_left hj.le]
-    omega
+  · rw [List.length_eraseIdx_of_lt ((Nat.min_le_left _ _).trans_lt (by omega))]
   · rfl
 
 private theorem ogiharaPrune_length_le {f : List (CNF ℕ) → List Bool} {φ : CNF ℕ} {k limit : ℕ}
@@ -787,19 +785,18 @@ private theorem ogiharaPrune_length_le {f : List (CNF ℕ) → List Bool} {φ : 
       split_ifs <;> omega
   simpa [ogiharaPrune] using hiter l.length
 
-private theorem ogiharaPruneOne_iterate_mem {f : List (CNF ℕ) → List Bool} {φ : CNF ℕ}
-    {k limit : ℕ} {l : List (List Bool)} (t : ℕ) :
-    ∀ u ∈ (ogiharaPruneOne f φ k limit)^[t] l, u ∈ l := by
+private theorem ogiharaPruneOne_iterate_sublist (f : List (CNF ℕ) → List Bool) (φ : CNF ℕ)
+    (k limit : ℕ) (l : List (List Bool)) (t : ℕ) :
+    ((ogiharaPruneOne f φ k limit)^[t] l).Sublist l := by
   induction t with
-  | zero => intro _ hu; exact hu
+  | zero => exact List.Sublist.refl l
   | succ t ih =>
-    intro u hu
-    rw [Function.iterate_succ_apply'] at hu
-    exact ih u (ogiharaPruneOne_mem hu)
+    rw [Function.iterate_succ_apply']
+    exact (ogiharaPruneOne_sublist _ _ _ _ _).trans ih
 
 private theorem ogiharaPrune_mem {f : List (CNF ℕ) → List Bool} {φ : CNF ℕ} {k limit : ℕ}
     {l : List (List Bool)} {u : List Bool} (hu : u ∈ ogiharaPrune f φ k limit l) : u ∈ l :=
-  ogiharaPruneOne_iterate_mem l.length u hu
+  (ogiharaPruneOne_iterate_sublist f φ k limit l l.length).mem hu
 
 private theorem ogiharaGroupCNF_mem_SAT_iff_testBit {φ : CNF ℕ} {k j₀ t : ℕ}
     {l : List (List Bool)} (hj₀ : j₀ < l.length) (hj₀2k : j₀ < 2 ^ k)
@@ -853,15 +850,8 @@ private theorem ogiharaPruneOne_preserves_prefix {f : List (CNF ℕ) → List Bo
     by_contra hnone
     push Not at hnone
     have huniq : ∀ idx (hidx : idx < l.length), (φ, l[idx]) ∈ witnessTree.prefixSet → idx = j₀ :=
-      fun idx hidx hpref => by_contra fun hne => hnone l[idx] (by
-        have hj₀_lt : j₀ < l.length := hlt2k.trans_le hle
-        rw [← List.eraseIdx_eq_take_drop_succ]
-        rcases lt_or_gt_of_ne hne with hlt | hgt
-        · exact List.mem_iff_getElem.mpr ⟨idx, by rw [List.length_eraseIdx_of_lt hj₀_lt]; omega,
-            by rw [List.getElem_eraseIdx_of_lt _ hlt]⟩
-        · exact List.mem_iff_getElem.mpr ⟨idx - 1,
-            by rw [List.length_eraseIdx_of_lt hj₀_lt]; omega,
-            by rw [List.getElem_eraseIdx_of_ge _ (Nat.le_sub_one_of_lt hgt)]; congr 1; omega⟩) hpref
+      fun idx hidx hpref => by_contra fun hne =>
+        hnone l[idx] (List.mem_eraseIdx_iff_getElem.mpr ⟨idx, hidx, hne, rfl⟩) hpref
     obtain ⟨u₀, hu₀_mem, hu₀_pref⟩ := hex
     obtain ⟨idx, hidx, rfl⟩ := List.getElem_of_mem hu₀_mem
     obtain rfl := huniq idx hidx hu₀_pref
@@ -921,18 +911,15 @@ private theorem ogihara_param_bound {a b C : ℕ} (hab : a < b) (L N : ℕ) :
     _ = 2 ^ (k + 13 + 3 * Nat.log 2 (L + 2) + Ec) := by simp only [← Nat.pow_add]; congr 1; ring
   have hlogN := (Nat.log_lt_of_lt_pow (Nat.succ_ne_zero N) hN_lt).le
   have hmul : a * Nat.log 2 (N + 1) + C + b ≤ b * k := by
-    have h1 : a * Nat.log 2 (N + 1) ≤ a * k + 3 * a * Nat.log 2 (L + 2) + a * (13 + Ec) := by
-      have := Nat.mul_le_mul_left a hlogN; linarith
-    have hlog_mul : 3 * a * Nat.log 2 (L + 2) ≤ d₁ * Nat.log 2 (L + 2) :=
-      Nat.mul_le_mul_right _ (by dsimp [d₁]; omega)
+    have h1 := Nat.mul_le_mul_left a hlogN
+    have hdist : a * (k + 13 + 3 * Nat.log 2 (L + 2) + Ec) =
+        a * k + 3 * a * Nat.log 2 (L + 2) + a * (13 + Ec) := by ring
+    have hlog_mul := Nat.mul_le_mul_right (Nat.log 2 (L + 2)) (by dsimp [d₁]; omega : 3 * a ≤ d₁)
     have hk_ge : 3 * a * Nat.log 2 (L + 2) + a * (13 + Ec) + C + b ≤ k := by dsimp [k, d₂]; omega
-    have h2 : k ≤ (b - a) * k := Nat.le_mul_of_pos_left k (by omega)
-    have hsplit : a * k + (b - a) * k = b * k := by rw [← Nat.add_mul, Nat.add_sub_cancel' hab.le]
-    omega
-  calc (a * Nat.log 2 (N + 1) + C) / b + 1
-      = (a * Nat.log 2 (N + 1) + C + b) / b := (Nat.add_div_right _ (by omega)).symm
-    _ ≤ (b * k) / b := Nat.div_le_div_right hmul
-    _ = k := Nat.mul_div_cancel_left k (by omega)
+    exact (by linarith : a * Nat.log 2 (N + 1) + C + b ≤ (a + 1) * k).trans
+      (Nat.mul_le_mul_right k hab)
+  rw [← Nat.add_div_right _ (by omega : 0 < b)]
+  exact (Nat.div_le_div_right hmul).trans_eq (Nat.mul_div_cancel_left k (by omega))
 
 private theorem computableInPolyTime_pow_log (d₁ d₂ : ℕ) :
     ComputableInPolyTime (fun L : ℕ => 2 ^ (d₁ * Nat.log 2 (L + 2) + d₂)) encUnary encUnary := by
@@ -998,7 +985,7 @@ private theorem computableInPolyTime_ogiharaPruneOne {f : List (CNF ℕ) → Lis
       (ComputableInPolyTime.unary_add.comp (hj.prod (ComputableInPolyTime.const 1))))
   exact (ComputableInPolyTime.ite' (ComputableInPolyTime.unary_le.comp
     (hlim.prod ((ComputableInPolyTime.length_list encBits).comp hl))) hdel hl).of_enc_eq
-    fun p => by simp [ogiharaPruneOne]
+    fun p => by simp [ogiharaPruneOne, List.eraseIdx_eq_take_drop_succ]
 
 private theorem computableInPolyTime_ogiharaPrune {f : List (CNF ℕ) → List Bool}
     (hf : ComputableInPolyTime f (encList encCNF) encBits) :
@@ -1013,29 +1000,14 @@ private theorem computableInPolyTime_ogiharaPrune {f : List (CNF ℕ) → List B
       (encProd encP (encList encBits)) (encList encBits) := by
     unfold WitnessTree.expand
     exact ComputableInPolyTime.flatMapWithInput (ComputableInPolyTime.snd encP _) (by polytime)
-  have hsub_len : ∀ (p : CNF ℕ × (ℕ × ℕ)) (l : List (List Bool)) (i : ℕ),
-      (encList encBits ((ogiharaPruneOne f p.1 p.2.1 p.2.2)^[i] l)).length ≤
-        (encList encBits l).length := fun p l i => by
-    induction i with
-    | zero => exact le_rfl
-    | succ i ih =>
-      rw [Function.iterate_succ_apply']
-      refine (length_encList_sublist encBits ?_).trans ih
-      set cur := (ogiharaPruneOne f p.1 p.2.1 p.2.2)^[i] l
-      unfold ogiharaPruneOne; split_ifs
-      · set j := min (p.2.2 - 1)
-            (ofBits (f ((List.range p.2.1).map (ogiharaGroupCNF p.1 p.2.2 cur))))
-        have hdrop : (cur.drop (j + 1)).Sublist (cur.drop j) := by
-          rw [← List.drop_drop]; exact List.drop_sublist 1 (cur.drop j)
-        simpa [List.take_append_drop] using (List.Sublist.refl (cur.take j)).append hdrop
-      · exact List.Sublist.refl cur
   exact ComputableInPolyTime.iterateWith (par := Prod.fst)
     (count := fun p => (WitnessTree.expand p.2).length) (init := fun p => WitnessTree.expand p.2)
     (step := fun par s => ogiharaPruneOne f par.1 par.2.1 par.2.2 s)
     (ComputableInPolyTime.fst encP _) ((ComputableInPolyTime.length_list encBits).comp hexp) hexp
     (computableInPolyTime_ogiharaPruneOne hf)
     (bound := fun p => (encList encBits (WitnessTree.expand p.2)).length)
-    hexp.polyBounded_length fun p i _ => hsub_len p.1 (WitnessTree.expand p.2) i
+    hexp.polyBounded_length fun p i _ =>
+      length_encList_sublist encBits (ogiharaPruneOne_iterate_sublist _ _ _ _ _ i)
 
 private theorem ogiharaPrune_preserves_prefix {a b C : ℕ} (hab : a < b)
     {f : List (CNF ℕ) → List Bool}
@@ -1058,15 +1030,17 @@ private theorem ogiharaPrune_preserves_prefix {a b C : ℕ} (hab : a < b)
     | succ t ih =>
       rw [Function.iterate_succ_apply']
       exact ogiharaPruneOne_preserves_prefix hspec
-        (fun u hu => (hlen u (ogiharaPruneOne_iterate_mem t u hu)).le.trans hdepth)
+        (fun u hu =>
+          (hlen u ((ogiharaPruneOne_iterate_sublist _ _ _ _ _ t).mem hu)).le.trans hdepth)
         (fun r _ => length_encCNF_ogiharaGroupCNF_le φ k _ r)
         (Nat.mul_pos (Nat.two_pow_pos _) (Nat.pow_pos (Nat.succ_pos _)))
         (fun N hN => ogihara_param_bound hab _ N hN) ih
   exact hkeep l.length
 
-/-- **Ogihara's `c log n`-MC collapse**: if `SAT` is `c log n`-membership comparable for a constant
-`c < 1` (expressed rationally as `(a * Nat.log 2 (N + 1) + C) / b + 1` with `a < b`), then
-`SAT ∈ P` [Ogihara1995]. -/
+/-- **Ogihara's `c log n`-MC collapse on `encCNF`**: if `SAT` is membership comparable with
+rational logarithmic threshold `fun N => (a * Nat.log 2 (N + 1) + C) / b + 1` for `a < b` (so
+the log coefficient `a / b < 1`, plus the additive constant and `+ 1`), then `SAT ∈ P encCNF`
+[Ogihara1995]. -/
 theorem mem_P_of_sublogMC {a b C : ℕ} (hab : a < b)
     (hmc : PolyMembershipComparable
       (fun N => (a * Nat.log 2 (N + 1) + C) / b + 1) encCNF SAT) :
@@ -1104,16 +1078,18 @@ theorem mem_P_of_sublogMC {a b C : ℕ} (hab : a < b)
 
 end SAT
 
-/-- **Ogihara's `c log n`-MC collapse (`c < 1`)**: if `SAT` is `c log n`-membership comparable for
-`c < 1`, then `P = NP` for every encoding [Ogihara1995]. -/
+/-- **Ogihara's `c log n`-MC collapse**: if `SAT` on `encCNF` is membership comparable with
+threshold `fun N => (a * Nat.log 2 (N + 1) + C) / b + 1` (`a < b`), then `P enc = NP enc` for every
+encoding `enc` [Ogihara1995]. -/
 theorem P_eq_NP_of_SAT_sublogMC {α : Type} {a b C : ℕ} (hab : a < b)
     (hmc : PolyMembershipComparable
       (fun N => (a * Nat.log 2 (N + 1) + C) / b + 1) encCNF SAT)
     (enc : α ↪ List Bool) : P enc = NP enc :=
   CookLevin.SAT_npComplete.P_eq_NP_of_mem_P (SAT.mem_P_of_sublogMC hab hmc) enc
 
-/-- **Ogihara's sublinear truth-table theorem**: if `SAT` reduces to a `P`-selective set via an
-`O(n^{a/b})-tt` reduction with `a < b`, then `SAT ∈ P` [Ogihara1995]. -/
+/-- **Sublinear truth-table reductions from `SAT` on `encCNF` to a `P`-selective set**: if
+`PolyTimeSublinearTTReducible a b encCNF encB SAT B` holds with `a < b` and `B ∈ PSel encB`, then
+`SAT ∈ P encCNF` [Ogihara1995] (cf. also Agrawal and Arvind; Beigel, Kummer, and Stephan). -/
 theorem SAT.mem_P_of_sublinearTT_mem_PSel {β : Type} {a b : ℕ} {encB : β ↪ List Bool}
     {B : Set β} (hab : a < b)
     (hred : PolyTimeSublinearTTReducible a b encCNF encB SAT B) (hB : B ∈ PSel encB) :
@@ -1121,28 +1097,33 @@ theorem SAT.mem_P_of_sublinearTT_mem_PSel {β : Type} {a b : ℕ} {encB : β ↪
   let ⟨_, hmc⟩ := hred.mem_sublogMC_of_mem_PSel hab hB
   SAT.mem_P_of_sublogMC (by omega : 2 * a < 2 * b - 1) hmc
 
-/-- **Sublinear `≤_{n^α-tt}^p`-hardness (`α < 1`) of a `P`-selective set for `NP` implies
-`P = NP`** [Ogihara1995]. -/
+/-- **Sublinear `O(n^{a/b})-tt` (`a < b`) reduction from `SAT` (`encCNF`) to a `P`-selective set
+implies `P = NP`** [Ogihara1995] (see also Agrawal and Arvind; Beigel, Kummer, and Stephan). -/
 theorem P_eq_NP_of_mem_PSel_of_sublinearTT {α β : Type} {a b : ℕ} {encB : β ↪ List Bool}
     {B : Set β} (hab : a < b)
     (hred : PolyTimeSublinearTTReducible a b encCNF encB SAT B) (hB : B ∈ PSel encB)
     (enc : α ↪ List Bool) : P enc = NP enc :=
   CookLevin.SAT_npComplete.P_eq_NP_of_mem_P (SAT.mem_P_of_sublinearTT_mem_PSel hab hred hB) enc
 
-/-- **Bounded truth-table reductions from `SAT` to a `P`-selective set place `SAT` in `P`**
-[Ogihara1995]. -/
+/-- **Bounded truth-table reductions from `SAT` (`encCNF`) to a `P`-selective set place `SAT` in
+`P`** via the `(0, 1)` sublinear embedding [Ogihara1995] (see also Agrawal and Arvind; Beigel,
+Kummer, and Stephan). -/
 theorem SAT.mem_P_of_btt_mem_PSel {β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimeBTTReducible encCNF encB SAT B) (hB : B ∈ PSel encB) :
     SAT ∈ P encCNF :=
   SAT.mem_P_of_sublinearTT_mem_PSel (by decide : 0 < 1) hred.polyTimeSublinearTTReducible hB
 
-/-- **No `P`-selective set is `≤_{btt}^p`-hard for `NP` unless `P = NP`** [Ogihara1995]. -/
+/-- **Bounded truth-table hardness of a `P`-selective set for `NP` (expressed on `SAT` with
+`encCNF`) implies `P = NP`** [Ogihara1995] (see also Agrawal and Arvind; Beigel, Kummer, and
+Stephan). -/
 theorem P_eq_NP_of_mem_PSel_of_btt {α β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimeBTTReducible encCNF encB SAT B) (hB : B ∈ PSel encB)
     (enc : α ↪ List Bool) : P enc = NP enc :=
   P_eq_NP_of_mem_PSel_of_sublinearTT (by decide : 0 < 1) hred.polyTimeSublinearTTReducible hB enc
 
-/-- **No `P`-selective set is `≤_{btt}^p`-hard for `coNP` unless `P = NP`** [Ogihara1995]. -/
+/-- **Bounded truth-table reduction from `UNSAT` (`encCNF`) to a `P`-selective set implies
+`P = NP`** by complementing `UNSAT` [Ogihara1995] (see also Agrawal and Arvind; Beigel, Kummer,
+and Stephan). -/
 theorem P_eq_NP_of_mem_PSel_of_UNSAT_btt {α β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimeBTTReducible encCNF encB UNSAT B) (hB : B ∈ PSel encB)
     (enc : α ↪ List Bool) : P enc = NP enc :=
@@ -1183,8 +1164,11 @@ private theorem witnessBit_mem_NP {α : Type} {enc : α ↪ List Bool} {p : Poly
     exact ⟨w.take (p.eval (enc a).length), by rw [List.length_take, hw, Nat.min_eq_left hle],
       hVw.1, hVw.2⟩
 
-/-- **Toda's `P = UP` collapse**: if `SAT` reduces via an unbounded polynomial-time truth-table
-reduction to a `P`-selective set, then every language in `UP` lies in `P` [Toda1991Selective]. -/
+/-- **Toda's `P = UP` collapse from a single `SAT` premise**: given an unbounded polynomial-time
+truth-table reduction `SAT ≤ₜₜᵖ B` (on `encCNF`) to a `P`-selective set `B ∈ PSel encB`,
+every language `L ∈ UP enc` lies in `P enc` (by composing Cook–Levin's reduction to `SAT` on
+witness-bit extraction with the single `SAT` reduction) [Toda1991Selective] (see also Thierauf,
+Toda, and Watanabe; [BuhrmanFortnowTorenvliet1997]). -/
 theorem UP.mem_P_of_SAT_tt_mem_PSel {α β : Type} {enc : α ↪ List Bool} {encB : β ↪ List Bool}
     {L : Set α} {B : Set β} (hL : L ∈ UP enc)
     (hred : PolyTimeTruthTableReducible encCNF encB SAT B) (hB : B ∈ PSel encB) :
@@ -1230,15 +1214,17 @@ theorem UP.mem_P_of_SAT_tt_mem_PSel {α β : Type} {enc : α ↪ List Bool} {enc
       acceptCount_pos_iff.mpr ⟨w, hw_len, hw_V⟩
     have := hle1 a; omega
 
-/-- **Toda's theorem (`P = UP`)**: if `SAT` is `≤ₜₜᵖ`-reducible to a `P`-selective set, then
-`P = UP` for every encoding [Toda1991Selective]. -/
+/-- **Toda's `P = UP` collapse from a single `SAT` truth-table reduction**: if `SAT ≤ₜₜᵖ B`
+(on `encCNF`) for a `P`-selective set `B`, then `P enc = UP enc` for every encoding `enc`
+[Toda1991Selective] (see also Thierauf, Toda, and Watanabe). -/
 theorem P_eq_UP_of_SAT_tt_mem_PSel {α β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimeTruthTableReducible encCNF encB SAT B) (hB : B ∈ PSel encB)
     (enc : α ↪ List Bool) : P enc = UP enc :=
   Set.Subset.antisymm P_subset_UP fun _ hL => UP.mem_P_of_SAT_tt_mem_PSel hL hred hB
 
-/-- **Toda's `PromiseUSAT` solver**: if `SAT` is `≤ₜₜᵖ`-reducible to a `P`-selective set, then
-`PromiseUSAT ∈ PromiseP encCNF` [Toda1991Selective]. -/
+/-- **Unique-SAT promise solver on `encCNF`**: if `SAT` (on `encCNF`) truth-table reduces to a
+`P`-selective set `B ∈ PSel encB`, then the native promise problem `PromiseUSAT` belongs to
+`PromiseP encCNF` [Toda1991Selective] (see also Thierauf, Toda, and Watanabe). -/
 theorem PromiseUSAT_mem_PromiseP_of_SAT_tt_mem_PSel {β : Type} {encB : β ↪ List Bool}
     {B : Set β} (hred : PolyTimeTruthTableReducible encCNF encB SAT B) (hB : B ∈ PSel encB) :
     PromiseUSAT ∈ PromiseP encCNF := by
@@ -1274,24 +1260,26 @@ theorem PromiseUSAT_mem_PromiseP_of_SAT_tt_mem_PSel {β : Type} {encB : β ↪ L
   · obtain ⟨w, -, hV⟩ := List.any_eq_true.mp hfT
     exact ⟨SAT.assignment φ w, hV⟩
 
-/-- **Toda + Valiant–Vazirani (`NP = RP`)**: if `SAT` is `≤ₜₜᵖ`-reducible to a `P`-selective set,
-then `NP = RP` for every encoding [Toda1991Selective], [ValiantVazirani1986]. -/
+/-- **Toda + Valiant–Vazirani (`NP = RP`)**: if `SAT ≤ₜₜᵖ B` (on `encCNF`) for a `P`-selective set
+`B`, then `NP enc = RP enc` for every encoding `enc` (via `PromiseUSAT ∈ PromiseP encCNF`)
+[Toda1991Selective], [ValiantVazirani1986] (see also Thierauf, Toda, and Watanabe). -/
 theorem NP_eq_RP_of_SAT_tt_mem_PSel {α β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimeTruthTableReducible encCNF encB SAT B) (hB : B ∈ PSel encB)
     (enc : α ↪ List Bool) : NP enc = RP enc :=
   NP_eq_RP_of_PromiseUSAT_mem_PromiseP (PromiseUSAT_mem_PromiseP_of_SAT_tt_mem_PSel hred hB) enc
 
-/-- **`P`-selective sets only truth-table absorb `P/poly` languages**: if `L ≤ₜₜᵖ B` and
-`B ∈ PSel`, then `L ∈ P/poly` [Ko1983]. -/
+/-- **`P/poly` truth-table absorption from `P`-selective sets**: if `L ≤ₜₜᵖ B` and `B ∈ PSel encB`,
+then `L ∈ PPolyOn encA` (combining `PolyTimeTruthTableReducible.mem_PPolyOn` and
+`PSel_subset_PPolyOn`) [Ko1983]. -/
 theorem PolyTimeTruthTableReducible.mem_PPolyOn_of_mem_PSel {α β : Type} {encA : α ↪ List Bool}
     {encB : β ↪ List Bool} {L : Set α} {B : Set β}
     (hred : PolyTimeTruthTableReducible encA encB L B) (hB : B ∈ PSel encB) :
     L ∈ PPolyOn encA :=
   hred.mem_PPolyOn (PSel_subset_PPolyOn hB)
 
-/-- **Ko + Karp–Lipton (`PH = Σ₂^P`)**: if `SAT` is `≤ₜₜᵖ`-reducible to a `P`-selective set, then
-the polynomial hierarchy collapses to its second level for every encoding [Ko1983],
-[KarpLipton1980]. -/
+/-- **Ko + Karp–Lipton (`PH = Σ₂^P`)**: if `SAT ≤ₜₜᵖ B` (on `encCNF`) for a `P`-selective set `B`,
+then `SAT ∈ PPolyOn encCNF`, so the polynomial hierarchy collapses to `SigmaP 2 enc` for every
+encoding `enc` [Ko1983], [KarpLipton1980]. -/
 theorem PH_eq_SigmaP_two_of_SAT_tt_mem_PSel {α β : Type} {encB : β ↪ List Bool} {B : Set β}
     (hred : PolyTimeTruthTableReducible encCNF encB SAT B) (hB : B ∈ PSel encB)
     (enc : α ↪ List Bool) : PH enc = SigmaP 2 enc :=

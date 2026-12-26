@@ -52,9 +52,15 @@ expected-work bounds, and Word-RAM realization remain out of scope here and are 
 * `TreeSchedule.TreeState.PreSpliceValid.of_singleKey_diff`: discharges the off-subtree,
   off-ancestor `PreSpliceValid` obligations when `(d', storeLvl')` agrees with `(d, storeLvl)` away
   from a single key routed through `(ℓ₀, u₀)`.
+* `TreeSchedule.TreeState.PreSpliceValid.congr_outside`: transfers `PreSpliceValid` across states
+  agreeing on seeds outside `InSubtree ℓ₀ u₀` and on all components outside `InSubtree ℓ₀ u₀` and
+  off `u₀`'s strict ancestor path.
 * `TreeSchedule.TreeState.rehashSubtreeOfPre_spec`,
   `TreeSchedule.TreeState.rehashSubtreeInsert_spec`: bundled `SplicePost` preservation and
   returned-state-component equality for `rehashSubtreeOfPre` and `rehashSubtreeInsert`.
+* `TreeSchedule.TreeState.rehashSubtreeOfPre_congr_outside`: `rehashSubtreeOfPre` depends on the
+  pre-splice state only through `sentCount` and components outside `InSubtree ℓ₀ u₀` and off `u₀`'s
+  strict ancestor path.
 
 ## References
 
@@ -711,6 +717,123 @@ theorem rehashSubtreeOfPre_spec :
           simp [rehashSubtreeOfPre, h0, h1, hns, hlt]⟩)⟩
 
 end RehashOfPre
+
+/-- `PreSpliceValid` transfers to any state `st₁` whose seeds agree with `st₂.seeds` outside
+`InSubtree ℓ₀ u₀` and whose root, inner, and leaf components agree with `st₂` outside
+`InSubtree ℓ₀ u₀` and off `u₀`'s strict ancestor path. -/
+theorem PreSpliceValid.congr_outside
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    {st₁ st₂ : P.TreeState} {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    {ℓ₀ : ℕ} {hℓ₀ : ℓ₀ ≤ P.depth} {u₀ : Fin (P.numNodes ℓ₀)}
+    (hpre : PreSpliceValid scheme st₂ d storeLvl ℓ₀ hℓ₀ u₀)
+    (hsd : ∀ (j : ℕ) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
+      ¬ P.InSubtree ℓ₀ u₀ j v → st₁.seeds.seed j hj v = st₂.seeds.seed j hj v)
+    (hroots : ∀ u₁ : Fin (P.numNodes 1), ¬ P.InSubtree ℓ₀ u₀ 1 u₁ →
+      (∀ hlt : 1 < ℓ₀, u₁ ≠ P.ancestorAt hlt.le u₀) → st₁.roots u₁ = st₂.roots u₁)
+    (hinner : ∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (v : Fin (P.numNodes ℓ)),
+      ¬ P.InSubtree ℓ₀ u₀ ℓ v → (∀ hlt₀ : ℓ < ℓ₀, v ≠ P.ancestorAt hlt₀.le u₀) →
+      st₁.inner ℓ h2 hlt v = st₂.inner ℓ h2 hlt v)
+    (hleaves : ∀ v : Fin (P.numNodes P.depth), ¬ P.InSubtree ℓ₀ u₀ P.depth v →
+      st₁.leaves v = st₂.leaves v) :
+    PreSpliceValid scheme st₁ d storeLvl ℓ₀ hℓ₀ u₀ := by
+  have hc {j} (h1 : 1 ≤ j) (hj : j ≤ P.depth) (v : Fin (P.numNodes j))
+      (hs : ¬ P.InSubtree ℓ₀ u₀ j v) (ha : ∀ hlt : j < ℓ₀, v ≠ P.ancestorAt hlt.le u₀) :=
+    node_congr st₁ st₂ h1 hj v
+      (fun he => by
+        subst he
+        exact hroots v hs ha)
+      (fun h2 hlt => hinner h2 hlt v hs ha)
+      (fun he => by
+        subst he
+        exact hleaves v hs)
+  exact
+    { storeLvl_bounds := hpre.storeLvl_bounds, storeLvl_outside := hpre.storeLvl_outside
+      subtree_card := fun h2 => by rw [activeAt_rehash_root hℓ₀ hsd, hpre.subtree_card h2]
+      inner_card_ancestors := fun j h2 hlt => by
+        rw [activeAt_eq_of_outside hsd (hlt.le.trans hℓ₀) _ fun ⟨hg, _⟩ => by omega,
+          hpre.inner_card_ancestors j h2 hlt]
+      dom_eq_off := fun j h1 hj v hs ha => by
+        rw [(hc h1 hj v hs ha).1, hpre.dom_eq_off j h1 hj v hs ha]
+        exact image_filter_outside_congr hsd h1 hj v hs fun _ _ => Iff.rfl
+      query_eq_off := fun j h1 hj v hs ha _ _ hdx hnx hsl => by
+        obtain ⟨_, hq, _⟩ := hc h1 hj v hs ha
+        exact (hq scheme _).trans (query_eq_outside hpre hsd h1 hj v hs ha hdx hnx hsl)
+      inner_full_off := fun j h2 hlt v hs ha =>
+        (hinner h2 hlt v hs ha).symm ▸ hpre.inner_full_off j h2 hlt v hs ha
+      wait_dom_eq_off := fun j h2 hj v hs ha => by
+        obtain ⟨_, _, hw⟩ := hc (Nat.one_le_of_lt h2) hj v hs ha
+        rw [hw h2, hpre.wait_dom_eq_off j h2 hj v hs ha]
+        exact image_filter_outside_congr hsd (by omega) hj v hs fun _ _ => Iff.rfl
+      wait_lookup_eq_off := fun j h2 hj v hs ha _ hx hsl => by
+        obtain ⟨_, _, hw⟩ := hc (Nat.one_le_of_lt h2) hj v hs ha
+        simpa only [hw h2] using wait_lookup_eq_outside hpre hsd h2 hj v hs ha hx hsl }
+
+/-- For fixed target `(d, storeLvl)` and validated replacement seeds `seeds'`,
+`rehashSubtreeOfPre` depends on the pre-splice state only through `sentCount` and the root, inner,
+and leaf components outside `InSubtree ℓ₀ u₀` and off `u₀`'s strict ancestor path (when `ℓ₀ ≠ 0`,
+`topSeed` agreement follows from `hout₁` and `hout₂` via `seeds_zero`). -/
+theorem rehashSubtreeOfPre_congr_outside
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    {st₁ st₂ : P.TreeState} {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    {ℓ₀ : ℕ} {hℓ₀ : ℓ₀ ≤ P.depth} {u₀ : Fin (P.numNodes ℓ₀)}
+    (hpre₁ : PreSpliceValid scheme st₁ d storeLvl ℓ₀ hℓ₀ u₀)
+    (hpre₂ : PreSpliceValid scheme st₂ d storeLvl ℓ₀ hℓ₀ u₀)
+    (seeds' : P.SeedAssignment)
+    (hout₁ : ∀ (j : ℕ) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
+      ¬ P.InSubtree ℓ₀ u₀ j v → seeds'.seed j hj v = st₁.seeds.seed j hj v)
+    (hout₂ : ∀ (j : ℕ) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
+      ¬ P.InSubtree ℓ₀ u₀ j v → seeds'.seed j hj v = st₂.seeds.seed j hj v)
+    (hgood' : seeds'.AllGoodSeeds (P.paddedDom d))
+    (hsc : st₁.sentCount = st₂.sentCount)
+    (hroots : ∀ u₁ : Fin (P.numNodes 1), ¬ P.InSubtree ℓ₀ u₀ 1 u₁ →
+      (∀ hlt : 1 < ℓ₀, u₁ ≠ P.ancestorAt hlt.le u₀) → st₁.roots u₁ = st₂.roots u₁)
+    (hinner : ∀ {ℓ : ℕ} (h2 : 2 ≤ ℓ) (hlt : ℓ < P.depth) (v : Fin (P.numNodes ℓ)),
+      ¬ P.InSubtree ℓ₀ u₀ ℓ v → (∀ hlt₀ : ℓ < ℓ₀, v ≠ P.ancestorAt hlt₀.le u₀) →
+      st₁.inner ℓ h2 hlt v = st₂.inner ℓ h2 hlt v)
+    (hleaves : ∀ v : Fin (P.numNodes P.depth), ¬ P.InSubtree ℓ₀ u₀ P.depth v →
+      st₁.leaves v = st₂.leaves v) :
+    st₁.rehashSubtreeOfPre hpre₁ seeds' hout₁ hgood' =
+      st₂.rehashSubtreeOfPre hpre₂ seeds' hout₂ hgood' := by
+  dsimp only [rehashSubtreeOfPre]
+  by_cases h0 : ℓ₀ = 0
+  · simp only [dite_eq_left h0, hsc]
+  have hns0 : ¬ P.InSubtree ℓ₀ u₀ 0 ⟨0, P.numNodes_pos 0⟩ := fun ⟨hg, _⟩ => h0 (Nat.le_zero.mp hg)
+  have htop : st₁.topSeed = st₂.topSeed := by
+    rw [← st₁.seeds_zero (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩,
+      ← st₂.seeds_zero (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩,
+      ← hout₁ 0 (Nat.zero_le _) _ hns0, hout₂ 0 (Nat.zero_le _) _ hns0]
+  simp only [dite_eq_right h0]
+  by_cases h1 : ℓ₀ = 1
+  · simp only [dite_eq_left h1, htop, hsc]
+    congr 1
+    · funext u₁
+      split_ifs with hs
+      · rfl
+      · exact hroots u₁ hs fun _ => by omega
+    · funext ℓ h2 hlt v
+      split_ifs with hs
+      · rfl
+      · exact hinner h2 hlt v hs fun _ => by omega
+    · funext v
+      split_ifs with hs
+      · rfl
+      · exact hleaves v hs
+  · simp only [dite_eq_right h1, htop, hsc]
+    congr 1
+    · funext u₁
+      split_ifs with ha
+      · rfl
+      · exact hroots u₁ (fun ⟨hg, _⟩ => by omega) fun _ => ha
+    · funext ℓ h2 hlt v
+      split_ifs with hs hlt₀ ha
+      · rfl
+      · rfl
+      · exact hinner h2 hlt v hs fun _ => ha
+      · exact hinner h2 hlt v hs fun h => (hlt₀ h).elim
+    · funext v
+      split_ifs with hs
+      · rfl
+      · exact hleaves v hs
 
 /-- Build `PreSpliceValid` on `(st, d', storeLvl')` from `st.WellFormedPadded scheme d storeLvl`
 when `(d', storeLvl')` agrees with `(d, storeLvl)` away from a single key `q` routed through

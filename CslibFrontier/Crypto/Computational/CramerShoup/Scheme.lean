@@ -1132,7 +1132,7 @@ def HonestPhase2QueryBound (hasAD : Bool) {Msg AD : Type}
       (adversary.guess n choiceOut.1.state ct).IsQueryBounded Q₂
 
 /-- **Game 3.5** (intermediate hybrid between `cramerShoupGame3` and `cramerShoupGame4`, which
-correspond to Games 4 and 5 of [BonehShoup2023], Section 12.5.3, printed pp. 491–492): under the
+correspond to Games 4 and 5 of [BonehShoup2023], Section 12.5.3, printed pp. 492-493): under the
 fiber change of variables `σ = δ - α * τ`, `σ₁ = δ₁ - α * τ₁`, `σ₂ = δ₂ - α * τ₂`, replace
 Phase 1's decryption oracle `cramerShoupPhase1Reply` with `cramerShoupDHPhase1Reply` (rejecting
 non-DH queries in Phase 1). -/
