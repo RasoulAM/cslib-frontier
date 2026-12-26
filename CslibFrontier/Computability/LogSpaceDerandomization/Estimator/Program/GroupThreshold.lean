@@ -276,7 +276,7 @@ private theorem candEntryRead_write {r v j : ℕ} {g : List ℕ} (hr : r ∉ Y.c
   rw [(call_write hr).1, (call_write hr).2]
 
 /-- The entry sizes of the candidate entries are in `[-1, 1]`. -/
-private theorem abs_streamVal_entrySize_le (j : ℕ) (g : List ℕ) (a : ℕ) :
+theorem abs_streamVal_entrySize_le (j : ℕ) (g : List ℕ) (a : ℕ) :
     |streamVal fun t => (entrySizeExpr.digits
       (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val| ≤ 1 :=
   NumExpr.abs_streamVal_digits_le (entrySizeExpr_valid fun _ => abs_streamVal_candEntryRead_le ..)
