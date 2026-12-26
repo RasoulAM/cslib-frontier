@@ -1349,7 +1349,8 @@ section BBSSigSection
 
 namespace CslibFrontierTests.Crypto.BBSSig
 
-open Cslib.Crypto.BBSSig Cslib.Probability
+open Cslib Cslib.Crypto.BBSSig Cslib.Probability
+open scoped ENNReal
 open CslibFrontierTests.Crypto.BBSPlusSig (zmodMulPair)
 
 local instance instFactPrime7 : Fact (Nat.Prime 7) := ⟨by decide⟩
@@ -1442,10 +1443,79 @@ private theorem zmod7_scheme_recovery_and_unlinkability :
     decide +kernel
   have hrec := verify_recoverSig_of_randomized params7 pk7 ({0} : Finset (Fin 2)) m7
     (randomizeSig params7 m7 sig7 5) hrv (inv_ne_zero (by decide)) hrel
-  exact ⟨scheme_correct params7,
+  exact ⟨scheme_correct params7 (by decide),
     ⟨_, _, hrec.1, hrec.2.1, hrec.2.2 0 (by decide)⟩,
     by decide,
     map_randomizeSig_eq_map_randomizeSig params7 hnd hgen 3 h1 hA1 h2 hA2⟩
+
+/-- Nonzero secret-key sampling in `keyGenProb`: `(pk7, 3)` lies in support with exact mass
+`(6 : ℝ≥0∞)⁻¹`, every supported `(pk, x)` satisfies `pk ≠ 0` and `x ≠ 0`, and zero keys have
+zero probability mass. -/
+theorem zmod7_keyGenProb_nonzero_and_mass :
+    (pk7, (3 : ZMod 7)) ∈ (ProbComp.eval (keyGenProb params7)).support ∧
+      ProbComp.eval (keyGenProb params7) (pk7, 3) = (6 : ℝ≥0∞)⁻¹ ∧
+      (∀ pk x : ZMod 7,
+        (pk, x) ∈ (ProbComp.eval (keyGenProb params7)).support → pk ≠ 0 ∧ x ≠ 0) ∧
+      (∀ pk : ZMod 7, (pk, (0 : ZMod 7)) ∉ (ProbComp.eval (keyGenProb params7)).support) ∧
+      (∀ x : ZMod 7, ((0 : ZMod 7), x) ∉ (ProbComp.eval (keyGenProb params7)).support) ∧
+      ProbComp.eval (keyGenProb params7) (0, 0) = 0 := by
+  have hmem : (pk7, (3 : ZMod 7)) ∈ (ProbComp.eval (keyGenProb params7)).support :=
+    (mem_support_keyGenProb_iff params7 pk7 3).mpr ⟨by decide, rfl⟩
+  have hmass : ProbComp.eval (keyGenProb params7) (pk7, 3) = (6 : ℝ≥0∞)⁻¹ := by
+    rw [eval_keyGenProb, PMF.map_apply, tsum_eq_single (Units.mk0 (3 : ZMod 7) (by decide))]
+    · simp only [Units.val_mk0, pk7, ↓reduceIte, PMF.uniformOfFintype_apply, Fintype.card_units,
+        ZMod.card]
+      rfl
+    · intro u hu
+      have hne : (pk7, (3 : ZMod 7)) ≠ (publicKey params7 (u : ZMod 7), (u : ZMod 7)) :=
+        fun h => hu (Units.ext (congrArg Prod.snd h).symm)
+      simp only [hne, ↓reduceIte]
+  have hall : ∀ pk x : ZMod 7,
+      (pk, x) ∈ (ProbComp.eval (keyGenProb params7)).support → pk ≠ 0 ∧ x ≠ 0 := by
+    intro pk x h
+    obtain ⟨hx, rfl⟩ := (mem_support_keyGenProb_iff params7 pk x).mp h
+    exact ⟨smul_ne_zero hx (by decide), hx⟩
+  have hnoSk0 : ∀ pk : ZMod 7,
+      (pk, (0 : ZMod 7)) ∉ (ProbComp.eval (keyGenProb params7)).support :=
+    fun pk h => (hall pk 0 h).2 rfl
+  have hnoPk0 : ∀ x : ZMod 7,
+      ((0 : ZMod 7), x) ∉ (ProbComp.eval (keyGenProb params7)).support :=
+    fun x h => (hall 0 x h).1 rfl
+  refine ⟨hmem, hmass, hall, hnoSk0, hnoPk0, (PMF.apply_eq_zero_iff _ _).mpr (hnoSk0 0)⟩
+
+/-- Zero-key rejection and non-droppability boundaries: (1) `Verify` and `RandomizedVerify` reject
+`pk = 0` unconditionally (even for `⟨e⁻¹ • msgCommit m, e⟩`, `mZero7`, `zeroParams7`, or a
+nonzero `disclosedCommit` satisfying `PresentationRelation` with `r₃ = 1`); (2) `sign` rejects
+`x = 0` for every nonce `e`, while `verify_of_sign_eq_some` holds when `g₂ ≠ 0`; and (3) dropping
+`g₂ ≠ 0` or `x ≠ 0` makes `verify_signVal` (and `scheme_correct` at `g₂ = 0`) false. -/
+theorem zero_key_rejection_and_premise_boundaries :
+    let pG2Zero : Params (ZMod 7) (ZMod 7) (ZMod 7) 7 2 := ⟨1, ![2, 5], 0, zmodMulPair 7⟩
+    let rsigForge : RandomizedSig (ZMod 7) := ⟨disclosedCommit params7 {0} m7, 0⟩
+    (∀ sig : Sig (ZMod 7) 7, ¬ Verify params7 0 m7 sig) ∧
+      ¬ Verify params7 0 mZero7 ⟨0, 2⟩ ∧
+      ¬ Verify zeroParams7 0 m7 ⟨0, 2⟩ ∧
+      rsigForge.Abar ≠ 0 ∧
+      PresentationRelation params7 ({0} : Finset (Fin 2)) m7 rsigForge 1 1 (fun _ => 0) ∧
+      (∀ rsig : RandomizedSig (ZMod 7), ¬ RandomizedVerify params7 0 rsig) ∧
+      (∀ e : ZMod 7, sign params7 0 m7 e = none) ∧
+      Verify params7 pk7 m7 sig7 ∧
+      ¬ Verify pG2Zero (publicKey pG2Zero 3) m7 (signVal pG2Zero 3 m7 2) ∧
+      ¬ Verify params7 (publicKey params7 0) m7 (signVal params7 0 m7 2) ∧
+      ¬ (scheme pG2Zero).Correct := by
+  intro pG2Zero rsigForge
+  have hnotCorr : ¬ (scheme pG2Zero).Correct := by
+    intro hcorr
+    have hk : ((0 : ZMod 7), (1 : ZMod 7)) ∈ (ProbComp.eval (scheme pG2Zero).keyGen).support :=
+      (mem_support_keyGenProb_iff pG2Zero 0 1).mpr ⟨by decide, by decide⟩
+    have hs : signVal pG2Zero 1 m7 0 ∈ (ProbComp.eval ((scheme pG2Zero).sign 1 m7)).support :=
+      (mem_support_signProb_iff pG2Zero 1 m7 _).mpr ⟨by decide, rfl⟩
+    have hv := hcorr (0, 1) hk m7 _ hs
+    exact absurd (of_decide_eq_true hv).1 (by decide)
+  have hsignSome : Verify params7 pk7 m7 sig7 :=
+    verify_of_sign_eq_some params7 (by decide) 3 m7 2 sig7 (by decide +kernel)
+  refine ⟨fun _ h => h.1 rfl, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, fun _ h => h.1 rfl, by decide +kernel, hsignSome,
+    by decide +kernel, by decide +kernel, hnotCorr⟩
 
 end CslibFrontierTests.Crypto.BBSSig
 
