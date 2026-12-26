@@ -46,6 +46,8 @@ equivalence with interactive Turing machine UC [Canetti2020] is claimed.
 * `Cslib.Crypto.Protocols.UC.HComMulSimWord.encMulNetQ`, `mulNetQDecoder`, `mulNetQEquiv`,
   `encMulNetR`, `mulNetRDecoder`, `mulNetREquiv`, `mulNetPort`: binary encodings, total decoders,
   sum equivalences, and word port for `(MulNetQ, MulNetR)`.
+* `Cslib.Crypto.Protocols.UC.HComMulSimWord.encCheckLoopRes`, `checkLoopResDecoder`,
+  `checkLoopResEquiv`: binary encoding, total decoder, and sum equivalence for `CheckLoopRes`.
 * `Cslib.Crypto.Protocols.UC.HComMulSimWord.hcomMulSubPartyPort`, `hcomMulSubBackPort`,
   `hcomMulSubRoutedNetPort`, `hcomMulCompNetPort`, `hcomMulRealNetPort`:
   heterogeneous subroutine, composed network, and statically routed real network word ports for
@@ -150,6 +152,12 @@ dec_inductive encMulNetR mulNetRDecoder mulNetREquiv : MulNetR where
   | challenge : (Decoder.option Decoder.bits)
   | ack
 
+/-- Binary encoding, total decoder, and sum equivalence for `CheckLoopRes`. -/
+dec_inductive encCheckLoopRes checkLoopResDecoder checkLoopResEquiv : CheckLoopRes where
+  | waiting
+  | passed : Decoder.bits
+  | failed
+
 /-! ### Certified `WordPort` interfaces -/
 
 /-- Total word port for the outer scheduling messages `(MulNetQ, MulNetR)` of `hComMulHybrid`. -/
@@ -203,7 +211,9 @@ private example :
       fotBitsIn.query (.choose true) = [true, true, true] ∧
       mulOTPartyPort.reply none = [] ∧
       mulOTPartyPort.reply (some .aborted) = [true] ∧
-      mulOTPartyPort.reply (some (.delivered [true, false])) = [true, true, true, false] := by
+      mulOTPartyPort.reply (some (.delivered [true, false])) = [true, true, true, false] ∧
+      checkLoopResDecoder.decode (encCheckLoopRes (.passed [true, false])) =
+        .passed [true, false] := by
   decide
 
 /- `dummyAdversary` is uniform strict PPT over `hcomMulRealNetPort` and `hcomMulIdealNetPort`. -/

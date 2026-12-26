@@ -83,6 +83,19 @@ private theorem summable_term (hx : Summable x) (f : ℝ) :
     Summable fun n => x n * 𝐞 (-(n * f)) :=
   .of_norm (by simpa only [norm_term] using hx.norm)
 
+/-- The transform of a signal with finite support is a finite sum. -/
+theorem dtft_eq_sum {s : Finset ℤ} (hs : ∀ n ∉ s, x n = 0) (f : ℝ) :
+    dtft x f = ∑ n ∈ s, x n * 𝐞 (-(n * f)) :=
+  tsum_eq_sum fun n hn => by rw [hs n hn, zero_mul]
+
+/-- The real part of the transform of a real signal with finite support. -/
+theorem re_dtft_eq_sum {x : ℤ → ℝ} {s : Finset ℤ} (hs : ∀ n ∉ s, x n = 0) (f : ℝ) :
+    (dtft (fun n => x n) f).re = ∑ n ∈ s, x n * Real.cos (2 * Real.pi * (n * f)) := by
+  rw [dtft_eq_sum fun n hn => by rw [hs n hn, Complex.ofReal_zero], Complex.re_sum]
+  refine sum_congr rfl fun n _ => ?_
+  rw [Complex.re_ofReal_mul, Real.fourierChar_apply, mul_neg, Complex.exp_ofReal_mul_I_re,
+    Real.cos_neg]
+
 /-- The transform of a summable signal is continuous. -/
 theorem continuous_dtft (hx : Summable x) : Continuous (dtft x) := by
   have := Real.continuous_fourierChar

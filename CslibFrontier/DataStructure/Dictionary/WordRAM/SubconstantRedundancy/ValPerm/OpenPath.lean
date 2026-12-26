@@ -39,15 +39,13 @@ items for Pass 2 (`ValPerm.TwoPass`).
    precisely the items satisfying `ReachesSink nextFn`, so every conflict-cycle item stays undone
    with its original value intact).
 
-Note: this module shares the storage-independent `ValPermGraph` and `OpenPathState` declarations
-via `Cslib.DataStructure.Dictionary.WordRAM.ValPerm.Common` (and uses
-`Cslib.ForMathlib.Finset.card_filter_insert_of_off` from `Foundations.Data.Finset.CardFilter`),
-while paralleling the storage-specific routines in `Cslib.DataStructure.Dictionary.WordRAM.ValPerm`
-(`Basic.lean`, `OpenPath.lean`, `Realize.lean`). Unlike word-aligned `ValPermArrays`, every table
-here (`oldCode`, `newCode`, `next`, `prev`, `done`, `LevelDesc`, external slot table, root-pool
-directory, and value slots) lives at arbitrary sub-word bit offsets inside a single shared
-bitstream `e.streamBase`, so separation and framing are stated over bit intervals (`BitSliceDisj`,
-`valPermFramePred`) under `Bitstream`'s `2`-word padded-block contract.
+Note: this module reuses the storage-independent `ValPermGraph` and `OpenPathState` declarations
+from `WordRAM.ValPerm.Common` (and `Cslib.ForMathlib.Finset.card_filter_insert_of_off` from
+`Foundations.Data.Finset.CardFilter`). Every table here (`oldCode`, `newCode`, `next`, `prev`,
+`done`, `LevelDesc`, external slot table, root-pool directory, and value slots) lives at arbitrary
+sub-word bit offsets inside a single shared bitstream `e.streamBase`, so separation and framing are
+stated over bit intervals (`BitSliceDisj`, `valPermFramePred`) under `Bitstream`'s `2`-word
+padded-block contract.
 
 ## Main definitions
 
@@ -70,8 +68,9 @@ bitstream `e.streamBase`, so separation and framing are stated over bit interval
 
 ## Main results
 
-* `readOldSlotVal_lt`, `valPermMetaDisj_of_ge_cut`, `valPermMetaLoaded_congr`: payload width bound,
-  cutpoint disjointness, and frame congruence across `ValPermMemInv`-preserving updates.
+* `readOldSlotVal_lt`, `valPermMetaDisj_of_ge_cut`, `validActiveSlotCode_and_decode_congr`,
+  `valPermMetaLoaded_congr`: payload width bound, cutpoint disjointness, and slot-code / metadata
+  congruence across updates preserving the decoder and metadata tables.
 * `realizes_readOldSlot`, `readOldSlot_framedTriple`, `memoryCost_readOldSlotProg_pos`,
   `realizes_writeNewSlot`, `writeNewSlot_framedTriple`, `memoryCost_writeNewSlotProg_pos`,
   `realizes_writeNewAndDone`, `writeNewAndDone_spec`, `realizes_copySlotDone`, `copySlotDone_spec`:
@@ -403,13 +402,17 @@ structure ValPermMemInv (w : ℕ) (e : ValPermEnv) (newOff : Fin e.len → ℕ)
 
 private theorem poolSlotValid_and_decode_congr {p : RootPoolEnv} {u1 s : ℕ} {mem mem' : ℕ → ℕ}
     (hdir : ∀ idx < poolDirFields p, readDirField p mem' idx = readDirField p mem idx)
-    (hss : 1 ≤ p.slabSize) (hru : u1 < p.numRoots) (hpv : PoolSlotValid p u1 s mem) :
+    (hru : u1 < p.numRoots) (hpv : PoolSlotValid p u1 s mem) :
     PoolSlotValid p u1 s mem' ∧
       decodePoolSlotOff p u1 s mem' = decodePoolSlotOff p u1 s mem := by
   obtain ⟨hs_tc, hsl_tc, hslab, htail⟩ := hpv
   have hj : s / p.slabSize < maxRootSlabs p := by
-    rw [maxRootSlabs, max_eq_left hss]
-    exact Nat.lt_succ_of_le (Nat.div_le_div_right hs_tc)
+    rw [maxRootSlabs]
+    rcases Nat.eq_zero_or_pos p.slabSize with h0 | hss
+    · rw [h0, Nat.div_zero]
+      exact Nat.succ_pos _
+    · rw [max_eq_left hss]
+      exact Nat.lt_succ_of_le (Nat.div_le_div_right hs_tc)
   have hqb := hdir _ (dir_slabCnt_lt_poolDirFields hru)
   have hoff_eq : decodePoolSlotOff p u1 s mem' = decodePoolSlotOff p u1 s mem := by
     dsimp only [decodePoolSlotOff, poolSlotOf]
@@ -468,7 +471,9 @@ private theorem extSlot_eq_of_ext {dec : SlotDecodeCfg} {mem mem' : ℕ → ℕ}
     rw [hm1]
     exact hext (s * 4 + 1) (by omega)
 
-private theorem validActiveSlotCode_and_decode_congr {w totalBits : ℕ} {dec : SlotDecodeCfg}
+/-- Preserve `ValidActiveSlotCode` and `decodeSlotOff` when `mem'` agrees with `mem` on every field
+of the `LevelDesc` table, the external strict-ancestor slot table, and the root-pool directory. -/
+theorem validActiveSlotCode_and_decode_congr {w totalBits : ℕ} {dec : SlotDecodeCfg}
     {mem mem' : ℕ → ℕ} {code : ℕ}
     (hdesc : ∀ k < (dec.depth + 1) * 24,
       readBitsAt dec.streamBase (dec.descBaseOff + k * dec.descFieldBits)
@@ -482,13 +487,13 @@ private theorem validActiveSlotCode_and_decode_congr {w totalBits : ℕ} {dec : 
         dec.descFieldBits dec.w mem)
     (hdir : ∀ idx < poolDirFields dec.pool,
       readDirField dec.pool mem' idx = readDirField dec.pool mem idx)
-    (hss : 1 ≤ dec.pool.slabSize) (hru : dec.rootU1 < dec.pool.numRoots)
+    (hru : dec.rootU1 < dec.pool.numRoots)
     (hv : ValidActiveSlotCode w totalBits dec mem code) :
     ValidActiveSlotCode w totalBits dec mem' code ∧
       decodeSlotOff dec mem' code = decodeSlotOff dec mem code := by
   set ℓ := slotCodeLevel dec.shiftBits code
   by_cases hℓ1 : ℓ ≤ 1
-  · obtain ⟨hpv', hoff_p⟩ := poolSlotValid_and_decode_congr hdir hss hru (hv.lvl1_ok hℓ1)
+  · obtain ⟨hpv', hoff_p⟩ := poolSlotValid_and_decode_congr hdir hru (hv.lvl1_ok hℓ1)
     have hoff_eq : decodeSlotOff dec mem' code = decodeSlotOff dec mem code := by
       dsimp only [decodeSlotOff]
       rw [ite_eq_left hℓ1, ite_eq_left hℓ1]
@@ -521,14 +526,14 @@ private theorem validActiveSlotCode_and_decode_congr {w totalBits : ℕ} {dec : 
             ite_eq_right hℓ1, ite_eq_right hlt_d, ite_eq_right heq_d, hext0, hext1]
           by_cases hj1 : readExtSlotLvl dec mem (slotCodeSlot dec.shiftBits code) ≤ 1
           · rw [ite_eq_left hj1, ite_eq_left hj1]
-            exact (poolSlotValid_and_decode_congr hdir hss hru (hj1_ok hj1)).2
+            exact (poolSlotValid_and_decode_congr hdir hru (hj1_ok hj1)).2
           · rw [ite_eq_right hj1, ite_eq_right hj1,
               levelDescPure_eq_of_desc hdesc (hj2_ok (by omega)).1]
         refine ⟨⟨hoff_eq.symm ▸ hv.off_lt, fun he1 => absurd he1 hℓ1,
           fun _ hlt' => absurd hlt' hlt_d, fun _ hd => absurd hd heq_d, fun _ _ => ?_⟩, hoff_eq⟩
         dsimp only
         rw [hext0, hext1]
-        refine ⟨hs_cap, fun hj1 => (poolSlotValid_and_decode_congr hdir hss hru (hj1_ok hj1)).1,
+        refine ⟨hs_cap, fun hj1 => (poolSlotValid_and_decode_congr hdir hru (hj1_ok hj1)).1,
           fun hj2 => ?_⟩
         rw [levelDescPure_eq_of_desc hdesc (hj2_ok hj2).1]
         exact hj2_ok hj2
@@ -619,11 +624,11 @@ theorem valPermMetaLoaded_congr {w totalBits : ℕ} {e : ValPermEnv}
     fun i => (harr i).2.2.2.trans (hmeta.prev_eq i), fun i hnz => ?_, fun i => ?_⟩
   · obtain ⟨hv, hoff⟩ := hmeta.oldSlot_eq i hnz
     obtain ⟨hv', heq'⟩ := validActiveSlotCode_and_decode_congr hdesc_eq hext_eq hdir_eq
-      hl.decLayout.pool_valid.hslab hl.decLayout.rootU1_lt hv
+      hl.decLayout.rootU1_lt hv
     exact ⟨hv', heq'.trans hoff⟩
   · obtain ⟨hv, hoff⟩ := hmeta.newSlot_eq i
     obtain ⟨hv', heq'⟩ := validActiveSlotCode_and_decode_congr hdesc_eq hext_eq hdir_eq
-      hl.decLayout.pool_valid.hslab hl.decLayout.rootU1_lt hv
+      hl.decLayout.rootU1_lt hv
     exact ⟨hv', heq'.trans hoff⟩
 
 /-! ## Section 3: Atomic Value-Slot Programs -/

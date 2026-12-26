@@ -22,7 +22,7 @@ certificates for `fAuthGMWBounded`, `maliciousGMWAuthHybrid`, and `maliciousGMWA
 
 `fAuthGMWBounded` is introduced alongside `fAuthGMW` because `AuthGMWState n` stores uncountable
 `ℕ → Option Bool` wire tables and therefore cannot carry a `WordCodec`; only step-level coupling
-(`toAuthState_empty`, `toAuthState_stepInput`, `toAuthState_stepBackdoor`) is proved here, while
+(`toAuthState_init`, `toAuthState_stepInput`, `toAuthState_stepBackdoor`) is proved here, while
 full `exec` equivalence, `PPTCertificate` packaging, and fixed-circuit UC realization are in
 `MaliciousGMW.Certificates` and `MaliciousGMW.Realize`.
 
@@ -46,7 +46,7 @@ state codecs scale with `Nat.card _`. No equivalence with interactive Turing mac
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.BoundedAuthState.toAuthState_empty`,
+* `Cslib.Crypto.Protocols.UC.BoundedAuthState.toAuthState_init`,
   `Cslib.Crypto.Protocols.UC.BoundedAuthState.toAuthState_stepInput`,
   `Cslib.Crypto.Protocols.UC.BoundedAuthState.toAuthState_stepBackdoor`: exact transition coupling
   between `fAuthGMWBounded n M` and `fAuthGMW n (fun _ => M)`.
@@ -288,13 +288,13 @@ private theorem computable_narrowRealQ (n wIn wOut M : ℕ) [NeZero n] :
 @[expose] def fAuthGMWBounded (n M : ℕ) :
     IdealFunctionality n (AuthGMWInput n) AuthGMWOutput (AuthGMWBackQ n) (AuthGMWBackR n) where
   State := BoundedAuthState n M
-  init _ _ := pure {}
+  init _ Cset := pure { canAbort := decide Cset.Nonempty }
   onInput i x b := pure (b.stepInput i x)
   onBackdoor q b := pure (b.stepBackdoor q)
 
-/-- The initial bounded state embeds to `{ cap := M }`. -/
-theorem BoundedAuthState.toAuthState_empty (n M : ℕ) :
-    ({} : BoundedAuthState n M).toAuthState = { cap := M } := by
+/-- An initial bounded state with abort capability `ca` embeds to `{ cap := M, canAbort := ca }`. -/
+theorem BoundedAuthState.toAuthState_init (n M : ℕ) (ca : Bool) :
+    ({ canAbort := ca } : BoundedAuthState n M).toAuthState = { cap := M, canAbort := ca } := by
   dsimp only [BoundedAuthState.toAuthState]
   congr 1 <;> funext <;> simp
 
@@ -550,15 +550,17 @@ private theorem maliciousGMWAuthSim_handle_unnarrow_eq (n wIn wOut : ℕ)
   have hsync_cap (st : SFEStatus n) :
       (gmwSimSyncHonest C Cset st.submitted b.toAuthState).cap = M := rfl
   dsimp only [maliciousGMWAuthSim, StateT.run]
-  split_ifs
-  · rcases q with _ | ⟨⟨⟩ | ⟨⟨i, x⟩ | bq⟩⟩ <;> try rfl
+  by_cases hU : Cset = Finset.univ
+  · simp only [hU, ↓reduceIte]
+    rcases q with _ | ⟨⟨⟩ | ⟨⟨i, x⟩ | bq⟩⟩ <;> try rfl
     · dsimp only [narrowRealQ, unnarrowRealQ]
       rw [onInput_unnarrow_eq (a := b.toAuthState) rfl]
       rfl
     · dsimp only [narrowRealQ, unnarrowRealQ]
       rw [onBackdoor_unnarrow_eq (a := b.toAuthState) rfl]
       rfl
-  · rcases q with _ | ⟨⟨⟩ | ⟨⟨i, x⟩ | bq⟩⟩ <;> try rfl
+  · simp only [hU, ↓reduceIte]
+    rcases q with _ | ⟨⟨⟩ | ⟨⟨i, x⟩ | bq⟩⟩ <;> try rfl
     · dsimp only [narrowRealQ, unnarrowRealQ]
       split_ifs
       · refine congrArg _ (funext fun st => ?_)
@@ -627,9 +629,11 @@ private theorem noCoins_maliciousGMWAuthSim_handle {n wIn wOut : ℕ}
     OracleComp.QueriesSatisfy (NoCoins (Q := GMWAuthIdealQ n wIn))
       (((maliciousGMWAuthSim n wIn wOut C 0 Cset).handle (unnarrowRealQ qt)).run b) := by
   dsimp only [maliciousGMWAuthSim, StateT.run]
-  split_ifs
-  · rcases qt with _ | ⟨⟨⟩ | ⟨⟨_, _⟩ | _⟩⟩ <;> exact .pure _
-  · rcases qt with _ | ⟨⟨⟩ | ⟨⟨i, xi⟩ | qb⟩⟩ <;> try exact .pure _
+  by_cases hU : Cset = Finset.univ
+  · rw [ite_eq_left hU]
+    rcases qt with _ | ⟨⟨⟩ | ⟨⟨_, _⟩ | _⟩⟩ <;> exact .pure _
+  · rw [ite_eq_right hU]
+    rcases qt with _ | ⟨⟨⟩ | ⟨⟨i, xi⟩ | qb⟩⟩ <;> try exact .pure _
     · dsimp only [unnarrowRealQ]
       split_ifs <;> try exact .pure _
       refine noCoins_gmwPollSFEStatus.bind fun _ => ?_
@@ -638,7 +642,10 @@ private theorem noCoins_maliciousGMWAuthSim_handle {n wIn wOut : ℕ}
     · dsimp only [unnarrowRealQ]
       refine noCoins_gmwPollSFEStatus.bind fun _ => ?_
       cases qb with
-      | abort => exact (OracleComp.QueriesSatisfy.query trivial).bind fun _ => .pure _
+      | abort =>
+        split_ifs
+        · exact (OracleComp.QueriesSatisfy.query trivial).bind fun _ => .pure _
+        · exact .pure _
       | deliverOpen _ _ =>
         refine .bind ?_ fun _ => .pure _
         dsimp only [unnarrowBackQ, gmwSimFlushCorrupt]

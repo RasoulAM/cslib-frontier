@@ -101,10 +101,9 @@ confining all writes to the pre-forest bitstream word slice
   and realization for `unpackSlotCodeGenProg`.
 * `SubtreeRebuild.realizes_writeItemNewCodeGen`, `SubtreeRebuild.writeItemNewCode_framedTriple`:
   realization and cost-`4` `Memory.FramedTriple` specification for `writeItemNewCodeGenProg`.
-* `SubtreeRebuild.canonical_preForest_ctx`, `SubtreeRebuild.canonical_packSlotCode_lt`,
-  `SubtreeRebuild.readBitsAt_congr_ge`: canonical `CanonicalPreForestCtx` from `ValidRegime` and
-  `U ≤ 2 ^ w`, `descFieldBits` width bound for `packSlotCode`, and `readBitsAt` congruence above a
-  stream base.
+* `SubtreeRebuild.canonical_preForest_ctx`, `SubtreeRebuild.canonical_packSlotCode_lt`: canonical
+  `CanonicalPreForestCtx` from `ValidRegime` and `U ≤ 2 ^ w`, and `descFieldBits` width bound for
+  `packSlotCode`.
 * `SubtreeRebuild.realizes_mirrorSub3SeedGen`, `SubtreeRebuild.mirrorSub3Seed_raw_spec`:
   realization and raw canonical cost-`54` `Memory.FramedTriple` specification for
   `mirrorSub3SeedGenProg`.
@@ -735,13 +734,6 @@ private theorem zeroItemNewCodeLoop_spec {w totalBits len : ℕ} {e : ItemBufEnv
     exact h1.trans (hinv.outside_eq off width (by omega))
 
 /-! ## Section 4: Unified Level-3 DFS Seed Mirroring -/
-
-/-- `readBitsAt` depends only on memory words at or above `sb`. -/
-theorem readBitsAt_congr_ge {sb off width w : ℕ} {mem' mem : ℕ → ℕ}
-    (heq : ∀ a, sb ≤ a → mem' a = mem a) :
-    readBitsAt sb off width w mem' = readBitsAt sb off width w mem :=
-  readBitSlice_congr (heq _ (Nat.le_add_right _ _))
-    (heq _ ((Nat.le_add_right _ _).trans (Nat.le_succ _)))
 
 /-- At any canonical level `1 ≤ ℓ₀ ≤ depth`, a slot code whose three components are each below
 `2 ^ (P.idBits ℓ₀ / 4)` fits strictly inside a `descFieldBits P`-bit field. -/

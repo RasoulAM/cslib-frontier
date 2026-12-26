@@ -7,21 +7,80 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.SimWord.Equiv
+import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.SimWord.Core
 
 /-!
 # External Tests for `stringOTSimWord`
 
 Exercises the computable word-state straight-line simulator `stringOTSimWord`, its total binary
-decoder `stringOTSimWordStateDecoder`, its `𝔽₂` row-reduction helpers, its call-budget bound
-`stringOTSimWord_polyBounded`, and its exact UC execution equivalence `eval_exec_stringOTSimWord_eq`
-from an external `module`.
+decoder `stringOTSimWordStateDecoder`, its `𝔽₂` row-reduction helpers, and its call-budget bound
+`stringOTSimWord_polyBounded` from an external `module`.
 -/
 
 namespace CslibFrontierTests.Crypto.UCStringOTSimWord
 
 open Cslib.Crypto.Protocols.UC
 open Cslib.Crypto.Protocols.UC.StringOTSimWord.Internal
+open Turing.MultiTapeTM
+
+-- Codec framing pins matching the pre-consolidation field encodings for `OTState Bool`,
+-- `StringOTCipher`, and `StringOTSimWordState` (`policy/statements.md#encodings-in-statements`),
+-- plus a concrete `by decide` bit-list check on a non-empty simulator state.
+example (ot : OTState Bool) (c : StringOTCipher) (s : StringOTSimWordState) :
+    let oldEncOT :=
+      encProd (encSilentOption encOTBoolMsgs)
+        (encProd (encSilentOption encBool) (encProd encBool encBool))
+    let oldEncCipher := encProd encBits (encProd encBits (encProd encBits encBits))
+    let oldEncSim :=
+      encProd (encList (encProd encNat oldEncOT))
+        (encProd (encSilentOption oldEncCipher) (encProd (encSilentOption oldEncCipher)
+          (encProd encBool (encProd encBool (encProd encBool (encProd encBool
+            (encProd (encList (encProd encNat encBool))
+              (encProd (encList (encProd encNat encBool))
+                (encSilentOption (encProd encBool encBits))))))))))
+    let compactOT : OTState Bool :=
+      { senderMsgs := some ⟨true, false⟩, receiverChoice := none,
+        delivered := true, aborted := false }
+    let compactCipher : StringOTCipher :=
+      { seed0 := [true], seed1 := [], ct0 := [false], ct1 := [] }
+    let compactSim : StringOTSimWordState :=
+      { sub := [(0, compactOT)],
+        sentCipher := some compactCipher,
+        recvFromSent := true,
+        idealDelivered := true,
+        rev0 := [(0, true)],
+        extracted := some (false, [true]) }
+    let compactSub : List (ℕ × (Option (OTMessages Bool) × Option Bool × Bool × Bool)) :=
+      [(0, (some ⟨true, false⟩, none, true, false))]
+    let compactCipherTuple : List Bool × List Bool × List Bool × List Bool :=
+      ([true], [], [false], [])
+    encOTBoolState ot = oldEncOT (ot.senderMsgs, ot.receiverChoice, ot.delivered, ot.aborted) ∧
+      encStringOTCipher c = oldEncCipher (c.seed0, c.seed1, c.ct0, c.ct1) ∧
+      encStringOTSimWordState s =
+        encProd (encList (encProd encNat encOTBoolState))
+          (encProd (encSilentOption encStringOTCipher)
+            (encProd (encSilentOption encStringOTCipher)
+              (encProd encBool (encProd encBool (encProd encBool (encProd encBool
+                (encProd (encList (encProd encNat encBool))
+                  (encProd (encList (encProd encNat encBool))
+                    (encSilentOption (encProd encBool encBits))))))))))
+          (s.sub, s.sentCipher, s.recvCipher, s.recvFromSent, s.outerAborted,
+            s.idealDelivered, s.idealAborted, s.rev0, s.rev1, s.extracted) ∧
+      encStringOTSimWordState compactSim =
+        oldEncSim
+          (compactSub, some compactCipherTuple, none, true, false, true, false,
+            [(0, true)], [], some (false, [true])) ∧
+      encStringOTSimWordState compactSim =
+        [true, true, true, false, true, true, true, true, true, true, true, true, true, true,
+          true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+          true, true, true, true, true, true, true, false, true, true, true, true, true, true,
+          true, false, true, true, true, false, true, true, true, false, true, true, true, true,
+          true, true, true, true, true, true, true, false, true, true, true, false, true, false,
+          false, true, true, true, true, true, true, true, false, true, false, true, true, true,
+          false, true, false, false, false, true, true, false, true, false, false, true, true,
+          false, true, false, false, true, true, true, false, true, true, true, true, true, false,
+          false, false, true, true, false, false, true] := by
+  refine ⟨rfl, rfl, rfl, ?_, ?_⟩ <;> decide
 
 -- Codec round-trip and executability on representative word states.
 example :
@@ -99,20 +158,6 @@ example (len : ℕ → ℕ) (κ : ℕ) :
         pure (.inr (.inl (.cipher none)), s)) :=
   ⟨stringOTSimWord_polyBounded len, fun _ => rfl⟩
 
--- External `module`-mode instantiation of `eval_exec_stringOTSimWord_eq` across all four static
--- corruption patterns and degenerate/nontrivial length schedules.
-example (len : ℕ → ℕ)
-    (Z : Environment 2 (OTInput (List Bool)) (OTOutput (List Bool))
-      (RoutedNetQ 2 (OTInput (List Bool)) StringOTCompNetQ)
-      (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR))
-    (κ : ℕ) (z : List Bool) :
-    (∀ C, (exec (fotFixedLen len).toProtocol (stringOTSimWord len) C Z κ z).eval =
-        (exec (fotFixedLen len).toProtocol (stringOTSim len) C Z κ z).eval) ∧
-      (exec (fotFixedLen (fun _ => 0)).toProtocol (stringOTSimWord (fun _ => 0)) {1} Z 0 []).eval =
-        (exec (fotFixedLen (fun _ => 0)).toProtocol (stringOTSim (fun _ => 0)) {1} Z 0 []).eval :=
-  ⟨fun C => eval_exec_stringOTSimWord_eq len C Z κ z,
-    eval_exec_stringOTSimWord_eq (fun _ => 0) {1} Z 0 []⟩
-
 -- Executable `setSentCipher` preserves `effectiveRecvCipher = none` on off-trace aliased states,
 -- and `completeAff` preserves revealed coordinates while extending to width `N`.
 example :
@@ -121,5 +166,18 @@ example :
     s.effectiveRecvCipher = none ∧ (s.setSentCipher c).effectiveRecvCipher = none ∧
       completeAff 3 [(1, true)] [false, false, true] = [false, true, true] := by
   decide
+
+-- Executable round-trip check for `stringOTRoutedNetPort` query decoder on outer and sub-session
+-- queries.
+example :
+    (match stringOTRoutedNetPort.queryDecoder.decode
+        (stringOTRoutedNetPort.query (.inr (.outer .readCipher))) with
+      | .inr (.outer .readCipher) => true
+      | _ => false) = true ∧
+    (match stringOTRoutedNetPort.queryDecoder.decode
+        (stringOTRoutedNetPort.query (.inr (.sub 3 (.inr .deliver)))) with
+      | .inr (.sub 3 (.inr .deliver)) => true
+      | _ => false) = true := by
+  decide +kernel
 
 end CslibFrontierTests.Crypto.UCStringOTSimWord

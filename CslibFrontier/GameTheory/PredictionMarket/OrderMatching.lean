@@ -18,6 +18,7 @@ import CslibFrontier.Computability.Complexity.CookLevin.Completeness
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary.Length
 import CslibFrontier.Tactic.NatLog
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.SumRing
@@ -659,14 +660,6 @@ private theorem notMem_of_farkasCertCheck {O : List CompoundOrder}
         exact pos_of_den_mul_den_mul_eq (cert_scale_eq O O[i] cert) hci
   exact fun ⟨α, hbounds, hpos', hpay⟩ => hnoS ⟨α, hbounds, hpos', fun ω _ => hpay ω⟩
 
-private theorem length_encIntBin_le_of_le {z : ℤ} {E : ℕ} (h0 : 0 ≤ z)
-    (hz : z ≤ ((2 ^ E : ℕ) : ℤ)) :
-    (encIntBin z).length ≤ E + 2 := by
-  rw [length_encIntBin]
-  have h1 : z.natAbs ≤ 2 ^ E := by omega
-  have h2 : z.natAbs.size ≤ E + 1 := by nat_log
-  omega
-
 /-- Polynomial bounding the encoded size of a small integer Farkas certificate. -/
 private noncomputable def certPoly : Polynomial ℕ :=
   Polynomial.X * (2 * ((5 * Polynomial.X + 3) * (4 * Polynomial.X) + 2 * Polynomial.X + 3) + 1)
@@ -715,7 +708,9 @@ private theorem exists_farkasCertCheck_of_notMem {O : List CompoundOrder}
       rw [length_encProd, encBits_apply, List.length_ofFn]
       dsimp only
       have hw_len : (encIntBin (w s)).length ≤ E + 2 :=
-        length_encIntBin_le_of_le (hw_bound s hsT).1 (hw_bound s hsT).2
+        length_encIntBin_le_of_natAbs_le <| Int.ofNat_le.1 <| by
+          rw [Int.natCast_natAbs, abs_of_nonneg (hw_bound s hsT).1]
+          exact (hw_bound s hsT).2
       omega
     · exact Nat.mul_le_mul_right _ hcert_len
 

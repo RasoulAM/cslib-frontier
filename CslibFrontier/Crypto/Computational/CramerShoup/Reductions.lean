@@ -8,10 +8,10 @@ module
 
 public import CslibFrontier.Crypto.Computational.CramerShoup.Scheme
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroProjPair
 public import CslibFrontier.Crypto.Computational.DiffieHellman.WithKey
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
-import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
@@ -27,11 +27,11 @@ $\mathcal{D}$ as in Section 12.7, Definition 12.7, printed pp. 501–502) over a
 `PrimeOrderGroupFamily`, following the Games 0–4 reduction structure of [Boneh and Shoup,
 Section 12.5.3, Theorem 12.9, printed pp. 488–493][BonehShoup2023]:
 
-1. **Approximate exponent sampling via `sampleModNat` and `sampleNonzeroExp`**: `sampleExp`,
-   `sampleCramerShoupPair`, `sampleCramerShoupTripleExponents`, `sampleCramerShoupSK`,
-   `sampleCramerShoupNonzeroProjPair`, and `sampleCramerShoupNonzeroSK`, together with their
-   `IsPPTOn` certificates and `Game.advantage` bounds relative to exact uniform sampling on
-   `ZMod (F.order d)`.
+1. **Approximate exponent sampling via `sampleModNat`, `sampleNonzeroExp`, and
+   `sampleNonzeroProjPair`**: `sampleExp`, `sampleCramerShoupPair`,
+   `sampleCramerShoupTripleExponents`, `sampleCramerShoupSK`, and `sampleCramerShoupNonzeroSK`,
+   together with their `IsPPTOn` certificates and `Game.advantage` bounds relative to exact uniform
+   sampling on `ZMod (F.order d)`.
 2. **Phase 1/2 and collision-tracking decryption oracle handlers**: `cramerShoupPhase1Oracle`,
    `cramerShoupPhase2Reply`, `cramerShoupPhase2Oracle`, and `cramerShoupCollisionPhase2Oracle`.
 3. **Certified strict-PPT DDH distinguishers (`Game 1 → Game 2`, eq. (12.22), printed p. 492)**:
@@ -245,70 +245,15 @@ theorem advantage_bind_sampleCramerShoupSK_le (n : ℕ) (d : F.Desc)
   (F.advantage_bind_three_pairs_le d (F.sampleCramerShoupPair n d) (2 / 2 ^ n)
     (F.advantage_bind_sampleCramerShoupPair_le n d) k kZMod hcast).trans_eq (by ring)
 
-/-- Sample a canonical exponent pair `(s, t) ∈ {0, ..., F.order d - 1}²` with
-`(s + a * t) % F.order d ∈ {1, ..., F.order d - 1}` so that the projected public-key element
-`s • g + t • (a • g)` is strictly non-identity for every prime order `q ≥ 2`, while remaining
-within statistical distance `q⁻¹ + 2 / 2 ^ n` of uniform on `ZMod q × ZMod q`. -/
-noncomputable def sampleCramerShoupNonzeroProjPair (n : ℕ) (d : F.Desc) (a : ℕ) :
-    ProbComp (ℕ × ℕ) := do
-  let δ ← F.sampleNonzeroExp n d
-  let t ← F.sampleExp n d
-  let q := F.order d
-  return ((δ + (q - a * t % q)) % q, t)
-
 /-- Sample a 6-exponent secret key `⟨s, t, s₁, t₁, s₂, t₂⟩` of canonical residues modulo
 `F.order d` such that all three projected public-key elements `(h, h₁, h₂)` under `u = a • g` are
 strictly non-identity for every prime order `q ≥ 2`. -/
 noncomputable def sampleCramerShoupNonzeroSK (n : ℕ) (d : F.Desc) (a : ℕ) :
     ProbComp (CramerShoupSK ℕ) := do
-  let p ← F.sampleCramerShoupNonzeroProjPair n d a
-  let p₁ ← F.sampleCramerShoupNonzeroProjPair n d a
-  let p₂ ← F.sampleCramerShoupNonzeroProjPair n d a
+  let p ← F.sampleNonzeroProjPair n d a
+  let p₁ ← F.sampleNonzeroProjPair n d a
+  let p₂ ← F.sampleNonzeroProjPair n d a
   return ⟨p.1, p.2, p₁.1, p₁.2, p₂.1, p₂.2⟩
-
-private theorem natCast_nonzeroProjFirst (d : F.Desc) (a δ t : ℕ) :
-    (((δ + (F.order d - a * t % F.order d)) % F.order d : ℕ) : ZMod (F.order d)) =
-      (δ : ZMod (F.order d)) - (a : ZMod (F.order d)) * (t : ZMod (F.order d)) := by
-  have hle : a * t % F.order d ≤ F.order d := (Nat.mod_lt _ (F.prime_order d).pos).le
-  rw [ZMod.natCast_mod, Nat.cast_add, Nat.cast_sub hle, ZMod.natCast_self, zero_sub,
-    ZMod.natCast_mod, Nat.cast_mul, sub_eq_add_neg]
-
-private theorem mem_support_sampleCramerShoupNonzeroProjPair {n a : ℕ} {d : F.Desc} {p : ℕ × ℕ}
-    (hp : p ∈ (ProbComp.eval (F.sampleCramerShoupNonzeroProjPair n d a)).support) :
-    p.1 < F.order d ∧ p.2 < F.order d ∧
-      (p.1 : ZMod (F.order d)) + (a : ZMod (F.order d)) * (p.2 : ZMod (F.order d)) ≠ 0 ∧
-      (p.1 ≠ 0 ∨ p.2 ≠ 0) := by
-  supp_cases hp [sampleCramerShoupNonzeroProjPair] with ⟨δ, hδ, t, ht, rfl⟩
-  have hδ0 : (δ : ZMod (F.order d)) ≠ 0 := F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hδ
-  have hproj : (((δ + (F.order d - a * t % F.order d)) % F.order d : ℕ) : ZMod (F.order d)) +
-      (a : ZMod (F.order d)) * (t : ZMod (F.order d)) ≠ 0 := by
-    rw [F.natCast_nonzeroProjFirst, sub_add_cancel]
-    exact hδ0
-  refine ⟨Nat.mod_lt _ (F.prime_order d).pos, F.lt_order_of_mem_support_sampleExp ht, hproj, ?_⟩
-  by_cases hs : (δ + (F.order d - a * t % F.order d)) % F.order d = 0
-  · refine .inr fun ht0 => hproj ?_
-    have ht0' : t = 0 := ht0
-    rw [hs, ht0']
-    simp only [Nat.cast_zero, mul_zero, add_zero]
-  · exact .inl hs
-
-private theorem advantage_bind_sampleCramerShoupNonzeroProjPair_le (n : ℕ) (d : F.Desc) (a : ℕ)
-    (k : ZMod (F.order d) → ZMod (F.order d) → Game) :
-    Game.advantage
-      ((ProbComp.eval (F.sampleCramerShoupNonzeroProjPair n d a)).bind fun p =>
-        k (p.1 : ZMod (F.order d)) (p.2 : ZMod (F.order d)))
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun σ =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ => k σ τ) ≤
-      (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n := by
-  rw [← PMF.uniformOfFintype_bind_bind_sub_right _ (fun τ => (a : ZMod (F.order d)) * τ)]
-  simp only [sampleCramerShoupNonzeroProjPair, pmf_norm, F.natCast_nonzeroProjFirst]
-  let midCont (δ : ZMod (F.order d)) : Game :=
-    (ProbComp.eval (F.sampleExp n d)).bind fun t =>
-      k (δ - (a : ZMod (F.order d)) * (t : ZMod (F.order d))) (t : ZMod (F.order d))
-  game_trans using [F.advantage_bind_sampleNonzeroExp_le n d midCont, by
-    dsimp only [midCont]
-    peel_binds δ
-    exact F.advantage_bind_sampleExp_le n d fun τ => k (δ - (a : ZMod (F.order d)) * τ) τ]
 
 /-- Replacing `sampleCramerShoupNonzeroSK n d a` by six independent uniform draws on
 `ZMod (F.order d)` changes `Game.advantage` by at most `3 * (F.order d)⁻¹ + 6 / 2 ^ n`. -/
@@ -331,9 +276,9 @@ theorem advantage_bind_sampleCramerShoupNonzeroSK_le (n : ℕ) (d : F.Desc) (a :
                 (PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ₂ =>
                   kZMod σ τ σ₁ τ₁ σ₂ τ₂) ≤
       3 * (F.order d : ℝ≥0)⁻¹ + 6 / 2 ^ n :=
-  (F.advantage_bind_three_pairs_le d (F.sampleCramerShoupNonzeroProjPair n d a)
+  (F.advantage_bind_three_pairs_le d (F.sampleNonzeroProjPair n d a)
     ((F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n)
-    (F.advantage_bind_sampleCramerShoupNonzeroProjPair_le n d a) k kZMod hcast).trans_eq (by ring)
+    (F.advantage_bind_sampleNonzeroProjPair_le n d a) k kZMod hcast).trans_eq (by ring)
 
 /-- Phase 1 decryption oracle handler for Cramer–Shoup (`hasAD = true` for `cca2ADPhase1Oracle`,
 `hasAD = false` for `cca2Phase1Oracle`). -/
@@ -931,9 +876,9 @@ theorem isValidCramerShoupSK_of_mem_support_sampleCramerShoupNonzeroSK
     (hsk : sk ∈ (ProbComp.eval (F.sampleCramerShoupNonzeroSK n d a)).support) :
     F.isValidCramerShoupSK d sk = true := by
   supp_cases hsk [sampleCramerShoupNonzeroSK] with ⟨p, hp, p₁, hp₁, p₂, hp₂, rfl⟩
-  obtain ⟨h1, h2, -, hnz⟩ := F.mem_support_sampleCramerShoupNonzeroProjPair hp
-  obtain ⟨h3, h4, -, hnz₁⟩ := F.mem_support_sampleCramerShoupNonzeroProjPair hp₁
-  obtain ⟨h5, h6, -, hnz₂⟩ := F.mem_support_sampleCramerShoupNonzeroProjPair hp₂
+  obtain ⟨h1, h2, -, hnz⟩ := F.mem_support_sampleNonzeroProjPair hp
+  obtain ⟨h3, h4, -, hnz₁⟩ := F.mem_support_sampleNonzeroProjPair hp₁
+  obtain ⟨h5, h6, -, hnz₂⟩ := F.mem_support_sampleNonzeroProjPair hp₂
   simp only [isValidCramerShoupSK, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne]
   exact ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, hnz⟩, hnz₁⟩, hnz₂⟩
 
@@ -960,9 +905,9 @@ theorem isWellFormedCramerShoupPublicKey_of_mem_support
           F.withKey.encode (d, hk) (F.withKey.generator (d, hk)))) sk) = true := by
   have ha0 : (a : ZMod (F.order d)) ≠ 0 := F.withKey.natCast_ne_zero_of_mem_sampleNonzeroExp n _ ha
   supp_cases hsk [sampleCramerShoupNonzeroSK] with ⟨p, hp, p₁, hp₁, p₂, hp₂, rfl⟩
-  obtain ⟨-, -, hproj, -⟩ := F.withKey.mem_support_sampleCramerShoupNonzeroProjPair hp
-  obtain ⟨-, -, hproj₁, -⟩ := F.withKey.mem_support_sampleCramerShoupNonzeroProjPair hp₁
-  obtain ⟨-, -, hproj₂, -⟩ := F.withKey.mem_support_sampleCramerShoupNonzeroProjPair hp₂
+  obtain ⟨-, -, hproj, -⟩ := F.withKey.mem_support_sampleNonzeroProjPair hp
+  obtain ⟨-, -, hproj₁, -⟩ := F.withKey.mem_support_sampleNonzeroProjPair hp₁
+  obtain ⟨-, -, hproj₂, -⟩ := F.withKey.mem_support_sampleNonzeroProjPair hp₂
   have hsmul_ne {c : ZMod (F.order d)} (hc : c ≠ 0) :
       F.encode d (c • F.generator d) ≠ F.encode d 0 := fun heq =>
     hc ((F.smul_generator_bijective d).1 (by
@@ -1103,8 +1048,7 @@ theorem isPPTOn_cramerShoupKeyGenProb {d : ℕ → F.Desc} {keyLen : ℕ → ℕ
     (hd : ComputableInPolyTime d encUnary F.encDesc)
     (hkeyLen : ComputableInPolyTime keyLen encUnary encUnary) :
     IsPPTOn encUnary (encProd encBits encBits) (F.cramerShoupKeyGenProb d keyLen) := by
-  realize_ppt [cramerShoupKeyGenProb, sampleCramerShoupNonzeroSK,
-    sampleCramerShoupNonzeroProjPair]
+  realize_ppt [cramerShoupKeyGenProb, sampleCramerShoupNonzeroSK]
 
 /-- `cramerShoupADEncryptProb` is uniformly strict PPT whenever `H` and `d` are computable in
 polynomial time. -/

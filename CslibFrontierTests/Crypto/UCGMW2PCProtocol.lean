@@ -11,7 +11,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCompleteness
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulProtocolWord.Hybrid
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulProtocolWord.NetPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Cost
@@ -761,10 +761,10 @@ private example :
     let xTrue : Fin 2 → BitString 1 := fun _ _ => true
     let gFalse : (Fin 2 → BitString 1) → Fin 2 → BitString 1 := fun _ _ _ => false
     let envAbort := gmwAbortEnv 2 1 1 (0 : Fin 2)
-    ucWithinCalls 0 2 ⟨∅, envAbort, []⟩ ∧
+    ucWithinCalls 0 2 ⟨{1}, envAbort, []⟩ ∧
     UC.advantage (maliciousGMWAuthProtocol 2 1 1 andCircuit)
       (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)).toProtocol
-      (dummyAdversary 2 _ _) S0 ∅ envAbort 0 [] = 1 ∧
+      (dummyAdversary 2 _ _) S0 {1} envAbort 0 [] = 1 ∧
     ¬ Game.IndistinguishableWithin
         (ucDummyGame (maliciousGMWAuthProtocol 2 1 1 andCircuit))
         (ucGame (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)).toProtocol S0)
@@ -780,18 +780,19 @@ private example :
         ucWithinCalls (fun _ _ => (1 / 2 : ℝ≥0)) ∧
     ¬ Realizes (maliciousGMWAuthProtocol 2 1 1 andCircuit) (fsfe gFalse) := by
   intro S0 xTrue gFalse envAbort
-  have h0 : ∀ q sS, ProbOracleComp.IsQueryBounded (((S0 0 ∅).handle q).run sS) 0 :=
+  have h0 : ∀ q sS, ProbOracleComp.IsQueryBounded (((S0 0 {1}).handle q).run sS) 0 :=
     fun _ _ => OracleComp.IsCostBounded.pure _ 0
   have hne : gFalse xTrue 0 ≠ MPC.circuitFunctionality 2 1 1 andCircuit xTrue 0 := by
     intro h
     have h0' := congrFun h 0
     revert h0'
     decide
-  exact ⟨gmwAbortEnv_withinCalls ∅ 0 [] le_rfl,
-    advantage_gmwAbortEnv_zeroCall_eq_one andCircuit S0 (Finset.notMem_empty 0) h0 [],
+  exact ⟨gmwAbortEnv_withinCalls {1} 0 [] le_rfl,
+    advantage_gmwAbortEnv_zeroCall_eq_one andCircuit S0 (by decide)
+      (Finset.singleton_nonempty 1) h0 [],
     not_indistinguishableWithin_maliciousGMWAuth_zeroCall (κ := 0) andCircuit S0
-      (Finset.notMem_empty 0) [] (gmwAbortEnv_withinCalls (κ := 0) ∅ 0 [] le_rfl) h0
-      (by norm_num),
+      (by decide) (Finset.singleton_nonempty 1) []
+      (gmwAbortEnv_withinCalls (κ := 0) {1} 0 [] le_rfl) h0 (by norm_num),
     not_emulatesDummyWithin_maliciousGMWAuth_overhead_zero (by decide) andCircuit ⟨0, by norm_num⟩,
     advantage_maliciousGMWAuth_wrongSFE_eq_one andCircuit gFalse S0 xTrue 0 hne 0 [],
     not_indistinguishableWithin_maliciousGMWAuth_wrongSFE (κ := 0)
@@ -926,7 +927,8 @@ private example :
           PMF.pure (mkSt (AGMWSimState.init 1 ∅) { cap := 1 }) := by
       dsimp only [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
         authGMW2Sim, fAuthGMW, IdealFunctionality.toProtocol, cap, mkSt]
-      simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+      simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
+        Finset.not_nonempty_empty, decide_false]
     have hstep (i : Fin 2) (x : AuthGMWInput 2) (sS : AGMWSimState) (sF : AuthGMWState 2) :
         Machine.closeEval (((execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 ∅).handle
           (.inl (i, x))).run (mkSt sS sF)) =
@@ -1128,10 +1130,10 @@ private example :
       (execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 {1 - h}).State := (sS, sF)
   have hinit :
       (execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 {1 - h}).init.eval =
-        PMF.pure (mkSt (AGMWSimState.init 1 {1 - h}) { cap := 1 }) := by
+        PMF.pure (mkSt (AGMWSimState.init 1 {1 - h}) { cap := 1, canAbort := true }) := by
     simp only [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
       authGMW2Sim, fAuthGMW, IdealFunctionality.toProtocol, cap, mkSt, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind]
+      ProbComp.eval_pure, PMF.pure_bind, Finset.singleton_nonempty, decide_true]
   have hparty (i : Fin 2) (x : AuthGMWInput 2) (sS : AGMWSimState) (sF : AuthGMWState 2) :
       Machine.closeEval
         (((execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 {1 - h}).handle
@@ -1140,7 +1142,7 @@ private example :
           else ((sF.onInput i x).1, mkSt sS (sF.onInput i x).2)) := by
     refine (closeEval_authGMW2Ideal_party cap 0 {1 - h} i x sS sF).trans ?_
     split_ifs <;> rfl
-  have habort (sS : AGMWSimState) (sF : AuthGMWState 2) :
+  have habort (sS : AGMWSimState) (sF : AuthGMWState 2) (hca : sF.canAbort = true) :
       Machine.closeEval
         (((execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 {1 - h}).handle
           (.inr (.inr (.inl .abort)))).run (mkSt sS sF)) =
@@ -1150,12 +1152,12 @@ private example :
     have hne : ({1 - h} : Finset (Fin 2)).Nonempty := Finset.singleton_nonempty _
     refine (closeEval_authGMW2Ideal_net cap 0 {1 - h} .abort sS sF).trans ?_
     simp only [agmwSimNet, ite_eq_left hne, ite_eq_right hnb, agmwSimRun_bind, agmwSimRun_back,
-      agmwSimRun_pure, PMF.pure_bind, PMF.pure_map, AuthGMWState.onBackdoor]
+      agmwSimRun_pure, PMF.pure_bind, PMF.pure_map, AuthGMWState.onBackdoor_abort_of_canAbort hca]
     rfl
   rw [hinit, PMF.pure_bind, Machine.closeEval_runFrom]
   dsimp only [Z]
   rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hparty, ite_eq_left hc,
-    PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, habort,
+    PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, habort _ _ rfl,
     PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hparty,
     ite_eq_right hh, PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
   simp [AuthGMWState.onInput]
@@ -1291,16 +1293,17 @@ private example :
         (execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 Finset.univ).State := (sS, sF)
     have hinit :
         (execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 Finset.univ).init.eval =
-          PMF.pure (mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1 }) := by
+          PMF.pure (mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1, canAbort := true }) := by
       simp only [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
         authGMW2Sim, fAuthGMW, IdealFunctionality.toProtocol, cap, mkSt, ProbComp.eval_bind,
-        ProbComp.eval_pure, PMF.pure_bind]
+        ProbComp.eval_pure, PMF.pure_bind, Finset.univ_nonempty, decide_true]
     have hstep :
         Machine.closeEval
           (((execMachine (fAuthGMW 2 cap).toProtocol (authGMW2Sim cap) 0 Finset.univ).handle
             (.inl ((0 : Fin 2), .commitInput 0 0 true))).run
-              (mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1 })) =
-          PMF.pure (none, mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1 }) := by
+              (mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1, canAbort := true })) =
+          PMF.pure (none,
+            mkSt (AGMWSimState.init 1 Finset.univ) { cap := 1, canAbort := true }) := by
       refine (closeEval_authGMW2Ideal_party cap 0 Finset.univ 0
         (.commitInput 0 0 true) _ _).trans ?_
       simp only [Finset.mem_univ, ↓reduceIte]
@@ -2331,3 +2334,105 @@ private example :
     (hComMulWordIdealSubs (fun _ => 2)) (dummyAdversary 2 _ _) C ZMul 0 []).trans hs, hs⟩
 
 end CslibFrontierTests.Crypto.HComMulWordHybridTests
+
+/-!
+## External `module`-mode tests for `HComMulProtocolWord.PolyTime` and `NetPPT`
+-/
+namespace CslibFrontierTests.Crypto.HComMulWordPPTTests
+
+open Turing.MultiTapeTM Cslib.Probability
+open Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.HComMulSimWord
+open Cslib.Crypto.Protocols.UC.HComMulProtoWordInternal
+
+-- Non-trivial encoding distinctness for `HComMulHybridWordState` and `CheckLoopRes`, plus reply
+-- extractor pins distinguishing `openedLin`, `delivered`, `aborted`, and silent replies.
+private example :
+    let sp : MulSpec := ⟨0, 1, 2, 3⟩
+    let sPop : HComMulHybridWordState :=
+      { p0 :=
+          { bits := [(0, true)], req := [(0, sp)], rBit := [(0, false)]
+            otData := [((0, 0), ([true, false], [true, false, true]))]
+            chal1Done := [(0, 0)], chal2 := [((0, 0), [true])], sessOk := [((0, 0), true)]
+            beaverD := [(0, true)], beaverU := [(0, false)], outShare := [(0, false)]
+            aborted := [1] }
+        p1 :=
+          { bits := [(1, false)], req := [(0, sp)], choice := [((0, 0), true)]
+            recvV := [((0, 0), [false, true, true])], ready0 := [(0, 0)]
+            chal1 := [((0, 0), [false])], check1Ok := [((0, 0), true)]
+            check2Ok := [((0, 0), true)], beaverE := [(0, false)], beaverV := [(0, true)]
+            outShare := [(0, true)], aborted := [2] } }
+    0 < (encHComMulHybridWordState ({} : HComMulHybridWordState)).length ∧
+      encHComMulHybridWordState {} ≠ encHComMulHybridWordState sPop ∧
+      encCheckLoopRes .waiting ≠ encCheckLoopRes .failed ∧
+      encCheckLoopRes .failed ≠ encCheckLoopRes (.passed []) ∧
+      andOutOpenedBit none = none ∧
+      andOutOpenedBit (some (.committed 0)) = none ∧
+      andOutOpenedBit (some (.openedLin [0, 1] true)) = some true ∧
+      andOutOpenedBit (some (.andVerified 0 0 1 2)) = none ∧
+      andOutOpenedBit (some .aborted) = none ∧
+      andOutIsAborted (some .aborted) = true ∧
+      andOutIsAborted (some (.openedLin [0] false)) = false ∧
+      andOutIsAborted none = false ∧
+      otOutDelivered none = none ∧
+      otOutDelivered (some .aborted) = none ∧
+      otOutDelivered (some (.delivered [true, false])) = some [true, false] ∧
+      otOutIsAborted (some .aborted) = true ∧
+      otOutIsAborted (some (.delivered [])) = false ∧
+      otOutIsAborted none = false := by
+  decide
+
+-- Parameter schedule certificates instantiate cleanly at zero and linear capacities.
+private example :
+    let capLin : ℕ → ℕ := fun κ => κ + 4
+    mulOTLen 0 = 3 ∧ mulExtCap capLin 0 = 32 ∧
+      ComputableInPolyTime mulCheckReps encUnary encUnary ∧
+      ComputableInPolyTime mulOTLen encUnary encUnary ∧
+      ComputableInPolyTime (mulExtCap (fun _ => 0)) encUnary encNat ∧
+      ComputableInPolyTime (mulExtCap capLin) encUnary encNat := by
+  have hlin : ComputableInPolyTime (fun κ => κ + 4) encUnary encNat :=
+    ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.unary_add' .id' (.const 4))
+  exact ⟨by decide, by decide, computable_mulCheckReps_unary .id',
+    computable_mulOTLen_unary .id', computable_mulExtCap (.const 0), computable_mulExtCap hlin⟩
+
+-- Non-degenerate honest vs corrupted party and outer-network handler traces.
+private example :
+    let sp : MulSpec := ⟨0, 1, 2, 3⟩
+    let s1 : HComMulHybridWordState := { p0 := { req := [(0, sp)] } }
+    let s2 : HComMulHybridWordState := { p0 := { req := [(0, sp)], aborted := [0] } }
+    (hComMulPartyHandleWord 4 ∅ 0 (.reqMul 0 sp) {} = pure (none, s1)) ∧
+      (hComMulPartyHandleWord 4 {0} 0 (.reqMul 0 sp) {} = pure (none, {})) ∧
+      (hComMulNetHandleWord 4 0 ∅ (.abortParty 0 0) s1 = pure (.ack, s2)) ∧
+      (hComMulNetHandleWord 4 0 {0} (.abortParty 0 0) s1 = pure (.ack, s1)) ∧
+      (hComMulPartyHandleWord 4 ∅ 0 (.queryMul 0) s2 = pure (some .aborted, s2)) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · simp only [hComMulPartyHandleWord, Finset.notMem_empty, ↓reduceIte, MulSpec.inBounds]; rfl
+  · simp only [hComMulPartyHandleWord, Finset.mem_singleton, ↓reduceIte]
+  · simp only [hComMulNetHandleWord, hComMulNetP0Word, mulNetAbort0Word, Finset.notMem_empty,
+      ↓reduceIte]; rfl
+  · simp only [hComMulNetHandleWord, hComMulNetP0Word, Finset.mem_singleton, ↓reduceIte]
+  · simp only [hComMulPartyHandleWord, Finset.notMem_empty, ↓reduceIte]; rfl
+
+-- External `module`-mode instantiation of `oppt_hComMulPartyHandleWord`,
+-- `oppt_hComMulNetHandleWord`, `mulOppt_commitListLoop`, and `mulOppt_pollCommitsLoop`.
+private example :
+    (IsOraclePPTOn encMulPartyCall encMulPartyOut fun x =>
+      mulLow x.1.1.replyBound
+        (hComMulPartyHandleWord 0 x.1.1.corrupted x.2.1 x.2.2 x.1.2)) ∧
+    (IsOraclePPTOn encMulNetCall encMulNetOut fun x =>
+      mulLow x.1.1.replyBound
+        (hComMulNetHandleWord (x.1.1.secParam + 4) x.1.1.secParam x.1.1.corrupted x.2 x.1.2)) ∧
+    (IsOraclePPTOn encUnary encUnit fun k =>
+      mulLow k (commitListLoop 0 (fun t => t) [] k)) ∧
+    (IsOraclePPTOn encUnary encBool fun k =>
+      mulLow k (pollCommitsLoop 1 (fun t => t) k)) := by
+  have hlin : ComputableInPolyTime (fun κ => κ + 4) encUnary encNat :=
+    ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.unary_add' .id' (.const 4))
+  have hparty := oppt_hComMulPartyHandleWord (.const 0)
+  have hnet := oppt_hComMulNetHandleWord hlin
+  exact ⟨hparty, hnet,
+    mulOppt_commitListLoop 0 .id'
+      (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)) (.const []) .id',
+    mulOppt_pollCommitsLoop 1 .id'
+      (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)) .id'⟩
+
+end CslibFrontierTests.Crypto.HComMulWordPPTTests

@@ -20,7 +20,8 @@ Library infrastructure (no cited result) for certifying composed word-state UC p
 
 * `PPTCertificate.ofDecoder` certifies a protocol machine whose state has a total `Decoder`, whose
   party step is deterministic and silent on corrupted parties, and whose network step is certified
-  separately, with additive state growth `a * |request| + b`.
+  separately, with additive state growth `a * |request| + b p`, where `b` is polynomially bounded
+  in the activation parameters `p`.
 * `StepPolyBounded cert c d` bounds every reply and next encoded state of one activation by
   `c * (|request| + 1) ^ d` bits above the current encoded state. It holds for reply-bounded ideal
   functionalities, is preserved by `PPTCertificate.embedPair`, `PPTCertificate.routeCorrupt` and
@@ -135,8 +136,10 @@ private theorem ofDecoder_handle
 
 /-- Certificate for a protocol machine with a decoder-backed state `S`, a deterministic party step
 that is silent on corrupted parties, and a network step certified by `hnet`. Every activation grows
-the encoded state by at most `a * |request| + b` bits. -/
-@[expose] noncomputable def PPTCertificate.ofDecoder (a b : ℕ)
+the encoded state by at most `a * |request| + b p` bits, where the polynomially bounded `b` may
+depend on the activation parameters `p`. -/
+@[expose] noncomputable def PPTCertificate.ofDecoder (a : ℕ) (b : PPTParam n → ℕ)
+    (hb : PolyBounded (fun p => (encPPTParam n p).length) b)
     (hparty : ∀ κ C q s, (handle κ C (.inl q)).run s =
       if q.1 ∈ C then pure (none, s) else pure (step κ q s))
     (hstep : ComputableInPolyTime
@@ -147,23 +150,24 @@ the encoded state by at most `a * |request| + b` bits. -/
       (encProd net.reply encS) fun x : (PPTParam n × S) × NetQ =>
         ProbOracleComp.lowerWith iI x.1.1.replyBound
           ((handle x.1.1.secParam x.1.1.corrupted (.inr x.2)).run x.1.2))
-    (hstepLen : ∀ κ q s, (encS (step κ q s).2).length ≤
-      (encS s).length + (a * (party.query q).length + b))
+    (hstepLen : ∀ (p : PPTParam n) q s, (encS (step p.secParam q s).2).length ≤
+      (encS s).length + (a * (party.query q).length + b p))
     (hnetLen : ∀ (p : PPTParam n) q s, ∀ y ∈ OracleComp.support
       (ProbOracleComp.lowerWith iI p.replyBound
         ((handle p.secParam p.corrupted (.inr q)).run s)),
-      (encS y.2).length ≤ (encS s).length + (a * (net.query q).length + b)) :
+      (encS y.2).length ≤ (encS s).length + (a * (net.query q).length + b p)) :
     PPTCertificate (fun κ C => ⟨S, pure s₀, handle κ C⟩) iI (WordInterface.protocol party net) where
   codec _ _ := WordCodec.ofDecoder dS
   init := (isPPTOn_iff_encoded.mp (ComputableInPolyTime.const (encIn := encPPTParam n)
     (encOut := encS) s₀).isPPTOn).congr fun _ => rfl
   normalize := WordCodec.computable_normalize_ofDecoder dS
-  growth _ w := a * ((party.query (party.queryDecoder.decode w)).length +
-    (net.query (net.queryDecoder.decode w)).length) + b
+  growth p w := a * ((party.query (party.queryDecoder.decode w)).length +
+    (net.query (net.queryDecoder.decode w)).length) + b p
   growth_poly := ((PolyBounded.const a).mul
     ((party.queryDecoder.computableInPolyTime.polyBounded_length.add
       net.queryDecoder.computableInPolyTime.polyBounded_length).comp (g := Prod.snd)
-      (ComputableInPolyTime.snd (encPPTParam n) encBits).polyBounded_length)).add (.const b)
+      (ComputableInPolyTime.snd (encPPTParam n) encBits).polyBounded_length)).add
+    (hb.comp (g := Prod.fst) (ComputableInPolyTime.fst (encPPTParam n) encBits).polyBounded_length)
   handle := by exact ofDecoder_handle dS party net s₀ handle step hparty hstep hnet
   preserve p req s res hres := by
     obtain ⟨y, hy, rfl⟩ := mem_wordHandle_enc_iff.mp hres
@@ -173,7 +177,7 @@ the encoded state by at most `a * |request| + b` bits. -/
       rw [hparty] at hy
       split_ifs at hy <;> obtain rfl := WordInterface.eq_of_mem_lowerWith_pure hy
       · exact Nat.le_add_right _ _
-      · exact (hstepLen p.secParam _ s).trans (by rw [Nat.mul_add]; dsimp only; omega)
+      · exact (hstepLen p _ s).trans (by rw [Nat.mul_add]; dsimp only; omega)
     · refine (hnetLen p (net.queryDecoder.decode w) s y hy).trans ?_
       rw [Nat.mul_add]; dsimp only; omega
 

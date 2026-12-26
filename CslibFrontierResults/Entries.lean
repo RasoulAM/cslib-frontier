@@ -7021,9 +7021,9 @@ register_result "merkle-tree-position-binding" where
     parameter; (2) digests have exactly n bits; (3) the adversary chooses the depth of the tree, \
     the length of its first path, so the game is stronger than the source's for a fixed number \
     of leaves, and MerklePositionBinding is listed as novel in the assumptions inventory for \
-    that reason; (4) positions are 0 ≤ i < 2^d, padding positions included, and are written in \
-    unary, which covers polynomially bounded positions but not trees indexed by \
-    superpolynomially many positions. The reduction merkleCollisionFinder loses nothing \
+    that reason; (4) positions are written in binary (encNat), covering all 0 ≤ i < 2^d at \
+    depth d (including padding positions and superpolynomial indices). The reduction \
+    merkleCollisionFinder loses nothing \
     (succProbability_merkleBindingGame_le) and is certified strict PPT from the adversary's \
     certificate (isPPT_merkleCollisionFinder). Collision resistance on all words implies the \
     premise (merklePositionBinding_of_hashFamily, through CollisionResistantOn.mono)."

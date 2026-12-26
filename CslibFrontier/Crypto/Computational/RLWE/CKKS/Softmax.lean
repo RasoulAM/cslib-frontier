@@ -266,8 +266,9 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
   let ct_e := ckksExp P rlk r_exp ℓ_sum (ct_x - ckksScalar P (ℓ_sum + r_exp + 1) c)
   obtain ⟨v_e, hph_e, hE_e⟩ := ckksSoftmax_exp_phase_and_error_le P hrlk c ct_x v_x x hx hph hE_in
   have hM_e j : |expApprox r_exp (x j - c)| ≤ Real.exp B := abs_expApprox_le_exp_of_abs_le (hx j)
-  obtain ⟨v_a, hph_a, hE_a⟩ := ckksDropLevels_phase_and_error_le P hrlk.secret_le r_inv (ℓ + 1)
-    ct_e v_e (fun j => expApprox r_exp (x j - c)) hM_e hph_e hE_e
+  obtain ⟨v_a, hph_a, hE_a⟩ := ckksDropLevels_phase_and_error_le P r_inv (ℓ + 1)
+    (fun _ => hrlk.secret_le) ct_e v_e (fun j => expApprox r_exp (x j - c))
+    (fun _ => hM_e) hph_e hE_e
   have hM_aC j : ‖(expApprox r_exp (x j - c) : ℂ)‖ ≤ Real.exp B := by
     simpa only [Complex.norm_real, Real.norm_eq_abs] using hM_e j
   by_cases hr : r_inv = 0
@@ -316,13 +317,9 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
         (fun _ => ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ))
         hM_aC hM_yC hph_a (fun _ => hph_s) hE_a (fun _ => hE_s')
       exact ⟨v', hph', fun j => by
-        have hcast : ((expApprox r_exp (x j - c) : ℂ) *
-            invApprox r_inv ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ)) =
-            (softmaxApprox r_exp r_inv (fun i => x i - c) j : ℂ) := by
-          simp only [softmaxApprox, invApprox]
-          push_cast
-          rfl
-        simpa only [hcast, ckksSoftmaxErr] using hE' j⟩
+        simpa only [softmaxApprox, invApprox, ckksSoftmaxErr, Complex.ofReal_mul,
+          Complex.ofReal_prod, Complex.ofReal_add, Complex.ofReal_sub, Complex.ofReal_one,
+          Complex.ofReal_pow] using hE' j⟩
 
 /-- End-to-end slotwise decryption error bound for `ckksSoftmax` against `softmax x j`, combining
 tracked homomorphic error (`ckksSoftmaxErr / P.Δ ℓ`), product-form reciprocal error, and

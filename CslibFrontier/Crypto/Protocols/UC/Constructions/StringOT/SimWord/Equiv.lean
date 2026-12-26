@@ -260,7 +260,8 @@ private theorem runEq_simDeliverSubCorruptRecv (len : ℕ → ℕ) (κ : ℕ) (C
     RunEq len κ C sF (simDeliverSubCorruptRecvWord len κ sid s)
       (simDeliverSubCorruptRecv len κ sid hsid (s.toSimState (stringOTCount len κ))) := by
   let idx : Fin (stringOTCount len κ) := ⟨sid, hsid⟩
-  unfold simDeliverSubCorruptRecvWord simDeliverSubCorruptRecv
+  unfold simDeliverSubCorruptRecvWord simDeliverSubCorruptRecvSomeWord
+    simDeliverSubCorruptRecvNoneExtWord simDeliverSubCorruptRecvSetBit simDeliverSubCorruptRecv
   dsimp only
   rw [show (s.toSimState (stringOTCount len κ)).sub = s.subAt from rfl]
   cases hc : (s.subAt sid).receiverChoice with

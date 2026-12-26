@@ -10,14 +10,18 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
 public import CslibFrontier.Crypto.Computational.CocksIBE.Sampling
 public import CslibFrontier.Crypto.Computational.Encryption.Bitwise
-public import CslibFrontier.Crypto.Computational.UnitSampling
+public import CslibFrontier.Foundations.Data.Nat.ChineseRemainder
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ChineseRemainder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Jacobi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Computational.Encryption.PublicKeyReplacement
+import CslibFrontier.Crypto.Computational.UnitSampling
+import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventCalculus
+import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.GameHop
@@ -38,18 +42,24 @@ on Cryptography and Coding, 2001), as intermediate single-identity steps toward 
 tracked in `#5293`:
 
 * **Keys and Blum-root extraction (`encSecretKey`, `publicKey`, `secretKey`, `extractKeyNat`,
-  `extractKey`, `keyGen`)**: `extractKey` extracts the principal Blum square-root receiver key
-  `(usePos, r)` for any identity residue `a ∈ jacobiPosSet d.p d.q` in deterministic polynomial
-  time (`computableInPolyTime_extractKey`, `extractKeyNat_correct`). For the single-identity
-  public-key game (`Encryption.INDCPA`), `keyGen gen` draws `d ← gen n`, a fair sign bit `usePos`,
-  and `rRaw ← ProbComp.sampleModNat (n + |N|) N`, publishing `pk = ⟨N, ±r^2 mod N⟩` and keeping
-  `sk = ⟨N, (usePos, r)⟩` (`isPPTOn_keyGen`).
-* **Encryption and decryption (`encryptBitNat`, `encryptPairNat`, `encrypt`, `decrypt`,
-  `encryptWord`, `decryptWord`)**: `encrypt n pk m` samples two independent masks
-  `t₁, t₂ ← sampleJacobiSign m n N` and forms `(t₁ + a * t₁⁻¹ mod N, t₂ - a * t₂⁻¹ mod N)`. Both
-  1-bit encryption and bitwise multi-bit encryption (`encryptWord`) are certified uniform strict
-  PPT (`isPPTOn_encrypt`, `isPPTOn_encryptWord`), while `decrypt` and `decryptWord` are
-  computable in deterministic polynomial time (`computableInPolyTime_decrypt`,
+  `extractKey`, `sampleNontrivialUnit`, `keyGen`)**: `extractKey` extracts the principal Blum
+  square-root receiver key `(usePos, r)` for any identity residue `a ∈ jacobiPosSet d.p d.q` in
+  deterministic polynomial time (`computableInPolyTime_extractKey`, `extractKeyNat_correct`). For
+  the single-identity public-key game (`Encryption.INDCPA`), `keyGen gen` draws `d ← gen n`, a
+  fair sign bit `usePos`, and a CRT unit `r ← sampleNontrivialUnit n d.p d.q` excluding all four
+  square roots of `1` (`r ^ 2 ≡ 1 [MOD N]`, in particular `r = 1` and `r = N - 1`, without
+  `unitOrOne` clamping), publishing `pk = ⟨N, ±r^2 mod N⟩` and keeping `sk = ⟨N, (usePos, r)⟩`
+  (`isPPTOn_keyGen`, `closeTo_sampleNontrivialUnit`, `exists_keyGen_support`).
+* **Encryption and decryption (`isValidPublicKey`, `encryptBitNat`, `encryptPairNat`, `encrypt`,
+  `decrypt`, `encryptWord`, `decryptWord`)**: `encrypt n pk m` validates canonical public-key
+  framing and unit residue range via `isValidPublicKey pk`, samples two independent optional masks
+  `t₁, t₂ ← sampleJacobiSign m n N`, and encodes `(t₁ + a * t₁⁻¹ mod N, t₂ - a * t₂⁻¹ mod N)`
+  when both trials succeed, failing closed to `[]` on invalid public keys or sampling exhaustion
+  (eliminating the wrong-sign `1` fallback ciphertext `encryptPairNat N a 1 1` from honest
+  `m = true` support). Both 1-bit encryption
+  and bitwise multi-bit encryption (`encryptWord`) are certified uniform strict PPT
+  (`isPPTOn_encrypt`, `isPPTOn_encryptWord`), while `decrypt` and `decryptWord` are computable in
+  deterministic polynomial time (`computableInPolyTime_decrypt`,
   `computableInPolyTime_decryptWord`).
 * **CRT-boundary decryption-error analysis (`card_nonunit_one_add_mul_inv_le`,
   `toOuterMeasure_decrypt_encrypt_ne_le`, `toOuterMeasure_decrypt_encrypt_keyGen_ne_le`,
@@ -85,10 +95,12 @@ tracked in `#5293`:
   secret keys `⟨N, (usePos, r)⟩`.
 * `Cslib.Crypto.CocksIBE.extractKeyNat`, `Cslib.Crypto.CocksIBE.extractKey`: deterministic
   polynomial-time Blum-root key extraction for `a ∈ jacobiPosSet d.p d.q`.
-* `Cslib.Crypto.CocksIBE.keyGen`: single-identity public-key Cocks key generator.
-* `Cslib.Crypto.CocksIBE.encryptBitNat`, `Cslib.Crypto.CocksIBE.encryptPairNat`,
-  `Cslib.Crypto.CocksIBE.encrypt`, `Cslib.Crypto.CocksIBE.decrypt`,
-  `Cslib.Crypto.CocksIBE.encryptWord`, `Cslib.Crypto.CocksIBE.decryptWord`: 1-bit and bitwise
+* `Cslib.Crypto.CocksIBE.sampleNontrivialUnit`, `Cslib.Crypto.CocksIBE.keyGen`: nontrivial CRT
+  unit sampler (excluding square roots of `1`) and single-identity public-key Cocks key generator.
+* `Cslib.Crypto.CocksIBE.isValidPublicKey`, `Cslib.Crypto.CocksIBE.encryptBitNat`,
+  `Cslib.Crypto.CocksIBE.encryptPairNat`, `Cslib.Crypto.CocksIBE.encrypt`,
+  `Cslib.Crypto.CocksIBE.decrypt`, `Cslib.Crypto.CocksIBE.encryptWord`,
+  `Cslib.Crypto.CocksIBE.decryptWord`: canonical public-key validator and 1-bit / bitwise
   multi-bit Cocks encryption and decryption algorithms.
 * `Cslib.Crypto.CocksIBE.qrDistinguisher`: uniform strict-PPT QR reduction distinguisher.
 
@@ -102,6 +114,9 @@ tracked in `#5293`:
   `Cslib.Crypto.CocksIBE.computableInPolyTime_decryptWord`,
   `Cslib.Crypto.CocksIBE.isPPTOn_qrDistinguisher`: polynomial-time and uniform strict-PPT
   certificates.
+* `Cslib.Crypto.CocksIBE.closeTo_sampleNontrivialUnit`,
+  `Cslib.Crypto.CocksIBE.exists_keyGen_support`: `5 / 2 ^ n` statistical-closeness bound for
+  `sampleNontrivialUnit` and support decomposition of `keyGen` exposing `rUnit ^ 2 ≠ 1`.
 * `Cslib.Crypto.CocksIBE.encryptBitNat_eq_encryptBit_val`,
   `Cslib.Crypto.CocksIBE.closeTo_encrypt_idealEncrypt`,
   `Cslib.Crypto.CocksIBE.card_nonunit_one_add_mul_inv_le`,
@@ -148,7 +163,7 @@ private theorem val_neg_unit (d : ModulusDesc) (u : (ZMod (d.p * d.q))ˣ) :
 
 attribute [local fun_prop] computableInPolyTime_powMod computableInPolyTime_isQuadResidueNat
   computableInPolyTime_modulusDesc_p computableInPolyTime_modulusDesc_q
-  computableInPolyTime_unitOrOne isPPTOn_sampleModNat isPPTOn_sampleJacobiSign
+  isPPTOn_sampleModNat isPPTOn_sampleJacobiSign
 
 /-! ### Key encodings, Blum-root extraction, and single-identity public-key generation -/
 
@@ -237,17 +252,66 @@ theorem extractKeyNat_correct (d : ModulusDesc) (hblum : IsBlumModulus d.p d.q)
     dsimp only [extractKeyNat]
     simp only [htest, Bool.false_eq_true, ↓reduceIte, hval_neg, hpow (-a), hbs.1, and_self]
 
+/-- Sample a unit modulo `p * q` via CRT without clamping non-units to `1` and excluding all four
+square roots of `1` (`r ^ 2 ≡ 1 [MOD p * q]`, in particular `r = 1` and `r = p * q - 1`): draw
+`r_p ∈ {1, …, p - 1}` and `r_q ∈ {1, …, q - 1}` via `ProbComp.sampleModNat`, and if both land in
+`{1, p - 1}` and `{1, q - 1}` redraw one factor from `{2, …, p - 2}` (when `5 ≤ p`) or
+`{2, …, q - 2}` (otherwise) before combining via `Cslib.crtCombine`. -/
+@[expose] noncomputable def sampleNontrivialUnit (n p q : ℕ) : ProbComp ℕ := do
+  let xp ← ProbComp.sampleModNat (n + 2 + (encNat p).length) (p - 1)
+  let xq ← ProbComp.sampleModNat (n + 2 + (encNat q).length) (q - 1)
+  let rp := xp + 1
+  let rq := xq + 1
+  if (rp == 1 || rp == p - 1) && (rq == 1 || rq == q - 1) then
+    if 5 ≤ p then
+      let yp ← ProbComp.sampleModNat (n + 2 + (encNat p).length) (p - 3)
+      return crtCombine p q (yp + 2) rq (BinaryGcd.modInv p q)
+    else
+      let yq ← ProbComp.sampleModNat (n + 2 + (encNat q).length) (q - 3)
+      return crtCombine p q rp (yq + 2) (BinaryGcd.modInv p q)
+  else
+    return crtCombine p q rp rq (BinaryGcd.modInv p q)
+
+private theorem isPPTOn_sampleNontrivialUnit {α : Type} {input : α ↪ List Bool}
+    {n p q : α → ℕ}
+    (hn : ComputableInPolyTime n input encUnary)
+    (hp : ComputableInPolyTime p input encNat)
+    (hq : ComputableInPolyTime q input encNat) :
+    IsPPTOn input encNat (fun x => sampleNontrivialUnit (n x) (p x) (q x)) := by
+  have _ := @ComputableInPolyTime.crtCombine'
+  have hxp : IsPPTOn input encNat
+      (fun x => ProbComp.sampleModNat (n x + 2 + (encNat (p x)).length) (p x - 1)) := by
+    realize_ppt
+  refine hxp.bind_with ?_
+  have hxq : IsPPTOn (encProd input encNat) encNat
+      (fun x => ProbComp.sampleModNat (n x.1 + 2 + (encNat (q x.1)).length) (q x.1 - 1)) := by
+    realize_ppt
+  refine hxq.bind_with ?_
+  let E := encProd (encProd input encNat) encNat
+  have hcond : ComputableInPolyTime (fun z : (α × ℕ) × ℕ =>
+      decide (((z.1.2 + 1 == 1 || z.1.2 + 1 == p z.1.1 - 1) &&
+        (z.2 + 1 == 1 || z.2 + 1 == q z.1.1 - 1)) = true)) E encBool := by
+    simp only [Bool.decide_eq_true]
+    realize_ppt
+  have hp5 : ComputableInPolyTime (fun z : (α × ℕ) × ℕ => decide (5 ≤ p z.1.1)) E encBool := by
+    realize_ppt
+  refine IsPPTOn.ite hcond ?_ (by realize_ppt)
+  refine IsPPTOn.ite hp5 ?_ ?_
+  · realize_ppt
+  · realize_ppt
+
+attribute [local fun_prop] isPPTOn_sampleNontrivialUnit
+
 /-- Single-identity public-key Cocks key generation: draw `d ← gen n`, a fair branch bit `usePos`,
-and `rRaw ← ProbComp.sampleModNat (n + |N|) N` (`r := unitOrOne N rRaw`), set
-`a := if usePos then r ^ 2 % N else (N - r ^ 2 % N) % N`, and return `(publicKey N a,
-secretKey N usePos r)`. -/
+and a nontrivial CRT unit `r ← sampleNontrivialUnit n d.p d.q` (excluding `r ^ 2 ≡ 1 [MOD N]`, in
+particular `r = 1` and `r = N - 1`), set `a := if usePos then r ^ 2 % N else (N - r ^ 2 % N) % N`,
+and return `(publicKey N a, secretKey N usePos r)`. -/
 @[expose] noncomputable def keyGen (gen : ℕ → ProbComp ModulusDesc) (n : ℕ) :
     ProbComp (List Bool × List Bool) := do
   let d ← gen n
   let usePos ← ProbComp.uniform Bool
   let N := d.p * d.q
-  let rRaw ← ProbComp.sampleModNat (n + (encNat N).length) N
-  let r := unitOrOne N rRaw
+  let r ← sampleNontrivialUnit n d.p d.q
   let sq := r * r % N
   let a := if usePos then sq else (N - sq) % N
   return (publicKey N a, secretKey N usePos r)
@@ -280,6 +344,170 @@ private theorem signedSq_nat_eq (d : ModulusDesc) (usePos : Bool) (u : (ZMod (d.
     rw [Units.val_neg, val_neg_unit d (u ^ 2), Nat.mod_eq_of_lt (u ^ 2).val.val_lt]
   · rfl
 
+private theorem exists_nontrivial_unit_of_mem_support_sampleNontrivialUnit (d : ModulusDesc)
+    (n r : ℕ) (hr : r ∈ (ProbComp.eval (sampleNontrivialUnit n d.p d.q)).support) :
+    ∃ rUnit : (ZMod (d.p * d.q))ˣ, rUnit ^ 2 ≠ 1 ∧ rUnit.val.val = r := by
+  have hp2 := d.two_lt_p
+  have hq2 := d.two_lt_q
+  have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
+  have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
+  have hcop : d.p.Coprime d.q := (Nat.coprime_primes d.prime_p d.prime_q).mpr d.ne_pq
+  have mkUnit {rp rq : ℕ} (hrp : 0 < rp ∧ rp < d.p) (hrq : 0 < rq ∧ rq < d.q)
+      (hnt : ¬ ((rp = 1 ∨ rp = d.p - 1) ∧ (rq = 1 ∨ rq = d.q - 1))) :
+      ∃ rUnit : (ZMod (d.p * d.q))ˣ, rUnit ^ 2 ≠ 1 ∧
+        rUnit.val.val = crtCombine d.p d.q rp rq (BinaryGcd.modInv d.p d.q) := by
+    have mk {p x : ℕ} [Fact p.Prime] (hx : 0 < x ∧ x < p) : ∃ u : (ZMod p)ˣ, u.val.val = x := by
+      have : NeZero p := ⟨(Fact.out : p.Prime).ne_zero⟩
+      have hcx : x.Coprime p :=
+        ((Fact.out : p.Prime).coprime_iff_not_dvd.mpr fun hd =>
+          absurd (Nat.le_of_dvd hx.1 hd) (by omega)).symm
+      exact ⟨ZMod.unitOfCoprime x hcx, by rw [ZMod.coe_unitOfCoprime, ZMod.val_natCast_of_lt hx.2]⟩
+    obtain ⟨up, hvp⟩ := mk hrp
+    obtain ⟨uq, hvq⟩ := mk hrq
+    refine ⟨(unitsChineseRemainder hcop).symm (up, uq), fun hsq => hnt ?_, ?_⟩
+    · have hp := congrArg (unitsChineseRemainder hcop) hsq
+      rw [map_pow, map_one, (unitsChineseRemainder hcop).apply_symm_apply] at hp
+      exact ⟨hvp ▸ (unit_sq_eq_one_iff_val up).mp (congrArg Prod.fst hp),
+        hvq ▸ (unit_sq_eq_one_iff_val uq).mp (congrArg Prod.snd hp)⟩
+    · rw [← crtCombine_modInv_units_val hcop up uq, hvp, hvq]
+  supp_cases hr [sampleNontrivialUnit] with ⟨xp, hxp, xq, hxq, hbody⟩
+  have := ProbComp.lt_of_mem_support_sampleModNat (by omega) hxp
+  have := ProbComp.lt_of_mem_support_sampleModNat (by omega) hxq
+  split_ifs at hbody with hbad hp5
+  · supp_cases hbody with ⟨yp, hyp, rfl⟩
+    have := ProbComp.lt_of_mem_support_sampleModNat (by omega) hyp
+    exact mkUnit (by omega) (by omega) (by omega)
+  · supp_cases hbody with ⟨yq, hyq, rfl⟩
+    have := Nat.odd_iff.mp (d.prime_p.odd_of_ne_two (by omega))
+    have := Nat.odd_iff.mp (d.prime_q.odd_of_ne_two (by omega))
+    have := d.ne_pq
+    have := ProbComp.lt_of_mem_support_sampleModNat (by omega) hyq
+    exact mkUnit (by omega) (by omega) (by omega)
+  · supp_cases hbody with rfl
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hbad
+    exact mkUnit (by omega) (by omega) (by omega)
+
+private theorem closeTo_sampleUnitZMod_two_pow {p : ℕ} [Fact p.Prime] (n : ℕ) :
+    CloseTo (ProbComp.eval (sampleUnitZMod p (n + 2 + (encNat p).length)))
+      (PMF.uniformOfFintype (ZMod p)ˣ) ((1 / 2 ^ (n + 2) : ℝ≥0) : ℝ≥0∞) := by
+  refine (closeTo_uniform_sampleUnitZMod p (n + 2 + (encNat p).length)).symm.mono ?_
+  have hlt : p - 1 ≤ 2 ^ (encNat p).length := by
+    rw [encNat_apply, Nat.size_eq_bits_len]
+    exact (Nat.sub_le p 1).trans (Nat.lt_size_self p).le
+  rw [ENNReal.coe_le_coe, div_le_div_iff₀ (by positivity) (by positivity), one_mul,
+    pow_add 2 (n + 2)]
+  exact_mod_cast (Nat.mul_le_mul_right (2 ^ (n + 2)) hlt).trans_eq (Nat.mul_comm _ _)
+
+private noncomputable def sampleNontrivialUnitStep (d : ModulusDesc) (n : ℕ)
+    (pq : (ZMod d.p)ˣ × (ZMod d.q)ˣ) : PMF ℕ :=
+  let rp := pq.1.val.val
+  let rq := pq.2.val.val
+  if (rp == 1 || rp == d.p - 1) && (rq == 1 || rq == d.q - 1) then
+    if 5 ≤ d.p then
+      (ProbComp.eval (ProbComp.sampleModNat (n + 2 + (encNat d.p).length) (d.p - 3))).map
+        fun yp => crtCombine d.p d.q (yp + 2) rq (BinaryGcd.modInv d.p d.q)
+    else
+      (ProbComp.eval (ProbComp.sampleModNat (n + 2 + (encNat d.q).length) (d.q - 3))).map
+        fun yq => crtCombine d.p d.q rp (yq + 2) (BinaryGcd.modInv d.p d.q)
+  else
+    PMF.pure (crtCombine d.p d.q rp rq (BinaryGcd.modInv d.p d.q))
+
+private theorem eval_sampleNontrivialUnit_eq_bind (d : ModulusDesc) (n : ℕ) :
+    ProbComp.eval (sampleNontrivialUnit n d.p d.q) =
+      (ProbComp.eval (sampleUnitZMod d.p (n + 2 + (encNat d.p).length))).bind fun up =>
+        (ProbComp.eval (sampleUnitZMod d.q (n + 2 + (encNat d.q).length))).bind fun uq =>
+          sampleNontrivialUnitStep d n (up, uq) := by
+  have : NeZero (d.p - 1) := ⟨by have := d.two_lt_p; omega⟩
+  have : NeZero (d.q - 1) := ⟨by have := d.two_lt_q; omega⟩
+  have hval {p x : ℕ} [Fact p.Prime] [NeZero (p - 1)] (hx : x < p - 1) :
+      ((zmodPredEquivUnits p (x : ZMod (p - 1)) : (ZMod p)ˣ) : ZMod p).val = x + 1 := by
+    have : NeZero p := ⟨(Fact.out : p.Prime).ne_zero⟩
+    rw [val_zmodPredEquivUnits, ZMod.val_natCast_of_lt hx, ZMod.val_natCast_of_lt (by omega)]
+  simp only [sampleNontrivialUnit, sampleUnitZMod, ProbComp.eval_bind, ProbComp.eval_map,
+    PMF.bind_map]
+  refine PMF.bind_congr_on_support _ _ _ fun xp hxp =>
+    PMF.bind_congr_on_support _ _ _ fun xq hxq => ?_
+  simp only [sampleNontrivialUnitStep, Function.comp_apply,
+    hval (ProbComp.lt_of_mem_support_sampleModNat (by have := d.two_lt_p; omega) hxp),
+    hval (ProbComp.lt_of_mem_support_sampleModNat (by have := d.two_lt_q; omega) hxq)]
+  split_ifs <;> simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map, Function.comp_def]
+
+private theorem bad_trivialRoots_toOuterMeasure_le (d : ModulusDesc) (n : ℕ) (hn : 3 ≤ n)
+    (hsize : n ≤ d.p.size ∧ n ≤ d.q.size) :
+    (PMF.uniformOfFintype ((ZMod d.p)ˣ × (ZMod d.q)ˣ)).toOuterMeasure
+      (↑(({1, -1} : Finset (ZMod d.p)ˣ) ×ˢ ({1, -1} : Finset (ZMod d.q)ˣ))) ≤
+      ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+  classical
+  have hpos : 0 < (d.p - 1) * (d.q - 1) :=
+    Nat.mul_pos (by have := d.two_lt_p; omega) (by have := d.two_lt_q; omega)
+  have hmul : 2 * 2 ^ n ≤ (d.p - 1) * (d.q - 1) :=
+    (by rw [← pow_add, ← pow_succ']; exact Nat.pow_le_pow_right (by norm_num) (by omega) :
+      2 * 2 ^ n ≤ 2 ^ (n - 1) * 2 ^ (n - 1)).trans (Nat.mul_le_mul
+      (two_pow_pred_le_prime_sub_one d.prime_p d.two_lt_p hsize.1)
+      (two_pow_pred_le_prime_sub_one d.prime_q d.two_lt_q hsize.2))
+  rw [Probability.PMF.toOuterMeasure_uniformOfFintype, ← div_eq_mul_inv, Fintype.card_prod,
+    ZMod.card_units_eq_totient, ZMod.card_units_eq_totient, Nat.totient_prime d.prime_p,
+    Nat.totient_prime d.prime_q, ← ENNReal.coe_natCast, ← ENNReal.coe_natCast,
+    ← ENNReal.coe_div (Nat.cast_ne_zero.mpr hpos.ne'), ENNReal.coe_le_coe,
+    div_le_div_iff₀ (Nat.cast_pos.mpr hpos) (by positivity)]
+  simp only [Finset.mem_coe, Finset.filter_mem_eq_inter, Finset.univ_inter, Finset.card_product]
+  have hcard : ({1, -1} : Finset (ZMod d.p)ˣ).card * ({1, -1} : Finset (ZMod d.q)ˣ).card ≤ 4 :=
+    Nat.mul_le_mul Finset.card_le_two Finset.card_le_two
+  exact_mod_cast (Nat.mul_le_mul_right (2 ^ n) hcard).trans (by nlinarith)
+
+/-- `sampleNontrivialUnit n d.p d.q` lies within `5 / 2 ^ n` statistical distance (`CloseTo`) of
+the uniform unit distribution on `(ZMod (d.p * d.q))ˣ` whenever `d.p` and `d.q` each have at least
+`n` bits. -/
+theorem closeTo_sampleNontrivialUnit (d : ModulusDesc) (n : ℕ)
+    (hsize : n ≤ d.p.size ∧ n ≤ d.q.size) :
+    CloseTo (ProbComp.eval (sampleNontrivialUnit n d.p d.q))
+      ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val)
+      ((5 : ℝ≥0) / 2 ^ n : ℝ≥0) := by
+  by_cases hn : n ≤ 2
+  · intro E
+    refine (Probability.PMF.toOuterMeasure_le_one _ _).trans (le_add_left ?_)
+    rw [← ENNReal.coe_one, ENNReal.coe_le_coe, one_le_div (by positivity)]
+    exact (pow_le_pow_right₀ (by norm_num) hn).trans (by norm_num)
+  · have hcop : d.p.Coprime d.q := (Nat.coprime_primes d.prime_p d.prime_q).mpr d.ne_pq
+    have hstep1 : CloseTo (ProbComp.eval (sampleNontrivialUnit n d.p d.q))
+        ((PMF.uniformOfFintype ((ZMod d.p)ˣ × (ZMod d.q)ˣ)).bind
+          (sampleNontrivialUnitStep d n)) ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
+      have hhalf : ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) =
+          ((1 / 2 ^ (n + 2) : ℝ≥0) : ℝ≥0∞) + ((1 / 2 ^ (n + 2) : ℝ≥0) : ℝ≥0∞) :=
+        ENNReal.coe_inj.mpr (NNReal.eq (by push_cast; ring))
+      rw [eval_sampleNontrivialUnit_eq_bind d n, ← Probability.PMF.uniformOfFintype_prod,
+        PMF.bind_bind, hhalf]
+      refine CloseTo.bind (closeTo_sampleUnitZMod_two_pow n) fun up _ => ?_
+      simpa only [PMF.bind_map, Function.comp_def] using
+        (closeTo_sampleUnitZMod_two_pow n).bind_left fun uq =>
+          sampleNontrivialUnitStep d n (up, uq)
+    have hstep2 : CloseTo
+        ((PMF.uniformOfFintype ((ZMod d.p)ˣ × (ZMod d.q)ˣ)).bind
+          (sampleNontrivialUnitStep d n))
+        ((PMF.uniformOfFintype (ZMod (d.p * d.q))ˣ).map fun u => u.val.val)
+        ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      rw [← Probability.PMF.uniformOfFintype_map_equiv (unitsChineseRemainder hcop).symm.toEquiv,
+        PMF.map_comp, PMF.map]
+      refine (CloseTo.bind_of_bad _
+          (↑(({1, -1} : Finset (ZMod d.p)ˣ) ×ˢ ({1, -1} : Finset (ZMod d.q)ˣ)))
+          (δ := 0) fun ⟨up, uq⟩ _ hnb => ?_).mono (by
+            rw [add_zero]; exact bad_trivialRoots_toOuterMeasure_le d n (by omega) hsize)
+      have hcond : ((up.val.val == 1 || up.val.val == d.p - 1) &&
+            (uq.val.val == 1 || uq.val.val == d.q - 1)) = false :=
+        Bool.eq_false_iff.mpr fun h => hnb <| by
+          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, ← unit_sq_eq_one_iff_val,
+            ← Units.val_eq_one, Units.val_pow_eq_pow_val, sq_eq_one_iff] at h
+          simp only [Finset.mem_coe, Finset.mem_product, Finset.mem_insert, Finset.mem_singleton]
+          exact ⟨h.1.imp Units.ext Units.ext, h.2.imp Units.ext Units.ext⟩
+      have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
+      have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
+      simp only [sampleNontrivialUnitStep, hcond, Bool.false_eq_true, ↓reduceIte,
+        crtCombine_modInv_units_val hcop, Function.comp_apply]
+      exact CloseTo.refl _
+    refine (hstep1.trans hstep2).mono ?_
+    rw [← ENNReal.coe_add, ENNReal.coe_le_coe, pow_succ', ← div_div, ← add_div]
+    exact div_le_div_of_nonneg_right (by norm_num) (by positivity)
+
 private theorem closeTo_keyGen_idealPublicKeyLaw {gen : ℕ → ProbComp ModulusDesc} {n : ℕ}
     (hblum : ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
     (hsize : ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size) :
@@ -309,8 +537,7 @@ private theorem closeTo_keyGen_idealPublicKeyLaw {gen : ℕ → ProbComp Modulus
   rw [hright]
   refine CloseTo.bind_right (PMF.uniformOfFintype Bool) fun usePos _ => ?_
   simpa only [pmf_norm, PMF.map, Function.comp_def, post] using
-    (closeTo_sampleModNat_unitOrOne d.prime_p d.prime_q d.ne_pq
-      (hsize d hd).1 (hsize d hd).2).map (post usePos)
+    (closeTo_sampleNontrivialUnit d n (hsize d hd)).map (post usePos)
 
 /-! ### Encryption, decryption, and bitwise lifting -/
 
@@ -323,15 +550,48 @@ encryptBitNat N ((N - a % N) % N) t₂)`. -/
 @[expose] def encryptPairNat (N a t₁ t₂ : ℕ) : ℕ × ℕ :=
   (encryptBitNat N a t₁, encryptBitNat N ((N - a % N) % N) t₂)
 
-/-- Probabilistic Cocks 1-bit encryption under `pk = publicKey N a`: sample two independent masks
-`t₁, t₂ ← sampleJacobiSign m n N`, guard with `unitOrOne N`, and encode `encryptPairNat`. -/
-@[expose] noncomputable def encrypt (n : ℕ) (pk : List Bool) (m : Bool) : ProbComp (List Bool) := do
+/-- Decidable canonical validation of a single-identity Cocks public key `pk = publicKey N a`:
+checks canonical `encProd encNat encNat` framing, odd modulus `1 < N`, residue range
+`0 < a < N`, and coprimality `Nat.gcd a N = 1`. -/
+@[expose] def isValidPublicKey (pk : List Bool) : Bool :=
   let N := ofBits (undelimit pk)
   let a := ofBits (dropDelimited pk)
-  let t₁ ← sampleJacobiSign m n N
-  let t₂ ← sampleJacobiSign m n N
-  let p := encryptPairNat N a (unitOrOne N t₁) (unitOrOne N t₂)
-  return encProd encNat encNat p
+  (pk == publicKey N a) && decide (1 < N) && decide (N % 2 = 1) &&
+    decide (0 < a) && decide (a < N) && decide (Nat.gcd a N = 1)
+
+private theorem isValidPublicKey_publicKey_unit (d : ModulusDesc) (a : (ZMod (d.p * d.q))ˣ) :
+    isValidPublicKey (publicKey (d.p * d.q) a.val.val) = true := by
+  have hpos : 0 < a.val.val := Nat.pos_of_ne_zero fun h => a.ne_zero ((ZMod.val_eq_zero _).mp h)
+  have hp_odd := Nat.odd_iff.mp (d.prime_p.odd_of_ne_two (by have := d.two_lt_p; omega))
+  have hq_odd := Nat.odd_iff.mp (d.prime_q.odd_of_ne_two (by have := d.two_lt_q; omega))
+  simp only [isValidPublicKey, publicKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
+    beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq, true_and]
+  exact ⟨⟨⟨⟨d.one_lt_mul, by rw [Nat.mul_mod, hp_odd, hq_odd]⟩, hpos⟩, a.val.val_lt⟩,
+    ZMod.val_coe_unit_coprime a⟩
+
+private theorem computableInPolyTime_isValidPublicKey :
+    ComputableInPolyTime isValidPublicKey encBits encBool := by
+  have _ := @ComputableInPolyTime.binary_gcd'
+  realize_ppt [isValidPublicKey, publicKey]
+
+attribute [local fun_prop] computableInPolyTime_isValidPublicKey
+
+/-- Probabilistic Cocks 1-bit encryption under `pk = publicKey N a`: validate canonical public-key
+framing and unit-residue range via `isValidPublicKey pk`, sample two independent optional masks
+`t₁, t₂ ← sampleJacobiSign m n N`, and return `encProd encNat encNat (encryptPairNat N a t₁ t₂)`
+when both trials succeed, failing closed to `[]` on invalid keys or trial exhaustion. -/
+@[expose] noncomputable def encrypt (n : ℕ) (pk : List Bool) (m : Bool) : ProbComp (List Bool) :=
+  if isValidPublicKey pk then do
+    let N := ofBits (undelimit pk)
+    let a := ofBits (dropDelimited pk)
+    let t₁ ← sampleJacobiSign m n N
+    let t₂ ← sampleJacobiSign m n N
+    if t₁.isSome && t₂.isSome then
+      return encProd encNat encNat (encryptPairNat N a (t₁.getD 0) (t₂.getD 0))
+    else
+      return []
+  else
+    pure []
 
 /-- Deterministic Cocks 1-bit decryption under `sk = secretKey N usePos r`: select branch `c`
 from `ct` using `usePos` and return `true` iff `jacobiSym ((c + 2 * r) % N : ℤ) N = -1`. -/
@@ -366,7 +626,15 @@ attribute [local fun_prop] computableInPolyTime_encryptBitNat
 @[program_certificate]
 theorem isPPTOn_encrypt :
     IsPPTOn (encKeyedInput encBool) encBits (fun ⟨n, pk, m⟩ => encrypt n pk m) := by
-  realize_ppt [encrypt, encryptPairNat]
+  have _ := @ComputableInPolyTime.optionIsSome
+  have _ := @ComputableInPolyTime.optionGetD
+  have hcond : ComputableInPolyTime
+      (fun x : ℕ × List Bool × Bool => decide (isValidPublicKey x.2.1 = true))
+      (encKeyedInput encBool) encBool := by
+    simp only [Bool.decide_eq_true]
+    realize_ppt
+  refine IsPPTOn.ite hcond ?_ (by realize_ppt)
+  realize_ppt [encryptPairNat]
 
 /-- `decrypt` is computable in polynomial time. -/
 theorem computableInPolyTime_decrypt :
@@ -408,36 +676,56 @@ private theorem closeTo_encryptBitNat_idealEncryptBit (d : ModulusDesc) (m : Boo
     (x : ZMod (d.p * d.q)) :
     CloseTo
       ((ProbComp.eval (sampleJacobiSign m n (d.p * d.q))).map
-        fun t => encryptBitNat (d.p * d.q) x.val (unitOrOne (d.p * d.q) t))
-      ((idealEncryptBit d x m).map ZMod.val)
+        fun o => o.map fun t => encryptBitNat (d.p * d.q) x.val t)
+      ((idealEncryptBit d x m).map fun c => some c.val)
       ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
   have hright :
-      (idealEncryptBit d x m).map ZMod.val =
-      ((PMF.uniformOfFintype (jacobiSignSet d.p d.q m)).map fun u => u.val.val.val).map
-        fun t => encryptBitNat (d.p * d.q) x.val (unitOrOne (d.p * d.q) t) := by
+      ((idealEncryptBit d x m).map fun c => some c.val) =
+      ((PMF.uniformOfFintype (jacobiSignSet d.p d.q m)).map fun u => some u.val.val.val).map
+        fun o => o.map fun t => encryptBitNat (d.p * d.q) x.val t := by
     simp only [idealEncryptBit, PMF.map_comp]
     congr 1; funext u
-    simp only [Function.comp_def, unitOrOne_val_coe_unit, encryptBitNat_eq_encryptBit_val]
+    simp only [Function.comp_def, Option.map_some, encryptBitNat_eq_encryptBit_val]
   rw [hright]
   exact (closeTo_sampleJacobiSign d m n).map _
+
+private def encryptPairOpt (c₁ c₂ : Option ℕ) : Option (ℕ × ℕ) :=
+  if c₁.isSome && c₂.isSome then some (c₁.getD 0, c₂.getD 0) else none
+
+private theorem ite_isSome_eq_elim_encryptPairOpt {α : Type*} (f g : ℕ → ℕ) (k : ℕ × ℕ → α)
+    (z : α) (t₁ t₂ : Option ℕ) :
+    (if t₁.isSome && t₂.isSome then k (f (t₁.getD 0), g (t₂.getD 0)) else z) =
+      (encryptPairOpt (t₁.map f) (t₂.map g)).elim z k := by
+  cases t₁ <;> cases t₂ <;> rfl
+
+private theorem ite_isSome_pair_map_fst (usePos : Bool) (f : ℕ → ℕ) (c₂ : ℕ) (t₁ : Option ℕ)
+    (b : Bool) :
+    (if t₁.isSome && b then
+        encProd encNat encNat (if usePos then (f (t₁.getD 0), c₂) else (c₂, f (t₁.getD 0)))
+      else []) =
+      (if (t₁.map f).isSome && b then
+        encProd encNat encNat
+          (if usePos then ((t₁.map f).getD 0, c₂) else (c₂, (t₁.map f).getD 0))
+      else []) := by
+  cases t₁ <;> rfl
 
 private theorem closeTo_sampleJacobiSign_pair (d : ModulusDesc)
     (m₁ m₂ : Bool) (n : ℕ) (x₁ x₂ : ZMod (d.p * d.q)) :
     CloseTo
       ((ProbComp.eval (sampleJacobiSign m₁ n (d.p * d.q))).bind fun t₁ =>
         (ProbComp.eval (sampleJacobiSign m₂ n (d.p * d.q))).map fun t₂ =>
-          (encryptBitNat (d.p * d.q) x₁.val (unitOrOne (d.p * d.q) t₁),
-            encryptBitNat (d.p * d.q) x₂.val (unitOrOne (d.p * d.q) t₂)))
+          encryptPairOpt (t₁.map (encryptBitNat (d.p * d.q) x₁.val))
+            (t₂.map (encryptBitNat (d.p * d.q) x₂.val)))
       ((idealEncryptBit d x₁ m₁).bind fun c₁ =>
-        (idealEncryptBit d x₂ m₂).map fun c₂ => (c₁.val, c₂.val))
+        (idealEncryptBit d x₂ m₂).map fun c₂ => some (c₁.val, c₂.val))
       ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   have hsum : ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) + ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) =
-      ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) :=
-    ENNReal.coe_inj.mpr (NNReal.eq (by push_cast; ring))
+      ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := ENNReal.coe_inj.mpr (NNReal.eq (by push_cast; ring))
   rw [← hsum]
-  simpa only [pmf_norm, PMF.map, Function.comp_def] using
+  simpa only [pmf_norm, PMF.map, Function.comp_def, encryptPairOpt, Option.isSome_some,
+    Bool.and_self, ↓reduceIte, Option.getD_some] using
     CloseTo.bind (closeTo_encryptBitNat_idealEncryptBit d m₁ n x₁) fun c₁ _ =>
-      (closeTo_encryptBitNat_idealEncryptBit d m₂ n x₂).map (c₁, ·)
+      (closeTo_encryptBitNat_idealEncryptBit d m₂ n x₂).map (encryptPairOpt c₁)
 
 /-- Replacing probabilistic `encrypt n (publicKey N a.val.val) m` by the ideal law
 `idealEncryptPair d a.val m` changes distributions by at most `1 / 2 ^ n` in `CloseTo`. -/
@@ -446,24 +734,15 @@ theorem closeTo_encrypt_idealEncrypt (d : ModulusDesc) (a : (ZMod (d.p * d.q))ˣ
     CloseTo (ProbComp.eval (encrypt n (publicKey (d.p * d.q) a.val.val) m))
       ((idealEncryptPair d a.val m).map fun p => encProd encNat encNat (p.1.val, p.2.val))
       ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-  have hmap := (closeTo_sampleJacobiSign_pair d m m n a.val (-a.val)).map (encProd encNat encNat)
-  have hleft :
-      (((ProbComp.eval (sampleJacobiSign m n (d.p * d.q))).bind fun t₁ =>
-        (ProbComp.eval (sampleJacobiSign m n (d.p * d.q))).map fun t₂ =>
-          (encryptBitNat (d.p * d.q) a.val.val (unitOrOne (d.p * d.q) t₁),
-            encryptBitNat (d.p * d.q) (-a.val).val (unitOrOne (d.p * d.q) t₂))).map
-        (encProd encNat encNat)) =
-      ProbComp.eval (encrypt n (publicKey (d.p * d.q) a.val.val) m) := by
-    simp only [encrypt, encryptPairNat, publicKey, undelimit_encProd, dropDelimited_encProd,
-      ofBits_encNat, ← val_neg_unit d a, pmf_norm, PMF.map, Function.comp_def]
-  have hright :
-      (((idealEncryptBit d a.val m).bind fun c₁ =>
-        (idealEncryptBit d (-a.val) m).map fun c₂ => (c₁.val, c₂.val)).map
-        (encProd encNat encNat)) =
-      ((idealEncryptPair d a.val m).map fun p => encProd encNat encNat (p.1.val, p.2.val)) := by
-    simp only [idealEncryptPair, pmf_norm, PMF.map, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-      Function.comp_def]
-  rwa [hleft, hright] at hmap
+  let finish : Option (ℕ × ℕ) → List Bool := fun o => o.elim [] (encProd encNat encNat)
+  have hmap := (closeTo_sampleJacobiSign_pair d m m n a.val (-a.val)).map finish
+  rw [encrypt, isValidPublicKey_publicKey_unit]
+  simpa only [↓reduceIte, encryptPairNat, publicKey, undelimit_encProd, dropDelimited_encProd,
+    ofBits_encNat, ← val_neg_unit d a, idealEncryptPair, finish, pmf_norm, PMF.map,
+    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, Function.comp_def, Option.elim_some,
+    apply_ite ProbComp.eval, ProbComp.eval_pure, ← apply_ite PMF.pure,
+    ite_isSome_eq_elim_encryptPairOpt (encryptBitNat (d.p * d.q) a.val.val)
+      (encryptBitNat (d.p * d.q) (-a.val).val) (encProd encNat encNat) []] using hmap
 
 private theorem decrypt_branch_of_unit (d : ModulusDesc) (usePos : Bool)
     {a r : ZMod (d.p * d.q)} (hr : r ^ 2 = if usePos then a else -a) (m : Bool)
@@ -563,13 +842,8 @@ private theorem bad_jacobi_fraction_le (d : ModulusDesc) (n : ℕ) (m : Bool)
     (hn : 3 ≤ n) (hsize : n ≤ d.p.size ∧ n ≤ d.q.size) :
     (((d.p - 1) + (d.q - 1) : ℕ) : ℝ≥0∞) / ((jacobiSignSet d.p d.q m).card : ℝ≥0∞) ≤
       ((8 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-  have hprime_ge {p : ℕ} (hp : p.Prime) (hp2 : 2 < p) (hs : n ≤ p.size) : 2 ^ (n - 1) ≤ p - 1 := by
-    have hpow : 2 ^ (n - 1) ≤ p := Nat.lt_size.mp (by omega : n - 1 < p.size)
-    have hne : 2 ^ (n - 1) ≠ p := fun heq => by
-      rcases (Nat.dvd_prime hp).mp (heq ▸ dvd_pow_self 2 (by omega)) with h | h <;> omega
-    omega
-  have hp1 := hprime_ge d.prime_p d.two_lt_p hsize.1
-  have hq1 := hprime_ge d.prime_q d.two_lt_q hsize.2
+  have hp1 := two_pow_pred_le_prime_sub_one d.prime_p d.two_lt_p hsize.1
+  have hq1 := two_pow_pred_le_prime_sub_one d.prime_q d.two_lt_q hsize.2
   have hnat : ((d.p - 1) + (d.q - 1)) * 2 ^ n ≤ 8 * (jacobiSignSet d.p d.q m).card := by
     have hcard := two_mul_card_jacobiSignSet d m
     have hsplit : 2 ^ n = 2 * 2 ^ (n - 1) := by
@@ -659,40 +933,27 @@ theorem toOuterMeasure_decrypt_encrypt_ne_le (d : ModulusDesc) (usePos : Bool)
 
 /-- Decompose any key pair in `(ProbComp.eval (keyGen gen n)).support` into a modulus descriptor
 `d` in the support of `gen n`, a sign bit `usePos`, and units `rUnit, aUnit` satisfying
-`aUnit = if usePos then rUnit ^ 2 else -(rUnit ^ 2)` and
+`rUnit ^ 2 ≠ 1`, `aUnit = if usePos then rUnit ^ 2 else -(rUnit ^ 2)`, and
 `(rUnit : ZMod (d.p * d.q)) ^ 2 = if usePos then (aUnit : ZMod (d.p * d.q)) else -aUnit`. -/
 theorem exists_keyGen_support {gen : ℕ → ProbComp ModulusDesc} {n : ℕ}
     {keys : List Bool × List Bool} (hkeys : keys ∈ (ProbComp.eval (keyGen gen n)).support) :
     ∃ d ∈ (ProbComp.eval (gen n)).support, ∃ (usePos : Bool) (rUnit aUnit : (ZMod (d.p * d.q))ˣ),
+      rUnit ^ 2 ≠ 1 ∧
       aUnit = (if usePos then rUnit ^ 2 else -(rUnit ^ 2)) ∧
       ((rUnit : ZMod (d.p * d.q)) ^ 2 =
         if usePos then (aUnit : ZMod (d.p * d.q)) else -aUnit) ∧
       keys = (publicKey (d.p * d.q) aUnit.val.val, secretKey (d.p * d.q) usePos rUnit.val.val) := by
-  supp_cases hkeys [keyGen] with ⟨d, hd, usePos, rRaw, hrRaw, rfl⟩
-  have hposN : 0 < d.p * d.q := Nat.pos_of_ne_zero (NeZero.ne (d.p * d.q))
-  have hrLt : rRaw < d.p * d.q := by
-    rw [ProbComp.eval_sampleModNat] at hrRaw
-    simp only [PMF.mem_support_map_iff] at hrRaw
-    obtain ⟨x, _, rfl⟩ := hrRaw
-    exact Nat.mod_lt _ hposN
-  have huLt : unitOrOne (d.p * d.q) rRaw < d.p * d.q := by
-    unfold unitOrOne; split_ifs
-    · exact hrLt
-    · exact d.one_lt_mul
-  let rUnit : (ZMod (d.p * d.q))ˣ :=
-    ZMod.unitOfCoprime (unitOrOne (d.p * d.q) rRaw) (coprime_unitOrOne (d.p * d.q) rRaw)
-  have hrVal : rUnit.val.val = unitOrOne (d.p * d.q) rRaw := by
-    rw [ZMod.coe_unitOfCoprime, ZMod.val_natCast_of_lt huLt]
+  supp_cases hkeys [keyGen] with ⟨d, hd, usePos, r, hr, rfl⟩
+  obtain ⟨rUnit, hnt, hrVal⟩ := exists_nontrivial_unit_of_mem_support_sampleNontrivialUnit d n r hr
   let aUnit : (ZMod (d.p * d.q))ˣ := if usePos then rUnit ^ 2 else -(rUnit ^ 2)
   have haVal : aUnit.val.val =
-      (if usePos then unitOrOne (d.p * d.q) rRaw * unitOrOne (d.p * d.q) rRaw % (d.p * d.q)
-        else (d.p * d.q - unitOrOne (d.p * d.q) rRaw * unitOrOne (d.p * d.q) rRaw % (d.p * d.q)) %
-          (d.p * d.q)) := by
+      (if usePos then r * r % (d.p * d.q)
+        else (d.p * d.q - r * r % (d.p * d.q)) % (d.p * d.q)) := by
     rw [← hrVal]; exact (signedSq_nat_eq d usePos rUnit).symm
   have hrSq : (rUnit : ZMod (d.p * d.q)) ^ 2 =
       if usePos then (aUnit : ZMod (d.p * d.q)) else -aUnit := by
     cases usePos <;> simp [aUnit]
-  refine ⟨d, hd, usePos, rUnit, aUnit, rfl, hrSq, ?_⟩
+  refine ⟨d, hd, usePos, rUnit, aUnit, hnt, rfl, hrSq, ?_⟩
   rw [← haVal, ← hrVal]
 
 /-- Over any key pair `(pk, sk)` in the support of `keyGen gen n` arising from moduli whose prime
@@ -705,7 +966,7 @@ theorem toOuterMeasure_decrypt_encrypt_keyGen_ne_le {gen : ℕ → ProbComp Modu
     (m : Bool) :
     (ProbComp.eval (encrypt n keys.1 m)).toOuterMeasure {ct | decrypt keys.2 ct ≠ m} ≤
       ((9 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-  obtain ⟨d, hd, usePos, rUnit, aUnit, -, hrSq, rfl⟩ := exists_keyGen_support hkeys
+  obtain ⟨d, hd, usePos, rUnit, aUnit, -, -, hrSq, rfl⟩ := exists_keyGen_support hkeys
   dsimp only
   exact toOuterMeasure_decrypt_encrypt_ne_le d usePos (r := rUnit.val) hrSq m n (hsize d hd)
 
@@ -763,17 +1024,22 @@ private noncomputable def qrChallenge (adversary : Encryption.Adversary)
   let negY := (N - y % N) % N
   let t₁ ← sampleJacobiSign m n N
   let t₂ ← sampleJacobiSign false n N
-  let cY := encryptBitNat N y (unitOrOne N t₁)
-  let cNegY := encryptBitNat N negY (unitOrOne N t₂)
-  let ct := encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+  let ct :=
+    if t₁.isSome && t₂.isSome then
+      let cY := encryptBitNat N y (t₁.getD 0)
+      let cNegY := encryptBitNat N negY (t₂.getD 0)
+      encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+    else
+      []
   adversary.guess n state ct
 
 /-- **Single-bit QR reduction distinguisher** for single-identity public-key Cocks encryption:
 given a QR challenge `(N, y)` with `y ∈ J_N^{+1}`, sample a fair branch bit `usePos`, publish
 `pk = publicKey N (if usePos then y else (-y mod N))`, run `adversary.choose n pk`, draw a uniform
 bit `bit`, encrypt `msg_bit` in the `y`-branch and `false` in the `(-y)`-branch using
-`sampleJacobiSign`, and return `guess ^^ bit`. Its behavioral interface is given by
-`isPPTOn_qrDistinguisher` and `advantage_game_le_qr`. -/
+`sampleJacobiSign` (failing closed to `[]` if either sampler returns `none`), and return
+`guess ^^ bit`. Its behavioral interface is given by `isPPTOn_qrDistinguisher` and
+`advantage_game_le_qr`. -/
 noncomputable def qrDistinguisher (adversary : Encryption.Adversary)
     (n : ℕ) (input : ℕ × ℕ) : ProbComp Bool := do
   let usePos ← ProbComp.uniform Bool
@@ -791,6 +1057,8 @@ noncomputable def qrDistinguisher (adversary : Encryption.Adversary)
 @[program_certificate]
 theorem isPPTOn_qrDistinguisher {adversary : Encryption.Adversary} (hA : adversary.IsPPT) :
     IsPPTOn encQRInput encBool (fun input => qrDistinguisher adversary input.1 input.2) := by
+  have _ := @ComputableInPolyTime.optionIsSome
+  have _ := @ComputableInPolyTime.optionGetD
   realize_ppt [qrDistinguisher, qrChallenge, publicKey]
 
 /-- Unfolded `ProbComp.eval` form of `qrDistinguisher` exposing the `usePos` coin flip and the
@@ -806,9 +1074,13 @@ theorem eval_qrDistinguisher (adversary : Encryption.Adversary) (n N y : ℕ) :
         let m := if bit then choice.msg₁ else choice.msg₀
         let t₁ ← sampleJacobiSign m n N
         let t₂ ← sampleJacobiSign false n N
-        let cY := encryptBitNat N y (unitOrOne N t₁)
-        let cNegY := encryptBitNat N negY (unitOrOne N t₂)
-        let ct := encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+        let ct :=
+          if t₁.isSome && t₂.isSome then
+            let cY := encryptBitNat N y (t₁.getD 0)
+            let cNegY := encryptBitNat N negY (t₂.getD 0)
+            encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+          else
+            []
         let guess ← adversary.guess n choice.state ct
         return guess ^^ bit := by
   simp only [qrDistinguisher, qrChallenge, ProbComp.eval_bind, bind_assoc]
@@ -851,21 +1123,24 @@ private theorem advantage_qrMix_false_le (setup : ℕ → PMF ModulusDesc)
     PMF.monad_bind_eq_bind]
   peel_binds d y usePos choice
   let N := d.p * d.q
-  let cont (cY : ℕ) : Game :=
+  let cont (cY : Option ℕ) : Game :=
     (ProbComp.eval (sampleJacobiSign false n N)).bind fun t₂ =>
-      ProbComp.eval (adversary.guess n choice.state (encProd encNat encNat
-        (if usePos then (cY, encryptBitNat N ((N - y.val.val.val % N) % N) (unitOrOne N t₂))
-         else (encryptBitNat N ((N - y.val.val.val % N) % N) (unitOrOne N t₂), cY))))
+      ProbComp.eval (adversary.guess n choice.state (if cY.isSome && t₂.isSome then
+        encProd encNat encNat
+          (if usePos then (cY.getD 0, encryptBitNat N ((N - y.val.val.val % N) % N) (t₂.getD 0))
+           else (encryptBitNat N ((N - y.val.val.val % N) % N) (t₂.getD 0), cY.getD 0))
+        else []))
   have hstep (b : Bool) :
       Game.advantage
         ((ProbComp.eval (sampleJacobiSign b n N)).bind fun t₁ =>
-          cont (encryptBitNat N y.val.val.val (unitOrOne N t₁)))
-        (((idealEncryptBit d y.val.val false).map ZMod.val).bind cont) ≤
+          cont (t₁.map (encryptBitNat N y.val.val.val)))
+        (((idealEncryptBit d y.val.val false).map fun c => some c.val).bind cont) ≤
         (1 / 2 ^ (n + 1) : ℝ≥0) := by
     rw [idealEncryptBit_eq_of_mem_positiveNonresidues d y.property false b]
     simpa only [PMF.bind_map, Function.comp_def, N] using
       Game.advantage_bind_le_of_closeTo
         (closeTo_encryptBitNat_idealEncryptBit d b n y.val.val) cont
+  simp only [ite_isSome_pair_map_fst usePos (encryptBitNat (d.p * d.q) y.val.val.val)]
   have hsum : (1 / 2 ^ (n + 1) : ℝ≥0) + (1 / 2 ^ (n + 1) : ℝ≥0) = (1 / 2 ^ n : ℝ≥0) := by
     rw [pow_succ]; ring
   rw [← hsum]
@@ -881,26 +1156,29 @@ private theorem advantage_qrChallenge_qr_le (adversary : Encryption.Adversary)
         (if usePos then y else -y : (ZMod (d.p * d.q))ˣ).val.val) m)).bind fun ct =>
         ProbComp.eval (adversary.guess n st ct)) ≤ (2 / 2 ^ n : ℝ≥0) := by
   let k (ct : List Bool) : Game := ProbComp.eval (adversary.guess n st ct)
-  let mkCT (p : ℕ × ℕ) : List Bool := encProd encNat encNat (if usePos then p else (p.2, p.1))
+  let mkCT (o : Option (ℕ × ℕ)) : List Bool :=
+    o.elim [] fun p => encProd encNat encNat (if usePos then p else (p.2, p.1))
   let idealLhs : Game :=
     ((idealEncryptBit d y.val m).bind fun cY =>
-      (idealEncryptBit d (-y.val) false).map fun cNegY => (cY.val, cNegY.val)).bind (k ∘ mkCT)
+      (idealEncryptBit d (-y.val) false).map fun cNegY => some (cY.val, cNegY.val)).bind (k ∘ mkCT)
   have hstep1 : Game.advantage
       (ProbComp.eval (qrChallenge adversary n (d.p * d.q) y.val.val usePos m st)) idealLhs ≤
       (1 / 2 ^ n : ℝ≥0) := by
-    simpa only [qrChallenge, idealLhs, pmf_norm, ← val_neg_unit d y, k, mkCT,
-      Function.comp_def] using
+    simpa only [qrChallenge, idealLhs, pmf_norm, ← val_neg_unit d y, k, mkCT, Function.comp_def,
+      ite_isSome_eq_elim_encryptPairOpt (encryptBitNat (d.p * d.q) y.val.val)
+        (encryptBitNat (d.p * d.q) (-y.val).val)
+        (fun p => encProd encNat encNat (if usePos then p else (p.2, p.1))) []] using
       Game.advantage_bind_le_of_closeTo
         (closeTo_sampleJacobiSign_pair d m false n y.val (-y.val)) (k ∘ mkCT)
   have heq_ideal : idealLhs =
       ((idealEncryptPair d (if usePos then y else -y : (ZMod (d.p * d.q))ˣ).val m).map fun p =>
         encProd encNat encNat (p.1.val, p.2.val)).bind k := by
-    have hm_false : idealEncryptBit d (-y.val) false = idealEncryptBit d (-y.val) m := by
-      simpa only [Units.val_neg] using idealEncryptBit_eq_of_mem_positiveNonresidues d
-        (neg_mem_positiveNonresidues_of_mem_quadResidueSet d.p d.q hblum hy) false m
     dsimp only [idealLhs, idealEncryptPair, mkCT]
-    rw [hm_false]
-    simp only [pmf_norm, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, Function.comp_def]
+    rw [show idealEncryptBit d (-y.val) false = idealEncryptBit d (-y.val) m by
+      simpa only [Units.val_neg] using idealEncryptBit_eq_of_mem_positiveNonresidues d
+        (neg_mem_positiveNonresidues_of_mem_quadResidueSet d.p d.q hblum hy) false m]
+    simp only [pmf_norm, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, Function.comp_def,
+      Option.elim_some]
     cases usePos
     · simp only [Bool.false_eq_true, ↓reduceIte, Units.val_neg, neg_neg]
       pmf_swap
@@ -1043,9 +1321,7 @@ theorem wordINDCPA_cocksPKE {gen : ℕ → ProbComp ModulusDesc}
   have hpkBound : PolynomiallyBounded (fun n => 6 * sizeBound n + 1) := by fun_prop
   refine (indcpa_cocksPKE hblum hsize hQR).wordINDCPA_bitwiseEncrypt_of_publicKey_length_le
     hpkBound (fun n keys hkeys => ?_) isPPTOn_encrypt
-  supp_cases hkeys [keyGen] with ⟨d, hd, usePos, rRaw, _, rfl⟩
-  have hposN : 0 < d.p * d.q := Nat.pos_of_ne_zero (NeZero.ne (d.p * d.q))
-  refine length_publicKey_le (hupper n d hd).1 (hupper n d hd).2 ?_
-  cases usePos <;> exact Nat.mod_lt _ hposN
+  obtain ⟨d, hd, _, _, aUnit, -, -, -, rfl⟩ := exists_keyGen_support hkeys
+  exact length_publicKey_le (hupper n d hd).1 (hupper n d hd).2 aUnit.val.val_lt
 
 end Cslib.Crypto.CocksIBE

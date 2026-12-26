@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.BitString
 public import CslibFrontier.Computability.Probabilistic.Sampling
+public import CslibFrontier.Languages.Probabilistic.BitString.UniformBits
 
 /-!
 # Uniform fixed-width bit strings in strict polynomial time
@@ -21,6 +22,8 @@ uniform strict PPT whenever the width `k a` is computable in polynomial time in 
 
 * `Turing.MultiTapeTM.ComputableInPolyTime.uniformBitString`: the typed uniform sampler of
   `BitString (k a)` is uniform strict PPT.
+* `Turing.MultiTapeTM.ComputableInPolyTime.uniformBits`: the single-draw bit-list sampler
+  `Cslib.BitString.uniformBits (n a)` is uniform strict PPT.
 -/
 
 public section
@@ -36,3 +39,12 @@ theorem Turing.MultiTapeTM.ComputableInPolyTime.uniformBitString {α : Type}
   hk.sampleList.congr fun a => by
     rw [BitString.eval_sampleList, ProbComp.eval_map, ProbComp.eval_uniform]
     rfl
+
+/-- **Single-draw uniform bit-list words are strict PPT**: for a width `n a` computable in
+polynomial time in unary, `Cslib.BitString.uniformBits (n a)` is uniform strict PPT. -/
+@[fun_prop]
+theorem Turing.MultiTapeTM.ComputableInPolyTime.uniformBits {α : Type}
+    {input : α ↪ List Bool} {n : α → ℕ} (hn : ComputableInPolyTime n input encUnary) :
+    IsPPTOn input encBits fun a => BitString.uniformBits (n a) :=
+  hn.sampleList.congr fun a => by
+    rw [BitString.eval_sampleList, BitString.eval_uniformBits]
