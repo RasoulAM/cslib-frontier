@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 87 | 0 | 28 | 0 | 21 | **64.0%** | 58.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 134 | 4 | 73 | 0 | 89 | **46.0%** | 44.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 34 | 0 | 14 | 0 | 18 | **51.5%** | 23.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 86 | 2 | 36 | 0 | 201 | **27.1%** | 20.0% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **341** | **6** | **151** | **0** | **329** | **42.0%** | **33.3%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 87 | 2 | 35 | 0 | 201 | **27.4%** | 20.2% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **342** | **6** | **150** | **0** | **329** | **42.1%** | **33.4%** |
 
 ### Rationale for non-reusable items
 
@@ -33,7 +33,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 72 | 0 | 17 | 17 | **67.9%** |
-| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 52 | 2 | 15 | 6 | **72.0%** |
+| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 53 | 2 | 14 | 6 | **73.3%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 8 | 0 | 18 | 20 | **17.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
@@ -245,7 +245,7 @@ Audited 122 items (106 formalizable, 16 not reusable): **72 covered** (67.9% of 
 
 ## Chapter 3: Spectral structure and learning
 
-Audited 88 items (75 formalizable, 13 not reusable): **54 covered** (72.0% of formalizable; 52 direct, 2 source corrected), 15 partial, 6 not located.
+Audited 88 items (75 formalizable, 13 not reusable): **55 covered** (73.3% of formalizable; 53 direct, 2 source corrected), 14 partial, 6 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -332,7 +332,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **54 covered** (72.0% of fo
 | Ex. 3.38, Prove Theorem 3.38 from Exercise 3.16 | Exercise | 89 | **Not reusable.** Proof-completion exercise duplicating Theorem 3.38 (sample/query step in [KushilevitzMansour.lean](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour.lean)) with no separate reusable statement. |
 | Ex. 3.39, Deduce Theorem 3.37 from Goldreich–Levin | Exercise | 89 | **Not reusable.** Proof-completion exercise duplicating Theorem 3.37 with no separate reusable statement. |
 | Ex. 3.40, Confidence boosting from 9/10 to 1 - δ in PAC learning | Exercise | 89 | **Partial.** `Cslib.MachineLearning.UniformLearning.QueryLearner.bestOf` and `Cslib.MachineLearning.UniformLearning.QueryLearner.learns_bestOf` in [BestOf.lean](../CslibFrontier/MachineLearning/UniformLearning/BestOf.lean) formalize hypothesis testing/selection confidence amplification; full algorithmic runtime wrapper is not stated. |
-| Ex. 3.41, Single-batch reuse in the Low-Degree Algorithm and SQ learning | Exercise | 90 | **Partial.** Part (a) single-batch sample reuse is directly built into `Cslib.MachineLearning.UniformLearning.lowDegreeLearner_learns` in [LowDegree.lean](../CslibFrontier/MachineLearning/UniformLearning/LowDegree.lean), and Statistical Query low-degree learning is in [StatisticalQuery/LowDegree.lean](../CslibFrontier/MachineLearning/StatisticalQuery/LowDegree.lean); full part (b) SQ complexity wrapper not checked as exact match. |
+| Ex. 3.41, Single-batch reuse and distance voting in the Low-Degree Algorithm | Exercise | 90 | **Covered.** In [DistanceVote.lean](../CslibFrontier/MachineLearning/UniformLearning/DistanceVote.lean), `uniform_exists_abs_empiricalCoeff_sub_ge_sqrt_le` proves the simultaneous estimates from a single polynomial-size batch. `lowDegreeHypothesis_eq_signRound_distance_vote` gives the exact Krawtchouk weights. The source asks for a distance-weighted vote in (b). |
 | Ex. 3.42, Extending Goldreich–Levin to [-1, 1]-valued functions | Exercise | 90 | **Not located.** Real-valued `[-1, 1]` Goldreich–Levin list-decoding extension is not located. |
 | Ex. 3.43, Exact learning of linear functions from O(n) random examples | Exercise | 90 | **Not located.** Sample/algorithmic Gaussian-elimination learner for parities is not located. |
 | Ex. 3.44, Simpler query algorithm when τ ≥ 1/2 + ε | Exercise | 90 | **Not located.** Self-correction-based heavy-parity finder for `τ > 1/2` is not located. |
