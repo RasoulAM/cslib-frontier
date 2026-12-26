@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ExpApprox
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox
+public import CslibFrontier.Crypto.Computational.RLWE.TotalSums
 public import CslibFrontier.Foundations.Analysis.Softmax
 public import CslibFrontier.Init
 
-import CslibFrontier.Crypto.Computational.RLWE.TotalSums
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -38,7 +38,7 @@ homomorphic CKKS softmax evaluation with shift invariance (background: [CheonKim
    `softmax_apply_le_one`, `sum_softmax_eq_one`, and `softmax_sub_const`), and bounds the composed
    approximation `expApprox r_exp (x j) * invApprox r_inv (∑ i, expApprox r_exp (x i))` with no
    upper cap on `x` and no `|1 - S| ≤ 1 / 2` cap.
-2. **Leveled homomorphic softmax** (`ckksSumErr`, `ckksSoftmaxErr`, `ckksSoftmax`,
+2. **Leveled homomorphic softmax** (`ckksSoftmaxErr`, `ckksSoftmax`,
    `ckksSoftmax_phase_and_error_le`, `decrypt_ckksSoftmax_error_le`): subtracts a public real shift
    `c` at level `ℓ + 1 + r_inv + r_exp + 1`, evaluates `ckksExp` to level `ℓ_sum := ℓ + 1 + r_inv`,
    sums all `2 ^ m / 2` complex slots with `totalSumsCt`, drops the numerator `r_inv` levels via
@@ -47,12 +47,19 @@ homomorphic CKKS softmax evaluation with shift invariance (background: [CheonKim
 ## Scope
 
 * All bounds are deterministic worst-case canonical-embedding `ℓ_∞` bounds on real slot vectors
-  `Fin (2 ^ m / 2) → ℝ`. Choosing the shift `c` (for instance near `max_i x_i + log n` so that
-  `∑ i, exp (x i - c) ∈ (0, 2)`) keeps the denominator inside the convergence disk of `invApprox`
-  without consuming an extra multiplication level; exact shift invariance leaves the target
-  `softmax x` unchanged.
+  `Fin (2 ^ m / 2) → ℝ`. The convergence condition for `invApprox` applies to the approximate
+  denominator `S_app = ∑ i, expApprox r_exp (x i - c)`: whenever every shifted logit satisfies
+  `-(2 ^ r_exp : ℝ) ≤ x i - c`, `expApprox r_exp (x i - c) ≤ Real.exp (x i - c)` transfers the
+  exact upper bound `S_app ≤ ∑ i, Real.exp (x i - c)` (so choosing `c` with
+  `∑ i, Real.exp (x i - c) < 2` keeps `S_app < 2`), and at least one strict inequality
+  `-(2 ^ r_exp : ℝ) < x i - c` gives `0 < S_app` (hence `|1 - S_app| < 1`). If all shifted logits
+  equal `-(2 ^ r_exp : ℝ)` (e.g., two zero logits at `r_exp = 0, c = 1`), then `S_app = 0` and
+  `|1 - S_app| = 1`, meeting `hlow` with equality; `abs_softmaxApprox_sub_softmax_le` and
+  `decrypt_ckksSoftmax_error_le` still apply. Exact shift invariance leaves the target `softmax x`
+  unchanged without consuming an extra multiplication level.
 * `ckksSoftmax` is kept unexposed (matching `ckksExp`, `ckksInv`, and `ckksDiv`), while
-  `ckksSumErr` and `ckksSoftmaxErr` are `@[expose]` (reusing `dropLevelsErr` from
+  `ckksSoftmaxErr` is `@[expose]` (reusing `ckksTotalSumsErr` from
+  `CslibFrontier/Crypto/Computational/RLWE/TotalSums.lean` and `dropLevelsErr` from
   `CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`) so ordinary `module` clients can
   unfold and verify concrete noise budgets.
 * On `ckksSoftmax_phase_and_error_le` and `decrypt_ckksSoftmax_error_le`, the rotation-key and
@@ -72,8 +79,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.softmaxApprox`: real composition of `expApprox r_exp` and
   `invApprox r_inv`.
-* `Cslib.Crypto.RLWE.CKKS.ckksSumErr`, `Cslib.Crypto.RLWE.CKKS.ckksSoftmaxErr`: `@[expose]`
-  canonical-embedding `ℓ_∞` error bounds.
+* `Cslib.Crypto.RLWE.CKKS.ckksSoftmaxErr`: `@[expose]` canonical-embedding `ℓ_∞` error bound for
+  `ckksSoftmax`.
 * `Cslib.Crypto.RLWE.CKKS.ckksSoftmax`: leveled homomorphic CKKS softmax from level
   `ℓ + 1 + r_inv + r_exp + 1` to level `ℓ`.
 
@@ -124,10 +131,7 @@ theorem abs_softmaxApprox_sub_softmax_le {n r_exp r_inv : ℕ} (x : Fin n → �
   set Sa := ∑ i : Fin n, expApprox r_exp (x i)
   set S := ∑ i : Fin n, Real.exp (x i)
   have h2 : (0 : ℝ) < 2 ^ r_exp := by positivity
-  have he_nn (i : Fin n) : 0 ≤ expApprox r_exp (x i) :=
-    pow_nonneg (by
-      rw [one_add_div h2.ne']
-      exact div_nonneg (by linarith [hlow i]) h2.le) _
+  have he_nn (i : Fin n) : 0 ≤ expApprox r_exp (x i) := expApprox_nonneg (hlow i)
   have hS : 0 < S := Finset.sum_pos (fun i _ => Real.exp_pos (x i)) ⟨j, Finset.mem_univ j⟩
   rcases (show 0 ≤ Sa from Finset.sum_nonneg fun i _ => he_nn i).eq_or_lt with hSa0 | hSa
   · have hzero (i : Fin n) : expApprox r_exp (x i) = 0 :=
@@ -172,13 +176,6 @@ theorem abs_softmaxApprox_sub_softmax_le {n r_exp r_inv : ℕ} (x : Fin n → �
 
 /-! ### 2. Leveled Homomorphic CKKS Softmax -/
 
-/-- Canonical-embedding `ℓ_∞` error bound for `totalSumsCt` over all `2 ^ m / 2` complex slots at
-level `ℓ_sum`, starting from input slot error `E_e`. -/
-@[expose] noncomputable def ckksSumErr {m : ℕ} (P : LeveledParams m) (ℓ_sum : ℕ) (E_e : ℝ) : ℝ :=
-  (2 : ℝ) ^ (m - 1) * E_e +
-    ((2 ^ (m - 1) - 1 : ℕ) : ℝ) *
-      (((2 ^ m : ℕ) : ℝ) * ((P.ksLen ℓ_sum * 2 ^ m * (2 ^ P.b - 1) * P.kskBound : ℕ) : ℝ))
-
 /-- Canonical-embedding `ℓ_∞` error bound for `ckksSoftmax` from input shift bound `B`, denominator
 radius `M_y`, and input error `E_in`. -/
 @[expose] noncomputable def ckksSoftmaxErr {m : ℕ} (P : LeveledParams m)
@@ -186,7 +183,7 @@ radius `M_y`, and input error `E_in`. -/
   let ℓ_sum := ℓ + 1 + r_inv
   let E_e := ckksExpErr P r_exp ℓ_sum B (E_in + 1 / 2)
   let E_a := dropLevelsErr P (Real.exp B) r_inv (ℓ + 1) E_e
-  let E_b := ckksSumErr P ℓ_sum E_e
+  let E_b := ckksTotalSumsErr m (m - 1) P.b (P.ksLen ℓ_sum) P.kskBound E_e
   ckksDivErr P (Real.exp B) M_y r_inv ℓ E_a E_b
 
 /-- Leveled homomorphic CKKS softmax with public real shift `c`: subtracts `ckksScalar` of `c` at
@@ -300,14 +297,15 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
         hph_e hE_e
       have hE_s' j : ‖embedInt (pow_ne_zero m two_ne_zero) v_s j -
           (P.Δ ℓ_sum : ℂ) * ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ)‖ ≤
-          ckksSumErr P ℓ_sum (ckksExpErr P r_exp ℓ_sum B (E_in + 1 / 2)) := by
+          ckksTotalSumsErr m (m - 1) P.b (P.ksLen ℓ_sum) P.kskBound
+            (ckksExpErr P r_exp ℓ_sum B (E_in + 1 / 2)) := by
         have hsum : (∑ r : Fin (2 ^ (m - 1)),
               (expApprox r_exp (x ⟨(j.val + r.val) % (2 ^ m / 2),
                 Nat.mod_lt _ (halfDim_pos hm)⟩ - c) : ℂ)) =
             ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ) := by
           simpa only [Complex.ofReal_sum] using
             sum_rot_eq_sum hm (fun i => (expApprox r_exp (x i - c) : ℂ)) j
-        simpa only [hsum, ckksSumErr] using hE_s j
+        simpa only [hsum] using hE_s j
       have hM_yC (_ : r_inv ≠ 0) (_ : Fin (2 ^ m / 2)) :
           ‖1 - ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ)‖ ≤ M_y := by
         rw [← Complex.ofReal_one, ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs]
@@ -455,8 +453,8 @@ private theorem wit_softmax_err_lt :
     ckksSoftmaxErr witParams 2 2 0 1 (1 / 3) 6 < 2 ^ 23 := by
   have he1 : Real.exp 1 ≤ 3 := Real.exp_one_lt_d9.le.trans (by norm_num)
   simp only [ckksSoftmaxErr, ckksDivErr, ckksInvErr, ckksInvLoopErr, dropLevelsErr, dropErr,
-    ckksSumErr, ckksExpErr, repeatSquareErr, expBaseErr, linCombErr, mulRescaleErr, rescaleNoise,
-    Fin.sum_univ_one, Fin.prod_univ_two, witParams]
+    ckksTotalSumsErr, ckksExpErr, repeatSquareErr, expBaseErr, linCombErr, mulRescaleErr,
+    rescaleNoise, Fin.sum_univ_one, Fin.prod_univ_two, witParams]
   norm_num
   linarith
 
@@ -579,5 +577,36 @@ private example :
     simp only [softmaxApprox, expApprox, invApprox, Fin.sum_univ_two, Fin.prod_univ_one, y]
     norm_num
   exact ⟨fun j => softmax_sub_const x 1 j, hneg, by linarith [softmax_pos y 0]⟩
+
+-- Witness 4 (`Sa = 0` boundary): two zero logits with `r_exp = 0` and shift `c = 1` have exact
+-- shifted sum `2 / exp 1 ∈ (0, 2)` yet meet `hlow` with equality (`x i - c = -1 = -(2 ^ 0)`), so
+-- `Sa = 0` and `|1 - Sa| = 1`, while `abs_softmaxApprox_sub_softmax_le` holds for every `r_inv`.
+private example (r_inv : ℕ) :
+    let x : Fin 2 → ℝ := fun _ => 0
+    let xs : Fin 2 → ℝ := fun i => x i - 1
+    let Sa := ∑ i : Fin 2, expApprox 0 (xs i)
+    0 < ∑ i : Fin 2, Real.exp (xs i) ∧ ∑ i : Fin 2, Real.exp (xs i) < 2 ∧
+      Sa = 0 ∧ |1 - Sa| = 1 ∧
+      |softmaxApprox 0 r_inv xs 0 - softmax x 0| ≤
+        expApprox 0 (xs 0) * (|1 - Sa| ^ (2 ^ r_inv) / Sa) +
+          (∑ i : Fin 2, (xs i ^ 2 / 2 ^ 0) * Real.exp (xs i)) /
+            ∑ i : Fin 2, Real.exp (xs i) := by
+  intro x xs Sa
+  have hS_eq : ∑ i : Fin 2, Real.exp (xs i) = 2 / Real.exp 1 := by
+    simp only [Fin.sum_univ_two, xs, x, zero_sub, Real.exp_neg, div_eq_mul_inv]
+    ring
+  have he1 : (1 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+  have hS_pos : 0 < ∑ i : Fin 2, Real.exp (xs i) := hS_eq ▸ by positivity
+  have hS_lt : ∑ i : Fin 2, Real.exp (xs i) < 2 := by
+    rw [hS_eq, div_lt_iff₀ (Real.exp_pos 1)]
+    linarith
+  have hlow (i : Fin 2) : -(2 ^ 0 : ℝ) ≤ xs i := by norm_num [xs, x]
+  have hSa : Sa = 0 := by norm_num [Sa, Fin.sum_univ_two, expApprox, xs, x]
+  have hSa1 : |1 - Sa| = 1 := by
+    rw [hSa]
+    norm_num
+  have hana := abs_softmaxApprox_sub_softmax_le (r_exp := 0) (r_inv := r_inv) xs 0 hlow
+  rw [softmax_sub_const x 1 0] at hana
+  exact ⟨hS_pos, hS_lt, hSa, hSa1, hana⟩
 
 end Cslib.Crypto.RLWE.CKKS

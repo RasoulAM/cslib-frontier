@@ -24,9 +24,10 @@ it homomorphically in leveled CKKS using `ckksLinCombRescale` and `ckksScalar` (
 `CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev`) followed by `r` materialized squarings
 (background: [CheonKimKimSong2017]):
 
-1. **Real analysis** (`expApprox`, `expApprox_pos`, `exp_sub_expApprox_bounds`):
-   `0 < expApprox r x` for `-(2 ^ r : ℝ) < x`, and for all `-(2 ^ r : ℝ) ≤ x` (with no upper cap on
-   `x`), `0 ≤ Real.exp x - expApprox r x ≤ (x ^ 2 / 2 ^ r) * Real.exp x` (via
+1. **Real analysis** (`expApprox`, `expApprox_nonneg`, `expApprox_pos`, `exp_sub_expApprox_bounds`):
+   `0 ≤ expApprox r x` for `-(2 ^ r : ℝ) ≤ x`, `0 < expApprox r x` for `-(2 ^ r : ℝ) < x`, and for
+   all `-(2 ^ r : ℝ) ≤ x` (with no upper cap on `x`),
+   `0 ≤ Real.exp x - expApprox r x ≤ (x ^ 2 / 2 ^ r) * Real.exp x` (via
    `Real.one_add_div_pow_le_exp`, `Real.add_one_le_exp`, and `abs_pow_sub_pow_le`).
 2. **Repeated squaring** (`ckksRepeatSquare`, `repeatSquareErr`,
    `ckksRepeatSquare_phase_and_error_le`): `r` applications of `mulRescale` to a ciphertext and
@@ -66,7 +67,8 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.CKKS.exp_sub_expApprox_bounds`: one-sided real error bound.
-* `Cslib.Crypto.RLWE.CKKS.expApprox_pos`: positivity on `-(2 ^ r : ℝ) < x`.
+* `Cslib.Crypto.RLWE.CKKS.expApprox_nonneg`, `Cslib.Crypto.RLWE.CKKS.expApprox_pos`:
+  nonnegativity on `-(2 ^ r : ℝ) ≤ x` and positivity on `-(2 ^ r : ℝ) < x`.
 * `Cslib.Crypto.RLWE.CKKS.abs_expApprox_le_exp_of_abs_le`: magnitude bound
   `|expApprox r x| ≤ exp B`.
 * `Cslib.Crypto.RLWE.CKKS.ckksRepeatSquare_phase_and_error_le`,
@@ -100,6 +102,10 @@ private theorem one_add_div_two_pow_nonneg {r : ℕ} {x : ℝ} (hx : -(2 ^ r : �
   have h2 : (0 : ℝ) < 2 ^ r := by positivity
   rw [one_add_div h2.ne']
   exact div_nonneg (by linarith) h2.le
+
+/-- `expApprox r x` is nonnegative whenever `-(2 ^ r : ℝ) ≤ x`. -/
+theorem expApprox_nonneg {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) ≤ x) : 0 ≤ expApprox r x :=
+  pow_nonneg (one_add_div_two_pow_nonneg hx) _
 
 /-- `expApprox r x` is positive whenever `-(2 ^ r : ℝ) < x`. -/
 theorem expApprox_pos {r : ℕ} {x : ℝ} (hx : -(2 ^ r : ℝ) < x) : 0 < expApprox r x := by

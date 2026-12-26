@@ -71,19 +71,6 @@ theorem continuous_smax {m : ℕ} (hm : 0 < m) (β : ℝ) :
     Continuous (smax β : (Fin m → ℝ) → ℝ) :=
   continuous_const.mul (Continuous.log (by fun_prop) fun x => (sum_exp_pos hm β x).ne')
 
-theorem softmax_pos {m : ℕ} (_hm : 0 < m) (β : ℝ) (u : Fin m → ℝ) (j : Fin m) :
-    0 < softmax β u j :=
-  Cslib.ForMathlib.softmax_pos (fun k => β * u k) j
-
-theorem softmax_nonneg {m : ℕ} (β : ℝ) (u : Fin m → ℝ) (j : Fin m) :
-    0 ≤ softmax β u j :=
-  Cslib.ForMathlib.softmax_nonneg (fun k => β * u k) j
-
-theorem sum_softmax {m : ℕ} (hm : 0 < m) (β : ℝ) (u : Fin m → ℝ) :
-    ∑ j : Fin m, softmax β u j = 1 :=
-  let _ : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
-  Cslib.ForMathlib.sum_softmax_eq_one (fun k => β * u k)
-
 /-- Lower sandwich of `smax`: every coordinate `u j` is at most `smax β u` when `β > 0`. -/
 theorem le_smax {m : ℕ} {β : ℝ} (hβ : 0 < β) (u : Fin m → ℝ) (j : Fin m) :
     u j ≤ smax β u := by
@@ -162,8 +149,9 @@ private theorem weighted_central_cube_eq {m : ℕ} (p v : Fin m → ℝ) (hp : �
 theorem sum_abs_d3Smax_le {m : ℕ} (hm : 0 < m) (β : ℝ) (u : Fin m → ℝ) :
     ∑ j : Fin m, ∑ k : Fin m, ∑ l : Fin m, |d3Smax β u j k l| ≤ 6 * β ^ 2 := by
   set p := softmax β u
-  have hp_nn : ∀ j, 0 ≤ p j := softmax_nonneg β u
-  have hp_sum : ∑ j : Fin m, p j = 1 := sum_softmax hm β u
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  have hp_nn : ∀ j, 0 ≤ p j := Cslib.ForMathlib.softmax_nonneg _
+  have hp_sum : ∑ j : Fin m, p j = 1 := Cslib.ForMathlib.sum_softmax_eq_one _
   let δ (a b : Fin m) : ℝ := if a = b then 1 else 0
   have hδ_nn (a b : Fin m) : 0 ≤ δ a b := by dsimp only [δ]; split_ifs <;> norm_num
   have hsum := sum_d3_comb p (fun _ => 1) 1
@@ -185,7 +173,8 @@ theorem sum_d3Smax_mul_eq {m : ℕ} (hm : 0 < m) (β : ℝ) (u v : Fin m → ℝ
     ∑ j : Fin m, ∑ k : Fin m, ∑ l : Fin m, d3Smax β u j k l * v j * v k * v l =
       β ^ 2 * ∑ j : Fin m, softmax β u j * (v j - ∑ k : Fin m, softmax β u k * v k) ^ 3 := by
   set p := softmax β u
-  rw [weighted_central_cube_eq p v (sum_softmax hm β u),
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  rw [weighted_central_cube_eq p v (Cslib.ForMathlib.sum_softmax_eq_one _),
     show (∑ j, p j * v j ^ 3) - 3 * (∑ j, p j * v j ^ 2) * (∑ k, p k * v k) +
         2 * (∑ k, p k * v k) ^ 3 =
       (∑ k, p k * v k ^ 3) + 3 * (-1) * (∑ k, p k * v k ^ 2) * (∑ k, p k * v k) +
@@ -254,19 +243,20 @@ private theorem hasDerivAt_smax_line {m : ℕ} (hm : 0 < m) {β : ℝ} (hβ : 0 
     ContDiff ℝ 3 g := by
   intro g p g₁ g₂ g₃
   obtain ⟨hg₁, hp_d⟩ := hasDerivAt_smax_and_softmax_line hm hβ u v
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
   have hg₂ (t : ℝ) : HasDerivAt g₁ (g₂ t) t := by
     refine (HasDerivAt.fun_sum fun j _ => (hp_d j t).mul_const (v j)).congr_deriv ?_
     have hrew (j : Fin m) : β * p t j * (v j - g₁ t) * v j =
         β * (p t j * v j ^ 2 - g₁ t * (p t j * v j)) := by ring
     change ∑ j : Fin m, β * p t j * (v j - g₁ t) * v j = β * _
-    rw [weighted_var_eq (p t) v (sum_softmax hm β _)]
+    rw [weighted_var_eq (p t) v (Cslib.ForMathlib.sum_softmax_eq_one _)]
     simp only [hrew, ← mul_sum, sum_sub_distrib, g₁, sq]
   have hg₃ (t : ℝ) : HasDerivAt g₂ (g₃ t) t := by
     have hterm (j : Fin m) : HasDerivAt (fun s => p s j * (v j - g₁ s) ^ 2)
         (β * (p t j * (v j - g₁ t) ^ 3) - 2 * g₂ t * (p t j * (v j - g₁ t))) t :=
       ((hp_d j t).mul (((hg₂ t).const_sub (v j)).fun_pow 2)).congr_deriv (by ring)
     refine ((HasDerivAt.fun_sum fun j _ => hterm j).const_mul β).congr_deriv ?_
-    have hp_sum : ∑ j : Fin m, p t j = 1 := sum_softmax hm β _
+    have hp_sum : ∑ j : Fin m, p t j = 1 := Cslib.ForMathlib.sum_softmax_eq_one _
     have hzero : ∑ j : Fin m, p t j * (v j - g₁ t) = 0 := by
       simp only [mul_sub, sum_sub_distrib, ← sum_mul, hp_sum, one_mul, g₁, sub_self]
     simp only [sum_sub_distrib, ← mul_sum, hzero, mul_zero, sub_zero, g₃]
@@ -390,8 +380,9 @@ private theorem abs_smax_line_derivs_le {m : ℕ} (hm : 0 < m) {β : ℝ} (hβ :
     let M := univ.sup' ⟨⟨0, hm⟩, mem_univ _⟩ fun j => |v j|
     |g₁| ≤ M ∧ |g₂| ≤ β * M ^ 2 ∧ |g₃| ≤ 6 * β ^ 2 * M ^ 3 := by
   intro p g₁ g₂ g₃ M
-  have hp_nn (j : Fin m) : 0 ≤ p j := softmax_nonneg β _ j
-  have hp_sum : ∑ j : Fin m, p j = 1 := sum_softmax hm β _
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  have hp_nn (j : Fin m) : 0 ≤ p j := Cslib.ForMathlib.softmax_nonneg _ j
+  have hp_sum : ∑ j : Fin m, p j = 1 := Cslib.ForMathlib.sum_softmax_eq_one _
   have hv_le (j : Fin m) : |v j| ≤ M := le_sup' (fun k => |v k|) (mem_univ j)
   have hmom (r : ℕ) : |∑ j : Fin m, p j * v j ^ r| ≤ M ^ r :=
     (abs_sum_le_sum_abs _ _).trans <|
@@ -465,7 +456,8 @@ theorem abs_stepSmoothing_smax_add_sub_taylor_le {m : ℕ} (hm : 0 < m)
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add, iteratedDeriv_zero,
     hF1_eq, hF2_eq, g, g₁, g₂, zero_mul, one_mul, add_zero, Nat.factorial,
     Nat.cast_one, one_pow, mul_one, div_one] at htay
-  rw [weighted_var_eq p v (sum_softmax hm β u)] at htay
+  have : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  rw [weighted_var_eq p v (Cslib.ForMathlib.sum_softmax_eq_one _)] at htay
   convert htay using 1
   · dsimp only [p, μ₁, L₁, Q₂]
     congr 1
