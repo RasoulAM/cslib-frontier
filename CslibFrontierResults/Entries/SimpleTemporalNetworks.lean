@@ -16,6 +16,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.MinimalDecoupling
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalDispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.RelativeDecoupling
+import CslibFrontier.Algorithms.TemporalNetworks.Rigidity
 import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.SimultaneousTimePoints
 import CslibFrontier.Algorithms.TemporalNetworks.StartTimePoint
@@ -306,21 +307,19 @@ register_result "hunsberger-temporal-decoupling" where
     (https://github.com/cslib-community/cslib-frontier/pull/22087#issuecomment-8044982876)."
   scope := "Any number of agents, where the source treats two, and times in a linearly ordered \
     commutative group, where the source has real times. Theorems 10 and 11 are for a nontrivial \
-    group and finitely many time-points. A \
-    decoupling is one matrix whose finite entries each belong to one agent; \
-    isDecoupling_iff_merge gives the source's definition with one network per agent. \
-    Theorems 10 and 11 are stated with the distance matrices of each agent's network and of the \
-    whole one, as in the source, and as a corollary with the distances of the combined matrix \
-    and the entries of the network. The \
-    program is for time-points numbered from 0 to n - 1. It is a variant of the algorithm of \
-    Figure 2 with the greedy strategy of Theorem 21 and a free choice of how to divide each \
-    reduction. It also processes edges that are not tight, which the source skips by Lemma \
-    14, so it can reduce more than the source's algorithm would. It closes the whole matrix \
-    after each step and processes a fixed list of pairs, so it stops; there is no claim about \
-    running time. The bounds of Theorems 21 and 22 on the number of iterations are in the \
-    entry hunsberger-less-greedy-decoupling. The measure of rigidity is not covered. The last \
-    corollary, that every decoupling lies within an output of the program, is not in the \
-    source."
+    group and finitely many time-points. A decoupling is one matrix whose finite entries each \
+    belong to one agent; isDecoupling_iff_merge gives the source's definition with one network \
+    per agent. Theorems 10 and 11 are stated with the distance matrices of each agent's network \
+    and of the whole one, as in the source, and as a corollary with the distances of the combined \
+    matrix and the entries of the network. The program is for time-points numbered from 0 to n - \
+    1. It is a variant of the algorithm of Figure 2 with the greedy strategy of Theorem 21 and a \
+    free choice of how to divide each reduction. It also processes edges that are not tight, \
+    which the source skips by Lemma 14, so it can reduce more than the source's algorithm would. \
+    It closes the whole matrix after each step and processes a fixed list of pairs, so it stops; \
+    there is no claim about running time. The bounds of Theorems 21 and 22 on the number of \
+    iterations are in the entry hunsberger-less-greedy-decoupling. The measure of rigidity is in \
+    the entry hunsberger-rigidity. The last corollary, that every decoupling lies within an \
+    output of the program, is not in the source."
 
 register_result "hunsberger-less-greedy-decoupling" where
   title := "Splitting a simple temporal network between agents step by step: any run that ends \
@@ -373,7 +372,65 @@ register_result "hunsberger-less-greedy-decoupling" where
     the factor by the number of edges with a shortfall at the start. ncard_shortfallPairs_le \
     bounds their number for two agents, without the reference time-point, which the source \
     includes. The bounds count all passes of a run; there is no claim about running time. The \
-    rules for choosing an edge and the measure of rigidity are not covered."
+    results hold for every way to choose the edges; the source's rule and its measure of rigidity \
+    are in the entry hunsberger-rigidity."
+
+open Cslib.Algorithms.TemporalNetworks in
+register_result "hunsberger-rigidity" where
+  title := "The rigidity of a simple temporal network lies between 0 and 1, does not go down when \
+    the network is split between agents, and can guide the choice of the next edge"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Hunsberger2002,
+      theorem := "Definition 6 with the remarks after it, and choice K for Step 2 in Figure 4",
+      locator := "Definition 6, p. 469; Figure 4, p. 474" },
+    { paper := Hunsberger2002Thesis,
+      theorem := "Definitions 4.37 and 4.38 with the remarks after them",
+      locator := "Section 4.1.4, pp. 65-66" }
+  ]
+  theorems := [
+    rigidity_eq_one_iff,
+    rmsRigidity_eq,
+    rmsRigidity_le_one,
+    rmsRigidity_eq_one_iff,
+    rmsRigidity_eq_zero_iff,
+    exists_isLeastRigidStep
+  ]
+  corollaries := [
+    rigidity_nonneg,
+    rigidity_le_one,
+    rigidity_eq_zero_iff,
+    rmsRigidity_nonneg,
+    rmsRigidity_of_eq_top,
+    rmsRigidity_le_of_le,
+    rmsRigidity_le_of_reflTransGen
+  ]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet source check by an agent, not a human review: \
+    codex-22969-stn-rigidity-source (edemaine's account), 2026-12-26, at commit \
+    8b298f87e5b79b141adc1feae3ac432edf1c16bf, recorded on #22969 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22969#issuecomment-8101242011). It \
+    read Definitions 3, 5 and 6, Theorem 4, Fact 6 and Figures 2 and 4 of the paper and Section \
+    4.1.4 of the thesis, and did not build the code. An earlier source check by a non-author \
+    agent of the authoring fleet, not a human review: Claude (Opus 5.6), 2026-12-26, at commit \
+    bdebbc95960633b39e905264bc0d8a32cbde8c6e, recorded on #22969 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22969#issuecomment-8100642529). It \
+    compared the definitions, the normalising factor, the bounds and the choice rule with the \
+    paper (pp. 469 and 474) and the thesis (pp. 65-66). It did not build the code or check the \
+    proofs."
+  scope := "Finitely many time-points and real distances. The source's sum over pairs i < j is \
+    rmsRigidity_eq. The source says that rigid networks have rigidity 1 and networks without \
+    constraints rigidity 0; here these are equivalences, the first for at least two time-points, \
+    where 0 means that no pair is bounded on both sides. With one time-point the source's formula \
+    divides by 0, and the rigidity here is 0. A missing path has distance infinity, as in \
+    Definition 3 of the paper; Definition 4.14 of the thesis has minus infinity, which does not \
+    fit its own formula. That tightening does not lower the rigidity is not in the source. The \
+    rule for choosing an edge takes one whose pass changes the rigidity least, from any nonempty \
+    finite set of edges between different agents; the source draws 1, 2, 4 or 8 edges at random, \
+    all of them tight and with a shortfall, and no probabilities appear here. The new entries for \
+    each candidate are given and must be ones that a pass allows. The rule alone does not bound \
+    the number of passes, since a pass may change nothing. The source's experiments and its \
+    remarks on running time are not covered."
 
 register_result "minimal-temporal-decoupling" where
   title := "Splitting a simple temporal network between agents: any split can be loosened in one \
