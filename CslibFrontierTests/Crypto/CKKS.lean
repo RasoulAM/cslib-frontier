@@ -15,6 +15,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.SigmoidApprox
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Softmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SqrtApprox
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.LiMicciancio
+import CslibFrontier.Crypto.Computational.RLWE.MultiKey.MatMul
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm -- shake: keep
 import CslibFrontier.Probability.PMF.Support
@@ -48,6 +49,10 @@ Exercises the CKKS API on concrete parameters:
    (`section UnitSlotApproxWitnesses`): exercises `ckksSqrt`, `ckksInvSqrt`, `ckksSigmoid`,
    `ckksTanh`, and `ckksSilu` (including `r = 0` / `r_inv = 0` boundaries) on a single
    parameterized fixture (`unitParams q0 Δs`).
+7. Multi-key packed CKKS matrix multiplication witnesses (`section MultiKeyMatMulWitnesses`):
+   exercises `mkMatMul`, `mkCKKSDecrypt_matMul_error_le`, and
+   `mkMatMul_multiCombine_closeTo_of_ne_univ` for `2 × 2` (`m = 3, r = 2`) non-commuting matrices
+   and `r = 1` (`m = 1`) rotation-free / `Q = 0` boundaries (with `B_diag := 0`).
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -1684,5 +1689,279 @@ private example
     by linarith [div_lt_div_of_pos_right he_ln (P.Δ_pos 0)]⟩
 
 end UnitSlotApproxWitnesses
+
+section MultiKeyMatMulWitnesses
+
+open Cslib.Crypto.RLWE.MultiKey
+open Cslib.Probability
+open scoped NNReal
+
+private noncomputable def witMKParams (m : ℕ) : LeveledParams m where
+  q k := 2 ^ (50 + 30 * k)
+  q_pos _ := by positivity
+  Δ _ := (2 : ℝ) ^ 30
+  Δ_pos _ := by positivity
+  scale_step k := by
+    have hq : ((2 ^ (50 + 30 * (k + 1)) : ℕ) : ℝ) =
+        ((2 ^ (50 + 30 * k) : ℕ) : ℝ) * (2 : ℝ) ^ 30 := by
+      rw [show 50 + 30 * (k + 1) = (50 + 30 * k) + 30 by omega, pow_add]
+      push_cast
+      norm_num
+    rw [hq]
+    field_simp [show ((2 ^ (50 + 30 * k) : ℕ) : ℝ) ≠ 0 by positivity]
+  b := 1
+  ksLen k := 50 + 30 * k
+  q_le_gadget k := by simp
+  kskBound := 1
+  secretBound := 1
+  freshBound := 12
+
+private theorem witMKParams_q_div (m k : ℕ) :
+    ((witMKParams m).q k : ℝ) / ((witMKParams m).q (k + 1) : ℝ) = 1 / (2 : ℝ) ^ 30 := by
+  have h := (witMKParams m).scale_step k
+  simp only [witMKParams] at h ⊢
+  linarith
+
+private noncomputable def witMKKeys {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+    (s : Fin 2 → Negacyclic ℤ (2 ^ m)) (a : Fin (P.ksLen (ℓ + 1)) →
+      Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
+    (a' : Fin (P.ksLen (ℓ + 1)) → Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
+    (mask_top : Negacyclic (ZMod (P.q (ℓ + 3))) (2 ^ m))
+    (mask_mid : Negacyclic (ZMod (P.q (ℓ + 2))) (2 ^ m))
+    (r_aux e_ksk : Fin 2 → Negacyclic ℤ (2 ^ m)) : MKMatMulKeys (n := 2) P ℓ where
+  rotTop k p := kskEncrypt P.b (castPoly (s p))
+    (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (s p)))
+    (fun _ => mask_top) (fun _ => e_ksk p)
+  rotMid k p := kskEncrypt P.b (castPoly (s p))
+    (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (s p)))
+    (fun _ => mask_mid) (fun _ => e_ksk p)
+  a' := a'
+  rks p :=
+    { bVec := fun k => ((kskEncrypt P.b (castPoly (s p)) 0 a fun _ => e_ksk p).entries k).body
+      dVec := fun k => ((kskEncrypt P.b (castPoly (r_aux p)) (castPoly (s p)) a
+        fun _ => e_ksk p).entries k).body
+      fVec := fun k => ((kskEncrypt P.b (castPoly (s p)) (castPoly (r_aux p)) a'
+        fun _ => e_ksk p).entries k).body }
+
+private theorem validMKMatMulKeys_wit {m r B_e : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+    (hr : r * r = 2 ^ m / 2) (s : Fin 2 → Negacyclic ℤ (2 ^ m))
+    (a a' : Fin (P.ksLen (ℓ + 1)) → Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
+    (mask_top : Negacyclic (ZMod (P.q (ℓ + 3))) (2 ^ m))
+    (mask_mid : Negacyclic (ZMod (P.q (ℓ + 2))) (2 ^ m))
+    (r_aux e_ksk : Fin 2 → Negacyclic ℤ (2 ^ m))
+    (hs : ∀ p i, |(s p).coeffs i| ≤ P.secretBound)
+    (hr_bd : ∀ p i, |(r_aux p).coeffs i| ≤ (1 : ℕ))
+    (he : ∀ p i, |(e_ksk p).coeffs i| ≤ B_e) (he_ksk : B_e ≤ P.kskBound) :
+    ValidMKMatMulKeys P ℓ hr s (witMKKeys P ℓ s a a' mask_top mask_mid r_aux e_ksk)
+      1 B_e B_e B_e where
+  secret_le _ := hs
+  rotTop_valid _ _ _ p := ⟨fun _ => e_ksk p, isKSK_kskEncrypt _ _ _ _ _,
+    fun _ i => (he p i).trans (by exact_mod_cast he_ksk)⟩
+  rotMid_valid _ _ _ p := ⟨fun _ => e_ksk p, isKSK_kskEncrypt _ _ _ _ _,
+    fun _ i => (he p i).trans (by exact_mod_cast he_ksk)⟩
+  relin_valid _ := ⟨a, r_aux, fun p _ => e_ksk p, fun p _ => e_ksk p, fun p _ => e_ksk p,
+    fun p => by
+      dsimp only [witMKKeys, IsMKRelinKey]
+      refine ⟨?_, ?_, ?_⟩ <;>
+        simpa only [kskEncrypt, Nat.cast_one, one_smul] using isKSK_kskEncrypt _ _ _ _ _,
+    hr_bd, fun p _ => he p, fun p _ => he p, fun p _ => he p⟩
+
+private def witMKS (m : ℕ) : Fin 2 → Negacyclic ℤ (2 ^ m) := ![1, -1]
+
+private def witMKMask (m q : ℕ) : Fin 2 → Negacyclic (ZMod q) (2 ^ m) :=
+  ![Negacyclic.ofCoeffs fun i => (i.val + 3 : ZMod q),
+    Negacyclic.ofCoeffs fun i => (2 * i.val + 5 : ZMod q)]
+
+private def witMKNoise (m : ℕ) : Fin 2 → Negacyclic ℤ (2 ^ m) := ![1, -1]
+
+private theorem abs_witMKOne_le {m : ℕ} (p : Fin 2) (i : Fin (2 ^ m)) :
+    |(witMKS m p).coeffs i| ≤ (1 : ℕ) := by
+  fin_cases p
+  · by_cases hi : i.val = 0 <;> simp [witMKS, Negacyclic.coeffs_one, hi]
+  · by_cases hi : i.val = 0 <;> simp [witMKS, Negacyclic.coeffs_neg, Negacyclic.coeffs_one, hi]
+
+private theorem witEncodeAdd_err_le {m r : ℕ} (hm : 1 ≤ m) (hr : r * r = 2 ^ m / 2)
+    (Δ : ℝ) (M : Matrix (Fin r) (Fin r) ℂ) (p : Fin 2) {E : ℝ}
+    (hE : ((2 ^ m : ℕ) : ℝ) / 2 + ((2 ^ m : ℕ) : ℝ) * 1 ≤ E) (j : Fin (2 ^ m / 2)) :
+    ‖embedInt (pow_ne_zero m two_ne_zero)
+      (encode hm Δ (matToVec M ∘ (finCongr hr).symm) + witMKNoise m p) j -
+      (Δ : ℂ) * matToVec M ((finCongr hr).symm j)‖ ≤ E :=
+  (norm_embedInt_encode_add_sub_le_of_coeff_le hm Δ _ (witMKNoise m p) (B := 1)
+    (fun i => by exact_mod_cast abs_witMKOne_le p i) j).trans hE
+
+-- W1: 2-party `2 × 2` (`m = 3, d = 8, r = 2`) non-commuting multi-key CKKS matrix multiplication
+-- (`A * B ≠ B * A`) with distinct nonzero secrets, nonzero masks and errors: proves `< 1 / 10`
+-- decryption error against `A * B` and `Q = 1` proper-coalition smudging `CloseTo` distance `< 1`.
+private example :
+    let P := witMKParams 3
+    let hr : 2 * 2 = 2 ^ 3 / 2 := rfl
+    let A : Matrix (Fin 2) (Fin 2) ℂ := ![![1, 1], ![0, 1]]
+    let B : Matrix (Fin 2) (Fin 2) ℂ := ![![1, 0], ![1, 1]]
+    let s := witMKS 3
+    let e := witMKNoise 3
+    let ct_A : MKCiphertext 2 (2 ^ 3) (P.q 3) :=
+      ⟨witMKMask 3 (P.q 3), castPoly (encode (m := 3) (by decide) (P.Δ 3)
+        (matToVec A ∘ (finCongr hr).symm) + e 0) + ∑ p, witMKMask 3 (P.q 3) p * castPoly (s p)⟩
+    let ct_B : MKCiphertext 2 (2 ^ 3) (P.q 3) :=
+      ⟨witMKMask 3 (P.q 3), castPoly (encode (m := 3) (by decide) (P.Δ 3)
+        (matToVec B ∘ (finCongr hr).symm) + e 1) + ∑ p, witMKMask 3 (P.q 3) p * castPoly (s p)⟩
+    let keys := witMKKeys P 0 s (fun _ => 1) (fun _ => 2) (witMKMask 3 _ 0) (witMKMask 3 _ 1) s e
+    let diags := encodeMatMulDiags (m := 3) (by decide) P 0 hr
+    let ct_C := mkMatMul P 0 hr keys diags ct_A ct_B
+    let ε : ℝ≥0 := (((2 ^ 3 * 1537041 : ℕ) : ℝ≥0) / (2 * 2 ^ 24 + 1 : ℝ≥0) : ℝ≥0)
+    A * B ≠ B * A ∧ s 0 ≠ s 1 ∧ ε < 1 ∧
+      (∀ i j : Fin 2, ‖mkCKKSDecrypt (pow_ne_zero 3 two_ne_zero) (P.Δ 0) ct_C
+        (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e p))
+        (finCongr hr (finProdFinEquiv (i, j))) - (A * B) i j‖ < 1 / 10) ∧
+      CloseTo (mkMultiCombineReal 1 (2 ^ 24) (fun _ : Fin 1 => ct_C)
+          (fun p => castPoly (s p)) {0})
+        (mkMultiCombineSim 1 (2 ^ 24) (fun _ : Fin 1 => castPoly (encode (m := 3) (by decide)
+          (P.Δ 0) fun idx => matToVec (A * B) ((finCongr hr).symm idx))) {0}) ε := by
+  intro P hr A B s e ct_A ct_B keys diags ct_C ε
+  have hnc : A * B ≠ B * A := fun heq => by
+    have h00 := congrFun (congrFun heq 0) 0
+    rw [Matrix.mul_apply, Matrix.mul_apply, Fin.sum_univ_two, Fin.sum_univ_two] at h00
+    norm_num [A, B] at h00
+  have hne : s 0 ≠ s 1 := fun h => by
+    simpa [s, witMKS, Negacyclic.coeffs_neg, Negacyclic.coeffs_one] using
+      congrFun (congrArg Negacyclic.coeffs h) 0
+  have hMA : ∀ i j : Fin 2, ‖A i j‖ ≤ (1 : ℝ) := fun i j => by
+    fin_cases i <;> fin_cases j <;> norm_num [A]
+  have hMB : ∀ i j : Fin 2, ‖B i j‖ ≤ (1 : ℝ) := fun i j => by
+    fin_cases i <;> fin_cases j <;> norm_num [B]
+  have hMAB : ∀ i j : Fin 2, ‖(A * B) i j‖ ≤ (2 : ℝ) := fun i j => by
+    rw [Matrix.mul_apply, Fin.sum_univ_two]
+    fin_cases i <;> fin_cases j <;> norm_num [A, B]
+  have hE_bd : mkMatMulErr 2 P 0 2 (2 ^ 30 + 4) 1 1 1 1 1 1 12 12 4 ≤ 1537037 := by
+    dsimp only [mkMatMulErr, mkSparseDiagLinearRescaleErr, mkCKKSMulRescaleErr,
+      mkAutomorphNoiseBound, mkRelinNoiseBound, mkRescaleNoise]
+    rw [witMKParams_q_div 3 2, witMKParams_q_div 3 1, witMKParams_q_div 3 0]
+    simp only [P, witMKParams]
+    norm_num
+  have hkeys := validMKMatMulKeys_wit P 0 hr s (fun _ => 1) (fun _ => 2)
+    (witMKMask 3 _ 0) (witMKMask 3 _ 1) s e abs_witMKOne_le abs_witMKOne_le abs_witMKOne_le le_rfl
+  have hdiags : ValidMatMulDiags P 0 hr 4 diags := by
+    convert validMatMulDiags_encodeMatMulDiags (m := 3) (by decide) P 0 hr using 1
+    norm_num
+  have hdbd : MatMulDiagsBound (n := 2) hr (2 ^ 30 + 4) diags :=
+    matMulDiagsBound_encodeMatMulDiags (m := 3) (by decide) P 0 hr
+      (fun _ _ => by norm_num [P, witMKParams]) (fun _ _ => by norm_num [P, witMKParams])
+  have hEA := witEncodeAdd_err_le (by decide) hr (P.Δ 3) A 0 (E := 12) (by norm_num)
+  have hEB := witEncodeAdd_err_le (by decide) hr (P.Δ 3) B 1 (E := 12) (by norm_num)
+  have hdec (i j : Fin 2) : ‖mkCKKSDecrypt (pow_ne_zero 3 two_ne_zero) (P.Δ 0) ct_C
+      (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e p))
+      (finCongr hr (finProdFinEquiv (i, j))) - (A * B) i j‖ < 1 / 10 :=
+    (mkCKKSDecrypt_matMul_error_le (M_A := 1) (M_B := 1) (M_AB := 2) (E_A := 12) (E_B := 12)
+      P 0 hr s keys diags hkeys hdiags hdbd ct_A ct_B _ _ A B e
+      (fun _ => add_sub_cancel_right _ _) (fun _ => add_sub_cancel_right _ _) hMA hMB hMAB hEA hEB
+      abs_witMKOne_le (fun _ => by
+        rw [show (P.q 0 : ℝ) / 2 = 2 ^ 49 by
+          simp only [P, witMKParams]
+          norm_num, show P.Δ 0 = 2 ^ 30 from rfl]
+        exact (add_le_add (add_le_add le_rfl hE_bd) le_rfl).trans_lt (by norm_num)) i j).trans_lt
+      (by rw [show P.Δ 0 = 2 ^ 30 from rfl, div_lt_iff₀ (by positivity)]
+          exact (add_le_add hE_bd le_rfl).trans_lt (by norm_num))
+  have hcl := mkMatMul_multiCombine_closeTo_of_ne_univ (m := 3) (Q := 1) (B_sm := 2 ^ 24)
+    (by decide) P 0 hr s keys diags (fun _ => hkeys) (fun _ => hdiags) (fun _ => hdbd)
+    (fun _ => ct_A) (fun _ => ct_B) _ _ (fun _ => A) (fun _ => B) (fun _ => 1) (fun _ => 1)
+    (fun _ => 12) (fun _ => 12) (fun _ => 1537041) (fun _ _ => add_sub_cancel_right _ _)
+    (fun _ _ => add_sub_cancel_right _ _) (fun _ => hMA) (fun _ => hMB) (fun _ => hEA)
+    (fun _ => hEB) (fun _ => by
+      rw [show ((2 ^ 3 : ℕ) : ℝ) / 2 = 4 by norm_num]
+      exact (add_le_add le_rfl hE_bd).trans (by norm_num)) {0} (fun _ => by decide)
+  rw [Fin.sum_univ_one] at hcl
+  exact ⟨hnc, hne, by norm_num [ε], hdec, hcl.mono (le_of_eq (by
+    dsimp only [ε]
+    norm_num))⟩
+
+-- W2a: Boundary checks — `r = 1` (`m = 1`) rotation-free multiplication with `B_diag := 0` and
+-- arbitrary unused rotation keys (`< 1 / 10`), and `Q = 0` empty-query smudging (`C = Finset.univ`,
+-- distance `0`).
+private example
+    (badTop : Fin (2 ^ 1 / 2) → Fin 2 → KeySwitchKey (2 ^ 1) ((witMKParams 1).q 3)
+      ((witMKParams 1).ksLen 3))
+    (badMid : Fin (2 ^ 1 / 2) → Fin 2 → KeySwitchKey (2 ^ 1) ((witMKParams 1).q 2)
+      ((witMKParams 1).ksLen 2)) :
+    let P := witMKParams 1
+    let hr : 1 * 1 = 2 ^ 1 / 2 := rfl
+    let A : Matrix (Fin 1) (Fin 1) ℂ := Matrix.of fun _ _ => 3
+    let B : Matrix (Fin 1) (Fin 1) ℂ := Matrix.of fun _ _ => 2
+    let s := witMKS 1
+    let e := witMKNoise 1
+    let good := witMKKeys P 0 s (fun _ => 1) (fun _ => 2) 0 0 s e
+    let keys : MKMatMulKeys (n := 2) P 0 := ⟨badTop, badMid, good.a', good.rks⟩
+    let diags := encodeMatMulDiags (m := 1) (by decide) P 0 hr
+    let ct_A : MKCiphertext 2 (2 ^ 1) (P.q 3) :=
+      ⟨witMKMask 1 (P.q 3), castPoly (encode (m := 1) (by decide) (P.Δ 3)
+        (matToVec A ∘ (finCongr hr).symm) + e 0) + ∑ p, witMKMask 1 (P.q 3) p * castPoly (s p)⟩
+    let ct_B : MKCiphertext 2 (2 ^ 1) (P.q 3) :=
+      ⟨witMKMask 1 (P.q 3), castPoly (encode (m := 1) (by decide) (P.Δ 3)
+        (matToVec B ∘ (finCongr hr).symm) + e 1) + ∑ p, witMKMask 1 (P.q 3) p * castPoly (s p)⟩
+    let ct_C := mkMatMul P 0 hr keys diags ct_A ct_B
+    (‖mkCKKSDecrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) ct_C
+        (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e p))
+        (finCongr hr (finProdFinEquiv (0, 0))) - (A * B) 0 0‖ < 1 / 10) ∧
+      CloseTo (mkMultiCombineReal 1 0 (fun q : Fin 0 => mkMatMul P 0 hr keys diags
+          (Fin.elim0 q) (Fin.elim0 q)) (fun p => castPoly (s p)) Finset.univ)
+        (mkMultiCombineSim 1 0 (fun _ : Fin 0 => castPoly (encode (m := 1) (by decide) (P.Δ 0)
+          fun idx => matToVec (A * B) ((finCongr hr).symm idx))) Finset.univ) 0 := by
+  intro P hr A B s e good keys diags ct_A ct_B ct_C
+  have hrot_vac : ∀ k ∈ castDiags hr (sigmaDiags 1 ∪ tauDiags 1), k.val ≠ 0 → False := by
+    intro k hk hkz
+    simp only [castDiags, sigmaDiags, tauDiags, Finset.mem_map, Finset.mem_union,
+      Finset.mem_image, Finset.mem_univ, true_and, Equiv.coe_toEmbedding] at hk
+    obtain ⟨x, _, rfl⟩ := hk
+    exact hkz (Nat.lt_one_iff.mp x.isLt)
+  have hkeys : ValidMKMatMulKeys P 0 hr s keys 1 1 1 1 :=
+    ⟨fun _ => abs_witMKOne_le, fun k hk hkz => (hrot_vac k hk hkz).elim,
+      fun k hk hkz => (hrot_vac k hk hkz).elim,
+      (validMKMatMulKeys_wit P 0 hr s (fun _ => 1) (fun _ => 2) 0 0 s e
+        abs_witMKOne_le abs_witMKOne_le abs_witMKOne_le le_rfl).relin_valid⟩
+  have hdiags : ValidMatMulDiags P 0 hr 1 diags := by
+    convert validMatMulDiags_encodeMatMulDiags (m := 1) (by decide) P 0 hr using 1
+    norm_num
+  have hdbd : MatMulDiagsBound (n := 2) hr 0 diags :=
+    matMulDiagsBound_encodeMatMulDiags (m := 1) (by decide) P 0 hr
+      (fun _ h => absurd h (by decide)) (fun _ h => absurd h (by decide))
+  have hE_bd : mkMatMulErr 2 P 0 1 0 1 1 1 1 3 2 3 3 1 ≤ 95 := by
+    dsimp only [mkMatMulErr, mkSparseDiagLinearRescaleErr, mkCKKSMulRescaleErr,
+      mkAutomorphNoiseBound, mkRelinNoiseBound, mkRescaleNoise]
+    rw [witMKParams_q_div 1 2, witMKParams_q_div 1 1, witMKParams_q_div 1 0]
+    simp only [P, witMKParams]
+    norm_num
+  have h1 : ‖mkCKKSDecrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) ct_C
+      (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e p))
+      (finCongr hr (finProdFinEquiv (0, 0))) - (A * B) 0 0‖ < 1 / 10 :=
+    (mkCKKSDecrypt_matMul_error_le (M_A := 3) (M_B := 2) (M_AB := 6) (E_A := 3) (E_B := 3)
+      P 0 hr s keys diags hkeys hdiags hdbd ct_A ct_B
+      (encode (m := 1) (by decide) (P.Δ 3) (matToVec A ∘ (finCongr hr).symm) + e 0)
+      (encode (m := 1) (by decide) (P.Δ 3) (matToVec B ∘ (finCongr hr).symm) + e 1)
+      A B e (fun _ => add_sub_cancel_right _ _) (fun _ => add_sub_cancel_right _ _)
+      (fun _ _ => by simp [A]) (fun _ _ => by simp [B])
+      (fun _ _ => by
+        rw [Matrix.mul_apply, Fin.sum_univ_one]
+        norm_num [A, B])
+      (witEncodeAdd_err_le (by decide) hr (P.Δ 3) A 0 (E := 3) (by norm_num))
+      (witEncodeAdd_err_le (by decide) hr (P.Δ 3) B 1 (E := 3) (by norm_num)) abs_witMKOne_le
+      (fun _ => by
+        rw [show (P.q 0 : ℝ) / 2 = 2 ^ 49 by
+          simp only [P, witMKParams]
+          norm_num, show P.Δ 0 = 2 ^ 30 from rfl]
+        exact (add_le_add (add_le_add le_rfl hE_bd) le_rfl).trans_lt (by norm_num))
+      0 0).trans_lt (by
+        rw [show P.Δ 0 = 2 ^ 30 from rfl, div_lt_iff₀ (by positivity)]
+        exact (add_le_add hE_bd le_rfl).trans_lt (by norm_num))
+  have hq0 := mkMatMul_multiCombine_closeTo_of_ne_univ (n := 2) (m := 1) (r := 1) (Q := 0)
+    (B_diag := 0) (B_r := 0) (B_b := 0) (B_d := 0) (B_f := 0) (B_sm := 0) (ε_diag := 0)
+    (by decide) P 0 hr s keys diags (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) (fun q => Fin.elim0 q) (fun q => Fin.elim0 q) (fun q => q.elim0)
+    (fun q => q.elim0) (fun _ => A) (fun _ => B) (fun q => q.elim0) (fun q => q.elim0)
+    (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0)
+    (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0)
+    (fun q => q.elim0) (fun q => q.elim0) Finset.univ (fun h => (h rfl).elim)
+  simp only [Finset.univ_eq_empty, Finset.sum_empty, ENNReal.coe_zero] at hq0
+  exact ⟨h1, hq0⟩
+
+end MultiKeyMatMulWitnesses
 
 end CslibFrontierTests.Crypto.CKKS
