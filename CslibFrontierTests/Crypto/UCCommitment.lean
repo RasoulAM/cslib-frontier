@@ -25,6 +25,8 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.C
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.WordRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.WordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.ProtocolWord.Growth
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.WordRealize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.SwapTransport
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ROCommitment.HonestIdealGame
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ROCommitment.Realize
 import CslibFrontier.Crypto.Protocols.UC.Functionality.CommitmentConcrete
@@ -2494,3 +2496,128 @@ private example (cap : ℕ → ℕ) {I : WordInterface StringOTDynSpec} :
   omega
 
 end CslibFrontierTests.Crypto.HComProtocolWordTests
+
+/-! ### Party-swap transport (`HCom2.SwapTransport`) concrete and non-vacuity tests -/
+
+namespace CslibFrontierTests.Crypto.HCom2SwapTransportTests
+
+open Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Probability Turing.MultiTapeTM
+
+-- Concrete routed-query and corruption-set swaps (`0 ↔ 1`), keeping network payloads invariant.
+private example :
+    embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide) (NQ := ℕ)
+        (.inl (0, HComInput.commit 2 true)) = .inl (1, .commit 2 true) ∧
+      embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide) (NQ := ℕ)
+        (.inl (1, HComInput.commit 2 true)) = .inl (0, .commit 2 true) ∧
+      embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide) (In := HComInput) (.inr (42 : ℕ)) =
+        .inr 42 ∧
+      pairCorrupt (1 : Fin 2) (0 : Fin 2) (by decide) ({0} : Finset (Fin 2)) = {1} := by
+  exact ⟨rfl, rfl, rfl, by decide⟩
+
+-- Querying strict-PPT environment exercising party `1` (the swapped committer) on the auxiliary
+-- bit, returning whether a reply was produced or the auxiliary bit was set.
+private def swapQueryEnv : Environment 2 HComInput HComOutput
+    (RoutedNetQ 2 HComInput HComCompNetQ) (RoutedNetR HComOutput HComCompNetR) :=
+  fun _ z =>
+    Cslib.ProbOracleComp.query
+      (spec := execSpec 2 HComInput HComOutput
+        (RoutedNetQ 2 HComInput HComCompNetQ) (RoutedNetR HComOutput HComCompNetR))
+      (.inl (1, .commit 0 (z.headD false))) >>= fun r =>
+        pure (r.isSome || z.headD false)
+
+private theorem swapQueryEnv_isPPT : swapQueryEnv.IsPPT hcomPartyPort hComRealNetPort := by
+  let iE := WordInterface.exec hcomPartyPort hComRealNetPort
+  have hq : ComputableInPolyTime
+      (fun e : EnvParam => iE.request (.inl (1, .commit 0 (e.aux.headD false))))
+      encEnvParam encBits := by
+    have hpair : ComputableInPolyTime
+        (fun b : Bool => hcomPartyPort.query (1, .commit 0 b)) encBool encBits := .of_finite _
+    change ComputableInPolyTime
+      (fun e : EnvParam => hcomPartyPort.query (1, .commit 0 (e.aux.headD false))) _ _
+    realize_ppt
+  have hpost : ComputableInPolyTime
+      (fun x : EnvParam × List Bool =>
+        (hcomPartyPort.replyDecoder.decode x.2).isSome || x.1.aux.headD false)
+      (encProd encEnvParam encBits) encBool := by
+    have := hcomPartyPort.replyDecoder.computableInPolyTime
+    realize_ppt
+  have hk : IsOraclePPTOn (encProd encEnvParam encBits) encBool fun x =>
+      Cslib.ProbOracleComp.lowerWith iE x.1.replyBound
+        (pure ((hcomPartyPort.replyDecoder.decode x.2).isSome || x.1.aux.headD false)) :=
+    hpost.isOraclePPTOn.congr fun _ _ _ _ => rfl
+  refine (iE.isOraclePPTOn_lowerWith_queryBind
+    (q := fun e : EnvParam => .inl (1, .commit 0 (e.aux.headD false)))
+    (k := fun e w => pure ((hcomPartyPort.replyDecoder.decode w).isSome || e.aux.headD false))
+    (ComputableInPolyTime.const (Sum.inl () : iE.Channel)) hq
+    (by realize_ppt) hk).congr fun e _ o s => ?_
+  refine congrArg
+    (fun p => Cslib.ProbOracleComp.runWith o (Cslib.ProbOracleComp.lowerWith iE e.replyBound p) s)
+    (congrArg (Cslib.ProbOracleComp.query _ >>= ·) (funext fun r => ?_))
+  change pure ((hcomPartyPort.replyDecoder.decode (hcomPartyPort.reply r)).isSome ||
+    e.aux.headD false) = _
+  rw [hcomPartyPort.replyDecoder.decode_enc]
+
+-- Concrete scaling non-vacuity at `cap κ = 2 * κ + 3`: directly lifts `hComWordDummyWitness` via
+-- `hCom0_embedPair_dummyWitness` and `hComWord_emulatesOn_fHComWord_admissible` via
+-- `hCom0_embedPair_fHComWord_emulatesOn_steady` (no trivial reflexivity), tests the querying
+-- environment `swapQueryEnv`, and extracts a positive polynomial `RuntimeBudget` schedule.
+private example {Q R : Type} (control : WordPort Q R) (C : Finset (Fin 2)) :
+    let cap : ℕ → ℕ := fun κ => 2 * κ + 3
+    let D := dummyAdversary 2
+      (RoutedNetQ 2 HComInput HComCompNetQ) (RoutedNetR HComOutput HComCompNetR)
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    let src := Computational.ConcreteProfile.ofRuntime hcomPartyPort hComRealNetPort
+      (hComSource hComRealNetPort) (fun _ => 0)
+    (embedDummySim (1 : Fin 2) (0 : Fin 2) (by decide) (hComSim0Word cap)).IsPPT
+        (hcomPartyPort.sum hcomBackPort) hComRealNetPort ∧
+      (pairSwapAdv D).IsPPT hComRealNetPort hComRealNetPort ∧
+      SteadyAdversaryAdmissible hComRealNetPort hComRealNetPort (pairSwapAdv D) ∧
+      Computational.Witness hcomPartyPort hComRealNetPort
+        (Computational.Profile.all hComRealNetPort)
+        (Computational.Profile.all (hcomPartyPort.sum hcomBackPort))
+        ((hComProtocol0Word cap).embedPair (1 : Fin 2) (0 : Fin 2) (by decide))
+        (fHComWord 1 cap).toProtocol D
+        (embedDummySim (1 : Fin 2) (0 : Fin 2) (by decide) (hComSim0Word cap)) ∧
+      Computational.EmulatesOn hcomPartyPort control (hComSource control)
+        (hComTarget Q R)
+        ((hComProtocol0Word cap).embedPair (1 : Fin 2) (0 : Fin 2) (by decide))
+        (fHComWord 1 cap).toProtocol ∧
+      Computational.Close
+        (exec ((hComProtocol0Word cap).embedPair (1 : Fin 2) (0 : Fin 2) (by decide)) D C
+          swapQueryEnv)
+        (exec (fHComWord 1 cap).toProtocol
+          (embedDummySim (1 : Fin 2) (0 : Fin 2) (by decide) (hComSim0Word cap)) C swapQueryEnv) ∧
+      IsPPTOn encUnary encBits draw ∧
+      ∃ budget : ℕ → Computational.RuntimeBudget,
+        Computational.RuntimeBudget.IsPolynomial budget ∧
+        ∀ κ, src.tester κ (budget κ) D C swapQueryEnv draw := by
+  intro cap D draw src
+  have hcap : ComputableInPolyTime cap encUnary encUnary := by fun_prop
+  have w0 := hComWordDummyWitness hcap
+  have hSwap := hCom0_embedPair_dummyWitness hComCompNetPort cap (hComProtocol0Word cap)
+    (hComSim0Word cap) w0
+  have hEm1 := hCom0_embedPair_fHComWord_emulatesOn_steady hComCompNetPort control cap
+    (hComProtocol0Word cap) (hComWord_emulatesOn_fHComWord_admissible hcap control)
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq fun _ => rfl :
+      ComputableInPolyTime (fun κ => encUnary κ) encUnary encBits).isPPTOn
+  obtain ⟨budget, hpoly, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule swapQueryEnv_isPPT hdraw (fun _ => 0) (.const 0)
+  exact ⟨embedDummySim_swap_isPPT hcomIn w0.eligible.1,
+    pairSwapAdv_isPPT hcomIn (Adversary.isPPT_dummyAdversary 2 hComRealNetPort),
+    steadyAdversaryAdmissible_pairSwapAdv hcomIn (steadyAdversaryAdmissible_dummy 2 _),
+    hSwap, hEm1, hSwap.close C swapQueryEnv ⟨swapQueryEnv_isPPT, trivial⟩,
+    hdraw, budget, hpoly, fun κ => ⟨trivial, Nat.zero_le _, hrun κ⟩⟩
+
+-- Negative boundary witness: the `RuntimeBudget`-indexed profile rejects the degenerate
+-- zero-state budget for every adversary, corruption set, environment, and sampler.
+private example (κ : ℕ) {Q R : Type} (control : WordPort Q R)
+    (A : ExecAdversary 2 HComInput HComOutput HComCompNetQ HComCompNetR Q R)
+    (C : Finset (Fin 2)) (Z : Environment 2 HComInput HComOutput Q R)
+    (draw : Computational.Sampler) :
+    ¬ (Computational.ConcreteProfile.ofRuntime hcomPartyPort control
+        (hComSource control) (fun _ => 0)).tester κ
+        ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, 0, 0⟩ A C Z draw :=
+  fun ⟨_, _, hrun, _⟩ => Computational.not_withinEnvControlTime_zero_states hrun
+
+end CslibFrontierTests.Crypto.HCom2SwapTransportTests
