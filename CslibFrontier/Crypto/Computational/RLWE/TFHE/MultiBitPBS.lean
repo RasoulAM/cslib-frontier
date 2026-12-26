@@ -25,15 +25,16 @@ Formalizes multi-bit TFHE blind rotation and programmable bootstrapping over
 `CslibFrontier.Crypto.Computational.RLWE.RGSW` (background:
 [ChillottiGamaGeorgievaIzabachene2016], [GentrySahaiWaters2013]):
 
-1. **Bit-group partitioning and indicator key-bundle** (`groupDot`, `sum_groupDot`,
-   `IsMultiBitBootKey`, `keyBundle`, `isRGSW_keyBundle`): partitions an `LWECiphertext (k * β) q`
-   secret `s_in` and mask `a` into `k` groups of `β` bits via `Cslib.BitString.block` (reused from
+1. **Bit-group partitioning and indicator key-bundle** (`IsMultiBitBootKey`, `keyBundle`,
+   `isRGSW_keyBundle`): partitions an `LWECiphertext (k * β) q` secret `s_in` and mask `a` into
+   `k` groups of `β` bits via `Cslib.BitString.block` (reused from
    `CslibFrontier.Foundations.Data.BitString.Block`). As a one-hot indicator variant of multi-bit
    bootstrapping, for each group `g`, a bootstrapping key stores `2 ^ β` RGSW encryptions of the
    indicator polynomials `if BitString.block s_in g = v then 1 else 0`. Summing
-   `X^{groupDot a_g v} * bk g v` over `v : Fin β → Bool` (materializing every mask and body
-   ciphertext via `RLWE.materializeCiphertext`) yields a valid RGSW encryption of
-   `X^{groupDot a_g (BitString.block s_in g)}` with additive integer error at most `2 ^ β * B_rgsw`.
+   `X^{a_g ⬝ᵥ binarySecret (2 * d) v} * bk g v` over `v : Fin β → Bool` (materializing every mask
+   and body ciphertext via `RLWE.materializeCiphertext`) yields a valid RGSW encryption of
+   `X^{a_g ⬝ᵥ binarySecret (2 * d) (BitString.block s_in g)}` with additive integer error at most
+   `2 ^ β * B_rgsw`.
 2. **Multi-bit blind rotation** (`multiBitBlindRotateAcc`, `multiBitBlindRotate`,
    `phase_multiBitBlindRotateAcc`, `phase_multiBitBlindRotate`,
    `phase_multiBitBlindRotate_testPoly_coeff0`): rotates the initial accumulator by `X^{-b}` and
@@ -58,22 +59,23 @@ Formalizes multi-bit TFHE blind rotation and programmable bootstrapping over
   `[NeZero q]`: modulus positivity (`0 < q`) and gadget coverage (`q ≤ 2 ^ (ℓ * b_g)`) are both
   guarded by `k ≠ 0 → d ≠ 0 →`. `phase_multiBitPBS`, `multiBitPBS_correct`, and
   `multiBitPBS_correct_of_scaled` keep `hq_g : k ≠ 0 → q ≤ 2 ^ (ℓ * b_g)` (under `[NeZero d]`),
-  while `[NeZero q]` is required by `lweModSwitch` and `lweKeySwitch`. `multiBitPBS_decode_correct`
-  derives `[NeZero q]` internally from the strict output budget inequality.
+  while `lweModSwitch` and `lweKeySwitch` are total without `[NeZero q]` (which is required by
+  `phase_lweModSwitch_error_le` and `phase_lweKeySwitch`, plus
+  `phase_multiBitBlindRotate_testPoly_coeff0` for `k ≠ 0`). `multiBitPBS_decode_correct` derives
+  `[NeZero q]` internally from the strict output budget inequality.
 * `keyBundle`, `multiBitBlindRotateAcc`, `multiBitBlindRotate`, and `multiBitPBS` are kept
   unexposed (matching `rgswEncrypt`, `blindRotate`, and `pbs`) with public defining/projection
   lemmas `keyBundle_maskPart`, `keyBundle_bodyPart`, `multiBitBlindRotateAcc_eq`,
-  `multiBitBlindRotate_eq`, and `multiBitPBS_eq`. `groupDot` and `IsMultiBitBootKey` are marked
-  `@[expose]` so ordinary `module` clients can state and unfold bounds directly; PBS noise bounds
-  reuse `TFHE.pbsNoiseBound` directly. Secret/mask grouping reuses `Cslib.BitString.block` directly
-  without introducing wrapper aliases.
+  `multiBitBlindRotate_eq`, and `multiBitPBS_eq`. `IsMultiBitBootKey` is marked `@[expose]` so
+  ordinary `module` clients can state and unfold key validity directly; PBS noise bounds reuse
+  `TFHE.pbsNoiseBound` directly. Secret/mask grouping reuses `Cslib.BitString.block` directly
+  without introducing wrapper aliases, and group inner products are written directly as
+  `a_g ⬝ᵥ binarySecret (2 * d) v`.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.TFHE.groupDot`: `@[expose]` mod-`M` inner product of a `β`-entry mask block
-  with a `β`-bit pattern.
 * `Cslib.Crypto.RLWE.TFHE.IsMultiBitBootKey`, `Cslib.Crypto.RLWE.TFHE.keyBundle`: indicator
   multi-bit bootstrapping-key predicate (`2 ^ β` RGSW ciphertexts per group) and materialized
   monomial-weighted RGSW key-bundle.
@@ -85,7 +87,8 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.TFHE.isRGSW_keyBundle`: `keyBundle (bk g) a_g` is a valid RGSW encryption of
-  `negacyclicMonomial (groupDot a_g (BitString.block s_in g)).val` with noise `≤ 2 ^ β * B_rgsw`.
+  `negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) (BitString.block s_in g)).val` with noise
+  `≤ 2 ^ β * B_rgsw`.
 * `Cslib.Crypto.RLWE.TFHE.phase_multiBitBlindRotateAcc`,
   `Cslib.Crypto.RLWE.TFHE.phase_multiBitBlindRotate`,
   `Cslib.Crypto.RLWE.TFHE.phase_multiBitBlindRotate_testPoly_coeff0`: `k`-step multi-bit blind
@@ -97,7 +100,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## References
 
-Background references only.
+Background references only; these two entries cover TFHE bootstrapping and GSW/RGSW external
+products rather than the `2 ^ β` one-hot indicator-key variant formalized here.
 
 * [I. Chillotti, N. Gama, M. Georgieva, and M. Izabachène, *Faster Fully Homomorphic Encryption:
   Bootstrapping in Less Than 0.1 Seconds*][ChillottiGamaGeorgievaIzabachene2016], ASIACRYPT 2016.
@@ -115,19 +119,6 @@ open scoped BigOperators _root_.Matrix
 
 /-! ### 1. Bit-Group Partitioning and Indicator Key-Bundle -/
 
-/-- Inner product of a `β`-entry mask block `a_g` with a `β`-bit pattern `v` over `ZMod M`. -/
-@[expose] def groupDot {β M : ℕ} (a_g : Fin β → ZMod M) (v : Fin β → Bool) : ZMod M :=
-  a_g ⬝ᵥ binarySecret M v
-
-/-- Summing `groupDot` across all `k` groups of `β` bits recovers the full inner product
-`a ⬝ᵥ binarySecret M s_in`. -/
-theorem sum_groupDot {k β M : ℕ} (a : Fin (k * β) → ZMod M) (s_in : Fin (k * β) → Bool) :
-    ∑ g : Fin k, groupDot (BitString.block a g) (BitString.block s_in g) =
-      a ⬝ᵥ binarySecret M s_in := by
-  simp only [groupDot, BitString.block_apply, dotProduct, binarySecret]
-  rw [← Fintype.sum_prod_type']
-  exact Fintype.sum_equiv finProdFinEquiv _ _ fun _ => rfl
-
 /-- Validity predicate for a multi-bit TFHE bootstrapping key: for each group `g : Fin k` and each
 `β`-bit pattern `v : Fin β → Bool`, `bk g v` is a base-`2^b_g` RGSW encryption of the indicator
 `if BitString.block s_in g = v then 1 else 0` under RLWE secret `S` with errors
@@ -140,38 +131,44 @@ theorem sum_groupDot {k β M : ℕ} (a : Fin (k * β) → ZMod M) (s_in : Fin (k
     IsRGSW b_g S (if BitString.block s_in g = v then 1 else 0) (bk g v) (e₀ g v) (e₁ g v)
 
 /-- Monomial-weighted key-bundle for a single group: sums
-`negacyclicMonomial (groupDot a_g v).val * bk_g v` over all `v : Fin β → Bool`, materializing every
-resulting RLWE ciphertext via `RLWE.materializeCiphertext`. -/
+`negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * bk_g v` over all `v : Fin β → Bool`,
+materializing every resulting RLWE ciphertext via `RLWE.materializeCiphertext`. -/
 def keyBundle {d q ℓ β : ℕ} (bk_g : (Fin β → Bool) → RGSWCiphertext d q ℓ)
     (a_g : Fin β → ZMod (2 * d)) : RGSWCiphertext d q ℓ where
   maskPart j := materializeCiphertext
-    ⟨∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * ((bk_g v).maskPart j).mask,
-     ∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * ((bk_g v).maskPart j).body⟩
+    ⟨∑ v : Fin β → Bool,
+      negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).maskPart j).mask,
+     ∑ v : Fin β → Bool,
+      negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).maskPart j).body⟩
   bodyPart j := materializeCiphertext
-    ⟨∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * ((bk_g v).bodyPart j).mask,
-     ∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * ((bk_g v).bodyPart j).body⟩
+    ⟨∑ v : Fin β → Bool,
+      negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).bodyPart j).mask,
+     ∑ v : Fin β → Bool,
+      negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).bodyPart j).body⟩
 
 /-- Mask-part projection of `keyBundle`. -/
 theorem keyBundle_maskPart {d q ℓ β : ℕ} (bk_g : (Fin β → Bool) → RGSWCiphertext d q ℓ)
     (a_g : Fin β → ZMod (2 * d)) (j : Fin ℓ) :
     (keyBundle bk_g a_g).maskPart j = materializeCiphertext
-      ⟨∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * ((bk_g v).maskPart j).mask,
+      ⟨∑ v : Fin β → Bool,
+        negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).maskPart j).mask,
        ∑ v : Fin β → Bool,
-         negacyclicMonomial (groupDot a_g v).val * ((bk_g v).maskPart j).body⟩ := by
+        negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).maskPart j).body⟩ := by
   rfl
 
 /-- Body-part projection of `keyBundle`. -/
 theorem keyBundle_bodyPart {d q ℓ β : ℕ} (bk_g : (Fin β → Bool) → RGSWCiphertext d q ℓ)
     (a_g : Fin β → ZMod (2 * d)) (j : Fin ℓ) :
     (keyBundle bk_g a_g).bodyPart j = materializeCiphertext
-      ⟨∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * ((bk_g v).bodyPart j).mask,
+      ⟨∑ v : Fin β → Bool,
+        negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).bodyPart j).mask,
        ∑ v : Fin β → Bool,
-         negacyclicMonomial (groupDot a_g v).val * ((bk_g v).bodyPart j).body⟩ := by
+        negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * ((bk_g v).bodyPart j).body⟩ := by
   rfl
 
 private def bundleNoise {d β : ℕ} (a_g : Fin β → ZMod (2 * d))
     (e : (Fin β → Bool) → Negacyclic ℤ d) : Negacyclic ℤ d :=
-  ∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * e v
+  ∑ v : Fin β → Bool, negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * e v
 
 private theorem abs_bundleNoise_le {d β : ℕ} (B_rgsw : ℕ) (a_g : Fin β → ZMod (2 * d))
     (e : (Fin β → Bool) → Negacyclic ℤ d) (he : ∀ v i, |(e v).coeffs i| ≤ B_rgsw) (i : Fin d) :
@@ -188,15 +185,17 @@ private theorem phase_bundlePart {d q β : ℕ} (S payload : Negacyclic (ZMod q)
     (hph : ∀ v, (cts v).phase S =
       c • (if s_g = v then payload else 0) + castPoly (e v)) :
     (materializeCiphertext
-      ⟨∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * (cts v).mask,
-       ∑ v : Fin β → Bool, negacyclicMonomial (groupDot a_g v).val * (cts v).body⟩).phase S =
-      c • (negacyclicMonomial (groupDot a_g s_g).val * payload) +
+      ⟨∑ v : Fin β → Bool, negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * (cts v).mask,
+       ∑ v : Fin β → Bool,
+        negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * (cts v).body⟩).phase S =
+      c • (negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) s_g).val * payload) +
         castPoly (bundleNoise a_g e) := by
   rw [materializeCiphertext_eq, Ciphertext.phase, Finset.sum_mul, ← Finset.sum_sub_distrib]
-  have hterm v : negacyclicMonomial (groupDot a_g v).val * (cts v).body -
-      negacyclicMonomial (groupDot a_g v).val * (cts v).mask * S =
-      (if s_g = v then c • (negacyclicMonomial (groupDot a_g v).val * payload) else 0) +
-        castPoly (negacyclicMonomial (groupDot a_g v).val * e v) := by
+  have hterm v : negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * (cts v).body -
+      negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * (cts v).mask * S =
+      (if s_g = v then c • (negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * payload)
+        else 0) +
+        castPoly (negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) v).val * e v) := by
     rw [mul_assoc, ← mul_sub, ← Ciphertext.phase, hph v, mul_add, map_mul,
       mapPoly_negacyclicMonomial]
     congr 1
@@ -205,8 +204,9 @@ private theorem phase_bundlePart {d q β : ℕ} (S payload : Negacyclic (ZMod q)
   simp only [Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
 
 /-- Key-bundle correctness (`isRGSW_keyBundle`): summing the `2 ^ β` indicator RGSW keys weighted by
-`X^{groupDot a_g v}` yields a valid RGSW encryption of `X^{groupDot a_g s_g}` with integer error
-coefficients bounded in magnitude by `2 ^ β * B_rgsw`. -/
+`X^{a_g ⬝ᵥ binarySecret (2 * d) v}` yields a valid RGSW encryption of
+`X^{a_g ⬝ᵥ binarySecret (2 * d) s_g}` with integer error coefficients bounded in magnitude by
+`2 ^ β * B_rgsw`. -/
 theorem isRGSW_keyBundle {d q ℓ β : ℕ} (b_g B_rgsw : ℕ)
     (S : Negacyclic (ZMod q) d) (s_g : Fin β → Bool)
     (bk_g : (Fin β → Bool) → RGSWCiphertext d q ℓ)
@@ -216,7 +216,8 @@ theorem isRGSW_keyBundle {d q ℓ β : ℕ} (b_g B_rgsw : ℕ)
     (he₁ : ∀ v j i, |(e₁ v j).coeffs i| ≤ B_rgsw)
     (a_g : Fin β → ZMod (2 * d)) :
     ∃ e₀' e₁' : Fin ℓ → Negacyclic ℤ d,
-      IsRGSW b_g S (negacyclicMonomial (groupDot a_g s_g).val) (keyBundle bk_g a_g) e₀' e₁' ∧
+      IsRGSW b_g S (negacyclicMonomial (a_g ⬝ᵥ binarySecret (2 * d) s_g).val) (keyBundle bk_g a_g)
+        e₀' e₁' ∧
       (∀ j i, |(e₀' j).coeffs i| ≤ (2 ^ β * B_rgsw : ℕ)) ∧
       (∀ j i, |(e₁' j).coeffs i| ≤ (2 ^ β * B_rgsw : ℕ)) := by
   refine ⟨fun j => bundleNoise a_g (fun v => e₀ v j),
@@ -299,9 +300,8 @@ theorem phase_multiBitBlindRotateAcc {d q ℓ k β : ℕ} (b_g B_rgsw B_init : �
   by
   rcases Nat.eq_zero_or_pos d with rfl | hd
   · exact ⟨0, Negacyclic.ext (funext fun i => i.elim0), fun i => i.elim0⟩
-  have : NeZero d := ⟨hd.ne'⟩
   let a' : Fin k → ZMod (2 * d) :=
-    fun g => groupDot (BitString.block a g) (BitString.block s_in g)
+    fun g => BitString.block a g ⬝ᵥ binarySecret (2 * d) (BitString.block s_in g)
   -- The `+ (ct₁ - ct₀.mulConst …)` term is proof-only; it vanishes identically on the fold.
   let step : Fin k → Ciphertext d q → Ciphertext d q → Ciphertext d q := fun g ct₀ ct₁ =>
     materializeCiphertext (rgswExternalProduct b_g ℓ (keyBundle (bk g) (BitString.block a g)) ct₀)
@@ -333,8 +333,10 @@ theorem phase_multiBitBlindRotateAcc {d q ℓ k β : ℕ} (b_g B_rgsw B_init : �
     (fun _ : Fin k => true) step hstep a' b acc₀ tv e₀_init hacc₀ he₀_init
   have hdot : a' ⬝ᵥ binarySecret (2 * d) (fun _ : Fin k => true) =
       a ⬝ᵥ binarySecret (2 * d) s_in := by
-    rw [← sum_groupDot]
-    simp [a', dotProduct, binarySecret]
+    simp only [a', BitString.block_apply, dotProduct, binarySecret, Bool.toNat_true, Nat.cast_one,
+      mul_one]
+    rw [← Fintype.sum_prod_type']
+    exact Fintype.sum_equiv finProdFinEquiv _ _ fun _ => rfl
   simpa only [hfold, hdot, Nat.cast_mul] using hbr
 
 /-- `k`-step multi-bit blind rotation (`phase_multiBitBlindRotate`): delegates to
@@ -546,12 +548,7 @@ theorem multiBitPBS_decode_correct {d q ℓ ℓ_ks k β p : ℕ} [NeZero d] [NeZ
   let : NeZero q := ⟨Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) hbudget)⟩
   obtain ⟨e_out, hph, hbd⟩ := multiBitPBS_correct b_g b_ks B_rgsw B_lweks hq_g hq_ks S s_in bk
     e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk he_ksk f hf ct_in m μ_q tol hct htol hflat
-  have heq : (multiBitPBS b_g b_ks bk ksk f ct_in).phase (binarySecret q s_in) =
-      (((q / p : ℕ) * (outMsg.val : ℤ) + e_out : ℤ) : ZMod q) := by
-    rw [hph, hfm]
-    push_cast
-    ring
-  rw [heq]
+  rw [hph, hfm, ← Int.cast_add, mul_comm (outMsg.val : ℤ)]
   exact Cslib.ForMathlib.ZMod.modulusSwitch_scale_add_val_eq hbd hbudget
 
 /-! ### 4. Witnesses -/
@@ -596,8 +593,8 @@ private example :
     let ct_in : LWECiphertext (2 * 2) q := ⟨mskIn, mskIn ⬝ᵥ s_q + (μ_q : ZMod q)⟩
     let ct_ms := lweModSwitch (2 * d) ct_in
     q % p ≠ 0 ∧
-      groupDot (BitString.block ct_ms.mask 0) (BitString.block s_in 0) = 5 ∧
-      groupDot (BitString.block ct_ms.mask 1) (BitString.block s_in 1) = 5 ∧
+      BitString.block ct_ms.mask 0 ⬝ᵥ binarySecret (2 * d) (BitString.block s_in 0) = 5 ∧
+      BitString.block ct_ms.mask 1 ⬝ᵥ binarySecret (2 * d) (BitString.block s_in 1) = 5 ∧
       ct_ms.body = 14 ∧
       ZMod.modulusSwitch p ((multiBitPBS 4 4 bk ksk f ct_in).phase s_q) = (1 : ZMod p) := by
   intro d q p S aR s_in bk s_q ksk f mskIn μ_q ct_in ct_ms
@@ -640,13 +637,13 @@ private example :
         Fin.sum_univ_succ, Fin.sum_univ_zero]
       norm_num [d, q]]
     exact hms 917505 14 (by norm_num)
-  have hg0 : groupDot (BitString.block ct_ms.mask 0) (BitString.block s_in 0) = 5 := by
-    simpa [groupDot, BitString.block, dotProduct, binarySecret, ct_ms, lweModSwitch_mask, ct_in,
+  have hg0 : BitString.block ct_ms.mask 0 ⬝ᵥ binarySecret (2 * d) (BitString.block s_in 0) = 5 := by
+    simpa [BitString.block, dotProduct, binarySecret, ct_ms, lweModSwitch_mask, ct_in,
       mskIn, s_in, Fin.sum_univ_two, show finProdFinEquiv (0, 0) = (0 : Fin (2 * 2)) from rfl,
       show finProdFinEquiv (0, 1) = (1 : Fin (2 * 2)) from rfl] using hms_mul 5 (by omega)
-  have hg1 : groupDot (BitString.block ct_ms.mask 1) (BitString.block s_in 1) = 5 := by
+  have hg1 : BitString.block ct_ms.mask 1 ⬝ᵥ binarySecret (2 * d) (BitString.block s_in 1) = 5 := by
     have h2 := congrArg₂ (· + ·) (hms_mul 3 (by omega)) (hms_mul 2 (by omega))
-    simpa [groupDot, BitString.block, dotProduct, binarySecret, ct_ms, lweModSwitch_mask, ct_in,
+    simpa [BitString.block, dotProduct, binarySecret, ct_ms, lweModSwitch_mask, ct_in,
       mskIn, s_in, Fin.sum_univ_two, show finProdFinEquiv (1, 0) = (2 : Fin (2 * 2)) from rfl,
       show finProdFinEquiv (1, 1) = (3 : Fin (2 * 2)) from rfl] using h2.trans (by norm_num)
   refine ⟨by norm_num [q, p], hg0, hg1, hbody, multiBitPBS_decode_correct 4 4 1 1
@@ -671,9 +668,10 @@ private example :
     let bk := mkMultiBitBK (ℓ := 4) 4 S s_in aR (unitErr 1) (unitErr (-1))
     let a : Fin (1 * 3) → ZMod (2 * d) := ![1, 2, 3]
     let b : ZMod (2 * d) := 5
-    let tv : Negacyclic (ZMod q) d := negacyclicMonomial 1
+    let tv : Negacyclic (ZMod q) d := (16384 : ZMod q) • negacyclicMonomial 1
     (∃ e₀' e₁', IsRGSW 4 S
-        (negacyclicMonomial (groupDot (BitString.block a 0) (BitString.block s_in 0)).val)
+        (negacyclicMonomial
+          (BitString.block a 0 ⬝ᵥ binarySecret (2 * d) (BitString.block s_in 0)).val)
         (keyBundle (bk 0) (BitString.block a 0)) e₀' e₁' ∧
       (∀ j i, |(e₀' j).coeffs i| ≤ (8 : ℕ)) ∧ (∀ j i, |(e₁' j).coeffs i| ≤ (8 : ℕ))) ∧
     (∃ e_br : Negacyclic ℤ d,
@@ -694,7 +692,8 @@ private example :
     norm_num [d]] at h2
   exact ⟨h1, h2⟩
 
--- Witness 3 (Boundary `k = 0` at `q = 0` with universal `bk, e₀, e₁`, plus `β = 0, k = 1`):
+-- Witness 3 (Boundary `k = 0` at `q = 0` with universal `bk, e₀, e₁`, plus `β = 0, k = 1` at
+-- `q = 256, ℓ = 4` with non-vacuous noise bound `48 < 128 = q / 2` and signal amplitude `64`):
 private example {d ℓ β b_g : ℕ} (S tv : Negacyclic (ZMod 0) d)
     (s₀ : Fin (0 * β) → Bool) (bk₀ : Fin 0 → (Fin β → Bool) → RGSWCiphertext d 0 ℓ)
     (e₀ e₁ : Fin 0 → (Fin β → Bool) → Fin ℓ → Negacyclic ℤ d)
@@ -706,23 +705,24 @@ private example {d ℓ β b_g : ℕ} (S tv : Negacyclic (ZMod 0) d)
       ∀ i, |e_br.coeffs i| ≤ 0) ∧
     (∃ e_br : Negacyclic ℤ 2,
       (multiBitBlindRotate 2
-        (mkMultiBitBK (ℓ := 2) (k := 1) (β := 0) 2 (0 : Negacyclic (ZMod 16) 2) Fin.elim0 0
+        (mkMultiBitBK (ℓ := 4) (k := 1) (β := 0) 2 (0 : Negacyclic (ZMod 256) 2) Fin.elim0 0
           (unitErr 1) (unitErr (-1)))
-        Fin.elim0 (0 : ZMod 4) (1 : Negacyclic (ZMod 16) 2)).phase 0 =
-        negacyclicMonomial (2 * 2 - (0 - Fin.elim0 ⬝ᵥ binarySecret 4 Fin.elim0).val) * 1 +
+        Fin.elim0 (1 : ZMod 4) ((64 : ZMod 256) • (1 : Negacyclic (ZMod 256) 2))).phase 0 =
+        negacyclicMonomial (2 * 2 - (1 - Fin.elim0 ⬝ᵥ binarySecret 4 Fin.elim0).val) *
+            ((64 : ZMod 256) • 1) +
           castPoly e_br ∧
-      ∀ i, |e_br.coeffs i| ≤ (24 : ℤ)) := by
+      ∀ i, |e_br.coeffs i| ≤ (48 : ℤ)) := by
   have h0 := phase_multiBitBlindRotate b_g 0 (fun h _ => absurd rfl h) (fun h _ => absurd rfl h)
     S s₀ bk₀ e₀ e₁ (fun g => g.elim0) (fun g => g.elim0) (fun g => g.elim0) a₀ b₀ tv
-  have hb := phase_multiBitBlindRotate (d := 2) (q := 16) (ℓ := 2) (k := 1) (β := 0) 2 1
+  have hb := phase_multiBitBlindRotate (d := 2) (q := 256) (ℓ := 4) (k := 1) (β := 0) 2 1
     (fun _ _ => by decide) (fun _ _ => by decide) 0 Fin.elim0
-    (mkMultiBitBK (ℓ := 2) (k := 1) (β := 0) 2 0 Fin.elim0 0 (unitErr 1) (unitErr (-1)))
+    (mkMultiBitBK (ℓ := 4) (k := 1) (β := 0) 2 0 Fin.elim0 0 (unitErr 1) (unitErr (-1)))
     (fun _ _ _ => unitErr 1) (fun _ _ _ => unitErr (-1))
     (isMultiBitBK_mk 2 0 Fin.elim0 0 _ _)
     (fun _ _ _ => abs_unitErr_le (by decide)) (fun _ _ _ => abs_unitErr_le (by decide))
-    Fin.elim0 0 1
+    Fin.elim0 1 ((64 : ZMod 256) • 1)
   exact ⟨by simpa only [zero_mul, Nat.cast_zero] using h0,
-    by simpa only [show ((1 * (2 * 2 * 2 * (2 ^ 2 - 1) * (2 ^ 0 * 1)) : ℕ) : ℤ) = 24 from rfl]
+    by simpa only [show ((1 * (2 * 4 * 2 * (2 ^ 2 - 1) * (2 ^ 0 * 1)) : ℕ) : ℤ) = 48 from rfl]
       using hb⟩
 
 end Cslib.Crypto.RLWE.TFHE
