@@ -58,7 +58,7 @@ over `R_q = Negacyclic (ZMod q) d` at noise scale `η = 1` (background:
   `b - a * s mod q`; mapping those integer residues to complex slots (`ckksDecodePhaseWord`) uses
   the mathematical `CKKS.decode` over `ℂ` and is not claimed to be bit-level computable.
 * Uniform strict PPT key generation and passive `IND-CPA` for `(bgvKeyGenWithEvalKeys,
-  encryptWithEvalKey)`—including `η = 1` and conjugation `k κ = 2 * F.d κ - 1`—are already proved
+  encryptWithAuxKey)`—including `η = 1` and conjugation `k κ = 2 * F.d κ - 1`—are already proved
   in `CslibFrontier/Crypto/Computational/RLWE/PublicKey/EvalKeys.lean`
   (`isPPTOn_bgvKeyGenWithEvalKeys`, `bgv_indCPAOf_withEvalKeys_of_circularSecure`) and are not
   wrapped separately here. Multi-key rotation chains, leveled `IND-CPA^D` security, and
@@ -215,7 +215,7 @@ relative to `z j`. -/
 open Classical in
 /-- Fresh-encryption approximate decryption-failure game for public-key CKKS with public `(rlk,
 autk)` evaluation keys from `bgvKeyGenWithEvalKeys`: evaluates the distribution obtained by
-sampling `(epk, sk) ← bgvKeyGenWithEvalKeys F b ℓ k κ` and `ct ← encryptWithEvalKey F κ epk msg`
+sampling `(epk, sk) ← bgvKeyGenWithEvalKeys F b ℓ k κ` and `ct ← encryptWithAuxKey F κ epk msg`
 and testing whether some slot of `ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord ...)` exceeds
 error `ε_target` relative to `z j`. -/
 @[expose] noncomputable def ckksPKDecryptErrorGameWithEvalKeys (F : Family) (b ℓ k : ℕ → ℕ)
@@ -223,7 +223,7 @@ error `ε_target` relative to `z j`. -/
     (ε_target : ℝ) : Game :=
   ProbComp.eval do
     let (epk, sk) ← bgvKeyGenWithEvalKeys F b ℓ k κ
-    let ct ← encryptWithEvalKey F κ epk msg
+    let ct ← encryptWithAuxKey F κ epk msg
     return decide (∃ j : Fin (F.d κ / 2),
       ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ
         (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖)
@@ -237,7 +237,7 @@ theorem ckksPKDecryptErrorGameWithEvalKeys_eq (F : Family) (b ℓ k : ℕ → �
     ckksPKDecryptErrorGameWithEvalKeys F b ℓ k κ hd msg Δ z ε_target =
       ckksPKDecryptErrorGame F κ hd msg Δ z ε_target := by
   unfold ckksPKDecryptErrorGameWithEvalKeys ckksPKDecryptErrorGame
-  simp only [pmf_norm, encryptWithEvalKey]
+  simp only [pmf_norm, encryptWithAuxKey]
   rw [← bgvKeyGenWithEvalKeys_map_pk_sk F b ℓ k κ, PMF.bind_map]
   rfl
 

@@ -31,11 +31,11 @@ evaluation-key generation and conditional `Encryption.INDCPAOf` security steps w
 evaluation keys (background: [LyubashevskyPeikertRegev2010], [FanVercauteren2012],
 [BrakerskiGentryVaikuntanathan2014]):
 
-1. **Extended-key encryption** (`encryptWithEvalKey`, `encryptWithEvalKey_encProd`,
-   `isPPTOn_encryptWithEvalKey`): extracts the public key `pk` from a framed `(evk, pk)` word and
-   delegates to `Family.encrypt`, paired internally with a private conditional step deriving
-   `Encryption.INDCPAOf` from key-generator indistinguishability and
-   `Family.uniformPK_advantage_negligible`.
+1. **Extended-key `IND-CPA` bridge**: delegates extended-key encryption (`encryptWithAuxKey`,
+   `encryptWithAuxKey_encProd`, `isPPTOn_encryptWithAuxKey`) and the auxiliary-data `IND-CPA` step
+   (`indCPAOf_withAuxKey_of_keyIndistinguishable`) to
+   `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean`, adding a short statistical-closeness
+   wrapper for ideal evaluation keys.
 2. **BFV and BGV evaluation-key generation and conditional IND-CPA** (`bfvKeyGenWithRelin`,
    `isPPTOn_bfvKeyGenWithRelin`, `bfv_indCPAOf_withRelin_of_circularSecure`,
    `bgvKeyGenWithEvalKeys`, `isPPTOn_bgvKeyGenWithEvalKeys`,
@@ -63,8 +63,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.PublicKey.encryptWithEvalKey` (interface lemma `encryptWithEvalKey_encProd`):
-  encryption under a framed `(evk, pk)` word.
 * `Cslib.Crypto.RLWE.PublicKey.bfvKeyGenWithRelin` (interface lemmas `eval_bfvKeyGenWithRelin`,
   `bfvKeyGenWithRelin_map_pk_sk`), `Cslib.Crypto.RLWE.PublicKey.bgvKeyGenWithEvalKeys` (interface
   lemmas `eval_bgvKeyGenWithEvalKeys`, `bgvKeyGenWithEvalKeys_map_pk_sk`): word-level BFV key
@@ -72,8 +70,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.PublicKey.isPPTOn_encryptWithEvalKey`: uniform strict PPT realizability of
-  `encryptWithEvalKey`.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_bfvKeyGenWithRelin`,
   `Cslib.Crypto.RLWE.PublicKey.bfv_indCPAOf_withRelin_of_circularSecure`: PPT realizability and
   conditional `IND-CPA` step for BFV with a public relinearization key.
@@ -103,39 +99,9 @@ open scoped NNReal
 
 /-! ### 1. Generic `IND-CPA` with Auxiliary Public Evaluation Key -/
 
-/-- Encrypt `msg` under a framed extended public key `epk = encProd encBits encBits (evk, pk)` by
-extracting `pk` and running `F.encrypt`. -/
-@[expose] noncomputable def encryptWithEvalKey (F : Family) (κ : ℕ) (epk msg : List Bool) :
-    ProbComp (List Bool) :=
-  F.encrypt κ ((Decoder.pair Decoder.bits Decoder.bits).decode epk).2 msg
-
-/-- Encrypting under a framed extended public key `encProd encBits encBits (evk, pk)` runs
-`F.encrypt κ pk msg` directly. -/
-theorem encryptWithEvalKey_encProd (F : Family) (κ : ℕ) (evk pk msg : List Bool) :
-    encryptWithEvalKey F κ (encProd encBits encBits (evk, pk)) msg = F.encrypt κ pk msg := by
-  simp only [encryptWithEvalKey, Decoder.decode_enc]
-
-/-- `encryptWithEvalKey` is uniform strict PPT whenever `F.encrypt` is. -/
-theorem isPPTOn_encryptWithEvalKey {F : Family} (hd : ComputableInPolyTime F.d encUnary encUnary)
-    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
-    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
-    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
-    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1) :
-    IsPPTOn (encKeyedInput encBits) encBits
-      (fun ⟨κ, epk, msg⟩ => encryptWithEvalKey F κ epk msg) := by
-  have hprep : ComputableInPolyTime
-      (fun p : ℕ × List Bool × List Bool =>
-        (p.1, ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).2, p.2.2))
-      (encKeyedInput encBits) (encKeyedInput encBits) := by
-    realize_ppt
-  exact (Family.isPPTOn_encrypt hd hq hη hU hE0 hE1).preprocess hprep
-
 /-- Step deriving `Encryption.INDCPAOf` with public evaluation keys assuming key-generator
-indistinguishability: if the extended public key `(evk, pk)` of `extKeyGen` is computationally
-indistinguishable from an independent ideal evaluation key paired with a uniform one-sample public
-key, and the ideal evaluation key is statistically indistinguishable from a uniform strict PPT
-sampler `sampleIdealEvk`, then `(extKeyGen, encryptWithEvalKey F)` satisfies `Encryption.INDCPAOf`
-under rank-1 two-sample `DecisionModuleLWEWith`. -/
+indistinguishability: bridges `idealEvk` to `sampleIdealEvk` by statistical closeness, then
+delegates to `indCPAOf_withAuxKey_of_keyIndistinguishable`. -/
 private theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
     (extKeyGen : ℕ → ProbComp (List Bool × List Bool))
     (idealEvk : ℕ → PMF (List Bool)) (sampleIdealEvk : ℕ → ProbComp (List Bool))
@@ -154,57 +120,19 @@ private theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
     (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1)
     (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits extKeyGen (encryptWithEvalKey F) := by
-  let samplePair (κ : ℕ) : PMF (List Bool) :=
-    (ProbComp.eval (sampleIdealEvk κ)).bind fun evk =>
-      (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
-        encProd encBits encBits (evk, pk)
-  have hstat_pair : StatisticallyIndistinguishable samplePair (fun κ => (idealEvk κ).bind fun evk =>
-      (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
-        encProd encBits encBits (evk, pk)) := by
+    Encryption.INDCPAOf encBits extKeyGen (encryptWithAuxKey F) := by
+  have hstat_pair : StatisticallyIndistinguishable
+      (fun κ => (ProbComp.eval (sampleIdealEvk κ)).bind fun evk =>
+        (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
+          encProd encBits encBits (evk, pk))
+      (fun κ => (idealEvk κ).bind fun evk =>
+        (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
+          encProd encBits encBits (evk, pk)) := by
     obtain ⟨ε, hε, hclose⟩ := hsample_stat
     exact ⟨ε, hε, fun κ => (hclose κ).bind_left _⟩
-  have hcomb := hkey_ind.trans hstat_pair.computationallyIndistinguishable.symm
-  intro adversary hadversary
-  let folded : Encryption.AdversaryOf (List Bool) :=
-    { choose := fun κ pk => do
-        let evk ← sampleIdealEvk κ
-        adversary.choose κ (encProd encBits encBits (evk, pk))
-      guess := adversary.guess }
-  have hfolded : folded.IsPPT encBits := by
-    refine ⟨?_, hadversary.guess⟩
-    have hc : IsPPTOn (encProd encUnary encBits) (Encryption.encChoiceOut encBits)
-        (fun p => folded.choose p.1 p.2) := by
-      have hsub := hadversary.choose.on
-      realize_ppt [folded]
-    exact hc
-  have hgame (bit : Bool) (κ : ℕ) :
-      Encryption.publicKeyGame (samplePair κ) (encryptWithEvalKey F) adversary bit κ =
-        Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
-          F.encrypt folded bit κ := by
-    simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, samplePair, folded,
-      encryptWithEvalKey, pmf_norm, Decoder.decode_enc, ↓reduceIte]
-    pmf_swap
-  have h₁ := hcomb _ (Encryption.isPPT_keyDistinguisher
-    (isPPTOn_encryptWithEvalKey hd hq hη hU hE0 hE1) hadversary)
-  have h₂ := F.uniformPK_advantage_negligible hd hq hη hcop henc folded hfolded
-  have hle : ∀ κ, Game.advantage
-        (ProbComp.eval (Encryption.game extKeyGen (encryptWithEvalKey F) adversary false κ))
-        (ProbComp.eval (Encryption.game extKeyGen (encryptWithEvalKey F) adversary true κ)) ≤
-      2 * Game.advantage
-        (distinguishingGame ((ProbComp.eval (extKeyGen κ)).map Prod.fst)
-          (Encryption.keyDistinguisher (encryptWithEvalKey F) adversary κ))
-        (distinguishingGame (samplePair κ)
-          (Encryption.keyDistinguisher (encryptWithEvalKey F) adversary κ)) +
-      Game.advantage
-        (Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
-          F.encrypt folded false κ)
-        (Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
-          F.encrypt folded true κ) := fun κ => by
-    rw [Encryption.eval_game_eq_publicKeyGame, Encryption.eval_game_eq_publicKeyGame,
-      ← hgame false κ, ← hgame true κ]
-    exact Encryption.advantage_publicKeyGame_le _ _ _ _ κ
-  negligible using hle
+  exact indCPAOf_withAuxKey_of_keyIndistinguishable extKeyGen sampleIdealEvk hsample_ppt
+    (hkey_ind.trans hstat_pair.computationallyIndistinguishable.symm)
+    hd hq hη hU hE0 hE1 hcop henc
 
 /-! ### 2. Shared Key-Switching Key Samplers and BFV/BGV `IND-CPA` -/
 
@@ -495,7 +423,7 @@ theorem bfv_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ : ℕ → �
     (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1)
     (hcirc : BFV.CircularSecure F.d F.q b ℓ F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits (bfvKeyGenWithRelin F b ℓ) (encryptWithEvalKey F) := by
+    Encryption.INDCPAOf encBits (bfvKeyGenWithRelin F b ℓ) (encryptWithAuxKey F) := by
   have hη : ComputableInPolyTime F.η encUnary encNat :=
     (ComputableInPolyTime.const 1).of_enc_eq fun κ => congrArg encNat (hη1 κ)
   have hstat_evk : StatisticallyIndistinguishable
@@ -720,7 +648,7 @@ theorem bgv_indCPAOf_withEvalKeys_of_circularSecure {F : Family} {b ℓ k : ℕ 
     (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
     (hcirc : BGV.CircularSecure F.d F.q F.η b ℓ k hk_odd F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits (bgvKeyGenWithEvalKeys F b ℓ k) (encryptWithEvalKey F) := by
+    Encryption.INDCPAOf encBits (bgvKeyGenWithEvalKeys F b ℓ k) (encryptWithAuxKey F) := by
   let samplePair (κ : ℕ) : ProbComp (List Bool) := do
     let rlk ← sampleUniformKSK κ (F.d κ) (F.q κ) (ℓ κ)
     let autk ← sampleUniformKSK κ (F.d κ) (F.q κ) (ℓ κ)
@@ -800,9 +728,9 @@ private example :
     let ℓ : ℕ → ℕ := fun κ => (Fbfv.q κ).size
     let k : ℕ → ℕ := fun _ => 3
     IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, epk, msg⟩ =>
-      encryptWithEvalKey Fbgv κ epk msg) ∧
+      encryptWithAuxKey Fbgv κ epk msg) ∧
     IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, epk, msg⟩ =>
-      encryptWithEvalKey Fbfv κ epk msg) ∧
+      encryptWithAuxKey Fbfv κ epk msg) ∧
     IsPPTOn encUnary (encProd encBits encBits) (bfvKeyGenWithRelin Fbfv b ℓ) ∧
     IsPPTOn encUnary (encProd encBits encBits) (bgvKeyGenWithEvalKeys Fbgv b ℓ k) ∧
     (∀ κ, κ + 1 < Fbfv.d κ ∧ Fbfv.d κ ≤ 2 * (κ + 1)) ∧
@@ -835,8 +763,8 @@ private example :
     isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
   have hd_raw : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
   have hs : IsPPTOn encUnary (encList encNat) Fbfv.sampleS := by realize_ppt [Fbfv, witParamFamily]
-  refine ⟨isPPTOn_encryptWithEvalKey hd hq h3 hs hs hs,
-    isPPTOn_encryptWithEvalKey hd hq h1 hs hs hs,
+  refine ⟨isPPTOn_encryptWithAuxKey hd hq h3 hs hs hs,
+    isPPTOn_encryptWithAuxKey hd hq h1 hs hs hs,
     isPPTOn_bfvKeyGenWithRelin hd hq h1 hℓ hs hs,
     isPPTOn_bgvKeyGenWithEvalKeys hd hq h3 h1 hℓ hk hs hs,
     witParam_deg_bounds, fun κ => ?_, fun κ => ⟨⟨1, rfl⟩,
