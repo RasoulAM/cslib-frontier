@@ -33,11 +33,9 @@ procedure `twoPassValPermProg` (`cost ≤ 618 * len`):
    self-loops directly via `copySlotDoneProg`, and rotates multi-node cycles forward along `next`
    using `readOldSlotProg` and `writeNewAndDoneProg` (`cost ≤ 366 * len`).
 
-Note on parallel implementation: `Cslib.DataStructure.Dictionary.WordRAM.ValPerm.Cycle` proves
-Pass 2 and top-level composition over separate word-aligned `BitPackedArray`s. This module shares
-the storage-independent `CycleState` loop record (via `WordRAM.ValPerm.Common`) and
-`Cslib.ForMathlib.Finset.card_filter_insert_of_off`, while operating on arbitrary sub-word bit
-slices packed inside a single shared bitstream `e.streamBase`.
+This module reuses the storage-independent `CycleState` loop record (via `WordRAM.ValPerm.Common`)
+and `Cslib.ForMathlib.Finset.card_filter_insert_of_off`, operating on arbitrary sub-word bit slices
+packed inside a single shared bitstream `e.streamBase`.
 
 ## Main definitions
 

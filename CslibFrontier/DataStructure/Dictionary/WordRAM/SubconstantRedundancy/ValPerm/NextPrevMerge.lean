@@ -33,9 +33,8 @@ memory operations (`O(memoryCost + 1)` native Word-RAM instructions, `¬ReadsWid
    `realizes_buildNextPrevMerge` (`Realizes .exact`, `work = 0`) and `buildNextPrevMerge_spec`
    (`Memory.FramedTriple`).
 
-Note: unlike `Cslib.DataStructure.Dictionary.WordRAM.ValPerm.Merge`, which stores six separate
-word-aligned `BitPackedArray`s with `next`/`prev` roles swapped, this module operates on sub-word
-bit slices packed inside a single shared bitstream `e.streamBase`.
+All four arrays (`oldSorted`, `newSorted`, `next`, and `prev`) live as sub-word bit slices packed
+inside a single shared bitstream `e.streamBase`.
 
 ## Main definitions
 

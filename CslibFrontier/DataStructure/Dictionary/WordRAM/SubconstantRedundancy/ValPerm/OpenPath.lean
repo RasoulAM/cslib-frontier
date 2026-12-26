@@ -39,15 +39,13 @@ items for Pass 2 (`ValPerm.TwoPass`).
    precisely the items satisfying `ReachesSink nextFn`, so every conflict-cycle item stays undone
    with its original value intact).
 
-Note: this module shares the storage-independent `ValPermGraph` and `OpenPathState` declarations
-via `Cslib.DataStructure.Dictionary.WordRAM.ValPerm.Common` (and uses
-`Cslib.ForMathlib.Finset.card_filter_insert_of_off` from `Foundations.Data.Finset.CardFilter`),
-while paralleling the storage-specific routines in `Cslib.DataStructure.Dictionary.WordRAM.ValPerm`
-(`Basic.lean`, `OpenPath.lean`, `Realize.lean`). Unlike word-aligned `ValPermArrays`, every table
-here (`oldCode`, `newCode`, `next`, `prev`, `done`, `LevelDesc`, external slot table, root-pool
-directory, and value slots) lives at arbitrary sub-word bit offsets inside a single shared
-bitstream `e.streamBase`, so separation and framing are stated over bit intervals (`BitSliceDisj`,
-`valPermFramePred`) under `Bitstream`'s `2`-word padded-block contract.
+Note: this module reuses the storage-independent `ValPermGraph` and `OpenPathState` declarations
+from `WordRAM.ValPerm.Common` (and `Cslib.ForMathlib.Finset.card_filter_insert_of_off` from
+`Foundations.Data.Finset.CardFilter`). Every table here (`oldCode`, `newCode`, `next`, `prev`,
+`done`, `LevelDesc`, external slot table, root-pool directory, and value slots) lives at arbitrary
+sub-word bit offsets inside a single shared bitstream `e.streamBase`, so separation and framing are
+stated over bit intervals (`BitSliceDisj`, `valPermFramePred`) under `Bitstream`'s `2`-word
+padded-block contract.
 
 ## Main definitions
 
