@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Circuit.Monotone.BipartiteMatching
 import CslibFrontier.Computability.Circuit.Monotone.BipartiteMatching.Separation
 import CslibFrontier.Computability.Complexity.Problems.Bipartite.LogSpace
+import CslibFrontier.Computability.Complexity.Problems.Bipartization
 import CslibFrontier.Computability.Complexity.Problems.BipartitePerfectMatching.Membership
 
 /-!
@@ -44,6 +45,29 @@ private theorem edge_mem : edge ∈ Bipartite :=
 example : edge ∈ Bipartite := edge_mem
 
 example : triangle ∉ Bipartite := triangle_notMem
+
+-- The shared triangle needs exactly one deletion in each problem.
+example :
+    OddCycleTransversal.ValidOutput ⟨triangle, 0⟩ [false] ∧
+      EdgeBipartization.ValidOutput ⟨triangle, 0⟩ [false] := by
+  exact ⟨.inl ⟨rfl, mt OddCycleTransversal.mem_zero_iff.mp triangle_notMem⟩,
+    .inl ⟨rfl, mt EdgeBipartization.mem_zero_iff.mp triangle_notMem⟩⟩
+
+-- Delete vertex 0 and give vertices 1 and 2 opposite colours.
+example : OddCycleTransversal.ValidOutput ⟨triangle, 1⟩
+    (true :: (Cslib.Encoding.delimit [true, false, false] ++ [false, false, true])) := by
+  refine .inr ⟨{(0 : Fin 3)}, fun i => decide (i.val = 2), ⟨by decide, ?_⟩, by decide⟩
+  simp only [UGraphInstance.graph_adj]
+  decide
+
+-- Deleting just the edge {0, 1} sets two bits in the answer matrix.
+example : EdgeBipartization.ValidOutput ⟨triangle, 1⟩
+    (true :: [false, true, false, true, false, false, false, false, false]) := by
+  refine .inr ⟨{⟨s((0 : Fin 3), (1 : Fin 3)), rfl⟩}, by decide, ?_, by decide⟩
+  refine ⟨fun i => if i.val = 2 then 1 else 0, ?_⟩
+  simp only [Finset.coe_singleton, Set.image_singleton, SimpleGraph.deleteEdges_adj,
+    UGraphInstance.graph_adj, Set.mem_singleton_iff]
+  decide
 
 example : empty ∈ Bipartite := empty_mem
 
