@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArith
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Data.Nat.OfDigits
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -30,8 +31,9 @@ two's-complement signed `k`-limb radix-`B` arithmetic for even bases `2 ≤ B` o
    (`signedOfDigits_modEq_ofDigits`).
 2. **Sign-bit extraction and negation (`tfheSignedSignBit`, `tfheSignedSignBit_correct`,
    `tfheSignedNeg`, `tfheSignedNeg_correct`)**: extracts the sign bit of the MSB limb via one
-   `fullDomainPBS`, and negates via `tfheRadixSub` from zero, proving exact negation above
-   `-(B ^ k / 2)` and self-negation at `-(B ^ k / 2)`.
+   `fullDomainPBS`, and negates via `tfheRadixSub` from zero under a `k`-independent flat-bucket
+   margin on `B_in + B_fd`, proving exact negation above `-(B ^ k / 2)` and self-negation at
+   `-(B ^ k / 2)`.
 3. **Signed addition and subtraction with exact overflow (`tfheSignedAdd`,
    `tfheSignedAdd_correct`, `tfheSignedAdd_decode_correct`, `tfheSignedSub`,
    `tfheSignedSub_correct`)**: computes limbs via `tfheRadixAdd` / `tfheRadixSub` and derives the
@@ -54,7 +56,7 @@ two's-complement signed `k`-limb radix-`B` arithmetic for even bases `2 ≤ B` o
   independent of the limb width `k` (and `k'`).
 * The empty width `k = 0` is guarded via `k ≠ 0 →` on `2 ∣ B`, `B ∣ d`, `ValidFDPBSKeys`, and
   flat-bucket margins (the `ZMod.modulusSwitch (2 * B)` decoding budget is derived from the
-  flat-bucket margin alone via a local helper rather than assumed separately; `1 ≤ B` is
+  flat-bucket margin alone via `budget_of_flat_margin` rather than assumed separately; `1 ≤ B` is
   derived from `a 0 < B` for `k ≠ 0` and guarded on `k = 0` only where a noiseless `lweConst`
   limb must satisfy `EncryptsLimb`). At `k = 0`, `signedOfDigits` is `0`, `ovf = 0`, and the
   half-open range `[-(B ^ 0 / 2), B ^ 0 / 2) = [0, 0)` is empty, so the overflow iff in
@@ -118,12 +120,6 @@ returns `u` if `2 * u < B ^ k` and `u - B ^ k` otherwise, where `u = Nat.ofDigit
   let u := Nat.ofDigits B (List.ofFn a)
   if 2 * u < B ^ k then (u : ℤ) else (u : ℤ) - (B ^ k : ℤ)
 
-private theorem ofDigits_split_last (B : ℕ) {m : ℕ} (a : Fin (m + 1) → ℕ) :
-    Nat.ofDigits B (List.ofFn a) =
-      Nat.ofDigits B (List.ofFn (Fin.init a)) + a (Fin.last m) * B ^ m := by
-  rw [Nat.ofDigits_ofFn_eq_sum, Nat.ofDigits_ofFn_eq_sum, Fin.sum_univ_castSucc]
-  simp only [Fin.val_castSucc, Fin.val_last, Fin.init_def]
-
 private theorem two_mul_half_pow {B k : ℕ} (hk : 1 ≤ k) (hEven : 2 ∣ B) :
     2 * ((B ^ k : ℤ) / 2) = (B ^ k : ℤ) := by
   have h := Nat.mul_div_cancel' (dvd_pow hEven (by omega : k ≠ 0))
@@ -163,7 +159,7 @@ theorem signedOfDigits_lt_zero_iff {B m : ℕ} (hEven : 2 ∣ B) (a : Fin (m + 1
     exact_mod_cast hu_lt
   have hlo : Nat.ofDigits B (List.ofFn (Fin.init a)) < B ^ m :=
     Nat.ofDigits_ofFn_lt _ fun i => ha i.castSucc
-  have hsp := ofDigits_split_last B a
+  have hsp := Cslib.ForMathlib.Nat.ofDigits_ofFn_split_last B a
   have hpow := pow_succ_half (m := m) hEven
   unfold signedOfDigits
   dsimp only
@@ -202,8 +198,7 @@ private theorem signedOfDigits_eq_of_modEq {B k : ℕ} {a : Fin k → ℕ} {z : 
 private theorem encryptsLimb_ofFn_get {n q k t B : ℕ} {s : Fin n → Bool}
     {f : Fin k → LWECiphertext n q} {v : ℕ} {i : Fin k}
     (h : EncryptsLimb t s B (f i) v) : EncryptsLimb t s B ((Vector.ofFn f).get i) v := by
-  have h1 : (Vector.ofFn f).get i = (Array.ofFn f)[i.val]'(Array.size_ofFn.symm ▸ i.isLt) := rfl
-  rw [h1, Array.getElem_ofFn]
+  rw [show (Vector.ofFn f).get i = f i from Vector.getElem_ofFn i.isLt]
   exact h
 
 private theorem flatMargin_mono {d B B₁ B₂ q n : ℕ} {s_in : Fin n → Bool} (hB : B₁ ≤ B₂)
@@ -213,18 +208,6 @@ private theorem flatMargin_mono {d B B₁ B₂ q n : ℕ} {s_in : Fin n → Bool
       q * (1 + BitString.weight s_in) < q * (d / B) := by
   have := Nat.mul_le_mul_left (2 * d) hB
   omega
-
-private theorem budget_of_flat_margin {d B B_fd B_m q n : ℕ} {s_in : Fin n → Bool}
-    (hB_le : B_fd ≤ B_m)
-    (hfm : 2 * (2 * d * B_m + (2 * B - 1) * (d / B) * (q % (2 * B))) +
-      q * (1 + BitString.weight s_in) < q * (d / B)) :
-    2 * (2 * B) * B_fd + 2 * (2 * B - 1) * (q % (2 * B)) < q := by
-  have h1 := flatMargin_mono hB_le hfm
-  have hmul : 2 * (B * (d / B)) * B_fd ≤ 2 * d * B_fd :=
-    Nat.mul_le_mul_right B_fd (Nat.mul_le_mul_left 2 (Nat.mul_div_le d B))
-  have heq : (2 * (2 * B) * B_fd + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B) =
-      2 * (2 * (B * (d / B)) * B_fd + (2 * B - 1) * (d / B) * (q % (2 * B))) := by ring
-  exact Nat.lt_of_mul_lt_mul_right (a := d / B) (by omega)
 
 private theorem encryptsLimb_matFDPBS {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
     {B B_sum B_m b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf v : ℕ}
@@ -296,7 +279,8 @@ theorem tfheSignedSignBit_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d
   Vector.ofFn (tfheRadixSub B b_br b_ks b_pf b_out ℓ_out cbk ksk
     (fun _ => lweConst (2 * B) q 0) A).1
 
-/-- Correctness of `tfheSignedNeg`: yields limbs `neg i < B` with noise `≤ B_fd` satisfying
+/-- Correctness of `tfheSignedNeg`: under a `k`-independent flat-bucket margin on `B_in + B_fd`,
+yields limbs `neg i < B` with noise `≤ B_fd` satisfying
 `signedOfDigits B neg ≡ -signedOfDigits B a [ZMOD B ^ k]`, exact equality `-signedOfDigits B a`
 above `-(B ^ k / 2)`, and self-negation at `-(B ^ k / 2)`. -/
 theorem tfheSignedNeg_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
@@ -305,7 +289,7 @@ theorem tfheSignedNeg_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
     (cbk : CircuitBootKey n d q ℓ_br ℓ_pf) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (hkeys : k ≠ 0 → ValidFDPBSKeys b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf s_in cbk ksk)
     (hflat_margin : k ≠ 0 →
-      2 * (2 * d * (2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
+      2 * (2 * d * (B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
           b_pf ℓ_pf B_pf b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + BitString.weight s_in) < q * (d / B))
     (A : Fin k → LWECiphertext n q) (a : Fin k → ℕ)
@@ -327,10 +311,10 @@ theorem tfheSignedNeg_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
     have hEv := hEven hne
     have := ha_lt 0
     obtain ⟨neg, cout, hneg_lt, _, hneg_enc, _, hrel, _, _⟩ :=
-      tfheRadixSub_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf (by omega) hBd
-        s_in cbk ksk hkeys hflat_margin (fun _ => lweConst (2 * B) q 0) A (fun _ => 0) a
-        (fun _ => by omega) ha_lt
-        (fun _ => encryptsLimb_mono (Nat.zero_le _) (encryptsLimb_lweConst s_in (by omega))) hA
+      tfheRadixSub_correct_asym B 0 B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf (by omega)
+        hBd s_in cbk ksk hkeys (fun hk => by simpa only [Nat.zero_add] using hflat_margin hk)
+        (fun _ => lweConst (2 * B) q 0) A (fun _ => 0) a (fun _ => by omega) ha_lt
+        (fun _ => encryptsLimb_lweConst s_in (by omega)) hA
     have hz : Nat.ofDigits B (List.ofFn fun _ : Fin (m + 1) => 0) = 0 := by
       rw [Nat.ofDigits_ofFn_eq_sum]
       simp
@@ -735,9 +719,8 @@ theorem ofDigits_flipMsb {B m : ℕ} (hEven : 2 ∣ B) (x : Fin (m + 1) → ℕ)
   have hpow := pow_succ_half (m := m) hEven
   have hpowZ : (B ^ (m + 1) : ℤ) = 2 * ((B / 2 * B ^ m : ℕ) : ℤ) := by exact_mod_cast hpow
   have hd : (B ^ (m + 1) : ℤ) / 2 = ((B / 2 * B ^ m : ℕ) : ℤ) := by omega
-  have hsp := ofDigits_split_last B x
-  have hsp' := ofDigits_split_last B (Fin.snoc (Fin.init x) ((x (Fin.last m) + B / 2) % B))
-  rw [Fin.init_snoc, Fin.snoc_last] at hsp'
+  have hsp := Cslib.ForMathlib.Nat.ofDigits_ofFn_split_last B x
+  have hsp' := Cslib.ForMathlib.Nat.ofDigits_ofFn_snoc B (Fin.init x) ((x (Fin.last m) + B / 2) % B)
   have hneg := signedOfDigits_lt_zero_iff hEven x hx
   unfold signedOfDigits at hneg ⊢
   dsimp only at hneg ⊢
@@ -931,7 +914,7 @@ theorem tfheSignedExtend_correct {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ} [NeZero
         | zero => omega
         | succ r ih =>
           by_cases hle : m + 1 ≤ r
-          · have hsp := ofDigits_split_last B (mkExt (r + 1))
+          · have hsp := Cslib.ForMathlib.Nat.ofDigits_ofFn_split_last B (mkExt (r + 1))
             rw [show Fin.init (mkExt (r + 1)) = mkExt r from funext fun _ => by simp [Fin.init_def,
               mkExt], show mkExt (r + 1) (Fin.last r) = fdig from by
               simp only [mkExt, Fin.val_last, show ¬ r < m + 1 by omega, ↓reduceDIte]] at hsp
