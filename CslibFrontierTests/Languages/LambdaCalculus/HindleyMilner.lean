@@ -8,9 +8,11 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.ExpansionSize
-import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Inference
+import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Execution
+import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.PlanSize
 meta import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.ExpansionSize
-meta import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Inference
+meta import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Execution
+meta import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.PlanSize
 
 /-!
 # Classic let polymorphism
@@ -109,5 +111,41 @@ open IdentityTower
 
 #guard returnsIdentityScheme (tower 4)
 #guard expandedSize 0 (tower 4) == some 282
+
+private def signature (e : Expr) (n : ℕ := 0) : Bool :=
+  match run Empty n e with
+  | some (.arrow (.base (.inr i)) (.base (.inr j))) => i == j
+  | _ => false
+
+-- The open signature relates the type of the parameter and the result.
+#guard signature (.var 0) 1
+#guard signature (.letE (.app ident ident) self)
+#guard signature (tower 12)
+#guard (run Empty 0 (.lam self)).isNone
+#guard (run Empty 0 (.lam (.letE (.var 0) self))).isNone
+#guard (run Empty 0 (.letE (.lam self) ident)).isNone
+#guard (run Empty 0 (.letE (.var 0) ident)).isNone
+
+-- λx. let unused = x (λy. y) in x (λy z. y)
+-- Each region separately admits a typing. Sharing x would force α = γ → α.
+private def incompatible := Expr.lam
+  (.letE (.app (.var 0) ident) (.app (.var 1) (.lam (.lam (.var 1)))))
+#guard (run Empty 0 incompatible).isNone
+#guard !accepted incompatible
+-- λx. let k = λy. x in k (λz. z)
+#guard signature (.lam (.letE (.lam (.var 1)) (.app (.var 0) ident)))
+-- λx. let k = λy. x in (k k) (k k)
+#guard (run Empty 0 (.lam (.letE (.lam (.var 1)) (.app self self)))).isNone
+
+private def schedule (e : Expr) : Option (List ℕ) :=
+  (plan 0 e).map fun p => Schedule.times p.defs
+
+#guard schedule (.letE ident (.letE ident self)) == some [1, 1]
+#guard schedule (.letE ident (.letE self self)) == some [1, 2]
+#guard schedule (.app (tower 3) (tower 2)) == some [1, 2, 3, 1, 2]
+
+-- The declaration solver only sees the code for the current level.
+#guard ((plan 0 (tower 12)).map Plan.nodes) == some 110
+#guard expandedSize 0 (tower 12) == some 1860042
 
 end CslibFrontierTests.HindleyMilner

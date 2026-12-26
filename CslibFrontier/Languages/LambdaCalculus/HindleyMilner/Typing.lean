@@ -81,6 +81,14 @@ inductive Typing {Base : Type u} :
       Typing (Γ.map (Scheme.subst free)) t s.body →
       Typing (s :: Γ) u a → Typing Γ (.letE t u) a
 
+theorem Typing.scoped {Γ : List (Scheme Base X)} {t : Expr} {a : Mono Base X}
+    (h : Typing Γ t a) : t.Scoped Γ.length := by
+  induction h with
+  | var get => exact (List.getElem?_eq_some_iff.mp get).choose
+  | lam _ ih => exact ih
+  | app _ _ f x => exact ⟨f, x⟩
+  | letE _ _ hd hb => exact ⟨by simpa using hd, hb⟩
+
 namespace Typing
 
 variable {Γ Δ : List (Scheme Base X)} {t : Expr} {a : Mono Base X}
