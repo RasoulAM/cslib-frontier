@@ -261,15 +261,9 @@ theorem keep_keepAt {ix : List ℕ → ℕ} {op cu rt cm kp J' J'' D bo nr L s c
   by_cases hv : (A.call concreteParams.m Y g).task.frame.source ≠
       (A.call concreteParams.m Y g).task.frame.terminal ∧
       (A.call concreteParams.m Y g).task.frame.a ≤ (A.call concreteParams.m Y g).task.frame.t
-  · have hcut : cutoffInputRead P read p N ζBits ηBits c margin M Y A j g =
-        encodedCutoffOperand read p N ζBits ηBits c margin
-          ((A.call concreteParams.m Y g).task.toTask hv.1 hv.2) M
-          (toEnv P (A.call concreteParams.m Y g).environment) (Y.curAt g : ZMod P) j := by
-      funext i
-      cases i <;> simp only [cutoffInputRead, RowCallData.taskRead, dite_eq_left hv, hclock]
-      rfl
-    delta candEntryRead
-    simp only [RowCallData.taskRead, candRead, dite_eq_left hv, hclock, hcut, halfSizeExpr_digits]
+  · delta candEntryRead
+    simp only [RowCallData.taskRead, candRead, dite_eq_left hv, hclock,
+      cutoffInputRead_eq_of_valid hA.2.1 hv, halfSizeExpr_digits]
     exact encodedKeep_eq ..
   · simp [RowCallData.taskRead, candRead, hv, IsRep]
 
