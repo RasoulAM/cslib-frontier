@@ -10383,6 +10383,11 @@ With `n + 4` examples encoded as dense rows, the native multi-tape algorithm tes
 Each bit selects whether to append a four-gate XOR for that input, starting from zero.
 `paritySampleLearner` returns this circuit in the sample model of Definition 3.27 with a singleton seed space.
 This establishes polynomial time without the separate matrix multiplication exponent refinement in the remark.
+§3.4, pp. 79–81, Theorem 3.29, learning from a known concentrating collection (arXiv:2105.10386v1).
+[KnownSpectrum](../CslibFrontier/MachineLearning/UniformLearning/KnownSpectrum.lean) takes `N` distinct masks with weight at most `ε/2` outside them for `0 < ε ≤ 1/2` and a fresh batch of `⌈80 N² / ε⌉` uniform labeled examples.
+The multi-tape machine outputs signed parity instructions feeding a strict majority, giving a De Morgan circuit with error at most `ε` except with probability at most `1/10`.
+The learner `spectrumSampleLearner` uses the circuit model of Definition 3.27 with a singleton seed.
+At this sample count the input length and time are polynomial in `n`, `N` and `1/ε`, excluding the prior identification of the masks and expansion of the instructions into a gate list.
 §3.4, p. 82, Theorem 3.36 (for `k ≥ 1`, the functions of degree at most `k` are learnable from random examples with error `0` in time `n^k · poly(n, 2^k)`) and §3.6, p. 89, Exercise 3.36 (prove it by rounding estimates, in light of Exercise 1.11): [ExactLowDegree](../CslibFrontier/MachineLearning/UniformLearning/ExactLowDegree.lean) proves the sample-complexity step toward Theorem 3.36, following Exercise 3.36.
 It rounds each estimate to the nearest multiple of `2^{1−k}`, takes the failure probability `δ` as a parameter where the book fixes it at `1/10` (§3.4, p. 79, after Definition 3.27), and certifies the number of examples, `2 · 4^k · log(2N/δ)` for the `N` sets of at most `k` coordinates.
 Its learner is noncomputable, and the running time `n^k · poly(n, 2^k)` with a circuit as output remains open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
