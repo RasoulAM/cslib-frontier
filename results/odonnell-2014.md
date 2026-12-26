@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 83 | 0 | 30 | 0 | 23 | **61.0%** | 55.3% |
-| Theorem | 309 | 9 | 2.9% | 300 | 129 | 4 | 75 | 0 | 92 | **44.3%** | 43.0% |
+| Theorem | 309 | 9 | 2.9% | 300 | 130 | 4 | 74 | 0 | 92 | **44.7%** | 43.4% |
 | Lemma | 142 | 76 | 53.5% | 66 | 33 | 0 | 14 | 0 | 19 | **50.0%** | 23.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 71 | 0 | 39 | 0 | 215 | **21.8%** | 16.1% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **316** | **4** | **158** | **0** | **349** | **38.7%** | **30.7%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 73 | 0 | 39 | 0 | 213 | **22.5%** | 16.6% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **319** | **4** | **157** | **0** | **347** | **39.1%** | **31.0%** |
 
 ### Rationale for non-reusable items
 
@@ -33,7 +33,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 72 | 0 | 17 | 17 | **67.9%** |
-| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 27 | 0 | 22 | 26 | **36.0%** |
+| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 30 | 0 | 21 | 24 | **40.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 8 | 0 | 18 | 20 | **17.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
@@ -245,13 +245,13 @@ Audited 122 items (106 formalizable, 16 not reusable): **72 covered** (67.9% of 
 
 ## Chapter 3: Spectral structure and learning
 
-Audited 88 items (75 formalizable, 13 not reusable): **27 covered** (36.0% of formalizable; 27 direct, 0 source corrected), 22 partial, 26 not located.
+Audited 88 items (75 formalizable, 13 not reusable): **30 covered** (40.0% of formalizable; 30 direct, 0 source corrected), 21 partial, 24 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
 | 3.1, Definition 3.1 (ε-concentration on degree up to k) | Definition | 69 | **Covered.** Stated inline as `∑ S with k < #S, fourierCoeff f S ^ 2 ≤ ε` across [Concentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/Concentration.lean), [SpectralConcentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/SpectralConcentration.lean), and [LowDegree.lean](../CslibFrontier/MachineLearning/UniformLearning/LowDegree.lean). |
 | 3.2, Proposition 3.2 (Concentration from total influence) | Theorem | 69 | **Covered.** `Cslib.BitString.sum_fourierCoeff_sq_le_of_totalInfluence_le` and `Cslib.BitString.add_one_mul_sum_fourierCoeff_sq_le_totalInfluence` in [Concentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/Concentration.lean). |
-| 3.3, Proposition 3.3 (Concentration from noise sensitivity) | Theorem | 70 | **Partial.** `Cslib.BitString.sum_fourierCoeff_sq_le_three_mul_noiseSensitivity` in [Concentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/Concentration.lean) proves the `3 NS_δ[f]` bound up to degree `1/δ`; the sharper constant `2 / (1 - e^{-2})` is not stated separately. |
+| 3.3, Proposition 3.3 (Concentration from noise sensitivity) | Theorem | 70 | **Covered.** `Cslib.BitString.sum_fourierCoeff_sq_le_mul_noiseSensitivity` and `Cslib.BitString.sum_fourierCoeff_sq_le_three_mul_noiseSensitivity` in [Concentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/Concentration.lean) give both the sharp and relaxed bounds for `δ (t + 1) ≥ 1`, including `t = ⌊1/δ⌋`. |
 | 3.4, Theorem 3.4 (Nisan-Szegedy: deg ≤ k implies k 2^{k-1}-junta) | Theorem | 70 | **Covered.** `Cslib.BitString.card_filter_exists_update_ne_le` and `Cslib.BitString.card_filter_influence_ne_zero_le` in [RelevantCoordinates.lean](../CslibFrontier/Foundations/BooleanAnalysis/RelevantCoordinates.lean). |
 | 3.5, Lemma 3.5 (Schwartz-Zippel / granularity of support for degree-k functions) | Lemma | 71 | **Covered.** `Cslib.BitString.one_le_two_pow_mul_dens_ne_zero` in [FourierDegree.lean](../CslibFrontier/Foundations/BooleanAnalysis/FourierDegree.lean). |
 | 3.6, Proposition 3.6 (Minimum nonzero influence of degree-k Boolean functions) | Theorem | 71 | **Covered.** `Cslib.BitString.one_le_two_pow_mul_influence_of_degree` in [RelevantCoordinates.lean](../CslibFrontier/Foundations/BooleanAnalysis/RelevantCoordinates.lean). |
@@ -293,8 +293,8 @@ Audited 88 items (75 formalizable, 13 not reusable): **27 covered** (36.0% of fo
 | 3.39, Definition 3.39 (Bucket Fourier weight W^{S ∣ J̄}[f]) | Definition | 84 | **Covered.** `Cslib.BitString.bucketWeight` and `Cslib.BitString.bucketWeight_eq_expect_sample` in [BucketWeight.lean](../CslibFrontier/Foundations/BooleanAnalysis/BucketWeight.lean). |
 | 3.40, Proposition 3.40 (Query estimation of bucket weights) | Theorem | 84 | **Partial.** `Cslib.MachineLearning.UniformLearning.uniform_abs_bucketEstimate_sub_ge_le` and `Cslib.MachineLearning.UniformLearning.uniform_abs_bucketEstimate_sub_ge_le_of_log` in [KushilevitzMansour.lean](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour.lean) certify the Hoeffding sample bound; query-tree packaging and `poly(n, 1/ε) log(1/δ)` running time remain open. |
 | Ex. 3.1, Fourier transform under invertible linear/affine transformations | Exercise | 85 | **Not located.** Action of `GL_n(𝔽_2)` and affine transformations on Fourier coefficients is not located. |
-| Ex. 3.2, Optimality of constant 2/(1 - e^{-2}) in Proposition 3.3 | Exercise | 86 | **Not located.** Tightness analysis for Proposition 3.3 constant is not located. |
-| Ex. 3.3, Generalization of Proposition 3.3 to real-valued functions | Exercise | 86 | **Not located.** Real-valued `E[f^2] - Stab_{1-δ}[f]` concentration bound is not located. |
+| Ex. 3.2, Optimality of constant 2/(1 - e^{-2}) in Proposition 3.3 | Exercise | 86 | **Covered.** `Cslib.BitString.le_of_sum_fourierCoeff_sq_le_mul_noiseSensitivity` in [Concentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/Concentration.lean) uses parity on `n + 1` bits at rate `1/n` to force the sharp constant. |
+| Ex. 3.3, Generalization of Proposition 3.3 to real-valued functions | Exercise | 86 | **Covered.** `Cslib.BitString.sum_fourierCoeff_sq_le_sub_noiseStability_div` in [Concentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/Concentration.lean) at `c = 1` gives the stated real-valued bound with denominator `1 - exp(-1)`. |
 | Ex. 3.4, Inductive proof of Lemma 3.5 | Exercise | 86 | **Not reusable.** Proof-completion exercise duplicating Lemma 3.5 (`Cslib.BitString.one_le_two_pow_mul_dens_ne_zero`) with no separate reusable statement. |
 | Ex. 3.5, Verify spectral p-norm is a norm for p in [1, ∞] | Exercise | 86 | **Not reusable.** Routine verification that standard `ℓ_p` norm on `Finset ι → ℝ` satisfies norm axioms (already standard in Mathlib `PiLp`). |
 | Ex. 3.6, Submultiplicativity of spectral 1-norm | Exercise | 86 | **Covered.** `Cslib.BitString.sum_abs_fourierCoeff_mul_le` and `Cslib.BitString.sum_abs_fourierCoeff_sq_le_sq` in [SpectralNorm.lean](../CslibFrontier/Foundations/BooleanAnalysis/SpectralNorm.lean) (registered `odonnell-spectral-norm-products-restrictions`). |
