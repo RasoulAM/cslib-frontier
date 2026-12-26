@@ -48,6 +48,8 @@ Extends `CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ro
   `RootStorage.RootStorageRep.congr`: header/array/pool/count/potential/representation congruence,
   root-array lookup characterization, and active-count vs. `StorageTable` domain-cardinality
   equality.
+* `RootStorage.realizesBounded_mkRootPoolEnvGen`: uniform frontier-bounded
+  `RealizesBounded .exact` (`work = 0`) certificate for `mkRootPoolEnvGenProg`.
 * `RootStorage.memoryCost_readRootQuotGenProg`, `RootStorage.readRootQuot_framedTriple`,
   `RootStorage.realizes_readRootQuotGen`: exact `memoryCost` equation (`2` memory calls), read-only
   `Memory.FramedTriple` (`cost ≤ 2`, `∅` frame), and `Realizes .exact` (`work = 0`) certificate for
@@ -483,9 +485,10 @@ def mkRootPoolEnvGenProg : RootForestEnv → Memory.Prog RootPoolEnv
 @[expose] def MkRootPoolEnvPre (w : ℕ) : RootForestEnv → Memory.State → Prop
   | fe, s => ∃ totalBits V, RootForestEnvValid w totalBits V fe s
 
-/-- Uniform `Realizes .exact` certificate (`work = 0`) for `mkRootPoolEnvGenProg`. -/
-theorem realizes_mkRootPoolEnvGen :
-    Realizes .exact mkRootPoolEnvGenProg encode encode MkRootPoolEnvPre (fun _ _ => 0) := by
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`mkRootPoolEnvGenProg`. -/
+theorem realizesBounded_mkRootPoolEnvGen :
+    RealizesBounded .exact mkRootPoolEnvGenProg encode encode MkRootPoolEnvPre (fun _ _ => 0) := by
   realize
   all_goals
     obtain ⟨_, _, hv⟩ := h
@@ -496,6 +499,11 @@ theorem realizes_mkRootPoolEnvGen :
     dsimp only [oneSliceBits, rootPoolDirFieldsOf, rootPoolValOff, rootPoolOff, rootQuotArrOff,
       rootKeyArrOff, rootSlicesOff, rootHdrBits, Fits] at *
     omega
+
+/-- Uniform `Realizes .exact` certificate (`work = 0`) for `mkRootPoolEnvGenProg`. -/
+theorem realizes_mkRootPoolEnvGen :
+    Realizes .exact mkRootPoolEnvGenProg encode encode MkRootPoolEnvPre (fun _ _ => 0) :=
+  realizesBounded_mkRootPoolEnvGen.toRealizes
 
 /-- `mkRootPoolEnvGenProg` is pure, returning `rootPoolEnv fe` with unchanged state. -/
 theorem mkRootPoolEnvGenProg_eq (fe : RootForestEnv) :

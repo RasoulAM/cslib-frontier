@@ -40,7 +40,7 @@ permutation during rehashing:
    `TreeLayout` via `BuildSlotDecodeInput.ofLayout`, omitting unused fields such as `univ` and
    `valBound`), the read-only `48`-cost builder `buildSlotDecodeCfgGenProg` (reusing
    `DfsLevelDesc.readLevelDescGenProg` and `RootStorage.mkRootPoolEnvGenProg`), its
-   `Realizes .exact` and `Memory.FramedTriple` specs, and `canonical_slotDecodeLayout`.
+   `RealizesBounded .exact` and `Memory.FramedTriple` specs, and `canonical_slotDecodeLayout`.
 4. **Active slot-code validity and disjointness**: derives `PoolSlotValid` from `RootPoolRep`
    (paired with `RootPool.poolSlotOf_spec`), proves the `P.idBits ℓ₀ / 4`-bit component bounds
    (`SlotCodePartsLt`), defines `ExtTabValid` and `CanonicalActiveCode`, and proves that every
@@ -70,11 +70,11 @@ permutation during rehashing:
 * `canonical_idBits_one_le_ptrBits`, `canonical_two_mul_workMax_le_numNodes_one`,
   `canonical_two_delta_mul_depth_le_nFloor`, `canonical_levels_mul_nFloor_le_two_sum`: canonical
   schedule, workspace, and subtree-capacity bounds across `ValidRegime`.
-* `realizes_buildSlotDecodeCfgGen`, `buildSlotDecodeCfg_canonical_spec`,
+* `realizesBounded_buildSlotDecodeCfgGen`, `buildSlotDecodeCfg_canonical_spec`,
   `canonical_extTab_end_le_workRKeys`, `canonical_extTab_end_le_forest`,
-  `canonical_slotDecodeLayout`: `Realizes .exact` (`work = 0`), canonical `Memory.FramedTriple`
-  (`cost ≤ 48`, read-only `∅`), external-table containment before `workRKeysOffOf` and
-  `forestBitOffOf`, and `SlotDecodeLayout` certificate.
+  `canonical_slotDecodeLayout`: `RealizesBounded .exact` (`work = 0`), canonical
+  `Memory.FramedTriple` (`cost ≤ 48`, read-only `∅`), external-table containment before
+  `workRKeysOffOf` and `forestBitOffOf`, and `SlotDecodeLayout` certificate.
 * `poolSlotValid_of_rep`, `decodePoolSlotOff_lowBits_of_rep`,
   `canonical_slotCode_parts_lt_shiftBits`, `canonical_extBound_le_workMax`,
   `ExtTabValid.len_le_cap`, `innerSlot_valLow_bounds`, `leafSlot_bounds`,
@@ -487,14 +487,14 @@ private structure BuildSlotDecodeCfgPreBody (w : ℕ) (inp : BuildSlotDecodeInpu
 def BuildSlotDecodeCfgPre (w : ℕ) (inp : BuildSlotDecodeInput) (s : Memory.State) : Prop :=
   BuildSlotDecodeCfgPreBody w inp s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
 `buildSlotDecodeCfgGenProg`. -/
-theorem realizes_buildSlotDecodeCfgGen :
-    Realizes .exact buildSlotDecodeCfgGenProg
+theorem realizesBounded_buildSlotDecodeCfgGen :
+    RealizesBounded .exact buildSlotDecodeCfgGenProg
       (WordEncoding.encode (α := BuildSlotDecodeInput))
       (WordEncoding.encode (α := SlotDecodeCfg))
       BuildSlotDecodeCfgPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen, realizes_mkRootPoolEnvGen]
+  realize [realizesBounded_readLevelDescGen, realizesBounded_mkRootPoolEnvGen]
   all_goals
     obtain ⟨hdesc_p, hpool_p, hcbb⟩ := h
     have ⟨_, _, hv⟩ := hpool_p
