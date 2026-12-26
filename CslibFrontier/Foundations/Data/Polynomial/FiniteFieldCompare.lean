@@ -49,7 +49,7 @@ No `CslibFrontierResults/` entry is claimed.
   `1 - X ^ (t - 1)`.
 * `Cslib.ForMathlib.Polynomial.FiniteFieldCompare.signPoly`: odd sign polynomial over `ZMod t`.
 * `Cslib.ForMathlib.Polynomial.FiniteFieldCompare.signPolyCoeff`: explicit computable odd-degree
-  coefficient `(signPoly t).coeff (2 * k + 1)`.
+  coefficient (equals `(signPoly t).coeff (2 * k + 1)` for odd `t`).
 * `Cslib.ForMathlib.Polynomial.FiniteFieldCompare.ltPoly`: half-range strict less-than polynomial
   `2⁻¹ * (signPoly t + X ^ (t - 1))`.
 
@@ -89,7 +89,8 @@ open _root_.Polynomial
   ∑ c ∈ Finset.Icc 1 ((t - 1) / 2),
     ((X + C (c : ZMod t)) ^ (t - 1) - (X - C (c : ZMod t)) ^ (t - 1))
 
-/-- Explicit computable odd-degree coefficient `(signPoly t).coeff (2 * k + 1)` over `ZMod t`. -/
+/-- Explicit computable odd-degree coefficient over `ZMod t` (equals `(signPoly t).coeff
+(2 * k + 1)` for odd `t`). -/
 @[expose] def signPolyCoeff (t k : ℕ) : ZMod t :=
   ∑ c ∈ Finset.Icc 1 ((t - 1) / 2),
     2 * (c : ZMod t) ^ (t - 2 - 2 * k) * ((t - 1).choose (2 * k + 1) : ZMod t)
@@ -98,23 +99,12 @@ open _root_.Polynomial
 @[expose] noncomputable def ltPoly (t : ℕ) : Polynomial (ZMod t) :=
   C ((2 : ZMod t)⁻¹) * (signPoly t + X ^ (t - 1))
 
-private theorem pow_sub_one_eq_ite {t : ℕ} [Fact t.Prime] (x : ZMod t) :
-    x ^ (t - 1) = if x = 0 then 0 else 1 := by
-  have ht : t - 1 ≠ 0 := Nat.sub_ne_zero_of_lt (Fact.out : t.Prime).one_lt
-  by_cases hx : x = 0
-  · subst hx
-    simp [ht]
-  · simp [hx, ZMod.pow_card_sub_one_eq_one hx]
-
-private theorem even_sub_one_of_odd {t : ℕ} (ht : Odd t) : Even (t - 1) := by
-  obtain ⟨k, rfl⟩ := ht
-  exact ⟨k, by omega⟩
-
 /-- Over a prime field `ZMod t`, `(eqPoly t).eval (a - b)` equals `1` if `a = b` and `0`
 otherwise. -/
 theorem eval_eqPoly_sub {t : ℕ} [Fact t.Prime] (a b : ZMod t) :
     (eqPoly t).eval (a - b) = if a = b then 1 else 0 := by
-  simp only [eqPoly, eval_sub, eval_one, eval_pow, eval_X, pow_sub_one_eq_ite, sub_eq_zero]
+  simp only [eqPoly, eval_sub, eval_one, eval_pow, eval_X, ZMod.pow_card_sub_one, ne_eq,
+    sub_eq_zero]
   split_ifs <;> norm_num
 
 private theorem eval_signPoly {t : ℕ} (x : ZMod t) :
@@ -126,7 +116,7 @@ private theorem eval_signPoly {t : ℕ} (x : ZMod t) :
 
 private theorem eval_signPoly_neg_arg {t : ℕ} (ht : Odd t) (x : ZMod t) :
     (signPoly t).eval (-x) = -(signPoly t).eval x := by
-  have hev := even_sub_one_of_odd ht
+  have hev : Even (t - 1) := ht.tsub_odd odd_one
   simp only [eval_signPoly, ← Finset.sum_neg_distrib]
   refine Finset.sum_congr rfl fun c _ => ?_
   have h1 : (-x + (c : ZMod t)) ^ (t - 1) = (x - (c : ZMod t)) ^ (t - 1) := by
@@ -138,7 +128,7 @@ private theorem eval_signPoly_neg_arg {t : ℕ} (ht : Odd t) (x : ZMod t) :
 
 /-- For odd `t`, `signPoly t` vanishes at `0`. -/
 theorem eval_signPoly_zero {t : ℕ} (ht : Odd t) : (signPoly t).eval 0 = 0 := by
-  have hev := even_sub_one_of_odd ht
+  have hev : Even (t - 1) := ht.tsub_odd odd_one
   simp only [eval_signPoly, zero_add, zero_sub]
   refine Finset.sum_eq_zero fun c _ => ?_
   rw [hev.neg_pow, sub_self]
@@ -149,10 +139,10 @@ theorem eval_signPoly_pos {t : ℕ} [Fact t.Prime] {x : ZMod t}
   have ht2 : t ≠ 2 := by omega
   obtain ⟨r, hr⟩ := (Fact.out : t.Prime).odd_of_ne_two ht2
   have ht2h : 2 * ((t - 1) / 2) = t - 1 := by omega
-  simp only [eval_signPoly, pow_sub_one_eq_ite]
+  simp only [eval_signPoly, ZMod.pow_card_sub_one]
   have hterm : ∀ c ∈ Finset.Icc 1 ((t - 1) / 2),
-      ((if x + (c : ZMod t) = 0 then (0 : ZMod t) else 1) -
-        if x - (c : ZMod t) = 0 then 0 else 1) =
+      ((if x + (c : ZMod t) ≠ 0 then (1 : ZMod t) else 0) -
+        if x - (c : ZMod t) ≠ 0 then 1 else 0) =
       if c = x.val then 1 else 0 := fun c hc => by
     obtain ⟨hc1, hch⟩ := Finset.mem_Icc.mp hc
     have hadd : x + (c : ZMod t) ≠ 0 := by
@@ -169,7 +159,7 @@ theorem eval_signPoly_pos {t : ℕ} [Fact t.Prime] {x : ZMod t}
         rwa [ZMod.val_natCast_of_lt (by omega), eq_comm] at hv
       · rintro rfl
         simp
-    simp only [hadd, ↓reduceIte, hsub]
+    simp only [hadd, ne_eq, not_false_eq_true, ↓reduceIte, hsub]
     split_ifs <;> norm_num
   rw [Finset.sum_congr rfl hterm, Finset.sum_ite_eq']
   simp [Finset.mem_Icc, hx1, hxh]
@@ -180,10 +170,6 @@ theorem eval_signPoly_neg {t : ℕ} [Fact t.Prime] (ht2 : t ≠ 2) {x : ZMod t}
   have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
   obtain ⟨r, hr⟩ := hodd
   have hxlt : x.val < t := ZMod.val_lt x
-  have hne : x ≠ 0 := fun h => by
-    subst h
-    simp only [ZMod.val_zero] at hxh
-    omega
   have hneg_val : (-x).val = t - x.val := by
     rw [ZMod.neg_val' x, Nat.mod_eq_of_lt (by omega)]
   have h1 := eval_signPoly_pos (x := -x) (by omega) (by omega)
@@ -213,7 +199,7 @@ private theorem X_sub_C_eq_add_neg {R : Type*} [Ring R] (a : R) : X - C a = X + 
 /-- For odd `t`, every even-degree coefficient of `signPoly t` is `0`. -/
 theorem coeff_signPoly_even {t : ℕ} (ht : Odd t) (k : ℕ) :
     (signPoly t).coeff (2 * k) = 0 := by
-  have hev := even_sub_one_of_odd ht
+  have hev : Even (t - 1) := ht.tsub_odd odd_one
   simp only [signPoly, finsetSum_coeff, coeff_sub]
   refine Finset.sum_eq_zero fun c _ => ?_
   rw [X_sub_C_eq_add_neg, coeff_X_add_C_pow, coeff_X_add_C_pow]
@@ -227,7 +213,7 @@ theorem coeff_signPoly_even {t : ℕ} (ht : Odd t) (k : ℕ) :
 /-- For odd `t` and any `k : ℕ`, `(signPoly t).coeff (2 * k + 1) = signPolyCoeff t k`. -/
 theorem coeff_signPoly_odd {t : ℕ} (ht : Odd t) (k : ℕ) :
     (signPoly t).coeff (2 * k + 1) = signPolyCoeff t k := by
-  have hev := even_sub_one_of_odd ht
+  have hev : Even (t - 1) := ht.tsub_odd odd_one
   simp only [signPoly, signPolyCoeff, finsetSum_coeff, coeff_sub]
   refine Finset.sum_congr rfl fun c _ => ?_
   rw [X_sub_C_eq_add_neg, coeff_X_add_C_pow, coeff_X_add_C_pow]
@@ -276,7 +262,7 @@ theorem signPoly_eq_sum {t : ℕ} (ht : Odd t) :
         exact ite_eq_right (by omega)).symm
 
 /-- For odd `t`, evaluating `signPoly t` in any `ZMod t`-algebra expands as its odd-power sum. -/
-theorem aeval_signPoly_eq_sum {t : ℕ} {A : Type*} [CommSemiring A] [Algebra (ZMod t) A]
+theorem aeval_signPoly_eq_sum {t : ℕ} {A : Type*} [Semiring A] [Algebra (ZMod t) A]
     (ht : Odd t) (x : A) :
     aeval x (signPoly t) =
       ∑ k ∈ Finset.range ((t - 1) / 2), signPolyCoeff t k • x ^ (2 * k + 1) := by
@@ -286,7 +272,7 @@ theorem aeval_signPoly_eq_sum {t : ℕ} {A : Type*} [CommSemiring A] [Algebra (Z
 
 /-- Applying a ring homomorphism `φ : A →+* ZMod t` to `Polynomial.aeval x f` evaluates `f`
 at `φ x`. -/
-theorem map_aeval_zmod {t : ℕ} {A : Type*} [CommSemiring A] [Algebra (ZMod t) A]
+theorem map_aeval_zmod {t : ℕ} {A : Type*} [Semiring A] [Algebra (ZMod t) A]
     (φ : A →+* ZMod t) (x : A) (f : Polynomial (ZMod t)) :
     φ (aeval x f) = f.eval (φ x) := by
   rw [aeval_def, hom_eval₂,
@@ -311,16 +297,17 @@ theorem eval_ltPoly_sub_eq_ite {t : ℕ} [Fact t.Prime] {a b : ZMod t}
     have hdvd : t ∣ 2 := (ZMod.natCast_eq_zero_iff 2 t).mp (by simpa using h0)
     exact ht2 ((Nat.prime_dvd_prime_iff_eq hp Nat.prime_two).mp hdvd)
   have hinv : (2 : ZMod t)⁻¹ * 2 = 1 := inv_mul_cancel₀ h2ne
-  simp only [ltPoly, eval_mul, eval_C, eval_add, eval_pow, eval_X, pow_sub_one_eq_ite]
+  simp only [ltPoly, eval_mul, eval_C, eval_add, eval_pow, eval_X, ZMod.pow_card_sub_one]
   rcases lt_trichotomy a.val b.val with hlt | heq | hgt
   · have hne : b - a ≠ 0 := fun h => by
       have := congrArg ZMod.val (sub_eq_zero.mp h)
       omega
     have hval : (b - a).val = b.val - a.val := ZMod.val_sub (le_of_lt hlt)
-    rw [ite_eq_left hlt, ite_eq_right hne, eval_signPoly_pos (by omega) (by omega),
+    rw [ite_eq_left hlt, ite_eq_left hne, eval_signPoly_pos (by omega) (by omega),
       one_add_one_eq_two, hinv]
   · have hab : b - a = 0 := sub_eq_zero.mpr (ZMod.val_injective t heq.symm)
-    rw [heq, ite_eq_right (lt_irrefl _), hab, ite_eq_left rfl, eval_signPoly_zero hodd]
+    rw [heq, ite_eq_right (lt_irrefl _), hab, ite_eq_right (not_not.mpr rfl),
+      eval_signPoly_zero hodd]
     simp
   · have hne : b - a ≠ 0 := fun h => by
       have := congrArg ZMod.val (sub_eq_zero.mp h)
@@ -332,7 +319,7 @@ theorem eval_ltPoly_sub_eq_ite {t : ℕ} [Fact t.Prime] {a b : ZMod t}
       have h2 := ZMod.neg_val' (-(b - a))
       rw [neg_neg, h1, Nat.mod_eq_of_lt (by omega)] at h2
       exact h2
-    rw [ite_eq_right (not_lt_of_gt hgt), ite_eq_right hne, eval_signPoly_neg ht2 (by omega),
+    rw [ite_eq_right (not_lt_of_gt hgt), ite_eq_left hne, eval_signPoly_neg ht2 (by omega),
       neg_add_cancel, mul_zero]
 
 end Cslib.ForMathlib.Polynomial.FiniteFieldCompare

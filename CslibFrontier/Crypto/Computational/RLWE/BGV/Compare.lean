@@ -7,7 +7,8 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.BGV.PolyEvalBSGS
+public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
+public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching
 public import CslibFrontier.Foundations.Data.Polynomial.FiniteFieldCompare
 public import CslibFrontier.Init
 
@@ -27,7 +28,7 @@ componentwise across all `2 ^ m` CRT slots via `SlotBatching.batchEquiv` (backgr
    bounds (`bgvPowNoise`, `bgvEqNoise`, `bgvSelectNoise`, `bgvOddSumNoise`, `bgvSignNoise`,
    `bgvLtNoise`) are computable, `@[expose]`, and independent of any secret-key norm bound `B_s`.
    Scalar multiplications reuse `BGV.bgvScalarMul` with centered representatives `ZMod.valMinAbs`
-   (bounding scalar magnitude by `t / 2` instead of `t - 1`, with zero `q % t` rounding term).
+   (bounding scalar magnitude by `t / 2` for `t ≠ 0`, with zero `q % t` rounding term).
    Relinearization keys and modulus bounds are guarded sharply: `2 ≤ n →` for `bgvPow`, `3 ≤ t →`
    for `bgvEq` and `bgvLt`, `∃ k, 1 ≤ k ∧ k < n ∧ c k ≠ 0 →` for `bgvOddSum`, and `5 ≤ t →` for
    `bgvSign`.
@@ -40,8 +41,7 @@ componentwise across all `2 ^ m` CRT slots via `SlotBatching.batchEquiv` (backgr
 ## Scope
 
 All bounds are deterministic worst-case `ℓ_∞` coefficient noise bounds over single-level BGV
-(`CslibFrontier/Crypto/Computational/RLWE/BGV/Basic.lean` and
-`CslibFrontier/Crypto/Computational/RLWE/BGV/PolyEvalBSGS.lean`) using unsigned base-`2 ^ b`
+(`CslibFrontier/Crypto/Computational/RLWE/BGV/Basic.lean`) using unsigned base-`2 ^ b`
 relinearization via `RLWE.mulRelin`. Modulus switching, RNS variants, probabilistic/sub-Gaussian
 noise tails, and full-range comparison beyond `(t - 1) / 2` are out of scope.
 
@@ -155,7 +155,7 @@ skipping zero coefficients and scaling each nonzero term by its centered represe
         (acc + bgvScalarMul (c n).valMinAbs (bgvPow b ℓ rlk ct (2 * n + 1)))
 
 /-- Secret-bound-free worst-case `ℓ_∞` noise bound in `ℕ` tracked along `bgvOddSum` (skipping zero
-coefficients and using centered scalar magnitudes `(c k).valMinAbs.natAbs ≤ t / 2`). -/
+coefficients and using centered scalar magnitudes `(c k).valMinAbs.natAbs ≤ t / 2` for `t ≠ 0`). -/
 @[expose] def bgvOddSumNoise (d t b ℓ B_ksk B : ℕ) (c : ℕ → ZMod t) : ℕ → ℕ
   | 0 => 0
   | n + 1 =>
@@ -199,8 +199,8 @@ private theorem sub_phase_and_noise_le {d t q B₁ B₂ : ℕ} (s : Negacyclic (
     simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
       (abs_sub _ _).trans (add_le_add (hv₁ i) (hv₂ i))⟩
 
-/-- Phase invariant and secret-bound-free noise bound for `bgvPow`: `hph_in` is only required
-when `n ≠ 0`, and relinearization keys and modulus bounds only when `2 ≤ n`. -/
+/-- Phase invariant and secret-bound-free noise bound for `bgvPow`: the input phase hypothesis is
+only required when `n ≠ 0`, and relinearization keys and modulus bounds only when `2 ≤ n`. -/
 theorem bgvPow_phase_and_noise_le {d t q : ℕ} (b ℓ B_ksk B : ℕ)
     (s : Negacyclic (ZMod q) d) (rlk : KeySwitchKey d q ℓ) (e_int : Fin ℓ → Negacyclic ℤ d)
     (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) :
@@ -726,7 +726,7 @@ private theorem witPowNoise_four : bgvPowNoise (2 ^ 1) 5 1 27 1 14 4 = 876758 :=
   rw [bgvPowNoise]
   norm_num [bgvPowNoise, h2]
 
-private theorem witSignNoise_lt : 2 * bgvSignNoise (2 ^ 1) 5 1 27 1 (7 + 7) < witQ := by
+private theorem witSignNoise_eq : bgvSignNoise (2 ^ 1) 5 1 27 1 (7 + 7) = 18834 := by
   have h3 : bgvPowNoise (2 ^ 1) 5 1 27 1 14 3 = 18806 := by
     rw [bgvPowNoise]
     norm_num [bgvPowNoise]
@@ -737,6 +737,10 @@ private theorem witSignNoise_lt : 2 * bgvSignNoise (2 ^ 1) 5 1 27 1 (7 + 7) < wi
   simp only [bgvSignNoise, bgvOddSumNoise, Nat.reduceSub, Nat.reduceDiv, Nat.reduceAdd,
     Nat.reduceMul, hc0, hc1, (by decide : (2 : ZMod 5) ≠ 0), (by decide : (4 : ZMod 5) ≠ 0),
     ↓reduceIte, hv2, hv4, bgvPowNoise.eq_2, h3]
+  norm_num
+
+private theorem witSignNoise_lt : 2 * bgvSignNoise (2 ^ 1) 5 1 27 1 (7 + 7) < witQ := by
+  rw [witSignNoise_eq]
   norm_num [witQ]
 
 private theorem witRlk_isKSK : IsKSK 1 witS (witS ^ 2) witRlk fun _ => (5 : ℤ) • witER :=
@@ -843,19 +847,10 @@ private example :
     have hv3 : ((2 : ZMod 5)⁻¹).valMinAbs = -2 := by
       rw [ZMod.inv_eq_of_mul_eq_one 5 2 3 (by decide)]
       decide
-    have hsg_le : bgvSignNoise (2 ^ 1) 5 1 27 1 14 ≤ 18834 := by
-      have h3 : bgvPowNoise (2 ^ 1) 5 1 27 1 14 3 = 18806 := by
-        rw [bgvPowNoise]
-        norm_num [bgvPowNoise]
-      simp only [bgvSignNoise, bgvOddSumNoise, Nat.reduceSub, Nat.reduceDiv, Nat.reduceAdd,
-        Nat.reduceMul, (by decide : signPolyCoeff 5 0 = 2), (by decide : signPolyCoeff 5 1 = 4),
-        (by decide : (2 : ZMod 5) ≠ 0), (by decide : (4 : ZMod 5) ≠ 0), ↓reduceIte,
-        (by decide : (2 : ZMod 5).valMinAbs = 2), (by decide : (4 : ZMod 5).valMinAbs = -1),
-        bgvPowNoise.eq_2, h3]
-      norm_num
     rw [bgvLtNoise]
     dsimp only
-    rw [hv3, show (5 - 1 : ℕ) = 4 from rfl, show (7 + 7 : ℕ) = 14 from rfl, witPowNoise_four]
+    rw [hv3, show (5 - 1 : ℕ) = 4 from rfl, witSignNoise_eq, show (7 + 7 : ℕ) = 14 from rfl,
+      witPowNoise_four]
     have : ((-2 : ℤ).natAbs) = 2 := rfl
     rw [this]
     have : witQ = 134217728 := rfl
