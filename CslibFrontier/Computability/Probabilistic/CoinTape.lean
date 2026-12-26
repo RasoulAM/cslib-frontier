@@ -33,6 +33,8 @@ assumed: supported output words have unique preimages under the declared encodin
 * `Cslib.Probability.IsPPTOn.exists_total_seeded_evaluator`: a total efficient typed evaluator,
   supported on every seed and exact under any sufficiently long uniform seed.
 * `Cslib.Probability.IsPPTOn.exists_seeded_evaluator`: the exact-budget specialization.
+* `Cslib.Probability.computable_of_isPPTOn_pure`: every pure strict-PPT program computes its
+  underlying function in deterministic polynomial time.
 * `Cslib.Probability.IsPPTOn.exists_padded_coin_evaluator`,
   `Cslib.Probability.IsPPTOn.exists_padded_bool_coin_evaluator`: one longer saved tape can be
   reused across inputs of different lengths.
@@ -146,6 +148,18 @@ theorem IsPPTOn.exists_seeded_evaluator (h : IsPPTOn input output program) :
         (BitString.uniformList (c * ((input a).length + 1) ^ d)).map (evaluate a) := by
   obtain ⟨c, d, evaluate, hefficient, _, hlaw⟩ := h.exists_total_seeded_evaluator
   exact ⟨c, d, evaluate, hefficient, fun a => hlaw a _ le_rfl⟩
+
+/-- A strict-PPT program whose output is always `pure (f a)` computes `f` in deterministic
+polynomial time (the converse of `ComputableInPolyTime.isPPTOn`), obtained by evaluating a total
+seeded evaluator on the empty coin tape. -/
+theorem computable_of_isPPTOn_pure {f : α → β} (h : IsPPTOn input output (fun a => pure (f a))) :
+    ComputableInPolyTime f input output := by
+  obtain ⟨_, _, evaluate, heval, hsupp, _⟩ := h.exists_total_seeded_evaluator
+  refine computableInPolyTime_of_enc_eq (heval.comp (ComputableInPolyTime.id'.prod (.const [])))
+    fun a => ?_
+  have hm := hsupp a []
+  rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hm
+  exact congrArg output hm.symm
 
 /-- A typed program can use one larger saved tape across inputs of different lengths. The
 raw word evaluator trims to each input's own budget and accepts arbitrary encoded words. -/

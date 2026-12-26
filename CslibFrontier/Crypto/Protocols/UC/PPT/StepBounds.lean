@@ -45,6 +45,8 @@ model; no equivalence with interactive Turing machine UC [Canetti2020] is claime
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.PPTCertificate.ofDecoder_branch`: lifts an oracle-PPT handler branch
+  over decoded state and port query to raw `encHandlerCall` wire words.
 * `Cslib.Crypto.Protocols.UC.StepPolyBounded.exists_ideal`: a reply-bounded strict-PPT ideal
   functionality has a step-bounded certificate.
 * `Cslib.Crypto.Protocols.UC.StepPolyBounded.embedPair`,
@@ -92,7 +94,10 @@ variable {n : ℕ} {ιI S In Out NetQ NetR : Type} {I : ιI → Type} {iI : Word
     StateT S (ProbOracleComp I) (protocolSpec n In Out NetQ NetR q))
   (step : ℕ → Fin n × In → S → Option Out × S)
 
-private theorem ofDecoder_branch {Q R ch : Type} [Finite ch] (port : WordPort Q R)
+/-- Lift a single oracle-PPT handler branch over decoded state and port query to raw
+`encHandlerCall` wire words using `dS` and `port.queryDecoder`, encoding the reply and next state
+back to bits. -/
+theorem PPTCertificate.ofDecoder_branch {Q R ch : Type} [Finite ch] (port : WordPort Q R)
     {f : (PPTParam n × S) × Q → FunctionOracleComp iI.Channel (R × S)}
     (hf : IsOraclePPTOn (encProd (encProd (encPPTParam n) encS) port.query)
       (encProd port.reply encS) f) :
@@ -134,13 +139,13 @@ private theorem ofDecoder_handle
       (fun _ _ => WordCodec.ofDecoder dS) x.1 (c, x.2.1.2) x.2.2)
     (by unfold encHandlerCall; realize_ppt) ?_
   rintro (⟨⟩ | ⟨⟩)
-  · refine (ofDecoder_branch dS party hstep.isOraclePPTOn).congr
+  · refine (PPTCertificate.ofDecoder_branch dS party hstep.isOraclePPTOn).congr
       fun ⟨p, ⟨_, w⟩, sw⟩ _ _ _ => congrArg (fun m => ProbOracleComp.runWith _ m _) ?_
     change _ = _ <$> ProbOracleComp.lowerWith iI p.replyBound
       ((handle p.secParam p.corrupted (.inl (party.queryDecoder.decode w))).run (dS.decode sw))
     rw [hparty]
     split_ifs <;> simp only [ProbOracleComp.lowerWith_pure, map_pure] <;> rfl
-  · exact (ofDecoder_branch dS net hnet).congr fun _ _ _ _ => rfl
+  · exact (PPTCertificate.ofDecoder_branch dS net hnet).congr fun _ _ _ _ => rfl
 
 /-- Certificate for a protocol machine with a decoder-backed state `S`, a deterministic party step
 that is silent on corrupted parties, and a network step certified by `hnet`. Every activation grows

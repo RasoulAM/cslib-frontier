@@ -35,7 +35,8 @@ and framed with `encList`.
 
 ## Main results
 
-* `Turing.MultiTapeTM.mem_sortedFinsetList`: membership lemma for the canonical listing.
+* `Turing.MultiTapeTM.mem_sortedFinsetList`, `Turing.MultiTapeTM.nodup_sortedFinsetList`:
+  membership and duplicate-free lemmas for the canonical listing.
 * `Turing.MultiTapeTM.length_encSortedFinset`, `Turing.MultiTapeTM.length_encSortedFinset_empty`,
   `Turing.MultiTapeTM.length_encSortedFinset_subset`,
   `Turing.MultiTapeTM.length_encSortedFinset_union_le`,
@@ -69,7 +70,8 @@ back along an injective word encoding `enc : α ↪ List Bool`. -/
   let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
   exact Finset.mem_sort (· ≤ ·)
 
-private theorem nodup_sortedFinsetList {α : Type} (enc : α ↪ List Bool) (s : Finset α) :
+/-- The canonical listing `sortedFinsetList enc s` has no duplicate elements. -/
+theorem nodup_sortedFinsetList {α : Type} (enc : α ↪ List Bool) (s : Finset α) :
     (sortedFinsetList enc s).Nodup := by
   let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
   exact Finset.sort_nodup s (· ≤ ·)

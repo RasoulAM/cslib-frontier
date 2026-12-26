@@ -9,6 +9,7 @@ Authors: Karn Seth
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.Protocol
 import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.Realize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.WordState
 import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSig.PPT
 import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSigConcrete
 import Mathlib.Tactic.NormNum
@@ -853,3 +854,90 @@ theorem syncSigWord_ppt_and_replyBounds {AdvQ AdvR : Type}
 end CslibFrontierTests.Crypto.SyncSigWordPPT
 
 end SyncSigWordPPTTests
+
+/-!
+## Word-State `dsWordProtocol` Codec, Completeness, Strict-PPT, and Boundary Tests
+-/
+
+section DolevStrongWordStateTests
+
+namespace CslibFrontierTests.Crypto.DolevStrongWordState
+
+open Cslib Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.DolevStrong
+
+/-- Word-port and state-codec round-trips on `n = 3` across empty, 3-bit, and 40-bit payloads,
+plus executable `dsWordStep` round-0 sender extraction and positive encoded-state length. -/
+theorem dsWordProtocol_ports_and_codec_roundTrip :
+    let m0 : List Bool := []
+    let m1 : List Bool := [true, false, true]
+    let m2 : List Bool := List.replicate 40 true
+    let qP : Fin 3 × BroadcastInput (List Bool) := (0, .broadcast m2)
+    let qN : DSFullNetQ 3 (List Bool) :=
+      .inr (.inr (.inject 2 { msg := m1, signers := [0, 1] }))
+    let qR : RoutedNetQ 3 (BroadcastInput (List Bool)) (DSFullNetQ 3 (List Bool)) :=
+      .inr (.inl (.stepParty 1))
+    let st0 : DSWordState 3 := ({}, { corrupt := ∅ })
+    (broadcastPartyPort 3 .bits).queryDecoder.decode
+        ((broadcastPartyPort 3 .bits).query (0, .broadcast m0)) = (0, .broadcast m0) ∧
+      (broadcastPartyPort 3 .bits).queryDecoder.decode
+        ((broadcastPartyPort 3 .bits).query qP) = qP ∧
+      (dsFullNetPort 3).queryDecoder.decode ((dsFullNetPort 3).query qN) = qN ∧
+      (dsRoutedNetPort 3).queryDecoder.decode ((dsRoutedNetPort 3).query qR) = qR ∧
+      (dsWordStateDecoder 3 2 0).decode (encDSWordState 3 2 0 st0) = st0 ∧
+      0 < (encDSWordState 3 2 0 st0).length ∧
+      (dsWordStep (0 : Fin 3) 2 ∅ (.inr (.inl (.stepParty 0)))
+        (dsWordStep (0 : Fin 3) 2 ∅ (.inl (0, .broadcast m1)) st0).2).2.1.extracted 0 = {m1} := by
+  intro m0 m1 m2 qP qN qR st0
+  exact ⟨(broadcastPartyPort 3 .bits).queryDecoder.decode_enc _,
+    (broadcastPartyPort 3 .bits).queryDecoder.decode_enc _,
+    (dsFullNetPort 3).queryDecoder.decode_enc _,
+    (dsRoutedNetPort 3).queryDecoder.decode_enc _,
+    (dsWordStateDecoder 3 2 0).decode_enc _,
+    length_encDSWordState_pos 0 st0,
+    by decide⟩
+
+/-- Closed non-vacuity and sharp negative witnesses for `dsWordProtocol` at `n = 1, 2, 3`
+(including dishonest-majority `t = n - 1` and threshold `n = 3, t = 1`), arbitrary `List Bool`
+honest completeness, `not_dsProtocol_isPPT`, `not_isReplyBounded_dsWordProtocol`, and the
+two-step reachable reply-length witness. -/
+theorem dsWordProtocol_ppt_and_boundaries (m : List Bool) (κ : ℕ) (z : List Bool) :
+    (dsWordProtocol 1 0 0).IsPPT (broadcastPartyPort 1 .bits) (dsFullNetPort 1) ∧
+      (dsWordProtocol 2 0 1).IsPPT (broadcastPartyPort 2 .bits) (dsFullNetPort 2) ∧
+      (dsWordProtocol 3 0 1).IsPPT (broadcastPartyPort 3 .bits) (dsFullNetPort 3) ∧
+      (dsWordProtocol 3 0 2).IsPPT (broadcastPartyPort 3 .bits) (dsFullNetPort 3) ∧
+      (∃ cert : PPTCertificate (dsWordProtocol 3 0 2) WordInterface.empty
+        (WordInterface.protocol (broadcastPartyPort 3 .bits) (dsFullNetPort 3)),
+        StepPolyBounded cert (dsGrowthConst 3 2) 1) ∧
+      (exec (dsWordProtocol 1 0 0) (dummyAdversary 1 _ _) ∅
+        (honestBroadcastEnv 1 0 0 (List Bool) m) κ z).eval = PMF.pure true ∧
+      (exec (dsWordProtocol 2 0 1) (dummyAdversary 2 _ _) ∅
+        (honestBroadcastEnv 2 0 1 (List Bool) m) κ z).eval = PMF.pure true ∧
+      (exec (dsWordProtocol 3 0 2) (dummyAdversary 3 _ _) ∅
+        (honestBroadcastEnv 3 0 2 (List Bool) m) κ z).eval = PMF.pure true ∧
+      ¬ (dsProtocol 1 0 0 (List Bool)).IsPPT (broadcastPartyPort 1 .bits) (dsFullNetPort 1) ∧
+      ¬ (dsProtocol 2 0 1 (List Bool)).IsPPT (broadcastPartyPort 2 .bits) (dsFullNetPort 2) ∧
+      ¬ (dsProtocol 3 0 2 (List Bool)).IsPPT (broadcastPartyPort 3 .bits) (dsFullNetPort 3) ∧
+      ¬ Machine.IsReplyBounded (dsWordProtocol 2 0 1) WordInterface.empty
+        (WordInterface.protocol (broadcastPartyPort 2 .bits) (dsFullNetPort 2)) ∧
+      ¬ Machine.IsReplyBounded (dsWordProtocol 3 0 2) WordInterface.empty
+        (WordInterface.protocol (broadcastPartyPort 3 .bits) (dsFullNetPort 3)) ∧
+      40 < ((dsFullNetPort 3).reply
+        (dsWordStep (0 : Fin 3) 2 ∅ (.inr (.inr (.inr (.inspectParty 0))))
+          (dsWordStep (0 : Fin 3) 2 ∅ (.inr (.inl (.stepParty 0)))
+            (dsWordStep (0 : Fin 3) 2 ∅
+              (.inl (0, .broadcast (List.replicate 40 false)))
+              ({}, { corrupt := ∅ })).2).2).1).length :=
+  ⟨dsWordProtocol_isPPT 1 0 0, dsWordProtocol_isPPT 2 0 1,
+    dsWordProtocol_isPPT 3 0 1, dsWordProtocol_isPPT 3 0 2,
+    dsWordProtocol_exists_stepPolyBounded 3 0 2,
+    eval_exec_dsWordProtocol_honest_complete 0 0 m κ z,
+    eval_exec_dsWordProtocol_honest_complete 0 1 m κ z,
+    eval_exec_dsWordProtocol_honest_complete 0 2 m κ z,
+    not_dsProtocol_isPPT 1 0 0 _ _, not_dsProtocol_isPPT 2 0 1 _ _,
+    not_dsProtocol_isPPT 3 0 2 _ _,
+    not_isReplyBounded_dsWordProtocol 2 0 1, not_isReplyBounded_dsWordProtocol 3 0 2,
+    dsWordProtocol_reachable_reply_gt 3 0 2 40⟩
+
+end CslibFrontierTests.Crypto.DolevStrongWordState
+
+end DolevStrongWordStateTests

@@ -409,7 +409,8 @@ end AutomationAPI
 
 section DecisionHelpers
 
-private theorem decideSingleton_eq_some_iff {M : Type} {xs : Finset M} {m : M} :
+/-- `decideSingleton xs` returns `some m` if and only if `xs` is the singleton `{m}`. -/
+theorem decideSingleton_eq_some_iff {M : Type} {xs : Finset M} {m : M} :
     decideSingleton xs = some m ↔ xs = {m} := by
   rcases xs with ⟨⟨l⟩, hnd⟩
   rcases l with _ | ⟨a, _ | ⟨a', tl⟩⟩
