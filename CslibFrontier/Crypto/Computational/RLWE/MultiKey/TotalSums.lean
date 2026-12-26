@@ -88,6 +88,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.MultiKey.mkTotalSumsCt_phase_and_noise_le`: unified `η`-scaled phase and
   `ℓ_∞` noise bound for `mkTotalSumsCt`.
+* `Cslib.Crypto.RLWE.MultiKey.mkTotalSum_phase_and_noise_le`: unified `η`-scaled phase and `ℓ_∞`
+  noise bound for `mkTotalSum` (`1 ≤ m`).
 * `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkRowSum_bgvDecrypt`,
   `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkTotalSum_bgvDecrypt`,
   `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkRowSum_bfvDecrypt`,
@@ -232,7 +234,9 @@ this adds an identity-automorphism key switch to the input (matching `SlotBatchi
   let rs := mkTotalSumsCt b ℓ rotKeys ct
   rs.add (mkAutomorphKeySwitch b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) swapKey rs)
 
-private theorem mkTotalSum_phase_and_noise_le {n m q : ℕ} (hm : 1 ≤ m)
+/-- Unified `η`-scaled phase and `ℓ_∞` noise bound for `mkTotalSum` (`1 ≤ m`): composes
+`mkTotalSumsCt_phase_and_noise_le` (`k = m - 1`) with the conjugation swap key switch. -/
+theorem mkTotalSum_phase_and_noise_le {n m q : ℕ} (hm : 1 ≤ m)
     (b ℓ η B_ksk B_in : ℕ) (hq_pos : n ≠ 0 → 0 < q) (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (rotKeys : Fin (m - 1) → Fin n → KeySwitchKey (2 ^ m) q ℓ)

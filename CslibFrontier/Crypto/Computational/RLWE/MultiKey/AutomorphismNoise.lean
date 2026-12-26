@@ -8,11 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Automorphism
+public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
-import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
@@ -36,9 +36,11 @@ BFV, BGV, and CKKS (background: [AsharovJainLopezAltTromerVaikuntanathanWichs201
 [CheonKimKimSong2017], [FanVercauteren2012], [Hoeffding1963], [SmartVercauteren2014],
 [Vershynin2018]):
 
-1. **Shared automorphism key-sampling law (`mkAutKeysLaw`)**: draws uniform key-switching masks
-   `a_rot` and party rotation-key error tables `e_rot ← rotErrLaw`, scales each error polynomial by
-   `(η : ℤ)`, and forms each party's key-switching key from `τ_g(s i)` to `s i` via `kskEncrypt`.
+1. **Shared automorphism key-sampling law (`mkAutKeysLaw`)**: re-exported from
+   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`; draws uniform key-switching
+   masks `a_rot` and party rotation-key error tables `e_rot ← rotErrLaw`, scales each error
+   polynomial by `(η : ℤ)`, and forms each party's key-switching key from `τ_g(s i)` to `s i` via
+   `kskEncrypt`.
 2. **Multi-key BFV automorphism error game (`mkAutBFVDecodeErrorGame`)**: proves the `d = 0 ∨ t = 1`
    and `t = 1` zero-failure theorems, guarded two-tail union bound
    (`if d = 0 ∨ t = 1 then 0 else (if n = 0 then 0 else δ_rot) + δ_e`), sub-Gaussian
@@ -65,7 +67,8 @@ BFV, BGV, and CKKS (background: [AsharovJainLopezAltTromerVaikuntanathanWichs201
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Automorphism.lean`,
   `galoisAutomorph_injective` from `CslibFrontier/Crypto/Computational/RLWE/Automorphism.lean`,
   `Negacyclic.abs_one_coeffs_le` from `CslibFrontier/Foundations/Algebra/Negacyclic.lean`,
-  `mem_support_iid_polyUniform` from `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`,
+  `mkAutKeysLaw`, `mem_support_iid_polyUniform`, and `toOuterMeasure_mkSingleEnc_bind_le` from
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`,
   `ThresholdFHE.toOuterMeasure_bind_tail_le`, `ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp`
   from `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Noise.lean`, and
   `RLWE.toOuterMeasure_polyOfCoeffLaw_le` / `RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le` from
@@ -85,8 +88,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.MultiKey.mkAutKeysLaw`: sampling law for `n`-party non-interactive Galois
-  automorphism key-switching keys at noise scale `η` with uniform masks.
 * `Cslib.Crypto.RLWE.MultiKey.mkAutBFVDecodeErrorGame`: 1-round smudged decoding-error game for
   `mkAutomorphKeySwitch` on a joint fresh `n`-party multi-key BFV ciphertext.
 * `Cslib.Crypto.RLWE.MultiKey.mkAutBGVDecodeErrorGame`: 1-round smudged decoding-error game for
@@ -156,18 +157,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKS Cslib.Probabili
 open ProbabilityTheory
 open scoped ENNReal NNReal
 
-/-! ### 1. Shared Automorphism Key-Sampling Law and Tail Helper -/
-
-/-- Sampling law for `n`-party non-interactive Galois automorphism keys at noise scale `η`: draws
-uniform key-switching masks `a_rot` and error tables `e_rot ← rotErrLaw`, scales each error
-polynomial by `(η : ℤ)`, and forms each party's key from `τ_g(s i)` to `s i` via `kskEncrypt`. -/
-@[expose] noncomputable def mkAutKeysLaw {n d q ℓ : ℕ} [NeZero q] (η b g : ℕ) (hg : Odd g)
-    (s : Fin n → Negacyclic (ZMod q) d)
-    (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) :
-    PMF (Fin n → KeySwitchKey d q ℓ) :=
-  (Probability.PMF.uniformOfFintype (Fin n → Fin ℓ → Negacyclic (ZMod q) d)).bind fun a_rot =>
-    rotErrLaw.map fun e_rot i =>
-      kskEncrypt b (s i) (galoisAutomorph g hg (s i)) (a_rot i) fun j => (η : ℤ) • e_rot i j
+/-! ### 1. Shared Automorphism Key-Sampling Bind and Tail Helpers -/
 
 private theorem mkAutKeysLaw_bind {n d q ℓ : ℕ} [NeZero q] (η b g : ℕ) (hg : Odd g)
     (s : Fin n → Negacyclic (ZMod q) d) (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d))
@@ -202,34 +192,25 @@ private theorem toOuterMeasure_mkAut_bind_le {n d q ℓ B_rot B_e B_sm : ℕ} [N
               (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
                 _root_.PMF.pure (f s a_rot e_rot a e e_sm)).toOuterMeasure ev ≤
       (((if n = 0 then 0 else δ_rot) + δ_e : ℝ≥0) : ℝ≥0∞) := by
-  have hinner : ∀ s a_rot e_rot,
-      (∀ i j r, |(e_rot i j).coeffs r| ≤ (B_rot : ℤ)) →
+  refine Probability.PMF.toOuterMeasure_bind_le secretLaw _ ev fun s =>
+    Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a_rot => ?_
+  have hinner : ∀ e_rot, (∀ i j r, |(e_rot i j).coeffs r| ≤ (B_rot : ℤ)) →
       ((Probability.PMF.uniformOfFintype (Fin n → Negacyclic (ZMod q) d)).bind fun a =>
         errLaw.bind fun e =>
           (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
             _root_.PMF.pure (f s a_rot e_rot a e e_sm)).toOuterMeasure ev ≤ (δ_e : ℝ≥0∞) :=
-    fun s a_rot e_rot hrot =>
-      Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a =>
-        (ThresholdFHE.toOuterMeasure_bind_tail_le errLaw _
-          (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) ev (err := 0) hδe fun e he => by
-          have hzero := ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp
-            (p := (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
-              _root_.PMF.pure (f s a_rot e_rot a e e_sm)) (good := fun b => b ∉ ev) fun b hb => by
-            obtain ⟨e_sm, hsm, hbe⟩ := (_root_.PMF.mem_support_bind_iff _ _ _).mp hb
-            rw [_root_.PMF.mem_support_pure_iff] at hbe
-            exact hbe ▸ hgood s a_rot e_rot a e e_sm hrot he (mem_support_iid_polyUniform hsm)
-          rwa [show {x | ¬ x ∉ ev} = ev from Set.ext fun _ => not_not] at hzero).trans (by simp)
-  refine Probability.PMF.toOuterMeasure_bind_le secretLaw _ ev fun s =>
-    Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a_rot => ?_
+    fun e_rot hrot => toOuterMeasure_mkSingleEnc_bind_le errLaw
+      (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) ev δ_e hδe (f s a_rot e_rot)
+      fun a e e_sm he hsm => hgood s a_rot e_rot a e e_sm hrot he hsm
   by_cases hn : n = 0
   · subst hn
     simpa only [↓reduceIte, zero_add] using
       Probability.PMF.toOuterMeasure_bind_le rotErrLaw _ ev fun e_rot =>
-        hinner s a_rot e_rot fun i => Fin.elim0 i
+        hinner e_rot fun i => Fin.elim0 i
   · simpa only [hn, ↓reduceIte] using
       ThresholdFHE.toOuterMeasure_bind_tail_le rotErrLaw _
         (fun e_rot => ∀ i j r, |(e_rot i j).coeffs r| ≤ (B_rot : ℤ)) ev (err := δ_e) (hδrot hn)
-        (hinner s a_rot)
+        hinner
 
 private theorem mkAut_batchEquiv_ne_iff {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (g : ℕ) (hg : Odd g)

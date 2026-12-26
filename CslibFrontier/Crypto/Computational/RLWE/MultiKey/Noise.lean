@@ -23,14 +23,15 @@ games over `Negacyclic (ZMod q) d`, independent of the plaintext encoding (BFV, 
 (background: [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018]):
 
-1. **Relinearization-key sampling law and certification** (`mkRelinKeysLaw`,
-   `isMKRelinKey_of_kskEncrypt`): samples `n`-party CRS relinearization keys at arbitrary noise
-   scale `η` via `kskEncrypt` from caller-supplied error laws `(ebLaw, edLaw, efLaw)` (scaling
-   each error polynomial by `(η : ℤ) • _`) and certifies `IsMKRelinKey η`.
-2. **Scheme-agnostic outer-measure bind bounds** (`toOuterMeasure_mkAdd_bind_le`,
-   `toOuterMeasure_mkMul_bind_le`): peels the uniform masks, uniform CRS vectors, `PMF.iid`
-   smudging polynomials from `ThresholdFHE.polyUniformPMF d B_sm`, and two or seven error/secret
-   tail events for multi-key addition and relinearized-multiplication games.
+1. **Relinearization-key and automorphism-key sampling laws** (`mkRelinKeysLaw`,
+   `isMKRelinKey_of_kskEncrypt`, `mkAutKeysLaw`): samples `n`-party CRS relinearization keys at
+   arbitrary noise scale `η` via `kskEncrypt` and certifies `IsMKRelinKey η`, and samples `n`-party
+   non-interactive Galois automorphism keys with uniform masks.
+2. **Scheme-agnostic outer-measure bind bounds** (`toOuterMeasure_mkAutKeyTable_bad_le`,
+   `toOuterMeasure_mkSingleEnc_bind_le`, `toOuterMeasure_mkAdd_bind_le`,
+   `toOuterMeasure_mkMul_bind_le`): peels uniform masks, uniform CRS vectors, `PMF.iid` smudging
+   polynomials from `ThresholdFHE.polyUniformPMF d B_sm`, and one, two, or seven error/secret tail
+   events for multi-key automorphism, addition, and relinearized-multiplication games.
 
 ## Scope
 
@@ -47,6 +48,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.MultiKey.mkRelinKeysLaw`: sampling law for `n`-party multi-key RLWE
   relinearization keys at noise scale `η` over shared CRS vectors `(a, a')`.
+* `Cslib.Crypto.RLWE.MultiKey.mkAutKeysLaw`: sampling law for `n`-party non-interactive Galois
+  automorphism key-switching keys at noise scale `η` with uniform masks.
 
 ## Main results
 
@@ -54,6 +57,10 @@ No `CslibFrontierResults/` entry is claimed.
   a party's relinearization key constructed via `kskEncrypt` with `(η : ℤ)`-scaled errors.
 * `Cslib.Crypto.RLWE.MultiKey.mem_support_iid_polyUniform`: extracts entrywise `ℓ_∞` bounds
   `≤ B_sm` for every tuple in the support of `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n`.
+* `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkAutKeyTable_bad_le`: outer-measure failure bound for
+  a single `n`-party Galois automorphism key table sampled via `mkAutKeysLaw`.
+* `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkSingleEnc_bind_le`: one-tail outer-measure bind
+  bound for a single fresh `n`-party encrypted input with uniform masks and `PMF.iid` smudging.
 * `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkAdd_bind_le`: two-tail outer-measure bind bound
   for multi-key addition games with uniform masks and `PMF.iid` smudging polynomials.
 * `Cslib.Crypto.RLWE.MultiKey.toOuterMeasure_mkMul_bind_le`: seven-tail outer-measure bind bound
@@ -120,6 +127,81 @@ theorem mem_support_iid_polyUniform {n d B_sm : ℕ} {e_sm : Fin n → Negacycli
     ∀ i : Fin n, ∀ l : Fin d, |(e_sm i).coeffs l| ≤ (B_sm : ℤ) := fun i l =>
   (ThresholdFHE.mem_support_polyUniformPMF d B_sm (e_sm i)).mp
     ((Probability.PMF.mem_support_iid_iff _ e_sm).mp h i) l
+
+/-- Sampling law for `n`-party non-interactive Galois automorphism keys at noise scale `η`: draws
+uniform key-switching masks `a_rot` and error tables `e_rot ← rotErrLaw`, scales each error
+polynomial by `(η : ℤ)`, and forms each party's key from `τ_g(s i)` to `s i` via `kskEncrypt`. -/
+@[expose] noncomputable def mkAutKeysLaw {n d q ℓ : ℕ} [NeZero q] (η b g : ℕ) (hg : Odd g)
+    (s : Fin n → Negacyclic (ZMod q) d)
+    (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) :
+    PMF (Fin n → KeySwitchKey d q ℓ) :=
+  (Probability.PMF.uniformOfFintype (Fin n → Fin ℓ → Negacyclic (ZMod q) d)).bind fun a_rot =>
+    rotErrLaw.map fun e_rot i =>
+      kskEncrypt b (s i) (galoisAutomorph g hg (s i)) (a_rot i) fun j => (η : ℤ) • e_rot i j
+
+/-- Outer-measure failure bound for a single `n`-party Galois automorphism key table sampled via
+`mkAutKeysLaw`: returns `0` when `n = 0 ∨ ℓ = 0`, and otherwise bounds the probability that no
+`B_rot`-bounded error table witnesses `IsKSK` for every party. -/
+theorem toOuterMeasure_mkAutKeyTable_bad_le {n d q ℓ B_rot : ℕ} [NeZero q]
+    (η b g : ℕ) (hg : Odd g) (s : Fin n → Negacyclic (ZMod q) d)
+    (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) {δ : ℝ≥0}
+    (hδ : n ≠ 0 → ℓ ≠ 0 →
+      rotErrLaw.toOuterMeasure {e | ¬ ∀ i j l, |(e i j).coeffs l| ≤ (B_rot : ℤ)} ≤ δ) :
+    (mkAutKeysLaw η b g hg s rotErrLaw).toOuterMeasure
+      {rk | ¬ ∃ e : Fin n → Fin ℓ → Negacyclic ℤ d,
+        (∀ i, IsKSK b (s i) (galoisAutomorph g hg (s i)) (rk i) (fun j => (η : ℤ) • e i j)) ∧
+        ∀ i j l, |(e i j).coeffs l| ≤ (B_rot : ℤ)} ≤
+      (if n = 0 ∨ ℓ = 0 then 0 else δ : ℝ≥0) := by
+  let bad := {rk : Fin n → KeySwitchKey d q ℓ | ¬ ∃ e : Fin n → Fin ℓ → Negacyclic ℤ d,
+    (∀ i, IsKSK b (s i) (galoisAutomorph g hg (s i)) (rk i) (fun j => (η : ℤ) • e i j)) ∧
+    ∀ i j l, |(e i j).coeffs l| ≤ (B_rot : ℤ)}
+  let mk (a_rot : Fin n → Fin ℓ → Negacyclic (ZMod q) d)
+      (e : Fin n → Fin ℓ → Negacyclic ℤ d) (i : Fin n) :=
+    kskEncrypt b (s i) (galoisAutomorph g hg (s i)) (a_rot i) fun j => (η : ℤ) • e i j
+  change (mkAutKeysLaw η b g hg s rotErrLaw).toOuterMeasure bad ≤ _
+  rw [mkAutKeysLaw]
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ bad fun a_rot => ?_
+  rw [PMF.toOuterMeasure_map_apply]
+  by_cases htriv : n = 0 ∨ ℓ = 0
+  · simp only [htriv, ↓reduceIte, ENNReal.coe_zero]
+    refine (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support rotErrLaw
+      (s := (mk a_rot) ⁻¹' bad) fun e _ he => he ⟨e, fun i =>
+        isKSK_kskEncrypt b (s i) (galoisAutomorph g hg (s i)) (a_rot i)
+          (fun j => (η : ℤ) • e i j), fun i j _ => by
+            rcases htriv with rfl | rfl
+            · exact i.elim0
+            · exact j.elim0⟩).le
+  · push Not at htriv
+    simp only [htriv.1, htriv.2, or_self, ↓reduceIte]
+    have hsub : (mk a_rot) ⁻¹' bad ⊆
+        {e | ¬ ∀ i j l, |(e i j).coeffs l| ≤ (B_rot : ℤ)} := fun e he hbd =>
+      he ⟨e, fun i => isKSK_kskEncrypt b (s i) (galoisAutomorph g hg (s i))
+        (a_rot i) (fun j => (η : ℤ) • e i j), hbd⟩
+    exact (MeasureTheory.OuterMeasure.mono rotErrLaw.toOuterMeasure hsub).trans
+      (hδ htriv.1 htriv.2)
+
+/-- One-tail outer-measure bind bound for a single fresh `n`-party encrypted input with uniform
+masks `a`, error law `errLaw` satisfying good predicate `goodE` outside probability `δ_e`, and
+independent `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n` smudging polynomials. -/
+theorem toOuterMeasure_mkSingleEnc_bind_le {n d q B_sm : ℕ} {β : Type*} [NeZero q]
+    (errLaw : PMF (Negacyclic ℤ d))
+    (goodE : Negacyclic ℤ d → Prop) (ev : Set β) (δ_e : ℝ≥0)
+    (hδe : errLaw.toOuterMeasure {e | ¬ goodE e} ≤ δ_e)
+    (f : (Fin n → Negacyclic (ZMod q) d) → Negacyclic ℤ d → (Fin n → Negacyclic ℤ d) → β)
+    (hgood : ∀ a e e_sm, goodE e → (∀ i l, |(e_sm i).coeffs l| ≤ (B_sm : ℤ)) →
+      f a e e_sm ∉ ev) :
+    ((Probability.PMF.uniformOfFintype (Fin n → Negacyclic (ZMod q) d)).bind fun a =>
+      errLaw.bind fun e =>
+        (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
+          _root_.PMF.pure (f a e e_sm)).toOuterMeasure ev ≤ (δ_e : ℝ≥0) := by
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a => ?_
+  refine (Probability.PMF.toOuterMeasure_bind_le_add errLaw _ {e | ¬ goodE e} ev 0
+    fun e _ he => ?_).trans (by simpa only [add_zero] using hδe)
+  refine (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun b hb => ?_).le
+  rw [_root_.PMF.mem_support_bind_iff] at hb
+  obtain ⟨e_sm, hsm, hbe⟩ := hb
+  rw [_root_.PMF.mem_support_pure_iff] at hbe
+  exact hbe ▸ hgood a e e_sm (not_not.mp he) (mem_support_iid_polyUniform hsm)
 
 /-- Two-tail outer-measure bind bound for multi-key addition games with uniform masks, two error
 laws `errLaw₁, errLaw₂`, and independent `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n` smudging
