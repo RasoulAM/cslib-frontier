@@ -504,7 +504,7 @@ theorem succProbability_ckksMatMulErrorGame_shift_eq_one {m r ℓ : ℕ} (P : Le
     (P.Δ (ℓ + 3) : ℂ)⁻¹ *
       embedInt (pow_ne_zero m two_ne_zero) shift (finCongr hr (finProdFinEquiv (i, j)))
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a_A =>
-    toOuterMeasure_shift_embed_bind_le (lvl := ℓ + 3) hm P aErrLaw shift
+    toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 3)).ne' aErrLaw shift
       (matToVec A ∘ (finCongr hr).symm) hA _ fun e_A hEA => ?_
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a_B =>
     (PMF.toOuterMeasure_bind_le_add bErrLaw _ _ {false} 0 fun e_B _ heB => ?_).trans
