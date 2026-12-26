@@ -391,7 +391,7 @@ theorem succProbability_ckksRepeatSquareErrorGame_shift_eq_one {m r ℓ : ℕ}
     simp only [Bind.bind, Pure.pure, PMF.pure_bind]
     refine PMF.toOuterMeasure_bind_le _ _ _ fun s_key =>
       PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-        toOuterMeasure_shift_embed_bind_le (lvl := ℓ + 0) hm P inErrLaw shift z hin _
+        toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 0)).ne' inErrLaw shift z hin _
           fun e_in hE => ?_
     have hex := hex_of s_key (fun _ => kskEncrypt P.b 0 0 0 0) a e_in
       (fun h => absurd rfl h) hE
@@ -404,7 +404,7 @@ theorem succProbability_ckksRepeatSquareErrorGame_shift_eq_one {m r ℓ : ℕ}
       (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk hr k))
       fun s_key rlk hkeys => ?_).trans_eq ?_
     · refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-        toOuterMeasure_shift_embed_bind_le (lvl := ℓ + (s + 1)) hm P inErrLaw shift z hin _
+        toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + (s + 1))).ne' inErrLaw shift z hin _
           fun e_in hE => ?_
       have hex := hex_of s_key rlk a e_in (fun _ => hkeys) hE
       simp only [Pure.pure, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
@@ -578,7 +578,7 @@ theorem succProbability_ckksExpErrorGame_shift_eq_one {m r ℓ : ℕ}
     simp only [Bind.bind, Pure.pure, PMF.pure_bind]
     refine (PMF.toOuterMeasure_bind_le_add secretLaw _ _ {false} 0 fun s_key _ hs_ok =>
       PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-        toOuterMeasure_shift_embed_bind_le (lvl := ℓ + 0 + 1) hm P inErrLaw shift
+        toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 0 + 1)).ne' inErrLaw shift
           (fun i => (x i : ℂ)) hin _ fun e_in hE => ?_).trans
       (by simpa only [add_zero, ENNReal.coe_zero] using
         ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
@@ -593,7 +593,7 @@ theorem succProbability_ckksExpErrorGame_shift_eq_one {m r ℓ : ℕ}
       (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk hr k))
       fun s_key rlk hkeys => ?_).trans_eq ?_
     · refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-        toOuterMeasure_shift_embed_bind_le (lvl := ℓ + (s + 1) + 1) hm P inErrLaw shift
+        toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + (s + 1) + 1)).ne' inErrLaw shift
           (fun i => (x i : ℂ)) hin _ fun e_in hE => ?_
       have hex := hex_of s_key rlk a e_in (fun h => absurd h hr) (fun _ => hkeys) hE
       simp only [Pure.pure, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,

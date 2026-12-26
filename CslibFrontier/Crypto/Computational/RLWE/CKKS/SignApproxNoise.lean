@@ -175,7 +175,7 @@ private theorem toOuterMeasure_real_shift_bind_le {m lvl : ℕ} (hm : 1 ≤ m) (
     (errLaw.bind fun e₀ => cont (e₀ + shift • (1 : Negacyclic ℤ (2 ^ m)))).toOuterMeasure {false} ≤
       0 := by
   simpa only [PMF.bind_map, Function.comp_def] using
-    toOuterMeasure_shift_embed_bind_le hm P errLaw (shift • 1) (fun j => (x j : ℂ))
+    toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos lvl).ne' errLaw (shift • 1) (fun j => (x j : ℂ))
       (fun e he => not_not.mp (Set.disjoint_left.mp
         ((PMF.toOuterMeasure_apply_eq_zero_iff _ _).mp (nonpos_iff_eq_zero.mp herr)) he))
       cont fun e_in hE => hgood e_in fun r => by simpa only [real_shift_slot_eq] using hE r

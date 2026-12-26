@@ -17,8 +17,8 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.RelinWindowNoise
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Linarith
@@ -57,13 +57,17 @@ products (`ckksInnerProduct`), and BGV packed inner products (`bgvInnerProduct`)
 ## Scope
 
 * All tail bounds reuse `KeySwitch.Noise` (`toOuterMeasure_kskLaw_bind_le`,
-  `toOuterMeasure_scaledKskLaw_bind_le`, `toOuterMeasure_pi_scaledKskLaw_bind_le`),
-  `CKKS.RelinWindowNoise` (`embedInt_encode_shift_sub_le`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
-  `toOuterMeasure_embed_poly_le`), and `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`,
-  `toOuterMeasure_shift_le_zero`).
-* At `m = 0`, both CKKS games return `pure false` without sampling any secret, key, mask, or error,
-  and all premises are guarded on `m ≠ 0 →`. At `m = 1`, `Fin (m - 1)` is empty so all three games
-  skip rotation-key sampling and guard modulus coverage for `rotKeys` on `1 < m →`.
+  `toOuterMeasure_scaledKskLaw_bind_le`, `toOuterMeasure_pi_kskLaw_bind_le`,
+  `toOuterMeasure_pi_scaledKskLaw_bind_le`), `CKKS.RelinWindowNoise`
+  (`toOuterMeasure_shift_embed_bind_le`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
+  `toOuterMeasure_embed_poly_le`), and `ThresholdFHE.Noise` (`toOuterMeasure_bind_tail_le`,
+  `toOuterMeasure_bad_le_zero_of_supp`, `toOuterMeasure_shift_le_zero`).
+* At `m = 0`, both CKKS games return `pure false` without sampling any secret, key, mask, or error;
+  `hrot`/`hsub_rot` and `hM₁`/`hM₂` are vacuously quantified over empty `Fin` types, while the
+  remaining premises are guarded on `m ≠ 0 →` (and the two CKKS `_shift_eq_one` theorems require
+  `hm : 1 ≤ m`). At `m = 1`, `Fin (m - 1)` is empty so `Probability.PMF.pi` has trivial singleton
+  support; the two CKKS games guard rotation-key modulus coverage on `1 < m →`, while BGV keeps
+  `hq : q ≤ 2 ^ (ℓ * b)` unguarded because `rlk` and `swapKey` share modulus `q`.
 * Sub-Gaussian variance proxies `σ_* : ℝ≥0` impose no positivity guard; at `σ = 0`, Lean's
   division yields `2 * exp 0 = 2`.
 * Variance-based error propagation, computational RLWE / circular security, and runtime bounds are
@@ -129,88 +133,12 @@ namespace Cslib.Crypto.RLWE
 open Cslib Cslib.Crypto Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-! ### 1. Shared Private Helpers -/
-
-private theorem toOuterMeasure_scaledRotKeys_bind_le {m q : ℕ} [NeZero q]
-    (b ℓ c B_ksk : ℕ) (s : Negacyclic (ZMod q) (2 ^ m))
-    (target : Fin (m - 1) → Negacyclic (ZMod q) (2 ^ m))
-    (rotErrLaw : Fin (m - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (δ_rot : Fin (m - 1) → ℝ≥0)
-    (hrot : ∀ r, (rotErrLaw r).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_rot r)
-    (ev : Set Bool) (cont : (Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ) → PMF Bool) {errRest : ℝ≥0}
-    (hgood : ∀ rotKeys, (∀ r : Fin (m - 1), ∃ e : Fin ℓ → Negacyclic ℤ (2 ^ m),
-      IsKSK b s (target r) (rotKeys r) (fun j => (c : ℤ) • e j) ∧
-        ∀ j i, |(e j).coeffs i| ≤ (B_ksk : ℤ)) →
-      (cont rotKeys).toOuterMeasure ev ≤ errRest) :
-    (if hm1 : m ≤ 1 then
-      cont (fun r : Fin (m - 1) =>
-        False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1))))
-    else
-      (Probability.PMF.pi fun r : Fin (m - 1) =>
-        kskLaw ℓ b ((rotErrLaw r).map fun e => castPoly (q := q) ((c : ℤ) • e)) s
-          (target r)).bind cont).toOuterMeasure ev ≤
-      ((∑ r : Fin (m - 1), (ℓ : ℝ≥0) * δ_rot r) + errRest : ℝ≥0) := by
-  by_cases hm1 : m ≤ 1
-  · rw [dite_eq_left hm1]
-    refine (hgood _ fun r =>
-      False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1)))).trans ?_
-    exact ENNReal.coe_le_coe.mpr (le_add_of_nonneg_left zero_le)
-  · rw [dite_eq_right hm1]
-    exact toOuterMeasure_pi_scaledKskLaw_bind_le (fun _ => b) c B_ksk rotErrLaw (fun _ => s)
-      target δ_rot hrot ev cont hgood
-
-private theorem toOuterMeasure_rotKeys_bind_le {m q : ℕ} [NeZero q]
-    (b ℓ B_ksk : ℕ) (s : Negacyclic (ZMod q) (2 ^ m))
-    (target : Fin (m - 1) → Negacyclic (ZMod q) (2 ^ m))
-    (rotErrLaw : Fin (m - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (δ_rot : Fin (m - 1) → ℝ≥0)
-    (hrot : ∀ r, (rotErrLaw r).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_rot r)
-    (ev : Set Bool) (cont : (Fin (m - 1) → KeySwitchKey (2 ^ m) q ℓ) → PMF Bool) {errRest : ℝ≥0}
-    (hgood : ∀ rotKeys, (∀ r : Fin (m - 1), ∃ e : Fin ℓ → Negacyclic ℤ (2 ^ m),
-      IsKSK b s (target r) (rotKeys r) e ∧ ∀ j i, |(e j).coeffs i| ≤ (B_ksk : ℤ)) →
-      (cont rotKeys).toOuterMeasure ev ≤ errRest) :
-    (if hm1 : m ≤ 1 then
-      cont (fun r : Fin (m - 1) =>
-        False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1))))
-    else
-      (Probability.PMF.pi fun r : Fin (m - 1) =>
-        kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q))) s (target r)).bind cont).toOuterMeasure
-      ev ≤ ((∑ r : Fin (m - 1), (ℓ : ℝ≥0) * δ_rot r) + errRest : ℝ≥0) := by
-  simpa only [Nat.cast_one, one_zsmul] using
-    toOuterMeasure_scaledRotKeys_bind_le (q := q) b ℓ 1 B_ksk s target rotErrLaw δ_rot hrot ev
-      cont (errRest := errRest) fun rotKeys hks => hgood rotKeys fun r => by
-        obtain ⟨e, hk, hb⟩ := hks r
-        exact ⟨e, by simpa only [Nat.cast_one, one_zsmul] using hk, hb⟩
-
-private theorem toOuterMeasure_shift_embed_bind_le_raw {m : ℕ} (hm : 1 ≤ m)
-    {Δ E : ℝ} (hΔ : Δ ≠ 0) (errLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (shift : Negacyclic ℤ (2 ^ m)) (z : Fin (2 ^ m / 2) → ℂ)
-    (herr : ∀ e ∈ errLaw.support,
-      ∀ j : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E)
-    (cont : Negacyclic ℤ (2 ^ m) → PMF Bool)
-    (hgood : ∀ e_in,
-      (∀ j, ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (CKKS.encode hm Δ z + e_in) j -
-        (Δ : ℂ) * (z j + (Δ : ℂ)⁻¹ * CKKS.embedInt (pow_ne_zero m two_ne_zero) shift j)‖ ≤
-        ((2 ^ m : ℕ) : ℝ) / 2 + E) →
-      (cont e_in).toOuterMeasure {false} ≤ 0) :
-    (errLaw.bind fun e => cont (e + shift)).toOuterMeasure {false} ≤ 0 := by
-  rw [show errLaw.bind (fun e => cont (e + shift)) = (errLaw.map (· + shift)).bind cont from
-    (_root_.PMF.bind_map errLaw (· + shift) cont).symm]
-  exact (Probability.PMF.toOuterMeasure_bind_le_add (errLaw.map (· + shift)) cont
-    {e | ¬ ∀ j : Fin (2 ^ m / 2),
-      ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (e - shift) j‖ ≤ E} {false} 0
-    fun e_in _ he_ok => hgood e_in (by
-      simpa only [sub_add_cancel] using
-        CKKS.embedInt_encode_shift_sub_le hm hΔ z (e_in - shift) shift (not_not.mp he_ok))).trans
-    (by simpa only [add_zero, ENNReal.coe_zero] using
-      ThresholdFHE.toOuterMeasure_shift_le_zero errLaw shift herr)
-
-/-! ### 2. CKKS Slot Total-Sums Decoding-Error Game -/
+/-! ### 1. CKKS Slot Total-Sums Decoding-Error Game -/
 
 /-- Approximate decoding-error game for `totalSumsCt` under `CKKS.decrypt`: returns `pure false`
-at `m = 0`, skips rotation-key sampling at `m = 1` (`Fin (m - 1)` empty), and otherwise samples
-secret `s`, power-of-5 rotation keys, uniform mask `a`, and error `e ← inErrLaw`, returning `true`
-iff some slot decrypts further than `ε_out` from `∑ r, z r`. -/
+at `m = 0`, and otherwise samples secret `s`, power-of-5 rotation keys (`Fin (m - 1)`, empty at
+`m = 1`), uniform mask `a`, and error `e ← inErrLaw`, returning `true` iff some slot decrypts
+further than `ε_out` from `∑ r, z r`. -/
 @[expose] noncomputable def ckksTotalSumsDecodeErrorGame {m q : ℕ} [NeZero q]
     (b ℓ : ℕ) (Δ : ℝ)
     (secretLaw inErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
@@ -223,14 +151,10 @@ iff some slot decrypts further than `ε_out` from `∑ r, z r`. -/
     do
       let s ← secretLaw
       let sk : Negacyclic (ZMod q) (2 ^ m) := castPoly s
-      let rotKeys ← if hm1 : m ≤ 1 then
-        pure (fun r : Fin (m - 1) =>
-          False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1))))
-      else
-        Probability.PMF.pi fun r : Fin (m - 1) =>
-          kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q))) sk
-            (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
-              (odd_powMod_five m (2 ^ r.val)) sk)
+      let rotKeys ← Probability.PMF.pi fun r : Fin (m - 1) =>
+        kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q))) sk
+          (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
+            (odd_powMod_five m (2 ^ r.val)) sk)
       let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
       let e ← inErrLaw
       let ct := CKKS.encrypt sk a (CKKS.encode hm Δ z) e
@@ -268,16 +192,17 @@ theorem succProbability_ckksTotalSumsDecodeErrorGame_le {m q : ℕ} [NeZero q]
     rw [dite_eq_right hm0]
     simp only [pmf_norm]
     refine Probability.PMF.toOuterMeasure_bind_le secretLaw _ _ fun s => ?_
-    refine (toOuterMeasure_rotKeys_bind_le (q := q) b ℓ B_ksk (castPoly s)
+    refine (toOuterMeasure_pi_kskLaw_bind_le b B_ksk rotErrLaw (fun _ => castPoly s)
       (fun r => galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
         (odd_powMod_five m (2 ^ r.val)) (castPoly s))
-      rotErrLaw δ_rot hrot {true} _ (errRest := δ_in) fun rotKeys hks => ?_).trans_eq
+      δ_rot hrot {true} _ (errRest := δ_in) fun rotKeys hks => ?_).trans_eq
         (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (add_comm _ _))
     choose e_rot hrot_ksk hrot_bd using hks
-    refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-      (Probability.PMF.toOuterMeasure_bind_le_add inErrLaw _ _ {true} 0 fun e _ he => ?_).trans
-        (by simpa only [add_zero] using hin hm0)
-    have hE := CKKS.embedInt_encode_shift_sub_le hm (hΔ hm0).ne' z e 0 (not_not.mp he)
+    refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a => ?_
+    refine (ThresholdFHE.toOuterMeasure_bind_tail_le inErrLaw _
+      (fun e => ∀ j : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in)
+      {true} (hin hm0) (err := 0) fun e he => ?_).trans_eq (by simp only [add_zero])
+    have hE := CKKS.embedInt_encode_shift_sub_le hm (hΔ hm0).ne' z e 0 he
     simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hE
     have hno : ¬ ∃ j : Fin (2 ^ m / 2),
         ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
@@ -362,34 +287,37 @@ theorem succProbability_ckksTotalSumsDecodeErrorGame_shift_eq_one {m q : ℕ} [N
   rw [dite_eq_right hm0]
   simp only [pmf_norm]
   refine Probability.PMF.toOuterMeasure_bind_le secretLaw _ _ fun s => ?_
-  refine (toOuterMeasure_rotKeys_bind_le (q := q) b ℓ B_ksk (castPoly s)
+  refine (toOuterMeasure_pi_kskLaw_bind_le b B_ksk rotErrLaw (fun _ => castPoly s)
     (fun r => galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
       (odd_powMod_five m (2 ^ r.val)) (castPoly s))
-    rotErrLaw (fun _ => 0)
+    (fun _ => 0)
     (fun r => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrot r)) {false} _
     (errRest := 0) fun rotKeys hks => ?_).trans_eq (by
       simp only [mul_zero, Finset.sum_const_zero, add_zero, ENNReal.coe_zero])
   choose e_rot hrot_ksk hrot_bd using hks
-  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-    toOuterMeasure_shift_embed_bind_le_raw hm hΔ.ne' inErrLaw shift z hin
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a => ?_
+  rw [ENNReal.coe_zero]
+  simpa only [_root_.PMF.bind_map, Function.comp_def] using
+    CKKS.toOuterMeasure_shift_embed_bind_le hm hΔ.ne' inErrLaw shift z hin
       (fun e => PMF.pure (@decide (∃ j : Fin (2 ^ m / 2),
         ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
           (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j -
           ∑ r : Fin (2 ^ m / 2), z r‖) (Classical.propDecidable _)))
-      fun e hE => ?_
-  have hdec := decrypt_ckksTotalSums_error_le b ℓ B_ksk hΔ hq (castPoly s) rotKeys e_rot
-    hrot_ksk hrot_bd _ _ z' (CKKS.phase_encrypt (castPoly s) a (CKKS.encode hm Δ z) e) hE hnowrap j₀
-  set w := CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
-    (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j₀
-  have htri : ‖∑ r, z' r - ∑ r, z r‖ ≤ ‖w - ∑ r, z' r‖ + ‖w - ∑ r, z r‖ := by
-    rw [norm_sub_rev w]
-    exact norm_sub_le_norm_sub_add_norm_sub _ w _
-  have hex : ∃ j, ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
-      (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j -
-      ∑ r, z r‖ := ⟨j₀, by linarith⟩
-  simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
-    decide_eq_false_iff_not]
-  exact (ite_eq_right (not_not.mpr hex)).le
+      fun e hE => by
+        have hdec := decrypt_ckksTotalSums_error_le b ℓ B_ksk hΔ hq (castPoly s) rotKeys e_rot
+          hrot_ksk hrot_bd _ _ z' (CKKS.phase_encrypt (castPoly s) a (CKKS.encode hm Δ z) e) hE
+          hnowrap j₀
+        set w := CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
+          (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j₀
+        have htri : ‖∑ r, z' r - ∑ r, z r‖ ≤ ‖w - ∑ r, z' r‖ + ‖w - ∑ r, z r‖ := by
+          rw [norm_sub_rev w]
+          exact norm_sub_le_norm_sub_add_norm_sub _ w _
+        have hex : ∃ j, ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
+            (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j -
+            ∑ r, z r‖ := ⟨j₀, by linarith⟩
+        simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
+          decide_eq_false_iff_not]
+        exact (ite_eq_right (not_not.mpr hex)).le
 
 /-! ### 3. CKKS Packed Inner-Product Decoding-Error Game -/
 
@@ -411,14 +339,10 @@ theorem succProbability_ckksTotalSumsDecodeErrorGame_shift_eq_one {m q : ℕ} [N
       let sk : Negacyclic (ZMod q) (2 ^ m) := castPoly s
       let sk' : Negacyclic (ZMod q') (2 ^ m) := castPoly s
       let rlk ← kskLaw ℓ b (rlkErrLaw.map (castPoly (q := q))) sk (sk ^ 2)
-      let rotKeys ← if hm1 : m ≤ 1 then
-        pure (fun r : Fin (m - 1) =>
-          False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1))))
-      else
-        Probability.PMF.pi fun r : Fin (m - 1) =>
-          kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q'))) sk'
-            (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
-              (odd_powMod_five m (2 ^ r.val)) sk')
+      let rotKeys ← Probability.PMF.pi fun r : Fin (m - 1) =>
+        kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q'))) sk'
+          (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
+            (odd_powMod_five m (2 ^ r.val)) sk')
       let a₁ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
       let e₁ ← aErrLaw
       let a₂ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
@@ -456,30 +380,25 @@ private theorem toOuterMeasure_ckksInnerProductKeys_bind_le {m q q' : ℕ} [NeZe
     (secretLaw.bind fun s =>
       (kskLaw ℓ b (rlkErrLaw.map (castPoly (q := q))) (castPoly s) ((castPoly s) ^ 2)).bind
         fun rlk =>
-          if hm1 : m ≤ 1 then
-            cont s rlk (fun r : Fin (m - 1) =>
-              False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1))))
-          else
-            (Probability.PMF.pi fun r : Fin (m - 1) =>
-              kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q'))) (castPoly s)
-                (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
-                  (odd_powMod_five m (2 ^ r.val)) (castPoly s))).bind
-              fun rotKeys => cont s rlk rotKeys).toOuterMeasure ev ≤
+          (Probability.PMF.pi fun r : Fin (m - 1) =>
+            kskLaw ℓ b ((rotErrLaw r).map (castPoly (q := q'))) (castPoly s)
+              (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
+                (odd_powMod_five m (2 ^ r.val)) (castPoly s))).bind
+            fun rotKeys => cont s rlk rotKeys).toOuterMeasure ev ≤
       (δ_s + (ℓ : ℝ≥0) * δ_rlk + (∑ r : Fin (m - 1), (ℓ : ℝ≥0) * δ_rot r) + errRest : ℝ≥0) := by
   let S_rot : ℝ≥0 := ∑ r : Fin (m - 1), (ℓ : ℝ≥0) * δ_rot r
-  refine (Probability.PMF.toOuterMeasure_bind_le_add secretLaw _ _ ev
-    (((ℓ : ℝ≥0) * δ_rlk + (S_rot + errRest) : ℝ≥0) : ENNReal) fun s _ hs' => ?_).trans
-    ((add_le_add hs le_rfl).trans_eq (by
+  refine (ThresholdFHE.toOuterMeasure_bind_tail_le secretLaw _ _ ev hs
+    (err := (ℓ : ℝ≥0) * δ_rlk + (S_rot + errRest)) fun s hs' => ?_).trans_eq
+    (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by
       dsimp only [S_rot]
-      push_cast
       ac_rfl))
   refine toOuterMeasure_kskLaw_bind_le rlkErrLaw _ _ hrlk ev _
     (errRest := S_rot + errRest) fun rlk hrlk' => ?_
-  exact toOuterMeasure_rotKeys_bind_le (q := q') b ℓ B_ksk (castPoly s)
+  exact toOuterMeasure_pi_kskLaw_bind_le b B_ksk rotErrLaw (fun _ => castPoly s)
     (fun r => galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
       (odd_powMod_five m (2 ^ r.val)) (castPoly s))
-    rotErrLaw δ_rot hrot ev (fun rotKeys => cont s rlk rotKeys) (errRest := errRest)
-    fun rotKeys hks => hgood s rlk rotKeys (not_not.mp hs') hrlk' hks
+    δ_rot hrot ev (fun rotKeys => cont s rlk rotKeys) (errRest := errRest)
+    fun rotKeys hks => hgood s rlk rotKeys hs' hrlk' hks
 
 /-- General tail union bound for `ckksInnerProductDecodeErrorGame`: collapses to `0` at `m = 0`,
 skips rotation-key charges at `m = 1`, and guards `q'` coverage on `1 < m →`. -/
@@ -538,13 +457,13 @@ theorem succProbability_ckksInnerProductDecodeErrorGame_le {m q q' : ℕ} [NeZer
     obtain ⟨e_rlk, hrlk_ksk, hrlk_bd⟩ := hrlk'
     choose e_rot hrot_ksk hrot_bd using hrot'
     refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₁ =>
-      (Probability.PMF.toOuterMeasure_bind_le_add aErrLaw _ _ {true} δ_2 fun e₁ _ he₁ => ?_).trans
-        (add_le_add (hE₁ hm0) le_rfl)
-    refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₂ =>
-      (Probability.PMF.toOuterMeasure_bind_le_add bErrLaw _ _ {true} 0 fun e₂ _ he₂ => ?_).trans
-        (by simpa only [add_zero] using hE₂ hm0)
-    have h1 := CKKS.embedInt_encode_shift_sub_le hm (hΔ₁ hm0).ne' z₁ e₁ 0 (not_not.mp he₁)
-    have h2 := CKKS.embedInt_encode_shift_sub_le hm (hΔ₁ hm0).ne' z₂ e₂ 0 (not_not.mp he₂)
+      ThresholdFHE.toOuterMeasure_bind_tail_le aErrLaw _ _ {true} (hE₁ hm0) fun e₁ he₁ => ?_
+    refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₂ => ?_
+    refine (ThresholdFHE.toOuterMeasure_bind_tail_le bErrLaw _
+      (fun e => ∀ j : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E₂)
+      {true} (hE₂ hm0) (err := 0) fun e₂ he₂ => ?_).trans_eq (by simp only [add_zero])
+    have h1 := CKKS.embedInt_encode_shift_sub_le hm (hΔ₁ hm0).ne' z₁ e₁ 0 he₁
+    have h2 := CKKS.embedInt_encode_shift_sub_le hm (hΔ₁ hm0).ne' z₂ e₂ 0 he₂
     simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at h1 h2
     have hno : ¬ ∃ j : Fin (2 ^ m / 2),
         ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
@@ -699,40 +618,46 @@ theorem succProbability_ckksInnerProductDecodeErrorGame_shift_eq_one {m q q' : �
     fun s rlk rotKeys hs' hrlk' hrot' => ?_).trans_eq (by simp)
   obtain ⟨e_rlk, hrlk_ksk, hrlk_bd⟩ := hrlk'
   choose e_rot hrot_ksk hrot_bd using hrot'
-  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₁ =>
-    toOuterMeasure_shift_embed_bind_le_raw hm hΔ₁.ne' aErrLaw shift z₁ hE₁
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₁ => ?_
+  rw [ENNReal.coe_zero]
+  simpa only [_root_.PMF.bind_map, Function.comp_def] using
+    CKKS.toOuterMeasure_shift_embed_bind_le hm hΔ₁.ne' aErrLaw shift z₁ hE₁
       (fun e₁ => (PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))).bind fun a₂ =>
-        bErrLaw.bind fun e₂ => PMF.pure (@decide (∃ j : Fin (2 ^ m / 2),
-          ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
+        bErrLaw.bind fun e₂ =>
+          PMF.pure (@decide (∃ j : Fin (2 ^ m / 2),
+            ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
+              (ckksInnerProduct b ℓ rlk rotKeys
+                (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
+                (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j -
+              ∑ r : Fin (2 ^ m / 2), z₁ r * z₂ r‖) (Classical.propDecidable _)))
+      fun e₁ h1 => by
+        refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₂ => ?_
+        refine (ThresholdFHE.toOuterMeasure_bind_tail_le bErrLaw _
+          (fun e => ∀ j : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E₂)
+          {false} (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hE₂) (err := 0)
+          fun e₂ he₂ => ?_).trans_eq (by simp only [add_zero, ENNReal.coe_zero])
+        have h2 := CKKS.embedInt_encode_shift_sub_le hm hΔ₁.ne' z₂ e₂ 0 he₂
+        simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at h2
+        have hdec := decrypt_ckksInnerProduct_error_le b ℓ B_ksk B_s hΔ₁ hstep hq hq' s hs'
+          rlk e_rlk hrlk_ksk hrlk_bd rotKeys e_rot hrot_ksk hrot_bd _ _ _ _ z₁' z₂
+          (CKKS.phase_encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
+          (CKKS.phase_encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂) hM₁ hM₂ h1 h2 hnowrap j₀
+        set w := CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
+          (ckksInnerProduct b ℓ rlk rotKeys
+            (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
+            (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j₀
+        have htri : ‖∑ r, z₁' r * z₂ r - ∑ r, z₁ r * z₂ r‖ ≤
+            ‖w - ∑ r, z₁' r * z₂ r‖ + ‖w - ∑ r, z₁ r * z₂ r‖ := by
+          rw [norm_sub_rev w]
+          exact norm_sub_le_norm_sub_add_norm_sub _ w _
+        have hex : ∃ j, ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
             (ckksInnerProduct b ℓ rlk rotKeys
               (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
               (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j -
-            ∑ r : Fin (2 ^ m / 2), z₁ r * z₂ r‖) (Classical.propDecidable _)))
-      fun e₁ h1 => ?_
-  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₂ =>
-    (Probability.PMF.toOuterMeasure_bind_le_add bErrLaw _ _ {false} 0 fun e₂ _ he₂ => ?_).trans
-      (by simpa only [add_zero, ENNReal.coe_zero] using
-        ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hE₂)
-  have h2 := CKKS.embedInt_encode_shift_sub_le hm hΔ₁.ne' z₂ e₂ 0 (not_not.mp he₂)
-  simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at h2
-  have hdec := decrypt_ckksInnerProduct_error_le b ℓ B_ksk B_s hΔ₁ hstep hq hq' s hs' rlk e_rlk
-    hrlk_ksk hrlk_bd rotKeys e_rot hrot_ksk hrot_bd _ _ _ _ z₁' z₂
-    (CKKS.phase_encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
-    (CKKS.phase_encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂) hM₁ hM₂ h1 h2 hnowrap j₀
-  set w := CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
-    (ckksInnerProduct b ℓ rlk rotKeys (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
-      (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j₀
-  have htri : ‖∑ r, z₁' r * z₂ r - ∑ r, z₁ r * z₂ r‖ ≤
-      ‖w - ∑ r, z₁' r * z₂ r‖ + ‖w - ∑ r, z₁ r * z₂ r‖ := by
-    rw [norm_sub_rev w]
-    exact norm_sub_le_norm_sub_add_norm_sub _ w _
-  have hex : ∃ j, ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
-      (ckksInnerProduct b ℓ rlk rotKeys (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
-        (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j -
-      ∑ r, z₁ r * z₂ r‖ := ⟨j₀, by linarith⟩
-  simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
-    decide_eq_false_iff_not]
-  exact (ite_eq_right (not_not.mpr hex)).le
+            ∑ r, z₁ r * z₂ r‖ := ⟨j₀, by linarith⟩
+        simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
+          decide_eq_false_iff_not]
+        exact (ite_eq_right (not_not.mpr hex)).le
 
 /-! ### 4. BGV Packed Inner-Product Decoding-Error Game -/
 
@@ -749,13 +674,9 @@ encrypts via `BGV.encrypt` and returns `true` iff some slot differs from
     (A B : Fin 2 → Fin (2 ^ m / 2) → ZMod t) : Game := do
   let s ← sLaw
   let rlk ← kskLaw ℓ b (rlkErrLaw.map fun e => castPoly (q := q) ((t : ℤ) • e)) s (s ^ 2)
-  let rotKeys ← if hm1 : m ≤ 1 then
-    pure (fun r : Fin (m - 1) =>
-          False.elim (Nat.not_lt_zero _ (lt_of_lt_of_eq r.isLt (Nat.sub_eq_zero_of_le hm1))))
-  else
-    Probability.PMF.pi fun r : Fin (m - 1) =>
-      kskLaw ℓ b ((rotErrLaw r).map fun e => castPoly (q := q) ((t : ℤ) • e)) s
-        (galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) s)
+  let rotKeys ← Probability.PMF.pi fun r : Fin (m - 1) =>
+    kskLaw ℓ b ((rotErrLaw r).map fun e => castPoly (q := q) ((t : ℤ) • e)) s
+      (galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) s)
   let swapKey ← kskLaw ℓ b (swapErrLaw.map fun e => castPoly (q := q) ((t : ℤ) • e)) s
     (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) s)
   let a₁ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
@@ -813,8 +734,8 @@ private theorem bgv_toOuterMeasure_core {m t q : ℕ} [Fact t.Prime] [NeZero q]
     fun rlk hrlk' => ?_).trans_eq (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by
       dsimp only [S_rot]
       ac_rfl))
-  refine toOuterMeasure_scaledRotKeys_bind_le (q := q) b ℓ t B_ksk s
-    (fun r => galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) s) rotErrLaw δ_rot hrot ev _
+  refine toOuterMeasure_pi_scaledKskLaw_bind_le (fun _ => b) t B_ksk rotErrLaw (fun _ => s)
+    (fun r => galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) s) δ_rot hrot ev _
     (errRest := (ℓ : ℝ≥0) * δ_swap + (δ_1 + δ_2)) fun rotKeys hrot' => ?_
   refine toOuterMeasure_scaledKskLaw_bind_le (q := q) (ℓ := ℓ) (b := b) (B := B_ksk) t swapErrLaw
     s _ hswap ev _ (errRest := δ_1 + δ_2) fun swapKey hswap' => ?_
@@ -822,13 +743,12 @@ private theorem bgv_toOuterMeasure_core {m t q : ℕ} [Fact t.Prime] [NeZero q]
   choose e_rot hrot_ksk hrot_bd using hrot'
   obtain ⟨e_swap, hswap_ksk, hswap_bd⟩ := hswap'
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₁ =>
-    (Probability.PMF.toOuterMeasure_bind_le_add errLaw₁ _ _ ev δ_2 fun e₁ _ h1 => ?_).trans
-      (add_le_add he₁ le_rfl)
-  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₂ =>
-    (Probability.PMF.toOuterMeasure_bind_le_add errLaw₂ _ _ ev 0 fun e₂ _ h2 => ?_).trans
-      (by simpa only [add_zero] using he₂)
-  obtain ⟨v₁, v₂, hph₁, hph₂, hm₁, hm₂, hv₁, hv₂⟩ :=
-    hph_ok s a₁ a₂ e₁ e₂ (not_not.mp h1) (not_not.mp h2)
+    ThresholdFHE.toOuterMeasure_bind_tail_le errLaw₁ _ _ ev he₁ fun e₁ h1 => ?_
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a₂ => ?_
+  refine (ThresholdFHE.toOuterMeasure_bind_tail_le errLaw₂ _
+    (fun e => ∀ i, |e.coeffs i| ≤ (B_e2 : ℤ)) ev he₂ (err := 0) fun e₂ h2 => ?_).trans_eq
+    (by simp only [add_zero])
+  obtain ⟨v₁, v₂, hph₁, hph₂, hm₁, hm₂, hv₁, hv₂⟩ := hph_ok s a₁ a₂ e₁ e₂ h1 h2
   have heq (row : Fin 2) (col : Fin (2 ^ m / 2)) :=
     batchEquiv_decrypt_bgvInnerProduct hm ζ hprim b ℓ B_ksk B₁ B₂ hq s rlk e_rlk hrlk_ksk
       hrlk_bd rotKeys e_rot hrot_ksk hrot_bd swapKey e_swap hswap_ksk hswap_bd _ _ v₁ v₂ m₁ m₂
@@ -945,9 +865,10 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian
       (CKKS.toOuterMeasure_polyOfCoeffLaw_mul_le val_swap μ_swap σ_swap B_ksk hsub_swap)
 
 /-- Exact `= 1` `⌊q / t⌋ • u` error-shift sharpness for `bgvInnerProductDecodeErrorGame`: shifting
-`errLaw₁` by `⌊q / t⌋ • u` (with `‖u‖_∞ ≤ 1`) shifts the plaintext slot vector to
-`m₁ - (q : ZMod t) • castPoly u` via `BGV.phase_encrypt_add_shift`, forcing decoding failure with
-probability `1` whenever the shifted inner product differs from `∑ r, ∑ c, A r c * B r c`. -/
+`errLaw₁` by `⌊q / t⌋ • u` (with `‖u‖_∞ ≤ 1`) shifts the plaintext polynomial (before
+`SlotBatching.batchEquiv`) to `m₁ - (q : ZMod t) • castPoly u` via `BGV.phase_encrypt_add_shift`,
+forcing decoding failure with probability `1` whenever the shifted inner product differs from
+`∑ r, ∑ c, A r c * B r c`. -/
 theorem succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one {m t q : ℕ}
     [Fact t.Prime] [NeZero q] (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (b ℓ B_ksk B_e1 B_e2 : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
@@ -975,12 +896,6 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one {m t q : ℕ
       rotErrLaw A B).succProbability = 1 := by
   let m₁' := (SlotBatching.batchEquiv hm ζ hprim).symm A - (q : ZMod t) • castPoly u
   let m₂ := (SlotBatching.batchEquiv hm ζ hprim).symm B
-  have hsh : (errLaw₁.map (· + ((q / t : ℕ) : ℤ) • u)).toOuterMeasure
-      {e | ¬ ∀ i, |(e - ((q / t : ℕ) : ℤ) • u).coeffs i| ≤ (B_e1 : ℤ)} ≤ 0 := by
-    rw [← ENNReal.coe_zero]
-    exact ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he => by
-      obtain ⟨e₀, he₀, rfl⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp he
-      simpa only [add_sub_cancel_right] using he₁ e₀ he₀
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ENNReal.coe_zero] using
     bgv_toOuterMeasure_core hm ζ hprim b ℓ B_ksk B_e2
@@ -994,7 +909,7 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one {m t q : ℕ
         exact ⟨_, _, by simpa only [sub_add_cancel] using hp1, BGV.phase_encrypt .., hm1,
           by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero],
           hv1, BGV.abs_encrypt_phase_le _ h2⟩)
-      hdec hsh
+      hdec (ThresholdFHE.toOuterMeasure_shift_le_zero errLaw₁ (((q / t : ℕ) : ℤ) • u) he₁)
       (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp he₂)
       (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hrlk)
       (fun r => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrot r))
@@ -1023,19 +938,6 @@ private theorem witTSCoinLaw_embed_supp {m : ℕ} (e : Negacyclic ℤ (2 ^ m))
   CKKS.norm_embedInt_le (pow_ne_zero m two_ne_zero) e
     (fun i => by exact_mod_cast witTSCoinLaw_supp e he i) j
 
-private theorem witTS_exp_tail_le :
-    Real.exp (-((7 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 2 ^ 32 := by
-  have h1 : (2 : ℝ) < Real.exp 1 := by
-    linarith [Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)]
-  have hpow : (2 : ℝ) ^ 32 < Real.exp 32 := by
-    calc (2 : ℝ) ^ 32 < (Real.exp 1) ^ 32 := pow_lt_pow_left₀ h1 (by norm_num) (by decide)
-      _ = Real.exp 32 := by
-        rw [← Real.exp_natCast_mul]
-        norm_num
-  have heq : -((7 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -(32 : ℝ) := by norm_num
-  rw [heq, Real.exp_neg, one_div]
-  exact inv_anti₀ (by positivity) hpow.le
-
 private theorem witTS_weighted_lt_one (C : ℕ) (hC : C < 2 ^ 31) :
     (C : ℝ≥0) *
       Real.toNNReal (2 * Real.exp (-((7 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))) < 1 := by
@@ -1044,7 +946,8 @@ private theorem witTS_weighted_lt_one (C : ℕ) (hC : C < 2 ^ 31) :
     max_eq_left (by positivity : (0 : ℝ) ≤ 2 * Real.exp _)]
   have hC' : (C : ℝ) < (2 : ℝ) ^ 31 := by
     simpa only [Nat.cast_pow, Nat.cast_ofNat] using (Nat.cast_lt (α := ℝ)).mpr hC
-  have ht := witTS_exp_tail_le
+  have ht : Real.exp (-((7 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ (1 / 2 : ℝ) ^ 32 :=
+    Real.exp_le_half_pow 32 (by norm_num)
   nlinarith
 
 private theorem witTS_embedInt_zsmul {m : ℕ} (c : ℤ) (j : Fin (2 ^ m / 2)) :

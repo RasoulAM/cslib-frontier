@@ -330,7 +330,7 @@ theorem succProbability_ckksInvErrorGame_shift_eq_one {m r ℓ : ℕ} (hr : r �
     (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
     fun s_key rlk hkeys => ?_).trans_eq (by simp)
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-    toOuterMeasure_shift_embed_bind_le (lvl := ℓ + (s + 1)) hm P inErrLaw shift z hin _
+    toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + (s + 1))).ne' inErrLaw shift z hin _
       fun e_in hE => ?_
   let ct_x := encrypt (castPoly (q := P.q (ℓ + (s + 1))) s_key) a
     (encode hm (P.Δ (ℓ + (s + 1))) z) e_in
@@ -530,7 +530,7 @@ theorem succProbability_ckksDivErrorGame_shift_eq_one {m r ℓ : ℕ}
     (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
     fun s_key rlk hkeys => ?_).trans_eq (by simp)
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a_a =>
-    toOuterMeasure_shift_embed_bind_le (lvl := ℓ + 1) hm P aErrLaw shift a ha_supp _
+    toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 1)).ne' aErrLaw shift a ha_supp _
       fun e_a hEa => ?_
   let ct_a := encrypt (castPoly (q := P.q (ℓ + 1)) s_key) a_a (encode hm (P.Δ (ℓ + 1)) a) e_a
   set a' := fun j => a j + (P.Δ (ℓ + 1) : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j
