@@ -77,8 +77,8 @@ hardness reduction emits only orders with `q = 1 ≠ 0` and `p = 1 / 2 ∈ [0, 1
   `∀ ω, 0 ≤ auctioneerPayoff O α ω` attains strictly positive total traded volume
   `0 < ∑ i, α i * |O[i].quantity|` (equivalently `0 ≤ α`, `∑ i, α i * |O[i].quantity| = 1`,
   `∀ ω, ...`), where only assignments to the base variables occurring in `O` matter.
-  Polynomial-time LP solving on Turing machines (for `O(log n)` base events) is not formalized here
-  (open under `#7789`).
+  With `O(log n)` base events and CNF formulas the problem is in `P`
+  (`LogBoundedDivisibleOrderMatching_mem_P`, in `IndivisibleMatching`).
 * **Small-support Farkas / Carathéodory characterization**
   (`not_hasFormulaDivisibleMatch_iff_exists_small_farkas`,
   `not_hasFormulaDivisibleMatch_iff_exists_small_subset`, and their CNF specializations): by

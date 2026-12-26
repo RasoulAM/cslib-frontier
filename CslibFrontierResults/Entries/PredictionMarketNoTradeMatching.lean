@@ -10,6 +10,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.GameTheory.PredictionMarket.LMSR
 import CslibFrontier.GameTheory.PredictionMarket.NoTrade
 import CslibFrontier.GameTheory.PredictionMarket.OrderMatching
+import CslibFrontier.GameTheory.PredictionMarket.IndivisibleMatching
 
 /-!
 # Collected results: prediction market no-trade, order matching, and conditional LMSR
@@ -98,11 +99,49 @@ register_result "nrtv-divisible-order-matching-conp-complete" where
     Matrix.exists_int_nonneg_mulVec_eq_card_support_le), the separate coNP-membership, \
     coNP-hardness, and UNSAT reduction lemmas, and the first LP equivalence \
     (hasFormulaDivisibleMatch_iff_exists_pos_sum and hasDivisibleMatch_iff_exists_pos_sum), which \
-    is a step from the proof of Theorem 26.6(i). The polynomial-time LP algorithm from \
-    Theorem 26.6(i) (for O(log n) base events) remains open, and while CNF Theorem 26.7(i)-(ii) \
-    (indivisible matching) is formalized separately in \
-    CslibFrontier/GameTheory/PredictionMarket/IndivisibleMatching.lean, general-formula \
-    indivisible matching also remains open under #7789."
+    is a step from the proof of Theorem 26.6(i). The P membership of Theorem 26.6(i) for CNF \
+    orders with O(log n) base events is the entry nrtv-log-bounded-divisible-order-matching-in-p. \
+    CNF Theorem 26.7(i)-(ii) (indivisible matching) is formalized separately in \
+    CslibFrontier/GameTheory/PredictionMarket/IndivisibleMatching.lean; general-formula \
+    indivisible matching remains open under #7789."
+
+open Cslib.GameTheory.PredictionMarket in
+register_result "nrtv-log-bounded-divisible-order-matching-in-p" where
+  title := "Divisible compound order matching with CNF orders and O(log n) base events reduces \
+    to linear programming feasibility and is in P"
+  topic := "game theory"
+  sources := [
+    { paper := PennockSami2007, theorem := "Theorem 26.6(i)",
+      locator := "Chapter 26, §26.3.1, pp. 660–661" }
+  ]
+  theorems := [
+    LogBoundedDivisibleOrderMatching_mem_P
+  ]
+  corollaries := [
+    polyTimeReducible_LogBoundedDivisibleOrderMatching_LPFeasibility,
+    LogBoundedDivisibleOrderMatching_mem_NP_inter_coNP
+  ]
+  review := .agentReviewed
+  reviewNote := "Source checks by agents that did not write the change, not human review: \
+    Claude (Opus 5.5), 2026-12-25, at commit 5210dff60f, which checked the composition with \
+    LPFeasibility.mem_P without the chapter, recorded on #22783 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22783#issuecomment-8087236599), \
+    and an independent Codex agent at commit 88b00f4f1a, which compared the statement with the \
+    final chapter, §26.3.1, pp. 658–661, including Definition 26.5, recorded on #22783 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22783#pullrequestreview-6513111635), \
+    and passed at commit ea3d948fa2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22783#pullrequestreview-6513143894)."
+  scope := "Orders are given by CNF formulas, where the chapter allows general Boolean \
+    formulas: each order is a CNF event, a CNF condition, a rational price and a rational \
+    quantity, encoded by encOrderList. The source's question, whether the auctioneer can accept \
+    orders so as to maximize total acceptance without risk, is decided in the equivalent form: \
+    is there a positive trade, a fraction in [0, 1] of each order with positive total traded \
+    quantity, whose auctioneer payoff is nonnegative in every state. Orders of quantity zero \
+    cannot witness a match. O(log n) base events is formalized as LogBoundedEvents C c: 2 to \
+    the number of distinct base variables in the events and conditions is at most \
+    C (|enc O| + 1)^c, for constants C and c, and inputs outside the bound are rejected. The \
+    reduction goes to LPFeasibility, which is in P by Khachiyan's algorithm \
+    (LPFeasibility.mem_P, entry korte-vygen-lp-feasibility-in-p)."
 
 register_result "nrtv-lmsr-conditional-securities" where
   title := "Conditional LMSR cost function, integral pricing, and post-trade share update"
