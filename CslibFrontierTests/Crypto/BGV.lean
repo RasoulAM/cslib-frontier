@@ -1034,23 +1034,6 @@ theorem witness_bgvRegime_growing :
 
 /-! ### Hoisted Reduction Overheads and Finite-Horizon Cutoff `ε` Witnesses -/
 
-private theorem realGame_uniformError_eq_randomGame {d q : ℕ} [NeZero q]
-    (secretLaw : PMF (Fin 1 → Fin d → ZMod q))
-    (D : _root_.Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) → (Fin 1 → Fin d → ZMod q) →
-      ProbComp Bool) :
-    ModuleLWE.realGame secretLaw (PMF.uniformOfFintype (Fin 1 → Fin d → ZMod q)) D =
-      ModuleLWE.randomGame D := by
-  rw [ModuleLWE.realGame_eq_uniform_bind, ModuleLWE.randomGame, ModuleLWE.eval_randomExperiment]
-  refine congrArg (PMF.bind _) (funext fun A => ?_)
-  have hinner (s : Fin 1 → Fin d → ZMod q) :
-      ((PMF.uniformOfFintype (Fin 1 → Fin d → ZMod q)).bind fun e =>
-          ProbComp.eval (D A (ModuleLWE.sample A s e))) =
-        (PMF.uniformOfFintype (Fin 1 → Fin d → ZMod q)).bind fun b => ProbComp.eval (D A b) := by
-    conv_rhs =>
-      rw [← PMF.uniformOfFintype_map_equiv (Equiv.addLeft (moduleSISMap A s)), PMF.bind_map]
-    rfl
-  simp only [hinner, PMF.bind_const]
-
 open Classical in
 /-- Unconditional positive and negative witness for hoisted reduction overheads in
 `fixedMessageControlWithin_of_moduleLWE` at coprime `(d = 4, q = 1021, t = 2)`: one tuple
@@ -1104,7 +1087,7 @@ example :
     refine ⟨hred secret (fun _ => PMF.uniformOfFintype _) (fun _ => by decide) fun κ B' D _ => ?_,
       ?_⟩
     · dsimp only
-      rw [realGame_uniformError_eq_randomGame, Game.advantage_self]; exact zero_le
+      rw [ModuleLWE.realGame_uniform_error_eq_randomGame, Game.advantage_self]; exact zero_le
     · simp only [ε, S_cut, prepareControlProfile, le_rfl, hlt, true_and]; norm_num
   · refine hnot (fun _ => 4) (fun _ => 1021) (fun _ => 2) κ₀ (by decide) (by decide) (by decide)
       ?_ (hred (fun _ => PMF.pure 0) (fun _ => PMF.pure 0) (fun _ => by decide) hlwe)
@@ -1165,7 +1148,7 @@ example :
     refine ⟨hup secret (fun _ => PMF.uniformOfFintype _) (fun _ => by decide) lweMaxLen
       fun κ b' D _ => ?_, ?_⟩
     · dsimp only
-      rw [realGame_uniformError_eq_randomGame, Game.advantage_self]; exact zero_le
+      rw [ModuleLWE.realGame_uniform_error_eq_randomGame, Game.advantage_self]; exact zero_le
     · simp only [ε, S_cut, prepareControlBudget, le_rfl, true_and]; norm_num
   · intro S_cut ε hcirc
     refine ⟨hproj d q t b ℓ (fun _ => 1) (fun _ => odd_one) secret error hcirc, ?_⟩
