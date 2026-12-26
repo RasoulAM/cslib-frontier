@@ -26,6 +26,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimOneCorrupt
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.CodeLayout
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd
 import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.AndWordState -- shake: keep
 import CslibFrontier.Tactic.RealizePPT
@@ -1841,6 +1842,90 @@ private example (κ : ℕ) (x : Fin 2 → BitString (κ + 1)) (target : Fin 2) (
     exact congrArg pure (decide_eq_true hout)
   change (Machine.closeProgram (M.link (rawZ 2 z))).eval = PMF.pure true
   rw [hlink, Machine.closeProgram_pure, ProbComp.eval_pure]
+
+/-- External `module`-mode instantiation of `CodeLayout` polynomial-time certificates on the
+growing `bitwiseAndOrFamily` and `bitwiseAndLastFamily` families, plus word-port reply-length
+bounds and round-trips. -/
+private example :
+    let w : ℕ → ℕ := fun κ => κ + 1
+    let cap := gmwCircuitFamilyCap 2 w w bitwiseAndOrFamily
+    ComputableInPolyTime w encUnary encUnary ∧
+    ComputableInPolyTime w encUnary encNat ∧
+    ComputableInPolyTime cap encUnary encUnary ∧
+    ComputableInPolyTime cap encUnary encNat ∧
+    ComputableInPolyTime (gmwCircuitFamilyCap 2 w (fun _ => 1) bitwiseAndLastFamily)
+      encUnary encNat ∧
+    ComputableInPolyTime (fun κ => gmwWireSpec 2 (w κ) (w κ) (bitwiseAndOrFamily κ))
+      encUnary (encGMWWireSpec 2) ∧
+    ComputableInPolyTime
+      (fun p : ℕ × Fin 2 => gmwPartyOpenWires 2 (w p.1) (w p.1) (bitwiseAndOrFamily p.1) p.2)
+      (encProd encUnary (encFinEnum (Fin 2))) (encList encNat) ∧
+    ComputableInPolyTime
+      (fun p : ℕ × ℕ => gmwSpecOp 2 (w p.1) (w p.1) (bitwiseAndOrFamily p.1) p.2)
+      (encProd encUnary encNat) (encSilentOption (encAuthGMWWireOp 2)) ∧
+    (gmwCircuitFamilyRealNetPort 2).queryDecoder.decode
+      ((gmwCircuitFamilyRealNetPort 2).query (.inr (.inl ()))) = .inr (.inl ()) ∧
+    (gmwCircuitFamilyRealNetPort 2).replyDecoder.decode
+      ((gmwCircuitFamilyRealNetPort 2).reply (.inl (some (.output [true, false])))) =
+        .inl (some (.output [true, false])) ∧
+    ((gmwAuthComposeNetPort 2).reply (.inl ())).length ≤ 19 ∧
+    ((gmwCircuitFamilyRealNetPort 2).reply (.inl (some (.output [true, false])))).length ≤ 20 := by
+  have hw : ComputableInPolyTime (fun κ : ℕ => κ + 1) encUnary encUnary :=
+    ComputableInPolyTime.unary_add' .id' (.const 1)
+  have hC := computable_bitwiseAndOrFamily_code
+  have hcapU := computableInPolyTime_gmwCircuitFamilyCap_unary 2 hw hC
+  refine ⟨computable_wOut_of_code 2 hC,
+    computableInPolyTime_gmwCircuitFamily_wOut 2 hC,
+    hcapU,
+    computableInPolyTime_gmwCircuitFamilyCap 2 hw hC,
+    computableInPolyTime_gmwCircuitFamilyCap 2 hw computable_bitwiseAndLastFamily_code,
+    computableInPolyTime_gmwCircuitFamily_wireSpec 2 hw hC,
+    computableInPolyTime_gmwCircuitFamily_partyOpenWires 2 hw hC,
+    computableInPolyTime_gmwCircuitFamily_specOp 2 hw hC,
+    (gmwCircuitFamilyRealNetPort 2).queryDecoder.decode_enc _,
+    (gmwCircuitFamilyRealNetPort 2).replyDecoder.decode_enc _,
+    length_gmwAuthComposeNetPort_reply_le 2 (.inl ()),
+    length_gmwCircuitFamilyRealNetPort_reply_le 2 (.inl (some (.output [true, false]))) (B := 2)
+      fun v hv => by
+        cases hv
+        decide⟩
+
+/-- Concrete `decide` checks for `gmwCodeWireSpec`, `gmwCodePartyOpenWires`, `gmwCodeSpecOp`, and
+`gmwCodeCap` across `bitwiseAndOrFamily 0` (`.and` and 3-wire `.or` expansion), all five
+`Boolean.Op` tags (`.const false`, `.const true`, `.not`, `.and`, `.or`), `wIn = 0` / `n = 0`
+boundaries, and the self-referential raw-code translation `([(.not, [0])], [])` at `wIn = 0`,
+paired with exact agreement on `bitwiseAndOrFamily 0`. -/
+private example :
+    let c0 := (bitwiseAndOrFamily 0).code
+    let allOps : Cslib.Complexity.CircuitCode :=
+      ([(.const false, []), (.const true, []), (.not, [0]), (.and, [0, 1]), (.or, [2, 3])], [4])
+    gmwCodeOutBase 2 1 c0 = 12 ∧
+    gmwCodeCap 2 1 c0 = 14 ∧
+    gmwCodePartyOpenWires 2 1 c0 0 = [5, 12] ∧
+    gmwCodePartyOpenWires 2 1 c0 1 = [5, 13] ∧
+    gmwCodeSpecOp 2 1 c0 0 = some (.input 0) ∧
+    gmwCodeSpecOp 2 1 c0 1 = some (.input 1) ∧
+    gmwCodeSpecOp 2 1 c0 6 = none ∧
+    gmwCodeSpecOp 2 1 c0 8 = some (.gate (.and 0 1)) ∧
+    gmwCodeSpecOp 2 1 c0 9 = some (.gate (.xor 0 1)) ∧
+    gmwCodeSpecOp 2 1 c0 10 = some (.gate (.and 0 1)) ∧
+    gmwCodeSpecOp 2 1 c0 11 = some (.gate (.xor 9 10)) ∧
+    gmwCodeSpecOp 2 1 c0 12 = some (.gate (.xor 8 5)) ∧
+    gmwCodeSpecOp 2 1 c0 13 = some (.gate (.xor 11 5)) ∧
+    gmwCodeWireSpec 2 1 c0 = gmwWireSpec 2 1 1 (bitwiseAndOrFamily 0) ∧
+    gmwCodeSpecOp 1 1 allOps 6 = some (.gate (.const false)) ∧
+    gmwCodeSpecOp 1 1 allOps 9 = some (.gate (.const true)) ∧
+    gmwCodeSpecOp 1 1 allOps 12 = some (.gate (.not 0)) ∧
+    gmwCodeSpecOp 1 1 allOps 15 = some (.gate (.and 0 6)) ∧
+    gmwCodeSpecOp 1 1 allOps 18 = some (.gate (.xor 16 17)) ∧
+    gmwCodeWireSpec 2 0 ([], []) = [(0, .gate (.const false)), (1, .gate (.xor 0 0))] ∧
+    gmwCodeWireSpec 0 3 ([], []) = [(0, .gate (.const false)), (1, .gate (.xor 0 0))] ∧
+    gmwCodeWireSpec 1 0 ([(.not, [0])], []) =
+      [(0, .gate (.const false)), (1, .gate (.xor 0 0)), (4, .gate (.not 4))] :=
+  ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide,
+    gmwCodeWireSpec_eq_gmwWireSpec 2 1 1 (bitwiseAndOrFamily 0),
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
 
 end CslibFrontierTests.Crypto.FSFECircuitFamilyTests
 

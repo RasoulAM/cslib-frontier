@@ -832,7 +832,10 @@ section PolyTime
 
 open ComputableInPolyTime
 
-private theorem computable_wOut_of_code (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
+/-- For fixed `n ≥ 1` (`[NeZero n]`), the per-party output width `wOut` of a polynomial-time
+uniform circuit family is computable in polynomial time from unary `κ` to unary `encUnary` via
+`(C κ).code.2.length = n * wOut κ`. -/
+theorem computable_wOut_of_code (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
     {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
     (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
     ComputableInPolyTime wOut encUnary encUnary := by

@@ -57,9 +57,6 @@ claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.UC.gmwAuthComposeNetPort`: unrouted network word port for
-  `maliciousGMWAuthProtocol`
-  (`WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWIdealNetPort n)`).
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuthHybridFixedFiniteCert`: intermediate
   fixed-instance strict-PPT certificate for `maliciousGMWAuthHybrid n wIn wOut C` using
   `Decoder.bitString n`.
@@ -104,13 +101,6 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Circuits Turing.MultiTapeTM Cslib.Probability
-
-/-- Unrouted network word port of `maliciousGMWAuthProtocol` (hybrid `Unit` channel plus routed
-`fAuthGMW` network port). -/
-abbrev gmwAuthComposeNetPort (n : ℕ) [NeZero n] :
-    WordPort (Unit ⊕ RoutedNetQ n (AuthGMWInput n) (AuthGMWBackQ n))
-      (Unit ⊕ RoutedNetR AuthGMWOutput (AuthGMWBackR n)) :=
-  WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWIdealNetPort n)
 
 /-! ### Constructive binary state codec and Boolean circuit-evaluator TM for `fsfe` -/
 
@@ -549,11 +539,7 @@ theorem maliciousGMWAuthBoundedProtocol_isReplyBounded (n wIn wOut : ℕ) [NeZer
   ⟨fun _ => max (wOut + 2) (3 * n + 13), PolyBounded.const _, fun _ q _ y _ =>
     match q with
     | .inl _ => (length_sfePartyPort_reply_le n wIn wOut y.1).trans (le_max_left _ _)
-    | .inr _ => le_trans (match y.1 with
-        | .inl () => by simp [WordInterface.protocol, WordInterface.sum, WordInterface.net,
-            gmwAuthComposeNetPort, WordPort.sum]
-        | .inr rSub => Nat.succ_le_succ (length_authGMWIdealNetPort_reply_le n rSub))
-      (le_max_right _ _)⟩
+    | .inr _ => (length_gmwAuthComposeNetPort_reply_le n y.1).trans (le_max_right _ _)⟩
 
 /-! ### Fixed-instance certificates for `maliciousGMWAuthSim` and arbitrary `compSim` -/
 

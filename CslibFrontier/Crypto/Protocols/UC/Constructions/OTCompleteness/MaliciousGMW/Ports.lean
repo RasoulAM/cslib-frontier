@@ -41,8 +41,12 @@ machine UC ([Canetti2020]) is claimed.
 * `Cslib.Crypto.Protocols.UC.sfeInputPort`, `Cslib.Crypto.Protocols.UC.sfePartyPort`,
   `Cslib.Crypto.Protocols.UC.sfeBackPort`, `Cslib.Crypto.Protocols.UC.gmwAuthIdealNetPort`:
   binary word ports for `fsfe (MPC.circuitFunctionality n wIn wOut C)`.
+* `Cslib.Crypto.Protocols.UC.GMWAuthComposeNetQ`, `Cslib.Crypto.Protocols.UC.GMWAuthComposeNetR`,
+  `Cslib.Crypto.Protocols.UC.gmwAuthComposeNetPort`: message types and binary word port of the
+  unrouted composed network (hybrid `Unit` channel plus `authGMWIdealNetPort`), independent of
+  `wIn`, `wOut`, and the circuit.
 * `Cslib.Crypto.Protocols.UC.gmwAuthRealNetPort`:
-  binary word port for `maliciousGMWAuthProtocol` reusing `authGMWIdealNetPort`.
+  binary word port for `maliciousGMWAuthProtocol` reusing `gmwAuthComposeNetPort`.
 
 ## Main results
 
@@ -56,6 +60,7 @@ machine UC ([Canetti2020]) is claimed.
   for fixed `n, wIn, wOut, M`.
 * `Cslib.Crypto.Protocols.UC.length_sfePartyPort_reply_le`,
   `Cslib.Crypto.Protocols.UC.length_sfeBackPort_reply_le`,
+  `Cslib.Crypto.Protocols.UC.length_gmwAuthComposeNetPort_reply_le`,
   `Cslib.Crypto.Protocols.UC.length_gmwAuthRealNetPort_reply_le`: constant reply-length bounds.
 * `Cslib.Crypto.Protocols.UC.computable_sfeInputPort_query`,
   `Cslib.Crypto.Protocols.UC.computable_sfeInputPort_reply`,
@@ -164,11 +169,26 @@ abbrev gmwAuthIdealNetPort (n wIn wOut : ℕ) [NeZero n] :
     WordPort (GMWAuthIdealQ n wIn) (GMWAuthIdealR n wOut) :=
   WordPort.sum (sfePartyPort n wIn wOut) (sfeBackPort n)
 
+/-- Unrouted network query type of a GMW hybrid protocol composed with an `fAuthGMW` realization
+(trivial `Unit` hybrid channel plus the routed `fAuthGMW` network). -/
+abbrev GMWAuthComposeNetQ (n : ℕ) : Type :=
+  Unit ⊕ RoutedNetQ n (AuthGMWInput n) (AuthGMWBackQ n)
+
+/-- Unrouted network reply type matching `GMWAuthComposeNetQ n`. -/
+abbrev GMWAuthComposeNetR (n : ℕ) : Type :=
+  Unit ⊕ RoutedNetR AuthGMWOutput (AuthGMWBackR n)
+
+/-- Total binary unrouted network word port of a GMW hybrid protocol composed with an `fAuthGMW`
+realization (`[NeZero n]`), tagging the empty-word `Unit` channel against `authGMWIdealNetPort n`
+via `WordPort.sum`. Shared by the fixed-circuit and circuit-family protocols. -/
+abbrev gmwAuthComposeNetPort (n : ℕ) [NeZero n] :
+    WordPort (GMWAuthComposeNetQ n) (GMWAuthComposeNetR n) :=
+  WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWIdealNetPort n)
+
 /-- Total binary routed real-network word port for `maliciousGMWAuthProtocol n wIn wOut C`. -/
 abbrev gmwAuthRealNetPort (n wIn wOut : ℕ) [NeZero n] :
     WordPort (GMWAuthRealQ n wIn) (GMWAuthRealR n wOut) :=
-  WordPort.sum (sfePartyPort n wIn wOut)
-    (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWIdealNetPort n))
+  WordPort.sum (sfePartyPort n wIn wOut) (gmwAuthComposeNetPort n)
 
 /-! ### Finiteness witnesses for fixed parameters -/
 
@@ -253,16 +273,23 @@ theorem length_sfeBackPort_reply_le (n : ℕ) [NeZero n] (r : SFEBackdoorReply n
     simp [sfeBackPort, WordPort.ofEquiv, WordPort.ofDecoder, sfeBackdoorReplyEquiv]
     omega
 
+/-- Every reply of `gmwAuthComposeNetPort n` encodes in at most `3 * n + 13` bits. -/
+theorem length_gmwAuthComposeNetPort_reply_le (n : ℕ) [NeZero n] (r : GMWAuthComposeNetR n) :
+    ((gmwAuthComposeNetPort n).reply r).length ≤ 3 * n + 13 := by
+  rcases r with ⟨⟩ | rSub
+  · simp [gmwAuthComposeNetPort, WordPort.sum, WordPort.ofDecoder]
+  · have h := length_authGMWIdealNetPort_reply_le n rSub
+    dsimp only [authGMWDummyReplyBound, authGMWBackReplyBound] at h
+    enc_len [gmwAuthComposeNetPort, WordPort.sum] at h ⊢
+
 /-- Constant reply-length upper bound for `gmwAuthRealNetPort n wIn wOut`. -/
 theorem length_gmwAuthRealNetPort_reply_le (n wIn wOut : ℕ) [NeZero n]
     (r : GMWAuthRealR n wOut) :
     ((gmwAuthRealNetPort n wIn wOut).reply r).length ≤ max wOut (3 * n) + 14 := by
-  rcases r with rP | ⟨⟩ | rSub
+  rcases r with rP | rC
   · have := length_sfePartyPort_reply_le n wIn wOut rP
     enc_len [gmwAuthRealNetPort, WordPort.sum]
-  · simp [gmwAuthRealNetPort, WordPort.sum, WordPort.ofDecoder]
-  · have h := length_authGMWIdealNetPort_reply_le n rSub
-    dsimp only [authGMWDummyReplyBound, authGMWBackReplyBound] at h
+  · have h := length_gmwAuthComposeNetPort_reply_le n rC
     enc_len [gmwAuthRealNetPort, WordPort.sum] at h ⊢
 
 /-- Polynomial-time query adapter for `sfeInputPort wIn wOut`. -/
