@@ -70,7 +70,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.mul_invApprox_eq_one_sub_pow`,
   `Cslib.Crypto.RLWE.CKKS.invApprox_sub_inv`,
   `Cslib.Crypto.RLWE.CKKS.norm_invApprox_sub_inv_eq`,
-  `Cslib.Crypto.RLWE.CKKS.norm_invApprox_le`: algebraic and normed-field product-form identities.
+  `Cslib.Crypto.RLWE.CKKS.norm_invApprox_le`,
+  `Cslib.Crypto.RLWE.CKKS.norm_invApprox_le_of_le`: algebraic and normed-field product-form
+  identities.
 * `Cslib.Crypto.RLWE.CKKS.ckksInv_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksInv_error_le`: phase, canonical-embedding, and decryption
   error bounds for `ckksInv`.
@@ -148,7 +150,9 @@ theorem norm_invApprox_le {K : Type*} [NormedField K] (r : ℕ) (z : K) :
       ≤ ‖(1 : K)‖ + ‖(1 - z) ^ (2 ^ i.val)‖ := norm_add_le _ _
     _ = 1 + ‖1 - z‖ ^ (2 ^ i.val) := by rw [norm_one, norm_pow]
 
-private theorem norm_invApprox_le_of_le {K : Type*} [NormedField K] {r : ℕ} {z : K} {M_y : ℝ}
+/-- Guarded product-form magnitude bound for `invApprox r z`: requires `‖1 - z‖ ≤ M_y` only when
+`r ≠ 0`. -/
+theorem norm_invApprox_le_of_le {K : Type*} [NormedField K] {r : ℕ} {z : K} {M_y : ℝ}
     (hM : r ≠ 0 → ‖1 - z‖ ≤ M_y) :
     ‖invApprox r z‖ ≤ ∏ i : Fin r, (1 + M_y ^ (2 ^ i.val)) := by
   rcases eq_or_ne r 0 with rfl | hr
