@@ -8,11 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.RankOne
+public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
+import CslibFrontier.Probability.PMF.Support
 
 /-!
 # Shared Tail-Peel Helpers for RLWE Decoding-Error Games
@@ -30,6 +33,10 @@ decoding-error games (`CslibFrontier/Crypto/Computational/RLWE/BFV/PolyEvalBSGSN
   a deterministic predicate.
 * `Cslib.Crypto.RLWE.toOuterMeasure_rlkCond_bind_le`: conditionally peel a secret and quadratic
   relinearization key sampled from `RLWE.kskLaw`, or fall through to an empty key.
+* `Cslib.Crypto.RLWE.succProbability_threeTail_le_of_clean`: three-tail union bound for a `Game`
+  sampling three independent error draws followed by a mask draw.
+* `Cslib.Crypto.RLWE.succProbability_threeBind_eq_one_of_fail`: exact `= 1` success probability
+  for a `Game` failing on every supported draw of three error laws and a mask law.
 
 ## Scope
 
@@ -45,6 +52,10 @@ No `CslibFrontierResults/` entry is claimed.
   a deterministic predicate.
 * `Cslib.Crypto.RLWE.toOuterMeasure_rlkCond_bind_le`: conditionally peel a secret and quadratic
   relinearization key sampled from `RLWE.kskLaw`, or fall through to an empty key.
+* `Cslib.Crypto.RLWE.succProbability_threeTail_le_of_clean`: three-tail union bound for a `Game`
+  sampling three independent error draws followed by a mask draw.
+* `Cslib.Crypto.RLWE.succProbability_threeBind_eq_one_of_fail`: exact `= 1` success probability
+  for a `Game` failing on every supported draw of three error laws and a mask law.
 
 ## References
 
@@ -140,5 +151,43 @@ theorem toOuterMeasure_rlkCond_bind_le {β : Type*} {d q ℓ b B_s B_ksk : ℕ} 
   · simp only [hr, ↓reduceIte, zero_add]
     exact PMF.toOuterMeasure_bind_le secretLaw _ _ fun s =>
       hcont s ⟨fun _ => ⟨0, 0⟩⟩ (fun h => absurd h hr) (fun h => absurd h hr)
+
+/-- Three-tail union bound for a `Game` that draws three independent error values followed by a
+mask draw and returns `false` on all clean draws. -/
+theorem succProbability_threeTail_le_of_clean {α β γ U : Type*}
+    (pA : PMF α) (pB : PMF β) (pC : PMF γ) (pU : PMF U)
+    (goodA : α → Prop) (goodB : β → Prop) (goodC : γ → Prop)
+    (fail : α → β → γ → U → Bool)
+    (hclean : ∀ a b c u, goodA a → goodB b → goodC c → u ∈ pU.support → fail a b c u = false)
+    {δA δB δC : ℝ≥0}
+    (hA : pA.toOuterMeasure {a | ¬ goodA a} ≤ δA)
+    (hB : pB.toOuterMeasure {b | ¬ goodB b} ≤ δB)
+    (hC : pC.toOuterMeasure {c | ¬ goodC c} ≤ δC) :
+    Game.succProbability (pA.bind fun a => pB.bind fun b => pC.bind fun c =>
+      pU.map fun u => fail a b c u) ≤ δA + δB + δC := by
+  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
+  rw [add_assoc]
+  refine ThresholdFHE.toOuterMeasure_bind_tail_le pA _ goodA {true} hA fun a ha =>
+    ThresholdFHE.toOuterMeasure_bind_tail_le pB _ goodB {true} hB fun b hb => by
+      simpa only [add_zero] using
+        ThresholdFHE.toOuterMeasure_bind_tail_le pC _ goodC {true} (err := 0) hC fun c hc => by
+          have hfalse : (pU.map fun u => fail a b c u) = PMF.pure false :=
+            Probability.PMF.map_eq_pure_iff.mpr fun u hu => hclean a b c u ha hb hc hu
+          simp [hfalse]
+
+/-- Exact `= 1` success probability for a `Game` that draws three independent error values followed
+by a mask draw and returns `true` on every supported tuple. -/
+theorem succProbability_threeBind_eq_one_of_fail {α β γ U : Type*}
+    (pA : PMF α) (pB : PMF β) (pC : PMF γ) (pU : PMF U)
+    (fail : α → β → γ → U → Bool)
+    (hfail : ∀ a ∈ pA.support, ∀ b ∈ pB.support, ∀ c ∈ pC.support, ∀ u ∈ pU.support,
+      fail a b c u = true) :
+    Game.succProbability (pA.bind fun a => pB.bind fun b => pC.bind fun c =>
+      pU.map fun u => fail a b c u) = 1 :=
+  Game.succProbability_eq_one_iff.mpr <|
+    Probability.PMF.bind_eq_pure_of_forall_mem_support fun a ha =>
+      Probability.PMF.bind_eq_pure_of_forall_mem_support fun b hb =>
+        Probability.PMF.bind_eq_pure_of_forall_mem_support fun c hc =>
+          Probability.PMF.map_eq_pure_iff.mpr fun u hu => hfail a ha b hb c hc u hu
 
 end Cslib.Crypto.RLWE
