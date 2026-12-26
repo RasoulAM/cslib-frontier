@@ -57,27 +57,52 @@ register_result "nrtv-divisible-order-matching-conp-complete" where
       locator := "Chapter 26, §26.3.1, Definitions 26.3 & 26.5, Theorem 26.6(ii), pp. 659–661" }
   ]
   theorems := [
+    Cslib.GameTheory.PredictionMarket.FormulaDivisibleOrderMatching_coNPComplete
+  ]
+  corollaries := [
+    Cslib.GameTheory.PredictionMarket.DivisibleOrderMatching_coNPComplete,
+    Cslib.GameTheory.PredictionMarket.hasFormulaDivisibleMatch_iff_exists_pos_sum,
+    Cslib.GameTheory.PredictionMarket.not_hasFormulaDivisibleMatch_iff_exists_small_farkas,
+    Cslib.GameTheory.PredictionMarket.not_hasFormulaDivisibleMatch_iff_exists_small_subset,
+    Cslib.GameTheory.PredictionMarket.polyTimeReducible_UNSAT_FormulaDivisibleOrderMatching,
+    Cslib.GameTheory.PredictionMarket.FormulaDivisibleOrderMatching_coNPHard,
+    Cslib.GameTheory.PredictionMarket.FormulaDivisibleOrderMatching_mem_coNP,
     Cslib.GameTheory.PredictionMarket.hasDivisibleMatch_iff_exists_pos_sum,
     Cslib.GameTheory.PredictionMarket.not_hasDivisibleMatch_iff_exists_small_farkas,
     Cslib.GameTheory.PredictionMarket.not_hasDivisibleMatch_iff_exists_small_subset,
     Cslib.GameTheory.PredictionMarket.polyTimeReducible_UNSAT_DivisibleOrderMatching,
     Cslib.GameTheory.PredictionMarket.DivisibleOrderMatching_coNPHard,
-    Cslib.GameTheory.PredictionMarket.DivisibleOrderMatching_mem_coNP,
-    Cslib.GameTheory.PredictionMarket.DivisibleOrderMatching_coNPComplete
+    Cslib.GameTheory.PredictionMarket.DivisibleOrderMatching_mem_coNP
   ]
-  scope := "Compound conditional orders CompoundOrder with signed rational quantities/prices and \
-    CNF event/conditioning formulas over ℕ (encoded by encOrderList = encList encCompoundOrder). \
-    Non-triviality in HasIndivisibleMatch, HasDivisibleMatch, and HasDivisibleMatchOn requires \
-    ∃ i, 0 < α i * |O[i].quantity|, ruling out vacuous matches that only accept zero-quantity \
-    orders. Prices p : ℚ are left unconstrained (generalizing the economic [0, 1] range while \
-    keeping the payoff formula, LP/Farkas dual characterizations, and coNP upper bound strictly \
-    more general; the UNSAT reduction emits only valid orders with quantity = 1 and \
-    price = 1 / 2 ∈ [0, 1]). Proves full native multi-tape Turing-machine coNP-completeness \
-    (both UNSAT ≤ₚ DivisibleOrderMatching and a polynomial-time integer Farkas certificate \
-    verifier on at most O.length states via Farkas' lemma and \
-    Matrix.exists_int_nonneg_mulVec_eq), plus the LP objective equivalence of Theorem 26.6(i). \
-    Polynomial-time LP solving on Turing machines for Theorem 26.6(i) (O(log n) base securities) \
-    and Theorem 26.7 (indivisible matching) remain open under #7789."
+  review := .externalAgentReviewed
+  reviewNote := "Independent outside-fleet agent primary-source check by \
+    codex-pennock-sami-source-22301 at e73a149b1cb8713f4b28d5909b11993d0cfbb7fc (0 human \
+    reviews; agent review, not human review; \
+    https://github.com/cslib-community/cslib-frontier/pull/22301#issuecomment-8059041725) \
+    against Pennock and Sami, Algorithmic Game Theory (Cambridge, 2007), Section 26.3.1, \
+    Definitions 26.3 and 26.5, and Theorem 26.6(i)-(ii) and proofs (printed pp. 659-661)."
+  scope := "General Boolean-formula compound conditional orders FormulaCompoundOrder with signed \
+    rational quantities/prices and arbitrary Proposition ℕ event/conditioning formulas over ℕ \
+    (encoded in RPN by encFormulaOrderList = encList encFormulaCompoundOrder via encProposition), \
+    together with the CNF specialization CompoundOrder (CNF ℕ, encOrderList) embedding in \
+    polynomial time via FormulaCompoundOrder.ofCompoundOrder. Non-triviality in \
+    HasFormulaIndivisibleMatch, HasFormulaDivisibleMatch, HasFormulaDivisibleMatchOn, and their \
+    CNF specializations requires ∃ i, 0 < α i * |O[i].quantity|, ruling out vacuous matches that \
+    only accept zero-quantity orders. Prices p : ℚ are left unconstrained (generalizing the \
+    economic [0, 1] range while keeping the payoff formula, LP/Farkas dual characterizations, and \
+    coNP upper bound strictly more general; the UNSAT reduction emits only valid orders with \
+    quantity = 1 and price = 1 / 2 ∈ [0, 1]). FormulaDivisibleOrderMatching_coNPComplete is the \
+    direct Theorem 26.6(ii) endpoint; the corollaries record the CNF specialization \
+    (DivisibleOrderMatching_coNPComplete), the small-support/Farkas characterizations (using at \
+    most O.length states via Farkas' lemma and \
+    Matrix.exists_int_nonneg_mulVec_eq_card_support_le), the separate coNP-membership, \
+    coNP-hardness, and UNSAT reduction lemmas, and the first LP equivalence \
+    (hasFormulaDivisibleMatch_iff_exists_pos_sum and hasDivisibleMatch_iff_exists_pos_sum), which \
+    is a step from the proof of Theorem 26.6(i). The polynomial-time LP algorithm from \
+    Theorem 26.6(i) (for O(log n) base events) remains open, and while CNF Theorem 26.7(i)-(ii) \
+    (indivisible matching) is formalized separately in \
+    CslibFrontier/GameTheory/PredictionMarket/IndivisibleMatching.lean, general-formula \
+    indivisible matching also remains open under #7789."
 
 register_result "nrtv-lmsr-conditional-securities" where
   title := "Conditional LMSR cost function, integral pricing, and post-trade share update"
