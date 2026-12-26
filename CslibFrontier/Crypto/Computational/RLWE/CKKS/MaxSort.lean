@@ -7,11 +7,12 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
+public import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Basic
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.SignApprox
 public import CslibFrontier.Init
 
 import Batteries.Data.Vector.Lemmas
+import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
@@ -40,11 +41,12 @@ tournament maximum, and bitonic sorting in leveled CKKS (background: [CheonKimKi
    `BitonicSort.arity r = 2 ^ r` ciphertexts stored in `Vector`, consuming `r * (1 + 3 * (k + 1))`
    levels and tracking one `ckksRelu` per node, with approximation error bounded by `r` times the
    single-step ReLU error against `Finset.univ.sup'`.
-4. **Batcher bitonic merge and sort** (`bitonicDepth`, `ckksBitonicCompareLayer`,
+4. **Batcher bitonic merge and sort** (`BitonicSort.numBitonicLayers`, `ckksBitonicCompareLayer`,
    `ckksBitonicMerge`, `ckksBitonicSort`): `Vector`-backed sorting network over `2 ^ r`
    ciphertexts. Each compare layer materializes the `(min, max)` pair `Vector` before projecting
    the two halves so `.1` and `.2` do not recompute `ckksCompareSwap`. The total multiplicative
-   depth is `bitonicDepth r * (1 + 3 * (k + 1))`, where `2 * bitonicDepth r = r * (r + 1)`.
+   depth is `BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))`, where
+   `2 * BitonicSort.numBitonicLayers r = r * (r + 1)` (`BitonicSort.two_mul_numBitonicLayers`).
    `decrypt_ckksBitonicSort_error_le` bounds every decrypted entry and slot against
    `BitonicSort.sort id r ascending` (which is monotone/antitone by
    `BitonicSort.monotone_sort`/`BitonicSort.antitone_sort` and preserves the input multiset by
@@ -55,9 +57,8 @@ tournament maximum, and bitonic sorting in leveled CKKS (background: [CheonKimKi
 * All bounds are deterministic worst-case canonical-embedding `ℓ_∞` bounds on real slot vectors.
   No separation gap hypothesis is required on inputs.
 * Homomorphic operations are kept unexposed (matching `ckksRelu` in
-  `CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApprox.lean`), while all real approximations,
-  `bitonicDepth`, and `*Err` bounds are `@[expose]` so ordinary `module` clients can unfold
-  concrete budgets.
+  `CslibFrontier/Crypto/Computational/RLWE/CKKS/SignApprox.lean`), while all real approximations
+  and `*Err` bounds are `@[expose]` so ordinary `module` clients can unfold concrete budgets.
 * Multi-ciphertext layers return `Vector` so repeated indexing reads stored ciphertexts instead of
   recomputing earlier layers.
 * Relinearization-key validity `P.ValidRelinKeys s_key rlk` is guarded on `n ≠ 0 →` for
@@ -82,7 +83,7 @@ No `CslibFrontierResults/` entry is claimed.
   homomorphic absolute value and single-ReLU compare-swap with tracked error bounds.
 * `Cslib.Crypto.RLWE.CKKS.tournamentMaxApprox`, `Cslib.Crypto.RLWE.CKKS.ckksTournamentMax`,
   `Cslib.Crypto.RLWE.CKKS.ckksTournamentMaxErr`: depth-`r` tournament maximum and error bound.
-* `Cslib.Crypto.RLWE.CKKS.bitonicDepth`, `Cslib.Crypto.RLWE.CKKS.bitonicCompareLayerApprox`,
+* `Cslib.Crypto.RLWE.CKKS.bitonicCompareLayerApprox`,
   `Cslib.Crypto.RLWE.CKKS.bitonicMergeApprox`, `Cslib.Crypto.RLWE.CKKS.bitonicSortApprox`,
   `Cslib.Crypto.RLWE.CKKS.ckksBitonicCompareLayer`, `Cslib.Crypto.RLWE.CKKS.ckksBitonicMerge`,
   `Cslib.Crypto.RLWE.CKKS.ckksBitonicMergeErr`, `Cslib.Crypto.RLWE.CKKS.ckksBitonicSort`,
@@ -103,8 +104,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.ckksTournamentMax_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksTournamentMax_error_le`: phase and decryption bounds for the
   depth-`r` tournament maximum against `Finset.univ.sup'`.
-* `Cslib.Crypto.RLWE.CKKS.bitonicDepth_eq`,
-  `Cslib.Crypto.RLWE.CKKS.ckksBitonicCompareLayer_phase_and_error_le`,
+* `Cslib.Crypto.RLWE.CKKS.ckksBitonicCompareLayer_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksBitonicMerge_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksBitonicSort_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksBitonicSort_error_le`: phase and decryption bounds for
@@ -646,19 +646,6 @@ theorem decrypt_ckksTournamentMax_error_le {m : ℕ} (P : LeveledParams m)
 
 /-! ### 4. Batcher's Homomorphic Bitonic Sorting Network -/
 
-/-- Number of compare-swap layers in Batcher's bitonic sorting network on `2 ^ r` elements. -/
-@[expose] def bitonicDepth : ℕ → ℕ
-  | 0 => 0
-  | r + 1 => bitonicDepth r + (r + 1)
-
-/-- Closed form `2 * bitonicDepth r = r * (r + 1)`. -/
-theorem bitonicDepth_eq (r : ℕ) : 2 * bitonicDepth r = r * (r + 1) := by
-  induction r with
-  | zero => rfl
-  | succ r ih =>
-    simp only [bitonicDepth]
-    linarith
-
 /-- One approximate compare-swap layer over `n + n` reals matching `BitonicSort.compareLayer`. -/
 @[expose] noncomputable def bitonicCompareLayerApprox (k : ℕ) {n : ℕ} (ascending : Bool)
     (x : Fin (n + n) → ℝ) : Fin (n + n) → ℝ :=
@@ -800,9 +787,9 @@ private theorem abs_bitonicSortApprox_sub_sort_le {k₁ k₂ : ℕ} (r : ℕ) (a
     {x : Fin (BitonicSort.arity r) → ℝ} (hk₁ : r ≠ 0 → 1 / 2 ≤ (11 / 8 : ℝ) ^ k₁ * δ)
     (hx : ∀ i, |x i| ≤ 1 / 2) (i : Fin (BitonicSort.arity r)) :
     |bitonicSortApprox (k₁ + k₂) r ascending x i - BitonicSort.sort id r ascending x i| ≤
-      (bitonicDepth r : ℝ) * ((1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ k₂))) := by
+      (BitonicSort.numBitonicLayers r : ℝ) * ((1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ k₂))) := by
   induction r generalizing ascending with
-  | zero => simp [bitonicSortApprox, BitonicSort.sort, bitonicDepth]
+  | zero => simp [bitonicSortApprox, BitonicSort.sort, BitonicSort.numBitonicLayers]
   | succ r ih =>
     refine (abs_bitonicMergeApprox_sub_merge_le (k₂ := k₂) (r + 1) ascending hk₁
       (fun p => by
@@ -822,7 +809,7 @@ private theorem abs_bitonicSortApprox_sub_sort_le {k₁ k₂ : ℕ} (r : ℕ) (a
           rw [Fin.append_right, Fin.append_right]
           exact ih false (fun _ => hk₁ r.succ_ne_zero) (fun q => hx (Fin.natAdd _ q)) j)
       i).trans_eq ?_
-    simp only [bitonicDepth, Nat.cast_add, add_mul]
+    simp only [BitonicSort.numBitonicLayers_succ, Nat.cast_add, add_mul]
 
 /-- One `Vector`-materialized homomorphic compare-swap layer over `n + n` ciphertexts.
 Materializes all `n` `(min, max)` pairs in a `Vector` before projecting the two halves so each
@@ -964,19 +951,20 @@ theorem ckksBitonicMerge_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       exact hvr j
 
 /-- `Vector`-materialized homomorphic Batcher bitonic sort over `BitonicSort.arity r = 2 ^ r`
-ciphertexts, consuming `bitonicDepth r * (1 + 3 * (k + 1))` levels. -/
+ciphertexts, consuming `BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))` levels. -/
 noncomputable def ckksBitonicSort {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (k : ℕ) :
     (ℓ r : ℕ) → Bool →
-      Vector (Ciphertext (2 ^ m) (P.q (ℓ + bitonicDepth r * (1 + 3 * (k + 1)))))
+      Vector (Ciphertext (2 ^ m) (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)))))
         (BitonicSort.arity r) →
       Vector (Ciphertext (2 ^ m) (P.q ℓ)) (BitonicSort.arity r)
-  | _, 0, _, cts => castCtVec P (by simp [bitonicDepth]) cts
+  | _, 0, _, cts => castCtVec P (by simp [BitonicSort.numBitonicLayers]) cts
   | ℓ, r + 1, ascending, cts =>
     let step := 1 + 3 * (k + 1)
     let cts' := castCtVec P
-      (show ℓ + bitonicDepth (r + 1) * step = (ℓ + (r + 1) * step) + bitonicDepth r * step by
-        simp only [bitonicDepth]
+      (show ℓ + BitonicSort.numBitonicLayers (r + 1) * step =
+          (ℓ + (r + 1) * step) + BitonicSort.numBitonicLayers r * step by
+        simp only [BitonicSort.numBitonicLayers_succ]
         ring) cts
     let left := ckksBitonicSort P rlk k (ℓ + (r + 1) * step) r true
       (Vector.ofFn (cts'.get ∘ Fin.castAdd (BitonicSort.arity r)))
@@ -998,16 +986,18 @@ noncomputable def ckksBitonicSort {m : ℕ} (P : LeveledParams m)
 theorem ckksBitonicSort_phase_and_error_le {m : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (k ℓ r : ℕ) (hrlk : r ≠ 0 → P.ValidRelinKeys s_key rlk) (ascending : Bool)
-    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + bitonicDepth r * (1 + 3 * (k + 1)))))
+    (cts : Vector (Ciphertext (2 ^ m)
+      (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)))))
       (BitonicSort.arity r))
     (vs : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m))
     (x : Fin (BitonicSort.arity r) → Fin (2 ^ m / 2) → ℝ) {E_in : ℝ}
     (hph : ∀ p,
-      (cts.get p).phase (castPoly (q := P.q (ℓ + bitonicDepth r * (1 + 3 * (k + 1)))) s_key) =
-        castPoly (q := P.q (ℓ + bitonicDepth r * (1 + 3 * (k + 1)))) (vs p))
+      (cts.get p).phase
+          (castPoly (q := P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)))) s_key) =
+        castPoly (q := P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)))) (vs p))
     (hx : r ≠ 0 → ∀ p j, |x p j| ≤ 1 / 2)
     (hE : ∀ p j, ‖embedInt (pow_ne_zero m two_ne_zero) (vs p) j -
-      (P.Δ (ℓ + bitonicDepth r * (1 + 3 * (k + 1))) : ℂ) * (x p j : ℂ)‖ ≤ E_in) :
+      (P.Δ (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))) : ℂ) * (x p j : ℂ)‖ ≤ E_in) :
     ∃ vs' : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m), ∀ p,
       ((ckksBitonicSort P rlk k ℓ r ascending cts).get p).phase (castPoly (q := P.q ℓ) s_key) =
           castPoly (q := P.q ℓ) (vs' p) ∧
@@ -1015,11 +1005,13 @@ theorem ckksBitonicSort_phase_and_error_le {m : ℕ} (P : LeveledParams m)
           (P.Δ ℓ : ℂ) * (bitonicSortApprox (k + 1) r ascending (fun q => x q j) p : ℂ)‖ ≤
             ckksBitonicSortErr P k ℓ r E_in := by
   induction r generalizing ℓ ascending E_in with
-  | zero => exact ⟨vs, castCtVec_phase_and_err P (by simp [bitonicDepth]) cts hph hE⟩
+  | zero =>
+    exact ⟨vs, castCtVec_phase_and_err P (by simp [BitonicSort.numBitonicLayers]) cts hph hE⟩
   | succ r ih =>
     let step := 1 + 3 * (k + 1)
-    have hlv : ℓ + bitonicDepth (r + 1) * step = (ℓ + (r + 1) * step) + bitonicDepth r * step := by
-      simp only [bitonicDepth]
+    have hlv : ℓ + BitonicSort.numBitonicLayers (r + 1) * step =
+        (ℓ + (r + 1) * step) + BitonicSort.numBitonicLayers r * step := by
+      simp only [BitonicSort.numBitonicLayers_succ]
       ring
     have hL := subCtVec_phase_and_err P hlv cts (Fin.castAdd _) hph hE
     have hR := subCtVec_phase_and_err P hlv cts (Fin.natAdd _) hph hE
@@ -1060,24 +1052,27 @@ theorem ckksBitonicSort_phase_and_error_le {m : ℕ} (P : LeveledParams m)
 /-- Decrypted homomorphic Batcher bitonic sort on inputs in `[-1 / 2, 1 / 2]` (no gap hypothesis).
 Every output entry `i` and slot `j` decrypts within
 `ckksBitonicSortErr P (k₁ + k₂) ℓ r E_in / P.Δ ℓ +
-  bitonicDepth r * ((1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1))))`
+  BitonicSort.numBitonicLayers r * ((1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1))))`
 of `BitonicSort.sort id r ascending (fun p => x p j) i`, which is ordered by
 `BitonicSort.monotone_sort`/`BitonicSort.antitone_sort` and is a permutation of the input by
 `BitonicSort.sort_perm`. -/
 theorem decrypt_ckksBitonicSort_error_le {m : ℕ} (P : LeveledParams m)
     (s_key : Negacyclic ℤ (2 ^ m)) (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (k₁ k₂ ℓ r : ℕ) (hrlk : r ≠ 0 → P.ValidRelinKeys s_key rlk) (ascending : Bool)
-    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + bitonicDepth r * (1 + 3 * (k₁ + k₂ + 1)))))
+    (cts : Vector (Ciphertext (2 ^ m)
+      (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k₁ + k₂ + 1)))))
       (BitonicSort.arity r))
     (vs : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m))
     (x : Fin (BitonicSort.arity r) → Fin (2 ^ m / 2) → ℝ) {E_in δ : ℝ}
     (hph : ∀ p,
       (cts.get p).phase
-          (castPoly (q := P.q (ℓ + bitonicDepth r * (1 + 3 * (k₁ + k₂ + 1)))) s_key) =
-        castPoly (q := P.q (ℓ + bitonicDepth r * (1 + 3 * (k₁ + k₂ + 1)))) (vs p))
+          (castPoly (q := P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k₁ + k₂ + 1))))
+            s_key) =
+        castPoly (q := P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k₁ + k₂ + 1)))) (vs p))
     (hx : ∀ p j, |x p j| ≤ 1 / 2)
     (hE : ∀ p j, ‖embedInt (pow_ne_zero m two_ne_zero) (vs p) j -
-      (P.Δ (ℓ + bitonicDepth r * (1 + 3 * (k₁ + k₂ + 1))) : ℂ) * (x p j : ℂ)‖ ≤ E_in)
+      (P.Δ (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k₁ + k₂ + 1))) : ℂ) * (x p j : ℂ)‖ ≤
+        E_in)
     (hnowrap : P.Δ ℓ * (1 / 2) + ckksBitonicSortErr P (k₁ + k₂) ℓ r E_in < (P.q ℓ : ℝ) / 2)
     (hk₁ : r ≠ 0 → 1 / 2 ≤ (11 / 8 : ℝ) ^ k₁ * δ) (i : Fin (BitonicSort.arity r))
     (j : Fin (2 ^ m / 2)) :
@@ -1085,7 +1080,8 @@ theorem decrypt_ckksBitonicSort_error_le {m : ℕ} (P : LeveledParams m)
           ((ckksBitonicSort P rlk (k₁ + k₂) ℓ r ascending cts).get i) j -
         ((BitonicSort.sort id r ascending (fun p => x p j) i : ℝ) : ℂ)‖ ≤
       ckksBitonicSortErr P (k₁ + k₂) ℓ r E_in / P.Δ ℓ +
-        (bitonicDepth r : ℝ) * ((1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1)))) := by
+        (BitonicSort.numBitonicLayers r : ℝ) *
+          ((1 / 2) * max δ ((2 / 3) * (3 / 4) ^ (2 ^ (k₂ + 1)))) := by
   obtain ⟨vs', hvs'⟩ := ckksBitonicSort_phase_and_error_le P s_key rlk (k₁ + k₂) ℓ r hrlk
     ascending cts vs x hph (fun _ => hx) hE
   have hana := abs_bitonicSortApprox_sub_sort_le (k₂ := k₂ + 1) r ascending hk₁ (fun p => hx p j) i
@@ -1121,7 +1117,7 @@ private example {m : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
       E_in / P.Δ ℓ ∧
     ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
         ((ckksBitonicSort P rlk (k₁ + k₂) ℓ 0 ascending
-          (castCtVec P (by simp [bitonicDepth]) (Vector.ofFn fun _ => ct))).get
+          (castCtVec P (by simp [BitonicSort.numBitonicLayers]) (Vector.ofFn fun _ => ct))).get
           ⟨0, Nat.one_pos⟩) j - (x j : ℂ)‖ ≤
       E_in / P.Δ ℓ := by
   have hcl := ckksBitonicCompareLayer_phase_and_error_le (n := 0) P s_key rlk k₁ ℓ
@@ -1140,11 +1136,13 @@ private example {m : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
     (δ := 0) (fun p => (htm0 p).1) (fun _ => hx) (fun p => (htm0 p).2)
     (by simpa only [ckksTournamentMaxErr] using hnowrap) (fun h => absurd rfl h) j
   have hbs0 := castCtVec_phase_and_err P
-    (show ℓ = ℓ + bitonicDepth 0 * (1 + 3 * (k₁ + k₂ + 1)) by simp [bitonicDepth])
+    (show ℓ = ℓ + BitonicSort.numBitonicLayers 0 * (1 + 3 * (k₁ + k₂ + 1)) by
+      simp [BitonicSort.numBitonicLayers])
     (Vector.ofFn fun _ => ct) (vs := fun _ => v) (t := fun _ => x) (E := E_in) hbase
     (fun _ => hE)
   have hbs := decrypt_ckksBitonicSort_error_le P s_key rlk k₁ k₂ ℓ 0 (fun h => absurd rfl h)
-    ascending (castCtVec P (by simp [bitonicDepth]) (Vector.ofFn fun _ => ct)) (fun _ => v)
+    ascending (castCtVec P (by simp [BitonicSort.numBitonicLayers]) (Vector.ofFn fun _ => ct))
+      (fun _ => v)
     (fun _ => x) (E_in := E_in) (δ := 0) (fun p => (hbs0 p).1) (fun _ => hx)
     (fun p => (hbs0 p).2) (by simpa only [ckksBitonicSortErr] using hnowrap)
     (fun h => absurd rfl h) ⟨0, Nat.one_pos⟩ j
@@ -1156,7 +1154,7 @@ private example {m : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
         (Finset.mem_univ (⟨0, Nat.one_pos⟩ : Fin (BitonicSort.arity 0))))
   refine ⟨hcl, by simpa only [ckksTournamentMaxErr, hsup, Nat.cast_zero, zero_mul, add_zero]
       using htm,
-    by simpa only [ckksBitonicSortErr, bitonicDepth, BitonicSort.sort, Nat.cast_zero, zero_mul,
-      add_zero] using hbs⟩
+    by simpa only [ckksBitonicSortErr, BitonicSort.numBitonicLayers, BitonicSort.sort,
+      Nat.zero_mul, Nat.zero_div, Nat.cast_zero, zero_mul, add_zero] using hbs⟩
 
 end Cslib.Crypto.RLWE.CKKS

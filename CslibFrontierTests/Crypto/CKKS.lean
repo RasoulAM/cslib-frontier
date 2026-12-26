@@ -7,6 +7,7 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
@@ -1515,7 +1516,7 @@ private example :
     hc1.1.trans_lt hbd1, hc1.2.trans_lt hbd1⟩
 
 -- Non-degenerate `ckksTournamentMax` (`r = 2`, `k = 1`, `k₁ = 1`, `δ = 4 / 11`) on 4 unsorted
--- inputs in `[-1 / 2, 1 / 2]`, strictly separating both slots (`< 2 / 5`).
+-- inputs in `[-1 / 2, 1 / 2]`, with decryption error `< 2 / 5` per slot.
 private example :
     let dec (ct : Ciphertext (2 ^ 2) (dyadicParams.q 0)) :=
       decrypt (pow_ne_zero 2 two_ne_zero) (dyadicParams.Δ 0)
@@ -1652,7 +1653,7 @@ private theorem bitonicSort_one_eval (asc : Bool) (x : Fin (BitonicSort.arity 1)
   exact hm
 
 -- Non-degenerate `ckksBitonicSort` at `r = 1, k = 1` (ascending `[1 / 4, -1 / 4]`, `< 1 / 5`) and
--- `r = 2, k = 1` (`bitonicDepth 2 = 3`, opposing `true`/`false` recursive sorts + multi-layer
+-- `r = 2, k = 1` (`BitonicSort.numBitonicLayers 2 = 3`, opposing `true`/`false` recursive sorts +
 -- merge on `[1 / 4, -1 / 2, 1 / 2, -1 / 4]`, `< 3 / 5`), plus `r = 0` with universal `rlk` and
 -- `δ = 0`.
 private example :
@@ -1690,11 +1691,12 @@ private example :
   have hx0 : xs2 ⟨0, by decide⟩ ⟨0, by decide⟩ = 1 / 4 := by norm_num [xs2, dyadicSlots]
   have hx1 : xs2 ⟨1, by decide⟩ ⟨0, by decide⟩ = -(1 / 4) := by norm_num [xs2, dyadicSlots]
   have hbd : ckksBitonicSortErr dyadicParams (1 + 0) 0 1 6 / dyadicParams.Δ 0 +
-      (bitonicDepth 1 : ℝ) * (1 / 2 * max (4 / 11 : ℝ) (2 / 3 * (3 / 4) ^ 2 ^ (0 + 1))) <
+      (BitonicSort.numBitonicLayers 1 : ℝ) *
+        (1 / 2 * max (4 / 11 : ℝ) (2 / 3 * (3 / 4) ^ 2 ^ (0 + 1))) <
         1 / 5 := by
     have hΔ : dyadicParams.Δ 0 = 2 ^ 30 := rfl
     rw [hΔ]
-    simp only [ckksBitonicSortErr, ckksBitonicMergeErr, bitonicDepth]
+    simp only [ckksBitonicSortErr, ckksBitonicMergeErr, BitonicSort.numBitonicLayers]
     norm_num
     linarith
   have hs0 := hBS ⟨0, by decide⟩ ⟨0, by decide⟩
@@ -1720,7 +1722,7 @@ private example :
     (fun _ => dyadicEncode_err_le 0 _ dyadicErr abs_dyadicErr_le)
     (dyadic_nowrap (by norm_num [ckksBitonicSortErr])) (fun h => absurd rfl h) (δ := 0)
     ⟨0, by decide⟩ ⟨0, by decide⟩
-  exact h0.trans_lt (by norm_num [ckksBitonicSortErr, bitonicDepth, dyadicParams])
+  exact h0.trans_lt (by norm_num [ckksBitonicSortErr, BitonicSort.numBitonicLayers, dyadicParams])
 
 private example :
     let dec (ct : Ciphertext (2 ^ 2) (dyadicParams.q 0)) :=
@@ -1733,7 +1735,8 @@ private example :
       if p.val = 0 then dyadicSlots (1 / 4) 0 else if p.val = 1 then dyadicSlots (-(1 / 2)) 0
       else if p.val = 2 then dyadicSlots (1 / 2) 0 else dyadicSlots (-(1 / 4)) 0
     let s2 := ckksBitonicSort dyadicParams dyadicRlk (1 + 0) 0 2 true
-      (Vector.ofFn fun p => mkCt (0 + bitonicDepth 2 * (1 + 3 * (1 + 0 + 1))) (xs4 p))
+      (Vector.ofFn fun p =>
+        mkCt (0 + BitonicSort.numBitonicLayers 2 * (1 + 3 * (1 + 0 + 1))) (xs4 p))
     ‖dec (s2.get ⟨0, by decide⟩) ⟨0, by decide⟩ - ((-(1 / 2) : ℝ) : ℂ)‖ < 3 / 5 ∧
       ‖dec (s2.get ⟨1, by decide⟩) ⟨0, by decide⟩ - ((-(1 / 4) : ℝ) : ℂ)‖ < 3 / 5 ∧
       ‖dec (s2.get ⟨2, by decide⟩) ⟨0, by decide⟩ - ((1 / 4 : ℝ) : ℂ)‖ < 3 / 5 ∧
@@ -1747,19 +1750,22 @@ private example :
     linarith [hL3.2, hL2.2, hL1.2]
   have hBS := decrypt_ckksBitonicSort_error_le dyadicParams dyadicKey dyadicRlk 1 0 0 2
     (fun _ => dyadicRlk_valid) true
-    (Vector.ofFn fun p => mkCt (0 + bitonicDepth 2 * (1 + 3 * (1 + 0 + 1))) (xs4 p)) _ xs4
+    (Vector.ofFn fun p =>
+      mkCt (0 + BitonicSort.numBitonicLayers 2 * (1 + 3 * (1 + 0 + 1))) (xs4 p)) _ xs4
     (fun p =>
       (congrArg (Ciphertext.phase (castPoly dyadicKey)) (Vector.getElem_ofFn p.isLt)).trans
-        (dyadic_ct_phase (0 + bitonicDepth 2 * (1 + 3 * (1 + 0 + 1))) (xs4 p)))
+        (dyadic_ct_phase (0 + BitonicSort.numBitonicLayers 2 * (1 + 3 * (1 + 0 + 1))) (xs4 p)))
     (fun p j => by fin_cases p <;> fin_cases j <;> norm_num [xs4, dyadicSlots])
-    (fun p => dyadicEncode_err_le (0 + bitonicDepth 2 * (1 + 3 * (1 + 0 + 1))) _ dyadicErr
+    (fun p => dyadicEncode_err_le (0 + BitonicSort.numBitonicLayers 2 * (1 + 3 * (1 + 0 + 1))) _
+      dyadicErr
       abs_dyadicErr_le)
     (dyadic_nowrap (by linarith)) (fun _ => by norm_num) (δ := 4 / 11)
   have hbd : ckksBitonicSortErr dyadicParams (1 + 0) 0 2 6 / dyadicParams.Δ 0 +
-      (bitonicDepth 2 : ℝ) * (1 / 2 * max (4 / 11 : ℝ) (2 / 3 * (3 / 4) ^ 2 ^ (0 + 1))) <
+      (BitonicSort.numBitonicLayers 2 : ℝ) *
+        (1 / 2 * max (4 / 11 : ℝ) (2 / 3 * (3 / 4) ^ 2 ^ (0 + 1))) <
         3 / 5 := by
     rw [show dyadicParams.Δ 0 = 2 ^ 30 from rfl]
-    norm_num [bitonicDepth]
+    norm_num [BitonicSort.numBitonicLayers]
     linarith
   have hsorted : BitonicSort.sort id 2 true (fun p => xs4 p ⟨0, by decide⟩) =
       fun i => if i.val = 0 then -(1 / 2) else if i.val = 1 then -(1 / 4)
