@@ -32,6 +32,9 @@ languages.
 * `Cslib.Combinatorics.Words.wordPow_map`, `Cslib.Combinatorics.Words.wordPow_flatMap`,
   `Cslib.Combinatorics.Words.wordPow_singleton`, `Cslib.Combinatorics.Words.wordPow_getElem`:
   mapping, morphic images, powers of letters and indexing.
+* `Cslib.Combinatorics.Words.exists_eq_wordPow_append_not_prefix`,
+  `Cslib.Combinatorics.Words.wordPow_append_inj`: splitting off a maximal power of `c`, and
+  uniqueness of `cᵉ v w` when no word starting with `v` starts with `c`.
 * `Cslib.Language.mem_kstar_singleton_iff`: the Kleene star `{u}∗` of a single word consists of
   the powers of `u`.
 -/
@@ -123,6 +126,36 @@ theorem wordPow_getElem {u : List α} (hu : 0 < u.length) :
       congr 1
       have heq : j = u.length + (j - u.length) := by omega
       conv_rhs => rw [heq, Nat.add_mod_left]
+
+/-- Every word is a power of a nonempty word `c` followed by a word that does not start with `c`. -/
+theorem exists_eq_wordPow_append_not_prefix {c : List α} (hc : c ≠ []) (w : List α) :
+    ∃ e v, w = wordPow c e ++ v ∧ ¬c <+: v := by
+  induction h : w.length using Nat.strong_induction_on generalizing w with
+  | _ n ih =>
+    by_cases hp : c <+: w
+    · obtain ⟨w', rfl⟩ := hp
+      have : w'.length < n := by
+        rw [← h, List.length_append]; have := List.length_pos_iff.2 hc; omega
+      obtain ⟨e, v, rfl, hv⟩ := ih _ this w' rfl
+      exact ⟨e + 1, v, by rw [wordPow_succ', List.append_assoc], hv⟩
+    · exact ⟨0, w, rfl, hp⟩
+
+/-- If no word starting with `v` starts with `c`, then `cᵉ v w` determines `e` and `w`. -/
+theorem wordPow_append_inj {c v : List α} (hcv : ∀ r r', v ++ r ≠ c ++ r') {e e' : ℕ}
+    {w w' : List α} (h : wordPow c e ++ (v ++ w) = wordPow c e' ++ (v ++ w')) :
+    e = e' ∧ w = w' := by
+  have key : ∀ {e e' : ℕ} {w w' : List α}, e < e' →
+      wordPow c e ++ (v ++ w) ≠ wordPow c e' ++ (v ++ w') := by
+    intro e e' w w' hlt h
+    obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_lt hlt
+    rw [show e + d + 1 = e + (d + 1) by omega, wordPow_add, List.append_assoc] at h
+    have h' := List.append_cancel_left h
+    rw [wordPow_succ', List.append_assoc] at h'
+    exact hcv w _ h'
+  rcases lt_trichotomy e e' with hlt | rfl | hlt
+  · exact absurd h (key hlt)
+  · exact ⟨rfl, by simpa using h⟩
+  · exact absurd h.symm (key hlt)
 
 end Cslib.Combinatorics.Words
 
