@@ -113,12 +113,6 @@ open Cslib Cslib.Negacyclic Cslib.Crypto.RLWE
 
 /-! ### 1. Private Arithmetic and Margin Helpers -/
 
-private theorem flatMargin_mono {d B q w B₁ B₂ : ℕ} (hle : B₁ ≤ B₂)
-    (h : 2 * (2 * d * B₂ + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * w < q * (d / B)) :
-    2 * (2 * d * B₁ + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * w < q * (d / B) := by
-  have : 2 * d * B₁ ≤ 2 * d * B₂ := Nat.mul_le_mul_left _ hle
-  omega
-
 private theorem ofDigits_trunc_modEq (B k m : ℕ) (a : Fin k → ℕ) :
     Nat.ofDigits B (List.ofFn fun i : Fin m => if h : i.val < k then a ⟨i.val, h⟩ else 0) ≡
       Nat.ofDigits B (List.ofFn a) [MOD B ^ m] := by
