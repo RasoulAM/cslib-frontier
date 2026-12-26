@@ -64,12 +64,13 @@ noise-shift failure sharpness for `k`-limb radix-`B` TFHE addition (`tfheRadixAd
   `2 ≤ B`, `hmargin` is likewise derived from `hq_odd`, `hBd`, and `hflat_margin`).
 * At `k = 0`:
   * `tfheRadixAddDecodeErrorGame` evaluates only the carry-in ciphertext, so `hBd`, `hq_odd`,
-    `hq_*`, `hmargin`, `hflat_margin`, `hsIn`, `hS`, `hA`, `hB_err`, `hbk`, `hpm`, `hpb`, and `hks`
-    are all guarded by `k ≠ 0 →` (keeping `hB`, `hcin_lt`, `hcin`, and the `k = 0` carry-in
-    budget `2 * (2 * B * B_c + cin * (q % (2 * B))) < q` active; the shift theorem drops `hk` and
-    `hB`, needing only `k = 0 → 2 * (2 * B * B_c + q % (2 * B)) < q` and `hcin_supp`).
+    `hq_*`, `hmargin`, `hflat_margin`, `hcin_lt`, `hsIn`, `hS`, `hA`, `hB_err`, `hbk`, `hpm`,
+    `hpb`, and `hks` are all guarded by `k ≠ 0 →` (keeping `hcin` and the `k = 0` carry-in budget
+    `2 * (2 * B * B_c + cin * (q % (2 * B))) < q` active; the shift theorem drops `hk` and `hB`,
+    needing only `k = 0 → 2 * (2 * B * B_c + q % (2 * B)) < q` and `hcin_supp`).
   * `tfheRadixSubDecodeErrorGame` evaluates only `lweConst (2 * B) q 1`, so every key/secret/error
-    hypothesis is guarded by `k ≠ 0 →` (keeping `hB` and the exact `k = 0 → 2 * B ≤ q` condition).
+    hypothesis is guarded by `k ≠ 0 →` (keeping `k = 0 → 1 ≤ B` and the exact `k = 0 → 2 * B ≤ q`
+    condition).
   * `tfheRadixLtDecodeErrorGame` evaluates only `0`, so every hypothesis drops at `k = 0` and the
     failure probability is `≤ 0`.
 * **Zero-proxy convention.** Sub-Gaussian theorems impose no positivity hypothesis on variance
@@ -857,8 +858,8 @@ private theorem succProbability_radixPairErrorGame_shift_eq_one {n d q ℓ_br �
 /-! ### 3. Addition: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
 /-- Tail union bound on `tfheRadixAddDecodeErrorGame`: every key, secret, operand, divisibility,
-and margin hypothesis is guarded by `k ≠ 0 →`, while `hB`, `hcin_lt`, `hcin`, and `hbudget` stay
-active at `k = 0`. -/
+carry-in bit, and margin hypothesis is guarded by `k ≠ 0 →`, while `hcin` and `hbudget` stay
+active at `k = 0` (and `1 ≤ B` is derived at `k ≠ 0` from `ha_lt`). -/
 theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
     [NeZero d] [NeZero q]
     (B B_in B_c b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ)
@@ -869,7 +870,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (a b : Fin k → ℕ) (cin : ℕ)
-    (hB : 1 ≤ B) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B) (hcin_lt : cin < 2)
+    (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B) (hcin_lt : k ≠ 0 → cin < 2)
     (hBd : k ≠ 0 → B ∣ d) (hq_odd : k ≠ 0 → Odd q)
     (hq_br : k ≠ 0 → q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : k ≠ 0 → q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : k ≠ 0 → q ≤ 2 ^ (ℓ_out * b_out))
@@ -913,10 +914,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
     change (PMF.pure _).toOuterMeasure {true} ≤ 0
     rw [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
       ite_eq_right (not_not.mpr hdec)]
-  · simp only [hk, ↓reduceIte]
-    unfold tfheRadixAddDecodeErrorGame
-    dsimp only
-    rw [ite_eq_right hk]
+  · simp only [hk, tfheRadixAddDecodeErrorGame, ↓reduceIte]
     let ctCinLaw (s_in : Fin n → Bool) : PMF (LWECiphertext n q) := do
       let a_c ← PMF.uniformOfFintype (Fin n → ZMod q)
       let e_c ← cinErrLaw
@@ -937,7 +935,9 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
       (fun s_in _ => by
         simpa only [ctCinLaw, PMF.map_id, id_eq] using
           toOuterMeasure_ctCinLaw_le B B_c cin cin s_in cinErrLaw id δ_c hcin
-            fun _ _ he_c => encryptsLimb_of_lweEncrypt (by omega) he_c)
+            fun _ _ he_c => encryptsLimb_of_lweEncrypt
+              (Nat.lt_of_lt_of_le (hcin_lt hk) (Nat.le_mul_of_pos_right 2
+                (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)))) he_c)
       (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq (by
         simp only [ENNReal.coe_add]
         ring)
@@ -952,7 +952,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
           hW hS' hcbk hksk (hmargin hk))
         (fun _ => Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
           (Nat.add_le_add_left hW 1)) _) (hflat_margin hk))
-        (by simpa only [hk, ↓reduceIte] using hbd) _ _ ct_cin a b cin ha_lt hb_lt hcin_lt
+        (by simpa only [hk, ↓reduceIte] using hbd) _ _ ct_cin a b cin ha_lt hb_lt (hcin_lt hk)
         (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (not_not.mp he_A i))
         (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (not_not.mp he_B i))
         (not_not.mp hct_cin)
@@ -988,7 +988,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le_of_subgaussian
     (hsub_ks : k ≠ 0 → ∀ jr,
       HasSubgaussianMGF (fun x => (val_ks x : ℝ)) (σ_ks ^ 2) (μ_ks jr).toMeasure)
     (a b : Fin k → ℕ) (cin : ℕ)
-    (hB : 1 ≤ B) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B) (hcin_lt : cin < 2)
+    (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B) (hcin_lt : k ≠ 0 → cin < 2)
     (hBd : k ≠ 0 → B ∣ d) (hq_odd : k ≠ 0 → Odd q)
     (hq_br : k ≠ 0 → q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : k ≠ 0 → q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : k ≠ 0 → q ≤ 2 ^ (ℓ_out * b_out))
@@ -1027,7 +1027,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le_of_subgaussian
     (n := n) (d := d) (q := q) (ℓ_br := ℓ_br) (ℓ_ks := ℓ_ks) (ℓ_pf := ℓ_pf) (k := k)
     B B_in B_c b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks
     sInLaw sRLWELaw _ _ cinErrLaw _ _ _ _ a b cin
-    hB ha_lt hb_lt hcin_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hmargin hflat_margin hbudget
+    ha_lt hb_lt hcin_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hmargin hflat_margin hbudget
     δ_sIn δ_S _ _ δ_c _ _ _ _
     hsIn hS hA' hB' hcin hbk' hpm' hpb' hks').trans_eq ?_
   by_cases hk : k = 0 <;> simp only [hk, ↓reduceIte]
@@ -1136,7 +1136,8 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one
 /-! ### 4. Subtraction: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
 /-- Tail union bound on `tfheRadixSubDecodeErrorGame`: every key, secret, operand, divisibility,
-and margin hypothesis is guarded by `k ≠ 0 →`, while `hB` and `hbudget` stay active at `k = 0`. -/
+and margin hypothesis is guarded by `k ≠ 0 →`, while `hB` and `hbudget` are guarded by `k = 0 →`
+(and `1 ≤ B` is derived at `k ≠ 0` from `ha_lt`). -/
 theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
     [NeZero d] [NeZero q]
     (B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ)
@@ -1147,7 +1148,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (a b : Fin k → ℕ)
-    (hB : 1 ≤ B) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B)
+    (hB : k = 0 → 1 ≤ B) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B)
     (hBd : k ≠ 0 → B ∣ d) (hq_odd : k ≠ 0 → Odd q)
     (hq_br : k ≠ 0 → q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : k ≠ 0 → q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : k ≠ 0 → q ≤ 2 ^ (ℓ_out * b_out))
@@ -1181,6 +1182,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
   by_cases hk : k = 0
   · subst hk
     simp only [tfheRadixSubDecodeErrorGame, ↓reduceIte]
+    have hB0 : 1 ≤ B := hB rfl
     have hq_ge : 2 * B ≤ q := hbudget rfl
     have hnoise : 2 * (2 * B * 0 + (q % (2 * B)) * 1) < q := by
       have hdiv : q = (2 * B) * (q / (2 * B)) + q % (2 * B) := (Nat.div_add_mod q (2 * B)).symm
@@ -1211,7 +1213,8 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
         simp only [ENNReal.coe_add])
     intro s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B hcbk hksk
     obtain ⟨diff, cout, hdiff_lt, _, hdiff_enc, hcout_enc, hrel, _, _⟩ :=
-      tfheRadixSub_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hB
+      tfheRadixSub_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
+        (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩))
         (fun _ => hBd hk) s_in cbk ksk
         (fun _ => validFDPBSKeys_of_parts (hq_odd hk) (hq_br hk) (hq_ks hk) (hq_pf hk) (hq_out hk)
           hW hS' hcbk hksk (hmargin hk))
@@ -1260,7 +1263,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le_of_subgaussian
     (hsub_ks : k ≠ 0 → ∀ jr,
       HasSubgaussianMGF (fun x => (val_ks x : ℝ)) (σ_ks ^ 2) (μ_ks jr).toMeasure)
     (a b : Fin k → ℕ)
-    (hB : 1 ≤ B) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B)
+    (hB : k = 0 → 1 ≤ B) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B)
     (hBd : k ≠ 0 → B ∣ d) (hq_odd : k ≠ 0 → Odd q)
     (hq_br : k ≠ 0 → q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : k ≠ 0 → q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : k ≠ 0 → q ≤ 2 ^ (ℓ_out * b_out))
@@ -1737,7 +1740,7 @@ private example :
     witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
     (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ _ => witRadix_hsub1)
     (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1)
-    ![1, 1] ![1, 1] 0 (by decide) (by decide) (by decide) (by decide)
+    ![1, 1] ![1, 1] 0 (by decide) (by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
     (fun h => absurd h (by decide)) 0 0 0 (fun _ => witRadixSIn_tail_zero)
@@ -1779,7 +1782,7 @@ private example :
     witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
     (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ _ => witRadix_hsub1)
     (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1)
-    ![0, 1] ![1, 0] (by decide) (by decide) (by decide)
+    ![0, 1] ![1, 0] (fun h => absurd h (by decide)) (by decide) (by decide)
     (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
     (fun h => absurd h (by decide)) 0 0 (fun _ => witRadixSIn_tail_zero)
@@ -1840,9 +1843,9 @@ private example :
 
 -- W2: Boundary `k = 0` witness at even modulus `q = 100`, odd `q = 5`, non-divisible `d = 3`,
 -- and arbitrary unbounded secret/error/key laws over inhabited `Fin 2 → Bool` and
--- `Negacyclic ℤ 3`: `tfheRadixAdd` needs only `cinErrLaw` (`≤ 0`, and `= 1` under carry-in
--- shift), `tfheRadixSub` needs only `2 * B ≤ q` (`q = 5, B = 2`, `≤ 0`), and `tfheRadixLt` drops
--- every premise even at `B = 0` (`≤ 0`).
+-- `Negacyclic ℤ 3`: `tfheRadixAdd` needs only `cinErrLaw` (`cin = 2`, `≤ 0`, and `= 1` under
+-- carry-in shift), `tfheRadixSub` needs only `2 * B ≤ q` (`q = 5, B = 2`, `≤ 0`), and `tfheRadixLt`
+-- drops every premise even at `B = 0` (`≤ 0`).
 private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 3))
     (aErrLaw bErrLaw : PMF (Fin 0 → ℤ))
     (bkErrLaw : PMF ((Fin 2 → Fin 1 → Negacyclic ℤ 3) × (Fin 2 → Fin 1 → Negacyclic ℤ 3)))
@@ -1850,7 +1853,7 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
       PMF ((Fin 3 → Fin 1 → Negacyclic ℤ 3) × (Fin 1 → Negacyclic ℤ 3)))
     (kskErrLaw : PMF (Fin 3 → Fin 1 → ℤ)) :
     (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
-        bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 1).succProbability ≤
+        bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 2).succProbability ≤
       0 ∧
     (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
         (witRadixCinErrLaw.map (· + ((100 / 4 : ℕ) : ℤ)))
@@ -1866,8 +1869,8 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
   · simpa only [↓reduceIte, add_zero] using
       succProbability_tfheRadixAddDecodeErrorGame_le (k := 0) (d := 3) (q := 100)
         2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
-        bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 1
-        (by decide) (fun i => i.elim0) (fun i => i.elim0) (by decide)
+        bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 2
+        (fun i => i.elim0) (fun i => i.elim0) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
@@ -1891,7 +1894,7 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
       succProbability_tfheRadixSubDecodeErrorGame_le (k := 0) (d := 3) (q := 5)
         2 0 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0
-        (by decide) (fun i => i.elim0) (fun i => i.elim0)
+        (fun _ => by decide) (fun i => i.elim0) (fun i => i.elim0)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
