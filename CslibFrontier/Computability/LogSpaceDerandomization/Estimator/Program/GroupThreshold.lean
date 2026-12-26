@@ -51,6 +51,8 @@ enclosing frame.
 
 * `encodedCutoffOperand_oldDefault`, `encodedCutoffOperand_rank`: the old default and the rank.
 * `prevDefaultBody_digitProc`: the default of the previous group as a digit procedure.
+* `signalEntry_digitProc`: the entry of a candidate at the index of a fixed signal.
+* `candRank_digitProc`: the rank of a function of the candidate entries.
 * `entrySize_digitProc`, `cutoffRank_digitProc`, `cutoffOldDefault_digitProc`,
   `cutoffFloor_digitProc`: the leaves.
 * `abs_cutoffInputRead_le`: the threshold inputs are in `[-1, 1]`.
@@ -321,6 +323,34 @@ private theorem cutoffInputRead_rank {j : ℕ} {g : List ℕ} (hM : g.getD A.bud
     rw [encodedCutoffOperand_rank, hclock]
   · simp only [dite_eq_right hv, digits_entrySizeExpr_zero, rankDigits_zero]
 
+/-- **A candidate entry at a fixed signal**: inside a frame (`withPrimsBody`) that sets the signal
+register to `ν` by the primitive `k` on the budget and the group, the candidate entry procedure
+`ce` (`CandEntryAt`) answers the coordinate `ν` of the candidate entry. -/
+theorem signalEntry_digitProc {lf k ce L s c₁ j : ℕ} {ν : Fin 2}
+    (hlf : Q.body lf = withPrimsBody [(E.signal, k)] A.budget E.group ce)
+    (hk : (Q.prim k).f ([M, j], w) = ν)
+    (hce : CandEntryAt P read p N ζBits ηBits c margin M Q w W G pl ce Ok Y A E J D α β c₁ j)
+    (hsig : E.signal ∉ Y.cur :: A.regs Y)
+    (hsw : ∀ g, E.At A Ok M j g → E.At A Ok M j (write g E.signal ν))
+    (hsi : E.signal ≠ E.index) (hg : ∀ g, E.At A Ok M j g → Small L s g)
+    (hsl : ∀ g, E.At A Ok M j g → E.signal < g.length)
+    (hsp : E.signal ≠ pl) (hbp : A.budget ≠ pl) (hgp : E.group ≠ pl) (hpl : pl < L)
+    (hJ : J < 2 ^ s) (hs : 16 ≤ 2 ^ s) (hW : 4 * (2 * s + 1) ≤ W) (hG : L * (2 * s + 1) ≤ G) :
+    DigitProc Q w W G pl lf (E.At A Ok M j)
+      (fun g t => (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0) ν
+        t).val) J D (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1) := by
+  have hν : (ν : ℕ) < 2 ^ s := lt_of_lt_of_le ν.isLt (by omega)
+  refine (withPrimsBody_digitProc hlf hce
+    (fun g hA => by simpa [writes, hA.2.1, hA.2.2.1, hk] using hsw g hA)
+    (fun g hA => ⟨hg g hA, by simpa [hA.2.1, hA.2.2.1, hk] using ⟨hsl g hA, hν⟩⟩)
+    (by simpa using hsp) hbp hgp hpl hJ hs (by simpa using hW) hG).congr fun g hA => ?_
+  funext t
+  have hsν : E.signalAt (write g E.signal ν) = ν := by
+    simp only [GroupArgIdx.signalAt, getD_write_self]
+    fin_cases ν <;> rfl
+  simp only [List.map_cons, List.map_nil, writes, hA.2.1, hA.2.2.1, hk, candEntryRead,
+    (call_write hsig).1, (call_write hsig).2, getD_write_ne hsi.symm, hsν]
+
 /-- **The entry size of a candidate** as a digit procedure: the compiled `entrySizeExpr` over the
 candidate entry procedure `ce` (`CandEntryAt`) asked with the signal register set to `0` and to
 `1` (`withPrimsBody`, with the primitives `k 0`, `k 1`) answers the entry size of the input
@@ -345,26 +375,57 @@ theorem entrySize_digitProc {ix : List ℕ → ℕ} {lf k : Fin 2 → ℕ} {ce J
       (fun g t => (entrySizeExpr.digits (candEntryRead P read p N ζBits ηBits c margin Y A j g
         (g.getD E.index 0)) t).val) J' D
       (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1 + exprCost D entrySizeExpr) := by
-  have hleaf : ∀ ν : Fin 2, True → DigitProc Q w W G pl (lf ν) (E.At A Ok M j)
-      (fun g t => (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0) ν
-        t).val) J D (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1) := by
-    rintro ν -
-    have hν : (ν : ℕ) < 2 ^ s := lt_of_lt_of_le ν.isLt (by omega)
-    refine (withPrimsBody_digitProc (hlf ν) hce
-      (fun g hA => by simpa [writes, hA.2.1, hA.2.2.1, hk] using hsw g hA ν)
-      (fun g hA => ⟨hg g hA, by simpa [hA.2.1, hA.2.2.1, hk] using ⟨hsl g hA, hν⟩⟩)
-      (by simpa using hsp) hbp hgp hpl hJ hs (by simpa using hW) hG).congr fun g hA => ?_
-    funext t
-    have hsν : E.signalAt (write g E.signal ν) = ν := by
-      simp only [GroupArgIdx.signalAt, getD_write_self]
-      fin_cases ν <;> rfl
-    simp only [List.map_cons, List.map_nil, writes, hA.2.1, hA.2.2.1, hk, candEntryRead,
-      (call_write hsig).1, (call_write hsig).2, getD_write_ne hsi.symm, hsν]
-  refine Compiled.digitProc hleaf hD
+  refine Compiled.digitProc (fun ν (_ : True) => signalEntry_digitProc (hlf ν) (hk ν) hce hsig
+    (fun g h => hsw g h ν) hsi hg hsl hsp hbp hgp hpl hJ hs hW hG) hD
     (fun g hA t ht => ((hg g hA).write hpl (by omega)).width_le.trans hG) hWB hB
     entrySizeExpr [] J' ⟨⟨trivial, trivial⟩, trivial, trivial⟩ hc
     (fun g _ => entrySizeExpr_valid fun _ => abs_streamVal_candEntryRead_le ..)
     (by simpa [exprNeed, entrySizeExpr] using hJ')
+
+/-- **A rank over the candidate entries** as a digit procedure: the rank procedure (`rankBody`)
+over the procedure `op` that answers the stream `F` of the entry of the candidate in the index
+register, with the second index in `ib`, answers the zero-padded rank `rankDigits k n` of these
+streams at the requests of the group whose registers `rk` and `rn` hold `k` and `n`. The streams
+`F` of entries in `[-1, 1]` are at most `1` (`hF`). The two index registers are scratch for the
+requests and below the length of the requests of the group. -/
+theorem candRank_digitProc {F : (Fin 2 → ℕ → Dig) → ℕ → Dig}
+    {d op cm sw ps ib rk rn k n J' b L s j : ℕ}
+    (hF : ∀ e : Fin 2 → ℕ → Dig, (∀ ν, |streamVal fun t => (e ν t).val| ≤ 1) →
+      streamVal (fun t => (F e t).val) ≤ 1)
+    (hd : Q.body d = rankBody pl E.index ib rk rn cm ps) (hcm : Q.body cm = cmpBody pl op sw)
+    (hsw : Q.body sw = swapBody E.index ib op) (hps : Q.body ps = posBody pl op)
+    (hop : DigitProc Q w W G pl op (E.At A Ok M j) (fun g t => (F
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0)) t).val) J D b)
+    (hix : ScratchReg Ok Y A s E.index) (hib : ScratchReg Ok Y A s ib) (hig : E.index ≠ E.group)
+    (hbg : ib ≠ E.group) (hab : E.index ≠ ib) (hg : ∀ g, Ok g → Small L s g)
+    (hil : ∀ g, E.At A Ok M j g → E.index < g.length ∧ ib < g.length)
+    (hia : E.index ≠ pl) (hibp : ib ≠ pl) (hrk : rk ≠ pl) (hrn : rn ≠ pl) (hpl : pl < L)
+    (hD : 2 ≤ D) (hM : J + 1024 ≤ 2 ^ s) (hW : 16 * (2 * s + 1) ≤ W) (hG : L * (2 * s + 1) ≤ G)
+    (hk : 0 < k) (hJ : J' + 5 ≤ J) :
+    DigitProc Q w W G pl d (fun g => E.At A Ok M j g ∧ g.getD rk 0 = k ∧ g.getD rn 0 = n)
+      (fun g t => (rankDigits k n (fun i =>
+        F (candEntryRead P read p N ζBits ηBits c margin Y A j g i)) t).val) J' D
+      (b + 5 * D + 19 * (2 * s + 1) + 49) := by
+  have hvx : ∀ g a, streamVal (fun t => (F
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val) ≤ 1 := fun g a =>
+    hF _ fun _ => abs_streamVal_candEntryRead_le ..
+  refine (rankBody_digitProc (x := fun g a t => (F
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val) hcm hsw hop
+    (fun g h a ha a' ha' => ⟨hib.at_write hbg (hix.at_write hig h.1
+      (by have := (hg g h.1.1).getD_lt rn; omega)) (by have := (hg g h.1.1).getD_lt rn; omega),
+      ?_⟩)
+    (fun _ _ _ _ => isSignedStream_val _)
+    (fun g h => ⟨(hil g h.1).1, (hil g h.1).2, hg g h.1.1⟩) hia hibp hab hpl
+    hD hM hW hG hps hd (fun g h => by rw [h.2.1]; exact hk)
+    (fun g h a _ => hvx g a) hrk hrn hJ).congr fun g h => ?_
+  · simp only [candEntryRead_write hib.1, candEntryRead_write hix.1, getD_write_ne hab,
+      getD_write_self]
+  · funext t
+    rw [h.2.1, h.2.2, rankDigits, ofApprox]
+    refine (toDig_val (diffDigit_isSignedStream ?_ (zeroPaddedRankApprox_isScaledApprox _ _
+      fun i _ => isSignedStream_val _) t)).symm
+    rw [abs_of_nonneg Finset.kthLargest_nonneg]
+    exact Finset.kthLargest_le zero_le_one fun i _ => hvx g i
 
 /-- **The rank input of a group** as a digit procedure: the rank procedure (`rankBody`) over the
 entry size procedure `op` (`entrySize_digitProc`), with the candidate in the index register and
@@ -389,26 +450,12 @@ theorem cutoffRank_digitProc {d op cm sw ps ib rk rn J' b L s j : ℕ}
           descCount concreteParams.m p.walk N (dyadicSlack (groups M) j))
       (fun g t => (cutoffInputRead P read p N ζBits ηBits c margin M Y A j g .rank t).val) J' D
       (b + 5 * D + 19 * (2 * s + 1) + 49) := by
-  have hvx : ∀ g, E.At A Ok M j g → ∀ a, |streamVal fun t => (entrySizeExpr.digits
-      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val| ≤ 1 := fun g _ a =>
-    abs_streamVal_entrySize_le j g a
-  refine (rankBody_digitProc (x := fun g a t => (entrySizeExpr.digits
-      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val) hcm hsw hop
-    (fun g h a ha a' ha' => ⟨hib.at_write hbg (hix.at_write hig h.1
-      (by have := (hg g h.1.1).getD_lt rn; omega)) (by have := (hg g h.1.1).getD_lt rn; omega),
-      ?_⟩)
-    (fun _ _ _ _ => isSignedStream_val _)
-    (fun g h => ⟨(hil g h.1).1, (hil g h.1).2, hg g h.1.1⟩) hia hibp hab hpl
-    hD hM hW hG hps hd (fun g h => by rw [h.2.1]; unfold compatibleCapacity; positivity)
-    (fun g h a _ => (le_abs_self _).trans (hvx g h.1 a)) hrk hrn hJ).congr fun g h => ?_
-  · simp only [candEntryRead_write hib.1, candEntryRead_write hix.1, getD_write_ne hab,
-      getD_write_self]
-  · funext t
-    rw [cutoffInputRead_rank h.1.2.1, h.2.1, h.2.2, rankDigits, ofApprox]
-    refine (toDig_val (diffDigit_isSignedStream ?_ (zeroPaddedRankApprox_isScaledApprox _ _
-      fun i _ => isSignedStream_val _) t)).symm
-    rw [abs_of_nonneg Finset.kthLargest_nonneg]
-    exact Finset.kthLargest_le zero_le_one fun i _ => (le_abs_self _).trans (hvx g h.1 i)
+  refine (candRank_digitProc (F := entrySizeExpr.digits)
+    (fun _ he => (le_abs_self _).trans (NumExpr.abs_streamVal_digits_le (entrySizeExpr_valid he)))
+    hd hcm hsw hps hop hix
+    hib hig hbg hab hg hil hia hibp hrk hrn hpl hD hM hW hG
+    (by unfold compatibleCapacity; positivity) hJ).congr fun g h => ?_
+  rw [cutoffInputRead_rank h.1.2.1]
 
 /-- **The old default of a group** as a digit procedure: the delay by one place (`delayBody`) of
 the default of the previous group (`prevDefaultBody` over the default procedure `df`,

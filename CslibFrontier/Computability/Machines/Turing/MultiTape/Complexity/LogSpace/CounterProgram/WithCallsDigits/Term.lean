@@ -32,6 +32,7 @@ descriptor, so they are not constants of the program. Here they are read from gl
   `rangeBody` on the flag with the bound `0`.
 * `gateBody`: a digit procedure asked only if a test procedure (`TestProc`, a value procedure
   `ValProc` answering `0` or `1`) answers `1`, and the zero digit otherwise.
+* `zeroTestBody`: the test procedure of a global register holding `0`.
 
 ## Main results
 
@@ -43,6 +44,7 @@ descriptor, so they are not constants of the program. Here they are read from gl
   procedures, chosen by a global register.
 * `Turing.CounterProgram.WithCalls.Digits.termBody_digitProc`: the digits of the term.
 * `Turing.CounterProgram.WithCalls.Digits.gateBody_digitProc`: the gated digits.
+* `Turing.CounterProgram.WithCalls.Digits.zeroTestBody_testProc`: the test of a zero register.
 -/
 
 public section
@@ -206,6 +208,36 @@ theorem gateBody_digitProc {self tst d pl J D b n : ℕ} {Ok : List ℕ → Prop
     refine ⟨_, .seq hc (.ite_ge (by simp) (.seq (runs_assign_eq (r' := [0]) (hF _ (by omega))
       (hF _ (by omega)) (by simp [write])) r₂)), rfl, ?_⟩
     simp [hT]
+
+/-- Answer whether the global register `r` holds `0`. -/
+@[expose] def zeroTestBody (r : ℕ) : Stmt :=
+  .seq (.load 0 r) (.ite (.reg 0) (.const 1) (.assign 0 (.const 1)) (.assign 0 (.const 0)))
+
+/-- **The test of a zero register.** `zeroTestBody r` tests whether the global register `r` holds
+`0`, if one local register with a value at most `V` fits. -/
+theorem zeroTestBody_testProc {self r pl J V : ℕ} {Ok : List ℕ → Prop}
+    (hb : P.body self = zeroTestBody r) (hpl : pl ≠ r)
+    (hG : ∀ g, Ok g → ∀ t ≤ J, width (write g pl t) ≤ G) (hrV : ∀ g, Ok g → g.getD r 0 ≤ V)
+    (hV : 1 ≤ V) (hWV : 2 * (encNat V).length + 1 ≤ W) :
+    TestProc P w W G pl self Ok (fun g => decide (g.getD r 0 = 0)) J 0 := by
+  intro g hg t ht _ rfl
+  rw [hb]
+  have hF : ∀ r : List ℕ, r.length ≤ 1 → (∀ v ∈ r, v ≤ V) → Fits W G (write g pl t, r) :=
+    fun r hl hr => ⟨hG g hg t ht, width_le_of_le hr ((Nat.mul_le_mul_right _ hl).trans (by omega))⟩
+  have hrl : (write g pl t).getD r 0 = g.getD r 0 := by
+    rw [getD_write, ite_eq_right_iff.2 fun h => absurd h.symm hpl]
+  have hrV := hrV g hg
+  have hload : P.Runs w W G (.load 0 r) (write g pl t, []) 0 (write g pl t, [g.getD r 0]) :=
+    runs_load_eq (hF _ (by simp) (by simp)) (hF _ (by simp) (by simpa using hrV))
+      (by simp [write, hrl])
+  have hset : ∀ a ≤ 1, P.Runs w W G (.assign 0 (.const a)) (write g pl t, [g.getD r 0]) 0
+      (write g pl t, [a]) := fun a ha =>
+    runs_assign_eq (hF _ (by simp) (by simpa using hrV)) (hF _ (by simp) (by simp; omega))
+      (by simp [write, Expr.eval])
+  by_cases h0 : g.getD r 0 = 0
+  · exact ⟨_, .seq hload (.ite_lt (by simp [Expr.eval, h0]) (hset 1 le_rfl)), rfl, by simp [h0]⟩
+  · exact ⟨_, .seq hload (.ite_ge (by simp [Expr.eval]; omega) (hset 0 (by omega))), rfl,
+      by simp [h0]⟩
 
 /-! ### Branches -/
 

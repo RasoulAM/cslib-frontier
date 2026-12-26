@@ -31,6 +31,7 @@ stores a valid frame.
 
 * `encodedDefault_eq_shiftClip`: the default after a group as the shifted and clipped default
   expression.
+* `firstRank_digitProc`: the rank of the first coordinates of the candidate entries.
 * `default_defaultAt_of_valid`: the default procedure meets `DefaultAt` on valid frames.
 -/
 
@@ -216,6 +217,42 @@ theorem framedClip_digitProc {ι : Type} {e : NumExpr ι} {inp : List ℕ → ι
   rw [h.2.1]
   exact (toDig_val (diffDigit_isSignedStream (abs_shiftClipVal_le_one _ _)
     (shiftClipApprox_isScaledApprox _ (isSignedStream_val _)) t)).symm
+
+/-- **The first-rank input of the default** as a digit procedure: the rank procedure (`rankBody`)
+over the first coordinate of the candidate entries, asked with the signal register set to `0`
+(`signalEntry_digitProc`), answers the zero-padded rank of the first coordinates
+(`candRank_digitProc`) at the requests of the group whose registers `rk` and `rn` hold
+`concreteParams.K` and the number of candidates of the group. -/
+theorem firstRank_digitProc {op k ce d cm sw ps ib rk rn J' L s c₁ j : ℕ}
+    (hop : Q.body op = withPrimsBody [(E.signal, k)] A.budget E.group ce)
+    (hk : (Q.prim k).f ([M, j], w) = 0)
+    (hce : CandEntryAt P read p N ζBits ηBits c margin M Q w W G pl ce Ok Y A E J D α β c₁ j)
+    (hd : Q.body d = rankBody pl E.index ib rk rn cm ps) (hcm : Q.body cm = cmpBody pl op sw)
+    (hsw : Q.body sw = swapBody E.index ib op) (hps : Q.body ps = posBody pl op)
+    (hsig : E.signal ∉ Y.cur :: A.regs Y)
+    (hsgw : ∀ g, E.At A Ok M j g → E.At A Ok M j (write g E.signal 0))
+    (hsi : E.signal ≠ E.index) (hsl : ∀ g, E.At A Ok M j g → E.signal < g.length)
+    (hix : ScratchReg Ok Y A s E.index) (hib : ScratchReg Ok Y A s ib) (hig : E.index ≠ E.group)
+    (hbg : ib ≠ E.group) (hab : E.index ≠ ib) (hg : ∀ g, Ok g → Small L s g)
+    (hil : ∀ g, E.At A Ok M j g → E.index < g.length ∧ ib < g.length)
+    (hpl : E.signal ≠ pl ∧ A.budget ≠ pl ∧ E.group ≠ pl ∧ E.index ≠ pl ∧ ib ≠ pl ∧ rk ≠ pl ∧
+      rn ≠ pl ∧ pl < L)
+    (hD : 2 ≤ D) (hM : J + 1024 ≤ 2 ^ s) (hW : 16 * (2 * s + 1) ≤ W) (hG : L * (2 * s + 1) ≤ G)
+    (hJ : J' + 5 ≤ J) :
+    DigitProc Q w W G pl d (fun g => E.At A Ok M j g ∧ g.getD rk 0 = concreteParams.K ∧
+        g.getD rn 0 = CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j +
+          descCount concreteParams.m p.walk N (dyadicSlack (groups M) j))
+      (fun g t => (rankDigits concreteParams.K
+        (CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j +
+          descCount concreteParams.m p.walk N (dyadicSlack (groups M) j))
+        (fun i => candEntryRead P read p N ζBits ηBits c margin Y A j g i 0) t).val) J' D
+      (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1 + 5 * D + 19 * (2 * s + 1) + 49) := by
+  obtain ⟨hsp, hbp, hgp, hia, hibp, hrk, hrn, hpl⟩ := hpl
+  exact candRank_digitProc (F := fun e => e 0) (fun _ he => (le_abs_self _).trans (he 0))
+    hd hcm hsw hps
+    (signalEntry_digitProc hop hk hce hsig hsgw hsi (fun g h => hg g h.1) hsl hsp hbp hgp hpl
+      (by omega) (by omega) (by omega) hG) hix hib hig hbg hab hg hil hia hibp hrk hrn hpl hD hM hW
+    hG (FourthRootHierarchyParams.NormalizedRow.rank_pos concreteParams) hJ
 
 /-- **The default procedure of a group meets `DefaultAt` on valid frames** at the group `j`, given
 its three leaves: inside a frame (`withPrimsBody`) that sets the shift `gv` to `3 * d + 3` for the
