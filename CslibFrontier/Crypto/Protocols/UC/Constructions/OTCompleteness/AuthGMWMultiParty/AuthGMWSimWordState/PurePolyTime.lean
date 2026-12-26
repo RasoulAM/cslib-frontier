@@ -733,19 +733,14 @@ private theorem computable_mhBitWord_finFn {n : ℕ} {γ : Type} {eg : γ ↪ Li
     ComputableInPolyTime
       (fun a => corruptWireVoteWord (κ a) (h₀ a) (j a) (mh a) (hm a) (w a) (op a))
       eg (authGMWInputPort n).query := by
-  have hsymm : ComputableInPolyTime (authGMWInputEquiv n).symm
-      (encSum (encProd encNat (encProd (encFinEnum (Fin n)) encBool))
-        (encSum (encProd encNat encAuthGMWGateOp)
-          (encSum (encProd encNat (encFinEnum (Fin n))) (encSum encNat encNat))))
-      (authGMWInputPort n).query :=
-    ComputableInPolyTime.of_eq fun _ => by rw [authGMWInputPort_query_apply, Equiv.apply_symm_apply]
   have helim := authGMWWireOp_elim_poly n (eg := eg) (ed := (authGMWInputPort n).query)
     (fI := fun a owner =>
       (authGMWInputEquiv n).symm (.inl (w a, owner,
         if j a = owner then extractCorruptInputWord (κ a) (h₀ a) owner (mh a) (hm a) (w a)
         else false)))
     (fG := fun a g => (authGMWInputEquiv n).symm (.inr (.inl (w a, g))))
-    (hsymm.comp (by realize_ppt)) (hsymm.comp (by realize_ppt))
+    ((computable_authGMWInputEquiv_symm n).comp (by realize_ppt))
+    ((computable_authGMWInputEquiv_symm n).comp (by realize_ppt))
   exact (helim.comp (ComputableInPolyTime.id'.prod hop)).of_enc_eq fun a => by
     dsimp only [Function.comp_apply]
     cases op a <;> rfl

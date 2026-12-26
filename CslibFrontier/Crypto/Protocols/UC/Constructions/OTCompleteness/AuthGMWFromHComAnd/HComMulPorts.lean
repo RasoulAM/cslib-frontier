@@ -53,11 +53,15 @@ equivalence with interactive Turing machine UC [Canetti2020] is claimed.
 * `Cslib.Crypto.Protocols.UC.hcomMulIn`, `hcomMulPartyPort`, `hcomMulBackPort`,
   `hcomMulIdealNetPort`: per-party, two-party, backdoor, and statically routed ideal-network word
   ports for `fHComMul`.
+* `Cslib.Crypto.Protocols.UC.hcomMulBackdoorComputeMulArgs`: extractor for
+  `HComMulBackdoor.computeMul` arguments.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.computable_hcomAndOutput_toMul`: `HComAndOutput.toMul` is computable
   in polynomial time over `encHComAndOutput` and `encHComMulOutput`.
+* `Cslib.Crypto.Protocols.UC.computable_hcomMulBackdoorComputeMulArgs`:
+  `hcomMulBackdoorComputeMulArgs` is computable in polynomial time over `encHComMulBackdoor`.
 
 ## References
 
@@ -170,6 +174,25 @@ theorem computable_hcomAndOutput_toMul :
       (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   exact (helim.comp ((ComputableInPolyTime.const ()).prod .id')).of_enc_eq fun x => by
     cases x <;> rfl
+
+/-- Extract `(mId, corruptShare)` from `HComMulBackdoor.computeMul`, returning `none` otherwise.
+-/
+@[expose] def hcomMulBackdoorComputeMulArgs : HComMulBackdoor → Option (ℕ × Bool)
+  | .computeMul mId cs => some (mId, cs)
+  | _ => none
+
+/-- Extracting `computeMul` arguments from `HComMulBackdoor` is computable in polynomial time over
+`encHComMulBackdoor`. -/
+@[fun_prop]
+theorem computable_hcomMulBackdoorComputeMulArgs :
+    ComputableInPolyTime hcomMulBackdoorComputeMulArgs encHComMulBackdoor
+      (encSilentOption (encProd encNat encBool)) := by
+  refine ((encHComMulBackdoor_elim_polyTime (encP := encUnit)
+    (encE := encSilentOption (encProd encNat encBool))
+    (g0 := fun _ => none) (g1 := fun _ => none) (g2 := fun p => some p.2) (g3 := fun _ => none)
+    (g4 := fun _ => none) (g5 := fun _ => none) ?_ ?_ ?_ ?_ ?_ ?_).comp
+      ((ComputableInPolyTime.const ()).prod .id')).of_enc_eq fun q => by cases q <;> rfl
+  all_goals realize_ppt
 
 /- Encoded-word pin: `ack` encodes in 2 bits, each `none` entry of an empty request table encodes as
 the empty word under `encSilentOption`, and the trailing fixed-width per-party flags of `mulStatus`
