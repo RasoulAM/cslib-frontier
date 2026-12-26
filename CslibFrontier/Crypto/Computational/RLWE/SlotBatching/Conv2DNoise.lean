@@ -14,6 +14,7 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -289,21 +290,6 @@ private theorem toOuterMeasure_conv2DGame_le {m t q b ℓ c B_ksk B_v H W kH kW 
     exact (Probability.PMF.toOuterMeasure_bind_le_add inErrLaw _
       {v | ¬ ∀ i, |v.coeffs i| ≤ (B_v : ℤ)} ev _ fun v _ hv =>
         hpeel v fun _ => not_not.mp hv).trans (add_le_add (hin hact0) le_rfl)
-
-private theorem conv2DZeroPad_eq_zero_of_act_zero {R : Type*} [Semiring R] {H W kH kW : ℕ}
-    (K : Fin 2 → Fin kH → Fin kW → R) (img : Fin 2 → Fin H → Fin W → R)
-    (hact0 : slotConv2DActiveCount H W kH kW = 0) :
-    conv2DZeroPad K img = 0 :=
-  funext fun _ => funext fun _ => funext fun _ =>
-    Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ =>
-      dite_eq_right fun ⟨h1, h2⟩ => Nat.mul_ne_zero (by omega) (by omega) hact0
-
-private theorem conv2D_act_ne_zero_of_ne {R : Type*} [Semiring R] {H W kH kW : ℕ}
-    (K : Fin 2 → Fin kH → Fin kW → R) (img img' : Fin 2 → Fin H → Fin W → R)
-    (hne : conv2DZeroPad K img' ≠ conv2DZeroPad K img) :
-    slotConv2DActiveCount H W kH kW ≠ 0 := fun h0 =>
-  hne ((conv2DZeroPad_eq_zero_of_act_zero K img' h0).trans
-    (conv2DZeroPad_eq_zero_of_act_zero K img h0).symm)
 
 /-! ### 3. BFV Tail Bound, Sub-Gaussian Corollary, and Exact `= 1` Shift -/
 
@@ -628,7 +614,6 @@ theorem succProbability_bgvConv2DDecodeErrorGame_shift_eq_one {m t q b ℓ B_ksk
     rw [hcol, RingEquiv.apply_symm_apply, map_sub, Nat.cast_smul_eq_nsmul, map_nsmul,
       Pi.sub_apply, Pi.sub_apply, Pi.smul_apply, Pi.smul_apply, RingEquiv.apply_symm_apply,
       pack2D_apply, pack2D_apply, nsmul_eq_mul]
-  have hact_ne := conv2D_act_ne_zero_of_ne K img shiftImg hne
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   have hgame : bgvConv2DDecodeErrorGame hm ζ hprim hHW b ℓ sRLWELaw
         (inErrLaw.map (· + ((q / t : ℕ) : ℤ) • u)) rotErrLaw K img (conv2DZeroPad K img) =
@@ -651,12 +636,13 @@ theorem succProbability_bgvConv2DDecodeErrorGame_shift_eq_one {m t q b ℓ B_ksk
         ((batchEquiv hm ζ hprim).symm (pack2D hHW img)))
       (BGV.decrypt t) {false} 0 (fun _ => 0) (fun _ => hin) hrot
       fun s a v rotKeys hv hks => ?_).trans_eq (by simp)
-  obtain ⟨hph, hmod, hbd⟩ := BGV.phase_encrypt_add_shift s a v u (hv hact_ne) hu
-    ((batchEquiv hm ζ hprim).symm (pack2D hHW img))
   have hok := bgv_conv2D_decrypt_eq hm ζ hprim hHW hq_decomp s rotKeys hks K shiftImg
     (BGV.encrypt t s a (v + ((q / t : ℕ) : ℤ) • u)
       ((batchEquiv hm ζ hprim).symm (pack2D hHW img))) _
-    (fun _ => hph) (fun _ => hmod.trans hm_eq) (fun _ => hbd) (fun _ => hdec)
+    (fun hact => (BGV.phase_encrypt_add_shift s a v u (hv hact) hu _).1)
+    (fun hact => (BGV.phase_encrypt_add_shift s a v u (hv hact) hu _).2.1.trans hm_eq)
+    (fun hact => (BGV.phase_encrypt_add_shift s a v u (hv hact) hu _).2.2)
+    (fun _ => hdec)
   rw [hok, Set.mem_singleton_iff, decide_eq_true hne]
   decide
 
@@ -681,16 +667,8 @@ private theorem witC2n_tail_lt :
       (2 * Real.exp (-((4 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))))
     (if slotConv2DActiveCount 2 2 2 2 = 0 then (0 : ℝ≥0) else tail) +
       ((slotConv2DActiveCount 2 2 2 2 - 1 : ℕ) : ℝ≥0) * ((7 : ℝ≥0) * tail) < 1 := by
-  have hexp : (4096 : ℝ) ≤ Real.exp 12 := by
-    have hpow := pow_le_pow_left₀ (by norm_num)
-      (by linarith [Real.add_one_le_exp (1 : ℝ)] : (2 : ℝ) ≤ Real.exp 1) 12
-    rw [← Real.exp_natCast_mul] at hpow
-    norm_num at hpow
-    linarith
   have hinv : Real.exp (-((4 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 4096 :=
-    (Real.exp_le_exp.mpr (by norm_num : _ ≤ (-12 : ℝ))).trans <| by
-      rw [Real.exp_neg, one_div]
-      exact inv_anti₀ (by norm_num) hexp
+    (Real.exp_le_half_pow 12 (by norm_num)).trans_eq (by norm_num)
   have hle_r : ((2 ^ 3 : ℕ) : ℝ) *
       (2 * Real.exp (-((4 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))) ≤ 1 / 256 := by
     rw [NNReal.coe_one]
@@ -707,8 +685,8 @@ private theorem witC2n_tail_lt :
   simp only [slotConv2DActiveCount, NNReal.coe_add, NNReal.coe_mul, NNReal.coe_natCast,
     show min 2 2 * min 2 2 = 4 by decide, show (4 : ℕ) ≠ 0 by decide, ↓reduceIte,
     show (4 - 1 : ℕ) = 3 by decide]
-  rw [NNReal.coe_one] at ht
-  push_cast
+  norm_num at ht ⊢
+  rw [max_eq_left (by positivity)]
   linarith
 
 private theorem witC2n_coin_tail_zero :
@@ -718,12 +696,12 @@ private theorem witC2n_coin_tail_zero :
   rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
   obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
   refine hbad fun i => ?_
-  cases h : ω i <;> simp [witC2nCoinVal, h]
+  cases h : ω i <;> dsimp only [witC2nCoinVal] <;> rw [h] <;> decide
 
 -- W1: Non-degenerate `m = 3, d = 8, t = 17, ζ = 3, H = W = kH = kW = 2` (`3` active rotation
--- keys, `q = 2 ^ 28`, `b = 4, ℓ = 7`, `B_v = B_ksk = 4, σ = 1`, fair `±1` coins, distinct nonzero
--- kernel weights): proves `< 1` sub-Gaussian tails AND exact `= 1` shift failure for BOTH BFV
--- and BGV.
+-- keys, `q = 2 ^ 28`, `b = 4, ℓ = 7`, `B_v = B_ksk = 4, σ = 1`, fair `±1` coins, nonzero kernel
+-- weights distinct within each row): proves `< 1` sub-Gaussian tails AND exact `= 1` shift failure
+-- for BOTH BFV and BGV.
 private example :
     letI : Fact (Nat.Prime 17) := ⟨by decide⟩
     let hprim : IsPrimitiveRoot (3 : ZMod 17) (2 * 2 ^ 3) :=
@@ -787,9 +765,9 @@ private example :
       witC2nK witC2nImg 1 Negacyclic.abs_one_coeffs_le hbgvNe hdecBgvSh witC2n_coin_tail_zero
       (fun _ => witC2n_coin_tail_zero)⟩
 
--- W2: Boundary witnesses — `1 × 1` rotation-free kernel (universal arbitrary `rotErrLaw`, zero
+-- W2: Boundary witnesses — `1 × 1` rotation-free BGV kernel (universal arbitrary `rotErrLaw`, zero
 -- rotation keys charged) and `kH = 0` empty kernel (universal arbitrary `inErrLaw`, `rotErrLaw`,
--- `μ_in`, `val_in`, zero error charged).
+-- zero error charged for both BFV and BGV).
 private example :
     letI : Fact (Nat.Prime 17) := ⟨by decide⟩
     let hprim : IsPrimitiveRoot (3 : ZMod 17) (2 * 2 ^ 3) :=
