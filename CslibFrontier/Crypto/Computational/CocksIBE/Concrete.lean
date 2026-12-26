@@ -37,10 +37,10 @@ finite-control transfers, asymptotic recovery, and concrete factoring/fixed-modu
   `Encryption.advantage_bitwiseEncrypt_eq`.
 * **Finite-control concrete QR-to-IND-CPA transfer**: `CksQRWrapperOverhead`,
   `exists_withinControlProfile_qrDistinguisher`, `indcpaControlWithin_cocksPKE`,
-  `indcpa_cocksPKE_of_controlWithin`, and `wordINDCPA_cocksPKE_of_controlWithin` track explicit
-  reduction-independent finite-control overheads for `qrDistinguisher`, transfer concrete
-  `WithinQRControl` bounds to concrete `WithinStageControl` IND-CPA bounds, and recover uniform
-  strict-PPT `Encryption.INDCPA` and `Encryption.WordINDCPA`.
+  `indcpa_cocksPKE_of_controlWithin`, and `wordINDCPA_cocksPKE_of_controlWithin` track fixed
+  (existentially quantified) adversary-, `gen`-, and `ε`-independent finite-control overheads for
+  `qrDistinguisher`, transfer concrete `WithinQRControl` bounds to concrete `WithinStageControl`
+  IND-CPA bounds, and recover uniform strict-PPT `Encryption.INDCPA` and `Encryption.WordINDCPA`.
 * **Explicit `0`-query factoring and fixed-modulus breaks**: `factoringAdversary` (and its
   fixed-modulus specialization `fixedModulusAdversary`) runs Blum-root extraction `extractKey` and
   `decrypt` in polynomial time (`isPPT_factoringAdversary`), achieving concrete single-bit and
@@ -247,9 +247,14 @@ private noncomputable def cksGlue :
     let negY := (N - y % N) % N
     let t₁ ← sampleJacobiSign m n N
     let t₂ ← sampleJacobiSign false n N
-    let cY := encryptBitNat N y (unitOrOne N t₁)
-    let cNegY := encryptBitNat N negY (unitOrOne N t₂)
-    return (bit, encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY)))
+    let ct :=
+      if t₁.isSome && t₂.isSome then
+        let cY := encryptBitNat N y (t₁.getD 0)
+        let cNegY := encryptBitNat N negY (t₂.getD 0)
+        encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+      else
+        []
+    return (bit, ct)
 
 private def cksPrepGuess :
     (((ℕ × ℕ × ℕ) × Bool) × ChoiceOut Bool) × (Bool × List Bool) → ℕ × List Bool × List Bool
@@ -272,22 +277,28 @@ private noncomputable def qrDistinguisherSigned (adversary : Encryption.Adversar
     let negY' := (N - y % N) % N
     let t₁ ← sampleJacobiSign m n N
     let t₂ ← sampleJacobiSign false n N
-    let cY := encryptBitNat N y (unitOrOne N t₁)
-    let cNegY := encryptBitNat N negY' (unitOrOne N t₂)
-    let ct := encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+    let ct :=
+      if t₁.isSome && t₂.isSome then
+        let cY := encryptBitNat N y (t₁.getD 0)
+        let cNegY := encryptBitNat N negY' (t₂.getD 0)
+        encProd encNat encNat (if usePos then (cY, cNegY) else (cNegY, cY))
+      else
+        []
     let guess ← adversary.guess n choice.state ct
     return guess ^^ bit
 
-attribute [local fun_prop] computableInPolyTime_encryptBitNat
-  computableInPolyTime_unitOrOne isPPTOn_sampleJacobiSign
+attribute [local fun_prop] computableInPolyTime_encryptBitNat isPPTOn_sampleJacobiSign
 
 private theorem cksGlue_isPPT :
     IsPPTOn (encProd (encProd encQRInput encBool) (encChoiceOut encBool)) (encProd encBool encBits)
       cksGlue := by
+  have _ := @ComputableInPolyTime.optionIsSome
+  have _ := @ComputableInPolyTime.optionGetD
   realize_ppt [cksGlue]
 
-/-- Explicit finite-control overhead certificate for `qrDistinguisher adversary`: fixed wrapper
-overheads `ov : CksQRWrapperOverhead` independent of `adversary` and `n` lift any
+/-- Fixed (existentially quantified) adversary-, `gen`-, and `ε`-independent finite-control
+overhead certificate for `qrDistinguisher adversary`: fixed wrapper overheads
+`ov : CksQRWrapperOverhead` independent of `adversary`, `gen`, `ε`, and `n` lift any
 `WithinStageControl` adversary to `WithinQRControl`. -/
 theorem exists_withinControlProfile_qrDistinguisher :
     ∃ ov : CksQRWrapperOverhead,
@@ -315,23 +326,29 @@ theorem exists_withinControlProfile_qrDistinguisher :
     rw [eval_qrDistinguisher]
     simp only [qrDistinguisherSigned, id_eq, ProbComp.eval_bind]
 
-/-- **Finite-control concrete IND-CPA transfer for Cocks encryption**: transfers any concrete
-`WithinQRControl` QR bound `hQR` to a concrete `WithinStageControl` IND-CPA bound with factor-`2` QR
-loss and `15 / 2 ^ n` statistical slack. -/
-theorem indcpaControlWithin_cocksPKE {gen : ℕ → ProbComp ModulusDesc}
-    {ε : ℕ → ControlProfile → ℝ≥0}
-    (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
-    (hQR : Game.IndistinguishableWithin
-      (fun D n => qrRealGame (fun k => ProbComp.eval (gen k)) D n)
-      (fun D n => qrIdealGame (fun k => ProbComp.eval (gen k)) D n) WithinQRControl ε) :
-    ∃ ov : CksQRWrapperOverhead, Game.IndistinguishableWithin
-      (fun adversary n => ProbComp.eval (Encryption.game (keyGen gen) encrypt adversary false n))
-      (fun adversary n => ProbComp.eval (Encryption.game (keyGen gen) encrypt adversary true n))
-      (WithinStageControl encBool)
-      fun n B => 2 * ε n (ov.controlProfile B) + 15 / 2 ^ n := by
+/-- **Finite-control concrete IND-CPA transfer for Cocks encryption**: hoists fixed
+(existentially quantified) adversary-, `gen`-, and `ε`-independent wrapper overheads
+`ov : CksQRWrapperOverhead` ahead of `gen`, `ε`, `hblum`, `hsize`, and `hQR`, transferring any
+concrete `WithinQRControl` QR bound `hQR` to a concrete `WithinStageControl` IND-CPA bound with
+factor-`2` QR loss and `15 / 2 ^ n` statistical slack. -/
+theorem indcpaControlWithin_cocksPKE :
+    ∃ ov : CksQRWrapperOverhead,
+      ∀ {gen : ℕ → ProbComp ModulusDesc} {ε : ℕ → ControlProfile → ℝ≥0},
+        (∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q) →
+        (∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size) →
+        Game.IndistinguishableWithin
+          (fun D n => qrRealGame (fun k => ProbComp.eval (gen k)) D n)
+          (fun D n => qrIdealGame (fun k => ProbComp.eval (gen k)) D n) WithinQRControl ε →
+        Game.IndistinguishableWithin
+          (fun adversary n =>
+            ProbComp.eval (Encryption.game (keyGen gen) encrypt adversary false n))
+          (fun adversary n =>
+            ProbComp.eval (Encryption.game (keyGen gen) encrypt adversary true n))
+          (WithinStageControl encBool)
+          fun n B => 2 * ε n (ov.controlProfile B) + 15 / 2 ^ n := by
   obtain ⟨ov, htime⟩ := exists_withinControlProfile_qrDistinguisher
-  refine ⟨ov, fun n B adversary hA => (advantage_game_le_qr (hblum n) (hsize n) adversary).trans ?_⟩
+  refine ⟨ov, fun hblum hsize hQR n B adversary hA =>
+    (advantage_game_le_qr (hblum n) (hsize n) adversary).trans ?_⟩
   exact add_le_add (mul_le_mul_of_nonneg_left (hQR n _ _ (htime n adversary B hA)) zero_le)
     le_rfl
 
@@ -346,7 +363,8 @@ theorem indcpa_cocksPKE_of_controlWithin {gen : ℕ → ProbComp ModulusDesc}
       (fun D n => qrIdealGame (fun k => ProbComp.eval (gen k)) D n) WithinQRControl ε)
     (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile → Negligible fun n => ε n B) :
     Encryption.INDCPA (keyGen gen) encrypt := by
-  obtain ⟨ov, hconc⟩ := indcpaControlWithin_cocksPKE hblum hsize hQR
+  obtain ⟨ov, htrans⟩ := indcpaControlWithin_cocksPKE
+  have hconc := htrans hblum hsize hQR
   intro adversary hA
   obtain ⟨B, hc, hg, hw⟩ := hA.exists_withinStageControl
   have hqrNeg := hneg (ov.controlProfile B) (ov.polynomiallyBounded_profile hc hg)
@@ -416,7 +434,7 @@ private theorem exists_factoringAdversary_key {gen : ℕ → ProbComp ModulusDes
         (extractKey (encProd encNat encNat (factorN (ofBits (undelimit keys.1))))
           (ofBits (dropDelimited keys.1))) ct =
         decrypt (secretKey (d.p * d.q) usePos' rUnit'.val.val) ct := by
-  obtain ⟨d, hd, usePos, rUnit, aUnit, haEq, -, rfl⟩ := exists_keyGen_support hkeys
+  obtain ⟨d, hd, usePos, rUnit, aUnit, -, haEq, -, rfl⟩ := exists_keyGen_support hkeys
   have haMem : aUnit ∈ jacobiPosSet d.p d.q := by
     have hsq : rUnit ^ 2 ∈ quadResidueSet d.p d.q :=
       Finset.mem_filter.mpr ⟨Finset.mem_univ _, ⟨rUnit, pow_two rUnit⟩⟩
