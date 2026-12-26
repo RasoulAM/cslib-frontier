@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.FieldTheory.SplittingField.IsSplittingField
 import CslibFrontier.Foundations.FieldTheory.Finite.PolynomialExponent
 import Mathlib.FieldTheory.Finite.Basic
@@ -85,6 +86,12 @@ private theorem finrank_X_pow_sub_one_of_least {q n m : ℕ} [Fact q.Prime]
   rw [he, ZMod.card] at h
   exact h.unique ⟨⟨hm, hd⟩, fun i hi =>
     Nat.le_of_not_lt fun hlt => hs ⟨i, hlt⟩ hi.1 hi.2⟩
+
+/-- The splitting field for the length-85 binary BCH construction has degree eight
+over the binary field [Roth2006], Example 5.8. -/
+theorem finrank_splittingField_X_pow_85_sub_one (L : Type*) [Field L] [Algebra (ZMod 2) L]
+    [IsSplittingField (ZMod 2) L (X ^ 85 - 1)] : Module.finrank (ZMod 2) L = 8 := by
+  apply finrank_X_pow_sub_one_of_least (n := 85) <;> decide
 
 private example (L : Type*) [Field L] [Algebra (ZMod 2) L]
     [IsSplittingField (ZMod 2) L (X ^ 9 - 1)] : Module.finrank (ZMod 2) L = 6 := by
