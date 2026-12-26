@@ -151,6 +151,17 @@ theorem stepN_end_unique {a b : ℕ} {x y y' : σ × κ} (h : t.stepN a x = some
   | zero => cases h'; rfl
   | succ k => rw [Tour.stepN_succ', hy] at h'; cases h'
 
+/-- A first state of a run that a test accepts is unique. -/
+theorem first_stop_unique {stop : σ × κ → Bool} {x y y' : σ × κ} {k k' : ℕ}
+    (h : t.stepN k x = some y) (hs : stop y = true)
+    (hno : ∀ j < k, ∀ y'', t.stepN j x = some y'' → stop y'' = false)
+    (h' : t.stepN k' x = some y') (hs' : stop y' = true)
+    (hno' : ∀ j < k', ∀ y'', t.stepN j x = some y'' → stop y'' = false) : y = y' := by
+  rcases lt_trichotomy k k' with hk | rfl | hk
+  · simp [hno' k hk y h] at hs
+  · exact Option.some_injective _ (h.symm.trans h')
+  · simp [hno k' hk y' h'] at hs'
+
 private theorem Sound.lt_of_stepN (hs : t.Sound L) {n h : ℕ} {x y : σ × κ} (hx : L x)
     (hb : t.Below h y) (hn : t.stepN n x = some y) : n < h := by
   induction n generalizing y h with

@@ -8,7 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WordRAM.AddressSpace
-public import CslibFrontier.DataStructure.StateTransition
+public import CslibFrontier.DataStructure.Memory.Spec
+import CslibFrontier.DataStructure.Memory.Frame
 import CslibFrontier.DataStructure.StateTransition.OfFn
 
 /-!
@@ -58,6 +59,12 @@ until their first caller. All definitions and results are original library infra
   peak frontier along the width-free run of a client program.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.weaken`: transport of a client program along a
   pointwise inclusion of port capabilities `σ₁ ≤ σ₂` via `PFunctor.FreeM.liftM`.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.onPort`: embedding of a flat `Memory.Prog` onto a
+  writable port `t` via `PFunctor.FreeM.liftM`, mapping `alloc` and `allocDirty` to `Op.len t` for
+  non-allocating runs.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.growBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.shrinkBy`: iterated `grow` and `shrink` client
+  programs of length `n` on a single port.
 
 ## Main results
 
@@ -76,13 +83,32 @@ until their first caller. All definitions and results are original library infra
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.cost_weaken`,
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.peak_weaken`: capability weakening preserves
   result, final store, history admissibility, cost, and pointwise peak frontier.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientResult_onPort`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientState_onPort`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.validHistory_onPort`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.cost_onPort`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.peak_onPort`: result, final store, history
+  admissibility, cost, and pointwise peak frontier laws for `onPort` (on admissible non-allocating
+  runs at port width at least `w` for result, final store, and cost, on non-allocating runs at port
+  width `w` for admissibility, and unconditionally for `peak_onPort`).
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientState_growBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.validHistory_growBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.cost_growBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.peak_growBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientState_shrinkBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.validHistory_shrinkBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.cost_shrinkBy`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.peak_shrinkBy`: final store, admissibility,
+  unit-charge cost, and pointwise peak frontier laws for `growBy` and `shrinkBy`.
 -/
 
 public section
 
 namespace Cslib.DataStructure.WordRAM.AddressSpace.Store
 
-open Cslib.WordRAM (AddressSpaceMode AddressSpaceSig AddressSpaceStore Fits)
+open Cslib.WordRAM
+  (AddressSpaceMode AddressSpaceSig AddressSpaceStore Fits clear clear_zero fits_zero)
+open Cslib.WordRAM.AddressSpace (pop?_eq_some push?_eq_some write?_eq_some)
 
 universe u
 
@@ -189,6 +215,31 @@ intermediate, and final stores along the width-free run. -/
     | .shrink t ht => shrink t (And.right (And.right (hσ t)) ht)
     | .len t => PFunctor.FreeM.lift (P := ⟨Op σ₂, Op.Result⟩) (.len t)
     | .width t => width t) p
+
+/-- Embed a flat `Memory.Prog` onto writable port `t`. Reads and writes target port `t`; `alloc` and
+`allocDirty` map to `Op.len t`, matching `Memory.spec w` on every admissible non-allocating run at
+port width at least `w` (where every write succeeds in `AddressSpace.write?` and the final frontier
+stays at most `(s t).frontier`, forcing every allocation count to be `0`). -/
+@[expose] def onPort {σ : AddressSpaceSig ι} {α : Type}
+    (t : ι) (ht : (σ t).canWrite = true) (p : Memory.Prog α) : Prog σ α :=
+  PFunctor.FreeM.liftM (P := ⟨Memory.Op, Memory.Op.Result⟩) (m := Prog σ) (fun (o : Memory.Op) =>
+    match o with
+    | .read a => read t a
+    | .write a v => write t ht a v
+    | .alloc _ | .allocDirty _ => PFunctor.FreeM.lift (P := ⟨Op σ, Op.Result⟩) (.len t)) p
+
+/-- Append `n` zero-initialized cells to growable port `t` by repeating `Store.grow`. -/
+@[expose] def growBy {σ : AddressSpaceSig ι} (t : ι) (ht : (σ t).canGrow = true) :
+    ℕ → Prog σ Unit
+  | 0 => pure ()
+  | n + 1 => (grow t ht).bind fun _ => growBy t ht n
+
+/-- Pop `n` cells from shrinkable port `t` by repeating `Store.shrink`, clearing each released slot
+to `0`. -/
+@[expose] def shrinkBy {σ : AddressSpaceSig ι} (t : ι) (ht : (σ t).canShrink = true) :
+    ℕ → Prog σ Unit
+  | 0 => pure ()
+  | n + 1 => (shrink t ht).bind fun _ => shrinkBy t ht n
 
 /-! ## Width independence, sequencing, read-only framing, and weakening laws -/
 
@@ -299,6 +350,339 @@ theorem peak_weaken (hσ : σ₁ ≤ σ₂) (p : Prog σ₁ α) (s : AddressSpac
   | pure _ => rfl
   | liftBind o _ ih => cases o <;> exact congrArg (max _) (ih _ _)
 
+/-! ## Single-port embedding and bulk resize laws -/
+
+private theorem mem_alloc_eq_zero {w k fr : ℕ} {m : ℕ → ℕ} {p : Memory.Prog α}
+    (hfr : ((Memory.spec w).clientState ⟨m, fr + k⟩ p).frontier ≤ fr) : k = 0 := by
+  have hle : fr + k ≤ ((Memory.spec w).clientState ⟨m, fr + k⟩ p).frontier :=
+    Memory.frontier_le_clientState (w := w) ⟨m, fr + k⟩ p
+  omega
+
+private theorem mem_alloc_step {w k fr : ℕ} {m : ℕ → ℕ} {p : Memory.Prog α}
+    (hfr : ((Memory.spec w).clientState ⟨clear m fr k, fr + k⟩ p).frontier ≤ fr) :
+    k = 0 ∧ (⟨clear m fr k, fr + k⟩ : Memory.State) = ⟨m, fr⟩ ∧
+      ((Memory.spec w).clientState ⟨m, fr⟩ p).frontier ≤ fr := by
+  obtain rfl : k = 0 := mem_alloc_eq_zero hfr
+  have hcl : (⟨clear m fr 0, fr + 0⟩ : Memory.State) = ⟨m, fr⟩ :=
+    Memory.State.ext (clear_zero _ _) rfl
+  exact ⟨rfl, hcl, hcl ▸ hfr⟩
+
+private theorem write_getD {b : Cslib.WordRAM.AddressSpace} {a v : ℕ}
+    (ha : a < b.frontier) (hv : Fits b.width v) :
+    (b.write? a v).getD b = ⟨b.width, b.frontier, Function.update b.mem a v⟩ := by
+  rw [write?_eq_some.mpr ⟨ha, hv, rfl⟩, Option.getD_some]
+
+private theorem push_zero_getD (b : Cslib.WordRAM.AddressSpace) :
+    (b.push? 0).getD b = ⟨b.width, b.frontier + 1, Function.update b.mem b.frontier 0⟩ := by
+  rw [push?_eq_some.mpr ⟨fits_zero b.width, rfl⟩, Option.getD_some]
+
+private theorem pop_getD {b : Cslib.WordRAM.AddressSpace} (h : 1 ≤ b.frontier) :
+    b.pop?.getD b = ⟨b.width, b.frontier - 1, Function.update b.mem (b.frontier - 1) 0⟩ := by
+  rw [pop?_eq_some.mpr ⟨h, rfl⟩, Option.getD_some]
+
+private theorem onPort_run (t : ι) (ht : (σ t).canWrite = true) (w : ℕ)
+    (p : Memory.Prog α) (s : AddressSpaceStore ι) (hw : w ≤ (s t).width)
+    (hv : (Memory.spec w).ValidHistory ⟨(s t).mem, (s t).frontier⟩
+      ((Memory.spec w).clientHistory ⟨(s t).mem, (s t).frontier⟩ p))
+    (hfr : ((Memory.spec w).clientState ⟨(s t).mem, (s t).frontier⟩ p).frontier ≤
+      (s t).frontier) :
+    let ms : Memory.State := ⟨(s t).mem, (s t).frontier⟩
+    (spec σ w).clientResult s (onPort t ht p) = (Memory.spec w).clientResult ms p ∧
+    (spec σ w).clientState s (onPort t ht p) =
+      Function.update s t
+        ⟨(s t).width, (s t).frontier, ((Memory.spec w).clientState ms p).mem⟩ ∧
+    cost (onPort t ht p) s =
+      (Memory.spec 0).totalCost Memory.charge ms ((Memory.spec 0).clientHistory ms p) := by
+  induction p generalizing s with
+  | pure _ => exact ⟨rfl, (Function.update_eq_self t s).symm, rfl⟩
+  | liftBind o cont ih =>
+    cases o with
+    | read a =>
+      obtain ⟨hr, hs, hc⟩ := ih ((s t).mem a) s hw hv.2 hfr
+      exact ⟨hr, hs, congrArg (1 + ·) hc⟩
+    | write a v =>
+      obtain ⟨⟨ha, hfv⟩, hv'⟩ := hv
+      let s₁ := Function.update s t (((s t).write? a v).getD (s t))
+      have hs₁ : s₁ t = ⟨(s t).width, (s t).frontier, Function.update (s t).mem a v⟩ := by
+        simp only [s₁, Function.update_self, write_getD ha (hfv.mono hw)]
+      have hih := ih () s₁ (hw.trans_eq (congrArg Cslib.WordRAM.AddressSpace.width hs₁).symm) (by
+        rw [hs₁]
+        exact hv') (by
+        rw [hs₁]
+        exact hfr)
+      dsimp only at hih
+      rw [hs₁] at hih
+      obtain ⟨hr, hs, hc⟩ := hih
+      exact ⟨hr, hs.trans (Function.update_idem ..), congrArg (1 + ·) hc⟩
+    | alloc k =>
+      obtain ⟨rfl, hcl, hfr₀⟩ := mem_alloc_step hfr
+      have hv₀ : (Memory.spec w).ValidHistory ⟨(s t).mem, (s t).frontier⟩
+          ((Memory.spec w).clientHistory ⟨(s t).mem, (s t).frontier⟩ (cont (s t).frontier)) := by
+        rw [← hcl]
+        exact hv.2
+      obtain ⟨hr, hs, hc⟩ := ih (s t).frontier s hw hv₀ hfr₀
+      exact ⟨hr.trans (congrArg
+          (fun m => (Memory.spec w).clientResult m (cont (s t).frontier)) hcl.symm),
+        hs.trans (congrArg (fun m => Function.update s t
+          ⟨(s t).width, (s t).frontier,
+            ((Memory.spec w).clientState m (cont (s t).frontier)).mem⟩) hcl.symm),
+        congrArg (1 + ·) (hc.trans (congrArg (fun m =>
+          (Memory.spec 0).totalCost Memory.charge m
+            ((Memory.spec 0).clientHistory m (cont (s t).frontier))) hcl.symm))⟩
+    | allocDirty k =>
+      have hk : k = 0 := mem_alloc_eq_zero hfr
+      subst hk
+      obtain ⟨hr, hs, hc⟩ := ih (s t).frontier s hw hv.2 hfr
+      exact ⟨hr, hs, congrArg (1 + ·) hc⟩
+
+/-- On an admissible non-allocating run over a port of cell width at least `w`, `onPort` returns
+the same value as `Memory.spec w` on port `t`. -/
+theorem clientResult_onPort (t : ι) (ht : (σ t).canWrite = true) (w : ℕ)
+    (p : Memory.Prog α) (s : AddressSpaceStore ι) (hw : w ≤ (s t).width)
+    (hv : (Memory.spec w).ValidHistory ⟨(s t).mem, (s t).frontier⟩
+      ((Memory.spec w).clientHistory ⟨(s t).mem, (s t).frontier⟩ p))
+    (hfr : ((Memory.spec w).clientState ⟨(s t).mem, (s t).frontier⟩ p).frontier ≤
+      (s t).frontier) :
+    (spec σ w).clientResult s (onPort t ht p) =
+      (Memory.spec w).clientResult ⟨(s t).mem, (s t).frontier⟩ p :=
+  (onPort_run t ht w p s hw hv hfr).1
+
+/-- On an admissible non-allocating run over a port of cell width at least `w`, `onPort` updates
+only port `t`'s backing memory to match `Memory.spec w`, preserving port `t`'s width and frontier
+and every other port. -/
+theorem clientState_onPort (t : ι) (ht : (σ t).canWrite = true) (w : ℕ)
+    (p : Memory.Prog α) (s : AddressSpaceStore ι) (hw : w ≤ (s t).width)
+    (hv : (Memory.spec w).ValidHistory ⟨(s t).mem, (s t).frontier⟩
+      ((Memory.spec w).clientHistory ⟨(s t).mem, (s t).frontier⟩ p))
+    (hfr : ((Memory.spec w).clientState ⟨(s t).mem, (s t).frontier⟩ p).frontier ≤
+      (s t).frontier) :
+    (spec σ w).clientState s (onPort t ht p) =
+      Function.update s t
+        ⟨(s t).width, (s t).frontier,
+          ((Memory.spec w).clientState ⟨(s t).mem, (s t).frontier⟩ p).mem⟩ :=
+  let ⟨_, hs, _⟩ := onPort_run t ht w p s hw hv hfr
+  hs
+
+/-- On a non-allocating run over a port of cell width `w` whose allocated cells fit in `w` bits,
+`onPort` preserves and reflects history admissibility. -/
+theorem validHistory_onPort (t : ι) (ht : (σ t).canWrite = true) (w : ℕ)
+    (p : Memory.Prog α) (s : AddressSpaceStore ι)
+    (hw : (s t).width = w) (hmem : ∀ a < (s t).frontier, Fits w ((s t).mem a))
+    (hfr : ((Memory.spec w).clientState ⟨(s t).mem, (s t).frontier⟩ p).frontier ≤
+      (s t).frontier) :
+    (spec σ w).ValidHistory s ((spec σ w).clientHistory s (onPort t ht p)) ↔
+      (Memory.spec w).ValidHistory ⟨(s t).mem, (s t).frontier⟩
+        ((Memory.spec w).clientHistory ⟨(s t).mem, (s t).frontier⟩ p) := by
+  induction p generalizing s with
+  | pure _ => exact Iff.rfl
+  | liftBind o cont ih =>
+    cases o with
+    | read a =>
+      exact and_congr ⟨And.left, fun ha => ⟨ha, hmem a ha⟩⟩ (ih ((s t).mem a) s hw hmem hfr)
+    | write a v =>
+      let s₁ := Function.update s t (((s t).write? a v).getD (s t))
+      have htail (ha : a < (s t).frontier) (hfv : Fits w v) :
+          (spec σ w).ValidHistory s₁ ((spec σ w).clientHistory s₁ (onPort t ht (cont ()))) ↔
+            (Memory.spec w).ValidHistory ⟨Function.update (s t).mem a v, (s t).frontier⟩
+              ((Memory.spec w).clientHistory ⟨Function.update (s t).mem a v, (s t).frontier⟩
+                (cont ())) := by
+        have hs₁ : s₁ t = ⟨(s t).width, (s t).frontier, Function.update (s t).mem a v⟩ := by
+          simp only [s₁, Function.update_self, write_getD ha (hw.symm ▸ hfv)]
+        have hmem₁ : ∀ b < (s₁ t).frontier, Fits w ((s₁ t).mem b) := by
+          rw [hs₁]
+          intro b hb
+          rcases eq_or_ne b a with rfl | hne
+          · simpa only [Function.update_self] using hfv
+          · simpa only [Function.update_of_ne hne] using hmem b hb
+        have hih := ih () s₁ ((congrArg Cslib.WordRAM.AddressSpace.width hs₁).trans hw) hmem₁ (by
+          rw [hs₁]
+          exact hfr)
+        rw [hs₁] at hih
+        exact hih
+      exact ⟨fun ⟨⟨ha, hfv⟩, hr⟩ => ⟨⟨ha, hw ▸ hfv⟩, (htail ha (hw ▸ hfv)).mp hr⟩,
+        fun ⟨⟨ha, hfv⟩, hr⟩ => ⟨⟨ha, hw.symm ▸ hfv⟩, (htail ha hfv).mpr hr⟩⟩
+    | alloc k =>
+      obtain ⟨rfl, hcl, hfr₀⟩ := mem_alloc_step hfr
+      refine and_congr_right fun _ => (ih (s t).frontier s hw hmem hfr₀).trans ?_
+      exact iff_of_eq (congrArg (fun m => (Memory.spec w).ValidHistory m
+        ((Memory.spec w).clientHistory m (cont (s t).frontier))) hcl.symm)
+    | allocDirty k =>
+      have hk : k = 0 := mem_alloc_eq_zero hfr
+      subst hk
+      exact and_congr_right fun _ => ih (s t).frontier s hw hmem hfr
+
+/-- On an admissible non-allocating run over a port of cell width at least `w`, the unit-charge
+cost of `onPort` equals the `Memory.charge` total cost of `p` on port `t`. -/
+theorem cost_onPort (t : ι) (ht : (σ t).canWrite = true) (w : ℕ)
+    (p : Memory.Prog α) (s : AddressSpaceStore ι) (hw : w ≤ (s t).width)
+    (hv : (Memory.spec w).ValidHistory ⟨(s t).mem, (s t).frontier⟩
+      ((Memory.spec w).clientHistory ⟨(s t).mem, (s t).frontier⟩ p))
+    (hfr : ((Memory.spec w).clientState ⟨(s t).mem, (s t).frontier⟩ p).frontier ≤
+      (s t).frontier) :
+    cost (onPort t ht p) s =
+      (Memory.spec 0).totalCost Memory.charge ⟨(s t).mem, (s t).frontier⟩
+        ((Memory.spec 0).clientHistory ⟨(s t).mem, (s t).frontier⟩ p) :=
+  let ⟨_, _, hc⟩ := onPort_run t ht w p s hw hv hfr
+  hc
+
+/-- `onPort` never alters any port's frontier, so its pointwise peak equals the initial frontier of
+every port. -/
+theorem peak_onPort (t : ι) (ht : (σ t).canWrite = true)
+    (p : Memory.Prog α) (s : AddressSpaceStore ι) (q : ι) :
+    peak (onPort t ht p) s q = (s q).frontier := by
+  induction p generalizing s with
+  | pure _ => rfl
+  | liftBind o _ ih =>
+    cases o with
+    | read _ | alloc _ | allocDirty _ =>
+      exact (congrArg (max (s q).frontier) (ih _ s)).trans (max_self _)
+    | write a v =>
+      let s₁ := Function.update s t (((s t).write? a v).getD (s t))
+      have hfq : (s₁ q).frontier = (s q).frontier := by
+        rcases eq_or_ne q t with rfl | hne
+        · simp only [s₁, Function.update_self, Cslib.WordRAM.AddressSpace.write?]
+          split_ifs <;> rfl
+        · simp only [s₁, Function.update_of_ne hne]
+      exact (congrArg (max (s q).frontier) ((ih () s₁).trans hfq)).trans (max_self _)
+
+/-- When port `t` is zeroed at and above its frontier, `growBy t ht n` advances port `t`'s frontier
+by `n` and keeps its backing map verbatim. -/
+theorem clientState_growBy (t : ι) (ht : (σ t).canGrow = true) (w n : ℕ)
+    (s : AddressSpaceStore ι) (hz : ∀ a, (s t).frontier ≤ a → (s t).mem a = 0) :
+    (spec σ w).clientState s (growBy t ht n) =
+      Function.update s t ⟨(s t).width, (s t).frontier + n, (s t).mem⟩ := by
+  induction n generalizing s with
+  | zero => exact (Function.update_eq_self t s).symm
+  | succ n ih =>
+    let s₁ := Function.update s t (((s t).push? 0).getD (s t))
+    have hm : Function.update (s t).mem (s t).frontier 0 = (s t).mem :=
+      Function.update_eq_self_iff.mpr (hz _ le_rfl).symm
+    have hs₁ : s₁ t = ⟨(s t).width, (s t).frontier + 1, (s t).mem⟩ := by
+      simp only [s₁, Function.update_self, push_zero_getD, hm]
+    have hih := ih s₁ (by
+      rw [hs₁]
+      exact fun a ha => hz a (Nat.le_of_succ_le ha))
+    rw [hs₁] at hih
+    refine hih.trans ((Function.update_idem ..).trans ?_)
+    exact congrArg _ (Cslib.WordRAM.AddressSpace.ext rfl (Nat.add_right_comm _ _ _) rfl)
+
+/-- `growBy t ht n` is admissible at width `w` iff either `n = 0` or the grown frontier fits in `w`
+bits. -/
+theorem validHistory_growBy (t : ι) (ht : (σ t).canGrow = true) (w n : ℕ)
+    (s : AddressSpaceStore ι) :
+    (spec σ w).ValidHistory s ((spec σ w).clientHistory s (growBy t ht n)) ↔
+      (0 < n → Fits w ((s t).frontier + n)) := by
+  induction n generalizing s with
+  | zero => exact ⟨fun _ h => absurd h (Nat.not_lt_zero 0), fun _ => trivial⟩
+  | succ n ih =>
+    let s₁ := Function.update s t (((s t).push? 0).getD (s t))
+    have hih := ih s₁
+    rw [show (s₁ t).frontier = (s t).frontier + 1 by
+        simp only [s₁, Function.update_self, push_zero_getD],
+      Nat.add_right_comm] at hih
+    refine (and_congr_right fun _ => hih).trans ?_
+    change (Fits w ((s t).frontier + 1) ∧ (0 < n → Fits w ((s t).frontier + n + 1))) ↔
+      (0 < n + 1 → Fits w ((s t).frontier + n + 1))
+    cases n with
+    | zero =>
+      exact ⟨fun ⟨h1, _⟩ _ => h1, fun h => ⟨h Nat.one_pos, fun h0 => absurd h0 (by omega)⟩⟩
+    | succ m =>
+      exact ⟨fun ⟨_, h2⟩ _ => h2 (Nat.succ_pos m),
+        fun h => ⟨lt_of_le_of_lt (by omega) (h (Nat.succ_pos _)), fun _ => h (Nat.succ_pos _)⟩⟩
+
+/-- `growBy t ht n` performs exactly `n` store operations. -/
+theorem cost_growBy (t : ι) (ht : (σ t).canGrow = true) (n : ℕ) (s : AddressSpaceStore ι) :
+    cost (growBy t ht n) s = n := by
+  induction n generalizing s with
+  | zero => rfl
+  | succ n ih => exact (congrArg (1 + ·) (ih _)).trans (Nat.add_comm 1 n)
+
+/-- `growBy t ht n` peaks at `(s t).frontier + n` on port `t` and `(s q).frontier` elsewhere. -/
+theorem peak_growBy (t : ι) (ht : (σ t).canGrow = true) (n : ℕ)
+    (s : AddressSpaceStore ι) (q : ι) :
+    peak (growBy t ht n) s q = if q = t then (s t).frontier + n else (s q).frontier := by
+  induction n generalizing s with
+  | zero =>
+    rcases eq_or_ne q t with rfl | hne
+    · simp only [↓reduceIte, Nat.add_zero]
+      rfl
+    · simp only [hne, ↓reduceIte]
+      rfl
+  | succ n ih =>
+    let s₁ := Function.update s t (((s t).push? 0).getD (s t))
+    refine (congrArg (max (s q).frontier) (ih s₁)).trans ?_
+    rcases eq_or_ne q t with rfl | hne
+    · simp only [s₁, ↓reduceIte, Function.update_self, push_zero_getD]
+      omega
+    · simp only [s₁, hne, ↓reduceIte, Function.update_of_ne hne]
+      exact max_self _
+
+/-- When `n ≤ (s t).frontier`, `shrinkBy t ht n` lowers port `t`'s frontier by `n` and clears the
+`n` released cells with `Cslib.WordRAM.clear`. -/
+theorem clientState_shrinkBy (t : ι) (ht : (σ t).canShrink = true) (w n : ℕ)
+    (s : AddressSpaceStore ι) (hn : n ≤ (s t).frontier) :
+    (spec σ w).clientState s (shrinkBy t ht n) =
+      Function.update s t
+        ⟨(s t).width, (s t).frontier - n, clear (s t).mem ((s t).frontier - n) n⟩ := by
+  induction n generalizing s with
+  | zero =>
+    simp only [Nat.sub_zero, clear_zero]
+    exact (Function.update_eq_self t s).symm
+  | succ n ih =>
+    let s₁ := Function.update s t ((s t).pop?.getD (s t))
+    have hs₁ : s₁ t =
+        ⟨(s t).width, (s t).frontier - 1, Function.update (s t).mem ((s t).frontier - 1) 0⟩ := by
+      simp only [s₁, Function.update_self, pop_getD (show 1 ≤ (s t).frontier by omega)]
+    have hih := ih s₁ (by
+      simp only [hs₁]
+      omega)
+    simp only [hs₁] at hih
+    refine hih.trans ((Function.update_idem ..).trans ?_)
+    congr 1
+    refine Cslib.WordRAM.AddressSpace.ext rfl (Nat.sub_right_comm _ _ _) (funext fun a => ?_)
+    simp only [clear, Function.update_apply]
+    split_ifs <;> first | rfl | omega
+
+/-- `shrinkBy t ht n` is admissible at width `w` iff `n ≤ (s t).frontier`. -/
+theorem validHistory_shrinkBy (t : ι) (ht : (σ t).canShrink = true) (w n : ℕ)
+    (s : AddressSpaceStore ι) :
+    (spec σ w).ValidHistory s ((spec σ w).clientHistory s (shrinkBy t ht n)) ↔
+      n ≤ (s t).frontier := by
+  induction n generalizing s with
+  | zero => exact ⟨fun _ => Nat.zero_le _, fun _ => trivial⟩
+  | succ n ih =>
+    let s₁ := Function.update s t ((s t).pop?.getD (s t))
+    have hstep (h1 : 1 ≤ (s t).frontier) :
+        (spec σ w).ValidHistory s₁ ((spec σ w).clientHistory s₁ (shrinkBy t ht n)) ↔
+          n ≤ (s t).frontier - 1 :=
+      (ih s₁).trans (iff_of_eq (congrArg (n ≤ ·) (by
+        simp only [s₁, Function.update_self, pop_getD h1])))
+    refine (and_congr_right hstep).trans ?_
+    omega
+
+/-- `shrinkBy t ht n` performs exactly `n` store operations. -/
+theorem cost_shrinkBy (t : ι) (ht : (σ t).canShrink = true) (n : ℕ) (s : AddressSpaceStore ι) :
+    cost (shrinkBy t ht n) s = n := by
+  induction n generalizing s with
+  | zero => rfl
+  | succ n ih => exact (congrArg (1 + ·) (ih _)).trans (Nat.add_comm 1 n)
+
+/-- `shrinkBy t ht n` never raises any port's frontier, so its pointwise peak equals the initial
+frontier of every port. -/
+theorem peak_shrinkBy (t : ι) (ht : (σ t).canShrink = true) (n : ℕ)
+    (s : AddressSpaceStore ι) (q : ι) :
+    peak (shrinkBy t ht n) s q = (s q).frontier := by
+  induction n generalizing s with
+  | zero => rfl
+  | succ n ih =>
+    let s₁ := Function.update s t ((s t).pop?.getD (s t))
+    refine (congrArg (max (s q).frontier) (ih s₁)).trans ?_
+    rcases eq_or_ne q t with rfl | hne
+    · simp only [s₁, Function.update_self, Cslib.WordRAM.AddressSpace.pop?]
+      split_ifs <;> simp only [Option.getD_some, Option.getD_none] <;> omega
+    · simp only [s₁, Function.update_of_ne hne]
+      exact max_self _
+
 end Laws
 
 -- Boundary witness: width-free `step` vs. `valid` for cell-width-0 write and `w = 0` grow/shrink.
@@ -325,6 +709,61 @@ private example :
     Cslib.WordRAM.AddressSpace.write?, Cslib.WordRAM.AddressSpace.push?,
     Cslib.WordRAM.AddressSpace.pop?, hnf, Cslib.WordRAM.fits_zero, h10, h11,
     and_false, ↓reduceIte, Option.getD_some, Option.getD_none, Nat.zero_add, Nat.sub_self]
+
+-- Boundary witness: `onPort` (`alloc 0` vs. `alloc 1`), `growBy` at `w = 0`, and `shrinkBy`
+-- (empty `n = 0` vs. `n = 2` on a 1-cell port with nonzero cell `1` above the frontier).
+private example :
+    let σ : AddressSpaceSig Unit := fun _ => .readWrite .full
+    let sEmpty : AddressSpaceStore Unit := fun _ => ⟨0, 0, fun _ => 0⟩
+    let sOne : AddressSpaceStore Unit := fun _ => ⟨0, 1, fun _ => 0⟩
+    let sDirty : AddressSpaceStore Unit := fun _ => ⟨1, 1, fun a => if a = 1 then 1 else 0⟩
+    let mEmpty : Memory.State := ⟨fun _ => 0, 0⟩
+    (spec σ 0).clientResult sEmpty (onPort () rfl (Memory.alloc 0)) =
+      (Memory.spec 0).clientResult mEmpty (Memory.alloc 0) ∧
+    ((spec σ 0).clientState sEmpty (onPort () rfl (Memory.alloc 0)) ()).frontier = 0 ∧
+    ((Memory.spec 0).clientState mEmpty (Memory.alloc 0)).frontier = 0 ∧
+    ((spec σ 0).clientState sEmpty (onPort () rfl (Memory.alloc 0)) ()).mem =
+      ((Memory.spec 0).clientState mEmpty (Memory.alloc 0)).mem ∧
+    (spec σ 0).ValidHistory sEmpty
+      ((spec σ 0).clientHistory sEmpty (onPort () rfl (Memory.alloc 1))) ∧
+    ((spec σ 0).clientState sEmpty (onPort () rfl (Memory.alloc 1)) ()).frontier = 0 ∧
+    ¬(Memory.spec 0).ValidHistory mEmpty
+      ((Memory.spec 0).clientHistory mEmpty (Memory.alloc 1)) ∧
+    ((Memory.spec 0).clientState mEmpty (Memory.alloc 1)).frontier = 1 ∧
+    (Memory.spec 1).ValidHistory mEmpty
+      ((Memory.spec 1).clientHistory mEmpty (Memory.alloc 1)) ∧
+    ((Memory.spec 1).clientState mEmpty (Memory.alloc 1)).frontier = 1 ∧
+    ((spec σ 1).clientState sEmpty (onPort () rfl (Memory.alloc 1)) ()).frontier = 0 ∧
+    (spec σ 0).ValidHistory sOne ((spec σ 0).clientHistory sOne (growBy () rfl 0)) ∧
+    ¬Fits 0 1 ∧
+    ¬(spec σ 0).ValidHistory sEmpty ((spec σ 0).clientHistory sEmpty (growBy () rfl 1)) ∧
+    ((spec σ 0).clientState sEmpty (growBy () rfl 1) ()).frontier = 1 ∧
+    (spec σ 0).ValidHistory sEmpty ((spec σ 0).clientHistory sEmpty (shrinkBy () rfl 0)) ∧
+    ¬(spec σ 0).ValidHistory sDirty ((spec σ 0).clientHistory sDirty (shrinkBy () rfl 2)) ∧
+    ((spec σ 0).clientState sDirty (shrinkBy () rfl 2) ()).frontier = 0 ∧
+    ((spec σ 0).clientState sDirty (shrinkBy () rfl 2) ()).mem 1 = 1 := by
+  intro σ sEmpty sOne sDirty _
+  have hnf : ¬Fits 0 1 := show ¬(1 < 2 ^ 0) by decide
+  have h10 : ¬(1 ≤ 0) := Nat.not_succ_le_zero 0
+  have h11 : 1 ≤ 1 := Nat.le_refl 1
+  have hg := clientState_growBy (σ := σ) () rfl 0 1 sEmpty (fun _ _ => rfl)
+  have hs2 : (spec σ 0).clientState sDirty (shrinkBy () rfl 2) () =
+      ⟨1, 0, Function.update (sDirty ()).mem 0 0⟩ := by
+    change (((sDirty ()).pop?.getD (sDirty ())).pop?).getD
+      ((sDirty ()).pop?.getD (sDirty ())) = _
+    simp only [sDirty, Cslib.WordRAM.AddressSpace.pop?, h11, h10, ↓reduceIte,
+      Option.getD_some, Option.getD_none, Nat.sub_self]
+  exact ⟨rfl, rfl, rfl, (clear_zero (fun _ => 0) 0).symm, ⟨fits_zero 0, trivial⟩, rfl,
+    fun h => hnf (And.left h), rfl, ⟨show 1 < 2 ^ 1 by decide, trivial⟩, rfl, rfl,
+    (validHistory_growBy (σ := σ) () rfl 0 0 sOne).mpr (fun h => absurd h (Nat.not_lt_zero 0)), hnf,
+    fun h => hnf ((validHistory_growBy (σ := σ) () rfl 0 1 sEmpty).mp h Nat.one_pos),
+    by rw [hg, Function.update_self],
+    (validHistory_shrinkBy (σ := σ) () rfl 0 0 sEmpty).mpr (Nat.zero_le 0),
+    fun h => absurd ((validHistory_shrinkBy (σ := σ) () rfl 0 2 sDirty).mp h)
+      (show ¬(2 ≤ 1) by decide),
+    congrArg Cslib.WordRAM.AddressSpace.frontier hs2,
+    (congrFun (congrArg Cslib.WordRAM.AddressSpace.mem hs2) 1).trans
+      (Function.update_of_ne (show (1 : ℕ) ≠ 0 by decide) 0 (sDirty ()).mem)⟩
 
 end Cslib.DataStructure.WordRAM.AddressSpace.Store
 

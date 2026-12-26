@@ -28,9 +28,16 @@ edge may lose the side condition of label removal. The reduction of a path with 
 (`Path.reduce`) therefore works from the front of the path and uses label removal only on edges of
 positive length, where the side condition is free.
 
-The outcome is stated as an interface for executing the network, `STNU.IsDerivedBound`. A table that
-a round does not change, and whose shortest edges have no negative closed walk, is enough for it
-(`STNU.exists_isDerivedBound_of_table_succ_eq`). `Checker` tests these two conditions.
+The distances along the edges at the end are the lengths of the shortest semi-reducible paths. The
+proof follows a semi-reducible path through the rules and replaces each edge by shorter ones. If a
+shorter upper-case edge cannot lose its label, the path is split at the activation of its link
+(`Split`). A lower-case edge of this link that comes before then closes a loop of ordinary and
+lower-case edges, which is not negative and can be left out. The source removes such loops first, by
+a theorem on paths without *breaches* (its Theorem 5).
+
+The outcome is also stated as an interface for executing the network, `STNU.IsDerivedBound`. A table
+that a round does not change, and whose shortest edges have no negative closed walk, is enough for
+it (`STNU.exists_isDerivedBound_of_table_succ_eq`). `Checker` tests these two conditions.
 
 ## Main definitions
 
@@ -41,6 +48,10 @@ a round does not change, and whose shortest edges have no negative closed walk, 
 
 * `STNU.hasSRNLoop_of_transGen`: generated edges of negative length that form a loop come from a
   semi-reducible negative loop. This holds for both reactions.
+* `STNU.isSemiReducibleDistance_of_table_succ_eq`: at the end, the distances along the shortest
+  edges are the lengths of the shortest semi-reducible paths.
+* `STNU.exists_isSemiReducibleDistance`: a network without semi-reducible negative loops has
+  shortest semi-reducible paths.
 * `STNU.table_succ_eq`, `STNU.walkWeight_shortest_nonneg`: without semi-reducible negative loops,
   edge generation ends, and leaves no negative closed walk.
 * `STNU.exists_isDerivedBound_of_table_succ_eq`: these two conditions give derived bounds.
@@ -49,8 +60,8 @@ a round does not change, and whose shortest edges have no negative closed walk, 
 ## References
 
 * [Hunsberger, *Efficient execution of dynamically controllable simple temporal networks with
-  uncertainty*][Hunsberger2016], Section 4: Lemma 11 and Theorem 7. `Path.reduce` takes the place
-  of the reductions within `F*` in the proof of Theorem 8.
+  uncertainty*][Hunsberger2016], Section 4: Lemmas 11 and 12, Theorems 6 and 7, Corollary 3.
+  `Path.reduce` takes the place of the reductions within `F*` in the proof of Theorem 8.
 -/
 
 public section
@@ -95,6 +106,14 @@ private theorem transforms_append {as as' bs bs' : List (Edge V K G)}
 private theorem transforms_of_rule {es : List (Edge V K G)} {e : Edge V K G} (h : N.Rule r es e) :
     N.Transforms r es [e] :=
   ⟨[], ⟨es, [e]⟩, [], ⟨e, rfl, h⟩, by simp, by simp⟩
+
+/-- Semi-reducible paths can be joined. -/
+theorem IsSemiReducibleLength.add {u v x : V} {w w' : G} (h : N.IsSemiReducibleLength u v w r)
+    (h' : N.IsSemiReducibleLength v x w' r) : N.IsSemiReducibleLength u x (w + w') r :=
+  let ⟨es, p, ⟨as, t, ha⟩, hw⟩ := h
+  let ⟨fs, q, ⟨bs, t', hb⟩, hw'⟩ := h'
+  ⟨es ++ fs, p.append q, ⟨as ++ bs, transforms_append t t', fun e he =>
+    (List.mem_append.mp he).elim (ha e) (hb e)⟩, by rw [ArcGraph.walkWeight_append, hw, hw']⟩
 
 /-- A requirement is an ordinary edge. -/
 theorem Generates.requirement {i j : V} {w : G} (h : N.req i j = w) :
@@ -183,30 +202,34 @@ private theorem Path.mono {E' : Option K → V → V → G → Prop} {S' : Set K
   | nil h => exact .nil h
   | cons e hl _ hw ih => exact .cons (hE _ _ _ _ e) (fun k hk => hS (hl k hk)) ih hw
 
+/-- A path of generated edges comes from a semi-reducible path that is no longer. -/
+private theorem Path.exists_isSemiReducibleLength {u v : V} {w : G}
+    (p : Path (N.Generates r) S u v w) : ∃ w' ≤ w, N.IsSemiReducibleLength u v w' r := by
+  suffices ∃ es es', (edgeGraph V K G).IsWalk N.HasEdge u v es ∧
+      Relation.ReflTransGen (N.Transforms r) es es' ∧
+      (∀ e ∈ es', ∀ k, e.label ≠ .lower k) ∧ (edgeGraph V K G).walkWeight es ≤ w by
+    obtain ⟨es, es', p, t, hl, hle⟩ := this
+    exact ⟨_, hle, es, p, ⟨es', t, hl⟩, rfl⟩
+  induction p with
+  | nil h => exact ⟨[], [], rfl, .refl, by simp, by simpa⟩
+  | @cons l u v y w w' w'' e _ _ hw ih =>
+    obtain ⟨es, p, t⟩ := e
+    obtain ⟨fs, fs', q, s, hf, hw'⟩ := ih
+    have hes : (edgeGraph V K G).walkWeight es = w := by
+      simpa [edgeGraph] using (isWalk_of_reflTransGen_transforms (P := fun _ => True)
+        (fun _ _ => trivial) t (p.mono fun _ _ => trivial)).2.1.symm
+    refine ⟨es ++ fs, _ :: fs', p.append q, transforms_append t s, fun e he k => ?_, ?_⟩
+    · rcases List.mem_cons.mp he with rfl | he
+      · cases l <;> simp [label]
+      · exact hf e he k
+    · rw [ArcGraph.walkWeight_append, hes]
+      exact (add_le_add_right hw' _).trans hw
+
 /-- Without semi-reducible negative loops, every loop of generated edges is nonnegative. -/
 private theorem Path.nonneg (hN : ¬ N.HasSRNLoop r) {u : V} {w : G}
     (p : Path (N.Generates r) S u u w) : 0 ≤ w := by
-  have key {u v : V} {w : G} (p : Path (N.Generates r) S u v w) : ∃ es es',
-      (edgeGraph V K G).IsWalk N.HasEdge u v es ∧
-      Relation.ReflTransGen (N.Transforms r) es es' ∧
-      (∀ e ∈ es', ∀ k, e.label ≠ .lower k) ∧ (edgeGraph V K G).walkWeight es ≤ w := by
-    induction p with
-    | nil h => exact ⟨[], [], rfl, .refl, by simp, by simpa⟩
-    | @cons l u v y w w' w'' e _ _ hw ih =>
-      obtain ⟨es, p, t⟩ := e
-      obtain ⟨fs, fs', q, s, hf, hw'⟩ := ih
-      have hes : (edgeGraph V K G).walkWeight es = w := by
-        simpa [edgeGraph] using (isWalk_of_reflTransGen_transforms (P := fun _ => True)
-          (fun _ _ => trivial) t (p.mono fun _ _ => trivial)).2.1.symm
-      refine ⟨es ++ fs, _ :: fs', p.append q, transforms_append t s, fun e he k => ?_, ?_⟩
-      · rcases List.mem_cons.mp he with rfl | he
-        · cases l <;> simp [label]
-        · exact hf e he k
-      · rw [ArcGraph.walkWeight_append, hes]
-        exact (add_le_add_right hw' _).trans hw
-  by_contra hw
-  obtain ⟨es, es', p, t, hl, hle⟩ := key p
-  exact hN ⟨u, es, p, ⟨es', t, hl⟩, hle.trans_lt (not_le.mp hw)⟩
+  obtain ⟨w', hle, es, p, h, rfl⟩ := p.exists_isSemiReducibleLength
+  exact (not_lt.mp fun hw => hN ⟨u, es, p, h, hw⟩).trans hle
 
 /-- The rules generate an edge of negative length from `u` to `v`. -/
 @[expose] def NegEdge (N : STNU V K G) (r : Reaction) (u v : V) : Prop :=
@@ -314,6 +337,107 @@ private theorem LowerPath.nonneg (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop) {u :
   by_contra hw
   obtain ⟨z, L₁, L₂, rfl, _, p₁, p₂⟩ := key p
   exact hw ((p₂ z L₁ (not_le.mp hw).le p₁).nonneg hS)
+
+/-! ### Replacing generated edges by shorter ones -/
+
+/-- Up to length `w`, one can go from `u` to `v` along the edges `E` with labels in `T`, or reach
+the activation of a link that is not in `T` by a path of ordinary and lower-case edges and go on
+from there along the edges `E`. -/
+private def Split (N : STNU V K G) (E : Option K → V → V → G → Prop) (T : Set K) (u v : V)
+    (w : G) : Prop :=
+  Path E T u v w ∨ ∃ j ∉ T, ∃ w₁ w₂, N.LowerPath u (N.act j) w₁ ∧ Path E T (N.act j) v w₂ ∧
+    w₁ + w₂ ≤ w
+
+private theorem Split.comp {T : Set K} {d e f : V} {v w : G} (h : N.Generates .delayed none d e v)
+    (h₁ : N.Split E T d e v) (h₂ : N.Split E T e f w) : N.Split E T d f (v + w) := by
+  rcases h₂ with q | ⟨j, hj, w₁, w₂, p, q, hw⟩
+  · rcases h₁ with p | ⟨j, hj, w₁, w₂, p, p', hw⟩
+    · exact .inl (p.append q)
+    · exact .inr ⟨j, hj, w₁, w₂ + w, p, p'.append q, by grind⟩
+  · exact .inr ⟨j, hj, v + w₁, w₂, .ordinary h p, q, by grind⟩
+
+/-- A lower-case edge goes before a path without the label of its link. A path split at the
+activation of that link closes a loop with the edge, and the loop can be left out. -/
+private theorem Split.lower (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop) (hE : N.Closed E)
+    (hloop : ∀ {S u w}, Path E S u u w → 0 ≤ w) {T : Set K} {k : K} {f : V} {w : G}
+    (h : N.Split E (T \ {k}) (N.tgt k) f w) (hw : w ≤ 0) (hf : N.tgt k ≠ f) :
+    N.Split E T (N.act k) f (N.lower k + w) := by
+  rcases h with p | ⟨j, hj, w₁, w₂, p, q, hle⟩
+  · exact .inl ((p.reduce hE hN hloop (by simp) hw hf).mono (fun _ _ _ _ h => h) Set.sdiff_subset)
+  · have q' := q.mono (fun _ _ _ _ h => h) (Set.sdiff_subset (s := T) (t := {k}))
+    by_cases hjk : j = k
+    · subst hjk
+      have := (LowerPath.lower j p).nonneg hN hS
+      exact .inl (q'.weaken (by grind))
+    · exact .inr ⟨j, fun h => hj ⟨h, hjk⟩, _, w₂, .lower k p, q', by grind⟩
+
+/-- What is known of a generated edge: `Split` for every set of links that contains its label. -/
+private def Known (N : STNU V K G) (E : Option K → V → V → G → Prop) : Edge V K G → Prop
+  | ⟨u, .ordinary, w, v⟩ => N.Generates .delayed none u v w ∧ ∀ T, N.Split E T u v w
+  | ⟨u, .lower k, w, v⟩ => u = N.act k ∧ w = N.lower k ∧ v = N.tgt k
+  | ⟨u, .upper k, w, v⟩ => N.Generates .delayed (some k) u v w ∧ v = N.act k ∧
+      ∀ T, k ∈ T → N.Split E T u v w
+
+private theorem Known.of_rule (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop) (hE : N.Closed E)
+    (hloop : ∀ {S u w}, Path E S u u w → 0 ≤ w) {es : List (Edge V K G)} {e : Edge V K G}
+    (h : N.Rule .delayed es e) (hes : ∀ e ∈ es, N.Known E e) : N.Known E e := by
+  cases h with
+  | noCase d e f v w =>
+    obtain ⟨⟨g₁, h₁⟩, g₂, h₂⟩ : N.Known E ⟨d, .ordinary, v, e⟩ ∧ N.Known E ⟨e, .ordinary, w, f⟩ :=
+      ⟨hes _ (by simp), hes _ (by simp)⟩
+    exact ⟨g₁.comp g₂ (by simp), fun T => .comp g₁ (h₁ T) (h₂ T)⟩
+  | upperCase d e f v w k hd =>
+    obtain ⟨⟨g₁, h₁⟩, g₂, hf, h₂⟩ : N.Known E ⟨d, .ordinary, v, e⟩ ∧
+      N.Known E ⟨e, .upper k, w, f⟩ := ⟨hes _ (by simp), hes _ (by simp)⟩
+    exact ⟨g₁.comp g₂ fun hr j hj => by cases hj; exact hd hr, hf,
+      fun T hT => .comp g₁ (h₁ T) (h₂ T hT)⟩
+  | lowerCase a c f v w k hw hf =>
+    obtain ⟨⟨rfl, rfl, rfl⟩, g, h⟩ : N.Known E ⟨a, .lower k, v, c⟩ ∧
+      N.Known E ⟨c, .ordinary, w, f⟩ := ⟨hes _ (by simp), hes _ (by simp)⟩
+    exact ⟨g.lower hw (by simp) hf, fun T => (h _).lower hN hS hE hloop hw (hf rfl)⟩
+  | crossCase a c f v w k j hw hj hf =>
+    obtain ⟨⟨rfl, rfl, rfl⟩, g, hv, h⟩ : N.Known E ⟨a, .lower k, v, c⟩ ∧
+      N.Known E ⟨c, .upper j, w, f⟩ := ⟨hes _ (by simp), hes _ (by simp)⟩
+    exact ⟨g.lower hw (fun i hi => Option.some.inj hi ▸ hj) hf, hv, fun T hT =>
+      (h (T \ {k}) ⟨hT, fun h => hj (congrArg N.tgt h)⟩).lower hN hS hE hloop hw (hf rfl)⟩
+  | labelRemoval d a z k hz =>
+    obtain ⟨g, rfl, h⟩ : N.Known E ⟨d, .upper k, z, a⟩ := hes _ (by simp)
+    refine ⟨g.unlabel hz, fun T => ?_⟩
+    by_cases hk : k ∈ T
+    · exact h T hk
+    · exact .inr ⟨k, hk, z + 0, 0, .ordinary (g.unlabel hz) (.nil _), .nil le_rfl, by simp⟩
+
+/-- **Shorter edges are enough** (after [Hunsberger2016][Hunsberger2016], Theorem 6, p. 121): along
+edges that contain those of the network and are closed under the rules, both up to shorter edges,
+one can go as far as along any semi-reducible path. -/
+private theorem IsSemiReducibleLength.path (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop)
+    (hE : N.Closed E) (hloop : ∀ {S u w}, Path E S u u w → 0 ≤ w)
+    (hreq : ∀ {i j} {w : G}, N.req i j = w → ∃ w' ≤ w, E none i j w')
+    (hupper : ∀ k, ∃ w' ≤ -N.upper k, E (some k) (N.tgt k) (N.act k) w') {u v : V} {w : G}
+    (h : N.IsSemiReducibleLength u v w) : Path E Set.univ u v w := by
+  obtain ⟨es, p₀, ⟨es', t, hl⟩, rfl⟩ := h
+  have hK : ∀ e, N.HasEdge e → N.Known E e := by
+    rintro _ (h | k | k)
+    · obtain ⟨w', hw, e⟩ := hreq h
+      exact ⟨.requirement h, fun T => .inl ((Path.single e (by simp)).weaken hw)⟩
+    · exact ⟨rfl, rfl, rfl⟩
+    · obtain ⟨w', hw, e⟩ := hupper k
+      exact ⟨.upper k, rfl, fun T hT => .inl ((Path.single e (by simpa using hT)).weaken hw)⟩
+  obtain ⟨p, hw, hes⟩ := isWalk_of_reflTransGen_transforms (Known.of_rule hN hS hE hloop) t
+    (p₀.mono fun e he => hK e (p₀.mem e he))
+  rw [← hw]
+  clear hw t p₀
+  induction es' generalizing u with
+  | nil => exact (show u = v from p) ▸ .nil le_rfl
+  | cons e es' ih =>
+    obtain ⟨rfl, -, p⟩ := p
+    obtain ⟨he, hes⟩ := List.forall_mem_cons.mp hes
+    obtain ⟨hle, hl⟩ := List.forall_mem_cons.mp hl
+    have : N.Split E Set.univ e.src e.dst e.weight := by
+      obtain ⟨a, _ | k | k, w, b⟩ := e
+      exacts [he.2 _, absurd rfl (hle k), he.2.2 _ (Set.mem_univ k)]
+    rw [ArcGraph.walkWeight_cons]
+    exact (this.resolve_right fun ⟨j, hj, _⟩ => hj (Set.mem_univ j)).append (ih hl p hes)
 
 /-! ### Rounds of edge generation -/
 
@@ -522,28 +646,89 @@ theorem table_succ_eq (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop) :
       (hf i (by omega)).2.trans_le (table_antitone (by omega) _)
   grind
 
+omit [IsOrderedAddMonoid G] in
+/-- Walks along the shortest edges of a table are paths of generated edges. -/
+private theorem path_of_isWalk_shortest {n : ℕ} :
+    ∀ {arcs : List {e : V × V // shortest (N.table n) e.1 e.2 ≠ ⊤}} {u v},
+      (distanceGraph (shortest (N.table n))).IsWalk (fun _ => True) u v arcs →
+      Path (N.Generates .delayed) Set.univ u v
+        ((distanceGraph (shortest (N.table n))).walkWeight arcs)
+  | [], u, _, h => (show u = _ from h) ▸ .nil le_rfl
+  | ⟨⟨i, j⟩, he⟩ :: arcs, _, v, ⟨rfl, _, h⟩ => by
+    obtain h' | ⟨l, hl⟩ := inf_eq_top_or fun l => N.table n (l, i, j)
+    · exact absurd h' he
+    · exact .cons (l := l) (generates_of_table n (hl.symm.trans (WithTop.coe_untop _ he).symm))
+        (fun _ _ => Set.mem_univ _) (path_of_isWalk_shortest h) le_rfl
+
 /-- Without semi-reducible negative loops, the shortest edges after any number of rounds have no
 negative closed walk. -/
 theorem walkWeight_shortest_nonneg (hS : ¬ N.HasSRNLoop) (n : ℕ) {u : V}
     {arcs : List {e : V × V // shortest (N.table n) e.1 e.2 ≠ ⊤}}
     (h : (distanceGraph (shortest (N.table n))).IsWalk (fun _ => True) u u arcs) :
-    0 ≤ (distanceGraph (shortest (N.table n))).walkWeight arcs := by
-  have key : ∀ arcs u v, (distanceGraph (shortest (N.table n))).IsWalk (fun _ => True) u v arcs →
-      Path (N.Generates .delayed) Set.univ u v
-        ((distanceGraph (shortest (N.table n))).walkWeight arcs) := by
-    intro arcs
-    induction arcs with
-    | nil =>
-      rintro u _ rfl
-      exact .nil le_rfl
-    | cons e arcs ih =>
-      rintro _ v ⟨rfl, -, h⟩
-      obtain ⟨⟨i, j⟩, he⟩ := e
-      obtain h' | ⟨l, hl⟩ := inf_eq_top_or fun l => N.table n (l, i, j)
-      · exact absurd h' he
-      · exact .cons (l := l) (generates_of_table n (hl.symm.trans (WithTop.coe_untop _ he).symm))
-          (fun _ _ => Set.mem_univ _) (ih _ _ h) le_rfl
-  exact (key _ _ _ h).nonneg hS
+    0 ≤ (distanceGraph (shortest (N.table n))).walkWeight arcs :=
+  (path_of_isWalk_shortest h).nonneg hS
+
+omit [Fintype V] [DecidableEq V] [DecidableEq K] in
+/-- Paths in a table are walks along its shortest edges. -/
+private theorem Path.exists_isWalk_shortest {T : Option K × V × V → WithTop G} {u v : V} {w : G}
+    (p : Path (fun l u v (w : G) => T (l, u, v) = w) S u v w) : ∃ arcs,
+      (distanceGraph (shortest T)).IsWalk (fun _ => True) u v arcs ∧
+        (distanceGraph (shortest T)).walkWeight arcs ≤ w := by
+  induction p with
+  | nil h => exact ⟨[], rfl, by simpa⟩
+  | @cons l u v y w w' w'' e _ _ hw ih =>
+    obtain ⟨arcs, h, h'⟩ := ih
+    have hle : shortest T u v ≤ w := (Finset.inf_le (Finset.mem_univ l)).trans e.le
+    have hne := (hle.trans_lt (WithTop.coe_lt_top w)).ne
+    refine ⟨⟨(u, v), hne⟩ :: arcs, ⟨rfl, trivial, h⟩, ?_⟩
+    rw [ArcGraph.walkWeight_cons]
+    exact (add_le_add ((WithTop.untop_le_iff hne).mpr hle) h').trans hw
+
+omit [AddCommGroup G] [IsOrderedAddMonoid G] in
+private theorem exists_le_of_le {x : WithTop G} {w : G} (h : x ≤ w) : ∃ w' ≤ w, x = w' :=
+  let ⟨w', hw', h'⟩ := WithTop.le_coe_iff.mp h
+  ⟨w', h', hw'⟩
+
+omit [IsOrderedAddMonoid G] in
+private theorem closed_table {n : ℕ} (hn : N.table (n + 1) = N.table n) :
+    N.Closed fun l u v w => N.table n (l, u, v) = w := by
+  have fix s : N.round (N.table n) s = N.table n s := congrFun hn s
+  exact
+    { comp := fun {l d e f v w} h₁ h₂ hd => exists_le_of_le <|
+        fix _ ▸ (round_comp_le _ hd e).trans (h₁ ▸ h₂ ▸ le_rfl)
+      lower := fun {l k f w} h hw hl hf => exists_le_of_le <|
+        fix _ ▸ (round_lower_le _ (h.symm ▸ by exact_mod_cast hw) hl hf).trans (h ▸ le_rfl)
+      unlabel := fun {k d a z} h hz => exists_le_of_le <|
+        fix _ ▸ (round_unlabel_le _ (h.symm ▸ by exact_mod_cast hz)).trans h.le }
+
+omit [IsOrderedAddMonoid G] in
+private theorem exists_table_requirement (n : ℕ) {i j : V} {w : G} (h : N.req i j = w) :
+    ∃ w' ≤ w, N.table n (none, i, j) = w' :=
+  exists_le_of_le ((table_antitone (Nat.zero_le n) (none, i, j)).trans h.le)
+
+omit [IsOrderedAddMonoid G] in
+private theorem exists_table_upper (n : ℕ) (k : K) :
+    ∃ w' ≤ -N.upper k, N.table n (some k, N.tgt k, N.act k) = w' :=
+  exists_le_of_le ((table_antitone (Nat.zero_le n) (some k, N.tgt k, N.act k)).trans
+    (by simp [table]))
+
+/-- **Shortest semi-reducible paths** ([Hunsberger2016][Hunsberger2016], Corollary 3, p. 127):
+without semi-reducible negative loops, the distances along the shortest edges of a table that a
+round does not change, whatever their labels, are the lengths of the shortest semi-reducible
+paths. -/
+theorem isSemiReducibleDistance_of_table_succ_eq (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop) {n : ℕ}
+    (hn : N.table (n + 1) = N.table n) {D : V → V → WithTop G}
+    (hD : IsShortestDistanceMatrix (shortest (N.table n)) D) : N.IsSemiReducibleDistance D := by
+  have le {u v : V} {w : G} (h : N.IsSemiReducibleLength u v w) : D u v ≤ w := by
+    obtain ⟨arcs, p, hw⟩ := (h.path hN hS (closed_table hn)
+      (fun p => let ⟨_, h, h'⟩ := p.exists_isWalk_shortest
+        (walkWeight_shortest_nonneg hS n h).trans h')
+      (exists_table_requirement n) (exists_table_upper n)).exists_isWalk_shortest
+    exact (hD.le_walkWeight p).trans (by exact_mod_cast hw)
+  refine ⟨le, fun {u v w} h => ?_⟩
+  obtain ⟨arcs, p, rfl⟩ := hD.walk u v w h
+  obtain ⟨w', hw, h'⟩ := (path_of_isWalk_shortest p).exists_isSemiReducibleLength
+  exact le_antisymm hw (by exact_mod_cast h ▸ le h') ▸ h'
 
 end Rounds
 
@@ -603,6 +788,17 @@ private theorem Path.exists_isLeast [Finite V] [Finite K] {T : Option K × V × 
     let ⟨l₂, h₂, h₂'⟩ := best q
     WithTop.coe_le_coe.mp (hm ▸ (hmin _ h₂).trans h₂')⟩
 
+/-- A network without semi-reducible negative loops has shortest semi-reducible paths. -/
+theorem exists_isSemiReducibleDistance [Finite V] (hN : N.WellFormed) (hS : ¬ N.HasSRNLoop) :
+    ∃ D, N.IsSemiReducibleDistance D := by
+  classical
+  have := Finite.of_injective N.tgt hN.tgt_injective
+  have := Fintype.ofFinite V
+  have := Fintype.ofFinite K
+  obtain ⟨D, hD⟩ := exists_isShortestDistanceMatrix_iff_walkWeight_nonneg.mpr
+    fun _ _ h => walkWeight_shortest_nonneg hS (Fintype.card (Option K × V × V)) h
+  exact ⟨D, isSemiReducibleDistance_of_table_succ_eq hN hS (table_succ_eq hN hS) hD⟩
+
 /-! ### The interface for executing a network -/
 
 /-- Bounds derived from a network, for executing it. `B S u v w` says that `v` must come at
@@ -627,32 +823,8 @@ theorem exists_isDerivedBound_of_table_succ_eq [Fintype V] [Fintype K] [Decidabl
       0 ≤ (distanceGraph (shortest (N.table n))).walkWeight arcs) :
     ∃ B, N.IsDerivedBound B := by
   let E : Option K → V → V → G → Prop := fun l u v w => N.table n (l, u, v) = w
-  have le_table : ∀ s, N.table n s ≤ N.table 0 s := table_antitone (Nat.zero_le n)
-  have fix s : N.round (N.table n) s = N.table n s := congrFun hn s
-  have dom {l u v} {w : G} (h : N.table n (l, u, v) ≤ w) : ∃ w' ≤ w, E l u v w' :=
-    let ⟨w', hw', h'⟩ := WithTop.le_coe_iff.mp h
-    ⟨w', h', hw'⟩
-  have closed : N.Closed E :=
-    { comp := fun {l d e f v w} h₁ h₂ hd => dom <|
-        fix _ ▸ (round_comp_le _ hd e).trans (h₁ ▸ h₂ ▸ le_rfl)
-      lower := fun {l k f w} h hw hl hf => dom <|
-        fix _ ▸ (round_lower_le _ (h.symm ▸ by exact_mod_cast hw) hl hf).trans (h ▸ le_rfl)
-      unlabel := fun {k d a z} h hz => dom <|
-        fix _ ▸ (round_unlabel_le _ (h.symm ▸ by exact_mod_cast hz)).trans h.le }
-  have walk {S u v w} (p : Path E S u v w) : ∃ arcs,
-      (distanceGraph (shortest (N.table n))).IsWalk (fun _ => True) u v arcs ∧
-        (distanceGraph (shortest (N.table n))).walkWeight arcs ≤ w := by
-    induction p with
-    | nil h => exact ⟨[], rfl, by simpa⟩
-    | @cons l u v y w w' w'' e _ _ hw ih =>
-      obtain ⟨arcs, h, h'⟩ := ih
-      have hle : shortest (N.table n) u v ≤ w := (Finset.inf_le (Finset.mem_univ l)).trans e.le
-      have hne := (hle.trans_lt (WithTop.coe_lt_top w)).ne
-      refine ⟨⟨(u, v), hne⟩ :: arcs, ⟨rfl, trivial, h⟩, ?_⟩
-      rw [ArcGraph.walkWeight_cons]
-      exact (add_le_add ((WithTop.untop_le_iff hne).mpr hle) h').trans hw
   have loop {S u w} (p : Path E S u u w) : 0 ≤ w :=
-    let ⟨arcs, h, h'⟩ := walk p
+    let ⟨arcs, h, h'⟩ := p.exists_isWalk_shortest
     (hloop _ arcs h).trans h'
   exact ⟨Path E,
     { refl := fun _ _ => .nil le_rfl
@@ -661,13 +833,12 @@ theorem exists_isDerivedBound_of_table_succ_eq [Fintype V] [Fintype K] [Decidabl
       trans := Path.append
       nonneg := loop
       requirement := fun _ _ _ _ h =>
-        let ⟨_, hw', e⟩ := dom ((le_table (none, _, _)).trans h.le)
+        let ⟨_, hw', e⟩ := exists_table_requirement n h
         (Path.single e (by simp)).weaken hw'
       upper := fun {S k} hk =>
-        let ⟨_, hw', e⟩ := dom (w := -N.upper k)
-          ((le_table (some k, N.tgt k, N.act k)).trans (by simp [table]))
+        let ⟨_, hw', e⟩ := exists_table_upper n k
         (Path.single e (by simpa using hk)).weaken hw'
-      reduce := fun p hk hw hv => p.reduce closed hN loop hk hw hv
+      reduce := fun p hk hw hv => p.reduce (closed_table hn) hN loop hk hw hv
       exists_isLeast := Path.exists_isLeast fun _ _ => loop }⟩
 
 /-- A network without semi-reducible negative loops has derived bounds. -/

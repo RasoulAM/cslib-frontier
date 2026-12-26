@@ -40,15 +40,10 @@ This test suite covers:
 theorem test_rEpoch_lower_bound : 88 ≤ rEpoch := le_rEpoch
 
 theorem test_registers_distinct :
-    rBase ≠ rFr ∧ rFr ≠ rTag ∧ rTag ≠ rArgU ∧ rArgU ≠ rArgV ∧
+    rBase ≠ rTag ∧ rTag ≠ rArgU ∧ rArgU ≠ rArgV ∧
     rArgV ≠ rOutTag ∧ rOutTag ≠ rOutVal :=
   ⟨eReg_ne (by decide), eReg_ne (by decide), eReg_ne (by decide),
-   eReg_ne (by decide), eReg_ne (by decide), eReg_ne (by decide)⟩
-
-theorem test_grow_shrink_nodup :
-    ([rK, rRes, rCur, rIdx, rOne] : List (Fin rEpoch)).Nodup ∧
-    ([rK, rIdx, rOne] : List (Fin rEpoch)).Nodup :=
-  ⟨rGrow_nodup, rShrink_nodup⟩
+   eReg_ne (by decide), eReg_ne (by decide)⟩
 
 /-! ### Test 2: Parameter-free `¬ReadsWidth` and factor positivity -/
 

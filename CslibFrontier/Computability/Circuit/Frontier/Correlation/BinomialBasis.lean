@@ -8,9 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Frontier.Correlation.CutMultiplicity
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.RectangleRank
 public import Mathlib.Analysis.Real.Sqrt
 import CslibFrontier.Foundations.Combinatorics.SmallSubsets
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.HadamardRank
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Tactic.Positivity
 
@@ -19,7 +19,7 @@ import Mathlib.Tactic.Positivity
 
 A function of a rectangle multiplicity can be written in the binomial basis
 `m ↦ ∑ j, c j * m.choose j`. The degree-`j` term is a sum over intersections of `j` rectangles.
-Summing outer products bounds the real cut-matrix rank by the number of small subsets, while
+Grouping coincident intersections bounds rank by the support of their total coefficients, while
 applying the quadratic rectangle bound before summing needs only the first moment of the resulting
 nonnegative subset mass rather than the second moment of the approximating polynomial.
 
@@ -29,6 +29,8 @@ only `m.choose j` for `j ≤ d`. These coefficient-general criteria are original
 
 ## Main results
 
+* `Cslib.Circuits.Frontier.rank_binomialBasis_le_weightedRectangleSupport` counts distinct
+  nonempty intersections whose combined coefficient is nonzero.
 * `Cslib.Circuits.Frontier.rank_binomialBasis_le` bounds the real cut-matrix rank of any
   bounded-degree binomial-basis combination of rectangle multiplicities by the number of small
   subsets.
@@ -48,7 +50,7 @@ public section
 
 namespace Cslib.Circuits.Frontier
 
-open Set Matrix
+open Set Matrix Cslib.ForMathlib.Matrix
 open scoped Finset
 
 variable {ι κ : Type*}
@@ -68,24 +70,67 @@ private theorem sum_subsets_card [Fintype κ] [DecidableEq κ] (d : ℕ) (f : �
   rw [Finset.sum_congr rfl fun t ht => congrArg f (Finset.mem_powersetCard.mp ht).2,
     Finset.sum_const, Finset.card_powersetCard, nsmul_eq_mul, mul_comm]
 
+private theorem subset_fiber_eq_rectangle_rectInter (X : Set ι)
+    (A : (ι → Bool) → Finset κ) (C : κ → Set (X → Bool) × Set (↥Xᶜ → Bool))
+    (hr : ∀ s, {x | s ∈ A x} = rectangle X (C s).1 (C s).2) (t : Finset κ) :
+    {x | t ⊆ A x} = rectangle X (rectInter C t).1 (rectInter C t).2 := by
+  ext x
+  have h (s : κ) : s ∈ A x ↔ X.domRestrict x ∈ (C s).1 ∧ Xᶜ.domRestrict x ∈ (C s).2 :=
+    Set.ext_iff.mp (hr s) x
+  simp only [Set.mem_ofPred_eq, Finset.subset_iff, h, rectangle, rectInter, forall_and]
+
 private theorem subset_rectangles_of_singletons (X : Set ι)
     (A : (ι → Bool) → Finset κ)
     (hr : ∀ s, ∃ (U : Set (X → Bool)) (V : Set (↥Xᶜ → Bool)),
       {x | s ∈ A x} = rectangle X U V) (t : Finset κ) :
     ∃ (U : Set (X → Bool)) (V : Set (↥Xᶜ → Bool)),
       {x | t ⊆ A x} = rectangle X U V := by
-  classical
   choose U V huv using hr
-  refine ⟨⋂ s ∈ t, U s, ⋂ s ∈ t, V s, ?_⟩
-  ext x
-  have h (i : κ) : i ∈ A x ↔ X.domRestrict x ∈ U i ∧ Xᶜ.domRestrict x ∈ V i :=
-    Set.ext_iff.mp (huv i) x
-  simp only [Set.mem_ofPred_eq, Finset.subset_iff, h, rectangle, mem_iInter, forall_and]
+  exact ⟨_, _, subset_fiber_eq_rectangle_rectInter X A (fun s => (U s, V s)) huv t⟩
+
+open Classical in
+/-- Reindex a weighted subset sum on the Boolean cube along a fixed cut. A term contributes
+precisely on the intersection of the rectangles indexed by its subset of labels. -/
+theorem rank_subsetSum_le_weightedRectangleSupport [DecidableEq κ] (X : Set ι)
+    (A : (ι → Bool) → Finset κ) (C : κ → Set (X → Bool) × Set (↥Xᶜ → Bool))
+    (hr : ∀ s, {x | s ∈ A x} = rectangle X (C s).1 (C s).2)
+    (D : Finset (Finset κ)) (w : Finset κ → ℝ) (F : (ι → Bool) → ℝ)
+    (hF : ∀ x, F x = ∑ t ∈ D, if t ⊆ A x then w t else 0) :
+    (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
+      F ((Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool).symm (p, q))).rank ≤
+        (weightedRectangleSupport D (rectInter C) w).card := by
+  let e := Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool
+  refine rank_le_card_weightedRectangleSupport fun p q => ?_
+  have hp : X.domRestrict (e.symm (p, q)) = p :=
+    congrArg Prod.fst (e.apply_symm_apply (p, q))
+  have hq : Xᶜ.domRestrict (e.symm (p, q)) = q :=
+    congrArg Prod.snd (e.apply_symm_apply (p, q))
+  change F (e.symm (p, q)) = _
+  rw [hF]
+  refine Finset.sum_congr rfl fun t _ => if_congr ?_ rfl rfl
+  simpa [rectangle, hp, hq] using
+    Set.ext_iff.mp (subset_fiber_eq_rectangle_rectInter X A C hr t) (e.symm (p, q))
+
+open Classical in
+/-- **Grouped binomial-basis rank bound.** Each subset `t` of size at most `d` contributes
+`c t.card` to the weight of its intersection. The empty subset contributes the constant term. -/
+theorem rank_binomialBasis_le_weightedRectangleSupport [Fintype κ] (X : Set ι)
+    (A : (ι → Bool) → Finset κ) (C : κ → Set (X → Bool) × Set (↥Xᶜ → Bool))
+    (hr : ∀ s, {x | s ∈ A x} = rectangle X (C s).1 (C s).2) (c : ℕ → ℝ) (d : ℕ) :
+    (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
+      ∑ j ∈ Finset.range (d + 1), c j *
+        ((A ((Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool).symm
+          (p, q))).card.choose j : ℝ)).rank ≤
+      (weightedRectangleSupport (Finset.univ.filter fun t : Finset κ => t.card ≤ d)
+        (rectInter C) (fun t => c t.card)).card := by
+  exact rank_subsetSum_le_weightedRectangleSupport X A C hr _ _
+    (fun x => ∑ j ∈ Finset.range (d + 1), c j * (A x).card.choose j)
+    (fun x => (sum_subsets_card d c (A x)).symm)
 
 open Classical in
 /-- **Binomial-basis rank bound.** Any degree-`d` binomial-basis combination of rectangle
 multiplicities has real cut-matrix rank at most the number of subsets of size at most `d`. -/
-theorem rank_binomialBasis_le [Finite ι] [Fintype κ] (X : Set ι)
+theorem rank_binomialBasis_le [Fintype κ] (X : Set ι)
     (A : (ι → Bool) → Finset κ)
     (hr : ∀ s, ∃ (U : Set (X → Bool)) (V : Set (↥Xᶜ → Bool)),
       {x | s ∈ A x} = rectangle X U V) (c : ℕ → ℝ) (d : ℕ) :
@@ -94,33 +139,10 @@ theorem rank_binomialBasis_le [Finite ι] [Fintype κ] (X : Set ι)
         ((A ((Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool).symm
           (p, q))).card.choose j : ℝ)).rank ≤
       ∑ j ∈ Finset.range (d + 1), (Fintype.card κ).choose j := by
-  let e := Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool
-  let D : Finset (Finset κ) := (Finset.univ : Finset (Finset κ)).filter (fun t => t.card ≤ d)
-  choose U V huv using subset_rectangles_of_singletons X A hr
-  let L (t : Finset κ) (p : X → Bool) : ℝ := if p ∈ U t then c t.card else 0
-  let R (t : Finset κ) (q : ↥Xᶜ → Bool) : ℝ := if q ∈ V t then 1 else 0
-  have hmem (t : Finset κ) (p : X → Bool) (q : ↥Xᶜ → Bool) :
-      t ⊆ A (e.symm (p, q)) ↔ p ∈ U t ∧ q ∈ V t := by
-    have h := Set.ext_iff.mp (huv t) (e.symm (p, q))
-    have hp : X.domRestrict (e.symm (p, q)) = p :=
-      congrArg Prod.fst (e.apply_symm_apply (p, q))
-    have hq : Xᶜ.domRestrict (e.symm (p, q)) = q :=
-      congrArg Prod.snd (e.apply_symm_apply (p, q))
-    simpa [rectangle, hp, hq] using h
-  have hM : (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
-      ∑ j ∈ Finset.range (d + 1), c j *
-        ((A (e.symm (p, q))).card.choose j : ℝ)) =
-      ∑ t ∈ D, Matrix.of fun p q => L t p * R t q := by
-    ext p q
-    simp only [← sum_subsets_card, Matrix.of_apply, Matrix.sum_apply]
-    refine Finset.sum_congr rfl fun t _ => ?_
-    simp only [hmem t p q]
-    by_cases hp : p ∈ U t <;> by_cases hq : q ∈ V t <;> simp [L, R, hp, hq]
-  have hcard : D.card = ∑ j ∈ Finset.range (d + 1), (Fintype.card κ).choose j := by
-    simpa only [D] using Finset.card_filter_card_le_eq_sum_choose (α := κ) d
-  rw [hM, ← hcard]
-  exact (Matrix.rank_finset_sum_le D _).trans
-    ((Finset.sum_le_sum fun t _ => Matrix.rank_outer_le_one (L t) (R t)).trans (by simp))
+  choose U V huv using hr
+  refine (rank_binomialBasis_le_weightedRectangleSupport X A (fun s => (U s, V s)) huv c d).trans ?_
+  exact (card_weightedRectangleSupport_le ..).trans_eq
+    (Finset.card_filter_card_le_eq_sum_choose (α := κ) d)
 
 /-- **Binomial-basis first-moment bound.** Approximate the target sign by
 `∑ j ≤ d, c j * m.choose j`, where `m` counts the rectangles containing an input.

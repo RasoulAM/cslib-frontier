@@ -21,17 +21,15 @@ Instantiates the generic baby-step/giant-step (BSGS) evaluator
 `Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith_rel` for Brakerski--Gentry--Vaikuntanathan
 (BGV) ciphertexts over `R_q = ℤ_q[X] / (X^d + 1)`.
 
-1. **Exact integer-scalar scaling (`bgvScalarMul`, `bgvScalarMul_phase_and_noise_le`)**: multiplies
-   a BGV ciphertext encrypting `m` with integer phase bound `B` by `c : ℤ`, yielding an encryption
-   of `(c : ZMod t) • m` with integer phase bound `c.natAbs * B` (no `q % t` wrap-around term).
-2. **Homomorphic BGV BSGS evaluation (`bgvPolyEvalBSGS`, `bgvPolyEvalBSGSNoise`,
+1. **Homomorphic BGV BSGS evaluation (`bgvPolyEvalBSGS`, `bgvPolyEvalBSGSNoise`,
    `bgvPolyEvalBSGS_phase_and_noise_le`, `bgvPolyEvalBSGS_decrypt_correct`)**: materializes
-   intermediate additions and `mulRelin` outputs via `RLWE.materializeCiphertext`, uses trivial
+   intermediate additions and `mulRelin` outputs via `RLWE.materializeCiphertext`, uses
+   `BGV.bgvScalarMul` (from `CslibFrontier/Crypto/Computational/RLWE/BGV/Basic.lean`) and trivial
    unit `⟨0, 1⟩` (phase bound `1`), and tracks the exact worst-case `ℕ` bound matching
    `BGV.mul_phase_and_noise_le`. Key-switching hypotheses are guarded by
    `2 < k ∨ (0 < k ∧ 0 < r) →`, `hph_in` by `1 < k * 2 ^ r →`, and `hdec` by `k ≠ 0 →` (at `k = 0`,
    decryption returns `0` unconditionally even at `q = 0`). No `[NeZero t]` is needed.
-3. **SIMD slotwise corollary (`batchEquiv_decrypt_bgvPolyEvalBSGS`)**: lifts decryption correctness
+2. **SIMD slotwise corollary (`batchEquiv_decrypt_bgvPolyEvalBSGS`)**: lifts decryption correctness
    through `SlotBatching.batchEquiv` so each CRT slot evaluates `f` independently over `ZMod t`.
 
 ## Scope
@@ -44,14 +42,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.bgvScalarMul`: BGV plaintext integer-scalar multiplication.
 * `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGS`, `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGSNoise`: computable
   homomorphic BGV BSGS evaluator and matching worst-case `ℕ` noise bound.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BGV.bgvScalarMul_phase_and_noise_le`: phase and noise bound `c.natAbs * B`
-  for `bgvScalarMul`.
 * `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGS_phase_and_noise_le`: phase invariant and worst-case `ℕ`
   noise bound `≤ bgvPolyEvalBSGSNoise` with sharp boundary guards.
 * `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGS_decrypt_correct`: exact decryption to
@@ -77,32 +72,7 @@ namespace Cslib.Crypto.RLWE.BGV
 
 open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.BSGS
 
-/-! ### 1. BGV Integer-Scalar Multiplication -/
-
-/-- BGV plaintext integer-scalar multiplication `(c : ZMod q) • ct`, materialized to avoid stacking
-unmemoized `Negacyclic` closures. -/
-@[expose] def bgvScalarMul {d q : ℕ} (c : ℤ) (ct : Ciphertext d q) : Ciphertext d q :=
-  materializeCiphertext ((c : ZMod q) • ct)
-
-/-- Integer-scalar scaling preserves BGV phase modulo `t` and scales the integer phase bound by
-`c.natAbs` (with zero `q % t` wrap-around term). -/
-theorem bgvScalarMul_phase_and_noise_le {d t q B : ℕ} (s : Negacyclic (ZMod q) d)
-    (c : ℤ) (ct : Ciphertext d q) (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
-    (hph : ct.phase s = castPoly v) (hm : castPoly (q := t) v = m)
-    (hv : ∀ i : Fin d, |v.coeffs i| ≤ B) :
-    (bgvScalarMul c ct).phase s = castPoly (c • v) ∧
-      castPoly (q := t) (c • v) = (c : ZMod t) • m ∧
-      ∀ i : Fin d, |(c • v).coeffs i| ≤ (c.natAbs * B : ℕ) := by
-  refine ⟨?_, ?_, fun i => ?_⟩
-  · rw [bgvScalarMul, materializeCiphertext_eq, Ciphertext.phase_smul, hph]
-    simpa only [Int.coe_castRingHom] using (mapPoly_smul (Int.castRingHom (ZMod q)) c v).symm
-  · rw [show castPoly (q := t) (c • v) = (c : ZMod t) • castPoly (q := t) v by
-      simpa only [Int.coe_castRingHom] using mapPoly_smul (Int.castRingHom (ZMod t)) c v, hm]
-  · simpa only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul,
-      Int.abs_eq_natAbs c, Nat.cast_mul] using
-      mul_le_mul_of_nonneg_left (hv i) (Int.natCast_nonneg _)
-
-/-! ### 2. Homomorphic BGV BSGS Evaluation and Noise Tracking -/
+/-! ### 1. Homomorphic BGV BSGS Evaluation and Noise Tracking -/
 
 /-- Computable homomorphic BGV BSGS evaluation of the integer polynomial with coefficient function
 `cs : ℕ → ℤ` on ciphertext `ct` using baby-step width `k` and giant-step depth `r`. Reuses

@@ -291,7 +291,7 @@ theorem bfvSlot_indCPAOf_withRelin_of_circularSecure {F : Family} {b ℓ t ζ : 
     (hcirc : BFV.CircularSecure F.d F.q b ℓ F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
     Encryption.INDCPAOf encSlotMatrixResidues (bfvKeyGenWithRelin F b ℓ)
-      (fun κ pk u => encryptWithEvalKey F κ pk (bfvSlotEncodeWord (F.q κ) (t κ) (ζ κ) u)) :=
+      (fun κ pk u => encryptWithAuxKey F κ pk (bfvSlotEncodeWord (F.q κ) (t κ) (ζ κ) u)) :=
   (bfv_indCPAOf_withRelin_of_circularSecure hη1 hd hq hℓ hU hE0 hE1 hcirc henc).preprocess_msg
     (fun κ u => bfvSlotEncodeWord (F.q κ) (t κ) (ζ κ) u)
     (computableInPolyTime_bfvSlotEncodeWord hq ht hζ)
@@ -314,7 +314,7 @@ theorem bgvSlot_indCPAOf_withEvalKeys_of_circularSecure {F : Family} {b ℓ k t 
     (hcirc : BGV.CircularSecure F.d F.q F.η b ℓ k hk_odd F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
     Encryption.INDCPAOf encSlotMatrixResidues (bgvKeyGenWithEvalKeys F b ℓ k)
-      (fun κ pk u => encryptWithEvalKey F κ pk (bgvSlotEncodeWord (F.q κ) (t κ) (ζ κ) u)) :=
+      (fun κ pk u => encryptWithAuxKey F κ pk (bgvSlotEncodeWord (F.q κ) (t κ) (ζ κ) u)) :=
   (bgv_indCPAOf_withEvalKeys_of_circularSecure hk_odd hd hq hη hℓ hU hE0 hE1 hcop hcirc
     henc).preprocess_msg
     (fun κ u => bgvSlotEncodeWord (F.q κ) (t κ) (ζ κ) u)

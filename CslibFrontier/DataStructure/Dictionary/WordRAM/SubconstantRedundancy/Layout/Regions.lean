@@ -45,12 +45,15 @@ slot-code decoding targets a single region.
 * `desc_in_tabs`, `valStore_subregion_le`: containment of the `LevelDesc` table inside `tabs` and
   ordering of `rootPoolValOff`, `payloadBaseOffOf`, `leafSlotsBaseOffOf`, and
   `layoutTotalBits h - 1` inside `valStore`.
-* `coreStreamCut_mono`: monotonicity of `coreStreamCut`.
-* `coreLayout_span_stream`: exact offset and length of every bitstream region with
-  `2 ≤ r.toFin.val < 26`.
-* `coreModifies_of_stream_bits`: lifts flat `Memory.Modifies` on `[sb, sb + packedWords tot 1 w)`
-  and single-bit `readBitsAt` preservation into `ModifiesStore` on `coreLayout` (without requiring
-  word boundedness of `s'`).
+* `CoreRegion.toFin_injective`, `coreStreamCut_mono`: injectivity of `CoreRegion.toFin` and
+  monotonicity of `coreStreamCut`.
+* `coreLayout_span_clmul`, `coreLayout_span_stream`: exact offset and length of `CoreRegion.clmul`
+  and of every bitstream region with `2 ≤ r.toFin.val < 26`.
+* `readBits_core_stream`: evaluates `AddressSpace.readBits` on any projected `coreStreamCut` region
+  (`k ≤ w`) as `readBitsAt` from `sb` (non-empty slices force `2 ≤ r.toFin.val < 26`).
+* `coreModifies_of_stream_bits`, `coreModifies_of_readBitsAt`: lift flat `Memory.Modifies` on
+  `[sb, sb + packedWords tot 1 w)` (or pure single-bit `readBitsAt` preservation when non-stream
+  regions lie in `G`) into `ModifiesStore` on `coreLayout`, without requiring word boundedness.
 * `readBitsAt_eq_of_coreModifies`, `readBitsAt_eq_of_coreModifies_of_fits`: recover `readBitsAt`
   equality inside one `coreStreamCut` region from `ModifiesStore` on `coreLayout` (for `k ≤ w`, and
   for arbitrary `k` when the second backing word fits in `w` bits; non-empty slices force
@@ -93,7 +96,7 @@ inductive CoreRegion where
   | altSeeds
   /-- Per-node waiting-list region (`2 ≤ ℓ ≤ depth`). -/
   | wait
-  /-- Inner-node SWAR metadata region (`2 ≤ ℓ < depth`). -/
+  /-- Level-2 inner-node SWAR metadata region (empty when `depth < 3`). -/
   | innerMeta
   /-- DFS-indexed level-3 subtree metadata region (empty when `depth < 3`). -/
   | sub3
@@ -153,7 +156,8 @@ private def CoreRegion.ofFin (i : Fin 27) : CoreRegion :=
   | 19 => .bridgeSeed | 20 => .rootOverflowCnt | 21 => .rootOverflowSlots | 22 => .rKeys
   | 23 => .rootMeta | 24 => .rootPoolDir | 25 => .valStore | _ => .guard
 
-private theorem CoreRegion.toFin_injective {i j : CoreRegion} (h : i.toFin = j.toFin) : i = j := by
+/-- `CoreRegion.toFin` is injective. -/
+theorem CoreRegion.toFin_injective {i j : CoreRegion} (h : i.toFin = j.toFin) : i = j := by
   have hinv (r : CoreRegion) : CoreRegion.ofFin r.toFin = r := by cases r <;> rfl
   rw [← hinv i, ← hinv j, h]
 
@@ -291,6 +295,18 @@ private theorem coreLayout_off_eq (h : ValidRegime U V n R p_min q_min p_max q_m
       rw [ite_eq_right h0, ite_eq_right h1, ite_eq_right h26, Nat.add_assoc,
         Nat.add_sub_of_le (coreStreamCut_step h k)]
 
+/-- `CoreRegion.clmul` starts at `(base + scratchWords P w) * w` with length
+`clmulWords P w * w`. -/
+theorem coreLayout_span_clmul (h : ValidRegime U V n R p_min q_min p_max q_max) (w base : ℕ) :
+    let P := canonicalSchedule h
+    ((coreLayout h w base).span .clmul).off = (base + scratchWords P w) * w ∧
+      ((coreLayout h w base).span .clmul).len = clmulWords P w * w := by
+  refine ⟨?_, rfl⟩
+  change ((BitLayout.ofPrefix () (base * w) (coreLens h w)).span ⟨0 + 1, by decide⟩).off = _
+  rw [BitLayout.ofPrefix_off_succ () (base * w) (coreLens h w) (by decide : 0 + 1 < 27)]
+  simp only [BitLayout.ofPrefix, coreLens, List.take_zero, List.sum_nil, Nat.add_zero,
+    ↓reduceIte, Nat.add_mul]
+
 /-- Every bitstream region `r` strictly before `guard` (`2 ≤ r.toFin.val < 26`) starts at
 `sb * w + coreStreamCut h r.toFin.val` with length
 `coreStreamCut h (r.toFin.val + 1) - coreStreamCut h r.toFin.val`. -/
@@ -390,6 +406,84 @@ theorem coreModifies_of_stream_bits {w fr base tot : ℕ}
   · rw [show (L.span r).len = _ from hlen]
     omega
   · rw [show (L.span r).off = _ from hoff, Nat.add_assoc _ (coreStreamCut h r.toFin.val), he]
+
+/-- Reading `k ≤ w` bits inside a projected `coreStreamCut` region `r` recovers `readBitsAt` from
+`sb` whenever `base + totalSpaceWords h w ≤ fr`. Non-empty (`0 < k`) slices force
+`2 ≤ r.toFin.val < 26` (`.scratch`, `.clmul`, and `.guard` have empty `coreStreamCut` intervals and
+only permit `k = 0`). -/
+theorem readBits_core_stream {w fr base off k : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {r : CoreRegion} (hkw : k ≤ w)
+    (hhi : coreStreamCut h r.toFin.val + off + k ≤ coreStreamCut h (r.toFin.val + 1))
+    (hfr : base + totalSpaceWords h w ≤ fr) (mem : ℕ → ℕ) :
+    let P := canonicalSchedule h
+    let sb := base + scratchWords P w + clmulWords P w
+    ((coreLayout h w base).get (ofMemStore w fr mem) r).readBits off k =
+      readBitsAt sb (coreStreamCut h r.toFin.val + off) k w mem := by
+  intro P sb
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · exact (Nat.lt_one_iff.mp (Nat.ofBits_lt_two_pow _)).trans
+      (Nat.lt_one_iff.mp (readBitsAt_lt _ _ 0 _ _)).symm
+  · have hw : 0 < w := lt_of_lt_of_le hk hkw
+    obtain ⟨h2, h26⟩ := core_stream_bounds_of_lt (r := r) h (by omega)
+    obtain ⟨hoff, hlen⟩ := coreLayout_span_stream h w base h2 h26
+    change ((coreLayout h w base).span r).off = sb * w + coreStreamCut h r.toFin.val at hoff
+    set g := coreStreamCut h r.toFin.val + off
+    have hpos : (sb + g / w) * w + g % w = sb * w + g := by
+      rw [Nat.add_mul, Nat.add_assoc, Nat.mul_comm (g / w) w, Nat.div_add_mod]
+    have htot : g + k ≤ layoutTotalBits h :=
+      (hhi.trans (coreStreamCut_mono h (by omega : r.toFin.val + 1 ≤ 26))).trans (Nat.sub_le _ 1)
+    have hpw : layoutTotalBits h ≤ packedWords (layoutTotalBits h) 1 w * w := by
+      have hm := mul_le_w_mul_packedWords (layoutTotalBits h) 1 w hw
+      rw [Nat.mul_one, Nat.mul_comm w] at hm
+      exact hm
+    have hsb_fr : sb + packedWords (layoutTotalBits h) 1 w ≤ fr := by
+      dsimp only [sb, P, totalSpaceWords] at hfr ⊢
+      omega
+    have hfrw : (sb + packedWords (layoutTotalBits h) 1 w) * w ≤ fr * w := by stride_omega
+    rw [Nat.add_mul] at hfrw
+    rw [BitLayout.get, BitSpan.readBits_get ((coreLayout h w base).span r) _ (off := off) (k := k)
+      (by omega), hoff, Nat.add_assoc,
+      show sb * w + (coreStreamCut h r.toFin.val + off) = (sb + g / w) * w + g % w from hpos.symm]
+    exact readBits_ofMem_eq_readBitSlice mem (Nat.mod_lt g hw) hkw (by omega)
+
+/-- Lift pure single-bit `readBitsAt` preservation on every bitstream region
+(`2 ≤ r.toFin.val < 26`) outside `G` into `ModifiesStore ⟨G.bits, ∅⟩` on `coreLayout`, assuming
+`G` covers `scratch`, `clmul`, and `guard` (no `Memory.Modifies` or `Fits w` required). -/
+theorem coreModifies_of_readBitsAt {w fr base : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (G : StoreFootprint CoreRegion)
+    {mem mem' : ℕ → ℕ}
+    (hnon : ∀ (r : CoreRegion) (j : ℕ), r.toFin.val < 2 ∨ r.toFin.val = 26 → j ∈ G.bits r)
+    (hbits : ∀ (r : CoreRegion) (j : ℕ), 2 ≤ r.toFin.val → r.toFin.val < 26 →
+      coreStreamCut h r.toFin.val + j < coreStreamCut h (r.toFin.val + 1) →
+      j ∉ G.bits r →
+      readBitsAt
+        (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        (coreStreamCut h r.toFin.val + j) 1 w mem' =
+      readBitsAt
+        (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        (coreStreamCut h r.toFin.val + j) 1 w mem) :
+    ModifiesStore ⟨G.bits, ∅⟩
+      ((coreLayout h w base).get (ofMemStore w fr mem))
+      ((coreLayout h w base).get (ofMemStore w fr mem')) := by
+  refine (coreLayout h w base).modifies_get_of_bits G fun r j hj hfr hout => ?_
+  by_cases h2 : 2 ≤ r.toFin.val
+  · by_cases h26 : r.toFin.val < 26
+    · have hw : 0 < w := Nat.pos_of_mul_pos_left (Nat.zero_lt_of_lt hfr)
+      let sb := base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w
+      obtain ⟨hoff, hlen⟩ := coreLayout_span_stream h w base h2 h26
+      change ((coreLayout h w base).span r).off = sb * w + coreStreamCut h r.toFin.val at hoff
+      set g := coreStreamCut h r.toFin.val + j
+      have hpos : (sb + g / w) * w + g % w = ((coreLayout h w base).span r).off + j := by
+        rw [Nat.add_mul, Nat.add_assoc, Nat.mul_comm (g / w) w, Nat.div_add_mod, hoff]
+        omega
+      have hfr' : (sb + g / w) * w + g % w + 1 ≤ fr * w := by omega
+      rw [← hpos, readBits_ofMem_eq_readBitSlice mem' (Nat.mod_lt g hw) hw hfr',
+        readBits_ofMem_eq_readBitSlice mem (Nat.mod_lt g hw) hw hfr']
+      exact hbits r j h2 h26 (by omega) hout
+    · have hlt := r.toFin.isLt
+      exact (hout (hnon r j (Or.inr (by omega)))).elim
+  · exact (hout (hnon r j (Or.inl (by omega)))).elim
 
 private theorem core_slice_bounds {w fr base tot off k : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) {F : StoreFootprint CoreRegion}

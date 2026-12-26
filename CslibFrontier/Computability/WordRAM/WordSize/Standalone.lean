@@ -159,6 +159,11 @@ theorem RunsBounded.toRuns {B : Basis} {r w L n : ℕ} {p : Program B r} {s t : 
     (h : RunsBounded w L p s t n) : Runs w p s t n :=
   h.map id fun _ _ hs => hs.1
 
+/-- Enlarge the memory-access bound `L₁ ≤ L₂`. -/
+theorem RunsBounded.mono_bound {B : Basis} {r w L₁ L₂ n : ℕ} {p : Program B r} {s t : State r}
+    (h : RunsBounded w L₁ p s t n) (hL : L₁ ≤ L₂) : RunsBounded w L₂ p s t n :=
+  h.map id fun _ _ hs => ⟨hs.1, fun o ho => (hs.2 o ho).mono hL⟩
+
 /-- Forget the memory-access bound on `ExecutesBounded`. -/
 theorem ExecutesBounded.toExecutes {B : Basis} {r w L v n : ℕ} {p : Program B r} {s : State r}
     (h : ExecutesBounded w L p s v n) : Executes w p s v n :=
@@ -255,8 +260,10 @@ private theorem assemble_boundedFlatMachine {B : Basis} {r : ℕ} (w L : ℕ) (c
   induction c generalizing pc <;>
     simp_all [Code.assemble, Cslib.Program.Code.assemble, boundedFlatMachine, flatMachine]
 
-private theorem ExecBoundedExact.runsBounded {B : Basis} {r w L pc n : ℕ} {c : Code B r}
-    {p : Program B r} {x y : Data r} (hp : p.Contains pc (c.assemble pc))
+/-- A frontier-bounded structured execution is a bounded run of any flat program that contains the
+assembled code. -/
+theorem _root_.Cslib.WordRAM.ExecBoundedExact.runsBounded {B : Basis} {r w L pc n : ℕ}
+    {c : Code B r} {p : Program B r} {x y : Data r} (hp : p.Contains pc (c.assemble pc))
     (h : ExecBoundedExact w L c x y n) :
     RunsBounded w L p ⟨pc, x⟩ ⟨pc + c.size, y⟩ n := by
   obtain ⟨pre, post, rfl, rfl⟩ := hp

@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 import CslibFrontier.Computability.Circuit.Boolean.Hierarchy
 import CslibFrontier.Computability.Complexity.Classes.PH.Kannan
 import CslibFrontier.Computability.MCSP.Basic
+import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
 
 /-!
 # Tests for Kannan's theorem
@@ -70,12 +71,12 @@ theorem zero_mem_SIZE {c : ℕ} (hc : 1 ≤ c) (k : ℕ) :
 -- First hard truth tables exist at all large lengths, `Kannan.language 2` lies in `PH \ SIZE(n²)`,
 -- and no polynomial budget of a fixed degree holds all of `Σ₂`.
 example (k c : ℕ) :
-    (∀ᶠ n in Filter.atTop, ∃ T, IsFirstHardTable (Kannan.IsHard k n) T) ∧
+    (∀ᶠ n in Filter.atTop, ∃ T, BitString.IsLeastBinary (Kannan.IsHard k n) T) ∧
     (Kannan.language 2 : Set (List Bool)) ∈ PH encBits ∧
     (Kannan.language 2 ∉ SIZE fun n => c * (n + 1) ^ 2) ∧
     ¬∀ L : Language Bool, (L : Set (List Bool)) ∈ SigmaP 2 encBits →
       L ∈ SIZE fun n => c * (n + 1) ^ k :=
-  ⟨(Kannan.eventually_exists_isHard k).mono fun _ => exists_isFirstHardTable,
+  ⟨(Kannan.eventually_exists_isHard k).mono fun _ => BitString.exists_isLeastBinary,
     SigmaP_subset_PH 3 (Kannan.language_mem_SigmaP_three 2),
     Kannan.language_notMem_SIZE 2 c,
     fun h => let ⟨L, hL, hS⟩ := exists_mem_SigmaP_two_notMem_SIZE k; hS c (h L hL)⟩

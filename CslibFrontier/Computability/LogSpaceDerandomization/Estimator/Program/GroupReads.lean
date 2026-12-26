@@ -22,7 +22,9 @@ and specifies the procedure that answers it (`UpdatedEntryProc`). The group, the
 signal are argument registers (`GroupArgIdx`), and a procedure is called only at a scheduled group
 `j < groups M` (`GroupArgIdx.At`). The need of a procedure of group `j` at budget `M` is
 `α * M - β * d_j + c₀` with `d_j = dyadicSlack (groups M) j`, so that a procedure of group `j`
-pays one of group `j - 1` from the margin `β * d_j` (`groupNeed_pred_add_le`).
+pays one of group `j - 1` from the margin `β * d_j` (`groupNeed_pred_add_le`). Likewise a
+procedure of group `j` answers at the places up to `J + κ * d_j`, since a group asks the previous
+one ahead by a multiple of its slack.
 
 The final reads of `RowReads` are reads of the last group (`entryOperandRead_eq_updatedEntryRead`),
 so the updated entry procedure at the last group is an entry operand procedure
@@ -163,25 +165,31 @@ register (`encodedUpdatedEntry`). -/
 
 /-- **The updated entry procedure.** At every budget `M` and scheduled group `j`, the procedure `d`
 answers the digits of the entry after the group at the retained ordinal in the index register
-(`UpdatedEntryAt`). -/
-@[expose] def UpdatedEntryProc : Prop :=
-  ∀ M j, UpdatedEntryAt P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J D α β c₀ j
+(`UpdatedEntryAt`), at the places up to `J + κ * dyadicSlack (groups M) j`: a group asks the
+previous one further ahead by a multiple of its slack. -/
+@[expose] def UpdatedEntryProc (κ : ℕ) : Prop :=
+  ∀ M j, UpdatedEntryAt P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E
+    (J + κ * dyadicSlack (groups M) j) D α β c₀ j
 
 /-- **The updated entry procedure at the last group is an entry operand procedure**: at registers
 of the last group `groups M - 1` whose index is the port argument and whose signal is `0`, it
-answers the entry operand of the row call, within the need `α * M + c₀`. -/
-theorem UpdatedEntryProc.entryOperandProc
-    (h : UpdatedEntryProc P read p N ζBits ηBits c margin Q w W G pl d Ok Y A E J D α β c₀)
+answers the entry operand of the row call at the places up to `J + κ` (the last group has the
+slack `1`), within the need `α * M + c₀`. -/
+theorem UpdatedEntryProc.entryOperandProc {κ : ℕ}
+    (h : UpdatedEntryProc P read p N ζBits ηBits c margin Q w W G pl d Ok Y A E J D α β c₀ κ)
     {Ok' : List ℕ → Prop} (hOk : ∀ g, Ok' g → Ok g ∧
       g.getD E.group 0 = groups (g.getD A.budget 0) - 1 ∧ g.getD E.index 0 = g.getD A.port 0 ∧
       g.getD E.signal 0 = 0) :
-    EntryOperandProc P Q w W G pl d Ok' Y A read p J D α c₀ N ζBits ηBits c margin := by
+    EntryOperandProc P Q w W G pl d Ok' Y A read p (J + κ) D α c₀ N ζBits ηBits c margin := by
   rintro M g ⟨hg, rfl⟩ t ht
   obtain ⟨hOk, hj, hi, hs⟩ := hOk g hg
   have hlast : groups (g.getD A.budget 0) - 1 < groups (g.getD A.budget 0) := by
     have := groups_eq_succ (g.getD A.budget 0)
     omega
-  refine ((h _ _ g ⟨hOk, rfl, hj, hlast⟩ t ht).mono (by unfold groupNeed; omega)).conseq
+  have hd : dyadicSlack (groups (g.getD A.budget 0)) (groups (g.getD A.budget 0) - 1) = 1 := by
+    rw [groups_eq_succ (g.getD A.budget 0), Nat.add_sub_cancel, dyadicSlack_last]
+  refine ((h _ _ g ⟨hOk, rfl, hj, hlast⟩ t (ht.trans_eq (by rw [hd, Nat.mul_one]))).mono
+    (by unfold groupNeed; omega)).conseq
     (fun _ h => h) fun y ⟨h₁, h₂⟩ => ⟨h₁, h₂.trans ?_⟩
   simp only [entryOperandRead_eq_updatedEntryRead, GroupArgIdx.signalAt, hs, hi, ite_true]
   rfl

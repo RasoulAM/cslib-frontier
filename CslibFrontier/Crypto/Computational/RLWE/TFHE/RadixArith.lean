@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.FullDomain
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Data.Nat.OfDigits
+import CslibFrontier.Foundations.Data.Nat.Radix.Bitwise
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -77,10 +79,12 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.encryptsLimb_negateLimb`,
   `Cslib.Crypto.RLWE.TFHE.encryptsLimb_add`,
   `Cslib.Crypto.RLWE.TFHE.encryptsLimb_fullDomainPBS`: limb complement, addition, and refresh.
-* `Cslib.Crypto.RLWE.TFHE.tfheRadixAdd_correct`,
-  `Cslib.Crypto.RLWE.TFHE.tfheRadixAdd_decode_correct`: constant-budget `k`-limb addition and
-  decoding correctness.
-* `Cslib.Crypto.RLWE.TFHE.tfheRadixSub_correct`,
+* `Cslib.Crypto.RLWE.TFHE.tfheRadixAdd_correct_asym`,
+  `Cslib.Crypto.RLWE.TFHE.tfheRadixAdd_correct`,
+  `Cslib.Crypto.RLWE.TFHE.tfheRadixAdd_decode_correct`: constant-budget `k`-limb addition (with
+  asymmetric or symmetric input-noise bounds) and decoding correctness.
+* `Cslib.Crypto.RLWE.TFHE.tfheRadixSub_correct_asym`,
+  `Cslib.Crypto.RLWE.TFHE.tfheRadixSub_correct`,
   `Cslib.Crypto.RLWE.TFHE.tfheRadixLt_correct`: `k`-limb subtraction and comparison correctness.
 
 ## References
@@ -102,44 +106,6 @@ namespace Cslib.Crypto.RLWE.TFHE
 open Cslib Cslib.Negacyclic Cslib.Crypto.RLWE
 
 /-! ### 1. Carry-Buffer Limb Encoding and Radix Identities -/
-
-private theorem ofDigits_ofFn_snoc (B : ℕ) {k : ℕ} (init : Fin k → ℕ) (last : ℕ) :
-    Nat.ofDigits B (List.ofFn (Fin.snoc init last)) =
-      Nat.ofDigits B (List.ofFn init) + last * B ^ k := by
-  rw [Nat.ofDigits_ofFn_eq_sum, Nat.ofDigits_ofFn_eq_sum, Fin.sum_univ_castSucc]
-  simp
-
-private theorem ofDigits_compl_add (B : ℕ) {k : ℕ} (b : Fin k → ℕ) (hb : ∀ i, b i < B) :
-    Nat.ofDigits B (List.ofFn fun i => B - 1 - b i) + Nat.ofDigits B (List.ofFn b) + 1 = B ^ k := by
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    have hB : 1 ≤ B :=
-      Nat.succ_le_of_lt (Nat.pos_of_ne_zero fun h0 => by simpa [h0] using hb (Fin.last k))
-    have hlo := ih (Fin.init b) fun i => hb i.castSucc
-    have hsnoc : Fin.snoc (fun i => B - 1 - Fin.init b i) (B - 1 - b (Fin.last k)) =
-        fun i => B - 1 - b i := by
-      ext i
-      refine Fin.lastCases ?_ (fun j => ?_) i
-      · simp
-      · simp [Fin.init]
-    have hs1 : Nat.ofDigits B (List.ofFn fun i => B - 1 - b i) =
-        Nat.ofDigits B (List.ofFn fun i => B - 1 - Fin.init b i) +
-          (B - 1 - b (Fin.last k)) * B ^ k := by
-      rw [← hsnoc, ofDigits_ofFn_snoc]
-    have hs2 : Nat.ofDigits B (List.ofFn b) =
-        Nat.ofDigits B (List.ofFn (Fin.init b)) + b (Fin.last k) * B ^ k := by
-      simpa only [Fin.snoc_init_self] using ofDigits_ofFn_snoc B (Fin.init b) (b (Fin.last k))
-    have hadd : (B - 1 - b (Fin.last k)) * B ^ k + b (Fin.last k) * B ^ k = (B - 1) * B ^ k := by
-      rw [← add_mul, Nat.sub_add_cancel (Nat.le_sub_one_of_lt (hb (Fin.last k)))]
-    calc Nat.ofDigits B (List.ofFn fun i => B - 1 - b i) + Nat.ofDigits B (List.ofFn b) + 1
-        = (Nat.ofDigits B (List.ofFn fun i => B - 1 - Fin.init b i) +
-            Nat.ofDigits B (List.ofFn (Fin.init b)) + 1) +
-            ((B - 1 - b (Fin.last k)) * B ^ k + b (Fin.last k) * B ^ k) := by omega
-      _ = B ^ k + (B - 1) * B ^ k := by rw [hlo, hadd]
-      _ = B * B ^ k := by
-          rw [add_comm, ← Nat.add_one_mul (B - 1) (B ^ k), Nat.sub_add_cancel hB]
-      _ = B ^ (k + 1) := by rw [pow_succ']
 
 /-- Phase invariant asserting `ct` encrypts limb value `v < M` under `binarySecret q s_in` with
 integer error magnitude at most `B_err`. -/
@@ -400,6 +366,30 @@ theorem encryptsLimb_fullDomainPBS {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
   rw [h0] at hph_out
   exact ⟨hgv, e_out, by simpa only [Int.cast_add, Int.cast_natCast] using hph_out, hbd_out⟩
 
+/-- Derives the `ZMod.modulusSwitch (2 * B)` decoding budget for noise `B_out ≤ B_eff` from the
+`B`-bucket flat-margin inequality (for all `d q B B_eff B_out W : ℕ`, with no divisibility
+assumption on `B ∣ d`). -/
+theorem budget_of_flat_margin {d q B B_eff B_out W : ℕ}
+    (hB_out : B_out ≤ B_eff)
+    (hflat : 2 * (2 * d * B_eff + (2 * B - 1) * (d / B) * (q % (2 * B))) +
+      q * (1 + W) < q * (d / B)) :
+    2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B)) < q := by
+  have hmul_le : B * (d / B) ≤ d := Nat.mul_div_le d B
+  have hstep : (2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B) ≤
+      2 * (2 * d * B_eff + (2 * B - 1) * (d / B) * (q % (2 * B))) := by
+    calc (2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B)
+        ≤ (2 * (2 * B) * B_eff + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B) := by gcongr
+      _ = 2 * (2 * (B * (d / B)) * B_eff + (2 * B - 1) * (d / B) * (q % (2 * B))) := by ring
+      _ ≤ 2 * (2 * d * B_eff + (2 * B - 1) * (d / B) * (q % (2 * B))) := by gcongr
+  exact Nat.lt_of_mul_lt_mul_right (lt_of_le_of_lt (le_trans hstep (Nat.le_add_right _ _)) hflat)
+
+/-- Monotonicity of the `B`-bucket flat-margin inequality in the noise bound `B₁ ≤ B₂`. -/
+theorem flatMargin_mono {d B q w B₁ B₂ : ℕ} (hle : B₁ ≤ B₂)
+    (h : 2 * (2 * d * B₂ + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * w < q * (d / B)) :
+    2 * (2 * d * B₁ + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * w < q * (d / B) := by
+  have : 2 * d * B₁ ≤ 2 * d * B₂ := Nat.mul_le_mul_left _ hle
+  omega
+
 /-! ### 3. Arbitrary-Width `k`-Limb Addition, Subtraction, and Comparison -/
 
 /-- Homomorphic `k`-limb radix-`B` unsigned integer addition with carry propagation: at each limb,
@@ -422,30 +412,26 @@ adds the two operand limbs and the running carry, materializes the sum and refre
       (radixLUT (2 * B) d q (· / B)) ct_sum)
     (Fin.snoc lo s_k, c_next)
 
-/-- Constant-budget `k`-limb TFHE addition correctness: for any width `k : ℕ`, input limb noise
-`≤ B_in`, and carry-in noise `≤ B_c` (`1 ≤ B` follows from `hcin.1`), under a single
-`k`-independent flat-bucket noise margin on `2 * B_in + max B_c B_fd` (guarded by `k ≠ 0 →`
-together with `B ∣ d` and `ValidFDPBSKeys`), `tfheRadixAdd` produces limbs `s_i < B` with noise
-`≤ B_fd`, carry-out `cout < 2` with noise `≤ if k = 0 then B_c else B_fd`, and exact arithmetic
-value `Nat.ofDigits B (List.ofFn s) + cout * B ^ k = Nat.ofDigits B (List.ofFn a) +
-Nat.ofDigits B (List.ofFn b) + cin`. -/
-theorem tfheRadixAdd_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
-    (B B_in B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf : ℕ)
+/-- Asymmetric input-noise version of `tfheRadixAdd_correct` allowing distinct bounds `B_A` and
+`B_B` on the two operand vectors under a single `k`-independent flat-bucket margin on
+`B_A + B_B + max B_c B_fd`. -/
+theorem tfheRadixAdd_correct_asym {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
+    (B B_A B_B B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf : ℕ)
     (hBd : k ≠ 0 → B ∣ d)
     (s_in : Fin n → Bool)
     (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (hkeys : k ≠ 0 → ValidFDPBSKeys b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf s_in cbk ksk)
     (hflat_margin : k ≠ 0 →
-      2 * (2 * d * (2 * B_in + max B_c
+      2 * (2 * d * (B_A + B_B + max B_c
           (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out)) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + BitString.weight s_in) < q * (d / B))
     (A B_ct : Fin k → LWECiphertext n q) (ct_cin : LWECiphertext n q)
     (a b : Fin k → ℕ) (cin : ℕ)
     (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B) (hcin_lt : cin < 2)
-    (hA : ∀ i, EncryptsLimb (2 * B) s_in B_in (A i) (a i))
-    (hB_ct : ∀ i, EncryptsLimb (2 * B) s_in B_in (B_ct i) (b i))
+    (hA : ∀ i, EncryptsLimb (2 * B) s_in B_A (A i) (a i))
+    (hB_ct : ∀ i, EncryptsLimb (2 * B) s_in B_B (B_ct i) (b i))
     (hcin : EncryptsLimb (2 * B) s_in B_c ct_cin cin) :
     let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
       b_out ℓ_out
@@ -485,13 +471,12 @@ theorem tfheRadixAdd_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
       omega
     have hmod_lt : sum_k % B < B := Nat.mod_lt sum_k (by omega)
     have hdiv_lt : sum_k / B < 2 := Nat.div_lt_of_lt_mul (by omega)
-    have hsum := encryptsLimb_mono (by omega : B_in + B_in + max B_c B_fd ≤ 2 * B_in + max B_c B_fd)
-      (encryptsLimb_add hsum_lt
-        (encryptsLimb_add (by omega) (hA (Fin.last k)) (hB_ct (Fin.last k))) hcmid_max)
-    have hs_k := encryptsLimb_fullDomainPBS B (2 * B_in + max B_c B_fd)
+    have hsum := encryptsLimb_add hsum_lt
+      (encryptsLimb_add (by omega) (hA (Fin.last k)) (hB_ct (Fin.last k))) hcmid_max
+    have hs_k := encryptsLimb_fullDomainPBS B (B_A + B_B + max B_c B_fd)
       b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hbd s_in cbk ksk hk hfm
       (· % B) _ sum_k hsum (by omega)
-    have hc_next := encryptsLimb_fullDomainPBS B (2 * B_in + max B_c B_fd)
+    have hc_next := encryptsLimb_fullDomainPBS B (B_A + B_B + max B_c B_fd)
       b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hbd s_in cbk ksk hk hfm
       (· / B) _ sum_k hsum (by omega)
     refine ⟨Fin.snoc s_lo (sum_k % B), sum_k / B,
@@ -500,19 +485,52 @@ theorem tfheRadixAdd_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
       Fin.lastCases (by simpa only [tfheRadixAdd, Fin.snoc_last, materializeLWECt_eq] using hs_k)
         (fun j => by simpa only [tfheRadixAdd, Fin.snoc_castSucc] using hs_lo j),
       by simpa only [tfheRadixAdd, hne, ↓reduceIte, materializeLWECt_eq] using hc_next, ?_⟩
-    have ha_s : Nat.ofDigits B (List.ofFn a) =
-        Nat.ofDigits B (List.ofFn (Fin.init a)) + a (Fin.last k) * B ^ k := by
-      simpa only [Fin.snoc_init_self] using ofDigits_ofFn_snoc B (Fin.init a) (a (Fin.last k))
-    have hb_s : Nat.ofDigits B (List.ofFn b) =
-        Nat.ofDigits B (List.ofFn (Fin.init b)) + b (Fin.last k) * B ^ k := by
-      simpa only [Fin.snoc_init_self] using ofDigits_ofFn_snoc B (Fin.init b) (b (Fin.last k))
-    rw [ofDigits_ofFn_snoc, ha_s, hb_s, pow_succ',
+    rw [Cslib.ForMathlib.Nat.ofDigits_ofFn_snoc,
+      Cslib.ForMathlib.Nat.ofDigits_ofFn_split_last B a,
+      Cslib.ForMathlib.Nat.ofDigits_ofFn_split_last B b, pow_succ',
       show Nat.ofDigits B (List.ofFn s_lo) + sum_k % B * B ^ k + sum_k / B * (B * B ^ k) =
         Nat.ofDigits B (List.ofFn s_lo) + (sum_k % B + B * (sum_k / B)) * B ^ k by ring,
       Nat.mod_add_div]
     dsimp only [sum_k]
     linarith [show (c_mid + a (Fin.last k) + b (Fin.last k)) * B ^ k =
       c_mid * B ^ k + a (Fin.last k) * B ^ k + b (Fin.last k) * B ^ k by ring]
+
+/-- Correctness of `k`-limb TFHE unsigned addition: under a single `k`-independent flat-bucket
+margin on `2 * B_in + max B_c B_fd` (guarded by `k ≠ 0 →` together with `B ∣ d` and
+`ValidFDPBSKeys`), `tfheRadixAdd` produces limbs `s_i < B` with noise `≤ B_fd`, carry-out
+`cout < 2` with noise `≤ if k = 0 then B_c else B_fd`, and exact arithmetic value
+`Nat.ofDigits B (List.ofFn s) + cout * B ^ k = Nat.ofDigits B (List.ofFn a) +
+Nat.ofDigits B (List.ofFn b) + cin`. -/
+theorem tfheRadixAdd_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
+    (B B_in B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf : ℕ)
+    (hBd : k ≠ 0 → B ∣ d)
+    (s_in : Fin n → Bool)
+    (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks)
+    (hkeys : k ≠ 0 → ValidFDPBSKeys b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf s_in cbk ksk)
+    (hflat_margin : k ≠ 0 →
+      2 * (2 * d * (2 * B_in + max B_c
+          (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+            b_out ℓ_out)) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
+        q * (1 + BitString.weight s_in) < q * (d / B))
+    (A B_ct : Fin k → LWECiphertext n q) (ct_cin : LWECiphertext n q)
+    (a b : Fin k → ℕ) (cin : ℕ)
+    (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B) (hcin_lt : cin < 2)
+    (hA : ∀ i, EncryptsLimb (2 * B) s_in B_in (A i) (a i))
+    (hB_ct : ∀ i, EncryptsLimb (2 * B) s_in B_in (B_ct i) (b i))
+    (hcin : EncryptsLimb (2 * B) s_in B_c ct_cin cin) :
+    let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+      b_out ℓ_out
+    let res := tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct ct_cin
+    ∃ (s : Fin k → ℕ) (cout : ℕ),
+      (∀ i, s i < B) ∧ cout < 2 ∧
+      (∀ i, EncryptsLimb (2 * B) s_in B_fd (res.1 i) (s i)) ∧
+      EncryptsLimb (2 * B) s_in (if k = 0 then B_c else B_fd) res.2 cout ∧
+      Nat.ofDigits B (List.ofFn s) + cout * B ^ k =
+        Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + cin :=
+  tfheRadixAdd_correct_asym B B_in B_in B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hBd s_in
+    cbk ksk hkeys (fun hk => by simpa only [← two_mul] using hflat_margin hk) A B_ct ct_cin a b cin
+    ha_lt hb_lt hcin_lt hA hB_ct hcin
 
 /-- Decoding corollary of `tfheRadixAdd_correct`: under the output `ZMod.modulusSwitch (2 * B)`
 budget on `if k = 0 then B_c else B_fd`, every output limb and the carry-out decode exactly to
@@ -565,6 +583,65 @@ the noise-free complement `negateLimb B q (B_ct i)`, and noiseless carry-in `1`.
   tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk A
     (fun i => negateLimb B q (B_ct i)) (lweConst (2 * B) q 1)
 
+/-- Asymmetric input-noise version of `tfheRadixSub_correct` allowing distinct bounds `B_A` and
+`B_B` on the minuend and subtrahend under a flat-bucket margin on `B_A + B_B + B_fd`. -/
+theorem tfheRadixSub_correct_asym {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
+    (B B_A B_B b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf : ℕ)
+    (hB : 1 ≤ B) (hBd : k ≠ 0 → B ∣ d)
+    (s_in : Fin n → Bool)
+    (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks)
+    (hkeys : k ≠ 0 → ValidFDPBSKeys b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf s_in cbk ksk)
+    (hflat_margin : k ≠ 0 →
+      2 * (2 * d * (B_A + B_B +
+          fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+            b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
+        q * (1 + BitString.weight s_in) < q * (d / B))
+    (A B_ct : Fin k → LWECiphertext n q) (a b : Fin k → ℕ)
+    (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B)
+    (hA : ∀ i, EncryptsLimb (2 * B) s_in B_A (A i) (a i))
+    (hB_ct : ∀ i, EncryptsLimb (2 * B) s_in B_B (B_ct i) (b i)) :
+    let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+      b_out ℓ_out
+    let res := tfheRadixSub B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct
+    ∃ (diff : Fin k → ℕ) (cout : ℕ),
+      (∀ i, diff i < B) ∧ cout < 2 ∧
+      (∀ i, EncryptsLimb (2 * B) s_in B_fd (res.1 i) (diff i)) ∧
+      EncryptsLimb (2 * B) s_in (if k = 0 then 0 else B_fd) res.2 cout ∧
+      Nat.ofDigits B (List.ofFn diff) + cout * B ^ k + Nat.ofDigits B (List.ofFn b) =
+        Nat.ofDigits B (List.ofFn a) + B ^ k ∧
+      (cout = 1 ↔ Nat.ofDigits B (List.ofFn b) ≤ Nat.ofDigits B (List.ofFn a)) ∧
+      (Nat.ofDigits B (List.ofFn b) ≤ Nat.ofDigits B (List.ofFn a) →
+        Nat.ofDigits B (List.ofFn diff) =
+          Nat.ofDigits B (List.ofFn a) - Nat.ofDigits B (List.ofFn b)) := by
+  obtain ⟨diff, cout, hdiff_lt, hcout_lt, hdiff_enc, hcout_enc, hval⟩ :=
+    tfheRadixAdd_correct_asym B B_A B_B 0 b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hBd s_in
+      cbk ksk hkeys (fun hk => by simpa only [Nat.zero_max] using hflat_margin hk)
+      A (fun i => negateLimb B q (B_ct i)) (lweConst (2 * B) q 1)
+      a (fun i => B - 1 - b i) 1 ha_lt (fun i => by
+        have := hb_lt i
+        omega) (by omega)
+      hA (fun i => encryptsLimb_negateLimb (hb_lt i) (hB_ct i))
+      (encryptsLimb_lweConst s_in (by omega))
+  have hcomp := Cslib.ForMathlib.Nat.ofDigits_compl_add B b hb_lt
+  have hrel : Nat.ofDigits B (List.ofFn diff) + cout * B ^ k + Nat.ofDigits B (List.ofFn b) =
+      Nat.ofDigits B (List.ofFn a) + B ^ k := by omega
+  have hdiff_pow : Nat.ofDigits B (List.ofFn diff) < B ^ k := Nat.ofDigits_ofFn_lt diff hdiff_lt
+  have hge : cout = 1 ↔ Nat.ofDigits B (List.ofFn b) ≤ Nat.ofDigits B (List.ofFn a) := by
+    constructor
+    · intro h1
+      rw [h1, one_mul] at hrel
+      omega
+    · intro hle
+      by_contra hne
+      have h0 : cout = 0 := by omega
+      rw [h0, zero_mul, add_zero] at hrel
+      omega
+  refine ⟨diff, cout, hdiff_lt, hcout_lt, hdiff_enc, hcout_enc, hrel, hge, fun hle => ?_⟩
+  have h1 := hge.mpr hle
+  rw [h1, one_mul] at hrel
+  omega
+
 /-- Correctness of `k`-limb TFHE unsigned subtraction (`1 ≤ B`): yields `diff` limbs encrypting
 `d_i < B` with noise `≤ B_fd` and `cout < 2` with noise `≤ if k = 0 then 0 else B_fd`, satisfying
 `Nat.ofDigits B (List.ofFn diff) + cout * B ^ k + Nat.ofDigits B (List.ofFn b) =
@@ -597,34 +674,10 @@ theorem tfheRadixSub_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
       (cout = 1 ↔ Nat.ofDigits B (List.ofFn b) ≤ Nat.ofDigits B (List.ofFn a)) ∧
       (Nat.ofDigits B (List.ofFn b) ≤ Nat.ofDigits B (List.ofFn a) →
         Nat.ofDigits B (List.ofFn diff) =
-          Nat.ofDigits B (List.ofFn a) - Nat.ofDigits B (List.ofFn b)) := by
-  obtain ⟨diff, cout, hdiff_lt, hcout_lt, hdiff_enc, hcout_enc, hval⟩ :=
-    tfheRadixAdd_correct B B_in 0 b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hBd s_in
-      cbk ksk hkeys (fun hk => by simpa only [Nat.zero_max] using hflat_margin hk)
-      A (fun i => negateLimb B q (B_ct i)) (lweConst (2 * B) q 1)
-      a (fun i => B - 1 - b i) 1 ha_lt (fun i => by
-        have := hb_lt i
-        omega) (by omega)
-      hA (fun i => encryptsLimb_negateLimb (hb_lt i) (hB_ct i))
-      (encryptsLimb_lweConst s_in (by omega))
-  have hcomp := ofDigits_compl_add B b hb_lt
-  have hrel : Nat.ofDigits B (List.ofFn diff) + cout * B ^ k + Nat.ofDigits B (List.ofFn b) =
-      Nat.ofDigits B (List.ofFn a) + B ^ k := by omega
-  have hdiff_pow : Nat.ofDigits B (List.ofFn diff) < B ^ k := Nat.ofDigits_ofFn_lt diff hdiff_lt
-  have hge : cout = 1 ↔ Nat.ofDigits B (List.ofFn b) ≤ Nat.ofDigits B (List.ofFn a) := by
-    constructor
-    · intro h1
-      rw [h1, one_mul] at hrel
-      omega
-    · intro hle
-      by_contra hne
-      have h0 : cout = 0 := by omega
-      rw [h0, zero_mul, add_zero] at hrel
-      omega
-  refine ⟨diff, cout, hdiff_lt, hcout_lt, hdiff_enc, hcout_enc, hrel, hge, fun hle => ?_⟩
-  have h1 := hge.mpr hle
-  rw [h1, one_mul] at hrel
-  omega
+          Nat.ofDigits B (List.ofFn a) - Nat.ofDigits B (List.ofFn b)) :=
+  tfheRadixSub_correct_asym B B_in B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hB hBd s_in
+    cbk ksk hkeys (fun hk => by simpa only [← two_mul] using hflat_margin hk) A B_ct a b ha_lt
+    hb_lt hA hB_ct
 
 /-- Homomorphic `k`-limb radix-`B` unsigned strict comparison (`a < b`): returns `1 - cout` from
 `tfheRadixSub` with zero additional bootstrapping noise. -/

@@ -121,6 +121,7 @@ public section
 namespace Cslib.Crypto.RLWE.BFV
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability ProbabilityTheory
+open Cslib.ForMathlib.Polynomial.FiniteFieldCompare
 open scoped NNReal ENNReal
 
 /-! ### 1. Private Two-Input Peel Helper -/

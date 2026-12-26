@@ -67,7 +67,9 @@ The conversion is that of Section 5 (Algorithm 1) of
   to a result for rational bounds. Here `(n - 1) • M` is shown to be enough for the network itself,
   if `M` is also at least every greatest duration.
 * Algorithm 2 of the source, which works on the network itself, is in
-  `ConditionalUncertainty.PropagationChecker`. Running times are not covered.
+  `ConditionalUncertainty.PropagationChecker`. Its running time is not covered. That the conversion
+  takes polynomial time is proved in
+  `Computability.Complexity.Problems.ConditionalTemporalNetwork.Uncertain`.
 
 For networks without observations and without a horizon, that only the least and the greatest
 durations matter is `STNU.isDynamicallyControllableOn_extremes_iff`. The proof there goes through
@@ -81,6 +83,7 @@ example `overlap` in `Uncertainty.BackPropagation`.
 
 * `CSTNU.isDynamicallyControllableOn_extremes_iff`: only the least and the greatest durations
   matter.
+* `CSTNU.toConditional_meets_iff`: which times meet the constraints of the new network.
 * `CSTNU.toConditional_iff`: the conversion preserves dynamic controllability.
 * `CSTNU.isDynamicallyControllable_iff_exists`: a horizon that is long enough.
 
@@ -797,16 +800,8 @@ private def ofCSTN (M : CSTN V P G) : CSTNU V P Empty G :=
 
 omit [IsOrderedAddMonoid G] in
 private theorem ofCSTN_iff {M : CSTN V P G} {h : G} :
-    (ofCSTN M).IsDynamicallyControllableOn h Set.univ ↔ M.IsDynamicallyConsistent h := by
-  have hc : ∀ x, ¬ (ofCSTN M).links.IsContingent x := fun x ⟨k, _⟩ => k.elim
-  constructor
-  · rintro ⟨σ, hv, hd⟩
-    refine ⟨σ Empty.elim, hv.viable _ trivial, hd.injective _ trivial, hd.coherent _ trivial, ?_⟩
-    exact fun s₁ s₂ x hx => hd.dynamic s₁ s₂ _ trivial _ trivial x (hc x) hx
-      (by ext ⟨k, _⟩; exact k.elim)
-  · rintro ⟨σ, hv, hd⟩
-    exact ⟨fun _ => σ, ⟨fun _ _ => hv, fun _ _ _ k => k.elim⟩, fun _ _ => hd.injective,
-      fun _ _ => hd.coherent, fun s₁ s₂ _ _ _ _ x _ hx _ => hd.dynamic s₁ s₂ x hx⟩
+    (ofCSTN M).IsDynamicallyControllableOn h Set.univ ↔ M.IsDynamicallyConsistent h :=
+  isDynamicallyControllableOn_iff_of_isEmpty Set.univ_nonempty
 
 section Convert
 variable [DecidableEq K]
@@ -850,7 +845,11 @@ private theorem le_add_inf {t u : G} {a b : WithTop G} (h₁ : (t : WithTop G) �
   rw [← min_add_add_left]
   exact le_min h₁ h₂
 
-private theorem meets_iff (hle : ∀ k, N.lower k ≤ N.upper k) {s : P ⊕ K → Bool} {τ : V ⊕ K → G} :
+/-- Times meet the constraints of the new network if and only if they meet the given ones, the new
+observations are made when the least durations have passed, and every link has its least or its
+greatest duration, as its observation says. -/
+theorem toConditional_meets_iff (hle : ∀ k, N.lower k ≤ N.upper k) {s : P ⊕ K → Bool}
+    {τ : V ⊕ K → G} :
     (∀ x y l, CSTN.Sat s l → (τ y : WithTop G) ≤ τ x + N.toConditional.con x y l) ↔
       (∀ i j l, CSTN.Sat (s ∘ .inl) l →
         (τ (.inl j) : WithTop G) ≤ τ (.inl i) + N.con i j l) ∧
@@ -1048,7 +1047,7 @@ private theorem good_toKey [Finite V] {h : G} (hN : N.WellFormed) (hg : N.Good h
     · refine le_trans ?_ ((t_tgt s k).symm.trans_le (hg.le _ _ (dur_mem s) (N.tgt k)))
       exact add_le_add_right (lo_le s k) _
   · intro s _ _
-    refine (meets_iff (τ := fun x => (ofLex (N.toKey κ s x)).1) hN.lower_le_upper).mpr
+    refine (toConditional_meets_iff (τ := fun x => (ofLex (N.toKey κ s x)).1) hN.lower_le_upper).mpr
       ⟨fun i j l hl => ?_, fun k => ?_⟩
     · simpa only [t_inl] using hg.meets _ _ (dur_mem s) i j l hl
     · simp [t_inl, t_inr, t_tgt, dur]
@@ -1084,8 +1083,8 @@ private theorem good_ofKey [Finite V] {h : G} (hN : N.WellFormed)
     fun s ω v => by
       unfold ofKey
       split_ifs <;> rfl
-  have m := fun s => (meets_iff (τ := fun x => (ofLex (κ s x)).1) hN.lower_le_upper).mp
-    (hg.meets s Empty.elim trivial)
+  have m := fun s => (toConditional_meets_iff (τ := fun x => (ofLex (κ s x)).1)
+    hN.lower_le_upper).mp (hg.meets s Empty.elim trivial)
   have d : ∀ s, ∀ ω ∈ N.extremes, ∀ k,
       (if ext s ω (.inr k) then N.lower k else N.upper k) = ω k := fun s ω hω k => by
     by_cases e : ω k = N.lower k

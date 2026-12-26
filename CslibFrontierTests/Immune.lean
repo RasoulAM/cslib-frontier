@@ -9,7 +9,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Classes.EXPSPACE.Decidable
 import CslibFrontier.Computability.Complexity.Classes.Immune.Construction
-import CslibFrontier.Computability.Complexity.Classes.Immune.CoreDensity
+import CslibFrontier.Computability.Complexity.Classes.Immune.CoreSize
 import CslibFrontier.Computability.Complexity.Classes.Immune.DelayedDiagonal
 import CslibFrontier.Computability.Complexity.Classes.Immune.PolySpaceCore
 import CslibFrontier.Computability.Complexity.Classes.Immune.RecursiveCore
@@ -27,8 +27,9 @@ import CslibFrontierTests.Halting
 `even_length` in `P ⊆ PSPACE`, `[] ∉ BiImmune.language`, bounded word-index search
 (`Ladner.searchIndex?`), the capped-clock gate (`Ladner.capPow_gate_iff`), decider splicing
 (`exists_decider_ite_of_indicator_eq`), `TQBF`, `EXPSPACE \ PSPACE`, `haltingProblem`, and
-`module`-mode clients of `DelayedDiagonal`, `RecursiveCore`, `RecursiveSpaceCore`, and
-`CoreDensity`, `APT`, `IsPPrintable`, `DenseCore`, `TQBF_paddable`, and `IsMaximalCore`. -/
+`module`-mode clients of `DelayedDiagonal`, `RecursiveCore`, `RecursiveSpaceCore`, `CoreDensity`,
+`CoreSize`, `APT`, `IsPPrintable`, `DenseCore`, `TQBF_paddable`, `IsMaximalCore`, `census`,
+`IsExpDense`, `IsPIncompressible`, and `Incompressible.language`. -/
 
 set_option linter.privateModule false
 
@@ -340,5 +341,67 @@ theorem coreDensity_client
     hmax⟩
 
 end CoreDensity
+
+section CoreSize
+
+/-- Concrete positive, negative, and boundary witnesses for `census`, `IsExpDense`, `collisionSet`,
+`IsPIncompressible`, and `Incompressible.language`. -/
+theorem coreSize_census_and_incompressible :
+    (census encBits Set.univ 0 = 1 ∧ census encBits Set.univ 3 = 15) ∧
+    (IsExpDense encBits Set.univ ∧ ¬ IsExpDense encBits ∅ ∧
+      ¬ IsExpDense encBits {w : List Bool | ∀ b ∈ w, b = true}) ∧
+    ([] ∉ collisionSet (fun _ => []) ∧ [false] ∈ collisionSet (fun _ => []) ∧
+      ¬ IsPIncompressible ∅ ∧ ¬ IsPIncompressible Set.univ) ∧
+    (Incompressible.language ∈ E encBits ∧
+      IsBiImmune (P encBits) Incompressible.language ∧
+      IsPIncompressible Incompressible.language) := by
+  have hconst : ComputableInPolyTime (fun _ : List Bool => ([] : List Bool)) encBits encBits :=
+    .const []
+  have hcoll_inf : (collisionSet fun _ => []).Infinite := by
+    refine (Set.infinite_univ.sdiff (Set.finite_singleton ([] : List Bool))).mono fun w hw => ?_
+    refine mem_collisionSet_iff.mpr ⟨[], ?_, rfl⟩
+    have h0 : Ladner.index [] = 0 := by decide
+    have hne : Ladner.index w ≠ 0 :=
+      fun h => hw.2 (Function.LeftInverse.injective Ladner.word_index (h.trans h0.symm))
+    omega
+  have hno_empty : [] ∉ collisionSet (fun _ => []) := fun h => by
+    obtain ⟨_, hlt, -⟩ := mem_collisionSet_iff.mp h
+    have h0 : Ladner.index [] = 0 := by decide
+    omega
+  have hhas_false : [false] ∈ collisionSet (fun _ => []) :=
+    mem_collisionSet_iff.mpr ⟨[], by decide, rfl⟩
+  exact ⟨⟨by simp [census_univ_encBits], by simp [census_univ_encBits]⟩,
+    ⟨isExpDense_univ_encBits, fun h => h.notMem_SPARSE Set.finite_empty.mem_SPARSE,
+      fun h => h.notMem_SPARSE isPPrintable_allTrue.mem_SPARSE⟩,
+    ⟨hno_empty, hhas_false,
+      fun h => hcoll_inf (isPIncompressible_iff.mp h _ hconst fun _ _ _ => Iff.rfl),
+      fun h => hcoll_inf (isPIncompressible_iff.mp h _ hconst fun _ _ _ => Iff.rfl)⟩,
+    ⟨Incompressible.language_mem_E, Incompressible.isBiImmune_language,
+      Incompressible.isPIncompressible_language⟩⟩
+
+/-- External `module`-mode client of exponential-density core lower bounds, `E`-decidable
+exponentially dense cores for `BoundedHalting`, `EXP`-hard and `EXP`-complete results, and the
+infinite-complement contrast with `BiImmune.language`. -/
+theorem coreSize_client {α : Type} {encA : α ↪ List Bool} {A : Set α}
+    (hhard : PolyTimeHard @EXP encA A) (hcomp : PolyTimeComplete @EXP encA A)
+    {B : Set (List Bool)} (hcompB : PolyTimeComplete @EXP encBits B)
+    {Y : Set (List Bool)} (hY : IsPolyTimeCore encBits B Y) :
+    (BoundedHalting ∉ APT encBits ∧
+      ∃ X ∈ E encBits, IsExpDense encBits X ∧ IsPolyTimeCore encBits BoundedHalting X ∧
+        (BoundedHalting ∩ Xᶜ).Infinite ∧ (BoundedHaltingᶜ ∩ Xᶜ).Infinite) ∧
+    (A ∉ APT encA ∧
+      (∃ X, IsExpDense encA X ∧ IsComplexityCore (P encA) A X) ∧
+      (∃ X ∈ E encA, IsExpDense encA X ∧ IsPolyTimeCore encA A X)) ∧
+    ((B ∩ Yᶜ).Infinite ∧ (Bᶜ ∩ Yᶜ).Infinite) ∧
+    (IsMaximalCore (P encBits) BiImmune.language Set.univ ∧ IsExpDense encBits Set.univ) := by
+  obtain ⟨X, hXE, hXd, hXc⟩ := BoundedHalting.exists_mem_E_isExpDense_isPolyTimeCore
+  obtain ⟨h1, h0⟩ := hXc.compl_infinite_of_polyTimeComplete_E BoundedHalting.polyTimeComplete_E
+  exact ⟨⟨BoundedHalting.polyTimeComplete_E.2.notMem_APT_of_E, X, hXE, hXd, hXc, h1, h0⟩,
+    ⟨hhard.notMem_APT_of_EXP, hhard.exists_isExpDense_isComplexityCore_P_EXP,
+      hcomp.exists_mem_E_isExpDense_isPolyTimeCore_EXP⟩,
+    hY.compl_infinite_of_polyTimeComplete_EXP hcompB,
+    ⟨BiImmune.isBiImmune_language.isMaximalCore_univ, isExpDense_univ_encBits⟩⟩
+
+end CoreSize
 
 end CslibFrontierTests.Immune

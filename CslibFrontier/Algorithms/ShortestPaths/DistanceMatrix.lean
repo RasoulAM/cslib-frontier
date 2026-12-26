@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Algorithms.ShortestPaths.Potential
 public import CslibFrontier.Algorithms.ShortestPaths.TightenArc
 public import Mathlib.Algebra.Order.Monoid.Unbundled.WithTop
+import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Algebra.Order.Monoid.Unbundled.MinMax
 
 /-!
@@ -42,6 +43,8 @@ in `CslibFrontier.Algorithms.ShortestPaths.Semiring`.
   the graph is a solution of the difference constraints `s j ≤ s i + D i j`.
 * `Cslib.Algorithms.ShortestPaths.IsDistanceMatrix.le_walkWeight`: distances below the entries of a
   matrix lie below the weights of its walks.
+* `Cslib.Algorithms.ShortestPaths.IsShortestDistanceMatrix.coe_walkWeight_eq`: a walk that is no
+  longer than any other has the shortest distance as its weight.
 * `Cslib.Algorithms.ShortestPaths.isDistanceMatrix_zeroDiag`: a matrix that satisfies the triangle
   inequality, without negative diagonal entries, holds distances once its diagonal is set to `0`.
 
@@ -96,6 +99,21 @@ theorem isFeasiblePotential_distanceGraph_iff {D : V → V → WithTop G} {s : V
     have := hs i j
     simp only [distanceGraph, ← hw, WithTop.untop_coe] at this ⊢
     exact_mod_cast this
+
+/-- A walk of non-negative arcs has non-negative weight. -/
+theorem walkWeight_nonneg_of_forall [IsOrderedAddMonoid G] {D : V → V → WithTop G} {p}
+    (h : ∀ a ∈ p, 0 ≤ (distanceGraph D).weight a) : 0 ≤ (distanceGraph D).walkWeight p :=
+  List.sum_nonneg (by simpa using h)
+
+/-- A nonempty walk of negative arcs has negative weight. -/
+theorem walkWeight_neg_of_forall [IsOrderedAddMonoid G] {D : V → V → WithTop G} :
+    ∀ {p}, p ≠ [] → (∀ a ∈ p, (distanceGraph D).weight a < 0) →
+      (distanceGraph D).walkWeight p < 0
+  | [a], _, h => by simpa using h a
+  | a :: b :: p, _, h => by
+    rw [ArcGraph.walkWeight_cons]
+    exact (add_le_of_nonpos_right (walkWeight_neg_of_forall (by simp)
+      fun c hc => h c (List.mem_cons_of_mem _ hc)).le).trans_lt (h a (by simp))
 
 /-- Adding `c` to all values keeps a potential feasible. -/
 theorem isFeasiblePotential_add_const_iff [IsOrderedCancelAddMonoid G] {D : V → V → WithTop G}
@@ -182,6 +200,20 @@ theorem IsShortestDistanceMatrix.le_walkWeight [IsOrderedAddMonoid G]
     (h : (distanceGraph D).IsWalk (fun _ => True) x y p) :
     d x y ≤ ((distanceGraph D).walkWeight p : G) :=
   hd.toIsDistanceMatrix.le_walkWeight hd.le h
+
+/-- A walk that is no longer than any other has the shortest distance as its weight. -/
+theorem IsShortestDistanceMatrix.coe_walkWeight_eq [IsOrderedAddMonoid G]
+    (hd : IsShortestDistanceMatrix D d) {i j : V} {p}
+    (hp : (distanceGraph D).IsWalk (fun _ => True) i j p)
+    (hmin : ∀ r, (distanceGraph D).IsWalk (fun _ => True) i j r →
+      (distanceGraph D).walkWeight p ≤ (distanceGraph D).walkWeight r) :
+    ((distanceGraph D).walkWeight p : WithTop G) = d i j := by
+  have hle := hd.le_walkWeight hp
+  obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp (ne_top_of_le_ne_top WithTop.coe_ne_top hle)
+  obtain ⟨r, hr, hrw⟩ := hd.walk i j w hw.symm
+  refine le_antisymm ?_ hle
+  rw [← hw]
+  exact_mod_cast (hmin r hr).trans_eq hrw
 
 /-- An arc that is not shorter than the distance between its ends gives no shortcut. -/
 theorem IsDistanceMatrix.le_add_add [IsOrderedAddMonoid G] (hd : IsDistanceMatrix d) {a b : V}

@@ -72,6 +72,8 @@ uniform (see `DecisionModuleLWEWith`).
   matrix-vector relations under `expandModuleMatrix`.
 * `Cslib.Crypto.ModuleLWE.advantage_eq_lweAdvantage`: Module-LWE is LWE over the ring
   `Negacyclic (ZMod q) n`.
+* `Cslib.Crypto.ModuleLWE.realGame_uniform_error_eq_randomGame`: with uniform errors the real game
+  is the random game.
 * `Cslib.Crypto.ModuleLWE.realGame_eq_uniform_bind`, `Cslib.Crypto.ModuleLWE.randomGame_eq`: the
   games with the matrix drawn first and with one uniform pair, as key generation draws them.
 * `Cslib.Crypto.decisionModuleLWEWith_iff_encoded`: `DecisionModuleLWEWith` is the word-level
@@ -269,6 +271,31 @@ theorem advantage_eq_lweAdvantage (secretLaw : PMF (Fin d → Fin n → ZMod q))
         (fun x => Negacyclic.ofCoeffs (e x)) = fun x => Negacyclic.ofCoeffs (sample A s e x) from
       fun A s e => (ofCoeffs_comp_sample A s e).symm]
   rfl
+
+/-- With uniform errors the real game is the random game, for every secret law: `A · s + e` is
+uniform and independent of `(A, s)`. -/
+theorem realGame_uniform_error_eq_randomGame (secretLaw : PMF (Fin d → Fin n → ZMod q))
+    (distinguisher :
+      Matrix (Fin m) (Fin d) (Fin n → ZMod q) → (Fin m → Fin n → ZMod q) → ProbComp Bool) :
+    realGame secretLaw (PMF.uniformOfFintype (Fin m → Fin n → ZMod q)) distinguisher =
+      randomGame distinguisher := by
+  have hvec : (PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).map (Negacyclic.ofCoeffs ∘ ·) =
+      PMF.uniformOfFintype (Fin m → Negacyclic (ZMod q) n) :=
+    Cslib.Probability.PMF.uniformOfFintype_map_equiv
+      (Equiv.arrowCongr (Equiv.refl (Fin m)) (Negacyclic.coeffsEquiv (R := ZMod q) (n := n)).symm)
+  have hsucc :
+      Game.succProbability (realGame secretLaw (PMF.uniformOfFintype _) distinguisher) =
+        Game.succProbability (randomGame distinguisher) :=
+    nnDist_eq_zero.mp <| by
+      change advantage secretLaw (PMF.uniformOfFintype _) distinguisher = 0
+      rw [advantage_eq_lweAdvantage, hvec, LWE.advantage_uniform_error_eq_zero]
+  ext b
+  rw [← ENNReal.coe_toNNReal (PMF.apply_ne_top _ b),
+    ← ENNReal.coe_toNNReal (PMF.apply_ne_top (randomGame distinguisher) b)]
+  refine congrArg ENNReal.ofNNReal ?_
+  cases b
+  · simpa only [Game.failProbability, Game.failProbability_eq] using congrArg (1 - ·) hsucc
+  · exact hsucc
 
 end Experiment
 

@@ -134,6 +134,25 @@ private def edgeTableFactors : List (FactorTable ℕ ℕ) :=
     { scope := [0, 0], entries := #[2, 99, 99, 5] },
     { scope := [0, 1], entries := #[1, 4, 2, 7] } ]
 
+private def edgeState : ElimState ℕ ℕ := ElimState.ofFactors edgeTableFactors [0, 1, 2]
+
+-- The repeated port uses only diagonal entries. With site 1 fixed to zero, summing site 0
+-- gives 3 * (2 * 1 + 5 * 4). Unused binary site 2 doubles that, but its repetition does not.
+example : Cslib.BitString.ScopedTensor.marginal (fun _ => Fin 2)
+    (show ({1} : Finset ℕ) ⊆ edgeState.remaining.toFinset by decide)
+    (edgeState.weightOn 2 edgeState.remaining.toFinset) (fun _ => 0) = 132 := by
+  rw [← weightOn_eliminateOrder 2 [2, 2, 0] edgeState (U := {1}) (by decide)]
+  decide
+
+-- The same boundary, in either order, gives the same function, not just the same total.
+example : (eliminateOrder 2 [0, 2] edgeState).weightOn 2 {1} =
+    (eliminateOrder 2 [2, 0, 0, 9] edgeState).weightOn 2 {1} := by
+  rw [weightOn_eliminateOrder 2 [0, 2] edgeState (U := {1}) (by decide),
+    weightOn_eliminateOrder 2 [2, 0, 0, 9] edgeState (U := {1}) (by decide)]
+
+example : (eliminateOrder 2 [] edgeState).weightOn 2 {0, 1, 2} (fun _ => 1) = 105 ∧
+    (eliminateOrder 2 [0, 2, 1] edgeState).result = 366 := by decide
+
 theorem contraction_edgeTableFactors_exact :
     FactorTable.contractionOn 2 edgeTableFactors ({0, 1, 2} : Finset ℕ) = 366 := by
   have h2 := result_eliminateOrder_of_subset (R := ℕ) 2

@@ -16,6 +16,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.MinimalDecoupling
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalDispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.RelativeDecoupling
+import CslibFrontier.Algorithms.TemporalNetworks.Rigidity
 import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.SimultaneousTimePoints
 import CslibFrontier.Algorithms.TemporalNetworks.StartTimePoint
@@ -115,12 +116,19 @@ register_result "morris-stn-dispatchability" where
   topic := "graph algorithms"
   sources := [
     { paper := Morris2016,
-      theorem := "Theorem 2, equivalence of (i) and (iv)",
-      locator := "Definitions 1-3, p. 246; Definitions 4 and 6, p. 247; Definition 8, p. 248; \
-        Definitions 10 and 12, p. 249; Theorem 2, pp. 249-251" }
+      theorem := "Theorem 2; condition (iii) only without cycles of zero-weight arcs",
+      locator := "Definitions 1-3, p. 246; Definitions 4-6 and Lemma 1, p. 247; Definition 8, p. \
+        248; Definitions 10 and 12, p. 249; Theorem 2, pp. 249-251" }
   ]
   theorems := [
-    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths,
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_strong,
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_tfae
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.IsStrongDispatch.isDispatch,
+    Cslib.Algorithms.TemporalNetworks.HasVeePaths.hasHookPaths,
+    Cslib.Algorithms.TemporalNetworks.HasHookPaths.hasVeePaths
   ]
   review := .agentReviewed
   reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
@@ -129,14 +137,21 @@ register_result "morris-stn-dispatchability" where
     (https://github.com/cslib-community/cslib-frontier/pull/21195#issuecomment-7979220895). It \
     read pp. 244-251 and the top of p. 252, with pp. 246-251 as page images, and compared the \
     definitions, the theorem and the example about condition (iii) with the source. It did not \
-    build the code."
+    build the code. A check by a non-author agent of the authoring fleet, Claude (Opus 5.6), \
+    2026-12-26, at commit 9ddd88860cd43e8fc29ba3b4badb809f2efd4fc0, recorded on #22968 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22968#issuecomment-8100638702), \
+    compared conditions (ii) and (iii) with Definitions 5 and 12, Lemma 1 and Theorem 2 with its \
+    proof, and worked the example about condition (iii) by hand. It did not build the code or \
+    check the proofs."
   scope := "Distance matrices over WithTop G for a linearly ordered commutative group G and \
     finitely many time-points (the source uses the reals). Consistency is not assumed: an \
-    inconsistent network has neither property. Conditions (ii) and (iii) of Theorem 2 are not \
-    covered. The source's proof goes through (iii), which need not imply the other conditions \
-    when there is a cycle of zero-weight arcs; the module has an example, and its proof goes \
-    from (i) to (iv) directly. No running-time claim, and nothing about making a network \
-    dispatchable."
+    inconsistent network has none of the properties. Conditions (i), (ii) and (iv) of Theorem 2 \
+    are equivalent in general. Condition (iii) follows from them, and implies them if no cycle \
+    consists of zero-weight arcs, where an entry 0 on the diagonal counts as such a cycle. \
+    Without this assumption, which the source does not make, (iii) need not imply the others: the \
+    module has an example. The source's proof goes from (ii) to (iv) through (iii); the proof \
+    here goes from (ii) to (iv) directly. No running-time claim, and nothing about making a \
+    network dispatchable."
 
 register_result "muscettola-morris-tsamardinos-minimal-dispatchability" where
   title := "Without fixed distances, removing the dominated edges gives a minimum dispatchable \
@@ -306,21 +321,19 @@ register_result "hunsberger-temporal-decoupling" where
     (https://github.com/cslib-community/cslib-frontier/pull/22087#issuecomment-8044982876)."
   scope := "Any number of agents, where the source treats two, and times in a linearly ordered \
     commutative group, where the source has real times. Theorems 10 and 11 are for a nontrivial \
-    group and finitely many time-points. A \
-    decoupling is one matrix whose finite entries each belong to one agent; \
-    isDecoupling_iff_merge gives the source's definition with one network per agent. \
-    Theorems 10 and 11 are stated with the distance matrices of each agent's network and of the \
-    whole one, as in the source, and as a corollary with the distances of the combined matrix \
-    and the entries of the network. The \
-    program is for time-points numbered from 0 to n - 1. It is a variant of the algorithm of \
-    Figure 2 with the greedy strategy of Theorem 21 and a free choice of how to divide each \
-    reduction. It also processes edges that are not tight, which the source skips by Lemma \
-    14, so it can reduce more than the source's algorithm would. It closes the whole matrix \
-    after each step and processes a fixed list of pairs, so it stops; there is no claim about \
-    running time. The bounds of Theorems 21 and 22 on the number of iterations are in the \
-    entry hunsberger-less-greedy-decoupling. The measure of rigidity is not covered. The last \
-    corollary, that every decoupling lies within an output of the program, is not in the \
-    source."
+    group and finitely many time-points. A decoupling is one matrix whose finite entries each \
+    belong to one agent; isDecoupling_iff_merge gives the source's definition with one network \
+    per agent. Theorems 10 and 11 are stated with the distance matrices of each agent's network \
+    and of the whole one, as in the source, and as a corollary with the distances of the combined \
+    matrix and the entries of the network. The program is for time-points numbered from 0 to n - \
+    1. It is a variant of the algorithm of Figure 2 with the greedy strategy of Theorem 21 and a \
+    free choice of how to divide each reduction. It also processes edges that are not tight, \
+    which the source skips by Lemma 14, so it can reduce more than the source's algorithm would. \
+    It closes the whole matrix after each step and processes a fixed list of pairs, so it stops; \
+    there is no claim about running time. The bounds of Theorems 21 and 22 on the number of \
+    iterations are in the entry hunsberger-less-greedy-decoupling. The measure of rigidity is in \
+    the entry hunsberger-rigidity. The last corollary, that every decoupling lies within an \
+    output of the program, is not in the source."
 
 register_result "hunsberger-less-greedy-decoupling" where
   title := "Splitting a simple temporal network between agents step by step: any run that ends \
@@ -373,7 +386,65 @@ register_result "hunsberger-less-greedy-decoupling" where
     the factor by the number of edges with a shortfall at the start. ncard_shortfallPairs_le \
     bounds their number for two agents, without the reference time-point, which the source \
     includes. The bounds count all passes of a run; there is no claim about running time. The \
-    rules for choosing an edge and the measure of rigidity are not covered."
+    results hold for every way to choose the edges; the source's rule and its measure of rigidity \
+    are in the entry hunsberger-rigidity."
+
+open Cslib.Algorithms.TemporalNetworks in
+register_result "hunsberger-rigidity" where
+  title := "The rigidity of a simple temporal network lies between 0 and 1, does not go down when \
+    the network is split between agents, and can guide the choice of the next edge"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Hunsberger2002,
+      theorem := "Definition 6 with the remarks after it, and choice K for Step 2 in Figure 4",
+      locator := "Definition 6, p. 469; Figure 4, p. 474" },
+    { paper := Hunsberger2002Thesis,
+      theorem := "Definitions 4.37 and 4.38 with the remarks after them",
+      locator := "Section 4.1.4, pp. 65-66" }
+  ]
+  theorems := [
+    rigidity_eq_one_iff,
+    rmsRigidity_eq,
+    rmsRigidity_le_one,
+    rmsRigidity_eq_one_iff,
+    rmsRigidity_eq_zero_iff,
+    exists_isLeastRigidStep
+  ]
+  corollaries := [
+    rigidity_nonneg,
+    rigidity_le_one,
+    rigidity_eq_zero_iff,
+    rmsRigidity_nonneg,
+    rmsRigidity_of_eq_top,
+    rmsRigidity_le_of_le,
+    rmsRigidity_le_of_reflTransGen
+  ]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet source check by an agent, not a human review: \
+    codex-22969-stn-rigidity-source (edemaine's account), 2026-12-26, at commit \
+    8b298f87e5b79b141adc1feae3ac432edf1c16bf, recorded on #22969 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22969#issuecomment-8101242011). It \
+    read Definitions 3, 5 and 6, Theorem 4, Fact 6 and Figures 2 and 4 of the paper and Section \
+    4.1.4 of the thesis, and did not build the code. An earlier source check by a non-author \
+    agent of the authoring fleet, not a human review: Claude (Opus 5.6), 2026-12-26, at commit \
+    bdebbc95960633b39e905264bc0d8a32cbde8c6e, recorded on #22969 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22969#issuecomment-8100642529). It \
+    compared the definitions, the normalising factor, the bounds and the choice rule with the \
+    paper (pp. 469 and 474) and the thesis (pp. 65-66). It did not build the code or check the \
+    proofs."
+  scope := "Finitely many time-points and real distances. The source's sum over pairs i < j is \
+    rmsRigidity_eq. The source says that rigid networks have rigidity 1 and networks without \
+    constraints rigidity 0; here these are equivalences, the first for at least two time-points, \
+    where 0 means that no pair is bounded on both sides. With one time-point the source's formula \
+    divides by 0, and the rigidity here is 0. A missing path has distance infinity, as in \
+    Definition 3 of the paper; Definition 4.14 of the thesis has minus infinity, which does not \
+    fit its own formula. That tightening does not lower the rigidity is not in the source. The \
+    rule for choosing an edge takes one whose pass changes the rigidity least, from any nonempty \
+    finite set of edges between different agents; the source draws 1, 2, 4 or 8 edges at random, \
+    all of them tight and with a shortfall, and no probabilities appear here. The new entries for \
+    each candidate are given and must be ones that a pass allows. The rule alone does not bound \
+    the number of passes, since a pass may change nothing. The source's experiments and its \
+    remarks on running time are not covered."
 
 register_result "minimal-temporal-decoupling" where
   title := "Splitting a simple temporal network between agents: any split can be loosened in one \
@@ -512,21 +583,21 @@ register_result "incremental-partial-path-consistency" where
     (https://github.com/cslib-community/cslib-frontier/pull/22278#issuecomment-8055662905). \
     It compared the statements and definitions with the published paper and tested the algorithm \
     on random networks, but did not run a full build."
-  scope := "Correctness only: the time bound of Theorem 3 is in the entry \
-    word-ram-incremental-partial-path-consistency, and the space bound is not formalized. The \
-    improved variant of Theorem 5 is a separate entry. The graph is finite and chordal, and need \
-    not be connected; the tightened pair is an edge; the new bound is finite; weights lie in a \
-    linearly ordered commutative monoid instead of the reals, with cancellation for the results \
-    on schedules and on the distances of the tightened network. Partial path consistency is \
-    defined by the triangle inequality in every triangle, and isPartiallyPathConsistent_iff \
-    proves that this is the source's definition by shortest distances on the edges. The output is \
-    `none` exactly when the tightened network has no schedule. Otherwise it is partially \
-    path-consistent and holds the shortest distances of the tightened network on the edges. Lemma \
-    2 is replaced by a weaker invariant: the stored distance from b can exceed the true one when \
-    every shortest path from b leads through a, as an example in the module shows, and the output \
-    is still right. Lemma 1 is the corollary on maximum cardinality search, for every way to \
-    break ties; the algorithm takes the first vertex of the input list. Line 9 of Algorithm 1 is \
-    read as a maximum over the unvisited vertices, as its text intends."
+  scope := "Correctness only: the time and space bounds of Theorem 3 are in the entry \
+    word-ram-incremental-partial-path-consistency. The improved variant of Theorem 5 is a \
+    separate entry. The graph is finite and chordal, and need not be connected; the tightened \
+    pair is an edge; the new bound is finite; weights lie in a linearly ordered commutative \
+    monoid instead of the reals, with cancellation for the results on schedules and on the \
+    distances of the tightened network. Partial path consistency is defined by the triangle \
+    inequality in every triangle, and isPartiallyPathConsistent_iff proves that this is the \
+    source's definition by shortest distances on the edges. The output is `none` exactly when the \
+    tightened network has no schedule. Otherwise it is partially path-consistent and holds the \
+    shortest distances of the tightened network on the edges. Lemma 2 is replaced by a weaker \
+    invariant: the stored distance from b can exceed the true one when every shortest path from b \
+    leads through a, as an example in the module shows, and the output is still right. Lemma 1 is \
+    the corollary on maximum cardinality search, for every way to break ties; the algorithm takes \
+    the first vertex of the input list. Line 9 of Algorithm 1 is read as a maximum over the \
+    unvisited vertices, as its text intends."
 
 open Cslib.Algorithms.TemporalNetworks IncrementalPathConsistency in
 register_result "local-incremental-partial-path-consistency" where
@@ -571,44 +642,51 @@ register_result "local-incremental-partial-path-consistency" where
 open Cslib.Algorithms.WordRAM.ConstraintTightening in
 register_result "word-ram-incremental-partial-path-consistency" where
   title := "Partial path consistency can be restored after a constraint is tightened in time \
-    linear in the degrees of the ends of changed entries (after Planken, de Weerdt and \
-    Yorke-Smith 2010)"
+    linear in the degrees of the ends of changed entries, and in linear space (after Planken, de \
+    Weerdt and Yorke-Smith 2010)"
   topic := "graph algorithms"
   sources := [
     { paper := PlankenDeWeerdtYorkeSmith2010,
-      theorem := "Theorems 3 and 5 (running time)",
+      theorem := "Theorem 3 (time and space) and Theorem 5 (running time)",
       locator := "Section 3, pp. 130-132: Algorithm 1, Theorem 3, Procedure Tag-improved, \
         Theorem 5" }
   ]
   theorems := [exists_tighten_program]
-  corollaries := [exists_tighten_program_min]
+  corollaries := [exists_tighten_program_min, exists_tighten_program_linear]
   review := .agentReviewed
   reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
-    Claude (Opus 5.6), 2026-12-25, at commit d65dcaf6198ef94d7dd2573979c0fe50c41a17cb, \
-    recorded on #22320 \
-    (https://github.com/cslib-community/cslib-frontier/pull/22320#issuecomment-8058389357). \
-    It compared the statements and definitions with the published paper and ran the Lean program \
-    on random networks, but did not run a full build. Later changes to proofs and to the \
-    definition of the arc swap were checked at commit \
-    1c9adee16cf460c91110500721bd27c85193bfdd \
-    (https://github.com/cslib-community/cslib-frontier/pull/22320#issuecomment-8059183869)."
-  scope := "A fixed word-RAM program for one update of a network with integer or infinite \
-    entries on n numbered vertices and m edges, at every word width that fits a bound linear in \
-    n, m and n times the largest absolute value of an entry or the new bound. It returns the \
-    entries of the entry incremental-partial-path-consistency, or finds that the network becomes \
-    inconsistent. The number of instructions is at most a constant, which is not given, times \
-    the sum of the degrees of the touched vertices: the tail of the tightened arc and the ends \
-    of the changed entries. So it is at most a constant times m, and a constant times the number \
-    of touched vertices times the greatest degree. The first bound of the source is stated for \
+    Claude (Opus 5.6), 2026-12-25, at commit d65dcaf6198ef94d7dd2573979c0fe50c41a17cb, recorded \
+    on #22320 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22320#issuecomment-8058389357). It \
+    compared the statements and definitions with the published paper and ran the Lean program on \
+    random networks, but did not run a full build. Later changes to proofs and to the definition \
+    of the arc swap were checked at commit 1c9adee16cf460c91110500721bd27c85193bfdd \
+    (https://github.com/cslib-community/cslib-frontier/pull/22320#issuecomment-8059183869). A \
+    check by a non-author agent of the authoring fleet, Claude (Opus 5.6), 2026-12-26, at commit \
+    bddebb2fab3f667af3c6f4f907975f2be6f84412, recorded on #22967 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22967#issuecomment-8100572066), \
+    compared the space bound with Theorem 3 and its proof. It did not build the code or check the \
+    proofs. After it, the space bounds lost a hypothesis that followed from the others."
+  scope := "A fixed word-RAM program for one update of a network with integer or infinite entries \
+    on n numbered vertices and m edges, at every word width that fits a bound linear in n, m and \
+    n times the largest absolute value of an entry or the new bound. It returns the entries of \
+    the entry incremental-partial-path-consistency, or finds that the network becomes \
+    inconsistent. The number of instructions is at most a constant, which is not given, times the \
+    sum of the degrees of the touched vertices: the tail of the tightened arc and the ends of the \
+    changed entries. So it is at most a constant times m, and a constant times the number of \
+    touched vertices times the greatest degree. The first bound of the source is stated for \
     Algorithm 1 too, which has no program here; the program for the improved algorithm has the \
-    same output within this bound. The space bound is not formalized. The source counts the tail \
-    among the ends of changed entries, which is not so when no entry changes; here it always \
-    counts as touched, and it is the only touched vertex if the network becomes inconsistent. \
-    The source does not discuss the time for initial values, which cost nothing here because \
-    unused memory is zero. The program does not clear its workspace, so a second update in the \
-    same memory is not covered; the source resets its arrays in every call. The input is in \
-    memory at the start, and the time to load it is not counted. The source assumes a connected \
-    graph; this is not needed here. The graph is given by its arcs, sorted by their tails, with \
-    the start of each vertex in this list. Opposite arcs have numbers 2k and 2k + 1, and the new \
-    bound comes with the number of its arc. That it is chordal and the network is partially \
-    path-consistent is assumed, not tested. The new entries replace the old ones in memory."
+    same output within this bound. Every address that the program reads or writes is below 7n + \
+    10m + 8, the input included; on connected graphs, as in the source, this is linear in m. The \
+    program also uses a fixed number of registers. The source counts the tail among the ends of \
+    changed entries, which is not so when no entry changes; here it always counts as touched, and \
+    it is the only touched vertex if the network becomes inconsistent. The source does not \
+    discuss the time for initial values, which cost nothing here because unused memory is zero. \
+    The program does not clear its workspace, so a second update in the same memory is not \
+    covered; the source resets its arrays in every call. The input is in memory at the start, and \
+    the time to load it is not counted. The source assumes a connected graph. Here this is needed \
+    only for space linear in m, and not for the time bounds or the bound 7n + 10m + 8. The graph \
+    is given by its arcs, sorted by their tails, with the start of each vertex in this list. \
+    Opposite arcs have numbers 2k and 2k + 1, and the new bound comes with the number of its arc. \
+    That it is chordal and the network is partially path-consistent is assumed, not tested. The \
+    new entries replace the old ones in memory."

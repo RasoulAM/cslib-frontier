@@ -8,10 +8,12 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.ConstraintTightening.Solve
+public import CslibFrontier.Computability.WordRAM.WordSize.Standalone
 import CslibFrontier.Computability.WordRAM.InputArray
-import CslibFrontier.Computability.WordRAM.Realization.Program.Standard
+import CslibFrontier.Computability.WordRAM.Realization.Program.Bounded
 import CslibFrontier.Foundations.Data.List.RowMajor
 import CslibFrontier.Tactic.WramOmega
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -21,7 +23,7 @@ import Mathlib.Tactic.Linarith
 on a chordal graph goes down. This file gives a fixed program for the word RAM that computes the
 same entries. Its number of instructions is at most a constant times the number of arcs at the
 vertices that it touches: the tail `a` of the new constraint, and the ends of the entries that
-change.
+change. All addresses that it reads or writes are at most linear in the size of the graph.
 
 ## Main definitions
 
@@ -32,7 +34,9 @@ change.
 
 ## Main results
 
-* `exists_tighten_program`: the program and its running time.
+* `exists_tighten_program`: the program, its running time, and a bound for its addresses.
+* `exists_tighten_program_linear`: on connected graphs, time and space linear in the number of
+  edges.
 * `exists_tighten_program_min`: the time is at most a constant times the number of edges, and at
   most a constant times the number of touched vertices times the greatest degree.
 
@@ -53,12 +57,15 @@ certain order of the vertices. The result does not depend on this order.
 
 ## Relation to the source
 
-These are the running times in Theorems 3 and 5 of [PlankenDeWeerdtYorkeSmith2010], in the form of
-one bound that implies the others.
+These are the time and space bounds in Theorem 3 of [PlankenDeWeerdtYorkeSmith2010], and the time
+bounds in Theorem 5. One time bound implies the others.
 
 * **Theorem 3** says that the basic algorithm, which visits all vertices, takes time and space
-  linear in the number of edges. Here the improved algorithm has this time bound. It gives the same
-  result, and no program for the basic algorithm is given. Nothing is said about space.
+  linear in the number of edges. Here the improved algorithm has these bounds. It gives the same
+  result, and no program for the basic algorithm is given. Space is measured by the largest address
+  that the program reads or writes, so it includes the input. The program also uses a fixed number
+  of registers. The bound for the space needs the assumption of the source that the graph is
+  connected. In general it is linear in the number of vertices and edges together.
 * **Theorem 5** bounds the time of the improved algorithm by the number of edges, and by the number
   of ends of changed entries times the greatest degree. The sum of the degrees of the touched
   vertices is at most either bound, up to a factor of two.
@@ -415,21 +422,43 @@ theorem sum_degree_touched_le : ∑ v ∈ I.touched, I.graph.degree v ≤ 2 * I.
   have := I.rep.degSum_le (I.touched.nodup_toList)
   simpa only [Arrays.degSum, arrays, length_out, Finset.sum_map_toList] using this
 
+/-- A connected graph has at most one more vertex than edges. -/
+private theorem n_le_of_connected (h : I.graph.Connected) : I.n ≤ I.m + 1 := by
+  have h₁ := I.graph.sum_degrees_eq_twice_card_edges
+  have h₂ := h.card_vert_le_card_edgeSet_add_one
+  have h₃ := I.rep.degSum_le (Finset.univ (α := Fin I.n)).nodup_toList
+  simp only [Arrays.degSum, arrays, length_out, Finset.sum_map_toList] at h₃
+  rw [Nat.card_eq_fintype_card, Fintype.card_fin, Nat.card_eq_fintype_card,
+    ← SimpleGraph.edgeFinset_card] at h₂
+  omega
+
 end Instance
 
 /-- **Tightening a constraint in time proportional to the arcs at the touched vertices.** There is a
 fixed word-RAM program, with a constant `C`, that computes the entries of `Instance.output`, or
 finds that the network becomes inconsistent. Its number of instructions is at most `C` times the
 sum of the degrees of the touched vertices, at every word width that fits `Instance.wordBound`. The
-touched vertices are the tail of the new constraint and the ends of the entries that change. -/
+touched vertices are the tail of the new constraint and the ends of the entries that change.
+
+Every address that the program reads or writes is below `7 n + 10 m + 8`, for `n` vertices and `m`
+edges. This counts the cells of the input too. Runs are deterministic, so this is the run whose
+instructions are counted. -/
 theorem exists_tighten_program :
     ∃ r C : ℕ, ∃ prog : Program .standard r, ¬prog.ReadsWidth ∧
       prog.ComputesListInTime (fun _ (I : Instance) => I.encode)
         (fun I _ => C * ∑ v ∈ I.touched, I.graph.degree v)
-        (fun I w => Fits w I.wordBound) Instance.outputWords := by
+        (fun I w => Fits w I.wordBound) Instance.outputWords ∧
+      ∀ (I : Instance) (w : ℕ), Fits w I.wordBound →
+        ∃ v t, WordSize.ExecutesBounded w (7 * I.n + 10 * I.m + 8) prog (.init I.encode) v t := by
   obtain ⟨r, C, pc, prog, hnw, frontier, _, run⟩ :=
-    realizes_tightenProg.exists_standard_basis_init_program_state_from_words 0
-  refine ⟨r, 70 * C + 1, prog, hnw, fun I w hw hin => ?_⟩
+    realizesBounded_tightenProg.exists_standard_basis_init_program_state_from_words 0
+  suffices h : ∀ (I : Instance) (w : ℕ), Fits w I.wordBound →
+      ∃ t, (ExecutesList w prog (.init I.encode) I.outputWords t ∧
+        t ≤ (70 * C + 1) * ∑ v ∈ I.touched, I.graph.degree v) ∧
+        ∃ v, WordSize.ExecutesBounded w (7 * I.n + 10 * I.m + 8) prog (.init I.encode) v t from
+    ⟨r, 70 * C + 1, prog, hnw, fun I w hw _ => (h I w hw).imp fun _ h => h.1,
+      fun I w hw => (h I w hw).elim fun t ⟨_, v, h⟩ => ⟨v, t, h⟩⟩
+  intro I w hw
   have hlen := I.length_encode
   have hI := I.input hw
   have hfr : (Memory.State.init I.encode).frontier = I.encode.length + 1 := rfl
@@ -440,7 +469,8 @@ theorem exists_tighten_program :
   change HT _ _ _ (24 + 45 * if tightenLocal I.graph vs I.net (I.tail I.arc) (I.tail (back I.arc))
     I.bound = none then 0 else _) (fun r t => outputList t.mem r = outWords I.arrays (tightenLocal
     I.graph vs I.net (I.tail I.arc) (I.tail (back I.arc)) I.bound) ∧ Fits w (r + (outWords I.arrays
-    (tightenLocal I.graph vs I.net (I.tail I.arc) (I.tail (back I.arc)) I.bound)).length)) at hspec
+    (tightenLocal I.graph vs I.net (I.tail I.arc) (I.tail (back I.arc)) I.bound)).length) ∧
+    t.frontier = Lay.scratch ⟨I.n, I.m⟩ + 1) at hspec
   rw [hout] at hspec
   have hlayout : ∀ j : Fin 2, I.encode.getD j.val 0 = WordEncoding.encode (I.n, I.m) j := by
     rintro ⟨_ | _ | _, h⟩
@@ -449,10 +479,14 @@ theorem exists_tighten_program :
     · omega
   obtain ⟨y, t, hr, hhalt, hm, _, hcost⟩ :=
     run w (I.n, I.m) I.encode hlayout (show 2 ≤ I.encode.length by omega) (hw.of_le (by
-      rw [hlen, Instance.wordBound]; omega)) hin hsafe hspec.validHistory
+      rw [hlen, Instance.wordBound]; omega)) (I.inputFits_encode hw) hsafe
+      hspec.validHistory
   have hymem : y.mem = ((Memory.spec w).clientState (Memory.State.init I.encode)
       (tightenProg (I.n, I.m))).mem := congrArg Memory.State.mem hm
-  refine ⟨t + 1, ⟨⟨pc, y⟩, t, _, hr, hhalt, hymem ▸ hspec.post.1, hspec.post.2, rfl⟩, ?_⟩
+  obtain ⟨hlist, hfits, hend⟩ := hspec.post
+  rw [hend, show Lay.scratch ⟨I.n, I.m⟩ + 1 = 7 * I.n + 10 * I.m + 8 by wram_omega] at hr
+  refine ⟨t + 1, ⟨⟨⟨pc, y⟩, t, _, hr.toRuns, hhalt, hymem ▸ hlist, hfits, rfl⟩, ?_⟩,
+    _, ⟨pc, y⟩, t, hr, hhalt, rfl⟩
   have hmc := (framedTriple_iff_realization.mp hspec).2.1
   have hpos := I.one_le_sum
   have hle : (if I.output = none then 0 else I.arrays.degSum (localRun I.graph vs I.net
@@ -476,13 +510,34 @@ theorem exists_tighten_program_min :
       prog.ComputesListInTime (fun _ (I : Instance) => I.encode)
         (fun I _ => C * min I.m (I.touched.card * I.graph.maxDegree))
         (fun I w => Fits w I.wordBound) Instance.outputWords := by
-  obtain ⟨r, C, prog, hnw, h⟩ := exists_tighten_program
+  obtain ⟨r, C, prog, hnw, h, -⟩ := exists_tighten_program
   refine ⟨r, 2 * C, prog, hnw, h.mono (fun I _ => ?_) fun _ _ h => h⟩
   have h₁ := I.sum_degree_touched_le
   have h₂ : ∑ v ∈ I.touched, I.graph.degree v ≤ I.touched.card * I.graph.maxDegree := by
     simpa using Finset.sum_le_card_nsmul I.touched _ _ fun v _ => I.graph.degree_le_maxDegree v
   rw [mul_comm 2 C, mul_assoc]
   exact Nat.mul_le_mul_left C (by omega)
+
+/-- **Linear time and space** (compare [PlankenDeWeerdtYorkeSmith2010], Theorem 3): on connected
+graphs, the number of instructions and all addresses that the program reads or writes are at most a
+constant times the number of edges. -/
+theorem exists_tighten_program_linear :
+    ∃ r C : ℕ, ∃ prog : Program .standard r, ¬prog.ReadsWidth ∧
+      prog.ComputesListInTime (fun _ (I : Instance) => I.encode) (fun I _ => C * I.m)
+        (fun I w => Fits w I.wordBound) Instance.outputWords ∧
+      ∀ (I : Instance) (w : ℕ), I.graph.Connected → Fits w I.wordBound →
+        ∃ v t, WordSize.ExecutesBounded w (C * I.m) prog (.init I.encode) v t := by
+  obtain ⟨r, C, prog, hnw, h, hs⟩ := exists_tighten_program
+  refine ⟨r, 2 * C + 32, prog, hnw, h.mono (fun I _ => ?_) fun _ _ h => h, fun I w hc hw => ?_⟩
+  · have := Nat.mul_le_mul_left C I.sum_degree_touched_le
+    rw [Nat.add_mul, mul_comm 2 C, mul_assoc]
+    omega
+  · obtain ⟨v, t, u, k, hr, hh, ht⟩ := hs I w hw
+    have hn := I.n_le_of_connected hc
+    have hm : 0 < I.m := by have := I.arc.isLt; omega
+    refine ⟨v, t, u, k, hr.mono_bound ?_, hh, ht⟩
+    rw [Nat.add_mul]
+    omega
 
 /-! ### Examples -/
 

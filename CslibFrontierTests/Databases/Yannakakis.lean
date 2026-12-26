@@ -106,4 +106,20 @@ example : semijoin r01 r12 = r01 ∧ semijoin r12 r01 = r12 ∧ semijoin r01 r02
     semijoin r02 r01 = r02 ∧ semijoin r12 r02 = r12 ∧ semijoin r02 r12 = r02 ∧
     join (join r01 r12) r02 = ∅ := by decide
 
+-- The root stores one row but may have several distinct full extensions.
+private abbrev pairTree : JoinTree ({0} : Finset ℕ) ({0} ∪ ({0, 1} : Finset ℕ)) :=
+  .attach (.leaf {0}) (.leaf {0, 1}) (by decide)
+
+private def pairInput (b : Bool) : pairTree.Tables (fun _ => Bool) :=
+  .attach (.leaf {fun _ => false})
+    (.leaf {fun i => if i.val = 0 then b else false, fun i => if i.val = 0 then b else true})
+
+example : pairTree.bagCount (pairInput false) (.inl ()) (fun _ => false) = 2 := by
+  exact (pairTree.bagCount_eq_card (pairInput false) (.inl ()) (fun _ => false)).trans (by decide)
+
+-- Both input tables are nonempty but disagree on attribute zero.
+example : pairTree.bagCount (pairInput true) (.inl ()) (fun _ => false) = 0 := by
+  apply Nat.eq_zero_of_not_pos
+  exact mt (pairTree.bagCount_pos_iff (pairInput true) (.inl ()) (fun _ => false)).mp (by decide)
+
 end DatabaseYannakakisTests

@@ -36,7 +36,8 @@ The definitions are those of [Hunsberger2016][Hunsberger2016]: Definition 4 (`ST
 `STNU.WellFormed`), 5 (`STNU.IsSituation`), 8 and 9 (`STNU.IsViable`), 10 (`STNU.history`), 11
 (`STNU.IsDynamic`), 12 (`STNU.IsDynamicallyControllable`) and 24 (`STNU.HasEdge`), Table 1
 (`STNU.Rule`), and Definitions 25 (`STNU.Transforms`), 27 (`STNU.IsSemiReducible`) and 28
-(`STNU.HasSRNLoop`). They differ as follows.
+(`STNU.HasSRNLoop`). `STNU.IsSemiReducibleLength` is the shortest length in Lemma 12, and
+`STNU.IsSemiReducibleDistance` the matrix of Definition 40. They differ as follows.
 
 * Times and bounds lie in a linearly ordered commutative group instead of the reals.
 * The bounds of a link may be equal, where the source has `x < y`.
@@ -359,6 +360,20 @@ def HasSRNLoop [AddCommGroup G] [LE G] [LT G] (N : STNU V K G)
     (r : Reaction := .delayed) : Prop :=
   ∃ u es, (edgeGraph V K G).IsWalk N.HasEdge u u es ∧ N.IsSemiReducible es r ∧
     (edgeGraph V K G).walkWeight es < 0
+
+/-- Some semi-reducible path from `u` to `v` has length `w`. The empty path is one from `u` to
+`u`. -/
+def IsSemiReducibleLength [AddCommGroup G] [LE G] [LT G] (N : STNU V K G) (u v : V) (w : G)
+    (r : Reaction := .delayed) : Prop :=
+  ∃ es, (edgeGraph V K G).IsWalk N.HasEdge u v es ∧ N.IsSemiReducible es r ∧
+    (edgeGraph V K G).walkWeight es = w
+
+/-- `D u v` is the length of a shortest semi-reducible path from `u` to `v`, or `⊤` if there is no
+semi-reducible path. -/
+structure IsSemiReducibleDistance [AddCommGroup G] [LE G] [LT G] (N : STNU V K G)
+    (D : V → V → WithTop G) (r : Reaction := .delayed) : Prop where
+  le {u v : V} {w : G} : N.IsSemiReducibleLength u v w r → D u v ≤ w
+  attained {u v : V} {w : G} : D u v = w → N.IsSemiReducibleLength u v w r
 
 section
 

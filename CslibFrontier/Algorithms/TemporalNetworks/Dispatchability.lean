@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.ShortestPaths.DistanceMatrix
+public import Mathlib.Data.List.TFAE
 import CslibFrontier.Algorithms.ShortestPaths.Closure
 import CslibFrontier.Algorithms.ShortestPaths.DistancePotential
 import CslibFrontier.Foundations.Algebra.Order.WithTop
@@ -17,6 +18,7 @@ import Mathlib.Data.Fin.VecNotation
 import Mathlib.Data.Fintype.Order
 import Mathlib.Data.Set.Finite.Lemmas
 import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.TFAE
 
 /-!
 # Dispatchability of simple temporal networks
@@ -45,11 +47,11 @@ for one closer to `x`. The source then completes the sequence with its Theorem 1
 time-point that can come earliest is executed next, until none is left.
 
 *Vee-paths are needed.* Take `x` and `y` joined by a path but by no vee-path. Moving `x` along
-negative arcs of shortest paths, and then taking `y` nearest to `x`, gives a set `H` of
-time-points, one of them on every shortest path from `x` to `y`, that may be executed after both.
-As in the source's Lemma 2, relaxing only the constraints out of `H` lets `y` come later than
-`d x y` allows, and the times up to then are a dispatch sequence that has no completion. The choice
-of `x`, `y` and `H` differs from the source's, for the reason given below.
+negative arcs of shortest paths, and then taking `y` nearest to `x`, gives a set `H` of time-points,
+one of them on every shortest path from `x` to `y`, that may be executed after both. As in the
+source's Lemma 2, relaxing only the constraints out of `H` lets `y` come later than `d x y` allows,
+and the times up to then are a strong dispatch sequence that has no completion. The choice of `x`,
+`y` and `H` differs from the source's, for the reason given below.
 
 ## Differences from the source
 
@@ -58,18 +60,20 @@ of `x`, `y` and `H` differs from the source's, for the reason given below.
   `t 0 ≤ t 1 - 1` has vee-paths, but `t 0 = 0` leaves no time for `t 1`. The source perturbs
   weights by a sufficiently small amount; the least positive gap between finitely many path weights
   is small enough, so nothing has to be divided.
-* The source assumes a consistent network. Both sides here fail for an inconsistent one: the empty
-  sequence has no completion, and a time-point on a negative cycle has no shortest path to itself.
+* The source assumes a consistent network. All conditions here fail for an inconsistent one: the
+  empty sequence has no completion, and a time-point on a negative cycle has no shortest path to
+  itself.
 * A network is a distance matrix, which may have entries on the diagonal. Paths may repeat
   time-points.
-* Theorem 2 lists four conditions; this file is about (i) and (iv). Condition (ii), for the
-  stronger check that no time-point at all has missed its deadline, is not covered.
 * Condition (iii) asks only for a *hook-path* (Definition 12): a shortest path that ends with a
   non-negative arc if its weight is non-negative, and starts with a negative arc otherwise. The
   source's proof goes from (ii) to (iv) through (iii). To get from (iii) to (iv) it contracts the
   cycles of zero-weight arcs, and says that (iii) is preserved (p. 250). With such a cycle it need
   not be, and (iii) need not imply the other conditions: an example at the end of this file
-  satisfies it but is not dispatchable. The proof here goes from (i) to (iv) directly.
+  satisfies it but is not dispatchable. So (iii) is shown to be equivalent only for networks
+  without such cycles (`isDispatchable_tfae`), and the proof goes from (ii) to (iv) directly. An
+  entry `0` on the diagonal is such a cycle too: added at the end, it turns any shortest path of
+  non-negative weight to its time-point into a hook-path.
 
 There is no claim about running time, or about making a network dispatchable. The latter is in
 `MinimalDispatchability` and, for networks with uncertain durations, in
@@ -81,6 +85,9 @@ There is no claim about running time, or about making a network dispatchable. Th
 * `Cslib.Algorithms.TemporalNetworks.IsDispatch`: dispatch sequences.
 * `Cslib.Algorithms.TemporalNetworks.IsDispatchable`: every dispatch sequence can be completed.
 * `Cslib.Algorithms.TemporalNetworks.HasVeePaths`: joined time-points are joined by a vee-path.
+* `Cslib.Algorithms.TemporalNetworks.IsStrongDispatch`: dispatch sequences that check all deadlines.
+* `Cslib.Algorithms.TemporalNetworks.IsStronglyDispatchable`: all of these can be completed.
+* `Cslib.Algorithms.TemporalNetworks.HasHookPaths`: joined time-points are joined by a hook-path.
 * `Cslib.Algorithms.TemporalNetworks.HasVeePath`: two time-points are joined by a vee-path of
   given weight.
 
@@ -90,14 +97,18 @@ There is no claim about running time, or about making a network dispatchable. Th
   schedule.
 * `Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths`: a network is dispatchable
   exactly when it has vee-paths.
+* `Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_strong`: checking all deadlines makes no
+  difference.
+* `Cslib.Algorithms.TemporalNetworks.isDispatchable_tfae`: without cycles of zero-weight arcs,
+  hook-paths are enough.
 * `Cslib.Algorithms.TemporalNetworks.hasVeePaths_of_merge`: a local criterion for vee-paths.
 * `Cslib.Algorithms.TemporalNetworks.IsDispatchable.exists_isExecution_ge`: in a dispatchable
   network it does no harm to wait until the next deadline.
 
 ## References
 
-* [Morris, *The Mathematics of Dispatchability Revisited*][Morris2016], Definitions 1-4, 6, 8, 10
-  and 12, Lemma 2, Theorems 1 and 2.
+* [Morris, *The Mathematics of Dispatchability Revisited*][Morris2016], Definitions 1-6, 8, 10
+  and 12, Lemmas 1 and 2, Theorems 1 and 2.
 -/
 
 public section
@@ -163,6 +174,13 @@ structure IsDispatch (D : V → V → WithTop G) (s : V → G) (l : List V) : Pr
   le_deadline : ∀ l' a, l = l' ++ [a] → ∀ x ∉ l', (∀ j, D x j < 0 → j ∈ l') →
     ∀ i ∈ l', (s a : WithTop G) ≤ s i + D i x
 
+/-- `l` is a *strong* dispatch sequence at the times `s` ([Morris2016], Definition 5): an execution
+sequence in which no time-point at all has missed its deadline, enabled or not. -/
+structure IsStrongDispatch (D : V → V → WithTop G) (s : V → G) (l : List V) : Prop
+    extends IsExecution D s l where
+  /-- No time-point left has a deadline before an executed one. -/
+  le_deadline : ∀ a ∈ l, ∀ x ∉ l, ∀ i ∈ l, (s a : WithTop G) ≤ s i + D i x
+
 /-- A network is dispatchable if every dispatch sequence is a prefix of an execution sequence of
 all time-points ([Morris2016], Definition 8). -/
 @[expose] def IsDispatchable (D : V → V → WithTop G) : Prop :=
@@ -179,6 +197,25 @@ Either part may be empty. -/
       ∀ r, (distanceGraph D).IsWalk (fun _ => True) i j r →
         (distanceGraph D).walkWeight (p ++ q) ≤ (distanceGraph D).walkWeight r
 
+/-- Every strong dispatch sequence is a prefix of an execution sequence of all time-points
+([Morris2016], Theorem 2 (ii)). Despite the name, this asks no more than `IsDispatchable`, since
+strong dispatch sequences are dispatch sequences; `isDispatchable_iff_strong` shows that the two are
+equivalent. -/
+@[expose] def IsStronglyDispatchable (D : V → V → WithTop G) : Prop :=
+  ∀ s l, IsStrongDispatch D s l → ∃ s' r, (∀ i ∈ l, s' i = s i) ∧
+    IsExecution D s' (l ++ r) ∧ ∀ v, v ∈ l ++ r
+
+/-- Time-points joined by a path are joined by a hook-path ([Morris2016], Definition 12 and
+Theorem 2 (iii)): a shortest path whose last arc is not negative if its weight is not, and whose
+first arc is negative if its weight is. -/
+@[expose] def HasHookPaths (D : V → V → WithTop G) : Prop :=
+  ∀ i j, (∃ p, (distanceGraph D).IsWalk (fun _ => True) i j p) →
+    ∃ p, (distanceGraph D).IsWalk (fun _ => True) i j p ∧
+      (∀ r, (distanceGraph D).IsWalk (fun _ => True) i j r →
+        (distanceGraph D).walkWeight p ≤ (distanceGraph D).walkWeight r) ∧
+      (0 ≤ (distanceGraph D).walkWeight p → ∀ a ∈ p.getLast?, 0 ≤ (distanceGraph D).weight a) ∧
+      ((distanceGraph D).walkWeight p < 0 → ∀ a ∈ p.head?, (distanceGraph D).weight a < 0)
+
 end Definitions
 
 /-! ### Steps, prefixes and waiting -/
@@ -186,6 +223,15 @@ end Definitions
 section Steps
 
 variable [AddCommMonoid G] [LinearOrder G] {D : V → V → WithTop G} {s : V → G} {l : List V}
+
+/-- A strong dispatch sequence is a dispatch sequence ([Morris2016], Lemma 1). -/
+theorem IsStrongDispatch.isDispatch (h : IsStrongDispatch D s l) : IsDispatch D s l where
+  toIsExecution := h.toIsExecution
+  le_deadline := by
+    rintro l' a rfl x hx - i hi
+    by_cases hxa : x = a
+    · exact hxa ▸ h.le_add i (by simp [hi]) x (by simp [hxa])
+    · exact h.le_deadline a (by simp) x (by simp [hx, hxa]) i (by simp [hi])
 
 /-- A dispatchable network has a schedule. -/
 theorem IsDispatchable.exists_schedule (h : IsDispatchable D) :
@@ -402,8 +448,7 @@ private theorem timeOrNow_le_of_nonneg
       have : s b.val.2 ≤ s b.val.1 + e := by exact_mod_cast this
       rw [← add_assoc]
       exact this.trans (add_le_add_left hs e)
-    · have hrest : 0 ≤ (distanceGraph D).walkWeight q :=
-        List.sum_nonneg (by simpa using fun a ha hb => hq' ⟨a, ha⟩ hb)
+    · have hrest := walkWeight_nonneg_of_forall hq'
       suffices hnow : s a ≤ s x + (c + e) by
         rw [← hc]
         have := (timeOrNow_le h.toIsExecution y).trans
@@ -759,10 +804,11 @@ private theorem Blocks.exists_times [Finite V] (hd : IsShortestDistanceMatrix D 
   · rw [hsx, hsy, he hb.ne_top]
     exact_mod_cast (by simpa using hδ : (0 : G) + e y < e y + δ)
 
-/-- Running such times up to the later of `x` and `y`, with `H` left out, is a dispatch sequence. -/
-private theorem exists_isDispatch [Finite V] {s : V → G} {H : Set V} {x y : V} (hx : x ∉ H)
+/-- Running such times up to the later of `x` and `y`, with `H` left out, is a strong dispatch
+sequence. -/
+private theorem exists_isStrongDispatch [Finite V] {s : V → G} {H : Set V} {x y : V} (hx : x ∉ H)
     (hy : y ∉ H) (hs : ∀ i ∉ H, ∀ j, (s j : WithTop G) ≤ s i + D i j)
-    (hH : ∀ h ∈ H, s x ≤ s h ∧ s y ≤ s h) : ∃ l, IsDispatch D s l ∧ x ∈ l ∧ y ∈ l := by
+    (hH : ∀ h ∈ H, s x ≤ s h ∧ s y ≤ s h) : ∃ l, IsStrongDispatch D s l ∧ x ∈ l ∧ y ∈ l := by
   classical
   have := Fintype.ofFinite V
   let r : V → V → Prop := fun i j => s i ≤ s j
@@ -783,27 +829,22 @@ private theorem exists_isDispatch [Finite V] {s : V → G} {H : Set V} {x y : V}
       exact this.trans_lt (add_lt_of_neg_right _ (by exact_mod_cast hij))
     refine (hl j).mpr ⟨fun hj => ?_, hlt.le.trans hi⟩
     exact absurd (hi.trans (max_le (hH j hj).1 (hH j hj).2)) (not_le.mpr hlt)
-  · intro l' a hla v hv _ i hi
-    have hil : i ∈ l := hla ▸ List.mem_append_left _ hi
-    have hal : a ∈ l := hla ▸ List.mem_append_right _ (by simp)
+  · intro a hal v hvl i hil
     refine le_trans ?_ (hs i ((hl i).mp hil).1 v)
     norm_cast
-    by_cases hvl : v ∈ l
-    · rw [hla] at hvl
-      rw [List.mem_singleton.mp ((List.mem_append.mp hvl).resolve_left hv)]
-    · refine ((hl a).mp hal).2.trans ?_
-      by_cases hvH : v ∈ H
-      · exact max_le (hH v hvH).1 (hH v hvH).2
-      · exact le_of_not_ge fun h => hvl ((hl v).mpr ⟨hvH, h⟩)
+    refine ((hl a).mp hal).2.trans ?_
+    by_cases hvH : v ∈ H
+    · exact max_le (hH v hvH).1 (hH v hvH).2
+    · exact le_of_not_ge fun h => hvl ((hl v).mpr ⟨hvH, h⟩)
 
-private theorem IsDispatchable.vee [Finite V] (h : IsDispatchable D)
-    (hd : IsShortestDistanceMatrix D d) {π : V → G}
+private theorem hasVeePath_of_strong [Finite V]
+    (h : IsStronglyDispatchable D) (hd : IsShortestDistanceMatrix D d) {π : V → G}
     (hπ : ∀ i j, (π j : WithTop G) ≤ π i + D i j) {x y : V} (htop : d x y ≠ ⊤) :
     HasVeePath D d x y := by
   by_contra hvee
   obtain ⟨H, x, y, hb⟩ := exists_blocks hd hπ htop hvee
   obtain ⟨s, hs, hH, hlt⟩ := hb.exists_times hd hπ
-  obtain ⟨l, hl, hx, hy⟩ := exists_isDispatch hb.notMem (fun hy => (hb.lt y hy).false) hs hH
+  obtain ⟨l, hl, hx, hy⟩ := exists_isStrongDispatch hb.notMem (fun hy => (hb.lt y hy).false) hs hH
   obtain ⟨s', r, hs', hr, hall⟩ := h s l hl
   have := isFeasiblePotential_distanceGraph_iff.mp (hd.isFeasiblePotential_iff.mp
     (isFeasiblePotential_distanceGraph_iff.mpr fun i j => hr.le_add i (hall i) j (hall j))) x y
@@ -811,6 +852,47 @@ private theorem IsDispatchable.vee [Finite V] (h : IsDispatchable D)
   exact absurd hlt (not_lt.mpr this)
 
 end Necessary
+
+/-- In terms of shortest distances, vee-paths have the weights that the distances say. -/
+private theorem hasVeePaths_iff [IsOrderedAddMonoid G] {D d : V → V → WithTop G}
+    (hd : IsShortestDistanceMatrix D d) :
+    HasVeePaths D ↔ ∀ i j, d i j ≠ ⊤ → HasVeePath D d i j := by
+  constructor
+  · intro h i j hij
+    obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp hij
+    obtain ⟨r, hr, -⟩ := hd.walk i j w hw.symm
+    obtain ⟨p, q, hpq, hp, hq, hmin⟩ := h i j ⟨r, hr⟩
+    exact ⟨p, q, hpq, hp, hq, hd.coe_walkWeight_eq hpq hmin⟩
+  · rintro h i j ⟨r, hr⟩
+    obtain ⟨p, q, hw, hp, hq, hpq⟩ :=
+      h i j (ne_top_of_le_ne_top WithTop.coe_ne_top (hd.le_walkWeight hr))
+    exact ⟨p, q, hw, hp, hq, fun r hr => by exact_mod_cast hpq.trans_le (hd.le_walkWeight hr)⟩
+
+/-- If every time-point on a cycle has a shortest cycle, there are shortest distances and a
+schedule: appending a negative cycle to a shortest one would make it shorter. -/
+private theorem exists_distances_of_shortest_cycles [IsOrderedAddMonoid G] [Finite V]
+    {D : V → V → WithTop G}
+    (h : ∀ k, (∃ c, (distanceGraph D).IsWalk (fun _ => True) k k c) →
+      ∃ p, (distanceGraph D).IsWalk (fun _ => True) k k p ∧
+        ∀ r, (distanceGraph D).IsWalk (fun _ => True) k k r →
+          (distanceGraph D).walkWeight p ≤ (distanceGraph D).walkWeight r) :
+    ∃ d, IsShortestDistanceMatrix D d ∧ ∃ π : V → G, ∀ i j, (π j : WithTop G) ≤ π i + D i j := by
+  obtain ⟨d, hd⟩ := exists_isShortestDistanceMatrix_iff_walkWeight_nonneg.mpr fun k c hcw => by
+    obtain ⟨p, hw, hmin⟩ := h k ⟨c, hcw⟩
+    have := hmin _ (hcw.append hw)
+    rw [ArcGraph.walkWeight_append _ c] at this
+    exact (le_add_iff_nonneg_left _).mp this
+  obtain ⟨π, hπ⟩ := exists_isShortestDistanceMatrix_iff.mp ⟨d, hd⟩
+  exact ⟨d, hd, π, isFeasiblePotential_distanceGraph_iff.mp hπ⟩
+
+private theorem hasVeePaths_of_strong [IsOrderedAddMonoid G] [Finite V] {D : V → V → WithTop G}
+    (h : IsStronglyDispatchable D) : HasVeePaths D := by
+  obtain ⟨π, hπ⟩ : ∃ π : V → G, ∀ i j, (π j : WithTop G) ≤ π i + D i j := by
+    obtain ⟨s', r, -, hr, hall⟩ := h 0 [] ⟨⟨by simp, by simp, by simp, by simp⟩, by simp⟩
+    exact ⟨s', fun i j => hr.le_add i (hall i) j (hall j)⟩
+  obtain ⟨d, hd⟩ := exists_isShortestDistanceMatrix_iff.mpr
+    ⟨π, isFeasiblePotential_distanceGraph_iff.mpr hπ⟩
+  exact (hasVeePaths_iff hd).mpr fun _ _ => hasVeePath_of_strong h hd hπ
 
 /-- **Dispatchability is having vee-paths** ([Morris2016], Theorem 2, (i) ↔ (iv)): a simple temporal
 network can be executed by local checks alone, without getting stuck, exactly when any two
@@ -820,34 +902,170 @@ Consistency is not assumed: an inconsistent network has neither property. -/
 theorem isDispatchable_iff_hasVeePaths [IsOrderedAddMonoid G] [Finite V]
     {D : V → V → WithTop G} : IsDispatchable D ↔ HasVeePaths D := by
   constructor
+  · exact fun h => hasVeePaths_of_strong fun s l hl => h s l hl.isDispatch
   · intro h
-    obtain ⟨π, hπ⟩ := h.exists_schedule
-    obtain ⟨d, hd⟩ := exists_isShortestDistanceMatrix_iff.mpr
-      ⟨π, isFeasiblePotential_distanceGraph_iff.mpr hπ⟩
-    rintro i j ⟨p, hp⟩
-    obtain ⟨p, q, hw, hp, hq, hpq⟩ := h.vee hd hπ
-      (ne_top_of_le_ne_top WithTop.coe_ne_top (hd.le_walkWeight hp))
-    refine ⟨p, q, hw, hp, hq, fun r hr => ?_⟩
-    exact_mod_cast hpq.trans_le (hd.le_walkWeight hr)
-  · intro h
-    obtain ⟨d, hd⟩ := exists_isShortestDistanceMatrix_iff_walkWeight_nonneg.mpr fun k c hcw => by
-      obtain ⟨p, q, hw, -, -, hmin⟩ := h k k ⟨c, hcw⟩
-      have := hmin _ (hcw.append hw)
-      rw [ArcGraph.walkWeight_append _ c] at this
-      exact (le_add_iff_nonneg_left _).mp this
-    obtain ⟨π, hπ⟩ := exists_isShortestDistanceMatrix_iff.mp ⟨d, hd⟩
-    rw [isFeasiblePotential_distanceGraph_iff] at hπ
-    have hv : ∀ i j, d i j ≠ ⊤ → HasVeePath D d i j := fun i j hij => by
-      obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp hij
-      obtain ⟨r, hr, hrw⟩ := hd.walk i j w hw.symm
-      obtain ⟨p, q, hpq, hp, hq, hmin⟩ := h i j ⟨r, hr⟩
-      refine ⟨p, q, hpq, hp, hq, le_antisymm ?_ (hd.le_walkWeight hpq)⟩
-      rw [← hw]
-      exact_mod_cast (hmin r hr).trans_eq hrw
+    obtain ⟨d, hd, π, hπ⟩ := exists_distances_of_shortest_cycles fun k hk => by
+      obtain ⟨p, q, hw, -, -, hmin⟩ := h k k hk
+      exact ⟨p ++ q, hw, hmin⟩
+    have hv := (hasVeePaths_iff hd).mp h
     intro s l hl
     obtain ⟨s', r, h₁, h₂, h₃⟩ := exists_complete_of_exists_concat (P := IsDispatch D)
       (fun h => h.nodup) (fun h hvl => exists_concat hd hv hπ h hvl) hl
     exact ⟨s', r, h₁, h₂.toIsExecution, h₃⟩
+
+/-- **The stronger check is no different** ([Morris2016], Theorem 2, (i) ⇔ (ii)): a network is
+dispatchable exactly when every sequence that passes the check of all deadlines, not only those of
+enabled time-points, can be completed. -/
+theorem isDispatchable_iff_strong [IsOrderedAddMonoid G] [Finite V] {D : V → V → WithTop G} :
+    IsDispatchable D ↔ IsStronglyDispatchable D :=
+  ⟨fun h s l hl => h s l hl.isDispatch,
+    fun h => isDispatchable_iff_hasVeePaths.mpr (hasVeePaths_of_strong h)⟩
+
+/-! ### Hook-paths -/
+
+section Hook
+
+variable [IsOrderedAddMonoid G] {D : V → V → WithTop G}
+
+/-- Vee-paths are hook-paths ([Morris2016], Theorem 2, (iv) ⇒ (iii)). -/
+theorem HasVeePaths.hasHookPaths (h : HasVeePaths D) : HasHookPaths D := by
+  intro i j hij
+  obtain ⟨p, q, hw, hp, hq, hmin⟩ := h i j hij
+  refine ⟨p ++ q, hw, hmin, fun h0 a ha => ?_, fun h0 a ha => ?_⟩
+  · rcases q.eq_nil_or_concat with rfl | ⟨q, b, rfl⟩
+    · rcases p with _ | ⟨b, p⟩
+      · simp at ha
+      · refine absurd h0 (not_le.mpr ?_)
+        rw [List.append_nil]
+        exact walkWeight_neg_of_forall (by simp) hp
+    · rw [List.concat_eq_append, ← List.append_assoc, List.getLast?_append] at ha
+      exact hq a (by simp at ha; simp [ha])
+  · rcases p with _ | ⟨b, p⟩
+    · exact absurd h0 (not_lt.mpr (walkWeight_nonneg_of_forall hq))
+    · exact hp a (by simp at ha; simp [ha])
+
+/-- **Hook-paths are enough without cycles of zero-weight arcs** ([Morris2016], Theorem 2,
+(iii) ⇒ (iv)). An entry `0` on the diagonal counts as such a cycle. -/
+theorem HasHookPaths.hasVeePaths [Finite V] (h : HasHookPaths D)
+    (hzero : ∀ i p, (distanceGraph D).IsWalk (fun a => (distanceGraph D).weight a = 0) i i p →
+      p = []) : HasVeePaths D := by
+  obtain ⟨d, hd, π, hπ⟩ := exists_distances_of_shortest_cycles fun k hk => by
+    obtain ⟨p, hw, hmin, -⟩ := h k k hk
+    exact ⟨p, hw, hmin⟩
+  have hook {i j} (hij : d i j ≠ ⊤) : ∃ p, (distanceGraph D).IsWalk (fun _ => True) i j p ∧
+      ((distanceGraph D).walkWeight p : WithTop G) = d i j ∧
+      (0 ≤ d i j → ∀ a ∈ p.getLast?, 0 ≤ (distanceGraph D).weight a) ∧
+      (d i j < 0 → ∀ a ∈ p.head?, (distanceGraph D).weight a < 0) := by
+    obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp hij
+    obtain ⟨r, hr, -⟩ := hd.walk i j w hw.symm
+    obtain ⟨p, hp, hmin, h₁, h₂⟩ := h i j ⟨r, hr⟩
+    have hpw := hd.coe_walkWeight_eq hp hmin
+    exact ⟨p, hp, hpw, fun h => h₁ (by exact_mod_cast hpw ▸ h),
+      fun h => h₂ (by exact_mod_cast hpw ▸ h)⟩
+  -- an arc of weight `0`, and the walks along such arcs
+  let Z : V → V → Prop := fun i j => ∃ a : {e : V × V // D e.1 e.2 ≠ ⊤},
+    a.val = (i, j) ∧ (distanceGraph D).weight a = 0
+  have hZ {i j} (h : Relation.TransGen Z i j) : ∃ p, p ≠ [] ∧
+      (distanceGraph D).IsWalk (fun a => (distanceGraph D).weight a = 0) i j p := by
+    induction h with
+    | single h =>
+      obtain ⟨⟨_, ha⟩, rfl, h0⟩ := h
+      exact ⟨[_], by simp, rfl, h0, rfl⟩
+    | tail _ h ih =>
+      obtain ⟨p, hp, hw⟩ := ih
+      obtain ⟨⟨_, ha⟩, rfl, h0⟩ := h
+      exact ⟨p ++ [_], by simp, hw.append ⟨rfl, h0, rfl⟩⟩
+  refine (hasVeePaths_iff hd).mpr ?_
+  have wfx : WellFounded fun a b : V => π a < π b :=
+    have : IsTrans V fun a b => π a < π b := ⟨fun _ _ _ => lt_trans⟩
+    have : Std.Irrefl fun a b : V => π a < π b := ⟨fun _ => lt_irrefl _⟩
+    Finite.wellFounded_of_trans_of_irrefl _
+  intro x
+  induction x using wfx.induction with | _ x ihx
+  let R : V → V → Prop := fun a b => d x a < d x b ∨ d x a = d x b ∧ Relation.TransGen Z a b
+  have wfy : WellFounded R :=
+    have : IsTrans V R := ⟨by
+      rintro a b c (h | ⟨h, h'⟩) (g | ⟨g, g'⟩)
+      exacts [.inl (h.trans g), .inl (h.trans_eq g), .inl (h.trans_lt g), .inr ⟨h.trans g,
+        h'.trans g'⟩]⟩
+    have : Std.Irrefl R := ⟨by
+      rintro a (h | ⟨-, h⟩)
+      · exact lt_irrefl _ h
+      · obtain ⟨p, hp, hw⟩ := hZ h
+        exact hp (hzero _ _ hw)⟩
+    Finite.wellFounded_of_trans_of_irrefl _
+  intro y
+  induction y using wfy.induction with | _ y ihy
+  intro hxy
+  obtain ⟨p, hp, hpw, h₁, h₂⟩ := hook hxy
+  rcases lt_or_ge (d x y) 0 with h0 | h0
+  · rcases p with _ | ⟨a, p⟩
+    · exact absurd h0 (by simp [← hpw])
+    obtain ⟨rfl, -, hp⟩ := hp
+    have ha : D a.val.1 a.val.2 < 0 := by
+      rw [← coe_distanceGraph_weight D a]
+      exact_mod_cast h₂ h0 a (by simp)
+    have heq : D a.val.1 a.val.2 + d a.val.2 y = d a.val.1 y := by
+      refine le_antisymm ?_ ((hd.tri _ _ _).trans (add_le_add_left (hd.le _ _) _))
+      refine le_of_le_of_eq ?_ hpw
+      rw [ArcGraph.walkWeight_cons, WithTop.coe_add, coe_distanceGraph_weight]
+      exact add_le_add_right (hd.le_walkWeight hp) _
+    refine HasVeePath.cons ha (ihx _ ?_ _ (ne_top_of_add_eq heq hxy).2) heq
+    have h := hπ a.val.1 a.val.2
+    rw [← coe_distanceGraph_weight D a] at h ha
+    have h : π a.val.2 ≤ π a.val.1 + (distanceGraph D).weight a := by exact_mod_cast h
+    exact h.trans_lt (add_lt_of_neg_right _ (by exact_mod_cast ha))
+  · rcases p.eq_nil_or_concat with rfl | ⟨p, a, rfl⟩
+    · obtain rfl : x = y := hp
+      exact ⟨[], [], rfl, by simp, by simp, by simp [hd.self]⟩
+    rw [List.concat_eq_append] at *
+    obtain ⟨z, hz, rfl, -, rfl⟩ := ArcGraph.isWalk_append.mp hp
+    change d x a.val.2 ≠ ⊤ at hxy
+    change _ = d x a.val.2 at hpw
+    have ha : 0 ≤ D a.val.1 a.val.2 := by
+      rw [← coe_distanceGraph_weight D a]
+      exact_mod_cast h₁ h0 a (by simp)
+    have heq : d x a.val.1 + D a.val.1 a.val.2 = d x a.val.2 := by
+      refine le_antisymm ?_ ((hd.tri _ _ _).trans (add_le_add_right (hd.le _ _) _))
+      refine le_of_le_of_eq ?_ hpw
+      rw [ArcGraph.walkWeight_append, WithTop.coe_add]
+      exact add_le_add (hd.le_walkWeight hz) (by simp [coe_distanceGraph_weight])
+    have hx := (ne_top_of_add_eq heq hxy).1
+    refine HasVeePath.concat a.property ha (ihy _ ?_ hx) heq
+    rcases ha.eq_or_lt with h | h
+    · exact .inr ⟨show d x a.val.1 = d x a.val.2 by simpa [← h] using heq, .single ⟨a, rfl, by
+        exact_mod_cast (coe_distanceGraph_weight D a).trans h.symm⟩⟩
+    · refine .inl (lt_of_le_of_ne ((le_add_of_nonneg_right ha).trans_eq heq) fun he => ?_)
+      have he : d x a.val.1 = d x a.val.2 := he
+      obtain ⟨u, hu⟩ := WithTop.ne_top_iff_exists.mp hx
+      rw [← he, ← hu, ← coe_distanceGraph_weight D a] at heq
+      rw [← coe_distanceGraph_weight D a] at h
+      have h₁ : u + (distanceGraph D).weight a = u := by exact_mod_cast heq
+      have h₂ : 0 < (distanceGraph D).weight a := by exact_mod_cast h
+      exact h₂.ne' (add_eq_left.mp h₁)
+
+/-- **Characterizations of dispatchability** ([Morris2016], Theorem 2). For a network without
+cycles of zero-weight arcs these are equivalent. The first, second and fourth are equivalent in
+general (`isDispatchable_iff_strong`, `isDispatchable_iff_hasVeePaths`).
+
+1. The network is dispatchable.
+2. Every strong dispatch sequence is a prefix of an execution sequence of all time-points.
+3. Time-points joined by a path are joined by a hook-path.
+4. Time-points joined by a path are joined by a vee-path. -/
+theorem isDispatchable_tfae [Finite V]
+    (hzero : ∀ i p, (distanceGraph D).IsWalk (fun a => (distanceGraph D).weight a = 0) i i p →
+      p = []) : List.TFAE [
+    IsDispatchable D,
+    IsStronglyDispatchable D,
+    HasHookPaths D,
+    HasVeePaths D] := by
+  tfae_have 1 ↔ 2 := isDispatchable_iff_strong
+  tfae_have 1 ↔ 4 := isDispatchable_iff_hasVeePaths
+  tfae_have 4 → 3 := HasVeePaths.hasHookPaths
+  tfae_have 3 → 4 := fun h => h.hasVeePaths hzero
+  tfae_finish
+
+end Hook
 
 /-! ### Merging arcs -/
 
@@ -947,9 +1165,7 @@ private theorem Merges.walkWeight_nonneg (hD : Merges D) {rank : V → ℕ}
     refine le_trans ?_ hle
     obtain ⟨k, h₁, h₂⟩ := ArcGraph.isWalk_append.mp hpq
     rcases p with _ | ⟨b, p⟩
-    · refine List.sum_nonneg fun w hw => ?_
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hw
-      exact hq a ha
+    · exact walkWeight_nonneg_of_forall hq
     rcases q.eq_nil_or_concat with rfl | ⟨q, a, rfl⟩
     · obtain rfl : k = i := h₂
       exact absurd ((up _ h₁ hp).2 (by simp)) (lt_irrefl _)
@@ -1063,16 +1279,7 @@ private theorem tie_walk : ∀ {p} {i j : Fin 4},
     rw [ArcGraph.walkWeight_cons, h.1, (ha a).1]
     exact sub_add_sub_cancel' _ _ _
 
-private example :
-    (∀ i j, (∃ p, (distanceGraph tie).IsWalk (fun _ => True) i j p) →
-      ∃ p, (distanceGraph tie).IsWalk (fun _ => True) i j p ∧
-        (∀ r, (distanceGraph tie).IsWalk (fun _ => True) i j r →
-          (distanceGraph tie).walkWeight p ≤ (distanceGraph tie).walkWeight r) ∧
-        (0 ≤ (distanceGraph tie).walkWeight p →
-          ∀ a ∈ p.getLast?, 0 ≤ (distanceGraph tie).weight a) ∧
-        ((distanceGraph tie).walkWeight p < 0 →
-          ∀ a ∈ p.head?, (distanceGraph tie).weight a < 0)) ∧
-    ¬ IsDispatchable tie := by
+private example : HasHookPaths tie ∧ ¬ IsDispatchable tie := by
   constructor
   · rintro i j ⟨p, hp⟩
     have hij := (tie_walk hp).2

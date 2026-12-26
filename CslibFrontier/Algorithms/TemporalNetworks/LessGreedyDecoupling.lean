@@ -58,7 +58,8 @@ run need not end.
 * If `Z` is small enough compared with `ε`, the printed factor is `0` or less, although a pass
   may be needed. The ceiling here is that of a natural number, so the factor is at least `1`.
 * `Z` is any upper bound for the shortfalls of tight edges, not the greatest of them.
-* The rules for choosing an edge and the measure of rigidity are not covered.
+* The results hold for every way to choose the edges. The source's measure of rigidity, and its rule
+  for choosing an edge, are in `Rigidity.lean`.
 
 ## Main definitions
 

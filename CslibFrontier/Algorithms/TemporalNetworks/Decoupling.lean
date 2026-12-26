@@ -64,7 +64,7 @@ within the current distances: `pick i j` is the preferred value, moved into that
   bounds follow from the others by the triangle inequality, so the program does not check them.
 * The program uses the greedy strategy of Theorem 21, which removes the whole shortfall of an edge
   at once. `LessGreedyDecoupling.lean` covers the less greedy strategy of Theorem 22. The source's
-  rules for choosing an edge and its measure of rigidity are not covered.
+  measure of rigidity and its rule for choosing an edge are in `Rigidity.lean`.
 * The program closes the whole matrix after each step. It takes one step for each pair in a list
   fixed in advance, so it stops. `LessGreedyDecoupling.lean` has the source's bounds on the number
   of iterations. There is no claim about running time.

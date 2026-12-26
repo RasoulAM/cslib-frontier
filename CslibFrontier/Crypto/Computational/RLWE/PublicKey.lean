@@ -86,6 +86,8 @@ claimed.
   uniform-mask ideal law) and the word-level scheme.
 * `Family.rankOneLaw`, `Family.secretLaw`, `Family.pkErrorLaw`, `Family.ephemLaw`,
   `Family.encErrorLaw`: the Module-LWE secret and error laws induced by the samplers.
+* `Cslib.Crypto.RLWE.PublicKey.encryptWithAuxKey` (interface lemma `encryptWithAuxKey_encProd`):
+  encryption under a framed `(aux, pk)` word.
 
 ## Main results
 
@@ -99,6 +101,9 @@ claimed.
 * `Cslib.Crypto.RLWE.PublicKey.Family.uniformPK_advantage_negligible`,
   `Family.indCPAOf_of_decisionModuleLWEWith`: uniform-public-key second hop and chosen-message
   security.
+* `Cslib.Crypto.RLWE.PublicKey.isPPTOn_encryptWithAuxKey`,
+  `Cslib.Crypto.RLWE.PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable`: PPT realizability and
+  auxiliary-data `IND-CPA` lift from key-generator indistinguishability.
 
 ## References
 
@@ -447,7 +452,8 @@ private theorem reframeTwoWord_encodeSample {d q : ℕ} [NeZero q]
   rw [← ctWord_eq, ← ctWord_eq]
   rfl
 
-private theorem uniformEnsemble_one (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)] (κ : ℕ) :
+/-- The rank-one one-sample uniform ensemble is the law of `encodeCiphertext` of a uniform pair. -/
+theorem uniformEnsemble_one (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)] (κ : ℕ) :
     ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ =
       (PMF.uniformOfFintype (Negacyclic (ZMod (q κ)) (d κ) × Negacyclic (ZMod (q κ)) (d κ))).map
         fun p => encodeCiphertext ⟨p.1, p.2⟩ := by
@@ -524,7 +530,7 @@ private theorem idealPk_eq (κ : ℕ) (hcop : Nat.Coprime (F.η κ) (F.q κ)) :
 
 /-- **Hop one**: under rank-one one-sample `DecisionModuleLWEWith`, honest public keys are
 indistinguishable from uniform one-sample words. -/
-private theorem pk_indistinguishable {F : Family} (hq : ComputableInPolyTime F.q encUnary encNat)
+theorem pk_indistinguishable {F : Family} (hq : ComputableInPolyTime F.q encUnary encNat)
     (hη : ComputableInPolyTime F.η encUnary encNat) (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
     (hpk : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw) :
     ComputationallyIndistinguishable (fun κ => (ProbComp.eval (F.keyGen κ)).map Prod.fst)
@@ -825,6 +831,100 @@ theorem indCPAOf_of_decisionModuleLWEWith {F : Family}
   negligible using hle
 
 end Family
+
+/-! ### Auxiliary-Key Encryption and `IND-CPA` Lift -/
+
+/-- Encrypt `msg` under a framed extended public key `epk = encProd encBits encBits (aux, pk)` by
+extracting `pk` and running `F.encrypt`. -/
+@[expose] noncomputable def encryptWithAuxKey (F : Family) (κ : ℕ) (epk msg : List Bool) :
+    ProbComp (List Bool) :=
+  F.encrypt κ ((Decoder.pair Decoder.bits Decoder.bits).decode epk).2 msg
+
+/-- Encrypting under a framed extended public key `encProd encBits encBits (aux, pk)` runs
+`F.encrypt κ pk msg` directly. -/
+theorem encryptWithAuxKey_encProd (F : Family) (κ : ℕ) (aux pk msg : List Bool) :
+    encryptWithAuxKey F κ (encProd encBits encBits (aux, pk)) msg = F.encrypt κ pk msg := by
+  simp only [encryptWithAuxKey, Decoder.decode_enc]
+
+/-- `encryptWithAuxKey` is uniform strict PPT whenever `F.encrypt` is. -/
+theorem isPPTOn_encryptWithAuxKey {F : Family} (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
+    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
+    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1) :
+    IsPPTOn (encKeyedInput encBits) encBits
+      (fun ⟨κ, epk, msg⟩ => encryptWithAuxKey F κ epk msg) := by
+  have hprep : ComputableInPolyTime
+      (fun p : ℕ × List Bool × List Bool =>
+        (p.1, ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).2, p.2.2))
+      (encKeyedInput encBits) (encKeyedInput encBits) := by
+    realize_ppt
+  exact (Family.isPPTOn_encrypt hd hq hη hU hE0 hE1).preprocess hprep
+
+/-- Step deriving `Encryption.INDCPAOf` with auxiliary public data assuming key-generator
+indistinguishability: if the extended public key `(aux, pk)` of `extKeyGen` is computationally
+indistinguishable from an independent uniform strict PPT auxiliary sampler `sampleAux` paired
+with a uniform one-sample public key, then `(extKeyGen, encryptWithAuxKey F)` satisfies
+`Encryption.INDCPAOf` under rank-1 two-sample `DecisionModuleLWEWith`. -/
+theorem indCPAOf_withAuxKey_of_keyIndistinguishable {F : Family}
+    (extKeyGen : ℕ → ProbComp (List Bool × List Bool))
+    (sampleAux : ℕ → ProbComp (List Bool))
+    (hsample_ppt : IsPPTOn encUnary encBits sampleAux)
+    (hkey_ind : ComputationallyIndistinguishable
+      (fun κ => (ProbComp.eval (extKeyGen κ)).map Prod.fst)
+      (fun κ => (ProbComp.eval (sampleAux κ)).bind fun aux =>
+        (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
+          encProd encBits encBits (aux, pk)))
+    (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
+    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
+    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1)
+    (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
+    (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
+    Encryption.INDCPAOf encBits extKeyGen (encryptWithAuxKey F) := by
+  let samplePair (κ : ℕ) : PMF (List Bool) :=
+    (ProbComp.eval (sampleAux κ)).bind fun aux =>
+      (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
+        encProd encBits encBits (aux, pk)
+  intro adversary hadversary
+  let folded : Encryption.AdversaryOf (List Bool) :=
+    { choose := fun κ pk => do
+        let aux ← sampleAux κ
+        adversary.choose κ (encProd encBits encBits (aux, pk))
+      guess := adversary.guess }
+  have hfolded : folded.IsPPT encBits :=
+    ⟨by
+        have hsub := hadversary.choose.on
+        realize_ppt [folded],
+      hadversary.guess⟩
+  have hgame (bit : Bool) (κ : ℕ) :
+      Encryption.publicKeyGame (samplePair κ) (encryptWithAuxKey F) adversary bit κ =
+        Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
+          F.encrypt folded bit κ := by
+    simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, samplePair, folded,
+      encryptWithAuxKey, pmf_norm, Decoder.decode_enc, ↓reduceIte]
+    pmf_swap
+  have h₁ := hkey_ind _ (Encryption.isPPT_keyDistinguisher
+    (isPPTOn_encryptWithAuxKey hd hq hη hU hE0 hE1) hadversary)
+  have h₂ := F.uniformPK_advantage_negligible hd hq hη hcop henc folded hfolded
+  have hle : ∀ κ, Game.advantage
+        (ProbComp.eval (Encryption.game extKeyGen (encryptWithAuxKey F) adversary false κ))
+        (ProbComp.eval (Encryption.game extKeyGen (encryptWithAuxKey F) adversary true κ)) ≤
+      2 * Game.advantage
+        (distinguishingGame ((ProbComp.eval (extKeyGen κ)).map Prod.fst)
+          (Encryption.keyDistinguisher (encryptWithAuxKey F) adversary κ))
+        (distinguishingGame (samplePair κ)
+          (Encryption.keyDistinguisher (encryptWithAuxKey F) adversary κ)) +
+      Game.advantage
+        (Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
+          F.encrypt folded false κ)
+        (Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
+          F.encrypt folded true κ) := fun κ => by
+    rw [Encryption.eval_game_eq_publicKeyGame, Encryption.eval_game_eq_publicKeyGame,
+      ← hgame false κ, ← hgame true κ]
+    exact Encryption.advantage_publicKeyGame_le _ _ _ _ κ
+  negligible using hle
 
 /-! ### Witnesses -/
 

@@ -32,11 +32,11 @@ import CslibFrontier.Computability.Complexity.Problems.TQBF.Paddable
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.CourseOfValues
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Halting.UnboundedSearch
-import CslibFrontier.Foundations.Data.BitString.ShortWords
 import CslibFrontier.Foundations.Data.List.Finset
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
+import Mathlib.Data.Set.Finite.List
 
 /-!
 # Core density, almost polynomial time (`APT`), and maximal cores
@@ -403,11 +403,6 @@ end PPrintable
 section CoreDensityGeneral
 
 variable {α : Type} {enc : α ↪ List Bool} {A : Set α}
-
-private theorem finite_setOf_length_le (S : Set α) (m : ℕ) :
-    {a ∈ S | (enc a).length ≤ m}.Finite :=
-  ((BitString.shortWords m).finite_toSet.preimage enc.injective.injOn).subset
-    fun _ ha => Finset.mem_coe.mpr (BitString.mem_shortWords.mpr ha.2)
 
 private theorem exists_exhaustion_P {α : Type} (enc : α ↪ List Bool) (A : Set α) :
     ∃ U₁ U₀ : ℕ → Set α,

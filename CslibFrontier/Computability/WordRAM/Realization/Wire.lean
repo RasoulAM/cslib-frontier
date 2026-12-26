@@ -36,9 +36,9 @@ with `Wire.id`, `Wire.comp`, `Wire.fst`, `Wire.snd`, `Wire.prod`, and `Wire.word
   `Wire.pureConstMulAdd`, `Wire.pureConstMulAddConst`, `Wire.branchEq`, `Wire.branchLt`,
   `Wire.branchLe`, `Wire.branchEqConst`:
   `Realizes .exact` wiring combinators.
-* `Wire.realizesBounded`, `Wire.pureBounded`, `Wire.pureUnitBounded`, `Wire.pureNoneBounded`,
-  `Wire.pureSomeBounded`, `Wire.bindGlueBounded`, `Wire.bindConstBounded`, `Wire.branchEqBounded`,
-  `Wire.branchLtBounded`: `RealizesBounded .exact` wiring combinators.
+* `Wire.realizesBounded`, `Wire.pureBounded`, `Wire.addConstBounded`, `Wire.pureUnitBounded`,
+  `Wire.pureNoneBounded`, `Wire.pureSomeBounded`, `Wire.bindGlueBounded`, `Wire.bindConstBounded`,
+  `Wire.branchEqBounded`, `Wire.branchLtBounded`: `RealizesBounded .exact` wiring combinators.
 -/
 
 public section
@@ -341,6 +341,20 @@ theorem pureBounded {fn : ε → α} (w : Wire fn) :
     (fun i => GlueComputable.proj (w.ix i) fun _ _ => Finset.le_sup (Finset.mem_univ _))
     (fun w _ hv _ _ => (Finset.sup_lt_iff (Nat.two_pow_pos w)).mpr fun j _ => hv j)).consequence
     (fun _ _ _ _ _ _ => ⟨trivial, trivial⟩) (fun _ _ => le_rfl)
+
+/-- Zero-local-work `RealizesBounded .exact` certificate for adding a compile-time constant `c` to
+a wired `ℕ` register. -/
+theorem addConstBounded {a : ε → ℕ} (wa : Wire a) (c : ℕ) :
+    RealizesBounded .exact (fun e => (pure (a e + c) : Memory.Prog ℕ))
+      WordEncoding.encode WordEncoding.encode (fun w e _ => Fits w (a e + c)) (fun _ _ => 0) :=
+  (RealizesBounded.pure₀ WordEncoding.encode WordEncoding.encode (fun e => a e + c)
+    (fun _ v => v (wa.ix 0) + c) (P := fun _ => True) (bound := fun v => v (wa.ix 0) + c)
+    (fun w v => Fits w (v (wa.ix 0) + c))
+    (fun e _ => show a e + c = WordEncoding.encode e (wa.ix 0) + c by grind)
+    (fun _ => (GlueComputable.proj _ fun _ _ => Nat.le_add_right _ _).add
+      (GlueComputable.const c fun _ _ => Nat.le_add_left _ _) fun _ _ => le_rfl)
+    (fun _ _ _ _ h => h)).consequence (fun _ _ _ _ _ h => ⟨trivial, by grind⟩)
+    (fun _ _ => le_rfl)
 
 /-- Zero-local-work `RealizesBounded .exact` certificate for `pure ()`. -/
 theorem pureUnitBounded :

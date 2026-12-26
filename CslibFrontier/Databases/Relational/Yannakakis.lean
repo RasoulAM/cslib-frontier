@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Databases.Relational.Basic
 public import CslibFrontier.Databases.Relational.JoinTree
+public import CslibFrontier.Foundations.Data.Fintype.ScopedTensor
+import Mathlib.Algebra.BigOperators.GroupWithZero.Finset
 
 /-!
 # Yannakakis' algorithm for acyclic full conjunctive queries
@@ -45,6 +47,8 @@ presented as a particular theorem of the paper.
 * `JoinTree.mem_evaluate_reduce`: the algorithm returns exactly the answers to the query.
 * `JoinTree.table_reduce`: the semijoin passes are a full reducer: each reduced table is the
   projection of the full join.
+* `JoinTree.bagCount_eq_card`, `JoinTree.bagCount_pos_iff`: for finite alphabets, a partial
+  contraction counts extensions and has exactly the reduced table as positive support.
 
 ## References
 
@@ -337,5 +341,45 @@ theorem table_reduce (p : JoinTree R S) (d : p.Tables D) (x : p.Node) :
   rintro ⟨t, ht, rfl⟩
   rw [← p.evaluate_reduce] at ht
   exact (p.mem_evaluate _ _).mp ht x
+
+open Cslib.BitString
+
+/-- The indicator at a node reads exactly its bag, inside the declared schema `S`. -/
+@[expose] def indicatorTensor (p : JoinTree R S) (d : p.Tables D) (x : p.Node) :
+    ScopedTensor (fun a : S => D a) ℕ where
+  scope := {a | a.val ∈ p.bag x}
+  table z := if (fun a : p.bag x => z ⟨⟨a.val, p.bag_subset x a.property⟩, a.property⟩) ∈
+    d.table x then 1 else 0
+
+variable [∀ a, Fintype (D a)]
+
+/-- Sum the product of the node indicators over all attributes outside `x`'s bag. -/
+@[expose] noncomputable def bagCount (p : JoinTree R S) (d : p.Tables D) (x : p.Node) :
+    Row D (p.bag x) → ℕ :=
+  letI := Fintype.ofFinite p.Node
+  ScopedTensor.marginal D (p.bag_subset x) (ScopedTensor.weight (p.indicatorTensor d))
+
+/-- Each full join row extending the given bag row contributes exactly one. -/
+theorem bagCount_eq_card (p : JoinTree R S) (d : p.Tables D) (x : p.Node)
+    (r : Row D (p.bag x)) :
+    p.bagCount d x r =
+      ((p.evaluate d).filter fun z => Finset.restrict₂ (p.bag_subset x) z = r).card := by
+  let := Fintype.ofFinite p.Node
+  rw [bagCount, ScopedTensor.marginal, Finset.card_eq_sum_ite (Finset.subset_univ _)]
+  refine Finset.sum_congr rfl fun z _ => ?_
+  have hw : ScopedTensor.weight (p.indicatorTensor d) z = if z ∈ p.evaluate d then 1 else 0 := by
+    unfold ScopedTensor.weight
+    change (∏ y, if Finset.restrict₂ (p.bag_subset y) z ∈ d.table y then 1 else 0) = _
+    simp only [Fintype.prod_boole, mem_evaluate]
+  simp only [hw, Finset.mem_filter]
+  split_ifs <;> grind
+
+/-- Natural counts cannot cancel: a row has positive weight exactly when it survives both
+semijoin passes. -/
+theorem bagCount_pos_iff (p : JoinTree R S) (d : p.Tables D) (x : p.Node)
+    (r : Row D (p.bag x)) :
+    0 < p.bagCount d x r ↔ r ∈ (p.reduce d).table x := by
+  rw [bagCount_eq_card, table_reduce, mem_project, Finset.card_pos]
+  simp only [Finset.Nonempty, Finset.mem_filter]
 
 end Cslib.Database.JoinTree

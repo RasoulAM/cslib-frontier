@@ -8,7 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
-import CslibFrontier.Foundations.Data.Code.AlternantCode
+import CslibFrontier.Foundations.Data.Code.NarrowSenseAlternantCode
 
 /-!
 # Alternant codes and conventional Reed–Solomon codes
@@ -42,6 +42,28 @@ register_result "alternant-code-parameters" where
     restrictions is needed. The accompanying theorem shows that BCH codes are the \
     alternant codes over conventional Reed–Solomon codes (§5.6)."
 
+register_result "conventional-reed-solomon-generator" where
+  title := "The conventional Reed–Solomon generator is a product of consecutive linear factors"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "§5.2 (generator polynomial; no numbered statement)",
+      locator := "Ch. 5, §5.2, p. 152" }
+  ]
+  theorems := [Cslib.Code.rootGenerator_bchRoots_self_eq_prod]
+  corollaries := [Cslib.Code.natDegree_rootGenerator_bchRoots_self]
+  review := .agentReviewed
+  reviewNote := "Independent non-author Codex source check at 23e651f1f3 against Roth 2006, \
+    pp. 148 and 151–152. The six-point record checks the factors, exponent convention, and \
+    degree, and records the source extensions and unchecked items. No human review was performed. \
+    https://github.com/cslib-community/cslib-frontier/pull/22958#issuecomment-8100168479"
+  scope := "The generator used by bchCode over the alphabet field E is the product of \
+    X − α^(b+j) for j from zero through δ−2, and has degree δ−1. Here α has order n \
+    and δ−1 ≤ n ensures distinct prescribed powers. This includes Roth's range \
+    1 ≤ δ ≤ n. The field need not be finite. Roth's integer b is represented modulo n \
+    by a natural number. At δ = 0 and δ = 1 the product is empty. For positive n, δ = n+1 \
+    gives n distinct factors, covering one period. Code membership as divisibility by this \
+    generator is given by the existing cyclic-code membership theorem."
+
 register_result "conventional-reed-solomon-mds" where
   title := "Conventional Reed–Solomon codes are MDS"
   topic := "coding theory"
@@ -66,3 +88,25 @@ register_result "conventional-reed-solomon-mds" where
     locators α^(j−1), multipliers α^(b(j−1)) and canonical parity-check matrix H_RS. \
     Roth works over GF(q) with n | q − 1; here any field. b is a natural number; Roth's \
     integer b is covered by its representative modulo n."
+
+register_result "narrow-sense-alternant-dimension" where
+  title := "Frobenius redundancy gives the narrow-sense alternant dimension bound"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 5.26", locator := "Ch. 5, §5.5, p. 174" }
+  ]
+  theorems := [Cslib.Code.sub_le_finrank_alternantCode_narrow]
+  corollaries := [Cslib.Code.mem_alternantCode_narrow_iff]
+  review := .agentReviewed
+  reviewNote := "Independent non-author Codex source check at e61b206455 against Roth 2006, \
+    pp. 148, 150, 157–158, and 174. The six-point record gives the edition, verifies the \
+    ceiling and the extension factor, and records accepted extensions and unchecked items. \
+    No human review was performed. \
+    https://github.com/cslib-community/cslib-frontier/pull/22957#issuecomment-8100079363"
+  scope := "For a finite base field of cardinality q and an extension of degree m, the \
+    narrow-sense alternant code has dimension at least n − ceil((q − 1)(D − 1)/q)m. \
+    Its checks at exponents divisible by q follow from the q-power Frobenius applied to \
+    smaller exponents. The statements concern the parity-check kernel and allow repeated \
+    or zero locators and every natural D, with no rows when D ≤ 1. The membership result \
+    holds for an arbitrary extension. The existing distance bound applies in the \
+    source regime of distinct nonzero locators."

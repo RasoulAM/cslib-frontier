@@ -38,6 +38,7 @@ register for the time of the call.
 * `encodedKeep_eq`: the retention bit is the representative test and the comparison of the half
   entry size with the cutoff.
 * `keepBody_testProc`: the retention test answers the representative test and the comparison.
+* `halfSize_digitProc`: the half entry size of a candidate as a digit procedure.
 * `keep_keepAt`: the retention test meets `KeepAt`.
 -/
 
@@ -215,6 +216,31 @@ false on a call that stores an invalid frame. -/
 
 variable {P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J α β c₀}
 
+/-- **The half entry size** of the candidate in the index register: `halfSizeExpr` compiled over
+the entry size procedure `op` (as `entrySize_digitProc` gives it) answers the half entry size
+(`halfSizeDigits`) ten places less far. -/
+theorem halfSize_digitProc {ix : List ℕ → ℕ} {op J' J'' D bo s j : ℕ}
+    (hc : Compiled Q pl ix (fun _ => op) [] halfSizeExpr)
+    (hop : DigitProc Q w W G pl op (E.At A Ok M j) (fun g t => (entrySizeExpr.digits
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0)) t).val) J'' D bo)
+    (hD : 2 ≤ D) (hM : J' + 10 + 1024 ≤ 2 ^ s) (hW : 12 * (2 * s + 1) ≤ W)
+    (hJ' : J' + 10 ≤ J'') :
+    DigitProc Q w W G pl (ix []) (E.At A Ok M j) (fun g t => (halfSizeDigits
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0)) t).val) J' D
+      (bo + exprCost D halfSizeExpr) := by
+  obtain ⟨hp, hq, hl₀, hl₁⟩ := hc
+  have hGt : ∀ g, E.At A Ok M j g → ∀ t ≤ J' + 10 + 0, width (write g pl t) ≤ G :=
+    fun g hA t ht => hop.width_write_le hA (by omega)
+  refine ((digitProc_add (x := fun g _ => entrySizeExpr.digits (candEntryRead P read p N ζBits
+      ηBits c margin Y A j g (g.getD E.index 0))) (a := .leaf ()) (c := .const 0 1) (J' := J')
+    le_rfl hp hq ((show ix [0] = op from hl₀) ▸ hop.le (by omega))
+    (digitProc_const (b := bo) hl₁ zero_le_one one_pos hGt hM hW)
+    (fun g _ => abs_streamVal_entrySize_le j g (g.getD E.index 0))
+    (fun g _ => NumExpr.abs_streamVal_digits_le (e := .const 0 1) ⟨zero_le_one, one_pos⟩)
+    hD hM hW).mono (by simp [exprCost, halfSizeExpr])).congr fun g _ => ?_
+  rw [← halfSizeExpr_digits]
+  rfl
+
 open Classical in
 /-- **The retention test of a group** meets `KeepAt`: `keepBody` over the representative test
 `rt` of the candidate in the index register, and the comparison `cm` of the half entry size
@@ -240,19 +266,7 @@ theorem keep_keepAt {ix : List ℕ → ℕ} {op cu rt cm kp J' J'' D bo nr L s c
     (hneed : 5 * (2 * s + 1) + 1 + (D * J' + (max (bo + exprCost D halfSizeExpr)
       (groupNeed α β c₁ M j) + D + 24)) ≤ groupNeed α β c₀ M j) :
     KeepAt P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J α β c₀ j := by
-  obtain ⟨hp, hq, hl₀, hl₁⟩ := hc
-  have hGt : ∀ g, E.At A Ok M j g → ∀ t ≤ J' + 10 + 0, width (write g pl t) ≤ G :=
-    fun g hA t ht => ((hg g hA).write hpl (by omega)).width_le.trans hG
-  have hhalf : DigitProc Q w W G pl (ix []) (E.At A Ok M j) (fun g t => (halfSizeExpr.digits
-      (fun _ => entrySizeExpr.digits (candEntryRead P read p N ζBits ηBits c margin Y A j g
-        (g.getD E.index 0))) t).val) J' D (bo + exprCost D halfSizeExpr) :=
-    (digitProc_add (x := fun g _ => entrySizeExpr.digits (candEntryRead P read p N ζBits ηBits c
-        margin Y A j g (g.getD E.index 0))) (a := .leaf ()) (c := .const 0 1) (J' := J') le_rfl hp
-      hq ((show ix [0] = op from hl₀) ▸ hop.le (by omega))
-      (digitProc_const (b := bo) hl₁ zero_le_one one_pos hGt hM hW)
-      (fun g _ => abs_streamVal_entrySize_le j g (g.getD E.index 0))
-      (fun g _ => NumExpr.abs_streamVal_digits_le (e := .const 0 1) ⟨zero_le_one, one_pos⟩)
-      hD hM hW).mono (by simp [exprCost, halfSizeExpr])
+  have hhalf := halfSize_digitProc hc hop hD hM hW hJ'
   refine keepBody_testProc hd hrt hcm (hhalf.mono (le_max_left _ _)) (hcu.mono (le_max_right _ _))
     (fun _ _ _ => ⟨isSignedStream_val _, isSignedStream_val _⟩)
     (fun g hA _ => by rw [hA.2.1, hA.2.2.1, hkp]) (fun _ _ _ => hK) (fun g hA => ?_)
@@ -263,7 +277,7 @@ theorem keep_keepAt {ix : List ℕ → ℕ} {op cu rt cm kp J' J'' D bo nr L s c
       (A.call concreteParams.m Y g).task.frame.a ≤ (A.call concreteParams.m Y g).task.frame.t
   · delta candEntryRead
     simp only [RowCallData.taskRead, candRead, dite_eq_left hv, hclock,
-      cutoffInputRead_eq_of_valid hA.2.1 hv, halfSizeExpr_digits]
+      cutoffInputRead_eq_of_valid hA.2.1 hv]
     exact encodedKeep_eq ..
   · simp [RowCallData.taskRead, candRead, hv, IsRep]
 

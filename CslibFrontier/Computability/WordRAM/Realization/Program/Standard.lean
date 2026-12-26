@@ -29,6 +29,7 @@ next-free address must fit even for an empty input; this is not a width-zero ini
 
 ## Main results
 
+* `Realizes.With.exists_initCode`: the code behind these programs, for any execution predicate.
 * `Realization.isRandFree_stripRand`, `Realization.not_readsWidth_stripRand`,
   `Realization.step_stripRand_of_halt`, `Realization.runs_stripRand`: `stripRand` produces a
   rand-free flat program preserving `¬ReadsWidth`, halting steps, and already successful
@@ -201,6 +202,50 @@ variable {k l : ℕ} {δ α : Type} {p : δ → Memory.Prog α}
   {input : δ ↪ (Fin k → ℕ)} {output : α ↪ (Fin l → ℕ)}
   {safe : ℕ → δ → Memory.State → Prop} {work : δ → Memory.State → ℕ}
 
+private theorem inputLoads_not_readsWidth {r k : ℕ} (ptr : Fin r) (src : Fin k → Fin r)
+    (offset : ℕ) : ¬(inputLoads ptr src offset).ReadsWidth := by
+  induction k generalizing offset with
+  | zero => simp [inputLoads, Code.ReadsWidth, Op.ReadsWidth]
+  | succ k ih =>
+    simp [inputLoads, Code.ReadsWidth, Op.ReadsWidth, ih]
+
+private theorem inputPrefix_not_readsWidth {r k : ℕ} (frontier ptr : Fin r)
+    (src : Fin k → Fin r) : ¬(inputPrefix frontier ptr src).ReadsWidth := by
+  simp [inputPrefix, Code.ReadsWidth, Op.ReadsWidth, Op.exactBin, Basis.exact,
+    inputLoads_not_readsWidth]
+
+/-- The code behind the initialized programs, for any execution predicate: a prefix that installs
+the input, and the realized body with a fixed register layout. -/
+theorem With.exists_initCode
+    {exec : ∀ {r : ℕ}, ℕ → Fin r → Code .exact r → Data r → Data r → ℕ → Prop}
+    (h : Realizes.With .exact exec p input output safe work) :
+    ∃ (r C : ℕ) (frontier : Fin r) (out : Fin l → Fin r) (pre body : Code .exact r),
+      ¬(Code.seq pre body).ReadsWidth ∧
+      ∀ w d words, (∀ j : Fin k, words.getD j.val 0 = input d j) →
+        k ≤ words.length → Fits w (words.length + 1) → InputFits w words →
+        safe w d (Memory.State.init words) →
+        (Memory.spec w).ValidHistory (Memory.State.init words)
+          ((Memory.spec w).clientHistory (Memory.State.init words) (p d)) →
+        ∃ x y, ExecBounded w (words.length + 1) pre (Data.init words) x (2 * k + 5) ∧
+          exec w frontier body x y (C * (memoryCost (p d) (Memory.State.init words) +
+            work d (Memory.State.init words) + 1)) ∧
+          memoryState frontier y = (Memory.spec w).clientState (Memory.State.init words) (p d) ∧
+          ∀ j, y.regs (out j) =
+            output ((Memory.spec w).clientResult (Memory.State.init words) (p d)) j := by
+  obtain ⟨n, C, emit, he⟩ := h
+  obtain ⟨r, frontier, src, tmp, hd, hf, hs⟩ := exists_standardPlacement k l n
+  obtain ⟨hnw, he⟩ := he frontier src tmp tmp.injective hd hf hs
+  refine ⟨r, C, frontier, fun j => tmp (Fin.castAdd (n + 1) j),
+    inputPrefix frontier (tmp (Fin.last (l + n))) src, emit frontier src tmp,
+    not_or.mpr ⟨inputPrefix_not_readsWidth _ _ _, hnw⟩, ?_⟩
+  intro w d words hlayout hk hw hin hsafe hv
+  obtain ⟨x, ex, hm, hwords, _⟩ := inputPrefix_execBounded frontier (tmp (Fin.last (l + n)))
+    src words src.injective (hf _) (fun j => hd j _) hs hk hw
+  obtain ⟨y, ey, hmem, hout, _⟩ := he w d x (ex.bounded (Data.Bounded.init hin))
+    (funext fun j => (hwords j).trans (hlayout j)) (hm.symm ▸ hsafe) (hm.symm ▸ hv)
+  rw [hm] at ey hmem hout
+  exact ⟨x, y, ex, ey, hmem, hout⟩
+
 /-- One statically laid-out flat program includes charged input installation and its halt.
 The witnessed native state is the actual final state of the flat run, retaining the entire
 source memory and frontier and every result coordinate. The raw input words vary independently
@@ -223,26 +268,17 @@ theorem exists_standard_init_program_state_from_words
             output ((Memory.spec w).clientResult (Memory.State.init words) (p d)) j) ∧
           n + 1 ≤ C * (memoryCost (p d) (Memory.State.init words) +
             work d (Memory.State.init words) + 1) + 1 := by
-  obtain ⟨n, C, emit, he⟩ := h
-  obtain ⟨r, frontier, src, tmp, hd, hf, hs⟩ := exists_standardPlacement k l n
-  let code := Code.seq (inputPrefix frontier (tmp (Fin.last (l + n))) src)
-    (emit frontier src tmp)
-  let prog := code.program (tmp (Fin.castAdd (n + 1) i))
-  refine ⟨r, C + (2 * k + 5), code.size, prog, frontier,
-    (fun j => tmp (Fin.castAdd (n + 1) j)), ?_⟩
-  intro w d words hlayout hk hw hin hsafe hv
-  obtain ⟨x, ex, hx, hm, hwords, _⟩ := inputPrefix_exec frontier (tmp (Fin.last (l + n)))
-    src words src.injective (hf _) (fun j => hd j _) hs hk hw hin
-  have harg : x.regs ∘ src = input d := funext fun j => (hwords j).trans (hlayout j)
-  obtain ⟨y, ey, hmem, hout, _⟩ := (he frontier src tmp tmp.injective hd hf hs).2 w d x hx harg
-    (hm.symm ▸ hsafe) (hm.symm ▸ hv)
-  rw [hm] at ey hmem hout
-  obtain ⟨steps, hsteps, erun⟩ := ex.seq ey
-  have hr := erun.runs (pc := 0) (p := prog) (Program.Contains.self _).append_left
+  obtain ⟨r, C, frontier, out, pre, body, -, he⟩ := With.exists_initCode h
+  refine ⟨r, C + (2 * k + 5), (Code.seq pre body).size, (Code.seq pre body).program (out i),
+    frontier, out, fun w d words hlayout hk hw hin hsafe hv => ?_⟩
+  obtain ⟨x, y, ex, ey, hmem, hout⟩ := he w d words hlayout hk hw hin hsafe hv
+  obtain ⟨steps, hsteps, erun⟩ := ex.toExecWithin.seq ey
+  have hr := erun.runs (pc := 0) (p := (Code.seq pre body).program (out i))
+    (Program.Contains.self _).append_left
   refine ⟨y, steps, ?_, ?_, hmem, hout, ?_⟩
-  · simpa only [Nat.zero_add, State.init, code] using hr
+  · simpa only [Nat.zero_add, State.init] using hr
   · rw [← hout i]
-    exact step_halt (by simp [prog, Code.program])
+    exact step_halt (by simp [Code.program])
   · rw [Nat.add_mul, Nat.mul_add (2 * k + 5), Nat.mul_one]
     omega
 
@@ -290,18 +326,6 @@ theorem exists_standard_init_program (h : Realizes .exact p input output safe wo
   obtain ⟨y, n, hr, hh, _, _, hn⟩ := he w d hk hw hin hsafe hv
   exact ⟨n + 1, ⟨⟨pc, y⟩, n, hr, hh, rfl⟩, hn⟩
 
-private theorem inputLoads_not_readsWidth {r k : ℕ} (ptr : Fin r) (src : Fin k → Fin r)
-    (offset : ℕ) : ¬(inputLoads ptr src offset).ReadsWidth := by
-  induction k generalizing offset with
-  | zero => simp [inputLoads, Code.ReadsWidth, Op.ReadsWidth]
-  | succ k ih =>
-    simp [inputLoads, Code.ReadsWidth, Op.ReadsWidth, ih]
-
-private theorem inputPrefix_not_readsWidth {r k : ℕ} (frontier ptr : Fin r)
-    (src : Fin k → Fin r) : ¬(inputPrefix frontier ptr src).ReadsWidth := by
-  simp [inputPrefix, Code.ReadsWidth, Op.ReadsWidth, Op.exactBin, Basis.exact,
-    inputLoads_not_readsWidth]
-
 /-- Standard-basis width-blind analogue of `exists_standard_init_program_state_from_words`:
 translates the realized `Basis.exact` structured code along `Basis.Simulates.exactStandard` into
 a `Program .standard r` satisfying `¬prog.ReadsWidth`, preserving exact memory, frontier, result
@@ -323,34 +347,19 @@ theorem exists_standard_basis_init_program_state_from_words
             output ((Memory.spec w).clientResult (Memory.State.init words) (p d)) j) ∧
           n + 1 ≤ C * (memoryCost (p d) (Memory.State.init words) +
             work d (Memory.State.init words) + 1) + 1 := by
-  obtain ⟨n, C, emit, he⟩ := h
-  obtain ⟨r, frontier, src, tmp, hd, hf, hs⟩ := exists_standardPlacement k l n
-  let code := Code.seq (inputPrefix frontier (tmp (Fin.last (l + n))) src)
-    (emit frontier src tmp)
-  let codeStd := code.mapSimulates .exactStandard
-  let prog := codeStd.program (tmp (Fin.castAdd (n + 1) i))
-  have hnw_exact : ¬code.ReadsWidth := by
-    simp only [code, Code.ReadsWidth, not_or]
-    exact ⟨inputPrefix_not_readsWidth _ _ _, (he frontier src tmp tmp.injective hd hf hs).1⟩
-  have hnw_std : ¬prog.ReadsWidth :=
-    Code.not_readsWidth_program
-      (fun h => hnw_exact (Code.readsWidth_of_mapSimulates .exactStandard h)) _
-  refine ⟨r, C + (2 * k + 5), codeStd.size, prog, hnw_std, frontier,
-    (fun j => tmp (Fin.castAdd (n + 1) j)), ?_⟩
-  intro w d words hlayout hk hw hin hsafe hv
-  obtain ⟨x, ex, hx, hm, hwords, _⟩ := inputPrefix_exec frontier (tmp (Fin.last (l + n)))
-    src words src.injective (hf _) (fun j => hd j _) hs hk hw hin
-  have harg : x.regs ∘ src = input d := funext fun j => (hwords j).trans (hlayout j)
-  obtain ⟨y, ey, hmem, hout, _⟩ := (he frontier src tmp tmp.injective hd hf hs).2 w d x hx harg
-    (hm.symm ▸ hsafe) (hm.symm ▸ hv)
-  rw [hm] at ey hmem hout
-  obtain ⟨steps, hsteps, erun⟩ := ex.seq ey
-  have erunStd := erun.mapSimulates .exactStandard
-  have hr := erunStd.runs (pc := 0) (p := prog) (Program.Contains.self _).append_left
+  obtain ⟨r, C, frontier, out, pre, body, hnw, he⟩ := With.exists_initCode h
+  let code := (Code.seq pre body).mapSimulates .exactStandard
+  refine ⟨r, C + (2 * k + 5), code.size, code.program (out i), Code.not_readsWidth_program
+    (fun h => hnw (Code.readsWidth_of_mapSimulates .exactStandard h)) _, frontier, out,
+    fun w d words hlayout hk hw hin hsafe hv => ?_⟩
+  obtain ⟨x, y, ex, ey, hmem, hout⟩ := he w d words hlayout hk hw hin hsafe hv
+  obtain ⟨steps, hsteps, erun⟩ := ex.toExecWithin.seq ey
+  have hr := (erun.mapSimulates .exactStandard).runs (pc := 0) (p := code.program (out i))
+    (Program.Contains.self _).append_left
   refine ⟨y, steps, ?_, ?_, hmem, hout, ?_⟩
-  · simpa only [Nat.zero_add, State.init, codeStd, code] using hr
+  · simpa only [Nat.zero_add, State.init] using hr
   · rw [← hout i]
-    exact step_halt (by simp [prog, Code.program])
+    exact step_halt (by simp [Code.program])
   · rw [Nat.add_mul, Nat.mul_add (2 * k + 5), Nat.mul_one]
     omega
 

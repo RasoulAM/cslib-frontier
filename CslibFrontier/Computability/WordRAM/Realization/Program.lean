@@ -36,6 +36,7 @@ through `Realizes.exists_refines`; no new execution judgment is introduced here.
 * `Realizes.exists_program`: a uniform flat program for every static output coordinate, with
   bound `C * (memoryCost + work + 1) + 1`, including the trailing halt.
 * `inputPrefix_exec`: a charged, memory-preserving native list-input prefix.
+* `inputPrefix_execBounded`: the run of that prefix stays below the first free cell.
 * `ExecWithin.inputPrefix_seq_rename`: a run on the low register bank, preceded by
   that prefix, from the native list input.
 * `Realizes.exists_init_program`: the same uniform flat-program bound from `Data.init`,
@@ -63,27 +64,30 @@ def inputLoads {r : ℕ} (ptr : Fin r) :
     .seq (.op (.const ptr (offset + 1)))
       (.seq (.op (.load (src 0) ptr)) (inputLoads ptr (fun i => src i.succ) (offset + 1)))
 
-private theorem inputLoads_exec {r k w : ℕ} (ptr : Fin r) (src : Fin k → Fin r)
+private theorem inputLoads_exec {r k w L : ℕ} (ptr : Fin r) (src : Fin k → Fin r)
     (offset : ℕ) (x : Data r) (hi : Function.Injective src)
-    (hd : ∀ i, src i ≠ ptr) (hfit : ∀ i : Fin k, Fits w (offset + i.val + 1)) :
-    ∃ y, ExecWithin w (inputLoads ptr src offset) x y (2 * k + 1) ∧
+    (hd : ∀ i, src i ≠ ptr) (hfit : ∀ i : Fin k, Fits w (offset + i.val + 1))
+    (hL : offset + k < L) :
+    ∃ y, ExecBounded w L (inputLoads ptr src offset) x y (2 * k + 1) ∧
       y.mem = x.mem ∧ (∀ i, y.regs (src i) = x.mem (offset + i.val + 1)) ∧
       ∀ j, j ≠ ptr → (∀ i, src i ≠ j) → y.regs j = x.regs j := by
   induction k generalizing offset x with
   | zero =>
-    exact ⟨x, by simpa [inputLoads] using
-        ExecWithin.copy_self (B := .exact) (w := w) (x := x) (d := ptr),
+    exact ⟨x, ExecBounded.of_execWithin_regOnly trivial (by
+        simpa [inputLoads] using ExecWithin.copy_self (B := .exact) (w := w) (x := x) (d := ptr)),
       rfl, fun i => i.elim0, fun _ _ _ => rfl⟩
   | succ k ih =>
     let x₁ := x.set ptr (offset + 1)
     let x₂ := x₁.set (src 0) (x.mem (offset + 1))
-    have e₁ : ExecWithin (B := .exact) w (.op (.const ptr (offset + 1))) x x₁ 1 :=
-      ExecWithin.const (by simpa using hfit 0)
-    have e₂ : ExecWithin (B := .exact) w (.op (.load (src 0) ptr)) x₁ x₂ 1 := by
-      simpa [x₂, x₁] using ExecWithin.load (B := .exact) (w := w) (x := x₁) (d := src 0) (a := ptr)
+    have e₁ : ExecBounded (B := .exact) w L (.op (.const ptr (offset + 1))) x x₁ 1 :=
+      ExecBounded.const (by simpa using hfit 0)
+    have e₂ : ExecBounded (B := .exact) w L (.op (.load (src 0) ptr)) x₁ x₂ 1 := by
+      simpa [x₂, x₁] using ExecBounded.load (B := .exact) (w := w) (x := x₁) (d := src 0)
+        (a := ptr) (L := L) (by simp [x₁]; omega)
     obtain ⟨y, ey, hm, ho, hf⟩ := ih (fun i => src i.succ) (offset + 1) x₂
       (hi.comp (Fin.succ_injective _)) (fun i => hd i.succ)
       (fun i => by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hfit i.succ)
+      (by omega)
     refine ⟨y, (e₁.seq (e₂.seq ey)).mono (by omega), hm, ?_, fun j hj hs => ?_⟩
     · intro i
       refine Fin.cases ?_ (fun j => ?_) i
@@ -101,13 +105,14 @@ def inputPrefix {r k : ℕ} (frontier ptr : Fin r) (src : Fin k → Fin r) : Cod
       (.seq (.op (.const ptr 1))
         (.seq (.op (.exactBin .add frontier frontier ptr)) (inputLoads ptr src 0))))
 
--- The run of the prefix needs no bound on the input words; only `inputPrefix_exec`'s
--- boundedness conclusion does.
-private theorem inputPrefix_execWithin {r k w : ℕ} (frontier ptr : Fin r) (src : Fin k → Fin r)
+/-- The run of the entry prefix, without a bound on the input words. It reads only the input and its
+length, so every address is below the first free cell. -/
+theorem inputPrefix_execBounded {r k w : ℕ} (frontier ptr : Fin r) (src : Fin k → Fin r)
     (words : List ℕ) (hi : Function.Injective src) (hp : ptr ≠ frontier)
     (hd : ∀ i, src i ≠ ptr) (hf : ∀ i, src i ≠ frontier)
     (hk : k ≤ words.length) (hw : Fits w (words.length + 1)) :
-    ∃ y, ExecWithin w (inputPrefix frontier ptr src) (Data.init words) y (2 * k + 5) ∧
+    ∃ y, ExecBounded w (words.length + 1) (inputPrefix frontier ptr src) (Data.init words) y
+        (2 * k + 5) ∧
       memoryState frontier y = Memory.State.init words ∧
       (∀ i, y.regs (src i) = words.getD i.val 0) ∧
       ∀ j, j ≠ frontier → j ≠ ptr → (∀ i, src i ≠ j) → y.regs j = 0 := by
@@ -116,17 +121,20 @@ private theorem inputPrefix_execWithin {r k w : ℕ} (frontier ptr : Fin r) (src
   let x₂ := x₁.set frontier words.length
   let x₃ := x₂.set ptr 1
   let x₄ := x₃.set frontier (words.length + 1)
-  have e₁ : ExecWithin (B := .exact) w (.op (.const ptr 0)) x x₁ 1 := ExecWithin.const (fits_zero w)
-  have e₂ : ExecWithin (B := .exact) w (.op (.load frontier ptr)) x₁ x₂ 1 := by
+  have e₁ : ExecBounded (B := .exact) w (words.length + 1) (.op (.const ptr 0)) x x₁ 1 :=
+    ExecBounded.const (fits_zero w)
+  have e₂ : ExecBounded (B := .exact) w (words.length + 1) (.op (.load frontier ptr)) x₁ x₂ 1 := by
     simpa [x₂, x₁, x] using
-      ExecWithin.load (B := .exact) (w := w) (x := x₁) (d := frontier) (a := ptr)
-  have e₃ : ExecWithin (B := .exact) w (.op (.const ptr 1)) x₂ x₃ 1 :=
-    ExecWithin.const (by fits)
-  have e₄ : ExecWithin w (.op (.exactBin .add frontier frontier ptr)) x₃ x₄ 1 :=
-    ExecWithin.op (by
+      ExecBounded.load (B := .exact) (w := w) (x := x₁) (d := frontier) (a := ptr)
+        (L := words.length + 1) (by simp [x₁])
+  have e₃ : ExecBounded (B := .exact) w (words.length + 1) (.op (.const ptr 1)) x₂ x₃ 1 :=
+    ExecBounded.const (by fits)
+  have e₄ : ExecBounded w (words.length + 1) (.op (.exactBin .add frontier frontier ptr)) x₃ x₄ 1 :=
+    ExecBounded.op trivial (by
       simp [Op.eval_exactBin, BinOp.evalExact, x₄, x₃, x₂, hp.symm, Data.put_of_fits hw])
-  obtain ⟨y, ey, hm, ho, hframe⟩ := inputLoads_exec (w := w) ptr src 0 x₄ hi hd fun _ => by fits
-  have he : ExecWithin w (inputPrefix frontier ptr src) x y (2 * k + 5) :=
+  obtain ⟨y, ey, hm, ho, hframe⟩ := inputLoads_exec (w := w) ptr src 0 x₄ hi hd (fun _ => by fits)
+    (show 0 + k < words.length + 1 by omega)
+  have he : ExecBounded w (words.length + 1) (inputPrefix frontier ptr src) x y (2 * k + 5) :=
     (e₁.seq (e₂.seq (e₃.seq (e₄.seq ey)))).mono (by omega)
   refine ⟨y, he,
     Memory.State.ext hm ((hframe frontier hp.symm hf).trans (by simp [x₄, Memory.State.init])),
@@ -144,8 +152,8 @@ theorem inputPrefix_exec {r k w : ℕ} (frontier ptr : Fin r) (src : Fin k → F
       y.Bounded w ∧ memoryState frontier y = Memory.State.init words ∧
       (∀ i, y.regs (src i) = words.getD i.val 0) ∧
       ∀ j, j ≠ frontier → j ≠ ptr → (∀ i, src i ≠ j) → y.regs j = 0 :=
-  let ⟨y, he, hm, ho, hz⟩ := inputPrefix_execWithin frontier ptr src words hi hp hd hf hk hw
-  ⟨y, he, he.bounded (Data.Bounded.init hin), hm, ho, hz⟩
+  let ⟨y, he, hm, ho, hz⟩ := inputPrefix_execBounded frontier ptr src words hi hp hd hf hk hw
+  ⟨y, he.toExecWithin, he.bounded (Data.Bounded.init hin), hm, ho, hz⟩
 
 /-- A run of `p` on `k` registers, from the input memory with the first `k` input words in its
 registers, extends to a run from the native list input: `inputPrefix` loads those words into
@@ -161,13 +169,13 @@ theorem _root_.Cslib.WordRAM.ExecWithin.inputPrefix_seq_rename {k w T : ℕ} {p 
       (p.rename (Fin.castAdd 2))) (Data.init words) out (2 * k + 5 + T) ∧
       out.comap (Fin.castAdd 2) = y := by
   have inj := Fin.castAdd_injective k 2
-  obtain ⟨z, load, mem, loaded, _⟩ := inputPrefix_execWithin
+  obtain ⟨z, load, mem, loaded, _⟩ := inputPrefix_execBounded
     (Fin.natAdd k (0 : Fin 2)) (Fin.natAdd k 1) (Fin.castAdd 2) words inj (by fin_index)
     (fun _ => by fin_index) (fun _ => by fin_index) hk hw
   have view : z.comap (Fin.castAdd 2) = x := Data.ext
     (funext fun i => (loaded i).trans (hregs i).symm)
     ((congrArg Memory.State.mem mem).trans hmem.symm)
-  exact ⟨_, load.seq ((view.symm ▸ run).rename inj), Data.comap_extend inj y z⟩
+  exact ⟨_, load.toExecWithin.seq ((view.symm ▸ run).rename inj), Data.comap_extend inj y z⟩
 
 end Cslib.WordRAM.Realization
 

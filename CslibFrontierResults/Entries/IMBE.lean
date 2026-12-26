@@ -8,7 +8,9 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.BitOrder
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Coder
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Pitch
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Prediction
 
 /-!
@@ -111,3 +113,77 @@ register_result "imbe-prediction-recovery" where
     every frame, but it is the same for both decoders, also in the first frame. The logarithms \
     are real numbers. The repetition of frames with too many errors, the enhancement of the \
     amplitudes and the coding of the residuals are not included."
+
+register_result "imbe-pitch-code" where
+  title := "The Project 25 IMBE decoder finds the number of harmonics from six bits"
+  topic := "signal processing"
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "The statement after equation (48), with equations (31) and (45) to (47); the \
+        voicing decisions of the harmonics, equations (49) to (51)",
+      locator := "Section 5.1.5, p. 18; Section 6.1, pp. 23-24; Section 6.2, pp. 25-26" }
+  ]
+  theorems := [
+    Cslib.IMBE.harmonicCount_decodePitch_of_div_eq,
+    Cslib.IMBE.decodeVoicing_encodeVoicing
+  ]
+  corollaries := [
+    Cslib.IMBE.harmonicCount_decodePitch_mem_Icc,
+    Cslib.IMBE.encodePitch_le,
+    Cslib.IMBE.abs_period_sub_le,
+    Cslib.IMBE.encodePitch_decodePitch
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-160 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked the \
+    statements and definitions on 2026-12-26 against TIA-102.BABA, with the equations read as \
+    page images, and tested the equations numerically. No deviation changes the meaning of a \
+    statement. Remark: the standard gives the range 9 to 56 for the number of the encoder, and \
+    the Lean theorem for the number of the decoder. Evidence: \
+    https://github.com/cslib-community/cslib-frontier/pull/22937#issuecomment-8098542516"
+  scope := "The number of harmonics that the decoder computes from the pitch code is the number \
+    that the encoder computes from the frequency before it is quantized, if the six most \
+    significant bits of the code are right and the period is at least 19.5 samples. The \
+    shortest period in the standard is 19.875. The number of voicing decisions, a function of \
+    the number of harmonics, is then right too. The second theorem says that each harmonic gets \
+    the voicing decision of its band. The standard says both without a proof, and also that \
+    there are 9 to 56 harmonics and that the codes are at most 207, for periods of at most \
+    123.125 samples. Two results are not in the standard: the decoded period is within a \
+    quarter of a sample, for periods of at least 19.5 samples, and encoding a decoded frequency \
+    gives the same code. The frequencies are exact real numbers. The estimate of the pitch and \
+    the error correction are not included."
+
+register_result "imbe-bit-order" where
+  title := "The Project 25 IMBE decoder finds the quantizer values from the ordered uncoded bits"
+  topic := "signal processing"
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "The order of the bits in Section 7.1, with Figure 22, and the statement that the \
+        decoder rearranges the bits into the quantizer values",
+      locator := "Section 7, p. 38; Section 7.1, pp. 38-40" }
+  ]
+  theorems := [
+    Cslib.IMBE.unpackBits_packBits
+  ]
+  corollaries := [
+    Cslib.IMBE.packBits_unpackBits,
+    Cslib.IMBE.perm_bitOrder,
+    Cslib.IMBE.length_bitOrder
+  ]
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet non-author agent codex-22941-imbe-bit-order-source, in a context \
+    separate from the code review, checked the definitions and the entry at commit 4d6bc04a8c \
+    against TIA-102.BABA. It assigned the positions again for all 48 values of L and compared all \
+    labels of Figure 22. Not human review. It asked for the name uncoded for the 88 bits, which \
+    was a change of wording only. The tables of the bit allocation were checked in selected rows. \
+    Accepted deviation: the decoder is given L. Evidence: \
+    https://github.com/cslib-community/cslib-frontier/pull/22941#pullrequestreview-6516267518 \
+    The authoring side made the same comparisons at commit f1b90968f3: \
+    https://github.com/cslib-community/cslib-frontier/pull/22941#issuecomment-8099122691"
+  scope := "For a frame with 9 to 56 amplitudes, the decoder finds each quantizer value that fits \
+    in its number of bits from the 88 uncoded bits in the order of the standard. The transmitted \
+    frame has 144 bits, after the error correction. The decoder knows the number of amplitudes. \
+    The order contains each bit of the values exactly once. In the other direction, for a fixed \
+    number of amplitudes, the encoder gives any 88 uncoded bits back from the decoded values; \
+    this is not in the standard. The encryption, the error correction, the bit modulation and \
+    the interleaving are not included."

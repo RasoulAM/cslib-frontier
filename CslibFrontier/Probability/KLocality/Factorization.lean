@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Data.Fintype.ScopedTensor
 public import CslibFrontier.Probability.KLocality
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.PMF.SupportTsum
@@ -25,7 +26,6 @@ shares coordinates, and contraction sums once over each hidden coordinate.
 
 ## Main results
 
-* `ScopedTensor.weight_sum` composes two tensor families on shared coordinates.
 * `ScopedTensor.exists_localLiftOn` identifies the whole joint law of a contraction.
 
 * `Cslib.BitString.isKLocal_of_prod` allows zeros in the factors.
@@ -87,51 +87,9 @@ theorem isKLocal_of_prod [Finite I] {μ : I → Type*} [∀ i, Finite (μ i)]
   exact (h.sum_eq hcard (f := fun x => Real.logb 2 (w v x))
     fun _ _ he => congrArg _ (hd he)).symm
 
-/-- One tensor, specified by its scope and a table on just those alphabets.
-A family `V → ScopedTensor A R` can share sites arbitrarily. -/
-structure ScopedTensor (A : I → Type*) (R : Type*) where
-  /-- Coordinates read by this factor. -/
-  scope : Set I
-  /-- The table takes a value of the correct type at each site of the scope. -/
-  table : ((i : scope) → A i) → R
-
 namespace ScopedTensor
 
-variable {R : Type*} {A : I → Type*}
-
-/-- Evaluate a table by restricting the assignment to its own scope. -/
-@[expose] def eval (T : ScopedTensor A R) (z : ∀ i, A i) : R :=
-  T.table (T.scope.domRestrict z)
-
-/-- View a table on full assignments as a table on a sufficient scope.
-Values on partial assignments with no extension are immaterial. -/
-@[expose] noncomputable def ofDependsOn [Nonempty R] {w : (∀ i, A i) → R} {s : Set I}
-    (h : DependsOn w s) : ScopedTensor A R :=
-  ⟨s, (dependsOn_iff_exists_comp.mp h).choose⟩
-
-@[simp] theorem eval_ofDependsOn [Nonempty R] {w : (∀ i, A i) → R} {s : Set I}
-    (h : DependsOn w s) (z : ∀ i, A i) : (ofDependsOn h).eval z = w z :=
-  (congrFun (dependsOn_iff_exists_comp.mp h).choose_spec z).symm
-
-/-- Joint weight before forgetting any sites. -/
-@[expose] def weight [CommMonoid R] (F : V → ScopedTensor A R) (z : ∀ i, A i) : R :=
-  ∏ v, (F v).eval z
-
-/-- Joining two families multiplies their weights on the same assignment,
-including on coordinates shared by both families. -/
-theorem weight_sum {W : Type*} [Fintype W] [CommMonoid R]
-    (F : V → ScopedTensor A R) (G : W → ScopedTensor A R) (z : ∀ i, A i) :
-    weight (Sum.elim F G) z = weight F z * weight G z := by
-  rw [weight, Fintype.prod_sum_type]
-  rfl
-
 variable {B : I ⊕ H → Type*}
-
-/-- Sum over the hidden coordinates on the right. Shared wires are summed once. -/
-@[expose] def contraction [CommSemiring R] [Fintype (∀ h, B (.inr h))]
-    (F : V → ScopedTensor B R)
-    (x : ∀ i, B (.inl i)) : R :=
-  ∑ a : ∀ h, B (.inr h), weight F (Sum.rec (motive := B) x a)
 
 /-- The normalized product is a local joint law with the stated contraction as
 its marginal. Only joint masses must be nonnegative. No alphabet size is charged

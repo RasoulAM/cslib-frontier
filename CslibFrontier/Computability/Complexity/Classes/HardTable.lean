@@ -12,16 +12,13 @@ public import CslibFrontier.Computability.Circuit.Boolean.Encoding.Certificate
 public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Computability.Languages.Slice
 public import CslibFrontier.Computability.MCSP.NP
+public import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
 
 import Cslib.Computability.Circuit.Boolean.Shannon
 import CslibFrontier.Computability.Circuit.Boolean.Substitution
 import CslibFrontier.Computability.Complexity.Classes.HardTable.Sigma3
 import CslibFrontier.Computability.Complexity.Classes.Inclusions
-import CslibFrontier.Computability.Complexity.Classes.PH
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.TwoPow
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import Mathlib.Tactic.Linarith
 
@@ -29,13 +26,12 @@ import Mathlib.Tactic.Linarith
 # Lexicographically-First Hard Truth Tables and Padded `Σ₃^P ⊆ PSPACE` Kit
 
 This module provides the shared infrastructure for diagonalizing over lexicographically least
-hard Boolean truth tables (minimizing MSB-first `BitString.binaryValue`):
+hard Boolean truth tables (minimizing MSB-first `BitString.binaryValue` via
+`Cslib.BitString.IsLeastBinary`):
 
-* `Cslib.Complexity.IsFirstHardTable`, `Cslib.Complexity.IsFirstHardTable.unique`,
-  `Cslib.Complexity.exists_isFirstHardTable`, `Cslib.Complexity.slice_firstHardTableLanguage`,
-  `Cslib.Complexity.complexity_tableFunction_le_slice_firstHardTable`: generic
-  lexicographically-least witness predicate, uniqueness, existence, slice evaluation, and
-  prefix-restriction circuit complexity transfer.
+* `Cslib.Complexity.slice_firstHardTableLanguage`,
+  `Cslib.Complexity.complexity_tableFunction_le_slice_firstHardTable`: slice evaluation and
+  prefix-restriction circuit complexity transfer for `Cslib.BitString.IsLeastBinary` truth tables.
 * `Cslib.Complexity.exists_shannonHard_div_of_ge`: Shannon counting witness producing `2 ^ m`-bit
   truth tables exceeding `2 ^ m / (c * (m + 1))` De Morgan gates for any `c ≥ 1` and all
   sufficiently large `m`.
@@ -54,37 +50,15 @@ open Circuits Circuits.Boolean _root_.Turing.MultiTapeTM
 
 /-! ### Lexicographically-first hard truth table predicate -/
 
-/-- `T` is the lexicographically least truth table (by `BitString.binaryValue`) satisfying
-`Hard`. -/
-@[expose] def IsFirstHardTable (Hard : List Bool → Prop) (T : List Bool) : Prop :=
-  Hard T ∧ ∀ T', Hard T' → BitString.binaryValue T ≤ BitString.binaryValue T'
-
-/-- Uniqueness of the lexicographically least truth table satisfying a fixed-length predicate. -/
-theorem IsFirstHardTable.unique {Hard : List Bool → Prop} {N : ℕ}
-    (hlen : ∀ T, Hard T → T.length = N) {T₁ T₂ : List Bool}
-    (h₁ : IsFirstHardTable Hard T₁) (h₂ : IsFirstHardTable Hard T₂) : T₁ = T₂ :=
-  BitString.binaryValue_injective_of_length_eq ((hlen T₁ h₁.1).trans (hlen T₂ h₂.1).symm)
-    ((h₁.2 _ h₂.1).antisymm (h₂.2 _ h₁.1))
-
-/-- Every inhabited predicate on bit-strings has a lexicographically least witness. -/
-theorem exists_isFirstHardTable {Hard : List Bool → Prop} (h : ∃ T, Hard T) :
-    ∃ T, IsFirstHardTable Hard T := by
-  classical
-  have hex : ∃ v, ∃ T, Hard T ∧ BitString.binaryValue T = v :=
-    let ⟨T, hT⟩ := h
-    ⟨_, T, hT, rfl⟩
-  obtain ⟨T, hT, hv⟩ := Nat.find_spec hex
-  exact ⟨T, hT, fun T' hT' => hv ▸ Nat.find_min' hex ⟨T', hT', rfl⟩⟩
-
 /-- On length `n`, if `L` is characterized by evaluating the lexicographically first `Hard`-table
 on `proj w` and `T` is the unique lexicographically first `Hard n`-table (of fixed length), then
 `L.slice n x = MCSP.tableValue T (proj (List.ofFn x))`. -/
 theorem slice_firstHardTableLanguage {proj : List Bool → List Bool}
     {Hard : ℕ → List Bool → Prop} {L : Language Bool} {n N : ℕ} {T : List Bool}
-    (hL : ∀ w, w ∈ L ↔ ∃ T', IsFirstHardTable (Hard w.length) T' ∧
+    (hL : ∀ w, w ∈ L ↔ ∃ T', BitString.IsLeastBinary (Hard w.length) T' ∧
       MCSP.tableValue T' (proj w) = true)
     (hlen : ∀ T', Hard n T' → T'.length = N)
-    (hT : IsFirstHardTable (Hard n) T) (x : BitString n) :
+    (hT : BitString.IsLeastBinary (Hard n) T) (x : BitString n) :
     L.slice n x = MCSP.tableValue T (proj (List.ofFn x)) := by
   rw [Bool.eq_iff_iff, Language.slice_eq_true_iff, hL]
   simp only [List.length_ofFn]
@@ -94,10 +68,10 @@ theorem slice_firstHardTableLanguage {proj : List Bool → List Bool}
 from `L.slice n`, transferring its De Morgan circuit complexity up to `+ 2` constant gates. -/
 theorem complexity_tableFunction_le_slice_firstHardTable
     {m : ℕ → ℕ} {Hard : ℕ → List Bool → Prop} {L : Language Bool} {n N : ℕ} {T : List Bool}
-    (hL : ∀ w, w ∈ L ↔ ∃ T', IsFirstHardTable (Hard w.length) T' ∧
+    (hL : ∀ w, w ∈ L ↔ ∃ T', BitString.IsLeastBinary (Hard w.length) T' ∧
       MCSP.tableValue T' (w.take (m w.length)) = true)
     (hlen : ∀ T', Hard n T' → T'.length = N)
-    (hT : IsFirstHardTable (Hard n) T) (hm : m n ≤ n) :
+    (hT : BitString.IsLeastBinary (Hard n) T) (hm : m n ≤ n) :
     complexity interpretation (single (MCSP.tableFunction (m n) T)) ≤
       complexity interpretation (single (L.slice n)) + 2 := by
   let ρ : Fin n → Fin (m n) ⊕ Bool := fun j =>
@@ -196,7 +170,7 @@ theorem paddedFirstHardLanguage_mem_PSPACE
           (qPadInEnc (x, 2 ^ arity x.length)).length ∧
         ∀ extra, ver ((T, thresh x.length (2 ^ arity x.length)), u ++ extra) = true) :
     ({p : List Bool × ℕ | p.2 = 2 ^ arity p.1.length ∧
-      ∃ T, IsFirstHardTable (Hard p.1.length p.2) T ∧
+      ∃ T, BitString.IsLeastBinary (Hard p.1.length p.2) T ∧
         MCSP.tableValue T (p.1.take (arity p.1.length)) = true} : Set (List Bool × ℕ)) ∈
       PSPACE qPadInEnc := by
   open ComputableInPolyTime in
@@ -207,7 +181,7 @@ theorem paddedFirstHardLanguage_mem_PSPACE
     (proj := fun p => p.1.take (arity p.1.length))
     (refuter := fun p T c => ver ((T, thresh p.1.length p.2), c))
     (Hard := fun p T => Hard p.1.length p.2 T)
-    (fun p => by simp only [Set.mem_ofPred_eq, decide_eq_true_eq, IsFirstHardTable])
+    (fun p => by simp only [Set.mem_ofPred_eq, decide_eq_true_eq])
     ((unary_to_binary.comp (snd encBits encUnary)).decide_eq'
       (binary_two_pow.comp (harity_pt.comp (fst encBits encUnary))))
     (snd encBits encUnary)

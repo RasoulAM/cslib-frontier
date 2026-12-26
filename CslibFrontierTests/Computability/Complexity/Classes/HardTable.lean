@@ -10,8 +10,6 @@ module
 import CslibFrontier.Computability.Complexity.Classes.HardTable
 import CslibFrontier.Computability.Complexity.Classes.HardTable.Sigma3
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 
 /-!
@@ -36,21 +34,21 @@ def sampleVer (z : (List Bool × ℕ) × List Bool) : Bool :=
 
 /-- Language evaluating the first length-2 hard table on the first bit of the input. -/
 def sampleLang : Language Bool :=
-  {w | ∃ T, IsFirstHardTable (sampleHard w.length 2) T ∧ MCSP.tableValue T (w.take 1) = true}
+  {w | ∃ T, BitString.IsLeastBinary (sampleHard w.length 2) T ∧ MCSP.tableValue T (w.take 1) = true}
 
-private theorem isFirst_sampleHard : IsFirstHardTable (sampleHard 2 2) [false, true] :=
+private theorem isFirst_sampleHard : BitString.IsLeastBinary (sampleHard 2 2) [false, true] :=
   ⟨⟨rfl, by decide⟩, fun _ h => by have := h.2; simpa [BitString.binaryValue]⟩
 
 /-- Concrete uniqueness, existence, slice evaluation, and prefix circuit-complexity transfer. -/
 theorem firstHardTable_concrete :
-    (∀ T, IsFirstHardTable (sampleHard 2 2) T → T = [false, true]) ∧
-    (∃ T, IsFirstHardTable (sampleHard 2 2) T) ∧
+    (∀ T, BitString.IsLeastBinary (sampleHard 2 2) T → T = [false, true]) ∧
+    (∃ T, BitString.IsLeastBinary (sampleHard 2 2) T) ∧
     sampleLang.slice 2 ![true, false] = true ∧
     sampleLang.slice 2 ![false, true] = false ∧
     complexity interpretation (single (MCSP.tableFunction 1 [false, true])) ≤
       complexity interpretation (single (sampleLang.slice 2)) + 2 := by
   refine ⟨fun T hT => hT.unique (fun _ h => h.1) isFirst_sampleHard,
-    exists_isFirstHardTable ⟨[false, true], rfl, by decide⟩, ?_, ?_,
+    BitString.exists_isLeastBinary ⟨[false, true], rfl, by decide⟩, ?_, ?_,
     complexity_tableFunction_le_slice_firstHardTable (m := fun _ => 1)
       (Hard := fun n => sampleHard n 2) (fun _ => Iff.rfl) (fun _ h => h.1) isFirst_sampleHard
       (by decide)⟩
@@ -76,7 +74,7 @@ on the concrete length-2 hard-table instance. -/
 theorem paddedFirstHard_concrete_space :
     ∃ (K E : ℕ) (t : List Bool → ℕ),
       DecidableInTimeAndSpace
-        {x : List Bool | ∃ T, IsFirstHardTable (sampleHard x.length (2 ^ 1)) T ∧
+        {x : List Bool | ∃ T, BitString.IsLeastBinary (sampleHard x.length (2 ^ 1)) T ∧
           MCSP.tableValue T (x.take 1) = true}
         encBits t (fun x => K * ((x.length + 1) ^ E * 2 ^ (E * 1))) := by
   have hver_pt : ComputableInPolyTime sampleVer (encProd (encProd encBits encNat) encBits)
@@ -130,7 +128,7 @@ noncomputable def sampleVerifier : List Bool × List Bool → Bool :=
 
 private theorem sample_hL (x : List Bool) :
     x ∈ sampleLang ↔ chk x = true ∧
-      ∃ T, (Hard x T ∧ ∀ T', Hard x T' → BitString.binaryValue T ≤ BitString.binaryValue T') ∧
+      ∃ T, BitString.IsLeastBinary (Hard x) T ∧
         MCSP.tableValue T (x.take 1) = true := by
   cases x with
   | nil => simp [sampleLang, chk]

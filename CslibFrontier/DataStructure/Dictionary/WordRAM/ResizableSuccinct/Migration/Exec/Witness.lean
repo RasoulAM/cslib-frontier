@@ -47,7 +47,7 @@ attribute [local wram_arith] epochHashSpace epochQBits epochHashB qBits offHashP
 
 private theorem mReg_lt_160 (i : Fin 160) : (mReg i).val < 160 := i.isLt
 
-/-- Hardware frontier register `1` (`= epochEmb rFr`). -/
+/-- Hardware frontier register `1`. -/
 noncomputable abbrev mFr : Fin rResize := mReg 1
 /-- Relocated item-base register `14`. -/
 noncomputable abbrev mItemBase : Fin rResize := mReg 14

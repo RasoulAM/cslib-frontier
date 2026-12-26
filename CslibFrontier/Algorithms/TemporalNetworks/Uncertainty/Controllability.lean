@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Basic
 public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.EdgeGeneration
+public import Mathlib.Data.List.TFAE
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Soundness
 import Mathlib.Data.Fin.VecNotation
 import Mathlib.Data.Set.Card
@@ -30,13 +31,26 @@ deadline has passed.
 ## Main results
 
 * `STNU.isDynamicallyControllable_iff_not_hasSRNLoop`: the fundamental theorem.
+* `STNU.isDynamicallyControllable_tfae`: the same with two conditions on shortest semi-reducible
+  paths.
 
 ## Relation to the source
 
 [Hunsberger2016][Hunsberger2016], Theorem 9, states the equivalence of (1) dynamic controllability,
 (2) the absence of semi-reducible negative loops, and two conditions, (3) and (4), on shortest
-semi-reducible paths. The theorem here is the equivalence of (1) and (2). See `Basic` for the
-definitions and how they differ, and `InstantaneousReaction` for an agent that reacts at once.
+semi-reducible paths. All four are covered. See `Basic` for the definitions and how they differ, and
+`InstantaneousReaction` for an agent that reacts at once, where only (1) and (2) are covered.
+
+* The source defines the matrix in (4) for networks without semi-reducible negative loops
+  (Definitions 39 and 40), so here (4) also says that there is one. That alone makes the diagonal
+  `0`, since the empty path counts as a semi-reducible path, and a negative loop would leave no
+  shortest one. So the condition on the diagonal is stated as in the source, but adds nothing. It is
+  a real test for the table that the edge-generation rules give, which exists for every network: see
+  `isDynamicallyControllable_iff_table` in `Checker`.
+* For the diagonal, the source takes the length of the shortest loop, or `∞` if there is none, in
+  the proof of Lemma 12, and loops of length `0` in footnote 22.
+* That (2) gives (4) is `exists_isSemiReducibleDistance`. Then (4) gives (3) by definition, and (3)
+  gives (2) since a negative loop makes any path through its start shorter.
 
 The proof that a network without such loops is controllable differs from that of Theorem 8.
 
@@ -618,6 +632,37 @@ theorem isDynamicallyControllable_iff_not_hasSRNLoop [Finite V] (hN : N.WellForm
   refine ⟨fun h h' => not_isDynamicallyControllable_of_hasSRNLoop hN h' h, fun h => ?_⟩
   obtain ⟨B, hB⟩ := exists_isDerivedBound hN h
   exact hB.isDynamicallyControllable hN
+
+/-- **The fundamental theorem with shortest semi-reducible paths**
+([Hunsberger2016][Hunsberger2016], Theorem 9): for a well-formed network with finitely many
+time-points these are equivalent.
+
+1. It is dynamically controllable.
+2. It has no semi-reducible negative loop.
+3. Time-points joined by a semi-reducible path are joined by a shortest one.
+4. It has a matrix of shortest semi-reducible distances, with no negative entry on the diagonal.
+  The last part follows from the first. -/
+theorem isDynamicallyControllable_tfae [Finite V] (hN : N.WellFormed) : List.TFAE [
+    N.IsDynamicallyControllable,
+    ¬ N.HasSRNLoop,
+    ∀ u v, (∃ w, N.IsSemiReducibleLength u v w) →
+      ∃ w, IsLeast {w | N.IsSemiReducibleLength u v w} w,
+    ∃ D, N.IsSemiReducibleDistance D ∧ ∀ u, 0 ≤ D u u] := by
+  tfae_have 1 ↔ 2 := isDynamicallyControllable_iff_not_hasSRNLoop hN
+  tfae_have 2 → 4 := fun h => by
+    obtain ⟨D, hD⟩ := exists_isSemiReducibleDistance hN h
+    refine ⟨D, hD, fun u => not_lt.mp fun hu => ?_⟩
+    obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp (hu.trans_le le_top).ne
+    obtain ⟨es, p, hes, rfl⟩ := hD.attained hw.symm
+    exact h ⟨u, es, p, hes, by exact_mod_cast hw ▸ hu⟩
+  tfae_have 4 → 3 := fun ⟨D, hD, _⟩ u v ⟨w, hw⟩ => by
+    obtain ⟨m, hm, -⟩ := WithTop.le_coe_iff.mp (hD.le hw)
+    exact ⟨m, hD.attained hm, fun w' hw' => by exact_mod_cast hm ▸ hD.le hw'⟩
+  tfae_have 3 → 2 := fun h ⟨u, es, p, hes, hw⟩ => by
+    have loop : N.IsSemiReducibleLength u u _ := ⟨es, p, hes, rfl⟩
+    obtain ⟨m, hm, hmin⟩ := h u u ⟨_, loop⟩
+    exact absurd (hmin (hm.add loop)) (not_le.mpr (add_lt_of_neg_right m hw))
+  tfae_finish
 
 /-! ### Examples
 

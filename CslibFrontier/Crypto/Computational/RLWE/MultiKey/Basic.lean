@@ -81,7 +81,8 @@ and scale-invariant BFV [FanVercauteren2012].
 * `Cslib.Crypto.RLWE.MultiKey.mkRelin_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.MultiKey.bgvMul_phase_and_noise_le`: phase and `ℓ_∞` noise bounds for
   multi-key relinearization and BGV multiplication under `q ≤ 2 ^ (ℓ * b)`.
-* `Cslib.Crypto.RLWE.MultiKey.mkCombine_eq`, `Cslib.Crypto.RLWE.MultiKey.bfvDecrypt_correct`,
+* `Cslib.Crypto.RLWE.MultiKey.mkCombine_eq`, `Cslib.Crypto.RLWE.MultiKey.bfvDecrypt_correct_int`,
+  `Cslib.Crypto.RLWE.MultiKey.bfvDecrypt_correct`,
   `Cslib.Crypto.RLWE.MultiKey.bgvDecrypt_correct`,
   `Cslib.Crypto.RLWE.MultiKey.mkPartial_closeTo_singleHonest`: combined phase identity, BFV and BGV
   partial-decryption correctness, and unconditional single-honest-party smudging simulation bound.
@@ -534,6 +535,33 @@ theorem mkCombine_eq {n d q : ℕ} (η : ℕ) (ct : MKCiphertext n d q)
     Finset.sum_add_distrib, Finset.smul_sum, map_sum]
   abel
 
+/-- Multi-key BFV decryption correctness (`η = 1`) for an arbitrary integer plaintext
+representative `m_int`: recovers `castPoly (q := t) m_int` whenever `‖m_int‖_∞ ≤ B_m`,
+`‖v‖_∞ ≤ B_v`, `‖e_sm i‖_∞ ≤ B_sm`, and `2 * (t * (B_v + n * B_sm) + (q % t) * B_m) < q`. -/
+theorem bfvDecrypt_correct_int {n d t q B_m B_v B_sm : ℕ}
+    (s : Fin n → Negacyclic (ZMod q) d) (ct : MKCiphertext n d q)
+    (m_int v : Negacyclic ℤ d) (e_sm : Fin n → Negacyclic ℤ d)
+    (hphase : ct.phase s = castPoly ((BFV.delta q t : ℤ) • m_int + v))
+    (hm : ∀ p, |m_int.coeffs p| ≤ B_m) (hv : ∀ p, |v.coeffs p| ≤ B_v)
+    (hsm : ∀ i p, |(e_sm i).coeffs p| ≤ B_sm)
+    (hq : 2 * (t * (B_v + n * B_sm) + (q % t) * B_m) < q) :
+    bfvDecrypt t ct (fun i => mkPartial 1 ct i (s i) (e_sm i)) = castPoly (q := t) m_int := by
+  refine BFV.decrypt_correct_int 0 ⟨0, mkCombine ct (fun i => mkPartial 1 ct i (s i) (e_sm i))⟩
+    m_int (v - ∑ i, e_sm i) ?_ fun p => ?_
+  · rw [Ciphertext.phase, mul_zero, sub_zero, mkCombine_eq, hphase, Nat.cast_one, one_smul,
+      ← map_sub, add_sub_assoc]
+  · have hsum : |(∑ i, e_sm i).coeffs p| ≤ (n : ℤ) * B_sm := by
+      simpa [Finset.sum_const] using
+        Negacyclic.abs_sum_coeffs_le Finset.univ e_sm p (fun i _ => hsm i p)
+    have he : |(v - ∑ i, e_sm i).coeffs p| ≤ (B_v + n * B_sm : ℕ) := by
+      simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul] using
+        (abs_sub _ _).trans (add_le_add (hv p) hsum)
+    have h1 := mul_le_mul_of_nonneg_left he (Int.natCast_nonneg t)
+    have h2 := mul_le_mul_of_nonneg_left (hm p) (Int.natCast_nonneg (q % t))
+    have hqZ : (2 : ℤ) * (t * (B_v + n * B_sm : ℕ) + ((q % t : ℕ) : ℤ) * B_m) < q := by
+      exact_mod_cast hq
+    linarith
+
 /-- Multi-key BFV decryption correctness (`η = 1`): recovers `m` whenever
 `2 * (t * (B_v + n * B_sm) + (q % t) * (t - 1)) < q`. -/
 theorem bfvDecrypt_correct {n d t q B_v B_sm : ℕ} [NeZero t]
@@ -543,15 +571,8 @@ theorem bfvDecrypt_correct {n d t q B_v B_sm : ℕ} [NeZero t]
     (hv : ∀ p, |v.coeffs p| ≤ B_v) (hsm : ∀ i p, |(e_sm i).coeffs p| ≤ B_sm)
     (hq : 2 * (t * (B_v + n * B_sm) + (q % t) * (t - 1)) < q) :
     bfvDecrypt t ct (fun i => mkPartial 1 ct i (s i) (e_sm i)) = m := by
-  refine BFV.decrypt_correct_of_nat_bound (B := B_v + n * B_sm) 0 _ m (v - ∑ i, e_sm i) ?_ ?_ hq
-  · rw [Ciphertext.phase, mul_zero, sub_zero, mkCombine_eq, hphase, Nat.cast_one, one_smul,
-      ← map_sub, add_sub_assoc]
-  · intro p
-    have hsum : |(∑ i, e_sm i).coeffs p| ≤ (n : ℤ) * B_sm := by
-      simpa [Finset.sum_const] using
-        Negacyclic.abs_sum_coeffs_le Finset.univ e_sm p (fun i _ => hsm i p)
-    simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul] using
-      (abs_sub _ _).trans (add_le_add (hv p) hsum)
+  simpa only [BFV.castPoly_plainLift] using
+    bfvDecrypt_correct_int s ct (BFV.plainLift m) v e_sm hphase (BFV.abs_plainLift_le m) hv hsm hq
 
 /-- Multi-key BGV decryption correctness (`η = t`): recovers `m` whenever `ct.phase s = castPoly v`
 with `castPoly (q := t) v = m`, `‖v‖_∞ ≤ B_v`, `‖e_sm i‖_∞ ≤ B_sm`, and

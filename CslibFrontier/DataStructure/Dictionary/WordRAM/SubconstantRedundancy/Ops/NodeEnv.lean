@@ -12,7 +12,7 @@ import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
-import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootStorage.Query
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSpace
 import CslibFrontier.Foundations.Data.Nat.Power
 import CslibFrontier.Tactic.Fits
 import CslibFrontier.Tactic.Realize
@@ -23,7 +23,7 @@ import CslibFrontier.Tactic.ValidProg
 
 Word-RAM environment builders and canonical split-leaf staging specialization (`#5349`,
 [LiLiangYuZhou2024], `arXiv:2310.20536v1`, Sections 5.3 and 5.6) over `Layout`, `Ops.Frame`,
-`Ops.Ready`, and `DfsLevelDesc`:
+`Ops.Ready`, `SubtreeSpace`, and `DfsLevelDesc`:
 1. `buildNodeInnerEnvGenProg` (`cost ≤ 48`, `∅`): inner-node `InnerTableEnv` (`2 ≤ ℓ < depth`).
 2. `buildNodeWaitEnvGenProg` (`cost ≤ 144`, `∅`): waiting-list `WaitListEnv` (`2 ≤ ℓ ≤ depth`).
 3. `stageLeaf_canonical_spec`: canonical `TreeMemRep` and `rootForestPot` preservation for
@@ -31,8 +31,8 @@ Word-RAM environment builders and canonical split-leaf staging specialization (`
    `stageLeafHdrGenProg_splitToMinimap_framedTriple`.
 
 ## Main definitions
-* `InnerEnvParams`, `encInnerEnvParams`, `innerParamsOf`, `innerEnvOfDesc`,
-  `buildNodeInnerEnvGenProg`, `BuildNodeInnerEnvPre`
+* `InnerEnvParams`, `encInnerEnvParams`, `innerParamsOf`, `Sub3Params`, `encSub3Params`,
+  `sub3ParamsOf`, `innerEnvOfDesc`, `buildNodeInnerEnvGenProg`, `BuildNodeInnerEnvPre`
 * `WaitEnvParams`, `encWaitEnvParams`, `waitParamsOf`, `waitEnvOfDesc`,
   `buildNodeWaitEnvGenProg`, `BuildNodeWaitEnvPre`
 
@@ -41,8 +41,7 @@ Word-RAM environment builders and canonical split-leaf staging specialization (`
   `buildNodeInnerEnvGenProg_framedTriple`, `buildNodeInnerEnv_canonical_spec`,
   `realizes_buildNodeWaitEnvGen`, `buildNodeWaitEnvGenProg_framedTriple`,
   `buildNodeWaitEnv_raw_spec`, `buildNodeWaitEnv_canonical_spec`, `canonical_leaf_stage_bounds`,
-  `stageLeaf_canonical_spec`, `exists_validRegime_four_le_depth`,
-  `exists_validRegime_three_le_depth`
+  `stageLeaf_canonical_spec`, `exists_validRegime_three_le_depth`
 
 ## Implementation notes
 Helper `_state_and_cost` lemmas support downstream callers of `buildNodeInnerEnvGenProg` and
@@ -170,33 +169,81 @@ instance : WordEncoding InnerEnvParams := ⟨6, encInnerEnvParams⟩
   ⟨tl.mm.streamBase, tl.mm.w, tl.dfs.descBaseOff, tl.dfs.descFieldBits,
     tl.dl.payloadBaseOff, tl.fe.valBits⟩
 
-/-- Assemble `InnerTableEnv` for node `(ℓ, u)` from its decoded `LevelDesc` row `dℓ`. -/
-@[expose] def innerEnvOfDesc (ip : InnerEnvParams) (u : ℕ) (dℓ : LevelDesc) : InnerTableEnv :=
-  ⟨ip.w, ip.streamBase, dℓ.metaBaseOff + u * (dℓ.tableCap * (dℓ.idBits + 4)),
+/-- Three-word level-3 DFS subtree region parameters for `buildNodeInnerEnvGenProg`. -/
+structure Sub3Params where
+  /-- Base bit offset of the level-3 DFS subtree metadata region. -/
+  sub3BaseOff : ℕ
+  /-- Bit width of one level-3 DFS subtree slice (`sub3TotalBits`). -/
+  sub3TotalBits : ℕ
+  /-- Cumulative branching bits up to level `3` (`cumBranchBits 3`). -/
+  cumBranchBits3 : ℕ
+  deriving DecidableEq
+
+/-- Faithful `3`-word encoding of `Sub3Params`. -/
+word_enc_structure encSub3Params : Sub3Params where
+  sub3BaseOff : wordWords, sub3TotalBits : wordWords, cumBranchBits3 : wordWords
+
+instance : WordEncoding Sub3Params := ⟨3, encSub3Params⟩
+
+/-- Project the `3`-word `Sub3Params` from `tl : TreeLayout`. -/
+@[expose] def sub3ParamsOf (tl : TreeLayout) : Sub3Params :=
+  ⟨tl.dfs.sub3BaseOff, tl.dfs.sub3TotalBits, tl.dfs.cumBranchBits3⟩
+
+/-- Assemble `InnerTableEnv` for node `(ℓ, u)` from its decoded `LevelDesc` row `dℓ`, placing
+`metaBitOff` at `dℓ.metaBaseOff` when `ℓ < 3` and inside `s3.sub3BaseOff` when `3 ≤ ℓ`. -/
+@[expose] def innerEnvOfDesc (ip : InnerEnvParams) (s3 : Sub3Params) (ℓ u : ℕ)
+    (dℓ : LevelDesc) : InnerTableEnv :=
+  let mBits := dℓ.tableCap * (dℓ.idBits + 4)
+  let cb3 := dℓ.cumBranchBits - s3.cumBranchBits3
+  let metaOff :=
+    if ℓ < 3 then dℓ.metaBaseOff + u * mBits
+    else s3.sub3BaseOff + (u / 2 ^ cb3) * s3.sub3TotalBits + dℓ.sub3RelOff +
+      (u % 2 ^ cb3) * (dℓ.nodeHashSeedBits + mBits) + dℓ.nodeHashSeedBits
+  ⟨ip.w, ip.streamBase, metaOff,
     ip.payloadBaseOff + dℓ.cumPayloadQuotBits + dℓ.cumPayloadSlots * ip.valBits +
       u * (dℓ.tableCap * (dℓ.quotBits + ip.valBits)),
     dℓ.tableCap, dℓ.idBits, dℓ.quotBits, ip.valBits⟩
 
 /-- Build `nodeInnerTableEnv h w streamBase ℓ u` in registers from `LevelDesc` row `ℓ`
 (`2 ≤ ℓ < depth`, `48` memory calls). -/
-@[expose] def buildNodeInnerEnvGenProg : (InnerEnvParams × ℕ) × ℕ → Memory.Prog InnerTableEnv
-  | ((ip, ℓ), u) => do
+@[expose] def buildNodeInnerEnvGenProg :
+    ((InnerEnvParams × Sub3Params) × ℕ) × ℕ → Memory.Prog InnerTableEnv
+  | (((ip, s3), ℓ), u) => do
     let dℓ ← readLevelDescGenProg ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, ip.w, ℓ⟩
     let mBits := dℓ.tableCap * (dℓ.idBits + 4)
     let capS := dℓ.tableCap * (dℓ.quotBits + ip.valBits)
-    let pay0 := ip.payloadBaseOff + dℓ.cumPayloadQuotBits + dℓ.cumPayloadSlots * ip.valBits
-    pure ⟨ip.w, ip.streamBase, dℓ.metaBaseOff + u * mBits, pay0 + u * capS, dℓ.tableCap,
-      dℓ.idBits, dℓ.quotBits, ip.valBits⟩
+    let payOff := ip.payloadBaseOff + dℓ.cumPayloadQuotBits + dℓ.cumPayloadSlots * ip.valBits +
+      u * capS
+    if ℓ < 3 then
+      pure ⟨ip.w, ip.streamBase, dℓ.metaBaseOff + u * mBits, payOff, dℓ.tableCap,
+        dℓ.idBits, dℓ.quotBits, ip.valBits⟩
+    else
+      let cb3 := dℓ.cumBranchBits - s3.cumBranchBits3
+      let u3 := u >>> cb3
+      let vRel := u &&& ((1 <<< cb3) - 1)
+      let dstOff := s3.sub3BaseOff + u3 * s3.sub3TotalBits + dℓ.sub3RelOff +
+        vRel * (dℓ.nodeHashSeedBits + mBits) + dℓ.nodeHashSeedBits
+      pure ⟨ip.w, ip.streamBase, dstOff, payOff, dℓ.tableCap,
+        dℓ.idBits, dℓ.quotBits, ip.valBits⟩
 
 /-- Safety domain for `buildNodeInnerEnvGenProg`. -/
-@[expose] def BuildNodeInnerEnvPre (w : ℕ) : (InnerEnvParams × ℕ) × ℕ → Memory.State → Prop
-  | ((ip, ℓ), u), s =>
+@[expose] def BuildNodeInnerEnvPre (w : ℕ) :
+    ((InnerEnvParams × Sub3Params) × ℕ) × ℕ → Memory.State → Prop
+  | (((ip, s3), ℓ), u), s =>
     let loc : LevelDescLoc := ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, ip.w, ℓ⟩
     LevelDescAccessPre w loc s ∧
     let dℓ := (Memory.spec 0).clientResult s (readLevelDescGenProg loc)
+    let mBits := dℓ.tableCap * (dℓ.idBits + 4)
     let vb := ip.valBits
-    Fits w (dℓ.idBits + 4) ∧ Fits w (dℓ.tableCap * (dℓ.idBits + 4)) ∧
-    Fits w (dℓ.metaBaseOff + u * (dℓ.tableCap * (dℓ.idBits + 4))) ∧
+    let cb3 := dℓ.cumBranchBits - s3.cumBranchBits3
+    Fits w (dℓ.idBits + 4) ∧ Fits w mBits ∧
+    (ℓ < 3 → Fits w (dℓ.metaBaseOff + u * mBits)) ∧
+    (¬ ℓ < 3 →
+      s3.cumBranchBits3 ≤ dℓ.cumBranchBits ∧
+      cb3 < w ∧
+      Fits w (dℓ.nodeHashSeedBits + mBits) ∧
+      Fits w (s3.sub3BaseOff + (u / 2 ^ cb3) * s3.sub3TotalBits + dℓ.sub3RelOff +
+        (u % 2 ^ cb3) * (dℓ.nodeHashSeedBits + mBits) + dℓ.nodeHashSeedBits)) ∧
     Fits w (dℓ.quotBits + vb) ∧ Fits w (dℓ.tableCap * (dℓ.quotBits + vb)) ∧
     Fits w (ip.payloadBaseOff + dℓ.cumPayloadQuotBits + dℓ.cumPayloadSlots * vb +
       u * (dℓ.tableCap * (dℓ.quotBits + vb)))
@@ -204,62 +251,116 @@ instance : WordEncoding InnerEnvParams := ⟨6, encInnerEnvParams⟩
 /-- Uniform parameter-free `Realizes .exact` certificate for `buildNodeInnerEnvGenProg`. -/
 theorem realizes_buildNodeInnerEnvGen :
     Realizes .exact buildNodeInnerEnvGenProg
-      (WordEncoding.encode (α := (InnerEnvParams × ℕ) × ℕ))
+      (WordEncoding.encode (α := ((InnerEnvParams × Sub3Params) × ℕ) × ℕ))
       (WordEncoding.encode (α := InnerTableEnv))
       BuildNodeInnerEnvPre (fun _ _ => 0) := by
   realize [realizes_readLevelDescGen]
-  all_goals
-    rcases d with ⟨⟨ip, ℓ⟩, u⟩
-    obtain ⟨hrd_p, _, _, _, _, _, _⟩ := h
-    first | exact hrd_p | fits
+  all_goals (
+    rcases d with ⟨⟨⟨ip, s3⟩, ℓ⟩, u⟩
+    obtain ⟨hrd_p, _, _, hlt3, hge3, _, _, _⟩ := h
+    try dsimp only at *
+    by_cases hcond : ℓ < 3
+    · have _ := hlt3 hcond
+      first | exact hrd_p | omega | fits
+    · obtain ⟨_, hcb_w, _, _⟩ := hge3 hcond
+      try rw [Nat.one_shiftLeft]
+      try rw [Nat.shiftRight_eq_div_pow]
+      try rw [Nat.and_two_pow_sub_one_eq_mod]
+      have _ := Nat.pow_lt_pow_right Nat.one_lt_two hcb_w
+      first | exact hrd_p | exact Nat.one_le_two_pow | omega | fits)
+
+private theorem buildNodeInnerEnv_eq (ip : InnerEnvParams) (s3 : Sub3Params) (ℓ u : ℕ) :
+    buildNodeInnerEnvGenProg (((ip, s3), ℓ), u) =
+      (readLevelDescGenProg ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, ip.w, ℓ⟩ >>=
+        fun dℓ => pure (innerEnvOfDesc ip s3 ℓ u dℓ)) := by
+  dsimp only [buildNodeInnerEnvGenProg, innerEnvOfDesc]
+  refine congrArg (Bind.bind _) (funext fun dℓ => ?_)
+  split_ifs
+  · rfl
+  · rw [Nat.one_shiftLeft, Nat.shiftRight_eq_div_pow, Nat.and_two_pow_sub_one_eq_mod]
 
 /-- State, cost (`48`), and result equations for `buildNodeInnerEnvGenProg`. -/
-theorem buildNodeInnerEnv_state_and_cost (ip : InnerEnvParams) (ℓ u : ℕ) (s : Memory.State) :
-    (Memory.spec 0).clientState s (buildNodeInnerEnvGenProg ((ip, ℓ), u)) = s ∧
-    memoryCost (buildNodeInnerEnvGenProg ((ip, ℓ), u)) s = 48 ∧
-    (Memory.spec 0).clientResult s (buildNodeInnerEnvGenProg ((ip, ℓ), u)) =
-      innerEnvOfDesc ip u ((Memory.spec 0).clientResult s (readLevelDescGenProg
+theorem buildNodeInnerEnv_state_and_cost (ip : InnerEnvParams) (s3 : Sub3Params) (ℓ u : ℕ)
+    (s : Memory.State) :
+    (Memory.spec 0).clientState s (buildNodeInnerEnvGenProg (((ip, s3), ℓ), u)) = s ∧
+    memoryCost (buildNodeInnerEnvGenProg (((ip, s3), ℓ), u)) s = 48 ∧
+    (Memory.spec 0).clientResult s (buildNodeInnerEnvGenProg (((ip, s3), ℓ), u)) =
+      innerEnvOfDesc ip s3 ℓ u ((Memory.spec 0).clientResult s (readLevelDescGenProg
         ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, ip.w, ℓ⟩)) := by
-  have hs := readLevelDesc_state_and_cost
+  obtain ⟨hst, hmc, _⟩ := readLevelDesc_state_and_cost
     ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, ip.w, ℓ⟩ s
-  dsimp only [buildNodeInnerEnvGenProg]
+  rw [buildNodeInnerEnv_eq]
   refine ⟨?_, ?_, ?_⟩
-  · rw [StateTransitionSpec.clientState_bind, hs.1, StateTransitionSpec.clientState_pure]
-  · prog_cost [hs.1, hs.2.1]
-  · rw [StateTransitionSpec.clientResult_bind, hs.1, StateTransitionSpec.clientResult_pure]
-    rfl
+  · rw [StateTransitionSpec.clientState_bind, hst, StateTransitionSpec.clientState_pure]
+  · prog_cost [hst, hmc]
+  · rw [StateTransitionSpec.clientResult_bind, hst, StateTransitionSpec.clientResult_pure]
 
 /-- `Memory.FramedTriple` specification for `buildNodeInnerEnvGenProg` (`cost ≤ 48`, read-only
 `∅`). -/
 theorem buildNodeInnerEnvGenProg_framedTriple {w totalBits : ℕ} {ip : InnerEnvParams}
-    {ℓ u : ℕ} {s : Memory.State} (hw_eq : ip.w = w) (hfb_pos : 0 < ip.descFieldBits)
+    {s3 : Sub3Params} {ℓ u : ℕ} {s : Memory.State} (hw_eq : ip.w = w)
+    (hfb_pos : 0 < ip.descFieldBits)
     (hbd : ip.descBaseOff + (ℓ + 1) * (24 * ip.descFieldBits) ≤ totalBits)
     (hw_pos : 0 < w) (hfr : ip.streamBase + packedWords totalBits 1 w ≤ s.frontier) :
-    Memory.FramedTriple w s (buildNodeInnerEnvGenProg ((ip, ℓ), u)) 48 ∅ fun ie t =>
-      ie = innerEnvOfDesc ip u (readLevelDescPure
+    Memory.FramedTriple w s (buildNodeInnerEnvGenProg (((ip, s3), ℓ), u)) 48 ∅ fun ie t =>
+      ie = innerEnvOfDesc ip s3 ℓ u (readLevelDescPure
         ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, w, ℓ⟩ s.mem) ∧ t = s := by
   subst hw_eq
-  dsimp only [buildNodeInnerEnvGenProg]
+  rw [buildNodeInnerEnv_eq]
   have hrd := readLevelDesc_framedTriple
     (loc := ⟨ip.streamBase, ip.descBaseOff, ip.descFieldBits, ip.w, ℓ⟩) rfl hfb_pos hbd hw_pos hfr
-  framed_triple
+  exact hrd.call_eq (c₂ := 0) (Set.empty_subset _) (Memory.FramedTriple.pure ⟨rfl, rfl⟩)
+
+private theorem canonical_sub3_node_fits {U V n R p_min q_min p_max q_max w ℓ : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
+    (h3 : 3 ≤ ℓ) (hℓ : ℓ ≤ (canonicalSchedule h).depth) :
+    let P := canonicalSchedule h
+    P.cumBranchBits 3 ≤ P.cumBranchBits ℓ ∧
+    P.cumBranchBits ℓ - P.cumBranchBits 3 < w ∧
+    Fits w (sub3NodeBits P (leafSubBitsOf P) ℓ) := by
+  intro P
+  have hn2 := h.two_le_n
+  have h2n := h.two_mul_n_le_univ
+  have hcbb_w : P.cumBranchBits ℓ < w :=
+    (Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp
+      (((P.numNodes_le_cap hℓ).trans_eq (canonicalSchedule_cap h)).trans_lt (by omega))
+  obtain ⟨htot_w, -⟩ := canonical_sub3_width_bounds h hU (h3.trans hℓ)
+  obtain ⟨hsn_tot, -, -⟩ := sub3_node_bounds P h3 hℓ ⟨0, P.numNodes_pos ℓ⟩
+  exact ⟨P.cumBranchBits_mono h3, (Nat.sub_le _ _).trans_lt hcbb_w,
+    (hsn_tot.trans htot_w).trans_lt Nat.lt_two_pow_self⟩
+
+private theorem innerEnvOfDesc_canonical {U V n R p_min q_min p_max q_max w base ℓ : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (h2 : 2 ≤ ℓ) (hlt : ℓ < (canonicalSchedule h).depth) (u : ℕ) :
+    let P := canonicalSchedule h
+    let tl := canonicalTreeLayout h w base
+    innerEnvOfDesc (innerParamsOf tl) (sub3ParamsOf tl) ℓ u
+      (mkCanonicalLevelDesc P (canonicalLayoutOffsets P) P.cap ℓ) =
+      nodeInnerTableEnv h w tl.mm.streamBase ℓ u := by
+  dsimp only [innerEnvOfDesc, innerParamsOf, sub3ParamsOf, canonicalTreeLayout,
+    canonicalMinimapEnv, canonicalRootForestEnv, mkCanonicalDfsEnv, mkCanonicalLevelDesc,
+    canonicalLayoutOffsets, nodeInnerTableEnv, nodeInnerMetaBits, cumBranchFrom]
+  simp only [ite_eq_left (Nat.one_le_of_lt h2), sub3NodeOff_eq, sub3NodeBits]
+  by_cases hlt3 : ℓ < 3
+  · simp only [ite_eq_left hlt3]
+  · simp only [ite_eq_right hlt3, ite_eq_left (Nat.le_of_not_lt hlt3), ite_eq_left hlt]
 
 /-- Canonical specialization of `buildNodeInnerEnvGenProg` over `canonicalTreeLayout h w base` for
-every inner node `(ℓ, u)` (`2 ≤ ℓ < depth`). -/
+every inner node `(ℓ, u)` (`2 ≤ ℓ < depth`), taking `V ≤ 2 ^ w` from `hrep.val_le_two_pow`. -/
 theorem buildNodeInnerEnv_canonical_spec {U V n R p_min q_min p_max q_max w base padCard ℓ : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max}
     {scheme : DynamicMatching.Scheme (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth)
       ((canonicalSchedule h).nLow (canonicalSchedule h).depth)}
     {st : (canonicalSchedule h).TreeState} {s : Memory.State}
-    (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w)
+    (hU : U ≤ 2 ^ w)
     (hfr : base + totalSpaceWords h w ≤ s.frontier)
     (hrep : TreeMemRep h w base scheme st padCard s.mem)
     (h2 : 2 ≤ ℓ) (hlt : ℓ < (canonicalSchedule h).depth)
     (u : Fin ((canonicalSchedule h).numNodes ℓ)) :
     let P := canonicalSchedule h
     let tl := canonicalTreeLayout h w base
-    let prog := buildNodeInnerEnvGenProg ((innerParamsOf tl, ℓ), u.val)
-    BuildNodeInnerEnvPre w ((innerParamsOf tl, ℓ), u.val) s ∧
+    let prog := buildNodeInnerEnvGenProg (((innerParamsOf tl, sub3ParamsOf tl), ℓ), u.val)
+    BuildNodeInnerEnvPre w (((innerParamsOf tl, sub3ParamsOf tl), ℓ), u.val) s ∧
     (Memory.spec 0).clientState s prog = s ∧
     (Memory.spec w).ValidHistory s ((Memory.spec w).clientHistory s prog) ∧
     memoryCost prog s = 48 ∧
@@ -269,55 +370,61 @@ theorem buildNodeInnerEnv_canonical_spec {U V n R p_min q_min p_max q_max w base
     (nodeInnerTableEnv h w tl.mm.streamBase ℓ u.val).payloadBitOff +
       innerPayloadBits (nodeInnerTableEnv h w tl.mm.streamBase ℓ u.val) < layoutTotalBits h := by
   intro P tl prog
-  have hrdy := canonical_seedEvalReady h hU hV hfr hrep.clmulRep
+  have hir := hrep.innerRep ℓ h2 hlt u
+  have hrdy := canonical_seedEvalReady h hU hrep.val_le_two_pow hfr hrep.clmulRep
   obtain ⟨hfb_pos, _, _⟩ := canonical_desc_bounds h hU
   have hrd_pre := canonical_levelDescAccessPre h hU hfr hrep.clmulRep hlt.le
   have hwth_tb := (canonical_workTmpHdr_bounds h).1.le.trans (canonical_workTmpHdr_bounds h).2.le
   have hw_pos : 0 < w := lt_of_le_of_lt (Nat.zero_le _) hrdy.h2bTri_lt
-  have hft := buildNodeInnerEnvGenProg_framedTriple (ip := innerParamsOf tl) (u := u.val)
-    rfl hfb_pos ((canonical_desc_bd_le h hU hlt.le).trans (canonical_workTmpHdr_bounds h).2.le)
+  have hft := buildNodeInnerEnvGenProg_framedTriple (ip := innerParamsOf tl)
+    (s3 := sub3ParamsOf tl) (u := u.val) rfl hfb_pos
+    ((canonical_desc_bd_le h hU hlt.le).trans (canonical_workTmpHdr_bounds h).2.le)
     hw_pos hrdy.hfr_st
-  have hsc := buildNodeInnerEnv_state_and_cost (innerParamsOf tl) ℓ u.val s
-  have hd_res := (readLevelDesc_state_and_cost
-    ⟨tl.mm.streamBase, tl.dfs.descBaseOff, tl.dfs.descFieldBits, w, ℓ⟩ s).2.2
+  obtain ⟨hsc_st, hsc_mc, hsc_res⟩ :=
+    buildNodeInnerEnv_state_and_cost (innerParamsOf tl) (sub3ParamsOf tl) ℓ u.val s
+  obtain ⟨_, _, hd_res⟩ := readLevelDesc_state_and_cost
+    ⟨tl.mm.streamBase, tl.dfs.descBaseOff, tl.dfs.descFieldBits, w, ℓ⟩ s
   have hd_eq : readLevelDescPure
       ⟨tl.mm.streamBase, tl.dfs.descBaseOff, tl.dfs.descFieldBits, w, ℓ⟩ s.mem =
       mkCanonicalLevelDesc P (canonicalLayoutOffsets P) P.cap ℓ := hrep.descRep ℓ hlt.le
   obtain ⟨hmbd, _, hpbd⟩ :=
     canonical_nodeInner_bounds (w := w) (streamBase := tl.mm.streamBase) h h2 hlt u
-  have hir := hrep.innerRep ℓ h2 hlt u
-  have h2m : P.tableCap ℓ * (P.idBits ℓ + 4) ≤ w := by
-    have := hir.metaRep.two_cap_le_w
-    dsimp only [nodeInnerTableEnv] at this
-    exact (Nat.mul_le_mul_right _ (Nat.le_mul_of_pos_left _ Nat.two_pos)).trans this
+  have h2m : P.tableCap ℓ * (P.idBits ℓ + 4) ≤ w :=
+    (Nat.mul_le_mul_right (P.idBits ℓ + 4)
+      (Nat.le_mul_of_pos_left (P.tableCap ℓ) Nat.two_pos)).trans hir.metaRep.two_cap_le_w
   have hid_w : P.idBits ℓ + 4 ≤ w := hir.metaRep.id_le_w
   have h2w_lt := Nat.two_mul_lt_two_pow (by omega : 3 ≤ w)
-  have hqv_le : Nat.clog 2 (P.quotUniv ℓ) + Nat.clog 2 P.valBound ≤ 2 * w := by
-    have := hir.quotBits_le_w
-    have := hir.valBits_le_w
-    dsimp only [nodeInnerTableEnv, P] at *
-    omega
+  have hqv_le : Nat.clog 2 (P.quotUniv ℓ) + Nat.clog 2 P.valBound ≤ 2 * w :=
+    (Nat.add_le_add hir.quotBits_le_w hir.valBits_le_w).trans_eq (Nat.two_mul w).symm
   have hfit_tb := hrdy.hfit_tb
-  have hcapS_fit : Fits w (P.tableCap ℓ * (Nat.clog 2 (P.quotUniv ℓ) + Nat.clog 2 P.valBound)) := by
+  have hcapS_fit :
+      Fits w (P.tableCap ℓ * (Nat.clog 2 (P.quotUniv ℓ) + Nat.clog 2 P.valBound)) := by
     dsimp only [nodeInnerTableEnv, innerPayloadBits, innerSlotBits, P] at hpbd ⊢
     fits
-  refine ⟨⟨hrd_pre, ?_⟩, hsc.1, hft.validHistory, hsc.2.1, ?_, hmbd, hpbd⟩
-  · dsimp only [innerParamsOf]
+  refine ⟨⟨hrd_pre, ?_⟩, hsc_st, hft.validHistory, hsc_mc, ?_, hmbd, hpbd⟩
+  · dsimp only [innerParamsOf, sub3ParamsOf]
     rw [show tl.mm.w = w from rfl, hd_res, hd_eq]
     dsimp only [tl, canonicalTreeLayout, canonicalMinimapEnv, canonicalRootForestEnv,
-      mkCanonicalLevelDesc, canonicalLayoutOffsets, P]
-    simp only [ite_eq_left (by omega : 1 ≤ ℓ)]
+      mkCanonicalDfsEnv, mkCanonicalLevelDesc, canonicalLayoutOffsets, P]
+    simp only [ite_eq_left (Nat.one_le_of_lt h2)]
     dsimp only [nodeInnerTableEnv, innerMetaBits, nodeInnerMetaBits, innerPayloadBits,
-      innerSlotBits, tl, canonicalTreeLayout, canonicalMinimapEnv, P] at hmbd hpbd hwth_tb ⊢
-    refine ⟨by fits, by fits, by fits, by fits, hcapS_fit, by fits⟩
+      innerSlotBits, cumBranchFrom, tl, canonicalTreeLayout, canonicalMinimapEnv,
+      P] at hmbd hpbd hwth_tb ⊢
+    refine ⟨by fits, by fits, fun hlt3 => ?_, fun hge3 => ?_, by fits, hcapS_fit, by fits⟩
+    · rw [ite_eq_left hlt3] at hmbd
+      fits
+    · have h3 : 3 ≤ ℓ := Nat.le_of_not_lt hge3
+      obtain ⟨hcb_le, hcb_w, hsn_fit⟩ := canonical_sub3_node_fits h hU h3 hlt.le
+      dsimp only [sub3NodeBits] at hsn_fit
+      rw [ite_eq_left hlt] at hsn_fit
+      rw [ite_eq_right hge3, sub3NodeOff_eq, sub3NodeBits, ite_eq_left hlt] at hmbd
+      rw [ite_eq_left h3]
+      exact ⟨hcb_le, hcb_w, hsn_fit, by fits⟩
   · dsimp only [prog]
-    rw [hsc.2.2]
+    rw [hsc_res]
     dsimp only [innerParamsOf]
     rw [show tl.mm.w = w from rfl, hd_res, hd_eq]
-    dsimp only [innerEnvOfDesc, tl, canonicalTreeLayout, canonicalMinimapEnv,
-      canonicalRootForestEnv, mkCanonicalLevelDesc, canonicalLayoutOffsets, nodeInnerTableEnv,
-      nodeInnerMetaBits, P]
-    simp only [ite_eq_left (by omega : 1 ≤ ℓ)]
+    exact innerEnvOfDesc_canonical h h2 hlt u.val
 
 /-! ## Section 2: Node Waiting-List Environment Builder (`buildNodeWaitEnvGenProg`) -/
 
@@ -797,30 +904,15 @@ private theorem canonical_leaf_sub_pre {U V n R p_min q_min p_max q_max w base :
     rw [ite_eq_left hlt3] at hsub_fbo
     fits
   · have h3 : 3 ≤ P.depth := Nat.le_of_not_lt hge3
-    have hnn_lt : 2 ^ P.cumBranchBits P.depth < 2 ^ w :=
-      ((P.numNodes_le_cap le_rfl).trans_eq (canonicalSchedule_cap h)).trans_lt (by omega)
-    have hcb_w : tl.dl.cumBranchBitsDepth - tl.dfs.cumBranchBits3 < w :=
-      Nat.lt_of_le_of_lt (Nat.sub_le _ _) ((Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp hnn_lt)
-    have hnode_le_w : tl.wl.idSeedBitsDepth + tl.mmRep.subBits ≤ w := by
-      have h_tot := canonical_sub3TotalBits_add_idBits3_le h h3
-      have hL_le : Nat.log 2 n ≤ w := (Nat.log_lt_of_lt_pow (by omega) (by omega)).le
-      have hrel := sub3RelOff_add_level_le_total P (leafSubBitsOf P) h3 le_rfl
-      have h1m := Nat.mul_le_mul_right (sub3NodeBits P (leafSubBitsOf P) P.depth)
-        (numNodes_div_eq_two_pow_cumBranchFrom P h3 ▸ Nat.one_le_two_pow :
-          1 ≤ P.numNodes P.depth / P.numNodes 3)
-      have hsn : sub3NodeBits P (leafSubBitsOf P) P.depth =
-          tl.wl.idSeedBitsDepth + tl.mmRep.subBits := by
-        simp only [sub3NodeBits, TreeSchedule.nodeHashSeedBits, tl, canonicalTreeLayout,
-          canonicalMinimapReplaceLayout, P, ite_eq_right (by omega : P.depth ≠ 0),
-          ite_eq_right (Nat.lt_irrefl _), Nat.zero_add]
-      rw [one_mul, hsn] at h1m
-      rw [hsn] at hrel
-      dsimp only [P] at h1m hrel
-      omega
+    obtain ⟨hcb_le, hcb_w, hsn_fit⟩ := canonical_sub3_node_fits h hU h3 le_rfl
+    have hsn : sub3NodeBits P (leafSubBitsOf P) P.depth =
+        tl.wl.idSeedBitsDepth + tl.mmRep.subBits := by
+      simp only [sub3NodeBits, TreeSchedule.nodeHashSeedBits, tl, canonicalTreeLayout,
+        canonicalMinimapReplaceLayout, P, ite_eq_right (by omega : P.depth ≠ 0),
+        ite_eq_right (Nat.lt_irrefl _), Nat.zero_add]
     dsimp only [leafSubBitOff] at hsub_fbo
     rw [ite_eq_right hge3] at hsub_fbo
-    exact ⟨P.cumBranchBits_mono h3, hcb_w, hnode_le_w.trans_lt Nat.lt_two_pow_self,
-      hsub_fbo.trans_lt hfit_fbo⟩
+    exact ⟨hcb_le, hcb_w, hsn.symm.le.trans_lt hsn_fit, hsub_fbo.trans_lt hfit_fbo⟩
 
 /-- Canonical split-leaf header width, pre-forest offset bounds (for `leafSubBitOff`,
 `leafSpillHdrBitOff`, and the `powK` table prefix), and `LeafSubBitOffPre` for leaf `u` and any
@@ -837,14 +929,6 @@ theorem canonical_leaf_stage_bounds {U V n R p_min q_min p_max q_max w base : �
     tl.mm.mmTabBitOff + (tl.mm.nLeaf + 1) * tl.mm.hdrBits < forestBitOffOf P ∧
     LeafSubBitOffPre w (tl.leafStageEnv, u.val) s := by
   intro P tl
-  have h1d : P.depth ≠ 0 := Nat.ne_of_gt (lt_of_lt_of_le (by decide) P.two_le_depth)
-  have hcu_pos : 1 ≤ leafChooseUn P := Nat.choose_pos (by
-    dsimp only [leafN, leafU, TreeSchedule.nLow]
-    rw [ite_eq_right h1d]
-    exact (Nat.sub_le _ _).trans ((Nat.le_add_right _ _).trans
-      (P.nHigh_le_two_pow_idBits P.depth (Nat.one_le_of_lt P.two_le_depth) le_rfl)))
-  have hsp_le : leafSpillHdrBitsOf P ≤ leafHdrBits P :=
-    max_le_max le_rfl (Nat.clog_mono_right _ (Nat.le_mul_of_pos_left _ hcu_pos))
   obtain ⟨_, _, hsp_wth⟩ := leaf_hdr_bounds (w := w) (base := base) h u
   have htab_wth : tl.mm.mmTabBitOff + (tl.mm.nLeaf + 1) * tl.mm.hdrBits ≤ workTmpHdrOffOf P := by
     dsimp only [tl, canonicalTreeLayout, canonicalMinimapEnv, canonicalMinimapReplaceLayout,
@@ -855,7 +939,7 @@ theorem canonical_leaf_stage_bounds {U V n R p_min q_min p_max q_max w base : �
     omega
   have hwth_lt : workTmpHdrOffOf P < forestBitOffOf P :=
     (Nat.le_add_right _ _).trans_lt (canonical_workTmpHdr_bounds h).1
-  exact ⟨hsp_le.trans (canonicalMinimapEnv_valid h hU tl.mm.streamBase).hdrBits_le_w,
+  exact ⟨canonical_leafSpillHdrBits_le_w h hU,
     (canonical_leafSub_bounds (w := w) (base := base) h u).trans_lt hwth_lt,
     hsp_wth.trans_lt hwth_lt, htab_wth.trans_lt hwth_lt,
     canonical_leaf_sub_pre h hU s u⟩
@@ -928,109 +1012,14 @@ theorem stageLeaf_canonical_spec {U V n R p_min q_min p_max q_max w base padCard
   have hbelow : ∀ a, a < tl.mm.streamBase → s'.mem a = s.mem a := fun a ha =>
     hmod.2 a (ha.trans_le ((Nat.le_add_right _ _).trans hrdy.hfr_st)) fun hc =>
       (Nat.not_le.mpr ha) (Set.mem_Ico.mp hc).1
-  have hrf := rootOff_le tl.fe
-  exact ⟨hpre, hvh, hcost, hfr', hwf',
-    congrTreeMemRep_nonwork hU hrep (hrep.clmulRep.congr hw_pos fun a _ ha2 => hbelow a ha2)
-      (fun _ _ hhi => hread_disj _ _ (Or.inl hhi))
-      (fun _ _ hlo _ => hread_disj _ _ (Or.inr (hwth_fbo.le.trans hlo))),
-    hleaf_mm,
-    rootForestPot_eq_of_hdr_dir
-      (fun _ hlo _ => hread_disj _ _ (Or.inr (hwth_fbo.le.trans hlo)))
-      (fun _ hlo _ => hread_disj _ _ (Or.inr (hwth_fbo.le.trans
-        (hrf.1.trans (hrf.2.1.trans (hrf.2.2.1.trans (hrf.2.2.2.1.trans hlo))))))),
+  obtain ⟨hrep', hpot'⟩ := SubtreeSpace.congrTreeMemRep_nonwork hU hrep
+    (hrep.clmulRep.congr (mem' := s'.mem) hw_pos fun a _ ha2 => hbelow a ha2)
+    (fun _ hhi => hread_disj _ _ (Or.inl hhi))
+    (fun _ hlo _ => hread_disj _ _ (Or.inr (hwth_fbo.le.trans hlo)))
+  exact ⟨hpre, hvh, hcost, hfr', hwf', hrep', hleaf_mm, hpot',
     fun a ha => hbelow a (ha.trans_le ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))⟩
 
 /-! ## Section 4: Closed Non-Vacuity Check -/
-
-private theorem witnessBase_23 : 23 ≤ thresholdLogN 1 1 :=
-  (by decide : 23 ≤ 2 ^ 5).trans ((Nat.pow_le_pow_right Nat.two_pos (by decide : 5 ≤ 250)).trans
-    ((Nat.le_mul_of_pos_right _ (Nat.two_pow_pos 50)).trans (two_pow_300_le_thresholdLogN 1 1)))
-
-private def witnessLogN : ℕ := 2 ^ thresholdN 1 1
-
-private theorem witnessRegime :
-    ValidRegime (2 ^ (2 * witnessLogN)) 2 (2 ^ witnessLogN) (2 ^ witnessLogN) 1 1 1 1 := by
-  have hlog : thresholdLogN 1 1 ≤ witnessLogN :=
-    ((Nat.lt_two_pow_self (n := thresholdLogN 1 1)).le.trans_eq
-      (thresholdN_eq 1 1).symm).trans Nat.lt_two_pow_self.le
-  have hU : (2 ^ witnessLogN) ^ (1 + 1) = (2 ^ (2 * witnessLogN)) ^ 1 := by
-    rw [show 1 + 1 = 2 from rfl, ← Nat.pow_mul, Nat.mul_comm witnessLogN 2, pow_one]
-  refine ⟨le_rfl, le_rfl, le_rfl, by decide, Nat.pow_le_pow_right Nat.two_pos hlog,
-    hU.le, hU.symm.le, Nat.two_pow_pos _, le_rfl, ?_⟩
-  rw [Nat.log_pow Nat.one_lt_two]
-  exact Nat.le_mul_of_pos_right _ Nat.one_le_two_pow
-
-private theorem witnessBaseRegime :
-    ValidRegime (thresholdN 1 1 ^ 2) 2 (thresholdN 1 1) (thresholdN 1 1) 1 1 1 1 :=
-  ⟨le_rfl, le_rfl, le_rfl, by decide, le_rfl, by rw [pow_one], by rw [pow_one],
-    (thresholdN_eq 1 1).symm ▸ Nat.two_pow_pos _, le_rfl, by
-      rw [thresholdN_eq, Nat.log_pow Nat.one_lt_two]
-      exact Nat.le_mul_of_pos_right _ (Nat.lt_of_lt_of_le (by decide) witnessBase_23)⟩
-
-private theorem witnessRegime_depth : 4 ≤ (canonicalSchedule witnessRegime).depth := by
-  have h23 := witnessBase_23
-  have hlog2 : Nat.log 2 (Nat.log 2 (thresholdN 1 1)) = Nat.log 2 (thresholdLogN 1 1) := by
-    rw [thresholdN_eq 1 1, Nat.log_pow Nat.one_lt_two]
-  have ht300 : 300 ≤ Nat.log 2 (thresholdLogN 1 1) :=
-    witnessBaseRegime.three_hundred_le_log_log.trans_eq hlog2
-  have h2ls : 2 ^ Nat.logStar (2 ^ witnessLogN) ≤ 128 * (Nat.log 2 (thresholdLogN 1 1) + 1) := by
-    have hls1 : Nat.logStar (2 ^ witnessLogN) = Nat.logStar witnessLogN + 1 :=
-      (Nat.logStar_of_two_le witnessRegime.two_le_n).trans
-        (congrArg (· + 1) (congrArg Nat.logStar (Nat.clog_pow _ _ Nat.one_lt_two)))
-    have hls2 : Nat.logStar witnessLogN = Nat.logStar (thresholdN 1 1) + 1 := by
-      have hn0_pos : 1 ≤ thresholdN 1 1 := Nat.one_le_two_pow.trans_eq (thresholdN_eq 1 1).symm
-      exact (Nat.logStar_of_two_le (Nat.pow_le_pow_right Nat.two_pos hn0_pos)).trans
-        (congrArg (· + 1) (congrArg Nat.logStar (Nat.clog_pow _ _ Nat.one_lt_two)))
-    have hb := witnessBaseRegime.two_pow_logStar_le_log_log
-    rw [hls1, hls2, Nat.pow_add, Nat.pow_add]
-    omega
-  have htK : 2 ^ 11 * (Nat.log 2 (thresholdLogN 1 1) - 11) ≤ thresholdLogN 1 1 :=
-    (Nat.mul_le_mul_left (2 ^ 11) Nat.lt_two_pow_self.le).trans
-      ((Nat.pow_add 2 11 _).symm.le.trans
-        ((Nat.pow_le_pow_right Nat.two_pos (by omega)).trans (Nat.pow_log_le_self 2 (by omega))))
-  rw [show 2 ^ 11 = 2048 from by decide] at htK
-  let M := max minRedundancyRatio (2 ^ Nat.logStar (2 ^ witnessLogN))
-  let r := redundancyRatio (2 ^ witnessLogN) (2 ^ witnessLogN)
-  have hM_pos : 0 < M := (Nat.two_pow_pos _).trans_le (le_max_right _ _)
-  have hM_le : M ≤ 128 * (Nat.log 2 (thresholdLogN 1 1) + 1) := by
-    dsimp only [M, minRedundancyRatio]
-    omega
-  have hM_le_n : M ≤ 2 ^ witnessLogN :=
-    (by omega : M ≤ thresholdLogN 1 1).trans
-      (((Nat.lt_two_pow_self (n := thresholdLogN 1 1)).le.trans_eq (thresholdN_eq 1 1).symm).trans
-        ((Nat.lt_two_pow_self (n := thresholdN 1 1)).le.trans
-          (Nat.lt_two_pow_self (n := witnessLogN)).le))
-  have hdiv_pos : 1 ≤ (2 ^ witnessLogN) / M :=
-    (Nat.le_div_iff_mul_le hM_pos).mpr ((one_mul M).symm ▸ hM_le_n)
-  have hr_le : r ≤ 2 * M := by
-    dsimp only [r, redundancyRatio, effRedundancy]
-    rw [max_eq_right hdiv_pos, min_eq_right (Nat.div_le_self _ _), max_eq_left hdiv_pos]
-    refine Nat.div_le_of_le_mul ((Nat.lt_mul_div_succ _ (b := M) hM_pos).le.trans ?_)
-    have hmul := Nat.mul_le_mul_left M
-      (by omega : (2 ^ witnessLogN) / M + 1 ≤ 2 * ((2 ^ witnessLogN) / M))
-    rw [Nat.mul_left_comm M 2, ← Nat.mul_assoc, Nat.mul_comm (2 * M)] at hmul
-    exact hmul
-  have hit3 : Nat.iterLog 3 (2 ^ witnessLogN) = thresholdLogN 1 1 := by
-    rw [Nat.iterLog_succ, Nat.iterLog_succ, Nat.iterLog_succ, Nat.iterLog_zero,
-      Nat.log_pow Nat.one_lt_two, witnessLogN, Nat.log_pow Nat.one_lt_two,
-      thresholdN_eq 1 1, Nat.log_pow Nat.one_lt_two]
-  by_contra hlt
-  rw [canonicalSchedule_depth] at hlt
-  change ¬ 4 ≤ treeDepth (2 ^ (2 * witnessLogN)) r at hlt
-  have hle := hit3.symm.le.trans ((Nat.iterLog_mono 3 (Nat.pow_le_pow_right Nat.two_pos
-    (Nat.le_mul_of_pos_left witnessLogN Nat.two_pos))).trans ((Nat.iterLog_anti_left _
-    (by omega : treeDepth (2 ^ (2 * witnessLogN)) r ≤ 3)).trans
-    (iterLog_treeDepth_le witnessRegime.one_le_redundancyRatio)))
-  dsimp only [r] at hr_le
-  omega
-
-/-- Closed existence witness of a `ValidRegime` with `U = 2 ^ (2 * L)`, `V = 2`, and
-`n = R = 2 ^ L` (`1 ≤ L`) whose canonical schedule satisfies `4 ≤ depth`, for non-vacuity checks
-over inner levels `3 ≤ ℓ < depth`. -/
-theorem exists_validRegime_four_le_depth :
-    ∃ (L : ℕ) (h : ValidRegime (2 ^ (2 * L)) 2 (2 ^ L) (2 ^ L) 1 1 1 1),
-      1 ≤ L ∧ 4 ≤ (canonicalSchedule h).depth :=
-  ⟨witnessLogN, witnessRegime, Nat.one_le_two_pow, witnessRegime_depth⟩
 
 /-- Closed existence witness of a `ValidRegime` with `U = 2 ^ (2 * L)`, `V = 2`, and
 `n = R = 2 ^ L` whose canonical schedule satisfies `3 ≤ depth`, for non-vacuity checks over inner
@@ -1050,22 +1039,26 @@ private example :
         base + totalSpaceWords h w ≤ s.frontier → Memory.WellFormed w s →
         TreeMemRep h w base scheme st padCard s.mem →
         let tl := canonicalTreeLayout h w base
-        BuildNodeInnerEnvPre w ((innerParamsOf tl, 2), 0) s ∧
+        BuildNodeInnerEnvPre w (((innerParamsOf tl, sub3ParamsOf tl), 2), 0) s ∧
+        BuildNodeInnerEnvPre w (((innerParamsOf tl, sub3ParamsOf tl), 3), 0) s ∧
         BuildNodeWaitEnvPre w ((waitParamsOf tl, 2), 0) s ∧
         StageLeafHdrPre w (tl.leafStageEnv, 0) s := by
-  have hU_le := Nat.pow_le_pow_right Nat.two_pos (Nat.le_succ (2 * witnessLogN))
-  have hV_le : 2 ≤ 2 ^ (2 * witnessLogN + 1) :=
+  obtain ⟨L, h, _, hd4⟩ := exists_validRegime_four_le_depth
+  have hU_le := Nat.pow_le_pow_right Nat.two_pos (Nat.le_succ (2 * L))
+  have hV_le : 2 ≤ 2 ^ (2 * L + 1) :=
     (by decide : 2 ≤ 2 ^ 1).trans (Nat.pow_le_pow_right Nat.two_pos (Nat.le_add_left 1 _))
-  have hd3 : 3 ≤ (canonicalSchedule witnessRegime).depth := Nat.le_of_succ_le witnessRegime_depth
-  refine ⟨2 ^ (2 * witnessLogN), 2, 2 ^ witnessLogN, 2 ^ witnessLogN, 2 * witnessLogN + 1, 0,
-    witnessRegime, hU_le, hV_le, hd3, fun scheme st padCard s hfr hwf hrep =>
-    ⟨(buildNodeInnerEnv_canonical_spec hU_le hV_le hfr hrep le_rfl hd3
-        ⟨0, (canonicalSchedule witnessRegime).numNodes_pos 2⟩).1,
+  have hd3 : 3 ≤ (canonicalSchedule h).depth := Nat.le_of_succ_le hd4
+  refine ⟨2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, 2 * L + 1, 0,
+    h, hU_le, hV_le, hd3, fun scheme st padCard s hfr hwf hrep =>
+    ⟨(buildNodeInnerEnv_canonical_spec hU_le hfr hrep le_rfl hd3
+        ⟨0, (canonicalSchedule h).numNodes_pos 2⟩).1,
+      (buildNodeInnerEnv_canonical_spec hU_le hfr hrep (by decide) hd4
+        ⟨0, (canonicalSchedule h).numNodes_pos 3⟩).1,
       (buildNodeWaitEnv_canonical_spec hU_le hfr hrep le_rfl
-        (canonicalSchedule witnessRegime).two_le_depth
-        ⟨0, (canonicalSchedule witnessRegime).numNodes_pos 2⟩).1,
+        (canonicalSchedule h).two_le_depth
+        ⟨0, (canonicalSchedule h).numNodes_pos 2⟩).1,
       (stageLeaf_canonical_spec hU_le hfr hwf hrep
-        ⟨0, (canonicalSchedule witnessRegime).numNodes_pos _⟩).1⟩⟩
+        ⟨0, (canonicalSchedule h).numNodes_pos _⟩).1⟩⟩
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops
 

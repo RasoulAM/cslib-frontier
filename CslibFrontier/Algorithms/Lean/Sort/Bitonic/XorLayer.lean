@@ -12,7 +12,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Layered
 public import CslibFrontier.Foundations.Data.BitString.FinFlip
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Carry
-import Mathlib.Tactic.Linarith
 
 /-!
 # Parallel XOR-mask Batcher bitonic sorting layers
@@ -26,9 +25,9 @@ preservation and sortedness.
 
 ## Main definitions
 
-* `Cslib.BitonicSort.numBitonicLayers`, `Cslib.BitonicSort.bitonicLayerParams`,
-  `Cslib.BitonicSort.bitonicDir`: layer count `d * (d + 1) / 2`, `(stage, step)` parameter list,
-  and comparator direction predicate.
+* `Cslib.BitonicSort.bitonicLayerParams`, `Cslib.BitonicSort.bitonicDir`: `(stage, step)`
+  parameter list and comparator direction predicate (reusing `Cslib.BitonicSort.numBitonicLayers`
+  from `Bitonic.Basic`).
 * `Cslib.BitonicSort.xorBitonicLayer`, `Cslib.BitonicSort.applyBitonicLayers`,
   `Cslib.BitonicSort.xorBitonicSort`: single parallel XOR-mask comparator layer, sequential layer
   runner, and full `2 ^ d`-wire bitonic sort.
@@ -51,9 +50,6 @@ namespace Cslib.BitonicSort
 
 variable {α κ : Type*}
 
-/-- Exact number of parallel XOR-mask comparator layers in Batcher's bitonic sort of `2 ^ d`. -/
-@[expose] def numBitonicLayers (d : ℕ) : ℕ := d * (d + 1) / 2
-
 /-- Ordered list of `(stage, step)` parameters for Batcher's bitonic sort on `2 ^ d` wires:
 for `stage = 0 .. d - 1` and `step = 0 .. stage`, layer `(stage, step)` pairs each index `r` with
 `r ^^^ (1 <<< (stage - step))`. -/
@@ -68,11 +64,7 @@ theorem length_bitonicLayerParams (d : ℕ) :
   | zero => rfl
   | succ d ih =>
     simp only [bitonicLayerParams, List.length_append, List.length_map, List.length_range, ih,
-      numBitonicLayers]
-    obtain ⟨m, hm⟩ := (Nat.even_mul_succ_self d).two_dvd
-    have hm' : (d + 1) * (d + 2) = 2 * (m + d + 1) := by linarith
-    rw [hm, hm']
-    omega
+      numBitonicLayers_succ]
 
 /-- Every `(stage, step)` entry of `bitonicLayerParams d` satisfies `stage < d` and
 `step ≤ stage`. -/

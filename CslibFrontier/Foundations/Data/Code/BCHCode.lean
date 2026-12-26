@@ -30,6 +30,7 @@ The definitions also allow repeated roots in the sequence and empty check sets.
 ## Main results
 
 * `mem_bchCode_iff` and `mem_bchCode_iff_map` give the vanishing and subfield descriptions.
+* `rootGenerator_bchRoots_self_eq_prod` gives the conventional Reed–Solomon generator.
 * `mem_bchCode_iff_reedSolomon` identifies the scaled word in the evaluation code.
 * `isCyclicSubmodule_bchCode` and `le_minDist_bchCode` give cyclicity and designed distance.
 * `finrank_bchCode` computes the dimension and `card_excessRoots` measures its loss.
@@ -53,6 +54,45 @@ open Classical in
 /-- The prescribed powers in [Roth2006], (8.5). At designed distance one the set is empty. -/
 @[expose] noncomputable def bchRoots (α : E) (b δ : ℕ) : Finset E :=
   (range (δ - 1)).image fun j => α ^ (b + j)
+
+/-- Over the alphabet field itself, the generator in [Roth2006], §5.2, p. 152,
+is the product of the linear factors for the consecutive prescribed powers.
+The starting exponent is arbitrary and the product is empty at designed distance one. -/
+theorem rootGenerator_bchRoots_self_eq_prod (hα : orderOf α = n) (b : ℕ)
+    {δ : ℕ} (hδ : δ - 1 ≤ n) :
+    rootGenerator E (bchRoots α b δ) = ∏ j ∈ range (δ - 1), (X - C (α ^ (b + j))) := by
+  classical
+  rw [rootGenerator_self_eq_prod, bchRoots, prod_image]
+  intro i hi j hj h
+  have hi' := mem_range.mp (Finset.mem_coe.mp hi)
+  have hj' := mem_range.mp (Finset.mem_coe.mp hj)
+  have hRoot := IsPrimitiveRoot.iff_orderOf.mpr hα
+  have hα0 := hRoot.ne_zero (by omega)
+  simp only [pow_add] at h
+  exact hRoot.pow_inj (by omega) (by omega) (mul_left_cancel₀ (pow_ne_zero b hα0) h)
+
+/-- The conventional Reed–Solomon generator has degree equal to the number of
+prescribed powers in [Roth2006], §5.2, p. 152. -/
+theorem natDegree_rootGenerator_bchRoots_self (hα : orderOf α = n) (b : ℕ)
+    {δ : ℕ} (hδ : δ - 1 ≤ n) :
+    (rootGenerator E (bchRoots α b δ)).natDegree = δ - 1 := by
+  rw [rootGenerator_bchRoots_self_eq_prod hα b hδ]
+  rw [natDegree_prod_of_monic _ _ (fun j _ => monic_X_sub_C (α ^ (b + j)))]
+  simp only [natDegree_X_sub_C, sum_const, card_range, nsmul_eq_mul, Nat.cast_id, Nat.mul_one]
+
+-- The sequence starting at exponent three wraps around the fourth root of unity.
+private example :
+    let : Fact (Nat.Prime 5) := ⟨by decide⟩
+    rootGenerator (ZMod 5) (bchRoots (2 : ZMod 5) 3 3) = (X - C 3) * (X - C 1) := by
+  intro
+  have hRoot : IsPrimitiveRoot (2 : ZMod 5) 4 :=
+    IsPrimitiveRoot.mk_of_lt (2 : ZMod 5) (by decide) (by decide) (by
+      intro l hl hlt
+      interval_cases l <;> decide)
+  rw [rootGenerator_bchRoots_self_eq_prod (IsPrimitiveRoot.iff_orderOf.mp hRoot) 3 (by decide)]
+  simp only [Nat.reduceSub, prod_range_succ, prod_range_zero, Nat.reduceAdd, one_mul,
+    show (2 : ZMod 5) ^ 3 = 3 by decide,
+    show (2 : ZMod 5) ^ 4 = 1 by decide]
 
 section
 
@@ -190,6 +230,13 @@ section Binary
 
 variable [Fintype F]
 
+omit [FiniteDimensional F E] in
+private theorem minpoly_sq_of_card_two (hq : Fintype.card F = 2) (x : E) :
+    minpoly F (x ^ 2) = minpoly F x := by
+  let σ := FiniteField.frobeniusAlgHom F E
+  simpa only [σ, FiniteField.coe_frobeniusAlgHom, hq] using
+    minpoly.algHom_eq σ σ.injective x
+
 -- Remove powers of two from the exponent. Squaring preserves minimal polynomials over F₂.
 omit [FiniteDimensional F E] in
 private theorem odd_representative (hq : Fintype.card F = 2) (α : E) (t i : ℕ)
@@ -200,10 +247,85 @@ private theorem odd_representative (hq : Fintype.card F = 2) (α : E) (t i : ℕ
     rcases Nat.even_or_odd i with ⟨j, rfl⟩ | ⟨j, rfl⟩
     · obtain ⟨k, hk, he⟩ := ih j (by omega) (by omega) (by omega)
       refine ⟨k, hk, he.trans ?_⟩
-      let σ := FiniteField.frobeniusAlgHom F E
-      simpa only [σ, FiniteField.coe_frobeniusAlgHom, hq, ← pow_mul, mul_two] using
-        (minpoly.algHom_eq σ σ.injective (α ^ j)).symm
+      simpa only [← pow_mul, mul_two] using (minpoly_sq_of_card_two F hq (α ^ j)).symm
     · exact ⟨j, by omega, rfl⟩
+
+omit [FiniteDimensional F E] in
+/-- The binary code with checks at powers three and four is also the narrow-sense
+code with checks at powers one through four [Roth2006], Problem 5.25.
+The first, second and fourth powers have the same minimal polynomial. -/
+theorem bchCode_binary_three_three_eq_one_five (hq : Fintype.card F = 2) (n : ℕ) (α : E) :
+    bchCode F n α 3 3 = bchCode F n α 1 5 := by
+  classical
+  have h₂ := minpoly_sq_of_card_two F hq α
+  have h₄ : minpoly F (α ^ 4) = minpoly F α := by
+    rw [show α ^ 4 = (α ^ 2) ^ 2 by rw [← pow_mul], minpoly_sq_of_card_two _ hq, h₂]
+  have hRoots : (bchRoots α 3 3).image (minpoly F) =
+      (bchRoots α 1 5).image (minpoly F) := by
+    rw [bchRoots, bchRoots,
+      show range (3 - 1) = {0, 1} by decide, show range (5 - 1) = {0, 1, 2, 3} by decide]
+    ext p
+    simp only [image_insert, image_singleton, Nat.reduceAdd, pow_one, h₂, h₄, mem_insert,
+      mem_singleton]
+    tauto
+  simp only [bchCode, rootGenerator_eq_prod, hRoots]
+
+omit [FiniteDimensional F E] in
+/-- The length-15 binary alternant code in [Roth2006], Example 5.4, has minimum distance five.
+The word supported at the multiples of three attains the BCH lower bound. -/
+theorem minDist_bchCode_binary_length_fifteen [DecidableEq F] (hq : Fintype.card F = 2)
+    (hα : orderOf α = 15) :
+    minDist (bchCode F 15 α 3 3 : Set (Fin 15 → F)) = 5 := by
+  classical
+  apply le_antisymm _ (by
+    rw [bchCode_binary_three_three_eq_one_five F hq]
+    exact le_minDist_bchCode F hα 1 5)
+  let w : Fin 15 → F := fun i => if i.val % 3 = 0 then 1 else 0
+  have hEval (z : E) : aeval z (wordToPolyF w) = ∑ j ∈ range 5, (z ^ 3) ^ j := by
+    norm_num [w, wordToPolyF, Fin.sum_univ_succ, sum_range_succ, aeval_monomial, ← pow_mul]
+    ring
+  have hw : w ∈ bchCode F 15 α 3 3 := by
+    rw [mem_bchCode_iff]
+    intro j hj
+    rw [hEval, ← pow_mul]
+    have hx : α ^ ((3 + j) * 3) ≠ 1 := by
+      intro h
+      have hDvd := orderOf_dvd_of_pow_eq_one h
+      rw [hα] at hDvd
+      interval_cases j <;> norm_num at hDvd
+    have hp : (α ^ ((3 + j) * 3)) ^ 5 = 1 := by
+      rw [← pow_mul, show (3 + j) * 3 * 5 = 15 * (3 + j) by ring, pow_mul,
+        ← hα, pow_orderOf_eq_one, one_pow]
+    exact (mul_eq_zero.mp ((geom_sum_mul _ 5).trans (sub_eq_zero.mpr hp))).resolve_right
+      (sub_ne_zero.mpr hx)
+  have hw₀ : w ≠ 0 := by
+    intro h
+    have hAtZero := congrFun h 0
+    simp [w] at hAtZero
+  have hWeight : hammingNorm w = 5 := by
+    have hSupport : (univ.filter fun i => w i ≠ 0) =
+        univ.filter (fun i : Fin 15 => i.val % 3 = 0) := by
+      ext i
+      by_cases hi : i.val % 3 = 0 <;> simp [w, hi]
+    rw [hammingNorm, hSupport]
+    decide
+  have hUpper := minDist_le_hammingDist hw (bchCode F 15 α 3 3).zero_mem hw₀
+  rw [hammingDist_zero_right, hWeight] at hUpper
+  exact_mod_cast hUpper
+
+-- In the degree-four source field the order-15 locators exist and the code has positive dimension.
+private example : ∃ ξ : GaloisField 2 4, orderOf ξ = 15 ∧
+    7 ≤ Module.finrank (ZMod 2) (bchCode (ZMod 2) 15 ξ 3 3) ∧
+    minDist (bchCode (ZMod 2) 15 ξ 3 3 : Set (Fin 15 → ZMod 2)) = 5 := by
+  let E := GaloisField 2 4
+  obtain ⟨u, hu⟩ := isCyclic_iff_exists_orderOf_eq_natCard.mp (inferInstance : IsCyclic Eˣ)
+  have hOrder : orderOf (u : E) = 15 := by
+    rw [orderOf_units, hu, Nat.card_units, GaloisField.card 2 4 (by decide)]
+    rfl
+  refine ⟨u, hOrder, ?_, minDist_bchCode_binary_length_fifteen (ZMod 2) (by decide) hOrder⟩
+  have hRed := redundancy_bchCode_le (ZMod 2) 15 (u : E) 3 3
+  rw [GaloisField.finrank 2 (by decide : (4 : ℕ) ≠ 0)] at hRed
+  omega
 
 omit [Fintype F] in
 open Classical in

@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.Schaefer
@@ -217,6 +218,25 @@ register_result "sh-iff-schaefer-cspsat" where
     uses binary variable labels and the time bound allows polynomial overhead in encoded input \
     length. The exact-arity language permits repeated variables and constraints and rejects \
     malformed scopes."
+
+register_result "sh-max-three-sat-search-approximation" where
+  title := "Max-3SAT search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (Max-3SAT search approximation consequences)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.maxThreeSAT_approximation_power_lower_bounds]
+  scope := "For each fixed ratio 1 ≤ r < 1/(1 − ρ) with ρ = 1/(3 · 2^77), and each fixed \
+    0 < p < 1, the bounds exclude a multitape algorithm returning an assignment with satisfied \
+    clause count within factor r of optimum in time 2^O((m + 1)^p) times a polynomial in the \
+    binary input length, where m is the clause count. The Corollary 5.1 search consequence uses \
+    SH and deterministic algorithms (seeded algorithms with zero error). The Theorem 7.1(b) \
+    search consequence uses randomized SH and uniform seed bits with failure probability at \
+    most one third. The bound includes seed preparation and holds on every seed. The native \
+    3CNF input allows clauses of width at most three and counts repetitions. Output bits use \
+    first-occurrence assignment encoding."
 
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"

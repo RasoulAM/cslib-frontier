@@ -13,12 +13,10 @@ public import CslibFrontier.Init
 public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.GamePeel
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
-import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Probability.StatisticalDistance.Product
-import CslibFrontier.Tactic.ENNRealToNNReal
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -164,55 +162,6 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.Protocols.SecretSharing
 open Cslib.Probability Cslib.Probability.PMF ProbabilityTheory
 open scoped BigOperators ENNReal NNReal
 
-/-! ### Shared Probabilistic Refresh Helpers -/
-
-private theorem succProbability_refresh3_le_of_clean {α β γ U : Type*}
-    (pA : PMF α) (pB : PMF β) (pC : PMF γ) (pU : PMF U)
-    (goodA : α → Prop) (goodB : β → Prop) (goodC : γ → Prop)
-    (fail : α → β → γ → U → Bool)
-    (hclean : ∀ a b c u, goodA a → goodB b → goodC c → u ∈ pU.support → fail a b c u = false)
-    {δA δB δC : ℝ≥0}
-    (hA : pA.toOuterMeasure {a | ¬ goodA a} ≤ δA)
-    (hB : pB.toOuterMeasure {b | ¬ goodB b} ≤ δB)
-    (hC : pC.toOuterMeasure {c | ¬ goodC c} ≤ δC) :
-    Game.succProbability (pA.bind fun a => pB.bind fun b => pC.bind fun c =>
-      pU.map fun u => fail a b c u) ≤ δA + δB + δC := by
-  have houter : (pA.bind fun a => pB.bind fun b => pC.bind fun c =>
-      pU.map fun u => fail a b c u).toOuterMeasure {true} ≤ (δA : ℝ≥0∞) + ((δB : ℝ≥0∞) + δC) := by
-    refine (PMF.toOuterMeasure_bind_le_add pA _ {a | ¬ goodA a} {true} ((δB : ℝ≥0∞) + δC)
-      fun a _ ha => ?_).trans (add_le_add hA le_rfl)
-    refine (PMF.toOuterMeasure_bind_le_add pB _ {b | ¬ goodB b} {true} (δC : ℝ≥0∞)
-      fun b _ hb => ?_).trans (add_le_add hB le_rfl)
-    refine (PMF.toOuterMeasure_bind_le_add pC _ {c | ¬ goodC c} {true} 0
-      fun c _ hc => ?_).trans (by simpa only [add_zero] using hC)
-    have hfalse : (pU.map fun u => fail a b c u) = PMF.pure false := by
-      rw [← _root_.PMF.bind_pure_comp]
-      exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun u hu => by
-        simp [hclean a b c u (not_not.mp ha) (not_not.mp hb) (not_not.mp hc) hu]
-    rw [hfalse]
-    simp
-  rw [PMF.toOuterMeasure_apply_singleton] at houter
-  refine (?_ : Game.succProbability _ ≤ δA + (δB + δC)).trans_eq (by ac_rfl)
-  ennreal_to_nnreal using houter
-
-private theorem succProbability_refresh3_eq_one_of_fail {α β γ U : Type*}
-    (pA : PMF α) (pB : PMF β) (pC : PMF γ) (pU : PMF U)
-    (fail : α → β → γ → U → Bool)
-    (hfail : ∀ a ∈ pA.support, ∀ b ∈ pB.support, ∀ c ∈ pC.support, ∀ u ∈ pU.support,
-      fail a b c u = true) :
-    Game.succProbability (pA.bind fun a => pB.bind fun b => pC.bind fun c =>
-      pU.map fun u => fail a b c u) = 1 := by
-  have hpure : (pA.bind fun a => pB.bind fun b => pC.bind fun c =>
-      pU.map fun u => fail a b c u) = PMF.pure true :=
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun a ha =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun b hb =>
-        Probability.PMF.bind_eq_pure_of_forall_mem_support fun c hc => by
-          rw [← _root_.PMF.bind_pure_comp]
-          exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun u hu => by
-            simp [hfail a ha b hb c hc u hu]
-  rw [hpure]
-  simp [Game.succProbability]
-
 /-! ### Section 1: BFV Collective Refresh Decoding-Error Game -/
 
 /-- Failure-event distribution (`Game`) for 1-round collective BFV refresh decoding error: the
@@ -256,7 +205,7 @@ theorem succProbability_bfvRefreshDecodeErrorGame_le {d t q Q n B_e B₀ B₁ : 
     (bfvRefreshDecodeErrorGame s s_share s' s'_share a a' errLaw e₀Law e₁Law m).succProbability ≤
       δ_e + δ₀ + δ₁ := by
   unfold bfvRefreshDecodeErrorGame
-  refine succProbability_refresh3_le_of_clean _ _ _ _ _ _ _ _ (fun e e₀ e₁ u he he₀ he₁ _ => ?_)
+  refine succProbability_threeTail_le_of_clean _ _ _ _ _ _ _ _ (fun e e₀ e₁ u he he₀ he₁ _ => ?_)
     htail_e htail₀ htail₁
   have hdec := bfvRefresh_decrypt_eq s s_share hs s' s'_share hs' (BFV.encrypt t s a e m) a' m e
     u e₀ e₁ (BFV.phase_encrypt t s a e m) he he₀ he₁ hq hQ
@@ -325,7 +274,7 @@ theorem succProbability_bfvRefreshDecodeErrorGame_shift_eq_one {d t q Q n B₀ B
       m).succProbability = 1 := by
   intro e_shift
   unfold bfvRefreshDecodeErrorGame
-  refine succProbability_refresh3_eq_one_of_fail _ _ _ _ _ fun e he e₀ he₀ e₁ he₁ u _ => ?_
+  refine succProbability_threeBind_eq_one_of_fail _ _ _ _ _ fun e he e₀ he₀ e₁ he₁ u _ => ?_
   rw [PMF.mem_support_pure_iff] at he
   subst he
   let oneT : Negacyclic (ZMod t) d := Negacyclic.ofCoeffs fun _ => (1 : ZMod t)
@@ -396,7 +345,7 @@ theorem succProbability_bgvRefreshDecodeErrorGame_le {d t q Q n B_u B_e B₀ B�
     (bgvRefreshDecodeErrorGame B_u s s_share s' s'_share a a' errLaw e₀Law e₁Law
       m).succProbability ≤ δ_e + δ₀ + δ₁ := by
   unfold bgvRefreshDecodeErrorGame
-  refine succProbability_refresh3_le_of_clean _ _ _ _ _ _ _ _ (fun e e₀ e₁ u he he₀ he₁ hu => ?_)
+  refine succProbability_threeTail_le_of_clean _ _ _ _ _ _ _ _ (fun e e₀ e₁ u he he₀ he₁ hu => ?_)
     htail_e htail₀ htail₁
   let v := centerLiftPoly m + (t : ℤ) • e
   have hv : ∀ k : Fin d, |v.coeffs k| ≤ ((t / 2 + t * B_e : ℕ) : ℤ) :=
@@ -477,7 +426,7 @@ theorem succProbability_bgvRefreshDecodeErrorGame_shift_eq_one {d t q Q n B_u B�
       m).succProbability = 1 := by
   intro e_shift
   unfold bgvRefreshDecodeErrorGame
-  refine succProbability_refresh3_eq_one_of_fail _ _ _ _ _ fun e he e₀ he₀ e₁ he₁ u hu => ?_
+  refine succProbability_threeBind_eq_one_of_fail _ _ _ _ _ fun e he e₀ he₀ e₁ he₁ u hu => ?_
   rw [PMF.mem_support_pure_iff] at he
   subst he
   let oneZ : Negacyclic ℤ d := Negacyclic.ofCoeffs fun _ => (1 : ℤ)
@@ -590,7 +539,7 @@ theorem succProbability_ckksRefreshErrorGame_le {d q Q n B_u B_v₀ B_e B₀ B�
     (ckksRefreshErrorGame hd B_u s s_share s' s'_share a a' v₀ errLaw e₀Law e₁Law j w
       ε_target).succProbability ≤ δ_e + δ₀ + δ₁ := by
   unfold ckksRefreshErrorGame
-  refine succProbability_refresh3_le_of_clean _ _ _ _ _ _ _ _ (fun e e₀ e₁ u he he₀ he₁ hu => ?_)
+  refine succProbability_threeTail_le_of_clean _ _ _ _ _ _ _ _ (fun e e₀ e₁ u he he₀ he₁ hu => ?_)
     htail_e htail₀ htail₁
   obtain ⟨e_rf, hcl, hnrf⟩ := exists_centerLift_ckksRefresh hd s s_share hs s' s'_share hs' a a'
     v₀ e u e₀ e₁ j hv₀ he hu he₀ he₁ hq hQ
@@ -679,7 +628,7 @@ theorem succProbability_ckksRefreshErrorGame_shift_eq_one {d q Q n B_u B_v₀ K 
       ε_target).succProbability = 1 := by
   intro e_shift
   unfold ckksRefreshErrorGame
-  refine succProbability_refresh3_eq_one_of_fail _ _ _ _ _ fun e he e₀ he₀ e₁ he₁ u hu => ?_
+  refine succProbability_threeBind_eq_one_of_fail _ _ _ _ _ fun e he e₀ he₀ e₁ he₁ u hu => ?_
   rw [PMF.mem_support_pure_iff] at he
   subst he
   have hshift_bd : ∀ k : Fin d, |e_shift.coeffs k| ≤ (K : ℤ) := fun k => by
