@@ -64,6 +64,13 @@ length, the lane, its carry index, `2 ^ low, 2 ^ w, 2 ^ k, 2 ^ (h + low)` and `2
   ![h, low, k, w, t, adviceLength, lane, laneCarry h lane, 2 ^ low, 2 ^ w, 2 ^ k,
     2 ^ (h + low), 2 ^ h]
 
+/-- The width `(115 + 2) * k + (w + 1)` of a register row, over the scalars `bucketBase`. -/
+@[expose] def bucketRowWidthExpr : BucketExpr 13 := BucketExpr.rowWidth (.var 2) (.var 3)
+
+/-- The port size `inputPortSize h low 115 k w`, over the scalars `bucketBase`. -/
+@[expose] def bucketPortSizeExpr : BucketExpr 13 :=
+  BucketExpr.portSize (.var 0) (.var 1) (.var 2) (.var 3) (.var 8)
+
 namespace BucketHead
 
 /-- Expressions over the bank `bucketBase`. -/
@@ -106,8 +113,6 @@ private def vLanes : E := .var 12
 
 /-- `EventOutput.probeWidth w`. -/
 private def probeE : E := BucketExpr.probeWidth vW
-/-- `(115 + 2) * k + (w + 1)`, the width of a register row. -/
-private def plenE : E := BucketExpr.rowWidth vK vW
 /-- `Clock.tickWidth 115 k w`. -/
 private def tickE : E := BucketExpr.tickWidth vK vW
 /-- The memory key width `w + 1 + (h + low)`. -/
@@ -118,18 +123,16 @@ private def memoryE : E := BucketExpr.memoryWidth vH vLow vW
 private def strideE : E := tickE + memoryE
 /-- `SlotDirection.cells h low`. -/
 private def cellsE : E := BucketExpr.cells vH vLow vRows
-/-- `inputPortSize h low 115 k w`. -/
-private def portE : E := BucketExpr.portSize vH vLow vK vW vRows
 /-- `inputBase`. -/
 private def baseE : E := .lit inputBase
 /-- `inputFixed h low 115 k w`. -/
-private def fixedE : E := baseE + 4 * portE
+private def fixedE : E := baseE + 4 * bucketPortSizeExpr
 /-- `inputClip h low 115 k w`. -/
-private def clipE : E := fixedE + plenE
+private def clipE : E := fixedE + bucketRowWidthExpr
 /-- The outgoing buffer `b` of the port image. -/
-private def outE (b : E) : E := baseE + b * portE
+private def outE (b : E) : E := baseE + b * bucketPortSizeExpr
 /-- The incoming buffer `b` of the port image. -/
-private def incE (b : E) : E := baseE + (2 + b) * portE
+private def incE (b : E) : E := baseE + (2 + b) * bucketPortSizeExpr
 /-- The first row of the lane, `ℓ * 2 ^ low`. -/
 private def timeE : E := vLane * vRows
 /-- The blank rows before the advice, `2 ^ (h + low) - (A + t)`. -/
@@ -141,7 +144,7 @@ private def cutE (row : E) : E := .min vA (row - padE)
 /-- `LiteralSlices.count pad A ℓ2^low 2^low`, the length of the advice slice of the lane. -/
 private def countE : E := cutE (timeE + vRows) - cutE timeE
 /-- The occupied outgoing source of the lane-zero layer. -/
-private def sourceE : E := baseE + .eqBit vLow 0 * portE
+private def sourceE : E := baseE + .eqBit vLow 0 * bucketPortSizeExpr
 /-- The terminal word of the physical layout. -/
 private def terminalE : E := outE 0 + ((vH + vLow) * (vH + vLow) * vRows) * strideE
 /-- The incoming carry edge of a lane, or `fixed` at lane zero. -/
@@ -179,14 +182,14 @@ private def repeatE : Fin 9 → E :=
 
 /-- `BucketEvents.initial` of the lane-zero source rows. -/
 private def eventsE : Fin 19 → E :=
-  ![0, vRows * memoryE, memoryE, strideE, sourceE, timeE, tickE, plenE, vW + 1, keyE,
-    keyE + (vW + 1 + vW + 1), 1, 1, 0, 0, 0, 0, 0, 0]
+  ![0, vRows * memoryE, memoryE, strideE, sourceE, timeE, tickE, bucketRowWidthExpr, vW + 1,
+    keyE, keyE + (vW + 1 + vW + 1), 1, 1, 0, 0, 0, 0, 0, 0]
 
 /-- `BucketLiterals.Scan.initial` of the literal rectangle. -/
 private def literalE : Fin 22 → E :=
   Fin.append
-    (![0, 0, fixedE, plenE, padE, plenE + 1 + (vW + 1), plenE + 1 + (vW + 1) + vW,
-      padE + cutE timeE, vW, clipE, 1, 0, 0] : Fin 13 → E)
+    (![0, 0, fixedE, bucketRowWidthExpr, padE, bucketRowWidthExpr + 1 + (vW + 1),
+      bucketRowWidthExpr + 1 + (vW + 1) + vW, padE + cutE timeE, vW, clipE, 1, 0, 0] : Fin 13 → E)
     ![0, litRowsE * tickE, tickE, strideE, sourceE, timeE, 1, 1, 0]
 
 /-- `BucketLaunch.initial`. -/
@@ -238,7 +241,7 @@ private def prepareE : Fin 175 → E :=
 /-- `Geometry.initial` of the chronological layout at offset zero. -/
 private def geometryE : Fin 193 → E :=
   Fin.append (Fin.append (selectorE (edgeE fixedE) fixedE preE (preE + vT))
-    (![vK, plenE, 0, 0, 0] : Fin 5 → E)) prepareE
+    (![vK, bucketRowWidthExpr, 0, 0, 0] : Fin 5 → E)) prepareE
 
 /-- `Successor.FromRow.initial` with zero inputs and `Normalize.initial`'s modulus. -/
 private def normalizeE : Fin 31 → E :=
@@ -277,7 +280,7 @@ private def successorE : Fin (4 + 528 + 528) → E :=
 private def eventSweepE : Fin (4 + 235 + 235) → E :=
   Fin.append
     (Fin.append (sweepE vRows)
-      (Fin.append (Fin.append geometryE (![plenE] : Fin 1 → E)) eventTailE))
+      (Fin.append (Fin.append geometryE (![bucketRowWidthExpr] : Fin 1 → E)) eventTailE))
     (zeroE 235)
 
 /-! ### The sorted-memory sweep and the terminal check -/
@@ -326,7 +329,7 @@ def bucketTicksExpr : BucketExpr 13 :=
   let event := 88 * vK + 11 * (vW + 1) + 185 + (16 * probeE + 75)
   let chron := (vRows * (28 + (column + 2) + 528 + 6) + 2) +
     (vRows * (28 + (event + 2) + 235 + 6) + 2) + 1
-  let cost := 55 * portE + 11 * (vH * width) +
+  let cost := 55 * bucketPortSizeExpr + 11 * (vH * width) +
     23 * (vRows * ((vW + 1 + (vH + vLow)) + ((vW + 1 + (vW + vW)) + 1))) +
     30 * (rows * tickE) +
     (vH + vLow) * (vH + vLow) * vRows * (14 * (vW + 1 + (vH + vLow)) + 11 * width + 124) +
