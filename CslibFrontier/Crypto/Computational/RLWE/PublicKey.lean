@@ -447,7 +447,8 @@ private theorem reframeTwoWord_encodeSample {d q : ℕ} [NeZero q]
   rw [← ctWord_eq, ← ctWord_eq]
   rfl
 
-private theorem uniformEnsemble_one (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)] (κ : ℕ) :
+/-- The rank-one one-sample uniform ensemble is the law of `encodeCiphertext` of a uniform pair. -/
+theorem uniformEnsemble_one (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)] (κ : ℕ) :
     ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ =
       (PMF.uniformOfFintype (Negacyclic (ZMod (q κ)) (d κ) × Negacyclic (ZMod (q κ)) (d κ))).map
         fun p => encodeCiphertext ⟨p.1, p.2⟩ := by
@@ -524,7 +525,7 @@ private theorem idealPk_eq (κ : ℕ) (hcop : Nat.Coprime (F.η κ) (F.q κ)) :
 
 /-- **Hop one**: under rank-one one-sample `DecisionModuleLWEWith`, honest public keys are
 indistinguishable from uniform one-sample words. -/
-private theorem pk_indistinguishable {F : Family} (hq : ComputableInPolyTime F.q encUnary encNat)
+theorem pk_indistinguishable {F : Family} (hq : ComputableInPolyTime F.q encUnary encNat)
     (hη : ComputableInPolyTime F.η encUnary encNat) (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
     (hpk : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw) :
     ComputationallyIndistinguishable (fun κ => (ProbComp.eval (F.keyGen κ)).map Prod.fst)
