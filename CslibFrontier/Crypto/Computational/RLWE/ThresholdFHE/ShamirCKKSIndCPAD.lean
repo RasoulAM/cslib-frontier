@@ -71,7 +71,7 @@ Background: Shamir secret sharing [Shamir1979], integer Lagrange denominator cle
   security of fresh ciphertexts given the corrupt shares.
 * Each decryption query returns `(y, corrupt smudging coins on C ∩ S)` rather than honest partial
   decryptions. For transcript-level simulation that includes the honest partial decryptions, see
-  `multiShamir_closeTo` in `ThresholdFHE/Shamir.lean`.
+  `multiShamir_closeTo` in `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Shamir.lean`.
 * The simulation bounds require a qualified participating set `P.S` (`k + 1 ≤ P.S.card`) with an
   honest participant `h ∈ P.S \ C` (equivalently `¬ P.S ⊆ C`). They are informative when
   `C.card ≤ k`; when `k + 1 ≤ C.card`, section 4 gives advantage `1` even with `0` decryption
