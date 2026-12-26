@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Data.Code.AlternantCode
+public import CslibFrontier.Foundations.Data.Code.NarrowSenseAlternantCode
 import CslibFrontier.Foundations.Data.Code.GeneralizedReedSolomonMDS
 import Mathlib.FieldTheory.Finite.GaloisField
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
@@ -42,41 +42,19 @@ namespace Cslib.Code
 
 variable {E ι : Type*} [Field E] [Algebra (ZMod 2) E] [Fintype ι]
 
-/-- Squaring a narrow-sense parity check doubles its exponent on binary words. -/
-private theorem binaryCheck_double (α : ι → E) (c : ι → ZMod 2) (j : ℕ) :
-    (∑ i, algebraMap (ZMod 2) E (c i) * α i ^ j) ^ 2 =
-      ∑ i, algebraMap (ZMod 2) E (c i) * α i ^ (2 * j) := by
-  have : CharP E 2 := charP_of_injective_algebraMap (algebraMap (ZMod 2) E).injective 2
-  change frobenius E 2 (∑ i, _) = _
-  rw [map_sum]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [frobenius_def, mul_pow, ← map_pow, ZMod.pow_card, ← pow_mul, Nat.mul_comm j 2]
-
 /-- A binary narrow-sense alternant word satisfies the full parity check exactly when it
 satisfies the checks at the positive odd exponents below `D` [Roth2006], Example 5.5. -/
 theorem mem_alternantCode_binary_narrow_iff {α : ι → E} {c : ι → ZMod 2} {D : ℕ} :
     c ∈ alternantCode (ZMod 2) α α D ↔
       ∀ j : Fin (D / 2), ∑ i, algebraMap (ZMod 2) E (c i) * α i ^ (2 * j.val + 1) = 0 := by
-  have hChecks : c ∈ alternantCode (ZMod 2) α α D ↔
-      ∀ j < D - 1, ∑ i, algebraMap (ZMod 2) E (c i) * α i ^ (j + 1) = 0 := by
-    rw [alternantCode, mem_subfieldSubcode, mem_parityCheckCode_grsParityCheck]
-    simp only [Pi.mul_apply, pow_succ', mul_assoc]
-  rw [hChecks]
+  rw [mem_alternantCode_narrow_iff]
+  simp only [ZMod.card, Nat.dvd_iff_mod_eq_zero]
   constructor
   · intro h j
     have hj := j.isLt
-    exact h (2 * j.val) (by omega)
-  intro h j hj
-  have allChecks (e : ℕ) (he : 0 < e) (heD : e < D) :
-      ∑ i, algebraMap (ZMod 2) E (c i) * α i ^ e = 0 := by
-    induction e using Nat.strong_induction_on with
-    | ind e ih =>
-      by_cases hodd : e % 2 = 1
-      · simpa only [show 2 * (e / 2) + 1 = e by omega] using
-          h ⟨e / 2, by omega⟩
-      · rw [show e = 2 * (e / 2) by omega, ← binaryCheck_double,
-          ih (e / 2) (by omega) (by omega) (by omega), zero_pow (by decide : (2 : ℕ) ≠ 0)]
-  exact allChecks (j + 1) (by omega) (by omega)
+    exact h (2 * j.val + 1) (by omega) (by omega) (by omega)
+  · intro h e he heD hOdd
+    simpa only [show 2 * (e / 2) + 1 = e by omega] using h ⟨e / 2, by omega⟩
 
 /-- **Binary narrow-sense alternant dimension bound** [Roth2006], Example 5.5.
 There are `D / 2` odd-exponent checks over `E`. For odd `D` this is Roth's
@@ -85,17 +63,10 @@ theorem sub_le_finrank_alternantCode_binary_narrow [FiniteDimensional (ZMod 2) E
     (α : ι → E) (D : ℕ) :
     Fintype.card ι - (D / 2) * Module.finrank (ZMod 2) E ≤
       Module.finrank (ZMod 2) (alternantCode (ZMod 2) α α D) := by
-  let H : Matrix (Fin (D / 2)) ι E := Matrix.of fun j i => α i ^ (2 * j.val + 1)
-  have hCode : subfieldSubcode (ZMod 2) (parityCheckCode H) = alternantCode (ZMod 2) α α D := by
-    ext c
-    rw [mem_subfieldSubcode, mem_parityCheckCode_iff_forall_dotProduct,
-      mem_alternantCode_binary_narrow_iff]
-    simp only [H, dotProduct, Matrix.of_apply, mul_comm]
-  have hRank := card_le_finrank_parityCheckCode_add
-    (ForMathlib.Matrix.basisExpand (Module.finBasis (ZMod 2) E) H)
-  rw [parityCheckCode_basisExpand, hCode, Fintype.card_prod, Fintype.card_fin,
-    Fintype.card_fin, Nat.mul_comm (Module.finrank (ZMod 2) E)] at hRank
-  omega
+  have hRank := sub_le_finrank_alternantCode_narrow (F := ZMod 2) α D
+  rw [ZMod.card, Nat.ceilDiv_eq_add_pred_div,
+    show ((2 - 1) * (D - 1) + 2 - 1) / 2 = D / 2 by omega] at hRank
+  exact hRank
 
 /-- **Roth Problem 5.24.** A second narrow-sense parity check leaves the binary subfield
 subcode unchanged and gives a strict subcode over the extension field. The two GRS codes have

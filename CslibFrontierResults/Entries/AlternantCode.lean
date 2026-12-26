@@ -8,7 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
-import CslibFrontier.Foundations.Data.Code.AlternantCode
+import CslibFrontier.Foundations.Data.Code.NarrowSenseAlternantCode
 
 /-!
 # Alternant codes and conventional Reed–Solomon codes
@@ -88,3 +88,25 @@ register_result "conventional-reed-solomon-mds" where
     locators α^(j−1), multipliers α^(b(j−1)) and canonical parity-check matrix H_RS. \
     Roth works over GF(q) with n | q − 1; here any field. b is a natural number; Roth's \
     integer b is covered by its representative modulo n."
+
+register_result "narrow-sense-alternant-dimension" where
+  title := "Frobenius redundancy gives the narrow-sense alternant dimension bound"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 5.26", locator := "Ch. 5, §5.5, p. 174" }
+  ]
+  theorems := [Cslib.Code.sub_le_finrank_alternantCode_narrow]
+  corollaries := [Cslib.Code.mem_alternantCode_narrow_iff]
+  review := .agentReviewed
+  reviewNote := "Independent non-author Codex source check at e61b206455 against Roth 2006, \
+    pp. 148, 150, 157–158, and 174. The six-point record gives the edition, verifies the \
+    ceiling and the extension factor, and records accepted extensions and unchecked items. \
+    No human review was performed. \
+    https://github.com/cslib-community/cslib-frontier/pull/22957#issuecomment-8100079363"
+  scope := "For a finite base field of cardinality q and an extension of degree m, the \
+    narrow-sense alternant code has dimension at least n − ceil((q − 1)(D − 1)/q)m. \
+    Its checks at exponents divisible by q follow from the q-power Frobenius applied to \
+    smaller exponents. The statements concern the parity-check kernel and allow repeated \
+    or zero locators and every natural D, with no rows when D ≤ 1. The membership result \
+    holds for an arbitrary extension. The existing distance bound applies in the \
+    source regime of distinct nonzero locators."
