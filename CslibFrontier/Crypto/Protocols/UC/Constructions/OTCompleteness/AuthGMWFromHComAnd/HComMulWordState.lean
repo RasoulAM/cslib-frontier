@@ -59,6 +59,10 @@ least `36 * |encNat idOut|` bits to pay for the at most `32 * |encNat idOut| + 4
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.computable_hcomMulWord_setBankOpened`,
+  `Cslib.Crypto.Protocols.UC.computable_hcomMulWord_simProveAnd`,
+  `Cslib.Crypto.Protocols.UC.computable_hcomMulWord_canComputeMul`: composed polynomial-time
+  certificates for shadow-state updates and `computeMul` eligibility.
 * `Cslib.Crypto.Protocols.UC.eval_exec_fHComMulWord_eq`: exact UC execution equivalence with
   `fHComMul`.
 * `Cslib.Crypto.Protocols.UC.fHComMulWord_isPPT`,
@@ -1284,6 +1288,64 @@ theorem computable_hcomMulWord_stepInput :
     realize_ppt
   exact helim.comp hperm
 
+/-- `HComMulWordState.setBankOpened` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_hcomMulWord_setBankOpened {γ : Type} {eg : γ ↪ List Bool}
+    {h : γ → HComMulWordState} {i : γ → Fin 2} {ids : γ → List ℕ} {val : γ → Bool}
+    (hh : ComputableInPolyTime h eg encHComMulWordState)
+    (hi : ComputableInPolyTime i eg (encFinEnum (Fin 2)))
+    (hids : ComputableInPolyTime ids eg (encList encNat))
+    (hval : ComputableInPolyTime val eg encBool) :
+    ComputableInPolyTime (fun a => (h a).setBankOpened (i a) (ids a) (val a))
+      eg encHComMulWordState := by
+  have hset : ComputableInPolyTime
+      (fun a => (h a).hcomAnd.setBankOpened (i a) (ids a) (val a))
+      eg encHComAndWordState :=
+    computable_hcomAndWord_setBankOpened (by realize_ppt) hi hids hval
+  realize_ppt [HComMulWordState.setBankOpened]
+
+/-- `HComMulWordState.simProveAnd` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_hcomMulWord_simProveAnd {γ : Type} {eg : γ ↪ List Bool}
+    {i : γ → Fin 2} {idA idB idD : γ → ℕ} {h : γ → HComMulWordState}
+    (hi : ComputableInPolyTime i eg (encFinEnum (Fin 2)))
+    (ha : ComputableInPolyTime idA eg encNat) (hb : ComputableInPolyTime idB eg encNat)
+    (hd : ComputableInPolyTime idD eg encNat)
+    (hh : ComputableInPolyTime h eg encHComMulWordState) :
+    ComputableInPolyTime
+      (fun a => HComMulWordState.simProveAnd (i a) (idA a) (idB a) (idD a) (h a))
+      eg encHComMulWordState := by
+  let encAndSum : (Unit ⊕ ((ℕ × ℕ) ⊕ ((ℕ × ℕ) ⊕ Unit))) ↪ List Bool :=
+    encSum encUnit (encSum (encProd encNat encNat) (encSum (encProd encNat encNat) encUnit))
+  have hIdle : ComputableInPolyTime HComMulWordState.andSlotIsIdle encAndSlotState encBool := by
+    have h1 : ComputableInPolyTime andSlotEquiv encAndSlotState encAndSum :=
+      ComputableInPolyTime.of_eq fun _ => rfl
+    have h2 : ComputableInPolyTime
+        (Sum.elim (fun _ => true) (fun _ => false) :
+          Unit ⊕ ((ℕ × ℕ) ⊕ ((ℕ × ℕ) ⊕ Unit)) → Bool)
+        encAndSum encBool :=
+      ComputableInPolyTime.sumElim (.const true) (.const false)
+    exact (h2.comp h1).of_enc_eq fun st => by cases st <;> rfl
+  have hPend : ComputableInPolyTime (fun a => AndSlotState.pending (idA a) (idB a))
+      eg encAndSlotState :=
+    (ComputableInPolyTime.of_eq (encIn := encAndSum) (encOut := encAndSlotState)
+      (f := andSlotEquiv.symm) fun _ => by simp [encAndSlotState, encAndSum]).comp
+      (by realize_ppt : ComputableInPolyTime
+        (fun a => (Sum.inr (Sum.inr (Sum.inl (idA a, idB a))) :
+          Unit ⊕ ((ℕ × ℕ) ⊕ ((ℕ × ℕ) ⊕ Unit)))) eg encAndSum)
+  have hdec0 : ComputableInPolyTime (fun a => decide (i a = 0)) eg encBool :=
+    (ComputableInPolyTime.of_finite (fun x : Fin 2 => decide (x = 0))).comp hi
+  realize_ppt [HComMulWordState.simProveAnd]
+
+/-- `HComMulWordState.canComputeMul` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_hcomMulWord_canComputeMul {γ : Type} {eg : γ ↪ List Bool}
+    {h : γ → HComMulWordState} {mId : γ → ℕ}
+    (hh : ComputableInPolyTime h eg encHComMulWordState)
+    (hm : ComputableInPolyTime mId eg encNat) :
+    ComputableInPolyTime (fun a => (h a).canComputeMul (mId a)) eg encBool := by
+  realize_ppt [HComMulWordState.canComputeMul]
+
 @[local fun_prop]
 private theorem computable_hcomMulWord_stepComputeMul :
     ComputableInPolyTime
@@ -1291,8 +1353,7 @@ private theorem computable_hcomMulWord_stepComputeMul :
         p.1.1.stepComputeMul p.1.2 p.2.1 p.2.2)
       (encProd (encProd encHComMulWordState encBool) (encProd encNat encBool))
       encHComMulWordState := by
-  realize_ppt [HComMulWordState.stepComputeMul, HComMulWordState.canComputeMul,
-    HComMulWordState.pickMulShares]
+  realize_ppt [HComMulWordState.stepComputeMul, HComMulWordState.pickMulShares]
 
 @[local fun_prop]
 private theorem computable_hcomMulWord_stepCommitMulOut :

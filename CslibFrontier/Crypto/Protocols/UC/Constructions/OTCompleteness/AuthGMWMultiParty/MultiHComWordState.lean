@@ -54,6 +54,11 @@ single capacity field, which no `fMultiHCom` transition changes.
   laws.
 * `Cslib.Crypto.Protocols.UC.eval_exec_fMultiHComWord_eq`: exact UC execution equivalence with
   `fMultiHCom`.
+* `Cslib.Crypto.Protocols.UC.computable_multiHComWord_xorBits`,
+  `Cslib.Crypto.Protocols.UC.computable_multiHComWord_allCommitted`,
+  `Cslib.Crypto.Protocols.UC.computable_multiHComWord_stepInput`,
+  `Cslib.Crypto.Protocols.UC.computable_multiHComWord_stepBackdoor`: composed polynomial-time
+  certificates for `MultiHComWordState` table reads and deterministic transitions.
 * `Cslib.Crypto.Protocols.UC.fMultiHComWord_isPPT`: uniform strict-PPT certificate for
   `fMultiHComWord` over `(multiHComPartyPort n, multiHComBackPort n)`.
 
@@ -335,53 +340,61 @@ theorem eval_exec_fMultiHComWord_eq (n : ℕ) (cap : ℕ → ℕ) {AdvQ AdvR : T
 
 /-! ### Polynomial-time transitions -/
 
-@[local fun_prop]
-private theorem computable_multiHComWord_xorBits :
-    ComputableInPolyTime (fun p : (MultiHComWordState × ℕ) × List ℕ => p.1.1.xorBits p.1.2 p.2)
-      (encProd (encProd encMultiHComWordState encNat) (encList encNat)) encBool :=
-  computable_xorBits_with
-    (read := fun (p : (MultiHComWordState × ℕ) × List ℕ) id => p.1.1.bits.lookup (p.1.2, id))
-    (by realize_ppt) (.snd _ _)
+/-- `MultiHComWordState.xorBits` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_multiHComWord_xorBits {γ : Type} {eg : γ ↪ List Bool}
+    {mh : γ → MultiHComWordState} {sender : γ → ℕ} {ids : γ → List ℕ}
+    (hmh : ComputableInPolyTime mh eg encMultiHComWordState)
+    (hs : ComputableInPolyTime sender eg encNat)
+    (hids : ComputableInPolyTime ids eg (encList encNat)) :
+    ComputableInPolyTime (fun a => (mh a).xorBits (sender a) (ids a)) eg encBool :=
+  computable_xorBits_with (read := fun a id => (mh a).bits.lookup (sender a, id))
+    (by realize_ppt) hids
 
-@[local fun_prop]
-private theorem computable_multiHComWord_allCommitted :
-    ComputableInPolyTime
-      (fun p : (MultiHComWordState × ℕ) × List ℕ => p.1.1.allCommitted p.1.2 p.2)
-      (encProd (encProd encMultiHComWordState encNat) (encList encNat)) encBool := by
+/-- `MultiHComWordState.allCommitted` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_multiHComWord_allCommitted {γ : Type} {eg : γ ↪ List Bool}
+    {mh : γ → MultiHComWordState} {sender : γ → ℕ} {ids : γ → List ℕ}
+    (hmh : ComputableInPolyTime mh eg encMultiHComWordState)
+    (hs : ComputableInPolyTime sender eg encNat)
+    (hids : ComputableInPolyTime ids eg (encList encNat)) :
+    ComputableInPolyTime (fun a => (mh a).allCommitted (sender a) (ids a)) eg encBool := by
   realize_ppt [MultiHComWordState.allCommitted]
 
-private theorem computable_multiHComWord_stepInput (n : ℕ) [NeZero n] :
-    ComputableInPolyTime
-      (fun p : (Fin n × MultiHComInput n) × MultiHComWordState => p.2.stepInput p.1.1 p.1.2)
-      (encProd (multiHComPartyPort n).query encMultiHComWordState)
-      (encProd (multiHComPartyPort n).reply encMultiHComWordState) := by
+/-- `MultiHComWordState.stepInput` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_multiHComWord_stepInput {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
+    {mh : γ → MultiHComWordState} {i : γ → Fin n} {x : γ → MultiHComInput n}
+    (hmh : ComputableInPolyTime mh eg encMultiHComWordState)
+    (hi : ComputableInPolyTime i eg (encFinEnum (Fin n)))
+    (hx : ComputableInPolyTime x eg (encMultiHComInput n)) :
+    ComputableInPolyTime (fun a => (mh a).stepInput (i a) (x a))
+      eg (encProd (encSilentOption (encMultiHComOutput n)) encMultiHComWordState) := by
   have helim : ComputableInPolyTime
       (fun p : (MultiHComWordState × Fin n) × MultiHComInput n => p.1.1.stepInput p.1.2 p.2)
       (encProd (encProd encMultiHComWordState (encFinEnum (Fin n))) (encMultiHComInput n))
       (encProd (encSilentOption (encMultiHComOutput n)) encMultiHComWordState) := by
     refine encMultiHComInput_elim_polyTime
-      (f := fun (t : MultiHComWordState × Fin n) x => t.1.stepInput t.2 x) ?_ ?_ ?_ ?_
+      (f := fun (t : MultiHComWordState × Fin n) q => t.1.stepInput t.2 q) ?_ ?_ ?_ ?_
     all_goals realize_ppt [MultiHComWordState.stepInput]
-  have hperm : ComputableInPolyTime
-      (fun p : (Fin n × MultiHComInput n) × MultiHComWordState => ((p.2, p.1.1), p.1.2))
-      (encProd (encProd (encFinEnum (Fin n)) (encMultiHComInput n)) encMultiHComWordState)
-      (encProd (encProd encMultiHComWordState (encFinEnum (Fin n))) (encMultiHComInput n)) := by
-    realize_ppt
-  exact helim.comp hperm
+  exact helim.comp ((hmh.prod hi).prod hx)
 
-private theorem computable_multiHComWord_stepBackdoor (n : ℕ) [NeZero n] :
-    ComputableInPolyTime
-      (fun p : MultiHComBackdoor n × MultiHComWordState => p.2.stepBackdoor p.1)
-      (encProd (multiHComBackPort n).query encMultiHComWordState)
-      (encProd (multiHComBackPort n).reply encMultiHComWordState) := by
+/-- `MultiHComWordState.stepBackdoor` is polynomial-time in composed form. -/
+@[fun_prop]
+theorem computable_multiHComWord_stepBackdoor {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
+    {mh : γ → MultiHComWordState} {q : γ → MultiHComBackdoor n}
+    (hmh : ComputableInPolyTime mh eg encMultiHComWordState)
+    (hq : ComputableInPolyTime q eg (encMultiHComBackdoor n)) :
+    ComputableInPolyTime (fun a => (mh a).stepBackdoor (q a))
+      eg (encProd (encSilentOption (encMultiHComOutput n)) encMultiHComWordState) := by
   have helim : ComputableInPolyTime
       (fun p : MultiHComWordState × MultiHComBackdoor n => p.1.stepBackdoor p.2)
       (encProd encMultiHComWordState (encMultiHComBackdoor n))
       (encProd (encSilentOption (encMultiHComOutput n)) encMultiHComWordState) := by
     refine encMultiHComBackdoor_elim_polyTime
-      (f := fun (s : MultiHComWordState) q => s.stepBackdoor q) ?_ ?_ ?_ ?_ ?_
+      (f := fun (s : MultiHComWordState) bq => s.stepBackdoor bq) ?_ ?_ ?_ ?_ ?_
     all_goals realize_ppt [MultiHComWordState.stepBackdoor]
-  exact helim.comp ((ComputableInPolyTime.snd _ _).prod (.fst _ _))
+  exact helim.comp (hmh.prod hq)
 
 /-! ### Encoded-state growth and strict-PPT certificate -/
 
@@ -481,11 +494,13 @@ theorem fMultiHComWord_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     onInput := IdealFunctionality.wordStep_isPPTOn multiHComWordStateDecoder
       (fun p : (Fin n × MultiHComInput n) × MultiHComWordState => p.2.stepInput p.1.1 p.1.2)
       (fun q => (fMultiHComWord n cap).onInput q.1 q.2) (fun _ _ => rfl)
-      (computable_multiHComWord_stepInput n)
+      (computable_multiHComWord_stepInput (.snd _ _)
+        ((ComputableInPolyTime.fst (encFinEnum (Fin n)) (encMultiHComInput n)).comp (.fst _ _))
+        ((ComputableInPolyTime.snd (encFinEnum (Fin n)) (encMultiHComInput n)).comp (.fst _ _)))
     onBackdoor := IdealFunctionality.wordStep_isPPTOn multiHComWordStateDecoder
       (fun p : MultiHComBackdoor n × MultiHComWordState => p.2.stepBackdoor p.1)
       (fMultiHComWord n cap).onBackdoor (fun _ _ => rfl)
-      (computable_multiHComWord_stepBackdoor n)
+      (computable_multiHComWord_stepBackdoor (.snd _ _) (.fst _ _))
     normalize := multiHComWordStateDecoder.computableInPolyTime.encoding_comp
     growth := fun req => 8 *
       (((multiHComPartyPort n).query ((multiHComPartyPort n).queryDecoder.decode req)).length +
