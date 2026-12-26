@@ -35,7 +35,7 @@ homomorphic CKKS softmax evaluation with shift invariance (background: [CheonKim
 1. **Analytic softmax approximation** (`softmaxApprox`, `abs_softmaxApprox_sub_softmax_le`):
    reuses the shared unscaled real softmax (`Cslib.ForMathlib.softmax` in
    `CslibFrontier/Foundations/Analysis/Softmax.lean`, together with `softmax_pos`,
-   `softmax_apply_le_one`, `sum_softmax_eq_one`, and `softmax_sub_const`), and bounds the composed
+   `softmax_apply_le_one`, and `softmax_sub_const`), and bounds the composed
    approximation `expApprox r_exp (x j) * invApprox r_inv (∑ i, expApprox r_exp (x i))` with no
    upper cap on `x` and no `|1 - S| ≤ 1 / 2` cap.
 2. **Leveled homomorphic softmax** (`ckksSoftmaxErr`, `ckksSoftmax`,
@@ -234,8 +234,8 @@ private theorem ckksSoftmax_exp_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P 
     (fun _ => hrlk) _ (v_x - v_c) (fun i => x i - c) hph_sh hx hE_sh
 
 /-- Phase identity and canonical-embedding `ℓ_∞` error bound for `ckksSoftmax` against
-`softmaxApprox r_exp r_inv (fun i => x i - c) j`. Holds for all `m : ℕ`; rotation-key and
-denominator-radius hypotheses are guarded by `r_inv ≠ 0 →`. -/
+`softmaxApprox r_exp r_inv (fun i => x i - c) j`. Holds for all `m : ℕ`; rotation-key hypotheses
+are guarded by `r_inv ≠ 0 →` and the denominator-radius hypothesis by `m ≠ 0 → r_inv ≠ 0 →`. -/
 theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParams m)
     {s_key : Negacyclic ℤ (2 ^ m)}
     {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
@@ -251,7 +251,7 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
     (c : ℝ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r_inv + r_exp + 1)))
     (v_x : Negacyclic ℤ (2 ^ m)) (x : Fin (2 ^ m / 2) → ℝ) {B M_y E_in : ℝ}
     (hx : ∀ i, |x i - c| ≤ B)
-    (hM_y : r_inv ≠ 0 → |1 - ∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c)| ≤ M_y)
+    (hM_y : m ≠ 0 → r_inv ≠ 0 → |1 - ∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c)| ≤ M_y)
     (hph : ct_x.phase (castPoly (q := P.q (ℓ + 1 + r_inv + r_exp + 1)) s_key) =
       castPoly (q := P.q (ℓ + 1 + r_inv + r_exp + 1)) v_x)
     (hE_in : ∀ i, ‖embedInt (pow_ne_zero m two_ne_zero) v_x i -
@@ -310,7 +310,7 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
       have hM_yC (_ : r_inv ≠ 0) (_ : Fin (2 ^ m / 2)) :
           ‖1 - ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ)‖ ≤ M_y := by
         rw [← Complex.ofReal_one, ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs]
-        exact hM_y hr
+        exact hM_y hm0 hr
       obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le P hrlk
         (ckksDropLevels P r_inv (ℓ + 1) _) _ v_a v_s
         (fun j => (expApprox r_exp (x j - c) : ℂ))
@@ -361,7 +361,7 @@ theorem decrypt_ckksSoftmax_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParam
   have hm : 1 ≤ m := Nat.pos_of_ne_zero fun hm0 =>
     Nat.not_lt_zero _ (by simpa only [hm0, pow_zero, Nat.reduceDiv] using j.isLt)
   obtain ⟨v', hph', hE'⟩ := ckksSoftmax_phase_and_error_le P hrlk rotKeys e_rot hrot he_rot
-    c ct_x v_x x hx hM_y hph hE_in
+    c ct_x v_x x hx (fun _ => hM_y) hph hE_in
   have hM_out j' : ‖(softmaxApprox r_exp r_inv (fun i => x i - c) j' : ℂ)‖ ≤
       Real.exp B * ∏ i : Fin r_inv, (1 + M_y ^ (2 ^ i.val)) := by
     rw [Complex.norm_real, Real.norm_eq_abs, softmaxApprox, abs_mul]
