@@ -60,6 +60,21 @@ cosine. -/
 @[expose] noncomputable def idct (c : Fin n → ℝ) (j : Fin n) : ℝ :=
   ∑ k, dctWeight k * c k * dctCos k j
 
+/-- The inverse transform is additive. -/
+theorem idct_add (a b : Fin n → ℝ) : idct (a + b) = idct a + idct b := by
+  ext j
+  simp [idct, mul_add, add_mul, sum_add_distrib]
+
+/-- The inverse transform commutes with scaling. -/
+theorem idct_smul (r : ℝ) (a : Fin n → ℝ) : idct (r • a) = r • idct a := by
+  ext j
+  simp only [idct, mul_sum, Pi.smul_apply, smul_eq_mul]
+  exact sum_congr rfl fun k _ => by ring
+
+/-- The inverse transform preserves differences. -/
+theorem idct_sub (a b : Fin n → ℝ) : idct (a - b) = idct a - idct b := by
+  rw [sub_eq_add_neg, ← neg_one_smul ℝ b, idct_add, idct_smul, neg_one_smul, ← sub_eq_add_neg]
+
 /-- **Orthogonality of the cosines.** -/
 theorem sum_dctCos_mul_dctCos (k l : Fin n) :
     ∑ j, dctCos k j * dctCos l j = if k = l then n / dctWeight k else 0 := by
@@ -86,7 +101,8 @@ theorem sum_dctCos_mul_dctCos (k l : Fin n) :
     rw [zero (by omega) (by rw [abs_lt]; omega), zero (by omega) (by rw [abs_lt]; omega)]
     simp
 
-private theorem dctWeight_pos (k : Fin n) : 0 < dctWeight k := by
+/-- The weights are positive. -/
+theorem dctWeight_pos (k : Fin n) : 0 < dctWeight k := by
   unfold dctWeight; split <;> norm_num
 
 /-- The transform undoes its inverse. -/
@@ -103,11 +119,8 @@ theorem dct_idct (c : Fin n → ℝ) : dct (idct c) = c := by
 theorem idct_dct (x : Fin n → ℝ) : idct (dct x) = x := by
   let F : (Fin n → ℝ) →ₗ[ℝ] (Fin n → ℝ) :=
     { toFun := idct
-      map_add' := fun a b => by ext j; simp [idct, mul_add, add_mul, sum_add_distrib]
-      map_smul' := fun r a => by
-        ext j
-        simp only [idct, mul_sum, RingHom.id_apply, Pi.smul_apply, smul_eq_mul]
-        exact sum_congr rfl fun k _ => by ring }
+      map_add' := idct_add
+      map_smul' := idct_smul }
   have hinj : Function.Injective F := Function.LeftInverse.injective (g := dct) dct_idct
   obtain ⟨c, rfl⟩ := LinearMap.injective_iff_surjective.1 hinj x
   exact congrArg idct (dct_idct c)
