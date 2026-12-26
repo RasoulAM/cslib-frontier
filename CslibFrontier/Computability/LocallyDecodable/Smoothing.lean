@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.LocallyDecodable.Basic
 import CslibFrontier.Languages.Probabilistic.SampleEach
 import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.PMF.UniformEval
 import Mathlib.Tactic.Linarith
 
@@ -170,39 +171,23 @@ query trace to positions outside `H`. -/
 theorem decodeTraceLaw_mask (program : ProbOracleComp (fun _ : P => Γ) α) (y : P → Γ) :
     decodeTraceLaw (mask H z program) y =
       (decodeTraceLaw program (splice H z y)).map fun p => (p.1.filter (· ∉ H), p.2) := by
-  induction program using OracleComp.induction with
+  induction program with
   | pure a =>
-    rw [mask, interpret_pure, decodeTraceLaw_pure, decodeTraceLaw_pure, PMF.pure_map,
-      List.filter_nil]
-  | query_bind q' cont ih =>
-    rw [PFunctor.FreeM.bind_eq_bind]
+    change PMF.pure ([], a) = (PMF.pure ([], a)).map _
+    rw [PMF.pure_map, List.filter_nil]
+  | liftBind q' cont ih =>
     cases q' with
     | inl n =>
-      rw [mask, interpret_bind, OracleComp.interpret_query, decodeTraceLaw_bind,
-        decodeTraceLaw_bind]
-      change ((decodeTraceLaw (OracleComp.query (.inl n)) y).bind fun p =>
-          (decodeTraceLaw (mask H z (cont p.2)) y).map fun q => (p.1 ++ q.1, q.2)) = _
-      rw [decodeTraceLaw_query_inl, decodeTraceLaw_query_inl, PMF.bind_map, PMF.bind_map,
-        PMF.map_bind]
-      refine congrArg _ (funext fun c => ?_)
-      simp only [Function.comp_apply, List.nil_append, Prod.mk.eta, ih c]
-      rw [PMF.map_comp, PMF.map_comp]
-      rfl
+      change (ProbComp.unifOracle n).bind (fun c => decodeTraceLaw (mask H z (cont c)) y) = _
+      rw [decodeTraceLaw, PMF.map_bind]
+      exact congrArg _ (funext ih)
     | inr j =>
-      have hrhs : decodeTraceLaw (OracleComp.query (.inr j) >>= cont) (splice H z y) =
-          (decodeTraceLaw (cont (splice H z y j)) (splice H z y)).map fun p => (j :: p.1, p.2) := by
-        change decodeTraceLaw (ProbOracleComp.query j >>= cont) (splice H z y) = _
-        rw [decodeTraceLaw_bind, decodeTraceLaw_query, PMF.pure_bind]
-        rfl
-      rw [hrhs, PMF.map_comp, mask, interpret_bind, OracleComp.interpret_query]
       change decodeTraceLaw (maskAnswer H z j >>= fun a => mask H z (cont a)) y = _
-      rw [maskAnswer]
+      rw [maskAnswer, decodeTraceLaw, PMF.map_comp]
       by_cases hj : j ∈ H
-      · simp only [hj, ↓reduceIte, pure_bind, splice, ih (z j)]
-        exact congrArg (PMF.map · _) (funext fun p => by simp [hj])
-      · simp only [hj, ↓reduceIte, decodeTraceLaw_bind, decodeTraceLaw_query, PMF.pure_bind,
-          List.singleton_append, splice, ih (y j), PMF.map_comp]
-        exact congrArg (PMF.map · _) (funext fun p => by simp [hj])
+      · simp [hj, splice, ih, Function.comp_def]
+      · simp [hj, splice, ih, decodeTraceLaw_bind, decodeTraceLaw_query, PMF.map_comp,
+          Function.comp_def]
 
 /-- The masked program run against `y` is the program run against `y` spliced with `z` on `H`. -/
 theorem decodeLaw_mask (program : ProbOracleComp (fun _ : P => Γ) α) (y : P → Γ) :
@@ -407,23 +392,18 @@ reads anything. -/
 theorem hasObliviousReads_of_isQueryBounded_one {program : ProbOracleComp (fun _ : P => Γ) α}
     (hq : program.IsQueryBounded 1) : HasObliviousReads program := by
   refine hasObliviousReads_iff.mpr fun y y' j => ?_
-  suffices h : ∀ n ≤ 1, program.IsQueryBounded n →
-      expectedReads program y j = expectedReads program y' j from h 1 le_rfl hq
-  clear hq
-  intro n hn hqn
-  induction program using OracleComp.induction generalizing n with
+  induction program using OracleComp.induction with
   | pure a => rw [expectedReads_pure, expectedReads_pure]
   | query_bind q' cont ih =>
     rw [PFunctor.FreeM.bind_eq_bind]
-    obtain ⟨hle, hcont⟩ := IsCostBounded.liftBind_iff.mp hqn
+    have hcont := (IsCostBounded.liftBind_iff.mp hq).2
     rw [expectedReads_query_bind, expectedReads_query_bind]
     cases q' with
     | inl m =>
       congr 1
-      exact tsum_congr fun a => congrArg _ (ih a n hn ((hcont a).mono (by simp)))
+      exact tsum_congr fun a => congrArg _ (ih a (hcont a))
     | inr j' =>
-      have h0 (a : Γ) : ProbOracleComp.IsQueryBounded (cont a) 0 :=
-        (hcont a).mono (by simp only [Sum.elim_inr] at hle ⊢; omega)
+      have h0 (a : Γ) : ProbOracleComp.IsQueryBounded (cont a) 0 := hcont a
       simp only [expectedReads_eq_zero_of_isQueryBounded_zero (h0 _), mul_zero]
 
 end OneQuery
@@ -443,35 +423,36 @@ private noncomputable def attenuate [Fintype Γ] [Nonempty Γ] [DecidableEq Γ]
   let u ← ProbComp.uniform Bool
   pure (if ∀ t, gs t = Classical.arbitrary Γ then b else u)
 
+-- The same bias calculation applies to a single guessed answer and to a whole padding vector.
+private theorem toReal_uniformGuess {G : Type} [Fintype G] [Nonempty G] [DecidableEq G]
+    (correct : G) (p : PMF Bool) (b : Bool) :
+    (((PMF.uniformOfFintype G).bind fun g =>
+      if g = correct then p else PMF.uniformOfFintype Bool) b).toReal =
+      1 / 2 + ((p b).toReal - 1 / 2) / Fintype.card G := by
+  have h (g : G) : ((if g = correct then p else PMF.uniformOfFintype Bool) b).toReal =
+      1 / 2 + if g = correct then (p b).toReal - 1 / 2 else 0 := by
+    split_ifs <;> simp
+  rw [PMF.bind_apply_toReal, ← PMF.expect]
+  simp_rw [h]
+  rw [PMF.expect_add, PMF.expect_const, PMF.expect_ite_const, Fintype.sum_ite_eq',
+    PMF.uniformOfFintype_apply_toReal, inv_mul_eq_div]
+
 private theorem toReal_eval_attenuate [Fintype Γ] [Nonempty Γ] [DecidableEq Γ]
     (k : ℕ) (b b' : Bool) :
     (ProbComp.eval (attenuate (Γ := Γ) k b) b').toReal =
-      1 / 2 + ((if b = b' then (1 : ℝ) else 0) - 1 / 2) / (Fintype.card Γ : ℝ) ^ k := by
-  set γ₀ : Γ := Classical.arbitrary Γ
-  set g₀ : Fin k → Γ := fun _ => γ₀
-  have hcard : (Fintype.card (Fin k → Γ) : ℝ) = (Fintype.card Γ : ℝ) ^ k := by simp
-  have hpos : (0 : ℝ) < (Fintype.card Γ : ℝ) ^ k :=
-    pow_pos (Nat.cast_pos.mpr Fintype.card_pos) k
+      1 / 2 + ((PMF.pure b b').toReal - 1 / 2) / (Fintype.card Γ : ℝ) ^ k := by
+  let g₀ : Fin k → Γ := fun _ => Classical.arbitrary Γ
   have heval : ProbComp.eval (attenuate (Γ := Γ) k b) =
       (PMF.uniformOfFintype (Fin k → Γ)).bind fun gs =>
-        (PMF.uniformOfFintype Bool).map fun u => if ∀ t, gs t = γ₀ then b else u := by
-    simp only [attenuate, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-    rfl
-  rw [heval, Probability.PMF.uniformOfFintype_bind_apply_toReal, hcard]
-  have hterm (gs : Fin k → Γ) :
-      (((PMF.uniformOfFintype Bool).map fun u => if ∀ t, gs t = γ₀ then b else u) b').toReal =
-        if gs = g₀ then (if b = b' then (1 : ℝ) else 0) else 1 / 2 := by
-    rcases eq_or_ne gs g₀ with rfl | hgs
-    · by_cases hbb : b = b' <;> simp [g₀, hbb, eq_comm]
-    · have hnot : ¬ ∀ t : Fin k, gs t = γ₀ := fun h => hgs (funext h)
-      cases b' <;> simp [hnot, hgs]
-  simp_rw [hterm]
-  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ g₀), ite_eq_left rfl,
-    Finset.sum_congr rfl fun gs hgs => ite_eq_right (Finset.ne_of_mem_erase hgs),
-    Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ g₀), Finset.card_univ,
-    nsmul_eq_mul, Nat.cast_sub Fintype.card_pos, Nat.cast_one, hcard, sub_mul, one_mul,
-    ← add_sub_assoc, add_comm (if b = b' then (1 : ℝ) else 0), add_sub_assoc, add_div,
-    mul_div_cancel_left₀ _ hpos.ne']
+        if gs = g₀ then PMF.pure b else PMF.uniformOfFintype Bool := by
+    rw [attenuate, ProbComp.eval_bind, ProbComp.eval_uniform]
+    refine congrArg _ (funext fun gs => ?_)
+    by_cases h : gs = g₀
+    · simp [h, g₀, PMF.map, Function.comp_def]
+    · have hn : ¬ ∀ t, gs t = Classical.arbitrary Γ := fun he => h (funext he)
+      simp [h, hn]
+  rw [heval, toReal_uniformGuess]
+  simp
 
 /-- Convert any `q`-query adaptive decoder program into a non-adaptive query-plan sampler by
 guessing the answers to the first `q - 1` queries uniformly at random, outputting a fair coin on
@@ -520,109 +501,65 @@ theorem toReal_decodeLaw_nonadaptivize [Fintype Γ] [Nonempty Γ] [DecidableEq �
     (y : P → Γ) (b : Bool) :
     (decodeLaw (nonadaptivize q prog hq) y b).toReal =
       1 / 2 + ((decodeLaw prog y b).toReal - 1 / 2) / (Fintype.card Γ : ℝ) ^ (q - 1) := by
+  rcases q with _ | q
+  · simp only [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, ProbComp.eval_bind,
+      PMF.map_bind, ProbComp.eval_pure, PMF.pure_map, NonadaptivePlan.eval, PMF.bind_pure,
+      eval_stripQueries _ hq y, Nat.zero_sub, pow_zero, div_one, add_sub_cancel]
   induction prog generalizing q with
   | pure b₀ =>
-    rcases q with _ | _ | q
-    · simp [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, stripQueries,
+    cases q with
+    | zero => simp [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan,
         NonadaptivePlan.eval]
-    · simp [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan,
-        NonadaptivePlan.eval]
-    · simp only [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, ProbComp.eval_bind,
+    | succ q =>
+      simp only [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, ProbComp.eval_bind,
         ProbComp.eval_pure, PMF.map_bind, PMF.pure_map, NonadaptivePlan.eval, PMF.bind_pure,
-        Nat.add_sub_cancel]
-      rw [toReal_eval_attenuate]
-      cases b₀ <;> cases b <;> simp
+        Nat.add_sub_cancel, toReal_eval_attenuate]
+      rw [show decodeLaw (.pure b₀) y = PMF.pure b₀ from decodeLaw_pure y b₀]
   | liftBind q' cont ih =>
     cases q' with
     | inl k =>
-      let e : ProbOracleComp (fun _ : P => Γ) Bool := PFunctor.FreeM.liftBind (Sum.inl k) cont
-      have hinl (m : ℕ) (hqm : e.IsQueryBounded (m + 1))
-          (heq : decodeLaw (nonadaptivize (m + 1) e hqm) y =
-            (ProbComp.unifOracle k).bind fun c => decodeLaw
-              (nonadaptivize (m + 1) (cont c) ((IsCostBounded.liftBind_iff.mp hqm).2 c)) y) :
-          (decodeLaw (nonadaptivize (m + 1) e hqm) y b).toReal =
-            1 / 2 + ((decodeLaw e y b).toReal - 1 / 2) /
-              (Fintype.card Γ : ℝ) ^ m := by
-        have hprog : decodeLaw e y =
-            (ProbComp.unifOracle k).bind fun c => decodeLaw (cont c) y := by
-          change decodeLaw (OracleComp.query (.inl k) >>= cont) y = _
-          rw [decodeLaw_bind, decodeLaw_query_inl]
-        have hstep (c) :
-            (decodeLaw (nonadaptivize (m + 1) (cont c)
-              ((IsCostBounded.liftBind_iff.mp hqm).2 c)) y b).toReal =
-              1 / 2 + ((decodeLaw (cont c) y b).toReal - 1 / 2) / (Fintype.card Γ : ℝ) ^ m :=
-          ih c ((IsCostBounded.liftBind_iff.mp hqm).2 c)
-        rw [heq, hprog, Probability.PMF.bind_apply_toReal, Probability.PMF.bind_apply_toReal]
-        have hlin (c) : ((ProbComp.unifOracle k) c).toReal *
-            (1 / 2 + ((decodeLaw (cont c) y b).toReal - 1 / 2) / (Fintype.card Γ : ℝ) ^ m) =
-            ((ProbComp.unifOracle k) c).toReal * (1 / 2) +
-              (((ProbComp.unifOracle k) c).toReal * (decodeLaw (cont c) y b).toReal -
-                ((ProbComp.unifOracle k) c).toReal * (1 / 2)) / (Fintype.card Γ : ℝ) ^ m := by
-          rw [mul_add]
-          congr 1
-          rw [← mul_div_assoc, mul_sub]
-        simp_rw [hstep, hlin]
-        rw [Finset.sum_add_distrib, ← Finset.sum_div, Finset.sum_sub_distrib, ← Finset.sum_mul,
-          Probability.PMF.sum_toReal, one_mul]
-      rcases q with _ | m
-      · rw [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, ProbComp.eval_bind,
-          PMF.map_bind]
-        simp only [ProbComp.eval_pure, PMF.pure_map, NonadaptivePlan.eval, PMF.bind_pure,
-          eval_stripQueries _ hq y, Nat.zero_sub, pow_zero, div_one, add_sub_cancel]
-      · refine hinl m hq ?_
-        rcases m with _ | q <;>
-          simp only [e, nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan,
-            ProbComp.eval_bind, ProbComp.eval_unifFin, PMF.map_bind] <;>
-          rfl
+      have hcoin : decodeLaw (nonadaptivize (q + 1) (.liftBind (.inl k) cont) hq) y =
+          (ProbComp.unifOracle k).bind fun c => decodeLaw
+            (nonadaptivize (q + 1) (cont c) ((IsCostBounded.liftBind_iff.mp hq).2 c)) y := by
+        cases q <;> simp only [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan,
+          ProbComp.eval_bind, ProbComp.eval_unifFin, PMF.map_bind] <;> rfl
+      rw [hcoin]
+      change _ = _ + ((decodeLaw (OracleComp.query (.inl k) >>= cont) y b).toReal - _) / _
+      rw [decodeLaw_bind, decodeLaw_query_inl, PMF.bind_apply_toReal, PMF.bind_apply_toReal]
+      simp_rw [fun c => ih c q ((IsCostBounded.liftBind_iff.mp hq).2 c)]
+      simp only [← PMF.expect.eq_1, div_eq_mul_inv, PMF.expect_add, PMF.expect_mul_const,
+        PMF.expect_sub, PMF.expect_const]
     | inr j =>
-      have hinr_prog : decodeLaw (.liftBind (.inr j) cont) y = decodeLaw (cont (y j)) y := by
+      have hprog : decodeLaw (.liftBind (.inr j) cont) y = decodeLaw (cont (y j)) y := by
         change decodeLaw (OracleComp.query (.inr j) >>= cont) y = _
         rw [decodeLaw_bind, decodeLaw_query_inr, PMF.pure_bind]
-      rcases q with _ | _ | q
-      · exact absurd (IsCostBounded.liftBind_iff.mp hq).1 (by simp)
-      · have hlaw : decodeLaw (nonadaptivize 1 (.liftBind (.inr j) cont) hq) y =
+      rw [hprog]
+      cases q with
+      | zero =>
+        have hlaw : decodeLaw (nonadaptivize 1 (.liftBind (.inr j) cont) hq) y =
             decodeLaw (cont (y j)) y := by
           rw [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, ProbComp.eval_bind,
             ProbComp.eval_sampleEach, PMF.map_bind]
           simp only [ProbComp.eval_pure, PMF.pure_map, NonadaptivePlan.eval]
-          exact (Probability.PMF.pi_map_eval _ (y j)).trans (eval_stripQueries (cont (y j)) _ y)
-        rw [hlaw, hinr_prog, Nat.sub_self, pow_zero, div_one, add_sub_cancel]
-      · have hcont_yj := (IsCostBounded.liftBind_iff.mp hq).2 (y j)
+          exact (PMF.pi_map_eval _ (y j)).trans (eval_stripQueries (cont (y j)) _ y)
+        rw [hlaw, Nat.sub_self, pow_zero, div_one, add_sub_cancel]
+      | succ q =>
+        have hcont := (IsCostBounded.liftBind_iff.mp hq).2 (y j)
         have hlaw : decodeLaw (nonadaptivize (q + 2) (.liftBind (.inr j) cont) hq) y =
             (PMF.uniformOfFintype Γ).bind fun guess =>
-              if guess = y j then decodeLaw (nonadaptivize (q + 1) (cont (y j)) hcont_yj) y
+              if guess = y j then decodeLaw (nonadaptivize (q + 1) (cont (y j)) hcont) y
               else PMF.uniformOfFintype Bool := by
           rw [nonadaptivize, decodeLaw_nonadaptivePlan, nonadaptivizePlan, ProbComp.eval_bind,
             ProbComp.eval_uniform, PMF.map_bind]
-          congr 1 with guess
+          refine congrArg _ (funext fun guess => ?_)
           rw [ProbComp.eval_bind, ProbComp.eval_uniform, PMF.map_bind]
-          have hstep (u : Bool) :
-              (ProbComp.eval (nonadaptivizePlan (q + 1) (cont guess)
-                ((IsCostBounded.liftBind_iff.mp hq).2 guess) >>= fun rest =>
-                  pure (NonadaptivePlan.mk (Fin.cons (some j) rest.queries)
-                    fun vals => if vals 0 = some guess then rest.decide (Fin.tail vals)
-                      else u))).map (fun plan => plan.eval y) =
-                if guess = y j then decodeLaw (nonadaptivize (q + 1) (cont (y j)) hcont_yj) y
-                else PMF.pure u := by
-            rw [ProbComp.eval_bind, PMF.map_bind]
-            rcases eq_or_ne guess (y j) with rfl | hgy
-            · simp only [↓reduceIte, nonadaptivize, decodeLaw_nonadaptivePlan]
-              congr 1 with rest
-              simp [NonadaptivePlan.eval, Fin.tail_def]
-            · simp [hgy, NonadaptivePlan.eval, Ne.symm hgy]
-          simp_rw [hstep]
-          by_cases hgy : guess = y j <;> simp [hgy]
-        rw [hlaw, hinr_prog, Probability.PMF.uniformOfFintype_bind_apply_toReal,
-          ← Finset.add_sum_erase _ _ (Finset.mem_univ (y j)), ite_eq_left rfl,
-          ih (y j) (q := q + 1) hcont_yj,
-          Finset.sum_congr rfl (g := fun _ => (1 / 2 : ℝ)) fun g hg => by
-            rw [ite_eq_right (Finset.ne_of_mem_erase hg), PMF.uniformOfFintype_bool_apply_toReal],
-          Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ (y j)), Finset.card_univ,
-          nsmul_eq_mul, Nat.cast_sub Fintype.card_pos, Nat.cast_one]
-        have hΓ : (0 : ℝ) < Fintype.card Γ := mod_cast Fintype.card_pos
-        simp only [Nat.add_sub_cancel, pow_succ]
-        rw [sub_mul, one_mul, ← add_sub_assoc, add_assoc (1 / 2 : ℝ), add_sub_cancel_left,
-          add_div, div_div, mul_div_cancel_left₀ _ hΓ.ne', add_comm]
+          simp only [ProbComp.eval_bind, PMF.map_bind, ProbComp.eval_pure, PMF.pure_map]
+          rcases eq_or_ne guess (y j) with rfl | hgy
+          · simp [nonadaptivize, decodeLaw_nonadaptivePlan, NonadaptivePlan.eval, Fin.tail_def,
+              PMF.map, Function.comp_def]
+          · simp [NonadaptivePlan.eval, hgy, Ne.symm hgy]
+        rw [hlaw, toReal_uniformGuess, ih (y j) q hcont, Nat.add_sub_cancel, Nat.add_sub_cancel,
+          add_sub_cancel_left, div_div, pow_succ]
 
 /-- **Adaptive-to-non-adaptive reduction for local decoders** [Yekhanin2012]: every `(q, δ, ε)`
 local decoder (adaptive or not) yields a non-adaptive `(q, δ, ε / |Γ| ^ (q - 1))` local decoder. -/

@@ -8,7 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LocallyDecodable.Smoothing
+import CslibFrontier.Computability.LocallyDecodable.AdaptiveRelaxed.QueryTree
 import CslibFrontier.Foundations.BooleanAnalysis.FiberWeight
+import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.PMF.RealExpect
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Tactic.Linarith
 
@@ -72,97 +76,35 @@ section Correlation
 
 variable [DecidableEq P] [DecidableEq Γ]
 
-private theorem two_mul_abs_sum_mul_decodeLaw_le_aux (Y : M → P → Γ) (φ : M → ℝ)
-    (hφ : ∑ m, φ m = 0) (z : P → Γ) (a : α) :
-    ∀ (program : ProbOracleComp (fun _ : P => Γ) α) (n : ℕ), n ≤ 1 → program.IsQueryBounded n →
-      2 * |∑ m, φ m * (decodeLaw program (Y m) a).toReal| ≤
-        ∑ j, (expectedReads program z j).toReal * ∑ σ, |∑ m, if Y m j = σ then φ m else 0| := by
-  intro program
-  induction program using OracleComp.induction with
-  | pure b =>
-    intro n _ _
-    simp only [decodeLaw_pure, expectedReads_pure, ENNReal.toReal_zero, zero_mul, sum_const_zero]
-    rw [← sum_mul, hφ, zero_mul, abs_zero, mul_zero]
-  | query_bind q' cont ih =>
-    intro n hn hqn
-    rw [PFunctor.FreeM.bind_eq_bind]
-    obtain ⟨hle, hcont⟩ := IsCostBounded.liftBind_iff.mp hqn
-    set S : P → ℝ := fun j => ∑ σ, |∑ m, if Y m j = σ then φ m else 0|
-    cases q' with
-    | inl k =>
-      have hcont' (r : Fin (k + 1)) : ProbOracleComp.IsQueryBounded (cont r) n := hcont r
-      set u : Fin (k + 1) → ℝ := fun r => (ProbComp.unifOracle k r).toReal
-      have hlaw (m : M) : (decodeLaw (OracleComp.query (.inl k) >>= cont) (Y m) a).toReal =
-          ∑ r, u r * (decodeLaw (cont r) (Y m) a).toReal := by
-        rw [decodeLaw_bind, decodeLaw_query_inl]
-        exact Probability.PMF.bind_apply_toReal _ _ _
-      have hreads (j : P) : (expectedReads (OracleComp.query (.inl k) >>= cont) z j).toReal =
-          ∑ r, u r * (expectedReads (cont r) z j).toReal := by
-        rw [expectedReads_query_bind, readCost_inl, zero_add, tsum_fintype,
-          ENNReal.toReal_sum fun r _ => ENNReal.mul_ne_top (PMF.apply_ne_top _ _)
-            (expectedReads_ne_top (hcont' r) z j)]
-        simp only [ENNReal.toReal_mul]
-        rfl
-      simp only [hlaw, hreads]
-      have hu (r : Fin (k + 1)) : 0 ≤ u r := ENNReal.toReal_nonneg
-      calc 2 * |∑ m, φ m * ∑ r, u r * (decodeLaw (cont r) (Y m) a).toReal|
-          = 2 * |∑ r, u r * ∑ m, φ m * (decodeLaw (cont r) (Y m) a).toReal| := by
-            congr 2
-            simp_rw [mul_sum]
-            rw [sum_comm]
-            exact sum_congr rfl fun r _ => sum_congr rfl fun m _ => mul_left_comm _ _ _
-        _ ≤ ∑ r, u r * (2 * |∑ m, φ m * (decodeLaw (cont r) (Y m) a).toReal|) := by
-            refine (mul_le_mul_of_nonneg_left (abs_sum_le_sum_abs _ _) zero_le_two).trans ?_
-            rw [mul_sum]
-            refine sum_le_sum fun r _ => ?_
-            rw [abs_mul, abs_of_nonneg (hu r), mul_left_comm]
-        _ ≤ ∑ r, u r * ∑ j, (expectedReads (cont r) z j).toReal * S j :=
-            sum_le_sum fun r _ =>
-              mul_le_mul_of_nonneg_left (ih r n hn (hcont' r)) (hu r)
-        _ = ∑ j, (∑ r, u r * (expectedReads (cont r) z j).toReal) * S j := by
-            simp_rw [mul_sum, sum_mul]
-            rw [sum_comm]
-            exact sum_congr rfl fun j _ => sum_congr rfl fun r _ => (mul_assoc _ _ _).symm
-    | inr j0 =>
-      have h0 (σ : Γ) : ProbOracleComp.IsQueryBounded (cont σ) 0 :=
-        (hcont σ).mono (by simp only [Sum.elim_inr] at hle ⊢; omega)
-      set p : Γ → ℝ := fun σ => (decodeLaw (cont σ) z a).toReal
-      have hlaw (m : M) : (decodeLaw (OracleComp.query (.inr j0) >>= cont) (Y m) a).toReal =
-          p (Y m j0) := by
-        rw [decodeLaw_bind, decodeLaw_query_inr, PMF.pure_bind,
-          decodeLaw_eq_of_isQueryBounded_zero (h0 _) (Y m) z]
-      have hreads (j : P) : (expectedReads (OracleComp.query (.inr j0) >>= cont) z j).toReal =
-          if j0 = j then 1 else 0 := by
-        rw [expectedReads_query_bind, readCost_inr]
-        simp only [expectedReads_eq_zero_of_isQueryBounded_zero (h0 _), mul_zero, tsum_zero,
-          add_zero]
-        split_ifs <;> simp
-      simp only [hlaw, hreads, ite_mul, one_mul, zero_mul, Fintype.sum_ite_eq]
-      set T : Γ → ℝ := fun σ => ∑ m, if Y m j0 = σ then φ m else 0
-      have hT : ∑ σ, T σ = 0 := by
-        simp only [T]
+open Probability
+
+-- After fixing the coins, the centered output indicator is a sign on each fiber.
+private theorem two_mul_abs_sum_mul_eval_le [DecidableEq α] (t : QueryTree P Γ α 1)
+    (Y : M → P → Γ) (φ : M → ℝ) (hφ : ∑ m, φ m = 0) (z : P → Γ) (a : α) :
+    2 * |∑ m, (if a = t.eval (Y m) then (1 : ℝ) else 0) * φ m| ≤
+      ∑ j, ((t.queryList z).count j : ℝ) * ∑ σ, |∑ m, if Y m j = σ then φ m else 0| := by
+  cases t with
+  | ret b => by_cases h : a = b <;> simp [h, hφ]
+  | query j next =>
+    have heval (σ : Γ) (x : P → Γ) : (next σ).eval x = (next σ).eval z := by
+      cases next σ; rfl
+    have htrace : (next (z j)).queryList z = [] := by cases next (z j); rfl
+    let p : Γ → ℝ := fun σ => if a = (next σ).eval z then 1 else 0
+    have hsign (σ : Γ) : |2 * p σ - 1| = 1 := by unfold p; split <;> norm_num
+    have hcenter : 2 * (∑ m, p (Y m j) * φ m) =
+        ∑ σ, (2 * p σ - 1) * ∑ m, if Y m j = σ then φ m else 0 := by
+      conv_rhs =>
+        simp only [mul_sum, mul_ite, mul_zero]
         rw [sum_comm]
-        simpa only [Fintype.sum_ite_eq] using hφ
-      have hpT : ∑ σ, p σ * T σ = ∑ m, φ m * p (Y m j0) := by
-        simp only [T, mul_sum, mul_ite, mul_zero]
-        rw [sum_comm]
-        refine sum_congr rfl fun m _ => ?_
-        rw [Fintype.sum_ite_eq, mul_comm]
-      have hsum : ∑ m, φ m * p (Y m j0) = ∑ σ, (p σ - 1 / 2) * T σ := by
-        simp only [sub_mul, sum_sub_distrib, ← mul_sum, hT, mul_zero, sub_zero, hpT]
-      rw [hsum]
-      calc 2 * |∑ σ, (p σ - 1 / 2) * T σ| ≤ 2 * ∑ σ, |(p σ - 1 / 2) * T σ| :=
-            mul_le_mul_of_nonneg_left (abs_sum_le_sum_abs _ _) zero_le_two
-        _ ≤ 2 * ∑ σ, 1 / 2 * |T σ| := by
-            refine mul_le_mul_of_nonneg_left (sum_le_sum fun σ _ => ?_) zero_le_two
-            rw [abs_mul]
-            exact mul_le_mul_of_nonneg_right
-              (abs_le.mpr ⟨by linarith [ENNReal.toReal_nonneg (a := decodeLaw (cont σ) z a)],
-                by linarith [(ENNReal.toReal_mono ENNReal.one_ne_top
-                  (PMF.coe_le_one (decodeLaw (cont σ) z) a)).trans_eq ENNReal.toReal_one]⟩)
-              (abs_nonneg _)
-        _ = ∑ σ, |T σ| := by
-            rw [← mul_sum, ← mul_assoc, mul_one_div_cancel two_ne_zero, one_mul]
+        simp only [Fintype.sum_ite_eq, sub_mul, one_mul, sum_sub_distrib, hφ, sub_zero,
+          mul_assoc, ← mul_sum]
+    conv_rhs =>
+      simp only [QueryTree.queryList_query, htrace, List.count_singleton, beq_iff_eq,
+        Nat.cast_ite, Nat.cast_one, Nat.cast_zero, ite_mul, one_mul, zero_mul, Fintype.sum_ite_eq]
+    simp only [QueryTree.eval_query, heval]
+    rw [← abs_of_nonneg (zero_le_two : (0 : ℝ) ≤ 2), ← abs_mul, hcenter]
+    exact (abs_sum_le_sum_abs _ _).trans_eq (sum_congr rfl fun σ _ => by
+      rw [abs_mul, hsign, one_mul])
 
 /-- **A one-query decoder sees one symbol**: for a weight `φ` on received words `Y m` with total
 zero, twice the correlation of `φ` with the probability that a decoder making at most one query
@@ -173,8 +115,28 @@ theorem two_mul_abs_sum_mul_decodeLaw_le {program : ProbOracleComp (fun _ : P =>
     (hq : program.IsQueryBounded 1) (Y : M → P → Γ) (φ : M → ℝ) (hφ : ∑ m, φ m = 0)
     (z : P → Γ) (a : α) :
     2 * |∑ m, φ m * (decodeLaw program (Y m) a).toReal| ≤
-      ∑ j, (expectedReads program z j).toReal * ∑ σ, |∑ m, if Y m j = σ then φ m else 0| :=
-  two_mul_abs_sum_mul_decodeLaw_le_aux Y φ hφ z a program 1 le_rfl hq
+      ∑ j, (expectedReads program z j).toReal * ∑ σ, |∑ m, if Y m j = σ then φ m else 0| := by
+  classical
+  obtain ⟨Ω, _, μ, tree, htree⟩ := exists_finite_map_toQueryTreePMF 1 program hq
+  have hlaw (m : M) : (decodeLaw program (Y m) a).toReal =
+      PMF.expect μ (fun ω => if a = (tree ω).eval (Y m) then 1 else 0) := by
+    rw [← map_eval_toQueryTreePMF 1 program hq, htree, PMF.map_comp,
+      PMF.map_apply_toReal, PMF.expect_ite_const, mul_one]
+    rfl
+  have hreads (j : P) : (expectedReads program z j).toReal =
+      PMF.expect μ (fun ω => ((tree ω).queryList z).count j) := by
+    rw [expectedReads_eq_tsum_toQueryTreePMF 1 program hq, htree, PMF.tsum_map_mul,
+      tsum_fintype, ENNReal.toReal_sum fun _ _ =>
+        ENNReal.mul_ne_top (PMF.apply_ne_top _ _) (ENNReal.natCast_ne_top _)]
+    simp only [PMF.expect, ENNReal.toReal_mul, ENNReal.toReal_natCast]
+  simp only [hlaw, hreads, mul_comm (φ _), ← PMF.expect_mul_const, ← PMF.expect_sum]
+  rw [PMF.expect, PMF.expect]
+  refine (mul_le_mul_of_nonneg_left (abs_sum_le_sum_abs _ _) zero_le_two).trans ?_
+  rw [mul_sum]
+  refine sum_le_sum fun ω _ => ?_
+  rw [abs_mul, abs_of_nonneg ENNReal.toReal_nonneg, mul_left_comm]
+  exact mul_le_mul_of_nonneg_left (two_mul_abs_sum_mul_eval_le (tree ω) Y φ hφ z a)
+    ENNReal.toReal_nonneg
 
 end Correlation
 

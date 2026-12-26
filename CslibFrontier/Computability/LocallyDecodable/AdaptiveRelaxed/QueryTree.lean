@@ -129,6 +129,14 @@ noncomputable def toQueryTreePMF {P B α : Type} [Fintype B]
     QueryTree.ofOracleComp (ProbOracleComp.fixCoins prog ω)
       (ProbOracleComp.isQueryBounded_fixCoins hq ω)
 
+/-- The compiled law can be averaged over a finite sample space even when the output type
+or the set of positions is infinite. -/
+theorem exists_finite_map_toQueryTreePMF {P B α : Type} [Fintype B] (q : ℕ)
+    (prog : ProbOracleComp (fun _ : P => B) α) (hq : prog.IsQueryBounded q) :
+    ∃ (Ω : Type) (_ : Fintype Ω) (μ : PMF Ω) (tree : Ω → QueryTree P B α q),
+      toQueryTreePMF q prog hq = μ.map tree :=
+  ⟨_, Fintype.ofFinite (ProbOracleComp.Coins prog), ProbOracleComp.coinLaw prog, _, rfl⟩
+
 /-- Evaluating both the ordered query trace and output of the compiled query-tree distribution
 on `y` reproduces `decodeTraceLaw prog y`. -/
 theorem map_queryList_eval_toQueryTreePMF {P B α : Type} [Fintype B]
