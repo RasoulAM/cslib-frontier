@@ -7,10 +7,11 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Foundations.Data.Nat.Radix
 public import CslibFrontier.Init
+public import Mathlib.Data.Nat.Digits.Defs
 
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Carry
+import CslibFrontier.Foundations.Data.Nat.Radix
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -18,7 +19,7 @@ import Mathlib.Tactic.Linarith
 
 Reusable `Nat.ofDigits` identities for complementation, bit lookup, bitwise operations, and
 limbwise constant shifts in base `2 ^ w`, built on
-`CslibFrontier.Foundations.Data.Nat.Radix` without modifying the high-fan-in hub module.
+`CslibFrontier.Foundations.Data.Nat.Radix`.
 
 ## Main results
 
@@ -111,7 +112,7 @@ theorem testBit_sub_pow_two_sub_one {w v j : ℕ} (hv : v < 2 ^ w) :
 
 /-- Any limbwise bitwise function preserving `false, false ↦ false` lifts to `Nat.ofDigits` in
 base `2 ^ w`. -/
-theorem ofDigits_bitOp_eq {w k : ℕ} (hw : 1 ≤ w)
+theorem ofDigits_bitOp_eq {w k : ℕ}
     (a b res : Fin k → ℕ) (ha : ∀ i, a i < 2 ^ w) (hb : ∀ i, b i < 2 ^ w)
     (hres : ∀ i, res i < 2 ^ w) (f : Bool → Bool → Bool) (hf0 : f false false = false)
     (hbit : ∀ (i : Fin k) (j : ℕ), j < w →
@@ -119,18 +120,21 @@ theorem ofDigits_bitOp_eq {w k : ℕ} (hw : 1 ≤ w)
     (Nat.ofDigits (2 ^ w) (List.ofFn res)).testBit j =
       f ((Nat.ofDigits (2 ^ w) (List.ofFn a)).testBit j)
         ((Nat.ofDigits (2 ^ w) (List.ofFn b)).testBit j) := by
-  rw [testBit_ofDigits_two_pow hw res hres, testBit_ofDigits_two_pow hw a ha,
-    testBit_ofDigits_two_pow hw b hb]
-  split_ifs with h
-  · exact hbit ⟨j / w, h⟩ (j % w) (Nat.mod_lt j (by omega))
-  · exact hf0.symm
+  by_cases hw : 1 ≤ w
+  · rw [testBit_ofDigits_two_pow hw res hres, testBit_ofDigits_two_pow hw a ha,
+      testBit_ofDigits_two_pow hw b hb]
+    split_ifs with h
+    · exact hbit ⟨j / w, h⟩ (j % w) (Nat.mod_lt j (by omega))
+    · exact hf0.symm
+  · have hw0 : w = 0 := by omega
+    subst hw0
+    have h0 (g : Fin k → ℕ) (hg : ∀ i, g i < 2 ^ 0) : Nat.ofDigits (2 ^ 0) (List.ofFn g) = 0 :=
+      Nat.lt_one_iff.mp (by simpa using Nat.ofDigits_ofFn_lt g hg)
+    simpa only [h0 res hres, h0 a ha, h0 b hb, Nat.zero_testBit] using hf0.symm
 
 private theorem mul_mod_mul_add_lt {x y p q : ℕ} (hp : 0 < p) (hy : y < q) :
     x % p * q + y < p * q := by
-  have hx1 : x % p + 1 ≤ p := Nat.succ_le_of_lt (Nat.mod_lt x hp)
-  calc x % p * q + y < x % p * q + q := Nat.add_lt_add_left hy _
-    _ = (x % p + 1) * q := by rw [add_mul, one_mul]
-    _ ≤ p * q := Nat.mul_le_mul_right q hx1
+  nlinarith [Nat.mod_lt x hp]
 
 private theorem div_pow_lt_of_lt_pow {a w r : ℕ} (hr : r ≤ w) (ha : a < 2 ^ w) :
     a / 2 ^ (w - r) < 2 ^ r :=
@@ -290,7 +294,7 @@ theorem ofDigits_two_pow_shr {w s k : ℕ} (hw : 1 ≤ w) (a : Fin k → ℕ)
       · simp only [show r_s ≠ 0 by omega, h2, and_self, ↓reduceDIte, ne_eq, not_false_eq_true]
         rw [testBit_shift_pair hqr.le (ha _) hjm_lt, ite_eq_right hrm, hd, hm, dite_eq_left h2]
       · simp only [show ¬ (r_s ≠ 0 ∧ j / w + q_s + 1 < k) from fun h => h2 h.2,
-          show ¬ (s + j) / w < k by rw [hd]; exact h2, ↓reduceDIte, add_zero]
+          show ¬ (s + j) / w < k from hd ▸ h2, ↓reduceDIte, add_zero]
         have hlo : a ⟨j / w + q_s, h1⟩ / 2 ^ r_s < 2 ^ (w - r_s) := by
           simpa only [Nat.sub_sub_self hqr.le] using
             div_pow_lt_of_lt_pow (Nat.sub_le w r_s) (ha _)

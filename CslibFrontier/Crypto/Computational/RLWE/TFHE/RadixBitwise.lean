@@ -380,18 +380,10 @@ private theorem tfheRadixBitOp_nat_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} 
       cbk ksk hkeys hflat_margin bitLUT hLUT A B_ct a b hA hB_ct
   refine ⟨res, hres_lt, hres_enc, Nat.eq_of_testBit_eq fun j => ?_⟩
   rw [hnat]
-  by_cases hw : 1 ≤ w
-  · refine Cslib.ForMathlib.Nat.ofDigits_bitOp_eq hw a b res ha_lt hb_lt hres_lt f hf0
-      (fun i t ht => ?_) j
-    rw [hres_bit i t ht, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
-    exact hmatch (a i / 2 ^ t) (b i / 2 ^ t)
-  · have hw0 : w = 0 := by omega
-    subst hw0
-    have hz : ∀ g : Fin k → ℕ, (∀ i, g i < 1) → Nat.ofDigits 1 (List.ofFn g) = 0 := fun g hg => by
-      rw [Nat.ofDigits_ofFn_eq_sum]
-      exact Finset.sum_eq_zero fun i _ => by simp [Nat.lt_one_iff.mp (hg i)]
-    simp [hz res (by simpa using hres_lt), hz a (by simpa using ha_lt),
-      hz b (by simpa using hb_lt), hf0]
+  refine Cslib.ForMathlib.Nat.ofDigits_bitOp_eq a b res ha_lt hb_lt hres_lt f hf0
+    (fun i t ht => ?_) j
+  rw [hres_bit i t ht, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
+  exact hmatch (a i / 2 ^ t) (b i / 2 ^ t)
 
 /-- Correctness of `tfheRadixBitAnd`: evaluates exact `Nat.land` (`a &&& b`) on `k`-limb
 radix-`2 ^ w` unsigned integers with `(k, w)`-independent noise bound and fixed-`w` `k`-independent
@@ -630,10 +622,7 @@ theorem tfheRadixShl_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
   by_cases hswk : w * k ≤ s
   · refine ⟨fun _ => 0, fun _ => Nat.two_pow_pos w, fun i => ?_, ?_⟩
     · simpa only [tfheRadixShl, hswk, ↓reduceIte] using encryptsLimb_zero_vec w _ s_in i
-    · have ha_lt_all : Nat.ofDigits (2 ^ w) (List.ofFn a) < 2 ^ (w * k) := by
-        rw [pow_mul]
-        exact Nat.ofDigits_ofFn_lt a ha_lt
-      have hdvd : 2 ^ (w * k) ∣ Nat.ofDigits (2 ^ w) (List.ofFn a) * 2 ^ s :=
+    · have hdvd : 2 ^ (w * k) ∣ Nat.ofDigits (2 ^ w) (List.ofFn a) * 2 ^ s :=
         dvd_mul_of_dvd_right (pow_dvd_pow 2 hswk) _
       simp [Nat.mod_eq_zero_of_dvd hdvd]
   · have hlt : s < w * k := Nat.lt_of_not_ge hswk
@@ -770,7 +759,7 @@ theorem tfheRadixShr_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
           omega)
         (hres_lt i)
 
-/-! ### 5. Concrete Non-Degenerate Witnesses (`w = 2`, `B = 4`, `k = 4`, `d = 16`) -/
+/-! ### 4. Concrete Non-Degenerate Witnesses (`w = 2`, `B = 4`, `k = 4`, `d = 16`) -/
 
 private def witBW_S : Negacyclic ℤ 16 :=
   Negacyclic.ofCoeffs fun i => if i.val ≤ 1 then 1 else 0
