@@ -73,7 +73,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.batchEquiv_decrypt_bgvInnerProduct`: exact all-slot decryption of
   `bgvInnerProduct`.
-* `Cslib.Crypto.RLWE.canonicalEmbed_totalSumsPoly`,
+* `Cslib.Crypto.RLWE.sum_rot_eq_sum`,
+  `Cslib.Crypto.RLWE.canonicalEmbed_totalSumsPoly`,
   `Cslib.Crypto.RLWE.ckksTotalSums_phase_and_error_le`,
   `Cslib.Crypto.RLWE.decrypt_ckksTotalSums_error_le`,
   `Cslib.Crypto.RLWE.decrypt_ckksInnerProduct_error_le`: approximate CKKS slot-sum and
@@ -165,7 +166,8 @@ theorem batchEquiv_decrypt_bgvInnerProduct {m t q : ℕ} [Fact t.Prime]
 
 /-! ### 2. Approximate CKKS Slot Sums and Packed Inner Product -/
 
-private theorem sum_rot_eq_sum {α : Type*} [AddCommMonoid α] {m : ℕ} (hm : 1 ≤ m)
+/-- Cyclic-shift invariance of sums over `Fin (2 ^ m / 2)`. -/
+theorem sum_rot_eq_sum {α : Type*} [AddCommMonoid α] {m : ℕ} (hm : 1 ≤ m)
     (z : Fin (2 ^ m / 2) → α) (j : Fin (2 ^ m / 2)) :
     (∑ r : Fin (2 ^ (m - 1)),
       z ⟨(j.val + r.val) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩) =
