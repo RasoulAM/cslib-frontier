@@ -76,9 +76,10 @@ External-module tests and multi-premise non-vacuity witnesses for
    `12 / 4 = 3 rem 0`, and totalized `13 / 0 = 15 rem 13`).
 10. **Shared Rademacher radix-noise decoding-error witnesses (`section RadixNoiseWitnesses`)**:
     shared `n = 2, d = 8, B = 2, k = 2, q = 2 ^ 31 - 1` Rademacher (`±1`, `B_err = 5, σ = 1`)
-    witnesses giving `< 1` sub-Gaussian bounds (via `ExpBounds.Real.exp_le_half_pow 18`) and exact
-    `= 1` unit-limb shift failure for `tfheRadixAdd`, `tfheRadixSub`, `tfheRadixLt`,
-    `tfheRadixMul`, `tfheRadixMax`, `tfheSignedAdd`, and `tfheSignedLt`.
+    witnesses giving `< 1` sub-Gaussian bounds (via `Real.exp_le_half_pow 18` from `ExpBounds`)
+    and exact `= 1` shift failure — shifting `witRadixCinErrLaw` (carry-in error by `⌊q / 4⌋`)
+    for `tfheRadixAdd` and unit-limb `a 0` for `tfheRadixSub`, `tfheRadixLt`, `tfheRadixMul`,
+    `tfheRadixMax`, `tfheSignedAdd`, and `tfheSignedLt`.
 -/
 
 set_option linter.privateModule false

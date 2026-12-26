@@ -25,7 +25,7 @@ public import CslibFrontier.Foundations.Data.Nat.Radix
 
 The weighted-digit identity is the existing `Nat.ofDigits_ofFn_eq_sum` from fixed-length radix
 arithmetic; this module supplies its bridge to Mathlib's finite-function enumeration together with
-the `Fin.snoc` and `Fin.init`/`Fin.last` splitting lemmas.
+the `Fin.snoc` and `Fin.init`/`Fin.last` splitting lemmas and `ofDigits_ofFn_update_zero_succ`.
 -/
 
 public section

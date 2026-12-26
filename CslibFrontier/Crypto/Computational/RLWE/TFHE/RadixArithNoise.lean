@@ -284,11 +284,10 @@ private theorem eq_div_mod_of_ofDigits_add {B k : ℕ} {s : Fin k → ℕ}
       rw [Nat.add_mul_div_left _ _ (pow_pos hBpos i.val), Nat.add_mul_mod_self_left]
     rw [hd, ← hr, Nat.ofDigits_ofFn_div_mod s hs i]
 
-/-- Derives the standard PBS noise margin from the flat-bucket margin when `2 ≤ B`, `Odd q`, and
-`B ∣ d`. -/
+/-- Derives the standard PBS noise margin from the flat-bucket margin whenever `2 ≤ B`. -/
 theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     {B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
-    (hB2 : 2 ≤ B) (hq_odd : Odd q) (hBd : B ∣ d)
+    (hB2 : 2 ≤ B)
     (hflat :
       2 * (2 * d * (2 * B_in +
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
@@ -296,51 +295,56 @@ theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
         q * (1 + W) < q * (d / B)) :
     d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
       q * (1 + W) < d * q := by
-  have hmul_eq : B * (d / B) = d := Nat.mul_div_cancel' hBd
-  have hq_mod_odd : q % (2 * B) % 2 = 1 := by
-    rw [Nat.mod_mod_of_dvd q (dvd_mul_right 2 B)]
-    exact Nat.odd_iff.mp hq_odd
-  have hq_mod_pos : 1 ≤ q % (2 * B) := by omega
-  have hq4_le : q % 4 ≤ 2 * (2 * B - 1) * (q % (2 * B)) := by
-    have h1 : 3 ≤ 2 * B - 1 := by omega
-    have h2 : 6 ≤ 2 * (2 * B - 1) * (q % (2 * B)) :=
-      (by decide : 6 ≤ 2 * 3 * 1).trans (Nat.mul_le_mul (Nat.mul_le_mul_left 2 h1) hq_mod_pos)
-    omega
-  have hpbs_le : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤
-      B * (2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf
-        B_pf b_out ℓ_out) := by
-    have h1 : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤
-        fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out
-          ℓ_out := Nat.le_add_left _ _
-    have h2 : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out
-          ℓ_out ≤ 2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf
-          ℓ_pf B_pf b_out ℓ_out := Nat.le_add_left _ _
-    exact (h1.trans h2).trans (Nat.le_mul_of_pos_left _ (by omega))
-  have hmul_lt := Nat.mul_lt_mul_of_pos_left hflat (by omega : 0 < B)
-  have hlhs_le : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
-      q * (1 + W) ≤ B * (2 * (2 * d * (2 * B_in +
-        fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-          b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * (1 + W)) := by
-    calc d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) + q * (1 + W)
-        ≤ d * (4 * (B * (2 * B_in +
-            fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-              b_out ℓ_out)) + 2 * (2 * B - 1) * (q % (2 * B))) + B * (q * (1 + W)) :=
-          Nat.add_le_add (Nat.mul_le_mul_left d (Nat.add_le_add (Nat.mul_le_mul_left 4 hpbs_le)
-            hq4_le)) (Nat.le_mul_of_pos_left (q * (1 + W)) (Nat.lt_of_lt_of_le (by decide : 0 < 2)
-              hB2))
-      _ = B * (2 * (2 * d * (2 * B_in +
-            fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-              b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * (1 + W)) := by
-          have hd_rhs : 2 * (2 * B - 1) * (q % (2 * B)) * d =
-              B * (2 * ((2 * B - 1) * (d / B) * (q % (2 * B)))) := by
-            calc 2 * (2 * B - 1) * (q % (2 * B)) * d
-                = 2 * (2 * B - 1) * (q % (2 * B)) * (B * (d / B)) := by rw [hmul_eq]
-              _ = B * (2 * ((2 * B - 1) * (d / B) * (q % (2 * B)))) := by ring
-          linarith
-  have hrhs_eq : B * (q * (d / B)) = d * q := by
-    calc B * (q * (d / B)) = B * (d / B) * q := by ring
-      _ = d * q := by rw [hmul_eq]
-  exact lt_of_le_of_lt hlhs_le (hrhs_eq ▸ hmul_lt)
+  have hqd_pos : 0 < q * (d / B) := Nat.zero_lt_of_lt hflat
+  have hq_pos : 0 < q := Nat.pos_of_mul_pos_right hqd_pos
+  have hdB_pos : 1 ≤ d / B := Nat.pos_of_mul_pos_left hqd_pos
+  have hBmul_le : B * (d / B) ≤ d := Nat.mul_div_le d B
+  have hd_lt : d < 2 * B * (d / B) := by
+    have := Nat.div_add_mod d B
+    have := Nat.mod_lt d (by omega : 0 < B)
+    have := Nat.le_mul_of_pos_right B hdB_pos
+    linarith
+  have hpbs_le_M : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤
+      2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+        b_out ℓ_out :=
+    (Nat.le_add_left _ _).trans (Nat.le_add_left _ _)
+  by_cases hr : q % (2 * B) = 0
+  · have hdvd : 2 * B ∣ q := Nat.dvd_of_mod_eq_zero hr
+    have hflat0 : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks) + q * (1 + W) <
+        q * (d / B) := by
+      rw [hr, mul_zero, add_zero] at hflat
+      have := Nat.mul_le_mul_left (4 * d) hpbs_le_M
+      linarith
+    by_cases hB_eq : B = 2
+    · subst hB_eq
+      rw [Nat.mod_eq_zero_of_dvd hdvd, add_zero]
+      exact hflat0.trans_le (by linarith [Nat.mul_le_mul_left q (Nat.div_le_self d 2)])
+    · have hq4_le : q % 4 ≤ 2 := by
+        have := Nat.mod_eq_zero_of_dvd ((dvd_mul_right 2 B).trans hdvd)
+        omega
+      have hcap : q * (d / B) + 2 * d ≤ d * q := by
+        have h1 := Nat.mul_le_mul_right q (Nat.mul_le_mul_right (d / B) (by omega : 3 ≤ B))
+        have h2 := Nat.mul_le_mul_right q hBmul_le
+        have h3 := Nat.mul_le_mul_left d (Nat.le_trans (by omega : 6 ≤ 2 * B)
+          (Nat.le_of_dvd hq_pos hdvd))
+        exact Nat.le_of_mul_le_mul_left (by nlinarith : 3 * (q * (d / B) + 2 * d) ≤ 3 * (d * q))
+          (by decide : 0 < 3)
+      have := Nat.mul_le_mul_left d hq4_le
+      nlinarith
+  · have h6 : 6 ≤ 2 * (2 * B - 1) * (q % (2 * B)) :=
+      (by decide : 6 ≤ 2 * 3 * 1).trans
+        (Nat.mul_le_mul (Nat.mul_le_mul_left 2 (by omega : 3 ≤ 2 * B - 1)) (Nat.pos_of_ne_zero hr))
+    have hdq4_le : d * (q % 4) ≤ B * (2 * ((2 * B - 1) * (d / B) * (q % (2 * B)))) := by
+      have := Nat.mul_le_mul_left d (by omega : q % 4 ≤ 3)
+      have := Nat.mul_le_mul_right 3 hd_lt.le
+      have := Nat.mul_le_mul_right (B * (d / B)) h6
+      nlinarith
+    have hp4 := Nat.mul_le_mul_left (4 * d)
+      (hpbs_le_M.trans (Nat.le_mul_of_pos_left _ (by omega : 0 < B)))
+    have hqW := Nat.le_mul_of_pos_left (q * (1 + W)) (by omega : 1 ≤ B)
+    have hmul_lt := Nat.mul_lt_mul_of_pos_left hflat (by omega : 0 < B)
+    have hrhs_le := Nat.mul_le_mul_right q hBmul_le
+    nlinarith
 
 private theorem modulusSwitch_of_lweEncrypt {n q B B_err v : ℕ} {s_in : Fin n → Bool}
     {a : Fin n → ZMod q} {e : ℤ} (he : |e| ≤ (B_err : ℤ))
@@ -1332,7 +1336,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hmargin := margin_of_flat_margin
-    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hq_odd hBd hflat_margin
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hflat_margin
   have hbudget := budget_of_flat_margin (Nat.le_add_left _ _) hflat_margin
   simp only [tfheRadixSubDecodeErrorGame, hk, ↓reduceIte]
   refine succProbability_radixPairErrorGame_shift_eq_one (q := q) (k := k) hk B B_in b_br b_ks
@@ -1554,7 +1558,7 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hmargin := margin_of_flat_margin
-    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hq_odd hBd hflat_margin
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hflat_margin
   have hbudget := budget_of_flat_margin (Nat.le_add_left _ _) hflat_margin
   unfold tfheRadixLtDecodeErrorGame
   dsimp only

@@ -259,19 +259,18 @@ At `k = 0`, returns `pure false` with no sampling. -/
 
 private theorem margin_of_flat_ge {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     {B M b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
-    (hB2 : 2 ≤ B) (hq_odd : Odd q) (hBd : B ∣ d)
+    (hB2 : 2 ≤ B)
     (hM : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
       b_out ℓ_out ≤ M)
     (hflat : 2 * (2 * d * M + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * (1 + W) <
       q * (d / B)) :
     d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
       q * (1 + W) < d * q :=
-  margin_of_flat_margin (B_in := 0) hB2 hq_odd hBd
+  margin_of_flat_margin (B_in := 0) hB2
     (flatMargin_mono (by simpa only [mul_zero, zero_add] using hM) hflat)
 
 private theorem margin_of_guard {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     {B M b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
-    (hB1 : 1 ≤ B) (hq_odd : Odd q) (hBd : B ∣ d)
     (hM : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
       b_out ℓ_out ≤ M)
     (hmargin : B = 1 → d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
@@ -282,7 +281,13 @@ private theorem margin_of_guard {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
       q * (1 + W) < d * q := by
   by_cases h1 : B = 1
   · exact hmargin h1
-  · exact margin_of_flat_ge (by omega) hq_odd hBd hM hflat
+  · have h2 : 2 ≤ B := by
+      by_contra hlt
+      have h0 : B = 0 := by omega
+      subst h0
+      simp only [Nat.div_zero, mul_zero] at hflat
+      exact (Nat.not_lt_zero _ hflat).elim
+    exact margin_of_flat_ge h2 hM hflat
 
 private theorem flat_of_weight {n d q W M : ℕ} {B : ℕ} {s_in : Fin n → Bool}
     (hW : BitString.weight s_in ≤ W)
@@ -430,7 +435,7 @@ private theorem succProbability_radixPairGame_le {n d q ℓ_br ℓ_ks ℓ_pf k :
             (not_not.mp he_A) (not_not.mp he_B) hcbk hksk).trans_eq
       (by simp only [ENNReal.coe_add])
 
-private theorem radixSubgaussian_pair_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero q]
+private theorem radixSubgaussian_pair_le {n d ℓ_br ℓ_ks ℓ_pf k : ℕ}
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
     [Finite Ω_in] [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
     [Fintype Ω_bk] [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
@@ -484,7 +489,6 @@ private theorem radixSubgaussian_pair_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [N
           (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pb : ℝ) ^ 2)))) +
         Real.toNNReal ((d * ℓ_ks : ℝ) *
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) := by
-  have _ := (inferInstance : NeZero q)
   obtain ⟨hA', hB', hbk', hpm', hpb', hks'⟩ := radixSubgaussian_tails B_in B_br B_pf B_ks
     val_in μ_A μ_B σ_in val_bk μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
     hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks
@@ -546,9 +550,7 @@ theorem succProbability_tfheRadixMulDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
         (tfheRadixMul B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct))
     hsIn hS hA hB_err hbk hpm hpb hks fun hk s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B
       hcbk hksk => by
-    have hB1 : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)
-    have hm := margin_of_guard hB1 (hq_odd hk) (hBd hk) (Nat.le_add_left _ _)
-      (hmargin hk) (hflat_margin hk)
+    have hm := margin_of_guard (Nat.le_add_left _ _) (hmargin hk) (hflat_margin hk)
     obtain ⟨out, hout_lt, hout_dec, hout_val⟩ :=
       tfheRadixMul_decode_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
         (fun _ => hBd hk) s_in cbk ksk
@@ -563,7 +565,7 @@ theorem succProbability_tfheRadixMulDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
     exact fun i => (hout_dec i).trans (by rw [← hout_val, Nat.ofDigits_ofFn_div_mod out hout_lt i])
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheRadixMulDecodeErrorGame_le`
-with zero-proxy `σ_* : ℝ≥0`. -/
+allowing `σ_* = 0` without positivity hypotheses. -/
 theorem succProbability_tfheRadixMulDecodeErrorGame_le_of_subgaussian
     {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
@@ -622,7 +624,7 @@ theorem succProbability_tfheRadixMulDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pb : ℝ) ^ 2)))) +
         Real.toNNReal ((d * ℓ_ks : ℝ) *
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
-  radixSubgaussian_pair_le (q := q) B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
+  radixSubgaussian_pair_le B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
     val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
     hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks _ δ_sIn δ_S
       fun _ _ _ _ _ _ hA hB hbk hpm hpb hks =>
@@ -670,7 +672,7 @@ theorem succProbability_tfheRadixMulDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hmargin := margin_of_flat_ge
-    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hq_odd hBd
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0))
     (Nat.le_add_left _ _) hflat_margin
   unfold tfheRadixMulDecodeErrorGame
   dsimp only
@@ -767,9 +769,7 @@ theorem succProbability_tfheRadixMaxDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
         (tfheRadixMax B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct))
     hsIn hS hA hB_err hbk hpm hpb hks fun hk s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B
       hcbk hksk => by
-    have hB1 : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)
-    have hm := margin_of_guard hB1 (hq_odd hk) (hBd hk)
-      ((Nat.le_mul_of_pos_left _ two_pos).trans (le_max_right _ _))
+    have hm := margin_of_guard ((Nat.le_mul_of_pos_left _ two_pos).trans (le_max_right _ _))
       (hmargin hk) (hflat_margin hk)
     obtain ⟨out, hout_lt, hout_dec, hout_val⟩ :=
       tfheRadixMax_decode_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
@@ -785,7 +785,7 @@ theorem succProbability_tfheRadixMaxDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
     exact fun i => (hout_dec i).trans (by rw [← hout_val, Nat.ofDigits_ofFn_div_mod out hout_lt i])
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheRadixMaxDecodeErrorGame_le`
-with zero-proxy `σ_* : ℝ≥0`. -/
+allowing `σ_* = 0` without positivity hypotheses. -/
 theorem succProbability_tfheRadixMaxDecodeErrorGame_le_of_subgaussian
     {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
@@ -845,7 +845,7 @@ theorem succProbability_tfheRadixMaxDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pb : ℝ) ^ 2)))) +
         Real.toNNReal ((d * ℓ_ks : ℝ) *
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
-  radixSubgaussian_pair_le (q := q) B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
+  radixSubgaussian_pair_le B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
     val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
     hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks _ δ_sIn δ_S
       fun _ _ _ _ _ _ hA hB hbk hpm hpb hks =>
@@ -894,7 +894,7 @@ theorem succProbability_tfheRadixMaxDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hmargin := margin_of_flat_ge
-    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hq_odd hBd
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0))
     ((Nat.le_mul_of_pos_left _ two_pos).trans (le_max_right _ _)) hflat_margin
   unfold tfheRadixMaxDecodeErrorGame
   dsimp only
@@ -977,8 +977,7 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ
       hcbk hksk => by
     have hB2 : 2 ≤ B := Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩))
       (hEven hk)
-    have hmargin := margin_of_flat_ge hB2 (hq_odd hk) (hBd hk) (Nat.le_add_right _ _)
-      (hflat_margin hk)
+    have hmargin := margin_of_flat_ge hB2 (Nat.le_add_right _ _) (hflat_margin hk)
     obtain ⟨out, ovf, hout_lt, hovf_lt, hout_dec, hovf_dec, hmod, hiff, _, _⟩ :=
       tfheSignedAdd_decode_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
         (fun _ => hEven hk) (fun _ => hBd hk) s_in cbk ksk
@@ -1005,7 +1004,7 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ
       hovf_dec.trans (by rw [hovf_eq])⟩
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheSignedAddDecodeErrorGame_le`
-with zero-proxy `σ_* : ℝ≥0`. -/
+allowing `σ_* = 0` without positivity hypotheses. -/
 theorem succProbability_tfheSignedAddDecodeErrorGame_le_of_subgaussian
     {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
@@ -1061,7 +1060,7 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pb : ℝ) ^ 2)))) +
         Real.toNNReal ((d * ℓ_ks : ℝ) *
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
-  radixSubgaussian_pair_le (q := q) B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
+  radixSubgaussian_pair_le B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
     val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
     hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks _ δ_sIn δ_S
       fun _ _ _ _ _ _ hA hB hbk hpm hpb hks =>
@@ -1108,7 +1107,7 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hB2 : 2 ≤ B := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)
-  have hmargin := margin_of_flat_ge hB2 hq_odd hBd (Nat.le_add_right _ _) hflat_margin
+  have hmargin := margin_of_flat_ge hB2 (Nat.le_add_right _ _) hflat_margin
   unfold tfheSignedAddDecodeErrorGame
   dsimp only
   rw [ite_eq_right hk]
@@ -1194,8 +1193,7 @@ theorem succProbability_tfheSignedLtDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
       hcbk hksk => by
     have hB2 : 2 ≤ B := Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩))
       (hEven hk)
-    have hmargin := margin_of_flat_ge hB2 (hq_odd hk) (hBd hk) (Nat.le_add_left _ _)
-      (hflat_margin hk)
+    have hmargin := margin_of_flat_ge hB2 (Nat.le_add_left _ _) (hflat_margin hk)
     let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :=
       fun i => lweEncrypt (binarySecret q s_in) (av i)
         (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
@@ -1212,7 +1210,7 @@ theorem succProbability_tfheSignedLtDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
     simpa only [Nat.cast_ite, Nat.cast_one, Nat.cast_zero] using hdec
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheSignedLtDecodeErrorGame_le`
-with zero-proxy `σ_* : ℝ≥0`. -/
+allowing `σ_* = 0` without positivity hypotheses. -/
 theorem succProbability_tfheSignedLtDecodeErrorGame_le_of_subgaussian
     {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
@@ -1269,7 +1267,7 @@ theorem succProbability_tfheSignedLtDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pb : ℝ) ^ 2)))) +
         Real.toNNReal ((d * ℓ_ks : ℝ) *
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
-  radixSubgaussian_pair_le (q := q) B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
+  radixSubgaussian_pair_le B_in B_br B_pf B_ks val_in μ_A μ_B σ_in val_bk μ_bk σ_bk
     val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
     hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks _ δ_sIn δ_S
       fun _ _ _ _ _ _ hA hB hbk hpm hpb hks =>
@@ -1321,7 +1319,7 @@ theorem succProbability_tfheSignedLtDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hB2 : 2 ≤ B := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)
-  have hmargin := margin_of_flat_ge hB2 hq_odd hBd (Nat.le_add_left _ _) hflat_margin
+  have hmargin := margin_of_flat_ge hB2 (Nat.le_add_left _ _) hflat_margin
   unfold tfheSignedLtDecodeErrorGame
   dsimp only
   rw [ite_eq_right hk]
