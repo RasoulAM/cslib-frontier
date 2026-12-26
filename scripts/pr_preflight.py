@@ -271,7 +271,7 @@ CSLIB_PURE_TACTICS = frozenset(
         "ENNRealToNNReal", "ENNRealToReal", "EncLen", "FOOperator", "FinIndex", "FinsetCard",
         "FirstOrder", "Fits", "GameHop", "LRATTauto", "LinarithCast", "LogSpace", "NatDegree",
         "NatFarkas", "NatLog", "Negligible", "OptionMatch", "PMFSwap", "PPT", "PRHL", "PolyTime", "RealLog",
-        "Realize", "RealizeOraclePPT", "RealizePPT", "RealizeRand", "Space", "StrideOmega",
+        "Realize", "RealizeOraclePPT", "RealizePPT", "RealizeRand", "RealizeStore", "Space", "StrideOmega",
         "SumMatch", "SumRing", "SuppCases", "Synthesis", "TotalDegree", "UniformRelabel",
         "UpdateSimp", "ValidProg", "WramOmega",
         "FirstOrder.Simp", "GameHop.Common", "GameHop.HybridStep", "GameHop.ROReprogram",

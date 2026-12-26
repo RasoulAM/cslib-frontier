@@ -738,7 +738,7 @@ def cslibPureTactics : List Name :=
     "ENNRealToReal", "EncLen", "FOOperator", "FinIndex", "FinsetCard", "FirstOrder", "Fits",
     "GameHop", "LRATTauto", "LinarithCast", "LogSpace", "NatDegree", "NatFarkas", "NatLog", "Negligible",
     "OptionMatch", "PMFSwap", "PPT", "PRHL", "PolyTime", "RealLog", "Realize", "RealizeOraclePPT",
-    "RealizePPT", "RealizeRand", "Space", "StrideOmega", "SumMatch", "SumRing", "SuppCases",
+    "RealizePPT", "RealizeRand", "RealizeStore", "Space", "StrideOmega", "SumMatch", "SumRing", "SuppCases",
     "Synthesis", "TotalDegree", "UniformRelabel", "UpdateSimp", "ValidProg", "WramOmega"
   ].map (Name.mkStr3 "CslibFrontier" "Tactic")) ++ [
     `CslibFrontier.Tactic.FirstOrder.Simp, `CslibFrontier.Tactic.GameHop.Common,

@@ -15,10 +15,10 @@ import CslibFrontier.Computability.WordRAM.AddressSpace.RandomizedRename
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Computability.WordRAM.FourRussians.AlgoCorollaries
 import CslibFrontier.Computability.WordRAM.FourRussians.Realize
-import CslibFrontier.DataStructure.WordRAM.AddressSpace.Realize
 import CslibFrontier.DataStructure.WordRAM.FourRussians.AddressSpace.ObliviousReduce
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.Fits
+import CslibFrontier.Tactic.RealizeStore
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -67,9 +67,8 @@ public section
 namespace Cslib.DataStructure.WordRAM.FourRussians
 
 open Cslib.WordRAM
-  (AddressSpaceSig BinOp Fits GlueComputable fits_zero fits_self logWidth ResizeMode
-    AddressSpaceStore)
-open Cslib.WordRAM.Realization (RealizesBounded WordEncoding appendWords memoryCost)
+  (AddressSpaceStore BinOp Fits fits_zero fits_self logWidth ResizeMode)
+open Cslib.WordRAM.Realization (WordEncoding)
 open Cslib.WordRAM.FourRussians hiding capMixedCode
 open Cslib.WordRAM.AddressSpace
 open Cslib.DataStructure (ObliviousSequenceSpec)
@@ -78,7 +77,7 @@ open Cslib.DataStructure.SeedCoupled (LatentState StepOutcome SeqOutcome)
 open Cslib.DataStructure.WordRAM.AddressSpace
 open Cslib.DataStructure.WordRAM.AddressSpace.Randomized
   (CodeExecStore ExecSteps ObliviousPeakFits ObliviousSequenceImpl latentStatePort)
-open scoped ENNReal
+open scoped ENNReal Cslib.WordRAM
 
 /-! ## Specification: operations, stack transition, and oblivious contract -/
 
@@ -183,11 +182,15 @@ private def logPushProg : Store.Prog FullSig Unit := do
   let pos ← Store.grow pState rfl
   Store.write pState rfl pos (x ^^^ m)
 
+private def logPopcount (p : ℕ × ℕ) : Store.Prog QuerySig ℕ :=
+  pure p.2.bitIndices.length
+
 private def logQueryProg : Store.Prog QuerySig Unit := do
   let i ← Store.read pIn 1
   let v ← Store.read pState (1 + i)
-  let _ ← Store.width pState
-  Store.write pOut rfl 0 v.bitIndices.length
+  let sw ← Store.width pState
+  let c ← logPopcount (sw, v)
+  Store.write pOut rfl 0 c
 
 private def logOpProg : Store.Prog FullSig Unit := do
   let tag ← Store.read pIn 0
@@ -357,101 +360,46 @@ private theorem log_init_exec {n w : ℕ} (hw : 2 ≤ w) :
     by simp [latentStatePort, post, Data.set, Data.setAddressSpace],
     fun _ hi => absurd hi (Nat.not_lt_zero _)⟩
 
-private theorem realizes_const {σ : AddressSpaceSig Port} {δ : Type} {k : ℕ}
-    (enc : δ ↪ (Fin k → ℕ)) (c : ℕ) :
-    Store.Realizes σ LogWidthBasis (fun _ => pure c) enc eN
-      (fun w _ _ => True ∧ Fits w c) (fun _ _ => 0) :=
-  Store.Realizes.of_pure_bounded <|
-    RealizesBounded.pure₀ enc eN (fun _ => c) (fun _ _ => c)
-      (P := fun _ => True) (bound := fun _ => c) (fun w _ => Fits w c)
-      (fun _ _ => rfl) (fun _ => GlueComputable.const c fun _ _ => le_rfl)
-      (fun _ _ _ _ h => h)
-
-private theorem realizes_stdBin {σ : AddressSpaceSig Port} {δ : Type} {k : ℕ}
-    (enc : δ ↪ (Fin k → ℕ)) (op : BinOp) (i j : Fin k) :
-    Store.Realizes σ LogWidthBasis (fun d => pure (op.eval (enc d i) (enc d j))) enc eN
-      (fun w d _ => True ∧ Fits w (op.eval (enc d i) (enc d j))) (fun _ _ => 0) :=
-  (Store.Realizes.of_pure_bounded (σ := σ) <|
-    RealizesBounded.pure₀ (B := .standard) enc eN (fun d => op.eval (enc d i) (enc d j))
-      (fun _ v => op.eval (v i) (v j)) (P := fun _ => True)
-      (bound := fun v => max (max (v i) (v j)) (op.eval (v i) (v j)))
-      (fun w v => Fits w (op.eval (v i) (v j))) (fun _ _ => rfl)
-      (fun _ => GlueComputable.bin_standard
-        (GlueComputable.proj i fun _ _ => (le_max_left _ _).trans (le_max_left _ _))
-        (GlueComputable.proj j fun _ _ => (le_max_right _ _).trans (le_max_left _ _))
-        op fun _ _ => le_max_right _ _)
-      (fun _ _ hv _ h => max_lt (max_lt (hv i) (hv j)) h)).mapSimulates
-    (.ofHom (popcountFamily.baseHomWidth (fun _ => 0) id monotone_const monotone_id .standard))
-
 private theorem realizes_popcount :
-    Store.Realizes QuerySig LogWidthBasis
-      (fun p : ℕ × ℕ => pure p.2.bitIndices.length) (WordEncoding.encode (α := ℕ × ℕ)) eN
-      (fun w p _ => BitOpPre popcountBitOp (some w) w p)
-      (fun p _ => memoryCost (bitOpProg popcountBitOp p) ⟨fun _ => 0, 0⟩ + 0) :=
-  Store.Realizes.of_bounded_zero
+    Store.Realizes QuerySig LogWidthBasis logPopcount
+      (WordEncoding.encode (α := ℕ × ℕ)) eN
+      (fun w p _ => BitOpPre popcountBitOp (some w) w p) (fun _ _ => 0) := by
+  have h := Store.Realizes.of_bounded_zero (σ := QuerySig)
+    (f := fun p : ℕ × ℕ => p.2.bitIndices.length)
     (popcountFamily.realizesBounded_widthFriendly ⟨0, Nat.zero_lt_one⟩ (fun _ => 0) id
-      monotone_const monotone_id)
+      monotone_const monotone_id .standard)
     (fun _ p _ => validHistory_bitOpProg _ p _)
     (fun w p _ => congrArg Memory.State.frontier (clientState_bitOpProg _ w p _))
     (fun _ ⟨_, _⟩ ⟨_, hv, _⟩ => by
       rw [clientResult_bitOpProg, dite_eq_left hv]
       rfl)
+  simp only [memoryCost_bitOpProg, Nat.add_zero] at h
+  exact h
 
 private theorem realizes_logOp :
     Store.Realizes FullSig LogWidthBasis (fun _ : Unit => logOpProg) eU eU
       (fun w _ s => logOpSafe w s) (fun _ _ => 0) := by
-  let e1 := appendWords eU eN
-  let e3 := appendWords (appendWords e1 eN) eN
-  let e5 := appendWords (appendWords e3 eN) eN
-  let e7 := appendWords (appendWords e5 eN) eN
-  have hpush := (Store.Realizes.read (σ := FullSig) (B := LogWidthBasis) e3 pIn 1).bind <|
-    (Store.Realizes.read (appendWords e3 eN) pState 0).bind <|
-    (realizes_stdBin e5 .xor 3 4).bind <|
-    (Store.Realizes.grow (σ := FullSig) (appendWords e5 eN) pState rfl).bind <|
-    Store.Realizes.write (σ := FullSig) e7 pState rfl 6 5
-  have hquery := (Store.Realizes.read (σ := QuerySig) (B := LogWidthBasis) e3 pIn 1).bind <|
-    (realizes_stdBin (appendWords e3 eN) .add 1 3).bind <|
-    (Store.Realizes.read e5 pState 4).bind <|
-    (Store.Realizes.width (appendWords e5 eN) pState).bind <|
-    (realizes_popcount.reindex (fun d => (e7 d 6, e7 d 5)) e7 ![6, 5]
-      (fun _ j => match j with | ⟨0, _⟩ => rfl | ⟨1, _⟩ => rfl)).bind <|
-    Store.Realizes.write (σ := QuerySig) (appendWords e7 eN) pOut rfl 0 7
-  have hraw := (realizes_const (σ := FullSig) eU 0).bind <|
-    (realizes_const e1 1).bind <|
-    (Store.Realizes.read (appendWords e1 eN) pIn 0).bind <|
-    Store.Realizes.branch (.eq 2 0) hpush <|
-    Store.Realizes.branch (.eq 2 1)
-      (Store.Realizes.shrink (σ := FullSig) e3 pState rfl) (hquery.weaken querySig_le)
-  refine ((hraw.mono_mul 12 ?_).congr (p' := fun _ => logOpProg) ?_).consequence_valid ?_
-  · intro _ _
-    simp only [memoryCost_bitOpProg]
-    split_ifs <;> omega
-  · intro _
-    dsimp only [logOpProg]
-    exact congrArg (PFunctor.FreeM.bind (Store.read (σ := FullSig) pIn 0)) (funext fun _ =>
-      ite_congr rfl (fun _ => rfl) (fun _ => ite_congr rfl (fun _ => rfl) (fun _ => rfl)))
-  · intro w _ s _ hbd hv ⟨h1, hsw, hfr⟩
-    refine ⟨⟨trivial, fits_zero w⟩, ⟨trivial, h1⟩, trivial, ?_⟩
+  realize [popcountFamily.baseHomWidth (fun _ => 0) id monotone_const monotone_id .standard,
+    realizes_popcount] with hv
+  · have hv' : (Store.spec FullSig w).ValidHistory s ((Store.spec FullSig w).clientHistory s
+        (if (s pIn).mem 0 = 0 then logPushProg
+         else if (s pIn).mem 0 = 1 then Store.shrink pState rfl
+         else Store.weaken querySig_le logQueryProg)) := hv.2
+    rw [ite_eq_left hc] at hv'
+    obtain ⟨⟨_, hx⟩, ⟨_, hm⟩, _⟩ := hv'
+    exact Nat.xor_lt_two_pow hx hm
+  · obtain ⟨_, _, hfr⟩ := h
     have hv' : (Store.spec FullSig w).ValidHistory s ((Store.spec FullSig w).clientHistory s
         (if (s pIn).mem 0 = 0 then logPushProg
          else if (s pIn).mem 0 = 1 then Store.shrink pState rfl
          else Store.weaken querySig_le logQueryProg)) := hv.2
-    split
-    next h0 =>
-      rw [ite_eq_left (show (s pIn).mem 0 = 0 from h0)] at hv'
-      obtain ⟨⟨_, hx⟩, ⟨_, hm⟩, _⟩ := hv'
-      exact ⟨trivial, trivial, ⟨trivial, Nat.xor_lt_two_pow hx hm⟩, trivial, trivial⟩
-    next h0 =>
-      split
-      next _ => exact trivial
-      next h1t =>
-        rw [ite_eq_right (show (s pIn).mem 0 ≠ 0 from h0),
-          ite_eq_right (show (s pIn).mem 0 ≠ 1 from h1t)] at hv'
-        obtain ⟨_, ⟨hlt, _⟩, _⟩ := hv'
-        have hvf := (hbd pState).mem_fits (1 + (s pIn).mem 1)
-        exact ⟨trivial, ⟨trivial, hlt.trans hfr⟩, trivial, trivial,
-          ⟨fun _ hk => hsw.trans_eq (Option.some.inj hk), hvf,
-            (popcountBitOp_le _ ⟨_, hvf⟩).trans_lt (hsw.trans_lt (fits_self w))⟩, trivial⟩
+    rw [ite_eq_right ‹¬(s pIn).mem 0 = 0›, ite_eq_right hc] at hv'
+    obtain ⟨_, ⟨hlt, _⟩, _⟩ := hv'
+    exact hlt.trans hfr
+  · obtain ⟨_, hsw, _⟩ := h
+    have hvf := (hmem pState).mem_fits (1 + (s pIn).mem 1)
+    exact ⟨fun _ hk => hsw.trans_eq (Option.some.inj hk), hvf,
+      (popcountBitOp_le _ ⟨_, hvf⟩).trans_lt (hsw.trans_lt (fits_self w))⟩
 
 private theorem codeExecPeak_capMixedCode {r w bound : ℕ}
     {c : Code FullSig LogWidthBasis r} {x : Data Port r} {post : Data Port r → (Port → ℕ) → Prop}
