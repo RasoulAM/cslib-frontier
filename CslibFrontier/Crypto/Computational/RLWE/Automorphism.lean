@@ -59,11 +59,12 @@ this API.
 * `Cslib.Crypto.RLWE.castPoly_smul_self`: reduction modulo `q` annihilates `q`-multiples.
 * `Cslib.Crypto.RLWE.galoisAutomorph_comp`, `Cslib.Crypto.RLWE.negacyclicEquiv_galoisAutomorph`:
   composition of `τ_k` and agreement with `AdjoinRoot.lift` along `Cslib.Crypto.negacyclicEquiv`.
-* `Cslib.Crypto.RLWE.coeffs_galoisAutomorph`, `Cslib.Crypto.RLWE.mapPoly_galoisAutomorph`,
+* `Cslib.Crypto.RLWE.coeffs_galoisAutomorph`, `Cslib.Crypto.RLWE.galoisAutomorph_injective`,
+  `Cslib.Crypto.RLWE.mapPoly_galoisAutomorph`,
   `Cslib.Crypto.RLWE.coeffs_zero_galoisAutomorph_conj_mul`,
-  `Cslib.Crypto.RLWE.abs_galoisAutomorph_le`: signed-permutation coefficient action, coefficient
-  ring-map commutation, constant-coefficient inner-product identity for `τ_{2d - 1}`, and `ℓ_∞`
-  bound preservation (`≤ B`) when `Nat.Coprime k d`.
+  `Cslib.Crypto.RLWE.abs_galoisAutomorph_le`: signed-permutation coefficient action, injectivity,
+  coefficient ring-map commutation, constant-coefficient inner-product identity for `τ_{2d - 1}`,
+  and `ℓ_∞` bound preservation (`≤ B`) when `Nat.Coprime k d`.
 * `Cslib.Crypto.RLWE.odd_powMod_five`, `Cslib.Crypto.RLWE.galoisAutomorph_powMod_five`: oddness
   and `galoisAutomorph` invariance of `Nat.powMod 5 e (2 * 2 ^ m)` on `Negacyclic R (2 ^ m)`.
 * `Cslib.Crypto.RLWE.zmod_twoMulPow_units_gen`, `Cslib.Crypto.RLWE.zmod_five_pow_halfDim_eq_one`,
@@ -330,6 +331,20 @@ theorem coeffs_galoisAutomorph {R : Type*} [CommRing R] {d : ℕ}
     simp [hne]
   · intro hj
     exact absurd (Finset.mem_univ j) hj
+
+/-- When `Nat.Coprime k d`, the Galois endomorphism `τ_k` is injective over any commutative ring
+`R`. -/
+theorem galoisAutomorph_injective {R : Type*} [CommRing R] {d k : ℕ}
+    (hk : Odd k) (hcop : Nat.Coprime k d) :
+    Function.Injective (galoisAutomorph (R := R) (d := d) k hk) := by
+  intro p₁ p₂ h
+  ext j
+  have hj := congrArg (fun p : Negacyclic R d =>
+    p.coeffs ⟨(j.val * k) % d, Nat.mod_lt _ (lt_of_le_of_lt (Nat.zero_le _) j.isLt)⟩) h
+  rw [coeffs_galoisAutomorph hk hcop p₁ j, coeffs_galoisAutomorph hk hcop p₂ j] at hj
+  have hunit := congrArg (((-1 : R) ^ (j.val * k / d)) * ·) hj
+  simpa only [← mul_assoc, ← pow_add, ← two_mul, even_two_mul,
+    Even.neg_one_pow, one_mul] using hunit
 
 /-- Every output coefficient of `τ_k p` (for `Nat.Coprime k d`) equals a signed input coefficient
 `(-1)^(j * k / d) * p.coeffs j` for a unique `j : Fin d`. -/
