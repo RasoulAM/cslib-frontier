@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Automorphism
 
 import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.Linear
 import CslibFrontier.Crypto.Computational.RLWE.TotalSums
+import CslibFrontier.Probability.StatisticalDistance.Product
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -212,17 +213,10 @@ theorem mkTotalSumsCt_phase_and_noise_le {n m q k : ℕ} (b ℓ η B_ksk B_in : 
         rw [hmat, MKCiphertext.phase_add, hprev_ph, hrot_ph, totalSumsPoly, smul_add, map_add]
         dsimp only
         ac_rfl
-      · have hadd : |(e_prev + e_rot_out).coeffs l| ≤
-            |e_prev.coeffs l| + |e_rot_out.coeffs l| := by
-          simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
-        have hstep := mkTotalSumsNoiseBound_succ n (2 ^ m) b ℓ B_ksk B_in k
-        have hle := add_le_add (hprev_bd l) (hrot_bd l)
-        have hcast :
-            ((2 * mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_in k +
-              mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℕ) : ℤ) =
-            (mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_in (k + 1) : ℤ) := by
-          exact_mod_cast hstep
-        linarith
+      · exact (Negacyclic.abs_add_coeffs_le hprev_bd hrot_bd l).trans_eq
+          (congrArg Nat.cast (by
+            have hstep := mkTotalSumsNoiseBound_succ n (2 ^ m) b ℓ B_ksk B_in k
+            omega))
 
 /-! ### 2. Packed SIMD Row Sum and Total Sum for Multi-Key BGV and BFV -/
 
@@ -275,16 +269,11 @@ private theorem mkTotalSum_phase_and_noise_le {n m q : ℕ} (hm : 1 ≤ m)
   refine ⟨e_rs + e_sw, ?_, fun l => ?_⟩
   · rw [mkTotalSum, MKCiphertext.phase_add, hrs_ph, hsw_ph, smul_add, map_add]
     abel
-  · have hadd : |(e_rs + e_sw).coeffs l| ≤ |e_rs.coeffs l| + |e_sw.coeffs l| := by
-      simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
-    have hstep := mkTotalSumsNoiseBound_succ n (2 ^ m) b ℓ B_ksk B_in (m - 1)
-    rw [Nat.sub_add_cancel hm] at hstep
-    have hcast :
-        ((2 * mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_in (m - 1) +
-          mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk : ℕ) : ℤ) =
-        (mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_in m : ℤ) := by
-      exact_mod_cast hstep
-    linarith [hrs_bd l, hsw_bd l]
+  · exact (Negacyclic.abs_add_coeffs_le hrs_bd hsw_bd l).trans_eq
+      (congrArg Nat.cast (by
+        have hstep := mkTotalSumsNoiseBound_succ n (2 ^ m) b ℓ B_ksk B_in (m - 1)
+        rw [Nat.sub_add_cancel hm] at hstep
+        omega))
 
 /-- Multi-key BGV 1-round smudged decryption of the row sum `mkTotalSumsCt b ℓ rotKeys ct`: every
 column of row `row` recovers `∑ c : Fin (2 ^ m / 2), u row c`. Guards `hq_decomp` by
@@ -323,14 +312,10 @@ theorem batchEquiv_mkRowSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 �
       rw [hph_out, map_add, mapPoly_totalSumsPoly])
     (by
       rw [map_add, mapPoly_totalSumsPoly, hmu, castPoly_smul_self, add_zero])
-    (fun l => by
-      have h1 := abs_totalSumsPoly_le (m - 1) hv l
-      have h2 := BGV.abs_natSmul_coeffs_le (t := t)
-        (fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l
-      have htri : |(totalSumsPoly m (m - 1) v + (t : ℤ) • e_ks).coeffs l| ≤
-          |(totalSumsPoly m (m - 1) v).coeffs l| + |((t : ℤ) • e_ks).coeffs l| := by
-        simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
-      exact (htri.trans (add_le_add h1 h2)).trans_eq (Nat.cast_add _ _).symm) hsm hdec
+    (fun l => Negacyclic.abs_add_coeffs_le (abs_totalSumsPoly_le (m - 1) hv)
+      (BGV.abs_natSmul_coeffs_le (t := t)
+        fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l)
+    hsm hdec
   dsimp only
   rw [hdec_eq, totalSumsPoly_eq_sum, SlotBatching.batchEquiv_rowSum_poly hm ζ hprim,
     RingEquiv.apply_symm_apply]
@@ -383,16 +368,12 @@ theorem batchEquiv_mkTotalSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 
     (by
       rw [map_add, map_add, mapPoly_totalSumsPoly, hmu, mapPoly_galoisAutomorph,
         mapPoly_totalSumsPoly, hmu, castPoly_smul_self, add_zero])
-    (fun l => by
-      have hvt : |v_tot.coeffs l| ≤ (2 ^ m * B_v : ℕ) :=
-        (SlotBatching.abs_add_swap_le (abs_totalSumsPoly_le (m - 1) hv) l).trans_eq
-          (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm]))
-      have h3 := BGV.abs_natSmul_coeffs_le (t := t)
-        (fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l
-      have htri : |(v_tot + (t : ℤ) • e_ks).coeffs l| ≤
-          |v_tot.coeffs l| + |((t : ℤ) • e_ks).coeffs l| := by
-        simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
-      exact (htri.trans (add_le_add hvt h3)).trans_eq (Nat.cast_add _ _).symm) hsm hdec
+    (fun l => Negacyclic.abs_add_coeffs_le
+      (fun r => (SlotBatching.abs_add_swap_le (abs_totalSumsPoly_le (m - 1) hv) r).trans_eq
+        (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm])))
+      (BGV.abs_natSmul_coeffs_le (t := t)
+        fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l)
+    hsm hdec
   dsimp only
   rw [hdec_eq]
   dsimp only [m_rs]
@@ -561,7 +542,7 @@ theorem mkCKKSTotalSums_decrypt_error_le {n m q : ℕ} (b ℓ B_ksk B_in B_sm : 
     (by simpa only [map_add, Nat.cast_one, one_smul] using hph) he_in
   let v_sum := totalSumsPoly m (m - 1) v_msg
   have hcard : 2 ^ m / 2 = 2 ^ (m - 1) := by
-    conv_lhs => rw [← Nat.sub_add_cancel hm, pow_succ, Nat.mul_div_cancel _ two_pos]
+    simpa only [pow_one] using Nat.pow_div hm two_pos
   have herr_sum : ∀ j' : Fin (2 ^ m / 2),
       ‖embedInt hd v_sum j' - (Δ : ℂ) * ∑ r : Fin (2 ^ m / 2), target r‖ ≤
         (2 : ℝ) ^ (m - 1) * ε_m := fun j' => by
@@ -626,13 +607,7 @@ theorem mkTotalSums_multiCombine_closeTo_of_ne_univ {n m q k Q B_sm : ℕ} (b �
         (((2 ^ m * mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk (B_in r) k : ℕ) : ℝ≥0) /
           (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
   rcases Nat.eq_zero_or_pos Q with rfl | hQ
-  · have heq : mkMultiCombineReal η B_sm (fun r => mkTotalSumsCt b ℓ rotKeys (cts r)) s C =
-        mkMultiCombineSim η B_sm (fun r => totalSumsPoly m k (msgs r)) C :=
-      PMF.ext fun x => by
-        simp only [mkMultiCombineReal, mkMultiCombineSim, PMF.piFin_apply,
-          Finset.univ_eq_empty, Finset.prod_empty]
-    simp only [Finset.univ_eq_empty, Finset.sum_empty, heq]
-    exact CloseTo.refl _
+  · exact (CloseTo.piFin_sum (δ := fun _ => 0) fun r => r.elim0).mono (by simp)
   · have hQ0 : Q ≠ 0 := hQ.ne'
     have hstep (r : Fin Q) := mkTotalSumsCt_phase_and_noise_le b ℓ η B_ksk (B_in r)
       (hq_pos hQ0) (hq_decomp hQ0) s rotKeys e_rot (hrot hQ0) (he_rot hQ0)

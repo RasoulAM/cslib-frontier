@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.BSGSLinear
 import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.Linear
+import CslibFrontier.Probability.StatisticalDistance.Product
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -616,14 +617,7 @@ theorem mkBsgsDiag_multiCombine_closeTo_of_ne_univ {n m q Q n₁ n₂ B_sm : ℕ
           mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂) : ℕ) : ℝ≥0) /
           (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
   rcases Nat.eq_zero_or_pos Q with rfl | hQ
-  · have heq : mkMultiCombineReal η B_sm
-        (fun r => mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt (cts r)) s C =
-        mkMultiCombineSim η B_sm (fun r => castPoly (bsgsPoly diagPt (w r))) C :=
-      PMF.ext fun x => by
-        simp only [mkMultiCombineReal, mkMultiCombineSim, PMF.piFin_apply,
-          Finset.univ_eq_empty, Finset.prod_empty]
-    simp only [Finset.univ_eq_empty, Finset.sum_empty, heq]
-    exact CloseTo.refl _
+  · exact (CloseTo.piFin_sum (δ := fun _ => 0) fun r => r.elim0).mono (by simp)
   · have hQ0 : Q ≠ 0 := hQ.ne'
     choose e_ks hph_out hbd_ks using fun r : Fin Q =>
       mkBsgsDiag_phase_and_noise_le b ℓ η B_ksk B_diag (fun _ => hq_pos hQ0)
