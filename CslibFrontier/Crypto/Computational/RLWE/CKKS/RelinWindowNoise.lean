@@ -27,11 +27,12 @@ evaluations (`CKKS.ChebyshevNoise`, `CKKS.InverseApproxNoise`, and sibling level
 modules), avoiding dependencies on polynomial-approximation leaves such as `CKKS.Chebyshev`
 (background: [CheonKimKimSong2017], [Hoeffding1963], [Vershynin2018]):
 
-1. **Windowed relinearization-key law and bind reduction** (`ckksWindowRelinKeyLaw`,
-   `toOuterMeasure_relinWindow_bind_le`): samples a contiguous window of `w + 1` active
-   relinearization keys at levels `ℓ + 1, ..., ℓ + w + 1` via `Probability.PMF.pi` and `kskLaw`,
-   fills inactive levels deterministically with noiseless `kskEncrypt`, and peels the secret and
-   key-switching tail bounds to expose `P.ValidRelinKeys`.
+1. **Windowed relinearization-key law and bind reductions** (`ckksWindowRelinKeyLaw`,
+   `toOuterMeasure_relinWindow_bind_le`, `toOuterMeasure_sparseRelin_bind_le`): samples a
+   contiguous window of `w + 1` active relinearization keys at levels `ℓ + 1, ..., ℓ + w + 1` via
+   `Probability.PMF.pi` and `kskLaw`, fills inactive levels deterministically with noiseless
+   `kskEncrypt`, and peels the secret and key-switching tail bounds (dropping unread `PMF.pure 0`
+   gap levels outside the range of `toWin : Fin n → Fin (w + 1)`) to expose `P.ValidRelinKeys`.
 2. **Shifted encoding error and sub-Gaussian polynomial tails** (`embedInt_encode_shift_sub_le`,
    `toOuterMeasure_polyOfCoeffLaw_mul_le`, `toOuterMeasure_embed_poly_le`,
    `toOuterMeasure_shift_embed_bind_le`): wraps `norm_embedInt_encode_sub_le` for shifted input
@@ -62,6 +63,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_relinWindow_bind_le`: tail union bound peeling the secret
   and contiguous relinearization-key window to expose `P.ValidRelinKeys`.
+* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_sparseRelin_bind_le`: sparse-window specialization
+  dropping unread `PMF.pure 0` gap levels outside the range of a map `toWin : Fin n → Fin (w + 1)`.
 * `Cslib.Crypto.RLWE.CKKS.embedInt_encode_shift_sub_le`: canonical-embedding error bound for an
   encoded message plus error `e` and shift `shift`.
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_polyOfCoeffLaw_mul_le`: coefficient-`ℓ_∞` sub-Gaussian
@@ -155,6 +158,58 @@ theorem toOuterMeasure_relinWindow_bind_le {m ℓ w : ℕ} (P : LeveledParams m)
   · rw [dite_eq_right hk]
     exact ⟨0, isKSK_kskEncrypt P.b (castPoly (q := P.q k) s_key)
       ((castPoly (q := P.q k) s_key) ^ 2) 0 0, fun _ _ => by simp⟩
+
+/-- Outer-measure union bound peeling `secretLaw` and a sparse `ckksWindowRelinKeyLaw P ℓ w`
+whose unread gap levels outside the range of a general map `toWin : Fin n → Fin (w + 1)`
+sample deterministic zero error `PMF.pure 0`, charging only the active levels `toWin k`. -/
+theorem toOuterMeasure_sparseRelin_bind_le {m ℓ w n : ℕ} (P : LeveledParams m)
+    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m)))
+    (winLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (toWin : Fin n → Fin (w + 1))
+    (hwin_gap : ∀ j, j ∉ Set.range toWin → winLaw j = PMF.pure 0)
+    (hwin_eq : ∀ k, winLaw (toWin k) = rlkErrLaw k)
+    (ev : Set Bool)
+    (cont : Negacyclic ℤ (2 ^ m) → ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) →
+      PMF Bool)
+    (δ_s err : ℝ≥0) (δ_rlk : Fin n → ℝ≥0)
+    (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
+    (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
+      δ_rlk k)
+    (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
+      (cont s_key rlk).toOuterMeasure ev ≤ err) :
+    (secretLaw.bind fun s_key =>
+      (ckksWindowRelinKeyLaw P ℓ w s_key winLaw).bind fun rlk =>
+      cont s_key rlk).toOuterMeasure ev ≤
+      (δ_s + err + ∑ k : Fin n, (P.ksLen (ℓ + 1 + (toWin k).val) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
+  let δ_win : Fin (w + 1) → ℝ≥0 := fun j =>
+    ∑ k ∈ Finset.univ.filter (fun k => toWin k = j), δ_rlk k
+  have hwin : ∀ j : Fin (w + 1),
+      (winLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
+        (δ_win j : ℝ≥0∞) := fun j => by
+    by_cases h : ∃ k, toWin k = j
+    · obtain ⟨k, rfl⟩ := h
+      rw [hwin_eq k]
+      exact (hrlk k).trans (ENNReal.coe_le_coe.mpr
+        (Finset.single_le_sum (f := δ_rlk) (fun _ _ => zero_le)
+          (Finset.mem_filter.mpr ⟨Finset.mem_univ k, rfl⟩)))
+    · rw [hwin_gap j (by simpa only [Set.mem_range] using h)]
+      exact (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he i => by
+        rw [(PMF.mem_support_pure_iff (0 : Negacyclic ℤ (2 ^ m)) e).mp he]
+        simp).trans (zero_le)
+  refine (toOuterMeasure_relinWindow_bind_le P secretLaw winLaw ev cont δ_s err δ_win hs hwin
+    hgood).trans_eq ?_
+  congr 2
+  calc ∑ j : Fin (w + 1), (P.ksLen (ℓ + 1 + j.val) : ℝ≥0) * δ_win j
+      = ∑ j : Fin (w + 1),
+          ∑ k ∈ Finset.univ.filter (fun k => toWin k = j),
+            (P.ksLen (ℓ + 1 + (toWin k).val) : ℝ≥0) * δ_rlk k :=
+        Finset.sum_congr rfl fun j _ => by
+          rw [Finset.mul_sum]
+          exact Finset.sum_congr rfl fun k hk => by
+            rw [(Finset.mem_filter.mp hk).2]
+    _ = ∑ k : Fin n, (P.ksLen (ℓ + 1 + (toWin k).val) : ℝ≥0) * δ_rlk k :=
+        Finset.sum_fiberwise Finset.univ toWin _
 
 /-- Canonical-embedding error bound for `encode hm Δ z + (e + shift)` around the shifted slot
 vector `z j + Δ⁻¹ * embedInt shift j`, reusing `norm_embedInt_encode_sub_le`. -/
