@@ -262,7 +262,7 @@ theorem ScratchReg.at_write {s r v j : ℕ} {g : List ℕ} (hr : ScratchReg Ok Y
     by rw [getD_write_ne hrg.symm]; exact hA.2.2.1, hA.2.2.2⟩
 
 /-- The row call and the cursor do not read a register outside them. -/
-private theorem call_write {r v : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
+theorem call_write {r v : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
     A.call concreteParams.m Y (write g r v) = A.call concreteParams.m Y g ∧
       Y.curAt (write g r v) = Y.curAt g :=
   ⟨RowArgIdx.call_congr fun _ hr' => getD_write_ne fun h => hr (h ▸ List.mem_cons_of_mem _ hr'),

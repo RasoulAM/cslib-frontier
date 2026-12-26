@@ -161,6 +161,15 @@ theorem iterate_succ_coordinate (j : ℕ) :
         (dyadicSlack (groups M) j) := by
   rw [iterate]
 
+/-- The retained positions after the group `j` are the representatives of the candidates that
+the group keeps (`keep`), by ordinal (the interface of `iterate` for the positions). -/
+theorem iterate_succ_position (j : ℕ) :
+    (iterate X K b ηBits M increment (j + 1)).position =
+      nthPos (X.count (compatibleCapacity K (groups M)) j)
+        (fun c => (iterate X K b ηBits M increment j).keep X K b ηBits M increment j c = true)
+        ((iterate X K b ηBits M increment j).representatives X K M j) := by
+  rw [iterate]
+
 /-- **The looked-up digits are normalized**: before the first group they are zero, and after a
 group the coordinates and the default are shifted and clipped to `[-1, 1]`. -/
 theorem abs_streamVal_iterate_lookup_le (j count : ℕ) (y : ι) (ν : Fin 2) :
