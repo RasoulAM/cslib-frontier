@@ -11,6 +11,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.TFHEVariance
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.Automorphic
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.WindowedAutomorphic
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.Concrete
+import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixDiv
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.SignedPBS
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -63,6 +64,10 @@ External-module tests and multi-premise non-vacuity witnesses for
    `approxSignedBlindRotate` (`n = 4, 8, 16`) and `approxSignedPBS` (`n = 8, 16`) under both
    approximate (`shift = 2, ℓ = 3`) and exact (`shift = 0, ℓ = 4`) signed gadgets at `q = 16384`,
    plus a wrong-key negative check at `n = 16`.
+9. **Non-degenerate radix-`2 ^ w` division witnesses (`section RadixWitnesses`)**: exercises
+   `tfheRadixDivMod_decode_correct` at `d = 12, q = 2 ^ 28 - 1, w = 2, k = 2` with distinct
+   nonzero masks and non-cancelling errors (`13 / 3 = 4 rem 1`, `5 / 7 = 0 rem 5`,
+   `12 / 4 = 3 rem 0`, and totalized `13 / 0 = 15 rem 13`).
 -/
 
 set_option linter.privateModule false
@@ -1206,3 +1211,144 @@ private meta def runMaterializedSignedPBS (n ℓ shift : ℕ) : ℕ :=
   runMaterializedSignedPBS 8 4 0)
 
 end SignedPBS
+
+section RadixWitnesses
+
+private abbrev witDivQ : ℕ := 268435455
+
+private abbrev witDivBfd : ℕ := fullDomainPBSNoiseBound 1 12 1 28 1 1 1 28 1 1 28 1 1 28
+
+private def witDivS : Negacyclic ℤ 12 :=
+  Negacyclic.ofCoeffs fun i => if i.val ≤ 2 then 1 else 0
+
+private def witDivCBK : CircuitBootKey 1 12 witDivQ 28 28 :=
+  let S : Negacyclic (ZMod witDivQ) 12 := castPoly witDivS
+  let mk (out : Negacyclic (ZMod witDivQ) 12) : PrivFuncKSKey 12 12 witDivQ 28 :=
+    ⟨fun i => kskEncrypt 1 S (S.coeffs i • out) (fun _ => 2) (fun _ => 1),
+      kskEncrypt 1 S out (fun _ => 3) (fun _ => 1)⟩
+  ⟨fun i => rgswEncrypt 1 S (if (![true] : Fin 1 → Bool) i then 1 else 0) 1 3
+      (fun _ => 1) (fun _ => 1), mk (-S), mk 1⟩
+
+private def witDivKSK : LWEKeySwitchKey 12 1 witDivQ 28 :=
+  ⟨fun j r => ⟨![2], ![2] ⬝ᵥ binarySecret witDivQ ![true] +
+    (2 ^ (r.val * 1) : ZMod witDivQ) * (castPoly witDivS).coeffs j + 1⟩⟩
+
+private theorem witDiv_keys :
+    ValidFDPBSKeys (n := 1) (d := 12) (q := witDivQ) (ℓ_br := 28) (ℓ_ks := 28) (ℓ_pf := 28)
+      1 1 1 1 28 1 1 1 1 ![true] witDivCBK witDivKSK where
+  hq_odd := ⟨134217727, by decide⟩
+  hq_br := by decide
+  hq_ks := by decide
+  hq_pf := by decide
+  hq_out := by decide
+  hmargin := by decide
+  valid :=
+    ⟨witDivS, fun _ _ => 1, fun _ _ => 1, fun _ _ => 1, fun _ _ => 1, fun _ => 1, fun _ => 1,
+      fun _ _ => 1, fun r => by
+        simp only [witDivS, Negacyclic.coeffs_ofCoeffs]
+        split_ifs <;> decide,
+      ⟨fun _ => isRGSW_rgswEncrypt _ _ _ _ _ _ _,
+        ⟨fun _ => isKSK_kskEncrypt _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _⟩,
+        ⟨fun _ => isKSK_kskEncrypt _ _ _ _ _, isKSK_kskEncrypt _ _ _ _ _⟩⟩,
+      fun _ _ r => by simpa using Negacyclic.abs_one_coeffs_le (d := 12) r,
+      fun _ _ r => by simpa using Negacyclic.abs_one_coeffs_le (d := 12) r,
+      fun _ _ r => by simpa using Negacyclic.abs_one_coeffs_le (d := 12) r,
+      fun _ r => by simpa using Negacyclic.abs_one_coeffs_le (d := 12) r,
+      fun _ _ r => by simpa using Negacyclic.abs_one_coeffs_le (d := 12) r,
+      fun _ r => by simpa using Negacyclic.abs_one_coeffs_le (d := 12) r,
+      fun _ _ => by
+        simp only [witDivKSK, LWECiphertext.phase]
+        ring,
+      fun _ _ => by simp⟩
+
+private def witDivCt (a : Fin 1 → ZMod witDivQ) (e : ℤ) (v : ℕ) : LWECiphertext 1 witDivQ :=
+  ⟨a, a ⬝ᵥ binarySecret witDivQ ![true] + (((v * (witDivQ / 8) : ℕ) : ℤ) + e : ZMod witDivQ)⟩
+
+private theorem witDiv_enc (a : Fin 1 → ZMod witDivQ) (e : ℤ) (he : |e| ≤ 2)
+    (v : ℕ) (hv : v < 4) : EncryptsLimb 8 ![true] witDivBfd (witDivCt a e v) v :=
+  ⟨by omega, e, by
+    simp only [witDivCt, LWECiphertext.phase]
+    ring,
+    he.trans (by decide : (2 : ℤ) ≤ witDivBfd)⟩
+
+private theorem witDiv_ofDigits_two (x y : ℕ) :
+    Nat.ofDigits (2 ^ 2) (List.ofFn ![x, y]) = x + y * 4 := by
+  simp [Nat.ofDigits, mul_comm]
+
+-- W1a: `k = 2, w = 2` (`B = 4, 4 ∣ 12, Odd q = 2 ^ 28 - 1`), distinct nonzero masks `![1], ![2]`
+-- and non-cancelling errors `1, 2`: exact `13 / 3 = 4 rem 1` and `5 / 7 = 0 rem 5`.
+example :
+    let mkA (v : Fin 2 → ℕ) : Fin 2 → LWECiphertext 1 witDivQ := fun i => witDivCt ![1] 1 (v i)
+    let mkB (v : Fin 2 → ℕ) : Fin 2 → LWECiphertext 1 witDivQ := fun i => witDivCt ![2] 2 (v i)
+    let d1 := tfheRadixDivMod 2 1 1 1 1 28 witDivCBK witDivKSK (mkA ![1, 3]) (mkB ![3, 0])
+    let d2 := tfheRadixDivMod 2 1 1 1 1 28 witDivCBK witDivKSK (mkA ![1, 1]) (mkB ![3, 1])
+    (∃ q₁ r₁ : Fin 2 → ℕ, (∀ i, q₁ i < 4) ∧ (∀ i, r₁ i < 4) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d1.1.get i).phase (binarySecret witDivQ ![true])) =
+        (q₁ i : ZMod 8)) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d1.2.get i).phase (binarySecret witDivQ ![true])) =
+        (r₁ i : ZMod 8)) ∧
+      Nat.ofDigits 4 (List.ofFn q₁) = 4 ∧ Nat.ofDigits 4 (List.ofFn r₁) = 1 ∧
+      q₁ = ![0, 1] ∧ r₁ = ![1, 0]) ∧
+    (∃ q₂ r₂ : Fin 2 → ℕ, (∀ i, q₂ i < 4) ∧ (∀ i, r₂ i < 4) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d2.1.get i).phase (binarySecret witDivQ ![true])) =
+        (q₂ i : ZMod 8)) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d2.2.get i).phase (binarySecret witDivQ ![true])) =
+        (r₂ i : ZMod 8)) ∧
+      Nat.ofDigits 4 (List.ofFn q₂) = 0 ∧ Nat.ofDigits 4 (List.ofFn r₂) = 5) := by
+  obtain ⟨q₁, r₁, hq₁, hr₁, hqd₁, hrd₁, hd₁, -⟩ :=
+    tfheRadixDivMod_decode_correct (k := 2) 2 witDivBfd 1 1 1 1 28 1 1 1 1
+      (fun _ _ => by decide) ![true] witDivCBK witDivKSK (fun _ _ => witDiv_keys)
+      (fun _ _ => by decide) _ _ ![1, 3] ![3, 0] (by decide) (by decide)
+      (fun _ _ i => witDiv_enc ![1] 1 (by decide) _ (by fin_cases i <;> decide))
+      (fun _ _ i => witDiv_enc ![2] 2 (by decide) _ (by fin_cases i <;> decide))
+  obtain ⟨q₂, r₂, hq₂, hr₂, hqd₂, hrd₂, hd₂, -⟩ :=
+    tfheRadixDivMod_decode_correct (k := 2) 2 witDivBfd 1 1 1 1 28 1 1 1 1
+      (fun _ _ => by decide) ![true] witDivCBK witDivKSK (fun _ _ => witDiv_keys)
+      (fun _ _ => by decide) _ _ ![1, 1] ![3, 1] (by decide) (by decide)
+      (fun _ _ i => witDiv_enc ![1] 1 (by decide) _ (by fin_cases i <;> decide))
+      (fun _ _ i => witDiv_enc ![2] 2 (by decide) _ (by fin_cases i <;> decide))
+  rw [witDiv_ofDigits_two, witDiv_ofDigits_two] at hd₁ hd₂
+  obtain ⟨hq1_eq, hr1_eq⟩ := hd₁ (by decide)
+  obtain ⟨hq2_eq, hr2_eq⟩ := hd₂ (by decide)
+  exact ⟨⟨q₁, r₁, hq₁, hr₁, hqd₁, hrd₁, hq1_eq, hr1_eq,
+      Nat.ofDigits_ofFn_inj hq₁ (by decide) (hq1_eq.trans (by decide)),
+      Nat.ofDigits_ofFn_inj hr₁ (by decide) (hr1_eq.trans (by decide))⟩,
+    ⟨q₂, r₂, hq₂, hr₂, hqd₂, hrd₂, hq2_eq, hr2_eq⟩⟩
+
+-- W1b: Exact divisibility `12 / 4 = 3 rem 0` and totalized division by zero `13 / 0 = 15 rem 13`.
+example :
+    let mkA (v : Fin 2 → ℕ) : Fin 2 → LWECiphertext 1 witDivQ := fun i => witDivCt ![1] 1 (v i)
+    let mkB (v : Fin 2 → ℕ) : Fin 2 → LWECiphertext 1 witDivQ := fun i => witDivCt ![2] 2 (v i)
+    let d1 := tfheRadixDivMod 2 1 1 1 1 28 witDivCBK witDivKSK (mkA ![0, 3]) (mkB ![0, 1])
+    let d2 := tfheRadixDivMod 2 1 1 1 1 28 witDivCBK witDivKSK (mkA ![1, 3]) (mkB ![0, 0])
+    (∃ q₁ r₁ : Fin 2 → ℕ, (∀ i, q₁ i < 4) ∧ (∀ i, r₁ i < 4) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d1.1.get i).phase (binarySecret witDivQ ![true])) =
+        (q₁ i : ZMod 8)) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d1.2.get i).phase (binarySecret witDivQ ![true])) =
+        (r₁ i : ZMod 8)) ∧
+      Nat.ofDigits 4 (List.ofFn q₁) = 3 ∧ Nat.ofDigits 4 (List.ofFn r₁) = 0) ∧
+    (∃ q₂ r₂ : Fin 2 → ℕ, (∀ i, q₂ i < 4) ∧ (∀ i, r₂ i < 4) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d2.1.get i).phase (binarySecret witDivQ ![true])) =
+        (q₂ i : ZMod 8)) ∧
+      (∀ i, ZMod.modulusSwitch 8 ((d2.2.get i).phase (binarySecret witDivQ ![true])) =
+        (r₂ i : ZMod 8)) ∧
+      Nat.ofDigits 4 (List.ofFn q₂) = 15 ∧ Nat.ofDigits 4 (List.ofFn r₂) = 13) := by
+  obtain ⟨q₁, r₁, hq₁, hr₁, hqd₁, hrd₁, hd₁, -⟩ :=
+    tfheRadixDivMod_decode_correct (k := 2) 2 witDivBfd 1 1 1 1 28 1 1 1 1
+      (fun _ _ => by decide) ![true] witDivCBK witDivKSK (fun _ _ => witDiv_keys)
+      (fun _ _ => by decide) _ _ ![0, 3] ![0, 1] (by decide) (by decide)
+      (fun _ _ i => witDiv_enc ![1] 1 (by decide) _ (by fin_cases i <;> decide))
+      (fun _ _ i => witDiv_enc ![2] 2 (by decide) _ (by fin_cases i <;> decide))
+  obtain ⟨q₂, r₂, hq₂, hr₂, hqd₂, hrd₂, -, hz₂⟩ :=
+    tfheRadixDivMod_decode_correct (k := 2) 2 witDivBfd 1 1 1 1 28 1 1 1 1
+      (fun _ _ => by decide) ![true] witDivCBK witDivKSK (fun _ _ => witDiv_keys)
+      (fun _ _ => by decide) _ _ ![1, 3] ![0, 0] (by decide) (by decide)
+      (fun _ _ i => witDiv_enc ![1] 1 (by decide) _ (by fin_cases i <;> decide))
+      (fun _ _ i => witDiv_enc ![2] 2 (by decide) _ (by fin_cases i <;> decide))
+  rw [witDiv_ofDigits_two, witDiv_ofDigits_two] at hd₁ hz₂
+  obtain ⟨hq1_eq, hr1_eq⟩ := hd₁ (by decide)
+  obtain ⟨hq2_eq, hr2_eq⟩ := hz₂ (by decide)
+  exact ⟨⟨q₁, r₁, hq₁, hr₁, hqd₁, hrd₁, hq1_eq, hr1_eq⟩,
+    ⟨q₂, r₂, hq₂, hr₂, hqd₂, hrd₂, hq2_eq, hr2_eq⟩⟩
+
+end RadixWitnesses
