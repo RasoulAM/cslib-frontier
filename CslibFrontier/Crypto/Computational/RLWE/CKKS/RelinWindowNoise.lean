@@ -16,8 +16,6 @@ import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.Ring
 
@@ -137,8 +135,7 @@ theorem toOuterMeasure_relinWindow_bind_le {m ℓ w : ℕ} (P : LeveledParams m)
       (cont s_key rlk).toOuterMeasure ev ≤ err) :
     (secretLaw.bind fun s_key => (ckksWindowRelinKeyLaw P ℓ w s_key rlkErrLaw).bind fun rlk =>
       cont s_key rlk).toOuterMeasure ev ≤
-      ((δ_s + err + ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) :
-        ℝ≥0∞) := by
+      (δ_s + err + ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
   let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
   simp only [ckksWindowRelinKeyLaw, pmf_norm, PMF.bind_map, ENNReal.coe_add]
   set S_rlk : ℝ≥0 := ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k
@@ -185,9 +182,8 @@ theorem toOuterMeasure_polyOfCoeffLaw_mul_le {d : ℕ} {Ω : Type*} [Finite Ω]
     (hsub : ∀ i, HasSubgaussianMGF (fun y => (val y : ℝ)) (σ ^ 2) (μ i).toMeasure) :
     ((Probability.PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun i => val (ω i)).toOuterMeasure
       {e | ¬ ∀ i, |e.coeffs i| ≤ (B : ℤ)} ≤
-      (((d : ℝ≥0) *
-        Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))) : ℝ≥0) :
-        ℝ≥0∞) :=
+      ((d : ℝ≥0) *
+        Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))) : ℝ≥0) :=
   (toOuterMeasure_polyOfCoeffLaw_le μ val σ B hsub).trans_eq (by
     rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast])
 
