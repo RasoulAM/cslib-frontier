@@ -9033,23 +9033,29 @@ register_result "rsa-hash-collision-resistance" where
     efficiently samplable, and the assumption is Boneh–Shoup's when gen is their RSAGen(ℓ, e) \
     for a prime e. Conclusion: H_rsa(a, b) = a^e y^b mod N (rsaHash, p. 415), keyed by (N, e, y) \
     with y drawn by the certified strict-PPT fair-coin sampler rsaHashSampleBase \
-    (isPPTOn_rsaHashSampleBase, isPPTOn_rsaHashKeyGenProb; rsaHashSetupProb), which runs n \
-    independent trials of N.size + n fair bits reduced mod N and returns the first residue coprime \
-    to N (falling back to 1), is collision resistant (CollisionResistantForOn: Attack Game 8.1 and \
-    Definitions 8.1–8.2, pp. 290–291) on its domain Z_N^* × I_e against uniform strict PPT finders \
-    given 1^n and the key. Because φ(N)/N ≥ 1/3 for distinct primes p and q, rsaHashSampleBase is \
-    within total-variation distance (2/3)^n + n/2^n of exact uniform sampling on Z_N^* \
-    (closeTo_rsaHashSampleBase, closeTo_rsaHashSetupProb), where the source draws y exactly \
-    uniformly. Messages are words: validRSAHashInput accepts the canonical encodings of pairs \
-    (a, b) with a < N coprime to N and b < e, so distinct valid words are distinct pairs; digests \
-    are natural numbers below N. The proof's B′ is rsaHashToRSA, certified strict PPT \
-    (isPPT_rsaHashToRSA), and Theorem 10.5 (RSAOneWay.rsaUnitOneWay) passes from the unit-preimage \
-    game to the RSA game; RSAUnitOneWay.collisionResistantForOn_rsaHashProb states the conclusion \
-    from that variant assumption. Hash evaluation and the domain test are polynomial time \
+    (isPPTOn_rsaHashSampleBase, isPPTOn_rsaHashKeyGenProb; rsaHashSetupProb), which runs n + 1 \
+    independent trials of N.size + (n + 1) fair bits reduced mod N and returns the first \
+    nontrivial unit residue 1 < r coprime to N (falling back to if N ≤ 1 then 1 else N - 1, \
+    which is the nontrivial unit N - 1 > 1 on every RSADesc, specifically excluding y = 1), is \
+    collision resistant (CollisionResistantForOn: Attack Game 8.1 and Definitions 8.1-8.2, \
+    pp. 290-291) on its domain Z_N^* × I_e against uniform strict PPT finders given 1^n and the \
+    key. Excluding the trivial base y = 1 (with n + 1 ≥ 1 trials) and returning Option ℕ from \
+    rsaHash (some (a^e y^b mod N) when validRSAHashInput holds and none on malformed or \
+    out-of-domain words) are library-hardening guards beyond the source's uniform Z_N^* draw and \
+    typed domain. Because (φ(N) - 1)/N ≥ 1/6 for distinct primes p and q, rsaHashSampleBase is \
+    within total-variation distance (5/6)^(n+1) + (n+1)/2^(n+1) of exact uniform nontrivial-unit \
+    sampling rsaHashNontrivialSetup (closeTo_rsaHashSampleBase, closeTo_rsaHashSetupProb). \
+    Messages are words: validRSAHashInput accepts the canonical encodings of pairs (a, b) with \
+    a < N coprime to N and b < e, so distinct valid words are distinct pairs. The proof's B′ is \
+    rsaHashToRSA, certified strict PPT (isPPT_rsaHashToRSA), which runs the collision finder and \
+    maps challenge y = 1 to 1 so conditioning on y ≠ 1 incurs zero reduction loss, and Theorem \
+    10.5 (RSAOneWay.rsaUnitOneWay) passes from the unit-preimage game to the RSA game; \
+    RSAUnitOneWay.collisionResistantForOn_rsaHashProb states the conclusion from that variant \
+    assumption. Hash evaluation and the domain test are polynomial time \
     (computableInPolyTime_rsaHash, computableInPolyTime_validRSAHashInput). Asymptotic; \
-    succProbability_collisionGameFor_rsaHashProb_le_rsaInversionGame adds (2/3)^n + n/2^n to the \
-    exact ideal-sampling bound (10.3) succProbability_collisionGameFor_rsaHash_le_rsaInversionGame \
-    in RSAHash.lean."
+    succProbability_collisionGameFor_rsaHashProb_le_rsaInversionGame adds \
+    (5/6)^(n+1) + (n+1)/2^(n+1) to the ideal-sampling bound (10.3) \
+    succProbability_collisionGameFor_rsaHash_le_rsaInversionGame in RSAHash.lean."
 
 register_result "rsa-crt-fault-attack" where
   title := "RSA-CRT inversion is correct for odd primes, and a fault in its mod-p half reveals \

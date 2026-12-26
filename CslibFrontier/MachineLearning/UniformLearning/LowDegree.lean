@@ -105,7 +105,7 @@ average of `y_j χ_S(x_j)` over the examples, reading the labels as signs. -/
 
 /-- The hypothesis of the low-degree algorithm of degree `t`: the sign of the empirical Fourier
 expansion `∑_{#S ≤ t} c̃(S) χ_S` truncated at degree `t`. -/
-noncomputable def lowDegreeHypothesis (t : ℕ) (e : LabeledSample (ι → Bool) Bool m) :
+@[expose] noncomputable def lowDegreeHypothesis (t : ℕ) (e : LabeledSample (ι → Bool) Bool m) :
     (ι → Bool) → Bool :=
   signRound fun x => ∑ S with #S ≤ t, empiricalCoeff e S * chi ℝ S x
 

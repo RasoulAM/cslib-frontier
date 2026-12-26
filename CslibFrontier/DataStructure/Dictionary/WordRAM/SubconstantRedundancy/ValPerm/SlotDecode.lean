@@ -42,8 +42,7 @@ codes (`1 ≤ ℓ ≤ depth + 1`) to physical bit offsets inside `streamBase`:
   `PoolSlotValid`, `readExtSlotLvl`, `readExtSlotIdx`, `decodeSlotOff`: pure bit-offset decoders
   and per-slot validity predicates.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm.SlotDecodeLayout`,
-  `ValidActiveSlotCode`, `DecodePoolSlotPre`, `DecodeSlotPre`: layout, active-code, and safety
-  predicates.
+  `ValidActiveSlotCode`, `DecodeSlotPre`: layout, active-code, and safety predicates.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm.decodePoolSlotProg`,
   `decodeSlotProg`: parameter-free `Memory.Prog` decoders.
 
@@ -53,10 +52,11 @@ codes (`1 ≤ ℓ ≤ depth + 1`) to physical bit offsets inside `streamBase`:
   and injectivity for `packSlotCode`.
 * `valPoolBitOff_le_decodeSlotOff`: lower bound placing every decoded bit offset at or above
   `dec.pool.valPoolBitOff` when the payload and leaf-slot bases lie there.
-* `realizes_decodePoolSlot`, `decodePoolSlot_framedTriple`: `Realizes .exact` (`work = 0`) and
-  `Memory.FramedTriple` (`cost ≤ 4`, read-only `∅`) for `decodePoolSlotProg`.
-* `realizes_decodeSlot`, `decodeSlot_framedTriple`: `Realizes .exact` (`work = 0`) and
-  `Memory.FramedTriple` (`cost ≤ 52`, read-only `∅`) for `decodeSlotProg`.
+* `decodePoolSlot_framedTriple`: `Memory.FramedTriple` (`cost ≤ 4`, read-only `∅`) for
+  `decodePoolSlotProg`.
+* `realizesBounded_decodeSlot`, `decodeSlot_framedTriple`: frontier-bounded
+  `RealizesBounded .exact` (`work = 0`) and `Memory.FramedTriple` (`cost ≤ 52`, read-only `∅`) for
+  `decodeSlotProg`.
 
 ## References
 
@@ -363,7 +363,7 @@ private theorem dirRootTailPosIdx_eq {p : RootPoolEnv} (hss : 1 ≤ p.slabSize) 
       pure (p.valPoolBitOff + (p.poolCap - 1 - t) * p.valBits)
 
 /-- Safety precondition for `decodePoolSlotProg`. -/
-@[expose] def DecodePoolSlotPre (w : ℕ) : (RootPoolEnv × ℕ) × ℕ → Memory.State → Prop
+private def DecodePoolSlotPre (w : ℕ) : (RootPoolEnv × ℕ) × ℕ → Memory.State → Prop
   | ((p, u1), s), st =>
     ∃ totalBits V, RootPoolEnvValid w totalBits V p ∧
       p.streamBase + BitPackedArray.packedWords totalBits 1 w ≤ st.frontier ∧
@@ -389,12 +389,11 @@ private theorem poolSlot_coord_fits {w u1 sl_s : ℕ} {p : RootPoolEnv}
    rootPool_coord_fit_left hwords 5, rootPool_coord_fit_left hwords 6,
    rootPool_coord_fit_left hwords 7, rootPool_coord_fit_left hwords 9, hwords 10⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `decodePoolSlotProg`. -/
-theorem realizes_decodePoolSlot : Realizes .exact decodePoolSlotProg
+private theorem realizesBounded_decodePoolSlot : RealizesBounded .exact decodePoolSlotProg
     (WordEncoding.encode (α := (RootPoolEnv × ℕ) × ℕ)) (WordEncoding.encode (α := ℕ))
     DecodePoolSlotPre (fun _ _ => 0) := by
   unfold decodePoolSlotProg
-  realize [realizes_readDirFieldGen]
+  realize [realizesBounded_readDirFieldGen]
   all_goals
     rcases d with ⟨⟨p, u1⟩, sl_s⟩
     dsimp only at *
@@ -642,12 +641,14 @@ private theorem readLevelDesc_result (loc : LevelDescLoc) (s : Memory.State) :
       readLevelDescPure loc s.mem :=
   (readLevelDesc_state_and_cost loc s).right.right
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `decodeSlotProg`. -/
-theorem realizes_decodeSlot : Realizes .exact decodeSlotProg
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`decodeSlotProg`. -/
+theorem realizesBounded_decodeSlot : RealizesBounded .exact decodeSlotProg
     (WordEncoding.encode (α := SlotDecodeCfg × ℕ)) (WordEncoding.encode (α := ℕ))
     DecodeSlotPre (fun _ _ => 0) := by
   unfold decodeSlotProg
-  realize [realizes_decodePoolSlot, realizes_readLevelDescGen, realizes_readBitsAtGen]
+  realize [realizesBounded_decodePoolSlot, realizesBounded_readLevelDescGen,
+    realizesBounded_readBitsAtGen]
   all_goals
     rcases d with ⟨dec, code⟩
     try dsimp only at *

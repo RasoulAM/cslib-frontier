@@ -60,18 +60,21 @@ operates directly on interleaved `(key, val)` bitfields via `Bitstream.readBitsA
 
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.writePairAt_framedTriple`:
   `Memory.FramedTriple` specification (`cost ≤ 8`) for writing one packed `(key, val)` pair slot.
-* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.realizes_pairRadixSort`:
-  exact parameter-free (`¬ReadsWidth`, `work = 0`) Word-RAM realization certificate for
-  `pairRadixSortProg`.
+* `LeafSort.realizesBounded_pairRadixSort`,
+  `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.realizes_pairRadixSort`:
+  frontier-bounded (`RealizesBounded .exact`) and exact (`Realizes .exact`) parameter-free
+  (`¬ReadsWidth`, `work = 0`) Word-RAM realization certificates for `pairRadixSortProg`.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.pairRadixSort_spec`:
   `Memory.FramedTriple` specification (`cost ≤ 40 * 2 ^ e.radBits + 104 * e.len`) establishing
   `PairRadixSortPre` and `PairRadixSortPost` (frontier preservation, `Memory.WellFormed`, existence
   of a key-sorting permutation of `arrBitOff[0 .. e.len)`, and bitstream preservation outside
   `[e.arrBitOff, e.cntBitOff + 2 ^ e.radBits * e.cntBits)`).
-* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.realizes_fillCodePairs`,
+* `LeafSort.realizesBounded_fillCodePairs`,
+  `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.realizes_fillCodePairs`,
   `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.fillCodePairs_spec`:
-  exact parameter-free (`¬ReadsWidth`, `work = 0`) realization certificate and
-  `Memory.FramedTriple` specification (`cost ≤ 10 * e.re.len`) for `fillCodePairsProg`.
+  frontier-bounded (`RealizesBounded .exact`) and exact (`Realizes .exact`) parameter-free
+  (`¬ReadsWidth`, `work = 0`) realization certificates and `Memory.FramedTriple` specification
+  (`cost ≤ 10 * e.re.len`) for `fillCodePairsProg`.
 
 ## References
 
@@ -328,11 +331,11 @@ private def CountPairStepPre (w : ℕ) : PairPassEnv × ℕ → Memory.State →
       let d := (k >>> p.shift) &&& ((1 <<< p.radBits) - 1)
       readBitsAt p.streamBase (p.cntBitOff + d * p.cntBits) p.cntBits w s.mem + 1 < 2 ^ p.cntBits
 
-private theorem realizes_countPairStep :
-    Realizes .exact countPairStepProg
+private theorem realizesBounded_countPairStep :
+    RealizesBounded .exact countPairStepProg
       (WordEncoding.encode (α := PairPassEnv × ℕ))
       (WordEncoding.encode (α := Unit)) CountPairStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_writeBitsAtGen] cases ⟨p, i⟩
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen] cases ⟨p, i⟩
   all_goals (
     obtain ⟨totalBits, hv, hi, hc⟩ := h
     have hs := hv.pair_slot_lt hv.src_le_cnt hi
@@ -351,11 +354,11 @@ private theorem realizes_countPairStep :
 private def countPairLoopProg : PairPassEnv × ℕ → Memory.Prog Unit
   | (p, n) => forRangeProg countPairStepProg p n
 
-private theorem realizes_countPairLoop :
-    Realizes .exact countPairLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_countPairLoop :
+    RealizesBounded .exact countPairLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (p, n) s => forRangeSafe countPairStepProg CountPairStepPre w p n s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_countPairStep fun ⟨_, _⟩ _ => by
+  realizesBounded_forRangeProg realizesBounded_countPairStep fun ⟨_, _⟩ _ => by
     dsimp only [countPairStepProg]
     rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
     omega
@@ -413,11 +416,11 @@ private def ScatterPairStepPre (w : ℕ) : PairPassEnv × ℕ → Memory.State �
       let d := (k >>> p.shift) &&& ((1 <<< p.radBits) - 1)
       readBitsAt p.streamBase (p.cntBitOff + d * p.cntBits) p.cntBits w s.mem < p.len
 
-private theorem realizes_scatterPairStep :
-    Realizes .exact scatterPairStepProg
+private theorem realizesBounded_scatterPairStep :
+    RealizesBounded .exact scatterPairStepProg
       (WordEncoding.encode (α := PairPassEnv × ℕ))
       (WordEncoding.encode (α := Unit)) ScatterPairStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_writeBitsAtGen] cases ⟨p, i⟩
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen] cases ⟨p, i⟩
   all_goals (
     obtain ⟨totalBits, hv, hi, hpos⟩ := h
     have hs := hv.pair_slot_lt hv.src_le_cnt hi
@@ -439,11 +442,11 @@ private theorem realizes_scatterPairStep :
 private def scatterPairLoopProg : PairPassEnv × ℕ → Memory.Prog Unit
   | (p, n) => forRangeProg scatterPairStepProg p n
 
-private theorem realizes_scatterPairLoop :
-    Realizes .exact scatterPairLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_scatterPairLoop :
+    RealizesBounded .exact scatterPairLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (p, n) s => forRangeSafe scatterPairStepProg ScatterPairStepPre w p n s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_scatterPairStep fun ⟨_, _⟩ _ => by
+  realizesBounded_forRangeProg realizesBounded_scatterPairStep fun ⟨_, _⟩ _ => by
     dsimp only [scatterPairStepProg]
     rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
     omega
@@ -534,11 +537,11 @@ private structure PairPassPre (w : ℕ) (p : PairPassEnv) (s : Memory.State) : P
           (countPairLoopProg (p, p.len)))
         (prefixSumLoopProg ((p.toBucketCnt, (0, 0)), 2 ^ p.radBits)))
 
-private theorem realizes_pairPass :
-    Realizes .exact pairPassProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_pairPass :
+    RealizesBounded .exact pairPassProg WordEncoding.encode WordEncoding.encode
       PairPassPre (fun _ _ => 0) := by
-  realize [realizes_zeroBucketLoop, realizes_countPairLoop, realizes_prefixSumLoop,
-    realizes_scatterPairLoop]
+  realize [realizesBounded_zeroBucketLoop, realizesBounded_countPairLoop,
+    realizesBounded_prefixSumLoop, realizesBounded_scatterPairLoop]
   all_goals (
     obtain ⟨hrb, hz, hc, hp, hs⟩ := h
     dsimp only [PairPassEnv.toBucketCnt] at *
@@ -667,16 +670,23 @@ private structure PairRadixSortPreBody (w : ℕ) (e : PairRadixEnv) (s₀ : Memo
 def PairRadixSortPre (w : ℕ) (e : PairRadixEnv) (s₀ : Memory.State) : Prop :=
   PairRadixSortPreBody w e s₀
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`pairRadixSortProg`. -/
-theorem realizes_pairRadixSort :
-    Realizes .exact pairRadixSortProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `pairRadixSortProg`. -/
+theorem realizesBounded_pairRadixSort :
+    RealizesBounded .exact pairRadixSortProg WordEncoding.encode WordEncoding.encode
       PairRadixSortPre (fun _ _ => 0) := by
-  realize [realizes_pairPass]
+  realize [realizesBounded_pairPass]
   all_goals (
     obtain ⟨h2r, h3r, hp0, hp1, hp2, hp3⟩ := h
     dsimp only [PairRadixEnv.pass] at *
     assumption)
+
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
+`pairRadixSortProg`. -/
+theorem realizes_pairRadixSort :
+    Realizes .exact pairRadixSortProg WordEncoding.encode WordEncoding.encode
+      PairRadixSortPre (fun _ _ => 0) :=
+  realizesBounded_pairRadixSort.toRealizes
 
 private theorem three_mul_lt_two_pow {r w : ℕ} (h : r < w) : 3 * r < 2 ^ w :=
   lt_of_lt_of_le (b := 2 ^ (r + 1)) (match r with
@@ -770,10 +780,10 @@ private theorem fill_pair_slot_lt {w tb k : ℕ} {re : PairRadixEnv} {s : Memory
   rw [← Nat.add_assoc]
   exact hp.pair_slot_lt hp.src_le_cnt hk
 
-private theorem realizes_fillCodePairStep :
-    Realizes .exact fillCodePairStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_fillCodePairStep :
+    RealizesBounded .exact fillCodePairStepProg WordEncoding.encode WordEncoding.encode
       FillCodePairStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_writeBitsAtGen] cases ⟨e, k⟩
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen] cases ⟨e, k⟩
   all_goals
     obtain ⟨tb, hrv, hsbw, hsrc, hk⟩ := h
     have hslot := fill_pair_slot_lt hrv hk
@@ -795,17 +805,24 @@ def fillCodePairsProg (e : FillCodeSortEnv) : Memory.Prog Unit :=
 def FillCodePairsPre (w : ℕ) (e : FillCodeSortEnv) (s : Memory.State) : Prop :=
   forRangeSafe fillCodePairStepProg FillCodePairStepPre w e e.re.len s
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`fillCodePairsProg`. -/
-theorem realizes_fillCodePairs :
-    Realizes .exact fillCodePairsProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `fillCodePairsProg`. -/
+theorem realizesBounded_fillCodePairs :
+    RealizesBounded .exact fillCodePairsProg WordEncoding.encode WordEncoding.encode
       FillCodePairsPre (fun _ _ => 0) := by
-  have hloop := realizes_forRangeProg realizes_fillCodePairStep fun ⟨_, _⟩ _ => by
+  have hloop := realizesBounded_forRangeProg realizesBounded_fillCodePairStep fun ⟨_, _⟩ _ => by
     dsimp only [fillCodePairStepProg]
     rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
     omega
   realize [hloop]
   exact h
+
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
+`fillCodePairsProg`. -/
+theorem realizes_fillCodePairs :
+    Realizes .exact fillCodePairsProg WordEncoding.encode WordEncoding.encode
+      FillCodePairsPre (fun _ _ => 0) :=
+  realizesBounded_fillCodePairs.toRealizes
 
 private structure FillCodeInv (w : ℕ) (e : FillCodeSortEnv) (codeFn : Fin e.re.len → ℕ)
     (s₀ : Memory.State) (m : ℕ) (t : Memory.State) : Prop where

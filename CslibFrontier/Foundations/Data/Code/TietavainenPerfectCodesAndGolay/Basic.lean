@@ -20,6 +20,7 @@ import Mathlib.Data.Nat.Totient
 import Mathlib.FieldTheory.Finiteness
 import Mathlib.LinearAlgebra.Dimension.Localization
 import Mathlib.RingTheory.LocalRing.Basic
+import CslibFrontier.Foundations.Data.Finset.ApplyUpdate
 
 /-!
 # Foundations for Perfect Codes, Steiner Systems, and Lloyd's Polynomial
@@ -284,23 +285,41 @@ lemma minDist_of_isPerfectCode {e : ℕ}
   push Not at hlt
   let D : Finset (Fin n) := univ.filter fun i => c₁ i ≠ c₂ i
   obtain ⟨S, hSD, hScard⟩ := Finset.exists_subset_card_eq (Nat.min_le_right e D.card)
-  let z : Fin n → α := fun i => if i ∈ S then c₂ i else c₁ i
-  have hz1 : codeWordDist z c₁ ≤ e := by
-    have hsub : (univ.filter fun i => z i ≠ c₁ i) ⊆ S := fun i hi => by
-      by_contra hiS
-      simp [z, hiS] at hi
-    exact (Finset.card_le_card hsub).trans (hScard.trans_le (Nat.min_le_left e D.card))
-  have hz2 : codeWordDist z c₂ ≤ e := by
-    have hsub : (univ.filter fun i => z i ≠ c₂ i) ⊆ D \ S := fun i hi => by
-      simp only [mem_filter, mem_univ, true_and, z, Finset.mem_sdiff, D] at hi ⊢
-      split_ifs at hi with hiS
-      · exact absurd rfl hi
-      · exact ⟨hi, hiS⟩
-    have hle : codeWordDist z c₂ ≤ D.card - S.card := by finset_card [codeWordDist]
+  obtain ⟨z, hz1, hz2⟩ := Cslib.ForMathlib.Finset.exists_filter_ne_card_split c₁ c₂ hSD
+  have hz1' : codeWordDist z c₁ ≤ e := by
+    change codeWordDist z c₁ = S.card at hz1
+    omega
+  have hz2' : codeWordDist z c₂ ≤ e := by
+    change codeWordDist z c₂ = D.card - S.card at hz2
     have hD : D.card = codeWordDist c₁ c₂ := rfl
     omega
   obtain ⟨_, _, huniq⟩ := hC z
-  exact hne ((huniq c₁ ⟨hc₁, hz1⟩).trans (huniq c₂ ⟨hc₂, hz2⟩).symm)
+  exact hne ((huniq c₁ ⟨hc₁, hz1'⟩).trans (huniq c₂ ⟨hc₂, hz2'⟩).symm)
+
+/-- A perfect code with at least two words contains a pair at distance exactly `2e+1`.
+Together with `minDist_of_isPerfectCode`, this proves the odd minimum distance in
+[Roth2006], Problem 4.6. -/
+theorem exists_codeWordDist_eq_of_isPerfectCode {e : ℕ}
+    {C : Finset (Fin n → α)} (hC : IsPerfectCode e C) (hcard : 1 < C.card) :
+    ∃ c ∈ C, ∃ d ∈ C, codeWordDist c d = 2 * e + 1 := by
+  obtain ⟨c, hc, d, hd, hcd⟩ := Finset.one_lt_card.mp hcard
+  let D := univ.filter fun i => c i ≠ d i
+  have hD : e + 1 ≤ D.card := by
+    change e + 1 ≤ codeWordDist c d
+    have h := minDist_of_isPerfectCode hC hc hd hcd
+    omega
+  obtain ⟨S, hSD, hS⟩ := Finset.exists_subset_card_eq hD
+  obtain ⟨z, hz, _⟩ := Cslib.ForMathlib.Finset.exists_filter_ne_card_split c d hSD
+  change codeWordDist z c = S.card at hz
+  rw [hS] at hz
+  obtain ⟨w, ⟨hw, hzw⟩, _⟩ := hC z
+  have hcw : c ≠ w := by
+    rintro rfl
+    omega
+  have hlow := minDist_of_isPerfectCode hC hc hw hcw
+  have hupp := codeWordDist_triangle c z w
+  rw [codeWordDist_comm c z, hz] at hupp
+  exact ⟨c, hc, w, hw, by omega⟩
 
 end Metric
 

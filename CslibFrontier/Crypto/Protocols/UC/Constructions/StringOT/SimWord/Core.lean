@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.Ports
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.SimCore
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.SimWord.LinAlg
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.CoinTossing
@@ -52,24 +53,6 @@ equivalence with interactive Turing machine UC is claimed.
 
 public section
 
-namespace Cslib.Crypto.Protocols.UC.StringOTSimWord.Internal
-
-open Turing.MultiTapeTM
-open Cslib.Crypto.Protocols.UC
-
-/-- Framed binary encoding and total decoder for `StringOTCipher`. -/
-dec_structure encSimCipher simCipherDecoder : StringOTCipher where
-  seed0 : Decoder.bits, seed1 : Decoder.bits, ct0 : Decoder.bits, ct1 : Decoder.bits
-
-/-- Framed binary encoding and total decoder for `OTState Bool`. -/
-dec_structure encSimOTState simOTStateDecoder : OTState Bool where
-  senderMsgs : (Decoder.option otBoolMsgsDecoder),
-  receiverChoice : (Decoder.option Decoder.bool),
-  delivered : Decoder.bool,
-  aborted : Decoder.bool
-
-end Cslib.Crypto.Protocols.UC.StringOTSimWord.Internal
-
 namespace Cslib.Crypto.Protocols.UC
 
 open Polynomial
@@ -107,9 +90,9 @@ structure StringOTSimWordState : Type where
 
 /-- Framed binary encoding and total decoder for `StringOTSimWordState`. -/
 dec_structure encStringOTSimWordState stringOTSimWordStateDecoder : StringOTSimWordState where
-  sub : (Decoder.list (Decoder.nat.pair simOTStateDecoder)),
-  sentCipher : (Decoder.option simCipherDecoder),
-  recvCipher : (Decoder.option simCipherDecoder),
+  sub : (Decoder.list (Decoder.nat.pair otBoolStateDecoder)),
+  sentCipher : (Decoder.option stringOTCipherDecoder),
+  recvCipher : (Decoder.option stringOTCipherDecoder),
   recvFromSent : Decoder.bool,
   outerAborted : Decoder.bool,
   idealDelivered : Decoder.bool,
@@ -255,51 +238,67 @@ namespace StringOTSimWord.Internal
     else pure (.inr (.inl .ack), s)
   else pure (.inr (.inl .ack), s)
 
-/-- Computable `sub sid (.inr .deliver)` handler for `C = {1}` (`≤ 5` calls). -/
-@[expose] def simDeliverSubCorruptRecvWord (len : ℕ → ℕ) (κ : ℕ) (sid : ℕ)
-    (s : StringOTSimWordState) :
+/-- Record revealed branch bit `bit` at coordinate `sid` on branch `b` and mark sub-session
+`sid` delivered with `(bit, bit)`. -/
+@[expose] def simDeliverSubCorruptRecvSetBit (b : Bool) (sid : ℕ) (bit : Bool)
+    (st0 : StringOTSimWordState) : StringOTSimWordState :=
+  let st1 := st0.recordRev b sid bit
+  let prev' : OTState Bool :=
+    { st1.subAt sid with senderMsgs := some ⟨bit, bit⟩, delivered := true }
+  { st1 with sub := (sid, prev') :: st1.sub }
+
+/-- Computable no-extraction sub-branch (`sentCipher = some c`, `extracted = none`) of
+`simDeliverSubCorruptRecvWord`. -/
+@[expose] def simDeliverSubCorruptRecvNoneExtWord (len : ℕ → ℕ) (κ sid : ℕ) (b : Bool)
+    (c : StringOTCipher) (s : StringOTSimWordState) :
     ProbOracleComp IdealNetSpec
       (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR × StringOTSimWordState) :=
   let l := len κ
   let M := stringOTHashInput len κ
   let N := stringOTCount len κ
-  match (s.subAt sid).receiverChoice with
-  | none => pure (.inr (.inr (.inr .ack)), s)
-  | some b => do
-    let st ← queryIdealStatus
-    if !st.senderReady then return (.inr (.inr (.inr .ack)), s)
+  if isSurjWord b l M (c.seed b) ((sid, false) :: s.revList b) then do
+    let bit ← ProbOracleComp.sample unifBool
+    return (.inr (.inr (.inr .ack)), simDeliverSubCorruptRecvSetBit b sid bit s)
+  else do
+    let mb ← extractIdealMsg b
+    let rrefSt := rref (branchEqs b l M (c.seed b) (c.ct b) mb (s.revList b))
+    if rrefSt.consistent then do
+      let rb ← ProbOracleComp.sample (completeFib N (s.revList b) rrefSt.pivots <$>
+        uniformBits N)
+      let s' := simDeliverSubCorruptRecvSetBit b sid (rb.getD sid false) s
+      return (.inr (.inr (.inr .ack)), { s' with extracted := some (b, rb) })
     else
-      let setBit (bit : Bool) (st0 : StringOTSimWordState) : StringOTSimWordState :=
-        let st1 := st0.recordRev b sid bit
-        let prev' : OTState Bool :=
-          { st1.subAt sid with senderMsgs := some ⟨bit, bit⟩, delivered := true }
-        { st1 with sub := (sid, prev') :: st1.sub }
-      match s.sentCipher with
-      | none => do
+      return (.inr (.inr (.inr .ack)), s)
+
+/-- Computable `receiverChoice = some b` branch of `simDeliverSubCorruptRecvWord`. -/
+@[expose] def simDeliverSubCorruptRecvSomeWord (len : ℕ → ℕ) (κ sid : ℕ) (b : Bool)
+    (s : StringOTSimWordState) :
+    ProbOracleComp IdealNetSpec
+      (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR × StringOTSimWordState) := do
+  let st ← queryIdealStatus
+  if !st.senderReady then return (.inr (.inr (.inr .ack)), s)
+  else
+    s.sentCipher.elim
+      (do
         let bit ← ProbOracleComp.sample unifBool
-        return (.inr (.inr (.inr .ack)), setBit bit s)
-      | some c =>
-        match s.extracted with
-        | some (b0, r_ext) =>
-          if b = b0 then
-            return (.inr (.inr (.inr .ack)), setBit (r_ext.getD sid false) s)
+        return (.inr (.inr (.inr .ack)), simDeliverSubCorruptRecvSetBit b sid bit s))
+      fun c => s.extracted.elim
+        (simDeliverSubCorruptRecvNoneExtWord len κ sid b c s)
+        fun ext =>
+          if b = ext.1 then
+            return (.inr (.inr (.inr .ack)),
+              simDeliverSubCorruptRecvSetBit b sid (ext.2.getD sid false) s)
           else do
             let bit ← ProbOracleComp.sample unifBool
-            return (.inr (.inr (.inr .ack)), setBit bit s)
-        | none =>
-          if isSurjWord b l M (c.seed b) ((sid, false) :: s.revList b) then do
-            let bit ← ProbOracleComp.sample unifBool
-            return (.inr (.inr (.inr .ack)), setBit bit s)
-          else do
-            let mb ← extractIdealMsg b
-            let rrefSt := rref (branchEqs b l M (c.seed b) (c.ct b) mb (s.revList b))
-            if rrefSt.consistent then do
-              let rb ← ProbOracleComp.sample (completeFib N (s.revList b) rrefSt.pivots <$>
-                uniformBits N)
-              let s' := setBit (rb.getD sid false) s
-              return (.inr (.inr (.inr .ack)), { s' with extracted := some (b, rb) })
-            else
-              return (.inr (.inr (.inr .ack)), s)
+            return (.inr (.inr (.inr .ack)), simDeliverSubCorruptRecvSetBit b sid bit s)
+
+/-- Computable `sub sid (.inr .deliver)` handler for `C = {1}` (`≤ 5` calls). -/
+@[expose] def simDeliverSubCorruptRecvWord (len : ℕ → ℕ) (κ : ℕ) (sid : ℕ)
+    (s : StringOTSimWordState) :
+    ProbOracleComp IdealNetSpec
+      (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR × StringOTSimWordState) :=
+  (s.subAt sid).receiverChoice.elim (pure (.inr (.inr (.inr .ack)), s)) fun b =>
+    simDeliverSubCorruptRecvSomeWord len κ sid b s
 
 /-- Computable `sub sid (.inr .deliver)` handler for all `C` (`≤ 5` calls). -/
 @[expose] def simDeliverSubWord (len : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) (sid : ℕ)
@@ -469,7 +468,8 @@ private theorem simDeliverSubWord_qb (len : ℕ → ℕ) (κ : ℕ) (C : Finset 
   have hq : ∀ x, OracleComp.IsQueryBounded (ProbOracleComp.query (spec := IdealNetSpec) x) 1 :=
     fun _ => OracleComp.IsCostBounded.query _
   have hcr : OracleComp.IsQueryBounded (simDeliverSubCorruptRecvWord len κ sid s) 5 := by
-    dsimp only [simDeliverSubCorruptRecvWord]
+    dsimp only [simDeliverSubCorruptRecvWord, simDeliverSubCorruptRecvSomeWord,
+      simDeliverSubCorruptRecvNoneExtWord]
     cases (s.subAt sid).receiverChoice with
     | none => exact .pure _ _
     | some b =>

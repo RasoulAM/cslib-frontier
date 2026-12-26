@@ -144,23 +144,6 @@ input message pair. -/
 
 /-! ### Strict-PPT and reply-bound certificates for `fot Bool` -/
 
-private dec_structure encOTBoolState otBoolStateDecoder : OTState Bool where
-  senderMsgs : (Decoder.option otBoolMsgsDecoder),
-  receiverChoice : (Decoder.option Decoder.bool),
-  delivered : Decoder.bool,
-  aborted : Decoder.bool
-
-private theorem finite_otBoolState : Finite (OTState Bool) := by
-  have : Finite (OTMessages Bool) := Finite.of_equiv (Bool × Bool)
-    ⟨fun p => ⟨p.1, p.2⟩, fun m => (m.m₀, m.m₁), fun ⟨_, _⟩ => rfl, fun ⟨_, _⟩ => rfl⟩
-  exact Finite.of_equiv (Option (OTMessages Bool) × Option Bool × Bool × Bool)
-    ⟨fun ⟨a, b, c, d⟩ => ⟨a, b, c, d⟩, fun s => (s.senderMsgs, s.receiverChoice, s.delivered,
-      s.aborted), fun ⟨_, _, _, _⟩ => rfl, fun ⟨_, _, _, _⟩ => rfl⟩
-
-private theorem length_encOTBoolState_le (s : OTState Bool) :
-    (encOTBoolState s).length ≤ 20 := by
-  rcases s with ⟨_ | ⟨_ | _, _ | _⟩, _ | (_ | _), _ | _, _ | _⟩ <;> decide
-
 /-- In the word-port UC model over `(fotBoolPartyPort, fotBoolBackPort)`, `fot Bool` is uniform
 strict PPT (with constant encoded-state growth bound `20`). -/
 theorem fotBool_isPPT : (fot Bool).IsPPT fotBoolPartyPort fotBoolBackPort := by

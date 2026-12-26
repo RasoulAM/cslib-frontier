@@ -25,7 +25,7 @@ Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXi
 Algorithm 4 (`Rehash`) in Section 5.5). Provides the two `TreeMemRep`-free, Pass-1-independent
 Word-RAM stages that prepare and execute Pass 2's in-place relocation of `valLowBitsOf h`-bit
 payload slices during a canonical subtree rebuild at level `1 ≤ lvl0 ≤ depth`, each paired with a
-uniform parameter-free `Realizes .exact` certificate (`work = 0`) and a `Memory.FramedTriple`
+uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) and a `Memory.FramedTriple`
 specification:
 
 1. `pass2SortMergeProg` (pre-forest, requiring only `U ≤ 2 ^ w` and a `forestBitOffOf P` frontier):
@@ -71,12 +71,12 @@ specification:
 
 ## Main results
 
-* `SubtreeRebuild.realizes_pass2SortMerge`, `SubtreeRebuild.pass2SortMerge_canonical_spec`:
-  uniform `Realizes .exact` certificate (`work = 0`) and pre-forest `Memory.FramedTriple`
-  (`≤ 80 * 2 ^ qB + 268 * len` calls) for `pass2SortMergeProg`.
-* `SubtreeRebuild.realizes_pass2Relocate`, `SubtreeRebuild.pass2Relocate_canonical_spec`:
-  uniform `Realizes .exact` certificate (`work = 0`) and canonical `Memory.FramedTriple`
-  (`≤ 48 + 80 * 2 ^ qB + 886 * len` calls) for `pass2RelocateProg`.
+* `SubtreeRebuild.realizesBounded_pass2SortMerge`, `SubtreeRebuild.pass2SortMerge_canonical_spec`:
+  uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) and pre-forest
+  `Memory.FramedTriple` (`≤ 80 * 2 ^ qB + 268 * len` calls) for `pass2SortMergeProg`.
+* `SubtreeRebuild.realizesBounded_pass2Relocate`, `SubtreeRebuild.pass2Relocate_canonical_spec`:
+  uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) and canonical
+  `Memory.FramedTriple` (`≤ 48 + 80 * 2 ^ qB + 886 * len` calls) for `pass2RelocateProg`.
 
 ## Implementation notes
 
@@ -162,10 +162,10 @@ private def FillAndSortCodesPre (w : ℕ) (e : FillCodeSortEnv) (s : Memory.Stat
   FillCodePairsPre w e s ∧
   PairRadixSortPre w e.re ((Memory.spec 0).clientState s (fillCodePairsProg e))
 
-private theorem realizes_fillAndSortCodes :
-    Realizes .exact fillAndSortCodesProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_fillAndSortCodes :
+    RealizesBounded .exact fillAndSortCodesProg WordEncoding.encode WordEncoding.encode
       FillAndSortCodesPre (fun _ _ => 0) := by
-  realize [realizes_fillCodePairs, realizes_pairRadixSort]
+  realize [realizesBounded_fillCodePairs, realizesBounded_pairRadixSort]
   all_goals
     obtain ⟨hfill, hsort⟩ := h
     first | exact hfill | exact hsort
@@ -432,11 +432,12 @@ private def Pass2SortMergePreBody (w : ℕ) (e : Pass2SortMergeEnv) (s : Memory.
 def Pass2SortMergePre (w : ℕ) (e : Pass2SortMergeEnv) (s : Memory.State) : Prop :=
   Pass2SortMergePreBody w e s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `pass2SortMergeProg`. -/
-theorem realizes_pass2SortMerge :
-    Realizes .exact pass2SortMergeProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`pass2SortMergeProg`. -/
+theorem realizesBounded_pass2SortMerge :
+    RealizesBounded .exact pass2SortMergeProg WordEncoding.encode WordEncoding.encode
       Pass2SortMergePre (fun _ _ => 0) := by
-  realize [realizes_fillAndSortCodes, realizes_buildNextPrevMerge]
+  realize [realizesBounded_fillAndSortCodes, realizesBounded_buildNextPrevMerge]
   all_goals
     obtain ⟨h4, h4q, hno, hos, hold, hnew, hmerge⟩ := h
     first | exact hold | exact hnew | exact hmerge | fits
@@ -662,11 +663,13 @@ private def Pass2RelocatePreBody (w : ℕ) (inp : Pass2RelocateInput) (s : Memor
 def Pass2RelocatePre (w : ℕ) (inp : Pass2RelocateInput) (s : Memory.State) : Prop :=
   Pass2RelocatePreBody w inp s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `pass2RelocateProg`. -/
-theorem realizes_pass2Relocate :
-    Realizes .exact pass2RelocateProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`pass2RelocateProg`. -/
+theorem realizesBounded_pass2Relocate :
+    RealizesBounded .exact pass2RelocateProg WordEncoding.encode WordEncoding.encode
       Pass2RelocatePre (fun _ _ => 0) := by
-  realize [realizes_buildSlotDecodeCfgGen, realizes_pass2SortMerge, realizes_twoPassValPerm]
+  realize [realizesBounded_buildSlotDecodeCfgGen, realizesBounded_pass2SortMerge,
+    realizesBounded_twoPassValPerm]
   all_goals
     obtain ⟨h6, hst, hos, hdec, hsm, hvp_le, hvp_gt⟩ := h
     first
@@ -1095,8 +1098,8 @@ private theorem fin2_pair_injective {a b : ℕ} (hab : a < b) :
   | ⟨1, _⟩, ⟨0, _⟩, he => absurd he (Nat.ne_of_gt hab)
 
 /-- Closed, unconditional witness at `U = 2 ^ w` and `lvl0 = 2` exercising
-`realizes_pass2SortMerge` and `pass2SortMerge_canonical_spec` on both the empty `len = 0` boundary
-and a `len = 2` overlapping open path (`0 → c₀`, `c₀ → c₁`). -/
+`realizesBounded_pass2SortMerge` and `pass2SortMerge_canonical_spec` on both the empty `len = 0`
+boundary and a `len = 2` overlapping open path (`0 → c₀`, `c₀ → c₁`). -/
 private example :
     ∃ (U n w : ℕ) (h : ValidRegime U U n n 1 1 1 1) (s : Memory.State),
       let P := canonicalSchedule h
@@ -1105,7 +1108,7 @@ private example :
       let e₀ := canonicalPass2SortMergeEnv h w 0 2 0
       let e₂ := canonicalPass2SortMergeEnv h w 0 2 2
       let s' := (Memory.spec 0).clientState s (pass2SortMergeProg e₂)
-      Realizes .exact pass2SortMergeProg WordEncoding.encode WordEncoding.encode
+      RealizesBounded .exact pass2SortMergeProg WordEncoding.encode WordEncoding.encode
         Pass2SortMergePre (fun _ _ => 0) ∧
       Pass2SortMergePre w e₀ s ∧ Pass2SortMergePre w e₂ s ∧
       readBitsAt sb (workBucketCntOffOf P + 0 * pb) pb w s'.mem = 2 ∧
@@ -1139,7 +1142,7 @@ private example :
     (fin2_pair_injective hc0_pos) (fin2_pair_injective hc01)
   obtain ⟨⟨⟩, s', -, hs', -, -, hpost⟩ := hft2.exists_eq
   obtain ⟨hm_n, hm_p⟩ := hpost.match_eq ⟨0, by decide⟩ ⟨1, by decide⟩ rfl
-  exact ⟨2 ^ w, 2 ^ L, w, h, s, realizes_pass2SortMerge, hpre0, hpre2,
+  exact ⟨2 ^ w, 2 ^ L, w, h, s, realizesBounded_pass2SortMerge, hpre0, hpre2,
     hs'.symm ▸ hm_n, hs'.symm ▸ hm_p,
     hs'.symm ▸ hpost.next_zero ⟨1, by decide⟩
       (fun | ⟨0, _⟩ => Nat.ne_of_gt (hc0_pos.trans hc01) | ⟨1, _⟩ => Nat.ne_of_gt hc01),
@@ -1147,9 +1150,9 @@ private example :
       (fun | ⟨0, _⟩ => Nat.ne_of_gt hc0_pos | ⟨1, _⟩ => Nat.ne_of_gt (hc0_pos.trans hc01))⟩
 
 /-- Closed, unconditional witness at `U = V = 2 ^ w` and `lvl0 = 2` (`1 ≤ valLowBitsOf h`)
-exercising `realizes_pass2Relocate` and `pass2Relocate_canonical_spec` on a `len = 2` overlapping
-open path: a fresh insert (`oldCode = 0`, `freshValLow = 0`) overwrites leaf slot `0` while leaf
-slot `0`'s prior value `1` moves into leaf slot `1`. -/
+exercising `realizesBounded_pass2Relocate` and `pass2Relocate_canonical_spec` on a `len = 2`
+overlapping open path: a fresh insert (`oldCode = 0`, `freshValLow = 0`) overwrites leaf slot `0`
+while leaf slot `0`'s prior value `1` moves into leaf slot `1`. -/
 private example :
     ∃ (U n w : ℕ) (h : ValidRegime U U n n 1 1 1 1) (s : Memory.State),
       let P := canonicalSchedule h
@@ -1160,7 +1163,7 @@ private example :
       let c₁ := packSlotCode qB P.depth 0 1
       let inp := Pass2RelocateInput.ofLayout tl 2 0 0 2 0
       let s' := (Memory.spec 0).clientState s (pass2RelocateProg inp)
-      Realizes .exact pass2RelocateProg WordEncoding.encode WordEncoding.encode
+      RealizesBounded .exact pass2RelocateProg WordEncoding.encode WordEncoding.encode
         Pass2RelocatePre (fun _ _ => 0) ∧
       Pass2RelocatePre w inp s ∧
       readBitsAt tl.mm.streamBase (decodeSlotOff dec s.mem c₀) (valLowBitsOf h) w s'.mem = 0 ∧
@@ -1212,7 +1215,7 @@ private example :
   have hoff_eq : decodeSlotOff dec s.mem c₀ = off₀ := by
     simp only [off₀, decodeSlotOff, show slotCodeLevel dec.shiftBits c₀ = P.depth from hlv_eq,
       show dec.depth = P.depth from rfl, show ¬ P.depth ≤ 1 by omega, Nat.lt_irrefl, ↓reduceIte]
-  exact ⟨2 ^ w, 2 ^ L, w, h, s, realizes_pass2Relocate, hpre,
+  exact ⟨2 ^ w, 2 ^ L, w, h, s, realizesBounded_pass2Relocate, hpre,
     hs'.symm ▸ hpost.relocated ⟨0, by decide⟩,
     hs'.symm ▸ (hpost.relocated ⟨1, by decide⟩).trans ((ite_eq_right (Nat.ne_of_gt hc0_pos)).trans
       ((congrArg (fun o => readBitsAt tl.mm.streamBase o (valLowBitsOf h) w s.mem) hoff_eq).trans

@@ -40,12 +40,12 @@ homomorphic sign, comparison, and ReLU (background: [CheonKimKimSong2017],
 
 All bounds are deterministic worst-case canonical-embedding `ℓ_∞` bounds; slot inputs are real and
 lie in `[-1, 1]` (for comparison, `|a j - b j| ≤ 1`). `ckksIterSign`, `ckksCompare`, and `ckksRelu`
-are kept unexposed (matching `ckksChebBSGS`); the level-dropping helper used by `ckksRelu` is
-`private`, while the error bounds `ckksIterSignErr`, `ckksCompareErr`, `dropLevelsErr`, and
-`ckksReluErr` are `@[expose]` so ordinary `module` clients can unfold them to evaluate concrete
-budgets. The comparison and sign bounds require a gap `δ ≤ |x j|`; ReLU needs no gap. Minimax or
-composite-polynomial sign approximations, adaptive step counts, and lazy rescaling are out of
-scope.
+are kept unexposed (matching `ckksChebBSGS`), while the error bounds `ckksIterSignErr`,
+`ckksCompareErr`, and `ckksReluErr` are `@[expose]` so ordinary `module` clients can unfold them to
+evaluate concrete budgets (`ckksDropLevels` and `dropLevelsErr` are reused from
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/Chebyshev.lean`). The comparison and sign bounds
+require a gap `δ ≤ |x j|`; ReLU needs no gap. Minimax or composite-polynomial sign approximations,
+adaptive step counts, and lazy rescaling are out of scope.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -59,9 +59,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.ckksCompare`, `Cslib.Crypto.RLWE.CKKS.ckksCompareErr`: homomorphic
   comparison indicator of `ct_a - ct_b` from level `ℓ + 3 * (k + 1)` to level `ℓ`, and its error
   bound.
-* `Cslib.Crypto.RLWE.CKKS.dropLevelsErr`, `Cslib.Crypto.RLWE.CKKS.ckksRelu`,
-  `Cslib.Crypto.RLWE.CKKS.ckksReluErr`: multi-level drop error bound, homomorphic ReLU from level
-  `ℓ + 1 + 3 * (k + 1)` to level `ℓ`, and its tracked error bound.
+* `Cslib.Crypto.RLWE.CKKS.ckksRelu`, `Cslib.Crypto.RLWE.CKKS.ckksReluErr`: homomorphic ReLU from
+  level `ℓ + 1 + 3 * (k + 1)` to level `ℓ`, and its tracked error bound.
 
 ## Main results
 
@@ -360,39 +359,6 @@ theorem decrypt_ckksCompare_error_le {m : ℕ} (P : LeveledParams m)
   exact (norm_sub_le_norm_sub_add_norm_sub _ _ _).trans
     (add_le_add h₁ (norm_ofReal_sub_le_of_abs h₂))
 
-/-- Drop `r` levels with `ckksDropLevel`, from level `ℓ + r` to level `ℓ`. -/
-private noncomputable def ckksDropLevels {m : ℕ} (P : LeveledParams m) :
-    (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) → Ciphertext (2 ^ m) (P.q ℓ)
-  | 0, _, ct => ct
-  | r + 1, ℓ, ct => ckksDropLevels P r ℓ (ckksDropLevel P (ℓ + r) ct)
-
-/-- Canonical-embedding error bound after dropping `r` levels from input error `E`, for slot values
-in `[-1, 1]`. -/
-@[expose] noncomputable def dropLevelsErr {m : ℕ} (P : LeveledParams m) : ℕ → ℕ → ℝ → ℝ
-  | 0, _, E => E
-  | r + 1, ℓ, E => dropLevelsErr P r ℓ (dropErr P (ℓ + r) 1 E)
-
-private theorem ckksDropLevels_phase_and_error_le {m : ℕ} (P : LeveledParams m)
-    {s_key : Negacyclic ℤ (2 ^ m)} (hs : ∀ i, |s_key.coeffs i| ≤ P.secretBound) (r ℓ : ℕ)
-    (ct : Ciphertext (2 ^ m) (P.q (ℓ + r))) (v : Negacyclic ℤ (2 ^ m))
-    (x : Fin (2 ^ m / 2) → ℝ) {E : ℝ} (hx : ∀ j, |x j| ≤ 1)
-    (hph : ct.phase (castPoly (q := P.q (ℓ + r)) s_key) = castPoly (q := P.q (ℓ + r)) v)
-    (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (P.Δ (ℓ + r) : ℂ) * (x j : ℂ)‖ ≤ E) :
-    ∃ v' : Negacyclic ℤ (2 ^ m),
-      (ckksDropLevels P r ℓ ct).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v' ∧
-      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v' j - (P.Δ ℓ : ℂ) * (x j : ℂ)‖ ≤
-        dropLevelsErr P r ℓ E := by
-  induction r generalizing E v with
-  | zero => exact ⟨v, hph, hE⟩
-  | succ r ih =>
-    obtain ⟨v₁, hp₁, he₁⟩ := ckksDropLevel_phase_and_error_le P hs ct v x hx hph hE
-    obtain ⟨v₂, hp₂, he₂⟩ := ih _ v₁ hp₁ he₁
-    refine ⟨v₂, ?_, fun j => ?_⟩
-    · change (ckksDropLevels P r ℓ (ckksDropLevel P (ℓ + r) ct)).phase _ = _
-      exact hp₂
-    · change _ ≤ dropLevelsErr P r ℓ (dropErr P (ℓ + r) 1 E)
-      exact he₂ j
-
 /-- Homomorphic ReLU on `[-1, 1]`: the indicator `(1 + cubicSignStep^[k + 1] x) / 2` computed by
 `ckksCompare` against the zero ciphertext, multiplied (with relinearization and rescaling) by the
 input dropped to the same level; from level `ℓ + 1 + 3 * (k + 1)` to level `ℓ`. -/
@@ -403,7 +369,7 @@ noncomputable def ckksRelu {m : ℕ} (P : LeveledParams m)
 
 /-- Canonical-embedding error bound tracked along `ckksRelu` from input error `E`. -/
 @[expose] noncomputable def ckksReluErr {m : ℕ} (P : LeveledParams m) (k ℓ : ℕ) (E : ℝ) : ℝ :=
-  mulRescaleErr P ℓ 1 1 (dropLevelsErr P (3 * (k + 1)) (ℓ + 1) E) (ckksCompareErr P k (ℓ + 1) E)
+  mulRescaleErr P ℓ 1 1 (dropLevelsErr P 1 (3 * (k + 1)) (ℓ + 1) E) (ckksCompareErr P k (ℓ + 1) E)
 
 /-- Phase and error bound for `ckksRelu`: for slot inputs `x` in `[-1, 1]` with input error at most
 `E_in`, the output phase approximates `P.Δ ℓ * reluApprox (k + 1) x` within
@@ -422,8 +388,8 @@ theorem ckksRelu_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       (ckksRelu P rlk k ℓ ct).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v_out ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_out j -
         (P.Δ ℓ : ℂ) * (reluApprox (k + 1) (x j) : ℂ)‖ ≤ ckksReluErr P k ℓ E_in := by
-  obtain ⟨v₁, hp₁, he₁⟩ := ckksDropLevels_phase_and_error_le P hrlk.secret_le (3 * (k + 1))
-    (ℓ + 1) ct v_in x hx hph hE
+  obtain ⟨v₁, hp₁, he₁⟩ := ckksDropLevels_phase_and_error_le P (3 * (k + 1)) (ℓ + 1)
+    (fun _ => hrlk.secret_le) ct v_in x (fun _ => hx) hph hE
   obtain ⟨v₂, hp₂, he₂⟩ := ckksCompare_phase_and_error_le (E_b := 0) P s_key rlk k (ℓ + 1) hrlk
     ct 0 v_in 0 x (fun _ => 0) hph (by simp) (fun j => by simpa using hx j) hE (fun j => by simp)
   obtain ⟨v', hp', he'⟩ := mulRescale_phase_and_error_le_of_validRelinKeys P hrlk _ _ v₁ v₂
