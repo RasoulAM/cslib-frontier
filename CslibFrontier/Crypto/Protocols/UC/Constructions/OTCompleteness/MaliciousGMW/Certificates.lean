@@ -47,6 +47,8 @@ claimed.
 * `Cslib.Crypto.Protocols.UC.gmwAuthComposeNetPort`: unrouted network word port for
   `maliciousGMWAuthProtocol`
   (`WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWIdealNetPort n)`).
+* `Cslib.Crypto.Protocols.UC.maliciousGMWAuthHybridCert`: strict-PPT certificate for
+  `maliciousGMWAuthHybrid n wIn wOut C`.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuthBoundedProtocol`: `compose (maliciousGMWAuthHybrid
   n wIn wOut C) (fAuthGMWBounded n (gmwCapVal n wIn wOut C)).toProtocol`.
 
@@ -204,7 +206,10 @@ private theorem fAuthGMWBounded_routed_isReplyBounded (n M : ℕ) [NeZero n] :
 /-! ### Strict-PPT certificates for `maliciousGMWAuthHybrid` and `maliciousGMWAuthBoundedProtocol`
 -/
 
-private noncomputable def maliciousGMWAuthHybridCert (n wIn wOut : ℕ) [NeZero n]
+/-- Uniform strict-PPT certificate for `maliciousGMWAuthHybrid n wIn wOut C` over
+`(sfePartyPort n wIn wOut, WordPort.ofDecoder Decoder.unit Decoder.unit, authGMWPartyPort n)` at
+fixed `(n, wIn, wOut, C)` (`[NeZero n]`). -/
+noncomputable def maliciousGMWAuthHybridCert (n wIn wOut : ℕ) [NeZero n]
     (C : Circuit Boolean.signature (n * wIn) (n * wOut)) :
     PPTCertificate (maliciousGMWAuthHybrid n wIn wOut C)
       (WordInterface.net (authGMWPartyPort n))
@@ -233,6 +238,13 @@ theorem maliciousGMWAuthHybrid_isPPT (n wIn wOut : ℕ) [NeZero n]
       (sfePartyPort n wIn wOut) (WordPort.ofDecoder Decoder.unit Decoder.unit)
       (authGMWPartyPort n) :=
   ⟨maliciousGMWAuthHybridCert n wIn wOut C⟩
+
+/-- The state growth of `maliciousGMWAuthHybridCert n wIn wOut C` is the constant
+`Nat.card (Fin n → Bool)`; in particular it does not depend on the reply bound. -/
+theorem growth_maliciousGMWAuthHybridCert (n wIn wOut : ℕ) [NeZero n]
+    (C : Circuit Boolean.signature (n * wIn) (n * wOut)) (p : PPTParam n) (w : List Bool) :
+    (maliciousGMWAuthHybridCert n wIn wOut C).growth p w = Nat.card (Fin n → Bool) := by
+  rfl
 
 /-- `Machine.IsReplyBounded` (existential `PolyBounded` reply-length bound in
 `(encPPTParam n p).length`, witnessed by a constant at fixed `wOut`) for
