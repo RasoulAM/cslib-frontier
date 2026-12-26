@@ -27,72 +27,89 @@ import Mathlib.Tactic.Positivity
 /-!
 # Probabilistic Decoding-Error Game and Sub-Gaussian Bounds for BFV Digit Extraction
 
-Extends `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean` with a probabilistic
-decoding-error game, a three-tail union bound, an independent sub-Gaussian coefficient tail
-specialization, and exact `= 1` MSB-shift overflow sharpness for iterative prime-power BFV digit
-extraction `u mod p ^ (e + r) ↦ ⌊u / p ^ r⌋ mod p ^ e` (background: [BeigelTarui1994],
-[FanVercauteren2012], [GentryHaleviSmart2012b], [Hoeffding1963], [Toda1991], [Vershynin2018]):
+Extends `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean` with a generic
+lifting-polynomial probabilistic decoding-error game (`bfvDigitExtractWithDecodeErrorGame`), a
+three-tail union bound, an independent sub-Gaussian coefficient tail specialization, and exact
+`= 1` MSB-shift overflow sharpness for iterative prime-power BFV digit extraction
+`u mod p ^ (e + r) ↦ ⌊u / p ^ r⌋ mod p ^ e`, together with its Beigel–Tarui specialization
+`bfvDigitExtractDecodeErrorGame` (background: [BeigelTarui1994], [FanVercauteren2012],
+[GentryHaleviSmart2012b], [Hoeffding1963], [Toda1991], [Vershynin2018]):
 
-1. **Decoding-error game (`bfvDigitExtractDecodeErrorGame`)**: samples integer secret `s ← sLaw`,
-   unscaled base-`2 ^ P.b` relinearization key
+1. **Decoding-error games (`bfvDigitExtractWithDecodeErrorGame`,
+   `bfvDigitExtractDecodeErrorGame`)**: given a lifting-polynomial family
+   `liftPoly : ℕ → Polynomial ℤ`, samples integer secret `s ← sLaw`, unscaled base-`2 ^ P.b`
+   relinearization key
    `rlk ← kskLaw P.ksLen P.b (rlkErrLaw.map castPoly) (castPoly s) (castPoly s ^ 2)`, uniform
    ciphertext mask `a_in`, and fresh integer noise `v_in ← vLaw`; encrypts
    `((u : ZMod (p ^ (e + r))) • 1)` under `castPoly s` modulo `q`; evaluates
-   `bfvDigitExtract d q p e r P rlk ct_in`; and outputs whether `BFV.decrypt (p ^ e) (castPoly s)`
-   disagrees with `((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1`.
+   `bfvDigitExtractWith liftPoly d q p e r P rlk ct_in`; and outputs whether
+   `BFV.decrypt (p ^ e) (castPoly s)` disagrees with `((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1`.
+   `bfvDigitExtractDecodeErrorGame` specializes `liftPoly := digitLiftPoly p`.
 2. **Tail union bound and sub-Gaussian specialization
-   (`succProbability_bfvDigitExtractDecodeErrorGame_le`,
-   `succProbability_bfvDigitExtractDecodeErrorGame_le_of_subgaussian`)**: bounds failure
-   probability by `(if r = 0 then 0 else δ_s + P.ksLen * δ_rlk) + δ_v` under `p ^ (e + r) ∣ q`
-   and `2 * p ^ e * bfvDigitExtractNoise d q p e r P B_in < q`, and specializes to independent
-   sub-Gaussian integer coefficient laws via `RLWE.toOuterMeasure_polyOfCoeffLaw_le`.
+   (`succProbability_bfvDigitExtractWithDecodeErrorGame_le`,
+   `succProbability_bfvDigitExtractWithDecodeErrorGame_le_of_subgaussian`, and Beigel–Tarui
+   specializations)**: bounds failure probability by
+   `(if r = 0 then 0 else δ_s + P.ksLen * δ_rlk) + δ_v` under `p ^ (e + r) ∣ q` and
+   `2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q`, and specializes to
+   independent sub-Gaussian integer coefficient laws via `RLWE.toOuterMeasure_polyOfCoeffLaw_le`.
 3. **Exact `= 1` MSB-shift sharpness
-   (`succProbability_bfvDigitExtractDecodeErrorGame_shift_eq_one`)**:
-   shifting `vLaw` by
+   (`succProbability_bfvDigitExtractWithDecodeErrorGame_shift_eq_one` and Beigel–Tarui
+   specialization)**: shifting `vLaw` by
    `(delta q (p ^ (e + r)) : ℤ) • plainLift (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • 1)` when
    `1 < p ^ e` and `[NeZero d]` shifts the encrypted integer by `+ p ^ r` with zero wrap-around
-   noise (since `p ^ (e + r) ∣ q`), forcing `bfvDigitExtract` to decrypt cleanly to
+   noise (since `p ^ (e + r) ∣ q`), forcing `bfvDigitExtractWith liftPoly` to decrypt cleanly to
    `((u / p ^ r + 1 : ℕ) : ZMod (p ^ e)) • 1 ≠ ((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1` on every
    supported draw and giving failure probability exactly `1`.
 
 ## Scope
 
 * Complements `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean` (deterministic
-  prime-power BFV digit extraction and worst-case `ℓ_∞` noise bound `bfvDigitExtractNoise`),
+  prime-power BFV digit extraction and worst-case `ℓ_∞` noise bounds `bfvDigitExtractNoiseWith`,
+  `bfvDigitExtractNoise`),
+  `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtractChenHanNoise.lean` (Chen–Han optimal
+  lifting-polynomial instantiation),
   `CslibFrontier/Crypto/Computational/RLWE/BFV/BootstrapNoise.lean` (full-polynomial BFV
   bootstrapping decoding-error game), and
   `CslibFrontier/Crypto/Computational/RLWE/BFV/Leveled.lean` (general leveled BFV circuit failure).
-* **Boundary guards and minimal typeclasses.** All three public theorems derive `NeZero q`
-  internally from `hdec` (and `NeZero (p ^ e)` / `NeZero (p ^ (e + r))` from `hdvd` and `hdec`).
-  At `r = 0`, `bfvDigitExtract` is the identity and `bfvDigitExtractNoise` equals `B_in`, so
-  `hp : r ≠ 0 → p.Prime`, `hs`, `hrlk`, and their sub-Gaussian / support counterparts are guarded
-  by `r ≠ 0 →` with `if r = 0 then 0 else ...` on the bound (covering arbitrary composite `p` and
-  unconstrained `sLaw`/`rlkErrLaw` at `r = 0`). At the degenerate subsingleton codomains `e = 0`,
-  `p = 1`, or `d = 0`, decryption agrees trivially (`succProbability = 0`); on `_shift_eq_one`,
-  `[NeZero d]` and `hpe : 1 < p ^ e` exclude exactly those subsingleton codomains.
-* **Zero-proxy convention.** No positivity hypothesis is required on `σ_s, σ_v, σ_rlk : ℝ≥0` in
+* **Boundary guards and minimal typeclasses.** All public theorems derive `NeZero q` internally
+  from `hdec` (and `NeZero (p ^ e)` / `NeZero (p ^ (e + r))` from `hdvd` and `hdec`). At `r = 0`,
+  `bfvDigitExtractWith` is the identity and `bfvDigitExtractNoiseWith` equals `B_in`, so
+  `hp : r ≠ 0 → p.Prime`, `hlift`, `hdeg`, `hs`, `hrlk`, and their sub-Gaussian / support
+  counterparts are guarded by `r ≠ 0 →` with `if r = 0 then 0 else ...` on the bound (covering
+  arbitrary composite `p` and unconstrained `sLaw`/`rlkErrLaw` at `r = 0`). At the degenerate
+  subsingleton codomains `e = 0`, `p = 1`, or `d = 0`, decryption agrees trivially
+  (`succProbability = 0`); on `_shift_eq_one`, `[NeZero d]` and `hpe : 1 < p ^ e` exclude exactly
+  those subsingleton codomains.
+* **Variance-proxy convention.** Allows `σ_s, σ_v, σ_rlk = 0` without positivity hypotheses in
   `_le_of_subgaussian`: at `σ = 0`, Lean's division-by-zero convention gives
   `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`, yielding a valid trivial upper bound.
 * Conditional on `s`, the relinearization-key masks/errors and input ciphertext mask/noise are
-  sampled independently. Chen–Han lower-degree lifting polynomials, baby-step / giant-step
-  evaluation, packed non-constant CRT slots, circular-security reductions, and runtime
-  certificates are out of scope.
+  sampled independently. Baby-step / giant-step evaluation, packed non-constant CRT slots,
+  circular-security reductions, and runtime certificates are out of scope.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractDecodeErrorGame`: probabilistic decoding-error game for
-  iterative prime-power BFV digit extraction (`bfvDigitExtract`).
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWithDecodeErrorGame`: generic probabilistic decoding-error
+  game for `bfvDigitExtractWith liftPoly`.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractDecodeErrorGame`: Beigel–Tarui specialization of
+  `bfvDigitExtractWithDecodeErrorGame` at `digitLiftPoly p`.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.BFV.succProbability_bfvDigitExtractWithDecodeErrorGame_le`: generic three-tail
+  union bound `(if r = 0 then 0 else δ_s + P.ksLen * δ_rlk) + δ_v`.
+* `Cslib.Crypto.RLWE.BFV.succProbability_bfvDigitExtractWithDecodeErrorGame_le_of_subgaussian`:
+  generic independent sub-Gaussian coefficient tail specialization.
+* `Cslib.Crypto.RLWE.BFV.succProbability_bfvDigitExtractWithDecodeErrorGame_shift_eq_one`: generic
+  exact `= 1` MSB-shift sharpness under the `+ p ^ r` plaintext-digit error shift.
 * `Cslib.Crypto.RLWE.BFV.succProbability_bfvDigitExtractDecodeErrorGame_le`: three-tail union
-  bound `(if r = 0 then 0 else δ_s + P.ksLen * δ_rlk) + δ_v` for `bfvDigitExtractDecodeErrorGame`.
+  bound for `bfvDigitExtractDecodeErrorGame`.
 * `Cslib.Crypto.RLWE.BFV.succProbability_bfvDigitExtractDecodeErrorGame_le_of_subgaussian`:
   independent sub-Gaussian coefficient tail specialization for `bfvDigitExtractDecodeErrorGame`.
 * `Cslib.Crypto.RLWE.BFV.succProbability_bfvDigitExtractDecodeErrorGame_shift_eq_one`: exact `= 1`
-  MSB-shift sharpness under the `+ p ^ r` plaintext-digit error shift.
+  MSB-shift sharpness for `bfvDigitExtractDecodeErrorGame`.
 
 ## References
 
@@ -122,16 +139,18 @@ namespace Cslib.Crypto.RLWE.BFV
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-! ### 1. Decoding-Error Game -/
+/-! ### 1. Decoding-Error Games -/
 
-/-- Probabilistic decoding-error game for iterative prime-power BFV digit extraction
-(`bfvDigitExtract`): samples integer secret `s ← sLaw`, unscaled base-`2 ^ P.b` relinearization
-key `rlk ← kskLaw P.ksLen P.b (rlkErrLaw.map castPoly) (castPoly s) (castPoly s ^ 2)`, uniform
+/-- Generic probabilistic decoding-error game for iterative prime-power BFV digit extraction
+(`bfvDigitExtractWith liftPoly`): samples integer secret `s ← sLaw`, unscaled base-`2 ^ P.b`
+relinearization key
+`rlk ← kskLaw P.ksLen P.b (rlkErrLaw.map castPoly) (castPoly s) (castPoly s ^ 2)`, uniform
 mask `a_in`, and fresh integer noise `v_in ← vLaw`; encrypts `((u : ZMod (p ^ (e + r))) • 1)`
-under `castPoly s` modulo `q`; evaluates `bfvDigitExtract d q p e r P rlk ct_in`; and returns
-`true` iff `BFV.decrypt (p ^ e) (castPoly s)` disagrees with
+under `castPoly s` modulo `q`; evaluates `bfvDigitExtractWith liftPoly d q p e r P rlk ct_in`; and
+returns `true` iff `BFV.decrypt (p ^ e) (castPoly s)` disagrees with
 `((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1`. -/
-@[expose] noncomputable def bfvDigitExtractDecodeErrorGame {d : ℕ} (q : ℕ) [NeZero q]
+@[expose] noncomputable def bfvDigitExtractWithDecodeErrorGame
+    (liftPoly : ℕ → Polynomial ℤ) {d : ℕ} (q : ℕ) [NeZero q]
     (p e r : ℕ) (P : LeveledParams q)
     (sLaw vLaw rlkErrLaw : PMF (Negacyclic ℤ d)) (u : ℕ) : Game :=
   sLaw.bind fun s =>
@@ -141,14 +160,25 @@ under `castPoly s` modulo `q`; evaluates `bfvDigitExtract d q p e r P rlk ct_in`
         vLaw.map fun v_in =>
           let ct_in := encrypt (p ^ (e + r)) (castPoly s) a_in v_in
             ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
-          let ct_out := bfvDigitExtract d q p e r P rlk ct_in
+          let ct_out := bfvDigitExtractWith liftPoly d q p e r P rlk ct_in
           decide (decrypt (p ^ e) (castPoly s) ct_out ≠
             ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d))
 
+/-- Probabilistic decoding-error game for iterative prime-power BFV digit extraction
+(`bfvDigitExtract`), specializing `bfvDigitExtractWithDecodeErrorGame` to `digitLiftPoly p`. -/
+@[expose] noncomputable def bfvDigitExtractDecodeErrorGame {d : ℕ} (q : ℕ) [NeZero q]
+    (p e r : ℕ) (P : LeveledParams q)
+    (sLaw vLaw rlkErrLaw : PMF (Negacyclic ℤ d)) (u : ℕ) : Game :=
+  bfvDigitExtractWithDecodeErrorGame (digitLiftPoly p) q p e r P sLaw vLaw rlkErrLaw u
+
 /-! ### 2. Shared Private Deterministic and Tail-Peel Helpers -/
 
-private theorem bfvDigitExtract_decrypt_of_phase {d q p e r u B_in : ℕ}
-    (hp : r ≠ 0 → p.Prime) (P : LeveledParams q) (s : Negacyclic ℤ d)
+private theorem bfvDigitExtractWith_decrypt_of_phase
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ} {d q p e r u B_in : ℕ}
+    (hp : r ≠ 0 → p.Prime)
+    (hlift : r ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : r ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (P : LeveledParams q) (s : Negacyclic ℤ d)
     (rlk : KeySwitchKey d q P.ksLen)
     (hs : r ≠ 0 → ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ))
     (hrlk : r ≠ 0 → ∃ e_rlk : Fin P.ksLen → Negacyclic ℤ d,
@@ -159,8 +189,8 @@ private theorem bfvDigitExtract_decrypt_of_phase {d q p e r u B_in : ℕ}
       PhaseRel (p ^ (e + r)) (castPoly s) ct
         (plainLift ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))) v ∧
       ∀ i, |v.coeffs i| ≤ (B_in : ℤ))
-    (hdec : 2 * p ^ e * bfvDigitExtractNoise d q p e r P B_in < q) :
-    decrypt (p ^ e) (castPoly s) (bfvDigitExtract d q p e r P rlk ct) =
+    (hdec : 2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q) :
+    decrypt (p ^ e) (castPoly s) (bfvDigitExtractWith liftPoly d q p e r P rlk ct) =
       ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) := by
   rcases eq_or_ne r 0 with rfl | hr
   · have hpe_ne : p ^ e ≠ 0 := fun h0 => by
@@ -169,13 +199,14 @@ private theorem bfvDigitExtract_decrypt_of_phase {d q p e r u B_in : ℕ}
     have : NeZero (p ^ e) := ⟨hpe_ne⟩
     obtain ⟨v, hv_ph, hv_bd⟩ := hin
     have hmod : q % p ^ e = 0 := Nat.mod_eq_zero_of_dvd (by simpa only [add_zero] using hdvd)
-    simp only [bfvDigitExtract_zero, pow_zero, Nat.div_one]
+    simp only [bfvDigitExtractWith_zero, pow_zero, Nat.div_one]
     refine decrypt_correct_of_nat_bound (castPoly s) ct _ v (by simpa only [add_zero] using hv_ph)
       hv_bd ?_
     rw [hmod, zero_mul, add_zero, ← mul_assoc]
-    simpa only [bfvDigitExtractNoise] using hdec
+    simpa only [bfvDigitExtractNoiseWith] using hdec
   · obtain ⟨e_rlk, hk, he_bd⟩ := hrlk hr
-    exact bfvDigitExtract_decrypt_eq (hp hr) P s rlk e_rlk (hs hr) hk he_bd hdvd ct hin hdec
+    exact bfvDigitExtractWith_decrypt_eq (hp hr) (hlift hr) (hdeg hr) P s rlk e_rlk
+      (fun _ => hs hr) (fun _ => hk) (fun _ => he_bd) hdvd ct hin hdec
 
 private theorem toOuterMeasure_bfvDigitExtractGame_le {d q r B_in : ℕ} [NeZero q]
     (P : LeveledParams q) (sLaw vLaw rlkErrLaw : PMF (Negacyclic ℤ d))
@@ -224,6 +255,142 @@ private theorem toOuterMeasure_bfvDigitExtractGame_le {d q r B_in : ℕ} [NeZero
 
 /-! ### 3. Tail Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Sharpness -/
 
+/-- Generic three-tail union bound for `bfvDigitExtractWithDecodeErrorGame`: under `p ^ (e + r) ∣ q`
+and `2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q`, decoding fails with
+probability at most `(if r = 0 then 0 else δ_s + P.ksLen * δ_rlk) + δ_v`, deriving `NeZero q` from
+`hdec` and guarding `hp`, `hlift`, `hdeg`, `hs`, and `hrlk` on `r ≠ 0 →`. -/
+theorem succProbability_bfvDigitExtractWithDecodeErrorGame_le
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ} {d q p e r B_in : ℕ}
+    (hp : r ≠ 0 → p.Prime)
+    (hlift : r ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : r ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (P : LeveledParams q) (sLaw vLaw rlkErrLaw : PMF (Negacyclic ℤ d)) (u : ℕ)
+    (hdvd : p ^ (e + r) ∣ q)
+    (hdec : 2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q)
+    (δ_s δ_v δ_rlk : ℝ≥0)
+    (hs : r ≠ 0 → sLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ δ_s)
+    (hv : vLaw.toOuterMeasure {v | ¬ ∀ i, |v.coeffs i| ≤ (B_in : ℤ)} ≤ δ_v)
+    (hrlk : r ≠ 0 →
+      rlkErrLaw.toOuterMeasure {e_k | ¬ ∀ i, |e_k.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk) :
+    have : NeZero q := ⟨by omega⟩
+    (bfvDigitExtractWithDecodeErrorGame liftPoly q p e r P sLaw vLaw rlkErrLaw
+      u).succProbability ≤ (if r = 0 then 0 else δ_s + (P.ksLen : ℝ≥0) * δ_rlk) + δ_v := by
+  have : NeZero q := ⟨by omega⟩
+  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
+  refine toOuterMeasure_bfvDigitExtractGame_le P sLaw vLaw rlkErrLaw {true}
+    δ_s δ_v δ_rlk hs hv hrlk _ fun s rlk a_in v_in hs' hrlk' hv' => ?_
+  have hok := bfvDigitExtractWith_decrypt_of_phase hp hlift hdeg P s rlk hs' hrlk' hdvd
+    (encrypt (p ^ (e + r)) (castPoly s) a_in v_in ((u : ZMod (p ^ (e + r))) • 1))
+    ⟨v_in, phase_encrypt (p ^ (e + r)) (castPoly s) a_in v_in _, hv'⟩ hdec
+  simp [hok]
+
+/-- Generic independent sub-Gaussian tail specialization for `bfvDigitExtractWithDecodeErrorGame`
+with distinct finite coordinate carriers, allowing `σ_s, σ_v, σ_rlk = 0` without positivity
+hypotheses. -/
+theorem succProbability_bfvDigitExtractWithDecodeErrorGame_le_of_subgaussian
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ} {d q p e r B_in : ℕ}
+    {Ω_s Ω_v Ω_rlk : Type*}
+    [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
+    [Finite Ω_v] [MeasurableSpace Ω_v] [MeasurableSingletonClass Ω_v]
+    [Finite Ω_rlk] [MeasurableSpace Ω_rlk] [MeasurableSingletonClass Ω_rlk]
+    (hp : r ≠ 0 → p.Prime)
+    (hlift : r ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : r ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (P : LeveledParams q)
+    (val_s : Ω_s → ℤ) (μ_s : Fin d → PMF Ω_s) (σ_s : ℝ≥0)
+    (val_v : Ω_v → ℤ) (μ_v : Fin d → PMF Ω_v) (σ_v : ℝ≥0)
+    (val_rlk : Ω_rlk → ℤ) (μ_rlk : Fin d → PMF Ω_rlk) (σ_rlk : ℝ≥0)
+    (hsub_s : r ≠ 0 →
+      ∀ i, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s i).toMeasure)
+    (hsub_v : ∀ i, HasSubgaussianMGF (fun x => (val_v x : ℝ)) (σ_v ^ 2) (μ_v i).toMeasure)
+    (hsub_rlk : r ≠ 0 →
+      ∀ i, HasSubgaussianMGF (fun x => (val_rlk x : ℝ)) (σ_rlk ^ 2) (μ_rlk i).toMeasure)
+    (u : ℕ) (hdvd : p ^ (e + r) ∣ q)
+    (hdec : 2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q) :
+    have : NeZero q := ⟨by omega⟩
+    (bfvDigitExtractWithDecodeErrorGame liftPoly q p e r P
+      ((Probability.PMF.pi μ_s).map fun ω => Negacyclic.ofCoeffs fun i => val_s (ω i))
+      ((Probability.PMF.pi μ_v).map fun ω => Negacyclic.ofCoeffs fun i => val_v (ω i))
+      ((Probability.PMF.pi μ_rlk).map fun ω => Negacyclic.ofCoeffs fun i => val_rlk (ω i))
+      u).succProbability ≤
+      (if r = 0 then 0 else
+        Real.toNNReal ((d : ℝ) *
+          (2 * Real.exp (-((P.secretBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_s : ℝ) ^ 2)))) +
+        (P.ksLen : ℝ≥0) * Real.toNNReal ((d : ℝ) *
+          (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2))))) +
+      Real.toNNReal ((d : ℝ) *
+        (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_v : ℝ) ^ 2)))) := by
+  have : NeZero q := ⟨by omega⟩
+  exact succProbability_bfvDigitExtractWithDecodeErrorGame_le hp hlift hdeg P _ _ _ u hdvd hdec
+    _ _ _
+    (fun hr => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBd (hsub_s hr))
+    (toOuterMeasure_polyOfCoeffLaw_le μ_v val_v σ_v B_in hsub_v)
+    (fun hr => toOuterMeasure_polyOfCoeffLaw_le μ_rlk val_rlk σ_rlk P.kskBd (hsub_rlk hr))
+
+/-- Generic exact `= 1` MSB-shift overflow sharpness for `bfvDigitExtractWithDecodeErrorGame`:
+shifting `vLaw` by
+`(delta q (p ^ (e + r)) : ℤ) • plainLift (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • 1)` when
+`1 < p ^ e` and `[NeZero d]` shifts the encrypted integer by `+ p ^ r` with zero wrap-around noise
+(since `p ^ (e + r) ∣ q`), forcing decryption to
+`((u / p ^ r + 1 : ℕ) : ZMod (p ^ e)) • 1 ≠ ((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1` on every
+supported draw. -/
+theorem succProbability_bfvDigitExtractWithDecodeErrorGame_shift_eq_one
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ} {d q p e r B_in : ℕ}
+    [NeZero d] (hp : r ≠ 0 → p.Prime)
+    (hlift : r ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : r ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hpe : 1 < p ^ e) (P : LeveledParams q)
+    (sLaw vLaw rlkErrLaw : PMF (Negacyclic ℤ d)) (u : ℕ)
+    (hdvd : p ^ (e + r) ∣ q)
+    (hdec : 2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q)
+    (hs_supp : r ≠ 0 → ∀ s ∈ sLaw.support, ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ))
+    (hv_supp : ∀ v ∈ vLaw.support, ∀ i, |v.coeffs i| ≤ (B_in : ℤ))
+    (hrlk_supp : r ≠ 0 → ∀ e_k ∈ rlkErrLaw.support, ∀ i, |e_k.coeffs i| ≤ (P.kskBd : ℤ)) :
+    have : NeZero q := ⟨by omega⟩
+    let e_shift : Negacyclic ℤ d := (delta q (p ^ (e + r)) : ℤ) •
+      plainLift (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
+    (bfvDigitExtractWithDecodeErrorGame liftPoly q p e r P sLaw (vLaw.map (· + e_shift))
+      rlkErrLaw u).succProbability = 1 := by
+  have : NeZero q := ⟨by omega⟩
+  have htext_ne : p ^ (e + r) ≠ 0 := fun h0 => by
+    rw [h0, zero_dvd_iff] at hdvd
+    omega
+  have : NeZero (p ^ (e + r)) := ⟨htext_ne⟩
+  have hpr_pos : 0 < p ^ r := Nat.pos_of_ne_zero fun h0 => htext_ne (by rw [pow_add, h0, mul_zero])
+  have hmod0 : q % p ^ (e + r) = 0 := Nat.mod_eq_zero_of_dvd hdvd
+  intro _ e_shift
+  refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
+  have hzero : (bfvDigitExtractWithDecodeErrorGame liftPoly q p e r P sLaw
+      (vLaw.map (· + e_shift)) rlkErrLaw u).toOuterMeasure {false} ≤
+      (((if r = 0 then 0 else (0 : ℝ≥0) + (P.ksLen : ℝ≥0) * 0) + 0 : ℝ≥0) : ℝ≥0∞) := by
+    simp only [bfvDigitExtractWithDecodeErrorGame, PMF.map_comp]
+    refine toOuterMeasure_bfvDigitExtractGame_le P sLaw vLaw rlkErrLaw {false} 0 0 0
+      (fun hr => (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+        fun _ h => not_not.mpr (hs_supp hr _ h)).le)
+      ((Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+        fun _ h => not_not.mpr (hv_supp _ h)).le)
+      (fun hr => (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+        fun _ h => not_not.mpr (hrlk_supp hr _ h)).le)
+      _ fun s rlk a_in v_in hs' hrlk' hv' => ?_
+    obtain ⟨hph, -⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_in v_in hv'
+      ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
+      (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
+    rw [hmod0, Nat.cast_zero, zero_smul, sub_zero, ← add_smul, ← Nat.cast_add] at hph
+    have hok := bfvDigitExtractWith_decrypt_of_phase (u := u + p ^ r) hp hlift hdeg P s rlk hs'
+      hrlk' hdvd
+      (encrypt (p ^ (e + r)) (castPoly s) a_in (v_in + e_shift)
+        ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d)))
+      ⟨v_in, hph, hv'⟩ hdec
+    have hdiv : (((u + p ^ r) / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) =
+        ((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1 + 1 := by
+      rw [Nat.add_div_right u hpr_pos, Nat.cast_add, Nat.cast_one, add_smul, one_smul]
+    have hne : ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) + 1 ≠
+        ((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1 := ne_self_add_one hpe _
+    rw [hdiv] at hok
+    simp only [Function.comp_apply, Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hok]
+    exact hne
+  exact hzero.trans (by simp)
+
 /-- Three-tail union bound for `bfvDigitExtractDecodeErrorGame`: under `p ^ (e + r) ∣ q` and
 `2 * p ^ e * bfvDigitExtractNoise d q p e r P B_in < q`, decoding fails with probability at most
 `(if r = 0 then 0 else δ_s + P.ksLen * δ_rlk) + δ_v`, deriving `NeZero q` from `hdec` and
@@ -240,18 +407,16 @@ theorem succProbability_bfvDigitExtractDecodeErrorGame_le {d q p e r B_in : ℕ}
       rlkErrLaw.toOuterMeasure {e_k | ¬ ∀ i, |e_k.coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk) :
     have : NeZero q := ⟨by omega⟩
     (bfvDigitExtractDecodeErrorGame q p e r P sLaw vLaw rlkErrLaw u).succProbability ≤
-      (if r = 0 then 0 else δ_s + (P.ksLen : ℝ≥0) * δ_rlk) + δ_v := by
-  have : NeZero q := ⟨by omega⟩
-  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  refine toOuterMeasure_bfvDigitExtractGame_le P sLaw vLaw rlkErrLaw {true}
-    δ_s δ_v δ_rlk hs hv hrlk _ fun s rlk a_in v_in hs' hrlk' hv' => ?_
-  have hok := bfvDigitExtract_decrypt_of_phase hp P s rlk hs' hrlk' hdvd
-    (encrypt (p ^ (e + r)) (castPoly s) a_in v_in ((u : ZMod (p ^ (e + r))) • 1))
-    ⟨v_in, phase_encrypt (p ^ (e + r)) (castPoly s) a_in v_in _, hv'⟩ hdec
-  simp [hok]
+      (if r = 0 then 0 else δ_s + (P.ksLen : ℝ≥0) * δ_rlk) + δ_v :=
+  succProbability_bfvDigitExtractWithDecodeErrorGame_le
+    (degBd := fun ℓ => max 1 ((2 * ℓ - 1) * (p - 1))) hp
+    (fun hr ℓ _ x => eval_digitLiftPoly_modEq (hp hr) ℓ x)
+    (fun _ ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    P sLaw vLaw rlkErrLaw u hdvd (by rwa [← bfvDigitExtractNoise_eq_with]) δ_s δ_v δ_rlk
+    hs hv hrlk
 
 /-- Independent sub-Gaussian tail specialization for `bfvDigitExtractDecodeErrorGame` with distinct
-finite coordinate carriers and unguarded variance proxies `σ_s, σ_v, σ_rlk : ℝ≥0`. -/
+finite coordinate carriers, allowing `σ_s, σ_v, σ_rlk = 0` without positivity hypotheses. -/
 theorem succProbability_bfvDigitExtractDecodeErrorGame_le_of_subgaussian {d q p e r B_in : ℕ}
     {Ω_s Ω_v Ω_rlk : Type*}
     [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
@@ -280,12 +445,13 @@ theorem succProbability_bfvDigitExtractDecodeErrorGame_le_of_subgaussian {d q p 
         (P.ksLen : ℝ≥0) * Real.toNNReal ((d : ℝ) *
           (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2))))) +
       Real.toNNReal ((d : ℝ) *
-        (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_v : ℝ) ^ 2)))) := by
-  have : NeZero q := ⟨by omega⟩
-  exact succProbability_bfvDigitExtractDecodeErrorGame_le hp P _ _ _ u hdvd hdec _ _ _
-    (fun hr => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBd (hsub_s hr))
-    (toOuterMeasure_polyOfCoeffLaw_le μ_v val_v σ_v B_in hsub_v)
-    (fun hr => toOuterMeasure_polyOfCoeffLaw_le μ_rlk val_rlk σ_rlk P.kskBd (hsub_rlk hr))
+        (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_v : ℝ) ^ 2)))) :=
+  succProbability_bfvDigitExtractWithDecodeErrorGame_le_of_subgaussian
+    (degBd := fun ℓ => max 1 ((2 * ℓ - 1) * (p - 1))) hp
+    (fun hr ℓ _ x => eval_digitLiftPoly_modEq (hp hr) ℓ x)
+    (fun _ ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    P val_s μ_s σ_s val_v μ_v σ_v val_rlk μ_rlk σ_rlk hsub_s hsub_v hsub_rlk u hdvd
+    (by rwa [← bfvDigitExtractNoise_eq_with])
 
 /-- Exact `= 1` MSB-shift overflow sharpness for `bfvDigitExtractDecodeErrorGame`: shifting `vLaw`
 by `(delta q (p ^ (e + r)) : ℤ) • plainLift (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • 1)` when
@@ -305,45 +471,13 @@ theorem succProbability_bfvDigitExtractDecodeErrorGame_shift_eq_one {d q p e r B
     let e_shift : Negacyclic ℤ d := (delta q (p ^ (e + r)) : ℤ) •
       plainLift (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
     (bfvDigitExtractDecodeErrorGame q p e r P sLaw (vLaw.map (· + e_shift)) rlkErrLaw
-      u).succProbability = 1 := by
-  have : NeZero q := ⟨by omega⟩
-  have htext_ne : p ^ (e + r) ≠ 0 := fun h0 => by
-    rw [h0, zero_dvd_iff] at hdvd
-    omega
-  have : NeZero (p ^ (e + r)) := ⟨htext_ne⟩
-  have hpr_pos : 0 < p ^ r := Nat.pos_of_ne_zero fun h0 => htext_ne (by rw [pow_add, h0, mul_zero])
-  have hmod0 : q % p ^ (e + r) = 0 := Nat.mod_eq_zero_of_dvd hdvd
-  intro _ e_shift
-  refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  have hzero : (bfvDigitExtractDecodeErrorGame q p e r P sLaw (vLaw.map (· + e_shift)) rlkErrLaw
-      u).toOuterMeasure {false} ≤
-      (((if r = 0 then 0 else (0 : ℝ≥0) + (P.ksLen : ℝ≥0) * 0) + 0 : ℝ≥0) : ℝ≥0∞) := by
-    simp only [bfvDigitExtractDecodeErrorGame, PMF.map_comp]
-    refine toOuterMeasure_bfvDigitExtractGame_le P sLaw vLaw rlkErrLaw {false} 0 0 0
-      (fun hr => (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-        fun _ h => not_not.mpr (hs_supp hr _ h)).le)
-      ((Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-        fun _ h => not_not.mpr (hv_supp _ h)).le)
-      (fun hr => (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-        fun _ h => not_not.mpr (hrlk_supp hr _ h)).le)
-      _ fun s rlk a_in v_in hs' hrlk' hv' => ?_
-    obtain ⟨hph, -⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_in v_in hv'
-      ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
-      (((p ^ r : ℕ) : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
-    rw [hmod0, Nat.cast_zero, zero_smul, sub_zero, ← add_smul, ← Nat.cast_add] at hph
-    have hok := bfvDigitExtract_decrypt_of_phase (u := u + p ^ r) hp P s rlk hs' hrlk' hdvd
-      (encrypt (p ^ (e + r)) (castPoly s) a_in (v_in + e_shift)
-        ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d)))
-      ⟨v_in, hph, hv'⟩ hdec
-    have hdiv : (((u + p ^ r) / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) =
-        ((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1 + 1 := by
-      rw [Nat.add_div_right u hpr_pos, Nat.cast_add, Nat.cast_one, add_smul, one_smul]
-    have hne : ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) + 1 ≠
-        ((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1 := ne_self_add_one hpe _
-    rw [hdiv] at hok
-    simp only [Function.comp_apply, Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hok]
-    exact hne
-  exact hzero.trans (by simp)
+      u).succProbability = 1 :=
+  succProbability_bfvDigitExtractWithDecodeErrorGame_shift_eq_one
+    (degBd := fun ℓ => max 1 ((2 * ℓ - 1) * (p - 1))) hp
+    (fun hr ℓ _ x => eval_digitLiftPoly_modEq (hp hr) ℓ x)
+    (fun _ ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    hpe P sLaw vLaw rlkErrLaw u hdvd (by rwa [← bfvDigitExtractNoise_eq_with])
+    hs_supp hv_supp hrlk_supp
 
 /-! ### 4. Non-Degenerate Concrete Witnesses -/
 
