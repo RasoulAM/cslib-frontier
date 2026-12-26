@@ -21,7 +21,8 @@ tensor restriction, VP versus VNP and logspace results to their Lean statements 
 
 The [Handbook of Formal Languages audit](rozenberg-salomaa-1997.md) maps 29 selected results
 across all three volumes to Frontier and its pinned dependencies. Chapters audited item by item,
-currently Chapter I.2 (Yu, *Regular Languages*), are in
+currently Chapters I.2 (Yu, *Regular Languages*) and I.8 (Jürgensen and Konstantinidis, *Codes*),
+are in
 [rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md), which
 the Books page scores (with a companion section map for Chapter II.9 in
 [handbook-2-9-automata-for-matching-patterns.md](handbook-2-9-automata-for-matching-patterns.md)).
