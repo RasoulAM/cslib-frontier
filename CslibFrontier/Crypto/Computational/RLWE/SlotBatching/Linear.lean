@@ -464,8 +464,9 @@ theorem bsgsDiag_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η B
       ∀ idx : Fin (2 ^ m), |e_ks.coeffs idx| ≤
         ((bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) : ℕ) : ℤ) := by
   let K := ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk
-  choose eb heb_ph heb_bd using fun j : Fin n₁ => rotStep_phase_and_noise_le hq s j.val
-    (babyKeys j) ct v hph (fun hj => ⟨e_baby_int j, hbaby j hj, he_baby j⟩)
+  choose eb heb_ph heb_bd using fun j : Fin n₁ => rotStep_phase_and_noise_le j.val
+    (fun _ => NeZero.pos q) (fun _ => hq) s (babyKeys j) ct v hph
+    (fun hj => ⟨e_baby_int j, hbaby j hj, he_baby j⟩)
   let inner (i : Fin n₂) : Ciphertext (2 ^ m) q :=
     ⟨∑ j : Fin n₁, ((rotStep b ℓ j.val (babyKeys j) ct).mulConst (castPoly (diagPt i j))).mask,
      ∑ j : Fin n₁, ((rotStep b ℓ j.val (babyKeys j) ct).mulConst (castPoly (diagPt i j))).body⟩
@@ -483,8 +484,9 @@ theorem bsgsDiag_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η B
         (η : ℤ) • errIn i) := by
     simp only [inner, errIn, phase_sum_ct, Ciphertext.phase_mulConst, heb_ph, Finset.smul_sum,
       ← Finset.sum_add_distrib, map_sum, map_add, map_mul, mul_add, mul_smul_comm, map_zsmul]
-  choose eg heg_ph heg_bd using fun i : Fin n₂ => rotStep_phase_and_noise_le hq s (i.val * n₁)
-    (giantKeys i) (inner i) _ (hinner_ph i) (fun hi => ⟨e_giant_int i, hgiant i hi, he_giant i⟩)
+  choose eg heg_ph heg_bd using fun i : Fin n₂ => rotStep_phase_and_noise_le (i.val * n₁)
+    (fun _ => NeZero.pos q) (fun _ => hq) s (giantKeys i) (inner i) _ (hinner_ph i)
+    (fun hi => ⟨e_giant_int i, hgiant i hi, he_giant i⟩)
   let eTot (i : Fin n₂) := galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) (errIn i) + eg i
   refine ⟨∑ i : Fin n₂, eTot i, ?_, fun idx => ?_⟩
   · change (⟨∑ i : Fin n₂, (rotStep b ℓ (i.val * n₁) (giantKeys i) (inner i)).mask,

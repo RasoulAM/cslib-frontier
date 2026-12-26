@@ -128,7 +128,7 @@ open Cslib Cslib.Crypto.RLWE
   simp [pack2D]
 
 /-- Per-row zero-padded 2D convolution (cross-correlation) of `img` with kernel `K`. -/
-@[expose] def conv2DZeroPad {R : Type*} [Semiring R] {H W kH kW : ℕ}
+@[expose] def conv2DZeroPad {R : Type*} [NonUnitalNonAssocSemiring R] {H W kH kW : ℕ}
     (K : Fin 2 → Fin kH → Fin kW → R) (img : Fin 2 → Fin H → Fin W → R) :
     Fin 2 → Fin H → Fin W → R :=
   fun row r c =>
@@ -153,7 +153,7 @@ open Cslib Cslib.Crypto.RLWE
   simp [conv2DMaskSlots]
 
 /-- Centered integer polynomial lift of `conv2DMaskSlots` for offset `(dr, dc)`. -/
-@[expose] noncomputable def conv2DMask {m t H W kH kW : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
+@[expose] def conv2DMask {m t H W kH kW : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hHW : H * W = 2 ^ m / 2)
     (K : Fin 2 → Fin kH → Fin kW → ZMod t) (dr : Fin kH) (dc : Fin kW) :
     Negacyclic ℤ (2 ^ m) :=
@@ -377,21 +377,20 @@ theorem slotConv2D_phase_and_noise_le {m q b ℓ η B_ksk B_mask H W kH kW : ℕ
     · have hne0 : slotConv2DActiveCount H W kH kW ≠ 0 := by
         unfold slotConv2DActiveCount
         exact Nat.mul_ne_zero (by omega) (by omega)
-      by_cases hnz : dr.val * W + dc.val = 0
-      · refine ⟨0, ?_, fun _ => by simp [hact, hnz]⟩
-        simp only [hact, and_self, ↓reduceIte, hnz, materializeCiphertext_eq,
-          Ciphertext.phase_mulConst, rotStep_zero, hph hne0, smul_zero, add_zero, ← map_mul]
-        exact congrArg (fun p => castPoly (mask dr dc * p)) (by
-          simpa only [pow_zero] using (galoisAutomorph_one (R := ℤ) (d := 2 ^ m) w).symm)
-      · have hgt : 1 < slotConv2DActiveCount H W kH kW :=
-          active_count_gt_one dr dc hact.1 hact.2 hnz
-        have : NeZero q := ⟨(hq_pos hgt).ne'⟩
-        obtain ⟨er, hpr, her⟩ := rotStep_phase_and_noise_le (η := η) (B_ksk := B_ksk) (hq hgt) s
-          (dr.val * W + dc.val) (rotKeys dr dc) ct w (hph hne0) fun _ =>
-            ⟨e_ksk dr dc, hksk dr dc hact hnz, he_ksk dr dc hact hnz⟩
-        refine ⟨mask dr dc * er, ?_, fun i => ?_⟩
-        · simp only [hact, and_self, ↓reduceIte, materializeCiphertext_eq,
-            Ciphertext.phase_mulConst, hpr, ← map_mul, mul_add, mul_smul_comm]
+      obtain ⟨er, hpr, her⟩ := rotStep_phase_and_noise_le (η := η) (B_ksk := B_ksk)
+        (dr.val * W + dc.val)
+        (fun hnz => hq_pos (active_count_gt_one dr dc hact.1 hact.2 hnz))
+        (fun hnz => hq (active_count_gt_one dr dc hact.1 hact.2 hnz))
+        s (rotKeys dr dc) ct w (hph hne0) fun hnz =>
+          ⟨e_ksk dr dc, hksk dr dc hact hnz, he_ksk dr dc hact hnz⟩
+      refine ⟨mask dr dc * er, ?_, fun i => ?_⟩
+      · simp only [hact, and_self, ↓reduceIte, materializeCiphertext_eq,
+          Ciphertext.phase_mulConst, hpr, ← map_mul, mul_add, mul_smul_comm]
+      · by_cases hnz : dr.val * W + dc.val = 0
+        · have her0 : er = 0 := Negacyclic.ext (funext fun l => by
+            rw [Negacyclic.coeffs_zero, Pi.zero_apply]
+            simpa only [hnz, ↓reduceIte, Nat.cast_zero, abs_nonpos_iff] using her l)
+          simp [hact, hnz, her0]
         · simp only [hact, hnz, ↓reduceIte]
           exact Negacyclic.abs_mul_coeffs_le (hmask dr dc hact hnz)
             (fun l => by simpa only [hnz, ↓reduceIte] using her l) i
