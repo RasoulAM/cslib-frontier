@@ -49,12 +49,16 @@ This module provides:
    key generation `keyGenProb` (`x ←$ (ZMod q)ˣ`, `eval_keyGenProb`,
    `mem_support_keyGenProb_iff`), and `Signature.Scheme.Correct` under `params.g₂ ≠ 0` (`scheme`,
    `scheme_correct`).
-4. Randomized presentations and message-independent unlinkability: `RandomizedSig`, `randomizeSig`,
-   `RandomizedVerify` (requiring `pk ≠ 0` and `rsig.Abar ≠ 0`), `disclosedCommit`,
-   `PresentationRelation`, completeness (`randomizedVerify_randomizeSig`,
-   `presentationRelation_randomizeSig`), exact signature recovery from a randomized presentation
-   witness (`verify_recoverSig_of_randomized`), and exact `PMF` message-independent unlinkability
-   under uniform nonzero blinding (`map_randomizeSig_eq`,
+4. Randomized presentations and message-independent unlinkability: three-element presentations
+   `RandomizedSig` (`⟨Abar, Bbar, DComm⟩`), `randomizeSig`, `RandomizedVerify` (requiring
+   `pk ≠ 0`, `rsig.Abar ≠ 0`, and `rsig.DComm ≠ 0`), `disclosedCommit`, `PresentationRelation`
+   (two `ZMod q`-linear equations in `(r₁, e, r₃, mHid)`), completeness
+   (`randomizedVerify_randomizeSig`, `presentationRelation_randomizeSig`), exact signature recovery
+   (`verify_recoverSig_of_randomized`), zero-scalar boundary characterizations
+   (`add_eq_zero_of_presentationRelation_r₁_zero`,
+   `msgCommit_eq_zero_of_presentationRelation_r₃_zero`), the zero-side-condition extraction
+   trichotomy (`verify_recoverSig_or_break_of_randomized`), and exact `PMF` message-independent
+   unlinkability under uniform nonzero blinding (`map_randomizeSig_eq`,
    `map_randomizeSig_eq_map_randomizeSig`).
 
 ## Scope
@@ -69,6 +73,15 @@ This module provides:
   `pair (msgCommit params m) g₂ ≠ 0`, while `verify_zero_iff` characterizes the complementary
   degenerate `pk ≠ 0` and `pair (msgCommit params m) g₂ = 0` boundary (including
   `msgCommit params m = 0`, excluded in IETF BBS by checking `A ≠ 1_{G₁}`).
+* `RandomizedSig` and `PresentationRelation` use the three-element presentation
+  `(Abar, Bbar, DComm)` with two `ZMod q`-linear equations in `(r₁, e, r₃, mHid)` (no nonzero
+  scalar guard in the linear relation itself, matching `SigmaProtocol.linear`):
+  `verify_recoverSig_of_randomized` recovers a valid nonzero signature whenever `r₁ ≠ 0` and
+  `r₃ ≠ 0`, while `add_eq_zero_of_presentationRelation_r₁_zero` shows `r₁ = 0` forces `x + e = 0`
+  (secret-key recovery under left non-degeneracy) and
+  `msgCommit_eq_zero_of_presentationRelation_r₃_zero` shows `r₃ = 0` forces
+  `msgCommit params mFull = 0` (a generator relation), packaged together in
+  `verify_recoverSig_or_break_of_randomized`.
 * Tessaro–Zhu (EUROCRYPT 2023) and the IETF CFRG BBS draft are cited in plain prose; no local copy
   was inspected, so no internal section, algorithm, or theorem locators are claimed.
 
@@ -83,8 +96,8 @@ This module provides:
   probabilistic signing, key generation, and `Signature.Scheme` packaging.
 * `Cslib.Crypto.BBSSig.RandomizedSig`, `Cslib.Crypto.BBSSig.randomizeSig`,
   `Cslib.Crypto.BBSSig.RandomizedVerify`, `Cslib.Crypto.BBSSig.disclosedCommit`,
-  `Cslib.Crypto.BBSSig.PresentationRelation`: randomized presentation `(Abar, Bbar)` and the
-  selective-disclosure linear relation.
+  `Cslib.Crypto.BBSSig.PresentationRelation`: three-element randomized presentation
+  `(Abar, Bbar, DComm)` and the selective-disclosure linear relation.
 
 ## Main results
 
@@ -111,9 +124,13 @@ This module provides:
 * `Cslib.Crypto.BBSSig.pair_randomizeSig`, `Cslib.Crypto.BBSSig.randomizedVerify_randomizeSig`,
   `Cslib.Crypto.BBSSig.presentationRelation_randomizeSig`,
   `Cslib.Crypto.BBSSig.verify_recoverSig_of_randomized`,
+  `Cslib.Crypto.BBSSig.add_eq_zero_of_presentationRelation_r₁_zero`,
+  `Cslib.Crypto.BBSSig.msgCommit_eq_zero_of_presentationRelation_r₃_zero`,
+  `Cslib.Crypto.BBSSig.verify_recoverSig_or_break_of_randomized`,
   `Cslib.Crypto.BBSSig.map_randomizeSig_eq`,
   `Cslib.Crypto.BBSSig.map_randomizeSig_eq_map_randomizeSig`: randomized presentation completeness,
-  signature recovery soundness, and message-independent unlinkability.
+  signature recovery and degenerate-scalar boundary soundness, and message-independent
+  unlinkability.
 
 ## References
 
@@ -164,12 +181,15 @@ instance instDecidableEqSig {G₁ : Type*} {q : ℕ}
     else
       isFalse fun hEq => hA (congrArg Sig.A hEq)
 
-/-- Randomized BBS presentation pair `(Abar, Bbar) = (r₁ • A, r₁ • B(m) - (r₁ * e) • A)`. -/
+/-- Randomized BBS presentation triple
+`(Abar, Bbar, DComm) = ((r₁ * r₂) • A, r₁ • DComm - e • Abar, r₂ • msgCommit params m)`. -/
 @[ext] structure RandomizedSig (G₁ : Type*) where
-  /-- Re-randomized signature element `Abar = r₁ • A`. -/
+  /-- Re-randomized signature element `Abar = (r₁ * r₂) • A`. -/
   Abar : G₁
-  /-- Companion verification element `Bbar = r₁ • msgCommit params m - (r₁ * e) • A`. -/
+  /-- Companion verification element `Bbar = r₁ • DComm - e • Abar`. -/
   Bbar : G₁
+  /-- Blinded message commitment `DComm = r₂ • msgCommit params m`. -/
+  DComm : G₁
 
 /-- Handwritten decidable equality on `RandomizedSig` for cross-`module` `decide` checks. -/
 instance instDecidableEqRandomizedSig {G₁ : Type*} [DecidableEq G₁] :
@@ -177,7 +197,10 @@ instance instDecidableEqRandomizedSig {G₁ : Type*} [DecidableEq G₁] :
   fun r₁ r₂ =>
     if hA : r₁.Abar = r₂.Abar then
       if hB : r₁.Bbar = r₂.Bbar then
-        isTrue (RandomizedSig.ext hA hB)
+        if hD : r₁.DComm = r₂.DComm then
+          isTrue (RandomizedSig.ext hA hB hD)
+        else
+          isFalse fun hEq => hD (congrArg RandomizedSig.DComm hEq)
       else
         isFalse fun hEq => hB (congrArg RandomizedSig.Bbar hEq)
     else
@@ -279,23 +302,28 @@ theorem smul_sub_eq_of_verify_e_eq (params : Params G₁ G₂ GT q r)
 
 /-! ### Randomized presentations -/
 
-/-- Randomize a BBS signature `(A, e)` on `m` by scalar `r₁` into
-`⟨r₁ • A, r₁ • msgCommit params m - (r₁ * e) • A⟩`. -/
+/-- Randomize a BBS signature `(A, e)` on `m` by scalars `r₁`, `r₂` into
+`⟨(r₁ * r₂) • A, r₁ • (r₂ • msgCommit params m) - e • ((r₁ * r₂) • A), r₂ • msgCommit params m⟩`.
+-/
 @[expose] def randomizeSig (params : Params G₁ G₂ GT q r) (m : Fin r → ZMod q)
-    (sig : Sig G₁ q) (r₁ : ZMod q) : RandomizedSig G₁ :=
-  ⟨r₁ • sig.A, r₁ • msgCommit params m - (r₁ * sig.e) • sig.A⟩
+    (sig : Sig G₁ q) (r₁ r₂ : ZMod q) : RandomizedSig G₁ :=
+  ⟨(r₁ * r₂) • sig.A,
+    r₁ • (r₂ • msgCommit params m) - sig.e • ((r₁ * r₂) • sig.A),
+    r₂ • msgCommit params m⟩
 
 /-- Verification predicate for a randomized presentation: non-identity public key `pk ≠ 0` (per
-IETF CFRG BBS `KeyValidate`), `rsig.Abar ≠ 0`, and `pair rsig.Abar pk = pair rsig.Bbar g₂`. -/
+IETF CFRG BBS `KeyValidate`), non-identity presentation points `rsig.Abar ≠ 0` and
+`rsig.DComm ≠ 0`, and `pair rsig.Abar pk = pair rsig.Bbar g₂`. -/
 @[expose] def RandomizedVerify (params : Params G₁ G₂ GT q r) (pk : G₂)
     (rsig : RandomizedSig G₁) : Prop :=
-  pk ≠ 0 ∧ rsig.Abar ≠ 0 ∧ params.pair rsig.Abar pk = params.pair rsig.Bbar params.g₂
+  pk ≠ 0 ∧ rsig.Abar ≠ 0 ∧ rsig.DComm ≠ 0 ∧
+    params.pair rsig.Abar pk = params.pair rsig.Bbar params.g₂
 
 /-- Decidable `RandomizedVerify` instance exposed for `decide` tests. -/
 instance instDecidableRandomizedVerify [DecidableEq G₁] [DecidableEq G₂] [DecidableEq GT]
     (params : Params G₁ G₂ GT q r) (pk : G₂) (rsig : RandomizedSig G₁) :
     Decidable (RandomizedVerify params pk rsig) :=
-  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _))
 
 /-- Public commitment to the disclosed subset `D : Finset (Fin r)` of messages:
 `params.g₁ + ∑ i ∈ D, m i • params.h i`. -/
@@ -303,31 +331,62 @@ instance instDecidableRandomizedVerify [DecidableEq G₁] [DecidableEq G₂] [De
     (m : Fin r → ZMod q) : G₁ :=
   params.g₁ + ∑ i ∈ D, m i • params.h i
 
-/-- Selective-disclosure linear relation for a randomized presentation `rsig` and disclosed subset
-`D`: `disclosedCommit params D m = r₃ • rsig.Bbar + eHat • rsig.Abar - ∑ i ∈ Dᶜ, mHid i • h i`.
-Linearity in the secret witness `(r₃, eHat, mHid)` plugs directly into `SigmaProtocol.linear`. -/
+private theorem msgCommit_splice (params : Params G₁ G₂ GT q r) (D : Finset (Fin r))
+    (m mHid : Fin r → ZMod q) :
+    msgCommit params (fun i => if i ∈ D then m i else mHid i) =
+      disclosedCommit params D m + ∑ i ∈ Dᶜ, mHid i • params.h i := by
+  rw [msgCommit,
+    ← Finset.sum_add_sum_compl D (fun i => (if i ∈ D then m i else mHid i) • params.h i),
+    Finset.sum_congr (s₁ := D) rfl (g := fun i => m i • params.h i)
+      fun i hi => by simp only [hi, ↓reduceIte],
+    Finset.sum_congr (s₁ := Dᶜ) rfl (g := fun i => mHid i • params.h i)
+      fun i hi => by simp only [Finset.mem_compl.mp hi, ↓reduceIte],
+    ← add_assoc, disclosedCommit]
+
+/-- Selective-disclosure linear relation for a three-element randomized presentation
+`rsig = ⟨Abar, Bbar, DComm⟩` and disclosed subset `D`:
+`rsig.Bbar = r₁ • rsig.DComm - e • rsig.Abar` and
+`disclosedCommit params D m = r₃ • rsig.DComm - ∑ i ∈ Dᶜ, mHid i • h i`.
+Both equations are `ZMod q`-linear in the secret witness `(r₁, e, r₃, mHid)` (plugging directly
+into `SigmaProtocol.linear`): `r₁ ≠ 0` and `r₃ ≠ 0` recover a valid nonzero signature
+(`verify_recoverSig_of_randomized`), while `r₁ = 0` forces `x + e = 0`
+(`add_eq_zero_of_presentationRelation_r₁_zero`) and `r₃ = 0` forces `msgCommit params mFull = 0`
+(`msgCommit_eq_zero_of_presentationRelation_r₃_zero`). -/
 @[expose] def PresentationRelation (params : Params G₁ G₂ GT q r) (D : Finset (Fin r))
     (m : Fin r → ZMod q) (rsig : RandomizedSig G₁)
-    (r₃ eHat : ZMod q) (mHid : Fin r → ZMod q) : Prop :=
-  disclosedCommit params D m =
-    r₃ • rsig.Bbar + eHat • rsig.Abar - ∑ i ∈ Dᶜ, mHid i • params.h i
+    (r₁ e r₃ : ZMod q) (mHid : Fin r → ZMod q) : Prop :=
+  rsig.Bbar = r₁ • rsig.DComm - e • rsig.Abar ∧
+    disclosedCommit params D m =
+      r₃ • rsig.DComm - ∑ i ∈ Dᶜ, mHid i • params.h i
 
 /-- Decidable `PresentationRelation` instance exposed for `decide` tests. -/
 instance instDecidablePresentationRelation [DecidableEq G₁] (params : Params G₁ G₂ GT q r)
     (D : Finset (Fin r)) (m : Fin r → ZMod q) (rsig : RandomizedSig G₁)
-    (r₃ eHat : ZMod q) (mHid : Fin r → ZMod q) :
-    Decidable (PresentationRelation params D m rsig r₃ eHat mHid) :=
-  inferInstanceAs (Decidable (_ = _))
+    (r₁ e r₃ : ZMod q) (mHid : Fin r → ZMod q) :
+    Decidable (PresentationRelation params D m rsig r₁ e r₃ mHid) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+/-- Zero-`r₃` boundary for `PresentationRelation`: any witness with `r₃ = 0` forces the spliced
+message commitment `msgCommit params mFull` to vanish (a nontrivial discrete-log relation among
+`params.g₁` and `params.h`), ruling out signatureless `r₃ = 0` presentations whenever
+`msgCommit params mFull ≠ 0`. -/
+theorem msgCommit_eq_zero_of_presentationRelation_r₃_zero (params : Params G₁ G₂ GT q r)
+    (D : Finset (Fin r)) (m : Fin r → ZMod q) (rsig : RandomizedSig G₁)
+    {r₁ e : ZMod q} {mHid : Fin r → ZMod q}
+    (hrel : PresentationRelation params D m rsig r₁ e 0 mHid) :
+    msgCommit params (fun i => if i ∈ D then m i else mHid i) = 0 := by
+  rw [msgCommit_splice, hrel.2, zero_smul, sub_add_cancel]
 
 /-- Pairing identity for any randomized presentation of a valid signature `sig`:
 `pair Abar pk = pair Bbar g₂`. -/
 theorem pair_randomizeSig (params : Params G₁ G₂ GT q r) (pk : G₂) (m : Fin r → ZMod q)
-    (sig : Sig G₁ q) (hver : Verify params pk m sig) (r₁ : ZMod q) :
-    params.pair (randomizeSig params m sig r₁).Abar pk =
-      params.pair (randomizeSig params m sig r₁).Bbar params.g₂ := by
-  have h := congrArg (r₁ • ·) hver.2
+    (sig : Sig G₁ q) (hver : Verify params pk m sig) (r₁ r₂ : ZMod q) :
+    params.pair (randomizeSig params m sig r₁ r₂).Abar pk =
+      params.pair (randomizeSig params m sig r₁ r₂).Bbar params.g₂ := by
+  have h := congrArg ((r₁ * r₂) • ·) hver.2
   simp only [randomizeSig, map_sub, map_add, map_smul, LinearMap.sub_apply, LinearMap.smul_apply,
     smul_add, mul_smul] at h ⊢
+  rw [smul_comm sig.e r₁, smul_comm sig.e r₂]
   exact eq_sub_of_add_eq h
 
 end Core
@@ -383,91 +442,159 @@ theorem msg_ne_of_verify_e_eq_of_ne (params : Params G₁ G₂ GT q r)
   exact hne (Prod.ext rfl (((verify_iff_eq_signVal params hnd x m₁ sig₁ hxe).mp h₁).2.trans
     (he ▸ ((verify_iff_eq_signVal params hnd x m₁ sig₂ (he ▸ hxe)).mp h₂).2.symm)))
 
-/-- Completeness of `RandomizedVerify` for a nonzero valid signature blinded by `r₁ ≠ 0`. -/
+/-- Completeness of `RandomizedVerify` for a nonzero valid signature on a message with
+`msgCommit params m ≠ 0`, blinded by `r₁ ≠ 0` and `r₂ ≠ 0`. -/
 theorem randomizedVerify_randomizeSig (params : Params G₁ G₂ GT q r) (pk : G₂)
     (m : Fin r → ZMod q) (sig : Sig G₁ q) (hver : Verify params pk m sig)
-    (hA : sig.A ≠ 0) {r₁ : ZMod q} (hr₁ : r₁ ≠ 0) :
-    RandomizedVerify params pk (randomizeSig params m sig r₁) :=
-  ⟨hver.1, smul_ne_zero hr₁ hA, pair_randomizeSig params pk m sig hver r₁⟩
+    (hA : sig.A ≠ 0) (hB : msgCommit params m ≠ 0) {r₁ r₂ : ZMod q}
+    (hr₁ : r₁ ≠ 0) (hr₂ : r₂ ≠ 0) :
+    RandomizedVerify params pk (randomizeSig params m sig r₁ r₂) :=
+  ⟨hver.1, smul_ne_zero (mul_ne_zero hr₁ hr₂) hA, smul_ne_zero hr₂ hB,
+    pair_randomizeSig params pk m sig hver r₁ r₂⟩
 
-/-- Completeness of `PresentationRelation`: for any `r₁ ≠ 0` and disclosed subset `D`, the
-randomized presentation of `sig` satisfies the linear relation with witness
-`(r₁⁻¹, r₁⁻¹ * sig.e, m)`. -/
+/-- Completeness of `PresentationRelation`: for any `r₁`, `r₂ ≠ 0`, and disclosed subset `D`, the
+randomized presentation of `sig` satisfies both linear equations with witness
+`(r₁, sig.e, r₂⁻¹, m)`. -/
 theorem presentationRelation_randomizeSig (params : Params G₁ G₂ GT q r)
     (D : Finset (Fin r)) (m : Fin r → ZMod q) (sig : Sig G₁ q)
-    {r₁ : ZMod q} (hr₁ : r₁ ≠ 0) :
-    PresentationRelation params D m (randomizeSig params m sig r₁)
-      r₁⁻¹ (r₁⁻¹ * sig.e) m := by
-  simp only [PresentationRelation, disclosedCommit, randomizeSig, smul_sub, ← mul_smul,
-    inv_mul_cancel₀ hr₁, one_smul, inv_mul_cancel_left₀ hr₁, mul_right_comm, one_mul,
-    sub_add_cancel, msgCommit, ← Finset.sum_add_sum_compl D (fun i => m i • params.h i),
-    ← add_assoc, add_sub_cancel_right]
+    (r₁ : ZMod q) {r₂ : ZMod q} (hr₂ : r₂ ≠ 0) :
+    PresentationRelation params D m (randomizeSig params m sig r₁ r₂)
+      r₁ sig.e r₂⁻¹ m := by
+  refine ⟨rfl, ?_⟩
+  simp only [disclosedCommit, randomizeSig, ← mul_smul, inv_mul_cancel₀ hr₂, one_smul, msgCommit,
+    ← Finset.sum_add_sum_compl D (fun i => m i • params.h i), ← add_assoc, add_sub_cancel_right]
 
-/-- Soundness / signature recovery for randomized presentations: any passing `RandomizedVerify` pair
-`rsig` together with a witness `(r₃, eHat, mHid)` (`r₃ ≠ 0`) satisfying `PresentationRelation`
-deterministically recovers a nonzero valid BBS signature `⟨r₃ • rsig.Abar, r₃⁻¹ * eHat⟩` on a
-message vector agreeing with `m` on all disclosed indices `D`. -/
+/-- Soundness / signature recovery for randomized presentations: any passing `RandomizedVerify`
+triple `rsig` together with a witness `(r₁, e, r₃, mHid)` (`r₁ ≠ 0`, `r₃ ≠ 0`) satisfying
+`PresentationRelation` deterministically recovers a nonzero valid BBS signature
+`⟨(r₃ * r₁⁻¹) • rsig.Abar, e⟩` on a message vector agreeing with `m` on all disclosed indices
+`D`. -/
 theorem verify_recoverSig_of_randomized (params : Params G₁ G₂ GT q r) (pk : G₂)
     (D : Finset (Fin r)) (m : Fin r → ZMod q) (rsig : RandomizedSig G₁)
-    {r₃ eHat : ZMod q} {mHid : Fin r → ZMod q}
-    (hver : RandomizedVerify params pk rsig) (hr₃ : r₃ ≠ 0)
-    (hrel : PresentationRelation params D m rsig r₃ eHat mHid) :
+    {r₁ e r₃ : ZMod q} {mHid : Fin r → ZMod q}
+    (hver : RandomizedVerify params pk rsig) (hr₁ : r₁ ≠ 0) (hr₃ : r₃ ≠ 0)
+    (hrel : PresentationRelation params D m rsig r₁ e r₃ mHid) :
     let mFull : Fin r → ZMod q := fun i => if i ∈ D then m i else mHid i
-    let sigRec : Sig G₁ q := ⟨r₃ • rsig.Abar, r₃⁻¹ * eHat⟩
+    let sigRec : Sig G₁ q := ⟨(r₃ * r₁⁻¹) • rsig.Abar, e⟩
     sigRec.A ≠ 0 ∧ Verify params pk mFull sigRec ∧ ∀ i ∈ D, mFull i = m i := by
   intro mFull sigRec
-  obtain ⟨hpk, hAbar, hpair⟩ := hver
-  have hcommit : msgCommit params mFull = r₃ • rsig.Bbar + eHat • rsig.Abar := by
-    rw [msgCommit, ← Finset.sum_add_sum_compl D fun i => mFull i • params.h i,
-      Finset.sum_congr (s₁ := D) rfl (g := fun i => m i • params.h i)
-        fun i hi => by simp only [mFull, hi, ↓reduceIte],
-      Finset.sum_congr (s₁ := Dᶜ) rfl (g := fun i => mHid i • params.h i)
-        fun i hi => by simp only [mFull, Finset.mem_compl.mp hi, ↓reduceIte],
-      ← add_assoc, ← disclosedCommit, hrel, sub_add_cancel]
-  refine ⟨smul_ne_zero hr₃ hAbar, ⟨hpk, ?_⟩, fun i hi => by simp only [mFull, hi, ↓reduceIte]⟩
-  simp only [hcommit, sigRec, map_add, map_smul, LinearMap.add_apply, LinearMap.smul_apply,
-    hpair, ← mul_smul, mul_right_comm, inv_mul_cancel₀ hr₃, one_mul]
+  obtain ⟨hpk, hAbar, _, hpair⟩ := hver
+  have hBbar : rsig.Bbar + e • rsig.Abar = r₁ • rsig.DComm := (eq_add_of_sub_eq hrel.1.symm).symm
+  have hcommit : msgCommit params mFull = (r₃ * r₁⁻¹) • (rsig.Bbar + e • rsig.Abar) := by
+    rw [msgCommit_splice, hrel.2, sub_add_cancel, hBbar, ← mul_smul,
+      mul_assoc, inv_mul_cancel₀ hr₁, mul_one]
+  refine ⟨smul_ne_zero (mul_ne_zero hr₃ (inv_ne_zero hr₁)) hAbar, ⟨hpk, ?_⟩,
+    fun i hi => by simp only [mFull, hi, ↓reduceIte]⟩
+  simp only [hcommit, sigRec, map_add, map_smul, LinearMap.add_apply, LinearMap.smul_apply, hpair,
+    smul_add, smul_comm e (r₃ * r₁⁻¹)]
 
-/-- Exact `PMF` law of a uniformly blinded presentation: when `G₁` is generated by `params.g₁`,
-the pairing is left-nondegenerate, and `sig` is a valid nonzero signature under
-`publicKey params x`, randomizing `sig` by uniform `r₁ ←$ (ZMod q)ˣ` produces the canonical law
-`u ↦ ⟨u • g₁, x • (u • g₁)⟩`, independent of both `m` and `sig`. -/
+/-- Zero-`r₁` boundary for `PresentationRelation`: under left non-degeneracy, any passing
+`RandomizedVerify` triple under `publicKey params x` and witness with `r₁ = 0` forces `x + e = 0`
+(recovering the signing secret key `x = -e`). -/
+theorem add_eq_zero_of_presentationRelation_r₁_zero (params : Params G₁ G₂ GT q r)
+    (hnd : ∀ a : G₁, params.pair a params.g₂ = 0 → a = 0)
+    (x : ZMod q) (D : Finset (Fin r)) (m : Fin r → ZMod q) (rsig : RandomizedSig G₁)
+    {e r₃ : ZMod q} {mHid : Fin r → ZMod q}
+    (hver : RandomizedVerify params (publicKey params x) rsig)
+    (hrel : PresentationRelation params D m rsig 0 e r₃ mHid) :
+    x + e = 0 := by
+  obtain ⟨_, hAbar, _, hpair⟩ := hver
+  have hBbar : rsig.Bbar = -(e • rsig.Abar) := by
+    simpa only [zero_smul, zero_sub] using hrel.1
+  have hzero : params.pair ((x + e) • rsig.Abar) params.g₂ = 0 := by
+    rw [add_smul, map_add, LinearMap.add_apply, map_smul, LinearMap.smul_apply,
+      ← map_smul (params.pair rsig.Abar), ← publicKey, hpair, hBbar,
+      ← LinearMap.add_apply, ← map_add, neg_add_cancel, map_zero, LinearMap.zero_apply]
+  exact (smul_eq_zero.mp (hnd _ hzero)).resolve_right hAbar
+
+/-- Extraction soundness trichotomy for `PresentationRelation` without nonzero scalar side
+conditions: under left non-degeneracy, any passing `RandomizedVerify` triple and witness
+`(r₁, e, r₃, mHid)` (such as one extracted from `SigmaProtocol.linear`) either deterministically
+recovers the valid nonzero BBS signature `⟨(r₃ * r₁⁻¹) • rsig.Abar, e⟩` on `mFull` agreeing with
+`m` on `D`, recovers the secret key (`x + e = 0`), or exhibits a zero message commitment
+(`msgCommit params mFull = 0`). -/
+theorem verify_recoverSig_or_break_of_randomized (params : Params G₁ G₂ GT q r)
+    (hnd : ∀ a : G₁, params.pair a params.g₂ = 0 → a = 0)
+    (x : ZMod q) (D : Finset (Fin r)) (m : Fin r → ZMod q) (rsig : RandomizedSig G₁)
+    {r₁ e r₃ : ZMod q} {mHid : Fin r → ZMod q}
+    (hver : RandomizedVerify params (publicKey params x) rsig)
+    (hrel : PresentationRelation params D m rsig r₁ e r₃ mHid) :
+    let mFull : Fin r → ZMod q := fun i => if i ∈ D then m i else mHid i
+    let sigRec : Sig G₁ q := ⟨(r₃ * r₁⁻¹) • rsig.Abar, e⟩
+    (sigRec.A ≠ 0 ∧ Verify params (publicKey params x) mFull sigRec ∧ ∀ i ∈ D, mFull i = m i) ∨
+      x + e = 0 ∨ msgCommit params mFull = 0 := by
+  intro mFull sigRec
+  by_cases hr₁ : r₁ = 0
+  · exact Or.inr (Or.inl (add_eq_zero_of_presentationRelation_r₁_zero params hnd x D m rsig
+      hver (hr₁ ▸ hrel)))
+  · by_cases hr₃ : r₃ = 0
+    · exact Or.inr (Or.inr (msgCommit_eq_zero_of_presentationRelation_r₃_zero params D m rsig
+        (hr₃ ▸ hrel)))
+    · exact Or.inl (verify_recoverSig_of_randomized params (publicKey params x) D m rsig
+        hver hr₁ hr₃ hrel)
+
+/-- Exact `PMF` law of a uniformly blinded three-element presentation: when `G₁` is generated by
+`params.g₁`, the pairing is left-nondegenerate, and `sig` is a valid signature on a message with
+`msgCommit params m ≠ 0` under `publicKey params x`, randomizing `sig` by uniform
+`(r₁, r₂) ←$ (ZMod q)ˣ × (ZMod q)ˣ` produces the canonical law
+`(u₁, u₂) ↦ ⟨u₁ • g₁, x • (u₁ • g₁), u₂ • g₁⟩`, independent of both `m` and `sig`. -/
 theorem map_randomizeSig_eq (params : Params G₁ G₂ GT q r)
     (hnd : ∀ a : G₁, params.pair a params.g₂ = 0 → a = 0)
     (hgen : ∀ a : G₁, ∃ u : ZMod q, a = u • params.g₁)
     (x : ZMod q) (m : Fin r → ZMod q) {sig : Sig G₁ q}
-    (hver : Verify params (publicKey params x) m sig) (hA : sig.A ≠ 0) :
-    (PMF.uniformOfFintype (ZMod q)ˣ).map
-        (fun r₁ : (ZMod q)ˣ => randomizeSig params m sig (r₁ : ZMod q)) =
-      (PMF.uniformOfFintype (ZMod q)ˣ).map
-        (fun u : (ZMod q)ˣ =>
-          RandomizedSig.mk ((u : ZMod q) • params.g₁) (x • ((u : ZMod q) • params.g₁))) := by
-  obtain ⟨u₀, hu₀⟩ := hgen sig.A
-  have hu₀ne : u₀ ≠ 0 := fun h0 => hA (by rw [hu₀, h0, zero_smul])
-  relabel_uniform (fun r₁ => r₁ * Units.mk0 u₀ hu₀ne) with r₁
-  have hA' : (r₁ : ZMod q) • sig.A =
-      ((r₁ * Units.mk0 u₀ hu₀ne : (ZMod q)ˣ) : ZMod q) • params.g₁ := by
-    rw [Units.val_mul, Units.val_mk0, mul_smul, ← hu₀]
-  refine RandomizedSig.ext hA' ?_
-  dsimp only [randomizeSig]
-  rw [← hA', ← ((verify_iff_smul_eq_msgCommit params hnd x m sig).mp hver).2, add_smul, smul_add,
-    mul_smul, add_sub_cancel_right, smul_comm]
+    (hver : Verify params (publicKey params x) m sig)
+    (hB : msgCommit params m ≠ 0) :
+    (PMF.uniformOfFintype ((ZMod q)ˣ × (ZMod q)ˣ)).map
+        (fun p : (ZMod q)ˣ × (ZMod q)ˣ =>
+          randomizeSig params m sig (p.1 : ZMod q) (p.2 : ZMod q)) =
+      (PMF.uniformOfFintype ((ZMod q)ˣ × (ZMod q)ˣ)).map
+        (fun u : (ZMod q)ˣ × (ZMod q)ˣ =>
+          RandomizedSig.mk ((u.1 : ZMod q) • params.g₁)
+            (x • ((u.1 : ZMod q) • params.g₁)) ((u.2 : ZMod q) • params.g₁)) := by
+  have hA : sig.A ≠ 0 := sig_A_ne_zero_of_verify params _ m sig (fun h0 => hB (hnd _ h0)) hver
+  obtain ⟨uA, huA⟩ := hgen sig.A
+  have huAne : uA ≠ 0 := fun h0 => hA (by rw [huA, h0, zero_smul])
+  obtain ⟨uB, huB⟩ := hgen (msgCommit params m)
+  have huBne : uB ≠ 0 := fun h0 => hB (by rw [huB, h0, zero_smul])
+  let e : (ZMod q)ˣ × (ZMod q)ˣ ≃ (ZMod q)ˣ × (ZMod q)ˣ :=
+    { toFun := fun p => (p.1 * p.2 * Units.mk0 uA huAne, p.2 * Units.mk0 uB huBne)
+      invFun := fun u =>
+        (u.1 * (Units.mk0 uA huAne)⁻¹ * (u.2 * (Units.mk0 uB huBne)⁻¹)⁻¹,
+          u.2 * (Units.mk0 uB huBne)⁻¹)
+      left_inv := fun ⟨r₁, r₂⟩ => Prod.ext (by simp only [mul_inv_cancel_right])
+        (mul_inv_cancel_right r₂ _)
+      right_inv := fun ⟨v₁, v₂⟩ => Prod.ext (by simp only [inv_mul_cancel_right])
+        (inv_mul_cancel_right v₂ _) }
+  relabel_uniform e with p
+  have hA' : ((p.1 : ZMod q) * (p.2 : ZMod q)) • sig.A =
+      ((p.1 * p.2 * Units.mk0 uA huAne : (ZMod q)ˣ) : ZMod q) • params.g₁ := by
+    rw [huA, Units.val_mul, Units.val_mul, Units.val_mk0, ← mul_smul]
+  have hD' : (p.2 : ZMod q) • msgCommit params m =
+      ((p.2 * Units.mk0 uB huBne : (ZMod q)ˣ) : ZMod q) • params.g₁ := by
+    rw [huB, Units.val_mul, Units.val_mk0, ← mul_smul]
+  refine RandomizedSig.ext hA' ?_ hD'
+  dsimp only [randomizeSig, e, Equiv.coe_fn_mk]
+  rw [← hA', ← ((verify_iff_smul_eq_msgCommit params hnd x m sig).mp hver).2,
+    ← mul_smul, add_smul, smul_add, smul_comm sig.e, add_sub_cancel_right, smul_comm]
 
-/-- Message-independent presentation unlinkability: any two valid nonzero signatures `sig₁`, `sig₂`
-under `publicKey params x` — even on different message vectors `m₁`, `m₂` — induce identical
-distributions after uniform nonzero blinding. -/
+/-- Message-independent presentation unlinkability: any two valid signatures `sig₁`, `sig₂` on
+messages with nonzero commitments under `publicKey params x` (even on different message vectors
+`m₁`, `m₂`) induce identical three-element presentation distributions after uniform nonzero
+blinding. -/
 theorem map_randomizeSig_eq_map_randomizeSig (params : Params G₁ G₂ GT q r)
     (hnd : ∀ a : G₁, params.pair a params.g₂ = 0 → a = 0)
     (hgen : ∀ a : G₁, ∃ u : ZMod q, a = u • params.g₁)
     (x : ZMod q) {m₁ m₂ : Fin r → ZMod q} {sig₁ sig₂ : Sig G₁ q}
-    (h₁ : Verify params (publicKey params x) m₁ sig₁) (hA₁ : sig₁.A ≠ 0)
-    (h₂ : Verify params (publicKey params x) m₂ sig₂) (hA₂ : sig₂.A ≠ 0) :
-    (PMF.uniformOfFintype (ZMod q)ˣ).map
-        (fun r₁ : (ZMod q)ˣ => randomizeSig params m₁ sig₁ (r₁ : ZMod q)) =
-      (PMF.uniformOfFintype (ZMod q)ˣ).map
-        (fun r₁ : (ZMod q)ˣ => randomizeSig params m₂ sig₂ (r₁ : ZMod q)) := by
-  rw [map_randomizeSig_eq params hnd hgen x m₁ h₁ hA₁,
-    map_randomizeSig_eq params hnd hgen x m₂ h₂ hA₂]
+    (h₁ : Verify params (publicKey params x) m₁ sig₁) (hB₁ : msgCommit params m₁ ≠ 0)
+    (h₂ : Verify params (publicKey params x) m₂ sig₂) (hB₂ : msgCommit params m₂ ≠ 0) :
+    (PMF.uniformOfFintype ((ZMod q)ˣ × (ZMod q)ˣ)).map
+        (fun p : (ZMod q)ˣ × (ZMod q)ˣ =>
+          randomizeSig params m₁ sig₁ (p.1 : ZMod q) (p.2 : ZMod q)) =
+      (PMF.uniformOfFintype ((ZMod q)ˣ × (ZMod q)ˣ)).map
+        (fun p : (ZMod q)ˣ × (ZMod q)ˣ =>
+          randomizeSig params m₂ sig₂ (p.1 : ZMod q) (p.2 : ZMod q)) := by
+  rw [map_randomizeSig_eq params hnd hgen x m₁ h₁ hB₁,
+    map_randomizeSig_eq params hnd hgen x m₂ h₂ hB₂]
 
 end Prime
 
