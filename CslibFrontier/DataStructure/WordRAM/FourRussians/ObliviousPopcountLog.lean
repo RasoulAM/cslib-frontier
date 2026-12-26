@@ -14,7 +14,6 @@ import CslibFrontier.Computability.WordRAM.AddressSpace.Lift
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Computability.WordRAM.FourRussians.AlgoCorollaries
 import CslibFrontier.DataStructure.WordRAM.FourRussians.AddressSpace.ObliviousReduce
-import CslibFrontier.DataStructure.WordRAM.FourRussians.ObliviousPopcountFilter
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.Fits
 import CslibFrontier.Tactic.SuppCases
@@ -254,6 +253,13 @@ private theorem log_grow_store {w : ℕ} {x : Data Port 3} {d s : Fin 3} (hne : 
   · rw [hpk i]
     by_cases hit : i = pState <;> simp [y, x₁, Data.set, Data.setAddressSpace, hit]
 
+private theorem unifFin_pow_sub_one_map {α : Type*} (w : ℕ) (f : ℕ → α) :
+    ((ProbComp.unifFin (2 ^ (w - 1) - 1)).eval.map fun k => f k.val) =
+      (PMF.uniformOfFintype (Fin (2 ^ (w - 1)))).map fun m => f m.val := by
+  rw [ProbComp.eval_unifFin, ← PMF.uniformOfFintype_map_equiv
+    (finCongr (Nat.sub_add_cancel Nat.one_le_two_pow)), PMF.map_comp]
+  rfl
+
 private theorem log_init_exec {w : ℕ} (hw : 2 ≤ w) :
     ∃ ν₀ : PMF (LatentState (Fin (2 ^ (w - 1))) Store),
       CodeExecStore w (FourRussians.AddressSpace.capDSCode 0 w popcountLogRaw).initCode
@@ -349,7 +355,7 @@ private theorem log_push_exec {w x_val : ℕ} {m : Fin (2 ^ (w - 1))} {st : List
         (fun z pk => z = y ∧ ∀ p, pk p ≤ threeAddressSpacePeak (1 + st.length + 1) 2 0 p) 8 ∧
       LogRep w m (st ++ [x_val ^^^ m.val]) (y.addressSpaces pState) := by
   have hm : Fits w m.val := m.isLt.trans (Nat.pow_lt_pow_right one_lt_two (by omega))
-  have hxm : Fits w (x_val ^^^ m.val) := (filter_xor_fit (by omega) hx m).1
+  have hxm : Fits w (x_val ^^^ m.val) := Nat.xor_lt_two_pow hx hm
   let x₀ : Data Port 3 := Data.init (callStore b (WordRAM.AddressSpace.ofList w [0, x_val]) w 0)
   let x2 := (x₀.set 1 0).set 2 1
   let x3 := x2.set 1 x_val
@@ -725,36 +731,17 @@ private example :
   obtain ⟨ν_fin, T_ops, hex, hcon, hT⟩ := C.steps_exec ops ν₀
     ⟨by decide, by decide, by decide, by decide, by decide, trivial⟩
     ⟨by decide, by decide, by decide, by decide, by decide, trivial⟩ hinv₀
-  let proj : List (Sigma PopcountLogOp.Result) → List (Sigma (popcountFilterSpec 4).Result)
-    | [_, ⟨.queryAt _, r₁⟩, _, _, ⟨.queryAt _, r₂⟩] =>
-      [⟨.query 5, r₁⟩, ⟨.query (5 ^^^ (2 ^ (4 - 1) - 1)), r₂⟩]
-    | _ => []
-  have hfc : (popcountFilterSpec 4).Contract [.query 5, .query (5 ^^^ (2 ^ (4 - 1) - 1))]
-      ((ν_fin.map SeqOutcome.transcript).map proj) := by
-    rw [hcon, PMF.map_comp]
-    dsimp only [popcountFilterSpec]
-    refine congrArg (fun f => PMF.map f _) (funext fun m => ?_)
-    dsimp only [Function.comp_apply, ops, logFold, popcountLogStep, proj]
-    simp only [List.nil_append, List.dropLast_singleton, List.getElem!_eq_getElem?_getD,
-      List.getElem?_cons_zero, Option.getD_some, List.map_cons, List.map_nil]
-    rfl
   have hch : C.initPotential + (ops.map C.charge).sum ≤ 60 := by decide
   refine ⟨C, ν₀, ν_fin, T_ops, hinv₀, hex, hT.trans (by exact_mod_cast hch), hcon, fun tr htr => ?_⟩
-  obtain ⟨r₁, r₂, hpr, hsum⟩ := popcountFilterSpec_complementary_sum (w := 4) (x := 5)
-    (by decide) hfc ((PMF.mem_support_map_iff _ _ _).mpr ⟨tr, htr, rfl⟩)
   have htr' :
       tr ∈ ((PMF.uniformOfFintype (Fin (2 ^ (4 - 1)))).map (logFold ·.val [] ops)).support :=
     hcon ▸ htr
   supp_cases htr' with ⟨m, _, rfl⟩
   simp only [ops, logFold, popcountLogStep, List.nil_append, List.dropLast_singleton,
-    List.getElem!_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some, proj] at hpr ⊢
-  have hr1 : (5 ^^^ m.val).bitIndices.length = r₁ :=
-    congrArg (fun l : List (Sigma (fun _ : PopcountFilterOp => ℕ)) =>
-      match l with | [⟨_, a⟩, _] => a | _ => 0) hpr
-  have hr2 : ((5 ^^^ (2 ^ (4 - 1) - 1)) ^^^ m.val).bitIndices.length = r₂ :=
-    congrArg (fun l : List (Sigma (fun _ : PopcountFilterOp => ℕ)) =>
-      match l with | [_, ⟨_, b⟩] => b | _ => 0) hpr
-  exact ⟨r₁, r₂, by rw [hr1, hr2], hsum⟩
+    List.getElem!_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some]
+  have hsum : ∀ k : Fin 8, (5 ^^^ k.val).bitIndices.length +
+      ((5 ^^^ (2 ^ (4 - 1) - 1)) ^^^ k.val).bitIndices.length = 3 := by decide
+  exact ⟨_, _, rfl, hsum m⟩
 
 -- `randPopcountLog` at `Cw = 1, δ = 1 / 2`, witnessing `M = 2 ^ w` overhead bounds, live
 -- `CodeExecStore` initialization with `initInv`, and `ExecSteps` on `[.push 5, .queryAt 0, .pop]`.
