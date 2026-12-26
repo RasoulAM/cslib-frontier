@@ -10,6 +10,7 @@ module
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNorm
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SigmoidApprox
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Softmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SqrtApprox
@@ -898,12 +899,12 @@ private theorem dyadicRlk_valid : dyadicParams.ValidRelinKeys dyadicKey dyadicRl
   ⟨abs_dyadicKey_le, fun _ => ⟨fun _ => dyadicErr, isKSK_kskEncrypt _ _ _ _ _,
     fun _ => abs_dyadicErr_le⟩⟩
 
-private noncomputable def dyadicRotKeys :
-    Fin (2 - 1) → KeySwitchKey (2 ^ 2) (dyadicParams.q 3) (dyadicParams.ksLen 3) := fun r =>
-  let s' := castPoly (q := dyadicParams.q 3) dyadicKey
+private noncomputable def dyadicRotKeys (k : ℕ) :
+    Fin (2 - 1) → KeySwitchKey (2 ^ 2) (dyadicParams.q k) (dyadicParams.ksLen k) := fun r =>
+  let s' := castPoly (q := dyadicParams.q k) dyadicKey
   let target := galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 2))
     (odd_powMod_five 2 (2 ^ r.val)) s'
-  kskEncrypt dyadicParams.b s' target (fun _ => dyadicMask 3) (fun _ => dyadicErr)
+  kskEncrypt dyadicParams.b s' target (fun _ => dyadicMask k) (fun _ => dyadicErr)
 
 private theorem dyadicSoftmaxErr_lt :
     ckksSoftmaxErr dyadicParams 2 2 0 1 (1 / 3) 6 < 2 ^ 23 := by
@@ -1099,14 +1100,15 @@ private example :
       ∀ j : Fin (2 ^ 2 / 2),
         ‖decrypt (pow_ne_zero 2 two_ne_zero) (dyadicParams.Δ 0)
           (castPoly (q := dyadicParams.q 0) dyadicKey)
-          (ckksSoftmax dyadicParams dyadicRlk 2 2 0 dyadicRotKeys 1 ct_x) j - (softmax x j : ℂ)‖ <
+          (ckksSoftmax dyadicParams dyadicRlk 2 2 0 (dyadicRotKeys 3) 1 ct_x) j -
+            (softmax x j : ℂ)‖ <
           1 / 10 := by
   intro x ct_x
   have hrot (r : Fin (2 - 1)) :
       IsKSK dyadicParams.b (castPoly (q := dyadicParams.q 3) dyadicKey)
         (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 2))
           (odd_powMod_five 2 (2 ^ r.val)) (castPoly (q := dyadicParams.q 3) dyadicKey))
-        (dyadicRotKeys r) (fun _ => dyadicErr) :=
+        (dyadicRotKeys 3 r) (fun _ => dyadicErr) :=
     isKSK_kskEncrypt _ _ _ _ _
   have hx i : |x i - 1| ≤ 1 := by fin_cases i <;> norm_num [x]
   have hlow i : -(2 ^ 2 : ℝ) ≤ x i - 1 := by fin_cases i <;> norm_num [x]
@@ -1135,7 +1137,7 @@ private example :
     norm_num [x] at hval
   refine ⟨hdistinct, fun j => ?_⟩
   have hdec := decrypt_ckksSoftmax_error_le (r_exp := 2) (r_inv := 2) (ℓ := 0)
-    dyadicParams dyadicRlk_valid dyadicRotKeys (fun _ _ => dyadicErr)
+    dyadicParams dyadicRlk_valid (dyadicRotKeys 3) (fun _ _ => dyadicErr)
     (fun _ => hrot) (fun _ _ _ => abs_dyadicErr_le) 1 ct_x _ x hx hlow (fun _ => hMy)
     (phase_encrypt _ _ _ _)
     (dyadicEncode_err_le 6 (fun i => (x i : ℂ)) dyadicErr abs_dyadicErr_le) hnowrap j
@@ -1196,6 +1198,106 @@ private example
   refine add_le_add le_rfl ?_
   rw [hSa]
   norm_num [expApprox, x]
+
+-- Homomorphic RMSNorm `ckksRmsNorm` (`m = 2`, `x = (1, 2)`, `r = 1`, `ε = 1`, `s = 1 / 4`,
+-- `s * ms = 7 / 8 ∈ [1 / 4, 2]`): active RLK and rotation keys, both slots `< 1 / 10`.
+private example :
+    let x : Fin (2 ^ 2 / 2) → ℝ := fun i => if i.val = 0 then 1 else 2
+    let ct := encrypt (castPoly (q := dyadicParams.q 5) dyadicKey) (dyadicMask 5)
+      (encode (m := 2) (by decide) (dyadicParams.Δ 5) (fun i => (x i : ℂ))) dyadicErr
+    ∀ j : Fin (2 ^ 2 / 2),
+      ‖decrypt (pow_ne_zero 2 two_ne_zero) (dyadicParams.Δ 0)
+          (castPoly (q := dyadicParams.q 0) dyadicKey)
+          (ckksRmsNorm dyadicParams dyadicRlk 1 0 (dyadicRotKeys 4) (1 / 4) 1 ct) j -
+        (rmsNorm 1 x j : ℂ)‖ < 1 / 10 := by
+  intro x ct j
+  have hsq : Real.sqrt (1 / 4 : ℝ) = 1 / 2 := (Real.sqrt_eq_iff_eq_sq (by norm_num)
+    (by norm_num)).mpr (by norm_num)
+  have hms : (∑ i : Fin (2 ^ 2 / 2), x i ^ 2) / (2 ^ 2 / 2 : ℕ) + 1 = (7 / 2 : ℝ) := by
+    change (∑ i : Fin 2, (if i.val = 0 then (1 : ℝ) else 2) ^ 2) / (2 : ℕ) + 1 = 7 / 2
+    simp only [Fin.sum_univ_two]
+    norm_num
+  have herr_bd : ckksRmsNormErr dyadicParams 1 0 (1 / 4) 2 (1 / 4) (1 / 8) 6 < 2 ^ 20 := by
+    simp only [ckksRmsNormErr, ckksInvSqrtErr, ckksWilkesLoopErr, ckksTotalSumsErr, dropLevelsErr,
+      dropErr, linCombErr, mulRescaleErr, rescaleNoise, Fin.sum_univ_one, Matrix.cons_val_zero,
+      dyadicParams, hsq]
+    norm_num
+  have hdec := decrypt_ckksRmsNorm_error_le dyadicParams (r := 1) (ℓ := 0) dyadicRlk_valid
+    (dyadicRotKeys 4) (fun _ _ => dyadicErr) (fun _ _ => isKSK_kskEncrypt _ _ _ _ _)
+    (fun _ _ _ => abs_dyadicErr_le) (1 / 4) 1 ct _ x (B := 2) (c_lo := 1 / 4) (M_b := 1 / 8)
+    (E_in := 6) (by norm_num) (fun i => by fin_cases i <;> norm_num [x])
+    (fun h => absurd h (by decide)) (by norm_num) (fun _ => hms ▸ by norm_num)
+    (fun _ => hms ▸ by norm_num) (fun _ => hms ▸ by norm_num) (phase_encrypt _ _ _ _)
+    (dyadicEncode_err_le 5 (fun i => (x i : ℂ)) dyadicErr abs_dyadicErr_le)
+    (by
+      rw [show dyadicParams.Δ 0 = 2 ^ 30 from rfl, show dyadicParams.q 0 = 2 ^ 40 from rfl, hsq]
+      linarith [show (2 : ℝ) ^ 30 * (2 * (1 / 2 * (if (1 : ℕ) = 0 then 1 else (1 / 2)⁻¹))) +
+        2 ^ 20 < ((2 ^ 40 : ℕ) : ℝ) / 2 by norm_num]) j
+  have hrms_le : |rmsNorm 1 x j| ≤ 2 := by
+    rw [rmsNorm, hms, abs_div, abs_of_nonneg (Real.sqrt_nonneg _), div_le_iff₀ (by positivity)]
+    have h1 : (1 : ℝ) ≤ Real.sqrt (7 / 2) := Real.le_sqrt_of_sq_le (by norm_num)
+    have hxj : |x j| ≤ 2 := by fin_cases j <;> norm_num [x]
+    nlinarith
+  rw [hms] at hdec
+  have hdelta : (2 : ℝ) ^ 20 / dyadicParams.Δ 0 < 1 / 100 := by
+    rw [show dyadicParams.Δ 0 = 2 ^ 30 from rfl]
+    norm_num
+  linarith [div_lt_div_of_pos_right herr_bd (dyadicParams.Δ_pos 0)]
+
+-- Homomorphic LayerNorm `ckksLayerNorm` (`m = 2`, `x = (1, 2)`, `r = 1`, `ε = 1`, `s = 1`,
+-- centered `(-1 / 2, 1 / 2)`, `var + ε = 5 / 4 ∈ [1, 2]`): both slots `< 1 / 10`.
+private example :
+    let x : Fin (2 ^ 2 / 2) → ℝ := fun i => if i.val = 0 then 1 else 2
+    let ct := encrypt (castPoly (q := dyadicParams.q 6) dyadicKey) (dyadicMask 6)
+      (encode (m := 2) (by decide) (dyadicParams.Δ 6) (fun i => (x i : ℂ))) dyadicErr
+    ∀ j : Fin (2 ^ 2 / 2),
+      ‖decrypt (pow_ne_zero 2 two_ne_zero) (dyadicParams.Δ 0)
+          (castPoly (q := dyadicParams.q 0) dyadicKey)
+          (ckksLayerNorm dyadicParams dyadicRlk 1 0 (dyadicRotKeys 6) (dyadicRotKeys 4) 1 1 ct) j -
+        (layerNorm 1 x j : ℂ)‖ < 1 / 10 := by
+  intro x ct j
+  have hmean : (∑ k : Fin (2 ^ 2 / 2), x k) / (2 ^ 2 / 2 : ℕ) = (3 / 2 : ℝ) := by
+    change (∑ k : Fin 2, if k.val = 0 then (1 : ℝ) else 2) / (2 : ℕ) = 3 / 2
+    simp only [Fin.sum_univ_two]
+    norm_num
+  have hvar : (∑ i : Fin (2 ^ 2 / 2),
+      (x i - (∑ k : Fin (2 ^ 2 / 2), x k) / (2 ^ 2 / 2 : ℕ)) ^ 2) / (2 ^ 2 / 2 : ℕ) + 1 =
+      (5 / 4 : ℝ) := by
+    rw [hmean]
+    change (∑ i : Fin 2, ((if i.val = 0 then (1 : ℝ) else 2) - 3 / 2) ^ 2) / ((2 : ℕ) : ℝ) + 1 =
+      5 / 4
+    simp only [Fin.sum_univ_two]
+    norm_num
+  have herr_bd : ckksLayerNormErr dyadicParams 1 0 1 2 1 (1 / 4) 6 < 2 ^ 24 := by
+    simp only [ckksLayerNormErr, ckksRmsNormErr, ckksInvSqrtErr, ckksWilkesLoopErr,
+      ckksTotalSumsErr, dropLevelsErr, dropErr, linCombErr, mulRescaleErr, rescaleNoise,
+      Fin.sum_univ_one, Matrix.cons_val_zero, dyadicParams, Real.sqrt_one]
+    norm_num
+  have hdec := decrypt_ckksLayerNorm_error_le dyadicParams (r := 1) (ℓ := 0) dyadicRlk_valid
+    (dyadicRotKeys 6) (fun _ _ => dyadicErr) (fun _ => isKSK_kskEncrypt _ _ _ _ _)
+    (fun _ _ => abs_dyadicErr_le) (dyadicRotKeys 4) (fun _ _ => dyadicErr)
+    (fun _ _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ _ => abs_dyadicErr_le) 1 1 ct _ x
+    (B := 2) (c_lo := 1) (M_b := 1 / 4) (E_in := 6) (by norm_num)
+    (fun i => by fin_cases i <;> norm_num [x]) (fun h => absurd h (by decide)) (by norm_num)
+    (fun _ => hvar ▸ by norm_num) (fun _ => hvar ▸ by norm_num) (fun _ => hvar ▸ by norm_num)
+    (phase_encrypt _ _ _ _)
+    (dyadicEncode_err_le 6 (fun i => (x i : ℂ)) dyadicErr abs_dyadicErr_le)
+    (by
+      rw [show dyadicParams.Δ 0 = 2 ^ 30 from rfl, show dyadicParams.q 0 = 2 ^ 40 from rfl,
+        Real.sqrt_one]
+      linarith [show (2 : ℝ) ^ 30 * (2 * 2 * (1 * (if (1 : ℕ) = 0 then 1 else 1⁻¹))) +
+        2 ^ 24 < ((2 ^ 40 : ℕ) : ℝ) / 2 by norm_num]) j
+  have hln_le : |layerNorm 1 x j| ≤ 1 := by
+    rw [layerNorm, rmsNorm, hvar, hmean, abs_div, abs_of_nonneg (Real.sqrt_nonneg _),
+      div_le_iff₀ (by positivity)]
+    have h1 : (1 : ℝ) ≤ Real.sqrt (5 / 4) := Real.le_sqrt_of_sq_le (by norm_num)
+    have hcj : |x j - 3 / 2| ≤ 1 := by fin_cases j <;> norm_num [x]
+    nlinarith
+  rw [hvar] at hdec
+  have hdelta : (2 : ℝ) ^ 24 / dyadicParams.Δ 0 < 1 / 50 := by
+    rw [show dyadicParams.Δ 0 = 2 ^ 30 from rfl]
+    norm_num
+  linarith [div_lt_div_of_pos_right herr_bd (dyadicParams.Δ_pos 0)]
 
 end LeveledApproxWitnesses
 
@@ -1509,6 +1611,77 @@ private example (rlk : (k : ℕ) →
     norm_num
   · simp only [ckksTanhErr, ckksScaledSigmoidErr, expApprox]
     norm_num
+
+-- Single-slot rotation-free `ckksRmsNorm` (`ε = 1 / 4`, `s = 1`) and `ckksLayerNorm` (`ε = 1`,
+-- `s = 1`, where `layerNorm 1 x j0 = 0`), universally quantified over empty `Fin (1 - 1)` rotKeys.
+private example
+    (rk4 : Fin (1 - 1) → KeySwitchKey (2 ^ 1)
+      ((unitParams 40 30).q 4) ((unitParams 40 30).ksLen 4))
+    (rk6 : Fin (1 - 1) → KeySwitchKey (2 ^ 1)
+      ((unitParams 40 30).q 6) ((unitParams 40 30).ksLen 6)) :
+    let P := unitParams 40 30
+    let x : Fin (2 ^ 1 / 2) → ℝ := fun _ => 1
+    let j0 : Fin (2 ^ 1 / 2) := ⟨0, by decide⟩
+    ‖decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) unitKey)
+        (ckksRmsNorm P (unitRlk 40 30) 1 0 rk4 1 (1 / 4) (unitCt 40 30 5 1)) j0 -
+      (rmsNorm (1 / 4) x j0 : ℂ)‖ < 1 / 10 ∧
+    layerNorm 1 x j0 = 0 ∧
+    ‖decrypt (pow_ne_zero 1 two_ne_zero) (P.Δ 0) (castPoly (q := P.q 0) unitKey)
+        (ckksLayerNorm P (unitRlk 40 30) 1 0 rk6 rk4 1 1 (unitCt 40 30 6 1)) j0 - 0‖ < 1 / 10 := by
+  intro P x j0
+  have hms : (∑ i : Fin (2 ^ 1 / 2), x i ^ 2) / (2 ^ 1 / 2 : ℕ) + (1 / 4 : ℝ) = 5 / 4 := by
+    simp only [x, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      mul_one]
+    norm_num
+  have hvar : (∑ i : Fin (2 ^ 1 / 2),
+      (x i - (∑ k : Fin (2 ^ 1 / 2), x k) / (2 ^ 1 / 2 : ℕ)) ^ 2) / (2 ^ 1 / 2 : ℕ) + 1 =
+      (1 : ℝ) := by
+    simp only [x, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+    norm_num
+  have hln0 : layerNorm 1 x j0 = 0 := by
+    simp only [layerNorm, rmsNorm, x, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul, mul_one]
+    norm_num
+  have he_rms : ckksRmsNormErr P 1 0 1 1 1 (1 / 4) 4 < 2 ^ 20 := by
+    simp only [ckksRmsNormErr, ckksInvSqrtErr, ckksWilkesLoopErr, ckksTotalSumsErr, dropLevelsErr,
+      dropErr, linCombErr, mulRescaleErr, rescaleNoise, Fin.sum_univ_one, Matrix.cons_val_zero,
+      P, unitParams, Real.sqrt_one]
+    norm_num
+  have he_ln : ckksLayerNormErr P 1 0 1 1 1 0 4 < 2 ^ 20 := by
+    simp only [ckksLayerNormErr, ckksRmsNormErr, ckksInvSqrtErr, ckksWilkesLoopErr,
+      ckksTotalSumsErr, dropLevelsErr, dropErr, linCombErr, mulRescaleErr, rescaleNoise,
+      Fin.sum_univ_one, Matrix.cons_val_zero, P, unitParams, Real.sqrt_one]
+    norm_num
+  have hdelta : (2 : ℝ) ^ 20 / P.Δ 0 < 1 / 100 := by
+    rw [show P.Δ 0 = 2 ^ 30 from rfl]
+    norm_num
+  have h1 := decrypt_ckksRmsNorm_error_le P (r := 1) (ℓ := 0) (unitRlk_valid 40 30) rk4
+    (fun i => i.elim0) (fun _ i => i.elim0) (fun _ i => i.elim0) 1 (1 / 4) (unitCt 40 30 5 1) _ x
+    (B := 1) (c_lo := 1) (M_b := 1 / 4) (E_in := 4) (by norm_num) (fun _ => by norm_num [x])
+    (fun h => absurd h (by decide)) (by norm_num) (fun _ => hms ▸ by norm_num)
+    (fun _ => hms ▸ by norm_num) (fun _ => hms ▸ by norm_num) (phase_encrypt _ _ _ _)
+    (norm_unitCt_err_le 40 30 5 1)
+    (by
+      rw [show P.Δ 0 = 2 ^ 30 from rfl, show P.q 0 = 2 ^ 40 from rfl, Real.sqrt_one]
+      linarith [show (2 : ℝ) ^ 30 * (1 * (1 * (if (1 : ℕ) = 0 then 1 else 1⁻¹))) +
+        2 ^ 20 < ((2 ^ 40 : ℕ) : ℝ) / 2 by norm_num]) j0
+  have h2 := decrypt_ckksLayerNorm_error_le P (r := 1) (ℓ := 0) (unitRlk_valid 40 30) rk6
+    (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) rk4 (fun i => i.elim0)
+    (fun _ i => i.elim0) (fun _ i => i.elim0) 1 1 (unitCt 40 30 6 1) _ x (B := 1) (c_lo := 1)
+    (M_b := 0) (E_in := 4) (by norm_num) (fun _ => by norm_num [x]) (fun h => absurd h (by decide))
+    (by norm_num) (fun _ => hvar ▸ by norm_num) (fun _ => hvar ▸ by norm_num)
+    (fun _ => hvar ▸ by norm_num) (phase_encrypt _ _ _ _) (norm_unitCt_err_le 40 30 6 1)
+    (by
+      rw [show P.Δ 0 = 2 ^ 30 from rfl, show P.q 0 = 2 ^ 40 from rfl, Real.sqrt_one]
+      linarith [show (2 : ℝ) ^ 30 * (2 * 1 * (1 * (if (1 : ℕ) = 0 then 1 else 1⁻¹))) +
+        2 ^ 20 < ((2 ^ 40 : ℕ) : ℝ) / 2 by norm_num]) j0
+  have hr_le : |rmsNorm (1 / 4) x j0| ≤ 1 := by
+    rw [rmsNorm, hms, abs_div, abs_of_nonneg (Real.sqrt_nonneg _), div_le_iff₀ (by positivity)]
+    simpa only [x, abs_one, one_mul] using Real.le_sqrt_of_sq_le (by norm_num : (1 : ℝ) ^ 2 ≤ 5 / 4)
+  rw [hms] at h1
+  rw [hvar, hln0, Complex.ofReal_zero] at h2
+  exact ⟨by linarith [div_lt_div_of_pos_right he_rms (P.Δ_pos 0)], hln0,
+    by linarith [div_lt_div_of_pos_right he_ln (P.Δ_pos 0)]⟩
 
 end UnitSlotApproxWitnesses
 
