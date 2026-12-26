@@ -24,6 +24,7 @@ absorbing the finitely many exceptions (`PolynomiallyBounded.exists_le_mul_two_p
 
 * `Cslib.PolynomiallyBounded.eventually_lt_two_pow`.
 * `Cslib.PolynomiallyBounded.eventually_lt_two_pow_div`.
+* `Cslib.PolynomiallyBounded.exists_lt_two_pow_add_mul`.
 * `Cslib.PolynomiallyBounded.exists_le_mul_two_pow`.
 * `Cslib.PolynomiallyBounded.eventually_add_two_pow_half_mul_le_div_pow`.
 -/
@@ -51,6 +52,12 @@ theorem eventually_lt_two_pow_div {f : ℕ → ℕ} (hf : PolynomiallyBounded f)
   filter_upwards [Nat.eventually_mul_add_one_pow_le_pow_div C a m one_lt_two hm] with n hn
   have := (hC n).trans hn
   omega
+
+/-- A polynomially bounded function lies below `2 ^ m` at the point `d + p * m` for some `m`:
+an exponential lower bound along an arithmetic progression rules out a polynomial upper bound. -/
+theorem exists_lt_two_pow_add_mul {f : ℕ → ℕ} (hf : PolynomiallyBounded f) (d p : ℕ) :
+    ∃ m, f (d + p * m) < 2 ^ m :=
+  (hf.comp (g := fun m => d + p * m) (by fun_prop)).eventually_lt_two_pow.exists
 
 /-- A polynomially bounded function is bounded by a constant multiple of `2 ^ n`. -/
 theorem exists_le_mul_two_pow {p : ℕ → ℕ} (hp : PolynomiallyBounded p) :
