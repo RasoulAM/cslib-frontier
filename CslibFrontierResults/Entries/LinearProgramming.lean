@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.Ellipsoid.Khachiyan
+import CslibFrontier.Algorithms.Ellipsoid.Khachiyan.FixedPoint
 import CslibFrontier.Algorithms.Ellipsoid.Rounded
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Perturbation
 
@@ -103,14 +104,21 @@ register_result "korte-vygen-khachiyan-feasibility" where
   ]
   corollaries := [
     Cslib.Algorithms.Ellipsoid.Khachiyan.search_eq_true,
-    Cslib.Algorithms.Ellipsoid.Khachiyan.isRoundedCut_step
+    Cslib.Algorithms.Ellipsoid.Khachiyan.isRoundedCut_step,
+    Cslib.Algorithms.Ellipsoid.Khachiyan.isFeasibleFixed_iff,
+    Cslib.Algorithms.Ellipsoid.Khachiyan.abs_intIterate_le
   ]
   review := .agentReviewed
   reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
     Claude (Opus 5.5), 2026-12-25, at commit 24d7ed5984, recorded on #22658 \
     (https://github.com/cslib-community/cslib-frontier/pull/22658#issuecomment-8079222283). \
-    It compared the definitions and statements with the book, read from page images, read the \
-    proofs, and built the modules."
+    The fixed-point corollaries were checked by Claude (Opus 5.5), 2026-12-25, at commit \
+    72bad4d31d, recorded on #22690 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22690#issuecomment-8081417516). \
+    After that check, review on #22690 removed the hypothesis 0 < R, which follows from the \
+    others, and made intSearch carry its states as data, which changes no statement about the \
+    source. Each check compared the definitions and statements with the book, read from page \
+    images, read the proofs, and built the modules."
   scope := "Correctness only: the running time is not analysed, so this is not the statement \
     that the algorithm runs in polynomial time. Feasibility of an integer system with m rows, n \
     columns and entries at most B, where the source optimizes a rational linear program through \
@@ -120,4 +128,7 @@ register_result "korte-vygen-khachiyan-feasibility" where
     loosened system is checked, without the source's box constraints. The source computes up \
     to p decimal places and analyses an error of 2^-p; here the new shape is rounded down \
     entrywise to the grid 2^-p, and the new center through Nat.sqrt, which rounds the square \
-    root exactly. The cut normal is the violated row a, where the source uses -a."
+    root exactly. The cut normal is the violated row a, where the source uses -a. The \
+    corollaries isFeasibleFixed_iff and abs_intIterate_le run the same method on the integers \
+    2^p times the shape and center, and bound those integers while the cuts are nonzero; the \
+    center bound is per coordinate and weaker than Lemma 4.13's by a factor l."

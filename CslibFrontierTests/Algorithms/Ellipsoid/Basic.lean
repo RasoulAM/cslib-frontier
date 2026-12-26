@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Ellipsoid.Basic
 public import CslibFrontier.Algorithms.Ellipsoid.Rounded
 public import CslibFrontier.Algorithms.Ellipsoid.Khachiyan
+public import CslibFrontier.Algorithms.Ellipsoid.Khachiyan.FixedPoint
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FinCases
@@ -282,5 +283,36 @@ example : Khachiyan.isFeasible (m := 2) (n := 1) !![1; -1] ![0, 0] = true :=
 example : Khachiyan.isFeasible (m := 3) (n := 2) !![1, 1; -1, 0; 0, -1] ![3, -2, -1] = true :=
   (Khachiyan.isFeasible_iff _ _).2
     ⟨![2, 1], fun i => by fin_cases i <;> norm_num [mulVec, dotProduct]⟩
+
+/-! ### Khachiyan's algorithm in fixed point -/
+
+/-- The fixed-point run on `x₀ ≥ 1`, written `-x₀ ≤ -1 / 1`, from the ball of radius `4` at
+precision `10`: as in the rational run, the first center is cut and the second solves the system. -/
+example : Khachiyan.intSearch 10 3 (m := 1) (k := 2) !![-1, 0] ![-1] 1 4 = true := by
+  decide +kernel
+
+example : Khachiyan.intSearch 10 1 (m := 1) (k := 2) !![-1, 0] ![-1] 1 4 = false := by
+  decide +kernel
+
+/-- The inequality `0 ≤ -1`, whose cuts are zero, is rejected. -/
+example : Khachiyan.isFeasibleFixed (m := 1) (n := 0) (Matrix.of fun _ j => j.elim0) ![-1] =
+    false := by
+  rw [Bool.eq_false_iff, ne_eq, Khachiyan.isFeasibleFixed_iff]
+  rintro ⟨x, hx⟩
+  have := hx 0
+  norm_num [mulVec, dotProduct] at this
+
+/-- The infeasible system `x ≤ 0, -x ≤ -1` is rejected. -/
+example : Khachiyan.isFeasibleFixed (m := 2) (n := 1) !![1; -1] ![0, -1] = false := by
+  rw [Bool.eq_false_iff, ne_eq, Khachiyan.isFeasibleFixed_iff]
+  rintro ⟨x, hx⟩
+  have h0 := hx 0
+  have h1 := hx 1
+  simp [mulVec, dotProduct] at h0 h1
+  linarith
+
+/-- The system `x ≤ 0, -x ≤ 0`, whose solutions have volume zero, is accepted. -/
+example : Khachiyan.isFeasibleFixed (m := 2) (n := 1) !![1; -1] ![0, 0] = true :=
+  (Khachiyan.isFeasibleFixed_iff _ _).2 ⟨0, fun i => by fin_cases i <;> simp⟩
 
 end Cslib.Algorithms.EllipsoidTests
