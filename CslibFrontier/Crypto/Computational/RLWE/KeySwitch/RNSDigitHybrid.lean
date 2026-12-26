@@ -16,7 +16,6 @@ public import CslibFrontier.Init
 
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Multi-Digit `dnum`-Partitioned RNS-CRT Hybrid Key-Switching
@@ -75,7 +74,7 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.RNSBlockPartition`: surjective assignment `Fin k → Fin dnum` partitioning `k`
-  RNS prime limbs into `dnum` nonempty digit blocks, with `fine`, `single`, `coarsen`, `blockMod`,
+  RNS limbs into `dnum` nonempty digit blocks, with `fine`, `single`, `coarsen`, `blockMod`,
   `toBlockBasis`, `blockList`, and `blockSubBasis`.
 * `Cslib.Crypto.RLWE.rnsBlockDecompOfLimbs`: centered block-CRT digit decomposition computed
   directly from per-limb RNS residues via each block's sub-basis.
@@ -136,14 +135,13 @@ public section
 namespace Cslib.Crypto.RLWE
 
 open Cslib Finset
-open scoped Matrix
 
 /-! ### 1. Block Partitions and Coarsened RNS Basis -/
 
-/-- Partition of `k` RNS prime limbs into `dnum` nonempty disjoint digit blocks, represented by a
-surjective assignment `assign : Fin k → Fin dnum`. -/
+/-- Partition of `k` RNS limbs (with pairwise-coprime moduli) into `dnum` nonempty disjoint digit
+blocks, represented by a surjective assignment `assign : Fin k → Fin dnum`. -/
 structure RNSBlockPartition (k dnum : ℕ) where
-  /-- Digit block index assigned to each RNS prime limb `i : Fin k`. -/
+  /-- Digit block index assigned to each RNS limb `i : Fin k`. -/
   assign : Fin k → Fin dnum
   /-- Every digit block contains at least one limb, ensuring `1 < blockMod`. -/
   hsurj : Function.Surjective assign
@@ -204,6 +202,7 @@ theorem toBlockBasis_Q {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBa
     (π.toBlockBasis B).Q = B.Q :=
   π.prod_blockMod B
 
+/-- Under the finest partition, each block modulus is the original limb modulus `B.q j`. -/
 @[simp] theorem blockMod_fine {k : ℕ} (B : RNSBasis k) (j : Fin k) :
     (fine k).blockMod B j = B.q j := by
   rw [blockMod, fine]
@@ -211,6 +210,7 @@ theorem toBlockBasis_Q {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBa
   rw [prod_filter]
   simp only [prod_ite_eq', mem_univ, ↓reduceIte]
 
+/-- Under the single-block partition, the sole block modulus is the composite modulus `B.Q`. -/
 @[simp] theorem blockMod_single {k : ℕ} (hk : 0 < k) (B : RNSBasis k) (j : Fin 1) :
     (single hk).blockMod B j = B.Q := by
   have hj : j = ⟨0, Nat.one_pos⟩ := Fin.ext (Nat.eq_zero_of_le_zero (Nat.lt_succ_iff.mp j.isLt))
@@ -313,42 +313,44 @@ theorem rnsBlockDecompOfLimbs_eq_rnsDigitDecomp {k dnum d : ℕ} (π : RNSBlockP
 /-! ### 3. `dnum`-Partitioned Hybrid Key-Switching, Relinearization, and Rotation -/
 
 /-- Validity predicate for a `dnum`-entry `t`-scaled block-hybrid key-switching key over
-`ZMod (B.Q * P)` from `s₁` to `s₂`, using the coarsened CRT cofactor weights
-`(π.toBlockBasis B).cofactorNat`. -/
+`ZMod (B.Q * P)` from `s₁` to `s₂`, delegating to `IsRNSHybridKSK (π.toBlockBasis B)` via
+`π.toBlockBasis_Q B`. -/
 @[expose] def IsRNSBlockHybridKSK {k dnum d : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k)
     (t P : ℕ) (s₁ s₂ : Negacyclic ℤ d) (ksk : KeySwitchKey d (B.Q * P) dnum)
     (e_ksk : Fin dnum → Negacyclic ℤ d) : Prop :=
-  ∀ j : Fin dnum, (ksk.entries j).phase (castPoly s₂) =
-    ((P * (π.toBlockBasis B).cofactorNat j : ℕ) : ZMod (B.Q * P)) • castPoly s₁ +
-      (t : ZMod (B.Q * P)) • castPoly (e_ksk j)
+  IsRNSHybridKSK (π.toBlockBasis B) t P s₁ s₂
+    (congrArg (· * P) (π.toBlockBasis_Q B).symm ▸ ksk) e_ksk
 
-/-- Computable constructor for a `dnum`-entry `t`-scaled block-hybrid key over `ZMod (B.Q * P)`. -/
+/-- Computable constructor for a `dnum`-entry `t`-scaled block-hybrid key over `ZMod (B.Q * P)`,
+delegating to `rnsHybridKSKEncrypt (π.toBlockBasis B)` via `π.toBlockBasis_Q B`. -/
 @[expose] def rnsBlockHybridKSKEncrypt {k dnum d : ℕ} (π : RNSBlockPartition k dnum)
     (B : RNSBasis k) (t P : ℕ) (s₁ s₂ : Negacyclic ℤ d)
     (a_ksk : Fin dnum → Negacyclic (ZMod (B.Q * P)) d) (e_ksk : Fin dnum → Negacyclic ℤ d) :
-    KeySwitchKey d (B.Q * P) dnum where
-  entries j :=
-    ⟨a_ksk j,
-      a_ksk j * castPoly s₂ +
-        ((P * (π.toBlockBasis B).cofactorNat j : ℕ) : ZMod (B.Q * P)) • castPoly s₁ +
-        (t : ZMod (B.Q * P)) • castPoly (e_ksk j)⟩
+    KeySwitchKey d (B.Q * P) dnum :=
+  congrArg (· * P) (π.toBlockBasis_Q B) ▸
+    rnsHybridKSKEncrypt (π.toBlockBasis B) t P s₁ s₂
+      (congrArg (· * P) (π.toBlockBasis_Q B).symm ▸ a_ksk) e_ksk
 
 /-- `rnsBlockHybridKSKEncrypt` satisfies `IsRNSBlockHybridKSK`. -/
 @[simp] theorem isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt {k dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (t P : ℕ) (s₁ s₂ : Negacyclic ℤ d)
     (a_ksk : Fin dnum → Negacyclic (ZMod (B.Q * P)) d) (e_ksk : Fin dnum → Negacyclic ℤ d) :
     IsRNSBlockHybridKSK π B t P s₁ s₂ (rnsBlockHybridKSKEncrypt π B t P s₁ s₂ a_ksk e_ksk) e_ksk :=
-  fun _ => by
-    simp only [rnsBlockHybridKSKEncrypt, Ciphertext.phase]
-    ring
+  (π.toBlockBasis_Q B).rec
+    (motive := fun q h => ∀ a : Fin dnum → Negacyclic (ZMod (q * P)) d,
+      IsRNSHybridKSK (π.toBlockBasis B) t P s₁ s₂
+        (congrArg (· * P) h.symm ▸
+          (congrArg (· * P) h ▸ rnsHybridKSKEncrypt (π.toBlockBasis B) t P s₁ s₂
+            (congrArg (· * P) h.symm ▸ a) e_ksk : KeySwitchKey d (q * P) dnum)) e_ksk)
+    (fun a => isRNSHybridKSK_rnsHybridKSKEncrypt _ _ _ _ _ a e_ksk) a_ksk
 
-/-- Multi-digit `dnum`-partitioned RNS-CRT hybrid key-switching over `ZMod (B.Q * P)`: decomposes
-`ct.mask` into `dnum` centered block-CRT digits via `rnsDigitDecomp (π.toBlockBasis B)` and
-delegates to `hybridKeySwitchWith t P` directly over `ZMod B.Q`. -/
+/-- Multi-digit `dnum`-partitioned RNS-CRT hybrid key-switching over `ZMod (B.Q * P)`: delegates to
+`rnsHybridKeySwitch (π.toBlockBasis B)` along `π.toBlockBasis_Q B` so callers stay on `ZMod B.Q`. -/
 @[expose] def rnsBlockHybridKeySwitch {k dnum d : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k)
     (t P : ℕ) (ksk : KeySwitchKey d (B.Q * P) dnum) (ct : Ciphertext d B.Q) : Ciphertext d B.Q :=
-  let a' := mapPoly (ZMod.castHom (π.toBlockBasis_Q B).dvd (ZMod (π.toBlockBasis B).Q)) ct.mask
-  hybridKeySwitchWith t P (rnsDigitDecomp (π.toBlockBasis B) a') ksk ct
+  π.toBlockBasis_Q B ▸
+    rnsHybridKeySwitch (π.toBlockBasis B) t P
+      (congrArg (· * P) (π.toBlockBasis_Q B).symm ▸ ksk) ((π.toBlockBasis_Q B).symm ▸ ct)
 
 /-- Exact phase identity and block-level noise bound
 `rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk (∑ l, (s₂.coeffs l).natAbs)` for
@@ -363,40 +365,29 @@ theorem phase_rnsBlockHybridKeySwitch_noise_le {k dnum d B_ksk : ℕ} (π : RNSB
         ct.phase (castPoly s₁) - (t : ZMod B.Q) • castPoly q_err ∧
       ∀ i : Fin d, |q_err.coeffs i| ≤
         (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
-          (∑ l : Fin d, (s₂.coeffs l).natAbs) : ℕ) := by
-  let B' := π.toBlockBasis B
-  have hQ : B'.Q = B.Q := π.toBlockBasis_Q B
-  let a' := mapPoly (ZMod.castHom hQ.dvd (ZMod B'.Q)) ct.mask
-  have hrec : (∑ j : Fin dnum, (B'.cofactorNat j : ZMod B.Q) •
-      castPoly (rnsDigitDecomp B' a' j)) = ct.mask := by
-    have h0 :=
-      congrArg (mapPoly (ZMod.castHom hQ.symm.dvd (ZMod B.Q))) (rnsDigitDecomp_recompose B' a')
-    have hback : mapPoly (ZMod.castHom hQ.symm.dvd (ZMod B.Q)) a' = ct.mask := by
-      ext i
-      simp only [a', coeffs_mapPoly]
-      rw [← RingHom.comp_apply, ZMod.castHom_comp hQ.symm.dvd hQ.dvd, ZMod.castHom_self,
-        RingHom.id_apply]
-    rw [hback] at h0
-    rw [← h0]
-    ext i
-    simp only [map_sum, Negacyclic.coeffs_sum, Finset.sum_apply, Negacyclic.coeffs_smul,
-      Pi.smul_apply, coeffs_mapPoly, Int.coe_castRingHom, smul_eq_mul, map_mul, map_natCast,
-      map_intCast]
-  obtain ⟨q_err, hph, hbd⟩ := phase_hybridKeySwitchWith_of_dot_le
-    (B_dot := d * (∑ j : Fin dnum, B'.q j / 2) * B_ksk) t P hP hcop
-    (rnsDigitDecomp B' a') ksk ct s₁ s₂ B'.cofactorNat e_ksk hrec hksk
-    (fun i => abs_rnsRelinNoise_le (B := B') he_bd (fun l => ⟨0, 0, rnsPolyEquiv B' d a' l⟩) i)
-  refine ⟨q_err, hph, fun i => ?_⟩
-  rw [← Int.natCast_natAbs, rnsHybridKSNoiseBound]
-  refine Int.ofNat_le.mpr ((Nat.le_div_iff_mul_le hP).mpr (Int.ofNat_le.mp ?_))
-  simpa only [Nat.cast_mul, Nat.cast_add, Nat.cast_sum, Nat.cast_one, Int.natCast_natAbs,
-    mul_comm _ P, B'] using hbd i
+          (∑ l : Fin d, (s₂.coeffs l).natAbs) : ℕ) :=
+  (π.toBlockBasis_Q B).rec
+    (motive := fun q h => ∀ (ksk' : KeySwitchKey d (q * P) dnum) (ct' : Ciphertext d q),
+      IsRNSHybridKSK (π.toBlockBasis B) t P s₁ s₂ (congrArg (· * P) h.symm ▸ ksk') e_ksk →
+      ∃ q_err : Negacyclic ℤ d,
+        (h ▸ rnsHybridKeySwitch (π.toBlockBasis B) t P
+          (congrArg (· * P) h.symm ▸ ksk') (h.symm ▸ ct') : Ciphertext d q).phase (castPoly s₂) =
+          ct'.phase (castPoly s₁) - (t : ZMod q) • castPoly q_err ∧
+        ∀ i : Fin d, |q_err.coeffs i| ≤
+          (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
+            (∑ l : Fin d, (s₂.coeffs l).natAbs) : ℕ))
+    (fun ksk' ct' hk => phase_rnsHybridKeySwitch_noise_le _ _ _ hP hcop ksk' ct' s₁ s₂ e_ksk hk
+      he_bd)
+    ksk ct hksk
 
-/-- `dnum`-partitioned RNS-CRT hybrid relinearization of a `QuadCiphertext (ZMod B.Q) d`. -/
+/-- `dnum`-partitioned RNS-CRT hybrid relinearization of a `QuadCiphertext (ZMod B.Q) d`,
+delegating to `rnsHybridRelin (π.toBlockBasis B)` along `π.toBlockBasis_Q B`. -/
 @[expose] def rnsBlockHybridRelin {k dnum d : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k)
     (t P : ℕ) (rlk : KeySwitchKey d (B.Q * P) dnum) (qct : QuadCiphertext (ZMod B.Q) d) :
     Ciphertext d B.Q :=
-  ⟨-qct.c1, 0⟩ + rnsBlockHybridKeySwitch π B t P rlk ⟨-qct.c2, qct.c0⟩
+  π.toBlockBasis_Q B ▸
+    rnsHybridRelin (π.toBlockBasis B) t P
+      (congrArg (· * P) (π.toBlockBasis_Q B).symm ▸ rlk) ((π.toBlockBasis_Q B).symm ▸ qct)
 
 /-- Exact phase identity and `rnsHybridKSNoiseBound (π.toBlockBasis B)` bound for
 `rnsBlockHybridRelin`. -/
@@ -411,20 +402,29 @@ theorem phase_rnsBlockHybridRelin_noise_le {k dnum d B_ksk : ℕ} (π : RNSBlock
         qct.phase (castPoly s) - (t : ZMod B.Q) • castPoly q_err ∧
       ∀ i : Fin d, |q_err.coeffs i| ≤
         (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
-          (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ) := by
-  obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridKeySwitch_noise_le π B t P hP hcop rlk
-    ⟨-qct.c2, qct.c0⟩ (s ^ 2) s e_rlk hrlk he_bd
-  refine ⟨q_err, ?_, hbd⟩
-  rw [rnsBlockHybridRelin, Ciphertext.phase_add, hph, map_pow]
-  simp only [Ciphertext.phase, QuadCiphertext.phase]
-  ring
+          (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ) :=
+  (π.toBlockBasis_Q B).rec
+    (motive := fun q h => ∀ (rlk' : KeySwitchKey d (q * P) dnum) (qct' : QuadCiphertext (ZMod q) d),
+      IsRNSHybridKSK (π.toBlockBasis B) t P (s ^ 2) s (congrArg (· * P) h.symm ▸ rlk') e_rlk →
+      ∃ q_err : Negacyclic ℤ d,
+        (h ▸ rnsHybridRelin (π.toBlockBasis B) t P
+          (congrArg (· * P) h.symm ▸ rlk') (h.symm ▸ qct') : Ciphertext d q).phase (castPoly s) =
+          qct'.phase (castPoly s) - (t : ZMod q) • castPoly q_err ∧
+        ∀ i : Fin d, |q_err.coeffs i| ≤
+          (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
+            (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ))
+    (fun rlk' qct' hr => phase_rnsHybridRelin_noise_le _ _ _ hP hcop rlk' qct' s e_rlk hr he_bd)
+    rlk qct hrlk
 
 /-- `dnum`-partitioned RNS-CRT hybrid Galois substitution key-switching (`τ_g` followed by switching
-from `τ_g(s)` back to `s`; an automorphism / slot rotation when `Nat.Coprime g d`). -/
+from `τ_g(s)` back to `s`; an automorphism / slot rotation when `Nat.Coprime g d`), delegating to
+`rnsHybridAutomorphKeySwitch (π.toBlockBasis B)` along `π.toBlockBasis_Q B`. -/
 @[expose] def rnsBlockHybridAutomorphKeySwitch {k dnum d : ℕ} (π : RNSBlockPartition k dnum)
     (B : RNSBasis k) (t P g : ℕ) (hg : Odd g) (autk : KeySwitchKey d (B.Q * P) dnum)
     (ct : Ciphertext d B.Q) : Ciphertext d B.Q :=
-  rnsBlockHybridKeySwitch π B t P autk (ct.mapAut g hg)
+  π.toBlockBasis_Q B ▸
+    rnsHybridAutomorphKeySwitch (π.toBlockBasis B) t P g hg
+      (congrArg (· * P) (π.toBlockBasis_Q B).symm ▸ autk) ((π.toBlockBasis_Q B).symm ▸ ct)
 
 /-- Exact phase identity and `rnsHybridKSNoiseBound (π.toBlockBasis B)` bound for
 `rnsBlockHybridAutomorphKeySwitch`. -/
@@ -439,14 +439,40 @@ theorem phase_rnsBlockHybridAutomorphKeySwitch_noise_le {k dnum d B_ksk : ℕ}
         galoisAutomorph g hg (ct.phase (castPoly s)) - (t : ZMod B.Q) • castPoly q_err ∧
       ∀ i : Fin d, |q_err.coeffs i| ≤
         (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
-          (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ) := by
-  obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridKeySwitch_noise_le π B t P hP hcop autk
-    (ct.mapAut g hg) (galoisAutomorph g hg s) s e_autk hautk he_bd
-  refine ⟨q_err, ?_, hbd⟩
-  rw [rnsBlockHybridAutomorphKeySwitch, hph, castPoly, mapPoly_galoisAutomorph, ← castPoly,
-    Ciphertext.phase_mapAut]
+          (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ) :=
+  (π.toBlockBasis_Q B).rec
+    (motive := fun q h => ∀ (autk' : KeySwitchKey d (q * P) dnum) (ct' : Ciphertext d q),
+      IsRNSHybridKSK (π.toBlockBasis B) t P (galoisAutomorph g hg s) s
+        (congrArg (· * P) h.symm ▸ autk') e_autk →
+      ∃ q_err : Negacyclic ℤ d,
+        (h ▸ rnsHybridAutomorphKeySwitch (π.toBlockBasis B) t P g hg
+          (congrArg (· * P) h.symm ▸ autk') (h.symm ▸ ct') : Ciphertext d q).phase (castPoly s) =
+          galoisAutomorph g hg (ct'.phase (castPoly s)) - (t : ZMod q) • castPoly q_err ∧
+        ∀ i : Fin d, |q_err.coeffs i| ≤
+          (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
+            (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ))
+    (fun autk' ct' ha => phase_rnsHybridAutomorphKeySwitch_noise_le _ _ _ g hP hcop hg autk' ct' s
+      e_autk ha he_bd)
+    autk ct hautk
 
 /-! ### 4. Boundary Specializations and Key-Size vs. Noise Tradeoff -/
+
+private theorem rnsBlockHybridKeySwitch_eq_castHom {k dnum d : ℕ} (π : RNSBlockPartition k dnum)
+    (B : RNSBasis k) (t P : ℕ) (ksk : KeySwitchKey d (B.Q * P) dnum) (ct : Ciphertext d B.Q) :
+    rnsBlockHybridKeySwitch π B t P ksk ct =
+      hybridKeySwitchWith t P (rnsDigitDecomp (π.toBlockBasis B)
+        (mapPoly (ZMod.castHom (π.toBlockBasis_Q B).dvd (ZMod (π.toBlockBasis B).Q)) ct.mask))
+        ksk ct :=
+  (π.toBlockBasis_Q B).rec
+    (motive := fun q h => ∀ (ksk' : KeySwitchKey d (q * P) dnum) (ct' : Ciphertext d q),
+      (h ▸ rnsHybridKeySwitch (π.toBlockBasis B) t P
+        (congrArg (· * P) h.symm ▸ ksk') (h.symm ▸ ct') : Ciphertext d q) =
+      hybridKeySwitchWith t P (rnsDigitDecomp (π.toBlockBasis B)
+        (mapPoly (ZMod.castHom h.dvd (ZMod (π.toBlockBasis B).Q)) ct'.mask)) ksk' ct')
+    (fun ksk' ct' => by
+      simp only [rnsHybridKeySwitch, ZMod.castHom_self]
+      congr 2)
+    ksk ct
 
 private theorem zmod_valMinAbs_castHom {m n : ℕ} (h : m = n) (x : ZMod m) :
     (ZMod.castHom h.symm.dvd (ZMod n) x).valMinAbs = x.valMinAbs := by
@@ -466,7 +492,7 @@ theorem rnsBlockHybridKeySwitch_fine {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
     (ksk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q) :
     rnsBlockHybridKeySwitch (RNSBlockPartition.fine k) B t P ksk ct =
       rnsHybridKeySwitch B t P ksk ct := by
-  simp only [rnsBlockHybridKeySwitch, rnsHybridKeySwitch]
+  simp only [rnsBlockHybridKeySwitch_eq_castHom, rnsHybridKeySwitch]
   congr 1
   funext j
   ext r
@@ -501,7 +527,7 @@ theorem rnsBlockHybridKeySwitch_single {k d : ℕ} (hk : 0 < k) (B : RNSBasis k)
     (ksk : Ciphertext d (B.Q * P)) (ct : Ciphertext d B.Q) :
     rnsBlockHybridKeySwitch (RNSBlockPartition.single hk) B t P ⟨fun _ => ksk⟩ ct =
       hybridKeySwitchSingle t P ksk ct := by
-  simp only [rnsBlockHybridKeySwitch, hybridKeySwitchSingle]
+  simp only [rnsBlockHybridKeySwitch_eq_castHom, hybridKeySwitchSingle]
   congr 1
   funext j
   ext r
