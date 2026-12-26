@@ -76,8 +76,9 @@ claimed.
   (residue-list decoding reuses `Cslib.Crypto.decodePolyResidues` from
   `CslibFrontier/Crypto/Computational/SIS/Native.lean`).
 * `Cslib.Crypto.RLWE.PublicKey.mulAddRes` (interface lemma `mulAddRes_eq`),
-  `Cslib.Crypto.RLWE.PublicKey.ctWord` (interface lemma `ctWord_eq`): residue-list multiply-add and
-  single-ciphertext word encoding helpers.
+  `Cslib.Crypto.RLWE.PublicKey.sumResidues` (interface lemma `sumResidues_eq`),
+  `Cslib.Crypto.RLWE.PublicKey.ctWord` (interface lemma `ctWord_eq`): residue-list multiply-add,
+  coefficientwise summation, and single-ciphertext word encoding helpers.
 * `Cslib.Crypto.RLWE.PublicKey.coeffResidues_eq_polyResidues`,
   `Cslib.Crypto.RLWE.PublicKey.decode_encodeCiphertext`: residue-list and ciphertext-word
   conversion interface lemmas.
@@ -249,6 +250,28 @@ theorem mulAddRes_eq {d q : ℕ} [NeZero q] (c : ℕ) (a : Negacyclic (ZMod q) d
     (List.ofFn fun i => ((decodePolyResidues d q u).coeffs i).val)) _ = _
   rw [negacyclicMulResidues_ofFn (NeZero.pos q)]
   exact addResidues_polyResidues _ _
+
+/-- Coefficientwise sum modulo `q` of residue lists, padded with `0` or truncated to length `d`. -/
+@[expose] def sumResidues (d q : ℕ) (bodies : List (List ℕ)) : List ℕ :=
+  (List.range d).map fun i => (bodies.map fun b => b.getD i 0).sum % q
+
+/-- `sumResidues` computes the residue list of the summed decoded polynomials. -/
+theorem sumResidues_eq {d q : ℕ} (bodies : List (List ℕ)) :
+    sumResidues d q bodies =
+      polyResidues ((bodies.map (decodePolyResidues d q)).sum).coeffs := by
+  have hsum (bs : List (List ℕ)) (i : Fin d) :
+      (((bs.map fun b => b.getD i.val 0).sum : ℕ) : ZMod q) =
+        ((bs.map (decodePolyResidues d q)).sum).coeffs i := by
+    induction bs with
+    | nil => simp
+    | cons b bs ih =>
+      simp only [List.map_cons, List.sum_cons, Nat.cast_add, coeffs_add, Pi.add_apply, ih]
+      simp [decodePolyResidues]
+  apply List.ext_getElem (by simp [sumResidues, polyResidues]) fun i hi _ => ?_
+  have hid : i < d := by simpa [sumResidues] using hi
+  simp only [sumResidues, List.getElem_map, List.getElem_range, polyResidues, List.getElem_ofFn,
+    ← ZMod.val_natCast]
+  exact congrArg ZMod.val (hsum bodies ⟨i, hid⟩)
 
 /-- The word of the ciphertext with mask residues `c₀` and body residues `c₁`. -/
 @[expose] def ctWord (d q : ℕ) (c₀ c₁ : List ℕ) : List Bool := encodeRLWEBatchResidues d q [c₀] [c₁]

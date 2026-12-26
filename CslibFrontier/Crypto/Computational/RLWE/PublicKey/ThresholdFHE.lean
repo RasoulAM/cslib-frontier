@@ -122,27 +122,6 @@ open Cslib Cslib.Crypto Cslib.Negacyclic Cslib.Probability Turing.MultiTapeTM
 
 /-! ### 1. Word-Level Collective Public-Key Aggregation -/
 
-/-- Coefficientwise sum modulo `q` of residue lists, padded with `0` or truncated to length `d`. -/
-private def sumResidues (d q : ℕ) (bodies : List (List ℕ)) : List ℕ :=
-  (List.range d).map fun i => (bodies.map fun b => b.getD i 0).sum % q
-
-private theorem sumResidues_eq {d q : ℕ} (bodies : List (List ℕ)) :
-    sumResidues d q bodies =
-      polyResidues ((bodies.map (decodePolyResidues d q)).sum).coeffs := by
-  have hsum (bs : List (List ℕ)) (i : Fin d) :
-      (((bs.map fun b => b.getD i.val 0).sum : ℕ) : ZMod q) =
-        ((bs.map (decodePolyResidues d q)).sum).coeffs i := by
-    induction bs with
-    | nil => simp
-    | cons b bs ih =>
-      simp only [List.map_cons, List.sum_cons, Nat.cast_add, coeffs_add, Pi.add_apply, ih]
-      simp [decodePolyResidues]
-  apply List.ext_getElem (by simp [sumResidues, polyResidues]) fun i hi _ => ?_
-  have hid : i < d := by simpa [sumResidues] using hi
-  simp only [sumResidues, List.getElem_map, List.getElem_range, polyResidues, List.getElem_ofFn,
-    ← ZMod.val_natCast]
-  exact congrArg ZMod.val (hsum bodies ⟨i, hid⟩)
-
 /-- Word-level aggregation of party public-key share body residue lists under a common mask `a`. -/
 def collectivePKWord (d q : ℕ) (a : List ℕ) (bodies : List (List ℕ)) : List Bool :=
   ctWord d q (padResidues d q a) (sumResidues d q bodies)

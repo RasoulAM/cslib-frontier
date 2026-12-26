@@ -1,0 +1,952 @@
+/-
+Copyright (c) 2026 Google LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Rasoul Akhavan Mahdavi
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.PublicKey
+public import CslibFrontier.Init
+
+import CslibFrontier.Computability.Probabilistic.Traverse
+import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Languages.Probabilistic.UniformNat.Support
+import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.RealizePPT
+import Mathlib.RingTheory.Polynomial.Cyclotomic.Roots
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+
+/-!
+# Non-Interactive Multi-Key RLWE Public-Key Encryption `IND-CPA` from Module-LWE
+
+Combines the single-key word-level Ring-LWE public-key encryption scheme in
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` with the multi-key ciphertext algebra and
+1-round smudged decryption in `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Basic.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/MultiKey/CKKS.lean` (background:
+[AsharovJainLopezAltTromerVaikuntanathanWichs2012],
+[BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
+[CheonKimKimSong2017], [FanVercauteren2012], [LyubashevskyPeikertRegev2010]):
+
+1. **Algebraic non-interactive multi-key fresh encryption** (`mkFreshEncrypt`,
+   `mkFreshEncrypt_phase_and_noise_le`): given `n` independent single-key public keys
+   `pk : Fin n → Ciphertext d q` (no common reference string or interactive key-aggregation
+   round), places `PublicKey.encryptDet η (pk i) (u i) (e0 i) (e1 i) 0` in each party slot and
+   adds the plaintext `msg` to the shared body, recovering exact phase and `n * pkNoiseBound`
+   noise across all `n : ℕ` (including `n = 0`). Composes directly with 1-round smudged
+   multi-key decryption for BGV (`mkFresh_bgv_decrypt_eq`), BFV (`mkFresh_bfv_decrypt_eq`, via
+   `MultiKey.bfvDecrypt_correct_int`), and CKKS (`mkFresh_ckks_decrypt_error_le`).
+2. **Word-level non-interactive multi-key PKE and `IND-CPA` security** (`encMKCorruptViews`,
+   `encMKCiphertextWord`, `mkKeyGen`, `eval_mkKeyGen`, `isPPTOn_mkKeyGen`, `mkEncrypt`,
+   `mkEncrypt_eq`, `isPPTOn_mkEncrypt`, `mk_indCPAOf_of_decisionModuleLWEWith`): each of the
+   `m κ + 1` parties runs `PublicKey.Family.keyGen` independently with no CRS or interaction.
+   The key view exposes `m κ` static passive corrupt `(pk_j, sk_j)` pairs alongside the honest
+   party's public key `pk_h`. `mkEncrypt` encrypts `msg` under `pk_h`, encrypts `0` independently
+   under each corrupt `pk_j`, sums bodies modulo `q`, and outputs the framed multi-key ciphertext
+   word matching `mkFreshEncrypt` (`mkEncrypt_eq`). Unrestricted `Encryption.INDCPAOf` reduces
+   directly to `PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable` and
+   `PublicKey.Family.pk_indistinguishable` by folding the corrupt zero-encryptions into the
+   adversary's guessing stage, introducing no new hardness assumption.
+
+## Scope
+
+Non-interactive multi-key RLWE public-key encryption (`n = m κ + 1` independent key pairs, one
+honest party, `m κ` static passive corruptions, covering `m κ = 0` as well)—not shared-key
+threshold FHE (`CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`,
+which aggregates shares under a common mask `a`).
+There are no malicious-key zero-knowledge proofs, no adaptive corruption, no evaluation keys or
+homomorphic multiplication/circular-security assumptions, and no partial-decryption oracle or
+`IND-CPA^D` security notion. `mkKeyGen` reuses `PublicKey.Family.keyGen` directly for both the
+honest party and each exposed corrupt party (exposing `(pk_j, sk_j)` word pairs rather than
+internal random coins of `F.sampleS` / `F.sampleEPk`). `mkEncrypt` reads every message word
+totally as `d` residues modulo `q`, so the scheme satisfies unrestricted `Encryption.INDCPAOf`
+(and `Encryption.INDCPAOn` via `Encryption.INDCPAOf.indcpaOn`). `mkKeyGen` and `mkEncrypt` are
+non-exposed; ordinary `module` importers connect them to `PublicKey.Family.eval_keyGen` and
+`mkFreshEncrypt` through `eval_mkKeyGen`, `isPPTOn_mkKeyGen`, `mkEncrypt_eq`, and
+`isPPTOn_mkEncrypt`. Decryption theorems are stated at the polynomial level for `mkFreshEncrypt`.
+
+No `CslibFrontierResults/` entry is claimed.
+
+## Main definitions
+
+* `Cslib.Crypto.RLWE.PublicKey.mkFreshEncrypt`: algebraic non-interactive `n`-party multi-key
+  fresh RLWE encryption under independent single-key public keys.
+* `Cslib.Crypto.RLWE.PublicKey.encMKCorruptViews`,
+  `Cslib.Crypto.RLWE.PublicKey.encMKCiphertextWord`: bit-string encodings of corrupt-party
+  `(pk_j, sk_j)` word lists and multi-key ciphertext words.
+* `Cslib.Crypto.RLWE.PublicKey.mkKeyGen`, `Cslib.Crypto.RLWE.PublicKey.mkEncrypt`: word-level
+  non-interactive multi-key key generation (with `m κ` exposed corrupt key pairs) and encryption.
+
+## Main results
+
+* `Cslib.Crypto.RLWE.PublicKey.mkFreshEncrypt_phase_and_noise_le`: exact phase identity and
+  `n * pkNoiseBound` `ℓ_∞` noise bound for `mkFreshEncrypt`.
+* `Cslib.Crypto.RLWE.PublicKey.mkFresh_bgv_decrypt_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.mkFresh_bfv_decrypt_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.mkFresh_ckks_decrypt_error_le`: 1-round smudged multi-key BGV, BFV,
+  and CKKS decryption correctness/error bounds for `mkFreshEncrypt`.
+* `Cslib.Crypto.RLWE.PublicKey.eval_mkKeyGen`,
+  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_mkKeyGen`,
+  `Cslib.Crypto.RLWE.PublicKey.mkEncrypt_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_mkEncrypt`: semantic and uniform strict PPT interfaces for
+  `mkKeyGen` and `mkEncrypt`.
+* `Cslib.Crypto.RLWE.PublicKey.mk_indCPAOf_of_decisionModuleLWEWith`: unrestricted
+  `Encryption.INDCPAOf` of `(mkKeyGen F m, mkEncrypt F)` from `DecisionModuleLWEWith`.
+
+## References
+
+Background references only.
+
+* [G. Asharov, A. Jain, A. López-Alt, E. Tromer, V. Vaikuntanathan, and D. Wichs, *Multiparty
+  Computation with Low Communication, Computation and Interaction via Threshold
+  FHE*][AsharovJainLopezAltTromerVaikuntanathanWichs2012], EUROCRYPT 2012.
+* [D. Boneh, R. Gennaro, S. Goldfeder, A. Jain, S. Kim, P. M. R. Rasmussen, and A. Sahai,
+  *Threshold Cryptosystems from Threshold Fully Homomorphic
+  Encryption*][BonehGennaroGoldfederJainKimRasmussenSahai2018], CRYPTO 2018.
+* [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
+  Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ITCS 2012 / ACM TOCT 2014.
+* [J. H. Cheon, A. Kim, M. Kim, and Y. Song, *Homomorphic Encryption for Arithmetic of Approximate
+  Numbers*][CheonKimKimSong2017], ASIACRYPT 2017.
+* [J. Fan and F. Vercauteren, *Somewhat Practical Fully Homomorphic
+  Encryption*][FanVercauteren2012], IACR ePrint 2012/144.
+* [V. Lyubashevsky, C. Peikert, and O. Regev, *On Ideal Lattices and Learning with Errors over
+  Rings*][LyubashevskyPeikertRegev2010], EUROCRYPT 2010.
+-/
+
+public section
+
+namespace Cslib.Crypto.RLWE.PublicKey
+
+open Cslib Cslib.Crypto Cslib.Crypto.RLWE.MultiKey Cslib.Negacyclic Cslib.Probability
+open Turing.MultiTapeTM
+
+/-! ### 1. Algebraic Non-Interactive Multi-Key Fresh Encryption -/
+
+/-- Non-interactive `n`-party multi-key fresh RLWE encryption under independent single-key public
+keys `pk : Fin n → Ciphertext d q`: places `(encryptDet η (pk i) (u i) (e0 i) (e1 i) 0)` in party
+slot `i` (mask `(pk i).mask * u i + η • e0 i`) and sets the shared body to
+`msg + ∑ i, ((pk i).body * u i + η • e1 i)`. -/
+@[expose] def mkFreshEncrypt (η : ℕ) {n d q : ℕ} (pk : Fin n → Ciphertext d q)
+    (msg : Negacyclic (ZMod q) d) (u e0 e1 : Fin n → Negacyclic (ZMod q) d) :
+    MKCiphertext n d q where
+  masks := fun i => (pk i).mask * u i + (η : ZMod q) • e0 i
+  body := msg + ∑ i, ((pk i).body * u i + (η : ZMod q) • e1 i)
+
+/-- Phase identity and `ℓ_∞` noise bound for `mkFreshEncrypt` under `n` independent honest
+`keyGenDet` public keys: the total noise `∑ i, (e_pk i * u i + e1 i - e0 i * s i)` has every
+coefficient bounded by `n * pkNoiseBound d B_s B_e B_u B_e'` (including `n = 0`). -/
+theorem mkFreshEncrypt_phase_and_noise_le (η : ℕ) {n d q B_s B_e B_u B_e' : ℕ}
+    (a : Fin n → Negacyclic (ZMod q) d) (s e_pk u e0 e1 : Fin n → Negacyclic ℤ d)
+    (msg : Negacyclic (ZMod q) d) (pk : Fin n → Ciphertext d q)
+    (hpk : ∀ i : Fin n, pk i = keyGenDet η (castPoly (s i)) (a i) (castPoly (e_pk i)))
+    (hs : ∀ i r, |(s i).coeffs r| ≤ (B_s : ℤ))
+    (he : ∀ i r, |(e_pk i).coeffs r| ≤ (B_e : ℤ))
+    (hu : ∀ i r, |(u i).coeffs r| ≤ (B_u : ℤ))
+    (he0 : ∀ i r, |(e0 i).coeffs r| ≤ (B_e' : ℤ))
+    (he1 : ∀ i r, |(e1 i).coeffs r| ≤ (B_e' : ℤ)) :
+    let v := ∑ i : Fin n, (e_pk i * u i + e1 i - e0 i * s i)
+    (mkFreshEncrypt η pk msg (fun i => castPoly (u i)) (fun i => castPoly (e0 i))
+      (fun i => castPoly (e1 i))).phase (fun i => castPoly (s i)) =
+        msg + castPoly ((η : ℤ) • v) ∧
+      ∀ r : Fin d, |v.coeffs r| ≤ (n * pkNoiseBound d B_s B_e B_u B_e' : ℕ) := by
+  intro v
+  refine ⟨?_, fun r => ?_⟩
+  · have hsum : ∑ i : Fin n, ((pk i).body * castPoly (u i) + (η : ZMod q) • castPoly (e1 i)) -
+        ∑ i : Fin n, ((pk i).mask * castPoly (u i) + (η : ZMod q) • castPoly (e0 i)) *
+          castPoly (s i) = castPoly ((η : ℤ) • v) := by
+      rw [← Finset.sum_sub_distrib]
+      have hterm (i : Fin n) :
+          (pk i).body * castPoly (u i) + (η : ZMod q) • castPoly (e1 i) -
+            ((pk i).mask * castPoly (u i) + (η : ZMod q) • castPoly (e0 i)) * castPoly (s i) =
+            castPoly ((η : ℤ) • (e_pk i * u i + e1 i - e0 i * s i)) := by
+        have hph := phase_encryptDet_keyGenDet η (castPoly (s i)) (a i) (castPoly (e_pk i))
+          (castPoly (u i)) (castPoly (e0 i)) (castPoly (e1 i)) 0
+        rw [← hpk i] at hph
+        simpa only [Ciphertext.phase, encryptDet, add_zero, BGV.castPoly_smul_nat, map_sub,
+          map_add, map_mul] using hph
+      simp_rw [hterm, ← map_sum, ← Finset.smul_sum]
+      rfl
+    simp only [MKCiphertext.phase, mkFreshEncrypt, add_sub_assoc, hsum]
+  · simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      Nat.cast_mul] using
+      Negacyclic.abs_sum_coeffs_le Finset.univ
+        (fun i => e_pk i * u i + e1 i - e0 i * s i) r
+        fun i _ => abs_pkNoise_le (hs i) (he i) (hu i) (he0 i) (he1 i) r
+
+/-- **Multi-key BGV fresh decryption correctness** (`η = t`): encrypting `centerLiftPoly m` via
+`mkFreshEncrypt` under `n` independent `keyGenDet` keys and running 1-round smudged
+`MultiKey.bgvDecrypt` recovers `m` whenever
+`2 * ((t / 2 + t * (n * pkNoiseBound d B_s B_e B_u B_e')) + t * n * B_sm) < q`. -/
+theorem mkFresh_bgv_decrypt_eq {n d t q B_s B_e B_u B_e' B_sm : ℕ} [NeZero t]
+    (a : Fin n → Negacyclic (ZMod q) d) (s e_pk u e0 e1 e_sm : Fin n → Negacyclic ℤ d)
+    (m : Negacyclic (ZMod t) d) (pk : Fin n → Ciphertext d q)
+    (hpk : ∀ i : Fin n, pk i = keyGenDet t (castPoly (s i)) (a i) (castPoly (e_pk i)))
+    (hs : ∀ i r, |(s i).coeffs r| ≤ (B_s : ℤ))
+    (he : ∀ i r, |(e_pk i).coeffs r| ≤ (B_e : ℤ))
+    (hu : ∀ i r, |(u i).coeffs r| ≤ (B_u : ℤ))
+    (he0 : ∀ i r, |(e0 i).coeffs r| ≤ (B_e' : ℤ))
+    (he1 : ∀ i r, |(e1 i).coeffs r| ≤ (B_e' : ℤ))
+    (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ (B_sm : ℤ))
+    (hq : 2 * ((t / 2 + t * (n * pkNoiseBound d B_s B_e B_u B_e')) + t * n * B_sm) < q) :
+    let ct := mkFreshEncrypt t pk (castPoly (centerLiftPoly m))
+      (fun i => castPoly (u i)) (fun i => castPoly (e0 i)) (fun i => castPoly (e1 i))
+    MultiKey.bgvDecrypt t ct (fun i => mkPartial t ct i (castPoly (s i)) (e_sm i)) = m := by
+  obtain ⟨hph, hbd⟩ := mkFreshEncrypt_phase_and_noise_le t a s e_pk u e0 e1
+    (castPoly (centerLiftPoly m)) pk hpk hs he hu he0 he1
+  let v := ∑ i : Fin n, (e_pk i * u i + e1 i - e0 i * s i)
+  refine MultiKey.bgvDecrypt_correct (fun i => castPoly (s i)) _
+    (centerLiftPoly m + (t : ℤ) • v) m e_sm
+    (by rw [hph, map_add])
+    (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+    (fun r => ?_) hsm hq
+  have hm := abs_centerLiftPoly_le m r
+  have hv : (t : ℤ) * |v.coeffs r| ≤ (t : ℤ) * (n * pkNoiseBound d B_s B_e B_u B_e' : ℕ) :=
+    mul_le_mul_of_nonneg_left (hbd r) (Int.natCast_nonneg t)
+  push_cast at hv
+  have htri := abs_add_le ((centerLiftPoly m).coeffs r) ((t : ℤ) * v.coeffs r)
+  rw [abs_mul, Int.abs_natCast] at htri
+  simp only [coeffs_add, coeffs_smul, Pi.add_apply, Pi.smul_apply, smul_eq_mul,
+    Nat.cast_add, Nat.cast_mul]
+  linarith
+
+/-- **Multi-key BFV fresh decryption correctness** (`η = 1`): encrypting `BFV.delta q t • m_int`
+via `mkFreshEncrypt` under `n` independent `keyGenDet` keys and running 1-round smudged
+`MultiKey.bfvDecrypt` recovers `castPoly (q := t) m_int` via `MultiKey.bfvDecrypt_correct_int`
+whenever `2 * (t * (n * pkNoiseBound d B_s B_e B_u B_e' + n * B_sm) + (q % t) * B_m) < q` (no
+`[NeZero t]` required, and no spurious `t - 1` factor when `B_m < t - 1`). -/
+theorem mkFresh_bfv_decrypt_eq {n d t q B_m B_s B_e B_u B_e' B_sm : ℕ}
+    (a : Fin n → Negacyclic (ZMod q) d) (s e_pk u e0 e1 e_sm : Fin n → Negacyclic ℤ d)
+    (m_int : Negacyclic ℤ d) (pk : Fin n → Ciphertext d q)
+    (hpk : ∀ i : Fin n, pk i = keyGenDet 1 (castPoly (s i)) (a i) (castPoly (e_pk i)))
+    (hm : ∀ r, |m_int.coeffs r| ≤ (B_m : ℤ))
+    (hs : ∀ i r, |(s i).coeffs r| ≤ (B_s : ℤ))
+    (he : ∀ i r, |(e_pk i).coeffs r| ≤ (B_e : ℤ))
+    (hu : ∀ i r, |(u i).coeffs r| ≤ (B_u : ℤ))
+    (he0 : ∀ i r, |(e0 i).coeffs r| ≤ (B_e' : ℤ))
+    (he1 : ∀ i r, |(e1 i).coeffs r| ≤ (B_e' : ℤ))
+    (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ (B_sm : ℤ))
+    (hq : 2 * (t * (n * pkNoiseBound d B_s B_e B_u B_e' + n * B_sm) + (q % t) * B_m) < q) :
+    let ct := mkFreshEncrypt 1 pk (castPoly ((BFV.delta q t : ℤ) • m_int))
+      (fun i => castPoly (u i)) (fun i => castPoly (e0 i)) (fun i => castPoly (e1 i))
+    MultiKey.bfvDecrypt t ct (fun i => mkPartial 1 ct i (castPoly (s i)) (e_sm i)) =
+      castPoly (q := t) m_int := by
+  obtain ⟨hph, hbd⟩ := mkFreshEncrypt_phase_and_noise_le 1 a s e_pk u e0 e1
+    (castPoly ((BFV.delta q t : ℤ) • m_int)) pk hpk hs he hu he0 he1
+  exact MultiKey.bfvDecrypt_correct_int (fun i => castPoly (s i)) _ m_int _ e_sm
+    (by simpa only [Nat.cast_one, one_smul, map_add] using hph) hm hbd hsm hq
+
+/-- **Multi-key CKKS fresh approximate decryption error bound** (`η = 1`): encrypting an integer
+encoding `v_msg` of `target` within `ε_m` via `mkFreshEncrypt` under `n` independent `keyGenDet`
+keys and running 1-round smudged `MultiKey.mkCKKSDecrypt` recovers `target j` within
+`(ε_m + d * n * (pkNoiseBound d B_s B_e B_u B_e' + B_sm)) / Δ`, provided the phase plus smudging
+noise does not wrap around modulo `q` (`hnowrap`). -/
+theorem mkFresh_ckks_decrypt_error_le {n d q B_s B_e B_u B_e' B_sm : ℕ}
+    (hd : d ≠ 0) (j : Fin (d / 2)) {Δ ε_m : ℝ} (hΔ : 0 < Δ)
+    (a : Fin n → Negacyclic (ZMod q) d) (s e_pk u e0 e1 e_sm : Fin n → Negacyclic ℤ d)
+    (v_msg : Negacyclic ℤ d) (target : Fin (d / 2) → ℂ) (pk : Fin n → Ciphertext d q)
+    (hpk : ∀ i : Fin n, pk i = keyGenDet 1 (castPoly (s i)) (a i) (castPoly (e_pk i)))
+    (hs : ∀ i r, |(s i).coeffs r| ≤ (B_s : ℤ))
+    (he : ∀ i r, |(e_pk i).coeffs r| ≤ (B_e : ℤ))
+    (hu : ∀ i r, |(u i).coeffs r| ≤ (B_u : ℤ))
+    (he0 : ∀ i r, |(e0 i).coeffs r| ≤ (B_e' : ℤ))
+    (he1 : ∀ i r, |(e1 i).coeffs r| ≤ (B_e' : ℤ))
+    (hsm : ∀ i r, |(e_sm i).coeffs r| ≤ (B_sm : ℤ))
+    (hm : ‖CKKS.embedInt hd v_msg j - (Δ : ℂ) * target j‖ ≤ ε_m)
+    (hnowrap : ∀ k : Fin d,
+      |((v_msg + ∑ i : Fin n, (e_pk i * u i + e1 i - e0 i * s i)).coeffs k : ℝ)| +
+        (n : ℝ) * (B_sm : ℝ) < (q : ℝ) / 2) :
+    let ct := mkFreshEncrypt 1 pk (castPoly v_msg)
+      (fun i => castPoly (u i)) (fun i => castPoly (e0 i)) (fun i => castPoly (e1 i))
+    ‖mkCKKSDecrypt hd Δ ct (fun i => mkPartial 1 ct i (castPoly (s i)) (e_sm i)) j - target j‖ ≤
+      (ε_m + (d : ℝ) * (n : ℝ) * ((pkNoiseBound d B_s B_e B_u B_e' : ℝ) + (B_sm : ℝ))) / Δ := by
+  obtain ⟨hph, hbd⟩ := mkFreshEncrypt_phase_and_noise_le 1 a s e_pk u e0 e1
+    (castPoly v_msg) pk hpk hs he hu he0 he1
+  have hnoise_r (k : Fin d) :
+      |((∑ i : Fin n, (e_pk i * u i + e1 i - e0 i * s i)).coeffs k : ℝ)| ≤
+        (n : ℝ) * (pkNoiseBound d B_s B_e B_u B_e' : ℝ) := by
+    exact_mod_cast hbd k
+  have herr : ‖CKKS.embedInt hd (v_msg + ∑ i, (e_pk i * u i + e1 i - e0 i * s i)) j -
+      (Δ : ℂ) * target j‖ ≤
+      ε_m + (d : ℝ) * ((n : ℝ) * (pkNoiseBound d B_s B_e B_u B_e' : ℝ)) := by
+    rw [show CKKS.embedInt hd (v_msg + ∑ i, (e_pk i * u i + e1 i - e0 i * s i)) j -
+        (Δ : ℂ) * target j =
+        (CKKS.embedInt hd v_msg j - (Δ : ℂ) * target j) +
+          CKKS.embedInt hd (∑ i, (e_pk i * u i + e1 i - e0 i * s i)) j by
+      simp only [map_add, Pi.add_apply]
+      ring]
+    exact (norm_add_le _ _).trans
+      (add_le_add hm (CKKS.norm_embedInt_le hd _ hnoise_r j))
+  refine (mkCKKSDecrypt_approx_error_le hd hΔ (fun i => castPoly (s i)) _ _ e_sm target
+    (by simpa only [Nat.cast_one, one_smul, map_add] using hph) hsm hnowrap j herr).trans_eq ?_
+  ring
+
+/-! ### 2. Word-Level Non-Interactive Multi-Key PKE and `IND-CPA` Security -/
+
+/-- Bit-string encoding of corrupt parties' independent `(pk_j, sk_j)` word pairs: framed list
+(`encList`) of framed pairs (`encProd`), each containing framed public-key word `pk_j` (`encBits`,
+encoded via `encodeCiphertext`) followed by framed secret-key residue word `sk_j` (`encBits`,
+encoded via `encList encNat` with binary-encoded natural residues). -/
+abbrev encMKCorruptViews : List (List Bool × List Bool) ↪ List Bool :=
+  encList (encProd encBits encBits)
+
+/-- Bit-string encoding of a non-interactive multi-key ciphertext word: framed pair (`encProd`) of
+a framed list of per-party mask residue lists (`encPolyVecResidues`, honest mask first followed by
+corrupt masks, each residue in binary) and the framed shared body residue list (`encList encNat`,
+binary-encoded natural residues). -/
+abbrev encMKCiphertextWord : (List (List ℕ) × List ℕ) ↪ List Bool :=
+  encProd encPolyVecResidues (encList encNat)
+
+private def combineMKCtWord (d q : ℕ) (ct_h : List Bool) (cts_c : List (List Bool)) : List Bool :=
+  let decs := (ct_h :: cts_c).map (decodeRLWEBatchResidues 1 d)
+  let masks := decs.map fun k => padResidues d q (k.1.headD [])
+  let bodies := decs.map fun k => k.2.headD []
+  encMKCiphertextWord (masks, sumResidues d q bodies)
+
+private theorem combineMKCtWord_encodeCiphertext {d q : ℕ} [NeZero q]
+    (ct_h : Ciphertext d q) (cts_c : List (Ciphertext d q)) :
+    combineMKCtWord d q (encodeCiphertext ct_h) (cts_c.map encodeCiphertext) =
+      encMKCiphertextWord
+        (polyResidues ct_h.mask.coeffs :: cts_c.map fun c => polyResidues c.mask.coeffs,
+         polyResidues (ct_h.body + (cts_c.map Ciphertext.body).sum).coeffs) := by
+  have hdec : (encodeCiphertext ct_h :: cts_c.map encodeCiphertext).map
+      (decodeRLWEBatchResidues 1 d) =
+      (ct_h :: cts_c).map fun c =>
+        ([polyResidues c.mask.coeffs], [polyResidues c.body.coeffs]) := by
+    simp only [List.map_cons, List.map_map, Function.comp_def, decode_encodeCiphertext]
+  simp only [combineMKCtWord, hdec, List.map_cons, List.map_map, Function.comp_def,
+    List.headD_cons, padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
+  refine congrArg encMKCiphertextWord (Prod.ext rfl ?_)
+  have hsb := sumResidues_eq (d := d) (q := q)
+    ((ct_h :: cts_c).map fun c => polyResidues c.body.coeffs)
+  simpa only [List.map_cons, List.map_map, Function.comp_def, List.sum_cons,
+    decodePolyResidues_polyResidues] using hsb
+
+/-- Non-interactive multi-key key generation exposing `m κ` independent corrupt parties'
+`(pk_j, sk_j)` word pairs in the auxiliary slot alongside the honest party's public key `pk_h`
+(matching `PublicKey.encryptWithAuxKey`), while retaining only the honest party's secret key
+`sk_h`. -/
+noncomputable def mkKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
+    ProbComp (List Bool × List Bool) := do
+  let (pk_h, sk_h) ← F.keyGen κ
+  let corr ← OracleComp.replicate (m κ) (F.keyGen κ)
+  return (encProd encBits encBits (encMKCorruptViews corr, pk_h), sk_h)
+
+/-- Joint `(pkView, sk_h)` semantics of `mkKeyGen`: independently samples the honest key pair
+`(a_h, s_h, e_h)` and `m κ` corrupt key pairs `(a_j, s_j, e_j)` via `PublicKey.Family.eval_keyGen`,
+returning `(encProd encBits encBits (encMKCorruptViews corr, encodeCiphertext pk_h), sk_h)`. -/
+theorem eval_mkKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
+    let d := F.d κ
+    let q := F.q κ
+    let η := F.η κ
+    ProbComp.eval (mkKeyGen F m κ) = do
+      let a_h ← ProbComp.eval (OracleComp.replicate d
+        (ProbComp.sampleModNat (κ + d + q.size) q))
+      let s_h ← ProbComp.eval (F.sampleS κ)
+      let e_h ← ProbComp.eval (F.sampleEPk κ)
+      let corr ← ProbComp.eval (OracleComp.replicate (m κ) (F.keyGen κ))
+      let pk_h := encodeCiphertext (keyGenDet η (decodePolyResidues d q s_h)
+        (decodePolyResidues d q a_h) (decodePolyResidues d q e_h))
+      return (encProd encBits encBits (encMKCorruptViews corr, pk_h), encList encNat s_h) := by
+  unfold mkKeyGen
+  simp only [pmf_norm, Family.eval_keyGen]
+
+/-- `mkKeyGen` is uniform strict PPT when parameters (`d, m` unary; `q, η` binary) are
+polynomial-time and the key samplers `sampleS, sampleEPk` are uniform strict PPT. -/
+theorem isPPTOn_mkKeyGen {F : Family} {m : ℕ → ℕ}
+    (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hm : ComputableInPolyTime m encUnary encUnary)
+    (hS : IsPPTOn encUnary (encList encNat) F.sampleS)
+    (hEPk : IsPPTOn encUnary (encList encNat) F.sampleEPk) :
+    IsPPTOn encUnary (encProd encBits encBits) (mkKeyGen F m) := by
+  have hkg := Family.isPPTOn_keyGen hd hq hη hS hEPk
+  have _ := hkg.replicate hm
+  realize_ppt [mkKeyGen]
+
+/-- Non-interactive multi-key encryption under `(aux, pk_h)` (where `aux` encodes corrupt
+`(pk_j, sk_j)` pairs via `encMKCorruptViews`): encrypts `msg` under `pk_h` via `F.encrypt`,
+encrypts `0` (`encList encNat []`) independently under each corrupt `pk_j`, sums bodies modulo
+`q`, and returns `encMKCiphertextWord (mask_h :: masks_c, body_sum)`. -/
+noncomputable def mkEncrypt (F : Family) (κ : ℕ) (pkView msg : List Bool) :
+    ProbComp (List Bool) := do
+  let (aux, pk_h) := (Decoder.pair Decoder.bits Decoder.bits).decode pkView
+  let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+  let ct_h ← F.encrypt κ pk_h msg
+  let cts_c ← corr.mapM fun p => F.encrypt κ p.1 (encList encNat [])
+  return combineMKCtWord (F.d κ) (F.q κ) ct_h cts_c
+
+private theorem eval_mapM_encrypt_zero (F : Family) (κ : ℕ)
+    (pks_c : List (Ciphertext (F.d κ) (F.q κ) × List Bool)) :
+    ProbComp.eval ((pks_c.map fun p => (encodeCiphertext p.1, p.2)).mapM
+        fun p => F.encrypt κ p.1 (encList encNat [])) =
+      (ProbComp.eval (OracleComp.replicate pks_c.length do
+        let u ← F.sampleU κ
+        let e0 ← F.sampleE0 κ
+        let e1 ← F.sampleE1 κ
+        return (u, e0, e1))).map fun rs =>
+        List.ofFn fun j : Fin pks_c.length =>
+          let dec := decodePolyResidues (F.d κ) (F.q κ)
+          let r := rs.getD j.val ([], [], [])
+          encodeCiphertext (encryptDet (F.η κ) (pks_c.getD j.val (0, [])).1
+            (dec r.1) (dec r.2.1) (dec r.2.2) 0) := by
+  induction pks_c with
+  | nil => simp [pmf_norm]
+  | cons p ps ih =>
+    simp only [List.map_cons, List.mapM_cons, List.length_cons, OracleComp.replicate_succ,
+      pmf_norm, Family.eval_encrypt, Decoder.decode_enc, decodePolyResidues_nil, ih,
+      Function.comp_def, PMF.map]
+    refine congrArg _ (funext fun u => congrArg _ (funext fun e0 => congrArg _ (funext fun e1 =>
+      congrArg _ (funext fun rs => congrArg PMF.pure ?_))))
+    refine List.ext_getElem (by simp) fun i hi _ => ?_
+    cases i with
+    | zero => simp
+    | succ i' => simp
+
+/-- Exact semantics of `mkEncrypt` on encoded keys: matches `mkFreshEncrypt` on the
+`pks_c.length + 1` independent public keys (honest party `0`, corrupt parties `1 .. pks_c.length`)
+with message `msg` under the honest key and `0` under each corrupt key. -/
+theorem mkEncrypt_eq (F : Family) (κ : ℕ) (pk_h : Ciphertext (F.d κ) (F.q κ))
+    (pks_c : List (Ciphertext (F.d κ) (F.q κ) × List Bool)) (msg : List Bool) :
+    let aux := encMKCorruptViews (pks_c.map fun p => (encodeCiphertext p.1, p.2))
+    ProbComp.eval (mkEncrypt F κ (encProd encBits encBits (aux, encodeCiphertext pk_h)) msg) =
+      do
+        let u_h ← ProbComp.eval (F.sampleU κ)
+        let e0_h ← ProbComp.eval (F.sampleE0 κ)
+        let e1_h ← ProbComp.eval (F.sampleE1 κ)
+        let rs_c ← ProbComp.eval (OracleComp.replicate pks_c.length do
+          let u ← F.sampleU κ
+          let e0 ← F.sampleE0 κ
+          let e1 ← F.sampleE1 κ
+          return (u, e0, e1))
+        let dec := decodePolyResidues (F.d κ) (F.q κ)
+        let mP := dec ((Decoder.list Decoder.nat).decode msg)
+        let pks : Fin (pks_c.length + 1) → Ciphertext (F.d κ) (F.q κ) :=
+          Fin.cons pk_h fun j => (pks_c.getD j.val (0, [])).1
+        let us := Fin.cons (dec u_h) fun j => dec (rs_c.getD j.val ([], [], [])).1
+        let e0s := Fin.cons (dec e0_h) fun j =>
+          let (_, e0, _) := rs_c.getD j.val ([], [], [])
+          dec e0
+        let e1s := Fin.cons (dec e1_h) fun j =>
+          let (_, _, e1) := rs_c.getD j.val ([], [], [])
+          dec e1
+        let mkCt := mkFreshEncrypt (F.η κ) pks mP us e0s e1s
+        return encMKCiphertextWord
+          (List.ofFn fun i => polyResidues (mkCt.masks i).coeffs,
+           polyResidues mkCt.body.coeffs) := by
+  intro aux
+  unfold mkEncrypt
+  simp only [aux, pmf_norm, Decoder.decode_enc, Family.eval_encrypt, eval_mapM_encrypt_zero,
+    Function.comp_def, PMF.map]
+  refine congrArg _ (funext fun u_h => congrArg _ (funext fun e0_h =>
+    congrArg _ (funext fun e1_h => congrArg _ (funext fun rs_c => congrArg PMF.pure ?_))))
+  let cts : List (Ciphertext (F.d κ) (F.q κ)) := List.ofFn fun j : Fin pks_c.length =>
+    encryptDet (F.η κ) (pks_c.getD j.val (0, [])).1
+      (decodePolyResidues (F.d κ) (F.q κ) (rs_c.getD j.val ([], [], [])).1)
+      (decodePolyResidues (F.d κ) (F.q κ) (rs_c.getD j.val ([], [], [])).2.1)
+      (decodePolyResidues (F.d κ) (F.q κ) (rs_c.getD j.val ([], [], [])).2.2) 0
+  rw [show (List.ofFn fun j : Fin pks_c.length => encodeCiphertext
+      (encryptDet (F.η κ) (pks_c.getD j.val (0, [])).1
+        (decodePolyResidues (F.d κ) (F.q κ) (rs_c.getD j.val ([], [], [])).1)
+        (decodePolyResidues (F.d κ) (F.q κ) (rs_c.getD j.val ([], [], [])).2.1)
+        (decodePolyResidues (F.d κ) (F.q κ) (rs_c.getD j.val ([], [], [])).2.2) 0)) =
+      cts.map encodeCiphertext by simp [cts, List.map_ofFn, Function.comp_def]]
+  rw [combineMKCtWord_encodeCiphertext]
+  refine congrArg encMKCiphertextWord (Prod.ext ?_ ?_)
+  · refine List.ext_getElem (by simp [cts]) fun i hi _ => ?_
+    cases i with
+    | zero => simp [mkFreshEncrypt, encryptDet]
+    | succ i' => simp [cts, mkFreshEncrypt, encryptDet]
+  · refine congrArg (fun p : Negacyclic (ZMod (F.q κ)) (F.d κ) => polyResidues p.coeffs) ?_
+    simp only [cts, mkFreshEncrypt, Fin.sum_univ_succ, Fin.cons_zero, Fin.cons_succ, encryptDet,
+      add_zero, List.map_ofFn, Function.comp_def, List.sum_ofFn]
+    abel
+
+private theorem isPPTOn_encryptCorruptZeros {F : Family}
+    (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
+    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
+    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1) :
+    IsPPTOn (encProd encUnary encBits) (encList encBits) (fun p =>
+      let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode p.2).1
+      let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+      corr.mapM fun q => F.encrypt p.1 q.1 (encList encNat [])) := by
+  have henc := Family.isPPTOn_encrypt hd hq hη hU hE0 hE1
+  refine IsPPTOn.mapMWith (element := encProd encBits encBits) ?_ ?_
+  · have hprep : ComputableInPolyTime
+        (fun x : (ℕ × List Bool) × (List Bool × List Bool) =>
+          (x.1.1, x.2.1, encList encNat []))
+        (encProd (encProd encUnary encBits) (encProd encBits encBits)) (encKeyedInput encBits) := by
+      realize_ppt
+    exact henc.preprocess hprep
+  · realize_ppt
+
+private theorem computableInPolyTime_combineMKCtWord {F : Family}
+    (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) :
+    ComputableInPolyTime
+      (fun y : (ℕ × List Bool) × List (List Bool) =>
+        combineMKCtWord (F.d y.1.1) (F.q y.1.1) y.1.2 y.2)
+      (encProd (encProd encUnary encBits) (encList encBits)) encBits := by
+  realize_ppt [combineMKCtWord, sumResidues]
+
+/-- `mkEncrypt` is uniform strict PPT when parameters (`d` unary; `q, η` binary) are
+polynomial-time and the encryption samplers `sampleU, sampleE0, sampleE1` are uniform strict PPT.
+-/
+theorem isPPTOn_mkEncrypt {F : Family} (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
+    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
+    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1) :
+    IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, pkView, msg⟩ => mkEncrypt F κ pkView msg) := by
+  have henc := Family.isPPTOn_encrypt hd hq hη hU hE0 hE1
+  have hct_h : IsPPTOn (encKeyedInput encBits) encBits
+      (fun p => F.encrypt p.1 ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).2 p.2.2) :=
+    henc.preprocess (by realize_ppt : ComputableInPolyTime
+      (fun p : ℕ × List Bool × List Bool =>
+        (p.1, ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).2, p.2.2))
+      (encKeyedInput encBits) (encKeyedInput encBits))
+  have hzeros : IsPPTOn (encProd (encKeyedInput encBits) encBits) (encList encBits) (fun x =>
+      let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode x.1.2.1).1
+      let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+      corr.mapM fun q => F.encrypt x.1.1 q.1 (encList encNat [])) :=
+    (isPPTOn_encryptCorruptZeros hd hq hη hU hE0 hE1).preprocess
+      (by realize_ppt : ComputableInPolyTime
+        (fun x : (ℕ × List Bool × List Bool) × List Bool => (x.1.1, x.1.2.1))
+        (encProd (encKeyedInput encBits) encBits) (encProd encUnary encBits))
+  have hcomb : ComputableInPolyTime
+      (fun y : ((ℕ × List Bool × List Bool) × List Bool) × List (List Bool) =>
+        combineMKCtWord (F.d y.1.1.1) (F.q y.1.1.1) y.1.2 y.2)
+      (encProd (encProd (encKeyedInput encBits) encBits) (encList encBits)) encBits := by
+    have _ := computableInPolyTime_combineMKCtWord hd hq
+    realize_ppt
+  have hrest : IsPPTOn (encProd (encKeyedInput encBits) encBits) encBits (fun x => do
+      let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode x.1.2.1).1
+      let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+      let cts_c ← corr.mapM fun q => F.encrypt x.1.1 q.1 (encList encNat [])
+      return combineMKCtWord (F.d x.1.1) (F.q x.1.1) x.2 cts_c) :=
+    (IsPPTOn.map_with
+      (input := encProd (encKeyedInput encBits) encBits)
+      (left := encList encBits)
+      (right := encBits)
+      (f := fun x cts_c => combineMKCtWord (F.d x.1.1) (F.q x.1.1) x.2 cts_c)
+      hzeros hcomb).congr fun _ => by simp only [pmf_norm, PMF.map]
+  exact (hct_h.bind_with
+    (second := fun p ct_h => do
+      let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).1
+      let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+      let cts_c ← corr.mapM fun q => F.encrypt p.1 q.1 (encList encNat [])
+      return combineMKCtWord (F.d p.1) (F.q p.1) ct_h cts_c)
+    hrest).congr fun ⟨κ, pkView, msg⟩ => by
+    simp only [mkEncrypt, pmf_norm]
+
+private theorem isPPT_mkRedAdv {F : Family} (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
+    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
+    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1)
+    {adversary : Encryption.AdversaryOf (List Bool)} (hadversary : adversary.IsPPT encBits) :
+    ({ choose := fun κ pkView => do
+         let c ← adversary.choose κ pkView
+         return ⟨c.toMessagePair, encProd encBits encBits (pkView, c.state)⟩
+       guess := fun κ st' ct_h => do
+         let (pkView, st) := (Decoder.pair Decoder.bits Decoder.bits).decode st'
+         let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode pkView).1
+         let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+         let cts_c ← corr.mapM fun p => F.encrypt κ p.1 (encList encNat [])
+         adversary.guess κ st (combineMKCtWord (F.d κ) (F.q κ) ct_h cts_c) } :
+      Encryption.AdversaryOf (List Bool)).IsPPT encBits :=
+  { choose := by
+      have hdecC : ComputableInPolyTime (fun c : Encryption.ChoiceOut (List Bool) =>
+          (c.toMessagePair, c.state)) (Encryption.encChoiceOut encBits)
+          (encProd (encMessagePair encBits) encBits) := .of_eq fun _ => rfl
+      have htoM := (ComputableInPolyTime.fst' hdecC).comp
+        (ComputableInPolyTime.snd' (enc₁ := encProd encUnary encBits) .id')
+      have hs := (ComputableInPolyTime.snd' hdecC).comp
+        (ComputableInPolyTime.snd' (enc₁ := encProd encUnary encBits) .id')
+      have hst : ComputableInPolyTime (fun a : (ℕ × List Bool) × Encryption.ChoiceOut (List Bool) =>
+          encProd encBits encBits (a.1.2, a.2.state))
+          (encProd (encProd encUnary encBits) (Encryption.encChoiceOut encBits)) encBits := by
+        realize_ppt
+      exact (hadversary.choose.on.map_with
+        (f := fun p c => ⟨c.toMessagePair, encProd encBits encBits (p.2, c.state)⟩)
+        (Encryption.encChoiceOut_mk_polyTime encBits htoM hst)).congr fun _ => by
+          simp only [bind_pure_comp]
+    guess := by
+      have hzeros_g := (isPPTOn_encryptCorruptZeros hd hq hη hU hE0 hE1).preprocess
+        (by realize_ppt : ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
+          (p.1, ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).1))
+          Encryption.encGuessInput (encProd encUnary encBits))
+      have _ := computableInPolyTime_combineMKCtWord hd hq
+      have hprep_g : ComputableInPolyTime (fun x : (ℕ × List Bool × List Bool) × List (List Bool) =>
+          (x.1.1, ((Decoder.pair Decoder.bits Decoder.bits).decode x.1.2.1).2,
+            combineMKCtWord (F.d x.1.1) (F.q x.1.1) x.1.2.2 x.2))
+          (encProd Encryption.encGuessInput (encList encBits)) Encryption.encGuessInput := by
+        realize_ppt
+      exact (hzeros_g.bind_with (second := fun p cts_c =>
+          adversary.guess p.1 ((Decoder.pair Decoder.bits Decoder.bits).decode p.2.1).2
+            (combineMKCtWord (F.d p.1) (F.q p.1) p.2.2 cts_c))
+        ((hadversary.guess.preprocess hprep_g).congr fun _ => rfl)).congr fun _ => rfl }
+
+/-- **Chosen-message security of non-interactive multi-key RLWE public-key encryption** against
+`m κ` static passive corrupt parties (`n = m κ + 1` independent key pairs, one honest party):
+under the same rank-one one-sample and two-sample `DecisionModuleLWEWith` assumptions as
+`PublicKey.Family`, with `η` coprime to `q` and uniform strict PPT samplers,
+`(mkKeyGen F m, mkEncrypt F)` satisfies unrestricted `Encryption.INDCPAOf` even when all `m κ`
+corrupt parties' `(pk_j, sk_j)` pairs are exposed alongside the honest public key. -/
+theorem mk_indCPAOf_of_decisionModuleLWEWith {F : Family} {m : ℕ → ℕ}
+    (hd : ComputableInPolyTime F.d encUnary encUnary)
+    (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
+    (hm : ComputableInPolyTime m encUnary encUnary)
+    (hS : IsPPTOn encUnary (encList encNat) F.sampleS)
+    (hEPk : IsPPTOn encUnary (encList encNat) F.sampleEPk)
+    (hU : IsPPTOn encUnary (encList encNat) F.sampleU)
+    (hE0 : IsPPTOn encUnary (encList encNat) F.sampleE0)
+    (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1)
+    (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
+    (hpk : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw)
+    (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
+    Encryption.INDCPAOf encBits (mkKeyGen F m) (mkEncrypt F) := by
+  let sampleAux (κ : ℕ) : ProbComp (List Bool) := do
+    let corr ← OracleComp.replicate (m κ) (F.keyGen κ)
+    return encMKCorruptViews corr
+  let post (κ : ℕ) (pk_h : List Bool) : ProbComp (List Bool) := do
+    let aux ← sampleAux κ
+    return encProd encBits encBits (aux, pk_h)
+  have _ := (Family.isPPTOn_keyGen hd hq hη hS hEPk).replicate hm
+  have haux_ppt : IsPPTOn encUnary encBits sampleAux := by realize_ppt [sampleAux]
+  have hpost_ppt : IsPPT encBits post := by realize_ppt [post]
+  have hkey_ind : ComputationallyIndistinguishable
+      (fun κ => (ProbComp.eval (mkKeyGen F m κ)).map Prod.fst)
+      (fun κ => (ProbComp.eval (sampleAux κ)).bind fun aux =>
+        (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk =>
+          encProd encBits encBits (aux, pk)) := by
+    convert (Family.pk_indistinguishable hq hη hcop hpk).bind hpost_ppt using 1
+    · exact funext fun κ => by
+        unfold mkKeyGen
+        simp only [post, sampleAux, pmf_norm, PMF.map]
+    · exact funext fun κ => by
+        simp only [post, pmf_norm, PMF.map]
+        rw [PMF.bind_comm]
+  have hbase := indCPAOf_withAuxKey_of_keyIndistinguishable (mkKeyGen F m) sampleAux
+    haux_ppt hkey_ind hd hq hη hU hE0 hE1 hcop henc
+  intro adversary hadversary
+  let redAdv : Encryption.AdversaryOf (List Bool) :=
+    { choose := fun κ pkView => do
+        let c ← adversary.choose κ pkView
+        return ⟨c.toMessagePair, encProd encBits encBits (pkView, c.state)⟩
+      guess := fun κ st' ct_h => do
+        let (pkView, st) := (Decoder.pair Decoder.bits Decoder.bits).decode st'
+        let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode pkView).1
+        let corr := (Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux
+        let cts_c ← corr.mapM fun p => F.encrypt κ p.1 (encList encNat [])
+        adversary.guess κ st (combineMKCtWord (F.d κ) (F.q κ) ct_h cts_c) }
+  have hgame (bit : Bool) (κ : ℕ) :
+      ProbComp.eval (Encryption.game (mkKeyGen F m) (mkEncrypt F) adversary bit κ) =
+        ProbComp.eval (Encryption.game (mkKeyGen F m) (encryptWithAuxKey F) redAdv bit κ) := by
+    unfold Encryption.game Encryption.gameOn mkEncrypt encryptWithAuxKey
+    simp only [redAdv, pmf_norm, Decoder.decode_enc, ↓reduceIte]
+  simpa only [Encryption.advantage, hgame] using
+    hbase redAdv (isPPT_mkRedAdv hd hq hη hU hE0 hE1 hadversary)
+
+/-! ### 3. Concrete Closed Witnesses -/
+
+-- W1a: Power-of-two cyclotomic `PublicKey.Family` (`d κ = 2 ^ Nat.size (κ + 1)`,
+-- `q κ = 288 * (d κ) ^ 3 + 1`, `η κ = 1`, binary samplers) clearing multi-key BGV/BFV noise
+-- budgets for `n = m κ + 1 = κ + 1` parties at `t = 3, B_sm = 1, B_m = 2`, and instantiating
+-- `isPPTOn_mkKeyGen` (`m κ = κ` and `0`), `isPPTOn_mkEncrypt`, and
+-- `mk_indCPAOf_of_decisionModuleLWEWith` (`hpk` and `henc` remain assumed hardness hypotheses).
+private example :
+    let F : Family :=
+      { d := fun κ => 2 ^ Nat.size (κ + 1)
+        q := fun κ => 288 * (2 ^ Nat.size (κ + 1)) ^ 3 + 1
+        η := fun _ => 1
+        sampleS := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleEPk := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleU := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleE0 := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleE1 := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2) }
+    IsPPTOn encUnary (encProd encBits encBits) (mkKeyGen F (fun κ => κ)) ∧
+      IsPPTOn encUnary (encProd encBits encBits) (mkKeyGen F (fun _ => 0)) ∧
+      IsPPTOn (encKeyedInput encBits) encBits (fun ⟨κ, pkV, msg⟩ => mkEncrypt F κ pkV msg) ∧
+      (∀ κ, Irreducible ((Polynomial.X : Polynomial ℚ) ^ (F.d κ) + 1)) ∧
+      (∀ κ,
+        let n := κ + 1
+        let B := n * pkNoiseBound (F.d κ) 1 1 1 1
+        2 * ((3 / 2 + 3 * B) + 3 * n * 1) < F.q κ ∧
+          2 * (3 * (B + n * 1) + (F.q κ % 3) * 2) < F.q κ) ∧
+      (DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw →
+        DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
+        Encryption.INDCPAOf encBits (mkKeyGen F (fun κ => κ)) (mkEncrypt F)) := by
+  intro F
+  have hdeg (κ : ℕ) : κ + 1 < F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
+    have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
+    have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
+    exact ⟨Nat.lt_size_self (κ + 1), by
+      dsimp only [F]
+      rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
+        rw [← pow_succ', Nat.sub_add_cancel hpos]]
+      exact Nat.mul_le_mul_left 2 hhalf⟩
+  have hsize : ComputableInPolyTime (fun κ : ℕ => Nat.size (κ + 1)) encUnary encUnary :=
+    ComputableInPolyTime.binary_size.comp
+      (ComputableInPolyTime.unary_to_binary.comp (by realize_ppt))
+  have hd_bin : ComputableInPolyTime F.d encUnary encNat :=
+    ComputableInPolyTime.binary_two_pow.comp hsize
+  have hd : ComputableInPolyTime F.d encUnary encUnary :=
+    (ComputableInPolyTime.binary_min_unary'
+      (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary)
+      hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (hdeg κ).2).symm
+  have hq : ComputableInPolyTime F.q encUnary encNat :=
+    ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288)
+        ((ComputableInPolyTime.binary_mul' hd_bin
+          (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
+          fun κ => congrArg encNat (by ring)))
+      (ComputableInPolyTime.const 1)
+  have hη : ComputableInPolyTime F.η encUnary encNat := ComputableInPolyTime.const 1
+  have hm : ComputableInPolyTime (fun κ => κ) encUnary encUnary := ComputableInPolyTime.id'
+  have hm0 : ComputableInPolyTime (fun _ => 0) encUnary encUnary := ComputableInPolyTime.const 0
+  have _ : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
+    isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
+  have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
+  have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
+  refine ⟨isPPTOn_mkKeyGen hd hq hη hm hS hS, isPPTOn_mkKeyGen hd hq hη hm0 hS hS,
+    isPPTOn_mkEncrypt hd hq hη hS hS hS, fun κ => ?_, fun κ => ?_,
+    fun hpk henc => mk_indCPAOf_of_decisionModuleLWEWith
+      hd hq hη hm hS hS hS hS hS (fun _ => Nat.coprime_one_left _) hpk henc⟩
+  · have hcyc : Polynomial.cyclotomic (2 ^ (Nat.size (κ + 1) + 1)) ℚ =
+        (Polynomial.X : Polynomial ℚ) ^ (F.d κ) + 1 := by
+      rw [Polynomial.cyclotomic_prime_pow_eq_geom_sum Nat.prime_two, Finset.sum_range_succ,
+        Finset.sum_range_one, pow_one, add_comm]
+      rfl
+    exact hcyc ▸ Polynomial.cyclotomic.irreducible_rat (by positivity)
+  · have hnd : κ + 1 ≤ F.d κ := (hdeg κ).1.le
+    have hd2 : 2 ≤ F.d κ := Nat.succ_le_of_lt (lt_of_le_of_lt (Nat.succ_pos κ) (hdeg κ).1)
+    have hmod : F.q κ % 3 = 1 := by
+      dsimp only [F]
+      omega
+    have hB : (κ + 1) * pkNoiseBound (F.d κ) 1 1 1 1 = (κ + 1) * (2 * F.d κ + 1) := by
+      dsimp only [pkNoiseBound]
+      ring
+    have hd3 : 2 * (F.d κ * F.d κ) ≤ F.d κ ^ 3 := by
+      have : F.d κ ^ 3 = F.d κ * (F.d κ * F.d κ) := by ring
+      nlinarith
+    dsimp only
+    rw [hB, hmod]
+    dsimp only [F] at hd3 hnd hd2 ⊢
+    constructor <;> nlinarith
+
+-- W1b: Non-degenerate 2-party (`s 0 ≠ s 1`, distinct masks, nonzero errors/smudging) BGV, BFV
+-- (via `mkFresh_bfv_decrypt_eq` with `B_m = 1`), and CKKS (`q = 2 ^ 14, Δ = 2 ^ 12, ε_m = 1`,
+-- error `25 / 4096 < 1 / 100`) decryption under `mkFreshEncrypt`.
+private example (j : Fin (2 / 2)) :
+    let s : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![1, 0], ofCoeffs ![0, 1]]
+    let e : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![1, 0], ofCoeffs ![0, 1]]
+    let e_sm : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![1, 0], ofCoeffs ![1, 0]]
+    let u : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![1, 0], ofCoeffs ![0, 1]]
+    let e0 : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![0, 1], ofCoeffs ![1, 0]]
+    let e1 : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![1, 0], ofCoeffs ![1, 0]]
+    let a97 : Fin 2 → Negacyclic (ZMod 97) 2 := ![ofCoeffs ![5, 7], ofCoeffs ![11, 13]]
+    let aC : Fin 2 → Negacyclic (ZMod (2 ^ 14)) 2 := ![ofCoeffs ![3, 5], ofCoeffs ![7, 11]]
+    let m : Negacyclic (ZMod 3) 2 := ofCoeffs ![1, 2]
+    let m_int : Negacyclic ℤ 2 := ofCoeffs ![1, 0]
+    let v_msg : Negacyclic ℤ 2 := (4097 : ℤ) • (1 : Negacyclic ℤ 2)
+    let ctBgv := mkFreshEncrypt 3 (fun i => keyGenDet 3 (castPoly (s i)) (a97 i) (castPoly (e i)))
+      (castPoly (centerLiftPoly m)) (fun i => castPoly (u i)) (fun i => castPoly (e0 i))
+      (fun i => castPoly (e1 i))
+    let ctBfv := mkFreshEncrypt 1 (fun i => keyGenDet 1 (castPoly (s i)) (a97 i) (castPoly (e i)))
+      (castPoly ((BFV.delta 97 3 : ℤ) • m_int)) (fun i => castPoly (u i))
+      (fun i => castPoly (e0 i)) (fun i => castPoly (e1 i))
+    let ctCkks := mkFreshEncrypt 1 (fun i => keyGenDet 1 (castPoly (s i)) (aC i) (castPoly (e i)))
+      (castPoly v_msg) (fun i => castPoly (u i)) (fun i => castPoly (e0 i))
+      (fun i => castPoly (e1 i))
+    s 0 ≠ s 1 ∧
+      MultiKey.bgvDecrypt 3 ctBgv (fun i => mkPartial 3 ctBgv i (castPoly (s i)) (e_sm i)) = m ∧
+      MultiKey.bfvDecrypt 3 ctBfv (fun i => mkPartial 1 ctBfv i (castPoly (s i)) (e_sm i)) =
+        castPoly (q := 3) m_int ∧
+      ‖mkCKKSDecrypt (by decide : 2 ≠ 0) (4096 : ℝ) ctCkks
+          (fun i => mkPartial 1 ctCkks i (castPoly (s i)) (e_sm i)) j - 1‖ < 1 / 100 := by
+  intro s e e_sm u e0 e1 a97 aC m m_int v_msg ctBgv ctBfv ctCkks
+  have hs : ∀ i r, |(s i).coeffs r| ≤ (1 : ℤ) := fun i r => by
+    fin_cases i <;> fin_cases r <;> simp [s]
+  have he : ∀ i r, |(e i).coeffs r| ≤ (1 : ℤ) := fun i r => by
+    fin_cases i <;> fin_cases r <;> simp [e]
+  have hu : ∀ i r, |(u i).coeffs r| ≤ (1 : ℤ) := fun i r => by
+    fin_cases i <;> fin_cases r <;> simp [u]
+  have he0 : ∀ i r, |(e0 i).coeffs r| ≤ (1 : ℤ) := fun i r => by
+    fin_cases i <;> fin_cases r <;> simp [e0]
+  have he1 : ∀ i r, |(e1 i).coeffs r| ≤ (1 : ℤ) := fun i r => by
+    fin_cases i <;> fin_cases r <;> simp [e1]
+  have hsm : ∀ i r, |(e_sm i).coeffs r| ≤ (1 : ℤ) := fun i r => by
+    fin_cases i <;> fin_cases r <;> simp [e_sm]
+  have hckks := mkFresh_ckks_decrypt_error_le (d := 2) (q := 2 ^ 14) (n := 2)
+    (B_s := 1) (B_e := 1) (B_u := 1) (B_e' := 1) (B_sm := 1) (Δ := 4096) (ε_m := 1)
+    (by decide) j (by norm_num) aC s e u e0 e1 e_sm v_msg (fun _ => (1 : ℂ)) _
+    (fun _ => rfl) hs he hu he0 he1 hsm
+    (by
+      simp only [v_msg, zsmul_eq_mul, mul_one]
+      norm_num)
+    (fun k => by
+      have hv_bd : |v_msg.coeffs k| ≤ (4097 : ℤ) := by
+        fin_cases k <;> norm_num [v_msg, coeffs_smul, coeffs_one]
+      have hn_bd := (mkFreshEncrypt_phase_and_noise_le 1 aC s e u e0 e1 0 _ (fun _ => rfl)
+        hs he hu he0 he1).2 k
+      have hn10 : |(∑ i : Fin 2, (e i * u i + e1 i - e0 i * s i)).coeffs k| ≤ (10 : ℤ) :=
+        hn_bd.trans (by norm_num [pkNoiseBound])
+      have htri : |((v_msg + ∑ i : Fin 2, (e i * u i + e1 i - e0 i * s i)).coeffs k : ℝ)| ≤
+          4107 := by
+        have hZ : |((v_msg + ∑ i : Fin 2, (e i * u i + e1 i - e0 i * s i)).coeffs k)| ≤ 4107 := by
+          simp only [coeffs_add, Pi.add_apply]
+          exact (abs_add_le _ _).trans (by omega)
+        exact_mod_cast hZ
+      linarith)
+  have hne : s 0 ≠ s 1 := fun h => by
+    have := congrArg (fun p => p.coeffs 0) h
+    simp [s] at this
+  exact ⟨hne,
+    mkFresh_bgv_decrypt_eq a97 s e u e0 e1 e_sm m _ (fun _ => rfl) hs he hu he0 he1 hsm
+      (by norm_num [pkNoiseBound]),
+    mkFresh_bfv_decrypt_eq (B_m := 1) a97 s e u e0 e1 e_sm m_int _ (fun _ => rfl)
+      (fun r => by fin_cases r <;> decide) hs he hu he0 he1 hsm (by norm_num [pkNoiseBound]),
+    hckks.trans_lt (by norm_num [pkNoiseBound])⟩
+
+-- W2: Boundary witness for `m κ = 0` (single honest party) and `n = 0` (empty party set):
+-- `mkKeyGen F (fun _ => 0)` emits an empty corrupt list, and `mkFreshEncrypt` on `Fin 0`
+-- recovers `msg` with zero noise and zero extra guards.
+private example (F : Family) (κ : ℕ) (msg : Negacyclic (ZMod (F.q κ)) (F.d κ)) :
+    (mkFreshEncrypt (F.η κ) (Fin.elim0 : Fin 0 → Ciphertext (F.d κ) (F.q κ)) msg
+      Fin.elim0 Fin.elim0 Fin.elim0).phase Fin.elim0 = msg ∧
+    ProbComp.eval (mkKeyGen F (fun _ => 0) κ) =
+      (ProbComp.eval (F.keyGen κ)).map fun p =>
+        (encProd encBits encBits (encMKCorruptViews [], p.1), p.2) := by
+  refine ⟨by simp [MKCiphertext.phase, mkFreshEncrypt], ?_⟩
+  unfold mkKeyGen
+  simp [pmf_norm, PMF.map]
+
+private lemma witW3_abs_le (l : List ℕ)
+    (hl : l ∈ (ProbComp.eval (OracleComp.replicate 2 (ProbComp.sampleModNat 1 2))).support)
+    (r : Fin 2) : |(l.getD r.val 0 : ℤ)| ≤ (1 : ℤ) := by
+  cases hr : l[r.val]? with
+  | none => simp [List.getD_eq_getElem?_getD, hr]
+  | some x =>
+    have hx := ProbComp.lt_of_mem_support_sampleModNat (by decide)
+      (((ProbComp.mem_support_replicate_iff _ _ _).mp hl).2 x (List.mem_of_getElem? hr))
+    simpa [List.getD_eq_getElem?_getD, hr] using (Nat.le_of_lt_succ hx : x ≤ 1)
+
+private lemma witW3_cons_cast {α β : Type} (f : α → β) (x y : α) :
+    Fin.cons (f x) (fun _ : Fin 1 => f y) = fun i => f (![x, y] i) :=
+  funext fun i => by fin_cases i <;> rfl
+
+private lemma witW3_check {x : ℤ} (hx : -10 ≤ x ∧ x ≤ 10) (bit : Bool) :
+    decide (24 < ((if bit then (48 : ZMod 97) else 0) + (x : ZMod 97)).val ∧
+      ((if bit then (48 : ZMod 97) else 0) + (x : ZMod 97)).val < 73) = bit := by
+  cases bit <;> simp only [Bool.false_eq_true, ↓reduceIte, zero_add, decide_eq_false_iff_not,
+    decide_eq_true_eq]
+  · have := ZMod.val_intCast (n := 97) x
+    omega
+  · have := ZMod.val_intCast (n := 97) (x + 48)
+    rw [show (48 : ZMod 97) + (x : ZMod 97) = ((x + 48 : ℤ) : ZMod 97) by
+      rw [add_comm, Int.cast_add, Int.cast_ofNat]]
+    omega
+
+-- W3: Closed negative witness (0 honest parties — all secret keys exposed to the adversary):
+-- on `d = 2, q = 97, η = 1` with random binary samplers, leaking `(pk, sk)` in `aux` causes
+-- `mkEncrypt` to form a 2-slot ciphertext duplicating the leaked key pair
+-- (`2 * pkNoiseBound = 10`), letting an adversary distinguish `msg₀ = 0` from `msg₁ = 48` with
+-- exact `Game.advantage = 1`.
+private example :
+    let F : Family :=
+      { d := fun _ => 2
+        q := fun _ => 97
+        η := fun _ => 1
+        sampleS := fun _ => OracleComp.replicate 2 (ProbComp.sampleModNat 1 2)
+        sampleEPk := fun _ => OracleComp.replicate 2 (ProbComp.sampleModNat 1 2)
+        sampleU := fun _ => OracleComp.replicate 2 (ProbComp.sampleModNat 1 2)
+        sampleE0 := fun _ => OracleComp.replicate 2 (ProbComp.sampleModNat 1 2)
+        sampleE1 := fun _ => OracleComp.replicate 2 (ProbComp.sampleModNat 1 2) }
+    let leakAll : ℕ → ProbComp (List Bool × List Bool) := fun κ => do
+      let (pk, sk) ← F.keyGen κ
+      return (encProd encBits encBits (encMKCorruptViews [(pk, sk)], pk), sk)
+    let adv : Encryption.AdversaryOf (List Bool) :=
+      { choose := fun _ pkView =>
+          let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode pkView).1
+          let sk := (((Decoder.list (Decoder.pair Decoder.bits Decoder.bits)).decode aux).headD
+            ([], [])).2
+          return ⟨⟨encList encNat [], encList encNat [48]⟩, sk⟩
+        guess := fun _ sk ct =>
+          let (masks, body) :=
+            (Decoder.pair (Decoder.list (Decoder.list Decoder.nat))
+              (Decoder.list Decoder.nat)).decode ct
+          let s := decodePolyResidues 2 97 ((Decoder.list Decoder.nat).decode sk)
+          let a0 := decodePolyResidues 2 97 (masks.headD [])
+          let a1 := decodePolyResidues 2 97 (masks.getD 1 [])
+          let b := decodePolyResidues 2 97 body
+          let v := ((b - (a0 + a1) * s).coeffs ⟨0, by decide⟩).val
+          return decide (24 < v ∧ v < 73) }
+    Game.advantage
+      (ProbComp.eval (Encryption.game leakAll (mkEncrypt F) adv false 0))
+      (ProbComp.eval (Encryption.game leakAll (mkEncrypt F) adv true 0)) = 1 := by
+  intro F leakAll adv
+  let liftZ (l : List ℕ) : Negacyclic ℤ 2 := ofCoeffs fun r : Fin 2 => (l.getD r.val 0 : ℤ)
+  have hcast (l : List ℕ) : castPoly (q := 97) (liftZ l) = decodePolyResidues 2 97 l :=
+    Negacyclic.ext (funext fun r => by simp [liftZ, decodePolyResidues])
+  have hrun (bit : Bool) :
+      ProbComp.eval (Encryption.game leakAll (mkEncrypt F) adv bit 0) = PMF.pure bit := by
+    have hb {α : Type} {p : PMF α} {f : α → PMF Bool} {b : Bool} :=
+      @PMF.bind_eq_pure_of_forall_mem_support α Bool p f b
+    unfold Encryption.game Encryption.gameOn leakAll
+    simp only [adv, pmf_norm, Family.eval_keyGen, Decoder.decode_enc, ↓reduceIte, List.headD_cons]
+    refine hb fun a _ => hb fun s hs => hb fun e he => ?_
+    let pk := keyGenDet 1 (castPoly (q := 97) (liftZ s)) (decodePolyResidues 2 97 a)
+      (castPoly (q := 97) (liftZ e))
+    rw [← hcast s, ← hcast e, show [(encodeCiphertext pk, encList encNat s)] =
+      [(pk, encList encNat s)].map (fun p => (encodeCiphertext p.1, p.2)) from rfl,
+      mkEncrypt_eq F 0 pk [(pk, encList encNat s)]]
+    simp only [pmf_norm, List.length_singleton, OracleComp.replicate_succ,
+      OracleComp.replicate_zero]
+    refine hb fun uh huh => hb fun e0h he0h => hb fun e1h he1h =>
+      hb fun uc huc => hb fun e0c he0c => hb fun e1c he1c => congrArg PMF.pure ?_
+    let msg := castPoly (q := 97) (liftZ (if bit then [48] else []))
+    have ⟨hph, hnb⟩ := mkFreshEncrypt_phase_and_noise_le (n := 2) (d := 2) (q := 97) 1
+      (fun _ => decodePolyResidues 2 97 a) (fun _ => liftZ s) (fun _ => liftZ e)
+      ![liftZ uh, liftZ uc] ![liftZ e0h, liftZ e0c] ![liftZ e1h, liftZ e1c] msg (fun _ => pk)
+      (fun _ => rfl) (fun _ => witW3_abs_le s hs) (fun _ => witW3_abs_le e he)
+      (fun | 0 => witW3_abs_le uh huh | 1 => witW3_abs_le uc huc)
+      (fun | 0 => witW3_abs_le e0h he0h | 1 => witW3_abs_le e0c he0c)
+      (fun | 0 => witW3_abs_le e1h he1h | 1 => witW3_abs_le e1c he1c)
+    let err := ∑ i : Fin 2, (liftZ e * ![liftZ uh, liftZ uc] i + ![liftZ e1h, liftZ e1c] i -
+      ![liftZ e0h, liftZ e0c] i * liftZ s)
+    let x := err.coeffs ⟨0, by decide⟩
+    have hx : -10 ≤ x ∧ x ≤ 10 :=
+      abs_le.mp ((hnb ⟨0, by decide⟩).trans (by norm_num [pkNoiseBound] : _ ≤ (10 : ℤ)))
+    rw [show Decoder.nat.list.decode (if bit = true then encList encNat [48] else
+      encList encNat []) = if bit then [48] else [] by cases bit <;> exact Decoder.decode_enc _ _]
+    simp only [encMKCiphertextWord, encPolyVecResidues, Decoder.decode_enc, List.ofFn_succ,
+      List.ofFn_zero, List.headD_cons, List.getD_cons_succ, List.getD_cons_zero,
+      decodePolyResidues_polyResidues, show ∀ j : Fin 1, j.val = 0 from fun j => by omega,
+      show F.η 0 = 1 from rfl, show (Fin.succ (0 : Fin 1) : Fin 2) = 1 from rfl,
+      show Fin.cons pk (fun _ : Fin 1 => pk) = fun _ : Fin 2 => pk from
+        funext fun i => by fin_cases i <;> rfl,
+      show ∀ l, decodePolyResidues (F.d 0) (F.q 0) l = castPoly (q := 97) (liftZ l) from
+        fun l => (hcast l).symm, witW3_cons_cast (castPoly (q := 97))]
+    let ct := mkFreshEncrypt 1 (fun _ => pk) msg (fun i => castPoly (![liftZ uh, liftZ uc] i))
+      (fun i => castPoly (![liftZ e0h, liftZ e0c] i))
+      (fun i => castPoly (![liftZ e1h, liftZ e1c] i))
+    have hph' : ct.body - (ct.masks 0 + ct.masks 1) * castPoly (liftZ s) = msg + castPoly err := by
+      simpa only [ct, MKCiphertext.phase, Fin.sum_univ_two, err, add_mul, sub_sub, Nat.cast_one,
+        one_smul] using hph
+    change decide (24 < ((ct.body - (ct.masks 0 + ct.masks 1) * castPoly (liftZ s)).coeffs
+      ⟨0, by decide⟩).val ∧ _) = bit
+    rw [hph']
+    convert witW3_check hx bit using 2
+    cases bit <;> simp [msg, hcast, decodePolyResidues, x]
+  rw [hrun false, hrun true, Game.advantage_pure_of_ne Bool.false_ne_true]
+
+end Cslib.Crypto.RLWE.PublicKey
