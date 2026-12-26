@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval.Program
 public import CslibFrontier.Computability.WordRAM.Realization.While
 public import CslibFrontier.Foundations.Data.Nat.PairSwap
+import CslibFrontier.Computability.WordRAM.Realization.BoundedTactic
 import CslibFrontier.Tactic.Realize
 
 /-!
@@ -242,7 +243,7 @@ def tightenProg (q : ℕ × ℕ) : Memory.Prog ℕ := do
 
 /-! ### Certificates -/
 
-open EntryRemoval (realizes_leP realizes_addP)
+open EntryRemoval (realizesBounded_leP realizesBounded_addP)
 
 local macro "unpack_hv" : tactic => `(tactic|
   simp_all only [ite_true, ite_false, and_self, true_and, and_false, false_and,
@@ -258,54 +259,54 @@ local macro "cert_close" : tactic => `(tactic| (
   try unpack_hv
   try (have := ‹Memory.WellFormed _ _›.frontier_fits; grind [Fits, pairSwap])))
 
-private theorem realizes_revP : Realizes .exact revP
+private theorem realizesBounded_revP : RealizesBounded .exact revP
     WordEncoding.encode WordEncoding.encode (fun w j _ => Fits w 4 ∧ Fits w (j + 1))
     (fun _ _ => 0) := by
   unfold revP pairSwap
   realize with hv
   all_goals grind [Fits]
 
-private theorem realizes_swapTopP : Realizes .exact swapTopP
+private theorem realizesBounded_swapTopP : RealizesBounded .exact swapTopP
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold swapTopP swapTop
   realize with hv
   all_goals cert_close
 
-private theorem realizes_relaxP : Realizes .exact relaxP
+private theorem realizesBounded_relaxP : RealizesBounded .exact relaxP
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold relaxP
-  realize [realizes_addP, realizes_swapTopP, realizes_leP]
+  realize [realizesBounded_addP, realizesBounded_swapTopP, realizesBounded_leP]
   all_goals exact h.of_le (by omega)
 
-private theorem realizes_add3P : Realizes .exact
+private theorem realizesBounded_add3P : RealizesBounded .exact
     (fun q : ℕ × ℕ × ℕ × ℕ => add3P q.1 q.2.1 q.2.2.1 q.2.2.2)
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold add3P
-  realize [realizes_addP] with hv
+  realize [realizesBounded_addP] with hv
   cert_close
 
-private theorem realizes_lower : Realizes .exact lower
+private theorem realizesBounded_lower : RealizesBounded .exact lower
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold lower
-  realize [realizes_add3P, realizes_leP] with hv
+  realize [realizesBounded_add3P, realizesBounded_leP] with hv
   all_goals cert_close
 
-private theorem realizes_compareStep : Realizes .exact compareStep
+private theorem realizesBounded_compareStep : RealizesBounded .exact compareStep
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold compareStep
-  realize [realizes_lower, realizes_revP, realizes_swapTopP] with hv
+  realize [realizesBounded_lower, realizesBounded_revP, realizesBounded_swapTopP] with hv
   all_goals cert_close
 
-private theorem realizes_link : Realizes .exact link
+private theorem realizesBounded_link : RealizesBounded .exact link
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold link
   realize with hv
   all_goals cert_close
 
-private theorem realizes_passStep : Realizes .exact passStep
+private theorem realizesBounded_passStep : RealizesBounded .exact passStep
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold passStep
-  realize [realizes_link, realizes_relaxP, realizes_revP] with hv
+  realize [realizesBounded_link, realizesBounded_relaxP, realizesBounded_revP] with hv
   all_goals cert_close
 
 private theorem query_compareStep (x) (s : Memory.State) : 1 ≤ memoryCost (compareStep x) s := by
@@ -316,32 +317,35 @@ private theorem query_passStep (x) (s : Memory.State) : 1 ≤ memoryCost (passSt
   unfold passStep
   exact one_le_memoryCost_bind_left le_rfl
 
-private theorem realizes_compare_loop :
-    Realizes .exact (fun (((env, n), init) : ((Lay × ℕ × ℕ × ℕ × ℕ) × ℕ) × ℕ) =>
+private theorem realizesBounded_compare_loop :
+    RealizesBounded .exact (fun (((env, n), init) : ((Lay × ℕ × ℕ × ℕ × ℕ) × ℕ) × ℕ) =>
       forRangeFoldProg compareStep env n init)
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) :=
-  (realizes_forRangeFoldProg realizes_compareStep fun x _ => query_compareStep x _).consequence
+  (realizesBounded_forRangeFoldProg realizesBounded_compareStep
+    fun x _ => query_compareStep x _).consequence
     (fun _ _ _ _ _ h => forRangeFoldSafe_of_inv (fun _ _ _ => True) trivial
       fun _ _ _ _ _ => ⟨h, trivial⟩) fun _ _ => le_rfl
 
-private theorem realizes_pass_loop :
-    Realizes .exact (fun (((env, n), init) : ((Lay × ℕ × ℕ × ℕ) × ℕ) × ℕ) =>
+private theorem realizesBounded_pass_loop :
+    RealizesBounded .exact (fun (((env, n), init) : ((Lay × ℕ × ℕ × ℕ) × ℕ) × ℕ) =>
       forRangeFoldProg passStep env n init)
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) :=
-  (realizes_forRangeFoldProg realizes_passStep fun x _ => query_passStep x _).consequence
+  (realizesBounded_forRangeFoldProg realizesBounded_passStep
+    fun x _ => query_passStep x _).consequence
     (fun _ _ _ _ _ h => forRangeFoldSafe_of_inv (fun _ _ _ => True) trivial
       fun _ _ _ _ _ => ⟨h, trivial⟩) fun _ _ => le_rfl
 
-private theorem realizes_visitP : Realizes .exact visitP
+private theorem realizesBounded_visitP : RealizesBounded .exact visitP
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold visitP
-  realize [realizes_compare_loop, realizes_pass_loop, realizes_swapTopP] with hv
+  realize [realizesBounded_compare_loop, realizesBounded_pass_loop, realizesBounded_swapTopP] with
+    hv
   all_goals cert_close
 
-private theorem realizes_roundP : Realizes .exact roundP
+private theorem realizesBounded_roundP : RealizesBounded .exact roundP
     WordEncoding.encode WordEncoding.encode (fun w q _ => Fits w 4 ∧ 1 ≤ q.2) (fun _ _ => 0) := by
   unfold roundP
-  realize [realizes_visitP, realizes_revP] with hv
+  realize [realizesBounded_visitP, realizesBounded_revP] with hv
   all_goals obtain ⟨h, h₁⟩ := h
   all_goals cert_close
 
@@ -349,10 +353,10 @@ private theorem query_roundP (x) (s : Memory.State) : 1 ≤ memoryCost (roundP x
   unfold roundP
   exact one_le_memoryCost_bind_left le_rfl
 
-private theorem realizes_startP : Realizes .exact startP
+private theorem realizesBounded_startP : RealizesBounded .exact startP
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold startP
-  realize [realizes_visitP] with hv
+  realize [realizesBounded_visitP] with hv
   all_goals cert_close
 
 /-- The condition for `searchP`: a word has at least three bits, and the search ends within
@@ -363,10 +367,10 @@ def SearchSafe (w : ℕ) (q : Lay × ℕ × ℕ × ℕ) (s : Memory.State) : Pro
     (l, c) (rounds l) ((Memory.spec 0).clientResult s (startP q))
     ((Memory.spec 0).clientState s (startP q))
 
-private theorem realizes_searchP : Realizes .exact searchP
+private theorem realizesBounded_searchP : RealizesBounded .exact searchP
     WordEncoding.encode WordEncoding.encode SearchSafe (fun _ _ => 0) := by
   unfold searchP
-  realize [realizes_startP, realizes_roundP, query_roundP]
+  realize [realizesBounded_startP, realizesBounded_roundP, query_roundP]
   all_goals first | exact h.1 | exact fun _ => h.2 | exact h.1.of_le (by omega)
 
 /-- The memory after the check for inconsistency. -/
@@ -384,10 +388,11 @@ def TightenSafe (w : ℕ) (q : ℕ × ℕ) (s : Memory.State) : Prop :=
       SearchSafe w (l, c, (checked l s).mem (l.tail + j), (checked l s).mem (l.tail + pairSwap j))
         (checked l s))
 
-theorem realizes_tightenProg : Realizes .exact tightenProg
+theorem realizesBounded_tightenProg : RealizesBounded .exact tightenProg
     WordEncoding.encode WordEncoding.encode TightenSafe (fun _ _ => 0) := by
   unfold tightenProg
-  realize [realizes_searchP, realizes_addP, realizes_revP, realizes_leP] with hv
+  realize [realizesBounded_searchP, realizesBounded_addP, realizesBounded_revP,
+    realizesBounded_leP] with hv
   all_goals obtain ⟨h, h₁, h₂⟩ := h
   all_goals cert_close
   exact h₂ ‹_›

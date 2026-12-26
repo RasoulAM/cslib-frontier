@@ -171,19 +171,9 @@ private theorem realizesBounded_forRangeStep {Env : Type} [WordEncoding Env]
     (hbody : RealizesBounded .exact body WordEncoding.encode WordEncoding.encode
       bodySafe (fun _ _ => 0)) :
     RealizesBounded .exact (forRangeStep body) WordEncoding.encode WordEncoding.encode
-      (fun w (e, idx) t => bodySafe w (e, idx) t ∧ Fits w (idx + 1)) (fun _ _ => 0) := by
-  have hinc : RealizesBounded .exact (fun n : ℕ => (pure (n + 1) : Memory.Prog ℕ))
-      WordEncoding.encode WordEncoding.encode (fun w n _ => Fits w (n + 1)) (fun _ _ => 0) :=
-    (RealizesBounded.pure₀ (WordEncoding.encode (α := ℕ)) (WordEncoding.encode (α := ℕ))
-      (fun n : ℕ => n + 1) (fun _ v => v 0 + 1) (P := fun _ => True) (bound := fun v => v 0 + 1)
-      (fun w v => Fits w (v 0 + 1)) (fun _ _ => rfl)
-      (fun _ => GlueComputable.add
-        (GlueComputable.proj 0 fun v _ => Nat.le_add_right (v 0) 1)
-        (GlueComputable.const 1 fun v _ => Nat.le_add_left 1 (v 0))
-        (fun _ _ => le_rfl))
-      (fun _ _ _ _ h => h)).consequence (fun _ _ _ _ _ h => ⟨trivial, h⟩) (fun _ _ => le_rfl)
-  exact (hbody.bind₀ ((Wire.snd.comp (Wire.fst (α := Env × ℕ) (β := Unit))).realizesBounded
-    hinc)).consequence_valid fun _ _ _ _ _ _ h => h
+      (fun w (e, idx) t => bodySafe w (e, idx) t ∧ Fits w (idx + 1)) (fun _ _ => 0) :=
+  (hbody.bind₀ (Wire.addConstBounded (Wire.snd.comp Wire.fst) 1)).consequence_valid
+    fun _ _ _ _ _ _ h => h
 
 /-- Uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
 `forRangeProg body` over its `forRangeSafe` domain. -/

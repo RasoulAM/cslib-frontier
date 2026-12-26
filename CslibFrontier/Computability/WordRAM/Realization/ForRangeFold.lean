@@ -52,6 +52,8 @@ All constructions and specifications are original Word-RAM realization infrastru
   specification for `forRangeFoldProg` without a realization safety predicate.
 * `Cslib.WordRAM.Realization.realizes_forRangeFoldProg`: uniform `Realizes .exact` (`work = 0`)
   certificate for `forRangeFoldProg` over `forRangeFoldSafe`.
+* `Cslib.WordRAM.Realization.realizesBounded_forRangeFoldProg`: the same certificate for
+  `RealizesBounded .exact`.
 -/
 
 public section
@@ -282,6 +284,25 @@ private theorem realizes_forRangeFoldStep {Env Acc : Type} [WordEncoding Env] [W
     (Wire.pureWire (Wire.snd.prod (Wire.snd.comp Wire.fst)))).congr fun _ => rfl
   exact (hBody.bind₀ hAdv).consequence_valid fun _ _ _ _ _ _ h => ⟨h.1, h.2, trivial⟩
 
+private theorem forRangeFoldStep_iterationSafe {Env Acc : Type} [WordEncoding Env]
+    [WordEncoding Acc] {body : (Env × ℕ) × Acc → Memory.Prog Acc}
+    {bodySafe : ℕ → (Env × ℕ) × Acc → Memory.State → Prop}
+    {w : ℕ} {env : Env} {n : ℕ} {init : Acc} {s : Memory.State}
+    (hwords : ∀ i, Fits w (WordEncoding.encode ((env, n), init) i))
+    (hsafe : forRangeFoldSafe body bodySafe w env n init s) :
+    iterationSafe (forRangeFoldStep body)
+      (fun w (e, (idx, acc)) t => bodySafe w ((e, idx), acc) t ∧ Fits w (idx + 1))
+      w env n (0, init) s := by
+  have hfit : Fits w n := by
+    have := hwords ((Wire.snd.comp Wire.fst).ix 0)
+    grind
+  exact iterationSafe_of_stepInv _ _ w _
+    (fun rem (st : ℕ × Acc) t => st.1 + rem = n ∧
+      iterationSafe (forRangeFoldStep body)
+        (fun w (e, (idx, acc)) t => bodySafe w ((e, idx), acc) t) w env rem st t)
+    (fun rem ⟨idx, acc⟩ t ⟨hsum, hbs, hnext⟩ => ⟨⟨hbs, by fits⟩, by grind, hnext⟩)
+    ⟨Nat.zero_add n, hsafe⟩
+
 /-- Uniform `Realizes .exact` certificate (`work = 0`) for `forRangeFoldProg body` over its
 `forRangeFoldSafe` domain. -/
 theorem realizes_forRangeFoldProg {Env Acc : Type} [WordEncoding Env] [WordEncoding Acc]
@@ -301,16 +322,46 @@ theorem realizes_forRangeFoldProg {Env Acc : Type} [WordEncoding Env] [WordEncod
     (Wire.snd.comp (Wire.fst.comp Wire.fst))).realizes hloop
   have hComb := ((Wire.pureConst 0).bind₀
     (hLoop.bind₀ (Wire.pureWire (Wire.snd.comp Wire.snd)))).congr fun _ => rfl
-  refine hComb.consequence_valid fun w ((env, n), init) s hwords _ _ hsafe =>
-    ⟨fits_zero w, ?_, trivial⟩
-  have hfit : Fits w n := by
-    have := hwords ((Wire.snd.comp Wire.fst).ix 0)
-    grind
-  refine iterationSafe_of_stepInv _ _ w _
-    (fun rem (st : ℕ × Acc) t => st.1 + rem = n ∧
-      iterationSafe (forRangeFoldStep body)
-        (fun w (e, (idx, acc)) t => bodySafe w ((e, idx), acc) t) w env rem st t)
-    (fun rem ⟨idx, acc⟩ t ⟨hsum, hbs, hnext⟩ => ⟨⟨hbs, by fits⟩, by grind, hnext⟩)
-    ⟨Nat.zero_add n, hsafe⟩
+  exact hComb.consequence_valid fun w _ _ hwords _ _ hsafe =>
+    ⟨fits_zero w, forRangeFoldStep_iterationSafe hwords hsafe, trivial⟩
+
+private theorem realizesBounded_forRangeFoldStep {Env Acc : Type} [WordEncoding Env]
+    [WordEncoding Acc] {body : (Env × ℕ) × Acc → Memory.Prog Acc}
+    {bodySafe : ℕ → (Env × ℕ) × Acc → Memory.State → Prop}
+    (hbody : RealizesBounded .exact body WordEncoding.encode WordEncoding.encode
+      bodySafe (fun _ _ => 0)) :
+    RealizesBounded .exact (forRangeFoldStep body) WordEncoding.encode WordEncoding.encode
+      (fun w (e, (idx, acc)) t => bodySafe w ((e, idx), acc) t ∧ Fits w (idx + 1))
+      (fun _ _ => 0) := by
+  have hBody := ((Wire.fst.prod (Wire.fst.comp Wire.snd)).prod
+    (Wire.snd.comp Wire.snd)).realizesBounded hbody
+  have hAdv := ((Wire.addConstBounded (ε := (Env × ℕ × Acc) × Acc)
+      (Wire.fst.comp (Wire.snd.comp Wire.fst)) 1).bind₀
+    (Wire.pureBounded (Wire.snd.prod (Wire.snd.comp Wire.fst)))).congr fun _ => rfl
+  exact (hBody.bind₀ hAdv).consequence_valid fun _ _ _ _ _ _ h => ⟨h.1, h.2, trivial⟩
+
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`forRangeFoldProg body` over its `forRangeFoldSafe` domain. -/
+theorem realizesBounded_forRangeFoldProg {Env Acc : Type} [WordEncoding Env] [WordEncoding Acc]
+    {body : (Env × ℕ) × Acc → Memory.Prog Acc}
+    {bodySafe : ℕ → (Env × ℕ) × Acc → Memory.State → Prop}
+    (hbody : RealizesBounded .exact body WordEncoding.encode WordEncoding.encode bodySafe
+      (fun _ _ => 0))
+    (hquery : ∀ x t, 1 ≤ memoryCost (body x) t) :
+    RealizesBounded .exact (fun ((env, n), init) => forRangeFoldProg body env n init)
+      WordEncoding.encode WordEncoding.encode
+      (fun w ((env, n), init) s => forRangeFoldSafe body bodySafe w env n init s)
+      (fun _ _ => 0) := by
+  have hloop := RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode
+    (realizesBounded_forRangeFoldStep hbody) fun ⟨_, (_, _)⟩ s => by
+      simpa using hquery _ s
+  have hLoop := (((Wire.fst.comp (Wire.fst.comp Wire.fst)).prod
+    (Wire.snd.prod (Wire.snd.comp Wire.fst))).prod
+    (Wire.snd.comp (Wire.fst.comp Wire.fst))).realizesBounded hloop
+  have hComb := (Wire.bindConstBounded 0
+    (hLoop.bind₀ (Wire.pureBounded (Wire.snd.comp Wire.snd)))).congr
+    (p' := fun ((env, n), init) => forRangeFoldProg body env n init) fun _ => rfl
+  exact hComb.consequence_valid fun w _ _ hwords _ _ hsafe =>
+    ⟨fits_zero w, forRangeFoldStep_iterationSafe hwords hsafe, trivial⟩
 
 end Cslib.WordRAM.Realization

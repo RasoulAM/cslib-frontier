@@ -56,7 +56,7 @@ These results are the correctness part of [PlankenDeWeerdtYorkeSmith2010], Theor
 
 * **Running time.** The source bounds the time and space by the number of edges. Neither is claimed
   here, and the search used here is not the linear-time implementation. A program for the improved
-  algorithm, which has the same result, has this time bound: see
+  algorithm, which has the same result, has these bounds: see
   `CslibFrontier.Algorithms.WordRAM.TemporalNetworks.ConstraintTightening`. The variant of Theorem
   5, which only passes on distances from ends of changed entries, is in
   `LocalIncrementalPathConsistency`.

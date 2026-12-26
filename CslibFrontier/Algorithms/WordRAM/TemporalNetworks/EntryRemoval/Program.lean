@@ -508,17 +508,26 @@ private theorem realizes_maxP : Realizes .exact (fun q : ℕ × ℕ => maxP q.1 
   realize
   all_goals grind [Fits]
 
-theorem realizes_leP : Realizes .exact (fun q : ℕ × ℕ => leP q.1 q.2)
+theorem realizesBounded_leP : RealizesBounded .exact (fun q : ℕ × ℕ => leP q.1 q.2)
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold leP cle
   realize
   all_goals grind [Fits]
 
-theorem realizes_addP : Realizes .exact (fun ((c, a, b) : ℕ × ℕ × ℕ) => addP c a b)
-    WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
+private theorem realizes_leP : Realizes .exact (fun q : ℕ × ℕ => leP q.1 q.2)
+    WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) :=
+  realizesBounded_leP.toRealizes
+
+theorem realizesBounded_addP :
+    RealizesBounded .exact (fun ((c, a, b) : ℕ × ℕ × ℕ) => addP c a b)
+      WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
   unfold addP
-  realize [signedAddProg_realizes] with hv
+  realize [signedAddProg_realizesBounded] with hv
   all_goals cert_close
+
+private theorem realizes_addP : Realizes .exact (fun ((c, a, b) : ℕ × ℕ × ℕ) => addP c a b)
+    WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) :=
+  realizesBounded_addP.toRealizes
 
 private theorem realizes_negP : Realizes .exact (fun q : ℕ × ℕ => negP q.1 q.2)
     WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w 4) (fun _ _ => 0) := by
