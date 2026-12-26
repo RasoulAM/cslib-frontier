@@ -8,7 +8,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Tables
 
-import Batteries.Data.Nat.Lemmas
+import CslibFrontier.Foundations.Data.List.IdxOf
 
 /-!
 # The order of the uncoded bits in a frame of the IMBE vocoder
@@ -145,9 +145,8 @@ theorem unpackBits_packBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) {b : ℕ �
     unpackBits L (packBits L b) i = b i := by
   refine Nat.eq_of_testBit_eq fun j => ?_
   rcases lt_or_ge j (valueBits L i) with hj | hj
-  · have hm := List.idxOf_lt_length_of_mem ((mem_bitOrder h9 h56).2 hj)
-    rw [unpackBits, Nat.testBit_ofBits_lt _ _ hj]
-    simp [packBits, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hm]
+  · rw [unpackBits, Nat.testBit_ofBits_lt _ _ hj]
+    exact ForMathlib.List.getD_map_idxOf _ ((mem_bitOrder h9 h56).2 hj) _
   · rw [unpackBits, Nat.testBit_ofBits_ge _ _ hj,
       Nat.testBit_lt_two_pow (hb.trans_le (Nat.pow_le_pow_right Nat.two_pos hj))]
 

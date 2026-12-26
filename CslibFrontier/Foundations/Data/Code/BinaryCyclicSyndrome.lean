@@ -15,7 +15,7 @@ public import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGola
 import CslibFrontier.Foundations.Data.BitString.Neg
 import CslibFrontier.Foundations.Data.BitString.WordOps
 import CslibFrontier.Foundations.Data.Code.SyndromeDecoding
-import Mathlib.Data.LawfulXor.Basic
+import CslibFrontier.Foundations.Data.Code.XorLinearDecoding
 
 /-!
 # Syndrome decoding for systematic binary polynomial codes
@@ -28,8 +28,9 @@ code is `t`-perfect exactly when each remainder labels a unique error of weight 
 (`Cslib.Code.BinaryCyclic.isPerfectCode_iff_unique_syndrome`).
 The following library corollaries use a lower bound on nonzero weights. Combining this bound
 with the volume of a Hamming ball gives a direct test for perfectness by counting.
-Within the correction radius, checking the distance to a proposed codeword determines the
-message and error count. Finding an error from its syndrome is outside these guarantees.
+Within the correction radius, `Cslib.Code.XorLinear.decoded_iff_of_weight` determines the message
+and error count from the distance to a proposed codeword. Finding an error from its syndrome is
+outside these guarantees.
 
 ## Main definitions
 
@@ -42,8 +43,6 @@ message and error count. Finding an error from its syndrome is outside these gua
 
 * `Cslib.Code.BinaryCyclic.isPerfectCode_of_weight` combines a weight bound with the size of a
   Hamming ball.
-* `Cslib.Code.BinaryCyclic.decoded_iff_of_weight` determines both the message and the number of
-  changed bits within the guaranteed radius.
 * `Cslib.Code.BinaryCyclic.isPerfectCode_iff_unique_syndrome`: perfectness as a complete,
   unambiguous table of errors indexed by the remainder.
 
@@ -72,14 +71,6 @@ theorem card_codewords (k : ℕ) : (codewords hp k).card = 2 ^ k := by
   intro i j he
   exact congrArg BitVec.toFin (encode_injective hp (equivBitVec.symm.injective he))
 
-/-- A lower bound on nonzero weights controls all pairwise distances. -/
-theorem le_hammingDist_of_weight {δ : ℕ}
-    (hw : ∀ m : BitVec k, m ≠ 0#k → δ ≤ weight (equivBitVec.symm (encode hp m)))
-    {a b : BitVec k} (h : a ≠ b) :
-    δ ≤ hammingDist (equivBitVec.symm (encode hp a)) (equivBitVec.symm (encode hp b)) := by
-  rw [hammingDist_equivBitVec_symm, ← encode_xor]
-  exact hw _ (mt BitVec.xor_eq_zero_iff.mp h)
-
 /-- If every nonzero message encodes to a word of weight greater than `d`, then the
 minimum distance exceeds `d`, including for a code with a single word. -/
 theorem lt_minDist_of_weight {d : ℕ}
@@ -89,8 +80,8 @@ theorem lt_minDist_of_weight {d : ℕ}
   intro x hx y hy hne
   obtain ⟨a, _, rfl⟩ := mem_image.mp hx
   obtain ⟨b, _, rfl⟩ := mem_image.mp hy
-  exact le_hammingDist_of_weight hp hw (a := BitVec.ofFin a) (b := BitVec.ofFin b)
-    (fun he => hne (by rw [he]))
+  exact XorLinear.le_hammingDist_of_weight (encode_xor hp) hw
+    (a := BitVec.ofFin a) (b := BitVec.ofFin b) (fun he => hne (by rw [he]))
 
 /-- The nonzero weights and the volume of one Hamming ball certify perfectness
 without constructing the set of balls. -/
@@ -134,35 +125,5 @@ theorem isPerfectCode_iff_unique_syndrome :
   refine forall_congr' fun s => equivBitVec.existsUnique_congr ?_
   intro x
   simp only [σ, Equiv.symm_apply_apply, weight_eq_hammingNorm]
-
-/-- Below half the guaranteed distance, the message and the number of changed bits
-are uniquely determined. Perfectness is unnecessary for this implication. -/
-theorem decoded_iff_of_weight
-    (hw : ∀ m : BitVec k, m ≠ 0#k → 2 * t + 1 ≤ weight (equivBitVec.symm (encode hp m)))
-    (m : BitVec k) {e : BitVec (k + p.log2)} (he : weight (equivBitVec.symm e) ≤ t)
-    {a : BitVec k} {n : ℕ} :
-    (weight (equivBitVec.symm (encode hp m ^^^ e ^^^ encode hp a)) = n ∧ n ≤ t) ↔
-      a = m ∧ n = weight (equivBitVec.symm e) := by
-  have self : encode hp m ^^^ e ^^^ encode hp m = e :=
-    xor_xor_cancel_comm _ _
-  constructor
-  · rintro ⟨eq, hn⟩
-    have mem (u : BitVec k) : equivBitVec.symm (encode hp u) ∈ codewords hp k :=
-      (mem_codewords_iff hp).mpr ⟨u, (equivBitVec.apply_symm_apply _).symm⟩
-    have hd : 2 * (t : ℕ∞) < minDist (codewords hp k : Set (BitString (k + p.log2))) := by
-      exact_mod_cast lt_minDist_of_weight hp hw
-    have ha : a = m := by
-      apply encode_injective hp
-      apply equivBitVec.symm.injective
-      refine eq_of_hammingDist_le_of_two_mul_lt_minDist (w := equivBitVec.symm (encode hp m ^^^ e))
-        hd (mem a) (mem m) ?_ ?_
-      · rw [hammingDist_comm, hammingDist_equivBitVec_symm, eq]
-        exact hn
-      · rw [hammingDist_equivBitVec_symm, xor_cancel_left]
-        exact he
-    rw [ha, self] at eq
-    exact ⟨ha, eq.symm⟩
-  · rintro ⟨rfl, rfl⟩
-    exact ⟨by rw [self], he⟩
 
 end Cslib.Code.BinaryCyclic

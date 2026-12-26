@@ -10,6 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.BitOrder
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Coder
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ErrorCorrection
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Pitch
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Prediction
 
@@ -187,3 +188,40 @@ register_result "imbe-bit-order" where
     number of amplitudes, the encoder gives any 88 uncoded bits back from the decoded values; \
     this is not in the standard. The encryption, the error correction, the bit modulation and \
     the interleaving are not included."
+
+register_result "imbe-error-correction" where
+  title := "The Project 25 IMBE decoder inverts the bit modulation and corrects bit errors"
+  topic := "signal processing"
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "Equations (81) to (94) with the inversion of the bit modulation by the decoder; \
+        the minimum separation of 3 symbols in Annex H",
+      locator := "Section 7, p. 37 (the errors that the decoder must correct); Sections 7.3 to \
+        7.5, pp. 41-45; Annex H, p. 94" }
+  ]
+  theorems := [
+    Cslib.IMBE.decodeVectors_of_weight_le,
+    Cslib.IMBE.three_le_symbol_dist
+  ]
+  corollaries := [
+    Cslib.IMBE.decode_of_burst,
+    Cslib.IMBE.decodeVectors_deinterleave_interleave,
+    Cslib.IMBE.seven_le_weight_golayEncode,
+    Cslib.IMBE.three_le_weight_hammingEncode
+  ]
+  scope := "The first theorem says that, if the first vector has at most three errors, the \
+    decoder finds each vector with at most three errors in the Golay code or at most one error in \
+    the Hamming code. It thus finds the seed of the bit modulation and removes the modulation. The \
+    second says that two bits of the same vector are at least three symbols apart. The standard \
+    says both without a proof. A corollary is not in the standard: the decoder corrects all errors \
+    within three consecutive symbols, except in the last vector, which has no protection. A \
+    missing bit of the received list is read as zero. The decoder of each code searches for the \
+    nearest codeword; the standard does not fix a method. The estimate of the number of errors, \
+    the repetition of frames and the encryption are not included."
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-166 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked the \
+    definitions and the entry at commit cf4bb6e954 against the standard: both generator \
+    matrices, all 144 entries of Annex H, equations (84) to (94), and a simulation written from \
+    the standard. The later commits change imports, comments, examples and this note. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/22984#issuecomment-8102153976"
