@@ -155,12 +155,8 @@ private theorem toOuterMeasure_sigmoidRelin_bind_le {m ℓ r_exp s : ℕ} (P : L
         ℝ≥0) := by
   let toWin : Fin (s + 1 + r_exp) → Fin (s + 1 + r_exp + 1) := fun k =>
     if k.val < s + 1 then ⟨k.val, by omega⟩ else ⟨k.val + 1, by omega⟩
-  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ toWin ?_ ?_ ?_
+  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ toWin ?_ ?_
     ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
-  · intro a b hab
-    dsimp only [toWin] at hab
-    split_ifs at hab <;> simp only [Fin.mk.injEq] at hab
-    all_goals exact Fin.ext (by omega)
   · intro j hj
     have hj_eq : j.val = s + 1 := by
       by_contra hne
@@ -220,12 +216,8 @@ private theorem toOuterMeasure_siluRelin_bind_le {m ℓ r_exp s : ℕ} (P : Leve
         (P.ksLen (if k.val = 0 then ℓ + 1
           else if k.val ≤ s + 1 then ℓ + 2 + k.val else ℓ + 3 + k.val) : ℝ≥0) * δ_rlk k :
         ℝ≥0) := by
-  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ (siluToWin r_exp s) ?_ ?_ ?_
+  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ (siluToWin r_exp s) ?_ ?_
     ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
-  · intro a b hab
-    dsimp only [siluToWin] at hab
-    split_ifs at hab <;> simp only [Fin.mk.injEq] at hab
-    all_goals exact Fin.ext (by omega)
   · intro j hj
     have hgap : j.val = 1 ∨ j.val = s + 3 := by
       by_contra hne

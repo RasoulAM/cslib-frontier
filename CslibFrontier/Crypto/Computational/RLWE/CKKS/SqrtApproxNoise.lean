@@ -53,7 +53,7 @@ leveled CKKS Wilkes--Goldschmidt evaluators `ckksSqrt` and `ckksInvSqrt` from
 ## Scope
 
 * All tail bounds reuse `CKKS.RelinWindowNoise` (`ckksWindowRelinKeyLaw`,
-  `toOuterMeasure_relinWindow_bind_le`, `toOuterMeasure_sparseRelin_bind_le`,
+  `toOuterMeasure_sparseRelin_bind_le`,
   `embedInt_encode_shift_sub_le`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
   `toOuterMeasure_embed_poly_le`, `toOuterMeasure_shift_embed_bind_le`, `real_embed_shift_slot_eq`,
   `norm_sub_triangle_of_lt`) and `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`).
@@ -139,12 +139,8 @@ private theorem toOuterMeasure_wilkesRelin_bind_le {m ℓ s : ℕ} (P : LeveledP
         (P.ksLen (if k.val = 0 then ℓ + 1 else ℓ + 2 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
   let toWin : Fin (2 * (s + 1) - 1) → Fin (2 * s + 1 + 1) := fun k =>
     if k.val = 0 then ⟨0, by omega⟩ else ⟨k.val + 1, by omega⟩
-  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ toWin ?_ ?_ ?_
+  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ toWin ?_ ?_
     ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
-  · intro a b hab
-    dsimp only [toWin] at hab
-    split_ifs at hab <;> simp only [Fin.mk.injEq] at hab
-    all_goals exact Fin.ext (by omega)
   · intro j hj
     have hj1 : j.val = 1 := by
       by_contra hne
