@@ -10464,8 +10464,20 @@ The base 2 of `log` comes from the book's List of Notation (p. xvi), not from Pr
 The Lean form of bribing `J` is `x ↦ f(J.piecewise (fun _ => false) x)`, with the book's vote `1` as `false`.
 [CoalitionalInfluence](../CslibFrontier/Foundations/BooleanAnalysis/CoalitionalInfluence.lean) proves Exercise 9.25 (a)–(e), with (a) for the directed influence (the undirected case is `coalitionInfluence_singleton`) and (b) for the directed influence; (f) and (g) are not formalized.
 Read on 2026-11-23: §3.5, p. 83, Theorem 3.37 (a concept class whose members have spectra `ε/4`-concentrated on collections of at most `M` sets is learnable using queries with error `ε` in time `poly(M, n, 1/ε)`), and p. 84, Definition 3.39 (the Fourier weight of `f` on the sets whose intersection with `J` is `S`, for `S ⊆ J`) and Proposition 3.40 with its proof (query access to `f` estimates that weight within `ε` except with probability `δ` in time `poly(n, 1/ε) log(1/δ)`, by a Chernoff bound on `O(log(1/δ)/ε²)` samples); §3.6, p. 89, Exercise 3.39 (deduce Theorem 3.37 from the Goldreich–Levin Algorithm).
-[KushilevitzMansour](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour.lean) proves the query and sample step toward Theorem 3.37 for the largest such class, `concentratedClass ι M (ε/4)`: it certifies samples and queries, not running time, which remains open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131) since the bucket search has no cap on the number of buckets.
-It goes through the combined error bound on accurate samples rather than through the Goldreich–Levin list guarantee followed by Theorem 3.29, the route of Exercise 3.39.
+[KushilevitzMansour](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour.lean) proves sample and query bounds for the uncapped search with general confidence.
+It bounds the error on jointly accurate samples.
+§3.5, p. 83, Theorems 3.37 and 3.38, and §3.6, p. 89, Exercise 3.37(a)–(c).
+[CircuitLearning](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour/CircuitLearning.lean) implements the capped search on a polynomial-time membership-query machine.
+For positive error ε it receives unary dimension n, class bound s and r = ⌈1/ε⌉.
+Take s = M for ε/4-concentration on M unknown sets or s = ⌈L⌉ for spectral norm at most `L`.
+The machine computes `d = (2+16s)r + 32s²r² + 8s²` and generates `44d²(n+2)` independent uniform triples.
+It reuses their first points for coefficient estimation and writes signed parity instructions for a strict-majority circuit, with failure probability at most 1/10.
+For exact learning take r = 0 and a sparsity bound s, giving d = 8s².
+Exercise 3.32 puts every nonzero coefficient at magnitude at least 1/s, and the total absolute estimation error on the support is strictly below one.
+Depth-k decision trees and k-juntas admit s = 4^k, without providing the learner with the tree or relevant coordinates.
+Page 92 credits Kushilevitz and Mansour for the algorithm and Exercise 3.37(b), and Gopalan et al. for (c).
+The proof uses the granularity bound of Gopalan et al., *Testing Fourier Dimensionality and Sparsity*, §8.1, Theorem 8.1, and recovers the classifier by taking signs.
+It makes no claim of outputting the exact Fourier coefficients discussed on pp. 21–22 of that paper.
 For Proposition 3.40 only the sample bound of the proof is proved, with the explicit count `(2/ε²) log(2/δ)`; queries and time are not certified.
 §9.2, p. 256, inequality (9.7) (`W^{≤k}[f] ≤ 3^k α^{3/2}` for `f : {−1, 1}ⁿ → {0, 1}` of mean `α` and every `k`); §9.5, p. 264, the Level-k Inequalities (`W^{≤k}[f] ≤ (2e/k · ln(1/α))^k α²` for a positive integer `k ≤ 2 ln(1/α)`); §9.7, p. 273, Exercise 9.18 ((a) `W¹[f] ≤ (α^{2/(1+ρ)} − α²)/ρ` for `0 < ρ ≤ 1`; (b) the sharp Level-1 Inequality `W¹[f] ≤ 2α² ln(1/α)` of Remark 5.28, §5.4, p. 126, by letting `ρ` tend to `0` from above).
 [LevelK](../CslibFrontier/Foundations/BooleanAnalysis/LevelK.lean) proves (9.7), the Level-k Inequalities and both parts of Exercise 9.18 for `f = 1_A`, written `A.indicator 1`; Remark 5.28's extension of the sharp bound to `f : {−1, 1}ⁿ → [−1, 1]` with `α = E[|f|]` is not formalized.
