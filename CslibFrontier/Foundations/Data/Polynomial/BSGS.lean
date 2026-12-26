@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Algebra.Defs
 public import Mathlib.Algebra.Polynomial.Eval.Defs
-public import Mathlib.Data.ZMod.Defs
 
 import CslibFrontier.Foundations.Data.List.GetD
 import Mathlib.Algebra.Polynomial.Eval.Degree
@@ -31,7 +30,7 @@ and a generic relational invariant over arbitrary rings (background: [PatersonSt
    recombination (`treeOf`).
 2. **Algebraic evaluation (`evalPolyBSGS`, `evalPolyBSGS_eq_eval`, `sum_range_zsmul_eq_eval₂`)**:
    instantiates `polyEvalBSGSWith` over any `CommSemiring R` with decidable equality and relates
-   truncated `ZMod t`-scaled sums to `Polynomial.eval₂`.
+   truncated `S`-scaled sums to `Polynomial.eval₂`.
 3. **Relational invariant (`polyEvalBSGSWith_rel`)**: relates two instantiations of
    `polyEvalBSGSWith` over any `[Ring R]` with tight structural guards on `k`, `r`, and `c`.
 
@@ -49,8 +48,6 @@ and a generic relational invariant over arbitrary rings (background: [PatersonSt
   for any `CommSemiring R`, `k r : ℕ`, and `f : Polynomial R` supported below `k * 2 ^ r`.
 * `Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith_rel`: generic relational invariant for
   `polyEvalBSGSWith` over any `[Ring R]`.
-* `Cslib.ForMathlib.Polynomial.BSGS.sum_range_zsmul_eq_eval₂`: truncated `ZMod t`-scaled sum
-  equals `f.eval₂ (Int.castRingHom A) m`.
 
 ## References
 
@@ -550,11 +547,11 @@ theorem polyEvalBSGSWith_rel {R α β : Type*} [Ring R] {P : R → α → β →
   rw [polyEvalBSGSWith_r_pos _ _ _ _ _ hk0 hr0, polyEvalBSGSWith_r_pos _ _ _ _ _ hk0 hr0]
   simpa only [zero_mul, zero_add] using hres
 
-/-- For `f : Polynomial ℤ` supported below `n`, the truncated `ZMod t`-scaled sum over
-`Finset.range n` equals `f.eval₂ (Int.castRingHom A) m`. -/
-theorem sum_range_zsmul_eq_eval₂ {A : Type*} [Ring A] {t n : ℕ} [Algebra (ZMod t) A]
+/-- For `f : Polynomial ℤ` supported below `n`, the truncated `S`-scaled sum over `Finset.range n`
+equals `f.eval₂ (Int.castRingHom A) m`. -/
+theorem sum_range_zsmul_eq_eval₂ {S A : Type*} [CommRing S] [Ring A] {n : ℕ} [Algebra S A]
     (f : Polynomial ℤ) (m : A) (hsupp : ∀ i, n ≤ i → f.coeff i = 0) :
-    (∑ idx ∈ Finset.range n, (f.coeff idx : ZMod t) • m ^ idx) =
+    (∑ idx ∈ Finset.range n, (f.coeff idx : S) • m ^ idx) =
       f.eval₂ (Int.castRingHom A) m := by
   rcases eq_or_ne f 0 with rfl | hf
   · simp

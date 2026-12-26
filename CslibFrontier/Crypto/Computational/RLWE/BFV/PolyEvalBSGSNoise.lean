@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Data.Polynomial.BSGS -- shake: keep
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Linarith
@@ -506,10 +505,9 @@ private example :
     have hdeg (x : Negacyclic (ZMod 3) 2) :
         witPoly.eval₂ (Int.castRingHom (Negacyclic (ZMod 3) 2)) x =
         ∑ idx ∈ Finset.range 8, (witCoeffs idx : ZMod 3) • x ^ idx := by
-      rw [Polynomial.eval₂_eq_sum_range' _ ((Polynomial.natDegree_lt_iff_degree_lt (fun h0 =>
-        absurd (by simpa only [coeff_witPoly, witCoeffs] using congrArg (·.coeff 0) h0)
-          (by decide))).mpr ((Polynomial.degree_lt_iff_coeff_zero witPoly 8).mpr hsupp))]
-      exact Finset.sum_congr rfl fun idx _ => by simp [coeff_witPoly, Algebra.smul_def]
+      rw [← Cslib.ForMathlib.Polynomial.BSGS.sum_range_zsmul_eq_eval₂
+        (S := ZMod 3) witPoly x hsupp]
+      exact Finset.sum_congr rfl fun idx _ => by rw [coeff_witPoly]
     intro heq
     have h0 := congrArg (fun p => p.coeffs 1) heq
     simp only [hdeg, Finset.sum_range_succ, Finset.sum_range_zero, witCoeffs,

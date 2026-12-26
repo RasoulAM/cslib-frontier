@@ -18,11 +18,11 @@ import Mathlib.Tactic.Linarith
 /-!
 # Homomorphic Baby-Step/Giant-Step Polynomial Evaluation for BFV
 
-Formalizes baby-step/giant-step (BSGS) polynomial evaluation both algebraically over an arbitrary
-commutative semiring and homomorphically over scale-invariant BFV ciphertexts. The classical BSGS
-polynomial decomposition follows [PatersonStockmeyer1973] (§3.2), using balanced binary giant-step
-recombination as the variant implemented here; [Brakerski2012] and [FanVercauteren2012] provide BFV
-background:
+Formalizes homomorphic baby-step/giant-step (BSGS) polynomial evaluation over scale-invariant BFV
+ciphertexts by instantiating `CslibFrontier/Foundations/Data/Polynomial/BSGS.lean`. The classical
+BSGS polynomial decomposition follows [PatersonStockmeyer1973] (§3.2), using balanced binary
+giant-step recombination as the variant implemented here; [Brakerski2012] and [FanVercauteren2012]
+provide BFV background:
 
 1. **Exact integer-scalar scaling (`bfvScalarMul`, `bfvScalarMul_phase_and_noise_le`)**: multiplies
    a BFV ciphertext encrypting `m` with noise `≤ B` by any integer scalar `c : ℤ`, yielding an
@@ -275,7 +275,7 @@ theorem bfvPolyEvalBSGS_decrypt_correct {d t q : ℕ} [NeZero t]
   have hq_pos : 0 < q := by omega
   obtain ⟨v, hph, hv⟩ := bfvPolyEvalBSGS_phase_and_noise_le b ℓ B_ksk B_s B_in k r f.coeff
     (fun _ => hq_pos) hq_decomp s hs rlk e_rlk hrlk he ct m hph_in
-  rw [← sum_range_zsmul_eq_eval₂ (t := t) f m hsupp]
+  rw [← sum_range_zsmul_eq_eval₂ (S := ZMod t) f m hsupp]
   exact decrypt_correct_of_nat_bound (castPoly s) _ _ v hph hv hdec
 
 /-! ### 4. Concrete Non-Degenerate Witnesses -/
@@ -313,10 +313,6 @@ private theorem witBSGS_mulN_le {B₁ B₂ : ℕ} (h₁ : B₁ ≤ 6000) (h₂ :
 private theorem witBSGS_s_bd (i : Fin 2) :
     |(Negacyclic.ofCoeffs (![0, 1] : Fin 2 → ℤ)).coeffs i| ≤ (1 : ℕ) := by
   fin_cases i <;> decide
-
-private theorem witBSGS_one_bd (i : Fin 2) : |(1 : Negacyclic ℤ 2).coeffs i| ≤ (1 : ℕ) := by
-  rw [Negacyclic.coeffs_one]
-  split_ifs <;> decide
 
 -- W1: Non-degenerate degree-7 homomorphic evaluation (`k = 2, r = 2`, depth 3) at `d = 2, t = 3,
 -- q = 3145729` (`q % t = 1`), `b = 1, ℓ = 22`, secret `s = ![0, 1]` (`s ^ 2 = -1 ≠ s`), mask
@@ -364,18 +360,14 @@ private example :
       (by decide)
   have hout : witBSGSPoly.eval₂ (Int.castRingHom (Negacyclic (ZMod 3) 2))
       (Negacyclic.ofCoeffs ![1, 2]) = Negacyclic.ofCoeffs ![0, 1] := by
-    rw [Polynomial.eval₂_eq_sum_range' _ ((Polynomial.natDegree_lt_iff_degree_lt (fun h0 =>
-      absurd (by simpa only [coeff_witBSGSPoly, witBSGSCoeffs] using congrArg (·.coeff 0) h0)
-        (by decide))).mpr ((Polynomial.degree_lt_iff_coeff_zero witBSGSPoly 8).mpr hsupp))]
+    rw [← sum_range_zsmul_eq_eval₂ (S := ZMod 3) witBSGSPoly _ hsupp]
     ext i
-    simp only [Finset.sum_range_succ, Finset.sum_range_zero, coeff_witBSGSPoly, witBSGSCoeffs,
-      eq_intCast, Negacyclic.coeffs_add, Negacyclic.coeffs_mul, Pi.add_apply, zero_add,
-      pow_zero, pow_succ]
+    simp only [coeff_witBSGSPoly, witBSGSCoeffs, pow_zero, pow_succ]
     fin_cases i <;> decide
   refine ⟨hs_ne, bfvPolyEvalBSGS_decrypt_correct 1 22 1 1 1 2 2 witBSGSPoly hsupp
     (fun _ => by decide) (Negacyclic.ofCoeffs ![0, 1]) (fun _ => witBSGS_s_bd) _ (fun _ => 1)
-    (fun _ => isKSK_kskEncrypt 1 _ _ _ _) (fun _ _ => witBSGS_one_bd)
-    _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, witBSGS_one_bd⟩) hdec, hout,
+    (fun _ => isKSK_kskEncrypt 1 _ _ _ _) (fun _ _ => Negacyclic.abs_one_coeffs_le)
+    _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, Negacyclic.abs_one_coeffs_le⟩) hdec, hout,
     fun h0 => absurd (congrArg (·.coeffs 1) (hout.symm.trans h0)) (by decide)⟩
 
 -- W2: Zero-relinearization-key and unguarded-input boundary at `k = 1, r = 0`: evaluates nonzero
@@ -466,8 +458,8 @@ private example :
       rw [hfc]
       match i with | 0 | 1 | 2 => omega | _ + 3 => rfl)
     (fun _ => by decide) (Negacyclic.ofCoeffs ![0, 1]) (fun _ => witBSGS_s_bd) _ (fun _ => 1)
-    (fun _ => isKSK_kskEncrypt 1 _ _ _ _) (fun _ _ => witBSGS_one_bd)
-    _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, witBSGS_one_bd⟩) hdec, hout,
+    (fun _ => isKSK_kskEncrypt 1 _ _ _ _) (fun _ _ => Negacyclic.abs_one_coeffs_le)
+    _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, Negacyclic.abs_one_coeffs_le⟩) hdec, hout,
     fun h0 => absurd (congrArg (·.coeffs 0) (hout.symm.trans h0)) (by decide)⟩
 
 -- W4: Linear baby-step boundary (`k = 2, r = 0, b = 0, ℓ = 0`) plus zero-width shortcut (`k = 0,
@@ -515,7 +507,7 @@ private example :
       match i with | 0 | 1 => omega | _ + 2 => rfl)
     (fun h => by simp at h) (Negacyclic.ofCoeffs ![0, 1]) (fun h => by simp at h)
     rlk Fin.elim0 (fun h => by simp at h) (fun h => by simp at h)
-    _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, witBSGS_one_bd⟩) hdec, rfl, hout,
+    _ _ (fun _ => ⟨1, phase_encrypt 3 _ _ 1 _, Negacyclic.abs_one_coeffs_le⟩) hdec, rfl, hout,
     fun h0 => absurd (congrArg (·.coeffs 0) (hout.symm.trans h0)) (by decide)⟩
 
 end Cslib.Crypto.RLWE.BFV

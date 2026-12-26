@@ -24,11 +24,10 @@ Instantiates the generic baby-step/giant-step (BSGS) evaluator
 1. **Exact integer-scalar scaling (`bgvScalarMul`, `bgvScalarMul_phase_and_noise_le`)**: multiplies
    a BGV ciphertext encrypting `m` with integer phase bound `B` by `c : ℤ`, yielding an encryption
    of `(c : ZMod t) • m` with integer phase bound `c.natAbs * B` (no `q % t` wrap-around term).
-2. **Homomorphic BGV BSGS evaluation (`bgvPolyEvalBSGS`, `bgvPolyEvalBSGS_zero`,
-   `bgvPolyEvalBSGSNoise`, `bgvPolyEvalBSGS_phase_and_noise_le`,
-   `bgvPolyEvalBSGS_decrypt_correct`)**: materializes intermediate additions and `mulRelin` outputs
-   via `RLWE.materializeCiphertext`, uses trivial unit `⟨0, 1⟩` (phase bound `1`), and tracks the
-   exact worst-case `ℕ` bound matching `BGV.mul_phase_and_noise_le`. Key-switching hypotheses are
+2. **Homomorphic BGV BSGS evaluation (`bgvPolyEvalBSGS`, `bgvPolyEvalBSGSNoise`,
+   `bgvPolyEvalBSGS_phase_and_noise_le`, `bgvPolyEvalBSGS_decrypt_correct`)**: materializes
+   intermediate additions and `mulRelin` outputs via `RLWE.materializeCiphertext`, uses trivial
+   unit `⟨0, 1⟩` (phase bound `1`), and tracks the exact worst-case `ℕ` bound matching `BGV.mul_phase_and_noise_le`. Key-switching hypotheses are
    guarded by `2 < k ∨ (0 < k ∧ 0 < r) →`, `hph_in` by `1 < k * 2 ^ r →`, and `hdec` by `k ≠ 0 →`
    (at `k = 0`, decryption returns `0` unconditionally even at `q = 0`). No `[NeZero t]` is needed.
 3. **SIMD slotwise corollary (`batchEquiv_decrypt_bgvPolyEvalBSGS`)**: lifts decryption correctness
@@ -205,7 +204,8 @@ theorem bgvPolyEvalBSGS_decrypt_correct {d t q : ℕ}
   have hd := hdec hk0
   obtain ⟨v, hph, hmod, hv⟩ := bgvPolyEvalBSGS_phase_and_noise_le b ℓ B_ksk B_in k r f.coeff
     (fun _ => by omega) hq_decomp s rlk e_int hrlk he ct m hph_in
-  exact decrypt_of_phase s _ v _ hph (hmod.trans (sum_range_zsmul_eq_eval₂ f m hsupp)) fun i => by
+  exact decrypt_of_phase s _ v _ hph
+    (hmod.trans (sum_range_zsmul_eq_eval₂ (S := ZMod t) f m hsupp)) fun i => by
     have hi := hv i
     omega
 
@@ -315,11 +315,8 @@ private example :
       (fun _ => hdec) row col
   have hev : ∀ x : ZMod 5, witPoly.eval₂ (Int.castRingHom (ZMod 5)) x =
       ∑ i ∈ Finset.range 8, (witCoeffs i : ZMod 5) * x ^ i := fun x => by
-    have hdeg : witPoly.natDegree < 8 := (Polynomial.natDegree_lt_iff_degree_lt (fun h0 =>
-      absurd (by simpa only [coeff_witPoly, witCoeffs] using congrArg (·.coeff 0) h0)
-        (by decide))).mpr ((Polynomial.degree_lt_iff_coeff_zero witPoly 8).mpr hsupp)
-    rw [Polynomial.eval₂_eq_sum_range' _ hdeg]
-    exact Finset.sum_congr rfl fun i _ => by rw [coeff_witPoly, eq_intCast]
+    rw [← sum_range_zsmul_eq_eval₂ (S := ZMod 5) witPoly x hsupp]
+    exact Finset.sum_congr rfl fun i _ => by rw [coeff_witPoly, smul_eq_mul]
   intro s a rlk m ct hprim
   refine ⟨hs_ne, ?_, ?_⟩
   · rw [hslot s a hprim 0 ⟨0, by decide⟩, hev, SlotBatching.batchEquiv_apply,
