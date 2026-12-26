@@ -10377,6 +10377,12 @@ The model does not impose machine uniformity or a running-time bound.
 [DistanceVote](../CslibFrontier/MachineLearning/UniformLearning/DistanceVote.lean) proves that one batch of at least `160 (2 + (n^t)^2)^2 / ε` independent uniform examples suffices for all `N` estimates at degree at most `t` to be within `√(ε / (4N))` simultaneously, except with probability at most `1/10`.
 Each label contributes a vote with weight equal to the sum of binary Krawtchouk polynomials of degrees zero through `t` evaluated at the Hamming distance, divided by the batch size.
 The machine running time of the Low-Degree Algorithm remains open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
+§3.6, p. 90, Exercise 3.43, learning linear functions over the binary field (arXiv:2105.10386v1).
+[LinearExamples](../CslibFrontier/MachineLearning/UniformLearning/LinearExamples.lean) proves that distinct parities agree on half the cube and bounds ambiguity after `m` independent uniform examples by `2^n / 2^m`.
+With `n + 4` examples encoded as dense rows, the native multi-tape algorithm tests consistency once per bit and outputs the code of a De Morgan circuit that computes the target exactly except with probability at most `1/10`.
+Each bit selects whether to append a four-gate XOR for that input, starting from zero.
+`paritySampleLearner` returns this circuit in the sample model of Definition 3.27 with a singleton seed space.
+This establishes polynomial time without the separate matrix multiplication exponent refinement in the remark.
 §3.4, p. 82, Theorem 3.36 (for `k ≥ 1`, the functions of degree at most `k` are learnable from random examples with error `0` in time `n^k · poly(n, 2^k)`) and §3.6, p. 89, Exercise 3.36 (prove it by rounding estimates, in light of Exercise 1.11): [ExactLowDegree](../CslibFrontier/MachineLearning/UniformLearning/ExactLowDegree.lean) proves the sample-complexity step toward Theorem 3.36, following Exercise 3.36.
 It rounds each estimate to the nearest multiple of `2^{1−k}`, takes the failure probability `δ` as a parameter where the book fixes it at `1/10` (§3.4, p. 79, after Definition 3.27), and certifies the number of examples, `2 · 4^k · log(2N/δ)` for the `N` sets of at most `k` coordinates.
 Its learner is noncomputable, and the running time `n^k · poly(n, 2^k)` with a circuit as output remains open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
