@@ -387,7 +387,7 @@ theorem decrypt_ckksSoftmax_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParam
 
 /-! ### 3. Shift-Invariance and Boundary Witnesses -/
 
--- Witness 3 (Shift invariance and necessity of shifting): subtracting `1` preserves `softmax`
+-- Witness 1 (Shift invariance and necessity of shifting): subtracting `1` preserves `softmax`
 -- exactly on `x = (0, 1)`, whereas without shifting on `y = (1, 1)` at `r_exp = 1, r_inv = 1`,
 -- `softmaxApprox` turns negative (`-45 / 8 < 0`) and diverges from `softmax y 0 = 1 / 2`.
 private example :
@@ -401,7 +401,7 @@ private example :
     norm_num
   exact ⟨fun j => softmax_sub_const x 1 j, hneg, by linarith [softmax_pos y 0]⟩
 
--- Witness 4 (`Sa = 0` boundary): two zero logits with `r_exp = 0` and shift `c = 1` have exact
+-- Witness 2 (`Sa = 0` boundary): two zero logits with `r_exp = 0` and shift `c = 1` have exact
 -- shifted sum `2 / exp 1 ∈ (0, 2)` yet meet `hlow` with equality (`x i - c = -1 = -(2 ^ 0)`), so
 -- `Sa = 0` and `|1 - Sa| = 1`, while `abs_softmaxApprox_sub_softmax_le` holds for every `r_inv`.
 private example (r_inv : ℕ) :

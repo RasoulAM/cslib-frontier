@@ -7,9 +7,9 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Softmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.LiMicciancio
 import CslibFrontier.Crypto.Negligible.Dyadic
@@ -1136,8 +1136,7 @@ private example :
     have hx1 : x ⟨1, by decide⟩ - 1 = 0 := by norm_num [x]
     simp only [hx0, hx1, Real.exp_zero, zero_pow two_ne_zero, zero_div, zero_mul, add_zero]
     rw [div_lt_iff₀ (by positivity)]
-    have hlt := Real.exp_neg_one_lt_half
-    linarith
+    linarith [Real.exp_neg_one_lt_half]
   have hdiv_bound : ckksSoftmaxErr dyadicParams 2 2 0 1 (1 / 3) 6 / dyadicParams.Δ 0 < 1 / 128 := by
     simp only [dyadicParams] at hE_soft ⊢
     norm_num
