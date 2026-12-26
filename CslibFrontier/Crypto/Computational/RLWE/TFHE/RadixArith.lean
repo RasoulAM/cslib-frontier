@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.FullDomain
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Data.Nat.Radix.Bitwise
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -108,38 +109,6 @@ private theorem ofDigits_ofFn_snoc (B : ℕ) {k : ℕ} (init : Fin k → ℕ) (l
       Nat.ofDigits B (List.ofFn init) + last * B ^ k := by
   rw [Nat.ofDigits_ofFn_eq_sum, Nat.ofDigits_ofFn_eq_sum, Fin.sum_univ_castSucc]
   simp
-
-private theorem ofDigits_compl_add (B : ℕ) {k : ℕ} (b : Fin k → ℕ) (hb : ∀ i, b i < B) :
-    Nat.ofDigits B (List.ofFn fun i => B - 1 - b i) + Nat.ofDigits B (List.ofFn b) + 1 = B ^ k := by
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    have hB : 1 ≤ B :=
-      Nat.succ_le_of_lt (Nat.pos_of_ne_zero fun h0 => by simpa [h0] using hb (Fin.last k))
-    have hlo := ih (Fin.init b) fun i => hb i.castSucc
-    have hsnoc : Fin.snoc (fun i => B - 1 - Fin.init b i) (B - 1 - b (Fin.last k)) =
-        fun i => B - 1 - b i := by
-      ext i
-      refine Fin.lastCases ?_ (fun j => ?_) i
-      · simp
-      · simp [Fin.init]
-    have hs1 : Nat.ofDigits B (List.ofFn fun i => B - 1 - b i) =
-        Nat.ofDigits B (List.ofFn fun i => B - 1 - Fin.init b i) +
-          (B - 1 - b (Fin.last k)) * B ^ k := by
-      rw [← hsnoc, ofDigits_ofFn_snoc]
-    have hs2 : Nat.ofDigits B (List.ofFn b) =
-        Nat.ofDigits B (List.ofFn (Fin.init b)) + b (Fin.last k) * B ^ k := by
-      simpa only [Fin.snoc_init_self] using ofDigits_ofFn_snoc B (Fin.init b) (b (Fin.last k))
-    have hadd : (B - 1 - b (Fin.last k)) * B ^ k + b (Fin.last k) * B ^ k = (B - 1) * B ^ k := by
-      rw [← add_mul, Nat.sub_add_cancel (Nat.le_sub_one_of_lt (hb (Fin.last k)))]
-    calc Nat.ofDigits B (List.ofFn fun i => B - 1 - b i) + Nat.ofDigits B (List.ofFn b) + 1
-        = (Nat.ofDigits B (List.ofFn fun i => B - 1 - Fin.init b i) +
-            Nat.ofDigits B (List.ofFn (Fin.init b)) + 1) +
-            ((B - 1 - b (Fin.last k)) * B ^ k + b (Fin.last k) * B ^ k) := by omega
-      _ = B ^ k + (B - 1) * B ^ k := by rw [hlo, hadd]
-      _ = B * B ^ k := by
-          rw [add_comm, ← Nat.add_one_mul (B - 1) (B ^ k), Nat.sub_add_cancel hB]
-      _ = B ^ (k + 1) := by rw [pow_succ']
 
 /-- Phase invariant asserting `ct` encrypts limb value `v < M` under `binarySecret q s_in` with
 integer error magnitude at most `B_err`. -/
@@ -607,7 +576,7 @@ theorem tfheRadixSub_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
         omega) (by omega)
       hA (fun i => encryptsLimb_negateLimb (hb_lt i) (hB_ct i))
       (encryptsLimb_lweConst s_in (by omega))
-  have hcomp := ofDigits_compl_add B b hb_lt
+  have hcomp := Cslib.ForMathlib.Nat.ofDigits_compl_add B b hb_lt
   have hrel : Nat.ofDigits B (List.ofFn diff) + cout * B ^ k + Nat.ofDigits B (List.ofFn b) =
       Nat.ofDigits B (List.ofFn a) + B ^ k := by omega
   have hdiff_pow : Nat.ofDigits B (List.ofFn diff) < B ^ k := Nat.ofDigits_ofFn_lt diff hdiff_lt
