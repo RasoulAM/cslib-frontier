@@ -29,12 +29,12 @@ key-switching (`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Hybrid.lean`) 
 [HaleviPolyakovShoup2019]):
 
 1. **Block partitions and coarsened RNS basis (`RNSBlockPartition`, `RNSBlockPartition.blockMod`,
-   `RNSBlockPartition.prod_blockMod`, `RNSBlockPartition.one_lt_blockMod`,
-   `RNSBlockPartition.pairwise_coprime_blockMod`, `RNSBlockPartition.toBlockBasis`,
-   `RNSBlockPartition.toBlockBasis_Q`):** represents a partition of `Fin k` into `dnum` nonempty
-   disjoint digit blocks by a surjective map `assign : Fin k → Fin dnum`, proves `1 < blockMod j`,
-   `∏ j, blockMod j = B.Q`, and pairwise coprimality, and constructs a coarsened `RNSBasis dnum`
-   with the same composite modulus `B.Q`.
+   `RNSBlockPartition.one_lt_blockMod`, `RNSBlockPartition.pairwise_coprime_blockMod`,
+   `RNSBlockPartition.toBlockBasis`, `RNSBlockPartition.toBlockBasis_Q`):** represents a partition
+   of `Fin k` into `dnum` nonempty disjoint digit blocks by a surjective map
+   `assign : Fin k → Fin dnum`, proves `1 < blockMod j`, pairwise coprimality, and
+   `∏ j, blockMod j = B.Q`, and constructs a coarsened `RNSBasis dnum` with the same composite
+   modulus `B.Q`.
 2. **Per-block pure-RNS decomposition (`RNSBlockPartition.blockList`,
    `RNSBlockPartition.blockSubBasis`, `RNSBlockPartition.blockSubBasis_Q`,
    `rnsBlockDecompOfLimbs`, `rnsBlockDecompOfLimbs_eq_rnsDigitDecomp`):** computes each centered
@@ -176,11 +176,6 @@ theorem one_lt_blockMod {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSB
   have hmem : i ∈ univ.filter (fun i => π.assign i = j) := mem_filter.mpr ⟨mem_univ i, hi⟩
   exact (B.hq i).trans_le (single_le_prod (fun l _ => B.q_pos l) hmem)
 
-/-- The product of all block moduli equals `B.Q`. -/
-theorem prod_blockMod {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k) :
-    ∏ j : Fin dnum, π.blockMod B j = B.Q :=
-  prod_fiberwise_of_maps_to (fun _ _ => mem_univ _) B.q
-
 /-- Distinct digit block moduli are pairwise coprime. -/
 theorem pairwise_coprime_blockMod {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k) :
     Pairwise fun j₁ j₂ => Nat.Coprime (π.blockMod B j₁) (π.blockMod B j₂) := by
@@ -200,7 +195,7 @@ theorem pairwise_coprime_blockMod {k dnum : ℕ} (π : RNSBlockPartition k dnum)
 /-- The coarsened basis has the exact same composite modulus `B.Q`. -/
 theorem toBlockBasis_Q {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k) :
     (π.toBlockBasis B).Q = B.Q :=
-  π.prod_blockMod B
+  prod_fiberwise_of_maps_to (s := univ) (g := π.assign) (fun _ _ => mem_univ _) B.q
 
 /-- Under the finest partition, each block modulus is the original limb modulus `B.q j`. -/
 @[simp] theorem blockMod_fine {k : ℕ} (B : RNSBasis k) (j : Fin k) :
@@ -262,16 +257,15 @@ end RNSBlockPartition
 /-! ### 2. Pure-RNS Per-Block Digit Decomposition -/
 
 /-- Centered block-CRT digit decomposition computed directly from the `k` RNS residue limbs via
-each block's `blockSubBasis` CRT reconstruction, avoiding reconstruction modulo the full `B.Q`. -/
+each block's `blockSubBasis` CRT reconstruction and `rnsCoeffCentered`, avoiding reconstruction
+modulo the full `B.Q`. -/
 @[expose] def rnsBlockDecompOfLimbs {k dnum d : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k)
     (limbs : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) : Fin dnum → Negacyclic ℤ d :=
   fun j => Negacyclic.ofCoeffs fun r =>
-    let _ : NeZero ((π.toBlockBasis B).q j) := ⟨(π.toBlockBasis B).q_ne_zero j⟩
-    let x_sub : ZMod (π.blockSubBasis B j).Q :=
-      (rnsRingEquiv (π.blockSubBasis B j)).symm fun l => (limbs (π.blockList j)[l]).coeffs r
-    let x_j : ZMod ((π.toBlockBasis B).q j) :=
-      ZMod.castHom (π.blockSubBasis_Q B j).symm.dvd (ZMod ((π.toBlockBasis B).q j)) x_sub
-    (x_j * (π.toBlockBasis B).invZMod j).valMinAbs
+    rnsCoeffCentered (π.toBlockBasis B) (fun j' =>
+      ZMod.castHom (π.blockSubBasis_Q B j').symm.dvd (ZMod ((π.toBlockBasis B).q j'))
+        ((rnsRingEquiv (π.blockSubBasis B j')).symm fun l => (limbs (π.blockList j')[l]).coeffs r))
+      j
 
 /-- Pure-RNS per-block decomposition of `rnsPolyEquiv B d a` equals
 `rnsDigitDecomp (π.toBlockBasis B)` applied to `a` cast along `(π.toBlockBasis B).Q = B.Q`. -/
@@ -633,8 +627,9 @@ theorem sum_blockMod_div_two_lt {k dnum : ℕ} (π : RNSBlockPartition k dnum) (
   have hf : Function.Surjective f := fun j =>
     ⟨⟨0, by omega⟩, Fin.ext (Nat.eq_zero_of_le_zero (Nat.lt_succ_iff.mp j.isLt)).symm⟩
   have hlt := sum_blockMod_div_two_lt_coarsen π B f hf (by omega)
+  have hQ : ∏ j : Fin dnum, π.blockMod B j = B.Q := π.toBlockBasis_Q B
   simpa only [Fin.sum_univ_one, RNSBlockPartition.blockMod_coarsen, f, Fin.mk_zero, filter_true,
-    π.prod_blockMod B] using hlt
+    hQ] using hlt
 
 /-- Monotonicity of `rnsHybridKSNoiseBound` under coarsening. -/
 theorem rnsHybridKSNoiseBound_le_coarsen {k dnum₁ dnum₂ : ℕ} (π : RNSBlockPartition k dnum₁)
