@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Phillipp Schoppmann. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Phillipp Schoppmann
 -/
 
 module
@@ -11,17 +11,9 @@ public import CslibFrontier.Computability.Complexity.Classes.Immune.Complete
 public import CslibFrontier.Computability.Complexity.Classes.Immune.PolyTimeCore
 public import CslibFrontier.Computability.Complexity.Classes.Ladner.Basic
 import CslibFrontier.Computability.Complexity.Classes.EXP.Decidable
-import CslibFrontier.Computability.Complexity.Classes.Ladner.PolyTime
+import CslibFrontier.Computability.Complexity.Classes.Immune.PriorityDiagonal
 import CslibFrontier.Computability.Complexity.Classes.Ladner.Stages
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.CourseOfValues
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Div
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
-import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
-import Mathlib.Data.Set.Finite.List
 
 /-!
 # A `P`-bi-immune problem in `E`
@@ -102,8 +94,6 @@ public section
 namespace Cslib.Complexity.BiImmune
 
 open Turing Turing.MultiTapeTM Turing.MultiTapeTM.Universal Ladner
-open Cslib.ForMathlib.List (courseOfValues courseOfValuesVal courseOfValues_succ
-  courseOfValues_eq length_courseOfValues)
 
 /-! ### The construction -/
 
@@ -114,15 +104,13 @@ def accepts (e n : ℕ) : Bool :=
 
 /-- The action at stage `T.length`, from the table `T` of the earlier actions: `e + 1` for the
 least requirement `e < T.length` that has not acted and whose machine accepts, or `0`. -/
-def actStep (T : List ℕ) : ℕ :=
-  ((List.range T.length).find? fun e => !(T.any fun a => a == e + 1) && accepts e T.length).elim
-    0 (· + 1)
+def actStep (T : List ℕ) : ℕ := PriorityDiagonal.actStep accepts T
 
 /-- The table of the actions at the first `n` stages. -/
-def table (n : ℕ) : List ℕ := courseOfValues actStep n
+def table (n : ℕ) : List ℕ := PriorityDiagonal.table accepts n
 
 /-- The action at stage `n`: `e + 1` if requirement `e` acts, `0` if none does. -/
-def act (n : ℕ) : ℕ := actStep (table n)
+def act (n : ℕ) : ℕ := PriorityDiagonal.act accepts n
 
 /-- **The `P`-bi-immune problem**: the words whose stage is used by an even requirement. -/
 def language : Set (List Bool) := {w | act (index w) % 2 = 1}
@@ -132,108 +120,46 @@ theorem mem_language_iff {w : List Bool} : w ∈ language ↔ act (index w) % 2 
 theorem word_mem_language_iff {n : ℕ} : word n ∈ language ↔ act n % 2 = 1 := by
   rw [mem_language_iff, index_word]
 
-theorem table_succ (n : ℕ) : table (n + 1) = table n ++ [act n] := by
-  rw [table, courseOfValues_succ]
-  rfl
+theorem table_succ (n : ℕ) : table (n + 1) = table n ++ [act n] :=
+  PriorityDiagonal.table_succ accepts n
 
 theorem table_eq (n : ℕ) : table n = (List.range n).map act :=
-  courseOfValues_eq actStep n
+  PriorityDiagonal.table_eq accepts n
 
 @[simp]
 theorem length_table (n : ℕ) : (table n).length = n :=
-  length_courseOfValues actStep n
+  PriorityDiagonal.length_table accepts n
 
-theorem actStep_le (T : List ℕ) : actStep T ≤ T.length := by
-  unfold actStep
-  cases h : (List.range T.length).find? _ with
-  | none => simp
-  | some e =>
-    have := List.mem_range.mp (List.mem_of_find?_eq_some h)
-    simp only [Option.elim_some]
-    omega
+theorem actStep_le (T : List ℕ) : actStep T ≤ T.length :=
+  PriorityDiagonal.actStep_le accepts T
 
-theorem act_le (n : ℕ) : act n ≤ n := by
-  have := actStep_le (table n)
-  rwa [length_table] at this
+theorem act_le (n : ℕ) : act n ≤ n :=
+  PriorityDiagonal.act_le accepts n
 
 /-! ### The least eligible requirement acts -/
 
 /-- Requirement `e` is eligible at stage `n`: `e < n`, it has not acted before, and its machine
 accepts at stage `n`. -/
-def Eligible (e n : ℕ) : Prop := e < n ∧ (∀ m < n, act m ≠ e + 1) ∧ accepts e n = true
-
-private theorem eligible_iff {e n : ℕ} : Eligible e n ↔ e ∈ List.range n ∧
-    (!((table n).any fun a => a == e + 1) && accepts e n) = true := by
-  simp [Eligible, table_eq]
+def Eligible (e n : ℕ) : Prop := PriorityDiagonal.Eligible accepts e n
 
 /-- **The least eligible requirement acts.** -/
 theorem act_eq_succ_iff {n e : ℕ} :
-    act n = e + 1 ↔ Eligible e n ∧ ∀ e' < e, ¬ Eligible e' n := by
-  rw [act, actStep, length_table]
-  cases h : (List.range n).find? (fun e => !((table n).any fun a => a == e + 1) && accepts e n)
-    with
-  | none =>
-    rw [List.find?_eq_none] at h
-    simp only [Option.elim_none, Nat.zero_ne_add_one, false_iff, not_and]
-    intro he
-    exact absurd (eligible_iff.mp he).2 (h e (eligible_iff.mp he).1)
-  | some e₀ =>
-    obtain ⟨hp, k, hk, hki, hmin⟩ := List.find?_eq_some_iff_getElem.mp h
-    rw [List.getElem_range] at hki
-    subst hki
-    simp only [Option.elim_some, Nat.add_right_cancel_iff]
-    have he₀ : Eligible k n := eligible_iff.mpr ⟨List.mem_of_find?_eq_some h, hp⟩
-    have hmin' : ∀ e' < k, ¬ Eligible e' n := fun e' he' hel => by
-      have := hmin e' he'
-      simp [List.getElem_range, (eligible_iff.mp hel).2] at this
-    refine ⟨fun h => h ▸ ⟨he₀, hmin'⟩, fun ⟨he, hmin''⟩ => ?_⟩
-    exact le_antisymm (not_lt.mp (hmin' e · he)) (not_lt.mp (hmin'' k · he₀))
+    act n = e + 1 ↔ Eligible e n ∧ ∀ e' < e, ¬ Eligible e' n :=
+  PriorityDiagonal.act_eq_succ_iff
 
 /-- **No requirement acts exactly when none is eligible.** -/
-theorem act_eq_zero_iff {n : ℕ} : act n = 0 ↔ ∀ e, ¬ Eligible e n := by
-  constructor
-  · intro h e he
-    classical
-    have hex : ∃ e, Eligible e n := ⟨e, he⟩
-    have := act_eq_succ_iff.mpr ⟨Nat.find_spec hex, fun e' h' => Nat.find_min hex h'⟩
-    omega
-  · intro h
-    rcases hn : act n with _ | e
-    · rfl
-    · exact absurd (act_eq_succ_iff.mp hn).1 (h e)
+theorem act_eq_zero_iff {n : ℕ} : act n = 0 ↔ ∀ e, ¬ Eligible e n :=
+  PriorityDiagonal.act_eq_zero_iff
 
 /-- **Each requirement acts at most once.** -/
-theorem eq_of_act_eq_succ {m n e : ℕ} (hm : act m = e + 1) (hn : act n = e + 1) : m = n := by
-  rcases lt_trichotomy m n with h | h | h
-  · exact absurd hm ((act_eq_succ_iff.mp hn).1.2.1 m h)
-  · exact h
-  · exact absurd hn ((act_eq_succ_iff.mp hm).1.2.1 n h)
+theorem eq_of_act_eq_succ {m n e : ℕ} (hm : act m = e + 1) (hn : act n = e + 1) : m = n :=
+  PriorityDiagonal.eq_of_act_eq_succ hm hn
 
 /-- **A requirement whose machine accepts at infinitely many stages acts**: past the finitely many
 actions of smaller requirements, it is the least eligible requirement. -/
 theorem exists_act_eq_succ {e : ℕ} (h : ∀ N, ∃ n ≥ N, accepts e n = true) :
-    ∃ n, act n = e + 1 := by
-  by_contra hne
-  simp only [not_exists] at hne
-  -- the stages where a smaller requirement acts
-  have hfin : {n | ∃ e' < e, act n = e' + 1}.Finite := by
-    refine ((Finset.finite_toSet (Finset.range e)).biUnion fun e' _ =>
-      Set.Subsingleton.finite (s := {n | act n = e' + 1})
-        fun m hm n hn => eq_of_act_eq_succ hm hn).subset ?_
-    rintro n ⟨e', he', hact⟩
-    exact Set.mem_biUnion (Finset.mem_coe.mpr (Finset.mem_range.mpr he')) hact
-  obtain ⟨N₀, hN₀⟩ := hfin.bddAbove
-  obtain ⟨n, hn, hacc⟩ := h (N₀ + e + 1)
-  have hel : Eligible e n := ⟨by omega, fun m _ => hne m, hacc⟩
-  rcases hact : act n with _ | e'
-  · exact act_eq_zero_iff.mp hact e hel
-  · have hle : e' ≤ e := by
-      by_contra hlt
-      exact (act_eq_succ_iff.mp hact).2 e (by omega) hel
-    rcases hle.lt_or_eq with hlt | rfl
-    · have := hN₀ ⟨e', hlt, hact⟩
-      omega
-    · exact hne n hact
+    ∃ n, act n = e + 1 :=
+  PriorityDiagonal.exists_act_eq_succ h
 
 /-! ### The problem is in `E` -/
 
@@ -243,24 +169,13 @@ private theorem computableInPolyTime_accepts :
   unfold accepts
   fun_prop
 
-private theorem computableInPolyTime_actStep :
-    ComputableInPolyTime actStep (encList encUnary) encUnary := by
-  have h := computableInPolyTime_accepts
-  unfold actStep
-  fun_prop
-
 /-- **The tables of actions are polynomial-time** in their length, in unary. -/
 theorem computableInPolyTime_table : ComputableInPolyTime table encUnary (encList encUnary) :=
-  .courseOfValues computableInPolyTime_actStep .id fun n i hi => by
-    have hact : courseOfValuesVal actStep i = act i := rfl
-    simpa only [encUnary_apply, List.length_replicate, hact] using (act_le i).trans hi.le
+  PriorityDiagonal.computableInPolyTime_table computableInPolyTime_accepts
 
 /-- **The actions are polynomial-time** in the stage, in unary. -/
-theorem computableInPolyTime_act : ComputableInPolyTime act encUnary encUnary := by
-  have h₁ := computableInPolyTime_actStep
-  have h₂ := computableInPolyTime_table
-  unfold act
-  fun_prop
+theorem computableInPolyTime_act : ComputableInPolyTime act encUnary encUnary :=
+  PriorityDiagonal.computableInPolyTime_act computableInPolyTime_accepts
 
 /-- **The problem is in `E`**: the decision at each stage is polynomial-time in the stage
 (`Cslib.Complexity.Ladner.setOf_index_mem_E_of_computableInPolyTime`). -/
@@ -277,45 +192,9 @@ theorem language_mem_EXP : language ∈ EXP encBits := E_subset_EXP language_mem
 /-- **Every infinite problem in `P` is met by requirements of both parities**: for `r < 2`, some
 requirement `2 * i + r` acts at a stage whose word is in the problem. -/
 theorem exists_act_mem {B : Set (List Bool)} (hB : B ∈ P encBits) (hinf : B.Infinite) {r : ℕ}
-    (hr : r < 2) : ∃ i n, word n ∈ B ∧ act n = 2 * i + r + 1 := by
-  obtain ⟨f, ⟨t, s, ht, -, k, State, hfinite, tm, htm⟩, hf⟩ := mem_P.mp hB
-  have := Fintype.ofFinite State
-  let eS : State ↪ ℕ := (Fintype.equivFin State).toEmbedding.trans Fin.valEmbedding
-  have hrun (x : List Bool) : (tm.runFrom (tm.initCfg x) (t x.length)).Halted ∧
-      (tm.runFrom (tm.initCfg x) (t x.length)).output = [f x] :=
-    (htm x).runFrom_of_le le_rfl
-  obtain ⟨L, hL⟩ := Filter.eventually_atTop.mp (PolynomiallyBounded.eventually_lt_two_pow ht)
-  obtain ⟨i, -, hdesc⟩ := exists_index_ge (desc eS eBit tm) 0
-  have hdiv : (2 * i + r) / 2 = i := by omega
-  -- the machine accepts at the stages of the long words of `B`
-  have hinfty : ∀ N, ∃ n ≥ N, accepts (2 * i + r) n = true := by
-    intro N
-    obtain ⟨w, hwB, hw⟩ := (hinf.sdiff (List.finite_length_lt Bool (max L N + 1))).nonempty
-    simp only [Set.mem_ofPred_eq, not_lt] at hw
-    have hidx := two_pow_length_word_le (index w)
-    rw [word_index] at hidx
-    have hlt := hL w.length (by omega)
-    have hN : N < 2 ^ w.length :=
-      Nat.lt_two_pow_self.trans_le (Nat.pow_le_pow_right (by omega) (by omega))
-    refine ⟨index w, by omega, ?_⟩
-    rw [accepts, decide_eq_true_iff, runIndexed, hdiv, hdesc, word_index,
-      universal_desc_of_halted eS tm (t := fun x => t x.length) hrun (by omega), (hf w).mp hwB]
-  obtain ⟨n, hn⟩ := exists_act_eq_succ hinfty
-  refine ⟨i, n, ?_, hn⟩
-  -- acting means that the machine accepted the word, so the word is in `B`
-  have hacc := (act_eq_succ_iff.mp hn).1.2.2
-  rw [accepts, decide_eq_true_iff, runIndexed, hdiv, hdesc, universal_desc] at hacc
-  obtain ⟨hout, hst⟩ := Prod.mk.inj hacc
-  have hhalt : (tm.runFrom (tm.initCfg (word n)) n).state = none :=
-    Option.isNone_iff_eq_none.mp hst
-  obtain ⟨hhalt', hout'⟩ := hrun (word n)
-  have heq : tm.runFrom (tm.initCfg (word n)) n =
-      tm.runFrom (tm.initCfg (word n)) (t (word n).length) :=
-    (le_total n (t (word n).length)).elim
-      (fun hle => (MultiTapeTM.runFrom_eq_of_halt tm _ hle hhalt).symm)
-      (fun hle => MultiTapeTM.runFrom_eq_of_halt tm _ hle hhalt')
-  rw [heq, hout', List.map_singleton, List.singleton_inj] at hout
-  exact (hf _).mpr (eBit.injective hout)
+    (hr : r < 2) : ∃ i n, word n ∈ B ∧ act n = 2 * i + r + 1 :=
+  PriorityDiagonal.exists_act_mem_of_P
+    (fun i _ => by simp only [accepts, show (2 * i + r) / 2 = i by omega]) hB hinf
 
 /-- **The problem is `P`-bi-immune.** -/
 theorem isBiImmune_language : IsBiImmune (P encBits) language := by

@@ -39,6 +39,8 @@ truth-table reductions, unless `P = NP`; see
 
 ## Main results
 
+* `Cslib.Complexity.finite_setOf_length_le`: for any injective binary encoding, every set has
+  finitely many members of bounded encoded length.
 * `Cslib.Complexity.exists_card_le_of_mem_SPARSE`: a polynomial bound on every finite set of
   members of bounded encoded length.
 * `Cslib.Complexity.mem_SPARSE_of_subset`: subsets of sparse problems are sparse.
@@ -74,6 +76,12 @@ theorem mem_SPARSE {enc : α ↪ List Bool} {S : Set α} :
     S ∈ SPARSE enc ↔
       ∃ p : ℕ → ℕ, PolynomiallyBounded p ∧ ∀ n, {a ∈ S | (enc a).length ≤ n}.encard ≤ p n :=
   Iff.rfl
+
+/-- For any injective binary encoding, every set has finitely many members of bounded encoded
+length. -/
+theorem finite_setOf_length_le {enc : α ↪ List Bool} (S : Set α) (m : ℕ) :
+    {a ∈ S | (enc a).length ≤ m}.Finite :=
+  ((List.finite_length_le Bool m).preimage enc.injective.injOn).subset fun _ ha => ha.2
 
 section
 
