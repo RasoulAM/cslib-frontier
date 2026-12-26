@@ -63,6 +63,29 @@ example : (List.finRange 5).map (fun v => (fastThreeColoring 2).run ids5 5 v) =
 example : (fastThreeColoring 2).ColorsCycle 5 5 3 :=
   fastThreeColoring_colorsCycle (by decide) (by decide) le_rfl
 
+-- Boundary checks and compiled `@[csimp]` regressions for `lowestDiffBit`, `lowestDiffBitAux`,
+-- `cvIter`, and `cvRule` on large equal inputs, high differing bits, and `s = 14`.
+example : lowestDiffBit 0 0 = 0 ∧ lowestDiffBit 1 1 = 2 ∧
+    cvIter 0 (fun j => j.toNat) 3 = 3 := by
+  decide
+
+set_option linter.hashCommand false in
+#guard lowestDiffBit 1000000000 1000000000 == 2000000000
+
+set_option linter.hashCommand false in
+#guard lowestDiffBit ((1 <<< 500) + 123456789) 123456789 == 500
+
+set_option linter.hashCommand false in
+#guard lowestDiffBitAux 3 0 (1 <<< 500) == 3 && lowestDiffBitAux 1000000000 7 7 == 1000000000
+
+set_option linter.hashCommand false in
+#guard
+  let w : ℤ → ℕ := fun j => (j + 15).toNat
+  (cvRule 0).toFun w == 15 &&
+    (cvRule 14).toFun w == 1 &&
+    (List.range 8).all (fun off => (cvRule 14).toFun (fun j => w (j + off)) < 6) &&
+    (∑ i : Fin 4, (cvRule 14).toFun (fun j => w (j + i.val))) < 24
+
 /-! ### Proper colourings -/
 
 /-- Alternating colours on the oriented 5-cycle. -/

@@ -12,10 +12,8 @@ public import Mathlib.Algebra.Field.Defs
 public import Mathlib.Data.Fintype.BigOperators
 public import Mathlib.Logic.Equiv.Fin.Basic
 import CslibFrontier.Crypto.Primitives.Hash.Sponge
+import CslibFrontier.Foundations.Data.Fin.FoldSum
 import Mathlib.FieldTheory.Finite.Basic
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.LinearCombination
-import Mathlib.Tactic.Ring
 
 /-!
 # The Poseidon2 Algebraic Permutation and Sponge Instantiation
@@ -64,7 +62,10 @@ construction ([BertoniDaemenPeetersVanAssche2008];
   `M_I = diag(cfg.diag) + 1·1ᵀ` and its field-level Sherman–Morrison inverse.
 * `Cslib.Crypto.Poseidon2.Poseidon2Config`, `externalRound`, `internalRound`, `poseidon2Perm`,
   `poseidon2PermInv`, `poseidon2Equiv`: parameterized configuration, round maps, permutation,
-  explicit computable inverse, and computable `Equiv.Perm`.
+  explicit computable inverse, computable `Equiv.Perm`, and `Vector`-materialized `@[csimp]`
+  implementations (`externalRoundImpl`, `internalRoundImpl`, `poseidon2PermImpl`,
+  `poseidon2PermInvImpl` with evaluators `externalRoundVec`, `internalRoundVec`,
+  `poseidon2PermVec`, `poseidon2PermInvVec`).
 * `Cslib.Crypto.Poseidon2.stateSplitEquiv`, `poseidon2SpongePerm`: rate/capacity equivalence via
   `Fin.appendEquiv` and sponge-lifted permutation.
 
@@ -85,7 +86,10 @@ construction ([BertoniDaemenPeetersVanAssche2008];
 * `Cslib.Crypto.Poseidon2.applyIntLinearInv_left`, `applyIntLinearInv_right`,
   `applyIntLinear_bijective`: Sherman–Morrison inversion and bijectivity of `M_I`.
 * `Cslib.Crypto.Poseidon2.poseidon2PermInv_left`, `poseidon2PermInv_right`,
-  `poseidon2Perm_bijective`: full permutation inversion and bijectivity.
+  `poseidon2Perm_bijective`, `externalRound_eq_externalRoundImpl`,
+  `internalRound_eq_internalRoundImpl`, `poseidon2Perm_eq_poseidon2PermImpl`,
+  `poseidon2PermInv_eq_poseidon2PermInvImpl`: full permutation inversion, bijectivity, and
+  `@[csimp]` round-materialization equivalences.
 * `Cslib.Crypto.Poseidon2.poseidon2SpongePerm_bijective`: sponge-lifted permutation bijectivity.
 
 ## References
@@ -490,15 +494,148 @@ structure Poseidon2Config (F : Type*) (k : ℕ) where
   /-- Terminal external round constants. -/
   rcExtTerm : Fin rfHalf → Fin (4 * k) → F
 
+private def applyM4BlocksVec {F : Type*} (extBlock : (Fin 4 → F) → (Fin 4 → F)) (k : ℕ)
+    (st : Vector F (4 * k)) : Vector F (4 * k) :=
+  Vector.ofFn fun i : Fin (4 * k) =>
+    extBlock (fun r : Fin 4 => st[4 * (i.val / 4) + r.val]) ⟨i.val % 4, Nat.mod_lt _ (by omega)⟩
+
+private theorem applyM4BlocksVec_getElem {F : Type*} (extBlock : (Fin 4 → F) → (Fin 4 → F))
+    (k : ℕ) (st : Vector F (4 * k)) :
+    (fun i : Fin (4 * k) => (applyM4BlocksVec extBlock k st)[i.val]) =
+      applyM4Blocks extBlock k (fun i => st[i.val]) :=
+  funext fun i => Vector.getElem_ofFn i.isLt
+
+private def applyExtLinearVec {F : Type*} [AddCommMonoid F]
+    (extBlock : (Fin 4 → F) → (Fin 4 → F)) (k : ℕ) (st : Vector F (4 * k)) : Vector F (4 * k) :=
+  let w := applyM4BlocksVec extBlock k st
+  if k ≤ 1 then w
+  else
+    let colSums : Vector F 4 := Vector.ofFn fun r : Fin 4 =>
+      Fin.foldl k (fun acc b => acc + w[4 * b.val + r.val]) 0
+    Vector.ofFn fun i : Fin (4 * k) => w[i.val] + colSums[i.val % 4]
+
+private theorem applyExtLinearVec_getElem {F : Type*} [AddCommMonoid F]
+    (extBlock : (Fin 4 → F) → (Fin 4 → F)) (k : ℕ) (st : Vector F (4 * k)) :
+    (fun i : Fin (4 * k) => (applyExtLinearVec extBlock k st)[i.val]) =
+      applyExtLinear extBlock k (fun i => st[i.val]) := by
+  dsimp only [applyExtLinearVec, applyExtLinear]
+  have hw := applyM4BlocksVec_getElem extBlock k st
+  split_ifs with hk
+  · exact hw
+  · funext i
+    rw [← hw]
+    simp only [Vector.getElem_ofFn, addColSums, Cslib.ForMathlib.Fin.foldl_add, zero_add]
+
+private def applyExtLinearInvVec {F : Type*} [Ring F]
+    (extBlockInv : (Fin 4 → F) → (Fin 4 → F)) (k : ℕ) (invK1 : F)
+    (y : Vector F (4 * k)) : Vector F (4 * k) :=
+  if k ≤ 1 then applyM4BlocksVec extBlockInv k y
+  else
+    let colSums : Vector F 4 := Vector.ofFn fun r : Fin 4 =>
+      Fin.foldl k (fun acc b => acc + y[4 * b.val + r.val]) 0
+    let sub := Vector.ofFn fun i : Fin (4 * k) => y[i.val] - invK1 * colSums[i.val % 4]
+    applyM4BlocksVec extBlockInv k sub
+
+private theorem applyExtLinearInvVec_getElem {F : Type*} [Field F]
+    (extBlockInv : (Fin 4 → F) → (Fin 4 → F)) (k : ℕ) {invK1 : F}
+    (hinv : ¬k ≤ 1 → invK1 = ((k + 1 : ℕ) : F)⁻¹) (y : Vector F (4 * k)) :
+    (fun i : Fin (4 * k) => (applyExtLinearInvVec extBlockInv k invK1 y)[i.val]) =
+      applyExtLinearInv extBlockInv k (fun i => y[i.val]) := by
+  dsimp only [applyExtLinearInvVec, applyExtLinearInv]
+  split_ifs with hk
+  · exact applyM4BlocksVec_getElem extBlockInv k y
+  · rw [applyM4BlocksVec_getElem]
+    congr 1
+    funext i
+    simp only [Vector.getElem_ofFn, subColSums, hinv hk, Cslib.ForMathlib.Fin.foldl_add, zero_add]
+
 /-- One Poseidon2 external round: add round constants, apply S-box lane-wise, then `M_E`. -/
 @[expose] def externalRound {F : Type*} [Semiring F] {k : ℕ} (cfg : Poseidon2Config F k)
     (rc st : Fin (4 * k) → F) : Fin (4 * k) → F :=
   applyExtLinear cfg.extBlock k fun i => sbox cfg.sboxDeg (st i + rc i)
 
+/-- Materialized `Vector` evaluator for one Poseidon2 external round. -/
+@[noinline] def externalRoundVec {F : Type*} [Semiring F] {k : ℕ} (cfg : Poseidon2Config F k)
+    (rc : Fin (4 * k) → F) (st : Vector F (4 * k)) : Vector F (4 * k) :=
+  let afterSbox := Vector.ofFn fun i : Fin (4 * k) => sbox cfg.sboxDeg (st[i.val] + rc i)
+  applyExtLinearVec cfg.extBlock k afterSbox
+
+private theorem externalRoundVec_getElem {F : Type*} [Semiring F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (rc : Fin (4 * k) → F) (st : Vector F (4 * k)) :
+    (fun i : Fin (4 * k) => (externalRoundVec cfg rc st)[i.val]) =
+      externalRound cfg rc (fun i => st[i.val]) := by
+  dsimp only [externalRoundVec, externalRound]
+  rw [applyExtLinearVec_getElem]
+  congr 1
+  funext i
+  exact Vector.getElem_ofFn i.isLt
+
+/-- Materialized `Vector`-backed compiler implementation of `externalRound`. -/
+@[expose, macro_inline] def externalRoundImpl {F : Type*} [Semiring F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (rc st : Fin (4 * k) → F) : Fin (4 * k) → F :=
+  have v := externalRoundVec cfg rc (Vector.ofFn st)
+  fun i => v[i.val]
+
+/-- Compiled code replaces `externalRound` with `externalRoundImpl`. -/
+@[csimp] theorem externalRound_eq_externalRoundImpl :
+    @externalRound = @externalRoundImpl := by
+  funext F _ k cfg rc st
+  dsimp only [externalRoundImpl]
+  rw [externalRoundVec_getElem]
+  congr 1
+  exact (funext fun i => Vector.getElem_ofFn i.isLt).symm
+
 /-- One Poseidon2 internal round: add constant and apply S-box on lane `0` only, then `M_I`. -/
 @[expose] def internalRound {F : Type*} [Semiring F] {k : ℕ} (cfg : Poseidon2Config F k)
     (rc : F) (st : Fin (4 * k) → F) : Fin (4 * k) → F :=
   applyIntLinear cfg.diag fun i => if i.val = 0 then sbox cfg.sboxDeg (st i + rc) else st i
+
+private def internalRoundDiagVec {F : Type*} [Semiring F] {k : ℕ}
+    (diagVec : Vector F (4 * k)) (sboxDeg : ℕ) (rc : F)
+    (st : Vector F (4 * k)) : Vector F (4 * k) :=
+  let afterSbox :=
+    if h0 : 0 < 4 * k then st.set 0 (sbox sboxDeg (st[0] + rc)) else st
+  let total := Fin.foldl (4 * k) (fun acc j => acc + afterSbox[j.val]) 0
+  Vector.ofFn fun i : Fin (4 * k) => diagVec[i.val] * afterSbox[i.val] + total
+
+private theorem internalRoundDiagVec_getElem {F : Type*} [Semiring F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (rc : F) (st : Vector F (4 * k)) :
+    (fun i : Fin (4 * k) =>
+        (internalRoundDiagVec (Vector.ofFn cfg.diag) cfg.sboxDeg rc st)[i.val]) =
+      internalRound cfg rc (fun i => st[i.val]) := by
+  have ha : ∀ i : Fin (4 * k),
+      (if h0 : 0 < 4 * k then st.set 0 (sbox cfg.sboxDeg (st[0] + rc)) else st)[i.val] =
+        if i.val = 0 then sbox cfg.sboxDeg (st[i.val] + rc) else st[i.val] := by
+    intro i
+    have hpos : 0 < 4 * k := Nat.zero_lt_of_lt i.isLt
+    simp only [hpos, dite_true]
+    by_cases hi : i.val = 0
+    · simp only [hi, ↓reduceIte, Vector.getElem_set_self]
+    · simp only [hi, ↓reduceIte, Vector.getElem_set_ne hpos i.isLt (Ne.symm hi)]
+  funext i
+  simp only [internalRoundDiagVec, internalRound, applyIntLinear,
+    Vector.getElem_ofFn, Cslib.ForMathlib.Fin.foldl_add, zero_add, ha]
+
+/-- Materialized `Vector` evaluator for one Poseidon2 internal round, computing the lane sum
+once per round. -/
+@[noinline] def internalRoundVec {F : Type*} [Semiring F] {k : ℕ} (cfg : Poseidon2Config F k)
+    (rc : F) (st : Fin (4 * k) → F) : Vector F (4 * k) :=
+  internalRoundDiagVec (Vector.ofFn cfg.diag) cfg.sboxDeg rc (Vector.ofFn st)
+
+/-- Materialized `Vector`-backed compiler implementation of `internalRound`. -/
+@[expose, macro_inline] def internalRoundImpl {F : Type*} [Semiring F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (rc : F) (st : Fin (4 * k) → F) : Fin (4 * k) → F :=
+  have v := internalRoundVec cfg rc st
+  fun i => v[i.val]
+
+/-- Compiled code replaces `internalRound` with `internalRoundImpl`. -/
+@[csimp] theorem internalRound_eq_internalRoundImpl :
+    @internalRound = @internalRoundImpl := by
+  funext F _ k cfg rc st
+  dsimp only [internalRoundImpl, internalRoundVec]
+  rw [internalRoundDiagVec_getElem]
+  congr 1
+  exact (funext fun i => Vector.getElem_ofFn i.isLt).symm
 
 /-- Full algebraic Poseidon2 permutation: initial `M_E`, `rfHalf` external rounds, `rp` internal
 rounds, and `rfHalf` terminal external rounds via `Fin.foldl`
@@ -509,6 +646,77 @@ rounds, and `rfHalf` terminal external rounds via `Fin.foldl`
   let s1 := Fin.foldl cfg.rfHalf (fun s r => externalRound cfg (cfg.rcExtInit r) s) s0
   let s2 := Fin.foldl cfg.rp (fun s r => internalRound cfg (cfg.rcInt r) s) s1
   Fin.foldl cfg.rfHalf (fun s r => externalRound cfg (cfg.rcExtTerm r) s) s2
+
+/-- Materialized `Vector` evaluator for `poseidon2Perm`, tabulating the `4 * k` state lanes once
+per round and hoisting `cfg.diag` and the internal-round lane sum. -/
+@[noinline] def poseidon2PermVec {F : Type*} [Semiring F] {k : ℕ} (cfg : Poseidon2Config F k)
+    (st : Fin (4 * k) → F) : Vector F (4 * k) :=
+  let s0 := applyExtLinearVec cfg.extBlock k (Vector.ofFn st)
+  let s1 := Fin.foldl cfg.rfHalf (fun s r => externalRoundVec cfg (cfg.rcExtInit r) s) s0
+  let diagVec := Vector.ofFn cfg.diag
+  let s2 := Fin.foldl cfg.rp
+    (fun s r => internalRoundDiagVec diagVec cfg.sboxDeg (cfg.rcInt r) s) s1
+  Fin.foldl cfg.rfHalf (fun s r => externalRoundVec cfg (cfg.rcExtTerm r) s) s2
+
+/-- Materialized `Vector`-backed compiler implementation of `poseidon2Perm`. -/
+@[expose, macro_inline] def poseidon2PermImpl {F : Type*} [Semiring F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (st : Fin (4 * k) → F) : Fin (4 * k) → F :=
+  have v := poseidon2PermVec cfg st
+  fun i => v[i.val]
+
+/-- Compiled code replaces `poseidon2Perm` with `poseidon2PermImpl`. -/
+@[csimp] theorem poseidon2Perm_eq_poseidon2PermImpl :
+    @poseidon2Perm = @poseidon2PermImpl := by
+  funext F _ k cfg st
+  let read (v : Vector F (4 * k)) : Fin (4 * k) → F := fun i => v[i.val]
+  change poseidon2Perm cfg st = read (poseidon2PermVec cfg st)
+  dsimp only [poseidon2Perm, poseidon2PermVec]
+  simp only [Fin.foldl_eq_finRange_foldl]
+  rw [← List.foldl_hom read (g₂ := fun s r => externalRound cfg (cfg.rcExtTerm r) s)
+      (fun s r => (externalRoundVec_getElem cfg (cfg.rcExtTerm r) s).symm),
+    ← List.foldl_hom read (g₂ := fun s r => internalRound cfg (cfg.rcInt r) s)
+      (fun s r => (internalRoundDiagVec_getElem cfg (cfg.rcInt r) s).symm),
+    ← List.foldl_hom read (g₂ := fun s r => externalRound cfg (cfg.rcExtInit r) s)
+      (fun s r => (externalRoundVec_getElem cfg (cfg.rcExtInit r) s).symm)]
+  dsimp only [read]
+  rw [applyExtLinearVec_getElem]
+  have hst : (fun i : Fin (4 * k) => (Vector.ofFn st)[i.val]) = st :=
+    funext fun i => Vector.getElem_ofFn i.isLt
+  rw [hst]
+
+private def extInvVec {F : Type*} [Ring F] (extBlockInv : (Fin 4 → F) → (Fin 4 → F))
+    (dInv k : ℕ) (invK1 : F) (rc : Fin (4 * k) → F) (s : Vector F (4 * k)) : Vector F (4 * k) :=
+  let lin := applyExtLinearInvVec extBlockInv k invK1 s
+  Vector.ofFn fun i : Fin (4 * k) => sbox dInv lin[i.val] - rc i
+
+private theorem extInvVec_getElem {F : Type*} [Field F] (extBlockInv : (Fin 4 → F) → (Fin 4 → F))
+    (dInv k : ℕ) {invK1 : F} (hinv : ¬k ≤ 1 → invK1 = ((k + 1 : ℕ) : F)⁻¹)
+    (rc : Fin (4 * k) → F) (s : Vector F (4 * k)) :
+    (fun i : Fin (4 * k) => (extInvVec extBlockInv dInv k invK1 rc s)[i.val]) =
+      fun i => sbox dInv (applyExtLinearInv extBlockInv k (fun j => s[j.val]) i) - rc i := by
+  funext i
+  dsimp only [extInvVec]
+  rw [Vector.getElem_ofFn, ← applyExtLinearInvVec_getElem extBlockInv k hinv s]
+
+private def intInvVec {F : Type*} [Ring F] {k : ℕ} (diagInvVec : Vector F (4 * k))
+    (denomInv : F) (dInv : ℕ) (rc : F) (s : Vector F (4 * k)) : Vector F (4 * k) :=
+  let weightedSum := Fin.foldl (4 * k) (fun acc j => acc + diagInvVec[j.val] * s[j.val]) 0
+  let shift := denomInv * weightedSum
+  Vector.ofFn fun i : Fin (4 * k) =>
+    let v := diagInvVec[i.val] * (s[i.val] - shift)
+    if i.val = 0 then sbox dInv v - rc else v
+
+private theorem intInvVec_getElem {F : Type*} [Field F] {k : ℕ} (cfg : Poseidon2Config F k)
+    (dInv : ℕ) (rc : F) (s : Vector F (4 * k)) :
+    let diagInvVec := Vector.ofFn fun j : Fin (4 * k) => (cfg.diag j)⁻¹
+    let denomInv := (1 + Fin.foldl (4 * k) (fun acc j => acc + diagInvVec[j.val]) 0)⁻¹
+    (fun i : Fin (4 * k) => (intInvVec diagInvVec denomInv dInv rc s)[i.val]) =
+      fun i =>
+        let v := applyIntLinearInv cfg.diag (fun j => s[j.val]) i
+        if i.val = 0 then sbox dInv v - rc else v := by
+  funext i
+  simp only [intInvVec, applyIntLinearInv, Vector.getElem_ofFn,
+    Cslib.ForMathlib.Fin.foldl_add, zero_add]
 
 /-- Explicit computable inverse of `poseidon2Perm cfg` over `[Field F]` via `Fin.foldr`, given an
 inverse `extBlockInv` for `cfg.extBlock` and an inverse S-box exponent `dInv`. -/
@@ -524,6 +732,64 @@ inverse `extBlockInv` for `cfg.extBlock` and an inverse S-box exponent `dInv`. -
   let s1 := Fin.foldr cfg.rp (fun r => intInv (cfg.rcInt r)) s2
   let s0 := Fin.foldr cfg.rfHalf (fun r => extInv (cfg.rcExtInit r)) s1
   applyExtLinearInv extBlockInv k s0
+
+/-- Materialized `Vector` evaluator for `poseidon2PermInv`, tabulating the `4 * k` state lanes
+once per round and hoisting diagonal inverses and Sherman-Morrison denominators. -/
+@[noinline] def poseidon2PermInvVec {F : Type*} [Ring F] [Inv F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (extBlockInv : (Fin 4 → F) → (Fin 4 → F)) (dInv : ℕ)
+    (st : Fin (4 * k) → F) : Vector F (4 * k) :=
+  let invK1 : F := if k ≤ 1 then 0 else ((k + 1 : ℕ) : F)⁻¹
+  let s2 := Fin.foldr cfg.rfHalf
+    (fun r s => extInvVec extBlockInv dInv k invK1 (cfg.rcExtTerm r) s) (Vector.ofFn st)
+  let s1 :=
+    if cfg.rp = 0 then s2
+    else
+      let diagInvVec := Vector.ofFn fun j : Fin (4 * k) => (cfg.diag j)⁻¹
+      let denomInv := (1 + Fin.foldl (4 * k) (fun acc j => acc + diagInvVec[j.val]) 0)⁻¹
+      Fin.foldr cfg.rp (fun r s => intInvVec diagInvVec denomInv dInv (cfg.rcInt r) s) s2
+  let s0 := Fin.foldr cfg.rfHalf
+    (fun r s => extInvVec extBlockInv dInv k invK1 (cfg.rcExtInit r) s) s1
+  applyExtLinearInvVec extBlockInv k invK1 s0
+
+/-- Materialized `Vector`-backed compiler implementation of `poseidon2PermInv`. -/
+@[expose, macro_inline] def poseidon2PermInvImpl {F : Type*} [Field F] {k : ℕ}
+    (cfg : Poseidon2Config F k) (extBlockInv : (Fin 4 → F) → (Fin 4 → F)) (dInv : ℕ)
+    (st : Fin (4 * k) → F) : Fin (4 * k) → F :=
+  have v := poseidon2PermInvVec cfg extBlockInv dInv st
+  fun i => v[i.val]
+
+/-- Compiled code replaces `poseidon2PermInv` with `poseidon2PermInvImpl`. -/
+@[csimp] theorem poseidon2PermInv_eq_poseidon2PermInvImpl :
+    @poseidon2PermInv = @poseidon2PermInvImpl := by
+  funext F _ k cfg extBlockInv dInv st
+  let read (v : Vector F (4 * k)) : Fin (4 * k) → F := fun i => v[i.val]
+  let extInv (rc s : Fin (4 * k) → F) (i : Fin (4 * k)) : F :=
+    sbox dInv (applyExtLinearInv extBlockInv k s i) - rc i
+  let intInv (rc : F) (s : Fin (4 * k) → F) (i : Fin (4 * k)) : F :=
+    let v := applyIntLinearInv cfg.diag s i
+    if i.val = 0 then sbox dInv v - rc else v
+  change poseidon2PermInv cfg extBlockInv dInv st =
+    read (poseidon2PermInvVec cfg extBlockInv dInv st)
+  have hinv : ¬k ≤ 1 → (if k ≤ 1 then (0 : F) else ((k + 1 : ℕ) : F)⁻¹) = ((k + 1 : ℕ) : F)⁻¹ :=
+    fun hk => by simp only [hk, ↓reduceIte]
+  have hst : read (Vector.ofFn st) = st := funext fun i => Vector.getElem_ofFn i.isLt
+  dsimp only [poseidon2PermInv, poseidon2PermInvVec]
+  rw [show read (applyExtLinearInvVec extBlockInv k _ _) =
+        applyExtLinearInv extBlockInv k (read _) from
+      applyExtLinearInvVec_getElem extBlockInv k hinv _]
+  by_cases hrp : cfg.rp = 0
+  · simp only [hrp, ↓reduceIte, Fin.foldr_eq_finRange_foldr, List.finRange_zero, List.foldr_nil]
+    rw [← List.foldr_hom read (g₂ := fun r s => extInv (cfg.rcExtInit r) s)
+        (fun r s => (extInvVec_getElem extBlockInv dInv k hinv (cfg.rcExtInit r) s).symm),
+      ← List.foldr_hom read (g₂ := fun r s => extInv (cfg.rcExtTerm r) s)
+        (fun r s => (extInvVec_getElem extBlockInv dInv k hinv (cfg.rcExtTerm r) s).symm), hst]
+  · simp only [hrp, ↓reduceIte, Fin.foldr_eq_finRange_foldr]
+    rw [← List.foldr_hom read (g₂ := fun r s => extInv (cfg.rcExtInit r) s)
+        (fun r s => (extInvVec_getElem extBlockInv dInv k hinv (cfg.rcExtInit r) s).symm),
+      ← List.foldr_hom read (g₂ := fun r s => intInv (cfg.rcInt r) s)
+        (fun r s => (intInvVec_getElem cfg dInv (cfg.rcInt r) s).symm),
+      ← List.foldr_hom read (g₂ := fun r s => extInv (cfg.rcExtTerm r) s)
+        (fun r s => (extInvVec_getElem extBlockInv dInv k hinv (cfg.rcExtTerm r) s).symm), hst]
 
 private theorem foldr_foldl_left {α : Type*} :
     ∀ {n : ℕ} (step stepInv : Fin n → α → α), (∀ r x, stepInv r (step r x) = x) →

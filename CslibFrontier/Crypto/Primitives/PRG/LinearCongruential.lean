@@ -18,7 +18,7 @@ import CslibFrontier.Tactic.PolyTime
 
 The linear congruential generator `G_lcg(s) = (⌊s / w⌋, a * s + b mod q)` with state space
 `S_q = {0, …, q - 1}` and output space `R = {0, …, ⌊(q - 1) / w⌋}`
-([BonehShoup2023], Section 3.7.1, pp. 70–71).
+([BonehShoup2023], Section 3.7.1, pp. 70-73; LCG definition and seed search on pp. 70-71).
 
 Given `(r, s')`, `LinearCongruential.test` recovers `s` from `s'` using `BinaryGcd.modInv` and
 checks `⌊s / w⌋ = r`. On `LinearCongruential.generator : Generator (Fin q) (Fin |R| × Fin q)`,
@@ -85,7 +85,7 @@ only the hypothesis each result uses; `G_lcg^(n)` as a generator and Lemma 3.7 a
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*, Version 0.6][BonehShoup2023],
-  Section 3.7.1, pp. 70–71.
+  Section 3.7.1, pp. 70-73.
 -/
 
 public section

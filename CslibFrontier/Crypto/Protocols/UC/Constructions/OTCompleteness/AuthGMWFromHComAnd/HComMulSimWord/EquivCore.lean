@@ -64,7 +64,7 @@ public section
 namespace Cslib.Crypto.Protocols.UC.HComMulSimWord.Internal
 
 open Cslib.BitString
-open Cslib.ForMathlib.List (lookup_cons_eq_functionUpdate lookup_pair_cons_eq_functionUpdate)
+open Cslib.ForMathlib.List (lookup_pair_cons_eq_functionUpdate)
 
 /-! ### Reachable invariant on `HComMulState` -/
 
@@ -239,16 +239,6 @@ theorem idealWF_runWith {α : Type} (cap : ℕ → ℕ) (C : Finset (Fin 2)) {c 
     exact idealWF_stepBackdoor ht bq hr
 
 /-! ### Association-list update and pure helper laws -/
-
-/-- Prepending an in-bounds `(m, sp)` updates `reqGet c` via `Function.update`. -/
-theorem reqGet_cons_of_inBounds {c : ℕ} (m : ℕ) {sp : MulSpec}
-    (l : List (ℕ × MulSpec)) (hsp : sp.inBounds c = true) :
-    (fun m' => reqGet c ((m, sp) :: l) m') =
-      Function.update (fun m' => reqGet c l m') m (some sp) := by
-  funext m'
-  dsimp only [reqGet]
-  rw [congrFun (lookup_cons_eq_functionUpdate m sp l) m']
-  by_cases hm : m' = m <;> simp [Function.update, hm, hsp]
 
 /-- Rewrites `deriveV` into the `List.ofFn` form used by `hComMulSimSub1`. -/
 theorem deriveV_eq (K : ℕ) (v0 c' : Bool) (tr : ChalTriple) :
@@ -611,7 +601,7 @@ theorem sampleOrPure_deriveA?_eq (κ vShift : ℕ) (C : Finset (Fin 2))
 theorem toSimState_init (c κ : ℕ) :
     (HComMulSimWordState.init c κ).toSimState c κ = HComMulSimState.init c κ := by
   dsimp only [HComMulSimWordState.toSimState, HComMulSimWordState.init, HComMulSimState.init,
-    MulP0SimWord.toP0State, MulP1SimWord.toP1State, MulOTWordState.toSession, reqGet]
+    MulP0SimWord.toP0State, MulP1SimWord.toP1State, MulOTWordState.toSession, lookupMulReq]
   simp only [HComAndWordState.toHComAndState_init, List.lookup_nil, List.contains_nil,
     Bool.false_eq_true, ↓reduceIte, Option.map_none]
   rfl

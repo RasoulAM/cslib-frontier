@@ -35,8 +35,8 @@ threshold.
 
 An instance (`Cslib.Complexity.KCenterInstance`) is a matrix `dist` of natural distances, given as
 a list of rows, and a number `k` of centers, both in binary: `KCenter.encKCenter` encodes
-`⟨dist, k⟩` as the framed matrix encoding `KCenter.encDistMatrix` (a framed list of framed lists of
-binary entries) followed by `encNat`. The points are the row indices. The metric
+`⟨dist, k⟩` as the framed matrix encoding `Cslib.Complexity.encDistMatrix` (a framed list of framed
+lists of binary entries) followed by `encNat`. The points are the row indices. The metric
 instances (`KCenter.IsInstance`) are the square matrices with zero diagonal, symmetric and
 satisfying the triangle inequality: the model of Section 2.2 of [WilliamsonShmoys2011], with
 natural distances. The algorithm `A : KCenterInstance → List ℕ` returns a list of point indices;
@@ -64,8 +64,7 @@ Shmoys take it from the literature.
 ## Main definitions
 
 * `Cslib.Complexity.KCenterInstance`: an instance `(dist, k)` of k-center.
-* `Cslib.Complexity.KCenter.encDistMatrix`, `Cslib.Complexity.KCenter.encKCenter`: binary encodings
-  of distance matrices and k-center instances.
+* `Cslib.Complexity.KCenter.encKCenter`: binary encoding of k-center instances.
 * `Cslib.Complexity.KCenter.IsInstance`: metric k-center instances.
 * `Cslib.Complexity.KCenter.centers`: the centers named by a list of indices.
 * `Cslib.Complexity.KCenter.domMatrix`: the `{0, 1, 2}` distance matrix of a graph.
@@ -112,9 +111,6 @@ structure KCenterInstance where
 end
 
 namespace KCenter
-
-/-- A distance matrix: a framed list of rows, each a framed list of binary natural entries. -/
-abbrev encDistMatrix : List (List ℕ) ↪ List Bool := encList (encList encNat)
 
 /-- A k-center instance `⟨dist, k⟩`: the distance matrix (`encDistMatrix`), framed, followed by the
 binary number `k` of centers. -/
@@ -258,29 +254,28 @@ theorem decideDominatingSet_iff {A : KCenterInstance → List ℕ} {ρ : ℝ} (h
   simp only [decideDominatingSet, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
     DominatingSet.isDominating_eq_true_iff]
   have hfs : (centerLabels A G k).toFinset = (centers (domMatrix G) (A ⟨domMatrix G, k⟩)).image
-      fun i : Fin (domMatrix G).length => G.distinctVertices.getD i 0 := by
-    ext v
-    simp only [List.mem_toFinset, Finset.mem_image, mem_centerLabels]
+      fun i : Fin (domMatrix G).length => G.distinctVertices.getD i 0 :=
+    Finset.ext fun v => by simp only [List.mem_toFinset, Finset.mem_image, mem_centerLabels]
+  have hsub : ∀ v ∈ centerLabels A G k, v ∈ G.vertices := fun v hv => by
+    obtain ⟨i, -, rfl⟩ := mem_centerLabels.1 hv
+    exact G.vertexEquiv_apply (Fin.cast (length_domMatrix G) i) ▸ (G.vertexEquiv _).property
   constructor
-  · rintro ⟨⟨hk, hpos⟩, hdom⟩
-    refine ⟨hk, (centerLabels A G k).toFinset, fun v hv => ?_, fun v hv => ?_, ?_⟩
-    · obtain ⟨i, -, rfl⟩ := mem_centerLabels.1 (List.mem_toFinset.1 hv)
-      exact G.vertexEquiv_apply (Fin.cast (length_domMatrix G) i) ▸ (G.vertexEquiv _).property
-    · simpa only [List.mem_toFinset] using hdom v hv
-    · rw [hfs]
-      refine Finset.card_image_le.trans ?_
-      rcases hpos with h0 | h0
-      · exact (Finset.card_le_univ _).trans (by simp [length_domMatrix, h0])
-      · exact hcard ⟨domMatrix G, k⟩ (isInstance_domMatrix G) h0 (by simpa using hk)
+  · rintro ⟨⟨hk, hpos⟩, hsub', hdom⟩
+    refine ⟨hk, (centerLabels A G k).toFinset, fun v hv => hsub' v (List.mem_toFinset.1 hv),
+      fun v hv => by simpa only [List.mem_toFinset] using hdom v hv, ?_⟩
+    rw [hfs]
+    refine Finset.card_image_le.trans ?_
+    rcases hpos with h0 | h0
+    · exact (Finset.card_le_univ _).trans (by simp [length_domMatrix, h0])
+    · exact hcard ⟨domMatrix G, k⟩ (isInstance_domMatrix G) h0 (by simpa using hk)
   · rintro ⟨hk, S, hSV, hS, hSk⟩
     have hpos : G.distinctVertices.length = 0 ∨ 0 < k := by
       refine or_iff_not_imp_left.2 fun h => Nat.pos_of_ne_zero fun hk0 => ?_
       obtain ⟨v, hv⟩ := List.exists_mem_of_length_pos (Nat.pos_of_ne_zero h)
       obtain rfl : S = ∅ := Finset.card_eq_zero.1 (by omega)
-      rcases hS v (Graph.mem_distinctVertices.1 hv) with h' | ⟨s, hs, -⟩
-      · exact Finset.notMem_empty v h'
-      · exact Finset.notMem_empty s hs
-    refine ⟨⟨hk, hpos⟩, fun v hv => ?_⟩
+      exact (hS v (Graph.mem_distinctVertices.1 hv)).elim (Finset.notMem_empty v)
+        fun ⟨s, hs, _⟩ => Finset.notMem_empty s hs
+    refine ⟨⟨hk, hpos⟩, hsub, fun v hv => ?_⟩
     have hvL : v ∈ G.distinctVertices := Graph.mem_distinctVertices.2 hv
     have hn : 0 < G.distinctVertices.length := List.length_pos_of_mem hvL
     have hk0 : 0 < k := hpos.resolve_left (by omega)
@@ -296,10 +291,8 @@ theorem decideDominatingSet_iff {A : KCenterInstance → List ℕ} {ρ : ℝ} (h
       let ⟨i, hi⟩ := e.surjective ⟨u, Graph.mem_distinctVertices.1 hu⟩
       ⟨i, (hfe i).trans (congrArg Subtype.val hi)⟩
     let T : Finset (Fin (domMatrix G).length) := Finset.univ.filter fun i => f i ∈ S
-    have hT : T.card ≤ k := by
-      refine le_trans ?_ hSk
-      exact Finset.card_le_card_of_injOn f (fun i hi => by simpa [T] using hi)
-        (hfinj.injOn)
+    have hT : T.card ≤ k :=
+      (Finset.card_le_card_of_injOn f (fun i hi => by simpa [T] using hi) hfinj.injOn).trans hSk
     have hTdom : IsDominatingSet (indexGraph G) T := by
       refine isDominatingSet_iff.2 fun i => ?_
       have hfiV : f i ∈ G.vertices := hfe i ▸ (e i).property

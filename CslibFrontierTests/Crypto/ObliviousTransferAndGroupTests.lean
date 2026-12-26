@@ -616,12 +616,13 @@ example :
     schnorrDecodableGroups.coReceiverProb 4 d23 false [false] = pure none ∧
     schnorrDecodableGroups.coReceiverProb 4 d23 true (5 : ℕ).bits = pure none := by
   have h := d23_invalid_words
-  simp only [coReceiverProb, h.1, h.2.1, Bool.false_eq_true, ↓reduceIte, and_self]
+  simp only [coReceiverProb, h.1, h.2.1, Bool.false_and, Bool.false_eq_true, ↓reduceIte, and_self]
 
 example (keys : COKeyPair) (m0 m1 : List Bool) :
     schnorrDecodableGroups.coSenderEncOracle 4 d23 keys m0 m1 ((4 : ℕ).bits ++ [false]) =
       pure none := by
-  simp only [coSenderEncOracle, d23_invalid_words.2.2, Bool.false_eq_true, ↓reduceIte]
+  simp only [coSenderEncOracle, coValidReceiverMsg, d23_invalid_words.2.2, Bool.false_and,
+    Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 -- Concrete end-to-end word round-trip and wrong-choice check in `d23` (`a = 3`, `k = 2`, `g = 2`).
 example :
@@ -649,43 +650,235 @@ example :
   simp only [schnorrDecodableGroups_isElem]
   decide
 
-/-! ### Unconditional non-vacuity refutation of `COSenderPrivacy` on any fixed group -/
+-- Regression (setup zero-secret exclusion): `coSetupProb` excludes `(encode d 0, encNat 0)`
+-- universally across every `DecodablePrimeOrderGroupFamily`, and `coSenderEncOracle` rejects it.
+example (F : DecodablePrimeOrderGroupFamily) (n msgLen : ℕ) (d : F.Desc)
+    (m0 m1 msgWord : List Bool) :
+    (⟨F.encode d 0, encNat 0⟩ : COKeyPair) ∉ (ProbComp.eval (F.coSetupProb n d)).support ∧
+    F.coSenderEncOracle msgLen d ⟨F.encode d 0, encNat 0⟩ m0 m1 msgWord = pure none := by
+  refine ⟨fun h => ?_, ?_⟩
+  · obtain ⟨_, _, _, _, _, hne⟩ := F.of_mem_support_coSetupProb h
+    exact hne rfl
+  · have hbad : F.toPrimeOrderGroupFamily.coValidKeyPair d ⟨F.encode d 0, encNat 0⟩ = false := by
+      rw [Bool.eq_false_iff, ne_eq, F.toPrimeOrderGroupFamily.coValidKeyPair_eq_true_iff]
+      rintro ⟨_, h0, _, _⟩
+      simp [ofBits] at h0
+    simp only [coSenderEncOracle, hbad, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-/-- Uniform oracle-PPT malicious receiver that sends `B = 0` to the OT oracle and tests whether the
-two 1-bit ciphertexts are equal. When `a = 0` (probability `≈ 1 / q`), `K₀ = K₁ = 0`, so the
-receiver recovers `m₀ == m₁` with certainty; no single-query ideal simulator can match all four
-1-bit message pairs `(m₀, m₁)`. -/
-private noncomputable def zeroMsgReceiver (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
-    (_ : ℕ) (_ : List Bool) : FunctionOracleComp Bool Bool := do
-  let w0 := encSilentOption encCOCiphertextPair (some ⟨[false], [false]⟩)
-  let w1 := encSilentOption encCOCiphertextPair (some ⟨[true], [true]⟩)
-  let ct ← List.take (max w0.length w1.length) <$>
-    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (false, F.encode d 0)
-  return ((ct == w0) || (ct == w1))
+-- Regression (receiver identity-key and zero-scalar exclusion): `coReceiverProb` rejects
+-- `encode d 0`, and every state in its support has `message ≠ encode d 0`, `message ≠ pkWord`,
+-- and `key ≠ encode d 0`.
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (c : Bool)
+    (pkWord : List Bool) (st : COReceiverState)
+    (hst : some st ∈ (ProbComp.eval (F.coReceiverProb n d c pkWord)).support) :
+    F.coReceiverProb n d c (F.encode d 0) = pure none ∧
+    st.message ≠ F.encode d 0 ∧ st.message ≠ pkWord ∧ st.key ≠ F.encode d 0 := by
+  refine ⟨?_, ?_⟩
+  · simp only [coReceiverProb, bne_self_eq_false, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte]
+  · obtain ⟨_, _, _, hvalidM, _, hkey⟩ := F.of_mem_support_coReceiverProb hst
+    obtain ⟨_, hne0, hnePk⟩ := (F.coValidReceiverMsg_eq_true_iff d pkWord st.message).mp hvalidM
+    exact ⟨hne0, hnePk, hkey⟩
 
-private theorem isOraclePPT_zeroMsgReceiver (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
-    IsOraclePPT encBool (zeroMsgReceiver F d) := by
-  unfold IsOraclePPT zeroMsgReceiver
+-- Regression (sender oracle boundary and secret-key canonicality): `coSenderEncOracle` rejects
+-- `encode d 0`, `keys.publicKey`, and trailing-zero padded secret keys universally.
+example (F : DecodablePrimeOrderGroupFamily) (msgLen a : ℕ) (d : F.Desc) (keys : COKeyPair)
+    (pk m0 m1 msgWord : List Bool) :
+    F.coSenderEncOracle msgLen d keys m0 m1 (F.encode d 0) = pure none ∧
+    F.coSenderEncOracle msgLen d keys m0 m1 keys.publicKey = pure none ∧
+    F.coSenderEncOracle msgLen d ⟨pk, encNat a ++ [false]⟩ m0 m1 msgWord = pure none := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [coSenderEncOracle, coValidReceiverMsg, bne_self_eq_false, Bool.and_false,
+      Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [coSenderEncOracle, coValidReceiverMsg, bne_self_eq_false, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte]
+  · have hbad : F.toPrimeOrderGroupFamily.coValidKeyPair d ⟨pk, encNat a ++ [false]⟩ = false := by
+      rw [Bool.eq_false_iff, ne_eq, F.toPrimeOrderGroupFamily.coValidKeyPair_eq_true_iff]
+      rintro ⟨hcan, _, _, _⟩
+      have hlen := congrArg List.length hcan
+      have hof : ofBits (encNat a ++ [false]) = ofBits (encNat a) := List.foldr_append ..
+      rw [hof, ofBits_encNat] at hlen
+      simp at hlen
+    simp only [coSenderEncOracle, hbad, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+
+-- Positive/negative concrete contrast on `d23` (`order = 11 > 2`): canonical keys and valid
+-- messages pass, padded / out-of-range keys and degenerate messages fail, and both completeness
+-- theorems instantiate on `d23`.
+example (msgLen n : ℕ) (c : Bool) (H : List Bool → List Bool) {m0 m1 : List Bool}
+    (hm0 : m0.length = msgLen) (hm1 : m1.length = msgLen) :
+    let F := schnorrDecodableGroups
+    let g := F.encode d23 (F.generator d23)
+    let pk := F.smul (d23, 3, g)
+    F.toPrimeOrderGroupFamily.coValidKeyPair d23 ⟨pk, encNat 3⟩ = true ∧
+    F.toPrimeOrderGroupFamily.coValidKeyPair d23 ⟨pk, encNat 3 ++ [false]⟩ = false ∧
+    F.toPrimeOrderGroupFamily.coValidKeyPair d23 ⟨pk, encNat 14⟩ = false ∧
+    F.coValidReceiverMsg d23 pk (F.smul (d23, 2, g)) = true ∧
+    F.coValidReceiverMsg d23 pk (F.encode d23 0) = false ∧
+    F.coValidReceiverMsg d23 pk pk = false ∧
+    ProbComp.eval (do
+      let keys ← F.coSetupProb n d23
+      let recvOpt ← F.coReceiverProb n d23 c keys.publicKey
+      match recvOpt with
+      | none => return none
+      | some recv =>
+        let (ctOpt, _) ← (ProbOracleComp.runState
+          (F.coSenderEncOracle msgLen d23 keys m0 m1 recv.message)
+          (fun req s => pure (H req.2, s))).run ()
+        match ctOpt with
+        | none => return none
+        | some ct =>
+          let (out, _) ← (ProbOracleComp.runState
+            (coReceiverDecOracle msgLen c recv.key ct)
+            (fun req s => pure (H req.2, s))).run ()
+          return some out) = PMF.pure (some (if c then m1 else m0)) ∧
+    ProbComp.eval (do
+      let keys ← F.coSetupProb n d23
+      let recvOpt ← F.coReceiverProb n d23 c keys.publicKey
+      match recvOpt with
+      | none => return none
+      | some recv =>
+        let (ctOpt, cache) ← (ProbOracleComp.runState
+          (F.coSenderEncOracle msgLen d23 keys m0 m1 recv.message)
+          (coLazyROHandler msgLen)).run []
+        match ctOpt with
+        | none => return none
+        | some ct =>
+          let (out, _) ← (ProbOracleComp.runState
+            (coReceiverDecOracle msgLen c recv.key ct)
+            (coLazyROHandler msgLen)).run cache
+          return some out) = PMF.pure (some (if c then m1 else m0)) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_,
+    schnorrDecodableGroups.coOT_complete_stateless msgLen n d23 (by decide) c H hm0 hm1,
+    schnorrDecodableGroups.coOT_complete_lazyRO msgLen n d23 (by decide) c hm0 hm1⟩
+  all_goals
+    simp only [coValidKeyPair, coValidReceiverMsg, schnorrDecodableGroups_isElem]
+    decide
+
+/-! ### Unconditional non-vacuity refutation of `COSenderPrivacy` on any fixed odd-order group -/
+
+private def lookupDlogK1 (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
+    List ℕ → List Bool → List Bool
+  | [], _ => []
+  | k :: ks, pk =>
+      let gWord := F.encode d (F.generator d)
+      let pkK := F.smul (d, k, gWord)
+      let msgK := if pkK == gWord then F.smul (d, 2, gWord) else gWord
+      if pk == pkK then F.smul (d, k, F.wordSub d msgK pkK) else lookupDlogK1 F d ks pk
+
+@[fun_prop]
+private theorem computableInPolyTime_lookupDlogK1 (F : DecodablePrimeOrderGroupFamily)
+    (d : F.Desc) (ks : List ℕ) {α : Type} {enc : α ↪ List Bool} {f : α → List Bool}
+    (hf : ComputableInPolyTime f enc encBits) :
+    ComputableInPolyTime (fun x => lookupDlogK1 F d ks (f x)) enc encBits := by
+  induction ks with
+  | nil =>
+    unfold lookupDlogK1
+    fun_prop
+  | cons k ks ih =>
+    unfold lookupDlogK1
+    fun_prop
+
+private theorem lookupDlogK1_eq (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (ks : List ℕ) {a : ℕ} (ha : a ∈ ks) (hbound : ∀ k ∈ ks, k < F.order d) :
+    let gWord := F.encode d (F.generator d)
+    let pk := F.encode d ((a : ZMod (F.order d)) • F.generator d)
+    let msg := if pk == gWord then F.smul (d, 2, gWord) else gWord
+    lookupDlogK1 F d ks pk = F.smul (d, a, F.wordSub d msg pk) := by
+  induction ks with
+  | nil => simp at ha
+  | cons k ks ih =>
+    by_cases hka : a = k
+    · subst hka
+      simp [lookupDlogK1, F.smul_encode]
+    · have hne : F.encode d ((a : ZMod (F.order d)) • F.generator d) ≠
+          F.smul (d, k, F.encode d (F.generator d)) := by
+        rw [F.smul_encode, Ne, (F.encode_injective d).eq_iff,
+          (F.smul_generator_injective d).eq_iff]
+        exact fun h => hka <| by
+          simpa [ZMod.val_natCast_of_lt (hbound a ha),
+            ZMod.val_natCast_of_lt (hbound k List.mem_cons_self)] using congrArg ZMod.val h
+      simpa [lookupDlogK1, beq_false_of_ne hne] using
+        ih ((List.mem_cons.mp ha).resolve_left hka) fun j hj => hbound j (.tail _ hj)
+
+/-- Uniform oracle-PPT malicious receiver for a fixed odd prime-order group `d`: it decodes the
+public key `pk`, computes both sender hash keys `(k₀, k₁)` via a fixed-size table over
+`List.range (F.order d)`, queries the OT oracle on a valid non-degenerate message `msgWord`, queries
+the RO on both `k₀` and `k₁`, and outputs `m₀ == m₁` with exact probability `1`. -/
+private noncomputable def dlogBreakReceiver (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (_ : ℕ) (input : List Bool) : FunctionOracleComp Bool Bool := do
+  let pk := ((Decoder.bits.pair Decoder.bits).decode input).2
+  let gWord := F.encode d (F.generator d)
+  let msgWord := if pk == gWord then F.smul (d, 2, gWord) else gWord
+  let k0 := if pk == gWord then F.smul (d, 2, pk) else pk
+  let k1 := lookupDlogK1 F d (List.range (F.order d)) pk
+  let ctLen := (encSilentOption encCOCiphertextPair (some ⟨[false], [false]⟩)).length
+  let ctWord ← List.take ctLen <$>
+    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (false, msgWord)
+  let pad0 ← List.take 1 <$>
+    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (true, k0)
+  let pad1 ← List.take 1 <$>
+    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (true, k1)
+  let ctPair := ((Decoder.option (Decoder.bits.pair Decoder.bits)).decode ctWord).elim ([], []) id
+  return (BitString.listXor 1 [pad0, ctPair.1] == BitString.listXor 1 [pad1, ctPair.2])
+
+private theorem isOraclePPT_dlogBreakReceiver (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
+    IsOraclePPT encBool (dlogBreakReceiver F d) := by
+  unfold IsOraclePPT dlogBreakReceiver
   realize_ppt
 
-private theorem zeroMsgReceiver_check_eq (x y : Bool) :
-    let w0 := encSilentOption encCOCiphertextPair (some ⟨[false], [false]⟩)
-    let w1 := encSilentOption encCOCiphertextPair (some ⟨[true], [true]⟩)
-    let ct := List.take (max w0.length w1.length)
-      (encSilentOption encCOCiphertextPair (some ⟨[x], [y]⟩))
-    ((ct == w0) || (ct == w1)) = (x == y) := by
-  cases x <;> cases y <;> decide
+private theorem dlogBreak_decrypt_eq (p0 p1 b0 b1 : Bool) :
+    let ctLen := (encSilentOption encCOCiphertextPair (some ⟨[false], [false]⟩)).length
+    let ct0 := BitString.listXor 1 [List.take 1 [p0], [b0]]
+    let ct1 := BitString.listXor 1 [List.take 1 [p1], [b1]]
+    let ctWord := List.take ctLen (encSilentOption encCOCiphertextPair (some ⟨ct0, ct1⟩))
+    let ctPair := ((Decoder.option (Decoder.bits.pair Decoder.bits)).decode ctWord).elim ([], []) id
+    (BitString.listXor 1 [List.take 1 [p0], ctPair.1] ==
+      BitString.listXor 1 [List.take 1 [p1], ctPair.2]) = (b0 == b1) := by
+  cases p0 <;> cases p1 <;> cases b0 <;> cases b1 <;> decide
 
-private theorem zeroMsgReceiver_check_len1 {u v : List Bool} (hu : u.length = 1)
-    (hv : v.length = 1) :
-    let w0 := encSilentOption encCOCiphertextPair (some ⟨[false], [false]⟩)
-    let w1 := encSilentOption encCOCiphertextPair (some ⟨[true], [true]⟩)
-    let ct := List.take (max w0.length w1.length)
-      (encSilentOption encCOCiphertextPair (some ⟨u, v⟩))
-    ((ct == w0) || (ct == w1)) = (u == v) := by
-  rcases List.length_eq_one_iff.mp hu with ⟨x, rfl⟩
-  rcases List.length_eq_one_iff.mp hv with ⟨y, rfl⟩
-  simpa using zeroMsgReceiver_check_eq x y
+private theorem eval_dlogBreakReceiver_real (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (hq2 : 2 < F.order d) (b0 b1 : Bool) (n : ℕ) :
+    F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1) (fun _ _ => pure ([b0], [b1]))
+        (dlogBreakReceiver F d) n =
+      PMF.pure (b0 == b1) := by
+  simp only [coSenderRealGame, Game.withSetup, dlogBreakReceiver, pmf_norm,
+    ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
+    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure]
+  refine (PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_).trans (PMF.bind_const _ _)
+  obtain ⟨a, ha1, halt, rfl, hvalidK, _⟩ := F.of_mem_support_coSetupProb hkeys
+  have hspec := F.coChoiceZero_msg_spec d hq2 a
+  dsimp only at hspec
+  obtain ⟨hvalidM, hk0⟩ := hspec
+  set pk := F.encode d ((a : ZMod (F.order d)) • F.generator d)
+  rw [show ((Decoder.bits.pair Decoder.bits).decode (encProd F.encDesc encBits (d, pk))).2 = pk by
+    simpa [encProd_apply, encBits_apply] using
+      congrArg Prod.snd ((Decoder.bits.pair Decoder.bits).decode_enc (F.encDesc d, pk))]
+  set gWord := F.encode d (F.generator d)
+  set msgWord := if pk == gWord then F.smul (d, 2, gWord) else gWord
+  set k0 := if pk == gWord then F.smul (d, 2, pk) else pk
+  have hval : (a : ZMod (F.order d)).val = a := ZMod.val_natCast_of_lt halt
+  have ha0 : (a : ZMod (F.order d)) ≠ 0 :=
+    fun h => Nat.ne_of_gt ha1 (hval.symm.trans ((congrArg ZMod.val h).trans ZMod.val_zero))
+  have hk01 : k0 ≠ F.smul (d, a, F.wordSub d msgWord pk) := by
+    have hne := F.coSenderKey_ne_of_ne_zero d ha0
+      ((F.coValidReceiverMsg_eq_true_iff d pk msgWord).mp hvalidM).1
+    rwa [hval, hk0] at hne
+  have hbe : (k0 == F.smul (d, a, F.wordSub d msgWord pk)) = false := beq_false_of_ne hk01
+  have hbe' : (F.smul (d, a, F.wordSub d msgWord pk) == k0) = false := beq_false_of_ne hk01.symm
+  rw [show lookupDlogK1 F d (List.range (F.order d)) pk = F.smul (d, a, F.wordSub d msgWord pk) from
+    lookupDlogK1_eq F d (List.range (F.order d)) (List.mem_range.mpr halt)
+      fun _ => List.mem_range.mp]
+  unfold coRealHandler
+  simp only [Bool.false_eq_true, ↓reduceIte, coSenderEncOracle, hvalidK, hvalidM, Bool.and_self,
+    ofBits_encNat, hk0, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
+    coLazyROHandler, List.find?_nil, List.find?_cons, hbe, hbe', beq_self_eq_true,
+    BitString.eval_sampleList, pmf_norm, Prod.map, id_eq]
+  refine (PMF.bind_congr_on_support _ _ _ fun pad0 h0 => ?_).trans (PMF.bind_const _ _)
+  refine (PMF.bind_congr_on_support _ _ _ fun pad1 h1 => ?_).trans (PMF.bind_const _ _)
+  rcases List.length_eq_one_iff.mp (BitString.length_of_mem_support_uniformList h0) with ⟨p0, rfl⟩
+  rcases List.length_eq_one_iff.mp (BitString.length_of_mem_support_uniformList h1) with ⟨p1, rfl⟩
+  exact congrArg PMF.pure (dlogBreak_decrypt_eq p0 p1 b0 b1)
 
 private theorem runWith_ideal_bind_inl {m0 m1 : List Bool} {m : ℕ}
     (k : (probOracleSpec (fun _ : Unit × List Bool => List Bool) (Sum.inl m)) →
@@ -785,251 +978,59 @@ private theorem coIdealGame_sum_eq {Desc : Type} (d : Desc)
   rw [← ENNReal.toNNReal_add (PMF.apply_ne_top _ true) (PMF.apply_ne_top _ true),
     ← ENNReal.toNNReal_add (PMF.apply_ne_top _ true) (PMF.apply_ne_top _ true), hraw]
 
-private noncomputable def zeroMsgRealKernel (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
-    (eqMsg : Bool) (a : ZMod (F.order d)) : Game :=
-  if a = 0 then PMF.pure eqMsg
-  else (BitString.uniformList 1).bind fun x => (BitString.uniformList 1).map fun y => (x == y)
-
-private theorem zeroMsgReceiver_real_eq (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
-    (b0 b1 : Bool) (n : ℕ) :
-    F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1) (fun _ _ => pure ([b0], [b1]))
-        (zeroMsgReceiver F d) n =
-      (ProbComp.eval (F.sampleExp n d)).bind fun aNat =>
-        zeroMsgRealKernel F d (b0 == b1) (aNat : ZMod (F.order d)) := by
-  simp only [coSenderRealGame, Game.withSetup, coSetupProb, zeroMsgReceiver, ProbComp.eval_bind,
-    ProbComp.eval_pure, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-    coRealHandler, Bool.false_eq_true, ↓reduceIte, coSenderEncOracle, F.isElem_encode,
-    coLazyROHandler, List.find?_nil, BitString.eval_sampleList, PMF.pure_bind, PMF.pure_map,
-    PMF.bind_map, PMF.map_bind, PMF.bind_bind, Prod.map_apply, id_eq, Function.comp_def]
-  refine congrArg (PMF.bind _) (funext fun aNat => ?_)
-  set a : ZMod (F.order d) := (aNat : ZMod (F.order d))
-  have hsk : ofBits (encNat aNat) = aNat := by rw [encNat_apply, ofBits_bits]
-  have hk0 : F.smul (d, aNat, F.encode d 0) = F.encode d 0 := by
-    rw [F.smul_encode, smul_zero]
-  have hpk : F.smul (d, aNat, F.encode d (F.generator d)) = F.encode d (a • F.generator d) :=
-    F.smul_encode d aNat (F.generator d)
-  have hk1 : F.smul (d, aNat, F.wordSub d (F.encode d 0) (F.encode d (a • F.generator d))) =
-      F.encode d (-(a * a) • F.generator d) := by
-    rw [F.wordSub_encode, F.smul_encode, zero_sub, smul_neg, smul_smul, neg_smul]
-  simp only [hsk, hpk, hk0, hk1]
-  by_cases ha : a = 0
-  · simp only [zeroMsgRealKernel, ha, ↓reduceIte, zero_mul, neg_zero, zero_smul, List.find?_cons,
-      beq_self_eq_true, ProbComp.eval_pure, PMF.pure_bind, Prod.map_apply, id_eq]
-    refine (PMF.bind_congr_on_support _ _ _ fun pad hpad => ?_).trans (PMF.bind_const _ _)
-    rcases List.length_eq_one_iff.mp (BitString.length_of_mem_support_uniformList hpad) with
-      ⟨p, rfl⟩
-    have hchk : ∀ p b0 b1 : Bool,
-        let w0 := encSilentOption encCOCiphertextPair (some ⟨[false], [false]⟩)
-        let w1 := encSilentOption encCOCiphertextPair (some ⟨[true], [true]⟩)
-        let ct := List.take (max w0.length w1.length) (encSilentOption encCOCiphertextPair
-          (some ⟨BitString.listXor 1 [List.take 1 [p], [b0]],
-            BitString.listXor 1 [List.take 1 [p], [b1]]⟩))
-        ((ct == w0) || (ct == w1)) = (b0 == b1) := by
-      intro p b0 b1; cases p <;> cases b0 <;> cases b1 <;> decide
-    exact congrArg PMF.pure (hchk p b0 b1)
-  · have hne : F.encode d 0 ≠ F.encode d (-(a * a) • F.generator d) := by
-      intro heq
-      have h0 := F.encode_injective d heq
-      rw [← zero_smul (ZMod (F.order d)) (F.generator d)] at h0
-      have hsq := F.smul_generator_injective d h0
-      have : Fact (Nat.Prime (F.order d)) := ⟨F.prime_order d⟩
-      exact ha (mul_self_eq_zero.mp (neg_eq_zero.mp hsq.symm))
-    simp only [zeroMsgRealKernel, ha, ↓reduceIte, List.find?_cons, beq_false_of_ne hne,
-      List.find?_nil, ProbComp.eval_bind, BitString.eval_sampleList, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind, Prod.map_apply, id_eq]
-    have hstep : ((BitString.uniformList 1).bind fun pad0 =>
-        (BitString.uniformList 1).bind fun pad1 =>
-          PMF.pure (BitString.listXor 1 [pad0, [b0]] == BitString.listXor 1 [pad1, [b1]])) =
-        (BitString.uniformList 1).bind fun x =>
-          (BitString.uniformList 1).map fun y => (x == y) := by
-      have hinner (x : List Bool) :
-          ((BitString.uniformList 1).bind fun pad1 =>
-            PMF.pure (x == BitString.listXor 1 [pad1, [b1]])) =
-          (BitString.uniformList 1).map fun y => (x == y) := by
-        conv_rhs => rw [← BitString.uniformList_map_listXor 1 [b1]]
-        rw [PMF.map_comp]
-        rfl
-      conv_lhs =>
-        arg 2
-        ext pad0
-        rw [hinner (BitString.listXor 1 [pad0, [b0]])]
-      conv_rhs => lhs; rw [← BitString.uniformList_map_listXor 1 [b0]]
-      simp only [PMF.bind_map, Function.comp_def]
-    refine (PMF.bind_congr_on_support _ _ _ fun pad0 h0 =>
-      PMF.bind_congr_on_support _ _ _ fun pad1 h1 => ?_).trans hstep
-    rw [List.take_of_length_le (BitString.length_of_mem_support_uniformList h0).le,
-      List.take_of_length_le (BitString.length_of_mem_support_uniformList h1).le]
-    exact congrArg PMF.pure (zeroMsgReceiver_check_len1
-      (BitString.length_listXor _ _) (BitString.length_listXor _ _))
-
-private theorem zeroMsgUniform_diff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
-    let U (eqMsg : Bool) := (PMF.uniformOfFintype (ZMod (F.order d))).bind
-      (zeroMsgRealKernel F d eqMsg)
-    Game.succProbability (U true) =
-      ((F.order d : ℝ≥0)⁻¹) + Game.succProbability (U false) := by
-  dsimp only
-  have hraw :
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind (zeroMsgRealKernel F d true)) true =
-        ((F.order d : ℝ≥0∞)⁻¹) +
-          ((PMF.uniformOfFintype (ZMod (F.order d))).bind (zeroMsgRealKernel F d false)) true := by
-    simp only [PMF.bind_apply]
-    rw [tsum_eq_add_tsum_ite (0 : ZMod (F.order d)),
-      tsum_eq_add_tsum_ite (0 : ZMod (F.order d))]
-    simp only [zeroMsgRealKernel, ↓reduceIte, PMF.pure_apply, zero_add, mul_one,
-      PMF.uniformOfFintype_apply, ZMod.card]
-    congr 1
-    refine tsum_congr fun a => ?_
-    by_cases ha : a = 0 <;> simp [ha]
-  have hinv_ne : ((F.order d : ℝ≥0∞)⁻¹) ≠ ⊤ := by
-    simpa [ENNReal.inv_eq_top] using (F.prime_order d).ne_zero
-  simp only [Game.succProbability, hraw, ENNReal.toNNReal_add hinv_ne (PMF.apply_ne_top _ true),
-    ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
-
-/-- **Computational ROM sender privacy fails on any fixed group**: the `CDH` / `DDH` hardness
-hypothesis in `CDH.coSenderPrivacy` and `DDH.coSenderPrivacy` is load-bearing. -/
-theorem not_coSenderPrivacy_const (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
+/-- **Computational ROM sender privacy fails on any fixed odd prime-order group**: the `CDH` /
+`DDH` hardness hypothesis in `CDH.coSenderPrivacy` and `DDH.coSenderPrivacy` is load-bearing. -/
+theorem not_coSenderPrivacy_const (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (hq2 : 2 < F.order d) :
     ¬ F.COSenderPrivacy (fun _ => PMF.pure d) (fun _ => 1) := by
   intro hsec
-  obtain ⟨sim, _, hsim⟩ := hsec (zeroMsgReceiver F d) (isOraclePPT_zeroMsgReceiver F d)
-  have hgen (b0 b1 : Bool) : Negligible fun n =>
-      Game.advantage
-        (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-          (fun _ _ => pure ([b0], [b1])) (zeroMsgReceiver F d) n)
-        (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([b0], [b1])) sim n) :=
-    hsim (fun _ _ => pure ([b0], [b1])) (ComputableInPolyTime.const _).isPPTOn (by
-      intro n d' m hm
-      simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hm
-      subst hm
-      exact ⟨rfl, rfl⟩)
+  obtain ⟨sim, _, hsim⟩ := hsec (dlogBreakReceiver F d) (isOraclePPT_dlogBreakReceiver F d)
+  let real (b0 b1 : Bool) (n : ℕ) := F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
+    (fun _ _ => pure ([b0], [b1])) (dlogBreakReceiver F d) n
+  let idealG (b0 b1 : Bool) (n : ℕ) :=
+    coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([b0], [b1])) sim n
+  let adv (b0 b1 : Bool) (n : ℕ) := Game.advantage (real b0 b1 n) (idealG b0 b1 n)
+  have hgen (b0 b1 : Bool) : Negligible (adv b0 b1) :=
+    hsim (fun _ _ => pure ([b0], [b1])) (ComputableInPolyTime.const _).isPPTOn
+      fun _ _ _ hm => by simp_all [ProbComp.eval_pure]
   have hneg_sum : Negligible fun n =>
-      (4 : ℝ≥0) / 2 ^ n +
-        (Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([false], [false])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [false])) sim n) +
-        Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([true], [true])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [true])) sim n) +
-        Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([false], [true])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [true])) sim n) +
-        Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([true], [false])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [false])) sim n)) := by
+      adv false false n + adv true true n + adv false true n + adv true false n := by
     have h00 := hgen false false
     have h11 := hgen true true
     have h01 := hgen false true
     have h10 := hgen true false
     negligible
-  have hlower (n : ℕ) : (2 : ℝ≥0) * ((F.order d : ℝ≥0)⁻¹) ≤
-      (4 : ℝ≥0) / 2 ^ n +
-        (Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([false], [false])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [false])) sim n) +
-        Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([true], [true])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [true])) sim n) +
-        Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([false], [true])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [true])) sim n) +
-        Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([true], [false])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [false])) sim n)) := by
-    have hadv (b0 b1 : Bool) :
-        Game.advantage
-          ((PMF.uniformOfFintype (ZMod (F.order d))).bind (zeroMsgRealKernel F d (b0 == b1)))
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([b0], [b1])) sim n) ≤
-        1 / 2 ^ n + Game.advantage
-          (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([b0], [b1])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([b0], [b1])) sim n) := by
-      have hs := F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d
-        (zeroMsgRealKernel F d (b0 == b1))
-      rw [← zeroMsgReceiver_real_eq F d b0 b1 n, Game.advantage_comm] at hs
-      exact (Game.advantage_triangle _ _ _).trans (add_le_add hs le_rfl)
-    have hdiff := zeroMsgUniform_diff F d
-    have hideal := coIdealGame_sum_eq d sim n
-    have hle_b (g1 g2 : Game) :
-        ((Game.succProbability g1 : ℝ) - (Game.succProbability g2 : ℝ)) ≤
-          (Game.advantage g1 g2 : ℝ) := by
-      have h1 := Game.succProbability_le_add_of_advantage_le (le_refl (Game.advantage g1 g2))
-      have h1R : (Game.succProbability g1 : ℝ) ≤
-          (Game.succProbability g2 : ℝ) + (Game.advantage g1 g2 : ℝ) := by exact_mod_cast h1
-      linarith
-    have hle_b' (g1 g2 : Game) :
-        ((Game.succProbability g2 : ℝ) - (Game.succProbability g1 : ℝ)) ≤
-          (Game.advantage g1 g2 : ℝ) := by
-      rw [Game.advantage_comm]; exact hle_b g2 g1
-    have h00 : (Game.succProbability ((PMF.uniformOfFintype (ZMod (F.order d))).bind
-            (zeroMsgRealKernel F d true)) : ℝ) -
-        (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([false], [false])) sim n) : ℝ) ≤
-        (1 / 2 ^ n : ℝ) + (Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([false], [false])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [false])) sim n) :
-            ℝ) := by
-      have h := (hle_b _ _).trans (by exact_mod_cast hadv false false)
-      simpa using h
-    have h11 : (Game.succProbability ((PMF.uniformOfFintype (ZMod (F.order d))).bind
-            (zeroMsgRealKernel F d true)) : ℝ) -
-        (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([true], [true])) sim n) : ℝ) ≤
-        (1 / 2 ^ n : ℝ) + (Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([true], [true])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [true])) sim n) :
-            ℝ) := by
-      have h := (hle_b _ _).trans (by exact_mod_cast hadv true true)
-      simpa using h
-    have h01 : (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([false], [true])) sim n) : ℝ) -
-        (Game.succProbability ((PMF.uniformOfFintype (ZMod (F.order d))).bind
-          (zeroMsgRealKernel F d false)) : ℝ) ≤
-        (1 / 2 ^ n : ℝ) + (Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([false], [true])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [true])) sim n) :
-            ℝ) := by
-      have h := (hle_b' _ _).trans (by exact_mod_cast hadv false true)
-      simpa using h
-    have h10 : (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([true], [false])) sim n) : ℝ) -
-        (Game.succProbability ((PMF.uniformOfFintype (ZMod (F.order d))).bind
-          (zeroMsgRealKernel F d false)) : ℝ) ≤
-        (1 / 2 ^ n : ℝ) + (Game.advantage (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-            (fun _ _ => pure ([true], [false])) (zeroMsgReceiver F d) n)
-          (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [false])) sim n) :
-            ℝ) := by
-      have h := (hle_b' _ _).trans (by exact_mod_cast hadv true false)
-      simpa using h
-    have hdiffR : (Game.succProbability ((PMF.uniformOfFintype (ZMod (F.order d))).bind
-          (zeroMsgRealKernel F d true)) : ℝ) =
-        ((F.order d : ℝ)⁻¹) + (Game.succProbability ((PMF.uniformOfFintype (ZMod (F.order d))).bind
-          (zeroMsgRealKernel F d false)) : ℝ) := by
-      simpa using congrArg (fun x : ℝ≥0 => (x : ℝ)) hdiff
-    have hidealR :
-        (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([false], [false])) sim n) : ℝ) +
-        (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([true], [true])) sim n) : ℝ) =
-        (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([false], [true])) sim n) : ℝ) +
-        (Game.succProbability (coSenderIdealGame (fun _ => PMF.pure d)
-          (fun _ _ => pure ([true], [false])) sim n) : ℝ) := by
-      simpa using congrArg (fun x : ℝ≥0 => (x : ℝ)) hideal
+  have hlower (n : ℕ) : (2 : ℝ≥0) ≤
+      adv false false n + adv true true n + adv false true n + adv true false n := by
+    let ideal (b0 b1 : Bool) := Game.succProbability (idealG b0 b1 n)
+    have hsum : (ideal false false : ℝ) + ideal true true =
+        ideal false true + ideal true false := by
+      exact_mod_cast coIdealGame_sum_eq d sim n
+    have hbd (b0 b1 : Bool) :
+        (if b0 = b1 then (1 : ℝ) else 0) ≤ ideal b0 b1 + adv b0 b1 n ∧
+          (ideal b0 b1 : ℝ) ≤ (if b0 = b1 then 1 else 0) + adv b0 b1 n := by
+      have h1 := Game.succProbability_le_add_of_advantage_le (le_refl (adv b0 b1 n))
+      have h2 := Game.succProbability_le_add_of_advantage_le
+        (show _ ≤ adv b0 b1 n from (Game.advantage_comm (idealG b0 b1 n) (real b0 b1 n)).le)
+      have hreal : Game.succProbability (PMF.pure (b0 == b1)) = if b0 = b1 then 1 else 0 := by
+        cases b0 <;> cases b1 <;> simp [Game.succProbability]
+      dsimp only [real] at h1 h2
+      rw [eval_dlogBreakReceiver_real F d hq2 b0 b1 n, hreal] at h1 h2
+      exact ⟨by exact_mod_cast h1, by exact_mod_cast h2⟩
+    have h00 : (1 : ℝ) ≤ ideal false false + adv false false n := by simpa using (hbd false false).1
+    have h11 : (1 : ℝ) ≤ ideal true true + adv true true n := by simpa using (hbd true true).1
+    have h01 : (ideal false true : ℝ) ≤ adv false true n := by simpa using (hbd false true).2
+    have h10 : (ideal true false : ℝ) ≤ adv true false n := by simpa using (hbd true false).2
     rw [← NNReal.coe_le_coe]
-    simp only [NNReal.coe_mul, NNReal.coe_add, NNReal.coe_div, NNReal.coe_pow, NNReal.coe_ofNat,
-      NNReal.coe_inv, NNReal.coe_natCast]
-    have h4 : (4 : ℝ) / 2 ^ n = 1 / 2 ^ n + 1 / 2 ^ n + 1 / 2 ^ n + 1 / 2 ^ n := by ring
+    push_cast
     linarith
-  have hconst : Negligible fun _ : ℕ => (2 : ℝ≥0) * ((F.order d : ℝ≥0)⁻¹) := by
-    negligible using hlower
-  exact not_negligible_const
-    (mul_ne_zero (by norm_num) (inv_ne_zero (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero)))
-    hconst
+  exact not_negligible_const (by norm_num)
+    (show Negligible fun _ : ℕ => (2 : ℝ≥0) by negligible using hlower)
 
 /-! ### Concrete security, `< 1` regime, and sharpness checks on `d23` -/
 
 -- Positive receiver concrete `< 1` regime (`2 / 2 ^ 2 = 1 / 2 < 1`), exact `0`-error malformed-key
--- invariance (`[false]` on `d23`), and odd-order nonzero bias witness (`order = 11 ≠ 2`).
+-- invariance (`[false]` on `d23`), and nonzero modular-sampling bias witness (`11 - 1 = 10 ≠ 2^k`).
 example :
     ((2 : ℝ≥0) / 2 ^ 2) < 1 ∧
       Cslib.Crypto.Game.IndistinguishableWithin
@@ -1041,10 +1042,12 @@ example :
       ∃ B : Probability.ControlTime.ControlProfile, PolynomiallyBounded B.profile ∧
         ¬ Cslib.Crypto.Game.IndistinguishableWithin
           (fun D k => schnorrDecodableGroups.coReceiverGame (fun _ => PMF.pure d23)
-            (fun d => schnorrDecodableGroups.encode d (schnorrDecodableGroups.generator d))
+            (fun d => schnorrDecodableGroups.encode d
+              ((-2 : ZMod (schnorrDecodableGroups.order d)) • schnorrDecodableGroups.generator d))
             false D k)
           (fun D k => schnorrDecodableGroups.coReceiverGame (fun _ => PMF.pure d23)
-            (fun d => schnorrDecodableGroups.encode d (schnorrDecodableGroups.generator d))
+            (fun d => schnorrDecodableGroups.encode d
+              ((-2 : ZMod (schnorrDecodableGroups.order d)) • schnorrDecodableGroups.generator d))
             true D k)
           (fun n B D => Probability.ControlTime.WithinControlProfile
             (encProd schnorrDecodableGroups.encDesc (encOption encBits)) encBool
@@ -1056,8 +1059,14 @@ example :
     simp only [PMF.support_pure, Set.mem_singleton_iff] at hd
     rw [hd]
     exact d23_invalid_words.1
-  · obtain ⟨B, hB, hnot⟩ :=
-      schnorrDecodableGroups.not_coReceiver_indistinguishableWithin_lt_bias d23 (by decide)
+  · have hpow : ∀ k : ℕ, schnorrDecodableGroups.order d23 - 1 ≠ 2 ^ k := by
+      intro k hk
+      have h5 : 5 ∣ 2 ^ k := by
+        rw [← hk]
+        decide
+      exact absurd ((by decide : Nat.Prime 5).dvd_of_dvd_pow h5) (by decide)
+    obtain ⟨B, hB, hnot⟩ :=
+      schnorrDecodableGroups.not_coReceiver_indistinguishableWithin_lt_bias d23 hpow
     exact ⟨B, hB, hnot (ε := fun _ _ => 0) 0 (by positivity)⟩
 
 -- Concrete Square-DH and CDH-backed `< 1` sender-privacy parameter regimes.
@@ -1081,14 +1090,14 @@ example {εCDH : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
       PolynomiallyBounded (r 0).zeroCDH.profile ∧ PolynomiallyBounded (r 0).sqCDH.profile ∧
       (∀ k, schnorrDecodableGroups.WithinCOControlResources true (fun _ => PMF.pure d23)
         (fun _ _ => pure ([false], [false])) k (r k)
-        (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true])) ∧
+        (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true])) ∧
       Cslib.Crypto.Game.advantage
         (schnorrDecodableGroups.coSenderRealGame (fun _ => PMF.pure d23) (fun _ => 1)
           (fun _ _ => pure ([false], [false]))
-          (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true]) n)
+          (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true]) n)
         (coSenderIdealGame (fun _ => PMF.pure d23) (fun _ _ => pure ([false], [false]))
           (schnorrDecodableGroups.coSim (fun _ => 1)
-            (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true])) n) ≤
+            (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true])) n) ≤
         coSenderControlError εCDH n (r n) := by
   have hgen : IsPPTOn (encProd encUnary schnorrDecodableGroups.encDesc) (encProd encBits encBits)
       (fun _ : ℕ × schnorrDecodableGroups.Desc => pure ([false], [false])) := by
@@ -1108,7 +1117,7 @@ example {εCDH : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
   obtain ⟨pkBound, c, deg, zeroCDH, sqCDH, hzPoly, hsPoly, hw⟩ :=
     schnorrDecodableGroups.exists_withinCOControlResources_of_isOraclePPT true
       (fun _ => PMF.pure d23) (gen := fun _ _ => pure ([false], [false])) hgen
-      (schnorrDecodableGroups.isOraclePPT_coZeroKeySenderDistinguisher d23 1 [true]) _ hsetup
+      (schnorrDecodableGroups.isOraclePPT_coChoiceZeroSenderDistinguisher d23 1 [true]) _ hsetup
   refine ⟨fun k => ⟨(schnorrDecodableGroups.encDesc d23).length, pkBound k, c, deg, zeroCDH, sqCDH⟩,
     hzPoly, hsPoly, hw, ?_⟩
   exact schnorrDecodableGroups.coSender_indistinguishableWithin_of_reduction_le
@@ -1126,38 +1135,55 @@ private noncomputable def dummyZeroQuerySim (F : DecodablePrimeOrderGroupFamily)
     (ProbOracleComp.runState (R n (encProd F.encDesc encBits (d, F.encode d 0)))
       (fun (_ : Bool × List Bool) (_ : Unit) => pure ([], ()))).run ()
 
-private theorem eval_coSenderIdealGame_coSim_coZeroKeySenderDistinguisher
-    (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (w0 m0 m1 : List Bool)
-    (hm0 : m0.length = 1) (n : ℕ) :
+private theorem eval_coSenderIdealGame_coSim_coChoiceZeroSenderDistinguisher
+    (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (hq2 : 2 < F.order d)
+    (w0 m0 m1 : List Bool) (hm0 : m0.length = 1) (n : ℕ) :
     coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure (m0, m1))
-        (F.coSim (fun _ => 1) (F.coZeroKeySenderDistinguisher d 1 w0)) n =
+        (F.coSim (fun _ => 1) (F.coChoiceZeroSenderDistinguisher d 1 w0)) n =
       PMF.pure (decide (m0 = w0)) := by
   have hfold := F.eval_runState_coSim (fun _ => 1)
-    (F.coZeroKeySenderDistinguisher d 1 w0) m0 m1 n d
+    (F.coChoiceZeroSenderDistinguisher d 1 w0) m0 m1 n d
   simp only [coSenderIdealGame, Game.withSetup, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.pure_bind]
   change (ProbComp.eval ((ProbOracleComp.runState
-    (F.coSim (fun _ => 1) (F.coZeroKeySenderDistinguisher d 1 w0) n d)
+    (F.coSim (fun _ => 1) (F.coChoiceZeroSenderDistinguisher d 1 w0) n d)
     (coIdealOTHandler m0 m1)).run false)).map Prod.fst = _
   rw [hfold]
-  refine (PMF.bind_congr_on_support _ _ _ fun a _ => ?_).trans (PMF.bind_const _ _)
-  simp only [coZeroKeySenderDistinguisher, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
-    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure]
-  rw [F.coSimJointHandler_ot_none_none rfl (F.isElem_encode d 0) rfl rfl]
+  refine (PMF.bind_congr_on_support _ _ _ fun a ha => ?_).trans (PMF.bind_const _ _)
+  obtain ⟨_, halt⟩ := F.mem_support_sampleNonzeroExp n d ha
+  set pk := F.encode d ((a : ZMod (F.order d)) • F.generator d)
+  have hdecPk : ((Decoder.bits.pair Decoder.bits).decode (encProd F.encDesc encBits (d, pk))).2 =
+      pk := by
+    have h := (Decoder.bits.pair Decoder.bits).decode_enc (F.encDesc d, pk)
+    simpa [encProd_apply, encBits_apply] using congrArg Prod.snd h
+  simp only [coChoiceZeroSenderDistinguisher, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
+    hdecPk]
+  set gWord := F.encode d (F.generator d)
+  set msgWord := if pk == gWord then F.smul (d, 2, gWord) else gWord
+  set recvKey := if pk == gWord then F.smul (d, 2, pk) else pk
+  obtain ⟨hvalidM, hk0⟩ := F.coChoiceZero_msg_spec d hq2 a
+  have hvalidM' : F.coValidReceiverMsg d (F.coKeysOfExp d (a : ZMod (F.order d))).publicKey
+      msgWord = true := by
+    rw [coKeysOfExp_publicKey]
+    exact hvalidM
+  rw [F.coSimJointHandler_ot_none_none rfl hvalidM' rfl rfl]
   simp only [PMF.map_bind, PMF.bind_bind, PMF.bind_map]
   refine (PMF.bind_congr_on_support _ _ _ fun ct0 hct0 => ?_).trans (PMF.bind_const _ _)
   refine (PMF.bind_congr_on_support _ _ _ fun ct1 hct1 => ?_).trans (PMF.bind_const _ _)
   have hct0len : ct0.length = 1 := BitString.length_of_mem_support_uniformList hct0
   have hct1len : ct1.length = 1 := BitString.length_of_mem_support_uniformList hct1
-  have hk0 : F.smul (d, ofBits (F.coKeysOfExp d (a : ZMod (F.order d))).secretKey, F.encode d 0) =
-      F.encode d 0 := by
-    simp only [ofBits_coKeysOfExp_secretKey, F.smul_encode, smul_zero]
-  rw [hk0]
+  have hval : (a : ZMod (F.order d)).val = a := ZMod.val_natCast_of_lt halt
+  have hk0' : F.smul (d, ofBits (F.coKeysOfExp d (a : ZMod (F.order d))).secretKey, msgWord) =
+      recvKey := by
+    rw [ofBits_coKeysOfExp_secretKey, hval]
+    exact hk0
+  rw [hk0']
   simp only [Function.comp_apply, Prod.map_apply, id_eq]
-  have hhit : coPendHit ⟨[], true, some (F.encode d 0, ct0),
+  have hhit : coPendHit ⟨[], true, some (recvKey, ct0),
       some (F.smul (d, ofBits (F.coKeysOfExp d (a : ZMod (F.order d))).secretKey,
-        F.wordSub d (F.encode d 0) (F.coKeysOfExp d (a : ZMod (F.order d))).publicKey), ct1),
-      false⟩ (F.encode d 0) = some (false, ct0) :=
+        F.wordSub d msgWord (F.coKeysOfExp d (a : ZMod (F.order d))).publicKey), ct1),
+      false⟩ recvKey = some (false, ct0) :=
     coPendHit_of_pend0 rfl
   rw [F.coSimJointHandler_ro_hit rfl rfl hhit]
   simp only [Function.comp_apply, Prod.map_apply, id_eq, PMF.pure_bind, PMF.pure_map,
@@ -1183,42 +1209,43 @@ example (F : DecodablePrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
   CDH.coSenderPrivacy hCDH hdesc hsetup (ComputableInPolyTime.const 1)
 
 -- Positive sharp `1`-OT-query witness: `coSim (fun _ => 1)` achieves exact `0` advantage against
--- `coZeroKeySenderDistinguisher d23 1 [true]` on both `([true], [false])` and `([false], [false])`,
--- and `dummyZeroQuerySim` achieves exact `0` advantage on constant `0`-query receivers (so the
--- constant-receiver shortcut fails once `S` depends on `R`).
+-- `coChoiceZeroSenderDistinguisher d23 1 [true]` on both `([true], [false])` and
+-- `([false], [false])`, and `dummyZeroQuerySim` achieves exact `0` advantage on constant `0`-query
+-- receivers (so the constant-receiver shortcut fails once `S` depends on `R`).
 example (n : ℕ) :
     IsOraclePPTOn (encProd encUnary schnorrDecodableGroups.encDesc) encBool
       (fun p => schnorrDecodableGroups.coSim (fun _ => 1)
-        (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true]) p.1 p.2) ∧
+        (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true]) p.1 p.2) ∧
     Cslib.Crypto.Game.advantage
       (schnorrDecodableGroups.coSenderRealGame (fun _ => PMF.pure d23) (fun _ => 1)
         (fun _ _ => pure ([true], [false]))
-        (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true]) n)
+        (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true]) n)
       (coSenderIdealGame (fun _ => PMF.pure d23) (fun _ _ => pure ([true], [false]))
         (schnorrDecodableGroups.coSim (fun _ => 1)
-          (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true])) n) = 0 ∧
+          (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true])) n) = 0 ∧
     Cslib.Crypto.Game.advantage
       (schnorrDecodableGroups.coSenderRealGame (fun _ => PMF.pure d23) (fun _ => 1)
         (fun _ _ => pure ([false], [false]))
-        (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true]) n)
+        (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true]) n)
       (coSenderIdealGame (fun _ => PMF.pure d23) (fun _ _ => pure ([false], [false]))
         (schnorrDecodableGroups.coSim (fun _ => 1)
-          (schnorrDecodableGroups.coZeroKeySenderDistinguisher d23 1 [true])) n) = 0 ∧
+          (schnorrDecodableGroups.coChoiceZeroSenderDistinguisher d23 1 [true])) n) = 0 ∧
     (∀ b : Bool, Cslib.Crypto.Game.advantage
       (schnorrDecodableGroups.coSenderRealGame (fun _ => PMF.pure d23) (fun _ => 1)
         (fun _ _ => pure ([true], [false])) (fun _ _ => pure b) n)
       (coSenderIdealGame (fun _ => PMF.pure d23) (fun _ _ => pure ([true], [false]))
         (dummyZeroQuerySim schnorrDecodableGroups (fun _ _ => pure b)) n) = 0) := by
   refine ⟨schnorrDecodableGroups.isOraclePPTOn_coSim (ComputableInPolyTime.const 1)
-      (schnorrDecodableGroups.isOraclePPT_coZeroKeySenderDistinguisher d23 1 [true]), ?_, ?_, ?_⟩
-  · rw [schnorrDecodableGroups.eval_coSenderRealGame_coZeroKeySenderDistinguisher (msgLen := 1)
-        d23 [true] [true] [false] rfl n,
-      eval_coSenderIdealGame_coSim_coZeroKeySenderDistinguisher schnorrDecodableGroups d23 [true]
-        [true] [false] rfl n, Cslib.Crypto.Game.advantage_self]
-  · rw [schnorrDecodableGroups.eval_coSenderRealGame_coZeroKeySenderDistinguisher (msgLen := 1)
-        d23 [true] [false] [false] rfl n,
-      eval_coSenderIdealGame_coSim_coZeroKeySenderDistinguisher schnorrDecodableGroups d23 [true]
-        [false] [false] rfl n, Cslib.Crypto.Game.advantage_self]
+      (schnorrDecodableGroups.isOraclePPT_coChoiceZeroSenderDistinguisher d23 1 [true]),
+      ?_, ?_, ?_⟩
+  · rw [schnorrDecodableGroups.eval_coSenderRealGame_coChoiceZeroSenderDistinguisher (msgLen := 1)
+        d23 (by decide) [true] [true] [false] rfl n,
+      eval_coSenderIdealGame_coSim_coChoiceZeroSenderDistinguisher schnorrDecodableGroups d23
+        (by decide) [true] [true] [false] rfl n, Cslib.Crypto.Game.advantage_self]
+  · rw [schnorrDecodableGroups.eval_coSenderRealGame_coChoiceZeroSenderDistinguisher (msgLen := 1)
+        d23 (by decide) [true] [false] [false] rfl n,
+      eval_coSenderIdealGame_coSim_coChoiceZeroSenderDistinguisher schnorrDecodableGroups d23
+        (by decide) [true] [false] [false] rfl n, Cslib.Crypto.Game.advantage_self]
   · intro b
     simp only [coSenderRealGame, coSenderIdealGame, Game.withSetup, dummyZeroQuerySim,
       ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_map, ProbOracleComp.eval_runState,
@@ -1258,10 +1285,10 @@ example :
         (fun _ (q : ℕ) R => IsOraclePPT encBool R ∧ ∀ m input, (R m input).IsQueryBounded q)
         (fun _ _ => (1 / 4 : ℝ≥0))) :=
   ⟨schnorrDecodableGroups.not_coSender_indistinguishableWithin_zeroQuerySim
-      d23 (dummyZeroQuerySim schnorrDecodableGroups) (n := 0) (q := 2)
+      d23 (by decide) (dummyZeroQuerySim schnorrDecodableGroups) (n := 0) (q := 2)
       (fun _ => ProbOracleComp.IsQueryBounded.sample _) le_rfl (by norm_num),
     schnorrDecodableGroups.not_coSender_indistinguishableWithin_zeroQuerySim
-      d23 (fun _ _ _ => pure false) (n := 0) (q := 2)
+      d23 (by decide) (fun _ _ _ => pure false) (n := 0) (q := 2)
       (fun _ => OracleComp.IsCostBounded.pure false 0) le_rfl (by norm_num)⟩
 
 end CslibFrontierTests.Crypto.ChouOrlandiOTSecurity

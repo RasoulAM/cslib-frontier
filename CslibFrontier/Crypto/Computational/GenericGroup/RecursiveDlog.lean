@@ -15,7 +15,7 @@ import CslibFrontier.Foundations.Data.Nat.HalvingRecurrence
 /-!
 # Recursive discrete logarithm in prime-power-order groups
 
-Algorithm RDL (`recursiveDlog`) of [BonehShoup2023], Section 16.1.2.1 (pp. 684–686), over
+Algorithm RDL (`recursiveDlog`) of [BonehShoup2023], Section 16.1.2.1 (pp. 684-685), over
 `GroupOracleSpec n S`: given a base `g` of order `q ^ e`, a target `u = α • g`, and a base-case
 program `base` for order `q`, `recursiveDlog` splits `e` into `⌊e / 2⌋` and `e - ⌊e / 2⌋`,
 computing `u · g^(-β)` as `u · g^(q^e - β)` via `power` and `product`.
@@ -40,7 +40,7 @@ costed, and no machine-model bound is claimed.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023],
-  Section 16.1.2.1, pp. 684–686.
+  Section 16.1.2.1, pp. 684-685.
 -/
 
 public section

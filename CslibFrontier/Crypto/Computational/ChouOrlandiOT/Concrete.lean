@@ -12,8 +12,8 @@ public import CslibFrontier.Computability.Probabilistic.Oracle.Time
 public import CslibFrontier.Crypto.Computational.ChouOrlandiOT.Security
 public import CslibFrontier.Crypto.Computational.DiffieHellman.WordControlConcrete
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
@@ -32,9 +32,9 @@ Packages `CslibFrontier.Crypto.Computational.ChouOrlandiOT.Scheme` and
 * **Concrete statistical receiver privacy:** `coReceiverGame`, `coReceiver_indistinguishableWithin`
   (`(2 : ℝ≥0) / 2 ^ n` over arbitrary `{Resource}` and `Within`),
   `coReceiver_invalidKey_indistinguishableWithin` (exact `0` error on malformed keys), and the
-  `0`-query uniform strict-PPT distinguisher `coReceiverZeroElemDistinguisher` achieving nonzero
-  advantage at least `((2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹)` on every odd-order group
-  (`advantage_coReceiverZeroElemDistinguisher_ge`,
+  `0`-query uniform strict-PPT distinguisher `coReceiverBiasDistinguisher` achieving nonzero
+  advantage at least `((2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹)` whenever `F.order d - 1`
+  is not a power of `2` (`advantage_coReceiverBiasDistinguisher_ge`,
   `not_coReceiver_indistinguishableWithin_lt_bias`).
 * **Concrete ROM sender-privacy bounds (`IsQueryBounded` / `ComputesOracleInTimeOn`):** explicit
   pointwise advantage inequalities from arbitrary query bounds
@@ -54,19 +54,20 @@ Packages `CslibFrontier.Crypto.Computational.ChouOrlandiOT.Scheme` and
   `cdh_coSenderPrivacy_of_wordControlWithin` via
   `PrimeOrderGroupFamily.cdh_of_wordControlWithin`.
 * **Sharp `0` vs `1` ideal-OT query threshold for sender privacy:** the `2`-query uniform strict
-  oracle-PPT receiver `coZeroKeySenderDistinguisher` (`1` OT query at `F.encode d 0` and `1` RO
-  query at `F.encode d 0`) recovers `m₀` with probability `1`
-  (`eval_coSenderRealGame_coZeroKeySenderDistinguisher`), establishing distinguishing advantage at
-  least `1 / 2` against every receiver-dependent simulator `S R` (shared across message generators)
-  making `0` queries to `coIdealOTHandler`
-  (`half_le_max_advantage_coZeroKeySenderDistinguisher_of_zeroQuery`,
+  oracle-PPT receiver `coChoiceZeroSenderDistinguisher` (`1` OT query at a valid non-identity,
+  non-public-key group element `k • g` with `k ∈ {1, 2}` and `1` RO query at `k • pk`) recovers
+  `m₀` with probability `1` on every odd prime-order group
+  (`eval_coSenderRealGame_coChoiceZeroSenderDistinguisher`), establishing distinguishing advantage
+  at least `1 / 2` against every receiver-dependent simulator `S R` (shared across message
+  generators) making `0` queries to `coIdealOTHandler`
+  (`half_le_max_advantage_coChoiceZeroSenderDistinguisher_of_zeroQuery`,
   `not_coSender_indistinguishableWithin_zeroQuerySim`).
 
 ## Main definitions
 
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coReceiverGame`,
-  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coReceiverZeroElemDistinguisher`: concrete
-  receiver-privacy game and `0`-query odd-order bias distinguisher.
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coReceiverBiasDistinguisher`: concrete
+  receiver-privacy game and `0`-query non-power-of-2 bias distinguisher.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coSenderInputLen`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coSenderConcreteError`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coSenderCDHConcreteError`: explicit sender-privacy
@@ -74,16 +75,16 @@ Packages `CslibFrontier.Crypto.Computational.ChouOrlandiOT.Scheme` and
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.COControlResources`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.WithinCOControlResources`: finite-control reduction
   resource bundle and caller-supplied admissibility predicate for ROM sender privacy.
-* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coZeroKeySenderDistinguisher`: `2`-query uniform
+* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coChoiceZeroSenderDistinguisher`: `2`-query uniform
   strict oracle-PPT receiver breaking any `0`-OT-query simulator.
 
 ## Main results
 
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coReceiver_indistinguishableWithin`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.coReceiver_invalidKey_indistinguishableWithin`,
-  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_coReceiverZeroElemDistinguisher_ge`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_coReceiverBiasDistinguisher_ge`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.not_coReceiver_indistinguishableWithin_lt_bias`:
-  concrete receiver security bounds and odd-order nonzero bias separation.
+  concrete receiver security bounds and nonzero modular-sampling bias separation.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_coSender_le_of_isQueryBounded`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_coSender_cdh_le_of_isQueryBounded`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_coSender_le_of_computesOracleInTimeOn`:
@@ -93,9 +94,9 @@ Packages `CslibFrontier.Crypto.Computational.ChouOrlandiOT.Scheme` and
   `DecodablePrimeOrderGroupFamily.cdh_coSenderPrivacy_of_wordControlWithin`:
   conditional intermediate finite-control reduction steps (`#4088`, `#5285`) and asymptotic
   `COSenderPrivacy` recovery.
-* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.eval_coSenderRealGame_coZeroKeySenderDistinguisher`,
-  `DecodablePrimeOrderGroupFamily.half_le_max_advantage_coZeroKeySenderDistinguisher_of_zeroQuery`,
-  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.not_coSender_indistinguishableWithin_zeroQuerySim`:
+* `coChoiceZero_msg_spec`, `eval_coSenderRealGame_coChoiceZeroSenderDistinguisher`,
+  `half_le_max_advantage_coChoiceZeroSenderDistinguisher_of_zeroQuery`,
+  `not_coSender_indistinguishableWithin_zeroQuerySim`:
   sharp `0`-OT-query receiver-dependent simulator impossibility bound.
 
 ## Scope
@@ -170,164 +171,162 @@ theorem coReceiver_invalidKey_indistinguishableWithin (setup : ℕ → PMF F.Des
       F.coReceiverGame setup pkWord true D n := by
     unfold coReceiverGame Game.withSetup
     refine PMF.bind_congr_on_support _ _ _ fun d hd => ?_
-    simp only [coReceiverProb, hbad n d hd, Bool.false_eq_true, ↓reduceIte]
+    simp only [coReceiverProb, hbad n d hd, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   dsimp only
   rw [heq]
   simp
 
 /-- `0`-query receiver distinguisher testing whether the receiver's first message equals
-`some (F.encode d 0)`. -/
-@[expose] noncomputable def coReceiverZeroElemDistinguisher :
+`some (F.wordSub d (F.encode d 0) (F.encode d (F.generator d)))`, the encoding of
+`-(F.generator d)`. -/
+@[expose] noncomputable def coReceiverBiasDistinguisher :
     F.Desc → Option (List Bool) → ProbComp Bool :=
-  fun d msgOpt => pure (msgOpt == some (F.encode d 0))
+  fun d msgOpt =>
+    pure (msgOpt == some (F.wordSub d (F.encode d 0) (F.encode d (F.generator d))))
 
-/-- `F.coReceiverZeroElemDistinguisher` is uniformly strict PPT on
+/-- `F.coReceiverBiasDistinguisher` is uniformly strict PPT on
 `encProd F.encDesc (encOption encBits)`. -/
-theorem isPPTOn_coReceiverZeroElemDistinguisher :
+theorem isPPTOn_coReceiverBiasDistinguisher :
     IsPPTOn (encProd F.encDesc (encOption encBits)) encBool
-      (fun p => F.coReceiverZeroElemDistinguisher p.1 p.2) := by
-  have hd : ComputableInPolyTime (fun p : F.Desc × Option (List Bool) => p.1)
-      (encProd F.encDesc (encOption encBits)) F.encDesc := by fun_prop
-  have _ := PrimeOrderGroupFamily.computableInPolyTime_encode_zero hd
-  have hopt : ComputableInPolyTime (fun p : F.Desc × Option (List Bool) => some (F.encode p.1 0))
-      (encProd F.encDesc (encOption encBits)) (encOption encBits) := by fun_prop
-  have hsnd : ComputableInPolyTime (fun p : F.Desc × Option (List Bool) => p.2)
-      (encProd F.encDesc (encOption encBits)) (encOption encBits) := by fun_prop
-  exact (hsnd.beq hopt).isPPTOn
+      (fun p => F.coReceiverBiasDistinguisher p.1 p.2) := by
+  unfold coReceiverBiasDistinguisher
+  realize_ppt
 
-private theorem mod_eq_sub_one_lt_card {w q : ℕ} (hq : q.Prime) (hq2 : q ≠ 2) :
-    (Finset.univ.filter fun x : Fin (2 ^ w) => x.val % q = q - 1).card + 1 ≤
-      (Finset.univ.filter fun x : Fin (2 ^ w) => x.val % q = 0).card := by
-  have hq1 : 1 < q := hq.one_lt
-  have hndvd : ¬ q ∣ 2 ^ w := fun h =>
-    hq2 ((Nat.dvd_prime Nat.prime_two).mp (hq.dvd_of_dvd_pow h) |>.resolve_left hq.ne_one)
-  let s1 := Finset.univ.filter fun x : Fin (2 ^ w) => x.val % q = q - 1
-  let s0 := Finset.univ.filter fun x : Fin (2 ^ w) => x.val % q = 0
-  have hmod {m : ℕ} (hm : m % q = q - 1) : (m + 1) % q = 0 := by
-    rw [Nat.add_mod, hm, Nat.mod_eq_of_lt hq1, Nat.sub_add_cancel hq.pos, Nat.mod_self]
-  have hstep : ∀ x ∈ s1, x.val + 1 < 2 ^ w := fun x hx => by
-    by_contra hge
-    exact hndvd (Nat.dvd_of_mod_eq_zero
-      ((by omega : x.val + 1 = 2 ^ w) ▸ hmod (Finset.mem_filter.mp hx).2))
-  have hmem0 : (⟨0, pow_pos (by decide) w⟩ : Fin (2 ^ w)) ∈ s0 :=
-    Finset.mem_filter.mpr ⟨Finset.mem_univ _, by simp⟩
-  let f : Fin (2 ^ w) → Fin (2 ^ w) := fun x =>
-    if h : x.val + 1 < 2 ^ w then ⟨x.val + 1, h⟩ else x
-  refine Nat.add_le_of_le_sub (Finset.card_pos.mpr ⟨_, hmem0⟩) ?_
-  rw [← Finset.card_erase_of_mem hmem0]
-  refine Finset.card_le_card_of_injOn f (fun a ha => ?_) (fun a ha b hb hab => ?_)
-  · have ha' := hstep a ha
-    refine Finset.mem_erase.mpr ⟨?_, Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩⟩
-    · simp only [f, ha', ↓reduceDIte]
-      exact fun h => absurd (congrArg Fin.val h) (Nat.succ_ne_zero _)
-    · simp only [f, ha', ↓reduceDIte]
-      exact hmod (Finset.mem_filter.mp ha).2
-  · have ha' := hstep a ha
-    have hb' := hstep b hb
-    simp only [f, ha', hb', ↓reduceDIte, Fin.ext_iff] at hab
-    exact Fin.ext (by omega)
+private theorem four_lt_of_sub_one_ne_pow_two {q : ℕ} (hq : q.Prime) (hpow : ∀ k, q - 1 ≠ 2 ^ k) :
+    4 < q := by
+  have := hq.two_le
+  have : q ≠ 2 := fun h => hpow 0 (by omega)
+  have : q ≠ 3 := fun h => hpow 1 (by omega)
+  rcases hq.eq_two_or_odd with rfl | _ <;> omega
 
-private theorem eval_coReceiverZeroElemDistinguisher (n : ℕ) (d : F.Desc) (c : Bool) :
-    (F.coReceiverGame (fun _ => PMF.pure d) (fun d => F.encode d (F.generator d)) c
-      F.coReceiverZeroElemDistinguisher n) true =
-      ProbComp.eval (F.sampleExp n d) (if c then F.order d - 1 else 0) := by
-  have h2 : 2 ≤ F.order d := (F.prime_order d).two_le
-  have hsub (k : ℕ) (hk : k ∈ (ProbComp.eval (F.sampleExp n d)).support) :
-      (some (F.encode d (coReceiverMsg (F.generator d) ((1 : ZMod (F.order d)) • F.generator d)
-        (if c then 1 else 0) (k : ZMod (F.order d)))) = some (F.encode d 0)) ↔
-        k = if c then F.order d - 1 else 0 := by
-    have hklt : k < F.order d := F.toPrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp hk
-    simp only [Option.some.injEq, (F.encode_injective d).eq_iff,
-      ← zero_smul (ZMod (F.order d)) (F.generator d)]
-    have hmsg : coReceiverMsg (F.generator d) ((1 : ZMod (F.order d)) • F.generator d)
-        (if c then 1 else 0) (k : ZMod (F.order d)) =
-        (((if c then 1 else 0 : ZMod (F.order d)) + (k : ZMod (F.order d))) •
-          F.generator d) := by
-      cases c <;> simp [coReceiverMsg, add_smul, one_smul]
-    rw [hmsg, (F.smul_generator_injective d).eq_iff]
-    cases c
-    · simp only [Bool.false_eq_true, ↓reduceIte, zero_add,
-        ZMod.natCast_eq_zero_iff]
-      exact ⟨fun hdvd => Nat.eq_zero_of_dvd_of_lt hdvd hklt, fun h => h ▸ dvd_zero _⟩
-    · simp only [↓reduceIte]
-      rw [add_comm, ← Nat.cast_one, ← Nat.cast_add, ZMod.natCast_eq_zero_iff]
-      constructor
-      · intro ⟨m, hm⟩
-        have hle : F.order d ≤ k + 1 := Nat.le_of_dvd (Nat.succ_pos k) ⟨m, hm⟩
-        have hm1 : m = 1 := by nlinarith
-        omega
-      · intro hk1
-        rw [hk1, Nat.sub_add_cancel (by omega)]
-  unfold coReceiverGame Game.withSetup coReceiverZeroElemDistinguisher
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
-  rw [show F.encode d (F.generator d) =
-      F.encode d ((1 : ZMod (F.order d)) • F.generator d) by rw [one_smul],
-    F.coReceiverProb_eq_map_sampleExp]
-  simp only [PMF.bind_map, PMF.bind_apply, PMF.pure_apply, Function.comp_def,
-    Option.map_some, eq_comm (a := true), beq_iff_eq]
-  refine (tsum_congr fun k => ?_).trans (tsum_ite_eq _ _)
-  by_cases hk : k ∈ (ProbComp.eval (F.sampleExp n d)).support
-  · have hiff := hsub k hk
-    simp only [hiff, mul_ite, mul_one, mul_zero]
+private theorem mod_sub_one_lt_zero_card {w q : ℕ} (hq : q.Prime) (hpow : ∀ k, q - 1 ≠ 2 ^ k) :
+    (Finset.univ.filter fun x : Fin (2 ^ w) => x.val % (q - 1) = q - 2).card + 1 ≤
+      (Finset.univ.filter fun x : Fin (2 ^ w) => x.val % (q - 1) = 0).card := by
+  have hq4 := four_lt_of_sub_one_ne_pow_two hq hpow
+  have hstep {x : Fin (2 ^ w)} (hx : x.val % (q - 1) = q - 2) :
+      (x.val + 1) % (q - 1) = 0 ∧ x.val + 1 < 2 ^ w := by
+    have hm : (x.val + 1) % (q - 1) = 0 := by
+      rw [Nat.add_mod, hx, Nat.mod_eq_of_lt (by omega : 1 < q - 1),
+        show q - 2 + 1 = q - 1 by omega, Nat.mod_self]
+    refine ⟨hm, lt_of_le_of_ne (Nat.succ_le_of_lt x.isLt) fun h => ?_⟩
+    obtain ⟨k, _, hk⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp (Nat.dvd_of_mod_eq_zero (h ▸ hm))
+    exact hpow k hk
+  have h0 : (⟨0, Nat.two_pow_pos w⟩ : Fin (2 ^ w)) ∈
+      Finset.univ.filter fun x : Fin (2 ^ w) => x.val % (q - 1) = 0 := by simp
+  rw [← Finset.card_erase_add_one h0, Nat.add_le_add_iff_right]
+  refine Finset.card_le_card_of_injOn
+    (fun x => ⟨(x.val + 1) % 2 ^ w, Nat.mod_lt _ (Nat.two_pow_pos w)⟩)
+    (fun a ha => ?_) (fun a ha b hb hab => ?_)
+  · obtain ⟨hm, hlt⟩ := hstep (Finset.mem_filter.mp ha).2
+    simp only [Finset.mem_coe, Finset.mem_erase, Finset.mem_filter, Finset.mem_univ, ne_eq,
+      Fin.mk.injEq, Nat.mod_eq_of_lt hlt, hm, Nat.succ_ne_zero, not_false_eq_true, and_self]
+  · exact Fin.ext (by
+      simpa only [Fin.mk.injEq, Nat.mod_eq_of_lt (hstep (Finset.mem_filter.mp ha).2).2,
+        Nat.mod_eq_of_lt (hstep (Finset.mem_filter.mp hb).2).2,
+        Nat.add_right_cancel_iff] using hab)
+
+private theorem eval_coReceiverBiasDistinguisher (n : ℕ) (d : F.Desc) (hq4 : 4 < F.order d)
+    (c : Bool) :
+    (F.coReceiverGame (fun _ => PMF.pure d)
+      (fun d => F.encode d ((-2 : ZMod (F.order d)) • F.generator d)) c
+      F.coReceiverBiasDistinguisher n) true =
+      ProbComp.eval (F.sampleNonzeroExp n d) (if c then 1 else F.order d - 1) := by
+  have hne (m : ℕ) (h1 : 0 < m) (h2 : m < F.order d) : (m : ZMod (F.order d)) ≠ 0 :=
+    fun h => Nat.not_dvd_of_pos_of_lt h1 h2 ((ZMod.natCast_eq_zero_iff m _).mp h)
+  have h10 : (1 : ZMod (F.order d)) ≠ 0 := by simp
+  have h20 : (2 : ZMod (F.order d)) ≠ 0 := by simpa using hne 2 (by omega) (by omega)
+  have h30 : (3 : ZMod (F.order d)) ≠ 0 := by simpa using hne 3 (by omega) (by omega)
+  have hmlt : (if c then 1 else F.order d - 1) < F.order d := by split <;> omega
+  have hneg1 : (-1 : ZMod (F.order d)) = ((F.order d - 1 : ℕ) : ZMod (F.order d)) := by
+    rw [Nat.cast_sub (by omega), ZMod.natCast_self, Nat.cast_one, zero_sub]
+  unfold coReceiverGame Game.withSetup coReceiverBiasDistinguisher
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, F.wordSub_encode, zero_sub,
+    ← neg_one_smul (ZMod (F.order d)) (F.generator d),
+    F.coReceiverProb_eq_map_sampleNonzeroExp n d c (-2) (neg_ne_zero.mpr h20) (by omega),
+    PMF.bind_map, PMF.bind_apply, PMF.pure_apply, Function.comp_def, Option.map_some,
+    eq_comm (a := true), beq_iff_eq, Option.some.injEq, (F.encode_injective d).eq_iff]
+  refine (tsum_congr fun k => ?_).trans (tsum_ite_eq (if c then 1 else F.order d - 1) _)
+  by_cases hk : k ∈ (ProbComp.eval (F.sampleNonzeroExp n d)).support
+  · obtain ⟨_, hklt⟩ := F.mem_support_sampleNonzeroExp n d hk
+    have hmsg : coReceiverMsg (F.generator d) ((-2 : ZMod (F.order d)) • F.generator d)
+        (if c then 1 else 0) (coSafeExp (-2 : ZMod (F.order d)) c (k : ZMod (F.order d))) =
+        ((if c then -2 else 0) + coSafeExp (-2 : ZMod (F.order d)) c (k : ZMod (F.order d))) •
+          F.generator d := by cases c <;> simp [coReceiverMsg, add_smul]
+    have hz : ((if c then -2 else 0) +
+        coSafeExp (-2 : ZMod (F.order d)) c (k : ZMod (F.order d)) = -1) ↔
+        k = if c then 1 else F.order d - 1 := by
+      refine (?_ : _ ↔ (k : ZMod (F.order d)) = ↑(if c then 1 else F.order d - 1)).trans
+        ⟨fun h => by
+          simpa only [ZMod.val_natCast_of_lt hklt, ZMod.val_natCast_of_lt hmlt] using
+            congrArg ZMod.val h, fun h => h ▸ rfl⟩
+      cases c <;> simp only [Bool.false_eq_true, ↓reduceIte, zero_add, coSafeExp, ← hneg1] <;> grind
+    simp only [hmsg, (F.smul_generator_injective d).eq_iff, hz, mul_ite, mul_one, mul_zero]
   · simp [(PMF.apply_eq_zero_iff _ _).mpr hk]
 
-/-- **Odd-order nonzero receiver bias:** for every group `d` of odd prime order (`F.order d ≠ 2`)
-and every `n : ℕ`, `F.coReceiverZeroElemDistinguisher` achieves distinguishing advantage at least
-`((2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹) > 0` on `pk = F.encode d (F.generator d)`. -/
-theorem advantage_coReceiverZeroElemDistinguisher_ge (n : ℕ) (d : F.Desc) (hq2 : F.order d ≠ 2) :
+/-- **Nonzero modular-sampling receiver bias:** for every group `d` whose multiplicative group
+order `F.order d - 1` is not a power of `2` and every `n : ℕ`, `F.coReceiverBiasDistinguisher`
+achieves distinguishing advantage at least `((2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹) > 0`
+on `pk = F.encode d ((-2 : ZMod (F.order d)) • F.generator d)`. -/
+theorem advantage_coReceiverBiasDistinguisher_ge (n : ℕ) (d : F.Desc)
+    (hpow : ∀ k : ℕ, F.order d - 1 ≠ 2 ^ k) :
     ((2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹) ≤
       Game.advantage
-        (F.coReceiverGame (fun _ => PMF.pure d) (fun d => F.encode d (F.generator d))
-          false F.coReceiverZeroElemDistinguisher n)
-        (F.coReceiverGame (fun _ => PMF.pure d) (fun d => F.encode d (F.generator d))
-          true F.coReceiverZeroElemDistinguisher n) := by
+        (F.coReceiverGame (fun _ => PMF.pure d)
+          (fun d => F.encode d ((-2 : ZMod (F.order d)) • F.generator d))
+          false F.coReceiverBiasDistinguisher n)
+        (F.coReceiverGame (fun _ => PMF.pure d)
+          (fun d => F.encode d ((-2 : ZMod (F.order d)) • F.generator d))
+          true F.coReceiverBiasDistinguisher n) := by
+  have hq4 := four_lt_of_sub_one_ne_pow_two (F.prime_order d) hpow
   let w := n + (encNat (F.order d)).length
-  let g (c : Bool) := F.coReceiverGame (fun _ => PMF.pure d)
-    (fun d => F.encode d (F.generator d)) c F.coReceiverZeroElemDistinguisher n
-  have hpow2 : (((2 : ℝ≥0∞) ^ w)⁻¹).toNNReal = (2 ^ w : ℝ≥0)⁻¹ := by
-    ennreal_to_nnreal
-  have succ_eq (c : Bool) : (g c).succProbability =
-      ((Finset.univ.filter fun x : Fin (2 ^ w) =>
-        x.val % F.order d = if c then F.order d - 1 else 0).card : ℝ≥0) / 2 ^ w := by
-    rw [Game.succProbability, eval_coReceiverZeroElemDistinguisher F n d c,
-      PrimeOrderGroupFamily.sampleExp, ProbComp.eval_sampleModNat, PMF.map_apply, tsum_fintype]
-    simp only [PMF.uniformOfFintype_apply, Fintype.card_fin, Nat.cast_pow, Nat.cast_ofNat,
-      eq_comm (a := if c then F.order d - 1 else 0), ← Finset.sum_filter, Finset.sum_const,
-      nsmul_eq_mul, w, ENNReal.toNNReal_mul, hpow2]
-    simp [div_eq_mul_inv]
-  have hcard := mod_eq_sub_one_lt_card (w := w) (F.prime_order d) hq2
-  have hsub : ((2 : ℝ) ^ w)⁻¹ ≤
-      ((g false).succProbability : ℝ) - ((g true).succProbability : ℝ) := by
-    rw [succ_eq false, succ_eq true]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    have hpow : (0 : ℝ) < 2 ^ w := by positivity
-    push_cast
-    rw [inv_eq_one_div, ← sub_div, le_div_iff₀ hpow, div_mul_cancel₀ _ hpow.ne']
-    cast_linarith [hcard]
-  rw [← NNReal.coe_le_coe]
+  have hpow2 : (((2 : ℝ≥0∞) ^ (n + (encNat (F.order d)).length))⁻¹).toNNReal =
+      (2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹ := by ennreal_to_nnreal
+  have : NeZero (F.order d - 1) := ⟨by omega⟩
+  have eval_pt (r : ℕ) : (ProbComp.eval (F.sampleNonzeroExp n d) (r + 1)).toNNReal =
+      ((Finset.univ.filter fun x : Fin (2 ^ w) => x.val % (F.order d - 1) = r).card : ℝ≥0) /
+        2 ^ w := by
+    simp only [PrimeOrderGroupFamily.sampleNonzeroExp, ProbComp.eval_map, PMF.map_apply,
+      Nat.add_right_cancel_iff, ProbComp.eval_sampleModNat, tsum_fintype,
+      PMF.uniformOfFintype_apply, Fintype.card_fin, Nat.cast_pow, Nat.cast_ofNat,
+      eq_comm (a := r), tsum_ite_eq, ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul,
+      ENNReal.toNNReal_mul, ENNReal.toNNReal_natCast, hpow2, div_eq_mul_inv]
+    rfl
+  have hpt1 : (ProbComp.eval (F.sampleNonzeroExp n d) (F.order d - 1)).toNNReal = _ :=
+    (show F.order d - 2 + 1 = F.order d - 1 by omega) ▸ eval_pt (F.order d - 2)
+  rw [← NNReal.coe_le_coe, Game.advantage_comm]
   push_cast
   rw [NNReal.dist_eq]
-  exact hsub.trans (le_abs_self _)
+  refine le_trans ?_ (le_abs_self _)
+  rw [Game.succProbability, Game.succProbability,
+    eval_coReceiverBiasDistinguisher F n d hq4 true,
+    eval_coReceiverBiasDistinguisher F n d hq4 false]
+  simp only [↓reduceIte, Bool.false_eq_true, eval_pt 0, hpt1]
+  have hpowPos : (0 : ℝ) < 2 ^ w := by positivity
+  push_cast
+  rw [inv_eq_one_div, ← sub_div, le_div_iff₀ hpowPos, div_mul_cancel₀ _ hpowPos.ne']
+  cast_linarith [mod_sub_one_lt_zero_card (w := w) (F.prime_order d) hpow]
 
 /-- No finite-control `WithinControlProfile` receiver-privacy bound can achieve error strictly
-below `(2 ^ (n + |encNat (F.order d)|))⁻¹` on any odd-order group `d`. -/
-theorem not_coReceiver_indistinguishableWithin_lt_bias (d : F.Desc) (hq2 : F.order d ≠ 2) :
+below `(2 ^ (n + |encNat (F.order d)|))⁻¹` on any group `d` with `F.order d - 1` not a power of
+`2`. -/
+theorem not_coReceiver_indistinguishableWithin_lt_bias (d : F.Desc)
+    (hpow : ∀ k : ℕ, F.order d - 1 ≠ 2 ^ k) :
     ∃ B : ControlProfile, PolynomiallyBounded B.profile ∧
       ∀ {ε : ℕ → ControlProfile → ℝ≥0} (n : ℕ),
         ε n B < (2 ^ (n + (encNat (F.order d)).length) : ℝ≥0)⁻¹ →
         ¬ Game.IndistinguishableWithin
           (fun D k => F.coReceiverGame (fun _ => PMF.pure d)
-            (fun d => F.encode d (F.generator d)) false D k)
+            (fun d => F.encode d ((-2 : ZMod (F.order d)) • F.generator d)) false D k)
           (fun D k => F.coReceiverGame (fun _ => PMF.pure d)
-            (fun d => F.encode d (F.generator d)) true D k)
+            (fun d => F.encode d ((-2 : ZMod (F.order d)) • F.generator d)) true D k)
           (fun n B D => WithinControlProfile (encProd F.encDesc (encOption encBits)) encBool
             n B fun p => D p.1 p.2)
           ε := by
   obtain ⟨B, hB, hw⟩ :=
-    exists_withinControlProfile_of_isPPTOn F.isPPTOn_coReceiverZeroElemDistinguisher
+    exists_withinControlProfile_of_isPPTOn F.isPPTOn_coReceiverBiasDistinguisher
   exact ⟨B, hB, fun n hε => Game.IndistinguishableWithin.not_of_lt n B
-    F.coReceiverZeroElemDistinguisher (hw n)
-    (hε.trans_le (F.advantage_coReceiverZeroElemDistinguisher_ge n d hq2))⟩
+    F.coReceiverBiasDistinguisher (hw n)
+    (hε.trans_le (F.advantage_coReceiverBiasDistinguisher_ge n d hpow))⟩
 
 /-! ### Concrete ROM sender-privacy bounds and conditional finite-control reductions -/
 
@@ -737,37 +736,41 @@ theorem cdh_coSenderPrivacy_of_wordControlWithin
 
 /-! ### Sharp `0` vs `1` ideal-OT query threshold for sender privacy -/
 
-/-- `2`-query uniform strict oracle-PPT malicious receiver (`1` OT query at `F.encode d 0` plus `1`
-RO query at `F.encode d 0`), recovering `m₀` deterministically because `a • 0 = 0` for every
-sender secret scalar `a`. -/
-@[expose] noncomputable def coZeroKeySenderDistinguisher
-    (d : F.Desc) (msgLen : ℕ) (w0 : List Bool) (_ : ℕ) (_ : List Bool) :
+/-- `2`-query uniform strict oracle-PPT receiver choosing branch `0` honestly (`1` OT query at
+`k • g ∉ {0, pk}` with `k ∈ {1, 2}` plus `1` RO query at `k • pk`), recovering `m₀`
+deterministically on every odd prime-order group (`2 < F.order d`). -/
+@[expose] noncomputable def coChoiceZeroSenderDistinguisher
+    (d : F.Desc) (msgLen : ℕ) (w0 : List Bool) (_ : ℕ) (input : List Bool) :
     FunctionOracleComp Bool Bool := do
-  let zeroWord := F.encode d 0
+  let pkWord := ((Decoder.bits.pair Decoder.bits).decode input).2
+  let gWord := F.encode d (F.generator d)
+  let msgWord := if pkWord == gWord then F.smul (d, 2, gWord) else gWord
+  let recvKey := if pkWord == gWord then F.smul (d, 2, pkWord) else pkWord
   let ctLen := (encSilentOption encCOCiphertextPair
     (some ⟨List.replicate msgLen false, List.replicate msgLen false⟩)).length
   let ctWord ← List.take ctLen <$>
-    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (false, zeroWord)
+    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (false, msgWord)
   let ctOpt := (Decoder.option (Decoder.bits.pair Decoder.bits)).decode ctWord
   let pad0 ← List.take msgLen <$>
-    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (true, zeroWord)
+    ProbOracleComp.query (spec := fun _ : Bool × List Bool => List Bool) (true, recvKey)
   return decide (Cslib.BitString.listXor msgLen [pad0, ctOpt.elim [] Prod.fst] = w0)
 
-/-- `F.coZeroKeySenderDistinguisher d msgLen w0` makes at most `2` oracle queries (`1` OT +
+/-- `F.coChoiceZeroSenderDistinguisher d msgLen w0` makes at most `2` oracle queries (`1` OT +
 `1` RO). -/
-theorem isQueryBounded_coZeroKeySenderDistinguisher (d : F.Desc) (msgLen : ℕ) (w0 : List Bool)
+theorem isQueryBounded_coChoiceZeroSenderDistinguisher (d : F.Desc) (msgLen : ℕ) (w0 : List Bool)
     (n : ℕ) (input : List Bool) :
-    (F.coZeroKeySenderDistinguisher d msgLen w0 n input).IsQueryBounded 2 := by
-  unfold coZeroKeySenderDistinguisher
+    (F.coChoiceZeroSenderDistinguisher d msgLen w0 n input).IsQueryBounded 2 := by
+  unfold coChoiceZeroSenderDistinguisher
   simp only [bind_pure_comp, Functor.map_map, bind_map_left]
   refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
     (ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
       OracleComp.IsCostBounded.pure _ 0).mono (by decide)
 
-/-- `F.coZeroKeySenderDistinguisher d msgLen w0` is uniformly strict oracle-PPT. -/
-theorem isOraclePPT_coZeroKeySenderDistinguisher (d : F.Desc) (msgLen : ℕ) (w0 : List Bool) :
-    IsOraclePPT encBool (F.coZeroKeySenderDistinguisher d msgLen w0) := by
-  unfold IsOraclePPT coZeroKeySenderDistinguisher
+/-- `F.coChoiceZeroSenderDistinguisher d msgLen w0` is uniformly strict oracle-PPT. -/
+theorem isOraclePPT_coChoiceZeroSenderDistinguisher (d : F.Desc) (msgLen : ℕ) (w0 : List Bool) :
+    IsOraclePPT encBool (F.coChoiceZeroSenderDistinguisher d msgLen w0) := by
+  unfold IsOraclePPT coChoiceZeroSenderDistinguisher
+  have _ := (Decoder.bits.pair Decoder.bits).computableInPolyTime
   have _ := (Decoder.option (Decoder.bits.pair Decoder.bits)).computableInPolyTime
   realize_ppt
 
@@ -786,7 +789,7 @@ private theorem decode_encCtPair_eq (ct0 ct1 : List Bool) :
   have h := (Decoder.option (Decoder.bits.pair Decoder.bits)).decode_enc (some (ct0, ct1))
   simpa [encSilentOption, encCOCiphertextPair_apply] using h
 
-private theorem coZeroKey_decrypt_eq (msgLen : ℕ) (pad0 m0 ct1 : List Bool)
+private theorem coChoiceZero_decrypt_eq (msgLen : ℕ) (pad0 m0 ct1 : List Bool)
     (hm0 : m0.length = msgLen) (hp0 : pad0.length = msgLen) (hct1 : ct1.length = msgLen) :
     Cslib.BitString.listXor msgLen
         [List.take msgLen pad0,
@@ -807,62 +810,128 @@ private theorem coZeroKey_decrypt_eq (msgLen : ℕ) (pad0 m0 ct1 : List Bool)
   rw [List.take_of_length_le hctlen.le, decode_encCtPair_eq, Option.elim_some, htake0]
   exact BitString.listXor_pair_self_left_of_length pad0 hm0
 
-/-- Against `F.coSenderRealGame`, `F.coZeroKeySenderDistinguisher` recovers `decide (m₀ = w0)`
-with exact probability `1` for every `m₀` of length `msgLen` and every `m₁`. -/
-theorem eval_coSenderRealGame_coZeroKeySenderDistinguisher (d : F.Desc) {msgLen : ℕ}
-    (w0 m0 m1 : List Bool) (hm0 : m0.length = msgLen) (n : ℕ) :
+/-- The non-degenerate choice-`0` receiver query selected by `coChoiceZeroSenderDistinguisher`
+(`2 • g` when `pk = g`, otherwise `g`) passes `coValidReceiverMsg` on every odd prime-order group
+(`2 < F.order d`) and maps under `a • ·` to the expected `0`-branch sender key `recvKey`. -/
+theorem coChoiceZero_msg_spec (d : F.Desc) (hq2 : 2 < F.order d) (a : ℕ) :
+    let pk := F.encode d ((a : ZMod (F.order d)) • F.generator d)
+    let gWord := F.encode d (F.generator d)
+    let msgWord := if pk == gWord then F.smul (d, 2, gWord) else gWord
+    let recvKey := if pk == gWord then F.smul (d, 2, pk) else pk
+    F.coValidReceiverMsg d pk msgWord = true ∧ F.smul (d, a, msgWord) = recvKey := by
+  intro pk gWord msgWord recvKey
+  have hne0 (m : ℕ) (hm1 : 1 ≤ m) (hmlt : m < F.order d) :
+      F.encode d ((m : ZMod (F.order d)) • F.generator d) ≠ F.encode d 0 := fun h => by
+    have hz : (m : ZMod (F.order d)) = 0 :=
+      F.smul_generator_injective d (by simpa using F.encode_injective d h)
+    have hdvd : F.order d ∣ m := (ZMod.natCast_eq_zero_iff m (F.order d)).mp hz
+    exact absurd (Nat.le_of_dvd (by omega) hdvd) (by omega)
+  have h2ne1 : F.encode d ((2 : ZMod (F.order d)) • F.generator d) ≠ gWord := fun h => by
+    have h12 : (2 : ZMod (F.order d)) = 1 :=
+      F.smul_generator_injective d (by simpa [gWord] using F.encode_injective d h)
+    have hv := congrArg ZMod.val h12
+    rw [show (2 : ZMod (F.order d)) = ((2 : ℕ) : ZMod (F.order d)) by norm_num, ← Nat.cast_one,
+      ZMod.val_natCast_of_lt hq2, ZMod.val_natCast_of_lt (by omega)] at hv
+    omega
+  by_cases hpg : pk = gWord
+  · have h2g : F.smul (d, 2, gWord) = F.encode d ((2 : ZMod (F.order d)) • F.generator d) := by
+      simp [gWord, F.smul_encode]
+    have ha1z : (a : ZMod (F.order d)) = 1 :=
+      F.smul_generator_injective d (by simpa [pk, gWord] using F.encode_injective d hpg)
+    refine ⟨?_, ?_⟩
+    · rw [F.coValidReceiverMsg_eq_true_iff]
+      simp only [msgWord, hpg, beq_self_eq_true, ↓reduceIte, h2g]
+      exact ⟨F.isElem_encode d _, hne0 2 (by omega) hq2, h2ne1⟩
+    · simp [msgWord, recvKey, hpg, gWord, F.smul_encode, smul_smul, ha1z]
+  · refine ⟨?_, ?_⟩
+    · rw [F.coValidReceiverMsg_eq_true_iff]
+      simp only [msgWord, beq_false_of_ne hpg, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨F.isElem_encode d _, by simpa [gWord] using hne0 1 le_rfl (by omega), Ne.symm hpg⟩
+    · simp [msgWord, recvKey, beq_false_of_ne hpg, gWord, pk, F.smul_encode]
+
+/-- Against `F.coSenderRealGame`, `F.coChoiceZeroSenderDistinguisher` recovers `decide (m₀ = w0)`
+with exact probability `1` for every odd prime-order group (`2 < F.order d`), every `m₀` of length
+`msgLen`, and every `m₁`. -/
+theorem eval_coSenderRealGame_coChoiceZeroSenderDistinguisher (d : F.Desc) (hq2 : 2 < F.order d)
+    {msgLen : ℕ} (w0 m0 m1 : List Bool) (hm0 : m0.length = msgLen) (n : ℕ) :
     F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => msgLen)
-        (fun _ _ => pure (m0, m1)) (F.coZeroKeySenderDistinguisher d msgLen w0) n =
+        (fun _ _ => pure (m0, m1)) (F.coChoiceZeroSenderDistinguisher d msgLen w0) n =
       PMF.pure (decide (m0 = w0)) := by
-  simp only [coSenderRealGame, Game.withSetup, coSetupProb, coZeroKeySenderDistinguisher,
-    pmf_norm, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-    coRealHandler, Bool.false_eq_true, ↓reduceIte, coSenderEncOracle, F.isElem_encode,
-    coLazyROHandler, List.find?_nil, BitString.eval_sampleList, Prod.map_apply, id_eq]
-  refine (PMF.bind_congr_on_support _ _ _ fun aNat _ => ?_).trans (PMF.bind_const _ _)
-  have hk0 : F.smul (d, ofBits (encNat aNat), F.encode d 0) = F.encode d 0 := by
-    rw [F.smul_encode, smul_zero]
-  set k1 := F.smul (d, ofBits (encNat aNat),
-    F.wordSub d (F.encode d 0) (F.smul (d, aNat, F.encode d (F.generator d))))
-  simp only [hk0]
+  simp only [coSenderRealGame, Game.withSetup, coChoiceZeroSenderDistinguisher, pmf_norm,
+    ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
+    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure]
+  refine (PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_).trans (PMF.bind_const _ _)
+  obtain ⟨a, _, _, rfl, hvalidK, _⟩ := F.of_mem_support_coSetupProb hkeys
+  set pk := F.encode d ((a : ZMod (F.order d)) • F.generator d)
+  have hdecPk : ((Decoder.bits.pair Decoder.bits).decode (encProd F.encDesc encBits (d, pk))).2 =
+      pk := by
+    have h := (Decoder.bits.pair Decoder.bits).decode_enc (F.encDesc d, pk)
+    simpa [encProd_apply, encBits_apply] using congrArg Prod.snd h
+  rw [hdecPk]
+  obtain ⟨hvalidM, hk0⟩ := F.coChoiceZero_msg_spec d hq2 a
+  set gWord := F.encode d (F.generator d)
+  set msgWord := if pk == gWord then F.smul (d, 2, gWord) else gWord
+  set recvKey := if pk == gWord then F.smul (d, 2, pk) else pk
+  have hvalidK' : F.toPrimeOrderGroupFamily.coValidKeyPair d ⟨pk, encNat a⟩ = true := hvalidK
+  have hvalidM' : F.coValidReceiverMsg d pk msgWord = true := hvalidM
+  have hot : ProbComp.eval (F.coRealHandler msgLen d ⟨pk, encNat a⟩ m0 m1 (false, msgWord)
+      ⟨[], false⟩) =
+      (BitString.uniformList msgLen).bind fun pad0 =>
+        let k1 := F.smul (d, a, F.wordSub d msgWord pk)
+        (ProbComp.eval (coLazyROHandler msgLen ((), k1) [(recvKey, pad0)])).bind fun p1 =>
+          PMF.pure (encSilentOption encCOCiphertextPair (some
+            ⟨BitString.listXor msgLen [List.take msgLen pad0, m0],
+              BitString.listXor msgLen [List.take msgLen p1.1, m1]⟩), ⟨p1.2, true⟩) := by
+    unfold coRealHandler
+    simp only [Bool.false_eq_true, ↓reduceIte, coSenderEncOracle, hvalidK', hvalidM',
+      Bool.and_self, ofBits_encNat, hk0, ProbOracleComp.eval_runState,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, coLazyROHandler, List.find?_nil, BitString.eval_sampleList,
+      pmf_norm, Prod.map, id_eq]
+  rw [hot]
+  simp only [pmf_norm, Prod.map_apply, id_eq]
   refine (PMF.bind_congr_on_support _ _ _ fun pad0 hpad0 => ?_).trans (PMF.bind_const _ _)
   have hp0len : pad0.length = msgLen := BitString.length_of_mem_support_uniformList hpad0
-  by_cases hk : k1 = F.encode d 0
-  · simp only [hk, List.find?_cons, beq_self_eq_true, pmf_norm, Prod.map_apply, id_eq]
+  set k1 := F.smul (d, a, F.wordSub d msgWord pk)
+  by_cases hk : k1 = recvKey
+  · simp only [hk, coLazyROHandler, List.find?_cons, beq_self_eq_true, coRealHandler, ↓reduceIte,
+      pmf_norm, Prod.map_apply, id_eq]
     exact congrArg (fun x => PMF.pure (decide (x = w0)))
-      (coZeroKey_decrypt_eq msgLen pad0 m0 _ hm0 hp0len (BitString.length_listXor _ _))
-  · have hbe : (k1 == F.encode d 0) = false := beq_false_of_ne hk
-    have hbe' : (F.encode d 0 == k1) = false := beq_false_of_ne (Ne.symm hk)
-    simp only [List.find?_cons, hbe', List.find?_nil, pmf_norm, BitString.eval_sampleList,
-      hbe, beq_self_eq_true, Prod.map_apply, id_eq]
+      (coChoiceZero_decrypt_eq msgLen pad0 m0 _ hm0 hp0len (BitString.length_listXor _ _))
+  · have hbe : (k1 == recvKey) = false := beq_false_of_ne hk
+    have hbe' : (recvKey == k1) = false := beq_false_of_ne (Ne.symm hk)
+    simp only [coLazyROHandler, List.find?_cons, hbe', List.find?_nil, coRealHandler, ↓reduceIte,
+      BitString.eval_sampleList, pmf_norm, Prod.map_apply, id_eq]
     refine (PMF.bind_congr_on_support _ _ _ fun pad1 _ => ?_).trans (PMF.bind_const _ _)
+    simp only [hbe, beq_self_eq_true, pmf_norm]
     exact congrArg (fun x => PMF.pure (decide (x = w0)))
-      (coZeroKey_decrypt_eq msgLen pad0 m0 _ hm0 hp0len (BitString.length_listXor _ _))
+      (coChoiceZero_decrypt_eq msgLen pad0 m0 _ hm0 hp0len (BitString.length_listXor _ _))
 
 /-- **Unconditional `0`-OT-query simulator separation (`≥ 1 / 2`):** any ideal simulator `S`
 making `0` queries to `coIdealOTHandler` incurs distinguishing advantage at least `1 / 2` on one
-of `([true], [false])` or `([false], [false])` against `F.coZeroKeySenderDistinguisher d 1 [true]`,
+of `([true], [false])` or `([false], [false])` against
+`F.coChoiceZeroSenderDistinguisher d 1 [true]` on every odd prime-order group (`2 < F.order d`),
 regardless of private coins, runtime, or group strength. -/
-theorem half_le_max_advantage_coZeroKeySenderDistinguisher_of_zeroQuery
-    (d : F.Desc) (S : ℕ → F.Desc → FunctionOracleComp Unit Bool) (n : ℕ)
+theorem half_le_max_advantage_coChoiceZeroSenderDistinguisher_of_zeroQuery
+    (d : F.Desc) (hq2 : 2 < F.order d) (S : ℕ → F.Desc → FunctionOracleComp Unit Bool) (n : ℕ)
     (h0 : (S n d).IsQueryBounded 0) :
     (1 / 2 : ℝ≥0) ≤ max
       (Game.advantage
         (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-          (fun _ _ => pure ([true], [false])) (F.coZeroKeySenderDistinguisher d 1 [true]) n)
+          (fun _ _ => pure ([true], [false])) (F.coChoiceZeroSenderDistinguisher d 1 [true]) n)
         (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [false])) S n))
       (Game.advantage
         (F.coSenderRealGame (fun _ => PMF.pure d) (fun _ => 1)
-          (fun _ _ => pure ([false], [false])) (F.coZeroKeySenderDistinguisher d 1 [true]) n)
+          (fun _ _ => pure ([false], [false])) (F.coChoiceZeroSenderDistinguisher d 1 [true]) n)
         (coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [false])) S n)) := by
   have heq_id : coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([true], [false])) S n =
       coSenderIdealGame (fun _ => PMF.pure d) (fun _ _ => pure ([false], [false])) S n := by
     simp only [coSenderIdealGame, Game.withSetup, ProbComp.eval_bind, ProbComp.eval_pure,
       ProbOracleComp.eval_runState, PMF.pure_bind]
     exact ProbOracleComp.map_fst_runWith_of_isQueryBounded_zero _ _ h0 false false
-  have hrT := F.eval_coSenderRealGame_coZeroKeySenderDistinguisher (msgLen := 1) d [true]
+  have hrT := F.eval_coSenderRealGame_coChoiceZeroSenderDistinguisher d hq2 (msgLen := 1) [true]
     [true] [false] rfl n
-  have hrF := F.eval_coSenderRealGame_coZeroKeySenderDistinguisher (msgLen := 1) d [true]
+  have hrF := F.eval_coSenderRealGame_coChoiceZeroSenderDistinguisher d hq2 (msgLen := 1) [true]
     [false] [false] rfl n
   have hT : decide ([true] = [true]) = true := by decide
   have hF : decide ([false] = [true]) = false := by decide
@@ -891,10 +960,11 @@ theorem half_le_max_advantage_coZeroKeySenderDistinguisher_of_zeroQuery
 
 /-- No receiver-dependent `0`-OT-query simulator `S` (shared across message generators, matching
 `COSenderPrivacy` and `coSender_indistinguishableWithin_of_reduction_le`) can satisfy concrete
-`Game.IndistinguishableWithin` on `coSenderRealGame` vs `coSenderIdealGame` below `1 / 2` for
-uniform oracle-PPT `q`-query receivers with budget `2 ≤ q`. -/
+`Game.IndistinguishableWithin` on `coSenderRealGame` vs `coSenderIdealGame` below `1 / 2` on any
+odd prime-order group (`2 < F.order d`) for uniform oracle-PPT `q`-query receivers with budget
+`2 ≤ q`. -/
 theorem not_coSender_indistinguishableWithin_zeroQuerySim
-    (d : F.Desc)
+    (d : F.Desc) (hq2 : 2 < F.order d)
     (S : (ℕ → List Bool → FunctionOracleComp Bool Bool) →
       ℕ → F.Desc → FunctionOracleComp Unit Bool)
     {ε : ℕ → ℕ → ℝ≥0} {n q : ℕ}
@@ -911,14 +981,14 @@ theorem not_coSender_indistinguishableWithin_zeroQuerySim
         (fun R k => coSenderIdealGame (fun _ => PMF.pure d)
           (fun _ _ => pure ([false], [false])) (S R) k)
         (fun _ q R => IsOraclePPT encBool R ∧ ∀ m input, (R m input).IsQueryBounded q) ε) := by
-  let R₀ := F.coZeroKeySenderDistinguisher d 1 [true]
+  let R₀ := F.coChoiceZeroSenderDistinguisher d 1 [true]
   have hW : IsOraclePPT encBool R₀ ∧ ∀ m input, (R₀ m input).IsQueryBounded q :=
-    ⟨F.isOraclePPT_coZeroKeySenderDistinguisher d 1 [true],
-      fun m input => (F.isQueryBounded_coZeroKeySenderDistinguisher d 1 [true] m input).mono hq⟩
+    ⟨F.isOraclePPT_coChoiceZeroSenderDistinguisher d 1 [true],
+      fun m input => (F.isQueryBounded_coChoiceZeroSenderDistinguisher d 1 [true] m input).mono hq⟩
   rintro ⟨hT, hF⟩
   have hmax :=
-    (F.half_le_max_advantage_coZeroKeySenderDistinguisher_of_zeroQuery d (S R₀) n (h0 R₀)).trans
-      (max_le (hT n q R₀ hW) (hF n q R₀ hW))
+    (F.half_le_max_advantage_coChoiceZeroSenderDistinguisher_of_zeroQuery d hq2 (S R₀) n
+      (h0 R₀)).trans (max_le (hT n q R₀ hW) (hF n q R₀ hW))
   exact not_lt_of_ge hmax hε
 
 end DecodablePrimeOrderGroupFamily

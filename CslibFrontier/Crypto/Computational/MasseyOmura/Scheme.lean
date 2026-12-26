@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
 public import CslibFrontier.Crypto.Computational.DiffieHellman
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Decodable
-public import CslibFrontier.Crypto.Computational.UnitSampling
 public import CslibFrontier.Crypto.Protocols.MasseyOmura
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
@@ -45,12 +44,18 @@ Relative to that patent embodiment, this formalization makes three explicit choi
    out-of-subgroup (e.g. small-subgroup torsion), zero-residue, and identity words while completing
    with certainty on every nonzero group element `m ≠ 0` (`masseyOmuraDecrypt_run`,
    `masseyOmuraExec_complete`, `masseyOmuraRun_zero`).
-2. **Bounded clamped exponent draws (`masseyOmuraKeyGen`)**: instead of the patent's approximately
-   equidistributed paired exponent generation, key generation draws an independent bounded modular
-   exponent `r ← F.sampleExp n d`, clamps non-units to `1` via `Cslib.Crypto.unitOrOne`, and
-   computes the exact modular inverse `BinaryGcd.modInv e q`. Every generated `MasseyOmuraKeyPair`
-   satisfies `encExp * decExp ≡ 1 [MOD q]` with certainty, giving zero decryption error on every
-   nonzero plaintext.
+2. **Bounded nontrivial exponent draws (`masseyOmuraKeyGen`)**: instead of the patent's
+   approximately equidistributed paired exponent generation, key generation draws an independent
+   bounded offset `r ← ProbComp.sampleModNat (n + (encNat (F.order d)).length) (F.order d - 2)`,
+   maps `r` via `masseyOmuraKeyPair` into the nontrivial unit range `{2, ..., q - 1}`
+   (`r % (q - 2) + 2`) whenever `2 < q` (and to the unique unit `1` in the degenerate order-`2`
+   group `q = 2`), and computes the exact modular inverse `BinaryGcd.modInv e q`. Excluding the
+   trivial identity exponent `1` for `2 < q` is an explicit library-hardening choice beyond the
+   original patent that eliminates identity-exponent clamping, cleartext pass-1/pass-3 leaks, and
+   adjacent-pass transcript collisions (`masseyOmuraKeyGen_encExp_ne_one`,
+   `masseyOmuraTranscript_nontrivial`). Every generated `MasseyOmuraKeyPair` satisfies
+   `encExp * decExp ≡ 1 [MOD q]` with certainty, giving zero decryption error on every nonzero
+   plaintext.
 3. **Unauthenticated channel**: omitting sender-identifying message headers exposes two structural
    boundaries:
    * **Identity rejection vs. nonzero pass-1 separation (`masseyOmuraRun_zero`,
@@ -96,8 +101,10 @@ Relative to that patent embodiment, this formalization makes three explicit choi
 
 ## Main results
 
-* `Cslib.Crypto.PrimeOrderGroupFamily.masseyOmuraKeyPair_modEq_one`: every derived key pair is a
-  valid modular inverse modulo `F.order d`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.masseyOmuraKeyPair_modEq_one`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.masseyOmuraKeyGen_encExp_ne_one`: every derived key pair is a
+  valid modular inverse modulo `F.order d`, and every generated encryption exponent excludes the
+  trivial identity `1` whenever `2 < F.order d`.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraPass2_eq_none_iff`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraPass3_eq_none_iff`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraDecrypt_eq_none_iff`,
@@ -120,8 +127,10 @@ Relative to that patent embodiment, this formalization makes three explicit choi
   `Protocols.MasseyOmura.decrypt_run` and exact completeness across all group elements.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraRun_zero`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraTranscript_pass1_ne_zero`,
-  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.eval_masseyOmuraTranscript_decide_pass1_eq_zero`:
-  identity rejection and non-identity first-pass separation.
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.eval_masseyOmuraTranscript_decide_pass1_eq_zero`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraTranscript_nontrivial`: identity
+  rejection, non-identity first-pass separation, and no pass-1/pass-3 cleartext and no
+  adjacent-pass collisions for `2 < F.order d`.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.isPPTOn_masseyOmuraMitMChallenge`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.masseyOmuraMitM_recovers_exact`: uniform strict-PPT
   challenge certificate and exact plaintext recovery by an active man-in-the-middle adversary.
@@ -221,33 +230,36 @@ variable (F : PrimeOrderGroupFamily)
 
 /-! ### Key generation and local masking / recovery steps -/
 
-/-- Derive a valid `MasseyOmuraKeyPair` modulo `F.order d` from raw randomness `r`: non-units are
-clamped to `1` via `Cslib.Crypto.unitOrOne`, and `decExp` is the modular inverse of `encExp` modulo
-`F.order d`. -/
+/-- Derive a valid `MasseyOmuraKeyPair` modulo `q = F.order d` from raw randomness `r`: when
+`2 < q`, map `r` into the nontrivial unit range `{2, ..., q - 1}` via `r % (q - 2) + 2`, excluding
+both `0` and the trivial identity exponent `1`; in the degenerate order-`2` group (`q = 2`), where
+`1` is the unique unit modulo `2`, use `1`. In both cases `decExp` is the modular inverse of
+`encExp` modulo `q`. -/
 @[expose] def masseyOmuraKeyPair (d : F.Desc) (r : ℕ) : MasseyOmuraKeyPair :=
-  let e := unitOrOne (F.order d) r
-  ⟨e, BinaryGcd.modInv e (F.order d)⟩
+  let q := F.order d
+  let e := if 2 < q then r % (q - 2) + 2 else 1
+  ⟨e, BinaryGcd.modInv e q⟩
 
 /-- Casting the encryption exponent `(F.masseyOmuraKeyPair d r).encExp` into `ZMod (F.order d)`
-replaces `0` by `1` and preserves every nonzero residue. -/
+gives `((r % (F.order d - 2) + 2 : ℕ) : ZMod (F.order d))` whenever `2 < F.order d`, and `1` when
+`F.order d = 2`. -/
 theorem masseyOmuraKeyPair_encExp_cast (d : F.Desc) (r : ℕ) :
     ((F.masseyOmuraKeyPair d r).encExp : ZMod (F.order d)) =
-      if (r : ZMod (F.order d)) = 0 then 1 else (r : ZMod (F.order d)) := by
-  unfold masseyOmuraKeyPair unitOrOne
-  by_cases h2 : (r : ZMod (F.order d)) = 0
-  · have hdvd : F.order d ∣ r := (ZMod.natCast_eq_zero_iff r (F.order d)).mp h2
-    have hgcd : Nat.gcd r (F.order d) ≠ 1 := by
-      rw [Nat.gcd_eq_right hdvd]; exact (F.prime_order d).ne_one
-    simp [h2, hgcd]
-  · have hndvd : ¬ F.order d ∣ r := (ZMod.natCast_eq_zero_iff r (F.order d)).not.mp h2
-    have hcop : Nat.gcd r (F.order d) = 1 :=
-      ((F.prime_order d).coprime_iff_not_dvd.mpr hndvd).symm
-    simp [h2, hcop]
+      if 2 < F.order d then ((r % (F.order d - 2) + 2 : ℕ) : ZMod (F.order d)) else 1 := by
+  dsimp only [masseyOmuraKeyPair]
+  split_ifs <;> simp
 
 /-- The encryption exponent of `masseyOmuraKeyPair` is always coprime to the group order. -/
 theorem masseyOmuraKeyPair_coprime (d : F.Desc) (r : ℕ) :
-    (F.masseyOmuraKeyPair d r).encExp.Coprime (F.order d) :=
-  coprime_unitOrOne (F.order d) r
+    (F.masseyOmuraKeyPair d r).encExp.Coprime (F.order d) := by
+  dsimp only [masseyOmuraKeyPair]
+  split_ifs with hq
+  · have hlt : r % (F.order d - 2) + 2 < F.order d := by
+      have := Nat.mod_lt r (show 0 < F.order d - 2 by omega)
+      omega
+    exact ((F.prime_order d).coprime_iff_not_dvd.mpr
+      (Nat.not_dvd_of_pos_of_lt (by omega) hlt)).symm
+  · exact Nat.coprime_one_left (F.order d)
 
 /-- The encryption and decryption exponents of `masseyOmuraKeyPair` are modular inverses modulo
 `F.order d`. -/
@@ -261,14 +273,31 @@ variable {F} in
     {d : α → F.Desc} {r : α → ℕ} (hd : ComputableInPolyTime d enc F.encDesc)
     (hr : ComputableInPolyTime r enc encNat) :
     ComputableInPolyTime (fun a => F.masseyOmuraKeyPair (d a) (r a)) enc encMOKeyPair := by
-  have _ := @computableInPolyTime_unitOrOne
+  have hord := F.computableInPolyTime_order.comp hd
+  have hcond : ComputableInPolyTime (fun a => decide (2 < F.order (d a))) enc encBool :=
+    ComputableInPolyTime.binary_lt'
+      (ComputableInPolyTime.const (encIn := enc) (encOut := encNat) 2) hord
+  have hsub : ComputableInPolyTime (fun a => F.order (d a) - 2) enc encNat :=
+    ComputableInPolyTime.binary_sub' hord
+      (ComputableInPolyTime.const (encIn := enc) (encOut := encNat) 2)
+  have hshift : ComputableInPolyTime (fun a => r a % (F.order (d a) - 2) + 2) enc encNat :=
+    ComputableInPolyTime.binary_add' (ComputableInPolyTime.binary_mod' hr hsub)
+      (ComputableInPolyTime.const (encIn := enc) (encOut := encNat) 2)
+  have he : ComputableInPolyTime
+      (fun a => if 2 < F.order (d a) then r a % (F.order (d a) - 2) + 2 else 1) enc encNat :=
+    (ComputableInPolyTime.ite' hcond hshift
+      (ComputableInPolyTime.const (encIn := enc) (encOut := encNat) 1)).of_enc_eq fun a => by
+        by_cases h : 2 < F.order (d a) <;> simp [h]
   realize_ppt [masseyOmuraKeyPair]
 
-/-- Strict-PPT key generation for Massey–Omura over `F.Carrier d`: sample an approximate uniform
-exponent via `F.sampleExp n d` and derive a guaranteed-invertible `MasseyOmuraKeyPair`. -/
+/-- Strict-PPT key generation for Massey-Omura over `F.Carrier d`: sample an approximate uniform
+offset modulo `F.order d - 2` using `n + |encNat (F.order d)|` fair coins via
+`ProbComp.sampleModNat` and derive a guaranteed-invertible `MasseyOmuraKeyPair` via
+`masseyOmuraKeyPair` (supported on `{2, ..., F.order d - 1}` whenever `2 < F.order d`, and on the
+unique unit `1` when `F.order d = 2`). -/
 @[expose] noncomputable def masseyOmuraKeyGen (n : ℕ) (d : F.Desc) :
     ProbComp MasseyOmuraKeyPair := do
-  let r ← F.sampleExp n d
+  let r ← ProbComp.sampleModNat (n + (encNat (F.order d)).length) (F.order d - 2)
   return F.masseyOmuraKeyPair d r
 
 variable {F} in
@@ -278,6 +307,11 @@ time. -/
     {n : α → ℕ} {d : α → F.Desc} (hn : ComputableInPolyTime n enc encUnary)
     (hd : ComputableInPolyTime d enc F.encDesc) :
     IsPPTOn enc encMOKeyPair (fun a => F.masseyOmuraKeyGen (n a) (d a)) := by
+  have hord := F.computableInPolyTime_order.comp hd
+  have hwidth := hn.unary_add' ((ComputableInPolyTime.encoding_length encNat).comp hord)
+  have hmod := ComputableInPolyTime.binary_sub' hord
+    (ComputableInPolyTime.const (encIn := enc) (encOut := encNat) 2)
+  have hsamp := isPPTOn_sampleModNat hwidth hmod
   realize_ppt [masseyOmuraKeyGen]
 
 /-- Every key pair in the support of `masseyOmuraKeyGen` satisfies
@@ -294,6 +328,22 @@ theorem masseyOmuraKeyGen_encExp_ne_zero (n : ℕ) (d : F.Desc) {key : MasseyOmu
     (h : key ∈ (ProbComp.eval (F.masseyOmuraKeyGen n d)).support) :
     (key.encExp : ZMod (F.order d)) ≠ 0 :=
   zmod_ne_zero_of_modEq_one F d (F.masseyOmuraKeyGen_modEq_one n d h)
+
+/-- Every key pair in the support of `masseyOmuraKeyGen` over an odd-order group (`2 < F.order d`)
+has nontrivial encryption exponent `(key.encExp : ZMod (F.order d)) ≠ 1`. -/
+theorem masseyOmuraKeyGen_encExp_ne_one (n : ℕ) (d : F.Desc) (hq : 2 < F.order d)
+    {key : MasseyOmuraKeyPair}
+    (h : key ∈ (ProbComp.eval (F.masseyOmuraKeyGen n d)).support) :
+    (key.encExp : ZMod (F.order d)) ≠ 1 := by
+  supp_cases h [masseyOmuraKeyGen] with ⟨r, _, rfl⟩
+  rw [F.masseyOmuraKeyPair_encExp_cast d r, ite_eq_left hq]
+  intro h1
+  have hlt : r % (F.order d - 2) + 2 < F.order d := by
+    have := Nat.mod_lt r (show 0 < F.order d - 2 by omega)
+    omega
+  have hval := congrArg ZMod.val h1
+  rw [ZMod.val_natCast, Nat.mod_eq_of_lt hlt, ZMod.val_one] at hval
+  omega
 
 /-- Shared Alice/Bob key sampling for one Massey-Omura session: independently draw valid key pairs
 for Alice and Bob via `masseyOmuraKeyGen`. -/
@@ -651,6 +701,35 @@ theorem eval_masseyOmuraTranscript_decide_pass1_eq_zero (n : ℕ) (d : F.Desc)
     (PMF.bind_const _ _)
   obtain ⟨t, rfl, hne⟩ := F.masseyOmuraTranscript_pass1_ne_zero n d hm ht
   simp [hne]
+
+/-- Over any odd-order group (`2 < F.order d`) and nonzero plaintext `m ≠ 0`, every supported
+outcome of `masseyOmuraTranscript` succeeds (`some t`) with neither pass 1 nor pass 3 equal to the
+plaintext word and no adjacent-pass collision: `t.pass1 ≠ F.encode d m`,
+`t.pass3 ≠ F.encode d m`, `t.pass1 ≠ t.pass2`, and `t.pass2 ≠ t.pass3`. Pass 2 is not covered: it
+equals `F.encode d m` whenever `eA * eB ≡ 1 [MOD F.order d]`, which always happens at
+`F.order d = 3`. -/
+theorem masseyOmuraTranscript_nontrivial (n : ℕ) (d : F.Desc) (hq : 2 < F.order d)
+    {m : F.Carrier d} (hm : m ≠ 0) {t? : Option (Transcript (List Bool))}
+    (ht : t? ∈ (ProbComp.eval (F.masseyOmuraTranscript n d (F.encode d m))).support) :
+    ∃ t : Transcript (List Bool), t? = some t ∧
+      t.pass1 ≠ F.encode d m ∧ t.pass3 ≠ F.encode d m ∧
+      t.pass1 ≠ t.pass2 ∧ t.pass2 ≠ t.pass3 := by
+  supp_cases ht [masseyOmuraTranscript, masseyOmuraSampleKeys] with
+    ⟨_, ⟨keyA, hA, keyB, hB, rfl⟩, rfl⟩
+  have heA0 := F.masseyOmuraKeyGen_encExp_ne_zero n d hA
+  have heB0 := F.masseyOmuraKeyGen_encExp_ne_zero n d hB
+  have heA1 := F.masseyOmuraKeyGen_encExp_ne_one n d hq hA
+  have heB1 := F.masseyOmuraKeyGen_encExp_ne_one n d hq hB
+  have hinj := smul_left_injective (ZMod (F.order d)) hm
+  rw [F.masseyOmuraRun_encode_eq d keyB.encExp (F.masseyOmuraKeyGen_modEq_one n d hA) m]
+  simp only [heB0, hm, or_self, ↓reduceIte, Option.some.injEq, exists_eq_left']
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact fun heq => heA1 (hinj (by simpa only [one_smul] using F.encode_injective d heq))
+  · exact fun heq => heB1 (hinj (by simpa only [one_smul] using F.encode_injective d heq))
+  · exact fun heq => heB1 (mul_left_cancel₀ heA0
+      (by simpa only [mul_one] using (hinj (F.encode_injective d heq)).symm))
+  · exact fun heq => heA1 (mul_right_cancel₀ heB0
+      (by simpa only [one_mul] using hinj (F.encode_injective d heq)))
 
 /-- Active man-in-the-middle phase 1: upon intercepting Alice's pass 1 (`pass1`), the attacker
 generates its own valid `MasseyOmuraKeyPair` and runs `masseyOmuraPass2`, returning

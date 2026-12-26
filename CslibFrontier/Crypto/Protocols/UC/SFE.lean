@@ -133,8 +133,9 @@ guarantee.
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.3
   (printed pp. 1043–1044) for $\mathcal{F}_{\mathrm{sfe}}$ (with per-wire recipient lists and
-  silent abort via withheld output delivery `none`) and §23.5.7 (printed p. 1056) for
-  $\mathcal{F}_{\mathrm{ot}}$ as its two-party special case.
+  silent abort via withheld output delivery `none`) and §23.5.7 (printed pp. 1056-1061; ideal
+  functionality F_ot defined on p. 1056) for $\mathcal{F}_{\mathrm{ot}}$ as its two-party special
+  case.
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4: the UC execution and
   emulation framework (not the definition of `fsfe` itself).
 -/

@@ -38,19 +38,25 @@ state (`measureProb ... (univ.filter ...)`, connected to `Cslib.Quantum.measureO
   `(1 - 2√(ε(1-ε))) (√n + √(t (n - t))) ≤ 4 T` (`Cslib.Quantum.one_sub_mul_exactCount_le`). Unlike
   [NayakWu1999]'s proof of Theorem 1.11, which truncates an algorithm that can return earlier,
   these statements bound a fixed query count `T` directly on those adjacent layers.
-* **Approximate `k`-th smallest element** ([NayakWu1999], Theorem 1.5): in the value-query model
-  on an ordered sequence `X : ι → α` of length `n = |ι|` (`1 ≤ k ≤ n`, `1 ≤ Δ`, `4 * Δ ≤ n`),
-  outputting an element `y` of `X` whose rank lies strictly in `(k - Δ, k + Δ)` (or even any `y`
-  satisfying `Cslib.Quantum.IsApproxKthSmallestRelaxed`) requires
-  `(1 - 2√(ε(1-ε))) (√(n / Δ) + √(k (n - k)) / Δ) ≤ 32 T` for general unitary value oracles
-  (`≤ 576 T` at error `1 / 3`), and `≤ 16 T` (`≤ 288 T` at error `1 / 3`) when the two-value oracle
-  step has an involutive difference such as an XOR oracle
-  (`Cslib.Quantum.one_sub_mul_kthSmallest_le`,
-  `Cslib.Quantum.one_sub_mul_kthSmallest_le_of_involution`,
-  `Cslib.Quantum.kthSmallest_lower_bound`).
-  An algorithm returning only an index `i : ι` rather than the value `X i` satisfies the same
-  bound on `T + 1` (`Cslib.Quantum.one_sub_mul_kthSmallest_index_le`,
-  `Cslib.Quantum.kthSmallest_index_lower_bound`).
+* **Approximate `k`-th smallest element** ([NayakWu1999], Theorem 1.5, value-returning): in the
+  value-query model on an ordered sequence `X : ι → α` of length `n = |ι|` (`1 ≤ k ≤ n`, `1 ≤ Δ`,
+  `4 * Δ ≤ n`), general-`ε` (`2 * ε ≤ 1`) value bounds use the relaxed predicate
+  `Cslib.Quantum.IsApproxKthSmallestRelaxed` (`≤ 32 T` for arbitrary unitary value oracles over all
+  inputs in `Cslib.Quantum.one_sub_mul_kthSmallest_le` or on a fixed `{a₀, a₁}` promise in
+  `Cslib.Quantum.one_sub_mul_kthSmallest_twoValues_le`, and `≤ 16 T` on a fixed `{a₀, a₁}` promise
+  for involutive-difference oracles in `Cslib.Quantum.one_sub_mul_kthSmallest_le_of_involution`),
+  while bounded-error (`ε = 1 / 3`) value bounds use strict `Cslib.Quantum.IsApproxKthSmallest`
+  (`≤ 576 T` over all inputs in `Cslib.Quantum.kthSmallest_lower_bound`, and `≤ 288 T` on a fixed
+  `{a₀, a₁}` promise in `Cslib.Quantum.kthSmallest_involution_lower_bound`).
+  As derived `T + 1` corollaries (not stated directly in value-returning Theorem 1.5 of
+  [NayakWu1999]), an algorithm returning an index `i : ι` on a fixed `{a₀, a₁}` promise satisfies
+  the corresponding `T + 1` bounds without any computational-basis readout premise: relaxed
+  general-`ε` forms (`32 (T + 1)` in `Cslib.Quantum.one_sub_mul_kthSmallest_index_le` and
+  `16 (T + 1)` in `Cslib.Quantum.one_sub_mul_kthSmallest_index_le_of_involution`) and strict
+  `ε = 1 / 3` forms (`576 (T + 1)` in `Cslib.Quantum.kthSmallest_index_lower_bound` and
+  `288 (T + 1)` in `Cslib.Quantum.kthSmallest_involution_index_lower_bound`). Both the readout-free
+  arbitrary-unitary extension and the tighter involutive-difference constants come from the Lean
+  value-query simulations.
 * **Approximate median** ([NayakWu1999], Corollary 1.6): for `0 < δ < 1` and `1 ≤ n`, outputting a
   `δ`-approximate median (`Cslib.Quantum.IsApproxMedian`) of `X : ι → α` requires
   `(1 - 2√(ε(1-ε))) min (1 / δ) n ≤ 24 T` (`≤ 12 T` for involutive-difference oracles, and
@@ -86,8 +92,14 @@ one query.
   `Cslib.Quantum.approxCount_lower_bound`: Theorem 1.11 of [NayakWu1999].
 * `Cslib.Quantum.one_sub_mul_kthSmallest_le`,
   `Cslib.Quantum.one_sub_mul_kthSmallest_le_of_involution`,
-  `Cslib.Quantum.kthSmallest_lower_bound`, `Cslib.Quantum.one_sub_mul_kthSmallest_index_le`:
-  Theorem 1.5 of [NayakWu1999].
+  `Cslib.Quantum.kthSmallest_lower_bound`,
+  `Cslib.Quantum.kthSmallest_involution_lower_bound`: value-returning Theorem 1.5 of [NayakWu1999]
+  (relaxed general-`ε` and strict `ε = 1 / 3` forms).
+* `Cslib.Quantum.one_sub_mul_kthSmallest_index_le`,
+  `Cslib.Quantum.one_sub_mul_kthSmallest_index_le_of_involution`,
+  `Cslib.Quantum.kthSmallest_index_lower_bound`,
+  `Cslib.Quantum.kthSmallest_involution_index_lower_bound`: derived index-returning `T + 1`
+  corollaries on a fixed `{a₀, a₁}` promise (relaxed general-`ε` and strict `ε = 1 / 3` forms).
 * `Cslib.Quantum.one_sub_mul_median_le`, `Cslib.Quantum.one_sub_mul_median_le_of_involution`,
   `Cslib.Quantum.median_lower_bound`, `Cslib.Quantum.one_sub_mul_median_index_le`: Corollary 1.6 of
   [NayakWu1999].

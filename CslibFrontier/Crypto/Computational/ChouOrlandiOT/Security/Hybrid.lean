@@ -88,7 +88,7 @@ private noncomputable def coFnRealHandler (msgLen : ℕ) (d : F.Desc) (a : ZMod 
     PMF (List Bool × COFnState) :=
   if req.1 then (coFnLazyStep msgLen req.2 st.1).map fun p => (p.1, (p.2, st.2))
   else if st.2 then PMF.pure ([], st)
-  else if F.isElem (d, req.2) then
+  else if F.coValidReceiverMsg d (F.encode d (a • F.generator d)) req.2 then
     let k0 := F.smul (d, a.val, req.2)
     let k1 := F.smul (d, a.val, F.wordSub d req.2 (F.encode d (a • F.generator d)))
     (coFnLazyStep msgLen k0 st.1).bind fun (pad0, t1) =>
@@ -97,15 +97,18 @@ private noncomputable def coFnRealHandler (msgLen : ℕ) (d : F.Desc) (a : ZMod 
           (Cslib.BitString.listXor msgLen [pad1, m1]), (t2, true))
   else PMF.pure ([], (st.1, true))
 
-/-- Real-world game with uniform exponent `a ← ZMod (F.order d)` and functional RO table. -/
+/-- Real-world game with uniform nonzero exponent `a ← (ZMod (F.order d))ˣ` and functional RO
+table. -/
 noncomputable def coRealUniformGame (setup : ℕ → PMF F.Desc) (msgLen : ℕ → ℕ)
     (gen : ℕ → F.Desc → ProbComp (List Bool × List Bool))
     (R : ℕ → List Bool → FunctionOracleComp Bool Bool) (n : ℕ) : Game :=
   (setup n).bind fun d =>
     (ProbComp.eval (gen n d)).bind fun msgs =>
-      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun a =>
-        (ProbOracleComp.runWith (F.coFnRealHandler (msgLen n) d a msgs.1 msgs.2)
-          (R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d))))
+      (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun a =>
+        (ProbOracleComp.runWith
+          (F.coFnRealHandler (msgLen n) d (a : ZMod (F.order d)) msgs.1 msgs.2)
+          (R n (encProd F.encDesc encBits
+            (d, F.encode d ((a : ZMod (F.order d)) • F.generator d))))
           (fun _ => none, false)).map Prod.fst
 
 private theorem coLazyROHandler_len (msgLen : ℕ) (u : Unit × List Bool)
@@ -141,7 +144,8 @@ private theorem coRealHandler_roLenInv (msgLen : ℕ) (d : F.Desc) (keys : COKey
     exact ProbOracleComp.runWith_invariant _ _
       (fun u c hc _ _ hx => (coLazyROHandler_len msgLen u c hc hx).2) _ _ hs otRes.1 otRes.2 hot
 
-private theorem coRealHandler_sim_fn (msgLen : ℕ) (d : F.Desc) (aNat : ℕ) (m0 m1 : List Bool)
+private theorem coRealHandler_sim_fn (msgLen : ℕ) (d : F.Desc) {aNat : ℕ}
+    (ha1 : 1 ≤ aNat) (halt : aNat < F.order d) (m0 m1 : List Bool)
     (prog : FunctionOracleComp Bool Bool) :
     let keys : COKeyPair := ⟨F.smul (d, aNat, F.encode d (F.generator d)), encNat aNat⟩
     let a : ZMod (F.order d) := aNat
@@ -150,6 +154,10 @@ private theorem coRealHandler_sim_fn (msgLen : ℕ) (d : F.Desc) (aNat : ℕ) (m
       (ProbOracleComp.runWith (F.coFnRealHandler msgLen d a m0 m1) prog
         (fun _ => none, false)).map Prod.fst := by
   intro keys a
+  have hpk : keys.publicKey = F.encode d (a • F.generator d) := by simp [keys, a, F.smul_encode]
+  have hvalidK : F.toPrimeOrderGroupFamily.coValidKeyPair d keys = true := by
+    rw [F.toPrimeOrderGroupFamily.coValidKeyPair_eq_true_iff]
+    simp [keys, encNat_apply, ofBits_bits, ha1, halt]
   let inv (s : CORealState) : Prop := ∀ e ∈ s.roCache, e.2.length = msgLen
   let proj (s : CORealState) : COFnState := (coLookup s.roCache, s.otUsed)
   refine ProbOracleComp.runWith_map_fst_of_invariant _ _ proj inv
@@ -162,14 +170,14 @@ private theorem coRealHandler_sim_fn (msgLen : ℕ) (d : F.Desc) (aNat : ℕ) (m
       (p.1, (p.2, s.otUsed))) (run_coLazyROHandler_map msgLen q.2 s.roCache)
     simpa only [PMF.map, pmf_norm, proj] using hstep
   · simp [proj, pmf_norm]
-  · simp only [coSenderEncOracle, h3, ↓reduceIte, ProbOracleComp.eval_runState, runWith_norm,
-      pmf_norm]
-    have hpk : keys.publicKey = F.encode d (a • F.generator d) := by simp [keys, a, F.smul_encode]
+  · have his : F.isElem (d, q.2) = true := ((F.coValidReceiverMsg_eq_true_iff _ _ _).mp h3).1
+    simp only [coSenderEncOracle, hvalidK, hpk, h3, Bool.and_self, ↓reduceIte,
+      ProbOracleComp.eval_runState, runWith_norm, pmf_norm]
     have hsmul {w : List Bool} (hw : F.isElem (d, w) = true) :
         F.smul (d, ofBits keys.secretKey, w) = F.smul (d, a.val, w) := by
       simpa only [keys, encNat_apply, ofBits_bits] using
         F.smul_ofBits_encNat_eq d (ZMod.natCast_zmod_val a).symm hw
-    rw [hsmul h3, hpk, hsmul (F.wordSub_of_isElem d (a • F.generator d) h3)]
+    rw [hsmul his, hsmul (F.wordSub_of_isElem d (a • F.generator d) his)]
     set k0 := F.smul (d, a.val, q.2)
     set k1 := F.smul (d, a.val, F.wordSub d q.2 (F.encode d (a • F.generator d)))
     rw [← run_coLazyROHandler_map msgLen k0 s.roCache, PMF.bind_map]
@@ -180,19 +188,20 @@ private theorem coRealHandler_sim_fn (msgLen : ℕ) (d : F.Desc) (aNat : ℕ) (m
     refine PMF.bind_congr_on_support _ _ _ fun x1 hx1 => ?_
     have hx1' := coLazyROHandler_len msgLen ((), k1) x0.2 hx0'.2 hx1
     simp [proj, coSimEncCt, List.take_of_length_le hx0'.1.le, List.take_of_length_le hx1'.1.le]
-  · simp [proj, coSenderEncOracle, h3]
+  · simp [proj, coSenderEncOracle, hvalidK, hpk, h3]
 
-private theorem advantage_bind_sampleExp_congr_le (n : ℕ) (d : F.Desc)
+private theorem advantage_bind_sampleNonzeroExp_congr_le (n : ℕ) (d : F.Desc)
     (f : ℕ → Game) (g : ZMod (F.order d) → Game)
-    (h : ∀ a, f a = g (a : ZMod (F.order d))) :
-    Game.advantage ((ProbComp.eval (F.sampleExp n d)).bind f)
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind g) ≤ 1 / 2 ^ n := by
-  rw [PMF.bind_congr_on_support (ProbComp.eval (F.sampleExp n d)) f
-    (fun a => g (a : ZMod (F.order d))) fun a _ => h a]
-  exact F.advantage_bind_sampleExp_le n d g
+    (h : ∀ a ∈ (ProbComp.eval (F.sampleNonzeroExp n d)).support, f a = g (a : ZMod (F.order d))) :
+    Game.advantage ((ProbComp.eval (F.sampleNonzeroExp n d)).bind f)
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun u => g (u : ZMod (F.order d))) ≤
+      1 / 2 ^ n := by
+  rw [PMF.bind_congr_on_support (ProbComp.eval (F.sampleNonzeroExp n d)) f
+    (fun a => g (a : ZMod (F.order d))) h]
+  convert F.toPrimeOrderGroupFamily.advantage_bind_sampleNonzeroExp_units_le n d g using 2
 
-/-- Replacing `sampleExp` by uniform `ZMod (F.order d)` and the RO cache by a functional table in
-`coSenderRealGame` incurs distinguishing advantage at most `1 / 2 ^ n`. -/
+/-- Replacing `sampleNonzeroExp` by uniform `(ZMod (F.order d))ˣ` and the RO cache by a functional
+table in `coSenderRealGame` incurs distinguishing advantage at most `1 / 2 ^ n`. -/
 theorem advantage_coSenderRealGame_coRealUniformGame_le (setup : ℕ → PMF F.Desc)
     (msgLen : ℕ → ℕ) (gen : ℕ → F.Desc → ProbComp (List Bool × List Bool))
     (R : ℕ → List Bool → FunctionOracleComp Bool Bool) (n : ℕ) :
@@ -201,25 +210,33 @@ theorem advantage_coSenderRealGame_coRealUniformGame_le (setup : ℕ → PMF F.D
   unfold coSenderRealGame coRealUniformGame coSetupProb Game.withSetup
   simp only [ProbOracleComp.eval_runState, pmf_norm]
   peel_binds d msgs
-  refine F.advantage_bind_sampleExp_congr_le n d _ _ fun a => ?_
+  refine F.advantage_bind_sampleNonzeroExp_congr_le n d _
+    (fun a : ZMod (F.order d) =>
+      (ProbOracleComp.runWith (F.coFnRealHandler (msgLen n) d a msgs.1 msgs.2)
+        (R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d))))
+        (fun _ => none, false)).map Prod.fst)
+    fun a ha => ?_
+  obtain ⟨ha1, halt⟩ := F.mem_support_sampleNonzeroExp n d ha
   simpa only [F.smul_encode, PMF.map, Function.comp_def] using
-    F.coRealHandler_sim_fn (msgLen n) d a msgs.1 msgs.2
+    F.coRealHandler_sim_fn (msgLen n) d ha1 halt msgs.1 msgs.2
       (R n (encProd F.encDesc encBits (d, F.smul (d, a, F.encode d (F.generator d)))))
 
-/-- Ideal game rewritten via `coSimJointHandler` and uniform exponent `a ← ZMod (F.order d)`. -/
+/-- Ideal game rewritten via `coSimJointHandler` and uniform nonzero exponent
+`a ← (ZMod (F.order d))ˣ`. -/
 noncomputable def coSimJointUniformGame (setup : ℕ → PMF F.Desc) (msgLen : ℕ → ℕ)
     (gen : ℕ → F.Desc → ProbComp (List Bool × List Bool))
     (R : ℕ → List Bool → FunctionOracleComp Bool Bool) (n : ℕ) : Game :=
   (setup n).bind fun d =>
     (ProbComp.eval (gen n d)).bind fun msgs =>
-      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun a =>
+      (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun a =>
         (ProbOracleComp.runWith
-          (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d a) msgs.1 msgs.2)
-          (R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d))))
+          (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d (a : ZMod (F.order d))) msgs.1 msgs.2)
+          (R n (encProd F.encDesc encBits
+            (d, F.encode d ((a : ZMod (F.order d)) • F.generator d))))
           (⟨[], false, none, none, false⟩, false)).map Prod.fst
 
-/-- Folding `coSim` with `coIdealOTHandler` and replacing `sampleExp` by uniform `ZMod (F.order d)`
-incurs distinguishing advantage at most `1 / 2 ^ n`. -/
+/-- Folding `coSim` with `coIdealOTHandler` and replacing `sampleNonzeroExp` by uniform
+`(ZMod (F.order d))ˣ` incurs distinguishing advantage at most `1 / 2 ^ n`. -/
 theorem advantage_coSimJointUniform_coSenderIdeal_le (setup : ℕ → PMF F.Desc)
     (msgLen : ℕ → ℕ) (gen : ℕ → F.Desc → ProbComp (List Bool × List Bool))
     (R : ℕ → List Bool → FunctionOracleComp Bool Bool) (n : ℕ) :
@@ -231,7 +248,13 @@ theorem advantage_coSimJointUniform_coSenderIdeal_le (setup : ℕ → PMF F.Desc
   have hfold := F.eval_runState_coSim msgLen R msgs.1 msgs.2 n d
   conv at hfold => lhs; simp only [PMF.map, Function.comp_def]
   rw [hfold]
-  exact F.advantage_bind_sampleExp_congr_le n d _ _ fun _ => rfl
+  exact F.advantage_bind_sampleNonzeroExp_congr_le n d _
+    (fun a : ZMod (F.order d) =>
+      (ProbOracleComp.runWith
+        (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d a) msgs.1 msgs.2)
+        (R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d))))
+        (⟨[], false, none, none, false⟩, false)).map Prod.fst)
+    fun _ _ => rfl
 
 /-! ### Simulator equivalence up to `coBad` (`BothQueried`) -/
 
@@ -285,7 +308,7 @@ theorem coSimJointHandler_inv_preserve {msgLen : ℕ} {d : F.Desc} {keys : COKey
       supp_cases hmem
       exact hst
     · have huf : s.otUsed = false := Bool.eq_false_iff.mpr hu
-      by_cases his : F.isElem (d, w) = true
+      by_cases his : F.coValidReceiverMsg d keys.publicKey w = true
       · cases hl0 : coLookup s.roCache (F.smul (d, ofBits keys.secretKey, w)) <;>
           cases hl1 : coLookup s.roCache
             (F.smul (d, ofBits keys.secretKey, F.wordSub d w keys.publicKey))
@@ -378,7 +401,7 @@ private noncomputable def coMatchedSimHandler (msgLen : ℕ) (d : F.Desc) (keys 
           PMF.pure (ans, ({ s with roCache := (req.2, ans) :: s.roCache }, st.2))
         | none => F.coSimJointHandler msgLen d keys m0 m1 req st
       else F.coSimJointHandler msgLen d keys m0 m1 req st
-  else if !s.otUsed ∧ F.isElem (d, req.2) then
+  else if !s.otUsed ∧ F.coValidReceiverMsg d keys.publicKey req.2 then
     let a := ofBits keys.secretKey
     let k0 := F.smul (d, a, req.2)
     let k1 := F.smul (d, a, F.wordSub d req.2 keys.publicKey)
@@ -640,16 +663,18 @@ private theorem coMatchedSimHandler_step_ot {msgLen : ℕ} {d : F.Desc} {a : ZMo
       dsimp only at h0 h1
       subst h0 h1
       exact coSimTable_of_none ..
-    by_cases his : F.isElem (d, w) = true
-    · have hk_ne := F.coSenderKey_ne_of_ne_zero d ha his
+    by_cases his : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = true
+    · have hisElem : F.isElem (d, w) = true := ((F.coValidReceiverMsg_eq_true_iff _ _ _).mp his).1
+      have hk_ne := F.coSenderKey_ne_of_ne_zero d ha hisElem
       unfold coMatchedSimHandler coFnRealHandler
       dsimp only [coCollapse]
-      simp only [Bool.false_eq_true, ↓reduceIte, huf, Bool.not_false, his, and_self, htbl]
+      simp only [Bool.false_eq_true, ↓reduceIte, huf, Bool.not_false, coKeysOfExp_publicKey, his,
+        and_self, htbl]
       cases hl0 : coLookup s.roCache (F.smul (d, ofBits (F.coKeysOfExp d a).secretKey, w)) <;>
         cases hl1 : coLookup s.roCache
           (F.smul (d, ofBits (F.coKeysOfExp d a).secretKey,
             F.wordSub d w (F.coKeysOfExp d a).publicKey))
-      · rw [F.coSimJointHandler_ot_none_none huf his hl0 hl1]
+      · rw [F.coSimJointHandler_ot_none_none huf (by simpa using his) hl0 hl1]
         simp only [coKeysOfExp_publicKey, ofBits_coKeysOfExp_secretKey] at hl0 hl1 ⊢
         simp only [coFnLazyStep, hl0, pmf_norm]
         conv_lhs =>
@@ -661,7 +686,7 @@ private theorem coMatchedSimHandler_step_ot {msgLen : ℕ} {d : F.Desc} {a : ZMo
         exact uniformList_map_eq_bind_xor msgLen m1 _ _ fun p1 hp1 => by
           simp [coSimTable_set_pend01 hk_ne hl0 hl1
             (BitString.length_of_mem_support_uniformList hp0) hp1]
-      · rw [F.coSimJointHandler_ot_none_some huf his hl0 hl1]
+      · rw [F.coSimJointHandler_ot_none_some huf (by simpa using his) hl0 hl1]
         simp only [coKeysOfExp_publicKey, ofBits_coKeysOfExp_secretKey] at hl0 hl1 ⊢
         simp only [coFnLazyStep, hl0, hbf, Bool.false_eq_true, ↓reduceIte,
           List.take_of_length_le hm1Len.le, pmf_norm]
@@ -669,7 +694,7 @@ private theorem coMatchedSimHandler_step_ot {msgLen : ℕ} {d : F.Desc} {a : ZMo
           have ht := coSimTable_set_pend false hl0 hp0 (m0 := m0) (m1 := m1) (q := true)
           simp only [Bool.false_eq_true, ↓reduceIte] at ht
           simp [hl1, Function.update_of_ne hk_ne.symm, pmf_norm, ht]
-      · rw [F.coSimJointHandler_ot_some_none huf his hl0 hl1]
+      · rw [F.coSimJointHandler_ot_some_none huf (by simpa using his) hl0 hl1]
         simp only [coKeysOfExp_publicKey, ofBits_coKeysOfExp_secretKey] at hl0 hl1 ⊢
         simp only [coFnLazyStep, hl0, hl1, hbf, Bool.false_eq_true, ↓reduceIte,
           List.take_of_length_le hm0Len.le, pmf_norm]
@@ -679,9 +704,12 @@ private theorem coMatchedSimHandler_step_ot {msgLen : ℕ} {d : F.Desc} {a : ZMo
           simp [pmf_norm, ht]
       · simp only [coKeysOfExp_publicKey, ofBits_coKeysOfExp_secretKey] at hl0 hl1 ⊢
         simp [coFnLazyStep, hl0, hl1, pmf_norm, coSimTable_of_none]
-    · have hisf : F.isElem (d, w) = false := Bool.eq_false_iff.mpr his
+    · have hisf : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = false :=
+        Bool.eq_false_iff.mpr his
       simp [coMatchedSimHandler, coFnRealHandler, coCollapse, huf, hisf, htbl,
-        coSimTable_of_none, F.coSimJointHandler_ot_invalid huf hisf, pmf_norm]
+        coSimTable_of_none,
+        F.coSimJointHandler_ot_invalid (keys := F.coKeysOfExp d a) huf (by simpa using hisf),
+        pmf_norm]
 
 private theorem runWith_coMatchedSim_eq_coFnReal {msgLen : ℕ} {d : F.Desc}
     {a : ZMod (F.order d)} (ha : a ≠ 0) {m0 m1 : List Bool}
@@ -712,6 +740,44 @@ private theorem runWith_coMatchedSim_eq_coFnReal {msgLen : ℕ} {d : F.Desc}
             (R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d))))
             (⟨[], false, none, none, false⟩, false)).map fun ⟨_, s, _⟩ => coBadBool s
 
+private theorem uniformUnits_bind_le_uniform_ite_zero {q : ℕ} [Fact q.Prime]
+    (b : ZMod q → Game) :
+    ((PMF.uniformOfFintype (ZMod q)ˣ).bind fun u => b (u : ZMod q)) true ≤
+      ((PMF.uniformOfFintype (ZMod q)).bind fun a =>
+        if a = 0 then PMF.pure true else b a) true := by
+  have hq : q.Prime := Fact.out
+  have hq2 : 2 ≤ q := hq.two_le
+  have hcardU : Fintype.card (ZMod q)ˣ = q - 1 := by
+    rw [ZMod.card_units_eq_totient, Nat.totient_prime hq]
+  have hS_le : (∑ u : (ZMod q)ˣ, b (u : ZMod q) true) ≤ (q - 1 : ℕ) := by
+    calc ∑ u : (ZMod q)ˣ, b (u : ZMod q) true
+        ≤ ∑ _u : (ZMod q)ˣ, (1 : ENNReal) := Finset.sum_le_sum fun u _ => PMF.coe_le_one _ _
+      _ = (q - 1 : ℕ) := by simp [hcardU]
+  have hrhs_sum : (∑ a : ZMod q, (if a = 0 then PMF.pure true else b a) true) =
+      1 + ∑ u : (ZMod q)ˣ, b (u : ZMod q) true := by
+    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod q))]
+    simp only [↓reduceIte, PMF.pure_apply_self]
+    congr 1
+    refine Finset.sum_bij (fun a ha => Units.mk0 a (Finset.mem_erase.mp ha).1)
+      (fun _ _ => Finset.mem_univ _)
+      (fun _ _ _ _ h => by simpa using congrArg Units.val h)
+      (fun u _ => ⟨(u : ZMod q), Finset.mem_erase.mpr ⟨u.ne_zero, Finset.mem_univ _⟩,
+        Units.ext rfl⟩)
+      fun a ha => by simp [(Finset.mem_erase.mp ha).1]
+  simp only [PMF.bind_apply, tsum_fintype, PMF.uniformOfFintype_apply, ← Finset.mul_sum,
+    ZMod.card, hcardU, hrhs_sum]
+  rw [mul_comm ((q - 1 : ℕ) : ENNReal)⁻¹, mul_comm (q : ENNReal)⁻¹,
+    ← div_eq_mul_inv, ← div_eq_mul_inv,
+    ENNReal.div_le_iff_le_mul (Or.inl (Nat.cast_ne_zero.mpr (by omega)))
+      (Or.inl (ENNReal.natCast_ne_top _)),
+    div_eq_mul_inv, mul_right_comm, ← div_eq_mul_inv,
+    ENNReal.le_div_iff_mul_le (Or.inl (Nat.cast_ne_zero.mpr hq.ne_zero))
+      (Or.inl (ENNReal.natCast_ne_top _))]
+  have hqSplit : (q : ENNReal) = ((q - 1 : ℕ) : ENNReal) + 1 := by
+    exact_mod_cast (Nat.sub_add_cancel (by omega : 1 ≤ q)).symm
+  rw [hqSplit, mul_add, mul_one, add_mul, one_mul, add_comm ((q - 1 : ℕ) : ENNReal)]
+  exact add_le_add le_rfl hS_le
+
 /-- Distinguishing advantage between `coRealUniformGame` and `coSimJointUniformGame` is bounded by
 the success probability of `coSimBadOrZeroGame`. -/
 theorem advantage_coRealUniform_coSimJointUniform_le (setup : ℕ → PMF F.Desc)
@@ -724,19 +790,54 @@ theorem advantage_coRealUniform_coSimJointUniform_le (setup : ℕ → PMF F.Desc
       Game.succProbability (F.coSimBadOrZeroGame setup msgLen gen R n) := by
   unfold coRealUniformGame coSimJointUniformGame coSimBadOrZeroGame
   refine Game.advantage_bind_le_succProbability_bind_of_support (setup n) _ _ _ fun d _ =>
-    Game.bind_apply_le_add_bind_apply_of_support _ _ _ _ true fun msgs hmsgs =>
-      Game.bind_apply_le_add_bind_apply_of_support _ _ _ _ true fun a _ =>
-        Game.apply_true_le_add_ite_pure_true _ _ _ fun ha => ?_
+    Game.bind_apply_le_add_bind_apply_of_support _ _ _ _ true fun msgs hmsgs => ?_
   have ⟨hm0, hm1⟩ := hgenLen n d msgs hmsgs
-  let prog := R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d)))
-  let joint := ProbOracleComp.runWith
-    (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d a) msgs.1 msgs.2) prog
-    (⟨[], false, none, none, false⟩, false)
-  have hclose := (F.closeTo_coSimJoint_coMatchedSim (msgLen n) d a msgs.1 msgs.2 prog).map Prod.fst
-  rw [F.runWith_coMatchedSim_eq_coFnReal ha hm0 hm1,
-    ← map_coBadBool_eq_toOuterMeasure joint (fun x => x.2.1)] at hclose
-  simpa only [PMF.toOuterMeasure_apply_singleton] using
-    And.intro (hclose.symm {true}) (hclose {true})
+  let badG (a : ZMod (F.order d)) : Game :=
+    (ProbOracleComp.runWith
+      (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d a) msgs.1 msgs.2)
+      (R n (encProd F.encDesc encBits (d, F.encode d (a • F.generator d))))
+      (⟨[], false, none, none, false⟩, false)).map fun ⟨_, s, _⟩ => coBadBool s
+  have hpt : ∀ u : (ZMod (F.order d))ˣ,
+      ((ProbOracleComp.runWith
+          (F.coFnRealHandler (msgLen n) d (u : ZMod (F.order d)) msgs.1 msgs.2)
+          (R n (encProd F.encDesc encBits
+            (d, F.encode d ((u : ZMod (F.order d)) • F.generator d))))
+          (fun _ => none, false)).map Prod.fst) true ≤
+        ((ProbOracleComp.runWith
+            (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d (u : ZMod (F.order d)))
+              msgs.1 msgs.2)
+            (R n (encProd F.encDesc encBits
+              (d, F.encode d ((u : ZMod (F.order d)) • F.generator d))))
+            (⟨[], false, none, none, false⟩, false)).map Prod.fst) true +
+          badG (u : ZMod (F.order d)) true ∧
+      ((ProbOracleComp.runWith
+          (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d (u : ZMod (F.order d)))
+            msgs.1 msgs.2)
+          (R n (encProd F.encDesc encBits
+            (d, F.encode d ((u : ZMod (F.order d)) • F.generator d))))
+          (⟨[], false, none, none, false⟩, false)).map Prod.fst) true ≤
+        ((ProbOracleComp.runWith
+            (F.coFnRealHandler (msgLen n) d (u : ZMod (F.order d)) msgs.1 msgs.2)
+            (R n (encProd F.encDesc encBits
+              (d, F.encode d ((u : ZMod (F.order d)) • F.generator d))))
+            (fun _ => none, false)).map Prod.fst) true +
+          badG (u : ZMod (F.order d)) true := fun u => by
+    let prog := R n (encProd F.encDesc encBits
+      (d, F.encode d ((u : ZMod (F.order d)) • F.generator d)))
+    let joint := ProbOracleComp.runWith
+      (F.coSimJointHandler (msgLen n) d (F.coKeysOfExp d (u : ZMod (F.order d))) msgs.1 msgs.2)
+      prog (⟨[], false, none, none, false⟩, false)
+    have hclose := (F.closeTo_coSimJoint_coMatchedSim (msgLen n) d (u : ZMod (F.order d))
+      msgs.1 msgs.2 prog).map Prod.fst
+    rw [F.runWith_coMatchedSim_eq_coFnReal u.ne_zero hm0 hm1,
+      ← map_coBadBool_eq_toOuterMeasure joint (fun x => x.2.1)] at hclose
+    simpa only [PMF.toOuterMeasure_apply_singleton, badG] using
+      And.intro (hclose.symm {true}) (hclose {true})
+  have havg := Game.bind_apply_le_add_bind_apply_of_support
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ) _ _ (fun u => badG (u : ZMod (F.order d))) true
+    fun u _ => hpt u
+  have hdom := uniformUnits_bind_le_uniform_ite_zero badG
+  exact ⟨havg.1.trans (add_le_add le_rfl hdom), havg.2.trans (add_le_add le_rfl hdom)⟩
 
 end
 

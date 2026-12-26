@@ -31,11 +31,13 @@ all three groups `ZMod q` and multiplication as the pairing.
   concrete signatures on the same message have the same distribution after re-randomization.
 * Word-level codec checks (`scalarModDecoder`, `isMsgVector`, `decodeMsgVector`, `bitsPairDecoder`),
   constant-group nonvacuity of `PSAssumptionHard` (`not_psAssumptionHard_const`), and word-level
-  `psVectorVerify` positive/negative regression tests over `biDecodablePrimePairing` and the shared
-  cofactor-2 fixture `cofactor2PairingFamily` covering honest verification, honest signing and
-  rerandomization, universal torsion/zero-key rejection, shifted-key cross-key substitution
-  rejection, non-canonical `G₁` word rejection, and partial-key slot-0 torsion and identity
-  rejection.
+  `psVectorVerify`, `psVectorSign`, and `psVectorRerand` positive/negative regression tests over
+  `biDecodablePrimePairing` and the shared cofactor-2 fixture `cofactor2PairingFamily` covering
+  honest verification, honest signing and rerandomization (including `r = 0`, `q = 2`, and zero
+  second signature component `σ₂ = 0`), universal torsion/zero-key rejection, shifted-key cross-key
+  substitution rejection, non-canonical `G₁`/`G₀` word rejection, partial-key slot-0 torsion and
+  identity rejection, zero/out-of-range/aliased/unframed secret-key rejection in `psVectorSign`,
+  and identity/non-subgroup/unframed signature rejection in `psVectorRerand`.
 -/
 
 public section
@@ -376,6 +378,234 @@ example (d : Cofactor2OddPrime) (r' : ℕ) (X : ZMod d.val) (Ytail : Fin r' → 
         ⟨cofactor2TorsionWord d, List.mem_cons_self .., Or.inl (cofactor2TorsionWord_spec d).2⟩)),
     psVectorVerify_eq_false_of_invalid_pk cofactor2PairingFamily d (r' + 1) _ _ _ _
       (Or.inr (Or.inr ⟨_, List.mem_cons_self .., Or.inr rfl⟩))⟩
+
+/-! ### `psVectorSign` and `psVectorRerand` input-validation regressions -/
+
+/-- Regression 4a: `psVectorSign` fails closed with `pure []` on all-zero secret keys, aliased
+out-of-range scalars `xNat + k * q` (`k ≥ 1`), partial-zero or `≥ q` `y` scalars, wrong-length
+`yNats`, and non-canonically framed `skWord = []`. -/
+example (P : DecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) (r : ℕ)
+    (xNat k : ℕ) (hk : 1 ≤ k) (yNats : List ℕ) (msgWord : List Bool) :
+    let q := P.G₀.order d
+    let skZero := encProd encNat (encList encNat) (0, List.replicate r 0)
+    let skAlias := encProd encNat (encList encNat) (xNat + k * q, yNats)
+    let skPartialZero := encProd encNat (encList encNat) (1, 0 :: List.replicate r 1)
+    let skOutOfRangeY := encProd encNat (encList encNat) (1, q :: List.replicate r 1)
+    let skGood := encProd encNat (encList encNat) (1, List.replicate r 1)
+    psVectorSign P n d r skZero msgWord = pure [] ∧
+      psVectorSign P n d r skAlias msgWord = pure [] ∧
+      psVectorSign P n d (r + 1) skPartialZero msgWord = pure [] ∧
+      psVectorSign P n d (r + 1) skOutOfRangeY msgWord = pure [] ∧
+      psVectorSign P n d (r + 1) skGood msgWord = pure [] ∧
+      psVectorSign P n d r [] msgWord = pure [] := by
+  have hnil : ∀ x y, skPayloadDecoder.decode [] = some (x, y) → False := fun x y h => by
+    have heq := (skPayloadDecoder.decode_eq_some_iff [] (x, y)).mp h
+    have hlen : 0 < (encProd encNat (encList encNat) (x, y)).length := by
+      simp only [encProd_apply, List.length_append]
+      have hdel : 0 < (delimit (encNat x)).length := by simp [delimit]
+      omega
+    rw [heq] at hlen
+    exact Nat.lt_irrefl 0 hlen
+  refine ⟨
+    psVectorSign_eq_pure_nil_of_invalid_sk P n d r _ msgWord fun x y h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inl h.1.symm,
+    psVectorSign_eq_pure_nil_of_invalid_sk P n d r _ msgWord fun x y h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inl (by nlinarith [h.1])),
+    psVectorSign_eq_pure_nil_of_invalid_sk P n d (r + 1) _ msgWord fun x y h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inr (Or.inr ⟨0, h.2 ▸ List.mem_cons_self .., Or.inl rfl⟩)),
+    psVectorSign_eq_pure_nil_of_invalid_sk P n d (r + 1) _ msgWord fun x y h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inr (Or.inr ⟨P.G₀.order d, h.2 ▸ List.mem_cons_self .., Or.inr le_rfl⟩)),
+    psVectorSign_eq_pure_nil_of_invalid_sk P n d (r + 1) _ msgWord fun x y h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inr (Or.inl (by simp [← h.2]))),
+    psVectorSign_eq_pure_nil_of_invalid_sk P n d r [] msgWord fun x y h => (hnil x y h).elim⟩
+
+/-- Regression 4b: on any canonical nonzero secret key `(1, replicate r 1)`, `psVectorSign` emits
+non-empty signatures accepted by `psVectorVerify`, separating canonical keys from rejected aliased
+keys `(1 + k * q, replicate r 1)` (`k ≥ 1`). -/
+example (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) (r : ℕ)
+    (m : Fin r → ZMod (P.G₀.order d)) :
+    let skGood := encProd encNat (encList encNat) (1, List.replicate r 1)
+    let pkGood := encPKPayload
+      (P.G₁.encode d (P.G₁.generator d), List.replicate r (P.G₁.encode d (P.G₁.generator d)))
+    ∃ sig ∈ (ProbComp.eval
+        (psVectorSign P.toDecodablePairingGroupFamily n d r skGood (encodeMsgVector m))).support,
+      sig ≠ [] ∧ psVectorVerify P d r pkGood (encodeMsgVector m) sig = true := by
+  have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+  have hq2 : 2 ≤ P.G₀.order d := hprime.out.two_le
+  obtain ⟨u, hu⟩ := (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).support_nonempty
+  have hunz : (u : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hu
+  let sk : SecretKey (P.G₀.order d) r := ⟨1, fun _ => 1⟩
+  let pk := (toPSParams P.toPairingGroupFamily d).publicKey sk
+  have h1 : decide (0 < 1) = true ∧ decide (1 < P.G₀.order d) = true :=
+    ⟨by decide, decide_eq_true (by omega)⟩
+  have hallY : (List.replicate r 1).all
+      (fun y => decide (0 < y) && decide (y < P.G₀.order d)) = true := by
+    simp only [List.all_eq_true, List.mem_replicate, Bool.and_eq_true, decide_eq_true_eq]
+    rintro _ ⟨_, rfl⟩
+    omega
+  have hexp : (1 + PrimeOrderGroupFamily.dotProductNat (P.G₀.order d)
+      (List.ofFn fun i => (m i).val) (List.replicate r 1)) % P.G₀.order d =
+      (sk.exponent m).val := by
+    have hrep : List.replicate r 1 = List.ofFn fun _ : Fin r => (1 : ZMod (P.G₀.order d)).val := by
+      simp only [ZMod.val_one, List.ofFn_const]
+    rw [hrep, show (1 : ℕ) = (1 : ZMod (P.G₀.order d)).val from (ZMod.val_one _).symm,
+      PrimeOrderGroupFamily.dotProductNat_ofFn_val, ← ZMod.val_add]
+    congr 1
+    simp only [sk, SecretKey.exponent, dotProduct]
+    exact congrArg (1 + ·) (Finset.sum_congr rfl fun i _ => mul_comm _ _)
+  have hsigMem : encProd encBits encBits
+      (P.G₀.encode d ((u : ZMod (P.G₀.order d)) • P.G₀.generator d),
+        P.G₀.encode d (sk.exponent m • ((u : ZMod (P.G₀.order d)) • P.G₀.generator d))) ∈
+      (ProbComp.eval (psVectorSign P.toDecodablePairingGroupFamily n d r
+        (encProd encNat (encList encNat) (1, List.replicate r 1))
+        (encodeMsgVector m))).support := by
+    simp only [psVectorSign, skPayloadDecoder.decode_enc, natListDecoder.decode_enc,
+      encodeMsgVector, List.length_replicate, List.length_ofFn, beq_self_eq_true, h1.1, h1.2,
+      hallY, list_ofFn_zmodVal_all_lt m, Bool.and_self, ↓reduceIte, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    exact ⟨u, hu, by simp only [P.G₀.smul_encode, hexp, ZMod.natCast_zmod_val]⟩
+  refine ⟨_, hsigMem, fun h0 => ?_, ?_⟩
+  · let hEnc := P.G₀.encode d ((u : ZMod (P.G₀.order d)) • P.G₀.generator d)
+    have hlen : 0 < (encProd encBits encBits
+        (hEnc,
+          P.G₀.encode d (sk.exponent m • ((u : ZMod (P.G₀.order d)) •
+            P.G₀.generator d)))).length := by
+      simp only [encProd_apply, encBits_apply, List.length_append]
+      have hdel : 0 < (delimit hEnc).length := by simp [delimit]
+      omega
+    rw [h0] at hlen
+    exact Nat.lt_irrefl 0 hlen
+  · have hver := (psVectorVerify_encode_iff P d r pk m
+      (sign sk m ((u : ZMod (P.G₀.order d)) • P.G₀.generator d))).mpr
+      ⟨by simpa [pk, Params.publicKey, toPSParams, sk] using P.G₁.generator_ne_zero d,
+       fun i => by simpa [pk, Params.publicKey, toPSParams, sk] using P.G₁.generator_ne_zero d,
+       (toPSParams P.toPairingGroupFamily d).verify_sign sk m
+         (smul_ne_zero hunz (P.G₀.generator_ne_zero d))⟩
+    simpa only [pk, Params.publicKey, toPSParams, sk, one_smul, List.ofFn_const, sign] using hver
+
+/-- Regression 5: `psVectorRerand` fails closed with `pure []` on identity signatures
+`(encode₀ 0, s2)`, empty/unframed words `[]`, non-subgroup cofactor-2 torsion and shifted words in
+either signature slot, and non-canonical `G₀` words on `biDecodablePrimePairing`, while still
+accepting and preserving verification of an honest signature whose second component is `0`
+(`σ₁ ≠ 0`, `σ₂ = 0`). -/
+example (P : DecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) (s2Word : List Bool)
+    (dc : Cofactor2OddPrime) (u : ZMod dc.val) :
+    let sigId := encProd encBits encBits (P.G₀.encode d 0, s2Word)
+    let sigTorsion1 := encProd encBits encBits
+      (cofactor2TorsionWord dc, cofactor2PairingFamily.G₀.encode dc (1 : ZMod dc.val))
+    let sigShifted2 := encProd encBits encBits
+      (cofactor2PairingFamily.G₀.encode dc (1 : ZMod dc.val), cofactor2ShiftedWord dc u)
+    let sigUnred1 := encProd encBits encBits
+      ((8 : ℕ).bits, biDecodablePrimePairing.G₀.encode d7 (3 : ZMod 7))
+    let sigPad2 := encProd encBits encBits
+      (biDecodablePrimePairing.G₀.encode d7 (4 : ZMod 7), [true, false])
+    psVectorRerand P n d sigId = pure [] ∧
+      psVectorRerand P n d [] = pure [] ∧
+      psVectorRerand cofactor2PairingFamily.toDecodablePairingGroupFamily n dc sigTorsion1 =
+        pure [] ∧
+      psVectorRerand cofactor2PairingFamily.toDecodablePairingGroupFamily n dc sigShifted2 =
+        pure [] ∧
+      psVectorRerand biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 sigUnred1 =
+        pure [] ∧
+      psVectorRerand biDecodablePrimePairing.toDecodablePairingGroupFamily n d7 sigPad2 =
+        pure [] := by
+  have hnil : ∀ s1 s2, bitsPairDecoder.decode [] = some (s1, s2) → False := fun s1 s2 h => by
+    have heq := (bitsPairDecoder.decode_eq_some_iff [] (s1, s2)).mp h
+    have hlen : 0 < (encProd encBits encBits (s1, s2)).length := by
+      simp only [encProd_apply, encBits_apply, List.length_append]
+      have hdel : 0 < (delimit s1).length := by simp [delimit]
+      omega
+    rw [heq] at hlen
+    exact Nat.lt_irrefl 0 hlen
+  have hbadUnred : biDecodablePrimePairing.isElem₀ (d7, (8 : ℕ).bits) = false := by decide
+  have hbadPad : biDecodablePrimePairing.isElem₀ (d7, [true, false]) = false := by decide
+  refine ⟨
+    psVectorRerand_eq_pure_nil_of_invalid_sig P n d
+      (encProd encBits encBits (P.G₀.encode d 0, s2Word)) fun _ _ h => by
+      simp only [bitsPairDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inr h.1.symm),
+    psVectorRerand_eq_pure_nil_of_invalid_sig P n d [] fun s1 s2 h => (hnil s1 s2 h).elim,
+    psVectorRerand_eq_pure_nil_of_invalid_sig
+      cofactor2PairingFamily.toDecodablePairingGroupFamily n dc
+      (encProd encBits encBits
+        (cofactor2TorsionWord dc, cofactor2PairingFamily.G₀.encode dc (1 : ZMod dc.val)))
+      fun _ _ h => by
+      simp only [bitsPairDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inl (h.1 ▸ (cofactor2TorsionWord_spec dc).2),
+    psVectorRerand_eq_pure_nil_of_invalid_sig
+      cofactor2PairingFamily.toDecodablePairingGroupFamily n dc
+      (encProd encBits encBits
+        (cofactor2PairingFamily.G₀.encode dc (1 : ZMod dc.val), cofactor2ShiftedWord dc u))
+      fun _ _ h => by
+      simp only [bitsPairDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inl (h.2 ▸ (cofactor2ShiftedWord_spec dc u).2)),
+    psVectorRerand_eq_pure_nil_of_invalid_sig
+      biDecodablePrimePairing.toDecodablePairingGroupFamily n d7
+      (encProd encBits encBits
+        ((8 : ℕ).bits, biDecodablePrimePairing.G₀.encode d7 (3 : ZMod 7)))
+      fun _ _ h => by
+      simp only [bitsPairDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inl (h.1 ▸ hbadUnred),
+    psVectorRerand_eq_pure_nil_of_invalid_sig
+      biDecodablePrimePairing.toDecodablePairingGroupFamily n d7
+      (encProd encBits encBits
+        (biDecodablePrimePairing.G₀.encode d7 (4 : ZMod 7), [true, false]))
+      fun _ _ h => by
+      simp only [bitsPairDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inl (h.2 ▸ hbadPad))⟩
+
+/-- Regression 6: on `biDecodablePrimePairing` at `d7`, an honest signature `(4, 0)` on `![1, 0]`
+under `pk = (2, [5, 4])` (where `2 + 5 * 1 + 4 * 0 = 0` in `ZMod 7`, so `σ₂ = 0` while `σ₁ ≠ 0`)
+passes `psVectorVerify` and remains valid after `psVectorRerand`; at the edge prime `q = 2` and
+`r = 0`, `psVectorSign` rejects `(0, [])`, `(2, [])`, and out-of-range message `[2]` (at `r = 1`)
+with `pure []`. -/
+example (n : ℕ) {rerandWord : List Bool}
+    (hrerand : rerandWord ∈ (ProbComp.eval (psVectorRerand
+      biDecodablePrimePairing.toDecodablePairingGroupFamily n d7
+      (encProd encBits encBits
+        (biDecodablePrimePairing.G₀.encode d7 (4 : ZMod 7),
+          biDecodablePrimePairing.G₀.encode d7 (0 : ZMod 7))))).support) :
+    let pkHonest : PublicKey (ZMod 7) 2 := ⟨2, ![5, 4]⟩
+    let pkWord := encPKPayload
+      (biDecodablePrimePairing.G₁.encode d7 pkHonest.X,
+        List.ofFn fun i => biDecodablePrimePairing.G₁.encode d7 (pkHonest.Y i))
+    let mZeroExp : Fin 2 → ZMod 7 := ![1, 0]
+    let d2 : CslibFrontierTests.Crypto.PrimeFieldGroups.PrimeDesc := ⟨2, Nat.prime_two⟩
+    psVectorVerify biDecodablePrimePairing d7 2 pkWord (encodeMsgVector mZeroExp) rerandWord =
+        true ∧
+      psVectorSign biDecodablePrimePairing.toDecodablePairingGroupFamily n d2 0
+        (encProd encNat (encList encNat) (0, [])) (encList encNat []) = pure [] ∧
+      psVectorSign biDecodablePrimePairing.toDecodablePairingGroupFamily n d2 0
+        (encProd encNat (encList encNat) (2, [])) (encList encNat []) = pure [] ∧
+      psVectorSign biDecodablePrimePairing.toDecodablePairingGroupFamily n d2 1
+        (encProd encNat (encList encNat) (1, [1])) (encList encNat [2]) = pure [] := by
+  intro pkHonest pkWord mZeroExp d2
+  have hver0 : psVectorVerify biDecodablePrimePairing d7 2 pkWord (encodeMsgVector mZeroExp)
+      (encProd encBits encBits
+        (biDecodablePrimePairing.G₀.encode d7 (4 : ZMod 7),
+          biDecodablePrimePairing.G₀.encode d7 (0 : ZMod 7))) = true := by
+    refine (psVectorVerify_encode_iff biDecodablePrimePairing d7 2 pkHonest mZeroExp ⟨4, 0⟩).mpr
+      ⟨by decide, fun i => by fin_cases i <;> decide, by decide, ?_⟩
+    change ((4 : ZMod 7) * (2 + ∑ i : Fin 2, mZeroExp i • pkHonest.Y i)) = (0 : ZMod 7) * 1
+    decide
+  refine ⟨psVectorVerify_rerand biDecodablePrimePairing n d7 2 pkHonest mZeroExp hver0 hrerand,
+    psVectorSign_eq_pure_nil_of_invalid_sk
+      biDecodablePrimePairing.toDecodablePairingGroupFamily n d2 0
+      (encProd encNat (encList encNat) (0, [])) (encList encNat []) fun _ _ h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inl h.1.symm,
+    psVectorSign_eq_pure_nil_of_invalid_sk
+      biDecodablePrimePairing.toDecodablePairingGroupFamily n d2 0
+      (encProd encNat (encList encNat) (2, [])) (encList encNat []) fun _ _ h => by
+      simp only [skPayloadDecoder.decode_enc, Option.some.injEq, Prod.mk.injEq] at h
+      exact Or.inr (Or.inl (h.1 ▸ le_rfl)), ?_⟩
+  simp only [psVectorSign, skPayloadDecoder.decode_enc, natListDecoder.decode_enc]
+  rfl
 
 end PointchevalSandersSigWordValidation
 

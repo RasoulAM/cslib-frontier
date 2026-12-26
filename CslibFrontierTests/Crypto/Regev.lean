@@ -131,39 +131,130 @@ example : ComputableInPolyTime
     (fun p : ℕ × List Bool × List Bool =>
       decryptSerialized (Homomorphic.GSW.Parameters.dimension p.1)
         (Homomorphic.GSW.Parameters.width p.1) p.2.1 p.2.2)
-    (encProd encUnary (encProd encBits encBits)) encBool :=
+    (encProd encUnary (encProd encBits encBits)) (encOption encBool) :=
   computableInPolyTime_decryptSerialized (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop)
 
--- Both bits round-trip on raw serialized keys and noisy ciphertexts via `decryptSerialized`.
+-- Both bits round-trip on raw serialized keys and noisy ciphertexts via `decryptSerialized`,
+-- while width zero, empty ciphertexts, truncated words, and trailing-bit extensions are rejected.
 example :
     decryptSerialized 1 4 (LWE.serializeSecret toySecret)
       (encryptWithCoinsSerialized 1 2 4
         (LWE.serializePublicMatrix (LWE.publicMatrixInt toyB toySecret toyError))
-        false [true, false]) = false ∧
+        false [true, false]) = some false ∧
     decryptSerialized 1 4 (LWE.serializeSecret toySecret)
       (encryptWithCoinsSerialized 1 2 4
         (LWE.serializePublicMatrix (LWE.publicMatrixInt toyB toySecret toyError))
-        true [true, true]) = true ∧
+        true [true, true]) = some true ∧
+    decryptSerialized 0 1 [] [false] = some false ∧
+    decryptSerialized 0 1 [] [true] = some true ∧
+    decryptSerialized 0 1 [false] [true] = none ∧
+    decryptSerialized 1 4 [] (List.replicate 8 false) = none ∧
+    decryptSerialized 1 4 [true, false, true] (List.replicate 8 false) = none ∧
+    decryptSerialized 1 4 (LWE.serializeSecret toySecret) (List.replicate 7 false) = none ∧
     decodeCiphertext 1 4
       (serializeCiphertext
         (encryptWithCoins (LWE.publicMatrixInt toyB toySecret toyError) true ![true, true])) =
       encryptWithCoins (LWE.publicMatrixInt toyB toySecret toyError) true ![true, true] := by
   decide +kernel
 
-example (security : ℕ) (μ : Bool) {keys : List Bool × List Bool}
-    (hkeys : keys ∈ (ProbComp.eval (LWE.keyGenSerialized
-      (Homomorphic.GSW.Parameters.dimension security) (Homomorphic.GSW.Parameters.samples security)
-      (Homomorphic.GSW.Parameters.width security)
-      (Homomorphic.GSW.Parameters.noise security))).support)
-    {ciphertext : List Bool}
-    (hc : ciphertext ∈ (ProbComp.eval (encryptSerialized
-      (Homomorphic.GSW.Parameters.dimension security) (Homomorphic.GSW.Parameters.samples security)
-      (Homomorphic.GSW.Parameters.width security) keys.1 μ)).support) :
-    decryptSerialized (Homomorphic.GSW.Parameters.dimension security)
-      (Homomorphic.GSW.Parameters.width security) keys.2 ciphertext = μ := by
+-- Universal rejection of width zero, empty ciphertexts, ciphertext/secret suffix padding, and
+-- empty secrets in positive dimension for `decryptSerialized`.
+example (n w : ℕ) (sk ct extra : List Bool) :
+    decryptSerialized n 0 sk ct = none ∧
+    decryptSerialized n w sk [] = none ∧
+    (ct.length = (n + 1) * w → extra ≠ [] → decryptSerialized n w sk (ct ++ extra) = none) ∧
+    (sk.length = n * w → extra ≠ [] → decryptSerialized n w (sk ++ extra) ct = none) ∧
+    (0 < n → decryptSerialized n w [] ct = none) := by
+  refine ⟨by simp [decryptSerialized], ?_, ?_, ?_, ?_⟩
+  · by_cases hw : 0 < w
+    · have hne : 0 ≠ (n + 1) * w := (Nat.mul_pos (Nat.succ_pos n) hw).ne
+      simp [decryptSerialized, hne]
+    · simp [decryptSerialized, hw]
+  · intro hct hex
+    have hpos : 0 < extra.length := List.length_pos_iff.mpr hex
+    have hne : ct.length + extra.length ≠ (n + 1) * w := by omega
+    simp [decryptSerialized, hne]
+  · intro hsk hex
+    have hpos : 0 < extra.length := List.length_pos_iff.mpr hex
+    have hne : sk.length + extra.length ≠ n * w := by omega
+    simp [decryptSerialized, hne]
+  · intro hn
+    by_cases hw : 0 < w
+    · have hne : 0 ≠ n * w := (Nat.mul_pos hn hw).ne
+      simp [decryptSerialized, hne]
+    · simp [decryptSerialized, hw]
+
+-- Universal rejection of empty, zero-sample, width-zero, and trailing-padded public keys in
+-- `encryptSerialized`, with every supported output on `pk = []` rejected by `decryptSerialized`.
+example (n m w : ℕ) (pk extra sk : List Bool) (μ : Bool) :
+    encryptSerialized n m w [] μ = pure [] ∧
+    encryptSerialized n 0 w pk μ = pure [] ∧
+    encryptSerialized n m 0 pk μ = pure [] ∧
+    (pk.length = m * (n + 1) * w → extra ≠ [] →
+      encryptSerialized n m w (pk ++ extra) μ = pure []) ∧
+    (∀ ct ∈ (ProbComp.eval (encryptSerialized n m w [] μ)).support,
+      decryptSerialized n w sk ct = none) := by
+  have hempty : encryptSerialized n m w [] μ = pure [] := by
+    by_cases hm : 0 < m
+    · by_cases hw : 0 < w
+      · have hne : 0 ≠ m * (n + 1) * w :=
+          (Nat.mul_pos (Nat.mul_pos hm (Nat.succ_pos n)) hw).ne
+        simp [encryptSerialized, hne]
+      · simp [encryptSerialized, hw]
+    · simp [encryptSerialized, hm]
+  refine ⟨hempty, by simp [encryptSerialized], by simp [encryptSerialized], ?_, ?_⟩
+  · intro hpk hex
+    have hpos : 0 < extra.length := List.length_pos_iff.mpr hex
+    have hne : pk.length + extra.length ≠ m * (n + 1) * w := by omega
+    simp [encryptSerialized, hne]
+  · intro ct hct
+    rw [hempty, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hct
+    subst hct
+    by_cases hw : 0 < w
+    · have hne : 0 ≠ (n + 1) * w := (Nat.mul_pos (Nat.succ_pos n) hw).ne
+      simp [decryptSerialized, hne]
+    · simp [decryptSerialized, hw]
+
+-- Tightness witnesses on `0`, `1`, and `[]` showing `0 < m`, `0 < w`, and `pk.length` premises on
+-- `eval_encryptSerialized_toBinary`, `keyGenSerialized_encryptSerialized_correct`, and
+-- `length_of_mem_support_encryptSerialized` cannot be dropped.
+example :
+    ProbComp.eval (encryptSerialized 0 0 1 (Cslib.Matrix.toBinary (0 : PublicKey 0 0 1)) false) ≠
+      (ProbComp.eval (encrypt (0 : PublicKey 0 0 1) false)).map serializeCiphertext ∧
+    ([] : List Bool) ∈ (ProbComp.eval (encryptSerialized 0 1 1 [] false)).support ∧
+    ([] : List Bool).length ≠ (0 + 1) * 1 := by
+  refine ⟨fun h => ?_, by simp [encryptSerialized], by decide⟩
+  have hmem : serializeCiphertext (encryptWithCoins (0 : PublicKey 0 0 1) false finZeroElim) ∈
+      ((ProbComp.eval (encrypt (0 : PublicKey 0 0 1) false)).map serializeCiphertext).support := by
+    simp [eval_encrypt]
+  rw [← h] at hmem
+  have hnil : serializeCiphertext (encryptWithCoins (0 : PublicKey 0 0 1) false finZeroElim) = [] :=
+    by simpa [encryptSerialized] using hmem
+  simpa using congrArg List.length hnil
+
+example (security : ℕ) :
+    (PKE.mk
+      (LWE.keyGenSerialized
+        (Homomorphic.GSW.Parameters.dimension security)
+        (Homomorphic.GSW.Parameters.samples security)
+        (Homomorphic.GSW.Parameters.width security)
+        (Homomorphic.GSW.Parameters.noise security))
+      (encryptSerialized
+        (Homomorphic.GSW.Parameters.dimension security)
+        (Homomorphic.GSW.Parameters.samples security)
+        (Homomorphic.GSW.Parameters.width security))
+      (decryptSerialized
+        (Homomorphic.GSW.Parameters.dimension security)
+        (Homomorphic.GSW.Parameters.width security))).Correct := by
+  intro keys hkeys μ ciphertext hc
   have hmargin := Homomorphic.GSW.Parameters.fresh_margin security
   rw [Nat.mul_assoc] at hmargin
-  exact keyGenSerialized_encryptSerialized_correct
+  have hsamples : 0 < Homomorphic.GSW.Parameters.samples security := by
+    have hent := Homomorphic.GSW.Parameters.entropy_margin security
+    have hw := Homomorphic.GSW.Parameters.width_pos security
+    unfold Homomorphic.GSW.Parameters.rows at hent
+    nlinarith
+  exact keyGenSerialized_encryptSerialized_correct hsamples
     (Homomorphic.GSW.Parameters.width_pos security) hmargin hkeys μ hc
 
 -- The asymptotic theorem applies to an actual family; only decision LWE remains assumed.

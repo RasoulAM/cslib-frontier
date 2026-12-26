@@ -119,10 +119,10 @@ private noncomputable def coCutROStep (msgLen idx0 idx1 : ℕ) (m0 m1 w : List B
        return (ans, { st with step := st.step + 1, roCache := (w, ans) :: st.roCache }))
     (fun ans => pure (ans, { st with step := st.step + 1 }))
 
-private noncomputable def coCutOTStep (msgLen : ℕ) (d : F.Desc) (m0 m1 w : List Bool)
+private noncomputable def coCutOTStep (msgLen : ℕ) (d : F.Desc) (pkWord m0 m1 w : List Bool)
     (st : COCutState) : ProbComp (List Bool × COCutState) :=
   if st.otUsed then pure ([], { st with step := st.step + 1 })
-  else if F.isElem (d, w) then
+  else if F.coValidReceiverMsg d pkWord w then
     st.ans0.elim
       (st.ans1.elim
         (do
@@ -149,11 +149,11 @@ private noncomputable def coCutOTStep (msgLen : ℕ) (d : F.Desc) (m0 m1 w : Lis
               step := st.step + 1, otUsed := true, otQueried := true })))
   else pure ([], { st with step := st.step + 1, otUsed := true })
 
-private noncomputable def coCutStep (msgLen : ℕ) (d : F.Desc) (idx0 idx1 : ℕ)
-    (m0 m1 : List Bool) (req : Bool × List Bool) (st : COCutState) :
+private noncomputable def coCutStep (msgLen : ℕ) (d : F.Desc) (pkWord : List Bool)
+    (idx0 idx1 : ℕ) (m0 m1 : List Bool) (req : Bool × List Bool) (st : COCutState) :
     ProbComp (List Bool × COCutState) :=
   if req.1 then coCutROStep msgLen idx0 idx1 m0 m1 req.2 st
-  else F.coCutOTStep msgLen d m0 m1 req.2 st
+  else F.coCutOTStep msgLen d pkWord m0 m1 req.2 st
 
 private theorem encCOCutState_length_eq (s : COCutState) :
     (encCOCutState s).length =
@@ -236,9 +236,9 @@ private theorem coCutROAt_preserve {msgLen : ℕ} {m w : List Bool} {st : COCutS
       (ha0 := hite _ ans st.ans0 hlen.le) (ha1 := hite _ ans st.ans1 hlen.le)
       (hp0 := hp0) (hp1 := hp1)
 
-private theorem coCutStep_preserve {msgLen : ℕ} {d : F.Desc} {idx0 idx1 : ℕ}
+private theorem coCutStep_preserve {msgLen : ℕ} {d : F.Desc} {pkWord : List Bool} {idx0 idx1 : ℕ}
     {m0 m1 : List Bool} {req : Bool × List Bool} {st : COCutState} {res : List Bool × COCutState}
-    (h : res ∈ (ProbComp.eval (F.coCutStep msgLen d idx0 idx1 m0 m1 req st)).support) :
+    (h : res ∈ (ProbComp.eval (F.coCutStep msgLen d pkWord idx0 idx1 m0 m1 req st)).support) :
     (encCOCutState res.2).length ≤
       (encCOCutState st).length + 16 * req.2.length + 20 * msgLen + 64 := by
   unfold coCutStep at h
@@ -297,7 +297,7 @@ noncomputable def coToSqDH
   let i1 ← ProbComp.sampleDyadicIndex Q
   let out ← (OracleComp.interpret
     (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-      (F.coCutStep msgs.1.length d i0 i1 msgs.1 msgs.2))
+      (F.coCutStep msgs.1.length d pkWord i0 i1 msgs.1 msgs.2))
     (R n input)).run COCutState.init
   return F.coCutTarget d out.2
 
@@ -312,8 +312,8 @@ private abbrev encCOCutCaller (F : DecodablePrimeOrderGroupFamily) :
 private theorem isPPTOn_coCutStep :
     IsPPTOn (encHandlerCall (encCOCutCaller F) encBool encCOCutState)
       (encProd encBits encCOCutState)
-      fun ⟨⟨⟨_, d, _⟩, ⟨m0, m1⟩, ⟨i0, i1⟩⟩, req, st⟩ =>
-        F.coCutStep m0.length d i0 i1 m0 m1 req st := by
+      fun ⟨⟨⟨_, d, pk⟩, ⟨m0, m1⟩, ⟨i0, i1⟩⟩, req, st⟩ =>
+        F.coCutStep m0.length d pk i0 i1 m0 m1 req st := by
   unfold coCutStep coCutROStep coCutROAt coCutOTStep
   realize_ppt
 
@@ -323,7 +323,7 @@ private theorem isPPTOn_coCutRun {R : ℕ → List Bool → FunctionOracleComp B
       | ((n, d, pk), (m0, m1), (i0, i1)) =>
         (OracleComp.interpret
           (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-            (F.coCutStep m0.length d i0 i1 m0 m1))
+            (F.coCutStep m0.length d pk i0 i1 m0 m1))
           (R n (encProd F.encDesc encBits (d, pk)))).run COCutState.init := by
   let growth : COCutCaller F → List Bool → ℕ
     | (_, (m0, _), _), w => 16 * w.length + 20 * m0.length + 64
@@ -336,13 +336,13 @@ private theorem isPPTOn_coCutRun {R : ℕ → List Bool → FunctionOracleComp B
   exact hR.run_interpret_preprocess_of_bounded_growth
     (Caller := COCutCaller F) (State := COCutState)
     (input := encCOCutCaller F) (operationEncoding := encBool) (stateEncoding := encCOCutState)
-    (handler := fun ⟨⟨_, d, _⟩, ⟨m0, m1⟩, ⟨i0, i1⟩⟩ req st =>
-      F.coCutStep m0.length d i0 i1 m0 m1 req st)
+    (handler := fun ⟨⟨_, d, pk⟩, ⟨m0, m1⟩, ⟨i0, i1⟩⟩ req st =>
+      F.coCutStep m0.length d pk i0 i1 m0 m1 req st)
     (prepare := fun ⟨⟨n, d, pk⟩, _, _⟩ => (n, encProd F.encDesc encBits (d, pk)))
     (initial := fun _ => COCutState.init) (growth := growth)
     (by fun_prop) F.isPPTOn_coCutStep (.const COCutState.init) (fun _ _ => True)
     (fun _ => trivial) hgrowth
-    (fun ⟨⟨_, d, _⟩, ⟨m0, m1⟩, ⟨i0, i1⟩⟩ req st _ _ hx =>
+    (fun ⟨⟨_, d, pk⟩, ⟨m0, m1⟩, ⟨i0, i1⟩⟩ req st _ _ hx =>
       ⟨trivial, (F.coCutStep_preserve hx).trans (by dsimp only [growth]; omega)⟩)
 
 /-- `coToSqDH` is uniformly strict PPT whenever `gen` and `R` are uniform strict (oracle-)PPT. -/
@@ -385,7 +385,7 @@ private noncomputable def coTrackedHandler (msgLen : ℕ) (d : F.Desc) (keys : C
         (req.2, st.step) :: st.roSteps else st.roSteps
       (r, ⟨sim', b', st.step + 1, rs', st.otTarget⟩)
     else
-      let ot' := if !st.sim.otUsed && F.isElem (d, req.2) then
+      let ot' := if !st.sim.otUsed && F.coValidReceiverMsg d keys.publicKey req.2 then
         some (F.smul (d, ofBits keys.secretKey, req.2),
           F.smul (d, ofBits keys.secretKey, F.wordSub d req.2 keys.publicKey))
       else st.otTarget
@@ -401,7 +401,8 @@ private theorem coTrackedHandler_ro_none_eq {msgLen : ℕ} {d : F.Desc} {keys : 
 
 private theorem coTrackedHandler_ot_active_eq {msgLen : ℕ} {d : F.Desc} {a : ZMod (F.order d)}
     {m0 m1 w : List Bool} {st : COTrackedState}
-    (huf : st.sim.otUsed = false) (his : F.isElem (d, w) = true) :
+    (huf : st.sim.otUsed = false)
+    (his : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = true) :
     F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 (false, w) st =
       (F.coSimJointHandler msgLen d (F.coKeysOfExp d a) m0 m1 (false, w) (st.sim, st.idealUsed)).map
         fun ⟨r, sim', b'⟩ =>
@@ -552,12 +553,13 @@ private theorem coTrackedHandler_inv_ot {msgLen : ℕ} {d : F.Desc} {a : ZMod (F
       otTargetNone := by simp [hu], otTargetSpec := by simpa [hu] using hst.otTargetSpec,
       otUsedNoTarget := by simpa [hu] using hst.otUsedNoTarget }
   · have huf : st.sim.otUsed = false := Bool.eq_false_iff.mpr hu
-    by_cases his : F.isElem (d, w) = true
-    · obtain ⟨hne, he0, he1, hsub⟩ := F.wordSub_coSenderKey_eq ha his
+    by_cases his : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = true
+    · have hisElem : F.isElem (d, w) = true := ((F.coValidReceiverMsg_eq_true_iff _ _ _).mp his).1
+      obtain ⟨hne, he0, he1, hsub⟩ := F.wordSub_coSenderKey_eq ha hisElem
       let k0 := F.smul (d, a.val, w)
       let k1 := F.smul (d, a.val, F.wordSub d w (F.encode d (a • F.generator d)))
-      simp only [huf, Bool.not_false, his, Bool.and_self, ↓reduceIte,
-        coKeysOfExp_publicKey, ofBits_coKeysOfExp_secretKey]
+      simp only [huf, Bool.not_false, coKeysOfExp_publicKey, his, Bool.and_self, ↓reduceIte,
+        ofBits_coKeysOfExp_secretKey]
       have hk0 : F.smul (d, ofBits (F.coKeysOfExp d a).secretKey, w) = k0 := by simp [k0]
       have hk1 : F.smul (d, ofBits (F.coKeysOfExp d a).secretKey,
           F.wordSub d w (F.coKeysOfExp d a).publicKey) = k1 := by simp [k1]
@@ -577,20 +579,25 @@ private theorem coTrackedHandler_inv_ot {msgLen : ℕ} {d : F.Desc} {a : ZMod (F
             rcases Option.some.inj ht with ⟨rfl, rfl⟩
             exact ⟨rfl, hne, he0, he1, hsub, hp0, hp1, hc0, hc1⟩, by simp, hf⟩
       cases hl0 : coLookup st.sim.roCache k0 <;> cases hl1 : coLookup st.sim.roCache k1
-      · rw [F.coSimJointHandler_ot_none_none huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at hjoin
+      · rw [F.coSimJointHandler_ot_none_none huf (by simpa using his) (hk0.symm ▸ hl0)
+          (hk1.symm ▸ hl1)] at hjoin
         supp_cases hjoin
         exact hot hsim' (hf := fun _ => ⟨by simp [k0, hl0], by simp [k1, hl1]⟩)
-      · rw [F.coSimJointHandler_ot_none_some huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at hjoin
+      · rw [F.coSimJointHandler_ot_none_some huf (by simpa using his) (hk0.symm ▸ hl0)
+          (hk1.symm ▸ hl1)] at hjoin
         supp_cases hjoin
         exact hot hsim' (hc1 := fun _ => by simp [hl1])
-      · rw [F.coSimJointHandler_ot_some_none huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at hjoin
+      · rw [F.coSimJointHandler_ot_some_none huf (by simpa using his) (hk0.symm ▸ hl0)
+          (hk1.symm ▸ hl1)] at hjoin
         supp_cases hjoin
         exact hot hsim' (hc0 := fun _ => by simp [hl0])
-      · rw [F.coSimJointHandler_ot_some_some huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at hjoin
+      · rw [F.coSimJointHandler_ot_some_some huf (by simpa using his) (hk0.symm ▸ hl0)
+          (hk1.symm ▸ hl1)] at hjoin
         supp_cases hjoin
         exact hot hsim' (hc0 := fun _ => by simp [hl0]) (hc1 := fun _ => by simp [hl1])
-    · have hisf : F.isElem (d, w) = false := Bool.eq_false_iff.mpr his
-      rw [F.coSimJointHandler_ot_invalid huf hisf] at hjoin
+    · have hisf : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = false :=
+        Bool.eq_false_iff.mpr his
+      rw [F.coSimJointHandler_ot_invalid huf (by simpa using hisf)] at hjoin
       supp_cases hjoin
       exact ⟨hsim', fun e he => Nat.lt_succ_of_lt (hst.stepLt e he), hst.keysEq, hst.nodup,
         hst.stepInj, by simp, by simp,
@@ -841,7 +848,8 @@ private def COStepCoupled (F : DecodablePrimeOrderGroupFamily) (msgLen : ℕ) (d
       COCutMatch idx0 idx1 t' c' → f (r, t') ≤ g (r, c')) →
     (∑' p, F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st p *
         (if COPairOk idx0 idx1 p.2 then f p else 0)) ≤
-      (∑' q, ProbComp.eval (F.coCutStep msgLen d idx0 idx1 m0 m1 req c) q * g q)
+      (∑' q, ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
+        idx0 idx1 m0 m1 req c) q * g q)
 
 end
 
@@ -860,7 +868,8 @@ private theorem coStepCoupled_of_map (ha : a ≠ 0) {req : Bool × List Bool}
     (hst : COTrackedInv F d a st) {γ : Type*} (ρ : PMF γ)
     {ft : γ → List Bool × COTrackedState} {fc : γ → List Bool × COCutState}
     (htr : F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st = ρ.map ft)
-    (hcu : ProbComp.eval (F.coCutStep msgLen d idx0 idx1 m0 m1 req c) = ρ.map fc)
+    (hcu : ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
+        idx0 idx1 m0 m1 req c) = ρ.map fc)
     (hm : ∀ x ∈ ρ.support, COPairOk idx0 idx1 (ft x).2 →
       (fc x).1 = (ft x).1 ∧ COCutMatch idx0 idx1 (ft x).2 (fc x).2) :
     COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c req := fun f g hstep => by
@@ -877,7 +886,8 @@ private theorem coStepCoupled_of_map (ha : a ≠ 0) {req : Bool × List Bool}
 private theorem coStepCoupled_of_pure (ha : a ≠ 0) {req : Bool × List Bool}
     (hst : COTrackedInv F d a st) (ans : List Bool) (t' : COTrackedState) (c' : COCutState)
     (htr : F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st = PMF.pure (ans, t'))
-    (hcu : ProbComp.eval (F.coCutStep msgLen d idx0 idx1 m0 m1 req c) = PMF.pure (ans, c'))
+    (hcu : ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
+        idx0 idx1 m0 m1 req c) = PMF.pure (ans, c'))
     (hm' : COPairOk idx0 idx1 t' → COCutMatch idx0 idx1 t' c') :
     COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c req :=
   F.coStepCoupled_of_map ha hst (PMF.pure ())
@@ -1026,7 +1036,8 @@ private theorem coTracked_coCut_step_ro_le (ha : a ≠ 0) {w : List Bool}
 private theorem coTracked_coCut_step_ot_active_le (ha : a ≠ 0) {w : List Bool}
     (hm0 : m0.length = msgLen) (hm1 : m1.length = msgLen)
     (hst : COTrackedInv F d a st) (hm : COCutMatch idx0 idx1 st c)
-    (huf : st.sim.otUsed = false) (his : F.isElem (d, w) = true) :
+    (huf : st.sim.otUsed = false)
+    (his : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = true) :
     COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c (false, w) := by
   let k0 := F.smul (d, a.val, w)
   let k1 := F.smul (d, a.val, F.wordSub d w (F.encode d (a • F.generator d)))
@@ -1053,7 +1064,8 @@ private theorem coTracked_coCut_step_ot_active_le (ha : a ≠ 0) {w : List Bool}
     cases hl0 : coLookup st.sim.roCache k0 <;> cases hl1 : coLookup st.sim.roCache k1
     · let μ := (BitString.uniformList msgLen).bind fun c0 =>
         (BitString.uniformList msgLen).map fun c1 => (c0, c1)
-      rw [F.coSimJointHandler_ot_none_none huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at htr
+      rw [F.coSimJointHandler_ot_none_none huf (by simpa using his) (hk0.symm ▸ hl0)
+        (hk1.symm ▸ hl1)] at htr
       exact F.coStepCoupled_of_map ha hst μ
         (ft := fun p => (coSimEncCt p.1 p.2,
           ⟨⟨st.sim.roCache, true, some (k0, p.1), some (k1, p.2), false⟩,
@@ -1066,7 +1078,8 @@ private theorem coTracked_coCut_step_ot_active_le (ha : a ≠ 0) {w : List Bool}
           BitString.eval_sampleList, pmf_norm, μ])
         fun _ _ _ => ⟨rfl, hmatch⟩
     · rename_i e1
-      rw [F.coSimJointHandler_ot_none_some huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at htr
+      rw [F.coSimJointHandler_ot_none_some huf (by simpa using his) (hk0.symm ▸ hl0)
+        (hk1.symm ▸ hl1)] at htr
       simp only [hbf, Bool.false_eq_true, ↓reduceIte,
         List.take_of_length_le hm1.le, pmf_norm] at htr
       exact F.coStepCoupled_of_map ha hst (BitString.uniformList msgLen) htr
@@ -1076,7 +1089,8 @@ private theorem coTracked_coCut_step_ot_active_le (ha : a ≠ 0) {w : List Bool}
           BitString.eval_sampleList, pmf_norm])
         fun _ _ _ => ⟨rfl, hmatch⟩
     · rename_i e0
-      rw [F.coSimJointHandler_ot_some_none huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at htr
+      rw [F.coSimJointHandler_ot_some_none huf (by simpa using his) (hk0.symm ▸ hl0)
+        (hk1.symm ▸ hl1)] at htr
       simp only [hbf, Bool.false_eq_true, ↓reduceIte,
         List.take_of_length_le hm0.le, pmf_norm] at htr
       exact F.coStepCoupled_of_map ha hst (BitString.uniformList msgLen) htr
@@ -1085,7 +1099,8 @@ private theorem coTracked_coCut_step_ot_active_le (ha : a ≠ 0) {w : List Bool}
         (by simp [coCutStep, coCutOTStep, hm.otUsedEq ▸ huf, his, hans0, hans1, hl0, hl1,
           BitString.eval_sampleList, pmf_norm])
         fun _ _ _ => ⟨rfl, hmatch⟩
-    · rw [F.coSimJointHandler_ot_some_some huf his (hk0.symm ▸ hl0) (hk1.symm ▸ hl1)] at htr
+    · rw [F.coSimJointHandler_ot_some_some huf (by simpa using his) (hk0.symm ▸ hl0)
+        (hk1.symm ▸ hl1)] at htr
       simp only [hbf, Bool.false_eq_true, ↓reduceIte,
         List.take_of_length_le hm0.le, pmf_norm] at htr
       exact F.coStepCoupled_of_pure ha hst _ _
@@ -1110,16 +1125,18 @@ private theorem coTracked_coCut_step_ot_le (ha : a ≠ 0) {w : List Bool}
       (by simp [coCutStep, coCutOTStep, hm.otUsedEq ▸ hu])
       fun _ => hm.step_succ
   · have huf : st.sim.otUsed = false := Bool.eq_false_iff.mpr hu
-    by_cases his : F.isElem (d, w) = true
+    by_cases his : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = true
     · exact F.coTracked_coCut_step_ot_active_le ha hm0 hm1 hst hm huf his
-    · have hisf : F.isElem (d, w) = false := Bool.eq_false_iff.mpr his
+    · have hisf : F.coValidReceiverMsg d (F.encode d (a • F.generator d)) w = false :=
+        Bool.eq_false_iff.mpr his
       have hqf := hst.simInv.unused huf
       exact F.coStepCoupled_of_pure ha hst []
         ⟨⟨st.sim.roCache, true, none, none, st.sim.otQueried⟩, st.idealUsed,
           st.step + 1, st.roSteps, st.otTarget⟩
         { c with step := c.step + 1, otUsed := true }
         (by simp [coTrackedHandler, COTrackedState.toJoint, huf, hisf,
-          F.coSimJointHandler_ot_invalid huf hisf, pmf_norm])
+          F.coSimJointHandler_ot_invalid (keys := F.coKeysOfExp d a) huf (by simpa using hisf),
+          pmf_norm])
         (by simp [coCutStep, coCutOTStep, hm.otUsedEq ▸ huf, hisf])
         fun _ => ⟨by simp [hm.stepEq], hm.cacheEq, rfl, hm.otQueriedEq,
           fun hq => (hm.ct0Eq hq).trans (congrArg _ hqf.1),
@@ -1142,7 +1159,8 @@ private theorem runWith_coTracked_le_coCut {msgLen : ℕ} {d : F.Desc} {a : ZMod
     (ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
         prog st).toOuterMeasure {x | P x ∧ COPairOk idx0 idx1 x.2} ≤
       (ProbOracleComp.runWith (fun req st =>
-        ProbComp.eval (F.coCutStep msgLen d idx0 idx1 m0 m1 req st)) prog c).toOuterMeasure
+        ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
+          idx0 idx1 m0 m1 req st)) prog c).toOuterMeasure
         {y | Q y} := by
   classical
   induction prog using ProbOracleComp.induction generalizing st c with
@@ -1175,7 +1193,8 @@ private theorem runWith_coTracked_le_coCut {msgLen : ℕ} {d : F.Desc} {a : ZMod
             (F.coTrackedHandler_inv_preserve ha req hst hp) hsupp hok')
     let g : List Bool × COCutState → ENNReal := fun q =>
       (ProbOracleComp.runWith (fun req st =>
-        ProbComp.eval (F.coCutStep msgLen d idx0 idx1 m0 m1 req st)) (k q.1) q.2).toOuterMeasure
+        ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
+          idx0 idx1 m0 m1 req st)) (k q.1) q.2).toOuterMeasure
         {y | Q y}
     refine hzero.trans ?_
     rcases req with ⟨_ | _, w⟩
@@ -1268,7 +1287,8 @@ private theorem prob_coTracked_win_le_coCut {msgLen : ℕ} {d : F.Desc} {a : ZMo
           let i1 ← ProbComp.sampleDyadicIndex Q
           let out ← (OracleComp.interpret
             (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-              (F.coCutStep msgLen d i0 i1 m0 m1)) prog).run COCutState.init
+              (F.coCutStep msgLen d (F.encode d (a • F.generator d)) i0 i1 m0 m1)) prog).run
+              COCutState.init
           pure (decide (F.coCutTarget d out.2 = F.encode d ((a * a) • F.generator d)))) true := by
   classical
   let μ := ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
@@ -1346,7 +1366,7 @@ theorem succProbability_coSimBadOrZeroGame_le
           let i1 ← ProbComp.sampleDyadicIndex Q
           let out ← (OracleComp.interpret
             (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
-              (F.coCutStep msgs.1.length d i0 i1 msgs.1 msgs.2))
+              (F.coCutStep msgs.1.length d (F.encode d (a • F.generator d)) i0 i1 msgs.1 msgs.2))
             (R n (inp a))).run COCutState.init
           pure (decide (F.coCutTarget d out.2 = F.encode d ((a * a) • F.generator d)))) := by
       dsimp only [coToSqDH]

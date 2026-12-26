@@ -179,7 +179,7 @@ evaluates `ckksChebBSGS P rlk b s ℓ c`, decrypts at level `ℓ`, and returns `
       ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
         (castPoly (q := P.q ℓ) s_key) ct_out r - target r‖))
 
-private theorem norm_embedInt_encode_add_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ E_in : ℝ} (hΔ : 0 < Δ)
+private theorem norm_embedInt_encode_add_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ E_in : ℝ}
     (x : Fin (2 ^ m / 2) → ℝ) (e_in : Negacyclic ℤ (2 ^ m))
     (he : ∀ r : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e_in r‖ ≤ E_in)
     (r : Fin (2 ^ m / 2)) :
@@ -187,7 +187,7 @@ private theorem norm_embedInt_encode_add_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ E_i
       (Δ : ℂ) * (x r : ℂ)‖ ≤ ((2 ^ m : ℕ) : ℝ) / 2 + E_in := by
   rw [map_add, Pi.add_apply, add_sub_right_comm]
   exact (norm_add_le _ _).trans
-    (add_le_add (norm_embedInt_encode_sub_le hm hΔ (fun j => (x j : ℂ)) r) (he r))
+    (add_le_add (norm_embedInt_encode_sub_le hm Δ (fun j => (x j : ℂ)) r) (he r))
 
 private theorem toOuterMeasure_ckksChebGame_bind_le {m : ℕ} (P : LeveledParams m) (b s ℓ : ℕ)
     (secretLaw inErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
@@ -278,7 +278,7 @@ theorem succProbability_ckksChebBSGSErrorGame_le {m b s ℓ : ℕ} (hm : 1 ≤ m
   unfold ckksChebBSGSErrorGame
   refine toOuterMeasure_ckksChebGame_bind_le P b s ℓ secretLaw inErrLaw rlkErrLaw _ {true} _
     δ_s δ_in δ_rlk hs hin hrlk fun s_key rlk a e_in hkeys he_ok => ?_
-  have hE := norm_embedInt_encode_add_sub_le hm (P.Δ_pos (ℓ + b + s + 1)) x e_in (not_not.mp he_ok)
+  have hE := norm_embedInt_encode_add_sub_le hm (Δ := P.Δ (ℓ + b + s + 1)) x e_in (not_not.mp he_ok)
   have hno : ¬ ∃ r : Fin (2 ^ m / 2),
       ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
         (ckksChebBSGS P rlk b s ℓ c (encrypt (castPoly (q := P.q (ℓ + b + s + 1)) s_key) a
@@ -428,7 +428,7 @@ theorem succProbability_ckksChebBSGSErrorGame_noiseShift_eq_one {m b s ℓ : ℕ
       rw [mul_add, mul_div_cancel₀ _ hΔ]
       ring
     rw [hcancel]
-    exact norm_embedInt_encode_add_sub_le hm (P.Δ_pos (ℓ + b + s + 1)) x e₀ he₀ r
+    exact norm_embedInt_encode_add_sub_le hm x e₀ he₀ r
   let ct_x := encrypt (castPoly (q := P.q (ℓ + b + s + 1)) s_key) a
     (encode hm (P.Δ (ℓ + b + s + 1)) (fun r => (x r : ℂ))) (e₀ + k • 1)
   have hdec := decrypt_ckksChebBSGS_error_le P s_key rlk hkeys c ct_x _
@@ -514,17 +514,11 @@ private theorem witCheb_eval :
     chebSum witCoeffs (witInput ⟨0, by decide⟩) = -(3 / 4 : ℝ) ∧
     chebSum witCoeffs (witInput ⟨1, by decide⟩) = (1 / 4 : ℝ) ∧
     chebSum witCoeffs 0 = -(1 / 2 : ℝ) := by
-  have hT3 (u : ℝ) : (T ℝ (3 : ℤ)).eval u = 4 * u ^ 3 - 3 * u := by
-    have h := congrArg (Polynomial.eval u) (T_add_two (R := ℝ) 1)
-    rw [show (1 + 2 : ℤ) = 3 by norm_num, show (1 + 1 : ℤ) = 2 by norm_num] at h
-    simp only [Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_X,
-      T_one, T_two, Polynomial.eval_pow, Polynomial.eval_one] at h
-    linarith
   have hsum (u : ℝ) : chebSum witCoeffs u = (1 / 2) * (2 * u ^ 2 - 1) +
       (1 / 2) * (4 * u ^ 3 - 3 * u) := by
     change ∑ i : Fin 4, witCoeffs i * (T ℝ (i.val : ℤ)).eval u = _
     simp only [Fin.sum_univ_four, witCoeffs, Fin.val_zero, Fin.val_one, Fin.val_two,
-      show (3 : Fin 4).val = 3 from rfl, Nat.cast_ofNat, T_two, hT3, Polynomial.eval_sub,
+      show (3 : Fin 4).val = 3 from rfl, Nat.cast_ofNat, T_two, eval_T_three, Polynomial.eval_sub,
       Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow, Polynomial.eval_X,
       Polynomial.eval_one]
     norm_num

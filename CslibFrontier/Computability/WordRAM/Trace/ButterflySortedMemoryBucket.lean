@@ -9,7 +9,8 @@ module
 
 import CslibFrontier.Computability.WordRAM.BankUpdates
 import CslibFrontier.Computability.WordRAM.Trace.ButterflySortedMemoryCaller
-import CslibFrontier.Computability.WordRAM.Trace.ButterflySortedMemoryLocate
+public import CslibFrontier.Computability.WordRAM.Trace.ButterflySortedMemoryLocate
+public import CslibFrontier.Computability.WordRAM.Trace.ButterflySortedMemoryRead
 public import CslibFrontier.Computability.WordRAM.Trace.ButterflyChronologicalOffsetSweep
 public import CslibFrontier.Computability.WordRAM.Trace.ButterflyChronologicalBounds
 
@@ -119,6 +120,15 @@ def code : Code .exact 162 := Chronological.OffsetSweep.code step (0 : Fin 79) s
 def initial (L : Chronological.Layout) (h low r k w : ℕ) (mem : ℕ → ℕ) (scratch : Data 79) :
     Data 162 :=
   Chronological.OffsetSweep.initial (2 ^ low) (stepInitial L h low r k w 0 mem) scratch
+
+/-- Each step starts the row locator at offset zero next to an empty memory reader. -/
+theorem initial_eq (L : Chronological.Layout) (h low r k w : ℕ) (mem : ℕ → ℕ)
+    (scratch : Data 79) :
+    initial L h low r k w mem scratch = Chronological.OffsetSweep.initial (2 ^ low)
+      ((SortedMemoryLocate.initial L 0 (skip h low r k w) (w + 1) w mem).banks
+        (SortedMemoryRead.initial 0 0 (w + 1) w false mem).regs) scratch := by
+  unfold initial stepInitial
+  rfl
 
 /-- The caller can share this template's memory with the other bucket passes. -/
 theorem initial_mem (L : Chronological.Layout) (h low r k w : ℕ) (mem : ℕ → ℕ)

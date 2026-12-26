@@ -36,6 +36,7 @@ here.
 ## Main results
 
 * `retentionInput_bounds`: the unit bounds the input signals, the default and the floor.
+* `entrySizeExpr_valid`: the entry size expression is valid on signals in `[-1, 1]`.
 * `RetentionInputDigits.firstRankDigits_spec`: the rank digits of the first signals.
 * `halfSizeDigits_value`, `RetentionInputDigits.thresholdDigits_spec`: the digits represent the
   entry size and the threshold.
@@ -195,7 +196,8 @@ theorem RetentionInputDigits.input_normalized {ι : Type*} (x : RetentionInputDi
   let second : NumExpr (Fin 2) := .leaf 1
   .maximum (.maximum first (.neg first)) (.maximum second (.neg second))
 
-private theorem entrySizeExpr_valid {a : Fin 2 → ℝ} (h : ∀ i, |a i| ≤ 1) : entrySizeExpr.Valid a :=
+/-- The entry size expression is valid on two signals in `[-1, 1]`. -/
+theorem entrySizeExpr_valid {a : Fin 2 → ℝ} (h : ∀ i, |a i| ≤ 1) : entrySizeExpr.Valid a :=
   ⟨⟨h 0, h 0⟩, ⟨h 1, h 1⟩⟩
 
 private theorem entrySizeExpr_eval (a : Fin 2 → ℝ) : entrySizeExpr.eval a = entrySize a := by

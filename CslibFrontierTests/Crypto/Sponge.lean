@@ -9,8 +9,11 @@ module
 
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Primitives.Hash.BlockCipherCompression
+meta import CslibFrontier.Crypto.Primitives.Hash.Poseidon2
+meta import CslibFrontier.Crypto.Primitives.Hash.Sponge
 import CslibFrontier.Crypto.Primitives.Hash.SpongeSecurity
 import CslibFrontier.Tactic.SuppCases
+meta import Mathlib.FieldTheory.Finite.Basic
 
 /-!
 # Sponge construction and security tests
@@ -117,6 +120,54 @@ example : daviesMeyer (fun _ : Unit => Equiv.refl (BitString 2)) ((), ![true, fa
 
 example : daviesMeyer (fun _ : Unit => Equiv.refl (BitString 2)) ((), ![true, false]) = 0 := by
   decide
+
+/-! ### Materialized Poseidon2 permutation and sponge regression checks -/
+
+private meta def mkPoseidon2Cfg (p k rfHalf rp : ℕ) :
+    Poseidon2.Poseidon2Config (ZMod p) k where
+  extBlock := Poseidon2.applyM4
+  sboxDeg := 5
+  rfHalf := rfHalf
+  rp := rp
+  diag := fun i => ((i.val + 2 : ℕ) : ZMod p)
+  rcExtInit := fun _ i => ((i.val + 1 : ℕ) : ZMod p)
+  rcInt := fun r => ((r.val + 3 : ℕ) : ZMod p)
+  rcExtTerm := fun _ i => ((i.val + 5 : ℕ) : ZMod p)
+
+private meta local instance : Fact (Nat.Prime 101) := ⟨by decide⟩
+
+-- Compiled `@[csimp]` regression on `rp = 9` and standard `rp = 56` (`p = 65537`, `k = 1` and
+-- `k = 3`), including `List.map` / `Finset.sum` consumption and sponge absorption.
+set_option linter.hashCommand false in
+#guard
+  let cfg9 := mkPoseidon2Cfg 65537 1 1 9
+  let st : Fin 4 → ZMod 65537 := fun i => ((i.val + 1 : ℕ) : ZMod 65537)
+  (Poseidon2.poseidon2Perm cfg9 st ⟨0, by decide⟩).val == 59257
+
+set_option linter.hashCommand false in
+#guard
+  let cfg56 := mkPoseidon2Cfg 65537 3 4 56
+  let st : Fin 12 → ZMod 65537 := fun i => ((i.val + 1 : ℕ) : ZMod 65537)
+  let out := Poseidon2.poseidon2Perm cfg56 st
+  let laneSum : ZMod 65537 := ∑ i : Fin 12, out i
+  let mapped := (List.finRange 12).map out
+  mapped.length == 12 && mapped.sum == laneSum
+
+set_option linter.hashCommand false in
+#guard
+  let cfg := { mkPoseidon2Cfg 101 3 4 56 with sboxDeg := 3 }
+  let st : Fin 12 → ZMod 101 := fun i => ((i.val + 1 : ℕ) : ZMod 101)
+  let y := Poseidon2.poseidon2Perm cfg st
+  let x' := Poseidon2.poseidon2PermInv cfg Poseidon2.applyM4Inv 67 y
+  let cfg0 := { mkPoseidon2Cfg 101 1 0 0 with sboxDeg := 3 }
+  let st0 : Fin 4 → ZMod 101 := fun i => ((i.val + 1 : ℕ) : ZMod 101)
+  let x0' := Poseidon2.poseidon2PermInv cfg0 Poseidon2.applyM4Inv 67
+    (Poseidon2.poseidon2Perm cfg0 st0)
+  let P := Poseidon2.poseidon2SpongePerm (r := 6) (c := 6) cfg rfl
+  let h := hashBlocks P (fun s => (s.1 ⟨0, by decide⟩).val) 2
+    [fun i => ((i.val + 1 : ℕ) : ZMod 101), fun i => ((i.val + 2 : ℕ) : ZMod 101)]
+  (List.finRange 12).all (fun i => x' i == st i) &&
+    (List.finRange 4).all (fun i => x0' i == st0 i) && h.length == 2
 
 end CslibFrontierTests.Crypto.Sponge
 

@@ -92,7 +92,10 @@ two unconditional chosen-ciphertext breaks in the library's word-level CCA games
 * **Model vs. Okamoto-Uchiyama §2.2:** The paper draws balanced primes `(p, q)` together with a
   unit `g ∈ (ℤ/nℤ)ˣ`, encrypts with uniform `r ∈ {0, ..., n - 1}`, and uses a fixed-width plaintext
   domain. Here `gen : ℕ → ProbComp Desc` is caller-supplied (and `isPPTOn_keyGen` assumes a PPT
-  certificate for `gen`), `Valid` requires `g < n`, `Nat.Coprime g n`, and `ValidKey p q g`, and
+  certificate for `gen`), `Valid` and `isValidBase` require `0 < g < n`, `Nat.Coprime g n`,
+  `Nat.Coprime (g - 1) n` (strengthening the paper's `g ∈ (ℤ/nℤ)ˣ` condition to exclude
+  `g ≡ 1` modulo `p` or `q`, which would leak a nontrivial divisor via `Nat.gcd (g - 1) n` or
+  allow `h = g ^ n mod n = 1`), and `ValidKey p q g`, and
   `encrypt` draws nonzero randomness `r ∈ {1, ..., n - 1}` by shifting
   `ProbComp.sampleModNat (n + |n|) (n - 1)` by `1` (within statistical distance `2 ^ (-n)` of
   uniform on `{1, ..., n - 1}`, preventing deterministic `r = 0`).
@@ -144,13 +147,15 @@ enc_structure encRawDesc : RawDesc where
   bp : BalancedModulus.encDesc,
   gVal : encNat
 
-/-- Validity predicates for a `RawDesc`: `gVal < p ^ 2 * q`, `Nat.Coprime gVal (p ^ 2 * q)`, and
-`ValidKey bp.p bp.q gVal`. -/
+/-- Validity predicates for a `RawDesc`: `gVal < p ^ 2 * q`, `Nat.Coprime gVal (p ^ 2 * q)`,
+`Nat.Coprime (gVal - 1) (p ^ 2 * q)`, and `ValidKey bp.p bp.q gVal`. -/
 structure Valid (r : RawDesc) : Prop where
   /-- `gVal` lies strictly below the modulus `p ^ 2 * q`. -/
   g_lt : r.gVal < modulus r.bp.p r.bp.q
   /-- `gVal` is coprime to the modulus `p ^ 2 * q`. -/
   g_coprime : Nat.Coprime r.gVal (modulus r.bp.p r.bp.q)
+  /-- `gVal - 1` is coprime to the modulus `p ^ 2 * q` (`gVal ≢ 1` modulo `p` and `q`). -/
+  g_sub_one_coprime : Nat.Coprime (r.gVal - 1) (modulus r.bp.p r.bp.q)
   /-- `ValidKey bp.p bp.q gVal` holds for decryption validity. -/
   validKey : ValidKey r.bp.p r.bp.q (r.gVal : ZMod (modulus r.bp.p r.bp.q))
 
@@ -282,17 +287,18 @@ private theorem Desc.size_div_three (d : Desc) : (d.modulus.size + 2) / 3 = d.p.
 
 /-! ### The scheme on binary words -/
 
-/-- Decidable check that `0 < g < p ^ 2 * q` is coprime to `p ^ 2 * q` and
+/-- Decidable check that `0 < g < p ^ 2 * q`, both `g` and `g - 1` are coprime to `p ^ 2 * q`, and
 `powMod (p ^ 2) g (p - 1) ≠ 1`. -/
 @[expose] def isValidBase (p q g : ℕ) : Bool :=
   decide (0 < g) && decide (g < modulus p q) && decide (Nat.gcd g (modulus p q) = 1) &&
-    !(powMod (p ^ 2) g (p - 1) == 1)
+    decide (Nat.gcd (g - 1) (modulus p q) = 1) && !(powMod (p ^ 2) g (p - 1) == 1)
 
-/-- Characterization of `isValidBase p q g = true` in terms of range, coprimality, and
-non-trivial `(p - 1)`-th power modulo `p ^ 2`. -/
+/-- Characterization of `isValidBase p q g = true` in terms of range, coprimality of `g` and
+`g - 1` to `p ^ 2 * q`, and non-trivial `(p - 1)`-th power modulo `p ^ 2`. -/
 theorem isValidBase_iff {p q g : ℕ} :
     isValidBase p q g = true ↔
-      0 < g ∧ g < modulus p q ∧ Nat.gcd g (modulus p q) = 1 ∧ powMod (p ^ 2) g (p - 1) ≠ 1 := by
+      0 < g ∧ g < modulus p q ∧ Nat.gcd g (modulus p q) = 1 ∧
+        Nat.gcd (g - 1) (modulus p q) = 1 ∧ powMod (p ^ 2) g (p - 1) ≠ 1 := by
   simp [isValidBase, Bool.and_eq_true, and_assoc]
 
 /-- **Okamoto-Uchiyama key generation** over a caller-supplied modulus-and-base generator `gen`:
@@ -506,7 +512,7 @@ private theorem Desc.isValidBase_gVal (d : Desc) : isValidBase d.p d.q d.gVal = 
       (powMod_sub_one_eq_val d.p_prime d.gVal).symm.trans h1
     apply d.validKey.right
     simp only [Paillier.logOneAdd, hval, Nat.sub_self, Nat.zero_div, Nat.cast_zero]
-  exact isValidBase_iff.mpr ⟨hg_pos, d.g_lt, d.g_coprime, hpow⟩
+  exact isValidBase_iff.mpr ⟨hg_pos, d.g_lt, d.g_coprime, d.property.g_sub_one_coprime, hpow⟩
 
 /-- Validated numeric decryption `decryptNat` returns `some` of the canonical residue of algebraic
 `dec` whenever `p` is prime with `2 < p`, `2 < q`, `p ≠ q`, `isValidBase p q gVal = true`, and
@@ -548,7 +554,7 @@ theorem decryptNat_eq {p q : ℕ} (hp : p.Prime) (hp2 : 2 < p) (hq2 : 2 < q) (hp
         rw [powMod_sub_one_eq_val hp gVal]
         rfl
       rw [← hcast, ZMod.val_natCast_of_lt hlg_lt]
-    obtain ⟨_, hgN, hgcop, hpow⟩ := isValidBase_iff.mp hg
+    obtain ⟨_, hgN, hgcop, _, hpow⟩ := isValidBase_iff.mp hg
     have hndvd : ¬ p ∣ ((gVal : ZMod (OkamotoUchiyama.modulus p q))).val := by
       rw [ZMod.val_natCast_of_lt hgN]
       refine fun hdvd => hp.not_dvd_one (hgcop ▸ Nat.dvd_gcd hdvd ⟨p * q, ?_⟩)

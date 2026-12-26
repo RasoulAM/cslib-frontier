@@ -10,9 +10,11 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulLayout
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulPorts
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.StringOT
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.StringOT.Ports
 public import CslibFrontier.Crypto.Protocols.UC.ObliviousTransfer.Ports
 public import CslibFrontier.Crypto.Protocols.UC.SubSessionPorts
 import CslibFrontier.Foundations.Data.List.LookupUpdate
+import CslibFrontier.Tactic.EncLen
 
 /-!
 # Shared Word Ports and Session State for `MulOTSID` Multi-Session String OT
@@ -22,16 +24,19 @@ Defines the shared low-fan-out binary `WordPort` presentations, four-table assoc
 and `HComMulProtocolWord` (#1212).
 
 * **Codecs and ports:** reuses `mulSpecDecoder` (`AuthGMWFromHComAnd.HComMulPorts`),
-  `otInputEquiv`, `otOutputEquiv`, and `fotBoolBackPort` (`UC.ObliviousTransfer.Ports`), and
-  `subSessionInputPort` / `subSessionBackdoorPort` (`UC.SubSessionPorts`) to expose `encMulOTSID`,
-  `mulOTSIDDecoder`, `encOTBitsMsgs`, `otBitsMsgsDecoder`, `fotBitsIn`, `mulOTPartyPort`, and
-  `mulOTBackPort` without duplicate definitions.
+  `encOTBitsMsgs`, `otBitsMsgsDecoder`, and `fotBitsIn` (`UC.Functionality.StringOT.Ports`),
+  `fotBoolBackPort` (`UC.ObliviousTransfer.Ports`), and `subSessionInputPort` /
+  `subSessionBackdoorPort` (`UC.SubSessionPorts`) to expose `encMulOTSID`, `mulOTSIDDecoder`,
+  `mulOTPartyPort`, and `mulOTBackPort` without duplicate definitions.
 * **Parameterized normalization:** `MulOTWordState.stepIn L eagerNorm` shares one party-port
   transition and refinement theorem `MulOTWordState.stepIn_toSession` across both callers: the
   simulator `HComMulSimWord` passes `eagerNorm = true` (`L = mulOTLen κ`) for eager normalized
   writes, while `fMulOTWord` (`HComMulProtocolWord.MultiOT`) passes `eagerNorm = false` so raw
   submitted sender messages satisfy the request-only additive growth bound and normalize lazily on
   receiver `query` via `BitString.listRow L 0`.
+* **Bounds-checked request lookup:** `lookupMulReq c` (with `lookupMulReq_inBounds` and
+  `lookupMulReq_cons_of_inBounds`) filters stored `MulSpec` association lists by
+  `MulSpec.inBounds c`, shared across `HComMulSimWord` and `HComMulProtocolWord`.
 
 ## Model boundary
 
@@ -44,12 +49,9 @@ model (`CslibFrontier/Crypto/Protocols/UC/WordInterface.lean`,
 
 * `Cslib.Crypto.Protocols.UC.encMulOTSID`, `mulOTSIDDecoder`: framed tuple encoding and total
   decoder for `MulOTSID`.
-* `Cslib.Crypto.Protocols.UC.encOTBitsMsgs`, `otBitsMsgsDecoder`, `encOTBitsInput`,
-  `otBitsInputDecoder`, `encOTBitsOutput`, `otBitsOutputDecoder`, `fotBitsIn`: binary encodings,
-  total decoders, and single-session party word port for `OTInput (List Bool)` /
-  `OTOutput (List Bool)`.
 * `Cslib.Crypto.Protocols.UC.mulOTPartyPort`, `mulOTBackPort`: two-party and backdoor word ports for
   `MulOTSID`-indexed multi-session string OT.
+* `Cslib.Crypto.Protocols.UC.lookupMulReq`: bounds-checked multiplication request lookup.
 * `Cslib.Crypto.Protocols.UC.MulOTWordState`, `encMulOTWordState`,
   `mulOTWordStateDecoder`: four-table OT word state and framing codecs.
 * `Cslib.Crypto.Protocols.UC.MulOTWordState.toSession`, `MulOTWordState.recvOut`,
@@ -58,15 +60,21 @@ model (`CslibFrontier/Crypto/Protocols/UC/WordInterface.lean`,
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.lookupMulReq_inBounds`, `lookupMulReq_cons_of_inBounds`:
+  in-bounds guarantee and `Function.update` law for `lookupMulReq`.
 * `Cslib.Crypto.Protocols.UC.MulOTWordState.recvOut_eq_receiverOutput`,
   `MulOTWordState.stepIn_toSession`, `MulOTWordState.stepBack_toSession`: exact single-step
   refinement laws against `fotFixedLenInput` and `fotFixedLenBackdoor` for both eager and lazy
   normalization modes.
+* `Cslib.Crypto.Protocols.UC.MulOTWordState.length_stepIn_le`,
+  `MulOTWordState.length_stepBack_le`, `MulOTWordState.length_reply_stepIn_le`,
+  `length_mulOTBackPort_reply_le`: encoded state-growth and reply-length bounds for one step.
 
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.7
-  (p. 1056): ideal 1-out-of-2 oblivious transfer interface.
+  (printed pp. 1056-1061; ideal functionality F_ot defined on p. 1056): ideal 1-out-of-2 oblivious
+  transfer interface.
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4.
 * [R. Canetti, T. Rabin, *Universal Composition with Joint State*][CanettiRabin2003], §3.
 -/
@@ -85,33 +93,6 @@ open Cslib.ForMathlib.List (lookup_cons_eq_functionUpdate contains_cons_eq_funct
 dec_structure encMulOTSID mulOTSIDDecoder : MulOTSID where
   spec : mulSpecDecoder, mId : Decoder.nat, rep : Decoder.nat
 
-/-- Framed pair encoding `(m₀, m₁)` and total decoder for `OTMessages (List Bool)` over raw
-`encBits` words. -/
-dec_structure encOTBitsMsgs otBitsMsgsDecoder : OTMessages (List Bool) where
-  m₀ : Decoder.bits, m₁ : Decoder.bits
-
-/-- Binary encoding of `OTInput (List Bool)` via `otInputEquiv (List Bool)`:
-`send msgs ↦ false :: encOTBitsMsgs msgs`, `choose b ↦ [true, true, b]`, `query ↦ [true]`. -/
-abbrev encOTBitsInput : OTInput (List Bool) ↪ List Bool :=
-  (otInputEquiv (List Bool)).toEmbedding.trans (encSum encOTBitsMsgs (encSilentOption encBool))
-
-/-- Total polynomial-time decoder for `encOTBitsInput`. -/
-@[expose] def otBitsInputDecoder : Decoder encOTBitsInput :=
-  (Decoder.sum otBitsMsgsDecoder (Decoder.option Decoder.bool)).mapEquiv (otInputEquiv (List Bool))
-
-/-- Binary encoding of `OTOutput (List Bool)` via `otOutputEquiv (List Bool)`:
-`aborted ↦ []`, `delivered bs ↦ true :: bs`. -/
-abbrev encOTBitsOutput : OTOutput (List Bool) ↪ List Bool :=
-  (otOutputEquiv (List Bool)).toEmbedding.trans (encSilentOption encBits)
-
-/-- Total polynomial-time decoder for `encOTBitsOutput`. -/
-@[expose] def otBitsOutputDecoder : Decoder encOTBitsOutput :=
-  (Decoder.option Decoder.bits).mapEquiv (otOutputEquiv (List Bool))
-
-/-- Single-session per-party word port for `OTInput (List Bool) → OTOutput (List Bool)`. -/
-@[expose] def fotBitsIn : WordPort (OTInput (List Bool)) (OTOutput (List Bool)) :=
-  .ofDecoder otBitsInputDecoder otBitsOutputDecoder
-
 /-- Two-party word port for `MulOTSID`-indexed multi-session string OT. -/
 abbrev mulOTPartyPort :
     WordPort (Fin 2 × SubSessionInput MulOTSID (OTInput (List Bool)))
@@ -123,6 +104,38 @@ for the message-independent `OTBackdoor` / `OTBackdoorReply` interface. -/
 @[expose] def mulOTBackPort :
     WordPort (SubSessionBackdoor MulOTSID OTBackdoor) OTBackdoorReply :=
   subSessionBackdoorPort mulOTSIDDecoder fotBoolBackPort
+
+/-! ### Bounds-checked multiplication request lookup -/
+
+/-- Bounds-checked request lookup: returns `l.lookup mId` only when the stored `MulSpec` satisfies
+`MulSpec.inBounds c`, sanitizing unreachable decoded states. -/
+@[expose] def lookupMulReq (c : ℕ) (l : List (ℕ × MulSpec)) (mId : ℕ) : Option MulSpec :=
+  match l.lookup mId with
+  | some sp => if sp.inBounds c then some sp else none
+  | none => none
+
+/-- Every specification returned by `lookupMulReq c` satisfies `MulSpec.inBounds c = true`. -/
+theorem lookupMulReq_inBounds {c : ℕ} {l : List (ℕ × MulSpec)} {mId : ℕ} {sp : MulSpec}
+    (h : lookupMulReq c l mId = some sp) : sp.inBounds c = true := by
+  dsimp only [lookupMulReq] at h
+  cases hl : l.lookup mId with
+  | none => simp [hl] at h
+  | some sp' =>
+    rw [hl] at h
+    by_cases hb : sp'.inBounds c = true
+    · simp only [hb, ↓reduceIte, Option.some.injEq] at h
+      exact h ▸ hb
+    · simp [hb] at h
+
+/-- Prepending an in-bounds `(m, sp)` updates `lookupMulReq c` via `Function.update`. -/
+theorem lookupMulReq_cons_of_inBounds {c : ℕ} (m : ℕ) {sp : MulSpec}
+    (l : List (ℕ × MulSpec)) (hsp : sp.inBounds c = true) :
+    (fun m' => lookupMulReq c ((m, sp) :: l) m') =
+      Function.update (fun m' => lookupMulReq c l m') m (some sp) := by
+  funext m'
+  dsimp only [lookupMulReq]
+  rw [congrFun (lookup_cons_eq_functionUpdate m sp l) m']
+  by_cases hm : m' = m <;> simp [Function.update, hm, hsp]
 
 /-! ### Shared four-table `MulOTWordState`, transitions, and refinement core -/
 
@@ -311,6 +324,71 @@ theorem MulOTWordState.stepBack_toSession (L : ℕ) (q : SubSessionBackdoor MulO
       rw [congrFun (contains_cons_eq_functionUpdate q.ssid ot.abort) sid']
       by_cases hs : sid' = q.ssid <;> simp [Function.update, hs, MulOTWordState.toSession]
     · simp only [h, Bool.false_eq_true, ↓reduceIte, Function.update_eq_self]
+
+/-! ### Encoded state-growth and reply-length bounds -/
+
+/-- Encoded-state growth of one `MulOTWordState.stepIn`: eager writes grow by the width `L`, raw
+writes only by the submitted input. -/
+theorem MulOTWordState.length_stepIn_le (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
+    (req : SubSessionInput MulOTSID (OTInput (List Bool))) (ot : MulOTWordState) :
+    (encMulOTWordState (ot.stepIn L eagerNorm i req).2).length ≤
+      (encMulOTWordState ot).length + 8 * (encMulOTSID req.ssid).length +
+        (if eagerNorm then 12 * L else 4 * (encOTBitsInput req.input).length) + 10 := by
+  rcases req with ⟨sid, inp⟩
+  dsimp only [MulOTWordState.stepIn]
+  by_cases hi : i = 0
+  · simp only [hi, ↓reduceIte]
+    cases inp with
+    | send msgs =>
+      have hm : (encOTBitsMsgs msgs).length + 1 = (encOTBitsInput (.send msgs)).length := rfl
+      dsimp only
+      split_ifs <;>
+        enc_len [encMulOTWordState_apply, encOTBitsMsgs_apply, length_fitOTMessages_m₀,
+          length_fitOTMessages_m₁] at hm ⊢
+    | choose _ | query => dsimp only; omega
+  · simp only [hi, ↓reduceIte]
+    cases inp with
+    | choose b => dsimp only; split_ifs <;> enc_len [encMulOTWordState_apply]
+    | send _ | query => dsimp only; omega
+
+/-- Encoded-state growth of one `MulOTWordState.stepBack`. -/
+theorem MulOTWordState.length_stepBack_le (q : SubSessionBackdoor MulOTSID OTBackdoor)
+    (ot : MulOTWordState) :
+    (encMulOTWordState (ot.stepBack q).2).length ≤
+      (encMulOTWordState ot).length + 4 * (encMulOTSID q.ssid).length + 2 := by
+  rcases q with ⟨sid, cmd⟩
+  cases cmd <;> dsimp only [MulOTWordState.stepBack] <;> (try split_ifs) <;>
+    enc_len [encMulOTWordState_apply]
+
+/-- Encoded-reply bound for `MulOTWordState.stepIn` over `mulOTPartyPort`. -/
+theorem MulOTWordState.length_reply_stepIn_le (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
+    (req : SubSessionInput MulOTSID (OTInput (List Bool))) (ot : MulOTWordState) :
+    (mulOTPartyPort.reply (ot.stepIn L eagerNorm i req).1).length ≤ L + 2 := by
+  rcases req with ⟨sid, inp⟩
+  dsimp only [MulOTWordState.stepIn]
+  by_cases hi : i = 0
+  · simp only [hi, ↓reduceIte]
+    cases inp <;> dsimp only <;> (try split_ifs) <;> exact Nat.zero_le _
+  · simp only [hi, ↓reduceIte]
+    cases inp with
+    | send _ => exact Nat.zero_le _
+    | choose _ => dsimp only; split_ifs <;> exact Nat.zero_le _
+    | query =>
+      dsimp only [MulOTWordState.recvOut]
+      split_ifs
+      · exact Nat.le_add_left 1 _
+      · cases ot.msgs.lookup sid <;> cases ot.choice.lookup sid
+        all_goals try exact Nat.zero_le _
+        change (true :: true :: BitString.listRow L 0 _).length ≤ _
+        simp only [List.length_cons, BitString.length_listRow, le_refl]
+      · exact Nat.zero_le _
+
+/-- Every `mulOTBackPort` reply has constant encoded length. -/
+theorem length_mulOTBackPort_reply_le (r : OTBackdoorReply) :
+    (mulOTBackPort.reply r).length ≤ 16 := by
+  rcases r with ⟨a, b, c, d⟩ | _
+  · cases a <;> cases b <;> cases c <;> cases d <;> decide
+  · decide
 
 /-! ### Checked wire-layout and parameterized OT trace witnesses -/
 

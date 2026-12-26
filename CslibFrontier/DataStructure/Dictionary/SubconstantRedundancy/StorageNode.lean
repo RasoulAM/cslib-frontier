@@ -41,8 +41,11 @@ theorems from `NodeSeeds`.
 
 ## Main results
 
-* `WaitingList.lookup_push`, `WaitingList.lookup_remove`, `WaitingList.lookup_pop_snd`: exact
-  `Function.update` equations for waiting-list operations (`Algorithm 3`).
+* `WaitingList.lookup_push`, `WaitingList.lookup_remove`, `WaitingList.lookup_pop_snd`,
+  `WaitingList.entries_remove_eq_eraseIdx`, `WaitingList.popEntry_eq_head`,
+  `WaitingList.entries_pop_snd`: exact `Function.update` equations for waiting-list operations
+  (`Algorithm 3`), indexed erasure for `WaitingList.remove`, and head/tail equations for
+  `WaitingList.pop`.
 * `StorageTable.query_overwrite`, `StorageTable.query_insert`, `StorageTable.query_delete`,
   `StorageTable.query_replace`, `StorageTable.query_ofFinset`: exact `Function.update` equations for
   storage-table operations.
@@ -170,6 +173,16 @@ theorem entries_remove (w : WaitingList I_cur I_prev cap) (k : Fin (2 ^ I_cur)) 
     (w.remove k).entries = w.entries.filter fun p => p.1 != k := by
   rfl
 
+/-- Removing the key of `w.entries[i]` erases entry `i` and preserves the order of all others. -/
+theorem entries_remove_eq_eraseIdx (w : WaitingList I_cur I_prev cap) {i : ℕ}
+    (hi : i < w.entries.length) :
+    (w.remove w.entries[i].1).entries = w.entries.eraseIdx i := by
+  have hnd : w.entries.Nodup := w.nodup_fst.of_map Prod.fst
+  rw [w.entries_remove, ← hnd.erase_getElem i hi, hnd.erase_eq_filter]
+  refine List.filter_congr fun p hp => ?_
+  rw [Bool.eq_iff_iff, bne_iff_ne, bne_iff_ne, ne_eq, ne_eq, not_iff_not]
+  exact ⟨List.inj_on_of_nodup_map w.nodup_fst hp (List.getElem_mem hi), congrArg Prod.fst⟩
+
 @[simp]
 theorem dom_remove (w : WaitingList I_cur I_prev cap) (k : Fin (2 ^ I_cur)) :
     (w.remove k).dom = w.dom.erase k := by
@@ -211,6 +224,17 @@ theorem pop_eq_head_remove (w : WaitingList I_cur I_prev cap) (hne : w.dom.Nonem
 abbrev popEntry (w : WaitingList I_cur I_prev cap) (hne : w.dom.Nonempty) :
     Fin (2 ^ I_cur) × Fin (2 ^ I_prev) :=
   (w.pop hne).1
+
+/-- `WaitingList.popEntry` returns the head of `w.entries`. -/
+theorem popEntry_eq_head (w : WaitingList I_cur I_prev cap) (hne : w.dom.Nonempty) :
+    w.popEntry hne = w.entries.head (mt w.entries_eq_nil_iff_dom_empty.mp hne.ne_empty) := by
+  rfl
+
+/-- `WaitingList.pop` leaves exactly `w.entries.tail` in order. -/
+theorem entries_pop_snd (w : WaitingList I_cur I_prev cap) (hne : w.dom.Nonempty) :
+    (w.pop hne).2.entries = w.entries.tail := by
+  rw [w.pop_eq_head_remove, List.head_eq_getElem, w.entries_remove_eq_eraseIdx,
+    List.eraseIdx_zero]
 
 theorem pop_fst_mem_dom (w : WaitingList I_cur I_prev cap) (hne : w.dom.Nonempty) :
     (w.popEntry hne).1 ∈ w.dom :=

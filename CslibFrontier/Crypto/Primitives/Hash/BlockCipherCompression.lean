@@ -58,8 +58,8 @@ finders on `keyMasked` and `keyMaskedInput`, see
 
 ## References
 
-* [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Section 8.5.2,
-  p. 301, and Exercise 8.11, p. 349.
+* [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Section 8.5.2
+  (pp. 300-301; Davies-Meyer on p. 300, Fig. 8.7 on p. 301), and Exercise 8.11, p. 349.
 * [J. Katz, Y. Lindell, *Introduction to Modern Cryptography*][KatzLindell2020], Section 7.3.1,
   Figure 7.11, Theorem 7.5, Exercises 7.23 and 7.24 (locator not verified).
 -/

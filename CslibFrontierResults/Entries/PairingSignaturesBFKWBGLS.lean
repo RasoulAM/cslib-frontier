@@ -71,7 +71,7 @@ register_result "bgls-verifiably-encrypted-sig-unforgeability" where
     isOraclePPT_vesToBlsForger, succProbability_vesUnforgeGame_le_bls, CoCDH.vesUnforgeable."
   scope := "Adaptive ROM EUF-CMA unforgeability (VESUnforgeable, CoCDH.vesUnforgeable) for \
     word-level BGLS verifiably encrypted signatures against uniform strict oracle-PPT forgers \
-    with hash, createVES, and adjudicate oracles, proved via a direct zero-loss uniform \
+    with hash, createVES, and adjudicate oracles, proved via a direct uniform \
     oracle-PPT reduction (vesToBlsForger, succProbability_vesUnforgeGame_le_bls) to \
     PrimeOrderGroupFamily.CoCDH.eufCma_blsNativeROMScheme under \
     P.G₀.CoCDH P.G₁ (fun n => PMF.pure (description n)). Explicit deviations from BGLS \
@@ -80,9 +80,12 @@ register_result "bgls-verifiably-encrypted-sig-unforgeability" where
     either S or A at M); (2) deterministic polynomial-time group-description schedule \
     description : ℕ → P.G₀.Desc; (3) Type-3 asymmetric BiDecodablePairingGroupFamily with matched \
     adjudicator public-key pair (pkA₁, pkA₂) instead of a Type-2 pairing with isomorphism \
-    ψ : G₂ → G₁; (4) vesVerifyWord requires nonzero keys (pkS ≠ 0, pkA₂ ≠ 0), whereas \
-    schnorrSigKeyGen and vesAdjKeyGenWord sample secret exponents over all of ZMod q via \
-    sampleExp (so zero-key draws reject in vesVerifyWord, matching vesVerifyWord_vesCreateWord). \
+    ψ : G₂ → G₁; (4) vesSignerKeyGenWord, vesAdjKeyGenWord, vesCreateWord, and vesReRandWord \
+    draw nonzero exponents via sampleNonzeroExp (avoiding identity keys, unblinded r = 0 leaks, \
+    and linkable r' = 0 no-ops), vesVerifyWord and checked vesAdjudicateWord require canonical \
+    non-identity (pkS, pkA₂, h) and valid VES inputs, and succProbability_vesUnforgeGame_le_bls \
+    pays the (order d)⁻¹ + 2 / 2 ^ n statistical distance between vesSignerKeyGenWord and \
+    schnorrSigKeyGen (absorbed under CoCDH via CDH.negligible_inv_order). \
     Full-adjudication opacity (BGLS Definition 4.2 / Theorem 4.5, pp. 11-12, \
     14-16) is out of scope (only a restricted no-adjudication step CoCDH.vesOpaqueNoAdj is \
     present in the module)."

@@ -7,12 +7,9 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Circuit.Boolean.Unbounded.Certificate
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.Clique
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.DominatingSet
-import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.IndependentSet
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.ShortTMAcceptance
-import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.XP
 
 /-! Concrete tests for the W-hierarchy (`W[1]`, `W[2]`, `W[P]`, `XP`), weft/depth, weighted circuit
 satisfiability, weft-one and weft-two certificates, and the `WCS → Clique`, `IndependentSet → WCS`,
@@ -217,8 +214,14 @@ example : DominatingSet.toWCS ⟨⟨[], []⟩, 0⟩ ∈ WCS 2 2 ∧
     DominatingSet.toWCS ⟨K3, 0⟩ ∉ WCS 2 2 ∧ DominatingSet.toWCS ⟨K3, 1⟩ ∈ WCS 2 2 ∧
     DominatingSet.toWCS ⟨K3, 3⟩ ∈ WCS 2 2 ∧ DominatingSet.toWCS ⟨K3, 4⟩ ∉ WCS 2 2 ∧
     DominatingSet.toWCS ⟨P4, 1⟩ ∉ WCS 2 2 ∧ DominatingSet.toWCS ⟨P4, 2⟩ ∈ WCS 2 2 := by
-  simp only [mem_WCS_iff, DominatingSet.isDominating_eq_true_iff, Finset.mem_toList,
-    ← Graph.adjBool_eq_true_iff]
+  have hdom {G : Graph} {k : ℕ} : DominatingSet.toWCS ⟨G, k⟩ ∈ WCS 2 2 ↔
+      ∃ S ∈ G.vertices.toFinset.powerset, S.card = k ∧
+        ∀ v ∈ G.vertices, v ∈ S ∨ ∃ s ∈ S, G.adjBool v s := by
+    simp only [mem_WCS_iff, DominatingSet.isDominating_eq_true_iff, Finset.mem_toList,
+      Finset.mem_powerset, Finset.subset_iff, List.mem_toFinset, ← Graph.adjBool_eq_true_iff]
+    exact exists_congr fun S => ⟨fun ⟨hS, hk, _, h⟩ => ⟨hS, hk, h⟩,
+      fun ⟨hS, hk, h⟩ => ⟨hS, hk, hS, h⟩⟩
+  simp only [hdom]
   decide
 
 -- Weft two is not light, and weft one is; `lightWire` inherits `rawDepthWithTable`'s `0` default on

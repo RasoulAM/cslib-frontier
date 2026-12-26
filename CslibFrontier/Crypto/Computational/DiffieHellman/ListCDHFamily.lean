@@ -64,8 +64,8 @@ factor `Q n` and adds the term `Q n / 2 ^ width n`. With `width n = n` that term
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 21.11.4, p. 908, and Section 11.5.1, Theorem 11.4 and its
-  proof with equation (11.12), pp. 446–448.
+  Version 0.6][BonehShoup2023], Section 21.11.4 (pp. 907-909; PAKE1 guessing reduction on p. 908),
+  and Section 11.5.1, Theorem 11.4 and its proof with equation (11.12), pp. 446-448.
 -/
 
 public section

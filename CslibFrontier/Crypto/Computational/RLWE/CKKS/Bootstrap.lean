@@ -201,14 +201,11 @@ theorem ckksDoubleAngle_phase_and_error_le {m : ℕ} (P : LeveledParams m)
   | r + 1, ℓ, ct, v, θ, E, hph, hE => by
       let hd := pow_ne_zero m two_ne_zero
       let k := ℓ + r
-      have : NeZero (P.q (k + 1)) := ⟨(P.q_pos (k + 1)).ne'⟩
-      obtain ⟨e_rlk, hrlk_k, he_rlk⟩ := hrlk.rlk_valid (k + 1)
       have hcos (j : Fin (2 ^ m / 2)) : ‖(Real.cos (θ j) : ℂ)‖ ≤ 1 := by
         simpa only [Complex.norm_real, Real.norm_eq_abs] using Real.abs_cos_le_one (θ j)
-      obtain ⟨v_sq, hph_sq, hE_sq⟩ := mulRescale_phase_and_error_le hd P.b (P.ksLen (k + 1))
-        P.kskBound P.secretBound (P.q_le_gadget (k + 1)) (P.Δ_pos (k + 1)) (P.scale_step k) s_key
-        hrlk.secret_le (rlk (k + 1)) e_rlk hrlk_k he_rlk ct ct v v (fun j => (Real.cos (θ j) : ℂ))
-        (fun j => (Real.cos (θ j) : ℂ)) hph hph hcos hcos hE hE
+      obtain ⟨v_sq, hph_sq, hE_sq⟩ := mulRescale_phase_and_error_le_of_validRelinKeys (ℓ := k) P
+        hrlk ct ct v v (fun j => (Real.cos (θ j) : ℂ)) (fun j => (Real.cos (θ j) : ℂ)) hcos hcos
+        hph hph hE hE
       let v_one : Negacyclic ℤ (2 ^ m) := (round (P.Δ k) : ℤ) • 1
       have hph_one : (⟨0, (round (P.Δ k) : ZMod (P.q k)) •
             (1 : Negacyclic (ZMod (P.q k)) (2 ^ m))⟩ : Ciphertext (2 ^ m) (P.q k)).phase
@@ -217,7 +214,7 @@ theorem ckksDoubleAngle_phase_and_error_le {m : ℕ} (P : LeveledParams m)
         simp [Ciphertext.phase, v_one, Negacyclic.coeffs_one]
       have hph' : (doubleAngleStepCt P rlk k ct).phase (castPoly (q := P.q k) s_key) =
           castPoly (q := P.q k) (v_sq + v_sq - v_one) := by
-        simp only [doubleAngleStepCt, mulRescale, Ciphertext.phase_sub, Ciphertext.phase_add,
+        simp only [doubleAngleStepCt, Ciphertext.phase_sub, Ciphertext.phase_add,
           hph_sq, hph_one, map_sub, map_add]
       have hE' (j : Fin (2 ^ m / 2)) :
           ‖embedInt hd (v_sq + v_sq - v_one) j -
@@ -237,14 +234,11 @@ theorem ckksDoubleAngle_phase_and_error_le {m : ℕ} (P : LeveledParams m)
             Complex.ofReal_one]
           ring
         rw [hsplit]
-        have h2 : ‖embedInt hd v_sq j -
-            (P.Δ k : ℂ) * ((Real.cos (θ j) : ℂ) * Real.cos (θ j))‖ ≤ mulRescaleErr P k 1 1 E E := by
-          simpa only [mulRescaleErr, rescaleNoise] using hE_sq j
         have hmul : ‖(2 : ℂ) * (embedInt hd v_sq j -
             (P.Δ k : ℂ) * ((Real.cos (θ j) : ℂ) * Real.cos (θ j)))‖ ≤
             2 * mulRescaleErr P k 1 1 E E := by
           rw [norm_mul, Complex.norm_ofNat]
-          linarith
+          linarith [hE_sq j]
         linarith [norm_sub_le ((2 : ℂ) * (embedInt hd v_sq j -
           (P.Δ k : ℂ) * ((Real.cos (θ j) : ℂ) * Real.cos (θ j))))
           (embedInt hd v_one j - (P.Δ k : ℂ))]
@@ -889,19 +883,12 @@ private example :
     · simpa only [hb] using hmk (P.q k) (P.ksLen k) _
     · simpa only [hks] using fun _ => he
   have hdiags : ValidBootstrapDiags Δ_c2s Δ_s2c 10 10 diags :=
-    ⟨fun hi j k => (norm_embedInt_encode_sub_le (by decide)
-      (by have := P.Δ_pos 22; positivity) _ j).trans (by norm_num),
-     fun hi j k => (norm_embedInt_encode_sub_le (by decide)
-      (by have := P.Δ_pos 1; positivity) _ j).trans (by norm_num)⟩
+    ⟨fun hi j k => (norm_embedInt_encode_sub_le (by decide) Δ_c2s _ j).trans (by norm_num),
+     fun hi j k => (norm_embedInt_encode_sub_le (by decide) Δ_s2c _ j).trans (by norm_num)⟩
   have hz (j : Fin (2 ^ 2 / 2)) : ‖embedInt (pow_ne_zero 2 two_ne_zero) v_in j -
-      ((2 ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
-    rw [map_add, Pi.add_apply, add_sub_right_comm]
-    have h1 := norm_embedInt_encode_sub_le (by decide) (by positivity : (0 : ℝ) < 2 ^ 67) z j
-    have h2 := norm_embedInt_le (pow_ne_zero 2 two_ne_zero) e_err (B := 1)
-      (fun i => by exact_mod_cast he i) j
-    linarith [norm_add_le (embedInt (pow_ne_zero 2 two_ne_zero)
-      (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z) j - ((2 ^ 67 : ℝ) : ℂ) * z j)
-      (embedInt (pow_ne_zero 2 two_ne_zero) e_err j)]
+      ((2 ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 :=
+    (norm_embedInt_encode_add_sub_le_of_coeff_le (by decide) ((2 : ℝ) ^ 67) (B := 1) z e_err
+      (fun i => by exact_mod_cast he i) j).trans (by norm_num)
   have hvin (i : Fin (2 ^ 2)) : |v_in.coeffs i| ≤ (2 ^ 68 : ℕ) := by
     have hv : |(v_in.coeffs i : ℝ)| ≤ (2 : ℝ) ^ 68 :=
       abs_coeffs_int_le_of_embedInt (by decide) v_in (fun j => by
