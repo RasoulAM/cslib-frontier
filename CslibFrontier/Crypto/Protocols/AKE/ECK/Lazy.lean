@@ -834,7 +834,8 @@ theorem eckSimStep_eq_lazy (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F
   have hPost := congrArg (PMF.map fun out : Bool × ECKSimState =>
     out.1 && !out.2.aborted && out.2.st.tested && eckFreshBool out.2.st &&
       (eckSlot out.2.st == slot)) hSim
-  simpa only [PMF.map_comp, Function.comp_def, eckStripKeys, eckFreshBool, eckSlot] using hPost
+  rw [PMF.map_comp] at hPost
+  exact (congrArg (PMF.map · _) (funext fun ⟨_, _⟩ => rfl)).trans hPost
 
 /-- Presample the lazy DDH challenge exponent `wExp ← dW` outside `eckSimLazyHandler`. -/
 theorem eckSimLazy_presample_w (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
@@ -1112,8 +1113,8 @@ private theorem eckDeadFlag_eq_false {F : DecodablePrimeOrderGroupFamily} {n : �
       by cases hA : s.corruptA <;> cases hB : s.corruptB <;> fin_cases slot <;>
         simp_all [eckSlot, eckAllowsCorrupt]
     cases htr : s.testRole <;> cases hbr : s.bobResponded <;> cases hai : s.aliceInit <;>
-      rcases hd with h | h | h | h | h <;> simp_all [eckFreshBool, eckRolePeerShare,
-        eckCtxExpectedPeerShare, flipRole, hinv.bobShare_eq, hinv.aliceShare_eq]
+      rcases hd with h | h | h | h | h <;> simp_all [eckFreshBool, ECKState.peerMatched,
+        eckRolePeerShare, eckCtxExpectedPeerShare, flipRole, hinv.bobShare_eq, hinv.aliceShare_eq]
   · simp [beq_false_of_ne hs]
 
 /-- `eckDeadFlag` is monotone under any transition satisfying `ECKStepMono`. -/
@@ -1169,7 +1170,8 @@ theorem eckPreChallenger_couple_lazy (F : DecodablePrimeOrderGroupFamily) (n : �
   refine ProbOracleComp.runWith_map_eq_of_rel_dead h1 h2
     (fun s ds => ds = { st := eckMaskState slot s } ∧ ECKPreInv F d ex s)
     (fun s => ECKPreInv F d ex s ∧ eckDeadFlag F.toPrimeOrderGroupFamily c0 s) (·.aborted = true)
-    _ _ (fun _ _ _ ⟨hds, _⟩ => by simp [hds, eckMaskState, eckFreshBool, eckSlot])
+    _ _ (fun _ _ _ ⟨hds, _⟩ => by
+      simp [hds, eckMaskState, eckFreshBool, ECKState.peerMatched, eckSlot])
     (fun _ _ ⟨hinv, hd⟩ => eckDeadFlag_eq_false hinv hd) (fun _ _ hab => by simp [hab])
     (fun _ _ ⟨hinv, hd⟩ _ _ hm => ⟨eckPreChallenger_inv F d ex dU ideal hinv hm, eckDeadFlag_mono
       (eckPreChallenger_mono F d ex.a₁ ex.a₂ ex.b₁ ex.b₂ _ _ dU ideal hm) hd⟩)

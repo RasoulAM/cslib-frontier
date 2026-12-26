@@ -38,6 +38,8 @@ initial colouring with colours below `N` is assumed.
 ## Main definitions
 
 * `Cslib.Distributed.OrientedCycle.cvColor`: the Cole–Vishkin colour `2 i + aᵢ`.
+* `Cslib.Distributed.OrientedCycle.lowestDiffBitAuxImpl`, `lowestDiffBitImpl`, `cvIterImpl`:
+  compiler `@[csimp]` implementations for bit-difference search and bottom-up window DP iteration.
 * `Cslib.Distributed.OrientedCycle.reduceColor`: one colour-removal step.
 * `Cslib.Distributed.OrientedCycle.cvBound`: the colour bound `M ↦ 2 ⌈log₂ M⌉`.
 * `Cslib.Distributed.OrientedCycle.threeColoring`: the Cole–Vishkin 3-colouring algorithm.
@@ -60,6 +62,9 @@ initial colouring with colours below `N` is assumed.
   `log* N ≤ 2 s`.
 * `Cslib.Distributed.OrientedCycle.fastThreeColoringRule_toFun`: the same for the rule, read off on
   the infinite oriented path.
+* `Cslib.Distributed.OrientedCycle.lowestDiffBitAux_eq_lowestDiffBitAuxImpl`,
+  `lowestDiffBit_eq_lowestDiffBitImpl`, `cvIter_eq_cvIterImpl`: `@[csimp]` compiler equivalences
+  for bit-difference search and bottom-up window DP iteration.
 
 ## References
 
@@ -77,9 +82,108 @@ namespace Cslib.Distributed.OrientedCycle
   | 0, _, _ => 0
   | fuel + 1, a, b => if a % 2 = b % 2 then lowestDiffBitAux fuel (a / 2) (b / 2) + 1 else 0
 
+private def ctzLoop (d acc : ℕ) : ℕ :=
+  if h : d = 0 then acc
+  else if (d &&& 1) = 1 then acc
+  else ctzLoop (d >>> 1) (acc + 1)
+termination_by d
+decreasing_by
+  rw [Nat.shiftRight_one]
+  omega
+
+private theorem ctzLoop_add (d acc : ℕ) : ctzLoop d acc = acc + ctzLoop d 0 := by
+  induction d using Nat.strong_induction_on generalizing acc with
+  | ind d ih =>
+    conv_lhs => rw [ctzLoop]
+    conv_rhs => rw [ctzLoop]
+    split_ifs with h0 h1
+    · omega
+    · omega
+    · rw [ih (d >>> 1) (by rw [Nat.shiftRight_one]; omega) (acc + 1),
+        ih (d >>> 1) (by rw [Nat.shiftRight_one]; omega) 1]
+      omega
+
+private theorem lowestDiffBitAux_self : ∀ (fuel a : ℕ), lowestDiffBitAux fuel a a = fuel
+  | 0, _ => rfl
+  | fuel + 1, a => by
+    simp only [lowestDiffBitAux, ↓reduceIte, lowestDiffBitAux_self fuel (a / 2)]
+
+private theorem lowestDiffBitAux_eq_min_ctzLoop :
+    ∀ (fuel a b : ℕ), a ≠ b → lowestDiffBitAux fuel a b = min fuel (ctzLoop (a ^^^ b) 0)
+  | 0, _, _, _ => by simp only [lowestDiffBitAux, Nat.zero_min]
+  | fuel + 1, a, b, hab => by
+    have hne : a ^^^ b ≠ 0 := fun h0 => hab <| by
+      simpa only [pow_zero, Nat.div_one] using
+        (Nat.div_two_pow_eq_iff_xor_lt a b 0).mpr (by simp only [h0, pow_zero, Nat.zero_lt_one])
+    have hmod : (a ^^^ b) &&& 1 = (a ^^^ b) % 2 := Nat.and_one_is_mod _
+    by_cases hp : a % 2 = b % 2
+    · have hne1 : ¬((a ^^^ b) &&& 1 = 1) := by
+        rw [hmod, Nat.xor_mod_two_eq_one]; omega
+      have hctz : ctzLoop (a ^^^ b) 0 = 1 + ctzLoop ((a / 2) ^^^ (b / 2)) 0 := by
+        rw [ctzLoop]
+        simp only [hne, hne1, ↓reduceDIte, ↓reduceIte]
+        rw [Nat.shiftRight_xor_distrib, Nat.shiftRight_one, Nat.shiftRight_one]
+        exact ctzLoop_add _ 1
+      simp only [lowestDiffBitAux, hp, ↓reduceIte]
+      rw [lowestDiffBitAux_eq_min_ctzLoop fuel (a / 2) (b / 2) (by omega), hctz]
+      omega
+    · have heq1 : (a ^^^ b) &&& 1 = 1 := by
+        rw [hmod, Nat.xor_mod_two_eq_one]; omega
+      have hctz : ctzLoop (a ^^^ b) 0 = 0 := by
+        rw [ctzLoop]; simp only [hne, heq1, ↓reduceDIte, ↓reduceIte]
+      simp only [lowestDiffBitAux, hp, ↓reduceIte, hctz, Nat.min_zero]
+
+/-- Fast compiler implementation of `lowestDiffBitAux`, guarding `a = b` and halving `a ^^^ b`
+via tail-recursive bit shifts. -/
+def lowestDiffBitAuxImpl (fuel a b : ℕ) : ℕ :=
+  if a == b then fuel else min fuel (ctzLoop (a ^^^ b) 0)
+
+/-- Compiled code replaces `lowestDiffBitAux` with `lowestDiffBitAuxImpl`. -/
+@[csimp] theorem lowestDiffBitAux_eq_lowestDiffBitAuxImpl :
+    @lowestDiffBitAux = @lowestDiffBitAuxImpl := by
+  funext fuel a b
+  dsimp only [lowestDiffBitAuxImpl]
+  by_cases h : a = b
+  · subst h; simp only [beq_self_eq_true, ↓reduceIte, lowestDiffBitAux_self]
+  · simp only [beq_eq_false_iff_ne.mpr h, Bool.false_eq_true, ↓reduceIte,
+      lowestDiffBitAux_eq_min_ctzLoop fuel a b h]
+
 /-- The least bit position at which distinct `a` and `b` differ. For `a = b` there is no such
 position and the value (`a + b`) carries no meaning. -/
 @[expose] def lowestDiffBit (a b : ℕ) : ℕ := lowestDiffBitAux (a + b) a b
+
+private theorem ctzLoop_xor_le_add (a b : ℕ) (hab : a ≠ b) : ctzLoop (a ^^^ b) 0 ≤ a + b := by
+  induction hsum : a + b using Nat.strong_induction_on generalizing a b with
+  | ind n ih =>
+    have hne : a ^^^ b ≠ 0 := fun h0 => hab <| by
+      simpa only [pow_zero, Nat.div_one] using
+        (Nat.div_two_pow_eq_iff_xor_lt a b 0).mpr (by simp only [h0, pow_zero, Nat.zero_lt_one])
+    have hmod : (a ^^^ b) &&& 1 = (a ^^^ b) % 2 := Nat.and_one_is_mod _
+    rw [ctzLoop]
+    split_ifs with h0 h1
+    · exact absurd h0 hne
+    · omega
+    · have hp : a % 2 = b % 2 := by
+        rw [hmod, Nat.xor_mod_two_eq_one] at h1; omega
+      rw [Nat.shiftRight_xor_distrib, Nat.shiftRight_one, Nat.shiftRight_one, ctzLoop_add]
+      have hle := ih (a / 2 + b / 2) (by omega) (a / 2) (b / 2) (by omega) rfl
+      omega
+
+/-- Fast compiler implementation of `lowestDiffBit`, guarding `a = b` and halving `a ^^^ b`
+via tail-recursive bit shifts. -/
+def lowestDiffBitImpl (a b : ℕ) : ℕ :=
+  if a == b then a + b else ctzLoop (a ^^^ b) 0
+
+/-- Compiled code replaces `lowestDiffBit` with `lowestDiffBitImpl`. -/
+@[csimp] theorem lowestDiffBit_eq_lowestDiffBitImpl :
+    @lowestDiffBit = @lowestDiffBitImpl := by
+  funext a b
+  dsimp only [lowestDiffBit, lowestDiffBitImpl]
+  by_cases h : a = b
+  · subst h; simp only [beq_self_eq_true, ↓reduceIte, lowestDiffBitAux_self]
+  · simp only [beq_eq_false_iff_ne.mpr h, Bool.false_eq_true, ↓reduceIte,
+      lowestDiffBitAux_eq_min_ctzLoop (a + b) a b h,
+      Nat.min_eq_right (ctzLoop_xor_le_add a b h)]
 
 private theorem lowestDiffBitAux_spec :
     ∀ fuel a b, a ≠ b → a + b ≤ fuel →
@@ -321,6 +425,39 @@ its successor's. -/
 @[expose] def cvIter : ℕ → (ℤ → ℕ) → ℤ → ℕ
   | 0, w => w
   | k + 1, w => fun j => cvColor (cvIter k w j) (cvIter k w (j + 1))
+
+private def cvIterVec : ∀ (k : ℕ), Vector ℕ (k + 1) → ℕ
+  | 0, v => v[0]
+  | k + 1, v => cvIterVec k (Vector.ofFn fun i : Fin (k + 1) => cvColor v[i.val] v[i.val + 1])
+
+private theorem cvIter_step : ∀ (k : ℕ) (w : ℤ → ℕ) (j : ℤ),
+    cvIter k (fun x => cvColor (w x) (w (x + 1))) j = cvIter (k + 1) w j
+  | 0, _, _ => rfl
+  | k + 1, w, j => by simp only [cvIter, cvIter_step k w]
+
+private theorem cvIterVec_ofFn :
+    ∀ (k : ℕ) (w : ℤ → ℕ) (j : ℤ),
+      cvIterVec k (Vector.ofFn fun i : Fin (k + 1) => w (j + i.val)) = cvIter k w j
+  | 0, w, j => by simp only [cvIterVec, Vector.getElem_ofFn, Nat.cast_zero, add_zero, cvIter]
+  | k + 1, w, j => by
+    have hvec : (Vector.ofFn fun i : Fin (k + 1) =>
+        cvColor (Vector.ofFn fun m : Fin (k + 2) => w (j + m.val))[i.val]
+          (Vector.ofFn fun m : Fin (k + 2) => w (j + m.val))[i.val + 1]) =
+        Vector.ofFn fun i : Fin (k + 1) =>
+          (fun x => cvColor (w x) (w (x + 1))) (j + i.val) := by
+      ext i hi
+      simp only [Vector.getElem_ofFn, Nat.cast_add, Nat.cast_one, add_assoc]
+    rw [cvIterVec, hvec, cvIterVec_ofFn k (fun x => cvColor (w x) (w (x + 1))) j, cvIter_step]
+
+/-- Bottom-up window DP compiler implementation of `cvIter`, tabulating `[w j, ..., w (j + k)]`
+into a `Vector` and shrinking one layer per step with `cvColor`. -/
+def cvIterImpl (k : ℕ) (w : ℤ → ℕ) (j : ℤ) : ℕ :=
+  cvIterVec k (Vector.ofFn fun i : Fin (k + 1) => w (j + i.val))
+
+/-- Compiled code replaces `cvIter` with `cvIterImpl`. -/
+@[csimp] theorem cvIter_eq_cvIterImpl : @cvIter = @cvIterImpl := by
+  funext k w j
+  exact (cvIterVec_ofFn k w j).symm
 
 theorem cvIter_congr {k : ℕ} {w w' : ℤ → ℕ} {j : ℤ} (h : ∀ i, j ≤ i → i ≤ j + k → w i = w' i) :
     cvIter k w j = cvIter k w' j := by

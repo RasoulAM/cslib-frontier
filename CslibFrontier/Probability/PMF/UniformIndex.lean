@@ -33,7 +33,7 @@ The bound holds for every list. Entries beyond the first `Q` are never selected 
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
   Version 0.6][BonehShoup2023], Section 11.5.1, proof of Theorem 11.4, pp. 446–448, and
-  Section 21.11.4, p. 908.
+  Section 21.11.4 (pp. 907-909; PAKE1 guessing reduction on p. 908).
 -/
 
 public section

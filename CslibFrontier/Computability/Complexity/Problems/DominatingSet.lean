@@ -163,16 +163,21 @@ namespace DominatingSet
 
 /-! ### Membership in `NP` -/
 
-/-- Whether every declared vertex of `G` is in `C` or adjacent to a vertex of `C`. -/
+/-- Whether every vertex of `C` is a declared vertex of `G` and every declared vertex of `G` is in
+`C` or adjacent to a vertex of `C`. -/
 @[expose]
 def isDominating (G : Graph) (C : List ℕ) : Bool :=
-  G.vertices.all fun v => decide (v ∈ C) || C.any fun s => G.adjBool v s
+  C.all (fun s => decide (s ∈ G.vertices)) &&
+    G.vertices.all fun v => decide (v ∈ C) || C.any fun s => G.adjBool v s
 
-/-- `isDominating G C` holds exactly when `C` dominates the declared vertices of `G`. -/
+/-- `isDominating G C` holds exactly when every vertex of `C` is a declared vertex of `G` and `C`
+dominates the declared vertices of `G`. -/
 theorem isDominating_eq_true_iff {G : Graph} {C : List ℕ} :
-    isDominating G C = true ↔ ∀ v ∈ G.vertices, v ∈ C ∨ ∃ s ∈ C, G.toSimpleGraph.Adj v s := by
-  simp only [isDominating, List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true,
-    Graph.adjBool_eq_true_iff]
+    isDominating G C = true ↔
+      (∀ s ∈ C, s ∈ G.vertices) ∧
+        ∀ v ∈ G.vertices, v ∈ C ∨ ∃ s ∈ C, G.toSimpleGraph.Adj v s := by
+  simp only [isDominating, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    List.any_eq_true, Graph.adjBool_eq_true_iff]
 
 /-- The domination test is polynomial-time. -/
 @[fun_prop]
@@ -194,9 +199,10 @@ theorem mem_NP : DominatingSet ∈ NP encDominatingSet := by
     (vs := fun x : DominatingSetInstance => x.graph.vertices)
     (check := fun y => decide (y.2.length = y.1.bound) && isDominating y.1.graph y.2)
     (by fun_prop)
-    (by fun_prop) fun x l hl _ => ?_
+    (by fun_prop) fun x l hl hsub => ?_
   · simp only [Bool.and_eq_true, decide_eq_true_eq, isDominating_eq_true_iff, List.mem_toFinset,
-      List.toFinset_card_of_nodup hl, and_comm]
+      List.toFinset_card_of_nodup hl]
+    exact ⟨fun ⟨h1, _, h2⟩ => ⟨h2, h1⟩, fun ⟨h2, h1⟩ => ⟨h1, hsub, h2⟩⟩
 
 end DominatingSet
 

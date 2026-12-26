@@ -68,4 +68,23 @@ example (w : List Bool) : SuccinctMCSP.verifier (contradictoryInstance, w) = fal
   Bool.eq_false_iff.mpr fun hw =>
     contradictory_not_mem (SuccinctMCSP.mem_of_verifier_eq_true hw)
 
+-- `rawVerifier` enforces sample input-length parity `p.1.length == n`: accepts empty sample lists
+-- and exact-length inputs, and rejects truncated or oversized sample inputs.
+example :
+    SuccinctMCSP.rawVerifier (((0, []), 1), certificate 0 1 [(.const false, [])] 0) = true ∧
+    SuccinctMCSP.rawVerifier (((0, [([], false)]), 1),
+      certificate 0 1 [(.const false, [])] 0) = true ∧
+    SuccinctMCSP.rawVerifier (((0, [([false], false)]), 1),
+      certificate 0 1 [(.const false, [])] 0) = false ∧
+    SuccinctMCSP.rawVerifier (((2, []), 1), certificate 2 1 [(.const false, [])] 2) = true ∧
+    SuccinctMCSP.rawVerifier (((2, [([false, true], false)]), 1),
+      certificate 2 1 [(.const false, [])] 2) = true ∧
+    SuccinctMCSP.rawVerifier (((2, [([], false)]), 1),
+      certificate 2 1 [(.const false, [])] 2) = false ∧
+    SuccinctMCSP.rawVerifier (((2, [([false], false)]), 1),
+      certificate 2 1 [(.const false, [])] 2) = false ∧
+    SuccinctMCSP.rawVerifier (((1, [([false, true, true], false), ([true, true, true], true)]), 1),
+      certificate 1 1 [] 0) = false := by
+  decide
+
 end CslibFrontierTests.SuccinctMCSP

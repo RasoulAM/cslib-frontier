@@ -19,9 +19,11 @@ framing guards:
    non-coprime exponent (`e = 2`) boundary, and additive XOR-OTP cancellation on `Fin 2 → ZMod 2`.
 2. Framing-preservation guards for `encMOKeyPair`, `encMOKeyPairs`, `encMOTranscript`,
    `encMOExecOutput`, and `encMOMitMReply`.
-3. Word-level Schnorr-group (`p = 23, q = 11, g = 2`) key derivation, unit clamping of `r = 0`,
-   positive three-pass round-trip, wrong-key mismatch, active MitM recovery, and randomized
-   `masseyOmuraExec_complete` / `masseyOmuraMitM_recovers_exact` completeness witnesses.
+3. Word-level Schnorr-group (`p = 23, q = 11, g = 2`) nontrivial key derivation excluding identity
+   exponent `1` (plus `q = 3` and `q = 2` boundary checks), full `{2, ..., q - 1}` support
+   coverage, positive three-pass round-trip, wrong-key mismatch, active MitM recovery, and
+   randomized `masseyOmuraExec_complete` / `masseyOmuraTranscript_nontrivial` /
+   `masseyOmuraMitM_recovers_exact` witnesses.
 4. Universal and concrete negative regression proofs confirming deterministic `none` rejection
    across `masseyOmuraPass2`, `masseyOmuraPass3`, `masseyOmuraDecrypt`, `masseyOmuraRun`, and
    `masseyOmuraMitMChallenge` for canonical `< p` order-2 twist `(d.modulus - 1).bits` (both odd and
@@ -142,36 +144,163 @@ example (r : MasseyOmuraMitMReply) :
 private def d23 : schnorrDecodableGroups.Desc :=
   (⟨23, 11, 2, by decide, by decide, by decide, by decide, by decide⟩ : SchnorrGroup.Desc)
 
+private def d7 : schnorrDecodableGroups.Desc :=
+  (⟨7, 3, 2, by decide, by decide, by decide, by decide, by decide⟩ : SchnorrGroup.Desc)
+
+private def d3 : schnorrDecodableGroups.Desc :=
+  (⟨3, 2, 2, by decide, by decide, by decide, by decide, by decide⟩ : SchnorrGroup.Desc)
+
 private def msgWord4 : List Bool := [false, false, true]
 private def idWord : List Bool := [true]
 
 example :
-    schnorrGroups.masseyOmuraKeyPair d23 0 = ⟨1, 1⟩ ∧
-      schnorrGroups.masseyOmuraKeyPair d23 3 = ⟨3, 4⟩ ∧
-      schnorrGroups.masseyOmuraKeyPair d23 5 = ⟨5, 9⟩ := by
-  have hord : schnorrGroups.order d23 = 11 := rfl
-  have hu0 : unitOrOne 11 0 = 1 := by decide
-  have hu3 : unitOrOne 11 3 = 3 := by decide
-  have hu5 : unitOrOne 11 5 = 5 := by decide
-  have h34 : (3 : ZMod 11) * 4 = 1 := by decide
+    schnorrGroups.masseyOmuraKeyPair d23 0 = ⟨2, 6⟩ ∧
+      schnorrGroups.masseyOmuraKeyPair d23 1 = ⟨3, 4⟩ ∧
+      schnorrGroups.masseyOmuraKeyPair d23 3 = ⟨5, 9⟩ ∧
+      schnorrGroups.masseyOmuraKeyPair d23 8 = ⟨10, 10⟩ ∧
+      schnorrGroups.masseyOmuraKeyPair d23 11 = ⟨4, 3⟩ ∧
+      schnorrGroups.masseyOmuraKeyPair d7 0 = ⟨2, 2⟩ ∧
+      schnorrGroups.masseyOmuraKeyPair d3 0 = ⟨1, 1⟩ := by
+  have hord11 : schnorrGroups.order d23 = 11 := rfl
+  have hord3 : schnorrGroups.order d7 = 3 := rfl
+  have hord2 : schnorrGroups.order d3 = 2 := rfl
+  have h2ne : (2 : ZMod 11) ≠ 0 := by decide
+  have h26 : (2 : ZMod 11) * 6 = 1 := by decide
   have h3ne : (3 : ZMod 11) ≠ 0 := by decide
-  have h59 : (5 : ZMod 11) * 9 = 1 := by decide
+  have h34 : (3 : ZMod 11) * 4 = 1 := by decide
   have h5ne : (5 : ZMod 11) ≠ 0 := by decide
+  have h59 : (5 : ZMod 11) * 9 = 1 := by decide
+  have h10ne : (10 : ZMod 11) ≠ 0 := by decide
+  have h1010 : (10 : ZMod 11) * 10 = 1 := by decide
+  have h4ne : (4 : ZMod 11) ≠ 0 := by decide
+  have h43 : (4 : ZMod 11) * 3 = 1 := by decide
+  have h23ne : (2 : ZMod 3) ≠ 0 := by decide
+  have h22 : (2 : ZMod 3) * 2 = 1 := by decide
   have : Fact (Nat.Prime 11) := ⟨by decide⟩
-  have hi1 : (1 : ZMod 11)⁻¹ = 1 := by simp
-  have hi3 : (3 : ZMod 11)⁻¹ = 4 := by
-    calc (3 : ZMod 11)⁻¹ = (3 : ZMod 11)⁻¹ * (3 * 4) := by rw [h34, mul_one]
-      _ = 4 := inv_mul_cancel_left₀ h3ne 4
-  have hi5 : (5 : ZMod 11)⁻¹ = 9 := by
-    calc (5 : ZMod 11)⁻¹ = (5 : ZMod 11)⁻¹ * (5 * 9) := by rw [h59, mul_one]
-      _ = 9 := inv_mul_cancel_left₀ h5ne 9
-  simp only [masseyOmuraKeyPair, hord, hu0, hu3, hu5]
+  have : Fact (Nat.Prime 3) := ⟨by decide⟩
+  have : Fact (Nat.Prime 2) := ⟨by decide⟩
+  have invMod {q : ℕ} [Fact q.Prime] {a b : ZMod q} (ha : a ≠ 0) (hab : a * b = 1) : a⁻¹ = b := by
+    calc a⁻¹ = a⁻¹ * (a * b) := by rw [hab, mul_one]
+      _ = b := inv_mul_cancel_left₀ ha b
+  have hi2 : (2 : ZMod 11)⁻¹ = 6 := invMod h2ne h26
+  have hi3 : (3 : ZMod 11)⁻¹ = 4 := invMod h3ne h34
+  have hi5 : (5 : ZMod 11)⁻¹ = 9 := invMod h5ne h59
+  have hi10 : (10 : ZMod 11)⁻¹ = 10 := invMod h10ne h1010
+  have hi4 : (4 : ZMod 11)⁻¹ = 3 := invMod h4ne h43
+  have hi2_3 : (2 : ZMod 3)⁻¹ = 2 := invMod h23ne h22
+  have hi1_2 : (1 : ZMod 2)⁻¹ = 1 := by simp
+  dsimp only [masseyOmuraKeyPair]
+  simp only [hord11, hord3, hord2]
+  norm_num only
+  simp only [ite_true, ite_false]
   rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
     BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
     BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide)]
   norm_cast
-  rw [hi1, hi3, hi5]
-  exact ⟨rfl, rfl, rfl⟩
+  rw [hi2, hi3, hi5, hi10, hi4, hi2_3, hi1_2]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Universal keygen support alignment and nontrivial masking for every odd-order group
+(`2 < F.order d`), including `n = 0`: every `e ∈ {2, ..., F.order d - 1}` occurs in
+`(F.masseyOmuraKeyGen n d).support`, every supported key pair has both `encExp` and `decExp`
+distinct from `0` and `1` modulo `F.order d`, and every supported transcript on `m ≠ 0` excludes
+pass-1/pass-3 cleartext leaks and adjacent-pass collisions. -/
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (hq : 2 < F.order d)
+    {m : F.Carrier d} (hm : m ≠ 0) :
+    (∀ e : ℕ, 2 ≤ e → e < F.order d →
+      ⟨e, BinaryGcd.modInv e (F.order d)⟩ ∈
+        (ProbComp.eval (F.masseyOmuraKeyGen n d)).support) ∧
+    (∀ key ∈ (ProbComp.eval (F.masseyOmuraKeyGen n d)).support,
+      (key.encExp : ZMod (F.order d)) ≠ 0 ∧ (key.encExp : ZMod (F.order d)) ≠ 1 ∧
+      (key.decExp : ZMod (F.order d)) ≠ 1) ∧
+    (∀ t? ∈ (ProbComp.eval (F.masseyOmuraTranscript n d (F.encode d m))).support,
+      ∃ t, t? = some t ∧ t.pass1 ≠ F.encode d 0 ∧ t.pass1 ≠ F.encode d m ∧
+        t.pass3 ≠ F.encode d m ∧ t.pass1 ≠ t.pass2 ∧ t.pass2 ≠ t.pass3) := by
+  refine ⟨fun e he2 heq => ?_, fun key hkey => ?_, fun t? ht => ?_⟩
+  · have hlt : e - 2 < 2 ^ (n + (encNat (F.order d)).length) := by
+      have hsz : F.order d < 2 ^ (encNat (F.order d)).length := by
+        simpa only [encNat_apply, ← Nat.size_eq_bits_len] using Nat.lt_size_self (F.order d)
+      have hpow : 2 ^ (encNat (F.order d)).length ≤ 2 ^ (n + (encNat (F.order d)).length) :=
+        Nat.pow_le_pow_right (by omega) (Nat.le_add_left _ _)
+      omega
+    rw [PrimeOrderGroupFamily.masseyOmuraKeyGen, ProbComp.eval_bind, PMF.mem_support_bind_iff]
+    refine ⟨e - 2, ?_, ?_⟩
+    · rw [ProbComp.sampleModNat, ProbComp.eval_map, PMF.mem_support_map_iff]
+      exact ⟨e - 2, (ProbComp.mem_support_sampleBinaryNat_iff _ _).mpr hlt,
+        Nat.mod_eq_of_lt (by omega)⟩
+    · simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff, masseyOmuraKeyPair,
+        ite_eq_left hq, Nat.mod_eq_of_lt (show e - 2 < F.order d - 2 by omega),
+        show e - 2 + 2 = e by omega]
+  · have hne0 := F.masseyOmuraKeyGen_encExp_ne_zero n d hkey
+    have hne1 := F.masseyOmuraKeyGen_encExp_ne_one n d hq hkey
+    have hmod := F.masseyOmuraKeyGen_modEq_one n d hkey
+    refine ⟨hne0, hne1, fun hd1 => hne1 ?_⟩
+    have hmul : (key.encExp : ZMod (F.order d)) * (key.decExp : ZMod (F.order d)) = 1 := by
+      rw [← Nat.cast_mul, ← Nat.cast_one (R := ZMod (F.order d))]
+      exact (ZMod.natCast_eq_natCast_iff _ _ _).mpr hmod
+    simpa only [hd1, mul_one] using hmul
+  · obtain ⟨t, rfl, h0⟩ := F.masseyOmuraTranscript_pass1_ne_zero n d hm ht
+    obtain ⟨t', hsome, h1m, h3m, h12, h23⟩ := F.masseyOmuraTranscript_nontrivial n d hq hm ht
+    cases Option.some.inj hsome
+    exact ⟨t, rfl, h0, h1m, h3m, h12, h23⟩
+
+/-- Boundary check at `q = 2` (`d3`) and `q = 3` (`d7`): `d3` still satisfies randomized execution
+completeness at `m = generator d3` and rejects `m = 0`, while `d3`'s unique key has `encExp = 1`
+(showing `2 < F.order d` is non-droppable) and `d7` has `2 < d7.order` with nontrivial key
+`⟨2, 2⟩`. -/
+example :
+    (∀ key ∈ (ProbComp.eval (schnorrGroups.masseyOmuraKeyGen 0 d3)).support, key = ⟨1, 1⟩) ∧
+    (∀ key ∈ (ProbComp.eval (schnorrGroups.masseyOmuraKeyGen 0 d7)).support, key = ⟨2, 2⟩) ∧
+    (∀ out? ∈ (ProbComp.eval (schnorrDecodableGroups.masseyOmuraExec 0 d3
+        (schnorrDecodableGroups.encode d3 (schnorrDecodableGroups.generator d3)))).support,
+      out?.map MasseyOmuraExecOutput.plaintext =
+        some (schnorrDecodableGroups.encode d3 (schnorrDecodableGroups.generator d3))) ∧
+    (∀ out? ∈ (ProbComp.eval (schnorrDecodableGroups.masseyOmuraExec 0 d3
+        (schnorrDecodableGroups.encode d3 0))).support, out? = none) := by
+  have hkp3 : ∀ r, schnorrGroups.masseyOmuraKeyPair d3 r = ⟨1, 1⟩ := fun r => by
+    have hord : schnorrGroups.order d3 = 2 := rfl
+    have : Fact (Nat.Prime 2) := ⟨by decide⟩
+    dsimp only [masseyOmuraKeyPair]
+    simp only [hord, show ¬ (2 < 2) by decide, ↓reduceIte]
+    rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide)]
+    have hi1 : (1 : ZMod 2)⁻¹ = 1 := by simp
+    norm_cast
+    rw [hi1]
+    rfl
+  have hkp7 : ∀ r, schnorrGroups.masseyOmuraKeyPair d7 r = ⟨2, 2⟩ := fun r => by
+    have hord : schnorrGroups.order d7 = 3 := rfl
+    have h2ne : (2 : ZMod 3) ≠ 0 := by decide
+    have h2mul : (2 : ZMod 3) * 2 = 1 := by decide
+    have : Fact (Nat.Prime 3) := ⟨by decide⟩
+    dsimp only [masseyOmuraKeyPair]
+    simp only [hord, show 2 < 3 by decide, ↓reduceIte, show r % (3 - 2) + 2 = 2 by omega]
+    rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide)]
+    have h22 : (2 : ZMod 3)⁻¹ = 2 := by
+      calc (2 : ZMod 3)⁻¹ = (2 : ZMod 3)⁻¹ * (2 * 2) := by rw [h2mul, mul_one]
+        _ = 2 := inv_mul_cancel_left₀ h2ne 2
+    norm_cast
+    rw [h22]
+    rfl
+  refine ⟨fun key hkey => ?_, fun key hkey => ?_, fun out? hout => ?_, fun out? hout => ?_⟩
+  · simp only [PrimeOrderGroupFamily.masseyOmuraKeyGen, ProbComp.eval_bind,
+      PMF.mem_support_bind_iff, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hkey
+    rcases hkey with ⟨r, _, rfl⟩
+    exact hkp3 r
+  · simp only [PrimeOrderGroupFamily.masseyOmuraKeyGen, ProbComp.eval_bind,
+      PMF.mem_support_bind_iff, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hkey
+    rcases hkey with ⟨r, _, rfl⟩
+    exact hkp7 r
+  · have hg := schnorrDecodableGroups.generator_ne_zero d3
+    simpa only [hg, ↓reduceIte] using
+      schnorrDecodableGroups.masseyOmuraExec_complete 0 d3
+        (schnorrDecodableGroups.generator d3) hout
+  · have h0 := schnorrDecodableGroups.masseyOmuraExec_complete 0 d3 0 hout
+    simp only [↓reduceIte, Option.map_eq_none_iff] at h0
+    exact h0
 
 /-! #### Positive honest round-trip, wrong-key mismatch, and randomized execution checks -/
 

@@ -129,7 +129,8 @@ together with any realizing theorem's `Profile` and companion completeness guara
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.7
-  (printed p. 1056) and §23.5.3 (printed pp. 1043–1044): ideal 1-out-of-2 oblivious transfer
+  (printed pp. 1056-1061; ideal functionality F_ot defined on p. 1056) and §23.5.3 (printed
+  pp. 1043-1044): ideal 1-out-of-2 oblivious transfer
   $\mathcal{F}_{\mathrm{ot}}$ as the two-party special case of $\mathcal{F}_{\mathrm{sfe}}$ (with
   silent abort via withheld delivery `none`, whereas `fot` adds explicit `abort` / `.aborted`).
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4: the UC execution and

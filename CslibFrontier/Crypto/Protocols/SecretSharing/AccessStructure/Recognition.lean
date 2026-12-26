@@ -16,7 +16,8 @@ import CslibFrontier.Probability.PMF.UniformPoint
 # Coalition Recognition and Unauthorized Guessing Bounds for Secret Sharing
 
 This module formalizes the coalition-recognition observation of [BonehShoup2023], Section 22.5
-(pp. 975–976), together with the impossibility of perfectly correct secret sharing when the empty
+(pp. 975-987; Definitions 22.17-22.20 and coalition-recognition discussion on pp. 975-976),
+together with the impossibility of perfectly correct secret sharing when the empty
 coalition is authorized:
 
 1. **Coalition recognition (`AccessScheme.recognizeCoalitionDist`):** given a scheme over a finite
@@ -68,7 +69,8 @@ coalitions `s : Finset Party`.
 ## References
 
 * [D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Version 0.6,
-  Section 22.5, pp. 975–976.
+  Section 22.5 (pp. 975-987; Definitions 22.17-22.20 and coalition-recognition discussion on
+  pp. 975-976).
 -/
 
 public section
@@ -82,7 +84,8 @@ namespace AccessScheme
 
 variable {Secret Key Party : Type*} {Share : Party → Type*}
 
-/-- The coalition-recognition experiment of [BonehShoup2023], Section 22.5 (pp. 975–976): sample a
+/-- The coalition-recognition experiment of [BonehShoup2023], Section 22.5 (pp. 975-987;
+Definitions 22.17-22.20 and coalition-recognition discussion on pp. 975-976): sample a
 uniform secret `secret ← uniformOfFintype Secret`, generate coalition `s`'s view under key source
 `P`, and accept (`true`) iff `scheme.reconstruct s v = secret`. -/
 noncomputable def recognizeCoalitionDist [Fintype Secret] [Nonempty Secret]

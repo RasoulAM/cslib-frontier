@@ -15,16 +15,18 @@ import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# Single-session-pair extended Canetti–Krawczyk (eCK) security proof for `splitDH`
+# Single-session-pair no-reveal eCK security proof for `splitDH`
 
 Re-exports the single-session-pair active eCK security game (without `SessionKeyReveal`),
 `splitDH` protocol, and `splitDH_correct` from `CslibFrontier.Crypto.Protocols.AKE.ECK.Defs`,
 defines the 4-slot DDH reduction `splitDHToDDH` with its PPT certificate `isPPT_splitDHToDDH`,
-and proves the concrete advantage bound `advantage_eckRealGame_splitDH_le` and asymptotic security
-theorem `singleSessionECKSecure_splitDH` from `F.toPrimeOrderGroupFamily.DDH setup`.
+and proves the concrete advantage bound `advantage_eckRealGame_splitDH_le` and asymptotic
+no-reveal security theorem `singleSessionECKNoRevealSecure_splitDH` from
+`F.toPrimeOrderGroupFamily.DDH setup`.
 
 Mathematical background context: B. LaMacchia, K. Lauter, and A. Mityagin, *Stronger Security of
-Authenticated Key Exchange*, ProvSec 2007; compare [BonehShoup2023], §21.9, pp. 885–888.
+Authenticated Key Exchange*, ProvSec 2007, Section 2.1; compare [BonehShoup2023], Section 21.9,
+pp. 885-888.
 
 ## Main definitions
 
@@ -35,17 +37,18 @@ Authenticated Key Exchange*, ProvSec 2007; compare [BonehShoup2023], §21.9, pp.
 
 * `Cslib.Crypto.Protocols.AKE.isPPT_splitDHToDDH`: uniform strict PPT efficiency certificate for
   each slot distinguisher `splitDHToDDH F slot adversary`.
-* `Cslib.Crypto.Protocols.AKE.advantage_eckRealGame_splitDH_le`: concrete single-session-pair eCK
-  advantage bound `≤ ∑ slot : Fin 4, Adv_DDH(splitDHToDDH F slot adversary) + 16 / 2 ^ n`.
-* `Cslib.Crypto.Protocols.AKE.singleSessionECKSecure_splitDH`: asymptotic
-  `SingleSessionECKSecure` (single-session-pair, no `SessionKeyReveal`, one-sided share matching)
-  of `splitDH F` from `F.toPrimeOrderGroupFamily.DDH setup`.
+* `Cslib.Crypto.Protocols.AKE.advantage_eckRealGame_splitDH_le`: concrete single-session-pair
+  no-reveal eCK advantage bound
+  `≤ ∑ slot : Fin 4, Adv_DDH(splitDHToDDH F slot adversary) + 16 / 2 ^ n`.
+* `Cslib.Crypto.Protocols.AKE.singleSessionECKNoRevealSecure_splitDH`: asymptotic
+  `SingleSessionECKNoRevealSecure` (single-session-pair, no `SessionKeyReveal`, two-sided
+  transcript matching) of `splitDH F` from `F.toPrimeOrderGroupFamily.DDH setup`.
 
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 10.5 (Attack Game 10.6, Definition 10.8, pp. 410–411) and
-  Section 21.9 (pp. 885–888).
+  Version 0.6][BonehShoup2023], Section 10.5 (Attack Game 10.6, Definition 10.8, pp. 410-411) and
+  Section 21.9 (pp. 885-888).
 -/
 
 public section
@@ -103,7 +106,7 @@ theorem isPPT_splitDHToDDH (F : DecodablePrimeOrderGroupFamily) (slot : Fin 4)
       (ComputableInPolyTime.snd encUnary Fp.encDesc)
   have _ := isPPTOn_eckSimRun F adversary hadv
   have _ : ComputableInPolyTime eckFreshBool encECKState encBool := by
-    realize_ppt [eckFreshBool]
+    realize_ppt [eckFreshBool, ECKState.peerMatched]
   have _ : ComputableInPolyTime (fun s : ECKState => eckSlot s == slot) encECKState encBool := by
     realize_ppt [eckSlot]
   have _ := Fp.encDDHInput_secParam_polyTime .id'
@@ -231,13 +234,15 @@ theorem advantage_eckRealGame_splitDH_le (F : DecodablePrimeOrderGroupFamily)
           nsmul_eq_mul]
         ring
 
-/-- **Asymptotic active single-session-pair eCK security of `splitDH`** (without
-`SessionKeyReveal`, under one-sided share matching `eckFreshBool`): if
+/-- **Asymptotic active single-session-pair no-reveal eCK security of `splitDH`** (restricted
+model without `SessionKeyReveal`, under two-sided transcript matching `eckFreshBool`): if
 `F.toPrimeOrderGroupFamily.DDH setup` holds, then `splitDH F` satisfies
-`SingleSessionECKSecure`. -/
-theorem singleSessionECKSecure_splitDH (F : DecodablePrimeOrderGroupFamily)
+`SingleSessionECKNoRevealSecure`. This falls short of full LaMacchia-Lauter-Mityagin eCK security
+with `SessionKeyReveal` (which raw `combineFour` violates even within a single session pair under
+0-corruption flow-1 share mauling). -/
+theorem singleSessionECKNoRevealSecure_splitDH (F : DecodablePrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (hDDH : F.toPrimeOrderGroupFamily.DDH setup) :
-    SingleSessionECKSecure F.toPrimeOrderGroupFamily (splitDH F) setup := by
+    SingleSessionECKNoRevealSecure F.toPrimeOrderGroupFamily (splitDH F) setup := by
   intro adversary hadv
   let f (slot : Fin 4) (n : ℕ) : ℝ≥0 :=
     Game.advantage

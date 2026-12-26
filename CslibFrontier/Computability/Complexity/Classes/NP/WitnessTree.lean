@@ -278,6 +278,46 @@ private theorem length_of_mem_expand {k : ℕ} {nodes : List (List Bool)}
   simp only [expand, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at hu
   obtain ⟨a, ha, rfl | rfl⟩ := hu <;> simp [hlen a ha]
 
+private theorem length_of_mem_searchWith {prune : List (List Bool) → List (List Bool)}
+    (hsub : ∀ l, ∀ u ∈ prune l, u ∈ l) : ∀ k, ∀ u ∈ searchWith prune k, u.length = k
+  | 0, _, hu => by simpa [searchWith] using hu
+  | k + 1, u, hu => by
+    rw [searchWith, Function.iterate_succ_apply'] at hu
+    exact length_of_mem_expand (length_of_mem_searchWith hsub k) (hsub _ u hu)
+
+private theorem append_singleton_mem_expand {nodes : List (List Bool)} {u : List Bool}
+    (hu : u ∈ nodes) (b : Bool) : u ++ [b] ∈ expand nodes :=
+  List.mem_flatMap.mpr ⟨u, hu, by cases b <;> simp⟩
+
+private theorem isLargestPrefix_nil (T : WitnessTree enc A) {x : α} (hx : x ∈ A) :
+    T.IsLargestPrefix x [] := by
+  obtain ⟨w, hw, hV⟩ := (T.mem_iff x).1 hx
+  exact ⟨⟨Nat.zero_le _, w, hw, hV, List.nil_prefix⟩, fun u hu _ => by
+    simp [List.eq_nil_of_length_eq_zero hu]⟩
+
+private theorem acceptsWith_iff_of_prune_inv (T : WitnessTree enc A)
+    {prune : List (List Bool) → List (List Bool)} {x : α}
+    (Inv : ℕ → List (List Bool) → Prop)
+    (hsub : ∀ l, ∀ u ∈ prune l, u ∈ l)
+    (hbase : x ∈ A → Inv 0 [[]])
+    (hstep : ∀ k, k < T.len x → ∀ l : List (List Bool),
+      (∀ u ∈ l, u.length = k) → Inv k l → Inv (k + 1) (prune (expand l)))
+    (hprefix : ∀ l : List (List Bool), Inv (T.len x) l → ∃ u ∈ l, (x, u) ∈ T.prefixSet) :
+    acceptsWith T.len T.verify prune x = true ↔ x ∈ A := by
+  have hlen := length_of_mem_searchWith hsub
+  have hinv : ∀ k ≤ T.len x, x ∈ A → Inv k (searchWith prune k) := fun k hk hx => by
+    induction k with
+    | zero => simpa [searchWith] using hbase hx
+    | succ k ih =>
+      rw [searchWith, Function.iterate_succ_apply']
+      exact hstep k hk _ (hlen k) (ih (Nat.le_of_succ_le hk))
+  rw [acceptsWith, List.any_eq_true]
+  refine ⟨fun ⟨w, hw, hV⟩ => (T.mem_iff x).2 ⟨w, hlen (T.len x) w hw, hV⟩, fun hx => ?_⟩
+  obtain ⟨u, hu, -, w, hw, hV, t, rfl⟩ := hprefix _ (hinv (T.len x) le_rfl hx)
+  have ht : t = [] := List.eq_nil_of_length_eq_zero (by
+    have := hlen (T.len x) u hu; simp at hw; omega)
+  exact ⟨u, hu, by simpa [ht] using hV⟩
+
 /-- **Correctness of a pruned search that keeps a valid prefix.** If `prune` returns a subset of
 every level and keeps at least one valid prefix whenever a level of depth `k ≤ T.len x` has one,
 then `acceptsWith T.len T.verify prune x = true ↔ x ∈ A`. -/
@@ -287,33 +327,14 @@ theorem acceptsWith_iff_of_exists_mem_prune (T : WitnessTree enc A)
     (hkeep : ∀ {k : ℕ}, k ≤ T.len x → ∀ {l : List (List Bool)},
       (∀ u ∈ l, u.length = k) →
         (∃ u ∈ l, (x, u) ∈ T.prefixSet) → ∃ u ∈ prune l, (x, u) ∈ T.prefixSet) :
-    acceptsWith T.len T.verify prune x = true ↔ x ∈ A := by
-  have hinv : ∀ k ≤ T.len x,
-      (∀ u ∈ searchWith prune k, u.length = k) ∧
-      (x ∈ A → ∃ u ∈ searchWith prune k, (x, u) ∈ T.prefixSet) := by
-    intro k hk
-    induction k with
-    | zero =>
-      refine ⟨by simp [searchWith], fun hx => ?_⟩
-      obtain ⟨w, hw, hV⟩ := (T.mem_iff x).1 hx
-      exact ⟨[], by simp [searchWith], Nat.zero_le _, w, hw, hV, List.nil_prefix⟩
-    | succ k ih =>
-      obtain ⟨hlen, hex⟩ := ih (Nat.le_of_succ_le hk)
-      have hexp_len : ∀ u ∈ expand (searchWith prune k), u.length = k + 1 :=
-        fun _ hu => length_of_mem_expand hlen hu
-      simp only [searchWith, Function.iterate_succ_apply']
-      refine ⟨fun u hu => hexp_len u (hsub _ u hu), fun hx => ?_⟩
-      obtain ⟨u, hu, hupref⟩ := hex hx
+    acceptsWith T.len T.verify prune x = true ↔ x ∈ A :=
+  acceptsWith_iff_of_prune_inv T (fun _ l => ∃ u ∈ l, (x, u) ∈ T.prefixSet) hsub
+    (fun hx => ⟨[], List.mem_singleton_self _, (T.isLargestPrefix_nil hx).1⟩)
+    (fun _ hk _ hlen ⟨u, hu, hupref⟩ => by
       obtain ⟨b, hb⟩ := T.exists_child_mem_prefixSet hupref (hlen u hu ▸ hk)
-      refine hkeep hk hexp_len ⟨u ++ [b], ?_, hb⟩
-      simp only [expand, List.mem_flatMap]
-      exact ⟨u, hu, by cases b <;> simp⟩
-  obtain ⟨hlen, hex⟩ := hinv (T.len x) le_rfl
-  rw [acceptsWith, List.any_eq_true]
-  refine ⟨fun ⟨w, hw, hV⟩ => (T.mem_iff x).2 ⟨w, hlen w hw, hV⟩, fun hx => ?_⟩
-  obtain ⟨u, hu, -, w, hw, hV, t, rfl⟩ := hex hx
-  have ht : t = [] := List.eq_nil_of_length_eq_zero (by have := hlen u hu; simp at hw; omega)
-  exact ⟨u, hu, by simpa [ht] using hV⟩
+      exact hkeep hk (fun _ hv => length_of_mem_expand hlen hv)
+        ⟨u ++ [b], append_singleton_mem_expand hu b, hb⟩)
+    (fun _ => id)
 
 /-- **Correctness of a pruned search that keeps the largest valid prefix.** If `prune` returns a
 sublist of every level and keeps the largest valid prefix of every decreasing level of depth
@@ -324,38 +345,18 @@ theorem acceptsWith_iff_of_isLargest_mem_prune (T : WitnessTree enc A)
     (hkeep : ∀ {k : ℕ}, k ≤ T.len x → ∀ {l : List (List Bool)},
       (∀ u ∈ l, u.length = k) → (l.Pairwise fun a b => b < a) →
         ∀ {c : List Bool}, c ∈ l → T.IsLargestPrefix x c → c ∈ prune l) :
-    acceptsWith T.len T.verify prune x = true ↔ x ∈ A := by
-  have hinv : ∀ k ≤ T.len x,
-      (∀ u ∈ searchWith prune k, u.length = k) ∧
-      (searchWith prune k).Pairwise (fun a b => b < a) ∧
-      (x ∈ A → ∃ c ∈ searchWith prune k, T.IsLargestPrefix x c) := by
-    intro k hk
-    induction k with
-    | zero =>
-      refine ⟨by simp [searchWith], by simp [searchWith], fun hx => ?_⟩
-      obtain ⟨w, hw, hV⟩ := (T.mem_iff x).1 hx
-      refine ⟨[], by simp [searchWith],
-        ⟨Nat.zero_le _, w, hw, hV, List.nil_prefix⟩, fun u hu _ => ?_⟩
-      simp [List.eq_nil_of_length_eq_zero hu]
-    | succ k ih =>
-      obtain ⟨hlen, hsort, hlarge⟩ := ih (Nat.le_of_succ_le hk)
-      have hexp_len : ∀ u ∈ expand (searchWith prune k), u.length = k + 1 :=
-        fun _ hu => length_of_mem_expand hlen hu
+    acceptsWith T.len T.verify prune x = true ↔ x ∈ A :=
+  acceptsWith_iff_of_prune_inv T
+    (fun _ l => l.Pairwise (fun a b => b < a) ∧ ∃ c ∈ l, T.IsLargestPrefix x c)
+    (fun l u hu => (hsub l).subset hu)
+    (fun hx => ⟨by simp, [], List.mem_singleton_self _, T.isLargestPrefix_nil hx⟩)
+    (fun _ hk _ hlen ⟨hsort, c, hc, hclarge⟩ => by
       have hexp_sort := pairwise_expand hlen hsort
-      simp only [searchWith, Function.iterate_succ_apply']
-      refine ⟨fun u hu => hexp_len u ((hsub _).subset hu), hexp_sort.sublist (hsub _), fun hx => ?_⟩
-      obtain ⟨c, hc, hclarge⟩ := hlarge hx
-      have hclen : c.length = k := hlen c hc
-      obtain ⟨b, hb⟩ := T.exists_isLargestPrefix_child hclarge (hclen ▸ hk)
-      refine ⟨c ++ [b], hkeep hk hexp_len hexp_sort ?_ hb, hb⟩
-      simp only [expand, List.mem_flatMap]
-      exact ⟨c, hc, by cases b <;> simp⟩
-  obtain ⟨hlen, -, hlarge⟩ := hinv (T.len x) le_rfl
-  rw [acceptsWith, List.any_eq_true]
-  refine ⟨fun ⟨w, hw, hV⟩ => (T.mem_iff x).2 ⟨w, hlen w hw, hV⟩, fun hx => ?_⟩
-  obtain ⟨c, hc, ⟨-, w, hw, hV, t, rfl⟩, -⟩ := hlarge hx
-  have ht : t = [] := List.eq_nil_of_length_eq_zero (by have := hlen c hc; simp at hw; omega)
-  exact ⟨c, hc, by simpa [ht] using hV⟩
+      obtain ⟨b, hb⟩ := T.exists_isLargestPrefix_child hclarge (hlen c hc ▸ hk)
+      exact ⟨hexp_sort.sublist (hsub _), c ++ [b],
+        hkeep hk (fun _ hv => length_of_mem_expand hlen hv) hexp_sort
+          (append_singleton_mem_expand hc b) hb, hb⟩)
+    fun _ ⟨_, c, hc, hclarge⟩ => ⟨c, hc, hclarge.1⟩
 
 /-! ### Polynomial time -/
 
@@ -373,26 +374,20 @@ theorem computableInPolyTime_acceptsWith (T : WitnessTree enc A) {π : Type} {en
     (hwidth : PolyBounded (fun x => (enc x).length) width)
     (hlen : ∀ x l, (prune (par x) l).length ≤ width x) :
     ComputableInPolyTime (fun x => acceptsWith T.len T.verify (prune (par x)) x) enc encBool := by
-  have hstate : ∀ x i,
-      (∀ u ∈ searchWith (prune (par x)) i, u.length = i) ∧
-      (searchWith (prune (par x)) i).length ≤ width x + 1 := by
-    intro x i
-    induction i with
-    | zero => simp [searchWith]
-    | succ i ih =>
-      simp only [searchWith, Function.iterate_succ_apply']
-      exact ⟨fun u hu => length_of_mem_expand ih.1 (hsub _ _ u hu),
-        (hlen x _).trans (Nat.le_succ _)⟩
+  have hcard (x : α) : ∀ i, (searchWith (prune (par x)) i).length ≤ width x + 1
+    | 0 => by simp [searchWith]
+    | i + 1 => by
+      rw [searchWith, Function.iterate_succ_apply']
+      exact (hlen x _).trans (Nat.le_succ _)
   have hsearch : ComputableInPolyTime (fun x => searchWith (prune (par x)) (T.len x))
       enc (encList encBits) :=
     iterateWith (par := par) (count := T.len) (init := fun _ => [[]])
       (step := fun p nodes => prune p (expand nodes)) hpar T.len_polytime (const [[]]) hprune
       (bound := fun x => (width x + 1) * (2 * T.len x + 1)) (by growth_poly [T.len_polytime])
       fun x i hi => by
-        obtain ⟨hilen, hicard⟩ := hstate x i
         refine (length_encList_le encBits _ (b := T.len x) fun u hu => ?_).trans
-          (Nat.mul_le_mul_right _ hicard)
-        simpa [encBits_apply, hilen u hu] using hi
+          (Nat.mul_le_mul_right _ (hcard x i))
+        simpa [encBits_apply, length_of_mem_searchWith (hsub (par x)) i u hu] using hi
   exact anyWithInput hsearch T.verify_polytime
 
 end WitnessTree

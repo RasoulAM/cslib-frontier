@@ -78,7 +78,7 @@ open scoped NNReal
 @[expose] noncomputable def groupHashCollisionGame (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (blockLen : F.Desc → ℕ)
     (adv : CollisionFinderFor (F.Desc × List Bool)) (n : ℕ) : Game :=
-  collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+  collisionGameFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
     (F.groupHashSetup setup) (F.groupHash blockLen) (F.validGroupHashInput blockLen) adv n
 
 /-- Deterministic collision finder for `F.groupHash blockLen` when `F.order d < 2 ^ blockLen d`:
@@ -93,7 +93,7 @@ outputs `(0, 0)` and `(F.order d, 0)` encoded as `2 * blockLen d`-bit words. -/
 private theorem isCollisionFor_smallOrderCollider (F : PrimeOrderGroupFamily)
     (blockLen : F.Desc → ℕ) (n : ℕ) (d : F.Desc) (h : F.Carrier d)
     (hlt : F.order d < 2 ^ blockLen d) :
-    isCollisionFor (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+    isCollisionFor (Param := F.Desc × List Bool) (Digest := fun _ => Option (List Bool))
       (F.groupHash blockLen) (F.validGroupHashInput blockLen) n (d, F.encode d h)
       (List.replicate (2 * blockLen d) false)
       (Cslib.BitString.lowBits (blockLen d) (F.order d) ++
@@ -123,7 +123,8 @@ private theorem isCollisionFor_smallOrderCollider (F : PrimeOrderGroupFamily)
     exact (F.prime_order d).ne_zero h1.symm
   have hhash : F.groupHash blockLen (d, F.encode d h) x =
       F.groupHash blockLen (d, F.encode d h) y := by
-    rw [groupHash_encode, groupHash_encode, hx0_1, hx0_2, hy_1, hy_2]
+    rw [groupHash_encode, groupHash_encode, ite_eq_left hxlen, ite_eq_left hylen,
+      hx0_1, hx0_2, hy_1, hy_2]
     simp only [pedersenCommit, Nat.cast_zero, ZMod.natCast_self, zero_smul]
   rw [isCollisionFor_eq_true_iff, validGroupHashInput_eq_true_iff,
     validGroupHashInput_eq_true_iff]
@@ -142,7 +143,8 @@ theorem groupHashCollisionGame_smallOrderCollider_eq_pure_true (F : PrimeOrderGr
   simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
   refine PMF.bind_eq_pure_of_forall_mem_support fun d hd =>
     PMF.bind_eq_pure_of_forall_mem_support fun α _ => ?_
-  rw [isCollisionFor_smallOrderCollider F blockLen n₀ d (α • F.generator d) (hlt d hd)]
+  rw [isCollisionFor_smallOrderCollider F blockLen n₀ d
+    ((α : ZMod (F.order d)) • F.generator d) (hlt d hd)]
 
 /-- Exact probability-`1` collision success of `smallOrderCollider` whenever every supported group
 description satisfies `F.order d < 2 ^ blockLen d`. -/
@@ -189,7 +191,8 @@ theorem not_collisionResistantForOn_groupHash_of_smallOrder (F : PrimeOrderGroup
     (setup : ℕ → PMF F.Desc) {blockLen : F.Desc → ℕ}
     (hblock : ComputableInPolyTime blockLen F.encDesc encUnary)
     (hfreq : ∃ᶠ n in Filter.atTop, ∀ d ∈ (setup n).support, F.order d < 2 ^ blockLen d) :
-    ¬ CollisionResistantForOn (Param := F.Desc × List Bool) (Digest := fun _ => List Bool)
+    ¬ CollisionResistantForOn (Param := F.Desc × List Bool)
+      (Digest := fun _ => Option (List Bool))
       (encProd F.encDesc encBits) (F.groupHashSetup setup) (F.groupHash blockLen)
       (F.validGroupHashInput blockLen) := by
   intro hCR

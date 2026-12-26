@@ -440,8 +440,8 @@ theorem waitPeekPrev_framedTriple {w totalBits : ℕ} {e : WaitListEnv}
     (Nat.mul_pos (Nat.succ_pos e.cap) hrep.idPrev_pos).trans_le hrep.cap_vals_le_w
   have hcnt_pos : 0 < wl.entries.length :=
     List.length_pos_of_ne_nil (mt wl.entries_eq_nil_iff_dom_empty.mp hne.ne_empty)
-  have hhd : (wl.pop hne).1 = wl.entries[0] := by
-    rw [WaitingList.pop_eq_head_remove, List.head_eq_getElem]
+  have hhd : (wl.pop hne).1 = wl.entries[0] :=
+    (wl.popEntry_eq_head hne).trans (List.head_eq_getElem _)
   rcases hpop : wl.pop hne with ⟨⟨kPop, vPop⟩, wl'⟩
   rw [hpop] at hhd
   dsimp only [waitPeekPrevGenProg] at hhd ⊢
@@ -1239,9 +1239,8 @@ private theorem exists_sample_pushed_wait {off tb : ℕ} {s₀ : Memory.State}
   have hne : wl₁.dom.Nonempty := ⟨k, by
     rw [WaitingList.dom_push]
     exact Finset.mem_insert_self k wl₀.dom⟩
-  have hhd : (wl₁.pop hne).1 = (k, prev) := by
-    rw [WaitingList.pop_eq_head_remove]
-    simp only [wl₁, WaitingList.entries_push, List.head_cons]
+  have hhd : (wl₁.pop hne).1 = (k, prev) :=
+    (wl₁.popEntry_eq_head hne).trans (by simp only [wl₁, WaitingList.entries_push, List.head_cons])
   rcases hpop : wl₁.pop hne with ⟨pr, wl'⟩
   rw [hpop] at hhd
   dsimp only at hhd

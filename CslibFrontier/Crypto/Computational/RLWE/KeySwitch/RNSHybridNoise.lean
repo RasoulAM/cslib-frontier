@@ -19,13 +19,11 @@ import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Probabilistic Decoding-Error Bounds for RNS-CRT Hybrid Key-Switching
@@ -38,10 +36,7 @@ specializations, and exact `= 1` noise-overflow sharpness for the three RNS-CRT 
 [GentryHaleviSmart2012], [GentryHaleviSmart2012b], [HaleviPolyakovShoup2019], [Hoeffding1963],
 [Vershynin2018]):
 
-1. **RNS-CRT hybrid key constructor (`rnsHybridKSKEncrypt`,
-   `isRNSHybridKSK_rnsHybridKSKEncrypt`)**: constructs a `t`-scaled RNS-CRT hybrid key-switching
-   key over `ZMod (B.Q * P)` from uniform masks and integer errors, satisfying `IsRNSHybridKSK`.
-2. **BGV `t`-scaled RNS-CRT hybrid key-switching (`rnsHybridKsBgvDecodeErrorGame`,
+1. **BGV `t`-scaled RNS-CRT hybrid key-switching (`rnsHybridKsBgvDecodeErrorGame`,
    `succProbability_rnsHybridKsBgvDecodeErrorGame_le`,
    `succProbability_rnsHybridKsBgvDecodeErrorGame_le_of_subgaussian`,
    `succProbability_rnsHybridKsBgvDecodeErrorGame_shift_eq_one`)**: samples secrets `s₁, s₂`,
@@ -50,7 +45,7 @@ specializations, and exact `= 1` noise-overflow sharpness for the three RNS-CRT 
    tail union bound, independent sub-Gaussian specialization, and exact `= 1` modular wrap-around
    overflow sharpness under `e ↦ e + (B.Q / t) • 1` when `¬ t ∣ B.Q` via
    `BGV.phase_encrypt_add_shift` and `BGV.sub_natSmul_ne_self_of_not_dvd`.
-3. **BFV multiplication with unscaled (`t = 1`) RNS-CRT hybrid relinearization
+2. **BFV multiplication with unscaled (`t = 1`) RNS-CRT hybrid relinearization
    (`rnsHybridRelinBfvDecodeErrorGame`, `succProbability_rnsHybridRelinBfvDecodeErrorGame_le`,
    `succProbability_rnsHybridRelinBfvDecodeErrorGame_le_of_subgaussian`,
    `succProbability_rnsHybridRelinBfvDecodeErrorGame_shift_eq_one`)**: samples secret `s`, uniform
@@ -60,7 +55,7 @@ specializations, and exact `= 1` noise-overflow sharpness for the three RNS-CRT 
    since `t_ks = 1`). Proves the four-tail union bound, sub-Gaussian specialization, and exact
    `= 1` MSB-shift sharpness under `v₁ ↦ v₁ + BFV.delta B.Q t • BFV.plainLift 1` whenever `m₂ ≠ 0`
    via `BFV.phase_encrypt_add_shift`.
-4. **BGV `t`-scaled RNS-CRT hybrid Galois substitution/rotation key-switching
+3. **BGV `t`-scaled RNS-CRT hybrid Galois substitution/rotation key-switching
    (`rnsHybridAutBgvDecodeErrorGame`, `succProbability_rnsHybridAutBgvDecodeErrorGame_le`,
    `succProbability_rnsHybridAutBgvDecodeErrorGame_le_of_subgaussian`,
    `succProbability_rnsHybridAutBgvDecodeErrorGame_shift_eq_one`)**: applies
@@ -104,8 +99,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.rnsHybridKSKEncrypt`: computable constructor for a `t`-scaled RNS-CRT hybrid
-  key-switching key over `ZMod (B.Q * P)`.
 * `Cslib.Crypto.RLWE.rnsHybridKsBgvDecodeErrorGame`: BGV decoding-error game for
   `rnsHybridKeySwitch`.
 * `Cslib.Crypto.RLWE.rnsHybridRelinBfvDecodeErrorGame`: BFV multiplication decoding-error game
@@ -115,8 +108,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.isRNSHybridKSK_rnsHybridKSKEncrypt`: `rnsHybridKSKEncrypt` satisfies
-  `IsRNSHybridKSK`.
 * `Cslib.Crypto.RLWE.succProbability_rnsHybridKsBgvDecodeErrorGame_le`,
   `Cslib.Crypto.RLWE.succProbability_rnsHybridKsBgvDecodeErrorGame_le_of_subgaussian`,
   `Cslib.Crypto.RLWE.succProbability_rnsHybridKsBgvDecodeErrorGame_shift_eq_one`: tail union
@@ -171,52 +162,7 @@ namespace Cslib.Crypto.RLWE
 open Cslib Cslib.Crypto Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-! ### 1. RNS-CRT Hybrid Key Constructor and Shared Private Tail Helpers -/
-
-/-- Constructs a `t`-scaled RNS-CRT hybrid key-switching key over `ZMod (B.Q * P)` from `s₁` to
-`s₂` given masks `a_ksk` and integer errors `e_ksk`: entry `j` has mask `a_ksk j` and body
-`a_ksk j * castPoly s₂ + (P * B.cofactorNat j) • castPoly s₁ + t • castPoly (e_ksk j)`. -/
-@[expose] def rnsHybridKSKEncrypt {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
-    (s₁ s₂ : Negacyclic ℤ d) (a_ksk : Fin k → Negacyclic (ZMod (B.Q * P)) d)
-    (e_ksk : Fin k → Negacyclic ℤ d) : KeySwitchKey d (B.Q * P) k where
-  entries j :=
-    ⟨a_ksk j,
-      a_ksk j * castPoly s₂ +
-        ((P * B.cofactorNat j : ℕ) : ZMod (B.Q * P)) • castPoly s₁ +
-        (t : ZMod (B.Q * P)) • castPoly (e_ksk j)⟩
-
-/-- `rnsHybridKSKEncrypt B t P s₁ s₂ a_ksk e_ksk` satisfies `IsRNSHybridKSK B t P s₁ s₂`. -/
-@[simp] theorem isRNSHybridKSK_rnsHybridKSKEncrypt {k d : ℕ} (B : RNSBasis k) (t P : ℕ)
-    (s₁ s₂ : Negacyclic ℤ d) (a_ksk : Fin k → Negacyclic (ZMod (B.Q * P)) d)
-    (e_ksk : Fin k → Negacyclic ℤ d) :
-    IsRNSHybridKSK B t P s₁ s₂ (rnsHybridKSKEncrypt B t P s₁ s₂ a_ksk e_ksk) e_ksk :=
-  fun j => by
-    simp only [rnsHybridKSKEncrypt, Ciphertext.phase]
-    ring
-
-private theorem rnsHybridKSNoiseBound_sum_le {k d : ℕ} (B : RNSBasis k) {P B_ksk B_s : ℕ}
-    (s : Negacyclic ℤ d) (hs : P ≠ 1 → ∀ i, |s.coeffs i| ≤ (B_s : ℤ)) :
-    rnsHybridKSNoiseBound B d P B_ksk (∑ l : Fin d, (s.coeffs l).natAbs) ≤
-      rnsHybridKSNoiseBound B d P B_ksk (d * B_s) := by
-  rcases eq_or_ne P 1 with rfl | hP1
-  · simp only [rnsHybridKSNoiseBound_one, le_rfl]
-  · have hsum : ∑ l : Fin d, (s.coeffs l).natAbs ≤ d * B_s :=
-      (Finset.sum_le_sum fun l _ =>
-        Int.ofNat_le.mp (by simpa only [Int.natCast_natAbs] using hs hP1 l)).trans_eq (by
-          simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul])
-    exact Nat.div_le_div_right (Nat.add_le_add_left
-      (Nat.mul_le_mul_left _ (Nat.add_le_add_left hsum 1)) _)
-
-private theorem toOuterMeasure_guard_bind_le {α β : Type*} (p : PMF α) (f : α → PMF β)
-    (skip : Prop) [Decidable skip] (good : α → Prop) (δ err : ℝ≥0) (ev : Set β)
-    (hp : ¬ skip → p.toOuterMeasure {x | ¬ good x} ≤ δ)
-    (hf : ∀ x, (¬ skip → good x) → (f x).toOuterMeasure ev ≤ err) :
-    (p.bind f).toOuterMeasure ev ≤ (((if skip then 0 else δ) + err : ℝ≥0) : ℝ≥0∞) := by
-  by_cases hs : skip
-  · simpa only [hs, ↓reduceIte, zero_add] using
-      PMF.toOuterMeasure_bind_le p f ev fun x => hf x fun h => absurd hs h
-  · simpa only [hs, ↓reduceIte] using
-      ThresholdFHE.toOuterMeasure_bind_tail_le p f good ev (hp hs) fun x hx => hf x fun _ => hx
+/-! ### 1. Shared Private Tail Helpers -/
 
 private theorem toOuterMeasure_guard_map_le {α β : Type*} (p : PMF α) (g : α → β)
     (skip : Prop) [Decidable skip] (good : α → Prop) (δ : ℝ≥0) (ev : Set β)
@@ -224,14 +170,8 @@ private theorem toOuterMeasure_guard_map_le {α β : Type*} (p : PMF α) (g : α
     (hg : ∀ x, (¬ skip → good x) → g x ∉ ev) :
     (p.map g).toOuterMeasure ev ≤ ((if skip then 0 else δ : ℝ≥0) : ℝ≥0∞) := by
   rw [← PMF.bind_pure_comp]
-  simpa only [add_zero] using toOuterMeasure_guard_bind_le p (PMF.pure ∘ g) skip good δ 0 ev hp
-    fun x hx => by simp [PMF.toOuterMeasure_pure_apply, hg x hx]
-
-private theorem toOuterMeasure_bad_le_zero_of_supp {α : Type*} {p : PMF α} {good : α → Prop}
-    (hsupp : ∀ x ∈ p.support, good x) :
-    p.toOuterMeasure {x | ¬ good x} ≤ (0 : ℝ≥0) :=
-  (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-    fun x hx => not_not.mpr (hsupp x hx)).le
+  simpa only [add_zero] using ThresholdFHE.toOuterMeasure_guard_bind_le p (PMF.pure ∘ g) skip good
+    δ 0 ev hp fun x hx => by simp [PMF.toOuterMeasure_pure_apply, hg x hx]
 
 private theorem neZero_of_bgv_shift_budget {k d t P B_e B_ksk B_s : ℕ} (B : RNSBasis k)
     (hbudget : 2 * (t / 2 + t * (B_e + rnsHybridKSNoiseBound B d P B_ksk (d * B_s)) +
@@ -257,7 +197,8 @@ private theorem bgv_decrypt_rnsHybrid_of_phase {k d : ℕ} (B : RNSBasis k) (t P
     (by rw [hph, map_sub, BGV.castPoly_smul_nat])
     (by rw [map_sub, hmod, castPoly_smul_self, sub_zero]) fun i => ?_
   have hks : ∀ j, |q_err.coeffs j| ≤ (rnsHybridKSNoiseBound B d P B_ksk (d * B_s) : ℕ) :=
-    fun j => (hq j).trans (Int.ofNat_le.mpr (rnsHybridKSNoiseBound_sum_le B s hs))
+    fun j => (hq j).trans (Int.ofNat_le.mpr (rnsHybridKSNoiseBound_sum_le B s
+      fun h2 => hs (by omega)))
   have hq' := BGV.abs_natSmul_coeffs_le (t := t) hks i
   have hab := abs_sub (v_in.coeffs i) (((t : ℤ) • q_err).coeffs i)
   have hv_i := hv i
@@ -290,7 +231,7 @@ private theorem toOuterMeasure_rnsHybridBgvInner_le {k d : ℕ} (B : RNSBasis k)
   have : NeZero B.Q := ⟨B.Q_ne_zero⟩
   have : NeZero (B.Q * P) := ⟨mul_ne_zero B.Q_ne_zero (NeZero.ne P)⟩
   rw [add_assoc]
-  exact toOuterMeasure_guard_bind_le sLaw _ (P = 1) _ δ_s _ ev hs fun s hs' =>
+  exact ThresholdFHE.toOuterMeasure_guard_bind_le sLaw _ (P = 1) _ δ_s _ ev hs fun s hs' =>
     PMF.toOuterMeasure_bind_le _ _ _ fun a_in =>
     ThresholdFHE.toOuterMeasure_bind_tail_le eLaw _ _ ev he fun e he' =>
     PMF.toOuterMeasure_bind_le _ _ _ fun a_ksk =>
@@ -409,9 +350,9 @@ theorem succProbability_rnsHybridKsBgvDecodeErrorGame_shift_eq_one {k d : ℕ} [
     simp only [rnsHybridKsBgvDecodeErrorGame, PMF.bind_map]
     refine PMF.toOuterMeasure_bind_le sInLaw _ _ fun s₁ =>
       toOuterMeasure_rnsHybridBgvInner_le B P B_s B_e B_ksk sOutLaw eLaw kskErrLaw 0 0 0 {false}
-        (fun hP1 => toOuterMeasure_bad_le_zero_of_supp (hs_supp hP1))
-        (toOuterMeasure_bad_le_zero_of_supp he_supp)
-        (fun hk0 => toOuterMeasure_bad_le_zero_of_supp (hksk_supp hk0))
+        (fun hP1 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hs_supp hP1))
+        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp he_supp)
+        (fun hk0 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hksk_supp hk0))
         _ fun s₂ a_in e a_ksk e_ksk hs' he' hksk' => ?_
     obtain ⟨hph_in, hm', hv_in⟩ := BGV.phase_encrypt_add_shift (castPoly (q := B.Q) s₁) a_in e 1
       he' (fun i => by
@@ -640,10 +581,10 @@ theorem succProbability_rnsHybridRelinBfvDecodeErrorGame_shift_eq_one {k d : ℕ
     simp only [rnsHybridRelinBfvDecodeErrorGame, PMF.bind_map]
     refine toOuterMeasure_rnsHybridBfv_le B P B_s B₁ B₂ B_ksk sLaw vLaw₁ vLaw₂ rlkErrLaw
       0 0 0 0 {false}
-      (toOuterMeasure_bad_le_zero_of_supp hs_supp)
-      (toOuterMeasure_bad_le_zero_of_supp hv₁_supp)
-      (toOuterMeasure_bad_le_zero_of_supp hv₂_supp)
-      (fun hk0 => toOuterMeasure_bad_le_zero_of_supp (hrlk_supp hk0))
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs_supp)
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hv₁_supp)
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hv₂_supp)
+      (fun hk0 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk_supp hk0))
       _ fun s a₁ a₂ v₁ v₂ a_rlk e_rlk hs' hv₁' hv₂' hrlk' => ?_
     obtain ⟨hph₁, hv₁_sh⟩ := BFV.phase_encrypt_add_shift (castPoly (q := B.Q) s) a₁ v₁ hv₁' m₁ 1
     have hdec := bfv_decrypt_rnsHybridRelin_of_phase B t P B_s (B₁ + B.Q % t) B₂ B_ksk s hs'
@@ -772,9 +713,9 @@ theorem succProbability_rnsHybridAutBgvDecodeErrorGame_shift_eq_one {k d : ℕ} 
       (((if P = 1 then 0 else (0 : ℝ≥0)) + 0 + if k = 0 then 0 else (0 : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
     simp only [rnsHybridAutBgvDecodeErrorGame, PMF.bind_map]
     refine toOuterMeasure_rnsHybridBgvInner_le B P B_s B_e B_ksk sLaw eLaw autkErrLaw 0 0 0
-      {false} (fun hP1 => toOuterMeasure_bad_le_zero_of_supp (hs_supp hP1))
-      (toOuterMeasure_bad_le_zero_of_supp he_supp)
-      (fun hk0 => toOuterMeasure_bad_le_zero_of_supp (hautk_supp hk0))
+      {false} (fun hP1 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hs_supp hP1))
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp he_supp)
+      (fun hk0 => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hautk_supp hk0))
       _ fun s a_in e a_autk e_autk hs' he' hautk' => ?_
     obtain ⟨hph_in, hm', hv_in⟩ := BGV.phase_encrypt_add_shift (castPoly (q := B.Q) s) a_in e 1
       he' (fun i => by

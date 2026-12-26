@@ -29,7 +29,7 @@ This module provides a generic, scheme-independent interface for Gentry–Peiker
 (GPV) preimage-sampleable trapdoor functions ([GentryPeikertVaikuntanathan2008]) together with
 the exact distributional analysis of rejection-sampled salted signing (`Sign` with salt reuse vs
 `Sign⁺` with salt resampling) used in the QROM security proof of FALCON and FALCON⁺
-([JacksonMiller2026], Figure 2, p. 4; Lemmas 5–6, pp. 13–14; Lemmas 11–12, p. 20).
+([JacksonMiller2026], Figure 2, p. 3; Lemmas 5-6, pp. 13-14; Lemmas 11-12, p. 20).
 
 ## Main definitions
 
@@ -72,7 +72,7 @@ the exact distributional analysis of rejection-sampled salted signing (`Sign` wi
   Cryptographic Constructions*][GentryPeikertVaikuntanathan2008] (locator not verified).
 * [K. A. Jackson and C. A. Miller, *Bounding the security of the FALCON signature scheme in the
   quantum random oracle model*][JacksonMiller2026], IACR ePrint 2026/3034 (`arXiv:2611.33666v2`,
-  revised 2026-12-14), Figure 2 (p. 4), Lemmas 5–6 (pp. 13–14), and Lemmas 11–13 (pp. 20–21).
+  revised 2026-12-14), Figure 2 (p. 3), Lemmas 5-6 (pp. 13-14), and Lemmas 11-13 (pp. 20-21).
 -/
 
 public section
@@ -224,7 +224,7 @@ theorem abs_acceptProb_sub_le_of_closeTo_tail (K D : Salt → PMF Pre) (acc : Pr
 variable [Fintype Salt] [Nonempty Salt]
 
 /-- Rejection-sampled salted signing law with **salt reuse** (`Sign_H` in [JacksonMiller2026],
-Figure 2, p. 4): draw a single uniform salt `r ← Unif(Salt)`, then draw `s ← K r` conditioned on
+Figure 2, p. 3): draw a single uniform salt `r ← Unif(Salt)`, then draw `s ← K r` conditioned on
 `acc s = true`. -/
 @[expose] noncomputable def saltReuseSignDist (K : Salt → PMF Pre) (acc : Pre → Bool)
     (hpos : ∀ r, ∃ s ∈ {s : Pre | acc s = true}, s ∈ (K r).support) : PMF (Salt × Pre) :=
@@ -232,7 +232,7 @@ Figure 2, p. 4): draw a single uniform salt `r ← Unif(Salt)`, then draw `s ←
     ((K r).filter {s : Pre | acc s = true} (hpos r)).map (r, ·)
 
 /-- Rejection-sampled salted signing law with **salt resampling** (`Sign⁺_H` in
-[JacksonMiller2026], Figure 2, p. 4): jointly draw `(r, s) ← Unif(Salt) × K r` conditioned on
+[JacksonMiller2026], Figure 2, p. 3): jointly draw `(r, s) ← Unif(Salt) × K r` conditioned on
 `acc s = true`. -/
 @[expose] noncomputable def saltResampleSignDist (K : Salt → PMF Pre) (acc : Pre → Bool)
     (hpos : ∃ p ∈ {p : Salt × Pre | acc p.2 = true},

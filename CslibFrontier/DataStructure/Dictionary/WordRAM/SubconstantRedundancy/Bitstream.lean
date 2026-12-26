@@ -57,9 +57,9 @@ wrappers and pure bit-interval frame lemmas are original formalization infrastru
 ## Main results
 
 * `readBitsAt_writeBitsAt_of_disjoint`, `Memory.WellFormed.writeBitsAt`, `readBitsAt_congr`,
-  `readBitsAt_congr_of_add_le`, `writeBitsAt_outside`, `pos_of_packedWords_le`: pure bitstream
-  disjoint-preservation, well-formedness preservation, padded-block congruence/word-frame, and
-  positive word-width laws.
+  `readBitsAt_congr_of_add_le`, `readBitsAt_congr_ge`, `writeBitsAt_outside`,
+  `pos_of_packedWords_le`: pure bitstream disjoint-preservation, well-formedness preservation,
+  padded-block and lower-bounded congruence/word-frame, and positive word-width laws.
 * `clientResult_readBitsAtGenProg`, `clientState_readBitsAtGenProg`,
   `memoryCost_readBitsAtGenProg`, `clientState_writeBitsAtGenProg`,
   `memoryCost_writeBitsAtGenProg`: `Memory.Prog` result, state, and cost equations for the opaque
@@ -180,6 +180,13 @@ theorem readBitsAt_congr_of_add_le {base pos k w totalBits : ℕ} {mem mem' : �
     rw [pow_zero] at hL hR
     omega
   · exact readBitsAt_congr hw (by omega) heq
+
+/-- `readBitsAt` depends only on memory words at or above `sb`. -/
+theorem readBitsAt_congr_ge {sb off width w : ℕ} {mem' mem : ℕ → ℕ}
+    (heq : ∀ a, sb ≤ a → mem' a = mem a) :
+    readBitsAt sb off width w mem' = readBitsAt sb off width w mem :=
+  readBitSlice_congr (heq _ (Nat.le_add_right _ _))
+    (heq _ ((Nat.le_add_right _ _).trans (Nat.le_succ _)))
 
 /-- A well-formed state whose frontier accommodates a `packedWords totalBits 1 w`-word block
 necessarily has positive word width `0 < w`. -/

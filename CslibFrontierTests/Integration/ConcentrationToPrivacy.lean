@@ -20,8 +20,9 @@ import Mathlib.Tactic.NormNum
 
 Exercises anytime-valid Ville rejection transfer across `(ε, δ)`-pairwise-close measure families,
 adaptive composition of randomized response, finite-sample Hoeffding concentration transfer across
-Hamming-adjacent surveys, and a concrete non-vacuous likelihood-ratio `IsEProcess` instantiation on
-`laplaceMeasure`.
+Hamming-adjacent surveys, a concrete non-vacuous likelihood-ratio `IsEProcess` instantiation on
+`laplaceMeasure`, and positive/negative adaptedness witnesses for `IsConfidenceSequence` under
+`prefixFiltration ℝ`.
 -/
 
 set_option linter.privateModule false
@@ -186,5 +187,71 @@ theorem laplaceMeasure_likelihoodRatio_eProcess_witness :
       linarith
     linarith
   exact ⟨hE, hmem, laplaceMeasure_eProcess_reject_le hE, hlt⟩
+
+/-- Positive and negative adaptedness witnesses for `IsConfidenceSequence` under
+`prefixFiltration ℝ`: inverting `normalMixtureEProcess` yields a valid `prefixFiltration ℝ`-adapted
+`(1 - 1/20)`-confidence sequence with simultaneous coverage `≥ 19/20`, whereas the clairvoyant
+singleton `fun _ ω => {ω 0}` satisfies the miscoverage bound with probability `0` yet is rejected
+because `{ω | (0 : ℝ) ∈ ({ω 0} : Set ℝ)}` is not `prefixFiltration ℝ 0`-measurable. -/
+theorem normalMixture_and_clairvoyant_confidenceSequence_witness :
+    let H : ℝ → Set (Measure (ℕ → ℝ)) := fun μ => {Measure.dirac fun _ : ℕ => μ}
+    let C := eProcessConfidenceSeq
+      (fun μ => normalMixtureEProcess (fun k ω => ω k) μ (1 / 2) 1) (1 / 20)
+    IsConfidenceSequence (prefixFiltration ℝ) H (1 / 20) C ∧
+      (∀ μ : ℝ, (19 / 20 : ℝ) ≤ (Measure.dirac fun _ : ℕ => μ).real {ω | ∀ t : ℕ, μ ∈ C t ω}) ∧
+      (∀ μ : ℝ, ∀ P ∈ H μ,
+        P {ω | ∃ _ : ℕ, μ ∉ ({ω 0} : Set ℝ)} ≤ ENNReal.ofReal (1 / 20)) ∧
+      ¬ IsConfidenceSequence (prefixFiltration ℝ) H (1 / 20) (fun _ ω => {ω 0}) := by
+  intro H C
+  have hE : ∀ μ : ℝ, IsEProcess (prefixFiltration ℝ) (H μ)
+      (normalMixtureEProcess (fun k ω => ω k) μ (1 / 2) 1) := by
+    intro μ
+    refine isEProcess_normalMixture (fun Q hQ => by rw [Set.mem_singleton_iff.mp hQ]; simp)
+      (measurable_eval_prefixFiltration ℝ) μ (1 / 2) one_pos fun l Q hQ k s hs => ?_
+    obtain rfl : Q = Measure.dirac (fun _ : ℕ => μ) := Set.mem_singleton_iff.mp hQ
+    have hs0 : MeasurableSet s := (prefixFiltration ℝ).le k s hs
+    rw [← lintegral_indicator hs0, lintegral_dirac' _ (by fun_prop)]
+    by_cases hmem : (fun _ : ℕ => μ) ∈ s
+    · simp only [Set.indicator_of_mem hmem, sub_self, mul_zero, Real.exp_zero, ENNReal.ofReal_one,
+        Measure.dirac_apply' _ hs0, Pi.one_apply, mul_one]
+      exact ENNReal.one_le_ofReal.mpr (Real.one_le_exp (by positivity))
+    · simp [Set.indicator_of_notMem hmem]
+  have hCS : IsConfidenceSequence (prefixFiltration ℝ) H (1 / 20) C :=
+    isConfidenceSequence_eProcessConfidenceSeq hE (by norm_num)
+  have hcov : ∀ μ : ℝ,
+      (19 / 20 : ℝ) ≤ (Measure.dirac fun _ : ℕ => μ).real {ω | ∀ t : ℕ, μ ∈ C t ω} := by
+    intro μ
+    have h := hCS.measureReal_forall_mem_ge (by norm_num) (θ := μ)
+      (P := Measure.dirac fun _ : ℕ => μ) rfl
+    linarith
+  have hbound : ∀ μ : ℝ, ∀ P ∈ H μ,
+      P {ω | ∃ _ : ℕ, μ ∉ ({ω 0} : Set ℝ)} ≤ ENNReal.ofReal (1 / 20) := by
+    intro μ P hP
+    obtain rfl : P = Measure.dirac (fun _ : ℕ => μ) := Set.mem_singleton_iff.mp hP
+    have hmeas : MeasurableSet {ω : ℕ → ℝ | ∃ _ : ℕ, μ ∉ ({ω 0} : Set ℝ)} := by
+      have heq : {ω : ℕ → ℝ | ∃ _ : ℕ, μ ∉ ({ω 0} : Set ℝ)} =
+          ((fun ω : ℕ → ℝ => ω 0) ⁻¹' {μ})ᶜ := by
+        ext ω
+        simp [eq_comm]
+      rw [heq]
+      exact (measurable_pi_apply 0 (measurableSet_singleton μ)).compl
+    rw [Measure.dirac_apply' _ hmeas, Set.indicator_of_notMem (by simp)]
+    exact zero_le
+  have hnotCS : ¬ IsConfidenceSequence (prefixFiltration ℝ) H (1 / 20) (fun _ ω => {ω 0}) := by
+    intro hbad
+    have h0 : prefixFiltration ℝ 0 = ⊥ := by
+      change (⨆ k : {k : ℕ // k < 0},
+        MeasurableSpace.comap (fun ω : ℕ → ℝ => ω k.val) inferInstance) = ⊥
+      exact iSup_eq_bot.mpr fun k => (Nat.not_lt_zero k.val k.property).elim
+    have hm : MeasurableSet[⊥] {ω : ℕ → ℝ | (0 : ℝ) ∈ ({ω 0} : Set ℝ)} := by
+      rw [← h0]
+      exact hbad.measurableSet_mem 0 0
+    rcases MeasurableSpace.measurableSet_bot_iff.mp hm with hemp | huniv
+    · have : (fun _ : ℕ => (0 : ℝ)) ∈ (∅ : Set (ℕ → ℝ)) := hemp ▸ rfl
+      exact this
+    · have : (fun _ : ℕ => (1 : ℝ)) ∈ {ω : ℕ → ℝ | (0 : ℝ) ∈ ({ω 0} : Set ℝ)} :=
+        huniv.symm ▸ trivial
+      exact zero_ne_one this
+  exact ⟨hCS, hcov, hbound, hnotCS⟩
 
 end CslibFrontierTests.Integration.ConcentrationToPrivacy

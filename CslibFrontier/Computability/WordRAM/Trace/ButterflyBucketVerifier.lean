@@ -27,7 +27,7 @@ coefficient in its verdict register.
 ## Main definitions
 
 * `BucketVerifier.code`: the bucket prefix, both chronological sweeps, and the sorted memory and
-  terminal checks, on `75 + 70 + 1534 + 180 = 1859` registers.
+  terminal checks, on `BucketVerifier.registers = 75 + 70 + 1534 + 180 = 1859` registers.
 * `BucketVerifier.initial`: the initial registers of `code` at a bucket.
 * `BucketVerifier.verdict`: the output register.
 
@@ -104,15 +104,18 @@ end Chronological
 
 namespace BucketVerifier
 
+/-- The number of registers of the bucket verifier. -/
+abbrev registers : ℕ := 75 + 70 + ((4 + 528 + 528) + (4 + 235 + 235)) + (162 + 18)
+
 /-- The bucket verifier: `BucketReplay`'s assembly with both chronological sweeps as the
 chronological verifier. -/
-def code : Code .exact (75 + 70 + ((4 + 528 + 528) + (4 + 235 + 235)) + (162 + 18)) :=
+def code : Code .exact registers :=
   (BucketPrefix.code.both Chronological.replay BucketPrefix.verdict
     Chronological.replayVerdict).both MemoryTerminal.code
     (Fin.natAdd (75 + 70) Chronological.replayVerdict) MemoryTerminal.verdict
 
 /-- The register holding the tensor coefficient when `code` halts. -/
-abbrev verdict : Fin (75 + 70 + ((4 + 528 + 528) + (4 + 235 + 235)) + (162 + 18)) :=
+abbrev verdict : Fin registers :=
   Fin.natAdd (75 + 70 + ((4 + 528 + 528) + (4 + 235 + 235))) MemoryTerminal.verdict
 
 /-- The initial registers of `code` at bucket `v`, with the program tape at `program`, the fixed
@@ -123,7 +126,7 @@ irrelevant. -/
     (v : Position h) (low t r k base fixedAt tape : ℕ)
     (advice : List (Fin (2 ^ (w + 1)) × Fin (2 ^ w))) (mem : ℕ → ℕ) (inner : Data 262)
     (columns : Data 528) (events : Data 235) (scratch : Data 79) :
-    Data (75 + 70 + ((4 + 528 + 528) + (4 + 235 + 235)) + (162 + 18)) :=
+    Data registers :=
   let pre := (Clock.literals h low t advice).length
   let width := Clock.tickWidth r k w + Clock.memoryWidth h low w
   let P := RelayScan.physical v.1 low width base

@@ -23,11 +23,11 @@ Three representation choices keep additive encoded-state growth and outgoing req
 independent of both the current state and `PPTParam.replyBound` (even on arbitrary off-trace
 decoded states):
 
-1. **In-bounds `MulSpec` filtering (`reqGet`):** `initR` and `startOT1` store a `MulSpec` returned
-   by `queryMul` only when `sp.inBounds c = true`, and `reqGet` filters lookups by `inBounds c`.
-   Against `fHComMul cap` (and `fHComMulWord cap`), every recorded request satisfies `inBounds c`,
-   so no reachable transition changes, while stored specs and outgoing `reqMul` queries stay bounded
-   by `encNat c`.
+1. **In-bounds `MulSpec` filtering (`lookupMulReq`):** `initR` and `startOT1` store a `MulSpec`
+   returned by `queryMul` only when `sp.inBounds c = true`, and `lookupMulReq` (shared via
+   `AuthGMWFromHComAnd.MulOTWord`) filters lookups by `inBounds c`. Against `fHComMul cap` (and
+   `fHComMulWord cap`), every recorded request satisfies `inBounds c`, so no reachable transition
+   changes, while stored specs and outgoing `reqMul` queries stay bounded by `encNat c`.
 2. **Split, width-normalized OT tables (`MulOTWordState`):** per-session `OTState (List Bool)`
    fields live in four separate prepend-only lists (`msgs`, `choice`, `deliv`, `abort`) without
    storing `msgLen` (shared via `AuthGMWFromHComAnd.MulOTWord`), and `MulOTWordState.toSession`
@@ -217,12 +217,6 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
   | failed
 
 /-! ### Pure lookup, bit-vector, layout, and `HComAndWordState` helpers -/
-
-/-- Look up `mId` in a request table, discarding entries outside `MulSpec.inBounds c`. -/
-@[expose] def reqGet (c : ℕ) (l : List (ℕ × MulSpec)) (mId : ℕ) : Option MulSpec :=
-  match l.lookup mId with
-  | some sp => if sp.inBounds c then some sp else none
-  | none => none
 
 /-- Classify an `Option HComAndOutput` opening poll into the finite `OpenPoll` summary. -/
 @[expose] def classifyOpen : Option HComAndOutput → OpenPoll
@@ -416,7 +410,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
 /-- Interpret `MulP0SimWord` as `MulP0State` at `(c, κ)`. -/
 @[expose] def MulP0SimWord.toP0State (c κ : ℕ) (p : MulP0SimWord) : MulP0State where
   bits _ := none
-  req mId := reqGet c p.req mId
+  req mId := lookupMulReq c p.req mId
   rBit mId := p.rBit.lookup mId
   otData mId j :=
     if p.otStarted.contains (mId, j) then
@@ -433,7 +427,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
 /-- Interpret `MulP1SimWord` as `MulP1State` at capacity `c`. -/
 @[expose] def MulP1SimWord.toP1State (c : ℕ) (p : MulP1SimWord) : MulP1State where
   bits _ := none
-  req mId := reqGet c p.req mId
+  req mId := lookupMulReq c p.req mId
   choice mId j := p.choice.lookup (mId, j)
   recvV mId j := p.recvV.lookup (mId, j)
   ready0 mId j := p.ready0.contains (mId, j)
@@ -587,7 +581,8 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
 @[expose] def sub1LazyGuard (c κ : ℕ) (C : Finset (Fin 2)) (sid : MulOTSID)
     (s : HComMulSimWordState) : Bool :=
   decide ((0 : Fin 2) ∉ C) && decide ((1 : Fin 2) ∈ C) && decide (sid.mId < c) &&
-    decide (sid.rep < mulCheckReps κ) && (reqGet c s.p0.req sid.mId == some sid.spec) &&
+    decide (sid.rep < mulCheckReps κ) &&
+    (lookupMulReq c s.p0.req sid.mId == some sid.spec) &&
     (s.ot.msgs.lookup sid).isSome && !s.ot.deliv.contains sid && !s.ot.abort.contains sid
 
 /-- Word-state handler for subroutine `1` (multi-session string OT) backdoor traffic. -/
@@ -652,7 +647,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
   let L := mulOTLen κ
   if (0 : Fin 2) ∉ C && mId < c && j < K && !s.p0.otStarted.contains (mId, j) &&
       !s.p0.aborted.contains mId && (s.p0.rBit.lookup mId).isSome then
-    match reqGet c s.p0.req mId with
+    match lookupMulReq c s.p0.req mId with
     | some sp =>
       let zsU := List.replicate L false
       let h1 := commitZerosRangeWord 0 (slotMaskR c κ mId j 0) (2 * K) s.hcom
@@ -670,7 +665,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
   if (0 : Fin 2) ∉ C && mId < c && j < K && s.p0.otStarted.contains (mId, j) &&
       !s.p0.chal1Done.contains (mId, j) && decide (es.length = K) &&
       !s.p0.aborted.contains mId then
-    match reqGet c s.p0.req mId with
+    match lookupMulReq c s.p0.req mId with
     | some sp => do
       let ys ← ProbOracleComp.sample (uniformBits K)
       let as ← sampleOrPure K (deriveA? κ 0 C s.ot ⟨sp, mId, j⟩ es ys)
@@ -693,7 +688,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
     | some es => pure (.challenge (some es), s)
     | none =>
       if s.p0.otStarted.contains (mId, j) then
-        match reqGet c s.p0.req mId with
+        match lookupMulReq c s.p0.req mId with
         | some sp =>
           let oc := (s.hcom.stepInput 0 (.queryCommit (slotChoiceC c κ mId j))).1
           let ov := pollRangeWord 0 (slotRecvV c κ mId j 0) L s.hcom
@@ -738,7 +733,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
   if (0 : Fin 2) ∉ C && mId < c && (s.p0.beaverD.lookup mId).isNone &&
       !s.p0.aborted.contains mId && allLookupTrue s.p0.sessOk mId (mulCheckReps κ) &&
       (s.p0.rBit.lookup mId).isSome then
-    match reqGet c s.p0.req mId with
+    match lookupMulReq c s.p0.req mId with
     | some sp => do
       let oc ← qIdealHComBack (.hcom ⟨0, .queryCommit sp.idA⟩)
       if oc == some (.committed sp.idA) then
@@ -764,7 +759,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (0 : Fin 2) ∉ C && mId < c && (s.p0.beaverU.lookup mId).isNone &&
       !s.p0.aborted.contains mId && (s.p0.rBit.lookup mId).isSome then
-    match reqGet c s.p0.req mId, s.p0.beaverD.lookup mId with
+    match lookupMulReq c s.p0.req mId, s.p0.beaverD.lookup mId with
     | some sp, some d => do
       let ocu ← qIdealHComBack (.hcom ⟨0, .queryCommit sp.idU⟩)
       if ocu != some (.committed sp.idU) then
@@ -795,7 +790,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (0 : Fin 2) ∉ C && mId < c && (s.p0.outShare.lookup mId).isNone &&
       !s.p0.aborted.contains mId then
-    match reqGet c s.p0.req mId, s.p0.beaverD.lookup mId, s.p0.beaverU.lookup mId with
+    match lookupMulReq c s.p0.req mId, s.p0.beaverD.lookup mId, s.p0.beaverU.lookup mId with
     | some sp, some d, some uSim =>
       match classifyOpen (s.hcom.stepInput 0 (.queryOpen (linCheckV c κ mId sp.idV d))).1 with
       | .opened false => do
@@ -837,7 +832,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
   if (1 : Fin 2) ∉ C && mId < c && j < mulCheckReps κ &&
       (s.p1.recvV.lookup (mId, j)).isNone && !s.p1.aborted.contains mId &&
       (s.p1.choice.lookup (mId, j)).isSome then
-    match reqGet c s.p1.req mId with
+    match lookupMulReq c s.p1.req mId with
     | some sp =>
       match classifyOT L (s.ot.recvOut L ⟨sp, mId, j⟩) with
       | .opened true =>
@@ -868,7 +863,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
       let rd' := (mId, j) :: s.p1.ready0
       let p1a := { s.p1 with ready0 := rd' }
       if (0 : Fin 2) ∈ C && allContainsPair rd' mId K then
-        match reqGet c s.p1.req mId with
+        match lookupMulReq c s.p1.req mId with
         | some sp => do
           let cs ← ProbOracleComp.sample (uniformBits K)
           let res := populateP1ChoicesWord c κ mId sp cs s.ot K (p1a, s.hcom)
@@ -975,7 +970,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (1 : Fin 2) ∉ C && mId < c && (s.p1.beaverE.lookup mId).isNone &&
       !s.p1.aborted.contains mId && allLookupTrue s.p1.check2Ok mId (mulCheckReps κ) then
-    match reqGet c s.p1.req mId with
+    match lookupMulReq c s.p1.req mId with
     | some sp => do
       let oc ← qIdealHComBack (.hcom ⟨1, .queryCommit sp.idB⟩)
       if oc == some (.committed sp.idB) then
@@ -1000,7 +995,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (1 : Fin 2) ∉ C && mId < c && (s.p1.beaverV.lookup mId).isNone &&
       !s.p1.aborted.contains mId then
-    match reqGet c s.p1.req mId, s.p1.beaverE.lookup mId with
+    match lookupMulReq c s.p1.req mId, s.p1.beaverE.lookup mId with
     | some sp, some e => do
       let ocv ← qIdealHComBack (.hcom ⟨1, .queryCommit sp.idV⟩)
       if ocv != some (.committed sp.idV) then
@@ -1038,7 +1033,7 @@ dec_inductive encHonestCheckRes honestCheckResDecoder honestCheckResEquiv : Hone
     ProbOracleComp HComMulIdealNetSpec (MulNetR × HComMulSimWordState) :=
   if (1 : Fin 2) ∉ C && mId < c && (s.p1.outShare.lookup mId).isNone &&
       !s.p1.aborted.contains mId then
-    match reqGet c s.p1.req mId, s.p1.beaverE.lookup mId, s.p1.beaverV.lookup mId with
+    match lookupMulReq c s.p1.req mId, s.p1.beaverE.lookup mId, s.p1.beaverV.lookup mId with
     | some sp, some e, some vSim =>
       let pd := classifyOpen (s.hcom.stepInput 1 (.queryOpen (linD c κ mId sp.idA))).1
       let pw := classifyOpen (s.hcom.stepInput 1 (.queryOpen (linCheckU c κ mId sp.idU e))).1

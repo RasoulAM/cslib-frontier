@@ -538,7 +538,6 @@ private theorem toOuterMeasure_evSnap_fiber_le (ctx : SnapOpsCtx c U n_max s0 s1
   let M := max (Nat.iterLog (k + 1) n_max) 1
   have hn_pos : 0 < n_max := (Nat.two_pow_pos _).trans_le ctx.hth
   have hM1 : 1 ≤ M := le_max_right _ 1
-  have hD_pos : 0 < D := Nat.mul_pos (Nat.two_pow_pos _) (by omega)
   have h6 : 6 * mConc c n_max * (1148 * n_max * M) * D ≤ (152 * n_max * M) ^ 2 := by
     have hmD : mConc c n_max * D ≤ n_max := by
       have hD7 : D ≤ slabScale n_max ^ 6 * (7 * slabScale n_max) := by
@@ -565,7 +564,7 @@ private theorem toOuterMeasure_evSnap_fiber_le (ctx : SnapOpsCtx c U n_max s0 s1
       (fun fc ρ => snapCubbyScore (k := k) ctx fc (hashFromRestr ctx fc ρ))
       (fun fc ρ => (sum_snapshotProbeBound_le _ _ _).trans
         (Nat.mul_le_mul_right _ (ctx.hA_card fc)))
-      (fun fc => ?_) ?_ hD_pos (by positivity)
+      (fun fc => ?_) ?_
       (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (by decide))) h6 F
       (fun bots hb => ?_)) (inv_256_pow_five_le_four ctx.hth)
     · simp_rw [snapCubbyScore_hashFromRestr_eq ctx fc tops, snapCubbyScore, Nat.cast_sum]

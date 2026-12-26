@@ -18,7 +18,12 @@ import CslibFrontier.Foundations.Data.List.Lookup
 
 `partyMap` uses an incident field order, a padded demand field and the
 numerical labels of the base table. `encodes_partyMap` derives the decoder
-contract from reads of those fields.
+contract from reads of those fields. `partyMap_congr` identifies two maps whose
+copy counts and directions are equal and whose payloads agree as numbers, when
+their numberings come from one family indexed by the direction.
+`ShrinkGrid.partyCatalog` is the base table of a direction at a party with each
+entry numbered through its scalar; it depends only on the direction, the
+incident order and the numbering of the scalars.
 -/
 
 public section
@@ -85,4 +90,30 @@ theorem encodes_partyMap (fields : List (List Piece)) (env : Env)
     simp only [toSelectorMap, partyMap, List.getD_ofFn]
     exact getD_entryKey _ _ inc sel number 0 src o
 
+/-- Maps whose copy counts and directions are equal and whose payloads agree as numbers are
+equal, for numberings taken from one family indexed by the direction. -/
+theorem partyMap_congr {u₁ u₂ : ℕ} {z₁ z₂ : Demand → Fin (S.resolution + 1)}
+    {x₁ : PayloadVector u₁ (S.shape z₁).bound} {x₂ : PayloadVector u₂ (S.shape z₂).bound}
+    (copies : u₁ = u₂) (dir : z₁ = z₂) (pay : ∀ e, (x₁ e).val = (x₂ e).val)
+    (numbering : ∀ z, S.PartyParameters z → ℕ) :
+    partyMap S z₁ x₁ inc supply demand (numbering z₁) =
+      partyMap S z₂ x₂ inc supply demand (numbering z₂) := by
+  subst u₁ z₁
+  rw [show x₁ = x₂ from funext fun e => Fin.ext (pay e)]
+
 end Cslib.Circuits.Frontier.ShrinkPacking.Recipe.MapSpec
+
+namespace Cslib.Circuits.Frontier.ShrinkPacking.ShrinkGrid
+
+open SixPartyLayout
+
+variable {K : Type} (S : ShrinkGrid K) (z : Demand → Fin (S.resolution + 1)) {p : Party} {m : ℕ}
+  (inc : Fin m ≃ Incident p) (label : K → ℕ)
+
+/-- The base table of direction `z` at the party of `inc`, each entry numbered by `label` of its
+scalar: `table[sel][key]`, with keys decoded in the incident order `inc`. -/
+@[expose] def partyCatalog : List (List ℕ) :=
+  List.ofFn fun sel => List.ofFn fun t =>
+    label (S.scalar z (decodeEntryKey (S.shape z).width (fun e => S.power * (z e).val) inc sel t))
+
+end Cslib.Circuits.Frontier.ShrinkPacking.ShrinkGrid

@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.Pairing.Decodable
 public import CslibFrontier.Crypto.Computational.SakaiKasaharaIBE
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure -- shake: keep
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -27,16 +26,21 @@ asymmetric `BiDecodablePairingGroupFamily`, plus decryption completeness linked 
 
 ## Input validation
 
-* `skExtract` enforces canonical scalar bounds (`0 < sk.βNat < q`, `sk.sNat < q`, `idTag < q`) and
-  rejects the forbidden-identity congruence `(sk.sNat + idTag) % q = 0` with `none` instead of
-  collapsing to the identity encoding `P.G₀.encode sk.desc 0`.
+* `skKeyGen` samples nonzero master scalars `β, s ∈ {1, ..., q - 1}` via `sampleNonzeroExp`,
+  ruling out the degenerate `s = 0` (`pk.pkWord = 0`) keypair whose identity secret keys
+  `idTag⁻¹ • pk.g₁Word` would be derivable from `pk` alone.
+* `skExtract` enforces canonical nonzero master-secret bounds (`0 < sk.βNat < q`,
+  `0 < sk.sNat < q`), canonical `idTag < q`, and rejects the forbidden-identity congruence
+  `(sk.sNat + idTag) % q = 0` with `none` instead of collapsing to the identity encoding
+  `P.G₀.encode sk.desc 0`.
 * `skEncryptWord` (and `skEncrypt`, which samples nonzero randomness via `sampleNonzeroExp`)
   validates canonical `G₀` subgroup membership and non-identity on `pk.g₁Word`, canonical `G₁`
-  subgroup membership on `pk.pkWord`, canonical `idTag < q` and `0 < rNat < q`, and non-identity
-  base `pk.pkWord + idTag • g₁ ≠ 0`, returning `none` on any invalid or forbidden-identity input.
-* `skDecrypt` validates canonical `G₀` subgroup membership and non-identity on `skWord` and
-  canonical `G₁` subgroup membership and non-identity on `ct.uWord`, returning `none` on any
-  non-subgroup or identity input.
+  subgroup membership and non-identity on `pk.pkWord`, canonical `idTag < q` and `0 < rNat < q`,
+  and non-identity base `pk.pkWord + idTag • g₁ ≠ 0`, returning `none` on any invalid or
+  forbidden-identity input.
+* `skDecrypt` validates canonical `G₀` subgroup membership and non-identity on `pk.g₁Word` and
+  `skWord` and canonical `G₁` subgroup membership and non-identity on `pk.pkWord` and `ct.uWord`,
+  returning `none` on any non-subgroup or identity input.
 
 ## Exponent-encoded target-group message convention
 
@@ -109,7 +113,7 @@ structure SecretKey (P : PairingGroupFamily) where
   desc : P.G₀.Desc
   /-- Base generator multiplier `βNat ∈ {1, …, q - 1}`. -/
   βNat : ℕ
-  /-- Master secret scalar `sNat < q`. -/
+  /-- Master secret scalar `sNat ∈ {1, ..., q - 1}`. -/
   sNat : ℕ
 
 /-- Encoding of `SecretKey P`: `desc` under `P.G₀.encDesc`, `βNat` under `encNat`, and `sNat`
@@ -152,11 +156,12 @@ enc_structure encCiphertextWord : CiphertextWord where
       P.G₁.smul (d, s, P.G₁.toFamily.encode d (P.G₁.generator d))⟩,
     ⟨d, β, s⟩)
 
-/-- Sample a Sakai–Kasahara master key pair `(pk, sk)` at `(n, d)`. -/
+/-- Sample a Sakai-Kasahara master key pair `(pk, sk)` at `(n, d)` with nonzero scalars
+`β, s ∈ {1, ..., q - 1}`. -/
 @[expose] noncomputable def skKeyGen (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) :
     ProbComp (PublicKey P × SecretKey P) := do
   let β ← P.G₀.sampleNonzeroExp n d
-  let s ← P.G₀.sampleExp n d
+  let s ← P.G₀.sampleNonzeroExp n d
   return skKeyGenPair P d β s
 
 /-- Uniform strict-PPT certificate for `skKeyGen`. -/
@@ -166,13 +171,14 @@ theorem isPPTOn_skKeyGen (P : PairingGroupFamily) :
   realize_ppt [skKeyGen, skKeyGenPair]
 
 /-- Deterministic word-level identity key extraction: returns `some (((s + idTag)⁻¹ * β) • g₀)`
-when `0 < sk.βNat < q`, `sk.sNat < q`, `idTag < q`, and `(sk.sNat + idTag) % q ≠ 0`, and `none`
-otherwise. -/
+when `0 < sk.βNat < q`, `0 < sk.sNat < q`, `idTag < q`, and `(sk.sNat + idTag) % q ≠ 0`, and
+`none` otherwise. -/
 @[expose] def skExtract (P : PairingGroupFamily) (sk : SecretKey P) (idTag : ℕ) :
     Option (List Bool) :=
   let q := P.G₀.order sk.desc
   let denom := (sk.sNat + idTag) % q
-  if decide (0 < sk.βNat) && decide (sk.βNat < q) && decide (sk.sNat < q) &&
+  if decide (0 < sk.βNat) && decide (sk.βNat < q) &&
+      decide (0 < sk.sNat) && decide (sk.sNat < q) &&
       decide (idTag < q) && decide (denom ≠ 0) then
     let inv := BinaryGcd.modInv denom q
     some (P.G₀.smul (sk.desc, (inv * sk.βNat) % q, P.G₀.encode sk.desc (P.G₀.generator sk.desc)))
@@ -187,21 +193,22 @@ otherwise. -/
     ((ComputableInPolyTime.optionSome encBits).comp (by realize_ppt))
     (ComputableInPolyTime.const none)
 
-/-- `skExtract` rejects with `none` iff `sk.βNat ∉ {1, ..., q - 1}`, `sk.sNat ≥ q`, `idTag ≥ q`,
-or `(sk.sNat + idTag) % q = 0`. -/
+/-- `skExtract` rejects with `none` iff `sk.βNat ∉ {1, ..., q - 1}`, `sk.sNat ∉ {1, ..., q - 1}`,
+`idTag ≥ q`, or `(sk.sNat + idTag) % q = 0`. -/
 theorem skExtract_eq_none_iff (P : PairingGroupFamily) (sk : SecretKey P) (idTag : ℕ) :
     skExtract P sk idTag = none ↔
-      ¬ (0 < sk.βNat ∧ sk.βNat < P.G₀.order sk.desc ∧ sk.sNat < P.G₀.order sk.desc ∧
+      ¬ (0 < sk.βNat ∧ sk.βNat < P.G₀.order sk.desc ∧
+        0 < sk.sNat ∧ sk.sNat < P.G₀.order sk.desc ∧
         idTag < P.G₀.order sk.desc ∧ (sk.sNat + idTag) % P.G₀.order sk.desc ≠ 0) := by
   simp only [skExtract, ite_eq_right_iff, reduceCtorEq, imp_false, Bool.and_eq_true,
     decide_eq_true_eq, and_assoc]
 
-/-- On canonical master secrets (`0 < sk.βNat < q`, `sk.sNat < q`) and canonical non-forbidden
-identities (`idTag < q`, `s + idTag ≢ 0 (mod q)`), `skExtract` returns `some` of the encoding of
-`Params.extractKey`. -/
+/-- On canonical nonzero master secrets (`0 < sk.βNat < q`, `0 < sk.sNat < q`) and canonical
+non-forbidden identities (`idTag < q`, `s + idTag ≢ 0 (mod q)`), `skExtract` returns `some` of the
+encoding of `Params.extractKey`. -/
 theorem skExtract_eq_encode (P : PairingGroupFamily) (sk : SecretKey P) (idTag : ℕ)
     (hβ0 : 0 < sk.βNat) (hβq : sk.βNat < P.G₀.order sk.desc)
-    (hsq : sk.sNat < P.G₀.order sk.desc) (hid : idTag < P.G₀.order sk.desc)
+    (hs0 : 0 < sk.sNat) (hsq : sk.sNat < P.G₀.order sk.desc) (hid : idTag < P.G₀.order sk.desc)
     (hne : ((sk.sNat + idTag : ℕ) : ZMod (P.G₀.order sk.desc)) ≠ 0) :
     skExtract P sk idTag = some (P.G₀.encode sk.desc
       ((toParams P sk.desc (sk.βNat : ZMod (P.G₀.order sk.desc))).extractKey
@@ -211,7 +218,7 @@ theorem skExtract_eq_encode (P : PairingGroupFamily) (sk : SecretKey P) (idTag :
   have hd0 : (sk.sNat + idTag) % P.G₀.order sk.desc ≠ 0 := fun hz =>
     hne ((ZMod.natCast_eq_zero_iff _ _).mpr (Nat.dvd_of_mod_eq_zero hz))
   unfold skExtract Params.extractKey toParams
-  simp only [hβ0, hβq, hsq, hid, decide_eq_true hd0, decide_true, Bool.and_self, ↓reduceIte,
+  simp only [hβ0, hβq, hs0, hsq, hid, decide_eq_true hd0, decide_true, Bool.and_self, ↓reduceIte,
     P.G₀.smul_encode, ZMod.natCast_mod, Nat.cast_mul, Option.some.injEq]
   have hcop : Nat.Coprime ((sk.sNat + idTag) % P.G₀.order sk.desc) (P.G₀.order sk.desc) :=
     (hprime.coprime_iff_not_dvd.mpr
@@ -224,8 +231,8 @@ theorem skExtract_eq_encode (P : PairingGroupFamily) (sk : SecretKey P) (idTag :
 /-- Deterministic word-level encryption of an encoded target-group element `mWord` to canonical
 identity `idTag < q` using nonzero randomness `0 < rNat < q` over a `BiDecodablePairingGroupFamily`.
 Validates canonical `G₀` subgroup membership and non-identity on `pk.g₁Word`, canonical `G₁`
-subgroup membership on `pk.pkWord`, canonical `idTag < q` and `0 < rNat < q`, and non-identity
-base `pk.pkWord + idTag • g₁ ≠ 0`, returning `none` on any invalid input. -/
+subgroup membership and non-identity on `pk.pkWord`, canonical `idTag < q` and `0 < rNat < q`, and
+non-identity base `pk.pkWord + idTag • g₁ ≠ 0`, returning `none` on any invalid input. -/
 @[expose] def skEncryptWord (P : BiDecodablePairingGroupFamily)
     (pk : PublicKey P.toPairingGroupFamily) (idTag rNat : ℕ)
     (mWord : List Bool) : Option CiphertextWord :=
@@ -234,7 +241,7 @@ base `pk.pkWord + idTag • g₁ ≠ 0`, returning `none` on any invalid input. 
   let g₂Word := P.G₁.toFamily.encode d (P.G₁.generator d)
   let base := P.G₁.add (d, pk.pkWord, P.G₁.smul (d, idTag, g₂Word))
   if P.isElem₀ (d, pk.g₁Word) && (pk.g₁Word != P.G₀.encode d 0) &&
-      P.isElem₁ (d, pk.pkWord) &&
+      P.isElem₁ (d, pk.pkWord) && (pk.pkWord != P.G₁.encode d 0) &&
       decide (idTag < q) && decide (0 < rNat) && decide (rNat < q) &&
       (base != P.G₁.encode d 0) then
     let uWord := P.G₁.smul (d, rNat, base)
@@ -255,13 +262,14 @@ base `pk.pkWord + idTag • g₁ ≠ 0`, returning `none` on any invalid input. 
     (ComputableInPolyTime.const none)
 
 /-- `skEncryptWord` rejects with `none` iff `pk.g₁Word` fails `G₀` subgroup membership or equals
-`0`, `pk.pkWord` fails `G₁` subgroup membership, `idTag ≥ q`, `rNat ∉ {1, ..., q - 1}`, or the
-derived encryption base `pk.pkWord + idTag • g₁` equals the `G₁` identity. -/
+`0`, `pk.pkWord` fails `G₁` subgroup membership or equals `0`, `idTag ≥ q`,
+`rNat ∉ {1, ..., q - 1}`, or the derived encryption base `pk.pkWord + idTag • g₁` equals the `G₁`
+identity. -/
 theorem skEncryptWord_eq_none_iff (P : BiDecodablePairingGroupFamily)
     (pk : PublicKey P.toPairingGroupFamily) (idTag rNat : ℕ) (mWord : List Bool) :
     skEncryptWord P pk idTag rNat mWord = none ↔
       ¬ (P.isElem₀ (pk.desc, pk.g₁Word) = true ∧ pk.g₁Word ≠ P.G₀.encode pk.desc 0 ∧
-        P.isElem₁ (pk.desc, pk.pkWord) = true ∧
+        P.isElem₁ (pk.desc, pk.pkWord) = true ∧ pk.pkWord ≠ P.G₁.encode pk.desc 0 ∧
         idTag < P.G₀.order pk.desc ∧ 0 < rNat ∧ rNat < P.G₀.order pk.desc ∧
         P.G₁.add (pk.desc, pk.pkWord,
           P.G₁.smul (pk.desc, idTag,
@@ -269,11 +277,11 @@ theorem skEncryptWord_eq_none_iff (P : BiDecodablePairingGroupFamily)
   simp only [skEncryptWord, ite_eq_right_iff, reduceCtorEq, imp_false, Bool.and_eq_true,
     decide_eq_true_eq, bne_iff_ne, and_assoc]
 
-/-- On valid non-identity public keys (`β ≠ 0`), canonical non-forbidden identities
+/-- On valid non-identity public keys (`β ≠ 0`, `s ≠ 0`), canonical non-forbidden identities
 (`idTag < q`, `s + idTag ≠ 0`), and canonical nonzero randomness (`0 < rNat < q`), `skEncryptWord`
 returns `some` of the encoded algebraic `Params.encrypt` ciphertext. -/
 theorem skEncryptWord_eq (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    {β : ZMod (P.G₀.order d)} (hβ : β ≠ 0) (s : ZMod (P.G₀.order d))
+    {β : ZMod (P.G₀.order d)} (hβ : β ≠ 0) {s : ZMod (P.G₀.order d)} (hs : s ≠ 0)
     {idTag rNat : ℕ} (hid : idTag < P.G₀.order d) (hr0 : 0 < rNat) (hrq : rNat < P.G₀.order d)
     (m : P.GT.Carrier d) (hne : s + (idTag : ZMod (P.G₀.order d)) ≠ 0) :
     let pk : PublicKey P.toPairingGroupFamily :=
@@ -285,6 +293,8 @@ theorem skEncryptWord_eq (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   have hg₁ne : P.G₀.encode d (β • P.G₀.generator d) ≠ P.G₀.encode d 0 := fun h =>
     smul_ne_zero hβ (P.G₀.generator_ne_zero d) (P.G₀.encode_injective d h)
+  have hpkne : P.G₁.encode d (s • P.G₁.generator d) ≠ P.G₁.encode d 0 := fun h =>
+    smul_ne_zero hs (P.G₁.generator_ne_zero d) (P.G₁.encode_injective d h)
   have hbasene :
       P.G₁.encode d (s • P.G₁.generator d + (idTag : ZMod (P.G₀.order d)) • P.G₁.generator d) ≠
         P.G₁.encode d 0 := fun h => by
@@ -297,7 +307,7 @@ theorem skEncryptWord_eq (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     P.G₁Dec.isElem_encode d _
   simp only [skEncryptWord, Params.encrypt, toParams, his₀, his₁, P.G₁.smul_encode, P.G₁.add_encode,
     P.pairEncoded_encode, P.GT.smul_encode, P.GT.add_encode, hid, hr0, hrq, decide_true,
-    bne_iff_ne.mpr hg₁ne, bne_iff_ne.mpr hbasene, Bool.and_self, ↓reduceIte]
+    bne_iff_ne.mpr hg₁ne, bne_iff_ne.mpr hpkne, bne_iff_ne.mpr hbasene, Bool.and_self, ↓reduceIte]
 
 /-- Probabilistic word-level encryption of an exponent-encoded message scalar `mNat : ℕ` to
 canonical identity tag `idTag < q` using nonzero randomness `r ← sampleNonzeroExp`. Maps `mNat`
@@ -322,14 +332,17 @@ theorem isPPTOn_skEncrypt (P : BiDecodablePairingGroupFamily) :
   realize_ppt [skEncrypt]
 
 /-- Deterministic word-level decryption over a `BiDecodablePairingGroupFamily`, validating
-canonical `G₀` subgroup membership and non-identity on `skWord` and canonical `G₁` subgroup
-membership and non-identity on `ct.uWord`. Returns `some` of the encoded `P.GT` message element
-word (for exponent-encoded ciphertexts from `skEncrypt`, `some (P.GT.encode d ((mNat : ZMod q) •
-gT))` rather than `mNat`), or `none` on any malformed or identity input. -/
+canonical `G₀` subgroup membership and non-identity on `pk.g₁Word` and `skWord` and canonical `G₁`
+subgroup membership and non-identity on `pk.pkWord` and `ct.uWord`. Returns `some` of the encoded
+`P.GT` message element word (for exponent-encoded ciphertexts from `skEncrypt`,
+`some (P.GT.encode d ((mNat : ZMod q) • gT))` rather than `mNat`), or `none` on any malformed or
+identity input. -/
 @[expose] def skDecrypt (P : BiDecodablePairingGroupFamily)
     (pk : PublicKey P.toPairingGroupFamily) (skWord : List Bool)
     (ct : CiphertextWord) : Option (List Bool) :=
-  if P.isElem₀ (pk.desc, skWord) && (skWord != P.G₀.encode pk.desc 0) &&
+  if P.isElem₀ (pk.desc, pk.g₁Word) && (pk.g₁Word != P.G₀.encode pk.desc 0) &&
+      P.isElem₁ (pk.desc, pk.pkWord) && (pk.pkWord != P.G₁.encode pk.desc 0) &&
+      P.isElem₀ (pk.desc, skWord) && (skWord != P.G₀.encode pk.desc 0) &&
       P.isElem₁ (pk.desc, ct.uWord) && (ct.uWord != P.G₁.encode pk.desc 0) then
     some (P.GT.toFamily.wordSub pk.desc ct.vWord (P.pairEncoded (pk.desc, skWord, ct.uWord)))
   else
@@ -345,22 +358,24 @@ gT))` rather than `mNat`), or `none` on any malformed or identity input. -/
     ((ComputableInPolyTime.optionSome encBits).comp (by realize_ppt))
     (ComputableInPolyTime.const none)
 
-/-- `skDecrypt` rejects with `none` iff `skWord` fails `G₀` subgroup membership or equals `0`, or
-`ct.uWord` fails `G₁` subgroup membership or equals `0`. -/
+/-- `skDecrypt` rejects with `none` iff `pk.g₁Word` or `skWord` fails `G₀` subgroup membership or
+equals `0`, or `pk.pkWord` or `ct.uWord` fails `G₁` subgroup membership or equals `0`. -/
 theorem skDecrypt_eq_none_iff (P : BiDecodablePairingGroupFamily)
     (pk : PublicKey P.toPairingGroupFamily) (skWord : List Bool) (ct : CiphertextWord) :
     skDecrypt P pk skWord ct = none ↔
-      ¬ (P.isElem₀ (pk.desc, skWord) = true ∧ skWord ≠ P.G₀.encode pk.desc 0 ∧
+      ¬ (P.isElem₀ (pk.desc, pk.g₁Word) = true ∧ pk.g₁Word ≠ P.G₀.encode pk.desc 0 ∧
+        P.isElem₁ (pk.desc, pk.pkWord) = true ∧ pk.pkWord ≠ P.G₁.encode pk.desc 0 ∧
+        P.isElem₀ (pk.desc, skWord) = true ∧ skWord ≠ P.G₀.encode pk.desc 0 ∧
         P.isElem₁ (pk.desc, ct.uWord) = true ∧ ct.uWord ≠ P.G₁.encode pk.desc 0) := by
   simp only [skDecrypt, ite_eq_right_iff, reduceCtorEq, imp_false, Bool.and_eq_true,
     bne_iff_ne, and_assoc]
 
 /-! ### Decryption completeness -/
 
-/-- Word-level decryption completeness for `skEncryptWord` whenever `β ≠ 0`, `idTag < q`,
+/-- Word-level decryption completeness for `skEncryptWord` whenever `β ≠ 0`, `s ≠ 0`, `idTag < q`,
 `0 < rNat < q`, and `s + idTag ≠ 0` in `ZMod q`. -/
 theorem skDecrypt_skEncryptWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    {β : ZMod (P.G₀.order d)} (hβ : β ≠ 0) (s : ZMod (P.G₀.order d))
+    {β : ZMod (P.G₀.order d)} (hβ : β ≠ 0) {s : ZMod (P.G₀.order d)} (hs : s ≠ 0)
     {idTag rNat : ℕ} (hid : idTag < P.G₀.order d) (hr0 : 0 < rNat) (hrq : rNat < P.G₀.order d)
     (m : P.GT.Carrier d) (hne : s + (idTag : ZMod (P.G₀.order d)) ≠ 0) :
     let pk : PublicKey P.toPairingGroupFamily :=
@@ -371,10 +386,13 @@ theorem skDecrypt_skEncryptWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.
       some (P.GT.encode d m) := by
   have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   intro pk skWord
-  rw [skEncryptWord_eq P d hβ s hid hr0 hrq m hne]
-  have hrne : (rNat : ZMod (P.G₀.order d)) ≠ 0 := fun h => by
-    have hdvd := (ZMod.natCast_eq_zero_iff rNat (P.G₀.order d)).mp h
-    exact Nat.not_dvd_of_pos_of_lt hr0 hrq hdvd
+  rw [skEncryptWord_eq P d hβ hs hid hr0 hrq m hne]
+  have hrne : (rNat : ZMod (P.G₀.order d)) ≠ 0 := fun h =>
+    Nat.not_dvd_of_pos_of_lt hr0 hrq ((ZMod.natCast_eq_zero_iff rNat (P.G₀.order d)).mp h)
+  have hg₁ne : P.G₀.encode d (β • P.G₀.generator d) ≠ P.G₀.encode d 0 := fun h =>
+    smul_ne_zero hβ (P.G₀.generator_ne_zero d) (P.G₀.encode_injective d h)
+  have hpkne : P.G₁.encode d (s • P.G₁.generator d) ≠ P.G₁.encode d 0 := fun h =>
+    smul_ne_zero hs (P.G₁.generator_ne_zero d) (P.G₁.encode_injective d h)
   have hskne : skWord ≠ P.G₀.encode d 0 := fun h => by
     have h0 := P.G₀.encode_injective d h
     dsimp only [Params.extractKey, toParams] at h0
@@ -387,12 +405,13 @@ theorem skDecrypt_skEncryptWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.
     dsimp only [Params.encrypt, toParams] at h0
     rw [← add_smul, smul_smul] at h0
     exact smul_ne_zero (mul_ne_zero hrne hne) (P.G₁.generator_ne_zero d) h0
-  have his₀ : P.isElem₀ (d, skWord) = true := P.toDecodableG₀.isElem_encode d _
-  have his₁ : P.isElem₁ (d, P.G₁.encode d ((toParams P.toPairingGroupFamily d β).encrypt
-      (s • P.G₁.generator d) (idTag : ZMod (P.G₀.order d))
-      (rNat : ZMod (P.G₀.order d)) m).u) = true := P.G₁Dec.isElem_encode d _
-  simp only [Option.bind_some, skDecrypt, pk, his₀, his₁, bne_iff_ne.mpr hskne, bne_iff_ne.mpr hune,
-    Bool.and_self, ↓reduceIte, skWord, P.pairEncoded_encode, Option.some.injEq]
+  have his₀ (x : P.G₀.Carrier d) : P.isElem₀ (d, P.G₀.encode d x) = true :=
+    P.toDecodableG₀.isElem_encode d x
+  have his₁ (y : P.G₁.Carrier d) : P.isElem₁ (d, P.G₁.encode d y) = true :=
+    P.G₁Dec.isElem_encode d y
+  simp only [Option.bind_some, skDecrypt, pk, skWord, his₀, his₁,
+    bne_iff_ne.mpr hg₁ne, bne_iff_ne.mpr hpkne, bne_iff_ne.mpr hskne, bne_iff_ne.mpr hune,
+    Bool.and_self, ↓reduceIte, P.pairEncoded_encode, Option.some.injEq]
   rw [P.GT.toFamily.wordSub_encode]
   congr 1
   simpa [Params.decrypt, Params.mpk, toParams] using
@@ -416,16 +435,17 @@ theorem skDecrypt_skEncrypt (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P
   supp_cases hk [skKeyGen, skKeyGenPair] with ⟨β, hβ, s, hs, rfl, rfl⟩
   supp_cases he [skEncrypt] with ⟨r, hr, rfl⟩
   have ⟨hβ1, hβq⟩ := P.G₀.mem_support_sampleNonzeroExp n d hβ
-  have hsq := P.G₀.lt_order_of_mem_support_sampleExp hs
+  have ⟨hs1, hsq⟩ := P.G₀.mem_support_sampleNonzeroExp n d hs
   have ⟨hr1, hrq⟩ := P.G₀.mem_support_sampleNonzeroExp n d hr
   have hβne : (β : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hβ
+  have hsne : (s : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hs
   have hne' : (s : ZMod (P.G₀.order d)) + (idTag : ZMod (P.G₀.order d)) ≠ 0 := by
     simpa [Nat.cast_add] using hne
   have hex := skExtract_eq_encode P.toPairingGroupFamily ⟨d, β, s⟩ idTag
-    (Nat.succ_le_iff.mp hβ1) hβq hsq hid hne
-  have hct := skEncryptWord_eq P d hβne (s : ZMod (P.G₀.order d)) hid
+    (Nat.succ_le_iff.mp hβ1) hβq (Nat.succ_le_iff.mp hs1) hsq hid hne
+  have hct := skEncryptWord_eq P d hβne hsne hid
     (Nat.succ_le_iff.mp hr1) hrq ((mNat : ZMod (P.G₀.order d)) • P.GT.generator d) hne'
-  have hdec := skDecrypt_skEncryptWord P d hβne (s : ZMod (P.G₀.order d)) hid
+  have hdec := skDecrypt_skEncryptWord P d hβne hsne hid
     (Nat.succ_le_iff.mp hr1) hrq ((mNat : ZMod (P.G₀.order d)) • P.GT.generator d) hne'
   dsimp only at hct hdec
   rw [hct, Option.bind_some] at hdec

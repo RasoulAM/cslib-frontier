@@ -53,6 +53,8 @@ oracle query and private random sample** on every execution path (unlike
 * `Cslib.Crypto.Protocols.UC.indistinguishableWithin_composeDyn_dummy`,
   `Cslib.Crypto.Protocols.UC.indistinguishableWithin_composeDyn`: dummy and general-adversary
   concrete dynamic multi-session composition under `ucWithinCalls` for arbitrary `ℕ → ℕ` schedules.
+* `Cslib.Crypto.Protocols.UC.eval_exec_composeDyn_eq_of_represent`: exact UC execution equivalence
+  when the calling hybrid protocol is replaced along a state representation.
 
 ## References
 
@@ -231,6 +233,65 @@ theorem indistinguishableWithin_composeDyn
         ((b + 1 : ℕ) : ℝ≥0) * ε κ (dynSessionHopBound b (qπ κ) (qφ κ) (qD κ))) :=
   compSim_indistinguishableWithin_of_dummy
     (indistinguishableWithin_composeDyn_dummy hρ hπ hφ hS h) A hA
+
+/-! ### Exact state-representation transfer for dynamic-SID hybrid protocols -/
+
+section Represent
+
+variable {SID NQ NR : Type}
+
+private theorem dynHybridWrap_handle_map
+    (M₁ M₂ : Machine (dynPartySpec SID n SubIn SubOut) (protocolSpec n In Out NetQ NetR))
+    (rep : M₁.State → M₂.State)
+    (hstep : ∀ q s, Prod.map _root_.id rep <$> (M₁.handle q).run s = (M₂.handle q).run (rep s))
+    (q : (Fin n × In) ⊕ DynNetQ SID NetQ NQ) (s : M₁.State) :
+    ((dynHybridWrap (NQ := NQ) (NR := NR) M₂).handle q).run (rep s) =
+      Prod.map _root_.id rep <$> ((dynHybridWrap (NQ := NQ) (NR := NR) M₁).handle q).run s := by
+  rcases q with p | oq | ⟨sid, sq⟩
+  · exact (congrArg liftDynParty (hstep (.inl p) s).symm).trans (OracleComp.interpret_map _ _ _)
+  · refine Eq.trans (congrArg liftDynParty ?_) (OracleComp.interpret_map _ _ _)
+    rw [StateT.run_map, StateT.run_map, ← hstep (.inr oq) s, Functor.map_map]
+    exact LawfulFunctor.comp_map
+      (fun p : NetR × M₁.State => ((Sum.inl p.1 : NetR ⊕ NR), p.2)) (Prod.map _root_.id rep)
+      ((M₁.handle (.inr oq)).run s)
+  · change (StateT.lift _).run _ = _ <$> (StateT.lift _).run _
+    simp only [StateT.run_lift]
+    rfl
+
+/-- Exact UC execution equivalence for dynamic-SID composition when the calling hybrid protocol
+`ρ₁` is replaced by `ρ₂` along a state representation `rep`: if `rep` carries the initial
+distribution of `ρ₁` to that of `ρ₂` and commutes with every activation as a program, then
+`composeDyn ρ₁ σ` and `composeDyn ρ₂ σ` have equal output distributions over any subroutine `σ`. -/
+theorem eval_exec_composeDyn_eq_of_represent [DecidableEq SID]
+    (ρ₁ ρ₂ : DynHybridProtocol SID n In Out NetQ NetR SubIn SubOut)
+    (σ : Protocol n SubIn SubOut NQ NR)
+    (A : ExecAdversary n In Out (DynNetQ SID NetQ (RoutedNetQ n SubIn NQ))
+      (NetR ⊕ RoutedNetR SubOut NR) AdvQ AdvR)
+    (C : Finset (Fin n)) (Z : Environment n In Out AdvQ AdvR) (κ : ℕ) (z : List Bool)
+    (rep : (ρ₁ κ C).State → (ρ₂ κ C).State)
+    (hinit : (ρ₁ κ C).init.eval.map rep = (ρ₂ κ C).init.eval)
+    (hstep : ∀ q s, Prod.map _root_.id rep <$> ((ρ₁ κ C).handle q).run s =
+      ((ρ₂ κ C).handle q).run (rep s)) :
+    (exec (composeDyn ρ₁ σ) A C Z κ z).eval = (exec (composeDyn ρ₂ σ) A C Z κ z).eval := by
+  refine eval_exec_eq_of_protocol_represent (composeDyn ρ₁ σ) (composeDyn ρ₂ σ) A C Z κ z
+    (Prod.map rep _root_.id) ?_ fun q s => ?_
+  · simp only [composeDyn, Machine.comp, dynHybridWrap, ProbComp.eval_bind, ProbComp.eval_pure,
+      PMF.map_bind, PMF.pure_map, ← hinit, PMF.bind_map]
+    rfl
+  · rcases s with ⟨sA, sP⟩
+    let R := dynSessionRouter (SID := SID) C (σ κ C)
+    have h₁ := Machine.closeEval_comp_handle (dynHybridWrap (ρ₁ κ C)) R q sA sP
+    have h₂ := Machine.closeEval_comp_handle (dynHybridWrap (ρ₂ κ C)) R q (rep sA) sP
+    have hrun := (congrArg (fun p => Machine.closeEval (R.runFrom p sP))
+      (dynHybridWrap_handle_map (ρ₁ κ C) (ρ₂ κ C) rep hstep q sA)).trans
+        ((congrArg Machine.closeEval (Machine.runFrom_map R _ _ sP)).trans
+          (Machine.closeEval_map _ _))
+    refine (congrArg (PMF.map _) h₁).trans ((PMF.map_comp _ _ _).trans ?_)
+    refine Eq.trans ?_ ((congrArg (PMF.map _) hrun).symm.trans h₂.symm)
+    refine Eq.trans ?_ (PMF.map_comp _ _ _).symm
+    exact congrArg (PMF.map · _) (funext fun ⟨⟨_, _⟩, _⟩ => rfl)
+
+end Represent
 
 end Cslib.Crypto.Protocols.UC
 

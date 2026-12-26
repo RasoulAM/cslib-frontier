@@ -91,6 +91,7 @@ private theorem eventually_slack {q : ℕ} {R r δ E : ℝ}
     (hrate : r * (1 - √δ) ^ 2 = R) (hb : 0 < E * δ / 2) :
     √δ ∈ Ioo 0 1 ∧ ∀ᶠ n : ℕ in atTop,
       0 < n ∧ R * n < (⌊r * n⌋₊ : ℝ) * (1 - √δ) ∧
+      1 ≤ √δ * (⌊r * n⌋₊ : ℝ) ∧
       logb q 4 / n < E * √δ / 2 - E * δ / 2 := by
   let a := √δ
   let b := E * δ / 2
@@ -112,19 +113,24 @@ private theorem eventually_slack {q : ℕ} {R r δ E : ℝ}
   have ht : Tendsto (fun n : ℕ => (n : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop
   have hl := (tendsto_const_nhds (x := logb q 4)).div_atTop ht
   filter_upwards [ht.eventually_gt_atTop ((1 - a) / (r * (1 - a) - R)),
-    hl.eventually (gt_mem_nhds hgap), eventually_gt_atTop 0] with n h₁ h₂ hn
+    ht.eventually_ge_atTop ((1 - a) / (R * a)),
+    hl.eventually (gt_mem_nhds hgap), eventually_gt_atTop 0] with n h₁ h₃ h₂ hn
   let k := ⌊r * n⌋₊
   have hkr : R * n < (k : ℝ) * (1 - a) := by
     linarith only [(div_lt_iff₀ hslack).mp h₁,
       mul_lt_mul_of_pos_right (Nat.lt_floor_add_one (r * n)) ha1]
-  exact ⟨hn, hkr, h₂⟩
+  have hka : 1 ≤ a * (k : ℝ) := by
+    have hRa : 1 - a ≤ (n : ℝ) * (R * a) := (div_le_iff₀ (mul_pos hR ha.1)).mp h₃
+    nlinarith only [hRa, hkr, ha.1, ha1]
+  exact ⟨hn, hkr, hka, h₂⟩
 
 /-- Original rate and reliability result toward [Roth2006], Theorem 12.7, p. 381.
 For each positive rate below symmetric-channel capacity, every sufficiently large
-inner length admits a linear concatenated code of at least that rate. The maximum
-in (12.15) gives a positive exponent uniformly over transmitted words. At zero
-crossover we use the finite exponent convention of `qaryInnerExponent`. Neither
-construction nor decoding time is bounded here. -/
+inner length admits a linear concatenated code of at least that rate with full-`Kˣ`
+outer Reed-Solomon length `N = Fintype.card K - 1` and strictly non-degenerate
+dimension `0 < m < N`. The maximum in (12.15) gives a positive exponent uniformly
+over transmitted words. At zero crossover we use the finite exponent convention of
+`qaryInnerExponent`. Neither construction nor decoding time is bounded here. -/
 theorem eventually_exists_concat_rate_error (F : Type*) [Field F] [Fintype F] [DecidableEq F]
     {R : ℝ} (hp : p ∈ Icc 0 1) (hp' : p < 1 - 1 / (Fintype.card F : ℝ))
     (hR : 0 < R) (hC : R < 1 - qaryEntropy (Fintype.card F) p / log (Fintype.card F)) :
@@ -134,7 +140,7 @@ theorem eventually_exists_concat_rate_error (F : Type*) [Field F] [Fintype F] [D
       ∀ᶠ n : ℕ in atTop, ∃ (K : Type) (_ : Field K) (_ : Fintype K) (_ : DecidableEq K)
         (_ : Algebra F K) (enc : K →ₗ[F] (Fin n → F)) (dec : (Fin n → F) → K)
         (N m : ℕ) (loc : Fin N → K),
-        0 < N ∧ 0 < m ∧ m ≤ N ∧ Function.Injective loc ∧ (∀ i, loc i ≠ 0) ∧
+        N = Fintype.card K - 1 ∧ 0 < m ∧ m < N ∧ Function.Injective loc ∧ (∀ i, loc i ≠ 0) ∧
         Function.Injective enc ∧ BitString.IsNearestDecoder enc dec ∧
         R * (n * N : ℝ) ≤ finrank F (linearConcatCode (fun _ => enc) (reedSolomon loc m)) ∧
         ∀ c ∈ reedSolomon loc m,
@@ -148,20 +154,13 @@ theorem eventually_exists_concat_rate_error (F : Type*) [Field F] [Fintype F] [D
   let a := √δ
   let E := qaryInnerExponent q p r
   let b := E * δ / 2
-  change δ ∈ Ioo 0 1 at hδ
-  change 0 < b at hb
-  refine ⟨b, hb, ⟨⟨r, ⟨hr.1.le, hr.2.le⟩, rfl⟩, ?_⟩, ?_⟩
-  · rintro _ ⟨s, hs, rfl⟩
-    exact hmax hs
+  refine ⟨b, hb, ⟨⟨r, ⟨hr.1.le, hr.2.le⟩, rfl⟩, fun _ ⟨_, hs, h⟩ => h ▸ hmax hs⟩, ?_⟩
   obtain ⟨ha, hslack⟩ := eventually_slack (q := q) hR hr.1 hδ hrate hb
-  have hr0 := hR.trans hr.1
   have ha1 := sub_pos.mpr ha.2
-  filter_upwards [hslack] with n h
-  obtain ⟨hn, hkr, h₂⟩ := h
+  filter_upwards [hslack] with n ⟨hn, hkr, hka, h₂⟩
   let k := ⌊r * n⌋₊
-  have hk : (k : ℝ) ≤ r * n := Nat.floor_le (by positivity)
-  have hk0 : 0 < k := by
-    exact_mod_cast pos_of_mul_pos_left (lt_trans (by positivity) hkr) ha1.le
+  have hk : (k : ℝ) ≤ r * n := Nat.floor_le (mul_nonneg (hR.trans hr.1).le (Nat.cast_nonneg n))
+  have hk0 : 0 < k := by exact_mod_cast pos_of_mul_pos_left (lt_trans (by positivity) hkr) ha1.le
   let : NeZero k := ⟨hk0.ne'⟩
   let : Fact (ringChar F).Prime := ⟨CharP.prime_ringChar F⟩
   let K := FiniteField.Extension F (ringChar F) k
@@ -174,32 +173,70 @@ theorem eventually_exists_concat_rate_error (F : Type*) [Field F] [Fintype F] [D
   obtain ⟨dec, hd⟩ := BitString.exists_isNearestDecoder enc
   have hDe : BitString.IsNearestDecoder A (e ∘ dec) := fun y x => by
     simpa only [enc, LinearMap.comp_apply, LinearEquiv.coe_toLinearMap,
-      e.apply_symm_apply, Function.comp_apply]
-      using hd y (e.symm x)
+      e.apply_symm_apply, Function.comp_apply] using hd y (e.symm x)
   have herr (x : K) : memorylessError (qarySymmetric hp) (enc x) dec x ≤
       (q : ℝ) ^ (-(n : ℝ) * E) := by
     simpa only [memorylessError, Function.comp_apply, ne_eq, e.injective.eq_iff, enc, q, E,
-      LinearMap.comp_apply, LinearEquiv.coe_toLinearMap]
-      using err _ hDe (e x)
+      LinearMap.comp_apply, LinearEquiv.coe_toLinearMap] using err _ hDe (e x)
   let N := Fintype.card Kˣ
-  have hN : 0 < N := Fintype.card_pos
+  have hN_eq : N = Fintype.card K - 1 := Fintype.card_units K
+  have hK_card : Fintype.card K = q ^ k := (Fintype.card_congr e.toEquiv).trans (by simp [q])
+  have hkN : k ≤ N := by
+    have h2k : k < q ^ k := Nat.lt_of_lt_of_le Nat.lt_two_pow_self (Nat.pow_le_pow_left hq k)
+    omega
+  have hN : 0 < N := lt_of_lt_of_le hk0 hkN
   let loc := fun i : Fin N => (((Fintype.equivFin Kˣ).symm i : Kˣ) : K)
   have hloc : Function.Injective loc :=
     Units.val_injective.comp (Fintype.equivFin Kˣ).symm.injective
   have hne (i : Fin N) : loc i ≠ 0 := Units.ne_zero _
   let m := ⌈(1 - a) * N⌉₊
-  have hm : m ≤ N := Nat.ceil_le.mpr
-    (mul_le_of_le_one_left (Nat.cast_nonneg _) (sub_le_self _ ha.1.le))
+  have hm_lt : m < N := by
+    have h1aN : 1 ≤ a * (N : ℝ) :=
+      hka.trans (mul_le_mul_of_nonneg_left (Nat.cast_le.mpr hkN) ha.1.le)
+    exact lt_of_le_of_lt (Nat.ceil_le.mpr (by nlinarith [Nat.cast_pred (R := ℝ) hN, h1aN]))
+      (Nat.sub_lt hN one_pos)
   refine ⟨K, inferInstance, inferInstance, inferInstance, inferInstance, enc, dec, N, m, loc,
-    hN, Nat.ceil_pos.mpr (mul_pos ha1 (by positivity)), hm, hloc, hne, hi, hd, ?_,
+    hN_eq, Nat.ceil_pos.mpr (mul_pos ha1 (by positivity)), hm_lt, hloc, hne, hi, hd, ?_,
     fun c hc => memorylessError_decodeRSBlocks_le hloc hne
       (by exact_mod_cast (show 1 < q from hq) : (1 : ℝ) < q) (E := E)
       ⟨ha.1.le, ha.2.le⟩ le_rfl hn (qarySymmetric hp) enc dec c hc
       (fun _ => (herr _).trans (le_mul_of_one_le_left (by positivity) (by norm_num))) h₂.le⟩
   rw [finrank_linearConcatCode (fun _ => hi), hK,
-    finrank_reedSolomon hloc (by rwa [Fintype.card_fin]), Nat.cast_mul, ← mul_assoc]
-  refine (mul_le_mul_of_nonneg_right hkr.le (Nat.cast_nonneg N)).trans ?_
-  rw [mul_assoc]
-  exact mul_le_mul_of_nonneg_left (Nat.le_ceil _) (Nat.cast_nonneg _)
+    finrank_reedSolomon hloc (hm_lt.le.trans_eq (Fintype.card_fin N).symm),
+    Nat.cast_mul, ← mul_assoc]
+  exact (mul_le_mul_of_nonneg_right hkr.le (Nat.cast_nonneg N)).trans
+    (mul_assoc (k : ℝ) _ _ ▸ mul_le_mul_of_nonneg_left (Nat.le_ceil _) (Nat.cast_nonneg _))
+
+-- Concrete binary instantiation (`F = ZMod 2`, `p = 1 / 4`, `R = 1 / 10`) showing `1 < N`,
+-- `m < N`, and `N = Fintype.card K - 1`, and confirming `N = 1` cannot satisfy `0 < m ∧ m < N`.
+private example :
+    (∀ᶠ _ : ℕ in atTop, ∃ (K : Type) (_ : Field K) (_ : Fintype K) (_ : DecidableEq K)
+      (_ : Algebra (ZMod 2) K) (N m : ℕ),
+      N = Fintype.card K - 1 ∧ 1 < N ∧ 0 < m ∧ m < N) ∧
+    (∀ m : ℕ, ¬ (0 < m ∧ m < 1)) := by
+  have hC : (1 / 10 : ℝ) < 1 - qaryEntropy (Fintype.card (ZMod 2)) (1 / 4) /
+      log (Fintype.card (ZMod 2)) := by
+    rw [ZMod.card, Nat.cast_ofNat, qaryEntropy_two, lt_sub_comm,
+      div_lt_iff₀ (log_pos (by norm_num))]
+    rw [binEntropy_eq_negMulLog_add_negMulLog_one_sub, negMulLog, negMulLog]
+    have hlog3 : 3 * log 2 < 2 * log 3 := by
+      have h89 : (2 : ℝ) ^ 3 < (3 : ℝ) ^ 2 := by norm_num
+      have h := log_lt_log (by positivity) h89
+      simpa only [log_pow, Nat.cast_ofNat] using h
+    have h14 : log (1 / 4 : ℝ) = -(2 * log 2) := by
+      rw [one_div, log_inv, show (4 : ℝ) = 2 ^ 2 by norm_num, log_pow]
+      norm_num
+    have h34 : log (1 - 1 / 4 : ℝ) = log 3 - 2 * log 2 := by
+      rw [show (1 - 1 / 4 : ℝ) = 3 / 4 by norm_num, log_div (by norm_num) (by norm_num),
+        show (4 : ℝ) = 2 ^ 2 by norm_num, log_pow]
+      norm_num
+    rw [h14, h34]
+    linarith [log_pos (show (1 : ℝ) < 2 by norm_num)]
+  obtain ⟨_, _, _, hev⟩ := eventually_exists_concat_rate_error (ZMod 2) (p := 1 / 4) (R := 1 / 10)
+    (by constructor <;> norm_num) (by norm_num [ZMod.card]) (by norm_num) hC
+  refine ⟨?_, fun _ h => by omega⟩
+  filter_upwards [hev] with n h
+  obtain ⟨K, hF, hFin, hDec, hAlg, _, _, N, m, _, hNeq, hm0, hmN, _⟩ := h
+  exact ⟨K, hF, hFin, hDec, hAlg, N, m, hNeq, by omega, hm0, hmN⟩
 
 end Cslib.Code

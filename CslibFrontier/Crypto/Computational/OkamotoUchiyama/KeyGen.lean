@@ -47,7 +47,7 @@ multiplication (`mulCiphertexts`) on top of the encryption and decryption algori
 * `Cslib.Crypto.OkamotoUchiyama.validKey_of_isValidBase`: every base accepted by `isValidBase`
   satisfies `ValidKey`.
 * `Cslib.Crypto.OkamotoUchiyama.card_validBaseUnits`:
-  `#(validBaseUnits d.p d.q) = (d.p - 1) * (d.p - 1) * (d.q - 1)`.
+  `#(validBaseUnits d.p d.q) = (d.p - 1) * (d.p - 2) * (d.q - 2)`.
 * `Cslib.Crypto.OkamotoUchiyama.closeTo_sampleValidBase`,
   `Cslib.Crypto.OkamotoUchiyama.closeTo_keyGenFromModulus_publicKeyLaw`: statistical closeness of
   capped rejection sampling and `keyGenFromModulus` to the ideal uniform-base distribution.
@@ -56,6 +56,26 @@ multiplication (`mulCiphertexts`) on top of the encryption and decryption algori
   correctness for `keyGenFromModulus`, `encrypt`, and `decrypt`.
 * `Cslib.Crypto.OkamotoUchiyama.decrypt_mulCiphertexts`: additive homomorphism modulo `p` of
   `mulCiphertexts` on encrypted ciphertexts.
+
+## Scope
+
+* **Valid-base domain vs. Okamoto-Uchiyama §2.2:** Section 2.2 of Okamoto and Uchiyama (EUROCRYPT
+  1998) chooses a unit `g ∈ (ℤ/Nℤ)ˣ` whose `(p - 1)`-th power modulo `p ^ 2` has order `p`. Here
+  `validBaseUnits` and `isValidBase` additionally require `IsUnit (u.val - 1)` (equivalently
+  `Nat.gcd (g - 1) N = 1`, so `g ≢ 1` modulo both `p` and `q`), excluding bases that leak a
+  nontrivial divisor of `N = p ^ 2 * q` through `Nat.gcd (g - 1) N` or collapse `h = g ^ N mod N`
+  to `1`.
+* **Capped rejection sampling:** `sampleValidBase` runs `19 * (n + 1)` capped block-rejection
+  trials of width `(encNat N).length` (acceptance probability at least `1 / 27` across all distinct
+  odd primes `2 < p, q`) and uses a deterministic polynomial-time CRT fallback satisfying
+  `g ≡ 2` modulo both `p` and `q` (switching from `2` to `2 * (1 + p)` modulo `p ^ 2` on Wieferich
+  primes where `2 ^ (p - 1) ≡ 1 (mod p ^ 2)`), achieving statistical distance at most
+  `2 ^ (-(n + 1))` from uniform over `validBaseUnits d.p d.q`.
+
+## References
+
+* Tatsuaki Okamoto and Shigenori Uchiyama, *A new public-key cryptosystem as secure as factoring*,
+  EUROCRYPT 1998 (Section 2.2 cited as background for the strengthened valid-base domain).
 -/
 
 public section
@@ -93,10 +113,10 @@ open Cslib.Crypto Cslib.ForMathlib.ZMod Cslib.Probability Turing.MultiTapeTM
 
 /-! ### Valid bases, cardinality, and capped rejection sampling -/
 
-/-- The finite set of units `u ∈ (ZMod (p^2 * q))ˣ` whose projection modulo `p^2` satisfies
-`u^(p - 1) ≠ 1`. -/
+/-- The finite set of units `u ∈ (ZMod (p ^ 2 * q))ˣ` such that `u.val - 1` is also a unit modulo
+`p ^ 2 * q` (`u ≢ 1` modulo `p` and `q`) and `(reducePSq p q u.val) ^ (p - 1) ≠ 1`. -/
 @[expose] def validBaseUnits (p q : ℕ) [NeZero (modulus p q)] : Finset (ZMod (modulus p q))ˣ :=
-  Finset.univ.filter fun u => (reducePSq p q u.val) ^ (p - 1) ≠ 1
+  Finset.univ.filter fun u => IsUnit (u.val - 1) ∧ (reducePSq p q u.val) ^ (p - 1) ≠ 1
 
 /-- Arithmetic `powMod (p ^ 2) g (p - 1) = 1` agrees with `(g : ZMod (p ^ 2)) ^ (p - 1) = 1`. -/
 theorem powMod_psq_eq_one_iff {p : ℕ} (hp : 1 < p) (g : ℕ) :
@@ -120,14 +140,18 @@ theorem mem_validBaseUnits_iff_isValidBase {p q : ℕ} (hp : 1 < p)
     rw [hg0, Nat.gcd_zero_left] at hcop
     have hN : 1 < modulus p q := by unfold modulus; nlinarith
     omega
+  have hsub_cast : ((g - 1 : ℕ) : ZMod (modulus p q)) = u.val - 1 := by
+    rw [Nat.cast_sub hg_pos, hg_cast, Nat.cast_one]
+  have hcop_sub : IsUnit (u.val - 1) ↔ Nat.gcd (g - 1) (modulus p q) = 1 := by
+    rw [← hsub_cast, ZMod.isUnit_iff_coprime]
   have hred : reducePSq p q u.val = (g : ZMod (p ^ 2)) := by
     rw [← hg_cast, map_natCast]
   simp only [validBaseUnits, Finset.mem_filter, Finset.mem_univ, true_and, isValidBase_iff,
-    hg_pos, hg_lt, hcop, true_and, hred, ne_eq, powMod_psq_eq_one_iff hp]
+    hg_pos, hg_lt, hcop, true_and, hcop_sub, hred, ne_eq, powMod_psq_eq_one_iff hp]
 
 private theorem exists_unit_of_isValidBase {p q g : ℕ} (h : isValidBase p q g = true) :
     ∃ u : (ZMod (modulus p q))ˣ, (u.val : ZMod (modulus p q)) = g := by
-  obtain ⟨_, _, hcop, _⟩ := isValidBase_iff.mp h
+  obtain ⟨_, _, hcop, _, _⟩ := isValidBase_iff.mp h
   exact (ZMod.isUnit_iff_coprime g (modulus p q)).mpr hcop
 
 /-- Every generator accepted by `isValidBase` satisfies `ValidKey`. -/
@@ -136,7 +160,7 @@ theorem validKey_of_isValidBase {p q g : ℕ} (hp : p.Prime)
     ValidKey p q (g : ZMod (modulus p q)) := by
   have : Fact p.Prime := ⟨hp⟩
   have : NeZero p := ⟨hp.ne_zero⟩
-  obtain ⟨_, hgN, hcop, hpow⟩ := isValidBase_iff.mp h
+  obtain ⟨_, hgN, hcop, _, hpow⟩ := isValidBase_iff.mp h
   have hval : ((g : ZMod (modulus p q))).val = g := ZMod.val_natCast_of_lt hgN
   have hndvd : ¬ p ∣ ((g : ZMod (modulus p q))).val := by
     rw [hval]
@@ -216,21 +240,78 @@ theorem reducePSq_pow_eq_one_iff (d : ModulusDesc) (u : (ZMod (modulus d.p d.q))
     rw [ha]
     simp
 
-/-- The exact number of valid bases modulo `p ^ 2 * q` is `(p - 1) * (p - 1) * (q - 1)`. -/
+private theorem castHom_unitsEquiv_eq_snd {p : ℕ} (hp : p.Prime) [NeZero p]
+    (a : Multiplicative (ZMod p)) (b : (ZMod p)ˣ) :
+    ZMod.castHom (dvd_pow_self p two_ne_zero) (ZMod p)
+      ((Paillier.unitsEquiv p (Paillier.prime_coprime_totient hp) (a, b)).val) = b.val := by
+  have : Fact p.Prime := ⟨hp⟩
+  have hcoe := Paillier.coe_unitsEquiv_ofAdd p (Paillier.prime_coprime_totient hp)
+    (Multiplicative.toAdd a) b
+  rw [ofAdd_toAdd] at hcoe
+  rw [hcoe, map_mul, map_pow, map_add, map_one, map_natCast, ZMod.natCast_self, add_zero,
+    one_pow, one_mul, map_pow, map_natCast, ZMod.natCast_zmod_val, ZMod.pow_card]
+
+private theorem isUnit_unitsEquiv_sub_one_iff {p : ℕ} (hp : p.Prime) [NeZero p]
+    (a : Multiplicative (ZMod p)) (b : (ZMod p)ˣ) :
+    IsUnit ((Paillier.unitsEquiv p (Paillier.prime_coprime_totient hp) (a, b)).val - 1) ↔
+      b ≠ 1 := by
+  have : Fact p.Prime := ⟨hp⟩
+  let π := ZMod.castHom (dvd_pow_self p two_ne_zero) (ZMod p)
+  set x := (Paillier.unitsEquiv p (Paillier.prime_coprime_totient hp) (a, b)).val - 1
+  have hπ : π x = b.val - 1 := by
+    rw [map_sub, map_one, castHom_unitsEquiv_eq_snd hp a b]
+  have hb : b.val - 1 ≠ 0 ↔ b ≠ 1 :=
+    sub_ne_zero.trans (not_congr Units.val_eq_one)
+  rw [← hb, ← isUnit_iff_ne_zero, ← hπ]
+  refine ⟨RingHom.isUnit_map π, fun h => ?_⟩
+  have hne : (x.val : ZMod p) ≠ 0 := by
+    simpa only [π, ZMod.castHom_apply, ZMod.cast_eq_val] using h.ne_zero
+  have hndvd : ¬ p ∣ x.val := by rwa [ne_eq, ZMod.natCast_eq_zero_iff] at hne
+  have hcop : Nat.Coprime x.val (p ^ 2) := (hp.coprime_iff_not_dvd.mpr hndvd).symm.pow_right 2
+  simpa only [ZMod.natCast_zmod_val] using (ZMod.isUnit_iff_coprime x.val (p ^ 2)).mpr hcop
+
+private theorem isUnit_sub_one_iff_validBaseEquiv (d : ModulusDesc)
+    (u : (ZMod (modulus d.p d.q))ˣ) :
+    IsUnit (u.val - 1) ↔ (validBaseEquiv d u).1.2 ≠ 1 ∧ (validBaseEquiv d u).2 ≠ 1 := by
+  have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
+  have : Fact d.q.Prime := ⟨d.prime_q⟩
+  let hcop := modulus_coprime_parts d
+  let eP := Paillier.unitsEquiv d.p (Paillier.prime_coprime_totient d.prime_p)
+  have h1 : (eP (validBaseEquiv d u).1).val = (ZMod.chineseRemainder hcop u.val).1 := by
+    have he := eP.apply_symm_apply (unitsChineseRemainder hcop u).1
+    change (eP (eP.symm (unitsChineseRemainder hcop u).1)).val = _
+    rw [he]
+    exact coe_unitsChineseRemainder_fst hcop u
+  have h2 : ((validBaseEquiv d u).2 : ZMod d.q) = (ZMod.chineseRemainder hcop u.val).2 :=
+    coe_unitsChineseRemainder_snd hcop u
+  have hcrt : IsUnit (u.val - 1) ↔
+      IsUnit ((ZMod.chineseRemainder hcop u.val).1 - 1) ∧
+        IsUnit ((ZMod.chineseRemainder hcop u.val).2 - 1) := by
+    rw [← MulEquiv.isUnit_map (ZMod.chineseRemainder hcop).toMulEquiv]
+    change IsUnit (ZMod.chineseRemainder hcop (u.val - 1)) ↔ _
+    rw [map_sub, map_one, Prod.isUnit_iff, Prod.fst_sub, Prod.snd_sub, Prod.fst_one, Prod.snd_one]
+  rcases hpair : validBaseEquiv d u with ⟨⟨a, b⟩, c⟩
+  rw [hpair] at h1 h2
+  dsimp only at h1 h2 ⊢
+  rw [hcrt, ← h1, ← h2, isUnit_unitsEquiv_sub_one_iff d.prime_p a b, isUnit_iff_ne_zero,
+    sub_ne_zero, (ne_eq (c : ZMod d.q) 1), Units.val_eq_one]
+
+/-- The exact number of valid bases modulo `p ^ 2 * q` is `(p - 1) * (p - 2) * (q - 2)`. -/
 theorem card_validBaseUnits (d : ModulusDesc) :
-    (validBaseUnits d.p d.q).card = (d.p - 1) * (d.p - 1) * (d.q - 1) := by
+    (validBaseUnits d.p d.q).card = (d.p - 1) * (d.p - 2) * (d.q - 2) := by
   have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
   have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
   let S : Finset ((Multiplicative (ZMod d.p) × (ZMod d.p)ˣ) × (ZMod d.q)ˣ) :=
-    (Finset.univ.erase (1 : Multiplicative (ZMod d.p)) ×ˢ Finset.univ) ×ˢ Finset.univ
+    (Finset.univ.erase (1 : Multiplicative (ZMod d.p)) ×ˢ
+      Finset.univ.erase (1 : (ZMod d.p)ˣ)) ×ˢ Finset.univ.erase (1 : (ZMod d.q)ˣ)
   have hcard : (validBaseUnits d.p d.q).card = S.card := by
     refine Finset.card_bij (fun u _ => validBaseEquiv d u) ?_ ?_ ?_
     · intro u hu
       simp only [validBaseUnits, Finset.mem_filter, Finset.mem_univ, true_and, ne_eq,
-        reducePSq_pow_eq_one_iff, validBaseLeftHom, MonoidHom.comp_apply, MonoidHom.coe_fst,
-        MulEquiv.coe_toMonoidHom] at hu
-      simp only [S, Finset.mem_product, Finset.mem_erase, Finset.mem_univ, ne_eq, hu,
-        not_false_eq_true, and_self]
+        isUnit_sub_one_iff_validBaseEquiv, reducePSq_pow_eq_one_iff, validBaseLeftHom,
+        MonoidHom.comp_apply, MonoidHom.coe_fst, MulEquiv.coe_toMonoidHom] at hu
+      simp only [S, Finset.mem_product, Finset.mem_erase, Finset.mem_univ, ne_eq, hu.2, hu.1.1,
+        hu.1.2, not_false_eq_true, and_self]
     · intro u₁ _ u₂ _ h
       exact (validBaseEquiv d).injective h
     · intro y hy
@@ -239,13 +320,14 @@ theorem card_validBaseUnits (d : ModulusDesc) :
       refine ⟨(validBaseEquiv d).symm ((a, b), c), ?_,
         (validBaseEquiv d).apply_symm_apply ((a, b), c)⟩
       simp only [validBaseUnits, Finset.mem_filter, Finset.mem_univ, true_and, ne_eq,
-        reducePSq_pow_eq_one_iff, validBaseLeftHom, MonoidHom.comp_apply, MonoidHom.coe_fst,
-        MulEquiv.coe_toMonoidHom, MulEquiv.apply_symm_apply]
-      exact hy
+        isUnit_sub_one_iff_validBaseEquiv, reducePSq_pow_eq_one_iff, validBaseLeftHom,
+        MonoidHom.comp_apply, MonoidHom.coe_fst, MulEquiv.coe_toMonoidHom,
+        MulEquiv.apply_symm_apply]
+      exact ⟨⟨hy.1.2, hy.2⟩, hy.1.1⟩
   rw [hcard]
   simp only [S, Finset.card_product, Finset.card_erase_of_mem (Finset.mem_univ _),
     Finset.card_univ, Fintype.card_multiplicative, ZMod.card, ZMod.card_units_eq_totient,
-    Nat.totient_prime d.prime_p, Nat.totient_prime d.prime_q]
+    Nat.totient_prime d.prime_p, Nat.totient_prime d.prime_q, Nat.sub_sub]
 
 instance instNonemptyValidBaseUnits (d : ModulusDesc) : Nonempty (validBaseUnits d.p d.q) := by
   have hpos : 0 < (validBaseUnits d.p d.q).card := by
@@ -255,57 +337,80 @@ instance instNonemptyValidBaseUnits (d : ModulusDesc) : Nonempty (validBaseUnits
     exact Nat.mul_pos (Nat.mul_pos (by omega) (by omega)) (by omega)
   exact (Finset.card_pos.mp hpos).to_subtype
 
-/-- Deterministic valid base `g ≡ 1 + p (mod p^2)` and `g ≡ 1 (mod q)` used as cap fallback. -/
+private def fallbackBasePSq (p : ℕ) : ℕ :=
+  if powMod (p ^ 2) 2 (p - 1) == 1 then 2 * (1 + p) else 2
+
+/-- Deterministic valid base `g ≡ fallbackBasePSq p (mod p ^ 2)` and `g ≡ 2 (mod q)` used as
+cap fallback (`g ≡ 2` modulo both `p` and `q`, so `gcd(g, N) = gcd(g - 1, N) = 1`). -/
 private def fallbackValidBase (p q : ℕ) : ℕ :=
-  crtCombine (p ^ 2) q (1 + p) 1 (BinaryGcd.modInv (p ^ 2) q)
+  crtCombine (p ^ 2) q (fallbackBasePSq p) 2 (BinaryGcd.modInv (p ^ 2) q)
 
-private noncomputable def fallbackUnit (d : ModulusDesc) : (ZMod (modulus d.p d.q))ˣ :=
-  have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
-  have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
-  (unitsChineseRemainder (modulus_coprime_parts d)).symm (Paillier.oneAddUnit d.p, 1)
+private theorem coprime_and_sub_one_of_mod_two {r g : ℕ} (hr : r.Prime)
+    (hmod : g % r = 2) : Nat.Coprime g r ∧ Nat.Coprime (g - 1) r := by
+  have hndvd : ¬ r ∣ g := by
+    rw [Nat.dvd_iff_mod_eq_zero, hmod]
+    decide
+  have hndvd1 : ¬ r ∣ g - 1 := by
+    have hdiv := Nat.div_add_mod g r
+    rw [hmod] at hdiv
+    have hsub : g - 1 = 1 + r * (g / r) := by omega
+    rw [Nat.dvd_iff_mod_eq_zero, hsub, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hr.one_lt]
+    exact one_ne_zero
+  exact ⟨(hr.coprime_iff_not_dvd.mpr hndvd).symm, (hr.coprime_iff_not_dvd.mpr hndvd1).symm⟩
 
-private theorem fallbackValidBase_eq_unit_val (d : ModulusDesc) :
-    fallbackValidBase d.p d.q = ((fallbackUnit d).val : ZMod (modulus d.p d.q)).val := by
-  have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
-  have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
-  have : Fact (1 < d.q) := ⟨d.prime_q.one_lt⟩
-  let hcop := modulus_coprime_parts d
-  have h1p : 1 + d.p < d.p ^ 2 := by nlinarith [d.two_lt_p]
-  have hu : unitsChineseRemainder hcop (fallbackUnit d) = (Paillier.oneAddUnit d.p, 1) :=
-    (unitsChineseRemainder hcop).apply_symm_apply _
-  have hp1 : ((fallbackUnit d).val : ZMod (modulus d.p d.q)).val % d.p ^ 2 = 1 + d.p := by
-    have h := congrArg ZMod.val
-      (natCast_val_eq_unitsChineseRemainder_fst hcop (fallbackUnit d))
-    rw [ZMod.val_natCast, hu, Paillier.coe_oneAddUnit, ← Nat.cast_one, ← Nat.cast_add,
-      ZMod.val_natCast_of_lt h1p] at h
-    exact h
-  have hq1 : ((fallbackUnit d).val : ZMod (modulus d.p d.q)).val % d.q = 1 := by
-    have h := congrArg ZMod.val
-      (natCast_val_eq_unitsChineseRemainder_snd hcop (fallbackUnit d))
-    simpa only [ZMod.val_natCast, hu, Units.val_one, ZMod.val_one] using h
-  have hinv : (BinaryGcd.modInv (d.p ^ 2) d.q : ZMod d.q) * (d.p ^ 2 : ℕ) = 1 := by
-    have hm := BinaryGcd.mul_modInv_modEq_one d.prime_q.pos hcop
-    rwa [← ZMod.natCast_eq_natCast_iff, Nat.cast_mul, Nat.cast_one, mul_comm] at hm
-  exact crtCombine_eq (ZMod.val_lt _) hp1.symm hq1.symm _ hinv
+private theorem powMod_fallbackBasePSq_ne_one (d : ModulusDesc) :
+    ((fallbackBasePSq d.p : ℕ) : ZMod (d.p ^ 2)) ^ (d.p - 1) ≠ 1 := by
+  unfold fallbackBasePSq
+  by_cases h2 : (powMod (d.p ^ 2) 2 (d.p - 1) == 1) = true
+  · simp only [h2, ↓reduceIte, Nat.cast_mul, Nat.cast_add, Nat.cast_one, mul_pow]
+    have h2eq : ((2 : ℕ) : ZMod (d.p ^ 2)) ^ (d.p - 1) = 1 :=
+      (powMod_psq_eq_one_iff d.prime_p.one_lt 2).mp (beq_iff_eq.mp h2)
+    rw [h2eq, one_mul, ZMod.one_add_natCast_pow]
+    intro hpow
+    have hlog := congrArg (Paillier.logOneAdd d.p) hpow
+    have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
+    rw [Paillier.logOneAdd_one_add_natCast_mul d.prime_p.one_lt,
+      logOneAdd_one_eq_zero d.prime_p.one_lt, Nat.cast_sub d.prime_p.pos,
+      CharP.cast_eq_zero, Nat.cast_one, zero_sub, neg_eq_zero] at hlog
+    exact one_ne_zero hlog
+  · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+    exact (powMod_psq_eq_one_iff d.prime_p.one_lt 2).not.mp
+      (beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr h2))
 
 private theorem isValidBase_fallbackValidBase (d : ModulusDesc) :
     isValidBase d.p d.q (fallbackValidBase d.p d.q) = true := by
-  have : NeZero d.p := ⟨d.prime_p.ne_zero⟩
   have : NeZero d.q := ⟨d.prime_q.ne_zero⟩
-  have : Fact (1 < d.p) := ⟨d.prime_p.one_lt⟩
-  rw [fallbackValidBase_eq_unit_val d,
-    ← mem_validBaseUnits_iff_isValidBase d.prime_p.one_lt (fallbackUnit d)]
-  simp only [validBaseUnits, Finset.mem_filter, Finset.mem_univ, true_and, ne_eq]
-  have hred : reducePSq d.p d.q (fallbackUnit d).val = 1 + d.p := by
-    rw [← chineseRemainder_fst_eq_reducePSq, ← coe_unitsChineseRemainder_fst, fallbackUnit,
-      (unitsChineseRemainder _).apply_symm_apply, Paillier.coe_oneAddUnit]
-  rw [hred, ZMod.one_add_natCast_pow]
-  intro hpow
-  have hlog := congrArg (Paillier.logOneAdd d.p) hpow
-  rw [Paillier.logOneAdd_one_add_natCast_mul d.prime_p.one_lt,
-    logOneAdd_one_eq_zero d.prime_p.one_lt, Nat.cast_sub d.prime_p.pos,
-    CharP.cast_eq_zero, Nat.cast_one, zero_sub, neg_eq_zero] at hlog
-  exact one_ne_zero hlog
+  set g := fallbackValidBase d.p d.q
+  have ha_lt : fallbackBasePSq d.p < d.p ^ 2 := by
+    unfold fallbackBasePSq
+    split_ifs <;> nlinarith [d.two_lt_p]
+  have hg_pos : 0 < g := by
+    unfold g fallbackValidBase crtCombine fallbackBasePSq
+    split_ifs <;> omega
+  have hg_lt : g < modulus d.p d.q := crtCombine_lt ha_lt d.prime_q.pos _ _
+  have hg_psq : g ≡ fallbackBasePSq d.p [MOD d.p ^ 2] := crtCombine_modEq_left ..
+  have hinv : (BinaryGcd.modInv (d.p ^ 2) d.q : ZMod d.q) * (d.p ^ 2 : ℕ) = 1 := by
+    have hm := BinaryGcd.mul_modInv_modEq_one d.prime_q.pos (modulus_coprime_parts d)
+    rwa [← ZMod.natCast_eq_natCast_iff, Nat.cast_mul, Nat.cast_one, mul_comm] at hm
+  have hg_q : g % d.q = 2 := by
+    have hm := crtCombine_modEq_right d.prime_q.pos hinv (fallbackBasePSq d.p) 2
+    rwa [Nat.ModEq, Nat.mod_eq_of_lt d.two_lt_q] at hm
+  have hg_p : g % d.p = 2 := by
+    rw [show g % d.p = fallbackBasePSq d.p % d.p from
+      hg_psq.of_dvd (dvd_pow_self d.p two_ne_zero)]
+    unfold fallbackBasePSq
+    split_ifs
+    · rw [show 2 * (1 + d.p) = 2 + d.p * 2 by ring, Nat.add_mul_mod_self_left,
+        Nat.mod_eq_of_lt d.two_lt_p]
+    · exact Nat.mod_eq_of_lt d.two_lt_p
+  obtain ⟨hcp, hcp1⟩ := coprime_and_sub_one_of_mod_two d.prime_p hg_p
+  obtain ⟨hcq, hcq1⟩ := coprime_and_sub_one_of_mod_two d.prime_q hg_q
+  have hpow : powMod (d.p ^ 2) g (d.p - 1) ≠ 1 := by
+    rw [ne_eq, powMod_psq_eq_one_iff d.prime_p.one_lt,
+      (ZMod.natCast_eq_natCast_iff _ _ _).mpr hg_psq]
+    exact powMod_fallbackBasePSq_ne_one d
+  exact isValidBase_iff.mpr ⟨hg_pos, hg_lt, (hcp.pow_right 2).mul_right hcq,
+    (hcp1.pow_right 2).mul_right hcq1, hpow⟩
 
 private def validBaseSpec (p q : ℕ) : BlockRejectionSpec ℕ where
   width := (encNat (modulus p q)).length
@@ -313,9 +418,9 @@ private def validBaseSpec (p q : ℕ) : BlockRejectionSpec ℕ where
     let g := BitString.binaryValue w
     if isValidBase p q g then some g else none
 
-/-- Capped rejection sampler producing a valid Okamoto–Uchiyama generator `g`. -/
+/-- Capped rejection sampler producing a valid Okamoto-Uchiyama generator `g`. -/
 noncomputable def sampleValidBase (n p q : ℕ) : ProbComp ℕ :=
-  ProbComp.sampleBlockCapped (validBaseSpec p q) (fallbackValidBase p q) (5 * (n + 1))
+  ProbComp.sampleBlockCapped (validBaseSpec p q) (fallbackValidBase p q) (19 * (n + 1))
 
 private theorem modulus_lt_two_pow_width (d : ModulusDesc) :
     modulus d.p d.q < 2 ^ (validBaseSpec d.p d.q).width := by
@@ -337,7 +442,7 @@ private theorem validFin_card_eq (d : ModulusDesc) :
   · intro x hx
     simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hx
     obtain ⟨u, hu⟩ := exists_unit_of_isValidBase hx
-    obtain ⟨_, hg_lt, _, _⟩ := isValidBase_iff.mp hx
+    obtain ⟨_, hg_lt, _, _, _⟩ := isValidBase_iff.mp hx
     refine ⟨u, (mem_validBaseUnits_iff_isValidBase d.prime_p.one_lt u).mpr ?_, ?_⟩
     · rwa [hu, ZMod.val_natCast_of_lt hg_lt]
     · ext
@@ -355,7 +460,7 @@ private theorem validBaseSpec_singleLaw_some (d : ModulusDesc) (g : ℕ) :
   rw [← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp, PMF.map_apply,
     tsum_fintype]
   split_ifs with hg
-  · obtain ⟨_, hg_lt, _, _⟩ := isValidBase_iff.mp hg
+  · obtain ⟨_, hg_lt, _, _, _⟩ := isValidBase_iff.mp hg
     rw [Finset.sum_eq_single ⟨g, lt_trans hg_lt hN_lt⟩]
     · simp [f, hg, PMF.uniformOfFintype_apply]
     · intro j _ hj
@@ -371,7 +476,7 @@ private theorem validBaseSpec_singleLaw_some (d : ModulusDesc) (g : ℕ) :
 
 private theorem validBaseSpec_acceptProb (d : ModulusDesc) :
     (validBaseSpec d.p d.q).acceptProb =
-      (((d.p - 1) * (d.p - 1) * (d.q - 1) : ℕ) : ℝ≥0∞) /
+      (((d.p - 1) * (d.p - 2) * (d.q - 2) : ℕ) : ℝ≥0∞) /
         (2 ^ (validBaseSpec d.p d.q).width : ℕ) := by
   rw [BlockRejectionSpec.acceptProb_eq_tsum_some]
   simp_rw [validBaseSpec_singleLaw_some]
@@ -383,14 +488,14 @@ private theorem validBaseSpec_acceptProb (d : ModulusDesc) :
       g ∈ (validFin.image Fin.val) := by
     intro g hg
     by_cases hv : isValidBase d.p d.q g = true
-    · obtain ⟨_, hg_lt, _, _⟩ := isValidBase_iff.mp hv
+    · obtain ⟨_, hg_lt, _, _, _⟩ := isValidBase_iff.mp hv
       exact Finset.mem_image.mpr ⟨⟨g, lt_trans hg_lt hN_lt⟩,
         Finset.mem_filter.mpr ⟨Finset.mem_univ _, hv⟩, rfl⟩
     · simp [hv] at hg
   rw [tsum_eq_sum (s := validFin.image Fin.val) fun g hg =>
       ite_eq_right fun hv => False.elim (hg (hsupp g (by simp [hv])))]
   rw [Finset.sum_image (fun _ _ _ _ h => Fin.ext h)]
-  have hcard : validFin.card = (d.p - 1) * (d.p - 1) * (d.q - 1) :=
+  have hcard : validFin.card = (d.p - 1) * (d.p - 2) * (d.q - 2) :=
     (validFin_card_eq d).trans (card_validBaseUnits d)
   have hite : ∀ x ∈ validFin,
       (if isValidBase d.p d.q x.val = true then
@@ -401,7 +506,7 @@ private theorem validBaseSpec_acceptProb (d : ModulusDesc) :
   rw [Finset.sum_congr rfl hite, Finset.sum_const, nsmul_eq_mul, hcard, div_eq_mul_inv]
 
 private theorem validBaseSpec_rejectProb_le (d : ModulusDesc) :
-    (validBaseSpec d.p d.q).rejectProb ≤ (23 / 27 : ℝ≥0∞) := by
+    (validBaseSpec d.p d.q).rejectProb ≤ (26 / 27 : ℝ≥0∞) := by
   have hN_pos : 0 < modulus d.p d.q := modulus_pos d.prime_p.pos d.prime_q.pos
   have hw_le : 2 ^ (validBaseSpec d.p d.q).width ≤ 2 * modulus d.p d.q := by
     have hpos : 1 ≤ (modulus d.p d.q).size := Nat.size_pos.mpr hN_pos
@@ -411,38 +516,43 @@ private theorem validBaseSpec_rejectProb_le (d : ModulusDesc) :
         = 2 ^ (modulus d.p d.q).size := by simp [validBaseSpec, encNat_apply, Nat.size_eq_bits_len]
       _ = 2 * 2 ^ ((modulus d.p d.q).size - 1) := by rw [← pow_succ', Nat.sub_add_cancel hpos]
       _ ≤ 2 * modulus d.p d.q := Nat.mul_le_mul_left 2 hlow
-  have h1 : 2 * d.p ≤ 3 * (d.p - 1) := by have := d.two_lt_p; omega
-  have h2 : 2 * d.q ≤ 3 * (d.q - 1) := by have := d.two_lt_q; omega
+  have hp := d.two_lt_p
+  have hq := d.two_lt_q
+  have h1 : 2 * d.p ≤ 3 * (d.p - 1) := by omega
+  have h2 : d.p ≤ 3 * (d.p - 2) := by omega
+  have h3 : d.q ≤ 3 * (d.q - 2) := by omega
   have hnum :
-      4 * 2 ^ (validBaseSpec d.p d.q).width ≤ 27 * ((d.p - 1) * (d.p - 1) * (d.q - 1)) := by
-    calc 4 * 2 ^ (validBaseSpec d.p d.q).width
-        ≤ 4 * (2 * modulus d.p d.q) := Nat.mul_le_mul_left 4 hw_le
-      _ = (2 * d.p) * (2 * d.p) * (2 * d.q) := by unfold modulus; ring
-      _ ≤ (3 * (d.p - 1)) * (3 * (d.p - 1)) * (3 * (d.q - 1)) :=
-          Nat.mul_le_mul (Nat.mul_le_mul h1 h1) h2
-      _ = 27 * ((d.p - 1) * (d.p - 1) * (d.q - 1)) := by ring
+      1 * 2 ^ (validBaseSpec d.p d.q).width ≤ 27 * ((d.p - 1) * (d.p - 2) * (d.q - 2)) := by
+    calc 1 * 2 ^ (validBaseSpec d.p d.q).width
+        ≤ 2 * modulus d.p d.q := by simpa only [one_mul] using hw_le
+      _ = (2 * d.p) * d.p * d.q := by
+          unfold modulus
+          ring
+      _ ≤ (3 * (d.p - 1)) * (3 * (d.p - 2)) * (3 * (d.q - 2)) :=
+          Nat.mul_le_mul (Nat.mul_le_mul h1 h2) h3
+      _ = 27 * ((d.p - 1) * (d.p - 2) * (d.q - 2)) := by ring
   have h2w_ne : ((2 ^ (validBaseSpec d.p d.q).width : ℕ) : ℝ≥0∞) ≠ 0 :=
     Nat.cast_ne_zero.mpr (pow_ne_zero _ two_ne_zero)
-  have hacc : (4 / 27 : ℝ≥0∞) ≤ (validBaseSpec d.p d.q).acceptProb := by
+  have hacc : (1 / 27 : ℝ≥0∞) ≤ (validBaseSpec d.p d.q).acceptProb := by
     rw [validBaseSpec_acceptProb,
       ENNReal.le_div_iff_mul_le (Or.inl h2w_ne) (Or.inl (ENNReal.natCast_ne_top _)),
       ← ENNReal.mul_le_mul_iff_left (by norm_num : (27 : ℝ≥0∞) ≠ 0) (by norm_num),
-      mul_assoc, mul_left_comm (4 / 27 : ℝ≥0∞) _ 27,
+      mul_assoc, mul_left_comm (1 / 27 : ℝ≥0∞) _ 27,
       ENNReal.div_mul_cancel (by norm_num) (by norm_num), mul_comm _ 27]
-    exact_mod_cast (mul_comm _ 4).trans_le hnum
+    exact_mod_cast (mul_comm _ 1).trans_le hnum
   have hsum := (validBaseSpec d.p d.q).acceptProb_add_rejectProb
   have htop : (validBaseSpec d.p d.q).acceptProb ≠ ⊤ := by
     rw [BlockRejectionSpec.acceptProb]
     exact ne_top_of_le_ne_top ENNReal.one_ne_top tsub_le_self
-  have hone : (1 : ℝ≥0∞) = (23 / 27 : ℝ≥0∞) + 4 / 27 := by
+  have hone : (1 : ℝ≥0∞) = (26 / 27 : ℝ≥0∞) + 1 / 27 := by
     rw [← ENNReal.add_div]
     norm_num
     exact (ENNReal.div_self (by norm_num) (by norm_num)).symm
   rw [← ENNReal.add_le_add_iff_right htop]
   calc (validBaseSpec d.p d.q).rejectProb + (validBaseSpec d.p d.q).acceptProb
       = 1 := (add_comm _ _).trans hsum
-    _ = (23 / 27 : ℝ≥0∞) + 4 / 27 := hone
-    _ ≤ (23 / 27 : ℝ≥0∞) + (validBaseSpec d.p d.q).acceptProb := by gcongr
+    _ = (26 / 27 : ℝ≥0∞) + 1 / 27 := hone
+    _ ≤ (26 / 27 : ℝ≥0∞) + (validBaseSpec d.p d.q).acceptProb := by gcongr
 
 private theorem validBaseSpec_singleLaw_eq_mul (d : ModulusDesc) (g : ℕ) :
     (validBaseSpec d.p d.q).singleLaw (some g) =
@@ -451,7 +561,7 @@ private theorem validBaseSpec_singleLaw_eq_mul (d : ModulusDesc) (g : ℕ) :
           fun u => (u.val : ZMod (modulus d.p d.q)).val) g := by
   rw [validBaseSpec_singleLaw_some, validBaseSpec_acceptProb, PMF.map_apply]
   by_cases hg : isValidBase d.p d.q g = true
-  · obtain ⟨_, hg_lt, _, _⟩ := isValidBase_iff.mp hg
+  · obtain ⟨_, hg_lt, _, _, _⟩ := isValidBase_iff.mp hg
     obtain ⟨u, hu⟩ := exists_unit_of_isValidBase hg
     have hu_val : (u.val : ZMod (modulus d.p d.q)).val = g :=
       (congrArg ZMod.val hu).trans (ZMod.val_natCast_of_lt hg_lt)
@@ -467,7 +577,7 @@ private theorem validBaseSpec_singleLaw_eq_mul (d : ModulusDesc) (g : ℕ) :
     rw [tsum_eq_single ⟨u, hu_mem⟩ fun u' hu' => by simp [(huniq u').not.mpr hu']]
     simp only [hg, ↓reduceIte, huniq ⟨u, hu_mem⟩, PMF.uniformOfFintype_apply,
       Fintype.card_coe, card_validBaseUnits d]
-    have hcard0 : (d.p - 1) * (d.p - 1) * (d.q - 1) ≠ 0 := by
+    have hcard0 : (d.p - 1) * (d.p - 2) * (d.q - 2) ≠ 0 := by
       have hp := d.two_lt_p
       have hq := d.two_lt_q
       exact Nat.mul_ne_zero (Nat.mul_ne_zero (by omega) (by omega)) (by omega)
@@ -488,16 +598,16 @@ theorem closeTo_sampleValidBase (d : ModulusDesc) (n : ℕ) :
       ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
   rw [sampleValidBase, ProbComp.eval_sampleBlockCapped]
   refine ((validBaseSpec d.p d.q).closeTo_runCapped (validBaseSpec_singleLaw_eq_mul d)
-    (fallbackValidBase d.p d.q) (5 * (n + 1))).mono ?_
-  have h5 : (23 / 27 : ℝ≥0∞) ^ 5 ≤ (1 / 2 : ℝ≥0∞) := by
-    rw [show (23 / 27 : ℝ≥0∞) = ((23 / 27 : ℝ≥0) : ℝ≥0∞) by simp,
+    (fallbackValidBase d.p d.q) (19 * (n + 1))).mono ?_
+  have h19 : (26 / 27 : ℝ≥0∞) ^ 19 ≤ (1 / 2 : ℝ≥0∞) := by
+    rw [show (26 / 27 : ℝ≥0∞) = ((26 / 27 : ℝ≥0) : ℝ≥0∞) by simp,
       show (1 / 2 : ℝ≥0∞) = ((1 / 2 : ℝ≥0) : ℝ≥0∞) by simp, ← ENNReal.coe_pow]
     exact ENNReal.coe_le_coe.mpr (by rw [← NNReal.coe_le_coe]; norm_num)
-  calc (validBaseSpec d.p d.q).rejectProb ^ (5 * (n + 1))
-      ≤ ((23 / 27 : ℝ≥0∞) ^ 5) ^ (n + 1) := by
+  calc (validBaseSpec d.p d.q).rejectProb ^ (19 * (n + 1))
+      ≤ ((26 / 27 : ℝ≥0∞) ^ 19) ^ (n + 1) := by
         rw [← pow_mul]
         exact pow_le_pow_left (validBaseSpec_rejectProb_le d) _
-    _ ≤ (1 / 2 : ℝ≥0∞) ^ (n + 1) := pow_le_pow_left h5 _
+    _ ≤ (1 / 2 : ℝ≥0∞) ^ (n + 1) := pow_le_pow_left h19 _
     _ = ((1 / 2 ^ (n + 1) : ℝ≥0) : ℝ≥0∞) := by
         simp [one_div, ENNReal.inv_pow, ENNReal.coe_inv (pow_ne_zero _ two_ne_zero)]
 
@@ -510,22 +620,13 @@ theorem isValidBase_of_mem_support_sampleValidBase (d : ModulusDesc) (n : ℕ) {
   obtain ⟨o, ho, hget⟩ := hg
   cases o with
   | none =>
-    rw [Option.getD_none] at hget
-    rw [← hget]
-    exact isValidBase_fallbackValidBase d
+    simpa only [Option.getD_none, ← hget] using isValidBase_fallbackValidBase d
   | some a =>
     rw [Option.getD_some] at hget
     subst hget
-    rw [PMF.mem_support_iff, BlockRejectionSpec.runTrials_some] at ho
-    have hsingle : (validBaseSpec d.p d.q).singleLaw (some a) ≠ 0 :=
-      left_ne_zero_of_mul ho
-    rw [← PMF.mem_support_iff, BlockRejectionSpec.singleLaw, PMF.mem_support_map_iff] at hsingle
-    obtain ⟨w, _, hw⟩ := hsingle
-    simp only [validBaseSpec] at hw
-    by_cases hv : isValidBase d.p d.q (BitString.binaryValue w) = true
-    · simp only [hv, ↓reduceIte, Option.some.injEq] at hw
-      rwa [← hw]
-    · simp [hv] at hw
+    rw [PMF.mem_support_iff, BlockRejectionSpec.runTrials_some, validBaseSpec_singleLaw_some] at ho
+    by_contra hnv
+    simp [hnv] at ho
 
 /-! ### Modulus-driven key generation and homomorphic multiplication -/
 
@@ -572,7 +673,7 @@ private theorem computableInPolyTime_fallbackValidBase :
     exact ComputableInPolyTime.crtCombine' h.fst' h.snd'.fst' h.snd'.snd'.fst'
       h.snd'.snd'.snd'.fst' h.snd'.snd'.snd'.snd'
   have hsq : ∀ p : ℕ, p ^ 2 = p * p := sq
-  simp only [fallbackValidBase, hsq]
+  simp only [fallbackValidBase, fallbackBasePSq, hsq]
   realize_ppt
 
 /-- `sampleValidBase` is uniformly strict PPT in `(n, p, q)`. -/
@@ -586,7 +687,7 @@ theorem isPPTOn_sampleValidBase {α : Type} {input : α ↪ List Bool} {n p q : 
     hsq ▸ ComputableInPolyTime.binary_mul' hp hp
   have hmod : ComputableInPolyTime (fun x => modulus (p x) (q x)) input encNat :=
     ComputableInPolyTime.binary_mul' hpsq hq
-  have htrials : ComputableInPolyTime (fun x => 5 * (n x + 1)) input encUnary := by fun_prop
+  have htrials : ComputableInPolyTime (fun x => 19 * (n x + 1)) input encUnary := by fun_prop
   have hwidth : ComputableInPolyTime (fun x => (validBaseSpec (p x) (q x)).width) input encUnary :=
     (ComputableInPolyTime.encoding_length encNat).comp hmod
   have hatt : ComputableInPolyTime (fun pair : α × List Bool =>

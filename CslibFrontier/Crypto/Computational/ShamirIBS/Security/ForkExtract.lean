@@ -591,7 +591,7 @@ private theorem shamirFork_verify_modEq (desc : RSADesc) (idVal c : ℕ) (sig : 
     (hver : verifyWord desc.publicKey idVal c sig = true) :
     Nat.Coprime (decodeSig sig).1 desc.modulus ∧ Nat.Coprime (decodeSig sig).2 desc.modulus ∧
       (decodeSig sig).2 ^ desc.e ≡ idVal * (decodeSig sig).1 ^ c [MOD desc.modulus] := by
-  obtain ⟨_, _, _, _, _, _, htc, hsc, hvr⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, htc, hsc, hvr⟩ :=
     (verifyWord_eq_true_iff_verify desc.publicKey idVal c sig).mp hver
   have hc := congrArg (fun a : (ZMod desc.modulus)ˣ => (a : ZMod desc.modulus)) hvr
   simp only [Units.val_pow_eq_pow_val, Units.val_mul, ZMod.coe_unitOfCoprime] at hc

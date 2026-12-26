@@ -177,7 +177,8 @@ theorem weakCmaConcreteSlack_lt_one {n : ℕ} (hn : 2 ≤ n) : weakCmaConcreteSl
   WithinControlProfile (encProd encUnary P.G₀.encDesc) (encProd (encList encNat) A.encState)
       n B.1 (fun x => A.commit x.1 x.2) ∧
     WithinControlProfile
-      (encProd encUnary (encProd (encPublicKey P) (encProd (encList encBits) A.encState)))
+      (encProd encUnary
+        (encProd (encPublicKey P) (encProd (encList (encSilentOption encBits)) A.encState)))
       (encProd encNat encBits) n B.2 (fun ⟨k, pk, sigs, st⟩ => A.forge k pk sigs st)
 
 /-- Every uniform strict-PPT `WeakForger` satisfies `WithinWeakControl` for some pair of
@@ -245,20 +246,23 @@ private theorem computesInControlTimeOn_pullback {α β α' β' : Type}
 
 private noncomputable def qsdhPrepForge (P : PairingGroupFamily) (deg : ℕ → ℕ) {St : Type}
     (z : ((ℕ × QSDHInput P) × (List ℕ × St)) × ℕ) :
-    ℕ × PublicKey P × List (List Bool) × St :=
+    ℕ × PublicKey P × List (Option (List Bool)) × St :=
   let x := z.1.1
   let msgs := z.1.2.1
   let st := z.1.2.2
   let β := z.2
   if deg x.1 < msgs.length then
     (x.1, ⟨x.2.desc, [], x.2.uWord⟩, [], st)
+  else if x.2.uWord == P.G₁.encode x.2.desc 0 then
+    (x.1, ⟨x.2.desc, [], x.2.uWord⟩, [], st)
   else
-    match qsdhFindZero P x.2.desc x.2.powers msgs with
+    let q := P.G₀.order x.2.desc
+    let validMsgs := msgs.filter fun m => decide (m < q)
+    match qsdhFindZero P x.2.desc x.2.powers validMsgs with
     | some _ => (x.1, ⟨x.2.desc, [], x.2.uWord⟩, [], st)
     | none =>
-      let q := P.G₀.order x.2.desc
       let cap := P.G₀.elemLenBound x.2.desc
-      let f := polyProd q β msgs
+      let f := polyProd q β validMsgs
       let g₀Word := P.G₀.evalPowers cap x.2.desc f x.2.powers
       let sigs := qsdhSimSignatures P cap x.2.desc x.2.powers f msgs
       (x.1, ⟨x.2.desc, g₀Word, x.2.uWord⟩, sigs, st)
@@ -272,13 +276,16 @@ private noncomputable def qsdhPost (P : PairingGroupFamily) (deg : ℕ → ℕ)
   let σWord := w.2.2
   if deg x.1 < msgs.length then
     (0, [])
+  else if x.2.uWord == P.G₁.encode x.2.desc 0 then
+    (1, x.2.powers.getD 0 [])
   else
-    match qsdhFindZero P x.2.desc x.2.powers msgs with
+    let q := P.G₀.order x.2.desc
+    let validMsgs := msgs.filter fun m => decide (m < q)
+    match qsdhFindZero P x.2.desc x.2.powers validMsgs with
     | some m => (m + 1, x.2.powers.getD 0 [])
     | none =>
-      let q := P.G₀.order x.2.desc
       let cap := P.G₀.elemLenBound x.2.desc
-      let f := polyProd q β msgs
+      let f := polyProd q β validMsgs
       qsdhFinish P cap x.2.desc x.2.powers f mStar σWord
 
 private theorem computableInPolyTime_qsdhPrepForge (P : PairingGroupFamily) {deg : ℕ → ℕ}
@@ -286,7 +293,8 @@ private theorem computableInPolyTime_qsdhPrepForge (P : PairingGroupFamily) {deg
     ComputableInPolyTime (qsdhPrepForge P deg (St := List Bool))
       (encProd (encProd (encProd encUnary (encQSDHInput P)) (encProd (encList encNat) encBits))
         encNat)
-      (encProd encUnary (encProd (encPublicKey P) (encProd (encList encBits) encBits))) := by
+      (encProd encUnary
+        (encProd (encPublicKey P) (encProd (encList (encSilentOption encBits)) encBits))) := by
   realize_ppt [qsdhPrepForge, qsdhFindZero, qsdhSimSignatures]
 
 private theorem computableInPolyTime_qsdhPost (P : PairingGroupFamily) {deg : ℕ → ℕ}
@@ -312,13 +320,17 @@ private theorem eval_qsdhAdversary_eq_straightLine (P : PairingGroupFamily) (deg
   funext ⟨msgs, st⟩
   by_cases hlen : deg x.1 < msgs.length
   · simp [hlen, qsdhPost, PMF.bind_const]
-  · cases hzero : qsdhFindZero P x.2.desc x.2.powers msgs with
-    | some m => simp [hlen, hzero, qsdhPost, PMF.bind_const]
-    | none =>
-      simp only [hlen, ↓reduceIte, ProbComp.eval_bind]
-      congr 1
-      funext β
-      simp only [qsdhPrepForge, qsdhPost, hlen, ↓reduceIte, hzero, ProbComp.eval_pure]
+  · by_cases hu0 : (x.2.uWord == P.G₁.encode x.2.desc 0) = true
+    · simp [hlen, hu0, qsdhPost, PMF.bind_const]
+    · cases hzero : qsdhFindZero P x.2.desc x.2.powers
+          (msgs.filter fun m => decide (m < P.G₀.order x.2.desc)) with
+      | some m => simp [hlen, hu0, hzero, qsdhPost, PMF.bind_const]
+      | none =>
+        simp only [hlen, hu0, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind]
+        congr 1
+        funext β
+        simp only [qsdhPrepForge, qsdhPost, hlen, hu0, Bool.false_eq_true, ↓reduceIte, hzero,
+          ProbComp.eval_pure]
 
 private theorem weakQSDHStep1_mono (c d : ℕ) (t : ℕ → ℕ) :
     Monotone (fun m => 3 * gluePoly c d m + stepEnvelope t (gluePoly c d m) + 4) :=
@@ -381,13 +393,15 @@ theorem exists_withinQSDHControl_qsdhAdversary (P : PairingGroupFamily) {deg : �
     le_rfl le_rfl (t₂ := fun z => 2 * gluePoly c d (encZ1 z).length) fun _ =>
       Nat.mul_le_mul_left 2 (gluePoly_mono (by omega) (by omega) le_rfl)
   have hs3a := computesInControlTimeOn_pullback (encA := encProd encZ1 encNat)
-    (encB := encProd encUnary (encProd (encPublicKey P) (encProd (encList encBits) A.encState)))
+    (encB := encProd encUnary
+      (encProd (encPublicKey P) (encProd (encList (encSilentOption encBits)) A.encState)))
     (prog := fun z => pure (qsdhPrepForge P deg z))
     fZ2 (fun p => (p.1, p.2.1, p.2.2.1, A.encState p.2.2.2)) (fun _ => rfl) (fun _ => rfl)
     (fun z => by
       simp only [ProbComp.eval_pure, PMF.pure_map, qsdhPrepForge, fZ2, fZ1]
       split_ifs <;> try rfl
-      cases qsdhFindZero P z.1.1.2.desc z.1.1.2.powers z.1.2.1 <;> rfl) h3aW
+      cases qsdhFindZero P z.1.1.2.desc z.1.1.2.powers
+        (z.1.2.1.filter fun m => decide (m < P.G₀.order z.1.1.2.desc)) <;> rfl) h3aW
   have hs3ab := hs3a.bind
     (t₂' := fun z => stepEnvelope B.2.profile (gluePoly c₃a d₃a (encProd encZ1 encNat z).length))
     hForge fun z p hp => by
@@ -618,9 +632,10 @@ theorem weakCmaGame_weakZeroQueryDLogForger_eq_pure_true (P : BiDecodablePairing
     PMF.monad_pure_eq_pure, ProbComp.eval_pure, PMF.pure_bind]
   refine PMF.bind_eq_pure_of_forall_mem_support fun d _ => ?_
   refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨pk, sk⟩ hkeys => ?_
-  obtain ⟨hpkd, -, hα1, hαlt, hg₀, hu⟩ := mem_support_weakKeyGen P.toPairingGroupFamily n d hkeys
+  obtain ⟨hpkd, -, hα1, hαlt, hx1, hxlt, hg₀, hu⟩ :=
+    mem_support_weakKeyGen P.toPairingGroupFamily n d hkeys
   rcases pk with ⟨d', g₀W, uW⟩
-  dsimp only at hpkd hα1 hαlt hg₀ hu
+  dsimp only at hpkd hα1 hαlt hx1 hxlt hg₀ hu
   subst d' g₀W uW
   have hq : (P.G₀.order d).Prime := P.G₀.prime_order d
   let q := P.G₀.order d
@@ -628,19 +643,22 @@ theorem weakCmaGame_weakZeroQueryDLogForger_eq_pure_true (P : BiDecodablePairing
   let mStar := (q - xNat % q + 1) % q
   have hxm : (sk.xNat : ZMod q) + (mStar : ZMod q) = 1 :=
     verify_zeroQueryDLog_scalar hq xNat sk.xNat (hExp d (sk.xNat : ZMod q))
-  have hα0 : (sk.αNat : ZMod q) ≠ 0 := by
-    intro h0
+  have hneOf (a : ℕ) (ha1 : 1 ≤ a) (halt : a < q) : (a : ZMod q) ≠ 0 := fun h0 => by
     have hval := congrArg ZMod.val h0
-    rw [ZMod.val_natCast_of_lt hαlt, ZMod.val_zero] at hval
+    rw [ZMod.val_natCast_of_lt halt, ZMod.val_zero] at hval
     omega
   have hg₀ne : P.G₀.encode d ((sk.αNat : ZMod q) • P.G₀.generator d) ≠ P.G₀.encode d 0 :=
-    fun h => hα0 (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h))
+    fun h => hneOf sk.αNat hα1 hαlt
+      (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h))
+  have hune : P.G₁.encode d ((sk.xNat : ZMod q) • P.G₁.generator d) ≠ P.G₁.encode d 0 :=
+    fun h => hneOf sk.xNat hx1 hxlt
+      (P.G₁.toFamily.smul_generator_injective d (by simpa using P.G₁.encode_injective d h))
   have hver : weakVerifyWord P ⟨d, P.G₀.encode d ((sk.αNat : ZMod q) • P.G₀.generator d),
       P.G₁.encode d ((sk.xNat : ZMod q) • P.G₁.generator d)⟩ mStar
       (P.G₀.encode d ((sk.αNat : ZMod q) • P.G₀.generator d)) = true := by
     rw [weakVerifyWord_eq_true_iff]
-    refine ⟨P.toDecodableG₀.isElem_encode d _, P.toDecodableG₀.isElem_encode d _, hg₀ne,
-      P.G₁Dec.isElem_encode d _, ?_⟩
+    refine ⟨Nat.mod_lt _ hq.pos, P.toDecodableG₀.isElem_encode d _,
+      P.toDecodableG₀.isElem_encode d _, hg₀ne, P.G₁Dec.isElem_encode d _, hune, ?_⟩
     rw [P.G₁.smul_encode, P.G₁.add_encode, ← add_smul, hxm, one_smul]
   dsimp only [mStar, xNat, q] at hver
   exact congrArg PMF.pure hver
@@ -756,10 +774,11 @@ private theorem fullVerifyWord_zeroQueryDLog (P : BiDecodablePairingGroupFamily)
     let x := decodeG1Exp (pk.desc, pk.uWord)
     let mStar := (q - x % q + 1) % q
     fullVerifyWord P pk mStar ⟨pk.g₀Word, 0⟩ = true := by
-  supp_cases hkeys [fullKeyGenWord] with ⟨γ, hγ, x, -, y, hy, rfl, rfl⟩
+  supp_cases hkeys [fullKeyGenWord] with ⟨γ, hγ, x, hx, y, hy, rfl, rfl⟩
   have hq : (P.G₀.order d).Prime := P.G₀.prime_order d
   let q := P.G₀.order d
   have hγ0 : (γ : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hγ
+  have hx0 : (x : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hx
   have hy0 : (y : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hy
   let xNat := decodeG1Exp (d, P.G₁.smul (d, x, P.G₁.encode d (P.G₁.generator d)))
   let mStar := (q - xNat % q + 1) % q
@@ -768,25 +787,25 @@ private theorem fullVerifyWord_zeroQueryDLog (P : BiDecodablePairingGroupFamily)
     rw [P.G₁.smul_encode]
   have hxm : (x : ZMod q) + (mStar : ZMod q) = 1 :=
     verify_zeroQueryDLog_scalar hq xNat x (hxEq ▸ hExp d (x : ZMod q))
-  have he0 : P.isElem₀ (d, P.G₀.encode d ((γ : ZMod q) • P.G₀.generator d)) = true :=
-    P.toDecodableG₀.isElem_encode d _
-  have hg₀ne : (P.G₀.encode d ((γ : ZMod q) • P.G₀.generator d) != P.G₀.encode d 0) = true :=
-    bne_iff_ne.mpr fun h =>
-      hγ0 (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h))
-  have heU : P.isElem₁ (d, P.G₁.encode d ((x : ZMod q) • P.G₁.generator d)) = true :=
-    P.G₁Dec.isElem_encode d _
-  have heV : P.isElem₁ (d, P.G₁.encode d ((y : ZMod q) • P.G₁.generator d)) = true :=
-    P.G₁Dec.isElem_encode d _
-  have hvne : (P.G₁.encode d ((y : ZMod q) • P.G₁.generator d) != P.G₁.encode d 0) = true :=
-    bne_iff_ne.mpr fun h =>
-      hy0 (P.G₁.toFamily.smul_generator_injective d (by simpa using P.G₁.encode_injective d h))
-  dsimp only [mStar] at hxm
-  rw [hxEq] at hxm
-  dsimp only [q] at hxm
+  have hmLt : mStar < q := Nat.mod_lt _ hq.pos
+  have hg₀ne : P.G₀.encode d ((γ : ZMod q) • P.G₀.generator d) ≠ P.G₀.encode d 0 :=
+    fun h => hγ0 (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h))
+  have hune : P.G₁.encode d ((x : ZMod q) • P.G₁.generator d) ≠ P.G₁.encode d 0 :=
+    fun h => hx0 (P.G₁.toFamily.smul_generator_injective d
+      (by simpa using P.G₁.encode_injective d h))
+  have hvne : P.G₁.encode d ((y : ZMod q) • P.G₁.generator d) ≠ P.G₁.encode d 0 :=
+    fun h => hy0 (P.G₁.toFamily.smul_generator_injective d
+      (by simpa using P.G₁.encode_injective d h))
+  dsimp only [mStar] at hxm hmLt
+  rw [hxEq] at hxm hmLt
+  dsimp only [q] at hxm hmLt
   dsimp only
-  simp only [fullVerifyWord, hq.pos, decide_true, P.G₀.smul_encode, he0, hg₀ne, P.G₁.smul_encode,
-    heU, heV, hvne, P.G₁.add_encode, Bool.true_and, Nat.cast_zero, zero_smul, add_zero]
-  rw [← add_smul, hxm, one_smul, beq_self_eq_true]
+  rw [fullVerifyWord_eq_true_iff]
+  simp only [P.G₀.smul_encode, P.G₁.smul_encode, P.G₁.add_encode, Nat.cast_zero, zero_smul,
+    add_zero]
+  refine ⟨hmLt, hq.pos, P.toDecodableG₀.isElem_encode d _, P.toDecodableG₀.isElem_encode d _,
+    hg₀ne, P.G₁Dec.isElem_encode d _, hune, P.G₁Dec.isElem_encode d _, hvne, ?_⟩
+  rw [← add_smul, hxm, one_smul]
 
 /-- `fullZeroQueryDLogForger` wins `fullEufCmaWordGame` with exact law `PMF.pure true`. -/
 theorem fullEufCmaWordGame_fullZeroQueryDLogForger_eq_pure_true (P : BiDecodablePairingGroupFamily)

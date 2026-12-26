@@ -11,11 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.Defs
 import CslibFrontier.Algorithms.Lean.MaxFlow.CapacitatedBipartite
 import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.HypergraphExcess
-import Mathlib.Data.Fintype.Pi
-import Mathlib.Data.Fintype.Sigma
 import Mathlib.Tactic.Positivity
-import Mathlib.Topology.Compactness.Compact
-import Mathlib.Topology.Constructions
 
 /-!
 # Deterministic `L`-List One-Inclusion Orientations and Optimal Learners
@@ -37,7 +33,8 @@ Charikar and Pabst 2023) over arbitrary (possibly uncountable) domains and label
 - `exists_listOneInclusionLearner_leaveOneOut` (**Theorem 7**): deterministic sample-consistent
   `L`-list learner incurring at most `d` leave-one-out mistakes on every `(m + 1)`-tuple.
 - `exists_listOneInclusionLearner_expectedError_le` (**Corollary 8**): deterministic `L`-list
-  learner achieving expected `L`-list error at most `d / (m + 1)` on every discrete distribution.
+  learner achieving expected `L`-list error at most `d / (m + 1)` on every discrete probability
+  distribution `p : PMF α`.
 
 ## References
 
@@ -52,6 +49,7 @@ Charikar and Pabst 2023) over arbitrary (possibly uncountable) domains and label
 public section
 
 open Finset BigOperators
+open scoped ENNReal
 
 namespace Cslib.MachineLearning.PACLearning
 
@@ -61,50 +59,58 @@ private theorem expectedError_le_of_leaveOneOut_le {α β : Type*} [DecidableEq 
       (Finset.univ.filter fun k : Fin (m + 1) =>
         c (x k) ∉ A (fun j : Fin m =>
           (x (k.succAbove j), c (x (k.succAbove j)))) (x k)).card ≤ d)
-    (D : Finset α) (p : α → ℝ) (hp0 : ∀ z ∈ D, 0 ≤ p z) (hp1 : ∑ z ∈ D, p z = 1) :
-    discreteExpectedListError D p A c ≤ (d : ℝ) / ((m : ℝ) + 1) := by
+    (p : PMF α) :
+    discreteExpectedListError p A c ≤ (d : ℝ) / ((m : ℝ) + 1) := by
   classical
-  let pred (x : Fin (m + 1) → D) (k : Fin (m + 1)) : Prop :=
-    c (x k).val ∈ A (fun j : Fin m =>
-      ((x (k.succAbove j)).val, c (x (k.succAbove j)).val)) (x k).val
-  let err (x : Fin (m + 1) → D) (k : Fin (m + 1)) : ℝ := if pred x k then 0 else 1
+  let errE (y : Fin m → α) (z : α) : ℝ≥0∞ :=
+    if c z ∈ A (fun j : Fin m => (y j, c (y j))) z then 0 else 1
+  let looE (x : Fin (m + 1) → α) (k : Fin (m + 1)) : ℝ≥0∞ :=
+    errE (fun j : Fin m => x (k.succAbove j)) (x k)
+  let I : ℝ≥0∞ := ∑' y : Fin m → α, Cslib.Probability.PMF.iid p m y * ∑' z : α, p z * errE y z
   have hexch (k : Fin (m + 1)) :
-      ∑ x : Fin (m + 1) → D, (∏ i : Fin (m + 1), p (x i).val) * err x k =
-      discreteExpectedListError D p A c := by
-    let e : (D × (Fin m → D)) ≃ (Fin (m + 1) → D) := Fin.insertNthEquiv (fun _ => D) k
-    rw [← Fintype.sum_equiv e (fun q => (∏ i : Fin (m + 1), p (e q i).val) * err (e q) k)
-      _ fun _ => rfl, Fintype.sum_prod_type_right]
-    unfold discreteExpectedListError
-    refine Finset.sum_congr rfl fun y _ => ?_
-    rw [Finset.mul_sum, ← Finset.sum_coe_sort D]
-    refine Finset.sum_congr rfl fun z _ => ?_
-    rw [Fin.prod_univ_succAbove _ k]
-    simp only [err, pred, e, Fin.insertNthEquiv_apply, Fin.insertNth_apply_same,
+      (∑' x : Fin (m + 1) → α, Cslib.Probability.PMF.iid p (m + 1) x * looE x k) = I := by
+    let e : (α × (Fin m → α)) ≃ (Fin (m + 1) → α) := Fin.insertNthEquiv (fun _ => α) k
+    rw [← e.tsum_eq, tsum_prod', tsum_comm]
+    refine tsum_congr fun y => ?_
+    rw [← ENNReal.tsum_mul_left]
+    refine tsum_congr fun z => ?_
+    rw [Cslib.Probability.PMF.iid_apply, Fin.prod_univ_succAbove _ k,
+      Cslib.Probability.PMF.iid_apply]
+    simp only [e, looE, Fin.insertNthEquiv_apply, Fin.insertNth_apply_same,
       Fin.insertNth_apply_succAbove]
-    by_cases hmem : c z.val ∈ A (fun j : Fin m => ((y j).val, c (y j).val)) z.val <;>
-      simp only [hmem, ↓reduceIte, mul_zero, mul_one]
     ring
-  rw [le_div_iff₀ (by positivity : (0 : ℝ) < (m : ℝ) + 1)]
-  calc discreteExpectedListError D p A c * ((m : ℝ) + 1)
-      = ∑ k : Fin (m + 1), ∑ x : Fin (m + 1) → D, (∏ i : Fin (m + 1), p (x i).val) * err x k := by
-          simp_rw [hexch]
-          rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-            Nat.cast_add, Nat.cast_one, mul_comm]
-    _ = ∑ x : Fin (m + 1) → D, (∏ i : Fin (m + 1), p (x i).val) * ∑ k : Fin (m + 1), err x k := by
-          rw [Finset.sum_comm]
-          exact Finset.sum_congr rfl fun _ _ => (Finset.mul_sum ..).symm
-    _ ≤ ∑ x : Fin (m + 1) → D, (∏ i : Fin (m + 1), p (x i).val) * (d : ℝ) :=
-          Finset.sum_le_sum fun x _ => mul_le_mul_of_nonneg_left
-            ((Finset.sum_congr rfl (g := fun k => if ¬ pred x k then (1 : ℝ) else 0) fun k _ => by
-                by_cases h : pred x k <;>
-                  simp only [err, h, ↓reduceIte, not_true_eq_false, not_false_eq_true]).trans_le <|
-              (Finset.sum_boole (s := Finset.univ)
-                (p := fun k : Fin (m + 1) => ¬ pred x k)).trans_le
-                (Nat.cast_le.mpr (hloo fun i => (x i).val)))
-            (Finset.prod_nonneg fun i _ => hp0 (x i).val (x i).property)
-    _ = (d : ℝ) := by
-          rw [← Finset.sum_mul, (Fintype.prod_sum fun (_ : Fin (m + 1)) (z : D) => p z.val).symm,
-            Finset.prod_eq_one fun _ _ => by rwa [Finset.sum_coe_sort D p], one_mul]
+  have hmul : ((m + 1 : ℕ) : ℝ≥0∞) * I ≤ d := by
+    calc ((m + 1 : ℕ) : ℝ≥0∞) * I
+        = ∑ k : Fin (m + 1), ∑' x : Fin (m + 1) → α,
+            Cslib.Probability.PMF.iid p (m + 1) x * looE x k := by
+            simp_rw [hexch]
+            rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+      _ = ∑' x : Fin (m + 1) → α,
+            Cslib.Probability.PMF.iid p (m + 1) x * ∑ k : Fin (m + 1), looE x k := by
+            rw [← Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
+            exact tsum_congr fun _ => (Finset.mul_sum ..).symm
+      _ ≤ ∑' x : Fin (m + 1) → α, Cslib.Probability.PMF.iid p (m + 1) x * (d : ℝ≥0∞) :=
+            tsum_le_tsum fun x => mul_le_mul_right (by
+              have hsum : ∑ k : Fin (m + 1), looE x k =
+                  ((Finset.univ.filter fun k : Fin (m + 1) =>
+                    c (x k) ∉ A (fun j : Fin m =>
+                      (x (k.succAbove j), c (x (k.succAbove j)))) (x k)).card : ℝ≥0∞) := by
+                rw [Finset.card_filter, Nat.cast_sum]
+                refine Finset.sum_congr rfl fun k _ => ?_
+                simp only [looE, errE]
+                split_ifs <;> simp
+              exact hsum ▸ Nat.cast_le.mpr (hloo x)) _
+      _ = (d : ℝ≥0∞) := by
+            rw [ENNReal.tsum_mul_right, (Cslib.Probability.PMF.iid p (m + 1)).tsum_coe, one_mul]
+  have hreal := ENNReal.toReal_mono (ENNReal.natCast_ne_top d) hmul
+  rw [ENNReal.toReal_mul, ENNReal.toReal_natCast, ENNReal.toReal_natCast, Nat.cast_add,
+    Nat.cast_one] at hreal
+  rw [discreteExpectedListError_eq_toReal_tsum, le_div_iff₀ (by positivity : (0 : ℝ) < (m : ℝ) + 1),
+    mul_comm]
+  convert hreal using 3
+  exact tsum_congr fun _ => congrArg _ <| tsum_congr fun _ => by
+    dsimp only [errE]
+    split_ifs <;> rfl
 
 private theorem orientation_hall_condition {ι β : Type*} [Fintype ι] [DecidableEq ι]
     [DecidableEq (ι → β)] {L d : ℕ} (hL : 1 ≤ L) (C : Finset (ι → β))
@@ -425,17 +431,15 @@ theorem exists_listOneInclusionLearner_leaveOneOut {α β : Type*} [DecidableEq 
 /-- **Corollary 8 (Exact Expected `L`-List Error Upper Bound `≤ d / (m + 1)`):** For arbitrary
 `α, β`, `L ≥ 1`, `C : ConceptClass α β` with `HasListDSDimLe L d C`, and any sample size `m : ℕ`,
 there exists a deterministic `L`-list learner `A` whose expected `L`-list error is at most
-`d / (m + 1)` for every target `c ∈ C` and every discrete probability distribution `(D, p)`. -/
+`d / (m + 1)` for every target `c ∈ C` and every discrete probability distribution `p : PMF α`. -/
 theorem exists_listOneInclusionLearner_expectedError_le {α β : Type*}
     {L d : ℕ} (hL : 1 ≤ L) (C : ConceptClass α β) (hC : HasListDSDimLe L d C) (m : ℕ) :
     ∃ A : LabeledSample α β m → α → Finset β,
       (∀ S x, (A S x).card ≤ L) ∧
-      ∀ c ∈ C, ∀ (D : Finset α) (p : α → ℝ),
-        (∀ z ∈ D, 0 ≤ p z) → (∑ z ∈ D, p z = 1) →
-        discreteExpectedListError D p A c ≤ (d : ℝ) / ((m : ℝ) + 1) := by
+      ∀ c ∈ C, ∀ p : PMF α,
+        discreteExpectedListError p A c ≤ (d : ℝ) / ((m : ℝ) + 1) := by
   classical
   obtain ⟨A, hAcard, _, hAloo⟩ := exists_listOneInclusionLearner_leaveOneOut hL C hC m
-  exact ⟨A, hAcard, fun c hcC D p hp0 hp1 =>
-    expectedError_le_of_leaveOneOut_le A c (hAloo c hcC) D p hp0 hp1⟩
+  exact ⟨A, hAcard, fun c hcC p => expectedError_le_of_leaveOneOut_le A c (hAloo c hcC) p⟩
 
 end Cslib.MachineLearning.PACLearning
