@@ -10338,6 +10338,11 @@ In [KhintchineKahane](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKah
 In [PolynomialThresholdWeight](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThresholdWeight.lean), Theorem 5.2 takes a nonzero form `ℓ` of degree at most one with `0 ≤ f(x) ℓ(x)` for every `x`, so `ℓ` may vanish on the cube and the p. 114 perturbation remark is not needed; the case `IsPTF 1 f` is a corollary.
 §1.7, pp. 35–36, Exercise 1.9 (the multilinear representation of a Boolean function over `{0, 1}`; (c) its coefficients are integers) and p. 36, Exercise 1.11 ((b) a Boolean function with `deg(f) = k ≥ 1` has Fourier coefficients that are integer multiples of `2^{1−k}`).
 [LowDegreeGranularity](../CslibFrontier/Foundations/BooleanAnalysis/LowDegreeGranularity.lean) assumes `deg(f) ≤ k` and also covers `k = 0`, where the coefficients are integers; its integer-valued lemma, coefficients in multiples of `2^{−k}` for degree at most `k`, uses part (c) of Exercise 1.9 through the Möbius coefficients, and the passage to signs is part (d).
+§3.6, p. 89, Exercise 3.32 (arXiv:2105.10386v1).
+[SparseGranularity](../CslibFrontier/Foundations/BooleanAnalysis/SparseGranularity.lean) preserves a coefficient by averaging against the corresponding restricted character on a parity kernel.
+For a Boolean sign function of Fourier sparsity `s > 1`, each coefficient is an integer multiple of `2^(1-floor(log₂ s))`.
+The proof inducts on the logarithmic support bound, using signed translations that cancel at least half the coefficients, in place of the dimension induction requested in part (b).
+Parseval excludes sparsities 2, 3, 5, 6, 7 and 9.
 §3.6, pp. 88–89, Exercises 3.29 and 3.34 (arXiv:2105.10386v1).
 [ConditionalDensity](../CslibFrontier/Foundations/BooleanAnalysis/ConditionalDensity.lean) verifies the marginal and conditional densities by testing against arbitrary functions.
 The conditional law divides the density restricted to a positive-mass pattern by the average over that pattern's completions.
