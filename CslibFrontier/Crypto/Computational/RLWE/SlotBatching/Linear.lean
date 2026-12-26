@@ -289,7 +289,9 @@ private theorem abs_sum_galois_le {m k B : ℕ} {p : Negacyclic ℤ (2 ^ m)}
       (fun r _ => abs_galoisAutomorph_le (Odd.pow odd_five)
         (coprime_odd_two_pow (Odd.pow odd_five)) hp i)
 
-private theorem abs_add_swap_le {m B : ℕ} {p : Negacyclic ℤ (2 ^ m)} (hp : ∀ i, |p.coeffs i| ≤ B)
+/-- Adding the conjugation row swap `τ_{2 * 2 ^ m - 1}` at most doubles the coefficientwise `ℓ_∞`
+norm. -/
+theorem abs_add_swap_le {m B : ℕ} {p : Negacyclic ℤ (2 ^ m)} (hp : ∀ i, |p.coeffs i| ≤ B)
     (i : Fin (2 ^ m)) :
     |(p + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p).coeffs i| ≤
       ((2 * B : ℕ) : ℤ) := by
@@ -613,7 +615,8 @@ theorem fullLinear_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η
 
 /-! ### Plaintext Slotwise Identities -/
 
-private theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+/-- Summing all `2 ^ (m - 1)` column rotations `5 ^ r` recovers the row sum in every slot. -/
+theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (a : Negacyclic (ZMod t) (2 ^ m))
     (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     batchEquiv hm ζ hprim

@@ -342,7 +342,9 @@ theorem totalSumsCt_phase_eq {m q : ℕ} (b ℓ η B_ksk k : ℕ)
   refine ⟨e_ks, ?_, hbd⟩
   rw [hph_out, ← mapPoly_totalSumsPoly, map_sub, natCast_zsmul, map_nsmul, Nat.cast_smul_eq_nsmul]
 
-private theorem abs_totalSumsPoly_le {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
+/-- Coefficientwise `ℓ_∞` bound on `totalSumsPoly m k p`: `k` doubling steps scale the bound by at
+most `2 ^ k`. -/
+theorem abs_totalSumsPoly_le {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
     (hp : ∀ i : Fin (2 ^ m), |p.coeffs i| ≤ B) :
     ∀ i : Fin (2 ^ m), |(totalSumsPoly m k p).coeffs i| ≤ (2 ^ k * B : ℕ) := by
   induction k with
