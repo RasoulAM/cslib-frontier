@@ -370,55 +370,6 @@ private theorem foldl_rowSum_eq_totalSumsCt {m q : ℕ} (b ℓ : ℕ) :
       rw [foldl_rowSum_eq_totalSumsCt b ℓ k (fun r => rotPow2 r.castSucc) ct,
         totalSumsCt, materializeCiphertext_eq, rotStep_of_ne_zero b ℓ (Nat.two_pow_pos k).ne']
 
-private theorem rotStep_phase_and_noise_le {m q b ℓ η B_ksk : ℕ} [NeZero q] (hq : q ≤ 2 ^ (ℓ * b))
-    (s : Negacyclic (ZMod q) (2 ^ m)) (r : ℕ) (ksk : KeySwitchKey (2 ^ m) q ℓ)
-    (c : Ciphertext (2 ^ m) q) (w : Negacyclic ℤ (2 ^ m)) (hc : c.phase s = castPoly w)
-    (hksk : r ≠ 0 → ∃ e_i : Fin ℓ → Negacyclic ℤ (2 ^ m),
-      IsKSK b s (galoisAutomorph (5 ^ r) (Odd.pow odd_five) s) ksk (fun k => (η : ℤ) • e_i k) ∧
-      ∀ k l, |(e_i k).coeffs l| ≤ B_ksk) :
-    ∃ e : Negacyclic ℤ (2 ^ m),
-      (rotStep b ℓ r ksk c).phase s =
-        castPoly (galoisAutomorph (5 ^ r) (Odd.pow odd_five) w + (η : ℤ) • e) ∧
-      ∀ l, |e.coeffs l| ≤
-        ((if r = 0 then 0 else ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk : ℕ) : ℤ) := by
-  by_cases hr : r = 0
-  · subst hr
-    exact ⟨0, by simp [rotStep, hc, galoisAutomorph_one], fun _ => by simp⟩
-  · obtain ⟨e_i, hi, hei⟩ := hksk hr
-    obtain ⟨e, hp, he⟩ := phase_automorph_scaled_le b ℓ η B_ksk hq (5 ^ r) (Odd.pow odd_five)
-      s ksk e_i hi hei c
-    refine ⟨-e, ?_, fun l => by simpa [hr] using he l⟩
-    simp only [rotStep_of_ne_zero b ℓ hr, hp, hc, ← mapPoly_galoisAutomorph, smul_neg,
-      ← sub_eq_add_neg, map_sub]
-
-private theorem bgv_decrypt_scaled {m t q B_v B_e : ℕ} (s : Negacyclic (ZMod q) (2 ^ m))
-    (ct : Ciphertext (2 ^ m) q) (p e_ks : Negacyclic ℤ (2 ^ m))
-    (hp : ct.phase s = castPoly (p + (t : ℤ) • e_ks))
-    (hv : ∀ i, |p.coeffs i| ≤ B_v) (he : ∀ i, |e_ks.coeffs i| ≤ B_e)
-    (hdec : 2 * (B_v + B_e * (t : ℕ)) < q) :
-    BGV.decrypt t s ct = castPoly (q := t) p := by
-  refine BGV.decrypt_of_phase s ct _ _ hp ?_ fun i => by
-    have hbd := abs_add_nat_bound hv (BGV.abs_natSmul_coeffs_le he (t := t)) i
-    have hq' : ((2 * (B_v + B_e * t) : ℕ) : ℤ) < (q : ℤ) := Int.ofNat_lt.mpr hdec
-    push_cast at hbd hq'
-    linarith
-  simp only [map_add, BGV.castPoly_smul_nat, CharP.cast_eq_zero, zero_smul, add_zero]
-
-private theorem bfv_decrypt_scaled {m t q B_m B_v B_e : ℕ} (s : Negacyclic (ZMod q) (2 ^ m))
-    (ct : Ciphertext (2 ^ m) q) (mOut vOut e_ks : Negacyclic ℤ (2 ^ m))
-    (hp : ct.phase s = castPoly ((BFV.delta q t : ℤ) • mOut + (vOut + e_ks)))
-    (hm : ∀ i, |mOut.coeffs i| ≤ B_m) (hv : ∀ i, |vOut.coeffs i| ≤ B_v)
-    (he : ∀ i, |e_ks.coeffs i| ≤ B_e) (hdec : 2 * (t * (B_v + B_e) + (q % t) * B_m) < q) :
-    BFV.decrypt t s ct = castPoly (q := t) mOut := by
-  refine BFV.decrypt_correct_int s ct mOut (vOut + e_ks) hp fun i => ?_
-  have hve := abs_add_nat_bound hv he i
-  have hq' : ((2 * (t * (B_v + B_e) + (q % t) * B_m) : ℕ) : ℤ) < (q : ℤ) := Int.ofNat_lt.mpr hdec
-  push_cast at hve hq' ⊢
-  have h1 := mul_le_mul_of_nonneg_left hve (Int.natCast_nonneg t)
-  have h2 := mul_le_mul_of_nonneg_left (hm i) (Int.natCast_nonneg (q % t))
-  push_cast at h2
-  linarith
-
 /-! ### Unified Phase and Noise Bounds -/
 
 /-- Exact `η`-scaled phase and key-switching `ℓ_∞` noise bound for `rowSum`: the phase sums
@@ -729,7 +680,7 @@ theorem bfv_batchEquiv_decrypt_rowSum
     (fun r => by simpa using hrot r) he_rot ct _ hph
   let m0 := BFV.plainLift ((batchEquiv hm ζ hprim).symm u)
   let mOut := ∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) m0
-  have hdec_eq := bfv_decrypt_scaled s _ mOut
+  have hdec_eq := BFV.decrypt_scaled s _ mOut
     (∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) v) e_ks
     (by rw [hp]; congr 1; simp [mOut, m0, Finset.sum_add_distrib, Finset.smul_sum, add_assoc])
     (abs_sum_galois_le (BFV.abs_plainLift_le ((batchEquiv hm ζ hprim).symm u)))
@@ -768,7 +719,7 @@ theorem bfv_batchEquiv_decrypt_totalSum
       (2 * 2 ^ (m - 1) - 1) * (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk)) +
       (q % t) * (2 * (2 ^ (m - 1) * (t - 1)))) < q := by
     simpa only [← mul_assoc, mul_pow_sub_one (by omega : m ≠ 0) 2] using hdec
-  have hdec_eq := bfv_decrypt_scaled s _ mOut
+  have hdec_eq := BFV.decrypt_scaled s _ mOut
     (vRs + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) vRs) e_ks
     (by rw [hp]; congr 1; simp only [mOut, mRs, vRs, m0, map_add, map_sum, map_zsmul,
         Finset.sum_add_distrib, Finset.smul_sum, smul_add, Nat.cast_one, one_zsmul]; abel)
@@ -800,7 +751,7 @@ theorem bgv_batchEquiv_decrypt_rowSum
   have : NeZero q := ⟨by omega⟩
   obtain ⟨e_ks, hp, he⟩ := rowSum_phase_and_noise_le b ℓ t B_ksk hq s rotPow2 e_rot hrot he_rot
     ct v hph
-  have hdec_eq := bgv_decrypt_scaled s _ _ e_ks hp (abs_sum_galois_le hv) he hdec
+  have hdec_eq := BGV.decrypt_scaled s _ _ e_ks hp (abs_sum_galois_le hv) he hdec
   have hm_cast : castPoly (q := t)
       (∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) v) =
       ∑ r : Fin (2 ^ (m - 1)),
@@ -832,7 +783,7 @@ theorem bgv_batchEquiv_decrypt_totalSum
       (2 * 2 ^ (m - 1) - 1) * (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) * t) < q := by
     simpa only [← mul_assoc, mul_pow_sub_one (by omega : m ≠ 0) 2] using hdec
   let rs := ∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) v
-  have hdec_eq := bgv_decrypt_scaled s _ _ e_ks hp (abs_add_swap_le (abs_sum_galois_le hv)) he hdec'
+  have hdec_eq := BGV.decrypt_scaled s _ _ e_ks hp (abs_add_swap_le (abs_sum_galois_le hv)) he hdec'
   have hm_cast : castPoly (q := t)
       (rs + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) rs) =
       (∑ r : Fin (2 ^ (m - 1)),
@@ -889,7 +840,7 @@ theorem bfv_batchEquiv_decrypt_bsgsDiag
     (fun j hj => by simpa using hbaby j hj) he_baby giantKeys e_giant
     (fun i hi => by simpa using hgiant i hi) he_giant diagPt hdiag_bd ct _ hph
   let m0 := BFV.plainLift ((batchEquiv hm ζ hprim).symm u)
-  have hdec_eq := bfv_decrypt_scaled s _ (bsgsPoly diagPt m0) (bsgsPoly diagPt v) e_ks
+  have hdec_eq := BFV.decrypt_scaled s _ (bsgsPoly diagPt m0) (bsgsPoly diagPt v) e_ks
     (by rw [hp]; congr 1; rw [bsgsPoly_add, bsgsPoly_zsmul, Nat.cast_one, one_zsmul, add_assoc])
     (abs_bsgsPoly_le hdiag_bd (BFV.abs_plainLift_le ((batchEquiv hm ζ hprim).symm u)))
     (abs_bsgsPoly_le hdiag_bd hv) he hdec
@@ -926,7 +877,7 @@ theorem bgv_batchEquiv_decrypt_bsgsDiag
   have : NeZero q := ⟨by omega⟩
   obtain ⟨e_ks, hp, he⟩ := bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ t B_ksk B_d hq s babyKeys e_baby
     hbaby he_baby giantKeys e_giant hgiant he_giant diagPt hdiag_bd ct v hph
-  have hdec_eq := bgv_decrypt_scaled s _ _ e_ks hp (abs_bsgsPoly_le hdiag_bd hv) he hdec
+  have hdec_eq := BGV.decrypt_scaled s _ _ e_ks hp (abs_bsgsPoly_le hdiag_bd hv) he hdec
   rw [hdec_eq, castPoly, mapPoly_bsgsPoly, hmu,
     show (fun i j => castPoly (q := t) (diagPt i j)) =
       fun i j => diagPoly hm ζ hprim n₁ i.val j.val M from
@@ -979,7 +930,7 @@ theorem bfv_batchEquiv_decrypt_fullLinear
         (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk)) +
       (q % t) * (n₂ * n₁ * 2 ^ m * B_d * (t - 1) + n₂ * n₁ * 2 ^ m * B_d * (t - 1))) < q := by
     simpa only [← two_mul] using hdec
-  have hdec_eq := bfv_decrypt_scaled s _ (bsgsPoly diagSame m0 + bsgsPoly diagCross (sw m0))
+  have hdec_eq := BFV.decrypt_scaled s _ (bsgsPoly diagSame m0 + bsgsPoly diagCross (sw m0))
     (bsgsPoly diagSame v + bsgsPoly diagCross (sw v)) e_ks
     (by rw [hp]; congr 1; simp only [sw, m0, map_add, map_zsmul, bsgsPoly_add, bsgsPoly_zsmul,
         smul_add, Nat.cast_one, one_zsmul]; abel)
@@ -1034,7 +985,7 @@ theorem bgv_batchEquiv_decrypt_fullLinear
       (2 * bsgsKsFactor (2 ^ m) n₁ n₂ B_d + n₂ * n₁ * 2 ^ m * B_d) *
         (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) * t) < q := by
     simpa only [← two_mul] using hdec
-  have hdec_eq := bgv_decrypt_scaled s _ _ e_ks hp
+  have hdec_eq := BGV.decrypt_scaled s _ _ e_ks hp
     (abs_add_nat_bound (abs_bsgsPoly_le hSame_bd hv)
       (abs_bsgsPoly_le hCross_bd (abs_galoisAutomorph_le (odd_two_mul_two_pow_sub_one m)
         (coprime_odd_two_pow (odd_two_mul_two_pow_sub_one m)) hv))) he hdec'
