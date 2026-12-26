@@ -65,6 +65,8 @@ least `36 * |encNat idOut|` bits to pay for the at most `32 * |encNat idOut| + 4
   certificates for shadow-state updates and `computeMul` eligibility.
 * `Cslib.Crypto.Protocols.UC.eval_exec_fHComMulWord_eq`: exact UC execution equivalence with
   `fHComMul`.
+* `Cslib.Crypto.Protocols.UC.fHComMulWord_polyBounded`: constant per-activation call budget `1`
+  for `fHComMulWord`.
 * `Cslib.Crypto.Protocols.UC.fHComMulWord_isPPT`,
   `Cslib.Crypto.Protocols.UC.fHComMulWord_exists_linear_step_cert`,
   `Cslib.Crypto.Protocols.UC.fHComMulWord_exists_linear_cert`: uniform strict-PPT certificate
@@ -430,6 +432,23 @@ def fHComMulWord (cap : ℕ → ℕ) :
   init κ C := pure (HComMulWordState.init (cap κ) C)
   onInput i x s := pure (s.stepInput i x)
   onBackdoor q s := s.stepBackdoor q
+
+/-- `fHComMulWord cap` makes at most `1` coin call per activation (`unifBool` on honest
+`computeMul`). -/
+theorem fHComMulWord_polyBounded (cap : ℕ → ℕ) :
+    (fHComMulWord cap).toProtocol.PolyBounded 1 := fun _ _ => by
+  rw [Polynomial.eval_one]
+  refine ⟨OracleComp.IsCostBounded.pure _ 1, fun q s => ?_⟩
+  rcases q with ⟨_, _⟩ | bq
+  · exact Machine.isQueryBounded_sample (OracleComp.IsCostBounded.pure _ 1)
+  · refine Machine.isQueryBounded_sample ?_
+    cases bq <;> dsimp only [fHComMulWord, StateT.run, HComMulWordState.stepBackdoor]
+    all_goals first
+      | exact OracleComp.IsCostBounded.pure _ 1
+      | (split_ifs
+         · exact (unifBool_isQueryBounded.bind (m := 0) fun _ =>
+             OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+         · exact OracleComp.IsCostBounded.pure _ 1)
 
 /-! ### Reachable-state credit invariant and exact simulation -/
 

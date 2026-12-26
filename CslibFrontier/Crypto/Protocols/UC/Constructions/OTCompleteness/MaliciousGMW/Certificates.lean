@@ -59,6 +59,7 @@ claimed.
 * `Cslib.Crypto.Protocols.UC.fAuthGMWBounded_isPPT`: strict-PPT certificate for
   `fAuthGMWBounded n M` at fixed `(n, M)`.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuthHybrid_isPPT`,
+  `Cslib.Crypto.Protocols.UC.length_maliciousGMWAuthHybridCert_enc_le`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuthBoundedProtocol_isPPT`: strict-PPT certificates for
   the hybrid and composed GMW protocols at fixed `(n, wIn, wOut, C)`.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuthSim_isPPT`,
@@ -225,6 +226,15 @@ noncomputable def maliciousGMWAuthHybridCert (n wIn wOut : ℕ) [NeZero n]
   preserve _ _ _ _ h := by
     obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp h
     exact (length_encFinite_lt (α := Fin n → Bool) _).le.trans (Nat.le_add_left _ _)
+
+/-- Every encoded state of `maliciousGMWAuthHybridCert` has length at most
+`Nat.card (Fin n → Bool)`. -/
+theorem length_maliciousGMWAuthHybridCert_enc_le (n wIn wOut : ℕ) [NeZero n]
+    (C : Circuit Boolean.signature (n * wIn) (n * wOut))
+    (κ : ℕ) (Cset : Finset (Fin n)) (st : Fin n → Bool) :
+    (((maliciousGMWAuthHybridCert n wIn wOut C).codec κ Cset).enc st).length ≤
+      Nat.card (Fin n → Bool) :=
+  (length_encFinite_lt (α := Fin n → Bool) st).le
 
 /-- `maliciousGMWAuthHybrid n wIn wOut C` is uniform strict PPT over `sfePartyPort n wIn wOut`,
 `WordPort.ofDecoder Decoder.unit Decoder.unit`, and `authGMWPartyPort n` at fixed
