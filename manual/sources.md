@@ -10383,6 +10383,11 @@ With `n + 4` examples encoded as dense rows, the native multi-tape algorithm tes
 Each bit selects whether to append a four-gate XOR for that input, starting from zero.
 `paritySampleLearner` returns this circuit in the sample model of Definition 3.27 with a singleton seed space.
 This establishes polynomial time without the separate matrix multiplication exponent refinement in the remark.
+§3.6, p. 90, Exercise 3.44, finding a mask of absolute Fourier coefficient at least `τ ≥ 1/2 + ε` when one exists (arXiv:2105.10386v1).
+[HeavyParity](../CslibFrontier/MachineLearning/UniformLearning/HeavyParity.lean) gives a polynomial-time oracle machine on unary dimension `n` and inverse margin parameter `d = ⌈1/ε⌉`.
+Uniqueness follows from `eq_of_one_half_lt_abs_fourierCoeff_signVal` in [SpectrumObstructions](../CslibFrontier/Foundations/BooleanAnalysis/SpectrumObstructions.lean).
+The machine samples `6 n d²` independent uniform points and compares the labels before and after flipping each coordinate.
+Majority voting recovers the whole membership word except with probability at most `1/10`, for either sign of the coefficient.
 §3.4, pp. 79–81, Theorem 3.29, learning from a known concentrating collection (arXiv:2105.10386v1).
 [KnownSpectrum](../CslibFrontier/MachineLearning/UniformLearning/KnownSpectrum.lean) takes `N` distinct masks with weight at most `ε/2` outside them for `0 < ε ≤ 1/2` and a fresh batch of `⌈80 N² / ε⌉` uniform labeled examples.
 The multi-tape machine outputs signed parity instructions feeding a strict majority, giving a De Morgan circuit with error at most `ε` except with probability at most `1/10`.
