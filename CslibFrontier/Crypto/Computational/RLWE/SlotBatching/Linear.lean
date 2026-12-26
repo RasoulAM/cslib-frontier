@@ -326,7 +326,8 @@ private theorem bsgsPoly_zsmul {m n₁ n₂ : ℕ} (c : ℤ)
     bsgsPoly d (c • p) = c • bsgsPoly d p := by
   simp only [bsgsPoly, map_zsmul, mul_smul_comm, Finset.smul_sum]
 
-private theorem abs_bsgsPoly_le {m n₁ n₂ B_d B_p : ℕ}
+/-- Coefficientwise `ℓ_∞` bound for `bsgsPoly` from bounds on its diagonals and input. -/
+theorem abs_bsgsPoly_le {m n₁ n₂ B_d B_p : ℕ}
     {d : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)} {p : Negacyclic ℤ (2 ^ m)}
     (hd : ∀ i j idx, |(d i j).coeffs idx| ≤ B_d) (hp : ∀ idx, |p.coeffs idx| ≤ B_p)
     (idx : Fin (2 ^ m)) :
