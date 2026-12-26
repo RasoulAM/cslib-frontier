@@ -51,6 +51,8 @@ codes (`1 ≤ ℓ ≤ depth + 1`) to physical bit offsets inside `streamBase`:
 
 * `packSlotCode_lt`, `slotCode_packSlotCode`, `packSlotCode_inj`: width bound, decoding round-trip,
   and injectivity for `packSlotCode`.
+* `valPoolBitOff_le_decodeSlotOff`: lower bound placing every decoded bit offset at or above
+  `dec.pool.valPoolBitOff` when the payload and leaf-slot bases lie there.
 * `realizes_decodePoolSlot`, `decodePoolSlot_framedTriple`: `Realizes .exact` (`work = 0`) and
   `Memory.FramedTriple` (`cost ≤ 4`, read-only `∅`) for `decodePoolSlotProg`.
 * `realizes_decodeSlot`, `decodeSlot_framedTriple`: `Realizes .exact` (`work = 0`) and
@@ -255,6 +257,15 @@ instance : WordEncoding SlotDecodeCfg := ⟨24, encSlotDecodeCfg⟩
         dj.cumPayloadSlots * dec.valBitsFull
       let slotB := dj.quotBits + dec.valBitsFull
       basePay + u * (dj.tableCap * slotB) + sExt * slotB + dj.quotBits
+
+/-- Every bit offset returned by `decodeSlotOff` lies at or above `dec.pool.valPoolBitOff` whenever
+both the inner-node payload base and the leaf spillover-slot base do. -/
+theorem valPoolBitOff_le_decodeSlotOff (dec : SlotDecodeCfg) (mem : ℕ → ℕ) (code : ℕ)
+    (hpay : dec.pool.valPoolBitOff ≤ dec.payloadBaseOff)
+    (hlsl : dec.pool.valPoolBitOff ≤ dec.leafSlotsBaseOff) :
+    dec.pool.valPoolBitOff ≤ decodeSlotOff dec mem code := by
+  dsimp only [decodeSlotOff]
+  split_ifs <;> first | exact Nat.le_add_right _ _ | omega
 
 /-- Static layout bounds for `SlotDecodeCfg` within `[dec.streamBase, s.frontier)`. -/
 structure SlotDecodeLayout (w totalBits : ℕ) (dec : SlotDecodeCfg) (s : Memory.State) : Prop where
