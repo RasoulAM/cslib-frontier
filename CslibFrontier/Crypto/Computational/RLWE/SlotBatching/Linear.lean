@@ -580,6 +580,23 @@ private theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
   simp only [heq]
   exact sum_rot_eq_sum hm (fun c => batchEquiv hm ζ hprim a row c) col
 
+/-- Adding the conjugation row swap `τ_{2 * 2 ^ m - 1}` to the column-rotation sum recovers the
+full two-row slot sum `∑ r, ∑ c, batchEquiv hm ζ hprim a r c` in every slot. -/
+theorem batchEquiv_totalSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (a : Negacyclic (ZMod t) (2 ^ m))
+    (row : Fin 2) (col : Fin (2 ^ m / 2)) :
+    let rs := ∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) a
+    batchEquiv hm ζ hprim
+        (rs + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) rs) row col =
+      ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), batchEquiv hm ζ hprim a r c := by
+  intro rs
+  rw [map_add, Pi.add_apply, Pi.add_apply, batchEquiv_galois_swap]
+  dsimp only [rs]
+  rw [batchEquiv_rowSum_poly hm ζ hprim, batchEquiv_rowSum_poly hm ζ hprim]
+  fin_cases row
+  · simp only [Fin.sum_univ_two, Fin.zero_eta, show (0 : Fin 2).rev = 1 from rfl]
+  · simp only [Fin.sum_univ_two, Fin.mk_one, show (1 : Fin 2).rev = 0 from rfl, add_comm]
+
 /-- Plaintext BSGS diagonal sum evaluates rowwise `Matrix.mulVec` whenever
 `n₂ * n₁ = 2 ^ m / 2`. -/
 theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
@@ -733,10 +750,8 @@ theorem bfv_batchEquiv_decrypt_totalSum
       galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (∑ r : Fin (2 ^ (m - 1)),
         galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) ((batchEquiv hm ζ hprim).symm u)) := by
     simp only [mOut, mRs, m0, map_add, map_sum, mapPoly_galoisAutomorph, BFV.castPoly_plainLift]
-  rw [hdec_eq, hm_cast, map_add, Pi.add_apply, Pi.add_apply, batchEquiv_galois_swap,
-    batchEquiv_rowSum_poly, batchEquiv_rowSum_poly]
+  rw [hdec_eq, hm_cast, batchEquiv_totalSum_poly hm ζ hprim]
   simp only [RingEquiv.apply_symm_apply]
-  fin_cases row <;> simp [Fin.sum_univ_two, Fin.rev, add_comm]
 
 /-- BGV `rowSum` decrypts in every slot `(row, col)` to the row sum `∑ c, u row c` under `hdec`. -/
 theorem bgv_batchEquiv_decrypt_rowSum
@@ -794,10 +809,8 @@ theorem bgv_batchEquiv_decrypt_totalSum
       galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (∑ r : Fin (2 ^ (m - 1)),
         galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) ((batchEquiv hm ζ hprim).symm u)) := by
     simp only [rs, map_add, map_sum, mapPoly_galoisAutomorph, hmu]
-  rw [hdec_eq, hm_cast, map_add, Pi.add_apply, Pi.add_apply, batchEquiv_galois_swap,
-    batchEquiv_rowSum_poly, batchEquiv_rowSum_poly]
+  rw [hdec_eq, hm_cast, batchEquiv_totalSum_poly hm ζ hprim]
   simp only [RingEquiv.apply_symm_apply]
-  fin_cases row <;> simp [Fin.sum_univ_two, Fin.rev, add_comm]
 
 end SumDecrypt
 

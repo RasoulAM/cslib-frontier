@@ -404,7 +404,7 @@ theorem batchEquiv_mkBsgsDiag_bgvDecrypt {n m t q n₁ n₂ : ℕ} [Fact t.Prime
 
 /-- Exact 1-round smudged multi-key BFV decryption after `mkBsgsDiag`: certifies per-row `h × h`
 matrix-vector multiplication `(M row).mulVec (u row) col` from pre-rotated integer diagonals
-`diagPt` (`η = 1`) via `BFV.decrypt_correct_int`, deriving `0 < q` from `hdec`. -/
+`diagPt` (`η = 1`) via `MultiKey.bfvDecrypt_correct_int`, deriving `0 < q` from `hdec`. -/
 theorem batchEquiv_mkBsgsDiag_bfvDecrypt {n m t q n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
     (b ℓ B_ksk B_diag B_v B_sm : ℕ)
@@ -451,36 +451,21 @@ theorem batchEquiv_mkBsgsDiag_bfvDecrypt {n m t q n₁ n₂ : ℕ} [Fact t.Prime
     (fun _ => by simpa only [Nat.cast_one, one_smul] using hgiant)
     (fun _ => he_baby) (fun _ => he_giant) diagPt (fun _ i j _ => hdiag_bd i j)
     ct _ (fun _ _ => hph)
-  let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
-  let m_in := BFV.plainLift ((SlotBatching.batchEquiv hm ζ hprim).symm u)
-  let m_int := bsgsPoly diagPt m_in
-  let e_tot := bsgsPoly diagPt v + e_ks - ∑ p, e_sm p
-  have hdec' := BFV.decrypt_correct_int (t := t) 0
-    ⟨0, mkCombine ct' fun p => mkPartial 1 ct' p (s p) (e_sm p)⟩ m_int e_tot (by
-      simp only [Ciphertext.phase, zero_mul, sub_zero, mkCombine_eq, Nat.cast_one, one_smul,
-        ct', hph_out, bsgsPoly_add_smul_right, m_int, m_in, e_tot, ← map_sub]
+  have hdec' := bfvDecrypt_correct_int s
+    (mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct)
+    (bsgsPoly diagPt (BFV.plainLift ((SlotBatching.batchEquiv hm ζ hprim).symm u)))
+    (bsgsPoly diagPt v + e_ks) e_sm
+    (by
+      rw [hph_out, bsgsPoly_add_smul_right]
       congr 1
-      abel) (fun l => by
-      have hm_bd := SlotBatching.abs_bsgsPoly_le hdiag_bd
-        (BFV.abs_plainLift_le ((SlotBatching.batchEquiv hm ζ hprim).symm u)) l
-      have hsum_sm := Negacyclic.abs_sum_coeffs_le Finset.univ e_sm l fun p _ => hsm p l
-      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hsum_sm
-      have he_bd : |e_tot.coeffs l| ≤
-          (n₂ * n₁ * 2 ^ m * B_diag * B_v +
-            mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ + n * B_sm : ℕ) := by
-        simp only [e_tot, Negacyclic.coeffs_sub, Negacyclic.coeffs_add, Pi.sub_apply, Pi.add_apply,
-          Nat.cast_add, Nat.cast_mul]
-        exact (abs_sub _ _).trans (add_le_add ((abs_add_le _ _).trans
-          (add_le_add (SlotBatching.abs_bsgsPoly_le hdiag_bd hv l) (hbd_ks l))) hsum_sm)
-      have h1 := mul_le_mul_of_nonneg_left he_bd (Int.natCast_nonneg t)
-      have h2 := mul_le_mul_of_nonneg_left hm_bd (Int.natCast_nonneg (q % t))
-      have hqZ : 2 * ((t : ℤ) * ((n₂ * n₁ * 2 ^ m * B_diag * B_v +
-          mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ + n * B_sm : ℕ) : ℤ) +
-          ((q % t : ℕ) : ℤ) * ((n₂ * n₁ * 2 ^ m * B_diag * (t - 1) : ℕ) : ℤ)) < (q : ℤ) := by
-        exact_mod_cast hdec
-      linarith)
-  change SlotBatching.batchEquiv hm ζ hprim
-    (BFV.decrypt t 0 ⟨0, mkCombine ct' fun p => mkPartial 1 ct' p (s p) (e_sm p)⟩) row col = _
+      abel)
+    (SlotBatching.abs_bsgsPoly_le hdiag_bd
+      (BFV.abs_plainLift_le ((SlotBatching.batchEquiv hm ζ hprim).symm u)))
+    (fun l => by
+      simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
+        (abs_add_le _ _).trans (add_le_add (SlotBatching.abs_bsgsPoly_le hdiag_bd hv l) (hbd_ks l)))
+    hsm hdec
+  dsimp only
   rw [hdec', mapPoly_bsgsPoly, BFV.castPoly_plainLift,
     batchEquiv_bsgsPoly_eq_mulVec hm ζ hprim hn M (fun i j => castPoly (q := t) (diagPt i j)) hM]
   simp only [RingEquiv.apply_symm_apply]
