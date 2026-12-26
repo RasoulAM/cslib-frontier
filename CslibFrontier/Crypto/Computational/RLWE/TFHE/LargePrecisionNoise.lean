@@ -33,7 +33,7 @@ large-precision programmable bootstrapping (`wopPBS`) over arbitrary lookup tabl
 [GentrySahaiWaters2013], [Hoeffding1963], [Vershynin2018]):
 
 1. **Evaluation-key law, decoding-error game, and shared helpers** (`wopPBSEvalKeyLaw`,
-   `wopPBSDecodeErrorGame`, `halfModulus_shift_wopPBS`, `toOuterMeasure_wopPBSEvalKeyLaw_bind_le`,
+   `wopPBSDecodeErrorGame`, `toOuterMeasure_wopPBSEvalKeyLaw_bind_le`,
    `toOuterMeasure_wopPBSEvalKeyLaw_shift_false_zero`):
    samples binary LWE secret `s_in`, integer RLWE secret `S`, uniform LWE mask `a_in`, input error
    `e_in`, and evaluation keys `(cbk, ksk) ← wopPBSEvalKeyLaw` (composing `circuitBootKeyLaw` with
@@ -84,8 +84,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.TFHE.halfModulus_shift_wopPBS`: odd-or-even `q` half-modulus shift identity
-  flipping the most significant bit of a `p`-bit (`1 ≤ p`) scaled message.
 * `Cslib.Crypto.RLWE.TFHE.toOuterMeasure_wopPBSEvalKeyLaw_bind_le`: seven-tail outer-measure union
   bound peeling `(s_in, S, a_in, e_in)` and `(cbk, ksk) ← wopPBSEvalKeyLaw`.
 * `Cslib.Crypto.RLWE.TFHE.toOuterMeasure_wopPBSEvalKeyLaw_shift_false_zero`: exact zero
@@ -167,7 +165,7 @@ iff `ZMod.modulusSwitch p_out` fails to recover `outMsg`. -/
 /-- Shifting a `p`-bit (`1 ≤ p`) scaled message `m.val * (q / 2 ^ p) + e₀` by `q / 2` flips the
 most significant bit of `m` to `m' = ⟨(m.val + 2 ^ (p - 1)) % 2 ^ p, _⟩` with effective integer
 error at most `|e₀| + (q % 2 ^ p + 1) / 2`. -/
-theorem halfModulus_shift_wopPBS {p q : ℕ} (hp : 1 ≤ p) (m : Fin (2 ^ p)) (e₀ : ℤ) :
+private theorem halfModulus_shift_wopPBS {p q : ℕ} (hp : 1 ≤ p) (m : Fin (2 ^ p)) (e₀ : ℤ) :
     let m' : Fin (2 ^ p) := ⟨(m.val + 2 ^ (p - 1)) % 2 ^ p, Nat.mod_lt _ (by positivity)⟩
     ∃ e' : ℤ,
       ((m.val * (q / 2 ^ p) : ℕ) : ZMod q) + ((e₀ + ((q / 2 : ℕ) : ℤ) : ℤ) : ZMod q) =

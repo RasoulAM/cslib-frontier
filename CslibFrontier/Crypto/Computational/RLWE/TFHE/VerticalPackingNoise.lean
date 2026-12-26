@@ -54,7 +54,8 @@ PDF p. 72; background: [ChillottiGamaGeorgievaIzabachene2016], [GentrySahaiWater
    `succProbability_wopPBSVerticalDecodeErrorGame_le`,
    `succProbability_wopPBSVerticalDecodeErrorGame_le_of_subgaussian`,
    `succProbability_wopPBSVerticalDecodeErrorGame_shift_eq_one`): reuses `wopPBSEvalKeyLaw`,
-   `toOuterMeasure_wopPBSEvalKeyLaw_bind_le`, `halfModulus_shift_wopPBS`, and `wopPBSVertical`. The
+   `toOuterMeasure_wopPBSEvalKeyLaw_bind_le`, `toOuterMeasure_wopPBSEvalKeyLaw_shift_false_zero`,
+   and `wopPBSVertical`. The
    seven-tail union bound collapses to `0` (dropping all seven tails) whenever
    `(k_hi = 0 ∧ k_lo = 0) ∨ p_out = 1`, and for `1 ≤ k_hi + k_lo` and `Odd q` a `q / 2` input shift
    flips the most significant bit of `m` and forces failure probability `1`.
@@ -148,13 +149,6 @@ open scoped NNReal ENNReal
 
 /-! ### 1. Shared Helpers -/
 
-private theorem toOuterMeasure_bind_pure_false_le_zero {α : Type} (μ : PMF α) (f : α → Bool)
-    (hf : ∀ x, f x = false) : (μ.bind fun x => PMF.pure (f x)).toOuterMeasure {true} ≤ 0 := by
-  have heq : (μ.bind fun x => PMF.pure (f x)) = PMF.pure false := by
-    simp only [hf, PMF.bind_const]
-  rw [heq, PMF.toOuterMeasure_pure_apply]
-  simp
-
 private theorem toOuterMeasure_bind5_pure_false_le_zero
     {α₁ α₂ α₃ α₄ α₅ : Type} (p₁ : PMF α₁) (p₂ : α₁ → PMF α₂) (p₃ : α₁ → α₂ → PMF α₃)
     (p₄ : α₁ → α₂ → α₃ → PMF α₄) (p₅ : α₁ → α₂ → α₃ → α₄ → PMF α₅)
@@ -167,7 +161,9 @@ private theorem toOuterMeasure_bind5_pure_false_le_zero
     PMF.toOuterMeasure_bind_le _ _ _ fun x₂ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun x₃ =>
         PMF.toOuterMeasure_bind_le _ _ _ fun x₄ =>
-          toOuterMeasure_bind_pure_false_le_zero _ _ (hf x₁ x₂ x₃ x₄)
+          PMF.toOuterMeasure_bind_le _ _ _ fun x₅ => by
+            simp only [hf x₁ x₂ x₃ x₄ x₅, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
+              Bool.false_eq_true, ↓reduceIte, le_rfl]
 
 private theorem succProbability_bind5_le_of_cases
     {α₁ α₂ α₃ α₄ α₅ : Type} {k_hi k_lo p_out : ℕ} {bound : ℝ≥0}
@@ -857,8 +853,8 @@ theorem succProbability_wopPBSVerticalDecodeErrorGame_le_of_subgaussian
 /-- Exact `= 1` failure of `wopPBSVerticalDecodeErrorGame` under an odd-`q` half-modulus input
 shift: for `1 ≤ k_hi + k_lo`, shifting any `B_in`-supported input error law by `q / 2` flips the
 most significant bit of `m` to `m' = ⟨(m.val + 2 ^ (k_hi + k_lo - 1)) % 2 ^ (k_hi + k_lo), _⟩` via
-`halfModulus_shift_wopPBS`, forcing failure probability `1` whenever `table m'` encodes
-`outMsg' ≠ outMsg`. -/
+`toOuterMeasure_wopPBSEvalKeyLaw_shift_false_zero`, forcing failure probability `1` whenever
+`table m'` encodes `outMsg' ≠ outMsg`. -/
 theorem succProbability_wopPBSVerticalDecodeErrorGame_shift_eq_one
     {n d q ℓ_br ℓ_pf ℓ_ks k_hi k_lo p_out : ℕ} [NeZero p_out]
     (b_br b_pf b_out ℓ_out b_ks W B_S B_in B_br B_pf B_ks : ℕ) (hp : 1 ≤ k_hi + k_lo)
