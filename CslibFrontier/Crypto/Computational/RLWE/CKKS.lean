@@ -80,6 +80,7 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
   `Cslib.Crypto.RLWE.CKKS.norm_mulVec_sub_le_of_approx`,
   `Cslib.Crypto.RLWE.CKKS.canonicalEmbed_diagTransform_eq_mulVec`,
   `Cslib.Crypto.RLWE.CKKS.diagLinear_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.norm_embedInt_diagSum_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.sparseDiagLinear_phase_and_error_le`.
 * `Cslib.Crypto.RLWE.CKKS.scaled_sine_mod_approx_le`, `Cslib.Crypto.RLWE.CKKS.abs_scaledSin_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.doubleAngleStep_iter_cos_shift_eq_sin`,
@@ -833,6 +834,51 @@ theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q]
   let B_ks : ℝ := dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
   Δ₁ * R_M * (E_in + B_ks) + (S_card : ℝ) * ε_diag * (Δ₁ * M_z + E_in + B_ks)
 
+/-- Canonical-embedding error bound for a sparse diagonal sum `∑ k ∈ S, diagPt k * v_rot k` when
+`M` vanishes on diagonals outside `S`, each `diagPt k` approximates `Δ₁ * M j (j + k)` within
+`ε_diag`, and each `v_rot k` approximates `Δ₁ * z (j + k)` within `E_rot`. -/
+theorem norm_embedInt_diagSum_sub_le {m : ℕ}
+    (S : Finset (Fin (2 ^ m / 2))) (diagPt v_rot : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
+    (hzero : ∀ j k : Fin (2 ^ m / 2), k ∉ S → M j (j + k) = 0)
+    {Δ₁ M_z E_rot ε_diag : ℝ} (hΔ₁ : 0 ≤ Δ₁)
+    (happrox : ∀ k ∈ S, ∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) (diagPt k) j - (Δ₁ : ℂ) * M j (j + k)‖ ≤ ε_diag)
+    (z : Fin (2 ^ m / 2) → ℂ)
+    (hM_z : ∀ j : Fin (2 ^ m / 2), ‖z j‖ ≤ M_z)
+    (hE_rot : ∀ k ∈ S, ∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) (v_rot k) j - (Δ₁ : ℂ) * z (j + k)‖ ≤ E_rot)
+    (j : Fin (2 ^ m / 2)) :
+    ‖embedInt (pow_ne_zero m two_ne_zero) (∑ k ∈ S, diagPt k * v_rot k) j -
+        ((Δ₁ ^ 2 : ℝ) : ℂ) * M.mulVec z j‖ ≤
+      (∑ i : Fin (2 ^ m / 2), ‖M j i‖) * Δ₁ * E_rot +
+        (S.card : ℝ) * ε_diag * (Δ₁ * M_z + E_rot) := by
+  let hd := pow_ne_zero m two_ne_zero
+  have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt j.pos⟩
+  rw [show embedInt hd (∑ k ∈ S, diagPt k * v_rot k) j - ((Δ₁ ^ 2 : ℝ) : ℂ) * M.mulVec z j =
+      ∑ k ∈ S, (embedInt hd (diagPt k) j * embedInt hd (v_rot k) j -
+        ((Δ₁ : ℂ) * M j (j + k)) * ((Δ₁ : ℂ) * z (j + k))) by
+    rw [diagMatVec_eq_mulVec, diagMatVec_apply,
+      ← Finset.sum_subset (Finset.subset_univ S) fun k _ hk => by rw [hzero j k hk, zero_mul],
+      map_sum, Finset.sum_apply, Finset.mul_sum, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun k _ => by
+      simp only [map_mul, Pi.mul_apply, Complex.ofReal_pow]
+      ring]
+  refine ((norm_sum_le _ _).trans (Finset.sum_le_sum
+      (g := fun k => Δ₁ * ‖M j (j + k)‖ * E_rot + ε_diag * (Δ₁ * M_z + E_rot))
+      fun k hk => ?_)).trans_eq (by
+    rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, ← Finset.sum_mul, ← Finset.mul_sum,
+      Finset.sum_subset (Finset.subset_univ S) fun k _ hk => by rw [hzero j k hk, norm_zero],
+      Fintype.sum_equiv (Equiv.addLeft j) (fun k => ‖M j (j + k)‖) (fun i => ‖M j i‖)
+        fun _ => rfl]
+    ring)
+  have hm_k := norm_mul_approx_add_le
+    (show ‖(Δ₁ : ℂ) * M j (j + k)‖ ≤ Δ₁ * ‖M j (j + k)‖ by simp [abs_of_nonneg hΔ₁])
+    (show ‖(Δ₁ : ℂ) * z (j + k)‖ ≤ Δ₁ * M_z by
+      simpa [abs_of_nonneg hΔ₁] using mul_le_mul_of_nonneg_left (hM_z (j + k)) hΔ₁)
+    (happrox k hk j) (hE_rot k hk j) (show ‖(0 : ℂ)‖ ≤ (0 : ℝ) by simp)
+  exact (by simpa only [add_zero] using hm_k : _ ≤ _).trans_eq (by ring)
+
 /-- Phase identity and canonical-embedding error bound for `sparseDiagLinear`: given valid
 base-`2^b` rotation keys for `τ_{5^k}` and approximate diagonal encodings within `ε_diag` only on
 `k ∈ S`, when `M` vanishes on diagonals outside `S`, `sparseDiagLinear` outputs a phase
@@ -899,32 +945,10 @@ theorem sparseDiagLinear_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : ℕ)
         Finset.sum_mul, ← Finset.sum_sub_distrib]
       rw [Finset.sum_congr rfl fun k hk => by
         rw [← Ciphertext.phase, Ciphertext.phase_mulConst, (hks k hk).1, ← map_mul], map_sum]
-    · have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt j.pos⟩
-      rw [show embedInt hd (∑ k ∈ S, diagPt k * v_rot k) j - ((Δ₁ ^ 2 : ℝ) : ℂ) * M.mulVec z j =
-          ∑ k ∈ S, (embedInt hd (diagPt k) j * embedInt hd (v_rot k) j -
-            ((Δ₁ : ℂ) * M j (j + k)) * ((Δ₁ : ℂ) * z (j + k))) by
-        rw [diagMatVec_eq_mulVec, diagMatVec_apply,
-          ← Finset.sum_subset (Finset.subset_univ S) fun k _ hk => by rw [hzero j k hk, zero_mul],
-          map_sum, Finset.sum_apply, Finset.mul_sum, ← Finset.sum_sub_distrib]
-        exact Finset.sum_congr rfl fun k _ => by
-          simp only [map_mul, Pi.mul_apply, Complex.ofReal_pow]
-          ring]
-      have hterm k (hk : k ∈ S) : ‖embedInt hd (diagPt k) j * embedInt hd (v_rot k) j -
-          ((Δ₁ : ℂ) * M j (j + k)) * ((Δ₁ : ℂ) * z (j + k))‖ ≤
-          Δ₁ * ‖M j (j + k)‖ * (E_in + B_ks) + ε_diag * (Δ₁ * M_z + E_in + B_ks) := by
-        have hm := norm_mul_approx_add_le
-          (show ‖(Δ₁ : ℂ) * M j (j + k)‖ ≤ Δ₁ * ‖M j (j + k)‖ by simp [abs_of_nonneg (hΔ₁ hSne)])
-          (show ‖(Δ₁ : ℂ) * z (j + k)‖ ≤ Δ₁ * M_z by
-            simpa [abs_of_nonneg (hΔ₁ hSne)] using
-              mul_le_mul_of_nonneg_left (hM_z hSne (j + k)) (hΔ₁ hSne))
-          (happrox k hk j) ((hks k hk).2 j) (show ‖(0 : ℂ)‖ ≤ (0 : ℝ) by simp)
-        exact (by simpa only [add_zero] using hm : _ ≤ _).trans_eq (by ring)
-      exact ((norm_sum_le _ _).trans (Finset.sum_le_sum hterm)).trans_eq <| by
-        rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, ← Finset.sum_mul,
-          ← Finset.mul_sum, ← mul_assoc, Finset.sum_subset (Finset.subset_univ S) fun k _ hk => by
-            rw [hzero j k hk, norm_zero],
-          Fintype.sum_equiv (Equiv.addLeft j) (fun k => ‖M j (j + k)‖) (fun i => ‖M j i‖)
-            fun _ => rfl, sparseDiagLinearErr]
+    · exact (norm_embedInt_diagSum_sub_le S diagPt v_rot M hzero (hΔ₁ hSne) happrox z
+        (hM_z hSne) (fun k hk => (hks k hk).2) j).trans_eq (by
+        rw [sparseDiagLinearErr]
+        ring)
 
 /-! ### Scaled-Sine Modular Reduction & Double-Angle Cosine Recurrence -/
 

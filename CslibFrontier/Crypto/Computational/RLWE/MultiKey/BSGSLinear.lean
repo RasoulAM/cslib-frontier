@@ -79,6 +79,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.MultiKey.mkRotStep_phase_eq`: `η`-scaled phase identity and `ℓ_∞`
+  key-switching noise bound for `mkRotStep` (exact `0` when `n = 0 ∨ r = 0`).
 * `Cslib.Crypto.RLWE.MultiKey.mkBsgsDiag_phase_and_noise_le`: unified `η`-scaled phase and
   `ℓ_∞` key-switching noise bound for `mkBsgsDiag`.
 * `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkBsgsDiag_bgvDecrypt`,
@@ -183,7 +185,9 @@ theorem mkRotStep_of_ne_zero {n m q : ℕ} (b ℓ : ℕ) {r : ℕ} (hr : r ≠ 0
       mkAutomorphKeySwitch b ℓ (5 ^ r) (Odd.pow odd_five) rotKeys ct := by
   simp only [mkRotStep, hr, ↓reduceIte, mkAutomorphKeySwitch, galoisAutomorph_powMod_five]
 
-private theorem mkRotStep_phase_eq {n m q : ℕ} (b ℓ η B_ksk r : ℕ)
+/-- Unified `η`-scaled phase identity and `ℓ_∞` key-switching noise bound for `mkRotStep`, yielding
+exact zero error when `n = 0` or `r = 0`. -/
+theorem mkRotStep_phase_eq {n m q : ℕ} (b ℓ η B_ksk r : ℕ)
     (hq_pos : n ≠ 0 → r ≠ 0 → 0 < q) (hq_decomp : n ≠ 0 → r ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m)) (rotKeys : Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_rot : Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))

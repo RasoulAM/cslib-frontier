@@ -1722,13 +1722,13 @@ private theorem witMKParams_q_div (m k : ℕ) :
   simp only [witMKParams] at h ⊢
   linarith
 
-private noncomputable def witMKKeys {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+private def witMKKeys {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (s : Fin 2 → Negacyclic ℤ (2 ^ m)) (a : Fin (P.ksLen (ℓ + 1)) →
       Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
     (a' : Fin (P.ksLen (ℓ + 1)) → Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
     (mask_top : Negacyclic (ZMod (P.q (ℓ + 3))) (2 ^ m))
     (mask_mid : Negacyclic (ZMod (P.q (ℓ + 2))) (2 ^ m))
-    (r_aux e_ksk : Fin 2 → Negacyclic ℤ (2 ^ m)) : MKMatMulKeys (n := 2) P ℓ where
+    (r_aux e_ksk : Fin 2 → Negacyclic ℤ (2 ^ m)) : MKMatMulKeys 2 P ℓ where
   rotTop k p := kskEncrypt P.b (castPoly (s p))
     (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (s p)))
     (fun _ => mask_top) (fun _ => e_ksk p)
@@ -1772,8 +1772,6 @@ private def witMKMask (m q : ℕ) : Fin 2 → Negacyclic (ZMod q) (2 ^ m) :=
   ![Negacyclic.ofCoeffs fun i => (i.val + 3 : ZMod q),
     Negacyclic.ofCoeffs fun i => (2 * i.val + 5 : ZMod q)]
 
-private def witMKNoise (m : ℕ) : Fin 2 → Negacyclic ℤ (2 ^ m) := ![1, -1]
-
 private theorem abs_witMKOne_le {m : ℕ} (p : Fin 2) (i : Fin (2 ^ m)) :
     |(witMKS m p).coeffs i| ≤ (1 : ℕ) := by
   fin_cases p
@@ -1784,9 +1782,9 @@ private theorem witEncodeAdd_err_le {m r : ℕ} (hm : 1 ≤ m) (hr : r * r = 2 ^
     (Δ : ℝ) (M : Matrix (Fin r) (Fin r) ℂ) (p : Fin 2) {E : ℝ}
     (hE : ((2 ^ m : ℕ) : ℝ) / 2 + ((2 ^ m : ℕ) : ℝ) * 1 ≤ E) (j : Fin (2 ^ m / 2)) :
     ‖embedInt (pow_ne_zero m two_ne_zero)
-      (encode hm Δ (matToVec M ∘ (finCongr hr).symm) + witMKNoise m p) j -
+      (encode hm Δ (matToVec M ∘ (finCongr hr).symm) + witMKS m p) j -
       (Δ : ℂ) * matToVec M ((finCongr hr).symm j)‖ ≤ E :=
-  (norm_embedInt_encode_add_sub_le_of_coeff_le hm Δ _ (witMKNoise m p) (B := 1)
+  (norm_embedInt_encode_add_sub_le_of_coeff_le hm Δ _ (witMKS m p) (B := 1)
     (fun i => by exact_mod_cast abs_witMKOne_le p i) j).trans hE
 
 -- W1: 2-party `2 × 2` (`m = 3, d = 8, r = 2`) non-commuting multi-key CKKS matrix multiplication
@@ -1798,7 +1796,7 @@ private example :
     let A : Matrix (Fin 2) (Fin 2) ℂ := ![![1, 1], ![0, 1]]
     let B : Matrix (Fin 2) (Fin 2) ℂ := ![![1, 0], ![1, 1]]
     let s := witMKS 3
-    let e := witMKNoise 3
+    let e := witMKS 3
     let ct_A : MKCiphertext 2 (2 ^ 3) (P.q 3) :=
       ⟨witMKMask 3 (P.q 3), castPoly (encode (m := 3) (by decide) (P.Δ 3)
         (matToVec A ∘ (finCongr hr).symm) + e 0) + ∑ p, witMKMask 3 (P.q 3) p * castPoly (s p)⟩
@@ -1843,16 +1841,16 @@ private example :
   have hdiags : ValidMatMulDiags P 0 hr 4 diags := by
     convert validMatMulDiags_encodeMatMulDiags (m := 3) (by decide) P 0 hr using 1
     norm_num
-  have hdbd : MatMulDiagsBound (n := 2) hr (2 ^ 30 + 4) diags :=
+  have hdbd : MatMulDiagsBound hr (2 ^ 30 + 4) diags :=
     matMulDiagsBound_encodeMatMulDiags (m := 3) (by decide) P 0 hr
-      (fun _ _ => by norm_num [P, witMKParams]) (fun _ _ => by norm_num [P, witMKParams])
+      (fun _ => by norm_num [P, witMKParams]) (fun _ => by norm_num [P, witMKParams])
   have hEA := witEncodeAdd_err_le (by decide) hr (P.Δ 3) A 0 (E := 12) (by norm_num)
   have hEB := witEncodeAdd_err_le (by decide) hr (P.Δ 3) B 1 (E := 12) (by norm_num)
   have hdec (i j : Fin 2) : ‖mkCKKSDecrypt (pow_ne_zero 3 two_ne_zero) (P.Δ 0) ct_C
       (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e p))
       (finCongr hr (finProdFinEquiv (i, j))) - (A * B) i j‖ < 1 / 10 :=
     (mkCKKSDecrypt_matMul_error_le (M_A := 1) (M_B := 1) (M_AB := 2) (E_A := 12) (E_B := 12)
-      P 0 hr s keys diags hkeys hdiags hdbd ct_A ct_B _ _ A B e
+      P 0 hr s keys diags hkeys hdiags (fun _ => hdbd) ct_A ct_B _ _ A B e
       (fun _ => add_sub_cancel_right _ _) (fun _ => add_sub_cancel_right _ _) hMA hMB hMAB hEA hEB
       abs_witMKOne_le (fun _ => by
         rw [show (P.q 0 : ℝ) / 2 = 2 ^ 49 by
@@ -1862,10 +1860,10 @@ private example :
       (by rw [show P.Δ 0 = 2 ^ 30 from rfl, div_lt_iff₀ (by positivity)]
           exact (add_le_add hE_bd le_rfl).trans_lt (by norm_num))
   have hcl := mkMatMul_multiCombine_closeTo_of_ne_univ (m := 3) (Q := 1) (B_sm := 2 ^ 24)
-    (by decide) P 0 hr s keys diags (fun _ => hkeys) (fun _ => hdiags) (fun _ => hdbd)
+    (by decide) P 0 hr s keys diags (fun _ => hkeys) (fun _ => hdiags) (fun _ _ => hdbd)
     (fun _ => ct_A) (fun _ => ct_B) _ _ (fun _ => A) (fun _ => B) (fun _ => 1) (fun _ => 1)
-    (fun _ => 12) (fun _ => 12) (fun _ => 1537041) (fun _ _ => add_sub_cancel_right _ _)
-    (fun _ _ => add_sub_cancel_right _ _) (fun _ => hMA) (fun _ => hMB) (fun _ => hEA)
+    (fun _ => 12) (fun _ => 12) (fun _ => 1537041) (fun _ => add_sub_cancel_right _ _)
+    (fun _ => add_sub_cancel_right _ _) (fun _ => hMA) (fun _ => hMB) (fun _ => hEA)
     (fun _ => hEB) (fun _ => by
       rw [show ((2 ^ 3 : ℕ) : ℝ) / 2 = 4 by norm_num]
       exact (add_le_add le_rfl hE_bd).trans (by norm_num)) {0} (fun _ => by decide)
@@ -1887,9 +1885,9 @@ private example
     let A : Matrix (Fin 1) (Fin 1) ℂ := Matrix.of fun _ _ => 3
     let B : Matrix (Fin 1) (Fin 1) ℂ := Matrix.of fun _ _ => 2
     let s := witMKS 1
-    let e := witMKNoise 1
+    let e := witMKS 1
     let good := witMKKeys P 0 s (fun _ => 1) (fun _ => 2) 0 0 s e
-    let keys : MKMatMulKeys (n := 2) P 0 := ⟨badTop, badMid, good.a', good.rks⟩
+    let keys : MKMatMulKeys 2 P 0 := ⟨badTop, badMid, good.a', good.rks⟩
     let diags := encodeMatMulDiags (m := 1) (by decide) P 0 hr
     let ct_A : MKCiphertext 2 (2 ^ 1) (P.q 3) :=
       ⟨witMKMask 1 (P.q 3), castPoly (encode (m := 1) (by decide) (P.Δ 3)
@@ -1920,9 +1918,9 @@ private example
   have hdiags : ValidMatMulDiags P 0 hr 1 diags := by
     convert validMatMulDiags_encodeMatMulDiags (m := 1) (by decide) P 0 hr using 1
     norm_num
-  have hdbd : MatMulDiagsBound (n := 2) hr 0 diags :=
+  have hdbd : MatMulDiagsBound hr 0 diags :=
     matMulDiagsBound_encodeMatMulDiags (m := 1) (by decide) P 0 hr
-      (fun _ h => absurd h (by decide)) (fun _ h => absurd h (by decide))
+      (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
   have hE_bd : mkMatMulErr 2 P 0 1 0 1 1 1 1 3 2 3 3 1 ≤ 95 := by
     dsimp only [mkMatMulErr, mkSparseDiagLinearRescaleErr, mkCKKSMulRescaleErr,
       mkAutomorphNoiseBound, mkRelinNoiseBound, mkRescaleNoise]
@@ -1933,7 +1931,7 @@ private example
       (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e p))
       (finCongr hr (finProdFinEquiv (0, 0))) - (A * B) 0 0‖ < 1 / 10 :=
     (mkCKKSDecrypt_matMul_error_le (M_A := 3) (M_B := 2) (M_AB := 6) (E_A := 3) (E_B := 3)
-      P 0 hr s keys diags hkeys hdiags hdbd ct_A ct_B
+      P 0 hr s keys diags hkeys hdiags (fun _ => hdbd) ct_A ct_B
       (encode (m := 1) (by decide) (P.Δ 3) (matToVec A ∘ (finCongr hr).symm) + e 0)
       (encode (m := 1) (by decide) (P.Δ 3) (matToVec B ∘ (finCongr hr).symm) + e 1)
       A B e (fun _ => add_sub_cancel_right _ _) (fun _ => add_sub_cancel_right _ _)
@@ -1954,7 +1952,7 @@ private example
   have hq0 := mkMatMul_multiCombine_closeTo_of_ne_univ (n := 2) (m := 1) (r := 1) (Q := 0)
     (B_diag := 0) (B_r := 0) (B_b := 0) (B_d := 0) (B_f := 0) (B_sm := 0) (ε_diag := 0)
     (by decide) P 0 hr s keys diags (fun h => (h rfl).elim) (fun h => (h rfl).elim)
-    (fun h => (h rfl).elim) (fun q => Fin.elim0 q) (fun q => Fin.elim0 q) (fun q => q.elim0)
+    (fun h _ => (h rfl).elim) (fun q => Fin.elim0 q) (fun q => Fin.elim0 q) (fun q => q.elim0)
     (fun q => q.elim0) (fun _ => A) (fun _ => B) (fun q => q.elim0) (fun q => q.elim0)
     (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0)
     (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0) (fun q => q.elim0)
