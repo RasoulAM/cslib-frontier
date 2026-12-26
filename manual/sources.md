@@ -10365,6 +10365,11 @@ An attained value `b` after `d` queries gives a Fourier coefficient of magnitude
 At level `d` the influence is `1/2^d` for the last queries and `1/2^(d+1)` for earlier queries.
 Total influence is `(k+1)/2` at positive depth, with zero for a leaf.
 §3.2, p. 74, Proposition 3.16, fourth item (a function to the integers computed by a decision tree of depth `k` has coefficients in multiples of `2^{−k}`), derived from that lemma in [DecisionTree/Granularity](../CslibFrontier/Computability/DecisionTree/Granularity.lean).
+§3.4, pp. 78–79, Definition 3.27, PAC learning under the uniform distribution (arXiv:2105.10386v1).
+[CircuitLearner](../CslibFrontier/MachineLearning/UniformLearning/CircuitLearner.lean) models finite uniform random seeds and either a bounded batch of independent uniform examples or adaptive queries, for a given accuracy in `[0, 1/2]`.
+The output is a De Morgan circuit with one Boolean output, evaluated under the uniform error criterion with failure probability defaulting to `1/10`.
+Membership queries simulate random examples with the same circuit on each run.
+The model does not impose machine uniformity or a running-time bound.
 §3.6, p. 90, Exercise 3.41, with the estimation tolerance on pp. 80–81 in the proof of Theorem 3.29 (arXiv:2105.10386v1).
 [DistanceVote](../CslibFrontier/MachineLearning/UniformLearning/DistanceVote.lean) proves that one batch of at least `160 (2 + (n^t)^2)^2 / ε` independent uniform examples suffices for all `N` estimates at degree at most `t` to be within `√(ε / (4N))` simultaneously, except with probability at most `1/10`.
 Each label contributes a vote with weight equal to the sum of binary Krawtchouk polynomials of degrees zero through `t` evaluated at the Hamming distance, divided by the batch size.
