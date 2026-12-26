@@ -698,14 +698,12 @@ private theorem mkMatMulStep_phase_and_error_le {n m r B_diag B_r B_b B_d B_f : 
     (min r 2) (if r ≤ 1 then 0 else 2) (card_phiDiags_le r k)
     (by split_ifs with h1
         · simp [phiDiags, Nat.le_zero.mp (Nat.lt_succ_iff.mp (k.isLt.trans_le h1))]
-        · refine (Finset.card_filter_le _ _).trans ?_
-          rw [card_phiDiags]
-          split_ifs <;> omega)
-    (matPhi_diag_eq_zero k) keys.rotMid
-    (fun δ h => hrotMid δ (Finset.map_subset_map.mpr
+        · exact (Finset.card_filter_le _ _).trans (by
+            rw [card_phiDiags]
+            split_ifs <;> omega))
+    (matPhi_diag_eq_zero k) keys.rotMid (fun δ h => hrotMid δ (Finset.map_subset_map.mpr
       ((phiDiags_subset_sigmaDiags r k).trans Finset.subset_union_left) h))
-    (diags.diagPhi k) hphi_bd hphi_ap
-    (fun _ j => (norm_nonneg _).trans
+    (diags.diagPhi k) hphi_bd hphi_ap (fun _ j => (norm_nonneg _).trans
       (hpsi_ap _ (Finset.mem_map.mpr ⟨_, Finset.mem_singleton_self _, rfl⟩) j))
     ct_A0 v_A0 _ hph_A0 (fun _ => by simpa [matSigma, matToVec, Matrix.vec] using hM_A _ _) hE_A0
   obtain ⟨v_Bk, hph_Bk, hE_Bk⟩ := mkSparseDiagLinearRescale_sel_phase_and_error_le
@@ -714,11 +712,9 @@ private theorem mkMatMulStep_phase_and_error_le {n m r B_diag B_r B_b B_d B_f : 
     (by split_ifs with h1
         · simp [psiDiags, Nat.le_zero.mp (Nat.lt_succ_iff.mp (k.isLt.trans_le h1))]
         · exact (Finset.card_filter_le _ _).trans (card_psiDiags r k).le)
-    (matPsi_diag_eq_zero k) keys.rotMid
-    (fun δ h => hrotMid δ (Finset.map_subset_map.mpr
+    (matPsi_diag_eq_zero k) keys.rotMid (fun δ h => hrotMid δ (Finset.map_subset_map.mpr
       ((psiDiags_subset_tauDiags r k).trans Finset.subset_union_right) h))
-    (diags.diagPsi k) hpsi_bd hpsi_ap
-    (fun hlt _ => (lt_irrefl _ (card_psiDiags r k ▸ hlt)).elim)
+    (diags.diagPsi k) hpsi_bd hpsi_ap (fun hlt _ => (lt_irrefl _ (card_psiDiags r k ▸ hlt)).elim)
     ct_B0 v_B0 _ hph_B0 (fun _ => by simpa [matTau, matToVec, Matrix.vec] using hM_B _ _) hE_B0
   obtain ⟨a, r_aux, eb, ed, ef, hrk, hr_bd, heb, hed, hef⟩ := hrelin
   exact mkCKKSMulRescale_phase_and_error_le (pow_ne_zero m two_ne_zero)
@@ -770,31 +766,28 @@ theorem mkMatMul_phase_and_error_le {n m r B_diag B_r B_b B_d B_f : ℕ}
       (hbd : n ≠ 0 → ∀ δ ∈ castDiags hr S, δ.val ≠ 0 → ∀ l, |(dp δ).coeffs l| ≤ (B_diag : ℤ))
       (hap : ∀ δ ∈ castDiags hr S, ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) (dp δ) j -
         (P.Δ (ℓ + 3) : ℂ) * castMat hr (rowSelectMatrix (R := ℂ) π) j (j + δ)‖ ≤ ε_diag)
-      (ct v) (M : Matrix (Fin r) (Fin r) ℂ) (Mb E : ℝ)
-      (hph : ct.phase (fun p => castPoly (s p)) = castPoly v) (hM : ∀ i j, ‖M i j‖ ≤ Mb)
-      (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j -
-        (P.Δ (ℓ + 3) : ℂ) * matToVec M ((finCongr hr).symm j)‖ ≤ E) :=
+      (ct v) (M : Matrix (Fin r) (Fin r) ℂ) {Mb E : ℝ} (hph : ct.phase (fun p => castPoly (s p)) =
+        castPoly v) (hM : ∀ i j, ‖M i j‖ ≤ Mb) (hE : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero)
+        v j - (P.Δ (ℓ + 3) : ℂ) * matToVec M ((finCongr hr).symm j)‖ ≤ E) :=
     mkSparseDiagLinearRescale_sel_phase_and_error_le P (ℓ + 2) hr B_diag s
       (hkeys.secret_le hr_pos) π S c c_nz hc.le hnz hzero keys.rotTop
-      (fun δ h => hkeys.rotTop_valid δ (Finset.map_subset_map.mpr hsub h))
-      dp hbd hap (fun hlt _ => (lt_irrefl c (hc ▸ hlt)).elim) ct v (matToVec M) hph
-      (fun _ => hM _ _) hE
+      (fun δ h => hkeys.rotTop_valid δ (Finset.map_subset_map.mpr hsub h)) dp hbd hap
+      (fun hlt _ => (lt_irrefl c (hc ▸ hlt)).elim) ct v (matToVec M) hph (fun _ => hM _ _) hE
   obtain ⟨v_A0, hph_A0, hE_A0⟩ := htop (sigmaPerm r) (sigmaDiags r) Finset.subset_union_left
     (2 * r - 1) (2 * r - 2) (card_sigmaDiags r)
-    (by
-      rw [card_filter_nz_of_zero_mem (sigmaDiags r) (Nat.mul_pos hr_pos hr_pos)
+    (by rw [card_filter_nz_of_zero_mem (sigmaDiags r) (Nat.mul_pos hr_pos hr_pos)
           (Finset.mem_union_left _ (Finset.mem_image.mpr ⟨⟨0, hr_pos⟩, Finset.mem_univ _, rfl⟩)),
-        card_sigmaDiags]
-      omega)
+          card_sigmaDiags]
+        omega)
     matSigma_diag_eq_zero diags.diagSigma (fun hn => (hdiags_bd hn).sigma_bd) hdiags.sigma_approx
-    ct_A v_A A M_A E_A (hph_A hr_pos) hM_A hE_A
+    ct_A v_A A (hph_A hr_pos) hM_A hE_A
   obtain ⟨v_B0, hph_B0, hE_B0⟩ := htop (tauPerm r) (tauDiags r) Finset.subset_union_right
     r (r - 1) (card_tauDiags r)
     (by rw [card_filter_nz_of_zero_mem (tauDiags r) (Nat.mul_pos hr_pos hr_pos)
           (Finset.mem_image.mpr ⟨⟨0, hr_pos⟩, Finset.mem_univ _, Fin.ext (Nat.zero_mul r)⟩),
-        card_tauDiags])
+          card_tauDiags])
     matTau_diag_eq_zero diags.diagTau (fun hn => (hdiags_bd hn).tau_bd) hdiags.tau_approx
-    ct_B v_B B M_B E_B (hph_B hr_pos) hM_B hE_B
+    ct_B v_B B (hph_B hr_pos) hM_B hE_B
   choose v_k hv_ph hv_E using fun k : Fin r =>
     mkMatMulStep_phase_and_error_le P ℓ hr s keys diags (hkeys.secret_le hr_pos)
       hkeys.rotMid_valid (hkeys.relin_valid hr_pos) k (hdiags.phi_approx k) (hdiags.psi_approx k)
@@ -1061,8 +1054,7 @@ private example :
     have h1 (x : Fin (1 * 1)) : x = ⟨0, Nat.one_pos⟩ := Fin.ext (Nat.lt_one_iff.mp x.isLt)
     refine ⟨fun δ _ j => ?_, fun δ _ j => ?_, fun k δ _ j => ?_, fun k δ _ j => ?_⟩ <;>
       (simp only [diags, castMat, Matrix.reindex_apply, Matrix.submatrix_apply, rowSelectMatrix,
-          matSigma, matTau, matPhi, matPsi, P, map_one, Pi.one_apply, one_mul, Matrix.one_apply,
-          id_eq]
+          matSigma, matTau, matPhi, matPsi, P, map_one, Pi.one_apply, Matrix.one_apply, id_eq]
        simp [h1])
   have hdbd : MatMulDiagsBound hr 0 diags :=
     matMulDiagsBound_of_validMatMulDiags P 0 hr hdiags
