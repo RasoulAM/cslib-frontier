@@ -21,10 +21,12 @@ import CslibFrontier.Tactic.SuppCases
 Internal proof-support module consumed by `HComMulProtocolWord.NetPPT` and the downstream strict-PPT
 certificate for `hComMulWordProtocol` (#1212). Defines total `Decoder` codecs for `MulP0WordState`,
 `MulP1WordState`, and `HComMulHybridWordState` (reusing `CheckLoopRes` codecs from
-`HComMulSimWord.Ports`); proves polynomial-time certificates
-for the `HComMulLayout` parameter/slot/linear-opening helpers, `allNat`, `lookupMulReq`, and reply
-extractors; and certifies all six recursive `HComMulProtocol` subroutine loops as uniform strict
-oracle PPT over `hetMultiPartyInterface HComMulSimWord.hcomMulSubPartyPort` via
+`HComMulSimWord.Ports`, `MulSpec.inBounds` from `HComMulPorts`, shared layout and `lookupMulReq`
+certificates from `MulOTWord`, and `OTInput.send` from `Functionality.StringOT.Ports`); proves
+polynomial-time certificates for `mulExtCap`, `linY1`, `linA1`, `linY2`, `linA2`, `allNat`,
+`p0XorUWord`/`p1XorCWord`/`p1XorVWord`, and reply extractors; and certifies all six recursive
+`HComMulProtocol` subroutine loops as uniform strict oracle PPT over
+`hetMultiPartyInterface HComMulSimWord.hcomMulSubPartyPort` via
 `IsOraclePPTOn.iterateWith_of_bounded_growth`.
 
 ## Scope and guarantees
@@ -48,8 +50,8 @@ interactive Turing machine UC [Canetti2020] is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.HComMulProtoWordInternal.computable_mulOTLen_unary`,
-  `computable_mulExtCap`: polynomial-time parameter schedules.
+* `Cslib.Crypto.Protocols.UC.HComMulProtoWordInternal.computable_mulExtCap`: polynomial-time
+  extended capacity schedule.
 * `Cslib.Crypto.Protocols.UC.HComMulProtoWordInternal.mulOppt_commitListLoop`,
   `mulOppt_pollCommitsLoop`, `mulOppt_openCheckPairLoop`, `mulOppt_checkRecvLoop`,
   `mulOppt_openB2Loop`, `mulOppt_verifyB2Loop`: uniform strict oracle-PPT certificates for all six
@@ -124,84 +126,13 @@ noncomputable abbrev mulLow {α : Type} (lim : ℕ) (p : ProbOracleComp MulParty
     FunctionOracleComp (Fin 2) α :=
   ProbOracleComp.lowerWith mulPartyIface lim p
 
-/-! ### Parameter-schedule, slot, and linear-opening polytime lemmas -/
-
-/-- `mulCheckReps` is polynomial-time from unary `κ` to unary. -/
-theorem computable_mulCheckReps_unary {α : Type} {ea : α ↪ List Bool} {κ : α → ℕ}
-    (hκ : ComputableInPolyTime κ ea encUnary) :
-    ComputableInPolyTime (fun x => mulCheckReps (κ x)) ea encUnary :=
-  ComputableInPolyTime.unary_add' hκ (.const 1)
-
-/-- `mulOTLen` is polynomial-time from unary `κ` to unary. -/
-theorem computable_mulOTLen_unary {α : Type} {ea : α ↪ List Bool} {κ : α → ℕ}
-    (hκ : ComputableInPolyTime κ ea encUnary) :
-    ComputableInPolyTime (fun x => mulOTLen (κ x)) ea encUnary :=
-  ComputableInPolyTime.unary_add'
-    (ComputableInPolyTime.unary_mul' (.const 2) (computable_mulCheckReps_unary hκ)) (.const 1)
-
-private theorem computable_mulSlotStride_bin {α : Type} {ea : α ↪ List Bool} {κ : α → ℕ}
-    (hκ : ComputableInPolyTime κ ea encUnary) :
-    ComputableInPolyTime (fun x => mulSlotStride (κ x)) ea encNat := by
-  have hK := ComputableInPolyTime.unary_to_binary.comp (computable_mulCheckReps_unary hκ)
-  have hL := ComputableInPolyTime.unary_to_binary.comp (computable_mulOTLen_unary hκ)
-  realize_ppt [mulSlotStride]
+/-! ### Parameter-schedule and sub-check linear-opening polytime lemmas -/
 
 /-- `mulExtCap cap` is polynomial-time from unary `κ` to binary `encNat` whenever `cap` is. -/
 theorem computable_mulExtCap {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encNat) :
     ComputableInPolyTime (mulExtCap cap) encUnary encNat :=
   ComputableInPolyTime.binary_add' hcap
     (ComputableInPolyTime.binary_mul' hcap (computable_mulSlotStride_bin .id'))
-
-/-- `slotR` is polynomial-time with binary `c, mId` and unary `κ`. -/
-theorem computable_slotR_with {α : Type} {ea : α ↪ List Bool} {c κ mId : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) :
-    ComputableInPolyTime (fun x => slotR (c x) (κ x) (mId x)) ea encNat :=
-  ComputableInPolyTime.binary_add' hc
-    (ComputableInPolyTime.binary_mul' hm (computable_mulSlotStride_bin hκ))
-
-/-- `slotChoiceC` is polynomial-time with binary `c, mId, j` and unary `κ`. -/
-theorem computable_slotChoiceC_with {α : Type} {ea : α ↪ List Bool} {c κ mId j : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat) :
-    ComputableInPolyTime (fun x => slotChoiceC (c x) (κ x) (mId x) (j x)) ea encNat := by
-  have hR := computable_slotR_with hc hκ hm
-  have hL := ComputableInPolyTime.unary_to_binary.comp (computable_mulOTLen_unary hκ)
-  realize_ppt [slotChoiceC]
-
-/-- `slotMaskR` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
-theorem computable_slotMaskR_with {α : Type} {ea : α ↪ List Bool} {c κ mId j t : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
-    (ht : ComputableInPolyTime t ea encUnary) :
-    ComputableInPolyTime (fun x => slotMaskR (c x) (κ x) (mId x) (j x) (t x)) ea encNat := by
-  have hR := computable_slotR_with hc hκ hm
-  have hL := ComputableInPolyTime.unary_to_binary.comp (computable_mulOTLen_unary hκ)
-  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
-  realize_ppt [slotMaskR]
-
-/-- `slotMaskU` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
-theorem computable_slotMaskU_with {α : Type} {ea : α ↪ List Bool} {c κ mId j t : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
-    (ht : ComputableInPolyTime t ea encUnary) :
-    ComputableInPolyTime (fun x => slotMaskU (c x) (κ x) (mId x) (j x) (t x)) ea encNat := by
-  have hR := computable_slotR_with hc hκ hm
-  have hL := ComputableInPolyTime.unary_to_binary.comp (computable_mulOTLen_unary hκ)
-  have hK := ComputableInPolyTime.unary_to_binary.comp (computable_mulCheckReps_unary hκ)
-  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
-  realize_ppt [slotMaskU]
-
-/-- `slotRecvV` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
-theorem computable_slotRecvV_with {α : Type} {ea : α ↪ List Bool} {c κ mId j t : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
-    (ht : ComputableInPolyTime t ea encUnary) :
-    ComputableInPolyTime (fun x => slotRecvV (c x) (κ x) (mId x) (j x) (t x)) ea encNat := by
-  have hR := computable_slotR_with hc hκ hm
-  have hL := ComputableInPolyTime.unary_to_binary.comp (computable_mulOTLen_unary hκ)
-  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
-  realize_ppt [slotRecvV]
 
 /-- `linY1` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
 theorem computable_linY1_with {α : Type} {ea : α ↪ List Bool}
@@ -210,8 +141,7 @@ theorem computable_linY1_with {α : Type} {ea : α ↪ List Bool}
     (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
     (ht : ComputableInPolyTime t ea encUnary) (he : ComputableInPolyTime e ea encBool) :
     ComputableInPolyTime (fun x => linY1 (c x) (κ x) (mId x) (j x) (t x) (e x)) ea encSlotList := by
-  have h1 := computable_slotMaskR_with hc hκ hm hj ht
-  have h2 := computable_slotR_with hc hκ hm
+  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
   realize_ppt [linY1]
 
 /-- `linA1` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
@@ -221,8 +151,7 @@ theorem computable_linA1_with {α : Type} {ea : α ↪ List Bool}
     (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
     (ht : ComputableInPolyTime t ea encUnary) (he : ComputableInPolyTime e ea encBool) :
     ComputableInPolyTime (fun x => linA1 (c x) (κ x) (mId x) (j x) (t x) (e x)) ea encSlotList := by
-  have h1 := computable_slotMaskU_with hc hκ hm hj (ComputableInPolyTime.unary_add' ht (.const 1))
-  have h2 := computable_slotMaskU_with hc hκ hm hj (.const 0)
+  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
   realize_ppt [linA1]
 
 /-- `linY2` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
@@ -232,9 +161,7 @@ theorem computable_linY2_with {α : Type} {ea : α ↪ List Bool}
     (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
     (ht : ComputableInPolyTime t ea encUnary) (he : ComputableInPolyTime e ea encBool) :
     ComputableInPolyTime (fun x => linY2 (c x) (κ x) (mId x) (j x) (t x) (e x)) ea encSlotList := by
-  have h1 := computable_slotMaskR_with hc hκ hm hj
-    (ComputableInPolyTime.unary_add' (computable_mulCheckReps_unary hκ) ht)
-  have h2 := computable_slotR_with hc hκ hm
+  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
   realize_ppt [linY2]
 
 /-- `linA2` is polynomial-time with binary `c, mId, j` and unary `κ, t`. -/
@@ -244,79 +171,10 @@ theorem computable_linA2_with {α : Type} {ea : α ↪ List Bool}
     (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
     (ht : ComputableInPolyTime t ea encUnary) (he : ComputableInPolyTime e ea encBool) :
     ComputableInPolyTime (fun x => linA2 (c x) (κ x) (mId x) (j x) (t x) (e x)) ea encSlotList := by
-  have h1 := computable_slotMaskU_with hc hκ hm hj
-    (ComputableInPolyTime.unary_add'
-      (ComputableInPolyTime.unary_add' (computable_mulCheckReps_unary hκ) ht) (.const 1))
-  have h2 := computable_slotMaskU_with hc hκ hm hj (.const 0)
+  have ht' := ComputableInPolyTime.unary_to_binary.comp ht
   realize_ppt [linA2]
 
-private theorem computable_linB2_with {α : Type} {ea : α ↪ List Bool}
-    {c κ mId j t : α → ℕ} {e y : α → Bool}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hj : ComputableInPolyTime j ea encNat)
-    (ht : ComputableInPolyTime t ea encUnary) (he : ComputableInPolyTime e ea encBool)
-    (hy : ComputableInPolyTime y ea encBool) :
-    ComputableInPolyTime (fun x => linB2 (c x) (κ x) (mId x) (j x) (t x) (e x) (y x))
-      ea encSlotList := by
-  have h1 := computable_slotRecvV_with hc hκ hm hj
-    (ComputableInPolyTime.unary_add'
-      (ComputableInPolyTime.unary_add' (computable_mulCheckReps_unary hκ) ht) (.const 1))
-  have h2 := computable_slotRecvV_with hc hκ hm hj (.const 0)
-  have h3 := computable_slotChoiceC_with hc hκ hm hj
-  realize_ppt [linB2]
-
-/-- `linD` is polynomial-time with binary `c, mId, idA` and unary `κ`. -/
-theorem computable_linD_with {α : Type} {ea : α ↪ List Bool} {c κ mId idA : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (ha : ComputableInPolyTime idA ea encNat) :
-    ComputableInPolyTime (fun x => linD (c x) (κ x) (mId x) (idA x)) ea encSlotList := by
-  have hR := computable_slotR_with hc hκ hm
-  realize_ppt [linD]
-
-/-- `linE` is polynomial-time with binary `c, mId, idB` and unary `κ`. -/
-theorem computable_linE_with {α : Type} {ea : α ↪ List Bool} {c κ mId idB : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hb : ComputableInPolyTime idB ea encNat) :
-    ComputableInPolyTime (fun x => linE (c x) (κ x) (mId x) (idB x)) ea encSlotList := by
-  have hmap := ComputableInPolyTime.mapWithInput (f := fun a j => slotChoiceC (c a) (κ a) (mId a) j)
-    (ComputableInPolyTime.range_binary' (computable_mulCheckReps_unary hκ))
-    (computable_slotChoiceC_with (hc.comp (.fst _ _)) (hκ.comp (.fst _ _))
-      (hm.comp (.fst _ _)) (.snd _ _))
-  realize_ppt [linE]
-
-/-- `linCheckU` is polynomial-time with binary `c, mId, idU` and unary `κ`. -/
-theorem computable_linCheckU_with {α : Type} {ea : α ↪ List Bool}
-    {c κ mId idU : α → ℕ} {e : α → Bool}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hu : ComputableInPolyTime idU ea encNat)
-    (he : ComputableInPolyTime e ea encBool) :
-    ComputableInPolyTime (fun x => linCheckU (c x) (κ x) (mId x) (idU x) (e x)) ea encSlotList := by
-  have hmap := ComputableInPolyTime.mapWithInput (f := fun a j => slotMaskU (c a) (κ a) (mId a) j 0)
-    (ComputableInPolyTime.range_binary' (computable_mulCheckReps_unary hκ))
-    (computable_slotMaskU_with (hc.comp (.fst _ _)) (hκ.comp (.fst _ _))
-      (hm.comp (.fst _ _)) (.snd _ _) (.const 0))
-  have hR := computable_slotR_with hc hκ hm
-  realize_ppt [linCheckU]
-
-/-- `linCheckV` is polynomial-time with binary `c, mId, idV` and unary `κ`. -/
-theorem computable_linCheckV_with {α : Type} {ea : α ↪ List Bool}
-    {c κ mId idV : α → ℕ} {d : α → Bool}
-    (hc : ComputableInPolyTime c ea encNat) (hκ : ComputableInPolyTime κ ea encUnary)
-    (hm : ComputableInPolyTime mId ea encNat) (hv : ComputableInPolyTime idV ea encNat)
-    (hd : ComputableInPolyTime d ea encBool) :
-    ComputableInPolyTime (fun x => linCheckV (c x) (κ x) (mId x) (idV x) (d x)) ea encSlotList := by
-  have hr := ComputableInPolyTime.range_binary' (computable_mulCheckReps_unary hκ)
-  have hmap1 := ComputableInPolyTime.mapWithInput
-    (f := fun a j => slotRecvV (c a) (κ a) (mId a) j 0) hr
-    (computable_slotRecvV_with (hc.comp (.fst _ _)) (hκ.comp (.fst _ _))
-      (hm.comp (.fst _ _)) (.snd _ _) (.const 0))
-  have hmap2 := ComputableInPolyTime.mapWithInput
-    (f := fun a j => slotChoiceC (c a) (κ a) (mId a) j) hr
-    (computable_slotChoiceC_with (hc.comp (.fst _ _)) (hκ.comp (.fst _ _))
-      (hm.comp (.fst _ _)) (.snd _ _))
-  realize_ppt [linCheckV]
-
-/-! ### Boolean folds, `lookupMulReq`, and reply extractors -/
+/-! ### Boolean folds and reply extractors -/
 
 private theorem foldl_xor_range (f : ℕ → Bool) (k : ℕ) :
     ((List.range k).map f).foldl (· ^^ ·) false = xorRange f k := by
@@ -386,39 +244,6 @@ theorem computable_p1XorVWord_with {α : Type} {ea : α ↪ List Bool}
       (encProd ea encNat) encBits := by realize_ppt
   refine (ComputableInPolyTime.bitsGetDWithInput hl (.const 0) false).of_enc_eq fun q => ?_
   cases (p1 q.1).recvV.lookup (mId q.1, q.2) <;> rfl
-
-/-- `MulSpec.inBounds` is polynomial-time over binary `c` and `encMulSpec`. -/
-theorem computable_inBounds_with {α : Type} {ea : α ↪ List Bool}
-    {c : α → ℕ} {sp : α → MulSpec}
-    (hc : ComputableInPolyTime c ea encNat) (hsp : ComputableInPolyTime sp ea encMulSpec) :
-    ComputableInPolyTime (fun a => (sp a).inBounds (c a)) ea encBool := by
-  have h : ComputableInPolyTime (fun a =>
-      decide ((sp a).idA < c a) && decide ((sp a).idB < c a) &&
-        decide ((sp a).idU < c a) && decide ((sp a).idV < c a) &&
-        !((sp a).idU == (sp a).idA) && !((sp a).idV == (sp a).idB)) ea encBool := by
-    realize_ppt
-  exact h.of_enc_eq fun a =>
-    congrArg encBool (Bool.eq_iff_iff.mpr (by simp [MulSpec.inBounds, and_assoc]))
-
-/-- `lookupMulReq` is polynomial-time over binary `c, mId` and framed `List (ℕ × MulSpec)`. -/
-theorem computable_lookupMulReq_with {α : Type} {ea : α ↪ List Bool}
-    {c : α → ℕ} {l : α → List (ℕ × MulSpec)} {mId : α → ℕ}
-    (hc : ComputableInPolyTime c ea encNat)
-    (hl : ComputableInPolyTime l ea (encList (encProd encNat encMulSpec)))
-    (hm : ComputableInPolyTime mId ea encNat) :
-    ComputableInPolyTime (fun a => lookupMulReq (c a) (l a) (mId a)) ea encOptMulSpec := by
-  have ho : ComputableInPolyTime (fun a => (l a).lookup (mId a)) ea encOptMulSpec :=
-    ComputableInPolyTime.listLookup_with hl hm
-  have hb := computable_inBounds_with hc (by realize_ppt : ComputableInPolyTime
-    (fun a => ((l a).lookup (mId a)).getD ⟨0, 0, 0, 0⟩) ea encMulSpec)
-  have hres : ComputableInPolyTime (fun a =>
-      if ((l a).lookup (mId a)).isSome &&
-          (((l a).lookup (mId a)).getD ⟨0, 0, 0, 0⟩).inBounds (c a) then
-        some (((l a).lookup (mId a)).getD ⟨0, 0, 0, 0⟩)
-      else none) ea encOptMulSpec := by realize_ppt
-  refine hres.of_enc_eq fun a => ?_
-  dsimp only [lookupMulReq]
-  cases (l a).lookup (mId a) <;> rfl
 
 /-- Extract the opened bit from `some (.openedLin _ b)`. -/
 @[expose] def andOutOpenedBit : Option HComAndOutput → Option Bool
@@ -505,14 +330,6 @@ theorem computable_lookupMulReq_with {α : Type} {ea : α ↪ List Bool}
     (g0 := fun _ => []) (g1 := fun p => p.2) (g2 := fun _ => [])
     (by realize_ppt) (by realize_ppt) (by realize_ppt)).comp
     ((ComputableInPolyTime.const ()).prod .id')).of_enc_eq fun r => by cases r <;> rfl
-
-/-- `OTInput.send` is polynomial-time into `encOTBitsInput`. -/
-@[fun_prop] theorem computable_otInput_send :
-    ComputableInPolyTime (OTInput.send (M := List Bool)) encOTBitsMsgs encOTBitsInput := by
-  have h : ComputableInPolyTime (fun m : OTMessages (List Bool) =>
-      (Sum.inl m : OTMessages (List Bool) ⊕ Option Bool))
-      encOTBitsMsgs (encSum encOTBitsMsgs (encSilentOption encBool)) := by realize_ppt
-  exact h.of_enc_eq fun _ => rfl
 
 /-- `OTInput.choose` is polynomial-time into `encOTBitsInput`. -/
 @[fun_prop] theorem computable_otInput_choose :
@@ -898,7 +715,8 @@ theorem mulOppt_openB2Loop {α : Type} {ea : α ↪ List Bool}
   let ht : ComputableInPolyTime Prod.snd (encProd ea encUnary) encUnary := .snd _ _
   have he := ComputableInPolyTime.bitsGetDWithInput (hes.comp ha) ht false
   have hy := ComputableInPolyTime.bitsGetDWithInput (hys.comp ha) ht false
-  have hlin := computable_linB2_with (hc.comp ha) (hκ.comp ha) (hm.comp ha) (hj.comp ha) ht he hy
+  have hlin := computable_linB2 (hc.comp ha) (hκ.comp ha) (hm.comp ha) (hj.comp ha)
+    (ComputableInPolyTime.unary_to_binary.comp ht) he hy
   have hq : ComputableInPolyTime (fun p : α × ℕ =>
       HComAndInput.openLin (linB2 (c p.1) (κ p.1) (mId p.1) (j p.1) p.2
         ((es p.1).getD p.2 false) ((ys p.1).getD p.2 false)))
@@ -987,7 +805,7 @@ theorem mulOppt_verifyB2Loop {α : Type} {ea : α ↪ List Bool}
       (uMasks p.1).getD (mulCheckReps (κ p.1) + p.2.1 + 1) false ^^
         ((es p.1).getD p.2.1 false && (uMasks p.1).getD 0 false))
       (encProd ea (encProd encUnary encBits)) encBool := by realize_ppt
-  have hlin := computable_linB2_with (c := fun p : α × (ℕ × List Bool) => c p.1)
+  have hlin := computable_linB2 (c := fun p : α × (ℕ × List Bool) => c p.1)
     (κ := fun p => κ p.1) (mId := fun p => mId p.1) (j := fun p => j p.1) (t := fun p => p.2.1)
     (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) he hy
   have hq : ComputableInPolyTime (fun p : α × (ℕ × List Bool) =>

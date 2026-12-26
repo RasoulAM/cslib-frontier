@@ -1152,21 +1152,6 @@ private theorem computable_dropKey_outCredit :
     realize_ppt
   exact ComputableInPolyTime.filterWith htest (.fst _ _) (.snd _ _)
 
-@[local fun_prop]
-private theorem computable_mulSpec_inBounds :
-    ComputableInPolyTime (fun p : ℕ × MulSpec => p.2.inBounds p.1)
-      (encProd encNat encMulSpec) encBool := by
-  have h : ComputableInPolyTime
-      (fun p : ℕ × MulSpec =>
-        decide (p.2.idA < p.1) && decide (p.2.idB < p.1) &&
-        decide (p.2.idU < p.1) && decide (p.2.idV < p.1) &&
-        !decide (p.2.idU = p.2.idA) && !decide (p.2.idV = p.2.idB))
-      (encProd encNat encMulSpec) encBool := by
-    realize_ppt
-  refine h.of_enc_eq fun ⟨c, sp⟩ => congrArg encBool ?_
-  apply Bool.eq_iff_iff.mpr
-  simp [MulSpec.inBounds, and_assoc]
-
 /-- Reading the slot capacity is polynomial-time. -/
 @[fun_prop]
 theorem computable_hcomMulWord_cap :

@@ -47,9 +47,8 @@ equivalence with interactive Turing machine UC [Canetti2020] is claimed.
 * Ports/lemmas: `fotFixedLenPartyPort`, `fotFixedLenIdealNetPort`,
   `length_fotFixedLenPartyPort_reply`, `length_fotBoolBackPort_reply_le`, `otBitsInputTag`,
   `otBitsInputMsgs`, `otBitsInputChoice`.
-* Certificates: `fotBool_isPPT`, `fotBool_isReplyBounded`, `fotFixedLen_isPPT`,
-  `fotFixedLen_exists_stepPolyBounded` (`StepPolyBounded cert 11 0`), and
-  `computable_fitOTMessages`.
+* Certificates: `fotBool_isPPT`, `fotBool_isReplyBounded`, `fotFixedLen_isPPT`, and
+  `fotFixedLen_exists_stepPolyBounded` (`StepPolyBounded cert 11 0`).
 
 ## References
 
@@ -130,17 +129,6 @@ private theorem computable_otInputElim {α : Type} {e : α ↪ List Bool}
 @[fun_prop] theorem computable_otBitsInputChoice :
     ComputableInPolyTime otBitsInputChoice fotBitsIn.query encBool :=
   computable_otInputElim (by realize_ppt)
-
-/-- Width normalization `fitOTMessages` is computable in polynomial time in unary width `l` and the
-input message pair. -/
-@[fun_prop] theorem computable_fitOTMessages {α : Type} {ea : α ↪ List Bool}
-    {l : α → ℕ} {msgs : α → OTMessages (List Bool)}
-    (hl : ComputableInPolyTime l ea encUnary) (hm : ComputableInPolyTime msgs ea encOTBitsMsgs) :
-    ComputableInPolyTime (fun a => fitOTMessages (l a) (msgs a)) ea encOTBitsMsgs :=
-  (show ComputableInPolyTime (fun a => (⟨Cslib.BitString.listRow (l a) 0 (msgs a).m₀,
-      Cslib.BitString.listRow (l a) 0 (msgs a).m₁⟩ : OTMessages (List Bool)))
-      ea encOTBitsMsgs by realize_ppt).of_enc_eq fun _ => by
-    simp only [fitOTMessages, Cslib.BitString.listRow_zero]
 
 /-! ### Strict-PPT and reply-bound certificates for `fot Bool` -/
 

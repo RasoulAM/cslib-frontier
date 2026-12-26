@@ -23,6 +23,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd
 import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.AndWordState -- shake: keep
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # UC GMW 2PC, receiver AND, OT-completeness malicious GMW, and helper OT tests
@@ -2387,12 +2388,49 @@ private example :
     mulOTLen 0 = 3 ∧ mulExtCap capLin 0 = 32 ∧
       ComputableInPolyTime mulCheckReps encUnary encUnary ∧
       ComputableInPolyTime mulOTLen encUnary encUnary ∧
+      ComputableInPolyTime mulCheckReps encUnary encNat ∧
+      ComputableInPolyTime mulOTLen encUnary encNat ∧
       ComputableInPolyTime (mulExtCap (fun _ => 0)) encUnary encNat ∧
       ComputableInPolyTime (mulExtCap capLin) encUnary encNat := by
   have hlin : ComputableInPolyTime (fun κ => κ + 4) encUnary encNat :=
     ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.unary_add' .id' (.const 4))
   exact ⟨by decide, by decide, computable_mulCheckReps_unary .id',
-    computable_mulOTLen_unary .id', computable_mulExtCap (.const 0), computable_mulExtCap hlin⟩
+    computable_mulOTLen_unary .id', computable_mulCheckReps_bin .id',
+    computable_mulOTLen_bin .id', computable_mulExtCap (.const 0), computable_mulExtCap hlin⟩
+
+-- External `module`-mode composition across the consolidated `StringOT.Ports`, `WordState2`,
+-- `HComMulPorts`, and `MulOTWord` (`HComMulLayout`) `@[fun_prop]` certificates.
+private example :
+    ComputableInPolyTime
+      (fun p : ((ℕ × ℕ × ℕ) × (MulSpec × OTMessages (List Bool) × List (ℕ × MulSpec))) ×
+          (MulOTWordState × SubSessionBackdoor MulOTSID OTBackdoor × HCom2WordState) =>
+        let (κ, c, mId) := p.1.1
+        let (sp, msgs, reqs) := p.1.2
+        let (ot, q, hcom2) := p.2
+        let sid : MulOTSID := ⟨sp, mId, 0⟩
+        let mFit := fitOTMessages (mulOTLen κ) msgs
+        let mSel := mFit.select true
+        let ot1 := (ot.stepIn (mulOTLen κ) false 0 ⟨sid, OTInput.send mFit⟩).2
+        let slots := mulSlotStride κ + slotR c κ mId + slotMaskR c κ mId 0 0 +
+          slotMaskU c κ mId 0 0 + slotChoiceC c κ mId 0 + slotRecvV c κ mId 0 0
+        let lins := linB2 c κ mId 0 0 (mSel.getD 0 false) false ++ linD c κ mId 0 ++
+          linE c κ mId 0 ++ linCheckU c κ mId 0 false ++ linCheckV c κ mId 0 false
+        (sp.inBounds c, lookupMulReq c reqs mId, hcom2.bank 0, slots, lins, ot1.stepBack q))
+      (encProd (encProd (encProd encUnary (encProd encNat encNat))
+        (encProd encMulSpec (encProd encOTBitsMsgs (encList (encProd encNat encMulSpec)))))
+        (encProd encMulOTWordState (encProd mulOTBackPort.query encHCom2WordState)))
+      (encProd encBool (encProd (encSilentOption encMulSpec) (encProd encHComWordState
+        (encProd encNat (encProd (encList encNat)
+          (encProd mulOTBackPort.reply encMulOTWordState)))))) := by
+  have hL : ComputableInPolyTime
+      (fun p : ((ℕ × ℕ × ℕ) × (MulSpec × OTMessages (List Bool) × List (ℕ × MulSpec))) ×
+          (MulOTWordState × SubSessionBackdoor MulOTSID OTBackdoor × HCom2WordState) =>
+        mulOTLen p.1.1.1)
+      (encProd (encProd (encProd encUnary (encProd encNat encNat))
+        (encProd encMulSpec (encProd encOTBitsMsgs (encList (encProd encNat encMulSpec)))))
+        (encProd encMulOTWordState (encProd mulOTBackPort.query encHCom2WordState))) encUnary := by
+    realize_ppt
+  realize_ppt
 
 -- Non-degenerate honest vs corrupted party and outer-network handler traces.
 private example :

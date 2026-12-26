@@ -192,7 +192,7 @@ private def partyBranch : Fin 8 → MulPartyCtx →
 
 private theorem oppt_party_reqMul :
     IsOraclePPTOn encMulPartyCtx encMulPartyOut fun x => mulLow x.lim (partyBranch 6 x) := by
-  have hib := computable_inBounds_with (ea := encMulPartyCtx)
+  have hib := computable_mulSpec_inBounds (eg := encMulPartyCtx)
     (c := fun x => x.c) (sp := fun x => x.args.sp) (by realize_ppt) (by realize_ppt)
   have hf : ComputableInPolyTime (fun x : MulPartyCtx =>
       ((none : Option HComMulOutput),
@@ -423,12 +423,12 @@ private theorem ctx_j : ComputableInPolyTime MulNetCtx.j encMulNetCtx encNat := 
 @[local fun_prop] private theorem ctx_req0 :
     ComputableInPolyTime (fun x : MulNetCtx => lookupMulReq x.c x.st.p0.req x.mId)
       encMulNetCtx encOptMulSpec :=
-  computable_lookupMulReq_with ctx_c (by realize_ppt) ctx_mId
+  computable_lookupMulReq ctx_c (by realize_ppt) ctx_mId
 
 @[local fun_prop] private theorem ctx_req1 :
     ComputableInPolyTime (fun x : MulNetCtx => lookupMulReq x.c x.st.p1.req x.mId)
       encMulNetCtx encOptMulSpec :=
-  computable_lookupMulReq_with ctx_c (by realize_ppt) ctx_mId
+  computable_lookupMulReq ctx_c (by realize_ppt) ctx_mId
 
 @[local fun_prop] private theorem ctx_xorU :
     ComputableInPolyTime (fun x : MulNetCtx => p0XorUWord x.st.p0 x.mId (mulCheckReps x.κ))
@@ -654,7 +654,7 @@ private theorem oppt_initR :
       mulLow x.lim (mulNetInitRWord x.c x.κ x.mId x.st) := by
   have hsl : ComputableInPolyTime (fun z : MulNetCtx × Bool => slotR z.1.c z.1.κ z.1.mId)
       (encProd encMulNetCtx encBool) encNat :=
-    computable_slotR_with (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_slotR (by realize_ppt) (by realize_ppt) (by realize_ppt)
   exact mulPartyIface.isOraclePPTOn_lowerWith_cond (by realize_ppt)
     (mulPartyIface.isOraclePPTOn_lowerWith_sampleBool eval_unifBool
       (mulPartyIface.isOraclePPTOn_lowerWith_bind
@@ -703,13 +703,13 @@ private theorem oppt_startOT0_body :
   let f1 := hx.comp (ComputableInPolyTime.fst eZ encUnary)
   have hl1 := mulOppt_commitListLoop 0 (ea := eZ) (lim := fun z => z.1.1.1.lim)
     (slotFn := fun z => slotMaskR z.1.1.1.c z.1.1.1.κ z.1.1.1.mId z.1.1.1.j) (by realize_ppt)
-    (computable_slotMaskR_with (ctx_c.comp f1) (ctx_κ.comp f1) (ctx_mId.comp f1)
-      (ctx_j.comp f1) (.snd _ _))
+    (computable_slotMaskR (ctx_c.comp f1) (ctx_κ.comp f1) (ctx_mId.comp f1)
+      (ctx_j.comp f1) (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)))
     hrM (ComputableInPolyTime.unary_mul' (.const 2) (computable_mulCheckReps_unary hκ))
   have hl2 := mulOppt_commitListLoop 0 (ea := eZ) (lim := fun z => z.1.1.1.lim)
     (slotFn := fun z => slotMaskU z.1.1.1.c z.1.1.1.κ z.1.1.1.mId z.1.1.1.j) (by realize_ppt)
-    (computable_slotMaskU_with (ctx_c.comp f1) (ctx_κ.comp f1) (ctx_mId.comp f1)
-      (ctx_j.comp f1) (.snd _ _))
+    (computable_slotMaskU (ctx_c.comp f1) (ctx_κ.comp f1) (ctx_mId.comp f1)
+      (ctx_j.comp f1) (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)))
     huM (computable_mulOTLen_unary hκ)
   have hsend : IsOraclePPTOn eZ encMulNetOut fun z =>
       mulLow z.1.1.1.lim (do
@@ -811,9 +811,10 @@ private theorem oppt_sendChal2_poll :
         else pure (.challenge none, x.st)) := by
   have hok := oppt_queryAndPoll 0 (fun x => slotChoiceC x.c x.κ x.mId x.j)
     (fun x => slotRecvV x.c x.κ x.mId x.j) (fun x => mulOTLen x.κ)
-    (computable_slotChoiceC_with ctx_c ctx_κ ctx_mId ctx_j)
-    (computable_slotRecvV_with (ctx_c.comp (.fst _ _)) (ctx_κ.comp (.fst _ _))
-      (ctx_mId.comp (.fst _ _)) (ctx_j.comp (.fst _ _)) (.snd _ _))
+    (computable_slotChoiceC ctx_c ctx_κ ctx_mId ctx_j)
+    (computable_slotRecvV (ctx_c.comp (.fst _ _)) (ctx_κ.comp (.fst _ _))
+      (ctx_mId.comp (.fst _ _)) (ctx_j.comp (.fst _ _))
+      (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)))
     (computable_mulOTLen_unary ctx_κ)
   have hsend : IsOraclePPTOn encMulNetCtx encMulNetOut fun x =>
       mulLow x.lim (sendChal2Miss x) := by
@@ -894,7 +895,7 @@ private theorem oppt_openD :
   let eP := encProd (encProd encMulNetCtx (encProd encMulSpec encBool)) encBool
   have hlin : ComputableInPolyTime (fun z : (MulNetCtx × (MulSpec × Bool)) × Bool =>
       linD z.1.1.c z.1.1.κ z.1.1.mId z.1.2.1.idA) eP encSlotList :=
-    computable_linD_with (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linD (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   exact mulPartyIface.isOraclePPTOn_lowerWith_bind
     (mulOppt_qHComAnd (ea := eP) (lim := fun z => z.1.1.lim) (by realize_ppt) (.const 0)
       (by realize_ppt : ComputableInPolyTime (fun z : (MulNetCtx × (MulSpec × Bool)) × Bool =>
@@ -911,12 +912,12 @@ private theorem oppt_commitU :
     (p0XorUWord x.st.p0 x.mId (mulCheckReps x.κ) ^^ (e && R)) ^^ (d && e)
   have hlinE : ComputableInPolyTime (fun z : (MulNetCtx × MulSpec) × (Bool × Bool) =>
       linE z.1.1.c z.1.1.κ z.1.1.mId z.1.2.idB) eP encSlotList :=
-    computable_linE_with (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linE (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   have hlinCU : ComputableInPolyTime
       (fun z : ((MulNetCtx × MulSpec) × (Bool × Bool)) × Bool =>
         linCheckU z.1.1.1.c z.1.1.1.κ z.1.1.1.mId z.1.1.2.idU z.2)
       (encProd eP encBool) encSlotList :=
-    computable_linCheckU_with (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linCheckU (by realize_ppt) (by realize_ppt) (by realize_ppt)
       (by realize_ppt) (.snd _ _)
   have hxu : ComputableInPolyTime (fun p : ((MulNetCtx × MulSpec) × (Bool × Bool)) × Bool =>
       p0XorUWord p.1.1.1.st.p0 p.1.1.1.mId (mulCheckReps p.1.1.1.κ))
@@ -957,7 +958,7 @@ private theorem oppt_finish0 :
   let eP := encProd (encProd encMulNetCtx encMulSpec) (encProd encBool encBool)
   have hlin : ComputableInPolyTime (fun z : (MulNetCtx × MulSpec) × (Bool × Bool) =>
       linCheckV z.1.1.c z.1.1.κ z.1.1.mId z.1.2.idV z.2.1) eP encSlotList :=
-    computable_linCheckV_with (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linCheckV (by realize_ppt) (by realize_ppt) (by realize_ppt)
       (by realize_ppt) (by realize_ppt)
   have hpost : ComputableInPolyTime (fun w : ((MulNetCtx × MulSpec) × Bool × Bool) ×
         Option HComAndOutput =>
@@ -1055,7 +1056,7 @@ private theorem oppt_commitOT1_cont :
   have hslC : ComputableInPolyTime (fun z : (MulNetCtx × MulSpec × Bool) ×
         Option (OTOutput (List Bool)) => slotChoiceC z.1.1.c z.1.1.κ z.1.1.mId z.1.1.j)
       eZ encNat :=
-    computable_slotChoiceC_with (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_slotChoiceC (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   have hret : IsOraclePPTOn (encProd (encProd eZ encOptAndOut) encUnit) encMulNetOut fun w =>
       mulLow w.1.1.1.1.lim (pure (MulNetR.ack, { w.1.1.1.1.st with p1 := { w.1.1.1.1.st.p1 with
         recvV := ((w.1.1.1.1.mId, w.1.1.1.1.j), (otOutDelivered w.1.1.2).getD []) ::
@@ -1064,8 +1065,8 @@ private theorem oppt_commitOT1_cont :
   have hloop := mulOppt_commitListLoop 1 (ea := encProd eZ encOptAndOut)
     (lim := fun w => w.1.1.1.lim)
     (slotFn := fun w => slotRecvV w.1.1.1.c w.1.1.1.κ w.1.1.1.mId w.1.1.1.j) (by realize_ppt)
-    (computable_slotRecvV_with (by realize_ppt) (by realize_ppt) (by realize_ppt)
-      (by realize_ppt) (.snd _ _))
+    (computable_slotRecvV (by realize_ppt) (by realize_ppt) (by realize_ppt)
+      (by realize_ppt) (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)))
     (hvs.comp (.fst _ _)) (hL.comp (.fst _ _))
   have hdel : IsOraclePPTOn eZ encMulNetOut fun z =>
       mulLow z.1.1.lim (do
@@ -1123,16 +1124,17 @@ private theorem oppt_check0Com :
       mulLow x.lim (mulNetCheck0ComWord x.c x.κ x.mId x.j x.st) := by
   have hok1 := oppt_queryAndPoll 1 (fun x => slotR x.c x.κ x.mId)
     (fun x => slotMaskR x.c x.κ x.mId x.j) (fun x => 2 * mulCheckReps x.κ)
-    (computable_slotR_with ctx_c ctx_κ ctx_mId)
-    (computable_slotMaskR_with (ctx_c.comp (.fst _ _)) (ctx_κ.comp (.fst _ _))
-      (ctx_mId.comp (.fst _ _)) (ctx_j.comp (.fst _ _)) (.snd _ _))
+    (computable_slotR ctx_c ctx_κ ctx_mId)
+    (computable_slotMaskR (ctx_c.comp (.fst _ _)) (ctx_κ.comp (.fst _ _))
+      (ctx_mId.comp (.fst _ _)) (ctx_j.comp (.fst _ _))
+      (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)))
     (ComputableInPolyTime.unary_mul' (.const 2) ctx_K)
   let fb := (ComputableInPolyTime.fst encMulNetCtx encBool).comp (.fst _ encUnary)
   have hpU := mulOppt_pollCommitsLoop 1 (ea := encProd encMulNetCtx encBool)
     (lim := fun z => z.1.lim) (slotFn := fun z => slotMaskU z.1.c z.1.κ z.1.mId z.1.j)
     (by realize_ppt)
-    (computable_slotMaskU_with (ctx_c.comp fb) (ctx_κ.comp fb) (ctx_mId.comp fb)
-      (ctx_j.comp fb) (.snd _ _))
+    (computable_slotMaskU (ctx_c.comp fb) (ctx_κ.comp fb) (ctx_mId.comp fb)
+      (ctx_j.comp fb) (ComputableInPolyTime.unary_to_binary.comp (.snd _ _)))
     (computable_mulOTLen_unary (ctx_κ.comp (.fst _ _)))
   have hpost : ComputableInPolyTime (fun z : (MulNetCtx × Bool) × Bool =>
       (MulNetR.ack,
@@ -1311,7 +1313,7 @@ private theorem oppt_openE :
   let eP := encProd (encProd encMulNetCtx encMulSpec) encBool
   have hlin : ComputableInPolyTime (fun z : (MulNetCtx × MulSpec) × Bool =>
       linE z.1.1.c z.1.1.κ z.1.1.mId z.1.2.idB) eP encSlotList :=
-    computable_linE_with (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linE (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   have hxc : ComputableInPolyTime
       (fun w : ((MulNetCtx × MulSpec) × Bool) × Option HComAndOutput =>
         p1XorCWord w.1.1.1.st.p1 w.1.1.1.mId (mulCheckReps w.1.1.1.κ))
@@ -1334,10 +1336,10 @@ private theorem oppt_commitV :
       (d && p1XorCWord x.st.p1 x.mId (mulCheckReps x.κ))
   have hlinD : ComputableInPolyTime (fun z : MulNetCtx × (MulSpec × Bool) =>
       linD z.1.c z.1.κ z.1.mId z.2.1.idA) eP encSlotList :=
-    computable_linD_with (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linD (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   have hlinCV : ComputableInPolyTime (fun z : (MulNetCtx × (MulSpec × Bool)) × Bool =>
       linCheckV z.1.1.c z.1.1.κ z.1.1.mId z.1.2.1.idV z.2) (encProd eP encBool) encSlotList :=
-    computable_linCheckV_with (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linCheckV (by realize_ppt) (by realize_ppt) (by realize_ppt)
       (by realize_ppt) (.snd _ _)
   have hxv : ComputableInPolyTime (fun p : (MulNetCtx × (MulSpec × Bool)) × Bool =>
       p1XorVWord p.1.1.st.p1 p.1.1.mId (mulCheckReps p.1.1.κ)) (encProd eP encBool) encBool :=
@@ -1405,10 +1407,10 @@ private theorem oppt_finish1 :
   let eP := encProd (encProd encMulNetCtx encMulSpec) (encProd encBool encBool)
   have hlinD : ComputableInPolyTime (fun z : (MulNetCtx × MulSpec) × (Bool × Bool) =>
       linD z.1.1.c z.1.1.κ z.1.1.mId z.1.2.idA) eP encSlotList :=
-    computable_linD_with (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linD (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
   have hlinCU : ComputableInPolyTime (fun z : (MulNetCtx × MulSpec) × (Bool × Bool) =>
       linCheckU z.1.1.c z.1.1.κ z.1.1.mId z.1.2.idU z.2.1) eP encSlotList :=
-    computable_linCheckU_with (by realize_ppt) (by realize_ppt) (by realize_ppt)
+    computable_linCheckU (by realize_ppt) (by realize_ppt) (by realize_ppt)
       (by realize_ppt) (by realize_ppt)
   have hlinCU' := hlinCU.comp (.fst eP encOptAndOut)
   have hqD := mulOppt_qHComAnd (ea := eP) (lim := fun z => z.1.1.lim)

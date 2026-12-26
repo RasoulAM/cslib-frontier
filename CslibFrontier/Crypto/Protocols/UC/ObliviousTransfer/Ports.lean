@@ -36,7 +36,7 @@ equivalence with polynomial-time ITM UC [Canetti2020] is claimed).
 ## Interface lemmas
 
 * `Cslib.Crypto.Protocols.UC.finite_otInputBool`, `Cslib.Crypto.Protocols.UC.finite_otOutputBool`,
-  `Cslib.Crypto.Protocols.UC.finite_otStatus`,
+  `Cslib.Crypto.Protocols.UC.finite_otStatus`, `Cslib.Crypto.Protocols.UC.finite_otBackdoor`,
   `Cslib.Crypto.Protocols.UC.finite_otBackdoorReply`,
   `Cslib.Crypto.Protocols.UC.finite_otBoolState`: finiteness witnesses for `fot Bool` port
   and state types.
@@ -131,6 +131,10 @@ theorem finite_otStatus : Finite OTStatus :=
     { toFun := fun (a, b, c, d) => ⟨a, b, c, d⟩,
       invFun := fun s => (s.senderReady, s.receiverReady, s.delivered, s.aborted),
       left_inv := fun ⟨_, _, _, _⟩ => rfl, right_inv := fun ⟨_, _, _, _⟩ => rfl }
+
+/-- Finiteness witness for `OTBackdoor`. -/
+theorem finite_otBackdoor : Finite OTBackdoor :=
+  Finite.of_equiv _ otBackdoorEquiv.symm
 
 /-- Finiteness witness for `OTBackdoorReply`. -/
 theorem finite_otBackdoorReply : Finite OTBackdoorReply := by
