@@ -17,9 +17,9 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.Noise
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Foundations.Algebra.FiniteMagnitude
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.IID
-import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.ENNRealToNNReal
@@ -62,9 +62,9 @@ of `CslibFrontier.Crypto.Computational.RLWE.MultiKey.TFHEGates`, reusing `mkTFHE
    `succProbability_mkBootCircuitErrorGame_le`,
    `succProbability_mkBootCircuitErrorGame_le_of_subgaussian`):** depth-independent nine-tail and
    sub-Gaussian bounds for arbitrary De Morgan circuits evaluated under `mkBootInterpretation` with
-   one reused key tuple (making no false independence assumption across gates). Empty-output
-   circuits (`n_out = 0`) collapse vacuously to `0` with all premises and tail charges gated on
-   `0 < n_out →`.
+   one reused key tuple (making no false independence assumption across gates) and per-output
+   smudging noise `e_sm : Fin n_out → Fin k → ℤ`. Empty-output circuits (`n_out = 0`) collapse
+   vacuously to `0` with all premises and tail charges gated on `0 < n_out →`.
 
 ## Scope
 
@@ -190,20 +190,20 @@ each party's `TFHE.LWEKeySwitchKey`. -/
             ((2 ^ (t.val * b_ks) : ZMod q) * (castPoly (q := q) (s i)).coeffs j +
               (e_ksk i j t : ZMod q))⟩ }
 
-private theorem toOuterMeasure_mkTFHEFull_bind_le {k d q ℓ n ℓ_ks : ℕ} [NeZero q]
-    (b b_ks B_s B_r B_b B_d B_f B_ks B_sm : ℕ)
+private theorem toOuterMeasure_mkTFHEFull_bind_le {k d q ℓ n ℓ_ks : ℕ} [NeZero q] {Sm : Type}
+    (b b_ks B_s B_r B_b B_d B_f B_ks : ℕ)
     (hq_g : k ≠ 0 → q ≤ 2 ^ (ℓ * b)) (hq_ks : k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (sInLaw : PMF (Fin k → Fin n → Bool)) (sLaw : PMF (Fin k → Negacyclic ℤ d))
     (rLaw : PMF (Fin k → Fin n → Negacyclic ℤ d))
     (ebLaw : PMF (Fin k → Fin ℓ → Negacyclic ℤ d))
     (edLaw efLaw : PMF (Fin k → Fin n → Fin ℓ → Negacyclic ℤ d))
     (kskErrLaw : PMF (Fin k → Fin d → Fin ℓ_ks → ℤ))
-    (smLaw : PMF (Fin k → ℤ))
+    (smLaw : PMF Sm) (goodSm : Sm → Prop)
     (badSIn : Set (Fin k → Fin n → Bool))
     (δ_sIn δ_s δ_r δ_b δ_d δ_f δ_ks δ_sm δ_rest : ℝ≥0)
     (ev : Set Bool)
     (cont : (Fin k → Fin n → Bool) → (Fin k → Negacyclic ℤ d) →
-      MKTFHEFullEvalKey k d q ℓ n ℓ_ks → (Fin k → ℤ) → PMF Bool)
+      MKTFHEFullEvalKey k d q ℓ n ℓ_ks → Sm → PMF Bool)
     (hsIn : sInLaw.toOuterMeasure badSIn ≤ δ_sIn)
     (hs : sLaw.toOuterMeasure {s | ¬ ∀ j i, |(s j).coeffs i| ≤ (B_s : ℤ)} ≤ δ_s)
     (hr : rLaw.toOuterMeasure {r | ¬ ∀ i j l, |(r i j).coeffs l| ≤ (B_r : ℤ)} ≤ δ_r)
@@ -211,11 +211,11 @@ private theorem toOuterMeasure_mkTFHEFull_bind_le {k d q ℓ n ℓ_ks : ℕ} [Ne
     (hed : edLaw.toOuterMeasure {ed | ¬ ∀ i j t l, |(ed i j t).coeffs l| ≤ (B_d : ℤ)} ≤ δ_d)
     (hef : efLaw.toOuterMeasure {ef | ¬ ∀ i j t l, |(ef i j t).coeffs l| ≤ (B_f : ℤ)} ≤ δ_f)
     (hks : kskErrLaw.toOuterMeasure {ek | ¬ ∀ i j t, |ek i j t| ≤ (B_ks : ℤ)} ≤ δ_ks)
-    (hsm : smLaw.toOuterMeasure {e_sm | ¬ ∀ i, |e_sm i| ≤ (B_sm : ℤ)} ≤ δ_sm)
+    (hsm : smLaw.toOuterMeasure {e_sm | ¬ goodSm e_sm} ≤ δ_sm)
     (hgood : ∀ s_in s ek e_sm, s_in ∉ badSIn →
       ValidMKEvalKeys b b_ks B_s B_r B_b B_d B_f B_ks
         ek.base.crsA ek.base.crsA' s s_in ek.base.pk ek.base.bk ek.ksk →
-      (∀ i, |e_sm i| ≤ (B_sm : ℤ)) →
+      goodSm e_sm →
       (cont s_in s ek e_sm).toOuterMeasure ev ≤ δ_rest) :
     ((do
       let s_in ← sInLaw
@@ -247,8 +247,7 @@ private theorem toOuterMeasure_mkTFHEFull_bind_le {k d q ℓ n ℓ_ks : ℕ} [Ne
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a_ks => ?_
     refine ThresholdFHE.toOuterMeasure_bind_tail_le kskErrLaw _
       (fun ek => ∀ i j t, |ek i j t| ≤ (B_ks : ℤ)) ev hks fun e_ksk hksk' => ?_
-    refine ThresholdFHE.toOuterMeasure_bind_tail_le smLaw _
-      (fun e_sm => ∀ i, |e_sm i| ≤ (B_sm : ℤ)) ev hsm fun e_sm hsm' => ?_
+    refine ThresholdFHE.toOuterMeasure_bind_tail_le smLaw _ goodSm ev hsm fun e_sm hsm' => ?_
     exact hgood s_in s _ e_sm hs_in
       ⟨hq_g, hq_ks, hs', ⟨eb, hpk, heb'⟩, ⟨r, ed, ef, hbk, hr', hed', hef'⟩,
         ⟨e_ksk, fun _ _ _ => TFHE.phase_lweEncrypt _ _ _, hksk'⟩⟩
@@ -268,13 +267,6 @@ private theorem toOuterMeasure_kskErr_subgaussian_le {k d ℓ_ks : ℕ} {Ω : Ty
   refine (PMF.toOuterMeasure_map_pi_le_of_subgaussian μ val σ B hsub _ _
     fun ω hω hall => absurd (fun i j t => hall (i, j, t)) hω).trans_eq ?_
   simp only [Fintype.card_prod, Fintype.card_fin, Nat.cast_mul, mul_assoc]
-
-private theorem abs_sum_sm_le {k B_sm : ℕ} {e_sm : Fin k → ℤ}
-    (hsm : ∀ i, |e_sm i| ≤ (B_sm : ℤ)) : |∑ i : Fin k, e_sm i| ≤ (k * B_sm : ℕ) := by
-  calc |∑ i : Fin k, e_sm i|
-      ≤ ∑ i : Fin k, |e_sm i| := Finset.abs_sum_le_sum_abs _ _
-    _ ≤ ∑ _i : Fin k, (B_sm : ℤ) := Finset.sum_le_sum fun i _ => hsm i
-    _ = (k * B_sm : ℕ) := by simp
 
 /-! ### 2. Full-PBS Decoding-Error Game, Sub-Gaussian Tails, and Half-Modulus Sharpness -/
 
@@ -347,8 +339,9 @@ theorem succProbability_mkFullPBSDecodeErrorGame_le {k d q ℓ n ℓ_ks p : ℕ}
     change ((mkFullPBSDecodeErrorGame b b_ks sInLaw sLaw inErrLaw rLaw ebLaw edLaw efLaw kskErrLaw
       smLaw f m outMsg) true).toNNReal ≤ _
     rw [← PMF.toOuterMeasure_apply_singleton]
-    refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks B_sm
-      (hq_g hp1) (hq_ks hp1) sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw _
+    refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks
+      (hq_g hp1) (hq_ks hp1) sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw
+      (fun e_sm => ∀ i, |e_sm i| ≤ (B_sm : ℤ)) _
       δ_sIn δ_s δ_r δ_b δ_d δ_f δ_ks δ_sm δ_in {true} _ (hsIn hp1) (hs hp1) (hr hp1) (heb hp1)
       (hed hp1) (hef hp1) (hks hp1) (hsm hp1) fun s_in s ek e_sm hs_in hkeys hsm' => ?_
     have hW : ((∑ i, BitString.weight (s_in i) : ℕ) : ℚ) ≤ W := by exact_mod_cast not_not.mp hs_in
@@ -361,11 +354,13 @@ theorem succProbability_mkFullPBSDecodeErrorGame_le {k d q ℓ n ℓ_ks p : ℕ}
     obtain ⟨e_out, hout_ph, hout_bd⟩ := mkFullPBS_correct hkeys f (hf hp1) ⟨a_lwe, b_lwe⟩ m _ _
       (by simp [b_lwe, MKLWECiphertext.phase, mkLWEPhase])
       (TFHE.exists_abs_scaled_div_sub_le m hE) (fun δ hδ => htol hp1 δ (by linarith))
+    have hsm_sum : |∑ i : Fin k, e_sm i| ≤ (k * B_sm : ℕ) := by
+      simpa only [Finset.card_univ, Fintype.card_fin, Nat.cast_mul] using
+        Cslib.ForMathlib.Finset.abs_sum_le_card_mul Finset.univ fun i _ => hsm' i
     have he_tot : |e_out - ∑ i : Fin k, e_sm i| ≤
         ((mkFullPBSNoiseBound k n d b ℓ B_s B_r B_b B_d B_f b_ks ℓ_ks B_ks + k * B_sm : ℕ) : ℤ) :=
       by
-      simpa only [Nat.cast_add] using
-        (abs_sub e_out _).trans (add_le_add hout_bd (abs_sum_sm_le hsm'))
+      simpa only [Nat.cast_add] using (abs_sub e_out _).trans (add_le_add hout_bd hsm_sum)
     have hdec : ZMod.modulusSwitch p (mkLWECombine
         (mkFullPBS b b_ks ek.base.crsA ek.base.crsA' ek.base.pk ek.base.bk ek.ksk f ⟨a_lwe, b_lwe⟩)
         fun i => mkLWEPartial i
@@ -473,8 +468,8 @@ theorem succProbability_mkFullPBSDecodeErrorGame_halfModulus_eq_one {k d q ℓ n
   let g := mkFullPBSDecodeErrorGame b b_ks sInLaw sLaw (PMF.pure ((q / 2 : ℕ) : ℤ)) rLaw ebLaw
     edLaw efLaw kskErrLaw smLaw f m outMsg
   have hnn : (g.toOuterMeasure {false}).toNNReal ≤ 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 := by
-    refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks B_sm hq_g hq_ks
-      sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw
+    refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks hq_g hq_ks
+      sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw (fun e_sm => ∀ i, |e_sm i| ≤ (B_sm : ℤ))
       {s_in | ¬ ∑ i, BitString.weight (s_in i) ≤ W}
       0 0 0 0 0 0 0 0 0 {false} _
       (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsIn_supp)
@@ -501,11 +496,13 @@ theorem succProbability_mkFullPBSDecodeErrorGame_halfModulus_eq_one {k d q ℓ n
       (m + (d : ZMod (2 * d))) _ 0 (by simp [ct_hm, MKLWECiphertext.phase, mkLWEPhase])
       (TFHE.exists_halfModulus_scaled_eq hdq m) fun δ hδ => by
         rw [add_right_comm, hf, hf, htol δ (by linarith)]
+    have hsm_sum : |∑ i : Fin k, e_sm i| ≤ (k * B_sm : ℕ) := by
+      simpa only [Finset.card_univ, Fintype.card_fin, Nat.cast_mul] using
+        Cslib.ForMathlib.Finset.abs_sum_le_card_mul Finset.univ fun i _ => hsm' i
     have he_tot : |e_out - ∑ i : Fin k, e_sm i| ≤
         ((mkFullPBSNoiseBound k n d b ℓ B_s B_r B_b B_d B_f b_ks ℓ_ks B_ks + k * B_sm : ℕ) : ℤ) :=
       by
-      simpa only [Nat.cast_add] using
-        (abs_sub e_out _).trans (add_le_add hout_bd (abs_sum_sm_le hsm'))
+      simpa only [Nat.cast_add] using (abs_sub e_out _).trans (add_le_add hout_bd hsm_sum)
     dsimp only [ct_hm] at hout_ph ⊢
     rw [mkLWECombine_eq, hout_ph, hf, hfm, add_sub_assoc, ← Int.cast_sum, ← Int.cast_sub,
       TFHE.modulusSwitch_neg_scaled_add_eq outMsg he_tot hbudget]
@@ -591,8 +588,8 @@ theorem succProbability_mkBootBinGateErrorGame_le {k d q ℓ n ℓ_ks : ℕ} [Ne
   change ((mkBootBinGateErrorGame b b_ks sInLaw sLaw inErrLaw rLaw ebLaw edLaw efLaw kskErrLaw
     smLaw op b₁ b₂) true).toNNReal ≤ _
   rw [← PMF.toOuterMeasure_apply_singleton]
-  refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks B_sm hq_g hq_ks
-    sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw _
+  refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks hq_g hq_ks
+    sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw (fun e_sm => ∀ i, |e_sm i| ≤ (B_sm : ℤ)) _
     δ_sIn δ_s δ_r δ_b δ_d δ_f δ_ks δ_sm δ_in {true} _ hsIn hs hr heb hed hef hks hsm
     fun s_in s ek e_sm hs_in hkeys hsm' => ?_
   have hW : ∑ i, BitString.weight (s_in i) ≤ W := not_not.mp hs_in
@@ -662,16 +659,17 @@ theorem succProbability_mkBootBinGateErrorGame_le_of_subgaussian {k d q ℓ n �
     (toOuterMeasure_kskErr_subgaussian_le val μ_ks σ_ks B_ks hsub_ks) hsm
 
 /-- Shared-key decoding-failure game for an arbitrary De Morgan Boolean circuit `c`: samples
-`(s_in, s)`, one shared full evaluation key `ek` via `mkTFHEFullEvalKeyLaw`, scalar smudging noise
-`e_sm`, and `n_in` fresh encrypted inputs encoding `inputs`; evaluates `c` under
-`mkBootInterpretation` and returns `true` iff some output fails `mkLWEDecodeBool`. -/
+`(s_in, s)`, one shared full evaluation key `ek` via `mkTFHEFullEvalKeyLaw`, per-output smudging
+noise `e_sm : Fin n_out → Fin k → ℤ`, and `n_in` fresh encrypted inputs encoding `inputs`;
+evaluates `c` under `mkBootInterpretation` and returns `true` iff some output fails
+`mkLWEDecodeBool`. -/
 @[expose] noncomputable def mkBootCircuitErrorGame {k d q ℓ n ℓ_ks n_in n_out : ℕ}
     [NeZero d] [NeZero q] (b b_ks : ℕ)
     (sInLaw : PMF (Fin k → Fin n → Bool)) (sLaw : PMF (Fin k → Negacyclic ℤ d))
     (inErrLaw : PMF (Fin n_in → ℤ)) (rLaw : PMF (Fin k → Fin n → Negacyclic ℤ d))
     (ebLaw : PMF (Fin k → Fin ℓ → Negacyclic ℤ d))
     (edLaw efLaw : PMF (Fin k → Fin n → Fin ℓ → Negacyclic ℤ d))
-    (kskErrLaw : PMF (Fin k → Fin d → Fin ℓ_ks → ℤ)) (smLaw : PMF (Fin k → ℤ))
+    (kskErrLaw : PMF (Fin k → Fin d → Fin ℓ_ks → ℤ)) (smLaw : PMF (Fin n_out → Fin k → ℤ))
     (inputs : Fin n_in → Bool) (c : Circuit Boolean.signature n_in n_out) : Game := do
   let s_in ← sInLaw
   let s ← sLaw
@@ -686,19 +684,20 @@ theorem succProbability_mkBootBinGateErrorGame_le_of_subgaussian {k d q ℓ n �
     let ct_out := c.eval (mkBootInterpretation b b_ks ek.base.crsA ek.base.crsA'
       ek.base.pk ek.base.bk ek.ksk) cts j
     mkLWEDecodeBool q ct_out
-      (fun i => mkLWEPartial i ct_out (TFHE.binarySecret q (s_in i)) (e_sm i)) ≠
+      (fun i => mkLWEPartial i ct_out (TFHE.binarySecret q (s_in i)) (e_sm j i)) ≠
       c.eval Boolean.interpretation inputs j))
 
 /-- Depth-independent nine-tail union bound on `mkBootCircuitErrorGame`, valid for a single shared
-evaluation key reused across all gates. When `n_out = 0`, the game returns `false` unconditionally,
-so all premises and tail charges are guarded on `0 < n_out →` and the bound collapses to `0`. -/
+evaluation key reused across all gates, with per-output smudging noise `e_sm : Fin n_out → Fin k →
+ℤ`. When `n_out = 0`, the game returns `false` unconditionally, so all premises and tail charges are
+guarded on `0 < n_out →` and the bound collapses to `0`. -/
 theorem succProbability_mkBootCircuitErrorGame_le {k d q ℓ n ℓ_ks n_in n_out : ℕ}
     [NeZero d] [NeZero q] (b b_ks W B_init B_s B_r B_b B_d B_f B_ks B_sm : ℕ)
     (sInLaw : PMF (Fin k → Fin n → Bool)) (sLaw : PMF (Fin k → Negacyclic ℤ d))
     (inErrLaw : PMF (Fin n_in → ℤ)) (rLaw : PMF (Fin k → Fin n → Negacyclic ℤ d))
     (ebLaw : PMF (Fin k → Fin ℓ → Negacyclic ℤ d))
     (edLaw efLaw : PMF (Fin k → Fin n → Fin ℓ → Negacyclic ℤ d))
-    (kskErrLaw : PMF (Fin k → Fin d → Fin ℓ_ks → ℤ)) (smLaw : PMF (Fin k → ℤ))
+    (kskErrLaw : PMF (Fin k → Fin d → Fin ℓ_ks → ℤ)) (smLaw : PMF (Fin n_out → Fin k → ℤ))
     (hq8 : 0 < n_out → 8 ∣ q)
     (hq_g : 0 < n_out → k ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (hq_ks : 0 < n_out → k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -721,7 +720,7 @@ theorem succProbability_mkBootCircuitErrorGame_le {k d q ℓ n ℓ_ks n_in n_out
       efLaw.toOuterMeasure {ef | ¬ ∀ i j t l, |(ef i j t).coeffs l| ≤ (B_f : ℤ)} ≤ δ_f)
     (hks : 0 < n_out →
       kskErrLaw.toOuterMeasure {ek | ¬ ∀ i j t, |ek i j t| ≤ (B_ks : ℤ)} ≤ δ_ks)
-    (hsm : 0 < n_out → smLaw.toOuterMeasure {e_sm | ¬ ∀ i, |e_sm i| ≤ (B_sm : ℤ)} ≤ δ_sm) :
+    (hsm : 0 < n_out → smLaw.toOuterMeasure {e_sm | ¬ ∀ j i, |e_sm j i| ≤ (B_sm : ℤ)} ≤ δ_sm) :
     (mkBootCircuitErrorGame (q := q) b b_ks sInLaw sLaw inErrLaw rLaw ebLaw edLaw efLaw kskErrLaw
       smLaw inputs c).succProbability ≤
       if 0 < n_out then δ_sIn + δ_s + δ_r + δ_b + δ_d + δ_f + δ_ks + δ_sm + δ_in else 0 := by
@@ -730,8 +729,9 @@ theorem succProbability_mkBootCircuitErrorGame_le {k d q ℓ n ℓ_ks n_in n_out
     change ((mkBootCircuitErrorGame b b_ks sInLaw sLaw inErrLaw rLaw ebLaw edLaw efLaw kskErrLaw
       smLaw inputs c) true).toNNReal ≤ _
     rw [← PMF.toOuterMeasure_apply_singleton]
-    refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks B_sm (hq_g hn)
-      (hq_ks hn) sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw _
+    refine toOuterMeasure_mkTFHEFull_bind_le b b_ks B_s B_r B_b B_d B_f B_ks (hq_g hn)
+      (hq_ks hn) sInLaw sLaw rLaw ebLaw edLaw efLaw kskErrLaw smLaw
+      (fun e_sm => ∀ j i, |e_sm j i| ≤ (B_sm : ℤ)) _
       δ_sIn δ_s δ_r δ_b δ_d δ_f δ_ks δ_sm δ_in {true} _ (hsIn hn) (hs hn) (hr hn) (heb hn)
       (hed hn) (hef hn) (hks hn) (hsm hn) fun s_in s ek e_sm hs_in hkeys hsm' => ?_
     have hW : ∑ i, BitString.weight (s_in i) ≤ W := not_not.mp hs_in
@@ -744,10 +744,10 @@ theorem succProbability_mkBootCircuitErrorGame_le {k d q ℓ n ℓ_ks n_in n_out
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a_in =>
       (ThresholdFHE.toOuterMeasure_bind_tail_le inErrLaw _ (fun e => ∀ i, |e i| ≤ (B_init : ℤ))
         {true} (err := (0 : ℝ≥0)) (hin hn) fun e_in he_in => ?_).trans (by simp)
-    have hok := mkDecodeBool_circuit_eval (hq8 hn) hkeys hm_s e_sm hsm' (hdec_budget hn) c
-      (fun i => ⟨a_in i, (∑ j, a_in i j ⬝ᵥ TFHE.binarySecret q (s_in j)) +
+    have hok j := mkDecodeBool_circuit_eval (hq8 hn) hkeys hm_s (e_sm j) (hsm' j) (hdec_budget hn)
+      c (fun i => ⟨a_in i, (∑ j, a_in i j ⬝ᵥ TFHE.binarySecret q (s_in j)) +
         ((TFHE.boolPhase q (inputs i) + e_in i : ℤ) : ZMod q)⟩) inputs
-      (fun i => ⟨e_in i, by simp [MKLWECiphertext.phase, mkLWEPhase], he_in i⟩)
+      (fun i => ⟨e_in i, by simp [MKLWECiphertext.phase, mkLWEPhase], he_in i⟩) j
     dsimp only
     simp only [pmf_norm, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
       ne_eq, hok, not_true_eq_false, exists_false, ↓reduceIte, ENNReal.coe_zero, le_rfl]
@@ -769,7 +769,8 @@ theorem succProbability_mkBootCircuitErrorGame_le_of_subgaussian {k d q ℓ n �
     (inErrLaw : PMF (Fin n_in → ℤ)) (rLaw : PMF (Fin k → Fin n → Negacyclic ℤ d))
     (val : Ω → ℤ) (μ_b : Fin k × Fin ℓ × Fin d → PMF Ω)
     (μ_d μ_f : Fin k × Fin n × Fin ℓ × Fin d → PMF Ω)
-    (μ_ks : Fin k × Fin d × Fin ℓ_ks → PMF Ω) (σ_b σ_d σ_f σ_ks : ℝ≥0) (smLaw : PMF (Fin k → ℤ))
+    (μ_ks : Fin k × Fin d × Fin ℓ_ks → PMF Ω) (σ_b σ_d σ_f σ_ks : ℝ≥0)
+    (smLaw : PMF (Fin n_out → Fin k → ℤ))
     (hsub_b : 0 < n_out →
       ∀ idx, HasSubgaussianMGF (fun x => (val x : ℝ)) (σ_b ^ 2) (μ_b idx).toMeasure)
     (hsub_d : 0 < n_out →
@@ -792,7 +793,7 @@ theorem succProbability_mkBootCircuitErrorGame_le_of_subgaussian {k d q ℓ n �
     (hs : 0 < n_out → sLaw.toOuterMeasure {s | ¬ ∀ j i, |(s j).coeffs i| ≤ (B_s : ℤ)} ≤ δ_s)
     (hin : 0 < n_out → inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e i| ≤ (B_init : ℤ)} ≤ δ_in)
     (hr : 0 < n_out → rLaw.toOuterMeasure {r | ¬ ∀ i j l, |(r i j).coeffs l| ≤ (B_r : ℤ)} ≤ δ_r)
-    (hsm : 0 < n_out → smLaw.toOuterMeasure {e_sm | ¬ ∀ i, |e_sm i| ≤ (B_sm : ℤ)} ≤ δ_sm) :
+    (hsm : 0 < n_out → smLaw.toOuterMeasure {e_sm | ¬ ∀ j i, |e_sm j i| ≤ (B_sm : ℤ)} ≤ δ_sm) :
     (mkBootCircuitErrorGame (q := q) b b_ks sInLaw sLaw inErrLaw rLaw
       ((PMF.pi μ_b).map fun ω j t => Negacyclic.ofCoeffs fun l => val (ω (j, t, l)))
       ((PMF.pi μ_d).map fun ω i j t => Negacyclic.ofCoeffs fun l => val (ω (i, j, t, l)))
@@ -869,15 +870,20 @@ private theorem witSInTail_zero :
   ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ hs =>
     (_root_.PMF.mem_support_pure_iff _ _).mp hs ▸ witWt.le
 
+private theorem mem_support_witInErrVec {m : ℕ} {e : Fin m → ℤ}
+    (he : e ∈ (PMF.piFin fun _ : Fin m =>
+      (ProbComp.eval (sampleBox (Fin 1) 1)).map fun e => e 0).support) :
+    ∀ i, |e i| ≤ (1 : ℤ) := fun i => by
+  obtain ⟨s, hs, hseq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp
+    ((PMF.mem_support_piFin_iff _ _).mp he i)
+  rw [← hseq]
+  exact mem_support_eval_sampleBox_iff.mp hs 0
+
 private theorem witInErrVecTail_zero {m : ℕ} :
     (PMF.piFin fun _ : Fin m =>
       (ProbComp.eval (sampleBox (Fin 1) 1)).map fun e => e 0).toOuterMeasure
       {e | ¬ ∀ i, |e i| ≤ (1 : ℤ)} ≤ 0 :=
-  ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he i => by
-    obtain ⟨s, hs, hseq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp
-      ((PMF.mem_support_piFin_iff _ _).mp he i)
-    rw [← hseq]
-    exact mem_support_eval_sampleBox_iff.mp hs 0
+  ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ => mem_support_witInErrVec
 
 private theorem witTailSum_lt_one :
     Real.toNNReal (((2 * 14 * 8 : ℕ) : ℝ) *
@@ -899,7 +905,8 @@ private theorem witTailSum_lt_one :
   nlinarith
 
 -- Witness 1 (2-party non-degenerate sub-Gaussian `< 1` bounds for `mkFullPBSDecodeErrorGame`,
--- `mkBootBinGateErrorGame`, and depth-2 `mkBootCircuitErrorGame` NAND(AND(true, true), true)):
+-- `mkBootBinGateErrorGame`, and 2-output depth-2 `mkBootCircuitErrorGame` outputting
+-- `(NAND(AND(true, true), true), AND(true, true))` with independent per-output smudging):
 -- `k = 2, n = 1, d = 8, b = b_ks = 2, ℓ = ℓ_ks = 14, q = 2 ^ 28`, distinct `witSIn 0 ≠ witSIn 1`,
 -- uniform `[-1, 1]^8` RLWE secrets/randomness, uniform `{-1, 0, 1}` input/smudging errors, and
 -- independent fair `±1` coin key errors (`σ_* = 1`, `B_* = 63`).
@@ -915,21 +922,22 @@ private example :
       fun ω i j t => witCoinVal (ω (i, j, t))
     let smLaw := PMF.piFin fun _ : Fin 2 =>
       (ProbComp.eval (sampleBox (Fin 1) 1)).map fun e => e 0
+    let smLawOut := PMF.piFin fun _ : Fin 2 => smLaw
     let in1 := (ProbComp.eval (sampleBox (Fin 1) 1)).map fun e => e 0
     let in2 := PMF.piFin fun _ : Fin 2 => in1
     let in3 := PMF.piFin fun _ : Fin 3 => in1
     let p0 : Program Boolean.signature 3 0 := .empty
     let p1 := p0.gate ⟨.and, ![.input 0, .input 1]⟩
     let p2 := p1.gate ⟨.and, ![.gate 0, .input 2]⟩
-    let c : Circuit Boolean.signature 3 1 := ⟨p2.gate ⟨.not, ![.gate 1]⟩, ![.gate 2]⟩
+    let c : Circuit Boolean.signature 3 2 := ⟨p2.gate ⟨.not, ![.gate 1]⟩, ![.gate 2, .gate 1]⟩
     witSIn 0 ≠ witSIn 1 ∧
       (mkFullPBSDecodeErrorGame (q := witQ) (ℓ := 14) (ℓ_ks := 14) 2 2 (PMF.pure witSIn) sLaw
         in1 rLaw ebLaw edfLaw edfLaw kskLaw smLaw witLUT 4 (1 : ZMod 4)).succProbability < 1 ∧
       (mkBootBinGateErrorGame (q := witQ) (ℓ := 14) (ℓ_ks := 14) 2 2 (PMF.pure witSIn) sLaw in2
         rLaw ebLaw edfLaw edfLaw kskLaw smLaw .xor true true).succProbability < 1 ∧
       (mkBootCircuitErrorGame (q := witQ) (ℓ := 14) (ℓ_ks := 14) 2 2 (PMF.pure witSIn) sLaw in3
-        rLaw ebLaw edfLaw edfLaw kskLaw smLaw ![true, true, true] c).succProbability < 1 := by
-  intro sLaw rLaw ebLaw edfLaw kskLaw smLaw in1 in2 in3 p0 p1 p2 c
+        rLaw ebLaw edfLaw edfLaw kskLaw smLawOut ![true, true, true] c).succProbability < 1 := by
+  intro sLaw rLaw ebLaw edfLaw kskLaw smLaw smLawOut in1 in2 in3 p0 p1 p2 c
   have h1 := lt_of_le_of_lt (succProbability_mkFullPBSDecodeErrorGame_le_of_subgaussian
     (q := witQ) (ℓ := 14) (ℓ_ks := 14)
     2 2 1 1 1 1 63 63 63 63 1 (PMF.pure witSIn) sLaw in1 rLaw witCoinVal _ _ _ _ 1 1 1 1 smLaw
@@ -962,7 +970,7 @@ private example :
       using witTailSum_lt_one)
   have h3 := lt_of_le_of_lt (succProbability_mkBootCircuitErrorGame_le_of_subgaussian
     (q := witQ) (ℓ := 14) (ℓ_ks := 14)
-    2 2 1 1 1 1 63 63 63 63 1 (PMF.pure witSIn) sLaw in3 rLaw witCoinVal _ _ _ _ 1 1 1 1 smLaw
+    2 2 1 1 1 1 63 63 63 63 1 (PMF.pure witSIn) sLaw in3 rLaw witCoinVal _ _ _ _ 1 1 1 1 smLawOut
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin) (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin) (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ => by decide) (fun _ _ => by norm_num [witQ]) (fun _ _ => by norm_num [witQ])
@@ -971,9 +979,11 @@ private example :
       decide) (fun _ => by decide)
     ![true, true, true] c 0 0 0 0 0
     (fun _ => witSInTail_zero) (fun _ => witPolyTail_zero) (fun _ => witInErrVecTail_zero)
-    (fun _ => witRTail_zero) (fun _ => witInErrVecTail_zero))
-    (by simpa only [zero_add, add_zero, zero_lt_one, ↓reduceIte, Nat.cast_mul, Nat.cast_ofNat,
-        Nat.cast_one] using witTailSum_lt_one)
+    (fun _ => witRTail_zero)
+    (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ he j =>
+      mem_support_witInErrVec ((PMF.mem_support_piFin_iff _ _).mp he j)))
+    (by simpa only [zero_add, add_zero, (by decide : 0 < 2), ↓reduceIte, Nat.cast_mul,
+        Nat.cast_ofNat, Nat.cast_one] using witTailSum_lt_one)
   exact ⟨by decide, h1, h2, h3⟩
 
 -- Witness 2 (2-party negative `= 1` half-modulus shift sharpness for `mkFullPBSDecodeErrorGame`):
@@ -1016,7 +1026,7 @@ private example :
     ¬ (8 ∣ 9) ∧
       (mkBootCircuitErrorGame (k := 1) (d := 1) (q := 9) (ℓ := 0) (n := 1) (ℓ_ks := 0) 0 0
         (PMF.pure fun _ _ => true) (PMF.pure fun _ => 0) (PMF.pure fun _ => 10 ^ 9)
-        (PMF.pure fun _ _ => 0) b0 d0 d0 k0 (PMF.pure fun _ => 0) ![false] c0).succProbability =
+        (PMF.pure fun _ _ => 0) b0 d0 d0 k0 (PMF.pure fun _ _ => 0) ![false] c0).succProbability =
         0 ∧
       (mkFullPBSDecodeErrorGame (k := 1) (d := 1) (q := 2) (ℓ := 1) (n := 1) (ℓ_ks := 1) (p := 0)
         1 1 (PMF.pure fun _ _ => true) (PMF.pure fun _ => 0) (PMF.pure 1)
@@ -1030,7 +1040,8 @@ private example :
   intro c0 k0 b0 d0
   have h0 : (mkBootCircuitErrorGame (k := 1) (d := 1) (q := 9) (ℓ := 0) (n := 1) (ℓ_ks := 0) 0 0
       (PMF.pure fun _ _ => true) (PMF.pure fun _ => 0) (PMF.pure fun _ => 10 ^ 9)
-      (PMF.pure fun _ _ => 0) b0 d0 d0 k0 (PMF.pure fun _ => 0) ![false] c0).succProbability ≤ 0 :=
+      (PMF.pure fun _ _ => 0) b0 d0 d0 k0 (PMF.pure fun _ _ => 0) ![false] c0).succProbability ≤
+        0 :=
     by
     simpa only [lt_self_iff_false, ↓reduceIte] using
       succProbability_mkBootCircuitErrorGame_le_of_subgaussian
@@ -1173,7 +1184,8 @@ private example :
       (mkBootCircuitErrorGame (q := witQ) (ℓ := 14) (ℓ_ks := 14) 2 2 (PMF.pure witSIn)
         (PMF.pure s) (PMF.pure ![(witQ / 4 : ℕ), (witQ / 4 : ℕ)]) (PMF.pure fun _ _ => witE0)
         (PMF.pure fun _ _ => witE0) (PMF.pure fun _ _ _ => witE0) (PMF.pure fun _ _ _ => witE0)
-        (PMF.pure fun _ _ _ => 1) (PMF.pure ![1, -1]) ![true, true] andCirc).succProbability = 1 ∧
+        (PMF.pure fun _ _ _ => 1) (PMF.pure fun _ => ![1, -1])
+        ![true, true] andCirc).succProbability = 1 ∧
       (mkBootBinGateErrorGame (q := witQ) (ℓ := 14) (ℓ_ks := 14) 2 2 (PMF.pure witSIn)
         (PMF.pure s) (PMF.pure ![(witQ / 4 : ℕ), (witQ / 4 : ℕ)]) (PMF.pure fun _ _ => witE0)
         (PMF.pure fun _ _ => witE0) (PMF.pure fun _ _ _ => witE0) (PMF.pure fun _ _ _ => witE0)
