@@ -41,10 +41,11 @@ half-range less-than, and slotwise selection in scale-invariant BFV over `ZMod t
 2. **Homomorphic BFV operations and noise bounds** (`bfvPow`, `bfvEq`, `bfvSelect`, `bfvOddSum`,
    `bfvSign`, `bfvLt`): all six operations and their `ℕ`-valued worst-case `ℓ_∞` noise bounds
    (`bfvScalarMulNoise`, `bfvPowNoise`, `bfvEqNoise`, `bfvSelectNoise`, `bfvOddSumNoise`,
-   `bfvSignNoise`, `bfvLtNoise`) are computable and `@[expose]`, reusing `BFV.mulNoise` and
-   `BFV.mul_phaseRel_le`. `bfvPow` uses
-   binary square-and-multiply and requires relinearization keys only when `2 ≤ n`; `bfvEq` requires
-   them only when `3 ≤ t`, and `bfvSign` only when `5 ≤ t`.
+   `bfvSignNoise`, `bfvLtNoise`) are computable and `@[expose]`, reusing `BFV.mulNoise`,
+   `BFV.mul_phaseRel_le`, and `RLWE.materializeCiphertext` (avoiding recursive `Fin d` closure
+   stacking). `bfvPow` uses binary square-and-multiply and requires relinearization keys only when
+   `2 ≤ n`; `bfvOddSum` skips zero coefficients; `bfvEq` requires relinearization keys only when
+   `3 ≤ t`, and `bfvSign` only when `5 ≤ t`.
 3. **Decryption correctness and SIMD slotwise lifting** (`bfvEq_decrypt_correct`,
    `bfvSelect_decrypt_correct`, `bfvSign_decrypt_correct`, `bfvLt_decrypt_correct`, and
    `batchEquiv_decrypt_bfv*`): exact polynomial decryption under the BFV guard
@@ -86,10 +87,13 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BFV.coeff_signPoly_even`, `Cslib.Crypto.RLWE.BFV.coeff_signPoly_odd`,
   `Cslib.Crypto.RLWE.BFV.natDegree_signPoly_le`, `Cslib.Crypto.RLWE.BFV.eval_ltPoly_sub_eq_ite`:
   exact evaluation, parity, coefficient, and degree properties of the comparison polynomials.
-* `Cslib.Crypto.RLWE.BFV.bfvPow_phase_and_noise_le`,
+* `Cslib.Crypto.RLWE.BFV.phase_nsmul_noise_le`,
+  `Cslib.Crypto.RLWE.BFV.bfvPow_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.bfvEq_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.bfvSelect_phase_and_noise_le`,
-  `Cslib.Crypto.RLWE.BFV.bfvSign_phase_and_noise_le`: phase invariants and noise bounds.
+  `Cslib.Crypto.RLWE.BFV.bfvOddSum_phase_and_noise_le`,
+  `Cslib.Crypto.RLWE.BFV.bfvSign_phase_and_noise_le`,
+  `Cslib.Crypto.RLWE.BFV.bfvLt_phase_and_noise_le`: phase invariants and noise bounds.
 * `Cslib.Crypto.RLWE.BFV.bfvEq_decrypt_correct`,
   `Cslib.Crypto.RLWE.BFV.bfvSelect_decrypt_correct`,
   `Cslib.Crypto.RLWE.BFV.bfvSign_decrypt_correct`,
@@ -354,15 +358,16 @@ private theorem aeval_signPoly_eq_sum {t d : ℕ} (ht : Odd t) (x : Negacyclic (
 @[expose] def bfvScalarMulNoise (t q c B : ℕ) : ℕ :=
   c * B + (c - 1) * (q % t)
 
-/-- Binary square-and-multiply in BFV: computes the `n`-th power of `ct` using `BFV.mul`. -/
+/-- Binary square-and-multiply in BFV: computes the `n`-th power of `ct` using `BFV.mul`,
+materializing intermediate products so recursive calls do not stack `Fin d` closures. -/
 @[expose] def bfvPow (t : ℕ) {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (ct : Ciphertext d q) : ℕ → Ciphertext d q
   | 0 => trivialCt t (plainLift (1 : Negacyclic (ZMod t) d))
   | 1 => ct
   | n + 2 =>
     let half := bfvPow t b ℓ rlk ct ((n + 2) / 2)
-    let sq := BFV.mul t b ℓ rlk half half
-    if (n + 2) % 2 = 0 then sq else BFV.mul t b ℓ rlk sq ct
+    let sq := materializeCiphertext (BFV.mul t b ℓ rlk half half)
+    if (n + 2) % 2 = 0 then sq else materializeCiphertext (BFV.mul t b ℓ rlk sq ct)
 
 /-- Worst-case `ℓ_∞` noise bound in `ℕ` tracked along `bfvPow`. -/
 @[expose] def bfvPowNoise (d t q b ℓ B_ksk B_s B : ℕ) : ℕ → ℕ
@@ -373,36 +378,47 @@ private theorem aeval_signPoly_eq_sum {t d : ℕ} (ht : Odd t) (x : Negacyclic (
     let sB := mulNoise d t q b ℓ B_ksk B_s hB hB
     if (n + 2) % 2 = 0 then sB else mulNoise d t q b ℓ B_ksk B_s sB B
 
-/-- Homomorphic equality `1 - (ct_a - ct_b) ^ (t - 1)` in BFV. -/
+/-- Homomorphic equality `1 - (ct_a - ct_b) ^ (t - 1)` in BFV, materializing the difference and
+output ciphertexts. -/
 @[expose] def bfvEq (t : ℕ) {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (ct_a ct_b : Ciphertext d q) : Ciphertext d q :=
-  trivialCt t (plainLift (1 : Negacyclic (ZMod t) d)) - bfvPow t b ℓ rlk (ct_a - ct_b) (t - 1)
+  let diff := materializeCiphertext (ct_a - ct_b)
+  materializeCiphertext
+    (trivialCt t (plainLift (1 : Negacyclic (ZMod t) d)) - bfvPow t b ℓ rlk diff (t - 1))
 
 /-- Worst-case `ℓ_∞` noise bound in `ℕ` for `bfvEq`. -/
 @[expose] def bfvEqNoise (d t q b ℓ B_ksk B_s B_a B_b : ℕ) : ℕ :=
   bfvPowNoise d t q b ℓ B_ksk B_s (B_a + B_b + q % t) (t - 1) + q % t
 
-/-- Homomorphic selection `ct_y + ct_c * (ct_x - ct_y)` in BFV. -/
+/-- Homomorphic selection `ct_y + ct_c * (ct_x - ct_y)` in BFV, materializing the difference and
+output ciphertexts. -/
 @[expose] def bfvSelect (t : ℕ) {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (ct_c ct_x ct_y : Ciphertext d q) : Ciphertext d q :=
-  ct_y + BFV.mul t b ℓ rlk ct_c (ct_x - ct_y)
+  let diff := materializeCiphertext (ct_x - ct_y)
+  materializeCiphertext (ct_y + BFV.mul t b ℓ rlk ct_c diff)
 
 /-- Worst-case `ℓ_∞` noise bound in `ℕ` for `bfvSelect`. -/
 @[expose] def bfvSelectNoise (d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ) : ℕ :=
   B_y + mulNoise d t q b ℓ B_ksk B_s B_c (B_x + B_y + q % t) + q % t
 
-/-- Evaluate an odd polynomial `∑ k ∈ range n, c k * X ^ (2 * k + 1)` homomorphically in BFV. -/
+/-- Evaluate an odd polynomial `∑ k ∈ range n, c k * X ^ (2 * k + 1)` homomorphically in BFV,
+skipping zero coefficients and materializing each accumulated partial sum. -/
 @[expose] def bfvOddSum (t : ℕ) {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (c : ℕ → ZMod t) (ct : Ciphertext d q) : ℕ → Ciphertext d q
   | 0 => 0
-  | n + 1 => bfvOddSum t b ℓ rlk c ct n + ((c n).val : ZMod q) • bfvPow t b ℓ rlk ct (2 * n + 1)
+  | n + 1 =>
+    let acc := bfvOddSum t b ℓ rlk c ct n
+    if c n = 0 then acc
+    else materializeCiphertext (acc + ((c n).val : ZMod q) • bfvPow t b ℓ rlk ct (2 * n + 1))
 
-/-- Worst-case `ℓ_∞` noise bound in `ℕ` tracked along `bfvOddSum`. -/
+/-- Worst-case `ℓ_∞` noise bound in `ℕ` tracked along `bfvOddSum` (skipping zero coefficients). -/
 @[expose] def bfvOddSumNoise (d t q b ℓ B_ksk B_s B : ℕ) (c : ℕ → ZMod t) : ℕ → ℕ
   | 0 => 0
   | n + 1 =>
-    bfvOddSumNoise d t q b ℓ B_ksk B_s B c n +
-      bfvScalarMulNoise t q (c n).val (bfvPowNoise d t q b ℓ B_ksk B_s B (2 * n + 1)) + q % t
+    let acc := bfvOddSumNoise d t q b ℓ B_ksk B_s B c n
+    if c n = 0 then acc
+    else
+      acc + bfvScalarMulNoise t q (c n).val (bfvPowNoise d t q b ℓ B_ksk B_s B (2 * n + 1)) + q % t
 
 /-- Homomorphic evaluation of `signPoly t` in BFV, summing only odd powers. -/
 @[expose] def bfvSign (t : ℕ) {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
@@ -413,11 +429,13 @@ private theorem aeval_signPoly_eq_sum {t d : ℕ} (ht : Odd t) (x : Negacyclic (
 @[expose] def bfvSignNoise (d t q b ℓ B_ksk B_s B : ℕ) : ℕ :=
   bfvOddSumNoise d t q b ℓ B_ksk B_s B (signPolyCoeff t) ((t - 1) / 2)
 
-/-- Homomorphic evaluation of `ltPoly t` on `ct_b - ct_a` in BFV. -/
+/-- Homomorphic evaluation of `ltPoly t` on `ct_b - ct_a` in BFV, materializing intermediate
+difference, sum, and output ciphertexts. -/
 @[expose] def bfvLt (t : ℕ) {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (ct_a ct_b : Ciphertext d q) : Ciphertext d q :=
-  let diff := ct_b - ct_a
-  ((2 : ZMod t)⁻¹.val : ZMod q) • (bfvSign t b ℓ rlk diff + bfvPow t b ℓ rlk diff (t - 1))
+  let diff := materializeCiphertext (ct_b - ct_a)
+  let sum := materializeCiphertext (bfvSign t b ℓ rlk diff + bfvPow t b ℓ rlk diff (t - 1))
+  materializeCiphertext (((2 : ZMod t)⁻¹.val : ZMod q) • sum)
 
 /-- Worst-case `ℓ_∞` noise bound in `ℕ` for `bfvLt`. -/
 @[expose] def bfvLtNoise (d t q b ℓ B_ksk B_s B_a B_b : ℕ) : ℕ :=
@@ -456,7 +474,8 @@ private theorem phase_sub_noise_le {d t q B₁ B₂ : ℕ} [NeZero t]
     linarith [abs_sub (v₁.coeffs i) (v₂.coeffs i), hv₁ i, hv₂ i,
       mul_le_mul_of_nonneg_left (abs_addWrap_le_one (m₁ - m₂) m₂ i) (Int.natCast_nonneg (q % t))]
 
-private theorem phase_nsmul_noise_le {d t q c B : ℕ} [NeZero t]
+/-- Phase and noise bound for `ℕ`-scalar multiplication in BFV, validating `bfvScalarMulNoise`. -/
+theorem phase_nsmul_noise_le {d t q c B : ℕ} [NeZero t]
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q)
     (m : Negacyclic (ZMod t) d) (v : Negacyclic ℤ d)
     (hph : PhaseRel t s ct (plainLift m) v) (hv : ∀ i : Fin d, |v.coeffs i| ≤ B) :
@@ -514,7 +533,7 @@ theorem bfvPow_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ}
     (m : Negacyclic (ZMod t) d) (v : Negacyclic ℤ d)
     (hph : PhaseRel t (castPoly s) ct (plainLift m) v) (hv : ∀ i : Fin d, |v.coeffs i| ≤ B) :
     ∀ n : ℕ,
-      (2 ≤ n → 0 < t ∧ 0 < q ∧ q ≤ 2 ^ (ℓ * b) ∧ (∀ i : Fin d, |s.coeffs i| ≤ B_s) ∧
+      (2 ≤ n → 0 < q ∧ q ≤ 2 ^ (ℓ * b) ∧ (∀ i : Fin d, |s.coeffs i| ≤ B_s) ∧
         ∃ e_int : Fin ℓ → Negacyclic ℤ d,
           IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_int ∧
           ∀ j i, |(e_int j).coeffs i| ≤ B_ksk) →
@@ -525,14 +544,15 @@ theorem bfvPow_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ}
       fun i => by simp [bfvPowNoise]⟩
   | 1, _ => ⟨v, by simpa [bfvPow] using hph, fun i => by simpa [bfvPowNoise] using hv i⟩
   | n + 2, hkey => by
-    obtain ⟨ht0, hq0, hq, hs, e_int, hrlk, he⟩ := hkey (by omega)
-    have : NeZero t := ⟨ht0.ne'⟩
+    obtain ⟨hq0, hq, hs, e_int, hrlk, he⟩ := hkey (by omega)
     have : NeZero q := ⟨hq0.ne'⟩
     obtain ⟨vh, hph_h, hvh⟩ :=
       bfvPow_phase_and_noise_le s rlk ct m v hph hv ((n + 2) / 2) (fun _ => hkey (by omega))
     obtain ⟨vs, hph_s, hvs⟩ := mul_phaseRel_le b ℓ B_ksk B_s _ _ hq s hs rlk e_int hrlk he
       ⟨vh, hph_h, hvh⟩ ⟨vh, hph_h, hvh⟩
     rw [bfvPow, bfvPowNoise]
+    dsimp only
+    simp only [materializeCiphertext_eq]
     split_ifs with heven
     · have hexp : m ^ ((n + 2) / 2) * m ^ ((n + 2) / 2) = m ^ (n + 2) := by
         rw [← pow_add]
@@ -566,11 +586,11 @@ theorem bfvEq_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t
   obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_a ct_b m_a m_b v_a v_b
     hph_a hph_b hv_a hv_b
   obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ vd hph_d hvd (t - 1) fun h =>
-    ⟨NeZero.pos t, hkey (by omega)⟩
+    hkey (by omega)
   obtain ⟨v, hph, hv⟩ := phase_sub_noise_le (B₁ := 0) (castPoly s) (trivialCt t (plainLift 1)) _
     1 _ 0 vp (phaseRel_trivialCt _) hph_p (by simp) hvp
   refine ⟨v, ?_, fun i => by simpa only [bfvEqNoise, zero_add] using hv i⟩
-  simpa only [bfvEq, eqPoly, map_sub, map_one, map_pow, aeval_X] using hph
+  simpa only [bfvEq, materializeCiphertext_eq, eqPoly, map_sub, map_one, map_pow, aeval_X] using hph
 
 /-- Phase and noise bound for `bfvSelect`: `bfvSelect t b ℓ rlk ct_c ct_x ct_y` encrypts
 `m_y + m_c * (m_x - m_y)` with noise at most `bfvSelectNoise ...`. -/
@@ -595,9 +615,14 @@ theorem bfvSelect_phase_and_noise_le {d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ} [
     hph_x hph_y hv_x hv_y
   obtain ⟨vm, hph_m, hvm⟩ := mul_phaseRel_le b ℓ B_ksk B_s _ _ hq s hs rlk e_int hrlk he
     ⟨v_c, hph_c, hv_c⟩ ⟨vd, hph_d, hvd⟩
-  exact ⟨_, phase_add_noise_le (castPoly s) ct_y _ m_y _ v_y vm hph_y hph_m hv_y hvm⟩
+  obtain ⟨hadd, hbd⟩ := phase_add_noise_le (castPoly s) ct_y _ m_y _ v_y vm hph_y hph_m hv_y hvm
+  refine ⟨_, ?_, hbd⟩
+  simpa only [bfvSelect, materializeCiphertext_eq] using hadd
 
-private theorem bfvOddSum_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ} [NeZero t]
+/-- Phase and noise bound for `bfvOddSum`: validates `bfvOddSum` and `bfvOddSumNoise` for odd
+polynomials `∑ k ∈ range n, c k * X ^ (2 * k + 1)`. Relinearization keys and modulus bounds are
+only required when `2 ≤ n`. -/
+theorem bfvOddSum_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ} [NeZero t]
     (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ) (c : ℕ → ZMod t) (ct : Ciphertext d q)
     (m : Negacyclic (ZMod t) d) (v : Negacyclic ℤ d)
     (hph : PhaseRel t (castPoly s) ct (plainLift m) v) (hv : ∀ i : Fin d, |v.coeffs i| ≤ B) :
@@ -615,14 +640,21 @@ private theorem bfvOddSum_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ} [Ne
   | n + 1, hkey => by
     obtain ⟨va, hph_a, hva⟩ :=
       bfvOddSum_phase_and_noise_le s rlk c ct m v hph hv n fun h => hkey (by omega)
-    obtain ⟨vp, hph_p, hvp⟩ :=
-      bfvPow_phase_and_noise_le s rlk ct m v hph hv (2 * n + 1) fun h =>
-        ⟨NeZero.pos t, hkey (by omega)⟩
-    obtain ⟨vs, hph_s, hvs⟩ := phase_nsmul_noise_le (c := (c n).val) (castPoly s) _ _ vp hph_p hvp
-    rw [ZMod.natCast_zmod_val] at hph_s
-    obtain ⟨hadd, hbd⟩ := phase_add_noise_le (castPoly s) _ _ _ _ va vs hph_a hph_s hva hvs
-    refine ⟨_, ?_, hbd⟩
-    simpa only [bfvOddSum, Finset.sum_range_succ] using hadd
+    rw [bfvOddSum, bfvOddSumNoise]
+    dsimp only
+    by_cases hc : c n = 0
+    · rw [ite_eq_left hc, ite_eq_left hc]
+      refine ⟨va, ?_, hva⟩
+      simpa only [Finset.sum_range_succ, hc, zero_smul, add_zero] using hph_a
+    · rw [ite_eq_right hc, ite_eq_right hc, materializeCiphertext_eq]
+      obtain ⟨vp, hph_p, hvp⟩ :=
+        bfvPow_phase_and_noise_le s rlk ct m v hph hv (2 * n + 1) fun h => hkey (by omega)
+      obtain ⟨vs, hph_s, hvs⟩ :=
+        phase_nsmul_noise_le (c := (c n).val) (castPoly s) _ _ vp hph_p hvp
+      rw [ZMod.natCast_zmod_val] at hph_s
+      obtain ⟨hadd, hbd⟩ := phase_add_noise_le (castPoly s) _ _ _ _ va vs hph_a hph_s hva hvs
+      refine ⟨_, ?_, hbd⟩
+      simpa only [Finset.sum_range_succ] using hadd
 
 /-- Phase and noise bound for `bfvSign`: for odd `t`, `bfvSign t b ℓ rlk ct` encrypts
 `aeval m (signPoly t)` with noise at most `bfvSignNoise ...`. Relinearization keys are only
@@ -641,6 +673,36 @@ theorem bfvSign_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ} (ht : Odd t)
   rw [aeval_signPoly_eq_sum ht m]
   exact bfvOddSum_phase_and_noise_le s rlk (signPolyCoeff t) ct m v hph hv ((t - 1) / 2)
     fun h => hkey (by omega)
+
+/-- Phase and noise bound for `bfvLt`: for odd `t`, `bfvLt t b ℓ rlk ct_a ct_b` encrypts
+`aeval (m_b - m_a) (ltPoly t)` with noise at most `bfvLtNoise ...`. -/
+theorem bfvLt_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd t)
+    (hq_pos : 0 < q) (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic ℤ d)
+    (hs : ∀ i : Fin d, |s.coeffs i| ≤ B_s) (rlk : KeySwitchKey d q ℓ)
+    (e_int : Fin ℓ → Negacyclic ℤ d) (hrlk : IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_int)
+    (he : ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
+    (ct_a ct_b : Ciphertext d q) (m_a m_b : Negacyclic (ZMod t) d) (v_a v_b : Negacyclic ℤ d)
+    (hph_a : PhaseRel t (castPoly s) ct_a (plainLift m_a) v_a)
+    (hph_b : PhaseRel t (castPoly s) ct_b (plainLift m_b) v_b)
+    (hv_a : ∀ i : Fin d, |v_a.coeffs i| ≤ B_a) (hv_b : ∀ i : Fin d, |v_b.coeffs i| ≤ B_b) :
+    ∃ v : Negacyclic ℤ d,
+      PhaseRel t (castPoly s) (bfvLt t b ℓ rlk ct_a ct_b)
+        (plainLift (aeval (m_b - m_a) (ltPoly t))) v ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ (bfvLtNoise d t q b ℓ B_ksk B_s B_a B_b : ℕ) := by
+  have : NeZero t := ⟨ht.pos.ne'⟩
+  obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_b ct_a m_b m_a v_b v_a
+    hph_b hph_a hv_b hv_a
+  obtain ⟨vs, hph_s, hvs⟩ := bfvSign_phase_and_noise_le ht s rlk _ _ vd hph_d hvd
+    fun _ => ⟨hq_pos, hq, hs, e_int, hrlk, he⟩
+  obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ vd hph_d hvd (t - 1)
+    fun _ => ⟨hq_pos, hq, hs, e_int, hrlk, he⟩
+  obtain ⟨hadd, hadd_bd⟩ := phase_add_noise_le (castPoly s) _ _ _ _ vs vp hph_s hph_p hvs hvp
+  obtain ⟨vf, hph_f, hvf⟩ := phase_nsmul_noise_le (c := (2 : ZMod t)⁻¹.val) (castPoly s) _ _ _
+    hadd hadd_bd
+  rw [ZMod.natCast_zmod_val] at hph_f
+  refine ⟨vf, ?_, hvf⟩
+  simpa only [bfvLt, materializeCiphertext_eq, ltPoly, map_mul, aeval_C, map_add, map_pow,
+    aeval_X, Algebra.smul_def] using hph_f
 
 /-! ### Decryption Correctness and SIMD Slotwise Theorems -/
 
@@ -706,21 +768,10 @@ theorem bfvLt_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd t)
     (hv_a : ∀ i : Fin d, |v_a.coeffs i| ≤ B_a) (hv_b : ∀ i : Fin d, |v_b.coeffs i| ≤ B_b)
     (hdec : 2 * (t * bfvLtNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q) :
     decrypt t (castPoly s) (bfvLt t b ℓ rlk ct_a ct_b) = aeval (m_b - m_a) (ltPoly t) := by
-  have ht_pos : 0 < t := ht.pos
-  have : NeZero t := ⟨ht_pos.ne'⟩
-  have hq0 : 0 < q := by omega
-  obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_b ct_a m_b m_a v_b v_a
-    hph_b hph_a hv_b hv_a
-  obtain ⟨vs, hph_s, hvs⟩ := bfvSign_phase_and_noise_le ht s rlk _ _ vd hph_d hvd
-    fun _ => ⟨hq0, hq, hs, e_int, hrlk, he⟩
-  obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ vd hph_d hvd (t - 1)
-    fun _ => ⟨ht_pos, hq0, hq, hs, e_int, hrlk, he⟩
-  obtain ⟨hadd, hadd_bd⟩ := phase_add_noise_le (castPoly s) _ _ _ _ vs vp hph_s hph_p hvs hvp
-  obtain ⟨vf, hph_f, hvf⟩ := phase_nsmul_noise_le (c := (2 : ZMod t)⁻¹.val) (castPoly s) _ _ _
-    hadd hadd_bd
-  rw [ZMod.natCast_zmod_val] at hph_f
-  rw [bfvLt, decrypt_correct_of_nat_bound (castPoly s) _ _ vf hph_f hvf hdec]
-  simp only [ltPoly, map_mul, aeval_C, map_add, map_pow, aeval_X, Algebra.smul_def]
+  have : NeZero t := ⟨ht.pos.ne'⟩
+  obtain ⟨vf, hph_f, hvf⟩ := bfvLt_phase_and_noise_le ht (by omega) hq s hs rlk e_int hrlk he
+    ct_a ct_b m_a m_b v_a v_b hph_a hph_b hv_a hv_b
+  exact decrypt_correct_of_nat_bound (castPoly s) _ _ vf hph_f hvf hdec
 
 private theorem batchEquiv_aeval {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (p : Polynomial (ZMod t))
@@ -1054,7 +1105,8 @@ private example :
     have h3 := cmpPow3_le
     simp only [bfvSignNoise, bfvOddSumNoise, bfvScalarMulNoise, cmpQ_mod_five, Nat.reduceSub,
       Nat.reduceDiv, Nat.reduceMul, Nat.reduceAdd, signPolyCoeff_five_0, signPolyCoeff_five_1,
-      bfvPowNoise.eq_2] at h3 ⊢
+      bfvPowNoise.eq_2, (by decide : (2 : ZMod 5) ≠ 0), (by decide : (4 : ZMod 5) ≠ 0),
+      ↓reduceIte] at h3 ⊢
     have hv2 : (2 : ZMod 5).val = 2 := rfl
     have hv4 : (4 : ZMod 5).val = 4 := rfl
     rw [hv2, hv4]
