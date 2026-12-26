@@ -31,7 +31,8 @@ Companion to `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirReshare
 decryption-failure games, tail union bounds, sub-Gaussian exponential tail bounds, and exact `= 1`
 overflow-shift sharpness theorems for both dynamic-committee `(k, n) → (k', n')` Shamir re-sharing
 (`shamirReshare`) and proactive multi-epoch Shamir share refreshing (`shamirFHEEpochShares`) over
-`Negacyclic (ZMod q) d` (prime `q`, `k < n < q`, `Nat.Coprime (Nat.factorial n) t`). Background:
+`Negacyclic (ZMod q) d` (prime `q`, `k < n < q`, `Nat.Coprime (Nat.factorial n) t`, and for the
+re-sharing games `k' < n' < q`, `Nat.Coprime (Nat.factorial n') t`). Background:
 Shamir secret sharing [Shamir1979], integer `n!` denominator clearing [Shoup2000Threshold],
 proactive zero-share refreshing [HerzbergJareckiKrawczykYung1995], 1-round threshold decryption with
 noise smudging
@@ -66,9 +67,10 @@ bounds [Hoeffding1963, Vershynin2018].
 
 All games integrate over independent key, uniform Shamir/refresh/honest-dealer randomness, uniform
 RLWE-mask, ciphertext-noise, and smudging laws (`PMF`). All `Game` definitions are `noncomputable`.
-Corruption sets (`S_dealer`, `S_new`, `S e`) and adversarial dealer randomness `r_adv` are fixed
-non-adaptively; active/malicious corruptions, VSS/complaints, update-phase sub-share traffic, and
-PPT witnesses are outside scope. In the `_le` and `_le_of_subgaussian` theorems, `d = 0 ∨ t = 1`
+Dealer and reconstruction coalitions (`S_dealer`, `S_new`, `S e`) (and honest-randomness index `h`)
+and adversarial dealer randomness `r_adv` are fixed non-adaptively; active/malicious corruptions,
+VSS/complaints, update-phase sub-share traffic, and PPT witnesses are outside scope. In the `_le`
+and `_le_of_subgaussian` theorems, `d = 0 ∨ t = 1`
 makes `Negacyclic (ZMod t) d` subsingleton so the RHS collapses to `0` and all non-definitional
 premises are guarded on `d ≠ 0 → t ≠ 1 →`; the positivity guard `ht : d ≠ 0 → 0 < t` permits
 `d = 0, t = 0` while excluding degenerate `t = 0` when `d ≠ 0`. In BGV `_shift_eq_one` theorems,
@@ -85,9 +87,9 @@ No `CslibFrontierResults/` entry is claimed.
   dynamic-committee `(k, n) → (k', n')` Shamir threshold BFV decryption over `S_new`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirReshareBgvDecryptErrorGame`: failure-event `Game` for
   dynamic-committee `(k, n) → (k', n')` Shamir threshold BGV decryption over `S_new`.
-* `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBfvDecryptErrorGame`: all-epoch failure-event `Game`
+* `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBfvDecryptErrorGame`: any-epoch failure-event `Game`
   for proactive `(E + 1)`-epoch Shamir threshold BFV decryption over `S`.
-* `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBgvDecryptErrorGame`: all-epoch failure-event `Game`
+* `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBgvDecryptErrorGame`: any-epoch failure-event `Game`
   for proactive `(E + 1)`-epoch Shamir threshold BGV decryption over `S`.
 
 ## Main results
@@ -103,10 +105,9 @@ No `CslibFrontierResults/` entry is claimed.
   `succProbability_shamirReshareBgvDecryptErrorGame_le_of_subgaussian`,
   `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_shamirReshareBgvDecryptErrorGame_shift_eq_one`:
   2-tail bound, sub-Gaussian tail corollary, and exact `= 1` wrap-around failure for reshared BGV.
-* `Cslib.Crypto.RLWE.ThresholdFHE.shamirFHEEpochShares_eq_shamirShare`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBfvDecryptErrorGame_zero_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBgvDecryptErrorGame_zero_eq`: coefficientwise bridge to
-  `shamirShare` and `E = 0` game equalities to `ShamirNoise`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBfvDecryptErrorGame_zero_eq`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirEpochBgvDecryptErrorGame_zero_eq`: `E = 0` game equalities
+  to `ShamirNoise`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_shamirEpochBfvDecryptErrorGame_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_shamirEpochBfvDecryptErrorGame_le_of_subgaussian`,
   `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_shamirEpochBfvDecryptErrorGame_shift_eq_one`:
@@ -166,13 +167,26 @@ private theorem negacyclic_zmod_eq_of_deg_zero_or_mod_one {d t : ℕ}
   · exact j.elim0
   · exact Subsingleton.elim _ _
 
+private theorem shamirCombine_partial_eq_of_card {d q k' n' : ℕ} [Fact q.Prime]
+    (hkn' : k' < n') (hnq' : n' < q) (scale : ℤ)
+    (S_new : Finset (Fin n')) (hS_new : k' + 1 ≤ S_new.card)
+    (r₁ r₂ : Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
+    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (e_sm' : Fin n' → Negacyclic ℤ d) :
+    shamirCombine S_new ct
+        (fun j => shamirPartial n' scale ct (shamirShare hkn' hnq' r₁ s j) (e_sm' j)) =
+      shamirCombine S_new ct
+        (fun j => shamirPartial n' scale ct (shamirShare hkn' hnq' r₂ s j) (e_sm' j)) := by
+  rw [shamirCombine_scaled_eq scale hkn' hnq' r₁ s S_new hS_new ct e_sm',
+    shamirCombine_scaled_eq scale hkn' hnq' r₂ s S_new hS_new ct e_sm']
+
 private theorem shamirReshare_bind_eq {d q k n k' n' : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (S_dealer : Finset (Fin n)) (hDealer : k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : h ∈ S_dealer)
+    (h : Fin n) {P : Prop} (hh : h ∈ S_dealer ∨ P)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (s : Negacyclic (ZMod q) d)
-    (kObs : (Fin n' → Negacyclic (ZMod q) d) → PMF Bool) :
+    (kObs : (Fin n' → Negacyclic (ZMod q) d) → PMF Bool)
+    (hinv : P → ∀ r₁ r₂, kObs (shamirShare hkn' hnq' r₁ s) = kObs (shamirShare hkn' hnq' r₂ s)) :
     (PMF.uniformOfFintype
       (Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))).bind (fun r =>
       (PMF.uniformOfFintype
@@ -182,19 +196,22 @@ private theorem shamirReshare_bind_eq {d q k n k' n' : ℕ} [Fact q.Prime]
     (PMF.uniformOfFintype
       (Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))).bind fun r' =>
       kObs (shamirShare hkn' hnq' r' s) := by
-  have hinner : ∀ r,
-      (PMF.uniformOfFintype _).bind (fun r_h =>
-        kObs (shamirReshare hkn' hnq' S_dealer (Function.update r_adv h r_h)
-          (shamirShare hkn hnq r s))) =
-      (PMF.uniformOfFintype _).bind (fun r' => kObs (shamirShare hkn' hnq' r' s)) := fun r => by
-    have hdist := shamirReshare_dist_eq hkn hnq hkn' hnq' S_dealer hDealer h hh r r_adv s
-    calc _ = ((PMF.uniformOfFintype _).map (fun r_h =>
-            shamirReshare hkn' hnq' S_dealer (Function.update r_adv h r_h)
-              (shamirShare hkn hnq r s))).bind kObs := (PMF.bind_map _ _ _).symm
-      _ = ((PMF.uniformOfFintype _).map (fun r' => shamirShare hkn' hnq' r' s)).bind kObs := by
-            rw [hdist]
-      _ = _ := PMF.bind_map _ _ _
-  simp_rw [hinner, PMF.bind_const]
+  rcases hh with hh | hP
+  · have hinner : ∀ r,
+        (PMF.uniformOfFintype _).bind (fun r_h =>
+          kObs (shamirReshare hkn' hnq' S_dealer (Function.update r_adv h r_h)
+            (shamirShare hkn hnq r s))) =
+        (PMF.uniformOfFintype _).bind (fun r' => kObs (shamirShare hkn' hnq' r' s)) := fun r => by
+      have hdist := shamirReshare_dist_eq hkn hnq hkn' hnq' S_dealer hDealer h hh r r_adv s
+      calc _ = ((PMF.uniformOfFintype _).map (fun r_h =>
+              shamirReshare hkn' hnq' S_dealer (Function.update r_adv h r_h)
+                (shamirShare hkn hnq r s))).bind kObs := (PMF.bind_map _ _ _).symm
+        _ = ((PMF.uniformOfFintype _).map (fun r' => shamirShare hkn' hnq' r' s)).bind kObs := by
+              rw [hdist]
+        _ = _ := PMF.bind_map _ _ _
+    simp_rw [hinner, PMF.bind_const]
+  · simp_rw [shamirReshare_eq_shamirShare hkn hnq hkn' hnq' S_dealer hDealer _ _ s,
+      hinv hP _ (fun _ => 0), PMF.bind_const]
 
 private theorem succProbability_shamirReshare_eq_zero_of_deg {d t q k n k' n' : ℕ}
     [Fact q.Prime] (hdeg : d = 0 ∨ t = 1)
@@ -223,6 +240,18 @@ private theorem succProbability_shamirReshare_eq_zero_of_deg {d t q k n k' n' : 
     PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
     PMF.map_eq_pure_iff.mpr fun _ _ => ?_
   simp [negacyclic_zmod_eq_of_deg_zero_or_mod_one hdeg _ m]
+
+private theorem succProbability_shamirReshare_le_of_eq {d t : ℕ} {g g' : Game} {δ : ℝ≥0}
+    (ht : d ≠ 0 → 0 < t) (hdeg_zero : d = 0 ∨ t = 1 → g.succProbability = 0)
+    (heq : d ≠ 0 → t ≠ 1 → [NeZero t] → g = g')
+    (hle : d ≠ 0 → t ≠ 1 → [NeZero t] → g'.succProbability ≤ δ) :
+    g.succProbability ≤ if d = 0 ∨ t = 1 then 0 else δ := by
+  by_cases hdeg : d = 0 ∨ t = 1
+  · rw [ite_eq_left hdeg, hdeg_zero hdeg]
+  · push Not at hdeg
+    have : NeZero t := ⟨Nat.ne_of_gt (ht hdeg.1)⟩
+    rw [ite_eq_right (not_or.mpr hdeg), heq hdeg.1 hdeg.2]
+    exact hle hdeg.1 hdeg.2
 
 private theorem succProbability_shamirEpoch_le {d t q k n E : ℕ} [Fact q.Prime]
     (ht : d ≠ 0 → 0 < t) (hkn : k < n) (hnq : n < q)
@@ -379,16 +408,17 @@ returning `true` iff `shamirBfvDecrypt` over `S_new` fails to recover `m`. -/
               decide (shamirBfvDecrypt t hcop' S_new ct
                 (fun j => shamirPartial n' 1 ct (sh_new j) (e_sm' j)) ≠ m)
 
-/-- Exact distribution reduction: with one honest old dealer `h ∈ S_dealer` in a qualified old
-coalition `S_dealer` (`k + 1 ≤ S_dealer.card`), `shamirReshareBfvDecryptErrorGame` equals the fresh
-`(k', n')` game `shamirBfvDecryptErrorGame` over `S_new`. -/
+/-- Exact distribution reduction: with a qualified old coalition `S_dealer`
+(`k + 1 ≤ S_dealer.card`), if either `h ∈ S_dealer` or `S_new` is qualified
+(`k' + 1 ≤ S_new.card`), `shamirReshareBfvDecryptErrorGame` equals the fresh `(k', n')` game
+`shamirBfvDecryptErrorGame` over `S_new`. -/
 theorem shamirReshareBfvDecryptErrorGame_eq {d t q k n k' n' : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : h ∈ S_dealer)
+    (h : Fin n) (S_new : Finset (Fin n')) (hh : h ∈ S_dealer ∨ k' + 1 ≤ S_new.card)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
-    (S_new : Finset (Fin n')) (secretLaw : PMF (Negacyclic (ZMod q) d))
+    (secretLaw : PMF (Negacyclic (ZMod q) d))
     (errLaw : PMF (Negacyclic ℤ d)) (smudgLaw' : PMF (Fin n' → Negacyclic ℤ d))
     (m : Negacyclic (ZMod t) d) :
     shamirReshareBfvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer h r_adv S_new
@@ -396,23 +426,28 @@ theorem shamirReshareBfvDecryptErrorGame_eq {d t q k n k' n' : ℕ} [Fact q.Prim
     shamirBfvDecryptErrorGame hkn' hnq' hcop' S_new secretLaw errLaw smudgLaw' m := by
   unfold shamirReshareBfvDecryptErrorGame shamirBfvDecryptErrorGame
   refine congrArg secretLaw.bind (funext fun s => ?_)
-  convert shamirReshare_bind_eq hkn hnq hkn' hnq' S_dealer hDealer h hh r_adv s fun sh =>
-    (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
-      errLaw.bind fun e =>
-        smudgLaw'.map fun e_sm' =>
-          let ct := BFV.encrypt t s a e m
-          decide (shamirBfvDecrypt t hcop' S_new ct
-            (fun j => shamirPartial n' 1 ct (sh j) (e_sm' j)) ≠ m)
+  convert shamirReshare_bind_eq hkn hnq hkn' hnq' S_dealer hDealer h hh r_adv s
+    (fun sh =>
+      (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
+        errLaw.bind fun e =>
+          smudgLaw'.map fun e_sm' =>
+            let ct := BFV.encrypt t s a e m
+            decide (shamirBfvDecrypt t hcop' S_new ct
+              (fun j => shamirPartial n' 1 ct (sh j) (e_sm' j)) ≠ m))
+    (fun hS_new r₁ r₂ => by
+      simp only [shamirBfvDecrypt,
+        shamirCombine_partial_eq_of_card hkn' hnq' 1 S_new hS_new r₁ r₂ s]
+      rfl)
 
 /-- Two-tail union bound for `shamirReshareBfvDecryptErrorGame`: collapses to `0` when
-`d = 0 ∨ t = 1`, and otherwise reduces via `shamirReshareBfvDecryptErrorGame_eq` to
-`succProbability_shamirBfvDecryptErrorGame_le`. -/
+`d = 0 ∨ t = 1`, and otherwise reduces (for any `h`, with no `h ∈ S_dealer` requirement) via
+`shamirReshareBfvDecryptErrorGame_eq` to `succProbability_shamirBfvDecryptErrorGame_le`. -/
 theorem succProbability_shamirReshareBfvDecryptErrorGame_le {d t q k n k' n' B_e B_sm : ℕ}
     [Fact q.Prime] (ht : d ≠ 0 → 0 < t)
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : d ≠ 0 → t ≠ 1 → k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : d ≠ 0 → t ≠ 1 → h ∈ S_dealer)
+    (h : Fin n)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (S_new : Finset (Fin n')) (hS_new : d ≠ 0 → t ≠ 1 → k' + 1 ≤ S_new.card)
     (secretLaw : PMF (Negacyclic (ZMod q) d))
@@ -430,18 +465,13 @@ theorem succProbability_shamirReshareBfvDecryptErrorGame_le {d t q k n k' n' B_e
     (shamirReshareBfvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer h r_adv S_new
       secretLaw errLaw smudgLaw' m).succProbability ≤
       if d = 0 ∨ t = 1 then 0 else δ_e + δ_sm := by
-  by_cases hdeg : d = 0 ∨ t = 1
-  · simp only [hdeg, ↓reduceIte, nonpos_iff_eq_zero]
-    exact succProbability_shamirReshare_eq_zero_of_deg hdeg hkn hnq hkn' hnq'
-      secretLaw errLaw smudgLaw' m _
-  · push Not at hdeg
-    obtain ⟨hd, ht1⟩ := hdeg
-    have : NeZero t := ⟨Nat.ne_of_gt (ht hd)⟩
-    simp only [hd, ht1, or_self, ↓reduceIte]
-    rw [shamirReshareBfvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer (hDealer hd ht1) h
-      (hh hd ht1) r_adv S_new secretLaw errLaw smudgLaw' m]
-    exact succProbability_shamirBfvDecryptErrorGame_le hkn' hnq' hcop' S_new (hS_new hd ht1)
-      secretLaw errLaw smudgLaw' m (hq hd ht1) (he hd ht1) (hsm hd ht1)
+  exact succProbability_shamirReshare_le_of_eq ht
+    (fun hdeg => succProbability_shamirReshare_eq_zero_of_deg hdeg hkn hnq hkn' hnq'
+      secretLaw errLaw smudgLaw' m _)
+    (fun hd ht1 _ => shamirReshareBfvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer
+      (hDealer hd ht1) h S_new (Or.inr (hS_new hd ht1)) r_adv secretLaw errLaw smudgLaw' m)
+    (fun hd ht1 _ => succProbability_shamirBfvDecryptErrorGame_le hkn' hnq' hcop' S_new
+      (hS_new hd ht1) secretLaw errLaw smudgLaw' m (hq hd ht1) (he hd ht1) (hsm hd ht1))
 
 /-- Sub-Gaussian exponential tail bound for `shamirReshareBfvDecryptErrorGame`: collapses to `0`
 when `d = 0 ∨ t = 1`, and otherwise applies `succProbability_shamirReshareBfvDecryptErrorGame_le`
@@ -455,7 +485,7 @@ theorem succProbability_shamirReshareBfvDecryptErrorGame_le_of_subgaussian
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : d ≠ 0 → t ≠ 1 → k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : d ≠ 0 → t ≠ 1 → h ∈ S_dealer)
+    (h : Fin n)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (S_new : Finset (Fin n')) (hS_new : d ≠ 0 → t ≠ 1 → k' + 1 ≤ S_new.card)
     (secretLaw : PMF (Negacyclic (ZMod q) d))
@@ -478,21 +508,21 @@ theorem succProbability_shamirReshareBfvDecryptErrorGame_le_of_subgaussian
         Real.toNNReal (((S_new.card * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirReshareBfvDecryptErrorGame_le ht hkn hnq hkn' hnq' hcop'
-    S_dealer hDealer h hh r_adv S_new hS_new secretLaw _ _ m hq
+    S_dealer hDealer h r_adv S_new hS_new secretLaw _ _ m hq
     (fun hd ht1 => toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd ht1))
     (fun hd ht1 =>
       toOuterMeasure_polyFamilyOfCoeffLaw_subset_le S_new μ_sm val_sm σ_sm B_sm (hsub_sm hd ht1))
 
 /-- Exact `= 1` overflow failure for `shamirReshareBfvDecryptErrorGame`: shifting `errLaw` by
 `(BFV.delta q t : ℤ) • BFV.plainLift δm` (`δm ≠ 0`) forces decryption failure with probability `1`
-via `shamirReshareBfvDecryptErrorGame_eq` and
+(for any `h`, with no `h ∈ S_dealer` requirement) via `shamirReshareBfvDecryptErrorGame_eq` and
 `succProbability_shamirBfvDecryptErrorGame_shift_eq_one`. -/
 theorem succProbability_shamirReshareBfvDecryptErrorGame_shift_eq_one
     {d t q k n k' n' B_e B_sm : ℕ} [Fact q.Prime] [NeZero t]
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : h ∈ S_dealer)
+    (h : Fin n)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (S_new : Finset (Fin n')) (hS_new : k' + 1 ≤ S_new.card)
     (secretLaw : PMF (Negacyclic (ZMod q) d))
@@ -507,8 +537,8 @@ theorem succProbability_shamirReshareBfvDecryptErrorGame_shift_eq_one
     (shamirReshareBfvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer h r_adv S_new secretLaw
       (errLaw.map (· + e_shift)) smudgLaw' m).succProbability = 1 := by
   intro e_shift
-  rw [shamirReshareBfvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer hDealer h hh r_adv
-    S_new secretLaw (errLaw.map (· + e_shift)) smudgLaw' m]
+  rw [shamirReshareBfvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer hDealer h S_new
+    (Or.inr hS_new) r_adv secretLaw (errLaw.map (· + e_shift)) smudgLaw' m]
   exact succProbability_shamirBfvDecryptErrorGame_shift_eq_one hkn' hnq' hcop' S_new hS_new
     secretLaw errLaw smudgLaw' he hsm m δm hδm hq
 
@@ -540,16 +570,17 @@ returning `true` iff `shamirBgvDecrypt` over `S_new` fails to recover `m`. -/
               decide (shamirBgvDecrypt t hcop' S_new ct
                 (fun j => shamirPartial n' (t : ℤ) ct (sh_new j) (e_sm' j)) ≠ m)
 
-/-- Exact distribution reduction: with one honest old dealer `h ∈ S_dealer` in a qualified old
-coalition `S_dealer` (`k + 1 ≤ S_dealer.card`), `shamirReshareBgvDecryptErrorGame` equals the fresh
-`(k', n')` game `shamirBgvDecryptErrorGame` over `S_new`. -/
+/-- Exact distribution reduction: with a qualified old coalition `S_dealer`
+(`k + 1 ≤ S_dealer.card`), if either `h ∈ S_dealer` or `S_new` is qualified
+(`k' + 1 ≤ S_new.card`), `shamirReshareBgvDecryptErrorGame` equals the fresh `(k', n')` game
+`shamirBgvDecryptErrorGame` over `S_new`. -/
 theorem shamirReshareBgvDecryptErrorGame_eq {d t q k n k' n' : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : h ∈ S_dealer)
+    (h : Fin n) (S_new : Finset (Fin n')) (hh : h ∈ S_dealer ∨ k' + 1 ≤ S_new.card)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
-    (S_new : Finset (Fin n')) (secretLaw : PMF (Negacyclic (ZMod q) d))
+    (secretLaw : PMF (Negacyclic (ZMod q) d))
     (errLaw : PMF (Negacyclic ℤ d)) (smudgLaw' : PMF (Fin n' → Negacyclic ℤ d))
     (m : Negacyclic (ZMod t) d) :
     shamirReshareBgvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer h r_adv S_new
@@ -557,23 +588,28 @@ theorem shamirReshareBgvDecryptErrorGame_eq {d t q k n k' n' : ℕ} [Fact q.Prim
     shamirBgvDecryptErrorGame hkn' hnq' hcop' S_new secretLaw errLaw smudgLaw' m := by
   unfold shamirReshareBgvDecryptErrorGame shamirBgvDecryptErrorGame
   refine congrArg secretLaw.bind (funext fun s => ?_)
-  convert shamirReshare_bind_eq hkn hnq hkn' hnq' S_dealer hDealer h hh r_adv s fun sh =>
-    (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
-      errLaw.bind fun e =>
-        smudgLaw'.map fun e_sm' =>
-          let ct := BGV.encrypt t s a e m
-          decide (shamirBgvDecrypt t hcop' S_new ct
-            (fun j => shamirPartial n' (t : ℤ) ct (sh j) (e_sm' j)) ≠ m)
+  convert shamirReshare_bind_eq hkn hnq hkn' hnq' S_dealer hDealer h hh r_adv s
+    (fun sh =>
+      (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
+        errLaw.bind fun e =>
+          smudgLaw'.map fun e_sm' =>
+            let ct := BGV.encrypt t s a e m
+            decide (shamirBgvDecrypt t hcop' S_new ct
+              (fun j => shamirPartial n' (t : ℤ) ct (sh j) (e_sm' j)) ≠ m))
+    (fun hS_new r₁ r₂ => by
+      simp only [shamirBgvDecrypt,
+        shamirCombine_partial_eq_of_card hkn' hnq' (t : ℤ) S_new hS_new r₁ r₂ s]
+      rfl)
 
 /-- Two-tail union bound for `shamirReshareBgvDecryptErrorGame`: collapses to `0` when
-`d = 0 ∨ t = 1`, and otherwise reduces via `shamirReshareBgvDecryptErrorGame_eq` to
-`succProbability_shamirBgvDecryptErrorGame_le`. -/
+`d = 0 ∨ t = 1`, and otherwise reduces (for any `h`, with no `h ∈ S_dealer` requirement) via
+`shamirReshareBgvDecryptErrorGame_eq` to `succProbability_shamirBgvDecryptErrorGame_le`. -/
 theorem succProbability_shamirReshareBgvDecryptErrorGame_le {d t q k n k' n' B_e B_sm : ℕ}
     [Fact q.Prime] (ht : d ≠ 0 → 0 < t)
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : d ≠ 0 → t ≠ 1 → k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : d ≠ 0 → t ≠ 1 → h ∈ S_dealer)
+    (h : Fin n)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (S_new : Finset (Fin n')) (hS_new : d ≠ 0 → t ≠ 1 → k' + 1 ≤ S_new.card)
     (secretLaw : PMF (Negacyclic (ZMod q) d))
@@ -591,18 +627,13 @@ theorem succProbability_shamirReshareBgvDecryptErrorGame_le {d t q k n k' n' B_e
     (shamirReshareBgvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer h r_adv S_new
       secretLaw errLaw smudgLaw' m).succProbability ≤
       if d = 0 ∨ t = 1 then 0 else δ_e + δ_sm := by
-  by_cases hdeg : d = 0 ∨ t = 1
-  · simp only [hdeg, ↓reduceIte, nonpos_iff_eq_zero]
-    exact succProbability_shamirReshare_eq_zero_of_deg hdeg hkn hnq hkn' hnq'
-      secretLaw errLaw smudgLaw' m _
-  · push Not at hdeg
-    obtain ⟨hd, ht1⟩ := hdeg
-    have : NeZero t := ⟨Nat.ne_of_gt (ht hd)⟩
-    simp only [hd, ht1, or_self, ↓reduceIte]
-    rw [shamirReshareBgvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer (hDealer hd ht1) h
-      (hh hd ht1) r_adv S_new secretLaw errLaw smudgLaw' m]
-    exact succProbability_shamirBgvDecryptErrorGame_le hkn' hnq' hcop' S_new (hS_new hd ht1)
-      secretLaw errLaw smudgLaw' m (hq hd ht1) (he hd ht1) (hsm hd ht1)
+  exact succProbability_shamirReshare_le_of_eq ht
+    (fun hdeg => succProbability_shamirReshare_eq_zero_of_deg hdeg hkn hnq hkn' hnq'
+      secretLaw errLaw smudgLaw' m _)
+    (fun hd ht1 _ => shamirReshareBgvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer
+      (hDealer hd ht1) h S_new (Or.inr (hS_new hd ht1)) r_adv secretLaw errLaw smudgLaw' m)
+    (fun hd ht1 _ => succProbability_shamirBgvDecryptErrorGame_le hkn' hnq' hcop' S_new
+      (hS_new hd ht1) secretLaw errLaw smudgLaw' m (hq hd ht1) (he hd ht1) (hsm hd ht1))
 
 /-- Sub-Gaussian exponential tail bound for `shamirReshareBgvDecryptErrorGame`: collapses to `0`
 when `d = 0 ∨ t = 1`, and otherwise applies `succProbability_shamirReshareBgvDecryptErrorGame_le`
@@ -616,7 +647,7 @@ theorem succProbability_shamirReshareBgvDecryptErrorGame_le_of_subgaussian
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : d ≠ 0 → t ≠ 1 → k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : d ≠ 0 → t ≠ 1 → h ∈ S_dealer)
+    (h : Fin n)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (S_new : Finset (Fin n')) (hS_new : d ≠ 0 → t ≠ 1 → k' + 1 ≤ S_new.card)
     (secretLaw : PMF (Negacyclic (ZMod q) d))
@@ -639,21 +670,22 @@ theorem succProbability_shamirReshareBgvDecryptErrorGame_le_of_subgaussian
         Real.toNNReal (((S_new.card * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_sm + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_sm : ℝ) ^ 2)))) :=
   succProbability_shamirReshareBgvDecryptErrorGame_le ht hkn hnq hkn' hnq' hcop'
-    S_dealer hDealer h hh r_adv S_new hS_new secretLaw _ _ m hq
+    S_dealer hDealer h r_adv S_new hS_new secretLaw _ _ m hq
     (fun hd ht1 => toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd ht1))
     (fun hd ht1 =>
       toOuterMeasure_polyFamilyOfCoeffLaw_subset_le S_new μ_sm val_sm σ_sm B_sm (hsub_sm hd ht1))
 
 /-- Exact `= 1` mod-`q` wrap-around failure for `shamirReshareBgvDecryptErrorGame`: shifting
 `errLaw` by `Negacyclic.ofCoeffs fun _ => ((q / t : ℕ) : ℤ)` when `¬ t ∣ q` and `0 < d` forces
-decryption failure with probability `1` via `shamirReshareBgvDecryptErrorGame_eq` and
+decryption failure with probability `1` (for any `h`, with no `h ∈ S_dealer` requirement) via
+`shamirReshareBgvDecryptErrorGame_eq` and
 `succProbability_shamirBgvDecryptErrorGame_shift_eq_one` (which derives `t ≠ 0` from `hq`). -/
 theorem succProbability_shamirReshareBgvDecryptErrorGame_shift_eq_one
     {d t q k n k' n' B_e B_sm : ℕ} [Fact q.Prime] [NeZero d] (hdvd : ¬ t ∣ q)
     (hkn : k < n) (hnq : n < q) (hkn' : k' < n') (hnq' : n' < q)
     (hcop' : Nat.Coprime (Nat.factorial n') t)
     (S_dealer : Finset (Fin n)) (hDealer : k + 1 ≤ S_dealer.card)
-    (h : Fin n) (hh : h ∈ S_dealer)
+    (h : Fin n)
     (r_adv : Fin n → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))
     (S_new : Finset (Fin n')) (hS_new : k' + 1 ≤ S_new.card)
     (secretLaw : PMF (Negacyclic (ZMod q) d))
@@ -667,26 +699,12 @@ theorem succProbability_shamirReshareBgvDecryptErrorGame_shift_eq_one
     (shamirReshareBgvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer h r_adv S_new secretLaw
       (errLaw.map (· + e_shift)) smudgLaw' m).succProbability = 1 := by
   intro e_shift
-  rw [shamirReshareBgvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer hDealer h hh r_adv
-    S_new secretLaw (errLaw.map (· + e_shift)) smudgLaw' m]
+  rw [shamirReshareBgvDecryptErrorGame_eq hkn hnq hkn' hnq' hcop' S_dealer hDealer h S_new
+    (Or.inr hS_new) r_adv secretLaw (errLaw.map (· + e_shift)) smudgLaw' m]
   exact succProbability_shamirBgvDecryptErrorGame_shift_eq_one hdvd hkn' hnq' hcop' S_new hS_new
     secretLaw errLaw smudgLaw' he hsm m hq
 
 /-! ### Section 2: Proactive Multi-Epoch Shamir Refresh Error Games -/
-
-/-- `shamirFHEEpochShares` at epoch `e` is a `shamirShare` with cumulative randomness
-`fun j => Shamir.epochRandomness (Shamir.zmodShamirParams hkn hnq) (r₀ j) (fun u => δ u j) e`. -/
-theorem shamirFHEEpochShares_eq_shamirShare {d q k n E : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q)
-    (r₀ : Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
-    (δ : Fin E → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
-    (s : Negacyclic (ZMod q) d) (e : Fin (E + 1)) :
-    shamirFHEEpochShares hkn hnq r₀ δ s e =
-      shamirShare hkn hnq (fun j =>
-        Shamir.epochRandomness (Shamir.zmodShamirParams hkn hnq) (r₀ j) (fun u => δ u j) e) s := by
-  funext i
-  ext j
-  simp [shamirFHEEpochShares, shamirShare, Shamir.epochShares]
 
 private theorem shamirEpoch_zero_eq {d q k n : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q)
@@ -714,18 +732,13 @@ private theorem shamirEpoch_zero_eq {d q k n : ℕ} [Fact q.Prime]
           errLaw.bind fun er =>
             (smudgLaw 0).map fun e_sm => decide (P 0 s (shamirShare hkn hnq r s) a er e_sm) := by
   refine congrArg secretLaw.bind (funext fun s => congrArg (PMF.bind _) (funext fun r₀ => ?_))
-  have huniq : PMF.uniformOfFintype
-      (Fin 0 → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq)) =
-      PMF.pure Fin.elim0 := by
-    ext x
-    simp [PMF.uniformOfFintype_apply, Subsingleton.elim x Fin.elim0]
-  rw [huniq, PMF.pure_bind]
-  have hsh : shamirFHEEpochShares hkn hnq r₀ Fin.elim0 s 0 = shamirShare hkn hnq r₀ s := by
-    simpa only [Shamir.epochRandomness, Fin.val_zero, Nat.not_lt_zero, Finset.filter_false,
-      Finset.sum_empty, add_zero] using
-      shamirFHEEpochShares_eq_shamirShare hkn hnq r₀ Fin.elim0 s 0
-  refine congrArg (PMF.bind _) (funext fun a => congrArg errLaw.bind (funext fun er => ?_))
-  simp only [PMF.piFin, PMF.map_bind, PMF.pure_map, Fin.exists_fin_one, Fin.cons_zero, hsh]
+  have hsh : ∀ δ : Fin 0 → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq),
+      shamirFHEEpochShares hkn hnq r₀ δ s 0 = shamirShare hkn hnq r₀ s := fun δ => by
+    funext i
+    ext j
+    simp [shamirFHEEpochShares, shamirShare, Shamir.epochShares_zero]
+  simp only [PMF.piFin, PMF.map_bind, PMF.pure_map, Fin.exists_fin_one, Fin.cons_zero, hsh,
+    PMF.bind_const]
   rfl
 
 /-- Probabilistic all-epoch decryption-error game for proactive `(E + 1)`-epoch Shamir threshold
@@ -879,7 +892,7 @@ theorem succProbability_shamirEpochBfvDecryptErrorGame_shift_eq_one
     Shamir.epochRandomness (Shamir.zmodShamirParams hkn hnq) (r₀ j) (fun u => δ u j) e₀
   have hne := decide_eq_true_eq.mp (eval_eq_of_point_game_eq_pure _ r_e₀ a true hp)
   simp only [decide_eq_true_eq]
-  exact ⟨e₀, by rwa [shamirFHEEpochShares_eq_shamirShare]⟩
+  exact ⟨e₀, hne⟩
 
 /-- Probabilistic all-epoch decryption-error game for proactive `(E + 1)`-epoch Shamir threshold
 BGV decryption: draws `s ← secretLaw`, uniform initial randomness `r₀`, uniform refresh randomness
@@ -952,7 +965,6 @@ theorem succProbability_shamirEpochBgvDecryptErrorGame_le {d t q k n E B_e : ℕ
       let ct := BGV.encrypt t s a er m
       shamirBgvDecrypt t hcop (S e) ct (fun i => shamirPartial n (t : ℤ) ct (sh i) (x i)))
     (fun hd ht1 _ e s r₀ δ a er x her hsm' =>
-      have : NeZero t := ⟨Nat.ne_of_gt (ht hd)⟩
       shamirBgvDecrypt_epoch_correct hkn hnq hcop r₀ δ s e (S e) (hS hd ht1 e)
         (BGV.encrypt t s a er m) (centerLiftPoly m + (t : ℤ) • er) m x
         (BGV.phase_encrypt t s a er m)
@@ -1035,7 +1047,7 @@ theorem succProbability_shamirEpochBgvDecryptErrorGame_shift_eq_one
     Shamir.epochRandomness (Shamir.zmodShamirParams hkn hnq) (r₀ j) (fun u => δ u j) e₀
   have hne := decide_eq_true_eq.mp (eval_eq_of_point_game_eq_pure _ r_e₀ a true hp)
   simp only [decide_eq_true_eq]
-  exact ⟨e₀, by rwa [shamirFHEEpochShares_eq_shamirShare]⟩
+  exact ⟨e₀, hne⟩
 
 /-! ### Section 3: Closed Non-Degenerate Witnesses -/
 
@@ -1152,9 +1164,10 @@ private example :
       (Negacyclic.ofCoeffs ![1, 2]) (by decide)⟩
 
 -- Witness 2 (Cross-committee `(k = 1, n = 3) → (k' = 2, n' = 4)` resharing): changes BOTH degree
--- (`k' ≠ k`) and committee size (`n' ≠ n`) at `q = 131071, t = 5, d = 2`, with one honest old
--- dealer `h = 1 ∈ S_dealer = {0, 2, 1}`, adversarial dealer randomness `r_adv`, and new coalition
--- `S_new = {1, 2, 3}`. Proves `< 1` sub-Gaussian bounds and `= 1` shift failure for BFV and BGV.
+-- (`k' ≠ k`) and committee size (`n' ≠ n`) at `q = 131071, t = 5, d = 2`, with qualified old
+-- coalition `S_dealer = {0, 2}`, dealer index `h = 1 ∉ S_dealer` (demonstrating no `h ∈ S_dealer`
+-- requirement), adversarial dealer randomness `r_adv`, and new coalition `S_new = {1, 2, 3}`.
+-- Proves `< 1` sub-Gaussian bounds and `= 1` shift failure for BFV and BGV.
 private example :
     ∃ hq : Fact (Nat.Prime 131071),
       let _ := hq
@@ -1163,7 +1176,7 @@ private example :
       let hkn' : 2 < 4 := by decide
       let hnq' : 4 < 131071 := by decide
       let hcop' : Nat.Coprime (Nat.factorial 4) 5 := by decide
-      let S_dealer : Finset (Fin 3) := {0, 1, 2}
+      let S_dealer : Finset (Fin 3) := {0, 2}
       let S_new : Finset (Fin 4) := {1, 2, 3}
       let r_adv : Fin 3 → Fin 2 → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq') :=
         fun i _ _ => (i.val + 1 : ZMod 131071)
@@ -1175,7 +1188,7 @@ private example :
         (PMF.pi fun _ : Fin 4 × Fin 2 => PMF.uniformOfFintype Bool).map
           fun ω i => Negacyclic.ofCoeffs fun j => if ω (i, j) then (1 : ℤ) else -1
       let smBox : PMF (Fin 4 → Negacyclic ℤ 2) := piFintype fun _ : Fin 4 => polyUniformPMF 2 1
-      (1 : ℕ) ≠ 2 ∧ (3 : ℕ) ≠ 4 ∧
+      (1 : ℕ) ≠ 2 ∧ (3 : ℕ) ≠ 4 ∧ (1 : Fin 3) ∉ S_dealer ∧
         (shamirReshareBfvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer 1 r_adv S_new
           (witSecretLaw 131071 2) (witCoinPoly 2) smCoin m).succProbability < 1 ∧
         (shamirReshareBfvDecryptErrorGame hkn hnq hkn' hnq' hcop' S_dealer 1 r_adv S_new
@@ -1201,7 +1214,7 @@ private example :
   have hbfvLt := succProbability_shamirReshareBfvDecryptErrorGame_le_of_subgaussian
     (d := 2) (t := 5) (q := 131071) (k := 1) (n := 3) (k' := 2) (n' := 4) (B_e := 5) (B_sm := 5)
     (fun _ => by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    ({0, 1, 2} : Finset (Fin 3)) (fun _ _ => by decide) 1 (fun _ _ => by decide)
+    ({0, 2} : Finset (Fin 3)) (fun _ _ => by decide) 1
     (fun i _ _ => (i.val + 1 : ZMod 131071)) ({1, 2, 3} : Finset (Fin 4)) (fun _ _ => by decide)
     (witSecretLaw 131071 2)
     (fun _ => PMF.uniformOfFintype Bool) (fun b => if b then 1 else -1) 1
@@ -1212,7 +1225,7 @@ private example :
   have hbgvLt := succProbability_shamirReshareBgvDecryptErrorGame_le_of_subgaussian
     (d := 2) (t := 5) (q := 131071) (k := 1) (n := 3) (k' := 2) (n' := 4) (B_e := 5) (B_sm := 5)
     (fun _ => by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    ({0, 1, 2} : Finset (Fin 3)) (fun _ _ => by decide) 1 (fun _ _ => by decide)
+    ({0, 2} : Finset (Fin 3)) (fun _ _ => by decide) 1
     (fun i _ _ => (i.val + 1 : ZMod 131071)) ({1, 2, 3} : Finset (Fin 4)) (fun _ _ => by decide)
     (witSecretLaw 131071 2)
     (fun _ => PMF.uniformOfFintype Bool) (fun b => if b then 1 else -1) 1
@@ -1221,11 +1234,11 @@ private example :
     (fun _ _ _ _ _ => hasSubgaussianMGF_fairBoolCoin)
     (Negacyclic.ofCoeffs ![2, 3]) (fun _ _ => by decide)
   simp only [show ¬ (2 = 0 ∨ 5 = 1) by decide, ↓reduceIte] at hbfvLt hbgvLt
-  refine ⟨hq, by decide, by decide, hbfvLt.trans_lt htail,
+  refine ⟨hq, by decide, by decide, by decide, hbfvLt.trans_lt htail,
     succProbability_shamirReshareBfvDecryptErrorGame_shift_eq_one
       (d := 2) (t := 5) (q := 131071) (k := 1) (n := 3) (k' := 2) (n' := 4) (B_e := 1) (B_sm := 1)
       (by decide) (by decide) (by decide) (by decide) (by decide)
-      ({0, 1, 2} : Finset (Fin 3)) (by decide) 1 (by decide)
+      ({0, 2} : Finset (Fin 3)) (by decide) 1
       (fun i _ _ => (i.val + 1 : ZMod 131071)) ({1, 2, 3} : Finset (Fin 4)) (by decide)
       (witSecretLaw 131071 2) (witCoinPoly 2) (piFintype fun _ : Fin 4 => polyUniformPMF 2 1)
       (fun _ he => mem_support_witCoinPoly he)
@@ -1236,7 +1249,7 @@ private example :
     succProbability_shamirReshareBgvDecryptErrorGame_shift_eq_one
       (d := 2) (t := 5) (q := 131071) (k := 1) (n := 3) (k' := 2) (n' := 4) (B_e := 1) (B_sm := 1)
       (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      ({0, 1, 2} : Finset (Fin 3)) (by decide) 1 (by decide)
+      ({0, 2} : Finset (Fin 3)) (by decide) 1
       (fun i _ _ => (i.val + 1 : ZMod 131071)) ({1, 2, 3} : Finset (Fin 4)) (by decide)
       (witSecretLaw 131071 2) (witCoinPoly 2) (piFintype fun _ : Fin 4 => polyUniformPMF 2 1)
       (fun _ he => mem_support_witCoinPoly he)
@@ -1288,13 +1301,13 @@ private example :
   have h1 := succProbability_shamirReshareBfvDecryptErrorGame_le
     (d := 0) (t := 0) (q := 7) (k := 0) (n := 1) (k' := 0) (n' := 1) (B_e := 0) (B_sm := 0)
     (fun h => (h rfl).elim) (by decide) (by decide) (by decide) (by decide) (by decide)
-    {0} (fun h => (h rfl).elim) 0 (fun h => (h rfl).elim) (fun _ j => j.elim0) {0}
+    {0} (fun h => (h rfl).elim) 0 (fun _ j => j.elim0) {0}
     (fun h => (h rfl).elim) (witSecretLaw 7 0) (witCoinPoly 0) (PMF.pure (fun _ => 0)) 0
     (fun h => (h rfl).elim) (δ_e := 0) (δ_sm := 0) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
   have h2 := succProbability_shamirReshareBgvDecryptErrorGame_le
     (d := 0) (t := 0) (q := 7) (k := 0) (n := 1) (k' := 0) (n' := 1) (B_e := 0) (B_sm := 0)
     (fun h => (h rfl).elim) (by decide) (by decide) (by decide) (by decide) (by decide)
-    {0} (fun h => (h rfl).elim) 0 (fun h => (h rfl).elim) (fun _ j => j.elim0) {0}
+    {0} (fun h => (h rfl).elim) 0 (fun _ j => j.elim0) {0}
     (fun h => (h rfl).elim) (witSecretLaw 7 0) (witCoinPoly 0) (PMF.pure (fun _ => 0)) 0
     (fun h => (h rfl).elim) (δ_e := 0) (δ_sm := 0) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
   have h1e := succProbability_shamirEpochBfvDecryptErrorGame_le
@@ -1324,14 +1337,14 @@ private example :
   have h5 := succProbability_shamirReshareBfvDecryptErrorGame_le
     (d := 2) (t := 1) (q := 7) (k := 0) (n := 1) (k' := 0) (n' := 1) (B_e := 0) (B_sm := 0)
     (fun _ => by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    {0} (fun _ h => (h rfl).elim) 0 (fun _ h => (h rfl).elim) (fun _ _ _ => 0) {0}
+    {0} (fun _ h => (h rfl).elim) 0 (fun _ _ _ => 0) {0}
     (fun _ h => (h rfl).elim) (witSecretLaw 7 2) (witCoinPoly 2)
     (piFintype fun _ : Fin 1 => polyUniformPMF 2 100) 0 (fun _ h => (h rfl).elim)
     (δ_e := 0) (δ_sm := 0) (fun _ h => (h rfl).elim) (fun _ h => (h rfl).elim)
   have h6 := succProbability_shamirReshareBgvDecryptErrorGame_le
     (d := 2) (t := 1) (q := 7) (k := 0) (n := 1) (k' := 0) (n' := 1) (B_e := 0) (B_sm := 0)
     (fun _ => by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    {0} (fun _ h => (h rfl).elim) 0 (fun _ h => (h rfl).elim) (fun _ _ _ => 0) {0}
+    {0} (fun _ h => (h rfl).elim) 0 (fun _ _ _ => 0) {0}
     (fun _ h => (h rfl).elim) (witSecretLaw 7 2) (witCoinPoly 2)
     (piFintype fun _ : Fin 1 => polyUniformPMF 2 100) 0 (fun _ h => (h rfl).elim)
     (δ_e := 0) (δ_sm := 0) (fun _ h => (h rfl).elim) (fun _ h => (h rfl).elim)
