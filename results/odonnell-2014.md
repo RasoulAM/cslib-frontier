@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 87 | 0 | 28 | 0 | 21 | **64.0%** | 58.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 134 | 4 | 73 | 0 | 89 | **46.0%** | 44.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 34 | 0 | 14 | 0 | 18 | **51.5%** | 23.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 84 | 2 | 36 | 0 | 203 | **26.5%** | 19.5% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **339** | **6** | **151** | **0** | **331** | **41.7%** | **33.1%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 86 | 2 | 36 | 0 | 201 | **27.1%** | 20.0% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **341** | **6** | **151** | **0** | **329** | **42.0%** | **33.3%** |
 
 ### Rationale for non-reusable items
 
@@ -33,7 +33,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 72 | 0 | 17 | 17 | **67.9%** |
-| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 50 | 2 | 15 | 8 | **69.3%** |
+| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 52 | 2 | 15 | 6 | **72.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 8 | 0 | 18 | 20 | **17.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
@@ -245,7 +245,7 @@ Audited 122 items (106 formalizable, 16 not reusable): **72 covered** (67.9% of 
 
 ## Chapter 3: Spectral structure and learning
 
-Audited 88 items (75 formalizable, 13 not reusable): **52 covered** (69.3% of formalizable; 50 direct, 2 source corrected), 15 partial, 8 not located.
+Audited 88 items (75 formalizable, 13 not reusable): **54 covered** (72.0% of formalizable; 52 direct, 2 source corrected), 15 partial, 6 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -315,8 +315,8 @@ Audited 88 items (75 formalizable, 13 not reusable): **52 covered** (69.3% of fo
 | Ex. 3.21, Prove Proposition 3.16 | Exercise | 87 | **Not reusable.** Proof-completion exercise duplicating Proposition 3.16 with no separate reusable statement. |
 | Ex. 3.22, Truncating a size-s decision tree to depth log(s/ε) | Exercise | 87 | **Covered.** `Cslib.DecisionTree.truncate`, `Cslib.DecisionTree.dens_eval_truncate_floor_logb_ne_le`, and `Cslib.DecisionTree.sum_fourierCoeff_sq_logb_lt_card_le` in [DecisionTree/Truncate.lean](../CslibFrontier/Computability/DecisionTree/Truncate.lean) (registered `odonnell-decision-tree-truncation-and-concentration`). |
 | Ex. 3.23, Decision lists are linear threshold functions | Exercise | 87 | **Covered.** `Cslib.DecisionTree.IsDecisionList.isPTF_one` in [LinearThreshold.lean](../CslibFrontier/Computability/DecisionTree/LinearThreshold.lean) produces a strict linear threshold representation, even allowing repeated queries. |
-| Ex. 3.24, Lower bound 2^k - 1 on relevant variables of degree-k Boolean functions | Exercise | 87 | **Not located.** Read-once decision-tree lower-bound construction for Theorem 3.4 is not located. |
-| Ex. 3.25, Influences of balanced read-once depth-k decision tree | Exercise | 87 | **Not located.** Exact influence computation for balanced read-once trees is not located. |
+| Ex. 3.24, Lower bound 2^k - 1 on relevant variables of degree-k Boolean functions | Exercise | 87 | **Covered.** `Cslib.DecisionTree.exists_degree_le_card_relevant_eq` in [ReadOnce.lean](../CslibFrontier/Computability/DecisionTree/ReadOnce.lean) realizes all `2^k - 1` relevant coordinates with degree at most `k`. |
+| Ex. 3.25, Influences of balanced read-once depth-k decision tree | Exercise | 87 | **Covered.** `Cslib.DecisionTree.IsCompleteReadOnce.influence_eq` and `totalInfluence_eq` in [ReadOnce.lean](../CslibFrontier/Computability/DecisionTree/ReadOnce.lean) compute each queried influence and their sum. `influence_eq_zero_of_notMem_allQueries` covers unused variables. |
 | Ex. 3.26, Subcube partitions and parity decision trees | Exercise | 87 | **Not located.** Subcube-partition and parity-decision-tree generalizations are not located. |
 | Ex. 3.27, Degree, DT depth, and parity DT depth of 3-bit Equ_3 | Exercise | 88 | **Not reusable.** Concrete 3-variable calculation drill (`Equ_3`) illustrating parity decision trees with no reusable general theorem. |
 | Ex. 3.28, Fourier expansion of coordinate-subset projection f^{⊆J} | Exercise | 88 | **Covered.** `Cslib.BitString.fourierCoeff_expect_piecewise` in [FourierRestriction.lean](../CslibFrontier/Foundations/BooleanAnalysis/FourierRestriction.lean). |
