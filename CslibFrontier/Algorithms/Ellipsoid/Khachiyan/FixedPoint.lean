@@ -33,7 +33,8 @@ All definitions are exposed, so that tests can evaluate them by `decide +kernel`
 ## Main definitions
 
 * `Cslib.Algorithms.Ellipsoid.Khachiyan.IntState`, with `IntState.toRat`: a state on the grid.
-* `Cslib.Algorithms.Ellipsoid.Khachiyan.intStep`, `intIterate`: the method in fixed point.
+* `Cslib.Algorithms.Ellipsoid.Khachiyan.newEntry`, `newCenter`, `intStep`, `intIterate`: the method
+  in fixed point.
 * `Cslib.Algorithms.Ellipsoid.Khachiyan.intSearchFrom`, `intSearch`: the search, which carries each
   state as data (`StoredState ℤ k`), so that evaluating it does not recompute earlier steps.
 * `Cslib.Algorithms.Ellipsoid.Khachiyan.isFeasibleFixed`: Khachiyan's algorithm in fixed point, with
@@ -87,6 +88,17 @@ def IntState.toRat (p : ℕ) (s : IntState ι) : RatState ι where
   shape := of fun i j => (s.shape i j : ℚ) / 2 ^ p
   center := fun i => (s.center i : ℚ) / 2 ^ p
 
+/-- The new shape entry in fixed point in dimension `n`, from the old entry `s`, `v i`, `v j` and
+`σ`: `⌊(2n² + 3)((n + 1) σ s - 2 v i v j) / (2n²(n + 1) σ)⌋`. -/
+def newEntry (n σ vi vj s : ℤ) : ℤ :=
+  (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * vj) / (2 * n ^ 2 * (n + 1) * σ)
+
+/-- The new center coordinate in fixed point in dimension `n`, from the old coordinate `x`, `v i`,
+`σ` and `twoP = 2ᵖ`: `x ∓ Nat.sqrt ⌊2ᵖ v i² / ((n + 1)² σ)⌋`, with `+` when `v i < 0`. -/
+def newCenter (twoP n σ x vi : ℤ) : ℤ :=
+  let t : ℤ := Nat.sqrt (twoP * vi ^ 2 / ((n + 1) ^ 2 * σ)).toNat
+  if vi < 0 then x + t else x - t
+
 /-- One step in fixed point, with `v = S a` and `σ = aᵀ S a`:
 `S' i j = ⌊(2n² + 3)((n + 1) σ S i j - 2 v i v j) / (2n²(n + 1) σ)⌋` and
 `X' i = X i ∓ Nat.sqrt ⌊2ᵖ v i² / ((n + 1)² σ)⌋`. -/
@@ -94,11 +106,8 @@ def intStep (p : ℕ) (s : IntState ι) (a : ι → ℤ) : IntState ι :=
   let n : ℤ := Fintype.card ι
   let v := s.shape *ᵥ a
   let σ := a ⬝ᵥ v
-  { shape := of fun i j =>
-      (2 * n ^ 2 + 3) * ((n + 1) * σ * s.shape i j - 2 * v i * v j) / (2 * n ^ 2 * (n + 1) * σ)
-    center := fun i =>
-      let t : ℤ := Nat.sqrt (2 ^ p * v i ^ 2 / ((n + 1) ^ 2 * σ)).toNat
-      if v i < 0 then s.center i + t else s.center i - t }
+  { shape := of fun i j => newEntry n σ (v i) (v j) (s.shape i j)
+    center := fun i => newCenter (2 ^ p) n σ (s.center i) (v i) }
 
 omit [DecidableEq ι] in
 private theorem toRat_mulVec (p : ℕ) (s : IntState ι) (a : ι → ℤ) :
@@ -122,7 +131,7 @@ theorem toRat_intStep (p : ℕ) {s : IntState ι} {a : ι → ℤ}
       ((a ⬝ᵥ (s.shape *ᵥ a) : ℤ) : ℚ) / 2 ^ p := by
     simp only [dotProduct, Int.cast_sum, Int.cast_mul, Finset.sum_div, mul_div_assoc]
   simp only [IntState.toRat] at hv
-  simp only [step, IntState.toRat, intStep, RatState.mk.injEq]
+  simp only [step, IntState.toRat, intStep, newEntry, newCenter, RatState.mk.injEq]
   unfold shapeQ centerQ
   simp only [hv, hσQ]
   generalize s.shape *ᵥ a = v at hσ ⊢
@@ -282,6 +291,13 @@ theorem intCut_eq (hE : 0 < E) (X : Fin k → ℤ) :
   rw [intViolated_eq hE]
   cases violated A (fun i => (β i : ℚ) / E) (fun j => (X j : ℚ) / 2 ^ p) <;> rfl
 
+/-- The fixed-point cut at a state is the rational cut at the rational state it stands for. -/
+theorem intCut_eq_of_toRat (hE : 0 < E) {s : IntState (Fin k)} {r : RatState (Fin k)}
+    (hs : s.toRat p = r) :
+    (fun j => (intCut p A β E s.center j : ℚ)) = cut A (fun i => (β i : ℚ) / E) r.center := by
+  rw [intCut_eq hE, ← hs]
+  rfl
+
 /-- The precision condition for `N` steps gives it for fewer. -/
 private theorem hδ_mono {c R : ℝ} {l N : ℕ} (hl : l ≤ N)
     (h : 108 * c ^ 3 * (2 ^ p)⁻¹ * 4 ^ N ≤ R) (hc : 0 ≤ c) :
@@ -324,12 +340,7 @@ theorem toRat_intIterate (hE : 0 < E) (hn : 2 ≤ Fintype.card (Fin k)) {N : ℕ
     have hδR' := hδ_mono (l := l) (by omega) hδR (Nat.cast_nonneg _)
     have hrun := isRoundedRun_iterate (p := p) (A := A) (b := fun i => (β i : ℚ) / E) hn hR' hδR'
       fun j hj => hcut j (by omega)
-    have hcutEq := intCut_eq (p := p) (A := A) (β := β) hE (intIterate p A β E R l).center
-    have hcenter : (fun j => ((intIterate p A β E R l).center j : ℚ) / 2 ^ p) =
-        (iterate p A (fun i => (β i : ℚ) / E) R l).center := by
-      rw [← hs]
-      rfl
-    rw [hcenter] at hcutEq
+    have hcutEq := intCut_eq_of_toRat (A := A) (β := β) hE hs
     have hpos := dotProduct_mulVec_pos (hrun.posDef hn (by exact_mod_cast hR') hδR' le_rfl)
       (hcut l (by omega))
     rw [← hcutEq, ← hs, toRat_mulVec] at hpos

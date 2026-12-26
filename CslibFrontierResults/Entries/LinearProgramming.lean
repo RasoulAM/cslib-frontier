@@ -9,6 +9,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.Ellipsoid.Khachiyan
 import CslibFrontier.Algorithms.Ellipsoid.Khachiyan.FixedPoint
+import CslibFrontier.Computability.PolyTime.LinearAlgebra.Khachiyan
 import CslibFrontier.Algorithms.Ellipsoid.Rounded
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Perturbation
 
@@ -106,7 +107,9 @@ register_result "korte-vygen-khachiyan-feasibility" where
     Cslib.Algorithms.Ellipsoid.Khachiyan.search_eq_true,
     Cslib.Algorithms.Ellipsoid.Khachiyan.isRoundedCut_step,
     Cslib.Algorithms.Ellipsoid.Khachiyan.isFeasibleFixed_iff,
-    Cslib.Algorithms.Ellipsoid.Khachiyan.abs_intIterate_le
+    Cslib.Algorithms.Ellipsoid.Khachiyan.abs_intIterate_le,
+    Cslib.Algorithms.Ellipsoid.Khachiyan.runL_eq,
+    Cslib.Algorithms.Ellipsoid.Khachiyan.runL_poly
   ]
   review := .agentReviewed
   reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
@@ -117,9 +120,13 @@ register_result "korte-vygen-khachiyan-feasibility" where
     (https://github.com/cslib-community/cslib-frontier/pull/22690#issuecomment-8081417516). \
     After that check, review on #22690 removed the hypothesis 0 < R, which follows from the \
     others, and made intSearch carry its states as data, which changes no statement about the \
-    source. Each check compared the definitions and statements with the book, read from page \
+    source. The running-time corollaries were checked by Claude (Opus 5.5), 2026-12-25, at \
+    commit 8633797af1, recorded on #22729 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22729#issuecomment-8083609993). \
+    Each check compared the definitions and statements with the book, read from page \
     images, read the proofs, and built the modules."
-  scope := "Correctness only: the running time is not analysed, so this is not the statement \
+  scope := "The fixed-point run is shown to run in polynomial time in its parameters (runL_poly), \
+    but no machine computes the parameters from an encoded system, so this is not the statement \
     that the algorithm runs in polynomial time. Feasibility of an integer system with m rows, n \
     columns and entries at most B, where the source optimizes a rational linear program through \
     Proposition 4.16. The parameters ε, R, N and p are computed from m, n and B instead of the \
@@ -131,4 +138,9 @@ register_result "korte-vygen-khachiyan-feasibility" where
     root exactly. The cut normal is the violated row a, where the source uses -a. The \
     corollaries isFeasibleFixed_iff and abs_intIterate_le run the same method on the integers \
     2^p times the shape and center, and bound those integers while the cuts are nonzero; the \
-    center bound is per coordinate and weaker than Lemma 4.13's by a factor l."
+    center bound is per coordinate and weaker than Lemma 4.13's by a factor l. The corollaries \
+    runL_eq and runL_poly run it on lists, stopped at a solving center or a zero cut, on a system \
+    E (a · x) ≤ β with scale E, whose rows are truncated or zero-padded to the dimension d; p, N \
+    and d are in unary and R and E in binary. A multitape Turing machine computes it in \
+    polynomial time. It answers as the integer run when d is at least 2, E and R are positive \
+    and 108 d³ 4^N ≤ R² 2^p, and takes no step otherwise."

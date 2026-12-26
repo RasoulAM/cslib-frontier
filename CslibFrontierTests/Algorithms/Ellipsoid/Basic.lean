@@ -12,6 +12,7 @@ public import CslibFrontier.Algorithms.Ellipsoid.Basic
 public import CslibFrontier.Algorithms.Ellipsoid.Rounded
 public import CslibFrontier.Algorithms.Ellipsoid.Khachiyan
 public import CslibFrontier.Algorithms.Ellipsoid.Khachiyan.FixedPoint
+public import CslibFrontier.Computability.PolyTime.LinearAlgebra.Khachiyan
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FinCases
@@ -314,5 +315,28 @@ example : Khachiyan.isFeasibleFixed (m := 2) (n := 1) !![1; -1] ![0, -1] = false
 /-- The system `x ≤ 0, -x ≤ 0`, whose solutions have volume zero, is accepted. -/
 example : Khachiyan.isFeasibleFixed (m := 2) (n := 1) !![1; -1] ![0, 0] = true :=
   (Khachiyan.isFeasibleFixed_iff _ _).2 ⟨0, fun i => by fin_cases i <;> simp⟩
+
+/-! ### The stored run -/
+
+/-- The stored run on `x₀ ≥ 1` with the row `[-1]`, padded to dimension `2`, at precision `20`:
+the parameters pass `runOk`, so it answers as `intSearch`, which accepts after three steps. The
+kernel cannot unfold `ListMatrix.dotProduct` from a module, so the run is evaluated through
+`runL_eq`. -/
+example : Khachiyan.runL ⟨20, 3, 4, 1, 2, [⟨[-1], -1⟩]⟩ = true := by
+  rw [Khachiyan.runL_eq (by decide +kernel)]
+  decide +kernel
+
+example : Khachiyan.runL ⟨20, 1, 4, 1, 2, [⟨[-1], -1⟩]⟩ = false := by
+  rw [Khachiyan.runL_eq (by decide +kernel)]
+  decide +kernel
+
+/-- At precision `10` the parameters fail `108 d³ 4ᴺ ≤ R² 2ᵖ`, and the stored run takes no step. -/
+example : Khachiyan.runL ⟨10, 3, 4, 1, 2, [⟨[-1], -1⟩]⟩ = false :=
+  Khachiyan.runL_of_runOk_eq_false (by decide +kernel)
+
+/-- In dimension `2` the row `[0, 0, 7]` is zero, so `0 ≤ -1` is never satisfied. -/
+example : Khachiyan.runL ⟨20, 3, 4, 1, 2, [⟨[0, 0, 7], -1⟩]⟩ = false := by
+  rw [Khachiyan.runL_eq (by decide +kernel)]
+  decide +kernel
 
 end Cslib.Algorithms.EllipsoidTests
