@@ -20,6 +20,8 @@ public import CslibFrontier.Foundations.Data.Nat.Radix
   `last * B ^ k`.
 * `Cslib.ForMathlib.Nat.ofDigits_ofFn_split_last`: splitting a nonempty finite function into its
   `Fin.init` prefix and most-significant digit.
+* `Cslib.ForMathlib.Nat.ofDigits_ofFn_update_zero_succ`: incrementing limb `0` of a nonempty
+  finite function increments `ofDigits B` by `1`.
 
 The weighted-digit identity is the existing `Nat.ofDigits_ofFn_eq_sum` from fixed-length radix
 arithmetic; this module supplies its bridge to Mathlib's finite-function enumeration together with
@@ -50,5 +52,22 @@ theorem ofDigits_ofFn_split_last (B : ℕ) {m : ℕ} (a : Fin (m + 1) → ℕ) :
     ofDigits B (List.ofFn a) =
       ofDigits B (List.ofFn (Fin.init a)) + a (Fin.last m) * B ^ m := by
   simpa only [Fin.snoc_init_self] using ofDigits_ofFn_snoc B (Fin.init a) (a (Fin.last m))
+
+/-- Incrementing limb `0` of a nonempty little-endian radix-`B` vector increments `ofDigits B`
+by `1`. -/
+theorem ofDigits_ofFn_update_zero_succ {B k : ℕ} (hk : k ≠ 0) (a : Fin k → ℕ) :
+    ofDigits B (List.ofFn (Function.update a ⟨0, Nat.pos_of_ne_zero hk⟩
+      (a ⟨0, Nat.pos_of_ne_zero hk⟩ + 1))) = ofDigits B (List.ofFn a) + 1 := by
+  cases k with
+  | zero => exact absurd rfl hk
+  | succ k =>
+    rw [ofDigits_ofFn_succ B, ofDigits_ofFn_succ B]
+    have htail : (fun i : Fin k => Function.update a ⟨0, Nat.succ_pos k⟩
+        (a ⟨0, Nat.succ_pos k⟩ + 1) i.succ) = fun i => a i.succ :=
+      funext fun i =>
+        Function.update_of_ne (show i.succ ≠ ⟨0, Nat.succ_pos k⟩ from Fin.succ_ne_zero i) _ _
+    rw [htail]
+    change (a 0 + 1) + _ = a 0 + _ + 1
+    omega
 
 end Cslib.ForMathlib.Nat

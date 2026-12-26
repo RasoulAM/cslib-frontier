@@ -16,9 +16,10 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Foundations.Data.Nat.OfDigits
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
-import CslibFrontier.Languages.Probabilistic.Norm
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -101,6 +102,14 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.succProbability_tfheRadixLtDecodeErrorGame_le_of_subgaussian`,
   `Cslib.Crypto.RLWE.TFHE.succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one`: union bound,
   sub-Gaussian specialization, and exact `= 1` limb-`0` shift failure for `tfheRadixLt`.
+* `Cslib.Crypto.RLWE.TFHE.margin_of_flat_margin`,
+  `Cslib.Crypto.RLWE.TFHE.toOuterMeasure_radixPairNoCin_le`,
+  `Cslib.Crypto.RLWE.TFHE.radixSubgaussian_tails`,
+  `Cslib.Crypto.RLWE.TFHE.validFDPBSKeys_of_parts`,
+  `Cslib.Crypto.RLWE.TFHE.encryptsLimb_of_lweEncrypt`,
+  `Cslib.Crypto.RLWE.TFHE.succProbability_radixPairErrorGame_shift_eq_one`: shared radix-pair
+  margin, outer-measure, sub-Gaussian tail, and shift-failure helpers reused by companion radix
+  noise modules.
 
 ## References
 
@@ -275,7 +284,9 @@ private theorem eq_div_mod_of_ofDigits_add {B k : ℕ} {s : Fin k → ℕ}
       rw [Nat.add_mul_div_left _ _ (pow_pos hBpos i.val), Nat.add_mul_mod_self_left]
     rw [hd, ← hr, Nat.ofDigits_ofFn_div_mod s hs i]
 
-private theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
+/-- Derives the standard PBS noise margin from the flat-bucket margin when `2 ≤ B`, `Odd q`, and
+`B ∣ d`. -/
+theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     {B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
     (hB2 : 2 ≤ B) (hq_odd : Odd q) (hBd : B ∣ d)
     (hflat :
@@ -378,21 +389,6 @@ private theorem not_radixDecode_of_ne_lt {B k N N' : ℕ} {s' : Fin k → ℕ} {
   apply hN
   rw [← hval', hs'_eq_t, ht_val, hceq]
   exact Nat.mod_add_div' N (B ^ k)
-
-private theorem ofDigits_update_zero_succ {B k : ℕ} (hk : k ≠ 0) (a : Fin k → ℕ) :
-    Nat.ofDigits B (List.ofFn (Function.update a ⟨0, Nat.pos_of_ne_zero hk⟩
-      (a ⟨0, Nat.pos_of_ne_zero hk⟩ + 1))) = Nat.ofDigits B (List.ofFn a) + 1 := by
-  cases k with
-  | zero => exact absurd rfl hk
-  | succ k =>
-    rw [Nat.ofDigits_ofFn_succ B, Nat.ofDigits_ofFn_succ B]
-    have htail : (fun i : Fin k => Function.update a ⟨0, Nat.succ_pos k⟩
-        (a ⟨0, Nat.succ_pos k⟩ + 1) i.succ) = fun i => a i.succ :=
-      funext fun i =>
-        Function.update_of_ne (show i.succ ≠ ⟨0, Nat.succ_pos k⟩ from Fin.succ_ne_zero i) _ _
-    rw [htail]
-    change (a 0 + 1) + _ = a 0 + _ + 1
-    omega
 
 private theorem toOuterMeasure_vecErrLaw_subgaussian_le {k : ℕ} {Ω : Type*} [Finite Ω]
     [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
@@ -503,7 +499,9 @@ private theorem toOuterMeasure_radixPairErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf
   have hnot := hgood s_in S a_A e_A a_B e_B ct_cin cbk ksk hW hS' he_A he_B hct_cin hcbk hksk
   simp only [PMF.toOuterMeasure_pure_apply, hnot, ↓reduceIte, le_rfl]
 
-private theorem toOuterMeasure_radixPairNoCin_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
+/-- Outer-measure union bound for a two-operand radix decoding-error game without a carry-in
+ciphertext. -/
+theorem toOuterMeasure_radixPairNoCin_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
     [NeZero q] (B b_br b_ks b_pf W B_S B_br B_pf B_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
     (aErrLaw bErrLaw : PMF (Fin k → ℤ))
@@ -616,7 +614,9 @@ private theorem toOuterMeasure_ctCinLaw_le {n q : ℕ} [NeZero q] (B B_c v v' : 
         ite_eq_right (not_not.mpr (henc a_c e he))]
       exact zero_le).trans_eq (by simp)
 
-private theorem radixSubgaussian_tails {n d ℓ_br ℓ_ks ℓ_pf k : ℕ}
+/-- Coordinate-product sub-Gaussian tail bounds for operand, bootstrapping, PFKS, and
+key-switching error laws (guarded by `k ≠ 0 →`). -/
+theorem radixSubgaussian_tails {n d ℓ_br ℓ_ks ℓ_pf k : ℕ}
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
     [Finite Ω_in] [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
     [Fintype Ω_bk] [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
@@ -671,7 +671,9 @@ private theorem radixSubgaussian_tails {n d ℓ_br ℓ_ks ℓ_pf k : ℕ}
    fun hk => pfksErrLaw_tail_subgaussian_le val_pb μ_pb σ_pb B_pf (hsub_pb hk),
    fun hk => kskErrLaw_tail_subgaussian_le val_ks μ_ks σ_ks B_ks (hsub_ks hk)⟩
 
-private theorem validFDPBSKeys_of_parts {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
+/-- Packages separate secret, circuit-bootstrapping, and key-switching validity witnesses into
+`ValidFDPBSKeys`. -/
+theorem validFDPBSKeys_of_parts {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     {b_br b_ks b_pf b_out ℓ_out W B_br B_S B_ks B_pf : ℕ} {s_in : Fin n → Bool}
     {S : Negacyclic ℤ d} {cbk : CircuitBootKey n d q ℓ_br ℓ_pf}
     {ksk : LWEKeySwitchKey d n q ℓ_ks}
@@ -697,7 +699,8 @@ private theorem validFDPBSKeys_of_parts {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
       (Nat.add_le_add_left hW 1)) _) hmargin⟩
 
-private theorem encryptsLimb_of_lweEncrypt {n q B B_err v : ℕ} {s_in : Fin n → Bool}
+/-- Fresh carry-buffered `EncryptsLimb (2 * B)` witness for `lweEncrypt` with bounded noise. -/
+theorem encryptsLimb_of_lweEncrypt {n q B B_err v : ℕ} {s_in : Fin n → Bool}
     {a : Fin n → ZMod q} {e : ℤ} (hv : v < 2 * B) (he : |e| ≤ (B_err : ℤ)) :
     EncryptsLimb (2 * B) s_in B_err
       (lweEncrypt (binarySecret q s_in) a (((v * (q / (2 * B)) : ℕ) : ZMod q) + (e : ZMod q)))
@@ -738,7 +741,9 @@ private theorem encryptsLimb_update_shift {n q B B_err k : ℕ} (hk : k ≠ 0)
   · simp only [Function.update_of_ne hi]
     exact encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (he₀ i)
 
-private theorem succProbability_radixPairErrorGame_shift_eq_one {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
+/-- Exact `= 1` failure probability for a two-operand radix game without carry-in when limb `0` of
+`aErrLaw` is shifted by `q / (2 * B)`. -/
+theorem succProbability_radixPairErrorGame_shift_eq_one {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
     [NeZero q] (hk : k ≠ 0) (B B_in b_br b_ks b_pf W B_S B_br B_pf B_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
     (aErrLaw bErrLaw : PMF (Fin k → ℤ))
@@ -1344,7 +1349,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
       _ _ a' b ha'_lt hb_lt hA_enc
       (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (he_B i))
   have ha'_val : Nat.ofDigits B (List.ofFn a') = Nat.ofDigits B (List.ofFn a) + 1 :=
-    ofDigits_update_zero_succ hk a
+    Cslib.ForMathlib.Nat.ofDigits_ofFn_update_zero_succ hk a
   have hb_pow : Nat.ofDigits B (List.ofFn b) < B ^ k := Nat.ofDigits_ofFn_lt b hb_lt
   have ha_pow : Nat.ofDigits B (List.ofFn a) < B ^ k := Nat.ofDigits_ofFn_lt a ha_lt
   have hN_lt : (Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b)) / B ^ k <
@@ -1571,7 +1576,7 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
     (mk a_B e_B b) a' b ha'_lt hb_lt hA_enc
     (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (he_B i))).2
   have ha'_val : Nat.ofDigits B (List.ofFn a') = Nat.ofDigits B (List.ofFn b) := by
-    rw [ofDigits_update_zero_succ hk a, hab]
+    rw [Cslib.ForMathlib.Nat.ofDigits_ofFn_update_zero_succ hk a, hab]
   simp only [fail, tfheRadixLtBad, decide_eq_true_eq]
   have hlt : Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) := by
     rw [← hab]
@@ -1580,265 +1585,24 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
   simpa only [Nat.cast_zero, Nat.cast_one] using
     zmod_natCast_ne_of_lt (M := 2 * B) (x := 0) (y := 1) (by omega) (by omega) (by decide)
 
-/-! ### 6. Concrete Non-Degenerate Witnesses (`n = 2, d = 8, B = 2, k = 2, q = 2 ^ 31 - 1`) -/
-
-private def witRadixSign (b : Bool) : ℤ := if b then 1 else -1
-
-private theorem abs_witRadixSign_le (b : Bool) : |witRadixSign b| ≤ (5 : ℤ) := by
-  cases b <;> decide
-
-private noncomputable def witRadixSInLaw : PMF (Fin 2 → Bool) :=
-  (PMF.uniformOfFintype Bool).map fun b => if b then ![true, false] else ![false, true]
-
-private noncomputable def witRadixSRLWELaw : PMF (Negacyclic ℤ 8) :=
-  (PMF.pi fun _ : Fin 8 => PMF.uniformOfFintype Bool).map fun ω =>
-    Negacyclic.ofCoeffs fun r => witRadixSign (ω r)
-
-private noncomputable def witRadixVecErrLaw : PMF (Fin 2 → ℤ) :=
-  (PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool).map fun ω i => witRadixSign (ω i)
-
-private noncomputable def witRadixCinErrLaw : PMF ℤ :=
-  (PMF.uniformOfFintype Bool).map witRadixSign
-
-private noncomputable def witRadixBKLaw :=
-  bkErrLawOfCoeff (n := 2) (d := 8) (ℓ := 31) witRadixSign (fun _ _ => PMF.uniformOfFintype Bool)
-
-private noncomputable def witRadixPFKSLaw :=
-  pfksErrLawOfCoeff (n := 8) (d := 8) (ℓ := 31) witRadixSign (fun _ => PMF.uniformOfFintype Bool)
-
-private noncomputable def witRadixKSKLaw : PMF (Fin 8 → Fin 31 → ℤ) :=
-  (PMF.pi fun _ : Fin 8 × Fin 31 => PMF.uniformOfFintype Bool).map fun ω j r =>
-    witRadixSign (ω (j, r))
-
-private theorem witRadixSIn_supp {s : Fin 2 → Bool} (h : s ∈ witRadixSInLaw.support) :
-    BitString.weight s ≤ 1 := by
-  obtain ⟨b, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  cases b <;> decide
-
-private theorem witRadixSRLWE_supp {S : Negacyclic ℤ 8} (h : S ∈ witRadixSRLWELaw.support) :
-    ∀ r, |S.coeffs r| ≤ (1 : ℤ) := by
-  obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  intro r
-  change |witRadixSign (ω r)| ≤ (1 : ℤ)
-  cases ω r <;> decide
-
-private theorem witRadixVecErr_supp {e : Fin 2 → ℤ} (h : e ∈ witRadixVecErrLaw.support) :
-    ∀ i, |e i| ≤ (5 : ℤ) := by
-  obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact fun i => abs_witRadixSign_le (ω i)
-
-private theorem witRadixCinErr_supp {e : ℤ} (h : e ∈ witRadixCinErrLaw.support) :
-    |e| ≤ (5 : ℤ) := by
-  obtain ⟨b, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact abs_witRadixSign_le b
-
-private theorem witRadixBK_supp
-    {err : (Fin 2 → Fin 31 → Negacyclic ℤ 8) × (Fin 2 → Fin 31 → Negacyclic ℤ 8)}
-    (h : err ∈ witRadixBKLaw.support) :
-    ∀ i j r, |(err.1 i j).coeffs r| ≤ (5 : ℤ) ∧ |(err.2 i j).coeffs r| ≤ (5 : ℤ) := by
-  obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact fun i j r => ⟨abs_witRadixSign_le _, abs_witRadixSign_le _⟩
-
-private theorem witRadixPFKS_supp
-    {err : (Fin 8 → Fin 31 → Negacyclic ℤ 8) × (Fin 31 → Negacyclic ℤ 8)}
-    (h : err ∈ witRadixPFKSLaw.support) :
-    (∀ i j r, |(err.1 i j).coeffs r| ≤ (5 : ℤ)) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ (5 : ℤ) := by
-  obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact ⟨fun _ _ _ => abs_witRadixSign_le _, fun _ _ => abs_witRadixSign_le _⟩
-
-private theorem witRadixKSK_supp {err : Fin 8 → Fin 31 → ℤ} (h : err ∈ witRadixKSKLaw.support) :
-    ∀ j r, |err j r| ≤ (5 : ℤ) := by
-  obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp h
-  exact fun _ _ => abs_witRadixSign_le _
-
-private theorem witRadix_subgaussian_lt_one :
-    let t := Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))
-    2 * Real.toNNReal ((2 : ℝ) * (2 * t)) +
-      Real.toNNReal ((2 * 2 * 31 * 8 : ℝ) * (2 * t)) +
-      Real.toNNReal (((8 + 1) * 31 * 8 : ℝ) * (2 * t)) +
-      Real.toNNReal (((8 + 1) * 31 * 8 : ℝ) * (2 * t)) +
-      Real.toNNReal ((8 * 31 : ℝ) * (2 * t)) < 1 := by
-  intro t
-  have h2_lt_e : (2 : ℝ) < Real.exp 1 := by
-    have h := Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)
-    linarith
-  have hpow : (2 : ℝ) ^ 18 < Real.exp 18 := by
-    have h1 := pow_lt_pow_left₀ h2_lt_e (by norm_num) (by decide : 18 ≠ 0)
-    rwa [← Real.exp_natCast_mul, mul_one] at h1
-  have hexp : t < (2 ^ 18 : ℝ)⁻¹ := by
-    dsimp only [t]
-    rw [show -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2) = -(18 : ℝ) by norm_num, Real.exp_neg]
-    exact inv_strictAnti₀ (by positivity) hpow
-  rw [← NNReal.coe_lt_coe]
-  have ht : (0 : ℝ) ≤ t := (Real.exp_pos _).le
-  simp only [NNReal.coe_add, NNReal.coe_mul, NNReal.coe_ofNat, NNReal.coe_one]
-  rw [Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ (2 : ℝ) * (2 * t)),
-    Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ (2 * 2 * 31 * 8 : ℝ) * (2 * t)),
-    Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ ((8 + 1) * 31 * 8 : ℝ) * (2 * t)),
-    Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ (8 * 31 : ℝ) * (2 * t))]
-  have hsum : 2 * ((2 : ℝ) * (2 * t)) + (2 * 2 * 31 * 8 : ℝ) * (2 * t) +
-      ((8 + 1) * 31 * 8 : ℝ) * (2 * t) + ((8 + 1) * 31 * 8 : ℝ) * (2 * t) +
-      (8 * 31 : ℝ) * (2 * t) = (5708 : ℝ) * (2 * t) := by ring
-  linarith [show (5708 : ℝ) * (2 * (2 ^ 18 : ℝ)⁻¹) < 1 by norm_num]
-
-private theorem witRadixSIn_tail_zero :
-    witRadixSInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ 1} ≤ (0 : ℝ≥0) :=
-  ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => witRadixSIn_supp)
-
-private theorem witRadixSRLWE_tail_zero :
-    witRadixSRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
-  ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => witRadixSRLWE_supp)
-
-private theorem witRadixCin_tail_zero :
-    witRadixCinErrLaw.toOuterMeasure {e | ¬ |e| ≤ (5 : ℤ)} ≤ (0 : ℝ≥0) :=
-  ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => witRadixCinErr_supp)
-
-private theorem witRadix_hsub1 :
-    HasSubgaussianMGF (fun x => (witRadixSign x : ℝ)) ((1 : ℝ≥0) ^ 2)
-      (PMF.uniformOfFintype Bool).toMeasure :=
-  Probability.PMF.hasSubgaussianMGF_fairBoolCoin
-
-private theorem witRadix_odd : Odd 2147483647 := ⟨1073741823, by decide⟩
-
--- W1a: Non-degenerate `k = 2, B = 2, d = 8, n = 2, q = 2 ^ 31 - 1` witness for `tfheRadixAdd`
--- with carry (`a = 3 = ![1, 1]`, `b = 3 = ![1, 1]`) and Rademacher `±1` secrets and errors
--- (`B_err = 5, σ = 1`), giving both a `< 1` sub-Gaussian bound and an exact `= 1` shift failure.
-private example :
-    let q := 2147483647
-    (tfheRadixAddDecodeErrorGame q 2 1 1 1 1 31 witRadixSInLaw witRadixSRLWELaw
-        witRadixVecErrLaw witRadixVecErrLaw witRadixCinErrLaw witRadixBKLaw witRadixPFKSLaw
-        witRadixPFKSLaw witRadixKSKLaw ![1, 1] ![1, 1] 0).succProbability < 1 ∧
-    (tfheRadixAddDecodeErrorGame q 2 1 1 1 1 31 witRadixSInLaw witRadixSRLWELaw
-        witRadixVecErrLaw witRadixVecErrLaw (witRadixCinErrLaw.map (· + ((q / 4 : ℕ) : ℤ)))
-        witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw witRadixKSKLaw
-        ![1, 1] ![1, 1] 0).succProbability = 1 := by
-  have hlt := succProbability_tfheRadixAddDecodeErrorGame_le_of_subgaussian
-    (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    2 5 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw witRadixSign
-    (fun _ => PMF.uniformOfFintype Bool) (fun _ => PMF.uniformOfFintype Bool) 1 witRadixCinErrLaw
-    witRadixSign (fun _ _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ _ => witRadix_hsub1)
-    (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1)
-    ![1, 1] ![1, 1] 0 (by decide) (by decide) (fun _ => by decide)
-    (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
-    (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    (fun h => absurd h (by decide)) 0 0 0 (fun _ => witRadixSIn_tail_zero)
-    (fun _ => witRadixSRLWE_tail_zero) witRadixCin_tail_zero
-  have heq := succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one
-    (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    2 5 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
-    witRadixVecErrLaw witRadixVecErrLaw witRadixCinErrLaw witRadixBKLaw witRadixPFKSLaw
-    witRadixPFKSLaw witRadixKSKLaw ![1, 1] ![1, 1] (by decide) (by decide)
-    (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
-    (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    (fun h => absurd h (by decide)) (fun _ _ => witRadixSIn_supp)
-    (fun _ _ => witRadixSRLWE_supp) (fun _ _ => witRadixVecErr_supp)
-    (fun _ _ => witRadixVecErr_supp) (fun _ => witRadixCinErr_supp)
-    (fun _ _ => witRadixBK_supp) (fun _ _ => witRadixPFKS_supp) (fun _ _ => witRadixPFKS_supp)
-    (fun _ _ => witRadixKSK_supp)
-  simp only [OfNat.ofNat_ne_zero, ↓reduceIte, zero_add] at hlt
-  exact ⟨hlt.trans_lt witRadix_subgaussian_lt_one, heq⟩
-
--- W1b: Non-degenerate `k = 2, B = 2, d = 8, n = 2, q = 2 ^ 31 - 1` witness for `tfheRadixSub`
--- with borrow (`a = 2 = ![0, 1]`, `b = 1 = ![1, 0]`) and Rademacher `±1` secrets and errors
--- (`B_err = 5, σ = 1`), giving both a `< 1` sub-Gaussian bound and an exact `= 1` shift failure.
-private example :
-    let q := 2147483647
-    (tfheRadixSubDecodeErrorGame q 2 1 1 1 1 31 witRadixSInLaw witRadixSRLWELaw
-        witRadixVecErrLaw witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw
-        witRadixKSKLaw ![0, 1] ![1, 0]).succProbability < 1 ∧
-    (tfheRadixSubDecodeErrorGame q 2 1 1 1 1 31 witRadixSInLaw witRadixSRLWELaw
-        (witRadixVecErrLaw.map fun e => Function.update e 0 (e 0 + ((q / 4 : ℕ) : ℤ)))
-        witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw witRadixKSKLaw
-        ![0, 1] ![1, 0]).succProbability = 1 := by
-  have hlt := succProbability_tfheRadixSubDecodeErrorGame_le_of_subgaussian
-    (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    2 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw witRadixSign
-    (fun _ => PMF.uniformOfFintype Bool) (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ _ => witRadix_hsub1)
-    (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1)
-    ![0, 1] ![1, 0] (fun h => absurd h (by decide)) (by decide) (by decide)
-    (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
-    (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    (fun h => absurd h (by decide)) 0 0 (fun _ => witRadixSIn_tail_zero)
-    (fun _ => witRadixSRLWE_tail_zero)
-  have heq := succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
-    (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    (by decide) 2 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
-    witRadixVecErrLaw witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw
-    witRadixKSKLaw ![0, 1] ![1, 0] (by decide) (by decide) (by decide) (by decide)
-    witRadix_odd (by decide) (by decide) (by decide) (by decide) (by decide)
-    (fun _ => witRadixSIn_supp) (fun _ => witRadixSRLWE_supp)
-    (fun _ => witRadixVecErr_supp) (fun _ => witRadixVecErr_supp)
-    (fun _ => witRadixBK_supp) (fun _ => witRadixPFKS_supp) (fun _ => witRadixPFKS_supp)
-    (fun _ => witRadixKSK_supp)
-  simp only [OfNat.ofNat_ne_zero, ↓reduceIte, zero_add] at hlt
-  exact ⟨hlt.trans_lt witRadix_subgaussian_lt_one, heq⟩
-
--- W1c: Non-degenerate `k = 2, B = 2, d = 8, n = 2, q = 2 ^ 31 - 1` witness for `tfheRadixLt`
--- with comparison flip (`a = 2 = ![0, 1]`, `b = 3 = ![1, 1]`) and Rademacher `±1` secrets and
--- errors (`B_err = 5, σ = 1`), giving both a `< 1` sub-Gaussian bound and an exact `= 1` shift
--- failure.
-private example :
-    let q := 2147483647
-    (tfheRadixLtDecodeErrorGame q 2 1 1 1 1 31 witRadixSInLaw witRadixSRLWELaw
-        witRadixVecErrLaw witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw
-        witRadixKSKLaw ![0, 1] ![1, 1]).succProbability < 1 ∧
-    (tfheRadixLtDecodeErrorGame q 2 1 1 1 1 31 witRadixSInLaw witRadixSRLWELaw
-        (witRadixVecErrLaw.map fun e => Function.update e 0 (e 0 + ((q / 4 : ℕ) : ℤ)))
-        witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw witRadixKSKLaw
-        ![0, 1] ![1, 1]).succProbability = 1 := by
-  have hlt := succProbability_tfheRadixLtDecodeErrorGame_le_of_subgaussian
-    (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    2 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw witRadixSign
-    (fun _ => PMF.uniformOfFintype Bool) (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    witRadixSign (fun _ => PMF.uniformOfFintype Bool) 1
-    (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ _ => witRadix_hsub1)
-    (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1) (fun _ _ => witRadix_hsub1)
-    ![0, 1] ![1, 1] (by decide) (by decide)
-    (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
-    (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    0 0 (fun _ => witRadixSIn_tail_zero) (fun _ => witRadixSRLWE_tail_zero)
-  have heq := succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
-    (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    (by decide) 2 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
-    witRadixVecErrLaw witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw
-    witRadixKSKLaw ![0, 1] ![1, 1] (by decide) (by decide) (by decide)
-    (by simp [Nat.ofDigits]) (by decide) witRadix_odd (by decide) (by decide)
-    (by decide) (by decide) (by decide)
-    (fun _ => witRadixSIn_supp) (fun _ => witRadixSRLWE_supp)
-    (fun _ => witRadixVecErr_supp) (fun _ => witRadixVecErr_supp)
-    (fun _ => witRadixBK_supp) (fun _ => witRadixPFKS_supp) (fun _ => witRadixPFKS_supp)
-    (fun _ => witRadixKSK_supp)
-  simp only [OfNat.ofNat_ne_zero, ↓reduceIte, zero_add] at hlt
-  exact ⟨hlt.trans_lt witRadix_subgaussian_lt_one, heq⟩
+/-! ### 6. Boundary Witness (`k = 0`) -/
 
 -- W2: Boundary `k = 0` witness at even modulus `q = 100`, odd `q = 5`, non-divisible `d = 3`,
 -- and arbitrary unbounded secret/error/key laws over inhabited `Fin 2 → Bool` and
--- `Negacyclic ℤ 3`: `tfheRadixAdd` needs only `cinErrLaw` (`cin = 2`, `≤ 0`, and `= 1` under
--- carry-in shift), `tfheRadixSub` needs only `2 * B ≤ q` (`q = 5, B = 2`, `≤ 0`), and `tfheRadixLt`
--- drops every premise even at `B = 0` (`≤ 0`).
+-- `Negacyclic ℤ 3`: `tfheRadixAdd` needs only `cinErrLaw` (`PMF.pure 0`, `cin = 2`, `≤ 0`, and
+-- `= 1` under carry-in shift), `tfheRadixSub` needs only `2 * B ≤ q` (`q = 5, B = 2`, `≤ 0`), and
+-- `tfheRadixLt` drops every premise even at `B = 0` (`≤ 0`).
 private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 3))
     (aErrLaw bErrLaw : PMF (Fin 0 → ℤ))
     (bkErrLaw : PMF ((Fin 2 → Fin 1 → Negacyclic ℤ 3) × (Fin 2 → Fin 1 → Negacyclic ℤ 3)))
     (pfksMaskErrLaw pfksBodyErrLaw :
       PMF ((Fin 3 → Fin 1 → Negacyclic ℤ 3) × (Fin 1 → Negacyclic ℤ 3)))
     (kskErrLaw : PMF (Fin 3 → Fin 1 → ℤ)) :
-    (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
+    (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw (PMF.pure 0)
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 2).succProbability ≤
       0 ∧
     (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
-        (witRadixCinErrLaw.map (· + ((100 / 4 : ℕ) : ℤ)))
+        ((PMF.pure (0 : ℤ)).map (· + ((100 / 4 : ℕ) : ℤ)))
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 0).succProbability =
       1 ∧
     (tfheRadixSubDecodeErrorGame 5 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
@@ -1847,10 +1611,16 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
     (tfheRadixLtDecodeErrorGame 4 0 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0).succProbability ≤
       0 := by
+  have hcin : ∀ {e : ℤ}, e ∈ (PMF.pure (0 : ℤ)).support → |e| ≤ (5 : ℤ) := fun he => by
+    rw [PMF.support_pure, Set.mem_singleton_iff] at he
+    rw [he]
+    norm_num
+  have hcin_tail : (PMF.pure (0 : ℤ)).toOuterMeasure {e | ¬ |e| ≤ (5 : ℤ)} ≤ (0 : ℝ≥0) :=
+    ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (fun _ => hcin)
   refine ⟨?_, ?_, ?_, ?_⟩
   · simpa only [↓reduceIte, add_zero] using
       succProbability_tfheRadixAddDecodeErrorGame_le (k := 0) (d := 3) (q := 100)
-        2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
+        2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw (PMF.pure 0)
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 2
         (fun i => i.elim0) (fun i => i.elim0) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
@@ -1858,18 +1628,18 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
         100 100 100 100 0 100 100 100 100
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
-        (fun h => absurd rfl h) witRadixCin_tail_zero
+        (fun h => absurd rfl h) hcin_tail
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h)
   · exact succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one (k := 0) (d := 3) (q := 100)
-      2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
+      2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw (PMF.pure 0)
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0
       (fun i => i.elim0) (fun i => i.elim0)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
-      (fun h => absurd rfl h) (fun _ => witRadixCinErr_supp)
+      (fun h => absurd rfl h) (fun _ => hcin)
       (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
       (fun h => absurd rfl h)
   · simpa only [↓reduceIte] using
