@@ -9,9 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 public import CslibFrontier.Init
+public import CslibFrontier.Probability.IID.Fintype
 
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
+import CslibFrontier.Crypto.Game
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -29,18 +31,20 @@ and target keys `s' : Fin n → Negacyclic (ZMod Q) d` without requiring a share
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
 [CheonKimKimSong2017], [FanVercauteren2012].
 
-1. **Generic `η`-scaled 1-round multi-key refresh** (`mkRefreshShare0`, `mkRefreshShare1`,
-   `mkRefreshCombine`, `mkRefreshNoiseBound`, `mkRefresh_phase_and_noise_le`,
-   `mkRefresh_bgvDecrypt_eq`, `mkRefresh_ckks_slot_error_le`): in one round each party `i`
-   simultaneously emits a mod-`q` share `mkPartial η ct i (s i) (e₀ i) - castPoly (u i)` and a
+1. **Generic `η`-scaled 1-round multi-key refresh** (`mkRefreshShare0`, `mkRefreshCombine`,
+   `mkRefresh_phase_and_noise_le`, `mkRefresh_bgvDecrypt_eq`, `mkRefresh_ckks_slot_error_le`,
+   reusing `ThresholdFHE.refreshShare1` and `ThresholdFHE.refreshNoiseBound` from
+   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean`): in one round each party
+   `i` simultaneously emits a mod-`q` share `mkPartial η ct i (s i) (e₀ i) - castPoly (u i)` and a
    mod-`Q` share `a' i * s' i - castPoly (u i) + castPoly (η • e₁ i)`. Under the no-wrap condition
    `d ≠ 0 → 2 * (B_v + n * B_u + n * η * B₀) < q`, `∑ i, u i` cancels identically in `ℤ`,
    yielding refreshed phase `castPoly (v + η • ∑ i, (e₁ i - e₀ i))` with noise bound
    `B_v + η * (n * (B₁ + B₀))`. Specializes directly to multi-key BGV (`η = t`) and multi-key
    CKKS (`η = 1`).
-2. **Exact-modulus 1-round multi-key BFV refresh** (`mkBfvRefreshShare0`, `mkBfvRefreshShare1`,
-   `mkBfvRefreshCombine`, `mkBfvRefreshNoiseBound`, `mkBfvRefresh_phase_and_noise_le`,
-   `mkBfvRefresh_decrypt_eq`): uses plaintext masks `u i : Negacyclic (ZMod t) d` (avoiding `B_u`
+2. **Exact-modulus 1-round multi-key BFV refresh** (`mkBfvRefreshShare0`, `mkBfvRefreshCombine`,
+   `mkBfvRefresh_phase_and_noise_le`, `mkBfvRefresh_decrypt_eq`, reusing
+   `ThresholdFHE.bfvRefreshShare1` and `ThresholdFHE.bfvRefreshNoiseBound` from the same module):
+   uses plaintext masks `u i : Negacyclic (ZMod t) d` (avoiding `B_u`
    blowup), recovers `m + ∑ i, u i` mod `t` via `bfvDecrypt`, and re-encrypts at modulus `Q` with
    output noise bound `n * B₁ + n * (Q % t)`, completely independent of `B_e`, `B₀`, and `q` (and
    `n * B₁` when `t ∣ Q`).
@@ -62,7 +66,7 @@ and target keys `s' : Fin n → Negacyclic (ZMod Q) d` without requiring a share
   compare `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Simulation.lean`).
 * All simulation bounds are statistical `CloseTo` bounds in `ℝ≥0` (not zero-leakage claims):
   `((d * B_v : ℕ) : ℝ≥0) / (2 * B_u + 1)` for `η`-scaled refresh and
-  `((d * (B_e + n * (q % t)) : ℕ) : ℝ≥0) / (2 * B₀ + 1)` for BFV refresh.
+  `((d * (B_e + q % t) : ℕ) : ℝ≥0) / (2 * B₀ + 1)` for BFV refresh.
 * All `PMF`-valued views are `noncomputable`; the algebraic share and combine definitions are
   computable.
 * All wrap bounds `hq`/`hQ` are guarded by `d ≠ 0 →` since `Negacyclic _ 0` is a subsingleton.
@@ -73,14 +77,12 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.MultiKey.mkRefreshShare0`, `Cslib.Crypto.RLWE.MultiKey.mkRefreshShare1`,
-  `Cslib.Crypto.RLWE.MultiKey.mkRefreshCombine`, `Cslib.Crypto.RLWE.MultiKey.mkRefreshNoiseBound`:
-  `η`-scaled 1-round multi-key refresh shares, combiner, and noise bound.
+* `Cslib.Crypto.RLWE.MultiKey.mkRefreshShare0`, `Cslib.Crypto.RLWE.MultiKey.mkRefreshCombine`:
+  `η`-scaled 1-round multi-key refresh mod-`q` share and combiner (paired with
+  `ThresholdFHE.refreshShare1` and `ThresholdFHE.refreshNoiseBound`).
 * `Cslib.Crypto.RLWE.MultiKey.mkBfvRefreshShare0`,
-  `Cslib.Crypto.RLWE.MultiKey.mkBfvRefreshShare1`,
-  `Cslib.Crypto.RLWE.MultiKey.mkBfvRefreshCombine`,
-  `Cslib.Crypto.RLWE.MultiKey.mkBfvRefreshNoiseBound`: exact-modulus BFV refresh shares,
-  combiner, and `(B_e, B₀, q)`-independent noise bound.
+  `Cslib.Crypto.RLWE.MultiKey.mkBfvRefreshCombine`: exact-modulus BFV refresh mod-`q` share and
+  combiner (paired with `ThresholdFHE.bfvRefreshShare1` and `ThresholdFHE.bfvRefreshNoiseBound`).
 * `Cslib.Crypto.RLWE.MultiKey.MKRefreshModQView`,
   `Cslib.Crypto.RLWE.MultiKey.mkRefreshModQRealView`,
   `Cslib.Crypto.RLWE.MultiKey.mkRefreshModQSimView`,
@@ -94,7 +96,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.MultiKey.mkRefresh_ckks_slot_error_le`: `η`-scaled, BGV, and CKKS refresh
   correctness and noise/slot-error bounds.
 * `Cslib.Crypto.RLWE.MultiKey.mkBfvRefresh_phase_and_noise_le`,
-  `Cslib.Crypto.RLWE.MultiKey.mkBfvRefresh_decrypt_eq`: BFV refresh `PhaseRel` invariant,
+  `Cslib.Crypto.RLWE.MultiKey.mkBfvRefresh_decrypt_eq`: multi-key BFV refresh phase equation,
   noise reset to `n * B₁ + n * (Q % t)`, and decryption correctness.
 * `Cslib.Crypto.RLWE.MultiKey.mkRefreshModQView_closeTo_of_ne_univ`,
   `Cslib.Crypto.RLWE.MultiKey.mkBfvRefreshModQView_closeTo_of_ne_univ`: unconditional proper
@@ -126,8 +128,8 @@ public section
 namespace Cslib.Crypto.RLWE.MultiKey
 
 open Cslib Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKS Cslib.Probability Cslib.Probability.PMF
-open Cslib.Crypto.RLWE.ThresholdFHE (canonicalHonest canonicalHonest_mem_sdiff polyUniformPMF
-  polySmudging_sum_sub_closeTo_of_ne_univ)
+open Cslib.Crypto.RLWE.ThresholdFHE (polyUniformPMF refreshShare1 refreshNoiseBound
+  bfvRefreshShare1 bfvRefreshNoiseBound)
 open scoped NNReal
 
 /-! ### 1. Generic `η`-Scaled 1-Round Multi-Key Refresh -/
@@ -138,12 +140,6 @@ open scoped NNReal
     (s_i : Negacyclic (ZMod q) d) (u_i e₀_i : Negacyclic ℤ d) : Negacyclic (ZMod q) d :=
   mkPartial η ct i s_i e₀_i - castPoly u_i
 
-/-- Party `i`'s accompanying mod-`Q` share of `η`-scaled 1-round multi-key refresh under its own
-fresh mask `a'_i` and target key `s'_i`: `a'_i * s'_i - castPoly u_i + castPoly (η • e₁_i)`. -/
-@[expose] def mkRefreshShare1 {d Q : ℕ} (η : ℕ) (a'_i s'_i : Negacyclic (ZMod Q) d)
-    (u_i e₁_i : Negacyclic ℤ d) : Negacyclic (ZMod Q) d :=
-  a'_i * s'_i - castPoly u_i + castPoly ((η : ℤ) • e₁_i)
-
 /-- Combiner for `η`-scaled 1-round multi-key refresh: lifts `mkCombine ct h₀` via
 `centerLiftPoly` and adds the `n` mod-`Q` shares under the per-party masks `a'`. -/
 @[expose] def mkRefreshCombine {n d q Q : ℕ} (ct : MKCiphertext n d q)
@@ -152,10 +148,6 @@ fresh mask `a'_i` and target key `s'_i`: `a'_i * s'_i - castPoly u_i + castPoly 
     MKCiphertext n d Q where
   masks := a'
   body := castPoly (centerLiftPoly (mkCombine ct h₀)) + ∑ i : Fin n, h₁ i
-
-/-- Computable `ℓ_∞` noise bound `B_v + η * (n * (B₁ + B₀))` for `mkRefreshCombine`. -/
-@[expose] def mkRefreshNoiseBound (η n B_v B₀ B₁ : ℕ) : ℕ :=
-  B_v + η * (n * (B₁ + B₀))
 
 private theorem negacyclic_zero_eq {R : Type*} {x y : Negacyclic R 0} : x = y := by
   ext p
@@ -188,7 +180,7 @@ private theorem abs_sum_sub_coeffs_le {n d B₀ B₁ : ℕ} (e₀ e₁ : Fin n �
 /-- Correctness of `η`-scaled 1-round multi-key refresh: under the no-wrap bound
 `d ≠ 0 → 2 * (B_v + n * B_u + n * η * B₀) < q`, `∑ i, u i` cancels identically in `ℤ`, leaving
 refreshed phase `castPoly (v + η • ∑ i, (e₁ i - e₀ i))` with `ℓ_∞` noise at most
-`mkRefreshNoiseBound η n B_v B₀ B₁`. -/
+`refreshNoiseBound η n B_v B₀ B₁`. -/
 theorem mkRefresh_phase_and_noise_le {n d q Q B_v B_u B₀ B₁ : ℕ} (η : ℕ)
     (s : Fin n → Negacyclic (ZMod q) d) (s' : Fin n → Negacyclic (ZMod Q) d)
     (a' : Fin n → Negacyclic (ZMod Q) d) (ct : MKCiphertext n d q)
@@ -201,10 +193,10 @@ theorem mkRefresh_phase_and_noise_le {n d q Q B_v B_u B₀ B₁ : ℕ} (η : ℕ
     (hq : d ≠ 0 → 2 * (B_v + n * B_u + n * η * B₀) < q) :
     let ct' := mkRefreshCombine ct a'
       (fun i => mkRefreshShare0 η ct i (s i) (u i) (e₀ i))
-      (fun i => mkRefreshShare1 η (a' i) (s' i) (u i) (e₁ i))
+      (fun i => refreshShare1 η (a' i) (s' i) (u i) (e₁ i))
     let e_ref := ∑ i : Fin n, (e₁ i - e₀ i)
     ct'.phase s' = castPoly (v + (η : ℤ) • e_ref) ∧
-    (∀ p, |(v + (η : ℤ) • e_ref).coeffs p| ≤ mkRefreshNoiseBound η n B_v B₀ B₁) := by
+    (∀ p, |(v + (η : ℤ) • e_ref).coeffs p| ≤ refreshNoiseBound η n B_v B₀ B₁) := by
   by_cases hd : d = 0
   · subst hd
     exact ⟨negacyclic_zero_eq, fun p => p.elim0⟩
@@ -225,13 +217,13 @@ theorem mkRefresh_phase_and_noise_le {n d q Q B_v B_u B₀ B₁ : ℕ} (η : ℕ
         Nat.cast_mul] at htri ⊢
       nlinarith [Int.natCast_nonneg η]
     refine ⟨?_, fun p => ?_⟩
-    · simp only [MKCiphertext.phase, mkRefreshCombine, mkRefreshShare1, hlift,
+    · simp only [MKCiphertext.phase, mkRefreshCombine, refreshShare1, hlift,
         Finset.sum_add_distrib, Finset.sum_sub_distrib, Finset.smul_sum, map_add, map_sub,
         map_sum, zsmul_eq_mul, mul_sub, Finset.mul_sum, map_mul]
       abel
     · have hsm_bd := BGV.abs_natSmul_coeffs_le (t := η) (abs_sum_sub_coeffs_le e₀ e₁ he₀ he₁) p
       have htri := (abs_add_le _ _).trans (add_le_add (hv p) hsm_bd)
-      simpa only [mkRefreshNoiseBound, Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using htri
+      simpa only [refreshNoiseBound, Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using htri
 
 /-- Multi-key BGV decryption correctness after 1-round refresh (`η = t`). -/
 theorem mkRefresh_bgvDecrypt_eq {n d t q Q B_v B_u B₀ B₁ B_sm : ℕ}
@@ -244,10 +236,10 @@ theorem mkRefresh_bgvDecrypt_eq {n d t q Q B_v B_u B₀ B₁ B_sm : ℕ}
     (he₀ : ∀ i p, |(e₀ i).coeffs p| ≤ B₀) (he₁ : ∀ i p, |(e₁ i).coeffs p| ≤ B₁)
     (hsm : ∀ i p, |(e_sm i).coeffs p| ≤ B_sm)
     (hq : d ≠ 0 → 2 * (B_v + n * B_u + n * t * B₀) < q)
-    (hQ : d ≠ 0 → 2 * (mkRefreshNoiseBound t n B_v B₀ B₁ + t * n * B_sm) < Q) :
+    (hQ : d ≠ 0 → 2 * (refreshNoiseBound t n B_v B₀ B₁ + t * n * B_sm) < Q) :
     let ct' := mkRefreshCombine ct a'
       (fun i => mkRefreshShare0 t ct i (s i) (u i) (e₀ i))
-      (fun i => mkRefreshShare1 t (a' i) (s' i) (u i) (e₁ i))
+      (fun i => refreshShare1 t (a' i) (s' i) (u i) (e₁ i))
     bgvDecrypt t ct' (fun i => mkPartial t ct' i (s' i) (e_sm i)) = m := by
   by_cases hd : d = 0
   · subst hd
@@ -258,7 +250,7 @@ theorem mkRefresh_bgvDecrypt_eq {n d t q Q B_v B_u B₀ B₁ B_sm : ℕ}
       (by rw [map_add, hmod, castPoly_smul_self, add_zero]) hbd' hsm (hQ hd)
 
 /-- Slot-local multi-key CKKS canonical-embedding error bound after 1-round refresh (`η = 1`),
-also exposing the refreshed integer polynomial noise bound `mkRefreshNoiseBound 1 n B_v B₀ B₁`. -/
+also exposing the refreshed integer polynomial noise bound `refreshNoiseBound 1 n B_v B₀ B₁`. -/
 theorem mkRefresh_ckks_slot_error_le {n d q Q B_v B_u B₀ B₁ : ℕ} (hd : d ≠ 0)
     (s : Fin n → Negacyclic (ZMod q) d) (s' : Fin n → Negacyclic (ZMod Q) d)
     (a' : Fin n → Negacyclic (ZMod Q) d) (ct : MKCiphertext n d q)
@@ -271,10 +263,10 @@ theorem mkRefresh_ckks_slot_error_le {n d q Q B_v B_u B₀ B₁ : ℕ} (hd : d �
     (hq : 2 * (B_v + n * B_u + n * B₀) < q) :
     let ct' := mkRefreshCombine ct a'
       (fun i => mkRefreshShare0 1 ct i (s i) (u i) (e₀ i))
-      (fun i => mkRefreshShare1 1 (a' i) (s' i) (u i) (e₁ i))
+      (fun i => refreshShare1 1 (a' i) (s' i) (u i) (e₁ i))
     ∃ v' : Negacyclic ℤ d,
       ct'.phase s' = castPoly v' ∧
-      (∀ p, |v'.coeffs p| ≤ mkRefreshNoiseBound 1 n B_v B₀ B₁) ∧
+      (∀ p, |v'.coeffs p| ≤ refreshNoiseBound 1 n B_v B₀ B₁) ∧
       ‖embedInt hd v' j - target‖ ≤ B_err + (d : ℝ) * ((n : ℝ) * ((B₁ : ℝ) + (B₀ : ℝ))) := by
   have hq' : d ≠ 0 → 2 * (B_v + n * B_u + n * 1 * B₀) < q := fun _ => by
     simpa only [mul_one] using hq
@@ -300,12 +292,6 @@ theorem mkRefresh_ckks_slot_error_le {n d q Q B_v B_u B₀ B₁ : ℕ} (hd : d �
     Negacyclic (ZMod q) d :=
   mkRefreshShare0 1 ct i s_i ((BFV.delta q t : ℤ) • BFV.plainLift u_i) e₀_i
 
-/-- Party `i`'s accompanying mod-`Q` share of exact-modulus 1-round multi-key BFV refresh under its
-own fresh mask `a'_i` and target key `s'_i`, defined directly via `mkRefreshShare1 1`. -/
-@[expose] def mkBfvRefreshShare1 {d Q : ℕ} (t : ℕ) (a'_i s'_i : Negacyclic (ZMod Q) d)
-    (u_i : Negacyclic (ZMod t) d) (e₁_i : Negacyclic ℤ d) : Negacyclic (ZMod Q) d :=
-  mkRefreshShare1 1 a'_i s'_i ((BFV.delta Q t : ℤ) • BFV.plainLift u_i) e₁_i
-
 /-- Combiner for exact-modulus 1-round multi-key BFV refresh: decodes `m + ∑ i, u i` mod `t` via
 `bfvDecrypt`, re-encodes at modulus `Q`, and adds the `n` mod-`Q` shares. -/
 @[expose] def mkBfvRefreshCombine {n d q Q : ℕ} (t : ℕ) (ct : MKCiphertext n d q)
@@ -315,20 +301,14 @@ own fresh mask `a'_i` and target key `s'_i`, defined directly via `mkRefreshShar
   masks := a'
   body := castPoly ((BFV.delta Q t : ℤ) • BFV.plainLift (bfvDecrypt t ct h₀)) + ∑ i : Fin n, h₁ i
 
-/-- Computable `ℓ_∞` noise bound `n * B₁ + n * (Q % t)` for `mkBfvRefreshCombine`, independent of
-`B_e`, `B₀`, and `q`. -/
-@[expose] def mkBfvRefreshNoiseBound (t Q n B₁ : ℕ) : ℕ :=
-  n * B₁ + n * (Q % t)
-
 private theorem mkCombine_bfvRefreshShare0_of_eq {n d q t : ℕ}
     (ct : MKCiphertext n d q) (s : Fin n → Negacyclic (ZMod q) d)
-    (m : Negacyclic (ZMod t) d) (e c : Negacyclic ℤ d)
+    (m : Negacyclic (ZMod t) d) (e target c : Negacyclic ℤ d)
     (u : Fin n → Negacyclic (ZMod t) d) (e₀ : Fin n → Negacyclic ℤ d)
     (hph : ct.phase s = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m + e))
-    (hc_eq : BFV.plainLift m + ∑ i : Fin n, BFV.plainLift (u i) =
-      BFV.plainLift (m + ∑ i : Fin n, u i) + (t : ℤ) • c) :
+    (hc_eq : BFV.plainLift m + ∑ i : Fin n, BFV.plainLift (u i) = target + (t : ℤ) • c) :
     mkCombine ct (fun i => mkBfvRefreshShare0 t ct i (s i) (u i) (e₀ i)) =
-      castPoly ((BFV.delta q t : ℤ) • BFV.plainLift (m + ∑ i : Fin n, u i) +
+      castPoly ((BFV.delta q t : ℤ) • target +
         (e - ∑ i : Fin n, e₀ i - ((q % t : ℕ) : ℤ) • c)) := by
   have hcomb : mkCombine ct (fun i => mkBfvRefreshShare0 t ct i (s i) (u i) (e₀ i)) =
       ct.phase s + castPoly ((BFV.delta q t : ℤ) • ∑ i, BFV.plainLift (u i)) -
@@ -337,22 +317,21 @@ private theorem mkCombine_bfvRefreshShare0_of_eq {n d q t : ℕ}
     abel_nf
   have hsum : (BFV.delta q t : ℤ) • BFV.plainLift m +
       (BFV.delta q t : ℤ) • ∑ i, BFV.plainLift (u i) =
-      (BFV.delta q t : ℤ) • BFV.plainLift (m + ∑ i, u i) +
-        (BFV.delta q t : ℤ) • ((t : ℤ) • c) := by
+      (BFV.delta q t : ℤ) • target + (BFV.delta q t : ℤ) • ((t : ℤ) • c) := by
     rw [← smul_add, hc_eq, smul_add]
   rw [hcomb, hph, ← map_add,
     show (BFV.delta q t : ℤ) • BFV.plainLift m + e +
         (BFV.delta q t : ℤ) • ∑ i, BFV.plainLift (u i) =
-      (BFV.delta q t : ℤ) • BFV.plainLift (m + ∑ i, u i) +
-        (BFV.delta q t : ℤ) • ((t : ℤ) • c) + e by
+      (BFV.delta q t : ℤ) • target + (BFV.delta q t : ℤ) • ((t : ℤ) • c) + e by
       linear_combination hsum,
     map_add, map_add, BFV.castPoly_delta_mul_t (M := q) (t := t) c,
     ← map_neg, ← map_add, ← map_add, ← map_sub]
   congr 1
   abel
 
-/-- `PhaseRel` invariant and `(B_e, B₀, q)`-independent noise bound for exact-modulus 1-round
-multi-key BFV refresh. -/
+/-- Multi-key BFV phase equation
+`ct'.phase s' = castPoly ((BFV.delta Q t : ℤ) • BFV.plainLift m + e')` and
+`(B_e, B₀, q)`-independent noise bound for exact-modulus 1-round multi-key BFV refresh. -/
 theorem mkBfvRefresh_phase_and_noise_le {n d t q Q B_e B₀ B₁ : ℕ} [NeZero t]
     (s : Fin n → Negacyclic (ZMod q) d) (s' : Fin n → Negacyclic (ZMod Q) d)
     (a' : Fin n → Negacyclic (ZMod Q) d) (ct : MKCiphertext n d q)
@@ -365,15 +344,15 @@ theorem mkBfvRefresh_phase_and_noise_le {n d t q Q B_e B₀ B₁ : ℕ} [NeZero 
     (hq : d ≠ 0 → 2 * (t * (B_e + n * B₀ + n * (q % t)) + (q % t) * (t - 1)) < q) :
     let ct' := mkBfvRefreshCombine t ct a'
       (fun i => mkBfvRefreshShare0 t ct i (s i) (u i) (e₀ i))
-      (fun i => mkBfvRefreshShare1 t (a' i) (s' i) (u i) (e₁ i))
+      (fun i => bfvRefreshShare1 t (a' i) (s' i) (u i) (e₁ i))
     ∃ e' : Negacyclic ℤ d,
       ct'.phase s' = castPoly ((BFV.delta Q t : ℤ) • BFV.plainLift m + e') ∧
-      (∀ p, |e'.coeffs p| ≤ mkBfvRefreshNoiseBound t Q n B₁) := by
+      (∀ p, |e'.coeffs p| ≤ bfvRefreshNoiseBound t Q n B₁) := by
   by_cases hd : d = 0
   · subst hd
     exact ⟨0, negacyclic_zero_eq, fun p => p.elim0⟩
   · obtain ⟨c, hc_eq, hc_bd⟩ := BFV.plainLift_add_sum_eq m u
-    have hc_comb := mkCombine_bfvRefreshShare0_of_eq ct s m e c u e₀ hph hc_eq
+    have hc_comb := mkCombine_bfvRefreshShare0_of_eq ct s m e _ c u e₀ hph hc_eq
     have hdec : bfvDecrypt t ct (fun i => mkBfvRefreshShare0 t ct i (s i) (u i) (e₀ i)) =
         m + ∑ i : Fin n, u i := by
       refine BFV.decrypt_correct_of_nat_bound (B := B_e + n * B₀ + n * (q % t)) 0 _
@@ -394,7 +373,7 @@ theorem mkBfvRefresh_phase_and_noise_le {n d t q Q B_e B₀ B₁ : ℕ} [NeZero 
           show BFV.plainLift (m + ∑ i, u i) - ∑ i, BFV.plainLift (u i) =
             BFV.plainLift m - (t : ℤ) • c by linear_combination -hc_eq,
           smul_sub]
-      simp only [MKCiphertext.phase, mkBfvRefreshCombine, mkBfvRefreshShare1, mkRefreshShare1,
+      simp only [MKCiphertext.phase, mkBfvRefreshCombine, bfvRefreshShare1, refreshShare1,
         Nat.cast_one, one_smul, hdec, Finset.sum_add_distrib, Finset.sum_sub_distrib, map_add,
         map_sum]
       calc castPoly (q := Q) ((BFV.delta Q t : ℤ) • BFV.plainLift (m + ∑ i, u i)) +
@@ -414,7 +393,7 @@ theorem mkBfvRefresh_phase_and_noise_le {n d t q Q B_e B₀ B₁ : ℕ} [NeZero 
     · have hc_sm := BGV.abs_natSmul_coeffs_le (t := Q % t) (B := n)
         (fun r => by simpa using hc_bd r) p
       have htri := (abs_add_le _ _).trans (add_le_add (abs_sum_fin_coeffs_le e₁ he₁ p) hc_sm)
-      simp only [mkBfvRefreshNoiseBound, Negacyclic.coeffs_add, Pi.add_apply,
+      simp only [bfvRefreshNoiseBound, Negacyclic.coeffs_add, Pi.add_apply,
         Nat.cast_add, Nat.cast_mul] at htri ⊢
       nlinarith [Int.natCast_nonneg (Q % t)]
 
@@ -428,10 +407,10 @@ theorem mkBfvRefresh_decrypt_eq {n d t q Q B_e B₀ B₁ B_sm : ℕ} [NeZero t]
     (he : ∀ p, |e.coeffs p| ≤ B_e) (he₀ : ∀ i p, |(e₀ i).coeffs p| ≤ B₀)
     (he₁ : ∀ i p, |(e₁ i).coeffs p| ≤ B₁) (hsm : ∀ i p, |(e_sm i).coeffs p| ≤ B_sm)
     (hq : d ≠ 0 → 2 * (t * (B_e + n * B₀ + n * (q % t)) + (q % t) * (t - 1)) < q)
-    (hQ : d ≠ 0 → 2 * (t * (mkBfvRefreshNoiseBound t Q n B₁ + n * B_sm) + (Q % t) * (t - 1)) < Q) :
+    (hQ : d ≠ 0 → 2 * (t * (bfvRefreshNoiseBound t Q n B₁ + n * B_sm) + (Q % t) * (t - 1)) < Q) :
     let ct' := mkBfvRefreshCombine t ct a'
       (fun i => mkBfvRefreshShare0 t ct i (s i) (u i) (e₀ i))
-      (fun i => mkBfvRefreshShare1 t (a' i) (s' i) (u i) (e₁ i))
+      (fun i => bfvRefreshShare1 t (a' i) (s' i) (u i) (e₁ i))
     bfvDecrypt t ct' (fun i => mkPartial 1 ct' i (s' i) (e_sm i)) = m := by
   by_cases hd : d = 0
   · subst hd
@@ -485,8 +464,8 @@ theorem mkRefreshModQView_closeTo_of_ne_univ {n d q B_v : ℕ} (η B_u B₀ : �
   let f : Negacyclic ℤ d × ((i : ↥C) → Negacyclic ℤ d) →
       MKRefreshModQView n d q (Negacyclic ℤ d) C :=
     fun p => (fun i : ↥C => (p.2 i, e₀ i.val), castPoly (-p.1 - (η : ℤ) • ∑ i : Fin n, e₀ i))
-  have hsm := (polySmudging_sum_sub_closeTo_of_ne_univ (n := n) (B_e := B_v) (B_sm := B_u)
-    C hC (-v) (fun p => by simpa using hv p)).map f
+  have hsm := (ThresholdFHE.polySmudging_sum_sub_closeTo_of_ne_univ (n := n) (B_e := B_v)
+    (B_sm := B_u) C hC (-v) (fun p => by simpa using hv p)).map f
   have hreal :
       (piFintype fun _ : Fin n => polyUniformPMF d B_u).bind (fun u =>
         PMF.pure (fun i : ↥C => (u i.val, e₀ i.val),
@@ -533,38 +512,12 @@ syntactically independent of `ct`, `s`, `m`, and `e`. -/
   (piFintype fun _ : Fin n => uniformOfFintype (Negacyclic (ZMod t) d)).bind fun u =>
     (piFintype fun _ : Fin n => polyUniformPMF d B₀).map fun e₀ =>
       (fun i : ↥C => (u i.val, e₀ i.val),
-        castPoly ((BFV.delta q t : ℤ) • BFV.plainLift (∑ i : Fin n, u i) -
+        castPoly ((BFV.delta q t : ℤ) • ∑ i : Fin n, BFV.plainLift (u i) -
           ∑ i : Fin n, e₀ i))
-
-private theorem piFintype_uniform_map_update_sub {n d t : ℕ} [NeZero t]
-    (h : Fin n) (m : Negacyclic (ZMod t) d) :
-    (piFintype fun _ : Fin n => uniformOfFintype (Negacyclic (ZMod t) d)).map
-      (fun u => Function.update u h (u h - m)) =
-    piFintype fun _ : Fin n => uniformOfFintype (Negacyclic (ZMod t) d) := by
-  let e : (Fin n → Negacyclic (ZMod t) d) ≃ (Fin n → Negacyclic (ZMod t) d) :=
-    { toFun := fun u => Function.update u h (u h - m)
-      invFun := fun u => Function.update u h (u h + m)
-      left_inv := fun u => by
-        funext i
-        by_cases hi : i = h
-        · subst hi
-          simp
-        · simp [hi]
-      right_inv := fun u => by
-        funext i
-        by_cases hi : i = h
-        · subst hi
-          simp
-        · simp [hi] }
-  ext f
-  rw [_root_.PMF.map_apply, tsum_eq_single (e.symm f)]
-  · simp [e, piFintype_apply, uniformOfFintype_apply]
-  · intro g hg
-    exact ite_eq_right fun hfg => hg (e.symm_apply_eq.mpr hfg).symm
 
 /-- Unconditional proper-coalition simulation for exact-modulus BFV combined mod-`q` refresh views:
 for any `C ≠ Finset.univ`, `mkBfvRefreshModQRealView` and `mkBfvRefreshModQSimView` satisfy
-`CloseTo` within `((d * (B_e + n * (q % t)) : ℕ) : ℝ≥0) / (2 * B₀ + 1)`. -/
+`CloseTo` within `((d * (B_e + q % t) : ℕ) : ℝ≥0) / (2 * B₀ + 1)`. -/
 theorem mkBfvRefreshModQView_closeTo_of_ne_univ {n d q t B_e : ℕ} [NeZero t] (B₀ : ℕ)
     (ct : MKCiphertext n d q) (s : Fin n → Negacyclic (ZMod q) d)
     (m : Negacyclic (ZMod t) d) (e : Negacyclic ℤ d)
@@ -573,69 +526,60 @@ theorem mkBfvRefreshModQView_closeTo_of_ne_univ {n d q t B_e : ℕ} [NeZero t] (
     (he : ∀ p, |e.coeffs p| ≤ B_e) :
     CloseTo (mkBfvRefreshModQRealView t B₀ ct s C)
       (mkBfvRefreshModQSimView (q := q) t B₀ C)
-      ((((d * (B_e + n * (q % t)) : ℕ) : ℝ≥0) / ((2 * B₀ + 1 : ℕ) : ℝ≥0) : ℝ≥0)) := by
-  let h : Fin n := canonicalHonest C hC
-  have hh_not : h ∉ C := (Finset.mem_sdiff.mp (canonicalHonest_mem_sdiff C hC)).2
+      ((((d * (B_e + q % t) : ℕ) : ℝ≥0) / ((2 * B₀ + 1 : ℕ) : ℝ≥0) : ℝ≥0)) := by
+  let h : Fin n := ThresholdFHE.canonicalHonest C hC
+  have hh_not : h ∉ C := (Finset.mem_sdiff.mp (ThresholdFHE.canonicalHonest_mem_sdiff C hC)).2
   rw [mkBfvRefreshModQRealView, mkBfvRefreshModQSimView]
   conv =>
     arg 1
-    rw [← piFintype_uniform_map_update_sub (n := n) (d := d) (t := t) h m, _root_.PMF.bind_map]
+    rw [← iid_eq_piFintype, iid_uniformOfFintype,
+      ← uniformOfFintype_map_equiv (Equiv.subRight (Pi.single h m)),
+      ← iid_uniformOfFintype, iid_eq_piFintype, _root_.PMF.bind_map]
   refine CloseTo.bind_right _ fun u _ => ?_
-  let u' := Function.update u h (u h - m)
-  obtain ⟨c, hc_eq, hc_bd⟩ := BFV.plainLift_add_sum_eq m u'
+  let u' : Fin n → Negacyclic (ZMod t) d := u - Pi.single h m
+  let c : Negacyclic ℤ d := BFV.addWrap m (u h - m)
   let err : Negacyclic ℤ d := e - ((q % t : ℕ) : ℤ) • c
-  have herr_bd : ∀ p : Fin d, |err.coeffs p| ≤ (B_e + n * (q % t) : ℕ) := fun p => by
-    have hc_sm := BGV.abs_natSmul_coeffs_le (t := q % t) (B := n)
-      (fun r => by simpa using hc_bd r) p
-    have htri := (abs_sub _ _).trans (add_le_add (he p) hc_sm)
-    simp only [err, Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul] at htri ⊢
-    nlinarith [Int.natCast_nonneg (q % t)]
-  have hsum_u : m + ∑ i : Fin n, u' i = ∑ i : Fin n, u i := by
-    have h1 := (Finset.add_sum_erase Finset.univ u' (Finset.mem_univ h)).symm
-    have h2 := (Finset.add_sum_erase Finset.univ u (Finset.mem_univ h)).symm
-    have hr : ∑ i ∈ Finset.univ.erase h, u' i = ∑ i ∈ Finset.univ.erase h, u i :=
-      Finset.sum_congr rfl fun i hi => by simp [u', (Finset.mem_erase.mp hi).1]
-    rw [h1, h2, hr]
-    simp only [u', Function.update_self]
-    abel
+  have herr_bd : ∀ p : Fin d, |err.coeffs p| ≤ (B_e + q % t : ℕ) := fun p => by
+    have hc_sm := BGV.abs_natSmul_coeffs_le (t := q % t) (B := 1)
+      (fun r => by simpa using BFV.abs_addWrap_le_one m (u h - m) r) p
+    simpa only [err, Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul, Nat.cast_one,
+      mul_one] using (abs_sub _ _).trans (add_le_add (he p) hc_sm)
+  have hc_eq : BFV.plainLift m + ∑ i : Fin n, BFV.plainLift (u' i) =
+      ∑ i : Fin n, BFV.plainLift (u i) + (t : ℤ) • c := by
+    have hw := BFV.plainLift_add_eq m (u h - m)
+    rw [add_sub_cancel] at hw
+    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ h),
+      ← Finset.add_sum_erase _ (fun i => BFV.plainLift (u i)) (Finset.mem_univ h)]
+    have hr : ∑ i ∈ Finset.univ.erase h, BFV.plainLift (u' i) =
+        ∑ i ∈ Finset.univ.erase h, BFV.plainLift (u i) :=
+      Finset.sum_congr rfl fun i hi => by
+        simp [u', Pi.sub_apply, Pi.single_eq_of_ne (Finset.mem_erase.mp hi).1]
+    have huh : u' h = u h - m := by simp [u', Pi.sub_apply]
+    rw [hr, huh]
+    linear_combination hw
   let f : Negacyclic ℤ d × ((i : ↥C) → Negacyclic ℤ d) →
       MKRefreshModQView n d q (Negacyclic (ZMod t) d) C :=
     fun p => (fun i : ↥C => (u i.val, p.2 i),
-      castPoly ((BFV.delta q t : ℤ) • BFV.plainLift (∑ i : Fin n, u i) + p.1))
-  have hsm := (polySmudging_sum_sub_closeTo_of_ne_univ (n := n)
-    (B_e := B_e + n * (q % t)) (B_sm := B₀) C hC err herr_bd).map f
-  have hreal :
-      (piFintype fun _ : Fin n => polyUniformPMF d B₀).map (fun e₀ =>
-        (fun i : ↥C => (u' i.val, e₀ i.val),
-          mkCombine ct fun i => mkBfvRefreshShare0 t ct i (s i) (u' i) (e₀ i))) =
-      ((piFintype fun _ : Fin n => polyUniformPMF d B₀).map fun e₀ =>
-        (err - ∑ i : Fin n, e₀ i, fun i : ↥C => e₀ i.val)).map f := by
-    rw [_root_.PMF.map_comp]
+      castPoly ((BFV.delta q t : ℤ) • ∑ i : Fin n, BFV.plainLift (u i) + p.1))
+  convert (ThresholdFHE.polySmudging_sum_sub_closeTo_of_ne_univ (n := n)
+    (B_e := B_e + q % t) (B_sm := B₀) C hC err herr_bd).map f using 1
+  · dsimp only [Function.comp_def]
+    rw [show (Equiv.subRight (Pi.single h m)) u = u' from rfl, _root_.PMF.map_comp]
     refine congrArg (fun g => (piFintype fun _ : Fin n => polyUniformPMF d B₀).map g)
       (funext fun e₀ => ?_)
     have hcoin : (fun i : ↥C => (u' i.val, e₀ i.val)) = (fun i : ↥C => (u i.val, e₀ i.val)) :=
-      funext fun i => by simp [u', show i.val ≠ h from fun heq => hh_not (heq ▸ i.property)]
-    have hcomb := mkCombine_bfvRefreshShare0_of_eq ct s m e c u' e₀ hph hc_eq
-    simp only [Function.comp_apply, f, hcoin, hcomb, hsum_u, err]
+      funext fun i => by
+        simp [u', Pi.sub_apply, Pi.single_eq_of_ne
+          (show i.val ≠ h from fun heq => hh_not (heq ▸ i.property))]
+    simp only [Function.comp_apply, f, hcoin,
+      mkCombine_bfvRefreshShare0_of_eq ct s m e _ c u' e₀ hph hc_eq, err]
     congr 2
     abel
-  have hsim :
-      (piFintype fun _ : Fin n => polyUniformPMF d B₀).map (fun e₀ =>
-        (fun i : ↥C => (u i.val, e₀ i.val),
-          castPoly ((BFV.delta q t : ℤ) • BFV.plainLift (∑ i : Fin n, u i) -
-            ∑ i : Fin n, e₀ i))) =
-      ((piFintype fun _ : Fin n => polyUniformPMF d B₀).map fun e₀ =>
-        (-(∑ i : Fin n, e₀ i), fun i : ↥C => e₀ i.val)).map f := by
-    rw [_root_.PMF.map_comp]
+  · rw [_root_.PMF.map_comp]
     exact congrArg (fun g => (piFintype fun _ : Fin n => polyUniformPMF d B₀).map g)
       (funext fun e₀ => by simp only [Function.comp_apply, f, sub_eq_add_neg])
-  change CloseTo _ _ _
-  dsimp only [Function.comp_apply]
-  rw [hreal, hsim]
-  simpa only [show (((d * (B_e + n * (q % t)) : ℕ) : ℝ≥0) / (2 * B₀ + 1 : ℝ≥0) : ℝ≥0) =
-    (((d * (B_e + n * (q % t)) : ℕ) : ℝ≥0) / ((2 * B₀ + 1 : ℕ) : ℝ≥0) : ℝ≥0) by
-      push_cast
-      rfl] using hsm
+  · push_cast
+    rfl
 
 /-! ### 4. Concrete Non-Degenerate Witnesses (`n = 2`, `d = 2`) -/
 
@@ -668,10 +612,10 @@ private example :
     let e₀ : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![0, -1]]
     let e₁ : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![0, 1], Negacyclic.ofCoeffs ![1, 0]]
     let e_sm : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![0, 1]]
-    ∑ i : Fin 2, u i ≠ 0 ∧ mkRefreshNoiseBound 3 2 4 1 1 = 16 ∧ 16 < 1009 / 2 ∧
+    ∑ i : Fin 2, u i ≠ 0 ∧ refreshNoiseBound 3 2 4 1 1 = 16 ∧ 16 < 1009 / 2 ∧
     let ctBgv := mkRefreshCombine ct witMKBoot_a'
       (fun i => mkRefreshShare0 3 ct i (witMKBoot_s i) (u i) (e₀ i))
-      (fun i => mkRefreshShare1 3 (witMKBoot_a' i) (witMKBoot_s' i) (u i) (e₁ i))
+      (fun i => refreshShare1 3 (witMKBoot_a' i) (witMKBoot_s' i) (u i) (e₁ i))
     bgvDecrypt 3 ctBgv (fun i => mkPartial 3 ctBgv i (witMKBoot_s' i) (e_sm i)) =
       castPoly (q := 3) v := by
   refine ⟨by decide, by decide, by decide, ?_⟩
@@ -703,11 +647,11 @@ private example :
     let e₁ : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![0, 1], Negacyclic.ofCoeffs ![1, 0]]
     let ctCkks := mkRefreshCombine ct witMKBoot_a'
       (fun i => mkRefreshShare0 1 ct i (witMKBoot_s i) (u i) (e₀ i))
-      (fun i => mkRefreshShare1 1 (witMKBoot_a' i) (witMKBoot_s' i) (u i) (e₁ i))
+      (fun i => refreshShare1 1 (witMKBoot_a' i) (witMKBoot_s' i) (u i) (e₁ i))
     ∃ v' : Negacyclic ℤ 2,
       ctCkks.phase witMKBoot_s' = castPoly v' ∧
-      (∀ p, |v'.coeffs p| ≤ mkRefreshNoiseBound 1 2 4 1 1) ∧
-      mkRefreshNoiseBound 1 2 4 1 1 < 1009 / 2 ∧
+      (∀ p, |v'.coeffs p| ≤ refreshNoiseBound 1 2 4 1 1) ∧
+      refreshNoiseBound 1 2 4 1 1 < 1009 / 2 ∧
       ‖embedInt (by decide : (2 : ℕ) ≠ 0) v' ⟨0, by decide⟩ -
         embedInt (by decide : (2 : ℕ) ≠ 0) v ⟨0, by decide⟩‖ ≤ 8 := by
   obtain ⟨v', hph', hbd', hslot'⟩ := mkRefresh_ckks_slot_error_le
@@ -757,10 +701,10 @@ private example :
     let e₀ : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![0, -1]]
     let e₁ : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![0, 1], Negacyclic.ofCoeffs ![1, 0]]
     let e_sm : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![0, 1]]
-    mkBfvRefreshNoiseBound 3 1009 2 1 = 4 ∧ 4 < 1009 / 2 ∧
+    bfvRefreshNoiseBound 3 1009 2 1 = 4 ∧ 4 < 1009 / 2 ∧
     let ctBfv := mkBfvRefreshCombine 3 ct witMKBoot_a'
       (fun i => mkBfvRefreshShare0 3 ct i (witMKBoot_s i) (u i) (e₀ i))
-      (fun i => mkBfvRefreshShare1 3 (witMKBoot_a' i) (witMKBoot_s' i) (u i) (e₁ i))
+      (fun i => bfvRefreshShare1 3 (witMKBoot_a' i) (witMKBoot_s' i) (u i) (e₁ i))
     bfvDecrypt 3 ctBfv (fun i => mkPartial 1 ctBfv i (witMKBoot_s' i) (e_sm i)) = m := by
   refine ⟨by decide, by decide, ?_⟩
   exact mkBfvRefresh_decrypt_eq
@@ -788,8 +732,8 @@ private example :
     let C : Finset (Fin 2) := {0}
     CloseTo (mkBfvRefreshModQRealView 3 10 ct witMKBoot_s C)
       (mkBfvRefreshModQSimView (q := 101) 3 10 C)
-      ((((2 * (1 + 2 * (101 % 3)) : ℕ) : ℝ≥0) / ((2 * 10 + 1 : ℕ) : ℝ≥0) : ℝ≥0)) ∧
-    (((2 * (1 + 2 * (101 % 3)) : ℕ) : ℝ≥0) / ((2 * 10 + 1 : ℕ) : ℝ≥0)) < 1 := by
+      ((((2 * (1 + 101 % 3) : ℕ) : ℝ≥0) / ((2 * 10 + 1 : ℕ) : ℝ≥0) : ℝ≥0)) ∧
+    (((2 * (1 + 101 % 3) : ℕ) : ℝ≥0) / ((2 * 10 + 1 : ℕ) : ℝ≥0)) < 1 := by
   refine ⟨mkBfvRefreshModQView_closeTo_of_ne_univ (B_e := 1) 10
     (witMKBoot_ct (castPoly ((BFV.delta 101 3 : ℤ) • BFV.plainLift (Negacyclic.ofCoeffs ![2, 1]) +
       Negacyclic.ofCoeffs ![1, -1]))) witMKBoot_s
@@ -805,7 +749,7 @@ private example :
         (v : Negacyclic ℤ 0) (u e₀ e₁ : Fin n → Negacyclic ℤ 0),
       (mkRefreshCombine ct a'
         (fun i => mkRefreshShare0 η ct i (s i) (u i) (e₀ i))
-        (fun i => mkRefreshShare1 η (a' i) (s' i) (u i) (e₁ i))).phase s' =
+        (fun i => refreshShare1 η (a' i) (s' i) (u i) (e₁ i))).phase s' =
         castPoly (v + (η : ℤ) • ∑ i : Fin n, (e₁ i - e₀ i))) ∧
     (∀ (q Q : ℕ) (s : Fin 0 → Negacyclic (ZMod q) 0)
         (s' a' : Fin 0 → Negacyclic (ZMod Q) 0) (ct : MKCiphertext 0 0 q)
@@ -814,7 +758,7 @@ private example :
       ∃ e' : Negacyclic ℤ 0,
         (mkBfvRefreshCombine 3 ct a'
           (fun i => mkBfvRefreshShare0 3 ct i (s i) (u i) (e₀ i))
-          (fun i => mkBfvRefreshShare1 3 (a' i) (s' i) (u i) (e₁ i))).phase s' =
+          (fun i => bfvRefreshShare1 3 (a' i) (s' i) (u i) (e₁ i))).phase s' =
           castPoly ((BFV.delta Q 3 : ℤ) • BFV.plainLift m + e')) := by
   refine ⟨fun n η q Q s s' a' ct v u e₀ e₁ =>
     (mkRefresh_phase_and_noise_le (B_v := 0) (B_u := 0) (B₀ := 0) (B₁ := 0) η s s' a' ct
@@ -826,5 +770,46 @@ private example :
       negacyclic_zero_eq (fun p => p.elim0) (fun _ p => p.elim0) (fun _ p => p.elim0)
       (fun h => absurd rfl h)
   exact ⟨e', hph'⟩
+
+-- W4: Closed negative full-corruption witness at `C = Finset.univ` (`n = 2, d = 1, q = 97,
+-- η = 1, B_u = 1, B₀ = 1`, `ct = ⟨![1, 2], 4⟩`, `s = ![1, 1]`, `ct.phase s = 1 ≠ 0`): exposed
+-- corrupt coins `(u_i, e₀_i)` unmask the combined value to yield exact `Game.advantage = 1`.
+private example :
+    let ct : MKCiphertext 2 1 97 := ⟨![1, 2], 4⟩
+    let s : Fin 2 → Negacyclic (ZMod 97) 1 := ![1, 1]
+    let test : MKRefreshModQView 2 1 97 (Negacyclic ℤ 1) Finset.univ → Bool := fun p =>
+      decide (p.2 - castPoly (∑ i : Fin 2, (p.1 ⟨i, Finset.mem_univ i⟩).1) +
+        castPoly (∑ i : Fin 2, (p.1 ⟨i, Finset.mem_univ i⟩).2) = 0)
+    Cslib.Crypto.Game.advantage
+      ((mkRefreshModQRealView 1 1 1 ct s Finset.univ).map test)
+      ((mkRefreshModQSimView (q := 97) 1 1 1 Finset.univ).map test) = 1 := by
+  intro ct s test
+  have hreal_pt (u e₀ : Fin 2 → Negacyclic ℤ 1) :
+      test (fun i : (Finset.univ : Finset (Fin 2)) => (u i.val, e₀ i.val),
+        mkCombine ct fun i => mkRefreshShare0 1 ct i (s i) (u i) (e₀ i)) =
+      decide (ct.phase s = 0) := by
+    simp only [test, mkCombine_refreshShare0, Nat.cast_one, one_smul, map_sub]
+    congr 1
+    abel_nf
+  have hsim_pt (u e₀ : Fin 2 → Negacyclic ℤ 1) :
+      test (fun i : (Finset.univ : Finset (Fin 2)) => (u i.val, e₀ i.val),
+        castPoly (q := 97) (∑ i : Fin 2, u i - ((1 : ℕ) : ℤ) • ∑ i : Fin 2, e₀ i)) = true := by
+    simp only [test, Nat.cast_one, one_smul, map_sub, decide_eq_true_eq]
+    abel
+  have hreal : (mkRefreshModQRealView 1 1 1 ct s Finset.univ).map test =
+      PMF.pure (decide (ct.phase s = 0)) := by
+    rw [mkRefreshModQRealView, _root_.PMF.map_bind]
+    refine (congrArg _ (funext fun u => ?_)).trans (_root_.PMF.bind_const _ _)
+    rw [_root_.PMF.map_comp,
+      show test ∘ _ = Function.const _ (decide (ct.phase s = 0)) from funext (hreal_pt u),
+      PMF.map_const]
+  have hsim : (mkRefreshModQSimView (q := 97) 1 1 1 Finset.univ).map test = PMF.pure true := by
+    rw [mkRefreshModQSimView, _root_.PMF.map_bind]
+    refine (congrArg _ (funext fun u => ?_)).trans (_root_.PMF.bind_const _ _)
+    rw [_root_.PMF.map_comp,
+      show test ∘ _ = Function.const _ true from funext (hsim_pt u), PMF.map_const]
+  have hne : ct.phase s ≠ 0 := by decide
+  rw [hreal, hsim, decide_eq_false hne]
+  simp [Cslib.Crypto.Game.advantage, Cslib.Crypto.Game.succProbability]
 
 end Cslib.Crypto.RLWE.MultiKey
