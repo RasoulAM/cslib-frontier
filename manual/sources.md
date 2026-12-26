@@ -10396,6 +10396,14 @@ Majority voting recovers the whole membership word except with probability at mo
 The multi-tape machine outputs signed parity instructions feeding a strict majority, giving a De Morgan circuit with error at most `ε` except with probability at most `1/10`.
 The learner `spectrumSampleLearner` uses the circuit model of Definition 3.27 with a singleton seed.
 At this sample count the input length and time are polynomial in `n`, `N` and `1/ε`, excluding the prior identification of the masks and expansion of the instructions into a gate list.
+§3.4, p. 80, Proposition 3.30 estimates a Fourier coefficient from uniform examples (arXiv:2105.10386v1).
+[EmpiricalTime](../CslibFrontier/MachineLearning/UniformLearning/EmpiricalTime.lean) takes a mask and separate unary precisions `a = ⌈1/ε⌉` and `b = ⌈log(2/δ)⌉` for `0 < ε, δ ≤ 1/2`.
+The first multitape machine computes a unary request for `m = 2a²b` independent uniform labeled examples.
+The second reads the mask and the example service’s framed response, counting negative signed products.
+Its unary count `r` represents `(m − 2r)/m` with the known request length.
+The error is below `ε` except with probability at most `δ`.
+Both stages together take time polynomial in `n` and `1/ε` times `log(1/δ)`, including the response length.
+The example service supplies labels and the precision inputs use the indicated finite encodings.
 §3.4, p. 82, Theorem 3.36 (for `k ≥ 1`, the functions of degree at most `k` are learnable from random examples with error `0` in time `n^k · poly(n, 2^k)`) and §3.6, p. 89, Exercise 3.36 (prove it by rounding estimates, in light of Exercise 1.11): [ExactLowDegree](../CslibFrontier/MachineLearning/UniformLearning/ExactLowDegree.lean) proves the sample-complexity step toward Theorem 3.36, following Exercise 3.36.
 It rounds each estimate to the nearest multiple of `2^{1−k}`, takes the failure probability `δ` as a parameter where the book fixes it at `1/10` (§3.4, p. 79, after Definition 3.27), and certifies the number of examples, `2 · 4^k · log(2N/δ)` for the `N` sets of at most `k` coordinates.
 Its learner is noncomputable, and the running time `n^k · poly(n, 2^k)` with a circuit as output remains open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).

@@ -63,8 +63,8 @@ instructions of `UniformLearning.LowDegreeTime` implement the same classifier.
 ## Main results
 
 * `Cslib.MachineLearning.UniformLearning.uniform_abs_empiricalCoeff_sub_ge_le`: Hoeffding
-  sample-tail step for one empirical Fourier coefficient (toward Proposition 3.30; runtime open on
-  [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131)).
+  sample-tail step for one empirical Fourier coefficient. The streaming estimator for
+  Proposition 3.30 appears in `CslibFrontier.MachineLearning.UniformLearning.EmpiricalTime`.
 * `Cslib.MachineLearning.UniformLearning.uniform_exists_abs_empiricalCoeff_sub_ge_le`: union-bound
   tail estimate across a finite family of sets.
 * `Cslib.MachineLearning.UniformLearning.uniform_lt_uniformError_signRound_empiricalCoeff_le`:
@@ -129,8 +129,7 @@ expansion. See `lowDegreeLearner_eq_spectrumCircuit` for its implementation. -/
   lowDegreeHypothesis t
 
 /-- Hoeffding sample-tail step in the proof of [O'Donnell, Proposition 3.30][ODonnell2014] on the
-noncomputable `empiricalCoeff` (not Proposition 3.30's `poly(n, 1 / γ) log (1 / δ)`-time estimator,
-which stays open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131)): from
+noncomputable `empiricalCoeff`, used by the streaming estimator in `EmpiricalTime`. From
 `m > 0` uniform random examples of `f`, the empirical coefficient on `S` deviates from `f̂(S)` by at
 least `γ` with probability at most `2 exp (-m γ² / 2)`. -/
 theorem uniform_abs_empiricalCoeff_sub_ge_le (hm : 0 < m) (f : (ι → Bool) → Bool) (S : Finset ι)
