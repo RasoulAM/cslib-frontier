@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCompleteness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulProtocolWord.NetPPT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Cost
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
@@ -2579,6 +2580,127 @@ private example (C : Finset (Fin 2)) (sp : MulSpec) :
   realize_ppt
 
 end PurePolyTimeTests
+
+section StrictPPTTests
+
+open Turing.MultiTapeTM
+
+-- External `module`-mode witnesses for `hComMulSimWord_isPPT`, `isPPT_compSim_hComMulSimWord`,
+-- and `isPPTFamily_execMachine_hComMulSimWord` at zero, identity, and superpolynomial binary
+-- capacity `cap κ = 2 ^ κ` (with `dummyAdversary` witnessing `SteadyAdversaryAdmissible`).
+private example :
+    (hComMulSimWord fun _ => 0).IsPPT hcomMulIdealNetPort hcomMulRealNetPort ∧
+      (hComMulSimWord id).IsPPT hcomMulIdealNetPort hcomMulRealNetPort ∧
+      (hComMulSimWord fun κ => 2 ^ κ).IsPPT hcomMulIdealNetPort hcomMulRealNetPort ∧
+      (compSim (hComMulSimWord fun _ => 0) (dummyAdversary 2 _ _)).IsPPT
+        hcomMulIdealNetPort hcomMulRealNetPort ∧
+      (compSim (hComMulSimWord fun κ => 2 ^ κ) (dummyAdversary 2 _ _)).IsPPT
+        hcomMulIdealNetPort hcomMulRealNetPort ∧
+      Machine.IsPPTFamily
+        (execMachine (fHComMulWord fun _ => 0).toProtocol (hComMulSimWord fun _ => 0))
+        WordInterface.empty (WordInterface.exec hcomMulPartyPort hcomMulRealNetPort) ∧
+      Machine.IsPPTFamily
+        (execMachine (fHComMulWord fun κ => 2 ^ κ).toProtocol (hComMulSimWord fun κ => 2 ^ κ))
+        WordInterface.empty (WordInterface.exec hcomMulPartyPort hcomMulRealNetPort) :=
+  let hpow := ComputableInPolyTime.binary_two_pow
+  let hdummy := steadyAdversaryAdmissible_dummy 2 hcomMulRealNetPort
+  ⟨hComMulSimWord_isPPT (.const 0),
+    hComMulSimWord_isPPT .unary_to_binary,
+    hComMulSimWord_isPPT hpow,
+    isPPT_compSim_hComMulSimWord (.const 0) hdummy,
+    isPPT_compSim_hComMulSimWord hpow hdummy,
+    isPPTFamily_execMachine_hComMulSimWord (.const 0),
+    isPPTFamily_execMachine_hComMulSimWord hpow⟩
+
+-- `eval_exec_fHComMulWord_hComMulSimWord_eq` instantiates across all four static corruption sets
+-- at superpolynomial binary capacity `cap k = 2 ^ k`.
+private example
+    (Z : Environment 2 HComMulInput HComMulOutput
+      (RoutedNetQ 2 HComMulInput HComMulCompNetQ) (RoutedNetR HComMulOutput HComMulCompNetR))
+    (κ : ℕ) (z : List Bool) :
+    let cap : ℕ → ℕ := fun k => 2 ^ k
+    (exec (fHComMulWord cap).toProtocol (hComMulSimWord cap) ∅ Z κ z).eval =
+        (exec (fHComMul cap).toProtocol (hComMulSim cap) ∅ Z κ z).eval ∧
+      (exec (fHComMulWord cap).toProtocol (hComMulSimWord cap) {0} Z κ z).eval =
+        (exec (fHComMul cap).toProtocol (hComMulSim cap) {0} Z κ z).eval ∧
+      (exec (fHComMulWord cap).toProtocol (hComMulSimWord cap) {1} Z κ z).eval =
+        (exec (fHComMul cap).toProtocol (hComMulSim cap) {1} Z κ z).eval ∧
+      (exec (fHComMulWord cap).toProtocol (hComMulSimWord cap) Finset.univ Z κ z).eval =
+        (exec (fHComMul cap).toProtocol (hComMulSim cap) Finset.univ Z κ z).eval :=
+  ⟨eval_exec_fHComMulWord_hComMulSimWord_eq _ ∅ Z κ z,
+    eval_exec_fHComMulWord_hComMulSimWord_eq _ {0} Z κ z,
+    eval_exec_fHComMulWord_hComMulSimWord_eq _ {1} Z κ z,
+    eval_exec_fHComMulWord_hComMulSimWord_eq _ Finset.univ Z κ z⟩
+
+-- The extracted `PPTCertificate` from `hComMulSimWord_isPPT` preserves its additive state-growth
+-- bound on a concrete state-changing corrupt-receiver OT activation (`C = {1}`, `cap κ = 2 ^ κ`)
+-- for every reply bound `b`.
+private example (b : ℕ) :
+    let cap : ℕ → ℕ := fun κ => 2 ^ κ
+    let C : Finset (Fin 2) := {1}
+    let sid : MulOTSID := ⟨⟨0, 1, 2, 0⟩, 0, 0⟩
+    let q : RoutedNetQ 2 HComMulInput HComMulCompNetQ :=
+      .inr (.sub 1 (.inl (1, ⟨sid, .choose true⟩)))
+    let s : HComMulSimWordState := HComMulSimWordState.init 2 1
+    let s' : HComMulSimWordState := { s with ot := { s.ot with choice := [(sid, true)] } }
+    let w := hcomMulRealNetPort.query q
+    s' ≠ s ∧
+      ∃ cert : PPTCertificate (hComMulSimWord cap)
+          (WordInterface.net hcomMulIdealNetPort) (WordInterface.net hcomMulRealNetPort),
+        ((cert.codec 1 C).enc s').length ≤
+          ((cert.codec 1 C).enc s).length + cert.growth ⟨1, b, C⟩ w := by
+  intro cap C sid q s s' w
+  refine ⟨fun h => absurd (congrArg (fun t => t.ot.choice) h) (by decide), ?_⟩
+  obtain ⟨cert⟩ := hComMulSimWord_isPPT (cap := cap) ComputableInPolyTime.binary_two_pow
+  let req : (WordInterface.net hcomMulRealNetPort).Channel × List Bool := ((), w)
+  let st : (hComMulSimWord cap 1 C).State := s
+  let st' : (hComMulSimWord cap 1 C).State := s'
+  refine ⟨cert, cert.preserve ⟨1, b, C⟩ req st
+    (hcomMulRealNetPort.reply (.inr (.inr ⟨1, .inl none⟩)), (cert.codec 1 C).enc st') ?_⟩
+  dsimp only [wordHandle, WordInterface.net, req]
+  rw [(cert.codec 1 C).decode_enc st]
+  refine OracleComp.mem_supportWith_map_iff.mpr ⟨(.inr (.inr ⟨1, .inl none⟩), st'), ?_, rfl⟩
+  have hdec : hcomMulRealNetPort.queryDecoder.decode w = q :=
+    hcomMulRealNetPort.queryDecoder.decode_enc q
+  have hstep : simHandleWord cap 1 C q s = pure (.inr (.inr ⟨1, .inl none⟩), s') := by
+    simp [q, simHandleWord, simSub1Word, C, MulOTWordState.stepIn, s, HComMulSimWordState.init, s']
+    rfl
+  change (Sum.inr (Sum.inr ⟨1, Sum.inl none⟩), s') ∈
+    OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net hcomMulIdealNetPort) b
+      (simHandleWord cap 1 C (hcomMulRealNetPort.queryDecoder.decode w) s))
+  rw [hdec, hstep, ProbOracleComp.lowerWith_pure]
+  exact Set.mem_singleton _
+
+-- Concrete `eval_exec_fHComMulWord_hComMulSimWord_eq` check on a boundary `cap = 0` execution
+-- whose environment inspects a routed adversary query and outputs `true` deterministically.
+private example :
+    let cap : ℕ → ℕ := fun _ => 0
+    let Z : Environment 2 HComMulInput HComMulOutput
+        (RoutedNetQ 2 HComMulInput HComMulCompNetQ) (RoutedNetR HComMulOutput HComMulCompNetR) :=
+      fun _ _ => do
+        let r ← queryAdv (.inl (0, .queryCommit 0))
+        pure (match r with | .inl none => true | _ => false)
+    (exec (fHComMulWord cap).toProtocol (hComMulSimWord cap) {0} Z 0 []).eval = PMF.pure true := by
+  intro cap Z
+  let M := execMachine (fHComMul cap).toProtocol (hComMulSim cap) 0 {0}
+  let s0 : M.State := (HComMulSimState.init 0 0, HComMulState.init 0 {0})
+  have hinit : M.init.eval = PMF.pure s0 := by
+    simp [M, s0, execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+      hComMulSim, fHComMul, IdealFunctionality.toProtocol, cap]
+  have hq : Machine.closeEval ((M.handle (.inr (.inl (0, .queryCommit 0)))).run s0) =
+      PMF.pure (.inl none, s0) := by
+    refine (closeEval_execMachine_ideal_inr (fHComMul cap) (hComMulSim cap) 0 {0}
+      (.inl (0, .queryCommit 0)) (HComMulSimState.init 0 0) (HComMulState.init 0 {0})).trans ?_
+    dsimp only [fHComMul] at M ⊢
+    simp [hComMulSim, StateT.run, ProbOracleComp.runWith_pure, PMF.pure_map, s0]
+    rfl
+  rw [eval_exec_fHComMulWord_hComMulSimWord_eq, exec, Machine.eval_run_eq_bind_closeEval,
+    hinit, PMF.pure_bind, Machine.closeEval_runFrom]
+  dsimp only [Z, queryAdv]
+  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hq, PMF.pure_bind,
+    ProbOracleComp.runWith_pure, PMF.pure_map]
+
+end StrictPPTTests
 
 end HComMulSimWordTests
 
