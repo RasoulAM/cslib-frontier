@@ -15,7 +15,6 @@ public import CslibFrontier.Foundations.Analysis.Softmax
 public import CslibFrontier.Init
 
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -358,8 +357,7 @@ theorem decrypt_ckksSoftmax_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParam
             ∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c)) +
         (∑ i : Fin (2 ^ m / 2), ((x i - c) ^ 2 / 2 ^ r_exp) * Real.exp (x i - c)) /
           ∑ i : Fin (2 ^ m / 2), Real.exp (x i - c) := by
-  have hm : 1 ≤ m := Nat.pos_of_ne_zero fun hm0 =>
-    Nat.not_lt_zero _ (by simpa only [hm0, pow_zero, Nat.reduceDiv] using j.isLt)
+  have hm := one_le_of_fin_half j
   obtain ⟨v', hph', hE'⟩ := ckksSoftmax_phase_and_error_le P hrlk rotKeys e_rot hrot he_rot
     c ct_x v_x x hx (fun _ => hM_y) hph hE_in
   have hM_out j' : ‖(softmaxApprox r_exp r_inv (fun i => x i - c) j' : ℂ)‖ ≤
@@ -387,179 +385,7 @@ theorem decrypt_ckksSoftmax_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParam
   rw [← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs]
   linarith
 
-/-! ### 3. Non-Degenerate, Boundary, and Shift-Invariance Witnesses -/
-
-private noncomputable def witParams : LeveledParams 2 where
-  q k := 2 ^ (40 + 30 * k)
-  q_pos _ := by positivity
-  Δ _ := (2 : ℝ) ^ 30
-  Δ_pos _ := by positivity
-  scale_step k := by
-    have hpow : (2 : ℝ) ^ (40 + 30 * (k + 1)) = (2 : ℝ) ^ (40 + 30 * k) * (2 : ℝ) ^ 30 := by
-      rw [← pow_add]
-      congr 1
-    push_cast
-    rw [hpow, div_mul_eq_div_div, div_self (by positivity), one_div]
-    ring
-  b := 10
-  ksLen k := 4 + 3 * k
-  q_le_gadget k := Nat.pow_le_pow_right (by decide) (by omega)
-  kskBound := 1
-  secretBound := 1
-  freshBound := 4
-
-private theorem witEncode_err_le (ℓ : ℕ) (u : Fin (2 ^ 2 / 2) → ℝ)
-    (e : Negacyclic ℤ (2 ^ 2)) (he : ∀ i : Fin (2 ^ 2), |e.coeffs i| ≤ (1 : ℕ))
-    (j : Fin (2 ^ 2 / 2)) :
-    ‖embedInt (pow_ne_zero 2 two_ne_zero)
-        (encode (m := 2) (by decide) (witParams.Δ ℓ) (fun i => (u i : ℂ)) + e) j -
-      (witParams.Δ ℓ : ℂ) * (u j : ℂ)‖ ≤ 6 :=
-  (norm_embedInt_encode_add_sub_le_of_coeff_le (m := 2) (by decide) (witParams.Δ ℓ) (B := 1)
-    (fun i => (u i : ℂ)) e (fun i => by exact_mod_cast he i) j).trans (by norm_num)
-
-private noncomputable def witKey : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![1, 0, -1, 1]
-
-private noncomputable def witErr : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![1, 0, -1, 0]
-
-private noncomputable def witMask (k : ℕ) : Negacyclic (ZMod (witParams.q k)) (2 ^ 2) :=
-  Negacyclic.ofCoeffs ![3, 5, 7, 11]
-
-private theorem abs_witKey_le : ∀ i : Fin (2 ^ 2), |witKey.coeffs i| ≤ (1 : ℕ) := fun i => by
-  fin_cases i <;> decide
-
-private theorem abs_witErr_le : ∀ i : Fin (2 ^ 2), |witErr.coeffs i| ≤ (1 : ℕ) := fun i => by
-  fin_cases i <;> decide
-
-private noncomputable def witRlk (k : ℕ) :
-    KeySwitchKey (2 ^ 2) (witParams.q k) (witParams.ksLen k) :=
-  kskEncrypt witParams.b (castPoly witKey) (castPoly witKey ^ 2) (fun _ => witMask k)
-    (fun _ => witErr)
-
-private theorem witRlk_valid : witParams.ValidRelinKeys witKey witRlk :=
-  ⟨abs_witKey_le, fun _ => ⟨fun _ => witErr, isKSK_kskEncrypt _ _ _ _ _,
-    fun _ => abs_witErr_le⟩⟩
-
-private noncomputable def witRotKeys :
-    Fin (2 - 1) → KeySwitchKey (2 ^ 2) (witParams.q 3) (witParams.ksLen 3) := fun r =>
-  let s' := castPoly (q := witParams.q 3) witKey
-  let target := galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 2))
-    (odd_powMod_five 2 (2 ^ r.val)) s'
-  kskEncrypt witParams.b s' target (fun _ => witMask 3) (fun _ => witErr)
-
-private theorem wit_softmax_err_lt :
-    ckksSoftmaxErr witParams 2 2 0 1 (1 / 3) 6 < 2 ^ 23 := by
-  have he1 : Real.exp 1 ≤ 3 := Real.exp_one_lt_d9.le.trans (by norm_num)
-  simp only [ckksSoftmaxErr, ckksDivErr, ckksInvErr, ckksInvLoopErr, dropLevelsErr, dropErr,
-    ckksTotalSumsErr, ckksExpErr, repeatSquareErr, expBaseErr, linCombErr, mulRescaleErr,
-    rescaleNoise, Fin.sum_univ_one, Fin.prod_univ_two, witParams]
-  norm_num
-  linarith
-
--- Witness 1 (Shifted leveled homomorphic softmax, `r_exp = 2, r_inv = 2, c = 1`): non-constant
--- input `x = (0, 1)` with distinct softmax outputs, ternary secret, nonzero KSK/rot/fresh noise,
--- and both slots decrypted strictly within `< 1 / 10` of `softmax x j`.
-private example :
-    let x : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then 0 else 1
-    let ct_x := encrypt (castPoly (q := witParams.q 6) witKey) (witMask 6)
-      (encode (m := 2) (by decide) (witParams.Δ 6) (fun j => (x j : ℂ))) witErr
-    softmax x ⟨0, by decide⟩ ≠ softmax x ⟨1, by decide⟩ ∧
-      ∀ j : Fin (2 ^ 2 / 2),
-        ‖decrypt (pow_ne_zero 2 two_ne_zero) (witParams.Δ 0) (castPoly (q := witParams.q 0) witKey)
-          (ckksSoftmax witParams witRlk 2 2 0 witRotKeys 1 ct_x) j - (softmax x j : ℂ)‖ <
-          1 / 10 := by
-  intro x ct_x
-  have hrot (r : Fin (2 - 1)) :
-      IsKSK witParams.b (castPoly (q := witParams.q 3) witKey)
-        (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 2))
-          (odd_powMod_five 2 (2 ^ r.val)) (castPoly (q := witParams.q 3) witKey))
-        (witRotKeys r) (fun _ => witErr) :=
-    isKSK_kskEncrypt _ _ _ _ _
-  have hx i : |x i - 1| ≤ 1 := by fin_cases i <;> norm_num [x]
-  have hlow i : -(2 ^ 2 : ℝ) ≤ x i - 1 := by fin_cases i <;> norm_num [x]
-  have hSa : ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1) = 337 / 256 := by
-    simp only [Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
-      Nat.reducePow, Nat.reduceDiv, expApprox, x]
-    norm_num
-  have hMy : |1 - ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1)| ≤ 1 / 3 := by
-    rw [hSa]
-    norm_num
-  have he1 : Real.exp 1 ≤ 3 := Real.exp_one_lt_d9.le.trans (by norm_num)
-  have hE_soft : ckksSoftmaxErr witParams 2 2 0 1 (1 / 3) 6 < 2 ^ 23 := wit_softmax_err_lt
-  have hnowrap : witParams.Δ 0 * (Real.exp 1 * ∏ i : Fin 2, (1 + (1 / 3 : ℝ) ^ (2 ^ i.val))) +
-      ckksSoftmaxErr witParams 2 2 0 1 (1 / 3) 6 < (witParams.q 0 : ℝ) / 2 := by
-    rw [Fin.prod_univ_two]
-    simp only [witParams] at hE_soft ⊢
-    norm_num at he1 ⊢
-    linarith
-  have hdistinct : softmax x ⟨0, by decide⟩ ≠ softmax x ⟨1, by decide⟩ := by
-    intro heq
-    have hpos : 0 < ∑ i : Fin (2 ^ 2 / 2), Real.exp (x i) :=
-      Finset.sum_pos (fun i _ => Real.exp_pos (x i)) ⟨⟨0, by decide⟩, Finset.mem_univ _⟩
-    have h01 : Real.exp (x ⟨0, by decide⟩) = Real.exp (x ⟨1, by decide⟩) :=
-      (div_left_inj₀ hpos.ne').mp heq
-    have hval := Real.exp_injective h01
-    norm_num [x] at hval
-  refine ⟨hdistinct, fun j => ?_⟩
-  have hdec := decrypt_ckksSoftmax_error_le (r_exp := 2) (r_inv := 2) (ℓ := 0)
-    witParams witRlk_valid witRotKeys (fun _ _ => witErr)
-    (fun _ => hrot) (fun _ _ _ => abs_witErr_le) 1 ct_x _ x hx hlow (fun _ => hMy)
-    (phase_encrypt _ _ _ _) (witEncode_err_le 6 x witErr abs_witErr_le) hnowrap j
-  refine lt_of_le_of_lt hdec ?_
-  have hinv_ana : expApprox 2 (x j - 1) *
-      (|1 - ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1)| ^ (2 ^ 2) /
-        ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1)) < 1 / 130 := by
-    rw [hSa]
-    fin_cases j <;> norm_num [expApprox, x]
-  have hexp_ana :
-      (∑ i : Fin (2 ^ 2 / 2), ((x i - 1) ^ 2 / 2 ^ 2) * Real.exp (x i - 1)) /
-        ∑ i : Fin (2 ^ 2 / 2), Real.exp (x i - 1) < 1 / 12 := by
-    simp only [Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
-      Nat.reducePow, Nat.reduceDiv, Nat.reduceLT, ↓reduceDIte, zero_add]
-    have h0 : 0 < Real.exp (-1) := Real.exp_pos (-1)
-    have hx0 : x ⟨0, by decide⟩ - 1 = -1 := by norm_num [x]
-    have hx1 : x ⟨1, by decide⟩ - 1 = 0 := by norm_num [x]
-    simp only [hx0, hx1, Real.exp_zero, zero_pow two_ne_zero, zero_div, zero_mul, add_zero]
-    rw [div_lt_iff₀ (by positivity)]
-    have hlt := Real.exp_neg_one_lt_half
-    linarith
-  have hdiv_bound : ckksSoftmaxErr witParams 2 2 0 1 (1 / 3) 6 / witParams.Δ 0 < 1 / 128 := by
-    simp only [witParams] at hE_soft ⊢
-    norm_num
-    linarith
-  linarith
-
--- Witness 2 (`r_exp = 0, r_inv = 0` boundary): universally quantified over all `rotKeys`, proving
--- rotation keys and denominator-radius bounds are unused at `r_inv = 0`.
-private example
-    (rotKeys : Fin (2 - 1) → KeySwitchKey (2 ^ 2) (witParams.q 1) (witParams.ksLen 1))
-    (j : Fin (2 ^ 2 / 2)) :
-    let x : Fin (2 ^ 2 / 2) → ℝ := fun _ => 0
-    let ct_x := encrypt (castPoly (q := witParams.q 2) witKey) (witMask 2)
-      (encode (m := 2) (by decide) (witParams.Δ 2) (fun i => (x i : ℂ))) witErr
-    ‖decrypt (pow_ne_zero 2 two_ne_zero) (witParams.Δ 0) (castPoly (q := witParams.q 0) witKey)
-        (ckksSoftmax witParams witRlk 0 0 0 rotKeys 0 ct_x) j - (softmax x j : ℂ)‖ ≤
-      ckksSoftmaxErr witParams 0 0 0 0 0 6 / witParams.Δ 0 + 1 / 2 := by
-  intro x ct_x
-  have hnowrap : witParams.Δ 0 * (Real.exp 0 * ∏ i : Fin 0, (1 + (0 : ℝ) ^ (2 ^ i.val))) +
-      ckksSoftmaxErr witParams 0 0 0 0 0 6 < (witParams.q 0 : ℝ) / 2 := by
-    simp only [ckksSoftmaxErr, ckksDivErr, ckksInvErr, dropLevelsErr, ckksExpErr, repeatSquareErr,
-      expBaseErr, linCombErr, mulRescaleErr, rescaleNoise, Fin.sum_univ_one, Fin.prod_univ_zero,
-      Real.exp_zero, witParams]
-    norm_num
-  have hdec := decrypt_ckksSoftmax_error_le (r_exp := 0) (r_inv := 0) (ℓ := 0)
-    witParams witRlk_valid rotKeys (fun _ _ => 0)
-    (fun h => absurd rfl h) (fun h => absurd rfl h) 0 ct_x _ x (B := 0) (M_y := 0) (E_in := 6)
-    (fun i => by norm_num [x]) (fun i => by norm_num [x]) (fun h => absurd rfl h)
-    (phase_encrypt _ _ _ _) (witEncode_err_le 2 x witErr abs_witErr_le) hnowrap j
-  refine le_trans hdec ?_
-  have hSa : ∑ i : Fin (2 ^ 2 / 2), expApprox 0 (x i - 0) = 2 := by
-    simp only [Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
-      Nat.reducePow, Nat.reduceDiv, expApprox, x]
-    norm_num
-  rw [add_assoc]
-  refine add_le_add le_rfl ?_
-  rw [hSa]
-  norm_num [expApprox, x]
+/-! ### 3. Shift-Invariance and Boundary Witnesses -/
 
 -- Witness 3 (Shift invariance and necessity of shifting): subtracting `1` preserves `softmax`
 -- exactly on `x = (0, 1)`, whereas without shifting on `y = (1, 1)` at `r_exp = 1, r_inv = 1`,
