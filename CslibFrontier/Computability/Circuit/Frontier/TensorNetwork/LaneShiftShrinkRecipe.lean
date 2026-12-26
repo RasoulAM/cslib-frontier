@@ -48,33 +48,6 @@ local notation "rel" => relativeBundleOrder step.geometry
 
 open Cslib.ForMathlib.Fin
 
-private theorem demand_of_endpoint {X T L : Type} [AddGroup T] {d : ℕ}
-    {G : Geometry X T L d} (O : G.BundleOrder) (first : Bool) (v : Position X T L)
-    (e : Dart X T L d) (touch : G.place first e = v ∨ G.place first (G.move e) = v) :
-    ∃ m : G.LocalMap first v, O.DemandDart m.motif e := by
-  by_cases both : G.thick e = true ∧ G.thick (G.move e) = true
-  · let a : G.Heavy := ⟨e, both⟩
-    let b := G.heavyBundle a
-    obtain ⟨i, hi⟩ := (O.heavy b).surjective ⟨a, rfl⟩
-    have dart : O.abArc b i = e := congrArg (fun x => x.val.val) hi
-    let k : Fin (3 * quarter d) := ⟨i.val, by omega⟩
-    obtain ⟨p, hp⟩ : ∃ p, G.roleSite first (O.motifOrder (b, k))
-        (SixPartyLayout.site first p) = v := by
-      rw [← dart] at touch
-      exact touch.elim (fun h => ⟨.a, (O.place_abArc_eq_roleSite first true b k i).symm.trans h⟩)
-        (fun h => ⟨.b, (O.place_abArc_eq_roleSite first false b k i).symm.trans h⟩)
-    refine ⟨⟨⟨(O.motifOrder (b, k), _), hp⟩, p, rfl⟩, .inl ⟨i, ?_⟩⟩
-    change e = O.abArc (O.motifOrder.symm (O.motifOrder (b, k))).1 i
-    rw [Equiv.symm_apply_apply, dart]
-  · let m : G.Motif := ⟨e, by cases h : G.thick e <;> simp_all⟩
-    have cover : G.place first (G.thinEnd m) = v ∨ G.place first (G.otherEnd m) = v := by
-      unfold thinEnd otherEnd
-      split <;> first | exact touch.symm | exact touch
-    obtain ⟨p, hp⟩ : ∃ p, G.roleSite first m (SixPartyLayout.site first p) = v :=
-      cover.elim (fun h => ⟨.c, (G.place_thinEnd first m).symm.trans h⟩) fun h => ⟨.d, h⟩
-    refine ⟨⟨⟨(m, _), hp⟩, p, rfl⟩, .inr ?_⟩
-    exact (congrArg Subtype.val (O.motifOrder.apply_symm_apply m)).symm
-
 private theorem received_of_local_widths
     (width : ∀ m : step.geometry.LocalMap step.layout here,
       term'.width (step.geometry.shiftMotif t m.motif) = term.width m.motif) :
@@ -140,13 +113,13 @@ theorem shrinkRecipe_shift {mc : ℕ}
     funext s
     cases s with
     | inl i =>
-      obtain ⟨m, hm⟩ := demand_of_endpoint rel step.layout here (incidentDart u.val i)
+      obtain ⟨m, hm⟩ := (rel).exists_localMap_demandDart step.layout here (incidentDart u.val i)
         (.inl u.property)
       change (step.inputNetwork N').width (incidentDart (shiftOld t u.val) i) = _
       rw [incidentDart_laneShift]
       exact demand m _ hm
     | inr i =>
-      obtain ⟨m, hm⟩ := demand_of_endpoint rel step.layout here
+      obtain ⟨m, hm⟩ := (rel).exists_localMap_demandDart step.layout here
         (step.geometry.move.symm (incidentDart u.val i))
         (.inr (by rw [Equiv.apply_symm_apply]; exact u.property))
       change (step.inputNetwork N').width
