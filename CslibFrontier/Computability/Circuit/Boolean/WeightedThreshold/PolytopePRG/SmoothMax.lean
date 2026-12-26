@@ -7,8 +7,9 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Calculus.LipschitzSmoothing
+public import CslibFrontier.Foundations.Analysis.Softmax
+public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import CslibFrontier.Foundations.Analysis.Calculus.Taylor
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
@@ -51,7 +52,7 @@ section SmoothMax
 
 /-- The softmax probability distribution `p_j = exp (β * u j) / ∑ k, exp (β * u k)`. -/
 @[expose] noncomputable def softmax {m : ℕ} (β : ℝ) (u : Fin m → ℝ) (j : Fin m) : ℝ :=
-  Real.exp (β * u j) / ∑ k : Fin m, Real.exp (β * u k)
+  Cslib.ForMathlib.softmax (fun k => β * u k) j
 
 /-- Exact third partial derivative tensor `∂_j ∂_k ∂_l smax β u`
 ([ChernozhukovChetverikovKato2013, Lemma A.2]). -/
@@ -70,17 +71,18 @@ theorem continuous_smax {m : ℕ} (hm : 0 < m) (β : ℝ) :
     Continuous (smax β : (Fin m → ℝ) → ℝ) :=
   continuous_const.mul (Continuous.log (by fun_prop) fun x => (sum_exp_pos hm β x).ne')
 
-theorem softmax_pos {m : ℕ} (hm : 0 < m) (β : ℝ) (u : Fin m → ℝ) (j : Fin m) :
+theorem softmax_pos {m : ℕ} (_hm : 0 < m) (β : ℝ) (u : Fin m → ℝ) (j : Fin m) :
     0 < softmax β u j :=
-  div_pos (Real.exp_pos _) (sum_exp_pos hm β u)
+  Cslib.ForMathlib.softmax_pos (fun k => β * u k) j
 
 theorem softmax_nonneg {m : ℕ} (β : ℝ) (u : Fin m → ℝ) (j : Fin m) :
     0 ≤ softmax β u j :=
-  div_nonneg (Real.exp_pos _).le (sum_nonneg fun _ _ => (Real.exp_pos _).le)
+  Cslib.ForMathlib.softmax_nonneg (fun k => β * u k) j
 
 theorem sum_softmax {m : ℕ} (hm : 0 < m) (β : ℝ) (u : Fin m → ℝ) :
-    ∑ j : Fin m, softmax β u j = 1 := by
-  simp only [softmax, ← sum_div, div_self (sum_exp_pos hm β u).ne']
+    ∑ j : Fin m, softmax β u j = 1 :=
+  let _ : Nonempty (Fin m) := ⟨⟨0, hm⟩⟩
+  Cslib.ForMathlib.sum_softmax_eq_one (fun k => β * u k)
 
 /-- Lower sandwich of `smax`: every coordinate `u j` is at most `smax β u` when `β > 0`. -/
 theorem le_smax {m : ℕ} {β : ℝ} (hβ : 0 < β) (u : Fin m → ℝ) (j : Fin m) :
@@ -228,12 +230,12 @@ private theorem hasDerivAt_smax_and_softmax_line {m : ℕ} (hm : 0 < m) {β : �
   have hg₁_div (t : ℝ) : g₁ t =
       (∑ k : Fin m, Real.exp (β * (u k + t * v k)) * v k) /
         ∑ k : Fin m, Real.exp (β * (u k + t * v k)) := by
-    simp only [g₁, p, softmax, div_mul_eq_mul_div, ← sum_div]
+    simp only [g₁, p, softmax, Cslib.ForMathlib.softmax, div_mul_eq_mul_div, ← sum_div]
   refine ⟨fun t => (((hS_d t).log (hS_ne t)).const_mul β⁻¹).congr_deriv ?_,
     fun j t => ((hexp_d j t).div (hS_d t) (hS_ne t)).congr_deriv ?_⟩
   · rw [hg₁_div t]
     field_simp [hβ.ne', hS_ne t]
-  · dsimp only [p, softmax]
+  · dsimp only [p, softmax, Cslib.ForMathlib.softmax]
     rw [hg₁_div t]
     field_simp [hS_ne t]
 

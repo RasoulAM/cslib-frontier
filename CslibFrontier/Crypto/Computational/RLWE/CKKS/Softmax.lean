@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ExpApprox
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox
+public import CslibFrontier.Foundations.Analysis.Softmax
 public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.TotalSums
@@ -31,13 +32,12 @@ Composes `ckksExp`
 `ckksDiv` (`CslibFrontier/Crypto/Computational/RLWE/CKKS/InverseApprox.lean`) into a leveled
 homomorphic CKKS softmax evaluation with shift invariance (background: [CheonKimKimSong2017]):
 
-1. **Real softmax and analytic error bound** (`softmax`, `softmax_pos`, `softmax_apply_le_one`,
-   `sum_softmax_eq_one`, `softmax_sub_const`, `softmaxApprox`, `abs_softmaxApprox_sub_softmax_le`):
-   defines `softmax x j = Real.exp (x j) / ∑ i, Real.exp (x i)`, proves positivity, unit bound,
-   normalization, and exact pointwise shift invariance `softmax (fun i => x i - c) j = softmax x j`,
-   and bounds the composed approximation
-   `expApprox r_exp (x j) * invApprox r_inv (∑ i, expApprox r_exp (x i))` with no upper cap on `x`
-   and no `|1 - S| ≤ 1 / 2` cap.
+1. **Analytic softmax approximation** (`softmaxApprox`, `abs_softmaxApprox_sub_softmax_le`):
+   reuses the shared unscaled real softmax (`Cslib.ForMathlib.softmax` in
+   `CslibFrontier/Foundations/Analysis/Softmax.lean`, together with `softmax_pos`,
+   `softmax_apply_le_one`, `sum_softmax_eq_one`, and `softmax_sub_const`), and bounds the composed
+   approximation `expApprox r_exp (x j) * invApprox r_inv (∑ i, expApprox r_exp (x i))` with no
+   upper cap on `x` and no `|1 - S| ≤ 1 / 2` cap.
 2. **Leveled homomorphic softmax** (`ckksSumErr`, `ckksSoftmaxErr`, `ckksSoftmax`,
    `ckksSoftmax_phase_and_error_le`, `decrypt_ckksSoftmax_error_le`): subtracts a public real shift
    `c` at level `ℓ + 1 + r_inv + r_exp + 1`, evaluates `ckksExp` to level `ℓ_sum := ℓ + 1 + r_inv`,
@@ -70,7 +70,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.softmax`: real softmax `Real.exp (x j) / ∑ i, Real.exp (x i)`.
 * `Cslib.Crypto.RLWE.CKKS.softmaxApprox`: real composition of `expApprox r_exp` and
   `invApprox r_inv`.
 * `Cslib.Crypto.RLWE.CKKS.ckksSumErr`, `Cslib.Crypto.RLWE.CKKS.ckksSoftmaxErr`: `@[expose]`
@@ -80,14 +79,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.CKKS.softmax_pos`, `Cslib.Crypto.RLWE.CKKS.softmax_apply_le_one`,
-  `Cslib.Crypto.RLWE.CKKS.sum_softmax_eq_one`, `Cslib.Crypto.RLWE.CKKS.softmax_sub_const`: basic
-  properties and exact shift invariance of `softmax`.
-* `Cslib.Crypto.RLWE.CKKS.abs_softmaxApprox_sub_softmax_le`: exact analytic error bound for
-  `softmaxApprox` against `softmax`.
+* `Cslib.Crypto.RLWE.CKKS.abs_softmaxApprox_sub_softmax_le`: analytic error bound for
+  `softmaxApprox` against `Cslib.ForMathlib.softmax`.
 * `Cslib.Crypto.RLWE.CKKS.ckksSoftmax_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksSoftmax_error_le`: phase, canonical-embedding, and decryption
-  error bounds for `ckksSoftmax` against `softmax x j`.
+  error bounds for `ckksSoftmax` against `Cslib.ForMathlib.softmax x j`.
 
 ## References
 
@@ -103,41 +99,9 @@ public section
 namespace Cslib.Crypto.RLWE.CKKS
 
 open Cslib Cslib.Crypto.RLWE
+open Cslib.ForMathlib (softmax softmax_pos softmax_apply_le_one softmax_sub_const)
 
-/-! ### 1. Real Softmax and Analytic Approximation Bound -/
-
-/-- Real softmax `Real.exp (x j) / ∑ i, Real.exp (x i)`. -/
-@[expose] noncomputable def softmax {n : ℕ} (x : Fin n → ℝ) (j : Fin n) : ℝ :=
-  Real.exp (x j) / ∑ i : Fin n, Real.exp (x i)
-
-/-- Every entry of `softmax x` is strictly positive. -/
-theorem softmax_pos {n : ℕ} (x : Fin n → ℝ) (j : Fin n) : 0 < softmax x j :=
-  div_pos (Real.exp_pos (x j))
-    (Finset.sum_pos (fun i _ => Real.exp_pos (x i)) ⟨j, Finset.mem_univ j⟩)
-
-/-- Every entry of `softmax x` is at most `1`. -/
-theorem softmax_apply_le_one {n : ℕ} (x : Fin n → ℝ) (j : Fin n) : softmax x j ≤ 1 := by
-  have hS : 0 < ∑ i : Fin n, Real.exp (x i) :=
-    Finset.sum_pos (fun i _ => Real.exp_pos (x i)) ⟨j, Finset.mem_univ j⟩
-  exact (div_le_one hS).mpr
-    (Finset.single_le_sum (fun i _ => (Real.exp_pos (x i)).le) (Finset.mem_univ j))
-
-/-- For any nonempty input (`n ≠ 0`), the entries of `softmax x` sum to `1`. -/
-theorem sum_softmax_eq_one {n : ℕ} (hn : n ≠ 0) (x : Fin n → ℝ) :
-    ∑ j : Fin n, softmax x j = 1 := by
-  have hne : (Finset.univ : Finset (Fin n)).Nonempty :=
-    ⟨⟨0, Nat.pos_of_ne_zero hn⟩, Finset.mem_univ _⟩
-  have hS : (∑ i : Fin n, Real.exp (x i)) ≠ 0 :=
-    (Finset.sum_pos (fun i _ => Real.exp_pos (x i)) hne).ne'
-  simp only [softmax, ← Finset.sum_div, div_self hS]
-
-/-- Exact shift invariance of `softmax`: subtracting a constant `c` from every entry leaves
-`softmax` unchanged. -/
-theorem softmax_sub_const {n : ℕ} (x : Fin n → ℝ) (c : ℝ) (j : Fin n) :
-    softmax (fun i => x i - c) j = softmax x j := by
-  have hc : (Real.exp c)⁻¹ ≠ 0 := inv_ne_zero (Real.exp_pos c).ne'
-  simp only [softmax, sub_eq_add_neg, Real.exp_add, Real.exp_neg, ← Finset.sum_mul,
-    mul_div_mul_right _ _ hc]
+/-! ### 1. Analytic Softmax Approximation Bound -/
 
 /-- Real composition of `expApprox r_exp` and `invApprox r_inv` approximating `softmax`. -/
 @[expose] noncomputable def softmaxApprox {n : ℕ} (r_exp r_inv : ℕ) (x : Fin n → ℝ) (j : Fin n) :
@@ -145,10 +109,10 @@ theorem softmax_sub_const {n : ℕ} (x : Fin n → ℝ) (c : ℝ) (j : Fin n) :
   expApprox r_exp (x j) * invApprox r_inv (∑ i : Fin n, expApprox r_exp (x i))
 
 /-- Analytic error bound for `softmaxApprox r_exp r_inv x j` against `softmax x j`: holds for
-all `r_exp, r_inv : ℕ` and all `x` with `-(2 ^ r_exp : ℝ) < x i`, with no upper cap on `x` and no
+all `r_exp, r_inv : ℕ` and all `x` with `-(2 ^ r_exp : ℝ) ≤ x i`, with no upper cap on `x` and no
 domain cap on `∑ i, expApprox r_exp (x i)`. -/
 theorem abs_softmaxApprox_sub_softmax_le {n r_exp r_inv : ℕ} (x : Fin n → ℝ) (j : Fin n)
-    (hlow : ∀ i : Fin n, -(2 ^ r_exp : ℝ) < x i) :
+    (hlow : ∀ i : Fin n, -(2 ^ r_exp : ℝ) ≤ x i) :
     |softmaxApprox r_exp r_inv x j - softmax x j| ≤
       expApprox r_exp (x j) *
           (|1 - ∑ i : Fin n, expApprox r_exp (x i)| ^ (2 ^ r_inv) /
@@ -159,50 +123,52 @@ theorem abs_softmaxApprox_sub_softmax_le {n r_exp r_inv : ℕ} (x : Fin n → �
   set Ej := Real.exp (x j)
   set Sa := ∑ i : Fin n, expApprox r_exp (x i)
   set S := ∑ i : Fin n, Real.exp (x i)
-  have hej : 0 < ej := expApprox_pos (hlow j)
-  have hSa : 0 < Sa := Finset.sum_pos (fun i _ => expApprox_pos (hlow i)) ⟨j, Finset.mem_univ j⟩
+  have h2 : (0 : ℝ) < 2 ^ r_exp := by positivity
+  have he_nn (i : Fin n) : 0 ≤ expApprox r_exp (x i) :=
+    pow_nonneg (by
+      rw [one_add_div h2.ne']
+      exact div_nonneg (by linarith [hlow i]) h2.le) _
   have hS : 0 < S := Finset.sum_pos (fun i _ => Real.exp_pos (x i)) ⟨j, Finset.mem_univ j⟩
-  have hinv : |ej * invApprox r_inv Sa - ej / Sa| =
-      ej * (|1 - Sa| ^ (2 ^ r_inv) / Sa) := by
-    rw [div_eq_mul_inv, ← mul_sub, abs_mul, abs_of_pos hej, ← Real.norm_eq_abs,
-      norm_invApprox_sub_inv_eq r_inv hSa.ne', Real.norm_eq_abs, Real.norm_eq_abs, abs_of_pos hSa]
-  have hterm (i : Fin n) := exp_sub_expApprox_bounds (hlow i).le
-  have hdiff_nn : 0 ≤ S - Sa := by
-    rw [show S - Sa = ∑ i : Fin n, (Real.exp (x i) - expApprox r_exp (x i)) by
-      rw [Finset.sum_sub_distrib]]
-    exact Finset.sum_nonneg fun i _ => (hterm i).1
-  have hdiff_le : S - Sa ≤ ∑ i : Fin n, (x i ^ 2 / 2 ^ r_exp) * Real.exp (x i) := by
-    rw [show S - Sa = ∑ i : Fin n, (Real.exp (x i) - expApprox r_exp (x i)) by
-      rw [Finset.sum_sub_distrib]]
-    exact Finset.sum_le_sum fun i _ => (hterm i).2
-  have hej_le_Sa : ej ≤ Sa :=
-    Finset.single_le_sum (fun i _ => (expApprox_pos (hlow i)).le) (Finset.mem_univ j)
-  have hEj_diff_le : Ej - ej ≤ S - Sa := by
-    rw [show S - Sa = ∑ i : Fin n, (Real.exp (x i) - expApprox r_exp (x i)) by
-      rw [Finset.sum_sub_distrib]]
-    exact Finset.single_le_sum (fun i _ => (hterm i).1) (Finset.mem_univ j)
-  have hrat : |ej / Sa - Ej / S| ≤ (S - Sa) / S := by
-    have hrewrite : ej / Sa - Ej / S =
-        (ej * (S - Sa) - (Ej - ej) * Sa) / (Sa * S) := by
-      field_simp [hSa.ne', hS.ne']
-      ring
-    rw [hrewrite, abs_div, abs_of_pos (mul_pos hSa hS),
-      show (S - Sa) / S = ((S - Sa) * Sa) / (Sa * S) by field_simp [hSa.ne', hS.ne']]
-    refine div_le_div_of_nonneg_right ?_ (mul_pos hSa hS).le
-    rw [abs_le]
-    have hA0 : 0 ≤ ej * (S - Sa) := mul_nonneg hej.le hdiff_nn
-    have hB0 : 0 ≤ (Ej - ej) * Sa := mul_nonneg (hterm j).1 hSa.le
-    have hA1 : ej * (S - Sa) ≤ (S - Sa) * Sa := by
-      rw [mul_comm (S - Sa) Sa]
-      exact mul_le_mul_of_nonneg_right hej_le_Sa hdiff_nn
-    have hB1 : (Ej - ej) * Sa ≤ (S - Sa) * Sa :=
-      mul_le_mul_of_nonneg_right hEj_diff_le hSa.le
-    constructor <;> linarith
-  have hexp : |ej / Sa - softmax x j| ≤
-      (∑ i : Fin n, (x i ^ 2 / 2 ^ r_exp) * Real.exp (x i)) / S :=
-    hrat.trans (div_le_div_of_nonneg_right hdiff_le hS.le)
-  exact (abs_sub_le (softmaxApprox r_exp r_inv x j) (ej / Sa) (softmax x j)).trans
-    (add_le_add hinv.le hexp)
+  rcases (show 0 ≤ Sa from Finset.sum_nonneg fun i _ => he_nn i).eq_or_lt with hSa0 | hSa
+  · have hzero (i : Fin n) : expApprox r_exp (x i) = 0 :=
+      (Finset.sum_eq_zero_iff_of_nonneg fun k _ => he_nn k).mp hSa0.symm i (Finset.mem_univ i)
+    have hcoeff (i : Fin n) : x i ^ 2 / 2 ^ r_exp = (2 : ℝ) ^ r_exp := by
+      have hbase : 1 + x i / 2 ^ r_exp = 0 := eq_zero_of_pow_eq_zero (hzero i)
+      have hxi : x i = -(2 ^ r_exp : ℝ) := by
+        field_simp [h2.ne'] at hbase
+        linarith
+      rw [hxi]
+      field_simp [h2.ne']
+    have hnum : (∑ i : Fin n, (x i ^ 2 / 2 ^ r_exp) * Real.exp (x i)) / S = (2 : ℝ) ^ r_exp := by
+      simp only [hcoeff, ← Finset.mul_sum]
+      exact mul_div_cancel_right₀ _ hS.ne'
+    simp only [softmaxApprox, ej, hzero j, zero_mul, zero_sub, abs_neg,
+      abs_of_pos (softmax_pos x j), zero_add, hnum]
+    exact (softmax_apply_le_one x j).trans (one_le_pow₀ (by norm_num))
+  · have hinv : |ej * invApprox r_inv Sa - ej / Sa| = ej * (|1 - Sa| ^ (2 ^ r_inv) / Sa) := by
+      rw [div_eq_mul_inv, ← mul_sub, abs_mul, abs_of_nonneg (he_nn j), ← Real.norm_eq_abs,
+        norm_invApprox_sub_inv_eq r_inv hSa.ne', Real.norm_eq_abs, Real.norm_eq_abs, abs_of_pos hSa]
+    have hterm (i : Fin n) := exp_sub_expApprox_bounds (hlow i)
+    have hdiff_eq : S - Sa = ∑ i : Fin n, (Real.exp (x i) - expApprox r_exp (x i)) :=
+      (Finset.sum_sub_distrib _ _).symm
+    have hdiff_nn : 0 ≤ S - Sa := hdiff_eq ▸ Finset.sum_nonneg fun i _ => (hterm i).1
+    have hdiff_le : S - Sa ≤ ∑ i : Fin n, (x i ^ 2 / 2 ^ r_exp) * Real.exp (x i) :=
+      hdiff_eq ▸ Finset.sum_le_sum fun i _ => (hterm i).2
+    have hrat : |ej / Sa - Ej / S| ≤ (S - Sa) / S := by
+      have hrewrite : ej / Sa - Ej / S = (ej * (S - Sa) - (Ej - ej) * Sa) / (Sa * S) := by
+        field_simp [hSa.ne', hS.ne']
+        ring
+      rw [hrewrite, abs_div, abs_of_pos (mul_pos hSa hS),
+        show (S - Sa) / S = ((S - Sa) * Sa) / (Sa * S) by field_simp [hSa.ne', hS.ne']]
+      refine div_le_div_of_nonneg_right (abs_le.mpr ?_) (mul_pos hSa hS).le
+      have hA1 : ej * (S - Sa) ≤ (S - Sa) * Sa := mul_comm Sa (S - Sa) ▸
+        mul_le_mul_of_nonneg_right
+          (Finset.single_le_sum (fun i _ => he_nn i) (Finset.mem_univ j)) hdiff_nn
+      have hB1 : (Ej - ej) * Sa ≤ (S - Sa) * Sa := mul_le_mul_of_nonneg_right
+        (hdiff_eq ▸ Finset.single_le_sum (fun i _ => (hterm i).1) (Finset.mem_univ j)) hSa.le
+      constructor <;> nlinarith [he_nn j, (hterm j).1, hdiff_nn, hSa.le]
+    exact (abs_sub_le (softmaxApprox r_exp r_inv x j) (ej / Sa) (softmax x j)).trans
+      (add_le_add hinv.le (hrat.trans (div_le_div_of_nonneg_right hdiff_le hS.le)))
 
 /-! ### 2. Leveled Homomorphic CKKS Softmax -/
 
@@ -380,7 +346,7 @@ theorem decrypt_ckksSoftmax_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParam
     (c : ℝ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r_inv + r_exp + 1)))
     (v_x : Negacyclic ℤ (2 ^ m)) (x : Fin (2 ^ m / 2) → ℝ) {B M_y E_in : ℝ}
     (hx : ∀ i, |x i - c| ≤ B)
-    (hlow : ∀ i, -(2 ^ r_exp : ℝ) < x i - c)
+    (hlow : ∀ i, -(2 ^ r_exp : ℝ) ≤ x i - c)
     (hM_y : r_inv ≠ 0 → |1 - ∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c)| ≤ M_y)
     (hph : ct_x.phase (castPoly (q := P.q (ℓ + 1 + r_inv + r_exp + 1)) s_key) =
       castPoly (q := P.q (ℓ + 1 + r_inv + r_exp + 1)) v_x)
@@ -407,13 +373,10 @@ theorem decrypt_ckksSoftmax_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParam
     have h1 := abs_expApprox_le_exp_of_abs_le (r := r_exp) (hx j')
     have h2 : |invApprox r_inv (∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c))| ≤
         ∏ i : Fin r_inv, (1 + M_y ^ (2 ^ i.val)) := by
-      rcases eq_or_ne r_inv 0 with rfl | hr
-      · simp
-      · rw [← Real.norm_eq_abs]
-        refine (norm_invApprox_le r_inv _).trans
-          (Finset.prod_le_prod₀ (fun _ _ => by positivity) fun i _ => ?_)
-        rw [Real.norm_eq_abs]
-        exact add_le_add_right (pow_le_pow_left₀ (abs_nonneg _) (hM_y hr) _) 1
+      simpa only [Real.norm_eq_abs] using
+        norm_invApprox_le_of_le (K := ℝ) (r := r_inv)
+          (z := ∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c))
+          (fun hr => by simpa only [Real.norm_eq_abs] using hM_y hr)
     exact mul_le_mul h1 h2 (abs_nonneg _) (Real.exp_pos B).le
   have hnw i : |(v'.coeffs i : ℝ)| < (P.q ℓ : ℝ) / 2 :=
     (abs_coeffs_int_le_of_approx hm (P.Δ_pos ℓ).le v'
@@ -517,7 +480,7 @@ private example :
         (witRotKeys r) (fun _ => witErr) :=
     isKSK_kskEncrypt _ _ _ _ _
   have hx i : |x i - 1| ≤ 1 := by fin_cases i <;> norm_num [x]
-  have hlow i : -(2 ^ 2 : ℝ) < x i - 1 := by fin_cases i <;> norm_num [x]
+  have hlow i : -(2 ^ 2 : ℝ) ≤ x i - 1 := by fin_cases i <;> norm_num [x]
   have hSa : ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1) = 337 / 256 := by
     simp only [Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
       Nat.reducePow, Nat.reduceDiv, expApprox, x]
