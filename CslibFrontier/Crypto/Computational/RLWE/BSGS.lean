@@ -74,9 +74,11 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.sum_ite_val_eq_zero`: indicator sum over nonzero indices of `Fin n`.
 * `Cslib.Crypto.RLWE.phase_automorph_scaled_le`: `η`-scaled phase and `ℓ_∞` noise bound for
   `automorphKeySwitch` (covering `η = 0`).
-* `Cslib.Crypto.RLWE.totalSumsPoly_eq_sum`, `Cslib.Crypto.RLWE.totalSumsCt_phase_eq`,
-  `Cslib.Crypto.RLWE.totalSumsCt_phase_and_noise_le`: binary-doubling identity, `η`-scaled phase
-  decomposition, and geometric `ℓ_∞` noise bound for `totalSumsCt` with `k ≠ 0 →` modulus guards.
+* `Cslib.Crypto.RLWE.totalSumsPoly_eq_sum`, `Cslib.Crypto.RLWE.abs_totalSumsPoly_le`,
+  `Cslib.Crypto.RLWE.totalSumsCt_phase_eq`,
+  `Cslib.Crypto.RLWE.totalSumsCt_phase_and_noise_le`: binary-doubling identity, `ℓ_∞` coefficient
+  bound, `η`-scaled phase decomposition, and geometric `ℓ_∞` noise bound for `totalSumsCt` with
+  `k ≠ 0 →` modulus guards.
 
 ## References
 
@@ -368,7 +370,8 @@ theorem totalSumsCt_phase_eq {m q : ℕ} (b ℓ η B_ksk k : ℕ)
   refine ⟨e_ks, ?_, hbd⟩
   rw [hph_out, ← mapPoly_totalSumsPoly, map_sub, natCast_zsmul, map_nsmul, Nat.cast_smul_eq_nsmul]
 
-private theorem abs_totalSumsPoly_le {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
+/-- `ℓ_∞` coefficient bound for `totalSumsPoly m k`: scales the input bound `B` by `2 ^ k`. -/
+theorem abs_totalSumsPoly_le {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
     (hp : ∀ i : Fin (2 ^ m), |p.coeffs i| ≤ B) :
     ∀ i : Fin (2 ^ m), |(totalSumsPoly m k p).coeffs i| ≤ (2 ^ k * B : ℕ) := by
   induction k with

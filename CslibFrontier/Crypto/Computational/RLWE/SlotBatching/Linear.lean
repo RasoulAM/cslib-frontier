@@ -81,6 +81,10 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.SlotBatching.bsgsDiag_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.SlotBatching.fullLinear_phase_and_noise_le`: unified `η`-scaled phase and
   key-switching noise bounds for `bsgsDiag` and `fullLinear`.
+* `Cslib.Crypto.RLWE.SlotBatching.abs_add_swap_le`: `ℓ_∞` coefficient bound `2 * B` for
+  `p + τ_{2 * 2 ^ m - 1} p`.
+* `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_rowSum_poly`: plaintext column-rotation sum equals
+  the per-row slot sum in every slot.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_bsgsPoly`: plaintext BSGS diagonal sum equals
   rowwise `Matrix.mulVec` when `n₂ * n₁ = 2 ^ m / 2`.
 * `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_rowSum`,
@@ -289,7 +293,8 @@ private theorem abs_sum_galois_le {m k B : ℕ} {p : Negacyclic ℤ (2 ^ m)}
       (fun r _ => abs_galoisAutomorph_le (Odd.pow odd_five)
         (coprime_odd_two_pow (Odd.pow odd_five)) hp i)
 
-private theorem abs_add_swap_le {m B : ℕ} {p : Negacyclic ℤ (2 ^ m)} (hp : ∀ i, |p.coeffs i| ≤ B)
+/-- `ℓ_∞` coefficient bound `2 * B` for adding the row-swap conjugate `τ_{2 * 2 ^ m - 1} p`. -/
+theorem abs_add_swap_le {m B : ℕ} {p : Negacyclic ℤ (2 ^ m)} (hp : ∀ i, |p.coeffs i| ≤ B)
     (i : Fin (2 ^ m)) :
     |(p + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p).coeffs i| ≤
       ((2 * B : ℕ) : ℤ) := by
@@ -567,7 +572,9 @@ theorem fullLinear_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η
 
 /-! ### Plaintext Slotwise Identities -/
 
-private theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+/-- Summing the `2 ^ (m - 1)` column rotations `τ_{5 ^ r} a` recovers the per-row slot sum
+`∑ c : Fin (2 ^ m / 2), batchEquiv hm ζ hprim a row c` in every slot. -/
+theorem batchEquiv_rowSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (a : Negacyclic (ZMod t) (2 ^ m))
     (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     batchEquiv hm ζ hprim

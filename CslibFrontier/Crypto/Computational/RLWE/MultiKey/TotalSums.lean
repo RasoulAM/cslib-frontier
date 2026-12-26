@@ -286,57 +286,6 @@ private theorem mkTotalSum_phase_and_noise_le {n m q : ℕ} (hm : 1 ≤ m)
       exact_mod_cast hstep
     linarith [hrs_bd l, hsw_bd l]
 
-private theorem abs_totalSumsPoly_bound {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
-    (hp : ∀ i : Fin (2 ^ m), |p.coeffs i| ≤ B) (i : Fin (2 ^ m)) :
-    |(totalSumsPoly m k p).coeffs i| ≤ (2 ^ k * B : ℕ) := by
-  rw [totalSumsPoly_eq_sum]
-  have h := Negacyclic.abs_sum_coeffs_le Finset.univ
-    (fun r : Fin (2 ^ k) => galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) p) i
-    (fun r _ => abs_galoisAutomorph_le (Odd.pow odd_five)
-      ((Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m) hp i)
-  simpa [Finset.sum_const, nsmul_eq_mul] using h
-
-private theorem abs_add_swap_bound {m B : ℕ} {p : Negacyclic ℤ (2 ^ m)}
-    (hp : ∀ i : Fin (2 ^ m), |p.coeffs i| ≤ B) (i : Fin (2 ^ m)) :
-    |(p + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p).coeffs i| ≤
-      (2 * B : ℕ) := by
-  have hcop : Nat.Coprime (2 * 2 ^ m - 1) (2 ^ m) :=
-    (Nat.coprime_two_right.mpr (odd_two_mul_two_pow_sub_one m)).pow_right m
-  have hsw := abs_galoisAutomorph_le (odd_two_mul_two_pow_sub_one m) hcop hp i
-  have htri : |(p + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p).coeffs i| ≤
-      |p.coeffs i| +
-        |(galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p).coeffs i| := by
-    simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
-  have := hp i
-  push_cast
-  linarith
-
-private theorem batchEquiv_rowSum_bound {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (a : Negacyclic (ZMod t) (2 ^ m))
-    (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    SlotBatching.batchEquiv hm ζ hprim
-        (∑ r : Fin (2 ^ (m - 1)), galoisAutomorph (5 ^ r.val) (Odd.pow odd_five) a) row col =
-      ∑ c : Fin (2 ^ m / 2), SlotBatching.batchEquiv hm ζ hprim a row c := by
-  have hdim : 2 ^ m / 2 = 2 ^ (m - 1) := by
-    obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : m ≠ 0)
-    simp [pow_succ']
-  simp only [map_sum, Finset.sum_apply, SlotBatching.batchEquiv_galois_five_pow]
-  refine Finset.sum_equiv (Equiv.ofBijective
-    (fun r : Fin (2 ^ (m - 1)) => SlotBatching.rotCol r.val col)
-    ((Fintype.bijective_iff_injective_and_card _).mpr ⟨fun r₁ r₂ h => ?_, by simp [hdim]⟩))
-    (by simp) (by simp)
-  have hv := congrArg Fin.val h
-  simp only [SlotBatching.rotCol_val] at hv
-  have hmod : ∀ r : Fin (2 ^ (m - 1)), (col.val + r.val) % (2 ^ m / 2) =
-      if col.val + r.val < 2 ^ m / 2 then col.val + r.val else col.val + r.val - 2 ^ m / 2 :=
-    fun r => by
-      split_ifs with hlt
-      · exact Nat.mod_eq_of_lt hlt
-      · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-  rw [hmod, hmod] at hv
-  apply Fin.ext
-  split_ifs at hv <;> omega
-
 /-- Multi-key BGV 1-round smudged decryption of the row sum `mkTotalSumsCt b ℓ rotKeys ct`: every
 column of row `row` recovers `∑ c : Fin (2 ^ m / 2), u row c`. Guards `hq_decomp` by
 `1 < m → n ≠ 0 →` and derives `0 < q` from `hdec`. -/
@@ -375,7 +324,7 @@ theorem batchEquiv_mkRowSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 �
     (by
       rw [map_add, mapPoly_totalSumsPoly, hmu, castPoly_smul_self, add_zero])
     (fun l => by
-      have h1 := abs_totalSumsPoly_bound (m - 1) hv l
+      have h1 := abs_totalSumsPoly_le (m - 1) hv l
       have h2 := BGV.abs_natSmul_coeffs_le (t := t)
         (fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l
       have htri : |(totalSumsPoly m (m - 1) v + (t : ℤ) • e_ks).coeffs l| ≤
@@ -383,7 +332,7 @@ theorem batchEquiv_mkRowSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 �
         simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
       exact (htri.trans (add_le_add h1 h2)).trans_eq (Nat.cast_add _ _).symm) hsm hdec
   dsimp only
-  rw [hdec_eq, totalSumsPoly_eq_sum, batchEquiv_rowSum_bound hm ζ hprim,
+  rw [hdec_eq, totalSumsPoly_eq_sum, SlotBatching.batchEquiv_rowSum_poly hm ζ hprim,
     RingEquiv.apply_symm_apply]
 
 /-- Multi-key BGV 1-round smudged decryption of `mkTotalSum`: every slot across both rows recovers
@@ -436,7 +385,7 @@ theorem batchEquiv_mkTotalSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 
         mapPoly_totalSumsPoly, hmu, castPoly_smul_self, add_zero])
     (fun l => by
       have hvt : |v_tot.coeffs l| ≤ (2 ^ m * B_v : ℕ) :=
-        (abs_add_swap_bound (abs_totalSumsPoly_bound (m - 1) hv) l).trans_eq
+        (SlotBatching.abs_add_swap_le (abs_totalSumsPoly_le (m - 1) hv) l).trans_eq
           (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm]))
       have h3 := BGV.abs_natSmul_coeffs_le (t := t)
         (fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l
@@ -492,10 +441,10 @@ theorem batchEquiv_mkRowSum_bfvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 �
       rw [show totalSumsPoly m (m - 1) ((BFV.delta q t : ℤ) • BFV.plainLift m0) =
           (BFV.delta q t : ℤ) • m_int by
         simp only [totalSumsPoly_eq_sum, m_int, Finset.smul_sum, galoisAutomorph_smul]])
-    (abs_totalSumsPoly_bound (m - 1) (BFV.abs_plainLift_le m0)) hbd_out hsm hdec
+    (abs_totalSumsPoly_le (m - 1) (BFV.abs_plainLift_le m0)) hbd_out hsm hdec
   dsimp only
   rw [hdec', mapPoly_totalSumsPoly, BFV.castPoly_plainLift,
-    totalSumsPoly_eq_sum, batchEquiv_rowSum_bound hm ζ hprim,
+    totalSumsPoly_eq_sum, SlotBatching.batchEquiv_rowSum_poly hm ζ hprim,
     RingEquiv.apply_symm_apply]
 
 /-- Multi-key BFV 1-round smudged decryption of `mkTotalSum`: routes directly through
@@ -550,8 +499,8 @@ theorem batchEquiv_mkTotalSum_bfvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 
           (BFV.delta q t : ℤ) • m_rs by
         simp only [totalSumsPoly_eq_sum, m_rs, Finset.smul_sum, galoisAutomorph_smul],
         galoisAutomorph_smul, ← map_add, ← smul_add])
-    (fun l => (abs_add_swap_bound
-      (abs_totalSumsPoly_bound (m - 1) (BFV.abs_plainLift_le m0)) l).trans_eq
+    (fun l => (SlotBatching.abs_add_swap_le
+      (abs_totalSumsPoly_le (m - 1) (BFV.abs_plainLift_le m0)) l).trans_eq
       (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm])))
     hbd_out hsm hdec
   dsimp only
