@@ -21,9 +21,11 @@ import CslibFrontier.Probability.PMF.Support
 # Shared Tail-Peel Helpers for RLWE Decoding-Error Games
 
 Provides scheme-neutral outer-measure union-bound peel lemmas shared by RLWE probabilistic
-decoding-error games (`CslibFrontier/Crypto/Computational/RLWE/BFV/PolyEvalBSGSNoise.lean` and
-`CslibFrontier/Crypto/Computational/RLWE/BFV/CompareNoise.lean`; background: [Brakerski2012],
-[FanVercauteren2012]):
+decoding-error games (`CslibFrontier/Crypto/Computational/RLWE/BFV/PolyEvalBSGSNoise.lean`,
+`CslibFrontier/Crypto/Computational/RLWE/BFV/CompareNoise.lean`,
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/BootstrapNoise.lean`, and
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirBootstrapNoise.lean`; background:
+[Brakerski2012], [FanVercauteren2012]):
 
 * `Cslib.Crypto.RLWE.not_deg_of_ne`: any distinct pair in `Negacyclic (ZMod t) d` rules out
   the subsingleton plaintext-ring cases `d = 0 ∨ t = 1`.

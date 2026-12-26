@@ -406,7 +406,7 @@ theorem succProbability_shamirBgvRefreshDecodeErrorGame_le_of_subgaussian
 `B_e`-supported `errLaw` by `Negacyclic.ofCoeffs fun _ => ((q / t : ℕ) : ℤ)` when `¬ t ∣ q` and
 `[NeZero d]` shifts the recovered plaintext by `-(q : ZMod t) ≠ 0` on every supported draw. -/
 theorem succProbability_shamirBgvRefreshDecodeErrorGame_shift_eq_one
-    {d t q Q k n B_u B_e B₀ B₁ : ℕ} [Fact q.Prime] [NeZero d] [NeZero t] (hdvd : ¬ t ∣ q)
+    {d t q Q k n B_u B_e B₀ B₁ : ℕ} [Fact q.Prime] [NeZero d] (hdvd : ¬ t ∣ q)
     (hkn : k < n) (hnq : n < q) (hcop : Nat.Coprime (Nat.factorial n) t)
     (r : Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))
     (s : Negacyclic (ZMod q) d) (S : Finset (Fin n)) (hS : k + 1 ≤ S.card)
@@ -426,6 +426,13 @@ theorem succProbability_shamirBgvRefreshDecodeErrorGame_shift_eq_one
     let e_shift : Negacyclic ℤ d := Negacyclic.ofCoeffs fun _ => ((q / t : ℕ) : ℤ)
     (shamirBgvRefreshDecodeErrorGame B_u hkn hnq hcop r s S s' s'_share a a'
       (errLaw.map (· + e_shift)) e₀Law e₁Law m).succProbability = 1 := by
+  have : NeZero t := ⟨fun ht => by
+    subst ht
+    have hfac : 0 < Nat.factorial n ^ 2 := pow_pos (Nat.factorial_pos n) 2
+    have hqpos : 0 < q := (Fact.out : q.Prime).pos
+    have h1 : q ≤ Nat.factorial n ^ 2 * q := Nat.le_mul_of_pos_left q hfac
+    simp only [Nat.zero_div, zero_mul, add_zero, zero_add, Nat.mod_zero] at hq
+    omega⟩
   intro e_shift
   unfold shamirBgvRefreshDecodeErrorGame
   refine succProbability_threeBind_eq_one_of_fail _ _ _ _ _ fun e' he' e₀ he₀ e₁ he₁ u hu => ?_
