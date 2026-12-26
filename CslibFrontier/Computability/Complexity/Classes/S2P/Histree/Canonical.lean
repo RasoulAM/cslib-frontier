@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Classes.S2P.Histree.Eval
+import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
 
 /-!
 # Canonical post-order `Histree` construction
@@ -41,11 +42,7 @@ open Classical in
 private noncomputable def lexMinPreimage (C : List Bool → List Bool) (N : ℕ)
     (target : List Bool) : Option (List Bool) :=
   if h : ∃ x : List Bool, x.length = N ∧ C x = target then
-    let hex : ∃ v : ℕ, ∃ x : List Bool, x.length = N ∧ C x = target ∧
-        BitString.binaryValue x = v :=
-      let ⟨x, hx, hCx⟩ := h
-      ⟨_, x, hx, hCx, rfl⟩
-    some (BitString.binaryWord N (Nat.find hex))
+    some (BitString.exists_isLeastBinary h).choose
   else none
 
 private theorem lexMinPreimage_eq_none_iff {C : List Bool → List Bool} {N : ℕ}
@@ -67,19 +64,8 @@ private theorem lexMinPreimage_eq_some_spec {C : List Bool → List Bool} {N : �
   unfold lexMinPreimage at h
   split_ifs at h with hex
   obtain ⟨rfl⟩ := Option.some.inj h
-  classical
-  let hex' : ∃ v : ℕ, ∃ y : List Bool, y.length = N ∧ C y = target ∧
-      BitString.binaryValue y = v :=
-    let ⟨y, hy, hCy⟩ := hex
-    ⟨_, y, hy, hCy, rfl⟩
-  obtain ⟨y, hy, hCy, hbv⟩ := Nat.find_spec hex'
-  have hlt : Nat.find hex' < 2 ^ N := hbv ▸ hy ▸ BitString.binaryValue_lt_two_pow y
-  have hword : BitString.binaryWord N (Nat.find hex') = y :=
-    BitString.binaryValue_injective_of_length_eq
-      ((BitString.length_binaryWord hlt).trans hy.symm)
-      ((BitString.binaryValue_binaryWord N _).trans hbv.symm)
-  exact ⟨BitString.length_binaryWord hlt, hword ▸ hCy, fun x' hx' hCx' =>
-    (BitString.binaryValue_binaryWord N _).symm ▸ Nat.find_min' hex' ⟨x', hx', hCx', rfl⟩⟩
+  obtain ⟨⟨hx, hCx⟩, hmin⟩ := (BitString.exists_isLeastBinary hex).choose_spec
+  exact ⟨hx, hCx, fun x' hx' hCx' => hmin x' ⟨hx', hCx'⟩⟩
 
 private noncomputable def buildSubtree (C : List Bool → List Bool) (N : ℕ)
     (f : List Bool → List Bool) (pref : List Bool) : ℕ →

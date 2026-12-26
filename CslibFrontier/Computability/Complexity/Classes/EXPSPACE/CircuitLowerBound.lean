@@ -68,7 +68,7 @@ private def IsShannonHard (n N : ℕ) (T : List Bool) : Prop :=
 lexicographically first truth table of length `2 ^ n` whose De Morgan circuit complexity exceeds
 `2 ^ n / (n + 1)` (empty on lengths where no such table exists). -/
 def shannonHardLanguage : Language Bool :=
-  {x | ∃ T, IsFirstHardTable (IsShannonHard x.length (2 ^ x.length)) T ∧
+  {x | ∃ T, BitString.IsLeastBinary (IsShannonHard x.length (2 ^ x.length)) T ∧
     MCSP.tableValue T x = true}
 
 /-- **`shannonHardLanguage` lies in `EXPSPACE encBits`.** -/
@@ -102,7 +102,7 @@ theorem eventually_shannon_lt_complexity_slice :
       2 ^ n / (n + 1) < complexity interpretation (single (shannonHardLanguage.slice n)) := by
   obtain ⟨M₀, hM₀⟩ := exists_shannonHard_div_of_ge (c := 1) le_rfl
   filter_upwards [eventually_ge_atTop M₀] with n hn
-  obtain ⟨T, hT⟩ := exists_isFirstHardTable (Hard := IsShannonHard n (2 ^ n))
+  obtain ⟨T, hT⟩ := BitString.exists_isLeastBinary (P := IsShannonHard n (2 ^ n))
     (by simpa [IsShannonHard] using hM₀ n hn)
   have hslice : shannonHardLanguage.slice n = MCSP.tableFunction n T :=
     funext (slice_firstHardTableLanguage (proj := id)

@@ -8,13 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.PPoly
-public import CslibFrontier.Computability.Complexity.Classes.HardTable
 public import CslibFrontier.Computability.Complexity.Classes.NP.Image
 public import CslibFrontier.Computability.Complexity.Classes.PH
 public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Computability.Complexity.Problems.SAT
 public import CslibFrontier.Computability.MCSP.NP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
+public import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
+import CslibFrontier.Computability.Complexity.Classes.HardTable
 import CslibFrontier.Computability.Complexity.Classes.HardTable.Sigma3
 import CslibFrontier.Computability.Complexity.Classes.Inclusions
 import CslibFrontier.Computability.Complexity.Classes.PH.KarpLipton
@@ -151,7 +152,7 @@ def IsHard (k n : ℕ) (T : List Bool) : Prop :=
 first hard truth table, give `true`. The slices at the lengths without hard truth tables are
 empty. -/
 def language (k : ℕ) : Language Bool :=
-  {x | ∃ T, IsFirstHardTable (IsHard k x.length) T ∧
+  {x | ∃ T, BitString.IsLeastBinary (IsHard k x.length) T ∧
     MCSP.tableValue T (x.take (arity k x.length)) = true}
 
 /-- **Shannon's counting argument**: hard truth tables exist at all large lengths. -/
@@ -171,7 +172,7 @@ theorem eventually_exists_isHard (k : ℕ) : ∀ᶠ n in atTop, ∃ T, IsHard k 
 /-- The slices of Kannan's language need more than `threshold k n - 2` gates where a hard truth
 table exists on at most `n` inputs. -/
 private theorem threshold_lt_complexity_slice {k n : ℕ} {T : List Bool}
-    (hT : IsFirstHardTable (IsHard k n) T) (hm : arity k n ≤ n) :
+    (hT : BitString.IsLeastBinary (IsHard k n) T) (hm : arity k n ≤ n) :
     threshold k n < complexity interpretation (single ((language k).slice n)) + 2 :=
   hT.1.2.trans_le (complexity_tableFunction_le_slice_firstHardTable
     (m := arity k) (fun _ => Iff.rfl) (fun _ h => h.1) hT hm)
@@ -181,7 +182,7 @@ theorem language_notMem_SIZE (k c : ℕ) : language k ∉ SIZE fun n => c * (n +
   intro hL
   obtain ⟨n, ⟨T, hT⟩, hm, hc⟩ := ((eventually_exists_isHard k).and
     ((eventually_arity_le k).and (eventually_ge_atTop (c + 2)))).exists
-  obtain ⟨T, hT⟩ := exists_isFirstHardTable ⟨T, hT⟩
+  obtain ⟨T, hT⟩ := BitString.exists_isLeastBinary ⟨T, hT⟩
   have hlt := threshold_lt_complexity_slice hT hm
   have hle := hL n
   have hpow : (c + 3) * (n + 1) ^ k ≤ threshold k n := by
@@ -195,7 +196,7 @@ gates for every large `n`. -/
 theorem eventually_lt_complexity_slice (k : ℕ) :
     ∀ᶠ n in atTop, (n + 1) ^ k < complexity interpretation (single ((language k).slice n)) := by
   filter_upwards [eventually_exists_isHard k, eventually_arity_le k] with n hT hm
-  obtain ⟨T, hT⟩ := exists_isFirstHardTable hT
+  obtain ⟨T, hT⟩ := BitString.exists_isLeastBinary hT
   have hlt := threshold_lt_complexity_slice hT hm
   have hpos : 1 ≤ (n + 1) ^ k := Nat.one_le_pow _ _ (by omega)
   have hn : 4 ≤ n + 1 := by
@@ -249,7 +250,7 @@ theorem language_mem_SigmaP_three (k : ℕ) :
     (proj := fun x => x.take (arity k x.length))
     (refuter := fun x T c => MCSP.tableVerifier ((T, threshold k x.length), c))
     (Hard := fun x T => IsHard k x.length T)
-    (fun x => by simp [language, IsFirstHardTable])
+    (fun x => by simp [language])
     (const true)
     (binary_to_unary_bounded (by polytime [arity]) (by polytime) fun x =>
       two_pow_arity_le k x.length)

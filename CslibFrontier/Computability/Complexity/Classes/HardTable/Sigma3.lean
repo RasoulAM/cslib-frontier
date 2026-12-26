@@ -10,8 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.PH
 public import CslibFrontier.Computability.MCSP.NP
+public import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import Mathlib.Tactic.Ring
@@ -93,7 +93,7 @@ theorem isAlternatingVerifier_firstHardSigma3 {α : Type} {enc : α ↪ List Boo
     {proj : α → List Bool} {refuter : α → List Bool → List Bool → Bool}
     {Hard : α → List Bool → Prop} {L : Set α}
     (hL : ∀ x, x ∈ L ↔ chk x = true ∧
-      ∃ T, (Hard x T ∧ ∀ T', Hard x T' → BitString.binaryValue T ≤ BitString.binaryValue T') ∧
+      ∃ T, BitString.IsLeastBinary (Hard x) T ∧
         MCSP.tableValue T (proj x) = true)
     (hlen_le : ∀ x, chk x = true → tableLen x ≤ tablePoly.eval (enc x).length)
     (hHard_len : ∀ x T, chk x = true → Hard x T → T.length = tableLen x)
@@ -230,7 +230,7 @@ theorem firstHardSigma3_mem_SigmaP_three {α : Type} {enc : α ↪ List Bool}
     {proj : α → List Bool} {refuter : α → List Bool → List Bool → Bool}
     {Hard : α → List Bool → Prop} {L : Set α}
     (hL : ∀ x, x ∈ L ↔ chk x = true ∧
-      ∃ T, (Hard x T ∧ ∀ T', Hard x T' → BitString.binaryValue T ≤ BitString.binaryValue T') ∧
+      ∃ T, BitString.IsLeastBinary (Hard x) T ∧
         MCSP.tableValue T (proj x) = true)
     (hchk_pt : ComputableInPolyTime chk enc encBool)
     (htableLen_pt : ComputableInPolyTime tableLen enc encUnary)

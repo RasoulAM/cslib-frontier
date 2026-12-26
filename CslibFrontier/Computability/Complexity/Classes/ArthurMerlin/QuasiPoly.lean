@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.QuasiPPoly
 public import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Exp
 public import CslibFrontier.Computability.Complexity.Classes.EXPSPACE.CircuitLowerBound
 public import CslibFrontier.Computability.Complexity.Classes.HardTable
+public import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
 import CslibFrontier.Computability.Complexity.Classes.Time.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.TwoPow
 import CslibFrontier.Foundations.Data.Nat.LogRpow
@@ -231,7 +232,7 @@ private theorem eventually_exists_isQHard (k : ℕ) :
 evaluates on the first `m = (Nat.log 2 (n + 2)) ^ (k + 1)` bits the lexicographically first
 `m`-input truth table whose De Morgan circuit complexity exceeds `2 ^ m / (m + 1)`. -/
 def qShannonHardLanguage (k : ℕ) : Language Bool :=
-  {x | ∃ T, IsFirstHardTable (IsQHard k x.length (2 ^ qArity k x.length)) T ∧
+  {x | ∃ T, BitString.IsLeastBinary (IsQHard k x.length (2 ^ qArity k x.length)) T ∧
     MCSP.tableValue T (x.take (qArity k x.length)) = true}
 
 /-- Quasipolynomial space padding from `PSPACE`: for any polynomial-time unary-computable
@@ -277,7 +278,7 @@ theorem firstHardTableLanguage_mem_QPSPACE
         u.length ≤ certLength (qPadInEnc (x, 2 ^ arity x.length)).length
           (qPadInEnc (x, 2 ^ arity x.length)).length ∧
         ∀ extra, ver ((T, thresh x.length (2 ^ arity x.length)), u ++ extra) = true) :
-    ({x : List Bool | ∃ T, IsFirstHardTable (Hard x.length (2 ^ arity x.length)) T ∧
+    ({x : List Bool | ∃ T, BitString.IsLeastBinary (Hard x.length (2 ^ arity x.length)) T ∧
       MCSP.tableValue T (x.take (arity x.length)) = true} : Set (List Bool)) ∈
       QPSPACE encBits := by
   convert setOf_mem_QPSPACE_of_mem_PSPACE_pad harity_pt (fun x => harity_le x.length)
@@ -305,7 +306,7 @@ theorem eventually_qShannon_lt_complexity_slice (k : ℕ) :
       2 ^ (Nat.log 2 (n + 2)) ^ (k + 1) / ((Nat.log 2 (n + 2)) ^ (k + 1) + 1) <
         complexity interpretation (single ((qShannonHardLanguage k).slice n)) + 2 := by
   filter_upwards [eventually_exists_isQHard k, eventually_qArity_le k] with n hex hm
-  obtain ⟨T, hT⟩ := exists_isFirstHardTable hex
+  obtain ⟨T, hT⟩ := BitString.exists_isLeastBinary hex
   exact hT.1.2.trans_le
     (complexity_tableFunction_le_slice_firstHardTable (m := qArity k)
       (Hard := fun r => IsQHard k r (2 ^ qArity k r)) (fun _ => Iff.rfl) (fun _ h => h.1) hT hm)

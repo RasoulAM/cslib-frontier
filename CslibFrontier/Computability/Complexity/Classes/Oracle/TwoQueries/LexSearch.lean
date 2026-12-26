@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.TwoQueries.Search
 public import CslibFrontier.Computability.Complexity.Classes.P
 public import CslibFrontier.Foundations.Data.BitString.List.Binary
+public import CslibFrontier.Foundations.Data.BitString.List.LeastBinary
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Closure
 import CslibFrontier.Tactic.PolyTime
 
@@ -19,12 +20,13 @@ import CslibFrontier.Tactic.PolyTime
 The search of `Cslib.Complexity.TwoQueries.srch` puts `false` first: it appends `false` to the
 prefix found so far whenever the prefix with `false` still has an extension to a witness. With
 answers that are right on the questions it asks, the result is therefore not only a witness
-(`Cslib.Complexity.TwoQueries.srch_mem`) but the smallest one, in the sense that every prefix of it
-is at most the prefix of the same length of any other witness, as binary numbers
-(`Cslib.Complexity.TwoQueries.srch_lexmin`). The algorithm of [Fortnow2026, Section 5.4] finds the
-last step `i*` of a chain that has an accepting certificate by a binary search followed by a prefix
-search; the next layers of the formalization use this one search instead, for the smallest
-complement of `i`, which gives the largest `i` and a certificate for it at once.
+(`Cslib.Complexity.TwoQueries.srch_mem`) but the smallest one under `Cslib.BitString.binaryValue`
+(`Cslib.Complexity.TwoQueries.srch_lexmin`), hence an `Cslib.BitString.IsLeastBinary` witness
+(from which equal-length prefix inequalities follow via
+`Cslib.BitString.IsLeastBinary.binaryValue_take_le`). The algorithm of [Fortnow2026, Section 5.4]
+finds the last step `i*` of a chain that has an accepting certificate by a binary search followed
+by a prefix search; the next layers of the formalization use this one search instead, for the
+smallest complement of `i`, which gives the largest `i` and a certificate for it at once.
 
 With the oracle `encCNF '' SAT` the search is polynomial time, and the oracle also decides whether
 a witness exists (`Cslib.Complexity.TwoQueries.exists_lexmin_search`).
@@ -49,20 +51,6 @@ namespace Cslib.Complexity.TwoQueries
 open Cslib.Logic.PL Cslib.BitString Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
 
 section Lexmin
-
-/-- The first `m` bits of the prefix built by `k ≥ m` steps are the prefix built by `m` steps. -/
-private theorem take_iterate_snoc (d : Str → Bool) {k m : ℕ} (hm : m ≤ k) :
-    ((fun s : Str => s ++ [!d s])^[k] []).take m = (fun s : Str => s ++ [!d s])^[m] [] := by
-  induction k with
-  | zero =>
-    obtain rfl : m = 0 := by omega
-    rfl
-  | succ k ih =>
-    rcases Nat.lt_or_ge m (k + 1) with h | h
-    · rw [Function.iterate_succ_apply']
-      rw [List.take_append_of_le_length (by rw [length_iterate_snoc]; omega), ih (by omega)]
-    · obtain rfl : m = k + 1 := by omega
-      exact List.take_of_length_le (by rw [length_iterate_snoc])
 
 /-- The prefix search, with answers `d s = true` whenever `s ++ [false]` is a prefix of `y`, is at
 most `y` at every length. -/
@@ -102,36 +90,21 @@ private theorem lexmin_key (d : Str → Bool) {y : Str}
       · simp only [Bool.not_true, Bool.toNat_false]
         omega
 
-variable {α : Type} {ℓ : Polynomial ℕ} {f : Str × Str → Str}
-
 /-- **The search finds the least witness**: when the decision procedure answers `true` on the
-questions `s ++ [false]` that are prefixes of a witness `y` of the length of the search, every
-prefix of the result has a value at most that of the prefix of the same length of `y`. -/
-theorem srch_lexmin {D : α → Str → Bool} {xof : α → Str} {a : α} {y : Str}
+questions `s ++ [false]` that are prefixes of a witness `y` of the length of the search, the
+result has `binaryValue` at most that of `y`. -/
+theorem srch_lexmin {α : Type} {ℓ : Polynomial ℕ} {f : Str × Str → Str}
+    {D : α → Str → Bool} {xof : α → Str} {a : α} {y : Str}
     (hy : y.length = ℓ.eval (xof a).length)
     (hD : ∀ s : Str, s.length < y.length → s ++ [false] <+: y →
-      D a (f (xof a, s ++ [false])) = true) (m : ℕ) :
-    binaryValue ((srch ℓ f D xof a).take m) ≤ binaryValue (y.take m) := by
-  obtain ⟨d, hdd⟩ : ∃ d : Str → Bool, ∀ s, d s = D a (f (xof a, s ++ [false])) :=
-    ⟨_, fun _ => rfl⟩
-  have hd : ∀ s : Str, s.length < y.length → s ++ [false] <+: y → d s = true :=
-    fun s h1 h2 => by rw [hdd]; exact hD s h1 h2
-  have hs : srch ℓ f D xof a = (fun s : Str => s ++ [!d s])^[y.length] [] := by
-    rw [hy, srch]
-    simp only [hdd]
-  rcases Nat.lt_or_ge y.length m with hm | hm
-  · rw [hs, List.take_of_length_le (by rw [length_iterate_snoc]; omega),
-      List.take_of_length_le hm.le]
-    have := lexmin_key d hd y.length le_rfl
-    rwa [List.take_length] at this
-  · rw [hs, take_iterate_snoc d hm]
-    exact lexmin_key d hd m hm
+      D a (f (xof a, s ++ [false])) = true) :
+    binaryValue (srch ℓ f D xof a) ≤ binaryValue y := by
+  simpa only [srch, ← hy, List.take_length] using
+    lexmin_key (fun s => D a (f (xof a, s ++ [false]))) hD y.length le_rfl
 
 end Lexmin
 
 section Oracle
-
-local notation "𝒮" => (encCNF '' SAT : Set Str)
 
 /-- **The least witness of a polynomial-time relation, with a `SAT` oracle.** If `W` is in `P` and
 its witnesses have the length of a polynomial, a polynomial-time algorithm with requests to `SAT`
@@ -140,33 +113,27 @@ theorem exists_lexmin_search {W : Set (Str × Str)} {ℓ : Polynomial ℕ}
     (hW : W ∈ P (encProd encBits encBits))
     (hℓ : ∀ x y, (x, y) ∈ W → y.length = ℓ.eval x.length) :
     ∃ (has : Str → Bool) (find : Str → Str),
-      ComputableInPolyTimeWithOracle 𝒮 has encBits encBool ∧
-      ComputableInPolyTimeWithOracle 𝒮 find encBits encBits ∧
+      ComputableInPolyTimeWithOracle (encCNF '' SAT : Set Str) has encBits encBool ∧
+      ComputableInPolyTimeWithOracle (encCNF '' SAT : Set Str) find encBits encBits ∧
       (∀ x, has x = true ↔ ∃ y, (x, y) ∈ W) ∧
-      ∀ x, (∃ y, (x, y) ∈ W) → (x, find x) ∈ W ∧
-        ∀ y, (x, y) ∈ W → ∀ m, binaryValue ((find x).take m) ≤ binaryValue (y.take m) := by
+      ∀ x, (∃ y, (x, y) ∈ W) → IsLeastBinary (fun y => (x, y) ∈ W) (find x) := by
   classical
-  obtain ⟨f, N, hf, hfiff, -⟩ := exists_reduction hW hℓ
-  refine ⟨fun x => decide (f (x, []) ∈ 𝒮),
-    srch ℓ f (fun _ z => decide (z ∈ 𝒮)) (fun x : Str => x), ?_, ?_, fun x => ?_, fun x hex => ?_⟩
-  · refine (computableInPolyTimeWithOracle_mem 𝒮).preprocess (g := fun x : Str => f (x, [])) ?_
-    have := hf
-    polytime
-  · exact srch_cipt hf ComputableInPolyTime.id'
-      ((computableInPolyTimeWithOracle_mem 𝒮).preprocess
-        (ComputableInPolyTime.snd encBits encBits))
-  · rw [decide_eq_true_iff, hfiff]
-    change (∃ t, (x, [] ++ t) ∈ W) ↔ _
-    simp only [List.nil_append]
-  · have hD : ∀ s : Str, s.length < ℓ.eval (id x).length →
-        ((fun (_ : Str) (z : Str) => decide (z ∈ 𝒮)) x (f (id x, s ++ [false])) = true ↔
-          f (id x, s ++ [false]) ∈ 𝒮) := fun _ _ => decide_eq_true_iff
-    refine ⟨srch_mem hℓ hfiff (D := fun _ z => decide (z ∈ 𝒮)) (xof := fun x : Str => x)
-      (a := x) hD hex, fun y hy m => srch_lexmin (hℓ x y hy) ?_ m⟩
-    rintro s hs ⟨rest, hrest⟩
-    refine decide_eq_true ((hfiff _ _).mpr ⟨rest, ?_⟩)
-    rw [hrest]
-    exact hy
+  obtain ⟨f, -, hf, hfE, -⟩ := exists_reduction hW hℓ
+  let D : Str → Str → Bool := fun _ w => decide (w ∈ encCNF '' SAT)
+  have hmem : ComputableInPolyTimeWithOracle (encCNF '' SAT : Set Str)
+      (fun w => decide (w ∈ encCNF '' SAT)) encBits encBool :=
+    computableInPolyTimeWithOracle_mem _
+  refine ⟨fun x => decide (f (x, []) ∈ encCNF '' SAT), srch ℓ f D id,
+    hmem.preprocess (by polytime),
+    srch_cipt hf (by polytime) (hmem.preprocess (by polytime)), ?_, ?_⟩
+  · intro x
+    simp only [decide_eq_true_iff, hfE, Extends, Set.mem_ofPred_eq, List.nil_append]
+  · intro x hex
+    refine ⟨srch_mem (D := D) (xof := id) (a := x) hℓ hfE (fun _ _ => decide_eq_true_iff) hex,
+      fun y hy => ?_⟩
+    refine srch_lexmin (D := D) (xof := id) (a := x) (hℓ x y hy) fun s _ hs => ?_
+    obtain ⟨t, ht⟩ := hs
+    exact decide_eq_true ((hfE x (s ++ [false])).mpr ⟨t, ht ▸ hy⟩)
 
 end Oracle
 
