@@ -593,6 +593,14 @@ private theorem encryptsLimb_shift_limb {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZe
     exact encryptsLimb_mono (Nat.zero_le B_fd)
       (encryptsLimb_lweConst s_in (by linarith [Nat.two_pow_pos w]))
 
+private theorem encryptsLimb_zero_vec {n q k : ℕ} (w B_fd : ℕ) (s_in : Fin n → Bool) (i : Fin k) :
+    EncryptsLimb (2 * 2 ^ w) s_in B_fd
+      ((Vector.ofFn fun _ : Fin k => lweConst (2 * 2 ^ w) q 0).get i) 0 := by
+  simpa only [Vector.get, Vector.toArray_ofFn, Array.getElem_ofFn] using
+    encryptsLimb_mono (Nat.zero_le B_fd)
+      (encryptsLimb_lweConst (M := 2 * 2 ^ w) (q := q) (v := 0) s_in
+        (by linarith [Nat.two_pow_pos w]))
+
 /-- Correctness of `tfheRadixShl`: computes exact `(a * 2 ^ s) % 2 ^ (w * k)` with `(k, w, s)`-
 independent noise bound `B_fd` and fixed-`w` margin guarded sharply by `s < w * k →`. -/
 theorem tfheRadixShl_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
@@ -621,11 +629,7 @@ theorem tfheRadixShl_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
         (Nat.ofDigits (2 ^ w) (List.ofFn a) * 2 ^ s) % 2 ^ (w * k) := by
   by_cases hswk : w * k ≤ s
   · refine ⟨fun _ => 0, fun _ => Nat.two_pow_pos w, fun i => ?_, ?_⟩
-    · simpa only [tfheRadixShl, hswk, ↓reduceIte, Vector.get, Vector.toArray_ofFn,
-        Array.getElem_ofFn] using
-        encryptsLimb_mono (Nat.zero_le _)
-          (encryptsLimb_lweConst (M := 2 * 2 ^ w) (q := q) (v := 0) s_in
-            (by linarith [Nat.two_pow_pos w]))
+    · simpa only [tfheRadixShl, hswk, ↓reduceIte] using encryptsLimb_zero_vec w _ s_in i
     · have ha_lt_all : Nat.ofDigits (2 ^ w) (List.ofFn a) < 2 ^ (w * k) := by
         rw [pow_mul]
         exact Nat.ofDigits_ofFn_lt a ha_lt
@@ -729,11 +733,7 @@ theorem tfheRadixShr_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
         Nat.ofDigits (2 ^ w) (List.ofFn a) / 2 ^ s := by
   by_cases hswk : w * k ≤ s
   · refine ⟨fun _ => 0, fun _ => Nat.two_pow_pos w, fun i => ?_, ?_⟩
-    · simpa only [tfheRadixShr, hswk, ↓reduceIte, Vector.get, Vector.toArray_ofFn,
-        Array.getElem_ofFn] using
-        encryptsLimb_mono (Nat.zero_le _)
-          (encryptsLimb_lweConst (M := 2 * 2 ^ w) (q := q) (v := 0) s_in
-            (by linarith [Nat.two_pow_pos w]))
+    · simpa only [tfheRadixShr, hswk, ↓reduceIte] using encryptsLimb_zero_vec w _ s_in i
     · have ha_lt_all : Nat.ofDigits (2 ^ w) (List.ofFn a) < 2 ^ s := by
         calc Nat.ofDigits (2 ^ w) (List.ofFn a) < (2 ^ w) ^ k := Nat.ofDigits_ofFn_lt a ha_lt
           _ = 2 ^ (w * k) := (pow_mul 2 w k).symm
