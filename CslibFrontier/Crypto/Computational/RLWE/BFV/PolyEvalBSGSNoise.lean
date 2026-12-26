@@ -275,10 +275,9 @@ theorem succProbability_bfvPolyEvalBSGSDecodeErrorGame_le {d t q : ℕ} [NeZero 
     · subst hk0
       have hf0 : f = 0 := AddMonoidAlgebra.ext (Finsupp.ext fun i =>
         hsupp hdeg i (by simp only [zero_mul, Nat.zero_le]))
-      have hok : decrypt t (0 : Negacyclic (ZMod q) d)
-          (bfvPolyEvalBSGS t b ℓ ⟨fun _ => ⟨0, 0⟩⟩ 0 r f.coeff (trivialCt t 0)) =
+      have hok : decrypt t (0 : Negacyclic (ZMod q) d) (trivialCt t 0) =
           f.eval₂ (Int.castRingHom (Negacyclic (ZMod t) d)) m := by
-        rw [bfvPolyEvalBSGS_zero, hf0, Polynomial.eval₂_zero]
+        rw [hf0, Polynomial.eval₂_zero]
         ext i
         simp [decrypt, phase_trivialCt, ZMod.modulusSwitch]
       simp [bfvPolyEvalBSGSDecodeErrorGame, hdeg, Game.succProbability, hok]
@@ -461,7 +460,8 @@ private theorem wit_hdec {B_in : ℕ} (hB : B_in ≤ 6) :
     ((2 ^ 28) % 3) * (3 - 1)) < 2 ^ 28
   rw [funext coeff_witPoly]
   have hval : ∀ (mn : ℕ → ℕ → ℕ),
-      polyEvalBSGSWith (fun B₁ B₂ => B₁ + B₂ + 1) mn (fun c B => c.natAbs * (B + 1))
+      Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith
+        (fun B₁ B₂ => B₁ + B₂ + 1) mn (fun c B => c.natAbs * (B + 1))
         0 0 2 2 witCoeffs B_in =
       let b2 := mn B_in B_in
       let g1 := mn b2 b2
@@ -505,10 +505,9 @@ private example :
     have hdeg (x : Negacyclic (ZMod 3) 2) :
         witPoly.eval₂ (Int.castRingHom (Negacyclic (ZMod 3) 2)) x =
         ∑ idx ∈ Finset.range 8, (witCoeffs idx : ZMod 3) • x ^ idx := by
-      rw [Polynomial.eval₂_eq_sum_range' _ ((Polynomial.natDegree_lt_iff_degree_lt (fun h0 =>
-        absurd (by simpa only [coeff_witPoly, witCoeffs] using congrArg (·.coeff 0) h0)
-          (by decide))).mpr ((Polynomial.degree_lt_iff_coeff_zero witPoly 8).mpr hsupp))]
-      exact Finset.sum_congr rfl fun idx _ => by simp [coeff_witPoly, Algebra.smul_def]
+      rw [← Cslib.ForMathlib.Polynomial.BSGS.sum_range_zsmul_eq_eval₂
+        (S := ZMod 3) witPoly x hsupp]
+      exact Finset.sum_congr rfl fun idx _ => by rw [coeff_witPoly]
     intro heq
     have h0 := congrArg (fun p => p.coeffs 1) heq
     simp only [hdeg, Finset.sum_range_succ, Finset.sum_range_zero, witCoeffs,
