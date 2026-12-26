@@ -307,14 +307,9 @@ theorem succProbability_ckksTotalSumsDecodeErrorGame_shift_eq_one {m q : ℕ} [N
         have hdec := decrypt_ckksTotalSums_error_le b ℓ B_ksk hΔ hq (castPoly s) rotKeys e_rot
           hrot_ksk hrot_bd _ _ z' (CKKS.phase_encrypt (castPoly s) a (CKKS.encode hm Δ z) e) hE
           hnowrap j₀
-        set w := CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
-          (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j₀
-        have htri : ‖∑ r, z' r - ∑ r, z r‖ ≤ ‖w - ∑ r, z' r‖ + ‖w - ∑ r, z r‖ := by
-          rw [norm_sub_rev w]
-          exact norm_sub_le_norm_sub_add_norm_sub _ w _
         have hex : ∃ j, ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ (castPoly s)
             (totalSumsCt b ℓ rotKeys (CKKS.encrypt (castPoly s) a (CKKS.encode hm Δ z) e)) j -
-            ∑ r, z r‖ := ⟨j₀, by linarith⟩
+            ∑ r, z r‖ := ⟨j₀, CKKS.norm_sub_triangle_of_lt hdec hdev⟩
         simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
           decide_eq_false_iff_not]
         exact (ite_eq_right (not_not.mpr hex)).le
@@ -642,19 +637,11 @@ theorem succProbability_ckksInnerProductDecodeErrorGame_shift_eq_one {m q q' : �
           rlk e_rlk hrlk_ksk hrlk_bd rotKeys e_rot hrot_ksk hrot_bd _ _ _ _ z₁' z₂
           (CKKS.phase_encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
           (CKKS.phase_encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂) hM₁ hM₂ h1 h2 hnowrap j₀
-        set w := CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
-          (ckksInnerProduct b ℓ rlk rotKeys
-            (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
-            (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j₀
-        have htri : ‖∑ r, z₁' r * z₂ r - ∑ r, z₁ r * z₂ r‖ ≤
-            ‖w - ∑ r, z₁' r * z₂ r‖ + ‖w - ∑ r, z₁ r * z₂ r‖ := by
-          rw [norm_sub_rev w]
-          exact norm_sub_le_norm_sub_add_norm_sub _ w _
         have hex : ∃ j, ε_out < ‖CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ' (castPoly s)
             (ckksInnerProduct b ℓ rlk rotKeys
               (CKKS.encrypt (castPoly s) a₁ (CKKS.encode hm Δ₁ z₁) e₁)
               (CKKS.encrypt (castPoly s) a₂ (CKKS.encode hm Δ₁ z₂) e₂)) j -
-            ∑ r, z₁ r * z₂ r‖ := ⟨j₀, by linarith⟩
+            ∑ r, z₁ r * z₂ r‖ := ⟨j₀, CKKS.norm_sub_triangle_of_lt hdec hdev⟩
         simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
           decide_eq_false_iff_not]
         exact (ite_eq_right (not_not.mpr hex)).le
