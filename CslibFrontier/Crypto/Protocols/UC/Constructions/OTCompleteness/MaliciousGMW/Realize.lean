@@ -126,7 +126,7 @@ theorem exec_maliciousGMWAuthBounded_eq (n wIn wOut : ℕ)
     (by simp [maliciousGMWAuthProtocol, maliciousGMWAuthBoundedProtocol, compose, hybridWrap,
       hybridWrapWith, maliciousGMWAuthHybrid, fAuthGMW, fAuthGMWBounded,
       IdealFunctionality.toProtocol, corruptRouter, Machine.comp, gmwCap,
-      BoundedAuthState.toAuthState_empty])
+      BoundedAuthState.toAuthState_init])
     (Machine.comp_handle_map_state
       (hybridWrap (maliciousGMWAuthHybrid n wIn wOut C κ Cset))
       (corruptRouter Cset ((fAuthGMW n (gmwCap n wIn wOut C)).toProtocol κ Cset))

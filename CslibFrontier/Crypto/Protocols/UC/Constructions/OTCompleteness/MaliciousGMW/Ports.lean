@@ -195,8 +195,8 @@ theorem finite_boundedAuthState (n M : ℕ) : Finite (BoundedAuthState n M) := b
   exact Finite.of_equiv _ (port_equiv% (BoundedAuthState n M ≃
       (Fin M → Option Bool) × (Fin M → Fin n → Option Bool) ×
       (Fin M → Fin n → Option (FinWireOp n M)) × (Fin M → Fin n → Fin n → Bool) ×
-      (Fin M → Fin n → Bool) × Bool)
-    | ⟨w, iv, wc, ov, op, ab⟩ <=> (w, iv, wc, ov, op, ab)).symm
+      (Fin M → Fin n → Bool) × Bool × Bool)
+    | ⟨w, iv, wc, ov, op, ab, ca⟩ <=> (w, iv, wc, ov, op, ab, ca)).symm
 
 /-- `BoundedAuthState n M` is nonempty for every `n` and `M`. -/
 theorem nonempty_boundedAuthState (n M : ℕ) : Nonempty (BoundedAuthState n M) := ⟨{}⟩
