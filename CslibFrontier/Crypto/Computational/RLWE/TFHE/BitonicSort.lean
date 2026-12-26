@@ -469,18 +469,6 @@ private def EncSlot (d q n S B B_e : ℕ) (s_in : Fin n → Bool)
     ct.phase (binarySecret q s_in) = ((((S * a : ℕ) : ℤ) * (q / (2 * d) : ℕ) + e : ℤ) : ZMod q) ∧
     |e| ≤ B_e
 
-private theorem compareLayer_id_eq {k : ℕ} (ascending : Bool) (ms : Fin (k + k) → ℕ) (i : Fin k) :
-    compareLayer id ascending ms (Fin.castAdd k i) =
-      (if ascending then min (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))
-       else max (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))) ∧
-    compareLayer id ascending ms (Fin.natAdd k i) =
-      (if ascending then max (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))
-       else min (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))) := by
-  constructor <;> cases ascending <;>
-    dsimp only [compareLayer, compareLayer.source, Function.comp_def, id] <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, Fin.addCases_left, Fin.addCases_right] <;>
-    split_ifs <;> omega
-
 private theorem encSlot_compareLayerVec {d q ℓ ℓ_ks n k : ℕ} [NeZero d] [NeZero q]
     (b_g b_ks B_rgsw B_lweks S B r B_in : ℕ)
     (hq_g : q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -509,7 +497,14 @@ private theorem encSlot_compareLayerVec {d q ℓ ℓ_ks n k : ℕ} [NeZero d] [N
       (hct (Fin.castAdd k i)).2 (hct (Fin.natAdd k i)).2
   cases j using Fin.addCases with
   | left i =>
-    have ⟨hlo, _⟩ := compareLayer_id_eq ascending ms i
+    have hlo : compareLayer id ascending ms (Fin.castAdd k i) =
+        (if ascending then min (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))
+          else max (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))) := by
+      have h := congrFun (compareLayer_halves id ascending ms).1 i
+      cases ascending
+      · simpa only [Bool.false_eq_true, ↓reduceIte, Pi.sup_apply, Function.comp_apply, id_eq]
+          using h
+      · simpa only [↓reduceIte, Pi.inf_apply, Function.comp_apply, id_eq] using h
     rw [Fin.addCases_left, hlo]
     cases ascending
     · simp only [Bool.false_eq_true, ↓reduceIte, Vector.get_ofFn]
@@ -517,7 +512,14 @@ private theorem encSlot_compareLayerVec {d q ℓ ℓ_ks n k : ℕ} [NeZero d] [N
     · simp only [↓reduceIte, Vector.get_ofFn]
       exact ⟨lt_of_le_of_lt (min_le_left _ _) (hct (Fin.castAdd k i)).1, (hswap i).1⟩
   | right i =>
-    have ⟨_, hhi⟩ := compareLayer_id_eq ascending ms i
+    have hhi : compareLayer id ascending ms (Fin.natAdd k i) =
+        (if ascending then max (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))
+          else min (ms (Fin.castAdd k i)) (ms (Fin.natAdd k i))) := by
+      have h := congrFun (compareLayer_halves id ascending ms).2 i
+      cases ascending
+      · simpa only [Bool.false_eq_true, ↓reduceIte, Pi.inf_apply, Function.comp_apply, id_eq]
+          using h
+      · simpa only [↓reduceIte, Pi.sup_apply, Function.comp_apply, id_eq] using h
     rw [Fin.addCases_right, hhi]
     cases ascending
     · simp only [Bool.false_eq_true, ↓reduceIte, Vector.get_ofFn]
