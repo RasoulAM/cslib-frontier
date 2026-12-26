@@ -7,14 +7,14 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Circuit.Frontier.Correlation.CutMultiplicity
-public import Mathlib.Analysis.Real.Sqrt
+public import CslibFrontier.Computability.Circuit.Frontier.Correlation.BinomialTail
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.RectangleRank
 public import Mathlib.Analysis.SpecialFunctions.Exp
 import CslibFrontier.Computability.Circuit.Frontier.Correlation.BinomialBasis
-import CslibFrontier.Computability.Circuit.Frontier.Correlation.BinomialTail
 import CslibFrontier.Computability.Circuit.Frontier.Correlation.RealRank
 import CslibFrontier.Foundations.Combinatorics.Hypergeometric.Miss
 import CslibFrontier.Foundations.Data.Finset.SumAveraging
+import Mathlib.Algebra.BigOperators.Group.Finset.Powerset
 
 /-!
 # Thinning a large family of frontier states
@@ -36,6 +36,9 @@ real-rank Lindsey bound) are standard; the state-thinning correlation packaging 
 
 ## Main results
 
+* `Cslib.Circuits.Frontier.abs_correlation_quadForm_le_of_retainedStates`: for a specified
+  set of labels, pay its actual miss count and the surviving support of its intersections.
+
 * `Cslib.Circuits.Frontier.abs_correlation_quadForm_le_of_stateThinning`: exact hypergeometric
   miss-plus-rank correlation bound for any rectangle family inside a target set `T`.
 * `Cslib.Circuits.Frontier.abs_correlation_quadForm_le_of_stateDensity`: normalized exponential
@@ -50,7 +53,7 @@ public section
 
 namespace Cslib.Circuits.Frontier
 
-open Set Matrix
+open Set Matrix Cslib.ForMathlib.Matrix
 open scoped Finset
 
 variable {ι κ : Type*}
@@ -84,6 +87,101 @@ private theorem exists_stateSample_miss_le [Fintype ι] [DecidableEq ι] [Fintyp
     exact (mul_div_cancel₀ total hden.ne').ge
   exact Finset.exists_le_of_sum_le_card_mul hP havg
 
+open Classical in
+/-- For fixed retained labels `J`, the sign of hitting `J` has rank at most the support of
+its inclusion–exclusion expansion. The empty subset has weight `-1`, and each nonempty `t`
+has weight `2 * (-1) ^ (t.card + 1)`. -/
+theorem rank_retainedSign_le_weightedRectangleSupport [DecidableEq κ] (X : Set ι)
+    (A : (ι → Bool) → Finset κ) (C : κ → Set (X → Bool) × Set (↥Xᶜ → Bool))
+    (hr : ∀ s, {x | s ∈ A x} = rectangle X (C s).1 (C s).2) (J : Finset κ) :
+    (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
+      if Disjoint (A ((Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool).symm (p, q))) J
+      then (-1 : ℝ) else 1).rank ≤
+      (weightedRectangleSupport J.powerset (rectInter C)
+        (fun t => binomialSignWeight t.card)).card := by
+  refine rank_subsetSum_le_weightedRectangleSupport X A C hr _ _
+    (fun x => if Disjoint (A x) J then -1 else 1) fun x => ?_
+  have he : J.powerset.filter (· ⊆ A x) = (A x ∩ J).powerset := by
+    ext t
+    simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_inter_iff, and_comm]
+  rw [← Finset.sum_filter, he, Finset.sum_powerset]
+  simp only [Finset.disjoint_iff_inter_eq_empty, ← Finset.card_eq_zero]
+  rw [← sum_binomialSignWeight_choose_eq_of_le le_rfl]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [Finset.sum_powersetCard j _ binomialSignWeight, nsmul_eq_mul, mul_comm]
+
+/-- If a retained rectangle contains all the others (in particular, for a nonempty nested
+family), only it and the constant term can survive. Pair each nonempty subset omitting the
+greatest label with the subset obtained by adding it. -/
+theorem card_retainedSignSupport_le_two_of_greatest {X Y : Type*} (C : κ → Set X × Set Y)
+    {J : Finset κ} {m : κ} (hm : m ∈ J) (hmax : ∀ i ∈ J, C i ≤ C m) :
+    (weightedRectangleSupport J.powerset (rectInter C)
+      (fun t => binomialSignWeight t.card)).card ≤ 2 := by
+  classical
+  refine (Finset.card_le_card (t := {(Set.univ, Set.univ), C m}) ?_).trans Finset.card_le_two
+  intro P hP
+  obtain ⟨_, _, hne⟩ := mem_weightedRectangleSupport.mp hP
+  by_contra hp
+  simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hp
+  apply hne
+  rw [Finset.sum_filter, ← Finset.insert_erase hm, Finset.sum_powerset_insert
+    (Finset.notMem_erase m J), ← Finset.sum_add_distrib]
+  refine Finset.sum_eq_zero fun t ht => ?_
+  rcases t.eq_empty_or_nonempty with rfl | ⟨i, hi⟩
+  · have hs : rectInter C {m} = C m := by ext <;> simp [rectInter]
+    simp [hs, Ne.symm hp.1, Ne.symm hp.2]
+  have hsub := Finset.mem_powerset.mp ht
+  have hle := hmax i (Finset.mem_erase.mp (hsub hi)).2
+  have he : rectInter C (insert m t) = rectInter C t := by
+    apply Prod.ext
+    · ext x
+      simp only [rectInter, Set.mem_ofPred_eq, Finset.forall_mem_insert]
+      exact and_iff_right_of_imp fun h => hle.1 (h i hi)
+    · ext y
+      simp only [rectInter, Set.mem_ofPred_eq, Finset.forall_mem_insert]
+      exact and_iff_right_of_imp fun h => hle.2 (h i hi)
+  have hn : m ∉ t := fun h => Finset.notMem_erase m J (hsub h)
+  rw [he, Finset.card_insert_of_notMem hn]
+  split <;> simp [binomialSignWeight, Finset.card_ne_zero.mpr ⟨i, hi⟩, pow_succ]
+
+open Classical in
+/-- **Correlation for a fixed restriction.** The miss count and the grouped rank budget refer
+to the same retained set `J`. A missed accepting input changes the sign by two. -/
+theorem abs_correlation_quadForm_le_of_retainedStates [Fintype ι] [DecidableEq ι] [DecidableEq κ]
+    (Q : Matrix ι ι (ZMod 2)) (X : Set ι)
+    (T : Set (ι → Bool)) [DecidablePred (· ∈ T)] (A : (ι → Bool) → Finset κ)
+    (C : κ → Set (X → Bool) × Set (↥Xᶜ → Bool)) (hT : ∀ x, (A x).Nonempty → x ∈ T)
+    (hr : ∀ s, {x | s ∈ A x} = rectangle X (C s).1 (C s).2) (J : Finset κ) :
+    let N : ℝ := Fintype.card (ι → Bool)
+    let S := (weightedRectangleSupport J.powerset (rectInter C)
+      (fun t => binomialSignWeight t.card)).card
+    |correlation {x | BitString.quadForm Q x} T| * N ≤
+      2 * (∑ x, if x ∈ T ∧ Disjoint (A x) J then (1 : ℝ) else 0) +
+        √((S : ℝ) / 2 ^ (Q + Qᵀ).cutRank X) * N := by
+  intro N S
+  let F : (ι → Bool) → ℝ := fun x => if Disjoint (A x) J then -1 else 1
+  have hP : ∑ x, F x ^ 2 = N := by
+    simp [N, F, apply_ite (fun t : ℝ => t ^ 2)]
+  have herror : (∑ x, |(@ite _ (x ∈ T) (Classical.propDecidable _) (1 : ℝ) (-1)) - F x|) =
+        2 * ∑ x, if x ∈ T ∧ Disjoint (A x) J then (1 : ℝ) else 0 := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun x _ => ?_
+    by_cases hx : x ∈ T
+    · by_cases hm : Disjoint (A x) J <;> norm_num [F, hx, hm]
+    · simp [F, hx, Finset.not_nonempty_iff_eq_empty.mp (mt (hT x) hx)]
+  have hW := abs_correlation_quadForm_mul_card_le_of_weightedRank Q T X F
+  dsimp only at hW
+  rw [herror, hP] at hW
+  have hsqrt : √((S : ℝ) * N * N / 2 ^ (Q + Qᵀ).cutRank X) =
+      √((S : ℝ) / 2 ^ (Q + Qᵀ).cutRank X) * N := by
+    rw [show (S : ℝ) * N * N / 2 ^ (Q + Qᵀ).cutRank X =
+        ((S : ℝ) / 2 ^ (Q + Qᵀ).cutRank X) * N ^ 2 by ring,
+      Real.sqrt_mul (by positivity), Real.sqrt_sq (Nat.cast_nonneg _)]
+  refine hW.trans ?_
+  rw [← hsqrt]
+  gcongr
+  exact rank_retainedSign_le_weightedRectangleSupport X A C hr J
+
 /-- **State-thinning correlation bound.** From an arbitrary family of rectangles inside `T`,
 retain one `d`-element set of state labels. The restricted acceptance sign has exact degree-`d`
 inclusion--exclusion and real cut-matrix rank at most `2 ^ d`, while the first term is twice the
@@ -109,56 +207,16 @@ theorem abs_correlation_quadForm_le_of_stateThinning [Fintype ι] [DecidableEq �
   intro N H
   obtain ⟨R, hRP, hmiss⟩ := exists_stateSample_miss_le T A hdK
   have hRcard : R.card = d := (Finset.mem_powersetCard.mp hRP).2
-  let AR : (ι → Bool) → Finset ↥R := fun x => R.attach.filter fun s => s.val ∈ A x
-  have hARcard (x : ι → Bool) : (AR x).card = (A x ∩ R).card := by
-    rw [← Finset.card_map ⟨Subtype.val, Subtype.val_injective⟩]
-    exact congrArg Finset.card (Finset.ext fun s => by simp [AR, and_comm])
-  have hARle (x : ι → Bool) : (AR x).card ≤ d :=
-    (hARcard x).trans_le ((Finset.card_le_card Finset.inter_subset_right).trans_eq hRcard)
-  have hrect (s : ↥R) : ∃ (U : Set (X → Bool)) (V : Set (↥Xᶜ → Bool)),
-      {x | s ∈ AR x} = rectangle X U V :=
-    let ⟨U, V, hs⟩ := hr s.val
-    ⟨U, V, hs ▸ Set.ext fun x => by simp [AR]⟩
-  let F : (ι → Bool) → ℝ := fun x => if (AR x).card = 0 then -1 else 1
-  let e := Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool
-  have hrank : ((Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
-      F (e.symm (p, q))).rank : ℝ) ≤ (2 : ℝ) ^ d := by
-    have hM : (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) => F (e.symm (p, q))) =
-        Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
-          ∑ j ∈ Finset.range (d + 1), binomialSignWeight j *
-            (((AR (e.symm (p, q))).card.choose j : ℕ) : ℝ) :=
-      Matrix.ext fun _ _ => (sum_binomialSignWeight_choose_eq_of_le (hARle _)).symm
-    rw [hM]
-    exact_mod_cast (rank_binomialBasis_le X AR hrect binomialSignWeight d).trans_eq
-      (by rw [Fintype.card_coe, hRcard, Nat.sum_range_choose])
-  have hP : ∑ x, F x ^ 2 = N := by
-    simp [N, F, apply_ite (fun t : ℝ => t ^ 2)]
-  have herror : ∀ (inst : ∀ x, Decidable (x ∈ T)),
-      (∑ x, |(@ite _ (x ∈ T) (inst x) (1 : ℝ) (-1)) - F x|) =
-        2 * ∑ x, if x ∈ T ∧ Disjoint (A x) R then (1 : ℝ) else 0 := by
-    intro _
-    rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun x _ => ?_
-    by_cases hx : x ∈ T
-    · have hdisj : Disjoint (A x) R ↔ AR x = ∅ := by
-        rw [← Finset.card_eq_zero, hARcard, Finset.card_eq_zero, Finset.disjoint_iff_inter_eq_empty]
-      by_cases hm : AR x = ∅
-      · norm_num [F, hx, hdisj, hm]
-      · simp [F, hx, hdisj, hm]
-    · have hm : AR x = ∅ := by
-        rw [← Finset.card_eq_zero, hARcard, Finset.not_nonempty_iff_eq_empty.mp (mt (hT x) hx),
-          Finset.empty_inter, Finset.card_empty]
-      norm_num [F, hx, hm]
-  have hW := abs_correlation_quadForm_mul_card_le_of_weightedRank Q T X F
-  dsimp only at hW
-  rw [herror (fun _ => Classical.propDecidable _), hP] at hW
-  have hsqrt : √((2 : ℝ) ^ d * N * N / 2 ^ (Q + Qᵀ).cutRank X) =
-      √((2 : ℝ) ^ d / 2 ^ (Q + Qᵀ).cutRank X) * N := by
-    rw [show (2 : ℝ) ^ d * N * N / 2 ^ (Q + Qᵀ).cutRank X =
-        ((2 : ℝ) ^ d / 2 ^ (Q + Qᵀ).cutRank X) * N ^ 2 by ring,
-      Real.sqrt_mul (by positivity), Real.sqrt_sq (Nat.cast_nonneg _)]
-  refine hW.trans ?_
-  rw [← hsqrt, mul_div_assoc (2 : ℝ) H]
+  choose U V huv using hr
+  let C := fun s => (U s, V s)
+  have hcard : ((weightedRectangleSupport R.powerset (rectInter C)
+      (fun t => binomialSignWeight t.card)).card : ℝ) ≤ 2 ^ d := by
+    have h := card_weightedRectangleSupport_le R.powerset (rectInter C)
+      (fun t => binomialSignWeight t.card)
+    rw [Finset.card_powerset, hRcard] at h
+    exact_mod_cast h
+  refine (abs_correlation_quadForm_le_of_retainedStates Q X T A C hT huv R).trans ?_
+  rw [mul_div_assoc (2 : ℝ) H]
   exact add_le_add (mul_le_mul_of_nonneg_left (by convert hmiss) (by norm_num)) (by gcongr)
 
 /-- **Dense-state thinning bound.** If every accepting input lies in at least `u` rectangles from
