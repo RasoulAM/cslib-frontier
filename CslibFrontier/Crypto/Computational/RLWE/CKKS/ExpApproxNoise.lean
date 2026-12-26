@@ -224,17 +224,7 @@ private theorem exp_shift_decrypt_err_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : Lev
   have hE' j : ‖embedInt (pow_ne_zero m two_ne_zero)
         (encode hm (P.Δ (ℓ + r + 1)) (fun i => (x i : ℂ)) + e_in) j -
       (P.Δ (ℓ + r + 1) : ℂ) * (x' j : ℂ)‖ ≤ E := by
-    have hre : ((embedInt (pow_ne_zero m two_ne_zero) shift j).re : ℂ) =
-        embedInt (pow_ne_zero m two_ne_zero) shift j := by
-      apply Complex.ext
-      · rfl
-      · exact (hreal j).symm
-    have hxe : (x' j : ℂ) = (x j : ℂ) +
-        (P.Δ (ℓ + r + 1) : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j := by
-      simp only [x', div_eq_inv_mul, Complex.ofReal_add, Complex.ofReal_mul,
-        Complex.ofReal_inv, hre]
-    rw [hxe]
-    exact hE j
+    simpa only [x', ← real_embed_shift_slot_eq (hreal j)] using hE j
   exact decrypt_ckksExp_error_le P s_key rlk r ℓ hs hkeys _ _ x'
     (phase_encrypt (castPoly (q := P.q (ℓ + r + 1)) s_key) a _ _) hx' hE' hnowrap r₀ hlow'
 
@@ -376,15 +366,7 @@ theorem succProbability_ckksRepeatSquareErrorGame_shift_eq_one {m r ℓ : ℕ}
           (encode hm (P.Δ (ℓ + r)) z) e_in)) j - z j ^ 2 ^ r‖ := by
     have hdec := repeatSquare_decrypt_err_le hm P s_key rlk a e_in z z' hkeys hM
       hE hnowrap r₀
-    have htri := norm_sub_le_norm_sub_add_norm_sub (z' r₀ ^ 2 ^ r)
-      (decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-        (ckksRepeatSquare P rlk r ℓ (encrypt (castPoly (q := P.q (ℓ + r)) s_key) a
-          (encode hm (P.Δ (ℓ + r)) z) e_in)) r₀) (z r₀ ^ 2 ^ r)
-    rw [norm_sub_rev (z' r₀ ^ 2 ^ r)
-      (decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-        (ckksRepeatSquare P rlk r ℓ (encrypt (castPoly (q := P.q (ℓ + r)) s_key) a
-          (encode hm (P.Δ (ℓ + r)) z) e_in)) r₀)] at htri
-    exact ⟨r₀, by linarith⟩
+    exact ⟨r₀, norm_sub_triangle_of_lt hdec hdev⟩
   unfold ckksRepeatSquareErrorGame
   cases r with
   | zero =>
@@ -559,19 +541,7 @@ theorem succProbability_ckksExpErrorGame_shift_eq_one {m r ℓ : ℕ}
           (encode hm (P.Δ (ℓ + r + 1)) (fun i => (x i : ℂ))) e_in)) j - (Real.exp (x j) : ℂ)‖ := by
     have hdec := exp_shift_decrypt_err_le hm P s_key rlk a e_in shift x r₀ hs_ok hkeys hreal
       hx' hlow' hE hnowrap
-    have htri := norm_sub_le_norm_sub_add_norm_sub
-      (Real.exp (x r₀ + (embedInt (pow_ne_zero m two_ne_zero) shift r₀).re / P.Δ (ℓ + r + 1)) : ℂ)
-      (decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-        (ckksExp P rlk r ℓ (encrypt (castPoly (q := P.q (ℓ + r + 1)) s_key) a
-          (encode hm (P.Δ (ℓ + r + 1)) (fun i => (x i : ℂ))) e_in)) r₀)
-      (Real.exp (x r₀) : ℂ)
-    rw [norm_sub_rev
-      (Real.exp (x r₀ + (embedInt (pow_ne_zero m two_ne_zero) shift r₀).re /
-        P.Δ (ℓ + r + 1)) : ℂ)
-      (decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-        (ckksExp P rlk r ℓ (encrypt (castPoly (q := P.q (ℓ + r + 1)) s_key) a
-          (encode hm (P.Δ (ℓ + r + 1)) (fun i => (x i : ℂ))) e_in)) r₀)] at htri
-    exact ⟨r₀, by linarith⟩
+    exact ⟨r₀, norm_sub_triangle_of_lt hdec (by rwa [add_assoc] at hdev)⟩
   unfold ckksExpErrorGame
   cases r with
   | zero =>

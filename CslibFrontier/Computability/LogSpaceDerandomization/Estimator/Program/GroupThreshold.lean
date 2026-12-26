@@ -51,6 +51,8 @@ enclosing frame.
 
 * `encodedCutoffOperand_oldDefault`, `encodedCutoffOperand_rank`: the old default and the rank.
 * `prevDefaultBody_digitProc`: the default of the previous group as a digit procedure.
+* `signalEntry_digitProc`: the entry of a candidate at the index of a fixed signal.
+* `candRank_digitProc`: the rank of a function of the candidate entries.
 * `entrySize_digitProc`, `cutoffRank_digitProc`, `cutoffOldDefault_digitProc`,
   `cutoffFloor_digitProc`: the leaves.
 * `abs_cutoffInputRead_le`: the threshold inputs are in `[-1, 1]`.
@@ -254,7 +256,7 @@ variable {P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J D α β c�
 
 omit [Fact P.Prime] in
 /-- Writing a scratch register other than the group register keeps the requests of a group. -/
-private theorem ScratchReg.at_write {s r v j : ℕ} {g : List ℕ} (hr : ScratchReg Ok Y A s r)
+theorem ScratchReg.at_write {s r v j : ℕ} {g : List ℕ} (hr : ScratchReg Ok Y A s r)
     (hrg : r ≠ E.group) (hA : E.At A Ok M j g) (hv : v < 2 ^ s) :
     E.At A Ok M j (write g r v) := by
   have hb : A.budget ≠ r := fun h => hr.1 (by simp [h, RowArgIdx.regs])
@@ -262,31 +264,46 @@ private theorem ScratchReg.at_write {s r v j : ℕ} {g : List ℕ} (hr : Scratch
     by rw [getD_write_ne hrg.symm]; exact hA.2.2.1, hA.2.2.2⟩
 
 /-- The row call and the cursor do not read a register outside them. -/
-private theorem call_write {r v : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
+theorem call_write {r v : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
     A.call concreteParams.m Y (write g r v) = A.call concreteParams.m Y g ∧
       Y.curAt (write g r v) = Y.curAt g :=
   ⟨RowArgIdx.call_congr fun _ hr' => getD_write_ne fun h => hr (h ▸ List.mem_cons_of_mem _ hr'),
     getD_write_ne fun h => hr (h ▸ List.mem_cons_self ..)⟩
 
 /-- The candidate entries do not read a register outside the row call and the cursor. -/
-private theorem candEntryRead_write {r v j : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
+theorem candEntryRead_write {r v j : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
     candEntryRead P read p N ζBits ηBits c margin Y A j (write g r v) =
       candEntryRead P read p N ζBits ηBits c margin Y A j g := by
   unfold candEntryRead
   rw [(call_write hr).1, (call_write hr).2]
 
 /-- The entry sizes of the candidate entries are in `[-1, 1]`. -/
-private theorem abs_streamVal_entrySize_le (j : ℕ) (g : List ℕ) (a : ℕ) :
+theorem abs_streamVal_entrySize_le (j : ℕ) (g : List ℕ) (a : ℕ) :
     |streamVal fun t => (entrySizeExpr.digits
       (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val| ≤ 1 :=
   NumExpr.abs_streamVal_digits_le (entrySizeExpr_valid fun _ => abs_streamVal_candEntryRead_le ..)
 
 /-- The threshold inputs do not read a register outside the row call and the cursor. -/
-private theorem cutoffInputRead_write {r v j : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
+theorem cutoffInputRead_write {r v j : ℕ} {g : List ℕ} (hr : r ∉ Y.cur :: A.regs Y) :
     cutoffInputRead P read p N ζBits ηBits c margin M Y A j (write g r v) =
       cutoffInputRead P read p N ζBits ηBits c margin M Y A j g := by
   funext i
   cases i <;> simp only [cutoffInputRead, (call_write hr).1, (call_write hr).2]
+
+/-- On a row call that stores a valid frame, the threshold inputs are those of the task of the
+call (`encodedCutoffOperand`). -/
+theorem cutoffInputRead_eq_of_valid {j : ℕ} {g : List ℕ} (hM : g.getD A.budget 0 = M)
+    (hv : (A.call concreteParams.m Y g).task.frame.source ≠
+        (A.call concreteParams.m Y g).task.frame.terminal ∧
+      (A.call concreteParams.m Y g).task.frame.a ≤ (A.call concreteParams.m Y g).task.frame.t) :
+    cutoffInputRead P read p N ζBits ηBits c margin M Y A j g =
+      encodedCutoffOperand read p N ζBits ηBits c margin
+        ((A.call concreteParams.m Y g).task.toTask hv.1 hv.2) M
+        (toEnv P (A.call concreteParams.m Y g).environment) (Y.curAt g : ZMod P) j := by
+  have hclock : (A.call concreteParams.m Y g).clock = M := hM
+  funext i
+  cases i <;> simp only [cutoffInputRead, RowCallData.taskRead, dite_eq_left hv, hclock]
+  rfl
 
 /-- The rank input is the rank of the entry sizes of the candidate entries read on the row call,
 also on a call that stores an invalid frame, where both are zero. -/
@@ -305,6 +322,34 @@ private theorem cutoffInputRead_rank {j : ℕ} {g : List ℕ} (hM : g.getD A.bud
   · simp only [dite_eq_left hv]
     rw [encodedCutoffOperand_rank, hclock]
   · simp only [dite_eq_right hv, digits_entrySizeExpr_zero, rankDigits_zero]
+
+/-- **A candidate entry at a fixed signal**: inside a frame (`withPrimsBody`) that sets the signal
+register to `ν` by the primitive `k` on the budget and the group, the candidate entry procedure
+`ce` (`CandEntryAt`) answers the coordinate `ν` of the candidate entry. -/
+theorem signalEntry_digitProc {lf k ce L s c₁ j : ℕ} {ν : Fin 2}
+    (hlf : Q.body lf = withPrimsBody [(E.signal, k)] A.budget E.group ce)
+    (hk : (Q.prim k).f ([M, j], w) = ν)
+    (hce : CandEntryAt P read p N ζBits ηBits c margin M Q w W G pl ce Ok Y A E J D α β c₁ j)
+    (hsig : E.signal ∉ Y.cur :: A.regs Y)
+    (hsw : ∀ g, E.At A Ok M j g → E.At A Ok M j (write g E.signal ν))
+    (hsi : E.signal ≠ E.index) (hg : ∀ g, E.At A Ok M j g → Small L s g)
+    (hsl : ∀ g, E.At A Ok M j g → E.signal < g.length)
+    (hsp : E.signal ≠ pl) (hbp : A.budget ≠ pl) (hgp : E.group ≠ pl) (hpl : pl < L)
+    (hJ : J < 2 ^ s) (hs : 16 ≤ 2 ^ s) (hW : 4 * (2 * s + 1) ≤ W) (hG : L * (2 * s + 1) ≤ G) :
+    DigitProc Q w W G pl lf (E.At A Ok M j)
+      (fun g t => (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0) ν
+        t).val) J D (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1) := by
+  have hν : (ν : ℕ) < 2 ^ s := lt_of_lt_of_le ν.isLt (by omega)
+  refine (withPrimsBody_digitProc hlf hce
+    (fun g hA => by simpa [writes, hA.2.1, hA.2.2.1, hk] using hsw g hA)
+    (fun g hA => ⟨hg g hA, by simpa [hA.2.1, hA.2.2.1, hk] using ⟨hsl g hA, hν⟩⟩)
+    (by simpa using hsp) hbp hgp hpl hJ hs (by simpa using hW) hG).congr fun g hA => ?_
+  funext t
+  have hsν : E.signalAt (write g E.signal ν) = ν := by
+    simp only [GroupArgIdx.signalAt, getD_write_self]
+    fin_cases ν <;> rfl
+  simp only [List.map_cons, List.map_nil, writes, hA.2.1, hA.2.2.1, hk, candEntryRead,
+    (call_write hsig).1, (call_write hsig).2, getD_write_ne hsi.symm, hsν]
 
 /-- **The entry size of a candidate** as a digit procedure: the compiled `entrySizeExpr` over the
 candidate entry procedure `ce` (`CandEntryAt`) asked with the signal register set to `0` and to
@@ -330,26 +375,57 @@ theorem entrySize_digitProc {ix : List ℕ → ℕ} {lf k : Fin 2 → ℕ} {ce J
       (fun g t => (entrySizeExpr.digits (candEntryRead P read p N ζBits ηBits c margin Y A j g
         (g.getD E.index 0)) t).val) J' D
       (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1 + exprCost D entrySizeExpr) := by
-  have hleaf : ∀ ν : Fin 2, True → DigitProc Q w W G pl (lf ν) (E.At A Ok M j)
-      (fun g t => (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0) ν
-        t).val) J D (groupNeed α β c₁ M j + 4 * (2 * s + 1) + 1) := by
-    rintro ν -
-    have hν : (ν : ℕ) < 2 ^ s := lt_of_lt_of_le ν.isLt (by omega)
-    refine (withPrimsBody_digitProc (hlf ν) hce
-      (fun g hA => by simpa [writes, hA.2.1, hA.2.2.1, hk] using hsw g hA ν)
-      (fun g hA => ⟨hg g hA, by simpa [hA.2.1, hA.2.2.1, hk] using ⟨hsl g hA, hν⟩⟩)
-      (by simpa using hsp) hbp hgp hpl hJ hs (by simpa using hW) hG).congr fun g hA => ?_
-    funext t
-    have hsν : E.signalAt (write g E.signal ν) = ν := by
-      simp only [GroupArgIdx.signalAt, getD_write_self]
-      fin_cases ν <;> rfl
-    simp only [List.map_cons, List.map_nil, writes, hA.2.1, hA.2.2.1, hk, candEntryRead,
-      (call_write hsig).1, (call_write hsig).2, getD_write_ne hsi.symm, hsν]
-  refine Compiled.digitProc hleaf hD
+  refine Compiled.digitProc (fun ν (_ : True) => signalEntry_digitProc (hlf ν) (hk ν) hce hsig
+    (fun g h => hsw g h ν) hsi hg hsl hsp hbp hgp hpl hJ hs hW hG) hD
     (fun g hA t ht => ((hg g hA).write hpl (by omega)).width_le.trans hG) hWB hB
     entrySizeExpr [] J' ⟨⟨trivial, trivial⟩, trivial, trivial⟩ hc
     (fun g _ => entrySizeExpr_valid fun _ => abs_streamVal_candEntryRead_le ..)
     (by simpa [exprNeed, entrySizeExpr] using hJ')
+
+/-- **A rank over the candidate entries** as a digit procedure: the rank procedure (`rankBody`)
+over the procedure `op` that answers the stream `F` of the entry of the candidate in the index
+register, with the second index in `ib`, answers the zero-padded rank `rankDigits k n` of these
+streams at the requests of the group whose registers `rk` and `rn` hold `k` and `n`. The streams
+`F` of entries in `[-1, 1]` are at most `1` (`hF`). The two index registers are scratch for the
+requests and below the length of the requests of the group. -/
+theorem candRank_digitProc {F : (Fin 2 → ℕ → Dig) → ℕ → Dig}
+    {d op cm sw ps ib rk rn k n J' b L s j : ℕ}
+    (hF : ∀ e : Fin 2 → ℕ → Dig, (∀ ν, |streamVal fun t => (e ν t).val| ≤ 1) →
+      streamVal (fun t => (F e t).val) ≤ 1)
+    (hd : Q.body d = rankBody pl E.index ib rk rn cm ps) (hcm : Q.body cm = cmpBody pl op sw)
+    (hsw : Q.body sw = swapBody E.index ib op) (hps : Q.body ps = posBody pl op)
+    (hop : DigitProc Q w W G pl op (E.At A Ok M j) (fun g t => (F
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g (g.getD E.index 0)) t).val) J D b)
+    (hix : ScratchReg Ok Y A s E.index) (hib : ScratchReg Ok Y A s ib) (hig : E.index ≠ E.group)
+    (hbg : ib ≠ E.group) (hab : E.index ≠ ib) (hg : ∀ g, Ok g → Small L s g)
+    (hil : ∀ g, E.At A Ok M j g → E.index < g.length ∧ ib < g.length)
+    (hia : E.index ≠ pl) (hibp : ib ≠ pl) (hrk : rk ≠ pl) (hrn : rn ≠ pl) (hpl : pl < L)
+    (hD : 2 ≤ D) (hM : J + 1024 ≤ 2 ^ s) (hW : 16 * (2 * s + 1) ≤ W) (hG : L * (2 * s + 1) ≤ G)
+    (hk : 0 < k) (hJ : J' + 5 ≤ J) :
+    DigitProc Q w W G pl d (fun g => E.At A Ok M j g ∧ g.getD rk 0 = k ∧ g.getD rn 0 = n)
+      (fun g t => (rankDigits k n (fun i =>
+        F (candEntryRead P read p N ζBits ηBits c margin Y A j g i)) t).val) J' D
+      (b + 5 * D + 19 * (2 * s + 1) + 49) := by
+  have hvx : ∀ g a, streamVal (fun t => (F
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val) ≤ 1 := fun g a =>
+    hF _ fun _ => abs_streamVal_candEntryRead_le ..
+  refine (rankBody_digitProc (x := fun g a t => (F
+      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val) hcm hsw hop
+    (fun g h a ha a' ha' => ⟨hib.at_write hbg (hix.at_write hig h.1
+      (by have := (hg g h.1.1).getD_lt rn; omega)) (by have := (hg g h.1.1).getD_lt rn; omega),
+      ?_⟩)
+    (fun _ _ _ _ => isSignedStream_val _)
+    (fun g h => ⟨(hil g h.1).1, (hil g h.1).2, hg g h.1.1⟩) hia hibp hab hpl
+    hD hM hW hG hps hd (fun g h => by rw [h.2.1]; exact hk)
+    (fun g h a _ => hvx g a) hrk hrn hJ).congr fun g h => ?_
+  · simp only [candEntryRead_write hib.1, candEntryRead_write hix.1, getD_write_ne hab,
+      getD_write_self]
+  · funext t
+    rw [h.2.1, h.2.2, rankDigits, ofApprox]
+    refine (toDig_val (diffDigit_isSignedStream ?_ (zeroPaddedRankApprox_isScaledApprox _ _
+      fun i _ => isSignedStream_val _) t)).symm
+    rw [abs_of_nonneg Finset.kthLargest_nonneg]
+    exact Finset.kthLargest_le zero_le_one fun i _ => hvx g i
 
 /-- **The rank input of a group** as a digit procedure: the rank procedure (`rankBody`) over the
 entry size procedure `op` (`entrySize_digitProc`), with the candidate in the index register and
@@ -374,26 +450,12 @@ theorem cutoffRank_digitProc {d op cm sw ps ib rk rn J' b L s j : ℕ}
           descCount concreteParams.m p.walk N (dyadicSlack (groups M) j))
       (fun g t => (cutoffInputRead P read p N ζBits ηBits c margin M Y A j g .rank t).val) J' D
       (b + 5 * D + 19 * (2 * s + 1) + 49) := by
-  have hvx : ∀ g, E.At A Ok M j g → ∀ a, |streamVal fun t => (entrySizeExpr.digits
-      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val| ≤ 1 := fun g _ a =>
-    abs_streamVal_entrySize_le j g a
-  refine (rankBody_digitProc (x := fun g a t => (entrySizeExpr.digits
-      (candEntryRead P read p N ζBits ηBits c margin Y A j g a) t).val) hcm hsw hop
-    (fun g h a ha a' ha' => ⟨hib.at_write hbg (hix.at_write hig h.1
-      (by have := (hg g h.1.1).getD_lt rn; omega)) (by have := (hg g h.1.1).getD_lt rn; omega),
-      ?_⟩)
-    (fun _ _ _ _ => isSignedStream_val _)
-    (fun g h => ⟨(hil g h.1).1, (hil g h.1).2, hg g h.1.1⟩) hia hibp hab hpl
-    hD hM hW hG hps hd (fun g h => by rw [h.2.1]; unfold compatibleCapacity; positivity)
-    (fun g h a _ => (le_abs_self _).trans (hvx g h.1 a)) hrk hrn hJ).congr fun g h => ?_
-  · simp only [candEntryRead_write hib.1, candEntryRead_write hix.1, getD_write_ne hab,
-      getD_write_self]
-  · funext t
-    rw [cutoffInputRead_rank h.1.2.1, h.2.1, h.2.2, rankDigits, ofApprox]
-    refine (toDig_val (diffDigit_isSignedStream ?_ (zeroPaddedRankApprox_isScaledApprox _ _
-      fun i _ => isSignedStream_val _) t)).symm
-    rw [abs_of_nonneg Finset.kthLargest_nonneg]
-    exact Finset.kthLargest_le zero_le_one fun i _ => (le_abs_self _).trans (hvx g h.1 i)
+  refine (candRank_digitProc (F := entrySizeExpr.digits)
+    (fun _ he => (le_abs_self _).trans (NumExpr.abs_streamVal_digits_le (entrySizeExpr_valid he)))
+    hd hcm hsw hps hop hix
+    hib hig hbg hab hg hil hia hibp hrk hrn hpl hD hM hW hG
+    (by unfold compatibleCapacity; positivity) hJ).congr fun g h => ?_
+  rw [cutoffInputRead_rank h.1.2.1]
 
 /-- **The old default of a group** as a digit procedure: the delay by one place (`delayBody`) of
 the default of the previous group (`prevDefaultBody` over the default procedure `df`,
@@ -491,16 +553,56 @@ theorem abs_cutoffInputRead_le (j : ℕ) (g : List ℕ) (i : RetentionCutoffInpu
     · exact abs_streamVal_encodedCutoffOperand_le ..
     · exact hz
 
+/-- **A digit procedure in a three-register frame.** Inside a frame (`withPrimsBody`) that sets the
+registers `pr`, `rk` and `rn` to `a₁`, `a₂` and `a₃` by the primitives `kp`, `kn`, `kc` on the
+budget `M` and the group `j`, the procedure `q` answers the digits `x` of the request, if `x` does
+not read the three registers (`hx`). The three registers are scratch for the requests and below
+their length. -/
+theorem framed_digitProc {x : List ℕ → ℕ → Dig} {q kp kn kc pr rk rn a₁ a₂ a₃ b L s j : ℕ}
+    (hd : Q.body d = withPrimsBody [(pr, kp), (rk, kn), (rn, kc)] A.budget E.group q)
+    (hkp : (Q.prim kp).f ([M, j], w) = a₁) (hkn : (Q.prim kn).f ([M, j], w) = a₂)
+    (hkc : (Q.prim kc).f ([M, j], w) = a₃)
+    (hq : DigitProc Q w W G pl q (fun g => E.At A Ok M j g ∧ g.getD pr 0 = a₁ ∧
+      g.getD rk 0 = a₂ ∧ g.getD rn 0 = a₃) (fun g t => (x g t).val) J D b)
+    (hx : ∀ g, E.At A Ok M j g → x (writes g [(pr, a₁), (rk, a₂), (rn, a₃)]) = x g)
+    (hpr : ScratchReg Ok Y A s pr) (hrk : ScratchReg Ok Y A s rk) (hrn : ScratchReg Ok Y A s rn)
+    (hreg : pr ≠ rk ∧ pr ≠ rn ∧ rk ≠ rn) (hgr : pr ≠ E.group ∧ rk ≠ E.group ∧ rn ≠ E.group)
+    (hpl : pr ≠ pl ∧ rk ≠ pl ∧ rn ≠ pl ∧ A.budget ≠ pl ∧ E.group ≠ pl ∧ pl < L)
+    (hg : ∀ g, Ok g → Small L s g)
+    (hlen : ∀ g, E.At A Ok M j g → pr < g.length ∧ rk < g.length ∧ rn < g.length)
+    (hv : a₁ < 2 ^ s ∧ a₂ < 2 ^ s ∧ a₃ < 2 ^ s) (hJ : J < 2 ^ s) (hs : 16 ≤ 2 ^ s)
+    (hW : 6 * (2 * s + 1) ≤ W) (hG : L * (2 * s + 1) ≤ G) :
+    DigitProc Q w W G pl d (E.At A Ok M j) (fun g t => (x g t).val) J D
+      (b + 6 * (2 * s + 1) + 1) := by
+  obtain ⟨hpr', hrk', hrn', hbp, hgp, hpl⟩ := hpl
+  have hk : ∀ g, E.At A Ok M j g → [(pr, kp), (rk, kn), (rn, kc)].map (fun q =>
+      (q.1, (Q.prim q.2).f ([g.getD A.budget 0, g.getD E.group 0], w))) =
+        [(pr, a₁), (rk, a₂), (rn, a₃)] :=
+    fun g h => by simp [hkp, hkn, hkc, h.2.1, h.2.2.1]
+  have hrpl : ∀ q ∈ [(pr, kp), (rk, kn), (rn, kc)], q.1 ≠ pl := by simp [hpr', hrk', hrn']
+  refine (withPrimsBody_digitProc hd hq (fun g h => ?_) (fun g h => ?_) hrpl hbp hgp hpl
+    hJ hs hW hG).congr fun g h => ?_
+  · rw [hk g h]
+    simp only [writes]
+    refine ⟨hrn.at_write hgr.2.2 (hrk.at_write hgr.2.1 (hpr.at_write hgr.1 h hv.1) hv.2.1) hv.2.2,
+      ?_, ?_, getD_write_self ..⟩
+    · rw [getD_write_ne hreg.2.1, getD_write_ne hreg.1, getD_write_self]
+    · rw [getD_write_ne hreg.2.2, getD_write_self]
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, hkp, hkn,
+      hkc, h.2.1, h.2.2.1]
+    exact ⟨hg g h.1, ⟨(hlen g h).1, hv.1⟩, ⟨(hlen g h).2.1, hv.2.1⟩, (hlen g h).2.2, hv.2.2⟩
+  rw [hk g h, hx g h]
+
 /-- **A threshold procedure meets its specification** (`CutoffExprAt`) at the group `j`: the
 expression `e`, compiled with the root `ix []` over the old default procedure `lf .oldDefault`
-(`cutoffOldDefault_digitProc`), the floor digit `lf .floor` (`cutoffFloor_digitProc`) and the
-rank procedure `lf .rank` (`cutoffRank_digitProc`), asked inside a frame (`withPrimsBody`)
-that sets the place `pr` of the floor digit, the capacity `rk` and the number `rn` of candidates of
-the group by the primitives `kp`, `kn`, `kc`, asked on the budget `M` and the group `j` of the
-request (`hkp`, `hkn`, `hkc`). The three registers are scratch for the requests and below the
-length of the requests of the group. The threshold inputs are in `[-1, 1]`
-(`abs_cutoffInputRead_le`), and `e` is valid on such inputs (`hev`). The need of the group pays
-the leaves, the expression and the frame (`hneed`). -/
+(`cutoffOldDefault_digitProc`), the floor digit `lf .floor` (`cutoffFloor_digitProc`) and the rank
+procedure `lf .rank` (`cutoffRank_digitProc`), asked inside a frame (`withPrimsBody`,
+`framed_digitProc`) that sets the place `pr` of the floor digit, the capacity `rk` and the number
+`rn` of candidates of the group by the primitives `kp`, `kn`, `kc`, asked on the budget `M` and the
+group `j` of the request (`hkp`, `hkn`, `hkc`). The three registers are scratch for the requests and
+below the length of the requests of the group. The threshold inputs are in `[-1, 1]`
+(`abs_cutoffInputRead_le`), and `e` is valid on such inputs (`hev`). The need of the group pays the
+leaves, the expression and the frame (`hneed`). -/
 theorem cutoffExpr_cutoffExprAt {e : NumExpr RetentionCutoffInput} {ix : List ℕ → ℕ}
     {lf : RetentionCutoffInput → ℕ} {kp kn kc pr rk rn J' b B L s j : ℕ}
     (hd : Q.body d = withPrimsBody [(pr, kp), (rk, kn), (rn, kc)] A.budget E.group (ix []))
@@ -538,18 +640,12 @@ theorem cutoffExpr_cutoffExprAt {e : NumExpr RetentionCutoffInput} {ix : List �
     (hD : 8 ≤ D) (hWB : 16 * (2 * B + 1) ≤ W) (hB : J / 4 + 24 ≤ B) (hJ' : J' + exprNeed e ≤ J)
     (hneed : b + exprCost D e + 6 * (2 * s + 1) + 1 ≤ groupNeed α β c₀ M j) :
     CutoffExprAt P read p N ζBits ηBits c margin M Q w W G pl d Ok Y A E J' D α β c₀ e j := by
-  obtain ⟨hpr', hrk', hrn', hbp, hgp, hpl⟩ := hpl
-  set n := compatibleCapacity concreteParams.K (groups M) j
-  set cnt := CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j +
-    descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)
-  have hsm : ∀ g, E.At A Ok M j g → Small L s g := fun g hA => hg g hA.1
-  have hGt : ∀ g, E.At A Ok M j g → ∀ t ≤ J, width (write g pl t) ≤ G :=
-    fun g hA t ht => ((hsm g hA).write hpl (by omega)).width_le.trans hG
-  -- the expression over the three inputs
   have hleaf : ∀ i, True → DigitProc Q w W G pl (lf i) (fun g => E.At A Ok M j g ∧
       g.getD pr 0 = ηBits + 10 * dyadicSlack (groups M) j +
         retentionInputExp (c + 4 + margin) (dyadicSlack (groups M) j) ∧
-      g.getD rk 0 = n ∧ g.getD rn 0 = cnt) (fun g t =>
+      g.getD rk 0 = compatibleCapacity concreteParams.K (groups M) j ∧
+      g.getD rn 0 = CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) j +
+        descCount concreteParams.m p.walk N (dyadicSlack (groups M) j)) (fun g t =>
         (cutoffInputRead P read p N ζBits ηBits c margin M Y A j g i t).val) J D b := by
     rintro (_ | _ | _) -
     · exact hold.of_imp fun g h => h.1
@@ -557,33 +653,12 @@ theorem cutoffExpr_cutoffExprAt {e : NumExpr RetentionCutoffInput} {ix : List �
     · exact hrank.of_imp fun g h => ⟨h.1, h.2.2⟩
   have hroot := Compiled.digitProc (x := fun g i =>
       cutoffInputRead P read p N ζBits ηBits c margin M Y A j g i) hleaf hD
-    (fun g h => hGt g h.1) hWB hB e [] J' he hc
-    (fun g _ => hev _ (abs_cutoffInputRead_le j g)) hJ'
-  -- the frame
-  have hk : ∀ g, E.At A Ok M j g → [(pr, kp), (rk, kn), (rn, kc)].map (fun q =>
-      (q.1, (Q.prim q.2).f ([g.getD A.budget 0, g.getD E.group 0], w))) =
-        [(pr, ηBits + 10 * dyadicSlack (groups M) j +
-          retentionInputExp (c + 4 + margin) (dyadicSlack (groups M) j)), (rk, n), (rn, cnt)] :=
-    fun g h => by simp [hkp, hkn, hkc, h.2.1, h.2.2.1, n, cnt]
-  have hrpl : ∀ q ∈ [(pr, kp), (rk, kn), (rn, kc)], q.1 ≠ pl := by simp [hpr', hrk', hrn']
-  have hW' : ([(pr, kp), (rk, kn), (rn, kc)].length + 3) * (2 * s + 1) ≤ W := hW
-  have hneed' : b + exprCost D e + ([(pr, kp), (rk, kn), (rn, kc)].length + 3) * (2 * s + 1) + 1 ≤
-      groupNeed α β c₀ M j := hneed
-  refine ((withPrimsBody_digitProc hd hroot (fun g h => ?_) (fun g h => ?_) hrpl hbp hgp hpl
-    (by omega) hs hW' hG).mono hneed').congr fun g h => ?_
-  · rw [hk g h]
-    simp only [writes]
-    refine ⟨hrn.at_write hgr.2.2 (hrk.at_write hgr.2.1 (hpr.at_write hgr.1 h hv.1) hv.2.1) hv.2.2,
-      ?_, ?_, getD_write_self ..⟩
-    · rw [getD_write_ne hreg.2.1, getD_write_ne hreg.1, getD_write_self]
-    · rw [getD_write_ne hreg.2.2, getD_write_self]
-  · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, hkp, hkn,
-      hkc, h.2.1, h.2.2.1]
-    exact ⟨hsm g h, ⟨(hlen g h).1, hv.1⟩, ⟨(hlen g h).2.1, hv.2.1⟩, (hlen g h).2.2, hv.2.2⟩
-  funext t
-  rw [hk g h]
-  simp only [writes, cutoffInputRead_write hrn.1, cutoffInputRead_write hrk.1,
-    cutoffInputRead_write hpr.1]
+    (fun g h t ht => ((hg g h.1.1).write hpl.2.2.2.2.2 (by omega)).width_le.trans hG) hWB hB
+    e [] J' he hc (fun g _ => hev _ (abs_cutoffInputRead_le j g)) hJ'
+  exact (framed_digitProc hd hkp hkn hkc hroot (fun g _ => by
+    simp only [writes, cutoffInputRead_write hrn.1, cutoffInputRead_write hrk.1,
+      cutoffInputRead_write hpr.1]) hpr hrk hrn hreg hgr hpl hg hlen hv (by omega) hs hW
+    hG).mono hneed
 
 end Specs
 

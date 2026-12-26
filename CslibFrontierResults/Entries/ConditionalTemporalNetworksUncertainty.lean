@@ -11,6 +11,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.ConditionalUncertainty.Checker
 import CslibFrontier.Algorithms.TemporalNetworks.ConditionalUncertainty.Propagation
 import CslibFrontier.Algorithms.TemporalNetworks.ConditionalUncertainty.PropagationChecker
 import CslibFrontier.Algorithms.TemporalNetworks.ConditionalUncertainty.Reduction
+import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Uncertain
 
 /-! # Dynamic controllability of conditional simple temporal networks with uncertainty -/
 
@@ -48,8 +49,9 @@ register_result "hunsberger-posenato-cstnu-reduction" where
     which the source defines (Definition 10) but does not ask for in Definition 13. Times lie in \
     any linearly ordered commutative group and end within a horizon, which is the same for both \
     networks. The program takes integers as bounds, and its answer also holds for integer \
-    multiples of one positive element. Algorithm 2 of the source is a separate entry. Running \
-    times are not covered."
+    multiples of one positive element. Algorithm 2 of the source is a separate entry. The \
+    running time of the program is not covered. That the conversion takes polynomial time is \
+    part of the entry bhargava-williams-cstnu-pspace-complete."
 
 register_result "hunsberger-posenato-cstnu-propagation" where
   title := "Constraint propagation for conditional simple temporal networks with uncertainty is \
@@ -95,3 +97,49 @@ register_result "hunsberger-posenato-cstnu-propagation" where
     here M * (n - 1) is proved to be enough, and the program uses it. The program takes integers \
     as bounds, and its answer also holds for integer multiples of one positive element. It uses \
     all rules on all bounds in every round. No running-time claim."
+
+register_result "bhargava-williams-cstnu-pspace-complete" where
+  title := "Dynamic controllability of conditional simple temporal networks with uncertainty and \
+    integer bounds is PSPACE-complete (after Bhargava and Williams 2019)"
+  topic := "space complexity"
+  sources := [
+    { paper := BhargavaWilliams2019,
+      theorem := "Theorem 9, for CSTNUs",
+      locator := "Section 3.2.3 of the arXiv version, 1901.02307v1, pp. 23-26; Definition 8, \
+        p. 9; the assumption on numbers, p. 20" },
+    { paper := HunsbergerPosenato2018Complete,
+      theorem := "Algorithm 1 (background)",
+      locator := "Section 5, p. 14:8; Definitions 2, 4 and 7 to 13, pp. 14:2 to 14:6" }
+  ]
+  theorems := [
+    Cslib.Complexity.UncertainNetwork.dynamicallyControllable_pspaceComplete
+  ]
+  corollaries := [
+    Cslib.Complexity.UncertainNetwork.dynamicallyControllable_reducible
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-26, at commit d841885bc680c8868a099163a9ee76e87fab6f3b, \
+    recorded on #22940 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22940#issuecomment-8099048537). \
+    It compared the statements, definitions and the reduction with both papers, and did not \
+    build the code. The arXiv version of the first source was checked, not the journal version."
+  scope := "Networks with finitely many time-points, propositions and contingent links, \
+    integers in binary as bounds, and labels on constraints only, as in Definition 8 of the \
+    first source. Times and durations lie in any linearly ordered commutative ring, such as \
+    the real numbers. The first source describes dynamic controllability in words. The \
+    definition here follows the second one: observations and ends of links can be used at the \
+    time at which they happen, and observations at one time are ordered. The definition here \
+    also asks that this order agrees with the times, and that all times are at most some \
+    horizon. One time-point is at time 0, and no time is negative. Least durations are \
+    positive, while the first source allows 0, and also real bounds. A network in which two \
+    propositions have the same observation, or a link ends at an observation, is a negative \
+    instance, while the first source allows both. So is one in which two links have the same \
+    end, or a link has a least duration that is not positive or is above its greatest. In the \
+    first source a link starts at a time-point that is not the end of another link, which is \
+    not required here. Hardness comes from networks without links, as in the first source. For \
+    membership, observations replace the links in polynomial time (Algorithm 1 of the second \
+    source, which says that it takes linear time). The first source has a recursive algorithm \
+    that tries finitely many times and durations. It assumes that all numbers have a fixed \
+    number of bits, and does not prove that this makes no difference for real times. Its \
+    theorem also covers networks with disjunctions, which are not covered here."

@@ -7,12 +7,12 @@ Authors: Renfei Zhou
 module
 -- upstream: candidate
 
+public import Batteries.Data.Nat.Basic
 public import CslibFrontier.Computability.WordRAM.AddressSpace
 public import CslibFrontier.DataStructure.Memory.BitSlice
 public import CslibFrontier.DataStructure.Memory.TripleFrame
 import CslibFrontier.Tactic.StrideOmega
 import Mathlib.Algebra.Order.BigOperators.Group.List
-import Mathlib.Algebra.Order.Group.Nat
 
 /-!
 # Semantic Bit-Level Views and Footprints over `AddressSpaceStore`
@@ -31,6 +31,8 @@ every referenced host port to lie outside `F.resize`).
 
 * `Cslib.WordRAM.AddressSpace.ofMem`, `Cslib.WordRAM.AddressSpace.toBits`: zero-filled flat-memory
   view and little-endian `1`-bit flattening (empty at `width = 0`).
+* `Cslib.WordRAM.AddressSpace.readBits`, `Cslib.WordRAM.AddressSpace.packWords`: little-endian
+  `k`-bit slice extraction from `toBits` (via `Nat.ofBits`) and repacking into `w`-bit words.
 * `ofMemStore`: single-port `AddressSpaceStore Unit` wrapping `AddressSpace.ofMem`.
 * `StoreFootprint`, `StoreFootprint.only`: per-port writable bit sets plus resizable-port set, and
   the non-resizing footprint covering all bits of a chosen port set.
@@ -44,13 +46,22 @@ every referenced host port to lie outside `F.resize`).
 
 ## Main results
 
-* `ModifiesStore.mono`, `ModifiesStore.trans`: footprint monotonicity and sequential composition.
+* `ModifiesStore.mono`, `ModifiesStore.trans`, `ModifiesStore.toBits_eq`: footprint monotonicity,
+  sequential composition, and exact `toBits` equality of untouched non-resized ports (without
+  requiring store boundedness).
 * `ModifiesStore.of_memory_modifies_bits`: lifts flat `Memory.Modifies` on
   `[sb, sb + packedWords tot 1 w)` and single-bit `readBitSlice` equality over the full padded
   window `o < packedWords tot 1 w * w` into `ModifiesStore` on `ofMemStore w fr`.
+* `readBits_ofMem_eq_readBitSlice`, `readBitSlice_packWords`, `readBits_prepend_toBits`:
+  agreement of `readBits` with in-frontier `readBitSlice` (for `k ≤ w`), round-trip reading from
+  `packWords`, and reading across `AddressSpace.prependBank` of flattened bit streams.
+* `BitSpan.readBits_get`, `BitSpan.get_eq_of_disjoint`: offset-shifting `readBits` and exact
+  preservation of a single disjoint `BitSpan`.
 * `BitLayout.ofPrefix_off_succ`: adjacent-span offset recurrence for `BitLayout.ofPrefix`.
-* `BitLayout.modifies_get`, `BitLayout.get_eq_of_disjoint`: restriction of `ModifiesStore` and
-  exact view preservation across disjoint, non-resized `BitLayout` projections.
+* `BitLayout.modifies_get`, `BitLayout.modifies_get_of_bits`, `BitLayout.get_eq_of_disjoint`:
+  restriction of `ModifiesStore`, direct lifting from single-bit `readBits` agreement on `ofMem`
+  (without word-fit assumptions), and exact view preservation across disjoint, non-resized
+  `BitLayout` projections.
 * `BitLayout.readBitSlice_eq_of_modifies`, `BitLayout.readBitSlice_eq_of_modifies_of_fits`:
   recovery of in-frontier `readBitSlice` equality inside one span (for `k ≤ w` with no word-fit
   assumption, and for arbitrary `k` when the second backing word fits in `w` bits).
@@ -70,6 +81,15 @@ zero-filling every cell at or above `fr`. -/
 @[expose] def toBits (t : AddressSpace) : AddressSpace :=
   ⟨1, t.frontier * t.width, fun i =>
     if i < t.frontier * t.width then (t.mem (i / t.width) >>> (i % t.width)) &&& 1 else 0⟩
+
+/-- Read `k` consecutive little-endian bits starting at `off` from `t.toBits` (always `< 2 ^ k`,
+and `0` when `k = 0` or `t.width = 0`). -/
+@[expose] def readBits (t : AddressSpace) (off k : ℕ) : ℕ :=
+  Nat.ofBits fun b : Fin k => decide (t.toBits.mem (off + b.val) = 1)
+
+/-- Repack `t`'s flattened little-endian bit stream into `w`-bit words starting at bit `0`. -/
+@[expose] def packWords (t : AddressSpace) (w a : ℕ) : ℕ :=
+  t.readBits (a * w) w
 
 end Cslib.WordRAM.AddressSpace
 
@@ -148,6 +168,101 @@ theorem ModifiesStore.trans {I : Type*} {F : StoreFootprint I}
   bounded hb := h₂.bounded (h₁.bounded hb)
   bit_eq t i hi := (h₂.bit_eq t i hi).trans (h₁.bit_eq t i hi)
 
+/-- An untouched, non-resized port keeps the same flattened `toBits` view under `ModifiesStore`,
+without requiring store boundedness. -/
+theorem ModifiesStore.toBits_eq {I : Type*} {F : StoreFootprint I}
+    {s s' : AddressSpaceStore I} (h : ModifiesStore F s s') {t : I}
+    (hres : t ∉ F.resize) (hbits : ∀ i, i ∉ F.bits t) :
+    (s' t).toBits = (s t).toBits := by
+  refine Cslib.WordRAM.AddressSpace.ext rfl ?_ (funext fun i => h.bit_eq t i (hbits i))
+  dsimp only [Cslib.WordRAM.AddressSpace.toBits]
+  rw [h.frontier_eq t hres, h.width_eq t]
+
+private theorem toBits_mem_eq_readBits_one (t : Cslib.WordRAM.AddressSpace) (i : ℕ) :
+    t.toBits.mem i = t.readBits i 1 := by
+  have hlt : t.toBits.mem i < 2 := (toBits_bounded t).mem_fits i
+  refine Nat.eq_of_testBit_eq fun j => ?_
+  rcases Nat.eq_zero_or_pos j with rfl | hj
+  · rw [Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_lt _ _ Nat.zero_lt_one,
+      Nat.testBit_eq_decide_div_mod_eq, Nat.pow_zero, Nat.div_one, Nat.mod_eq_of_lt hlt]
+    dsimp only
+    rw [Nat.add_zero]
+  · rw [Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_ge _ _ hj,
+      Nat.testBit_lt_two_pow (hlt.trans_le
+        ((Nat.pow_one 2).symm.le.trans (Nat.pow_le_pow_right Nat.two_pos hj)))]
+
+/-- Reading `k ≤ w` in-frontier bits from `AddressSpace.ofMem w fr mem` agrees with `readBitSlice`
+without assuming word boundedness. -/
+theorem readBits_ofMem_eq_readBitSlice {w fr base wOff bOff k : ℕ} (mem : ℕ → ℕ)
+    (hb : bOff < w) (hkw : k ≤ w) (hfr : (base + wOff) * w + bOff + k ≤ fr * w) :
+    (Cslib.WordRAM.AddressSpace.ofMem w fr mem).readBits ((base + wOff) * w + bOff) k =
+      readBitSlice base wOff bOff k w mem := by
+  have hw : 0 < w := Nat.zero_lt_of_lt hb
+  refine Nat.eq_of_testBit_eq fun j => ?_
+  by_cases hj : j < k
+  · rw [Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_lt _ _ hj,
+      testBit_readBitSlice hb hkw mem hj]
+    dsimp only
+    set g := (base + wOff) * w + bOff + j
+    have hglt : g < fr * w := by omega
+    have ha : g / w < fr := (Nat.div_lt_iff_lt_mul hw).mpr hglt
+    have hge : g = w * base + (wOff * w + bOff + j) := by
+      dsimp only [g]
+      rw [Nat.add_mul, Nat.mul_comm base w]
+      omega
+    rw [Nat.testBit_eq_decide_div_mod_eq, decide_eq_decide]
+    dsimp only [Cslib.WordRAM.AddressSpace.toBits, Cslib.WordRAM.AddressSpace.ofMem]
+    rw [ite_eq_left hglt, ite_eq_left ha, hge, Nat.mul_add_div hw, Nat.mul_add_mod,
+      Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod]
+  · have hpow : 2 ^ k ≤ 2 ^ j := Nat.pow_le_pow_right Nat.two_pos (Nat.le_of_not_lt hj)
+    rw [Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_ge _ _ (Nat.le_of_not_lt hj),
+      Nat.testBit_lt_two_pow ((readBitSlice_lt _ _ _ _ _ _).trans_le hpow)]
+
+/-- Reading `k ≤ w` bits via `readBitSlice` from `t.packWords w` recovers `t.readBits`. -/
+theorem readBitSlice_packWords (t : Cslib.WordRAM.AddressSpace) {w base wOff bOff k : ℕ}
+    (hb : bOff < w) (hkw : k ≤ w) :
+    readBitSlice base wOff bOff k w (t.packWords w) =
+      t.readBits ((base + wOff) * w + bOff) k := by
+  have hw : 0 < w := Nat.zero_lt_of_lt hb
+  refine Nat.eq_of_testBit_eq fun j => ?_
+  by_cases hj : j < k
+  · rw [testBit_readBitSlice hb hkw _ hj, Cslib.WordRAM.AddressSpace.packWords,
+      Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_lt _ _ (Nat.mod_lt _ hw),
+      Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_lt _ _ hj]
+    dsimp only
+    have hpos : (base + (wOff * w + bOff + j) / w) * w + (wOff * w + bOff + j) % w =
+        (base + wOff) * w + bOff + j := by
+      rw [Nat.add_mul, Nat.add_assoc, Nat.mul_comm (_ / w) w, Nat.div_add_mod, Nat.add_mul]
+      omega
+    rw [hpos]
+  · have hpow : 2 ^ k ≤ 2 ^ j := Nat.pow_le_pow_right Nat.two_pos (Nat.le_of_not_lt hj)
+    rw [Nat.testBit_lt_two_pow ((readBitSlice_lt _ _ _ _ _ _).trans_le hpow),
+      Cslib.WordRAM.AddressSpace.readBits, Nat.testBit_ofBits_ge _ _ (Nat.le_of_not_lt hj)]
+
+/-- Reading inside the `r`-bit prefix or shifted suffix of `a.toBits` prepended to `b.toBits`
+recovers `a.readBits` or `b.readBits`, respectively. -/
+theorem readBits_prepend_toBits (a b : Cslib.WordRAM.AddressSpace) (r : ℕ) :
+    let u := Cslib.WordRAM.AddressSpace.prependBank
+      (fun i : Fin r => a.toBits.mem i.val) b.toBits
+    (∀ {off k}, off + k ≤ r → u.readBits off k = a.readBits off k) ∧
+    (∀ {off k}, r ≤ off → u.readBits off k = b.readBits (off - r) k) := by
+  intro u
+  have hbd : u.Bounded :=
+    (toBits_bounded b).prependBank fun i => (toBits_bounded a).mem_fits i.val
+  refine ⟨fun {off k} hle => ?_, fun {off k} hge => ?_⟩
+  · dsimp only [Cslib.WordRAM.AddressSpace.readBits]
+    refine congrArg Nat.ofBits (funext fun j => ?_)
+    have hj := j.isLt
+    rw [decide_eq_decide, toBits_mem_of_width_one rfl hbd]
+    dsimp only [u, Cslib.WordRAM.AddressSpace.prependBank, Cslib.WordRAM.AddressSpace.prependMem]
+    rw [dite_eq_left (by omega : off + j.val < r)]
+  · dsimp only [Cslib.WordRAM.AddressSpace.readBits]
+    refine congrArg Nat.ofBits (funext fun j => ?_)
+    rw [decide_eq_decide, toBits_mem_of_width_one rfl hbd]
+    dsimp only [u, Cslib.WordRAM.AddressSpace.prependBank, Cslib.WordRAM.AddressSpace.prependMem]
+    rw [dite_eq_right (by omega : ¬ off + j.val < r),
+      show off + j.val - r = off - r + j.val by omega]
+
 private theorem readBitSlice_one {base wOff bOff w : ℕ} (hb : bOff < w) (mem : ℕ → ℕ) :
     readBitSlice base wOff bOff 1 w mem = (mem (base + wOff) >>> bOff) &&& 1 := by
   have hk0 : min 1 (w - bOff) = 1 := Nat.min_eq_left (by omega)
@@ -225,6 +340,23 @@ via `AddressSpace.slice`. -/
     Cslib.WordRAM.AddressSpace :=
   (s p.port).toBits.slice p.off p.len
 
+/-- Reading an in-span range `[off, off + k)` from `p.get s` shifts the offset by `p.off` on
+`s p.port`, even when `p` extends past the host frontier (both sides zero-fill). -/
+theorem BitSpan.readBits_get {I : Type*} (p : BitSpan I) (s : AddressSpaceStore I)
+    {off k : ℕ} (hle : off + k ≤ p.len) :
+    (p.get s).readBits off k = (s p.port).readBits (p.off + off) k := by
+  have hbd : (p.get s).Bounded := (toBits_bounded (s p.port)).slice _ _
+  dsimp only [Cslib.WordRAM.AddressSpace.readBits]
+  refine congrArg Nat.ofBits (funext fun j => ?_)
+  have hj := j.isLt
+  have hlt : off + j.val < p.len := by omega
+  rw [toBits_mem_of_width_one rfl hbd]
+  by_cases hfr : p.off + (off + j.val) < (s p.port).toBits.frontier
+  · simp only [BitSpan.get, Cslib.WordRAM.AddressSpace.slice, hlt, hfr, and_self, ↓reduceIte,
+      Nat.add_assoc]
+  · simp only [BitSpan.get, Cslib.WordRAM.AddressSpace.slice, hfr, and_false, ↓reduceIte]
+    rw [(toBits_bounded (s p.port)).zero_above (a := p.off + off + j.val) (by omega)]
+
 /-- A family of pairwise-disjoint `BitSpan`s indexing logical ports `K` inside host ports `I`. -/
 structure BitLayout (I K : Type*) where
   /-- Host bit span assigned to each logical port `k : K`. -/
@@ -237,6 +369,10 @@ structure BitLayout (I K : Type*) where
 @[expose] def BitLayout.get {I K : Type*} (V : BitLayout I K) (s : AddressSpaceStore I) :
     AddressSpaceStore K :=
   fun k => (V.span k).get s
+
+private theorem BitLayout.get_bounded {I K : Type*} (V : BitLayout I K) (s : AddressSpaceStore I) :
+    (V.get s).Bounded :=
+  fun k => (toBits_bounded (s (V.span k).port)).slice _ _
 
 /-- Push a logical footprint `G` forward to a non-resizing host footprint along `V`, keeping only
 in-bounds offsets `j < (V.span k).len`. -/
@@ -291,16 +427,15 @@ theorem BitLayout.modifies_get {I K : Type*} (V : BitLayout I K)
     (hsub : ∀ k i, i ∈ (V.span k).bits → i ∈ F.bits (V.span k).port →
       i ∈ (V.lift G).bits (V.span k).port) :
     ModifiesStore ⟨G.bits, ∅⟩ (V.get s) (V.get s') := by
-  have hbd (u : AddressSpaceStore I) (k : K) : (V.get u k).Bounded :=
-    (toBits_bounded (u (V.span k).port)).slice _ _
   have hfr (k : K) : (s' (V.span k).port).toBits.frontier =
       (s (V.span k).port).toBits.frontier := by
     dsimp only [Cslib.WordRAM.AddressSpace.toBits]
     rw [h.frontier_eq _ (hres k), h.width_eq _]
-  refine ⟨fun _ => rfl, fun k _ => ?_, fun _ => hbd s', fun k j hj => ?_⟩
+  refine ⟨fun _ => rfl, fun k _ => ?_, fun _ => V.get_bounded s', fun k j hj => ?_⟩
   · dsimp only [BitLayout.get, BitSpan.get, Cslib.WordRAM.AddressSpace.slice]
     rw [hfr k]
-  · rw [toBits_mem_of_width_one rfl (hbd s' k), toBits_mem_of_width_one rfl (hbd s k)]
+  · rw [toBits_mem_of_width_one rfl (V.get_bounded s' k),
+      toBits_mem_of_width_one rfl (V.get_bounded s k)]
     dsimp only [BitLayout.get, BitSpan.get, Cslib.WordRAM.AddressSpace.slice]
     rw [hfr k]
     by_cases hin : j < (V.span k).len ∧ (V.span k).off + j < (s (V.span k).port).toBits.frontier
@@ -330,10 +465,41 @@ theorem BitLayout.get_eq_of_disjoint {I K : Type*} (V : BitLayout I K)
   funext k
   refine Cslib.WordRAM.AddressSpace.ext (hm.width_eq k)
     (hm.frontier_eq k (Set.notMem_empty k)) (funext fun j => ?_)
-  have hb (u : AddressSpaceStore I) : (V.get u k).Bounded :=
-    (toBits_bounded (u (V.span k).port)).slice _ _
-  rw [← toBits_mem_of_width_one rfl (hb s'), ← toBits_mem_of_width_one rfl (hb s)]
+  rw [← toBits_mem_of_width_one rfl (V.get_bounded s' k),
+    ← toBits_mem_of_width_one rfl (V.get_bounded s k)]
   exact hm.bit_eq k j (Set.notMem_empty j)
+
+/-- A single `BitSpan` projection is unchanged by `ModifiesStore F s s'` when its host port is not
+resized and its bit interval is disjoint from `F.bits p.port`. -/
+theorem BitSpan.get_eq_of_disjoint {I : Type*} (p : BitSpan I)
+    {F : StoreFootprint I} {s s' : AddressSpaceStore I}
+    (h : ModifiesStore F s s') (hres : p.port ∉ F.resize)
+    (hdisj : Disjoint p.bits (F.bits p.port)) :
+    p.get s' = p.get s :=
+  congrFun (BitLayout.get_eq_of_disjoint
+    ⟨fun _ : Unit => p, fun _ _ hne => (hne rfl).elim⟩ h (fun _ => hres) (fun _ => hdisj)) ()
+
+/-- Build `ModifiesStore ⟨G.bits, ∅⟩` directly on `V.get (ofMemStore w fr ·)` from single-bit
+`readBits` agreement on every in-span, in-frontier bit outside `G`, without requiring `Fits w` on
+either backing memory. -/
+theorem BitLayout.modifies_get_of_bits {K : Type*} (V : BitLayout Unit K)
+    (G : StoreFootprint K) {w fr : ℕ} {mem mem' : ℕ → ℕ}
+    (hbits : ∀ (k : K) (j : ℕ), j < (V.span k).len →
+      (V.span k).off + j < fr * w → j ∉ G.bits k →
+      (Cslib.WordRAM.AddressSpace.ofMem w fr mem').readBits ((V.span k).off + j) 1 =
+        (Cslib.WordRAM.AddressSpace.ofMem w fr mem).readBits ((V.span k).off + j) 1) :
+    ModifiesStore ⟨G.bits, ∅⟩ (V.get (ofMemStore w fr mem)) (V.get (ofMemStore w fr mem')) := by
+  refine ⟨fun _ => rfl, fun _ _ => rfl, fun _ => V.get_bounded _, fun k j hj => ?_⟩
+  rw [toBits_mem_of_width_one rfl (V.get_bounded _ k),
+    toBits_mem_of_width_one rfl (V.get_bounded _ k)]
+  dsimp only [BitLayout.get, BitSpan.get, Cslib.WordRAM.AddressSpace.slice, ofMemStore]
+  have hfr (u : ℕ → ℕ) : (Cslib.WordRAM.AddressSpace.ofMem w fr u).toBits.frontier = fr * w := rfl
+  rw [hfr mem', hfr mem]
+  by_cases hin : j < (V.span k).len ∧ (V.span k).off + j < fr * w
+  · simp only [hin.1, hin.2, and_self, ↓reduceIte]
+    rw [toBits_mem_eq_readBits_one, toBits_mem_eq_readBits_one]
+    exact hbits k j hin.1 hin.2 hj
+  · simp only [hin, ↓reduceIte]
 
 /-- Recover equality of a `k ≤ w` in-frontier `readBitSlice` contained in a single span `V.span r`
 from `ModifiesStore` on `V.get (ofMemStore w fr ·)`, without assuming word boundedness. -/
@@ -346,37 +512,18 @@ theorem BitLayout.readBitSlice_eq_of_modifies {K : Type*} (V : BitLayout Unit K)
     (hfr : (base + wOff) * w + bOff + k ≤ fr * w)
     (hout : ∀ j < k, (base + wOff) * w + bOff + j - (V.span r).off ∉ F.bits r) :
     readBitSlice base wOff bOff k w mem' = readBitSlice base wOff bOff k w mem := by
-  have hw : 0 < w := Nat.zero_lt_of_lt hb
-  apply Nat.eq_of_testBit_eq
-  intro j
-  by_cases hj : j < k
-  · rw [testBit_readBitSlice hb hkw mem' hj, testBit_readBitSlice hb hkw mem hj]
-    set g := (base + wOff) * w + bOff + j
-    set d := g - (V.span r).off
-    have hgd : (V.span r).off + d = g := by omega
-    have hglt : g < fr * w := by omega
-    have hdlt : d < (V.span r).len := by omega
-    have ha : g / w < fr := by stride_omega
-    have hbd (u : ℕ → ℕ) : (V.get (ofMemStore w fr u) r).Bounded :=
-      (toBits_bounded _).slice _ _
-    have hbit := hmod.bit_eq r d (hout j hj)
-    rw [toBits_mem_of_width_one rfl (hbd mem'), toBits_mem_of_width_one rfl (hbd mem)] at hbit
-    simp only [BitLayout.get, BitSpan.get, Cslib.WordRAM.AddressSpace.slice, ofMemStore,
-      Cslib.WordRAM.AddressSpace.toBits, Cslib.WordRAM.AddressSpace.ofMem, hgd, hdlt, hglt, ha,
-      and_self, ↓reduceIte] at hbit
-    have hge : g = w * base + (wOff * w + bOff + j) := by
-      dsimp only [g]
-      rw [Nat.add_mul, Nat.mul_comm base w, Nat.add_assoc (w * base), Nat.add_assoc (w * base)]
-    have hdiv : g / w = base + (wOff * w + bOff + j) / w := by
-      rw [hge, Nat.mul_add_div hw]
-    have hrem : g % w = (wOff * w + bOff + j) % w := by
-      rw [hge, Nat.mul_add_mod]
-    rw [hdiv, hrem, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
-      Nat.and_one_is_mod, Nat.and_one_is_mod] at hbit
-    rw [Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq, hbit]
-  · have hpow : 2 ^ k ≤ 2 ^ j := Nat.pow_le_pow_right Nat.two_pos (Nat.le_of_not_lt hj)
-    rw [Nat.testBit_lt_two_pow ((readBitSlice_lt _ _ _ _ _ _).trans_le hpow),
-      Nat.testBit_lt_two_pow ((readBitSlice_lt _ _ _ _ _ _).trans_le hpow)]
+  set d := (base + wOff) * w + bOff - (V.span r).off
+  have hd : (base + wOff) * w + bOff = (V.span r).off + d := by omega
+  have hget (u : ℕ → ℕ) :
+      (Cslib.WordRAM.AddressSpace.ofMem w fr u).readBits ((V.span r).off + d) k =
+        (V.get (ofMemStore w fr u) r).readBits d k :=
+    (BitSpan.readBits_get (V.span r) (ofMemStore w fr u) (off := d) (k := k) (by omega)).symm
+  rw [← readBits_ofMem_eq_readBitSlice mem' hb hkw hfr,
+    ← readBits_ofMem_eq_readBitSlice mem hb hkw hfr, hd, hget mem', hget mem]
+  dsimp only [Cslib.WordRAM.AddressSpace.readBits]
+  refine congrArg Nat.ofBits (funext fun j => ?_)
+  have hj : d + j.val = (base + wOff) * w + bOff + j.val - (V.span r).off := by omega
+  rw [hmod.bit_eq r (d + j.val) (hj ▸ hout j.val j.isLt)]
 
 private theorem readBitSlice_split_of_fits {base wOff bOff k w : ℕ} {mem : ℕ → ℕ}
     (hfit : Fits w (mem (base + wOff + 1))) :

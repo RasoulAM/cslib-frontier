@@ -54,6 +54,8 @@ time-points. It differs as follows.
 
 * `CSTN.IsDynamic.time_eq`: a dynamic strategy executes a time-point at the same time in two
   scenarios that agree on everything observed before it.
+* `CSTN.isDynamicallyConsistent_congr`: networks with other names, and constraints that are met by
+  the same times, are dynamically consistent within the same horizons.
 
 ## References
 
@@ -129,6 +131,51 @@ structure IsDynamic [LE G] [LT G] (N : CSTN V P G) (σ : Strategy V P G) : Prop 
 @[expose] def IsDynamicallyConsistent [Zero G] [Add G] [LE G] [LT G] (N : CSTN V P G) (h : G) :
     Prop :=
   ∃ σ, N.IsViable h σ ∧ N.IsDynamic σ
+
+section Equiv
+variable {V' P' : Type*} [Zero G] [Add G] [LE G] [LT G] {M : CSTN V P G} {M' : CSTN V' P' G} {h : G}
+
+private theorem IsDynamicallyConsistent.of_equiv (e : V ≃ V') (f : P ≃ P')
+    (hz : M'.zero = e M.zero) (ho : ∀ p, M'.obs (f p) = e (M.obs p))
+    (hm : ∀ (s : P' → Bool) (t : V' → G),
+      (∀ x y l, Sat (s ∘ f) l → (t (e y) : WithTop G) ≤ t (e x) + M.con x y l) →
+        ∀ x y l, Sat s l → (t y : WithTop G) ≤ t x + M'.con x y l)
+    (hc : M.IsDynamicallyConsistent h) : M'.IsDynamicallyConsistent h := by
+  obtain ⟨σ, hv, hd⟩ := hc
+  let σ' : Strategy V' P' G :=
+    ⟨fun s x => σ.time (s ∘ f) (e.symm x), fun s p => σ.order (s ∘ f) (f.symm p)⟩
+  have ho' : ∀ p, e.symm (M'.obs p) = M.obs (f.symm p) := fun p => by
+    rw [e.symm_apply_eq, ← ho, f.apply_symm_apply]
+  have hpos : ∀ s x, M'.pos σ' s x = M.pos σ (s ∘ f) (e.symm x) := fun s x => by
+    refine f.symm.iInf_congr fun p => ?_
+    simp [σ', ← ho', e.symm.injective.eq_iff]
+  have hist : ∀ t d s p b, (p, b) ∈ M'.history σ' t d s ↔
+      (f.symm p, b) ∈ M.history σ t d (s ∘ f) := fun t d s p b => by
+    simp [history, Before, ho', σ']
+  refine ⟨σ', ⟨fun s => ?_, fun s x => hv.nonneg _ _, fun s x => hv.le _ _, fun s => ?_⟩,
+    ⟨fun s => (hd.injective _).comp f.symm.injective, fun s p q hpq => ?_, fun s₁ s₂ x hx => ?_⟩⟩
+  · simpa [hz, σ'] using hv.zero (s ∘ f)
+  · exact hm s _ (by simpa [σ'] using hv.meets (s ∘ f))
+  · exact hd.coherent _ _ _ (by simpa [ho', σ'] using hpq)
+  · rw [hpos, hpos]
+    rw [hpos] at hx
+    refine hd.dynamic _ _ _ (Set.ext fun ⟨p, b⟩ => ?_)
+    have := Set.ext_iff.mp hx (f p, b)
+    rwa [hist, hist, f.symm_apply_apply] at this
+
+/-- Other names for the time-points and propositions make no difference, nor do other bounds that
+are met by the same times. -/
+theorem isDynamicallyConsistent_congr (e : V ≃ V') (f : P ≃ P')
+    (hz : M'.zero = e M.zero) (ho : ∀ p, M'.obs (f p) = e (M.obs p))
+    (hm : ∀ (s : P' → Bool) (t : V' → G),
+      (∀ x y l, Sat (s ∘ f) l → (t (e y) : WithTop G) ≤ t (e x) + M.con x y l) ↔
+        ∀ x y l, Sat s l → (t y : WithTop G) ≤ t x + M'.con x y l) :
+    M.IsDynamicallyConsistent h ↔ M'.IsDynamicallyConsistent h := by
+  refine ⟨.of_equiv e f hz ho fun s t => (hm s t).mp, .of_equiv e.symm f.symm (by simp [hz])
+    (fun p => by rw [e.eq_symm_apply, ← ho, f.apply_symm_apply]) fun s t H => ?_⟩
+  simpa [Function.comp_def] using (hm (s ∘ f.symm) (t ∘ e.symm)).mpr (by simpa using H)
+
+end Equiv
 
 variable {N : CSTN V P G} {σ : Strategy V P G}
 

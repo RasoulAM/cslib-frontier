@@ -52,6 +52,11 @@ The links and what is known about them are those of a network with uncertainty (
 * `CSTNU.IsDynamicallyControllableOn`: the same if the durations are known to form a situation in a
   given set.
 
+## Main results
+
+* `CSTNU.isDynamicallyControllableOn_iff_of_isEmpty`: without links this is the dynamic consistency
+  of the conditional network.
+
 ## References
 
 * [Hunsberger and Posenato, *Sound-and-Complete Algorithms for Checking the Dynamic Controllability
@@ -124,6 +129,20 @@ structure IsDynamicOn [Sub G] [LE G] [LT G] (N : CSTNU V P K G) (Ω : Set (K →
 @[expose] def IsDynamicallyControllable [Zero G] [Add G] [Sub G] [LE G] [LT G]
     (N : CSTNU V P K G) (h : G) : Prop :=
   N.IsDynamicallyControllableOn h {ω | N.links.IsSituation ω}
+
+/-- Without links this is the dynamic consistency of the conditional network. -/
+theorem isDynamicallyControllableOn_iff_of_isEmpty [IsEmpty K] [Zero G] [Add G] [Sub G] [LE G]
+    [LT G] {N : CSTNU V P K G} {h : G} {Ω : Set (K → G)} (hΩ : Ω.Nonempty) :
+    N.IsDynamicallyControllableOn h Ω ↔ N.toCSTN.IsDynamicallyConsistent h := by
+  constructor
+  · rintro ⟨σ, hv, hd⟩
+    obtain ⟨ω, hω⟩ := hΩ
+    exact ⟨σ ω, hv.viable _ hω, hd.injective _ hω, hd.coherent _ hω, fun s₁ s₂ x hx =>
+      hd.dynamic s₁ s₂ _ hω _ hω x (fun ⟨k, _⟩ => isEmptyElim k) hx
+        (by ext ⟨k, _⟩; exact isEmptyElim k)⟩
+  · rintro ⟨σ, hv, hd⟩
+    exact ⟨fun _ => σ, ⟨fun _ _ => hv, fun _ _ _ => isEmptyElim⟩, fun _ _ => hd.injective,
+      fun _ _ => hd.coherent, fun s₁ s₂ _ _ _ _ x _ hx _ => hd.dynamic s₁ s₂ x hx⟩
 
 end CSTNU
 
