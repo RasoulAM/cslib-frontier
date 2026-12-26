@@ -330,7 +330,7 @@ theorem diagLinear_approx_phase_and_error_le {m q : ℕ} [NeZero q] (ks : KeySwi
         hBerr j)
   refine ⟨v_out, hph_out, fun j => ?_⟩
   exact (by simpa only [one_pow, Complex.ofReal_one, one_mul, Finset.card_univ,
-    Fintype.card_fin] using hE_out j : _ ≤ _).trans_eq (by ring)
+    Fintype.card_fin, sparseDiagLinearErr] using hE_out j : _ ≤ _).trans_eq (by ring)
 
 /-- One half of homomorphic `CoeffToSlot`: applies `diagLinear` and adds its slotwise conjugate. -/
 @[expose] def coeffToSlotHalf {m q ℓ : ℕ} (b : ℕ)

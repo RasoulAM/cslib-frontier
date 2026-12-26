@@ -55,12 +55,13 @@ encryption scheme [CheonKimKimSong2017] over `Negacyclic (ZMod q) (2 ^ m)` (`1 �
 * `Cslib.Crypto.RLWE.CKKS.encrypt`, `Cslib.Crypto.RLWE.CKKS.decrypt`,
   `Cslib.Crypto.RLWE.CKKS.rescale`, `Cslib.Crypto.RLWE.CKKS.rotate`.
 * `Cslib.Crypto.RLWE.CKKS.LeveledParams`, `Cslib.Crypto.RLWE.CKKS.LeveledParams.ValidRelinKeys`,
-  `Cslib.Crypto.RLWE.CKKS.LeveledParams.ValidKeys`, `Cslib.Crypto.RLWE.CKKS.mulRescale`,
+  `Cslib.Crypto.RLWE.CKKS.LeveledParams.ValidKeys`, `Cslib.Crypto.RLWE.CKKS.mulRescaleWith`,
+  `Cslib.Crypto.RLWE.CKKS.mulRescale`, `Cslib.Crypto.RLWE.CKKS.rescaleNoiseOfBound`,
   `Cslib.Crypto.RLWE.CKKS.rescaleNoise`, `Cslib.Crypto.RLWE.CKKS.mulRescaleErr`,
   `Cslib.Crypto.RLWE.CKKS.Circuit`.
 * `Cslib.Crypto.RLWE.CKKS.diagMatVec`, `Cslib.Crypto.RLWE.CKKS.sparseDiagLinear`,
-  `Cslib.Crypto.RLWE.CKKS.diagLinear`, `Cslib.Crypto.RLWE.CKKS.scaledSin`,
-  `Cslib.Crypto.RLWE.CKKS.doubleAngleStep`.
+  `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearErr`, `Cslib.Crypto.RLWE.CKKS.diagLinear`,
+  `Cslib.Crypto.RLWE.CKKS.scaledSin`, `Cslib.Crypto.RLWE.CKKS.doubleAngleStep`.
 * `Cslib.Crypto.RLWE.CKKS.ciphertextLaw`, `Cslib.Crypto.RLWE.CKKS.encodedEnsemble`: ciphertext law
   and encoded ensemble built on `Cslib.Crypto.RLWE.shiftCt`.
 
@@ -348,15 +349,27 @@ structure LeveledParams (m : ℕ) where
   /-- Canonical-embedding `ℓ_∞` bound on fresh encryption noise. -/
   freshBound : ℝ
 
+/-- Multiply two level-`ℓ + 1` ciphertexts with a single relinearization key and rescale to
+level `ℓ`. -/
+abbrev mulRescaleWith {m : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+    (rlk : KeySwitchKey (2 ^ m) (P.q (ℓ + 1)) (P.ksLen (ℓ + 1)))
+    (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
+  rescale (P.q (ℓ + 1)) (P.q ℓ) (mulRelin P.b (P.ksLen (ℓ + 1)) rlk ct₁ ct₂)
+
 /-- Multiply two level-`ℓ + 1` ciphertexts with relinearization and rescale to level `ℓ`. -/
 @[expose] def mulRescale {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (ℓ : ℕ)
     (ct₁ ct₂ : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
-  rescale (P.q (ℓ + 1)) (P.q ℓ) (mulRelin P.b (P.ksLen (ℓ + 1)) (rlk (ℓ + 1)) ct₁ ct₂)
+  mulRescaleWith P ℓ (rlk (ℓ + 1)) ct₁ ct₂
+
+/-- Additive canonical-embedding rescaling rounding noise `(d / 2) * (1 + d * B_s)` for degree
+`d = 2 ^ m` and secret-key coefficient bound `B_s`. -/
+noncomputable abbrev rescaleNoiseOfBound (m B_s : ℕ) : ℝ :=
+  (((2 ^ m : ℕ) : ℝ) / 2) * (1 + ((2 ^ m : ℕ) : ℝ) * (B_s : ℝ))
 
 /-- Additive canonical-embedding rescaling rounding noise `(d / 2) * (1 + d * secretBound)`. -/
-@[expose] noncomputable def rescaleNoise {m : ℕ} (P : LeveledParams m) : ℝ :=
-  (((2 ^ m : ℕ) : ℝ) / 2) * (1 + ((2 ^ m : ℕ) : ℝ) * (P.secretBound : ℝ))
+noncomputable abbrev rescaleNoise {m : ℕ} (P : LeveledParams m) : ℝ :=
+  rescaleNoiseOfBound m P.secretBound
 
 /-- Canonical-embedding error bound for `mulRescale` from level `ℓ + 1` to level `ℓ` given
 plaintext magnitude bounds `M₁, M₂` and unscaled error bounds `E₁, E₂`. -/
@@ -812,12 +825,20 @@ theorem diagLinear_phase_and_error_le {m q : ℕ} [NeZero q]
         canonicalEmbed_automorph_five_pow hm] using hBerr _)
       (norm_embedInt_ks_le _ _ (hks k).2 j))) (norm_nonneg _)
 
+/-- Unscaled canonical-embedding error bound for `sparseDiagLinear` at scale `Δ₁ ^ 2`:
+`Δ₁ * R_M * (E_in + B_ks) + S_card * ε_diag * (Δ₁ * M_z + E_in + B_ks)`. -/
+@[expose] noncomputable def sparseDiagLinearErr (m b ℓ B_ksk S_card : ℕ)
+    (Δ₁ R_M M_z E_in ε_diag : ℝ) : ℝ :=
+  let dR : ℝ := (2 ^ m : ℕ)
+  let B_ks : ℝ := dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
+  Δ₁ * R_M * (E_in + B_ks) + (S_card : ℝ) * ε_diag * (Δ₁ * M_z + E_in + B_ks)
+
 /-- Phase identity and canonical-embedding error bound for `sparseDiagLinear`: given valid
 base-`2^b` rotation keys for `τ_{5^k}` and approximate diagonal encodings within `ε_diag` only on
 `k ∈ S`, when `M` vanishes on diagonals outside `S`, `sparseDiagLinear` outputs a phase
 approximating `Δ₁ ^ 2 * (M *ᵥ z)` within
-`Δ₁ * (∑ i, ‖M j i‖) * (E_in + B_ks) + S.card * ε_diag * (Δ₁ * M_z + E_in + B_ks)`. All key,
-modulus, scale, and input premises are guarded on `S.Nonempty`. -/
+`sparseDiagLinearErr m b ℓ B_ksk S.card Δ₁ (∑ i, ‖M j i‖) M_z E_in ε_diag`. All key, modulus,
+scale, and input premises are guarded on `S.Nonempty`. -/
 theorem sparseDiagLinear_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : ℕ)
     (S : Finset (Fin (2 ^ m / 2)))
     (hq_pos : S.Nonempty → 0 < q) (hq : S.Nonempty → q ≤ 2 ^ (ℓ * b))
@@ -838,20 +859,19 @@ theorem sparseDiagLinear_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : ℕ)
     (hE_in : S.Nonempty → ∀ j : Fin (2 ^ m / 2),
       ‖embedInt (pow_ne_zero m two_ne_zero) v j - (Δ₁ : ℂ) * z j‖ ≤ E_in) :
     let hd := pow_ne_zero m two_ne_zero
-    let B_ks : ℝ := ((2 ^ m : ℕ) : ℝ) * (ℓ : ℝ) * ((2 ^ m : ℕ) : ℝ) *
-      ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
     ∃ v_out : Negacyclic ℤ (2 ^ m),
       (sparseDiagLinear b S rotPow diagPt ct).phase s = castPoly v_out ∧
       ∀ j : Fin (2 ^ m / 2),
         ‖embedInt hd v_out j - ((Δ₁ ^ 2 : ℝ) : ℂ) * M.mulVec z j‖ ≤
-          Δ₁ * (∑ i : Fin (2 ^ m / 2), ‖M j i‖) * (E_in + B_ks) +
-            (S.card : ℝ) * ε_diag * (Δ₁ * M_z + E_in + B_ks) := by
-  intro hd B_ks
+          sparseDiagLinearErr m b ℓ B_ksk S.card Δ₁
+            (∑ i : Fin (2 ^ m / 2), ‖M j i‖) M_z E_in ε_diag := by
+  intro hd
+  set B_ks : ℝ := ((2 ^ m : ℕ) : ℝ) * ℓ * (2 ^ m : ℕ) * ((2 ^ b - 1 : ℕ) : ℝ) * B_ksk
   rcases S.eq_empty_or_nonempty with rfl | hSne
   · refine ⟨0, by simp [sparseDiagLinear, Ciphertext.phase], fun j => ?_⟩
     have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt j.pos⟩
     have hM0 i : M j i = 0 := by simpa using hzero j (i - j) (Finset.notMem_empty _)
-    simp [Matrix.mulVec, dotProduct, hM0]
+    simp [Matrix.mulVec, dotProduct, hM0, sparseDiagLinearErr]
   · classical
     let e_rot (k : Fin (2 ^ m / 2)) := if hk : k ∈ S then (hrk k hk).choose else 0
     let v_rot (k : Fin (2 ^ m / 2)) := galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) v -
@@ -904,7 +924,7 @@ theorem sparseDiagLinear_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : ℕ)
           ← Finset.mul_sum, ← mul_assoc, Finset.sum_subset (Finset.subset_univ S) fun k _ hk => by
             rw [hzero j k hk, norm_zero],
           Fintype.sum_equiv (Equiv.addLeft j) (fun k => ‖M j (j + k)‖) (fun i => ‖M j i‖)
-            fun _ => rfl]
+            fun _ => rfl, sparseDiagLinearErr]
 
 /-! ### Scaled-Sine Modular Reduction & Double-Angle Cosine Recurrence -/
 

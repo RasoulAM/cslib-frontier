@@ -87,9 +87,10 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.sigmaDiags`, `Cslib.Crypto.RLWE.CKKS.tauDiags`,
   `Cslib.Crypto.RLWE.CKKS.phiDiags`, `Cslib.Crypto.RLWE.CKKS.psiDiags`: diagonal support-bound
   offset sets for `matSigma`, `matTau`, `matPhi`, and `matPsi`.
-* `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescale`, `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearErr`,
+* `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescale`,
   `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescaleErr`: rescaled active-subset diagonal linear
-  transform and canonical-embedding error bounds.
+  transform and canonical-embedding error bound (built on `CKKS.sparseDiagLinearErr` and
+  `CKKS.rescaleNoiseOfBound`).
 * `Cslib.Crypto.RLWE.CKKS.castMat`, `Cslib.Crypto.RLWE.CKKS.castDiags`,
   `Cslib.Crypto.RLWE.CKKS.MatMulKeys`, `Cslib.Crypto.RLWE.CKKS.ValidMatMulKeys`,
   `Cslib.Crypto.RLWE.CKKS.MatMulDiags`, `Cslib.Crypto.RLWE.CKKS.ValidMatMulDiags`,
@@ -506,21 +507,12 @@ def sparseDiagLinearRescale {m ℓ : ℕ} (q q' b : ℕ) (S : Finset (Fin (2 ^ m
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q' :=
   rescale q q' (sparseDiagLinear b S rotPow diagPt ct)
 
-/-- Unscaled canonical-embedding error bound for `sparseDiagLinear` (before rescaling) at scale
-`Δ₁ ^ 2`: `Δ₁ * R_M * (E_in + B_ks) + S_card * ε_diag * (Δ₁ * M_z + E_in + B_ks)`. -/
-@[expose] noncomputable def sparseDiagLinearErr (m b ℓ B_ksk S_card : ℕ)
-    (Δ₁ R_M M_z E_in ε_diag : ℝ) : ℝ :=
-  let dR : ℝ := (2 ^ m : ℕ)
-  let B_ks : ℝ := dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
-  Δ₁ * R_M * (E_in + B_ks) + (S_card : ℝ) * ε_diag * (Δ₁ * M_z + E_in + B_ks)
-
 /-- Canonical-embedding error bound for `sparseDiagLinearRescale` after rescaling from `q` to `q'`
 with scale step `Δ' = (q' / q) * Δ₁ ^ 2` and secret coefficient bound `B_s`. -/
 @[expose] noncomputable def sparseDiagLinearRescaleErr (m q q' b ℓ B_ksk B_s S_card : ℕ)
     (Δ₁ R_M M_z E_in ε_diag : ℝ) : ℝ :=
-  let dR : ℝ := (2 ^ m : ℕ)
   ((q' : ℝ) / (q : ℝ)) * sparseDiagLinearErr m b ℓ B_ksk S_card Δ₁ R_M M_z E_in ε_diag +
-    (dR / 2) * (1 + dR * (B_s : ℝ))
+    rescaleNoiseOfBound m B_s
 
 /-- Phase identity and canonical-embedding error bound for `sparseDiagLinearRescale`: combines
 `CKKS.sparseDiagLinear_phase_and_error_le` with `CKKS.rescale_phase_error_le` under
@@ -573,7 +565,8 @@ theorem sparseDiagLinearRescale_phase_and_error_le {m q q' : ℕ}
         simpa using hzero j (i - j) (Finset.notMem_empty _)
       simp only [map_zero, Pi.zero_apply, Matrix.mulVec, dotProduct, hM0, zero_mul, norm_zero,
         Finset.sum_const_zero, mul_zero, sub_self, sparseDiagLinearRescaleErr,
-        sparseDiagLinearErr, Finset.card_empty, Nat.cast_zero, zero_mul, add_zero]
+        sparseDiagLinearErr, rescaleNoiseOfBound, Finset.card_empty, Nat.cast_zero, zero_mul,
+        add_zero]
       positivity
   · have : NeZero q := ⟨(hq_pos hSne).ne'⟩
     obtain ⟨v_lin, hph_lin, hE_lin⟩ := sparseDiagLinear_phase_and_error_le b ℓ B_ksk S hq_pos hq
@@ -592,8 +585,10 @@ theorem sparseDiagLinearRescale_phase_and_error_le {m q q' : ℕ}
         mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
         smul_eq_mul, (by exact_mod_cast hstep hSne : (Δ' : ℂ) = (r : ℂ) * ((Δ₁ ^ 2 : ℝ) : ℂ)), r]
       ring]
-    refine (norm_add_le _ _).trans (add_le_add ?_ ((hrs_emb j).trans (by nlinarith)))
-    simpa [r, abs_of_nonneg (by positivity : 0 ≤ r), sparseDiagLinearErr] using
+    refine (norm_add_le _ _).trans (add_le_add ?_ ((hrs_emb j).trans (by
+      simp only [rescaleNoiseOfBound]
+      nlinarith)))
+    simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
       mul_le_mul_of_nonneg_left (hE_lin j) (by positivity : 0 ≤ r)
 
 /-! ### 4. Depth-3 Homomorphic CKKS Matrix Multiplication -/
@@ -718,8 +713,7 @@ def ckksMatMul {m r : ℕ} (P : LeveledParams m) (ℓ : ℕ) (hr : r * r = 2 ^ m
       (castDiags hr (phiDiags r k)) keys.rotMid (diags.diagPhi k) ct_A0)
     let ct_Bk := materializeCiphertext (sparseDiagLinearRescale (P.q (ℓ + 2)) (P.q (ℓ + 1)) P.b
       (castDiags hr (psiDiags r k)) keys.rotMid (diags.diagPsi k) ct_B0)
-    materializeCiphertext
-      (rescale (P.q (ℓ + 1)) (P.q ℓ) (mulRelin P.b (P.ksLen (ℓ + 1)) keys.rlk ct_Ak ct_Bk))
+    materializeCiphertext (mulRescaleWith P ℓ keys.rlk ct_Ak ct_Bk)
   ⟨∑ k : Fin r, (prod k).mask, ∑ k : Fin r, (prod k).body⟩
 
 /-- Closed-form worst-case canonical-embedding error bound for `ckksMatMul` at level `ℓ`, using
