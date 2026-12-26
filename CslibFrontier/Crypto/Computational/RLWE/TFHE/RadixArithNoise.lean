@@ -31,24 +31,25 @@ noise-shift failure sharpness for `k`-limb radix-`B` TFHE addition (`tfheRadixAd
 (`tfheRadixSub`), and strict comparison (`tfheRadixLt`) (background:
 [ChillottiGamaGeorgievaIzabachene2016], [GentrySahaiWaters2013], [Hoeffding1963], [Vershynin2018]):
 
-1. **Shared radix error game (`radixPairErrorGame`) and concrete operation games
-   (`tfheRadixAddDecodeErrorGame`, `tfheRadixSubDecodeErrorGame`, `tfheRadixLtDecodeErrorGame`)**:
+1. **Operation decoding-error games (`tfheRadixAddDecodeErrorGame`, `tfheRadixSubDecodeErrorGame`,
+   `tfheRadixLtDecodeErrorGame`)**:
    samples binary LWE secret `s_in`, integer RLWE secret `S`, independent per-limb masks and error
    vectors `(a_A, e_A)` and `(a_B, e_B)`, carry-in ciphertext `ct_cin`, circuit-bootstrapping key
    `cbk` via `circuitBootKeyLaw`, and key-switching key `ksk` via `lweKskLaw` when `k ≠ 0`. At
    `k = 0`, no RLWE secret, operand limbs, or bootstrapping/key-switching keys are sampled.
 2. **Union bounds and independent sub-Gaussian specializations**: bounds failure probability by the
    sum of the active tail charges (guarding `k = 0` sharply on every unused key, secret, operand,
-   margin, and divisibility hypothesis), reusing `toOuterMeasure_circuitBootKeyLaw_bind_le`,
+   margin, and divisibility hypothesis, and deriving the `k ≠ 0` decoding budget from `hBd` and
+   `hflat_margin`), reusing `toOuterMeasure_circuitBootKeyLaw_bind_le`,
    `toOuterMeasure_lweKskLaw_bind_le`, `ThresholdFHE.toOuterMeasure_bind_tail_le`, and
    `ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp`; specializes operand, bootstrapping, PFKS, and
    key-switching error laws to independent coordinate-product sub-Gaussian laws with zero-proxy
    `σ_* : ℝ≥0`.
 3. **Exact `= 1` unit-limb shift failure sharpness**: because carry-buffered radix encoding uses
-   step size `q / (2 * B)`, shifting the carry-in error law (for `tfheRadixAdd` at `cin = 0`) or
-   limb `0` of `aErrLaw` (for `tfheRadixSub` and `tfheRadixLt` with `a 0 + 1 < B`) by
-   `((q / (2 * B) : ℕ) : ℤ)` increments the encoded value by exactly `1` with zero extra rounding
-   noise, forcing decoding failure probability `1` for every `k ≠ 0`.
+   step size `q / (2 * B)`, shifting the carry-in error law (for `tfheRadixAdd` at `cin = 0`, for
+   every `k` including `k = 0`) or limb `0` of `aErrLaw` (for `tfheRadixSub` and `tfheRadixLt` with
+   `k ≠ 0` and `a 0 + 1 < B`) by `((q / (2 * B) : ℕ) : ℤ)` increments the encoded value by exactly
+   `1` with zero extra rounding noise, forcing decoding failure probability `1`.
 
 ## Scope
 
@@ -58,12 +59,17 @@ noise-shift failure sharpness for `k`-limb radix-`B` TFHE addition (`tfheRadixAd
 * Because `tfheRadixAdd`, `tfheRadixSub`, and `tfheRadixLt` use `fullDomainPBS`, `[NeZero d]` is
   required throughout, and `Odd q` is guarded by `k ≠ 0 →` (`[NeZero q]` stays on the games for
   uniform mask sampling).
+* At `k ≠ 0`, the decoding budget for `ZMod.modulusSwitch (2 * B)` is derived internally from
+  `[NeZero d]`, `hBd : B ∣ d`, and `hflat_margin` (and for `Sub`/`Lt` shift sharpness with
+  `2 ≤ B`, `hmargin` is likewise derived from `hq_odd`, `hBd`, and `hflat_margin`).
 * At `k = 0`:
   * `tfheRadixAddDecodeErrorGame` evaluates only the carry-in ciphertext, so `hBd`, `hq_odd`,
     `hq_*`, `hmargin`, `hflat_margin`, `hsIn`, `hS`, `hA`, `hB_err`, `hbk`, `hpm`, `hpb`, and `hks`
-    are all guarded by `k ≠ 0 →` (keeping `hB`, `hcin_lt`, `hcin`, and `hbudget` active).
+    are all guarded by `k ≠ 0 →` (keeping `hB`, `hcin_lt`, `hcin`, and the `k = 0` carry-in
+    budget `2 * (2 * B * B_c + cin * (q % (2 * B))) < q` active; the shift theorem drops `hk` and
+    `hB`, needing only `k = 0 → 2 * (2 * B * B_c + q % (2 * B)) < q` and `hcin_supp`).
   * `tfheRadixSubDecodeErrorGame` evaluates only `lweConst (2 * B) q 1`, so every key/secret/error
-    hypothesis is guarded by `k ≠ 0 →` (keeping `hB` and `hbudget` active for `modulusSwitch`).
+    hypothesis is guarded by `k ≠ 0 →` (keeping `hB` and the exact `k = 0 → 2 * B ≤ q` condition).
   * `tfheRadixLtDecodeErrorGame` evaluates only `0`, so every hypothesis drops at `k = 0` and the
     failure probability is `≤ 0`.
 * **Zero-proxy convention.** Sub-Gaussian theorems impose no positivity hypothesis on variance
@@ -76,8 +82,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.TFHE.radixPairErrorGame`: shared `k`-limb radix-`B` error game skipping
-  RLWE secret, operand limbs, and evaluation keys at `k = 0`.
 * `Cslib.Crypto.RLWE.TFHE.tfheRadixAddDecodeErrorGame`: decoding-error game for `tfheRadixAdd`.
 * `Cslib.Crypto.RLWE.TFHE.tfheRadixSubDecodeErrorGame`: decoding-error game for `tfheRadixSub`.
 * `Cslib.Crypto.RLWE.TFHE.tfheRadixLtDecodeErrorGame`: decoding-error game for `tfheRadixLt`.
@@ -122,27 +126,31 @@ open ProbabilityTheory
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKSAndTFHE Cslib.Probability
 open scoped NNReal ENNReal
 
-/-! ### 1. Shared Radix Decoding-Error Games -/
+/-! ### 1. Radix Decoding-Error Games -/
 
-/-- Shared `k`-limb radix-`B` error game: at `k = 0`, skips RLWE secret, operand limbs, and
-evaluation keys and runs `baseGame`; at `k ≠ 0`, samples `(s_in, S)`, independent per-limb masks
-and errors `(a_A, e_A)` and `(a_B, e_B)`, carry-in ciphertext from `ctCinLaw s_in`, `cbk` from
-`circuitBootKeyLaw`, and `ksk` from `lweKskLaw`, then evaluates `fail`. -/
--- negative-witness: exempt (shared combinator; Add, Sub, and Lt instances each have = 1 witnesses)
-@[expose] noncomputable def radixPairErrorGame {n d ℓ_br ℓ_ks ℓ_pf k : ℕ}
-    (q : ℕ) [NeZero q] (B b_br b_ks b_pf : ℕ)
+/-- Probabilistic decoding-error game for `tfheRadixAdd`: returns `true` iff any output limb or
+the carry-out fails to match the canonical base-`B` digits of
+`Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + cin` under
+`ZMod.modulusSwitch (2 * B)`. At `k = 0`, samples only `(s_in, ct_cin)`. -/
+@[expose] noncomputable def tfheRadixAddDecodeErrorGame {n d ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
+    (q : ℕ) [NeZero q] (B b_br b_ks b_pf b_out ℓ_out : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
-    (aErrLaw bErrLaw : PMF (Fin k → ℤ))
-    (ctCinLaw : (Fin n → Bool) → PMF (LWECiphertext n q))
+    (aErrLaw bErrLaw : PMF (Fin k → ℤ)) (cinErrLaw : PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
     (pfksMaskErrLaw pfksBodyErrLaw :
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
-    (a b : Fin k → ℕ) (baseGame : Game)
-    (fail : (Fin n → Bool) → (Fin k → LWECiphertext n q) → (Fin k → LWECiphertext n q) →
-      LWECiphertext n q → CircuitBootKey n d q ℓ_br ℓ_pf → LWEKeySwitchKey d n q ℓ_ks → Bool) :
-    Game :=
-  if k = 0 then baseGame
+    (a b : Fin k → ℕ) (cin : ℕ) : Game :=
+  let ctCinLaw (s_in : Fin n → Bool) : PMF (LWECiphertext n q) := do
+    let a_c ← PMF.uniformOfFintype (Fin n → ZMod q)
+    let e_c ← cinErrLaw
+    pure (lweEncrypt (binarySecret q s_in) a_c
+      (((cin * (q / (2 * B)) : ℕ) : ZMod q) + (e_c : ZMod q)))
+  if k = 0 then do
+    let s_in ← sInLaw
+    let ct_cin ← ctCinLaw s_in
+    pure (decide (ZMod.modulusSwitch (2 * B) (ct_cin.phase (binarySecret q s_in)) ≠
+      (cin : ZMod (2 * B))))
   else do
     let s_in ← sInLaw
     let S ← sRLWELaw
@@ -158,46 +166,19 @@ and errors `(a_A, e_A)` and `(a_B, e_B)`, carry-in ciphertext from `ctCinLaw s_i
         Fin k → LWECiphertext n q := fun i =>
       lweEncrypt (binarySecret q s_in) (av i)
         (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
-    pure (fail s_in (mk a_A e_A a) (mk a_B e_B b) ct_cin cbk ksk)
-
-/-- Probabilistic decoding-error game for `tfheRadixAdd`: returns `true` iff any output limb or
-the carry-out fails to match the canonical base-`B` digits of
-`Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + cin` under
-`ZMod.modulusSwitch (2 * B)`. -/
-@[expose] noncomputable def tfheRadixAddDecodeErrorGame {n d ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
-    (q : ℕ) [NeZero q] (B b_br b_ks b_pf b_out ℓ_out : ℕ)
-    (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
-    (aErrLaw bErrLaw : PMF (Fin k → ℤ)) (cinErrLaw : PMF ℤ)
-    (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
-    (pfksMaskErrLaw pfksBodyErrLaw :
-      PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
-    (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
-    (a b : Fin k → ℕ) (cin : ℕ) : Game :=
-  let ctCinLaw (s_in : Fin n → Bool) : PMF (LWECiphertext n q) := do
-    let a_c ← PMF.uniformOfFintype (Fin n → ZMod q)
-    let e_c ← cinErrLaw
-    pure (lweEncrypt (binarySecret q s_in) a_c
-      (((cin * (q / (2 * B)) : ℕ) : ZMod q) + (e_c : ZMod q)))
-  let N := Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + cin
-  let baseGame : Game := do
-    let s_in ← sInLaw
-    let ct_cin ← ctCinLaw s_in
-    pure (decide (ZMod.modulusSwitch (2 * B) (ct_cin.phase (binarySecret q s_in)) ≠
-      (cin : ZMod (2 * B))))
-  radixPairErrorGame q B b_br b_ks b_pf sInLaw sRLWELaw aErrLaw bErrLaw ctCinLaw
-    bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b baseGame
-    fun s_in A B_ct ct_cin cbk ksk =>
-      let res := tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct ct_cin
-      decide (¬ ((∀ i : Fin k,
-          ZMod.modulusSwitch (2 * B) ((res.1 i).phase (binarySecret q s_in)) =
-            (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) ∧
-        ZMod.modulusSwitch (2 * B) (res.2.phase (binarySecret q s_in)) =
-          ((N / B ^ k : ℕ) : ZMod (2 * B))))
+    let N := Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + cin
+    let res := tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk (mk a_A e_A a) (mk a_B e_B b)
+      ct_cin
+    pure (decide (¬ ((∀ i : Fin k,
+        ZMod.modulusSwitch (2 * B) ((res.1 i).phase (binarySecret q s_in)) =
+          (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) ∧
+      ZMod.modulusSwitch (2 * B) (res.2.phase (binarySecret q s_in)) =
+        ((N / B ^ k : ℕ) : ZMod (2 * B)))))
 
 /-- Probabilistic decoding-error game for `tfheRadixSub`: returns `true` iff any difference limb or
 the carry-out fails to match the canonical base-`B` digits of
 `Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b)` under
-`ZMod.modulusSwitch (2 * B)`. -/
+`ZMod.modulusSwitch (2 * B)`. At `k = 0`, evaluates `lweConst (2 * B) q 1` with no sampling. -/
 @[expose] noncomputable def tfheRadixSubDecodeErrorGame {n d ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
     (q : ℕ) [NeZero q] (B b_br b_ks b_pf b_out ℓ_out : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
@@ -207,24 +188,35 @@ the carry-out fails to match the canonical base-`B` digits of
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (a b : Fin k → ℕ) : Game :=
-  let N := Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b)
-  let baseGame : Game :=
+  if k = 0 then
     pure (decide (ZMod.modulusSwitch (2 * B) ((1 * (q / (2 * B)) : ℕ) : ZMod q) ≠
       (1 : ZMod (2 * B))))
-  radixPairErrorGame q B b_br b_ks b_pf sInLaw sRLWELaw aErrLaw bErrLaw
-    (fun _ => PMF.pure (lweConst (2 * B) q 1))
-    bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b baseGame
-    fun s_in A B_ct _ cbk ksk =>
-      let res := tfheRadixSub B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct
-      decide (¬ ((∀ i : Fin k,
-          ZMod.modulusSwitch (2 * B) ((res.1 i).phase (binarySecret q s_in)) =
-            (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) ∧
-        ZMod.modulusSwitch (2 * B) (res.2.phase (binarySecret q s_in)) =
-          ((N / B ^ k : ℕ) : ZMod (2 * B))))
+  else do
+    let s_in ← sInLaw
+    let S ← sRLWELaw
+    let a_A ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+    let e_A ← aErrLaw
+    let a_B ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+    let e_B ← bErrLaw
+    let cbk ← circuitBootKeyLaw b_br b_pf (castPoly S) s_in bkErrLaw pfksMaskErrLaw
+      pfksBodyErrLaw
+    let ksk ← lweKskLaw b_ks (binarySecret q s_in) (castPoly S).coeffs kskErrLaw
+    let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :
+        Fin k → LWECiphertext n q := fun i =>
+      lweEncrypt (binarySecret q s_in) (av i)
+        (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
+    let N := Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b)
+    let res := tfheRadixSub B b_br b_ks b_pf b_out ℓ_out cbk ksk (mk a_A e_A a) (mk a_B e_B b)
+    pure (decide (¬ ((∀ i : Fin k,
+        ZMod.modulusSwitch (2 * B) ((res.1 i).phase (binarySecret q s_in)) =
+          (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) ∧
+      ZMod.modulusSwitch (2 * B) (res.2.phase (binarySecret q s_in)) =
+        ((N / B ^ k : ℕ) : ZMod (2 * B)))))
 
 /-- Probabilistic decoding-error game for `tfheRadixLt`: returns `true` iff
 `ZMod.modulusSwitch (2 * B)` fails to recover
-`if Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) then 1 else 0`. -/
+`if Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) then 1 else 0`.
+At `k = 0`, returns `pure false` with no sampling. -/
 @[expose] noncomputable def tfheRadixLtDecodeErrorGame {n d ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
     (q : ℕ) [NeZero q] (B b_br b_ks b_pf b_out ℓ_out : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
@@ -234,38 +226,145 @@ the carry-out fails to match the canonical base-`B` digits of
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (a b : Fin k → ℕ) : Game :=
-  let bit := if Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) then 1 else 0
-  radixPairErrorGame q B b_br b_ks b_pf sInLaw sRLWELaw aErrLaw bErrLaw
-    (fun _ => PMF.pure (lweConst (2 * B) q 1))
-    bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b (pure false)
-    fun s_in A B_ct _ cbk ksk =>
-      let ct_lt := tfheRadixLt B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct
-      decide (ZMod.modulusSwitch (2 * B) (ct_lt.phase (binarySecret q s_in)) ≠
-        (bit : ZMod (2 * B)))
+  if k = 0 then pure false
+  else do
+    let s_in ← sInLaw
+    let S ← sRLWELaw
+    let a_A ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+    let e_A ← aErrLaw
+    let a_B ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+    let e_B ← bErrLaw
+    let cbk ← circuitBootKeyLaw b_br b_pf (castPoly S) s_in bkErrLaw pfksMaskErrLaw
+      pfksBodyErrLaw
+    let ksk ← lweKskLaw b_ks (binarySecret q s_in) (castPoly S).coeffs kskErrLaw
+    let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :
+        Fin k → LWECiphertext n q := fun i =>
+      lweEncrypt (binarySecret q s_in) (av i)
+        (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
+    let bit := if Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) then 1 else 0
+    let ct_lt := tfheRadixLt B b_br b_ks b_pf b_out ℓ_out cbk ksk (mk a_A e_A a) (mk a_B e_B b)
+    pure (decide (ZMod.modulusSwitch (2 * B) (ct_lt.phase (binarySecret q s_in)) ≠
+      (bit : ZMod (2 * B))))
 
 /-! ### 2. Shared Algebraic and Outer-Measure Helpers -/
 
-private theorem eq_div_mod_of_ofDigits_add {B : ℕ} (hB : 1 ≤ B) {k : ℕ} {s : Fin k → ℕ}
+private theorem eq_div_mod_of_ofDigits_add {B k : ℕ} {s : Fin k → ℕ}
     {cout N : ℕ} (hs : ∀ i, s i < B) (hval : Nat.ofDigits B (List.ofFn s) + cout * B ^ k = N) :
     (∀ i : Fin k, s i = (N / B ^ i.val) % B) ∧ cout = N / B ^ k := by
-  have hBpos : 0 < B := hB
-  have hlt : Nat.ofDigits B (List.ofFn s) < B ^ k := Nat.ofDigits_ofFn_lt s hs
-  have hq : cout = N / B ^ k := by
-    rw [← hval, Nat.add_mul_div_right _ _ (pow_pos hBpos k), Nat.div_eq_of_lt hlt, zero_add]
-  have hr : Nat.ofDigits B (List.ofFn s) = N % B ^ k := by
-    rw [← hval, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt]
-  refine ⟨fun i => ?_, hq⟩
-  obtain ⟨t, ht⟩ := pow_dvd_pow B (Nat.succ_le_of_lt i.isLt)
-  have hN_eq : N = N % B ^ k + B ^ i.val * (B * (t * (N / B ^ k))) := by
-    calc N = N % B ^ k + B ^ k * (N / B ^ k) := (Nat.mod_add_div N (B ^ k)).symm
-      _ = N % B ^ k + B ^ (i.val + 1) * t * (N / B ^ k) := by rw [ht]
-      _ = N % B ^ k + B ^ i.val * (B * (t * (N / B ^ k))) := by
-        rw [pow_succ]
-        ring
-  have hd : N / B ^ i.val % B = (N % B ^ k) / B ^ i.val % B := by
-    conv_lhs => rw [hN_eq]
-    rw [Nat.add_mul_div_left _ _ (pow_pos hBpos i.val), Nat.add_mul_mod_self_left]
-  rw [hd, ← hr, Nat.ofDigits_ofFn_div_mod s hs i]
+  cases k with
+  | zero => exact ⟨fun i => i.elim0, by simpa using hval⟩
+  | succ k =>
+    have hBpos : 0 < B := Nat.zero_lt_of_lt (hs ⟨0, Nat.succ_pos k⟩)
+    have hlt : Nat.ofDigits B (List.ofFn s) < B ^ (k + 1) := Nat.ofDigits_ofFn_lt s hs
+    have hq : cout = N / B ^ (k + 1) := by
+      rw [← hval, Nat.add_mul_div_right _ _ (pow_pos hBpos (k + 1)), Nat.div_eq_of_lt hlt, zero_add]
+    have hr : Nat.ofDigits B (List.ofFn s) = N % B ^ (k + 1) := by
+      rw [← hval, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlt]
+    refine ⟨fun i => ?_, hq⟩
+    obtain ⟨t, ht⟩ := pow_dvd_pow B (Nat.succ_le_of_lt i.isLt)
+    have hN_eq : N = N % B ^ (k + 1) + B ^ i.val * (B * (t * (N / B ^ (k + 1)))) := by
+      calc N = N % B ^ (k + 1) + B ^ (k + 1) * (N / B ^ (k + 1)) :=
+            (Nat.mod_add_div N (B ^ (k + 1))).symm
+        _ = N % B ^ (k + 1) + B ^ (i.val + 1) * t * (N / B ^ (k + 1)) := by rw [ht]
+        _ = N % B ^ (k + 1) + B ^ i.val * (B * (t * (N / B ^ (k + 1)))) := by
+            rw [pow_succ]
+            ring
+    have hd : N / B ^ i.val % B = (N % B ^ (k + 1)) / B ^ i.val % B := by
+      conv_lhs => rw [hN_eq]
+      rw [Nat.add_mul_div_left _ _ (pow_pos hBpos i.val), Nat.add_mul_mod_self_left]
+    rw [hd, ← hr, Nat.ofDigits_ofFn_div_mod s hs i]
+
+private theorem budget_of_flat_margin {d q B B_in B_eff B_out W : ℕ}
+    (hBd : B ∣ d) (hB_out : B_out ≤ B_eff)
+    (hflat : 2 * (2 * d * (2 * B_in + B_eff) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
+      q * (1 + W) < q * (d / B)) :
+    2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B)) < q := by
+  have hmul_eq : B * (d / B) = d := Nat.mul_div_cancel' hBd
+  have hstep : (2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B) ≤
+      2 * (2 * d * (2 * B_in + B_eff) + (2 * B - 1) * (d / B) * (q % (2 * B))) := by
+    have h1 : B_out ≤ 2 * B_in + B_eff := le_trans hB_out (Nat.le_add_left _ _)
+    calc (2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B)
+        ≤ (2 * (2 * B) * (2 * B_in + B_eff) + 2 * (2 * B - 1) * (q % (2 * B))) * (d / B) := by
+          gcongr
+      _ = 2 * (2 * (B * (d / B)) * (2 * B_in + B_eff) +
+            (2 * B - 1) * (d / B) * (q % (2 * B))) := by ring
+      _ = 2 * (2 * d * (2 * B_in + B_eff) + (2 * B - 1) * (d / B) * (q % (2 * B))) := by
+          rw [hmul_eq]
+  exact Nat.lt_of_mul_lt_mul_right (lt_of_le_of_lt (le_trans hstep (Nat.le_add_right _ _)) hflat)
+
+private theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
+    {B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
+    (hB2 : 2 ≤ B) (hq_odd : Odd q) (hBd : B ∣ d)
+    (hflat :
+      2 * (2 * d * (2 * B_in +
+          fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+            b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
+        q * (1 + W) < q * (d / B)) :
+    d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
+      q * (1 + W) < d * q := by
+  have hmul_eq : B * (d / B) = d := Nat.mul_div_cancel' hBd
+  have hq_mod_odd : q % (2 * B) % 2 = 1 := by
+    rw [Nat.mod_mod_of_dvd q (dvd_mul_right 2 B)]
+    exact Nat.odd_iff.mp hq_odd
+  have hq_mod_pos : 1 ≤ q % (2 * B) := by omega
+  have hq4_le : q % 4 ≤ 2 * (2 * B - 1) * (q % (2 * B)) := by
+    have h1 : 3 ≤ 2 * B - 1 := by omega
+    have h2 : 6 ≤ 2 * (2 * B - 1) * (q % (2 * B)) :=
+      (by decide : 6 ≤ 2 * 3 * 1).trans (Nat.mul_le_mul (Nat.mul_le_mul_left 2 h1) hq_mod_pos)
+    omega
+  have hpbs_le : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤
+      B * (2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf
+        B_pf b_out ℓ_out) := by
+    have h1 : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤
+        fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out
+          ℓ_out := Nat.le_add_left _ _
+    have h2 : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out
+          ℓ_out ≤ 2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf
+          ℓ_pf B_pf b_out ℓ_out := Nat.le_add_left _ _
+    exact (h1.trans h2).trans (Nat.le_mul_of_pos_left _ (by omega))
+  have hmul_lt := Nat.mul_lt_mul_of_pos_left hflat (by omega : 0 < B)
+  have hlhs_le : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
+      q * (1 + W) ≤ B * (2 * (2 * d * (2 * B_in +
+        fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+          b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * (1 + W)) := by
+    calc d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) + q * (1 + W)
+        ≤ d * (4 * (B * (2 * B_in +
+            fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+              b_out ℓ_out)) + 2 * (2 * B - 1) * (q % (2 * B))) + B * (q * (1 + W)) :=
+          Nat.add_le_add (Nat.mul_le_mul_left d (Nat.add_le_add (Nat.mul_le_mul_left 4 hpbs_le)
+            hq4_le)) (Nat.le_mul_of_pos_left (q * (1 + W)) (Nat.lt_of_lt_of_le (by decide : 0 < 2)
+              hB2))
+      _ = B * (2 * (2 * d * (2 * B_in +
+            fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+              b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * (1 + W)) := by
+          have hd_rhs : 2 * (2 * B - 1) * (q % (2 * B)) * d =
+              B * (2 * ((2 * B - 1) * (d / B) * (q % (2 * B)))) := by
+            calc 2 * (2 * B - 1) * (q % (2 * B)) * d
+                = 2 * (2 * B - 1) * (q % (2 * B)) * (B * (d / B)) := by rw [hmul_eq]
+              _ = B * (2 * ((2 * B - 1) * (d / B) * (q % (2 * B)))) := by ring
+          linarith
+  have hrhs_eq : B * (q * (d / B)) = d * q := by
+    calc B * (q * (d / B)) = B * (d / B) * q := by ring
+      _ = d * q := by rw [hmul_eq]
+  exact lt_of_le_of_lt hlhs_le (hrhs_eq ▸ hmul_lt)
+
+private theorem modulusSwitch_of_lweEncrypt {n q B B_err v : ℕ} {s_in : Fin n → Bool}
+    {a : Fin n → ZMod q} {e : ℤ} (he : |e| ≤ (B_err : ℤ))
+    (hbd : 2 * (2 * B * B_err + v * (q % (2 * B))) < q) :
+    ZMod.modulusSwitch (2 * B)
+      ((lweEncrypt (binarySecret q s_in) a
+        (((v * (q / (2 * B)) : ℕ) : ZMod q) + (e : ZMod q))).phase (binarySecret q s_in)) =
+      (v : ZMod (2 * B)) := by
+  rw [phase_lweEncrypt]
+  have hcast : (((v * (q / (2 * B)) : ℕ) : ZMod q) + (e : ZMod q)) =
+      ((((q / (2 * B) : ℕ) : ℤ) * (v : ℤ) + e : ℤ) : ZMod q) := by
+    simp only [Nat.cast_mul, Int.cast_add, Int.cast_mul, Int.cast_natCast]
+    ring
+  rw [hcast]
+  simpa only [Int.cast_natCast] using
+    ZMod.modulusSwitch_scale_add_eq (M := (v : ℤ)) (B_M := v) (B_e := B_err)
+      (by simp only [Int.abs_natCast, le_refl]) he
+      (by simpa only [mul_comm v (q % (2 * B))] using hbd)
 
 private theorem lt_two_mul_of_lt {B x : ℕ} (hx : x < B) : x < 2 * B :=
   lt_of_lt_of_le hx (Nat.le_mul_of_pos_left B two_pos)
@@ -291,7 +390,7 @@ private theorem not_radixDecode_of_ne_lt {B k N N' : ℕ} {s' : Fin k → ℕ} {
     by_contra hne
     exact zmod_natCast_ne_of_lt (by omega) hN_lt hne hc
   obtain ⟨t, ht, ht_val⟩ := Nat.exists_ofDigits_ofFn (Nat.mod_lt N (pow_pos hBpos k))
-  have ht_eq := (eq_div_mod_of_ofDigits_add hB ht (by rw [ht_val, Nat.mod_add_div'])).1
+  have ht_eq := (eq_div_mod_of_ofDigits_add ht (by rw [ht_val, Nat.mod_add_div'])).1
   have hs'_eq_t : s' = t := funext fun i => (hrec i).trans (ht_eq i).symm
   apply hN
   rw [← hval', hs'_eq_t, ht_val, hceq]
@@ -324,7 +423,7 @@ private theorem toOuterMeasure_vecErrLaw_subgaussian_le {k : ℕ} {Ω : Type*} [
     fun _ hω hall => hω hall).trans_eq (by simp only [Fintype.card_fin])
 
 private theorem toOuterMeasure_radixPairErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
-    [NeZero q] (hk : k ≠ 0) (B b_br b_ks b_pf W B_S B_br B_pf B_ks : ℕ)
+    [NeZero q] (B b_br b_ks b_pf W B_S B_br B_pf B_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
     (aErrLaw bErrLaw : PMF (Fin k → ℤ))
     (ctCinLaw : (Fin n → Bool) → PMF (LWECiphertext n q))
@@ -332,7 +431,7 @@ private theorem toOuterMeasure_radixPairErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf
     (pfksMaskErrLaw pfksBodyErrLaw :
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
-    (a b : Fin k → ℕ) (baseGame : Game)
+    (a b : Fin k → ℕ)
     (badA badB : Set (Fin k → ℤ)) (badCin : (Fin n → Bool) → Set (LWECiphertext n q))
     (δ_sIn δ_S δ_A δ_B δ_c δ_bk δ_pm δ_pb δ_ksk : ℝ≥0) (ev : Set Bool)
     (fail : (Fin n → Bool) → (Fin k → LWECiphertext n q) → (Fin k → LWECiphertext n q) →
@@ -368,15 +467,27 @@ private theorem toOuterMeasure_radixPairErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf
         fun i => lweEncrypt (binarySecret q s_in) (av i)
           (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
       fail s_in (mk a_A e_A a) (mk a_B e_B b) ct_cin cbk ksk ∉ ev) :
-    (radixPairErrorGame q B b_br b_ks b_pf sInLaw sRLWELaw aErrLaw bErrLaw ctCinLaw
-      bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b baseGame fail).toOuterMeasure ev ≤
+    (do
+      let s_in ← sInLaw
+      let S ← sRLWELaw
+      let a_A ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+      let e_A ← aErrLaw
+      let a_B ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+      let e_B ← bErrLaw
+      let ct_cin ← ctCinLaw s_in
+      let cbk ← circuitBootKeyLaw b_br b_pf (castPoly S) s_in bkErrLaw pfksMaskErrLaw
+        pfksBodyErrLaw
+      let ksk ← lweKskLaw b_ks (binarySecret q s_in) (castPoly S).coeffs kskErrLaw
+      let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :
+          Fin k → LWECiphertext n q := fun i =>
+        lweEncrypt (binarySecret q s_in) (av i)
+          (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
+      pure (fail s_in (mk a_A e_A a) (mk a_B e_B b) ct_cin cbk ksk)).toOuterMeasure ev ≤
       ↑(δ_sIn + δ_S + δ_A + δ_B + δ_c + δ_bk + δ_pm + δ_pb + δ_ksk) := by
   have hcompl : ∀ {α : Type} (E : Set α), {x | ¬ x ∉ E} = E := fun E => by
     ext x
     simp
   have hnn : ∀ {x y : ℝ≥0}, x = y → (x : ℝ≥0∞) = (y : ℝ≥0∞) := fun h => congrArg _ h
-  unfold radixPairErrorGame
-  rw [ite_eq_right hk]
   simp only [pmf_norm]
   refine (ThresholdFHE.toOuterMeasure_bind_tail_le
     (err := δ_S + δ_A + δ_B + δ_c + δ_bk + δ_pm + δ_pb + δ_ksk)
@@ -408,6 +519,119 @@ private theorem toOuterMeasure_radixPairErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf
     kskErrLaw δ_ksk ev _ hks fun ksk hksk => ?_
   have hnot := hgood s_in S a_A e_A a_B e_B ct_cin cbk ksk hW hS' he_A he_B hct_cin hcbk hksk
   simp only [PMF.toOuterMeasure_pure_apply, hnot, ↓reduceIte, le_rfl]
+
+private theorem toOuterMeasure_radixPairNoCin_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
+    [NeZero q] (B b_br b_ks b_pf W B_S B_br B_pf B_ks : ℕ)
+    (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
+    (aErrLaw bErrLaw : PMF (Fin k → ℤ))
+    (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
+    (pfksMaskErrLaw pfksBodyErrLaw :
+      PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
+    (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
+    (a b : Fin k → ℕ) (badA badB : Set (Fin k → ℤ))
+    (δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk : ℝ≥0) (ev : Set Bool)
+    (fail : (Fin n → Bool) → (Fin k → LWECiphertext n q) → (Fin k → LWECiphertext n q) →
+      CircuitBootKey n d q ℓ_br ℓ_pf → LWEKeySwitchKey d n q ℓ_ks → Bool)
+    (hsIn : sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
+    (hS : sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
+    (hA : aErrLaw.toOuterMeasure badA ≤ δ_A)
+    (hB : bErrLaw.toOuterMeasure badB ≤ δ_B)
+    (hbk : bkErrLaw.toOuterMeasure
+      {err | ¬ ∀ i j r,
+        |(err.1 i j).coeffs r| ≤ B_br ∧ |(err.2 i j).coeffs r| ≤ B_br} ≤ δ_bk)
+    (hpm : pfksMaskErrLaw.toOuterMeasure
+      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
+        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pm)
+    (hpb : pfksBodyErrLaw.toOuterMeasure
+      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
+        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pb)
+    (hks : kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ksk)
+    (hgood : ∀ s_in S a_A e_A a_B e_B cbk ksk,
+      BitString.weight s_in ≤ W → (∀ r, |S.coeffs r| ≤ (B_S : ℤ)) →
+      e_A ∉ badA → e_B ∉ badB →
+      (∃ (e_br0 e_br1 : Fin n → Fin ℓ_br → Negacyclic ℤ d)
+        (em0 em1 : Fin d → Fin ℓ_pf → Negacyclic ℤ d) (eb0 eb1 : Fin ℓ_pf → Negacyclic ℤ d),
+        IsCircuitBootKey b_br b_pf s_in (castPoly S) cbk e_br0 e_br1 em0 em1 eb0 eb1 ∧
+        (∀ i j r, |(e_br0 i j).coeffs r| ≤ B_br) ∧ (∀ i j r, |(e_br1 i j).coeffs r| ≤ B_br) ∧
+        (∀ i j r, |(em0 i j).coeffs r| ≤ B_pf) ∧ (∀ j r, |(eb0 j).coeffs r| ≤ B_pf) ∧
+        (∀ i j r, |(em1 i j).coeffs r| ≤ B_pf) ∧ (∀ j r, |(eb1 j).coeffs r| ≤ B_pf)) →
+      (∃ e_ksk : Fin d → Fin ℓ_ks → ℤ,
+        IsLWEKeySwitchKey b_ks (binarySecret q s_in) (castPoly S).coeffs ksk e_ksk ∧
+        ∀ j r, |e_ksk j r| ≤ B_ks) →
+      let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :=
+        fun i => lweEncrypt (binarySecret q s_in) (av i)
+          (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
+      fail s_in (mk a_A e_A a) (mk a_B e_B b) cbk ksk ∉ ev) :
+    (do
+      let s_in ← sInLaw
+      let S ← sRLWELaw
+      let a_A ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+      let e_A ← aErrLaw
+      let a_B ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+      let e_B ← bErrLaw
+      let cbk ← circuitBootKeyLaw b_br b_pf (castPoly S) s_in bkErrLaw pfksMaskErrLaw
+        pfksBodyErrLaw
+      let ksk ← lweKskLaw b_ks (binarySecret q s_in) (castPoly S).coeffs kskErrLaw
+      let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :
+          Fin k → LWECiphertext n q := fun i =>
+        lweEncrypt (binarySecret q s_in) (av i)
+          (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
+      pure (fail s_in (mk a_A e_A a) (mk a_B e_B b) cbk ksk)).toOuterMeasure ev ≤
+      ↑(δ_sIn + δ_S + δ_A + δ_B + δ_bk + δ_pm + δ_pb + δ_ksk) := by
+  have h := toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) B b_br b_ks b_pf W B_S
+    B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw
+    (fun _ => PMF.pure (lweConst (2 * B) q 1)) bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw
+    a b badA badB (fun _ => ∅) δ_sIn δ_S δ_A δ_B 0 δ_bk δ_pm δ_pb δ_ksk ev
+    (fun s_in A B_ct _ cbk ksk => fail s_in A B_ct cbk ksk)
+    hsIn hS hA hB
+    (fun _ _ => by simp only [PMF.toOuterMeasure_pure_apply, Set.mem_empty_iff_false,
+      ↓reduceIte, ENNReal.coe_zero, le_rfl])
+    hbk hpm hpb hks (fun s_in S a_A e_A a_B e_B _ cbk ksk hW hS' he_A he_B _ hcbk hksk =>
+      hgood s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B hcbk hksk)
+  have hsum : δ_sIn + δ_S + δ_A + δ_B + 0 + δ_bk + δ_pm + δ_pb + δ_ksk =
+      δ_sIn + δ_S + δ_A + δ_B + δ_bk + δ_pm + δ_pb + δ_ksk := by ring
+  simpa only [pmf_norm, hsum] using h
+
+private abbrev radixPairDecodeBad {n q k : ℕ} (B N : ℕ) (s_in : Fin n → Bool)
+    (res : (Fin k → LWECiphertext n q) × LWECiphertext n q) : Bool :=
+  decide (¬ ((∀ i : Fin k,
+      ZMod.modulusSwitch (2 * B) ((res.1 i).phase (binarySecret q s_in)) =
+        (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) ∧
+    ZMod.modulusSwitch (2 * B) (res.2.phase (binarySecret q s_in)) =
+      ((N / B ^ k : ℕ) : ZMod (2 * B))))
+
+private abbrev tfheRadixSubFail {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
+    (B b_br b_ks b_pf b_out ℓ_out : ℕ) (a b : Fin k → ℕ) (s_in : Fin n → Bool)
+    (A B_ct : Fin k → LWECiphertext n q) (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks) : Bool :=
+  radixPairDecodeBad B (Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b)) s_in
+    (tfheRadixSub B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct)
+
+private abbrev tfheRadixLtBad {n q k : ℕ} (B : ℕ) (a b : Fin k → ℕ) (s_in : Fin n → Bool)
+    (ct_lt : LWECiphertext n q) : Bool :=
+  decide (ZMod.modulusSwitch (2 * B) (ct_lt.phase (binarySecret q s_in)) ≠
+    if Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) then 1 else 0)
+
+private theorem toOuterMeasure_ctCinLaw_le {n q : ℕ} [NeZero q] (B B_c v v' : ℕ)
+    (s_in : Fin n → Bool) (cinErrLaw : PMF ℤ) (f : ℤ → ℤ) (δ_c : ℝ≥0)
+    (hcin : cinErrLaw.toOuterMeasure {e | ¬ |e| ≤ (B_c : ℤ)} ≤ δ_c)
+    (henc : ∀ a_c e, |e| ≤ (B_c : ℤ) → EncryptsLimb (2 * B) s_in B_c
+      (lweEncrypt (binarySecret q s_in) a_c
+        (((v * (q / (2 * B)) : ℕ) : ZMod q) + ((f e : ℤ) : ZMod q))) v') :
+    (do
+      let a_c ← PMF.uniformOfFintype (Fin n → ZMod q)
+      let e_c ← cinErrLaw.map f
+      pure (lweEncrypt (binarySecret q s_in) a_c
+        (((v * (q / (2 * B)) : ℕ) : ZMod q) + (e_c : ZMod q)))).toOuterMeasure
+      {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct v'} ≤ (δ_c : ℝ≥0∞) := by
+  simp only [pmf_norm]
+  refine PMF.toOuterMeasure_bind_le _ _ _ fun a_c => ?_
+  exact (ThresholdFHE.toOuterMeasure_bind_tail_le (err := 0) cinErrLaw _
+    (fun e => |e| ≤ (B_c : ℤ)) {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct v'} hcin
+    fun e he => by
+      rw [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq,
+        ite_eq_right (not_not.mpr (henc a_c e he))]
+      exact zero_le).trans_eq (by simp)
 
 private theorem radixSubgaussian_tails {n d ℓ_br ℓ_ks ℓ_pf k : ℕ}
     {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
@@ -539,9 +763,9 @@ private theorem succProbability_radixPairErrorGame_shift_eq_one {n d q ℓ_br �
     (pfksMaskErrLaw pfksBodyErrLaw :
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
-    (a b : Fin k → ℕ) (baseGame : Game)
+    (a b : Fin k → ℕ)
     (fail : (Fin n → Bool) → (Fin k → LWECiphertext n q) → (Fin k → LWECiphertext n q) →
-      LWECiphertext n q → CircuitBootKey n d q ℓ_br ℓ_pf → LWEKeySwitchKey d n q ℓ_ks → Bool)
+      CircuitBootKey n d q ℓ_br ℓ_pf → LWEKeySwitchKey d n q ℓ_ks → Bool)
     (ha_lt : ∀ i, a i < B) (ha0 : a ⟨0, Nat.pos_of_ne_zero hk⟩ + 1 < B)
     (hsIn_supp : ∀ s ∈ sInLaw.support, BitString.weight s ≤ W)
     (hS_supp : ∀ S ∈ sRLWELaw.support, ∀ r, |S.coeffs r| ≤ (B_S : ℤ))
@@ -576,50 +800,59 @@ private theorem succProbability_radixPairErrorGame_shift_eq_one {n d q ℓ_br �
         (∀ i, EncryptsLimb (2 * B) s_in B_in
           (mk a_A (Function.update e₀ i0 (e₀ i0 + ((q / (2 * B) : ℕ) : ℤ))) a i) (a' i)) →
         fail s_in (mk a_A (Function.update e₀ i0 (e₀ i0 + ((q / (2 * B) : ℕ) : ℤ))) a)
-          (mk a_B e_B b) (lweConst (2 * B) q 1) cbk ksk = true) :
+          (mk a_B e_B b) cbk ksk = true) :
     let i0 : Fin k := ⟨0, Nat.pos_of_ne_zero hk⟩
-    (radixPairErrorGame q B b_br b_ks b_pf sInLaw sRLWELaw
-      (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))) bErrLaw
-      (fun _ => PMF.pure (lweConst (2 * B) q 1)) bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw
-      a b baseGame fail).succProbability = 1 := by
+    Game.succProbability (do
+      let s_in ← sInLaw
+      let S ← sRLWELaw
+      let a_A ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+      let e_A ← aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))
+      let a_B ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
+      let e_B ← bErrLaw
+      let cbk ← circuitBootKeyLaw b_br b_pf (castPoly S) s_in bkErrLaw pfksMaskErrLaw
+        pfksBodyErrLaw
+      let ksk ← lweKskLaw b_ks (binarySecret q s_in) (castPoly S).coeffs kskErrLaw
+      let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :
+          Fin k → LWECiphertext n q := fun i =>
+        lweEncrypt (binarySecret q s_in) (av i)
+          (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
+      pure (fail s_in (mk a_A e_A a) (mk a_B e_B b) cbk ksk)) = 1 := by
   intro i0
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   set a' : Fin k → ℕ := Function.update a i0 (a i0 + 1)
-  refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) hk B b_br b_ks b_pf W B_S
-    B_br B_pf B_ks sInLaw sRLWELaw _ bErrLaw _ bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw
-    a b baseGame
+  have hbound := toOuterMeasure_radixPairNoCin_le (q := q) (k := k) B b_br b_ks b_pf W B_S
+    B_br B_pf B_ks sInLaw sRLWELaw
+    (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))) bErrLaw
+    bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b
     {e | ¬ ∃ e₀, (∀ i, |e₀ i| ≤ (B_in : ℤ)) ∧
       e = Function.update e₀ i0 (e₀ i0 + ((q / (2 * B) : ℕ) : ℤ))}
-    {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} (fun _ => {ct | ct ≠ lweConst (2 * B) q 1})
-    0 0 0 0 0 0 0 0 0 {false} fail
+    {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
+    0 0 0 0 0 0 0 0 {false} fail
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsIn_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hS_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he => by
       obtain ⟨e₀, he₀, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
       exact ⟨e₀, hA_supp e₀ he₀, rfl⟩)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hB_supp)
-    (fun _ _ => by
-      simp only [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq, ne_eq, not_true_eq_false,
-        ↓reduceIte, ENNReal.coe_zero, le_rfl])
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hbk_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hpm_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hpb_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hks_supp) ?_).trans_eq (by simp)
-  intro s_in S a_A e_A a_B e_B ct_cin cbk ksk hW hS' he_A he_B hct_cin hcbk hksk
-  obtain ⟨e₀, he₀_bd, rfl⟩ := not_not.mp he_A
-  have hct_eq : ct_cin = lweConst (2 * B) q 1 := not_not.mp hct_cin
-  subst hct_eq
-  have hB : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt i0)
-  have hA_enc := encryptsLimb_update_shift hk ha_lt ha0 he₀_bd (s_in := s_in) (a_A := a_A) (q := q)
-  have ha'_lt : ∀ i, a' i < B := fun i => by
-    by_cases hi : i = i0
-    · subst hi
-      simpa only [a', Function.update_self] using ha0
-    · simpa only [a', Function.update_of_ne hi] using ha_lt i
-  have htrue := hgood s_in S a_A e₀ a_B e_B cbk ksk hB ha'_lt hW hS' (not_not.mp he_B) hcbk hksk
-    hA_enc
-  dsimp only [i0] at htrue ⊢
-  simp only [Set.mem_singleton_iff, htrue, Bool.true_eq_false, not_false_eq_true]
+    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hks_supp) (by
+      intro s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B hcbk hksk
+      obtain ⟨e₀, he₀_bd, rfl⟩ := not_not.mp he_A
+      have hB : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt i0)
+      have hA_enc := encryptsLimb_update_shift hk ha_lt ha0 he₀_bd
+        (s_in := s_in) (a_A := a_A) (q := q)
+      have ha'_lt : ∀ i, a' i < B := fun i => by
+        by_cases hi : i = i0
+        · subst hi
+          simpa only [a', Function.update_self] using ha0
+        · simpa only [a', Function.update_of_ne hi] using ha_lt i
+      have htrue := hgood s_in S a_A e₀ a_B e_B cbk ksk hB ha'_lt hW hS' (not_not.mp he_B)
+        hcbk hksk hA_enc
+      dsimp only [i0] at htrue ⊢
+      simp only [Set.mem_singleton_iff, htrue, Bool.true_eq_false, not_false_eq_true])
+  simpa only [add_zero, ENNReal.coe_zero] using hbound
 
 /-! ### 3. Addition: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
@@ -647,11 +880,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
           (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out)) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      let B_out := if k = 0 then B_c
-        else fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-          b_out ℓ_out
-      2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B)) < q)
+    (hbudget : k = 0 → 2 * (2 * B * B_c + cin * (q % (2 * B))) < q)
     (δ_sIn δ_S δ_A δ_B δ_c δ_bk δ_pm δ_pb δ_ksk : ℝ≥0)
     (hsIn : k ≠ 0 → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hS : k ≠ 0 → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
@@ -674,40 +903,48 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   by_cases hk : k = 0
   · subst hk
-    simp only [tfheRadixAddDecodeErrorGame, radixPairErrorGame, ↓reduceIte, add_zero, pmf_norm]
+    simp only [tfheRadixAddDecodeErrorGame, ↓reduceIte, add_zero, pmf_norm]
     refine PMF.toOuterMeasure_bind_le _ _ _ fun s_in =>
       PMF.toOuterMeasure_bind_le _ _ _ fun a_c => ?_
     refine (ThresholdFHE.toOuterMeasure_bind_tail_le (err := 0) cinErrLaw _
       (fun e => |e| ≤ (B_c : ℤ)) {true} hcin fun e_c he_c => ?_).trans_eq (by simp)
-    have hdec := encryptsLimb_decode
-      (encryptsLimb_of_lweEncrypt (s_in := s_in) (a := a_c) (B := B) (B_err := B_c) (v := cin)
-        (by omega) he_c)
-      (by simpa only [↓reduceIte] using hbudget)
+    have hdec := modulusSwitch_of_lweEncrypt (s_in := s_in) (a := a_c) (B := B) (B_err := B_c)
+      (v := cin) he_c (hbudget rfl)
     change (PMF.pure _).toOuterMeasure {true} ≤ 0
     rw [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
       ite_eq_right (not_not.mpr hdec)]
   · simp only [hk, ↓reduceIte]
     unfold tfheRadixAddDecodeErrorGame
-    refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) hk B b_br b_ks b_pf W B_S
-      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw _ bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
-      kskErrLaw a b _
+    dsimp only
+    rw [ite_eq_right hk]
+    let ctCinLaw (s_in : Fin n → Bool) : PMF (LWECiphertext n q) := do
+      let a_c ← PMF.uniformOfFintype (Fin n → ZMod q)
+      let e_c ← cinErrLaw
+      pure (lweEncrypt (binarySecret q s_in) a_c
+        (((cin * (q / (2 * B)) : ℕ) : ZMod q) + (e_c : ZMod q)))
+    let N := Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + cin
+    let fail s_in (A B_ct : Fin k → LWECiphertext n q) ct_cin
+        (cbk : CircuitBootKey n d q ℓ_br ℓ_pf) (ksk : LWEKeySwitchKey d n q ℓ_ks) :=
+      radixPairDecodeBad B N s_in
+        (tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct ct_cin)
+    refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) B b_br b_ks b_pf W B_S
+      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw ctCinLaw bkErrLaw pfksMaskErrLaw
+      pfksBodyErrLaw kskErrLaw a b
       {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
       (fun s_in => {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct cin})
-      δ_sIn δ_S δ_A δ_B δ_c δ_bk δ_pm δ_pb δ_ksk {true} _
+      δ_sIn δ_S δ_A δ_B δ_c δ_bk δ_pm δ_pb δ_ksk {true} fail
       (hsIn hk) (hS hk) (hA hk) (hB_err hk)
       (fun s_in _ => by
-        simp only [pmf_norm]
-        refine PMF.toOuterMeasure_bind_le _ _ _ fun a_c => ?_
-        exact (ThresholdFHE.toOuterMeasure_bind_tail_le (err := 0) cinErrLaw _
-          (fun e => |e| ≤ (B_c : ℤ)) {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct cin} hcin
-          fun e_c he_c => by
-            rw [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq,
-              ite_eq_right (not_not.mpr
-                (encryptsLimb_of_lweEncrypt (B := B) (B_err := B_c) (v := cin) (by omega) he_c))]
-            exact zero_le).trans_eq (by simp))
-      (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq
-        (congrArg (fun x : ℝ≥0 => (x : ℝ≥0∞)) (by ring))
+        simpa only [ctCinLaw, PMF.map_id, id_eq] using
+          toOuterMeasure_ctCinLaw_le B B_c cin cin s_in cinErrLaw id δ_c hcin
+            fun _ _ he_c => encryptsLimb_of_lweEncrypt (by omega) he_c)
+      (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq (by
+        simp only [ENNReal.coe_add]
+        ring)
     intro s_in S a_A e_A a_B e_B ct_cin cbk ksk hW hS' he_A he_B hct_cin hcbk hksk
+    have hbd : 2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
+        b_pf ℓ_pf B_pf b_out ℓ_out + 2 * (2 * B - 1) * (q % (2 * B)) < q :=
+      budget_of_flat_margin (hBd hk) (le_max_right B_c _) (hflat_margin hk)
     obtain ⟨s, cout, hs_lt, _, hs_dec, hcout_dec, hval⟩ :=
       tfheRadixAdd_decode_correct B B_in B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
         (fun _ => hBd hk) s_in cbk ksk
@@ -715,12 +952,12 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
           hW hS' hcbk hksk (hmargin hk))
         (fun _ => Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
           (Nat.add_le_add_left hW 1)) _) (hflat_margin hk))
-        hbudget _ _ ct_cin a b cin ha_lt hb_lt hcin_lt
+        (by simpa only [hk, ↓reduceIte] using hbd) _ _ ct_cin a b cin ha_lt hb_lt hcin_lt
         (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (not_not.mp he_A i))
         (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (not_not.mp he_B i))
         (not_not.mp hct_cin)
-    obtain ⟨hs_eq, hc_eq⟩ := eq_div_mod_of_ofDigits_add hB hs_lt hval
-    simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
+    obtain ⟨hs_eq, hc_eq⟩ := eq_div_mod_of_ofDigits_add hs_lt hval
+    simp only [fail, radixPairDecodeBad, Set.mem_singleton_iff, decide_eq_true_eq, not_not]
     exact ⟨fun i => (hs_dec i).trans (by rw [hs_eq i]), hcout_dec.trans (by rw [hc_eq])⟩
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheRadixAddDecodeErrorGame_le`
@@ -762,11 +999,7 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le_of_subgaussian
           (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out)) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      let B_out := if k = 0 then B_c
-        else fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-          b_out ℓ_out
-      2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B)) < q)
+    (hbudget : k = 0 → 2 * (2 * B * B_c + cin * (q % (2 * B))) < q)
     (δ_sIn δ_S δ_c : ℝ≥0)
     (hsIn : k ≠ 0 → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hS : k ≠ 0 → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
@@ -801,9 +1034,10 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_le_of_subgaussian
   ring
 
 /-- Exact `= 1` failure of `tfheRadixAddDecodeErrorGame` under a unit-limb carry-in shift
-`q / (2 * B)` at `cin = 0` (`k ≠ 0`). -/
+`q / (2 * B)` at `cin = 0` (including `k = 0`, where only `hcin_supp` and the carry-in budget
+remain active). -/
 theorem succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one
-    {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q] (hk : k ≠ 0)
+    {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
     (B B_in B_c b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d))
     (aErrLaw bErrLaw : PMF (Fin k → ℤ)) (cinErrLaw : PMF ℤ)
@@ -812,82 +1046,92 @@ theorem succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (a b : Fin k → ℕ) (ha_lt : ∀ i, a i < B) (hb_lt : ∀ i, b i < B)
-    (hBd : B ∣ d) (hq_odd : Odd q)
-    (hq_br : q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
-    (hq_pf : q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : q ≤ 2 ^ (ℓ_out * b_out))
-    (hmargin : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
+    (hBd : k ≠ 0 → B ∣ d) (hq_odd : k ≠ 0 → Odd q)
+    (hq_br : k ≠ 0 → q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : k ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_pf : k ≠ 0 → q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : k ≠ 0 → q ≤ 2 ^ (ℓ_out * b_out))
+    (hmargin : k ≠ 0 → d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
       q * (1 + W) < d * q)
-    (hflat_margin :
+    (hflat_margin : k ≠ 0 →
       2 * (2 * d * (2 * B_in + max B_c
           (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out)) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
-          b_pf ℓ_pf B_pf b_out ℓ_out +
-        2 * (2 * B - 1) * (q % (2 * B)) < q)
-    (hsIn_supp : ∀ s ∈ sInLaw.support, BitString.weight s ≤ W)
-    (hS_supp : ∀ S ∈ sRLWELaw.support, ∀ r, |S.coeffs r| ≤ (B_S : ℤ))
-    (hA_supp : ∀ e ∈ aErrLaw.support, ∀ i, |e i| ≤ (B_in : ℤ))
-    (hB_supp : ∀ e ∈ bErrLaw.support, ∀ i, |e i| ≤ (B_in : ℤ))
+    (hbudget : k = 0 → 2 * (2 * B * B_c + q % (2 * B)) < q)
+    (hsIn_supp : k ≠ 0 → ∀ s ∈ sInLaw.support, BitString.weight s ≤ W)
+    (hS_supp : k ≠ 0 → ∀ S ∈ sRLWELaw.support, ∀ r, |S.coeffs r| ≤ (B_S : ℤ))
+    (hA_supp : k ≠ 0 → ∀ e ∈ aErrLaw.support, ∀ i, |e i| ≤ (B_in : ℤ))
+    (hB_supp : k ≠ 0 → ∀ e ∈ bErrLaw.support, ∀ i, |e i| ≤ (B_in : ℤ))
     (hcin_supp : ∀ e ∈ cinErrLaw.support, |e| ≤ (B_c : ℤ))
-    (hbk_supp : ∀ err ∈ bkErrLaw.support,
+    (hbk_supp : k ≠ 0 → ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ B_br ∧ |(err.2 i j).coeffs r| ≤ B_br)
-    (hpm_supp : ∀ err ∈ pfksMaskErrLaw.support,
+    (hpm_supp : k ≠ 0 → ∀ err ∈ pfksMaskErrLaw.support,
       (∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)
-    (hpb_supp : ∀ err ∈ pfksBodyErrLaw.support,
+    (hpb_supp : k ≠ 0 → ∀ err ∈ pfksBodyErrLaw.support,
       (∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)
-    (hks_supp : ∀ err ∈ kskErrLaw.support, ∀ j r, |err j r| ≤ (B_ks : ℤ)) :
+    (hks_supp : k ≠ 0 → ∀ err ∈ kskErrLaw.support, ∀ j r, |err j r| ≤ (B_ks : ℤ)) :
     (tfheRadixAddDecodeErrorGame q B b_br b_ks b_pf b_out ℓ_out sInLaw sRLWELaw aErrLaw bErrLaw
       (cinErrLaw.map (· + ((q / (2 * B) : ℕ) : ℤ)))
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b 0).succProbability = 1 := by
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  have hB : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)
-  unfold tfheRadixAddDecodeErrorGame
-  refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) hk B b_br b_ks b_pf W B_S
-    B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw _ bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
-    kskErrLaw a b _
-    {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
-    (fun s_in => {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct 1})
-    0 0 0 0 0 0 0 0 0 {false} _
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsIn_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hS_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hA_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hB_supp)
-    (fun s_in _ => by
-      simp only [pmf_norm]
-      refine PMF.toOuterMeasure_bind_le _ _ _ fun a_c => ?_
-      exact (ThresholdFHE.toOuterMeasure_bind_tail_le (δ := 0) (err := 0) cinErrLaw _
-        (fun e₀ => |e₀| ≤ (B_c : ℤ)) {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct 1}
-        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hcin_supp) fun e₀ he₀ => by
-          rw [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq,
-            ite_eq_right (not_not.mpr
-              (encryptsLimb_of_lweEncrypt_shift (B := B) (B_err := B_c) (v := 0) (by omega) he₀))]
-          exact zero_le).trans_eq (show ((0 + 0 : ℝ≥0) : ℝ≥0∞) = (0 : ℝ≥0) by simp))
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hbk_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hpm_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hpb_supp)
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hks_supp) ?_).trans_eq (by simp)
-  intro s_in S a_A e_A a_B e_B ct_cin cbk ksk hW hS' he_A he_B hct_cin hcbk hksk
-  obtain ⟨s', cout', hs'_lt, hcout'_lt, hs'_dec, hcout'_dec, hval'⟩ :=
-    tfheRadixAdd_decode_correct B B_in B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
-      (fun _ => hBd) s_in cbk ksk
-      (fun _ => validFDPBSKeys_of_parts hq_odd hq_br hq_ks hq_pf hq_out hW hS' hcbk hksk hmargin)
-      (fun _ => Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
-        (Nat.add_le_add_left hW 1)) _) hflat_margin)
-      (by simpa only [hk, ↓reduceIte] using hbudget) _ _ ct_cin a b 1 ha_lt hb_lt (by decide)
-      (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (not_not.mp he_A i))
-      (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (not_not.mp he_B i))
-      (not_not.mp hct_cin)
-  have hN_lt : (Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + 0) / B ^ k <
-      2 * B := by
-    have ha_pow := Nat.ofDigits_ofFn_lt a ha_lt
-    have hb_pow := Nat.ofDigits_ofFn_lt b hb_lt
-    exact (Nat.div_lt_of_lt_mul (by omega : _ < B ^ k * 2)).trans_le (by omega)
-  simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
-  intro ⟨hs, hc⟩
-  exact not_radixDecode_of_ne_lt hs'_lt hcout'_lt hval' hN_lt (by omega) hB
-    ⟨fun i => (hs'_dec i).symm.trans (hs i), hcout'_dec.symm.trans hc⟩
+  by_cases hk : k = 0
+  · subst hk
+    have hbd0 := hbudget rfl
+    have hB := (Nat.eq_zero_or_pos B).resolve_left fun h0 =>
+      absurd (by simpa only [h0, mul_zero, zero_mul, Nat.mod_zero, zero_add] using hbd0) (by omega)
+    simp only [tfheRadixAddDecodeErrorGame, ↓reduceIte, pmf_norm]
+    refine PMF.toOuterMeasure_bind_le _ _ _ fun s_in => PMF.toOuterMeasure_bind_le _ _ _ fun a_c =>
+      (ThresholdFHE.toOuterMeasure_bind_tail_le (δ := 0) (err := 0) cinErrLaw _
+        (fun e₀ => |e₀| ≤ B_c) {false}
+        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hcin_supp) fun e₀ he₀ => ?_).trans_eq
+        (by simp)
+    have hcast : (((0 * (q / (2 * B)) : ℕ) : ZMod q) + ((e₀ + ↑(q / (2 * B)) : ℤ) : ZMod q)) =
+        (((1 * (q / (2 * B)) : ℕ) : ZMod q) + (e₀ : ZMod q)) := by
+      rw [zero_mul, Nat.cast_zero, zero_add, one_mul, Int.cast_add, Int.cast_natCast, add_comm]
+    have hdec := modulusSwitch_of_lweEncrypt (s_in := s_in) (a := a_c) (B := B) (B_err := B_c)
+      (v := 1) he₀ (by simpa only [one_mul] using hbd0)
+    change (PMF.pure _).toOuterMeasure {false} ≤ 0
+    rw [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_false_iff_not, not_not,
+      hcast, hdec, ite_eq_right (zmod_natCast_ne_of_lt (by omega) (by omega) (by decide))]
+  · have hB : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)
+    have hbd := budget_of_flat_margin (hBd hk) (le_max_right B_c _) (hflat_margin hk)
+    simp only [tfheRadixAddDecodeErrorGame, hk, ↓reduceIte]
+    let ctCinLaw (s_in : Fin n → Bool) : PMF (LWECiphertext n q) :=
+      (PMF.uniformOfFintype _).bind fun a_c =>
+        (cinErrLaw.map fun e : ℤ => e + ((q / (2 * B) : ℕ) : ℤ)).bind fun e_c =>
+          pure (lweEncrypt (binarySecret q s_in) a_c (((0 * (q / (2 * B)) : ℕ) : ZMod q) + ↑e_c))
+    let fail s_in (A B_ct : Fin k → LWECiphertext n q) ct_cin
+        (cbk : CircuitBootKey n d q ℓ_br ℓ_pf) (ksk : LWEKeySwitchKey d n q ℓ_ks) :=
+      radixPairDecodeBad B (Nat.ofDigits B (List.ofFn a) + Nat.ofDigits B (List.ofFn b) + 0) s_in
+        (tfheRadixAdd B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct ct_cin)
+    let z {α} {μ : PMF α} {p : α → Prop} := @ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp α μ p
+    refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) B b_br b_ks b_pf W B_S
+      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw ctCinLaw bkErrLaw pfksMaskErrLaw
+      pfksBodyErrLaw kskErrLaw a b
+      {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
+      (fun s_in => {ct | ¬ EncryptsLimb (2 * B) s_in B_c ct 1}) 0 0 0 0 0 0 0 0 0 {false} fail
+      (z (hsIn_supp hk)) (z (hS_supp hk)) (z (hA_supp hk)) (z (hB_supp hk))
+      (fun s_in _ => toOuterMeasure_ctCinLaw_le B B_c 0 1 s_in cinErrLaw _ 0 (z hcin_supp)
+        fun _ _ he₀ => encryptsLimb_of_lweEncrypt_shift (v := 0) (by omega) he₀)
+      (z (hbk_supp hk)) (z (hpm_supp hk)) (z (hpb_supp hk)) (z (hks_supp hk)) ?_).trans_eq (by simp)
+    intro s_in S a_A e_A a_B e_B ct_cin cbk ksk hW hS' he_A he_B hct_cin hcbk hksk
+    obtain ⟨s', cout', hs'_lt, hcout'_lt, hs'_dec, hcout'_dec, hval'⟩ :=
+      tfheRadixAdd_decode_correct B B_in B_c b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
+        (fun _ => hBd hk) s_in cbk ksk
+        (fun _ => validFDPBSKeys_of_parts (hq_odd hk) (hq_br hk) (hq_ks hk) (hq_pf hk) (hq_out hk)
+          hW hS' hcbk hksk (hmargin hk))
+        (fun _ => Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
+          (Nat.add_le_add_left hW 1)) _) (hflat_margin hk))
+        (by simpa only [hk, ↓reduceIte] using hbd) _ _ ct_cin a b 1 ha_lt hb_lt (by decide)
+        (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (not_not.mp he_A i))
+        (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (not_not.mp he_B i))
+        (not_not.mp hct_cin)
+    have hN_lt := (Nat.div_lt_of_lt_mul ((Nat.mul_two (B ^ k)).symm ▸ Nat.add_lt_add
+      (Nat.ofDigits_ofFn_lt a ha_lt) (Nat.ofDigits_ofFn_lt b hb_lt))).trans_le
+      (Nat.le_mul_of_pos_right 2 hB)
+    simp only [fail, radixPairDecodeBad, Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
+    exact fun ⟨hs, hc⟩ => not_radixDecode_of_ne_lt hs'_lt hcout'_lt hval'
+      (by simpa only [add_zero] using hN_lt) (by omega) hB
+      ⟨fun i => (hs'_dec i).symm.trans (hs i), hcout'_dec.symm.trans hc⟩
 
 /-! ### 4. Subtraction: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
@@ -914,11 +1158,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      let B_out := if k = 0 then 0
-        else fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-          b_out ℓ_out
-      2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B)) < q)
+    (hbudget : k = 0 → 2 * B ≤ q)
     (δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk : ℝ≥0)
     (hsIn : k ≠ 0 → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hS : k ≠ 0 → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
@@ -940,27 +1180,36 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   by_cases hk : k = 0
   · subst hk
-    simp only [tfheRadixSubDecodeErrorGame, radixPairErrorGame, ↓reduceIte]
-    have hdec := encryptsLimb_decode
-      (encryptsLimb_lweConst (n := n) (M := 2 * B) (q := q) (v := 1) (fun _ => false) (by omega))
-      (by simpa only [↓reduceIte] using hbudget)
-    simp only [LWECiphertext.phase, lweConst, zero_dotProduct, sub_zero, Nat.cast_one] at hdec
+    simp only [tfheRadixSubDecodeErrorGame, ↓reduceIte]
+    have hq_ge : 2 * B ≤ q := hbudget rfl
+    have hnoise : 2 * (2 * B * 0 + (q % (2 * B)) * 1) < q := by
+      have hdiv : q = (2 * B) * (q / (2 * B)) + q % (2 * B) := (Nat.div_add_mod q (2 * B)).symm
+      have hq_div : 1 ≤ q / (2 * B) := Nat.div_pos hq_ge (by omega)
+      have hmod_lt : q % (2 * B) < 2 * B := Nat.mod_lt q (by omega)
+      have hle_mul : 2 * B ≤ (2 * B) * (q / (2 * B)) := Nat.le_mul_of_pos_right (2 * B) hq_div
+      omega
+    have hdec : ZMod.modulusSwitch (2 * B) ((1 * (q / (2 * B)) : ℕ) : ZMod q) =
+        (1 : ZMod (2 * B)) := by
+      have hcast : ((1 * (q / (2 * B)) : ℕ) : ZMod q) =
+          ((((q / (2 * B) : ℕ) : ℤ) * (1 : ℤ) + (0 : ℤ) : ℤ) : ZMod q) := by
+        simp only [one_mul, mul_one, add_zero, Int.cast_natCast]
+      rw [hcast]
+      simpa only [Int.cast_one] using ZMod.modulusSwitch_scale_add_eq
+        (Q := q) (q := 2 * B) (B_M := 1) (B_e := 0) (M := 1) (e := 0)
+        (by decide) (by decide) hnoise
     rw [hdec]
     change (PMF.pure (decide ((1 : ZMod (2 * B)) ≠ 1))).toOuterMeasure {true} ≤ 0
     simp
-  · simp only [hk, ↓reduceIte]
-    unfold tfheRadixSubDecodeErrorGame
-    refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) hk B b_br b_ks b_pf W B_S
-      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw _ bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
-      kskErrLaw a b _
-      {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} (fun _ => ∅)
-      δ_sIn δ_S δ_A δ_B 0 δ_bk δ_pm δ_pb δ_ksk {true} _
+  · simp only [hk, tfheRadixSubDecodeErrorGame, ↓reduceIte]
+    refine (toOuterMeasure_radixPairNoCin_le (q := q) (k := k) B b_br b_ks b_pf W B_S
+      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
+      kskErrLaw a b {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
+      δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk {true}
+      (tfheRadixSubFail B b_br b_ks b_pf b_out ℓ_out a b)
       (hsIn hk) (hS hk) (hA hk) (hB_err hk)
-      (fun _ _ => by simp only [PMF.toOuterMeasure_pure_apply, Set.mem_empty_iff_false,
-        ↓reduceIte, ENNReal.coe_zero, le_rfl])
-      (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq
-        (congrArg (fun x : ℝ≥0 => (x : ℝ≥0∞)) (by ring))
-    intro s_in S a_A e_A a_B e_B _ cbk ksk hW hS' he_A he_B _ hcbk hksk
+      (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq (by
+        simp only [ENNReal.coe_add])
+    intro s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B hcbk hksk
     obtain ⟨diff, cout, hdiff_lt, _, hdiff_enc, hcout_enc, hrel, _, _⟩ :=
       tfheRadixSub_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hB
         (fun _ => hBd hk) s_in cbk ksk
@@ -972,12 +1221,13 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
         (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (not_not.mp he_A i))
         (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (not_not.mp he_B i))
     have hbd' : 2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
-        b_pf ℓ_pf B_pf b_out ℓ_out + 2 * (2 * B - 1) * (q % (2 * B)) < q := by
-      simpa only [hk, ↓reduceIte] using hbudget
-    obtain ⟨hd_eq, hc_eq⟩ := eq_div_mod_of_ofDigits_add hB hdiff_lt (by omega :
+        b_pf ℓ_pf B_pf b_out ℓ_out + 2 * (2 * B - 1) * (q % (2 * B)) < q :=
+      budget_of_flat_margin (hBd hk) le_rfl (hflat_margin hk)
+    obtain ⟨hd_eq, hc_eq⟩ := eq_div_mod_of_ofDigits_add hdiff_lt (by omega :
       Nat.ofDigits B (List.ofFn diff) + cout * B ^ k =
         Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b))
-    simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
+    simp only [tfheRadixSubFail, radixPairDecodeBad, Set.mem_singleton_iff, decide_eq_true_eq,
+      not_not]
     exact ⟨fun i => (encryptsLimb_decode (hdiff_enc i) hbd').trans (by rw [hd_eq i]),
       (encryptsLimb_decode (by simpa only [hk, ↓reduceIte] using hcout_enc) hbd').trans
         (by rw [hc_eq])⟩
@@ -1021,11 +1271,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_le_of_subgaussian
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      let B_out := if k = 0 then 0
-        else fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-          b_out ℓ_out
-      2 * (2 * B) * B_out + 2 * (2 * B - 1) * (q % (2 * B)) < q)
+    (hbudget : k = 0 → 2 * B ≤ q)
     (δ_sIn δ_S : ℝ≥0)
     (hsIn : k ≠ 0 → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hS : k ≠ 0 → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S) :
@@ -1074,17 +1320,11 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
     (hBd : B ∣ d) (hq_odd : Odd q)
     (hq_br : q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : q ≤ 2 ^ (ℓ_out * b_out))
-    (hmargin : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
-      q * (1 + W) < d * q)
     (hflat_margin :
       2 * (2 * d * (2 * B_in +
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
-          b_pf ℓ_pf B_pf b_out ℓ_out +
-        2 * (2 * B - 1) * (q % (2 * B)) < q)
     (hsIn_supp : ∀ s ∈ sInLaw.support, BitString.weight s ≤ W)
     (hS_supp : ∀ S ∈ sRLWELaw.support, ∀ r, |S.coeffs r| ≤ (B_S : ℤ))
     (hA_supp : ∀ e ∈ aErrLaw.support, ∀ i, |e i| ≤ (B_in : ℤ))
@@ -1101,10 +1341,14 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
-  unfold tfheRadixSubDecodeErrorGame
-  refine succProbability_radixPairErrorGame_shift_eq_one hk B B_in b_br b_ks b_pf W B_S B_br
-    B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw
-    a b _ _ ha_lt ha0 hsIn_supp hS_supp hA_supp hB_supp hbk_supp hpm_supp hpb_supp hks_supp ?_
+  have hmargin := margin_of_flat_margin
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hq_odd hBd hflat_margin
+  have hbudget := budget_of_flat_margin hBd le_rfl hflat_margin
+  simp only [tfheRadixSubDecodeErrorGame, hk, ↓reduceIte]
+  refine succProbability_radixPairErrorGame_shift_eq_one (q := q) (k := k) hk B B_in b_br b_ks
+    b_pf W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw
+    pfksBodyErrLaw kskErrLaw a b (tfheRadixSubFail B b_br b_ks b_pf b_out ℓ_out a b)
+    ha_lt ha0 hsIn_supp hS_supp hA_supp hB_supp hbk_supp hpm_supp hpb_supp hks_supp ?_
   intro _ a' s_in S a_A e₀ a_B e_B cbk ksk hB ha'_lt hW hS' he_B hcbk hksk _ hA_enc
   obtain ⟨diff', cout', hdiff'_lt, hcout'_lt, hdiff'_enc, hcout'_enc, hrel', _, _⟩ :=
     tfheRadixSub_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hB
@@ -1121,7 +1365,7 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
   have hN_lt : (Nat.ofDigits B (List.ofFn a) + B ^ k - Nat.ofDigits B (List.ofFn b)) / B ^ k <
       2 * B :=
     (Nat.div_lt_of_lt_mul (by omega : _ < B ^ k * 2)).trans_le (by omega)
-  simp only [decide_eq_true_eq]
+  simp only [tfheRadixSubFail, radixPairDecodeBad, decide_eq_true_eq]
   intro ⟨hs, hc⟩
   exact not_radixDecode_of_ne_lt hdiff'_lt hcout'_lt (by omega :
       Nat.ofDigits B (List.ofFn diff') + cout' * B ^ k =
@@ -1155,10 +1399,6 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_p
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget : k ≠ 0 →
-      2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
-          b_pf ℓ_pf B_pf b_out ℓ_out +
-        2 * (2 * B - 1) * (q % (2 * B)) < q)
     (δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk : ℝ≥0)
     (hsIn : k ≠ 0 → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hS : k ≠ 0 → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
@@ -1180,21 +1420,24 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_p
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   by_cases hk : k = 0
   · subst hk
-    simp [tfheRadixLtDecodeErrorGame, radixPairErrorGame]
+    simp [tfheRadixLtDecodeErrorGame]
   · simp only [hk, ↓reduceIte]
     unfold tfheRadixLtDecodeErrorGame
-    refine (toOuterMeasure_radixPairErrorGame_le (q := q) (k := k) hk B b_br b_ks b_pf W B_S
-      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw _ bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
-      kskErrLaw a b _
-      {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} (fun _ => ∅)
-      δ_sIn δ_S δ_A δ_B 0 δ_bk δ_pm δ_pb δ_ksk {true} _
+    dsimp only
+    rw [ite_eq_right hk]
+    let fail s_in (A B_ct : Fin k → LWECiphertext n q) (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
+        (ksk : LWEKeySwitchKey d n q ℓ_ks) :=
+      tfheRadixLtBad B a b s_in (tfheRadixLt B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct)
+    refine (toOuterMeasure_radixPairNoCin_le (q := q) (k := k) B b_br b_ks b_pf W B_S
+      B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
+      kskErrLaw a b {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
+      δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk {true} fail
       (hsIn hk) (hS hk) (hA hk) (hB_err hk)
-      (fun _ _ => by simp only [PMF.toOuterMeasure_pure_apply, Set.mem_empty_iff_false,
-        ↓reduceIte, ENNReal.coe_zero, le_rfl])
-      (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq
-        (congrArg (fun x : ℝ≥0 => (x : ℝ≥0∞)) (by ring))
-    intro s_in S a_A e_A a_B e_B _ cbk ksk hW hS' he_A he_B _ hcbk hksk
+      (hbk hk) (hpm hk) (hpb hk) (hks hk) ?_).trans_eq (by
+        simp only [ENNReal.coe_add])
+    intro s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B hcbk hksk
     have hB : 1 ≤ B := Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)
+    have hbudget := budget_of_flat_margin (hBd hk) le_rfl (hflat_margin hk)
     let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :=
       fun i => lweEncrypt (binarySecret q s_in) (av i)
         (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
@@ -1204,10 +1447,10 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_p
         hW hS' hcbk hksk (hmargin hk))
       (fun _ => Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
         (Nat.add_le_add_left hW 1)) _) (hflat_margin hk))
-      (fun _ => hbudget hk) (mk a_A e_A a) (mk a_B e_B b) a b ha_lt hb_lt
+      (fun _ => hbudget) (mk a_A e_A a) (mk a_B e_B b) a b ha_lt hb_lt
       (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (ha_lt i)) (not_not.mp he_A i))
       (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (not_not.mp he_B i))).2
-    simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
+    simp only [fail, tfheRadixLtBad, Set.mem_singleton_iff, decide_eq_true_eq, not_not]
     simpa only [Nat.cast_ite, Nat.cast_one, Nat.cast_zero] using hdec
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheRadixLtDecodeErrorGame_le`
@@ -1249,10 +1492,6 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_le_of_subgaussian
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget : k ≠ 0 →
-      2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
-          b_pf ℓ_pf B_pf b_out ℓ_out +
-        2 * (2 * B - 1) * (q % (2 * B)) < q)
     (δ_sIn δ_S : ℝ≥0)
     (hsIn : k ≠ 0 → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hS : k ≠ 0 → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S) :
@@ -1279,7 +1518,7 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_le_of_subgaussian
     (n := n) (d := d) (q := q) (ℓ_br := ℓ_br) (ℓ_ks := ℓ_ks) (ℓ_pf := ℓ_pf) (k := k)
     B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks
     sInLaw sRLWELaw _ _ _ _ _ _ a b
-    ha_lt hb_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hmargin hflat_margin hbudget
+    ha_lt hb_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hmargin hflat_margin
     δ_sIn δ_S _ _ _ _ _ _
     hsIn hS hA' hB' hbk' hpm' hpb' hks').trans_eq ?_
   by_cases hk : k = 0 <;> simp only [hk, ↓reduceIte]
@@ -1303,17 +1542,11 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
     (hBd : B ∣ d) (hq_odd : Odd q)
     (hq_br : q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : q ≤ 2 ^ (ℓ_out * b_out))
-    (hmargin : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
-      q * (1 + W) < d * q)
     (hflat_margin :
       2 * (2 * d * (2 * B_in +
           fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
             b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B))
-    (hbudget :
-      2 * (2 * B) * fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
-          b_pf ℓ_pf B_pf b_out ℓ_out +
-        2 * (2 * B - 1) * (q % (2 * B)) < q)
     (hsIn_supp : ∀ s ∈ sInLaw.support, BitString.weight s ≤ W)
     (hS_supp : ∀ S ∈ sRLWELaw.support, ∀ r, |S.coeffs r| ≤ (B_S : ℤ))
     (hA_supp : ∀ e ∈ aErrLaw.support, ∀ i, |e i| ≤ (B_in : ℤ))
@@ -1330,10 +1563,19 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
+  have hmargin := margin_of_flat_margin
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hq_odd hBd hflat_margin
+  have hbudget := budget_of_flat_margin hBd le_rfl hflat_margin
   unfold tfheRadixLtDecodeErrorGame
-  refine succProbability_radixPairErrorGame_shift_eq_one hk B B_in b_br b_ks b_pf W B_S B_br
-    B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw
-    a b _ _ ha_lt ha0 hsIn_supp hS_supp hA_supp hB_supp hbk_supp hpm_supp hpb_supp hks_supp ?_
+  dsimp only
+  rw [ite_eq_right hk]
+  let fail s_in (A B_ct : Fin k → LWECiphertext n q) (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
+      (ksk : LWEKeySwitchKey d n q ℓ_ks) :=
+    tfheRadixLtBad B a b s_in (tfheRadixLt B b_br b_ks b_pf b_out ℓ_out cbk ksk A B_ct)
+  refine succProbability_radixPairErrorGame_shift_eq_one (q := q) (k := k) hk B B_in b_br b_ks
+    b_pf W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw
+    pfksBodyErrLaw kskErrLaw a b fail ha_lt ha0 hsIn_supp hS_supp hA_supp hB_supp hbk_supp hpm_supp
+    hpb_supp hks_supp ?_
   intro _ a' s_in S a_A e₀ a_B e_B cbk ksk hB ha'_lt hW hS' he_B hcbk hksk mk hA_enc
   have hdec := (tfheRadixLt_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
     hB (fun _ => hBd) s_in cbk ksk
@@ -1345,7 +1587,7 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
     (fun i => encryptsLimb_of_lweEncrypt (lt_two_mul_of_lt (hb_lt i)) (he_B i))).2
   have ha'_val : Nat.ofDigits B (List.ofFn a') = Nat.ofDigits B (List.ofFn b) := by
     rw [ofDigits_update_zero_succ hk a, hab]
-  simp only [decide_eq_true_eq]
+  simp only [fail, tfheRadixLtBad, decide_eq_true_eq]
   have hlt : Nat.ofDigits B (List.ofFn a) < Nat.ofDigits B (List.ofFn b) := by
     rw [← hab]
     exact Nat.lt_succ_self _
@@ -1498,18 +1740,20 @@ private example :
     ![1, 1] ![1, 1] 0 (by decide) (by decide) (by decide) (by decide)
     (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    (by decide) 0 0 0 (fun _ => witRadixSIn_tail_zero) (fun _ => witRadixSRLWE_tail_zero)
-    witRadixCin_tail_zero
+    (fun h => absurd h (by decide)) 0 0 0 (fun _ => witRadixSIn_tail_zero)
+    (fun _ => witRadixSRLWE_tail_zero) witRadixCin_tail_zero
   have heq := succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one
     (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
-    (by decide) 2 5 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
+    2 5 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
     witRadixVecErrLaw witRadixVecErrLaw witRadixCinErrLaw witRadixBKLaw witRadixPFKSLaw
-    witRadixPFKSLaw witRadixKSKLaw ![1, 1] ![1, 1] (by decide) (by decide) (by decide)
-    witRadix_odd (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (fun _ => witRadixSIn_supp) (fun _ => witRadixSRLWE_supp)
-    (fun _ => witRadixVecErr_supp) (fun _ => witRadixVecErr_supp) (fun _ => witRadixCinErr_supp)
-    (fun _ => witRadixBK_supp) (fun _ => witRadixPFKS_supp) (fun _ => witRadixPFKS_supp)
-    (fun _ => witRadixKSK_supp)
+    witRadixPFKSLaw witRadixKSKLaw ![1, 1] ![1, 1] (by decide) (by decide)
+    (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
+    (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
+    (fun h => absurd h (by decide)) (fun _ _ => witRadixSIn_supp)
+    (fun _ _ => witRadixSRLWE_supp) (fun _ _ => witRadixVecErr_supp)
+    (fun _ _ => witRadixVecErr_supp) (fun _ => witRadixCinErr_supp)
+    (fun _ _ => witRadixBK_supp) (fun _ _ => witRadixPFKS_supp) (fun _ _ => witRadixPFKS_supp)
+    (fun _ _ => witRadixKSK_supp)
   simp only [OfNat.ofNat_ne_zero, ↓reduceIte, zero_add] at hlt
   exact ⟨hlt.trans_lt witRadix_subgaussian_lt_one, heq⟩
 
@@ -1538,14 +1782,15 @@ private example :
     ![0, 1] ![1, 0] (by decide) (by decide) (by decide)
     (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    (by decide) 0 0 (fun _ => witRadixSIn_tail_zero) (fun _ => witRadixSRLWE_tail_zero)
+    (fun h => absurd h (by decide)) 0 0 (fun _ => witRadixSIn_tail_zero)
+    (fun _ => witRadixSRLWE_tail_zero)
   have heq := succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
     (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
     (by decide) 2 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
     witRadixVecErrLaw witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw
     witRadixKSKLaw ![0, 1] ![1, 0] (by decide) (by decide) (by decide) (by decide)
-    witRadix_odd (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (fun _ => witRadixSIn_supp) (fun _ => witRadixSRLWE_supp)
+    witRadix_odd (by decide) (by decide) (by decide) (by decide) (by decide)
+    (fun _ => witRadixSIn_supp) (fun _ => witRadixSRLWE_supp)
     (fun _ => witRadixVecErr_supp) (fun _ => witRadixVecErr_supp)
     (fun _ => witRadixBK_supp) (fun _ => witRadixPFKS_supp) (fun _ => witRadixPFKS_supp)
     (fun _ => witRadixKSK_supp)
@@ -1578,14 +1823,14 @@ private example :
     ![0, 1] ![1, 1] (by decide) (by decide)
     (fun _ => by decide) (fun _ => witRadix_odd) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
-    (fun _ => by decide) 0 0 (fun _ => witRadixSIn_tail_zero) (fun _ => witRadixSRLWE_tail_zero)
+    0 0 (fun _ => witRadixSIn_tail_zero) (fun _ => witRadixSRLWE_tail_zero)
   have heq := succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
     (n := 2) (d := 8) (q := 2147483647) (ℓ_br := 31) (ℓ_ks := 31) (ℓ_pf := 31) (k := 2)
     (by decide) 2 5 1 1 1 1 31 1 1 5 5 5 witRadixSInLaw witRadixSRLWELaw
     witRadixVecErrLaw witRadixVecErrLaw witRadixBKLaw witRadixPFKSLaw witRadixPFKSLaw
     witRadixKSKLaw ![0, 1] ![1, 1] (by decide) (by decide) (by decide)
     (by simp [Nat.ofDigits]) (by decide) witRadix_odd (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
     (fun _ => witRadixSIn_supp) (fun _ => witRadixSRLWE_supp)
     (fun _ => witRadixVecErr_supp) (fun _ => witRadixVecErr_supp)
     (fun _ => witRadixBK_supp) (fun _ => witRadixPFKS_supp) (fun _ => witRadixPFKS_supp)
@@ -1593,10 +1838,11 @@ private example :
   simp only [OfNat.ofNat_ne_zero, ↓reduceIte, zero_add] at hlt
   exact ⟨hlt.trans_lt witRadix_subgaussian_lt_one, heq⟩
 
--- W2: Boundary `k = 0` witness at even modulus `q = 100`, non-divisible `d = 3` (`¬ (2 ∣ 3)`),
+-- W2: Boundary `k = 0` witness at even modulus `q = 100`, odd `q = 5`, non-divisible `d = 3`,
 -- and arbitrary unbounded secret/error/key laws over inhabited `Fin 2 → Bool` and
--- `Negacyclic ℤ 3`: `tfheRadixAdd` needs only `cinErrLaw` (`≤ 0`), `tfheRadixSub` drops all
--- key/secret/error bounds (`≤ 0`), and `tfheRadixLt` drops every premise even at `B = 0` (`≤ 0`).
+-- `Negacyclic ℤ 3`: `tfheRadixAdd` needs only `cinErrLaw` (`≤ 0`, and `= 1` under carry-in
+-- shift), `tfheRadixSub` needs only `2 * B ≤ q` (`q = 5, B = 2`, `≤ 0`), and `tfheRadixLt` drops
+-- every premise even at `B = 0` (`≤ 0`).
 private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 3))
     (aErrLaw bErrLaw : PMF (Fin 0 → ℤ))
     (bkErrLaw : PMF ((Fin 2 → Fin 1 → Negacyclic ℤ 3) × (Fin 2 → Fin 1 → Negacyclic ℤ 3)))
@@ -1606,13 +1852,17 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
     (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 1).succProbability ≤
       0 ∧
-    (tfheRadixSubDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
+    (tfheRadixAddDecodeErrorGame 100 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
+        (witRadixCinErrLaw.map (· + ((100 / 4 : ℕ) : ℤ)))
+        bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0 0).succProbability =
+      1 ∧
+    (tfheRadixSubDecodeErrorGame 5 2 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0).succProbability ≤
       0 ∧
     (tfheRadixLtDecodeErrorGame 4 0 0 0 0 1 1 sInLaw sRLWELaw aErrLaw bErrLaw
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0).succProbability ≤
       0 := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · simpa only [↓reduceIte, add_zero] using
       succProbability_tfheRadixAddDecodeErrorGame_le (k := 0) (d := 3) (q := 100)
         2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
@@ -1620,20 +1870,31 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
         (by decide) (fun i => i.elim0) (fun i => i.elim0) (by decide)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
-        (fun h => absurd rfl h) (fun h => absurd rfl h) (by decide)
+        (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
         100 100 100 100 0 100 100 100 100
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) witRadixCin_tail_zero
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h)
+  · exact succProbability_tfheRadixAddDecodeErrorGame_shift_eq_one (k := 0) (d := 3) (q := 100)
+      2 0 5 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw witRadixCinErrLaw
+      bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0
+      (fun i => i.elim0) (fun i => i.elim0)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) (fun _ => witRadixCinErr_supp)
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h)
   · simpa only [↓reduceIte] using
-      succProbability_tfheRadixSubDecodeErrorGame_le (k := 0) (d := 3) (q := 100)
+      succProbability_tfheRadixSubDecodeErrorGame_le (k := 0) (d := 3) (q := 5)
         2 0 0 0 0 1 1 0 0 0 0 0 sInLaw sRLWELaw aErrLaw bErrLaw
         bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw Fin.elim0 Fin.elim0
         (by decide) (fun i => i.elim0) (fun i => i.elim0)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
-        (fun h => absurd rfl h) (fun h => absurd rfl h) (by decide)
+        (fun h => absurd rfl h) (fun h => absurd rfl h) (fun _ => by decide)
         100 100 100 100 100 100 100 100
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
@@ -1645,7 +1906,7 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
         (fun i => i.elim0) (fun i => i.elim0)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
-        (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+        (fun h => absurd rfl h) (fun h => absurd rfl h)
         100 100 100 100 100 100 100 100
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
