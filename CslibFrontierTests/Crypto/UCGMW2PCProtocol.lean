@@ -12,9 +12,10 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCompleteness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulProtocolWord.NetPPT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Cost
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Cost
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.PurePolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Realize
@@ -2140,6 +2141,150 @@ private example :
       ProbOracleComp.runWith_pure, PMF.pure_map]
     rfl
   exact ⟨hExec, (eval_exec_hComMulSimWord_eq cap C Z 0 []).symm.trans hExec⟩
+
+section PurePolyTimeTests
+
+open Turing.MultiTapeTM
+
+attribute [local instance] finite_openPoll finite_otBackdoor
+attribute [local fun_prop]
+  cpt_hcomAnd_stepInput cpt_hcomAnd_stepBackdoor
+  cpt_toAnd? cpt_classifyOpen cpt_classifyOT
+  cpt_extractMulReq cpt_extractHComBack cpt_checkLoopToPoll cpt_finish1Poll cpt_deriveV
+  cpt_deriveA? cpt_extractShare1 cpt_extractShare0 cpt_allLookupTrue cpt_allContainsPair
+  cpt_andSlotIsIdle cpt_andSlotIsVerified cpt_commitZerosRangeWord cpt_pollRangeWord
+  cpt_setOpenedPairWord cpt_verifyB2SimWord cpt_check1Outcome cpt_check2Outcome
+  cpt_populateP1ChoicesWord cpt_sub1LazyGuard cpt_simStartOT0Pure
+
+-- Concrete discrimination of `extractHComBack`, `checkLoopToPoll`, and `MulOTWordState.stepIn`
+-- under `eagerNorm = true` vs `eagerNorm = false` on over-wide messages (`mulOTLen 0 = 3`).
+private example :
+    let sp : MulSpec := ⟨0, 1, 2, 0⟩
+    let sid : MulOTSID := ⟨sp, 0, 0⟩
+    let overWide : OTMessages (List Bool) := ⟨[true, false], [false, true, false, true, true]⟩
+    let otEager := (({} : MulOTWordState).stepIn (mulOTLen 0) true 0 ⟨sid, .send overWide⟩).2
+    let otLazy := (({} : MulOTWordState).stepIn (mulOTLen 0) false 0 ⟨sid, .send overWide⟩).2
+    let otEagerReady := ((otEager.stepIn (mulOTLen 0) true 1
+      ⟨sid, .choose true⟩).2.stepBack ⟨sid, .deliver⟩).2
+    let otLazyReady := ((otLazy.stepIn (mulOTLen 0) false 1
+      ⟨sid, .choose true⟩).2.stepBack ⟨sid, .deliver⟩).2
+    extractHComBack (.hcomAnd (some .aborted)) = some .aborted ∧
+      extractHComBack (.hcomAnd none) = none ∧
+      extractHComBack .ack = none ∧
+      checkLoopToPoll .waiting = .waiting ∧
+      checkLoopToPoll (.passed [false, true]) = .opened true ∧
+      checkLoopToPoll .failed = .aborted ∧
+      ((otEager.msgs.lookup sid).map (fun m => m.m₁.length)) = some 3 ∧
+      ((otLazy.msgs.lookup sid).map (fun m => m.m₁.length)) = some 5 ∧
+      otEagerReady.recvOut (mulOTLen 0) sid = some (.delivered [false, true, false]) ∧
+      otLazyReady.recvOut (mulOTLen 0) sid = some (.delivered [false, true, false]) := by
+  intro sp sid overWide otEager otLazy otEagerReady otLazyReady
+  have hrow1 : BitString.listRow 3 0 [false, true, false] = [false, true, false] := by
+    rw [BitString.listRow]
+    decide
+  have hrow2 : BitString.listRow 3 0 [false, true, false, true, true] = [false, true, false] := by
+    rw [BitString.listRow]
+    decide
+  have hsel : (fitOTMessages 3 overWide).select true = [false, true, false] := by
+    rw [fitOTMessages_select, BitString.ofFn_ofList_eq_take]
+    rfl
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, by decide, by decide, ?_, ?_⟩
+  · simp [otEagerReady, otEager, MulOTWordState.stepIn, MulOTWordState.stepBack,
+      MulOTWordState.recvOut, mulOTLen, mulCheckReps, hsel, hrow1]
+  · simp [otLazyReady, otLazy, overWide, MulOTWordState.stepIn, MulOTWordState.stepBack,
+      MulOTWordState.recvOut, mulOTLen, mulCheckReps, OTMessages.select, hrow2]
+
+-- External `module`-mode composition across `PurePolyTime`'s `@[local fun_prop]` certificates:
+-- pipelines `simStartOT0Pure`, lazy `MulOTWordState.stepIn`/`recvOut`/`stepBack`, `classifyOT`,
+-- `verifyB2SimWord`, `checkLoopToPoll`, `sub1LazyGuard`, `extractShare0`/`1`, `finish1Poll`,
+-- `hcomAnd.stepInput`, and `extractHComBack` under `realize_ppt`.
+private example (C : Finset (Fin 2)) (sp : MulSpec) :
+    ComputableInPolyTime
+      (fun p : HComMulSimWordState × (ℕ × ℕ) =>
+        let c := p.2.1
+        let κ := p.2.2
+        let s' := simStartOT0Pure c κ C 0 0 p.1
+        let sid : MulOTSID := ⟨sp, 0, 0⟩
+        let ot1 := (s'.ot.stepIn (mulOTLen κ) false 1 ⟨sid, .choose false⟩).2
+        let outOT := ot1.recvOut (mulOTLen κ) sid
+        let pollOT := classifyOT (mulOTLen κ) outOT
+        let pollV := checkLoopToPoll (verifyB2SimWord c κ 0 0 ⟨[], [], []⟩ 1 s'.hcom)
+        let guard := sub1LazyGuard c κ C sid s'
+        let shareXor := extractShare0 c κ 0 false guard s'.hcom ^^
+          extractShare1 c κ 0 guard s'.hcom
+        (finish1Poll pollOT pollV shareXor,
+          extractHComBack (.hcomAnd (s'.hcom.stepInput 0 (.queryCommit 0)).1)))
+      (encProd encHComMulSimWordState (encProd encNat encUnary))
+      (encProd encOpenPoll (encSilentOption encHComAndOutput)) := by
+  have hKu : ComputableInPolyTime
+      (fun p : HComMulSimWordState × (ℕ × ℕ) => mulCheckReps p.2.2)
+      (encProd encHComMulSimWordState (encProd encNat encUnary)) encUnary := by realize_ppt
+  have hLu : ComputableInPolyTime
+      (fun p : HComMulSimWordState × (ℕ × ℕ) => mulOTLen p.2.2)
+      (encProd encHComMulSimWordState (encProd encNat encUnary)) encUnary := by realize_ppt
+  have hOutOT :
+      ComputableInPolyTime
+        (fun p : HComMulSimWordState × (ℕ × ℕ) =>
+          MulOTWordState.recvOut (mulOTLen p.2.2)
+            (MulOTWordState.stepIn (mulOTLen p.2.2) false 1
+              ⟨⟨sp, 0, 0⟩, .choose false⟩
+              (simStartOT0Pure p.2.1 p.2.2 C 0 0 p.1).ot).2
+            ⟨sp, 0, 0⟩)
+        (encProd encHComMulSimWordState (encProd encNat encUnary))
+        (encOption encOTBitsOutput) :=
+    (show ComputableInPolyTime
+        (fun p : HComMulSimWordState × (ℕ × ℕ) =>
+          (MulOTWordState.stepIn (mulOTLen p.2.2) false 1 ⟨⟨sp, 0, 0⟩, .query⟩
+            (MulOTWordState.stepIn (mulOTLen p.2.2) false 1
+              ⟨⟨sp, 0, 0⟩, .choose false⟩
+              (simStartOT0Pure p.2.1 p.2.2 C 0 0 p.1).ot).2).1)
+        (encProd encHComMulSimWordState (encProd encNat encUnary))
+        (encOption encOTBitsOutput) by
+      realize_ppt).of_enc_eq fun _ => rfl
+  realize_ppt
+
+-- External `module`-mode composition for remaining exported `PurePolyTime` helpers:
+-- `computable_lookupMulReq`, `HComMulOutput.toAnd?`, `extractMulReq`, `check1Outcome`,
+-- `check2Outcome`, `deriveV`, `deriveA?`, `populateP1ChoicesWord`, `setOpenedPairWord`,
+-- `pollRangeWord`, and `MulOTWordState.stepBack` (with non-constant `HComMulBackR` and
+-- `HComMulOutput` inputs).
+private example (C : Finset (Fin 2)) (sp : MulSpec) :
+    ComputableInPolyTime
+      (fun p : (HComMulSimWordState × (ℕ × ℕ)) × (HComMulBackR × HComMulOutput) =>
+        let c := p.1.2.1
+        let κ := p.1.2.2
+        let sid : MulOTSID := ⟨sp, 0, 0⟩
+        let spec0 := (lookupMulReq c p.1.1.p0.req 0).getD sp
+        let p1 := populateP1ChoicesWord c κ 0 spec0 [] p.1.1.ot (mulCheckReps κ)
+          (p.1.1.p1, p.1.1.hcom)
+        let hcom1 := setOpenedPairWord c κ 0 0 0 [] [] [] (mulCheckReps κ) p1.2
+        let c2 := check2Outcome c κ C 0 0 false [] [] hcom1
+        let poll1 := check1Outcome c κ C 0 0 false [] [] c2.2
+        let polled := pollRangeWord 0 0 (mulOTLen κ) c2.2
+        let otBack := (p.1.1.ot.stepBack ⟨sid, .query⟩).1
+        let req := extractMulReq p.2.1 0
+        let hAnd := HComMulOutput.toAnd? p.2.2
+        let da := deriveA? κ 0 C p.1.1.ot sid [] []
+        let dv := deriveV (mulCheckReps κ) polled false ⟨[], [], []⟩
+        (poll1, c2.1, otBack, req, hAnd, da, dv))
+      (encProd (encProd encHComMulSimWordState (encProd encNat encUnary))
+        (encProd encHComMulBackR encHComMulOutput))
+      (encProd encOpenPoll (encProd encOpenPoll (encProd mulOTBackPort.reply
+        (encProd (encSilentOption encMulSpec) (encProd (encSilentOption encHComAndOutput)
+          (encProd (encSilentOption encBits) encBits)))))) := by
+  have hKu : ComputableInPolyTime
+      (fun p : (HComMulSimWordState × (ℕ × ℕ)) × (HComMulBackR × HComMulOutput) =>
+        mulCheckReps p.1.2.2)
+      (encProd (encProd encHComMulSimWordState (encProd encNat encUnary))
+        (encProd encHComMulBackR encHComMulOutput)) encUnary := by realize_ppt
+  have hLu : ComputableInPolyTime
+      (fun p : (HComMulSimWordState × (ℕ × ℕ)) × (HComMulBackR × HComMulOutput) =>
+        mulOTLen p.1.2.2)
+      (encProd (encProd encHComMulSimWordState (encProd encNat encUnary))
+        (encProd encHComMulBackR encHComMulOutput)) encUnary := by realize_ppt
+  realize_ppt
+
+end PurePolyTimeTests
 
 end HComMulSimWordTests
 
