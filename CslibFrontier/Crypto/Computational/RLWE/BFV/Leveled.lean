@@ -68,7 +68,6 @@ input noise, or the key errors leave their bounds.
 * `Cslib.Crypto.RLWE.BFV.LeveledParams`: gadget parameters and key bounds at modulus `q`.
 * `Cslib.Crypto.RLWE.BFV.CircuitOp`, `Cslib.Crypto.RLWE.BFV.circuitSignature`: arithmetic and
   automorphism gates.
-* `Cslib.Crypto.RLWE.BFV.mulNoise`: worst-case `ℓ_∞` noise bound in `ℕ` for `BFV.mul`.
 * `Cslib.Crypto.RLWE.BFV.plainInterpretation`, `Cslib.Crypto.RLWE.BFV.ctInterpretation`,
   `Cslib.Crypto.RLWE.BFV.noiseInterpretation`: plaintext semantics, homomorphic evaluation, and
   noise bound.
@@ -77,10 +76,6 @@ input noise, or the key errors leave their bounds.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BFV.mul_phaseRel_le`: single-gate `BFV.mul` phase invariant and noise bound
-  `mulNoise`.
-* `Cslib.Crypto.RLWE.BFV.gate_phase_and_noise_le`: single-gate phase invariant and noise bound
-  across all `CircuitOp` gates.
 * `Cslib.Crypto.RLWE.BFV.program_trace_phase_and_noise_le`: phase invariant and noise bound on
   every wire of a program.
 * `Cslib.Crypto.RLWE.BFV.decrypt_circuit_eval`: decryption correctness of circuit outputs.
@@ -159,11 +154,6 @@ constants as `trivialCt`, and automorphism `j` key-switched with `autk j`. -/
   | .automorph j, x =>
       automorphKeySwitch P.b P.ksLen (auts j).val (auts j).property.1 (autk j) (x 0)
 
-/-- Worst-case `ℓ_∞` noise bound in `ℕ` for one BFV multiplication (`BFV.mul`):
-`⌊tensorNoiseBound ...⌋₊` plus relinearization noise `ℓ * d * (2 ^ b - 1) * B_ksk`. -/
-@[expose] def mulNoise (d t q b ℓ B_ksk B_s B₁ B₂ : ℕ) : ℕ :=
-  ⌊tensorNoiseBound d t q B_s B₁ B₂⌋₊ + ℓ * d * (2 ^ b - 1) * B_ksk
-
 /-- Worst-case `ℓ_∞` noise bound in `ℕ`: `B₁ + B₂ + q % t` for addition,
 `mulNoise` for multiplication, `0` for constants, and key-switching noise plus `q % t` for
 automorphisms. -/
@@ -196,70 +186,11 @@ structure LeveledParams.ValidKeys {q : ℕ} (P : LeveledParams q)
 
 /-! ### Noise invariant and correctness -/
 
-/-- An integer at most a rational bound `T + k` is at most `⌊T⌋₊ + k`. -/
-private theorem abs_le_floor_add {x : ℤ} {T : ℚ} {k : ℕ} (h : |(x : ℚ)| ≤ T + k) :
-    |x| ≤ ((⌊T⌋₊ + k : ℕ) : ℤ) := by
-  rcases le_or_gt |x| k with hle | hlt
-  · exact hle.trans (by exact_mod_cast Nat.le_add_left k ⌊T⌋₊)
-  · have hcast : (((|x| - k).toNat : ℕ) : ℚ) = |(x : ℚ)| - k := by
-      rw [← Int.cast_abs, ← Int.cast_natCast (R := ℚ), Int.toNat_of_nonneg (by omega)]
-      push_cast
-      ring
-    have hfloor := Nat.le_floor (show (((|x| - k).toNat : ℕ) : ℚ) ≤ T by linarith)
-    omega
-
-/-- A noise bound `N` with `q ≤ 2 * N` holds for every ciphertext: the centered lift of
-`ct.phase s - castPoly (Δ • M)` is a noise representative with coefficients of magnitude at most
-`q / 2`. -/
-private theorem exists_phaseRel_abs_le {q N : ℕ} [NeZero q] (hN : q ≤ 2 * N)
-    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (M : Negacyclic ℤ d) :
-    ∃ v : Negacyclic ℤ d, PhaseRel t s ct M v ∧ ∀ i, |v.coeffs i| ≤ N :=
-  ⟨centerLiftPoly (ct.phase s - castPoly ((delta q t : ℤ) • M)), by simp [PhaseRel, map_add],
-    fun i => (abs_centerLiftPoly_le _ i).trans (by exact_mod_cast (by omega : q / 2 ≤ N))⟩
-
-/-- Single-gate BFV multiplication preserves `PhaseRel` with worst-case noise bound `mulNoise`.
-If `q ≤ 2 * mulNoise ...`, the bound holds for every ciphertext via a centered-lift noise
-representative; otherwise both operand bounds lie below `q / 2`, discharging
-`mul_phase_and_noise_le`. -/
-theorem mul_phaseRel_le {q : ℕ} [NeZero q]
-    (b ℓ B_ksk B_s B₁ B₂ : ℕ) (hq_decomp : q ≤ 2 ^ (ℓ * b))
-    (s : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s.coeffs i| ≤ B_s)
-    (rlk : KeySwitchKey d q ℓ) (e_rlk : Fin ℓ → Negacyclic ℤ d)
-    (hrlk : IsKSK b (castPoly s) ((castPoly s) ^ 2) rlk e_rlk)
-    (he : ∀ j i, |(e_rlk j).coeffs i| ≤ B_ksk)
-    {ct₁ ct₂ : Ciphertext d q} {m₁ m₂ : Negacyclic (ZMod t) d}
-    (h₁ : ∃ v₁, PhaseRel t (castPoly s) ct₁ (plainLift m₁) v₁ ∧ ∀ i, |v₁.coeffs i| ≤ B₁)
-    (h₂ : ∃ v₂, PhaseRel t (castPoly s) ct₂ (plainLift m₂) v₂ ∧ ∀ i, |v₂.coeffs i| ≤ B₂) :
-    ∃ v, PhaseRel t (castPoly s) (BFV.mul t b ℓ rlk ct₁ ct₂) (plainLift (m₁ * m₂)) v ∧
-      ∀ i, |v.coeffs i| ≤ mulNoise d t q b ℓ B_ksk B_s B₁ B₂ := by
-  rcases Nat.eq_zero_or_pos t with rfl | ht
-  · have hrs0 : ∀ p : Negacyclic ℤ d, roundScalePoly 0 q p = 0 := fun p =>
-      Negacyclic.ext (funext fun _ => by simp [coeffs_roundScalePoly])
-    have hmul0 : BFV.mul 0 b ℓ rlk ct₁ ct₂ = 0 := by
-      refine Ciphertext.ext ?_ ?_ <;>
-        simp [BFV.mul, tensorMul, tensorMulInt, QuadCiphertext.map, relin,
-          keySwitch, keySwitchWith, hrs0, polyDecomp_zero]
-    exact ⟨0, by simp [PhaseRel, hmul0, delta], fun _ => by simp⟩
-  have : NeZero t := ⟨ht.ne'⟩
-  rcases Nat.eq_zero_or_pos d with rfl | hd
-  · exact ⟨0, Negacyclic.ext (funext fun i => i.elim0), fun i => i.elim0⟩
-  rcases le_or_gt q (2 * mulNoise d t q b ℓ B_ksk B_s B₁ B₂) with hq | hq
-  · exact exists_phaseRel_abs_le hq _ _ _
-  · obtain ⟨v₁, hph₁, hv₁⟩ := h₁
-    obtain ⟨v₂, hph₂, hv₂⟩ := h₂
-    have hfl : B₁ + B₂ ≤ ⌊tensorNoiseBound d t q B_s B₁ B₂⌋₊ := Nat.le_floor (by
-      rw [Nat.cast_add]
-      exact add_le_tensorNoiseBound hd (NeZero.pos t) B_s B₁ B₂)
-    dsimp only [mulNoise] at hq
-    obtain ⟨_, _, v, _, hph, hv⟩ := mul_phase_and_noise_le b ℓ B_ksk B_s B₁ B₂ hq_decomp
-      s hs rlk e_rlk hrlk he ct₁ ct₂ m₁ m₂ v₁ v₂ hph₁ hph₂ hv₁ hv₂ (by omega) (by omega)
-    exact ⟨v, hph, fun i => abs_le_floor_add (hv i)⟩
-
 /-- One gate preserves the phase invariant: if its operands encrypt their plaintext values with
 noise at most their bounds, its output encrypts the gate's plaintext value with noise at most the
 gate's bound. A multiplication whose bound is below `q / 2` has operand bounds below `q / 2`, as
 `mul_phase_and_noise_le` requires; otherwise its bound holds for every ciphertext. -/
-theorem gate_phase_and_noise_le {q : ℕ} [NeZero t] [NeZero q] (P : LeveledParams q)
+private theorem gate_phase_and_noise_le {q : ℕ} [NeZero t] [NeZero q] (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) {s : Negacyclic ℤ d}
     {rlk : KeySwitchKey d q P.ksLen} {e_rlk : Fin P.ksLen → Negacyclic ℤ d}
     {autk : Fin m → KeySwitchKey d q P.ksLen} {e_aut : Fin m → Fin P.ksLen → Negacyclic ℤ d}
