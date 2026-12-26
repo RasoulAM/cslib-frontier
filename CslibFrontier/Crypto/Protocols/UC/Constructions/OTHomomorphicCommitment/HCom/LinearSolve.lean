@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pa
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 public import CslibFrontier.Computability.Probabilistic.PPT
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.SetupCheck
+public import CslibFrontier.Crypto.Protocols.UC.GF2AffineCodec
 public import CslibFrontier.Foundations.Data.BitString.List
 public import CslibFrontier.Languages.Probabilistic.QueryCount.Uniform
 import CslibFrontier.Computability.Complexity.Problems.XORSAT.Dense
@@ -32,8 +33,6 @@ width `c` (matching `Cslib.BitString.ofList c`).
 
 ## Main definitions
 
-* `Cslib.Crypto.Protocols.UC.HCom.encGF2AffineEqs`: encoding of word-level `𝔽₂` linear equation
-  lists `(row, rhs)` (`encList (encProd encBits encBool)`).
 * `Cslib.Crypto.Protocols.UC.HCom.gf2Consistent`: word-level consistency decider for `linSol`
   wrapping `Cslib.Complexity.XORSAT.Dense.decide` (`ComputableInPolyTime` for unary `c`).
 * `Cslib.Crypto.Protocols.UC.HCom.gf2ConsistentBitString`: `BitString c` consistency wrapper
@@ -65,12 +64,6 @@ public section
 namespace Cslib.Crypto.Protocols.UC.HCom
 
 open Cslib.BitString Cslib.Probability Turing.MultiTapeTM
-
-/-- Encoding of word-level `𝔽₂` linear equation lists as a framed list (`encList`) of pairs,
-each pairing a framed raw-bit coefficient row (`encBits`) with an unframed Boolean right-hand
-side (`encBool`). -/
-abbrev encGF2AffineEqs : List (List Bool × Bool) ↪ List Bool :=
-  encList (encProd encBits encBool)
 
 private def toDenseInput (c : ℕ) (eqs : List (List Bool × Bool)) :
     Cslib.Complexity.XORSAT.Dense.Input :=

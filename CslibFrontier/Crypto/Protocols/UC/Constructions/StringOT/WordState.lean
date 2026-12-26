@@ -424,13 +424,15 @@ theorem stringOTHybrid_isReplyBounded {len : ℕ → ℕ} (hlen : Cslib.Polynomi
 
 /-! ### Polynomial-time helpers for codec, masking, and network queries -/
 
-@[local fun_prop] private theorem computable_stringOTHashInput {α : Type} {ea : α ↪ List Bool}
+/-- `stringOTHashInput len` is unary-to-unary computable in polynomial time whenever `len` is. -/
+@[fun_prop] theorem computable_stringOTHashInput {α : Type} {ea : α ↪ List Bool}
     {len : ℕ → ℕ} (hlen : ComputableInPolyTime len encUnary encUnary)
     {k : α → ℕ} (hk : ComputableInPolyTime k ea encUnary) :
     ComputableInPolyTime (fun a => stringOTHashInput len (k a)) ea encUnary := by
   realize_ppt [stringOTHashInput]
 
-@[local fun_prop] private theorem computable_stringOTCount {α : Type} {ea : α ↪ List Bool}
+/-- `stringOTCount len` is unary-to-unary computable in polynomial time whenever `len` is. -/
+@[fun_prop] theorem computable_stringOTCount {α : Type} {ea : α ↪ List Bool}
     {len : ℕ → ℕ} (hlen : ComputableInPolyTime len encUnary encUnary)
     {k : α → ℕ} (hk : ComputableInPolyTime k ea encUnary) :
     ComputableInPolyTime (fun a => stringOTCount len (k a)) ea encUnary := by
@@ -532,14 +534,16 @@ theorem stringOTHybrid_isReplyBounded {len : ℕ → ℕ} (hlen : Cslib.Polynomi
          aborted := aborted a } : StringOTRaw)) ea encStringOTRaw by realize_ppt).of_enc_eq
     fun _ => rfl
 
-@[local fun_prop] private theorem computable_stringOTCipher_seed {α : Type} {ea : α ↪ List Bool}
+/-- `StringOTCipher.seed` is computable in polynomial time. -/
+@[fun_prop] theorem computable_stringOTCipher_seed {α : Type} {ea : α ↪ List Bool}
     {c : α → StringOTCipher} {b : α → Bool}
     (hc : ComputableInPolyTime c ea encStringOTCipher)
     (hb : ComputableInPolyTime b ea encBool) :
     ComputableInPolyTime (fun a => (c a).seed (b a)) ea encBits := by
   realize_ppt [StringOTCipher.seed]
 
-@[local fun_prop] private theorem computable_stringOTCipher_ct {α : Type} {ea : α ↪ List Bool}
+/-- `StringOTCipher.ct` is computable in polynomial time. -/
+@[fun_prop] theorem computable_stringOTCipher_ct {α : Type} {ea : α ↪ List Bool}
     {c : α → StringOTCipher} {b : α → Bool}
     (hc : ComputableInPolyTime c ea encStringOTCipher)
     (hb : ComputableInPolyTime b ea encBool) :
@@ -553,14 +557,16 @@ theorem stringOTHybrid_isReplyBounded {len : ℕ → ℕ} (hlen : Cslib.Polynomi
   (show ComputableInPolyTime (fun a => (some (some (m a)) : Option (Option (List Bool))))
     ea (encSilentOption (encSilentOption encBits)) by realize_ppt).of_enc_eq fun _ => rfl
 
-@[local fun_prop] private theorem computable_stringOTNetR_cipher {α : Type} {ea : α ↪ List Bool}
+/-- `StringOTNetR.cipher` is computable in polynomial time. -/
+@[fun_prop] theorem computable_stringOTNetR_cipher {α : Type} {ea : α ↪ List Bool}
     {c : α → Option StringOTCipher}
     (hc : ComputableInPolyTime c ea (encSilentOption encStringOTCipher)) :
     ComputableInPolyTime (fun a => StringOTNetR.cipher (c a)) ea stringOTNetPort.reply :=
   (show ComputableInPolyTime (fun a => (some (c a) : Option (Option StringOTCipher))) ea
     (encSilentOption (encSilentOption encStringOTCipher)) by realize_ppt).of_enc_eq fun _ => rfl
 
-@[local fun_prop] private theorem computable_maskMsg {α : Type} {ea : α ↪ List Bool}
+/-- `maskMsg` is computable in polynomial time (unary `l, M`). -/
+@[fun_prop] theorem computable_maskMsg {α : Type} {ea : α ↪ List Bool}
     {b : α → Bool} {l M : α → ℕ} {m seed r : α → List Bool}
     (hb : ComputableInPolyTime b ea encBool) (hl : ComputableInPolyTime l ea encUnary)
     (hM : ComputableInPolyTime M ea encUnary) (hm : ComputableInPolyTime m ea encBits)

@@ -246,6 +246,7 @@ end SenderProgramGrowthCounterexample
 section HComLinearSolve
 
 open Cslib Cslib.Crypto.Protocols.UC.HCom Cslib.BitString Turing.MultiTapeTM
+open Cslib.Crypto.Protocols.UC (encGF2AffineEqs)
 
 example :
     let eqs : List (BitString 2 × Bool) :=
