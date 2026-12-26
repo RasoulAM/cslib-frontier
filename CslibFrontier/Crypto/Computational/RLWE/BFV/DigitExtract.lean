@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.Polynomial.ModulusAmplifier
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Circuit.Formula
+import CslibFrontier.Foundations.Data.Polynomial.ChenHan
 import CslibFrontier.Foundations.Data.Polynomial.CoeffList
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -34,9 +35,12 @@ amplification from `CslibFrontier/Foundations/Data/Polynomial/ModulusAmplifier.l
    `p * plainLift m'` modulo `p * t'` is directly a BFV phase for `m'` modulo `t'` with the exact
    same integer noise `v`.
 3. **Homomorphic polynomial circuits and digit extraction** (`polyEvalCircuit`, `hornerNoise`,
-   `bfvDigitExtract`, `bfvDigitExtractNoise`): compiles integer polynomials via Horner's rule into
+   `bfvDigitExtractWith`, `bfvDigitExtractNoiseWith`, `bfvDigitExtract`, `bfvDigitExtractNoise`):
+   compiles integer polynomials via Horner's rule into
    `Cslib.Circuits.Circuit (circuitSignature d t 0) 1 1` and iterates `r` digit-stripping steps,
-   proving `bfvDigitExtract_phase_and_noise_le` and `bfvDigitExtract_decrypt_eq`.
+   proving `bfvDigitExtractWith_phase_and_noise_le`, `bfvDigitExtractWith_decrypt_eq`, and their
+   Beigel–Tarui instantiations `bfvDigitExtract_phase_and_noise_le` and
+   `bfvDigitExtract_decrypt_eq`.
 
 ## Scope
 
@@ -44,9 +48,12 @@ All results are deterministic algebraic and worst-case `ℓ_∞` noise bounds. U
 `Polynomial.parityAmplifier` (`CslibFrontier/Foundations/Data/Polynomial/ModulusAmplifier.lean`)
 gives degree at most `(2 * ℓ - 1) * (p - 1)` for any prime `p` (including `p = 2` without a
 separate definition); tighter Chen–Han lowest-digit-removal polynomials of degree
-`(ℓ - 1) * (p - 1) + 1`, baby-step / giant-step polynomial evaluation, linear `CoeffToSlot` /
-`SlotToCoeff` layers, non-constant packed prime-power CRT slots, RNS variants, security reductions,
-and runtime certificates are out of scope. `bfvDigitExtract` acts on constant plaintexts `u • 1`
+`(ℓ - 1) * (p - 1) + 1` and their BFV instantiation live in
+`CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtractChenHan.lean`. Baby-step / giant-step
+polynomial evaluation, linear `CoeffToSlot` / `SlotToCoeff` layers, non-constant packed
+prime-power CRT slots, RNS variants, security reductions, and runtime certificates are out of
+scope. `bfvDigitExtract` acts on constant plaintexts `u • 1`
 under `p ^ (e + r) ∣ q`, while `map_eval₂_digitLiftPoly` holds for every ring homomorphism into
 `ZMod (p ^ ℓ)`. This module complements
 `CslibFrontier/Foundations/Data/Polynomial/ModulusAmplifier.lean`
@@ -63,6 +70,10 @@ No `CslibFrontierResults/` entry is claimed.
   integer polynomial via Horner's rule.
 * `Cslib.Crypto.RLWE.BFV.hornerNoise`: computable worst-case `ℓ_∞` noise bound for Horner
   evaluation of a degree-`n` polynomial, calling `noiseInterpretation` directly.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith`: generic `r`-step iterative BFV digit extraction
+  parameterized by a family of lifting polynomials `liftPoly : ℕ → Polynomial ℤ`.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractNoiseWith`: generic computable worst-case `ℓ_∞` noise
+  bound for `bfvDigitExtractWith` parameterized by a degree bound `degBd : ℕ → ℕ`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtract`: `r`-step iterative BFV digit extraction reducing a
   constant plaintext `u mod p ^ (e + r)` to `u / p ^ r mod p ^ e`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractNoise`: computable worst-case `ℓ_∞` noise bound for
@@ -85,8 +96,18 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.eval_polyEvalCircuit_noise`: `polyEvalCircuit` evaluates to
   `hornerNoise d t q P (B 0) f.natDegree` under `noiseInterpretation`.
 * `Cslib.Crypto.RLWE.BFV.hornerNoise_mono`: `hornerNoise` is monotone in its degree argument.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_zero`: zero-step `bfvDigitExtractWith` is the
+  identity on ciphertexts.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractNoiseWith_mono`: `bfvDigitExtractNoiseWith` is monotone in
+  both its degree-bound family and input noise bound.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_phase_and_noise_le`: phase invariant and noise bound
+  for `bfvDigitExtractWith` for any valid lifting-polynomial family.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_decrypt_eq`: decryption correctness of
+  `bfvDigitExtractWith`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtract_zero`: zero-step `bfvDigitExtract` is the identity on
   ciphertexts.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractNoise_eq_with`: identifies `bfvDigitExtractNoise` with the
+  Beigel–Tarui instantiation of `bfvDigitExtractNoiseWith`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtract_phase_and_noise_le`: phase invariant and noise bound (at
   most `bfvDigitExtractNoise`) for `bfvDigitExtract` on `((u : ZMod (p ^ (e + r))) • 1)`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtract_decrypt_eq`: decryption correctness of `bfvDigitExtract`
@@ -193,17 +214,8 @@ theorem map_eval₂_digitLiftPoly {R : Type*} [CommRing R] {p ℓ : ℕ} (hp : p
     (φ : R →+* ZMod (p ^ ℓ)) (x : R) :
     φ (eval₂ (Int.castRingHom R) x (digitLiftPoly p ℓ)) = (((φ x).val % p : ℕ) : ZMod (p ^ ℓ)) := by
   have : NeZero (p ^ ℓ) := ⟨pow_ne_zero ℓ hp.ne_zero⟩
-  rw [hom_eval₂, show φ.comp (Int.castRingHom R) = Int.castRingHom (ZMod (p ^ ℓ)) from
-    Subsingleton.elim _ _]
-  conv_lhs => rw [← ZMod.natCast_zmod_val (φ x), ← Int.cast_natCast (R := ZMod (p ^ ℓ))]
-  have hev : eval₂ (Int.castRingHom (ZMod (p ^ ℓ))) (((φ x).val : ℤ) : ZMod (p ^ ℓ))
-      (digitLiftPoly p ℓ) =
-      (((digitLiftPoly p ℓ).eval ((φ x).val : ℤ) : ℤ) : ZMod (p ^ ℓ)) := by
-    have h := (hom_eval₂ (digitLiftPoly p ℓ) (RingHom.id ℤ) (Int.castRingHom (ZMod (p ^ ℓ)))
-      ((φ x).val : ℤ)).symm
-    simpa only [RingHom.comp_id, Int.coe_castRingHom, eval] using h
-  rw [hev, (ZMod.intCast_eq_intCast_iff _ _ _).mpr (eval_digitLiftPoly_modEq hp ℓ ((φ x).val : ℤ))]
-  norm_cast
+  exact Cslib.ForMathlib.Polynomial.map_eval₂_eq_mod_of_eval_modEq φ (digitLiftPoly p ℓ)
+    (eval_digitLiftPoly_modEq hp ℓ) x
 
 /-! ### Exact Plaintext-Modulus Division -/
 
@@ -324,18 +336,64 @@ theorem hornerNoise_mono {d t q : ℕ} (P : LeveledParams q) (B : ℕ) {n₁ n�
     hornerNoise d t q P B n₁ ≤ hornerNoise d t q P B n₂ :=
   monotone_nat_of_le_succ (hornerNoise_le_succ P B) h
 
-private noncomputable def bfvStripLowestDigit (d q p k : ℕ) (P : LeveledParams q)
-    (rlk : KeySwitchKey d q P.ksLen) (ct : Ciphertext d q) : Ciphertext d q :=
-  (polyEvalCircuit d (p ^ (k + 1)) (Polynomial.X - digitLiftPoly p (k + 1))).eval
+private theorem hornerNoise_mono_input {d t q : ℕ} (P : LeveledParams q) {B₁ B₂ : ℕ}
+    (hB : B₁ ≤ B₂) : ∀ n : ℕ, hornerNoise d t q P B₁ n ≤ hornerNoise d t q P B₂ n
+  | 0 => le_rfl
+  | n + 1 => by
+      have ih := hornerNoise_mono_input (d := d) (t := t) P hB n
+      simp only [hornerNoise, noiseInterpretation, mulNoise, Matrix.cons_val_zero,
+        Matrix.cons_val_one, Matrix.cons_val_fin_one, zero_add] at ih ⊢
+      refine Nat.add_le_add_right (Nat.add_le_add_right (Nat.floor_mono ?_) _) _
+      simp only [tensorNoiseBound, scaledProdNoiseBound] at ih ⊢
+      gcongr
+
+private noncomputable def bfvStripLowestDigitWith (liftPoly : ℕ → Polynomial ℤ)
+    (d q p k : ℕ) (P : LeveledParams q) (rlk : KeySwitchKey d q P.ksLen)
+    (ct : Ciphertext d q) : Ciphertext d q :=
+  (polyEvalCircuit d (p ^ (k + 1)) (Polynomial.X - liftPoly (k + 1))).eval
     (ctInterpretation P Fin.elim0 rlk Fin.elim0) ![ct] 0
+
+/-- Generic `r`-step iterative BFV digit extraction parameterized by a lifting-polynomial family
+`liftPoly : ℕ → Polynomial ℤ`, reducing a constant plaintext `u mod p ^ (e + r)` to
+`u / p ^ r mod p ^ e`. -/
+noncomputable def bfvDigitExtractWith (liftPoly : ℕ → Polynomial ℤ) (d q p e : ℕ) :
+    ℕ → (P : LeveledParams q) → KeySwitchKey d q P.ksLen → Ciphertext d q → Ciphertext d q
+  | 0, _, _, ct => ct
+  | r + 1, P, rlk, ct =>
+      bfvDigitExtractWith liftPoly d q p e r P rlk
+        (bfvStripLowestDigitWith liftPoly d q p (e + r) P rlk ct)
+
+/-- Zero-step generic BFV digit extraction is the identity on ciphertexts. -/
+@[simp] theorem bfvDigitExtractWith_zero (liftPoly : ℕ → Polynomial ℤ) (d q p e : ℕ)
+    (P : LeveledParams q) (rlk : KeySwitchKey d q P.ksLen) (ct : Ciphertext d q) :
+    bfvDigitExtractWith liftPoly d q p e 0 P rlk ct = ct := by rfl
+
+/-- Generic computable worst-case `ℓ_∞` noise bound for `bfvDigitExtractWith`, composing
+`hornerNoise` at `degBd (e + r + 1)` across `r` steps. -/
+@[expose] def bfvDigitExtractNoiseWith (degBd : ℕ → ℕ) (d q p e : ℕ) :
+    ℕ → LeveledParams q → ℕ → ℕ
+  | 0, _, B_in => B_in
+  | r + 1, P, B_in =>
+      bfvDigitExtractNoiseWith degBd d q p e r P
+        (hornerNoise d (p ^ (e + r + 1)) q P B_in (degBd (e + r + 1)))
+
+/-- `bfvDigitExtractNoiseWith` is monotone in both the degree-bound family (for all precisions
+`ℓ > e`) and the input noise bound. -/
+theorem bfvDigitExtractNoiseWith_mono {degBd₁ degBd₂ : ℕ → ℕ} {d q p e : ℕ}
+    (hdeg : ∀ ℓ, e < ℓ → degBd₁ ℓ ≤ degBd₂ ℓ) :
+    ∀ (r : ℕ) (P : LeveledParams q) {B₁ B₂ : ℕ}, B₁ ≤ B₂ →
+      bfvDigitExtractNoiseWith degBd₁ d q p e r P B₁ ≤
+        bfvDigitExtractNoiseWith degBd₂ d q p e r P B₂
+  | 0, _, _, _, hB => hB
+  | r + 1, P, B₁, B₂, hB =>
+      bfvDigitExtractNoiseWith_mono hdeg r P <|
+        (hornerNoise_mono_input P hB _).trans (hornerNoise_mono P B₂ (hdeg _ (by omega)))
 
 /-- Iterative `r`-step BFV digit extraction reducing a constant plaintext `u mod p ^ (e + r)` to
 `u / p ^ r mod p ^ e`. -/
 noncomputable def bfvDigitExtract (d q p e : ℕ) :
-    ℕ → (P : LeveledParams q) → KeySwitchKey d q P.ksLen → Ciphertext d q → Ciphertext d q
-  | 0, _, _, ct => ct
-  | r + 1, P, rlk, ct =>
-      bfvDigitExtract d q p e r P rlk (bfvStripLowestDigit d q p (e + r) P rlk ct)
+    ℕ → (P : LeveledParams q) → KeySwitchKey d q P.ksLen → Ciphertext d q → Ciphertext d q :=
+  bfvDigitExtractWith (digitLiftPoly p) d q p e
 
 /-- Zero-step BFV digit extraction is the identity on ciphertexts. -/
 @[simp] theorem bfvDigitExtract_zero (d q p e : ℕ) (P : LeveledParams q)
@@ -349,6 +407,14 @@ noncomputable def bfvDigitExtract (d q p e : ℕ) :
   | r + 1, P, B_in =>
       bfvDigitExtractNoise d q p e r P
         (hornerNoise d (p ^ (e + r + 1)) q P B_in (max 1 ((2 * (e + r + 1) - 1) * (p - 1))))
+
+/-- `bfvDigitExtractNoise` is the Beigel–Tarui instantiation of `bfvDigitExtractNoiseWith`. -/
+theorem bfvDigitExtractNoise_eq_with (d q p e : ℕ) :
+    ∀ (r : ℕ) (P : LeveledParams q) (B_in : ℕ),
+      bfvDigitExtractNoise d q p e r P B_in =
+        bfvDigitExtractNoiseWith (fun ℓ => max 1 ((2 * ℓ - 1) * (p - 1))) d q p e r P B_in
+  | 0, _, _ => rfl
+  | r + 1, P, _ => bfvDigitExtractNoise_eq_with d q p e r P _
 
 private theorem castPoly_smul_plainLift_nat (d p t' u : ℕ) :
     castPoly (q := p * t')
@@ -368,24 +434,139 @@ private theorem castPoly_smul_plainLift_nat (d p t' u : ℕ) :
       ZMod.natCast_self, zero_mul, add_zero]
   · simp only [hi, ↓reduceIte, mul_zero, ZMod.val_zero, Nat.cast_zero, Int.cast_zero]
 
-private theorem eval₂_strip_const (d p k u : ℕ) (hp : p.Prime) :
+private theorem eval₂_strip_const_with {liftPoly : Polynomial ℤ} (d p k u : ℕ) (hp : p.Prime)
+    (hlift : ∀ x : ℤ, liftPoly.eval x ≡ x % p [ZMOD (p : ℤ) ^ (k + 1)]) :
     eval₂ (Int.castRingHom (Negacyclic (ZMod (p ^ (k + 1))) d))
         ((u : ZMod (p ^ (k + 1))) • (1 : Negacyclic (ZMod (p ^ (k + 1))) d))
-        (X - digitLiftPoly p (k + 1)) =
+        (X - liftPoly) =
       ((p * (u / p) : ℕ) : ZMod (p ^ (k + 1))) • (1 : Negacyclic (ZMod (p ^ (k + 1))) d) := by
   have : NeZero (p ^ (k + 1)) := ⟨pow_ne_zero _ hp.ne_zero⟩
   have hcast : ∀ z : ℤ, ((z : ZMod (p ^ (k + 1))) • (1 : Negacyclic (ZMod (p ^ (k + 1))) d)) =
       Int.castRingHom (Negacyclic (ZMod (p ^ (k + 1))) d) z := fun z => by
     ext i
     simp [Negacyclic.coeffs_one]
-  have hev := (hom_eval₂ (X - digitLiftPoly p (k + 1)) (RingHom.id ℤ)
+  have hev := (hom_eval₂ (X - liftPoly) (RingHom.id ℤ)
     (Int.castRingHom (Negacyclic (ZMod (p ^ (k + 1))) d)) (u : ℤ)).symm
   simp only [RingHom.comp_id, eval₂_id] at hev
   rw [← Int.cast_natCast u, hcast, hev, ← hcast, eval_sub, eval_X]
   congr 1
   simp only [Int.cast_sub, Int.cast_natCast]
-  rw [(ZMod.intCast_eq_intCast_iff _ _ _).mpr (eval_digitLiftPoly_modEq hp (k + 1) u),
+  rw [(ZMod.intCast_eq_intCast_iff _ _ _).mpr (by simpa [Nat.cast_pow] using hlift u),
     sub_eq_iff_eq_add, ← Int.natCast_emod, Int.cast_natCast, ← Nat.cast_add, Nat.div_add_mod]
+
+/-- Generic phase invariant and worst-case `ℓ_∞` noise bound for `bfvDigitExtractWith`: for any
+lifting-polynomial family `liftPoly` retaining `x % p` modulo `p ^ ℓ` with degree bounded by
+`degBd ℓ` (for all `ℓ > e`), `bfvDigitExtractWith` reduces `((u : ZMod (p ^ (e + r))) • 1)`
+to `((u / p ^ r : ℕ) : ZMod (p ^ e)) • 1` with noise at most `bfvDigitExtractNoiseWith`. -/
+theorem bfvDigitExtractWith_phase_and_noise_le {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q p e : ℕ} [NeZero q] (hp : p.Prime)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (P : LeveledParams q) (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q P.ksLen)
+    (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
+    (hs : ∀ i, |s.coeffs i| ≤ P.secretBd)
+    (hrlk : IsKSK P.b (castPoly s) (castPoly s ^ 2) rlk e_rlk)
+    (he_rlk : ∀ j i, |(e_rlk j).coeffs i| ≤ P.kskBd) :
+    ∀ (r u B_in : ℕ) (ct : Ciphertext d q), p ^ (e + r) ∣ q →
+      (∃ v : Negacyclic ℤ d,
+        PhaseRel (p ^ (e + r)) (castPoly s) ct
+          (plainLift ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))) v ∧
+        ∀ i, |v.coeffs i| ≤ B_in) →
+      ∃ v_out : Negacyclic ℤ d,
+        PhaseRel (p ^ e) (castPoly s) (bfvDigitExtractWith liftPoly d q p e r P rlk ct)
+          (plainLift (((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d)))
+          v_out ∧
+        ∀ i, |v_out.coeffs i| ≤ bfvDigitExtractNoiseWith degBd d q p e r P B_in
+  | 0, u, _, ct, _, hin => by simpa [bfvDigitExtractWith, bfvDigitExtractNoiseWith] using hin
+  | r + 1, u, B_in, ct, hdvd, hin => by
+      have : NeZero (p ^ (e + r + 1)) := ⟨pow_ne_zero _ hp.ne_zero⟩
+      have : NeZero (p ^ (e + r)) := ⟨pow_ne_zero _ hp.ne_zero⟩
+      let c_sub := polyEvalCircuit d (p ^ (e + r + 1)) (X - liftPoly (e + r + 1))
+      have hin1 : ∀ idx : Fin 1, ∃ v : Negacyclic ℤ d,
+          PhaseRel (p ^ (e + r + 1)) (castPoly s) ((![ct] : Fin 1 → Ciphertext d q) idx)
+            (plainLift ((![((u : ZMod (p ^ (e + r + 1))) • 1)] :
+              Fin 1 → Negacyclic (ZMod (p ^ (e + r + 1))) d) idx)) v ∧
+          ∀ i, |v.coeffs i| ≤ (![B_in] : Fin 1 → ℕ) idx := fun idx => by
+        fin_cases idx
+        exact hin
+      obtain ⟨v', hp', hv'⟩ := program_trace_phase_and_noise_le (t := p ^ (e + r + 1)) P Fin.elim0
+        (e_aut := Fin.elim0) ⟨hs, hrlk, he_rlk, fun j => j.elim0, fun j => j.elim0⟩
+        hin1 c_sub.program (c_sub.outputs 0)
+      have hev : c_sub.program.trace (plainInterpretation Fin.elim0)
+            ![((u : ZMod (p ^ (e + r + 1))) • 1)] (c_sub.outputs 0) =
+          ((p * (u / p) : ℕ) : ZMod (p ^ (e + r + 1))) • 1 := by
+        change c_sub.eval (plainInterpretation Fin.elim0) _ 0 = _
+        rw [eval_polyEvalCircuit_plain, Matrix.cons_val_zero,
+          eval₂_strip_const_with d p (e + r) u hp (hlift _ (by omega))]
+      rw [hev] at hp'
+      have hpow : p ^ (e + r + 1) = p * p ^ (e + r) := pow_succ' p (e + r)
+      have hmlift : plainLift (((p * (u / p) : ℕ) : ZMod (p ^ (e + r + 1))) •
+            (1 : Negacyclic (ZMod (p ^ (e + r + 1))) d)) =
+          plainLift (((p * (u / p) : ℕ) : ZMod (p * p ^ (e + r))) •
+            (1 : Negacyclic (ZMod (p * p ^ (e + r))) d)) := by
+        ext i
+        simp only [coeffs_plainLift, Negacyclic.coeffs_smul, Negacyclic.coeffs_one, Pi.smul_apply,
+          smul_eq_mul]
+        split_ifs <;> simp only [mul_one, mul_zero, ZMod.val_natCast, ZMod.val_zero, hpow]
+      have hp_cast : PhaseRel (p * p ^ (e + r)) (castPoly s)
+          (bfvStripLowestDigitWith liftPoly d q p (e + r) P rlk ct)
+          (plainLift (((p * (u / p) : ℕ) : ZMod (p * p ^ (e + r))) •
+            (1 : Negacyclic (ZMod (p * p ^ (e + r))) d))) v' := by
+        rw [hmlift, PhaseRel] at hp'
+        rwa [PhaseRel, ← congrArg (delta q) hpow]
+      rw [← castPoly_smul_plainLift_nat d p (p ^ (e + r)) (u / p)] at hp_cast
+      have hp_div := bfvDivPlain_phase (hpow ▸ hdvd) (castPoly s) _ _ v' hp_cast
+      have hv_step : ∀ i, |v'.coeffs i| ≤
+          hornerNoise d (p ^ (e + r + 1)) q P B_in (degBd (e + r + 1)) := fun i =>
+        (hv' i).trans (Nat.cast_le.mpr <| by
+          change c_sub.eval (noiseInterpretation P) ![B_in] 0 ≤ _
+          rw [eval_polyEvalCircuit_noise, Matrix.cons_val_zero]
+          have hpos : 1 ≤ degBd (e + r + 1) := (Nat.le_add_left 1 _).trans
+            ((Cslib.ForMathlib.Polynomial.le_natDegree_of_eval_modEq_mod hp (e := e + r + 1)
+              (by omega) (hlift (e + r + 1) (by omega))).trans (hdeg (e + r + 1) (by omega)))
+          exact hornerNoise_mono P B_in ((natDegree_sub_le _ _).trans
+            (max_le (natDegree_X_le.trans hpos) (hdeg _ (by omega)))))
+      obtain ⟨v_out, hp_out, hv_out⟩ := bfvDigitExtractWith_phase_and_noise_le hp hlift hdeg
+        P s rlk e_rlk hs hrlk he_rlk r (u / p) _ _
+        (dvd_trans (dvd_mul_left _ p) (hpow ▸ hdvd)) ⟨v', hp_div, hv_step⟩
+      exact ⟨v_out, by simpa only [bfvDigitExtractWith, Nat.div_div_eq_div_mul, ← pow_succ']
+        using hp_out, hv_out⟩
+
+/-- Generic decryption correctness of `bfvDigitExtractWith`. -/
+theorem bfvDigitExtractWith_decrypt_eq {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q p e r u B_in : ℕ} (hp : p.Prime)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (P : LeveledParams q) (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q P.ksLen)
+    (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
+    (hs : r ≠ 0 → ∀ i, |s.coeffs i| ≤ P.secretBd)
+    (hrlk : r ≠ 0 → IsKSK P.b (castPoly s) (castPoly s ^ 2) rlk e_rlk)
+    (he_rlk : r ≠ 0 → ∀ j i, |(e_rlk j).coeffs i| ≤ P.kskBd)
+    (hdvd : p ^ (e + r) ∣ q) (ct : Ciphertext d q)
+    (hin : ∃ v : Negacyclic ℤ d,
+      PhaseRel (p ^ (e + r)) (castPoly s) ct
+        (plainLift ((u : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))) v ∧
+      ∀ i, |v.coeffs i| ≤ B_in)
+    (hdec : 2 * p ^ e * bfvDigitExtractNoiseWith degBd d q p e r P B_in < q) :
+    decrypt (p ^ e) (castPoly s) (bfvDigitExtractWith liftPoly d q p e r P rlk ct) =
+      ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) := by
+  have : NeZero q := ⟨by omega⟩
+  have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
+  have hmod : q % p ^ e = 0 :=
+    Nat.mod_eq_zero_of_dvd (dvd_trans (pow_dvd_pow p (Nat.le_add_right e r)) hdvd)
+  have hph : ∃ v_out : Negacyclic ℤ d,
+      PhaseRel (p ^ e) (castPoly s) (bfvDigitExtractWith liftPoly d q p e r P rlk ct)
+        (plainLift (((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d)))
+        v_out ∧
+      ∀ i, |v_out.coeffs i| ≤ bfvDigitExtractNoiseWith degBd d q p e r P B_in := by
+    rcases Nat.eq_zero_or_pos r with rfl | hr
+    · simpa [bfvDigitExtractWith, bfvDigitExtractNoiseWith] using hin
+    · exact bfvDigitExtractWith_phase_and_noise_le hp hlift hdeg P s rlk e_rlk
+        (hs hr.ne') (hrlk hr.ne') (he_rlk hr.ne') r u B_in ct hdvd hin
+  obtain ⟨v_out, hp_out, hv_out⟩ := hph
+  refine decrypt_correct_of_nat_bound _ _ _ v_out hp_out hv_out ?_
+  rw [hmod, zero_mul, add_zero, ← mul_assoc]
+  exact hdec
 
 /-- Phase invariant and worst-case `ℓ_∞` noise bound for `bfvDigitExtract`: for prime `p`,
 `p ^ (e + r) ∣ q`, and a valid relinearization key, `bfvDigitExtract` maps an encryption of
@@ -407,65 +588,13 @@ theorem bfvDigitExtract_phase_and_noise_le {d q p e : ℕ} [NeZero q] (hp : p.Pr
         PhaseRel (p ^ e) (castPoly s) (bfvDigitExtract d q p e r P rlk ct)
           (plainLift (((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d)))
           v_out ∧
-        ∀ i, |v_out.coeffs i| ≤ bfvDigitExtractNoise d q p e r P B_in
-  | 0, u, B_in, ct, _, hin => by simpa [bfvDigitExtract, bfvDigitExtractNoise] using hin
-  | r + 1, u, B_in, ct, hdvd, hin => by
-      have : NeZero (p ^ (e + r + 1)) := ⟨pow_ne_zero _ hp.ne_zero⟩
-      have : NeZero (p ^ (e + r)) := ⟨pow_ne_zero _ hp.ne_zero⟩
-      have hkeys : P.ValidKeys Fin.elim0 s rlk e_rlk Fin.elim0 Fin.elim0 :=
-        ⟨hs, hrlk, he_rlk, fun j => j.elim0, fun j => j.elim0⟩
-      let c_sub := polyEvalCircuit d (p ^ (e + r + 1)) (X - digitLiftPoly p (e + r + 1))
-      have hin1 : ∀ idx : Fin 1, ∃ v : Negacyclic ℤ d,
-          PhaseRel (p ^ (e + r + 1)) (castPoly s) ((![ct] : Fin 1 → Ciphertext d q) idx)
-            (plainLift ((![((u : ZMod (p ^ (e + r + 1))) • 1)] :
-              Fin 1 → Negacyclic (ZMod (p ^ (e + r + 1))) d) idx)) v ∧
-          ∀ i, |v.coeffs i| ≤ (![B_in] : Fin 1 → ℕ) idx := fun idx => by
-        fin_cases idx; exact hin
-      obtain ⟨v', hp', hv'⟩ := program_trace_phase_and_noise_le (t := p ^ (e + r + 1)) P Fin.elim0
-        hkeys hin1 c_sub.program (c_sub.outputs 0)
-      have hev : c_sub.program.trace (plainInterpretation Fin.elim0)
-            ![((u : ZMod (p ^ (e + r + 1))) • 1)] (c_sub.outputs 0) =
-          ((p * (u / p) : ℕ) : ZMod (p ^ (e + r + 1))) • 1 := by
-        change c_sub.eval (plainInterpretation Fin.elim0) _ 0 = _
-        rw [eval_polyEvalCircuit_plain, Matrix.cons_val_zero, eval₂_strip_const d p (e + r) u hp]
-      rw [hev] at hp'
-      have hpow : p ^ (e + r + 1) = p * p ^ (e + r) := by rw [pow_succ']
-      have hdvd' : p * p ^ (e + r) ∣ q := hpow ▸ hdvd
-      have hmlift : plainLift (((p * (u / p) : ℕ) : ZMod (p ^ (e + r + 1))) •
-            (1 : Negacyclic (ZMod (p ^ (e + r + 1))) d)) =
-          plainLift (((p * (u / p) : ℕ) : ZMod (p * p ^ (e + r))) •
-            (1 : Negacyclic (ZMod (p * p ^ (e + r))) d)) := by
-        ext i
-        simp only [coeffs_plainLift, Negacyclic.coeffs_smul, Negacyclic.coeffs_one, Pi.smul_apply,
-          smul_eq_mul]
-        split_ifs
-        · simp only [mul_one, ZMod.val_natCast, hpow]
-        · simp only [mul_zero, ZMod.val_zero]
-      have hp_cast : PhaseRel (p * p ^ (e + r)) (castPoly s)
-          (bfvStripLowestDigit d q p (e + r) P rlk ct)
-          (plainLift (((p * (u / p) : ℕ) : ZMod (p * p ^ (e + r))) •
-            (1 : Negacyclic (ZMod (p * p ^ (e + r))) d))) v' := by
-        rw [hmlift, PhaseRel] at hp'
-        rw [PhaseRel, ← congrArg (delta q) hpow]
-        exact hp'
-      rw [← castPoly_smul_plainLift_nat d p (p ^ (e + r)) (u / p)] at hp_cast
-      have hp_div : PhaseRel (p ^ (e + r)) (castPoly s) (bfvStripLowestDigit d q p (e + r) P rlk ct)
-          (plainLift (((u / p : ℕ) : ZMod (p ^ (e + r))) • 1)) v' :=
-        bfvDivPlain_phase hdvd' (castPoly s) _ _ v' hp_cast
-      have hdeg : (X - digitLiftPoly p (e + r + 1)).natDegree ≤
-          max 1 ((2 * (e + r + 1) - 1) * (p - 1)) :=
-        (natDegree_sub_le _ _).trans (max_le_max natDegree_X_le (natDegree_digitLiftPoly_le p _))
-      have hv_step : ∀ i, |v'.coeffs i| ≤
-          hornerNoise d (p ^ (e + r + 1)) q P B_in (max 1 ((2 * (e + r + 1) - 1) * (p - 1))) := by
-        intro i
-        refine (hv' i).trans (Nat.cast_le.mpr ?_)
-        change c_sub.eval (noiseInterpretation P) ![B_in] 0 ≤ _
-        rw [eval_polyEvalCircuit_noise, Matrix.cons_val_zero]
-        exact hornerNoise_mono P B_in hdeg
-      obtain ⟨v_out, hp_out, hv_out⟩ := bfvDigitExtract_phase_and_noise_le hp P s rlk e_rlk hs hrlk
-        he_rlk r (u / p) _ _ (dvd_trans (dvd_mul_left _ p) hdvd') ⟨v', hp_div, hv_step⟩
-      refine ⟨v_out, ?_, hv_out⟩
-      simpa only [bfvDigitExtract, Nat.div_div_eq_div_mul, ← pow_succ'] using hp_out
+        ∀ i, |v_out.coeffs i| ≤ bfvDigitExtractNoise d q p e r P B_in :=
+    fun r u B_in ct hdvd hin => by
+  rw [bfvDigitExtractNoise_eq_with]
+  exact bfvDigitExtractWith_phase_and_noise_le hp
+    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    P s rlk e_rlk hs hrlk he_rlk r u B_in ct hdvd hin
 
 /-- Decryption correctness of `bfvDigitExtract`: for prime `p`, `p ^ (e + r) ∣ q`, valid
 relinearization key, and `2 * p ^ e * bfvDigitExtractNoise d q p e r P B_in < q`, `bfvDigitExtract`
@@ -484,16 +613,12 @@ theorem bfvDigitExtract_decrypt_eq {d q p e r u B_in : ℕ} (hp : p.Prime)
       ∀ i, |v.coeffs i| ≤ B_in)
     (hdec : 2 * p ^ e * bfvDigitExtractNoise d q p e r P B_in < q) :
     decrypt (p ^ e) (castPoly s) (bfvDigitExtract d q p e r P rlk ct) =
-      ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) := by
-  have : NeZero q := ⟨by omega⟩
-  have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
-  obtain ⟨v_out, hp_out, hv_out⟩ := bfvDigitExtract_phase_and_noise_le hp P s rlk e_rlk hs hrlk
-    he_rlk r u B_in ct hdvd hin
-  have hmod : q % p ^ e = 0 :=
-    Nat.mod_eq_zero_of_dvd (dvd_trans (pow_dvd_pow p (Nat.le_add_right e r)) hdvd)
-  refine decrypt_correct_of_nat_bound _ _ _ v_out hp_out hv_out ?_
-  rw [hmod, zero_mul, add_zero, ← mul_assoc]
-  exact hdec
+      ((u / p ^ r : ℕ) : ZMod (p ^ e)) • (1 : Negacyclic (ZMod (p ^ e)) d) :=
+  bfvDigitExtractWith_decrypt_eq hp
+    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    P s rlk e_rlk (fun _ => hs) (fun _ => hrlk) (fun _ => he_rlk) hdvd ct hin
+    (by rwa [← bfvDigitExtractNoise_eq_with])
 
 /-! ### Independent Boundary Witnesses -/
 
