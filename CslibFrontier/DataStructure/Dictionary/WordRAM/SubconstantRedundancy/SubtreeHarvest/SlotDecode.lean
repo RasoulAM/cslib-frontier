@@ -76,11 +76,12 @@ permutation during rehashing:
   containment, and `SlotDecodeLayout` certificate.
 * `poolSlotValid_of_rep`, `decodePoolSlotOff_lowBits_of_rep`,
   `canonical_slotCode_parts_lt_shiftBits`, `canonical_extBound_le_workMax`,
-  `ExtTabValid.len_le_cap`, `leafSlot_bounds`, `validActiveSlotCode_and_bounds_of_canonical`,
+  `ExtTabValid.len_le_cap`, `innerSlot_valLow_bounds`, `leafSlot_bounds`,
+  `decodeSlotOff_canonical_ext`, `validActiveSlotCode_and_bounds_of_canonical`,
   `decodeSlotOff_disj_of_canonical_ne`: root-pool slot validity and low-bit readback at
-  `decodePoolSlotOff`, component-width bounds, external-table capacity bounds, leaf-slot index and
-  prefix bounds, active-code validity and range containment, and pairwise ordered disjointness of
-  decoded `valLowBitsOf h`-bit slices.
+  `decodePoolSlotOff`, component-width bounds, external-table capacity bounds, inner-slot and
+  leaf-slot prefix bounds, canonical external slot-code unfolding, active-code validity and range
+  containment, and pairwise ordered disjointness of decoded `valLowBitsOf h`-bit slices.
 * `exists_canonical_desc_witness`: closed existence witness at `U = V = 2 ^ (2 * L)` with
   `4 ≤ depth`, `1 ≤ valLowBitsOf h`, full-layout frontier, `Memory.WellFormed`, populated
   `LevelDescTableRep`, and zeroed post-forest bitstream.
@@ -837,6 +838,19 @@ private theorem innerSlot_bounds {U V n R p_min q_min p_max q_max j u sl : ℕ}
       innerLevelBase h j + u * stride + sl * slotB + Nat.clog 2 (P.quotUniv j) := rfl
   omega
 
+/-- Every inner-table value slot `(j, u, sl)` (`2 ≤ j < P.depth`, `u < P.numNodes j`,
+`sl < P.tableCap j`) has its `valLowBitsOf h`-bit prefix inside
+`[payloadBaseOffOf h, leafSlotsBaseOffOf h)`. -/
+theorem innerSlot_valLow_bounds {U V n R p_min q_min p_max q_max w streamBase j u sl : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (h2 : 2 ≤ j) (hj : j < (canonicalSchedule h).depth)
+    (hu : u < (canonicalSchedule h).numNodes j) (hsl : sl < (canonicalSchedule h).tableCap j) :
+    let ie := nodeInnerTableEnv h w streamBase j u
+    let off := ie.payloadBitOff + sl * (ie.quotBits + ie.valBits) + ie.quotBits
+    payloadBaseOffOf h ≤ off ∧ off + valLowBitsOf h ≤ leafSlotsBaseOffOf h :=
+  match innerSlot_bounds h h2 hj hu hsl with
+  | ⟨hlo, _, hhi1, hhi2, _⟩ => ⟨hlo, hhi1.trans hhi2⟩
+
 /-- Every leaf spillover slot `(u, sl)` with `u < P.numNodes P.depth` and `sl < leafN P` has
 linear index below `P.numNodes P.depth * leafN P`, and its `valLowBitsOf h`-bit prefix ends
 strictly before `layoutTotalBits h`. -/
@@ -892,6 +906,58 @@ private inductive DecodedCode {U V n R p_min q_min p_max q_max : ℕ}
         leafSlotOff h ((u₀ <<< ((canonicalSchedule h).cumBranchBits (canonicalSchedule h).depth -
           (canonicalSchedule h).cumBranchBits ℓ₀)) + r) sl)
 
+/-- Unfold `decodeSlotOff` on a canonical external slot code
+`packSlotCode (P.idBits ℓ₀ / 4) (P.depth + 1) 0 idx` (`idx < 2 ^ (P.idBits ℓ₀ / 4)`): returns
+`decodePoolSlotOff` when `readExtSlotLvl ≤ 1` (requiring no level-descriptor premise), and, given
+`LevelDescTableRep`, returns the value-field bit offset in the ancestor `nodeInnerTableEnv` at
+`u₀ >>> (P.cumBranchBits ℓ₀ - P.cumBranchBits jExt)` when `2 ≤ jExt ≤ P.depth`. -/
+theorem decodeSlotOff_canonical_ext
+    {U V n R p_min q_min p_max q_max w base ℓ₀ rootU1 u₀ idx : ℕ}
+    {mem : ℕ → ℕ} (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (hidx_qb : idx < 2 ^ ((canonicalSchedule h).idBits ℓ₀ / 4)) :
+    let P := canonicalSchedule h
+    let tl := canonicalTreeLayout h w base
+    let dec := mkCanonicalSlotDecodeCfg h w base ℓ₀ rootU1 u₀
+    let jE := readExtSlotLvl dec mem idx
+    let sE := readExtSlotIdx dec mem idx
+    let code := packSlotCode (P.idBits ℓ₀ / 4) (P.depth + 1) 0 idx
+    (jE ≤ 1 → decodeSlotOff dec mem code =
+      decodePoolSlotOff (rootPoolEnv tl.fe) rootU1 sE mem) ∧
+    (2 ≤ jE → jE ≤ P.depth →
+      LevelDescTableRep P (canonicalLayoutOffsets P) tl.mm.streamBase tl.dfs.descBaseOff
+        tl.dfs.descFieldBits w P.cap mem →
+      let ie := nodeInnerTableEnv h w tl.mm.streamBase jE
+        (u₀ >>> (P.cumBranchBits ℓ₀ - P.cumBranchBits jE))
+      decodeSlotOff dec mem code =
+        ie.payloadBitOff + sE * (ie.quotBits + ie.valBits) + ie.quotBits) := by
+  intro P tl dec
+  dsimp only
+  let qB := P.idBits ℓ₀ / 4
+  have hd2 : 2 ≤ P.depth := P.two_le_depth
+  have hsb : dec.shiftBits = qB := rfl
+  have hdep : dec.depth = P.depth := rfl
+  obtain ⟨hs_eq, _, hℓ_eq⟩ :=
+    slotCode_packSlotCode (ℓ := P.depth + 1) (Nat.two_pow_pos qB) hidx_qb
+  set jE := readExtSlotLvl dec mem idx with hjE
+  have hne1 : ¬ P.depth + 1 ≤ 1 := by omega
+  have hlt1 : ¬ P.depth + 1 < P.depth := by omega
+  have heq1 : P.depth + 1 ≠ P.depth := by omega
+  refine ⟨fun hle => ?_, fun h2 hjd hdesc => ?_⟩
+  · change decodeSlotOff dec mem (packSlotCode qB (P.depth + 1) 0 idx) = _
+    dsimp only [decodeSlotOff]
+    rw [hsb, hdep, hℓ_eq, hs_eq, ← hjE, ite_eq_right hne1, ite_eq_right hlt1,
+      ite_eq_right heq1, ite_eq_left hle]
+    rfl
+  · have hdj : readLevelDescPure ⟨dec.streamBase, dec.descBaseOff, dec.descFieldBits, dec.w, jE⟩
+        mem = mkCanonicalLevelDesc P (canonicalLayoutOffsets P) P.cap jE := hdesc jE hjd
+    have hj1 : 1 ≤ jE := Nat.one_le_of_lt h2
+    change decodeSlotOff dec mem (packSlotCode qB (P.depth + 1) 0 idx) = _
+    dsimp only [decodeSlotOff]
+    rw [hsb, hdep, hℓ_eq, hs_eq, ← hjE, ite_eq_right hne1, ite_eq_right hlt1,
+      ite_eq_right heq1, ite_eq_right (Nat.not_le.mpr h2), hdj]
+    simp only [mkCanonicalLevelDesc, hj1, ↓reduceIte]
+    rfl
+
 private theorem decode_canonical_ext
     {U V n R p_min q_min p_max q_max w base ℓ₀ rootU1 u₀ count1 extLen idx : ℕ}
     {mem : ℕ → ℕ} (h : ValidRegime U V n R p_min q_min p_max q_max)
@@ -909,41 +975,19 @@ private theorem decode_canonical_ext
       (packSlotCode ((canonicalSchedule h).idBits ℓ₀ / 4)
         ((canonicalSchedule h).depth + 1) 0 idx) := by
   let P := canonicalSchedule h
-  let qB := P.idBits ℓ₀ / 4
   let dec := mkCanonicalSlotDecodeCfg h w base ℓ₀ rootU1 u₀
-  have hd2 : 2 ≤ P.depth := P.two_le_depth
-  have hsb : dec.shiftBits = qB := rfl
-  have hdep : dec.depth = P.depth := rfl
-  obtain ⟨hs_eq, _, hℓ_eq⟩ :=
-    slotCode_packSlotCode (ℓ := P.depth + 1) (Nat.two_pow_pos qB) hidx_qb
   obtain ⟨hj1, hj_lt, hc1, hc2⟩ := hext.entry_valid idx hidx
-  set jE := readExtSlotLvl dec mem idx with hjE
-  have hj1' : 1 ≤ jE := hj1
-  have hne1 : ¬ P.depth + 1 ≤ 1 := by omega
-  have hlt1 : ¬ P.depth + 1 < P.depth := by omega
-  have heq1 : P.depth + 1 ≠ P.depth := by omega
-  by_cases hje : jE = 1
-  · refine .pool (readExtSlotIdx dec mem idx) (hc1 hje)
-      (Or.inr ⟨h2₀, idx, hidx, hje, rfl, rfl⟩) ?_
-    change decodeSlotOff dec mem (packSlotCode qB (P.depth + 1) 0 idx) = _
-    dsimp only [decodeSlotOff]
-    rw [hsb, hdep, hℓ_eq, hs_eq, ← hjE, ite_eq_right hne1, ite_eq_right hlt1,
-      ite_eq_right heq1, ite_eq_left (show jE ≤ 1 by omega)]
-    rfl
-  · have hanc : u₀ >>> (P.cumBranchBits ℓ₀ - P.cumBranchBits jE) < P.numNodes jE := by
+  obtain ⟨hdec1, hdec2⟩ := decodeSlotOff_canonical_ext (w := w) (base := base)
+    (rootU1 := rootU1) (u₀ := u₀) (mem := mem) h hidx_qb
+  by_cases hje : readExtSlotLvl dec mem idx = 1
+  · exact .pool _ (hc1 hje) (Or.inr ⟨h2₀, idx, hidx, hje, rfl, rfl⟩) (hdec1 hje.le)
+  · have h2 : 2 ≤ readExtSlotLvl dec mem idx := Nat.lt_of_le_of_ne hj1 (Ne.symm hje)
+    have hanc : u₀ >>> (P.cumBranchBits ℓ₀ - P.cumBranchBits (readExtSlotLvl dec mem idx)) <
+        P.numNodes (readExtSlotLvl dec mem idx) := by
       rw [Nat.shiftRight_eq_div_pow, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)]
       exact hu₀.trans_eq (numNodes_eq_mul_two_pow_cumBranchFrom P hj_lt.le)
-    have hdj : readLevelDescPure ⟨dec.streamBase, dec.descBaseOff, dec.descFieldBits, dec.w, jE⟩
-        mem = mkCanonicalLevelDesc P (canonicalLayoutOffsets P) P.cap jE :=
-      hdesc jE (hj_lt.trans_le hℓ₀).le
-    refine .inner jE _ (readExtSlotIdx dec mem idx) (by omega) (hj_lt.trans_le hℓ₀) hanc
-      (hc2 (by omega)) (Or.inr ⟨hj_lt, idx, hidx, rfl, rfl, rfl⟩) ?_
-    change decodeSlotOff dec mem (packSlotCode qB (P.depth + 1) 0 idx) = _
-    dsimp only [decodeSlotOff]
-    rw [hsb, hdep, hℓ_eq, hs_eq, ← hjE, ite_eq_right hne1, ite_eq_right hlt1,
-      ite_eq_right heq1, ite_eq_right (show ¬ jE ≤ 1 by omega), hdj]
-    simp only [mkCanonicalLevelDesc, hj1', ↓reduceIte]
-    rfl
+    exact .inner _ _ _ h2 (hj_lt.trans_le hℓ₀) hanc (hc2 h2)
+      (Or.inr ⟨hj_lt, idx, hidx, rfl, rfl, rfl⟩) (hdec2 h2 (hj_lt.trans_le hℓ₀).le hdesc)
 
 private theorem decode_canonical
     {U V n R p_min q_min p_max q_max w base ℓ₀ rootU1 u₀ count1 extLen code : ℕ}
