@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Simulation
 public import CslibFrontier.Init
 
@@ -89,18 +90,14 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.MultiKey.mkRawStepMeta`, `Cslib.Crypto.RLWE.MultiKey.mkStepMeta`,
   `Cslib.Crypto.RLWE.MultiKey.mkEvalPlain`, `Cslib.Crypto.RLWE.MultiKey.mkEvalCt`: computable
   metadata gating and leveled evaluation.
-* `Cslib.Crypto.RLWE.MultiKey.MKCKKSLevelKeys`,
-  `Cslib.Crypto.RLWE.MultiKey.mkRelinKeyEncrypt`,
-  `Cslib.Crypto.RLWE.MultiKey.sampleMKRelinKeys`,
-  `Cslib.Crypto.RLWE.MultiKey.mkCKKSLeveledScheme`,
+* `Cslib.Crypto.RLWE.MultiKey.mkCKKSLeveledScheme`,
   `Cslib.Crypto.RLWE.MultiKey.mkCKKSLeveledIdealDec`,
   `Cslib.Crypto.RLWE.MultiKey.ValidMKKeys`, `Cslib.Crypto.RLWE.MultiKey.ValidMKPair`:
-  exposed `n`-party leveled multi-key CKKS `ApproxHEScheme`, ideal simulator, and invariants.
+  exposed `n`-party leveled multi-key CKKS `ApproxHEScheme` (sampling per-level relinearization
+  keys via `Cslib.Crypto.RLWE.MultiKey.mkRelinKeysLaw`), ideal simulator, and invariants.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.MultiKey.isMKRelinKey_mkRelinKeyEncrypt`: validity of `mkRelinKeyEncrypt`
-  via `isKSK_kskEncrypt`.
 * `Cslib.Crypto.RLWE.MultiKey.mkRescale_roundScalePoly_phase_error_le`: standalone
   coefficientwise phase-error bound for `mkRescale` against `roundScalePoly`.
 * `Cslib.Crypto.RLWE.MultiKey.mkCKKSMulRescale_roundScalePoly_phase_error_le`: coefficientwise
@@ -344,64 +341,6 @@ structure MKLeveledCt (n d L : ℕ) (moduli : Fin (L + 1) → ℕ) where
 
 /-! ### 2. Scheme Definition, Ideal Simulator, and Invariants -/
 
-private theorem mem_support_piFin_dep {k : ℕ} {α : Fin k → Type*}
-    {p : (i : Fin k) → PMF (α i)} {v : (i : Fin k) → α i}
-    (hv : v ∈ (PMF.piFin p).support) (i : Fin k) : v i ∈ (p i).support := by
-  induction k with
-  | zero => exact i.elim0
-  | succ k ih =>
-    dsimp only [PMF.piFin] at hv
-    supp_cases hv with ⟨x, hx, rest, hrest, hcons⟩
-    subst hcons
-    cases i using Fin.cases with
-    | zero => simpa only [Fin.cons_zero] using hx
-    | succ j => simpa only [Fin.cons_succ] using ih hrest j
-
-/-- Per-level CRS vectors and `n`-party relinearization keys bundled with named fields. -/
-structure MKCKKSLevelKeys (n d q ksLen : ℕ) where
-  /-- First shared CRS vector. -/
-  crsA : Fin ksLen → Negacyclic (ZMod q) d
-  /-- Second shared CRS vector. -/
-  crsA' : Fin ksLen → Negacyclic (ZMod q) d
-  /-- Per-party relinearization keys. -/
-  rks : Fin n → MKRelinKey d q ksLen
-
-/-- Construct a party's `MKRelinKey` directly via `kskEncrypt` from CRS vectors `(a, a')`,
-secret `s`, auxiliary randomness `r`, and integer errors `(eb, ed, ef)`. -/
-@[expose] def mkRelinKeyEncrypt {d q ksLen : ℕ} (b : ℕ)
-    (a a' : Fin ksLen → Negacyclic (ZMod q) d) (s r : Negacyclic ℤ d)
-    (eb ed ef : Fin ksLen → Negacyclic ℤ d) : MKRelinKey d q ksLen where
-  bVec k := ((kskEncrypt b (castPoly s) 0 a eb).entries k).body
-  dVec k := ((kskEncrypt b (castPoly r) (castPoly s) a ed).entries k).body
-  fVec k := ((kskEncrypt b (castPoly s) (castPoly r) a' ef).entries k).body
-
-/-- `mkRelinKeyEncrypt` satisfies `IsMKRelinKey 1` unconditionally via `isKSK_kskEncrypt`. -/
-theorem isMKRelinKey_mkRelinKeyEncrypt {d q ksLen : ℕ} (b : ℕ)
-    (a a' : Fin ksLen → Negacyclic (ZMod q) d) (s r : Negacyclic ℤ d)
-    (eb ed ef : Fin ksLen → Negacyclic ℤ d) :
-    IsMKRelinKey 1 b a a' (castPoly s) (castPoly r)
-      (mkRelinKeyEncrypt b a a' s r eb ed ef) eb ed ef :=
-  ⟨fun k => by
-      simpa only [mkRelinKeyEncrypt, kskEncrypt, Ciphertext.phase, smul_zero, add_zero,
-        Nat.cast_one, one_smul] using isKSK_kskEncrypt b (castPoly s) 0 a eb k,
-    fun k => by
-      simpa only [mkRelinKeyEncrypt, kskEncrypt, Ciphertext.phase, Nat.cast_one, one_smul] using
-        isKSK_kskEncrypt b (castPoly r) (castPoly s) a ed k,
-    fun k => by
-      simpa only [mkRelinKeyEncrypt, kskEncrypt, Ciphertext.phase, Nat.cast_one, one_smul] using
-        isKSK_kskEncrypt b (castPoly s) (castPoly r) a' ef k⟩
-
-/-- Sample an `n`-party `MKRelinKey` vector from shared CRS vectors `(a, a')` and error law
-`errorIntLaw`. -/
-@[expose] noncomputable def sampleMKRelinKeys {n d q ksLen : ℕ} (b : ℕ)
-    (a a' : Fin ksLen → Negacyclic (ZMod q) d) (s r : Fin n → Negacyclic ℤ d)
-    (errorIntLaw : PMF (Negacyclic ℤ d)) : PMF (Fin n → MKRelinKey d q ksLen) :=
-  PMF.piFin fun i =>
-    (PMF.piFin fun _ : Fin ksLen => errorIntLaw).bind fun eb =>
-      (PMF.piFin fun _ : Fin ksLen => errorIntLaw).bind fun ed =>
-        (PMF.piFin fun _ : Fin ksLen => errorIntLaw).map fun ef =>
-          mkRelinKeyEncrypt b a a' (s i) (r i) eb ed ef
-
 /-- Leveled `n`-party noise-flooded Multi-Key CKKS `INDCPAD.ApproxHEScheme` over
 `Option (MKAdmissibleMsg P)`. `PK` exposes the corrupt coalition `C`'s secret keys and auxiliary
 randomness plus per-level CRS vectors and `MKRelinKey`s; `Out` pairs `centerLiftPoly`-lifted
@@ -413,17 +352,18 @@ combined decryption outputs with `C`'s semi-honest smudging coins. -/
       MKCKKSOp (Option (Negacyclic ℤ (2 ^ m) × ((i : C) → Negacyclic ℤ (2 ^ m)))) where
   keyGen :=
     letI : ∀ ℓ : Fin (L + 1), NeZero (P.moduli ℓ) := fun ℓ => ⟨(P.moduli_pos ℓ).ne'⟩
+    let errMat := PMF.iid (PMF.iid errorIntLaw P.ksLen) n
     (PMF.piFin fun _ : Fin n => secretLaw).bind fun s =>
       (PMF.piFin fun _ : Fin n => auxLaw).bind fun r =>
         (PMF.piFin fun ℓ : Fin (L + 1) =>
-          (PMF.uniformOfFintype (Fin P.ksLen → Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m))).bind
-            fun a =>
-              (PMF.uniformOfFintype
-                (Fin P.ksLen → Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m))).bind fun a' =>
-                (sampleMKRelinKeys P.b a a' s r errorIntLaw).map fun rks =>
-                  MKCKKSLevelKeys.mk a a' rks).map fun lvl =>
-          ⟨⟨fun i : C => s i.val, fun i : C => r i.val,
-            fun ℓ => (lvl ℓ).crsA, fun ℓ => (lvl ℓ).crsA', fun ℓ => (lvl ℓ).rks⟩, s⟩
+          PMF.uniformOfFintype (Fin P.ksLen → Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m))).bind
+          fun crsA =>
+            (PMF.piFin fun ℓ : Fin (L + 1) =>
+              PMF.uniformOfFintype (Fin P.ksLen → Negacyclic (ZMod (P.moduli ℓ)) (2 ^ m))).bind
+              fun crsA' =>
+                (PMF.piFin fun ℓ : Fin (L + 1) =>
+                  mkRelinKeysLaw 1 P.b (crsA ℓ) (crsA' ℓ) s r errMat errMat errMat).map fun rks =>
+                  ⟨⟨fun i : C => s i.val, fun i : C => r i.val, crsA, crsA', rks⟩, s⟩
   enc _ s msg :=
     match msg with
     | none => PMF.pure none
@@ -494,18 +434,25 @@ private theorem validMKKeys_of_mem_support {n m L : ℕ} {C : Finset (Fin n)}
     (hkp : kp ∈ (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw).keyGen.support) :
     ValidMKKeys P kp.pk kp.sk := by
   dsimp only [mkCKKSLeveledScheme] at hkp
-  supp_cases hkp with ⟨s, hs_mem, r, hr_mem, lvl, hlvl_mem, rfl⟩
+  supp_cases hkp with ⟨s, hs_mem, r, hr_mem, crsA, _, crsA', _, rks, hrks_mem, rfl⟩
   rw [PMF.mem_support_piFin_iff] at hs_mem hr_mem
   refine ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun ℓ i => ?_⟩
-  have hℓ := mem_support_piFin_dep hlvl_mem ℓ
-  obtain ⟨a, _, hℓ⟩ := (PMF.mem_support_bind_iff _ _ _).mp hℓ
-  obtain ⟨a', _, hℓ⟩ := (PMF.mem_support_bind_iff _ _ _).mp hℓ
-  obtain ⟨rks, hrks_mem, hl⟩ := (PMF.mem_support_map_iff _ _ _).mp hℓ
-  have hi := (PMF.mem_support_piFin_iff _ _).mp hrks_mem i
-  supp_cases hi with ⟨eb, heb, ed, hed, ef, hef, hrki⟩
-  rw [PMF.mem_support_piFin_iff] at heb hed hef
-  refine ⟨eb, ed, ef, ?_, fun k => hksk _ (heb k), fun k => hksk _ (hed k), fun k => hksk _ (hef k)⟩
-  simpa only [← hl, ← hrki] using isMKRelinKey_mkRelinKeyEncrypt P.b a a' (s i) (r i) eb ed ef
+  have hℓ : rks ℓ ∈ (mkRelinKeysLaw 1 P.b (crsA ℓ) (crsA' ℓ) s r
+      (PMF.iid (PMF.iid errorIntLaw P.ksLen) n) (PMF.iid (PMF.iid errorIntLaw P.ksLen) n)
+      (PMF.iid (PMF.iid errorIntLaw P.ksLen) n)).support := by
+    have hm := (PMF.mem_support_map_iff (fun v => v ℓ) _ (rks ℓ)).mpr ⟨rks, hrks_mem, rfl⟩
+    rwa [PMF.piFin_map_eval] at hm
+  dsimp only [mkRelinKeysLaw] at hℓ
+  supp_cases hℓ with ⟨eb, heb, ed, hed, ef, hef, hrk⟩
+  have hbd {M : Fin n → Fin P.ksLen → Negacyclic ℤ (2 ^ m)}
+      (hM : M ∈ (PMF.iid (PMF.iid errorIntLaw P.ksLen) n).support) (k : Fin P.ksLen) :
+      ∀ p, |(M i k).coeffs p| ≤ (P.kskBd : ℤ) :=
+    hksk _ ((PMF.mem_support_iid_iff _ _).mp ((PMF.mem_support_iid_iff _ _).mp hM i) k)
+  refine ⟨eb i, ed i, ef i, ?_, hbd heb, hbd hed, hbd hef⟩
+  dsimp only
+  rw [hrk]
+  exact isMKRelinKey_of_kskEncrypt 1 P.b (crsA ℓ) (crsA' ℓ) (castPoly (s i)) (castPoly (r i))
+    (eb i) (ed i) (ef i)
 
 /-! ### 3. Coefficientwise Phase Bounds, Correctness, and IND-CPA^D Simulation -/
 
@@ -954,7 +901,14 @@ private example :
     let crsA : ∀ ℓ : Fin 2, Fin 3 → Negacyclic (ZMod (witParams.moduli ℓ)) 2 :=
       fun _ _ => Negacyclic.ofCoeffs ![2, 1]
     let rks : ∀ ℓ : Fin 2, Fin 2 → MKRelinKey 2 (witParams.moduli ℓ) 3 := fun ℓ i =>
-      mkRelinKeyEncrypt 8 (crsA ℓ) (crsA ℓ) (s i) (s i) (fun _ => e) (fun _ => e) (fun _ => e)
+      { bVec := fun k =>
+          ((kskEncrypt 8 (castPoly (s i)) 0 (crsA ℓ) fun _ => ((1 : ℕ) : ℤ) • e).entries k).body
+        dVec := fun k =>
+          ((kskEncrypt 8 (castPoly (s i)) (castPoly (s i)) (crsA ℓ)
+            fun _ => ((1 : ℕ) : ℤ) • e).entries k).body
+        fVec := fun k =>
+          ((kskEncrypt 8 (castPoly (s i)) (castPoly (s i)) (crsA ℓ)
+            fun _ => ((1 : ℕ) : ℤ) • e).entries k).body }
     let pk : MKCKKSPublicKey 2 2 1 3 witParams.moduli C :=
       ⟨fun i => s i.val, fun i => s i.val, crsA, crsA, rks⟩
     let ct0 : MKLeveledCt 2 2 1 witParams.moduli :=
@@ -980,7 +934,7 @@ private example :
     ⟨fun i p => by fin_cases i <;> fin_cases p <;> decide,
      s, fun i p => by fin_cases i <;> fin_cases p <;> decide,
      fun ℓ i => ⟨fun _ => e, fun _ => e, fun _ => e,
-       isMKRelinKey_mkRelinKeyEncrypt 8 (crsA ℓ) (crsA ℓ) (s i) (s i) _ _ _,
+       isMKRelinKey_of_kskEncrypt 1 8 (crsA ℓ) (crsA ℓ) (castPoly (s i)) (castPoly (s i)) _ _ _,
        fun _ => he, fun _ => he, fun _ => he⟩⟩
   have hv0 : ValidMKPair witParams s (some witMsg0) (some ct0) :=
     ⟨rfl, e, by
