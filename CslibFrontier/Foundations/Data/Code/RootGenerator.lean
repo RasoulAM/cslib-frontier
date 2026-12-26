@@ -24,6 +24,7 @@ before taking their product counts each conjugacy class exactly once.
 
 ## Main results
 
+* `rootGenerator_self_eq_prod` gives the linear factors for roots in the base field.
 * `rootGenerator_monic` needs integrality only at the prescribed points.
 * `rootGenerator_dvd_X_pow_sub_one` handles prescribed roots of unity.
 * `natDegree_rootGenerator_le` bounds the degree by the number of classes
@@ -59,6 +60,17 @@ theorem rootGenerator_eq_prod [dec : DecidableEq F] :
     rootGenerator F s = ∏ p ∈ s.image (minpoly F), p := by
   cases Subsingleton.elim (Classical.typeDecidableEq F) dec
   rfl
+
+/-- For prescribed roots in the base field, the generator is the product of their
+linear factors. -/
+theorem rootGenerator_self_eq_prod (roots : Finset F) :
+    rootGenerator F roots = ∏ x ∈ roots, (X - C x) := by
+  classical
+  rw [rootGenerator_eq_prod, Finset.prod_image]
+  · simp only [minpoly.eq_X_sub_C']
+  · intro x _ y _ h
+    have hCoeff := congrArg (fun p : F[X] => p.coeff 0) h
+    simpa [minpoly.eq_X_sub_C'] using hCoeff
 
 private theorem monic_of_mem_minpoly_image [DecidableEq F] (hs : ∀ x ∈ s, IsIntegral F x)
     (p : F[X]) (hp : p ∈ s.image (minpoly F)) : p.Monic := by

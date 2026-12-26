@@ -30,6 +30,7 @@ The definitions also allow repeated roots in the sequence and empty check sets.
 ## Main results
 
 * `mem_bchCode_iff` and `mem_bchCode_iff_map` give the vanishing and subfield descriptions.
+* `rootGenerator_bchRoots_self_eq_prod` gives the conventional Reed–Solomon generator.
 * `mem_bchCode_iff_reedSolomon` identifies the scaled word in the evaluation code.
 * `isCyclicSubmodule_bchCode` and `le_minDist_bchCode` give cyclicity and designed distance.
 * `finrank_bchCode` computes the dimension and `card_excessRoots` measures its loss.
@@ -53,6 +54,45 @@ open Classical in
 /-- The prescribed powers in [Roth2006], (8.5). At designed distance one the set is empty. -/
 @[expose] noncomputable def bchRoots (α : E) (b δ : ℕ) : Finset E :=
   (range (δ - 1)).image fun j => α ^ (b + j)
+
+/-- Over the alphabet field itself, the generator in [Roth2006], §5.2, p. 152,
+is the product of the linear factors for the consecutive prescribed powers.
+The starting exponent is arbitrary and the product is empty at designed distance one. -/
+theorem rootGenerator_bchRoots_self_eq_prod (hα : orderOf α = n) (b : ℕ)
+    {δ : ℕ} (hδ : δ - 1 ≤ n) :
+    rootGenerator E (bchRoots α b δ) = ∏ j ∈ range (δ - 1), (X - C (α ^ (b + j))) := by
+  classical
+  rw [rootGenerator_self_eq_prod, bchRoots, prod_image]
+  intro i hi j hj h
+  have hi' := mem_range.mp (Finset.mem_coe.mp hi)
+  have hj' := mem_range.mp (Finset.mem_coe.mp hj)
+  have hRoot := IsPrimitiveRoot.iff_orderOf.mpr hα
+  have hα0 := hRoot.ne_zero (by omega)
+  simp only [pow_add] at h
+  exact hRoot.pow_inj (by omega) (by omega) (mul_left_cancel₀ (pow_ne_zero b hα0) h)
+
+/-- The conventional Reed–Solomon generator has degree equal to the number of
+prescribed powers in [Roth2006], §5.2, p. 152. -/
+theorem natDegree_rootGenerator_bchRoots_self (hα : orderOf α = n) (b : ℕ)
+    {δ : ℕ} (hδ : δ - 1 ≤ n) :
+    (rootGenerator E (bchRoots α b δ)).natDegree = δ - 1 := by
+  rw [rootGenerator_bchRoots_self_eq_prod hα b hδ]
+  rw [natDegree_prod_of_monic _ _ (fun j _ => monic_X_sub_C (α ^ (b + j)))]
+  simp only [natDegree_X_sub_C, sum_const, card_range, nsmul_eq_mul, Nat.cast_id, Nat.mul_one]
+
+-- The sequence starting at exponent three wraps around the fourth root of unity.
+private example :
+    let : Fact (Nat.Prime 5) := ⟨by decide⟩
+    rootGenerator (ZMod 5) (bchRoots (2 : ZMod 5) 3 3) = (X - C 3) * (X - C 1) := by
+  intro
+  have hRoot : IsPrimitiveRoot (2 : ZMod 5) 4 :=
+    IsPrimitiveRoot.mk_of_lt (2 : ZMod 5) (by decide) (by decide) (by
+      intro l hl hlt
+      interval_cases l <;> decide)
+  rw [rootGenerator_bchRoots_self_eq_prod (IsPrimitiveRoot.iff_orderOf.mp hRoot) 3 (by decide)]
+  simp only [Nat.reduceSub, prod_range_succ, prod_range_zero, Nat.reduceAdd, one_mul,
+    show (2 : ZMod 5) ^ 3 = 3 by decide,
+    show (2 : ZMod 5) ^ 4 = 1 by decide]
 
 section
 

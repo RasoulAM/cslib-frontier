@@ -42,6 +42,28 @@ register_result "alternant-code-parameters" where
     restrictions is needed. The accompanying theorem shows that BCH codes are the \
     alternant codes over conventional Reed–Solomon codes (§5.6)."
 
+register_result "conventional-reed-solomon-generator" where
+  title := "The conventional Reed–Solomon generator is a product of consecutive linear factors"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "§5.2 (generator polynomial; no numbered statement)",
+      locator := "Ch. 5, §5.2, p. 152" }
+  ]
+  theorems := [Cslib.Code.rootGenerator_bchRoots_self_eq_prod]
+  corollaries := [Cslib.Code.natDegree_rootGenerator_bchRoots_self]
+  review := .agentReviewed
+  reviewNote := "Independent non-author Codex source check at 23e651f1f3 against Roth 2006, \
+    pp. 148 and 151–152. The six-point record checks the factors, exponent convention, and \
+    degree, and records the source extensions and unchecked items. No human review was performed. \
+    https://github.com/cslib-community/cslib-frontier/pull/22958#issuecomment-8100168479"
+  scope := "The generator used by bchCode over the alphabet field E is the product of \
+    X − α^(b+j) for j from zero through δ−2, and has degree δ−1. Here α has order n \
+    and δ−1 ≤ n ensures distinct prescribed powers. This includes Roth's range \
+    1 ≤ δ ≤ n. The field need not be finite. Roth's integer b is represented modulo n \
+    by a natural number. At δ = 0 and δ = 1 the product is empty. For positive n, δ = n+1 \
+    gives n distinct factors, covering one period. Code membership as divisibility by this \
+    generator is given by the existing cyclic-code membership theorem."
+
 register_result "conventional-reed-solomon-mds" where
   title := "Conventional Reed–Solomon codes are MDS"
   topic := "coding theory"
