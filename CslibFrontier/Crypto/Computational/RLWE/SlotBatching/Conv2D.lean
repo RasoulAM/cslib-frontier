@@ -27,9 +27,10 @@ decryption theorems for both BFV (`η = 1`) and BGV (`η = t`) via `BFV.decrypt_
 `BGV.decrypt_scaled` (background: [BrakerskiGentryVaikuntanathan2014], [FanVercauteren2012],
 [GentryHaleviSmart2012], [GentryHaleviSmart2012b], [SmartVercauteren2014]).
 
-Compared with `RLWE.bsgsDiag` (which requires grid-sized `(W - 1) + (H - 1)` rotations for a
-general dense matrix on `H × W` slots), `slotConv2D` exploits the sparse 2D Toeplitz diagonal
-structure to perform only kernel-sized `min kH H * min kW W - 1` rotations. It follows the same
+For an `H × W` grid with kernel dimensions `kH × kW`, `RLWE.bsgsDiag` uses `(W - 1) + (H - 1)`
+rotations for a general dense linear map, whereas `slotConv2D` uses `min kH H * min kW W - 1`
+nonzero rotations (fewer in the sparse small-kernel regime, e.g., `3` vs. `6` for a `2 × 2` kernel
+on a `4 × 4` grid, while a full `4 × 4` kernel uses `15` vs. `6`). It follows the same
 masked-rotation summation pattern as `CKKS.sparseDiagLinear`, while skipping key-switching at
 shift `0` via `RLWE.rotStep`:
 
@@ -43,7 +44,7 @@ shift `0` via `RLWE.rotStep`:
    `slotConv2DActiveCount`, `slotConv2D_phase_and_noise_le`)**: multiplies each rotated ciphertext
    by the integer plaintext mask `mask dr dc` via `Ciphertext.mulConst`, materializes every
    summand via `RLWE.materializeCiphertext`, and bounds the accumulated `η`-scaled key-switching
-   noise with the closed-form `O(1)` bound `slotConv2DNoise` (multiplicative depth `0`, zero
+   noise with the closed-form noise bound `slotConv2DNoise` (multiplicative depth `0`, zero
    relinearization keys). Key-switching and mask hypotheses quantify directly over active nonzero
    shifts (`dr.val * W + dc.val ≠ 0`), modulus-coverage hypotheses are guarded by
    `1 < slotConv2DActiveCount H W kH kW →`, and input phase/noise hypotheses are guarded by
@@ -249,7 +250,7 @@ theorem batchEquiv_conv2DPlainPoly {m t H W kH kW : ℕ} [Fact t.Prime] (hm : 1 
 /-- Number of active offsets `(dr, dc) : Fin kH × Fin kW` with `dr < H ∧ dc < W`. -/
 @[expose] def slotConv2DActiveCount (H W kH kW : ℕ) : ℕ := min kH H * min kW W
 
-/-- Closed-form `O(1)` worst-case `ℕ` key-switching noise multiplier for `slotConv2D` (zero when
+/-- Closed-form worst-case `ℕ` key-switching noise multiplier for `slotConv2D` (zero when
 `slotConv2DActiveCount H W kH kW ≤ 1`). -/
 @[expose] def slotConv2DNoise (d b ℓ B_ksk B_mask H W kH kW : ℕ) : ℕ :=
   (slotConv2DActiveCount H W kH kW - 1) * (d * B_mask * (ℓ * d * (2 ^ b - 1) * B_ksk))
