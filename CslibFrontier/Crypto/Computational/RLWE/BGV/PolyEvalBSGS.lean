@@ -7,9 +7,9 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.BFV.PolyEvalBSGS
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
 public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching
+public import CslibFrontier.Foundations.Data.Polynomial.BSGS
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Polynomial.Eval.Defs
 
@@ -17,9 +17,9 @@ public import Mathlib.Algebra.Polynomial.Eval.Defs
 # Homomorphic Baby-Step/Giant-Step Polynomial Evaluation for BGV
 
 Instantiates the generic baby-step/giant-step (BSGS) evaluator
-`Cslib.Crypto.RLWE.BFV.polyEvalBSGSWith` and its relational invariant
-`Cslib.Crypto.RLWE.BFV.polyEvalBSGSWith_rel` for Brakerski--Gentry--Vaikuntanathan (BGV)
-ciphertexts over `R_q = ℤ_q[X] / (X^d + 1)`.
+`Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith` and its relational invariant
+`Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith_rel` for Brakerski--Gentry--Vaikuntanathan
+(BGV) ciphertexts over `R_q = ℤ_q[X] / (X^d + 1)`.
 
 1. **Exact integer-scalar scaling (`bgvScalarMul`, `bgvScalarMul_phase_and_noise_le`)**: multiplies
    a BGV ciphertext encrypting `m` with integer phase bound `B` by `c : ℤ`, yielding an encryption
@@ -52,8 +52,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.BGV.bgvScalarMul_phase_and_noise_le`: phase and noise bound `c.natAbs * B`
   for `bgvScalarMul`.
-* `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGS_zero`: zero-width boundary equation
-  `bgvPolyEvalBSGS b ℓ rlk 0 r cs ct = 0`.
 * `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGS_phase_and_noise_le`: phase invariant and worst-case `ℕ`
   noise bound `≤ bgvPolyEvalBSGSNoise` with sharp boundary guards.
 * `Cslib.Crypto.RLWE.BGV.bgvPolyEvalBSGS_decrypt_correct`: exact decryption to
@@ -77,14 +75,14 @@ public section
 
 namespace Cslib.Crypto.RLWE.BGV
 
-open Cslib Cslib.Crypto.RLWE
+open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.BSGS
 
 /-! ### 1. BGV Integer-Scalar Multiplication -/
 
 /-- BGV plaintext integer-scalar multiplication `(c : ZMod q) • ct`, materialized to avoid stacking
 unmemoized `Negacyclic` closures. -/
 @[expose] def bgvScalarMul {d q : ℕ} (c : ℤ) (ct : Ciphertext d q) : Ciphertext d q :=
-  materializeCiphertext ⟨(c : ZMod q) • ct.mask, (c : ZMod q) • ct.body⟩
+  materializeCiphertext ((c : ZMod q) • ct)
 
 /-- Integer-scalar scaling preserves BGV phase modulo `t` and scales the integer phase bound by
 `c.natAbs` (with zero `q % t` wrap-around term). -/
@@ -96,9 +94,7 @@ theorem bgvScalarMul_phase_and_noise_le {d t q B : ℕ} (s : Negacyclic (ZMod q)
       castPoly (q := t) (c • v) = (c : ZMod t) • m ∧
       ∀ i : Fin d, |(c • v).coeffs i| ≤ (c.natAbs * B : ℕ) := by
   refine ⟨?_, ?_, fun i => ?_⟩
-  · rw [bgvScalarMul, materializeCiphertext_eq, Ciphertext.phase]
-    change (c : ZMod q) • ct.body - ((c : ZMod q) • ct.mask) * s = castPoly (c • v)
-    rw [smul_mul_assoc, ← smul_sub, show ct.body - ct.mask * s = ct.phase s from rfl, hph]
+  · rw [bgvScalarMul, materializeCiphertext_eq, Ciphertext.phase_smul, hph]
     simpa only [Int.coe_castRingHom] using (mapPoly_smul (Int.castRingHom (ZMod q)) c v).symm
   · rw [show castPoly (q := t) (c • v) = (c : ZMod t) • castPoly (q := t) v by
       simpa only [Int.coe_castRingHom] using mapPoly_smul (Int.castRingHom (ZMod t)) c v, hm]
@@ -110,25 +106,26 @@ theorem bgvScalarMul_phase_and_noise_le {d t q B : ℕ} (s : Negacyclic (ZMod q)
 
 /-- Computable homomorphic BGV BSGS evaluation of the integer polynomial with coefficient function
 `cs : ℕ → ℤ` on ciphertext `ct` using baby-step width `k` and giant-step depth `r`. Reuses
-`BFV.polyEvalBSGSWith` with materialized `+` and `mulRelin`, `bgvScalarMul`, `0`, and `⟨0, 1⟩`. -/
+`polyEvalBSGSWith` with materialized `+` and `mulRelin`, `bgvScalarMul`, `0`, and `⟨0, 1⟩`. -/
 def bgvPolyEvalBSGS {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (k r : ℕ) (cs : ℕ → ℤ) (ct : Ciphertext d q) : Ciphertext d q :=
-  BFV.polyEvalBSGSWith
+  polyEvalBSGSWith
     (fun x y => materializeCiphertext (x + y))
     (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
     bgvScalarMul 0 ⟨0, 1⟩ k r cs ct
 
 /-- Evaluating `bgvPolyEvalBSGS` at baby-step width `k = 0` immediately returns `0`. -/
+@[simp]
 theorem bgvPolyEvalBSGS_zero {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (r : ℕ) (cs : ℕ → ℤ) (ct : Ciphertext d q) :
     bgvPolyEvalBSGS b ℓ rlk 0 r cs ct = 0 := by
-  simp [bgvPolyEvalBSGS, BFV.polyEvalBSGSWith]
+  simp [bgvPolyEvalBSGS, polyEvalBSGSWith]
 
 /-- Computable worst-case `ℕ` noise bound matching `bgvPolyEvalBSGS` node-for-node by
-instantiating `BFV.polyEvalBSGSWith` with the `BGV.mul_phase_and_noise_le` bound and trivial unit
+instantiating `polyEvalBSGSWith` with the `BGV.mul_phase_and_noise_le` bound and trivial unit
 noise `1`. -/
 @[expose] def bgvPolyEvalBSGSNoise (d t b ℓ B_ksk B_in k r : ℕ) (cs : ℕ → ℤ) : ℕ :=
-  BFV.polyEvalBSGSWith (· + ·)
+  polyEvalBSGSWith (· + ·)
     (fun B₁ B₂ => d * B₁ * B₂ + t * ℓ * d * (2 ^ b - 1) * B_ksk)
     (fun c B => c.natAbs * B) 0 1 k r cs B_in
 
@@ -159,16 +156,14 @@ theorem bgvPolyEvalBSGS_phase_and_noise_le {d t q : ℕ}
   rw [show (∑ idx ∈ Finset.range (k * 2 ^ r), (cs idx : ZMod t) • m ^ idx) =
       ∑ idx ∈ Finset.range (k * 2 ^ r), cs idx • m ^ idx from
     Finset.sum_congr rfl fun idx _ => (hsmul (cs idx) (m ^ idx)).symm]
-  exact BFV.polyEvalBSGSWith_rel (P := P)
+  exact polyEvalBSGSWith_rel (P := P)
     (fun x y => materializeCiphertext (x + y))
     (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
     bgvScalarMul 0 ⟨0, 1⟩
     (· + ·) (fun B₁ B₂ => d * B₁ * B₂ + t * ℓ * d * (2 ^ b - 1) * B_ksk)
     (fun c B => c.natAbs * B) 0 1 k r cs m ct B_in
     ⟨0, by simp [Ciphertext.phase], by simp, fun _ => by simp⟩
-    (fun _ => ⟨1, by simp [Ciphertext.phase], by simp, fun i => by
-      rw [Negacyclic.coeffs_one]
-      split_ifs <;> decide⟩)
+    (fun _ => ⟨1, by simp [Ciphertext.phase], by simp, Negacyclic.abs_one_coeffs_le⟩)
     hph_in
     (fun _ _ _ _ _ _ _ ⟨v₁, hp₁, hm₁, hb₁⟩ ⟨v₂, hp₂, hm₂, hb₂⟩ => by
       rw [materializeCiphertext_eq]
@@ -210,15 +205,7 @@ theorem bgvPolyEvalBSGS_decrypt_correct {d t q : ℕ}
   have hd := hdec hk0
   obtain ⟨v, hph, hmod, hv⟩ := bgvPolyEvalBSGS_phase_and_noise_le b ℓ B_ksk B_in k r f.coeff
     (fun _ => by omega) hq_decomp s rlk e_int hrlk he ct m hph_in
-  have hplain : (∑ idx ∈ Finset.range (k * 2 ^ r), (f.coeff idx : ZMod t) • m ^ idx) =
-      f.eval₂ (Int.castRingHom (Negacyclic (ZMod t) d)) m := by
-    rcases eq_or_ne f 0 with rfl | hf
-    · simp
-    · rw [Polynomial.eval₂_eq_sum_range' _
-        ((Polynomial.natDegree_lt_iff_degree_lt hf).mpr
-          ((Polynomial.degree_lt_iff_coeff_zero f (k * 2 ^ r)).mpr hsupp))]
-      exact Finset.sum_congr rfl fun _ _ => by simp [Algebra.smul_def]
-  exact decrypt_of_phase s _ v _ hph (hmod.trans hplain) fun i => by
+  exact decrypt_of_phase s _ v _ hph (hmod.trans (sum_range_zsmul_eq_eval₂ f m hsupp)) fun i => by
     have hi := hv i
     omega
 
@@ -276,10 +263,6 @@ private theorem coeff_witPoly (i : ℕ) : witPoly.coeff i = witCoeffs i := by
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp [witCoeffs]
   | n + 8 => simp [witCoeffs, show ¬ n + 8 < 8 by omega]
 
-private theorem wit_one_coeffs_le (i : Fin 2) : |(1 : Negacyclic ℤ 2).coeffs i| ≤ (1 : ℕ) := by
-  rw [Negacyclic.coeffs_one]
-  split_ifs <;> decide
-
 -- Witness 1 (Full degree-7 SIMD BSGS evaluation with nonzero noise `e = 1`): `n = 1` (`d = 2`),
 -- CRT-splitting prime `t = 5` (`ζ = 2`), `q = 2 ^ 34`, `b = 1, ℓ = 34`, `k = 2, r = 2`,
 -- `m = ![2, 1]`, `s ^ 2 ≠ s`, `t`-scaled RLK via `RLWE.kskEncrypt`, verifying both slots evaluate
@@ -324,14 +307,11 @@ private example :
     batchEquiv_decrypt_bgvPolyEvalBSGS (n := 1) (t := 5) (q := 2 ^ 34)
       (by decide : 1 ≤ 1) (2 : ZMod 5) hprim 1 34 1 7 2 2 witPoly hsupp (fun _ => by norm_num)
       _ _ (fun _ => 1) (fun _ => isKSK_kskEncrypt 1 _ _ _ _)
-      (fun _ _ i => by
-        rw [Negacyclic.coeffs_one]
-        split_ifs <;> decide) _ _
+      (fun _ _ i => Negacyclic.abs_one_coeffs_le i) _ _
       (fun _ => ⟨_, phase_encrypt 5 _ _ 1 _,
         by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero],
-        fun i => (abs_encrypt_phase_le (B_e := 1) _ (fun j => by
-          rw [Negacyclic.coeffs_one]
-          split_ifs <;> decide) i).trans (by norm_num)⟩)
+        fun i => (abs_encrypt_phase_le (B_e := 1) _
+          (fun j => Negacyclic.abs_one_coeffs_le j) i).trans (by norm_num)⟩)
       (fun _ => hdec) row col
   have hev : ∀ x : ZMod 5, witPoly.eval₂ (Int.castRingHom (ZMod 5)) x =
       ∑ i ∈ Finset.range 8, (witCoeffs i : ZMod 5) * x ^ i := fun x => by
@@ -388,7 +368,7 @@ private example :
     (fun h => by simp at h) _ rlk Fin.elim0 (fun h => by simp at h) (fun h => by simp at h)
     _ _ (fun _ => ⟨_, phase_encrypt 5 _ _ 1 _,
       by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero],
-      fun i => (abs_encrypt_phase_le _ wit_one_coeffs_le i).trans (by norm_num)⟩)
+      fun i => (abs_encrypt_phase_le _ Negacyclic.abs_one_coeffs_le i).trans (by norm_num)⟩)
     (fun _ => hdec)
 
 -- Witness 3 (`k = 0` including `q = 0`, and `k = 1, r = 0` with arbitrary `ct` and `rlk`):
