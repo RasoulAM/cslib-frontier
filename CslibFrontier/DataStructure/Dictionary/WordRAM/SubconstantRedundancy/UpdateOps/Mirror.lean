@@ -508,7 +508,7 @@ private theorem sub3Matches_updateInner {U V n R p_min q_min p_max q_max w base 
       (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth)
       ((canonicalSchedule h).nLow (canonicalSchedule h).depth)}
     {st : (canonicalSchedule h).TreeState} {mem₀ mem₁ mem₂ : ℕ → ℕ}
-    (hU : U ≤ 2 ^ w) (hrep0 : TreeMemRep h w base scheme st padCard mem₀)
+    (hrep0 : TreeMemRep h w base scheme st padCard mem₀)
     (h2 : 2 ≤ ℓ) (hlt : ℓ < (canonicalSchedule h).depth)
     (u : Fin ((canonicalSchedule h).numNodes ℓ)) (nd' : (canonicalSchedule h).InnerNode ℓ)
     (hseeds : (st.updateInner ℓ h2 hlt u nd').seeds = st.seeds)
@@ -538,11 +538,11 @@ private theorem sub3Matches_updateInner {U V n R p_min q_min p_max q_max w base 
         (sub3TotalBits (canonicalSchedule h) (leafSubBitsOf (canonicalSchedule h))) w mem₂) := by
   let P := canonicalSchedule h
   let bOff := sub3BaseOffOf P + u₃.val * sub3TotalBits P (leafSubBitsOf P)
-  have hlen := (canonical_sub3_width_bounds h hU h3).1
+  obtain ⟨hlen, _, hsub0⟩ := hrep0.sub3Matches h3 u₃
   refine sub3SubtreeMatches_of_slice (P := canonicalSchedule h) (leafSubBits := leafSubBitsOf P)
     (baseOff := bOff) hlen fun j h3j hjd v_rel hv_rel => ?_
   intro u_j nOff
-  obtain ⟨hs0, hm0⟩ := (hrep0.sub3Matches h3 u₃).2 bOff mem₀ rfl j h3j hjd v_rel hv_rel
+  obtain ⟨hs0, hm0⟩ := hsub0 bOff mem₀ rfl j h3j hjd v_rel hv_rel
   have hread {o wd} hlo hhi hs :=
     let g := sub3_node_in_and_disj P hlt u u₃ h3j hjd hv_rel (off := o) (wd := wd) hlo hhi hs
     And.intro g.bits_le (hsub_r o wd g.lo g.hi g.disj)
@@ -664,7 +664,7 @@ theorem mirrorSub3InnerMeta_canonical_spec
     (hclmul1.congr (Nat.zero_lt_of_lt hrdy.h2bTri_lt) fun a _ ha2 =>
       hmod.2 a (ha2.trans_le hrdy.hfr_cl) fun hs => Nat.not_le.mpr ha2 hs.1)
     (fun _ _ _ => h0 (by omega) (by omega) (by omega))
-    (sub3Matches_updateInner hU hrep0 h2 hlt u nd' hseeds hinner_self.metaRep hp.copied
+    (sub3Matches_updateInner hrep0 h2 hlt u nd' hseeds hinner_self.metaRep hp.copied
       fun _ _ _ _ hd => (hd2 hd).trans (hframe1 _ _ (by omega) (by omega)))
     hrt.1 (fun j h2j hltj v => ?_) (waitRep_congr_all hrep0 (fun j h2j hj v => ?_)
       fun _ _ _ _ => h0 (by omega) (by omega) (by omega)) (fun v => ?_),
