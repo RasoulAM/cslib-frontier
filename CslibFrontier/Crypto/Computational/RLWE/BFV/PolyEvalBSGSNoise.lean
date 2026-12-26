@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Data.Polynomial.BSGS
+import CslibFrontier.Foundations.Data.Polynomial.BSGS -- shake: keep
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Linarith

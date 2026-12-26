@@ -14,7 +14,6 @@ public import Mathlib.Algebra.Polynomial.Eval.Defs
 
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Homomorphic Baby-Step/Giant-Step Polynomial Evaluation for BFV
