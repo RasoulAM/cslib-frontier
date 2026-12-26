@@ -18,7 +18,7 @@ import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Real.Pi.Bounds
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Chebyshev.RootsExtrema
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Chebyshev.Basic
 
 set_option linter.privateModule false
 
@@ -1043,11 +1043,24 @@ private example :
   have happrox : |chebSum c (u ⟨0, by decide⟩) -
       Real.cos ((2 * Real.pi * 3 / 4 - Real.pi / 2) / 2 ^ 1)| ≤ 1 / 100 := by
     rw [show (2 * Real.pi * 3 / 4 - Real.pi / 2) / 2 ^ 1 = Real.pi / 2 by ring,
-      Real.cos_pi_div_two, sub_zero, ← hc]
-    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => ?_)
-    rw [abs_mul]
-    exact mul_le_of_le_one_right (abs_nonneg _)
-      (abs_eval_T_real_le_one _ (hu ⟨0, by decide⟩))
+      Real.cos_pi_div_two, sub_zero]
+    have hsum : chebSum c (1 / 2 : ℝ) =
+        (1 / 200) * (1 + (Polynomial.Chebyshev.T ℝ (7 : ℤ)).eval (1 / 2 : ℝ)) := by
+      simp only [chebSum, c, Finset.sum_fin_eq_sum_range, Nat.reduceAdd, Nat.reducePow,
+        Finset.sum_range_succ, Finset.sum_range_zero, Nat.cast_zero,
+        Polynomial.Chebyshev.T_zero, Polynomial.eval_one]
+      norm_num
+      ring
+    have hT7 : (Polynomial.Chebyshev.T ℝ (7 : ℤ)).eval (1 / 2 : ℝ) = 1 / 2 := by
+      rw [show (1 / 2 : ℝ) = Real.cos (Real.pi / 3) from Real.cos_pi_div_three.symm,
+        Polynomial.Chebyshev.T_real_cos]
+      rw [show ((7 : ℤ) : ℝ) * (Real.pi / 3) = Real.pi / 3 + 2 * Real.pi by
+            simp only [Int.cast_ofNat]
+            ring,
+        Real.cos_add_two_pi, Real.cos_pi_div_three]
+    change |chebSum c (1 / 2 : ℝ)| ≤ 1 / 100
+    rw [hsum, hT7]
+    norm_num
   have hδ : (1 : ℕ) ≠ 0 → 5 ^ (1 - 1) * ((1 / 100 : ℝ) + E / dyadicParams.Δ 0) ≤ 1 / 2 :=
     fun _ => by
       simp only [dyadicParams]
