@@ -39,8 +39,8 @@ preconditions and readiness certificates needed by downstream Word-RAM dictionar
   `two_mul_quotUniv_lt_univ`: schedule monotonicity and per-level universe/right-factor bounds.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.canonical_seedEvalReady`,
   `canonical_seedEvalReady_forest`, `canonical_rootForestEnvValid`, `canonical_levelDescFieldsLt`,
-  `canonical_dfsProbePre`: canonical Word-RAM readiness certificates over `canonicalSchedule h`
-  and `canonicalTreeLayout`.
+  `canonical_dfs_bit_bounds`, `canonical_dfsProbePre`: canonical Word-RAM readiness certificates
+  and level-3 DFS bit/offset bounds over `canonicalSchedule h` and `canonicalTreeLayout`.
 
 ## References
 
@@ -789,7 +789,10 @@ private theorem canonical_log_add_log_log_lt_w {U V n R p_min q_min p_max q_max 
   exact (Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp
     ((hpow.trans_le (validRegime_poly_mul_n_le_univ h)).trans_le hU)
 
-private theorem canonical_dfs_bit_bounds {U V n R p_min q_min p_max q_max w base : ℕ}
+/-- Canonical level-3 DFS tag-width positivity, strict `tagBits + idBits 3 < w` entry-width bound,
+and `forestBitOffOf` upper bounds for the level-descriptor, `sub3`, and DFS lookup tables on
+`(canonicalTreeLayout h w base).dfs` when `U ≤ 2 ^ w` and `3 ≤ depth`. -/
+theorem canonical_dfs_bit_bounds {U V n R p_min q_min p_max q_max w base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     (h3 : 3 ≤ (canonicalSchedule h).depth) :
     0 < (canonicalTreeLayout h w base).dfs.tagBits ∧

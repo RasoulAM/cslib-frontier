@@ -45,7 +45,7 @@ coalition smudging simulation for `n`-party multi-key BGV, BFV, and CKKS over
    `batchEquiv_mkAut_bgvDecrypt_swap`, `batchEquiv_mkAut_bfvDecrypt`,
    `batchEquiv_mkAut_bfvDecrypt_swap`, `mkAutomorphKeySwitch_ckksDecrypt_error_le`)**: connects
    `mkAutomorphKeySwitch` to 1-round smudged decryption across BGV, BFV (directly via
-   `bfvDecrypt_correct_int` on `τ_g(plainLift m)`, with no extra `q % t` carry term inside
+   `MultiKey.bfvDecrypt_correct_int` on `τ_g(plainLift m)`, with no extra `q % t` carry term inside
    `t * (...)`), and CKKS over `d = 2 ^ m` (`1 ≤ m`) for
    `g = Nat.powMod 5 step (2 * 2 ^ m)` across all three schemes, plus conjugation row swap
    `g = 2 * 2 ^ m - 1` for BGV and BFV.
@@ -267,8 +267,8 @@ theorem mkAutomorphKeySwitch_bgvDecrypt_eq {n d t q : ℕ} (b ℓ B_ksk B_v B_sm
       (add_le_add (abs_galoisAutomorph_le hg hcop hv r) (BGV.abs_natSmul_coeffs_le hbd_ks r))
 
 /-- Exact 1-round smudged multi-key BFV decryption after `mkAutomorphKeySwitch`: routes directly
-through `bfvDecrypt_correct_int` on `τ_g(plainLift m)` (no extra `q % t` carry inside `t * (...)`),
-derives `0 < q` from `hdec`, and guards `hq_decomp` by `n ≠ 0 →`. -/
+through `MultiKey.bfvDecrypt_correct_int` on `τ_g(plainLift m)` (no extra `q % t` carry inside
+`t * (...)`), derives `0 < q` from `hdec`, and guards `hq_decomp` by `n ≠ 0 →`. -/
 theorem mkAutomorphKeySwitch_bfvDecrypt_eq {n d t q : ℕ} [NeZero t] (b ℓ B_ksk B_v B_sm g : ℕ)
     (hg : Odd g) (hcop : Nat.Coprime g d) (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Fin n → Negacyclic (ZMod q) d) (rotKeys : Fin n → KeySwitchKey d q ℓ)
@@ -286,21 +286,20 @@ theorem mkAutomorphKeySwitch_bfvDecrypt_eq {n d t q : ℕ} [NeZero t] (b ℓ B_k
   obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkAutomorphKeySwitch_phase_eq b ℓ 1 B_ksk g hg
     (fun _ => by omega) hq_decomp s rotKeys e_rot
     (by simpa only [Nat.cast_one, one_smul] using hrot) he_rot ct
-  let ct' := mkAutomorphKeySwitch b ℓ g hg rotKeys ct
-  have hdec_eq := bfvDecrypt_correct_int (B_m := t - 1)
-    (B_v := B_v + mkAutomorphNoiseBound n d b ℓ B_ksk) s ct'
+  have hdec' := bfvDecrypt_correct_int s
+    (mkAutomorphKeySwitch b ℓ g hg rotKeys ct)
     (galoisAutomorph g hg (BFV.plainLift m)) (galoisAutomorph g hg v - e_ks) e_sm
     (by
-      simp only [ct', hph_out, hph, ← mapPoly_galoisAutomorph, map_add, galoisAutomorph_smul,
-        map_sub, Nat.cast_one, one_smul]
+      rw [hph_out, hph, ← mapPoly_galoisAutomorph, map_add, galoisAutomorph_smul, ← map_sub]
+      congr 1
       abel)
     (abs_galoisAutomorph_le hg hcop (BFV.abs_plainLift_le m))
     (fun r => by
-      simp only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add]
-      exact (abs_sub _ _).trans (add_le_add (abs_galoisAutomorph_le hg hcop hv r) (hbd_ks r)))
+      simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
+        (abs_sub _ _).trans (add_le_add (abs_galoisAutomorph_le hg hcop hv r) (hbd_ks r)))
     hsm hdec
   dsimp only
-  rw [hdec_eq, mapPoly_galoisAutomorph, BFV.castPoly_plainLift]
+  rw [hdec', mapPoly_galoisAutomorph, BFV.castPoly_plainLift]
 
 /-- Multi-key BGV cyclic CRT row rotation by `step` using `g = Nat.powMod 5 step (2 * 2 ^ m)`. -/
 theorem batchEquiv_mkAut_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
