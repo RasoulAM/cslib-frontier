@@ -26,7 +26,7 @@ recombination as the variant implemented here; [Brakerski2012] and [FanVercauter
 background:
 
 1. **Algebraic BSGS evaluator (`evalPolyBSGS`, `evalPolyBSGS_eq_eval`)**:
-   uses private descending `List` tables of baby-step powers (each `j ≥ 2` built via balanced split
+   uses shared descending `List` tables of baby-step powers (each `j ≥ 2` built via balanced split
    `⌊j / 2⌋ + (j - ⌊j / 2⌋)`) and giant-step powers `x ^ k, x ^ (2 k), …, x ^ (k * 2 ^ (r - 1))`
    (each built by squaring), evaluates each baby-step chunk of length `k` as a scalar linear
    combination (skipping zero coefficients), and combines `2 ^ r` chunks in a balanced binary tree
@@ -38,7 +38,8 @@ background:
 3. **Homomorphic BSGS evaluation (`polyEvalBSGSWith`, `bfvPolyEvalBSGS`, `bfvPolyEvalBSGSNoise`,
    `bfvPolyEvalBSGS_zero`, `bfvPolyEvalBSGS_phase_and_noise_le`,
    `bfvPolyEvalBSGS_decrypt_correct`)**: defines one exposed operation-parameterized evaluator
-   `polyEvalBSGSWith` with local `Nat.rec` helpers and instantiates it for all three clients —
+   `polyEvalBSGSWith` with shared `Nat.rec` helpers (`polyEvalBSGSWith.{babyOf,gs,chunkOf,treeOf}`)
+   and instantiates it for all three clients —
    algebraic `evalPolyBSGS`, homomorphic `bfvPolyEvalBSGS` (materializing `BFV.mul` and `+` outputs
    via `RLWE.materializeCiphertext`), and the computable worst-case `ℕ` noise bound
    `bfvPolyEvalBSGSNoise` via `BFV.mulNoise` and `BFV.mul_phaseRel_le` from
@@ -143,8 +144,8 @@ open Cslib Cslib.Crypto.RLWE
       let p := ih.headD xk
       mul p p :: ih
 
-/-- Evaluates one baby-step chunk `∑ j < m, cs (base + j) • baby[j]`, skipping zero
-coefficients. -/
+/-- Evaluates one baby-step chunk
+`∑ j < m, cs (base + j) • baby.getD (baby.length - 1 - j) zero`, skipping zero coefficients. -/
 @[expose] def polyEvalBSGSWith.chunkOf {S α : Type*} [Zero S] [DecidableEq S]
     (add : α → α → α) (scale : S → α → α) (zero : α)
     (cs : ℕ → S) (baby : List α) (base : ℕ) : ℕ → α :=
