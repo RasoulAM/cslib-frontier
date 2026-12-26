@@ -67,8 +67,9 @@ this API.
 * `Cslib.Crypto.RLWE.odd_powMod_five`, `Cslib.Crypto.RLWE.galoisAutomorph_powMod_five`: oddness
   and `galoisAutomorph` invariance of `Nat.powMod 5 e (2 * 2 ^ m)` on `Negacyclic R (2 ^ m)`.
 * `Cslib.Crypto.RLWE.zmod_twoMulPow_units_gen`, `Cslib.Crypto.RLWE.zmod_five_pow_halfDim_eq_one`,
-  `Cslib.Crypto.RLWE.fin_eq_of_two_mul_add_one_zmod`: unique `5^e * (-1)^s` decomposition modulo
-  `2 * d`, order-dividing identity `5 ^ (2 ^ m / 2) = 1`, and injectivity of `j ↦ 2 * j + 1` in
+  `Cslib.Crypto.RLWE.sum_rot_eq_sum`, `Cslib.Crypto.RLWE.fin_eq_of_two_mul_add_one_zmod`: unique
+  `5^e * (-1)^s` decomposition modulo `2 * d`, order-dividing identity `5 ^ (2 ^ m / 2) = 1`,
+  cyclic-shift invariance of sums over `Fin (2 ^ m / 2)`, and injectivity of `j ↦ 2 * j + 1` in
   `ZMod (2 * d)`.
 * `Cslib.Crypto.RLWE.halfTrace_cancel`, `Cslib.Crypto.RLWE.halfTrace_cancel_of_support`:
   single-step half-trace coefficient doubling and annihilation.
@@ -415,6 +416,18 @@ private theorem orderOf_unitFive_eq_half {m : ℕ} (hm : 1 ≤ m) :
 theorem halfDim_pos {m : ℕ} (hm : 1 ≤ m) : 0 < 2 ^ m / 2 := by
   have : 2 ≤ 2 ^ m := (by decide : 2 = 2 ^ 1).trans_le (Nat.pow_le_pow_right (by decide) hm)
   omega
+
+/-- Cyclic-shift invariance of sums over `Fin (2 ^ m / 2)`. -/
+theorem sum_rot_eq_sum {α : Type*} [AddCommMonoid α] {m : ℕ} (hm : 1 ≤ m)
+    (z : Fin (2 ^ m / 2) → α) (j : Fin (2 ^ m / 2)) :
+    (∑ r : Fin (2 ^ (m - 1)),
+      z ⟨(j.val + r.val) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩) =
+      ∑ r : Fin (2 ^ m / 2), z r := by
+  have : NeZero (2 ^ m / 2) := ⟨(halfDim_pos hm).ne'⟩
+  calc _ = ∑ r : Fin (2 ^ m / 2), z (j + r) :=
+      Finset.sum_equiv (finCongr (two_pow_div_two_eq hm).symm) (fun _ => by simp) fun r _ => by
+        congr 1
+    _ = ∑ r : Fin (2 ^ m / 2), z r := Equiv.sum_comp (Equiv.addLeft j) z
 
 /-- For `1 ≤ m`, `5 ^ (2 ^ m / 2) = 1` in `ZMod (2 * 2 ^ m)`. -/
 theorem zmod_five_pow_halfDim_eq_one {m : ℕ} (hm : 1 ≤ m) :

@@ -76,12 +76,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.batchEquiv_decrypt_bgvInnerProduct`: exact all-slot decryption of
   `bgvInnerProduct`.
-* `Cslib.Crypto.RLWE.sum_rot_eq_sum`,
-  `Cslib.Crypto.RLWE.canonicalEmbed_totalSumsPoly`,
+* `Cslib.Crypto.RLWE.canonicalEmbed_totalSumsPoly`,
   `Cslib.Crypto.RLWE.ckksTotalSums_phase_and_error_le`,
   `Cslib.Crypto.RLWE.decrypt_ckksTotalSums_error_le`,
   `Cslib.Crypto.RLWE.decrypt_ckksInnerProduct_error_le`: approximate CKKS slot-sum and
-  inner-product error bounds.
+  inner-product error bounds (reusing `Cslib.Crypto.RLWE.sum_rot_eq_sum` from `Automorphism`).
 
 ## References
 
@@ -168,20 +167,6 @@ theorem batchEquiv_decrypt_bgvInnerProduct {m t q : ℕ} [Fact t.Prime]
   simpa only [bgvInnerProduct, map_mul, Pi.mul_apply] using hts
 
 /-! ### 2. Approximate CKKS Slot Sums and Packed Inner Product -/
-
-/-- Cyclic-shift invariance of sums over `Fin (2 ^ m / 2)`. -/
-theorem sum_rot_eq_sum {α : Type*} [AddCommMonoid α] {m : ℕ} (hm : 1 ≤ m)
-    (z : Fin (2 ^ m / 2) → α) (j : Fin (2 ^ m / 2)) :
-    (∑ r : Fin (2 ^ (m - 1)),
-      z ⟨(j.val + r.val) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩) =
-      ∑ r : Fin (2 ^ m / 2), z r := by
-  have : NeZero (2 ^ m / 2) := ⟨(halfDim_pos hm).ne'⟩
-  have heq_half : 2 ^ (m - 1) = 2 ^ m / 2 := by
-    conv_rhs => rw [show m = (m - 1) + 1 by omega, pow_succ, Nat.mul_div_cancel _ two_pos]
-  calc _ = ∑ r : Fin (2 ^ m / 2), z (j + r) :=
-      Finset.sum_equiv (finCongr heq_half) (fun _ => by simp) fun r _ => by
-        congr 1
-    _ = ∑ r : Fin (2 ^ m / 2), z r := Equiv.sum_comp (Equiv.addLeft j) z
 
 /-- Under `CKKS.canonicalEmbed`, `totalSumsPoly m (m - 1) p` places the full complex slot sum
 `∑ r : Fin (2 ^ m / 2), canonicalEmbed _ p r` in every slot `j`. -/

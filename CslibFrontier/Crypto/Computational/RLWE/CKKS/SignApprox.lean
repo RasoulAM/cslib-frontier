@@ -388,8 +388,8 @@ theorem ckksRelu_phase_and_error_le {m : ℕ} (P : LeveledParams m)
       (ckksRelu P rlk k ℓ ct).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v_out ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_out j -
         (P.Δ ℓ : ℂ) * (reluApprox (k + 1) (x j) : ℂ)‖ ≤ ckksReluErr P k ℓ E_in := by
-  obtain ⟨v₁, hp₁, he₁⟩ := ckksDropLevels_phase_and_error_le P hrlk.secret_le (3 * (k + 1))
-    (ℓ + 1) ct v_in x hx hph hE
+  obtain ⟨v₁, hp₁, he₁⟩ := ckksDropLevels_phase_and_error_le P (3 * (k + 1)) (ℓ + 1)
+    (fun _ => hrlk.secret_le) ct v_in x (fun _ => hx) hph hE
   obtain ⟨v₂, hp₂, he₂⟩ := ckksCompare_phase_and_error_le (E_b := 0) P s_key rlk k (ℓ + 1) hrlk
     ct 0 v_in 0 x (fun _ => 0) hph (by simp) (fun j => by simpa using hx j) hE (fun j => by simp)
   obtain ⟨v', hp', he'⟩ := mulRescale_phase_and_error_le_of_validRelinKeys P hrlk _ _ v₁ v₂
