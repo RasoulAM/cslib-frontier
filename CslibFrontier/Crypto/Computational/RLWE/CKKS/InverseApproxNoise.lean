@@ -7,15 +7,13 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ChebyshevNoise
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.RelinWindowNoise
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
-import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
-import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.BindFailure
@@ -39,7 +37,7 @@ homomorphic CKKS reciprocal (`ckksInv`) and division (`ckksDiv`) on top of
 [Hoeffding1963], [Vershynin2018]):
 
 1. **Decoding-error games** (`ckksInvErrorGame`, `ckksDivErrorGame`): reuse
-   `CKKS.ckksChebRelinKeyLaw` directly on the exact active relinearization-key window without
+   `CKKS.ckksWindowRelinKeyLaw` directly on the exact active relinearization-key window without
    wasting tail mass on unused levels. At `r = 0`, `ckksInvErrorGame` samples no secret, key, mask,
    or input error; at `r = s + 1`, it samples `Fin (s + 1)` active levels `[ℓ + 1, ℓ + r]`.
    `ckksDivErrorGame` samples `Fin (r + 1)` active levels `[ℓ + 1, ℓ + 1 + r]` plus `(a_a, e_a)`
@@ -47,9 +45,10 @@ homomorphic CKKS reciprocal (`ckksInv`) and division (`ckksDiv`) on top of
 2. **Union bounds and sub-Gaussian specializations** (`succProbability_ckksInvErrorGame_le`,
    `succProbability_ckksInvErrorGame_le_of_subgaussian`, `succProbability_ckksDivErrorGame_le`,
    `succProbability_ckksDivErrorGame_le_of_subgaussian`): compose
-   `RLWE.toOuterMeasure_pi_kskLaw_bind_le` with `decrypt_ckksInv_error_le` and
+   `toOuterMeasure_relinWindow_bind_le` with `decrypt_ckksInv_error_le` and
    `decrypt_ckksDiv_error_le`, then specialize all error sources to independent coordinate-product
-   sub-Gaussian laws via `RLWE.toOuterMeasure_polyOfCoeffLaw_le`.
+   sub-Gaussian laws via `toOuterMeasure_polyOfCoeffLaw_mul_le` and
+   `toOuterMeasure_embed_poly_le`.
 3. **Exact `= 1` polynomial noise-shift sharpness**
    (`succProbability_ckksInvErrorGame_shift_eq_one`,
    `succProbability_ckksDivErrorGame_shift_eq_one`): shift the input error law by an arbitrary
@@ -117,12 +116,12 @@ namespace Cslib.Crypto.RLWE.CKKS
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-! ### 1. Decoding-Error Games and Shared Tail Helpers -/
+/-! ### 1. Decoding-Error Games -/
 
 open Classical in
 /-- Probabilistic approximate decoding-error game for depth-`r` leveled CKKS reciprocal
 `ckksInv`. Samples nothing at `r = 0`; at `r = s + 1`, samples `s_key`, the `s + 1` active
-relinearization keys at levels `ℓ + 1, ..., ℓ + r` via `ckksChebRelinKeyLaw`, a uniform mask `a`,
+relinearization keys at levels `ℓ + 1, ..., ℓ + r` via `ckksWindowRelinKeyLaw`, a uniform mask `a`,
 and an integer input error `e_in`, and returns `true` iff some slot exceeds `ε_out` from
 `(z j)⁻¹`. -/
 @[expose] noncomputable def ckksInvErrorGame {m : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
@@ -138,7 +137,7 @@ and an integer input error `e_in`, and returns `true` iff some slot exceeds `ε_
       let _ : NeZero (P.q (ℓ + (s + 1))) := ⟨(P.q_pos _).ne'⟩
       do
         let s_key ← secretLaw
-        let rlk ← ckksChebRelinKeyLaw P s 0 ℓ s_key rlkErrLaw
+        let rlk ← ckksWindowRelinKeyLaw P ℓ s s_key rlkErrLaw
         let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q (ℓ + (s + 1)))) (2 ^ m))
         let e_in ← inErrLaw
         let ct_x := encrypt (castPoly (q := P.q (ℓ + (s + 1))) s_key) a
@@ -151,7 +150,7 @@ and an integer input error `e_in`, and returns `true` iff some slot exceeds `ε_
 open Classical in
 /-- Probabilistic approximate decoding-error game for leveled CKKS division `ckksDiv`. Samples
 `s_key`, the `r + 1` active relinearization keys at levels `ℓ + 1, ..., ℓ + 1 + r` via
-`ckksChebRelinKeyLaw`, and numerator mask/error `(a_a, e_a)` at level `ℓ + 1`; samples denominator
+`ckksWindowRelinKeyLaw`, and numerator mask/error `(a_a, e_a)` at level `ℓ + 1`; samples denominator
 mask/error `(a_b, e_b)` at level `ℓ + 1 + r` only when `r ≠ 0`, and returns `true` iff some slot
 exceeds `ε_out` from `a j / b j`. -/
 @[expose] noncomputable def ckksDivErrorGame {m : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
@@ -161,7 +160,7 @@ exceeds `ε_out` from `a j / b j`. -/
   let _ : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos _).ne'⟩
   do
     let s_key ← secretLaw
-    let rlk ← ckksChebRelinKeyLaw P r 0 ℓ s_key rlkErrLaw
+    let rlk ← ckksWindowRelinKeyLaw P ℓ r s_key rlkErrLaw
     let a_a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
     let e_a ← aErrLaw
     let ct_a := encrypt (castPoly (q := P.q (ℓ + 1)) s_key) a_a
@@ -179,124 +178,6 @@ exceeds `ε_out` from `a j / b j`. -/
     pure (decide (∃ j : Fin (2 ^ m / 2),
       ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
         (castPoly (q := P.q ℓ) s_key) ct_out j - a j / b j‖))
-
-private theorem embedInt_encode_shift_sub_le {m : ℕ} (hm : 1 ≤ m) {Δ E_in : ℝ} (hΔ : 0 < Δ)
-    (z : Fin (2 ^ m / 2) → ℂ) (e shift : Negacyclic ℤ (2 ^ m))
-    (he : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in)
-    (j : Fin (2 ^ m / 2)) :
-    ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z + (e + shift)) j -
-      (Δ : ℂ) * (z j + (Δ : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j)‖ ≤
-      ((2 ^ m : ℕ) : ℝ) / 2 + E_in := by
-  have hΔC : (Δ : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hΔ.ne'
-  have hdec := decode_encode_error_le hm hΔ z j
-  have h1 : ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j‖ ≤
-      ((2 ^ m : ℕ) : ℝ) / 2 := by
-    rw [show embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j =
-        (Δ : ℂ) * (decode (pow_ne_zero m two_ne_zero) Δ (encode hm Δ z) j - z j) by
-          simp only [decode_apply, embedInt_apply]
-          field_simp [hΔC],
-      norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ]
-    exact (mul_le_mul_of_nonneg_left hdec hΔ.le).trans_eq (by field_simp [hΔ.ne'])
-  have hcancel : embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z + (e + shift)) j -
-      (Δ : ℂ) * (z j + (Δ : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j) =
-      (embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z) j - (Δ : ℂ) * z j) +
-        embedInt (pow_ne_zero m two_ne_zero) e j := by
-    simp only [map_add, Pi.add_apply]
-    rw [mul_add, mul_inv_cancel_left₀ hΔC]
-    ring
-  rw [hcancel]
-  exact (norm_add_le _ _).trans (add_le_add h1 (he j))
-
-private theorem validRelin_cast {m : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
-    {k₁ k₂ : ℕ} (h : k₁ = k₂) (ksk : KeySwitchKey (2 ^ m) (P.q k₁) (P.ksLen k₁))
-    (hvalid : ∃ e, IsKSK P.b (castPoly (q := P.q k₁) s_key) ((castPoly (q := P.q k₁) s_key) ^ 2)
-      ksk e ∧ ∀ j i, |(e j).coeffs i| ≤ (P.kskBound : ℤ)) :
-    ∃ e, IsKSK P.b (castPoly (q := P.q k₂) s_key) ((castPoly (q := P.q k₂) s_key) ^ 2)
-      (h ▸ ksk : KeySwitchKey (2 ^ m) (P.q k₂) (P.ksLen k₂)) e ∧
-      ∀ j i, |(e j).coeffs i| ≤ (P.kskBound : ℤ) := by
-  subst h
-  exact hvalid
-
-private theorem toOuterMeasure_relinWindow_bind_le {m w ℓ : ℕ} (P : LeveledParams m)
-    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (rlkErrLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (ev : Set Bool)
-    (cont : Negacyclic ℤ (2 ^ m) → ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) →
-      PMF Bool)
-    (δ_s err : ℝ≥0) (δ_rlk : Fin (w + 1) → ℝ≥0)
-    (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
-    (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
-      δ_rlk k)
-    (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
-      (cont s_key rlk).toOuterMeasure ev ≤ err) :
-    (secretLaw.bind fun s_key => (ckksChebRelinKeyLaw P w 0 ℓ s_key rlkErrLaw).bind fun rlk =>
-      cont s_key rlk).toOuterMeasure ev ≤
-      ((δ_s + err + ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) :
-        ℝ≥0∞) := by
-  let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
-  simp only [ckksChebRelinKeyLaw, pmf_norm, PMF.bind_map, ENNReal.coe_add]
-  set S_rlk : ℝ≥0 := ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k
-  refine (Probability.PMF.toOuterMeasure_bind_le_add secretLaw _ _ ev
-    ((S_rlk + err : ℝ≥0) : ℝ≥0∞) fun s_key _ hs_ok => ?_).trans
-    ((add_le_add hs le_rfl).trans_eq (by
-      push_cast
-      ac_rfl))
-  refine toOuterMeasure_pi_kskLaw_bind_le P.b P.kskBound rlkErrLaw _ _ δ_rlk hrlk ev _
-    fun rlkFin hrlk_ok => hgood s_key _ ⟨not_not.mp hs_ok, fun k => ?_⟩
-  by_cases hk : ℓ + 1 ≤ k ∧ k ≤ ℓ + w + 0 + 1
-  · rw [dite_eq_left hk]
-    exact validRelin_cast P s_key (show ℓ + 1 + (k - (ℓ + 1)) = k by omega)
-      (rlkFin ⟨k - (ℓ + 1), by omega⟩) (hrlk_ok ⟨k - (ℓ + 1), by omega⟩)
-  · rw [dite_eq_right hk]
-    exact ⟨0, isKSK_kskEncrypt P.b (castPoly (q := P.q k) s_key)
-      ((castPoly (q := P.q k) s_key) ^ 2) 0 0, fun _ _ => by simp⟩
-
-private theorem toOuterMeasure_embed_poly_le {m B : ℕ} {Ω : Type*} [Finite Ω]
-    [MeasurableSpace Ω] [MeasurableSingletonClass Ω]
-    (μ : Fin (2 ^ m) → PMF Ω) (val : Ω → ℤ) (σ : ℝ≥0)
-    (hsub : ∀ i, HasSubgaussianMGF (fun y => (val y : ℝ)) (σ ^ 2) (μ i).toMeasure) :
-    ((Probability.PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun i => val (ω i)).toOuterMeasure
-      {e | ¬ ∀ j : Fin (2 ^ m / 2),
-        ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ ((2 ^ m : ℕ) : ℝ) * (B : ℝ)} ≤
-      (((2 ^ m : ℕ) : ℝ≥0) *
-        Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))) : ℝ≥0) :=
-  (MeasureTheory.OuterMeasure.mono _
-    (show {e : Negacyclic ℤ (2 ^ m) | ¬ ∀ j : Fin (2 ^ m / 2),
-        ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ ((2 ^ m : ℕ) : ℝ) * (B : ℝ)} ⊆
-      {e : Negacyclic ℤ (2 ^ m) | ¬ ∀ i, |e.coeffs i| ≤ (B : ℤ)} from
-      fun e he hall => he fun j => norm_embedInt_le (pow_ne_zero m two_ne_zero) e
-        (fun i => by exact_mod_cast hall i) j)).trans
-    ((toOuterMeasure_polyOfCoeffLaw_le μ val σ B hsub).trans_eq (by
-      rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]))
-
-private theorem toOuterMeasure_shift_embed_bind_le {m lvl : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
-    (errLaw : PMF (Negacyclic ℤ (2 ^ m))) (shift : Negacyclic ℤ (2 ^ m))
-    (u : Fin (2 ^ m / 2) → ℂ) {E : ℝ}
-    (herr : ∀ e ∈ errLaw.support,
-      ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E)
-    (cont : Negacyclic ℤ (2 ^ m) → PMF Bool)
-    (hgood : ∀ e_in, (∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm (P.Δ lvl) u + e_in) j -
-      (P.Δ lvl : ℂ) *
-        (u j + (P.Δ lvl : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j)‖ ≤
-      ((2 ^ m : ℕ) : ℝ) / 2 + E) → (cont e_in).toOuterMeasure {false} ≤ 0) :
-    ((errLaw.map (· + shift)).bind cont).toOuterMeasure {false} ≤ 0 :=
-  (PMF.toOuterMeasure_bind_le_add (errLaw.map (· + shift)) cont
-    {e | ¬ ∀ j : Fin (2 ^ m / 2),
-      ‖embedInt (pow_ne_zero m two_ne_zero) (e - shift) j‖ ≤ E} {false} 0
-    fun e_in _ he_ok => hgood e_in (by
-      simpa only [sub_add_cancel] using embedInt_encode_shift_sub_le hm (P.Δ_pos lvl)
-        u (e_in - shift) shift (not_not.mp he_ok))).trans
-    (by simpa only [add_zero, ENNReal.coe_zero] using
-      ThresholdFHE.toOuterMeasure_shift_le_zero errLaw shift herr)
-
-private theorem toOuterMeasure_embed_supp_le_zero {m : ℕ} {E_in : ℝ}
-    {p : PMF (Negacyclic ℤ (2 ^ m))}
-    (hsupp : ∀ e ∈ p.support,
-      ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in) :
-    p.toOuterMeasure
-      {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in} ≤
-      (0 : ℝ≥0) :=
-  ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsupp
 
 /-! ### 2. `ckksInvErrorGame`: Union Bound, Sub-Gaussian Tail, and Shift Sharpness -/
 
@@ -349,7 +230,8 @@ theorem succProbability_ckksInvErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
       (PMF.toOuterMeasure_bind_le_add inErrLaw _ _ {true} 0 fun e_in _ he_ok => ?_).trans
         (by simpa only [add_zero] using hin hr)
-    have hE := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + (s + 1))) z e_in 0 (not_not.mp he_ok)
+    have hE := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + (s + 1))).ne' z e_in 0
+      (not_not.mp he_ok)
     simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hE
     have hno : ¬ ∃ j : Fin (2 ^ m / 2),
         ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
@@ -403,13 +285,11 @@ theorem succProbability_ckksInvErrorGame_le_of_subgaussian {m r ℓ B_in : ℕ} 
           Real.toNNReal (2 *
             Real.exp (-((P.kskBound + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2))) := by
   refine (succProbability_ckksInvErrorGame_le hm P _ _ _ z hz hM_y hnowrap hbudget _ _ _
-    (fun hr => (toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBound (hsub_s hr)).trans_eq
-      (by rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]))
+    (fun hr => toOuterMeasure_polyOfCoeffLaw_mul_le val_s μ_s σ_s P.secretBound (hsub_s hr))
     (fun hr => toOuterMeasure_embed_poly_le μ_in val_in σ_in (hsub_in hr))
     (fun hr k =>
-      (toOuterMeasure_polyOfCoeffLaw_le (μ_rlk k) val_rlk σ_rlk P.kskBound
-        (hsub_rlk hr k)).trans_eq
-        (by rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]))).trans_eq ?_
+      toOuterMeasure_polyOfCoeffLaw_mul_le val_rlk (μ_rlk k) σ_rlk P.kskBound
+        (hsub_rlk hr k))).trans_eq ?_
   by_cases hr : r = 0
   · simp [hr]
   · simp only [hr, ↓reduceIte, ← mul_assoc, ← Finset.sum_mul, Nat.cast_mul, Nat.cast_sum]
@@ -509,7 +389,7 @@ theorem succProbability_ckksDivErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
   refine (PMF.toOuterMeasure_bind_le_add aErrLaw _ _ {true} (if r = 0 then 0 else δ_b)
     fun e_a _ he_a => ?_).trans ((add_le_add ha_tail le_rfl).trans_eq (by
       split_ifs <;> simp))
-  have hEa := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 1)) a e_a 0 (not_not.mp he_a)
+  have hEa := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 1)).ne' a e_a 0 (not_not.mp he_a)
   simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hEa
   cases r with
   | zero =>
@@ -533,7 +413,7 @@ theorem succProbability_ckksDivErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a_b =>
       (PMF.toOuterMeasure_bind_le_add bErrLaw _ _ {true} 0 fun e_b _ he_b => ?_).trans
         (by simpa only [add_zero] using hb_tail hr)
-    have hEb := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 1 + (s + 1))) b e_b 0
+    have hEb := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 1 + (s + 1))).ne' b e_b 0
       (not_not.mp he_b)
     simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hEb
     have hno : ¬ ∃ j : Fin (2 ^ m / 2),
@@ -601,13 +481,12 @@ theorem succProbability_ckksDivErrorGame_le_of_subgaussian {m r ℓ B_a B_b : �
           Real.exp (-((P.kskBound + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2))) := by
   refine (succProbability_ckksDivErrorGame_le hm P _ _ _ _ a b hb hM_a hM_y hnowrap hbudget
     _ _ _ _
-    ((toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBound hsub_s).trans_eq
-      (by rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]))
+    (toOuterMeasure_polyOfCoeffLaw_mul_le val_s μ_s σ_s P.secretBound hsub_s)
     (toOuterMeasure_embed_poly_le μ_a val_a σ_a hsub_a)
     (fun hr => toOuterMeasure_embed_poly_le μ_b val_b σ_b (hsub_b hr))
     (fun k =>
-      (toOuterMeasure_polyOfCoeffLaw_le (μ_rlk k) val_rlk σ_rlk P.kskBound (hsub_rlk k)).trans_eq
-        (by rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]))).trans_eq ?_
+      toOuterMeasure_polyOfCoeffLaw_mul_le val_rlk (μ_rlk k) σ_rlk P.kskBound
+        (hsub_rlk k))).trans_eq ?_
   simp only [← mul_assoc, ← Finset.sum_mul, Nat.cast_mul, Nat.cast_sum]
 
 /-- Exact `= 1` polynomial noise-shift sharpness for `ckksDivErrorGame` (valid for all `r : ℕ`,
@@ -655,46 +534,43 @@ theorem succProbability_ckksDivErrorGame_shift_eq_one {m r ℓ : ℕ}
       fun e_a hEa => ?_
   let ct_a := encrypt (castPoly (q := P.q (ℓ + 1)) s_key) a_a (encode hm (P.Δ (ℓ + 1)) a) e_a
   set a' := fun j => a j + (P.Δ (ℓ + 1) : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j
-  cases r with
-  | zero =>
-    have hdec := decrypt_ckksDiv_error_le P hkeys ct_a 0 _ 0 a' b hM_a (fun h => absurd rfl h)
-      (phase_encrypt _ _ _ _) (fun h => absurd rfl h) hEa (fun h => absurd rfl h) hnowrap r₀ hb
-    set w := decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-      (ckksDiv P rlk 0 ℓ ct_a 0) r₀
+  have hex_le (ct_out : Ciphertext (2 ^ m) (P.q ℓ))
+      (hdec : ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key) ct_out r₀ -
+        a' r₀ / b r₀‖ ≤
+        ckksDivErr P M_a M_y r ℓ (((2 ^ m : ℕ) : ℝ) / 2 + E_a) (((2 ^ m : ℕ) : ℝ) / 2 + E_b) /
+          P.Δ ℓ + ‖a' r₀‖ * (‖1 - b r₀‖ ^ (2 ^ r) / ‖b r₀‖)) :
+      (PMF.pure (decide (∃ j : Fin (2 ^ m / 2),
+        ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
+          ct_out j - a j / b j‖))).toOuterMeasure {false} ≤ 0 := by
+    set w := decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key) ct_out r₀
     have htri : ‖a' r₀ / b r₀ - a r₀ / b r₀‖ ≤ ‖w - a' r₀ / b r₀‖ + ‖w - a r₀ / b r₀‖ := by
       rw [norm_sub_rev w]
       exact norm_sub_le_norm_sub_add_norm_sub _ w (a r₀ / b r₀)
     have hex : ∃ j : Fin (2 ^ m / 2), ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
-        (castPoly (q := P.q ℓ) s_key) (ckksDiv P rlk 0 ℓ ct_a 0) j - a j / b j‖ :=
+        (castPoly (q := P.q ℓ) s_key) ct_out j - a j / b j‖ :=
       ⟨r₀, by linarith⟩
-    simp only [pmf_norm, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
-      decide_eq_false_iff_not]
+    simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_false_iff_not]
     exact (ite_eq_right (not_not.mpr hex)).le
+  cases r with
+  | zero =>
+    have hdec := decrypt_ckksDiv_error_le P hkeys ct_a 0 _ 0 a' b hM_a (fun h => absurd rfl h)
+      (phase_encrypt _ _ _ _) (fun h => absurd rfl h) hEa (fun h => absurd rfl h) hnowrap r₀ hb
+    simpa only [pmf_norm] using hex_le (ckksDiv P rlk 0 ℓ ct_a 0) hdec
   | succ s =>
     have hr : s + 1 ≠ 0 := Nat.succ_ne_zero s
     simp only [pmf_norm]
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a_b =>
       (PMF.toOuterMeasure_bind_le_add bErrLaw _ _ {false} 0 fun e_b _ he_b => ?_).trans
         (by simpa only [add_zero, ENNReal.coe_zero] using
-          toOuterMeasure_embed_supp_le_zero (hb_supp hr))
-    have hEb := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 1 + (s + 1))) b e_b 0
+          ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hb_supp hr))
+    have hEb := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 1 + (s + 1))).ne' b e_b 0
       (not_not.mp he_b)
     simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hEb
     let ct_b := encrypt (castPoly (q := P.q (ℓ + 1 + (s + 1))) s_key) a_b
       (encode hm (P.Δ (ℓ + 1 + (s + 1))) b) e_b
     have hdec := decrypt_ckksDiv_error_le P hkeys ct_a ct_b _ _ a' b hM_a hM_y
       (phase_encrypt _ _ _ _) (fun _ => phase_encrypt _ _ _ _) hEa (fun _ => hEb) hnowrap r₀ hb
-    set w := decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
-      (ckksDiv P rlk (s + 1) ℓ ct_a ct_b) r₀
-    have htri : ‖a' r₀ / b r₀ - a r₀ / b r₀‖ ≤ ‖w - a' r₀ / b r₀‖ + ‖w - a r₀ / b r₀‖ := by
-      rw [norm_sub_rev w]
-      exact norm_sub_le_norm_sub_add_norm_sub _ w (a r₀ / b r₀)
-    have hex : ∃ j : Fin (2 ^ m / 2), ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
-        (castPoly (q := P.q ℓ) s_key) (ckksDiv P rlk (s + 1) ℓ ct_a ct_b) j - a j / b j‖ :=
-      ⟨r₀, by linarith⟩
-    simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
-      decide_eq_false_iff_not]
-    exact (ite_eq_right (not_not.mpr hex)).le
+    exact hex_le (ckksDiv P rlk (s + 1) ℓ ct_a ct_b) hdec
 
 /-! ### 4. Non-Degenerate, Shift-Sharpness, and `r = 0` Boundary Witnesses -/
 
@@ -937,7 +813,7 @@ private example (secretLaw inErrLaw : PMF (Negacyclic ℤ (2 ^ 2)))
         norm_num)
       0 0 100 (fun _ => 0)
       (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp witCoinPolyLaw_supp)
-      (toOuterMeasure_embed_supp_le_zero witCoinPolyLaw_embed_supp)
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp witCoinPolyLaw_embed_supp)
       (fun h => absurd rfl h)
       (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp witCoinPolyLaw_supp)
     simpa only [↓reduceIte, zero_add, mul_zero, Finset.sum_const_zero] using h
