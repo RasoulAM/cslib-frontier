@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Protocols.UC.PPT.Link
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.LinearHash
 import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
+import CslibFrontier.Computability.Probabilistic.Sampling.BitString
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -70,11 +71,6 @@ private theorem mem_lowerWith_sample_iff {ι α : Type} {I : ι → Type} (iI : 
     a ∈ OracleComp.support (ProbOracleComp.lowerWith iI lim (ProbOracleComp.sample m)) ↔
       a ∈ m.eval.support := by
   rw [ProbOracleComp.lowerWith_sample, ProbOracleComp.support_sample]
-
-private theorem isPPTOn_uniformBits_with {α : Type} {ea : α ↪ List Bool} {n : α → ℕ}
-    (hn : ComputableInPolyTime n ea encUnary) :
-    IsPPTOn ea encBits fun a => uniformBits (n a) :=
-  (isPPTOn_sampleList.preprocess hn).congr fun a => by rw [eval_sampleList, eval_uniformBits]
 
 private theorem polyBounded_secParam_of {α : Type} {f : α → ℕ} {g : α → PPTParam 2}
     (hg : PolyBounded f fun a => (encPPTParam 2 (g a)).length) :
@@ -831,9 +827,9 @@ private theorem oppt_sendBranch (len : ℕ → ℕ) (hlen : ComputableInPolyTime
     (by realize_ppt [encPartyIn, fotFixedLenPartyPort, WordPort.party]) ?_
     (bitOTDynIface.isOraclePPTOn_lowerWith_pure (by realize_ppt))
   refine bitOTDynIface.isOraclePPTOn_lowerWith_sampleBind
-    (isPPTOn_uniformBits_with (by realize_ppt)) ?_
+    (ComputableInPolyTime.uniformBits (by realize_ppt)) ?_
   refine bitOTDynIface.isOraclePPTOn_lowerWith_sampleBind
-    (isPPTOn_uniformBits_with (by realize_ppt)) ?_
+    (ComputableInPolyTime.uniformBits (by realize_ppt)) ?_
   have hloop : IsOraclePPTOn (Operation := Unit) (encProd (encProd encPartyIn encBits) encBits)
       encUnit fun z => lowerOT z.1.1.1.1.replyBound
         (sendBitOTLoop z.1.2 z.2 (stringOTCount len z.1.1.1.1.secParam)) := by
@@ -984,9 +980,9 @@ private theorem oppt_readCipher (len : ℕ → ℕ) (hlen : ComputableInPolyTime
   refine bitOTDynIface.isOraclePPTOn_lowerWith_cond (by realize_ppt) ?_
     (bitOTDynIface.isOraclePPTOn_lowerWith_pure (by realize_ppt))
   refine bitOTDynIface.isOraclePPTOn_lowerWith_sampleBind
-    (isPPTOn_uniformBits_with (by realize_ppt)) ?_
+    (ComputableInPolyTime.uniformBits (by realize_ppt)) ?_
   refine bitOTDynIface.isOraclePPTOn_lowerWith_sampleBind
-    (isPPTOn_uniformBits_with (by realize_ppt))
+    (ComputableInPolyTime.uniformBits (by realize_ppt))
     (bitOTDynIface.isOraclePPTOn_lowerWith_pure (by realize_ppt [mkReadCipher]))
 
 private theorem oppt_abortBranch (len : ℕ → ℕ) (hlen : ComputableInPolyTime len encUnary encUnary) :

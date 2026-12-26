@@ -11,11 +11,11 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommi
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.Ports
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.StringOT.WordState
 public import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSessionWrap
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.Dot
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
 import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
+import CslibFrontier.Computability.Probabilistic.Sampling.BitString
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.PolyTimeHelpers
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.ProtocolWord.Growth
-import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.WordState
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Tactic.RealizePPT
@@ -66,15 +66,6 @@ open Turing.MultiTapeTM Cslib.BitString Cslib.Probability
 
 variable {γ : Type} {encIn : γ ↪ List Bool}
 
-private theorem computable_getD_bits {v : γ → List Bool} {i : γ → ℕ}
-    (hv : ComputableInPolyTime v encIn encBits) (hi : ComputableInPolyTime i encIn encNat) :
-    ComputableInPolyTime (fun x => (v x).getD (i x) false) encIn encBool := by
-  have hl : ComputableInPolyTime v encIn (encList encBool) :=
-    ComputableInPolyTime.bitsToList.comp hv
-  have h := ComputableInPolyTime.listGetElem?_binary_with hl hi
-  simp only [List.getD_eq_getElem?_getD]
-  realize_ppt
-
 @[local fun_prop]
 private theorem computable_getD_words {v : γ → List (List Bool)} {i : γ → ℕ}
     (hv : ComputableInPolyTime v encIn (encList encBits))
@@ -82,49 +73,8 @@ private theorem computable_getD_words {v : γ → List (List Bool)} {i : γ → 
     ComputableInPolyTime (fun x => (v x).getD (i x) []) encIn encBits := by
   realize_ppt
 
-@[local fun_prop]
-private theorem computable_xorList {v : γ → List Bool} {ids : γ → List ℕ}
-    (hv : ComputableInPolyTime v encIn encBits)
-    (hi : ComputableInPolyTime ids encIn (encList encNat)) :
-    ComputableInPolyTime (fun x => xorList (v x) (ids x)) encIn encBool := by
-  have hget := computable_getD_bits (hv.comp (.fst encIn encNat)) (.snd encIn encNat)
-  exact computable_xorBits_with (read := fun x id => some ((v x).getD id false))
-    (by realize_ppt) hi
-
-@[local fun_prop]
-private theorem computable_xorBits_lookup {bits : γ → List (ℕ × Bool)} {ids : γ → List ℕ}
-    (hb : ComputableInPolyTime bits encIn (encList (encProd encNat encBool)))
-    (hi : ComputableInPolyTime ids encIn (encList encNat)) :
-    ComputableInPolyTime (fun x => xorBits (fun id => (bits x).lookup id) (ids x))
-      encIn encBool :=
-  computable_xorBits_with (read := fun x id => (bits x).lookup id) (by realize_ppt) hi
-
 private theorem getD_eq_xorList (v : List Bool) (id : ℕ) : v.getD id false = xorList v [id] := by
   simp only [xorList, List.foldl_cons, List.foldl_nil, Bool.false_xor]
-
-private theorem all_finRange_eq (n : ℕ) (f : ℕ → Bool) :
-    ((List.finRange n).all fun i => f i.val) = (List.range n).all f := by
-  rw [← List.map_coe_finRange_eq_range, List.all_map]
-  rfl
-
-private theorem dotMain_eq_listDot (c : ℕ) (e v : List Bool) :
-    dotMain c e v = listDot ((List.range c).map fun i => e.getD i false)
-      ((List.range c).map fun i => v.getD i false) := by
-  rw [List.map_range_eq_ofFn, List.map_range_eq_ofFn, listDot_ofFn]
-  rfl
-
-@[local fun_prop]
-private theorem computable_checkVal {c t : γ → ℕ} {e v : γ → List Bool}
-    (hc : ComputableInPolyTime c encIn encUnary) (ht : ComputableInPolyTime t encIn encUnary)
-    (he : ComputableInPolyTime e encIn encBits) (hv : ComputableInPolyTime v encIn encBits) :
-    ComputableInPolyTime (fun x => checkVal (c x) (t x) (e x) (v x)) encIn encBool := by
-  have hrow {w : γ → List Bool} (hw : ComputableInPolyTime w encIn encBits) :
-      ComputableInPolyTime (fun x => (List.range (c x)).map fun i => (w x).getD i false)
-        encIn encBits := by
-    realize_ppt
-  have hdot := ComputableInPolyTime.bitsListDot (hrow he) (hrow hv)
-  simp only [checkVal, dotMain_eq_listDot]
-  realize_ppt
 
 /-! ### Party-port and deterministic network transitions -/
 
@@ -172,26 +122,6 @@ private theorem computable_mkSetupResp {c κ : γ → ℕ}
   realize_ppt
 
 @[local fun_prop]
-private theorem computable_checkSetupResp {c κ : γ → ℕ}
-    {delta : γ → List Bool} {qs es : γ → List (List Bool)} {resp : γ → SetupResp}
-    (hc : ComputableInPolyTime c encIn encUnary) (hκ : ComputableInPolyTime κ encIn encUnary)
-    (hd : ComputableInPolyTime delta encIn encBits)
-    (hq : ComputableInPolyTime qs encIn (encList encBits))
-    (he : ComputableInPolyTime es encIn (encList encBits))
-    (hr : ComputableInPolyTime resp encIn encSetupResp) :
-    ComputableInPolyTime
-      (fun x => checkSetupResp (c x) (κ x) (delta x) (qs x) (es x) (resp x)) encIn encBool := by
-  have hall (x : γ) : checkSetupResp (c x) (κ x) (delta x) (qs x) (es x) (resp x) =
-      (List.range (κ x)).all fun t => (List.range (4 * κ x)).all fun j =>
-        ((resp x).tags.getD t []).getD j false ==
-          (checkVal (c x) t ((es x).getD t []) ((qs x).getD j []) ^^
-            ((delta x).getD j false && (resp x).ys.getD t false)) := by
-    simp only [← all_finRange_eq]
-    rfl
-  simp only [hall]
-  realize_ppt
-
-@[local fun_prop]
 private theorem computable_mkOpenTag {κ : γ → ℕ}
     {m0s : γ → List (List Bool)} {ids : γ → List ℕ}
     (hκ : ComputableInPolyTime κ encIn encUnary)
@@ -203,29 +133,6 @@ private theorem computable_mkOpenTag {κ : γ → ℕ}
     rw [List.map_range_eq_ofFn]
     rfl
   simp only [hmap]
-  realize_ppt
-
-@[local fun_prop]
-private theorem computable_checkOpenMsg {κ : γ → ℕ}
-    {delta tag : γ → List Bool} {qs : γ → List (List Bool)} {recvD : γ → List (ℕ × Bool)}
-    {ids : γ → List ℕ} {y : γ → Bool}
-    (hκ : ComputableInPolyTime κ encIn encUnary)
-    (hd : ComputableInPolyTime delta encIn encBits)
-    (hq : ComputableInPolyTime qs encIn (encList encBits))
-    (hr : ComputableInPolyTime recvD encIn (encList (encProd encNat encBool)))
-    (hi : ComputableInPolyTime ids encIn (encList encNat))
-    (hy : ComputableInPolyTime y encIn encBool) (ht : ComputableInPolyTime tag encIn encBits) :
-    ComputableInPolyTime (fun x => checkOpenMsg (κ x) (delta x) (qs x)
-      (fun id => (recvD x).lookup id) (ids x) (y x) (tag x)) encIn encBool := by
-  have hall (x : γ) : checkOpenMsg (κ x) (delta x) (qs x) (fun id => (recvD x).lookup id)
-        (ids x) (y x) (tag x) =
-      (List.range (4 * κ x)).all fun j => (tag x).getD j false ==
-        (xorList ((qs x).getD j []) (ids x) ^^
-          ((delta x).getD j false &&
-            (y x ^^ xorBits (fun id => (recvD x).lookup id) (ids x)))) := by
-    rw [← all_finRange_eq]
-    rfl
-  simp only [hall]
   realize_ppt
 
 @[local fun_prop]
@@ -411,10 +318,6 @@ private theorem computable_call {j : γ → ℕ} (i : Fin 2) {x : γ → OTInput
   ((ComputableInPolyTime.unary_to_binary.comp hj).prod
     ((ComputableInPolyTime.const (encOut := encFinEnum (Fin 2)) i).prod hx)).of_enc_eq fun _ => rfl
 
-private theorem isPPTOn_uniformBits {w : γ → ℕ} (hw : ComputableInPolyTime w encIn encUnary) :
-    IsPPTOn encIn encBits fun a => uniformBits (w a) :=
-  hw.sampleList.congr fun _ => by rw [eval_sampleList, eval_uniformBits]
-
 /-! ### Sampling and polling handlers -/
 
 private theorem oppt_pure {f : StepCtx → HComNetR × HComHybridWordState}
@@ -429,9 +332,11 @@ private theorem oppt_netStartCommitterSetup :
   simp only [HComHybridWordState.netStartCommitterSetup, sendStringOTLoop_eq, bind_assoc,
     pure_bind]
   refine otIface.isOraclePPTOn_lowerWith_cond (by realize_ppt) (oppt_pure (by realize_ppt)) ?_
-  refine otIface.isOraclePPTOn_lowerWith_sampleBind (isPPTOn_uniformBits (by realize_ppt)) ?_
   refine otIface.isOraclePPTOn_lowerWith_sampleBind
-    ((isPPTOn_uniformBits (by realize_ppt)).replicate (by realize_ppt [hComOTCount])) ?_
+    (ComputableInPolyTime.uniformBits (by realize_ppt)) ?_
+  refine otIface.isOraclePPTOn_lowerWith_sampleBind
+    ((ComputableInPolyTime.uniformBits (by realize_ppt)).replicate
+      (by realize_ppt [hComOTCount])) ?_
   refine otIface.isOraclePPTOn_lowerWith_bind
     (oppt_callAll (by realize_ppt [hComOTCount]) (by realize_ppt) ?_)
     (otIface.isOraclePPTOn_lowerWith_pure (by realize_ppt))
@@ -453,7 +358,7 @@ private theorem oppt_netStartVerifierSetup :
     pure_bind]
   refine otIface.isOraclePPTOn_lowerWith_cond (by realize_ppt) (oppt_pure (by realize_ppt)) ?_
   refine otIface.isOraclePPTOn_lowerWith_sampleBind
-    (isPPTOn_uniformBits (by realize_ppt [hComOTCount])) ?_
+    (ComputableInPolyTime.uniformBits (by realize_ppt [hComOTCount])) ?_
   refine otIface.isOraclePPTOn_lowerWith_bind
     (oppt_callAll (by realize_ppt [hComOTCount]) (by realize_ppt) ?_)
     (otIface.isOraclePPTOn_lowerWith_pure (by realize_ppt))
@@ -508,7 +413,7 @@ private theorem oppt_netSendSetupChallenge :
   refine otIface.isOraclePPTOn_lowerWith_cond (by realize_ppt) ?_
     (otIface.isOraclePPTOn_lowerWith_pure (by realize_ppt))
   exact otIface.isOraclePPTOn_lowerWith_sampleBind
-    ((isPPTOn_uniformBits (by realize_ppt)).replicate (by realize_ppt))
+    ((ComputableInPolyTime.uniformBits (by realize_ppt)).replicate (by realize_ppt))
     (otIface.isOraclePPTOn_lowerWith_pure (by realize_ppt))
 
 /-! ### Dispatch over outer network queries -/
