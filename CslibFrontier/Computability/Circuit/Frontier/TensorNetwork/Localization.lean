@@ -59,6 +59,19 @@ theorem TensorNetwork.contraction_eq_sum_weight [CommSemiring R] [Fintype U]
     N.contraction = ∑ z, ScopedTensor.weight N.scopedTensor z := by
   simp only [contraction, ScopedTensor.weight, scopedTensor_eval]
 
+/-- First contract the edges outside `boundary`, then sum over the boundary itself.
+An edge shared by two vertices is assigned once, not once per incident tensor. -/
+theorem TensorNetwork.sum_marginal_eq_contraction [CommSemiring R] [Fintype U]
+    [Fintype V] [Fintype E] [DecidableEq E] (N : TensorNetwork R U V E) (boundary : Finset E) :
+    ∑ x, ScopedTensor.marginal (fun _ => U) (Finset.subset_univ boundary)
+      (fun z => ScopedTensor.weight N.scopedTensor (fun e => z ⟨e, Finset.mem_univ e⟩)) x =
+        N.contraction := by
+  rw [N.contraction_eq_sum_weight]
+  refine (ScopedTensor.sum_marginal (fun _ => U) (Finset.subset_univ boundary)
+    (fun z => ScopedTensor.weight N.scopedTensor (fun e => z ⟨e, Finset.mem_univ e⟩))).trans ?_
+  exact Fintype.sum_equiv (Equiv.arrowCongr (Equiv.subtypeUnivEquiv Finset.mem_univ)
+    (Equiv.refl U)) _ _ fun _ => rfl
+
 end Scoped
 
 private theorem scope_bound [Finite E] {S : Set I} {T : Set E} {w : ((I ⊕ E) → Bool) → ℝ}

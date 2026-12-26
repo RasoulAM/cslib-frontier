@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Data.Fintype.ScopedTensor
 public import CslibFrontier.Logics.Propositional.CSP.FactorTable
 import CslibFrontier.Foundations.Data.List.FoldMax
 import CslibFrontier.Foundations.Data.Nat.Radix
@@ -45,6 +46,8 @@ materialized by summing over `0, ..., d - 1` the product of `bucket`, replacing 
 
 ## Main results
 
+* `Cslib.Algorithms.Lean.CSP.weightOn_eliminateOrder`: pointwise partial contraction after
+  any prefix of the supplied order.
 * `Cslib.Algorithms.Lean.CSP.eval_elimVar`,
   `Cslib.Algorithms.Lean.CSP.eval_eliminateOrder`,
   `Cslib.Algorithms.Lean.CSP.result_eliminateOrder_ofCSP`: invariance of the contracted value
@@ -291,103 +294,6 @@ private theorem evalAt_elimBucketTable_zero [Semiring R] [DecidableEq V] (x : V)
     rw [Array.getElem_ofFn]; simp
   · rfl
 
-/-- Eliminating one variable preserves `ElimState.eval`. -/
-theorem eval_elimVar [CommSemiring R] [DecidableEq V] (d : ℕ) (x : V) (s : ElimState R V) :
-    (elimVar d x s).eval d = s.eval d := by
-  by_cases hx : x ∈ s.remaining
-  · let U := s.remaining.toFinset
-    let U' := U.erase x
-    have hxU : x ∈ U := List.mem_toFinset.mpr hx
-    have hrem' : (s.remaining.filter fun v => decide (v ≠ x)).toFinset = U' := by
-      ext v; simp [U, U', Finset.mem_erase, and_comm]
-    rcases Nat.eq_zero_or_pos d with rfl | hd
-    · have : IsEmpty (U → Fin 0) := ⟨fun σ => Fin.elim0 (σ ⟨x, hxU⟩)⟩
-      have hs0 : s.eval 0 = 0 := by simp [ElimState.eval, FactorTable.contractionOn, U]
-      rw [elimVar, hs0]; simp only [hx, ↓reduceIte]
-      split_ifs
-      · simp [ElimState.eval]
-      · rw [ElimState.eval, FactorTable.contractionOn]
-        exact (congrArg (s.scalar * ·) (Finset.sum_eq_zero fun σ _ => by
-          rw [List.map_cons, List.prod_cons, evalAt_elimBucketTable_zero, zero_mul])).trans
-          (mul_zero s.scalar)
-    · let eSplit : (U → Fin d) ≃ Fin d × (U' → Fin d) :=
-        { toFun := fun σ => (σ ⟨x, hxU⟩, fun v => σ ⟨v.val, Finset.mem_of_mem_erase v.property⟩)
-          invFun := fun p v =>
-            if h : v.val = x then p.1 else p.2 ⟨v.val, Finset.mem_erase.mpr ⟨h, v.property⟩⟩
-          left_inv := fun σ => funext fun v => by
-            by_cases hvx : v.val = x
-            · simp only [hvx, ↓reduceDIte]; exact congrArg σ (Subtype.ext hvx.symm)
-            · simp [hvx]
-          right_inv := fun p => by
-            ext v
-            · simp
-            · simp [Finset.ne_of_mem_erase v.property] }
-      let bucket := s.live.filter fun f => decide (x ∈ f.scope)
-      let rest := s.live.filter fun f => decide (x ∉ f.scope)
-      have hrest_eq : (s.live.filter fun f => !decide (x ∈ f.scope)) = rest := by
-        simp only [decide_not, rest]
-      let ext0 : (U' → Fin d) → V → ℕ := fun τ v => if h : v ∈ U' then (τ ⟨v, h⟩).val else 0
-      let ext : (U' → Fin d) → Fin d → V → ℕ := fun τ a v => if v = x then a.val else ext0 τ v
-      have hs_eq : s.eval d = s.scalar * ∑ τ : U' → Fin d,
-          ∑ a : Fin d, (s.live.map fun f => f.evalAt d (ext τ a)).prod := by
-        rw [ElimState.eval, FactorTable.contractionOn]
-        congr 1
-        rw [Fintype.sum_equiv eSplit _ (fun p =>
-          (s.live.map fun f => f.evalAt d (ext p.2 p.1)).prod)]
-        · exact Fintype.sum_prod_type_right _
-        · intro σ
-          refine congrArg List.prod (List.map_congr_left fun f _ =>
-            FactorTable.evalAt_congr fun v _ => ?_)
-          by_cases hvx : v = x
-          · subst hvx; simp [eSplit, ext, hx]
-          · by_cases hvU : v ∈ U
-            · have hvU' : v ∈ U' := Finset.mem_erase.mpr ⟨hvx, hvU⟩
-              have hvrem : v ∈ s.remaining := List.mem_toFinset.mp hvU
-              simp [eSplit, hvx, hvU', hvrem, ext, ext0]
-            · have hvrem : v ∉ s.remaining := fun h => hvU (List.mem_toFinset.mpr h)
-              have hvU' : v ∉ U' := fun h => hvU (Finset.mem_of_mem_erase h)
-              simp [hvx, hvrem, hvU', ext, ext0]
-      have hfactor : ∀ τ : U' → Fin d,
-          ∑ a : Fin d, (s.live.map fun f => f.evalAt d (ext τ a)).prod =
-            (∑ a : Fin d, (bucket.map fun f => f.evalAt d (ext τ a)).prod) *
-              (rest.map fun f => f.evalAt d (ext0 τ)).prod := fun τ => by
-        rw [Finset.sum_mul]
-        refine Finset.sum_congr rfl fun a _ => ?_
-        have hsplit := ((List.filter_append_perm
-          (fun f : FactorTable R V => decide (x ∈ f.scope)) s.live).map
-          fun f => f.evalAt d (ext τ a)).prod_eq
-        simp only [List.map_append, List.prod_append, hrest_eq] at hsplit
-        rw [← hsplit]
-        dsimp only [bucket]
-        refine congrArg (_ * ·) (congrArg List.prod (List.map_congr_left fun f hf =>
-          FactorTable.evalAt_congr fun v hv => ?_))
-        have hnx : x ∉ f.scope := by simpa using (List.mem_filter.mp hf).2
-        simp [ext, show v ≠ x from fun h => hnx (h ▸ hv)]
-      rw [elimVar]; simp only [hx, ↓reduceIte]
-      split_ifs with hb
-      · have hbnil : bucket = [] := List.isEmpty_iff.mp hb
-        have hrest_all : rest = s.live := List.filter_eq_self.mpr fun f hf => by
-          simpa using List.filter_eq_nil_iff.1 hbnil f hf
-        rw [hs_eq, ElimState.eval, FactorTable.contractionOn, hrem']
-        simp only [hbnil, List.map_nil, List.prod_nil, Finset.sum_const, Finset.card_univ,
-          Fintype.card_fin, nsmul_eq_mul, mul_one, hfactor, hrest_all]
-        rw [← Finset.mul_sum, ← mul_assoc]
-      · rw [hs_eq, ElimState.eval, FactorTable.contractionOn, hrem']
-        refine congrArg (s.scalar * ·) (Finset.sum_congr rfl fun τ _ => ?_)
-        rw [hfactor τ, List.map_cons, List.prod_cons]
-        have hlt : ∀ v ∈ bucketOutScope x bucket, ext0 τ v < d := fun v _ => by
-          by_cases hv : v ∈ U' <;> simp [ext0, hv, hd]
-        simpa [bucket, ext0, ext, hrest_eq] using
-          congrArg (· * _) (evalAt_elimBucketTable x bucket (ext0 τ) hlt)
-  · simp [elimVar, hx]
-
-/-- Sequential variable elimination preserves `ElimState.eval` for every supplied order. -/
-theorem eval_eliminateOrder [CommSemiring R] [DecidableEq V] (d : ℕ) :
-    ∀ (order : List V) (s : ElimState R V), (eliminateOrder d order s).eval d = s.eval d
-  | [], _ => rfl
-  | x :: xs, s => by
-      rw [eliminateOrder, eval_eliminateOrder d xs (elimVar d x s), eval_elimVar]
-
 /-- Variable elimination removes exactly the variables appearing in `order` from `remaining`. -/
 theorem remaining_toFinset_eliminateOrder [Semiring R] [DecidableEq V] (d : ℕ) :
     ∀ (order : List V) (s : ElimState R V),
@@ -406,6 +312,119 @@ theorem remaining_toFinset_eliminateOrder [Semiring R] [DecidableEq V] (d : ℕ)
         simp only [Finset.mem_sdiff, Finset.mem_insert, List.mem_toFinset]
         exact ⟨fun ⟨hv, hne⟩ => ⟨hv, fun h => h.elim (fun hEq => hx (hEq ▸ hv)) hne⟩,
           fun ⟨hv, hne⟩ => ⟨hv, fun h => hne (Or.inr h)⟩⟩
+
+open Cslib.BitString
+
+/-- Accumulated scalar times the product of live tables on a boundary assignment. As in
+`FactorTable.contractionOn`, sites outside `U` are fixed to digit zero. The scope list,
+not its underlying set, supplies each lookup's digits in port order, including repetitions. -/
+@[expose] def ElimState.weightOn [Monoid R] [Zero R] [DecidableEq V] (d : ℕ)
+    (s : ElimState R V) (U : Finset V) (τ : U → Fin d) : R :=
+  s.scalar * (s.live.map fun f => f.evalAt d fun v =>
+    if h : v ∈ U then (τ ⟨v, h⟩).val else 0).prod
+
+private theorem marginal_weightOn [CommSemiring R] [DecidableEq V] (d : ℕ) {x : V} {U : Finset V}
+    (hx : x ∈ U) (s : ElimState R V) (τ : U.erase x → Fin d) :
+    ScopedTensor.marginal (fun _ => Fin d) (Finset.erase_subset x U) (s.weightOn d U) τ =
+      s.scalar * ∑ a : Fin d, (s.live.map fun f => f.evalAt d fun v =>
+        if v = x then a.val else if h : v ∈ U.erase x then (τ ⟨v, h⟩).val else 0).prod := by
+  rw [Finset.mul_sum]
+  refine ScopedTensor.marginal_erase (fun _ => Fin d) hx _ τ _ fun z hr => ?_
+  subst τ
+  refine congrArg (s.scalar * ·) (congrArg List.prod (List.map_congr_left fun f _ =>
+    FactorTable.evalAt_congr fun v _ => ?_))
+  by_cases hv : v = x
+  · subst v
+    simp [hx]
+  · by_cases hu : v ∈ U <;> simp [hv, hu, Finset.restrict₂]
+
+private theorem weight_elimVar [CommSemiring R] [DecidableEq V] (d : ℕ) (x : V)
+    (s : ElimState R V) {U : Finset V} (hU : U = (elimVar d x s).remaining.toFinset)
+    (h : U ⊆ s.remaining.toFinset) :
+    (elimVar d x s).weightOn d U = ScopedTensor.marginal (fun _ => Fin d) h
+      (s.weightOn d s.remaining.toFinset) := by
+  by_cases hx : x ∈ s.remaining
+  · have hu : U = s.remaining.toFinset.erase x := by
+      rw [hU, elimVar]
+      simp only [hx, ↓reduceIte]
+      split <;> ext v <;> simp [and_comm]
+    subst hu
+    funext τ
+    rw [marginal_weightOn d (List.mem_toFinset.mpr hx)]
+    let bucket := s.live.filter fun f => decide (x ∈ f.scope)
+    let rest := s.live.filter fun f => decide (x ∉ f.scope)
+    let σ (v : V) := if h : v ∈ s.remaining.toFinset.erase x then (τ ⟨v, h⟩).val else 0
+    let ext (a : Fin d) (v : V) := if v = x then a.val else σ v
+    have hfactor : ∑ a : Fin d, (s.live.map fun f => f.evalAt d (ext a)).prod =
+        (∑ a : Fin d, (bucket.map fun f => f.evalAt d (ext a)).prod) *
+          (rest.map fun f => f.evalAt d σ).prod := by
+      rw [Finset.sum_mul]
+      refine Finset.sum_congr rfl fun a _ => ?_
+      have hsplit := ((List.filter_append_perm
+        (fun f : FactorTable R V => decide (x ∈ f.scope)) s.live).map
+        fun f => f.evalAt d (ext a)).prod_eq
+      simp only [List.map_append, List.prod_append, ← decide_not] at hsplit
+      rw [← hsplit]
+      refine congrArg (_ * ·) (congrArg List.prod (List.map_congr_left fun f hf =>
+        FactorTable.evalAt_congr fun v hv => ?_))
+      have hnx : x ∉ f.scope := by simpa using (List.mem_filter.mp hf).2
+      simp [ext, show v ≠ x from fun e => hnx (e ▸ hv)]
+    rw [hfactor, elimVar]
+    simp only [hx, ↓reduceIte]
+    split_ifs with hb
+    · have hbnil : bucket = [] := List.isEmpty_iff.mp hb
+      have hrest : rest = s.live := List.filter_eq_self.mpr fun f hf => by
+        simpa using List.filter_eq_nil_iff.1 hbnil f hf
+      simp only [ElimState.weightOn, hbnil, hrest, List.map_nil, List.prod_nil, Finset.sum_const,
+        Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, mul_assoc]
+      rfl
+    · simp only [ElimState.weightOn, List.map_cons, List.prod_cons]
+      rcases Nat.eq_zero_or_pos d with rfl | hd
+      · simp [evalAt_elimBucketTable_zero]
+      · have hlt : ∀ v ∈ bucketOutScope x bucket, σ v < d := fun v _ => by
+          unfold σ
+          split <;> simp [hd]
+        rw [evalAt_elimBucketTable x bucket σ hlt]
+  · rw [show elimVar d x s = s by simp [elimVar, hx]] at hU ⊢
+    subst U
+    exact (ScopedTensor.marginal_self (fun _ => Fin d) (s.weightOn d s.remaining.toFinset)).symm
+
+/-- After any order prefix the scalar times the live product is the marginal of the
+initial weight onto the remaining variables. Repeated and undeclared entries do nothing.
+Even for scopes exceeding the declaration the same zero-digit convention holds on both sides. -/
+theorem weightOn_eliminateOrder [CommSemiring R] [DecidableEq V] (d : ℕ) (order : List V)
+    (s : ElimState R V) {U : Finset V} (hu : U = s.remaining.toFinset \ order.toFinset) :
+    (eliminateOrder d order s).weightOn d U =
+      ScopedTensor.marginal (fun _ => Fin d) (hu.le.trans Finset.sdiff_subset)
+        (s.weightOn d s.remaining.toFinset) := by
+  induction order generalizing s with
+  | nil =>
+    simp only [List.toFinset_nil, Finset.sdiff_empty] at hu
+    subst U
+    exact (ScopedTensor.marginal_self (fun _ => Fin d) (s.weightOn d s.remaining.toFinset)).symm
+  | cons x xs ih =>
+    have hr : (elimVar d x s).remaining.toFinset = s.remaining.toFinset.erase x := by
+      simpa [eliminateOrder, Finset.sdiff_singleton_eq_erase] using
+        remaining_toFinset_eliminateOrder d [x] s
+    have hsub : (elimVar d x s).remaining.toFinset ⊆ s.remaining.toFinset :=
+      hr.le.trans (Finset.erase_subset _ _)
+    have hu' : U = (elimVar d x s).remaining.toFinset \ xs.toFinset := by
+      rw [hu, hr, List.toFinset_cons, Finset.sdiff_insert, Finset.erase_sdiff_comm]
+    rw [eliminateOrder, ih _ hu', weight_elimVar d x s rfl hsub]
+    exact ScopedTensor.marginal_marginal (fun _ => Fin d) hsub _ _
+
+/-- Sequential variable elimination preserves `ElimState.eval` for every supplied order. -/
+theorem eval_eliminateOrder [CommSemiring R] [DecidableEq V] (d : ℕ) (order : List V)
+    (s : ElimState R V) : (eliminateOrder d order s).eval d = s.eval d := by
+  have he (t : ElimState R V) : t.eval d = ∑ z, t.weightOn d t.remaining.toFinset z := by
+    simp only [ElimState.eval, FactorTable.contractionOn, ElimState.weightOn, Finset.mul_sum]
+  rw [he, he, weightOn_eliminateOrder d order s (remaining_toFinset_eliminateOrder d order s)]
+  exact ScopedTensor.sum_marginal (fun _ => Fin d) _ _
+
+/-- Eliminating one variable preserves `ElimState.eval`. -/
+theorem eval_elimVar [CommSemiring R] [DecidableEq V] (d : ℕ) (x : V) (s : ElimState R V) :
+    (elimVar d x s).eval d = s.eval d :=
+  eval_eliminateOrder d [x] s
 
 /-- Once `s.remaining = []`, `s.eval d` equals the pure scalar table product `s.result`. -/
 theorem eval_eq_result_of_remaining_nil [Semiring R] [DecidableEq V] (d : ℕ)
