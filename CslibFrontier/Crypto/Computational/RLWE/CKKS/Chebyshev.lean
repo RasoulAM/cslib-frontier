@@ -419,7 +419,7 @@ private lemma approxAt_linCombRescale {m N ℓ : ℕ} {P : LeveledParams m}
     ring]
   refine (norm_add_le _ _).trans ?_
   rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hr_nn]
-  unfold linCombErr rescaleNoise
+  unfold linCombErr rescaleNoise rescaleNoiseOfBound
   nlinarith [mul_le_mul_of_nonneg_left hinner hr_nn, hrs_emb j]
 
 private lemma approxAt_dropLevel {m ℓ : ℕ} {P : LeveledParams m} {s_key : Negacyclic ℤ (2 ^ m)}
