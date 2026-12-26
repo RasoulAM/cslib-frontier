@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.BonehBoyenIBE
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
-import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
-import CslibFrontier.Crypto.Computational.DiffieHellman
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -66,7 +64,8 @@ private theorem computableInPolyTime_isCanonicalIdWord_fun {γ : Type} {encIn : 
 variable (P : PairingGroupFamily)
 
 private noncomputable def bb1SimReply (c : BB1SimCaller P) (w : List Bool) : ProbComp (List Bool) :=
-  if isCanonicalIdWord (P.G₀.order c.groupParameters) w && !(w == c.target) then
+  if isCanonicalIdWord (P.G₀.order c.groupParameters) w && !(w == c.target) &&
+      (bb1SimBase P c w != P.G₀.encode c.groupParameters 0) then
     (fun r => bb1SimKeyWord P c w r) <$> P.G₀.sampleExp c.secParam c.groupParameters
   else pure []
 
@@ -77,14 +76,24 @@ private theorem bb1SimHandler_eq (c : BB1SimCaller P) (request : Unit × List Bo
   unfold bb1SimHandler bb1SimReply
   split_ifs <;> simp
 
+private theorem computableInPolyTime_bb1SimBase :
+    ComputableInPolyTime (fun p : BB1SimCaller P × List Bool => bb1SimBase P p.1 p.2)
+      (encProd (encBB1SimCaller P) encBits) encBits := by
+  have _ : ComputableInPolyTime
+      (fun p : BB1SimCaller P × List Bool =>
+        bb1DiffNat (P.G₀.order p.1.groupParameters) p.2 p.1.target)
+      (encProd (encBB1SimCaller P) encBits) encNat := by
+    realize_ppt [bb1DiffNat]
+  realize_ppt [bb1SimBase]
+
 private theorem computableInPolyTime_bb1SimKeyWord :
     ComputableInPolyTime (fun p : BB1SimCaller P × List Bool × ℕ => bb1SimKeyWord P p.1 p.2.1 p.2.2)
       (encProd (encBB1SimCaller P) (encProd encBits encNat)) encBits := by
   have _ : ComputableInPolyTime
-      (fun p : BB1SimCaller P × List Bool × ℕ =>
-        bb1DiffNat (P.G₀.order p.1.groupParameters) p.2.1 p.1.target)
-      (encProd (encBB1SimCaller P) (encProd encBits encNat)) encNat := by
-    realize_ppt [bb1DiffNat]
+      (fun p : BB1SimCaller P × List Bool × ℕ => bb1SimBase P p.1 p.2.1)
+      (encProd (encBB1SimCaller P) (encProd encBits encNat)) encBits :=
+    (computableInPolyTime_bb1SimBase P).comp
+      (ComputableInPolyTime.id'.fst'.prod ComputableInPolyTime.id'.snd'.fst')
   have _ : ComputableInPolyTime
       (fun p : BB1SimCaller P × List Bool × ℕ =>
         bb1InvNat (P.G₀.order p.1.groupParameters) p.2.1 p.1.target)
@@ -98,6 +107,7 @@ private theorem computableInPolyTime_bb1SimKeyWord :
 private theorem isPPTOn_bb1SimReply :
     IsPPTOn (encProd (encBB1SimCaller P) encBits) encBits
       (fun p : BB1SimCaller P × List Bool => bb1SimReply P p.1 p.2) := by
+  have _ := computableInPolyTime_bb1SimBase P
   have _ := computableInPolyTime_bb1SimKeyWord P
   realize_ppt [bb1SimReply]
 
