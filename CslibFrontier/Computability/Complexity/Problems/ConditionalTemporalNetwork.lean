@@ -38,7 +38,7 @@ only has to hold if both of its time-points are executed.
 `ConditionalTemporalNetwork.Membership` proves that all three problems are `PSPACE`-complete, those
 with observations that can only be used later for times in an ordered field or integers.
 `ConditionalTemporalNetwork.Hardness` has the hardness proof for the two problems without labels on
-time-points.
+time-points. `ConditionalTemporalNetwork.Uncertain` has networks with uncertain durations.
 
 Bounds are integers in binary, and times lie in a linearly ordered ring `K`, for example the real
 numbers. The label of a constraint is a list of literals. The proposition `p` is the one that the
@@ -151,6 +151,11 @@ theorem isExecuted {K : Type*} [IntCast K] [LinearOrder K] {N : ConditionalNetwo
 theorem obs_injective {N : ConditionalNetwork} (hN : N.observations.Nodup) :
     Function.Injective N.obs := fun _ _ h =>
   Fin.ext (hN.getElem_inj_iff.mp (congrArg Subtype.val h))
+
+/-- The list has no duplicates if different propositions have different observations. -/
+theorem nodup_of_obs_injective {N : ConditionalNetwork} (hN : Function.Injective N.obs) :
+    N.observations.Nodup :=
+  List.nodup_iff_injective_getElem.mpr fun _ _ h => hN (Subtype.ext h)
 
 section Meets
 
