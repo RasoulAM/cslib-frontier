@@ -807,22 +807,18 @@ private example :
     not_realizes_maliciousGMWAuth_wrongSFE andCircuit gFalse xTrue 0 hne⟩
 
 private example (C : Cslib.Circuits.Circuit Cslib.Circuits.Boolean.signature (2 * 1) (2 * 1)) :
-    let _ : Finite (BoundedAuthState 2 4) := finite_boundedAuthState 2 4
-    let _ : Nonempty (BoundedAuthState 2 4) := nonempty_boundedAuthState 2 4
     let M := gmwCapVal 2 1 1 C
-    let _ : Finite (BoundedAuthState 2 M) := finite_boundedAuthState 2 M
-    let _ : Nonempty (BoundedAuthState 2 M) := nonempty_boundedAuthState 2 M
     (Probability.IsPPTOn (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
       (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
       (IdealFunctionality.wordStep (authGMWPartyPort 2)
-        (WordCodec.ofDecoder (Turing.MultiTapeTM.Decoder.finite (BoundedAuthState 2 4)))
+        (WordCodec.ofDecoder (boundedAuthStateDecoder 2 4))
         fun q => (fAuthGMWBounded 2 4).onInput q.1 q.2)) ∧
     (Probability.IsPPTOn (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
       (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
       (IdealFunctionality.wordStep (authGMWBackPort 2)
-        (WordCodec.ofDecoder (Turing.MultiTapeTM.Decoder.finite (BoundedAuthState 2 4)))
+        (WordCodec.ofDecoder (boundedAuthStateDecoder 2 4))
         (fAuthGMWBounded 2 4).onBackdoor)) ∧
-    (let codec := fun _ _ => WordCodec.ofDecoder (Turing.MultiTapeTM.Decoder.finite (Fin 2 → Bool))
+    (let codec := fun _ _ => WordCodec.ofDecoder (Turing.MultiTapeTM.Decoder.bitString 2)
      let iI := WordInterface.net (authGMWPartyPort 2)
      let iE := WordInterface.protocol (sfePartyPort 2 1 1)
        (WordPort.ofDecoder Turing.MultiTapeTM.Decoder.unit Turing.MultiTapeTM.Decoder.unit)
@@ -831,8 +827,7 @@ private example (C : Cslib.Circuits.Circuit Cslib.Circuits.Boolean.signature (2 
          Cslib.Encoding.encBits)
        (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
        fun x => wordHandle (maliciousGMWAuthHybrid 2 1 1 C) iI iE codec x.1 x.2.1 x.2.2) ∧
-    (let codec := fun _ _ =>
-       WordCodec.ofDecoder (Turing.MultiTapeTM.Decoder.finite (BoundedAuthState 2 M))
+    (let codec := fun _ _ => WordCodec.ofDecoder (boundedAuthStateDecoder 2 M)
      let iI := WordInterface.net (gmwAuthIdealNetPort 2 1 1)
      let iE := WordInterface.net (gmwAuthRealNetPort 2 1 1)
      Probability.IsOraclePPTOn
@@ -841,14 +836,10 @@ private example (C : Cslib.Circuits.Circuit Cslib.Circuits.Boolean.signature (2 
        (Cslib.Encoding.encProd Cslib.Encoding.encBits Cslib.Encoding.encBits)
        fun x =>
          wordHandle (maliciousGMWAuthSim 2 1 1 C) iI iE codec x.1 x.2.1 x.2.2) :=
-  let _ : Finite (BoundedAuthState 2 4) := finite_boundedAuthState 2 4
-  let _ : Nonempty (BoundedAuthState 2 4) := nonempty_boundedAuthState 2 4
-  let M := gmwCapVal 2 1 1 C
-  let _ : Finite (BoundedAuthState 2 M) := finite_boundedAuthState 2 M
-  let _ : Nonempty (BoundedAuthState 2 M) := nonempty_boundedAuthState 2 M
-  ⟨fAuthGMWBounded_onInput_isPPT 2 4, fAuthGMWBounded_onBackdoor_isPPT 2 4,
-    maliciousGMWAuthHybrid_handle_isOraclePPT 2 1 1 C,
-    maliciousGMWAuthSim_handle_isOraclePPT 2 1 1 C⟩
+  ⟨fAuthGMWBounded_onInput_isPPT_of_fixedFinite 2 4,
+    fAuthGMWBounded_onBackdoor_isPPT_of_fixedFinite 2 4,
+    maliciousGMWAuthHybrid_handle_isOraclePPT_of_fixedFinite 2 1 1 C,
+    maliciousGMWAuthSim_handle_isOraclePPT_of_fixedFinite 2 1 1 C⟩
 
 -- Temporary `module` usability clients for the exports of `MaliciousGMW.Certificates` and
 -- `MaliciousGMW.Realize` that have no library client yet.
@@ -880,7 +871,7 @@ private example
   let ctl := gmwAuthRealNetPort 2 1 1
   let hA : (maliciousGMWAuthExecCutSource 2 1 1 ctl).Eligible ctl (dummyAdversary 2 _ _) :=
     ⟨Adversary.isPPT_dummyAdversary 2 ctl, Machine.isReplyBounded_id (WordInterface.net ctl)⟩
-  ⟨maliciousGMWAuthSim_isPPT 2 1 1 C,
+  ⟨maliciousGMWAuthSim_isPPT_of_fixedFinite 2 1 1 C,
     maliciousGMWAuth_emulatesOn 2 1 1 C ctl,
     maliciousGMWAuthBounded_emulatesOn 2 1 1 C ctl,
     maliciousGMWAuth_emulatesOn_execCut 2 1 1 C ctl,
@@ -888,7 +879,8 @@ private example
     isPPT_ideal_exec_maliciousGMWAuth 2 1 1 C ctl hA ∅ ⟨hZ, trivial⟩⟩
 
 private example :
-    (fAuthGMWBounded 2 4).IsPPT (authGMWPartyPort 2) (authGMWBackPort 2) ∧
+    (fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)).IsPPT
+      (sfePartyPort 2 1 1) (sfeBackPort 2) ∧
     (maliciousGMWAuthHybrid 2 1 1 andCircuit).IsPPT (sfePartyPort 2 1 1)
       (WordPort.ofDecoder Turing.MultiTapeTM.Decoder.unit Turing.MultiTapeTM.Decoder.unit)
       (authGMWPartyPort 2) ∧
@@ -896,7 +888,8 @@ private example :
       (WordInterface.net (authGMWPartyPort 2))
       (WordInterface.protocol (sfePartyPort 2 1 1)
         (WordPort.ofDecoder Turing.MultiTapeTM.Decoder.unit Turing.MultiTapeTM.Decoder.unit)) :=
-  ⟨fAuthGMWBounded_isPPT 2 4, maliciousGMWAuthHybrid_isPPT 2 1 1 andCircuit,
+  ⟨fsfe_circuitFunctionality_isPPT_of_fixedFinite 2 1 1 andCircuit,
+    maliciousGMWAuthHybrid_isPPT_of_fixedFinite 2 1 1 andCircuit,
     maliciousGMWAuthHybrid_isReplyBounded 2 1 1 andCircuit⟩
 
 /-- Smoke test for both-honest exact simulation of `authGMW2Protocol`: bounded simulator, zero
