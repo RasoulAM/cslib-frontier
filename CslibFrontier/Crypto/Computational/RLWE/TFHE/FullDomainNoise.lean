@@ -351,7 +351,10 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_shift_eq_one
   have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
     hq_odd hq_br hq_ks hq_pf hq_out s_in S hS' cbk e_br0 e_br1 em0 em1 eb0 eb1 hcbk
     he_br0 he_br1 hem0 heb0 hem1 heb1 ksk e_ksk hksk he_ksk f _ (m + (d : ZMod (2 * d))) _ _
-    outMsg' hct (exists_odd_halfModulus_scaled_le hq_odd m he₀_bd)
+    outMsg' hct (by
+      have hsc := exists_halfModulus_scaled_le (q := q) m he₀_bd
+      rw [Nat.odd_iff.mp hq_odd, Nat.cast_one, mul_one] at hsc
+      exact hsc)
     (fun δ hδ => hflat' δ (hδ.trans (add_le_add le_rfl
       (div_le_div_of_nonneg_right (add_le_add le_rfl (Nat.cast_le.mpr hW)) (by norm_num)))))
     (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q (Nat.add_le_add_left hW 1)) _)
