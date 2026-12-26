@@ -114,6 +114,8 @@ real `P`.
 
 * `Cslib.ForMathlib.LTISystem.dotProduct_positiveRealMatrix_mulVec`,
   `Cslib.ForMathlib.LTISystem.storage_rate_le_of_positiveReal`
+* `Cslib.ForMathlib.LTISystem.posSemidef_neg_positiveRealMatrix_of_add_smul_one`: a certificate
+  with a decay rate is a certificate.
 * `Cslib.ForMathlib.LTISystem.isPassive_of_positiveReal`: the positive-real lemma, soundness, time
   domain.
 * `Cslib.ForMathlib.LTISystem.dotProduct_mulVec_le_exp_of_positiveReal`: exponential decay of the
@@ -191,6 +193,25 @@ theorem storage_rate_le_of_positiveReal (hM : (-positiveRealMatrix S P).PosSemid
   have h := hM.dotProduct_mulVec_nonneg (Sum.elim x u)
   rw [star_trivial, neg_mulVec, dotProduct_neg, dotProduct_positiveRealMatrix_mulVec S] at h
   linarith
+
+omit [Fintype m] in
+/-- A positive-real certificate with a decay rate `α ≥ 0` is one without: the matrix of `S` is
+negative semidefinite if that of `S` with `A + α` is, for `P ⪰ 0`. -/
+theorem posSemidef_neg_positiveRealMatrix_of_add_smul_one [DecidableEq n] {α : ℝ} (hα : 0 ≤ α)
+    (hP : P.PosSemidef)
+    (hM : (-positiveRealMatrix { S with A := S.A + α • 1 } P).PosSemidef) :
+    (-positiveRealMatrix S P).PosSemidef := by
+  have hE : (fromBlocks P 0 0 0 : Matrix (n ⊕ m) (n ⊕ m) ℝ).PosSemidef := by
+    have := hP.conjTranspose_mul_mul_same (fromCols 1 0 : Matrix n (n ⊕ m) ℝ)
+    rw [conjTranspose_fromCols_eq_fromRows_conjTranspose, fromRows_mul, fromRows_mul_fromCols]
+      at this
+    simpa using this
+  have h : -positiveRealMatrix S P =
+      -positiveRealMatrix { S with A := S.A + α • 1 } P + (2 * α) • fromBlocks P 0 0 0 := by
+    ext (i | i) (j | j) <;> simp [positiveRealMatrix, add_mul, mul_add]
+    ring
+  rw [h]
+  exact hM.add (hE.smul (by positivity))
 
 /-! ### Time domain -/
 

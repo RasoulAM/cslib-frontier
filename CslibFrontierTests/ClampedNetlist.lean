@@ -20,7 +20,8 @@ output of an untrusted generator, is checked by the kernel (`decide +kernel`).
 * **A two-stage amplifier** (`ampText`, three capacitors, negative feedback through a filter) whose
   output is clamped: any two trajectories with the same input approach each other at `400` per
   second. The rate is low because a clamp that holds the output opens the feedback loop, and the
-  first stage alone has a time constant of 1 ms.
+  first stage alone has a time constant of 1 ms. With rails at `±5` V (`rails`) a trajectory
+  exists from a start far beyond them, and every trajectory converges to a steady state.
 * **A clamp at a node without a capacitor** (`rcText`), where the clamp voltage depends on the clamp
   current at once. The circuit has trajectories: with a 1 kΩ resistor as the clamp,
   `rc_trajectory` is one that is not constant.
@@ -108,6 +109,32 @@ theorem ampCert_check : ampCert.check amp 4 0 = true := by decide +kernel
 nondecreasing law the clamp at its output follows. -/
 theorem amp_settles : amp.SettlesWithClamp 4 0 400 := by
   simpa [ampCert] using ClampCert.settlesWithClamp_of_check ampCert_check
+
+/-- Rails at `±5` V behind 1 Ω: no current between them, then 1 A for each volt beyond. -/
+noncomputable def rails (v : ℝ) : ℝ := max (v - 5) 0 + min (v + 5) 0
+
+theorem rails_monotone : Monotone rails := fun _ _ h =>
+  add_le_add (max_le_max_right _ (by linarith)) (min_le_min_right _ (by linarith))
+
+theorem rails_lipschitz : LipschitzWith 2 rails := by
+  have h₁ : LipschitzWith 1 fun v : ℝ => v - 5 := LipschitzWith.of_dist_le_mul fun x y => by simp
+  have h₂ : LipschitzWith 1 fun v : ℝ => v + 5 := LipschitzWith.of_dist_le_mul fun x y => by simp
+  exact ((h₁.max_const 0).add (h₂.min_const 0)).weaken one_add_one_eq_two.le
+
+theorem rails_regular : Cslib.ForMathlib.IsRegularLaw fun _ => rails :=
+  ⟨fun _ _ => rails_monotone, fun _ => continuousOn_const,
+    fun _ => ⟨2, fun _ _ => rails_lipschitz.lipschitzOnWith⟩⟩
+
+/-- With these rails, a trajectory starts from any capacitor charges, here those of `100` V at every
+node, far beyond the rails. -/
+example : ∃ φ i, amp.IsClampedTrajectoryOn 4 0 (fun _ => rails) 0 φ i (Ici 0) ∧
+    (amp.withClamp 4 0).stored (φ 0) (i 0) = (amp.withClamp 4 0).stored (fun _ => 100) 0 :=
+  ampCert.exists_isClampedTrajectoryOn ampCert_check rails_regular continuousOn_const _ _
+
+/-- With these rails and any constant source voltage, there is a steady state, and every trajectory
+converges to it. -/
+example (u : Fin 1 → ℝ) := ampCert.exists_steady ampCert_check rails_monotone
+  rails_lipschitz.continuous u
 
 /-- A storage matrix with one wrong entry is rejected. -/
 example : ({ ampCert with storage := { ampCert.storage with
