@@ -36,6 +36,8 @@ amplitude and real-matrix factorization helpers.
 
 ## Main results
 
+* `Cslib.Circuits.Frontier.exists_run_glue_cut_factorization` factors the full transition amplitude
+  of a circuit, including unobserved output qubits, over assignments to crossing wires.
 * `Cslib.Circuits.Frontier.quantumAcceptProb_nonneg`,
   `Cslib.Circuits.Frontier.quantumAcceptProb_le_one`,
   `Cslib.Circuits.Frontier.norm_phaseState`: range and unit-norm properties of quantum observables.
@@ -75,87 +77,58 @@ theorem amplitude_cut_factorization {V_fin E_fin W : Type}
             Ψ (XPᶜ.domRestrict x) (YPᶜ.domRestrict y) τ := by
   classical
   intro XP YP Ecut
-  let Ein : Set E_fin := {e | G.src e ∈ P ∧ G.tgt e ∈ P}
-  let Eout : Set E_fin := {e | G.src e ∉ P ∧ G.tgt e ∉ P}
-  -- Equivalence `(E_fin → Bool) ≃ (Ecut → Bool) × ((Ein → Bool) × (Eout → Bool))`.
-  have hpart_e (e : E_fin) :
-      (e ∈ Ecut ∧ e ∉ Ein ∧ e ∉ Eout) ∨
-        (e ∉ Ecut ∧ e ∈ Ein ∧ e ∉ Eout) ∨
-        (e ∉ Ecut ∧ e ∉ Ein ∧ e ∈ Eout) := by
-    simp only [Ecut, Ein, Eout, Multigraph.mem_edgeCut, mem_ofPred_eq]
-    by_cases hs : G.src e ∈ P <;> by_cases ht : G.tgt e ∈ P <;> tauto
-  let glueE (τ : Ecut → Bool) (γ_in : Ein → Bool) (γ_out : Eout → Bool) (e : E_fin) : Bool :=
-    if hc : e ∈ Ecut then τ ⟨e, hc⟩
-    else if hi : e ∈ Ein then γ_in ⟨e, hi⟩
-    else if ho : e ∈ Eout then γ_out ⟨e, ho⟩
-    else false
-  let eqvE : (E_fin → Bool) ≃ (Ecut → Bool) × ((Ein → Bool) × (Eout → Bool)) :=
-    { toFun := fun γ => (Ecut.domRestrict γ, (Ein.domRestrict γ, Eout.domRestrict γ))
-      invFun := fun p => glueE p.1 p.2.1 p.2.2
-      left_inv := fun γ => funext fun e => by
-        rcases hpart_e e with ⟨hc, _, _⟩ | ⟨hc, hi, _⟩ | ⟨hc, hi, ho⟩ <;>
-          simp only [glueE, *, ↓reduceDIte, Set.domRestrict_apply]
-      right_inv := fun ⟨τ, γ_in, γ_out⟩ =>
-        Prod.ext
-          (funext fun ⟨e, hc⟩ => by simp only [Set.domRestrict_apply, glueE, hc, ↓reduceDIte])
-          (Prod.ext (funext fun ⟨e, hi⟩ => by
-            rcases hpart_e e with ⟨_, hni, _⟩ | ⟨hc, _, _⟩ | ⟨_, hni, _⟩
-            · exact absurd hi hni
-            · simp only [Set.domRestrict_apply, glueE, hc, hi, ↓reduceDIte]
-            · exact absurd hi hni)
-          (funext fun ⟨e, ho⟩ => by
-            rcases hpart_e e with ⟨_, _, hno⟩ | ⟨_, _, hno⟩ | ⟨hc, hi, _⟩
-            · exact absurd ho hno
-            · exact absurd ho hno
-            · simp only [Set.domRestrict_apply, glueE, hc, hi, ho, ↓reduceDIte])) }
-  let x0P (xP : XP → Bool) : W → Bool := fun q => if hq : q ∈ XP then xP ⟨q, hq⟩ else false
-  let y0P (yP : YP → Bool) : W → Bool := fun q => if hq : q ∈ YP then yP ⟨q, hq⟩ else false
-  let x0Pc (xPc : ↥XPᶜ → Bool) : W → Bool := fun q => if hq : q ∈ XPᶜ then xPc ⟨q, hq⟩ else false
-  let y0Pc (yPc : ↥YPᶜ → Bool) : W → Bool := fun q => if hq : q ∈ YPᶜ then yPc ⟨q, hq⟩ else false
+  -- First split off the crossing wires. On the complement either endpoint determines the side.
+  let Ein : Set ↥Ecutᶜ := {e | G.src e.val ∈ P}
+  let split := Equiv.piEquivPiSubtypeProd (· ∈ Ecut) fun _ => Bool
+  let sides := Equiv.piEquivPiSubtypeProd (· ∈ Ein) fun _ => Bool
+  let cut := split.trans (Equiv.prodCongr (Equiv.refl _) sides)
+  let glue (τ : Ecut → Bool) (l : Ein → Bool) (r : ↥Einᶜ → Bool) :=
+    split.symm (τ, sides.symm (l, r))
+  have side {v e} (he : e ∈ G.incidenceSet v) (hc : e ∉ Ecut) :
+      (⟨e, hc⟩ : ↥Ecutᶜ) ∈ Ein ↔ v ∈ P := by
+    change G.src e ∈ P ↔ v ∈ P
+    rcases he with h | h
+    · rw [h]
+    · rw [← h]
+      exact not_not.mp (mt Multigraph.mem_edgeCut.mpr hc)
+  let pad (S : Set W) (x : S → Bool) (q : W) := if h : q ∈ S then x ⟨q, h⟩ else false
+  have localize (T : Set V_fin) {v} (hv : v ∈ T) {x y : W → Bool} {γ δ : E_fin → Bool}
+      (hag : Set.EqOn γ δ (G.incidenceSet v)) :
+      F v x y γ = F v
+        (pad {q | inVert q ∈ T} ({q | inVert q ∈ T}.domRestrict x))
+        (pad {q | outVert q ∈ T} ({q | outVert q ∈ T}.domRestrict y)) δ := by
+    have hp (f : W ↪ V_fin) (z : W → Bool) (q : W) (hq : f q = v) :
+        z q = pad {i | f i ∈ T} ({i | f i ∈ T}.domRestrict z) q := by
+      simp [pad, hq, hv]
+    exact (hloc_in v x _ y γ (hp inVert x)).trans <|
+      (hloc_out v _ y _ γ (hp outVert y)).trans (hloc_edge v _ _ γ δ hag)
   let Φ (xP : XP → Bool) (yP : YP → Bool) (τ : Ecut → Bool) : ℂ :=
-    ∑ γ_in : Ein → Bool, ∏ v ∈ Finset.univ.filter (· ∈ P),
-      F v (x0P xP) (y0P yP) (glueE τ γ_in fun _ => false)
+    ∑ l : Ein → Bool, ∏ v ∈ Finset.univ.filter (· ∈ P),
+      F v (pad XP xP) (pad YP yP) (glue τ l fun _ => false)
   let Ψ (xPc : ↥XPᶜ → Bool) (yPc : ↥YPᶜ → Bool) (τ : Ecut → Bool) : ℂ :=
-    ∑ γ_out : Eout → Bool, ∏ v ∈ Finset.univ.filter (· ∉ P),
-      F v (x0Pc xPc) (y0Pc yPc) (glueE τ (fun _ => false) γ_out)
+    ∑ r : ↥Einᶜ → Bool, ∏ v ∈ Finset.univ.filter (· ∉ P),
+      F v (pad XPᶜ xPc) (pad YPᶜ yPc) (glue τ (fun _ => false) r)
   refine ⟨Φ, Ψ, fun x y => ?_⟩
-  rw [hcontract y x,
-    ← Fintype.sum_equiv eqvE.symm (fun p => ∏ v : V_fin, F v x y (eqvE.symm p)) _ (fun _ => rfl),
-    Fintype.sum_prod_type]
+  rw [hcontract y x, ← cut.symm.sum_comp (fun γ => ∏ v, F v x y γ), Fintype.sum_prod_type]
   refine Finset.sum_congr rfl fun τ _ => ?_
   dsimp only [Φ, Ψ]
   rw [Fintype.sum_prod_type, Finset.sum_mul_sum]
-  refine Finset.sum_congr rfl fun γ_in _ => Finset.sum_congr rfl fun γ_out _ => ?_
+  refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun r _ => ?_
+  change (∏ v, F v x y (glue τ l r)) = _
   rw [← Finset.prod_filter_mul_prod_filter_not Finset.univ (· ∈ P)]
   congr 1
   · refine Finset.prod_congr rfl fun v hv => ?_
     have hvP : v ∈ P := (Finset.mem_filter.mp hv).2
-    exact (hloc_in v x (x0P (XP.domRestrict x)) y (glueE τ γ_in γ_out) fun q hq => by
-        have hqP : q ∈ XP := show inVert q ∈ P from hq.symm ▸ hvP
-        simp only [x0P, hqP, ↓reduceDIte, Set.domRestrict_apply]).trans <|
-      (hloc_out v (x0P (XP.domRestrict x)) y (y0P (YP.domRestrict y))
-        (glueE τ γ_in γ_out) fun q hq => by
-          have hqP : q ∈ YP := show outVert q ∈ P from hq.symm ▸ hvP
-          simp only [y0P, hqP, ↓reduceDIte, Set.domRestrict_apply]).trans <|
-      hloc_edge v (x0P (XP.domRestrict x)) (y0P (YP.domRestrict y))
-        (glueE τ γ_in γ_out) (glueE τ γ_in fun _ => false) fun e he => by
-          have hnot_out : e ∉ Eout := he.elim (fun hs h => h.1 (hs.symm ▸ hvP))
-            (fun ht h => h.2 (ht.symm ▸ hvP))
-          simp only [glueE, hnot_out, ↓reduceDIte]
+    refine localize P hvP fun e he => ?_
+    by_cases hc : e ∈ Ecut
+    · simp [glue, split, Equiv.piEquivPiSubtypeProd_symm_apply, hc]
+    · simp [glue, split, sides, Equiv.piEquivPiSubtypeProd_symm_apply, hc, (side he hc).mpr hvP]
   · refine Finset.prod_congr rfl fun v hv => ?_
-    have hvPc : v ∉ P := (Finset.mem_filter.mp hv).2
-    exact (hloc_in v x (x0Pc (XPᶜ.domRestrict x)) y (glueE τ γ_in γ_out) fun q hq => by
-        have hqPc : q ∈ XPᶜ := show inVert q ∉ P from hq.symm ▸ hvPc
-        simp only [x0Pc, hqPc, ↓reduceDIte, Set.domRestrict_apply]).trans <|
-      (hloc_out v (x0Pc (XPᶜ.domRestrict x)) y (y0Pc (YPᶜ.domRestrict y))
-        (glueE τ γ_in γ_out) fun q hq => by
-          have hqPc : q ∈ YPᶜ := show outVert q ∉ P from hq.symm ▸ hvPc
-          simp only [y0Pc, hqPc, ↓reduceDIte, Set.domRestrict_apply]).trans <|
-      hloc_edge v (x0Pc (XPᶜ.domRestrict x)) (y0Pc (YPᶜ.domRestrict y))
-        (glueE τ γ_in γ_out) (glueE τ (fun _ => false) γ_out) fun e he => by
-          have hnot_in : e ∉ Ein := he.elim (fun hs h => hvPc (hs ▸ h.1))
-            (fun ht h => hvPc (ht ▸ h.2))
-          simp only [glueE, hnot_in, ↓reduceDIte]
+    have hvP : v ∉ P := (Finset.mem_filter.mp hv).2
+    refine localize Pᶜ hvP fun e he => ?_
+    by_cases hc : e ∈ Ecut
+    · simp [glue, split, Equiv.piEquivPiSubtypeProd_symm_apply, hc]
+    · simp [glue, split, sides, Equiv.piEquivPiSubtypeProd_symm_apply, hc, mt (side he hc).mp hvP]
 
 /-- Acceptance probability of measuring qubit `q_out` in `|1⟩` (`true`) after running `C` on
 `|Quantum.glue e x x₀⟩`. -/
@@ -218,27 +191,16 @@ theorem norm_phaseState {n N : ℕ} (Q : Matrix (Fin n) (Fin n) (ZMod 2))
       one_pow]
   nlinarith [norm_nonneg ψ]
 
-private theorem exists_lift_domRestrict {n N : ℕ} {α : Type*}
-    (e : Fin n ↪ Fin N) (x₀ : Fin N → Bool) {A : Set (Fin N)} (heA : Set.range e ⊆ A)
-    (Q_sub : Set ↥A) {T : Set (Fin n)}
-    (hQT : ∀ i : Fin n, (⟨e i, heA ⟨i, rfl⟩⟩ : ↥A) ∈ Q_sub → i ∈ T)
-    (inp : α → Fin n → Bool) (proj : α → T → Bool)
-    (hinp : ∀ z (i : T), inp z i.val = proj z i) :
-    ∃ liftQ : (T → Bool) → (Q_sub → Bool),
-      ∀ z : α, Q_sub.domRestrict (A.domRestrict (Quantum.glue e (inp z) x₀)) = liftQ (proj z) := by
-  have hmem (q : Q_sub) (hq : ∃ i : Fin n, e i = q.val.val) : Classical.choose hq ∈ T :=
-    hQT _ ((Subtype.ext (Classical.choose_spec hq) :
-      (⟨e (Classical.choose hq), heA ⟨_, rfl⟩⟩ : ↥A) = q.val).symm ▸ q.property)
-  refine ⟨fun a q => open Classical in
-    if hq : ∃ i : Fin n, e i = q.val then a ⟨Classical.choose hq, hmem q hq⟩
-    else x₀ q.val.val, fun z => funext fun q => ?_⟩
-  simp only [Set.domRestrict_apply]
-  by_cases hq : ∃ i : Fin n, e i = q.val.val
-  · simp only [hq, ↓reduceDIte, ← hinp z ⟨Classical.choose hq, hmem q hq⟩]
-    exact (congrArg (Quantum.glue e (inp z) x₀) (Classical.choose_spec hq)).symm.trans
-      (Quantum.glue_apply_emb e (inp z) x₀ (Classical.choose hq))
-  · simp only [hq, ↓reduceDIte]
-    exact Quantum.glue_of_not e _ x₀ fun i hi => hq ⟨i, hi⟩
+/-- On any family of qubits `u`, the input glued into `e` depends only on the coordinates
+in `T` if these contain every coordinate that maps to a qubit in that family. -/
+theorem exists_lift_glue {n N : ℕ} {α : Type*} {T : Set (Fin n)}
+    (e : Fin n ↪ Fin N) (x₀ : Fin N → Bool) (u : α → Fin N)
+    (hu : ∀ j i, e i = u j → i ∈ T) :
+    ∃ lift : (T → Bool) → α → Bool, ∀ x : Fin n → Bool,
+      (fun j => Quantum.glue e x x₀ (u j)) = lift (T.domRestrict x) := by
+  refine ⟨fun a j => if h : ∃ i, e i = u j then a ⟨h.choose, hu j _ h.choose_spec⟩ else x₀ (u j),
+    fun x => funext fun j => ?_⟩
+  by_cases h : ∃ i, e i = u j <;> simp [Quantum.glue, h]
 
 /-- Given `Q_sub ⊆ ↥A` inducing `S = {i : Fin n | ⟨e i, _⟩ ∈ Q_sub}`, restricting
 `Quantum.glue e (glueS (a, b)) x₀` to `Q_sub` depends only on `a : S → Bool` and restricting to
@@ -255,16 +217,63 @@ theorem exists_lift_domRestrict_glue {n N : ℕ}
       (∀ (a : S → Bool) (b : ↥Sᶜ → Bool),
         Q_subᶜ.domRestrict (A.domRestrict (Quantum.glue e (glueS (a, b)) x₀)) = liftPc b) := by
   intro S glueS
-  obtain ⟨liftP, hP⟩ := exists_lift_domRestrict (T := S) e x₀ heA Q_sub (fun _ h => h)
-    glueS Prod.fst fun ⟨a, b⟩ i => by
-      simp only [glueS, Equiv.piEquivPiSubtypeProd_symm_apply, i.property, ↓reduceDIte]
-  obtain ⟨liftPc, hPc⟩ := exists_lift_domRestrict (T := Sᶜ) e x₀ heA Q_subᶜ (fun _ h => h)
-    glueS Prod.snd fun ⟨a, b⟩ i => by
-      have hni : i.val ∉ S := i.property
-      simp only [glueS, Equiv.piEquivPiSubtypeProd_symm_apply, hni, ↓reduceDIte]; rfl
-  exact ⟨liftP, liftPc, fun a b => hP (a, b), fun a b => hPc (a, b)⟩
+  obtain ⟨liftP, hP⟩ := exists_lift_glue (T := S) e x₀ (fun q : Q_sub => q.val.val)
+    fun q i h => show (⟨e i, heA ⟨i, rfl⟩⟩ : ↥A) ∈ Q_sub from
+      (Subtype.ext h : (⟨e i, heA ⟨i, rfl⟩⟩ : ↥A) = q.val).symm ▸ q.property
+  obtain ⟨liftPc, hPc⟩ := exists_lift_glue (T := Sᶜ) e x₀ (fun q : ↥Q_subᶜ => q.val.val)
+    fun q i h => show (⟨e i, heA ⟨i, rfl⟩⟩ : ↥A) ∈ Q_subᶜ from
+      (Subtype.ext h : (⟨e i, heA ⟨i, rfl⟩⟩ : ↥A) = q.val).symm ▸ q.property
+  refine ⟨liftP, liftPc, fun a b => (hP (glueS (a, b))).trans ?_,
+    fun a b => (hPc (glueS (a, b))).trans ?_⟩
+  · exact congrArg (fun p => liftP p.1) (glueS.symm_apply_apply (a, b))
+  · exact congrArg (fun p => liftPc p.2) (glueS.symm_apply_apply (a, b))
 
-/-! ### Core single-cut bounds from `CappedWireNet` -/
+open Classical in
+/-- **Full transition-amplitude factorization.** The input split `X` is induced by the active
+input vertices. The output split `Y` puts every inactive qubit on the left, since its input is
+fixed by `x₀`. This preserves the original crossing-wire budget even when those outputs are
+observed, or left as arbitrary garbage. No unitarity of the inactive factors is needed. -/
+theorem exists_run_glue_cut_factorization {n N : ℕ}
+    {C : Quantum.Circuit N} {e : Fin n ↪ Fin N} (x₀ : Fin N → Bool)
+    {A : Set (Fin N)} (heA : Set.range e ⊆ A)
+    {M : Matrix (↥A → Bool) (↥A → Bool) ℂ}
+    {inactM : {q : Fin N // q ∉ A} → Matrix Bool Bool ℂ}
+    (hsplit : ∀ y x : Fin N → Bool,
+      (C.matrix : Matrix _ _ ℂ) y x = M (A.domRestrict y) (A.domRestrict x) *
+        ∏ q : {q : Fin N // q ∉ A}, inactM q (y q.val) (x q.val))
+    {V E : Type} [Fintype V] [Fintype E] [DecidableEq E]
+    (G : Multigraph V E) (inVert outVert : ↥A ↪ V)
+    (F : V → (↥A → Bool) → (↥A → Bool) → (E → Bool) → ℂ)
+    (hcontract : ∀ y x : ↥A → Bool, M y x = ∑ γ : E → Bool, ∏ v : V, F v x y γ)
+    (hloc_in : ∀ v x₁ x₂ y γ, (∀ q, inVert q = v → x₁ q = x₂ q) → F v x₁ y γ = F v x₂ y γ)
+    (hloc_out : ∀ v x y₁ y₂ γ, (∀ q, outVert q = v → y₁ q = y₂ q) → F v x y₁ γ = F v x y₂ γ)
+    (hloc_edge : ∀ v x y γ₁ γ₂, Set.EqOn γ₁ γ₂ (G.incidenceSet v) → F v x y γ₁ = F v x y γ₂)
+    (P : Set V) :
+    let X : Set (Fin n) := {i | inVert ⟨e i, heA ⟨i, rfl⟩⟩ ∈ P}
+    let Y : Set (Fin N) := {q | ∀ h : q ∈ A, outVert ⟨q, h⟩ ∈ P}
+    ∃ (Φ : (X → Bool) → (Y → Bool) → (G.edgeCut P → Bool) → ℂ)
+      (Ψ : (↥Xᶜ → Bool) → (↥Yᶜ → Bool) → (G.edgeCut P → Bool) → ℂ),
+      ∀ (a : X → Bool) (b : ↥Xᶜ → Bool) (y : Fin N → Bool),
+        (C.run (Quantum.glue e
+          ((Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool).symm (a, b)) x₀)).ofLp y =
+          ∑ τ, Φ a (Y.domRestrict y) τ * Ψ b (Yᶜ.domRestrict y) τ := by
+  intro X Y
+  obtain ⟨Φ, Ψ, hamp⟩ := amplitude_cut_factorization G inVert outVert F
+    hcontract hloc_in hloc_out hloc_edge P
+  obtain ⟨lf, rt, hlf, hrt⟩ := exists_lift_domRestrict_glue e x₀ heA {q | inVert q ∈ P}
+  let left (q : {q : ↥A // outVert q ∈ P}) : Y := ⟨q.val, fun _ => q.property⟩
+  let right (q : {q : ↥A // outVert q ∉ P}) : ↥Yᶜ := ⟨q.val, fun h => q.property (h q.val.property)⟩
+  let idle (q : {q : Fin N // q ∉ A}) : Y := ⟨q.val, fun h => (q.property h).elim⟩
+  refine ⟨fun a y τ => Φ (lf a) (y ∘ left) τ * ∏ q, inactM q (y (idle q)) (x₀ q.val),
+    fun b y τ => Ψ (rt b) (y ∘ right) τ, fun a b y => ?_⟩
+  rw [Quantum.Circuit.run, Quantum.Circuit.eval_ket_apply, hsplit, hamp]
+  erw [hlf, hrt]
+  rw [Finset.sum_mul]
+  refine Finset.sum_congr rfl fun τ _ => ?_
+  rw [mul_right_comm]
+  refine congrArg (· * _) (congrArg (_ * ·) (Finset.prod_congr rfl fun q _ => ?_))
+  exact congrArg (inactM q (y q.val))
+    (Quantum.glue_of_not e _ x₀ fun i hi => q.property (heA ⟨i, hi⟩))
 
 /-- Real left factor matrix splitting a complex family `Φ` into real and negated imaginary parts. -/
 def realCutLeft {α ι : Type*} (Φ : α → ι → ℂ) : Matrix α (ι × Bool) ℝ :=
