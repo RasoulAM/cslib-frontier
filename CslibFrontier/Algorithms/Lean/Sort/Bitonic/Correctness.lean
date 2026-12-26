@@ -82,7 +82,7 @@ private theorem monotone_append [Preorder κ] {n m : ℕ} {first : Fin n → κ}
   · simpa only [Fin.append_right] using hsecond (Nat.le_of_add_le_add_left hij)
 
 /-- Projected keys of the two halves after one layer are the pointwise minima and maxima. -/
-private theorem compareLayer_halves [LinearOrder κ] (key : α → κ) {n : ℕ} (ascending : Bool)
+theorem compareLayer_halves [LinearOrder κ] (key : α → κ) {n : ℕ} (ascending : Bool)
     (input : Fin (n + n) → α) :
     let first := key ∘ input ∘ Fin.castAdd n
     let second := key ∘ input ∘ Fin.natAdd n

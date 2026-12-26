@@ -25,6 +25,7 @@ not a stable sorting algorithm.
 ## Main definitions
 
 * `Cslib.BitonicSort.arity`: the power-of-two number of records, with a definitional split.
+* `Cslib.BitonicSort.numBitonicLayers`: number of parallel comparator layers `d * (d + 1) / 2`.
 * `Cslib.BitonicSort.IsBitonic`: the four-point lattice invariant used by bitonic merge.
 * `Cslib.BitonicSort.compareLayer`: one layer of independent comparisons.
 * `Cslib.BitonicSort.merge`: recursively merge a bitonic tuple.
@@ -38,6 +39,8 @@ not a stable sorting algorithm.
 
 * `Cslib.BitonicSort.compareLayer_perm`, `Cslib.BitonicSort.merge_perm`, and
   `Cslib.BitonicSort.sort_perm`: each stage preserves the multiset of complete records.
+* `Cslib.BitonicSort.two_mul_numBitonicLayers`, `Cslib.BitonicSort.numBitonicLayers_succ`:
+  closed-form and recursive identities for `numBitonicLayers`.
 * `Cslib.BitonicSort.get_mergeVector`, `Cslib.BitonicSort.get_sortVector`: the stored vectors
   agree with `merge` and `sort`.
 * `Cslib.BitonicSort.sort_eq_sortImpl`: proved compiler replacement, so from depth 2 on
@@ -75,6 +78,34 @@ the records of leaf `q` end at most at `arity d`. -/
 theorem two_mul_add_two_le_arity {d q : ℕ} (hd : 1 ≤ d) (hq : q < 2 ^ (d - 1)) :
     2 * q + 2 ≤ arity d := by
   rw [arity_eq_two_pow, ← Nat.sub_add_cancel hd, Nat.pow_succ]
+  omega
+
+/-- Exact number of parallel comparator layers in Batcher's bitonic sort of `2 ^ d`. -/
+def numBitonicLayers (d : ℕ) : ℕ := d * (d + 1) / 2
+
+/-- Closed form `2 * numBitonicLayers d = d * (d + 1)`. -/
+theorem two_mul_numBitonicLayers (d : ℕ) : 2 * numBitonicLayers d = d * (d + 1) := by
+  have hdvd : ∀ k : ℕ, 2 ∣ k * (k + 1) := by
+    intro k
+    induction k with
+    | zero => exact ⟨0, rfl⟩
+    | succ k ih =>
+      obtain ⟨m, hm⟩ := ih
+      refine ⟨m + (k + 1), ?_⟩
+      rw [show k + 1 + 1 = k + 2 from rfl, Nat.mul_add (k + 1) k 2,
+        Nat.mul_comm (k + 1) k, Nat.mul_comm (k + 1) 2, hm]
+      omega
+  exact Nat.mul_div_cancel' (hdvd d)
+
+/-- Recursive identity `numBitonicLayers (d + 1) = numBitonicLayers d + (d + 1)`. -/
+theorem numBitonicLayers_succ (d : ℕ) :
+    numBitonicLayers (d + 1) = numBitonicLayers d + (d + 1) := by
+  have h1 := two_mul_numBitonicLayers d
+  have h2 := two_mul_numBitonicLayers (d + 1)
+  have h3 : (d + 1) * (d + 1 + 1) = d * (d + 1) + 2 * (d + 1) := by
+    rw [show d + 1 + 1 = d + 2 from rfl, Nat.mul_add (d + 1) d 2,
+      Nat.mul_comm (d + 1) d, Nat.mul_comm (d + 1) 2]
+  rw [h3] at h2
   omega
 
 /-- Four-point lattice invariant for bitonic merge. The four indices are in cyclic order;
