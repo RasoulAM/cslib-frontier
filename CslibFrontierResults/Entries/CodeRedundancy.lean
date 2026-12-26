@@ -46,7 +46,8 @@ register_result "code-redundancy-and-markov-prefix-codes" where
     (via Kraft's inequality; without the prefix condition it can be -1). Defines Markov's \
     languages K(i, n) over {0, 1} (Bool) by the recursion of p. 591 and proves the stated \
     word length n i + 1, the count of i letters 1, that K(n) is a prefix code, and that K(n) \
-    is overlap-free, as Theorem 11.5(2) needs for K(2). Theorem 11.5 itself (the asymptotic \
-    bounds (1)–(3), cited to Levenshtein and Markov) is not formalized, nor are the count \
+    is overlap-free, as Theorem 11.5(2) needs for K(2). Theorem 11.5(1)–(2) (the asymptotic \
+    bounds cited to Levenshtein and Markov) are not formalized (11.5(3) is \
+    solid-code-redundancy-lower-bound), nor are the count \
     |K(i, n)| = binom(n i + 1, i) / (n i + 1), the completeness claim, or the limit computation \
     for K(2)."
