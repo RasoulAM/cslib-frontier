@@ -77,6 +77,8 @@ In addition, this file provides:
 * `TreeSchedule.TreeState.rehashSubtreeDelete`: post-deletion subtree-splicing construction
   (`Algorithm 3` prefix step + `rehashSubtreeOfPre`) under seeds validated solely on
   `(P.paddedDom d).erase z`.
+* `TreeSchedule.TreeState.DeletePreSplicePost`: pure pre-splice postcondition for the `2 ≤ ℓ₀`
+  prefix-deletion state after removing the deleted or popped key from `WaitingList(ℓ₀, u₀)`.
 * `TreeSchedule.TreeState.LocalizedSubtreeRepair`: localized repair postcondition witness (stating
   equality of returned `TreeState` components off `InSubtree ℓ₀ u₀` and off strict ancestors)
   shared by `wellFormedPadded_rawInsertFresh` and `wellFormedPadded_rawDeleteMem`.
@@ -89,6 +91,9 @@ In addition, this file provides:
 
 * `TreeSchedule.TreeState.rehashSubtreeDelete_spec`: bundled `SplicePost` preservation and
   returned-state-component equality for `rehashSubtreeDelete`.
+* `TreeSchedule.TreeState.rehashSubtreeDelete_preSplice_spec`: exposes the `2 ≤ ℓ₀` prefix-deletion
+  witness key, `deleteAndGetQuotient` payload, and `DeletePreSplicePost` (including exact
+  `rehashSubtreeOfPre = rehashSubtreeDelete` equality across all valid replacement seeds).
 * `TreeSchedule.TreeState.wellFormedPadded_rawInsertFresh`,
   `TreeSchedule.TreeState.wellFormedPadded_rawDeleteMem`: internal `WellFormedPadded` preservation
   and localized subtree seed- and node-preservation clauses.
@@ -306,8 +311,9 @@ private noncomputable def deletePreMidState
 
 private structure DeletePreMidSpec
     (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
-    (st st_mid : P.TreeState) (d : P.PaddedDict) (sl_mid : Fin P.paddedUniv → ℕ)
-    (z : Fin P.paddedUniv) (ℓ₀ : ℕ) (hℓ₀ : ℓ₀ ≤ P.depth) (u₀ : Fin (P.numNodes ℓ₀)) : Prop where
+    (st st_mid : P.TreeState) (d : P.PaddedDict) (storeLvl sl_mid : Fin P.paddedUniv → ℕ)
+    (z : Fin P.paddedUniv) (ℓ₀ : ℕ) (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
+    (u₀ : Fin (P.numNodes ℓ₀)) : Prop where
   pre : PreSpliceValid scheme st_mid (Function.update d z none) sl_mid ℓ₀ hℓ₀ u₀
   seeds_eq : st_mid.seeds = st.seeds
   sentCount_eq : st_mid.sentCount = st.sentCount
@@ -316,6 +322,17 @@ private structure DeletePreMidSpec
   untouched_inner : ∀ {j : ℕ} (h2 : 2 ≤ j) (hlt : j < P.depth) (w : Fin (P.numNodes j)),
     (∀ hlt₀ : j < ℓ₀, w ≠ P.ancestorAt hlt₀.le u₀) → st_mid.inner j h2 hlt w = st.inner j h2 hlt w
   leaves_eq : st_mid.leaves = st.leaves
+  prefix_post : ∃ (y : Fin P.paddedUniv) (sl : Fin P.paddedUniv → ℕ),
+    y ∈ st.seeds.activeAt (P.paddedDom d) ℓ₀ hℓ₀ u₀ ∧ storeLvl y < ℓ₀ ∧
+    DeletePrefixPost scheme st st_mid d storeLvl sl (ℓ₀ - 1) (by omega) y ∧
+    sl_mid = Function.update (Function.update sl y ℓ₀) z 0 ∧
+    (∀ zPrev, (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) =
+      some zPrev → y = z) ∧
+    ((st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) = none →
+      ∃ hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).dom.Nonempty,
+        st.seeds.idAt ℓ₀ (by omega) hℓ₀ y = ((st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).popEntry hne).1 ∧
+        st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y =
+          ((st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).popEntry hne).2)
 
 private theorem deletePreMidSpec_of_post {sl sl_mid : Fin P.paddedUniv → ℕ}
     {z : Fin P.paddedUniv} {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
@@ -323,8 +340,17 @@ private theorem deletePreMidSpec_of_post {sl sl_mid : Fin P.paddedUniv → ℕ}
     (hmid : st_mid = (st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
       (P.ancestorAt (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀) id_prev).1)
     (hpre : PreSpliceValid scheme st_mid (Function.update d z none) sl_mid ℓ₀ hℓ₀ u₀)
-    (hpost : DeletePrefixPost scheme st st_mid d storeLvl sl (ℓ₀ - 1) (by omega) y) :
-    DeletePreMidSpec scheme st st_mid d sl_mid z ℓ₀ hℓ₀ u₀ := by
+    (hpost : DeletePrefixPost scheme st st_mid d storeLvl sl (ℓ₀ - 1) (by omega) y)
+    (hy_act : y ∈ st.seeds.activeAt (P.paddedDom d) ℓ₀ hℓ₀ u₀) (hsly : storeLvl y < ℓ₀)
+    (hsl_eq : sl_mid = Function.update (Function.update sl y ℓ₀) z 0)
+    (hsome : ∀ zPrev, (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) =
+      some zPrev → y = z)
+    (hnone : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) = none →
+      ∃ hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).dom.Nonempty,
+        st.seeds.idAt ℓ₀ (by omega) hℓ₀ y = ((st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).popEntry hne).1 ∧
+        st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y =
+          ((st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).popEntry hne).2) :
+    DeletePreMidSpec scheme st st_mid d storeLvl sl_mid z ℓ₀ h2₀ hℓ₀ u₀ := by
   subst hmid
   have hm_lt0 : ℓ₀ - 1 < ℓ₀ := by omega
   have hm_lt_d : ℓ₀ - 1 < P.depth := hm_lt0.trans_le hℓ₀
@@ -336,7 +362,8 @@ private theorem deletePreMidSpec_of_post {sl sl_mid : Fin P.paddedUniv → ℕ}
         hrt_u u₁ (P.ancestorAt_trans (by omega : 1 ≤ ℓ₀ - 1) hm_lt0.le u₀ ▸ hu₁ (by omega))
       untouched_inner := fun {j} hj2 hjlt w hw =>
         hin_u hj2 hjlt w fun hjm => P.ancestorAt_trans hjm hm_lt0.le u₀ ▸ hw (by omega)
-      leaves_eq := hlf_u hm_lt_d }
+      leaves_eq := hlf_u hm_lt_d
+      prefix_post := ⟨y, sl, hy_act, hsly, hpost, hsl_eq, hsome, hnone⟩ }
 
 private theorem deletePreMid_spec_pop (hwf : st.WellFormedPadded scheme d storeLvl)
     {z : Fin P.paddedUniv} (hz : z ∈ P.paddedDom d) {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
@@ -344,14 +371,18 @@ private theorem deletePreMid_spec_pop (hwf : st.WellFormedPadded scheme d storeL
     (hloads_prev : ∀ (j : ℕ) (_hj2 : 2 ≤ j) (hj : j ≤ ℓ₀ - 1),
       P.nLow j < (st.seeds.activeAt (P.paddedDom d) j (hj.trans (by omega))
         (P.ancestorAt hj (P.ancestorAt (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀))).card)
-    (hslz_ge : ℓ₀ ≤ storeLvl z) (hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).dom.Nonempty) :
+    (hlk : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) = none)
+    (hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).dom.Nonempty) :
     ∃ sl₁ : Fin P.paddedUniv → ℕ,
       DeletePreMidSpec scheme st
         (st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
           (P.ancestorAt (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀) ((st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).pop hne).1.2).1
-        d sl₁ z ℓ₀ hℓ₀ u₀ := by
+        d storeLvl sl₁ z ℓ₀ h2₀ hℓ₀ u₀ := by
   have hm_lt0 : ℓ₀ - 1 < ℓ₀ := by omega
-  obtain ⟨y₀, vy₀, hy₀_act, hdy₀, hsly₀_lt, _, hy₀_lk⟩ := hwf.nodeWait_pop_spec h2₀ hℓ₀ u₀ hne
+  have hslz_ge := hwf.nodeWait_lookup_none h2₀ hℓ₀ (SeedAssignment.mem_activeAt_iff.mpr ⟨hz, hu₀⟩)
+    hlk
+  obtain ⟨y₀, vy₀, hy₀_act, hdy₀, hsly₀_lt, hy₀_id, hy₀_lk⟩ :=
+    hwf.nodeWait_pop_spec h2₀ hℓ₀ u₀ hne
   obtain ⟨hy₀_in, hny₀⟩ := SeedAssignment.mem_activeAt_iff.mp hy₀_act
   obtain ⟨_, _, sl_mid, hpost⟩ := deleteAndGetQuotient_spec hwf (ℓ₀ - 1) (by omega)
     (hm_lt0.trans_le hℓ₀).le (P.ancestorAt hm_lt0.le u₀) y₀ vy₀ hdy₀
@@ -382,7 +413,9 @@ private theorem deletePreMid_spec_pop (hwf : st.WellFormedPadded scheme d storeL
       hsub₁ (fun _ _ _ => by grind)
       (fun j _ hj => by
         have := (hpost.storeLvl_iff hwf (Ne.symm hyz) hm_lt0).2
-        grind)) hpost⟩
+        grind)) hpost hy₀_act hsly₀_lt rfl
+    (fun _ h => (Option.some_ne_none _ (h.symm.trans hlk)).elim)
+    (fun _ => ⟨hne, hy₀_id, hy₀_lk⟩)⟩
 
 private theorem deletePreMid_spec_inWait (hwf : st.WellFormedPadded scheme d storeLvl)
     {z : Fin P.paddedUniv} (hz : z ∈ P.paddedDom d) {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
@@ -397,10 +430,11 @@ private theorem deletePreMid_spec_inWait (hwf : st.WellFormedPadded scheme d sto
       DeletePreMidSpec scheme st
         (st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
           (P.ancestorAt (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀) z_id_prev).1
-        d sl₁ z ℓ₀ hℓ₀ u₀ := by
+        d storeLvl sl₁ z ℓ₀ h2₀ hℓ₀ u₀ := by
   have hm_lt0 : ℓ₀ - 1 < ℓ₀ := by omega
-  obtain ⟨hslz_lt, hz_prev_eq⟩ :=
-    hwf.nodeWait_lookup_some h2₀ hℓ₀ (SeedAssignment.mem_activeAt_iff.mpr ⟨hz, hu₀⟩) hlk
+  have hz_act : z ∈ st.seeds.activeAt (P.paddedDom d) ℓ₀ hℓ₀ u₀ :=
+    SeedAssignment.mem_activeAt_iff.mpr ⟨hz, hu₀⟩
+  obtain ⟨hslz_lt, hz_prev_eq⟩ := hwf.nodeWait_lookup_some h2₀ hℓ₀ hz_act hlk
   obtain ⟨vz, hdz⟩ := Option.isSome_iff_exists.mp ((P.mem_paddedDom_iff d z).mp hz)
   obtain ⟨_, _, sl₁, hpost⟩ := deleteAndGetQuotient_spec hwf (ℓ₀ - 1) (by omega)
     (hm_lt0.trans_le hℓ₀).le (P.ancestorAt hm_lt0.le u₀) z vz hdz
@@ -416,29 +450,30 @@ private theorem deletePreMid_spec_inWait (hwf : st.WellFormedPadded scheme d sto
       (fun _ => deletePrefixPost_storeLvl_bounds hwf hpost)
       hpost.storeLvl_outside hsub₁ (fun _ _ _ => rfl)
       (fun _ h2 _ => ⟨hpost.storeLvl_zero_z.symm ▸ by omega,
-        hpost.storeLvl_zero_z.symm ▸ by omega⟩)) hpost⟩
+        hpost.storeLvl_zero_z.symm ▸ by omega⟩)) hpost hz_act hslz_lt
+    (by rw [Function.update_idem, ← hpost.storeLvl_zero_z, Function.update_eq_self])
+    (fun _ _ => rfl) (fun h => (Option.some_ne_none _ (hlk.symm.trans h)).elim)⟩
 
 private theorem deletePreMidState_spec (hwf : st.WellFormedPadded scheme d storeLvl)
     (z : Fin P.paddedUniv) (hz : z ∈ P.paddedDom d) {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
     (u₀ : Fin (P.numNodes ℓ₀)) (hu₀ : st.seeds.nodeAt ℓ₀ hℓ₀ z = u₀)
-    (seeds' : P.SeedAssignment)
-    (houtside : ∀ (j : ℕ) (hj : j ≤ P.depth) (w : Fin (P.numNodes j)),
-      ¬ P.InSubtree ℓ₀ u₀ j w → seeds'.seed j hj w = st.seeds.seed j hj w)
-    (hgood' : seeds'.AllGoodSeeds ((P.paddedDom d).erase z)) :
+    (hloads : ∀ j, 2 ≤ j → (hj : j ≤ ℓ₀) →
+      P.nLow j < (st.seeds.activeAt (P.paddedDom d) j (hj.trans hℓ₀)
+        (P.ancestorAt hj u₀)).card) :
     ∃ sl₁ : Fin P.paddedUniv → ℕ,
-      DeletePreMidSpec scheme st (deletePreMidState scheme st z h2₀ hℓ₀ u₀) d sl₁ z ℓ₀ hℓ₀ u₀ := by
+      DeletePreMidSpec scheme st (deletePreMidState scheme st z h2₀ hℓ₀ u₀) d storeLvl sl₁ z ℓ₀
+        h2₀ hℓ₀ u₀ := by
   have hloads_prev : ∀ (j : ℕ) (_hj2 : 2 ≤ j) (hj : j ≤ ℓ₀ - 1),
       P.nLow j < (st.seeds.activeAt (P.paddedDom d) j (hj.trans (by omega))
-        (P.ancestorAt hj (P.ancestorAt (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀))).card := fun j _ hj =>
-    P.ancestorAt_trans hj (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀ ▸
-      ancestor_loads_gt_nLow_of_delete hz hℓ₀ hu₀ houtside hgood' (hj.trans (by omega))
+        (P.ancestorAt hj (P.ancestorAt (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀))).card := fun j hj2 hj =>
+    P.ancestorAt_trans hj (by omega : ℓ₀ - 1 ≤ ℓ₀) u₀ ▸ hloads j hj2 (hj.trans (by omega))
   dsimp only [deletePreMidState]
   rcases hlk : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) with
     _ | z_id_prev
   · have hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).dom.Nonempty := hwf.nodeWait_dom_nonempty h2₀ hℓ₀ <|
-      P.ancestorAt_refl u₀ ▸ ancestor_loads_gt_nLow_of_delete hz hℓ₀ hu₀ houtside hgood' le_rfl
-    simpa only [dite_eq_left hne] using deletePreMid_spec_pop hwf hz h2₀ hℓ₀ hu₀ hloads_prev
-      (hwf.nodeWait_lookup_none h2₀ hℓ₀ (SeedAssignment.mem_activeAt_iff.mpr ⟨hz, hu₀⟩) hlk) hne
+      P.ancestorAt_refl u₀ ▸ hloads ℓ₀ h2₀ le_rfl
+    simpa only [dite_eq_left hne] using
+      deletePreMid_spec_pop hwf hz h2₀ hℓ₀ hu₀ hloads_prev hlk hne
   · exact deletePreMid_spec_inWait hwf hz h2₀ hℓ₀ hu₀ hloads_prev hlk
 
 end DeleteSplice
@@ -468,8 +503,8 @@ resampling remain out of scope (`#5349`). -/
 noncomputable def rehashSubtreeDelete : P.TreeState :=
   if h2₀ : 2 ≤ ℓ₀ then
     let st_mid := deletePreMidState scheme st z h2₀ hℓ₀ u₀
-    have hspec := Classical.choose_spec
-      (deletePreMidState_spec hwf z hz h2₀ hℓ₀ u₀ hu₀ seeds' houtside hgood')
+    have hspec := Classical.choose_spec (deletePreMidState_spec hwf z hz h2₀ hℓ₀ u₀ hu₀
+      fun _ _ hj => ancestor_loads_gt_nLow_of_delete hz hℓ₀ hu₀ houtside hgood' hj)
     st_mid.rehashSubtreeOfPre hspec.pre seeds'
       (fun j hj w hnot => hspec.seeds_eq ▸ houtside j hj w hnot)
       ((P.paddedDom_update_none d z).symm ▸ hgood')
@@ -486,8 +521,8 @@ theorem rehashSubtreeDelete_spec :
       (Function.update d z none) ℓ₀ u₀ seeds' := by
   dsimp only [rehashSubtreeDelete]
   split_ifs with h2₀
-  · have hspec := Classical.choose_spec
-      (deletePreMidState_spec hwf z hz h2₀ hℓ₀ u₀ hu₀ seeds' houtside hgood')
+  · have hspec := Classical.choose_spec (deletePreMidState_spec hwf z hz h2₀ hℓ₀ u₀ hu₀
+      fun _ _ hj => ancestor_loads_gt_nLow_of_delete hz hℓ₀ hu₀ houtside hgood' hj)
     have hsp := (deletePreMidState scheme st z h2₀ hℓ₀ u₀).rehashSubtreeOfPre_spec hspec.pre seeds'
       (fun j hj w hnot => hspec.seeds_eq ▸ houtside j hj w hnot)
       ((P.paddedDom_update_none d z).symm ▸ hgood')
@@ -499,6 +534,268 @@ theorem rehashSubtreeDelete_spec :
   · exact st.rehashSubtreeOfPre_spec _ seeds' houtside _
 
 end RehashDelete
+
+private theorem ne_of_not_inSubtree {ℓ₀ j : ℕ} {u₀ : Fin (P.numNodes ℓ₀)}
+    {v : Fin (P.numNodes j)} (hsub : ¬ P.InSubtree ℓ₀ u₀ j v) :
+    ∀ heq : j = ℓ₀, heq ▸ v ≠ u₀
+  | rfl, rfl => hsub (P.inSubtree_refl _)
+
+private theorem activeAt_filter_erase_swap {seeds : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)} {sl : Fin P.paddedUniv → ℕ}
+    {z y : Fin P.paddedUniv} {ℓ₀ j : ℕ} (hjd : j ≤ P.depth) (v : Fin (P.numNodes j))
+    (hslz : y ≠ z → ℓ₀ ≤ sl z) (p : ℕ → Prop) [DecidablePred p] (hp : ∀ k, ℓ₀ ≤ k → ¬ p k) :
+    (seeds.activeAt (S.erase y) j hjd v).filter (fun x => p (sl x)) =
+      (seeds.activeAt (S.erase z) j hjd v).filter
+        (fun x => p (Function.update (Function.update sl y ℓ₀) z 0 x)) := by
+  ext x
+  simp only [mem_filter, SeedAssignment.mem_activeAt_iff, mem_erase]
+  grind
+
+/-- Pure postcondition for the `2 ≤ ℓ₀ ≤ P.depth` prefix-deletion state `st_post` obtained by
+running `deleteAndGetQuotient` at `ℓ₀ - 1` on `z` (when present in `WaitingList(ℓ₀, u₀)`) or on the
+popped head of `WaitingList(ℓ₀, u₀)`, and removing that key from `WaitingList(ℓ₀, u₀)` before
+splicing `InSubtree ℓ₀ u₀` ([LiLiangYuZhou2024, Sections 5.3 & 5.5, Algorithms 3–4]). -/
+structure DeletePreSplicePost
+    (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth))
+    (st st_post : P.TreeState) (d : P.PaddedDict)
+    (storeLvl storeLvl_pre : Fin P.paddedUniv → ℕ)
+    (z : Fin P.paddedUniv) {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth) : Prop where
+  /-- All node seeds remain equal to `st.seeds`. -/
+  seeds_eq : st_post.seeds = st.seeds
+  /-- Active sentinel count is unchanged. -/
+  sentCount_eq : st_post.sentCount = st.sentCount
+  /-- `(st_post, Function.update d z none, storeLvl_pre)` satisfies `PreSpliceValid` at
+  `(ℓ₀, nodeAt ℓ₀ z)`. -/
+  preSplice : PreSpliceValid scheme st_post (Function.update d z none) storeLvl_pre ℓ₀ hℓ₀
+    (st.seeds.nodeAt ℓ₀ hℓ₀ z)
+  /-- Splicing `st_post` with any valid replacement seeds equals `st.rehashSubtreeDelete`. -/
+  rehash_eq : ∀ (hwfp : st.WellFormedPadded scheme d storeLvl) (hz : z ∈ P.paddedDom d)
+    (seeds' : P.SeedAssignment)
+    (hout : ∀ (j : ℕ) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
+      ¬ P.InSubtree ℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z) j v → seeds'.seed j hj v = st.seeds.seed j hj v)
+    (hgood' : seeds'.AllGoodSeeds ((P.paddedDom d).erase z)),
+    st_post.rehashSubtreeOfPre preSplice seeds'
+      (fun j hj v hnot => seeds_eq ▸ hout j hj v hnot)
+      ((P.paddedDom_update_none d z).symm ▸ hgood') =
+      st.rehashSubtreeDelete hwfp z hz hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z) rfl seeds' hout hgood'
+  /-- Storage domains at levels `1 ≤ j < ℓ₀` match `storeLvl_pre = j` on `(P.paddedDom d).erase z`.
+  -/
+  below_dom_eq : ∀ (j : ℕ) (hj1 : 1 ≤ j) (hjm : j < ℓ₀) (v : Fin (P.numNodes j)),
+    st_post.nodeDom j hj1 (hjm.le.trans hℓ₀) v =
+      ((st.seeds.activeAt ((P.paddedDom d).erase z) j (hjm.le.trans hℓ₀) v).filter
+        fun x => storeLvl_pre x = j).image (st.seeds.idAt j hj1 (hjm.le.trans hℓ₀))
+  /-- Node queries at levels `1 ≤ j < ℓ₀` recover `(quotAt j x, vx)` for `storeLvl_pre x = j`. -/
+  below_query_eq : ∀ (j : ℕ) (hj1 : 1 ≤ j) (hjm : j < ℓ₀) (v : Fin (P.numNodes j)),
+    let hjd : j ≤ P.depth := hjm.le.trans hℓ₀
+    ∀ x vx, Function.update d z none x = some vx →
+      st.seeds.nodeAt j hjd x = v → storeLvl_pre x = j →
+      st_post.nodeQuery scheme j hj1 hjd v (st.seeds.idAt j hj1 hjd x) =
+        some (st.seeds.quotAt j hj1 hjd x, vx)
+  /-- Waiting-list domains at levels `2 ≤ j < ℓ₀` match `storeLvl_pre < j`. -/
+  below_wait_dom_eq : ∀ (j : ℕ) (hj2 : 2 ≤ j) (hjm : j < ℓ₀) (v : Fin (P.numNodes j)),
+    (st_post.nodeWait j hj2 (hjm.le.trans hℓ₀) v).dom =
+      ((st.seeds.activeAt ((P.paddedDom d).erase z) j (hjm.le.trans hℓ₀) v).filter
+        fun x => storeLvl_pre x < j).image (st.seeds.idAt j (by omega) (hjm.le.trans hℓ₀))
+  /-- Waiting-list lookups at levels `2 ≤ j < ℓ₀` recover `idAt (j - 1) x`. -/
+  below_wait_lookup_eq : ∀ (j : ℕ) (hj2 : 2 ≤ j) (hjm : j < ℓ₀) (v : Fin (P.numNodes j)),
+    let hjd : j ≤ P.depth := hjm.le.trans hℓ₀
+    ∀ x ∈ st.seeds.activeAt ((P.paddedDom d).erase z) j hjd v, storeLvl_pre x < j →
+      (st_post.nodeWait j hj2 hjd v).lookup (st.seeds.idAt j (by omega) hjd x) =
+        some (st.seeds.idAt (j - 1) (by omega) (by omega) x)
+  /-- Waiting-list domain at the splice root `(ℓ₀, nodeAt ℓ₀ z)` matches `storeLvl_pre < ℓ₀`. -/
+  root_wait_dom_eq :
+    let u₀ := st.seeds.nodeAt ℓ₀ hℓ₀ z
+    (st_post.nodeWait ℓ₀ h2₀ hℓ₀ u₀).dom =
+      ((st.seeds.activeAt ((P.paddedDom d).erase z) ℓ₀ hℓ₀ u₀).filter
+        fun x => storeLvl_pre x < ℓ₀).image (st.seeds.idAt ℓ₀ (by omega) hℓ₀)
+  /-- Waiting-list lookups at `(ℓ₀, nodeAt ℓ₀ z)` recover `idAt (ℓ₀ - 1) x`. -/
+  root_wait_lookup_eq :
+    let u₀ := st.seeds.nodeAt ℓ₀ hℓ₀ z
+    ∀ x ∈ st.seeds.activeAt ((P.paddedDom d).erase z) ℓ₀ hℓ₀ u₀, storeLvl_pre x < ℓ₀ →
+      (st_post.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ x) =
+        some (st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) x)
+  /-- Storage tables at levels `ℓ₀ ≤ j ≤ P.depth` are unchanged from `st`. -/
+  sub_dom_query_eq : ∀ (j : ℕ) (hj1 : 1 ≤ j), ℓ₀ ≤ j → ∀ (hjd : j ≤ P.depth)
+    (v : Fin (P.numNodes j)),
+    st_post.nodeDom j hj1 hjd v = st.nodeDom j hj1 hjd v ∧
+    ∀ k, st_post.nodeQuery scheme j hj1 hjd v k = st.nodeQuery scheme j hj1 hjd v k
+  /-- Exact `TreeState` formula when `z` hits `WaitingList(ℓ₀, nodeAt ℓ₀ z)`. -/
+  st_post_of_some : ∀ zPrev,
+    (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).lookup
+      (st.seeds.idAt ℓ₀ (Nat.one_le_of_lt h2₀) hℓ₀ z) = some zPrev →
+    st_post =
+      (st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
+        (st.seeds.nodeAt (ℓ₀ - 1) (by omega) z) zPrev).1.removeWaitAtNode
+        ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z) (st.seeds.idAt ℓ₀ (Nat.one_le_of_lt h2₀) hℓ₀ z)
+  /-- Exact `TreeState` formula when `z` misses `WaitingList(ℓ₀, nodeAt ℓ₀ z)`. -/
+  st_post_of_none :
+    (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).lookup
+      (st.seeds.idAt ℓ₀ (Nat.one_le_of_lt h2₀) hℓ₀ z) = none →
+    ∃ hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).dom.Nonempty,
+      match (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).pop hne with
+      | ((kPop, prevPop), _) =>
+        st_post =
+          (st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
+            (st.seeds.nodeAt (ℓ₀ - 1) (by omega) z) prevPop).1.removeWaitAtNode
+            ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z) kPop
+
+private theorem deletePreSplicePost_of_post
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    {st st_mid : P.TreeState} {d : P.PaddedDict} {storeLvl sl sl_pre : Fin P.paddedUniv → ℕ}
+    {z y : Fin P.paddedUniv} {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
+    (hwf : st.WellFormedPadded scheme d storeLvl) (hz : z ∈ P.paddedDom d)
+    (hy_act : y ∈ st.seeds.activeAt (P.paddedDom d) ℓ₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z))
+    (hpost : DeletePrefixPost scheme st st_mid d storeLvl sl (ℓ₀ - 1) (by omega) y)
+    (hsl_eq : sl_pre = Function.update (Function.update sl y ℓ₀) z 0)
+    (hslz_ne : y ≠ z → ℓ₀ ≤ storeLvl z)
+    (hpre : PreSpliceValid scheme st_mid (Function.update d z none) sl_pre ℓ₀ hℓ₀
+      (st.seeds.nodeAt ℓ₀ hℓ₀ z))
+    (hreh : ∀ (seeds' : P.SeedAssignment)
+      (hout : ∀ (j : ℕ) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
+        ¬ P.InSubtree ℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z) j v → seeds'.seed j hj v = st.seeds.seed j hj v)
+      (hgood' : seeds'.AllGoodSeeds ((P.paddedDom d).erase z)),
+      st_mid.rehashSubtreeOfPre hpre seeds' (fun j hj v hn => hpost.seeds_eq ▸ hout j hj v hn)
+        ((P.paddedDom_update_none d z).symm ▸ hgood') =
+        st.rehashSubtreeDelete hwf z hz hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z) rfl seeds' hout hgood')
+    (hmid : st_mid = (st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
+      (st.seeds.nodeAt (ℓ₀ - 1) (by omega) z) (st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y)).1)
+    (hsome : ∀ zPrev, (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).lookup
+        (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) = some zPrev →
+      y = z ∧ st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) z = zPrev)
+    (hnone : (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).lookup
+        (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) = none →
+      ∃ hne : (st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).dom.Nonempty,
+        st.seeds.idAt ℓ₀ (by omega) hℓ₀ y =
+          ((st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).popEntry hne).1 ∧
+        st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y =
+          ((st.nodeWait ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)).popEntry hne).2) :
+    DeletePreSplicePost scheme st
+      (st_mid.removeWaitAtNode ℓ₀ h2₀ hℓ₀ (st.seeds.nodeAt ℓ₀ hℓ₀ z)
+        (st.seeds.idAt ℓ₀ (by omega) hℓ₀ y)) d storeLvl sl_pre z h2₀ hℓ₀ := by
+  subst hsl_eq
+  let u₀ := st.seeds.nodeAt ℓ₀ hℓ₀ z
+  let idy := st.seeds.idAt ℓ₀ (by omega) hℓ₀ y
+  obtain ⟨hrt₀, hin₀, hlf₀⟩ := st_mid.untouched_removeWaitAtNode h2₀ hℓ₀ u₀ idy
+  have hrt u₁ (_ : ¬ P.InSubtree ℓ₀ u₀ 1 u₁) (_ : ∀ h : 1 < ℓ₀, u₁ ≠ P.ancestorAt h.le u₀) :=
+    congrFun hrt₀ u₁
+  have hin {ℓ} h2 hlt v (hs : ¬ P.InSubtree ℓ₀ u₀ ℓ v)
+      (_ : ∀ h : ℓ < ℓ₀, v ≠ P.ancestorAt h.le u₀) := hin₀ h2 hlt v (ne_of_not_inSubtree hs)
+  have hlf v (hs : ¬ P.InSubtree ℓ₀ u₀ P.depth v) := hlf₀ v (ne_of_not_inSubtree hs)
+  have hsd := st_mid.seeds_removeWaitAtNode h2₀ hℓ₀ u₀ idy
+  have hsc := st_mid.sentCount_removeWaitAtNode h2₀ hℓ₀ u₀ idy
+  have hpre_r := hpre.congr_outside (fun _ _ _ _ => by rw [hsd]) hrt hin hlf
+  have hiff := fun x (hxy : x ≠ y) => (hpost.storeLvl_iff hwf hxy (j := ℓ₀) (by omega)).2
+  have hslz_m (h : y ≠ z) : ℓ₀ ≤ sl z := not_lt.mp (mt (hiff z h.symm).mp (not_lt.mpr (hslz_ne h)))
+  have hinj := st.seeds.injOn_idAt_activeAt hwf.goodSeeds (by omega) hℓ₀ u₀
+  refine ⟨hsd.trans hpost.seeds_eq, hsc.trans hpost.sentCount_eq, hpre_r,
+    fun _ _ s' ho hg => (rehashSubtreeOfPre_congr_outside hpre_r hpre s' _ _ _ hsc hrt hin
+      hlf).trans (hreh s' ho hg),
+    fun j hj1 hjm v => by rw [nodeDom_removeWaitAtNode, hpost.le_dom_eq j hj1 (by omega) v,
+      activeAt_filter_erase_swap (hjm.le.trans hℓ₀) v hslz_m (· = j) fun _ _ => by omega],
+    fun j hj1 hjm v x vx hdx hnx hslx =>
+      (st_mid.nodeQuery_removeWaitAtNode scheme h2₀ hℓ₀ _ _ hj1 _ v _).trans
+        (hpost.le_query_eq j hj1 (by omega) v x vx (by grind) hnx (by grind)),
+    fun j hj2 hjm v => by rw [nodeWait_removeWaitAtNode_other _ _ _ _ _ _ _ _ fun _ => by omega,
+      hpost.le_wait_dom_eq j hj2 (by omega) v,
+      activeAt_filter_erase_swap (hjm.le.trans hℓ₀) v hslz_m (· < j) fun _ _ => by omega],
+    fun j hj2 hjm v x hx hlt => by
+      rw [nodeWait_removeWaitAtNode_other _ _ _ _ _ _ _ _ fun _ => by omega]
+      exact hpost.le_wait_lookup_eq j hj2 (by omega) v x (by grind) (by grind),
+    Finset.ext fun k => by
+      simp only [nodeWait_removeWaitAtNode_same, hpost.above_wait_eq ℓ₀ h2₀ hℓ₀ (by omega),
+        WaitingList.dom_remove, hwf.wait_dom_eq ℓ₀ h2₀ hℓ₀, mem_erase, mem_image, mem_filter]
+      grind [Set.InjOn],
+    fun x hx hlt => by
+      have hxy : x ≠ y := by grind
+      rw [nodeWait_removeWaitAtNode_same, hpost.above_wait_eq ℓ₀ h2₀ hℓ₀ (by omega),
+        WaitingList.lookup_remove, Function.update_of_ne (hinj.ne (by grind) hy_act hxy)]
+      exact hwf.wait_lookup_eq ℓ₀ h2₀ hℓ₀ u₀ x (by grind) ((hiff x hxy).mp (by grind)),
+    fun j hj1 _ hjd v =>
+      ⟨(st_mid.nodeDom_removeWaitAtNode h2₀ hℓ₀ _ _ hj1 hjd v).trans
+          (hpost.above_dom_eq j hj1 hjd (by omega) v), fun k =>
+        (st_mid.nodeQuery_removeWaitAtNode scheme h2₀ hℓ₀ _ _ hj1 hjd v k).trans
+          (hpost.above_query_eq j hj1 hjd (by omega) v k)⟩,
+    fun zPrev hlk => by rw [hmid, (hsome zPrev hlk).1, (hsome zPrev hlk).2],
+    fun hlk => (hnone hlk).imp fun _ ⟨h1, h2⟩ => by simp only [hmid, h1, h2, WaitingList.popEntry]⟩
+
+/-- For `2 ≤ ℓ₀ ≤ P.depth` and `z ∈ P.paddedDom d` whose path nodes at levels `2 ≤ j ≤ ℓ₀` strictly
+exceed `P.nLow j`, exposes the prefix key `y` deleted at level `ℓ₀ - 1` (`z` on a waiting-list hit
+at `(ℓ₀, nodeAt ℓ₀ z)`, the popped waiting-list head on a miss), its ancestor-path equality with
+`z`, its `deleteAndGetQuotient` return payload, its branch `storeLvl` invariants, and the
+seed-independent `DeletePreSplicePost` tying `st_post` back to `st.rehashSubtreeDelete`. -/
+theorem rehashSubtreeDelete_preSplice_spec
+    {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
+    {st : P.TreeState} {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
+    (hwf : st.WellFormedPadded scheme d storeLvl)
+    {z : Fin P.paddedUniv} (hz : z ∈ P.paddedDom d)
+    {ℓ₀ : ℕ} (h2₀ : 2 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ P.depth)
+    (hloads : ∀ j, 2 ≤ j → (hj : j ≤ ℓ₀) →
+      P.nLow j < (st.seeds.activeAt (P.paddedDom d) j (hj.trans hℓ₀)
+        (st.seeds.nodeAt j (hj.trans hℓ₀) z)).card) :
+    let u₀ := st.seeds.nodeAt ℓ₀ hℓ₀ z
+    let wl := st.nodeWait ℓ₀ h2₀ hℓ₀ u₀
+    let idz := st.seeds.idAt ℓ₀ (by omega) hℓ₀ z
+    let A' := st.seeds.activeAt ((P.paddedDom d).erase z) ℓ₀ hℓ₀ u₀
+    ∃ (y : Fin P.paddedUniv) (vy : Fin P.valBound) (sl_pre : Fin P.paddedUniv → ℕ),
+      let res := st.deleteAndGetQuotient scheme (ℓ₀ - 1) (by omega) (by omega)
+        (st.seeds.nodeAt (ℓ₀ - 1) (by omega) z) (st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y)
+      let st_post := res.1.removeWaitAtNode ℓ₀ h2₀ hℓ₀ u₀ (st.seeds.idAt ℓ₀ (by omega) hℓ₀ y)
+      y ∈ P.paddedDom d ∧ storeLvl y < ℓ₀ ∧
+      (∀ j (hj : j ≤ ℓ₀),
+        st.seeds.nodeAt j (hj.trans hℓ₀) y = st.seeds.nodeAt j (hj.trans hℓ₀) z) ∧
+      res.1.seeds = st.seeds ∧
+      deleteQuot res = st.seeds.quotAt (ℓ₀ - 1) (by omega) (by omega) y ∧ deleteVal res = vy ∧
+      (∀ zPrev, wl.lookup idz = some zPrev →
+        st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y = zPrev ∧ storeLvl z < ℓ₀ ∧
+        ∀ x ∈ A', ∀ j, ℓ₀ ≤ j → (sl_pre x = j ↔ storeLvl x = j)) ∧
+      (wl.lookup idz = none →
+        (∃ hne : wl.dom.Nonempty,
+          st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y = (wl.popEntry hne).2) ∧
+        ℓ₀ ≤ storeLvl z ∧ y ≠ z ∧ Function.update d z none y = some vy ∧ y ∈ A' ∧ sl_pre y = ℓ₀ ∧
+        ∀ x ∈ A'.erase y, ∀ j, ℓ₀ ≤ j → (sl_pre x = j ↔ storeLvl x = j)) ∧
+      DeletePreSplicePost scheme st st_post d storeLvl sl_pre z h2₀ hℓ₀ := by
+  intro u₀ wl idz A'
+  have hex := deletePreMidState_spec hwf z hz h2₀ hℓ₀ u₀ rfl fun j hj2 hj =>
+    (st.seeds.ancestorAt_nodeAt hj hℓ₀ z).symm ▸ hloads j hj2 hj
+  let sl_pre := Classical.choose hex
+  have hspec : DeletePreMidSpec _ _ _ _ _ sl_pre _ _ _ _ _ := Classical.choose_spec hex
+  obtain ⟨y, sl, hy_act, hsly, hpost, hsl_eq, hs0, hn0⟩ := hspec.prefix_post
+  have hz_act := SeedAssignment.mem_activeAt_iff.mpr ⟨hz, (rfl : st.seeds.nodeAt ℓ₀ hℓ₀ z = u₀)⟩
+  have hsome pv hlk := And.intro (hs0 pv hlk) (hwf.nodeWait_lookup_some h2₀ hℓ₀ hz_act hlk).2
+  have hup := st.seeds.ancestorAt_nodeAt (Nat.sub_le ℓ₀ 1) hℓ₀ z
+  have hmid : deletePreMidState scheme st z h2₀ hℓ₀ u₀ = (st.deleteAndGetQuotient scheme (ℓ₀ - 1)
+      (by omega) (by omega) (st.seeds.nodeAt (ℓ₀ - 1) (by omega) z)
+      (st.seeds.idAt (ℓ₀ - 1) (by omega) (by omega) y)).1 := by
+    dsimp only [deletePreMidState]
+    rcases hlk : (st.nodeWait ℓ₀ h2₀ hℓ₀ u₀).lookup (st.seeds.idAt ℓ₀ (by omega) hℓ₀ z) with _ | pv
+    · obtain ⟨hne, _, hpv⟩ := hn0 hlk
+      rw [dite_eq_left hne, hup, hpv]
+    · rw [hup, (hsome pv hlk).1, (hsome pv hlk).2]
+  obtain ⟨hy_in, hny₀⟩ := SeedAssignment.mem_activeAt_iff.mp hy_act
+  have hny (j) (hj : j ≤ ℓ₀) := (st.seeds.ancestorAt_nodeAt hj hℓ₀ y).symm.trans
+    ((congrArg (P.ancestorAt hj) hny₀).trans (st.seeds.ancestorAt_nodeAt hj hℓ₀ z))
+  obtain ⟨vy, hdy⟩ := Option.isSome_iff_exists.mp ((P.mem_paddedDom_iff d y).mp hy_in)
+  obtain ⟨hq, hv, _⟩ := deleteAndGetQuotient_spec hwf (ℓ₀ - 1) (by omega) (by omega) _ y vy hdy
+    (hny _ (by omega)) (by omega) fun j hj2 hj =>
+      (st.seeds.ancestorAt_nodeAt hj (by omega) z).symm ▸ hloads j hj2 (by omega)
+  have hiff x (hxz : x ≠ z) (hxy : x ≠ y) j (hj : ℓ₀ ≤ j) : sl_pre x = j ↔ storeLvl x = j := by
+    rw [hsl_eq, ← (hpost.storeLvl_iff hwf hxy (j := j) (by omega)).1]
+    grind
+  refine ⟨y, vy, sl_pre, hy_in, hsly, hny, hmid ▸ hpost.seeds_eq, hq, hv, fun pv hlk => by
+      obtain ⟨rfl, hpv⟩ := hsome pv hlk
+      exact ⟨hpv, hsly, fun x hx => hiff x (by grind) (by grind)⟩,
+    fun hlk => by
+      have hge := hwf.nodeWait_lookup_none h2₀ hℓ₀ hz_act hlk
+      have hyz : y ≠ z := fun h => not_lt.mpr hge (h ▸ hsly)
+      obtain ⟨hne, _, hpv⟩ := hn0 hlk
+      exact ⟨⟨hne, hpv⟩, hge, hyz, by grind, by grind,
+        by simp only [hsl_eq, Function.update_of_ne hyz, Function.update_self],
+        fun x hx => hiff x (by grind) (by grind)⟩,
+    hmid ▸ deletePreSplicePost_of_post h2₀ hℓ₀ hwf hz hy_act hpost hsl_eq
+      (fun hyz => hwf.nodeWait_lookup_none h2₀ hℓ₀ hz_act
+        (Option.eq_none_iff_forall_ne_some.mpr fun pv h => hyz (hs0 pv h)))
+      hspec.pre (fun _ _ _ => by simp only [rehashSubtreeDelete, dite_eq_left h2₀, sl_pre, u₀])
+      hmid hsome hn0⟩
 
 /-! ## Section 2: Internal padded updates with localized subtree seed repair -/
 
