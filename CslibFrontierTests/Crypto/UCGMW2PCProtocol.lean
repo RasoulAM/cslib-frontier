@@ -22,6 +22,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimBothHonest
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimOneCorrupt
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd
 import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.AndWordState -- shake: keep
 import CslibFrontier.Tactic.RealizePPT
@@ -1546,6 +1547,306 @@ private example :
   simp [SFEState.input, SFEState.partyOutput]
 
 end CslibFrontierTests.Crypto.OTCompletenessConcrete
+
+/-!
+## Growing-circuit-family non-vacuity tests for `fsfeCircuitFamily`
+
+Constructs explicit growing De Morgan Boolean circuit families (`n = 2`, `wIn κ = κ + 1`,
+`Θ(κ)` gates), discharges every polynomial-time uniformity and `PolynomiallyBounded` premise,
+instantiates `fsfeCircuitFamily_isPPT`, `fsfeCircuitFamily_replyCap`, `isPPT_exec_of_reachable`,
+and both sides of `fsfeCircuitFamily_isReplyBounded_iff`, and checks concrete honest execution,
+wrong-length rejection, write-once locking, pre-submission silence, selective abort, and codec
+bounds from an external `module` client.
+-/
+namespace CslibFrontierTests.Crypto.FSFECircuitFamilyTests
+
+open Cslib Cslib.Circuits Cslib.Crypto.Protocols.UC Turing.MultiTapeTM
+
+private def bitwiseAndProg (w : ℕ) : (k : ℕ) → k ≤ w → Program Boolean.signature (2 * w) k
+  | 0, _ => .empty
+  | k + 1, hk =>
+    (bitwiseAndProg w k (Nat.le_of_succ_le hk)).gate
+      ⟨.and, fun s => if s = 0 then .input ⟨k, by omega⟩ else .input ⟨w + k, by omega⟩⟩
+
+private def appendOrProg (w : ℕ) (base : Program Boolean.signature (2 * w) w) :
+    (k : ℕ) → k ≤ w → Program Boolean.signature (2 * w) (w + k)
+  | 0, _ => base
+  | k + 1, hk =>
+    (appendOrProg w base k (Nat.le_of_succ_le hk)).gate
+      ⟨.or, fun s => if s = 0 then .input ⟨k, by omega⟩ else .input ⟨w + k, by omega⟩⟩
+
+/-- Growing 2-party De Morgan circuit family (`wIn κ = wOut κ = κ + 1`, `size = 2 * (κ + 1)`):
+party `0` receives bitwise AND and party `1` receives bitwise OR. -/
+private def bitwiseAndOrFamily (κ : ℕ) :
+    Circuit Boolean.signature (2 * (κ + 1)) (2 * (κ + 1)) where
+  size := (κ + 1) + (κ + 1)
+  program := appendOrProg (κ + 1) (bitwiseAndProg (κ + 1) (κ + 1) le_rfl) (κ + 1) le_rfl
+  outputs u := .gate ⟨u.val, by omega⟩
+
+/-- Growing 2-party 1-bit-output De Morgan circuit family (`wIn κ = κ + 1`, `wOut κ = 1`,
+`size = κ + 1`), outputting the last bitwise AND gate `κ` to both parties. -/
+private def bitwiseAndLastFamily (κ : ℕ) :
+    Circuit Boolean.signature (2 * (κ + 1)) (2 * 1) where
+  size := κ + 1
+  program := bitwiseAndProg (κ + 1) (κ + 1) le_rfl
+  outputs _ := .gate ⟨κ, Nat.lt_succ_self κ⟩
+
+private theorem code_bitwiseAndProg (w : ℕ) :
+    ∀ (k : ℕ) (hk : k ≤ w),
+      (bitwiseAndProg w k hk).code =
+        (List.range k).map fun j => (Boolean.Op.and, [j, w + j])
+  | 0, _ => rfl
+  | k + 1, hk => by
+    rw [bitwiseAndProg, Program.code_gate, code_bitwiseAndProg w k (Nat.le_of_succ_le hk),
+      List.range_succ, List.map_append, List.map_singleton]
+    rfl
+
+private theorem code_appendOrProg (w : ℕ) (base : Program Boolean.signature (2 * w) w) :
+    ∀ (k : ℕ) (hk : k ≤ w),
+      (appendOrProg w base k hk).code =
+        base.code ++ (List.range k).map fun j => (Boolean.Op.or, [j, w + j])
+  | 0, _ => by simp [appendOrProg]
+  | k + 1, hk => by
+    rw [appendOrProg, Program.code_gate, code_appendOrProg w base k (Nat.le_of_succ_le hk),
+      List.range_succ, List.map_append, List.map_singleton, List.append_assoc]
+    rfl
+
+private theorem computable_pairGates (op : Boolean.Op) :
+    ComputableInPolyTime
+      (fun κ : ℕ => (List.range (κ + 1)).map fun j => (op, [j, κ + 1 + j]))
+      encUnary (encList Boolean.encGate) := by
+  refine ComputableInPolyTime.listTabulate
+    (ComputableInPolyTime.unary_add' .id' (.const 1)) ?_
+  have hw : ComputableInPolyTime (fun p : ℕ × ℕ => p.1 + 1)
+      (encProd encUnary encUnary) encUnary :=
+    ComputableInPolyTime.unary_add' (.fst _ _) (.const 1)
+  have hj : ComputableInPolyTime Prod.snd (encProd encUnary encUnary) encUnary := .snd _ _
+  have h0 := ComputableInPolyTime.unary_to_binary.comp hj
+  have h1 := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.unary_add' hw hj)
+  exact (ComputableInPolyTime.const op).prod
+    (ComputableInPolyTime.cons' h0 (ComputableInPolyTime.cons' h1 (.const [])))
+
+private theorem computable_bitwiseAndOrFamily_code :
+    ComputableInPolyTime (fun κ => (bitwiseAndOrFamily κ).code) encUnary Boolean.encCode := by
+  have hgates := ComputableInPolyTime.listAppend'
+    (computable_pairGates .and) (computable_pairGates .or)
+  have h2w : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary :=
+    ComputableInPolyTime.unary_mul' (.const 2) (ComputableInPolyTime.unary_add' .id' (.const 1))
+  have houts : ComputableInPolyTime
+      (fun κ : ℕ => (List.range (2 * (κ + 1))).map fun u => 2 * (κ + 1) + u)
+      encUnary (encList encNat) :=
+    ComputableInPolyTime.listTabulate h2w
+      (ComputableInPolyTime.unary_to_binary.comp
+        (ComputableInPolyTime.unary_add' (h2w.comp (.fst _ _)) (.snd _ _)))
+  refine (hgates.prod houts).of_enc_eq fun κ => congrArg Boolean.encCode ?_
+  refine Prod.ext ?_ ?_
+  · simp only [bitwiseAndOrFamily, Circuit.code, code_appendOrProg, code_bitwiseAndProg]
+  · refine List.ext_getElem
+      (by simp only [bitwiseAndOrFamily, Circuit.code, List.length_ofFn, List.length_map,
+        List.length_range]) fun u _ _ => ?_
+    simp only [bitwiseAndOrFamily, Circuit.code, List.getElem_ofFn, List.getElem_map,
+      List.getElem_range, Wire.toNat_gate]
+
+private theorem computable_bitwiseAndLastFamily_code :
+    ComputableInPolyTime (fun κ => (bitwiseAndLastFamily κ).code) encUnary Boolean.encCode := by
+  have hlast : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1) + κ) encUnary encNat :=
+    ComputableInPolyTime.unary_to_binary.comp
+      (ComputableInPolyTime.unary_add'
+        (ComputableInPolyTime.unary_mul' (.const 2)
+          (ComputableInPolyTime.unary_add' .id' (.const 1))) .id')
+  have houts := ComputableInPolyTime.cons' hlast (ComputableInPolyTime.cons' hlast (.const []))
+  refine ((computable_pairGates .and).prod houts).of_enc_eq fun κ => congrArg Boolean.encCode ?_
+  refine Prod.ext ?_ ?_
+  · simp only [bitwiseAndLastFamily, Circuit.code, code_bitwiseAndProg]
+  · rfl
+
+private theorem computable_succ_bin :
+    ComputableInPolyTime (fun κ : ℕ => κ + 1) encUnary encNat :=
+  ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.unary_add' .id' (.const 1))
+
+/-- Growing-output family (`wIn κ = wOut κ = κ + 1`, `size = 2 * (κ + 1)`): uniform strict PPT,
+reachable `Computational.ReplyCap`, closed strict-PPT execution via `isPPT_exec_of_reachable`,
+and sharpness failure of global all-state `Machine.IsReplyBounded`. -/
+private example (Cset : Finset (Fin 2))
+    {Z : Environment 2 (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (RoutedNetQ 2 (SFEInput (List Bool)) (SFEBackdoor 2))
+      (RoutedNetR (SFEOutput (List Bool)) (SFEBackdoorReply 2))}
+    (hZ : Z.IsPPT (sfeFamilyPartyPort 2) (sfeFamilyIdealNetPort 2)) :
+    let w : ℕ → ℕ := fun κ => κ + 1
+    let F := fsfeCircuitFamily 2 w w bitwiseAndOrFamily
+    (∀ κ, (bitwiseAndOrFamily κ).size = 2 * (κ + 1)) ∧
+    F.IsPPT (sfeFamilyPartyPort 2) (sfeBackPort 2) ∧
+    Computational.ReplyCap (fun κ set => corruptRouter set (F.toProtocol κ set))
+      WordInterface.empty (sfeFamilyPartyPort 2) (sfeFamilyIdealNetPort 2) Cset Z ∧
+    Cslib.Probability.IsPPT encBool
+      (fun κ z => exec F.toProtocol (dummyAdversary 2 _ _) Cset Z κ z) ∧
+    ¬ Machine.IsReplyBounded F.toProtocol WordInterface.empty
+      (WordInterface.protocol (sfeFamilyPartyPort 2) (sfeBackPort 2)) := by
+  intro w F
+  have hF := fsfeCircuitFamily_isPPT 2 bitwiseAndOrFamily computable_succ_bin
+    computable_bitwiseAndOrFamily_code
+  have hwPoly : PolynomiallyBounded w := PolynomiallyBounded.id.add (.const 1)
+  have hcap := fsfeCircuitFamily_replyCap 2 bitwiseAndOrFamily hwPoly Cset Z
+  have hcapA := Computational.ReplyCap.of_global Z Cset
+    (Machine.IsReplyBounded.liftRight (iL := WordInterface.net (sfeFamilyPartyPort 2))
+      (Machine.isReplyBounded_id (WordInterface.net (sfeFamilyIdealNetPort 2))))
+  have hcapF := fsfeCircuitFamily_replyCap 2 bitwiseAndOrFamily hwPoly Cset
+    (absorbAdversary Cset (dummyAdversary 2 _ _) Z)
+  refine ⟨fun κ => (two_mul (κ + 1)).symm, hF, hcap,
+    isPPT_exec_of_reachable (WordPort.computable_partyIndex sfeFamilyInputPort)
+      hF.toProtocol (Adversary.isPPT_dummyAdversary 2 (sfeFamilyIdealNetPort 2)) hZ Cset
+      hcapA hcapF,
+    fun hrb => ?_⟩
+  obtain ⟨B, hB⟩ := (fsfeCircuitFamily_isReplyBounded_iff 2 w w bitwiseAndOrFamily).mp hrb
+  have := hB B
+  dsimp only [w] at this
+  omega
+
+/-- Growing-input, constant-output family (`wIn κ = κ + 1`, `wOut κ = 1`, `size = κ + 1`): both
+`IdealFunctionality.IsPPT` and global `Machine.IsReplyBounded` hold, plus `n = 0` and zero-width
+`n = 1, 3` boundary witnesses. -/
+private example :
+    let F1 := fsfeCircuitFamily 2 (fun κ => κ + 1) (fun _ => 1) bitwiseAndLastFamily
+    let zeroC (n : ℕ) : (κ : ℕ) → Circuit Boolean.signature (n * 0) (n * 0) :=
+      fun _ => Circuit.wiring Boolean.signature _root_.id
+    (∀ κ, (bitwiseAndLastFamily κ).size = κ + 1) ∧
+    F1.IsPPT (sfeFamilyPartyPort 2) (sfeBackPort 2) ∧
+    Machine.IsReplyBounded F1.toProtocol WordInterface.empty
+      (WordInterface.protocol (sfeFamilyPartyPort 2) (sfeBackPort 2)) ∧
+    (fsfeCircuitFamily 0 (fun _ => 0) (fun _ => 0) (zeroC 0)).toProtocol.PolyBounded 0 ∧
+    (fsfeCircuitFamily 1 (fun _ => 0) (fun _ => 0) (zeroC 1)).IsPPT
+      (sfeFamilyPartyPort 1) (sfeBackPort 1) ∧
+    (fsfeCircuitFamily 3 (fun _ => 0) (fun _ => 0) (zeroC 3)).IsPPT
+      (sfeFamilyPartyPort 3) (sfeBackPort 3) :=
+  ⟨fun _ => rfl,
+    fsfeCircuitFamily_isPPT 2 bitwiseAndLastFamily computable_succ_bin
+      computable_bitwiseAndLastFamily_code,
+    (fsfeCircuitFamily_isReplyBounded_iff 2 _ _ bitwiseAndLastFamily).mpr ⟨1, fun _ => le_rfl⟩,
+    fsfeCircuitFamily_polyBounded 0 _ _ _,
+    fsfeCircuitFamily_isPPT 1 _ (.const 0) (.const _),
+    fsfeCircuitFamily_isPPT 3 _ (.const 0) (.const _)⟩
+
+/-- Concrete `κ = 2` (`wIn = wOut = 3`) trace: wrong-length rejection (too short and too long)
+without locking the slot, write-once lock, pre-submission silence, early-delivery no-op, distinct
+per-party bitwise AND/OR outputs, selective abort persistence, and codec round-trip/length bound. -/
+private example :
+    let w : ℕ → ℕ := fun κ => κ + 1
+    let step := SFEFamilyState.input w w bitwiseAndOrFamily
+    let s0 : SFEFamilyState 2 := { secParam := 2 }
+    let sShort := step 0 (.input [true]) s0
+    let sLong := step 0 (.input [true, false, true, false]) s0
+    let s1 := (step 0 (.input [true, false, true]) sShort.2).2
+    let s1Dup := (step 0 (.input [false, false, false]) s1).2
+    let prePoll := step 0 .query s1Dup
+    let earlyDel := SFEFamilyState.backdoor (.deliver 0) s1Dup
+    let s2 := (step 1 (.input [true, true, false]) earlyDel.2).2
+    let sDel0 := (SFEFamilyState.backdoor (.deliver 0) s2).2
+    let sDelBoth := (SFEFamilyState.backdoor (.deliver 1) sDel0).2
+    let sAb := (SFEFamilyState.backdoor (.deliver 1) (SFEFamilyState.backdoor .abort sDel0).2).2
+    sShort = (none, s0) ∧
+    sLong = (none, s0) ∧
+    prePoll = (none, s1Dup) ∧
+    earlyDel = (.ack, s1Dup) ∧
+    (step 0 .query sDelBoth).1 = some (.output [true, false, false]) ∧
+    (step 1 .query sDelBoth).1 = some (.output [true, true, true]) ∧
+    (step 0 .query sAb).1 = some (.output [true, false, false]) ∧
+    (step 1 .query sAb).1 = some .aborted ∧
+    (sfeFamilyStateDecoder 2).decode (encSFEFamilyState 2 sDelBoth) = sDelBoth ∧
+    (encSFEFamilyState 2 sDelBoth).length ≤ 2 * 2 + 4 * 2 * 3 + 8 * 2 + 4 ∧
+    (sfeFamilyPartyPort 2).reply (some (.output [true, false])) = [true, true, true, false] := by
+  refine ⟨SFEFamilyState.input_of_length_ne _ _ _ 0 (by decide),
+    SFEFamilyState.input_of_length_ne _ _ _ 0 (by decide),
+    SFEFamilyState.input_query_of_not_allSubmitted _ _ _ 0 (j := 1) rfl rfl,
+    SFEFamilyState.backdoor_deliver_of_not_allSubmitted 0 (j := 1) rfl,
+    rfl, rfl, rfl,
+    congrArg Prod.fst (SFEFamilyState.input_query_of_aborted _ _ _ 1 rfl rfl),
+    (sfeFamilyStateDecoder 2).decode_enc _,
+    length_encSFEFamilyState_le_of_valid (wIn := fun κ => κ + 1) (κ := 2)
+      ⟨rfl, fun i v hv => by
+        fin_cases i
+        · change some [true, false, true] = some v at hv
+          cases hv
+          rfl
+        · change some [true, true, false] = some v at hv
+          cases hv
+          rfl⟩,
+    by decide⟩
+
+/-- Fixed-`κ` `eval_exec` bridge witnesses: honest evaluation and abort for every `κ` via
+`sfeOfTypedEnv`, plus a raw `List Bool` execution at `κ = 2` that submits a wrong-length input
+before valid 3-bit inputs and observes party `0`'s exact bitwise AND `[true, false, false]`. -/
+private example (κ : ℕ) (x : Fin 2 → BitString (κ + 1)) (target : Fin 2) (z : List Bool) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let F := fsfeCircuitFamily 2 w w bitwiseAndOrFamily
+    let fκ := Cslib.Crypto.Protocols.MPC.circuitFunctionality 2 (κ + 1) (κ + 1)
+      (bitwiseAndOrFamily κ)
+    let rawZ : Environment 2 (SFEInput (List Bool)) (SFEOutput (List Bool))
+        (RoutedNetQ 2 (SFEInput (List Bool)) (SFEBackdoor 2))
+        (RoutedNetR (SFEOutput (List Bool)) (SFEBackdoorReply 2)) := fun _ _ => do
+      let _ ← queryParty (0 : Fin 2) (.input [false])
+      let _ ← queryParty (0 : Fin 2) (.input [true, false, true])
+      let _ ← queryParty (1 : Fin 2) (.input [true, true, false])
+      let _ ← queryAdv (.inr (.deliver 0))
+      let out ← queryParty (0 : Fin 2) .query
+      return decide (out = some (.output [true, false, false]))
+    (exec F.toProtocol (dummyAdversary 2 _ _) ∅
+        (sfeOfTypedEnv (honestSFEEnv fκ x target)) κ z).eval = PMF.pure true ∧
+    (exec F.toProtocol (dummyAdversary 2 _ _) ∅
+        (sfeOfTypedEnv (abortSFEEnv (Out := BitString (κ + 1)) x target)) κ z).eval =
+      PMF.pure true ∧
+    (exec F.toProtocol (dummyAdversary 2 _ _) ∅ rawZ 2 z).eval = PMF.pure true := by
+  intro w F fκ rawZ
+  refine ⟨(eval_exec_fsfeCircuitFamily_ofTyped 2 w w bitwiseAndOrFamily ∅ κ _ z).trans
+      (eval_exec_honestSFEEnv fκ x target κ z),
+    (eval_exec_fsfeCircuitFamily_ofTyped 2 w w bitwiseAndOrFamily ∅ κ _ z).trans
+      (eval_exec_abortSFEEnv fκ x target κ z), ?_⟩
+  rw [exec_dummyAdversary, Machine.run]
+  let s0 : SFEFamilyState 2 := { secParam := 2 }
+  let s1 := (SFEFamilyState.input w w bitwiseAndOrFamily 0 (.input [true, false, true]) s0).2
+  let s2 := (SFEFamilyState.input w w bitwiseAndOrFamily 1 (.input [true, true, false]) s1).2
+  let s3 := (SFEFamilyState.backdoor (.deliver 0) s2).2
+  have hbad : SFEFamilyState.input w w bitwiseAndOrFamily 0 (.input [false]) s0 = (none, s0) :=
+    SFEFamilyState.input_of_length_ne _ _ _ 0 (by decide)
+  let xLit : Fin 2 → List Bool :=
+    fun i => if i = 0 then [true, false, true] else [true, true, false]
+  have hs3 : s3.sfe.inputs = fun i => some (xLit i) := funext fun i => by fin_cases i <;> rfl
+  have hd3 : s3.sfe.delivered 0 = true := rfl
+  have hκ3 : s3.secParam = 2 := rfl
+  have hout : (SFEFamilyState.input w w bitwiseAndOrFamily 0 .query s3).1 =
+      some (.output [true, false, false]) := by
+    simp only [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?, hd3, hs3,
+      ↓reduceIte, Option.isSome_some, implies_true, ↓reduceDIte, Option.get_some, Option.map_some]
+    rw [congrArg (fun k => circuitFamilyEval 2 (w k) (w k) (bitwiseAndOrFamily k) xLit 0) hκ3]
+    exact congrArg (fun v => some (SFEOutput.output v))
+      (show circuitFamilyEval 2 3 3 (bitwiseAndOrFamily 2) xLit 0 = [true, false, false] by decide)
+  let M := corruptRouter ∅ (F.toProtocol 2 ∅)
+  let mkSt (s : SFEFamilyState 2) : M.State := s
+  have hinit : M.init = pure (mkSt s0) := rfl
+  have hp (i : Fin 2) (inp : SFEInput (List Bool)) (s : SFEFamilyState 2) :
+      (M.handle (.inl (i, inp))).run (mkSt s) =
+        pure ((SFEFamilyState.input w w bitwiseAndOrFamily i inp s).1,
+          mkSt (SFEFamilyState.input w w bitwiseAndOrFamily i inp s).2) := by
+    dsimp only [M]
+    rw [corruptRouter_handle_inl_of_notMem ∅ _ (Finset.notMem_empty _)]
+    exact ProbOracleComp.sample_pure _
+  have hb (q : SFEBackdoor 2) (s : SFEFamilyState 2) :
+      (M.handle (.inr (.inr q))).run (mkSt s) =
+        pure (Sum.inr (SFEFamilyState.backdoor q s).1,
+          mkSt (SFEFamilyState.backdoor q s).2) := by
+    dsimp only [M]
+    rw [corruptRouter_handle_inr_inr]
+    change (fun r => (Sum.inr r.1, mkSt r.2)) <$>
+      ProbOracleComp.sample (pure (SFEFamilyState.backdoor q s)) = _
+    rw [ProbOracleComp.sample_pure, map_pure]
+  have hlink : M.link (rawZ 2 z) = pure true := by
+    simp only [Machine.link, hinit, ProbOracleComp.sample_pure, pure_bind, rawZ, queryParty,
+      queryAdv, Machine.runFrom_bind, Machine.runFrom_query, Machine.runFrom_pure, hp, hb,
+      hbad, map_pure]
+    exact congrArg pure (decide_eq_true hout)
+  change (Machine.closeProgram (M.link (rawZ 2 z))).eval = PMF.pure true
+  rw [hlink, Machine.closeProgram_pure, ProbComp.eval_pure]
+
+end CslibFrontierTests.Crypto.FSFECircuitFamilyTests
 
 /-!
 ## External `module`-mode tests for `fMulOTWord` and `fHComAndWord` linear certificates

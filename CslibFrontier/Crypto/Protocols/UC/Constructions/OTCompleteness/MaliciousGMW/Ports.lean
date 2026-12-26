@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger, Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.BitString
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Protocol
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMWConcrete
 public import CslibFrontier.Crypto.Protocols.UC.PortCodec
@@ -34,6 +35,9 @@ machine UC ([Canetti2020]) is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.Protocols.UC.sfeInputEquiv`, `Cslib.Crypto.Protocols.UC.sfeOutputEquiv`,
+  `Cslib.Crypto.Protocols.UC.sfeBackdoorEquiv`: payload equivalences presenting SFE requests,
+  replies, and backdoor queries as nested `Option`s.
 * `Cslib.Crypto.Protocols.UC.sfeInputPort`, `Cslib.Crypto.Protocols.UC.sfePartyPort`,
   `Cslib.Crypto.Protocols.UC.sfeBackPort`, `Cslib.Crypto.Protocols.UC.gmwAuthIdealNetPort`:
   binary word ports for `fsfe (MPC.circuitFunctionality n wIn wOut C)`.
@@ -71,17 +75,23 @@ open Turing.MultiTapeTM
 
 /-! ### Decoders and payload equivalences for `fsfe` -/
 
-private def sfeInputEquiv (In : Type) : SFEInput In ≃ Option In :=
+/-- Equivalence identifying `SFEInput In` with `Option In` (`.query ↦ none`,
+`.input v ↦ some v`). -/
+@[expose] def sfeInputEquiv (In : Type) : SFEInput In ≃ Option In :=
   port_equiv% (SFEInput In ≃ Option In)
     | .input v <=> some v
     | .query <=> none
 
-private def sfeOutputEquiv (Out : Type) : SFEOutput Out ≃ Option Out :=
+/-- Equivalence identifying `SFEOutput Out` with `Option Out` (`.aborted ↦ none`,
+`.output v ↦ some v`). -/
+@[expose] def sfeOutputEquiv (Out : Type) : SFEOutput Out ≃ Option Out :=
   port_equiv% (SFEOutput Out ≃ Option Out)
     | .output v <=> some v
     | .aborted <=> none
 
-private def sfeBackdoorEquiv (n : ℕ) : SFEBackdoor n ≃ Option (Option (Fin n)) :=
+/-- Equivalence identifying `SFEBackdoor n` with `Option (Option (Fin n))` (`.query ↦ none`,
+`.abort ↦ some none`, `.deliver i ↦ some (some i)`). -/
+@[expose] def sfeBackdoorEquiv (n : ℕ) : SFEBackdoor n ≃ Option (Option (Fin n)) :=
   port_equiv% (SFEBackdoor n ≃ Option (Option (Fin n)))
     | .query <=> none
     | .abort <=> some none
@@ -125,6 +135,21 @@ encode as `Option (SFEStatus n)` (`none` for `.ack`, `some st` for `.status st` 
 def sfeBackPort (n : ℕ) [NeZero n] : WordPort (SFEBackdoor n) (SFEBackdoorReply n) :=
   WordPort.ofEquiv (sfeBackdoorEquiv n) (Decoder.option (Decoder.option (WordPort.finDecoder n)))
     (sfeBackdoorReplyEquiv n) (Decoder.option (sfeStatusDecoder n))
+
+/-- `sfeBackPort n` encodes backdoor queries via `sfeBackdoorEquiv n` as nested silent options over
+unary `Fin n`. -/
+theorem sfeBackPort_query_apply (n : ℕ) [NeZero n] (q : SFEBackdoor n) :
+    (sfeBackPort n).query q =
+      encSilentOption (encSilentOption (encFinEnum (Fin n))) (sfeBackdoorEquiv n q) := by
+  rfl
+
+/-- `sfeBackPort n` encodes `SFEBackdoorReply.status st` as `some (st.submitted, st.delivered,
+st.aborted)` with both flag vectors under `encBitString n` and `aborted` under `encBool`. -/
+theorem sfeBackPort_reply_status (n : ℕ) [NeZero n] (st : SFEStatus n) :
+    (sfeBackPort n).reply (.status st) =
+      encSilentOption (encProd (encBitString n) (encProd (encBitString n) encBool))
+        (some (st.submitted, st.delivered, st.aborted)) := by
+  rfl
 
 /-- Total binary ideal-network word port for `fsfe (MPC.circuitFunctionality n wIn wOut C)`. -/
 abbrev gmwAuthIdealNetPort (n wIn wOut : ℕ) [NeZero n] :
