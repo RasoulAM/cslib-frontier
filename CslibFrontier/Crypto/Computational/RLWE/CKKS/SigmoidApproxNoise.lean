@@ -59,10 +59,10 @@ leveled CKKS evaluators `ckksSigmoid`, `ckksTanh`, and `ckksSilu` from
 ## Scope
 
 * All tail bounds reuse `CKKS.RelinWindowNoise` (`ckksWindowRelinKeyLaw`,
-  `toOuterMeasure_relinWindow_bind_le`, `embedInt_encode_shift_sub_le`,
-  `toOuterMeasure_polyOfCoeffLaw_mul_le`, `toOuterMeasure_embed_poly_le`,
-  `toOuterMeasure_shift_embed_bind_le`, `real_embed_shift_slot_eq`, `norm_sub_triangle_of_lt`) and
-  `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`).
+  `toOuterMeasure_relinWindow_bind_le`, `toOuterMeasure_sparseRelin_bind_le`,
+  `embedInt_encode_shift_sub_le`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
+  `toOuterMeasure_embed_poly_le`, `toOuterMeasure_shift_embed_bind_le`, `real_embed_shift_slot_eq`,
+  `norm_sub_triangle_of_lt`) and `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`).
 * At `m = 0`, all three games return `pure false` without sampling any secret, key, mask, or
   error, and all non-vacuous premises are guarded on `m ≠ 0 →`.
 * Unread gap levels still draw uniform key-switching masks inside `ckksWindowRelinKeyLaw` with
@@ -130,85 +130,6 @@ open scoped NNReal ENNReal
 
 /-! ### 1. Shared Sparse Active-Window Helpers -/
 
-private theorem toOuterMeasure_sparseRelin_bind_le {m ℓ w n : ℕ} (P : LeveledParams m)
-    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m)))
-    (winLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (lvl : Fin n → ℕ)
-    (toIdx : Fin (w + 1) → Option (Fin n))
-    (toWin : Fin n → Fin (w + 1))
-    (hwinNone : ∀ j, toIdx j = none → winLaw j = PMF.pure 0)
-    (hwinSome : ∀ j k, toIdx j = some k → winLaw j = rlkErrLaw k)
-    (hleft : ∀ k, toIdx (toWin k) = some k)
-    (hright : ∀ j k, toIdx j = some k → toWin k = j)
-    (hlvl : ∀ k, ℓ + 1 + (toWin k).val = lvl k)
-    (ev : Set Bool)
-    (cont : Negacyclic ℤ (2 ^ m) → ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) →
-      PMF Bool)
-    (δ_s err : ℝ≥0) (δ_rlk : Fin n → ℝ≥0)
-    (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
-    (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
-      δ_rlk k)
-    (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
-      (cont s_key rlk).toOuterMeasure ev ≤ err) :
-    (secretLaw.bind fun s_key =>
-      (ckksWindowRelinKeyLaw P ℓ w s_key winLaw).bind fun rlk =>
-      cont s_key rlk).toOuterMeasure ev ≤
-      (δ_s + err + ∑ k : Fin n, (P.ksLen (lvl k) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
-  let δ_win : Fin (w + 1) → ℝ≥0 := fun j =>
-    match toIdx j with
-    | none => 0
-    | some k => δ_rlk k
-  have hwin : ∀ j : Fin (w + 1),
-      (winLaw j).toOuterMeasure
-        {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤ (δ_win j : ℝ≥0∞) := fun j => by
-    dsimp only [δ_win]
-    cases h : toIdx j with
-    | none =>
-      rw [hwinNone j h]
-      exact ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he i => by
-        rw [(PMF.mem_support_pure_iff (0 : Negacyclic ℤ (2 ^ m)) e).mp he]
-        simp
-    | some k =>
-      rw [hwinSome j k h]
-      exact hrlk k
-  refine (toOuterMeasure_relinWindow_bind_le P secretLaw winLaw ev cont δ_s err δ_win hs hwin
-    hgood).trans_eq ?_
-  congr 1
-  congr 1
-  rw [← Finset.sum_filter_add_sum_filter_not (s := Finset.univ)
-    (p := fun j : Fin (w + 1) => (toIdx j).isSome)]
-  have hzero : ∑ j ∈ Finset.univ.filter (fun j : Fin (w + 1) => ¬(toIdx j).isSome),
-      (P.ksLen (ℓ + 1 + j.val) : ℝ≥0) * δ_win j = 0 :=
-    Finset.sum_eq_zero fun j hj => by
-      have hnone : toIdx j = none := Option.not_isSome_iff_eq_none.mp (Finset.mem_filter.mp hj).2
-      simp only [δ_win, hnone, mul_zero]
-  rw [hzero, add_zero]
-  by_cases hn : n = 0
-  · subst hn
-    have hempty : Finset.univ.filter (fun j : Fin (w + 1) => (toIdx j).isSome) = ∅ :=
-      Finset.filter_eq_empty_iff.mpr fun j _ h => by
-        obtain ⟨k, _⟩ := Option.isSome_iff_exists.mp h
-        exact k.elim0
-    rw [hempty, Finset.sum_empty]
-    simp
-  · have hpos : 0 < n := Nat.pos_of_ne_zero hn
-    refine Finset.sum_nbij' (fun j => (toIdx j).getD ⟨0, hpos⟩)
-      toWin ?_ ?_ ?_ ?_ ?_
-    · intro _ _
-      exact Finset.mem_univ _
-    · intro k _
-      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, by simp [hleft k]⟩
-    · intro j hj
-      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hj).2
-      simpa only [hk, Option.getD_some] using hright j k hk
-    · intro k _
-      simp only [hleft k, Option.getD_some]
-    · intro j hj
-      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (Finset.mem_filter.mp hj).2
-      have hwin_eq := hright j k hk
-      simp only [δ_win, hk, Option.getD_some, ← hlvl k, hwin_eq]
-
 private theorem toOuterMeasure_sigmoidRelin_bind_le {m ℓ r_exp s : ℕ} (P : LeveledParams m)
     (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rlkErrLaw : Fin (s + 1 + r_exp) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -232,114 +153,46 @@ private theorem toOuterMeasure_sigmoidRelin_bind_le {m ℓ r_exp s : ℕ} (P : L
       (δ_s + err + ∑ k : Fin (s + 1 + r_exp),
         (P.ksLen (if k.val < s + 1 then ℓ + 2 + k.val else ℓ + 3 + k.val) : ℝ≥0) * δ_rlk k :
         ℝ≥0) := by
-  let toIdx : Fin (s + 1 + r_exp + 1) → Option (Fin (s + 1 + r_exp)) := fun j =>
-    if hlt : j.val < s + 1 then some ⟨j.val, by omega⟩
-    else if j.val = s + 1 then none
-    else some ⟨j.val - 1, by omega⟩
   let toWin : Fin (s + 1 + r_exp) → Fin (s + 1 + r_exp + 1) := fun k =>
     if k.val < s + 1 then ⟨k.val, by omega⟩ else ⟨k.val + 1, by omega⟩
-  refine toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _
-    (fun k => if k.val < s + 1 then ℓ + 2 + k.val else ℓ + 3 + k.val)
-    toIdx toWin (fun j hj => by
-      dsimp only [toIdx] at hj ⊢
-      rw [hj])
-    (fun j k hk => by
-      dsimp only [toIdx] at hk ⊢
-      rw [hk]) ?_ ?_ ?_
-    ev cont δ_s err δ_rlk hs hrlk hgood
+  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ toWin ?_ ?_ ?_
+    ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
+  · intro a b hab
+    dsimp only [toWin] at hab
+    split_ifs at hab <;> simp only [Fin.mk.injEq] at hab
+    all_goals exact Fin.ext (by omega)
+  · intro j hj
+    have hj_eq : j.val = s + 1 := by
+      by_contra hne
+      apply hj
+      by_cases hlt : j.val < s + 1
+      · exact ⟨⟨j.val, by omega⟩, by rw [show toWin _ = _ from ite_eq_left hlt]⟩
+      · exact ⟨⟨j.val - 1, by omega⟩, by
+          dsimp only [toWin]
+          rw [ite_eq_right (show ¬(j.val - 1 < s + 1) by omega)]
+          exact Fin.ext (Nat.sub_add_cancel (by omega))⟩
+    rw [dite_eq_right (show ¬(j.val < s + 1) by omega), ite_eq_left hj_eq]
   · intro k
-    dsimp only [toIdx, toWin]
+    dsimp only [toWin]
     by_cases hk : k.val < s + 1
     · rw [ite_eq_left hk, dite_eq_left hk]
-    · have hge : ¬(k.val + 1 < s + 1) := by omega
-      have hne : k.val + 1 ≠ s + 1 := by omega
-      rw [ite_eq_right hk, dite_eq_right hge, ite_eq_right hne]
-      simp only [Option.some.injEq, Fin.ext_iff]
-      omega
-  · intro j k hk
-    dsimp only [toIdx, toWin] at hk ⊢
-    by_cases h1 : j.val < s + 1
-    · rw [dite_eq_left h1] at hk
-      cases hk
-      rw [ite_eq_left h1]
-    · rw [dite_eq_right h1] at hk
-      by_cases h2 : j.val = s + 1
-      · rw [ite_eq_left h2] at hk
-        cases hk
-      · rw [ite_eq_right h2] at hk
-        cases hk
-        have hge : ¬(j.val - 1 < s + 1) := by omega
-        rw [ite_eq_right hge]
-        ext
-        dsimp only
-        omega
-  · intro k
+    · rw [ite_eq_right hk, dite_eq_right (show ¬(k.val + 1 < s + 1) by omega),
+        ite_eq_right (show k.val + 1 ≠ s + 1 by omega)]
+      exact congrArg rlkErrLaw (Fin.ext (Nat.add_sub_cancel k.val 1))
+  · congr 2
+    refine Finset.sum_congr rfl fun k _ => ?_
     dsimp only [toWin]
     by_cases hk : k.val < s + 1
     · rw [ite_eq_left hk, ite_eq_left hk]
     · rw [ite_eq_right hk, ite_eq_right hk]
       dsimp only
-      omega
-
-private def siluToIdx (r_exp s : ℕ) (j : Fin (s + 1 + r_exp + 2 + 1)) :
-    Option (Fin (1 + (s + 1) + r_exp)) :=
-  if j.val = 0 then some ⟨0, by omega⟩
-  else if j.val = 1 then none
-  else if hlt : j.val < s + 3 then some ⟨j.val - 1, by omega⟩
-  else if j.val = s + 3 then none
-  else some ⟨j.val - 2, by omega⟩
+      rw [show ℓ + 1 + 1 + (k.val + 1) = ℓ + 3 + k.val by omega]
 
 private def siluToWin (r_exp s : ℕ) (k : Fin (1 + (s + 1) + r_exp)) :
     Fin (s + 1 + r_exp + 2 + 1) :=
   if k.val = 0 then ⟨0, by omega⟩
   else if k.val ≤ s + 1 then ⟨k.val + 1, by omega⟩
   else ⟨k.val + 2, by omega⟩
-
-private theorem siluToIdx_left (r_exp s : ℕ) (k : Fin (1 + (s + 1) + r_exp)) :
-    siluToIdx r_exp s (siluToWin r_exp s k) = some k := by
-  dsimp only [siluToIdx, siluToWin]
-  by_cases h0 : k.val = 0
-  · rw [ite_eq_left h0, ite_eq_left rfl]
-    exact congrArg some (Fin.ext h0.symm)
-  · rw [ite_eq_right h0]
-    by_cases h1 : k.val ≤ s + 1
-    · rw [ite_eq_left h1, ite_eq_right (Nat.succ_ne_zero _),
-        ite_eq_right (show k.val + 1 ≠ 1 by omega), dite_eq_left (show k.val + 1 < s + 3 by omega)]
-      exact congrArg some (Fin.ext (Nat.add_sub_cancel k.val 1))
-    · rw [ite_eq_right h1, ite_eq_right (Nat.succ_ne_zero _),
-        ite_eq_right (show k.val + 2 ≠ 1 by omega),
-        dite_eq_right (show ¬(k.val + 2 < s + 3) by omega),
-        ite_eq_right (show k.val + 2 ≠ s + 3 by omega)]
-      exact congrArg some (Fin.ext (Nat.add_sub_cancel k.val 2))
-
-private theorem siluToIdx_right (r_exp s : ℕ) (j : Fin (s + 1 + r_exp + 2 + 1))
-    (k : Fin (1 + (s + 1) + r_exp)) (hk : siluToIdx r_exp s j = some k) :
-    siluToWin r_exp s k = j := by
-  dsimp only [siluToIdx, siluToWin] at hk ⊢
-  by_cases h0 : j.val = 0
-  · rw [ite_eq_left h0] at hk
-    cases hk
-    exact (ite_eq_left rfl).trans (Fin.ext h0.symm)
-  · rw [ite_eq_right h0] at hk
-    by_cases h1 : j.val = 1
-    · rw [ite_eq_left h1] at hk
-      cases hk
-    · rw [ite_eq_right h1] at hk
-      by_cases h2 : j.val < s + 3
-      · rw [dite_eq_left h2] at hk
-        cases hk
-        rw [ite_eq_right (show j.val - 1 ≠ 0 by omega),
-          ite_eq_left (show j.val - 1 ≤ s + 1 by omega)]
-        exact Fin.ext (Nat.sub_add_cancel (by omega))
-      · rw [dite_eq_right h2] at hk
-        by_cases h3 : j.val = s + 3
-        · rw [ite_eq_left h3] at hk
-          cases hk
-        · rw [ite_eq_right h3] at hk
-          cases hk
-          rw [ite_eq_right (show j.val - 2 ≠ 0 by omega),
-            ite_eq_right (show ¬(j.val - 2 ≤ s + 1) by omega)]
-          exact Fin.ext (Nat.sub_add_cancel (by omega))
 
 private theorem toOuterMeasure_siluRelin_bind_le {m ℓ r_exp s : ℕ} (P : LeveledParams m)
     (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
@@ -367,31 +220,51 @@ private theorem toOuterMeasure_siluRelin_bind_le {m ℓ r_exp s : ℕ} (P : Leve
         (P.ksLen (if k.val = 0 then ℓ + 1
           else if k.val ≤ s + 1 then ℓ + 2 + k.val else ℓ + 3 + k.val) : ℝ≥0) * δ_rlk k :
         ℝ≥0) := by
-  refine toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _
-    (fun k => if k.val = 0 then ℓ + 1
-      else if k.val ≤ s + 1 then ℓ + 2 + k.val else ℓ + 3 + k.val)
-    (siluToIdx r_exp s) (siluToWin r_exp s)
-    (fun j hj => by
-      dsimp only [siluToIdx] at hj ⊢
-      rw [hj])
-    (fun j k hk => by
-      dsimp only [siluToIdx] at hk ⊢
-      rw [hk])
-    (siluToIdx_left r_exp s) (siluToIdx_right r_exp s) ?_
-    ev cont δ_s err δ_rlk hs hrlk hgood
-  intro k
-  dsimp only [siluToWin]
-  by_cases h0 : k.val = 0
-  · rw [ite_eq_left h0, ite_eq_left h0]
-    exact Nat.add_zero (ℓ + 1)
-  · rw [ite_eq_right h0, ite_eq_right h0]
-    by_cases h1 : k.val ≤ s + 1
-    · rw [ite_eq_left h1, ite_eq_left h1]
-      dsimp only
-      omega
-    · rw [ite_eq_right h1, ite_eq_right h1]
-      dsimp only
-      omega
+  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ (siluToWin r_exp s) ?_ ?_ ?_
+    ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
+  · intro a b hab
+    dsimp only [siluToWin] at hab
+    split_ifs at hab <;> simp only [Fin.mk.injEq] at hab
+    all_goals exact Fin.ext (by omega)
+  · intro j hj
+    have hgap : j.val = 1 ∨ j.val = s + 3 := by
+      by_contra hne
+      apply hj
+      by_cases h0 : j.val = 0
+      · exact ⟨⟨0, by omega⟩, by simp only [siluToWin, ↓reduceIte, Fin.ext_iff, h0]⟩
+      · by_cases h2 : j.val < s + 3
+        · exact ⟨⟨j.val - 1, by omega⟩, by
+            simp only [siluToWin, show j.val - 1 ≠ 0 by omega,
+              show j.val - 1 ≤ s + 1 by omega, ↓reduceIte, Fin.ext_iff]
+            omega⟩
+        · exact ⟨⟨j.val - 2, by omega⟩, by
+            simp only [siluToWin, show j.val - 2 ≠ 0 by omega,
+              show ¬(j.val - 2 ≤ s + 1) by omega, ↓reduceIte, Fin.ext_iff]
+            omega⟩
+    rcases hgap with hj1 | hj3
+    · simp only [hj1, one_ne_zero, ↓reduceIte]
+    · simp only [hj3, show s + 3 ≠ 0 by omega, show s + 3 ≠ 1 by omega,
+        lt_irrefl, ↓reduceDIte, ↓reduceIte]
+  · intro k
+    dsimp only [siluToWin]
+    by_cases h0 : k.val = 0
+    · simp only [h0, ↓reduceIte]
+      exact congrArg rlkErrLaw (Fin.ext h0.symm)
+    · by_cases h1 : k.val ≤ s + 1
+      · simp only [h0, h1, ↓reduceIte, Nat.add_eq_zero_iff, one_ne_zero, and_false,
+          show k.val + 1 ≠ 1 by omega, show k.val + 1 < s + 3 by omega, ↓reduceDIte,
+          Nat.add_sub_cancel]
+      · simp only [h0, h1, ↓reduceIte, Nat.add_eq_zero_iff, OfNat.ofNat_ne_zero, and_false,
+          show k.val + 2 ≠ 1 by omega, show ¬(k.val + 2 < s + 3) by omega,
+          show k.val + 2 ≠ s + 3 by omega, ↓reduceDIte, Nat.add_sub_cancel]
+  · congr 2
+    refine Finset.sum_congr rfl fun k _ => ?_
+    dsimp only [siluToWin]
+    by_cases h0 : k.val = 0
+    · simp only [h0, ↓reduceIte, add_zero]
+    · by_cases h1 : k.val ≤ s + 1
+      · simp only [h0, h1, ↓reduceIte, show ℓ + 1 + (k.val + 1) = ℓ + 2 + k.val by omega]
+      · simp only [h0, h1, ↓reduceIte, show ℓ + 1 + (k.val + 2) = ℓ + 3 + k.val by omega]
 
 open Classical in
 private theorem succProbability_scaledSigmoid_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParams m)

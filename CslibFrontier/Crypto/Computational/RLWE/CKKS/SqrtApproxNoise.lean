@@ -53,10 +53,10 @@ leveled CKKS Wilkes--Goldschmidt evaluators `ckksSqrt` and `ckksInvSqrt` from
 ## Scope
 
 * All tail bounds reuse `CKKS.RelinWindowNoise` (`ckksWindowRelinKeyLaw`,
-  `toOuterMeasure_relinWindow_bind_le`, `embedInt_encode_shift_sub_le`,
-  `toOuterMeasure_polyOfCoeffLaw_mul_le`, `toOuterMeasure_embed_poly_le`,
-  `toOuterMeasure_shift_embed_bind_le`, `real_embed_shift_slot_eq`, `norm_sub_triangle_of_lt`) and
-  `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`).
+  `toOuterMeasure_relinWindow_bind_le`, `toOuterMeasure_sparseRelin_bind_le`,
+  `embedInt_encode_shift_sub_le`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
+  `toOuterMeasure_embed_poly_le`, `toOuterMeasure_shift_embed_bind_le`, `real_embed_shift_slot_eq`,
+  `norm_sub_triangle_of_lt`) and `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`).
 * At `m = 0`, both games return `pure false` without sampling any secret, key, mask, or error,
   and all non-vacuous premises are guarded on `m ≠ 0 →`.
 * Because `ckksSqrt` and `ckksInvSqrt` skip the final residual update, level `ℓ + 2` is never read
@@ -137,39 +137,37 @@ private theorem toOuterMeasure_wilkesRelin_bind_le {m ℓ s : ℕ} (P : LeveledP
       cont s_key rlk).toOuterMeasure ev ≤
       (δ_s + err + ∑ k : Fin (2 * (s + 1) - 1),
         (P.ksLen (if k.val = 0 then ℓ + 1 else ℓ + 2 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
-  let δ_win : Fin (2 * s + 1 + 1) → ℝ≥0 := fun k =>
-    if h0 : k.val = 0 then δ_rlk ⟨0, by omega⟩
-    else if k.val = 1 then 0
-    else δ_rlk ⟨k.val - 1, by omega⟩
-  have hwin : ∀ k : Fin (2 * s + 1 + 1),
-      (if h0 : k.val = 0 then rlkErrLaw ⟨0, by omega⟩
-       else if k.val = 1 then PMF.pure 0
-       else rlkErrLaw ⟨k.val - 1, by omega⟩).toOuterMeasure
-        {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤ δ_win k := fun k => by
-    dsimp only [δ_win]
-    split_ifs with h0 h1
-    · exact hrlk ⟨0, by omega⟩
-    · exact ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he i => by
-        rw [(PMF.mem_support_pure_iff 0 e).mp he]
-        simp
-    · exact hrlk ⟨k.val - 1, by omega⟩
-  refine (toOuterMeasure_relinWindow_bind_le P secretLaw _ ev cont δ_s err δ_win hs hwin
-    hgood).trans_eq ?_
-  congr 1
-  congr 1
-  rw [show (∑ k : Fin (2 * (s + 1) - 1),
-      (P.ksLen (if k.val = 0 then ℓ + 1 else ℓ + 2 + k.val) : ℝ≥0) * δ_rlk k) =
-      ∑ k : Fin (2 * s + 1),
-        (P.ksLen (if k.val = 0 then ℓ + 1 else ℓ + 2 + k.val) : ℝ≥0) * δ_rlk ⟨k.val, by omega⟩
-    from Fintype.sum_equiv (finCongr (by omega)) _ _ fun _ => rfl]
-  conv_lhs => rw [Fin.sum_univ_succ, Fin.sum_univ_succ]
-  conv_rhs => rw [Fin.sum_univ_succ]
-  simp only [δ_win, Fin.val_zero, Fin.val_succ, ↓reduceDIte, ↓reduceIte, Nat.add_eq_zero_iff,
-    one_ne_zero, and_false, mul_zero, zero_add, Nat.add_sub_cancel, add_zero]
-  congr 1
-  refine Finset.sum_congr rfl fun k _ => ?_
-  simp only [↓reduceIte, show k.val + 1 + 1 ≠ 1 by omega,
-    show ℓ + 1 + (k.val + 1 + 1) = ℓ + 2 + (k.val + 1) by omega]
+  let toWin : Fin (2 * (s + 1) - 1) → Fin (2 * s + 1 + 1) := fun k =>
+    if k.val = 0 then ⟨0, by omega⟩ else ⟨k.val + 1, by omega⟩
+  refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ toWin ?_ ?_ ?_
+    ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
+  · intro a b hab
+    dsimp only [toWin] at hab
+    split_ifs at hab <;> simp only [Fin.mk.injEq] at hab
+    all_goals exact Fin.ext (by omega)
+  · intro j hj
+    have hj1 : j.val = 1 := by
+      by_contra hne
+      apply hj
+      by_cases h0 : j.val = 0
+      · exact ⟨⟨0, by omega⟩, by simp only [toWin, ↓reduceIte, Fin.ext_iff, h0]⟩
+      · exact ⟨⟨j.val - 1, by omega⟩, by
+          simp only [toWin, show j.val - 1 ≠ 0 by omega, ↓reduceIte, Fin.ext_iff]
+          omega⟩
+    simp only [hj1, one_ne_zero, ↓reduceDIte, ↓reduceIte]
+  · intro k
+    dsimp only [toWin]
+    by_cases h0 : k.val = 0
+    · simp only [h0, ↓reduceIte, ↓reduceDIte]
+      exact congrArg rlkErrLaw (Fin.ext h0.symm)
+    · simp only [h0, ↓reduceIte, Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceDIte,
+        show k.val + 1 ≠ 1 by omega, Nat.add_sub_cancel]
+  · congr 2
+    refine Finset.sum_congr rfl fun k _ => ?_
+    dsimp only [toWin]
+    by_cases h0 : k.val = 0
+    · simp only [h0, ↓reduceIte, add_zero]
+    · simp only [h0, ↓reduceIte, show ℓ + 1 + (k.val + 1) = ℓ + 2 + k.val by omega]
 
 /-! ### 2. CKKS Square-Root Decoding-Error Game -/
 
