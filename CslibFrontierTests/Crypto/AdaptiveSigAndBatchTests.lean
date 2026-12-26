@@ -202,10 +202,10 @@ theorem winZeroQueryForger11_sdh_lower_bound :
     refine bind_eq_one_of_support _ _ fun γ _ => bind_eq_one_of_support _ _ fun x _ =>
       bind_eq_one_of_support _ _ fun y _ => ?_
     dsimp only
-    rw [smul_g1_zmod11 x, smul_g1_zmod11 (y : ZMod 11), eval_runLog_pure, PMF.pure_bind]
+    rw [smul_g1_zmod11 (x : ZMod 11), smul_g1_zmod11 (y : ZMod 11), eval_runLog_pure, PMF.pure_bind]
     simp only [PMF.pure_apply, eq_comm (a := true), decide_eq_true_eq]
     exact ite_eq_left_iff.mpr fun h =>
-      (h (Or.inr ⟨winZeroQuery_valid γ x y, by simp⟩)).elim
+      (h (Or.inr ⟨winZeroQuery_valid γ (x : ZMod 11) y, by simp⟩)).elim
   have heuf : Game.succProbability (fullEufCmaGame primePairing d11 winZeroQueryForger11) = 1 := by
     refine succProb_eq_one_of_mass ?_
     let _ : Inhabited (FullSig (ZMod 11) 11) := ⟨⟨0, 0⟩⟩
@@ -218,12 +218,15 @@ theorem winZeroQueryForger11_sdh_lower_bound :
       bind_eq_one_of_support _ _ fun y _ => ?_
     dsimp only [winZeroQueryForger11]
     unfold Signer.ofSign
-    rw [smul_g1_zmod11 x, smul_g1_zmod11 (y : ZMod 11), ProbOracleComp.runLogWith_some,
+    rw [smul_g1_zmod11 (x : ZMod 11), smul_g1_zmod11 (y : ZMod 11), ProbOracleComp.runLogWith_some,
       eval_runLog_pure, PMF.pure_bind]
     simp only [Function.comp_apply, freshMessage, PMF.pure_apply, eq_comm (a := true),
       Bool.and_eq_true, decide_eq_true_eq, List.map_nil, List.not_mem_nil, not_false_eq_true,
       and_true]
-    exact ite_eq_left_iff.mpr fun h => (h (winZeroQuery_valid γ x y)).elim
+    have hg0 : (γ : ZMod 11) • primePairing.G₀.generator d11 ≠ 0 :=
+      smul_ne_zero γ.ne_zero (primePairing.G₀.generator_ne_zero d11)
+    exact ite_eq_left_iff.mpr fun h =>
+      (h ⟨hg0, x.ne_zero, y.ne_zero, winZeroQuery_valid γ (x : ZMod 11) y⟩).elim
   have hsdh := succProbability_fullType2Game_le_sdh primePairing d11 (d := 0) (qₛ := 0) (by omega)
     (A := winZeroQueryForger11) fun _ => OracleComp.IsCostBounded.pure _ 0
   rw [ht2] at hsdh
@@ -241,39 +244,41 @@ theorem winType1Forger11_sdh_lower_bound :
     refine bind_eq_one_of_support _ _ fun γ _ => bind_eq_one_of_support _ _ fun x _ =>
       bind_eq_one_of_support _ _ fun y _ => ?_
     dsimp only
-    rw [smul_g1_zmod11 x, smul_g1_zmod11 (y : ZMod 11), eval_runLog_query_pure, PMF.bind_bind]
+    rw [smul_g1_zmod11 (x : ZMod 11), smul_g1_zmod11 (y : ZMod 11), eval_runLog_query_pure,
+      PMF.bind_bind]
     refine bind_eq_one_of_support _ _ fun s₁ hs₁ => ?_
     obtain ⟨hsalt, hsig⟩ := (mem_support_fullSignProb_iff _ y.ne_zero s₁).mp hs₁
     simp only [PMF.pure_bind, PMF.pure_apply, eq_comm (a := true), decide_eq_true_eq]
-    have hden : x + (1 - x + (y : ZMod 11)) + (y : ZMod 11) * (s₁.salt - 1) =
-        x + (1 - x) + (y : ZMod 11) * s₁.salt := by ring
+    have hden : (x : ZMod 11) + (1 - (x : ZMod 11) + (y : ZMod 11)) +
+        (y : ZMod 11) * (s₁.salt - 1) =
+        (x : ZMod 11) + (1 - (x : ZMod 11)) + (y : ZMod 11) * s₁.salt := by ring
     have hsEq : (⟨s₁.sig, s₁.salt - 1⟩ : FullSig (primePairing.G₀.Carrier d11) 11) =
-        fullSignVal ((γ : ZMod 11) • primePairing.G₀.generator d11) x (y : ZMod 11)
-          (1 - x + (y : ZMod 11)) (s₁.salt - 1) := by
+        fullSignVal ((γ : ZMod 11) • primePairing.G₀.generator d11) (x : ZMod 11) (y : ZMod 11)
+          (1 - (x : ZMod 11) + (y : ZMod 11)) (s₁.salt - 1) := by
       unfold fullSignVal
       congr 1
-      rw [show s₁.sig = (fullSignVal ((γ : ZMod 11) • primePairing.G₀.generator d11) x
-          (y : ZMod 11) (1 - x) s₁.salt).sig from congrArg FullSig.sig hsig]
+      rw [show s₁.sig = (fullSignVal ((γ : ZMod 11) • primePairing.G₀.generator d11) (x : ZMod 11)
+          (y : ZMod 11) (1 - (x : ZMod 11)) s₁.salt).sig from congrArg FullSig.sig hsig]
       simp only [fullSignVal, hden]
     have hv : fullVerify (primePairing.pair d11)
         ((γ : ZMod 11) • primePairing.G₀.generator d11) (primePairing.G₁.generator d11)
-        x (y : ZMod 11) (1 - x + (y : ZMod 11)) ⟨s₁.sig, s₁.salt - 1⟩ := by
+        (x : ZMod 11) (y : ZMod 11) (1 - (x : ZMod 11) + (y : ZMod 11)) ⟨s₁.sig, s₁.salt - 1⟩ := by
       rw [hsEq]
       simpa [smul_g1_zmod11] using fullVerify_fullSignVal (primePairing.pair d11)
         ((γ : ZMod 11) • primePairing.G₀.generator d11) (primePairing.G₁.generator d11)
-        (x := x) (y := (y : ZMod 11)) (m := 1 - x + (y : ZMod 11)) (r := s₁.salt - 1)
-        (by rwa [hden])
-    have hcond : (∀ p ∈ [(1 - x, s₁)], x + p.1 ≠ 0) ∧
+        (x := (x : ZMod 11)) (y := (y : ZMod 11)) (m := 1 - (x : ZMod 11) + (y : ZMod 11))
+        (r := s₁.salt - 1) (by rwa [hden])
+    have hcond : (∀ p ∈ [(1 - (x : ZMod 11), s₁)], (x : ZMod 11) + p.1 ≠ 0) ∧
         fullVerify (primePairing.pair d11)
           ((γ : ZMod 11) • primePairing.G₀.generator d11) (primePairing.G₁.generator d11)
-          x (y : ZMod 11) (1 - x + (y : ZMod 11)) ⟨s₁.sig, s₁.salt - 1⟩ ∧
-        (1 - x + (y : ZMod 11), ⟨s₁.sig, s₁.salt - 1⟩) ∉ [(1 - x, s₁)] ∧
-        ∃ p ∈ [(1 - x, s₁)],
-          1 - x + (y : ZMod 11) + (y : ZMod 11) * (s₁.salt - 1) =
+          (x : ZMod 11) (y : ZMod 11) (1 - (x : ZMod 11) + (y : ZMod 11)) ⟨s₁.sig, s₁.salt - 1⟩ ∧
+        (1 - (x : ZMod 11) + (y : ZMod 11), ⟨s₁.sig, s₁.salt - 1⟩) ∉ [(1 - (x : ZMod 11), s₁)] ∧
+        ∃ p ∈ [(1 - (x : ZMod 11), s₁)],
+          1 - (x : ZMod 11) + (y : ZMod 11) + (y : ZMod 11) * (s₁.salt - 1) =
             p.1 + (y : ZMod 11) * p.2.salt :=
       ⟨by simp, hv,
         fun hm => y.ne_zero (by simpa using congrArg Prod.fst (List.mem_singleton.mp hm)),
-        ⟨(1 - x, s₁), List.mem_singleton_self _, by ring⟩⟩
+        ⟨(1 - (x : ZMod 11), s₁), List.mem_singleton_self _, by ring⟩⟩
     exact ite_eq_left_iff.mpr fun h => (h hcond).elim
   have hsdh := succProbability_fullType1Game_le_sdh primePairing d11 (d := 1) (qₛ := 1) (by omega)
     (A := winType1Forger11) fun _ => isQueryBounded_query_pure _ _
@@ -328,12 +333,13 @@ theorem winType2Forger11_sdh_lower_bound :
     refine bind_eq_one_of_support _ _ fun γ _ => bind_eq_one_of_support _ _ fun x _ =>
       bind_eq_one_of_support _ _ fun y _ => ?_
     dsimp only
-    rw [smul_g1_zmod11 x, smul_g1_zmod11 (y : ZMod 11), eval_runLog_query_pure, PMF.bind_bind]
+    rw [smul_g1_zmod11 (x : ZMod 11), smul_g1_zmod11 (y : ZMod 11), eval_runLog_query_pure,
+      PMF.bind_bind]
     refine bind_eq_one_of_support _ _ fun s₁ _ => ?_
-    obtain ⟨hδ0, hv⟩ := winType2_step γ x y s₁
+    obtain ⟨hδ0, hv⟩ := winType2_step γ (x : ZMod 11) y s₁
     simp only [PMF.pure_bind, PMF.pure_apply, eq_comm (a := true), decide_eq_true_eq]
-    have hfresh : ∀ p ∈ [(1 - x, s₁)],
-        1 - x + (if 1 + (1 + (y : ZMod 11) * s₁.salt) = 0 then 2 else 1) +
+    have hfresh : ∀ p ∈ [(1 - (x : ZMod 11), s₁)],
+        1 - (x : ZMod 11) + (if 1 + (1 + (y : ZMod 11) * s₁.salt) = 0 then 2 else 1) +
           (y : ZMod 11) * s₁.salt ≠ p.1 + (y : ZMod 11) * p.2.salt := by
       intro p hp heq
       obtain rfl := List.mem_singleton.mp hp
@@ -351,16 +357,19 @@ theorem winType2Forger11_sdh_lower_bound :
       bind_eq_one_of_support _ _ fun y _ => ?_
     dsimp only [winType2Forger11]
     unfold Signer.ofSign
-    rw [smul_g1_zmod11 x, smul_g1_zmod11 (y : ZMod 11), ProbOracleComp.runLogWith_some,
+    rw [smul_g1_zmod11 (x : ZMod 11), smul_g1_zmod11 (y : ZMod 11), ProbOracleComp.runLogWith_some,
       eval_runLog_query_pure, PMF.bind_bind]
     refine bind_eq_one_of_support _ _ fun s₁ _ => ?_
-    obtain ⟨hδ0, hv⟩ := winType2_step γ x y s₁
+    obtain ⟨hδ0, hv⟩ := winType2_step γ (x : ZMod 11) y s₁
     simp only [PMF.pure_bind, Function.comp_apply, freshMessage, PMF.pure_apply,
       eq_comm (a := true), Bool.and_eq_true, decide_eq_true_eq]
-    have hfresh : 1 - x +
-        (if 1 + (1 + (y : ZMod 11) * s₁.salt) = 0 then 2 else 1) ∉ [(1 - x, s₁)].map Prod.fst :=
+    have hg0 : (γ : ZMod 11) • primePairing.G₀.generator d11 ≠ 0 :=
+      smul_ne_zero γ.ne_zero (primePairing.G₀.generator_ne_zero d11)
+    have hfresh : 1 - (x : ZMod 11) +
+        (if 1 + (1 + (y : ZMod 11) * s₁.salt) = 0 then 2 else 1) ∉
+          [(1 - (x : ZMod 11), s₁)].map Prod.fst :=
       by simpa using hδ0
-    exact ite_eq_left_iff.mpr fun h => (h ⟨hv, hfresh⟩).elim
+    exact ite_eq_left_iff.mpr fun h => (h ⟨⟨hg0, x.ne_zero, y.ne_zero, hv⟩, hfresh⟩).elim
   have hsdh2 := succProbability_fullType2Game_le_sdh primePairing d11 (d := 1) (qₛ := 1) (by omega)
     (A := winType2Forger11) fun _ => isQueryBounded_query_pure _ _
   have hsdhAll := succProbability_fullEufCmaGame_le_sdh primePairing d11 (d := 1) (qₛ := 1)
@@ -410,12 +419,15 @@ theorem replayForger11_succProb_zero :
 
 /-! ### Word-level boundary and `FullForger.IsPPT` witnesses (external `module` check) -/
 
-/-- Non-canonical salts (`s.salt ≥ q`) are rejected by `fullVerifyWord`, blocking modular salt
-malleability in `FullSUFCMA`. -/
+/-- Non-canonical salts (`s.salt ≥ q`), non-canonical messages (`m ≥ q`), identity `u`, and
+non-canonical `G₀` words are all rejected by `fullVerifyWord` and `fullScheme.verify`. -/
 example (P : BiDecodablePairingGroupFamily)
     (pk : FullPublicKeyWord P.toPairingGroupFamily) (m : ℕ) (s : FullSigWord) :
-    fullVerifyWord P pk m ⟨s.sigWord, s.salt + P.G₀.order pk.desc⟩ = false := by
-  simp [fullVerifyWord]
+    fullVerifyWord P pk m ⟨s.sigWord, s.salt + P.G₀.order pk.desc⟩ = false ∧
+      fullVerifyWord P pk (m + P.G₀.order pk.desc) s = false ∧
+      fullVerifyWord P ⟨pk.desc, pk.g₀Word, P.G₁.encode pk.desc 0, pk.vWord⟩ m s = false ∧
+      (fullScheme primePairing d11).verify ⟨1, 0, 1⟩ 1 ⟨1, 0⟩ = false := by
+  simp [fullVerifyWord, fullScheme]
 
 /-- Non-canonical `G₀` words (`P.isElem₀ = false`) are rejected by `fullVerifyWord`. -/
 example (P : BiDecodablePairingGroupFamily)

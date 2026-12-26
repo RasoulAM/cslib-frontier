@@ -345,10 +345,14 @@ private def fullTypeOracleStep {P : PairingGroupFamily} {Entry : Type}
     (mkEntry : ℕ → FullSigWord → Entry) (fb : ℕ)
     (caller : FullTypeCaller P) (request : Unit × List Bool) (st : List Entry × List ℕ) :
     List Bool × (List Entry × List ℕ) :=
-  let mMod := ofBits request.2 % P.G₀.order caller.desc
-  let wNat := st.2.headD fb
-  let sig := replyFn caller.desc caller.powers caller.scalarNat caller.polyCoeffs wNat mMod
-  (encFullSigWord sig, (mkEntry mMod sig :: st.1, st.2.tail))
+  let m := ofBits request.2
+  if m < P.G₀.order caller.desc then
+    let mMod := m % P.G₀.order caller.desc
+    let wNat := st.2.headD fb
+    let sig := replyFn caller.desc caller.powers caller.scalarNat caller.polyCoeffs wNat mMod
+    (encSilentOption encFullSigWord (some sig), (mkEntry mMod sig :: st.1, st.2.tail))
+  else
+    ([], st)
 
 private noncomputable def fullTypeRun {P : PairingGroupFamily} {Entry : Type}
     (mkPK : FullTypeCaller P → FullPublicKeyWord P)
@@ -413,9 +417,10 @@ private def fullType1PK (P : PairingGroupFamily) (caller : FullTypeCaller P) :
 
 /-- Uniform strict-PPT **Type-1 `q`-SDH reduction** for adaptive Full Boneh–Boyen signatures:
 embeds `α` in `y` (`v := inp.uWord`), samples `qₛ n` nonzero exponents `ws` via
-`P.G₀.sampleNonzeroExp`, catches any root hit `α + w = 0`, otherwise draws `x ← sampleExp`,
-`μ ← sampleNonzeroExp`, builds `f = polyProd q μ (dedupMod q ws)` and `g₀' = evalPowers f powers`,
-runs `A` with the simulated Type-1 signing oracle, and extracts `α` from any Type-1 collision. -/
+`P.G₀.sampleNonzeroExp`, catches any root hit `α + w = 0`, otherwise draws
+`x, μ ← sampleNonzeroExp`, builds `f = polyProd q μ (dedupMod q ws)` and
+`g₀' = evalPowers f powers`, runs `A` with the simulated Type-1 signing oracle, and extracts `α`
+from any Type-1 collision. -/
 noncomputable def fullType1QSDHAdversary (P : PairingGroupFamily) (qₛ : ℕ → ℕ)
     (A : FullForger P) : QSDHAdversary P := fun n inp =>
   let d := inp.desc
@@ -427,7 +432,7 @@ noncomputable def fullType1QSDHAdversary (P : PairingGroupFamily) (qₛ : ℕ �
     match fullFindRoot P d inp.uWord ws with
     | some w => return (1 + w, inp.powers.getD 0 [])
     | none => do
-      let x ← P.G₀.sampleExp n d
+      let x ← P.G₀.sampleNonzeroExp n d
       let μ ← P.G₀.sampleNonzeroExp n d
       let cap := P.G₀.elemLenBound d
       let f := polyProd q μ (dedupMod q ws)
@@ -477,24 +482,27 @@ any root hit `α + w = 0`, otherwise draws `y, μ ← sampleNonzeroExp`, builds
 Type-2 signing oracle, and extracts an SDH pair from a logged root hit or fresh forgery. -/
 noncomputable def fullType2QSDHAdversary (P : DecodablePairingGroupFamily) (qₛ : ℕ → ℕ)
     (A : FullForger P.toPairingGroupFamily) : QSDHAdversary P.toPairingGroupFamily :=
-  fun n inp => do
+  fun n inp =>
   let d := inp.desc
   let q := P.G₀.order d
-  let ws ← OracleComp.replicate (qₛ n) (P.G₀.sampleExp n d)
-  match fullFindRoot P.toPairingGroupFamily d inp.uWord ws with
-  | some w => return (1 + w, inp.powers.getD 0 [])
-  | none => do
-    let y ← P.G₀.sampleNonzeroExp n d
-    let μ ← P.G₀.sampleNonzeroExp n d
-    let cap := P.G₀.elemLenBound d
-    let f := polyProd q μ (dedupMod q ws)
-    let g₀Word := P.G₀.evalPowers cap d f inp.powers
-    let caller : FullTypeCaller P.toPairingGroupFamily :=
-      ⟨n, d, inp.powers, inp.uWord, y, f, g₀Word, ws⟩
-    let ((mStar, sStar), st) ←
-      fullTypeRun (fullType2PK P.toPairingGroupFamily) (fullType2Reply P.toPairingGroupFamily)
-        (fun m _ => m) 0 A caller
-    return fullType2LogExtractWord P d inp.powers inp.uWord f y mStar sStar st.1
+  if inp.uWord == P.G₁.encode d 0 then
+    return (1, inp.powers.getD 0 [])
+  else do
+    let ws ← OracleComp.replicate (qₛ n) (P.G₀.sampleExp n d)
+    match fullFindRoot P.toPairingGroupFamily d inp.uWord ws with
+    | some w => return (1 + w, inp.powers.getD 0 [])
+    | none => do
+      let y ← P.G₀.sampleNonzeroExp n d
+      let μ ← P.G₀.sampleNonzeroExp n d
+      let cap := P.G₀.elemLenBound d
+      let f := polyProd q μ (dedupMod q ws)
+      let g₀Word := P.G₀.evalPowers cap d f inp.powers
+      let caller : FullTypeCaller P.toPairingGroupFamily :=
+        ⟨n, d, inp.powers, inp.uWord, y, f, g₀Word, ws⟩
+      let ((mStar, sStar), st) ←
+        fullTypeRun (fullType2PK P.toPairingGroupFamily) (fullType2Reply P.toPairingGroupFamily)
+          (fun m _ => m) 0 A caller
+      return fullType2LogExtractWord P d inp.powers inp.uWord f y mStar sStar st.1
 
 /-! ### Uniform strict-PPT certificates for the Type-1 and Type-2 reductions -/
 
@@ -534,7 +542,7 @@ private theorem isPPTOn_fullTypeRun (P : PairingGroupFamily) {Entry : Type}
       2 * (encNat caller.scalarNat).length + 2 * (encList encNat caller.polyCoeffs).length +
       2 * wsMax caller + qLen caller + 64
   let resources (caller : FullTypeCaller P) (_req : List Bool) : ℕ :=
-    max (cR * (argLen caller + 1) ^ dR) (8 * (cE * qLen caller + dE) + 32)
+    max (cR * (argLen caller + 1) ^ dR + 1) (8 * (cE * qLen caller + dE) + 32)
   let invariant (caller : FullTypeCaller P) (st : List Entry × List ℕ) : Prop :=
     ∀ w ∈ st.2, (encNat w).length ≤ wsMax caller
   refine IsOraclePPTOn.isPPTOn_runState hA
@@ -547,38 +555,41 @@ private theorem isPPTOn_fullTypeRun (P : PairingGroupFamily) {Entry : Type}
     simpa only [ProbComp.eval_pure, PMF.mem_support_pure_iff] using hres
   rcases state with ⟨logRev, rem⟩
   dsimp only [fullTypeOracleStep]
-  have hpos : 0 < P.G₀.order caller.desc := (P.G₀.prime_order caller.desc).pos
-  set mMod := ofBits request.2 % P.G₀.order caller.desc
-  set wNat := rem.headD fb
-  set sig := replyFn caller.desc caller.powers caller.scalarNat caller.polyCoeffs wNat mMod
-  have hinv' : ∀ w ∈ rem.tail, (encNat w).length ≤ wsMax caller :=
-    fun w hw => hinv w (List.mem_of_mem_tail hw)
-  have hmLen : (encNat mMod).length ≤ qLen caller := length_encNat_mono (Nat.mod_lt _ hpos).le
-  have hwLen : (encNat wNat).length ≤ wsMax caller := by
-    cases hrem : rem with
-    | nil =>
-      simp only [wNat, hrem, List.headD_nil, wsMax]
-      omega
-    | cons hd tl =>
-      simp only [wNat, hrem, List.headD_cons]
-      exact hinv hd (hrem ▸ List.mem_cons_self)
-  have hreplyLen : (encFullSigWord sig).length ≤ resources caller request.2 := by
-    refine (hlenR (caller.desc, caller.powers, caller.scalarNat, caller.polyCoeffs, wNat,
-      mMod)).trans ((Nat.mul_le_mul_left cR (Nat.pow_le_pow_left ?_ dR)).trans (le_max_left _ _))
-    dsimp only [argLen]
-    enc_len
-  have heLen : (encEntry (mkEntry mMod sig)).length ≤ cE * qLen caller + dE :=
-    hEntryLen caller mMod wNat (Nat.mod_lt _ hpos)
-  have htail : (encList encNat rem.tail).length ≤ (encList encNat rem).length := by
-    cases rem <;> simp [encList_cons]
-  have hstateLen : (encProd (encList encEntry) (encList encNat)
-        (mkEntry mMod sig :: logRev, rem.tail)).length ≤
-      (encProd (encList encEntry) (encList encNat) (logRev, rem)).length +
-        resources caller request.2 := by
-    refine (?_ : _ ≤ (encProd (encList encEntry) (encList encNat) (logRev, rem)).length +
-        (8 * (cE * qLen caller + dE) + 32)).trans (Nat.add_le_add_left (le_max_right _ _) _)
-    enc_len
-  exact ⟨hinv', hreplyLen, hstateLen⟩
+  split_ifs with hlt
+  · have hpos : 0 < P.G₀.order caller.desc := (P.G₀.prime_order caller.desc).pos
+    set mMod := ofBits request.2 % P.G₀.order caller.desc
+    set wNat := rem.headD fb
+    set sig := replyFn caller.desc caller.powers caller.scalarNat caller.polyCoeffs wNat mMod
+    have hinv' : ∀ w ∈ rem.tail, (encNat w).length ≤ wsMax caller :=
+      fun w hw => hinv w (List.mem_of_mem_tail hw)
+    have hmLen : (encNat mMod).length ≤ qLen caller := length_encNat_mono (Nat.mod_lt _ hpos).le
+    have hwLen : (encNat wNat).length ≤ wsMax caller := by
+      cases hrem : rem with
+      | nil => simp only [wNat, hrem, List.headD_nil, wsMax]; omega
+      | cons hd tl =>
+        simp only [wNat, hrem, List.headD_cons]
+        exact hinv hd (hrem ▸ List.mem_cons_self)
+    have hreplyLen :
+        (encSilentOption encFullSigWord (some sig)).length ≤ resources caller request.2 := by
+      simp only [encSilentOption]
+      refine (Nat.succ_le_succ ((hlenR (caller.desc, caller.powers, caller.scalarNat,
+        caller.polyCoeffs, wNat, mMod)).trans (Nat.mul_le_mul_left cR
+          (Nat.pow_le_pow_left ?_ dR)))).trans (le_max_left _ _)
+      dsimp only [argLen]
+      enc_len
+    have heLen : (encEntry (mkEntry mMod sig)).length ≤ cE * qLen caller + dE :=
+      hEntryLen caller mMod wNat (Nat.mod_lt _ hpos)
+    have htail : (encList encNat rem.tail).length ≤ (encList encNat rem).length := by
+      cases rem <;> simp [encList_cons]
+    have hstateLen : (encProd (encList encEntry) (encList encNat)
+          (mkEntry mMod sig :: logRev, rem.tail)).length ≤
+        (encProd (encList encEntry) (encList encNat) (logRev, rem)).length +
+          resources caller request.2 := by
+      refine (?_ : _ ≤ (encProd (encList encEntry) (encList encNat) (logRev, rem)).length +
+          (8 * (cE * qLen caller + dE) + 32)).trans (Nat.add_le_add_left (le_max_right _ _) _)
+      enc_len
+    exact ⟨hinv', hreplyLen, hstateLen⟩
+  · exact ⟨hinv, Nat.zero_le _, Nat.le_add_right _ _⟩
 
 @[local fun_prop]
 private theorem computableInPolyTime_fullType1LogExtractWord (P : PairingGroupFamily) :
@@ -662,11 +673,14 @@ private theorem runWith_word_toTyped_sim {S_W S_T : Type}
     (oW : Unit × List Bool → StateT S_W PMF (List Bool))
     (oT : ZMod (P.G₀.order d) → StateT S_T PMF (FullSig (P.G₀.Carrier d) (P.G₀.order d)))
     (rel : S_W → S_T → ℕ → Prop)
-    (hstep : ∀ req sW sT k, rel sW sT (k + 1) →
+    (hstep : ∀ req sW sT k, ofBits req.2 < P.G₀.order d → rel sW sT (k + 1) →
       ∃ sig : FullSig (P.G₀.Carrier d) (P.G₀.order d), ∃ sW' sT',
-        oW req sW = PMF.pure (encFullSigWord ⟨P.G₀.encode d sig.sig, sig.salt.val⟩, sW') ∧
+        oW req sW = PMF.pure
+          (encSilentOption encFullSigWord (some ⟨P.G₀.encode d sig.sig, sig.salt.val⟩), sW') ∧
         oT (ofBits req.2 : ZMod (P.G₀.order d)) sT = PMF.pure (sig, sT') ∧
         rel sW' sT' k)
+    (hskip : ∀ req sW sT k, ¬ ofBits req.2 < P.G₀.order d → rel sW sT (k + 1) →
+      oW req sW = PMF.pure ([], sW) ∧ rel sW sT k)
     (postW : (ℕ × FullSigWord) × S_W → Bool)
     (postT : (ZMod (P.G₀.order d) × FullSig (P.G₀.Carrier d) (P.G₀.order d)) × S_T → Bool)
     (hpost : ∀ p sW sT k, rel sW sT k →
@@ -682,9 +696,12 @@ private theorem runWith_word_toTyped_sim {S_W S_T : Type}
               (OracleComp.sumHandler
                 (fun j => ProbOracleComp.sample (ProbComp.unifFin j))
                 (fun req : Unit × List Bool =>
-                  (fun s : FullSig (P.G₀.Carrier d) (P.G₀.order d) =>
-                    encFullSigWord ⟨P.G₀.encode d s.sig, s.salt.val⟩) <$>
-                    ProbOracleComp.query (ofBits req.2 : ZMod (P.G₀.order d))))
+                  if ofBits req.2 < P.G₀.order d then
+                    (fun s : FullSig (P.G₀.Carrier d) (P.G₀.order d) =>
+                      encSilentOption encFullSigWord (some ⟨P.G₀.encode d s.sig, s.salt.val⟩)) <$>
+                      ProbOracleComp.query (ofBits req.2 : ZMod (P.G₀.order d))
+                  else
+                    pure []))
               prog) sT).map postT := by
   intro k prog hqb sW sT hrel
   rw [ProbOracleComp.runWith_map, ProbOracleComp.runWith_interpret_sumHandler, PMF.map_comp]
@@ -711,16 +728,22 @@ private theorem runWith_word_toTyped_sim {S_W S_T : Type}
         PMF.map_bind, PMF.map_bind]
       exact PMF.bind_congr_on_support _ _ _ fun r _ => ih r sW sT (by simpa using hrel)
     | inr req =>
-      obtain ⟨sig, sW', sT', hoW, hoT, hrel'⟩ := hstep req sW sT n (by simpa using hrel)
       change (ProbOracleComp.runWith oW
           (ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool) req >>= cont)
             sW).map postW =
         (ProbOracleComp.runWith _
           (ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool) req >>= cont)
             sT).map _
-      simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-        ProbOracleComp.runWith_map, hoW, hoT, PMF.pure_map, Prod.map_apply, id_eq, PMF.pure_bind]
-      exact ih (encFullSigWord ⟨P.G₀.encode d sig.sig, sig.salt.val⟩) sW' sT' hrel'
+      by_cases hm : ofBits req.2 < P.G₀.order d
+      · obtain ⟨sig, sW', sT', hoW, hoT, hrel'⟩ := hstep req sW sT n hm (by simpa using hrel)
+        simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hm, ↓reduceIte,
+          ProbOracleComp.runWith_map, hoW, hoT, PMF.pure_map, Prod.map_apply, id_eq, PMF.pure_bind]
+        exact ih (encSilentOption encFullSigWord (some ⟨P.G₀.encode d sig.sig, sig.salt.val⟩))
+          sW' sT' hrel'
+      · obtain ⟨hoW, hrel'⟩ := hskip req sW sT n hm (by simpa using hrel)
+        simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hm, ↓reduceIte,
+          ProbOracleComp.runWith_pure, hoW, PMF.pure_bind]
+        exact ih [] sW sT hrel'
 
 /-- Shared simulation envelope connecting `fullTypeRun` + word log extraction to typed
 `withSampleList` + typed log extraction for both Type-1 and Type-2 reductions. -/
@@ -794,24 +817,21 @@ private theorem fullTypeRun_extract_eq {P : DecodablePairingGroupFamily} {Entry 
   classical
   let q := P.G₀.order d
   have : Fact q.Prime := ⟨P.G₀.prime_order d⟩
-  set S := (ws.map (Nat.cast : ℕ → ZMod q)).toFinset
-  set inpT := SDHInput.setup P.toPairingGroupFamily d deg α
-  set f := polyProd q μNat (dedupMod q ws)
-  set g₀Word := P.G₀.evalPowers (P.G₀.elemLenBound d) d f
+  set g₀Word := P.G₀.evalPowers (P.G₀.elemLenBound d) d (polyProd q μNat (dedupMod q ws))
     (P.G₀.powerTable d deg α)
   set caller : FullTypeCaller P.toPairingGroupFamily :=
-    ⟨n, d, P.G₀.powerTable d deg α,
-      P.G₁.encode d (α • P.G₁.generator d), scalarNat, f, g₀Word, ws⟩
+    ⟨n, d, P.G₀.powerTable d deg α, P.G₁.encode d (α • P.G₁.generator d), scalarNat,
+      polyProd q μNat (dedupMod q ws), g₀Word, ws⟩
   set pkT : FullPublicKey P.toPairingGroupFamily d :=
-    ⟨simG₀ inpT S (natToUnit q μNat : ZMod q), uT, vT⟩
-  have hg₀Eq : g₀Word = P.G₀.encode d pkT.g₀' := by
-    dsimp only [g₀Word, pkT, f, S, inpT]
-    rw [natToUnit_val_of_ne_zero hμNe]
-    exact evalPowers_polyProd_dedupMod P.toPairingGroupFamily d deg α μNat ws hwsLen
+    ⟨simG₀ (SDHInput.setup P.toPairingGroupFamily d deg α)
+      (ws.map (Nat.cast : ℕ → ZMod q)).toFinset (natToUnit q μNat : ZMod q), uT, vT⟩
   have hpkEq : mkPK caller =
       ⟨d, P.G₀.encode d pkT.g₀', P.G₁.encode d pkT.u, P.G₁.encode d pkT.v⟩ := by
-    rw [← hg₀Eq]
-    exact hpk
+    have hg₀Eq : g₀Word = P.G₀.encode d pkT.g₀' := by
+      dsimp only [g₀Word, pkT]
+      rw [natToUnit_val_of_ne_zero hμNe]
+      exact evalPowers_polyProd_dedupMod P.toPairingGroupFamily d deg α μNat ws hwsLen
+    exact hg₀Eq ▸ hpk
   dsimp only [fullTypeRun]
   rw [ProbOracleComp.eval_runState]
   change (ProbOracleComp.runWith
@@ -825,27 +845,29 @@ private theorem fullTypeRun_extract_eq {P : DecodablePairingGroupFamily} {Entry 
     (OracleComp.withSampleList fbT simStep)
     (fun sW sT k => entryRel sW.1 sT.1 ∧ sW.2.map toTape = sT.2 ∧
       (∀ w ∈ sW.2, w ∈ ws) ∧ k ≤ sW.2.length)
-    (fun req sW sT k ⟨hlog, hrem, hsub, hkle⟩ => by
+    (fun req sW sT k hm ⟨hlog, hrem, hsub, hkle⟩ => by
       cases hr : sW.2 with
       | nil => simp [hr] at hkle
       | cons w tl =>
-        have hwMem : w ∈ ws := hsub w (hr ▸ List.mem_cons_self)
-        obtain ⟨sigT, hrep, hsim, hrel'⟩ := hstep w hwMem (ofBits req.2) sW.1 sT.1 hlog
+        obtain ⟨sigT, hrep, hsim, hrel'⟩ :=
+          hstep w (hsub w (hr ▸ List.mem_cons_self)) (ofBits req.2) sW.1 sT.1 hlog
         refine ⟨sigT,
           (mkEntry (ofBits req.2 % q) ⟨P.G₀.encode d sigT.sig, sigT.salt.val⟩ :: sW.1, tl),
           (sT.1 ++ [((ofBits req.2 : ZMod q), sigT)], tl.map toTape), ?_, ?_, ?_⟩
         · dsimp only [fullTypeOracleStep, caller]
-          rw [hr]
-          simp only [List.headD_cons, List.tail_cons]
-          rw [hrep]
+          rw [ite_eq_left hm, hr, List.headD_cons, List.tail_cons, hrep]
         · rcases sT with ⟨logT, remT⟩
           dsimp only at hrem
           rw [OracleComp.withSampleList, ← hrem, hr, List.map_cons]
           simp only [List.headD_cons, List.tail_cons, hsim, pmf_norm]
         · exact ⟨hrel', rfl, fun u hu => hsub u (hr ▸ List.mem_cons_of_mem _ hu),
-            by simp [hr] at hkle; omega⟩)
+            Nat.le_of_succ_le_succ (by simpa only [hr, List.length_cons] using hkle)⟩)
+    (fun req sW sT k hm ⟨hlog, hrem, hsub, hkle⟩ => by
+      refine ⟨?_, ⟨hlog, hrem, hsub, Nat.le_of_succ_le hkle⟩⟩
+      dsimp only [fullTypeOracleStep, caller]
+      rw [ite_eq_right hm])
     _ _ (fun p sW sT _ ⟨hlog, _, _, _⟩ => hextract p.1 p.2 sW.1 sT.1 hlog)
-    (A n (mkPK caller)) (by rw [hpkEq]; exact hA pkT) ([], ws) ([], ws.map toTape)
+    (A n (mkPK caller)) (hpkEq ▸ hA pkT) ([], ws) ([], ws.map toTape)
     ⟨hrelNil, rfl, fun _ h => h, hqLen⟩
 
 private theorem fullFindRoot_pred_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
@@ -1050,10 +1072,50 @@ private theorem fullType1Reply_eq_encode (P : PairingGroupFamily) (d : P.G₀.De
     · rw [hsim, P.G₀.smul_encode, hrInv, hμVal, hwVal]
     · rw [← hrCast, ZMod.val_natCast_of_lt (Nat.mod_lt _ hq.pos)]
 
+private theorem qsdhGame_fullType_eq_of_nonzero (P : DecodablePairingGroupFamily)
+    (deg : ℕ → ℕ) (setup : ℕ → PMF P.G₀.Desc) (n : ℕ)
+    (advW : QSDHAdversary P.toPairingGroupFamily)
+    (advT : (d : P.G₀.Desc) → SDHInput P.toPairingGroupFamily d (deg n) →
+      PMF (ZMod (P.G₀.order d) × P.G₀.Carrier d))
+    (hzeroW : ∀ d ∈ (setup n).support,
+      advW n ⟨d, P.G₀.powerTable d (deg n) 0, P.G₁.encode d 0⟩ =
+        pure (1, (P.G₀.powerTable d (deg n) 0).getD 0 []))
+    (hzeroT : ∀ d ∈ (setup n).support,
+      advT d (SDHInput.setup P.toPairingGroupFamily d (deg n) 0) =
+        PMF.pure (1, (SDHInput.setup P.toPairingGroupFamily d (deg n) 0).g0Pow 0))
+    (hadv : ∀ d ∈ (setup n).support, ∀ α : ZMod (P.G₀.order d),
+      (SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau ≠ 0 →
+      (P.G₁.encode d (α • P.G₁.generator d) == P.G₁.encode d 0) = false →
+      (ProbComp.eval (advW n ⟨d, P.G₀.powerTable d (deg n) α,
+        P.G₁.encode d (α • P.G₁.generator d)⟩)).bind (fun sol =>
+          PMF.pure (decide (α + (sol.1 : ZMod (P.G₀.order d)) ≠ 0 ∧
+            sol.2 = P.G₀.encode d
+              ((α + (sol.1 : ZMod (P.G₀.order d)))⁻¹ • P.G₀.generator d)))) =
+        (advT d (SDHInput.setup P.toPairingGroupFamily d (deg n) α)).bind fun sol =>
+          @PMF.pure Bool (@decide (IsSDHSolution P.toPairingGroupFamily d α sol)
+            (Classical.propDecidable _))) :
+    qsdhGame P.toPairingGroupFamily deg setup advW n =
+      (setup n).bind fun d => sdhGame P.toPairingGroupFamily d (deg n) (advT d) := by
+  classical
+  simp only [qsdhGame, sdhGame, pmf_norm]
+  refine PMF.bind_congr_on_support (setup n) _ _ fun d hd =>
+    PMF.bind_congr_on_support _ _ _ fun α _ => ?_
+  by_cases hα0 : (SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau = 0
+  · have hα : α = 0 :=
+      P.G₁.toFamily.smul_generator_injective d (by simpa [SDHInput.setup] using hα0)
+    subst hα
+    rw [zero_smul, hzeroW d hd, hzeroT d hd]
+    simp only [pmf_norm]
+    exact congrArg PMF.pure
+      (decide_qsdhRootHit_eq P.toPairingGroupFamily d (deg n) 0 1 1 Nat.cast_one)
+  · have huNe : (P.G₁.encode d (α • P.G₁.generator d) == P.G₁.encode d 0) = false :=
+      beq_false_of_ne fun h => hα0 (P.G₁.encode_injective d h)
+    exact hadv d hd α hα0 huNe
+
 /-- **Exact `PMF` law equality for the Type-1 `q`-SDH reduction**: for every `qₛ`-query-bounded
 adaptive forger `A` and `qₛ n ≤ deg n`, `qsdhGame` of `fullType1QSDHAdversary` equals the
 `setup n`-averaged fixed-group `sdhGame` of `fullType1ToSDH` on `toTypedFullForger` with the
-fair-coin sampling laws `sampleUnitsLaw` and `sampleExpLaw`. -/
+fair-coin sampling law `sampleUnitsLaw`. -/
 private theorem qsdhGame_fullType1QSDHAdversary_eq (P : DecodablePairingGroupFamily)
     (deg qₛ : ℕ → ℕ) (setup : ℕ → PMF P.G₀.Desc) (A : FullForger P.toPairingGroupFamily) (n : ℕ)
     (hdeg : qₛ n ≤ deg n)
@@ -1066,68 +1128,60 @@ private theorem qsdhGame_fullType1QSDHAdversary_eq (P : DecodablePairingGroupFam
         sdhGame P.toPairingGroupFamily d (deg n)
           (fun inp => fullType1ToSDH P.toPairingGroupFamily d (deg n) (qₛ n)
             (toTypedFullForger P n d A) inp
-            (sampleUnitsLaw P.toPairingGroupFamily n d)
-            (sampleExpLaw P.toPairingGroupFamily n d)) := by
+            (sampleUnitsLaw P.toPairingGroupFamily n d)) := by
   classical
-  simp only [qsdhGame, sdhGame, pmf_norm]
-  refine PMF.bind_congr_on_support (setup n) _ _ fun d hd =>
-    PMF.bind_congr_on_support _ _ _ fun α _ => ?_
+  refine qsdhGame_fullType_eq_of_nonzero P deg setup n _ _
+    (fun _ _ => by simp [fullType1QSDHAdversary])
+    (fun _ _ => by simp [fullType1ToSDH, SDHInput.setup])
+    fun d hd α hα0 huNe => ?_
   let q := P.G₀.order d
   have : Fact q.Prime := ⟨P.G₀.prime_order d⟩
-  have hzeroTest : (P.G₁.encode d (α • P.G₁.generator d) == P.G₁.encode d 0) =
-      decide ((SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau = 0) := by
-    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
-    simp only [SDHInput.setup, (P.G₁.encode_injective d).eq_iff]
-  simp only [fullType1QSDHAdversary, fullType1ToSDH, hzeroTest]
-  by_cases hα0 : (SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau = 0
-  · simp only [hα0, decide_true, ↓reduceIte, pmf_norm]
-    exact congrArg PMF.pure
-      (decide_qsdhRootHit_eq P.toPairingGroupFamily d (deg n) α 1 1 Nat.cast_one)
-  · simp only [hα0, decide_false, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_replicate_iid,
-      sampleUnitsLaw, PMF.iid_map, pmf_norm]
-    refine PMF.bind_congr_on_support _ _ _ fun wsFn hwsFn => ?_
-    have hwsNe : ∀ w ∈ List.ofFn wsFn, (w : ZMod q) ≠ 0 := fun w hw => by
-      obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hw
-      exact P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d
-        ((PMF.mem_support_iid_iff _ _).mp hwsFn i)
-    have hmapVals : ((List.ofFn fun i => natToUnit q (wsFn i)).map Units.val) =
-        (List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q) := by
-      simp only [List.map_ofFn, Function.comp_def]
-      exact congrArg List.ofFn (funext fun i =>
-        natToUnit_val_of_ne_zero (hwsNe _ (List.mem_ofFn.mpr ⟨i, rfl⟩)))
-    refine qsdhFindRoot_match_eq P.toPairingGroupFamily d (deg n) α (List.ofFn wsFn) _ hmapVals
-      _ _ fun hnoRoot => ?_
-    simp only [sampleExpLaw, pmf_norm]
-    refine PMF.bind_congr_on_support _ _ _ fun xNat _ =>
-      PMF.bind_congr_on_support _ _ _ fun μNat hμ => ?_
-    have hμNe : (μNat : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hμ
-    rw [hmapVals, show (List.ofFn fun i => natToUnit q (wsFn i)) =
-      (List.ofFn wsFn).map (natToUnit q) by simp [Function.comp_def]]
-    refine fullTypeRun_extract_eq (deg := deg n) (fullType1PK P.toPairingGroupFamily)
-      (fullType1Reply P.toPairingGroupFamily) (fun m s => (m, s.salt)) 1 (natToUnit q)
-      (1 : (ZMod q)ˣ) xNat μNat (List.ofFn wsFn) (by simp [hdeg]) (by simp) hμNe
-      ((xNat : ZMod q) • P.G₁.generator d)
-      (SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau
-      (type1SimStep (SDHInput.setup P.toPairingGroupFamily d (deg n) α)
-        ((List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q)).toFinset (xNat : ZMod q) (natToUnit q μNat))
-      (fun m s log => fullType1LogExtractWord P.toPairingGroupFamily d
-        (P.G₀.powerTable d (deg n) α)
-        (P.G₁.encode d (α • P.G₁.generator d)) m s.salt log)
-      (type1LogExtract (SDHInput.setup P.toPairingGroupFamily d (deg n) α))
-      (fun logRev logT => logRev.reverse.map (fun p => ((p.1 : ZMod q), (p.2 : ZMod q))) =
-        logT.map (fun p => (p.1, p.2.salt)))
-      (by simp [fullType1PK, P.G₁.smul_encode, SDHInput.setup]) (hA d hd) rfl
-      (fun w hw mNat logRev logT hlog => ⟨_,
-        fullType1Reply_eq_encode P.toPairingGroupFamily d (deg n) α xNat μNat
-          (List.ofFn wsFn) (by simp [hdeg]) hw (hwsNe w hw) hμNe (hnoRoot w hw) mNat, rfl, by
-        simp only [List.reverse_cons, List.map_append, List.map_singleton, hlog, ZMod.natCast_mod,
-          ZMod.natCast_zmod_val]⟩)
-      (fun mStar sStar logRev logT hlog => by
-        have hex := type1_log_extract_eq P.toPairingGroupFamily d (deg n) α
-          ((P.decode₀ d sStar.sigWord).getD 0) mStar sStar.salt logRev logT hlog
-        dsimp only at hex
-        rw [Bool.eq_iff_iff, decide_eq_true_eq, decide_eq_true_eq]
-        simp only [IsSDHSolution, hex.1, hex.2, (P.G₀.encode_injective d).eq_iff])
+  simp only [fullType1QSDHAdversary, fullType1ToSDH, huNe, hα0, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_replicate_iid, sampleUnitsLaw, PMF.iid_map, pmf_norm]
+  refine PMF.bind_congr_on_support _ _ _ fun wsFn hwsFn => ?_
+  have hwsNe : ∀ w ∈ List.ofFn wsFn, (w : ZMod q) ≠ 0 := fun w hw => by
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hw
+    exact P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d
+      ((PMF.mem_support_iid_iff _ _).mp hwsFn i)
+  have hmapVals : ((List.ofFn fun i => natToUnit q (wsFn i)).map Units.val) =
+      (List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q) := by
+    simp only [List.map_ofFn, Function.comp_def]
+    exact congrArg List.ofFn (funext fun i =>
+      natToUnit_val_of_ne_zero (hwsNe _ (List.mem_ofFn.mpr ⟨i, rfl⟩)))
+  refine qsdhFindRoot_match_eq P.toPairingGroupFamily d (deg n) α (List.ofFn wsFn) _ hmapVals
+    _ _ fun hnoRoot => ?_
+  simp only [pmf_norm]
+  refine PMF.bind_congr_on_support _ _ _ fun xNat hx =>
+    PMF.bind_congr_on_support _ _ _ fun μNat hμ => ?_
+  have hxNe : (xNat : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hx
+  have hμNe : (μNat : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hμ
+  rw [hmapVals, natToUnit_val_of_ne_zero hxNe, show (List.ofFn fun i => natToUnit q (wsFn i)) =
+    (List.ofFn wsFn).map (natToUnit q) by simp [Function.comp_def]]
+  refine fullTypeRun_extract_eq (deg := deg n) (fullType1PK P.toPairingGroupFamily)
+    (fullType1Reply P.toPairingGroupFamily) (fun m s => (m, s.salt)) 1 (natToUnit q)
+    (1 : (ZMod q)ˣ) xNat μNat (List.ofFn wsFn) (by simp [hdeg]) (by simp) hμNe
+    ((xNat : ZMod q) • P.G₁.generator d)
+    (SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau
+    (type1SimStep (SDHInput.setup P.toPairingGroupFamily d (deg n) α)
+      ((List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q)).toFinset (xNat : ZMod q) (natToUnit q μNat))
+    (fun m s log => fullType1LogExtractWord P.toPairingGroupFamily d
+      (P.G₀.powerTable d (deg n) α)
+      (P.G₁.encode d (α • P.G₁.generator d)) m s.salt log)
+    (type1LogExtract (SDHInput.setup P.toPairingGroupFamily d (deg n) α))
+    (fun logRev logT => logRev.reverse.map (fun p => ((p.1 : ZMod q), (p.2 : ZMod q))) =
+      logT.map (fun p => (p.1, p.2.salt)))
+    (by simp [fullType1PK, P.G₁.smul_encode, SDHInput.setup]) (hA d hd) rfl
+    (fun w hw mNat logRev logT hlog => ⟨_,
+      fullType1Reply_eq_encode P.toPairingGroupFamily d (deg n) α xNat μNat
+        (List.ofFn wsFn) (by simp [hdeg]) hw (hwsNe w hw) hμNe (hnoRoot w hw) mNat, rfl, by
+      simp only [List.reverse_cons, List.map_append, List.map_singleton, hlog, ZMod.natCast_mod,
+        ZMod.natCast_zmod_val]⟩)
+    (fun mStar sStar logRev logT hlog => by
+      have hex := type1_log_extract_eq P.toPairingGroupFamily d (deg n) α
+        ((P.decode₀ d sStar.sigWord).getD 0) mStar sStar.salt logRev logT hlog
+      dsimp only at hex
+      rw [Bool.eq_iff_iff, decide_eq_true_eq, decide_eq_true_eq]
+      simp only [IsSDHSolution, hex.1, hex.2, (P.G₀.encode_injective d).eq_iff])
 
 private theorem type2_log_extract_eq (P : DecodablePairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
     (α : ZMod (P.G₀.order d)) (ws : List ℕ) (hws : ws.length ≤ deg)
@@ -1258,15 +1312,14 @@ private theorem qsdhGame_fullType2QSDHAdversary_eq (P : DecodablePairingGroupFam
             (sampleExpLaw P.toPairingGroupFamily n d)
             (sampleUnitsLaw P.toPairingGroupFamily n d)) := by
   classical
-  unfold qsdhGame sdhGame
-  simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
-  refine PMF.bind_congr_on_support (setup n) _ _ fun d hd =>
-    PMF.bind_congr_on_support _ _ _ fun α _ => ?_
+  refine qsdhGame_fullType_eq_of_nonzero P deg setup n _ _
+    (fun _ _ => by simp [fullType2QSDHAdversary])
+    (fun _ _ => by simp [fullType2ToSDH, SDHInput.setup])
+    fun d hd α hα0 huNe => ?_
   let q := P.G₀.order d
   have : Fact q.Prime := ⟨P.G₀.prime_order d⟩
-  unfold fullType2QSDHAdversary fullType2ToSDH
-  dsimp only
-  simp only [ProbComp.eval_replicate_iid, sampleExpLaw, sampleUnitsLaw, PMF.iid_map, pmf_norm]
+  simp only [fullType2QSDHAdversary, fullType2ToSDH, huNe, hα0, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_replicate_iid, sampleExpLaw, sampleUnitsLaw, PMF.iid_map, pmf_norm]
   refine PMF.bind_congr_on_support _ _ _ fun wsFn _ => ?_
   have hwsMap : (List.ofFn fun i => (wsFn i : ZMod q)) =
       (List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q) := by simp [List.map_ofFn, Function.comp_def]
@@ -1284,11 +1337,14 @@ private theorem qsdhGame_fullType2QSDHAdversary_eq (P : DecodablePairingGroupFam
     (SDHInput.setup P.toPairingGroupFamily d (deg n) α).g1Tau
     ((natToUnit q yNat : ZMod q) • P.G₁.generator d)
     (type2SimStep (SDHInput.setup P.toPairingGroupFamily d (deg n) α)
-      ((List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q)).toFinset (natToUnit q yNat) (natToUnit q μNat))
+      ((List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q)).toFinset (natToUnit q yNat)
+      (natToUnit q μNat))
     (fullType2LogExtractWord P d (P.G₀.powerTable d (deg n) α)
-      (P.G₁.encode d (α • P.G₁.generator d)) (polyProd q μNat (dedupMod q (List.ofFn wsFn))) yNat)
+      (P.G₁.encode d (α • P.G₁.generator d))
+      (polyProd q μNat (dedupMod q (List.ofFn wsFn))) yNat)
     (type2LogExtract (SDHInput.setup P.toPairingGroupFamily d (deg n) α)
-      ((List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q)).toFinset (natToUnit q yNat) (natToUnit q μNat))
+      ((List.ofFn wsFn).map (Nat.cast : ℕ → ZMod q)).toFinset (natToUnit q yNat)
+      (natToUnit q μNat))
     (fun logRev logT => logRev.reverse.map (Nat.cast : ℕ → ZMod q) = logT.map Prod.fst)
     (by simp [fullType2PK, P.G₁.smul_encode, natToUnit_val_of_ne_zero hyNe, SDHInput.setup])
     (hA d hd) rfl
@@ -1314,8 +1370,7 @@ private theorem fullSufCmaWordGameAt_le_sdh_at_desc (P : BiDecodablePairingGroup
       (sdhGame P.toPairingGroupFamily d (deg n)
         (fun inp => fullType1ToSDH P.toPairingGroupFamily d (deg n) (qₛ n)
           (toTypedFullForger P.toDecodablePairingGroupFamily n d A) inp
-          (sampleUnitsLaw P.toPairingGroupFamily n d)
-          (sampleExpLaw P.toPairingGroupFamily n d))) true +
+          (sampleUnitsLaw P.toPairingGroupFamily n d))) true +
       (sdhGame P.toPairingGroupFamily d (deg n)
         (fun inp => fullType2ToSDH P.toPairingGroupFamily d (deg n) (qₛ n)
           (toTypedFullForger P.toDecodablePairingGroupFamily n d A) inp
@@ -1348,8 +1403,8 @@ private theorem fullSufCmaWordGameAt_le_sdh_at_desc (P : BiDecodablePairingGroup
     congr 1
     push_cast
     ring
-  have h2pow : (((((qₛ n + 3 : ℕ) : ℝ≥0) * (1 / 2 ^ n) : ℝ≥0) : ℝ≥0∞) +
-      ((((qₛ n + 1 : ℕ) : ℝ≥0) * (1 / 2 ^ n) : ℝ≥0) : ℝ≥0∞)) +
+  have h2pow : (((((qₛ n + 4 : ℕ) : ℝ≥0) * (1 / 2 ^ n) : ℝ≥0) : ℝ≥0∞) +
+      ((((qₛ n : ℕ) : ℝ≥0) * (1 / 2 ^ n) : ℝ≥0) : ℝ≥0∞)) +
       ((((qₛ n + 3 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) =
       ((((3 * qₛ n + 7 : ℕ) : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
     rw [← ENNReal.coe_add, ← ENNReal.coe_add, ← add_mul, mul_one_div, ← add_div]

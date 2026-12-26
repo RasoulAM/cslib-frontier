@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Computational.BonehBoyenSig.FullAdaptive
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 public import CslibFrontier.Crypto.Computational.Pairing.Decodable
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
@@ -37,16 +36,23 @@ uniform strict oracle-PPT forgers (`FullForger.IsPPT`), and the word-to-typed ga
 
 ## Scope
 
-* Signing (`fullSignWord`) samples a nonzero denominator `t ← P.G₀.sampleNonzeroExp n d` directly
-  and solves `r = (t - (x + m)) * y⁻¹ mod q`, yielding unconditional completeness
-  (`fullVerifyWord_fullSignWord`) and exact `1 / 2 ^ n` statistical closeness to `fullSignProb`.
-* Verification (`fullVerifyWord`) validates `s.salt < P.G₀.order pk.desc`, canonical `G₀`
-  membership (`P.isElem₀`) of `s.sigWord` and `pk.g₀Word`, non-identity
-  `pk.g₀Word ≠ P.G₀.encode pk.desc 0`, canonical `G₁` subgroup membership (`P.isElem₁`) of
-  `pk.uWord` and `pk.vWord`, and non-identity `pk.vWord ≠ P.G₁.encode pk.desc 0`, preventing
-  identity-base forgery, torsion/non-subgroup public-key attacks, salt-modulus malleability, and
-  non-canonical-word malleability in `FullSUFCMA`; messages are read modulo `P.G₀.order d`
-  (matching `WeakCMA` in `Security.lean`).
+* Key generation (`fullKeyGenWord`) draws nonzero exponents `γ, x, y ← P.G₀.sampleNonzeroExp n d`,
+  ensuring every honest public key has non-identity components `g₀' ≠ 0`, `u ≠ 0`, and `v ≠ 0`
+  (`mem_support_fullKeyGenWord`).
+* Signing (`fullSignWord`) validates `0 < sk.γNat < q`, `0 < sk.xNat < q`, `0 < sk.yNat < q`, and
+  `m < q` (returning `none` on any invalid secret key or out-of-range message), samples a nonzero
+  denominator `t ← P.G₀.sampleNonzeroExp n d` directly, and solves
+  `r = (t - (x + m)) * y⁻¹ mod q`, yielding unconditional completeness
+  (`fullVerifyWord_fullSignWord`), non-failure on canonical messages
+  (`none_not_mem_support_fullSignWord`), and exact `1 / 2 ^ n` statistical closeness to
+  `fullSignProb`.
+* Verification (`fullVerifyWord`) validates canonical message range `m < P.G₀.order pk.desc`,
+  canonical salt `s.salt < P.G₀.order pk.desc`, canonical `G₀` membership (`P.isElem₀`) of
+  `s.sigWord` and `pk.g₀Word`, non-identity `pk.g₀Word ≠ P.G₀.encode pk.desc 0`, canonical `G₁`
+  subgroup membership (`P.isElem₁`) of `pk.uWord` and `pk.vWord`, and non-identity
+  `pk.uWord ≠ P.G₁.encode pk.desc 0` and `pk.vWord ≠ P.G₁.encode pk.desc 0`, preventing
+  identity-base and zero-key forgery, torsion/non-subgroup public-key attacks, message/salt-modulus
+  malleability, and non-canonical-word malleability in `FullSUFCMA`.
 
 ## Main definitions
 
@@ -69,11 +75,17 @@ uniform strict oracle-PPT forgers (`FullForger.IsPPT`), and the word-to-typed ga
 
 ## Main results
 
+* `Cslib.Crypto.BonehBoyenSig.mem_support_fullKeyGenWord`: support characterization of
+  `fullKeyGenWord` with nonzero canonical exponents.
 * `Cslib.Crypto.BonehBoyenSig.isPPTOn_fullKeyGenWord`,
   `Cslib.Crypto.BonehBoyenSig.isPPTOn_fullSignWord`,
   `Cslib.Crypto.BonehBoyenSig.computableInPolyTime_fullVerifyWord`: uniform polynomial-time
   certificates for the scheme.
-* `Cslib.Crypto.BonehBoyenSig.fullVerifyWord_fullSignWord`: unconditional completeness.
+* `Cslib.Crypto.BonehBoyenSig.eval_fullSignWord_eq_pure_none_iff`,
+  `Cslib.Crypto.BonehBoyenSig.none_not_mem_support_fullSignWord`,
+  `Cslib.Crypto.BonehBoyenSig.fullVerifyWord_eq_true_iff`,
+  `Cslib.Crypto.BonehBoyenSig.fullVerifyWord_fullSignWord`: rejection boundaries, canonical
+  signing totality, verification characterization, and unconditional completeness.
 * `Cslib.Crypto.BonehBoyenSig.modInv_mod_eq_inv`: modular inverse cast identity in `ZMod q` for
   prime `q`.
 * `Cslib.Crypto.BonehBoyenSig.closeTo_uniform_sampleUnitsLaw`: `1 / 2 ^ n` statistical closeness of
@@ -123,7 +135,7 @@ structure FullSecretKeyWord (P : PairingGroupFamily) where
   desc : P.G₀.Desc
   /-- Nonzero base-randomization exponent `γ ∈ {1, …, q - 1}`. -/
   γNat : ℕ
-  /-- First secret exponent `x ∈ {0, …, q - 1}`. -/
+  /-- Nonzero first secret exponent `x ∈ {1, …, q - 1}`. -/
   xNat : ℕ
   /-- Nonzero second secret exponent `y ∈ {1, …, q - 1}`. -/
   yNat : ℕ
@@ -145,16 +157,34 @@ structure FullSigWord where
 enc_structure encFullSigWord : FullSigWord where
   sigWord : encBits, salt : encNat
 
-/-- Sample a Full Boneh–Boyen word-level key pair `(pk, sk)` at security parameter `n` and group
-descriptor `d`: draw `γ, y ∈ {1, …, q - 1}` and `x ∈ {0, …, q - 1}`. -/
+/-- Sample a Full Boneh-Boyen word-level key pair `(pk, sk)` at security parameter `n` and group
+descriptor `d`: draw nonzero exponents `γ, x, y ∈ {1, …, q - 1}`. -/
 @[expose] noncomputable def fullKeyGenWord (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) :
     ProbComp (FullPublicKeyWord P × FullSecretKeyWord P) := do
   let γ ← P.G₀.sampleNonzeroExp n d
-  let x ← P.G₀.sampleExp n d
+  let x ← P.G₀.sampleNonzeroExp n d
   let y ← P.G₀.sampleNonzeroExp n d
   return (⟨d, P.G₀.smul (d, γ, P.G₀.encode d (P.G₀.generator d)),
     P.G₁.smul (d, x, P.G₁.encode d (P.G₁.generator d)),
     P.G₁.smul (d, y, P.G₁.encode d (P.G₁.generator d))⟩, ⟨d, γ, x, y⟩)
+
+/-- Every key pair `(pk, sk)` in the support of `fullKeyGenWord P n d` carries descriptor `d`,
+nonzero canonical scalars `1 ≤ sk.γNat, sk.xNat, sk.yNat < P.G₀.order d`, and matching encoded
+public components. -/
+theorem mem_support_fullKeyGenWord (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {pk : FullPublicKeyWord P} {sk : FullSecretKeyWord P}
+    (hkeys : (pk, sk) ∈ (ProbComp.eval (fullKeyGenWord P n d)).support) :
+    pk.desc = d ∧ sk.desc = d ∧
+      (1 ≤ sk.γNat ∧ sk.γNat < P.G₀.order d) ∧
+      (1 ≤ sk.xNat ∧ sk.xNat < P.G₀.order d) ∧
+      (1 ≤ sk.yNat ∧ sk.yNat < P.G₀.order d) ∧
+      pk.g₀Word = P.G₀.encode d ((sk.γNat : ZMod (P.G₀.order d)) • P.G₀.generator d) ∧
+      pk.uWord = P.G₁.encode d ((sk.xNat : ZMod (P.G₀.order d)) • P.G₁.generator d) ∧
+      pk.vWord = P.G₁.encode d ((sk.yNat : ZMod (P.G₀.order d)) • P.G₁.generator d) := by
+  supp_cases hkeys [fullKeyGenWord] with ⟨γ, hγ, x, hx, y, hy, rfl, rfl⟩
+  exact ⟨rfl, rfl, P.G₀.mem_support_sampleNonzeroExp n d hγ,
+    P.G₀.mem_support_sampleNonzeroExp n d hx, P.G₀.mem_support_sampleNonzeroExp n d hy,
+    P.G₀.smul_encode d γ _, P.G₁.smul_encode d x _, P.G₁.smul_encode d y _⟩
 
 /-- `fullKeyGenWord` is uniformly strict PPT in `(n, d)`. -/
 theorem isPPTOn_fullKeyGenWord (P : PairingGroupFamily) :
@@ -163,45 +193,117 @@ theorem isPPTOn_fullKeyGenWord (P : PairingGroupFamily) :
       (fun input => fullKeyGenWord P input.1 input.2) := by
   realize_ppt [fullKeyGenWord]
 
-/-- Probabilistic word-level Full Boneh–Boyen signing algorithm: draws a nonzero denominator
+/-- Probabilistic word-level Full Boneh-Boyen signing algorithm: when `0 < sk.γNat < q`,
+`0 < sk.xNat < q`, `0 < sk.yNat < q`, and `m < q`, draws a nonzero denominator
 `t ← P.G₀.sampleNonzeroExp n sk.desc`, solves `r = (t - (x + m)) * y⁻¹ mod q`, and outputs
-`⟨(t⁻¹ * γ) • g₀, r⟩`. -/
+`some ⟨(t⁻¹ * γ) • g₀, r⟩`; returns `none` on any invalid secret key or out-of-range message. -/
 @[expose] noncomputable def fullSignWord (P : PairingGroupFamily) (n : ℕ)
-    (sk : FullSecretKeyWord P) (m : ℕ) : ProbComp FullSigWord := do
-  let t ← P.G₀.sampleNonzeroExp n sk.desc
+    (sk : FullSecretKeyWord P) (m : ℕ) : ProbComp (Option FullSigWord) :=
   let q := P.G₀.order sk.desc
-  let xm := (sk.xNat + m) % q
-  let yInv := BinaryGcd.modInv (sk.yNat % q) q
-  let r := ((t + (q - xm)) * yInv) % q
-  let tInv := BinaryGcd.modInv (t % q) q
-  let σWord := P.G₀.smul (sk.desc, (tInv * sk.γNat) % q,
-    P.G₀.encode sk.desc (P.G₀.generator sk.desc))
-  return ⟨σWord, r⟩
+  if decide (0 < sk.γNat) && decide (sk.γNat < q) &&
+      decide (0 < sk.xNat) && decide (sk.xNat < q) &&
+      decide (0 < sk.yNat) && decide (sk.yNat < q) &&
+      decide (m < q) then do
+    let t ← P.G₀.sampleNonzeroExp n sk.desc
+    let xm := (sk.xNat + m) % q
+    let yInv := BinaryGcd.modInv (sk.yNat % q) q
+    let r := ((t + (q - xm)) * yInv) % q
+    let tInv := BinaryGcd.modInv (t % q) q
+    let σWord := P.G₀.smul (sk.desc, (tInv * sk.γNat) % q,
+      P.G₀.encode sk.desc (P.G₀.generator sk.desc))
+    return some ⟨σWord, r⟩
+  else
+    return none
 
 /-- `fullSignWord` is uniformly strict PPT in `(n, sk, m)`. -/
 theorem isPPTOn_fullSignWord (P : PairingGroupFamily) :
-    IsPPTOn (encProd encUnary (encProd (encFullSecretKeyWord P) encNat)) encFullSigWord
+    IsPPTOn (encProd encUnary (encProd (encFullSecretKeyWord P) encNat))
+      (encSilentOption encFullSigWord)
       (fun input => fullSignWord P input.1 input.2.1 input.2.2) := by
   realize_ppt [fullSignWord]
 
-/-- Deterministic word-level Full Boneh-Boyen verification algorithm: checks `s.salt < q`,
-canonical `G₀` membership of `s.sigWord` and `pk.g₀Word`, non-identity
+/-- `fullSignWord` rejects with `PMF.pure none` iff any secret exponent lies outside
+`{1, …, q - 1}` or the message `m` is not strictly less than `q`. -/
+theorem eval_fullSignWord_eq_pure_none_iff (P : PairingGroupFamily) (n : ℕ)
+    (sk : FullSecretKeyWord P) (m : ℕ) :
+    ProbComp.eval (fullSignWord P n sk m) = PMF.pure none ↔
+      ¬ (0 < sk.γNat ∧ sk.γNat < P.G₀.order sk.desc ∧
+        0 < sk.xNat ∧ sk.xNat < P.G₀.order sk.desc ∧
+        0 < sk.yNat ∧ sk.yNat < P.G₀.order sk.desc ∧
+        m < P.G₀.order sk.desc) := by
+  unfold fullSignWord
+  dsimp only
+  split_ifs with hcond
+  · simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc] at hcond
+    refine ⟨fun h => ?_, fun h => (h hcond).elim⟩
+    have h0 := congrArg (fun μ => μ none) h
+    simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_apply, PMF.pure_apply,
+      reduceCtorEq, ↓reduceIte, mul_zero, tsum_zero, zero_ne_one] at h0
+  · simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc] at hcond
+    exact ⟨fun _ => hcond, fun _ => ProbComp.eval_pure none⟩
+
+/-- Under any key pair in the support of `fullKeyGenWord`, `fullSignWord` never outputs `none` on
+a canonical message `m < P.G₀.order d`. -/
+theorem none_not_mem_support_fullSignWord (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {pk : FullPublicKeyWord P} {sk : FullSecretKeyWord P}
+    (hkeys : (pk, sk) ∈ (ProbComp.eval (fullKeyGenWord P n d)).support)
+    {m : ℕ} (hm : m < P.G₀.order d) :
+    none ∉ (ProbComp.eval (fullSignWord P n sk m)).support := by
+  obtain ⟨-, hskd, ⟨hγ1, hγlt⟩, ⟨hx1, hxlt⟩, ⟨hy1, hylt⟩, -, -, -⟩ :=
+    mem_support_fullKeyGenWord P n d hkeys
+  rw [← hskd] at hγlt hxlt hylt hm
+  have hcond : (decide (0 < sk.γNat) && decide (sk.γNat < P.G₀.order sk.desc) &&
+      decide (0 < sk.xNat) && decide (sk.xNat < P.G₀.order sk.desc) &&
+      decide (0 < sk.yNat) && decide (sk.yNat < P.G₀.order sk.desc) &&
+      decide (m < P.G₀.order sk.desc)) = true := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    omega
+  intro hmem
+  unfold fullSignWord at hmem
+  dsimp only at hmem
+  rw [ite_eq_left hcond] at hmem
+  supp_cases hmem
+
+/-- Deterministic word-level Full Boneh-Boyen verification algorithm: checks `m < q`,
+`s.salt < q`, canonical `G₀` membership of `s.sigWord` and `pk.g₀Word`, non-identity
 `pk.g₀Word ≠ P.G₀.encode pk.desc 0`, canonical `G₁` subgroup membership of `pk.uWord` and
-`pk.vWord`, non-identity `pk.vWord ≠ P.G₁.encode pk.desc 0`, and
-`e(σ, u + m • g₁ + s.salt • v) = e(g₀', g₁)`. -/
+`pk.vWord`, non-identity `pk.uWord ≠ P.G₁.encode pk.desc 0` and
+`pk.vWord ≠ P.G₁.encode pk.desc 0`, and `e(σ, u + m • g₁ + s.salt • v) = e(g₀', g₁)`. -/
 @[expose] def fullVerifyWord (P : BiDecodablePairingGroupFamily)
     (pk : FullPublicKeyWord P.toPairingGroupFamily) (m : ℕ) (s : FullSigWord) : Bool :=
-  decide (s.salt < P.G₀.order pk.desc) &&
+  decide (m < P.G₀.order pk.desc) &&
+    decide (s.salt < P.G₀.order pk.desc) &&
     P.isElem₀ (pk.desc, s.sigWord) && P.isElem₀ (pk.desc, pk.g₀Word) &&
     (pk.g₀Word != P.G₀.encode pk.desc 0) &&
-    P.isElem₁ (pk.desc, pk.uWord) && P.isElem₁ (pk.desc, pk.vWord) &&
-    (pk.vWord != P.G₁.encode pk.desc 0) &&
+    P.isElem₁ (pk.desc, pk.uWord) && (pk.uWord != P.G₁.encode pk.desc 0) &&
+    P.isElem₁ (pk.desc, pk.vWord) && (pk.vWord != P.G₁.encode pk.desc 0) &&
     (P.pairEncoded (pk.desc, s.sigWord,
       P.G₁.add (pk.desc,
         P.G₁.add (pk.desc, pk.uWord,
           P.G₁.smul (pk.desc, m, P.G₁.encode pk.desc (P.G₁.generator pk.desc))),
         P.G₁.smul (pk.desc, s.salt, pk.vWord))) ==
       P.pairEncoded (pk.desc, pk.g₀Word, P.G₁.encode pk.desc (P.G₁.generator pk.desc)))
+
+/-- `fullVerifyWord P pk m s` accepts iff `m < q`, `s.salt < q`, `s.sigWord` and `pk.g₀Word` are
+canonical `G₀` encodings with `pk.g₀Word ≠ encode₀ d 0`, `pk.uWord` and `pk.vWord` are canonical
+non-identity `G₁` encodings, and their pairing equation holds. -/
+theorem fullVerifyWord_eq_true_iff (P : BiDecodablePairingGroupFamily)
+    (pk : FullPublicKeyWord P.toPairingGroupFamily) (m : ℕ) (s : FullSigWord) :
+    fullVerifyWord P pk m s = true ↔
+      m < P.G₀.order pk.desc ∧ s.salt < P.G₀.order pk.desc ∧
+        P.isElem₀ (pk.desc, s.sigWord) = true ∧ P.isElem₀ (pk.desc, pk.g₀Word) = true ∧
+        pk.g₀Word ≠ P.G₀.encode pk.desc 0 ∧
+        P.isElem₁ (pk.desc, pk.uWord) = true ∧ pk.uWord ≠ P.G₁.encode pk.desc 0 ∧
+        P.isElem₁ (pk.desc, pk.vWord) = true ∧ pk.vWord ≠ P.G₁.encode pk.desc 0 ∧
+        P.pairEncoded (pk.desc, s.sigWord,
+          P.G₁.add (pk.desc,
+            P.G₁.add (pk.desc, pk.uWord,
+              P.G₁.smul (pk.desc, m, P.G₁.encode pk.desc (P.G₁.generator pk.desc))),
+            P.G₁.smul (pk.desc, s.salt, pk.vWord))) =
+          P.pairEncoded (pk.desc, pk.g₀Word,
+            P.G₁.encode pk.desc (P.G₁.generator pk.desc)) := by
+  simp only [fullVerifyWord, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq,
+    and_assoc]
 
 /-- `fullVerifyWord` is computable in plain polynomial time. -/
 theorem computableInPolyTime_fullVerifyWord (P : BiDecodablePairingGroupFamily) :
@@ -253,64 +355,74 @@ private theorem fullSignWordBody_eq_encode (P : PairingGroupFamily) (sk : FullSe
   · rw [P.G₀.smul_encode, ZMod.natCast_mod, Nat.cast_mul, htInv, hden, smul_smul]
   · rw [← hrCast, ZMod.val_natCast_of_lt (Nat.mod_lt _ hq.pos)]
 
-/-- **Unconditional completeness of word-level Full Boneh-Boyen**: every signature emitted by
-`fullSignWord` under a supported key pair from `fullKeyGenWord` passes `fullVerifyWord`. -/
+/-- **Unconditional completeness of word-level Full Boneh-Boyen**: every emitted signature `some s`
+from `fullSignWord` under a supported key pair from `fullKeyGenWord` passes `fullVerifyWord`. -/
 theorem fullVerifyWord_fullSignWord (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
     {pk : FullPublicKeyWord P.toPairingGroupFamily}
     {sk : FullSecretKeyWord P.toPairingGroupFamily}
     (hkeys : (pk, sk) ∈ (ProbComp.eval (fullKeyGenWord P.toPairingGroupFamily n d)).support)
     (m : ℕ) {s : FullSigWord}
-    (hs : s ∈ (ProbComp.eval (fullSignWord P.toPairingGroupFamily n sk m)).support) :
+    (hs : some s ∈ (ProbComp.eval (fullSignWord P.toPairingGroupFamily n sk m)).support) :
     fullVerifyWord P pk m s = true := by
-  supp_cases hkeys [fullKeyGenWord] with ⟨γ, hγ, x, -, y, hy, rfl, rfl⟩
-  supp_cases hs [fullSignWord] with ⟨t, ht, rfl⟩
-  have hγ0 : (γ : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hγ
-  have hy0 : (y : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hy
-  have ht0 : (t : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d ht
-  have heq := fullSignWordBody_eq_encode P.toPairingGroupFamily ⟨d, γ, x, y⟩ hy0 m t ht0
-  dsimp only at heq ⊢
-  rw [heq]
-  set r : ZMod (P.G₀.order d) :=
-    ((t : ZMod (P.G₀.order d)) - ((x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)))) *
-      (y : ZMod (P.G₀.order d))⁻¹
-  have hden : (x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)) +
-      (y : ZMod (P.G₀.order d)) * r ≠ 0 := by
-    have hcalc : (x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)) +
-        (y : ZMod (P.G₀.order d)) * r = (t : ZMod (P.G₀.order d)) := by
-      dsimp only [r]
-      field_simp [hy0]
-      ring
-    rwa [hcalc]
-  simp only [fullVerifyWord, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq,
-    P.G₀.smul_encode, P.G₁.smul_encode, P.G₁.add_encode, P.pairEncoded_encode,
-    ZMod.natCast_zmod_val, (P.GT.encode_injective d).eq_iff]
-  refine ⟨⟨⟨⟨⟨⟨⟨ZMod.val_lt r, P.toDecodableG₀.isElem_encode d _⟩,
-    P.toDecodableG₀.isElem_encode d _⟩,
-    fun h => hγ0 (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h))⟩,
-    P.G₁Dec.isElem_encode d _⟩, P.G₁Dec.isElem_encode d _⟩,
-    fun h => hy0 (P.G₁.toFamily.smul_generator_injective d
-      (by simpa using P.G₁.encode_injective d h))⟩,
-    fullVerify_fullSignVal (P.pair d)
-      ((γ : ZMod (P.G₀.order d)) • P.G₀.generator d) (P.G₁.generator d) hden⟩
+  supp_cases hkeys [fullKeyGenWord] with ⟨γ, hγ, x, hx, y, hy, rfl, rfl⟩
+  unfold fullSignWord at hs
+  dsimp only at hs
+  split_ifs at hs with hcond
+  · simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc] at hcond
+    supp_cases hs with ⟨t, ht, hsEq⟩
+    obtain rfl := Option.some.inj hsEq
+    have hγ0 : (γ : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hγ
+    have hx0 : (x : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hx
+    have hy0 : (y : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hy
+    have ht0 : (t : ZMod (P.G₀.order d)) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d ht
+    have heq := fullSignWordBody_eq_encode P.toPairingGroupFamily ⟨d, γ, x, y⟩ hy0 m t ht0
+    dsimp only at heq ⊢
+    rw [heq, fullVerifyWord_eq_true_iff]
+    set r : ZMod (P.G₀.order d) :=
+      ((t : ZMod (P.G₀.order d)) - ((x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)))) *
+        (y : ZMod (P.G₀.order d))⁻¹
+    have hden : (x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)) +
+        (y : ZMod (P.G₀.order d)) * r ≠ 0 := by
+      have hcalc : (x : ZMod (P.G₀.order d)) + (m : ZMod (P.G₀.order d)) +
+          (y : ZMod (P.G₀.order d)) * r = (t : ZMod (P.G₀.order d)) := by
+        dsimp only [r]
+        field_simp [hy0]
+        ring
+      rwa [hcalc]
+    simp only [P.G₀.smul_encode, P.G₁.smul_encode, P.G₁.add_encode, P.pairEncoded_encode,
+      ZMod.natCast_zmod_val, (P.GT.encode_injective d).eq_iff]
+    exact ⟨hcond.2.2.2.2.2.2, ZMod.val_lt r, P.toDecodableG₀.isElem_encode d _,
+      P.toDecodableG₀.isElem_encode d _,
+      fun h => hγ0 (P.G₀.smul_generator_injective d (by simpa using P.G₀.encode_injective d h)),
+      P.G₁Dec.isElem_encode d _,
+      fun h => hx0 (P.G₁.toFamily.smul_generator_injective d
+        (by simpa using P.G₁.encode_injective d h)),
+      P.G₁Dec.isElem_encode d _,
+      fun h => hy0 (P.G₁.toFamily.smul_generator_injective d
+        (by simpa using P.G₁.encode_injective d h)),
+      fullVerify_fullSignVal (P.pair d)
+        ((γ : ZMod (P.G₀.order d)) • P.G₀.generator d) (P.G₁.generator d) hden⟩
+  · supp_cases hs
 
 /-- **Sound decoding of `fullVerifyWord`**: whenever `fullVerifyWord` accepts a signature `s`
-against a canonically encoded public key `pkT`, the salt is canonical (`s.salt < q`), `s.sigWord`
-is a canonical `G₀` word, and the decoded signature passes typed `fullVerify`. -/
+against a canonically encoded public key `pkT`, the message and salt are canonical (`m < q`,
+`s.salt < q`), `s.sigWord` is a canonical `G₀` word, and the decoded signature passes typed
+`fullVerify`. -/
 private theorem fullVerifyWord_implies_fullVerify (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) (pkT : FullPublicKey P.toPairingGroupFamily d) (m : ℕ) (s : FullSigWord)
     (hver : fullVerifyWord P
       ⟨d, P.G₀.encode d pkT.g₀', P.G₁.encode d pkT.u, P.G₁.encode d pkT.v⟩ m s = true) :
-    s.salt < P.G₀.order d ∧ P.isElem₀ (d, s.sigWord) = true ∧
+    m < P.G₀.order d ∧ s.salt < P.G₀.order d ∧ P.isElem₀ (d, s.sigWord) = true ∧
       fullVerify (P.pair d) pkT.g₀' (P.G₁.generator d) pkT.u pkT.v (m : ZMod (P.G₀.order d))
         ⟨(P.decode₀ d s.sigWord).getD 0, (s.salt : ZMod (P.G₀.order d))⟩ := by
-  simp only [fullVerifyWord, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq] at hver
-  obtain ⟨⟨⟨⟨⟨⟨⟨hsaltLt, hσElem⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hpair⟩ := hver
+  rw [fullVerifyWord_eq_true_iff] at hver
+  obtain ⟨hmLt, hsaltLt, hσElem, -, -, -, -, -, -, hpair⟩ := hver
   obtain ⟨σ0, hdec0, hσEq0⟩ := P.toDecodableG₀.exists_decode_eq_some_of_isElem (d := d) hσElem
   let σ : P.G₀.Carrier d := σ0
   have hdec : P.decode₀ d s.sigWord = some σ := hdec0
   have hσEq : P.G₀.encode d σ = s.sigWord := hσEq0
   have hdecEq : (P.decode₀ d s.sigWord).getD 0 = σ := by rw [hdec]; rfl
-  refine ⟨hsaltLt, hσElem, ?_⟩
+  refine ⟨hmLt, hsaltLt, hσElem, ?_⟩
   rw [hdecEq]
   change P.pair d σ (pkT.u + (m : ZMod (P.G₀.order d)) • P.G₁.generator d +
     (s.salt : ZMod (P.G₀.order d)) • pkT.v) = P.pair d pkT.g₀' (P.G₁.generator d)
@@ -320,36 +432,39 @@ private theorem fullVerifyWord_implies_fullVerify (P : BiDecodablePairingGroupFa
 
 /-! ### Adaptive word-level `sEUF-CMA` and `EUF-CMA` games -/
 
-/-- An adaptive word-level Full Boneh–Boyen forger receives `(n, pk)`, queries a signing oracle on
-binary-encoded natural-number messages (`ofBits request.2`) receiving `encFullSigWord` replies, and
-outputs a candidate forgery `(m*, s*)`. -/
+/-- An adaptive word-level Full Boneh-Boyen forger receives `(n, pk)`, queries a signing oracle on
+binary-encoded natural-number messages (`ofBits request.2`) receiving
+`encSilentOption encFullSigWord` replies (`[]` on out-of-range messages `m ≥ q`), and outputs a
+candidate forgery `(m*, s*)`. -/
 abbrev FullForger (P : PairingGroupFamily) :=
   ℕ → FullPublicKeyWord P → FunctionOracleComp Unit (ℕ × FullSigWord)
 
-/-- Uniform strict oracle-PPT predicate on adaptive Full Boneh–Boyen forgers. -/
+/-- Uniform strict oracle-PPT predicate on adaptive Full Boneh-Boyen forgers. -/
 @[expose] def FullForger.IsPPT {P : PairingGroupFamily} (A : FullForger P) : Prop :=
   IsOraclePPTOn (encProd encUnary (encFullPublicKeyWord P)) (encProd encNat encFullSigWord)
     (fun input => A input.1 input.2)
 
-/-- Stateful word-level signing oracle for `fullSignWord`, logging `(ofBits req.2, sig)` in
-order. -/
+/-- Stateful word-level signing oracle for `fullSignWord`: returns
+`encSilentOption encFullSigWord (some sig)` and appends `(m, sig)` on canonical messages `m < q`,
+and returns `[]` without modifying the log when `fullSignWord` rejects with `none`. -/
 @[expose] noncomputable def fullSignWordOracle (P : PairingGroupFamily) (n : ℕ)
     (sk : FullSecretKeyWord P) (request : Unit × List Bool) :
     StateT (List (ℕ × FullSigWord)) ProbComp (List Bool) := fun log => do
   let m := ofBits request.2
-  let sig ← fullSignWord P n sk m
-  return (encFullSigWord sig, log ++ [(m, sig)])
+  match ← fullSignWord P n sk m with
+  | some sig => return (encSilentOption encFullSigWord (some sig), log ++ [(m, sig)])
+  | none => return ([], log)
 
 /-- Fixed-descriptor adaptive **strong** existential unforgeability game (`fullSufCmaWordGameAt`):
 generate `(pk, sk) ← fullKeyGenWord`, run `A` against `fullSignWordOracle`, and accept when
-`(m*, s*)` passes `fullVerifyWord` and `((m* : ZMod q), s*)` was never logged. -/
+`(m*, s*)` passes `fullVerifyWord` and `(m*, s*)` was never logged. -/
 @[expose] noncomputable def fullSufCmaWordGameAt (P : BiDecodablePairingGroupFamily)
     (A : FullForger P.toPairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) : Game := do
   let (pk, sk) ← ProbComp.eval (fullKeyGenWord P.toPairingGroupFamily n d)
   let ((mStar, sStar), log) ←
     ProbComp.eval (((A n pk).runState (fullSignWordOracle P.toPairingGroupFamily n sk)).run [])
   return decide (fullVerifyWord P pk mStar sStar = true ∧
-    ∀ p ∈ log, (p.1 : ZMod (P.G₀.order d)) ≠ (mStar : ZMod (P.G₀.order d)) ∨ p.2 ≠ sStar)
+    ∀ p ∈ log, p.1 ≠ mStar ∨ p.2 ≠ sStar)
 
 /-- Adaptive **strong** existential unforgeability game (`fullSufCmaWordGame`): draw `d ← setup n`
 and run `fullSufCmaWordGameAt P A n d`. -/
@@ -359,7 +474,7 @@ and run `fullSufCmaWordGameAt P A n d`. -/
   fullSufCmaWordGameAt P A n d
 
 /-- Adaptive **existential** unforgeability game (`fullEufCmaWordGame`): as `fullSufCmaWordGame`,
-requiring `(m* : ZMod q)` never to have been queried. -/
+requiring `m*` never to have been logged. -/
 @[expose] noncomputable def fullEufCmaWordGame (P : BiDecodablePairingGroupFamily)
     (setup : ℕ → PMF P.G₀.Desc) (A : FullForger P.toPairingGroupFamily) (n : ℕ) : Game := do
   let d ← setup n
@@ -367,7 +482,7 @@ requiring `(m* : ZMod q)` never to have been queried. -/
   let ((mStar, sStar), log) ←
     ProbComp.eval (((A n pk).runState (fullSignWordOracle P.toPairingGroupFamily n sk)).run [])
   return decide (fullVerifyWord P pk mStar sStar = true ∧
-    ∀ p ∈ log, (p.1 : ZMod (P.G₀.order d)) ≠ (mStar : ZMod (P.G₀.order d)))
+    ∀ p ∈ log, p.1 ≠ mStar)
 
 /-- Adaptive strong existential unforgeability (`FullSUFCMA`) for word-level Full Boneh-Boyen
 signatures: every uniform strict oracle-PPT forger wins `fullSufCmaWordGame` with negligible
@@ -441,63 +556,62 @@ theorem closeTo_uniform_sampleUnitsLaw (P : PairingGroupFamily) (n : ℕ) (d : P
     rfl
   rwa [hlhs, hrhs] at hmap
 
-/-- **Statistical closeness of word-level signing**: `fullSignWord` is within `1 / 2 ^ n`
-statistical distance of the encoded ideal signing distribution `fullSignProb`. -/
+/-- **Statistical closeness of word-level signing**: for canonical messages `m < q` and unit
+secret exponents `(γ, x, y)`, `fullSignWord` is within `1 / 2 ^ n` statistical distance of the
+encoded ideal signing distribution `some <$> fullSignProb`. -/
 private theorem closeTo_fullSignWord_fullSignProb (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    (γ : (ZMod (P.G₀.order d))ˣ) (x : ZMod (P.G₀.order d)) (y : (ZMod (P.G₀.order d))ˣ) (m : ℕ) :
+    (γ x y : (ZMod (P.G₀.order d))ˣ) {m : ℕ} (hm : m < P.G₀.order d) :
     let q := P.G₀.order d
-    let sk : FullSecretKeyWord P := ⟨d, (γ : ZMod q).val, x.val, (y : ZMod q).val⟩
-    let encodeSig : FullSig (P.G₀.Carrier d) q → FullSigWord :=
-      fun s => ⟨P.G₀.encode d s.sig, s.salt.val⟩
+    let sk : FullSecretKeyWord P := ⟨d, (γ : ZMod q).val, (x : ZMod q).val, (y : ZMod q).val⟩
+    let encodeSig : FullSig (P.G₀.Carrier d) q → Option FullSigWord :=
+      fun s => some ⟨P.G₀.encode d s.sig, s.salt.val⟩
     CloseTo (ProbComp.eval (fullSignWord P n sk m))
-      ((ProbComp.eval (fullSignProb ((γ : ZMod q) • P.G₀.generator d) x (y : ZMod q)
+      ((ProbComp.eval (fullSignProb ((γ : ZMod q) • P.G₀.generator d) (x : ZMod q) (y : ZMod q)
         (m : ZMod q) y.ne_zero)).map encodeSig)
       ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-  let q := P.G₀.order d
+  intro q sk encodeSig
   have : Fact q.Prime := ⟨P.G₀.prime_order d⟩
-  let sk : FullSecretKeyWord P := ⟨d, (γ : ZMod q).val, x.val, (y : ZMod q).val⟩
-  let encodeSig : FullSig (P.G₀.Carrier d) q → FullSigWord :=
-    fun s => ⟨P.G₀.encode d s.sig, s.salt.val⟩
-  let saltEquiv : (ZMod q)ˣ ≃ ValidSalt x (y : ZMod q) (m : ZMod q) :=
-    { toFun := fun t => ⟨((t : ZMod q) - (x + (m : ZMod q))) * (y : ZMod q)⁻¹, by
-        have hcalc : x + (m : ZMod q) +
-            (y : ZMod q) * (((t : ZMod q) - (x + (m : ZMod q))) * (y : ZMod q)⁻¹) =
+  let saltEquiv : (ZMod q)ˣ ≃ ValidSalt (x : ZMod q) (y : ZMod q) (m : ZMod q) :=
+    { toFun := fun t => ⟨((t : ZMod q) - ((x : ZMod q) + (m : ZMod q))) * (y : ZMod q)⁻¹, by
+        have hcalc : (x : ZMod q) + (m : ZMod q) +
+            (y : ZMod q) * (((t : ZMod q) - ((x : ZMod q) + (m : ZMod q))) * (y : ZMod q)⁻¹) =
             (t : ZMod q) := by field_simp [y.ne_zero]; ring
         rw [hcalc]
         exact t.ne_zero⟩
-      invFun := fun r => Units.mk0 (x + (m : ZMod q) + (y : ZMod q) * r.val) r.property
+      invFun := fun r => Units.mk0 ((x : ZMod q) + (m : ZMod q) + (y : ZMod q) * r.val) r.property
       left_inv := fun t => Units.ext (by simp only [Units.val_mk0]; field_simp [y.ne_zero]; ring)
       right_inv := fun r =>
         Subtype.ext (by simp only [Units.val_mk0]; field_simp [y.ne_zero]; ring) }
-  let toWord : (ZMod q)ˣ → FullSigWord := fun t =>
-    encodeSig (fullSignVal ((γ : ZMod q) • P.G₀.generator d) x (y : ZMod q) (m : ZMod q)
-      (saltEquiv t).val)
+  let toWord : (ZMod q)ˣ → Option FullSigWord := fun t =>
+    encodeSig (fullSignVal ((γ : ZMod q) • P.G₀.generator d) (x : ZMod q) (y : ZMod q)
+      (m : ZMod q) (saltEquiv t).val)
+  have hposUnit (u : (ZMod q)ˣ) : 0 < (u : ZMod q).val :=
+    Nat.pos_of_ne_zero fun h0 =>
+      u.ne_zero (by rw [← ZMod.natCast_zmod_val (u : ZMod q), h0, Nat.cast_zero])
   have hword : ProbComp.eval (fullSignWord P n sk m) = (sampleUnitsLaw P n d).map toWord := by
-    rw [sampleUnitsLaw, PMF.map_comp, ← PMF.bind_pure_comp]
-    simp only [fullSignWord, ProbComp.eval_bind, ProbComp.eval_pure]
+    rw [sampleUnitsLaw, PMF.map_comp, ← PMF.bind_pure_comp, fullSignWord, ite_eq_left (by
+      simp only [sk, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+      exact ⟨hposUnit γ, ZMod.val_lt _, hposUnit x, ZMod.val_lt _, hposUnit y, ZMod.val_lt _, hm⟩)]
+    simp only [ProbComp.eval_bind, ProbComp.eval_pure]
     refine PMF.bind_congr_on_support _ _ _ fun t ht => ?_
     have ht0 : (t : ZMod q) ≠ 0 := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d ht
-    have hyCast : ((sk.yNat : ℕ) : ZMod q) = (y : ZMod q) := ZMod.natCast_zmod_val _
-    have hxCast : ((sk.xNat : ℕ) : ZMod q) = x := ZMod.natCast_zmod_val _
-    have hγCast : ((sk.γNat : ℕ) : ZMod q) = (γ : ZMod q) := ZMod.natCast_zmod_val _
-    have heq := fullSignWordBody_eq_encode P sk (hyCast.symm ▸ y.ne_zero) m t ht0
-    dsimp only at heq ⊢
-    rw [heq]
+    rw [fullSignWordBody_eq_encode P sk
+      ((ZMod.natCast_zmod_val (y : ZMod q)).symm ▸ y.ne_zero) m t ht0]
     dsimp only [sk, Function.comp_apply, toWord, encodeSig, saltEquiv, Equiv.coe_fn_mk, fullSignVal]
-    rw [hyCast, hxCast, hγCast, natToUnit_val_of_ne_zero ht0]
-  have hprob : (ProbComp.eval (fullSignProb ((γ : ZMod q) • P.G₀.generator d) x (y : ZMod q)
-      (m : ZMod q) y.ne_zero)).map encodeSig =
+    rw [ZMod.natCast_zmod_val, ZMod.natCast_zmod_val, ZMod.natCast_zmod_val,
+      natToUnit_val_of_ne_zero ht0]
+  have hprob : (ProbComp.eval (fullSignProb ((γ : ZMod q) • P.G₀.generator d) (x : ZMod q)
+      (y : ZMod q) (m : ZMod q) y.ne_zero)).map encodeSig =
       (PMF.uniformOfFintype (ZMod q)ˣ).map toWord := by
-    have : Nonempty (ValidSalt x (y : ZMod q) (m : ZMod q)) := nonempty_validSalt y.ne_zero
+    have : Nonempty (ValidSalt (x : ZMod q) (y : ZMod q) (m : ZMod q)) :=
+      nonempty_validSalt y.ne_zero
     simp only [fullSignProb, ProbComp.eval_uniform, pmf_norm]
     symm
     relabel_uniform saltEquiv with t
-  dsimp only
-  rw [hword, hprob]
-  exact ((closeTo_uniform_sampleUnitsLaw P n d).symm).map toWord
+  exact hword.symm ▸ hprob.symm ▸ ((closeTo_uniform_sampleUnitsLaw P n d).symm).map toWord
 
 /-- View a word-level adaptive forger `A : FullForger P` as a typed `Signature.Forger` at `(n, d)`.
--/
+Out-of-range signing queries (`ofBits req.2 ≥ P.G₀.order d`) are answered locally with `[]`. -/
 @[expose] noncomputable def toTypedFullForger (P : DecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) (A : FullForger P.toPairingGroupFamily) :
     Signature.Forger (FullPublicKey P.toPairingGroupFamily d) (ZMod (P.G₀.order d))
@@ -511,9 +625,12 @@ private theorem closeTo_fullSignWord_fullSignProb (P : PairingGroupFamily) (n : 
       (OracleComp.sumHandler
         (fun k => ProbOracleComp.sample (ProbComp.unifFin k))
         (fun req : Unit × List Bool =>
-          (fun s : FullSig (P.G₀.Carrier d) (P.G₀.order d) =>
-            encFullSigWord ⟨P.G₀.encode d s.sig, s.salt.val⟩) <$>
-            ProbOracleComp.query (ofBits req.2 : ZMod (P.G₀.order d))))
+          if ofBits req.2 < P.G₀.order d then
+            (fun s : FullSig (P.G₀.Carrier d) (P.G₀.order d) =>
+              encSilentOption encFullSigWord (some ⟨P.G₀.encode d s.sig, s.salt.val⟩)) <$>
+              ProbOracleComp.query (ofBits req.2 : ZMod (P.G₀.order d))
+          else
+            pure []))
       (A n pkWord)
 
 /-- `toTypedFullForger` preserves query bounds on canonical public keys. -/
@@ -530,31 +647,34 @@ theorem isQueryBounded_toTypedFullForger (P : DecodablePairingGroupFamily) (n : 
   cases q with
   | inl k => exact ProbOracleComp.isCostBounded_sample _ _
   | inr req =>
-    rw [OracleComp.isCostBounded_map_iff]
-    exact OracleComp.IsCostBounded.query (Sum.inr (ofBits req.2 : ZMod (P.G₀.order d)))
+    dsimp only [OracleComp.sumHandler, Sum.elim_inr]
+    split_ifs
+    · rw [OracleComp.isCostBounded_map_iff]
+      exact OracleComp.IsCostBounded.query (Sum.inr (ofBits req.2 : ZMod (P.G₀.order d)))
+    · exact OracleComp.IsCostBounded.pure [] 1
 
 private noncomputable def fullSufCmaRunAt (P : BiDecodablePairingGroupFamily)
     (A : FullForger P.toPairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    (γ : (ZMod (P.G₀.order d))ˣ) (x : ZMod (P.G₀.order d)) (y : (ZMod (P.G₀.order d))ˣ) : Game :=
+    (γ x y : (ZMod (P.G₀.order d))ˣ) : Game :=
   let q := P.G₀.order d
   let pk : FullPublicKeyWord P.toPairingGroupFamily :=
     ⟨d, P.G₀.encode d ((γ : ZMod q) • P.G₀.generator d),
-      P.G₁.encode d (x • P.G₁.generator d),
+      P.G₁.encode d ((x : ZMod q) • P.G₁.generator d),
       P.G₁.encode d ((y : ZMod q) • P.G₁.generator d)⟩
   let sk : FullSecretKeyWord P.toPairingGroupFamily :=
-    ⟨d, (γ : ZMod q).val, x.val, (y : ZMod q).val⟩
+    ⟨d, (γ : ZMod q).val, (x : ZMod q).val, (y : ZMod q).val⟩
   (ProbComp.eval (((A n pk).runState
       (fullSignWordOracle P.toPairingGroupFamily n sk)).run [])).bind
     fun ⟨⟨mStar, sStar⟩, log⟩ =>
       PMF.pure (decide (fullVerifyWord P pk mStar sStar = true ∧
-        ∀ p ∈ log, (p.1 : ZMod q) ≠ (mStar : ZMod q) ∨ p.2 ≠ sStar))
+        ∀ p ∈ log, p.1 ≠ mStar ∨ p.2 ≠ sStar))
 
 private theorem closeTo_fullSufCmaWordGameAt_idealKey (P : BiDecodablePairingGroupFamily)
     (A : FullForger P.toPairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) :
     let q := P.G₀.order d
     CloseTo (fullSufCmaWordGameAt P A n d)
       ((PMF.uniformOfFintype (ZMod q)ˣ).bind fun γ =>
-        (PMF.uniformOfFintype (ZMod q)).bind fun x =>
+        (PMF.uniformOfFintype (ZMod q)ˣ).bind fun x =>
           (PMF.uniformOfFintype (ZMod q)ˣ).bind fun y => fullSufCmaRunAt P A n d γ x y)
       ((3 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   let q := P.G₀.order d
@@ -562,42 +682,99 @@ private theorem closeTo_fullSufCmaWordGameAt_idealKey (P : BiDecodablePairingGro
   have hrew :
       fullSufCmaWordGameAt P A n d =
       (sampleUnitsLaw P.toPairingGroupFamily n d).bind fun γ =>
-        (sampleExpLaw P.toPairingGroupFamily n d).bind fun x =>
+        (sampleUnitsLaw P.toPairingGroupFamily n d).bind fun x =>
           (sampleUnitsLaw P.toPairingGroupFamily n d).bind fun y =>
             fullSufCmaRunAt P A n d γ x y := by
-    simp only [fullSufCmaWordGameAt, fullKeyGenWord, sampleUnitsLaw, sampleExpLaw, pmf_norm]
+    simp only [fullSufCmaWordGameAt, fullKeyGenWord, sampleUnitsLaw, pmf_norm]
     refine PMF.bind_congr_on_support _ _ _ fun γNat hγ =>
       PMF.bind_congr_on_support _ _ _ fun xNat hx =>
         PMF.bind_congr_on_support _ _ _ fun yNat hy => ?_
     have hγVal := natToUnit_val_of_ne_zero (P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hγ)
+    have hxVal := natToUnit_val_of_ne_zero (P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hx)
     have hyVal := natToUnit_val_of_ne_zero (P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hy)
     dsimp only [fullSufCmaRunAt]
-    rw [hγVal, hyVal,
+    rw [hγVal, hxVal, hyVal,
       ZMod.val_natCast_of_lt (P.G₀.mem_support_sampleNonzeroExp n d hγ).2,
-      ZMod.val_natCast_of_lt (P.G₀.lt_order_of_mem_support_sampleExp hx),
+      ZMod.val_natCast_of_lt (P.G₀.mem_support_sampleNonzeroExp n d hx).2,
       ZMod.val_natCast_of_lt (P.G₀.mem_support_sampleNonzeroExp n d hy).2,
       P.G₀.smul_encode, P.G₁.smul_encode, P.G₁.smul_encode]
   dsimp only
   rw [hrew]
   have h1 := (closeTo_uniform_sampleUnitsLaw P.toPairingGroupFamily n d).symm
-  have h2 := (P.G₀.closeTo_uniform_sampleExp n d).symm
-  refine (h1.bind fun γ _ => h2.bind fun x _ =>
+  refine (h1.bind fun γ _ => h1.bind fun x _ =>
       h1.bind_left fun y => fullSufCmaRunAt P A n d γ x y).mono ?_
   rw [← ENNReal.coe_add, ← ENNReal.coe_add]
   exact ENNReal.coe_le_coe.mpr (by rw [← add_div, ← add_div]; norm_num)
 
+private noncomputable def fullIdealWordOracle (P : PairingGroupFamily) (d : P.G₀.Desc)
+    (γ x y : (ZMod (P.G₀.order d))ˣ) (req : Unit × List Bool) (log : List (ℕ × FullSigWord)) :
+    PMF (List Bool × List (ℕ × FullSigWord)) :=
+  let q := P.G₀.order d
+  let m := ofBits req.2
+  if m < q then
+    ((ProbComp.eval (fullSignProb ((γ : ZMod q) • P.G₀.generator d) (x : ZMod q) (y : ZMod q)
+      (m : ZMod q) y.ne_zero)).map fun s => ⟨P.G₀.encode d s.sig, s.salt.val⟩).map
+        fun sig => (encSilentOption encFullSigWord (some sig), log ++ [(m, sig)])
+  else
+    PMF.pure ([], log)
+
+private theorem closeTo_fullSignWordOracle_ideal (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    (γ x y : (ZMod (P.G₀.order d))ˣ) (req : Unit × List Bool) (log : List (ℕ × FullSigWord)) :
+    let q := P.G₀.order d
+    let sk : FullSecretKeyWord P := ⟨d, (γ : ZMod q).val, (x : ZMod q).val, (y : ZMod q).val⟩
+    CloseTo (ProbComp.eval (fullSignWordOracle P n sk req log))
+      (fullIdealWordOracle P d γ x y req log) ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+  intro q sk
+  let post : Option FullSigWord → List Bool × List (ℕ × FullSigWord) := fun
+    | some sig => (encSilentOption encFullSigWord (some sig), log ++ [(ofBits req.2, sig)])
+    | none => ([], log)
+  have hor : ProbComp.eval (fullSignWordOracle P n sk req log) =
+      (ProbComp.eval (fullSignWord P n sk (ofBits req.2))).map post :=
+    (ProbComp.eval_bind _ _).trans
+      (PMF.bind_congr_on_support _ _ _ fun os _ => by cases os <;> simp [post])
+  dsimp only [fullIdealWordOracle]
+  split_ifs with hm
+  · simpa only [hor, PMF.map_comp, Function.comp_def, post] using
+      (closeTo_fullSignWord_fullSignProb P n d γ x y hm).map post
+  · rw [hor, (eval_fullSignWord_eq_pure_none_iff P n sk _).mpr fun h => hm h.2.2.2.2.2.2]
+    exact (PMF.pure_map _ _).symm ▸ (CloseTo.refl _).mono zero_le
+
+private theorem decodeEntry_eq_implies_eq (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
+    {pm mStar : ℕ} {ps sw : List Bool} {pr sr : ℕ}
+    (hpm : pm < P.G₀.order d) (hm : mStar < P.G₀.order d)
+    (hpr : pr < P.G₀.order d) (hsr : sr < P.G₀.order d)
+    (hps : P.isElem₀ (d, ps) = true) (hsw : P.isElem₀ (d, sw) = true)
+    (heq : (((pm : ZMod (P.G₀.order d)),
+        (⟨(P.decode₀ d ps).getD 0, (pr : ZMod (P.G₀.order d))⟩ :
+          FullSig (P.G₀.Carrier d) (P.G₀.order d))) :
+        ZMod (P.G₀.order d) × FullSig (P.G₀.Carrier d) (P.G₀.order d)) =
+      ((mStar : ZMod (P.G₀.order d)),
+        ⟨(P.decode₀ d sw).getD 0, (sr : ZMod (P.G₀.order d))⟩)) :
+    pm = mStar ∧ FullSigWord.mk ps pr = FullSigWord.mk sw sr := by
+  have he (w) (hw : P.toDecodableG₀.isElem (d, w) = true) :
+      P.G₀.encode d ((P.decode₀ d w).getD 0) = w :=
+    (P.toDecodableG₀.encode_decode_getD d w (0 : P.G₀.Carrier d)).trans (by simp [hw])
+  obtain ⟨h1, h2⟩ := Prod.mk.inj heq
+  refine ⟨?_, congrArg₂ FullSigWord.mk ?_ ?_⟩
+  · simpa only [ZMod.val_natCast_of_lt hpm, ZMod.val_natCast_of_lt hm] using congrArg ZMod.val h1
+  · simpa only [Function.comp_apply, he ps hps, he sw hsw] using
+      congrArg (P.G₀.encode d ∘ FullSig.sig) h2
+  · simpa only [Function.comp_apply, ZMod.val_natCast_of_lt hpr, ZMod.val_natCast_of_lt hsr] using
+      congrArg (ZMod.val ∘ FullSig.salt) h2
+
 private theorem fullSufCmaRunAt_le_typedAt (P : BiDecodablePairingGroupFamily)
     (A : FullForger P.toPairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) (qₛ : ℕ)
-    (γ : (ZMod (P.G₀.order d))ˣ) (x : ZMod (P.G₀.order d)) (y : (ZMod (P.G₀.order d))ˣ)
+    (γ x y : (ZMod (P.G₀.order d))ˣ)
     (hA : (A n ⟨d, P.G₀.encode d ((γ : ZMod (P.G₀.order d)) • P.G₀.generator d),
-      P.G₁.encode d (x • P.G₁.generator d),
+      P.G₁.encode d ((x : ZMod (P.G₀.order d)) • P.G₁.generator d),
       P.G₁.encode d ((y : ZMod (P.G₀.order d)) • P.G₁.generator d)⟩).IsQueryBounded qₛ) :
     let q := P.G₀.order d
     let pkT : FullPublicKey P.toPairingGroupFamily d :=
-      ⟨(γ : ZMod q) • P.G₀.generator d, x • P.G₁.generator d, (y : ZMod q) • P.G₁.generator d⟩
+      ⟨(γ : ZMod q) • P.G₀.generator d, (x : ZMod q) • P.G₁.generator d,
+        (y : ZMod q) • P.G₁.generator d⟩
     fullSufCmaRunAt P A n d γ x y true ≤
       ((ProbComp.eval ((toTypedFullForger P.toDecodablePairingGroupFamily n d A pkT).runLog
-        fun m => fullSignProb pkT.g₀' x (y : ZMod q) m y.ne_zero)).bind
+        fun m => fullSignProb pkT.g₀' (x : ZMod q) (y : ZMod q) m y.ne_zero)).bind
         fun ⟨out, log⟩ =>
           letI := Classical.propDecidable
           PMF.pure (decide (fullVerify (P.pair d) pkT.g₀' (P.G₁.generator d) pkT.u pkT.v
@@ -606,63 +783,59 @@ private theorem fullSufCmaRunAt_le_typedAt (P : BiDecodablePairingGroupFamily)
   classical
   let q := P.G₀.order d
   set pkT : FullPublicKey P.toPairingGroupFamily d :=
-    ⟨(γ : ZMod q) • P.G₀.generator d, x • P.G₁.generator d, (y : ZMod q) • P.G₁.generator d⟩
+    ⟨(γ : ZMod q) • P.G₀.generator d, (x : ZMod q) • P.G₁.generator d,
+      (y : ZMod q) • P.G₁.generator d⟩
   set pkW : FullPublicKeyWord P.toPairingGroupFamily :=
     ⟨d, P.G₀.encode d pkT.g₀', P.G₁.encode d pkT.u, P.G₁.encode d pkT.v⟩
-  let idealOracle (req : Unit × List Bool) (log : List (ℕ × FullSigWord)) :=
-    ((ProbComp.eval (fullSignProb pkT.g₀' x (y : ZMod q) (ofBits req.2 : ZMod q) y.ne_zero)).map
-      fun s => ⟨P.G₀.encode d s.sig, s.salt.val⟩).map
-        fun sig => (encFullSigWord sig, log ++ [(ofBits req.2, sig)])
+  let idealOracle := fullIdealWordOracle P.toPairingGroupFamily d γ x y
   refine (show fullSufCmaRunAt P A n d γ x y true ≤ _ from by
     simpa only [fullSufCmaRunAt, ProbOracleComp.eval_runState, PMF.toOuterMeasure_apply_singleton,
       PMF.map, Function.comp_def] using
       ((ProbOracleComp.closeTo_runWith_of_isQueryBounded
-        (o₁ := fun req log => ProbComp.eval (fullSignWordOracle P.toPairingGroupFamily n
-          ⟨d, (γ : ZMod q).val, x.val, (y : ZMod q).val⟩ req log)) (o₂ := idealOracle)
-        (fun req log => by
-          simpa [fullSignWordOracle, idealOracle] using
-            (closeTo_fullSignWord_fullSignProb P.toPairingGroupFamily n d γ x y (ofBits req.2)).map
-              fun sig => (encFullSigWord sig, log ++ [(ofBits req.2, sig)])) hA []).map fun z =>
+        (closeTo_fullSignWordOracle_ideal P.toPairingGroupFamily n d γ x y) hA []).map fun z =>
         decide (fullVerifyWord P pkW z.1.1 z.1.2 = true ∧
-          ∀ p ∈ z.2, (p.1 : ZMod q) ≠ (z.1.1 : ZMod q) ∨ p.2 ≠ z.1.2)) {true}).trans
-    (add_le_add ?_ le_rfl)
+          ∀ p ∈ z.2, p.1 ≠ z.1.1 ∨ p.2 ≠ z.1.2)) {true}).trans (add_le_add ?_ le_rfl)
   let decodeEntry (p : ℕ × FullSigWord) : ZMod q × FullSig (P.G₀.Carrier d) q :=
     ((p.1 : ZMod q), ⟨(P.decode₀ d p.2.sigWord).getD 0, (p.2.salt : ZMod q)⟩)
   rw [← show (ProbOracleComp.runWith idealOracle (A n pkW) []).map
         (fun z => (decodeEntry z.1, z.2.map decodeEntry)) =
       ProbComp.eval ((toTypedFullForger P.toDecodablePairingGroupFamily n d A pkT).runLog
-        fun m => fullSignProb pkT.g₀' x (y : ZMod q) m y.ne_zero) from by
+        fun m => fullSignProb pkT.g₀' (x : ZMod q) (y : ZMod q) m y.ne_zero) from by
     rw [toTypedFullForger, ProbOracleComp.runLog, ProbOracleComp.eval_runState,
       ProbOracleComp.runWith_map, ProbOracleComp.runWith_interpret_sumHandler]
     refine (PMF.map_comp _ _ _).symm.trans (congrArg (PMF.map (Prod.map decodeEntry id))
       (ProbOracleComp.runWith_map_state idealOracle _ (List.map decodeEntry) (fun req log => by
-        simp only [idealOracle, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, pmf_norm,
-          List.map_append, List.map_singleton, decodeEntry, P.decode₀_encode, Option.getD_some,
-          ZMod.natCast_zmod_val]
-        rfl) (A n pkW) [])), PMF.bind_map]
+        dsimp only [idealOracle, fullIdealWordOracle]
+        split_ifs
+        · simp only [ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, pmf_norm,
+            List.map_append, List.map_singleton, decodeEntry, P.decode₀_encode, Option.getD_some,
+            ZMod.natCast_zmod_val, Prod.map_apply, id_eq]
+          rfl
+        · simp only [ProbOracleComp.runWith_pure, pmf_norm]) (A n pkW) [])),
+      PMF.bind_map]
   have hlogValid := ProbOracleComp.runWith_invariant idealOracle
-    (fun log => ∀ p ∈ log, p.2.salt < q ∧ P.isElem₀ (d, p.2.sigWord) = true)
+    (fun log => ∀ p ∈ log, p.1 < q ∧ p.2.salt < q ∧ P.isElem₀ (d, p.2.sigWord) = true)
     (fun req log hinv a log' hm => by
-      simp only [idealOracle, pmf_norm, PMF.mem_support_map_iff, Prod.mk.injEq] at hm
-      obtain ⟨sigT, -, rfl, rfl⟩ := hm
-      exact fun p hp => (List.mem_append.mp hp).elim (hinv p) fun h2 =>
-        List.mem_singleton.mp h2 ▸ ⟨ZMod.val_lt sigT.salt, P.toDecodableG₀.isElem_encode d _⟩)
-    (A n pkW) [] (by simp)
+      dsimp only [idealOracle, fullIdealWordOracle] at hm
+      split_ifs at hm with hreq
+      · simp only [pmf_norm, PMF.mem_support_map_iff, Prod.mk.injEq] at hm
+        obtain ⟨sigT, -, rfl, rfl⟩ := hm
+        exact fun p hp => (List.mem_append.mp hp).elim (hinv p) fun h2 =>
+          List.mem_singleton.mp h2 ▸
+            ⟨hreq, ZMod.val_lt sigT.salt, P.toDecodableG₀.isElem_encode d _⟩
+      · simp only [PMF.mem_support_pure_iff, Prod.mk.injEq] at hm
+        exact hm.2 ▸ hinv) (A n pkW) [] (by simp)
   refine PMF.bind_apply_mono_on_support _ true fun ⟨⟨mStar, ⟨sw, ss⟩⟩, log⟩ hz => ?_
   simp only [PMF.pure_apply, eq_comm (a := true), decide_eq_true_eq, Function.comp_def]
   split_ifs with hW hT <;> try first | exact le_rfl | exact zero_le
-  obtain ⟨hsaltLt, hσElem, hverT⟩ := fullVerifyWord_implies_fullVerify P d pkT mStar ⟨sw, ss⟩ hW.1
-  have he (w) (hw : P.toDecodableG₀.isElem (d, w) = true) :
-      P.G₀.encode d ((P.decode₀ d w).getD 0) = w :=
-    (P.toDecodableG₀.encode_decode_getD d w (0 : P.G₀.Carrier d)).trans (by simp [hw])
-  exact absurd ⟨hverT, fun hmem => (List.mem_map.mp hmem).elim fun ⟨pm, ⟨pw, ps⟩⟩ ⟨hpLog, hpEq⟩ =>
-    (hW.2 _ hpLog).elim (fun h => h (congrArg Prod.fst hpEq)) fun hneS =>
-      hneS (congrArg₂ FullSigWord.mk
-        (by simpa only [Function.comp_apply, decodeEntry, he pw (hlogValid _ _ hz _ hpLog).2,
-          he sw hσElem] using congrArg (P.G₀.encode d ∘ FullSig.sig ∘ Prod.snd) hpEq)
-        (by simpa only [Function.comp_apply, decodeEntry,
-          ZMod.val_natCast_of_lt (hlogValid _ _ hz _ hpLog).1, ZMod.val_natCast_of_lt hsaltLt]
-          using congrArg (ZMod.val ∘ FullSig.salt ∘ Prod.snd) hpEq))⟩ hT
+  obtain ⟨hmLt, hsaltLt, hσElem, hverT⟩ :=
+    fullVerifyWord_implies_fullVerify P d pkT mStar ⟨sw, ss⟩ hW.1
+  refine absurd ⟨hverT, fun hmem => ?_⟩ hT
+  obtain ⟨⟨pm, ⟨pw, ps⟩⟩, hpLog, hpEq⟩ := List.mem_map.mp hmem
+  obtain ⟨hpm, hps, hpw⟩ := hlogValid _ _ hz _ hpLog
+  obtain ⟨rfl, hsigEq⟩ := decodeEntry_eq_implies_eq P.toDecodablePairingGroupFamily d
+    hpm hmLt hps hsaltLt hpw hσElem hpEq
+  exact (hW.2 _ hpLog).elim (fun h => h rfl) (fun h => h hsigEq)
 
 /-- **Word-to-typed adaptive `sEUF-CMA` game bridge** at a fixed descriptor `d`: the word-level
 experiment's winning probability is at most `fullSufCmaGame P d (toTypedFullForger P n d A)` plus
@@ -681,17 +854,19 @@ theorem succProbability_fullSufCmaWordGameAt_le_typed (P : BiDecodablePairingGro
   rw [fullSufCmaGame_eq]
   have hinner :
       ((PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun γ =>
-        (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun x =>
+        (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun x =>
           (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun y =>
             fullSufCmaRunAt P A n d γ x y) true ≤
       ((PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun γ =>
-        (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun x =>
+        (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun x =>
           (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun y =>
             let pkT : FullPublicKey P.toPairingGroupFamily d :=
-              ⟨(γ : ZMod (P.G₀.order d)) • P.G₀.generator d, x • P.G₁.generator d,
+              ⟨(γ : ZMod (P.G₀.order d)) • P.G₀.generator d,
+                (x : ZMod (P.G₀.order d)) • P.G₁.generator d,
                 (y : ZMod (P.G₀.order d)) • P.G₁.generator d⟩
             (ProbComp.eval ((toTypedFullForger P.toDecodablePairingGroupFamily n d A pkT).runLog
-              fun m => fullSignProb pkT.g₀' x (y : ZMod (P.G₀.order d)) m y.ne_zero)).bind
+              fun m => fullSignProb pkT.g₀' (x : ZMod (P.G₀.order d))
+                (y : ZMod (P.G₀.order d)) m y.ne_zero)).bind
               fun ⟨out, log⟩ =>
                 letI := Classical.propDecidable
                 PMF.pure (decide (fullVerify (P.pair d) pkT.g₀' (P.G₁.generator d) pkT.u pkT.v
