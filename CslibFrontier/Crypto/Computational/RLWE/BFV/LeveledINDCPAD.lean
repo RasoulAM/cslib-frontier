@@ -97,13 +97,11 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.LeveledEvalKeys`, `Cslib.Crypto.RLWE.BFV.LeveledLawBounds`: public
   evaluation keys (`rlk`, `autk`) and bundled support-bound record for the secret, fresh-error,
   relinearization-key-error, and automorphism-key-error laws.
-* `Cslib.Crypto.RLWE.BFV.listToFin?`, `Cslib.Crypto.RLWE.BFV.seqFinOption`: arity-checking list
-  and `Option`-vector adapters used by the budget-gated evaluator.
 * `Cslib.Crypto.RLWE.BFV.bfvBudgetOk`, `Cslib.Crypto.RLWE.BFV.bfvEffectiveBudget`,
-  `Cslib.Crypto.RLWE.BFV.bfvEffMsg`, `Cslib.Crypto.RLWE.BFV.bfvFloorFresh`,
-  `Cslib.Crypto.RLWE.BFV.bfvRawBudget`, `Cslib.Crypto.RLWE.BFV.bfvStepBudget`: computable
-  decryption-guard predicate, budget normalization, and per-operation budget transition built on
-  `BFV.noiseInterpretation`.
+  `Cslib.Crypto.RLWE.BFV.bfvEffMsg`, `Cslib.Crypto.RLWE.BFV.bfvRawBudget`,
+  `Cslib.Crypto.RLWE.BFV.bfvStepBudget`: computable decryption-guard predicate, budget
+  normalization, and per-operation budget transition built on `BFV.noiseInterpretation` with
+  `Array`-backed arity checking.
 * `Cslib.Crypto.RLWE.BFV.bfvLeveledKeyGen`, `Cslib.Crypto.RLWE.BFV.bfvLeveledEvalPlain`,
   `Cslib.Crypto.RLWE.BFV.bfvLeveledEvalCt`, `Cslib.Crypto.RLWE.BFV.bfvLeveledScheme`,
   `Cslib.Crypto.RLWE.BFV.bfvLeveledIdealDecComp`: key generation, budget-gated
@@ -177,56 +175,6 @@ structure LeveledLawBounds {d q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
   /-- Every sampled automorphism-key error has coefficients bounded by `P.kskBd`. -/
   aut_le : ∀ j, ∀ e ∈ (autErrLaw j).support, ∀ i : Fin d, |e.coeffs i| ≤ (P.kskBd : ℤ)
 
-/-- Match a list `xs` against the exact arity `n`, returning `some (Fin n → α)` iff
-`xs.length = n`. -/
-@[expose] def listToFin? {α : Type} : (n : ℕ) → List α → Option (Fin n → α)
-  | 0, [] => some Fin.elim0
-  | n + 1, x :: xs => (listToFin? n xs).map fun f => Fin.cons x f
-  | _, _ => none
-
-private theorem listToFin?_eq_some_iff {α : Type} {n : ℕ} {xs : List α} {f : Fin n → α} :
-    listToFin? n xs = some f ↔
-      ∃ h : xs.length = n, ∀ i : Fin n, f i = xs[i.val]'(by omega) := by
-  induction n generalizing xs with
-  | zero =>
-    cases xs with
-    | nil =>
-      simp only [listToFin?, Option.some.injEq, List.length_nil]
-      exact ⟨fun _ => ⟨trivial, fun i => i.elim0⟩, fun _ => funext fun i => i.elim0⟩
-    | cons x xs => simp [listToFin?]
-  | succ n ih =>
-    cases xs with
-    | nil => simp [listToFin?]
-    | cons x xs =>
-      simp only [listToFin?, Option.map_eq_some_iff, ih]
-      constructor
-      · rintro ⟨g, ⟨hlen, hg⟩, rfl⟩
-        exact ⟨by simp [hlen], fun i => Fin.cases rfl (fun j => hg j) i⟩
-      · rintro ⟨hlen, hf⟩
-        have hlen' : xs.length = n := by simpa using hlen
-        exact ⟨fun j => f j.succ, ⟨hlen', fun j => by simpa using hf j.succ⟩,
-          funext fun i => Fin.cases (by simpa using (hf 0).symm) (fun _ => rfl) i⟩
-
-/-- Traverse an `Option`-valued vector `Fin n → Option α` into `Option (Fin n → α)`. -/
-@[expose] def seqFinOption {α : Type} : {n : ℕ} → (Fin n → Option α) → Option (Fin n → α)
-  | 0, _ => some Fin.elim0
-  | _ + 1, f => (f 0).bind fun x => (seqFinOption fun i => f i.succ).map (Fin.cons x)
-
-private theorem seqFinOption_eq_some_iff {α : Type} {n : ℕ} {f : Fin n → Option α}
-    {g : Fin n → α} : seqFinOption f = some g ↔ ∀ i, f i = some (g i) := by
-  induction n with
-  | zero =>
-    simp only [seqFinOption, Option.some.injEq]
-    exact ⟨fun _ i => i.elim0, fun _ => funext fun i => i.elim0⟩
-  | succ n ih =>
-    simp only [seqFinOption, Option.bind_eq_some_iff, Option.map_eq_some_iff, ih]
-    constructor
-    · rintro ⟨x, hx, h, hh, rfl⟩ i
-      exact Fin.cases hx hh i
-    · intro h
-      exact ⟨g 0, h 0, fun i => g i.succ, fun i => h i.succ,
-        funext fun i => Fin.cases rfl (fun _ => rfl) i⟩
-
 /-- Exact BFV decryption-guard predicate `2 * (t * B + (q % t) * (t - 1)) < q`. -/
 @[expose] def bfvBudgetOk (t q B : ℕ) : Bool :=
   decide (2 * (t * B + (q % t) * (t - 1)) < q)
@@ -247,19 +195,17 @@ private theorem bfvBudgetOk_of_le {t q B₁ B₂ : ℕ} (h : B₁ ≤ B₂)
     (x : Option (ℕ × Negacyclic (ZMod t) d)) : Option (ℕ × Negacyclic (ZMod t) d) :=
   x.bind fun p => (bfvEffectiveBudget t q freshBd p.1).map (·, p.2)
 
-/-- Floor the raw per-operation budget at `freshBd` for multiplication and constant gates. -/
-@[expose] def bfvFloorFresh {d t m : ℕ} (freshBd : ℕ) (op : CircuitOp d t m) (raw : ℕ) : ℕ :=
-  match op with
-  | .arith .mul | .arith (.const _) => max raw freshBd
-  | .arith .add | .automorph _ => raw
-
-/-- Raw per-operation `ℓ_∞` noise budget derived from `BFV.noiseInterpretation`, floored at
-`freshBd` for multiplication and constant gates (and preserving `≥ freshBd` on addition and
-automorphisms when inputs satisfy `freshBd ≤ B i`). -/
+/-- Raw per-operation `ℓ_∞` noise budget derived from `BFV.noiseInterpretation` with `Array`-backed
+arity checking, floored at `freshBd` for multiplication and constant gates. -/
 @[expose] def bfvRawBudget {d t q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
     (op : CircuitOp d t m) (bs : List ℕ) : Option ℕ :=
-  (listToFin? ((circuitSignature d t m).Arity op) bs).map fun B =>
-    bfvFloorFresh freshBd op (noiseInterpretation P op B)
+  let arr := bs.toArray
+  if h : arr.size = (circuitSignature d t m).Arity op then
+    let raw := noiseInterpretation P op fun i => arr[i.val]'(h.symm ▸ i.isLt)
+    some <| (match op with
+      | .arith .mul | .arith (.const _) => (max · freshBd)
+      | .arith .add | .automorph _ => id) raw
+  else none
 
 /-- Budget-gated per-operation noise transition returning `none` on arity mismatch or decryption
 guard overflow. -/
@@ -275,32 +221,38 @@ private theorem bfvEffectiveBudget_eq_self {t q freshBd B : ℕ}
 private theorem bfvStepBudget_eq_some_iff {d t q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
     {op : CircuitOp d t m} {bs : List ℕ} {B' : ℕ} :
     bfvStepBudget P freshBd op bs = some B' ↔
-      ∃ B : Fin ((circuitSignature d t m).Arity op) → ℕ,
-        listToFin? ((circuitSignature d t m).Arity op) bs = some B ∧
-        B' = bfvFloorFresh freshBd op (noiseInterpretation P op B) ∧
+      ∃ h : bs.length = (circuitSignature d t m).Arity op,
+        B' = (match op with
+          | .arith .mul | .arith (.const _) => (max · freshBd)
+          | .arith .add | .automorph _ => id)
+            (noiseInterpretation P op fun i => bs[i.val]'(lt_of_lt_of_eq i.isLt h.symm)) ∧
         bfvBudgetOk t q B' = true := by
   unfold bfvStepBudget bfvRawBudget
-  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff]
+  simp only [List.size_toArray, List.getElem_toArray, Option.bind_eq_some_iff]
   constructor
-  · rintro ⟨_, ⟨B, hB, rfl⟩, hif⟩
-    split_ifs at hif with hok
-    cases hif
-    exact ⟨B, hB, rfl, hok⟩
-  · rintro ⟨B, hB, rfl, hok⟩
-    exact ⟨_, ⟨B, hB, rfl⟩, by simp [hok]⟩
+  · rintro ⟨r, hr, hif⟩
+    split_ifs at hr with h
+    · cases hr
+      split_ifs at hif with hok
+      cases hif
+      exact ⟨h, rfl, hok⟩
+  · rintro ⟨h, hB', hok⟩
+    exact ⟨B', by rw [hB', dite_eq_left h], by simp [hok]⟩
 
-private theorem freshBd_le_of_bfvStepBudget {d t q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
+private theorem freshBd_le_of_bfvStep {d t q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
     {op : CircuitOp d t m} {B : Fin ((circuitSignature d t m).Arity op) → ℕ}
     (hB : ∀ i, freshBd ≤ B i) :
-    freshBd ≤ bfvFloorFresh freshBd op (noiseInterpretation P op B) := by
+    freshBd ≤ (match op with
+      | .arith .mul | .arith (.const _) => (max · freshBd)
+      | .arith .add | .automorph _ => id) (noiseInterpretation P op B) := by
   rcases op with (_ | _ | _) | _
   · exact (hB 0).trans (by
-      dsimp only [bfvFloorFresh, noiseInterpretation]
+      dsimp only [noiseInterpretation, id]
       omega)
   · exact le_max_right _ _
   · exact le_max_right _ _
   · exact (hB 0).trans (by
-      dsimp only [bfvFloorFresh, noiseInterpretation]
+      dsimp only [noiseInterpretation, id]
       omega)
 
 /-! ### 2. Budget-Gated Leveled BFV Scheme and Ideal Simulator -/
@@ -327,10 +279,12 @@ independently via `RLWE.kskLaw` and `Probability.PMF.pi`. -/
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
     (op : CircuitOp d t m) (xs : List (Option (ℕ × Negacyclic (ZMod t) d))) :
     Option (ℕ × Negacyclic (ZMod t) d) :=
-  (listToFin? ((circuitSignature d t m).Arity op) xs).bind fun f =>
-    (seqFinOption fun i => bfvEffMsg t q freshBd (f i)).bind fun g =>
-      (bfvStepBudget P freshBd op (List.ofFn fun i => (g i).1)).map fun B' =>
-        (B', plainInterpretation auts op fun i => (g i).2)
+  (xs.mapM (bfvEffMsg t q freshBd)).bind fun ys =>
+    let arr := ys.toArray
+    if h : arr.size = (circuitSignature d t m).Arity op then
+      (bfvStepBudget P freshBd op (ys.map Prod.fst)).map fun B' =>
+        (B', plainInterpretation auts op fun i => (arr[i.val]'(h.symm ▸ i.isLt)).2)
+    else none
 
 /-- Budget-gated ciphertext evaluation for `bfvLeveledScheme`, delegating gate evaluation to
 `BFV.ctInterpretation` and wrapping every output with `RLWE.materializeCiphertext`. -/
@@ -339,10 +293,13 @@ independently via `RLWE.kskLaw` and `Probability.PMF.pi`. -/
     (pk : LeveledEvalKeys d q P.ksLen m)
     (op : CircuitOp d t m) (cs : List (Option (ℕ × Ciphertext d q))) :
     Option (ℕ × Ciphertext d q) :=
-  (listToFin? ((circuitSignature d t m).Arity op) cs).bind fun f =>
-    (seqFinOption f).bind fun g =>
-      (bfvStepBudget P freshBd op (List.ofFn fun i => (g i).1)).map fun B' =>
-        (B', materializeCiphertext (ctInterpretation P auts pk.rlk pk.autk op fun i => (g i).2))
+  (cs.mapM id).bind fun ds =>
+    let arr := ds.toArray
+    if h : arr.size = (circuitSignature d t m).Arity op then
+      (bfvStepBudget P freshBd op (ds.map Prod.fst)).map fun B' =>
+        (B', materializeCiphertext
+          (ctInterpretation P auts pk.rlk pk.autk op fun i => (arr[i.val]'(h.symm ▸ i.isLt)).2))
+    else none
 
 /-- Budget-gated leveled BFV `ApproxHEScheme` with deterministic exact decryption (`BFV.decrypt`)
 and symmetric-key uniform-mask encryption (`PK` holds only `rlk` and `autk`). -/
@@ -489,51 +446,28 @@ theorem validPair_enc {d t q m : ℕ} [NeZero q] (P : LeveledParams q)
         (herr (bfvBudgetOk_of_le (le_max_right _ _) hok) e he i).trans
           (by exact_mod_cast le_max_right B freshBd)⟩
 
-private theorem eval_align_some {d t q m : ℕ}
-    (freshBd : ℕ) (op : CircuitOp d t m)
+private theorem mapM_tag_align {d t q : ℕ} (freshBd : ℕ)
     {xs : List (Option (ℕ × Negacyclic (ZMod t) d))} {cs : List (Option (ℕ × Ciphertext d q))}
-    (hpair : List.Forall₂ (ValidTag freshBd) xs cs)
-    (fx : Fin ((circuitSignature d t m).Arity op) → Option (ℕ × Negacyclic (ZMod t) d))
-    (hfx : listToFin? ((circuitSignature d t m).Arity op) xs = some fx)
-    (fc : Fin ((circuitSignature d t m).Arity op) → Option (ℕ × Ciphertext d q))
-    (hfc : listToFin? ((circuitSignature d t m).Arity op) cs = some fc) :
-    (∀ i, ValidTag freshBd (fx i) (fc i)) ∧
-      ((seqFinOption fun i => bfvEffMsg t q freshBd (fx i)).isSome ↔ (seqFinOption fc).isSome) := by
-  obtain ⟨hlx, hx⟩ := listToFin?_eq_some_iff.mp hfx
-  obtain ⟨hlc, hc⟩ := listToFin?_eq_some_iff.mp hfc
-  have htag (i : Fin ((circuitSignature d t m).Arity op)) : ValidTag freshBd (fx i) (fc i) := by
-    rw [hx i, hc i]
-    exact (List.forall₂_iff_get.mp hpair).2 i.val (by omega) (by omega)
-  refine ⟨htag, ?_, ?_⟩
-  · intro hs
-    obtain ⟨g, hg⟩ := Option.isSome_iff_exists.mp hs
-    have hgi := seqFinOption_eq_some_iff.mp hg
-    have hex : ∀ i, ∃ pc, fc i = some pc := fun i => by
-      have ht := htag i
-      simp only [ValidTag, hgi i] at ht
-      cases hfi : fc i with
-      | none => simp [hfi] at ht
-      | some pc => exact ⟨pc, rfl⟩
-    choose gc hgc using hex
-    exact Option.isSome_iff_exists.mpr ⟨gc, seqFinOption_eq_some_iff.mpr hgc⟩
-  · intro hs
-    obtain ⟨g, hg⟩ := Option.isSome_iff_exists.mp hs
-    have hgi := seqFinOption_eq_some_iff.mp hg
-    have hex : ∀ i, ∃ px, bfvEffMsg t q freshBd (fx i) = some px := fun i => by
-      have ht := htag i
-      simp only [ValidTag, hgi i] at ht
-      cases hfi : bfvEffMsg t q freshBd (fx i) with
-      | none => simp [hfi] at ht
-      | some px => exact ⟨px, rfl⟩
-    choose gx hgx using hex
-    exact Option.isSome_iff_exists.mpr ⟨gx, seqFinOption_eq_some_iff.mpr hgx⟩
-
-private theorem listToFin?_ofFn {α : Type} {n : ℕ} (f : Fin n → α) :
-    listToFin? n (List.ofFn f) = some f :=
-  listToFin?_eq_some_iff.mpr
-    ⟨List.length_ofFn, fun i => (List.getElem_ofFn (by
-      rw [List.length_ofFn]
-      exact i.isLt)).symm⟩
+    (hpair : List.Forall₂ (ValidTag freshBd) xs cs) :
+    (xs.mapM (bfvEffMsg t q freshBd) = none ∧ cs.mapM id = none) ∨
+    ∃ ys ds, xs.mapM (bfvEffMsg t q freshBd) = some ys ∧ cs.mapM id = some ds ∧
+      List.Forall₂ (fun x y => bfvEffMsg t q freshBd x = some y) xs ys ∧
+      List.Forall₂ (fun c p => c = some p) cs ds ∧
+      List.Forall₂ (fun y p => p.1 = y.1 ∧ freshBd ≤ y.1) ys ds := by
+  induction hpair with
+  | nil => exact Or.inr ⟨[], [], rfl, rfl, .nil, .nil, .nil⟩
+  | @cons x c xs cs ht _ ih =>
+    cases hx : bfvEffMsg t q freshBd x <;> cases hc : c
+    · exact Or.inl ⟨by simp [List.mapM_cons, hx], by simp [List.mapM_cons]⟩
+    · simp [ValidTag, hx, hc] at ht
+    · simp [ValidTag, hx, hc] at ht
+    · rename_i y p
+      simp only [ValidTag, hx, hc] at ht
+      rcases ih with ⟨hxs, hcs⟩ | ⟨ys, ds, hys, hds, hfx, hfc, hrel⟩
+      · exact Or.inl ⟨by simp [List.mapM_cons, hx, hxs], by simp [List.mapM_cons, hcs]⟩
+      · exact Or.inr ⟨y :: ys, p :: ds, by simp [List.mapM_cons, hx, hys],
+          by simp [List.mapM_cons, hds], .cons hx hfx, .cons rfl hfc,
+          .cons ⟨ht.1, ht.2.1⟩ hrel⟩
 
 private theorem eval_step_eq {d t q m : ℕ} (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
@@ -542,74 +476,41 @@ private theorem eval_step_eq {d t q m : ℕ} (P : LeveledParams q)
     (hpair : List.Forall₂ (ValidTag freshBd) xs cs) :
     (bfvLeveledEvalPlain P auts freshBd op xs = none ∧
       bfvLeveledEvalCt P auts freshBd pk op cs = none) ∨
-    ∃ (fx : Fin ((circuitSignature d t m).Arity op) → Option (ℕ × Negacyclic (ZMod t) d))
-      (fc : Fin ((circuitSignature d t m).Arity op) → Option (ℕ × Ciphertext d q))
-      (gx : Fin ((circuitSignature d t m).Arity op) → ℕ × Negacyclic (ZMod t) d)
-      (gc : Fin ((circuitSignature d t m).Arity op) → ℕ × Ciphertext d q) (B' : ℕ),
-      listToFin? ((circuitSignature d t m).Arity op) xs = some fx ∧
-      listToFin? ((circuitSignature d t m).Arity op) cs = some fc ∧
-      (∀ i, bfvEffMsg t q freshBd (fx i) = some (gx i) ∧ fc i = some (gc i) ∧
-        (gc i).1 = (gx i).1 ∧ freshBd ≤ (gx i).1) ∧
-      bfvStepBudget P freshBd op (List.ofFn fun i => (gx i).1) = some B' ∧
+    ∃ (ys : List (ℕ × Negacyclic (ZMod t) d)) (ds : List (ℕ × Ciphertext d q))
+      (hy : ys.length = (circuitSignature d t m).Arity op)
+      (hd : ds.length = (circuitSignature d t m).Arity op) (B' : ℕ),
+      List.Forall₂ (fun x y => bfvEffMsg t q freshBd x = some y) xs ys ∧
+      List.Forall₂ (fun c p => c = some p) cs ds ∧
+      (∀ i : Fin ((circuitSignature d t m).Arity op),
+        (ds[i.val]'(hd.symm ▸ i.isLt)).1 = (ys[i.val]'(hy.symm ▸ i.isLt)).1 ∧
+        freshBd ≤ (ys[i.val]'(hy.symm ▸ i.isLt)).1) ∧
+      bfvStepBudget P freshBd op (ys.map Prod.fst) = some B' ∧
       bfvLeveledEvalPlain P auts freshBd op xs =
-        some (B', plainInterpretation auts op fun i => (gx i).2) ∧
+        some (B', plainInterpretation auts op fun i => (ys[i.val]'(hy.symm ▸ i.isLt)).2) ∧
       bfvLeveledEvalCt P auts freshBd pk op cs =
-        some (B', materializeCiphertext (ctInterpretation P auts pk.rlk pk.autk op
-          fun i => (gc i).2)) := by
-  have hlen : xs.length = cs.length := hpair.length_eq
-  cases hfx : listToFin? ((circuitSignature d t m).Arity op) xs with
-  | none =>
-    left
-    refine ⟨by simp [bfvLeveledEvalPlain, hfx], ?_⟩
-    have hfc : listToFin? ((circuitSignature d t m).Arity op) cs = none := by
-      by_contra hne
-      obtain ⟨fc, hfc⟩ := Option.ne_none_iff_exists'.mp hne
-      have hlc := (listToFin?_eq_some_iff.mp hfc).1
-      have hxs : listToFin? ((circuitSignature d t m).Arity op) xs =
-          some (fun i => xs[i.val]'(by omega)) :=
-        listToFin?_eq_some_iff.mpr ⟨by omega, fun _ => rfl⟩
-      simp [hfx] at hxs
-    simp [bfvLeveledEvalCt, hfc]
-  | some fx =>
-    have hfc_ex : ∃ fc, listToFin? ((circuitSignature d t m).Arity op) cs = some fc := by
-      have hlx := (listToFin?_eq_some_iff.mp hfx).1
-      exact ⟨fun i => cs[i.val]'(by omega), listToFin?_eq_some_iff.mpr ⟨by omega, fun _ => rfl⟩⟩
-    obtain ⟨fc, hfc⟩ := hfc_ex
-    obtain ⟨htag, hsome⟩ := eval_align_some freshBd op hpair fx hfx fc hfc
-    cases hgx : seqFinOption fun i => bfvEffMsg t q freshBd (fx i) with
-    | none =>
-      left
-      have hgc : seqFinOption fc = none := by
-        by_contra hne
-        have := hsome.mpr (Option.isSome_iff_ne_none.mpr hne)
-        simp [hgx] at this
-      exact ⟨by simp [bfvLeveledEvalPlain, hfx, hgx], by simp [bfvLeveledEvalCt, hfc, hgc]⟩
-    | some gx =>
-      have hgc_ex : ∃ gc, seqFinOption fc = some gc :=
-        Option.isSome_iff_exists.mp (hsome.mp (by simp [hgx]))
-      obtain ⟨gc, hgc⟩ := hgc_ex
-      have hgi := seqFinOption_eq_some_iff.mp hgx
-      have hci := seqFinOption_eq_some_iff.mp hgc
-      have hB_eq : (fun i => (gc i).1) = fun i => (gx i).1 := funext fun i => by
-        have ht := htag i
-        simp only [ValidTag, hgi i, hci i] at ht
-        exact ht.1
-      have htags (i : Fin ((circuitSignature d t m).Arity op)) :
-          bfvEffMsg t q freshBd (fx i) = some (gx i) ∧ fc i = some (gc i) ∧
-            (gc i).1 = (gx i).1 ∧ freshBd ≤ (gx i).1 := by
-        have ht := htag i
-        simp only [ValidTag, hgi i, hci i] at ht
-        exact ⟨hgi i, hci i, ht.1, ht.2.1⟩
-      cases hst : bfvStepBudget P freshBd op (List.ofFn fun i => (gx i).1) with
+        some (B', materializeCiphertext
+          (ctInterpretation P auts pk.rlk pk.autk op
+            fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2)) := by
+  rcases mapM_tag_align freshBd hpair with ⟨hxs, hcs⟩ | ⟨ys, ds, hys, hds, hfx, hfc, hrel⟩
+  · exact Or.inl ⟨by simp [bfvLeveledEvalPlain, hxs], by simp [bfvLeveledEvalCt, hcs]⟩
+  · have hlen : ys.length = ds.length := hrel.length_eq
+    have hmap : ds.map Prod.fst = ys.map Prod.fst := List.ext_getElem
+      (by simp [hlen]) fun k h1 h2 => by
+        simp only [List.getElem_map]
+        exact ((List.forall₂_iff_get.mp hrel).2 k (by simpa using h2) (by simpa using h1)).1
+    by_cases hy : ys.length = (circuitSignature d t m).Arity op
+    · have hd : ds.length = (circuitSignature d t m).Arity op := hlen.symm.trans hy
+      cases hst : bfvStepBudget P freshBd op (ys.map Prod.fst) with
       | none =>
-        left
-        exact ⟨by simp [bfvLeveledEvalPlain, hfx, hgx, hst],
-          by simp [bfvLeveledEvalCt, hfc, hgc, hB_eq, hst]⟩
+        exact Or.inl ⟨by simp [bfvLeveledEvalPlain, hys, hy, hst],
+          by simp [bfvLeveledEvalCt, hds, hd, hmap, hst]⟩
       | some B' =>
-        right
-        exact ⟨fx, fc, gx, gc, B', rfl, hfc, htags, hst,
-          by simp [bfvLeveledEvalPlain, hfx, hgx, hst],
-          by simp [bfvLeveledEvalCt, hfc, hgc, hB_eq, hst]⟩
+        refine Or.inr ⟨ys, ds, hy, hd, B', hfx, hfc, fun i => ?_, hst,
+          by simp [bfvLeveledEvalPlain, hys, hy, hst, List.getElem_toArray],
+          by simp [bfvLeveledEvalCt, hds, hd, hmap, hst, List.getElem_toArray]⟩
+        exact (List.forall₂_iff_get.mp hrel).2 i.val (hy.symm ▸ i.isLt) (hd.symm ▸ i.isLt)
+    · have hd : ds.length ≠ (circuitSignature d t m).Arity op := fun h => hy (hlen.trans h)
+      exact Or.inl ⟨by simp [bfvLeveledEvalPlain, hys, hy], by simp [bfvLeveledEvalCt, hds, hd]⟩
 
 private theorem validTag_eval {d t q m : ℕ} (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
@@ -619,14 +520,16 @@ private theorem validTag_eval {d t q m : ℕ} (P : LeveledParams q)
     ValidTag freshBd (bfvLeveledEvalPlain P auts freshBd op xs)
       (bfvLeveledEvalCt P auts freshBd pk op cs) := by
   rcases eval_step_eq P auts freshBd pk op hpair with
-    ⟨hp, hc⟩ | ⟨_, _, gx, gc, B', _, _, ht, hst, hp, hc⟩
+    ⟨hp, hc⟩ | ⟨ys, ds, hy, hd, B', _, _, ht, hst, hp, hc⟩
   · simp [ValidTag, bfvEffMsg, hp, hc]
-  · obtain ⟨B, hB, rfl, hok⟩ := (bfvStepBudget_eq_some_iff P freshBd).mp hst
-    have hBeq : B = fun i => (gx i).1 := (Option.some.inj ((listToFin?_ofFn _).symm.trans hB)).symm
-    have hf := freshBd_le_of_bfvStepBudget P freshBd (B := B) fun i => by
-      rw [hBeq]
-      exact (ht i).2.2.2
-    simp [ValidTag, hp, hc, bfvEffMsg, bfvEffectiveBudget_eq_self hf hok, hf, hok]
+  · obtain ⟨hl, rfl, hok⟩ := (bfvStepBudget_eq_some_iff P freshBd).mp hst
+    let B : Fin ((circuitSignature d t m).Arity op) → ℕ :=
+      fun i => (ys.map Prod.fst)[i.val]'(lt_of_lt_of_eq i.isLt hl.symm)
+    have hf := freshBd_le_of_bfvStep P freshBd (B := B) fun i => by
+      simpa only [B, List.getElem_map] using (ht i).2
+    simp only [ValidTag, hp, hc, bfvEffMsg, Option.bind_some]
+    rw [bfvEffectiveBudget_eq_self hf hok]
+    exact ⟨rfl, hf, hok⟩
 
 /-- Every supported homomorphic operation preserves `ValidPair` under `ValidEvalKeys`, delegating
 the single-gate phase and noise proof directly to `BFV.gate_phase_and_noise_le`. -/
@@ -641,31 +544,37 @@ theorem validPair_eval {d t q m : ℕ} [NeZero t] [NeZero q] (P : LeveledParams 
   have htag_in : List.Forall₂ (ValidTag freshBd) xs cs := hpair.imp fun _ _ h => h.1
   refine ⟨validTag_eval P auts freshBd pk op htag_in, ?_⟩
   rcases eval_step_eq P auts freshBd pk op htag_in with
-    ⟨hp, hc⟩ | ⟨fx, fc, gx, gc, B', hfx, hfc, ht, hst, hp, hc⟩
+    ⟨hp, hc⟩ | ⟨ys, ds, hy, hd, B', hfx, hfc, ht, hst, hp, hc⟩
   · simp [bfvEffMsg, hp, hc]
   · obtain ⟨e_rlk, e_aut, hkeys⟩ := hk
-    obtain ⟨B, hB, rfl, hok⟩ := (bfvStepBudget_eq_some_iff P freshBd).mp hst
-    have hBeq : B = fun i => (gx i).1 := (Option.some.inj ((listToFin?_ofFn _).symm.trans hB)).symm
-    have hf := freshBd_le_of_bfvStepBudget P freshBd (B := B) fun i => by
-      rw [hBeq]
-      exact (ht i).2.2.2
+    obtain ⟨hl, rfl, hok⟩ := (bfvStepBudget_eq_some_iff P freshBd).mp hst
+    let B : Fin ((circuitSignature d t m).Arity op) → ℕ :=
+      fun i => (ys.map Prod.fst)[i.val]'(lt_of_lt_of_eq i.isLt hl.symm)
+    have hf := freshBd_le_of_bfvStep P freshBd (B := B) fun i => by
+      simpa only [B, List.getElem_map] using (ht i).2
     have harg : ∀ i : Fin ((circuitSignature d t m).Arity op),
         ∃ v : Negacyclic ℤ d,
-          PhaseRel t (castPoly s) (gc i).2 (plainLift (gx i).2) v ∧
+          PhaseRel t (castPoly s) (ds[i.val]'(hd.symm ▸ i.isLt)).2
+            (plainLift (ys[i.val]'(hy.symm ▸ i.isLt)).2) v ∧
           ∀ r : Fin d, |v.coeffs r| ≤ (B i : ℤ) := fun i => by
-      obtain ⟨hlx, hxe⟩ := listToFin?_eq_some_iff.mp hfx
-      obtain ⟨hlc, hce⟩ := listToFin?_eq_some_iff.mp hfc
+      have hlx : xs.length = ys.length := hfx.length_eq
+      have hlc : cs.length = ds.length := hfc.length_eq
       have hpi := (List.forall₂_iff_get.mp hpair).2 i.val (by omega) (by omega)
-      simp only [List.get_eq_getElem, ← hxe i, ← hce i] at hpi
+      have hxi := (List.forall₂_iff_get.mp hfx).2 i.val (by omega) (by omega)
+      have hci := (List.forall₂_iff_get.mp hfc).2 i.val (by omega) (by omega)
+      simp only [List.get_eq_getElem] at hpi hxi hci
       have hv := hpi.2
-      rw [(ht i).1, (ht i).2.1] at hv
-      simpa only [congrFun hBeq i] using hv
+      rw [hxi, hci] at hv
+      simpa only [B, List.getElem_map] using hv
     obtain ⟨v, hph, hv⟩ := gate_phase_and_noise_le P auts hkeys op
-      (fun i => (gc i).2) (fun i => (gx i).2) B harg
-    have hle : noiseInterpretation P op B ≤ bfvFloorFresh freshBd op (noiseInterpretation P op B) :=
-      by rcases op with (_ | _ | _) | _ <;> simp [bfvFloorFresh]
-    simp only [hp, hc, bfvEffMsg, Option.bind_some, bfvEffectiveBudget_eq_self hf hok,
-      Option.map_some, materializeCiphertext_eq]
+      (fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2)
+      (fun i => (ys[i.val]'(hy.symm ▸ i.isLt)).2) B harg
+    have hle : noiseInterpretation P op B ≤ (match op with
+        | .arith .mul | .arith (.const _) => (max · freshBd)
+        | .arith .add | .automorph _ => id) (noiseInterpretation P op B) := by
+      rcases op with (_ | _ | _) | _ <;> simp
+    simp only [hp, hc, bfvEffMsg, Option.bind_some, materializeCiphertext_eq]
+    rw [bfvEffectiveBudget_eq_self hf hok]
     exact ⟨v, hph, fun r => (hv r).trans (by exact_mod_cast hle)⟩
 
 /-- Exact decryption correctness for `bfvLeveledScheme`: whenever `ValidPair` holds and the
@@ -875,13 +784,16 @@ decryption to `bfvLeveledScheme`, without the noise-budget gate (returning `0` o
     (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
       errLaw.map fun e => encrypt t (castPoly s) a e msg
   evalPlain op xs :=
-    match listToFin? ((circuitSignature d t m).Arity op) xs with
-    | some f => plainInterpretation auts op f
-    | none => 0
+    let arr := xs.toArray
+    if h : arr.size = (circuitSignature d t m).Arity op then
+      plainInterpretation auts op fun i => arr[i.val]'(h.symm ▸ i.isLt)
+    else 0
   evalCt pk op cs :=
-    match listToFin? ((circuitSignature d t m).Arity op) cs with
-    | some f => materializeCiphertext (ctInterpretation P auts pk.rlk pk.autk op f)
-    | none => ⟨0, 0⟩
+    let arr := cs.toArray
+    if h : arr.size = (circuitSignature d t m).Arity op then
+      materializeCiphertext (ctInterpretation P auts pk.rlk pk.autk op
+        fun i => arr[i.val]'(h.symm ▸ i.isLt))
+    else ⟨0, 0⟩
   dec s ct := PMF.pure (decrypt t (castPoly s) ct)
 
 /-- Concrete `1`-decryption-query `IND-CPA^D` attack adversary for `t = 2`: queries `Enc(0, 1)`,
@@ -960,11 +872,12 @@ private theorem indCPADRealGame_bfvUnguarded_attack {d q m : ℕ} [NeZero q] (hd
   simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
     indCPADOracle, bfvUnguardedScheme, plainInterpretation, ctInterpretation,
     Cslib.Circuits.arithInterpretation, Cslib.Circuits.arithInterpretationWith,
-    listToFin?, List.mapM_cons, List.mapM_nil,
-    Option.bind_eq_bind, Option.bind_some, Option.map_some, Option.pure_def, List.map_cons,
-    List.map_nil, Fin.cons_zero, Fin.cons_one, add_zero, hone, ↓reduceIte, List.nil_append,
-    List.cons_append, List.getElem?_cons_zero, List.getElem?_cons_succ, PMF.map, PMF.bind_bind,
-    PMF.pure_bind, Function.comp_def]
+    List.mapM_cons, List.mapM_nil, Option.bind_eq_bind, Option.bind_some,
+    Option.pure_def, List.map_cons, List.map_nil, List.size_toArray, List.length_cons,
+    List.length_nil, List.getElem_toArray, Fin.val_zero, Fin.val_one, add_zero, hone,
+    ↓reduceIte, ↓reduceDIte, List.nil_append, List.cons_append, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, List.getElem_cons_zero, List.getElem_cons_succ, PMF.map,
+    PMF.bind_bind, PMF.pure_bind, Function.comp_def]
   refine (Probability.PMF.bind_congr_on_support _ _ _ fun kp _ => ?_).trans (PMF.bind_const _ _)
   refine (Probability.PMF.bind_congr_on_support _ _ _ fun a _ => ?_).trans (PMF.bind_const _ _)
   exact (Probability.PMF.bind_congr_on_support _ _ _ fun e hm =>
@@ -1052,9 +965,9 @@ private example :
     norm_num [tensorNoiseBound, scaledProdNoiseBound]
   have hxAut : xAut = some (204, mOut) := by
     simp only [xAut, xAdd, xMul, bfvLeveledEvalPlain, plainInterpretation,
-      Cslib.Circuits.arithInterpretation, listToFin?, seqFinOption, bfvEffMsg, bfvEffectiveBudget,
-      bfvStepBudget, bfvRawBudget, bfvFloorFresh, noiseInterpretation, List.ofFn_succ,
-      List.ofFn_zero, Option.bind_some, Option.map_some, Fin.cons_zero, Fin.cons_one, P,
+      Cslib.Circuits.arithInterpretation, bfvEffMsg, bfvEffectiveBudget, bfvStepBudget,
+      bfvRawBudget, noiseInterpretation, List.mapM_cons, List.mapM_nil, List.size_toArray,
+      List.length_nil, List.map_nil, List.getElem_toArray, Option.bind_some, Option.pure_def, P,
       bfvBudgetOk]
     simp [hfl, witAuts, mOut]
   have hc2 : (tensorMul 2 c₁ c₂).c2 ≠ 0 := by
