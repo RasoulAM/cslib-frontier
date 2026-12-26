@@ -1085,27 +1085,65 @@ def ms35 : List ℤ := [1, 3, 4]
 
 -- Honest commitment, openings, verification, wrong-message rejection, and incremental updates.
 example :
-    verifyMod pp35 (commitMod pp35 ms35) (openAtMod pp35 ms35 0) 0 1 = true ∧
-      verifyMod pp35 (commitMod pp35 ms35) (openAtMod pp35 ms35 1) 1 3 = true ∧
-      verifyMod pp35 (commitMod pp35 ms35) (openAtMod pp35 ms35 2) 2 4 = true ∧
-      verifyMod pp35 (commitMod pp35 ms35) (openAtMod pp35 ms35 0) 0 2 = false ∧
-      updateCommitMod pp35 (commitMod pp35 ms35) 1 3 = commitMod pp35 [1, 6, 4] ∧
-      updateOpenMod pp35 (openAtMod pp35 ms35 0) 0 1 3 = openAtMod pp35 [1, 6, 4] 0 ∧
-      verifyMod pp35 (updateCommitMod pp35 (commitMod pp35 ms35) 1 3)
-        (updateOpenMod pp35 (openAtMod pp35 ms35 0) 0 1 3) 0 1 = true := by
+    (do
+      let C ← commitMod pp35 ms35
+      let Λ₀ ← openAtMod pp35 ms35 0
+      let Λ₁ ← openAtMod pp35 ms35 1
+      let Λ₂ ← openAtMod pp35 ms35 2
+      return (verifyMod pp35 C Λ₀ 0 1 &&
+        verifyMod pp35 C Λ₁ 1 3 &&
+        verifyMod pp35 C Λ₂ 2 4 &&
+        !verifyMod pp35 C Λ₀ 0 2 &&
+        verifyMod pp35 (updateCommitMod pp35 C 1 3) (updateOpenMod pp35 Λ₀ 0 1 3) 0 1)) =
+        some true ∧
+      (commitMod pp35 ms35).map (fun C => updateCommitMod pp35 C 1 3) =
+        commitMod pp35 [1, 6, 4] ∧
+      (openAtMod pp35 ms35 0).map (fun Λ => updateOpenMod pp35 Λ 0 1 3) =
+        openAtMod pp35 [1, 6, 4] 0 := by
   decide
 
--- Non-unit commitments/openings, out-of-bounds indices, modulus `0`, and out-of-range messages
--- (even when satisfying the raw modular equation: `23^5 * 32^5 ≡ 1 [MOD 35]` and
--- `32^5 * 32^(-5) ≡ 1 [MOD 35]`) are rejected, while in-range `(1, 1, 0, 0)` passes.
+-- Non-unit commitments/openings, unreduced residues (`C + N`, `Λ + N`), out-of-bounds indices,
+-- degenerate moduli `0` and `1`, mismatched generator/exponent lengths, over/under-length vectors,
+-- and out-of-range messages (even when satisfying the raw modular equation:
+-- `23^5 * 32^5 ≡ 1 [MOD 35]` and `32^5 * 32^(-5) ≡ 1 [MOD 35]`) are rejected, while in-range
+-- `(1, 1, 0, 0)` passes.
 example :
     verifyMod pp35 1 1 0 0 = true ∧
+      verifyMod pp35 36 1 0 0 = false ∧
+      verifyMod pp35 1 36 0 0 = false ∧
+      verifyMod pp35 36 36 0 0 = false ∧
       verifyMod pp35 1 23 0 5 = false ∧
       verifyMod pp35 1 32 0 (-5) = false ∧
       verifyMod pp35 0 0 0 0 = false ∧
       verifyMod pp35 1 0 0 0 = false ∧
-      verifyMod pp35 (commitMod pp35 ms35) (openAtMod pp35 ms35 0) 3 1 = false ∧
-      verifyMod (derivePublicParams 0 1 es35) 1 1 0 0 = false := by
+      verifyMod pp35 1 1 3 1 = false ∧
+      verifyMod (derivePublicParams 0 1 es35) 1 1 0 0 = false ∧
+      verifyMod (derivePublicParams 1 1 es35) 0 0 0 0 = false ∧
+      verifyMod (derivePublicParams 1 1 es35) 0 0 0 1 = false ∧
+      verifyMod { pp35 with generators := pp35.generators.take 2 } 1 1 0 0 = false := by
+  decide
+
+-- Concrete `N = 15, a = 2, es = [3, 5]` positive and negative boundary witnesses: honest `[1, 2]`
+-- commits, opens, and verifies, while `(C + 15, Λ + 15)` malleation, modulus `N = 1`, over-length
+-- `[1, 2, 0]` / `[1, 2, 999]`, under-length `[1]`, and out-of-bounds index `2` are rejected.
+example :
+    let pp15 := derivePublicParams 15 2 [3, 5]
+    (do
+      let C ← commitMod pp15 [1, 2]
+      let Λ ← openAtMod pp15 [1, 2] 0
+      return (verifyMod pp15 C Λ 0 1 &&
+        !verifyMod pp15 (C + 15) Λ 0 1 &&
+        !verifyMod pp15 C (Λ + 15) 0 1 &&
+        !verifyMod pp15 (C + 15) (Λ + 15) 0 1)) = some true ∧
+      commitMod pp15 [1, 2, 0] = none ∧
+      commitMod pp15 [1, 2, 999] = none ∧
+      openAtMod pp15 [1, 2, 0] 0 = none ∧
+      openAtMod pp15 [1, 2, 999] 0 = none ∧
+      commitMod pp15 [1] = none ∧
+      openAtMod pp15 [1] 0 = none ∧
+      openAtMod pp15 [1, 2] 2 = none ∧
+      commitMod (derivePublicParams 1 2 [3, 5]) [1, 2] = none ∧
+      openAtMod (derivePublicParams 1 2 [3, 5]) [1, 2] 0 = none := by
   decide
 
 /-- Concrete trapdoor equivocation in `(ZMod 35)ˣ`: `18 ^ 5 * (2 ^ 77) ≡ 1 [MOD 35]`, since
