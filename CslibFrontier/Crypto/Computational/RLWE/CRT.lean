@@ -263,7 +263,8 @@ theorem negacyclicEval_negacyclicInvEval {m q : ℕ} [Fact q.Prime] (hq2 : q ≠
   obtain ⟨a, rfl⟩ := ((Fintype.bijective_iff_injective_and_card _).mpr ⟨hinj, hcard⟩).2 y
   rw [negacyclicInvEval_negacyclicEval hq2 hζ a]
 
-private theorem ne_two_of_isPrimitiveRoot {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
+/-- A prime modulus `q` admitting a primitive `2 * 2^m`-th root of unity in `ZMod q` is odd. -/
+theorem ne_two_of_isPrimitiveRoot {m q : ℕ} [Fact q.Prime] {ζ : ZMod q}
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) : q ≠ 2 := by
   intro hq2
   have hne1 : ζ ^ (2 ^ m) ≠ 1 :=
