@@ -56,7 +56,7 @@ limbs (`w * k` bits) on `LWECiphertext n q` using `fullDomainPBS` and the carry-
   evaluating `2 ^ w`, and return `Vector.replicate k (lweConst 2 q 0)` with zero noise: `hBd`,
   `ValidFDPBSKeys`, `hflat_margin`, `hA`, and `hB_ct` are all guarded on `k ≠ 0 → 1 ≤ w →`, and
   `tfheRadixDivMod_decode_correct` requires no separate decoding budget hypothesis (deriving the
-  `w * k ≠ 0` budget via `RadixArith.budget_of_flat_margin`).
+  `w * k ≠ 0` budget via `budget_of_flat_margin`).
 * Both accumulator vectors and outputs are materialized as `Vector (LWECiphertext n q) k` (and
   single-ciphertext intermediates via `materializeLWECt`). Runtime cost certificates, probabilistic
   noise bounds, signed division, and computational/circular security are out of scope.
@@ -179,15 +179,8 @@ evaluation), and otherwise materializes `aVec` and `bExt` once before folding `w
 
 private theorem ofDigits_eq_zero_of_mul_eq_zero {w k : ℕ} (hwk : w * k = 0)
     (x : Fin k → ℕ) (hx : ∀ i, x i < 2 ^ w) :
-    Nat.ofDigits (2 ^ w) (List.ofFn x) = 0 := by
-  rw [Nat.ofDigits_ofFn_eq_sum]
-  refine Finset.sum_eq_zero fun i _ => ?_
-  rcases Nat.mul_eq_zero.mp hwk with hw0 | hk0
-  · subst hw0
-    have hxi := hx i
-    simp [show x i = 0 by simpa using hxi]
-  · subst hk0
-    exact i.elim0
+    Nat.ofDigits (2 ^ w) (List.ofFn x) = 0 :=
+  Nat.lt_one_iff.mp (by simpa only [← pow_mul, hwk, pow_zero] using Nat.ofDigits_ofFn_lt x hx)
 
 private theorem ofDigits_init_eq_of_lt {B k : ℕ} (x : Fin (k + 1) → ℕ)
     (hx : Nat.ofDigits B (List.ofFn x) < B ^ k) :
@@ -207,7 +200,7 @@ private theorem no_carry_of_lt {B m x c : ℕ} {s : Fin m → ℕ}
   simpa [hc0] using hval
 
 private theorem two_le_pow_of_fin {w k : ℕ} (step : Fin (w * k)) : 2 ≤ 2 ^ w := by
-  have hw : 1 ≤ w := Nat.pos_of_ne_zero fun h0 => by have := step.isLt; simp [h0] at this
+  have hw : 1 ≤ w := Nat.pos_of_ne_zero fun h0 => absurd step.isLt (by simp [h0])
   simpa using Nat.pow_le_pow_right two_pos hw
 
 private theorem snoc_zero_enc {n q B B_err k : ℕ} {s_in : Fin n → Bool}
@@ -237,7 +230,7 @@ private theorem extractBit_eq {w k idx : ℕ} (a : Fin k → ℕ) (ha : ∀ i, a
   omega
 
 private theorem restoring_step_arith {B k s q_s r_s bit_a b_val pref pref' : ℕ}
-    (hB2 : 2 ≤ B) (hbit : bit_a < 2) (hb_lt : b_val < B ^ k)
+    (hbit : bit_a < 2) (hb_lt : b_val < B ^ k)
     (hpref' : pref' = 2 * pref + bit_a) (hpref'_lt : pref' < B ^ k)
     (hpow_le : 2 ^ (s + 1) ≤ B ^ k) (heq : b_val * q_s + r_s = pref)
     (hr_bd : b_val ≠ 0 → r_s < b_val) (hq_zero : b_val = 0 → q_s = 2 ^ s - 1) :
@@ -245,7 +238,7 @@ private theorem restoring_step_arith {B k s q_s r_s bit_a b_val pref pref' : ℕ
     let cout := if b_val ≤ rem2 then 1 else 0
     let r_next := if b_val ≤ rem2 then rem2 - b_val else rem2
     let q_next := 2 * q_s + cout
-    rem2 < B ^ (k + 1) ∧ r_next < B ^ k ∧ q_next < B ^ k ∧ b_val * q_next + r_next = pref' ∧
+    r_next < B ^ k ∧ q_next < B ^ k ∧ b_val * q_next + r_next = pref' ∧
       (b_val ≠ 0 → r_next < b_val) ∧ (b_val = 0 → q_next = 2 ^ (s + 1) - 1) := by
   intro rem2 cout r_next q_next
   have hmul : b_val * (2 * q_s) = 2 * (b_val * q_s) := by ring
@@ -262,15 +255,7 @@ private theorem restoring_step_arith {B k s q_s r_s bit_a b_val pref pref' : ℕ
     dsimp only [q_next, cout]
     simp only [hb0, Nat.zero_le, ↓reduceIte, pow_succ]
     omega
-  refine ⟨?_, ?_, ?_, hinv, hr_next_bd, hq_next_zero⟩
-  · rw [pow_succ']
-    by_cases hb0 : b_val = 0
-    · have := Nat.mul_le_mul_right (B ^ k) (show 1 ≤ B by omega)
-      have : r_s = pref := by simpa [hb0] using heq
-      omega
-    · have := hr_bd hb0
-      have := Nat.mul_le_mul_right (B ^ k) hB2
-      omega
+  refine ⟨?_, ?_, hinv, hr_next_bd, hq_next_zero⟩
   · by_cases hb0 : b_val = 0
     · have : r_next = pref' := by simpa [hb0] using hinv
       omega
@@ -306,8 +291,6 @@ theorem tfheRadixDivModRem_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero 
     (hr_enc : ∀ i, EncryptsLimb (2 * 2 ^ w) s_in
       (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out)
       (rem.get i) (r_d i))
-    (hrem2_lt : 2 * Nat.ofDigits (2 ^ w) (List.ofFn r_d) +
-      (Nat.ofDigits (2 ^ w) (List.ofFn a) / 2 ^ (w * k - 1 - step.val)) % 2 < (2 ^ w) ^ (k + 1))
     (hr_next_lt :
       let r_val := 2 * Nat.ofDigits (2 ^ w) (List.ofFn r_d) +
         (Nat.ofDigits (2 ^ w) (List.ofFn a) / 2 ^ (w * k - 1 - step.val)) % 2
@@ -326,11 +309,10 @@ theorem tfheRadixDivModRem_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero 
         Nat.ofDigits B (List.ofFn r') =
           if Nat.ofDigits B (List.ofFn b) ≤ r_val
           then r_val - Nat.ofDigits B (List.ofFn b) else r_val := by
-  dsimp only
   unfold tfheRadixDivModRem
   have hof : ∀ {m : ℕ} (f : Fin m → LWECiphertext n q), (Vector.ofFn f).get = f :=
     fun f => funext (Vector.get_ofFn f)
-  simp only [materializeLWECt_eq]
+  simp only [materializeLWECt_eq, hof]
   set B := 2 ^ w
   set B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
     b_out ℓ_out
@@ -343,15 +325,14 @@ theorem tfheRadixDivModRem_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero 
   have hfm_m : ∀ {X}, X ≤ max B_in B_fd + 2 * B_fd → 2 * (2 * d * X + (2 * B - 1) * (d / B) *
       (q % (2 * B))) + q * (1 + BitString.weight s_in) < q * (d / B) := (flatMargin_mono · hfm)
   have hbit_enc := by
-    have hlt2 := Nat.mod_lt (a ⟨idx / w, Nat.div_lt_of_lt_mul hidx_lt⟩ / 2 ^ (idx % w)) two_pos
     simpa only [extractBit_eq a ha_lt hidx_lt, B, idx] using encryptsLimb_fullDomainPBS B B_in
       b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hBd s_in cbk ksk hkeys (hfm_m (by omega))
       (fun u => (u / 2 ^ (idx % w)) % 2) (aVec.get ⟨idx / w, Nat.div_lt_of_lt_mul hidx_lt⟩)
-      (a _) (hA _) (by omega)
+      (a _) (hA _) ((Nat.mod_lt _ two_pos).trans_le (by omega))
   have hsnoc_lt : ∀ {x : Fin k → ℕ}, (∀ i, x i < B) → ∀ i : Fin (k + 1),
-      Fin.snoc (α := fun _ => ℕ) x 0 i < B := fun hx =>
-    Fin.lastCases (by simpa only [Fin.snoc_last] using (by omega : 0 < B))
-      (fun j => by simpa only [Fin.snoc_castSucc] using hx j)
+      Fin.snoc (α := fun _ => ℕ) x 0 i < B := fun hx => Fin.lastCases
+    (by simpa only [Fin.snoc_last] using (by omega : 0 < B))
+    (fun j => by simpa only [Fin.snoc_castSucc] using hx j)
   obtain ⟨r2, c_r2, hr2_lt, _, hr2_enc, _, hr2_val⟩ := tfheRadixAdd_correct (k := k + 1) B B_fd
     B_fd b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf (fun _ => hBd) s_in cbk ksk (fun _ => hkeys)
     (fun _ => hfm_m (by omega)) _ _ _ (Fin.snoc r_d 0) (Fin.snoc r_d 0) bit_v (hsnoc_lt hr_lt)
@@ -362,13 +343,17 @@ theorem tfheRadixDivModRem_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero 
       B_pf (by omega) (fun _ => hBd) s_in cbk ksk (fun _ => hkeys) (fun _ => hfm_m (by omega))
       _ bExt.get r2 (Fin.snoc b 0) hr2_lt (hsnoc_lt hb_lt) hr2_enc hB_ext
   rw [Cslib.ForMathlib.Nat.ofDigits_ofFn_snoc, zero_mul, add_zero] at hr2_val hc_sub_iff hdiff_eq
-  have hr2_eq := no_carry_of_lt (hr2_val.trans (by dsimp only [r_val]; ring)) hrem2_lt
+  have hrem2_lt : r_val < B ^ (k + 1) := by
+    have := Nat.ofDigits_ofFn_lt r_d hr_lt
+    have := Nat.mod_lt (Nat.ofDigits B (List.ofFn a) / 2 ^ idx) two_pos
+    exact (show r_val < 2 * B ^ k by omega).trans_le (pow_succ' B k ▸ Nat.mul_le_mul_right _ hB2)
+  have hr2_eq := no_carry_of_lt (hr2_val.trans (by omega : _ = r_val)) hrem2_lt
   rw [hr2_eq] at hc_sub_iff hdiff_eq
   have hc_eq : c_sub = c_val := by
     by_cases hle : Nat.ofDigits B (List.ofFn b) ≤ r_val
     · simp [c_val, hle, hc_sub_iff.mpr hle]
-    · have := mt hc_sub_iff.mp hle
-      exact (show c_sub = 0 by omega).trans (by simp [c_val, hle])
+    · exact (Nat.lt_one_iff.mp (lt_of_le_of_ne (Nat.le_of_lt_succ hc_sub_lt)
+        (mt hc_sub_iff.mp hle))).trans (by simp [c_val, hle])
   have hc_enc := by simpa only [hc_eq, Nat.succ_ne_zero k, ↓reduceIte] using hc_sub_enc
   have hsel := tfheRadixSelect_correct B B_fd B_fd b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
     (fun _ => hBd) s_in cbk ksk (fun _ => hkeys) (fun _ => hfm_m (by omega)) _ _ _ c_val
@@ -379,11 +364,11 @@ theorem tfheRadixDivModRem_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero 
     else Fin.init r2 i, fun i => by split_ifs <;> [exact hdiff_lt _; exact hr2_lt _],
     fun i => by simpa only [hof, B] using hsel i, ?_⟩
   by_cases hle : Nat.ofDigits B (List.ofFn b) ≤ r_val
-  · simpa only [c_val, hle, ↓reduceIte] using (ofDigits_init_eq_of_lt diff (by
-      rw [hdiff_eq hle]; simpa only [B, r_val, ite_eq_left hle] using hr_next_lt)).trans
+  · simpa only [c_val, hle, ↓reduceIte] using (ofDigits_init_eq_of_lt diff
+      ((hdiff_eq hle).symm ▸ by simpa only [B, r_val, ite_eq_left hle] using hr_next_lt)).trans
       (hdiff_eq hle)
-  · simpa only [c_val, hle, ↓reduceIte, zero_ne_one] using (ofDigits_init_eq_of_lt r2 (by
-      rw [hr2_eq]; simpa only [B, r_val, ite_eq_right hle] using hr_next_lt)).trans hr2_eq
+  · simpa only [c_val, hle, ↓reduceIte, zero_ne_one] using (ofDigits_init_eq_of_lt r2
+      (hr2_eq.symm ▸ by simpa only [B, r_val, ite_eq_right hle] using hr_next_lt)).trans hr2_eq
 
 /-- Single-step invariant preservation for `tfheRadixDivModStep` under the tightened asymmetric
 flat-bucket margin `max B_in B_fd + 2 * B_fd` (routing `tfheRadixSub` through
@@ -439,7 +424,6 @@ theorem tfheRadixDivModStep_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero
   set B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
     b_out ℓ_out
   set idx := w * k - 1 - step.val
-  have hB2 : 2 ≤ B := two_le_pow_of_fin step
   have hdiv_step : Nat.ofDigits B (List.ofFn a) / 2 ^ (w * k - (step.val + 1)) =
       2 * (Nat.ofDigits B (List.ofFn a) / 2 ^ (w * k - step.val)) +
         (Nat.ofDigits B (List.ofFn a) / 2 ^ idx) % 2 := by
@@ -449,14 +433,14 @@ theorem tfheRadixDivModStep_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero
   have hpow_le : 2 ^ (step.val + 1) ≤ B ^ k := by
     rw [show B ^ k = 2 ^ (w * k) from (pow_mul 2 w k).symm]
     exact Nat.pow_le_pow_right two_pos step.isLt
-  obtain ⟨hrem2_lt, hr_next_lt, hq_next_lt, hinv, hr_next_bd, hq_next_zero⟩ :=
-    restoring_step_arith hB2 (Nat.mod_lt _ two_pos) (Nat.ofDigits_ofFn_lt b hb_lt) hdiv_step
+  obtain ⟨hr_next_lt, hq_next_lt, hinv, hr_next_bd, hq_next_zero⟩ :=
+    restoring_step_arith (Nat.mod_lt _ two_pos) (Nat.ofDigits_ofFn_lt b hb_lt) hdiv_step
       (lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.ofDigits_ofFn_lt a ha_lt))
       hpow_le heq hr_bd hq_zero
   obtain ⟨hc_enc, r', hr'_lt, hr'_enc, hr'_eq⟩ :=
     tfheRadixDivModRem_correct w B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
       hBd s_in cbk ksk hkeys hflat_margin aVec bExt a b ha_lt hb_lt hA hB_ext
-      step rem r_d hr_lt hr_enc hrem2_lt hr_next_lt
+      step rem r_d hr_lt hr_enc hr_next_lt
   set c_val := if Nat.ofDigits B (List.ofFn b) ≤
       2 * Nat.ofDigits B (List.ofFn r_d) + (Nat.ofDigits B (List.ofFn a) / 2 ^ idx) % 2
     then 1 else 0
@@ -464,12 +448,14 @@ theorem tfheRadixDivModStep_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero
     tfheRadixAdd_correct (k := k) B B_fd B_fd b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
       (fun _ => hBd) s_in cbk ksk (fun _ => hkeys)
       (fun _ => flatMargin_mono (by omega) hflat_margin) quot.get quot.get _ q_d q_d c_val
-      hq_lt hq_lt (by dsimp only [c_val]; split_ifs <;> decide) hq_enc hq_enc hc_enc
+      hq_lt hq_lt (by
+        dsimp only [c_val]
+        split_ifs <;> decide) hq_enc hq_enc hc_enc
   have hq'_eq := no_carry_of_lt (by linarith [hq'_val]) hq_next_lt
   exact ⟨q', r', hq'_lt, hr'_lt, fun i => by simpa [Vector.get_ofFn] using hq'_enc i, hr'_enc,
-    by rw [hq'_eq, hr'_eq]; exact hinv,
-    fun hb0 => by rw [hr'_eq]; exact hr_next_bd hb0,
-    fun hb0 => by rw [hq'_eq]; exact hq_next_zero hb0⟩
+    hq'_eq.symm ▸ hr'_eq.symm ▸ hinv,
+    fun hb0 => hr'_eq.symm ▸ hr_next_bd hb0,
+    fun hb0 => hq'_eq.symm ▸ hq_next_zero hb0⟩
 
 /-! ### 3. Main Correctness and Decoding Theorems -/
 
@@ -541,7 +527,7 @@ theorem tfheRadixDivMod_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
         intro g _
         have hz := encryptsLimb_mono (Nat.zero_le B_fd) (encryptsLimb_lweConst s_in h0M (q := q))
         have hdiv : a_val / 2 ^ (w * k) = 0 :=
-          Nat.div_eq_of_lt (by rw [pow_mul]; exact Nat.ofDigits_ofFn_lt a ha_lt)
+          Nat.div_eq_of_lt (pow_mul 2 w k ▸ Nat.ofDigits_ofFn_lt a ha_lt)
         exact ⟨fun _ => 0, fun _ => 0, fun _ => Nat.two_pow_pos w, fun _ => Nat.two_pow_pos w,
           fun _ => by simpa [Fin.foldl_zero, Vector.get_replicate] using hz,
           fun _ => by simpa [Fin.foldl_zero, Vector.get_replicate] using hz,
@@ -571,7 +557,7 @@ theorem tfheRadixDivMod_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
 
 /-- Decoding corollary of `tfheRadixDivMod_correct`: requires no separate budget hypothesis,
 deriving the `w * k ≠ 0` `ZMod.modulusSwitch (2 * 2 ^ w)` decoding budget via
-`RadixArith.budget_of_flat_margin`. -/
+`budget_of_flat_margin`. -/
 theorem tfheRadixDivMod_decode_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
     (w B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf : ℕ)
     (hBd : k ≠ 0 → 1 ≤ w → 2 ^ w ∣ d) (s_in : Fin n → Bool)
