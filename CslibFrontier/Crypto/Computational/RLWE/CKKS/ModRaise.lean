@@ -124,11 +124,8 @@ theorem modRaise_phase_and_quot_l1_le {d q₀ Q : ℕ}
     have hmul : |(aInt * s).coeffs i| ≤ (∑ l : Fin d, |s.coeffs l|) * ((q₀ / 2 : ℕ) : ℤ) := by
       rw [mul_comm, coeffs_mul]
       exact abs_negacyclicMul_le_sum_abs_mul (abs_centerLiftPoly_le ct.mask) i
-    have hi := congrArg (fun p : Negacyclic ℤ d => p.coeffs i) hI
-    simp only [coeffs_sub, coeffs_add, coeffs_smul, Pi.sub_apply, Pi.add_apply, Pi.smul_apply,
-      smul_eq_mul] at hi
     have hdiff : (q₀ : ℤ) * I.coeffs i = bInt.coeffs i - (aInt * s).coeffs i - v.coeffs i := by
-      linarith
+      simpa only [coeffs_sub, Pi.sub_apply] using quot_coeff_eq hI i
     have habs : |(q₀ : ℤ) * I.coeffs i| = (q₀ : ℤ) * |I.coeffs i| := by
       rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg q₀)]
     rw [← habs, hdiff]

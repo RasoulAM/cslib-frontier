@@ -200,14 +200,6 @@ private theorem abs_mul_rat_le {d α β : ℕ} {a b : Negacyclic ℤ d}
   exact_mod_cast (show |(a * b).coeffs i| ≤ (d : ℤ) * (α : ℤ) * (β : ℤ) by
     simpa only [Negacyclic.coeffs_mul] using abs_negacyclicMul_le ha hb i)
 
-private theorem quot_coeff_eq {d : ℕ} {m : ℕ} {p₁ p₂ K : Negacyclic ℤ d}
-    (h : p₁ = p₂ + (m : ℤ) • K) (i : Fin d) :
-    (m : ℤ) * K.coeffs i = p₁.coeffs i - p₂.coeffs i := by
-  have hi := congrArg (fun p : Negacyclic ℤ d => p.coeffs i) h
-  simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Pi.add_apply, Pi.smul_apply,
-    smul_eq_mul] at hi
-  linarith
-
 /-- Product rounding-error bound: if `2 * ‖δ‖_∞ ≤ q` and `‖p‖_∞ ≤ B`, then
 `2 * ‖δ * p‖_∞ ≤ q * (d * B)`. -/
 theorem two_mul_abs_mul_le {d q B : ℕ} {δ p : Negacyclic ℤ d}
