@@ -116,12 +116,19 @@ register_result "morris-stn-dispatchability" where
   topic := "graph algorithms"
   sources := [
     { paper := Morris2016,
-      theorem := "Theorem 2, equivalence of (i) and (iv)",
-      locator := "Definitions 1-3, p. 246; Definitions 4 and 6, p. 247; Definition 8, p. 248; \
-        Definitions 10 and 12, p. 249; Theorem 2, pp. 249-251" }
+      theorem := "Theorem 2; condition (iii) only without cycles of zero-weight arcs",
+      locator := "Definitions 1-3, p. 246; Definitions 4-6 and Lemma 1, p. 247; Definition 8, p. \
+        248; Definitions 10 and 12, p. 249; Theorem 2, pp. 249-251" }
   ]
   theorems := [
-    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths,
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_strong,
+    Cslib.Algorithms.TemporalNetworks.isDispatchable_tfae
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.IsStrongDispatch.isDispatch,
+    Cslib.Algorithms.TemporalNetworks.HasVeePaths.hasHookPaths,
+    Cslib.Algorithms.TemporalNetworks.HasHookPaths.hasVeePaths
   ]
   review := .agentReviewed
   reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
@@ -130,14 +137,21 @@ register_result "morris-stn-dispatchability" where
     (https://github.com/cslib-community/cslib-frontier/pull/21195#issuecomment-7979220895). It \
     read pp. 244-251 and the top of p. 252, with pp. 246-251 as page images, and compared the \
     definitions, the theorem and the example about condition (iii) with the source. It did not \
-    build the code."
+    build the code. A check by a non-author agent of the authoring fleet, Claude (Opus 5.6), \
+    2026-12-26, at commit 9ddd88860cd43e8fc29ba3b4badb809f2efd4fc0, recorded on #22968 \
+    (https://github.com/cslib-community/cslib-frontier/pull/22968#issuecomment-8100638702), \
+    compared conditions (ii) and (iii) with Definitions 5 and 12, Lemma 1 and Theorem 2 with its \
+    proof, and worked the example about condition (iii) by hand. It did not build the code or \
+    check the proofs."
   scope := "Distance matrices over WithTop G for a linearly ordered commutative group G and \
     finitely many time-points (the source uses the reals). Consistency is not assumed: an \
-    inconsistent network has neither property. Conditions (ii) and (iii) of Theorem 2 are not \
-    covered. The source's proof goes through (iii), which need not imply the other conditions \
-    when there is a cycle of zero-weight arcs; the module has an example, and its proof goes \
-    from (i) to (iv) directly. No running-time claim, and nothing about making a network \
-    dispatchable."
+    inconsistent network has none of the properties. Conditions (i), (ii) and (iv) of Theorem 2 \
+    are equivalent in general. Condition (iii) follows from them, and implies them if no cycle \
+    consists of zero-weight arcs, where an entry 0 on the diagonal counts as such a cycle. \
+    Without this assumption, which the source does not make, (iii) need not imply the others: the \
+    module has an example. The source's proof goes from (ii) to (iv) through (iii); the proof \
+    here goes from (ii) to (iv) directly. No running-time claim, and nothing about making a \
+    network dispatchable."
 
 register_result "muscettola-morris-tsamardinos-minimal-dispatchability" where
   title := "Without fixed distances, removing the dominated edges gives a minimum dispatchable \
