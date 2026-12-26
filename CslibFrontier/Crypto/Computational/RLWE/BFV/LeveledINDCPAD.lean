@@ -966,7 +966,7 @@ private example :
   have hxAut : xAut = some (204, mOut) := by
     simp only [xAut, xAdd, xMul, bfvLeveledEvalPlain, plainInterpretation,
       Cslib.Circuits.arithInterpretation, bfvEffMsg, bfvEffectiveBudget, bfvStepBudget,
-      bfvRawBudget, noiseInterpretation, List.mapM_cons, List.mapM_nil, List.size_toArray,
+      bfvRawBudget, noiseInterpretation, mulNoise, List.mapM_cons, List.mapM_nil, List.size_toArray,
       List.length_nil, List.map_nil, List.getElem_toArray, Option.bind_some, Option.pure_def, P,
       bfvBudgetOk]
     simp [hfl, witAuts, mOut]
