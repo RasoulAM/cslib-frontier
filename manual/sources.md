@@ -10330,6 +10330,18 @@ In [KhintchineKahane](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKah
 In [PolynomialThresholdWeight](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThresholdWeight.lean), Theorem 5.2 takes a nonzero form `ℓ` of degree at most one with `0 ≤ f(x) ℓ(x)` for every `x`, so `ℓ` may vanish on the cube and the p. 114 perturbation remark is not needed; the case `IsPTF 1 f` is a corollary.
 §1.7, pp. 35–36, Exercise 1.9 (the multilinear representation of a Boolean function over `{0, 1}`; (c) its coefficients are integers) and p. 36, Exercise 1.11 ((b) a Boolean function with `deg(f) = k ≥ 1` has Fourier coefficients that are integer multiples of `2^{1−k}`).
 [LowDegreeGranularity](../CslibFrontier/Foundations/BooleanAnalysis/LowDegreeGranularity.lean) assumes `deg(f) ≤ k` and also covers `k = 0`, where the coefficients are integers; its integer-valued lemma, coefficients in multiples of `2^{−k}` for degree at most `k`, uses part (c) of Exercise 1.9 through the Möbius coefficients, and the passage to signs is part (d).
+§3.2, pp. 73–74, Definitions 3.13–3.14, Fact 3.15 and Proposition 3.16, and §3.6, pp. 87 and 89, Exercises 3.19, 3.21 and 3.30 (arXiv:2105.10386v1).
+[Prune](../CslibFrontier/Computability/DecisionTree/Prune.lean) defines the least leaf count and attains it without repeated queries.
+[Dual](../CslibFrontier/Computability/DecisionTree/Dual.lean) swaps children and maps leaves, preserving depth and size.
+With real negation this gives the dual, while mapping leaves alone gives output negation.
+[PathPartition](../CslibFrontier/Computability/DecisionTree/PathPartition.lean) writes the output as a sum of subcube indicators weighted by leaf values.
+All paths are reachable under Definition 3.13.
+With repeated queries only reachable paths enter the sum.
+For a tree of size `s` and depth `k`, real Fourier sparsity is at most `s 2^k` and the spectral one-norm is at most `s` times the maximum absolute output.
+Both bounds combine with `leafCount_le_two_pow_depth` in [Leaves](../CslibFrontier/Computability/DecisionTree/Leaves.lean).
+An attained value `b` after `d` queries gives a Fourier coefficient of magnitude at least `|b| / 2^d`.
+§3.6, p. 87, Exercise 3.23 (arXiv:2105.10386v1) asks for a linear threshold representation of a decision list.
+[LinearThreshold](../CslibFrontier/Computability/DecisionTree/LinearThreshold.lean) prepends a rule by adding a degree-one term that vanishes when the rule fails and dominates the remaining score when it fires.
 §3.2, p. 74, Proposition 3.16, fourth item (a function to the integers computed by a decision tree of depth `k` has coefficients in multiples of `2^{−k}`), derived from that lemma in [DecisionTree/Granularity](../CslibFrontier/Computability/DecisionTree/Granularity.lean).
 §3.4, p. 82, Theorem 3.36 (for `k ≥ 1`, the functions of degree at most `k` are learnable from random examples with error `0` in time `n^k · poly(n, 2^k)`) and §3.6, p. 89, Exercise 3.36 (prove it by rounding estimates, in light of Exercise 1.11): [ExactLowDegree](../CslibFrontier/MachineLearning/UniformLearning/ExactLowDegree.lean) proves the sample-complexity step toward Theorem 3.36, following Exercise 3.36.
 It rounds each estimate to the nearest multiple of `2^{1−k}`, takes the failure probability `δ` as a parameter where the book fixes it at `1/10` (§3.4, p. 79, after Definition 3.27), and certifies the number of examples, `2 · 4^k · log(2N/δ)` for the `N` sets of at most `k` coordinates.

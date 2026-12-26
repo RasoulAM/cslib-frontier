@@ -12,11 +12,11 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 150 | 14 | 9.3% | 136 | 85 | 0 | 30 | 0 | 21 | **62.5%** | 56.7% |
-| Theorem | 309 | 9 | 2.9% | 300 | 133 | 4 | 74 | 0 | 89 | **45.7%** | 44.3% |
-| Lemma | 142 | 76 | 53.5% | 66 | 33 | 0 | 14 | 0 | 19 | **50.0%** | 23.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 75 | 0 | 38 | 0 | 212 | **23.1%** | 17.0% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **326** | **4** | **156** | **0** | **341** | **39.9%** | **31.7%** |
+| Definition | 150 | 14 | 9.3% | 136 | 86 | 0 | 29 | 0 | 21 | **63.2%** | 57.3% |
+| Theorem | 309 | 9 | 2.9% | 300 | 134 | 4 | 73 | 0 | 89 | **46.0%** | 44.7% |
+| Lemma | 142 | 76 | 53.5% | 66 | 34 | 0 | 14 | 0 | 18 | **51.5%** | 23.9% |
+| Exercise | 440 | 115 | 26.1% | 325 | 78 | 0 | 37 | 0 | 210 | **24.0%** | 17.7% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **332** | **4** | **153** | **0** | **338** | **40.6%** | **32.3%** |
 
 ### Rationale for non-reusable items
 
@@ -33,7 +33,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 72 | 0 | 17 | 17 | **67.9%** |
-| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 37 | 0 | 20 | 18 | **49.3%** |
+| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 43 | 0 | 17 | 15 | **57.3%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 8 | 0 | 18 | 20 | **17.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
@@ -245,7 +245,7 @@ Audited 122 items (106 formalizable, 16 not reusable): **72 covered** (67.9% of 
 
 ## Chapter 3: Spectral structure and learning
 
-Audited 88 items (75 formalizable, 13 not reusable): **37 covered** (49.3% of formalizable; 37 direct, 0 source corrected), 20 partial, 18 not located.
+Audited 88 items (75 formalizable, 13 not reusable): **43 covered** (57.3% of formalizable; 43 direct, 0 source corrected), 17 partial, 15 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -262,9 +262,9 @@ Audited 88 items (75 formalizable, 13 not reusable): **37 covered** (49.3% of fo
 | 3.11, Proposition 3.11 (Fourier expansion of linear subspace indicator) | Theorem | 72 | **Covered.** `Cslib.BitString.fourierCoeff_ite_add_mem` and `Cslib.BitString.sum_chi_mul_chi_orthogonal` in [Subspace.lean](../CslibFrontier/Foundations/BooleanAnalysis/Subspace.lean) at `a = 0` give the indicator coefficients and density expansion, with `k = dim Hᗮ`. |
 | 3.12, Proposition 3.12 (Fourier expansion of affine subspace indicator) | Theorem | 73 | **Covered.** `Cslib.BitString.fourierCoeff_ite_add_mem` gives the signed coefficients and hence granularity. `sum_chi_mul_chi_orthogonal`, `card_filter_fourierCoeff_ite_add_mem_ne_zero`, `isGreatest_abs_fourierCoeff_ite_add_mem` and `sum_abs_fourierCoeff_ite_add_mem` in [Subspace.lean](../CslibFrontier/Foundations/BooleanAnalysis/Subspace.lean) give the density expansion, sparsity, maximum and spectral one-norm. |
 | 3.13, Definition 3.13 (Decision tree) | Definition | 73 | **Covered.** `Cslib.DecisionTree`, `Cslib.DecisionTree.eval`, and `Cslib.DecisionTree.QueriesDistinct` in [DecisionTree/Basic.lean](../CslibFrontier/Computability/DecisionTree/Basic.lean) and [DecisionTree/Prune.lean](../CslibFrontier/Computability/DecisionTree/Prune.lean). |
-| 3.14, Definition 3.14 (Decision tree size, depth, DT, DTsize) | Definition | 74 | **Partial.** `Cslib.DecisionTree.depth` and `Cslib.DecisionTree.complexity` in [DecisionTree/Basic.lean](../CslibFrontier/Computability/DecisionTree/Basic.lean), `Cslib.DecisionTree.leafCount` in [DecisionTree/Leaves.lean](../CslibFrontier/Computability/DecisionTree/Leaves.lean), and `Cslib.MachineLearning.UniformLearning.decisionTreeClass` in [DecisionTreeClass.lean](../CslibFrontier/MachineLearning/UniformLearning/DecisionTreeClass.lean); a standalone `DTsize(f)` minimum function is not defined. |
-| 3.15, Fact 3.15 (Decision tree path decomposition into subcube indicators) | Lemma | 74 | **Not located.** Not stated directly as a sum over root-to-leaf path indicators (decision-tree Fourier proofs proceed by tree induction instead). |
-| 3.16, Proposition 3.16 (Spectral bounds for depth-k, size-s decision trees) | Theorem | 74 | **Partial.** Degree bound `Cslib.DecisionTree.fourierCoeff_eq_zero_of_depth_lt` in [DecisionTree/Fourier.lean](../CslibFrontier/Computability/DecisionTree/Fourier.lean), spectral 1-norm `Cslib.DecisionTree.sum_abs_fourierCoeff_le_leafCount` and Boolean sparsity `Cslib.DecisionTree.card_filter_fourierCoeff_signVal_ne_zero_le` in [DecisionTree/SpectralNorm.lean](../CslibFrontier/Computability/DecisionTree/SpectralNorm.lean), and granularity `Cslib.DecisionTree.exists_fourierCoeff_eq_intCast_div_two_pow_depth` in [DecisionTree/Granularity.lean](../CslibFrontier/Computability/DecisionTree/Granularity.lean) (registered `odonnell-decision-tree-granularity`); real-valued Fourier sparsity `≤ s 2^k` is not stated. |
+| 3.14, Definition 3.14 (Decision tree size, depth, DT, DTsize) | Definition | 74 | **Covered.** `Cslib.DecisionTree.depth` and `complexity` in [Basic.lean](../CslibFrontier/Computability/DecisionTree/Basic.lean), `leafCount` and `leafCount_le_two_pow_depth` in [Leaves.lean](../CslibFrontier/Computability/DecisionTree/Leaves.lean), and `sizeComplexity` with `exists_computes_leafCount_eq_sizeComplexity` in [Prune.lean](../CslibFrontier/Computability/DecisionTree/Prune.lean). The latter attains the minimum without repeated queries. |
+| 3.15, Fact 3.15 (Decision tree path decomposition into subcube indicators) | Lemma | 74 | **Covered.** `Cslib.DecisionTree.exists_eval_eq_sum_subcube` in [PathPartition.lean](../CslibFrontier/Computability/DecisionTree/PathPartition.lean) sums over reachable paths. By `QueriesDistinctFrom.exists_path_eq` these are all paths for trees in Definition 3.13. |
+| 3.16, Proposition 3.16 (Spectral bounds for depth-k, size-s decision trees) | Theorem | 74 | **Covered.** `Cslib.DecisionTree.fourierCoeff_eq_zero_of_depth_lt` in [Fourier.lean](../CslibFrontier/Computability/DecisionTree/Fourier.lean), `card_filter_fourierCoeff_ne_zero_le` and `sum_abs_fourierCoeff_le_mul_leafCount` in [PathPartition.lean](../CslibFrontier/Computability/DecisionTree/PathPartition.lean), `leafCount_le_two_pow_depth` in [Leaves.lean](../CslibFrontier/Computability/DecisionTree/Leaves.lean) and `exists_fourierCoeff_eq_intCast_div_two_pow_depth` in [Granularity.lean](../CslibFrontier/Computability/DecisionTree/Granularity.lean). |
 | 3.17, Proposition 3.17 (Fourier concentration of size-s decision trees) | Theorem | 74 | **Covered.** `Cslib.DecisionTree.sum_fourierCoeff_sq_logb_lt_card_le` in [DecisionTree/Truncate.lean](../CslibFrontier/Computability/DecisionTree/Truncate.lean) (registered `odonnell-decision-tree-truncation-and-concentration`). |
 | 3.18, Definition 3.18 (Restriction f_{J ∣ z}) | Definition | 75 | **Covered.** Represented via `fun x => f (J.piecewise x z)` across [FourierRestriction.lean](../CslibFrontier/Foundations/BooleanAnalysis/FourierRestriction.lean) and [BucketWeight.lean](../CslibFrontier/Foundations/BooleanAnalysis/BucketWeight.lean). |
 | 3.19, Example 3.19 (4-bit restriction illustration) | Lemma | 75 | **Not reusable.** Concrete 4-bit worked example illustrating restriction notation with no reusable general theorem. |
@@ -310,18 +310,18 @@ Audited 88 items (75 formalizable, 13 not reusable): **37 covered** (49.3% of fo
 | Ex. 3.16, Concentration on at most ‖f̂‖_1^2 / ε sets | Exercise | 87 | **Covered.** `Cslib.BitString.exists_card_le_sum_fourierCoeff_sq_le` in [SpectralConcentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/SpectralConcentration.lean) (registered `odonnell-spectral-concentration-few-sets-and-approximation`). |
 | Ex. 3.17, Stability of spectral concentration under L^2 approximation | Exercise | 87 | **Covered.** `Cslib.BitString.sum_fourierCoeff_sq_le_two_mul_add` in [SpectralConcentration.lean](../CslibFrontier/Foundations/BooleanAnalysis/SpectralConcentration.lean) (registered `odonnell-spectral-concentration-few-sets-and-approximation`). |
 | Ex. 3.18, Every n-bit function has decision tree of depth ≤ n and size ≤ 2^n | Exercise | 87 | **Covered.** `Cslib.DecisionTree.depth_prune_empty_le_card` in [DecisionTree/Prune.lean](../CslibFrontier/Computability/DecisionTree/Prune.lean) and `Cslib.DecisionTree.leafCount_le_two_pow_depth` in [DecisionTree/Leaves.lean](../CslibFrontier/Computability/DecisionTree/Leaves.lean) (together with full query tree existence). |
-| Ex. 3.19, Negation and Boolean dual preserve decision tree size and depth | Exercise | 87 | **Partial.** `Cslib.DecisionTree.map` and `Cslib.DecisionTree.depth_map` in [DecisionTree/Basic.lean](../CslibFrontier/Computability/DecisionTree/Basic.lean) cover output negation depth, and `Cslib.DecisionTree.dual`, `Cslib.DecisionTree.eval_dual`, `Cslib.DecisionTree.depth_dual`, `Cslib.DecisionTree.Computes.dual`, and `Cslib.DecisionTree.complexity_dual` in [DecisionTree/Dual.lean](../CslibFrontier/Computability/DecisionTree/Dual.lean) cover the Boolean dual `f†` and its depth; size (`leafCount`) preservation for `dual` and `map` is not stated separately. |
+| Ex. 3.19, Negation and Boolean dual preserve decision tree size and depth | Exercise | 87 | **Covered.** Use real negation in `Cslib.DecisionTree.map` and `depth_map` in [Basic.lean](../CslibFrontier/Computability/DecisionTree/Basic.lean), `leafCount_map` in [Leaves.lean](../CslibFrontier/Computability/DecisionTree/Leaves.lean), and `eval_mapDual`, `depth_mapDual`, `leafCount_mapDual` in [Dual.lean](../CslibFrontier/Computability/DecisionTree/Dual.lean). Both transformations preserve nonrepetition. |
 | Ex. 3.20, Decision trees for Exercise 1.1 functions on ≤ 4 bits | Exercise | 87 | **Not reusable.** Routine hand-construction drill on tiny fixed functions of at most 4 variables. |
 | Ex. 3.21, Prove Proposition 3.16 | Exercise | 87 | **Not reusable.** Proof-completion exercise duplicating Proposition 3.16 with no separate reusable statement. |
 | Ex. 3.22, Truncating a size-s decision tree to depth log(s/ε) | Exercise | 87 | **Covered.** `Cslib.DecisionTree.truncate`, `Cslib.DecisionTree.dens_eval_truncate_floor_logb_ne_le`, and `Cslib.DecisionTree.sum_fourierCoeff_sq_logb_lt_card_le` in [DecisionTree/Truncate.lean](../CslibFrontier/Computability/DecisionTree/Truncate.lean) (registered `odonnell-decision-tree-truncation-and-concentration`). |
-| Ex. 3.23, Decision lists are linear threshold functions | Exercise | 87 | **Not located.** Embedding of decision lists into `IsPTF 1` is not located. |
+| Ex. 3.23, Decision lists are linear threshold functions | Exercise | 87 | **Covered.** `Cslib.DecisionTree.IsDecisionList.isPTF_one` in [LinearThreshold.lean](../CslibFrontier/Computability/DecisionTree/LinearThreshold.lean) produces a strict linear threshold representation, even allowing repeated queries. |
 | Ex. 3.24, Lower bound 2^k - 1 on relevant variables of degree-k Boolean functions | Exercise | 87 | **Not located.** Read-once decision-tree lower-bound construction for Theorem 3.4 is not located. |
 | Ex. 3.25, Influences of balanced read-once depth-k decision tree | Exercise | 87 | **Not located.** Exact influence computation for balanced read-once trees is not located. |
 | Ex. 3.26, Subcube partitions and parity decision trees | Exercise | 87 | **Not located.** Subcube-partition and parity-decision-tree generalizations are not located. |
 | Ex. 3.27, Degree, DT depth, and parity DT depth of 3-bit Equ_3 | Exercise | 88 | **Not reusable.** Concrete 3-variable calculation drill (`Equ_3`) illustrating parity decision trees with no reusable general theorem. |
 | Ex. 3.28, Fourier expansion of coordinate-subset projection f^{⊆J} | Exercise | 88 | **Covered.** `Cslib.BitString.fourierCoeff_expect_piecewise` in [FourierRestriction.lean](../CslibFrontier/Foundations/BooleanAnalysis/FourierRestriction.lean). |
 | Ex. 3.29, Marginal and conditional density Fourier expansions | Exercise | 88 | **Not located.** Density-function marginal and conditional formulas are not located. |
-| Ex. 3.30, Leaf at depth k implies ‖f̂‖_∞ ≥ abs(b) / 2^k | Exercise | 89 | **Not located.** Lower bound on maximum Fourier coefficient from a shallow leaf is not located. |
+| Ex. 3.30, Leaf at depth k implies ‖f̂‖_∞ ≥ abs(b) / 2^k | Exercise | 89 | **Covered.** `Cslib.DecisionTree.exists_le_abs_fourierCoeff_of_path` in [PathPartition.lean](../CslibFrontier/Computability/DecisionTree/PathPartition.lean) gives the coefficient on a subset of the queried variables. Every leaf is reachable under Definition 3.13. |
 | Ex. 3.31, Prove Fact 3.25 from convolution Theorem 1.27 | Exercise | 89 | **Not reusable.** Alternative-proof exercise for Fact 3.25 (`Cslib.BitString.fourierCoeff_comp_add`) yielding no new theorem. |
 | Ex. 3.32, Granularity bound 2^{1 - floor(log s)} from Fourier sparsity s | Exercise | 89 | **Not located.** Inductive granularity bound from Fourier sparsity is not located. |
 | Ex. 3.33, Exact learning arbitrary Boolean functions in O~(2^n) time | Exercise | 89 | **Not reusable.** Coupon-collector baseline exercise (querying/observing the entire `2^n` truth table) with little reusable library value. |
