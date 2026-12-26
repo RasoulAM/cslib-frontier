@@ -23,6 +23,7 @@ specifies these digits group by group; no procedure computes them here.
   group, from the digits of the increments.
 * `ClampedRowDigits.candidateRow`: a candidate row with the retention bits of `iterate`.
 * `ClampedRowDigits.representatives`: the representatives of the candidates of a group.
+* `ClampedRowDigits.keep`: the retention bit of a candidate of a group.
 
 ## Main results
 
@@ -107,7 +108,10 @@ elsewhere. -/
     (x.lookup (CandidateRow.oldLen (compatibleCapacity K (groups M)) j))
     increment x.defaultDigit
 
-private noncomputable def keep (x : ClampedRowDigits ι) (j c : ℕ) : Bool :=
+/-- **The retention bit** of the candidate `c` of the group `j` after the clamped row `x`: the
+retention test of `RetentionInputDigits.retains` on the input digits and the representatives of
+the group. -/
+@[expose] noncomputable def keep (x : ClampedRowDigits ι) (j c : ℕ) : Bool :=
   let n := compatibleCapacity K (groups M)
   let d := dyadicSlack (groups M) j
   let r := x.representatives X K M j
