@@ -201,14 +201,6 @@ private theorem encryptsLimb_ofFn_get {n q k t B : ℕ} {s : Fin n → Bool}
   rw [show (Vector.ofFn f).get i = f i from Vector.getElem_ofFn i.isLt]
   exact h
 
-private theorem flatMargin_mono {d B B₁ B₂ q n : ℕ} {s_in : Fin n → Bool} (hB : B₁ ≤ B₂)
-    (h : 2 * (2 * d * B₂ + (2 * B - 1) * (d / B) * (q % (2 * B))) +
-      q * (1 + BitString.weight s_in) < q * (d / B)) :
-    2 * (2 * d * B₁ + (2 * B - 1) * (d / B) * (q % (2 * B))) +
-      q * (1 + BitString.weight s_in) < q * (d / B) := by
-  have := Nat.mul_le_mul_left (2 * d) hB
-  omega
-
 private theorem encryptsLimb_matFDPBS {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
     {B B_sum B_m b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf v : ℕ}
     {s_in : Fin n → Bool} {cbk : CircuitBootKey n d q ℓ_br ℓ_pf}

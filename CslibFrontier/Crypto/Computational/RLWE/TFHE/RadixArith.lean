@@ -412,6 +412,13 @@ theorem budget_of_flat_margin {d q B B_eff B_out W : ℕ}
       _ ≤ 2 * (2 * d * B_eff + (2 * B - 1) * (d / B) * (q % (2 * B))) := by gcongr
   exact Nat.lt_of_mul_lt_mul_right (lt_of_le_of_lt (le_trans hstep (Nat.le_add_right _ _)) hflat)
 
+/-- Monotonicity of the `B`-bucket flat-margin inequality in the noise bound `B₁ ≤ B₂`. -/
+theorem flatMargin_mono {d B q w B₁ B₂ : ℕ} (hle : B₁ ≤ B₂)
+    (h : 2 * (2 * d * B₂ + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * w < q * (d / B)) :
+    2 * (2 * d * B₁ + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * w < q * (d / B) := by
+  have : 2 * d * B₁ ≤ 2 * d * B₂ := Nat.mul_le_mul_left _ hle
+  omega
+
 /-! ### 3. Arbitrary-Width `k`-Limb Addition, Subtraction, and Comparison -/
 
 /-- Homomorphic `k`-limb radix-`B` unsigned integer addition with carry propagation: at each limb,
