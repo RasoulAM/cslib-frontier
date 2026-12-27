@@ -13,9 +13,10 @@ public import CslibFrontier.Crypto.Computational.Paillier.Security
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Finite-control concrete security and breaks for Paillier encryption
@@ -386,28 +387,18 @@ theorem advantage_gameOn_totientCPAAdv_eq_one
     rw [← ZMod.val_one_add_natCast_mul d.one_lt_modulus,
       ← one_add_pow_mul_pow_pow_totient m (coprime_unitOrOne d.modulus r),
       ← natCast_ciphertext (NeZero.ne d.modulus), ← Nat.cast_pow, ZMod.val_natCast]
-  have heval (bit : Bool) :
-      ProbComp.eval (gameOn validMessages keyGen encrypt (totientCPAAdv d.p d.q) bit n) =
-        PMF.pure (decide (bit = false)) := by
-    rw [Encryption.eval_gameOn, hpk]
-    simp only [totientCPAAdv, factorToDCR, encrypt, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, hvalid,
-      ↓reduceIte, ofBits_encNat]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun r _ => congrArg PMF.pure ?_
-    have htot : (d.p - 1) * (d.q - 1) = d.modulus.totient := d.totient_eq
-    cases bit
-    · simp only [Bool.false_eq_true, ↓reduceIte, decide_true, dcrTotientTest, NeZero.ne d.modulus,
-        htot, hpow, zero_mul, Nat.zero_mod, add_zero, decide_eq_true_eq, and_true]
-      exact ⟨Nat.one_lt_two.trans d.property.two_lt_fst,
-        Nat.one_lt_two.trans d.property.two_lt_snd⟩
-    · have hpos : 0 < d.modulus := Nat.zero_lt_of_lt d.one_lt_modulus
-      have hmul : 0 < d.modulus.totient * d.modulus :=
-        Nat.mul_pos (Nat.totient_pos.mpr hpos) hpos
-      simp only [↓reduceIte, Bool.true_eq_false, decide_false, dcrTotientTest, NeZero.ne d.modulus,
-        htot, hpow, one_mul, Nat.mod_eq_of_lt (Nat.totient_lt d.modulus d.one_lt_modulus),
-        decide_eq_false_iff_not]
-      omega
-  rw [Encryption.advantage, heval false, heval true]
-  simp [Game.advantage, Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  all_goals
+    supp_cases hb [Encryption.eval_gameOn, hpk, totientCPAAdv, factorToDCR, encrypt, hvalid,
+      ofBits_encNat]
+  · simp only [Bool.false_eq_true, ↓reduceIte, ofBits_encNat, dcrTotientTest, NeZero.ne d.modulus,
+      d.totient_eq, hpow, zero_mul, Nat.zero_mod, add_zero, decide_eq_true_eq, and_true]
+    exact ⟨Nat.one_lt_two.trans d.property.two_lt_fst, Nat.one_lt_two.trans d.property.two_lt_snd⟩
+  · have hpos : 0 < d.modulus := Nat.zero_lt_of_lt d.one_lt_modulus
+    have hmul : 0 < d.modulus.totient * d.modulus := Nat.mul_pos (Nat.totient_pos.mpr hpos) hpos
+    simp only [↓reduceIte, ofBits_encNat, dcrTotientTest, NeZero.ne d.modulus, d.totient_eq, hpow,
+      one_mul, Nat.mod_eq_of_lt (Nat.totient_lt d.modulus d.one_lt_modulus),
+      decide_eq_false_iff_not]
+    omega
 
 end Cslib.Crypto.Paillier

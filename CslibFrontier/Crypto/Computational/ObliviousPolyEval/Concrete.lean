@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Crypto.Computational.DiffieHellman.WithKey.ControlConcrete
 public import CslibFrontier.Crypto.Computational.Encryption.StageControl
 public import CslibFrontier.Crypto.Computational.ObliviousPolyEval.Security
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.PMF.SupportTsum
@@ -21,6 +23,7 @@ import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -542,30 +545,16 @@ theorem advantage_opeOTHybridLowDeg_eq_one (F : PrimeOrderGroupFamily) (n : ℕ)
       ((ProbComp.eval (opeSimEvalView F n d 0 [1, 2]
         (opePolyEvalNat (F.order d) [0, 1] α))).bind opeOTHybridLowDegDistinguisher) = 1 := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  let q := F.order d
-  have hreal_eq : ProbComp.eval (opeOTHybridReceiverView F n d 0 [0, 1] α [1] [1, 2] [[0], [0]]
-        [0, 0]) =
-      PMF.pure [opePolyEvalNat q (α :: [1]) 1, opePolyEvalNat q (α :: [1]) 2] := by
-    simp [opeOTHybridReceiverView, opeSenderRespond, opeBuildChaffRows, opeSenderEvalRows,
-      opeSelectOT, opeEvalPointNat, opePolyEvalNat, q]
-  have hsim_eq :
-      ProbComp.eval (opeSimEvalView F n d 0 [1, 2] (opePolyEvalNat q [0, 1] α)) =
-        PMF.pure [opePolyEvalNat q [opePolyEvalNat q [0, 1] α] 1,
-          opePolyEvalNat q [opePolyEvalNat q [0, 1] α] 2] := by
-    simp [opeSimEvalView, q]
-  have hne : opePolyEvalNat q (α :: [1]) 1 ≠ opePolyEvalNat q (α :: [1]) 2 := by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [opeOTHybridReceiverView, opeSenderRespond, opeBuildChaffRows, opeSenderEvalRows,
+      opeSelectOT, opeEvalPointNat, opeOTHybridLowDegDistinguisher, OracleComp.replicate_zero]
+    rw [decide_eq_false_iff_not]
     intro heq
-    have hcast := congrArg (Nat.cast : ℕ → ZMod q) heq
-    simp only [opePolyEvalNat_cast_eq, opePolyOfList, Polynomial.eval_add, Polynomial.eval_C,
-      Polynomial.eval_mul, Polynomial.eval_X, Nat.cast_one, Nat.cast_ofNat, mul_one, mul_zero,
-      add_zero] at hcast
-    have h10 : (1 : ZMod q) = 0 := by linear_combination -hcast
-    exact one_ne_zero h10
-  have heq_sim : opePolyEvalNat q [opePolyEvalNat q [0, 1] α] 1 =
-      opePolyEvalNat q [opePolyEvalNat q [0, 1] α] 2 := by
+    have hcast : (α : ZMod (F.order d)) + 1 = (α : ZMod (F.order d)) + 2 := by
+      simpa [opePolyEvalNat] using congrArg (Nat.cast : ℕ → ZMod (F.order d)) heq
+    exact one_ne_zero (by linear_combination -hcast : (1 : ZMod (F.order d)) = 0)
+  · supp_cases hb [opeSimEvalView, opeOTHybridLowDegDistinguisher, OracleComp.replicate_zero]
     simp [opePolyEvalNat]
-  rw [hreal_eq, hsim_eq]
-  simp [opeOTHybridLowDegDistinguisher, Game.advantage, Game.succProbability, hne, heq_sim]
 
 /-- Refutes concrete semi-honest OT-hybrid `IndistinguishableWithin` at `dR = 0 < dP * k = 1 * 1`
 for every error bound `< 1`. -/
@@ -802,11 +791,10 @@ theorem advantage_opeChaffTable_full_ge (F : PrimeOrderGroupFamily) (n : ℕ) (d
     simp only [f, pmf_norm, Function.comp_def]
     rfl
   have h0 : Game.succProbability (g α₀) = 1 := by
-    rw [hdecomp α₀]
-    refine (congrArg Game.succProbability ((PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
-      fun s hs => by simp only [f, opeLagrangePolyTest_self hcard hpts s
-        ((ProbComp.mem_support_replicate_iff _ _ _).mp hs).1, PMF.bind_const]).trans
-      (PMF.bind_const _ _))).trans (by simp [Game.succProbability])
+    refine Game.succProbability_eq_one_of_support fun b hb => ?_
+    supp_cases hb [hdecomp α₀, f] with ⟨s, hs, _, _, _, _, rfl⟩
+    exact opeLagrangePolyTest_self hcard hpts s
+      ((ProbComp.mem_support_replicate_iff _ _ _).mp hs).1 _ _
   have h1 : Game.succProbability (g α₁) ≤
       (((w + 1) ^ (k + 1) - 1 : ℕ) : ℝ≥0) / q + ((w * (k + 1) : ℕ) : ℝ≥0) / 2 ^ n := by
     refine (Game.succProbability_le_add_of_advantage_le (g₁ :=

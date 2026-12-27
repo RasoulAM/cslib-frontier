@@ -16,13 +16,14 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunLog
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -251,13 +252,10 @@ theorem rsaDigestMapCollisionGame_of_injective {M₁ M₂ : Type} [DecidableEq M
     (gen : RSAGen) (H : M₁ → ℕ) {f : M₂ → M₁} (hf : Function.Injective f)
     (A : ℕ → Signature.Forger RSAPublicKey M₂ ℕ) (n : ℕ) :
     rsaDigestMapCollisionGame gen H f A n = PMF.pure false := by
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun desc _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨⟨m, σ⟩, log⟩ _ => ?_
-  by_cases hm : m ∈ log.map Prod.fst
-  · simp [freshMessage, hm]
-  · have hfm : f m ∉ (log.map Prod.fst).map f := fun hmem =>
-      let ⟨_, hm', heq⟩ := List.mem_map.mp hmem; hm (hf heq ▸ hm')
-    simp [freshMessage, hm, decide_eq_false hfm]
+  refine Game.succProbability_eq_zero_iff.mp
+    (Game.succProbability_eq_zero_of_support fun b hb => ?_)
+  supp_cases hb [rsaDigestMapCollisionGame] with ⟨_, _, ⟨⟨m, _⟩, log⟩, _, rfl⟩
+  simp [freshMessage, hf.eq_iff]
 
 /-- Pointwise EUF-CMA success probability union bound for `H ∘ f`: any forgery against
 `rsaSignature desc (H ∘ f)` is either a fresh forgery against `rsaSignature desc H` via
@@ -324,12 +322,9 @@ theorem succProbability_rsaSignatureEufCmaGame_multiplicative_eq_one {M : Type} 
     (h₁ : m₃ ≠ m₁) (h₂ : m₃ ≠ m₂) :
     Game.succProbability
         (rsaSignatureEufCmaGame gen H (fun _ pk => rsaMultiplicativeForger pk m₁ m₂ m₃) n) = 1 := by
-  have heq :
-      rsaSignatureEufCmaGame gen H (fun _ pk => rsaMultiplicativeForger pk m₁ m₂ m₃) n =
-        PMF.pure true :=
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun desc hdesc =>
-      eval_eufCmaExperiment_rsaMultiplicativeForger desc H (hH desc hdesc) h₁ h₂
-  simp [Game.succProbability, heq]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [rsaSignatureEufCmaGame] with ⟨desc, hdesc, hb⟩
+  simpa [eval_eufCmaExperiment_rsaMultiplicativeForger desc H (hH desc hdesc) h₁ h₂] using hb
 
 end HashThenSignReduction
 
@@ -470,19 +465,11 @@ theorem succProbability_rsaRandomTargetCmaGame_blindSubOne_eq_one (gen : RSAGen)
     Game.succProbability
         (rsaRandomTargetCmaGame gen (rsaRandomTargetBlindForger fun pk => pure (pk.N - 1)) n) =
       1 := by
-  have heq :
-      rsaRandomTargetCmaGame gen (rsaRandomTargetBlindForger fun pk => pure (pk.N - 1)) n =
-        PMF.pure true := by
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun desc _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun m₀ _ => ?_
-    change ((ProbComp.eval ((rsaRandomTargetBlindForger (fun _ => pure (desc.publicKey.N - 1)) n
-        desc.publicKey m₀).runLogWith
-        (Signer.ofSign (unhashedRSASignature desc).sign desc))) >>= fun out =>
-      PMF.pure ((unhashedRSASignature desc).verify desc.publicKey m₀ out.1 &&
-        freshMessage m₀ out.1 out.2)) = PMF.pure true
-    rw [eval_targetBlindForger_eq_eufCmaExperiment]
-    exact eval_eufCmaExperiment_unhashedRSAUniversalForger_sub_one desc m₀
-  simp [Game.succProbability, heq]
+  refine Game.succProbability_bind_eq_of_support _ fun desc _ =>
+    Game.succProbability_bind_eq_of_support _ fun m₀ _ =>
+      Game.succProbability_eq_one_iff.mpr <|
+        (eval_targetBlindForger_eq_eufCmaExperiment desc (pure (desc.publicKey.N - 1)) n m₀).trans
+          (eval_eufCmaExperiment_unhashedRSAUniversalForger_sub_one desc m₀)
 
 /-- On any fixed key `desc`, `1`-query uniform-unit blinding (`rsaRandomTargetBlindForger`)
 drawing `desc.unitResidue u` uniformly from `(ZMod desc.modulus)ˣ` achieves exact success

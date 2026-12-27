@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
 public import CslibFrontier.Crypto.Computational.DiffieHellman.Decodable.ControlConcrete
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SelfReduction.Family
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -18,6 +19,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Finite-Control Concrete Bounds and Refutations for DL and CDH Self-Reductions
@@ -533,18 +535,10 @@ theorem succProbability_cdhWorstCase_cdhLeftMask_zeroRight
     (α : ∀ d : F.Desc, ZMod (F.order d)) (n : ℕ) :
     Game.succProbability (F.cdhWorstCaseGame setup α (fun _ => 0)
       (F.cdhLeftMaskAdversary F.cdhGenSpikeAdversary) n) = 0 := by
-  have heq : F.cdhWorstCaseGame setup α (fun _ => 0)
-      (F.cdhLeftMaskAdversary F.cdhGenSpikeAdversary) n = PMF.pure false := by
-    simp only [cdhWorstCaseGame, cdhLeftMaskAdversary, cdhGenSpikeAdversary, Game.withSetup,
-      zero_smul, smul_zero, sub_zero, mul_zero]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun d _ => ?_).trans
-      (PMF.bind_const _ _)
-    have hne : F.encode d (0 : F.Carrier d) ≠ F.encode d (F.generator d) :=
-      fun h => F.generator_ne_zero d (F.encode_injective d h).symm
-    have hneq : F.generator d ≠ 0 := F.generator_ne_zero d
-    simp only [hne, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
-      PMF.bind_const, ProbComp.eval_map, PMF.pure_map, hneq, decide_false]
-  rw [heq, Game.succProbability, PMF.pure_apply]
-  simp
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [cdhWorstCaseGame, cdhLeftMaskAdversary, cdhGenSpikeAdversary, Game.withSetup,
+    zero_smul, smul_zero, sub_zero, mul_zero, (F.encode_injective _).eq_iff,
+    (F.generator_ne_zero _).symm]
+  simp [F.generator_ne_zero]
 
 end Cslib.Crypto.PrimeOrderGroupFamily

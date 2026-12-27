@@ -12,16 +12,17 @@ public import CslibFrontier.Crypto.Computational.Encryption.EncForge
 public import CslibFrontier.Crypto.Computational.FlipHeadBit
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Probability.Guessing.UniformList
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security of fresh-message encryption unforgeability (`EncForge`)
@@ -205,42 +206,34 @@ theorem succProbability_encForgeGame_keyTagXorCipher_oneQuery (n : ℕ) (hn : 1 
           (SymmetricCipher.maulCIAdversary (fun n ct => ct.take n ++ flipHeadBit (ct.drop n))
             false (fun n => 2 * n)) n)) =
       1 := by
-  have hgame : ProbComp.eval (keyTagXorCipher.encForgeGame
-      (SymmetricCipher.maulCIAdversary (fun n ct => ct.take n ++ flipHeadBit (ct.drop n))
-        false (fun n => 2 * n)) n) = PMF.pure true := by
-    simp only [SymmetricCipher.encForgeGame, SymmetricCipher.maulCIAdversary, keyTagXorCipher,
-      keyTagXorKeyGen, keyTagXorEncrypt, keyTagXorDecrypt, BitString.eval_sampleList, interp_norm,
-      pmf_norm]
-    rw [← PMF.bind_const (BitString.uniformList n) (PMF.pure true)]
-    refine PMF.bind_congr_on_support _ _ _ fun k₁ hk₁ => ?_
-    rw [← PMF.bind_const (BitString.uniformList n) (PMF.pure true)]
-    refine PMF.bind_congr_on_support _ _ _ fun k₂ hk₂ => ?_
-    simp only [SymmetricCipher.encForgeOracle, StateT.run, List.length_replicate,
-      beq_self_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
-    have hk₁Len : k₁.length = n := BitString.length_of_mem_support_uniformList hk₁
-    have hk₂Len : k₂.length = n := BitString.length_of_mem_support_uniformList hk₂
-    let pay := List.zipWith xor k₂ (List.replicate n false)
-    have hpayLen : pay.length = n := by simp [pay, hk₂Len]
-    have hflipLen : (flipHeadBit pay).length = n :=
-      (length_flipHeadBit_of_ne_nil (List.ne_nil_of_length_pos (by omega))).trans hpayLen
-    have htakeK : (k₁ ++ k₂).take n = k₁ := hk₁Len ▸ List.take_left
-    have hdropK : (k₁ ++ k₂).drop n = k₂ := hk₁Len ▸ List.drop_left
-    have htakeP : (k₁ ++ pay).take n = k₁ := hk₁Len ▸ List.take_left
-    have hdropP : (k₁ ++ pay).drop n = pay := hk₁Len ▸ List.drop_left
-    have hctLen : (k₁ ++ pay).length = 2 * n := by simp [hk₁Len, hpayLen, two_mul]
-    have hmaulLen : (k₁ ++ flipHeadBit pay).length = 2 * n := by simp [hk₁Len, hflipLen, two_mul]
-    rw [htakeK, hdropK, List.take_of_length_le hctLen.le, htakeP, hdropP]
-    simp only [hmaulLen, beq_self_eq_true, ← hk₁Len, List.take_left, List.drop_left,
-      Bool.and_self, ↓reduceIte, Option.isSome_some, Option.getD_some, Bool.true_and,
-      List.contains_cons, List.contains_nil, Bool.or_false]
-    congr 1
-    rw [Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq]
-    intro heq
-    have hinv := congrArg (List.zipWith xor k₂) heq
-    rw [BitString.zipWith_xor_self_left k₂ (flipHeadBit pay) (by rw [hk₂Len, hflipLen])] at hinv
-    exact flipHeadBit_ne_self pay (hinv.trans (by simp [pay, hk₁Len]))
-  rw [hgame]
-  simp [Game.succProbability]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  simp only [SymmetricCipher.encForgeGame, SymmetricCipher.maulCIAdversary, keyTagXorCipher,
+    keyTagXorKeyGen, keyTagXorEncrypt, keyTagXorDecrypt, interp_norm] at hb
+  supp_cases hb [SymmetricCipher.encForgeOracle, BitString.eval_sampleList, StateT.run,
+    List.length_replicate, beq_self_eq_true] with
+    ⟨_, ⟨k₁, hk₁, k₂, hk₂, rfl⟩, _, ⟨_, rfl, rfl⟩, rfl⟩
+  dsimp only
+  have hk₁Len : k₁.length = n := BitString.length_of_mem_support_uniformList hk₁
+  have hk₂Len : k₂.length = n := BitString.length_of_mem_support_uniformList hk₂
+  let pay := List.zipWith xor k₂ (List.replicate n false)
+  have hpayLen : pay.length = n := by simp [pay, hk₂Len]
+  have hflipLen : (flipHeadBit pay).length = n :=
+    (length_flipHeadBit_of_ne_nil (List.ne_nil_of_length_pos (by omega))).trans hpayLen
+  have htakeK : (k₁ ++ k₂).take n = k₁ := hk₁Len ▸ List.take_left
+  have hdropK : (k₁ ++ k₂).drop n = k₂ := hk₁Len ▸ List.drop_left
+  have htakeP : (k₁ ++ pay).take n = k₁ := hk₁Len ▸ List.take_left
+  have hdropP : (k₁ ++ pay).drop n = pay := hk₁Len ▸ List.drop_left
+  have hctLen : (k₁ ++ pay).length = 2 * n := by simp [hk₁Len, hpayLen, two_mul]
+  have hmaulLen : (k₁ ++ flipHeadBit pay).length = 2 * n := by simp [hk₁Len, hflipLen, two_mul]
+  rw [htakeK, hdropK, List.take_of_length_le hctLen.le, htakeP, hdropP]
+  simp only [hmaulLen, beq_self_eq_true, ← hk₁Len, List.take_left, List.drop_left,
+    Bool.and_self, ↓reduceIte, Option.isSome_some, Option.getD_some, Bool.true_and,
+    List.contains_cons, List.contains_nil, Bool.or_false, Bool.not_eq_true',
+    beq_eq_false_iff_ne, ne_eq]
+  intro heq
+  have hinv := congrArg (List.zipWith xor k₂) heq
+  rw [BitString.zipWith_xor_self_left k₂ (flipHeadBit pay) (by rw [hk₂Len, hflipLen])] at hinv
+  exact flipHeadBit_ne_self pay (hinv.trans (by simp [pay, hk₁Len]))
 
 /-- At `n = 0`, the same `1`-query mauling adversary fails with probability `0` (`flipHeadBit [] =
 [true]` has length `1 ≠ 2 * 0`, so `keyTagXorDecrypt 0 k [true] = none`), showing `1 ≤ n` is
@@ -251,19 +244,12 @@ theorem succProbability_encForgeGame_keyTagXorCipher_oneQuery_zero :
           (SymmetricCipher.maulCIAdversary (fun n ct => ct.take n ++ flipHeadBit (ct.drop n))
             false (fun n => 2 * n)) 0)) =
       0 := by
-  have hgame : ProbComp.eval (keyTagXorCipher.encForgeGame
-      (SymmetricCipher.maulCIAdversary (fun n ct => ct.take n ++ flipHeadBit (ct.drop n))
-        false (fun n => 2 * n)) 0) = PMF.pure false := by
-    simp only [SymmetricCipher.encForgeGame, SymmetricCipher.maulCIAdversary, keyTagXorCipher,
-      keyTagXorKeyGen, keyTagXorEncrypt, keyTagXorDecrypt, BitString.eval_sampleList, interp_norm,
-      pmf_norm]
-    rw [← PMF.bind_const (BitString.uniformList 0) (PMF.pure false)]
-    refine PMF.bind_congr_on_support _ _ _ fun k₁ _ => ?_
-    rw [← PMF.bind_const (BitString.uniformList 0) (PMF.pure false)]
-    refine PMF.bind_congr_on_support _ _ _ fun k₂ _ => ?_
-    simp [SymmetricCipher.encForgeOracle, StateT.run, flipHeadBit]
-  rw [hgame]
-  simp [Game.succProbability]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  simp only [SymmetricCipher.encForgeGame, SymmetricCipher.maulCIAdversary, keyTagXorCipher,
+    keyTagXorKeyGen, keyTagXorEncrypt, keyTagXorDecrypt, interp_norm] at hb
+  supp_cases hb [SymmetricCipher.encForgeOracle, StateT.run, List.length_replicate,
+    beq_self_eq_true]
+  simp [flipHeadBit]
 
 private theorem isOraclePPT_flipHeadMaul :
     IsOraclePPT encBits

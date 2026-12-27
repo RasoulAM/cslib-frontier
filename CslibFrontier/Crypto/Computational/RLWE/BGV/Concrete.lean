@@ -16,6 +16,8 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Probability.IID
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.IID.Event
@@ -25,6 +27,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Finite-Control Security, Noise Margins, and Breaks for BGV
@@ -760,11 +763,6 @@ def nonCoprimeModGDistinguisher (g : ℕ) : Distinguisher := fun _ word =>
   pure ((rows.all fun row => decide (row.headD 0 % g = 0)) &&
     decide (p.2.headD 0 % g = 1 % g))
 
-private theorem advantage_eq_of_apply_true_zero {g₁ g₂ : Game} {c : ℝ≥0}
-    (h₁ : g₁ true = (c : ℝ≥0∞)) (h₂ : g₂ true = 0) :
-    Game.advantage g₁ g₂ = c := by
-  simp [Game.advantage, Game.succProbability, h₁, h₂, NNReal.nnDist_eq]
-
 private theorem isPPT_colHeadPred {rowPred headPred : ℕ → Bool}
     (hrow : ComputableInPolyTime rowPred encNat encBool)
     (hheadPred : ComputableInPolyTime headPred encNat encBool) :
@@ -855,18 +853,18 @@ theorem advantage_nonCoprimeModGDistinguisher_eq (d q t : ℕ → ℕ) [∀ κ, 
           (fun k => polyLaw (error k)) (fun _ => 0) κ) (nonCoprimeModGDistinguisher g κ)) =
       ((g : ℝ≥0) ^ (d κ))⁻¹ := by
   have : NeZero (t κ) := ⟨ht_pos.ne'⟩
-  refine advantage_eq_of_apply_true_zero ?_ ?_
-  · simp only [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw, pmf_norm,
-      eval_nonCoprimeModG_on_encryptMod hg hgt hgq hd ht_pos, Negacyclic.coeffs_one, ↓reduceIte,
-      ZMod.val_one_eq_one_mod, Nat.mod_mod_of_dvd _ hgt, decide_true, Bool.and_true,
-      PMF.bind_const, Cslib.Probability.PMF.bind_pure_decide_apply_true,
-      prob_uniform_mask_mod_dvd hg hgq,
-      ENNReal.coe_inv (pow_ne_zero (d κ) (Nat.cast_ne_zero.mpr (show g ≠ 0 by omega))),
-      ENNReal.coe_pow, ENNReal.coe_natCast]
-  · simp only [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw, pmf_norm,
-      eval_nonCoprimeModG_on_encryptMod hg hgt hgq hd ht_pos, Negacyclic.coeffs_zero,
-      Pi.zero_apply, ZMod.val_zero, Nat.zero_mod, Nat.mod_eq_of_lt hg, zero_ne_one, decide_false,
-      Bool.and_false, PMF.bind_const, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte]
+  rw [Game.advantage_comm, Game.advantage, Game.succProbability_eq_zero_of_support fun b hb => by
+    supp_cases hb [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw, pmf_norm,
+      eval_nonCoprimeModG_on_encryptMod hg hgt hgq hd ht_pos]
+    simp [Nat.mod_eq_of_lt hg]]
+  simp only [NNReal.nnDist_eq, zero_tsub, tsub_zero, max_eq_right zero_le,
+    Game.succProbability_eq_iff_apply_true_eq, distinguishingGame_eq_bind, encodedEnsemble,
+    ciphertextLaw, encryptLaw, pmf_norm, eval_nonCoprimeModG_on_encryptMod hg hgt hgq hd ht_pos,
+    Negacyclic.coeffs_one, ↓reduceIte, ZMod.val_one_eq_one_mod, Nat.mod_mod_of_dvd _ hgt,
+    decide_true, Bool.and_true, PMF.bind_const, Cslib.Probability.PMF.bind_pure_decide_apply_true,
+    prob_uniform_mask_mod_dvd hg hgq,
+    ENNReal.coe_inv (pow_ne_zero (d κ) (Nat.cast_ne_zero.mpr (show g ≠ 0 by omega))),
+    ENNReal.coe_pow, ENNReal.coe_natCast]
 
 /-- Single `κ`- and `ε`-independent polynomial `ControlProfile` refuting finite-control BGV
 indistinguishability whenever `1 < g` divides both `t κ` and `q κ` (`0 < d κ`, `0 < t κ`, and
@@ -921,17 +919,13 @@ theorem advantage_bgv_zeroTargetDistinguisher (d q t : ℕ → ℕ) [∀ κ, NeZ
         (distinguishingGame (encodedEnsemble d q t (fun _ => polyLaw (PMF.pure 0))
           (fun _ => polyLaw (PMF.pure 0)) (fun _ => 1) κ) (zeroTargetDistinguisher κ)) = 1 := by
   have : NeZero (t κ) := ⟨by omega⟩
-  refine advantage_eq_of_apply_true_zero (c := 1) ?_ ?_
-  · simp only [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
-      polyLaw_pure_zero, pmf_norm, ProbComp.eval_pure, zeroTargetDistinguisher,
-      encodeCiphertext_headD_eq hd, encryptMod, mul_zero, smul_zero, add_zero,
-      centerLiftPoly_zero_eq, map_zero, Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.val_zero,
-      decide_true, PMF.bind_const, PMF.pure_apply_self, ENNReal.coe_one]
-  · simp only [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
-      polyLaw_pure_zero, pmf_norm, ProbComp.eval_pure, zeroTargetDistinguisher,
-      encodeCiphertext_headD_eq hd, encryptMod, mul_zero, smul_zero, add_zero, zero_add,
-      castPoly_centerLiftPoly_one_coeff_zero_val (d := d κ) hd ht hq, one_ne_zero, decide_false,
-      PMF.bind_const, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  all_goals
+    supp_cases hb [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
+      polyLaw_pure_zero, pmf_norm, zeroTargetDistinguisher, encodeCiphertext_headD_eq hd,
+      encryptMod, mul_zero, smul_zero, add_zero, zero_add]
+  · simp [centerLiftPoly_zero_eq]
+  · simp only [castPoly_centerLiftPoly_one_coeff_zero_val hd ht hq, one_ne_zero, decide_false]
 
 /-- Single `κ`- and `ε`-independent polynomial `ControlProfile` refuting finite-control BGV
 indistinguishability under zero secret and zero error whenever `0 < d κ`, `2 ≤ t κ`, `2 ≤ q κ`,
@@ -993,19 +987,20 @@ theorem advantage_bgv_zeroNoise_maskAndBodyZero (d q t : ℕ → ℕ) [∀ κ, N
         (distinguishingGame (encodedEnsemble d q t (fun k => polyLaw (secret k))
           (fun _ => polyLaw (PMF.pure 0)) (fun _ => 1) κ) (maskAndBodyZeroDistinguisher κ)) =
       ((q κ : ℝ≥0) ^ (d κ))⁻¹ := by
-  refine advantage_eq_of_apply_true_zero ?_ ?_
-  · simp only [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
-      polyLaw_pure_zero, pmf_norm, eval_maskAndBodyZero_on_zeroNoise hd, centerLiftPoly_zero_eq,
-      map_zero, Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.val_zero, decide_true, Bool.and_true,
-      PMF.bind_const, Cslib.Probability.PMF.bind_pure_decide_apply_true,
-      show {a : Negacyclic (ZMod (q κ)) (d κ) | a = 0} = {0} from rfl,
-      PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply]
-    simp [Fintype.card_congr Negacyclic.coeffsEquiv, ZMod.card,
-      ENNReal.coe_inv (pow_ne_zero _ (Nat.cast_ne_zero.mpr (NeZero.ne (q κ))))]
-  · simp only [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
-      polyLaw_pure_zero, pmf_norm, eval_maskAndBodyZero_on_zeroNoise hd,
-      castPoly_centerLiftPoly_one_coeff_zero_val (d := d κ) hd ht hq, one_ne_zero, decide_false,
-      Bool.and_false, PMF.bind_const, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte]
+  rw [Game.advantage_comm, Game.advantage, Game.succProbability_eq_zero_of_support fun b hb => by
+    supp_cases hb [distinguishingGame_eq_bind, encodedEnsemble, ciphertextLaw, encryptLaw,
+      polyLaw_pure_zero, pmf_norm, eval_maskAndBodyZero_on_zeroNoise hd]
+    simp only [castPoly_centerLiftPoly_one_coeff_zero_val hd ht hq, one_ne_zero, decide_false,
+      Bool.and_false]]
+  simp only [NNReal.nnDist_eq, zero_tsub, tsub_zero, max_eq_right zero_le,
+    Game.succProbability_eq_iff_apply_true_eq, distinguishingGame_eq_bind, encodedEnsemble,
+    ciphertextLaw, encryptLaw, polyLaw_pure_zero, pmf_norm, eval_maskAndBodyZero_on_zeroNoise hd,
+    centerLiftPoly_zero_eq, map_zero, Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.val_zero,
+    decide_true, Bool.and_true, PMF.bind_const, Cslib.Probability.PMF.bind_pure_decide_apply_true,
+    show {a : Negacyclic (ZMod (q κ)) (d κ) | a = 0} = {0} from rfl,
+    PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply]
+  simp [Fintype.card_congr Negacyclic.coeffsEquiv, ZMod.card,
+    ENNReal.coe_inv (pow_ne_zero _ (Nat.cast_ne_zero.mpr (NeZero.ne (q κ))))]
 
 /-- Single `κ`- and `ε`-independent polynomial `ControlProfile` refuting finite-control BGV
 indistinguishability without error noise whenever `0 < d κ`, `2 ≤ t κ`, `2 ≤ q κ`, and

@@ -16,6 +16,7 @@ public import CslibFrontier.Crypto.Computational.SIS.Hermite.Concrete
 public import CslibFrontier.Crypto.Game.Concrete
 
 import CslibFrontier.Crypto.Computational.LWE.Module.ControlUpTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.InversePolynomial
@@ -26,6 +27,7 @@ import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Finite-Control Security and Parameter Breaks for BDLOP
@@ -838,12 +840,9 @@ theorem succProbability_bdlopBindingExperiment_systematicBreak
     (hslk : 0 < n_b κ → q κ / 2 ≤ β_r κ) :
     Game.succProbability (ProbComp.eval (bdlopBindingExperiment (β_f κ) (β_r κ)
       (bdlopSystematicKeyBindingAdversary n_b l k_s d q κ))) = 1 := by
-  unfold bdlopBindingExperiment
-  simp only [bdlopSystematicKeyBindingAdversary, hl, ↓reduceDIte, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.pure_bind]
-  refine Game.succProbability_bind_eq_of_support _ fun A₁_right _ =>
-    Game.succProbability_bind_eq_of_support _ fun A₂_right _ =>
-      Game.succProbability_eq_one_iff.mpr ?_
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [bdlopBindingExperiment, bdlopSystematicKeyBindingAdversary, hl, ↓reduceDIte] with
+    ⟨A₁_right, A₂_right, rfl⟩
   let key := bdlopSystematicKey A₁_right A₂_right
   let r₁ : Fin (n_b κ + (l κ + k_s κ)) → Fin (d κ) → ℤ := fun j t =>
     if hj : j.val < n_b κ then (key.A₁ ⟨j.val, hj⟩ ⟨n_b κ, by omega⟩ t).valMinAbs else 0
@@ -870,7 +869,6 @@ theorem succProbability_bdlopBindingExperiment_systematicBreak
     simp only [m₂, Pi.zero_apply] at hv
     have : Fact (1 < q κ) := ⟨by omega⟩
     exact one_ne_zero (neg_eq_zero.mp hv.symm)
-  refine congrArg PMF.pure ?_
   classical exact decide_eq_true ⟨hm, ho₁, ho₂⟩
 
 /-- Single `κ`-, `β_f`-, `β_r`-, and `ε`-independent polynomial `ControlProfile` refuting
@@ -1037,7 +1035,7 @@ private lemma bdlopT2ZeroDistinguisher_eval_uniform
   rw [PMF.bind_apply]
   simp_rw [hinner, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
 
-private lemma bdlopT2ZeroDistinguisher_eval_hiding
+private lemma bdlopT2ZeroDistinguisher_support_hiding
     (n_b l k_s d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (r₁Law : (κ : ℕ) → PMF (Fin (n_b κ) → Fin (d κ) → ZMod (q κ)))
     (r₂Law : (κ : ℕ) → PMF (Fin (l κ) → Fin (d κ) → ZMod (q κ)))
@@ -1045,44 +1043,21 @@ private lemma bdlopT2ZeroDistinguisher_eval_hiding
     (m : (κ : ℕ) → Fin (l κ) → Fin (d κ) → ZMod (q κ))
     (κ : ℕ) (hl : 0 < l κ) (hd : 0 < d κ)
     (hr₂ : r₂Law κ = PMF.pure 0) (hdeg : k_s κ = 0 ∨ r₃Law κ = PMF.pure 0) :
-    distinguishingGame (bdlopHidingEnsemble n_b l k_s d q r₁Law r₂Law r₃Law m κ)
-      (bdlopT2ZeroDistinguisher κ) true =
-      if m κ ⟨0, hl⟩ ⟨0, hd⟩ = 0 then 1 else 0 := by
-  have hev (A₁_r : Matrix (Fin (n_b κ)) (Fin (l κ + k_s κ)) (Fin (d κ) → ZMod (q κ)))
-      (A₂_r : Matrix (Fin (l κ)) (Fin (k_s κ)) (Fin (d κ) → ZMod (q κ)))
-      (r₁ : Fin (n_b κ) → Fin (d κ) → ZMod (q κ))
-      (r₃ : Fin (k_s κ) → Fin (d κ) → ZMod (q κ)) (hz : k_s κ = 0 ∨ r₃ = 0) :
-      bdlopT2ZeroDistinguisher κ (encProd encBits encBits
-        (encodeBDLOPKey (bdlopSystematicKey A₁_r A₂_r),
-          encodeBDLOPCom (bdlopCommit (bdlopSystematicKey A₁_r A₂_r)
-            (Fin.append r₁ (Fin.append 0 r₃)) (m κ)))) =
-        pure (decide (m κ ⟨0, hl⟩ ⟨0, hd⟩ = 0)) := by
-    have hzero : moduleSISMap A₂_r r₃ = 0 := by
-      rcases hz with hk0 | rfl
-      · have : IsEmpty (Fin (k_s κ)) := ⟨fun j => absurd j.isLt (by omega)⟩
-        funext i t; simp [moduleSISMap]
-      · exact moduleSISMap_zero A₂_r
-    have hev' (w : List Bool) :
-        bdlopT2ZeroDistinguisher κ w =
-          pure (decide (((bdlopDecodeT2 w).headD []).headD 0 = 0)) := rfl
-    simp only [hev', bdlopDecodeT2_encode, bdlop_commit_t2_eq, hzero, zero_add,
-      headD_headD_ofFn hl hd, ZMod.val_eq_zero]
-  simp only [distinguishingGame_eq_bind, bdlopHidingEnsemble, bdlopSystematicKeyLaw, hr₂,
-    PMF.monad_bind_eq_bind, PMF.pure_bind]
-  have hconst (A₁_r : Matrix (Fin (n_b κ)) (Fin (l κ + k_s κ)) (Fin (d κ) → ZMod (q κ)))
-      (A₂_r : Matrix (Fin (l κ)) (Fin (k_s κ)) (Fin (d κ) → ZMod (q κ)))
-      (r₁ : Fin (n_b κ) → Fin (d κ) → ZMod (q κ)) :
-      ((r₃Law κ).bind fun r₃ => ProbComp.eval (bdlopT2ZeroDistinguisher κ
-        (encProd encBits encBits (encodeBDLOPKey (bdlopSystematicKey A₁_r A₂_r),
-          encodeBDLOPCom (bdlopCommit (bdlopSystematicKey A₁_r A₂_r)
-            (Fin.append r₁ (Fin.append 0 r₃)) (m κ)))))) =
-      PMF.pure (decide (m κ ⟨0, hl⟩ ⟨0, hd⟩ = 0)) := by
+    ∀ b ∈ (distinguishingGame (bdlopHidingEnsemble n_b l k_s d q r₁Law r₂Law r₃Law m κ)
+        (bdlopT2ZeroDistinguisher κ)).support,
+      b = decide (m κ ⟨0, hl⟩ ⟨0, hd⟩ = 0) := by
+  intro b hb
+  supp_cases hb [distinguishingGame_eq_bind, bdlopHidingEnsemble, bdlopSystematicKeyLaw, hr₂,
+    bdlopT2ZeroDistinguisher] with ⟨_, ⟨_, ⟨A₁_r, A₂_r, rfl⟩, r₁, _, r₃, hr₃, rfl⟩, rfl⟩
+  have hzero : moduleSISMap A₂_r r₃ = 0 := by
     rcases hdeg with hk0 | hr3
-    · simp_rw [hev A₁_r A₂_r r₁ _ (Or.inl hk0), ProbComp.eval_pure, PMF.bind_const]
-    · rw [hr3, PMF.pure_bind, hev A₁_r A₂_r r₁ 0 (Or.inr rfl), ProbComp.eval_pure]
-  simp only [pmf_norm, Function.comp_def, hconst, PMF.bind_const, PMF.pure_apply,
-    eq_comm (a := true)]
-  by_cases hm0 : m κ ⟨0, hl⟩ ⟨0, hd⟩ = 0 <;> simp [hm0]
+    · have : IsEmpty (Fin (k_s κ)) := ⟨fun j => absurd j.isLt (by omega)⟩
+      funext i t
+      simp [moduleSISMap]
+    · rw [hr3, PMF.mem_support_pure_iff] at hr₃
+      exact hr₃ ▸ moduleSISMap_zero A₂_r
+  simp only [bdlopDecodeT2_encode, bdlop_commit_t2_eq, hzero, zero_add,
+    headD_headD_ofFn hl hd, ZMod.val_eq_zero]
 
 /-- Exact uniform-vs-real advantage `1 - (q κ)⁻¹` of `bdlopT2ZeroDistinguisher` when hiding
 randomness `r₂ = 0`, `(k_s = 0 ∨ r₃ = 0)`, and `m ⟨0, hl⟩ ⟨0, hd⟩ = 0`, regardless of `r₁`. -/
@@ -1101,14 +1076,10 @@ theorem advantage_bdlopT2ZeroDistinguisher_eq
         (distinguishingGame (bdlopUniformEnsemble n_b l k_s d q κ)
           (bdlopT2ZeroDistinguisher κ)) =
       1 - (q κ : ℝ≥0)⁻¹ := by
-  have hhh := bdlopT2ZeroDistinguisher_eval_hiding n_b l k_s d q r₁Law r₂Law r₃Law m κ hl hd hr₂
-    hdeg
-  simp only [hm, ↓reduceIte] at hhh
+  have hhn := Game.succProbability_eq_one_of_support fun b hb =>
+    (bdlopT2ZeroDistinguisher_support_hiding n_b l k_s d q r₁Law r₂Law r₃Law m κ hl hd hr₂ hdeg
+      b hb).trans (decide_eq_true hm)
   have hu := bdlopT2ZeroDistinguisher_eval_uniform n_b l k_s d q κ hl hd
-  have hhn : Game.succProbability (distinguishingGame
-      (bdlopHidingEnsemble n_b l k_s d q r₁Law r₂Law r₃Law m κ)
-      (bdlopT2ZeroDistinguisher κ)) = 1 := by
-    rw [Game.succProbability, hhh, ENNReal.toNNReal_one]
   have hun : Game.succProbability (distinguishingGame (bdlopUniformEnsemble n_b l k_s d q κ)
       (bdlopT2ZeroDistinguisher κ)) = (q κ : ℝ≥0)⁻¹ := by
     rw [Game.succProbability, hu, ← ENNReal.coe_natCast,
@@ -1132,12 +1103,11 @@ theorem advantage_bdlopT2ZeroDistinguisher_pair_eq_one
           (bdlopT2ZeroDistinguisher κ))
         (distinguishingGame (bdlopHidingEnsemble n_b l k_s d q r₁Law r₂Law r₃Law m₁ κ)
           (bdlopT2ZeroDistinguisher κ)) = 1 := by
-  have h0 := bdlopT2ZeroDistinguisher_eval_hiding n_b l k_s d q r₁Law r₂Law r₃Law m₀ κ hl hd
-    hr₂ hdeg
-  have h1 := bdlopT2ZeroDistinguisher_eval_hiding n_b l k_s d q r₁Law r₂Law r₃Law m₁ κ hl hd
-    hr₂ hdeg
-  simp only [hm₀, ↓reduceIte] at h0; simp only [hm₁, ↓reduceIte] at h1
-  rw [Game.advantage, Game.succProbability, Game.succProbability, h0, h1]; simp
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => (bdlopT2ZeroDistinguisher_support_hiding n_b l k_s d q r₁Law r₂Law r₃Law m₀ κ hl hd
+      hr₂ hdeg b hb).trans (decide_eq_true hm₀))
+    (fun b hb => (bdlopT2ZeroDistinguisher_support_hiding n_b l k_s d q r₁Law r₂Law r₃Law m₁ κ hl hd
+      hr₂ hdeg b hb).trans (decide_eq_false hm₁))
 
 /-- Single `κ`- and `ε`-independent polynomial `ControlProfile` refuting
 `WithinDistinguisherControl` uniform BDLOP hiding whenever `0 < l κ`, `0 < d κ`, `r₂ = 0`,

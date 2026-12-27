@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.ThresholdElGamal.Scheme
 public import CslibFrontier.Crypto.Protocols.Threshold.Coalition
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.FourHop
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -1031,37 +1032,30 @@ theorem advantage_corruptCoalitionBitAdversary_eq_one (F : DecodablePrimeOrderGr
         (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
           F.toPrimeOrderGroupFamily.encodeBit d)
         (corruptCoalitionBitAdversary F d) true n)) = 1 := by
-  have hside (b : Bool) : ProbComp.eval (gameOn (fun _ _ _ _ => true)
+  have hside (b : Bool) : ∀ out ∈ (ProbComp.eval (gameOn (fun _ _ _ _ => true)
       (thresholdElGamalKeyGenProb F.toPrimeOrderGroupFamily d params corrupt)
       (thresholdElGamalEncryptProb F.toPrimeOrderGroupFamily
         F.toPrimeOrderGroupFamily.encodeBit d)
-      (corruptCoalitionBitAdversary F d) b n) = PMF.pure b := by
-    simp only [gameOn, corruptCoalitionBitAdversary, ite_true, pmf_norm]
-    refine (PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_).trans (PMF.bind_const _ _)
-    supp_cases hkeys [thresholdElGamalKeyGenProb, thresholdKeyGenWord] with
-      ⟨_, ⟨coeffs, hrep, rfl⟩, rfl⟩
-    rw [ProbComp.mem_support_replicate_iff] at hrep
-    simp only [thresholdElGamalEncryptProb, extractJointKeyWord_encAdversaryView, pmf_norm]
+      (corruptCoalitionBitAdversary F d) b n)).support, out = b := by
+    intro out hout
+    supp_cases hout [gameOn, corruptCoalitionBitAdversary, thresholdElGamalKeyGenProb,
+      thresholdKeyGenWord, thresholdElGamalEncryptProb] with
+      ⟨_, ⟨_, ⟨coeffs, hrep, rfl⟩, rfl⟩, _, ⟨β, _, rfl⟩, rfl⟩
+    simp only [extractJointKeyWord_encAdversaryView]
     simp only [encAdversaryView_apply, encPublicKey_apply, encProd_apply,
       dropDelimited_delimit_append, undelimit_delimit_append, decodeThresholdParams_enc,
       decodePartyShares_encList, encCiphertext_apply, encBits_apply]
-    refine (PMF.bind_congr_on_support _ _ _ fun β _ => ?_).trans (PMF.bind_const _ _)
     obtain ⟨dShares, hmapM, hdec⟩ := Option.bind_eq_some_iff.mp
-      (thresholdDecrypt_dealKeySharesWord_eq F (d n) (params n) hvalid (corrupt n)
-        hnodup hbound hge coeffs hrep.1 (F.toPrimeOrderGroupFamily.bitElement (d n) b) β)
+      (thresholdDecrypt_dealKeySharesWord_eq F (d n) (params n) hvalid (corrupt n) hnodup hbound hge
+        coeffs ((ProbComp.mem_support_replicate_iff _ _ _).mp hrep).1
+        (F.toPrimeOrderGroupFamily.bitElement (d n) b) β)
     have hflat := flatMap_toList_of_mapM_eq_some hmapM
     have hpar : (dealKeySharesWord F.toPrimeOrderGroupFamily (d n) (params n)
         coeffs).publicKey.params = params n := rfl
-    cases b
-    · simp only [Bool.false_eq_true, ↓reduceIte,
-        PrimeOrderGroupFamily.encodeBit_eq_encode_bitElement, hpar, hflat, hdec]
-      simp [beq_false_of_ne (fun heq => Bool.false_ne_true
-        (F.toPrimeOrderGroupFamily.bitElement_injective (d n)
-          (F.toPrimeOrderGroupFamily.encode_injective (d n) (Option.some.inj heq))))]
-    · simp only [↓reduceIte, PrimeOrderGroupFamily.encodeBit_eq_encode_bitElement, hpar, hflat,
-        hdec, beq_self_eq_true]
-  rw [hside false, hside true, Game.advantage_comm, Game.advantage_pure_false]
-  simp [Game.succProbability]
+    cases b <;> simp [PrimeOrderGroupFamily.encodeBit_eq_encode_bitElement, hpar, hflat, hdec,
+      (F.toPrimeOrderGroupFamily.encode_injective (d n)).eq_iff,
+      (F.toPrimeOrderGroupFamily.bitElement_injective (d n)).eq_iff]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true (hside false) (hside true)
 
 /-- **Threshold break boundary**: whenever `corrupt n` contains at least `(params n).threshold`
 distinct valid party indices, an explicit uniform strict-PPT adversary distinguishes bit `false`
@@ -1138,10 +1132,7 @@ theorem inv_order_le_advantage_zeroSecret_add (F : PrimeOrderGroupFamily) (d₀ 
     eval_game_zeroSecret F d₀ params₀ corrupt₀ true n]
   simp only [Bool.false_and, Bool.true_and, PMF.bind_const]
   rcases Nat.eq_zero_or_pos params₀.threshold with ht0 | ht1
-  · simp only [ht0, OracleComp.replicate_zero, ProbComp.eval_pure, PMF.pure_bind, List.headD_nil,
-      Nat.cast_zero, decide_true]
-    rw [Game.advantage_comm, Game.advantage_pure_false]
-    simp only [Game.succProbability, PMF.pure_apply_self, ENNReal.toNNReal_one]
+  · rw [Game.advantage_eq_one_of_support Bool.false_ne_true (by simp) (by simp [ht0])]
     exact (inv_le_one_of_one_le₀ (by exact_mod_cast (F.prime_order d₀).one_lt.le)).trans le_self_add
   · let idealZ : Game := (PMF.uniformOfFintype (ZMod (F.order d₀))).bind fun a =>
       PMF.pure (decide (0 = a))

@@ -12,11 +12,10 @@ public import CslibFrontier.Crypto.Computational.Encryption.CCA.Malleability
 public import CslibFrontier.Crypto.Computational.Encryption.Authenticated.Malleability
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -313,19 +312,14 @@ theorem advantage_hybridCCA_leakyKEM_eq_one (E : SymmetricCipher) {n : ℕ} (hn 
         (hybridDecrypt ctSpace decaps E.decrypt)
         (leakyKEMBreakAdversary E) true n)) = 1 := by
   intro keyGen encaps
-  have hside (bit : Bool) : ProbComp.eval (cca2GameOn
-      (fun n _ m0 m1 => (m0.length == n) && (m1.length == n)) encBits keyGen
-      (hybridEncrypt encaps E.encrypt) (hybridDecrypt ctSpace decaps E.decrypt)
-      (leakyKEMBreakAdversary E) bit n) = PMF.pure bit := by
-    simp only [cca2GameOn, hybridEncrypt, leakyKEMBreakAdversary, keyGen, encaps,
+  rcases Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hn) with ⟨m, rfl⟩
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  all_goals
+    supp_cases hb [cca2GameOn, hybridEncrypt, leakyKEMBreakAdversary, keyGen, encaps,
       OracleComp.interpret_pure, StateT.run_pure, List.length_replicate, beq_self_eq_true,
-      Bool.and_true, ↓reduceIte, undelimit_encProd_encBits, dropDelimited_encProd_encBits, pmf_norm]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun k hk =>
-      PMF.bind_eq_pure_of_forall_mem_support fun ctD hctD => ?_
-    rw [E.decrypt_encrypt n k hk _ (by cases bit <;> exact List.length_replicate) ctD hctD]
-    rcases Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hn) with ⟨m, rfl⟩
-    cases bit <;> simp [List.replicate_succ]
-  rw [hside false, hside true, Game.advantage_pure_of_ne Bool.false_ne_true]
+      Bool.and_true, Bool.false_eq_true, undelimit_encProd_encBits,
+      dropDelimited_encProd_encBits] with ⟨_, ⟨_, ⟨k, hk, rfl⟩, ctD, hctD, rfl⟩, rfl⟩
+    simp [E.decrypt_encrypt (m + 1) k hk _ List.length_replicate ctD hctD, List.replicate_succ]
 
 private theorem map_not_ne_self {w : List Bool} (hw : 1 ≤ w.length) :
     w.map (!·) ≠ w := by
