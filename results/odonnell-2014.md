@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 91 | 0 | 25 | 0 | 20 | **66.9%** | 60.7% |
-| Theorem | 309 | 9 | 2.9% | 300 | 159 | 5 | 55 | 0 | 81 | **54.7%** | 53.1% |
+| Theorem | 309 | 9 | 2.9% | 300 | 161 | 5 | 53 | 0 | 81 | **55.3%** | 53.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 38 | 0 | 12 | 0 | 16 | **57.6%** | 26.8% |
 | Exercise | 440 | 115 | 26.1% | 325 | 108 | 3 | 30 | 0 | 184 | **34.2%** | 25.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **396** | **8** | **122** | **0** | **301** | **48.9%** | **38.8%** |
+| **All** | **1041** | **214** | **20.6%** | **827** | **398** | **8** | **120** | **0** | **301** | **49.1%** | **39.0%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 32 | 1 | 8 | 5 | **71.7%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 34 | 1 | 6 | 5 | **76.1%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **33 covered** (71.7% of formalizable; 32 direct, 1 source corrected), 8 partial, 5 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **35 covered** (76.1% of formalizable; 34 direct, 1 source corrected), 6 partial, 5 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -356,8 +356,8 @@ Audited 57 items (46 formalizable, 11 not reusable): **33 covered** (71.7% of fo
 | 4 §4.1 (Mansour), Mansour's Conjecture | Theorem | 96 | **Not reusable.** Major open conjecture in Boolean function analysis (no proof known); cannot be formalized as a theorem. |
 | 4.10, Fact 4.10 (Acceptance probability of Tribes_{w,s}) | Lemma | 96 | **Covered.** `Cslib.BitString.expect_bitVal_tribes` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean). |
 | 4.11, Definition 4.11 (Balanced Tribes_n) | Definition | 96 | **Covered.** `Cslib.BitString.tribesSize`, `Cslib.BitString.one_div_two_le_pow_tribesSize`, and `Cslib.BitString.pow_tribesSize_add_one_lt_one_div_two` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean). |
-| 4.12, Proposition 4.12 (Asymptotic parameters of Tribes_n) | Theorem | 97 | **Partial.** `Cslib.BitString.tribesSize_lt_two_pow`, `Cslib.BitString.two_pow_sub_one_le_tribesSize`, and `Cslib.BitString.abs_expect_bitVal_tribes_sub_half_le` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) give explicit non-asymptotic bounds; the exact `ln 2` asymptotics `s = ln(2) 2^w - Θ(1)` and `Pr = 1/2 - O(log n / n)` are not formalized. |
-| 4.13, Proposition 4.13 (Influences and total influence of Tribes_n) | Theorem | 97 | **Partial.** `Cslib.BitString.influence_tribes`, `Cslib.BitString.totalInfluence_tribes`, `Cslib.BitString.influence_tribes_le`, and `Cslib.BitString.log_div_le_influence_tribes` in [TribesInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesInfluence.lean) give the exact formulas and non-asymptotic `Θ(log n / n)` bounds; the sharp `(1 ± o(1)) ln n / n` asymptotic constant is not formalized. |
+| 4.12, Proposition 4.12 (Asymptotic parameters of Tribes_n) | Theorem | 97 | **Covered.** [TribesAsymptotics.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesAsymptotics.lean) bounds `(ln 2) 2^w − s` between `1/4` and `1 + ln 2` at every width, with length deficit between `w/4` and `(1 + ln 2) w`. It proves the consecutive-length ratio, the additive width asymptotic and `n/(2^w ln n) → 1`. At every positive width the true probability lies between `1/2 − ln(n)/n` and `1/2`. |
+| 4.13, Proposition 4.13 (Influences and total influence of Tribes_n) | Theorem | 97 | **Covered.** `eventually_influence_tribes_div_log` and `tendsto_totalInfluence_tribes_div_log` in [TribesAsymptotics.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesAsymptotics.lean) prove the sharp leading constant one for all coordinates uniformly and for total influence. |
 | 4 §4.2 (KKL preview), Kahn–Kalai–Linial (KKL) Theorem (preview statement) | Theorem | 97 | **Not reusable.** Forward preview of the KKL Theorem, which is proved and tracked in full in Chapter 9 (§9.6, p. 265); excluded here to avoid double-counting. |
 | 4.14, Proposition 4.14 (Exact Fourier coefficients of Tribes_{w,s}) | Theorem | 97 | **Covered.** `Cslib.BitString.fourierCoeff_signVal_tribes_empty` and `Cslib.BitString.fourierCoeff_signVal_tribes_of_ne_empty` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) (registered `odonnell-tribes-fourier-coefficients`). |
 | 4.15, Definition 4.15 (δ-random subset and δ-random restriction) | Definition | 98 | **Covered.** `rpWeight` in [PartialAssignment/RandomRestriction.lean](../CslibFrontier/Foundations/Data/BitString/PartialAssignment/RandomRestriction.lean) uses independent weights δ, (1−δ)/2 and (1−δ)/2. `sum_rpWeight_mul_eq_sum_expect` in [BooleanAnalysis/RandomRestriction.lean](../CslibFrontier/Foundations/BooleanAnalysis/RandomRestriction.lean) proves equivalence to choosing a δ-random subset first and fixing its complement uniformly. |
