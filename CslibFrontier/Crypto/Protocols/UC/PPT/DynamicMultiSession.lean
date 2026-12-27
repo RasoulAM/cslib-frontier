@@ -561,29 +561,6 @@ private theorem isOraclePPTOn_dynHopWordHandler {SID : Type} [DecidableEq SID]
         (by realize_ppt) hFwdStep hRealStep)).congr fun y _ _ _ => ?_
   simp only [dynHopWordHandler, allocOf, decide_eq_true_eq]
 
-private theorem runWith_empty_eq_map_run {α : Type}
-    (p : FunctionOracleComp WordInterface.empty.Channel α) :
-    ProbOracleComp.runWith (State := Unit)
-        (fun q : WordInterface.empty.Channel × List Bool => q.1.elim) p () =
-      (ProbComp.eval (p.run (fun _ => pure []))).map (·, ()) := by
-  induction p using OracleComp.induction with
-  | pure a =>
-    change ProbOracleComp.runWith (State := Unit) _ (pure a) () =
-      (ProbComp.eval ((pure a : FunctionOracleComp WordInterface.empty.Channel α).run _)).map
-        (·, ())
-    simp only [ProbOracleComp.runWith_pure, ProbOracleComp.run_pure, ProbComp.eval_pure,
-      PMF.pure_map]
-  | query_bind q cont ih =>
-    rcases q with k | ⟨e, _⟩
-    · have hk : PFunctor.FreeM.bind (OracleComp.query (Sum.inl k :
-            ℕ ⊕ (WordInterface.empty.Channel × List Bool))) cont =
-          (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) := rfl
-      simp only [hk, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-        ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind, PMF.map_bind,
-        PMF.bind_map]
-      exact congrArg (PMF.bind _) (funext fun a => ih a)
-    · exact e.elim
-
 private theorem preserve_dynHopWordHandler_listSet
     {ιE : Type} {E : ιE → Type} {iE : WordInterface E}
     {M : SSP.Package OracleSpec.empty E}
@@ -1274,11 +1251,11 @@ private theorem exists_replyCap_of_real_ideal {ιE : Type} {E : ιE → Type} {i
     dsimp only [cap]; realize_ppt
   refine ⟨cap, hcap, fun e q s x hx => ?_, fun e q s x hx => ?_, fun e q w => ?_⟩
   · have h1 := hleR ⟨e.secParam, 0, ∅⟩ q s x
-      (SSP.mem_support_lowerWith_empty_of_mem_closeProgram 0 _ hx)
+      (mem_support_lowerWith_empty_of_mem_closeProgram 0 _ hx)
     have h2 := hR ⟨e.secParam, 0, ∅⟩
     dsimp only [cap] at *; omega
   · have h1 := hleI ⟨e.secParam, 0, ∅⟩ q s x
-      (SSP.mem_support_lowerWith_empty_of_mem_closeProgram 0 _ hx)
+      (mem_support_lowerWith_empty_of_mem_closeProgram 0 _ hx)
     have h2 := hI ⟨e.secParam, 0, ∅⟩
     dsimp only [cap] at *; omega
   · have h1 := hleExt ⟨e.secParam, e.replyBound, ∅⟩ q w

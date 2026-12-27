@@ -651,24 +651,6 @@ of valid plaintexts (under any public key), and decrypted plaintexts under gener
     (∀ κ keys c m, keys ∈ (E.keyGen κ).eval.support →
       E.decrypt κ keys.2 c = some m → m.length ≤ bound κ)
 
-private theorem repliesFitOn_sample {ιI ιE α β State : Type} {I : ιI → Type} {E : ιE → Type}
-    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
-    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)}
-    (pc : ProbComp α) (cont : α → ProbOracleComp E β) (s0 : m.State) (s : State)
-    (h : ∀ a ∈ pc.eval.support, RepliesFitOn m iI iE b L oracle (cont a) s0 s) :
-    RepliesFitOn m iI iE b L oracle (ProbOracleComp.sample pc >>= cont) s0 s := by
-  induction pc with
-  | pure a =>
-    change RepliesFitOn m iI iE b L oracle (Pure.pure a >>= cont) s0 s
-    rw [pure_bind]
-    exact h a (by simp)
-  | liftBind k f ih =>
-    change RepliesFitOn m iI iE b L oracle
-      (PFunctor.FreeM.liftBind (Sum.inl k) fun i => ProbOracleComp.sample (f i) >>= cont) s0 s
-    refine RepliesFitOn.coin fun i => ih i fun a ha => h a ?_
-    change a ∈ ((PMF.uniformOfFintype (Fin (k + 1))).bind fun j => ProbComp.eval (f j)).support
-    exact (PMF.mem_support_bind_iff _ _ _).mpr ⟨i, by simp, ha⟩
-
 private theorem length_pkeParty_reply_le {B : ℕ} {r : Option PKEOutput}
     (hr : match r with
       | none => True
@@ -1139,7 +1121,7 @@ private theorem repliesFitOn_fpke_sample {E : WordPKEScheme} {C : Finset (Fin 2)
     RepliesFitOn (corruptRouter C ((fpke E.validMsg E.dummy).toProtocol κ C)) WordInterface.empty
       (WordInterface.exec pkePartyPort pkeIdealNetPort) b L oracle
       (ProbOracleComp.sample c >>= k) sF sO :=
-  repliesFitOn_sample (m := corruptRouter C ((fpke E.validMsg E.dummy).toProtocol κ C)) _ _ sF sO hk
+  RepliesFitOn.bind_sample_iff.mpr hk
 
 private theorem repliesFitOn_fpke_deliver0 {E : WordPKEScheme} {B : ℕ → ℕ}
     (hKey : ∀ κ keys, keys ∈ (E.keyGen κ).eval.support → keys.1.length ≤ B κ)

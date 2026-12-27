@@ -53,7 +53,8 @@ When the callee is globally `Machine.IsReplyBounded`,
 `Machine.IsPPTFamily.comp_of_replyBounded_cost` drops the caller's steady-growth hypothesis and
 requires only a polynomially bounded per-activation `WordInterface.requestCost` budget;
 `AdversaryRequestCostBounded` packages that weaker predicate for UC adversaries (implied by
-`SteadyAdversaryAdmissible` via `SteadyAdversaryAdmissible.requestCostBounded`).
+`SteadyAdversaryAdmissible` via `SteadyAdversaryAdmissible.requestCostBounded`, and discharged
+unconditionally for `dummyAdversary` by `adversaryRequestCostBounded_dummyAdversary`).
 -/
 
 public section
@@ -1084,6 +1085,13 @@ theorem SteadyAdversaryAdmissible.requestCostBounded {n : ℕ} {NetQ NetR AdvQ A
     AdversaryRequestCostBounded net control A :=
   let ⟨budget, hbudget, hsends⟩ := h.sends
   ⟨budget, hbudget.polyBounded, hsends⟩
+
+/-- `dummyAdversary` satisfies `AdversaryRequestCostBounded` unconditionally for any network port
+`net` (`#5293`). -/
+theorem adversaryRequestCostBounded_dummyAdversary (n : ℕ) {NetQ NetR : Type}
+    (net : WordPort NetQ NetR) :
+    AdversaryRequestCostBounded net net (dummyAdversary n NetQ NetR) :=
+  (steadyAdversaryAdmissible_dummy n net).requestCostBounded
 
 /-! ### Composition via a reflexive-transitive callee step relation -/
 
