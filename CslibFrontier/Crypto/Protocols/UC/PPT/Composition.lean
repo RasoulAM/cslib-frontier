@@ -716,28 +716,26 @@ theorem PPTCertificate.isPPT_comp_of_steady (a : PPTCertificate A iJ iE)
   a.isPPT_comp_of_steady_budget d steady budget (fun p _ => K p) hbudget (by realize_ppt) sends
     (fun p _ q s y _ hy => step p q s y hy)
 
-/-- One callee step on a request of cost at most `B` lengthens the encoded state by at most the
-certificate's polynomial growth bound evaluated at `B`. -/
-private theorem PPTCertificate.state_step_le (d : PPTCertificate D iI iJ) {c e : ℕ}
-    (hG : ∀ x : PPTParam n × List Bool,
-      d.growth x.1 x.2 ≤ c * ((encProd (encPPTParam n) encBits x).length + 1) ^ e)
-    (p : PPTParam n) {B : ℕ} {q : ιJ} {s : (D p.secParam p.corrupted).State}
-    {y : J q × (D p.secParam p.corrupted).State} (hq : (iJ.request q).length + 1 ≤ B)
+/-- One callee step lengthens the encoded state by at most the certificate's growth bound. -/
+private theorem PPTCertificate.state_step_le (d : PPTCertificate D iI iJ) (p : PPTParam n)
+    {q : ιJ} {s : (D p.secParam p.corrupted).State} {y : J q × (D p.secParam p.corrupted).State}
     (hy : y ∈ OracleComp.support (ProbOracleComp.lowerWith iI p.replyBound
       (((D p.secParam p.corrupted).handle q).run s))) :
     ((d.codec p.secParam p.corrupted).enc y.2).length ≤
-      ((d.codec p.secParam p.corrupted).enc s).length +
-        c * (2 * (encPPTParam n p).length + B + 1) ^ e * ((iJ.request q).length + 1) := by
-  have hstate := d.preserve p (iJ.channel q, iJ.request q) s
+      ((d.codec p.secParam p.corrupted).enc s).length + d.growth p (iJ.request q) :=
+  d.preserve p (iJ.channel q, iJ.request q) s
     (iJ.reply q y.1, (d.codec p.secParam p.corrupted).enc y.2) (by
       unfold wordHandle
       rw [WordCodec.decode_enc, WordInterface.decodeQuery_request]
       exact OracleComp.mem_supportWith_map_iff.mpr ⟨y, hy, rfl⟩)
-  refine hstate.trans (Nat.add_le_add_left (((hG (p, iJ.request q)).trans (Nat.mul_le_mul_left c
-    (Nat.pow_le_pow_left ?_ e))).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))) _)
-  rw [length_encProd]
-  change 2 * (encPPTParam n p).length + 1 + (iJ.request q).length + 1 ≤ _
-  omega
+
+/-- A polynomial growth bound on a request word of length below `B`. -/
+theorem growth_le_of_request_le {g : PPTParam n → List Bool → ℕ} {c e : ℕ}
+    (hG : ∀ x : PPTParam n × List Bool,
+      g x.1 x.2 ≤ c * ((encProd (encPPTParam n) encBits x).length + 1) ^ e)
+    (p : PPTParam n) {B : ℕ} {w : List Bool} (hw : w.length + 1 ≤ B) :
+    g p w ≤ c * (2 * (encPPTParam n p).length + B + 1) ^ e :=
+  (hG (p, w)).trans (Nat.mul_le_mul_left c (Nat.pow_le_pow_left (by enc_len) e))
 
 /-- Variant of `PPTCertificate.isPPT_comp_of_steady` that asks only for a bound on the replies of
 the callee `D`: a reply exceeds the encoded state of `D` by at most `K p` per unit of request cost.
@@ -768,8 +766,9 @@ theorem PPTCertificate.isPPT_comp_of_steady_of_reply_le (a : PPTCertificate A iJ
     (by unfold G; realize_ppt) sends fun p w q s y hq hy => ⟨?_, ?_⟩
   · exact (reply p q s y hy).trans (Nat.add_le_add_left
       (Nat.mul_le_mul_right _ (Nat.le_add_right _ _)) _)
-  · exact (d.state_step_le hG p hq hy).trans (Nat.add_le_add_left
-      (Nat.mul_le_mul_right _ (Nat.le_add_left _ _)) _)
+  · exact (d.state_step_le p hy).trans (Nat.add_le_add_left
+      (((growth_le_of_request_le hG p hq).trans (Nat.le_add_left _ _)).trans
+        (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))) _)
 
 /-- Polytime witness for the reply cap `c * (κ + replyBound + budget + M + 1) ^ e`, where `M` is the
 length of the callee's normalized initial state word plus the state growth `extra`. -/
@@ -797,32 +796,34 @@ private theorem steadyReplyCap_poly (d : PPTCertificate D iI iJ)
   unfold encHandlerCall at h1 h2 ⊢
   realize_ppt
 
-/-- Variant of `PPTCertificate.isPPT_comp_of_steady_of_reply_le` whose reply bound may be an
-arbitrary fixed polynomial in the security parameter, the reply bound, the request, and the encoded
-callee state, rather than linear in that state. Replies never feed back into the state growth of a
-steady caller, so the reply cap of one activation stays polynomial. -/
-theorem PPTCertificate.isPPT_comp_of_steady_of_reply_poly (a : PPTCertificate A iJ iE)
+/-- Certificate form of `PPTCertificate.isPPT_comp_of_steady_of_reply_poly`: `G` bounds the state
+growth of the callee on every request that fits `budget`, and the composite grows by exactly
+`2 * a.growth + G * budget`. A bound `G` and a budget that ignore `PPTParam.replyBound` therefore
+give a composite whose growth ignores it too. -/
+theorem PPTCertificate.exists_comp_of_steady_of_reply_poly (a : PPTCertificate A iJ iE)
     (d : PPTCertificate D iI iJ)
     (steady : ∀ (p : PPTParam n) (b : ℕ) (w : List Bool),
       a.growth ⟨p.secParam, b, p.corrupted⟩ w ≤ a.growth p w)
-    (budget : PPTParam n → List Bool → ℕ)
+    (budget G : PPTParam n → List Bool → ℕ)
     (hbudget : ComputableInPolyTime (fun x : PPTParam n × List Bool => budget x.1 x.2)
+      (encProd (encPPTParam n) encBits) encUnary)
+    (hG : ComputableInPolyTime (fun x : PPTParam n × List Bool => G x.1 x.2)
       (encProd (encPPTParam n) encBits) encUnary)
     (sends : ∀ (p : PPTParam n) (req : iE.Channel × List Bool)
       (s : (A p.secParam p.corrupted).State),
       OracleComp.IsCostBounded iJ.requestCost
         (((A p.secParam p.corrupted).handle (iE.decodeQuery req.1 req.2)).run s)
         (budget p req.2))
+    (grow : ∀ (p : PPTParam n) (w : List Bool) q, (iJ.request q).length + 1 ≤ budget p w →
+      d.growth p (iJ.request q) ≤ G p w)
     (c e : ℕ)
     (reply : ∀ (p : PPTParam n) q s (y : J q × (D p.secParam p.corrupted).State),
       y ∈ OracleComp.support (ProbOracleComp.lowerWith iI p.replyBound
         (((D p.secParam p.corrupted).handle q).run s)) →
       (iJ.reply q y.1).length ≤ c * (p.secParam + p.replyBound + (iJ.request q).length +
         ((d.codec p.secParam p.corrupted).enc s).length + 1) ^ e) :
-    Machine.IsPPTFamily (fun κ C => (A κ C).comp (D κ C)) iI iE := by
-  obtain ⟨cG, eG, hG⟩ := d.growth_poly.exists_le
-  let G (p : PPTParam n) (w : List Bool) : ℕ :=
-    cG * (2 * (encPPTParam n p).length + budget p w + 1) ^ eG
+    ∃ cert : PPTCertificate (fun κ C => (A κ C).comp (D κ C)) iI iE,
+      ∀ p w, cert.growth p w = 2 * a.growth p w + G p w * budget p w := by
   let extra (p : PPTParam n) (w : List Bool) : ℕ := G p w * budget p w
   let L (p : PPTParam n) (w : List Bool) (M : ℕ) : ℕ :=
     c * (p.secParam + p.replyBound + budget p w + M + 1) ^ e
@@ -836,12 +837,13 @@ theorem PPTCertificate.isPPT_comp_of_steady_of_reply_poly (a : PPTCertificate A 
         ((d.codec p.secParam p.corrupted).enc s).length +
           G p w * ((iJ.request q).length + 1) :=
     ⟨(reply p q s y hy).trans (Nat.mul_le_mul_left c (Nat.pow_le_pow_left (by omega) e)),
-      d.state_step_le hG p hq hy⟩
-  have hcap := steadyReplyCap_poly (iE := iE) d extra budget (by unfold extra G; realize_ppt)
+      (d.state_step_le p hy).trans (Nat.add_le_add_left
+        ((grow p w q hq).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))) _)⟩
+  have hcap := steadyReplyCap_poly (iE := iE) d extra budget (by realize_ppt [extra])
     hbudget c e
   let growth (p : PPTParam n) (w : List Bool) : ℕ := 2 * a.growth p w + extra p w
   refine ⟨PPTCertificate.compOfReachable a d _ hcap ?_ growth
-    (by growth_poly [a.growth_poly]) ?_⟩
+    (by growth_poly [a.growth_poly]) ?_, fun _ _ => rfl⟩
   · rintro ⟨p, ⟨channel, request⟩, stateWord⟩ σ o t
     exact repliesFitOn_of_cost (D p.secParam p.corrupted) iI iJ p.replyBound (G p request)
       (budget p request) _ _ (fun s => ((d.codec p.secParam p.corrupted).enc s).length)
@@ -869,6 +871,35 @@ theorem PPTCertificate.isPPT_comp_of_steady_of_reply_poly (a : PPTCertificate A 
     change ((d.codec p.secParam p.corrupted).enc v.2).length ≤ _ + extra p req.2 at callee
     generalize extra p req.2 = kb at callee ⊢
     enc_len
+
+/-- Variant of `PPTCertificate.isPPT_comp_of_steady_of_reply_le` whose reply bound may be an
+arbitrary fixed polynomial in the security parameter, the reply bound, the request, and the encoded
+callee state, rather than linear in that state. Replies never feed back into the state growth of a
+steady caller, so the reply cap of one activation stays polynomial. -/
+theorem PPTCertificate.isPPT_comp_of_steady_of_reply_poly (a : PPTCertificate A iJ iE)
+    (d : PPTCertificate D iI iJ)
+    (steady : ∀ (p : PPTParam n) (b : ℕ) (w : List Bool),
+      a.growth ⟨p.secParam, b, p.corrupted⟩ w ≤ a.growth p w)
+    (budget : PPTParam n → List Bool → ℕ)
+    (hbudget : ComputableInPolyTime (fun x : PPTParam n × List Bool => budget x.1 x.2)
+      (encProd (encPPTParam n) encBits) encUnary)
+    (sends : ∀ (p : PPTParam n) (req : iE.Channel × List Bool)
+      (s : (A p.secParam p.corrupted).State),
+      OracleComp.IsCostBounded iJ.requestCost
+        (((A p.secParam p.corrupted).handle (iE.decodeQuery req.1 req.2)).run s)
+        (budget p req.2))
+    (c e : ℕ)
+    (reply : ∀ (p : PPTParam n) q s (y : J q × (D p.secParam p.corrupted).State),
+      y ∈ OracleComp.support (ProbOracleComp.lowerWith iI p.replyBound
+        (((D p.secParam p.corrupted).handle q).run s)) →
+      (iJ.reply q y.1).length ≤ c * (p.secParam + p.replyBound + (iJ.request q).length +
+        ((d.codec p.secParam p.corrupted).enc s).length + 1) ^ e) :
+    Machine.IsPPTFamily (fun κ C => (A κ C).comp (D κ C)) iI iE := by
+  obtain ⟨cG, eG, hG⟩ := d.growth_poly.exists_le
+  obtain ⟨cert, _⟩ := a.exists_comp_of_steady_of_reply_poly d steady budget
+    (fun p w => cG * (2 * (encPPTParam n p).length + budget p w + 1) ^ eG) hbudget (by realize_ppt)
+    sends (fun p w q hq => growth_le_of_request_le hG p hq) c e reply
+  exact ⟨cert⟩
 
 /-- A certificate of a family with at most one state can be given the growth bound zero, which
 does not depend on the reply bound. -/

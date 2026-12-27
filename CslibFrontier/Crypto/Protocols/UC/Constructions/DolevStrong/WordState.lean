@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.Protoc
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.Ports
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSig.PPT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BoundedTable
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListSum
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.FinFnLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Append
@@ -919,24 +920,9 @@ private theorem length_dsWordStep_le {n t : ℕ} [NeZero n] (sender : Fin n) (C 
 
 /-! ### Polynomial-time padding and total state decoder -/
 
-private theorem computable_bounded_table (f : ℕ → ℕ) :
-    ∀ M : ℕ, ComputableInPolyTime (fun x : ℕ => if x ≤ M then f x else 0) encNat encUnary
-  | 0 => by
-    have h : ComputableInPolyTime (fun x : ℕ => if x = 0 then f 0 else 0) encNat encUnary := by
-      realize_ppt
-    exact h.of_enc_eq fun x => by by_cases hx : x = 0 <;> simp [hx]
-  | M + 1 => by
-    have ih := computable_bounded_table f M
-    have h : ComputableInPolyTime
-        (fun x : ℕ => if x = M + 1 then f (M + 1) else if x ≤ M then f x else 0)
-        encNat encUnary :=
-      ComputableInPolyTime.ite_decide (by realize_ppt) (.const _) ih
-    refine h.of_enc_eq fun x => congrArg encUnary ?_
-    split_ifs <;> simp_all <;> omega
-
 private theorem computable_dsStepsLeft (n t : ℕ) :
     ComputableInPolyTime (dsStepsLeft n t) (encDSHybridState n) encUnary := by
-  have hsub := computable_bounded_table (fun r => (t + 2) - r) (t + 2)
+  have hsub := ComputableInPolyTime.binary_boundedTable (fun r => (t + 2) - r) (t + 2)
   have hsum := ComputableInPolyTime.unary_sum.comp <|
     ComputableInPolyTime.mapConst (List.finRange n)
       (f := fun (stH : DSHybridState n (List Bool)) i =>
@@ -953,7 +939,7 @@ private theorem computable_dsPotential (n t : ℕ) (sender : Fin n) :
   let E := encDSRaw n t sender
   have hsteps : ComputableInPolyTime (fun st : DSWordState n => dsStepsLeft n t st.1) E encNat :=
     ComputableInPolyTime.unary_to_binary.comp ((computable_dsStepsLeft n t).comp (.fst _ _))
-  have htab := (computable_bounded_table (fun s => dsStepFactor n t ^ s - 1)
+  have htab := (ComputableInPolyTime.binary_boundedTable (fun s => dsStepFactor n t ^ s - 1)
     (n * (t + 2))).comp hsteps
   have _ : ComputableInPolyTime
       (fun st : DSWordState n => dsStepFactor n t ^ dsStepsLeft n t st.1 - 1) E encUnary :=

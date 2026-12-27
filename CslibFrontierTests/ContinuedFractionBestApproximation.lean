@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Foundations.NumberTheory.ContinuedFractions.BestApproximation
+import CslibFrontier.Foundations.NumberTheory.ContinuedFractions.Semiconvergent
 import Mathlib.Algebra.ContinuedFractions.Computation.CorrectnessTerminating
 import Mathlib.Algebra.ContinuedFractions.Computation.TerminatesIffRat
 import Mathlib.Algebra.ContinuedFractions.TerminatedStable
@@ -15,7 +16,8 @@ import Mathlib.Data.Rat.Lemmas
 import Mathlib.Tactic.NormNum
 
 /-! Checked uses of strict best approximation: a nonterminal rational convergent, rational
-termination, integer and negative inputs, and the counterexample at index zero. -/
+termination, integer and negative inputs, and the counterexample at index zero. The last examples
+evaluate the convergent and the semiconvergent that contain every best approximation. -/
 
 set_option linter.privateModule false
 
@@ -71,3 +73,31 @@ example (r : ℚ) : ∃ N, ∀ n ≥ N, (of (r : ℝ)).convs n = (r : ℝ) := by
   exact ⟨N, fun n hn =>
     (GenContFract.of_correctness_of_terminatedAt
       (GenContFract.terminated_stable hn hN)).symm⟩
+
+/-! ### Convergents and semiconvergents
+
+For `x = 5501 / 10000 = [0; 1, 1, 4, …]` and `M = 5` the last convergent is `1 / 2`, at index `2`,
+and the semiconvergent is `(1 + 2 * 1) / (1 + 2 * 2) = 3 / 5`. The best approximation is the
+semiconvergent. -/
+
+open Cslib.ForMathlib.Rat in
+example {r : ℚ} (hr : IsBestApprox (5501 / 10000) 5 r) : r = 1 / 2 ∨ r = 3 / 5 := by
+  exact (hr.eq_convs_or_eq_semiconvergent (n := 2) (by decide +kernel)
+    (Or.inr (by decide +kernel))).imp (·.trans (by decide +kernel)) (·.trans (by decide +kernel))
+
+-- The index always exists, so the theorem applies to every rational and every positive bound.
+open Cslib.ForMathlib.Rat in
+example (x : ℚ) {M : ℕ} (hM : 0 < M) : ∃ n, (of x).dens n ≤ M ∧
+    (limitDenominator x M = (of x).convs n ∨
+      ∃ j : ℕ, limitDenominator x M = (((of x).contsAux n).a + j * (of x).nums n) /
+        (((of x).contsAux n).b + j * (of x).dens n)) := by
+  obtain ⟨n, hn, hnext⟩ := exists_dens_le_and_lt_dens_succ x hM
+  have hr := isBestApprox_limitDenominator x hM
+  exact ⟨n, hn, (hr.eq_convs_or_eq_semiconvergent hn hnext).imp_right fun h => ⟨_, h⟩⟩
+
+-- At index zero the previous continuants are `1, 0`: for `x = 1 / 10` and `M = 7` the candidates
+-- are `0` and `(1 + 7 * 0) / (0 + 7 * 1) = 1 / 7`.
+open Cslib.ForMathlib.Rat in
+example {r : ℚ} (hr : IsBestApprox (1 / 10) 7 r) : r = 0 ∨ r = 1 / 7 := by
+  exact (hr.eq_convs_or_eq_semiconvergent (n := 0) (by decide +kernel)
+    (Or.inr (by decide +kernel))).imp (·.trans (by decide +kernel)) (·.trans (by decide +kernel))

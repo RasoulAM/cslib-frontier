@@ -45,15 +45,23 @@ namespace RoundTable
 variable {Base : Type u} {X : Type v} {a : Mono Base X} {db : Results Base}
   {n k i b : ℕ} {r : Region}
 
-/-- Closed argument types available to this invocation of the batch. -/
+/-- Closed argument types available to this invocation of the batch. The
+job indexes its list of callees once for all descriptor lookups. -/
 @[expose] def inputs (table : ℕ → Slot b) (r : Region) : Pool :=
+  let ids := r.reads.toArray
   Pool.uniform (fun _ : Fin r.reads.length => (0 : Fin (b + 1)))
-    (fun j => (table (r.reads.get j)).edges)
+    (fun j => (table (ids[j.val]'(by simp [ids]))).edges)
+
+/-- Each use gets its own copy of the specified slot, in traversal order. -/
+theorem inputs_eq (table : ℕ → Slot b) (r : Region) :
+    inputs table r = Pool.uniform (fun _ : Fin r.reads.length => (0 : Fin (b + 1)))
+      (fun j => (table (r.reads.get j)).edges) := by
+  simp only [inputs, List.getElem_toArray, List.get_eq_getElem]
 
 theorem inputs_iff {ts : List (Mono Base X)} (table : ℕ → Slot b) (r : Region) :
     (inputs table r).Admits ts ↔
       List.Forall₂ (fun i t => (table i).signature.Admits t) r.reads ts := by
-  rw [inputs, Pool.uniform_admits_iff]
+  rw [inputs_eq, Pool.uniform_admits_iff]
   change List.Forall₂ Signature.Admits (List.ofFn ((Slot.signature ∘ table) ∘ r.reads.get)) ts ↔ _
   rw [← List.map_ofFn, List.ofFn_get, List.forall₂_map_left_iff]
   rfl

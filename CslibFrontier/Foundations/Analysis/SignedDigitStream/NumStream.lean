@@ -57,6 +57,8 @@ an approximation of its value. This is a pure specification; no procedure comput
 * `Cslib.SignedDigitStream.NumExpr.digits_add_val`: the digits of a scaled sum of two normalized
   expressions.
 * `Cslib.SignedDigitStream.NumExpr.digits_bind`: the digits of a substitution.
+* `Cslib.SignedDigitStream.NumExpr.digits_congr`: the digits of a plain expression read only its
+  leaves.
 -/
 
 public section
@@ -316,6 +318,22 @@ theorem digits_bind {ι κ : Type _} (x : κ → ℕ → Dig) (f : ι → NumExp
   | maximum a b => by rw [bind, digits, digits, digits_bind x f a, digits_bind x f b]
   | minimum a b => by rw [bind, digits, digits, digits_bind x f a, digits_bind x f b]
   | recip e => by rw [bind, digits, digits, digits_bind x f e]
+
+/-- **The digits of a plain expression read only its leaves**: streams that agree at the leaves
+of `p` give the same digits. -/
+theorem digits_congr {x y : ι → ℕ → Dig} {p : ι → Prop} (h : ∀ i, p i → x i = y i) :
+    ∀ {e : NumExpr ι}, e.Plain p → e.digits x = e.digits y
+  | leaf i, he => h i he
+  | const _ _, _ => rfl
+  | neg e, he => by rw [digits, digits, digits_congr h (e := e) he]
+  | add _ _ a b, he => by rw [digits, digits, digits_congr h (e := a) he.2.1,
+    digits_congr h (e := b) he.2.2]
+  | mul a b, he => by rw [digits, digits, digits_congr h (e := a) he.1,
+    digits_congr h (e := b) he.2]
+  | maximum a b, he => by rw [digits, digits, digits_congr h (e := a) he.1,
+    digits_congr h (e := b) he.2]
+  | minimum a b, he => by rw [digits, digits, digits_congr h (e := a) he.1,
+    digits_congr h (e := b) he.2]
 
 /-- The digits of the constant zero are zero. -/
 theorem digits_const_zero (x : ι → ℕ → Dig) (t : ℕ) :

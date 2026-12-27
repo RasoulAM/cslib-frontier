@@ -28,8 +28,9 @@ compression and quotient assembly during subtree construction:
    `idCompressorGenProg` to produce the compressed leaf identifier `id_d`, and updating
    `f0 := id_d` and `f2 := (qPrev <<< e.remPrev) + xR` while leaving fields `f1, f3, f4, f5` and
    all disjoint bitstream slices unchanged.
-2. **Realization and framed cost (`realizes_compressLeafLoop`, `compressLeafLoop_spec`)**: certifies
-   exact parameter-free (`¬ReadsWidth`, `work = 0`, `O(memoryCost + 1)` native instructions)
+2. **Realization and framed cost (`realizesBounded_compressLeafLoop`,
+   `compressLeafLoop_spec`)**: certifies frontier-bounded parameter-free (`¬ReadsWidth`,
+   `work = 0`, `O(memoryCost + 1)` native instructions)
    Word-RAM realization via `CompressLeafLoopPre` and establishes `Memory.FramedTriple` execution
    with `cost ≤ e.len * (idCompressorCostBound P P.depth n_clmul + 14)` and `SeedEvalReady`
    preservation.
@@ -43,8 +44,8 @@ compression and quotient assembly during subtree construction:
 
 ## Main results
 
-* `realizes_compressLeafLoop`: parameter-free `Realizes .exact` (`work = 0`) certificate for
-  `compressLeafLoopProg`.
+* `realizesBounded_compressLeafLoop`: parameter-free `RealizesBounded .exact` (`work = 0`)
+  certificate for `compressLeafLoopProg`.
 * `compressLeafLoop_spec`: framed functional, `SeedEvalReady`-preserving, and bitstream-preserving
   specification for `compressLeafLoopProg ((e, 0), e.len)`
   (`cost ≤ e.len * (idCompressorCostBound P P.depth n_clmul + 14)`).
@@ -69,7 +70,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RouterEvalProg
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.TrinomialEvalProg
 open Cslib.Probability
 
-/-! ## Section 1: Parameters, Step Program, and `Realizes` Certificate -/
+/-! ## Section 1: Parameters, Step Program, and `RealizesBounded` / `Realizes` Certificates -/
 
 /-- Runtime parameter record for `compressLeafLoopProg` on item slice `[lo, lo + len)` at leaf
 level `P.depth`. -/
@@ -140,11 +141,12 @@ private theorem itemBuf_step_pos {totalBits cap lo len i : ℕ} {e : ItemBufEnv}
   exact ⟨by stride_omega, by stride_omega, by stride_omega, by omega,
     by stride_omega, by stride_omega, by stride_omega⟩
 
-private theorem realizes_compressLeafStep :
-    Realizes .exact compressLeafStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_compressLeafStep :
+    RealizesBounded .exact compressLeafStepProg WordEncoding.encode WordEncoding.encode
       CompressLeafStepPre (fun _ _ => 0) := by
   unfold compressLeafStepProg
-  realize [realizes_readBitsAtGen, realizes_idCompressorGen, realizes_writeBitsAtGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_idCompressorGen,
+    realizesBounded_writeBitsAtGen]
   all_goals (
     rcases d with ⟨e, i⟩
     dsimp only at *
@@ -180,13 +182,14 @@ starting at item index `i`. -/
 @[irreducible] def compressLeafLoopProg : (CompressLeafEnv × ℕ) × ℕ → Memory.Prog ℕ
   | ((e, i), fuel) => iterate compressLeafStepProg e fuel i
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`compressLeafLoopProg`. -/
-theorem realizes_compressLeafLoop :
-    Realizes .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `compressLeafLoopProg`. -/
+theorem realizesBounded_compressLeafLoop :
+    RealizesBounded .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
       CompressLeafLoopPre (fun _ _ => 0) := by
   unfold compressLeafLoopProg
-  exact Realizes.iterate₀ WordEncoding.encode WordEncoding.encode realizes_compressLeafStep
+  exact RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode
+    realizesBounded_compressLeafStep
     fun ⟨_, _⟩ _ => by
       dsimp only [compressLeafStepProg]
       prog_cost [memoryCost_readBitsAtGenProg]

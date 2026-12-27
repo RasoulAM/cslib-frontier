@@ -12,10 +12,8 @@ import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.WordState
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwineConcrete
 import CslibFrontier.Crypto.Protocols.UC.PPT.AdaptiveComposition
-import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSession
 import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSessionRealize
-import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSession
-import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
+import CslibFrontier.Crypto.Protocols.UC.PPT.HetSingleSlot
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -397,14 +395,14 @@ private def trivialHetHybrid (m : ℕ) (SubIn SubOut : Fin m → Type) :
     | .inl _ => fun _ => pure (none, ())
     | .inr () => fun _ => pure ((), ()) }
 
-private theorem trivialHetHybrid_isPPT (m : ℕ) (SubIn SubOut : Fin m → Type)
+private noncomputable def trivialHetHybridCert (m : ℕ) (SubIn SubOut : Fin m → Type)
     (party : WordPort (Fin 1 × Bool) (Option Bool))
     (subParty : (j : Fin m) → WordPort (Fin 1 × SubIn j) (Option (SubOut j))) :
-    (trivialHetHybrid m SubIn SubOut).IsPPT party unitPort subParty := by
+    PPTCertificate (trivialHetHybrid m SubIn SubOut)
+      (hetMultiPartyInterface subParty) (WordInterface.protocol party unitPort) :=
   let iIn := hetMultiPartyInterface subParty
   let iOut := WordInterface.protocol party unitPort
-  refine ⟨{
-    codec := fun _ _ => unitStateCodec
+  { codec := fun _ _ => unitStateCodec
     init := isPPTOn_unitInit 1
     normalize := computable_unitNormalize 1
     growth := fun _ _ => 0
@@ -432,7 +430,13 @@ private theorem trivialHetHybrid_isPPT (m : ℕ) (SubIn SubOut : Fin m → Type)
               rfl)
     preserve := fun _ _ _ _ hres => by
       obtain ⟨⟨_, ⟨⟩⟩, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
-      exact le_rfl }⟩
+      exact le_rfl }
+
+private theorem trivialHetHybrid_isPPT (m : ℕ) (SubIn SubOut : Fin m → Type)
+    (party : WordPort (Fin 1 × Bool) (Option Bool))
+    (subParty : (j : Fin m) → WordPort (Fin 1 × SubIn j) (Option (SubOut j))) :
+    (trivialHetHybrid m SubIn SubOut).IsPPT party unitPort subParty :=
+  ⟨trivialHetHybridCert m SubIn SubOut party subParty⟩
 
 private theorem trivialHetHybrid_replyBounded (m : ℕ) (SubIn SubOut : Fin m → Type)
     (party : WordPort (Fin 1 × Bool) (Option Bool))
@@ -627,6 +631,21 @@ theorem witness_composeHetFamily_zero_isPPT :
     (trivialHetHybrid_replyBounded 0 _ _ _ _)
     (fun j => j.elim0) (fun j => j.elim0) (fun j => j.elim0) (fun j => j.elim0)
     (fun j => j.elim0)
+
+/-- `m = 0` boundary witness for `composeHetFamily_isPPT_of_steady`. -/
+theorem witness_composeHetFamily_zero_steady_isPPT :
+    let π0 : (j : Fin 0) → Protocol 1 (Fin.elim0 j) (Fin.elim0 j) (Fin.elim0 j) (Fin.elim0 j) :=
+      fun j => j.elim0
+    let party1 := partyPort 1 Bool Bool Decoder.bool Decoder.bool
+    (composeHetFamily (trivialHetHybrid 0 Fin.elim0 Fin.elim0) π0).IsPPT party1
+      (unitPort.hetMultiNet fun j : Fin 0 => WordPort.sum j.elim0 j.elim0) := by
+  let party1 := partyPort 1 Bool Bool Decoder.bool Decoder.bool
+  exact composeHetFamily_isPPT_of_steady (party := party1)
+    (subParty := fun j : Fin 0 => j.elim0) (back := fun j : Fin 0 => j.elim0)
+    (fun j => j.elim0) (trivialHetHybridCert 0 Fin.elim0 Fin.elim0 party1 fun j => j.elim0)
+    (fun _ _ _ => le_rfl) (fun _ _ => 0) (ComputableInPolyTime.const 0)
+    (fun _ ⟨ch, _⟩ _ => by cases ch <;> exact OracleComp.IsCostBounded.pure _ 0)
+    fun j => j.elim0
 
 private def hetSubTy : Fin 2 → Type
   | ⟨0, _⟩ => Bool

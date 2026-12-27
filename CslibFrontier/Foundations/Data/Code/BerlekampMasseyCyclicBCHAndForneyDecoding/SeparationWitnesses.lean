@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.RoosBCHBounds
 public import Mathlib.Algebra.Field.ZMod
 
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
+import CslibFrontier.Foundations.Algebra.Polynomial.Degree
 import CslibFrontier.Foundations.FieldTheory.Finite.ConjugateRoots
 
 /-!
@@ -106,11 +108,9 @@ private theorem exists_cyclicCodeOfGen_word_of_sum_X_pow [DecidableEq F]
     ∃ c ∈ cyclicCodeOfGen n g, c ≠ 0 ∧ cyclicWordWeight c = S.card := by
   set p : Polynomial F := ∑ k ∈ S, Polynomial.X ^ k
   have hp_deg : p = 0 ∨ p.natDegree < n := by
-    rcases eq_or_ne p 0 with h0 | hne
-    · exact Or.inl h0
-    · refine Or.inr ((Polynomial.natDegree_lt_iff_degree_lt hne).mpr
-        ((Polynomial.degree_lt_iff_coeff_zero _ _).mpr fun k hk => ?_))
-      rw [coeff_sum_X_pow, ite_eq_right fun h => not_lt_of_ge hk (hS_lt k h)]
+    apply Cslib.ForMathlib.Polynomial.degree_lt_iff_eq_zero_or_natDegree_lt.mp
+    simpa only [p, Polynomial.monomial_one_right_eq_X_pow, id_eq] using
+      Cslib.ForMathlib.Polynomial.degree_sum_monomial_lt (R := F) S id (fun _ => 1) hS_lt
   let c : Fin n → F := polyToWordF n p
   have hword : wordToPolyF c = p := wordToPolyF_polyToWordF_eq_self hp_deg
   have hci (i : Fin n) : c i = if i.val ∈ S then 1 else 0 := by

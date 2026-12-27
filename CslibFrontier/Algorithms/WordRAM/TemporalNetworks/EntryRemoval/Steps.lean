@@ -20,7 +20,7 @@ the rows of the finished time-points. The loops for negative entries are the sam
 public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 variable {n m w ws M b : ℕ} {σ : St n m} {s : Memory.State}
 
 /-- The value read for `z` while the entry for `x` and `y` is `R`. For `z = x` it may be wrong, but

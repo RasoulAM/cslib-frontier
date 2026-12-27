@@ -243,12 +243,8 @@ private theorem inDyadicSelBits_iff {L k : ℕ} (hL : L ≠ 0) {h : List Bool} (
     push Not at hge
     have hpos : 0 < v := lt_of_lt_of_le (Nat.two_pow_pos _) hge
     have hlt : Nat.log 2 v < L := Nat.log_lt_of_lt_pow hpos.ne' (BinaryField.equivFin hL y).isLt
-    have hlo : 1 ≤ v / 2 ^ Nat.log 2 v := (Nat.le_div_iff_mul_le (Nat.two_pow_pos _)).mpr
-      (by simpa using Nat.pow_log_le_self 2 hpos.ne')
-    have hhi : v / 2 ^ Nat.log 2 v < 2 := (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
-      (by simpa [pow_succ, Nat.mul_comm] using Nat.lt_pow_succ_log_self one_lt_two v)
-    have htb : v.testBit (Nat.log 2 v) = true := by
-      rw [Nat.testBit, Nat.shiftRight_eq_div_pow, show v / 2 ^ Nat.log 2 v = 1 by omega]; rfl
+    have htb : v.testBit (Nat.log 2 v) = true :=
+      Nat.log2_eq_log_two ▸ Nat.testBit_log2 hpos.ne'
     have hfalse := hall ⟨Nat.log 2 v, hlt⟩ (Nat.le_log_of_pow_le (by decide) hge)
     rw [← hv_bit ⟨Nat.log 2 v, hlt⟩, htb] at hfalse
     cases hfalse

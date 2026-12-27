@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Kolmogorov.KtNonBlackBox.TrinomialRoth
 public import CslibFrontier.Computability.Kolmogorov.KtNonBlackBox.TrinomialRothRuckenstein.SudanBox
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 public import CslibFrontier.Foundations.Data.Code.ListDecoding
+import CslibFrontier.Foundations.Data.Polynomial.CoeffList
 import CslibFrontier.Computability.Kolmogorov.KtNonBlackBox.TrinomialRothRuckenstein.Internal.BivSolver
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
@@ -218,19 +219,19 @@ theorem computableInPolyTime_rsHadamardDecodeWord {γ : Type} {encIn : γ ↪ Li
 /-- Polynomial in `(TrinomialField t)[X]` associated to message `x : BitString (k_rs * w)`. -/
 noncomputable def rsPolyOfMsg (t k_rs : ℕ) (x : BitString (k_rs * (2 * 3 ^ t))) :
     Polynomial (TrinomialField t) :=
-  polyOfCoeffs (List.ofFn fun i : Fin k_rs =>
+  Polynomial.ofCoeffList (List.ofFn fun i : Fin k_rs =>
     (TrinomialField.equivBits t).symm (BitString.block x i))
 
 private theorem degree_rsPolyOfMsg_lt (t k_rs : ℕ) (x : BitString (k_rs * (2 * 3 ^ t))) :
     (rsPolyOfMsg t k_rs x).degree < k_rs := by
-  simpa [rsPolyOfMsg] using degree_polyOfCoeffs_lt
+  simpa [rsPolyOfMsg] using Polynomial.degree_ofCoeffList_lt
     (List.ofFn fun i : Fin k_rs => (TrinomialField.equivBits t).symm (BitString.block x i))
 
 private theorem coeff_rsPolyOfMsg (t k_rs : ℕ) (x : BitString (k_rs * (2 * 3 ^ t)))
     (i : Fin k_rs) :
     (rsPolyOfMsg t k_rs x).coeff i.val =
       (TrinomialField.equivBits t).symm (BitString.block x i) := by
-  rw [rsPolyOfMsg, coeff_polyOfCoeffs, List.getD_eq_getElem _ _ (by simp [i.isLt]),
+  rw [rsPolyOfMsg, Polynomial.coeff_ofCoeffList, List.getD_eq_getElem _ _ (by simp [i.isLt]),
     List.getElem_ofFn]
 
 /-- Concatenated RS ∘ Hadamard encoder over `TrinomialField t`. -/

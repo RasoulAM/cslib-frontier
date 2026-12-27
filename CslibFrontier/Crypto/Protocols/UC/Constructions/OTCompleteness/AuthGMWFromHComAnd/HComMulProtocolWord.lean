@@ -51,7 +51,8 @@ UC [Canetti2020] is formalized.
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.7
-  (p. 1056): ideal 1-out-of-2 oblivious transfer interface.
+  (printed pp. 1056-1061; ideal functionality F_ot defined on p. 1056): ideal 1-out-of-2 oblivious
+  transfer interface.
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4 and Theorem 22.
 * [R. Canetti, M. Fischlin, *Universally Composable Commitments*][CanettiFischlin2001], Figure 2.
 * [R. Canetti, T. Rabin, *Universal Composition with Joint State*][CanettiRabin2003], §3.

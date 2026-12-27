@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.Parameterized.VFPT
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Computability.Circuit.Simulation
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
@@ -197,11 +198,8 @@ private theorem eval_coeffBlock {m : ℕ} (d : ℕ) (op : ArithOp K)
       map_add, Polynomial.coeff_add, Fin.cast_eq_self]
   | mul =>
     simp only [coeffBlock, Circuit.eval_pi, eval_sumProdC, fun j => (hv rfl j).1,
-      fun j => (hv rfl j).2, arithInterpretationWith, finSuccCoeff, map_mul, Polynomial.coeff_mul,
-      Fin.cast_eq_self]
-    rw [Finset.Nat.sum_antidiagonal_eq_sum_range_succ (fun a b =>
-      ((MvPolynomial.finSuccEquiv K m) (args 0)).coeff a *
-        ((MvPolynomial.finSuccEquiv K m) (args 1)).coeff b), Finset.sum_range]
+      fun j => (hv rfl j).2, arithInterpretationWith, finSuccCoeff, map_mul, Fin.cast_eq_self]
+    rw [Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, Finset.sum_range]
 
 /-- Program-level single-variable coefficient extraction up to degree `d`. -/
 private theorem exists_program_finSuccCoeff {m g : ℕ}

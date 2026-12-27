@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.Lean.Dijkstra.Bounded
 public import CslibFrontier.Algorithms.Lean.Dijkstra.Memory
 public import CslibFrontier.Algorithms.Lean.Dijkstra.Native.Source
 
@@ -28,10 +29,14 @@ separate requirements; the source equalities assign no free native cost to the s
 
 * `relaxWord`, `scanWord`, `loopWord`, `clientWord`: the natural-argument client.
 * `runWord`: read the graph input and allocate before executing that client.
+* `boundWord`, `boundedStepWord`, `boundedLoopWord`, `boundedSearchWord`: the bounded search from
+  one vertex.
 
 ## Main results
 
 * `relaxWord_eq`, `scanWord_eq`, `loopWord_eq`, `clientWord_eq`: exact linked-source transport.
+* `boundedStepWord_eq`, `boundedLoopWord_eq`, `boundedSearchWord_eq`: the same for the bounded
+  search.
 * `runWord_eq_binary`: the canonical binary-heap instance is the original memory program.
 -/
 
@@ -93,6 +98,45 @@ def loopWord (extract : Memory.Prog (Option (ℕ × ℕ)))
   let _ ← WordRAM.Realization.boundedWhile (fun (_ : Unit) (a : ℕ) => a ≠ 0)
     (loopStepWord extract ins dec T A n) () k k
   pure ()
+
+/-- The weight of the first edge out of `u`, which is its bound in the bounded search. -/
+def boundWord (A : AdjacencyList.Memory.Layout) (n u : ℕ) : Memory.Prog ℕ := do
+  let a ← read (A.offsets.base + u)
+  let t ← read (A.edges.base + 2 * a)
+  let c ← read (A.edges.base + (2 * a + 1))
+  if t < n then pure c else pure 0
+
+/-- One round of the bounded search. -/
+def boundedStepWord (extract : Memory.Prog (Option (ℕ × ℕ)))
+    (ins dec : ℕ → ℕ → Memory.Prog Unit) (T : Block)
+    (A : AdjacencyList.Memory.Layout) (n : ℕ) (x : Unit × ℕ) : Memory.Prog ℕ := do
+  match ← extract with
+  | none => pure 0
+  | some (u, du) =>
+    if u < n then
+      let b ← boundWord A n u
+      if du < b then
+        scanWord ins dec T A n u du
+        pure (x.2 - 1)
+      else pure (x.2 - 1)
+    else pure 0
+
+/-- The main loop of the bounded search. -/
+def boundedLoopWord (extract : Memory.Prog (Option (ℕ × ℕ)))
+    (ins dec : ℕ → ℕ → Memory.Prog Unit) (T : Block)
+    (A : AdjacencyList.Memory.Layout) (n k : ℕ) : Memory.Prog Unit := do
+  let _ ← WordRAM.Realization.boundedWhile (fun (_ : Unit) (a : ℕ) => a ≠ 0)
+    (boundedStepWord extract ins dec T A n) () k k
+  pure ()
+
+/-- The bounded search from one vertex: write its distance, insert its key, and run the loop. -/
+def boundedSearchWord (extract : Memory.Prog (Option (ℕ × ℕ)))
+    (ins dec : ℕ → ℕ → Memory.Prog Unit) (T : Block)
+    (A : AdjacencyList.Memory.Layout) (n src : ℕ) : Memory.Prog Unit := do
+  let z ← pure 0
+  write (T.base + src) (z + 1)
+  ins src z
+  boundedLoopWord extract ins dec T A n n
 
 /-- Install the source distance, stage the zero key, and execute the original main loop. -/
 def clientWord (extract : Memory.Prog (Option (ℕ × ℕ)))
@@ -279,6 +323,105 @@ theorem loopStepWord_eq_of_erasure (x : Unit × ℕ) :
       loopStep (K := K) (V := V) (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
         (AdjacencyList.Memory.ops A))) x :=
   loopStepWord_eq pq extract ins dec hins hdec (erasure_implies_entry hex) T A x
+
+omit hins hdec hex in
+private theorem link_boundedRound (M : Methods (spec n K V) (Memory.spec w)) (a : ℕ) :
+    link M (boundedRound a) =
+      Bind.bind (α := Option (Fin n × ℕ)) (M (.inl .extractMin)) (fun
+        | none => pure 0
+        | some (u, du) => Bind.bind (α := Fin n × ℕ) (M (.inr (.inr (.edge u 0)))) fun e =>
+          if du < e.2 then link M (scan u du) >>= fun _ => pure (a - 1) else pure (a - 1)) := by
+  change (boundedRound (K := K) (V := V) a).liftM M = _
+  unfold boundedRound
+  refine (PFunctor.FreeM.liftM_bind M (queue .extractMin) _).trans <| congrArg₂ Bind.bind
+    (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _) (funext fun
+      | none => rfl
+      | some (u, du) => ?_)
+  refine (PFunctor.FreeM.liftM_bind M (edge u 0) _).trans <| congrArg₂ Bind.bind
+    (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _) (funext fun e => ?_)
+  split_ifs
+  · exact PFunctor.FreeM.liftM_bind M (scan u du) _
+  · rfl
+
+/-- The word-level round of the bounded search is the linked abstract round. -/
+theorem boundedStepWord_eq (a : ℕ) :
+    boundedStepWord extract ins dec T A n ((), a) =
+      link (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
+        (AdjacencyList.Memory.ops A))) (boundedRound (K := K) (V := V) a) := by
+  let M : Methods (spec n K V) (Memory.spec w) :=
+    Methods.prod pq (Methods.prod (Dictionary.Memory.ops T) (AdjacencyList.Memory.ops A))
+  change _ = (boundedRound (K := K) (V := V) a).liftM M
+  have hround : (boundedRound (K := K) (V := V) a).liftM M =
+      Bind.bind (α := Option (Fin n × ℕ)) (pq .extractMin) (fun
+        | none => pure 0
+        | some (u, du) => AdjacencyList.Memory.edge A u 0 >>= fun e =>
+          if du < e.2 then link M (scan u du) >>= fun _ => pure (a - 1) else pure (a - 1)) :=
+    link_boundedRound M a
+  rw [hround, ← erasure_implies_entry hex, ← PFunctor.FreeM.bind_pure_comp]
+  unfold boundedStepWord
+  simp only [PFunctor.FreeM.bind_eq_bind, bind_assoc, pure_bind, Function.comp_apply]
+  congr 1 with (_ | ⟨u, du⟩) : 1
+  · rfl
+  · dsimp only [Option.bind_some]
+    unfold BinaryHeap.Memory.entry
+    by_cases hu : u < n
+    · simp only [ite_eq_left hu, dite_eq_left hu]
+      rw [← scanWord_eq pq ins dec hins hdec (K := K) (V := V) T A ⟨u, hu⟩ du]
+      unfold boundWord AdjacencyList.Memory.edge Block.get
+      simp only [bind_assoc, pure_bind, Nat.add_zero]
+      congr 1 with x : 1
+      congr 1 with t : 1
+      congr 1 with c : 1
+      by_cases ht : t < n <;> simp only [ht, ↓reduceIte, ↓reduceDIte, pure_bind]
+    · simp only [ite_eq_right hu, dite_eq_right hu]
+
+omit hins hdec hex in
+/-- What follows a round only matters after `0` and after one round less. -/
+private theorem boundedRound_bind_congr {α : Type} (M : Methods (spec n K V) (Memory.spec w))
+    {a : ℕ} {f g : ℕ → Memory.Prog α} (h₀ : f 0 = g 0) (h₁ : f (a - 1) = g (a - 1)) :
+    link M (boundedRound a) >>= f = link M (boundedRound a) >>= g := by
+  rw [link_boundedRound]
+  refine (bind_assoc _ _ _).trans (Eq.trans ?_ (bind_assoc _ _ _).symm)
+  refine congrArg (Bind.bind _) (funext fun e => ?_)
+  rcases e with _ | ⟨u, du⟩
+  · exact h₀
+  · refine (bind_assoc _ _ _).trans (Eq.trans ?_ (bind_assoc _ _ _).symm)
+    refine congrArg (Bind.bind _) (funext fun e => ?_)
+    split_ifs
+    · refine (bind_assoc _ _ _).trans (Eq.trans ?_ (bind_assoc _ _ _).symm)
+      exact congrArg (Bind.bind _) (funext fun _ => h₁)
+    · exact h₁
+
+/-- The word-level loop of the bounded search is the linked abstract loop. -/
+theorem boundedLoopWord_eq (k : ℕ) :
+    boundedLoopWord extract ins dec T A n k =
+      link (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
+        (AdjacencyList.Memory.ops A))) (boundedLoop (K := K) (V := V) k) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    let M : Methods (spec n K V) (Memory.spec w) :=
+      Methods.prod pq (Methods.prod (Dictionary.Memory.ops T) (AdjacencyList.Memory.ops A))
+    rw [boundedLoop_eq_round k.succ_ne_zero]
+    refine Eq.trans ?_ (PFunctor.FreeM.liftM_bind M (boundedRound (k + 1)) boundedLoop).symm
+    unfold boundedLoopWord
+    rw [WordRAM.Realization.boundedWhile, ite_eq_left k.succ_ne_zero, bind_assoc,
+      boundedStepWord_eq pq extract ins dec hins hdec hex (K := K) (V := V) T A]
+    refine boundedRound_bind_congr M ?_ ?_
+    · rw [WordRAM.Realization.boundedWhile_of_not (fun (_ : Unit) (a : ℕ) => a ≠ 0) _ () k 0
+        (by simp)]
+      rfl
+    · exact ih
+
+/-- The word-level search is the linked abstract search from one vertex at distance `0`. -/
+theorem boundedSearchWord_eq (src : Fin n) :
+    boundedSearchWord extract ins dec T A n src =
+      link (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
+        (AdjacencyList.Memory.ops A))) (boundedDijkstra (K := K) (V := V) [(src, 0)]) := by
+  unfold boundedSearchWord
+  simp only [pure_bind]
+  rw [hins src 0, boundedLoopWord_eq pq extract ins dec hins hdec hex (K := K) (V := V) T A n]
+  rfl
 
 /-- Exact typed-result erasure preserves the full early-exit loop and its query history. -/
 theorem loopWord_eq_of_erasure (k : ℕ) :

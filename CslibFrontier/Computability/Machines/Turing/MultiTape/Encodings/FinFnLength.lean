@@ -22,6 +22,8 @@ invalidating downstream importers of
   same encoded bit length.
 * `Turing.MultiTapeTM.length_encFinFn_entry_le`: each individual entry is no longer than the
   enclosing `Turing.MultiTapeTM.encFinFn` encoding.
+* `Turing.MultiTapeTM.sum_length_le_encFinFn`: the sum of unframed entry lengths is at most the
+  enclosing `Turing.MultiTapeTM.encFinFn` encoding length.
 -/
 
 public section
@@ -45,6 +47,14 @@ theorem length_encFinFn_entry_le {count : ℕ} {Value : Type} (enc : Value ↪ L
   have h := Finset.single_le_sum (f := fun j => 2 * (enc (values j)).length + 1)
     (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)
   omega
+
+/-- The sum of the unframed entry lengths in a `Fin count` table is at most its enclosing
+`encFinFn` word length. -/
+theorem sum_length_le_encFinFn {count : ℕ} {Value : Type} (enc : Value ↪ List Bool)
+    (values : Fin count → Value) :
+    ∑ i : Fin count, (enc (values i)).length ≤ (encFinFn count enc values).length := by
+  rw [length_encFinFn]
+  exact Finset.sum_le_sum fun _ _ => by omega
 
 end Turing.MultiTapeTM
 

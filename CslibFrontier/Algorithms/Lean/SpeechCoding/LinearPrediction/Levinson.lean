@@ -79,6 +79,14 @@ theorem filter_eq_sum_range (x : ℤ → E) (n : ℤ) {A : K[X]} {m : ℕ} (hA :
     filter x n A = ∑ k ∈ Finset.range m, A.coeff k • x (n - k) :=
   A.sum_over_range' (f := fun k a => a • x (n - k)) (fun _ => zero_smul _ _) m hA
 
+/-- The output of a filter of degree less than `m`, as a sum over `Fin m`. -/
+theorem filter_eq_sum_fin (x : ℤ → E) (n : ℤ) {A : K[X]} {m : ℕ} (hA : A.degree < m) :
+    filter x n A = ∑ k : Fin m, A.coeff k • x (n - (k : ℕ)) := by
+  rw [Fin.sum_univ_eq_sum_range fun k => A.coeff k • x (n - k)]
+  by_cases h0 : A = 0
+  · simp [h0]
+  · exact filter_eq_sum_range x n ((natDegree_lt_iff_degree_lt h0).2 hA)
+
 /-- The output of the reversed filter is the output of the filter for the reversed input. -/
 theorem filter_reflect (x : ℤ → E) (n : ℤ) {A : K[X]} {N : ℕ} (hA : A.natDegree ≤ N) :
     filter x n (A.reflect N) = filter (fun k => x (-k)) (N - n) A := by
@@ -98,17 +106,30 @@ theorem filter_reflect_of_even {x : ℤ → E} (hx : x.Even) (n : ℤ) {A : K[X]
     (hA : A.natDegree ≤ N) : filter x n (A.reflect N) = filter x (N - n) A := by
   rw [filter_reflect x n hA, funext hx]
 
+@[simp] theorem filter_monomial (x : ℤ → E) (n : ℤ) (k : ℕ) (c : K) :
+    filter x n (monomial k c) = c • x (n - k) := by
+  simp [filter]
+
+/-- Two filters one after the other. -/
+theorem filter_filter {K E : Type*} [CommSemiring K] [AddCommMonoid E] [Module K E] (x : ℤ → E)
+    (n : ℤ) (A B : K[X]) : filter (fun m => filter x m A) n B = filter x n (A * B) := by
+  induction B using Polynomial.induction_on' with
+  | add B B' h h' => rw [map_add, h, h', mul_add, map_add]
+  | monomial j b =>
+    rw [filter_monomial]
+    induction A using Polynomial.induction_on' with
+    | add A A' h h' => rw [map_add, smul_add, h, h', add_mul, map_add]
+    | monomial i a =>
+      rw [filter_monomial, monomial_mul_monomial, filter_monomial, smul_smul, mul_comm b,
+        Nat.cast_add, sub_sub, add_comm (j : ℤ)]
+
 /-- One more unit of delay. -/
 theorem filter_X_mul (x : ℤ → E) (n : ℤ) (A : K[X]) :
     filter x n (X * A) = filter x (n - 1) A := by
-  have h : (X * A).natDegree < A.natDegree + 1 + 1 := by
-    refine Nat.lt_succ_of_le (natDegree_mul_le.trans ?_)
-    rw [add_comm]; exact Nat.add_le_add_left natDegree_X_le _
-  rw [filter_eq_sum_range x n h, filter_eq_sum_range x _ A.natDegree.lt_succ_self,
-    Finset.sum_range_succ', coeff_X_mul_zero, zero_smul, add_zero]
-  refine Finset.sum_congr rfl fun k _ => ?_
-  rw [coeff_X_mul, Nat.cast_succ]
-  congr 2; ring
+  induction A using Polynomial.induction_on' with
+  | add A B h h' => rw [mul_add, map_add, map_add, h, h']
+  | monomial k a =>
+    rw [X_mul_monomial, filter_monomial, filter_monomial, Nat.cast_succ, sub_sub, add_comm (1 : ℤ)]
 
 end Filter
 

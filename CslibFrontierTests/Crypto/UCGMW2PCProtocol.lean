@@ -19,6 +19,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.PurePolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordOfHCom2
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordOfHCom2OT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
@@ -3997,5 +3998,80 @@ private example {Q R : Type} (control : WordPort Q R)
     hComMulWordOfHCom2_concreteEmulates computable_linCap control,
     ⟨S, w.eligible, w.close ∅ Z ⟨hZ, trivial⟩ draw hdraw⟩,
     advantage_hComMulWordProtocolOfHCom2_dummy_le_of_iff linCap (by simp) ZD κ z⟩
+
+-- External `module`-mode usability check for `HComMulWordOfHCom2OT` at `cap κ = κ + 2` and the
+-- only corruption set with a string-OT error term, `C = {1}`: the composed protocol is strict PPT,
+-- its simulator is `SteadyAdversaryAdmissible`, a strict-PPT environment that calls the honest
+-- party is admitted with a call bound of `1` but not of `0`, its advantage against the abstract
+-- functionality `fHComMul` is negligible, and the concrete bound at `κ = 60` lies strictly between
+-- `0` and `1`.
+private example :
+    let D := dummyAdversary 2 HComMulOfHCom2OTRealQ HComMulOfHCom2OTRealR
+    let Z : Environment 2 HComMulInput HComMulOutput HComMulOfHCom2OTRealQ
+        HComMulOfHCom2OTRealR := fun _ bs =>
+      (fun _ => bs.headD false) <$> ProbOracleComp.query (.inl (0, .queryCommit 0))
+    let draw : Computational.Sampler := fun k => pure (encUnary k)
+    let port := hComMulOfHCom2OTRealNetPort
+    let err : ℝ≥0 := hComMulOfHCom2Err linCap 60 + hComMulOTErr 60 1
+    (hComMulWordProtocolOfHCom2OT linCap).IsPPT hcomMulPartyPort hComMulOfHCom2OTCompNetPort ∧
+      SteadyAdversaryAdmissible hcomMulIdealNetPort port (hComMulWordSimOfHCom2OT linCap) ∧
+      (∃ S, (hComMulTarget HComMulOfHCom2OTRealQ HComMulOfHCom2OTRealR).Eligible port S ∧
+        Negligible fun k => Game.advantage
+          (Computational.sampled (exec (hComMulWordProtocolOfHCom2OT linCap) D {1} Z) draw k)
+          (Computational.sampled (exec (fHComMul linCap).toProtocol S {1} Z) draw k)) ∧
+      ¬ (hComMulOfHCom2OTCallSource port).tester 60 0 D {1} Z draw ∧
+      (0 < err ∧ err < 1) ∧
+      Game.advantage
+        (Computational.sampled (exec (hComMulWordProtocolOfHCom2OT linCap) D {1} Z) draw 60)
+        (Computational.sampled (exec (fHComMulWord linCap).toProtocol
+          (compSim (hComMulWordSimOfHCom2OT linCap) D) {1} Z) draw 60) ≤ err := by
+  intro D Z draw port err
+  let iE := WordInterface.exec hcomMulPartyPort port
+  have hZ : Z.IsPPT hcomMulPartyPort port := by
+    have hq := iE.isOraclePPTOn_lowerWith_query (input := encEnvParam)
+      (query := fun _ => .inl (0, .queryCommit 0)) (limit := fun e => e.replyBound)
+      (.const (encOut := encFinite iE.Channel) (.inl ())) (.const _) (by realize_ppt)
+    exact (hq.map_with (f := fun e _ => e.aux.headD false) (by realize_ppt)).of_eq fun _ => by
+      dsimp only [Z]
+      rw [ProbOracleComp.lowerWith_map, Functor.map_map]
+  have hq (κ : ℕ) (z : List Bool) : OracleComp.IsQueryBounded (absorbAdversary {1} D Z κ z) 1 := by
+    rw [absorbAdversary_dummy]
+    exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (show ComputableInPolyTime encUnary encUnary encBits by realize_ppt).isPPTOn
+  obtain ⟨S, w⟩ := hComMulWordOfHCom2OT_emulatesOn_admissible computable_linCap polyBounded_linCap
+    port D hComMulOfHCom2OTSource_eligible_dummy
+  refine ⟨hComMulWordProtocolOfHCom2OT_isPPT computable_linCap,
+    steadyAdversaryAdmissible_hComMulWordSimOfHCom2OT computable_linCap,
+    ⟨S, w.eligible, w.close {1} Z ⟨hZ, .inr ⟨1, fun κ z => by
+      simpa only [Polynomial.eval_one] using hq κ z⟩⟩ draw hdraw⟩, ?_, ?_,
+    (hComMulWordOfHCom2OT_concreteWitness computable_linCap port
+      hComMulOfHCom2OTSource_eligible_dummy).bound 60 1 {1} Z draw (.inr fun z _ => hq 60 z)⟩
+  · rintro (h | h)
+    · simp at h
+    · have h0 := h (encUnary 60) (by simp [draw])
+      rw [absorbAdversary_dummy] at h0
+      exact absurd (OracleComp.IsCostBounded.liftBind_iff.mp
+        ((OracleComp.isCostBounded_map_iff _ _ _).mp h0)).1 (by decide)
+  · norm_num [err, hComMulOfHCom2Err, hComMulOTErr, hComMulOTCalls, ucAbsorbBound, linCap,
+      mulExtCap, mulSlotStride, mulCheckReps, mulOTLen]
+
+-- Every corruption set other than `{1}` needs no call bound: the string-OT term disappears against
+-- an arbitrary adversary and environment, and at capacity `0` the executions agree exactly.
+private example {Q R : Type}
+    (A : ExecAdversary 2 HComMulInput HComMulOutput HComMulOfHCom2OTCompNetQ
+      HComMulOfHCom2OTCompNetR Q R)
+    (Z : Environment 2 HComMulInput HComMulOutput Q R) (C : Finset (Fin 2)) (hC : C ≠ {1})
+    (κ : ℕ) (z : List Bool) :
+    advantage (hComMulWordProtocolOfHCom2OT linCap) (fHComMulWord linCap).toProtocol A
+        (compSim (hComMulWordSimOfHCom2OT linCap) A) C Z κ z ≤ hComMulOfHCom2Err linCap κ ∧
+      advantage (hComMulWordProtocolOfHCom2OT fun _ => 0) (fHComMulWord fun _ => 0).toProtocol A
+        (compSim (hComMulWordSimOfHCom2OT fun _ => 0) A) C Z κ z = 0 := by
+  have hC' : (0 : Fin 2) ∈ C ∨ (1 : Fin 2) ∉ C := by
+    revert hC
+    decide +revert
+  exact ⟨advantage_hComMulWordProtocolOfHCom2OT_compSim_le_of_exact linCap A hC' Z κ z,
+    nonpos_iff_eq_zero.mp ((advantage_hComMulWordProtocolOfHCom2OT_compSim_le_of_exact _ A hC' Z κ
+      z).trans_eq (by simp [hComMulOfHCom2Err, mulExtCap]))⟩
 
 end CslibFrontierTests.Crypto.HComMulWordRealizeTests

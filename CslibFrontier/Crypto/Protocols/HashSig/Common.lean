@@ -17,6 +17,7 @@ public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Digits
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Probabilistic.Vector
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Foundations.Data.BitString.List.BinaryOrder
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindSum
@@ -68,7 +69,7 @@ public section
 namespace Cslib.Crypto.Protocols.HashSig
 
 open Cslib Cslib.BitString Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
-open scoped ENNReal NNReal
+open scoped ENNReal NNReal Cslib.Crypto.Format
 
 /-! ### 1. Fixed-width big-endian integer encoders and RFC 8391 `ADRS` -/
 
@@ -96,25 +97,11 @@ open scoped ENNReal NNReal
 @[simp, scoped grind =] theorem u64Bytes_length (x : Fin (2 ^ 64)) :
     (u64Bytes x).length = 8 := FixedBytes.length_toList _
 
-private theorem i2osp_u16Bytes (x : Fin (2 ^ 16)) : i2osp 2 x.val = some (u16Bytes x) :=
-  i2osp_eq_natToFixedBytesBE x.isLt
-
-private theorem i2osp_u32Bytes (x : Fin (2 ^ 32)) : i2osp 4 x.val = some (u32Bytes x) :=
-  i2osp_eq_natToFixedBytesBE x.isLt
-
-private theorem i2osp_u64Bytes (x : Fin (2 ^ 64)) : i2osp 8 x.val = some (u64Bytes x) :=
-  i2osp_eq_natToFixedBytesBE x.isLt
-
 /-- `u16Bytes` is injective. -/
-theorem u16Bytes_injective : Function.Injective u16Bytes := fun a b h =>
-  Fin.ext (i2osp_injective (i2osp_u16Bytes a) (h ▸ i2osp_u16Bytes b))
+theorem u16Bytes_injective : Function.Injective u16Bytes := Format.encode_injective .u16
 
 /-- `u32Bytes` is injective. -/
-theorem u32Bytes_injective : Function.Injective u32Bytes := fun a b h =>
-  Fin.ext (i2osp_injective (i2osp_u32Bytes a) (h ▸ i2osp_u32Bytes b))
-
-private theorem u64Bytes_injective : Function.Injective u64Bytes := fun a b h =>
-  Fin.ext (i2osp_injective (i2osp_u64Bytes a) (h ▸ i2osp_u64Bytes b))
+theorem u32Bytes_injective : Function.Injective u32Bytes := Format.encode_injective .u32
 
 /-- The three RFC 8391 Section 2.5 address types (`type = 0, 1, 2`). -/
 inductive ADRSType where
@@ -215,18 +202,15 @@ end ADRS
 
 /-- **ADRS domain separation**: `encodeADRS` is injective on all `ADRS` values. -/
 theorem encodeADRS_injective : Function.Injective encodeADRS := by
-  intro a b h
-  unfold encodeADRS at h
-  obtain ⟨h, hkm⟩ := List.append_inj' h (by simp)
-  obtain ⟨h, h6⟩ := List.append_inj' h (by simp)
-  obtain ⟨h, h5⟩ := List.append_inj' h (by simp)
-  obtain ⟨h, h4⟩ := List.append_inj' h (by simp)
-  obtain ⟨h, ht⟩ := List.append_inj' h (by simp)
-  obtain ⟨hlayer, htree⟩ := List.append_inj' h (by simp)
-  exact ADRS.ext (u32Bytes_injective hlayer) (u64Bytes_injective htree)
-    (ADRSType.toWord_injective (u32Bytes_injective ht))
-    (u32Bytes_injective h4) (u32Bytes_injective h5) (u32Bytes_injective h6)
-    (u32Bytes_injective hkm)
+  let fmt : Format ADRS true :=
+    (Format.u32 ⧺ Format.u64 ⧺ Format.comap .u32 ADRSType.toWord ADRSType.toWord_injective ⧺
+        Format.u32 ⧺ Format.u32 ⧺ Format.u32 ⧺ Format.u32).comap
+      (fun a => (a.layerAddress, a.treeAddress, a.addrType, a.word4, a.word5, a.word6,
+        a.keyAndMask))
+      fun ⟨_, _, _, _, _, _, _⟩ ⟨_, _, _, _, _, _, _⟩ h => by simpa [ADRS.mk.injEq] using h
+  refine fmt.injective_of_eq fun _ => ?_
+  simp only [encodeADRS, List.append_assoc]
+  rfl
 
 /-! ### 2. Shared `base_w` bit-slicing and complement-checksum incomparability -/
 

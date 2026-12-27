@@ -20,16 +20,14 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Eq
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.UniformNat
-import CslibFrontier.Crypto.Game.Hybrid
+import CslibFrontier.Crypto.Game.MultiGuess
 import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Crypto.Game.Order
 import Mathlib.Data.List.GetD
-import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PPT
@@ -1066,32 +1064,26 @@ theorem succProbability_targetCollisionGame_uowhfTreeHash_le
     dsimp only [Φ]
     simp only [listRow_eq_drop_take_of_le hi_le (BitString.length_of_mem_support_uniformList hK),
       uowhfCandidateInput_take_eq h hi_le]
-  have hsum_le : (μ.map W) true ≤ ∑ slot ∈ Finset.range bound, (slotTrial slot) true := by
-    refine (PMF.map_true_le_sum μ (Finset.range bound) (F := Wi) fun t ht hW =>
-      ?_).trans (Finset.sum_le_sum fun slot hslot =>
-        (congrArg (· true) (hslot_eq slot (Finset.mem_range.mp hslot))).ge)
-    supp_cases ht [μ] with ⟨choice, hchoice, K, hK, m₁, hm₁, rfl⟩
-    obtain ⟨_, _, hne, hcol⟩ := isCollision_eq_true_iff.mp hW
-    obtain ⟨hm₀_B, hm₀_pow⟩ := hm₀_bound choice hchoice
-    obtain ⟨i, hi_le, j, hj_lt, hx_ne, hx_col⟩ :=
-      exists_uowhfCandidateInput_collision hM_ge hB hm₀_B hm₀_pow
-        (hm₁_bound choice hchoice K hK m₁ hm₁) hlen_h hne hcol
-    have hslot_lt : i * B + j < bound := by nlinarith [show bound = (n + 1) * B from rfl]
-    have hdiv : (i * B + j) / B = i := by
-      rw [Nat.mul_comm i B, Nat.mul_add_div hB, Nat.div_eq_of_lt hj_lt, Nat.add_zero]
-    have hmod : (i * B + j) % B = j := by
-      rw [Nat.mul_comm i B, Nat.mul_add_mod, Nat.mod_eq_of_lt hj_lt]
-    exact ⟨i * B + j, Finset.mem_range.mpr hslot_lt, by
-      simp only [Wi, hdiv, hmod, isCollision_eq_true_iff, validComp, beq_iff_eq,
-        length_uowhfCandidateInput, true_and, M]
-      exact ⟨hx_ne, hx_col⟩⟩
   have : NeZero (dyadicSize bound) := ⟨(dyadicSize_pos bound).ne'⟩
-  have hbound_le : Game.succProbability (μ.map W) ≤
-      ∑ slot ∈ Finset.range bound, Game.succProbability (slotTrial slot) := by
-    ennreal_to_nnreal [Game.succProbability] using hsum_le
   rw [htree_eq, hred_eq]
-  exact hbound_le.trans (Game.sum_succProbability_le_mul_uniform
-    (Finset.range bound) (Finset.range_mono (lt_dyadicSize bound).le) slotTrial)
+  refine Game.succProbability_map_le_mul_uniform_of_exists (lt_dyadicSize bound).le μ
+    Wi slotTrial ?_ (fun slot hs => (congrArg Game.succProbability (hslot_eq slot hs)).ge)
+  intro t ht hW
+  supp_cases ht [μ] with ⟨choice, hchoice, K, hK, m₁, hm₁, rfl⟩
+  obtain ⟨_, _, hne, hcol⟩ := isCollision_eq_true_iff.mp hW
+  obtain ⟨hm₀_B, hm₀_pow⟩ := hm₀_bound choice hchoice
+  obtain ⟨i, hi_le, j, hj_lt, hx_ne, hx_col⟩ :=
+    exists_uowhfCandidateInput_collision hM_ge hB hm₀_B hm₀_pow
+      (hm₁_bound choice hchoice K hK m₁ hm₁) hlen_h hne hcol
+  have hslot_lt : i * B + j < bound := by nlinarith [show bound = (n + 1) * B from rfl]
+  have hdiv : (i * B + j) / B = i := by
+    rw [Nat.mul_comm i B, Nat.mul_add_div hB, Nat.div_eq_of_lt hj_lt, Nat.add_zero]
+  have hmod : (i * B + j) % B = j := by
+    rw [Nat.mul_comm i B, Nat.mul_add_mod, Nat.mod_eq_of_lt hj_lt]
+  refine ⟨i * B + j, hslot_lt, ?_⟩
+  simp only [Wi, hdiv, hmod, isCollision_eq_true_iff, validComp, beq_iff_eq,
+    length_uowhfCandidateInput, true_and, M]
+  exact ⟨hx_ne, hx_col⟩
 
 /-- Extend any `KeyedCompressionFamily` `C` (`2 * C.blockLen n → C.blockLen n` under
 `C.keyLen n`-bit keys) to an unrestricted `KeyedHashFamily` on `List Bool` with

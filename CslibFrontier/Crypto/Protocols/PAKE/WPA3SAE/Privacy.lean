@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -1259,19 +1260,6 @@ theorem sae_honestSession_vs_prepended_le [Fact q.Prime]
   let _ : DecidableEq G := Classical.decEq G
   let R := saeHonestRealBody (bKck := bKck) (w := w) p encG variant ctxSTA scA scB pwe cache₂ A
   let P := saeHonestPrepBody (bKck := bKck) (w := w) p encG variant ctxSTA scA scB pwe cache₂ A
-  have hswapL :
-      ((PMF.uniformOfFintype (ZMod q)).bind fun rA => (PMF.uniformOfFintype (ZMod q)).bind fun mA =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun rB => (PMF.uniformOfFintype (ZMod q)).bind fun mB =>
-         R rA mA rB mB) =
-      ((PMF.uniformOfFintype (ZMod q)).bind fun rA => (PMF.uniformOfFintype (ZMod q)).bind fun rB =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun mB => (PMF.uniformOfFintype (ZMod q)).bind fun mA =>
-         R rA mA rB mB) := by pmf_swap
-  have hswapR :
-      saeSessionWithTailGame (bKck := bKck) (w := w) p encG variant ctxSTA scA scB pwe cache₂ A =
-      ((PMF.uniformOfFintype (ZMod q)).bind fun rA => (PMF.uniformOfFintype (ZMod q)).bind fun rB =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun mB => (PMF.uniformOfFintype (ZMod q)).bind fun mA =>
-         P rA mA rB mB) := by
-    dsimp only [saeSessionWithTailGame, P, saeHonestPrepBody]; pmf_swap
   have hpt (rA mA rB mB : ZMod q) : CloseTo (R rA mA rB mB) (P rA mA rB mB)
       ((if deriveSharedGroup pwe rA (commitFull pwe rB mB) = kElem₂ ∧
           bytesToBitsBE (saeKdfContext p variant ctxSTA (commitFull pwe rA mA)
@@ -1285,12 +1273,14 @@ theorem sae_honestSession_vs_prepended_le [Fact q.Prime]
     · simp only [hbad, ↓reduceIte, zero_add]
       exact sae_honestSession_of_kdf_miss_le p encG hv ctxSTA scA scB pwe hbKck cache₂ kck₂ hConf
         A rA mA rB mB (by by_contra hne; exact hbad (hKdf _ _ hne))
-  rw [← Game.closeTo_iff_advantage_le, hswapR]
+  rw [← Game.closeTo_iff_advantage_le]
+  dsimp only [saeSessionWithTailGame]
+  rhl_swap left mA after mB
+  rhl_swap right mA after mB
   have hmid := CloseTo.bind_right_tsum (PMF.uniformOfFintype (ZMod q)) fun rA _ =>
     CloseTo.bind_right_tsum (PMF.uniformOfFintype (ZMod q)) fun rB _ =>
     CloseTo.bind_right_tsum (PMF.uniformOfFintype (ZMod q)) fun mB _ =>
     CloseTo.bind_right_tsum (PMF.uniformOfFintype (ZMod q)) fun mA _ => hpt rA mA rB mB
-  rw [← hswapL] at hmid
   refine hmid.mono ?_
   have hadd (g : ZMod q → ℝ≥0∞) (c : ℝ≥0∞) :
       (∑' x : ZMod q, (PMF.uniformOfFintype (ZMod q)) x * (g x + c)) =

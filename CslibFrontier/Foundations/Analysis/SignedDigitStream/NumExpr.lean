@@ -36,6 +36,9 @@ their values only.
 * `Cslib.SignedDigitStream.NumExpr.eval_bind`, `Cslib.SignedDigitStream.NumExpr.Valid.of_bind`:
   a substitution of expressions for the leaves has the value, and the validity, of the expression
   at their values.
+* `Cslib.SignedDigitStream.NumExpr.bind_leaf`, `Cslib.SignedDigitStream.NumExpr.bind_bind`,
+  `Cslib.SignedDigitStream.NumExpr.Plain.bind`: the identity, composition and plainness of
+  substitutions.
 -/
 
 public section
@@ -185,6 +188,40 @@ theorem Valid.of_bind {a : κ → ℝ} : ∀ {e : NumExpr ι}, (e.bind f).Valid 
   | maximum x y, ⟨hx, hy⟩ => ⟨of_bind (e := x) hx, of_bind (e := y) hy⟩
   | minimum x y, ⟨hx, hy⟩ => ⟨of_bind (e := x) hx, of_bind (e := y) hy⟩
   | recip x, ⟨hx, h⟩ => ⟨of_bind (e := x) hx, by rwa [eval_bind] at h⟩
+
+/-- Substituting each leaf by itself changes nothing. -/
+theorem bind_leaf : ∀ e : NumExpr ι, e.bind leaf = e
+  | leaf _ => rfl
+  | const _ _ => rfl
+  | neg x => by rw [bind, bind_leaf x]
+  | add _ _ x y => by rw [bind, bind_leaf x, bind_leaf y]
+  | mul x y => by rw [bind, bind_leaf x, bind_leaf y]
+  | maximum x y => by rw [bind, bind_leaf x, bind_leaf y]
+  | minimum x y => by rw [bind, bind_leaf x, bind_leaf y]
+  | recip x => by rw [bind, bind_leaf x]
+
+/-- Two substitutions in turn are one substitution. -/
+theorem bind_bind {μ : Type u} (g : κ → NumExpr μ) :
+    ∀ e : NumExpr ι, (e.bind f).bind g = e.bind fun i => (f i).bind g
+  | leaf _ => rfl
+  | const _ _ => rfl
+  | neg x => by rw [bind, bind, bind, bind_bind g x]
+  | add _ _ x y => by rw [bind, bind, bind, bind_bind g x, bind_bind g y]
+  | mul x y => by rw [bind, bind, bind, bind_bind g x, bind_bind g y]
+  | maximum x y => by rw [bind, bind, bind, bind_bind g x, bind_bind g y]
+  | minimum x y => by rw [bind, bind, bind, bind_bind g x, bind_bind g y]
+  | recip x => by rw [bind, bind, bind, bind_bind g x]
+
+/-- A plain expression with plain expressions substituted for its leaves is plain. -/
+theorem Plain.bind {p : ι → Prop} {q : κ → Prop} (hf : ∀ i, p i → (f i).Plain q) :
+    ∀ {e : NumExpr ι}, e.Plain p → (e.bind f).Plain q
+  | leaf i, h => hf i h
+  | const _ _, _ => trivial
+  | neg x, h => Plain.bind hf (e := x) h
+  | add _ _ x y, ⟨hr, hx, hy⟩ => ⟨hr, Plain.bind hf (e := x) hx, Plain.bind hf (e := y) hy⟩
+  | mul x y, ⟨hx, hy⟩ => ⟨Plain.bind hf (e := x) hx, Plain.bind hf (e := y) hy⟩
+  | maximum x y, ⟨hx, hy⟩ => ⟨Plain.bind hf (e := x) hx, Plain.bind hf (e := y) hy⟩
+  | minimum x y, ⟨hx, hy⟩ => ⟨Plain.bind hf (e := x) hx, Plain.bind hf (e := y) hy⟩
 
 end NumExpr
 

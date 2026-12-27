@@ -30,7 +30,7 @@ environment records produced by `SubtreeSample.LoopCanonical` with
 2. **Seed-extraction framing (`§2`)**: active-region bitstream frame lemmas for `extractAllSeeds`
    under `U ≤ 2 ^ w` alone.
 3. **Canonical per-node step specs (`§3–§5`)**: discharges all canonical workspace, seed-slice,
-   scratch, and word-width obligations for node-seed rejection sampling (`Code .standard`,
+   scratch, and word-width obligations for node-seed rejection sampling (`Code .exact`,
    `canonical_sampleNodeSeed_step`), inner-slice routing (`canonical_routeNodeSlice_step`), and
    leaf-slice compression (`canonical_compressLeaf_step`), expressing routed and compressed
    `ItemTuple` fields directly via `primCoordAt`, `idAt`, `quotAt`, and `nodeAt`.
@@ -45,9 +45,11 @@ environment records produced by `SubtreeSample.LoopCanonical` with
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.RadixScratchValid`:
   external word-aligned placement predicate for `RadixScratchBases` outside
   `[base, base + totalSpaceWords h w)` and below the memory frontier.
-* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.SampleNodeSeedPost`,
-  `EmitNodeSeedSpec`: per-outcome support postcondition and canonical width-free `Code .standard`
-  emitter specification for non-root node-seed rejection sampling.
+* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.sampleMinLoad`,
+  `SampleNodeSeedPost`, `EmitNodeSeedSpec`: relaxed non-root minimum slice load
+  (`nLow 1 - 2 * delta 1` at `j = 1`, `nLow j` otherwise), per-outcome support postcondition, and
+  canonical width-free frontier-bounded `Code .exact` emitter specification for non-root node-seed
+  rejection sampling.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.RouteNodeSlicePost`,
   `CompressLeafPost`: postcondition bundles for canonical inner-slice routing and leaf-slice
   compression.
@@ -57,9 +59,9 @@ environment records produced by `SubtreeSample.LoopCanonical` with
 * `primXL_lt`, `primXR_lt`: positive-level (`1 ≤ j`) range bounds for `primXL` and `primXR`.
 * `extractAllSeeds_congr_nonseed`, `extractAllSeeds_step_node`: active-region preservation and
   single-node update lemmas for `extractAllSeeds` across `0 ≤ j ≤ depth` under `U ≤ 2 ^ w`.
-* `canonical_sampleNodeSeed_step`: existence of a width-free (`¬ReadsWidth`) `Code .standard`
-  emitter satisfying `EmitNodeSeedSpec`, drawing each node seed according to
-  `OracleComp.evalWith (P.goodSeedLaw _) (P.queryGoodOrArb j _ _)`.
+* `canonical_sampleNodeSeed_step`: existence of a width-free (`¬ReadsWidth`), frontier-bounded
+  `Code .exact` emitter satisfying `EmitNodeSeedSpec`, drawing each node seed according to
+  `OracleComp.evalWith (P.goodSeedLaw _) (P.queryGoodOrArb j _ _)` whenever `P.nLow j ≤ lenR`.
 * `canonical_routeNodeSlice_step`: canonical `RouteNodeSlicePre` and `Memory.FramedTriple`
   specification for `routeNodeSliceGenProg` (`1 ≤ j < depth`).
 * `canonical_compressLeaf_step`: canonical `CompressLeafLoopPre` and `Memory.FramedTriple`
@@ -414,14 +416,23 @@ structure SampleNodeSeedPost {U V n R p_min q_min p_max q_max r nTmp : ℕ}
       readBitsAt (canonicalTreeLayout h w base).mm.streamBase off width w y.mem =
         readBitsAt (canonicalTreeLayout h w base).mm.streamBase off width w x.mem
 
-/-- Canonical width-free (`¬ReadsWidth`) `Code .standard` emitter contract specializing
-`SeedSample.exists_sampleNodeSeed_code` to `canonicalSchedule h` and
+/-- Minimum slice length accepted by canonical non-root node-seed sampling at level `j`: relaxed
+to `P.nLow 1 - 2 * P.delta 1` at `j = 1` (matching
+`card_le_two_mul_card_isGoodNodeSeed_lvl1_reduced`) and `P.nLow j` at all other levels. The
+natural-number subtraction is truncation-free on `canonicalSchedule h` (by
+`canonical_bridge_pool_params`), not on an arbitrary `TreeSchedule`. -/
+abbrev sampleMinLoad (P : TreeSchedule) (j : ℕ) : ℕ :=
+  if j = 1 then P.nLow 1 - 2 * P.delta 1 else P.nLow j
+
+/-- Canonical width-free (`¬ReadsWidth`), frontier-bounded `Code .exact` emitter contract
+specializing `SeedSample.exists_sampleNodeSeed_code` to `canonicalSchedule h` and
 `canonicalTreeLayout h w base` (matching the `NodeSeedTrialInput` assembled by
-`prepNodeSeedInnerProg` at `j < depth` and `prepNodeSeedLeafProg` at `j = depth`). -/
+`prepNodeSeedInnerProg` at `j < depth` and `prepNodeSeedLeafProg` at `j = depth`), with the
+`queryGoodOrArb` law equality guarded on `P.nLow j ≤ lenR`. -/
 @[expose] def EmitNodeSeedSpec (nTmp C : ℕ)
     (emit : ∀ {r : ℕ}, (frontier oneReg : Fin r) →
       (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-      (Fin (1 + nTmp + 1) → Fin r) → Code .standard r) : Prop :=
+      (Fin (1 + nTmp + 1) → Fin r) → Code .exact r) : Prop :=
   ∀ {r : ℕ} (frontier oneReg : Fin r)
     (src : Fin (WordEncoding.width NodeSeedTrialInput) → Fin r)
     (tmp : Fin (1 + nTmp + 1) → Fin r),
@@ -435,7 +446,7 @@ structure SampleNodeSeedPost {U V n R p_min q_min p_max q_max r nTmp : ℕ}
       U ≤ 2 ^ w → V ≤ 2 ^ w → 1 ≤ j → ∀ (hjd : j ≤ (canonicalSchedule h).depth),
       curNode < (canonicalSchedule h).numNodes j →
       lo + lenR ≤ workMaxSubtreeItems (canonicalSchedule h) →
-      (canonicalSchedule h).nLow j ≤ lenR → lenR ≤ (canonicalSchedule h).nHigh j →
+      sampleMinLoad (canonicalSchedule h) j ≤ lenR → lenR ≤ (canonicalSchedule h).nHigh j →
       ∀ (items : Fin lenR → (canonicalSchedule h).PrimId j), Function.Injective items →
       ∀ (x : Data r), x.Bounded w →
       base + totalSpaceWords h w ≤ x.regs frontier →
@@ -474,12 +485,13 @@ structure SampleNodeSeedPost {U V n R p_min q_min p_max q_max r nTmp : ℕ}
         readBitsAt tl.mm.streamBase (itemsBitOff + i.val * stride + descFieldBits P)
           (descFieldBits P) w x.mem = primXR (items i)) →
       ∃ μ : PMF (Data r),
-        ExecCodeDist w (emit frontier oneReg src tmp) x μ
+        ExecCodeDistBounded w (x.regs frontier) (emit frontier oneReg src tmp) x μ
           ((2 * (C * (P.nodeHashSeedBits j * 7 + checkNodeSeedCost P j P.cap env + 2)) + 8 : ℕ) :
             ℝ≥0∞) ∧
-        μ.map (fun y => extractNodeSeed P j tl.mm.streamBase nodeBitOff P.cap w y.mem) =
-          Cslib.OracleComp.evalWith (P.goodSeedLaw (canonicalSchedule_concentrationReady h))
-            (P.queryGoodOrArb j hjd sPrim) ∧
+        (P.nLow j ≤ lenR →
+          μ.map (fun y => extractNodeSeed P j tl.mm.streamBase nodeBitOff P.cap w y.mem) =
+            Cslib.OracleComp.evalWith (P.goodSeedLaw (canonicalSchedule_concentrationReady h))
+              (P.queryGoodOrArb j hjd sPrim)) ∧
         ∀ y ∈ μ.support,
           SampleNodeSeedPost h w base j curNode lenR useAlt rsBases frontier oneReg tmp sPrim x y
 
@@ -522,14 +534,30 @@ private theorem radixSortValid_of_scratch
   exact ⟨⟨hkt, (Set.empty_disjoint _).symm, (Set.empty_disjoint _).symm, hkc⟩,
     (Set.empty_disjoint _).symm, (Set.empty_disjoint _).symm, htc⟩
 
-/-- Existence of a parameter-free (`¬ReadsWidth`) `Code .standard` emitter satisfying
-`EmitNodeSeedSpec`, obtained by specializing `SeedSample.exists_sampleNodeSeed_code` to
+private theorem canonical_goodNodeSeeds_half {U V n R p_min q_min p_max q_max m : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (hjd : m + 1 ≤ (canonicalSchedule h).depth)
+    (S : Finset ((canonicalSchedule h).PrimId (m + 1)))
+    (hlo : sampleMinLoad (canonicalSchedule h) (m + 1) ≤ S.card)
+    (hhi : S.card ≤ (canonicalSchedule h).nHigh (m + 1)) :
+    Fintype.card ((canonicalSchedule h).NodeSeed (m + 1)) ≤
+      2 * (goodNodeSeeds (canonicalSchedule h) (m + 1) S).card := by
+  cases m with
+  | zero =>
+    rw [sampleMinLoad, ite_eq_left (Nat.zero_add 1)] at hlo
+    exact card_le_two_mul_card_isGoodNodeSeed_lvl1_reduced h S hlo hhi
+  | succ k =>
+    rw [sampleMinLoad, ite_eq_right (by omega)] at hlo
+    exact card_le_two_mul_card_goodNodeSeeds (canonicalSchedule_concentrationReady h) hjd hlo hhi
+
+/-- Existence of a parameter-free (`¬ReadsWidth`), frontier-bounded `Code .exact` emitter
+satisfying `EmitNodeSeedSpec`, obtained by specializing `SeedSample.exists_sampleNodeSeed_code` to
 `canonicalSchedule h` and `canonicalTreeLayout h w base`. -/
 theorem canonical_sampleNodeSeed_step :
     ∃ nTmp C : ℕ,
       ∃ emit : ∀ {r : ℕ}, (frontier oneReg : Fin r) →
           (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-          (Fin (1 + nTmp + 1) → Fin r) → Code .standard r,
+          (Fin (1 + nTmp + 1) → Fin r) → Code .exact r,
         EmitNodeSeedSpec nTmp C emit := by
   obtain ⟨nTmp, C, emit, hEmit⟩ := exists_sampleNodeSeed_code
   refine ⟨nTmp, C, emit, fun frontier oneReg src tmp htmp hdisj htf hsf hof hso hto => ?_⟩
@@ -552,25 +580,26 @@ theorem canonical_sampleNodeSeed_step :
         hb.items_le_cnt
     have hseed_cnt := hb.seed_le_items.trans ((Nat.le_add_right _ _).trans hb.items_le_cnt)
     have hfb_st : descFieldBits P + descFieldBits P ≤ 6 * descFieldBits P + 1 := by omega
+    have hcard : (Finset.univ.image items : Finset ((canonicalSchedule h).PrimId (m + 1))).card =
+        lenR := (Finset.card_image_of_injective _ hinj).trans (Finset.card_fin lenR)
     obtain ⟨hE, μ, hex, hlaw, hsup⟩ := hrun
       (itemsBitOff := itemsBitOff) (itemStride := stride) (xRRelOff := descFieldBits P)
       (xRBits := descFieldBits P) (cntBitOff := workBucketCntOffOf P) (cntBits := ptrBitsOf P)
       (rs := canonicalRadixSortEnv P w (m + 1) lenR rsBases) (rp := rp)
-      hcr hjd hb.disj_st_cl (hseed_cnt.trans hb.cnt_lt_tb.le) hb.fb_le_w
+      hjd hb.disj_st_cl (hseed_cnt.trans hb.cnt_lt_tb.le) hb.fb_le_w
       (hb.id_le_fb.trans ((Nat.le_add_right _ _).trans hfb_st)) hfb_st
       (hit_end.trans_lt hb.cnt_lt_tb) (Or.inl (hb.seed_le_items.trans (Nat.le_add_right _ _)))
       rfl rfl (show P.idBits (m + 1) ≤ 4 * ((P.idBits (m + 1) + 3) / 4) by omega)
       hd_cl hd_st (hd_sc.mono_right hb.tri_sub) hrp (fun _ => hb.pb_le_w)
       (fun hlt => (hb.cnt_end hlt).trans hb.pref_lt_tb.le) (fun _ => Or.inl hseed_cnt)
-      (fun _ => Or.inl hit_end) (fun _ => hb.len_lt_pb) hlo_b hhi_b items hinj x hx_b
+      (fun _ => Or.inl hit_end) (fun _ => hb.len_lt_pb) items hinj x hx_b
+      (canonical_goodNodeSeeds_half h hjd _ (hlo_b.trans_eq hcard.symm) (hcard.le.trans hhi_b))
       hrs_val hin_x hb.rdy hitems_x
     have hs_eq : (Finset.univ.image items : Finset ((canonicalSchedule h).PrimId (m + 1))) =
         sPrim := Finset.ext fun _ => Finset.mem_image.trans Finset.mem_image.symm
-    have hcard : (Finset.univ.image items : Finset ((canonicalSchedule h).PrimId (m + 1))).card =
-        lenR := (Finset.card_image_of_injective _ hinj).trans (Finset.card_fin lenR)
-    have hlaw' := hlaw.trans (uniformOfFinset_goodNodeSeeds_eq_queryGoodOrArb hcr hjd
-      ⟨hlo_b.trans_eq hcard.symm, hcard.le.trans hhi_b⟩ hE)
-    refine ⟨μ, hex, hs_eq ▸ hlaw', fun y hy => ?_⟩
+    refine ⟨μ, hex, fun hlo_j => hs_eq ▸ hlaw.trans
+      (uniformOfFinset_goodNodeSeeds_eq_queryGoodOrArb hcr hjd
+        ⟨hlo_j.trans_eq hcard.symm, hcard.le.trans hhi_b⟩ hE), fun y hy => ?_⟩
     obtain ⟨hyb, hyf, hyreg, hyrdy, hyg, hymem, hybits⟩ := hsup y hy
     refine ⟨hyb, hyf, hyreg, hyrdy.htab, hs_eq ▸ hyg, fun addr hlt hna => hymem addr hlt ?_,
       fun off width hoff hkw hs hc => hybits off width hoff hkw hs fun hlt =>
@@ -1001,7 +1030,7 @@ private example :
       Fits w fr ∧ RadixScratchValid h w 0 1 (P.nLow 1) fr rb) ∧
     ∃ (nTmp C : ℕ) (emit : ∀ {r : ℕ}, (frontier oneReg : Fin r) →
         (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-        (Fin (1 + nTmp + 1) → Fin r) → Code .standard r),
+        (Fin (1 + nTmp + 1) → Fin r) → Code .exact r),
       EmitNodeSeedSpec nTmp C emit := by
   intro L w h P
   have hL4 : 4 ≤ L := ValidRegime.four_le_thresholdLogN 1 1

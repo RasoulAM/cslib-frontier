@@ -125,11 +125,8 @@ theorem isQueryBounded_smallKeyAttack {Key L T M : Type} [Add L] [Fintype Key] [
 
 theorem isTweakUnique_smallKeyAttack {Key L T M : Type} [Add L] [Fintype Key] [DecidableEq T]
     [DecidableEq M] (H : L → T → M) (δ : Key → L) (x₀ : L) (t₀ : T) :
-    IsTweakUnique (smallKeyAttack H δ x₀ t₀) := fun t => by
-  unfold smallKeyAttack
-  refine (ProbOracleComp.isCostBounded_query (spec := fun _ : Query L T => M) _
-    ⟨x₀, t₀, false⟩).bind_pure.mono ?_
-  by_cases ht : t₀ = t <;> simp [ht]
+    IsTweakUnique (smallKeyAttack H δ x₀ t₀) := by
+  simp [IsTweakUnique, smallKeyAttack]
 
 /-- **Small-key concrete CCR lower bound**: `smallKeyAttack` achieves advantage at least
 `1 - |Key| / |M|` using 1 tweak-unique query. -/
@@ -196,17 +193,8 @@ theorem isQueryBounded_sepAttack {L T M : Type} [Sub M] [DecidableEq M]
 
 theorem isTweakUnique_sepAttack {L T M : Type} [Sub M] [DecidableEq T] [DecidableEq M]
     (g : T → M) (x₀ : L) {t₀ t₁ : T} (hne : t₀ ≠ t₁) :
-    IsTweakUnique (sepAttack g x₀ t₀ t₁) := fun t => by
-  unfold sepAttack
-  let c : Query L T → ℕ := fun q => if q.tweak = t then 1 else 0
-  refine (ProbOracleComp.isCostBounded_query_bind (cost := c) fun _ =>
-    (ProbOracleComp.isCostBounded_query (spec := fun _ : Query L T => M) c
-      ⟨x₀, t₁, false⟩).bind_pure).mono ?_
-  by_cases h0 : t₀ = t <;> by_cases h1 : t₁ = t
-  · exact False.elim (hne (h0.trans h1.symm))
-  · simp [c, h0, h1]
-  · simp [c, h0, h1]
-  · simp [c, h0, h1]
+    IsTweakUnique (sepAttack g x₀ t₀ t₁) := by
+  simp [IsTweakUnique, sepAttack, hne.symm]
 
 /-- **Separable-hash concrete CCR advantage**: for any `H x t = f x + g t` and any distinct tweaks
 `t₀ ≠ t₁`, the 2-query tweak-unique `sepAttack` achieves exact advantage `1 - 1 / |M|`. -/

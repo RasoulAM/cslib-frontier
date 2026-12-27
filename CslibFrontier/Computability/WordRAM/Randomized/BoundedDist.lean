@@ -144,18 +144,7 @@ theorem seq_const {μ₂ : Data r → PMF (Data r)} {T₂ : Data r → ℝ≥0�
 /-- Weaken the memory-access frontier `L₁` to any `L₂ ≥ L₁`. -/
 theorem mono_bound {L₁ L₂ : ℕ} (hL : L₁ ≤ L₂) (h : ExecCodeDistBounded w L₁ c x μ T) :
     ExecCodeDistBounded w L₂ c x μ T :=
-  h.mono_leaf fun hm => by
-    induction hm with
-    | skip => exact Cslib.Program.ExecRand.skip
-    | op hb ho => exact .op (hb.mono hL) ho
-    | rand hf => exact .rand hf
-    | seq _ _ ih₁ ih₂ => exact Cslib.Program.ExecRand.seq ih₁ ih₂
-    | branch_pos hc _ ih => exact Cslib.Program.ExecRand.branch_pos hc ih
-    | branch_neg hc _ ih => exact Cslib.Program.ExecRand.branch_neg hc ih
-    | loop_exit hc => exact Cslib.Program.ExecRand.loop_exit hc
-    | loop_iter hc _ _ ih₁ ih₂ => exact Cslib.Program.ExecRand.loop_iter hc ih₁ ih₂
-    | loopUntil_exit hc => exact Cslib.Program.ExecRand.loopUntil_exit hc
-    | loopUntil_iter hc _ _ ih₁ ih₂ => exact Cslib.Program.ExecRand.loopUntil_iter hc ih₁ ih₂
+  h.mono_leaf fun hm => hm.mono_bound hL
 
 /-- Every state in the support of an `ExecCodeDistBounded w L` derivation matches initial memory
 at all addresses `a ≥ L`. -/

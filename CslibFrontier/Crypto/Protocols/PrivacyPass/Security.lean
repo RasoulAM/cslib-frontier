@@ -16,7 +16,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
@@ -277,22 +277,20 @@ private noncomputable def oprfReplyLimit (F : PrimeOrderGroupFamily) (outLen : �
   | .eval => outLen n
 
 private noncomputable def directEvalLogHandler (F : PrimeOrderGroupFamily) (outLen : ℕ → ℕ)
-    (n : ℕ) (d : F.Desc) (req : OPRFOp × List Bool) :
-    StateT (List (List Bool)) (FunctionOracleComp OPRFOp) (List Bool) :=
-  fun issued =>
-    (fun reply => (reply, match req.1 with | .eval => req.2 :: issued | _ => issued)) <$>
-      (List.take (oprfReplyLimit F outLen n d req.1) <$>
-        ProbOracleComp.query (spec := fun _ : OPRFOp × List Bool => List Bool) req)
+    (n : ℕ) (d : F.Desc) :
+    (req : OPRFOp × List Bool) →
+      StateT (List (List Bool)) (FunctionOracleComp OPRFOp) (List Bool) :=
+  OracleComp.traceHandler
+    (fun req => List.take (oprfReplyLimit F outLen n d req.1) <$>
+      ProbOracleComp.query (spec := fun _ : OPRFOp × List Bool => List Bool) req)
+    (fun req _ => match req.1 with | .eval => [req.2] | _ => [])
 
 private noncomputable def runWithIssuanceLog (F : PrimeOrderGroupFamily) (outLen : ℕ → ℕ)
     (adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp TokenForgeryAttempt)
     (input : ℕ × F.Desc × List Bool) :
     FunctionOracleComp OPRFOp (TokenForgeryAttempt × List (List Bool)) :=
-  (OracleComp.interpret
-    (OracleComp.sumHandler
-      (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
-      (directEvalLogHandler F outLen input.1 input.2.1))
-    (adversary input)).run []
+  let (n, d, _) := input
+  (ProbOracleComp.simulateState (directEvalLogHandler F outLen n d) (adversary input)).run []
 
 private def selectFreshClaim (attempt : TokenForgeryAttempt) (issued : List (List Bool)) :
     Option TokenClaim :=
@@ -411,6 +409,7 @@ private theorem isOraclePPTOn_runWithIssuanceLog {F : PrimeOrderGroupFamily}
     (by polytime) (isOraclePPTOn_directEvalLogHandlerStep hout) (by polytime) (by growth_poly) ?_
   intro caller req issued result hresult
   obtain ⟨reply, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hresult
+  dsimp only
   cases req.1
   · exact Or.inl rfl
   · exact Or.inl rfl
@@ -591,27 +590,25 @@ private theorem runWith_runWithIssuanceLog_real_eq {α : Type} (F : PrimeOrderGr
     (hst : RealCacheLenBounded F d (outLen n) st) (issued : List (List Bool)) :
     (ProbOracleComp.runWith
         (fun req s => ProbComp.eval (oprfPRFRealHandler F n d (outLen n) k req s))
-        ((OracleComp.interpret
-          (OracleComp.sumHandler
-            (fun m => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin m)))
-            (directEvalLogHandler F outLen n d))
-          prog).run issued) st).map (fun ((a, iss'), st') => (a, (st', iss'))) =
+        ((ProbOracleComp.simulateState (directEvalLogHandler F outLen n d) prog).run issued)
+        st).map (fun ((a, iss'), st') => (a, (st', iss'))) =
       ProbOracleComp.runWith
         (fun req s => ProbComp.eval (directEvalRealHandler F n d (outLen n) k req s))
-        prog (st, issued) :=
-  ProbOracleComp.runWith_run_interpret_map_state_of_invariant
-    (directEvalLogHandler F outLen n d) _ _
-    (fun iss s => (s, iss)) (fun _ s => RealCacheLenBounded F d (outLen n) s)
-    (fun q _ s hs _ _ _ hm => by
-      supp_cases hm [StateT.run, directEvalLogHandler, runWith_norm, pmf_norm] with
-        ⟨⟨_, _⟩, hr, rfl, rfl, rfl⟩
-      exact (oprfPRFRealHandler_len_preserved F n d outLen k q hs hr).2)
-    (fun q iss s hs => by
-      simp only [StateT.run, directEvalLogHandler, directEvalRealHandler, runWith_norm, pmf_norm]
-      exact Cslib.Probability.PMF.map_congr_on_support _ _ _ fun r hr =>
-        congrArg (fun w => (w, r.2, match q.1 with | .eval => q.2 :: iss | _ => iss))
-          (List.take_of_length_le (oprfPRFRealHandler_len_preserved F n d outLen k q hs hr).1))
-    prog issued st hst
+        prog (st, issued) := by
+  rw [directEvalLogHandler, ProbOracleComp.runWith_simulateState_traceHandler]
+  simpa only [id_eq, Prod.mk.eta, PMF.map_id'] using
+    ProbOracleComp.runWith_map_state_of_invariant _ _ id
+      (fun p => RealCacheLenBounded F d (outLen n) p.1)
+      (fun q ⟨s, _⟩ hs _ _ hm => by
+        supp_cases hm [OracleComp.withTrace_apply, runWith_norm, pmf_norm] with
+          ⟨⟨_, _⟩, hr, rfl, rfl, rfl⟩
+        exact (oprfPRFRealHandler_len_preserved F n d outLen k q hs hr).2)
+      (fun q ⟨s, _⟩ hs => by
+        simp only [OracleComp.withTrace_apply, directEvalRealHandler, runWith_norm, pmf_norm, id_eq]
+        refine Cslib.Probability.PMF.map_congr_on_support _ _ _ fun r hr => ?_
+        rw [List.take_of_length_le (oprfPRFRealHandler_len_preserved F n d outLen k q hs hr).1]
+        cases q.1 <;> rfl)
+      prog (st, issued) hst
 
 private theorem directEvalOneMoreForgeGame_true_le_realDistinguisher (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (includePK : Bool) (outLen : ℕ → ℕ)
@@ -681,33 +678,6 @@ private theorem oprfPRFIdealHandler_eval_subset (F : PrimeOrderGroupFamily) (n :
       req.2 cEval (fun p hp => List.mem_cons_of_mem _ (hsub p hp))
       (fun _ _ => List.mem_cons_self) (reply, cEval₁) hmr).2
 
-private theorem runWith_runWithIssuanceLog_ideal_support {α : Type} (F : PrimeOrderGroupFamily)
-    (n : ℕ) (d : F.Desc) (outLen : ℕ → ℕ)
-    (prog : FunctionOracleComp OPRFOp α)
-    (st : List (List Bool × List Bool) × List (List Bool × List Bool) ×
-      List (List Bool × List Bool))
-    (issued : List (List Bool)) (hsub : IdealEvalSubset issued st)
-    {a : α} {issued' : List (List Bool)}
-    {st' : List (List Bool × List Bool) × List (List Bool × List Bool) ×
-      List (List Bool × List Bool)}
-    (hmem : ((a, issued'), st') ∈
-      (ProbOracleComp.runWith
-        (fun req s => ProbComp.eval (oprfPRFIdealHandler F n d (outLen n) req s))
-        ((OracleComp.interpret
-          (OracleComp.sumHandler
-            (fun m => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin m)))
-            (directEvalLogHandler F outLen n d))
-          prog).run issued) st).support) :
-    IdealEvalSubset issued' st' := by
-  rw [ProbOracleComp.runWith_run_interpret] at hmem
-  supp_cases hmem with ⟨⟨a', iss', s'⟩, hsupp, ⟨rfl, rfl⟩, rfl⟩
-  exact ProbOracleComp.runWith_invariant _ (fun s => IdealEvalSubset s.1 s.2)
-    (fun req ⟨iss, s⟩ hs _ ⟨iss₁, s₁⟩ hm => by
-      supp_cases hm [StateT.run, directEvalLogHandler, runWith_norm, pmf_norm] with
-        ⟨⟨_, _⟩, hr, rfl, rfl, rfl⟩
-      exact oprfPRFIdealHandler_eval_subset F n d (outLen n) req hs hr)
-    prog (issued, st) hsub a' (iss', s') hsupp
-
 private theorem idealDistinguisher_true_le (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (includePK : Bool) (outLen : ℕ → ℕ)
     (adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp TokenForgeryAttempt)
@@ -723,8 +693,13 @@ private theorem idealDistinguisher_true_le (F : PrimeOrderGroupFamily)
   rw [ProbOracleComp.runWith_bind, PMF.map_bind]
   refine Cslib.Probability.PMF.bind_apply_le_on_support _
     fun ⟨⟨attempt, issued⟩, ⟨cH, cH', cEval⟩⟩ hmem => ?_
-  have hsub := runWith_runWithIssuanceLog_ideal_support F n d outLen
-    (adversary (n, d, pk)) ([], [], []) [] (by simp [IdealEvalSubset]) hmem
+  have hsub : IdealEvalSubset issued (cH, cH', cEval) :=
+    ProbOracleComp.runWith_simulateState_traceHandler_invariant _ _ _ IdealEvalSubset
+      (fun ⟨op, w⟩ _ _ hs _ _ hm => by
+        supp_cases hm [runWith_norm, pmf_norm] with ⟨⟨_, _⟩, hr, rfl, rfl⟩
+        have hstep := oprfPRFIdealHandler_eval_subset F n d (outLen n) (op, w) hs hr
+        cases op <;> exact hstep)
+      (adversary (n, d, pk)) (by simp [IdealEvalSubset]) hmem
   cases hsel : selectFreshClaim attempt issued with
   | none =>
     simp [hsel, runWith_norm, pmf_norm]

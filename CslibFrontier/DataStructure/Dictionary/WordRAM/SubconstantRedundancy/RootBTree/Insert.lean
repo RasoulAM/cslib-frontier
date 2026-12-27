@@ -25,7 +25,7 @@ as the parameter-free (`¬ReadsWidth`) `Memory.Prog` `btreeInsertGenProg`: runs
 `ensureRootSliceGenProg`, `splitRootIfFullGenProg`, `descendSplitLoopProg`, and leaf insertion /
 in-place value update (`finishLeafInsertGenProg`), proving `Memory.FramedTriple` (`cost ≤ 2360`,
 preserving `BTreeSliceRep`, `frontier`, outside memory, and intra-stream disjoint bits) and
-`Realizes .exact`.
+`RealizesBounded .exact`.
 
 ## Implementation notes
 
@@ -33,7 +33,7 @@ preserving `BTreeSliceRep`, `frontier`, outside memory, and intra-stream disjoin
   record, avoiding nested homogeneous `ℕ` tuples and depth-`≥ 2` projections.
 * The leaf-insertion helper and end-to-end `128`-bit reset/insert/overwrite/lookup regression
   witness are kept `private` so downstream callers only see `btreeInsertGenProg`,
-  `BTreeInsertPre`, `btreeInsertGenProg_framedTriple`, and `realizes_btreeInsertGen`.
+  `BTreeInsertPre`, `btreeInsertGenProg_framedTriple`, and `realizesBounded_btreeInsertGen`.
 
 ## Main definitions
 
@@ -42,8 +42,8 @@ preserving `BTreeSliceRep`, `frontier`, outside memory, and intra-stream disjoin
 
 ## Main results
 
-* `RootBTree.btreeInsertGenProg_framedTriple`, `RootBTree.realizes_btreeInsertGen`:
-  `Memory.FramedTriple` (`cost ≤ 2360`) and uniform `Realizes .exact` certificates.
+* `RootBTree.btreeInsertGenProg_framedTriple`, `RootBTree.realizesBounded_btreeInsertGen`:
+  `Memory.FramedTriple` (`cost ≤ 2360`) and uniform `RealizesBounded .exact` certificates.
 
 ## References
 
@@ -152,14 +152,15 @@ private theorem finishLeafInsert_bounds {w totalBits nSlice : ℕ} {isR : Bool}
       stride_omega))
   exact ⟨hl_ns, hmeta, hkw, hvw, hlanes, hr_le, hm_lt, hvu_lt, hki_lt, hvi_lt⟩
 
-private theorem realizes_finishLeafInsertGen :
-    Realizes .exact finishLeafInsertGenProg encode encode FinishLeafInsertPre (fun _ _ => 0) := by
-  have hrn := realizes_readBTreeNodeGen
-  have hsr := realizesBounded_swarRankScalar.toRealizes
-  have hlg := realizesBounded_laneGetGen.toRealizes
-  have hwu := realizesBounded_wordUpdateAtGen.toRealizes
-  have hwi := realizesBounded_wordInsertAtGen.toRealizes
-  have hwn := realizes_writeBTreeNodeGen
+private theorem realizesBounded_finishLeafInsertGen :
+    RealizesBounded .exact finishLeafInsertGenProg encode encode
+      FinishLeafInsertPre (fun _ _ => 0) := by
+  have hrn := realizesBounded_readBTreeNodeGen
+  have hsr := realizesBounded_swarRankScalar
+  have hlg := realizesBounded_laneGetGen
+  have hwu := realizesBounded_wordUpdateAtGen
+  have hwi := realizesBounded_wordInsertAtGen
+  have hwn := realizesBounded_writeBTreeNodeGen
   realize
   all_goals
     clear hwords
@@ -454,14 +455,14 @@ theorem btreeInsertGenProg_framedTriple {w totalBits nSlice q val : ℕ} {e : BT
       (hdj₄ o wi hd).trans ((hdj₃ o wi hd).trans ((st.hdj₂ o wi hd).trans (st.hdj₁ o wi hd))),
     fun a ha => (hmem₄ a ha).trans ((hmem₃ a ha).trans ((st.hmem₂ a ha).trans (st.hmem₁ a ha)))⟩
 
-/-- Uniform `Realizes .exact` certificate for `btreeInsertGenProg`. -/
-theorem realizes_btreeInsertGen :
-    Realizes .exact btreeInsertGenProg encode encode BTreeInsertPre (fun _ _ => 0) := by
-  have hens := realizes_ensureRootSliceGen
-  have hsp := realizes_splitRootIfFullGen
-  have hr := realizes_readBitsAtGen
-  have hdl := realizes_descendSplitLoop
-  have hfin := realizes_finishLeafInsertGen
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `btreeInsertGenProg`. -/
+theorem realizesBounded_btreeInsertGen :
+    RealizesBounded .exact btreeInsertGenProg encode encode BTreeInsertPre (fun _ _ => 0) := by
+  have hens := realizesBounded_ensureRootSliceGen
+  have hsp := realizesBounded_splitRootIfFullGen
+  have hr := realizesBounded_readBitsAtGen
+  have hdl := realizesBounded_descendSplitLoop
+  have hfin := realizesBounded_finishLeafInsertGen
   realize
   all_goals
     clear hwords

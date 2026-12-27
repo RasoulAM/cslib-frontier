@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.HPKE.Spec
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 
 /-!
 # Oblivious HTTP (RFC 9458): Byte-Level Specification and Functional Correctness
@@ -119,6 +120,7 @@ namespace Cslib.Crypto.Protocols.OHTTP
 
 open Cslib.Crypto
 open Cslib.Crypto.Protocols.HPKE
+open scoped Cslib.Crypto.Format
 
 /-! ### 1. RFC 9458 7-byte header and domain-separation labels -/
 
@@ -178,50 +180,43 @@ returning `none` if any identifier overflows its field width. -/
   let a ← i2osp 2 aeadId
   return kid ++ k ++ d ++ a
 
-private theorem encodeHeader_eq_some_iff {keyId kemId kdfId aeadId : ℕ} {bs : List Byte} :
-    encodeHeader keyId kemId kdfId aeadId = some bs ↔
-      ∃ kid k d a,
-        i2osp 1 keyId = some kid ∧ i2osp 2 kemId = some k ∧
-        i2osp 2 kdfId = some d ∧ i2osp 2 aeadId = some a ∧
-        bs = kid ++ k ++ d ++ a := by
-  simp only [encodeHeader, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq]
-  constructor
-  · rintro ⟨kid, hkid, k, hk, d, hd, a, ha, rfl⟩
-    exact ⟨kid, k, d, a, hkid, hk, hd, ha, rfl⟩
-  · rintro ⟨kid, k, d, a, hkid, hk, hd, ha, rfl⟩
-    exact ⟨kid, hkid, k, hk, d, hd, a, ha, rfl⟩
+private def headerFmt : Format OHTTPHeader true :=
+  (Format.uint 1 ⧺ Format.u16 ⧺ Format.u16 ⧺ Format.u16).comap
+    (fun h => (⟨h.keyId, h.keyId_lt⟩, ⟨h.kemId, h.kemId_lt⟩,
+      ⟨h.kdfId, h.kdfId_lt⟩, ⟨h.aeadId, h.aeadId_lt⟩))
+    fun ⟨_, _, _, _, _, _, _, _⟩ ⟨_, _, _, _, _, _, _, _⟩ h => by
+      simp only [Prod.mk.injEq, Fin.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+      rfl
+
+private theorem encode_headerFmt (h : OHTTPHeader) :
+    headerFmt.encode h = (natToFixedBytesBE 1 h.keyId).toList ++
+      ((natToFixedBytesBE 2 h.kemId).toList ++
+        ((natToFixedBytesBE 2 h.kdfId).toList ++ (natToFixedBytesBE 2 h.aeadId).toList)) := rfl
+
+private theorem encodeHeader_eq_headerFmt (h : OHTTPHeader) :
+    encodeHeader h.keyId h.kemId h.kdfId h.aeadId = some (headerFmt.encode h) := by
+  simp [encodeHeader, encode_headerFmt, i2osp_eq_natToFixedBytesBE (len := 1) h.keyId_lt,
+    i2osp_eq_natToFixedBytesBE (len := 2) h.kemId_lt,
+    i2osp_eq_natToFixedBytesBE (len := 2) h.kdfId_lt,
+    i2osp_eq_natToFixedBytesBE (len := 2) h.aeadId_lt, List.append_assoc]
 
 /-- `encodeHeader` succeeds if and only if `keyId < 256` and `kemId, kdfId, aeadId < 65536`. -/
 @[simp, scoped grind =] theorem encodeHeader_isSome_iff {keyId kemId kdfId aeadId : ℕ} :
     (encodeHeader keyId kemId kdfId aeadId).isSome ↔
       keyId < 256 ∧ kemId < 65536 ∧ kdfId < 65536 ∧ aeadId < 65536 := by
-  rw [Option.isSome_iff_exists]
-  simp only [encodeHeader_eq_some_iff]
-  constructor
-  · rintro ⟨_, kid, k, d, a, hkid, hk, hd, ha, _⟩
-    exact ⟨by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨kid, hkid⟩),
-      by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨k, hk⟩),
-      by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨d, hd⟩),
-      by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨a, ha⟩)⟩
-  · rintro ⟨hkid, hk, hd, ha⟩
-    obtain ⟨kid, hkid'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 1)).mpr (by simpa using hkid))
-    obtain ⟨k, hk'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2)).mpr (by simpa using hk))
-    obtain ⟨d, hd'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2)).mpr (by simpa using hd))
-    obtain ⟨a, ha'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2)).mpr (by simpa using ha))
-    exact ⟨_, kid, k, d, a, hkid', hk', hd', ha', rfl⟩
+  simp [encodeHeader, Option.isSome_iff_exists, Option.bind_eq_some_iff, i2osp_eq_some_iff,
+    and_assoc]
 
 /-- Every successful `encodeHeader` output has exact length `7` bytes. -/
 theorem encodeHeader_length {keyId kemId kdfId aeadId : ℕ} {bs : List Byte}
     (h : encodeHeader keyId kemId kdfId aeadId = some bs) :
     bs.length = 7 := by
-  obtain ⟨kid, k, d, a, hkid, hk, hd, ha, rfl⟩ := encodeHeader_eq_some_iff.mp h
-  simp only [List.length_append, i2osp_length hkid, i2osp_length hk, i2osp_length hd,
-    i2osp_length ha]
+  obtain ⟨hk, hm, hd, ha⟩ := encodeHeader_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨_, h⟩)
+  rw [Option.some.inj (h.symm.trans (encodeHeader_eq_headerFmt ⟨_, hk, _, hm, _, hd, _, ha⟩)),
+    encode_headerFmt]
+  dsimp only
+  simp
 
 /-- Unwrapped 7-byte wire serialization of an `OHTTPHeader`. -/
 @[expose] def OHTTPHeader.toBytes (h : OHTTPHeader) : List Byte :=
@@ -239,16 +234,15 @@ theorem encodeHeader_append_inj {k₁ m₁ d₁ a₁ k₂ m₂ d₂ a₂ : ℕ} 
     (hh₁ : encodeHeader k₁ m₁ d₁ a₁ = some h₁) (hh₂ : encodeHeader k₂ m₂ d₂ a₂ = some h₂)
     (heq : h₁ ++ t₁ = h₂ ++ t₂) :
     k₁ = k₂ ∧ m₁ = m₂ ∧ d₁ = d₂ ∧ a₁ = a₂ ∧ t₁ = t₂ := by
-  obtain ⟨bk₁, bm₁, bd₁, ba₁, hk₁, hm₁, hd₁, ha₁, rfl⟩ := encodeHeader_eq_some_iff.mp hh₁
-  obtain ⟨bk₂, bm₂, bd₂, ba₂, hk₂, hm₂, hd₂, ha₂, rfl⟩ := encodeHeader_eq_some_iff.mp hh₂
-  have h1 : bk₁ ++ (bm₁ ++ (bd₁ ++ (ba₁ ++ t₁))) = bk₂ ++ (bm₂ ++ (bd₂ ++ (ba₂ ++ t₂))) := by
-    simpa only [List.append_assoc] using heq
-  obtain ⟨rfl, h2⟩ := List.append_inj h1 ((i2osp_length hk₁).trans (i2osp_length hk₂).symm)
-  obtain ⟨rfl, h3⟩ := List.append_inj h2 ((i2osp_length hm₁).trans (i2osp_length hm₂).symm)
-  obtain ⟨rfl, h4⟩ := List.append_inj h3 ((i2osp_length hd₁).trans (i2osp_length hd₂).symm)
-  obtain ⟨rfl, rfl⟩ := List.append_inj h4 ((i2osp_length ha₁).trans (i2osp_length ha₂).symm)
-  exact ⟨i2osp_injective hk₁ hk₂, i2osp_injective hm₁ hm₂, i2osp_injective hd₁ hd₂,
-    i2osp_injective ha₁ ha₂, rfl⟩
+  obtain ⟨hk₁, hm₁, hd₁, ha₁⟩ := encodeHeader_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨_, hh₁⟩)
+  obtain ⟨hk₂, hm₂, hd₂, ha₂⟩ := encodeHeader_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨_, hh₂⟩)
+  obtain rfl := Option.some.inj
+    (hh₁.symm.trans (encodeHeader_eq_headerFmt ⟨_, hk₁, _, hm₁, _, hd₁, _, ha₁⟩))
+  obtain rfl := Option.some.inj
+    (hh₂.symm.trans (encodeHeader_eq_headerFmt ⟨_, hk₂, _, hm₂, _, hd₂, _, ha₂⟩))
+  obtain ⟨hh, rfl⟩ := headerFmt.encode_append_inj heq
+  cases hh
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- `encodeHeader` is injective on its domain. -/
 theorem encodeHeader_injective {k₁ m₁ d₁ a₁ k₂ m₂ d₂ a₂ : ℕ} {bs : List Byte}
@@ -258,18 +252,9 @@ theorem encodeHeader_injective {k₁ m₁ d₁ a₁ k₂ m₂ d₂ a₂ : ℕ} {
   exact ⟨hk, hm, hd, ha⟩
 
 /-- `OHTTPHeader.toBytes` is injective. -/
-theorem OHTTPHeader.toBytes_injective : Function.Injective OHTTPHeader.toBytes := by
-  intro h₁ h₂ heq
-  have h1 : encodeHeader h₁.keyId h₁.kemId h₁.kdfId h₁.aeadId = some h₁.toBytes :=
-    (Option.some_get _).symm
-  have h2 : encodeHeader h₂.keyId h₂.kemId h₂.kdfId h₂.aeadId = some h₂.toBytes :=
-    (Option.some_get _).symm
-  obtain ⟨hk, hm, hd, ha⟩ := encodeHeader_injective h1 (heq ▸ h2)
-  cases h₁
-  cases h₂
-  simp only at hk hm hd ha
-  subst hk hm hd ha
-  rfl
+theorem OHTTPHeader.toBytes_injective : Function.Injective OHTTPHeader.toBytes :=
+  headerFmt.injective_of_eq fun h =>
+    Option.some.inj ((Option.some_get _).trans (encodeHeader_eq_headerFmt h))
 
 /-- RFC 9458 Section 4.3 request media-type label `"message/bhttp request"` (referencing the
 `"message/bhttp"` media type of RFC 9292 Section 7). -/
@@ -317,22 +302,24 @@ theorem OHTTPHeader.toBytes_injective : Function.Injective OHTTPHeader.toBytes :
   chunkedRequestLabel ++ [0x00] ++ hdr
 
 /-- `ohttpRequestInfo` is injective in `hdr`. -/
-theorem ohttpRequestInfo_injective : Function.Injective ohttpRequestInfo := by
-  intro h₁ h₂ heq
-  simpa only [ohttpRequestInfo, List.append_assoc, List.append_cancel_left_eq] using heq
+theorem ohttpRequestInfo_injective : Function.Injective ohttpRequestInfo :=
+  (Format.dstStr "message/bhttp request" ▸⧺ Format.rawTail).injective_of_eq fun _ => by
+    simp [ohttpRequestInfo, ohttpRequestLabel]
 
 /-- `chunkedRequestInfo` is injective in `hdr`. -/
-theorem chunkedRequestInfo_injective : Function.Injective chunkedRequestInfo := by
-  intro h₁ h₂ heq
-  simpa only [chunkedRequestInfo, List.append_assoc, List.append_cancel_left_eq] using heq
+theorem chunkedRequestInfo_injective : Function.Injective chunkedRequestInfo :=
+  (Format.dstStr "message/bhttp chunked request" ▸⧺ Format.rawTail).injective_of_eq fun _ => by
+    simp [chunkedRequestInfo, chunkedRequestLabel]
 
 /-- Standard RFC 9458 request `info` and Chunked OHTTP request `info` never collide for any
 headers `hdr₁`, `hdr₂`. -/
 theorem ohttpRequestInfo_ne_chunkedRequestInfo (hdr₁ hdr₂ : List Byte) :
     ohttpRequestInfo hdr₁ ≠ chunkedRequestInfo hdr₂ := by
-  intro h
-  simp [ohttpRequestInfo, chunkedRequestInfo, ohttpRequestLabel, chunkedRequestLabel,
-    asciiBytes] at h
+  have h := Format.encode_ne_of_prefixesDisjoint
+    (Format.dstStr "message/bhttp request" ▸⧺ Format.rawTail)
+    (Format.dstStr "message/bhttp chunked request" ▸⧺ Format.rawTail)
+    (by decide_prefixes_disjoint) hdr₁ hdr₂
+  simpa [ohttpRequestInfo, chunkedRequestInfo, ohttpRequestLabel, chunkedRequestLabel] using h
 
 /-- Standard and chunked response exporter labels are distinct. -/
 theorem ohttpResponseLabel_ne_chunkedResponseLabel :

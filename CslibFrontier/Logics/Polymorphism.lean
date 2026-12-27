@@ -29,6 +29,7 @@ definability or complexity theorem is asserted here.
 
 ## Main results
 
+* `Cslib.Logic.IsPolymorphism.iterate`: preservation under iteration of a unary polymorphism.
 * `Cslib.Logic.IsPolymorphism.iInter`: preservation of conjunctions.
 * `Cslib.Logic.IsPolymorphism.substitute`: preservation after variable substitution.
 * `Cslib.Logic.IsPolymorphism.project`: preservation after existential projection.
@@ -60,6 +61,15 @@ theorem IsPolymorphism.comp {f : (K → D) → D} {g : K → (J → D) → D}
     {R : Set (I → D)} (hf : IsPolymorphism f R) (hg : ∀ k, IsPolymorphism (g k) R) :
     IsPolymorphism (fun a => f (fun k => g k a)) R :=
   fun a ha => hf (fun k i => g k (fun j => a j i)) (fun k => hg k a ha)
+
+/-- Iterating a unary polymorphism preserves the same relation. -/
+theorem IsPolymorphism.iterate {e : D → D} {R : Set (I → D)}
+    (h : IsPolymorphism (fun x : Fin 1 → D => e (x 0)) R) (t : ℕ) :
+    IsPolymorphism (fun x : Fin 1 → D => e^[t] (x 0)) R := by
+  induction t with
+  | zero => exact isPolymorphism_projection 0 R
+  | succ t ih =>
+    simpa only [Function.iterate_succ_apply'] using h.comp fun _ => ih
 
 /-- An operation preserves a conjunction of relations if it preserves every conjunct. -/
 theorem IsPolymorphism.iInter {f : (J → D) → D} {R : K → Set (I → D)}

@@ -209,46 +209,36 @@ compute the material gate by gate with the oracle's help at open switches, and r
 
 /-! ### Tweak uniqueness -/
 
-private theorem isCostBounded_reduceGate [DecidableEq R] (H : L → ℕ → L) (col : L →+ ZMod 2)
-    (σ : Fin n ⊕ Fin N → R) (i t : ℕ) (A : Fin n ⊕ Fin N → L) (g : SwitchGate n N R) :
-    OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : CCR.Arithmetic.Query L R => if q.tweak = t then 1 else 0)
-      (reduceGate H col σ i A g) (if i = t then 1 else 0) := by
+private theorem isQueryBoundedBy_reduceGate [DecidableEq R] (H : L → ℕ → L)
+    (col : L →+ ZMod 2) (σ : Fin n ⊕ Fin N → R) (i : ℕ) (A : Fin n ⊕ Fin N → L)
+    (g : SwitchGate n N R) :
+    ProbOracleComp.IsQueryBoundedBy CCR.Arithmetic.Query.tweak
+      (fun t => if i = t then 1 else 0) (reduceGate H col σ i A g) := by
   cases g with
-  | switch x y c =>
-    by_cases hc : σ c = 0
-    · simp only [reduceGate, hc, ite_true]
-      exact .pure _ _
-    · simp only [reduceGate, hc, ite_false]
-      exact ((ProbOracleComp.isCostBounded_query
-        (spec := fun _ : CCR.Arithmetic.Query L R => L) _ ⟨A c, i, σ (.inr y) - σ x⟩).bind (m := 0)
-          fun _ => .pure _ 0).mono (by simp)
-  | _ => exact .pure _ _
+  | switch x y c => by_cases hc : σ c = 0 <;> simp [reduceGate, hc]
+  | _ => simp [reduceGate]
 
-private theorem isCostBounded_reduceGates [DecidableEq R] (H : L → ℕ → L)
-    (col : L →+ ZMod 2) (σ : Fin n ⊕ Fin N → R) (t : ℕ) :
+private theorem isQueryBoundedBy_reduceGates [DecidableEq R] (H : L → ℕ → L)
+    (col : L →+ ZMod 2) (σ : Fin n ⊕ Fin N → R) :
     ∀ (i : ℕ) (gs : List (SwitchGate n N R)) (A : Fin n ⊕ Fin N → L),
-      OracleComp.IsCostBounded
-        (Sum.elim (fun _ => 0) fun q : CCR.Arithmetic.Query L R => if q.tweak = t then 1 else 0)
-        (reduceGates H col σ i gs A) (if i ≤ t then 1 else 0)
-  | _, [], _ => .pure _ _
-  | i, g :: gs, A => by
-    refine ((isCostBounded_reduceGate H col σ i t A g).bind fun p =>
-      (isCostBounded_reduceGates H col σ t (i + 1) gs p.2).bind fun μs =>
-        .pure (p.1 :: μs) 0).mono ?_
-    split_ifs <;> omega
+      ProbOracleComp.IsQueryBoundedBy CCR.Arithmetic.Query.tweak
+        (fun t => if i ≤ t then 1 else 0) (reduceGates H col σ i gs A)
+  | _, [], _ => ProbOracleComp.isQueryBoundedBy_pure _ _ _
+  | i, g :: gs, A =>
+    ((isQueryBoundedBy_reduceGate H col σ i A g).bind fun p =>
+      (isQueryBoundedBy_reduceGates H col σ (i + 1) gs p.2).bind fun _ =>
+        ProbOracleComp.isQueryBoundedBy_pure _ (fun _ => 0) _).mono fun t => by
+      split_ifs <;> omega
 
 /-- The reduction makes at most one query with each tweak: its query at gate position `i` has
 tweak `i`. -/
 theorem isTweakUnique_reduction [DecidableEq R] [Fintype L] (S : SwitchSystem n m N R)
     (H : L → ℕ → L) (col : L →+ ZMod 2) (σ : Fin n ⊕ Fin N → R)
     (D : SwitchView L n → ProbComp Bool) :
-    CCR.Arithmetic.IsTweakUnique (reduction S H col σ D) := by
-  intro t
-  refine ((ProbOracleComp.isCostBounded_sample _ _).bind fun X =>
-    (isCostBounded_reduceGates H col σ t 0 S.gates (Sum.elim X 0)).bind fun μs =>
-      ProbOracleComp.isCostBounded_sample _ (D ⟨μs, X⟩)).mono ?_
-  split_ifs <;> omega
+    CCR.Arithmetic.IsTweakUnique (reduction S H col σ D) :=
+  ProbOracleComp.IsQueryBoundedBy.sample_bind fun X =>
+    ((isQueryBoundedBy_reduceGates H col σ 0 S.gates (Sum.elim X 0)).bind fun μs =>
+      ProbOracleComp.isQueryBoundedBy_sample _ (fun _ => 0) (D ⟨μs, X⟩)).mono fun _ => by simp
 
 /-! ### The ideal side -/
 

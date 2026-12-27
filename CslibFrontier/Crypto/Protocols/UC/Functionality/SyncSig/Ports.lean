@@ -59,6 +59,9 @@ canonical sorted-list finite-set encoding `Turing.MultiTapeTM.encSortedFinset` a
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.length_encSyncSigChain`,
+  `Cslib.Crypto.Protocols.UC.computable_syncSigChain_msg`,
+  `Cslib.Crypto.Protocols.UC.computable_syncSigChain_signers`,
+  `Cslib.Crypto.Protocols.UC.computable_syncSigChain_mk`,
   `Cslib.Crypto.Protocols.UC.length_syncSigPartyPort_query_sendRound_le`,
   `Cslib.Crypto.Protocols.UC.length_syncSigBackPort_query_inject_le`,
   `Cslib.Crypto.Protocols.UC.length_syncSigPartyPort_reply`,
@@ -105,6 +108,32 @@ theorem length_encSyncSigChain {n : ℕ} (ch : SyncSigChain n (List Bool)) :
       2 * ch.msg.length + (encList (encFinEnum (Fin n)) ch.signers).length + 1 := by
   change (encProd encBits (encList (encFinEnum (Fin n))) (ch.msg, ch.signers)).length = _
   enc_len
+
+/-- `SyncSigChain.msg` is computable in polynomial time under `encSyncSigChain`. -/
+@[scoped fun_prop] theorem computable_syncSigChain_msg {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
+    {ch : γ → SyncSigChain n (List Bool)}
+    (h : ComputableInPolyTime ch eg (encSyncSigChain n)) :
+    ComputableInPolyTime (fun x => (ch x).msg) eg encBits :=
+  (ComputableInPolyTime.fst encBits (encList (encFinEnum (Fin n)))).comp
+    (h.of_enc_eq fun _ => rfl)
+
+/-- `SyncSigChain.signers` is computable in polynomial time under `encSyncSigChain`. -/
+@[scoped fun_prop] theorem computable_syncSigChain_signers {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
+    {ch : γ → SyncSigChain n (List Bool)}
+    (h : ComputableInPolyTime ch eg (encSyncSigChain n)) :
+    ComputableInPolyTime (fun x => (ch x).signers) eg (encList (encFinEnum (Fin n))) :=
+  (ComputableInPolyTime.snd encBits (encList (encFinEnum (Fin n)))).comp
+    (h.of_enc_eq fun _ => rfl)
+
+/-- Constructing a `SyncSigChain` from `msg` and `signers` is computable in polynomial time under
+`encSyncSigChain`. -/
+@[scoped fun_prop] theorem computable_syncSigChain_mk {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
+    {msg : γ → List Bool} {signers : γ → List (Fin n)}
+    (hm : ComputableInPolyTime msg eg encBits)
+    (hs : ComputableInPolyTime signers eg (encList (encFinEnum (Fin n)))) :
+    ComputableInPolyTime (fun x => (⟨msg x, signers x⟩ : SyncSigChain n (List Bool)))
+      eg (encSyncSigChain n) :=
+  (hm.prod hs).of_enc_eq fun _ => rfl
 
 /-- Equivalence between `SyncSigIn n (List Bool)` and
 `Option (ℕ × Finset (SyncSigChain n (List Bool)))`. -/

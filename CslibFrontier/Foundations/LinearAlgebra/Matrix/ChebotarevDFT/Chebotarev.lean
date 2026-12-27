@@ -19,6 +19,7 @@ public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 public import Mathlib.Order.Interval.Finset.Fin
 public import Mathlib.RingTheory.RootsOfUnity.PrimitiveRoots
 
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Data.Fin.Tuple.Sort
@@ -224,7 +225,7 @@ private theorem coeff_prod_fin {k : ℕ} (g : Fin k → Polynomial ℤ) (m : ℕ
           ⟨Fintype.mem_piFinset.mpr fun a => Fin.elim0 a, by simp⟩) h
     · simp [Polynomial.coeff_one]
   | succ k ih =>
-    rw [Fin.prod_univ_succ, Polynomial.coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk]
+    rw [Fin.prod_univ_succ, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range]
     simp_rw [ih, Finset.mul_sum]
     symm
     rw [← Finset.sum_fiberwise_of_maps_to (g := fun r => r 0) (t := Finset.range (m + 1))

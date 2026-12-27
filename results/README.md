@@ -110,17 +110,15 @@ Spec-Author Review Guide), rendered interactively on the
 ## Source-pinned coverage audits and notes
 
 In addition to the notes above, `results/` holds source-pinned textbook and monograph coverage
-audits across areas, a citation index, and a paper proof note. The seventeen textbook/monograph
+audits across areas, a citation index, and a paper proof note. The nineteen textbook/monograph
 audits listed in [tools/viz/audits.py](../tools/viz/audits.py) (`BOOKS`) are browsable with
 per-chapter scorecards on the
 [Books page](https://www.cslib.io/cslib-frontier/viz/textbooks.html);
 [katz-lindell-2020.md](katz-lindell-2020.md) is listed there under `CITATION_INDEXES` as a
 searchable citation index rather than a coverage scorecard, while
-[morin-2019.md](morin-2019.md) (coverage audit of all 75 numbered results,
-[#14794](https://github.com/cslib-community/cslib-frontier/pull/14794)) and
 [derandomization-without-stretch-growth.md](derandomization-without-stretch-growth.md) (paper
 proof note for [#5452](https://github.com/cslib-community/cslib-frontier/issues/5452), not a
-coverage audit) are not listed in `tools/viz/audits.py`:
+coverage audit) is not listed in `tools/viz/audits.py`:
 
 | Source | Area | File |
 |---|---|---|
@@ -135,12 +133,13 @@ coverage audit) are not listed in `tools/viz/audits.py`:
 | Chiesa–Yogev (2024), *Building Cryptographic Proofs from Hash Functions* | Cryptography | [chiesa-yogev-2024.md](chiesa-yogev-2024.md) |
 | Katz–Lindell (3rd ed., 2020), *Introduction to Modern Cryptography* (citation index; no coverage denominators) | Cryptography | [katz-lindell-2020.md](katz-lindell-2020.md) |
 | Dwork–Roth (2014), *The Algorithmic Foundations of Differential Privacy* | Differential privacy | [dwork-roth-2014.md](dwork-roth-2014.md) |
+| Vadhan (2016), *The Complexity of Differential Privacy* | Differential privacy | [vadhan-2016.md](vadhan-2016.md) |
 | Libkin (2004), *Elements of Finite Model Theory* | Finite model theory | [libkin-2004.md](libkin-2004.md) |
 | Immerman (1999), *Descriptive Complexity* (verified chapters) | Descriptive complexity | [immerman-1999.md](immerman-1999.md) |
 | Rozenberg–Salomaa, eds. (1997), *Handbook of Formal Languages* (audited chapters) | Formal languages | [rozenberg-salomaa-1997-audited-chapters.md](rozenberg-salomaa-1997-audited-chapters.md) |
 | Nisan–Roughgarden–Tardos–Vazirani (2007), *Algorithmic Game Theory* | Algorithmic game theory | [nrtv-2007.md](nrtv-2007.md) |
 | Williamson–Shmoys (2011), *The Design of Approximation Algorithms* | Approximation algorithms | [williamson-shmoys-2011.md](williamson-shmoys-2011.md) |
-| Morin (2019 source revision), *Open Data Structures* (coverage audit; not in `tools/viz/audits.py`) | Data structures | [morin-2019.md](morin-2019.md) |
+| Morin (2019 source revision), *Open Data Structures* | Data structures | [morin-2019.md](morin-2019.md) |
 | Levin–Peres (2nd ed., 2017), *Markov Chains and Mixing Times* | Probability / Markov chains | [levin-peres-2017.md](levin-peres-2017.md) |
 | Shalev-Shwartz–Ben-David (2014), *Understanding Machine Learning* | Statistical learning | [shalev-shwartz-ben-david-2014.md](shalev-shwartz-ben-david-2014.md) |
 | Mohri–Rostamizadeh–Talwalkar (2nd ed., 2018), *Foundations of Machine Learning* | Statistical learning | [mohri-2018.md](mohri-2018.md) |

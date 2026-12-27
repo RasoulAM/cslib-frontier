@@ -25,13 +25,13 @@ import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
-import CslibFrontier.Languages.Probabilistic.RandomOracle.AnswerList
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
+import CslibFrontier.Languages.Probabilistic.RandomOracle.LazyRO
 import CslibFrontier.Languages.Probabilistic.UniformNat.LowerBound
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -51,7 +51,8 @@ deviating-sender wrong-output randomness bound for `OPRF2` (p. 456).
   access `OPRFOp` to `.hashIn` (`H`), `.hashOut` (`H'`), and `.eval` (`F'(k, ·)` in real vs. an
   independent random function `R(·)` in ideal).
 * **Certified CDH reduction (`oprfToCDHWord`, `isPPTOn_oprfToCDHWord`, `CDH.oprfWordPRF`):** using
-  commuting random-oracle presampling (`RandomOracle.answer_comm`) for `H`-queries, `CloseTo`
+  eager-versus-lazy random-oracle presampling (`RandomOracle.eval_link_roEagerPkg_eq_roLazyPkg`)
+  for `H`-queries, `CloseTo`
   uniform-exponent hops, `ProbOracleComp.closeTo_runWith_of_untilBad_inv`, and
   `CDH.negligible_expected_inv_order`, standard `F.toPrimeOrderGroupFamily.CDH setup` (zero novel
   hardness assumptions!) implies both `OPRF2` (`includePK = true`) and `OPRF1`
@@ -691,57 +692,48 @@ private theorem runWith_realList_eq_realElem (n outLen kExp : ℕ)
   simpa only [pmf_norm] using (congrArg (PMF.map Prod.fst) hlist).trans
     (congrArg (PMF.map Prod.fst) helem).symm
 
-private theorem oprfIdealElemLazy_presample_cH (outLen : ℕ) (hDist : PMF (F.Carrier d))
-    (q : List Bool) {α : Type} :
-    ∀ (prog : FunctionOracleComp OPRFOp α) (cH : ElemCache F d) (cH' cEval : BitsCache),
-      ((RandomOracle.answer (fun _ => hDist) q cH).bind fun (_, cH₁) =>
-        (ProbOracleComp.runWith (oprfIdealLazyHandlerOf (F.encode d) outLen hDist) prog
-          (cH₁, cH', cEval)).map Prod.fst) =
-      (ProbOracleComp.runWith (oprfIdealLazyHandlerOf (F.encode d) outLen hDist) prog
-        (cH, cH', cEval)).map Prod.fst := by
-  intro prog cH cH' cEval
-  induction prog using ProbOracleComp.induction generalizing cH cH' cEval with
-  | pure a => simp [runWith_norm, PMF.bind_const]
-  | sample_bind m cont ih =>
-    simp only [runWith_norm, pmf_norm]
-    pmf_swap
-    exact ih _ cH cH' cEval
-  | query_bind req cont ih =>
-    rcases req with ⟨op, x⟩
-    rcases op with _ | _ | _ <;> simp only [runWith_norm, oprfIdealLazyHandlerOf, pmf_norm]
-    · have hcomm := congrArg (PMF.bind · fun ((_, b), c₂) =>
-        (ProbOracleComp.runWith (oprfIdealLazyHandlerOf (F.encode d) outLen hDist)
-          (cont (F.encode d b)) (c₂, cH', cEval)).map Prod.fst)
-        (RandomOracle.answer_comm (fun _ => hDist) q x cH)
-      simp only [pmf_norm] at hcomm
-      exact hcomm.trans (congrArg (PMF.bind _) (funext fun r => ih (F.encode d r.1) r.2 cH' cEval))
-    · pmf_swap
-      exact ih _ cH _ cEval
-    · pmf_swap
-      exact ih _ cH cH' _
+private noncomputable def oprfIdealElemPkg (outLen : ℕ) :
+    OraclePkg (RandomOracle.ROSpec (List Bool) (F.Carrier d))
+      (fun _ : OPRFOp × List Bool => List Bool)
+      (Oracle.Table (List Bool) (List Bool) × Oracle.Table (List Bool) (List Bool)) :=
+  ⟨fun ⟨op, x⟩ ⟨t₁, t₂⟩ =>
+    let getB t := ProbOracleComp.sample
+      ((RandomOracle.roLazy (fun _ => BitString.sampleList outLen) (.get x)).run t)
+    match op with
+    | .hashIn => (fun h => (F.encode d h, (t₁, t₂))) <$>
+        ProbOracleComp.query (RandomOracle.ROQuery.get x)
+    | .hashOut => (fun (y, t₁') => (y, (t₁', t₂))) <$> getB t₁
+    | .eval => ProbOracleComp.query (RandomOracle.ROQuery.sample x) >>= fun _ =>
+        (fun (y, t₂') => (y, (t₁, t₂'))) <$> getB t₂⟩
 
-private theorem runWith_idealElem_eq_idealElemLazy (outLen : ℕ) (hDist : PMF (F.Carrier d))
-    {α : Type} :
-    ∀ (prog : FunctionOracleComp OPRFOp α) (cH : ElemCache F d) (cH' cEval : BitsCache),
-      (ProbOracleComp.runWith (oprfIdealElemHandler F d outLen hDist) prog
-          (cH, cH', cEval)).map Prod.fst =
-        (ProbOracleComp.runWith (oprfIdealLazyHandlerOf (F.encode d) outLen hDist) prog
-          (cH, cH', cEval)).map Prod.fst := by
-  intro prog cH cH' cEval
-  induction prog using ProbOracleComp.induction generalizing cH cH' cEval with
-  | pure a => simp [runWith_norm]
-  | sample_bind m cont ih =>
-    simp only [runWith_norm, pmf_norm]
-    exact congrArg (PMF.bind _) (funext fun c => ih c cH cH' cEval)
-  | query_bind req cont ih =>
-    rcases req with ⟨op, x⟩
-    rcases op with _ | _ | _ <;>
-      simp only [runWith_norm, oprfIdealElemHandler, oprfIdealLazyHandlerOf, pmf_norm]
-    · exact congrArg (PMF.bind _) (funext fun ⟨h, cH₁⟩ => ih (F.encode d h) cH₁ cH' cEval)
-    · exact congrArg (PMF.bind _) (funext fun ⟨y, cH₁'⟩ => ih y cH cH₁' cEval)
-    · pmf_swap
-      exact (congrArg (PMF.bind _) (funext fun ⟨_, cH₁⟩ => ih _ cH₁ cH' _)).trans
-        (oprfIdealElemLazy_presample_cH F d outLen hDist x (cont _) cH cH' _)
+private theorem runWith_idealElem_eq_idealElemLazy (outLen : ℕ) (hSamp : ProbComp (F.Carrier d))
+    {α : Type} (prog : FunctionOracleComp OPRFOp α)
+    (cH : ElemCache F d) (cH' cEval : BitsCache) :
+    (ProbOracleComp.runWith (oprfIdealElemHandler F d outLen hSamp.eval) prog
+        (cH, cH', cEval)).map Prod.fst =
+      (ProbOracleComp.runWith (oprfIdealLazyHandlerOf (F.encode d) outLen hSamp.eval) prog
+        (cH, cH', cEval)).map Prod.fst := by
+  let P := oprfIdealElemPkg F d outLen
+  let Q (b : Bool) := if b then RandomOracle.roEagerPkg (fun _ : List Bool => hSamp)
+    else RandomOracle.roLazyPkg fun _ : List Bool => hSamp
+  let H (b : Bool) := if b then oprfIdealElemHandler F d outLen hSamp.eval
+    else oprfIdealLazyHandlerOf (F.encode d) outLen hSamp.eval
+  have hrep (b : Bool) := ProbOracleComp.runWith_map_fst_of_represent
+    (fun q s => ProbComp.eval (((P.link (Q b)).toOracle q).run s)) (H b)
+    (fun s => (s.2.toCache, s.1.1.toCache, s.1.2.toCache))
+    (fun ⟨op, x⟩ ⟨⟨t₁, t₂⟩, tH⟩ => by
+      rw [OraclePkg.toOracle_link, OraclePkg.run_attach]
+      change (ProbComp.eval ((fun x => (x.1.1, (x.1.2, x.2))) <$>
+        ((P.handle (op, x) (t₁, t₂)).runState (Q b).toOracle).run tH)).map _ = _
+      cases b <;> rcases op with _ | _ | _ <;>
+        simp [P, Q, H, oprfIdealElemPkg, oprfIdealElemHandler, oprfIdealLazyHandlerOf,
+          RandomOracle.eval_roLazy_get_eq_answer, RandomOracle.eval_roEager_sample_eq_answer,
+          BitString.eval_sampleList, pmf_norm])
+    prog ((⟨cH'⟩, ⟨cEval⟩), ⟨cH⟩)
+  have hEL := RandomOracle.eval_link_roEagerPkg_eq_roLazyPkg (fun _ => hSamp) P prog
+    (⟨cH'⟩, ⟨cEval⟩) ⟨cH⟩
+  simp only [ProbComp.eval_map, ProbOracleComp.eval_runState] at hEL
+  exact (hrep true).symm.trans (hEL.trans (hrep false))
 
 private theorem runWith_idealList_eq_idealElem (n outLen : ℕ)
     (prog : FunctionOracleComp OPRFOp Bool) :
@@ -767,7 +759,10 @@ private theorem runWith_idealList_eq_idealElem (n outLen : ℕ)
       rcases op with _ | _ | _ <;>
         simp [oprfIdealLazyHandlerOf, funcH, pmf_norm, ← map_encode_oprfElemSampDist,
           ← answer_map_cache (F.encode d)]) prog (emptyC, emptyC, emptyC)
-  rw [ProbOracleComp.eval_runState, runWith_idealElem_eq_idealElemLazy]
+  have hsamp : oprfElemSampDist F d n =
+      ProbComp.eval ((fun e : ℕ => (e : ZMod (F.order d)) • F.generator d) <$> F.sampleExp n d) :=
+    (ProbComp.eval_map _ _).symm
+  rw [ProbOracleComp.eval_runState, hsamp, runWith_idealElem_eq_idealElemLazy, ← hsamp]
   simpa only [pmf_norm] using (congrArg (PMF.map Prod.fst) hlist).trans
     (congrArg (PMF.map Prod.fst) helem).symm
 

@@ -19,7 +19,7 @@ import CslibFrontier.Tactic.UpdateSimp
 Original formalization infrastructure toward `#5349` (Algorithm 4 in [LiLiangYuZhou2024],
 [arXiv:2310.20536v1, Section 5.5](https://arxiv.org/html/2310.20536v1#S5)). Wires the realized
 environment builders of `SubtreeSample.LoopCanonical` and the canonical per-node step contracts of
-`SubtreeSample.ExecSteps` into width-free (`¬ReadsWidth`) `Code .standard` step blocks over a
+`SubtreeSample.ExecSteps` into width-free (`¬ReadsWidth`) `Code .exact` step blocks over a
 shared `12 + wBuf + nSub` scratch-register bank, targeting the invariants of
 `SubtreeSample.ExecInv`:
 
@@ -49,7 +49,7 @@ shared `12 + wBuf + nSub` scratch-register bank, targeting the invariants of
   `encSubtreeSampleInput`: `24`-word top-level subtree-sampling input record and `WordEncoding`.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.LoopRegLayout`:
   injectivity of `tmp` and pairwise disjointness among `frontier`, `src`, and `tmp` (`src`
-  registers may alias each other, matching `Realizes.Spec`).
+  registers may alias each other, matching `Realizes.SpecBounded`).
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.SubtreeBranchPre`:
   shared regime-width, frontier, and encoded-input premises for the four compiled step blocks.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.ScanRegsInv`:
@@ -60,7 +60,7 @@ shared `12 + wBuf + nSub` scratch-register bank, targeting the invariants of
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.subtreeNodeStepLaw`,
   `InnerBranchPost`: single-node seed-row update kernel and distributional branch postcondition.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.emitSpanCode`,
-  `emitScanCode`, `emitInnerBranchPosCode`, `emitInnerBranchNegCode`: compiled `Code .standard`
+  `emitScanCode`, `emitInnerBranchPosCode`, `emitInnerBranchNegCode`: compiled `Code .exact`
   step-block emitters for level-span lookup, slice scanning, inner-level sampling/routing, and
   leaf-level sampling/compression.
 
@@ -70,7 +70,7 @@ shared `12 + wBuf + nSub` scratch-register bank, targeting the invariants of
   under deeper levels (`1 ≤ j₀ ≤ j ≤ depth`) and smaller slice lengths (`lenR ≤ maxLen`).
 * `emitSpanCode_not_readsWidth`, `emitScanCode_not_readsWidth`,
   `emitInnerBranchPosCode_not_readsWidth`, `emitInnerBranchNegCode_not_readsWidth`: width-freedom
-  (`¬ReadsWidth`) of the four emitted `Code .standard` step blocks.
+  (`¬ReadsWidth`) of the four emitted `Code .exact` step blocks.
 * `canonical_outerSpan_step`: executes `emitSpanCode` in `≤ cSp * 97` steps, producing the closing
   cutoff `c.len` and `InnerLoopInv` at `rIdx = 0` after zeroing slots `6` and `8`.
 * `canonical_scanSlice_step`: executes `add rCurNode rBaseJ rR` followed by `emitScanCode` in
@@ -133,7 +133,7 @@ instance : WordEncoding SubtreeSampleInput := ⟨24, encSubtreeSampleInput⟩
 
 /-- Injectivity of the `nTmp`-word scratch bank `tmp` and pairwise disjointness among `frontier`,
 the `24`-word `SubtreeSampleInput` source bank `src`, and `tmp`. Source registers in `src` may
-alias each other, matching `Realizes.Spec`. -/
+alias each other, matching `Realizes.SpecBounded`. -/
 structure LoopRegLayout {r nTmp : ℕ} (frontier : Fin r)
     (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
     (tmp : Fin nTmp → Fin r) : Prop where
@@ -223,9 +223,9 @@ private abbrev compressArgSrc {r wBuf nSub : ℕ} (tmp : Fin (12 + wBuf + nSub) 
   snocReg (snocReg (tmpSlice tmp 12 18 (by omega)) (tmp ⟨5, by omega⟩)) (tmp ⟨10, by omega⟩)
 
 private abbrev innerTailOps {r wBuf nSub : ℕ} (tmp : Fin (12 + wBuf + nSub) → Fin r) :
-    Code .standard r :=
+    Code .exact r :=
   .seq (.op (.copy (tmp ⟨8, by omega⟩) (tmp ⟨9, by omega⟩)))
-    (.op (.bin .add (tmp ⟨6, by omega⟩) (tmp ⟨6, by omega⟩) (tmp ⟨0, by omega⟩)))
+    (.op (.exactBin .add (tmp ⟨6, by omega⟩) (tmp ⟨6, by omega⟩) (tmp ⟨0, by omega⟩)))
 
 private def RegBelow {r nTmp : ℕ} (src : Fin 24 → Fin r) (tmp : Fin nTmp → Fin r)
     (bound : ℕ) (reg : Fin r) : Prop :=
@@ -326,7 +326,8 @@ private theorem outSubSlot_not_readsWidth {B : Basis} {δ α : Type}
     {p : δ → Memory.Prog α} {safe : ℕ → δ → Memory.State → Prop}
     {emit : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width δ) → Fin r) →
       (Fin (WordEncoding.width α + n + 1) → Fin r) → Code B r}
-    (hspec : Realizes.Spec B p WordEncoding.encode WordEncoding.encode safe (fun _ _ => 0) n C emit)
+    (hspec : Realizes.SpecBounded B p WordEncoding.encode WordEncoding.encode safe
+      (fun _ _ => 0) n C emit)
     {frontier : Fin r} {src : Fin 24 → Fin r} {tmp : Fin nTmp → Fin r}
     {s : Fin (WordEncoding.width δ) → Fin r} (hreg : LoopRegLayout frontier src tmp)
     (h1 : off₁ + WordEncoding.width α ≤ off₂) (h2 : off₂ + (n + 1) ≤ nTmp)
@@ -340,7 +341,8 @@ private theorem run_outSub_framed {B : Basis} {δ α : Type}
     {p : δ → Memory.Prog α} {safe : ℕ → δ → Memory.State → Prop}
     {emit : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width δ) → Fin r) →
       (Fin (WordEncoding.width α + n + 1) → Fin r) → Code B r}
-    (hspec : Realizes.Spec B p WordEncoding.encode WordEncoding.encode safe (fun _ _ => 0) n C emit)
+    (hspec : Realizes.SpecBounded B p WordEncoding.encode WordEncoding.encode safe
+      (fun _ _ => 0) n C emit)
     {frontier : Fin r} {src : Fin 24 → Fin r} {tmp : Fin nTmp → Fin r}
     {s : Fin (WordEncoding.width δ) → Fin r} (hreg : LoopRegLayout frontier src tmp)
     (h1 : off₁ + WordEncoding.width α ≤ off₂) (h2 : off₂ + (n + 1) ≤ nTmp)
@@ -350,7 +352,8 @@ private theorem run_outSub_framed {B : Basis} {δ α : Type}
     (hsafe : safe w d (memoryState frontier z))
     (hft : Memory.FramedTriple w (memoryState frontier z) (p d) cost S Q) :
     ∃ (y : Data r) (res : α),
-      ExecWithin w (emit frontier s (outSubSlot tmp off₁ (WordEncoding.width α) off₂ n h1 h2))
+      ExecBounded w (y.regs frontier)
+        (emit frontier s (outSubSlot tmp off₁ (WordEncoding.width α) off₂ n h1 h2))
         z y (C * (cost + 1)) ∧
       y.Bounded w ∧
       Memory.Modifies S (memoryState frontier z) (memoryState frontier y) ∧
@@ -378,7 +381,8 @@ private theorem run_outSub_readOnly {B : Basis} {δ α : Type}
     {p : δ → Memory.Prog α} {safe : ℕ → δ → Memory.State → Prop}
     {emit : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width δ) → Fin r) →
       (Fin (WordEncoding.width α + n + 1) → Fin r) → Code B r}
-    (hspec : Realizes.Spec B p WordEncoding.encode WordEncoding.encode safe (fun _ _ => 0) n C emit)
+    (hspec : Realizes.SpecBounded B p WordEncoding.encode WordEncoding.encode safe
+      (fun _ _ => 0) n C emit)
     {frontier : Fin r} {src : Fin 24 → Fin r} {tmp : Fin nTmp → Fin r}
     {s : Fin (WordEncoding.width δ) → Fin r} (hreg : LoopRegLayout frontier src tmp)
     (h1 : off₁ + WordEncoding.width α ≤ off₂) (h2 : off₂ + (n + 1) ≤ nTmp)
@@ -388,7 +392,8 @@ private theorem run_outSub_readOnly {B : Basis} {δ α : Type}
     (hft : Memory.FramedTriple w (memoryState frontier z) (p d) cost ∅ fun res t =>
       t = memoryState frontier z ∧ res = val) :
     ∃ y : Data r,
-      ExecWithin w (emit frontier s (outSubSlot tmp off₁ (WordEncoding.width α) off₂ n h1 h2))
+      ExecBounded w (z.regs frontier)
+        (emit frontier s (outSubSlot tmp off₁ (WordEncoding.width α) off₂ n h1 h2))
         z y (C * (cost + 1)) ∧
       y.Bounded w ∧
       memoryState frontier y = memoryState frontier z ∧
@@ -397,7 +402,7 @@ private theorem run_outSub_readOnly {B : Basis} {δ α : Type}
         y.regs i = z.regs i := by
   obtain ⟨y, _, hex, hb, -, ⟨hms, rfl⟩, hout, hfr⟩ :=
     run_outSub_framed hspec hreg h1 h2 hs hz_b hin hsafe hft
-  exact ⟨y, hex, hb, hms, hout, hfr⟩
+  exact ⟨y, hex.mono_bound (congrArg Memory.State.frontier hms).le, hb, hms, hout, hfr⟩
 
 private theorem emitNS_disj {r wBuf nSub nNs : ℕ} {frontier : Fin r}
     {src : Fin 24 → Fin r} {tmp : Fin (12 + wBuf + nSub) → Fin r}
@@ -526,17 +531,20 @@ theorem nFloor_le_subtreeNodeCost (P : TreeSchedule) (j : ℕ) :
   else PMF.pure f
 
 /-- Distributional postcondition of a compiled inner-loop branch or full node step executing `code`
-from `zStart` into `μ` within expected cost `cost`, updating the level-`j` seed row of `z` by
-`subtreeNodeStepLaw` and advancing `InnerLoopInv` to `rIdx + 1`. -/
+from `zStart` into `μ` within expected cost `cost` (accessing only addresses below
+`x.regs frontier`), updating the level-`j` seed row of `z` by `subtreeNodeStepLaw` whenever
+`c.lvl0 = 1 → P.nLow 1 ≤ c.len`, and advancing `InnerLoopInv` to `rIdx + 1`. -/
 structure InnerBranchPost {r nTmp j : ℕ} (c : SubtreeLoopCtx h)
     (hjd : j ≤ (canonicalSchedule h).depth) (rIdx : ℕ)
     (frontier : Fin r) (h9 : 9 ≤ nTmp) (tmp : Fin nTmp → Fin r)
     (x zLv z zStart : Data r) (σ₀ : Equiv.Perm (Fin c.len))
-    (code : Code .standard r) (cost : ℕ) (μ : PMF (Data r)) : Prop where
+    (code : Code .exact r) (cost : ℕ) (μ : PMF (Data r)) : Prop where
   /-- `code` executes from `zStart` with exit law `μ` and expected cost at most `cost`. -/
-  exec : ExecCodeDist c.w code zStart μ (cost : ℝ≥0∞)
-  /-- The extracted level-`j` seed row follows `subtreeNodeStepLaw` from `z`'s row. -/
-  law : μ.map (fun y => (c.seeds y.mem).seed j hjd) =
+  exec : ExecCodeDistBounded c.w (x.regs frontier) code zStart μ (cost : ℝ≥0∞)
+  /-- The extracted level-`j` seed row follows `subtreeNodeStepLaw` from `z`'s row whenever
+  `c.lvl0 = 1` implies `nLow 1 ≤ c.len`. -/
+  law : (c.lvl0 = 1 → (canonicalSchedule h).nLow 1 ≤ c.len) →
+    μ.map (fun y => (c.seeds y.mem).seed j hjd) =
     subtreeNodeStepLaw (canonicalSchedule h) (canonicalSchedule_concentrationReady h)
       c.S hjd (c.seeds zLv.mem) (subtreeBase (canonicalSchedule h) c.lvl0 c.u₀.val j) rIdx
       ((c.seeds z.mem).seed j hjd)
@@ -636,17 +644,17 @@ private theorem sampleTrial_cost_le {w j lenR : ℕ} {rsBases : RadixScratchBase
 
 /-! ## Section 3: Compiled Step-Block Emitters and Width-Freedom -/
 
-/-- Emit the `Code .standard` level-span lookup block reading `(cfg, lvl0, rootNode, j)` into
+/-- Emit the `Code .exact` level-span lookup block reading `(cfg, lvl0, rootNode, j)` into
 scratch slots `3..5` (`baseJ, subCnt, isInner`) with callee scratch at `[12 + wBuf, ...)`. -/
 def emitSpanCode {r wBuf nSub nSp : ℕ}
     (emitSp : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width ReadSubtreeLevelSpanArgs) → Fin r) →
-      (Fin (WordEncoding.width SubtreeSpanResult + nSp + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width SubtreeSpanResult + nSp + 1) → Fin r) → Code .exact r)
     (hsSp : nSp + 1 ≤ nSub) (frontier : Fin r)
     (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
-    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .standard r :=
+    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .exact r :=
   emitSp frontier (spanArgSrc src tmp) (outSubSlot tmp 3 3 (12 + wBuf) nSp (by omega) (by omega))
 
-/-- Emit the `Code .standard` slice-scan block lifting `scanSliceCode` along `.exactStandard`,
+/-- Emit the `Code .exact` slice-scan block wrapping `scanSliceCode`,
 writing `hi` to slot `9`, `hi - lo` to slot `10`, and using slot `11` plus `[12 + wBuf, ...)` for
 `checkItemNodeEqProg`. -/
 def emitScanCode {r wBuf nSub nChk : ℕ}
@@ -654,28 +662,28 @@ def emitScanCode {r wBuf nSub nChk : ℕ}
       (Fin (WordEncoding.width ℕ + nChk + 1) → Fin r) → Code .exact r)
     (hsChk : nChk + 1 ≤ nSub) (frontier : Fin r)
     (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
-    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .standard r :=
-  (scanSliceCode (tmp ⟨0, by omega⟩) (tmp ⟨8, by omega⟩) (tmp ⟨9, by omega⟩)
+    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .exact r :=
+  scanSliceCode (tmp ⟨0, by omega⟩) (tmp ⟨8, by omega⟩) (tmp ⟨9, by omega⟩)
     (tmp ⟨10, by omega⟩) (tmp ⟨11, by omega⟩)
     (emitChk frontier (chkArgSrc src tmp)
-      (outSubSlot tmp 11 1 (12 + wBuf) nChk (by omega) (by omega)))).mapSimulates .exactStandard
+      (outSubSlot tmp 11 1 (12 + wBuf) nChk (by omega) (by omega)))
 
-/-- Emit the `Code .standard` inner-level (`j < depth`) branch block: prepare
+/-- Emit the `Code .exact` inner-level (`j < depth`) branch block: prepare
 `NodeSeedTrialInput`, sample a good node seed, prepare `RouteNodeSliceEnv`, route the active slice,
 and advance `rLo := rHi`, `rR := rR + 1`. -/
 def emitInnerBranchPosCode {r wBuf nSub nPi nNs nPr nRt : ℕ}
     (emitPI : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width NodeSeedStepArgs) → Fin r) →
-      (Fin (WordEncoding.width NodeSeedTrialInput + nPi + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width NodeSeedTrialInput + nPi + 1) → Fin r) → Code .exact r)
     (emitNS : ∀ {r : ℕ}, Fin r → Fin r → (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-      (Fin (1 + nNs + 1) → Fin r) → Code .standard r)
+      (Fin (1 + nNs + 1) → Fin r) → Code .exact r)
     (emitPR : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width RouteSliceStepArgs) → Fin r) →
-      (Fin (WordEncoding.width RouteNodeSliceEnv + nPr + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width RouteNodeSliceEnv + nPr + 1) → Fin r) → Code .exact r)
     (emitRt : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width RouteNodeSliceEnv) → Fin r) →
-      (Fin (WordEncoding.width Unit + nRt + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width Unit + nRt + 1) → Fin r) → Code .exact r)
     (hwBuf : 62 ≤ wBuf) (hsPi : nPi + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
     (hsPr : nPr + 1 ≤ nSub) (hsRt : nRt + 1 ≤ nSub) (frontier : Fin r)
     (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
-    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .standard r :=
+    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .exact r :=
   .seq (emitPI frontier (nodeSeedArgSrc src tmp)
       (outSubSlot tmp 12 62 (12 + wBuf) nPi (by omega) (by omega)))
     (.seq (emitNS frontier (tmp ⟨11, by omega⟩) (tmpSlice tmp 12 62 (by omega))
@@ -686,22 +694,22 @@ def emitInnerBranchPosCode {r wBuf nSub nPi nNs nPr nRt : ℕ}
             (outSubSlot tmp (12 + wBuf) 0 (12 + wBuf) nRt (by omega) (by omega)))
           (innerTailOps tmp))))
 
-/-- Emit the `Code .standard` leaf-level (`j = depth`) branch block: prepare `NodeSeedTrialInput`,
+/-- Emit the `Code .exact` leaf-level (`j = depth`) branch block: prepare `NodeSeedTrialInput`,
 sample a good node seed, prepare `CompressLeafEnv`, run `compressLeafLoopProg` (reading initial
 counter `0` from slot `5` and length from slot `10`), and advance `rLo := rHi`, `rR := rR + 1`. -/
 def emitInnerBranchNegCode {r wBuf nSub nPl nNs nPc nCl : ℕ}
     (emitPL : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width NodeSeedStepArgs) → Fin r) →
-      (Fin (WordEncoding.width NodeSeedTrialInput + nPl + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width NodeSeedTrialInput + nPl + 1) → Fin r) → Code .exact r)
     (emitNS : ∀ {r : ℕ}, Fin r → Fin r → (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-      (Fin (1 + nNs + 1) → Fin r) → Code .standard r)
+      (Fin (1 + nNs + 1) → Fin r) → Code .exact r)
     (emitPC : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width RouteSliceStepArgs) → Fin r) →
-      (Fin (WordEncoding.width CompressLeafEnv + nPc + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width CompressLeafEnv + nPc + 1) → Fin r) → Code .exact r)
     (emitCL : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width ((CompressLeafEnv × ℕ) × ℕ)) → Fin r) →
-      (Fin (WordEncoding.width ℕ + nCl + 1) → Fin r) → Code .standard r)
+      (Fin (WordEncoding.width ℕ + nCl + 1) → Fin r) → Code .exact r)
     (hwBuf : 62 ≤ wBuf) (hsPl : nPl + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
     (hsPc : nPc + 1 ≤ nSub) (hsCl : nCl + 2 ≤ nSub) (frontier : Fin r)
     (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
-    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .standard r :=
+    (tmp : Fin (12 + wBuf + nSub) → Fin r) : Code .exact r :=
   .seq (emitPL frontier (nodeSeedArgSrc src tmp)
       (outSubSlot tmp 12 62 (12 + wBuf) nPl (by omega) (by omega)))
     (.seq (emitNS frontier (tmp ⟨11, by omega⟩) (tmpSlice tmp 12 62 (by omega))
@@ -715,9 +723,9 @@ def emitInnerBranchNegCode {r wBuf nSub nPl nNs nPc nCl : ℕ}
 /-- `emitSpanCode` does not read the machine word width. -/
 theorem emitSpanCode_not_readsWidth {r wBuf nSub nSp cSp : ℕ}
     {emitSp : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width ReadSubtreeLevelSpanArgs) → Fin r) →
-      (Fin (WordEncoding.width SubtreeSpanResult + nSp + 1) → Fin r) → Code .standard r}
-    (hSp : Realizes.Spec .standard readSubtreeLevelSpanProg WordEncoding.encode WordEncoding.encode
-      ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp emitSp)
+      (Fin (WordEncoding.width SubtreeSpanResult + nSp + 1) → Fin r) → Code .exact r}
+    (hSp : Realizes.SpecBounded .exact readSubtreeLevelSpanProg WordEncoding.encode
+      WordEncoding.encode ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp emitSp)
     (hsSp : nSp + 1 ≤ nSub) {frontier : Fin r}
     {src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r}
     {tmp : Fin (12 + wBuf + nSub) → Fin r} (hreg : LoopRegLayout frontier src tmp) :
@@ -729,21 +737,20 @@ theorem emitSpanCode_not_readsWidth {r wBuf nSub nSp cSp : ℕ}
 theorem emitScanCode_not_readsWidth {r wBuf nSub nChk cChk : ℕ}
     {emitChk : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width CheckItemNodeEqArgs) → Fin r) →
       (Fin (WordEncoding.width ℕ + nChk + 1) → Fin r) → Code .exact r}
-    (hChk : Realizes.Spec .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
+    (hChk : Realizes.SpecBounded .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
       CheckItemNodeEqPre (fun _ _ => 0) nChk cChk emitChk)
     (hsChk : nChk + 1 ≤ nSub) {frontier : Fin r}
     {src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r}
     {tmp : Fin (12 + wBuf + nSub) → Fin r} (hreg : LoopRegLayout frontier src tmp) :
     ¬ (emitScanCode emitChk hsChk frontier src tmp).ReadsWidth :=
-  fun hr => scanSliceCode_not_readsWidth
+  scanSliceCode_not_readsWidth
     (outSubSlot_not_readsWidth hChk hreg (by omega : 11 + 1 ≤ 12 + wBuf) (by omega)
       (chkArgSrc_below src tmp))
-    (Code.readsWidth_of_mapSimulates .exactStandard hr)
 
 private theorem innerBranch_not_readsWidth {r wBuf nSub nNs cNs : ℕ}
-    {c₁ c₃ c₄ : Code .standard r}
+    {c₁ c₃ c₄ : Code .exact r}
     {emitNS : ∀ {r : ℕ}, Fin r → Fin r → (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-      (Fin (1 + nNs + 1) → Fin r) → Code .standard r}
+      (Fin (1 + nNs + 1) → Fin r) → Code .exact r}
     (hNS : EmitNodeSeedSpec nNs cNs emitNS) (hwBuf : 62 ≤ wBuf) (hsNs : nNs + 2 ≤ nSub)
     {frontier : Fin r} {src : Fin 24 → Fin r} {tmp : Fin (12 + wBuf + nSub) → Fin r}
     (hreg : LoopRegLayout frontier src tmp)
@@ -752,19 +759,19 @@ private theorem innerBranch_not_readsWidth {r wBuf nSub nNs cNs : ℕ}
         (tmpSlice tmp (12 + wBuf) (1 + nNs + 1) (by omega)))
       (.seq c₃ (.seq c₄ (innerTailOps tmp))))).ReadsWidth := by
   obtain ⟨hinj, hst, htf, hsf, hof, hso, hto⟩ := emitNS_disj hreg hwBuf hsNs
-  simp only [Code.ReadsWidth, not_or]
+  simp only [Code.ReadsWidth, Op.exactBin, Op.ReadsWidth, not_or]
   exact ⟨h1, (hNS frontier _ _ _ hinj hst htf hsf hof hso hto).1, h3, h4,
-    False.elim, Op.readsWidth_bin _ _ _ _⟩
+    False.elim, by decide⟩
 
 /-- `emitInnerBranchPosCode` does not read the machine word width. -/
 theorem emitInnerBranchPosCode_not_readsWidth {r wBuf nSub nPi nNs nPr nRt cPi cNs cPr cRt : ℕ}
     {emitPI emitNS emitPR emitRt}
-    (hPI : Realizes.Spec .standard prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
+    (hPI : Realizes.SpecBounded .exact prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedInnerPre (fun _ _ => 0) nPi cPi emitPI)
     (hNS : EmitNodeSeedSpec nNs cNs emitNS)
-    (hPR : Realizes.Spec .standard prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
-      PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
-    (hRt : Realizes.Spec .standard routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
+    (hPR : Realizes.SpecBounded .exact prepRouteNodeSliceProg WordEncoding.encode
+      WordEncoding.encode PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
+    (hRt : Realizes.SpecBounded .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
       RouteNodeSlicePre (fun _ _ => 0) nRt cRt emitRt)
     (hwBuf : 62 ≤ wBuf) (hsPi : nPi + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
     (hsPr : nPr + 1 ≤ nSub) (hsRt : nRt + 1 ≤ nSub) {frontier : Fin r}
@@ -783,12 +790,12 @@ theorem emitInnerBranchPosCode_not_readsWidth {r wBuf nSub nPi nNs nPr nRt cPi c
 /-- `emitInnerBranchNegCode` does not read the machine word width. -/
 theorem emitInnerBranchNegCode_not_readsWidth {r wBuf nSub nPl nNs nPc nCl cPl cNs cPc cCl : ℕ}
     {emitPL emitNS emitPC emitCL}
-    (hPL : Realizes.Spec .standard prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
+    (hPL : Realizes.SpecBounded .exact prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedLeafPre (fun _ _ => 0) nPl cPl emitPL)
     (hNS : EmitNodeSeedSpec nNs cNs emitNS)
-    (hPC : Realizes.Spec .standard prepCompressLeafProg WordEncoding.encode WordEncoding.encode
+    (hPC : Realizes.SpecBounded .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
       PrepCompressLeafPre (fun _ _ => 0) nPc cPc emitPC)
-    (hCL : Realizes.Spec .standard compressLeafLoopProg WordEncoding.encode WordEncoding.encode
+    (hCL : Realizes.SpecBounded .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
       CompressLeafLoopPre (fun _ _ => 0) nCl cCl emitCL)
     (hwBuf : 62 ≤ wBuf) (hsPl : nPl + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
     (hsPc : nPc + 1 ≤ nSub) (hsCl : nCl + 2 ≤ nSub) {frontier : Fin r}
@@ -823,14 +830,15 @@ theorem canonical_outerSpan_step {r wBuf nSub nSp cSp j : ℕ}
     (hreg : LoopRegLayout frontier src tmp)
     (h0j : c.lvl0 ≤ j) (hjd : j ≤ (canonicalSchedule h).depth)
     {emitSp}
-    (hSp : Realizes.Spec .standard readSubtreeLevelSpanProg WordEncoding.encode WordEncoding.encode
-      ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp emitSp)
+    (hSp : Realizes.SpecBounded .exact readSubtreeLevelSpanProg WordEncoding.encode
+      WordEncoding.encode ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp emitSp)
     (hsSp : nSp + 1 ≤ nSub) (σ₀ : Equiv.Perm (Fin c.len))
     (himg₀ : Finset.univ.image c.origKey =
       (c.seeds x.mem).activeAt c.S c.lvl0 (h0j.trans hjd) c.u₀)
     (hOuter : OuterLoopInv c frontier (by omega) tmp x j zLv) :
     ∃ zSp : Data r,
-      ExecWithin c.w (emitSpanCode emitSp hsSp frontier src tmp) zLv zSp (cSp * 97) ∧
+      ExecBounded c.w (x.regs frontier) (emitSpanCode emitSp hsSp frontier src tmp)
+        zLv zSp (cSp * 97) ∧
       zSp.mem = zLv.mem ∧
       c.levelCut zLv.mem σ₀ hjd (subtreeCount (canonicalSchedule h) c.lvl0 j) = c.len ∧
       InnerLoopInv c frontier (by omega) tmp x zLv σ₀ hjd 0
@@ -858,7 +866,7 @@ theorem canonical_outerSpan_step {r wBuf nSub nSp cSp j : ℕ}
     ((congrFun hout 0).trans (encSubtreeSpanResult_coord_0 _))
     ((congrFun hout 1).trans (encSubtreeSpanResult_coord_1 _))
     ((congrFun hout 2).trans (encSubtreeSpanResult_coord_2 _))
-  exact ⟨zSp, hex, hmem, hcut, hI0⟩
+  exact ⟨zSp, hex.mono_bound hOuter.frontier_eq.le, hmem, hcut, hI0⟩
 
 private theorem checkItem_scan_step {r wBuf nSub nChk cChk j rIdx : ℕ}
     (c : SubtreeLoopCtx h) {rsBases : RadixScratchBases} {frontier : Fin r}
@@ -868,7 +876,7 @@ private theorem checkItem_scan_step {r wBuf nSub nChk cChk j rIdx : ℕ}
     (hlen_max : c.len ≤ workMaxSubtreeItems (canonicalSchedule h))
     (hreg : LoopRegLayout frontier src tmp) (hjd : j ≤ (canonicalSchedule h).depth)
     {emitChk}
-    (hChk : Realizes.Spec .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
+    (hChk : Realizes.SpecBounded .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
       CheckItemNodeEqPre (fun _ _ => 0) nChk cChk emitChk)
     (hsChk : nChk + 1 ≤ nSub)
     (hmono : ∀ k₁ k₂ : Fin c.len, k₁.val ≤ k₂.val →
@@ -883,7 +891,7 @@ private theorem checkItem_scan_step {r wBuf nSub nChk cChk j rIdx : ℕ}
       zQ.regs i = (z.set (tmp ⟨7, by omega⟩)
         (subtreeBase (canonicalSchedule h) c.lvl0 c.u₀.val j + rIdx)).regs i) :
     ∃ zQ' : Data r,
-      ExecWithin c.w (emitChk frontier (chkArgSrc src tmp)
+      ExecBounded c.w (x.regs frontier) (emitChk frontier (chkArgSrc src tmp)
         (outSubSlot tmp 11 1 (12 + wBuf) nChk (by omega) (by omega))) zQ zQ' (cChk * 3) ∧
       zQ'.mem = zQ.mem ∧
       zQ'.regs (tmp ⟨11, by omega⟩) =
@@ -916,7 +924,7 @@ private theorem checkItem_scan_step {r wBuf nSub nChk cChk j rIdx : ℕ}
   obtain ⟨zQ', hexQ, -, hmsQ, houtQ, hkeepQ⟩ := run_outSub_readOnly hChk hreg
     (by omega : 11 + 1 ≤ 12 + wBuf) (by omega) (chkArgSrc_below src tmp) hzq_b
     hin hck_pre hck_ft
-  refine ⟨zQ', hexQ, congrArg Memory.State.mem hmsQ, ?_, fun reg hnr => ?_⟩
+  refine ⟨zQ', hexQ.mono_bound hzq_f.le, congrArg Memory.State.mem hmsQ, ?_, fun reg hnr => ?_⟩
   · have henc (v : ℕ) : (WordEncoding.encode v : Fin 1 → ℕ) 0 = v := rfl
     have hfl := (congrFun houtQ 0).trans (henc _)
     simp only [memoryState, hzq_m] at hfl
@@ -946,7 +954,7 @@ theorem canonical_scanSlice_step {r wBuf nSub nChk cChk j rIdx : ℕ}
     (hcur : subtreeBase (canonicalSchedule h) c.lvl0 c.u₀.val j + rIdx <
       (canonicalSchedule h).numNodes j)
     {emitChk}
-    (hChk : Realizes.Spec .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
+    (hChk : Realizes.SpecBounded .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
       CheckItemNodeEqPre (fun _ _ => 0) nChk cChk emitChk)
     (hsChk : nChk + 1 ≤ nSub)
     (hmono : ∀ k₁ k₂ : Fin c.len, k₁.val ≤ k₂.val →
@@ -957,8 +965,8 @@ theorem canonical_scanSlice_step {r wBuf nSub nChk cChk j rIdx : ℕ}
     let lo := c.levelCut zLv.mem σ₀ hjd rIdx
     let hi := c.levelCut zLv.mem σ₀ hjd (rIdx + 1)
     ∃ zSc : Data r,
-      ExecWithin c.w
-        (.seq (.op (.bin .add (tmp ⟨7, by omega⟩) (tmp ⟨3, by omega⟩) (tmp ⟨6, by omega⟩)))
+      ExecBounded c.w (x.regs frontier)
+        (.seq (.op (.exactBin .add (tmp ⟨7, by omega⟩) (tmp ⟨3, by omega⟩) (tmp ⟨6, by omega⟩)))
           (emitScanCode emitChk hsChk frontier src tmp))
         z zSc ((cChk * 3 + 3) * (hi - lo + 1) + 2) ∧
       zSc.mem = z.mem ∧
@@ -969,9 +977,9 @@ theorem canonical_scanSlice_step {r wBuf nSub nChk cChk j rIdx : ℕ}
     have hnn := ((canonicalSchedule h).numNodes_le_cap hjd).trans_eq (canonicalSchedule_cap h)
     have ⟨h2nU, hU⟩ := And.intro h.two_mul_n_le_univ hpre.u_le
     exact show cur < 2 ^ c.w by omega
-  have hadd : (Op.bin .add (tmp ⟨7, by omega⟩) (tmp ⟨3, by omega⟩) (tmp ⟨6, by omega⟩)).eval c.w z =
-      some (z.set (tmp ⟨7, by omega⟩) cur) := by
-    rw [Op.eval_bin, hInv.regs.r_baseJ, hInv.regs.r_idx]
+  have hadd : (Op.exactBin .add (tmp ⟨7, by omega⟩) (tmp ⟨3, by omega⟩) (tmp ⟨6, by omega⟩)).eval
+      c.w z = some (z.set (tmp ⟨7, by omega⟩) cur) := by
+    rw [Op.eval_exactBin, hInv.regs.r_baseJ, hInv.regs.r_idx]
     exact Data.put_of_fits hfit_cur
   let zC := z.set (tmp ⟨7, by omega⟩) cur
   have hzc_ne {i : Fin r} (hne : i ≠ tmp ⟨7, by omega⟩) : zC.regs i = z.regs i := by update_simp
@@ -986,7 +994,8 @@ theorem canonical_scanSlice_step {r wBuf nSub nChk cChk j rIdx : ℕ}
       tmp ⟨a, by omega⟩ ≠ tmp ⟨b, by omega⟩ :=
     hreg.tmp_inj.ne (Fin.ne_of_val_ne (show a ≠ b by omega))
   obtain ⟨zSc, hexSc, hzs_b, hzs_m, hzs_hi, hzs_len, hzs_fr⟩ :=
-    execWithin_scanSliceCode (T_chk := cChk * 3) (lo := lo) (hiEnd := hi) (S_mod := sMod) (x₀ := zC)
+    execBounded_scanSliceCode (L := x.regs frontier) (T_chk := cChk * 3) (lo := lo) (hiEnd := hi)
+      (S_mod := sMod) (x₀ := zC)
       (r1 := tmp ⟨0, by omega⟩) (rLo := tmp ⟨8, by omega⟩) (rHi := tmp ⟨9, by omega⟩)
       (rLenR := tmp ⟨10, by omega⟩) (rFlag := tmp ⟨11, by omega⟩)
       (checkCode := emitChk frontier (chkArgSrc src tmp)
@@ -1002,7 +1011,8 @@ theorem canonical_scanSlice_step {r wBuf nSub nChk cChk j rIdx : ℕ}
     (hzs_fr _ (htn k 9 (by omega)) (htn k 10 (by omega)) (hnm k (by omega))).trans
       (hzc_ne (htn k 7 (by omega)))
   have hr := hInv.regs
-  refine ⟨zSc, ((ExecWithin.op hadd).seq (hexSc.mapSimulates .exactStandard)).mono (by omega),
+  refine ⟨zSc, ((ExecBounded.op (o := .exactBin .add (tmp ⟨7, by omega⟩) (tmp ⟨3, by omega⟩)
+      (tmp ⟨6, by omega⟩)) trivial hadd).seq hexSc).mono (by omega),
     hzs_m, ⟨⟨hzs_b,
       (hzs_fr _ (hreg.tmp_ne_fr _).symm (hreg.tmp_ne_fr _).symm
         fun ⟨idx, _, he⟩ => hreg.tmp_ne_fr idx he).trans
@@ -1027,9 +1037,9 @@ private theorem run_prep_and_body {E δ₂ α₂ : Type}
     {safe₁ : ℕ → RouteSliceStepArgs → Memory.State → Prop}
     {p₂ : δ₂ → Memory.Prog α₂} {safe₂ : ℕ → δ₂ → Memory.State → Prop}
     {emit₁ emit₂}
-    (h₁ : Realizes.Spec .standard p₁ WordEncoding.encode WordEncoding.encode
+    (h₁ : Realizes.SpecBounded .exact p₁ WordEncoding.encode WordEncoding.encode
       safe₁ (fun _ _ => 0) n₁ c₁ emit₁)
-    (h₂ : Realizes.Spec .standard p₂ WordEncoding.encode WordEncoding.encode
+    (h₂ : Realizes.SpecBounded .exact p₂ WordEncoding.encode WordEncoding.encode
       safe₂ (fun _ _ => 0) n₂ c₂ emit₂)
     (hpre : SubtreeBranchPre c rsBases frontier src x) (hreg : LoopRegLayout frontier src tmp)
     (hl₁ : 12 + WordEncoding.width E ≤ 12 + wBuf) (hs₁ : 12 + wBuf + (n₁ + 1) ≤ 12 + wBuf + nSub)
@@ -1054,10 +1064,10 @@ private theorem run_prep_and_body {E δ₂ α₂ : Type}
       zPr.regs ∘ tmpSlice tmp 12 (WordEncoding.width E) (by omega) = WordEncoding.encode eOut →
       zPr.regs ∘ s₂ = WordEncoding.encode d₂) :
     ∃ zPr z₂ : Data r,
-      ExecWithin c.w (emit₁ frontier (routeArgSrc src tmp)
+      ExecBounded c.w (x.regs frontier) (emit₁ frontier (routeArgSrc src tmp)
         (outSubSlot tmp 12 (WordEncoding.width E) (12 + wBuf) n₁ hl₁ hs₁))
         y₁ zPr (c₁ * (cost₁ + 1)) ∧
-      ExecWithin c.w (emit₂ frontier s₂
+      ExecBounded c.w (x.regs frontier) (emit₂ frontier s₂
         (outSubSlot tmp (12 + wBuf) (WordEncoding.width α₂)
           (12 + wBuf + WordEncoding.width α₂) n₂ le_rfl hs₂))
         zPr z₂ (c₂ * (cost₂ + 1)) ∧
@@ -1073,7 +1083,8 @@ private theorem run_prep_and_body {E δ₂ α₂ : Type}
   rw [hms₁] at hmod₂
   have hfr₂ : z₂.regs frontier = zPr.regs frontier :=
     (hQ_fr _ hQ₂).trans (congrArg Memory.State.frontier hms₁).symm
-  exact ⟨zPr, z₂, hex₁, hex₂, hQ₂,
+  exact ⟨zPr, z₂, hex₁.mono_bound hy_regs.frontier_eq.le,
+    hex₂.mono_bound (hfr₂.trans hregs₁.frontier_eq).le, hQ₂,
     fun a ha hna => (hmod₂.2 a (ha.trans_eq hy_regs.frontier_eq.symm)
       (fun hm => hna (hstep_mod hm))).trans (hy_mem a ha hna),
     hregs₁.of_frame_ge hreg (by omega : 11 ≤ 12 + wBuf) hb₂ hfr₂ hkeep₂⟩
@@ -1129,11 +1140,11 @@ private abbrev PostStepGoal {r wBuf nSub j rIdx : ℕ} (c : SubtreeLoopCtx h)
       (canonicalSchedule h).numNodes j)
     (frontier : Fin r) (tmp : Fin (12 + wBuf + nSub) → Fin r)
     (x zLv z y₁ : Data r) (σ₀ : Equiv.Perm (Fin c.len))
-    (postCode : Code .standard r) (kPost : ℕ) : Prop :=
+    (postCode : Code .exact r) (kPost : ℕ) : Prop :=
   let P := canonicalSchedule h
   let cur := subtreeBase P c.lvl0 c.u₀.val j + rIdx
   ∃ yEnd : Data r,
-    ExecWithin c.w postCode y₁ yEnd (kPost * subtreeNodeCost P j) ∧
+    ExecBounded c.w (x.regs frontier) postCode y₁ yEnd (kPost * subtreeNodeCost P j) ∧
     (c.seeds yEnd.mem).seed j hjd =
       Function.update ((c.seeds z.mem).seed j hjd) ⟨cur, hcur⟩
         (extractNodeSeed P j (canonicalTreeLayout h c.w c.base).mm.streamBase
@@ -1151,9 +1162,9 @@ private theorem canonical_postRt_step {r wBuf nSub nPr nRt cPr cRt j rIdx : ℕ}
       (canonicalSchedule h).numNodes j)
     (hwBuf : 62 ≤ wBuf) (hsPr : nPr + 1 ≤ nSub) (hsRt : nRt + 1 ≤ nSub)
     {emitPR emitRt}
-    (hPR : Realizes.Spec .standard prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
-      PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
-    (hRt : Realizes.Spec .standard routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
+    (hPR : Realizes.SpecBounded .exact prepRouteNodeSliceProg WordEncoding.encode
+      WordEncoding.encode PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
+    (hRt : Realizes.SpecBounded .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
       RouteNodeSlicePre (fun _ _ => 0) nRt cRt emitRt)
     (hstep_mod : subtreeStepModSet h c.w c.base ⊆ c.modSet)
     (hInv : InnerLoopInv c frontier (by omega) tmp x zLv σ₀ hlt.le rIdx z)
@@ -1212,9 +1223,9 @@ private theorem canonical_postCl_step {r wBuf nSub nPc nCl cPc cCl rIdx : ℕ}
       (canonicalSchedule h).numNodes (canonicalSchedule h).depth)
     (hwBuf : 62 ≤ wBuf) (hsPc : nPc + 1 ≤ nSub) (hsCl : nCl + 2 ≤ nSub)
     {emitPC emitCL}
-    (hPC : Realizes.Spec .standard prepCompressLeafProg WordEncoding.encode WordEncoding.encode
+    (hPC : Realizes.SpecBounded .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
       PrepCompressLeafPre (fun _ _ => 0) nPc cPc emitPC)
-    (hCL : Realizes.Spec .standard compressLeafLoopProg WordEncoding.encode WordEncoding.encode
+    (hCL : Realizes.SpecBounded .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
       CompressLeafLoopPre (fun _ _ => 0) nCl cCl emitCL)
     (hstep_mod : subtreeStepModSet h c.w c.base ⊆ c.modSet)
     (hmono : ∀ k₁ k₂ : Fin c.len, k₁.val ≤ k₂.val →
@@ -1263,13 +1274,14 @@ private theorem canonical_postCl_step {r wBuf nSub nPc nCl cPc cCl rIdx : ℕ}
     nlinarith only [hF1, hli]
   nlinarith only [hB1, Nat.mul_le_mul_left cCl hcl_c, Nat.le_mul_of_pos_right (145 * cPc) hB1]
 
+open ExecCodeDistBounded (of_execBounded) in
 private theorem canonical_innerBranch_common {r wBuf nSub nP nNs cP cNs kPrep kPost j rIdx : ℕ}
     (c : SubtreeLoopCtx h) {rsBases : RadixScratchBases} {rp : RouterEvalParams}
     {frontier : Fin r} {src : Fin 24 → Fin r} {tmp : Fin (12 + wBuf + nSub) → Fin r}
     {x zLv z zSc : Data r} {σ₀ : Equiv.Perm (Fin c.len)}
     {prepProg : NodeSeedStepArgs → Memory.Prog NodeSeedTrialInput}
     {prepSafe : ℕ → NodeSeedStepArgs → Memory.State → Prop}
-    {emitP emitNS} {postCode : Code .standard r}
+    {emitP emitNS} {postCode : Code .exact r}
     (hpre : SubtreeBranchPre c rsBases frontier src x)
     (hlen_max : c.len ≤ workMaxSubtreeItems (canonicalSchedule h))
     (hdesc : LevelDescTableRep (canonicalSchedule h) (canonicalLayoutOffsets (canonicalSchedule h))
@@ -1280,7 +1292,7 @@ private theorem canonical_innerBranch_common {r wBuf nSub nP nNs cP cNs kPrep kP
     (h0j : c.lvl0 ≤ j) (h1j : 1 ≤ j) (hjd : j ≤ (canonicalSchedule h).depth)
     (hr_lt : rIdx < subtreeCount (canonicalSchedule h) c.lvl0 j)
     (hwBuf : 62 ≤ wBuf) (hsP : nP + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
-    (hP : Realizes.Spec .standard prepProg WordEncoding.encode WordEncoding.encode
+    (hP : Realizes.SpecBounded .exact prepProg WordEncoding.encode WordEncoding.encode
       prepSafe (fun _ _ => 0) nP cP emitP)
     (hNS : EmitNodeSeedSpec nNs cNs emitNS)
     (htup_lv : EntryTupInv c hjd σ₀ zLv.mem)
@@ -1372,21 +1384,21 @@ private theorem canonical_innerBranch_common {r wBuf nSub nP nNs cP cNs kPrep kP
   let fPost (y₁ : Data r) : Data r := if hy₁ : y₁ ∈ μNs.support then (hstep y₁ hy₁).choose else y₁
   have hf (y₁) (hy₁ : y₁ ∈ μNs.support) : fPost y₁ = (hstep y₁ hy₁).choose := dite_eq_left hy₁
   let B := subtreeNodeCost P j
-  refine ⟨μNs.bind fun y₁ => PMF.pure (fPost y₁), ((ExecCodeDist.of_execWithin hexP).seq_pure
-    (hexNs.seq_const (μ₂ := fun y₁ => PMF.pure (fPost y₁))
-      (T₂ := fun _ => ((kPost * B : ℕ) : ℝ≥0∞)) (B₂ := ((kPost * B : ℕ) : ℝ≥0∞))
-      (fun y₁ hy₁ => (hf y₁ hy₁).symm ▸ ExecCodeDist.of_execWithin (hstep y₁ hy₁).choose_spec.1)
-      (fun _ _ => le_rfl))).mono ?_, ?_, fun y hy => ?_⟩
+  refine ⟨μNs.bind fun y₁ => PMF.pure (fPost y₁),
+    ((of_execBounded (hexP.mono_bound hzs_regs.frontier_eq.le)).seq_pure
+      ((hexNs.mono_bound hrP.frontier_eq.le).seq_const (μ₂ := fun y₁ => PMF.pure (fPost y₁))
+        (T₂ := fun _ => ((kPost * B : ℕ) : ℝ≥0∞)) (B₂ := ((kPost * B : ℕ) : ℝ≥0∞))
+        (fun y₁ hy₁ => (hf y₁ hy₁).symm ▸ of_execBounded (hstep y₁ hy₁).choose_spec.1)
+        (fun _ _ => le_rfl))).mono ?_, fun hG => ?_, fun y hy => ?_⟩
   · have htr := sampleTrial_cost_le (env := canonicalCheckEnv c rsBases rp j
         (subtreeBase P c.lvl0 c.u₀.val j + rIdx) lo (hi - lo)) hpre.u_le hjd hslice.le_nHigh rfl
     obtain ⟨-, hB1, -, -⟩ := slice_cost_setup hjd hslice.le_nHigh
     dsimp only [canonicalCheckEnv, B, P, lo, hi] at htr ⊢
-    rw [← Nat.cast_add, ← Nat.cast_add]
-    refine Nat.cast_le.mpr ?_
+    rw [← Nat.cast_add, ← Nat.cast_add, Nat.cast_le]
     nlinarith only [hB1, Nat.mul_le_mul_left cNs htr,
       Nat.le_mul_of_pos_right ((kPrep + 1) * cP) hB1]
-  · rw [subtreeNodeStepLaw, PMF.map_bind, dite_eq_left hcur, ← hslice.items_image, ← hlawNs,
-      PMF.map_comp, ← PMF.bind_pure_comp]
+  · rw [subtreeNodeStepLaw, PMF.map_bind, dite_eq_left hcur, ← hslice.items_image,
+      ← hlawNs (hslice.nLow_le_of_lvl1 hG), PMF.map_comp, ← PMF.bind_pure_comp]
     exact Cslib.Probability.PMF.bind_congr_on_support μNs _ _ fun y₁ hy₁ => by
       obtain ⟨-, hrow, -⟩ := (hstep y₁ hy₁).choose_spec
       rw [PMF.pure_map, hf y₁ hy₁, hrow]
@@ -1416,12 +1428,12 @@ theorem canonical_innerBranchPos {r wBuf nSub nPi nNs nPr nRt cPi cNs cPr cRt j 
     (hwBuf : 62 ≤ wBuf) (hsPi : nPi + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
     (hsPr : nPr + 1 ≤ nSub) (hsRt : nRt + 1 ≤ nSub)
     {emitPI emitNS emitPR emitRt}
-    (hPI : Realizes.Spec .standard prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
+    (hPI : Realizes.SpecBounded .exact prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedInnerPre (fun _ _ => 0) nPi cPi emitPI)
     (hNS : EmitNodeSeedSpec nNs cNs emitNS)
-    (hPR : Realizes.Spec .standard prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
-      PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
-    (hRt : Realizes.Spec .standard routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
+    (hPR : Realizes.SpecBounded .exact prepRouteNodeSliceProg WordEncoding.encode
+      WordEncoding.encode PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
+    (hRt : Realizes.SpecBounded .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
       RouteNodeSlicePre (fun _ _ => 0) nRt cRt emitRt)
     (htup_lv : EntryTupInv c hlt.le σ₀ zLv.mem)
     (hInv : InnerLoopInv c frontier (by omega) tmp x zLv σ₀ hlt.le rIdx z)
@@ -1481,12 +1493,12 @@ theorem canonical_innerBranchNeg {r wBuf nSub nPl nNs nPc nCl cPl cNs cPc cCl rI
     (hwBuf : 62 ≤ wBuf) (hsPl : nPl + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub)
     (hsPc : nPc + 1 ≤ nSub) (hsCl : nCl + 2 ≤ nSub)
     {emitPL emitNS emitPC emitCL}
-    (hPL : Realizes.Spec .standard prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
+    (hPL : Realizes.SpecBounded .exact prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedLeafPre (fun _ _ => 0) nPl cPl emitPL)
     (hNS : EmitNodeSeedSpec nNs cNs emitNS)
-    (hPC : Realizes.Spec .standard prepCompressLeafProg WordEncoding.encode WordEncoding.encode
+    (hPC : Realizes.SpecBounded .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
       PrepCompressLeafPre (fun _ _ => 0) nPc cPc emitPC)
-    (hCL : Realizes.Spec .standard compressLeafLoopProg WordEncoding.encode WordEncoding.encode
+    (hCL : Realizes.SpecBounded .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
       CompressLeafLoopPre (fun _ _ => 0) nCl cCl emitCL)
     (hmono : ∀ k₁ k₂ : Fin c.len, k₁.val ≤ k₂.val →
       ((c.seeds zLv.mem).nodeAt (canonicalSchedule h).depth le_rfl (c.origKey (σ₀ k₁))).val ≤
@@ -1554,9 +1566,9 @@ private example :
       RadixScratchValid h w 0 P.depth (P.nLow P.depth) fr rb) ∧
     ∃ (nSp cSp : ℕ) (eSp : ∀ {r : ℕ}, Fin r →
         (Fin (WordEncoding.width ReadSubtreeLevelSpanArgs) → Fin r) →
-        (Fin (WordEncoding.width SubtreeSpanResult + nSp + 1) → Fin r) → Code .standard r),
-      Realizes.Spec .standard readSubtreeLevelSpanProg WordEncoding.encode WordEncoding.encode
-        ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp eSp ∧
+        (Fin (WordEncoding.width SubtreeSpanResult + nSp + 1) → Fin r) → Code .exact r),
+      Realizes.SpecBounded .exact readSubtreeLevelSpanProg WordEncoding.encode
+        WordEncoding.encode ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp eSp ∧
       ¬ (emitSpanCode (r := 25 + (12 + 62 + (nSp + 1))) (wBuf := 62) (nSub := nSp + 1) eSp le_rfl
         0 (fun i : Fin 24 => ⟨1 + i.val, by omega⟩)
         (fun j => ⟨25 + j.val, by omega⟩)).ReadsWidth := by
@@ -1607,7 +1619,7 @@ private example :
     rw [show 2 ^ w = 2 ^ (2 * L) * 8 from Nat.pow_add 2 (2 * L) 3]
     have hw2 := Nat.mul_le_mul_left (8 * 2 ^ L) (show w ≤ 2 * (2 * L) by omega)
     nlinarith only [hsp_8, h8, hw2]
-  obtain ⟨nSp, cSp, eSp, hSp⟩ := realizes_readSubtreeLevelSpan.mapSimulates .exactStandard
+  obtain ⟨nSp, cSp, eSp, hSp⟩ := realizesBounded_readSubtreeLevelSpan
   exact ⟨rfl, ⟨h, 4 * sp, ⟨sp, 2 * sp, 3 * sp⟩,
       (P.nFloor_pos 1 h1d).trans (nFloor_le_subtreeNodeCost P 1), hfit, hrs,
       (hrs.mono le_rfl h1d le_rfl

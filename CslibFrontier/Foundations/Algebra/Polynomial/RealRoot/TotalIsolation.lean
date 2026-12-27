@@ -547,17 +547,6 @@ theorem isolatePolyRootsTotal_eq (p : ℚ[X]) :
     isolatePolyRootsTotal p = isolateRootsTotal (p.coeffsBelow (p.natDegree + 1)) := by
   rfl
 
-/-- Recovering `p.coeffsBelow (p.natDegree + 1)` from a coefficient list `cs` of length
-`p.natDegree + 1` representing `p`. -/
-theorem coeffsBelow_eq_of_ofCoeffList {cs : List ℚ} {p : ℚ[X]}
-    (hp : ofCoeffList cs = p) (hlen : cs.length = p.natDegree + 1) :
-    p.coeffsBelow (p.natDegree + 1) = cs := by
-  refine List.ext_getElem (by rw [Polynomial.length_coeffsBelow, hlen]) fun i hi1 hi2 => ?_
-  simpa only [Polynomial.coeff_ofCoeffList, List.getD_eq_getElem?_getD,
-    List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2, Option.getD_some] using
-    congrArg (fun q : ℚ[X] => q.coeff i)
-      ((Polynomial.ofCoeffList_coeffsBelow (Nat.lt_succ_self p.natDegree)).trans hp.symm)
-
 /-- Soundness for `isolatePolyRootsTotal p` on squarefree `p : ℚ[X]`. -/
 theorem isolatePolyRootsTotal_isIsolatingFor {p : ℚ[X]} (hsq : Squarefree p) :
     ∀ J ∈ isolatePolyRootsTotal p, J.IsIsolatingFor (p.map (algebraMap ℚ ℝ)) := by

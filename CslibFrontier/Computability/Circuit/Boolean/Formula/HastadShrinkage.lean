@@ -60,6 +60,7 @@ public section
 namespace Cslib.Circuits.Formula.Hastad
 
 open Cslib.Circuits Cslib.Circuits.Boolean Cslib.BitString
+open Cslib.BitString.PartialAssignment (isFilter_univ)
 open Cslib.ForMathlib.Real (one_le_logb_two)
 open Internal
 

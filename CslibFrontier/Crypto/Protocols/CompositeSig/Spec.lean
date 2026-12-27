@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Primitives.ByteString.Ascii
 public import CslibFrontier.Crypto.Primitives.Curves.Ed25519
 public import CslibFrontier.Crypto.Primitives.Hash.Keccak
 public import CslibFrontier.Crypto.Primitives.Hash.SHA2
+import CslibFrontier.Crypto.Primitives.ByteString.Registry
 
 /-!
 # LAMPS Composite ML-DSA Specification (RFC 10073 / RFC 10082)
@@ -104,6 +105,7 @@ public section
 namespace Cslib.Crypto.CompositeSig
 
 open Cslib.Crypto
+open scoped Cslib.Crypto.Format
 
 /-! ### Fixed domain prefix and pre-hash functions (RFC 10073 Sections 2.2 and 6) -/
 
@@ -335,25 +337,30 @@ standalone pure ML-DSA's default empty context `ctx = []`, RFC 10073 Section 9.2
 theorem label_ne_nil (alg : Algorithm) : alg.label ≠ [] := by
   cases alg <;> decide
 
-private theorem all_label_prefix_free_check :
-    all.all (fun a => all.all (fun b => (a == b) || !a.label.isPrefixOf b.label)) = true := by
-  decide
+private def labelFmt : Format Algorithm true :=
+  .enumTag all mem_all label fun a b hab => by
+    let sorted : List Algorithm :=
+      [ .mlDSA44ECDSAP256SHA256, .mlDSA44Ed25519SHA512, .mlDSA44RSA2048Pkcs15SHA256,
+        .mlDSA44RSA2048PssSHA256, .mlDSA65ECDSABrainpoolP256SHA512, .mlDSA65ECDSAP256SHA512,
+        .mlDSA65ECDSAP384SHA512, .mlDSA65Ed25519SHA512, .mlDSA65RSA3072Pkcs15SHA512,
+        .mlDSA65RSA3072PssSHA512, .mlDSA65RSA4096Pkcs15SHA512, .mlDSA65RSA4096PssSHA512,
+        .mlDSA87ECDSABrainpoolP384SHA512, .mlDSA87ECDSAP384SHA512, .mlDSA87ECDSAP521SHA512,
+        .mlDSA87Ed448SHAKE256, .mlDSA87RSA3072PssSHA512, .mlDSA87RSA4096PssSHA512 ]
+    have hmem : ∀ x, x ∈ sorted := fun x => by cases x <;> simp [sorted]
+    let reg := DstRegistry.ofSorted (sorted.map fun x => ⟨x.labelString, x.label⟩)
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem (hmem a)
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem (hmem b)
+    exact (prefixDisjoint_eq_true_iff _ _).mpr <| by
+      simpa [reg] using reg.ne_of_idx_ne (i := i) (j := j)
+        (by simpa [reg] using hi) (by simpa [reg] using hj) (fun hij => hab (hij ▸ rfl))
 
 /-- Distinct RFC 10073 algorithm labels are pairwise prefix-free: no label is a prefix of a
 different algorithm's label. -/
-theorem label_not_prefix_of_ne {a b : Algorithm} (hab : a ≠ b) : ¬ (a.label <+: b.label) := by
-  intro hpre
-  have hcheck := List.all_eq_true.mp (List.all_eq_true.mp all_label_prefix_free_check a
-    (mem_all a)) b (mem_all b)
-  have hpreB : a.label.isPrefixOf b.label = true := List.isPrefixOf_iff_prefix.mpr hpre
-  simp only [beq_eq_false_iff_ne.mpr hab, hpreB, Bool.not_true, Bool.or_self] at hcheck
-  exact Bool.false_ne_true hcheck
+theorem label_not_prefix_of_ne {a b : Algorithm} (hab : a ≠ b) : ¬ (a.label <+: b.label) :=
+  fun h => hab (labelFmt.encode_prefixFree h)
 
 /-- Distinct RFC 10073 algorithms have distinct byte labels. -/
-theorem label_injective : Function.Injective label := by
-  intro a b h
-  by_contra hab
-  exact label_not_prefix_of_ne hab (h ▸ List.prefix_refl _)
+theorem label_injective : Function.Injective label := labelFmt.encode_injective
 
 end Algorithm
 
@@ -430,34 +437,12 @@ theorem messageRepresentativeFromDigest_injective
   unfold messageRepresentativeFromDigest at h₁ h₂
   split_ifs at h₁ with hc₁
   split_ifs at h₂ with hc₂
-  have hraw : compositePrefix ++ alg₁.label ++ [Fin.ofNat 256 ctx₁.length] ++ ctx₁ ++ ph₁ =
-      compositePrefix ++ alg₂.label ++ [Fin.ofNat 256 ctx₂.length] ++ ctx₂ ++ ph₂ := by
-    exact Option.some.inj (h₁.trans h₂.symm)
-  have htail : alg₁.label ++ ([Fin.ofNat 256 ctx₁.length] ++ ctx₁ ++ ph₁) =
-      alg₂.label ++ ([Fin.ofNat 256 ctx₂.length] ++ ctx₂ ++ ph₂) := by
-    apply List.append_cancel_left (as := compositePrefix)
-    simpa only [List.append_assoc] using hraw
-  have halg : alg₁ = alg₂ := by
-    by_contra hne
-    rcases List.append_eq_append_iff.mp htail with ⟨u, hu, _⟩ | ⟨u, hu, _⟩
-    · exact Algorithm.label_not_prefix_of_ne hne ⟨u, hu.symm⟩
-    · exact Algorithm.label_not_prefix_of_ne (Ne.symm hne) ⟨u, hu.symm⟩
-  subst halg
-  have hafter : [Fin.ofNat 256 ctx₁.length] ++ (ctx₁ ++ ph₁) =
-      [Fin.ofNat 256 ctx₂.length] ++ (ctx₂ ++ ph₂) := by
-    have := List.append_cancel_left htail
-    simpa only [List.append_assoc] using this
-  have hbyte : Fin.ofNat 256 ctx₁.length = Fin.ofNat 256 ctx₂.length := by
-    simpa using congrArg List.head? hafter
-  have hlen : ctx₁.length = ctx₂.length := by
-    have hv := congrArg Fin.val hbyte
-    simp only [Fin.val_ofNat, Nat.mod_eq_of_lt (by omega : ctx₁.length < 256),
-      Nat.mod_eq_of_lt (by omega : ctx₂.length < 256)] at hv
-    exact hv
-  have hrest : ctx₁ ++ ph₁ = ctx₂ ++ ph₂ :=
-    List.append_cancel_left (as := [Fin.ofNat 256 ctx₁.length]) (hbyte ▸ hafter)
-  obtain ⟨hctx, hph⟩ := List.append_inj hrest hlen
-  exact ⟨rfl, hctx, hph⟩
+  have h := (Format.const compositePrefix ▸⧺ Algorithm.labelFmt ⧺ Format.lp 1 ⧺
+      Format.rawTail).encode_injective
+    (a₁ := (alg₁, ⟨ctx₁, by omega⟩, ph₁)) (a₂ := (alg₂, ⟨ctx₂, by omega⟩, ph₂))
+    (by simpa [Algorithm.labelFmt, FixedBytes.toList, natToFixedBytesBE, Fin.ofNat,
+      List.append_assoc] using Option.some.inj (h₁.trans h₂.symm))
+  simpa using h
 
 /-- **Pre-hash collision extraction from `M'` collisions:** equal composite message representatives
 across arbitrary algorithms and contexts force the same algorithm, the same context, and colliding

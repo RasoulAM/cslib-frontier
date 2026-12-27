@@ -21,9 +21,9 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024], Sect
 and 5.6, `arXiv:2310.20536v1`, building on `RootPool.Base` and `RootPool.Tail`). Introduces
 directory-pointer width bounds (`RootPoolPtrBounds`) and compiles `2 * K` slab promotion
 (`promoteRootSlabGenProg`, `cost ≤ 46 * e.slabSize + 22`) using `forRangeProg` over
-`Memory.FramedTriple` and `Realizes .exact`: moving the `K` lower tail entries `(u₁, 0 .. K - 1)`
-into slab `sUsed`, shifting `(u₁, K .. 2 * K - 1)` down to `(u₁, 0 .. K - 1)`, and updating the
-5 slab-directory header fields.
+`Memory.FramedTriple` and `RealizesBounded .exact`: moving the `K` lower tail entries
+`(u₁, 0 .. K - 1)` into slab `sUsed`, shifting `(u₁, K .. 2 * K - 1)` down to `(u₁, 0 .. K - 1)`,
+and updating the 5 slab-directory header fields.
 
 Amortized `O(1)` push-back (`rootSlabPot`, `rootPoolPot`, `poolPushBackGenProg`) and `O(N_1)`
 directory initialization (`poolInitDirGenProg`) are deferred to `RootPool.Push`.
@@ -42,8 +42,9 @@ directory initialization (`poolInitDirGenProg`) are deferred to `RootPool.Push`.
   reconstruction reused by promotion, push-back, slab swap, demotion, and pop-back.
 * `writeSlabLink_framedTriple`: `Memory.FramedTriple` (`cost ≤ 12`) for writing a matching
   `(rootSlab, slabOwnerRoot, slabOwnerOrd)` directory triple.
-* `promoteRootSlab_framedTriple`, `realizes_promoteRootSlabGen`: `Memory.FramedTriple`
-  (`cost ≤ 46 * e.slabSize + 22`) and `Realizes .exact` certificates for `promoteRootSlabGenProg`.
+* `promoteRootSlab_framedTriple`, `realizesBounded_promoteRootSlabGen`: `Memory.FramedTriple`
+  (`cost ≤ 46 * e.slabSize + 22`) and `RealizesBounded .exact` certificates for
+  `promoteRootSlabGenProg`.
 
 ## References
 
@@ -225,10 +226,10 @@ private def PromoteMoveStepPre (w : ℕ) : (RootPoolEnv × (ℕ × ℕ)) × ℕ 
       PoolRawTailRep V e (sNew * e.slabSize + i) active tVals s.mem ∧
       active u₁ i
 
-private theorem realizes_promoteMoveStepGen :
-    Realizes .exact promoteMoveStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_promoteMoveStepGen :
+    RealizesBounded .exact promoteMoveStepGenProg WordEncoding.encode WordEncoding.encode
       PromoteMoveStepPre (fun _ _ => 0) := by
-  realize [realizes_poolRawTailRemoveGen, realizes_writePoolSlotGen]
+  realize [realizesBounded_poolRawTailRemoveGen, realizesBounded_writePoolSlotGen]
   all_goals
     rcases d with ⟨⟨e, ⟨u₁, sNew⟩⟩, i⟩
     obtain ⟨totalBits, V, active, tVals, hv, hfr, hptr, hraw, hact⟩ := h
@@ -248,11 +249,11 @@ private theorem realizes_promoteMoveStepGen :
 private def promoteMoveLoopProg : (RootPoolEnv × (ℕ × ℕ)) × ℕ → Memory.Prog Unit :=
   fun (env, n) => forRangeProg promoteMoveStepGenProg env n
 
-private theorem realizes_promoteMoveLoop :
-    Realizes .exact promoteMoveLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_promoteMoveLoop :
+    RealizesBounded .exact promoteMoveLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (env, n) s => forRangeSafe promoteMoveStepGenProg PromoteMoveStepPre w env n s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_promoteMoveStepGen fun ⟨⟨_, _⟩, _⟩ _ => by
+  realizesBounded_forRangeProg realizesBounded_promoteMoveStepGen fun ⟨⟨_, _⟩, _⟩ _ => by
     rw [promoteMoveStepGenProg, memoryCost_bind', memoryCost_writePoolSlotGenProg]
     omega
 
@@ -348,10 +349,10 @@ private def PromoteShiftOrdStepPre (w : ℕ) : (RootPoolEnv × ℕ) × ℕ → M
       u₁ < e.numRoots ∧ j < e.slabSize ∧
       readDirField e s.mem (dirRootTailPosIdx e u₁ (e.slabSize + j)) < tailDirCap e
 
-private theorem realizes_promoteShiftOrdStepGen :
-    Realizes .exact promoteShiftOrdStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_promoteShiftOrdStepGen :
+    RealizesBounded .exact promoteShiftOrdStepGenProg WordEncoding.encode WordEncoding.encode
       PromoteShiftOrdStepPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_writeDirFieldGen]
+  realize [realizesBounded_readDirFieldGen, realizesBounded_writeDirFieldGen]
   all_goals
     rcases d with ⟨⟨e, u₁⟩, j⟩
     obtain ⟨totalBits, V, hv, hfr, hptr, hu, hj, htp⟩ := h
@@ -506,11 +507,11 @@ private theorem promoteShiftOrdStep_tail_bwd {V lowBound u₁ k tPos : ℕ} {e :
 private def promoteShiftOrdLoopProg : (RootPoolEnv × ℕ) × ℕ → Memory.Prog Unit :=
   fun (env, n) => forRangeProg promoteShiftOrdStepGenProg env n
 
-private theorem realizes_promoteShiftOrdLoop :
-    Realizes .exact promoteShiftOrdLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_promoteShiftOrdLoop :
+    RealizesBounded .exact promoteShiftOrdLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (env, n) s => forRangeSafe promoteShiftOrdStepGenProg PromoteShiftOrdStepPre w env n s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_promoteShiftOrdStepGen fun ⟨⟨_, _⟩, _⟩ _ => by
+  realizesBounded_forRangeProg realizesBounded_promoteShiftOrdStepGen fun ⟨⟨_, _⟩, _⟩ _ => by
     simp only [promoteShiftOrdStepGenProg, pure_bind, memoryCost_bind',
       memoryCost_readDirFieldGenProg]
     omega
@@ -650,10 +651,10 @@ private def PromoteFinishHdrPre (w : ℕ) : RootPoolEnv × (ℕ × (ℕ × ℕ))
       RootPoolPtrBounds e ∧
       u₁ < e.numRoots ∧ (q_b + 1) * e.slabSize ≤ e.tableCap1 ∧ (sNew + 1) * e.slabSize ≤ e.poolCap
 
-private theorem realizes_promoteFinishHdrGen :
-    Realizes .exact promoteFinishHdrGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_promoteFinishHdrGen :
+    RealizesBounded .exact promoteFinishHdrGenProg WordEncoding.encode WordEncoding.encode
       PromoteFinishHdrPre (fun _ _ => 0) := by
-  realize [realizes_writeDirFieldGen]
+  realize [realizesBounded_writeDirFieldGen]
   all_goals
     rcases d with ⟨e, ⟨u₁, ⟨q_b, sNew⟩⟩⟩
     obtain ⟨totalBits, V, hv, hfr, hptr, hu, hqK, hsK⟩ := h
@@ -885,12 +886,13 @@ private theorem promoteRootSlab_loops {w totalBits V u₁ : ℕ} {e : RootPoolEn
     ((congrArg Memory.State.frontier (clientState_width w _ _)).symm.trans hsh.2.post.1).trans
       hfr1⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `promoteRootSlabGenProg`. -/
-theorem realizes_promoteRootSlabGen :
-    Realizes .exact promoteRootSlabGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`promoteRootSlabGenProg`. -/
+theorem realizesBounded_promoteRootSlabGen :
+    RealizesBounded .exact promoteRootSlabGenProg WordEncoding.encode WordEncoding.encode
       PromoteRootSlabPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_promoteMoveLoop, realizes_promoteShiftOrdLoop,
-    realizes_promoteFinishHdrGen]
+  realize [realizesBounded_readDirFieldGen, realizesBounded_promoteMoveLoop,
+    realizesBounded_promoteShiftOrdLoop, realizesBounded_promoteFinishHdrGen]
   all_goals
     rcases d with ⟨e, ⟨u₁, q_b⟩⟩
     obtain ⟨totalBits, V, _, _, _, hv, hfr, hptr, hqK, hraw⟩ := h

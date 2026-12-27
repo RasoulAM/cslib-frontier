@@ -31,6 +31,7 @@ and domain transport, not native instruction bounds.
 * `loopStep_eq_link`: complete program equality for the original round.
 * `initial_loop_safe_insert`: initial loop admissibility after setting the source distance and
   inserting the source into the queue.
+* `start_safe`: the same admissibility for any client that starts from one vertex.
 -/
 
 public section
@@ -125,6 +126,21 @@ theorem loopStepWord_result_le (extract : Memory.Prog (Option (ℕ × ℕ)))
   · exact Nat.zero_le _
   · dsimp only
     split_ifs <;> simp only [client_simps, le_rfl, Nat.zero_le]
+
+/-- Every round of the bounded search lowers the number of rounds left. -/
+theorem boundedStepWord_result_le (extract : Memory.Prog (Option (ℕ × ℕ)))
+    (ins dec : ℕ → ℕ → Memory.Prog Unit) (T : Block)
+    (A : AdjacencyList.Memory.Layout) (n : ℕ) (x : Unit × ℕ) (s : Memory.State) :
+    (Memory.spec 0).clientResult s (boundedStepWord extract ins dec T A n x) ≤ x.2 - 1 := by
+  unfold boundedStepWord
+  rw [StateTransitionSpec.clientResult_bind]
+  rcases (Memory.spec 0).clientResult s extract with _ | ⟨u, du⟩
+  · exact Nat.zero_le _
+  · dsimp only
+    split_ifs
+    · rw [StateTransitionSpec.clientResult_bind]
+      split_ifs <;> simp only [client_simps, le_rfl]
+    · exact Nat.zero_le _
 
 /-- One original abstract extraction and scan, with its early-exit round counter. -/
 @[expose] def abstractLoopStep {n K V : ℕ} (a : ℕ) : (spec n K V).Client ℕ := do
@@ -244,42 +260,87 @@ theorem scan_while_safe {n K V w : ℕ}
       by simpa only [client_simps] using Nat.sub_succ_lt_self b a ha⟩
     simpa only [I, client_simps, hstate] using ⟨Nat.succ_le_of_lt ha, hinv, hrest⟩
 
-/-- The original remaining-round history and a strictly decreasing native counter justify a
-complete early-exit loop. The existing key invariant is retained through every abstract step. -/
+/-- The history of the remaining rounds and a strictly decreasing native counter justify a complete
+early-exit loop, for any abstract loop `L` with rounds `R`. The bound on the queued keys is kept. -/
 theorem loop_while_safe {n K V w : ℕ} {ε : Type}
     (M : Refinement (spec n K V) (Memory.spec w)) (e : ε)
+    {R : ℕ → (spec n K V).Client ℕ} {L : ℕ → (spec n K V).Client Unit}
+    (hL : ∀ a, a ≠ 0 → L a = R a >>= L)
     (guard : ε → ℕ → Prop) [∀ e, DecidablePred (guard e)] (body : ε × ℕ → Memory.Prog ℕ)
     (safe : ℕ → ε × ℕ → Memory.State → Prop)
     (hguard : ∀ a, guard e a ↔ 0 < a)
-    (heq : ∀ a, body (e, a) = link M.methods (abstractLoopStep a))
+    (heq : ∀ a, body (e, a) = link M.methods (R a))
     (hdown : ∀ a s, (Memory.spec 0).clientResult s (body (e, a)) ≤ a - 1)
     (hsafe : ∀ a s, 0 < a → M.inv s →
       (∀ v k, (M.abs s).1 v = some k → k ≤ K) →
       (spec n K V).ValidHistory (M.abs s)
-        ((spec n K V).clientHistory (M.abs s) (abstractLoopStep a)) → safe w (e, a) s)
+        ((spec n K V).clientHistory (M.abs s) (R a)) → safe w (e, a) s)
     (a₀ : ℕ) (s : Memory.State) (hi : M.inv s)
     (hk : ∀ v k, (M.abs s).1 v = some k → k ≤ K)
     (hv : (spec n K V).ValidHistory (M.abs s)
-      ((spec n K V).clientHistory (M.abs s) (loop a₀)))
+      ((spec n K V).clientHistory (M.abs s) (L a₀)))
     (hm : (Memory.spec w).ValidHistory s
       ((Memory.spec w).clientHistory s (boundedWhile guard body e a₀ a₀))) :
     whileSafe guard body safe w e a₀ a₀ s := by
   let I (a : ℕ) (s : Memory.State) := M.inv s ∧
     (∀ v k, (M.abs s).1 v = some k → k ≤ K) ∧
     (spec n K V).ValidHistory (M.abs s)
-      ((spec n K V).clientHistory (M.abs s) (loop a))
+      ((spec n K V).clientHistory (M.abs s) (L a))
   apply whileSafe_of_measure _ _ _ w e I (fun a _ => a) ?_ ?_ ⟨hi, hk, hv⟩ le_rfl hm
   · exact fun a _ _ hr hg => ((hguard a).mp hg).ne' hr
   · rintro a s ⟨hinv₀, hkeys₀, hp⟩ ha _
     have hpos := (hguard a).mp ha
-    rw [loop_eq_step a hpos.ne', StateTransitionSpec.clientHistory_bind,
+    rw [hL a hpos.ne', StateTransitionSpec.clientHistory_bind,
       StateTransitionSpec.validHistory_append, StateTransitionSpec.run_runClient] at hp
-    obtain ⟨_, hres, hst, hinv⟩ := M.simulates_client (abstractLoopStep a) hinv₀ hp.1
+    obtain ⟨_, hres, hst, hinv⟩ := M.simulates_client (R a) hinv₀ hp.1
     refine ⟨hsafe a s hpos hinv₀ hkeys₀ hp.1, ?_,
       (hdown a s).trans_lt (Nat.sub_lt hpos Nat.one_pos)⟩
     rw [heq, ← clientResult_width w, ← clientState_width w]
-    exact ⟨hinv, hst ▸ client_keys (M.abs s) (abstractLoopStep a) hp.1 hkeys₀,
+    exact ⟨hinv, hst ▸ client_keys (M.abs s) (R a) hp.1 hkeys₀,
       hst ▸ hres ▸ hp.2⟩
+
+/-- Running an erased native `extractMin` where the client may extract and go on with `k` either
+yields `none`, or yields `some (u.val, du)` for some `u : Fin n` with `du ≤ K` and leaves a state in
+which the rest of the client is admissible. -/
+theorem extractMin_bind {n K V w : ℕ} {α : Type}
+    (M : Refinement (spec n K V) (Memory.spec w))
+    (extract : Memory.Prog (Option (ℕ × ℕ)))
+    (hex : extract =
+      (M.methods (.inl .extractMin) : Memory.Prog (Option (Fin n × ℕ))).map
+        (Option.map fun p => (p.1.val, p.2)))
+    (k : Option (Fin n × ℕ) → (spec n K V).Client α) (s : Memory.State) (hf : M.inv s)
+    (hb : ∀ v k, (M.abs s).1 v = some k → k ≤ K)
+    (hv : (spec n K V).ValidHistory (M.abs s)
+      ((spec n K V).clientHistory (M.abs s) (queue .extractMin >>= k))) :
+    (Memory.spec 0).clientResult s extract = none ∨
+      ∃ (u : Fin n) (du : ℕ),
+        (Memory.spec 0).clientResult s extract = some (u.val, du) ∧
+        du ≤ K ∧
+        M.inv ((Memory.spec 0).clientState s extract) ∧
+        (spec n K V).ValidHistory (M.abs ((Memory.spec 0).clientState s extract))
+          ((spec n K V).clientHistory (M.abs ((Memory.spec 0).clientState s extract))
+            (k (some (u, du)))) := by
+  let q : Memory.Prog (Option (Fin n × ℕ)) := M.methods (.inl .extractMin)
+  change extract = q.map (Option.map fun p => (p.1.val, p.2)) at hex
+  rw [StateTransitionSpec.clientHistory_bind,
+    StateTransitionSpec.validHistory_append, StateTransitionSpec.run_runClient] at hv
+  obtain ⟨hv1, htail⟩ := hv
+  obtain ⟨_, hres, hstate, hinv⟩ := M.simulates_client (queue .extractMin) hf hv1
+  have hql : link M.methods (queue (n := n) (K := K) (V := V) .extractMin) = q :=
+    PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M.methods (.inl .extractMin)
+  rw [hql, clientResult_width] at hres
+  rw [hql, clientState_width] at hstate hinv
+  rw [hex, PFunctor.FreeM.map_eq_map, StateTransitionSpec.clientResult_map,
+    StateTransitionSpec.clientState_map, hres]
+  rcases hq : (spec n K V).clientResult (M.abs s) (queue .extractMin) with _ | ⟨u, du⟩
+  · exact .inl rfl
+  · have hfind : IndexedMinPQ.findMin (M.abs s).1 = some (u, du) := by
+      change (IndexedMinPQ.step (M.abs s).1 .extractMin).2 = some (u, du) at hq
+      rcases h : IndexedMinPQ.findMin (M.abs s).1 with _ | ⟨v, dv⟩ <;>
+        simpa only [IndexedMinPQ.step, h] using hq
+    rw [hq] at htail
+    exact .inr ⟨u, du, rfl, hb u du (IndexedMinPQ.findMin_eq_some_state hfind), hinv,
+      hstate ▸ htail⟩
 
 /-- Running an erased native `extractMin` on an admissible `abstractLoopStep` state either yields
 `none` or yields `some (u.val, du)` for some `u : Fin n` with `du ≤ K` and an admissible `scan u du`
@@ -302,28 +363,58 @@ theorem abstractLoopStep_extract {n K V w a : ℕ}
         (spec n K V).ValidHistory (M.abs ((Memory.spec 0).clientState s extract))
           ((spec n K V).clientHistory (M.abs ((Memory.spec 0).clientState s extract))
             (scan u du)) := by
-  let q : Memory.Prog (Option (Fin n × ℕ)) := M.methods (.inl .extractMin)
-  change extract = q.map (Option.map fun p => (p.1.val, p.2)) at hex
-  rw [abstractLoopStep, StateTransitionSpec.clientHistory_bind,
+  refine (extractMin_bind M extract hex _ s hf hb hv).imp_right ?_
+  rintro ⟨u, du, hr, hdu, hi, hs⟩
+  rw [StateTransitionSpec.clientHistory_bind, StateTransitionSpec.validHistory_append] at hs
+  exact ⟨u, du, hr, hdu, hi, hs.1⟩
+
+/-- After an extraction in the bounded search, there is a first edge, and the scan is admissible if
+the distance is below its weight. -/
+theorem boundedRound_rest {n K V a : ℕ} {pq : IndexedMinPQ.State n} {dist : Dictionary.State n}
+    {adj : AdjacencyList.State n} {u : Fin n} {du : ℕ}
+    (hv : (spec n K V).ValidHistory (pq, dist, adj)
+      ((spec n K V).clientHistory (pq, dist, adj) (edge u 0 >>= fun e =>
+        if du < e.2 then scan u du >>= fun _ => pure a else pure a))) :
+    ∃ h : 0 < (adj u).length, du < ((adj u)[0]).2 →
+      (spec n K V).ValidHistory (pq, dist, adj)
+        ((spec n K V).clientHistory (pq, dist, adj) (scan u du)) := by
+  rw [StateTransitionSpec.clientHistory_bind, StateTransitionSpec.validHistory_append,
+    StateTransitionSpec.run_runClient] at hv
+  obtain ⟨⟨h, -⟩, hv⟩ := hv
+  refine ⟨h, fun hg => ?_⟩
+  have he : (spec n K V).clientResult (pq, dist, adj) (edge u 0) = (adj u)[0] :=
+    congrArg Prod.snd (AdjacencyList.step_edge adj u h)
+  rw [he, ite_eq_left hg, StateTransitionSpec.clientHistory_bind,
+    StateTransitionSpec.validHistory_append] at hv
+  exact hv.1
+
+/-- Writing the distance `0` of `src` and inserting its key by `ins0` leaves the rest of the client
+admissible, with the queued keys still bounded by `K`. -/
+theorem start_safe {n K V w base : ℕ} {α : Type} (M : Refinement (spec n K V) (Memory.spec w))
+    (src : Fin n) (rest : (spec n K V).Client α) (ins0 : Memory.Prog Unit)
+    (hset : M.methods (.inr (.inl (.insert src 0))) = write (base + src.val) 1)
+    (hins : M.methods (.inl (.insert src 0)) = ins0)
+    (s : Memory.State) (hi : M.inv s) (hb : ∀ v k, (M.abs s).1 v = some k → k ≤ K)
+    (hv : (spec n K V).ValidHistory (M.abs s) ((spec n K V).clientHistory (M.abs s)
+      (setDist src 0 >>= fun _ => queue (.insert src 0) >>= fun _ => rest))) :
+    let t := (Memory.spec 0).clientState
+      ⟨Function.update s.mem (base + src.val) 1, s.frontier⟩ ins0
+    M.inv t ∧ (∀ v k, (M.abs t).1 v = some k → k ≤ K) ∧
+      (spec n K V).ValidHistory (M.abs t) ((spec n K V).clientHistory (M.abs t) rest) := by
+  let p : (spec n K V).Client Unit := setDist src 0 >>= fun _ => queue (.insert src 0)
+  rw [show (setDist src 0 >>= fun _ => queue (.insert src 0) >>= fun _ => rest) =
+      p >>= fun _ => rest from (bind_assoc _ _ _).symm, StateTransitionSpec.clientHistory_bind,
     StateTransitionSpec.validHistory_append, StateTransitionSpec.run_runClient] at hv
-  obtain ⟨hv1, htail⟩ := hv
-  obtain ⟨_, hres, hstate, hinv⟩ := M.simulates_client (queue .extractMin) hf hv1
-  have hql : link M.methods (queue (n := n) (K := K) (V := V) .extractMin) = q :=
-    PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M.methods (.inl .extractMin)
-  rw [hql, clientResult_width] at hres
-  rw [hql, clientState_width] at hstate hinv
-  rw [hex, PFunctor.FreeM.map_eq_map, StateTransitionSpec.clientResult_map,
-    StateTransitionSpec.clientState_map, hres]
-  rcases hq : (spec n K V).clientResult (M.abs s) (queue .extractMin) with _ | ⟨u, du⟩
-  · exact .inl rfl
-  · have hfind : IndexedMinPQ.findMin (M.abs s).1 = some (u, du) := by
-      change (IndexedMinPQ.step (M.abs s).1 .extractMin).2 = some (u, du) at hq
-      rcases h : IndexedMinPQ.findMin (M.abs s).1 with _ | ⟨v, dv⟩ <;>
-        simpa only [IndexedMinPQ.step, h] using hq
-    rw [hq, StateTransitionSpec.clientHistory_bind, StateTransitionSpec.validHistory_append]
-      at htail
-    exact .inr ⟨u, du, rfl, hb u du (IndexedMinPQ.findMin_eq_some_state hfind), hinv,
-      hstate ▸ htail.1⟩
+  obtain ⟨_, _, hstate, hinv⟩ := M.simulates_client p hi hv.1
+  have hpeq : link M.methods p = (do write (base + src.val) 1; ins0) := by
+    exact (PFunctor.FreeM.liftM_bind M.methods (setDist src 0) _).trans
+      (congrArg₂ Bind.bind
+        ((PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M.methods
+          (.inr (.inl (.insert src 0)))).trans hset)
+        (funext fun _ => (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M.methods
+          (.inl (.insert src 0))).trans hins))
+  rw [hpeq, StateTransitionSpec.clientState_bind, clientState_width] at hstate hinv
+  exact ⟨hinv, hstate ▸ client_keys (M.abs s) p hv.1 hb, hstate ▸ hv.2⟩
 
 /-- Installing the source distance word at `f + G.source.val` and executing the queue insertion
 `ins0` leaves an admissible main loop with queued keys bounded by `K`. -/
@@ -339,25 +430,8 @@ theorem initial_loop_safe_insert {K V w f : ℕ}
       ⟨Function.update s.mem (f + G.source.val) 1, s.frontier⟩ ins0
     M.inv t ∧ (∀ v k, (M.abs t).1 v = some k → k ≤ K) ∧
       (spec G.n K V).ValidHistory (M.abs t)
-        ((spec G.n K V).clientHistory (M.abs t) (loop G.n)) := by
-  let p : (spec G.n K V).Client Unit := do
-    setDist G.source 0
-    queue (.insert G.source 0)
-  have hp : dijkstra (K := K) (V := V) G.source = (do p; loop G.n) := by
-    exact (bind_assoc _ _ _).symm
-  obtain ⟨hv, _⟩ := dijkstra_correct G hK hV
-  rw [← habs, hp, StateTransitionSpec.clientHistory_bind,
-    StateTransitionSpec.validHistory_append, StateTransitionSpec.run_runClient] at hv
-  obtain ⟨_, _, hstate, hinv⟩ := M.simulates_client p hi hv.1
-  have hpeq : link M.methods p = (do write (f + G.source.val) 1; ins0) := by
-    exact (PFunctor.FreeM.liftM_bind M.methods (setDist G.source 0) _).trans
-      (congrArg₂ Bind.bind
-        ((PFunctor.FreeM.liftM_lift (P := (spec G.n K V).signature) M.methods
-          (.inr (.inl (.insert G.source 0)))).trans hset)
-        (funext fun _ => (PFunctor.FreeM.liftM_lift (P := (spec G.n K V).signature) M.methods
-          (.inl (.insert G.source 0))).trans hins))
-  rw [hpeq, StateTransitionSpec.clientState_bind, clientState_width] at hstate hinv
-  refine ⟨hinv, hstate ▸ client_keys (M.abs s) p hv.1 fun v k hk => ?_, hstate ▸ hv.2⟩
-  cases habs ▸ hk
+        ((spec G.n K V).clientHistory (M.abs t) (loop G.n)) :=
+  start_safe M G.source (loop G.n) ins0 hset hins s hi (fun v k hk => by cases habs ▸ hk)
+    (habs ▸ (dijkstra_correct G hK hV).1)
 
 end Cslib.Algorithms.Lean.Dijkstra.Native

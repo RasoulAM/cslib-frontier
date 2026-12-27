@@ -16,6 +16,7 @@ public import Mathlib.Algebra.Polynomial.Roots
 import CslibFrontier.Init
 import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
 import CslibFrontier.Foundations.Data.Code.SudanInterpolant
+import CslibFrontier.Foundations.Data.Polynomial.CoeffList
 import CslibFrontier.Tactic.NatDegree
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -61,7 +62,6 @@ module does not formalize an executable implementation or running-time bound.
 * `Cslib.Code.RothRuckenstein.xVal`, `Cslib.Code.RothRuckenstein.stripX`,
   `Cslib.Code.RothRuckenstein.evalZeroPoly`, `Cslib.Code.RothRuckenstein.shiftY`: bivariate
   `X`-valuation, `X`-power stripping, `X = 0` specialization, and `Y ↦ β + X * Y₁` shift.
-* `Cslib.Code.RothRuckenstein.polyOfCoeffs`: univariate polynomial from ascending coefficients.
 * `Cslib.Code.RothRuckenstein.rrLevels`, `Cslib.Code.RothRuckenstein.rrRoots`: breadth-first
   Roth–Ruckenstein frontier and root list.
 * `Cslib.Code.RothRuckenstein.sudanBoxInterpolant`: explicit rectangular Sudan box interpolant via
@@ -101,6 +101,8 @@ public section
 
 namespace Cslib.Code.RothRuckenstein
 
+open Cslib.ForMathlib.Polynomial
+  (coeffsBelow_eq_ofFn ofCoeffList_coeffsBelow_of_degree_lt coeffsBelow_ofCoeffList)
 open Finset Polynomial Cslib.LinearAlgebra Cslib.BitString
 open scoped Polynomial.Bivariate BigOperators
 
@@ -300,73 +302,6 @@ theorem natDegree_evalZeroPoly_stripX_shiftY_le {Q₀ : F[X][Y]} (hQ₀ : evalZe
 
 /-! ### Part 2: Breadth-first Roth–Ruckenstein root finder -/
 
-section PolyOfCoeffs
-
-variable {R : Type*} [Semiring R]
-
-/-- Reconstruct a univariate polynomial `P(X) = ∑_{i < cs.length} cs[i] X^i` from ascending
-coefficients `cs : List R` via Horner's rule. -/
-noncomputable def polyOfCoeffs (cs : List R) : R[X] :=
-  cs.foldr (fun c acc => Polynomial.C c + Polynomial.X * acc) 0
-
-@[simp]
-theorem polyOfCoeffs_nil : polyOfCoeffs ([] : List R) = 0 := by rfl
-
-@[simp]
-theorem polyOfCoeffs_cons (c : R) (cs : List R) :
-    polyOfCoeffs (c :: cs) = Polynomial.C c + Polynomial.X * polyOfCoeffs cs := by rfl
-
-/-- `polyOfCoeffs` coincides with `Polynomial.ofCoeffList`. -/
-theorem polyOfCoeffs_eq_ofCoeffList (cs : List R) :
-    polyOfCoeffs cs = Polynomial.ofCoeffList cs := by
-  induction cs <;> simp [Polynomial.ofCoeffList_cons, *]
-
-private theorem polyOfCoeffs_append (cs₁ cs₂ : List R) :
-    polyOfCoeffs (cs₁ ++ cs₂) =
-      polyOfCoeffs cs₁ + Polynomial.X ^ cs₁.length * polyOfCoeffs cs₂ := by
-  induction cs₁ with
-  | nil => simp
-  | cons c cs ih =>
-    simp only [List.cons_append, polyOfCoeffs_cons, ih, List.length_cons, pow_succ',
-      mul_add, mul_assoc, add_assoc]
-
-/-- The `i`-th coefficient of `polyOfCoeffs cs` is `cs.getD i 0`. -/
-theorem coeff_polyOfCoeffs (cs : List R) (i : ℕ) :
-    (polyOfCoeffs cs).coeff i = cs.getD i 0 := by
-  induction cs generalizing i with
-  | nil => simp
-  | cons c cs ih =>
-    cases i with
-    | zero => simp
-    | succ i => simp [ih]
-
-/-- Recover a polynomial `P` of degree `< k` from its length-`k` coefficient list. -/
-theorem polyOfCoeffs_ofFn_coeff {P : R[X]} {k : ℕ} (hP : P.degree < k) :
-    polyOfCoeffs (List.ofFn fun i : Fin k => P.coeff i.val) = P := by
-  ext i
-  rw [coeff_polyOfCoeffs]
-  by_cases hi : i < k
-  · simp [List.getD_eq_getElem?_getD, hi]
-  · have hge : k ≤ i := Nat.le_of_not_lt hi
-    have hcoeff0 : P.coeff i = 0 :=
-      Polynomial.coeff_eq_zero_of_degree_lt (hP.trans_le (by exact_mod_cast hge))
-    simp [List.getD_eq_getElem?_getD, hi, hcoeff0]
-
-end PolyOfCoeffs
-
-/-- Every polynomial built from a coefficient list `cs` has degree strictly less than
-`cs.length`. -/
-theorem degree_polyOfCoeffs_lt (cs : List F) : (polyOfCoeffs cs).degree < cs.length := by
-  induction cs with
-  | nil => simp
-  | cons c cs ih =>
-    rw [polyOfCoeffs_cons, List.length_cons]
-    rcases eq_or_ne (polyOfCoeffs cs) 0 with h0 | h0
-    · rw [h0, mul_zero, add_zero]
-      nat_degree
-    have := (Polynomial.natDegree_lt_iff_degree_lt h0).mpr ih
-    nat_degree
-
 section DecidableF
 
 variable [DecidableEq F]
@@ -401,7 +336,7 @@ theorem rrLevels_succ (enumF : List F) (Q : F[X][Y]) (k : ℕ) :
   · simp [rrLevels, hQ, Function.iterate_succ_apply', rrStep]
 
 /-- Roth–Ruckenstein root finder: returns all coefficient lists `cs` of length `k` such that
-`Q(X, polyOfCoeffs cs) = 0` (when `Q ≠ 0` and `enumF` is exhaustive). -/
+`Q(X, Polynomial.ofCoeffList cs) = 0` (when `Q ≠ 0` and `enumF` is exhaustive). -/
 noncomputable def rrRoots (enumF : List F) (Q : F[X][Y]) (k : ℕ) : List (List F) :=
   ((rrLevels enumF Q k).filter fun p => decide (p.2.coeff 0 = 0)).map Prod.fst
 
@@ -523,10 +458,10 @@ theorem length_rrRoots_le {enumF : List F} (hnodup : enumF.Nodup) (Q : F[X][Y]) 
 
 omit [DecidableEq F] in
 private theorem poly_decomp_at (P : F[X]) (s : ℕ) :
-    P = polyOfCoeffs (List.ofFn fun i : Fin s => P.coeff i.val) +
+    P = Polynomial.ofCoeffList (List.ofFn fun i : Fin s => P.coeff i.val) +
       Polynomial.X ^ s * (Polynomial.C (P.coeff s) + Polynomial.X * divXPow (s + 1) P) := by
   ext i
-  rw [Polynomial.coeff_add, coeff_polyOfCoeffs, Polynomial.coeff_X_pow_mul']
+  rw [Polynomial.coeff_add, Polynomial.coeff_ofCoeffList, Polynomial.coeff_X_pow_mul']
   by_cases his : i < s
   · rw [ite_eq_right (not_le.mpr his), add_zero]
     simp [List.getD_eq_getElem?_getD, his]
@@ -549,7 +484,7 @@ private theorem mem_rrLevels_sound {enumF : List F} {Q : F[X][Y]} (hQ : Q ≠ 0)
     {p : List F × F[X][Y]} (hp : p ∈ rrLevels enumF Q s) :
     p.1.length = s ∧
       ∀ P_tail : F[X], p.2.eval P_tail = 0 ↔
-        Q.eval (polyOfCoeffs p.1 + Polynomial.X ^ s * P_tail) = 0 := by
+        Q.eval (Polynomial.ofCoeffList p.1 + Polynomial.X ^ s * P_tail) = 0 := by
   induction s generalizing p with
   | zero =>
     rw [rrLevels, ite_eq_right hQ, Function.iterate_zero, id_eq, List.mem_singleton] at hp
@@ -561,11 +496,12 @@ private theorem mem_rrLevels_sound {enumF : List F} {Q : F[X][Y]} (hQ : Q ≠ 0)
     obtain ⟨q, hq, β, _, rfl⟩ := hp
     obtain ⟨hlen_q, heval_q⟩ := ih hq
     refine ⟨by simp [hlen_q], fun P_tail => ?_⟩
-    rw [stripX_eval_eq_zero_iff, eval_shiftY, heval_q, polyOfCoeffs_append, hlen_q]
-    have hpoly : polyOfCoeffs q.1 + Polynomial.X ^ s * (Polynomial.C β + Polynomial.X * P_tail) =
-        polyOfCoeffs q.1 + Polynomial.X ^ s * polyOfCoeffs [β] +
+    rw [stripX_eval_eq_zero_iff, eval_shiftY, heval_q, Polynomial.ofCoeffList_append, hlen_q]
+    have hpoly : Polynomial.ofCoeffList q.1 +
+        Polynomial.X ^ s * (Polynomial.C β + Polynomial.X * P_tail) =
+        Polynomial.ofCoeffList q.1 + Polynomial.X ^ s * Polynomial.ofCoeffList [β] +
           Polynomial.X ^ (s + 1) * P_tail := by
-      simp only [polyOfCoeffs_cons, polyOfCoeffs_nil, mul_zero, add_zero, pow_succ]
+      simp only [Polynomial.ofCoeffList_singleton, pow_succ]
       ring
     rw [hpoly]
 
@@ -586,7 +522,8 @@ private theorem mem_rrLevels_complete {enumF : List F} (hfull : ∀ β : F, β �
       dsimp only at heval_s
       rw [heval_s]
       change Q.eval
-        (polyOfCoeffs pref + Polynomial.X ^ s * (Polynomial.C β + Polynomial.X * tail)) = 0
+        (Polynomial.ofCoeffList pref +
+          Polynomial.X ^ s * (Polynomial.C β + Polynomial.X * tail)) = 0
       rw [← poly_decomp_at P s]
       exact hP
     have hβ_zero : (evalZeroPoly Q_s).eval β = 0 := by
@@ -609,9 +546,10 @@ private theorem mem_rrLevels_complete {enumF : List F} (hfull : ∀ β : F, β �
       simp only [pref, List.length_ofFn, Nat.sub_self, List.getElem_singleton, List.getElem_ofFn, β]
 
 /-- **Unconditional soundness of Roth–Ruckenstein**: every `cs ∈ rrRoots enumF Q k` has length
-`k` and satisfies `Q(X, polyOfCoeffs cs) = 0`, for any `Q` and any candidate list `enumF`. -/
+`k` and satisfies `Q(X, Polynomial.ofCoeffList cs) = 0` for any `Q` and candidate list `enumF`. -/
 theorem eval_eq_zero_of_mem_rrRoots {enumF : List F} {Q : F[X][Y]} {k : ℕ} {cs : List F}
-    (hcs : cs ∈ rrRoots enumF Q k) : cs.length = k ∧ Q.eval (polyOfCoeffs cs) = 0 := by
+    (hcs : cs ∈ rrRoots enumF Q k) :
+    cs.length = k ∧ Q.eval (Polynomial.ofCoeffList cs) = 0 := by
   by_cases hQ : Q = 0
   · simp [rrRoots, rrLevels, hQ] at hcs
   simp only [rrRoots, List.mem_map, List.mem_filter, decide_eq_true_eq] at hcs
@@ -624,17 +562,15 @@ theorem eval_eq_zero_of_mem_rrRoots {enumF : List F} {Q : F[X][Y]} {k : ℕ} {cs
 /-- **Soundness and completeness of Roth–Ruckenstein** [RothRuckenstein2000]:
 For any nonzero `Q : F[X][Y]` over any field `F` (of any characteristic) and any exhaustive
 list `enumF : List F`, `cs ∈ rrRoots enumF Q k` if and only if `cs.length = k` and
-`Q(X, polyOfCoeffs cs) = 0`. -/
+`Q(X, Polynomial.ofCoeffList cs) = 0`. -/
 theorem mem_rrRoots_iff {enumF : List F} (hfull : ∀ β : F, β ∈ enumF)
     {Q : F[X][Y]} (hQ : Q ≠ 0) (k : ℕ) (cs : List F) :
-    cs ∈ rrRoots enumF Q k ↔ cs.length = k ∧ Q.eval (polyOfCoeffs cs) = 0 := by
+    cs ∈ rrRoots enumF Q k ↔ cs.length = k ∧ Q.eval (Polynomial.ofCoeffList cs) = 0 := by
   refine ⟨eval_eq_zero_of_mem_rrRoots, fun ⟨hlen, hQeval⟩ => ?_⟩
   simp only [rrRoots, List.mem_map, List.mem_filter, decide_eq_true_eq]
-  obtain ⟨Q_k, hmem⟩ := mem_rrLevels_complete hfull hQ k (polyOfCoeffs cs) hQeval
-  have hpref_eq : (List.ofFn fun i : Fin k => (polyOfCoeffs cs).coeff i.val) = cs := by
-    refine List.ext_getElem (by simp [hlen]) fun i hi1 hi2 => ?_
-    rw [List.getElem_ofFn, coeff_polyOfCoeffs, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem hi2, Option.getD_some]
+  obtain ⟨Q_k, hmem⟩ := mem_rrLevels_complete hfull hQ k (Polynomial.ofCoeffList cs) hQeval
+  have hpref_eq : (List.ofFn fun i : Fin k => (Polynomial.ofCoeffList cs).coeff i.val) = cs := by
+    rw [← coeffsBelow_eq_ofFn, ← hlen, coeffsBelow_ofCoeffList]
   rw [hpref_eq] at hmem
   obtain ⟨_, heval⟩ := mem_rrLevels_sound hQ k hmem
   have hQk0 : Q_k.coeff 0 = 0 := by
@@ -1189,7 +1125,8 @@ theorem mem_rsHadamardSudanRoots {F : Type*} [Field F] [Fintype F] [DecidableEq 
   have hQ_eval : Q.eval P = 0 := sudanBoxInterpolant_eval_eq_zero hP_natDeg hgood_mem hgood_ge
   have hmem_rr : (List.ofFn fun i : Fin k_rs => P.coeff i.val) ∈ rrRoots enumF Q k_rs := by
     rw [mem_rrRoots_iff hfull hQ_ne]
-    exact ⟨by simp, by rwa [polyOfCoeffs_ofFn_coeff hP_deg]⟩
+    refine ⟨by simp, ?_⟩
+    rwa [← coeffsBelow_eq_ofFn, ofCoeffList_coeffsBelow_of_degree_lt hP_deg]
   have hlen_rr : (rrRoots enumF Q k_rs).length < B_Y :=
     (length_rrRoots_le hnodup Q k_rs).trans_lt (natDegree_sudanBoxInterpolant_lt (by positivity))
   exact ⟨hpts_lt, hQ_ne, hQ_eval, hmem_rr, hlen_rr⟩

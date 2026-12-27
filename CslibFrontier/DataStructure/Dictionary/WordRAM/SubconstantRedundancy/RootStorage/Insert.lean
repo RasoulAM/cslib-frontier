@@ -29,9 +29,9 @@ against `rootForestPot`) level-1 root forest insertion:
   lazily compacts via `rootCompactIfFullGenProg`, writes `(key, quot)`, pushes `(count, val)` into
   the shared `RootPool`, inserts `(key, count)` into the root B+-tree slice, and increments both
   header counters via `writeRootHdrGenProg`.
-* `RootStorage.rootInsertGenProg_framedTriple` and `RootStorage.realizes_rootInsertGen`:
-  amortized `Memory.FramedTriple` and `Realizes .exact` certificates preserving `RootStorageRep`
-  via `StorageTable.insert`.
+* `RootStorage.rootInsertGenProg_framedTriple`, `RootStorage.realizesBounded_rootInsertGen`, and
+  `RootStorage.realizes_rootInsertGen`: amortized `Memory.FramedTriple`, `RealizesBounded .exact`,
+  and `Realizes .exact` certificates preserving `RootStorageRep` via `StorageTable.insert`.
 
 ## Implementation notes
 
@@ -40,7 +40,7 @@ against `rootForestPot`) level-1 root forest insertion:
   `RootStorage.mkRootSliceEnvGenProg`, and region-frame laws from `RootStorage.Init`,
   `RootStorage.Query`, and `RootStorage.Compact`.
 * `RootInsertPre` drops redundant `Memory.WellFormed` and freshness hypotheses not needed by
-  execution realization (`Realizes .exact` holds for any `key < 2 ^ fe.fpBits` and
+  execution realization (`RealizesBounded .exact` holds for any `key < 2 ^ fe.fpBits` and
   `quot < 2 ^ fe.quot1Bits`), while `rootInsertGenProg_framedTriple` proves `StorageTable.insert`
   preservation from `hk_fresh` and `qv.1.isLt`.
 
@@ -53,7 +53,8 @@ against `rootForestPot`) level-1 root forest insertion:
 
 ## Main results
 
-* `RootStorage.realizes_rootInsertGen`: `Realizes .exact` certificate (`work = 0`) for
+* `RootStorage.realizesBounded_rootInsertGen`, `RootStorage.realizes_rootInsertGen`:
+  `RealizesBounded .exact` and `Realizes .exact` certificates (`work = 0`) for
   `rootInsertGenProg`.
 * `RootStorage.rootInsertPre_of_rep`: discharges `RootInsertPre` from `RootForestEnvValid`,
   `RootStorageRep`, and the per-root and shared-pool capacity bounds.
@@ -151,6 +152,13 @@ private theorem rootCompact_counts_eq {U V n R p_min q_min p_max q_max : ℕ}
     by_cases hu : u < fe.numRoots <;> simp only [rootCountsOf, hu, ↓reduceIte]
     exact le_antisymm (hle hcore1 hcore u hu (hmap1 u hu)) (hle hcore hcore1 u hu (hmap1 u hu).symm)
 
+private theorem sum_rootCountsOf_pool (fe : RootForestEnv) (mem : ℕ → ℕ) :
+    (∑ u ∈ range (rootPoolEnv fe).numRoots, rootCountsOf fe mem u) =
+      ∑ u ∈ range fe.numRoots, rootCountsOf fe mem u :=
+  Eq.symm <| Finset.sum_subset
+    (fun _ hu => mem_range.mpr (lt_rootPoolEnv_numRoots (mem_range.mp hu)))
+    fun _ _ hu => ite_eq_right (mt mem_range.mpr hu)
+
 private theorem rootInsert_s2_facts {U V n R p_min q_min p_max q_max w totalBits : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {fe : RootForestEnv} {a : RootInsertArgs}
     {vals : ℕ → ℕ → ℕ} {s s1 : Memory.State} (hv : RootForestEnvValid w totalBits V fe s)
@@ -194,8 +202,9 @@ private theorem rootInsert_s2_facts {U V n R p_min q_min p_max q_max w totalBits
   exact ⟨hkey2, hquot2, hkq2_oth, hdisj2, hcnt2_1.trans hcnt1, fun u hu' => (hhdr2 u hu').2, hsl2,
     hpool2', (hpot2 _).trans (hcnt1 ▸ hpot1),
     ⟨totalBits, V, rootCountsOf fe s.mem, vals, hv1.pool, hv1.frontier_le,
-      rootPoolPtrBounds_of_valid hv1, hpool2', hu,
-      by rw [rootCountsOf, ite_eq_left hu], hc_lt, hpool_cap, hv_lt⟩⟩
+      rootPoolPtrBounds_of_valid hv1, hpool2', lt_rootPoolEnv_numRoots hu,
+      by rw [rootCountsOf, ite_eq_left hu], hc_lt,
+      le_of_eq_of_le (congrArg (· + 1) (sum_rootCountsOf_pool fe s.mem)) hpool_cap, hv_lt⟩⟩
 
 private def rootInsertPrepProg (fe : RootForestEnv) (a : RootInsertArgs) :
     Memory.Prog (ℕ × ℕ) := do
@@ -286,8 +295,10 @@ private theorem rootInsertPrep_framedTriple {U V n R p_min q_min p_max q_max w t
     rootInsert_s2_facts hv hv1 hcore hcore1 hu hk hq_bits hv_lt hc_lt hpool_cap hmap1 hpot1
   refine ((poolPushBack_framedTriple hv1.pool
     ((hwf1.writeBitsAt hfp_le a.key).writeBitsAt hv.quot1Bits_le a.quot) hv1.frontier_le
-    (rootPoolPtrBounds_of_valid hv1) hpool2 hu (by rw [rootCountsOf, ite_eq_left hu]) hc_lt
-    hpool_cap hv_lt).mono le_rfl fun _ s3 ⟨hfr3, hwf3, hcp3, hp3, hd3⟩ => ?_).bind_same (c₂ := 0)
+    (rootPoolPtrBounds_of_valid hv1) hpool2 (lt_rootPoolEnv_numRoots hu)
+    (by rw [rootCountsOf, ite_eq_left hu]) hc_lt
+    (le_of_eq_of_le (congrArg (· + 1) (sum_rootCountsOf_pool fe s.mem)) hpool_cap)
+    hv_lt).mono le_rfl fun _ s3 ⟨hfr3, hwf3, hcp3, hp3, hd3⟩ => ?_).bind_same (c₂ := 0)
   obtain ⟨hpf_cnt, hpf_hdr, hpf_sl, hpf_kq⟩ := pool_write_frame rfl fun _ _ _ h => hd3 _ _ (.inl h)
   have hpf_ins u hu' := (hpf_hdr u hu').2.trans (hins2 u hu')
   obtain ⟨hbi_hal, hns_cap, hbrep3, hvalid4⟩ :=
@@ -377,12 +388,14 @@ private theorem rootInsert_safe {w : ℕ} {fe : RootForestEnv} {a : RootInsertAr
   · exact (rootInsert_s2_facts hv hv1 hcore hcore1 hu hk hq_bits hv_lt hc_lt hpool_cap
       hmap1 hpot1).2.2.2.2.2.2.2.2.2
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `rootInsertGenProg`. -/
-theorem realizes_rootInsertGen :
-    Realizes .exact rootInsertGenProg encode encode RootInsertPre (fun _ _ => 0) := by
-  realize [realizes_rootCompactIfFullGen, realizes_readRootHdrGen, realizes_writeBitsAtGen,
-    realizes_mkRootPoolEnvGen, realizes_poolPushBackGen, realizes_mkRootSliceEnvGen,
-    realizes_btreeInsertGen, realizes_writeRootHdrGen]
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`rootInsertGenProg`. -/
+theorem realizesBounded_rootInsertGen :
+    RealizesBounded .exact rootInsertGenProg encode encode RootInsertPre (fun _ _ => 0) := by
+  realize [realizesBounded_rootCompactIfFullGen, realizesBounded_readRootHdrGen,
+    realizesBounded_writeBitsAtGen, realizesBounded_mkRootPoolEnvGen,
+    realizesBounded_poolPushBackGen, realizesBounded_mkRootSliceEnvGen,
+    realizesBounded_btreeInsertGen, realizesBounded_writeRootHdrGen]
   all_goals
     rcases d with ⟨fe, a⟩
     simp only [clientState_mkRootPoolEnvGenProg, clientResult_mkRootPoolEnvGenProg,
@@ -400,6 +413,11 @@ theorem realizes_rootInsertGen :
         dsimp only [Fits, oneSliceBits, rootKeySlotOff, rootQuotSlotOff] at *
         try rw [hcnt]
         omega )
+
+/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `rootInsertGenProg`. -/
+theorem realizes_rootInsertGen :
+    Realizes .exact rootInsertGenProg encode encode RootInsertPre (fun _ _ => 0) :=
+  realizesBounded_rootInsertGen.toRealizes
 
 private def rootInsertSuffixProg (fe : RootForestEnv) (a : RootInsertArgs)
     (insCnt1 count : ℕ) : Memory.Prog Unit := do

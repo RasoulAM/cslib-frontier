@@ -7,6 +7,7 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
+public import Mathlib.Data.Fin.VecNotation
 public import CslibFrontier.Computability.Languages.Code.SolidAltBlocks
 import Mathlib.Logic.Equiv.Fin.Basic
 import Mathlib.Order.Interval.Finset.Nat
@@ -56,6 +57,7 @@ steps are:
 
 * `Cslib.Language.maximal_isSolid_twoOrFourBlocks_iff`: Theorem 11.8.
 * `Cslib.Language.solidityConditionAt_one_iff`: the solidity condition for `k = 1`.
+* `Cslib.Language.UniqueWords.pos`: property (3) of Lemma 11.1 implies property (1).
 
 ## References
 
@@ -111,7 +113,8 @@ def NonExtendableType.Holds (N : (k : ℕ) → Set (Fin (2 * k) → ℕ))
 
 variable {a b : α}
 
-private theorem replicate_append_replicate_inj (hab : a ≠ b) {p q p' q' : ℕ} :
+/-- For `a ≠ b`, the exponents of `a^p b^q` are determined by the word. -/
+theorem replicate_append_replicate_inj (hab : a ≠ b) {p q p' q' : ℕ} :
     replicate p a ++ replicate q b = replicate p' a ++ replicate q' b ↔ p = p' ∧ q = q' := by
   refine ⟨fun h => ?_, by rintro ⟨rfl, rfl⟩; rfl⟩
   obtain ⟨rfl, h⟩ := replicate_append_inj_of_head?_ne h
@@ -147,22 +150,51 @@ theorem solidityConditionAt_one_iff (hab : a ≠ b) {N : Set (Fin (2 * 1) → �
     have := (key x y c e).1 he
     rcases h x hx y hy with h | h <;> omega
 
-/-- With positive exponents and an even number of inner blocks, `altBlockWord` is injective. -/
-private theorem altBlockWord_inj (hab : a ≠ b) {m n m' n' : ℕ} {X Y : List ℕ} (hm : 0 < m)
-    (hn : 0 < n) (hm' : 0 < m') (hn' : 0 < n') (hX : ∀ z ∈ X, 0 < z) (hY : ∀ z ∈ Y, 0 < z)
-    (hXe : Even X.length) (hYe : Even Y.length)
-    (h : altBlockWord a b m X n = altBlockWord a b m' Y n') : m = m' ∧ X = Y ∧ n = n' := by
-  rw [altBlockWord_eq_altBlocks a b m hXe, altBlockWord_eq_altBlocks a b m' hYe] at h
-  obtain ⟨rfl, h'⟩ := cons_eq_cons.mp <| altBlocks_injective hab
-    (forall_mem_cons.2 ⟨hm, forall_mem_append.2 ⟨hX, by simpa using hn⟩⟩)
-    (forall_mem_cons.2 ⟨hm', forall_mem_append.2 ⟨hY, by simpa using hn'⟩⟩) h
-  obtain ⟨rfl, h''⟩ := append_inj' h' rfl
-  simp_all
+/-- For an even number of positive inner blocks, `b^{x₁} a^{x₂} ⋯ a^{x_{2k}} b^n` is one word of
+alternating blocks with positive lengths: `x` itself for `n = 0`, and `x ++ [n]` otherwise. -/
+private theorem exists_altBlocks_eq (a b : α) {X : List ℕ} (hX : ∀ z ∈ X, 0 < z)
+    (hXe : Even X.length) (n : ℕ) : ∃ L, (∀ z ∈ L, 0 < z) ∧
+      altBlocks b a X ++ replicate n b = altBlocks b a L ∧
+      (L = X ∧ n = 0 ∨ L = X ++ [n] ∧ 0 < n) := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · exact ⟨X, hX, by simp, .inl ⟨rfl, rfl⟩⟩
+  · exact ⟨X ++ [n], forall_mem_append.2 ⟨hX, by simpa using hn⟩,
+      by simp [altBlocks_append, hXe], .inr ⟨rfl, hn⟩⟩
 
-private theorem altBlockWord_two_ne_four (hab : a ≠ b) {n m f j i g : ℕ} (hn : 0 < n) (hm : 0 < m)
-    (hf : 0 < f) (hj : 0 < j) (hi : 0 < i) (hg : 0 < g) :
+/-- With positive inner exponents and an even number of inner blocks, `altBlockWord` is
+injective. -/
+theorem altBlockWord_inj (hab : a ≠ b) {m n m' n' : ℕ} {X Y : List ℕ} (hX : ∀ z ∈ X, 0 < z)
+    (hY : ∀ z ∈ Y, 0 < z) (hXe : Even X.length) (hYe : Even Y.length)
+    (h : altBlockWord a b m X n = altBlockWord a b m' Y n') : m = m' ∧ X = Y ∧ n = n' := by
+  obtain ⟨L, hL, hXL, hL'⟩ := exists_altBlocks_eq a b hX hXe n
+  obtain ⟨M, hM, hYM, hM'⟩ := exists_altBlocks_eq a b hY hYe n'
+  simp only [altBlockWord, append_assoc, hXL, hYM] at h
+  obtain ⟨rfl, hLM⟩ := replicate_append_inj_of_head?_ne h (head?_altBlocks_ne hab hL)
+    (head?_altBlocks_ne hab hM)
+  replace hLM := altBlocks_injective hab.symm hL hM hLM
+  refine ⟨rfl, ?_⟩
+  rcases hL' with ⟨rfl, rfl⟩ | ⟨rfl, hn⟩ <;> rcases hM' with ⟨rfl, rfl⟩ | ⟨rfl, hn'⟩
+  · exact ⟨hLM, rfl⟩
+  iterate 2
+    have := congrArg (Even ∘ length) hLM
+    simp [Nat.even_add_one, hXe, hYe] at this
+  obtain ⟨rfl, h'⟩ := append_inj' hLM rfl
+  simpa using h'
+
+/-- For `a ≠ b`, the outer exponents of `a^F b^{x₁} ⋯ a^{x_{2k}} b^G` are determined by the word:
+count the letters. -/
+theorem altBlockWord_exps_eq (hab : a ≠ b) {F G F' G' : ℕ} {X : List ℕ}
+    (h : altBlockWord a b F X G = altBlockWord a b F' X G') : F = F' ∧ G = G' := by
+  classical
+  have ha := congrArg (count a) h
+  have hb := congrArg (count b) h
+  simp [count_replicate, hab, hab.symm] at ha hb
+  omega
+
+private theorem altBlockWord_two_ne_four (hab : a ≠ b) {n m f j i g : ℕ} (hj : 0 < j)
+    (hi : 0 < i) :
     altBlockWord a b n [] m ≠ altBlockWord a b f [j, i] g := fun h => by
-  have := (altBlockWord_inj hab hn hm hf hg (by simp) (by simp [hj, hi]) (by simp) ⟨1, rfl⟩ h).2.1
+  have := (altBlockWord_inj hab (by simp) (by simp [hj, hi]) (by simp) ⟨1, rfl⟩ h).2.1
   simp at this
 
 /-- Two words `a^f b^j a^i b^g` and `a^{f'} b^{j'} a^{i'} b^{g'}` of a solid code satisfy
@@ -188,7 +220,7 @@ private theorem IsSolid.lt_and_lt_of_two_four (hab : a ≠ b) {D : Set (List α)
     (hD : IsSolid D) {n m f j i g : ℕ} (hn : 0 < n) (hm : 0 < m) (hf : 0 < f) (hj : 0 < j)
     (hi : 0 < i) (hg : 0 < g) (h₂ : altBlockWord a b n [] m ∈ D)
     (h₄ : altBlockWord a b f [j, i] g ∈ D) : j < m ∧ i < n := by
-  have hne := altBlockWord_two_ne_four hab hn hm hf hj hi hg
+  have hne := altBlockWord_two_ne_four hab (n := n) (m := m) (f := f) (g := g) hj hi
   constructor
   · by_contra! hmj
     obtain ⟨e, rfl⟩ : ∃ e, j = m + e := ⟨j - m, by omega⟩
@@ -346,7 +378,8 @@ theorem isSolid_insert_altBlockWord_two (hab : a ≠ b) {n m : ℕ} (hn : 0 < n)
       exact not_suffix_four_prefix_two hab hn hm hf hj hi hg hin hu₂ hx' hy
     · exact hB.2.2 u₁ u₂ u₃ h₁ hu₂ h₃ hx hy
 
-private theorem ofFn_pair (x : Fin (2 * 1) → ℕ) : ofFn x = [x 0, x 1] := by
+/-- A shape `x` with `k = 1` lists the two numbers `x 0`, `x 1`. -/
+theorem ofFn_pair (x : Fin (2 * 1) → ℕ) : ofFn x = [x 0, x 1] := by
   simp [ofFn_succ]
 
 /-- The words `a^{F(x)} b^{x₀} a^{x₁} b^{G(x)}` for the pairs `x ∈ P` (with `F`, `G` satisfying
@@ -469,7 +502,8 @@ section Theorem118
 
 variable {C : Set (List α)}
 
-private theorem mem_blockShapes_iff {k : ℕ} {x : Fin (2 * k) → ℕ} :
+/-- `x ∈ N_k` iff `x` is positive and `C` has a word `a^m (b^{x₀} a^{x₁} ⋯) b^n`. -/
+theorem mem_blockShapes_iff {k : ℕ} {x : Fin (2 * k) → ℕ} :
     x ∈ blockShapes a b C k ↔
       (∀ t, 0 < x t) ∧ ∃ m n, 0 < m ∧ 0 < n ∧ altBlockWord a b m (ofFn x) n ∈ C := by
   constructor
@@ -478,11 +512,13 @@ private theorem mem_blockShapes_iff {k : ℕ} {x : Fin (2 * k) → ℕ} :
   · rintro ⟨hx, m, n, hm, hn, hw⟩
     exact ⟨hx, _, hw, m, n, hm, hn, rfl⟩
 
-private theorem elim0_mem_blockShapes {m n : ℕ} (hm : 0 < m) (hn : 0 < n)
+/-- If `C` contains a word `a^m b^n`, then `N₀` contains the empty shape. -/
+theorem elim0_mem_blockShapes {m n : ℕ} (hm : 0 < m) (hn : 0 < n)
     (hw : altBlockWord a b m [] n ∈ C) : (Fin.elim0 : Fin (2 * 0) → ℕ) ∈ blockShapes a b C 0 :=
   mem_blockShapes_iff.2 ⟨fun t => t.elim0, m, n, hm, hn, by rwa [ofFn_zero]⟩
 
-private theorem pair_mem_blockShapes {m j i n : ℕ} (hm : 0 < m) (hj : 0 < j) (hi : 0 < i)
+/-- If `C` contains a word `a^m b^j a^i b^n`, then `(j, i) ∈ N₁`. -/
+theorem pair_mem_blockShapes {m j i n : ℕ} (hm : 0 < m) (hj : 0 < j) (hi : 0 < i)
     (hn : 0 < n) (hw : altBlockWord a b m [j, i] n ∈ C) : ![j, i] ∈ blockShapes a b C 1 :=
   mem_blockShapes_iff.2 ⟨Fin.forall_fin_two.2 ⟨hj, hi⟩, m, n, hm, hn, by rwa [ofFn_pair]⟩
 
@@ -495,26 +531,26 @@ theorem blockShapes_eq_empty_of_subset_twoOrFourBlocks (hab : a ≠ b)
     (hC : C ⊆ twoOrFourBlocks a b) {k : ℕ}
     (hk : 2 ≤ k) : blockShapes a b C k = ∅ := by
   refine Set.eq_empty_of_forall_notMem fun x hx => ?_
-  obtain ⟨hpos, m, n, hm, hn, hw⟩ := mem_blockShapes_iff.1 hx
+  obtain ⟨hpos, m, n, -, -, hw⟩ := mem_blockShapes_iff.1 hx
   have hX : ∀ z ∈ ofFn x, 0 < z := by
     intro z hz
     obtain ⟨t, rfl⟩ := mem_ofFn.mp hz
     exact hpos t
   have hXe : Even (ofFn x).length := ⟨k, by simp; omega⟩
-  rcases hC hw with ⟨m', n', hm', hn', h⟩ | ⟨m', j, i, n', hm', hj, hi, hn', h⟩
+  rcases hC hw with ⟨m', n', -, -, h⟩ | ⟨m', j, i, n', -, hj, hi, -, h⟩
   · have := congrArg length
-      (altBlockWord_inj hab hm hn hm' hn' hX (by simp) hXe ⟨0, rfl⟩ h).2.1
+      (altBlockWord_inj hab hX (by simp) hXe ⟨0, rfl⟩ h).2.1
     simp at this
     omega
   · have := congrArg length
-      (altBlockWord_inj hab hm hn hm' hn' hX (by simp [hj, hi]) hXe ⟨1, rfl⟩ h).2.1
+      (altBlockWord_inj hab hX (by simp [hj, hi]) hXe ⟨1, rfl⟩ h).2.1
     simp at this
     omega
 
 variable {f g : (k : ℕ) → (Fin (2 * k) → ℕ) → ℕ}
 
 /-- Property (3) of Lemma 11.1: the word of each shape `x ∈ N_k` is the one given by `f`, `g`. -/
-private abbrev UniqueWords (a b : α) (C : Set (List α)) (f g : (k : ℕ) → (Fin (2 * k) → ℕ) → ℕ) :
+abbrev UniqueWords (a b : α) (C : Set (List α)) (f g : (k : ℕ) → (Fin (2 * k) → ℕ) → ℕ) :
     Prop :=
   ∀ k, ∀ x ∈ blockShapes a b C k, C ∩ posPowWrap a (altBlocks b a (ofFn x)) b =
     {altBlockWord a b (f k x) (ofFn x) (g k x)}
@@ -523,14 +559,15 @@ private theorem UniqueWords.mem {k : ℕ} (h₃ : UniqueWords a b C f g) {x : Fi
     (hx : x ∈ blockShapes a b C k) : altBlockWord a b (f k x) (ofFn x) (g k x) ∈ C :=
   ((h₃ k x hx).ge (Set.mem_singleton _)).1
 
-private theorem UniqueWords.eq {k : ℕ} (h₃ : UniqueWords a b C f g) {x : Fin (2 * k) → ℕ}
+/-- A word of `C` of shape `x ∈ N_k` is the word given by `f`, `g`. -/
+theorem UniqueWords.eq {k : ℕ} (h₃ : UniqueWords a b C f g) {x : Fin (2 * k) → ℕ}
     (hx : x ∈ blockShapes a b C k) {m n : ℕ} (hm : 0 < m) (hn : 0 < n)
     (hw : altBlockWord a b m (ofFn x) n ∈ C) :
     altBlockWord a b m (ofFn x) n = altBlockWord a b (f k x) (ofFn x) (g k x) :=
   (h₃ k x hx).le ⟨hw, m, n, hm, hn, rfl⟩
 
 /-- Every word of `C ⊆ a⁺b⁺ ∪ a⁺b⁺a⁺b⁺` is the word given by `f`, `g` for its shape. -/
-private theorem UniqueWords.mem_code (h₃ : UniqueWords a b C f g)
+theorem UniqueWords.mem_code (h₃ : UniqueWords a b C f g)
     (hC : C ⊆ twoOrFourBlocks a b) {w : List α} (hw : w ∈ C) :
     (∃ z ∈ blockShapes a b C 0, w = altBlockWord a b (f 0 z) [] (g 0 z)) ∨
       ∃ x ∈ blockShapes a b C 1, w = altBlockWord a b (f 1 x) [x 0, x 1] (g 1 x) := by
@@ -544,32 +581,51 @@ private theorem UniqueWords.mem_code (h₃ : UniqueWords a b C f g)
     have := h₃.eq hx hm hn (by rwa [ofFn_pair])
     rwa [ofFn_pair] at this
 
-private theorem UniqueWords.mem_zero (h₃ : UniqueWords a b C f g) {z : Fin (2 * 0) → ℕ}
+/-- The word of `C` of the empty shape. -/
+theorem UniqueWords.mem_zero (h₃ : UniqueWords a b C f g) {z : Fin (2 * 0) → ℕ}
     (hz : z ∈ blockShapes a b C 0) : altBlockWord a b (f 0 z) [] (g 0 z) ∈ C := by
   simpa only [ofFn_zero] using h₃.mem hz
 
-private theorem UniqueWords.mem_one (h₃ : UniqueWords a b C f g) {x : Fin (2 * 1) → ℕ}
+/-- The word of `C` of a shape `(x₀, x₁) ∈ N₁`. -/
+theorem UniqueWords.mem_one (h₃ : UniqueWords a b C f g) {x : Fin (2 * 1) → ℕ}
     (hx : x ∈ blockShapes a b C 1) : altBlockWord a b (f 1 x) [x 0, x 1] (g 1 x) ∈ C := by
   simpa only [ofFn_pair] using h₃.mem hx
 
-private theorem pos_of_mem_one {x : Fin (2 * 1) → ℕ} (hx : x ∈ blockShapes a b C 1) :
+/-- The entries of a shape in `N₁` are positive. -/
+theorem pos_of_mem_one {x : Fin (2 * 1) → ℕ} (hx : x ∈ blockShapes a b C 1) :
     0 < x 0 ∧ 0 < x 1 :=
   ⟨hx.1 0, hx.1 1⟩
 
-private theorem subsingleton_code_zero :
+/-- `C` has at most one word of the empty shape. -/
+theorem subsingleton_code_zero :
     {w | ∃ z ∈ blockShapes a b C 0, w = altBlockWord a b (f 0 z) [] (g 0 z)}.Subsingleton := by
   rintro _ ⟨z, -, rfl⟩ _ ⟨z', -, rfl⟩
   rw [subsingleton_fin_zero z z']
 
-/-- In a solid code containing `a^n b^m`, every shape `(j, i) ∈ N₁` has `j < m` and `i < n`. -/
-private theorem IsSolid.bound (hab : a ≠ b) (hC' : IsSolid C)
-    (h₁ : ∀ k, ∀ x ∈ blockShapes a b C k, 0 < f k x ∧ 0 < g k x)
-    (h₃ : UniqueWords a b C f g) :
-    ∀ z ∈ blockShapes a b C 0, ∀ x ∈ blockShapes a b C 1, x 0 < g 0 z ∧ x 1 < f 0 z :=
-  fun z hz x hx => hC'.lt_and_lt_of_two_four hab (h₁ 0 z hz).1 (h₁ 0 z hz).2 (h₁ 1 x hx).1
+/-- Property (1) of Lemma 11.1 follows from property (3): the exponents are positive. -/
+theorem UniqueWords.pos (hab : a ≠ b) (h₃ : UniqueWords a b C f g) :
+    ∀ k, ∀ x ∈ blockShapes a b C k, 0 < f k x ∧ 0 < g k x := by
+  intro k x hx
+  obtain ⟨-, m, n, hm, hn, h⟩ := (h₃ k x hx).ge (Set.mem_singleton _)
+  have := altBlockWord_exps_eq hab h
+  omega
+
+/-- In a solid code containing `a^n b^m`, every shape `(j, i) ∈ N₁` has `j < m` and `i < n`.
+(For `a = b`, the word `a^{n+m}` overlaps itself, so `N₀` is empty.) -/
+theorem IsSolid.bound (hC' : IsSolid C) (h₃ : UniqueWords a b C f g) :
+    ∀ z ∈ blockShapes a b C 0, ∀ x ∈ blockShapes a b C 1, x 0 < g 0 z ∧ x 1 < f 0 z := by
+  intro z hz x hx
+  have hab : a ≠ b := by
+    rintro rfl
+    obtain ⟨-, w, hw, m, n, hm, hn, rfl⟩ := hz
+    exact hC'.replicate_append_replicate_not_mem hm hn _ hw
+  have h₁ := h₃.pos hab
+  exact hC'.lt_and_lt_of_two_four hab (h₁ 0 z hz).1 (h₁ 0 z hz).2 (h₁ 1 x hx).1
     (pos_of_mem_one hx).1 (pos_of_mem_one hx).2 (h₁ 1 x hx).2 (h₃.mem_zero hz) (h₃.mem_one hx)
 
-private theorem mem_of_maximal_of_isSolid_insert {w : List α}
+/-- A word of `a⁺b⁺ ∪ a⁺b⁺a⁺b⁺` whose insertion keeps a non-extendable solid code `C` solid is
+in `C`. -/
+theorem mem_of_maximal_of_isSolid_insert {w : List α}
     (hmax : Maximal (fun D => IsSolid D ∧ D ⊆ twoOrFourBlocks a b) C)
     (hw : w ∈ twoOrFourBlocks a b) (hs : IsSolid (insert w C)) : w ∈ C :=
   hmax.2 ⟨hs, Set.insert_subset hw hmax.1.2⟩ (Set.subset_insert _ _) (Set.mem_insert _ _)
@@ -614,7 +670,7 @@ private theorem not_insert_four (hab : a ≠ b)
   · rintro _ ⟨z, hz, rfl⟩
     refine ⟨f 0 z, g 0 z, (h₁ 0 z hz).1, (h₁ 0 z hz).2, rfl, ?_⟩
     rintro x (rfl | hx)
-    exacts [hz₀ z hz, hmax.1.1.bound hab h₁ h₃ z hz x hx]
+    exacts [hz₀ z hz, hmax.1.1.bound h₃ z hz x hx]
   · rintro w (rfl | hw)
     · exact Or.inr ⟨![j, i], Set.mem_insert _ _, by simp [F', G']⟩
     · rcases h₃.mem_code hmax.1.2 hw with h | ⟨x, hx, rfl⟩
@@ -656,7 +712,7 @@ private theorem exists_nonExtendableType_of_maximal (hab : a ≠ b)
     ∃ τ : NonExtendableType, τ.Holds (blockShapes a b C) f g := by
   have hk₂ := fun k => blockShapes_eq_empty_of_subset_twoOrFourBlocks (k := k) hab hmax.1.2
   have heta : ∀ x : Fin (2 * 1) → ℕ, ![x 0, x 1] = x := (finTwoArrowEquiv ℕ).symm_apply_apply
-  have hbd := hmax.1.1.bound hab h₁ h₃
+  have hbd := hmax.1.1.bound h₃
   have hins := not_insert_four hab hmax h₁ h₂ h₃
   by_cases he : Fin.elim0 ∈ blockShapes a b C 0
   · have hN₀ : blockShapes a b C 0 = Set.univ :=
@@ -838,8 +894,8 @@ private example : Maximal (fun D => IsSolid D ∧ D ⊆ twoOrFourBlocks false tr
     exact Or.inl ⟨1, 1, one_pos, one_pos, rfl⟩
   have hN : ∀ k, 1 ≤ k → blockShapes false true C k = ∅ := by
     refine fun k hk => Set.eq_empty_of_forall_notMem fun x hx => ?_
-    obtain ⟨hpos, m, n, hm, hn, hw⟩ := mem_blockShapes_iff.1 hx
-    have := congrArg length (altBlockWord_inj Bool.false_ne_true hm hn one_pos one_pos
+    obtain ⟨hpos, m, n, -, -, hw⟩ := mem_blockShapes_iff.1 hx
+    have := congrArg length (altBlockWord_inj Bool.false_ne_true
       (fun z hz => by obtain ⟨t, rfl⟩ := mem_ofFn.mp hz; exact hpos t) (by simp)
       ⟨k, by simp; omega⟩ ⟨0, rfl⟩ hw).2.1
     simp at this

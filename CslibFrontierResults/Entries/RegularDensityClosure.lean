@@ -35,7 +35,13 @@ register_result "regular-density-operations" where
     Cslib.ForMathlib.Language.density_mono,
     Cslib.ForMathlib.Language.density_mul_le
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-22826 at main \
+    commit b517c3bbcc against Yu1997 (first edition, Vol. 1, Ch. 2; scan SHA-256 10c9ada5…a83bab), \
+    printed pp. 80–81 from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/22826#issuecomment-8114811468). An \
+    earlier check by claude-source-22826 at PR commit d0e491fd05 also passed \
+    (https://github.com/cslib-community/cslib-frontier/pull/22826#issuecomment-8089856618)."
   scope := "Theorem 3.8: for regular L₁, L₂ over a finite alphabet with densities Θ(n^k) and \
     Θ(n^l), the prefixes, infixes and suffixes of L₁ have density Θ(n^k), L₁ ∪ L₂ has \
     Θ(n^max(k,l)), L₁ ∩ L₂ has O(n^min(k,l)), L₁L₂ has O(n^(k+l)) as printed, h(L₁) has O(n^k) \

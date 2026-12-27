@@ -23,7 +23,7 @@ network always has one, so after `n` rounds the tables are `ExtendedSTNU.worstDi
 public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 variable {n m w ws M b : ℕ} {σ : St n m} {s : Memory.State}
 
 /-! ### One row of each table -/
@@ -140,7 +140,7 @@ private theorem readyStep_loop (h : Holds w ws σ s) (x : ℕ) :
                        omega)
   unfold readyStep
   refine rd (ht.lt_rN z) (ht.rN z) <| rd (ht.lt_done z) (ht.done z) ?_
-  simp only [BellmanFord.encodeDist_eq_one_iff, key]
+  simp only [Signed.encodeDist_eq_one_iff, key]
   by_cases h₁ : σ.rN z = ⊤
   · rw [ite_eq_left h₁]
     exact .pure ⟨by rw [hr]; simp [h₁], ht⟩

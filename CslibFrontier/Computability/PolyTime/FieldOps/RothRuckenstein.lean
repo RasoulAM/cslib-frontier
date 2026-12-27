@@ -56,6 +56,8 @@ public section
 
 namespace Cslib.FieldOps
 
+open Cslib.ForMathlib.Polynomial
+  (coeffsBelow_eq_ofFn ofCoeffList_coeffsBelow_of_degree_lt)
 open Polynomial Turing.MultiTapeTM
 open scoped Polynomial.Bivariate
 
@@ -538,7 +540,6 @@ theorem eval_eq_zero_of_mem_rrRoots (h : ops.Lawful toField q) {enum : List α}
     exact List.mem_map_of_mem hcs
   obtain ⟨hlen, heval⟩ := Cslib.Code.RothRuckenstein.eval_eq_zero_of_mem_rrRoots hmem
   rw [List.length_map] at hlen
-  rw [Cslib.Code.RothRuckenstein.polyOfCoeffs_eq_ofCoeffList] at heval
   exact ⟨hlen, (degree_ofCoeffList_lt _).trans_le (by rw [List.length_map, hlen]), heval⟩
 
 /-- **Soundness and completeness of `ops.rrRoots`** over any exhaustive candidate list `enum`:
@@ -550,8 +551,7 @@ theorem mem_rrRoots_iff (h : ops.Lawful toField q) {enum : List α}
     cs.map toField ∈ (ops.rrRoots enum Q k).map (List.map toField) ↔
       cs.length = k ∧ (bivariateOfCoeffs toField Q).eval (ofCoeffList (cs.map toField)) = 0 := by
   classical
-  rw [h.rrRoots_map enum Q k, Cslib.Code.RothRuckenstein.mem_rrRoots_iff hfull hQ,
-    Cslib.Code.RothRuckenstein.polyOfCoeffs_eq_ofCoeffList, List.length_map]
+  rw [h.rrRoots_map enum Q k, Cslib.Code.RothRuckenstein.mem_rrRoots_iff hfull hQ, List.length_map]
 
 /-- **Completeness against bivariate root evaluation**: if `P : F[X]` has `P.degree < k` and
 `(bivariateOfCoeffs toField Q).eval P = 0` (with `bivariateOfCoeffs toField Q ≠ 0` and `enum`
@@ -566,12 +566,11 @@ theorem exists_mem_rrRoots_of_eval_eq_zero (h : ops.Lawful toField q) {enum : Li
       Cslib.Code.RothRuckenstein.rrRoots (enum.map toField) (bivariateOfCoeffs toField Q) k := by
     rw [Cslib.Code.RothRuckenstein.mem_rrRoots_iff hfull hQ, List.length_ofFn]
     refine ⟨rfl, ?_⟩
-    rwa [Cslib.Code.RothRuckenstein.polyOfCoeffs_ofFn_coeff hP_deg]
+    rwa [← coeffsBelow_eq_ofFn, ofCoeffList_coeffsBelow_of_degree_lt hP_deg]
   rw [← h.rrRoots_map enum Q k, List.mem_map] at hmemF
   obtain ⟨cs, hcs_mem, hcs_eq⟩ := hmemF
   refine ⟨cs, hcs_mem, (h.eval_eq_zero_of_mem_rrRoots hcs_mem).1, ?_⟩
-  rw [hcs_eq, ← Cslib.Code.RothRuckenstein.polyOfCoeffs_eq_ofCoeffList,
-    Cslib.Code.RothRuckenstein.polyOfCoeffs_ofFn_coeff hP_deg]
+  rw [hcs_eq, ← coeffsBelow_eq_ofFn, ofCoeffList_coeffsBelow_of_degree_lt hP_deg]
 
 end Lawful
 

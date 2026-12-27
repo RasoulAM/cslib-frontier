@@ -37,7 +37,10 @@ and their own local words. All costs refer to the actual closed-array program.
 
 Both theorems measure execution of a supplied program. They exclude parsing,
 scope resolution, input validation, generation and storage of the program,
-and expansion of the output DAG. The specification permits overwriting the input.
+and expansion of the output DAG. The write set consists of the compiler output,
+the graph workspace and the scratch cells of the supplied kernels.
+`ClosedSolver.caller_frame` preserves the source and the gap before the graph
+when scratch avoids those cells, as it does for both supplied backends.
 -/
 
 public section
@@ -231,12 +234,46 @@ structure ClosedSolver (rule : WriteRule) (n M P w : ℕ) where
     cost.time ≤ (d + 1) * (spanFactor * (Nat.clog 2 (n + 2)) ^ 2) ∧
     cost.liveWords ≤ M + spaceFactor * (n + 1)
 
+theorem le_tableBase (n : ℕ) : 9 * n ≤ tableBase n :=
+  (Nat.mul_le_mul_right n (by decide : 9 ≤ 33)).trans
+    ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _))
+
+/-- Cells available to the caller across a solve. The three source words
+per row precede the four compiler output columns. Two more columns are
+available between the compiler output and the graph. -/
+@[expose] def callerCells (n M : ℕ) : Set (Fin M) :=
+  {a | a.val < 3 * n ∨ (7 * n ≤ a.val ∧ a.val < 9 * n)}
+
+/-- Any region past the first nine columns is disjoint from the caller cells. -/
+theorem disjoint_callerCells {s : Set (Fin M)} (low : ∀ a ∈ s, 9 * n ≤ a.val) :
+    Disjoint s (callerCells n M) := by
+  refine Set.disjoint_left.mpr fun a h loc => ?_
+  have bound := low a h
+  change a.val < 3 * n ∨ (7 * n ≤ a.val ∧ a.val < 9 * n) at loc
+  omega
+
 namespace ClosedSolver
 
 variable (solver : ClosedSolver rule n M P w)
 
 /-- The layout is determined by the row count and shared capacity. -/
 abbrev layout : InferenceLayout n M := workspace n M solver.fit
+
+/-- The solver can use any scratch region that avoids the source rows
+and the gap reserved for caller data. -/
+theorem caller_frame (scratch : Disjoint solver.kernels.scratch (callerCells n M))
+    {mem out : Memory M w} (frame : Modifies (solver.layout.writes solver.kernels) mem out) :
+    Set.EqOn out mem (callerCells n M) := by
+  intro a loc
+  apply frame
+  change a.val < 3 * n ∨ (7 * n ≤ a.val ∧ a.val < 9 * n) at loc
+  rintro (h | h | h)
+  · rw [Block.mem_range_cell] at h
+    change 3 * n ≤ a.val ∧ a.val < 3 * n + 4 * n at h
+    omega
+  · change 3 * (3 * n) ≤ a.val at h
+    omega
+  · exact Set.disjoint_left.mp scratch h loc
 
 /-- A program for all resolved arrays with `n` rows. -/
 @[expose] def program : Program P :=
@@ -256,7 +293,8 @@ include covers encoded
 
 private theorem run_bounded (Base : Type*) {d : ℕ}
     (bound : 3 * n ≤ d ∨ principalDepth t ≤ d) :
-    solver.program.FramedSpec rule memory Set.univ (solver.limit (d + 1))
+    solver.program.FramedSpec rule memory (solver.layout.writes solver.kernels)
+      (solver.limit (d + 1))
       (fun m => (solver.layout.Accepts m ↔ principalDepth t < ⊤) ∧
         ∃ waves, InferenceResult solver.layout Base rows m waves) := by
   obtain ⟨out, run, frame, cost, result⟩ := solver.layout.program_spec solver.kernels
@@ -270,11 +308,11 @@ private theorem run_bounded (Base : Type*) {d : ℕ}
     cost.2.2.trans (solver.bounds d).2⟩, result⟩
 
 /-- Every valid encoding terminates within the vertex-count bound. The program
-accepts exactly when the original term has finite principal depth. Executing the
-supplied program may overwrite the rows. The cost excludes parsing, input
-validation and scope resolution. -/
+accepts exactly when the original term has finite principal depth. The cost
+excludes parsing, input validation and scope resolution. -/
 theorem spec (Base : Type*) :
-    solver.program.FramedSpec rule memory Set.univ (solver.limit (3 * n + 1))
+    solver.program.FramedSpec rule memory (solver.layout.writes solver.kernels)
+      (solver.limit (3 * n + 1))
       (fun m => (solver.layout.Accepts m ↔ principalDepth t < ⊤) ∧
         ∃ waves, InferenceResult solver.layout Base rows m waves) :=
   solver.run_bounded source covers memory encoded Base (.inl le_rfl)
@@ -283,10 +321,10 @@ theorem spec (Base : Type*) :
 first finishes peeling at wave `D + 1`. Execution takes at most
 `(D + 1) * spanFactor * clog₂(n + 2)²` time.
 The shared descriptor table contains the principal types at all original ports.
-As in `spec`, the supplied program may overwrite the rows. Its execution bound
-excludes parsing, input validation and scope resolution. -/
+As in `spec`, the bound excludes parsing, validation and scope resolution. -/
 theorem of_principalDepth (Base : Type*) {D : ℕ} (depth : principalDepth t = D) :
-    solver.program.FramedSpec rule memory Set.univ (solver.limit (D + 1))
+    solver.program.FramedSpec rule memory (solver.layout.writes solver.kernels)
+      (solver.limit (D + 1))
       (fun m => solver.layout.Accepts m ∧ InferenceResult solver.layout Base rows m (D + 1)) := by
   have run := solver.run_bounded source covers memory encoded Base (.inr depth.le)
   refine run.map ?_

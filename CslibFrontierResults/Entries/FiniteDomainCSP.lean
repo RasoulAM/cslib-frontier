@@ -9,6 +9,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.InvPol
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Reduction
+import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Hardness
 
 /-!
 # Finite-domain CSP Inv–Pol and algebraic reductions
@@ -79,3 +80,98 @@ register_result "finite-domain-csp-core-constants" where
     [DecidableEq D]) and finite nonempty target alphabet Rel (for the exact-arity reject target). \
     Proves native multi-tape Turing machine PolyTimeReducible under encCSP (encSum encRel encD) \
     encNat → encCSP encRel encNat."
+
+register_result "finite-domain-csp-core-retraction" where
+  title := "Every finite-domain constraint language admits an idempotent core retraction \
+    preserving exact-arity CSP satisfiability"
+  topic := "complexity theory"
+  sources := [
+    { paper := BartoKrokhinWillard2017,
+      theorem := "Theorem 16 and the following core paragraph",
+      locator := "DFU Vol. 7, Section 3.2, p. 9" },
+    { paper := Bodirsky2026,
+      theorem := "Proposition 2.7 (digraph core via minimum-image endomorphism; \
+        extended to relational structures in Section 17.1)",
+      locator := "arXiv v3 HTML, Section 2.4 (Proposition 2.7) and Section 17.1" }
+  ]
+  theorems := [Cslib.Complexity.FinCSP.exists_core_retraction]
+  scope := "Finite domain D (including empty D) and arbitrary relation alphabet Rel. Exhibits an \
+    idempotent unary polymorphism r : D → D whose range is a core under restrictSem and whose \
+    ExactCSPSAT set equals ExactCSPSAT D arity sem."
+
+register_result "finite-domain-csp-pp-interp-reduction" where
+  title := "Primitive-positive interpretations induce polynomial-time reductions between \
+    finite-domain CSPs"
+  topic := "complexity theory"
+  sources := [
+    { paper := BartoKrokhinWillard2017,
+      theorem := "Definition 14 and Theorem 15",
+      locator := "DFU Vol. 7, Section 3.1, p. 8 (log-space setup in Section 3, p. 7)" },
+    { paper := Bodirsky2026,
+      theorem := "Definition 17.6 and Theorem 19.1",
+      locator := "arXiv v3 HTML, Section 17.2" }
+  ]
+  theorems := [Cslib.Complexity.FinCSP.polyTimeReducible_of_ppInterp]
+  scope := "Fixed finite source alphabet Src, nonempty target alphabet Rel (supplying the \
+    exact-arity reject target), arbitrary domains D and E, positive interpretation dimension \
+    0 < dim, and equality-allowing PPDefEq witnesses without a primitive falsity constant ⊥. \
+    Factors through dim-block coordinate expansion to Option Src over D (with a leading domain \
+    guard on [0, …, dim - 1]) followed by polyTimeReducible_of_ppDefEq. Formal-setting \
+    deviations: proves native multi-tape Turing machine PolyTimeReducible under encCSP encSrc \
+    encNat → encCSP encRel encNat on typed exact-arity ExactCSPSAT inputs (requiring a total \
+    assignment including on empty formulas, rather than log-space reductions for nonempty \
+    relations as in BartoKrokhinWillard2017 Section 3, p. 7); empty relation preimages are \
+    supported wherever the required PPDefEq witnesses exist."
+
+register_result "finite-domain-csp-hom-sub-pow-pp-interp" where
+  title := "Invariant subpower quotients yield primitive-positive interpretations"
+  topic := "complexity theory"
+  sources := [
+    { paper := Bodirsky2026,
+      theorem := "Theorem 38.10 (if direction: subpowers and quotients → pp-interpretations, \
+        via Definition 17.6 and Theorem 22.5)",
+      locator := "arXiv v3 HTML, Section 38.2 (Theorem 38.10), Section 17.2 (Definition 17.6), \
+        and Section 21.2 (Theorem 22.5)" },
+    { paper := Chen2006CSP,
+      theorem := "Theorem 3.13 (Inv–Pol ingredient)",
+      locator := "arXiv v1, pp. 9–10" }
+  ]
+  theorems := [Cslib.Complexity.FinCSP.exists_ppInterp_of_hom_sub_pow]
+  scope := "If direction of Bodirsky2026 Theorem 38.10 (subpowers and quotients → \
+    pp-interpretations), using Chen2006CSP Theorem 3.13 as the Inv–Pol ingredient (cf. \
+    BartoKrokhinWillard2017 Section 4.2, Theorem 32, p. 14). Assumes finite host domain D, \
+    arbitrary target domain E, positive dimension 0 < dim, nonempty subpower S ⊆ D^dim \
+    invariant under every positive-arity host polymorphism (hS), surjection h : S → E whose \
+    kernel (hker) and every interpreted source-relation preimage under h (hrel) are invariant \
+    under every positive-arity host polymorphism, and nonempty interpreted source relations \
+    (hne, matching PPDefEq without a primitive falsity constant ⊥). Does not prove the \
+    converse direction of Theorem 38.10."
+
+register_result "finite-domain-csp-np-complete-proj-quotient" where
+  title := "A projection quotient on the constant expansion of a finite core implies \
+    NP-completeness of the finite-domain CSP"
+  topic := "complexity theory"
+  sources := [
+    { paper := BartoKrokhinWillard2017,
+      theorem := "Theorem 17 and Corollary 20",
+      locator := "DFU Vol. 7, Section 3.2 (p. 9) and Section 3.4 (p. 10)" },
+    { paper := Bodirsky2026,
+      theorem := "Corollary 17.5, Theorem 19.1, and Theorem 38.10 (if direction)",
+      locator := "arXiv v3 HTML, Sections 17.1, 17.2, and 38.2" },
+    { paper := Chen2006CSP,
+      theorem := "Lemma 5.2 (specializing the reference-bit SelfDualThreeSAT construction in \
+        its proof)",
+      locator := "arXiv v1, p. 18" }
+  ]
+  theorems := [Cslib.Complexity.FinCSP.npComplete_of_proj_quotient_on_core]
+  scope := "Fixed finite constraint language over a finite domain D and finite relation alphabet \
+    Rel (nonemptiness of Rel and positivity of dim are derived from IsCore and surjectivity onto \
+    Bool). Reduces from SelfDualThreeSAT.npComplete (specializing the reference-bit \
+    SelfDualThreeSAT construction in the proof of Chen2006CSP Lemma 5.2) via ProjQuotient, \
+    exists_ppInterp_of_hom_sub_pow, polyTimeReducible_of_ppInterp, and \
+    polyTimeReducible_core_with_constants, establishing native NPComplete under encCSP encRel \
+    encNat. Scope distinction: proves the projection-quotient hardness implication only; does \
+    not prove BartoKrokhinWillard2017 Section 4.4 Corollary 42 (no-Taylor criterion), \
+    Bodirsky2026 Section 42.3 Theorem 42.14 / Corollaries 42.15–42.16 (power elimination and \
+    equivalent characterizations), or Bodirsky2026 Corollary 19.2 (K₃-source hardness \
+    formulation)."

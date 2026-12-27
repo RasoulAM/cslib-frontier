@@ -307,7 +307,7 @@ theorem ham7_cyclic_dual_and_idempotents :
       ham7GenPoly ∣ (Polynomial.X ^ 7 - 1) ∧
       IsCyclicSubmodule (cyclicCodeOfGen 7 ham7GenPoly) ∧
       Module.finrank (ZMod 2) (cyclicCodeOfGen 7 ham7GenPoly) = 4 ∧
-      Module.finrank (ZMod 2) (cyclicDualSubmodule (cyclicCodeOfGen 7 ham7GenPoly)) = 3 ∧
+      Module.finrank (ZMod 2) (Cslib.BitString.orthogonal (cyclicCodeOfGen 7 ham7GenPoly)) = 3 ∧
       (∃! e : Polynomial (ZMod 2), IsCyclicGenIdempotent 7 ham7GenPoly e) ∧
       ¬ (∀ g : Polynomial (ZMod 2), g.Monic → g ∣ (Polynomial.X ^ 2 - 1) →
         ∃ e : Polynomial (ZMod 2), IsCyclicGenIdempotent 2 g e) := by
@@ -342,9 +342,9 @@ theorem ham7_cyclic_dual_and_idempotents :
   have hcyc : IsCyclicSubmodule (cyclicCodeOfGen 7 ham7GenPoly) :=
     isCyclicSubmodule_cyclicCodeOfGen hdvd
   have hdual :
-      Module.finrank (ZMod 2) (cyclicDualSubmodule (cyclicCodeOfGen 7 ham7GenPoly)) = 3 := by
+      Module.finrank (ZMod 2) (Cslib.BitString.orthogonal (cyclicCodeOfGen 7 ham7GenPoly)) = 3 := by
     obtain ⟨hrm, _, hrdeg, hreq⟩ :=
-      cyclicDualSubmodule_eq_reciprocal (by decide) ham7GenPoly hmon hdvd
+      orthogonal_cyclicCodeOfGen_eq_reciprocal (by decide) ham7GenPoly hmon hdvd
     rw [hreq, finrank_cyclicCodeOfGen 7 _ hrm.ne_zero, hrdeg, hdeg]
   have hidem7 : ∃! e : Polynomial (ZMod 2), IsCyclicGenIdempotent 7 ham7GenPoly e :=
     existsUnique_cyclicGenIdempotent_of_ne_zero (by decide) (by decide) ham7GenPoly hmon hdvd

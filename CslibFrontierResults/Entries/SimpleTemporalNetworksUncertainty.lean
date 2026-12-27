@@ -23,6 +23,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseClosure
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseReduction
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.Checker
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval
+import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.SparseChecker
 
 /-! # Dynamic controllability of simple temporal networks with uncertainty -/
 
@@ -723,4 +724,37 @@ register_result "cairo-hunsberger-rizzi-checker" where
     program corrects the printed pseudocode, whose search for a link starts from the lower-case \
     edge of that link too, and whose repair of the potential does not stop when there is a \
     negative loop; the module docstring lists the differences. The nearest time-point is \
-    found by looking at all of them. The source's running time is not covered."
+    found by looking at all of them. The entry cairo-hunsberger-rizzi-running-time has the \
+    source's running time."
+
+register_result "cairo-hunsberger-rizzi-running-time" where
+  title := "Dynamic controllability of simple temporal networks with uncertainty is decided in \
+    O(MN + K^2 N + KN log N) time on the word RAM (after Cairo, Hunsberger and Rizzi 2018)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := CairoHunsbergerRizzi2018,
+      theorem := "The running time of Algorithm 1, for integer bounds",
+      locator := "Section 4, and the end of Section 2.2, for the running time; Section 3 for \
+        Algorithms 1 to 3 and the bound of 2K rounds; stated in the abstract" }
+  ]
+  theorems := [
+    Cslib.Algorithms.WordRAM.TemporalNetworks.exists_sparse_checker
+  ]
+  corollaries := [
+    Cslib.Algorithms.WordRAM.TemporalNetworks.SparseInstance.inputAdmissible_encode
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-26, at commit 900cd75570b899b3717855428da83587002a7770, recorded \
+    on #23111 \
+    (https://github.com/cslib-community/cslib-frontier/pull/23111#issuecomment-8111961181)."
+  scope := "A fixed word-RAM program that does not read the word width and halts within \
+    C (M n + m^2 n + m n (log n + 1) + n + 1) instructions, for n time-points, m contingent links \
+    and M requirements, at every word width that fits a bound polynomial in n, m and M and linear \
+    in the largest absolute value of a bound. The constant C is not computed, \
+    and the terms n + 1 are for networks without links and requirements. Times and durations are \
+    real numbers, or integers. Bounds are integers of one word each, where the source has reals \
+    and no machine model. The hypotheses are \
+    those of the entry cairo-hunsberger-rizzi-upper-case-reduction. The input lists the \
+    requirements, and may list several for a pair of time-points. The program follows \
+    cairo-hunsberger-rizzi-checker, with a Fibonacci heap for the searches."

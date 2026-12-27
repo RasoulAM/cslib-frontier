@@ -186,8 +186,8 @@ private theorem realizes_prepPipelineProg : Realizes .exact
       (WordEncoding.encode (α := ℕ × ℕ × ℕ × ℕ))
       prepPipelineRawPre (fun d _ => 4 * Nat.log 2 d.2.2 + 20) := by
     unfold prepPipelineProg
-    realize [realizes_natLog2Prog, realizes_iterLogProg, realizes_retagIndexedProg,
-      realizes_concatThreeProg, realizes_appendSelIdsProg]
+    realize [realizesBounded_natLog2Prog.toRealizes, realizes_iterLogProg,
+      realizes_retagIndexedProg, realizes_concatThreeProg, realizes_appendSelIdsProg]
     all_goals
       rcases h with ⟨h16, h3, h4, h5⟩
       first

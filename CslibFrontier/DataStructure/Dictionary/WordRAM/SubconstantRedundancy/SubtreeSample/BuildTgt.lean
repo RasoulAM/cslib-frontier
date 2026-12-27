@@ -30,8 +30,8 @@ array `tgt[i] := (bucketRankPerm bkt i).val` from packed exclusive bucket prefix
    (`5` words) with slice parameters `(lo, len, baseChild, tgtBitOff, ptrBits)`.
 2. **`buildTgtPermLoopProg`, `BuildTgtPermLoopPre`**: non-exposed `@[irreducible]` loop reading
    each item's bucket offset `b = f3[lo + i] - baseChild`, storing `tgt[i] := cnt[b]`, and
-   incrementing `cnt[b]`, certified with `realizes_buildTgtPermLoop` (`Realizes .exact`) and
-   `buildTgtPermLoop_spec` (`Memory.FramedTriple`).
+   incrementing `cnt[b]`, certified with `realizesBounded_buildTgtPermLoop`
+   (`RealizesBounded .exact`) and `buildTgtPermLoop_spec` (`Memory.FramedTriple`).
 
 ## Main definitions
 
@@ -42,8 +42,8 @@ array `tgt[i] := (bucketRankPerm bkt i).val` from packed exclusive bucket prefix
 
 ## Main results
 
-* `realizes_buildTgtPermLoop`: parameter-free `Realizes .exact` certificate for
-  `buildTgtPermLoopProg` (`¬ReadsWidth`).
+* `realizesBounded_buildTgtPermLoop`: parameter-free frontier-bounded `RealizesBounded .exact`
+  certificate for `buildTgtPermLoopProg` (`¬ReadsWidth`).
 * `buildTgtPermLoop_spec`: `Memory.FramedTriple` functional specification (`cost ≤ 12 * e.len`),
   producing `tgt[i] = (bucketRankPerm bkt i).val` in
   `[e.tgtBitOff, e.tgtBitOff + e.len * e.ptrBits)`.
@@ -144,13 +144,13 @@ private theorem buildTgtStep_buf_bounds {w totalBits cap i : ℕ} {e : BuildTgtE
   have hloi_bd : e.lo + i ≤ cap * e.buf.stride := by stride_omega
   exact ⟨hew, by omega, hfbw, hi_bd, hfr, ht_bd, by fits, by fits, by fits, by fits⟩
 
-private theorem realizes_buildTgtPermStep :
-    Realizes .exact buildTgtPermStepProg
+private theorem realizesBounded_buildTgtPermStep :
+    RealizesBounded .exact buildTgtPermStepProg
       (WordEncoding.encode (α := BuildTgtEnv × ℕ))
       (WordEncoding.encode (α := ℕ))
       BuildTgtPermStepPre (fun _ _ => 0) := by
   unfold buildTgtPermStepProg
-  realize [realizes_readBitsAtGen, realizes_writeBitsAtGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen]
   all_goals
     rcases d with ⟨e, i⟩
     obtain ⟨totalBits, cap, he, hce, hlo, hi_lt, hpb1, hpbw, htbd, hbc_le, hb_lt, hpos_lt⟩ := h
@@ -200,15 +200,16 @@ def BuildTgtPermLoopPre (w : ℕ) : (BuildTgtEnv × ℕ) × ℕ → Memory.State
 @[irreducible] def buildTgtPermLoopProg : (BuildTgtEnv × ℕ) × ℕ → Memory.Prog ℕ
   | ((e, i), fuel) => iterate buildTgtPermStepProg e fuel i
 
-/-- Parameter-free `Realizes .exact` certificate for `buildTgtPermLoopProg`. -/
-theorem realizes_buildTgtPermLoop :
-    Realizes .exact buildTgtPermLoopProg
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`buildTgtPermLoopProg`. -/
+theorem realizesBounded_buildTgtPermLoop :
+    RealizesBounded .exact buildTgtPermLoopProg
       (WordEncoding.encode (α := (BuildTgtEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := ℕ))
       BuildTgtPermLoopPre (fun _ _ => 0) := by
   unfold buildTgtPermLoopProg
-  exact Realizes.iterate₀ (WordEncoding.encode (α := BuildTgtEnv))
-    (WordEncoding.encode (α := ℕ)) realizes_buildTgtPermStep fun ⟨_, _⟩ _ => by
+  exact RealizesBounded.iterate₀ (WordEncoding.encode (α := BuildTgtEnv))
+    (WordEncoding.encode (α := ℕ)) realizesBounded_buildTgtPermStep fun ⟨_, _⟩ _ => by
       dsimp only [buildTgtPermStepProg]
       prog_cost [memoryCost_readBitsAtGenProg, memoryCost_writeBitsAtGenProg]
 

@@ -30,6 +30,11 @@ into the vertices below their bound. They need not be shortest distances in the 
 
 * `Cslib.Algorithms.ShortestPaths.boundedSearch_spec`: its distances are at most the initial ones,
   are closed, and have every property that the arcs preserve.
+* `Cslib.Algorithms.ShortestPaths.boundedSearch_le`,
+  `Cslib.Algorithms.ShortestPaths.boundedSearch_of_top`: it only lowers distances, and it finds none
+  if there are none at the start. These need no potential.
+* `Cslib.Algorithms.ShortestPaths.eq_boundedSearch`: no other distances have these properties, so
+  any search with them finds the same distances.
 * `Cslib.Algorithms.ShortestPaths.exists_boundedDistance`: such distances exist on any finite type
   of vertices.
 
@@ -56,6 +61,31 @@ def boundedSearch (arc : Fin n → Fin n → WithTop G) (h Δ : Fin n → G) :
     | some q => boundedSearch arc h Δ c (queue.erase q) <|
       if d[q] < Δ q then .ofFn fun p => min d[p] (arc p q + d[q]) else d
 
+/-- The search only lowers the distances. -/
+theorem boundedSearch_le (arc : Fin n → Fin n → WithTop G) (h Δ : Fin n → G) (c : ℕ)
+    (Q : List (Fin n)) (d : Vector (WithTop G) n) (p : Fin n) :
+    (boundedSearch arc h Δ c Q d)[p] ≤ d[p] := by
+  induction c generalizing Q d with
+  | zero => exact le_rfl
+  | succ c ih =>
+    rw [boundedSearch]
+    split
+    · exact le_rfl
+    · refine (ih _ _).trans ?_
+      split_ifs <;> simp
+
+/-- Without a first distance, the search finds none. -/
+theorem boundedSearch_of_top (arc : Fin n → Fin n → WithTop G) (h Δ : Fin n → G) (c : ℕ)
+    (Q : List (Fin n)) {d : Vector (WithTop G) n} (hd : ∀ p : Fin n, d[p] = ⊤) :
+    boundedSearch arc h Δ c Q d = d := by
+  induction c generalizing Q with
+  | zero => rfl
+  | succ c ih =>
+    rw [boundedSearch]
+    split
+    · rfl
+    · rw [ite_eq_right (by simp [hd]), ih]
+
 variable [IsOrderedCancelAddMonoid G]
 
 private theorem boundedSearch_aux {arc : Fin n → Fin n → WithTop G} {h Δ : Fin n → G}
@@ -65,7 +95,6 @@ private theorem boundedSearch_aux {arc : Fin n → Fin n → WithTop G} {h Δ : 
       (∀ {p : Fin n} {w}, d[p] = (w : G) → R p w) →
       (∀ p, ∀ q ∉ Q, d[q] < Δ q → d[p] ≤ arc p q + d[q]) →
       (∀ q ∉ Q, ∀ p ∈ Q, (h q : WithTop G) + d[q] ≤ h p + d[p]) →
-      (∀ p : Fin n, (boundedSearch arc h Δ c Q d)[p] ≤ d[p]) ∧
       (∀ {p : Fin n} {w}, (boundedSearch arc h Δ c Q d)[p] = (w : G) → R p w) ∧
       ∀ p q : Fin n, (boundedSearch arc h Δ c Q d)[q] < Δ q →
         (boundedSearch arc h Δ c Q d)[p] ≤ arc p q + (boundedSearch arc h Δ c Q d)[q] := by
@@ -73,14 +102,14 @@ private theorem boundedSearch_aux {arc : Fin n → Fin n → WithTop G} {h Δ : 
   | zero =>
     intro Q d hl _ hd hc _
     obtain rfl := List.length_eq_zero_iff.mp (Nat.le_zero.mp hl)
-    exact ⟨fun _ => le_rfl, hd, fun p q => hc p q (by simp)⟩
+    exact ⟨hd, fun p q => hc p q (by simp)⟩
   | succ c ih =>
     intro Q d hl hn hd hc ho
     rw [boundedSearch]
     cases hq : Q.argmin fun q => (h q : WithTop G) + d[q] with
     | none =>
       obtain rfl := List.argmin_eq_none.mp hq
-      exact ⟨fun _ => le_rfl, hd, fun p q => hc p q (by simp)⟩
+      exact ⟨hd, fun p q => hc p q (by simp)⟩
     | some q =>
       have hqQ := List.argmin_mem hq
       have hout {r} (hr : r ∉ Q.erase q) : r = q ∨ r ∉ Q := by
@@ -120,9 +149,8 @@ private theorem boundedSearch_aux {arc : Fin n → Fin n → WithTop G} {h Δ : 
       have hl' : (Q.erase q).length ≤ c := by
         rw [List.length_erase_of_mem hqQ]
         omega
-      have := ih (Q.erase q) d' hl' (hn.erase q)
+      refine ih (Q.erase q) d' hl' (hn.erase q)
         (fun {p w} hw => ?_) (fun p r hr hr' => ?_) fun r hr p hp => ?_
-      · exact ⟨fun p => (this.1 p).trans (hle p), this.2⟩
       · rcases hv p with e | ⟨hg, e⟩ <;> rw [e] at hw
         · exact hd hw
         · obtain ⟨v, u, hv, hu, rfl⟩ := WithTop.add_eq_coe.mp hw
@@ -145,8 +173,37 @@ theorem boundedSearch_spec {arc : Fin n → Fin n → WithTop G} {h Δ : Fin n �
     let d := boundedSearch arc h Δ n (List.finRange n) d₀
     (∀ p : Fin n, d[p] ≤ d₀[p]) ∧ (∀ {p : Fin n} {w}, d[p] = (w : G) → R p w) ∧
       ∀ p q : Fin n, d[q] < Δ q → d[p] ≤ arc p q + d[q] :=
-  boundedSearch_aux hh hR n _ _ (by simp) (List.nodup_finRange n) hd₀
-    (fun _ q hq => absurd (List.mem_finRange q) hq) fun q hq => absurd (List.mem_finRange q) hq
+  ⟨boundedSearch_le arc h Δ n _ d₀, boundedSearch_aux hh hR n _ _ (by simp) (List.nodup_finRange n)
+    hd₀ (fun _ q hq => absurd (List.mem_finRange q) hq) fun q hq => absurd (List.mem_finRange q) hq⟩
+
+/-- **The distances are unique.** Any distances with the properties in `boundedSearch_spec` are
+those that `boundedSearch` finds. -/
+theorem eq_boundedSearch {arc : Fin n → Fin n → WithTop G} {h Δ : Fin n → G}
+    (hh : ∀ p q, (h q : WithTop G) ≤ h p + arc p q) {d₀ : Vector (WithTop G) n}
+    {d : Fin n → WithTop G} (h₁ : ∀ p, d p ≤ d₀[p])
+    (h₂ : ∀ R : Fin n → G → Prop,
+      (∀ {p q v w}, arc p q = (v : G) → R q w → w < Δ q → R p (v + w)) →
+      (∀ {p : Fin n} {w}, d₀[p] = (w : G) → R p w) → ∀ {p w}, d p = (w : G) → R p w)
+    (h₃ : ∀ p q, d q < Δ q → d p ≤ arc p q + d q) (p : Fin n) :
+    d p = (boundedSearch arc h Δ n (List.finRange n) d₀)[p] := by
+  have key {d d' : Fin n → WithTop G} (h₁ : ∀ p, d p ≤ d₀[p])
+      (h₃ : ∀ p q, d q < Δ q → d p ≤ arc p q + d q)
+      (h₂ : ∀ R : Fin n → G → Prop,
+        (∀ {p q v w}, arc p q = (v : G) → R q w → w < Δ q → R p (v + w)) →
+        (∀ {p : Fin n} {w}, d₀[p] = (w : G) → R p w) → ∀ {p w}, d' p = (w : G) → R p w) (p) :
+      d p ≤ d' p := by
+    cases e : d' p with
+    | top => exact le_top
+    | coe w =>
+      refine h₂ (fun p w => d p ≤ w) (fun {p q v w} hv hw hg => ?_) (fun hw => hw ▸ h₁ _) e
+      refine (h₃ p q (hw.trans_lt (WithTop.coe_lt_coe.mpr hg))).trans ?_
+      rw [hv, WithTop.coe_add]
+      exact add_le_add_right hw _
+  have spec (R : Fin n → G → Prop)
+      (hR : ∀ {p q v w}, arc p q = (v : G) → R q w → w < Δ q → R p (v + w))
+      (hd₀ : ∀ {p : Fin n} {w}, d₀[p] = (w : G) → R p w) := boundedSearch_spec hh hR hd₀
+  have s₀ := spec (fun _ _ => True) (by simp) (by simp)
+  exact (key h₁ h₃ (fun R hR hd => (spec R hR hd).2.1) p).antisymm (key s₀.1 s₀.2.2 h₂ p)
 
 /-- Closed distances as `boundedSearch` finds them exist on any finite type of vertices. -/
 theorem exists_boundedDistance {V : Type*} [Finite V] {arc : V → V → WithTop G} {h Δ : V → G}

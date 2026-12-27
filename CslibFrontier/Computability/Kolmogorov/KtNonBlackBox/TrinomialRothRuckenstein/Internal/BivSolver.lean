@@ -96,26 +96,26 @@ private theorem fieldOfWord_eq_zero_iff_mask (t v : ℕ) :
     rw [← fieldOfWord_mask, h, fieldOfWord_zero]
 
 private theorem polyOfRowWord_nil (t : ℕ) : polyOfRowWord t [] = 0 := by
-  simp [polyOfRowWord, polyOfCoeffs_nil]
+  simp [polyOfRowWord, Polynomial.ofCoeffList_nil]
 
 private theorem polyOfBivWord_nil (t : ℕ) : polyOfBivWord t [] = 0 := by
-  simp [polyOfBivWord, polyOfCoeffs_nil]
+  simp [polyOfBivWord, Polynomial.ofCoeffList_nil]
 
 private theorem polyOfBivWord_cons (t : ℕ) (c : List ℕ) (cs : List (List ℕ)) :
     polyOfBivWord t (c :: cs) =
       Polynomial.C (polyOfRowWord t c) + Polynomial.X * polyOfBivWord t cs := by
-  rw [polyOfBivWord, List.map_cons, polyOfCoeffs_cons]
+  rw [polyOfBivWord, List.map_cons, Polynomial.ofCoeffList_cons]
   rfl
 
 /-- Coefficient `i` of `polyOfRowWord t row` is `fieldOfWord t (row.getD i 0)`. -/
 theorem coeff_polyOfRowWord (t : ℕ) (row : List ℕ) (i : ℕ) :
     (polyOfRowWord t row).coeff i = fieldOfWord t (row.getD i 0) := by
-  rw [polyOfRowWord, coeff_polyOfCoeffs, ← fieldOfWord_zero t, List.getD_map]
+  rw [polyOfRowWord, Polynomial.coeff_ofCoeffList, ← fieldOfWord_zero t, List.getD_map]
 
 /-- Coefficient `j` of `polyOfBivWord t Q` is `polyOfRowWord t (Q.getD j [])`. -/
 theorem coeff_polyOfBivWord (t : ℕ) (Q : List (List ℕ)) (j : ℕ) :
     (polyOfBivWord t Q).coeff j = polyOfRowWord t (Q.getD j []) := by
-  rw [polyOfBivWord, coeff_polyOfCoeffs, ← polyOfRowWord_nil t, List.getD_map]
+  rw [polyOfBivWord, Polynomial.coeff_ofCoeffList, ← polyOfRowWord_nil t, List.getD_map]
 
 private theorem natDegree_polyOfBivWord_le (t : ℕ) (Q : List (List ℕ)) :
     (polyOfBivWord t Q).natDegree ≤ Q.length := by
@@ -487,7 +487,8 @@ private theorem polyOfBivWord_shiftYStep (t : ℕ) (β : TrinomialField t)
     · rw [List.getD_eq_getElem _ _ (by simp [hk]), List.getElem_map, List.getElem_range,
         polyOfRowWord_addRow, polyOfRowWord_scaleRow, coeff_polyOfBivWord, coeff_polyOfBivWord]
       congr 1
-      rw [polyOfRowWord, List.map_cons, polyOfCoeffs_cons, fieldOfWord_zero, Polynomial.C_0,
+      rw [polyOfRowWord, List.map_cons, Polynomial.ofCoeffList_cons, fieldOfWord_zero,
+        Polynomial.C_0,
         zero_add]
       exact congrArg (Polynomial.X * ·) (polyOfRowWord_maskRow t _)
     · have hge : ((List.range R.length).map fun j =>

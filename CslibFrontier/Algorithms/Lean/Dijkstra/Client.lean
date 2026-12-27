@@ -188,83 +188,83 @@ section Proof
 variable (rate : OpKind → ℕ) {pU pQ : ℕ}
 
 /-- The total rate of a history. -/
-private def weight (hist : List (spec n K V).Op) : ℕ := (hist.map fun o => rate (kind o)).sum
+def weight (hist : List (spec n K V).Op) : ℕ := (hist.map fun o => rate (kind o)).sum
 
 /-- The number of unreached vertices. -/
-private def unreached (dm : Dictionary.State n) : ℕ :=
+def unreached (dm : Dictionary.State n) : ℕ :=
   (Finset.univ.filter fun v => dm v = none).card
 
 /-- The potential of a state: `pU` per unreached vertex and `pQ` per queued vertex. -/
-private def pot (pU pQ : ℕ) (s : (spec n K V).State) : ℕ :=
-  pU * unreached s.2.1 + pQ * (IndexedMinPQ.dom s.1).card
+def pot (pU pQ : ℕ) : (spec n K V).State → ℕ
+  | (q, dm, _) => pU * unreached dm + pQ * (IndexedMinPQ.dom q).card
 
 /-- A run of `p` from `s` is admissible, ends in `s'`, and has total rate at most `b`, amortized
 against the potential `pot pU pQ`. -/
-private def Runs (pU pQ : ℕ) (s : (spec n K V).State) (p : (spec n K V).Client Unit)
+def ClientRuns (pU pQ : ℕ) (s : (spec n K V).State) (p : (spec n K V).Client Unit)
     (s' : (spec n K V).State) (b : ℕ) : Prop :=
   (spec n K V).ValidHistory s ((spec n K V).clientHistory s p) ∧
     (spec n K V).clientState s p = s' ∧
     weight rate ((spec n K V).clientHistory s p) + pot pU pQ s' ≤ b + pot pU pQ s
 
 /-- The amortized rate of relaxing one edge. -/
-private def edgeRate (pU pQ : ℕ) : ℕ :=
+def edgeRate (pU pQ : ℕ) : ℕ :=
   rate .graph + 2 * rate .distance + rate .decreaseKey + (rate .insert + pQ - pU)
 
-private theorem Runs.bind {s s₁ s₂ : (spec n K V).State} {p q : (spec n K V).Client Unit}
-    {b₁ b₂ : ℕ} (h₁ : Runs rate pU pQ s p s₁ b₁) (h₂ : Runs rate pU pQ s₁ q s₂ b₂) :
-    Runs rate pU pQ s (p >>= fun _ => q) s₂ (b₁ + b₂) := by
+theorem ClientRuns.bind {s s₁ s₂ : (spec n K V).State} {p q : (spec n K V).Client Unit}
+    {b₁ b₂ : ℕ} (h₁ : ClientRuns rate pU pQ s p s₁ b₁) (h₂ : ClientRuns rate pU pQ s₁ q s₂ b₂) :
+    ClientRuns rate pU pQ s (p >>= fun _ => q) s₂ (b₁ + b₂) := by
   obtain ⟨hv₁, rfl, hw₁⟩ := h₁
   obtain ⟨hv₂, rfl, hw₂⟩ := h₂
-  simp only [Runs, client_simps, weight, List.map_append, List.sum_append] at hw₁ hw₂ ⊢
+  simp only [ClientRuns, client_simps, weight, List.map_append, List.sum_append] at hw₁ hw₂ ⊢
   exact ⟨⟨hv₁, hv₂⟩, trivial, by omega⟩
 
-private theorem Runs.pure (s : (spec n K V).State) : Runs rate pU pQ s (pure ()) s 0 :=
+theorem ClientRuns.pure (s : (spec n K V).State) : ClientRuns rate pU pQ s (pure ()) s 0 :=
   ⟨trivial, rfl, le_rfl⟩
 
-private theorem Runs.mono {s s' : (spec n K V).State} {p : (spec n K V).Client Unit} {b b' : ℕ}
-    (h : Runs rate pU pQ s p s' b) (hb : b ≤ b') : Runs rate pU pQ s p s' b' :=
+theorem ClientRuns.mono {s s' : (spec n K V).State} {p : (spec n K V).Client Unit} {b b' : ℕ}
+    (h : ClientRuns rate pU pQ s p s' b) (hb : b ≤ b') : ClientRuns rate pU pQ s p s' b' :=
   ⟨h.1, h.2.1, by have := h.2.2; omega⟩
 
-private theorem Runs.of_bind_pure {s s' : (spec n K V).State} {p : (spec n K V).Client Unit}
-    {b : ℕ} (h : Runs rate pU pQ s (p >>= fun _ => Pure.pure ()) s' b) :
-    Runs rate pU pQ s p s' b := by
+private theorem ClientRuns.of_bind_pure {s s' : (spec n K V).State} {p : (spec n K V).Client Unit}
+    {b : ℕ} (h : ClientRuns rate pU pQ s (p >>= fun _ => Pure.pure ()) s' b) :
+    ClientRuns rate pU pQ s p s' b := by
   have hrun : (spec n K V).runClient s (p >>= fun _ => Pure.pure ()) =
       ((spec n K V).clientResult s p, (spec n K V).clientState s p,
         (spec n K V).clientHistory s p) := by
     simp only [Bind.bind, StateTransitionSpec.runClient_bind, StateTransitionSpec.runClient_pure',
       List.append_nil]
     rfl
-  simpa only [Runs, StateTransitionSpec.clientHistory, StateTransitionSpec.clientState,
+  simpa only [ClientRuns, StateTransitionSpec.clientHistory, StateTransitionSpec.clientState,
     hrun] using h
 
 /-- A call followed by a continuation. -/
-private theorem Runs.lift_bind {s s' : (spec n K V).State} (o : (spec n K V).Op)
+theorem ClientRuns.lift_bind {s s' : (spec n K V).State} (o : (spec n K V).Op)
     {k : (spec n K V).Result o → (spec n K V).Client Unit} {b B : ℕ} (hv : (spec n K V).valid s o)
-    (h : Runs rate pU pQ ((spec n K V).stepFn s o).1 (k ((spec n K V).stepFn s o).2) s' b)
+    (h : ClientRuns rate pU pQ ((spec n K V).stepFn s o).1 (k ((spec n K V).stepFn s o).2) s' b)
     (hB : rate (kind o) + pot pU pQ ((spec n K V).stepFn s o).1 + b ≤ B + pot pU pQ s) :
-    Runs rate pU pQ s (PFunctor.FreeM.lift o >>= k) s' B := by
+    ClientRuns rate pU pQ s (PFunctor.FreeM.lift o >>= k) s' B := by
   obtain ⟨hv', hs', hw'⟩ := h
-  simp only [Runs, StateTransitionSpec.clientHistory, StateTransitionSpec.clientState,
+  simp only [ClientRuns, StateTransitionSpec.clientHistory, StateTransitionSpec.clientState,
     StateTransitionSpec.runClient_lift_bind', StateTransitionSpec.validHistory_cons,
     weight, List.map_cons, List.sum_cons] at hw' ⊢
   exact ⟨⟨hv, hv'⟩, hs', by omega⟩
 
 /-- A call that leaves the state alone, followed by a continuation. -/
-private theorem Runs.lift_bind_of_eq {s s' : (spec n K V).State} (o : (spec n K V).Op)
+theorem ClientRuns.lift_bind_of_eq {s s' : (spec n K V).State} (o : (spec n K V).Op)
     {k : (spec n K V).Result o → (spec n K V).Client Unit} {b : ℕ} (hv : (spec n K V).valid s o)
     (hs : ((spec n K V).stepFn s o).1 = s)
-    (h : Runs rate pU pQ ((spec n K V).stepFn s o).1 (k ((spec n K V).stepFn s o).2) s' b) :
-    Runs rate pU pQ s (PFunctor.FreeM.lift o >>= k) s' (rate (kind o) + b) :=
-  Runs.lift_bind rate o hv h (by rw [hs]; omega)
+    (h : ClientRuns rate pU pQ ((spec n K V).stepFn s o).1 (k ((spec n K V).stepFn s o).2) s' b) :
+    ClientRuns rate pU pQ s (PFunctor.FreeM.lift o >>= k) s' (rate (kind o) + b) :=
+  ClientRuns.lift_bind rate o hv h (by rw [hs]; omega)
 
 /-- The relaxation of a tentative distance through a path of length `x`. -/
-private def relaxOpt (x : ℕ) : Option ℕ → Option ℕ
+def relaxOpt (x : ℕ) : Option ℕ → Option ℕ
   | none => some x
   | some d => some (min x d)
 
 /-- The queue holds the reached vertices outside the visited set `T`, keyed by their tentative
 distances. -/
-private def syncQ (T : Finset (Fin n)) (dm : Dictionary.State n) : IndexedMinPQ.State n :=
+def syncQ (T : Finset (Fin n)) (dm : Dictionary.State n) : IndexedMinPQ.State n :=
   fun v => if v ∈ T then none else dm v
 
 private theorem syncQ_update {T : Finset (Fin n)} {dm : Dictionary.State n} {v : Fin n}
@@ -274,12 +274,12 @@ private theorem syncQ_update {T : Finset (Fin n)} {dm : Dictionary.State n} {v :
 
 /-- Reaching an unreached vertex `v` at distance `d`: record its distance, insert it into the
 queue, and continue with `k`. -/
-private theorem Runs.setDist_insert {T : Finset (Fin n)} {dm : Dictionary.State n}
+theorem ClientRuns.setDist_insert {T : Finset (Fin n)} {dm : Dictionary.State n}
     {adj : AdjacencyList.State n} {v : Fin n} {d : ℕ} {k : (spec n K V).Client Unit}
     {s' : (spec n K V).State} {b : ℕ} (hvT : v ∉ T) (hdm : dm v = none) (hK : d ≤ K) (hV : d < V)
-    (hk : Runs rate pU pQ (syncQ T (Function.update dm v (some d)),
+    (hk : ClientRuns rate pU pQ (syncQ T (Function.update dm v (some d)),
       Function.update dm v (some d), adj) k s' b) :
-    Runs rate pU pQ (syncQ T dm, dm, adj)
+    ClientRuns rate pU pQ (syncQ T dm, dm, adj)
       (setDist v d >>= fun _ => queue (.insert v d) >>= fun _ => k) s'
       (rate .distance + (rate .insert + pQ - pU) + b) := by
   have hq : (IndexedMinPQ.dom (syncQ T (Function.update dm v (some d)))).card =
@@ -289,9 +289,9 @@ private theorem Runs.setDist_insert {T : Finset (Fin n)} {dm : Dictionary.State 
   have hdom : (Dictionary.dom dm).card < n := by
     simpa using Finset.card_lt_univ_of_notMem (s := Dictionary.dom dm) (x := v)
       (by simp [Dictionary.dom, hdm])
-  refine Runs.lift_bind rate (.inr (.inl (.insert v d))) ⟨.inl hdom, hV⟩
+  refine ClientRuns.lift_bind rate (.inr (.inl (.insert v d))) ⟨.inl hdom, hV⟩
     (b := rate .insert + pQ + b)
-    (Runs.lift_bind rate (.inl (.insert v d))
+    (ClientRuns.lift_bind rate (.inl (.insert v d))
       (by simp [IndexedMinPQ.valid, syncQ, hvT, hdm, hK])
       (by simpa only [IndexedMinPQ.step, syncQ_update hvT] using hk)
       (by simp only [IndexedMinPQ.step, syncQ_update hvT, pot, hq, kind, Nat.mul_succ]; omega))
@@ -306,23 +306,23 @@ private theorem relaxEdge_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
     (adj : AdjacencyList.State n) {u v : Fin n} {du c i : ℕ} (hi : i < (adj u).length)
     (hvc : (adj u)[i] = (v, c))
     (hT : v ∈ T → ∃ dv, dm v = some dv ∧ dv ≤ du + c) (hK : du + c ≤ K) (hV : du + c < V) :
-    Runs rate pU pQ (syncQ T dm, dm, adj) (relaxEdge (K := K) (V := V) u du i)
+    ClientRuns rate pU pQ (syncQ T dm, dm, adj) (relaxEdge (K := K) (V := V) u du i)
       (syncQ T (Function.update dm v (relaxOpt (du + c) (dm v))),
         Function.update dm v (relaxOpt (du + c) (dm v)), adj) (edgeRate rate pU pQ) := by
   unfold relaxEdge
-  refine Runs.mono rate (b := rate .graph + (rate .distance +
+  refine ClientRuns.mono rate (b := rate .graph + (rate .distance +
       (rate .distance + rate .decreaseKey + (rate .insert + pQ - pU)))) ?_
     (by simp only [edgeRate]; omega)
-  refine Runs.lift_bind_of_eq rate (.inr (.inr (.edge u i))) hi rfl ?_
+  refine ClientRuns.lift_bind_of_eq rate (.inr (.inr (.edge u i))) hi rfl ?_
   dsimp only
   rw [AdjacencyList.step_edge _ _ hi, hvc]
-  refine Runs.lift_bind_of_eq rate (.inr (.inl (.query v))) trivial rfl ?_
+  refine ClientRuns.lift_bind_of_eq rate (.inr (.inl (.query v))) trivial rfl ?_
   dsimp only
   rcases hdm : dm v with _ | dv
   · have hvT : v ∉ T := fun h => by obtain ⟨_, h1, _⟩ := hT h; simp [hdm] at h1
-    simpa only [Runs, client_simps, List.append_nil, relaxOpt] using
-      (Runs.setDist_insert (K := K) (V := V) rate (pU := pU) (pQ := pQ) (adj := adj)
-        hvT hdm hK hV (Runs.pure rate _)).mono rate (by omega)
+    simpa only [ClientRuns, client_simps, List.append_nil, relaxOpt] using
+      (ClientRuns.setDist_insert (K := K) (V := V) rate (pU := pU) (pQ := pQ) (adj := adj)
+        hvT hdm hK hV (ClientRuns.pure rate _)).mono rate (by omega)
   · by_cases hlt : du + c < dv
     · have hvT : v ∉ T := fun h => by
         obtain ⟨_, h1, h2⟩ := hT h
@@ -336,19 +336,19 @@ private theorem relaxEdge_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
         congrArg Finset.card <| Finset.filter_apply_update_of_iff Finset.univ
           (fun _ o => o = none) dm (some (du + c)) (by simp [hdm])
       simp only [relaxOpt, min_eq_left hlt.le, hlt, ↓reduceIte]
-      refine Runs.mono rate (b := rate .distance + rate .decreaseKey) ?_ (by omega)
-      refine Runs.lift_bind rate (.inr (.inl (.insert v (du + c)))) ⟨.inr (by simp [hdm]), hV⟩
+      refine ClientRuns.mono rate (b := rate .distance + rate .decreaseKey) ?_ (by omega)
+      refine ClientRuns.lift_bind rate (.inr (.inl (.insert v (du + c)))) ⟨.inr (by simp [hdm]), hV⟩
         (b := rate .decreaseKey) ?_ (by simp only [pot, hunr, kind]; omega)
-      exact Runs.of_bind_pure rate (Runs.lift_bind rate (.inl (.decreaseKey v (du + c)))
+      exact ClientRuns.of_bind_pure rate (ClientRuns.lift_bind rate (.inl (.decreaseKey v (du + c)))
         ⟨⟨dv, by simp [syncQ, hvT, hdm], hlt.le⟩, hK⟩ (b := 0)
-        (by simpa only [IndexedMinPQ.step, syncQ_update hvT] using Runs.pure rate _)
+        (by simpa only [IndexedMinPQ.step, syncQ_update hvT] using ClientRuns.pure rate _)
         (by simp only [IndexedMinPQ.step, syncQ_update hvT, pot, hq, kind]; omega))
     · simp only [relaxOpt, min_eq_right (Nat.le_of_not_lt hlt), hlt, ↓reduceIte]
       rw [← hdm, Function.update_eq_self]
-      exact (Runs.pure rate _).mono rate (Nat.zero_le _)
+      exact (ClientRuns.pure rate _).mono rate (Nat.zero_le _)
 
 /-- The effect of relaxing the edges `es` out of a vertex at distance `du` on the distance map. -/
-private def scanMap (du : ℕ) (es : List (Fin n × ℕ)) (dm : Dictionary.State n) :
+def scanMap (du : ℕ) (es : List (Fin n × ℕ)) (dm : Dictionary.State n) :
     Dictionary.State n :=
   es.foldl (fun dm (v, c) => Function.update dm v (relaxOpt (du + c) (dm v))) dm
 
@@ -373,12 +373,12 @@ private theorem forM_relaxEdge_runs (T : Finset (Fin n)) (dm : Dictionary.State 
     (hset : ∀ v c, (v, c) ∈ adj u → v ∈ T → ∃ dv, dm v = some dv ∧ dv ≤ du + c)
     (hbound : ∀ v c, (v, c) ∈ adj u → du + c ≤ K ∧ du + c < V) {k : ℕ}
     (hk : k ≤ (adj u).length) :
-    Runs rate pU pQ (syncQ T dm, dm, adj)
+    ClientRuns rate pU pQ (syncQ T dm, dm, adj)
       ((List.range k).forM (relaxEdge (K := K) (V := V) u du))
       (syncQ T (scanMap du ((adj u).take k) dm), scanMap du ((adj u).take k) dm, adj)
       (k * edgeRate rate pU pQ) := by
   induction k with
-  | zero => simpa [scanMap] using Runs.pure rate (syncQ T dm, dm, adj)
+  | zero => simpa [scanMap] using ClientRuns.pure rate (syncQ T dm, dm, adj)
   | succ k ih =>
     rcases hvc : (adj u)[k] with ⟨v, c⟩
     have hmem : (v, c) ∈ adj u := hvc ▸ List.getElem_mem hk
@@ -388,22 +388,22 @@ private theorem forM_relaxEdge_runs (T : Finset (Fin n)) (dm : Dictionary.State 
         let ⟨_, hdv', hle'⟩ := hset v c' (List.mem_of_mem_take hc') hvT
         (Option.some.inj (hdv.symm.trans hdv')).trans_le hle', hle⟩
     rw [List.range_succ, List.take_add_one, List.getElem?_eq_getElem hk, hvc]
-    change Runs rate pU pQ _ (forM (List.range k ++ [k]) (relaxEdge u du)) _ _
+    change ClientRuns rate pU pQ _ (forM (List.range k ++ [k]) (relaxEdge u du)) _ _
     simp only [List.forM_append, List.forM_cons, List.forM_nil, Option.toList_some, scanMap,
       List.foldl_append, List.foldl_cons, List.foldl_nil]
     exact ((ih (Nat.le_of_succ_le hk)).bind rate
       ((relaxEdge_runs rate T _ adj hk hvc hT (hbound v c hmem).1 (hbound v c hmem).2).bind rate
-        (Runs.pure rate _))).mono rate (by rw [Nat.add_one_mul]; omega)
+        (ClientRuns.pure rate _))).mono rate (by rw [Nat.add_one_mul]; omega)
 
 /-- Scanning the edges out of `u` relaxes them all. -/
-private theorem scan_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
+theorem scan_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
     (adj : AdjacencyList.State n) (u : Fin n) (du : ℕ)
     (hset : ∀ v c, (v, c) ∈ adj u → v ∈ T → ∃ dv, dm v = some dv ∧ dv ≤ du + c)
     (hbound : ∀ v c, (v, c) ∈ adj u → du + c ≤ K ∧ du + c < V) :
-    Runs rate pU pQ (syncQ T dm, dm, adj) (scan (K := K) (V := V) u du)
+    ClientRuns rate pU pQ (syncQ T dm, dm, adj) (scan (K := K) (V := V) u du)
       (syncQ T (scanMap du (adj u) dm), scanMap du (adj u) dm, adj)
       (rate .graph + (adj u).length * edgeRate rate pU pQ) :=
-  Runs.lift_bind_of_eq rate (.inr (.inr (.degree u))) trivial rfl <| by
+  ClientRuns.lift_bind_of_eq rate (.inr (.inr (.degree u))) trivial rfl <| by
     simpa only [AdjacencyList.step, List.take_length] using
       forM_relaxEdge_runs rate T dm adj u du hset hbound le_rfl
 
@@ -492,7 +492,7 @@ private theorem loop_runs (G : ListInstance) (hK : G.n * G.maxWeight ≤ K)
     (hV : G.n * G.maxWeight < V) (k : ℕ) :
     ∀ (T : Finset (Fin G.n)) (dm : Dictionary.State G.n), Good G T dm → G.n - T.card ≤ k →
       ∃ dist, (∀ v, tentative dist v = G.dist G.source v) ∧
-        Runs rate pU pQ (syncQ T dm, dm, G.adj) (loop (K := K) (V := V) k)
+        ClientRuns rate pU pQ (syncQ T dm, dm, G.adj) (loop (K := K) (V := V) k)
           (IndexedMinPQ.empty G.n, dist, G.adj)
           (k * (rate .extractMin + rate .graph - pQ) + (pQ - rate .graph) +
             (∑ v ∈ Tᶜ, (G.adj v).length) * edgeRate rate pU pQ) := by
@@ -504,7 +504,7 @@ private theorem loop_runs (G : ListInstance) (hK : G.n * G.maxWeight ≤ K)
     exact ⟨dm, Dijkstra.Instance.Inv.eq_dist _ hgood.inv fun v hv => absurd (Finset.mem_univ v) hv,
       (funext fun _ => by simp [syncQ, IndexedMinPQ.empty] :
         syncQ Finset.univ dm = IndexedMinPQ.empty G.n) ▸
-        (Runs.pure rate _).mono rate (Nat.zero_le _)⟩
+        (ClientRuns.pure rate _).mono rate (Nat.zero_le _)⟩
   | succ k ih =>
     intro T dm hgood hk
     rw [loop]
@@ -515,8 +515,8 @@ private theorem loop_runs (G : ListInstance) (hK : G.n * G.maxWeight ≤ K)
       refine ⟨dm, Dijkstra.Instance.Inv.eq_dist _ hgood.inv fun (v : Fin G.n) (hv : v ∉ T) => by
           have := congrFun hq v
           simp_all [syncQ, IndexedMinPQ.empty, tentative],
-        Runs.lift_bind rate (b := 0) (.inl .extractMin) trivial
-          (by simpa only [IndexedMinPQ.step, hf] using hq ▸ Runs.pure rate _)
+        ClientRuns.lift_bind rate (b := 0) (.inl .extractMin) trivial
+          (by simpa only [IndexedMinPQ.step, hf] using hq ▸ ClientRuns.pure rate _)
           (by simp only [IndexedMinPQ.step, hf, kind, add_one_mul]; omega)⟩
     · obtain ⟨huT, hset, hbound, hgood'⟩ := hgood.visit hK hV hf
       obtain ⟨dist, hdist, hrest⟩ := ih (insert u T) (scanMap du (G.adj u) dm) hgood'
@@ -527,7 +527,7 @@ private theorem loop_runs (G : ListInstance) (hK : G.n * G.maxWeight ≤ K)
           (IndexedMinPQ.dom (syncQ T dm)).card :=
         hsync ▸ (IndexedMinPQ.dom_erase_update _ _).symm ▸
           Finset.card_erase_add_one (IndexedMinPQ.findMin_mem_dom hf)
-      refine ⟨dist, hdist, Runs.lift_bind rate (.inl .extractMin) trivial
+      refine ⟨dist, hdist, ClientRuns.lift_bind rate (.inl .extractMin) trivial
         (by simpa only [IndexedMinPQ.step, hf, hsync] using
           (scan_runs rate (insert u T) dm G.adj u du hset hbound).bind rate hrest)
         (by
@@ -541,7 +541,7 @@ distances in the distance map. -/
 private theorem dijkstra_runs (G : ListInstance) (hK : G.n * G.maxWeight ≤ K)
     (hV : G.n * G.maxWeight < V) :
     ∃ dist, (∀ v, tentative dist v = G.dist G.source v) ∧
-      Runs rate pU pQ (init G) (dijkstra (K := K) (V := V) G.source)
+      ClientRuns rate pU pQ (init G) (dijkstra (K := K) (V := V) G.source)
         (IndexedMinPQ.empty G.n, dist, G.adj)
         (rate .distance + (rate .insert + pQ - pU) +
           (G.n * (rate .extractMin + rate .graph - pQ) + (pQ - rate .graph) +
@@ -557,7 +557,7 @@ private theorem dijkstra_runs (G : ListInstance) (hK : G.n * G.maxWeight ≤ K)
   exact ⟨dist, hdist,
     (Prod.ext (funext fun _ => by simp [init, syncQ, IndexedMinPQ.empty, Dictionary.empty]) rfl :
       init (K := K) (V := V) G = (syncQ ∅ (Dictionary.empty G.n), Dictionary.empty G.n, G.adj)) ▸
-    Runs.setDist_insert rate (Finset.notMem_empty _) rfl (Nat.zero_le K) (by omega)
+    ClientRuns.setDist_insert rate (Finset.notMem_empty _) rfl (Nat.zero_le K) (by omega)
       ((by simp [ListInstance.m] : ∑ v ∈ (∅ : Finset (Fin G.n))ᶜ, (G.adj v).length = G.m) ▸
         hloop)⟩
 

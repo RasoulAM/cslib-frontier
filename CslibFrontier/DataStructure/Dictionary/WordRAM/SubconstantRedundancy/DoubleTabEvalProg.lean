@@ -36,9 +36,9 @@ Thorup's double-tabulation hash `doubleTabHash` ([Thorup2013]):
 2. **Zero-scratch Word-RAM evaluator (`evalDoubleTabGenProg`)**: evaluates `doubleTabHash` directly
    from `(streamBase, seedBitOff)` via `Bitstream.readBitsAtGenProg` using zero scratch memory words
    and at most `(2 * c + 2) * d` memory reads, certified with a read-only `Memory.FramedTriple`
-   (`evalDoubleTabGenProg_framedTriple`) and a parameter-free (`¬ReadsWidth`) `Realizes .exact`
-   certificate (`realizes_evalDoubleTabGen`) across all boundary cases (`c = 0`, `d = 0`, `b = 0`,
-   `M = 0`, and full word-width `M = w`).
+   (`evalDoubleTabGenProg_framedTriple`) and a parameter-free (`¬ReadsWidth`)
+   `RealizesBounded .exact` certificate (`realizesBounded_evalDoubleTabGen`) across all boundary
+   cases (`c = 0`, `d = 0`, `b = 0`, `M = 0`, and full word-width `M = w`).
 
 Both the bitstream-backed seed equivalence and the arbitrary-offset `Memory.Prog` evaluator are
 original formalization infrastructure over `Bitstream`, `BitstreamSample`, and `DoubleTabulation`.
@@ -57,8 +57,8 @@ original formalization infrastructure over `Bitstream`, `BitstreamSample`, and `
   bitstream-read congruence, and word-range congruence.
 * `evalDoubleTabGenProg_framedTriple`: read-only `Memory.FramedTriple` specification with cost
   `≤ (2 * dp.c + 2) * dp.d` and exact `doubleTabHash` refinement.
-* `realizes_evalDoubleTabGen`: uniform parameter-free `Realizes .exact` certificate with zero
-  residual local work.
+* `realizesBounded_evalDoubleTabGen`: uniform parameter-free `RealizesBounded .exact` certificate
+  with zero residual local work.
 
 ## References
 
@@ -256,10 +256,10 @@ private def DtInnerPre (w : ℕ) : (DtInnerEnv × ℕ) × (ℕ × ℕ) → Memor
     0 < dp.outBits ∧ twoPowB = 2 ^ dp.b ∧ maskB = 2 ^ dp.b - 1 ∧
     j < dp.d ∧ i < dp.c ∧ accY < 2 ^ dp.b
 
-private theorem realizes_dtInnerBody :
-    Realizes .exact dtInnerBodyProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_dtInnerBody :
+    RealizesBounded .exact dtInnerBodyProg WordEncoding.encode WordEncoding.encode
       DtInnerPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals (
     rcases d with ⟨⟨⟨⟨dp, j⟩, ⟨twoPowB, maskB⟩⟩, i⟩, ⟨curZ, accY⟩⟩
     obtain ⟨⟨totalBits, hw_eq, hb_lt, hM_le, hfit_top, hfit_end, hbd, hfr⟩,
@@ -338,13 +338,13 @@ private def DtOuterPre (w : ℕ) : (DtOuterEnv × ℕ) × ℕ → Memory.State �
     botBitOff = dp.seedBitOff + dp.c * dp.d * 2 ^ dp.b * dp.b ∧
     j < dp.d ∧ accOut < 2 ^ dp.outBits
 
-private theorem realizes_dtOuterBody :
-    Realizes .exact dtOuterBodyProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_dtOuterBody :
+    RealizesBounded .exact dtOuterBodyProg WordEncoding.encode WordEncoding.encode
       DtOuterPre (fun _ _ => 0) := by
-  have hInner := realizes_forRangeFoldProg realizes_dtInnerBody fun _ _ => by
+  have hInner := realizesBounded_forRangeFoldProg realizesBounded_dtInnerBody fun _ _ => by
     prog_cost [dtInnerBodyProg, memoryCost_readBitsAtGenProg]
   unfold dtOuterBodyProg
-  realize [hInner, realizes_readBitsAtGen]
+  realize [hInner, realizesBounded_readBitsAtGen]
   all_goals (
     rcases d with ⟨⟨⟨⟨dp, zVal⟩, ⟨⟨twoPowB, maskB⟩, botBitOff⟩⟩, j⟩, accOut⟩
     obtain ⟨hpre, hM_pos, htp_eq, hmb_eq, hbo_eq, hj, hacc⟩ := h
@@ -465,14 +465,14 @@ theorem evalDoubleTabGenProg_framedTriple {w totalBits U : ℕ} {dp : DoubleTabE
     have h1 : 2 ^ dp.outBits = 1 := by rw [hM0, pow_zero]
     omega
 
-/-- Uniform parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for
+/-- Uniform parameter-free (`¬ReadsWidth`) frontier-bounded `RealizesBounded .exact` certificate for
 `evalDoubleTabGenProg`. -/
-theorem realizes_evalDoubleTabGen :
-    Realizes .exact evalDoubleTabGenProg
+theorem realizesBounded_evalDoubleTabGen :
+    RealizesBounded .exact evalDoubleTabGenProg
       (WordEncoding.encode (α := DoubleTabEvalParams × ℕ))
       (WordEncoding.encode (α := ℕ))
       EvalDoubleTabPre (fun _ _ => 0) := by
-  have hOuter := realizes_forRangeFoldProg realizes_dtOuterBody fun _ _ => by
+  have hOuter := realizesBounded_forRangeFoldProg realizesBounded_dtOuterBody fun _ _ => by
     prog_cost [dtOuterBodyProg, memoryCost_readBitsAtGenProg]
   unfold evalDoubleTabGenProg
   realize [hOuter]

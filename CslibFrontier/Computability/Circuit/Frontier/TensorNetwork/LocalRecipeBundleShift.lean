@@ -17,7 +17,8 @@ import CslibFrontier.Foundations.Data.Fin.SigmaFinEquiv
 `Recipe.Bundle.Match` compares two bundles at one position by their skeletons. This file compares
 two bundles at two positions `v` and `v'` of one placement, whose addresses and owners correspond
 by equivalences `τ` and `ρ`: `Recipe.Bundle.ShiftMatch` asks for equal local data, and for address
-and owner orders that agree as numbers under the correspondences.
+and owner orders that agree as numbers under the correspondences. `Recipe.Bundle.OwnersShift` asks
+only for the owner orders to agree; it needs no agreement of the data.
 
 Shift matches are preserved by the constructions of bundles (`Recipe.Bundle.identity`,
 `Recipe.Bundle.rekey`, `Recipe.Bundle.append`, `Recipe.Bundle.ofHEq`), under the conditions stated
@@ -30,12 +31,15 @@ of the upper owners and the owner within it by the correspondence of the lower o
 ## Main definitions
 
 * `Recipe.Bundle.ShiftMatch`: equal data and corresponding orders at two positions.
+* `Recipe.Bundle.OwnersShift`: corresponding owner orders at two positions.
 * `PreparedContraction.composeFiberCongr`: the correspondence of composite fibers built from
   correspondences of the middle positions and of their fibers.
 
 ## Main results
 
 * `Recipe.Bundle.ShiftMatch.append`: appended bundles of shift-matching bundles shift-match.
+* `Recipe.Bundle.OwnersShift.append`: appended bundles of bundles with corresponding owner orders
+  have corresponding owner orders.
 * `Recipe.Bundle.ShiftMatch.identity`, `Recipe.Bundle.ShiftMatch.rekey`,
   `Recipe.Bundle.ShiftMatch.ofHEq_left`, `Recipe.Bundle.ShiftMatch.ofHEq_right`: shift matches
   along the other constructions.
@@ -81,6 +85,32 @@ variable {eval : PreparedContraction N M place A} {eval' : PreparedContraction N
   {lowerRec' : {u : V // place u = v'} → ((e : E) → BitString (N'.width e)) → List Bool}
   {τ : A v ≃ A v'} {ρ : {u : V // place u = v} ≃ {u : V // place u = v'}}
 
+/-- **Two bundles at two positions number corresponding owners alike** under a correspondence
+`ρ` of their owners: `b'.owners (ρ u) = b.owners u`. This is the `owners` field of
+`Recipe.Bundle.ShiftMatch`, without the data and the address orders. -/
+def Bundle.OwnersShift (b : Bundle eval v bank recOf lowerRec)
+    (b' : Bundle eval' v' bank' recOf' lowerRec')
+    (ρ : {u : V // place u = v} ≃ {u : V // place u = v'}) : Prop :=
+  ∀ u, (b'.owners (ρ u) : ℕ) = b.owners u
+
+namespace Bundle.OwnersShift
+
+variable {b : Bundle eval v bank recOf lowerRec} {b' : Bundle eval' v' bank' recOf' lowerRec'}
+
+/-- Bundles numbering corresponding owners alike number the owner of each number alike. -/
+theorem owners_symm (h : OwnersShift b b' ρ) (i : ℕ) (hi : i < b.data.recipe.oldOut.length)
+    (hi' : i < b'.data.recipe.oldOut.length) :
+    b'.owners.symm ⟨i, hi'⟩ = ρ (b.owners.symm ⟨i, hi⟩) :=
+  b'.owners.injective (Fin.ext (by rw [h, Equiv.apply_symm_apply, Equiv.apply_symm_apply]))
+
+/-- Corresponding owner orders under one owner correspondence are corresponding owner orders
+under every owner correspondence with the same values. -/
+theorem congr_fiber {ρ' : {u : V // place u = v} ≃ {u : V // place u = v'}}
+    (hρ : ∀ u, (ρ' u).val = (ρ u).val) (h : OwnersShift b b' ρ) : OwnersShift b b' ρ' := fun u =>
+  (congrArg (fun x => (b'.owners x : ℕ)) (Subtype.ext (hρ u))).trans (h u)
+
+end Bundle.OwnersShift
+
 namespace Bundle.ShiftMatch
 
 variable {b : Bundle eval v bank recOf lowerRec} {b' : Bundle eval' v' bank' recOf' lowerRec'}
@@ -89,7 +119,7 @@ variable {b : Bundle eval v bank recOf lowerRec} {b' : Bundle eval' v' bank' rec
 theorem owners_symm (h : ShiftMatch b b' τ ρ) (i : ℕ) (hi : i < b.data.recipe.oldOut.length)
     (hi' : i < b'.data.recipe.oldOut.length) :
     b'.owners.symm ⟨i, hi'⟩ = ρ (b.owners.symm ⟨i, hi⟩) :=
-  b'.owners.injective (Fin.ext (by rw [h.owners, Equiv.apply_symm_apply, Equiv.apply_symm_apply]))
+  OwnersShift.owners_symm h.owners i hi hi'
 
 /-- Shift-matching bundles number corresponding addresses alike. -/
 private theorem order_symm (h : ShiftMatch b b' τ ρ) (i : ℕ)
@@ -101,8 +131,7 @@ private theorem order_symm (h : ShiftMatch b b' τ ρ) (i : ℕ)
 correspondence with the same values. -/
 theorem congr_fiber {ρ' : {u : V // place u = v} ≃ {u : V // place u = v'}}
     (hρ : ∀ u, (ρ' u).val = (ρ u).val) (h : ShiftMatch b b' τ ρ) : ShiftMatch b b' τ ρ' :=
-  ⟨h.data, h.order, fun u =>
-    (congrArg (fun x => (b'.owners x : ℕ)) (Subtype.ext (hρ u))).trans (h.owners u)⟩
+  ⟨h.data, h.order, OwnersShift.congr_fiber hρ h.owners⟩
 
 end Bundle.ShiftMatch
 
@@ -160,14 +189,32 @@ variable {M'' : WidthNetwork src' dst' K} (hM : M = M'')
   {lowerRec₀ : {u : V // place u = v₀} → ((e : E) → BitString (N.width e)) → List Bool}
   (b₀ : ∀ bank : eval₀.ScalarBank v₀ scalar, Bundle eval₀ v₀ bank (recOf₀ M.width) lowerRec₀)
 
+/-- A transported bundle numbers owners as what the bundle at every scalar bank numbers owners
+as. -/
+theorem Bundle.OwnersShift.ofHEq_left {X : Bundle eval' v' bank' recOf' lowerRec'}
+    {ρ : {u : V // place u = v₀} ≃ {u : V // place u = v'}}
+    (h : ∀ bank, Bundle.OwnersShift (b₀ bank) X ρ) :
+    Bundle.OwnersShift (Bundle.ofHEq hM he recOf₀ b₀ (bank' := bank'')) X ρ := fun u => by
+  obtain ⟨bank, -, -, hw⟩ := Bundle.ofHEq_spec hM he recOf₀ b₀ (bank'' := bank'')
+  exact (h bank u).trans (hw u).symm
+
+/-- A bundle numbering owners as the bundle at every scalar bank numbers owners as the
+transported bundle. -/
+theorem Bundle.OwnersShift.ofHEq_right {X : Bundle eval' v' bank' recOf' lowerRec'}
+    {ρ : {u : V // place u = v'} ≃ {u : V // place u = v₀}}
+    (h : ∀ bank, Bundle.OwnersShift X (b₀ bank) ρ) :
+    Bundle.OwnersShift X (Bundle.ofHEq hM he recOf₀ b₀ (bank' := bank'')) ρ := fun u => by
+  obtain ⟨bank, -, -, hw⟩ := Bundle.ofHEq_spec hM he recOf₀ b₀ (bank'' := bank'')
+  exact (hw _).trans (h bank u)
+
 /-- A transported bundle shift-matches what the bundle at every scalar bank shift-matches. -/
 theorem Bundle.ShiftMatch.ofHEq_left {X : Bundle eval' v' bank' recOf' lowerRec'}
     {τ : A v₀ ≃ A v'} {ρ : {u : V // place u = v₀} ≃ {u : V // place u = v'}}
     (h : ∀ bank, Bundle.ShiftMatch (b₀ bank) X τ ρ) :
     Bundle.ShiftMatch (Bundle.ofHEq hM he recOf₀ b₀ (bank' := bank'')) X τ ρ := by
-  obtain ⟨bank, hd, ho, hw⟩ := Bundle.ofHEq_spec hM he recOf₀ b₀ (bank'' := bank'')
+  obtain ⟨bank, hd, ho, -⟩ := Bundle.ofHEq_spec hM he recOf₀ b₀ (bank'' := bank'')
   exact ⟨(h bank).data.trans hd.symm, fun a => ((h bank).order a).trans (ho a).symm,
-    fun u => ((h bank).owners u).trans (hw u).symm⟩
+    Bundle.OwnersShift.ofHEq_left hM he recOf₀ b₀ fun bank => (h bank).owners⟩
 
 /-- A bundle shift-matching the bundle at every scalar bank shift-matches the transported
 bundle. -/
@@ -175,9 +222,9 @@ theorem Bundle.ShiftMatch.ofHEq_right {X : Bundle eval' v' bank' recOf' lowerRec
     {τ : A v' ≃ A v₀} {ρ : {u : V // place u = v'} ≃ {u : V // place u = v₀}}
     (h : ∀ bank, Bundle.ShiftMatch X (b₀ bank) τ ρ) :
     Bundle.ShiftMatch X (Bundle.ofHEq hM he recOf₀ b₀ (bank' := bank'')) τ ρ := by
-  obtain ⟨bank, hd, ho, hw⟩ := Bundle.ofHEq_spec hM he recOf₀ b₀ (bank'' := bank'')
+  obtain ⟨bank, hd, ho, -⟩ := Bundle.ofHEq_spec hM he recOf₀ b₀ (bank'' := bank'')
   exact ⟨hd.trans (h bank).data, fun a => (ho _).trans ((h bank).order a),
-    fun u => (hw _).trans ((h bank).owners u)⟩
+    Bundle.OwnersShift.ofHEq_right hM he recOf₀ b₀ fun bank => (h bank).owners⟩
 
 end OfHEq
 
@@ -257,6 +304,26 @@ private theorem composeFiber_composeFiberCongr (u : {u : V // (last ∘ first) u
       ⟨ρB (composeFiber first last v u).1, ρA _ (composeFiber first last v u).2⟩ :=
   (composeFiber first last v').apply_symm_apply _
 
+/-- **Appended bundles of bundles numbering corresponding owners alike number corresponding
+owners alike** under the owner correspondence `PreparedContraction.composeFiberCongr ρB ρA`, when
+the upper bundles do under `ρB` and the lower bundles at each middle position `mid` and at
+`ρB mid` do under `ρA mid`. -/
+theorem Bundle.OwnersShift.append (hu : Bundle.OwnersShift ub ub' ρB)
+    (hl : ∀ mid, Bundle.OwnersShift (lb mid) (lb' (ρB mid)) (ρA mid)) :
+    Bundle.OwnersShift (Bundle.append bank ub lb) (Bundle.append bank' ub' lb')
+      (composeFiberCongr ρB ρA) := by
+  have hlen : ub'.data.recipe.oldOut.length = ub.data.recipe.oldOut.length :=
+    Fin.equiv_iff_eq.mp ⟨ub'.owners.symm.trans (ρB.symm.trans ub.owners)⟩
+  have hcount (i : ℕ) (hi : i < ub'.data.recipe.oldOut.length) :
+      Bundle.lowerCounts bank' ub' lb' ⟨i, hi⟩ = Bundle.lowerCounts bank ub lb ⟨i, hlen ▸ hi⟩ := by
+    rw [Bundle.lowerCounts_eq, Bundle.lowerCounts_eq, hu.owners_symm i (hlen ▸ hi) hi]
+    exact Fin.equiv_iff_eq.mp ⟨(lb' _).owners.symm.trans ((ρA _).symm.trans (lb _).owners)⟩
+  intro u
+  change (Bundle.appendOwners bank' ub' lb' (composeFiberCongr ρB ρA u) : ℕ) =
+    Bundle.appendOwners bank ub lb u
+  rw [appendOwners_val, appendOwners_val, composeFiber_composeFiberCongr]
+  exact ForMathlib.finSigmaFinEquiv_congr hlen hcount _ _ _ _ (hu _) (hl _ _)
+
 /-- **Appended bundles of shift-matching bundles shift-match** under the address correspondence
 `τB` of the upper bundles and the owner correspondence
 `PreparedContraction.composeFiberCongr ρB ρA`, when the upper bundles shift-match under `τB` and
@@ -273,7 +340,7 @@ theorem Bundle.ShiftMatch.append (hu : Bundle.ShiftMatch ub ub' τB ρB)
       Bundle.lowerCounts bank' ub' lb' ⟨i, hi⟩ = Bundle.lowerCounts bank ub lb ⟨i, hlen ▸ hi⟩ := by
     rw [Bundle.lowerCounts_eq, Bundle.lowerCounts_eq, hu.owners_symm i (hlen ▸ hi) hi]
     exact congrArg (fun d : LocalData => d.recipe.oldOut.length) (hl _).data
-  refine ⟨?_, hu.order, fun u => ?_⟩
+  refine ⟨?_, hu.order, Bundle.OwnersShift.append bank bank' hu.owners fun mid => (hl mid).owners⟩
   · change LocalData.append ub'.data (Bundle.lowers bank' ub' lb')
       (Bundle.appendRoute bank' ub' lb') = _
     rw [hu.data]
@@ -289,10 +356,6 @@ theorem Bundle.ShiftMatch.append (hu : Bundle.ShiftMatch ub ub' τB ρB)
       cases decode v (ub.order.symm (Fin.cast hfields i)) with
       | none => rfl
       | some p => simp [hu.owners, (hl p.1).order]
-  · change (Bundle.appendOwners bank' ub' lb' (composeFiberCongr ρB ρA u) : ℕ) =
-      Bundle.appendOwners bank ub lb u
-    rw [appendOwners_val, appendOwners_val, composeFiber_composeFiberCongr]
-    exact ForMathlib.finSigmaFinEquiv_congr hlen hcount _ _ _ _ (hu.owners _) ((hl _).owners _)
 
 end Append
 

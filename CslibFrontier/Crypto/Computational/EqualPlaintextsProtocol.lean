@@ -10,15 +10,21 @@ module
 public import CslibFrontier.Crypto.Computational.ChaumPedersenProtocol
 public import CslibFrontier.Crypto.Computational.ChaumPedersenProtocol.Verifier
 public import CslibFrontier.Crypto.Computational.DiffieHellman
+public import CslibFrontier.Crypto.Computational.DiffieHellman.Order
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Decodable
 public import CslibFrontier.Crypto.Computational.DiscreteLog.WordSub
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.EqualPlaintexts
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.FiatShamirNIZK
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.LanguageReduction.Efficient
 import CslibFrontier.Computability.Interactive.Security.Oracle
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Foundations.Data.ZMod.NatCast
+import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Computational equal-plaintexts Sigma protocol, ROM NIZK, and re-encryption security
@@ -36,8 +42,8 @@ and false-statement soundness steps using the uncertified `OracleComp` simulator
 and uncertified rewinding extractors; asymptotic Definitions 20.4–20.5 remain open in `#5293` and
 `#5767`), and an original (not cited from `[BonehShoup2023]`) word-level ElGamal re-encryption and
 interactive honest-verifier proof indistinguishability theorem under `DDH` over
-`DecodablePrimeOrderGroupFamily` (sampling a fresh challenge `c ← sampleExp n d`, not a
-Fiat–Shamir hash).
+`DecodablePrimeOrderGroupFamily` (sampling nonzero key, re-encryption, commitment-nonce, and
+challenge exponents via `sampleNonzeroExp n d`, not a Fiat-Shamir hash).
 
 ## Main definitions
 
@@ -85,12 +91,19 @@ Fiat–Shamir hash).
   Definition 20.6 computational special HVZK transferred from `chaumPedersenProbFamily`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.equalPlaintextsProbFamily_fiatShamirNIZK_complete`:
   lazy-ROM Fiat–Shamir NIZK completeness for the fair-coin prover.
-* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.isPPT_equalPlaintextsReencryptToDDH`,
+* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.mem_support_reencryptHonestProof`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.verify_of_mem_support_reencryptHonestProof`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.mem_support_reencryptSimProof`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.verify_of_mem_support_reencryptSimProof`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.reencryptRealGame_eq_pure_false_of_guess`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.isPPT_equalPlaintextsReencryptToDDH`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_equalPlaintextsReencrypt_le_ddh`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.DDH.equalPlaintextsReencrypt` (**original**):
-  under `DDH`, no uniform strict-PPT adversary distinguishes a re-encrypted ciphertext paired with
-  an interactive honest-verifier fair-coin proof (`c ← sampleExp n d`) from an independent random
-  ciphertext pair paired with a simulated proof.
+  non-identity commitment/key/re-encryption support invariants, honest and simulated verification
+  completeness, and `DDH`-based indistinguishability between a nonzero re-encrypted ciphertext
+  paired with an interactive honest-verifier nonzero-nonce fair-coin proof
+  (`r, c ← sampleNonzeroExp n d`) and an independent random ciphertext pair paired with a
+  non-identity simulated proof.
 
 ## Steps toward Theorems 20.2 and 20.3
 
@@ -848,40 +861,53 @@ variable {F} in
       (fun x => A.guess x.1 x.2)
 
 /-- Interactive honest-verifier fair-coin `equalPlaintexts` transcript on words from witness scalar
-`βNat`, sampling a fresh random challenge `c ← sampleExp n d` (not a Fiat–Shamir NIZK hash). -/
+`βNat`, sampling nonzero commitment nonce `r ← sampleNonzeroExp n d` and nonzero challenge
+`c ← sampleNonzeroExp n d` (not a Fiat-Shamir NIZK hash). Excluding `r = 0` prevents passive exact
+witness recovery `β = z * c⁻¹ mod q` from `t₁ = encode 0`. -/
 @[expose] noncomputable def reencryptHonestProof (n : ℕ) (d : F.Desc)
     (stmt : WordEqualPlaintextsStatement) (βNat : ℕ) :
     ProbComp WordEqualPlaintextsProof := do
-  let com ← F.equalPlaintextsCommitWord ((n, d), encWordEqualPlaintextsStatement stmt)
-  let c ← F.sampleExp n d
+  let r ← F.sampleNonzeroExp n d
+  let c ← F.sampleNonzeroExp n d
+  let t₁ := F.smul (d, r, F.encode d (F.generator d))
+  let t₂ := F.smul (d, r, stmt.pk)
   let cW := (c % F.order d).bits
-  let zW := F.schnorrRespondBits (d, (βNat % F.order d).bits, com.2, cW)
-  return ⟨undelimit com.1, dropDelimited com.1, cW, zW⟩
+  let zW := F.schnorrRespondBits (d, (βNat % F.order d).bits, (r % F.order d).bits, cW)
+  return ⟨t₁, t₂, cW, zW⟩
 
 /-- Witness-free simulated interactive `equalPlaintexts` transcript on words using
-`equalPlaintextsSimulateWord`, sampling a fresh random challenge `c ← sampleExp n d` (not a
-Fiat–Shamir NIZK hash). -/
+`equalPlaintextsSimulateWord` with a fresh nonzero challenge `c ← sampleNonzeroExp n d` (not a
+Fiat-Shamir NIZK hash). Whenever the simulated generator commitment hits `F.encode d 0`, shifts the
+response by `+1 mod q` (updating `(t₁, t₂)` to `(g, t₂ + pk)`) so every simulated transcript stays
+accepting and has non-identity generator commitment `t₁ ≠ F.encode d 0`. -/
 @[expose] noncomputable def reencryptSimProof (n : ℕ) (d : F.Desc)
     (stmt : WordEqualPlaintextsStatement) : ProbComp WordEqualPlaintextsProof := do
-  let c ← F.sampleExp n d
+  let c ← F.sampleNonzeroExp n d
   let cW := (c % F.order d).bits
   let tz ← F.equalPlaintextsSimulateWord ((n, d), encWordEqualPlaintextsStatement stmt, cW)
-  return ⟨undelimit tz.1, dropDelimited tz.1, cW, tz.2⟩
+  let t₁ := undelimit tz.1
+  let t₂ := dropDelimited tz.1
+  if t₁ == F.encode d 0 then
+    return ⟨F.encode d (F.generator d), F.add (d, t₂, stmt.pk), cW,
+      ((ofBits tz.2 + 1) % F.order d).bits⟩
+  else
+    return ⟨t₁, t₂, cW, tz.2⟩
 
 /-- **Original** word-level ElGamal ciphertext re-encryption experiment (real world, not cited
-from `[BonehShoup2023]`): draws `α ← sampleExp`, lets `A.choose` pick `ct₀`, aborts with `false`
-if `ct₀` has non-canonical components, re-encrypts `ct₀` with `β ← sampleExp`, runs the
-interactive honest-verifier fair-coin prover on witness `-β` with a fresh challenge
-`c ← sampleExp n d`, and passes `(ct₀, ct₁, proof)` to `A.guess`. -/
+from `[BonehShoup2023]`): draws nonzero key exponent `α ← sampleNonzeroExp`, lets `A.choose` pick
+`ct₀`, aborts with `false` if `ct₀` has non-canonical components, re-encrypts `ct₀` with nonzero
+randomness `β ← sampleNonzeroExp`, runs the interactive honest-verifier fair-coin prover on witness
+`-β` with nonzero commitment nonce and challenge `r, c ← sampleNonzeroExp n d`, and passes
+`(ct₀, ct₁, proof)` to `A.guess`. -/
 @[expose] noncomputable def equalPlaintextsReencryptRealGame (setup : ℕ → PMF F.Desc)
     (A : WordEqualPlaintextsReencryptAdversary F) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
-    let α ← F.sampleExp n d
+    let α ← F.sampleNonzeroExp n d
     let pk := (α : ZMod (F.order d)) • F.generator d
     let pkW := F.encode d pk
     let (ct₀, state) ← A.choose n (d, pkW)
     if F.isElem (d, ct₀.v) && F.isElem (d, ct₀.e) then
-      let β ← F.sampleExp n d
+      let β ← F.sampleNonzeroExp n d
       let ct₁ : WordElGamalCiphertext :=
         ⟨F.add (d, ct₀.v, F.encode d ((β : ZMod (F.order d)) • F.generator d)),
           F.add (d, ct₀.e, F.encode d ((β : ZMod (F.order d)) • pk))⟩
@@ -892,14 +918,14 @@ interactive honest-verifier fair-coin prover on witness `-β` with a fresh chall
       return false
 
 /-- **Original** word-level ElGamal ciphertext re-encryption experiment (ideal/simulated world, not
-cited from `[BonehShoup2023]`): draws `α`, lets `A.choose` pick `ct₀`, checks canonical
-membership, samples an independent random ciphertext pair `ct₁ = (v₁ • g, e₁ • g)` via
-`sampleExp`, runs the witness-free interactive transcript simulator `reencryptSimProof`, and passes
-`(ct₀, ct₁, proof)` to `A.guess`. -/
+cited from `[BonehShoup2023]`): draws nonzero `α ← sampleNonzeroExp`, lets `A.choose` pick `ct₀`,
+checks canonical membership, samples an independent random ciphertext pair `ct₁ = (v₁ • g, e₁ • g)`
+via `sampleExp`, runs the witness-free interactive transcript simulator `reencryptSimProof`, and
+passes `(ct₀, ct₁, proof)` to `A.guess`. -/
 @[expose] noncomputable def equalPlaintextsReencryptSimGame (setup : ℕ → PMF F.Desc)
     (A : WordEqualPlaintextsReencryptAdversary F) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
-    let α ← F.sampleExp n d
+    let α ← F.sampleNonzeroExp n d
     let pkW := F.encode d ((α : ZMod (F.order d)) • F.generator d)
     let (ct₀, state) ← A.choose n (d, pkW)
     if F.isElem (d, ct₀.v) && F.isElem (d, ct₀.e) then
@@ -912,6 +938,264 @@ membership, samples an independent random ciphertext pair `ct₁ = (v₁ • g, 
       A.guess n ⟨state, d, pkW, ct₀, ct₁, proof⟩
     else
       return false
+
+private def reencryptSimRaw (d : F.Desc) (pk : F.Carrier d)
+    (ct₀ ct₁ : F.Carrier d × F.Carrier d) (cZ z : ZMod (F.order d)) :
+    WordEqualPlaintextsProof :=
+  ⟨F.encode d (z • F.generator d - cZ • (ct₀.1 - ct₁.1)),
+    F.encode d (z • pk - cZ • (ct₀.2 - ct₁.2)),
+    F.encScalar d cZ, F.encScalar d z⟩
+
+private def reencryptShiftZero (d : F.Desc) (pkW : List Bool)
+    (p : WordEqualPlaintextsProof) : WordEqualPlaintextsProof :=
+  if p.t₁ == F.encode d 0 then
+    ⟨F.encode d (F.generator d), F.add (d, p.t₂, pkW), p.challenge,
+      ((ofBits p.response + 1) % F.order d).bits⟩
+  else p
+
+private theorem eval_reencryptSimProof_body (n : ℕ) (d : F.Desc) (pk : F.Carrier d)
+    (ct₀ ct₁ : F.Carrier d × F.Carrier d) (c : ℕ) :
+    let stmt : WordEqualPlaintextsStatement :=
+      ⟨F.encode d pk, ⟨F.encode d ct₀.1, F.encode d ct₀.2⟩,
+        ⟨F.encode d ct₁.1, F.encode d ct₁.2⟩⟩
+    let cW := (c % F.order d).bits
+    (ProbComp.eval (F.equalPlaintextsSimulateWord
+        ((n, d), encWordEqualPlaintextsStatement stmt, cW))).bind (fun tz =>
+      if (undelimit tz.1 == F.encode d 0) = true then
+        PMF.pure ⟨F.encode d (F.generator d), F.add (d, dropDelimited tz.1, stmt.pk), cW,
+          ((ofBits tz.2 + 1) % F.order d).bits⟩
+      else PMF.pure ⟨undelimit tz.1, dropDelimited tz.1, cW, tz.2⟩) =
+    ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))).map
+      (fun z => F.reencryptShiftZero d (F.encode d pk)
+        (F.reencryptSimRaw d pk ct₀ ct₁ (c : ZMod (F.order d)) z)) := by
+  intro stmt cW
+  have hc : F.equalPlaintextsEncoding.challenge (n, d) (c : ZMod (F.order d)) = cW := by
+    simp [equalPlaintextsEncoding, Encoding.withStatement, chaumPedersenEncoding, encScalar,
+      ZMod.val_natCast, cW]
+  rw [show encWordEqualPlaintextsStatement stmt =
+      F.equalPlaintextsEncoding.statement (n, d) (pk, ct₀, ct₁) from rfl,
+    ← hc, F.eval_equalPlaintextsSimulateWord]
+  simp only [equalPlaintextsSimulator, chaumPedersenSimulator, equalPlaintextsTriple,
+    ProbComp.eval_map, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+  refine congrArg (PMF.bind _) (funext fun s => ?_)
+  simp only [Prod.map_apply, reencryptShiftZero, reencryptSimRaw, equalPlaintextsEncoding,
+    Encoding.withStatement, chaumPedersenEncoding, undelimit_encProd, dropDelimited_encProd,
+    encodeEmbedding, encScalar, Function.Embedding.coeFn_mk, encNat_apply, ZMod.val_natCast, stmt]
+  split_ifs <;> rfl
+
+/-- Every transcript in the support of `reencryptHonestProof` has non-identity generator commitment
+`t₁ ≠ F.encode d 0` and nonzero challenge `(ofBits challenge : ZMod (F.order d)) ≠ 0`, and for any
+non-identity encoded public key `pk ≠ 0`, non-identity second commitment `t₂ ≠ F.encode d 0`. -/
+theorem mem_support_reencryptHonestProof (n : ℕ) (d : F.Desc)
+    (stmt : WordEqualPlaintextsStatement) (βNat : ℕ) {p : WordEqualPlaintextsProof}
+    (hp : p ∈ (ProbComp.eval (F.reencryptHonestProof n d stmt βNat)).support) :
+    p.t₁ ≠ F.encode d 0 ∧
+      (ofBits p.challenge : ZMod (F.order d)) ≠ 0 ∧
+      (∀ pk : F.Carrier d, stmt.pk = F.encode d pk → pk ≠ 0 → p.t₂ ≠ F.encode d 0) := by
+  let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  supp_cases hp [reencryptHonestProof] with ⟨r, hr, c, hc, rfl⟩
+  have hr0 : (r : ZMod (F.order d)) ≠ 0 :=
+    F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr
+  have hc0 : (c : ZMod (F.order d)) ≠ 0 :=
+    F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hc
+  refine ⟨?_, ?_, fun pk hpk hpk0 => ?_⟩
+  · dsimp only
+    rw [F.smul_encode, (F.encode_injective d).ne_iff, smul_ne_zero_iff]
+    exact ⟨hr0, F.generator_ne_zero d⟩
+  · simpa only [ofBits_bits, ZMod.natCast_mod] using hc0
+  · dsimp only
+    rw [hpk, F.smul_encode, (F.encode_injective d).ne_iff, smul_ne_zero_iff]
+    exact ⟨hr0, hpk0⟩
+
+/-- Every transcript in the support of `reencryptHonestProof` on a canonically encoded valid
+statement passes `equalPlaintextsVerifyWord`. -/
+theorem verify_of_mem_support_reencryptHonestProof (n : ℕ) (d : F.Desc)
+    (pk : F.Carrier d) (ct₀ ct₁ : F.Carrier d × F.Carrier d) (βNat : ℕ)
+    (hrel : equalPlaintextsRelation (F.generator d) (βNat : ZMod (F.order d)) (pk, ct₀, ct₁))
+    {p : WordEqualPlaintextsProof}
+    (hp : p ∈ (ProbComp.eval (F.reencryptHonestProof n d
+      ⟨F.encode d pk, ⟨F.encode d ct₀.1, F.encode d ct₀.2⟩,
+        ⟨F.encode d ct₁.1, F.encode d ct₁.2⟩⟩ βNat)).support) :
+    F.toPrimeOrderGroupFamily.equalPlaintextsVerifyWord F.toCanonicalElemMembership
+      ((n, d),
+        encWordEqualPlaintextsStatement
+          ⟨F.encode d pk, ⟨F.encode d ct₀.1, F.encode d ct₀.2⟩,
+            ⟨F.encode d ct₁.1, F.encode d ct₁.2⟩⟩,
+        encProd encBits encBits (p.t₁, p.t₂), p.challenge, p.response) = true := by
+  supp_cases hp [reencryptHonestProof] with ⟨r, -, c, -, rfl⟩
+  dsimp only
+  let rZ : ZMod (F.order d) := r
+  let cZ : ZMod (F.order d) := c
+  let βZ : ZMod (F.order d) := βNat
+  have hcom : encProd encBits encBits
+      (F.smul (d, r, F.encode d (F.generator d)), F.smul (d, r, F.encode d pk)) =
+      F.equalPlaintextsEncoding.commitment (n, d) (rZ • F.generator d, rZ • pk) := by
+    simp only [F.smul_encode, equalPlaintextsEncoding, Encoding.withStatement,
+      chaumPedersenEncoding, encProd_apply, encBits_apply, encodeEmbedding,
+      Function.Embedding.coeFn_mk]
+    rfl
+  have hchal : (c % F.order d).bits = F.equalPlaintextsEncoding.challenge (n, d) cZ := by
+    simp [equalPlaintextsEncoding, Encoding.withStatement, chaumPedersenEncoding, encScalar,
+      ZMod.val_natCast, cZ]
+  have hresp : F.schnorrRespondBits (d, (βNat % F.order d).bits, (r % F.order d).bits,
+        (c % F.order d).bits) =
+      F.equalPlaintextsEncoding.response (n, d) (rZ + cZ * βZ) := by
+    have hβ : (βNat % F.order d).bits = F.encScalar d βZ := by
+      simp [encScalar, ZMod.val_natCast, βZ]
+    have hr : (r % F.order d).bits = F.encScalar d rZ := by
+      simp [encScalar, ZMod.val_natCast, rZ]
+    rw [hβ, hr, hchal]
+    exact F.schnorrRespondBits_equalPlaintexts (n, d) βZ (pk, ct₀, ct₁) rZ cZ
+  rw [show encWordEqualPlaintextsStatement
+      ⟨F.encode d pk, ⟨F.encode d ct₀.1, F.encode d ct₀.2⟩,
+        ⟨F.encode d ct₁.1, F.encode d ct₁.2⟩⟩ =
+      F.equalPlaintextsEncoding.statement (n, d) (pk, ct₀, ct₁) from rfl,
+    hcom, hresp, hchal,
+    F.toPrimeOrderGroupFamily.verifierRealizedBy_equalPlaintextsVerifyWord
+      F.toCanonicalElemMembership]
+  change decide ((F.chaumPedersenFamily (n, d)).Accepts (equalPlaintextsTriple (pk, ct₀, ct₁))
+    (rZ • F.generator d, rZ • pk) cZ (rZ + cZ * βZ)) = true
+  rw [decide_eq_true_eq, chaumPedersenFamily, chaumPedersen_accepts_iff]
+  simp only [equalPlaintextsTriple, Function.Embedding.refl_apply, add_smul, mul_smul, βZ,
+    hrel.1, hrel.2, and_self]
+
+/-- Every transcript in the support of `reencryptSimProof` has non-identity generator commitment
+`t₁ ≠ F.encode d 0` and nonzero challenge `(ofBits challenge : ZMod (F.order d)) ≠ 0`. -/
+theorem mem_support_reencryptSimProof (n : ℕ) (d : F.Desc)
+    (stmt : WordEqualPlaintextsStatement) {p : WordEqualPlaintextsProof}
+    (hp : p ∈ (ProbComp.eval (F.reencryptSimProof n d stmt)).support) :
+    p.t₁ ≠ F.encode d 0 ∧ (ofBits p.challenge : ZMod (F.order d)) ≠ 0 := by
+  supp_cases hp [reencryptSimProof] with ⟨c, hc, tz, -, hp'⟩
+  have hc0 : (c : ZMod (F.order d)) ≠ 0 :=
+    F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hc
+  split_ifs at hp' with hzero
+  · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hp'
+    subst hp'
+    exact ⟨(F.encode_injective d).ne (F.generator_ne_zero d),
+      by simpa only [ofBits_bits, ZMod.natCast_mod] using hc0⟩
+  · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hp'
+    subst hp'
+    exact ⟨by simpa only [beq_iff_eq] using hzero,
+      by simpa only [ofBits_bits, ZMod.natCast_mod] using hc0⟩
+
+/-- Every transcript in the support of `reencryptSimProof` on any canonically encoded statement
+passes `equalPlaintextsVerifyWord`. -/
+theorem verify_of_mem_support_reencryptSimProof (n : ℕ) (d : F.Desc)
+    (pk : F.Carrier d) (ct₀ ct₁ : F.Carrier d × F.Carrier d) {p : WordEqualPlaintextsProof}
+    (hp : p ∈ (ProbComp.eval (F.reencryptSimProof n d
+      ⟨F.encode d pk, ⟨F.encode d ct₀.1, F.encode d ct₀.2⟩,
+        ⟨F.encode d ct₁.1, F.encode d ct₁.2⟩⟩)).support) :
+    F.toPrimeOrderGroupFamily.equalPlaintextsVerifyWord F.toCanonicalElemMembership
+      ((n, d),
+        encWordEqualPlaintextsStatement
+          ⟨F.encode d pk, ⟨F.encode d ct₀.1, F.encode d ct₀.2⟩,
+            ⟨F.encode d ct₁.1, F.encode d ct₁.2⟩⟩,
+        encProd encBits encBits (p.t₁, p.t₂), p.challenge, p.response) = true := by
+  simp only [reencryptSimProof, ProbComp.eval_bind, apply_ite ProbComp.eval,
+    ProbComp.eval_pure] at hp
+  rw [PMF.mem_support_bind_iff] at hp
+  obtain ⟨c, -, hp⟩ := hp
+  rw [F.eval_reencryptSimProof_body n d pk ct₀ ct₁ c, PMF.mem_support_map_iff] at hp
+  obtain ⟨z, -, rfl⟩ := hp
+  let cZ : ZMod (F.order d) := c
+  dsimp only [reencryptShiftZero, reencryptSimRaw]
+  split_ifs with hzero
+  · have hz0 : z • F.generator d - cZ • (ct₀.1 - ct₁.1) = 0 :=
+      F.encode_injective d (by simpa only [beq_iff_eq] using hzero)
+    have hresp1 : ((ofBits (F.encScalar d z) + 1) % F.order d).bits = F.encScalar d (z + 1) := by
+      simp only [encScalar, Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits]
+      congr 1
+      have : ((z.val + 1 : ℕ) : ZMod (F.order d)) = z + 1 := by
+        simp only [Nat.cast_add, Nat.cast_one, ZMod.natCast_zmod_val]
+      rw [← this, ZMod.val_natCast]
+    rw [F.add_encode, hresp1]
+    change F.toPrimeOrderGroupFamily.equalPlaintextsVerifyWord F.toCanonicalElemMembership
+      ((n, d), F.equalPlaintextsEncoding.statement (n, d) (pk, ct₀, ct₁),
+        F.equalPlaintextsEncoding.commitment (n, d)
+          (F.generator d, z • pk - cZ • (ct₀.2 - ct₁.2) + pk),
+        F.equalPlaintextsEncoding.challenge (n, d) cZ,
+        F.equalPlaintextsEncoding.response (n, d) (z + 1)) = true
+    rw [F.toPrimeOrderGroupFamily.verifierRealizedBy_equalPlaintextsVerifyWord
+      F.toCanonicalElemMembership]
+    change decide ((F.chaumPedersenFamily (n, d)).Accepts (equalPlaintextsTriple (pk, ct₀, ct₁))
+      (F.generator d, z • pk - cZ • (ct₀.2 - ct₁.2) + pk) cZ (z + 1)) = true
+    rw [decide_eq_true_eq, chaumPedersenFamily, chaumPedersen_accepts_iff]
+    simp only [equalPlaintextsTriple, Function.Embedding.refl_apply, add_smul, one_smul]
+    exact ⟨by rw [add_comm (F.generator d), ← sub_eq_zero.mp hz0], by abel⟩
+  · change F.toPrimeOrderGroupFamily.equalPlaintextsVerifyWord F.toCanonicalElemMembership
+      ((n, d), F.equalPlaintextsEncoding.statement (n, d) (pk, ct₀, ct₁),
+        F.equalPlaintextsEncoding.commitment (n, d)
+          (z • F.generator d - cZ • (ct₀.1 - ct₁.1), z • pk - cZ • (ct₀.2 - ct₁.2)),
+        F.equalPlaintextsEncoding.challenge (n, d) cZ,
+        F.equalPlaintextsEncoding.response (n, d) z) = true
+    rw [F.toPrimeOrderGroupFamily.verifierRealizedBy_equalPlaintextsVerifyWord
+      F.toCanonicalElemMembership]
+    change decide ((F.chaumPedersenFamily (n, d)).Accepts (equalPlaintextsTriple (pk, ct₀, ct₁))
+      (z • F.generator d - cZ • (ct₀.1 - ct₁.1), z • pk - cZ • (ct₀.2 - ct₁.2)) cZ z) = true
+    rw [decide_eq_true_eq, chaumPedersenFamily, chaumPedersen_accepts_iff]
+    simp only [equalPlaintextsTriple, Function.Embedding.refl_apply, sub_add_cancel, and_self]
+
+/-- Every guessing-stage input reaching `A.guess` in `equalPlaintextsReencryptRealGame` carries a
+non-identity public key, a strictly re-randomized ciphertext (`ct₁.v ≠ ct₀.v` and
+`ct₁.e ≠ ct₀.e`), and an accepting proof with non-identity commitments and nonzero challenge.
+Consequently, any adversary whose `guess` rejects all non-degenerate inputs outputs `false`
+identically (`PMF.pure false`). -/
+theorem reencryptRealGame_eq_pure_false_of_guess
+    (setup : ℕ → PMF F.Desc) (A : WordEqualPlaintextsReencryptAdversary F) (n : ℕ)
+    (hguess : ∀ inp : WordEqualPlaintextsReencryptGuessInput F,
+      inp.pk ≠ F.encode inp.desc 0 →
+      inp.ct₁.v ≠ inp.ct₀.v →
+      inp.ct₁.e ≠ inp.ct₀.e →
+      inp.proof.t₁ ≠ F.encode inp.desc 0 →
+      inp.proof.t₂ ≠ F.encode inp.desc 0 →
+      (ofBits inp.proof.challenge : ZMod (F.order inp.desc)) ≠ 0 →
+      F.toPrimeOrderGroupFamily.equalPlaintextsVerifyWord F.toCanonicalElemMembership
+        ((n, inp.desc),
+          encWordEqualPlaintextsStatement ⟨inp.pk, inp.ct₀, inp.ct₁⟩,
+          encProd encBits encBits (inp.proof.t₁, inp.proof.t₂),
+          inp.proof.challenge, inp.proof.response) = true →
+      ProbComp.eval (A.guess n inp) = PMF.pure false) :
+    F.equalPlaintextsReencryptRealGame setup A n = PMF.pure false := by
+  simp only [equalPlaintextsReencryptRealGame, Game.withSetup, pmf_norm, apply_ite ProbComp.eval]
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun d _ => ?_).trans
+    (PMF.bind_const _ _)
+  let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun α hα => ?_).trans
+    (PMF.bind_const _ _)
+  have hα0 : (α : ZMod (F.order d)) ≠ 0 :=
+    F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hα
+  have hpk0 : (α : ZMod (F.order d)) • F.generator d ≠ 0 :=
+    smul_ne_zero hα0 (F.generator_ne_zero d)
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun ⟨ct₀, state⟩ _ => ?_).trans
+    (PMF.bind_const _ _)
+  split_ifs with hv
+  · simp only [Bool.and_eq_true] at hv
+    obtain ⟨v₀, -, hv₀⟩ := F.exists_decode_eq_some_of_isElem hv.1
+    obtain ⟨e₀, -, he₀⟩ := F.exists_decode_eq_some_of_isElem hv.2
+    rcases ct₀ with ⟨vW, eW⟩
+    dsimp only at hv₀ he₀
+    subst hv₀
+    subst he₀
+    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun β hβ => ?_).trans
+      (PMF.bind_const _ _)
+    have hβ0 : (β : ZMod (F.order d)) ≠ 0 :=
+      F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hβ
+    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun p hp => ?_).trans
+      (PMF.bind_const _ _)
+    obtain ⟨ht1, hc0, ht2⟩ := F.mem_support_reencryptHonestProof n d _ _ hp
+    simp only [F.add_encode] at hp ⊢
+    have hrel : equalPlaintextsRelation (F.generator d)
+        ((F.order d - β % F.order d : ℕ) : ZMod (F.order d))
+        ((α : ZMod (F.order d)) • F.generator d, (v₀, e₀),
+          (v₀ + (β : ZMod (F.order d)) • F.generator d,
+            e₀ + (β : ZMod (F.order d)) • ((α : ZMod (F.order d)) • F.generator d))) := by
+      rw [ZMod.natCast_sub_mod_eq_neg]
+      exact equalPlaintextsRelation_reencrypt (F.generator d) _ (v₀, e₀) (β : ZMod (F.order d))
+    exact hguess _ ((F.encode_injective d).ne hpk0)
+      ((F.encode_injective d).ne (by simp [smul_ne_zero hβ0 (F.generator_ne_zero d)]))
+      ((F.encode_injective d).ne (by simp [smul_ne_zero hβ0 hpk0]))
+      ht1 (ht2 _ rfl hpk0) hc0 (F.verify_of_mem_support_reencryptHonestProof n d _ _ _ _ hrel hp)
+  · rfl
 
 /-- Typed `DDH` distinguisher built from `WordEqualPlaintextsReencryptAdversary`: shifts `ct₀` by
 `(u₁, u₂)` and simulates the interactive transcript without a witness. -/
@@ -943,16 +1227,6 @@ theorem isPPT_equalPlaintextsReencryptToDDH {A : WordEqualPlaintextsReencryptAdv
     CyclicGroupFamily.DDHDistinguisherFor.IsPPTWith, equalPlaintextsReencryptToDDH,
     reencryptSimProof]
 
-private theorem encScalar_sub_val_mod (d : F.Desc) (β : ZMod (F.order d)) :
-    ((F.order d - β.val) % F.order d).bits = F.encScalar d (-β) := by
-  simp only [encScalar, Function.Embedding.coeFn_mk, encNat_apply]
-  congr 1
-  by_cases h0 : β = 0
-  · simp [h0]
-  · have : NeZero β := ⟨h0⟩
-    rw [ZMod.val_neg_of_ne_zero β,
-      Nat.mod_eq_of_lt (Nat.sub_lt (F.prime_order d).pos (ZMod.val_pos.mpr h0))]
-
 private theorem reencryptProof_closeTo (n : ℕ) (d : F.Desc)
     (pk : F.Carrier d) (ct₀ : F.Carrier d × F.Carrier d) (β : ℕ) :
     let βZ : ZMod (F.order d) := β
@@ -963,38 +1237,52 @@ private theorem reencryptProof_closeTo (n : ℕ) (d : F.Desc)
     CloseTo
       (ProbComp.eval (reencryptHonestProof F n d ⟨pkW, ct₀W, ct₁W⟩ (F.order d - β % F.order d)))
       (ProbComp.eval (reencryptSimProof F n d ⟨pkW, ct₀W, ct₁W⟩))
-      ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      (((2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n : ℝ≥0)) : ℝ≥0∞) := by
   intro βZ pkW ct₀W ct₁ ct₁W
-  simp only [reencryptHonestProof, reencryptSimProof, pmf_norm]
+  let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  simp only [reencryptHonestProof, reencryptSimProof, pmf_norm, apply_ite ProbComp.eval]
+  rw [PMF.bind_comm]
   peel_binds c
-  have hc : F.equalPlaintextsEncoding.challenge (n, d) (c : ZMod (F.order d)) =
-      (c % F.order d).bits := by
-    simp [equalPlaintextsEncoding, Encoding.withStatement, chaumPedersenEncoding, encScalar,
-      ZMod.val_natCast]
-  rw [show encWordEqualPlaintextsStatement ⟨pkW, ct₀W, ct₁W⟩ =
-    F.equalPlaintextsEncoding.statement (n, d) (pk, ct₀, ct₁) from rfl,
-    ENNReal.coe_div (pow_ne_zero _ two_ne_zero), ENNReal.coe_ofNat, ENNReal.coe_pow,
-    ENNReal.coe_ofNat]
-  convert (F.closeTo_transcript_equalPlaintextsProbFamily_simulator (n, d)
-    (equalPlaintextsRelation_reencrypt (F.generator d) pk ct₀ βZ) (c : ZMod (F.order d))).map
-    fun tz => WordEqualPlaintextsProof.mk (F.encode d tz.1.1) (F.encode d tz.1.2)
-      (c % F.order d).bits (F.encScalar d tz.2) using 1
-  · rw [F.eval_equalPlaintextsCommitWord (n, d) (-βZ) (pk, ct₀, ct₁), PMF.bind_map,
-      ← PMF.bind_pure_comp]
-    simp only [equalPlaintextsCommit, equalPlaintextsProbFamily, linearProbFamily,
-      SigmaProtocol.transcript, SigmaProtocol.comap, chaumPedersenProbFamily, pmf_norm]
-    refine congrArg (PMF.bind _) (funext fun ⟨⟨_, _⟩, r⟩ => ?_)
-    simp only [equalPlaintextsEncoding, Encoding.withStatement, chaumPedersenEncoding,
-      encodeEmbedding, Function.Embedding.coeFn_mk, Prod.map_apply, undelimit_encProd,
-      dropDelimited_encProd, ← ZMod.val_natCast (n := F.order d) β, encScalar_sub_val_mod]
-    rw [← hc, F.schnorrRespondBits_equalPlaintexts (n, d) (-(β : ZMod (F.order d))) (pk, ct₀, ct₁)
-      r (c : ZMod (F.order d))]
-    rfl
-  · rw [← hc, F.eval_equalPlaintextsSimulateWord, PMF.bind_map, ← PMF.bind_pure_comp]
-    refine congrArg (PMF.bind _) (funext fun ⟨⟨_, _⟩, _⟩ => ?_)
-    simp only [Function.comp_def, Prod.map_apply, equalPlaintextsEncoding, Encoding.withStatement,
-      chaumPedersenEncoding, encodeEmbedding, Function.Embedding.coeFn_mk, undelimit_encProd,
-      dropDelimited_encProd]
+  let cZ : ZMod (F.order d) := c
+  let honestOf (r : ZMod (F.order d)) : WordEqualPlaintextsProof :=
+    ⟨F.encode d (r • F.generator d), F.encode d (r • pk), F.encScalar d cZ,
+      F.encScalar d (r + cZ * (-βZ))⟩
+  have hmid : (PMF.uniformOfFintype (ZMod (F.order d))).map honestOf =
+      (PMF.uniformOfFintype (ZMod (F.order d))).map (F.reencryptSimRaw d pk ct₀ ct₁ cZ) := by
+    conv_rhs =>
+      rw [← PMF.uniformOfFintype_map_equiv (Equiv.addRight (cZ * (-βZ))), PMF.map_comp]
+    refine congrArg (PMF.map · _) (funext fun r => ?_)
+    simp only [Function.comp_def, Equiv.coe_addRight, honestOf, reencryptSimRaw, ct₁,
+      sub_add_cancel_left, WordEqualPlaintextsProof.mk.injEq, and_true]
+    exact ⟨congrArg (F.encode d) (by module), congrArg (F.encode d) (by module)⟩
+  have hshift := CloseTo.map_of_bad (PMF.uniformOfFintype (ZMod (F.order d))) {cZ * (-βZ)}
+    (F.reencryptSimRaw d pk ct₀ ct₁ cZ)
+    (F.reencryptShiftZero d pkW ∘ F.reencryptSimRaw d pk ct₀ ct₁ cZ) fun z _ hz => by
+      have hne : (F.reencryptSimRaw d pk ct₀ ct₁ cZ z).t₁ ≠ F.encode d 0 := by
+        simp only [reencryptSimRaw, ct₁, sub_add_cancel_left, (F.encode_injective d).ne_iff]
+        rw [show z • F.generator d - cZ • (-(βZ • F.generator d)) =
+          (z - cZ * (-βZ)) • F.generator d by module, smul_ne_zero_iff]
+        exact ⟨sub_ne_zero.mpr (by simpa only [Set.mem_singleton_iff] using hz),
+          F.generator_ne_zero d⟩
+      simp only [Function.comp_def, reencryptShiftZero, beq_eq_false_iff_ne.mpr hne,
+        Bool.false_eq_true, ↓reduceIte]
+  rw [F.eval_reencryptSimProof_body n d pk ct₀ ct₁ c]
+  have h1 := ((F.closeTo_sampleNonzeroExp_uniform n d).symm).map honestOf
+  rw [hmid] at h1
+  convert ((h1.trans hshift).trans ((F.closeTo_uniform_sampleExp n d).map _)).mono (le_of_eq ?_)
+    using 1
+  · rw [PMF.map_comp, ← PMF.bind_pure_comp]
+    refine congrArg (PMF.bind _) (funext fun r => congrArg PMF.pure ?_)
+    have hsc (k : ℕ) : (k % F.order d).bits = F.encScalar d (k : ZMod (F.order d)) := by
+      simp [encScalar, ZMod.val_natCast]
+    simp only [Function.comp_def, honestOf, pkW, F.smul_encode, hsc, ZMod.natCast_sub_mod_eq_neg]
+    congr 1
+    exact F.schnorrRespondBits_equalPlaintexts (n, d) (-βZ) (pk, ct₀, ct₁) (r : ZMod (F.order d)) cZ
+  · rfl
+  · rw [PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply, ZMod.card,
+      ← ENNReal.coe_natCast, ← ENNReal.coe_inv (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero),
+      ← ENNReal.coe_add, ← ENNReal.coe_add]
+    exact congrArg ENNReal.ofNNReal (by ring)
 
 private noncomputable def reencryptSimBody (A : WordEqualPlaintextsReencryptAdversary F)
     (n : ℕ) (d : F.Desc) (pk : F.Carrier d) (u₁ u₂ : F.Carrier d) : Game :=
@@ -1011,12 +1299,12 @@ private noncomputable def reencryptSimBody (A : WordEqualPlaintextsReencryptAdve
 private theorem reencryptReal_simHop_le (A : WordEqualPlaintextsReencryptAdversary F)
     (n : ℕ) (d : F.Desc) :
     Game.advantage
-      ((ProbComp.eval (F.sampleExp n d)).bind fun α =>
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).bind fun α =>
         let pk := (α : ZMod (F.order d)) • F.generator d
         let pkW := F.encode d pk
         (ProbComp.eval (A.choose n (d, pkW))).bind fun (ct₀, state) =>
           if F.isElem (d, ct₀.v) && F.isElem (d, ct₀.e) then
-            (ProbComp.eval (F.sampleExp n d)).bind fun β =>
+            (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun β =>
               let ct₁ : WordElGamalCiphertext :=
                 ⟨F.add (d, ct₀.v, F.encode d ((β : ZMod (F.order d)) • F.generator d)),
                   F.add (d, ct₀.e, F.encode d ((β : ZMod (F.order d)) • pk))⟩
@@ -1025,12 +1313,12 @@ private theorem reencryptReal_simHop_le (A : WordEqualPlaintextsReencryptAdversa
                   ProbComp.eval (A.guess n ⟨state, d, pkW, ct₀, ct₁, proof⟩)
           else
             PMF.pure false)
-      ((ProbComp.eval (F.sampleExp n d)).bind fun α =>
-        (ProbComp.eval (F.sampleExp n d)).bind fun β =>
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).bind fun α =>
+        (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun β =>
           reencryptSimBody F A n d ((α : ZMod (F.order d)) • F.generator d)
             ((β : ZMod (F.order d)) • F.generator d)
             ((β : ZMod (F.order d)) • ((α : ZMod (F.order d)) • F.generator d))) ≤
-      2 / 2 ^ n := by
+      2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n := by
   refine Game.closeTo_iff_advantage_le.mp ?_
   dsimp only [reencryptSimBody]
   peel_binds α p
@@ -1100,13 +1388,14 @@ private theorem reencryptSim_sampleExp_le (A : WordEqualPlaintextsReencryptAdver
     Game.advantage
       (ProbComp.eval
         (ddhRandomExperiment (F.order d) (F.generator d) (F.equalPlaintextsReencryptToDDH A n d)))
-      ((ProbComp.eval (F.sampleExp n d)).bind fun α =>
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).bind fun α =>
         F.reencryptSimTail A n d false (α : ZMod (F.order d))) ≤
-      3 / 2 ^ n := by
+      (F.order d : ℝ≥0)⁻¹ + 3 / 2 ^ n := by
   rw [F.reencryptSim_ddhRandom_eq A n d, Game.advantage_comm]
   game_trans [(PMF.uniformOfFintype (ZMod (F.order d))).bind
     (F.reencryptSimTail A n d false)] using [
-    F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d (F.reencryptSimTail A n d false),
+    F.toPrimeOrderGroupFamily.advantage_bind_sampleNonzeroExp_le n d
+      (F.reencryptSimTail A n d false),
     show Game.advantage _ _ ≤ 2 / 2 ^ n by
       peel_binds α
       simp only [reencryptSimTail, Bool.false_eq_true, ↓reduceIte]
@@ -1117,9 +1406,11 @@ private theorem reencryptSim_sampleExp_le (A : WordEqualPlaintextsReencryptAdver
       · simp only [Game.advantage_self, zero_le]]
 
 /-- Concrete `DDH` reduction bound for word-level ElGamal ciphertext re-encryption accompanied by
-an honest fair-coin `equalPlaintexts` proof: distinguishing real re-encryption + honest proof from
-an independent random ciphertext pair + simulated proof exceeds the `DDH` advantage of
-`equalPlaintextsReencryptToDDH A` by at most `7 / 2 ^ n`. -/
+an honest nonzero-nonce fair-coin `equalPlaintexts` proof: distinguishing real re-encryption +
+honest proof from an independent random ciphertext pair + non-identity simulated proof exceeds the
+`DDH` advantage of `equalPlaintextsReencryptToDDH A` by at most `10` times the `DDH` advantage of
+`ddhZeroDistinguisher` (bounding the expected inverse group order from nonzero-exponent sampling)
+plus `7 / 2 ^ n`. -/
 theorem advantage_equalPlaintextsReencrypt_le_ddh (setup : ℕ → PMF F.Desc)
     (A : WordEqualPlaintextsReencryptAdversary F) (n : ℕ) :
     Game.advantage (F.equalPlaintextsReencryptRealGame setup A n)
@@ -1127,34 +1418,72 @@ theorem advantage_equalPlaintextsReencrypt_le_ddh (setup : ℕ → PMF F.Desc)
       Game.advantage
         (F.toPrimeOrderGroupFamily.ddhRealGame setup (F.equalPlaintextsReencryptToDDH A) n)
         (F.toPrimeOrderGroupFamily.ddhRandomGame setup (F.equalPlaintextsReencryptToDDH A) n) +
+        10 * Game.advantage
+          (F.toPrimeOrderGroupFamily.ddhRealGame setup
+            (PrimeOrderGroupFamily.ddhZeroDistinguisher F.toPrimeOrderGroupFamily) n)
+          (F.toPrimeOrderGroupFamily.ddhRandomGame setup
+            (PrimeOrderGroupFamily.ddhZeroDistinguisher F.toPrimeOrderGroupFamily) n) +
         7 / 2 ^ n := by
   let D := F.equalPlaintextsReencryptToDDH A
-  game_trans [F.toPrimeOrderGroupFamily.ddhRealGame setup D n,
-    F.toPrimeOrderGroupFamily.ddhRandomGame setup D n] using [
-    show Game.advantage _ _ ≤ 4 / 2 ^ n by
-      simp only [PrimeOrderGroupFamily.ddhRealGame_eq, equalPlaintextsReencryptRealGame,
-        Game.withSetup, pmf_norm, apply_ite ProbComp.eval]
-      peel_binds d
-      game_trans using [F.reencryptReal_simHop_le A n d, show Game.advantage _ _ ≤ 2 / 2 ^ n by
+  have hreal :
+      Game.advantage (F.equalPlaintextsReencryptRealGame setup A n)
+        (F.toPrimeOrderGroupFamily.ddhRealGame setup D n) ≤
+        4 / 2 ^ n + 4 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
+    simp only [PrimeOrderGroupFamily.ddhRealGame_eq, equalPlaintextsReencryptRealGame,
+      Game.withSetup, pmf_norm, apply_ite ProbComp.eval]
+    refine F.toPrimeOrderGroupFamily.advantage_bind_le_add_mul_expected_inv_order
+      (setup n) (4 / 2 ^ n) 4 _ _ fun d _ => ?_
+    game_trans using [F.reencryptReal_simHop_le A n d,
+      show Game.advantage _ _ ≤ 2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n by
         rw [eval_ddhRealExperiment]
         simpa only [D, equalPlaintextsReencryptToDDH, reencryptSimBody, pmf_norm,
           apply_ite ProbComp.eval, smul_smul, mul_comm] using
-          F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_pair_le n d fun α β =>
+          F.toPrimeOrderGroupFamily.advantage_bind_sampleNonzeroExp_pair_le n d fun α β =>
             reencryptSimBody F A n d (α • F.generator d) (β • F.generator d)
-              (β • (α • F.generator d))],
-    le_rfl,
-    show Game.advantage _ _ ≤ 3 / 2 ^ n by
-      simp only [PrimeOrderGroupFamily.ddhRandomGame_eq, equalPlaintextsReencryptSimGame,
-        Game.withSetup, pmf_norm, apply_ite ProbComp.eval]
-      peel_binds d
-      exact F.reencryptSim_sampleExp_le A n d]
+              (β • (α • F.generator d))]
+  have hsim :
+      Game.advantage (F.toPrimeOrderGroupFamily.ddhRandomGame setup D n)
+        (F.equalPlaintextsReencryptSimGame setup A n) ≤
+        3 / 2 ^ n + 1 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
+    simp only [PrimeOrderGroupFamily.ddhRandomGame_eq, equalPlaintextsReencryptSimGame,
+      Game.withSetup, pmf_norm, apply_ite ProbComp.eval]
+    refine F.toPrimeOrderGroupFamily.advantage_bind_le_add_mul_expected_inv_order
+      (setup n) (3 / 2 ^ n) 1 _ _ fun d _ => by
+        simpa only [D, reencryptSimTail, reencryptGuessTail, Bool.false_eq_true, ↓reduceIte,
+          one_mul, add_comm] using F.reencryptSim_sampleExp_le A n d
+  have hinv :=
+    F.toPrimeOrderGroupFamily.expected_inv_order_le_two_mul_advantage_ddh setup n
+  have htri :
+      Game.advantage (F.equalPlaintextsReencryptRealGame setup A n)
+          (F.equalPlaintextsReencryptSimGame setup A n) ≤
+        Game.advantage (F.toPrimeOrderGroupFamily.ddhRealGame setup D n)
+          (F.toPrimeOrderGroupFamily.ddhRandomGame setup D n) +
+          5 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 7 / 2 ^ n := by
+    game_trans [F.toPrimeOrderGroupFamily.ddhRealGame setup D n,
+      F.toPrimeOrderGroupFamily.ddhRandomGame setup D n] using [hreal, le_rfl, hsim]
+  refine htri.trans ?_
+  have h5 : 5 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal ≤
+      10 * Game.advantage
+        (F.toPrimeOrderGroupFamily.ddhRealGame setup
+          (PrimeOrderGroupFamily.ddhZeroDistinguisher F.toPrimeOrderGroupFamily) n)
+        (F.toPrimeOrderGroupFamily.ddhRandomGame setup
+          (PrimeOrderGroupFamily.ddhZeroDistinguisher F.toPrimeOrderGroupFamily) n) := by
+    calc 5 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal
+        ≤ 5 * (2 * Game.advantage
+            (F.toPrimeOrderGroupFamily.ddhRealGame setup
+              (PrimeOrderGroupFamily.ddhZeroDistinguisher F.toPrimeOrderGroupFamily) n)
+            (F.toPrimeOrderGroupFamily.ddhRandomGame setup
+              (PrimeOrderGroupFamily.ddhZeroDistinguisher F.toPrimeOrderGroupFamily) n)) :=
+          mul_le_mul_of_nonneg_left hinv zero_le
+      _ = _ := by ring
+  gcongr
 
 /-- **Original re-encryption + interactive honest-verifier proof witness security under `DDH`**
 (not cited from `[BonehShoup2023]`): for any decodable prime-order group family satisfying
-`DDH setup`, no uniform strict-PPT adversary distinguishes a re-encrypted ElGamal ciphertext paired
-with an interactive honest-verifier fair-coin `equalPlaintexts` transcript (`c ← sampleExp n d`, not
-a Fiat–Shamir NIZK proof) from an independent random ciphertext pair paired with a simulated
-transcript. -/
+`DDH setup`, no uniform strict-PPT adversary distinguishes a nonzero re-encrypted ElGamal
+ciphertext paired with an interactive honest-verifier nonzero-nonce fair-coin `equalPlaintexts`
+transcript (`r, c ← sampleNonzeroExp n d`, not a Fiat-Shamir NIZK proof) from an independent random
+ciphertext pair paired with a non-identity simulated transcript. -/
 theorem DDH.equalPlaintextsReencrypt {F : DecodablePrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
     (hDDH : F.toPrimeOrderGroupFamily.DDH setup)
     {A : WordEqualPlaintextsReencryptAdversary F} (hA : A.IsPPT) :
@@ -1162,6 +1491,7 @@ theorem DDH.equalPlaintextsReencrypt {F : DecodablePrimeOrderGroupFamily} {setup
       Game.advantage (F.equalPlaintextsReencryptRealGame setup A n)
         (F.equalPlaintextsReencryptSimGame setup A n) := by
   have := hDDH _ (F.isPPT_equalPlaintextsReencryptToDDH hA)
+  have := hDDH _ (PrimeOrderGroupFamily.isPPT_ddhZeroDistinguisher F.toPrimeOrderGroupFamily)
   negligible using F.advantage_equalPlaintextsReencrypt_le_ddh setup A
 
 end DecodablePrimeOrderGroupFamily

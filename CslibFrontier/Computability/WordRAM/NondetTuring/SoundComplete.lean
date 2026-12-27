@@ -53,20 +53,20 @@ private theorem next_of_checkInstr_and_load {r : ℕ} {w : ℕ} {p : Program .ad
     | op o =>
       cases o with
       | const d v =>
-        simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+        simp only [checkInstr_const, Bool.and_eq_true, decide_eq_true_eq] at hchk
         simp only [Op.eval_const, Data.put_of_fits hchk.1.1, snapMem, hprev_eq, hp]
         exact congrArg Outcome.next (by ext <;> simp [hchk.1.2, hchk.2])
       | copy d s =>
-        simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+        simp only [checkInstr_copy, Bool.and_eq_true, decide_eq_true_eq] at hchk
         simp only [Op.eval_copy, snapMem, hprev_eq, hp]
         exact congrArg Outcome.next (by ext <;> simp [hchk.1, hchk.2])
       | alu f d args =>
-        simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+        simp only [checkInstr_alu, Bool.and_eq_true, decide_eq_true_eq] at hchk
         simp only [Op.eval_alu, additiveOp_interp_eq, Option.bind_some, Data.put_of_fits hchk.1.1,
           snapMem, hprev_eq, hp]
         exact congrArg Outcome.next (by ext <;> simp [hchk.1.2, hchk.2])
       | load d addrReg =>
-        simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+        simp only [checkInstr_load, Bool.and_eq_true, decide_eq_true_eq] at hchk
         have hlm := hload ((snaps[k]'(by omega)).regs addrReg) hchk.1.1
         unfold LoadMatchesAt at hlm
         rw [hprev_eq, hcur_eq] at hlm
@@ -75,19 +75,20 @@ private theorem next_of_checkInstr_and_load {r : ℕ} {w : ℕ} {p : Program .ad
         simp only [Op.eval_load, snapMem, hprev_eq, hp]
         exact congrArg Outcome.next (by ext <;> simp [hchk.1.2, hchk.2, hlm rfl])
       | store addrReg srcReg =>
-        simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+        simp only [checkInstr_store, Bool.and_eq_true, decide_eq_true_eq] at hchk
         simp only [Op.eval_store, snapMem, hprev_eq, hp]
         exact congrArg Outcome.next (by ext <;> simp [hchk.1.2, hchk.2])
     | jump t =>
-      simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+      simp only [checkInstr_jump, Bool.and_eq_true, decide_eq_true_eq] at hchk
       simp only [snapMem, hprev_eq, hp]
       exact congrArg Outcome.next (by ext <;> simp [hchk.1, hchk.2])
     | branch c t =>
       cases c <;>
-        (simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq] at hchk
+        (simp only [checkInstr_branch_eq, checkInstr_branch_lt, Bool.and_eq_true,
+           decide_eq_true_eq] at hchk
          simp only [Cond.holds_eq, Cond.holds_lt, snapMem, hprev_eq, hp]
          exact congrArg Outcome.next (by ext <;> simp [hchk.1, hchk.2]))
-    | halt _ | rand _ _ => simp [checkInstr] at hchk
+    | halt _ | rand _ _ => simp at hchk
 
 private theorem runs_of_trace {r : ℕ} {w : ℕ} {p : Program .additive r} {input : List ℕ}
     {snaps : List (TraceSnap r)} (hne : snaps ≠ [])
@@ -270,32 +271,32 @@ private theorem next_checkInstr_and_mem {r : ℕ} {w : ℕ} {p : Program .additi
         simp only [Op.eval_const, Data.put] at hstep
         split_ifs at hstep with hfitv
         cases hstep
-        exact ⟨hupc, by simp [checkInstr, hfitv], fun _ _ => trivial, rfl⟩
+        exact ⟨hupc, by simp [hfitv], fun _ _ => trivial, rfl⟩
       | copy d s =>
         simp only [Op.eval_copy] at hstep
         cases hstep
-        exact ⟨hupc, by simp [checkInstr], fun _ _ => trivial, rfl⟩
+        exact ⟨hupc, by simp, fun _ _ => trivial, rfl⟩
       | alu f d args =>
         simp only [Op.eval_alu, additiveOp_interp_eq, Option.bind_some, Data.put] at hstep
         split_ifs at hstep with hfitv
         cases hstep
-        exact ⟨hupc, by simp [checkInstr, hfitv], fun _ _ => trivial, rfl⟩
+        exact ⟨hupc, by simp [hfitv], fun _ _ => trivial, rfl⟩
       | load d addrReg =>
         simp only [Op.eval_load] at hstep
         cases hstep
-        exact ⟨hupc, by simp [checkInstr, hub.1 addrReg, Data.set_regs],
+        exact ⟨hupc, by simp [hub.1 addrReg, Data.set_regs],
           fun _ _ ha => by simp [ha], rfl⟩
       | store addrReg srcReg =>
         simp only [Op.eval_store] at hstep
         cases hstep
-        exact ⟨hupc, by simp [checkInstr, hub.1 addrReg], fun _ _ => trivial, rfl⟩
+        exact ⟨hupc, by simp [hub.1 addrReg], fun _ _ => trivial, rfl⟩
     | jump target =>
       cases hstep
-      exact ⟨hupc, by simp [checkInstr], fun _ _ => trivial, rfl⟩
+      exact ⟨hupc, by simp, fun _ _ => trivial, rfl⟩
     | branch c target =>
       cases c <;>
         (cases hstep
-         exact ⟨hupc, by simp [checkInstr, Cond.holds_eq, Cond.holds_lt], fun _ _ => trivial, rfl⟩)
+         exact ⟨hupc, by simp [Cond.holds_eq, Cond.holds_lt], fun _ _ => trivial, rfl⟩)
     | halt _ | rand _ _ => cases hstep
 
 /-- Extract the chronological list of `m + 1` snapshots along a `Runs` derivation. -/
@@ -413,7 +414,8 @@ private theorem canonical_trace_cert {r : ℕ} {w stepBound L m v : ℕ} {p : Pr
     rw [hlen] at hraw_bd
     have hfr_len := length_delimit raw
     have hm1 := Nat.mul_le_mul_right (2 * additiveTraceSnapBound p.length r w + 1) hm
-    dsimp only [raw, additiveCertLen] at hfr_len hL ⊢
+    dsimp only [raw, additiveCertLen, additiveCertLenOfSize, additiveTraceSnapBound]
+      at hraw_bd hfr_len hL hm1 ⊢
     nlinarith
   let cert := delimit raw ++ List.replicate (L - (delimit raw).length) false
   have hunf : undelimit cert = raw := undelimit_delimit_append raw _

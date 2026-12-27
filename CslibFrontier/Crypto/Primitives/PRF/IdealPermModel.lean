@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Control.Monad.Memoize
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.RandomPermutation.Basic
 public import Mathlib.Data.Nat.Choose.Basic
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Crypto.Primitives.PRP.StrongSwitching
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
@@ -409,44 +410,6 @@ private lemma GoodRel.cons_perm [DecidableEq In] {encode : Key → In → State}
   · simp only [invLookup_cons]
     cases y == e2 <;> [exact hinvC y hy; rfl]
 
-private lemma badPair_measure_eq_one [DecidableEq In] (stateEquiv : State ≃ Digest × Tail)
-    (encode : Key → In → State) (k : Key) {α : Type}
-    (prog : ProbOracleComp (PermPrfOracleSpec In Digest State) α)
-    {st : Cache State × List (In × State)} (hb : BadPair encode k st) :
-    (ProbOracleComp.runWith (idealSplit stateEquiv) prog st).toOuterMeasure
-      {z | BadPair encode k z.2} = 1 := by
-  have hinv : ∀ z ∈ (ProbOracleComp.runWith (idealSplit stateEquiv) prog st).support,
-      BadPair encode k z.2 := fun ⟨a, st'⟩ hm =>
-    ProbOracleComp.runWith_invariant (idealSplit stateEquiv) (BadPair encode k)
-      (fun q ⟨P, T⟩ hP _ st1 h => by
-        cases q with
-        | inl x =>
-          supp_cases h [idealSplit] with ⟨⟨y, T'⟩, hm, _, rfl⟩
-          rcases (RandomOracle.mem_support_memoize_iff _ _ _ _).mp hm with
-            ⟨_, hT'⟩ | ⟨_, _, hT'⟩
-          · dsimp only at hT'
-            rw [hT']
-            exact hP
-          · dsimp only at hT'
-            rw [hT']
-            exact hP.imp id fun ⟨e, he, p, hp, heq⟩ =>
-              ⟨e, he, p, List.mem_cons_of_mem _ hp, heq⟩
-        | inr pq =>
-          supp_cases h [idealSplit] with ⟨⟨a', P'⟩, hfa, _, rfl⟩
-          rcases mem_support_forgetfulAnswer hfa with ⟨_, hP'⟩ | ⟨_, hP'⟩
-          · dsimp only at hP'
-            rw [hP']
-            exact hP
-          · dsimp only at hP'
-            rw [hP']
-            exact hP.imp (fun ⟨e, he, r⟩ => ⟨e, List.mem_cons_of_mem _ he, r⟩)
-              (fun ⟨e, he, r⟩ => ⟨e, List.mem_cons_of_mem _ he, r⟩)) prog st hb a st' hm
-  exact (PMF.toOuterMeasure_apply_eq_one_iff _ _).mpr hinv
-
-omit [Fintype State] [DecidableEq State] [Nonempty State] in
-private lemma closeTo_one {α : Type*} (p q : PMF α) : Probability.CloseTo p q 1 :=
-  fun E => (PMF.toOuterMeasure_le_one p E).trans le_add_self
-
 private theorem closeTo_realForgetful_idealSplit [DecidableEq In]
     (stateEquiv : State ≃ Digest × Tail)
     {encode : Key → In → State} (hencode : Function.Injective2 encode) (k : Key) {α : Type}
@@ -457,56 +420,62 @@ private theorem closeTo_realForgetful_idealSplit [DecidableEq In]
         ((ProbOracleComp.runWith (idealSplit stateEquiv) prog (P, T)).map Prod.fst)
         ((ProbOracleComp.runWith (idealSplit stateEquiv) prog (P, T)).toOuterMeasure
           {z | BadPair encode k z.2}) := by
-  induction prog using ProbOracleComp.induction with
-  | pure a =>
-    intro _ _ _ _
-    simpa only [runWith_norm, pmf_norm] using (Probability.CloseTo.refl (PMF.pure a)).mono zero_le
-  | sample_bind n cont ih =>
-    intro C P T hG
-    simp only [runWith_norm, PMF.map_bind, PMF.toOuterMeasure_bind_apply]
-    exact Probability.CloseTo.bind_right_tsum _ fun a _ => ih a C P T hG
-  | query_bind q cont ih =>
-    intro C P T hG
-    simp only [runWith_norm, PMF.map_bind]
-    cases q with
-    | inl x =>
-      cases hl : T.lookup x with
+  open Game.PRHL in
+  intro C P T hG
+  refine (approxCoupled_eq_iff_closeTo.mp (approxCoupled_map_of_up_to_bad Prod.fst Prod.fst
+    (fun z => BadPair encode k z.2) ?_)).symm
+  refine rhl_conseq (rhl_symm (rhl_runWith_until
+    (fun c st => GoodRel encode k c st.1 st.2) (fun _ st => BadPair encode k st)
+    ?_ (fun _ _ _ h _ _ => h) ?_ prog (Or.inl hG))) ?_
+  · rintro (x | pq) C ⟨P, T⟩ hG
+    · cases hl : T.lookup x with
       | some y =>
-        simp only [realForgetful, idealSplit, forgetfulAnswer_forward_of_some ((hG.2.1 x).trans hl),
+        simp only [realForgetful, idealSplit,
+          forgetfulAnswer_forward_of_some ((hG.2.1 x).trans hl),
           Cslib.memoize_of_some _ _ _ _ hl, pmf_norm]
-        exact ih (stateEquiv y).1 C P T hG
+        exact rhl_pure (Or.inl ⟨rfl, hG⟩)
       | none =>
-        simp only [realForgetful, idealSplit, forgetfulAnswer_forward_of_none ((hG.2.1 x).trans hl),
-          Cslib.memoize_of_none _ _ _ hl, pmf_norm, PMF.toOuterMeasure_bind_apply]
-        refine Probability.CloseTo.bind_right_tsum (PMF.uniformOfFintype State) fun y _ => ?_
-        by_cases hb : BadPair encode k (P, (x, y) :: T)
-        · rw [badPair_measure_eq_one stateEquiv encode k (cont _) hb]
-          exact closeTo_one _ _
-        · exact ih (stateEquiv y).1 ((encode k x, y) :: C) P ((x, y) :: T) (hG.cons_eval hencode hb)
-    | inr pq =>
-      by_cases hhit : QueryHitsBad encode k T pq
+        simp only [realForgetful, idealSplit,
+          forgetfulAnswer_forward_of_none ((hG.2.1 x).trans hl),
+          Cslib.memoize_of_none _ _ _ hl, pmf_norm]
+        refine rhl_bind_same (PMF.uniformOfFintype State) fun y _ => rhl_pure ?_
+        exact (em (BadPair encode k (P, (x, y) :: T))).symm.imp
+          (fun hb => ⟨rfl, hG.cons_eval hencode hb⟩) id
+    · by_cases hhit : QueryHitsBad encode k T pq
       · obtain ⟨hnone, hbad⟩ := hG.queryHitsBad_spec hhit
-        have h1 (a : State) := badPair_measure_eq_one stateEquiv encode k (cont a) (hbad a)
-        simp only [idealSplit, forgetfulAnswer_of_cachedAnswer_eq_none hnone, pmf_norm,
-          PMF.toOuterMeasure_bind_apply, h1, mul_one, PMF.tsum_coe]
-        exact closeTo_one _ _
+        simp only [idealSplit, forgetfulAnswer_of_cachedAnswer_eq_none hnone, pmf_norm]
+        refine rhl_prod fun _ _ _ hz => Or.inr ?_
+        supp_cases hz with ⟨a, _, rfl⟩
+        exact hbad a
       · have hCeq := hG.cachedAnswer_eq hhit
         cases hca : cachedAnswer P pq with
         | some a =>
           simp only [realForgetful, idealSplit,
             forgetfulAnswer_of_cachedAnswer_eq_some (hCeq.trans hca),
             forgetfulAnswer_of_cachedAnswer_eq_some hca, pmf_norm]
-          exact ih a C P T hG
+          exact rhl_pure (Or.inl ⟨rfl, hG⟩)
         | none =>
           simp only [realForgetful, idealSplit,
             forgetfulAnswer_of_cachedAnswer_eq_none (hCeq.trans hca),
-            forgetfulAnswer_of_cachedAnswer_eq_none hca, pmf_norm, PMF.toOuterMeasure_bind_apply]
-          refine Probability.CloseTo.bind_right_tsum (PMF.uniformOfFintype State) fun a _ => ?_
-          by_cases hb : BadPair encode k (PermQuery.toCacheEntry ⟨pq, a⟩ :: P, T)
-          · rw [badPair_measure_eq_one stateEquiv encode k (cont a) hb]
-            exact closeTo_one _ _
-          · exact ih a (PermQuery.toCacheEntry ⟨pq, a⟩ :: C) (PermQuery.toCacheEntry ⟨pq, a⟩ :: P)
-              T (hG.cons_perm hb)
+            forgetfulAnswer_of_cachedAnswer_eq_none hca, pmf_norm]
+          refine rhl_bind_same (PMF.uniformOfFintype State) fun a _ => rhl_pure ?_
+          exact (em (BadPair encode k (PermQuery.toCacheEntry ⟨pq, a⟩ :: P, T))).symm.imp
+            (fun hb => ⟨rfl, hG.cons_perm hb⟩) id
+  · rintro (x | pq) _ ⟨P, T⟩ hP ⟨_, st1⟩ h
+    · supp_cases h [idealSplit] with ⟨⟨y, T'⟩, hm, _, rfl⟩
+      rcases (RandomOracle.mem_support_memoize_iff _ _ _ _).mp hm with ⟨_, hT'⟩ | ⟨_, _, hT'⟩
+      · exact (show T' = T from hT') ▸ hP
+      · exact (show T' = (x, y) :: T from hT') ▸
+          hP.imp id fun ⟨e, he, p, hp, heq⟩ => ⟨e, he, p, List.mem_cons_of_mem _ hp, heq⟩
+    · supp_cases h [idealSplit] with ⟨⟨a', P'⟩, hfa, _, rfl⟩
+      rcases mem_support_forgetfulAnswer hfa with ⟨_, hP'⟩ | ⟨_, hP'⟩
+      · exact (show P' = P from hP') ▸ hP
+      · exact (show P' = _ :: P from hP') ▸
+          hP.imp (fun ⟨e, he, r⟩ => ⟨e, List.mem_cons_of_mem _ he, r⟩)
+            (fun ⟨e, he, r⟩ => ⟨e, List.mem_cons_of_mem _ he, r⟩)
+  · rintro _ _ (⟨heq, _⟩ | hb) hnb
+    · exact heq.symm
+    · exact (hnb hb).elim
 
 omit [Fintype State] [DecidableEq State] [Nonempty State] in
 private lemma keyHit_prob_le [Fintype Key] [Nonempty Key]

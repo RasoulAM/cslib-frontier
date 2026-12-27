@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Algorithms.Lean.BellmanFord.Basic
 public import CslibFrontier.Algorithms.WordRAM.CSR
 public import CslibFrontier.Computability.WordRAM.ListOutput
-public import CslibFrontier.Computability.WordRAM.Signed.Encoding
+public import CslibFrontier.Computability.WordRAM.Signed.WithTop
 import CslibFrontier.Computability.GenericRAM.Signed.Fits
 import CslibFrontier.Computability.WordRAM.Signed.Comparison
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
@@ -35,7 +35,7 @@ pairs `(target, Signed.encode weight)` using the width-independent sign-and-magn
 `Cslib.WordRAM.Signed.encode`.
 
 Because `Signed.encode z` is never `1` (`encode_ne_one`), tentative distances in `WithTop ℤ` are
-stored in one word each (`encodeDist`): `1` for `⊤` and `Signed.encode z` for a finite weight
+stored in one word each (`Signed.encodeDist`): `1` for `⊤` and `Signed.encode z` for a finite weight
 `z : ℤ`. Signed addition and comparison are executed by `Cslib.WordRAM.Signed.add` and
 `Cslib.WordRAM.Signed.less` using ordinary unsigned word instructions.
 
@@ -61,8 +61,6 @@ and the two extra sign/overflow bits required by `Cslib.WordRAM.Signed.exec_add`
   weights and source vertex.
 * `Cslib.Algorithms.WordRAM.BellmanFord.Instance.encode`,
   `Cslib.Algorithms.WordRAM.BellmanFord.Instance.wordBound`: input word list and word-size envelope.
-* `Cslib.Algorithms.WordRAM.BellmanFord.encodeDist`,
-  `Cslib.Algorithms.WordRAM.BellmanFord.decodeDist`: single-word encoding of `WithTop ℤ`.
 * `Cslib.Algorithms.WordRAM.BellmanFord.answerWords`,
   `Cslib.Algorithms.WordRAM.BellmanFord.decodeAnswer`: output word list and decoder back to
   `Option (Fin G.n → WithTop ℤ)`.
@@ -72,9 +70,7 @@ and the two extra sign/overflow bits required by `Cslib.WordRAM.Signed.exec_add`
 
 ## Main results
 
-* `Cslib.Algorithms.WordRAM.BellmanFord.decodeDist_encodeDist`,
-  `Cslib.Algorithms.WordRAM.BellmanFord.decodeAnswer_answerWords`: lossless decoding of distances
-  and outputs.
+* `Cslib.Algorithms.WordRAM.BellmanFord.decodeAnswer_answerWords`: lossless decoding of outputs.
 * `Cslib.Algorithms.WordRAM.BellmanFord.answerWords_eq_nil_iff`,
   `Cslib.Algorithms.WordRAM.BellmanFord.isShortestDist_of_answerWords_ne_nil`: negative-cycle
   characterization and shortest-path correctness of `answerWords`.
@@ -99,40 +95,6 @@ namespace Cslib.Algorithms.WordRAM.BellmanFord
 
 open Cslib.WordRAM Cslib.WordRAM.Signed
 open Cslib.Algorithms.Lean.BellmanFord
-
-/-! ### Single-word encoding of `WithTop ℤ` -/
-
-/-- No integer has sign-and-magnitude code `1`: nonnegative integers have even codes and negative
-integers have codes at least `3`. -/
-theorem encode_ne_one (z : ℤ) : Signed.encode z ≠ 1 := by
-  unfold Signed.encode
-  split_ifs <;> omega
-
-/-- Single-word encoding of `WithTop ℤ`: `1` for `⊤` and `Signed.encode z` for `(z : ℤ)`. -/
-def encodeDist : WithTop ℤ → ℕ
-  | ⊤ => 1
-  | (z : ℤ) => Signed.encode z
-
-/-- Decode a word produced by `encodeDist` back to `WithTop ℤ`. -/
-def decodeDist (x : ℕ) : WithTop ℤ :=
-  if x = 1 then ⊤ else (Signed.decode x : WithTop ℤ)
-
-@[simp]
-theorem encodeDist_top : encodeDist ⊤ = 1 := rfl
-
-@[simp]
-theorem encodeDist_coe (z : ℤ) : encodeDist (z : WithTop ℤ) = Signed.encode z := rfl
-
-@[simp]
-theorem encodeDist_eq_one_iff (d : WithTop ℤ) : encodeDist d = 1 ↔ d = ⊤ := by
-  cases d <;> simp [encode_ne_one]
-
-@[simp]
-theorem decodeDist_encodeDist (d : WithTop ℤ) : decodeDist (encodeDist d) = d := by
-  cases d <;> simp [decodeDist, encode_ne_one]
-
-theorem encodeDist_injective : Function.Injective encodeDist :=
-  Function.LeftInverse.injective decodeDist_encodeDist
 
 /-! ### Problem instances and word encoding -/
 

@@ -35,8 +35,9 @@ of length `> 1` in place by compressed leaf ID `f0 = idAt depth`:
    `≤ 252 * len + |image nodeOf (range len)| * (40 * 2 ^ radBits)`.
 3. **Canonical `TreeLayout` driver (`§3`)**: exports `sortLeavesByIdGenProg`, `SortLeavesByIdPre`,
    and `SortLeavesByIdPost`. Recovers `P.idBits P.depth = Nat.log 2 tl.mm.uLeaf` with zero memory
-   accesses via `natLog2Prog`, delegates to the multi-run sorter, certifies `Realizes .exact`
-   (`¬ReadsWidth`, register work `Nat.log 2 tl.mm.uLeaf + 2`), and proves `sortLeavesById_spec`
+   accesses via `natLog2Prog`, delegates to the multi-run sorter, certifies
+   `RealizesBounded .exact` (`¬ReadsWidth`, register work `Nat.log 2 tl.mm.uLeaf + 2`), and proves
+   `sortLeavesById_spec`
    with lexicographic `(nodeAt, idAt)` ordering and deterministic `memoryCost ≤ 1130 * S_sum`.
 
 ## Main definitions
@@ -49,8 +50,8 @@ of length `> 1` in place by compressed leaf ID `f0 = idAt depth`:
 
 ## Main results
 
-* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.realizes_sortLeavesByIdGen`
-  — exact realization certificate (`¬ReadsWidth`, register work `Nat.log 2 tl.mm.uLeaf + 2`).
+* `LeafSort.realizesBounded_sortLeavesByIdGen`: frontier-bounded `RealizesBounded .exact`
+  realization certificate (`¬ReadsWidth`, register work `Nat.log 2 tl.mm.uLeaf + 2`).
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.sortLeavesById_spec`:
   end-to-end `canonicalTreeLayout h w base` correctness, bitstream frame, and `1130 * S_sum`
   cost bound.
@@ -158,11 +159,11 @@ private def WriteInvTgtStepPre (w : ℕ) : LeafSortSliceEnv × ℕ → Memory.St
       readBitsAt e.buf.streamBase (e.arrBitOff + j * (e.idBits + e.ptrBits) + e.idBits)
         e.ptrBits w s.mem < e.segLen
 
-private theorem realizes_writeInvTgtStep :
-    Realizes .exact writeInvTgtStepProg
+private theorem realizesBounded_writeInvTgtStep :
+    RealizesBounded .exact writeInvTgtStepProg
       (WordEncoding.encode (α := LeafSortSliceEnv × ℕ))
       (WordEncoding.encode (α := Unit)) WriteInvTgtStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_writeBitsAtGen] cases ⟨e, j⟩
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen] cases ⟨e, j⟩
   all_goals (
     obtain ⟨tb, hrv, hj, hval⟩ := h
     obtain ⟨rfl, hw, _, hipw, harr, htmp, hcnt, hfit_tb, hfit_sl, hfr⟩ :=
@@ -178,13 +179,13 @@ private theorem realizes_writeInvTgtStep :
 private def writeInvTgtLoopProg : LeafSortSliceEnv × ℕ → Memory.Prog Unit
   | (e, n) => forRangeProg writeInvTgtStepProg e n
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`writeInvTgtLoopProg`. -/
-private theorem realizes_writeInvTgtLoop :
-    Realizes .exact writeInvTgtLoopProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `writeInvTgtLoopProg`. -/
+private theorem realizesBounded_writeInvTgtLoop :
+    RealizesBounded .exact writeInvTgtLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (e, n) s => forRangeSafe writeInvTgtStepProg WriteInvTgtStepPre w e n s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_writeInvTgtStep fun ⟨_, _⟩ _ => by
+  realizesBounded_forRangeProg realizesBounded_writeInvTgtStep fun ⟨_, _⟩ _ => by
     dsimp only [writeInvTgtStepProg]
     rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
     omega
@@ -307,13 +308,13 @@ private structure SortLeafSlicePost (w : ℕ) (e : LeafSortSliceEnv) (s₀ s' : 
         (readItemTuple e.buf s₀.mem (e.lo + (τ i₁).val)).f0 ≤
           (readItemTuple e.buf s₀.mem (e.lo + (τ i₂).val)).f0)
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`sortLeafSliceGenProg`. -/
-private theorem realizes_sortLeafSliceGen :
-    Realizes .exact sortLeafSliceGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `sortLeafSliceGenProg`. -/
+private theorem realizesBounded_sortLeafSliceGen :
+    RealizesBounded .exact sortLeafSliceGenProg WordEncoding.encode WordEncoding.encode
       SortLeafSlicePre (fun _ _ => 0) := by
-  realize [realizes_fillCodePairs, realizes_pairRadixSort, realizes_writeInvTgtLoop,
-    realizes_cyclePermItemsGen]
+  realize [realizesBounded_fillCodePairs, realizesBounded_pairRadixSort,
+    realizesBounded_writeInvTgtLoop, realizesBounded_cyclePermItemsGen]
   all_goals (
     try rw [clientState_width] at *
     first
@@ -473,10 +474,10 @@ private def LeafSortScanStepPre (w : ℕ) : LeafSortEnv × LeafScanState → Mem
           e.buf.fieldBits e.buf.w s.mem
        0 < st.k → uK ≠ st.uCur → SortLeafSlicePre w (e.slice st.lo (st.k - st.lo)) s)
 
-private theorem realizes_leafSortScanStep :
-    Realizes .exact leafSortScanStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_leafSortScanStep :
+    RealizesBounded .exact leafSortScanStepProg WordEncoding.encode WordEncoding.encode
       LeafSortScanStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_sortLeafSliceGen] cases ⟨e, st⟩
+  realize [realizesBounded_readBitsAtGen, realizesBounded_sortLeafSliceGen] cases ⟨e, st⟩
   all_goals (
     obtain ⟨tb, cap, hbuf_v, hlen_cap, hk_lt, hlo_k, hfit_len, h3w, hslice⟩ := h
     obtain ⟨hew, hw, hfbw, _, hoff_lt, hfit_tb, hfr⟩ :=
@@ -495,14 +496,15 @@ private theorem realizes_leafSortScanStep :
 private def leafSortScanLoopProg : (LeafSortEnv × LeafScanState) × ℕ → Memory.Prog LeafScanState
   | ((e, st), fuel) => iterate leafSortScanStepProg e fuel st
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`leafSortScanLoopProg`. -/
-private theorem realizes_leafSortScanLoop :
-    Realizes .exact leafSortScanLoopProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `leafSortScanLoopProg`. -/
+private theorem realizesBounded_leafSortScanLoop :
+    RealizesBounded .exact leafSortScanLoopProg WordEncoding.encode WordEncoding.encode
       (fun w ((e, st), fuel) s =>
         iterationSafe leafSortScanStepProg LeafSortScanStepPre w e fuel st s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ WordEncoding.encode WordEncoding.encode realizes_leafSortScanStep
+  RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode
+    realizesBounded_leafSortScanStep
     fun ⟨_, _⟩ _ => by
       dsimp only [leafSortScanStepProg]
       rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
@@ -824,12 +826,12 @@ private structure SortLeafRunsPre (w : ℕ) (e : LeafSortEnv) (s₀ : Memory.Sta
   one_lt_two_pow : 1 < 2 ^ w
   if_gt : 1 < e.len → SortLeafRunsBranchPre w e s₀
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`sortLeafRunsGenProg`. -/
-private theorem realizes_sortLeafRunsGen :
-    Realizes .exact sortLeafRunsGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `sortLeafRunsGenProg`. -/
+private theorem realizesBounded_sortLeafRunsGen :
+    RealizesBounded .exact sortLeafRunsGenProg WordEncoding.encode WordEncoding.encode
       SortLeafRunsPre (fun _ _ => 0) := by
-  realize [realizes_leafSortScanLoop, realizes_sortLeafSliceGen]
+  realize [realizesBounded_leafSortScanLoop, realizesBounded_sortLeafSliceGen]
   all_goals (
     try rw [clientState_width] at *
     try rw [clientResult_width] at *
@@ -945,12 +947,12 @@ structure SortLeavesByIdPost
           (g.idAt P.depth (Nat.one_le_of_lt P.two_le_depth) le_rfl (xk (τ k₁))).val ≤
             (g.idAt P.depth (Nat.one_le_of_lt P.two_le_depth) le_rfl (xk (τ k₂))).val))
 
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for `sortLeavesByIdGenProg`
-(register work `Nat.log 2 tl.mm.uLeaf + 2`, `memoryCost` untouched). -/
-theorem realizes_sortLeavesByIdGen :
-    Realizes .exact sortLeavesByIdGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`) frontier-bounded `RealizesBounded .exact` certificate for
+`sortLeavesByIdGenProg` (register work `Nat.log 2 tl.mm.uLeaf + 2`, `memoryCost` untouched). -/
+theorem realizesBounded_sortLeavesByIdGen :
+    RealizesBounded .exact sortLeavesByIdGenProg WordEncoding.encode WordEncoding.encode
       SortLeavesByIdPre (fun (tl, _) _ => Nat.log 2 tl.mm.uLeaf + 2) := by
-  realize [realizes_natLog2Prog, realizes_sortLeafRunsGen] cases ⟨tl, len⟩
+  realize [realizesBounded_natLog2Prog, realizesBounded_sortLeafRunsGen] cases ⟨tl, len⟩
   all_goals (
     obtain ⟨_, _, _, hst, hres⟩ :=
       framedTriple_iff_realization.mp (natLog2Prog_spec w tl.mm.uLeaf s)
@@ -1131,7 +1133,7 @@ private example :
     let s₀ : Memory.State :=
       ⟨fun a => if a = 3 then 1 else if a = 4 then 64 else if a = 5 then 2 else 0, 8⟩
     ∃ s₁ : Memory.State,
-      Realizes .exact sortLeavesByIdGenProg WordEncoding.encode WordEncoding.encode
+      RealizesBounded .exact sortLeavesByIdGenProg WordEncoding.encode WordEncoding.encode
         SortLeavesByIdPre (fun (tl, _) _ => Nat.log 2 tl.mm.uLeaf + 2) ∧
       SortLeafRunsPre 8 e s₀ ∧
       s₁ = (Memory.spec 0).clientState s₀ (sortLeafRunsGenProg e) ∧
@@ -1186,7 +1188,7 @@ private example :
     (hτ_mem ⟨1, by decide⟩).trans (congrArg (readItemTuple e.buf s₀.mem) h01.2)
   have hm2 : readItemTuple e.buf s₁.mem 2 = readItemTuple e.buf s₀.mem 2 :=
     (hτ_mem ⟨2, by decide⟩).trans (congrArg (readItemTuple e.buf s₀.mem) hτ_bds.1)
-  exact ⟨s₁, realizes_sortLeavesByIdGen, hpre, hs₁.symm,
+  exact ⟨s₁, realizesBounded_sortLeavesByIdGen, hpre, hs₁.symm,
     (congrArg ItemTuple.f0 hm0).trans hf0_1, (congrArg ItemTuple.f3 hm0).trans hf3_1,
     (congrArg ItemTuple.f0 hm1).trans hf0_0, (congrArg ItemTuple.f3 hm1).trans hf3_0,
     (congrArg ItemTuple.f0 hm2).trans hf0_2, (congrArg ItemTuple.f3 hm2).trans hf3_2⟩

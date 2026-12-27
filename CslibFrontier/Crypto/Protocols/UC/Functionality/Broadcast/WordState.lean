@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.Ports
 public import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
+import CslibFrontier.Crypto.Protocols.UC.ComposeStep
+import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 import CslibFrontier.Crypto.Protocols.UC.PPT.FiniteNetwork
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -36,8 +38,9 @@ every activation grows the state by at most four times the request length.
 
 A `BroadcastInput.poll` or `BroadcastBackQ.poll` reply repeats a stored payload, so no bound in the
 security parameter alone holds from every state (`not_isReplyBounded_fbc`). The positive statements
-are a bound relative to the current state (`fbc_exists_stepPolyBounded`) and a cap along the
-executions of callers with bounded request length (`fbc_repliesFitOn`, `fbc_replyCapOn`).
+are a bound relative to the current state (`fbc_exists_stepPolyBounded`), a cap along the executions
+of callers with bounded request length (`fbc_repliesFitOn`, `fbc_replyCapOn`), and
+`Computational.ProtocolCap` for routed honest-sender runs (`protocolCap_fbc_of_sender_notMem`).
 
 ## Model boundary
 
@@ -51,8 +54,9 @@ UC [Canetti2020] is claimed.
 * `Cslib.Crypto.Protocols.UC.fbc_isPPT`: `fbc n sender M` is uniform strict PPT.
 * `Cslib.Crypto.Protocols.UC.fbc_exists_stepPolyBounded`: some certificate satisfies
   `StepPolyBounded cert 4 1`, the hypothesis of `StepPolyBounded.isPPT_comp`.
-* `Cslib.Crypto.Protocols.UC.fbc_repliesFitOn`, `Cslib.Crypto.Protocols.UC.fbc_replyCapOn`: reply
-  caps for callers whose requests have bounded length.
+* `Cslib.Crypto.Protocols.UC.fbc_repliesFitOn`, `Cslib.Crypto.Protocols.UC.fbc_replyCapOn`,
+  `Cslib.Crypto.Protocols.UC.protocolCap_fbc_of_sender_notMem`: reply caps for callers with
+  bounded request length and `Computational.ProtocolCap` for honest-sender executions of `fbc`.
 * `Cslib.Crypto.Protocols.UC.not_isReplyBounded_fbc`: `Machine.IsReplyBounded` fails for bit-string
   payloads.
 
@@ -411,15 +415,17 @@ theorem not_isReplyBounded_fbc [NeZero n] (sender : Fin n) :
 
 private theorem payload_onInput_le [NeZero n] (d : Decoder enc) (sender i : Fin n)
     (x : BroadcastInput M) (s : BroadcastState n M) {B : ℕ}
-    (hq : ((broadcastPartyPort n d).query (i, x)).length ≤ B)
+    (hq : i = sender → ((broadcastPartyPort n d).query (i, x)).length ≤ B)
     (hsub : (encSilentOption enc s.submitted).length ≤ B) :
     (encSilentOption enc (s.onInput sender i x).2.submitted).length ≤ B := by
-  cases x <;> dsimp only [BroadcastState.onInput] <;> split_ifs <;> try exact hsub
-  rw [length_query_broadcast] at hq
-  exact (Nat.le_add_left _ _).trans hq
+  cases x <;> dsimp only [BroadcastState.onInput] <;> split_ifs with h <;> try exact hsub
+  have hqi := hq h.1
+  rw [length_query_broadcast] at hqi
+  exact (Nat.le_add_left _ _).trans hqi
 
 private theorem payload_onBackdoor_le [NeZero n] (d : Decoder enc) (q : BroadcastBackQ n M)
-    (s : BroadcastState n M) {B : ℕ} (hq : ((broadcastBackPort n d).query q).length ≤ B)
+    (s : BroadcastState n M) {B : ℕ}
+    (hq : s.senderCorrupt = true → ((broadcastBackPort n d).query q).length ≤ B)
     (hsub : (encSilentOption enc s.submitted).length ≤ B)
     (hout : (encSilentOption enc (s.outcome.getD none)).length ≤ B) :
     (encSilentOption enc ((s.onBackdoor q).2.outcome.getD none)).length ≤ B := by
@@ -435,8 +441,8 @@ private theorem payload_onBackdoor_le [NeZero n] (d : Decoder enc) (q : Broadcas
     · exact hout
   | corruptBroadcast m =>
     dsimp only [BroadcastState.onBackdoor]
-    split_ifs
-    · exact (Nat.le_add_right _ 2).trans hq
+    split_ifs with h
+    · exact (Nat.le_add_right _ 2).trans (hq h.1)
     · exact hout
   | deliver _ =>
     dsimp only [BroadcastState.onBackdoor]
@@ -468,13 +474,13 @@ theorem fbc_repliesFitOn [NeZero n] (sender : Fin n) (d : Decoder enc) (κ b B :
         (show _ ≤ 4 * B + 3 * n + 5 by omega)
       refine .query_of_run_eq_pure (m := m) (Sum.inl (i, x)) s (s.onInput sender i x).2
         (ProbOracleComp.sample_pure _) hlen
-        (ih _ (hcont _) _ (payload_onInput_le d sender i x s hq hsub) ?_ t)
+        (ih _ (hcont _) _ (payload_onInput_le d sender i x s (fun _ => hq) hsub) ?_ t)
       rwa [BroadcastState.onInput_outcome_eq]
     · have hlen := (length_backReply_le d bq s).trans
         (show _ ≤ 4 * B + 3 * n + 5 by omega)
       refine .query_of_run_eq_pure (m := m) (Sum.inr bq) s (s.onBackdoor bq).2
         (ProbOracleComp.sample_pure _) hlen
-        (ih _ (hcont _) _ ?_ (payload_onBackdoor_le d bq s hq hsub hout) t)
+        (ih _ (hcont _) _ ?_ (payload_onBackdoor_le d bq s (fun _ => hq) hsub hout) t)
       rwa [BroadcastState.onBackdoor_submitted_eq]
 
 /-- A caller whose requests have length at most `B`, for a polynomial-time computable `B`, has a
@@ -492,6 +498,110 @@ theorem fbc_replyCapOn [NeZero n] (sender : Fin n) (d : Decoder enc) (C : Finset
   simp only [IdealFunctionality.toProtocol, fbc, ProbComp.eval_pure] at hs
   obtain rfl := (PMF.mem_support_pure_iff (a := _) (a' := s)).mp hs
   exact fbc_repliesFitOn sender d _ _ _ C oracle _ (hZ e) _ (Nat.zero_le _) (Nat.zero_le _) t
+
+private structure HonestFbcBounded (enc : M ↪ List Bool) (B : ℕ)
+    (s : BroadcastState n M) : Prop where
+  honest : s.senderCorrupt = false
+  submitted : (encSilentOption enc s.submitted).length ≤ B
+  outcome : (encSilentOption enc (s.outcome.getD none)).length ≤ B
+
+private theorem HonestFbcBounded.onInput [NeZero n] (d : Decoder enc) {B : ℕ}
+    {s : BroadcastState n M} (hs : HonestFbcBounded enc B s)
+    (sender i : Fin n) (x : BroadcastInput M)
+    (hq : i = sender → ((broadcastPartyPort n d).query (i, x)).length ≤ B) :
+    ((broadcastPartyPort n d).reply (s.onInput sender i x).1).length ≤ B + 1 ∧
+      HonestFbcBounded enc B (s.onInput sender i x).2 := by
+  refine ⟨(length_partyReply_le d sender i x s).trans (Nat.add_le_add_right hs.outcome 1),
+    ⟨?_, payload_onInput_le d sender i x s hq hs.submitted, ?_⟩⟩
+  · cases x <;> dsimp only [BroadcastState.onInput] <;> split_ifs <;> exact hs.honest
+  · rw [BroadcastState.onInput_outcome_eq]
+    exact hs.outcome
+
+private theorem HonestFbcBounded.onBackdoor [NeZero n] (d : Decoder enc) {B : ℕ}
+    {s : BroadcastState n M} (hs : HonestFbcBounded enc B s) (bq : BroadcastBackQ n M) :
+    ((broadcastBackPort n d).reply (s.onBackdoor bq).1).length ≤ 4 * B + 3 * n + 5 ∧
+      HonestFbcBounded enc B (s.onBackdoor bq).2 := by
+  have hsub := hs.submitted
+  have hout := hs.outcome
+  refine ⟨(length_backReply_le d bq s).trans (by omega),
+    ⟨by rw [BroadcastState.onBackdoor_senderCorrupt_eq]; exact hs.honest,
+      by rw [BroadcastState.onBackdoor_submitted_eq]; exact hsub,
+      payload_onBackdoor_le d bq s (fun hc => absurd (hs.honest.symm.trans hc) Bool.false_ne_true)
+        hsub hout⟩⟩
+
+private theorem repliesFitOn_routed_fbc_honest [NeZero n] (sender : Fin n) (d : Decoder enc)
+    (κ b B : ℕ) {C : Finset (Fin n)} (hsender : sender ∉ C) {α σ : Type}
+    (oracle : WordInterface.empty.Channel × List Bool → StateT σ PMF (List Bool))
+    (prog : BroadcastProg n M α)
+    (hprog : prog.QueriesSatisfy
+      (Sum.elim (fun pq => ((broadcastPartyPort n d).query pq).length ≤ B) fun _ => True))
+    (s : BroadcastState n M) (hs : HonestFbcBounded enc B s) (sO : σ) :
+    RepliesFitOn (corruptRouter C ((fbc n sender M).toProtocol κ C)) WordInterface.empty
+      (WordInterface.exec (broadcastPartyPort n d)
+        (WordPort.sum (broadcastPartyPort n d) (broadcastBackPort n d))) b
+      (4 * B + 3 * n + 6) oracle prog s sO := by
+  let m := corruptRouter C ((fbc n sender M).toProtocol κ C)
+  have hl : ∀ i x (s : BroadcastState n M),
+      (m.handle (.inl (i, x))).run s = pure (if i ∈ C then (none, s) else s.onInput sender i x) :=
+    (fbc n sender M).corruptRouter_handle_inl_run_pure κ C fun _ _ _ => rfl
+  have hr : ∀ q (s : BroadcastState n M),
+      (m.handle (.inr q)).run s =
+        pure (routedPure C (BroadcastState.onInput sender) BroadcastState.onBackdoor q s) :=
+    (fbc n sender M).corruptRouter_handle_inr_run_pure κ C
+      (fun _ _ _ => rfl) fun _ _ => rfl
+  induction prog generalizing s sO with
+  | pure a => exact .pure (m := m) a s sO
+  | liftBind op cont ih =>
+    obtain ⟨hq, hcont⟩ := OracleComp.QueriesSatisfy.liftBind_iff.mp hprog
+    rcases op with _ | (⟨i, x⟩ | (⟨i, x⟩ | bq))
+    · exact .coin fun a => ih a (hcont a) s hs sO
+    · by_cases hi : i ∈ C
+      · exact .query_of_run_eq_pure (m := m) (.inl (i, x)) s s
+          ((hl i x s).trans (congrArg pure (ite_eq_left hi))) (Nat.zero_le _)
+          (ih none (hcont none) s hs sO)
+      · obtain ⟨hlen, hs'⟩ := hs.onInput d sender i x fun _ => hq
+        exact .query_of_run_eq_pure (m := m) (.inl (i, x)) s (s.onInput sender i x).2
+          ((hl i x s).trans (congrArg pure (ite_eq_right hi))) (hlen.trans (by omega))
+          (ih _ (hcont _) _ hs' sO)
+    · by_cases hi : i ∈ C
+      · obtain ⟨hlen, hs'⟩ := hs.onInput d sender i x fun heq => absurd (heq ▸ hi) hsender
+        exact .query_of_run_eq_pure (m := m) (.inr (.inl (i, x))) s (s.onInput sender i x).2
+          ((hr (.inl (i, x)) s).trans (congrArg pure (routedPure_inl_of_mem _ _ hi x s)))
+          ((Nat.succ_le_succ hlen).trans (by omega)) (ih _ (hcont _) _ hs' sO)
+      · exact .query_of_run_eq_pure (m := m) (.inr (.inl (i, x))) s s
+          ((hr (.inl (i, x)) s).trans (congrArg pure (routedPure_inl_of_notMem _ _ hi x s)))
+          (show 1 ≤ 4 * B + 3 * n + 6 by omega) (ih _ (hcont _) s hs sO)
+    · obtain ⟨hlen, hs'⟩ := hs.onBackdoor d bq
+      exact .query_of_run_eq_pure (m := m) (.inr (.inr bq)) s (s.onBackdoor bq).2
+        ((hr (.inr bq) s).trans (congrArg pure (routedPure_inr _ _ _ bq s)))
+        (Nat.succ_le_succ hlen) (ih _ (hcont _) _ hs' sO)
+
+/-- For an honest sender (`sender ∉ C`), any simulator `S`, and any environment `Z` whose total
+`WordInterface.requestCost` against `(broadcastPartyPort n d, control)` is bounded by a
+polynomial-time computable function of `(1^κ, z)`, `(fbc n sender M).toProtocol` satisfies
+`Computational.ProtocolCap` over `(broadcastPartyPort n d, broadcastBackPort n d)`. -/
+theorem protocolCap_fbc_of_sender_notMem [NeZero n] (sender : Fin n) (d : Decoder enc)
+    {Q R : Type} (control : WordPort Q R)
+    (S : ExecAdversary n (BroadcastInput M) (BroadcastOutput M)
+      (BroadcastBackQ n M) (BroadcastBackR n M) Q R)
+    {C : Finset (Fin n)} (hsender : sender ∉ C)
+    (Z : Environment n (BroadcastInput M) (BroadcastOutput M) Q R)
+    (hCost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (broadcastPartyPort n d) control).requestCost (Z κ z) (B (κ, z))) :
+    Computational.ProtocolCap (broadcastPartyPort n d) (broadcastBackPort n d)
+      (fbc n sender M).toProtocol S C Z := by
+  obtain ⟨B, hB, hZ⟩ := hCost
+  refine ⟨fun e => 4 * B (e.secParam, e.aux) + 3 * n + 6, by realize_ppt,
+    fun e _ oracle sO s hs => ?_⟩
+  have hs0 : s = ({ senderCorrupt := decide (sender ∈ C) } : BroadcastState n M) :=
+    (PMF.mem_support_pure_iff _ s).mp hs
+  subst hs0
+  exact repliesFitOn_routed_fbc_honest sender d e.secParam e.replyBound (B (e.secParam, e.aux))
+    hsender oracle _
+    (queriesSatisfy_absorbAdversary_party_le (broadcastPartyPort n d) control S C Z
+      e.secParam e.aux (B (e.secParam, e.aux)) (hZ e.secParam e.aux))
+    _ ⟨decide_eq_false hsender, Nat.zero_le _, Nat.zero_le _⟩ sO
 
 end Cslib.Crypto.Protocols.UC
 

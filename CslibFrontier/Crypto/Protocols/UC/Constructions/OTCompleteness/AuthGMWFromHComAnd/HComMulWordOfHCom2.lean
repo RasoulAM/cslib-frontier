@@ -191,15 +191,14 @@ theorem hComMulWordProtocolOfHCom2_isPPT {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :
     (hComMulWordProtocolOfHCom2 cap).IsPPT hcomMulPartyPort hComMulOfHCom2CompNetPort := by
   obtain ⟨cert, budget, hsteady, hbudget, hsends⟩ := hComMulHybridWord_exists_steady_cert hcap
-  obtain ⟨d₀⟩ := comAndWordProtocol_isPPT (computable_mulExtCap hcap)
-  obtain ⟨dOT, hOT⟩ := fMulOTWord_exists_stepPolyBounded (computable_mulOTLen_unary .id')
-  refine hetSessionRouter_singleSlot_isPPT_comp (m := 1) (subParty := hcomMulSubPartyPort)
-    (tailBack := fun e => hcomMulSubBackPort e.succ) (fun j => ?_) cert hsteady budget hbudget
-    hsends d₀ (comAndWordProtocol_exists_reply_bound (computable_mulExtCap hcap))
-    (tail := fun | 0 => dOT) (c_t := 64) (deg_t := 1) fun | 0 => hOT
-  match j with
-  | 0 => exact WordPort.computable_partyIndex (.ofDecoder hcomAndInputDecoder hcomAndOutputDecoder)
-  | 1 => exact WordPort.computable_partyIndex (subSessionInputPort mulOTSIDDecoder fotBitsIn)
+  exact composeHetFamily_isPPT_of_steady (subParty := hcomMulSubPartyPort)
+    (back := singleSlotPort comAndFullNetPort fun e : Fin 1 => hcomMulSubBackPort e.succ)
+    (fun
+      | 0 => WordPort.computable_partyIndex (.ofDecoder hcomAndInputDecoder hcomAndOutputDecoder)
+      | 1 => WordPort.computable_partyIndex (subSessionInputPort mulOTSIDDecoder fotBitsIn))
+    cert hsteady budget hbudget hsends fun
+      | 0 => comAndWordProtocol_isPPT (computable_mulExtCap hcap)
+      | 1 => hComMulWordIdealSubs_isPPT hcap 1
 
 /-- The session-`0` simulator is `SteadyAdversaryAdmissible` against the network of
 `hComMulWordProtocol cap`. -/

@@ -172,4 +172,19 @@ theorem output_iff (result : InferenceResult layout Base rows mem waves)
     obtain ⟨_, _, _, valid, desc, types⟩ := (output_joint_iff result τ).mpr sol
     exact ⟨_, desc p, _, valid, types p⟩
 
+/-- On acceptance there is one valuation for all ports with depth strictly
+below the last completed peeling wave. This also bounds how far a walk
+from any one chosen root can go. -/
+theorem output_small (result : InferenceResult layout Base rows mem waves)
+    (accept : layout.Accepts mem) :
+    ∃ τ : Fin (2 * n) → Mono Base Unit,
+      (∀ i, ((rows i).constraint i).Holds τ) ∧ ∀ p, (τ p).arrowDepth < waves := by
+  have acyclic := result.accepts.mp accept
+  let h := wellFounded_child acyclic
+  refine ⟨_, solution_subst (principalTypes_solves rows h) (fun _ => unknown ()), fun p => ?_⟩
+  have height : (quotient Base rows).height h (Quotient.mk _ (port p)) =
+      (principalTypes Base rows h p).arrowDepth := height_eq_arrowDepth_portTypes port h p
+  rw [unknown, Ty.arrowDepth_subst_base _ (fun _ => .inr ()), ← height]
+  exact (peeled_iff_height_lt h _ _).mp ((result.isLeast_complete acyclic).1 _)
+
 end Cslib.LambdaCalculus.HindleyMilner

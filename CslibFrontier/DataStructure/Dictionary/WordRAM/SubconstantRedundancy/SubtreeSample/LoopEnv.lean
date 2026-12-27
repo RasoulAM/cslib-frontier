@@ -15,7 +15,7 @@ import CslibFrontier.Tactic.Realize
 
 Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024], Section 5.5,
 Algorithm 4, `arXiv:2310.20536v1`). Provides the compact `SubtreeLoopCfg` configuration,
-parameter-free (`¬ReadsWidth`) read-only `Memory.Prog` runtime helpers with `Realizes .exact`
+parameter-free (`¬ReadsWidth`) read-only `Memory.Prog` runtime helpers with `RealizesBounded .exact`
 certificates and `Memory.FramedTriple` specifications against `LevelDescTableRep`, and the
 `scanSliceCode` slice-scan loop for the top-down subtree seed-sampling loop.
 
@@ -35,15 +35,17 @@ certificates and `Memory.FramedTriple` specifications against `LevelDescTableRep
 
 ## Main results
 
-* `realizes_checkItemNodeEq`, `checkItemNodeEq_framedTriple`: `Realizes .exact` certificate and
-  `Memory.FramedTriple` specification (`cost ≤ 2`, read-only `∅`) for `checkItemNodeEqProg`.
+* `realizesBounded_checkItemNodeEq`, `checkItemNodeEq_framedTriple`:
+  `RealizesBounded .exact` certificate and `Memory.FramedTriple`
+  specification (`cost ≤ 2`, read-only `∅`) for `checkItemNodeEqProg`.
 * `levelDesc_access_of_le`: monotonicity of descriptor-table bounds and `LevelDescAccessPre` to any
   level `level ≤ depth`.
-* `realizes_readSubtreeLevelSpan`, `readSubtreeLevelSpan_spec`: `Realizes .exact` certificate and
+* `realizesBounded_readSubtreeLevelSpan`, `readSubtreeLevelSpan_spec`:
+  `RealizesBounded .exact` certificate and
   canonical `LevelDescTableRep` specification (`cost ≤ 96`) for `readSubtreeLevelSpanProg`.
-* `realizes_resolveSeedBase`, `resolveSeedBase_spec`: `Realizes .exact` certificate and canonical
-  `LevelDescTableRep` specification (`cost ≤ 96`) for `resolveSeedBaseProg`.
-* `scanSliceCode_not_readsWidth`, `execWithin_scanSliceCode`: width-freedom and
+* `realizesBounded_resolveSeedBase`, `resolveSeedBase_spec`: `RealizesBounded .exact` certificate
+  and canonical `LevelDescTableRep` specification (`cost ≤ 96`) for `resolveSeedBaseProg`.
+* `scanSliceCode_not_readsWidth`, `execBounded_scanSliceCode`: width-freedom and frontier-bounded
   `O(hiEnd - lo + 1)` execution bound for `scanSliceCode`.
 
 ## References
@@ -197,7 +199,7 @@ word_enc_structure encSeedBaseResult : SeedBaseResult where
 
 instance : WordEncoding SeedBaseResult := ⟨25, encSeedBaseResult⟩
 
-/-! ## Section 2: Read-Only Runtime Helpers (`Memory.Prog` + `Realizes .exact`) -/
+/-! ## Section 2: Read-Only Runtime Helpers (`Memory.Prog` + `RealizesBounded .exact`) -/
 
 /-- Check `hi < len ∧ f3[hi] = curNode` inside `workSubtreeItemsOff`, returning `1` or `0`. -/
 @[expose] def checkItemNodeEqProg (d : CheckItemNodeEqArgs) : Memory.Prog ℕ := do
@@ -219,11 +221,12 @@ instance : WordEncoding SeedBaseResult := ⟨25, encSeedBaseResult⟩
       Fits w totalBits ∧
       d.cfg.sc.streamBase + packedWords totalBits 1 w ≤ s.frontier
 
-/-- Parameter-free `Realizes .exact` certificate for `checkItemNodeEqProg`. -/
-theorem realizes_checkItemNodeEq :
-    Realizes .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`checkItemNodeEqProg`. -/
+theorem realizesBounded_checkItemNodeEq :
+    RealizesBounded .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
       CheckItemNodeEqPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals
     obtain ⟨totalBits, hw_eq, hfb1, hfbw, hbd, hfit_tb, hfr⟩ := h (by assumption)
     have hw_pos : 0 < w := lt_of_lt_of_le hfb1 hfbw
@@ -301,11 +304,12 @@ theorem checkItemNodeEq_framedTriple {w : ℕ} {d : CheckItemNodeEqArgs} {s : Me
   dj.cumBranchBits - d0.cumBranchBits < w ∧
   Fits w (d.rootNode * 2 ^ (dj.cumBranchBits - d0.cumBranchBits))
 
-/-- Parameter-free `Realizes .exact` certificate for `readSubtreeLevelSpanProg`. -/
-theorem realizes_readSubtreeLevelSpan :
-    Realizes .exact readSubtreeLevelSpanProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`readSubtreeLevelSpanProg`. -/
+theorem realizesBounded_readSubtreeLevelSpan :
+    RealizesBounded .exact readSubtreeLevelSpanProg WordEncoding.encode WordEncoding.encode
       ReadSubtreeLevelSpanPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen]
+  realize [realizesBounded_readLevelDescGen]
   all_goals
     obtain ⟨hp0, hpj, hle, hlt_w, hfit_r⟩ := h
     dsimp only [Fits] at *
@@ -435,11 +439,12 @@ theorem readSubtreeLevelSpan_spec {P : TreeSchedule} {lo : LayoutOffsets}
     d0.seedBaseOff ≤ dj.seedBaseOff ∧
     Fits w (d.cfg.altSeedRegionOff + (dj.seedBaseOff - d0.seedBaseOff)))
 
-/-- Parameter-free `Realizes .exact` certificate for `resolveSeedBaseProg`. -/
-theorem realizes_resolveSeedBase :
-    Realizes .exact resolveSeedBaseProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`resolveSeedBaseProg`. -/
+theorem realizesBounded_resolveSeedBase :
+    RealizesBounded .exact resolveSeedBaseProg WordEncoding.encode WordEncoding.encode
       ResolveSeedBasePre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen]
+  realize [realizesBounded_readLevelDescGen]
   all_goals
     obtain ⟨hpj, halt⟩ := h
     have hst := (readLevelDesc_state_and_cost ⟨d.cfg.sc.streamBase, d.cfg.descBaseOff,
@@ -556,11 +561,11 @@ theorem scanSliceCode_not_readsWidth {r : ℕ}
   simp only [scanSliceCode, Code.ReadsWidth, Op.exactBin, Op.ReadsWidth, not_or]
   exact ⟨False.elim, h, ⟨⟨by decide, h⟩, by decide⟩⟩
 
-/-- Linear-time deterministic execution of `scanSliceCode`: when `checkCode` sets `rFlag = 1`
-for `hi ∈ [lo, hiEnd)` and `0` at `hi = hiEnd`, `scanSliceCode` terminates in
-`≤ (T_chk + 3) * (hiEnd - lo + 1) + 1` steps with `rHi = hiEnd`, `rLenR = hiEnd - lo`, and memory
-and non-scan registers preserved. -/
-theorem execWithin_scanSliceCode {r w T_chk lo hiEnd : ℕ}
+/-- Linear-time frontier-bounded deterministic execution of `scanSliceCode`: when `checkCode` sets
+`rFlag = 1` for `hi ∈ [lo, hiEnd)` and `0` at `hi = hiEnd` while accessing only addresses `< L`,
+`scanSliceCode` terminates in `≤ (T_chk + 3) * (hiEnd - lo + 1) + 1` steps with every access `< L`,
+`rHi = hiEnd`, `rLenR = hiEnd - lo`, and memory and non-scan registers preserved. -/
+theorem execBounded_scanSliceCode {r w L T_chk lo hiEnd : ℕ}
     {r1 rLo rHi rLenR rFlag : Fin r} {checkCode : Code .exact r}
     {S_mod : Fin r → Prop} {x₀ : Data r}
     (hlo_hi : lo ≤ hiEnd) (hfit_hi : Fits w hiEnd)
@@ -571,11 +576,11 @@ theorem execWithin_scanSliceCode {r w T_chk lo hiEnd : ℕ}
       z.regs r1 = 1 → z.regs rLo = lo → lo ≤ z.regs rHi → z.regs rHi ≤ hiEnd →
       (∀ i, i ≠ rHi → ¬ S_mod i → z.regs i = x₀.regs i) →
       ∃ z' : Data r,
-        ExecWithin w checkCode z z' T_chk ∧ z'.mem = z.mem ∧
+        ExecBounded w L checkCode z z' T_chk ∧ z'.mem = z.mem ∧
         z'.regs rFlag = (if z.regs rHi < hiEnd then 1 else 0) ∧
         ∀ i, ¬ S_mod i → z'.regs i = z.regs i) :
     ∃ y : Data r,
-      ExecWithin w (scanSliceCode r1 rLo rHi rLenR rFlag checkCode) x₀ y
+      ExecBounded w L (scanSliceCode r1 rLo rHi rLenR rFlag checkCode) x₀ y
         ((T_chk + 3) * (hiEnd - lo + 1) + 1) ∧
       y.Bounded w ∧ y.mem = x₀.mem ∧
       y.regs rHi = hiEnd ∧ y.regs rLenR = hiEnd - lo ∧
@@ -588,7 +593,7 @@ theorem execWithin_scanSliceCode {r w T_chk lo hiEnd : ℕ}
   have hstep : ∀ (z : Data r) (v : ℕ), z.Bounded w → z.mem = x₀.mem →
       z.regs r1 = 1 → z.regs rLo = lo → lo ≤ v → v ≤ hiEnd →
       (∀ i, i ≠ rHi → ¬ S_mod i → z.regs i = x₀.regs i) →
-      ∃ z', ExecWithin w checkCode (z.set rHi v) z' T_chk ∧ I z' ∧ z'.regs rHi = v := by
+      ∃ z', ExecBounded w L checkCode (z.set rHi v) z' T_chk ∧ I z' ∧ z'.regs rHi = v := by
     intro z v hzb hzm hz1 hzlo hlo hv hzfr
     have hfb : (z.set rHi v).Bounded w := hzb.set (Fits.of_le hfit_hi hv)
     have h1 : (z.set rHi v).regs r1 = 1 := by
@@ -606,12 +611,13 @@ theorem execWithin_scanSliceCode {r w T_chk lo hiEnd : ℕ}
       by rw [hhi', hzfl', hhi], fun i hih hsm => (hzfr' i hsm).trans (hfr i hih hsm)⟩, hhi'⟩
   obtain ⟨x₂, hex₂, hI₂, hx₂_hi⟩ := hstep x₀ lo hx_b rfl hx_1 hx_lo le_rfl hlo_hi fun _ _ _ => rfl
   obtain ⟨x₃, hex₃, ⟨hx₃_b, hx₃_m, hx₃_1, hx₃_lo, _, hx₃_le, hx₃_fl, hx₃_fr⟩, hnh⟩ :=
-    ExecWithin.loop_invariant (w := w) (cond := .eq rFlag r1)
-      (body := .seq (.op (.exactBin .add rHi rHi r1)) checkCode) (T := 1 + T_chk)
-      I (fun z => hiEnd - z.regs rHi)
+    Cslib.Program.ExecWithin.loop_invariant (I := boundedInstructionSet w L .exact r)
+      (t := Cond.eq rFlag r1) (body := Code.seq (Code.op (.exactBin .add rHi rHi r1)) checkCode)
+      (T := 1 + T_chk) I (fun z => hiEnd - z.regs rHi)
       (fun z ⟨hzb, hzm, hz1, hzlo, hzge, hzle, hzfl, hzfr⟩ hhold => by
         have hlt : z.regs rHi < hiEnd := by
           by_contra hge
+          change (Cond.eq rFlag r1).Holds z at hhold
           simp only [Cond.Holds, hzfl, ite_eq_right hge, hz1] at hhold
           exact Nat.zero_ne_one hhold
         have hadd : (Op.exactBin .add rHi rHi r1).eval w z = some (z.set rHi (z.regs rHi + 1)) := by
@@ -619,11 +625,13 @@ theorem execWithin_scanSliceCode {r w T_chk lo hiEnd : ℕ}
           exact Data.put_of_fits (Fits.of_le hfit_hi (by omega))
         obtain ⟨zc, hexc, hIc, hzc_hi⟩ :=
           hstep z (z.regs rHi + 1) hzb hzm hz1 hzlo (by omega) (by omega) hzfr
-        exact ⟨zc, (ExecWithin.op hadd).seq hexc, hIc, by omega⟩) hI₂
+        exact ⟨zc, (ExecBounded.op (o := .exactBin .add rHi rHi r1) trivial hadd).seq hexc,
+          hIc, by omega⟩) hI₂
   have hx₃_hi : x₃.regs rHi = hiEnd := by
     by_contra hne
     have hlt : x₃.regs rHi < hiEnd := by omega
-    exact hnh (by simp only [Cond.Holds, hx₃_fl, hlt, ↓reduceIte, hx₃_1])
+    exact hnh (show (Cond.eq rFlag r1).Holds x₃ by
+      simp only [Cond.Holds, hx₃_fl, hlt, ↓reduceIte, hx₃_1])
   have hfit_sub : Fits w (hiEnd - lo) := Fits.of_le hfit_hi (Nat.sub_le _ _)
   have hsub : (Op.exactBin .sub rLenR rHi rLo).eval w x₃ = some (x₃.set rLenR (hiEnd - lo)) := by
     rw [Op.eval_exactBin, hx₃_hi, hx₃_lo, BinOp.evalExact, ite_eq_left hlo_hi]
@@ -633,7 +641,8 @@ theorem execWithin_scanSliceCode {r w T_chk lo hiEnd : ℕ}
     by rw [Data.set_regs, Function.update_of_ne hhi_ne_lenR, hx₃_hi],
     by rw [Data.set_regs, Function.update_self],
     fun i hih hil hsm => by rw [Data.set_regs, Function.update_of_ne hil, hx₃_fr i hih hsm]⟩
-  exact ((hx_lo ▸ ExecWithin.copy).seq (hex₂.seq (hex₃.seq (ExecWithin.op hsub)))).mono (by
+  exact ((hx_lo ▸ ExecBounded.copy).seq (hex₂.seq (ExecBounded.seq hex₃
+    (ExecBounded.op (o := .exactBin .sub rLenR rHi rLo) trivial hsub)))).mono (by
     have : (hiEnd - lo) * (1 + T_chk + 2) + (T_chk + 3) = (T_chk + 3) * (hiEnd - lo + 1) := by ring
     omega)
 
@@ -651,7 +660,7 @@ private example :
     ResolveSeedBasePre 16 ⟨cfg, 1, 1⟩ s ∧
     ¬ (scanSliceCode (r := 5) 0 1 2 3 4 chkCode).ReadsWidth ∧
     ∃ (x₀ y : Data 5),
-      ExecWithin 16 (scanSliceCode 0 1 2 3 4 chkCode) x₀ y 9 ∧
+      ExecBounded 16 0 (scanSliceCode 0 1 2 3 4 chkCode) x₀ y 9 ∧
       y.regs 2 = 1 ∧ y.regs 3 = 1 := by
   let cfg : SubtreeLoopCfg := ⟨⟨16, 0, 0, 0, 1, 0, 0⟩, 2, 0, 8, 4, 8, 0, 0, 0, 0, 0⟩
   let s : Memory.State := ⟨fun _ => 0, 32⟩
@@ -683,12 +692,12 @@ private example :
   have hx₀_b : x₀.Bounded 16 := ⟨fun i => by
     dsimp only [x₀, Fits]
     split_ifs <;> decide, fun _ => Nat.two_pow_pos 16⟩
-  obtain ⟨y, hy_ex, _, _, hy2, hy3, _⟩ := execWithin_scanSliceCode (r1 := 0) (rLo := 1)
+  obtain ⟨y, hy_ex, _, _, hy2, hy3, _⟩ := execBounded_scanSliceCode (L := 0) (r1 := 0) (rLo := 1)
     (rHi := 2) (rLenR := 3) (rFlag := 4) (checkCode := chkCode) (S_mod := (· = (4 : Fin 5)))
     (lo := 0) (hiEnd := 1) (T_chk := 1) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) hx₀_b rfl rfl
     fun z _ _ hz1 _ _ hzle _ => ⟨z.set 4 (1 - z.regs 2),
-      ExecWithin.op (by
+      ExecBounded.op (o := .exactBin .sub 4 0 2) trivial (by
         rw [Op.eval_exactBin, hz1, BinOp.evalExact, ite_eq_left hzle]
         exact Data.put_of_fits (show 1 - z.regs 2 < 2 ^ 16 by omega)),
       rfl, by

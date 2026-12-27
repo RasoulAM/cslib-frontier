@@ -755,12 +755,8 @@ private theorem protocolCap_multiSig_compSim_jucSigSim_of_cost (m : ℕ) [NeZero
       (fsig.multiSession (Fin m)).toProtocol (compSim (jucSigSim m) A) C Z := by
   obtain ⟨c, k, hsends⟩ := hsends
   obtain ⟨B, hB, hZ⟩ := hCost
-  have hAbsEq : absorbAdversary C (compSim (jucSigSim m) A) Z =
-      absorbAdversary C (jucSigSim m) (absorbAdversary C A Z) := funext fun κ => funext fun z => by
-    dsimp only [absorbAdversary, compSim, liftAdversary]
-    rw [Machine.liftRight_comp, Machine.link_comp]
   change Computational.ReplyCap _ _ _ _ _ (absorbAdversary C (compSim (jucSigSim m) A) Z)
-  rw [hAbsEq]
+  rw [absorbAdversary_compSim]
   refine protocolCap_multiSig_jucSigSim_of_cost m C (absorbAdversary C A Z)
     ⟨fun p => B p * max 1 (c * (p.1 + B p + 1) ^ k), by realize_ppt, fun κ z =>
       isCostBounded_absorbAdversary_of_inv (jucPartyPort m) (jucRealNetPort m) control A C Z

@@ -153,6 +153,15 @@ BOOKS: tuple[Book, ...] = (
         edition="2012 (FnT TCS)",
     ),
     Book(
+        key="vadhan-2016",
+        path="results/vadhan-2016.md",
+        title="Vadhan (2016), The Complexity of Differential Privacy",
+        short_title="Vadhan (2016)",
+        authors="Vadhan",
+        edition="2016 manuscript (Springer 2017)",
+        bib_key="Vadhan2016",
+    ),
+    Book(
         key="jukna",
         path="results/jukna-2012.md",
         title="Jukna (2012 draft), Boolean Function Complexity",

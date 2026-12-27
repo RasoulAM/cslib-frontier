@@ -104,7 +104,7 @@ open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithm
 open IncrementalPathConsistency (tighten tightenLocal localRun)
 open Cslib.ForMathlib.SimpleGraph (IsChordal IsPerfectEliminationOrder
   isPerfectEliminationOrder_iff_fin)
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top)
+open Cslib.WordRAM.Signed (encodeDist encodeDist_top)
 open EntryRemoval (HT Bd bd_top bd_zero)
 
 /-- The graph whose edges join the tails of the arcs `j` and `back j`. -/

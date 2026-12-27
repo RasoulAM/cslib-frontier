@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.GameTheory.Reputation.Sybilproof
 public import Mathlib.Data.Fintype.Prod
+import CslibFrontier.Foundations.Data.ConfigSpace
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.PowPerturbation
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Analysis.SpecificLimits.Normed
@@ -1166,26 +1167,22 @@ private def fin3PRDet (c : Fin3EdgeConfig) : ℤ :=
 private def fin3PRNum (c : Fin3EdgeConfig) (k : Fin 3) : ℤ :=
   det3Int fun i j => if j = k then 2 else fin3PRMat c i j
 
-private theorem fin3PR_det_pos_bool :
-    ∀ b1 b2 b3 b4 b5 b6 : Bool, 0 < fin3PRDet ⟨b1, b2, b3, b4, b5, b6⟩ := by
-  decide
+private def fin3EdgeConfigSpace : ConfigSpace Fin3EdgeConfig :=
+  open ConfigSpace in
+  (bool.prod (bool.prod (bool.prod (bool.prod (bool.prod bool))))).mapEquiv
+    fin3EdgeConfigEquiv.symm
 
-private theorem fin3PR_det_pos (c : Fin3EdgeConfig) : 0 < fin3PRDet c := by
-  rcases c with ⟨b1, b2, b3, b4, b5, b6⟩
-  exact fin3PR_det_pos_bool b1 b2 b3 b4 b5 b6
-
-private theorem fin3PR_cramer_eq_bool :
-    ∀ (b1 b2 b3 b4 b5 b6 : Bool) (i : Fin 3),
-      let c : Fin3EdgeConfig := ⟨b1, b2, b3, b4, b5, b6⟩
-      fin3PRMat c i 0 * fin3PRNum c 0 + fin3PRMat c i 1 * fin3PRNum c 1 +
-        fin3PRMat c i 2 * fin3PRNum c 2 = 2 * fin3PRDet c := by
-  decide
+private theorem fin3PR_det_pos (c : Fin3EdgeConfig) : 0 < fin3PRDet c :=
+  of_decide_eq_true <| fin3EdgeConfigSpace.forall_of_all
+    (p := fun c => decide (0 < fin3PRDet c)) (by decide +kernel) c
 
 private theorem fin3PR_cramer_eq (c : Fin3EdgeConfig) (i : Fin 3) :
     fin3PRMat c i 0 * fin3PRNum c 0 + fin3PRMat c i 1 * fin3PRNum c 1 +
-      fin3PRMat c i 2 * fin3PRNum c 2 = 2 * fin3PRDet c := by
-  rcases c with ⟨b1, b2, b3, b4, b5, b6⟩
-  exact fin3PR_cramer_eq_bool b1 b2 b3 b4 b5 b6 i
+      fin3PRMat c i 2 * fin3PRNum c 2 = 2 * fin3PRDet c :=
+  of_decide_eq_true <| (fin3EdgeConfigSpace.prod (ConfigSpace.fin 3)).forall_of_all
+    (p := fun (c, i) => decide (fin3PRMat c i 0 * fin3PRNum c 0 +
+      fin3PRMat c i 1 * fin3PRNum c 1 + fin3PRMat c i 2 * fin3PRNum c 2 = 2 * fin3PRDet c))
+    (by decide +kernel) (c, i)
 
 private theorem fin3PRMat_cast (c : Fin3EdgeConfig) (i j : Fin 3) :
     (fin3PRMat c i j : ℝ) =
@@ -1195,13 +1192,12 @@ private theorem fin3PRMat_cast (c : Fin3EdgeConfig) (i j : Fin 3) :
   have hsum : ∑ w : Fin 3, (erGraphFin3 c).weight j w = (fin3OutDeg c j : ℝ) := by
     simp only [Fin.sum_univ_three, hw, fin3OutDeg, Nat.cast_add, apply_ite Nat.cast, Nat.cast_one,
       Nat.cast_zero]
-  have hdeg : fin3AdjBool c j i = true → fin3OutDeg c j = 1 ∨ fin3OutDeg c j = 2 := by
-    have hall : ∀ (b1 b2 b3 b4 b5 b6 : Bool) (i j : Fin 3),
-        fin3AdjBool ⟨b1, b2, b3, b4, b5, b6⟩ j i = true →
-          fin3OutDeg ⟨b1, b2, b3, b4, b5, b6⟩ j = 1 ∨
-          fin3OutDeg ⟨b1, b2, b3, b4, b5, b6⟩ j = 2 := by decide
-    rcases c with ⟨b1, b2, b3, b4, b5, b6⟩
-    exact hall b1 b2 b3 b4 b5 b6 i j
+  have hdeg : fin3AdjBool c j i = true → fin3OutDeg c j = 1 ∨ fin3OutDeg c j = 2 :=
+    of_decide_eq_true <|
+      (fin3EdgeConfigSpace.prod ((ConfigSpace.fin 3).prod (ConfigSpace.fin 3))).forall_of_all
+        (p := fun (c, i, j) => decide
+          (fin3AdjBool c j i = true → fin3OutDeg c j = 1 ∨ fin3OutDeg c j = 2))
+        (by decide +kernel) (c, i, j)
   rw [fin3PRMat, TrustGraph.outNormalize_weight, hsum, hw]
   simp only [Int.cast_sub, Int.cast_ite, Int.cast_ofNat, Int.cast_zero]
   congr 1
@@ -1253,6 +1249,7 @@ theorem erManipProb_pageRank_fin3 (p : ℝ) :
       div_lt_div_iff_of_pos_right (Int.cast_pos.mpr (fin3PR_det_pos c)), Int.cast_lt]
   have hcard : ∀ k : Fin 7, (univ.filter fun c : Fin3EdgeConfig =>
       c.edgeCount = k ∧ fin3PRNum c 1 < fin3PRNum c 2).card = ![0, 2, 6, 8, 6, 3, 0] k := by
+    simp_rw [fin3EdgeConfigSpace.card_filter_eq_count]
     decide +kernel
   have hcnt (c : Fin3EdgeConfig) : c.edgeCount ∈ range 7 := by
     have hb : ∀ b : Bool, (if b then 1 else 0) ≤ 1 := by decide

@@ -10,8 +10,7 @@ module
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.Levinson
 public import Mathlib.Algebra.Polynomial.AlgebraMap
 public import Mathlib.Analysis.Complex.Basic
-import Mathlib.Analysis.Calculus.Deriv.Polynomial
-import Mathlib.Analysis.Complex.AbsMax
+import CslibFrontier.Foundations.Analysis.Complex.ZeroFreePolynomial
 import Mathlib.Analysis.Complex.Polynomial.Basic
 
 /-!
@@ -90,28 +89,13 @@ there. -/
 private theorem norm_aeval_reflect_le {A : ℝ[X]} {m : ℕ} (hA : A.natDegree ≤ m)
     (h : ∀ w : ℂ, ‖w‖ ≤ 1 → aeval w A ≠ 0) {w : ℂ} (hw : ‖w‖ ≤ 1) :
     ‖aeval w (A.reflect m)‖ ≤ ‖aeval w A‖ := by
-  let f : ℂ → ℂ := fun w => aeval w (A.reflect m) / aeval w A
-  have hc (z : ℂ) (hz : z ∈ closure (Metric.ball (0 : ℂ) 1)) : aeval z A ≠ 0 :=
-    h z (by simpa using Metric.closure_ball_subset_closedBall hz)
-  have hf : DiffContOnCl ℂ f (Metric.ball 0 1) :=
-    DifferentiableOn.diffContOnCl fun z hz =>
-      ((Polynomial.differentiable_aeval (A.reflect m) z).div (Polynomial.differentiable_aeval A z)
-        (hc z hz)).differentiableWithinAt
-  have hb (z : ℂ) (hz : z ∈ frontier (Metric.ball (0 : ℂ) 1)) : ‖f z‖ ≤ 1 := by
-    rw [frontier_ball _ one_ne_zero, mem_sphere_zero_iff_norm] at hz
-    have hz0 : z ≠ 0 := norm_ne_zero_iff.1 (by rw [hz]; exact one_ne_zero)
-    have hinv : z⁻¹ = starRingEnd ℂ z := Complex.inv_eq_conj hz
-    have he : aeval z (A.reflect m) = z ^ m * starRingEnd ℂ (aeval z A) := by
-      let := invertibleOfNonzero (inv_ne_zero hz0)
-      have h₁ := eval₂_reflect_mul_pow (algebraMap ℝ ℂ) z⁻¹ m A hA
-      rw [invOf_eq_inv, inv_inv, ← aeval_def, ← aeval_def, inv_pow] at h₁
-      rw [← aeval_conj, ← hinv, ← h₁, mul_left_comm, mul_inv_cancel₀ (pow_ne_zero m hz0), mul_one]
-    rw [norm_div, he, norm_mul, norm_pow, hz, one_pow, one_mul, RCLike.norm_conj]
-    exact div_self_le_one _
-  have hw' : w ∈ closure (Metric.ball (0 : ℂ) 1) := by
-    rw [closure_ball _ one_ne_zero]; simpa using hw
-  have := Complex.norm_le_of_forall_mem_frontier_norm_le Metric.isBounded_ball hf hb hw'
-  rwa [norm_div, div_le_one (norm_pos_iff.2 (h w hw))] at this
+  have := ForMathlib.Polynomial.norm_eval_le_of_forall_norm_eq_one
+    (A := (A.reflect m).map (algebraMap ℝ ℂ)) (B := A.map (algebraMap ℝ ℂ))
+    (by simpa only [eval_map_algebraMap] using fun z hz => h z hz.le) (fun z hz => ?_) hw
+  · simpa only [eval_map_algebraMap] using this
+  · rw [eval_map_algebraMap, eval_map_algebraMap,
+      ForMathlib.Polynomial.aeval_reflect_of_norm_eq_one hA hz, norm_mul, norm_pow, hz, one_pow,
+      one_mul, RCLike.norm_conj]
 
 /-- For a filter without zeros in the closed unit disc the last coefficient has a smaller magnitude
 than the first one. -/

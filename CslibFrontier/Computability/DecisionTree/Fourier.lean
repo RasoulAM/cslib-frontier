@@ -29,6 +29,8 @@ so its coefficient on `S` is given by the coefficients of `f₀` and `f₁` on `
   of the subtrees.
 * `Cslib.DecisionTree.fourierCoeff_eq_zero_of_depth_lt`: decision trees of depth `d` have Fourier
   degree at most `d`.
+* `Cslib.DecisionTree.sum_fourierCoeff_sq_le_complexity_indicator`: a tail bound in terms of
+  decision tree complexity.
 
 ## References
 
@@ -63,5 +65,17 @@ depth `d` has no Fourier weight on sets of more than `d` coordinates. -/
 theorem fourierCoeff_eq_zero_of_depth_lt (g : β → ℝ) (t : DecisionTree ι β)
     {S : Finset ι} (hS : t.depth < #S) : fourierCoeff (fun x => g (t.eval x)) S = 0 :=
   fourierCoeff_eq_zero_of_mem_lowDegree (comp_eval_mem_lowDegree g t) hS
+
+/-- The weight on sets of size at least `k` is zero below decision tree complexity
+threshold `k`, and at most one in general. -/
+theorem sum_fourierCoeff_sq_le_complexity_indicator (f : (ι → Bool) → Bool) (k : ℕ) :
+    ∑ S with k ≤ #S, fourierCoeff (fun x => signVal (f x)) S ^ 2 ≤
+      if complexity f < k then 0 else 1 := by
+  split_ifs with h
+  · obtain ⟨t, ht, hd⟩ := exists_computes_depth_eq_complexity f
+    refine (sum_eq_zero fun S hS => ?_).le
+    rw [← computes_iff.mp ht, fourierCoeff_eq_zero_of_depth_lt signVal t
+      (hd.trans_lt (h.trans_le (mem_filter.mp hS).2)), zero_pow two_ne_zero]
+  · exact sum_fourierCoeff_sq_signVal_le_one f _
 
 end Cslib.DecisionTree

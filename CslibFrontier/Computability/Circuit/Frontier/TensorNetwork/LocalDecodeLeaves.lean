@@ -265,25 +265,6 @@ noncomputable def keysAt (orders : StageOrders) (scalar : Fin k → K) :
         else []) []
 termination_by structural selection => selection
 
-/-- Matching bundles read the same keys at an owner number. -/
-private theorem dite_owners_eq {V E W F : Type} [Finite V] {src dst : E → V}
-    {src' dst' : F → W} {N N' : WidthNetwork src dst K} {M M' : WidthNetwork src' dst' K}
-    {place : V → W} {Addr : W → Type} {eval : PreparedContraction N M place Addr}
-    {eval' : PreparedContraction N' M' place Addr} {v : W}
-    {bank : eval.ScalarBank v scalar} {bank' : eval'.ScalarBank v scalar}
-    {recOf : ((e : F) → BitString (M.width e)) → List Bool}
-    {recOf' : ((e : F) → BitString (M'.width e)) → List Bool}
-    {lowerRec : {u : V // place u = v} → ((e : E) → BitString (N.width e)) → List Bool}
-    {lowerRec' : {u : V // place u = v} → ((e : E) → BitString (N'.width e)) → List Bool}
-    {ub : Bundle eval v bank recOf lowerRec} {ub' : Bundle eval' v bank' recOf' lowerRec'}
-    (h : Bundle.Match ub ub') {Q : Type} (f : {u : V // place u = v} → List Q) (i : ℕ) :
-    (if hi : i < ub.data.recipe.oldOut.length then f (ub.owners.symm ⟨i, hi⟩) else []) =
-      if hi : i < ub'.data.recipe.oldOut.length then f (ub'.owners.symm ⟨i, hi⟩) else [] := by
-  have hlen := Bundle.oldOut_length_eq ub ub'
-  by_cases hi : i < ub.data.recipe.oldOut.length
-  · rw [dite_eq_left hi, dite_eq_left (hi.trans_eq hlen), h.owners_symm i hi (hi.trans_eq hlen)]
-  · rw [dite_eq_right hi, dite_eq_right fun h' => hi (h'.trans_eq hlen.symm)]
-
 section ConsPair
 
 variable {n j : ℕ} {js : List ℕ}
@@ -321,7 +302,8 @@ theorem keysAt_cons_succ (b : (later.prepared (step.terminalRecords old)).Scalar
     stepKeys step ((laterBun b).owners.symm ⟨i, h⟩).val else []) [] = _
   unfold ScalarBank.withBank
   rw [dite_eq_left ⟨b⟩]
-  exact dite_owners_eq (bundle_match orders later later _ _ v _ b) (fun u => stepKeys step u.val) i
+  exact (bundle_match orders later later _ _ v _ b).dite_owners_eq (fun u => stepKeys step u.val)
+    [] i
 
 /-- The keys of a lower stage of a step are the step keys of its owner. -/
 theorem keysAt_cons_owner (b : (later.prepared (step.terminalRecords old)).ScalarBank v scalar)

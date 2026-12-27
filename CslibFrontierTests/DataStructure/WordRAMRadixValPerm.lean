@@ -18,7 +18,7 @@ import Mathlib.Tactic.FinCases
 Exercises `RadixSortProg` across `len = 0` and `len = 1` boundaries (including `w = 1` for
 `hasAdjDupProg`), `valBits = 0` sorting plus `hasAdjDupProg` (`0` and `1` results), stability on
 duplicate keys, `sorted_perm_eq_orderEmbOfFin` recovery, and native `ExecWithin 64` witnesses for
-`realizes_radixSortEvenProg` and `realizes_hasAdjDupProg`.
+`realizes_radixSortEvenProg` and `realizesBounded_hasAdjDupProg`.
 -/
 
 set_option linter.privateModule false
@@ -357,7 +357,7 @@ private theorem native_radix_stage :
 
 /-- Native compiled `ExecWithin 64` witness for `realizes_radixSortEvenProg` (rejecting `[.halt]`
 via `y.mem 2 ≠ x.mem 2` and preserving sentinel `y.mem 0 = 777`) chained with
-`realizes_hasAdjDupProg` on duplicate keys producing `WordEncoding.encode 1` (`y2 ≠ x2`). -/
+`realizesBounded_hasAdjDupProg` on duplicate keys producing `WordEncoding.encode 1` (`y2 ≠ x2`). -/
 theorem test_native_radix_and_hasAdjDup_execWithin :
     let e : RadixSortEnv := ⟨2, 0, 5, 0, 8, 3, 4, 4, 0, 2, 4, 64⟩
     let ka : KeyArrayEnv := ⟨2, 4, 4, 64⟩
@@ -370,7 +370,8 @@ theorem test_native_radix_and_hasAdjDup_execWithin :
       y2 ≠ x2 ∧ y2.regs (o2 0) = 1 := by
   intro e ka
   obtain ⟨r1, C1, c1, x1, y1, hnw1, hex1, hwf1, hy1_sent, hy1_ne, hval_out⟩ := native_radix_stage
-  obtain ⟨r2, C2, f2, _, o2, c2, hnw2, hrun2⟩ := runNativeShared realizes_hasAdjDupProg
+  obtain ⟨r2, C2, f2, _, o2, c2, hnw2, hrun2⟩ :=
+    runNativeShared realizesBounded_hasAdjDupProg.toRealizes
   have hka : KeyArrayValid 64 ka ⟨y1.mem, 20⟩ :=
     ⟨rfl, by decide, by decide, by decide, (by decide : 2 + packedWords 4 4 64 ≤ 20)⟩
   have hft2 := framedTriple_iff_realization.mp (hasAdjDupProg_framedTriple hka)

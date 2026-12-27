@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.Code.PolynomialRecurrence
 public import CslibFrontier.Foundations.Algebra.Polynomial.Euclid
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.CyclicCodes
 
+import CslibFrontier.Foundations.Algebra.Polynomial.Degree
 import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import Mathlib.Algebra.Ring.GeomSum
 import Mathlib.Tactic.LinearCombination
@@ -96,6 +97,7 @@ assert_not_exists Complex
 
 namespace Cslib.Code.BerlekampMasseyBCHForney
 
+open Cslib.ForMathlib.Polynomial (degree_lt_iff_eq_zero_or_natDegree_lt)
 open scoped BigOperators
 
 universe u
@@ -149,12 +151,6 @@ received values may already be correct. -/
   bchEvaluatorOn loc b e (Finset.univ.filter fun i => e i ≠ 0)
 
 /-! ### Key equation and Forney's formal-derivative formula -/
-
-private theorem degree_lt_coe_iff {p : Polynomial F} {k : ℕ} :
-    p.degree < (k : WithBot ℕ) ↔ p = 0 ∨ p.natDegree < k := by
-  rcases eq_or_ne p 0 with rfl | hne
-  · simp
-  · simp [hne, Polynomial.degree_eq_natDegree hne]
 
 private theorem one_sub_C_mul_X_natDegree_and_ne_zero {a : F} (ha : a ≠ 0) :
     (1 - Polynomial.C a * Polynomial.X).natDegree = 1 ∧
@@ -368,7 +364,7 @@ theorem forney_formula_of_cover {n b r : ℕ} {loc : Fin n → F} (hne : ∀ i, 
   rw [add_sub_cancel] at hk
   have hm := monic_X_pow (R := F) r
   have hd : (bchEvaluatorOn loc b (w - c) E).degree < (X ^ r : F[X]).degree := by
-    rw [degree_X_pow, degree_lt_coe_iff]
+    rw [degree_X_pow, degree_lt_iff_eq_zero_or_natDegree_lt]
     exact (bchEvaluatorOn_bound hne b (w - c) E).imp_right (lt_of_lt_of_le · size)
   dsimp only
   rw [modByMonic_eq_of_dvd_sub hm hk, (modByMonic_eq_self_iff hm).mpr hd]
@@ -463,7 +459,7 @@ private theorem bch_key_eq_mul [DecidableEq F] {n : ℕ}
       (fun j hj => hc ⟨j, hj⟩)
   have bound {p : Polynomial F} (hp : p = 0 ∨ p.natDegree < t) :
       p.degree < ↑((2 * t + 1) / 2) := by
-    exact (degree_lt_coe_iff.mpr hp).trans_le (Nat.cast_le.mpr (by omega))
+    exact (degree_lt_iff_eq_zero_or_natDegree_lt.mpr hp).trans_le (Nat.cast_le.mpr (by omega))
   exact (keyEquation_iff_mul hΛΩcop (by omega)
     (bound (hΩdeg.imp_right fun h => h.trans_le he)) hΛkey (by omega) (bound homg_deg)).mp hkey
 
@@ -536,7 +532,7 @@ theorem sugiyamaKeySolve_eq_locator_evaluator [DecidableEq F] {n : ℕ}
   · dsimp only
     omega
   · dsimp only
-    exact (degree_lt_coe_iff.mpr hg).trans_le (Nat.cast_le.mpr (by omega))
+    exact (degree_lt_iff_eq_zero_or_natDegree_lt.mpr hg).trans_le (Nat.cast_le.mpr (by omega))
 
 end Sugiyama
 
@@ -586,7 +582,7 @@ private theorem bchErrorLocator_generates_syndrome [DecidableEq F] {n : ℕ}
   intro m hm_ge hm_lt
   change cyclicWordWeight e ≤ m at hm_ge
   have hkey_m := Polynomial.X_pow_dvd_iff.mp hΛkey m hm_lt
-  rw [Polynomial.coeff_sub, poly_coeff_mul_eq_sum_range] at hkey_m
+  rw [Polynomial.coeff_sub, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range] at hkey_m
   have hΩ_m : (bchErrorEvaluator loc b e).coeff m = 0 :=
     hΩdeg.elim (fun h0 => by simp [h0]) fun hlt =>
       Polynomial.coeff_eq_zero_of_natDegree_lt (lt_of_lt_of_le hlt hm_ge)
@@ -651,7 +647,7 @@ private theorem bmLFSR_syndrome_solves_key_eq [DecidableEq F]
   obtain ⟨_, hBM_gen, _⟩ := berlekampMasseyLFSR_generates_and_minimal syn (2 * t)
   rw [Polynomial.X_pow_dvd_iff]
   intro m hm
-  rw [Polynomial.coeff_sub, poly_coeff_mul_eq_sum_range,
+  rw [Polynomial.coeff_sub, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     Cslib.ForMathlib.Polynomial.coeff_sum_range_monomial]
   rw [Finset.sum_congr rfl fun j hj => by
     have hj_le := Nat.lt_succ_iff.mp (Finset.mem_range.mp hj)
@@ -704,7 +700,7 @@ theorem berlekampMassey_eq_locator_evaluator [DecidableEq F] {n : ℕ}
       rw [R.coeff_connectionPoly j, R.conn_eq_zero_of_gt j hj]
   obtain ⟨q, hl, hg⟩ := bch_key_eq_mul loc hloc_ne hloc_inj b t hc he
     (hlamR_deg.trans (hR_le.trans he))
-    ((degree_lt_coe_iff.mp
+    ((degree_lt_iff_eq_zero_or_natDegree_lt.mp
       (Cslib.ForMathlib.Polynomial.degree_sum_monomial_lt (Finset.range R.len)
         id _ (fun _ hj => Finset.mem_range.mp hj))).imp_right fun h => h.trans_le (hR_le.trans he))
     (bmLFSR_syndrome_solves_key_eq syn t S hS_coeff)

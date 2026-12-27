@@ -24,8 +24,9 @@ matching invariant (`Sub3SubtreeMatches`), lookup-table representation (`DfsLook
 needed on a hit (`cost ≤ 10`, empty modifies-set).
 
 `DfsEnv`, `DfsProbeArgs`, `DfsProbeResult`, `DfsProbeReady`, `DfsProbePre`, `Sub3SubtreeMatches`,
-`DfsLookupEntrySpec`, `DfsLookupTabRep`, and the `Memory.FramedTriple` / `Realizes .exact`
-certificates are original formalization infrastructure over `DfsLevelDesc` and `InnerStorageTable`.
+`DfsLookupEntrySpec`, `DfsLookupTabRep`, and the `Memory.FramedTriple` / `RealizesBounded .exact` /
+`Realizes .exact` certificates are original formalization infrastructure over `DfsLevelDesc` and
+`InnerStorageTable`.
 
 ## Main definitions
 
@@ -45,7 +46,8 @@ certificates are original formalization infrastructure over `DfsLevelDesc` and `
 * `sub3SubtreeMatches_of_slice`: constructs `Sub3SubtreeMatches` from single-slice agreement via
   `extractNodeSeed_congr_of_slice` and `InnerTableMetaRep.congr`.
 * `DfsLookupTabRep.congr`: bitstream slice congruence for `DfsLookupTabRep`.
-* `realizes_dfsProbeGen`: uniform `Realizes .exact` certificate for `dfsProbeGenProg`.
+* `realizesBounded_dfsProbeGen`, `realizes_dfsProbeGen`: uniform `RealizesBounded .exact` and
+  `Realizes .exact` certificates for `dfsProbeGenProg`.
 * `dfsProbe_clientResult_of_ready`, `dfsProbe_clientResult_of_pre`: `DfsProbeReady` and
   `DfsProbePre`-level `clientResult` / bounds specifications for `dfsProbeGenProg`.
 * `dfsProbe_framedTriple`: `Memory.FramedTriple` specification (`cost ≤ 10`, frame `∅`) establishing
@@ -564,10 +566,10 @@ private theorem dfsProbe_hit_step_bounds {P : TreeSchedule} {lo : LayoutOffsets}
   exact (Nat.add_lt_add_left hrq_lt _).trans_le
     ((Nat.succ_mul q3 _).symm ▸ Nat.mul_le_mul_right _ hq3)
 
-private theorem realizes_dfsProbeHit :
-    Realizes .exact dfsProbeHitProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_dfsProbeHit :
+    RealizesBounded .exact dfsProbeHitProg WordEncoding.encode WordEncoding.encode
       DfsProbeHitPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals (
     obtain ⟨totalBits, P, lo, n_clmul, hr, hu3, hq3, ht1, htle, hent_lt⟩ := h
     obtain ⟨hj0_ge, hj0_le, hcb_mono, hcb3_w, hidJ_w, hcr3_w, huJ_lt, hqJ_lt⟩ :=
@@ -586,11 +588,12 @@ private theorem realizes_dfsProbeHit :
     | exact ⟨totalBits, trivial, hr.tagBits_pos.trans hr.tagBits_lt, hr.descField_le_w,
         by stride_omega [hr.desc_bound, hr.descTableRep.fieldBits_pos], hr.frontier_le⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `dfsProbeGenProg`. -/
-theorem realizes_dfsProbeGen :
-    Realizes .exact dfsProbeGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`dfsProbeGenProg`. -/
+theorem realizesBounded_dfsProbeGen :
+    RealizesBounded .exact dfsProbeGenProg WordEncoding.encode WordEncoding.encode
       DfsProbePre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_dfsProbeHit]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_dfsProbeHit]
   all_goals (
     obtain ⟨totalBits, P, lo, n_clmul, hr, hu3, hid3, hq3, htag_le⟩ := h
     obtain ⟨hsub3_pos, hsub3_w, hm_bd, hm_fit, hM_lt, hM_sh_w, hidx_lt, hidx_w,
@@ -603,6 +606,12 @@ theorem realizes_dfsProbeGen :
         by grind [hr.dfsEntry_le_w], by omega, hr.frontier_le⟩
     | exact ⟨totalBits, P, lo, n_clmul, hr, hu3, hq3, Nat.pos_of_ne_zero hc,
         htag_le, readBitsAt_lt _ _ _ _ _⟩
+
+/-- Uniform parameter-free `Realizes .exact` certificate for `dfsProbeGenProg`. -/
+theorem realizes_dfsProbeGen :
+    Realizes .exact dfsProbeGenProg WordEncoding.encode WordEncoding.encode
+      DfsProbePre (fun _ _ => 0) :=
+  realizesBounded_dfsProbeGen.toRealizes
 
 /-- Unconditional state-preservation for `dfsProbeGenProg`. -/
 theorem clientState_dfsProbeGenProg (a : DfsProbeArgs) (s : Memory.State) :

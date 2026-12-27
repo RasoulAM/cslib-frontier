@@ -29,13 +29,21 @@ constants. The argument `t` of a function is given by an expression with the val
 * `Cslib.SignedDigitStream.NumExpr.switch`, `Cslib.SignedDigitStream.NumExpr.coSwitch`: polynomial
   switches and their complements.
 * `Cslib.SignedDigitStream.NumExpr.ramp`: the rational ramp.
+* `Cslib.SignedDigitStream.NumExpr.rampPlain`, `Cslib.SignedDigitStream.NumExpr.rampOctave`: the
+  plain part of the ramp and the arguments of its reciprocals, the octaves of the denominator of
+  its fraction.
 
 ## Main results
 
-* `Cslib.SignedDigitStream.NumExpr.plain_scale`, `Cslib.SignedDigitStream.NumExpr.plain_switch`,
-  `Cslib.SignedDigitStream.NumExpr.plain_coSwitch`: scaling and the switches are plain
-  expressions.
+* `Cslib.SignedDigitStream.NumExpr.plain_scale`, `Cslib.SignedDigitStream.NumExpr.plain_compl`,
+  `Cslib.SignedDigitStream.NumExpr.plain_clip`, `Cslib.SignedDigitStream.NumExpr.plain_switch`,
+  `Cslib.SignedDigitStream.NumExpr.plain_coSwitch`: scaling, the complement, clipping and the
+  switches are plain expressions.
 * `Cslib.SignedDigitStream.NumExpr.bind_scale`: a substitution passes into a scaling.
+* `Cslib.SignedDigitStream.NumExpr.Valid.of_scale`, `Cslib.SignedDigitStream.NumExpr.Valid.of_ramp`:
+  the argument of a normalized scaling or ramp is normalized.
+* `Cslib.SignedDigitStream.NumExpr.ramp_eq_bind`: the ramp is its plain part with the reciprocals
+  of the octaves substituted (`plain_rampPlain`, `plain_rampOctave`, `rampOctave_spec`).
 * `Cslib.SignedDigitStream.NumExpr.valid_clip`, `Cslib.SignedDigitStream.NumExpr.eval_clip`,
   `Cslib.SignedDigitStream.NumExpr.valid_switch`, `Cslib.SignedDigitStream.NumExpr.eval_switch`,
   `Cslib.SignedDigitStream.NumExpr.valid_coSwitch`,
@@ -290,11 +298,13 @@ theorem plain_scale (c : ℚ) (hx : x.Plain p) : (scale c x).Plain p := by
   rw [scale]
   exact ⟨by omega, ⟨plain_rat _, hx⟩, plain_rat _⟩
 
-private theorem plain_compl (hx : x.Plain p) : (compl x).Plain p := by
+/-- The complement is plain for the leaves of its argument. -/
+theorem plain_compl (hx : x.Plain p) : (compl x).Plain p := by
   rw [compl]
   exact ⟨by omega, plain_rat _, hx⟩
 
-private theorem plain_clip (q c : ℚ) (hx : x.Plain p) : (clip q c x).Plain p := by
+/-- Clipping is plain for the leaves of its argument. -/
+theorem plain_clip (q c : ℚ) (hx : x.Plain p) : (clip q c x).Plain p := by
   rw [clip]
   exact plain_scale _ ⟨plain_rat _, plain_rat _, by omega, hx, plain_rat _⟩
 
@@ -336,23 +346,28 @@ private theorem valid_octave (j : ℕ) {x : NumExpr ι} (hx : x.Valid a) : (octa
   ⟨valid_rat (by norm_num), valid_clip hx (by norm_num)
     ((by norm_num : (1 / 2 : ℚ) ≤ 1).trans (one_le_pow₀ (by norm_num)))⟩
 
-/-- The product of the reciprocals of the factors, each divided by two. -/
-private def invProd (x : NumExpr ι) : ℕ → NumExpr ι
+/-- The reciprocals of the octaves of `x`, the factors of the fraction `c / x`. -/
+private def recips (x : NumExpr ι) (j : ℕ) : NumExpr ι := recip (octave j x)
+
+/-- The product of `32` times the factors `f j` for `j < K`. With the factors `recips x` it is the
+product of the reciprocals of the octaves of `x`, each divided by two; with leaves as factors it
+is the plain part of that product. -/
+private def prodWith (f : ℕ → NumExpr ι) : ℕ → NumExpr ι
   | 0 => rat 1
-  | j + 1 => mul (invProd x j) (scale 32 (recip (octave j x)))
+  | j + 1 => mul (prodWith f j) (scale 32 (f j))
 
 private theorem eval_invFactor (j : ℕ) (x : NumExpr ι) :
-    (scale 32 (recip (octave j x))).eval a = 1 / (2 * (octave j x).eval a) := by
-  simp only [eval_scale, eval, Rat.cast_ofNat, div_eq_mul_inv, mul_inv]
+    (scale 32 (recips x j)).eval a = 1 / (2 * (octave j x).eval a) := by
+  simp only [recips, eval_scale, eval, Rat.cast_ofNat, div_eq_mul_inv, mul_inv]
   ring
 
-private theorem eval_invProd (K : ℕ) {x : NumExpr ι} (hx : x.eval a ∈ Set.Icc (0 : ℝ) 1) :
-    (invProd x K).eval a = 1 / (2 ^ K * max (1 / 2 ^ K) (x.eval a)) := by
+private theorem eval_prodRecips (K : ℕ) {x : NumExpr ι} (hx : x.eval a ∈ Set.Icc (0 : ℝ) 1) :
+    (prodWith (recips x) K).eval a = 1 / (2 ^ K * max (1 / 2 ^ K) (x.eval a)) := by
   induction K with
   | zero =>
-    simp only [invProd, eval_rat, Rat.cast_one, pow_zero, div_one, one_mul, max_eq_left hx.2]
+    simp only [prodWith, eval_rat, Rat.cast_one, pow_zero, div_one, one_mul, max_eq_left hx.2]
   | succ j ih =>
-    rw [invProd, eval, ih, eval_invFactor, eval_octave j hx.1, div_mul_div_comm, mul_one]
+    rw [prodWith, eval, ih, eval_invFactor, eval_octave j hx.1, div_mul_div_comm, mul_one]
     congr 1
     have hp : (0 : ℝ) < 2 ^ j := by positivity
     have hhalf : (1 : ℝ) / 2 ^ (j + 1) = 1 / 2 ^ j * (1 / 2) := by
@@ -370,8 +385,8 @@ private theorem eval_invProd (K : ℕ) {x : NumExpr ι} (hx : x.eval a ∈ Set.I
     rw [← hstep, pow_succ]
     ring
 
-private theorem valid_invProd (K : ℕ) {x : NumExpr ι} (hx : x.Valid a) (h : 0 ≤ x.eval a) :
-    (invProd x K).Valid a := by
+private theorem valid_prodRecips (K : ℕ) {x : NumExpr ι} (hx : x.Valid a) (h : 0 ≤ x.eval a) :
+    (prodWith (recips x) K).Valid a := by
   induction K with
   | zero => exact valid_rat (by norm_num)
   | succ j ih =>
@@ -384,12 +399,13 @@ private theorem valid_invProd (K : ℕ) {x : NumExpr ι} (hx : x.Valid a) (h : 0
 /-- The number of octaves from a rational number up to one. -/
 private def octaves (c : ℚ) : ℕ := Nat.clog 2 c.den
 
-/-- The fraction `c / x`, for a rational number `c` with `0 < c ≤ x`. -/
-private def frac (c : ℚ) (x : NumExpr ι) : NumExpr ι :=
-  scale (c * 2 ^ octaves c) (invProd x (octaves c))
+/-- The fraction of `c` over the factors `f`. With the factors `recips x` it is the fraction
+`c / x`, for a rational number `c` with `0 < c ≤ x`. -/
+private def fracWith (c : ℚ) (f : ℕ → NumExpr ι) : NumExpr ι :=
+  scale (c * 2 ^ octaves c) (prodWith f (octaves c))
 
 private theorem eval_frac {c : ℚ} (hc : 0 < c) {x : NumExpr ι} (hx : x.eval a ∈ Set.Icc (c : ℝ) 1) :
-    (frac c x).eval a = c / x.eval a := by
+    (fracWith c (recips x)).eval a = c / x.eval a := by
   have hc' : (0 : ℝ) < c := by exact_mod_cast hc
   have hpos : 0 < x.eval a := hc'.trans_le hx.1
   have hoct : (1 : ℝ) / 2 ^ octaves c ≤ c := by
@@ -399,16 +415,16 @@ private theorem eval_frac {c : ℚ} (hc : 0 < c) {x : NumExpr ι} (hx : x.eval a
         (div_le_iff₀ hd).2 (Rat.mul_den_eq_num c ▸ mod_cast Rat.num_pos.2 hc)
     simpa only [Rat.cast_div, Rat.cast_one, Rat.cast_pow, Rat.cast_ofNat] using
       (Rat.cast_le (K := ℝ)).2 hq
-  rw [frac, eval_scale, eval_invProd _ ⟨hpos.le, hx.2⟩, max_eq_right (hoct.trans hx.1)]
+  rw [fracWith, eval_scale, eval_prodRecips _ ⟨hpos.le, hx.2⟩, max_eq_right (hoct.trans hx.1)]
   push_cast
   field_simp
 
 private theorem valid_frac {c : ℚ} (hc : 0 < c) {x : NumExpr ι} (hv : x.Valid a)
-    (hx : x.eval a ∈ Set.Icc (c : ℝ) 1) : (frac c x).Valid a := by
+    (hx : x.eval a ∈ Set.Icc (c : ℝ) 1) : (fracWith c (recips x)).Valid a := by
   have hc' : (0 : ℝ) < c := by exact_mod_cast hc
   have hpos : 0 < x.eval a := hc'.trans_le hx.1
-  refine valid_scale (valid_invProd _ hv hpos.le) ?_
-  rw [← eval_scale, ← frac, eval_frac hc hx, abs_of_nonneg (by positivity), div_le_one hpos]
+  refine valid_scale (valid_prodRecips _ hv hpos.le) ?_
+  rw [← eval_scale, ← fracWith, eval_frac hc hx, abs_of_nonneg (by positivity), div_le_one hpos]
   exact hx.1
 
 /-! ### The rational ramp -/
@@ -429,15 +445,27 @@ private theorem halfPos_mem {p : ℚ} {x : NumExpr ι} (hx : x.Valid a) (hp : 0 
   exact ⟨div_nonneg (le_max_left _ _) (by norm_num),
     div_le_div_of_nonneg_right (max_le (by norm_num) (by linarith)) (by norm_num)⟩
 
-/-- The fraction `b / (b + max 0 (x - p))`. -/
-private def rampFrac (p b : ℚ) (x : NumExpr ι) : NumExpr ι :=
-  frac (b / 2) (add 1 1 (halfPos p x) (rat (b / 2)))
+/-- The assembly of the ramp over the factors `f` of its fraction: `2 y (1 - q) ^ 3` for half the
+positive part `y` of `x - p` and the fraction `q` of `c` over `f`. -/
+private def rampWith (p c : ℚ) (x : NumExpr ι) (f : ℕ → NumExpr ι) : NumExpr ι :=
+  let r := compl (fracWith c f)
+  scale 2 (mul (halfPos p x) (mul r (mul r r)))
 
-/-- **The rational ramp** of `2 ^ s * x`, divided by `2 ^ s`. -/
+/-- **The rational ramp** of `2 ^ s * x`, divided by `2 ^ s`: its fraction is
+`b / (b + max 0 (x - p))` for `p = θ / 2 ^ s` and `b = w / 2 ^ s`, over the reciprocals of the
+octaves of the denominator. -/
 def ramp (θ w : ℚ) (s : ℕ) (x : NumExpr ι) : NumExpr ι :=
-  let y := halfPos (θ / 2 ^ s) x
-  let r := compl (rampFrac (θ / 2 ^ s) (w / 2 ^ s) x)
-  scale 2 (mul y (mul r (mul r r)))
+  rampWith (θ / 2 ^ s) (w / 2 ^ s / 2) x
+    (recips (add 1 1 (halfPos (θ / 2 ^ s) x) (rat (w / 2 ^ s / 2))))
+
+/-- The argument of a normalized product with a constant is normalized. -/
+theorem Valid.of_scale {c : ℚ} {x : NumExpr ι} (h : (scale c x).Valid a) : x.Valid a :=
+  h.1.2
+
+/-- The argument of a normalized ramp is normalized. -/
+theorem Valid.of_ramp {θ w : ℚ} {s : ℕ} {x : NumExpr ι} (h : (ramp θ w s x).Valid a) :
+    x.Valid a :=
+  h.of_scale.1.2.1
 
 section Ramp
 
@@ -451,9 +479,10 @@ variable {p b : ℚ} {x : NumExpr ι} (hx : x.Valid a) (hp : 0 ≤ p) (hp' : p �
   (hb' : b ≤ 1)
 include hx hp hb hb'
 
-private theorem rampDen_mem : (add 1 1 (halfPos p x) (rat (b / 2))).eval a ∈
+omit hb in
+private theorem rampDen_mem (hb : 0 ≤ b) : (add 1 1 (halfPos p x) (rat (b / 2))).eval a ∈
     Set.Icc (((b / 2 : ℚ)) : ℝ) 1 := by
-  have : (0 : ℝ) < b := by exact_mod_cast hb
+  have : (0 : ℝ) ≤ b := by exact_mod_cast hb
   have : (b : ℝ) ≤ 1 := by exact_mod_cast hb'
   have hm := halfPos_mem hx hp
   rw [eval_halfPos] at hm
@@ -461,11 +490,12 @@ private theorem rampDen_mem : (add 1 1 (halfPos p x) (rat (b / 2))).eval a ∈
   push_cast
   exact ⟨by linarith [hm.1], by linarith [hm.2]⟩
 
-private theorem eval_compl_rampFrac : (compl (rampFrac p b x)).eval a =
+private theorem eval_compl_rampFrac :
+    (compl (fracWith (b / 2) (recips (add 1 1 (halfPos p x) (rat (b / 2)))))).eval a =
     max 0 (x.eval a - p) / (b + max 0 (x.eval a - p)) := by
   have hb₁ : (0 : ℝ) < b := by exact_mod_cast hb
   have hy : 0 ≤ max 0 (x.eval a - p) := le_max_left _ _
-  rw [eval_compl, rampFrac, eval_frac (by linarith) (rampDen_mem hx hp hb hb'), eval_rampDen]
+  rw [eval_compl, eval_frac (by linarith) (rampDen_mem hx hp hb' hb.le), eval_rampDen]
   push_cast
   field_simp
   ring
@@ -476,21 +506,30 @@ private theorem valid_halfPos : (halfPos p x).Valid a :=
   ⟨valid_rat (by norm_num), valid_halfSub hx (by rwa [abs_of_nonneg hp])⟩
 
 include hp' in
-private theorem valid_compl_rampFrac : (compl (rampFrac p b x)).Valid a := by
-  have hm := rampDen_mem hx hp hb hb'
-  have hb₁ : (0 : ℝ) < b := by exact_mod_cast hb
-  have hb2 : (0 : ℝ) < ((b / 2 : ℚ) : ℝ) := by
+omit hb in
+private theorem valid_rampDen (hb : 0 ≤ b) : (add 1 1 (halfPos p x) (rat (b / 2))).Valid a := by
+  have hm := rampDen_mem hx hp hb' hb
+  have hb₁ : (0 : ℝ) ≤ b := by exact_mod_cast hb
+  have hb2 : (0 : ℝ) ≤ ((b / 2 : ℚ) : ℝ) := by
     push_cast
     positivity
-  have hden : (add 1 1 (halfPos p x) (rat (b / 2))).Valid a := by
-    refine ⟨valid_halfPos hx hp hp', valid_rat ?_, le_rfl, ?_⟩
-    · rw [abs_of_nonneg (by positivity)]
-      linarith
-    · change |(add 1 1 (halfPos p x) (rat (b / 2))).eval a| ≤ 1
-      rw [abs_of_nonneg (hb2.le.trans hm.1)]
-      exact hm.2
-  refine valid_compl (valid_frac (by linarith) hden hm) ?_
-  rw [rampFrac, eval_frac (by linarith) hm]
+  refine ⟨valid_halfPos hx hp hp', valid_rat ?_, le_rfl, ?_⟩
+  · rw [abs_of_nonneg (by positivity)]
+    linarith
+  · change |(add 1 1 (halfPos p x) (rat (b / 2))).eval a| ≤ 1
+    rw [abs_of_nonneg (hb2.trans hm.1)]
+    exact hm.2
+
+include hp' in
+private theorem valid_compl_rampFrac :
+    (compl (fracWith (b / 2) (recips (add 1 1 (halfPos p x) (rat (b / 2)))))).Valid a := by
+  have hm := rampDen_mem hx hp hb' hb.le
+  have hb2 : (0 : ℝ) < ((b / 2 : ℚ) : ℝ) := by
+    have hb₁ : (0 : ℝ) < b := by exact_mod_cast hb
+    push_cast
+    positivity
+  refine valid_compl (valid_frac (by linarith) (valid_rampDen hx hp hp' hb' hb.le) hm) ?_
+  rw [eval_frac (by linarith) hm]
   have hpos : (0 : ℝ) < (add 1 1 (halfPos p x) (rat (b / 2))).eval a := hb2.trans_le hm.1
   push_cast
   positivity
@@ -505,7 +544,7 @@ theorem eval_ramp {θ w : ℚ} {s : ℕ} {x : NumExpr ι} (hx : x.Valid a) (hθ 
   have h := eval_compl_rampFrac hx (p := θ / 2 ^ s) (b := w / 2 ^ s) (by positivity)
     (by positivity) ((div_le_one hs).2 hw')
   have hy : 0 ≤ max 0 (x.eval a - ((θ / 2 ^ s : ℚ) : ℝ)) := le_max_left _ _
-  simp only [ramp, eval_scale, eval, eval_halfPos, h, rationalRamp4, rationalRamp4Unit]
+  simp only [ramp, rampWith, eval_scale, eval, eval_halfPos, h, rationalRamp4, rationalRamp4Unit]
   have hτ : max 0 ((2 ^ s * x.eval a - θ) / w) =
       2 ^ s / w * max 0 (x.eval a - ((θ / 2 ^ s : ℚ) : ℝ)) := by
     rw [mul_max_of_nonneg _ _ (by positivity), mul_zero]
@@ -525,10 +564,102 @@ theorem valid_ramp {θ w : ℚ} {s : ℕ} {x : NumExpr ι} (hx : x.Valid a) (hθ
   have hr := valid_compl_rampFrac hx hp hp' (by positivity) ((div_le_one hs).2 hw')
   have hm := halfPos_mem hx hp
   refine valid_scale ⟨valid_halfPos hx hp hp', hr, hr, hr⟩ ?_
-  have h := abs_eval_le_one (a := a) (e := mul (compl (rampFrac (θ / 2 ^ s) (w / 2 ^ s) x))
-    (mul (compl (rampFrac (θ / 2 ^ s) (w / 2 ^ s) x))
-      (compl (rampFrac (θ / 2 ^ s) (w / 2 ^ s) x)))) ⟨hr, hr, hr⟩
+  have h := abs_eval_le_one (a := a) (e := mul _ (mul _ _)) ⟨hr, hr, hr⟩
   rw [eval, ← mul_assoc, abs_mul, Rat.cast_ofNat, abs_of_nonneg (by linarith [hm.1])]
   exact (mul_le_mul (by linarith [hm.2]) h (abs_nonneg _) zero_le_one).trans_eq (one_mul 1)
+
+/-! ### The ramp as a substitution into a plain expression -/
+
+/-- The number of reciprocals in the ramp of the width `w`. -/
+def rampOctaves (w : ℚ) (s : ℕ) : ℕ := octaves (w / 2 ^ s / 2)
+
+/-- A ramp narrower than `2 ^ (s + 1)` has a reciprocal. -/
+theorem rampOctaves_pos {w : ℚ} {s : ℕ} (hw : 0 < w) (hw' : w < 2 ^ (s + 1)) :
+    0 < rampOctaves w s := by
+  unfold rampOctaves octaves
+  refine Nat.clog_pos one_lt_two ?_
+  have hq0 : 0 < w / 2 ^ s / 2 := by positivity
+  have hq1 : w / 2 ^ s / 2 < 1 := by
+    rw [div_div, ← pow_succ, div_lt_one (by positivity)]
+    exact hw'
+  by_contra h
+  have hd : (w / 2 ^ s / 2).den = 1 := by
+    have := (w / 2 ^ s / 2).den_pos
+    omega
+  have hn := Rat.intCast_num_of_den_eq_one hd
+  have h0 : 0 < (w / 2 ^ s / 2).num := Rat.num_pos.2 hq0
+  have h1 : (w / 2 ^ s / 2).num < 1 := by
+    rw [← hn] at hq1
+    exact_mod_cast hq1
+  omega
+
+/-- **The plain part of the ramp**: the ramp of the leaf `none`, with the leaf `some j` in place
+of the reciprocal of the octave `j` of the denominator of its fraction. -/
+def rampPlain (θ w : ℚ) (s : ℕ) : NumExpr (Option ℕ) :=
+  rampWith (θ / 2 ^ s) (w / 2 ^ s / 2) (leaf none) fun j => leaf (some j)
+
+/-- The octave `j` of the denominator of the fraction in the ramp of `x`: the argument of a
+reciprocal of the ramp. -/
+def rampOctave (θ w : ℚ) (s j : ℕ) (x : NumExpr ι) : NumExpr ι :=
+  octave j (add 1 1 (halfPos (θ / 2 ^ s) x) (rat (w / 2 ^ s / 2)))
+
+/-- **The ramp as a substitution**: the plain part with the argument and the reciprocals of the
+octaves substituted. -/
+theorem ramp_eq_bind {ι : Type} (θ w : ℚ) (s : ℕ) (x : NumExpr ι) :
+    ramp θ w s x =
+      (rampPlain θ w s).bind fun o => o.elim x fun j => recip (rampOctave θ w s j x) := by
+  have hinv : ∀ K, (prodWith (fun j => leaf (some j)) K).bind
+      (fun o => o.elim x fun j => recip (rampOctave θ w s j x)) =
+      prodWith (recips (add 1 1 (halfPos (θ / 2 ^ s) x) (rat (w / 2 ^ s / 2)))) K := by
+    intro K
+    induction K with
+    | zero => exact bind_rat 1 _
+    | succ j ih =>
+      rw [prodWith, prodWith, bind, ih, bind_scale]
+      rfl
+  have hpos (q : ℚ) (y : NumExpr (Option ℕ)) (f : Option ℕ → NumExpr ι) :
+      (halfPos q y).bind f = halfPos q (y.bind f) := by
+    simp only [halfPos, halfSub, bind, bind_rat]
+  simp only [ramp, rampPlain, rampWith, fracWith, compl, bind, bind_scale, bind_rat, hpos, hinv,
+    Option.elim_none]
+
+private theorem plain_halfPos {p : ι → Prop} (q : ℚ) {x : NumExpr ι} (hx : x.Plain p) :
+    (halfPos q x).Plain p :=
+  ⟨plain_rat _, by omega, hx, plain_rat _⟩
+
+private theorem plain_prodLeaves :
+    ∀ K, (prodWith (fun j => leaf (some j)) K).Plain fun o => o.elim True (· < K)
+  | 0 => plain_rat _
+  | j + 1 => ⟨(plain_prodLeaves j).mono fun o h => by
+      cases o with
+      | none => trivial
+      | some i => exact Nat.lt_succ_of_lt h,
+    plain_scale _ (show j < j + 1 by omega)⟩
+
+/-- The plain part of the ramp is plain, with leaves `some j` only for `j < rampOctaves w s`. -/
+theorem plain_rampPlain (θ w : ℚ) (s : ℕ) :
+    (rampPlain θ w s).Plain fun o => o.elim True (· < rampOctaves w s) :=
+  have hr := plain_compl (plain_scale _ (plain_prodLeaves (octaves (w / 2 ^ s / 2))))
+  plain_scale _ ⟨plain_halfPos _ trivial, hr, hr, hr⟩
+
+/-- The argument of the reciprocal of an octave is plain for the leaves of `x`. -/
+theorem plain_rampOctave {p : ι → Prop} (θ w : ℚ) (s j : ℕ) {x : NumExpr ι} (hx : x.Plain p) :
+    (rampOctave θ w s j x).Plain p :=
+  ⟨plain_rat _, plain_clip _ _ ⟨by omega, plain_halfPos _ hx, plain_rat _⟩⟩
+
+/-- The argument of the reciprocal of an octave is normalized and in `[1 / 2, 1]`. -/
+theorem rampOctave_spec {θ w : ℚ} {s : ℕ} (j : ℕ) {x : NumExpr ι} (hx : x.Valid a) (hθ : 0 ≤ θ)
+    (hθ' : θ ≤ 2 ^ s) (hw : 0 ≤ w) (hw' : w ≤ 2 ^ s) :
+    (rampOctave θ w s j x).Valid a ∧ (rampOctave θ w s j x).eval a ∈ Set.Icc (1 / 2 : ℝ) 1 := by
+  have hs : (0 : ℚ) < 2 ^ s := by positivity
+  have hp : 0 ≤ θ / 2 ^ s := by positivity
+  have hb : 0 ≤ w / 2 ^ s := by positivity
+  have hb' : w / 2 ^ s ≤ 1 := (div_le_one hs).2 hw'
+  have hm := rampDen_mem hx hp hb' hb
+  have h0 : (0 : ℝ) ≤ ((w / 2 ^ s / 2 : ℚ) : ℝ) := by
+    push_cast
+    positivity
+  exact ⟨valid_octave j (valid_rampDen hx hp ((div_le_one hs).2 hθ') hb' hb),
+    octave_mem j (h0.trans hm.1)⟩
 
 end Cslib.SignedDigitStream.NumExpr

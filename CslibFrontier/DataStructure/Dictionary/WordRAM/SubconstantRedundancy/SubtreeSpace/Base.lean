@@ -43,9 +43,9 @@ and alternate seed banks share one disjointness proof.
 * `subtreeLayoutWith`, `rootSubtreeLayoutWith`, `ancSpineLayoutWith`, `offSpineLayoutWith`:
   pairwise-disjoint `BitLayout`s over `CoreRegion` parameterized by `seedPort`.
 * `InnerNodeRep`, `LeafNodeRep`, `RootNodeRep`, `SubtreeRep`, `RootSubtreeRep`, `AncSpineRep`,
-  `OffSpineRep`, `StaticTabsRep`, `SharedRootPoolRep`, `TreeStoreRep`: recursive
-  `AddressSpaceStore` representation invariants parameterized by active root count `tc` and
-  abstract root-pool value row `row`.
+  `OffSpineRep`, `StaticTabsRep`, `SharedRootPoolRep`, `RootPoolOverflowEmpty`, `TreeStoreRep`:
+  recursive `AddressSpaceStore` representation invariants parameterized by active root count `tc`
+  and abstract root-pool value row `row`, plus the empty-overflow-bucket predicate on `cnts`.
 
 ## Main results
 
@@ -1192,8 +1192,9 @@ structure StaticTabsRep (P : TreeSchedule) (w : ℕ)
       P.cap
       ((AddressSpace.prependBank (fun _ : Fin (schemeBitOffOf P) => 0) tabs.toBits).packWords w)
 
-/-- Zero-based representation of the shared level-1 root value pool over its directory port `dir`
-and value-array slice `val`. -/
+/-- Zero-based representation of the shared `2 * P.numNodes 1`-bucket level-1 root value pool over
+its directory port `dir` and value-array slice `val`, generic in `cnts` across both active buckets
+`[0, P.numNodes 1)` and overflow buckets `[P.numNodes 1, 2 * P.numNodes 1)`. -/
 @[expose] def SharedRootPoolRep {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
     (cnts : ℕ → ℕ) (vals : ℕ → ℕ → ℕ) (dir val : AddressSpace) : Prop :=
@@ -1202,6 +1203,11 @@ and value-array slice `val`. -/
   let poolBits := AddressSpace.prependBank (fun i : Fin dirLen => dir.toBits.mem i.val) val.toBits
   RootPoolRep V { rootPoolEnv fe0 with dirBitOff := 0, valPoolBitOff := dirLen }
     cnts vals (poolBits.packWords w)
+
+/-- Every global-rehash overflow bucket in `[P.numNodes 1, 2 * P.numNodes 1)` of the shared
+level-1 root value pool has count `0`. -/
+@[expose] def RootPoolOverflowEmpty (P : TreeSchedule) (cnts : ℕ → ℕ) : Prop :=
+  ∀ u, P.numNodes 1 ≤ u → u < 2 * P.numNodes 1 → cnts u = 0
 
 /-- Full-tree recursive `AddressSpaceStore CoreRegion` representation invariant. -/
 structure TreeStoreRep {U V n R p_min q_min p_max q_max : ℕ}
@@ -1226,10 +1232,12 @@ structure TreeStoreRep {U V n R p_min q_min p_max q_max : ℕ}
   topSeedRep :
     st.topSeed = extractNodeSeed (canonicalSchedule h) 0 0 0 (canonicalSchedule h).cap w
       (((topSeedSpan (canonicalSchedule h)).get r).packWords w)
-  /-- Shared root value pool coupled with every recursive level-1 `RootSubtreeRep`. -/
+  /-- Shared root value pool (with `RootPoolOverflowEmpty`) coupled with every recursive level-1
+  `RootSubtreeRep`. -/
   forest :
     ∃ (cnts : ℕ → ℕ) (vals : ℕ → ℕ → ℕ),
       SharedRootPoolRep h w cnts vals (r .rootPoolDir) ((rootPoolValSpan h).get r) ∧
+      RootPoolOverflowEmpty (canonicalSchedule h) cnts ∧
       ∀ u₁ : Fin ((canonicalSchedule h).numNodes 1),
         RootSubtreeRep (canonicalSchedule h) w scheme st u₁ (cnts u₁.val)
           ((rootSubtreeLayoutWith h .seeds (Or.inl rfl) u₁).get r) (vals u₁.val)
@@ -1605,11 +1613,11 @@ theorem TreeStoreRep.of_node_write {h : ValidRegime U V n R p_min q_min p_max q_
       (fun x hx => hleaves_ne x (by rintro rfl hv
                                     exact hout (hv ▸ hx)))
   obtain ⟨htop_eq, hpv_eq, hanc_eq, hoff_eq, hkeep⟩ := node_fp_views_eq h h2 hℓ u hmod hres hF
-  obtain ⟨cnts, vals, hpool, hfor⟩ := hrep.forest
+  obtain ⟨cnts, vals, hpool, hov, hfor⟩ := hrep.forest
   obtain ⟨hhdr, htabs⟩ := hdr_tabs_of_toBits hsc (hport .hdr (Or.inl rfl))
     (hport .tabs (Or.inr (Or.inl rfl))) hrep.hdrRep hrep.tabsRep
   refine ⟨hrep.val_le_two_pow, hcl, hhdr, htabs, htop.trans (htop_eq.symm ▸ hrep.topSeedRep),
-    cnts, vals, ?_, fun u₁ => ?_⟩
+    cnts, vals, ?_, hov, fun u₁ => ?_⟩
   · simp only [SharedRootPoolRep, hport .rootPoolDir (Or.inr (Or.inr rfl)), hpv_eq]
     exact hpool
   rcases eq_or_ne u₁ (P.ancestorAt (Nat.one_le_of_lt h2) u) with rfl | hu1
@@ -1670,6 +1678,7 @@ theorem TreeStoreRep.of_rootForest_write {h : ValidRegime U V n R p_min q_min p_
           (((rootSpanWith h .seeds u₁.val .seed).get r').packWords w)) →
       ∃ (cnts : ℕ → ℕ) (vals : ℕ → ℕ → ℕ),
         SharedRootPoolRep h w cnts vals (r' .rootPoolDir) ((rootPoolValSpan h).get r') ∧
+        RootPoolOverflowEmpty (canonicalSchedule h) cnts ∧
         ∀ u₁ : Fin ((canonicalSchedule h).numNodes 1),
           RootNodeRep (canonicalSchedule h) w (st'.roots u₁) (cnts u₁.val)
             (fun f => (rootSpanWith h .seeds u₁.val f).get r') (vals u₁.val)) :
@@ -1684,14 +1693,14 @@ theorem TreeStoreRep.of_rootForest_write {h : ValidRegime U V n R p_min q_min p_
         | (simp only [nonRepStreamRegions, Set.mem_ofPred_eq, CoreRegion.toFin] at hnr
            exact absurd hnr (by decide))
   have hsd := hport .seeds (Or.inr (Or.inr rfl))
-  obtain ⟨_, _, -, hfor⟩ := hrep.forest
+  obtain ⟨_, _, -, -, hfor⟩ := hrep.forest
   obtain ⟨hhdr, htabs⟩ := hdr_tabs_of_toBits hsc (hport .hdr (Or.inl rfl))
     (hport .tabs (Or.inr (Or.inl rfl))) hrep.hdrRep hrep.tabsRep
-  obtain ⟨cnts', vals', hpool', hrn'⟩ := hroots' fun u₁ => by
+  obtain ⟨cnts', vals', hpool', hov', hrn'⟩ := hroots' fun u₁ => by
     dsimp only [BitSpan.get, rootSpanWith]
     rw [hsd]
     exact (hfor u₁).rootNode.seed_eq
-  refine ⟨hrep.val_le_two_pow, hcl, hhdr, htabs, ?_, cnts', vals', hpool',
+  refine ⟨hrep.val_le_two_pow, hcl, hhdr, htabs, ?_, cnts', vals', hpool', hov',
     fun u₁ => ⟨hrn' u₁, fun b => ?_⟩⟩
   · dsimp only [BitSpan.get, topSeedSpan]
     rw [htop, hsd]

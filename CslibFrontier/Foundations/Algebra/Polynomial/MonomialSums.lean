@@ -15,7 +15,7 @@ import Mathlib.Algebra.Polynomial.BigOperators
 import Mathlib.Algebra.Polynomial.Eval.Degree
 
 /-!
-# Coefficients and degree bounds for finite monomial sums
+# Polynomial coefficients and degree bounds for monomial sums
 
 These identities read coefficients from finite, prefix, and subset-indexed
 sums of monomials, and bound their degree from the supplied exponents. They
@@ -24,6 +24,7 @@ coefficient formula also serves the Krawtchouk and MacWilliams calculations.
 
 ## Main results
 
+* `Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range`: a product coefficient over a finite range.
 * `Cslib.ForMathlib.Polynomial.coeff_sum_monomial`: extract the coefficients of a sum.
 * `Cslib.ForMathlib.Polynomial.degree_sum_monomial_lt`: bound the degree from the exponents.
 * `Cslib.ForMathlib.Polynomial.coeff_sum_finset_C_mul_X_pow`: read a coefficient in a
@@ -35,6 +36,13 @@ public section
 namespace Cslib.ForMathlib.Polynomial
 
 open Finset _root_.Polynomial
+
+/-- Coefficient formula for a product of polynomials written as a `Finset.range` sum. -/
+theorem coeff_mul_eq_sum_range {R : Type*} [Semiring R]
+    (p q : R[X]) (m : ℕ) :
+    (p * q).coeff m = ∑ j ∈ Finset.range (m + 1), p.coeff j * q.coeff (m - j) := by
+  rw [Polynomial.coeff_mul,
+    Finset.Nat.sum_antidiagonal_eq_sum_range_succ (fun i j => p.coeff i * q.coeff j)]
 
 /-- The coefficient of a finite monomial sum is the sum of the contributions
 whose exponents equal the requested index. -/

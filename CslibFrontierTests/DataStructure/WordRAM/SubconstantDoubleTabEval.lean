@@ -23,9 +23,9 @@ Tests the bitstream-backed double-tabulation evaluator (`DoubleTabEvalProg`) tow
   word width `M = w`), `d = 0` and `M = 0` boundaries, read-only state preservation, and cost
   bounds;
 * shared-code native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) execution via
-  `realizes_evalDoubleTabGen` and `KickTreeTestSupport.runNativeShared`, running ONE compiled
-  `Code .exact r` on both concrete non-zero instances with explicit `mkTestData` initial states,
-  `clientState`, `clientResult`, and sentinel checks in the exported theorem type.
+  `realizesBounded_evalDoubleTabGen` and `KickTreeTestSupport.runNativeShared`, running ONE
+  compiled `Code .exact r` on both concrete non-zero instances with explicit `mkTestData` initial
+  states, `clientState`, `clientResult`, and sentinel checks in the exported theorem type.
 -/
 
 public section
@@ -162,10 +162,10 @@ theorem test_doubleTab_eval_cross_word_and_boundaries :
     hcostD0, hsD0, hrD0.trans hvalD0, hcostM0, hsM0, hrM0.trans hvalM0⟩
 
 /-- Shared-code native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) execution via
-`realizes_evalDoubleTabGen` and `KickTreeTestSupport.runNativeShared`: ONE compiled `Code .exact r`
-evaluates both the cross-word `(c = 2, d = 2, b = 2, M = 4)` hash (`8`) and the `c = 0` full-word
-`M = w = 16` hash (`8320`), preserving memory, frontier, and sentinels while matching
-`clientState` and `clientResult`. -/
+`realizesBounded_evalDoubleTabGen` and `KickTreeTestSupport.runNativeShared`: ONE compiled
+`Code .exact r` evaluates both the cross-word `(c = 2, d = 2, b = 2, M = 4)` hash (`8`) and the
+`c = 0` full-word `M = w = 16` hash (`8320`), preserving memory, frontier, and sentinels while
+matching `clientState` and `clientResult`. -/
 theorem test_native_doubleTab_execWithin_shared_code :
     let s : Memory.State := ⟨sampleMem, 9⟩
     let dp₁ : DoubleTabEvalParams := ⟨16, 1, 13, 2, 2, 2, 4⟩
@@ -194,7 +194,8 @@ theorem test_native_doubleTab_execWithin_shared_code :
       y₂.regs (res 0) = 8320 ∧ y₂.regs f = 9 ∧ y₂.mem = sampleMem ∧
       y₂.mem 0 = 555 ∧ y₂.mem 8 = 999 ∧ y₂ ≠ x₂ := by
   intro s dp₁ dp₂
-  obtain ⟨r, _, f, src, res, c, hnw, hrun⟩ := runNativeShared realizes_evalDoubleTabGen
+  obtain ⟨r, _, f, src, res, c, hnw, hrun⟩ :=
+    runNativeShared realizesBounded_evalDoubleTabGen.toRealizes
   have hwf : Memory.WellFormed 16 s :=
     ⟨by decide, fun a => by
       dsimp only [Fits, s, sampleMem]

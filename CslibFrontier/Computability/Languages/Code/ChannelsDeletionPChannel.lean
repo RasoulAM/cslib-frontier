@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Languages.Code.ChannelsDeletion
+import CslibFrontier.Computability.Languages.Code.WordSchemaFlatten
 import Mathlib.Order.Interval.Set.Nat
 
 /-!
@@ -313,13 +314,6 @@ private theorem take_eraseSeq (D : Set ℕ) (f : ωSequence (List α)) :
       length_flatten_take]
     rfl
 
-private theorem cumLen_add (f : ωSequence (List α)) (s : ℕ) :
-    ∀ k, f.cumLen (s + k) = (f.drop s).cumLen k + f.cumLen s
-  | 0 => by simp
-  | k + 1 => by
-    rw [← Nat.add_assoc, cumLen_succ, cumLen_succ, cumLen_add f s k, get_drop]
-    omega
-
 private theorem drop_eraseSeq (D : Set ℕ) (f : ωSequence (List α)) (s : ℕ) :
     (eraseSeq D f).drop s = eraseSeq ((· + f.cumLen s) ⁻¹' D) (f.drop s) := by
   refine DFunLike.ext _ _ fun k => ?_
@@ -331,21 +325,6 @@ private theorem take_drop_eraseSeq (D : Set ℕ) (f : ωSequence (List α)) (s p
     ((eraseSeq D f).drop s).take p = eraseFactors D (f.cumLen s) ((f.drop s).take p) := by
   rw [take_drop, take_eraseSeq, drop_eraseFactors, take_take, min_eq_right (by omega),
     zero_add, ← take_drop, length_flatten_take]
-
-open Classical in
-/-- Dropping the empty factors from a sequence of factors does not change the concatenation of
-its prefixes. -/
-private theorem flatten_take_nth (f : ωSequence (List α)) :
-    ∀ K, (f.take K).flatten = ((⟨fun k => f (Nat.nth (fun k => f k ≠ []) k)⟩ :
-      ωSequence (List α)).take (Nat.count (fun k => f k ≠ []) K)).flatten
-  | 0 => rfl
-  | K + 1 => by
-    rw [take_succ', List.flatten_append, flatten_take_nth f K, Nat.count_succ]
-    by_cases hK : f K = []
-    · simp [hK]
-    · have hn := Nat.nth_count (p := fun k => f k ≠ []) hK
-      rw [show (if f K ≠ [] then 1 else 0) = 1 by simp [hK], take_succ', List.flatten_append]
-      exact congrArg (_ ++ List.flatten [·]) (congrArg f hn).symm
 
 /-- Deleting from the factors of a right-infinite word deletes from the word. -/
 private theorem isDeletion_flatten_eraseSeq [Inhabited α] (D : Set ℕ) {f : ωSequence (List α)}
@@ -385,7 +364,7 @@ private theorem isDeletion_flatten_eraseSeq [Inhabited α] (D : Set ℕ) {f : ω
       have hg : ∀ k, 0 < (eraseSeq D f (Nat.nth (fun k => eraseSeq D f k ≠ []) k)).length :=
         fun k => List.length_pos_iff.mpr (Nat.nth_mem_of_infinite hq k)
       refine ⟨f.cumLen n, hmono.id_le n, ?_⟩
-      rw [← htake, flatten_take_nth, flatten_take hg]
+      rw [← htake, WordSchema.flatten_take_nth, flatten_take hg]
       exact ⟨_, rfl⟩
 
 /-! ### `δ(m, l)` is a P-channel -/

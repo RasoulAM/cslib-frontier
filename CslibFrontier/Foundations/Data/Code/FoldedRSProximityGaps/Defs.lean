@@ -101,6 +101,12 @@ structure FRSParams (F : Type*) [Field F] where
   /-- Zero does not belong to the evaluation domain `D`. -/
   hzero : (0 : F) ∉ D
 
+/-- Restricting the folded evaluation points to the first `w` shifts preserves injectivity. -/
+theorem FRSParams.orbit_window_injective {F : Type*} [Field F] (P : FRSParams F)
+    {w : ℕ} (hw : w ≤ P.s) :
+    Function.Injective fun p : P.D × Fin w => P.γ ^ (p.2 : ℕ) * (p.1 : F) :=
+  P.horb.comp (Function.injective_id.prodMap (Fin.castLE_injective hw))
+
 /-- Folded block evaluation of `f : F[X]` at `α ∈ F`: `j ↦ f(γ^j * α)`. -/
 @[expose] def frsEval {F : Type*} [CommSemiring F] (s : ℕ) (γ α : F) (f : F[X]) : Fin s → F :=
   fun j => f.eval (γ ^ (j : ℕ) * α)

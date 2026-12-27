@@ -13,6 +13,7 @@ public import Mathlib.Algebra.Polynomial.Degree.Defs
 public import Mathlib.Algebra.Polynomial.Eval.Defs
 public import Mathlib.GroupTheory.Perm.Sign
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import Mathlib.Algebra.Polynomial.Roots
 import Mathlib.Data.Nat.Factorial.BigOperators
 import Mathlib.Algebra.MvPolynomial.CommRing
@@ -384,8 +385,7 @@ theorem skewPerturb_pfaffian_recurrence {R : Type*} [CommRing R] {m : ℕ}
       (skewPerturb B).det.coeff j := by
   set Q := pfaffian (skewPerturb B)
   have hsq : Q * Q = (skewPerturb B).det := by rw [← sq]; exact skewPerturb_pfaffian_sq hB hdiag
-  rw [← hsq, Polynomial.coeff_mul,
-    Finset.Nat.sum_antidiagonal_eq_sum_range_succ (fun a b => Q.coeff a * Q.coeff b) j,
+  rw [← hsq, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     Finset.sum_range_succ, Nat.sub_self]
   conv_rhs => rw [← Nat.sub_add_cancel hj, Finset.sum_range_succ']
   rw [Nat.sub_add_cancel hj, Nat.sub_zero, skewPerturb_pfaffian_coeff_zero B, one_mul, mul_one,

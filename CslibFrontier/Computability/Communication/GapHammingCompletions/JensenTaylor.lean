@@ -16,9 +16,8 @@ public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.Basic.Complex.Basic
 public import Mathlib.Basic.Real.Basic
 import CslibFrontier.Tactic.RealLog
-import Mathlib.Analysis.Calculus.Deriv.Polynomial
-import Mathlib.Analysis.Complex.JensenFormula
 import Mathlib.Analysis.Complex.Polynomial.Basic
+import Mathlib.Analysis.Polynomial.MahlerMeasure
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -29,15 +28,15 @@ import Mathlib.Tactic.Ring
 # Complex-Analytic Jensen–Taylor Lower Bound for Polynomials Vanishing at `-1`
 
 This module isolates the complex-analytic core of `GapHammingCompletions` (Mathlib's
-`JensenFormula`, `CauchyIntegral`, and `FundThmCalculus`): every complex polynomial `P` of degree
+`MahlerMeasure`, `CauchyIntegral`, and `FundThmCalculus`): every complex polynomial `P` of degree
 at most `n ≥ 1` with `1 ≤ ‖P(0)‖` and a root of multiplicity at least `m` at `w = -1` satisfies
 `exp (m ^ 2 / (π * e ^ 2 * n)) ≤ ∑_{j ≤ n} ‖P.coeff j‖`.
 
 The proof bounds `‖P(e^{i θ})‖ ≤ e^{-m} · B` on the arc `|θ - π| ≤ m / (e ^ 2 * n)` via iterated
 differentiation and a Taylor remainder estimate (`norm_le_of_iteratedDeriv_eq_zero`, whose `x ≤ x₀`
 branch is obtained from `x₀ ≤ x` by reflecting `t ↦ g (-t)` via `iteratedDeriv_comp_neg`), then
-integrates `log ‖P(e^{i θ})‖` against Mathlib's Jensen formula
-(`AnalyticOnNhd.circleAverage_log_norm`).
+integrates `log ‖P(e^{i θ})‖`, whose mean is not negative because `‖P(0)‖` is at most the Mahler
+measure of `P` (`Polynomial.norm_coeff_le_choose_mul_mahlerMeasure`).
 
 ## Main results
 
@@ -268,40 +267,13 @@ private theorem norm_iteratedDeriv_poly_exp_le {n m : ℕ} {B : ℝ}
 private theorem integral_log_norm_poly_exp_nonneg (P : Polynomial ℂ) (hP0 : 1 ≤ ‖P.eval 0‖) :
     0 ≤ ∫ θ in (0 : ℝ)..(2 * Real.pi),
       Real.log ‖P.eval (Complex.exp ((θ : ℂ) * Complex.I))‖ := by
-  have hP0_ne : P.eval 0 ≠ 0 := norm_pos_iff.mp (lt_of_lt_of_le zero_lt_one hP0)
-  have h_an : AnalyticOnNhd ℂ (fun z : ℂ => P.eval z) (Metric.closedBall (0 : ℂ) |(1 : ℝ)|) :=
-    (P.differentiable.differentiableOn.analyticOnNhd isOpen_univ).mono (Set.subset_univ _)
-  have hdiv_nonneg :
-      0 ≤ ∑ᶠ u : ℂ,
-        (MeromorphicOn.divisor (fun z : ℂ => P.eval z)
-            (Metric.closedBall (0 : ℂ) |(1 : ℝ)|) u : ℝ) *
-          Real.log ((1 : ℝ) * ‖(0 : ℂ) - u‖⁻¹) := by
-    refine finsum_nonneg fun u => ?_
-    by_cases hu : u ∈ Metric.closedBall (0 : ℂ) |(1 : ℝ)|
-    · by_cases hu0 : u = 0
-      · subst hu0
-        rw [MeromorphicOn.AnalyticOnNhd.divisor_apply h_an hu,
-          (h_an 0 (by simp)).analyticOrderAt_eq_zero.mpr hP0_ne]
-        simp
-      · refine mul_nonneg (mod_cast MeromorphicOn.AnalyticOnNhd.divisor_nonneg h_an u) ?_
-        have hu_pos : 0 < ‖u‖ := norm_pos_iff.mpr hu0
-        have hu_le : ‖u‖ ≤ 1 := by
-          simpa only [Metric.mem_closedBall, dist_zero_right, abs_one] using hu
-        have hinv : 1 ≤ (1 : ℝ) * ‖(0 : ℂ) - u‖⁻¹ := by
-          rw [one_mul, zero_sub, norm_neg]
-          exact (one_le_inv₀ hu_pos).mpr hu_le
-        exact Real.log_nonneg hinv
-    · rw [Function.locallyFinsuppWithin.apply_eq_zero_of_notMem _ hu]
-      simp
-  have havg_nonneg : 0 ≤ Real.circleAverage (fun z : ℂ => Real.log ‖P.eval z‖) 0 1 := by
-    rw [h_an.circleAverage_log_norm hP0_ne]
-    exact add_nonneg hdiv_nonneg (Real.log_nonneg hP0)
-  rw [Real.circleAverage_def, smul_eq_mul] at havg_nonneg
-  have hmap : ∀ θ : ℝ, P.eval (circleMap (0 : ℂ) 1 θ) =
-      P.eval (Complex.exp ((θ : ℂ) * Complex.I)) := fun θ => by
-    simp [circleMap]
-  simp_rw [hmap] at havg_nonneg
-  exact nonneg_of_mul_nonneg_right havg_nonneg (by positivity : (0 : ℝ) < (2 * Real.pi)⁻¹)
+  have h : 0 ≤ P.logMahlerMeasure := by
+    rw [Polynomial.logMahlerMeasure_eq_log_MahlerMeasure]
+    refine Real.log_nonneg (hP0.trans ?_)
+    simpa [Polynomial.coeff_zero_eq_eval_zero] using
+      Polynomial.norm_coeff_le_choose_mul_mahlerMeasure 0 P
+  rw [Polynomial.logMahlerMeasure_def, Real.circleAverage_def, smul_eq_mul] at h
+  simpa [circleMap] using nonneg_of_mul_nonneg_right h (by positivity : (0 : ℝ) < (2 * Real.pi)⁻¹)
 
 private theorem ae_poly_eval_exp_ne_zero {P : Polynomial ℂ} (hP : P ≠ 0) :
     ∀ᵐ (θ : ℝ) ∂(volume.restrict (Set.Icc (0 : ℝ) (2 * Real.pi))),
@@ -425,11 +397,9 @@ theorem exp_le_l1Coeff_of_X_add_one_pow_dvd_of_natDegree_le {n m : ℕ}
     have hnum : (m : ℝ) ≤ Real.exp 1 ^ 2 * (n : ℝ) := by nlinarith
     have hδ1 : δ ≤ 1 := (div_le_one (by positivity)).mpr hnum
     linarith [Real.pi_gt_three]
-  have h_an : AnalyticOnNhd ℂ (fun z : ℂ => P.eval z) (Metric.closedBall (0 : ℂ) |(1 : ℝ)|) :=
-    (P.differentiable.differentiableOn.analyticOnNhd isOpen_univ).mono (Set.subset_univ _)
   have hint_log : IntervalIntegrable (fun θ : ℝ => Real.log ‖g θ‖) volume 0 (2 * Real.pi) := by
-    have hc := (h_an.mono Metric.sphere_subset_closedBall).meromorphicOn.circleIntegrable_log_norm
-    simpa only [CircleIntegrable, circleMap, zero_add, Complex.ofReal_one, one_mul] using hc
+    simpa only [circleMap, zero_add, Complex.ofReal_one, one_mul] using
+      Polynomial.intervalIntegrable_mahlerMeasure (p := P)
   let φ : ℝ → ℝ := fun θ =>
     Real.log B - Set.indicator (Set.Icc (Real.pi - δ) (Real.pi + δ)) (fun _ => (m : ℝ)) θ
   have hint_ind : IntervalIntegrable

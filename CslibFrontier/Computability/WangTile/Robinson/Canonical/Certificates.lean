@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WangTile.Robinson.Signals
+import CslibFrontier.Foundations.Data.ConfigSpace
 
 /-!
 # Closed decorated Robinson expansions
@@ -804,34 +805,8 @@ private def certCheck (node : Node) : Bool :=
     checkCol s2 s6 s10 s14 &&
     checkCol s3 s7 s11 s15
 
-private def allRange (start : Nat) : Nat → Bool
-  | 0 => true
-  | n + 1 => certCheck ⟨⟨(start + n) % 312, Nat.mod_lt _ (by decide)⟩⟩ && allRange start n
-
-private theorem allRange_sound (start : Nat) :
-    ∀ n, allRange start n = true →
-      ∀ k < n, certCheck ⟨⟨(start + k) % 312, Nat.mod_lt _ (by decide)⟩⟩ = true
-  | 0, _, _, hk => absurd hk (Nat.not_lt_zero _)
-  | n + 1, h, k, hk => by
-    simp only [allRange, Bool.and_eq_true] at h
-    rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hlt | rfl
-    · exact allRange_sound start n h.2 k hlt
-    · exact h.1
-
-private theorem cert_0 : allRange 0 78 = true := by decide +kernel
-private theorem cert_1 : allRange 78 78 = true := by decide +kernel
-private theorem cert_2 : allRange 156 78 = true := by decide +kernel
-private theorem cert_3 : allRange 234 78 = true := by decide +kernel
-
-private theorem certCheck_all (node : Node) : certCheck node = true := by
-  rcases node with ⟨⟨c, hc⟩⟩
-  have h : allRange (78 * (c / 78)) 78 = true := by
-    have : c / 78 < 4 := by omega
-    match hq : c / 78 with
-    | 0 => exact cert_0 | 1 => exact cert_1 | 2 => exact cert_2 | 3 => exact cert_3
-    | _ + 4 => omega
-  simpa only [show (78 * (c / 78) + c % 78) % 312 = c by omega] using
-    allRange_sound _ 78 h (c % 78) (Nat.mod_lt _ (by decide))
+private theorem certCheck_all (node : Node) : certCheck node = true :=
+  (ConfigSpace.fin 312).forall_of_all (p := fun i => certCheck ⟨i⟩) (by decide +kernel) node.code
 
 private theorem cert_unpacked (node : Node) :
     (cachedSeams node = actualSeams node) ∧

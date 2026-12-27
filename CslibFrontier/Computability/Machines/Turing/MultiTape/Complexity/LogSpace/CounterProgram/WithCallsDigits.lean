@@ -130,6 +130,11 @@ theorem mono {b' : ℕ} (h : DigitProc P w W G pl d Ok x J D b) (hb : b ≤ b') 
     DigitProc P w W G pl d Ok x J D b' := fun g hg j hj =>
   (h g hg j hj).mono (by omega)
 
+/-- A larger cost of a place and a larger budget. -/
+theorem lift {D' b' : ℕ} (h : DigitProc P w W G pl d Ok x J D b) (hD : D ≤ D') (hb : b ≤ b') :
+    DigitProc P w W G pl d Ok x J D' b' := fun g hg j hj =>
+  (h g hg j hj).mono (Nat.add_le_add (Nat.mul_le_mul_right j hD) hb)
+
 /-- Fewer places. -/
 theorem le {J' : ℕ} (h : DigitProc P w W G pl d Ok x J D b) (hJ : J' ≤ J) :
     DigitProc P w W G pl d Ok x J' D b := fun g hg j hj =>

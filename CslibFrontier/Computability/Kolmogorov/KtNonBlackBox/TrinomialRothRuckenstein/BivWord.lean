@@ -94,12 +94,12 @@ noncomputable def fieldOfWord (t v : ℕ) : TrinomialField t :=
 
 /-- Univariate polynomial in `(TrinomialField t)[X]` from word coefficients. -/
 noncomputable def polyOfRowWord (t : ℕ) (row : List ℕ) : Polynomial (TrinomialField t) :=
-  polyOfCoeffs (row.map (fieldOfWord t))
+  Polynomial.ofCoeffList (row.map (fieldOfWord t))
 
 /-- Bivariate polynomial in `(TrinomialField t)[X][Y]` from word coefficient rows. -/
 noncomputable def polyOfBivWord (t : ℕ) (Q : List (List ℕ)) :
     Polynomial (Polynomial (TrinomialField t)) :=
-  polyOfCoeffs (Q.map (polyOfRowWord t))
+  Polynomial.ofCoeffList (Q.map (polyOfRowWord t))
 
 /-- Check whether every masked entry in a row is zero. -/
 def rowIsZeroWord (r_tr : ℕ) (row : List ℕ) : Bool :=

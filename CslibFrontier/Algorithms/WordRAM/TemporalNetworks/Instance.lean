@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Basic
-public import CslibFrontier.Algorithms.WordRAM.BellmanFord
+public import CslibFrontier.Computability.WordRAM.Signed.WithTop
 import CslibFrontier.Computability.WordRAM.InputArray
 import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Data.List.GetD
@@ -25,7 +25,7 @@ public section
 namespace Cslib.Algorithms.WordRAM.TemporalNetworks
 
 open Cslib.WordRAM Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist)
+open Cslib.WordRAM.Signed (encodeDist)
 
 /-- A simple temporal network with uncertainty, with numbered time-points and links and integers as
 bounds. -/

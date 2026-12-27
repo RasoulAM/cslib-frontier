@@ -25,7 +25,9 @@ import CslibFrontier.Tactic.Realize
 
 Implements and certifies a reusable bit-packed LSD radix sort (`countingPassProg`,
 `radixSortEvenProg`) and sorted adjacent-duplicate detector (`hasAdjDupProg`) over `Memory.Prog`
-with `Realizes .exact` (`work = 0`) and `Memory.FramedTriple` guarantees.
+with `RealizesBounded .exact` / `Realizes .exact` (`work = 0`) and `Memory.FramedTriple`
+guarantees (`realizesBounded_countingPassProg` is private; the bounded certificates for
+`radixSortEvenProg` and `hasAdjDupProg`, plus `realizes_radixSortEvenProg`, are exported).
 
 ## Main definitions
 
@@ -45,15 +47,15 @@ with `Realizes .exact` (`work = 0`) and `Memory.FramedTriple` guarantees.
   sortedness of `radixSortPasses`.
 * `Cslib.DataStructure.Dictionary.WordRAM.sorted_perm_eq_orderEmbOfFin`: canonical order
   identification for duplicate-free sorted lists.
-* `Cslib.DataStructure.Dictionary.WordRAM.countingPassProg_framedTriple`,
-  `Cslib.DataStructure.Dictionary.WordRAM.realizes_countingPassProg`: framed triple and exact
-  realization for `countingPassProg`.
+* `Cslib.DataStructure.Dictionary.WordRAM.countingPassProg_framedTriple`: framed triple for
+  `countingPassProg`.
 * `Cslib.DataStructure.Dictionary.WordRAM.radixSortEvenProg_framedTriple`,
-  `Cslib.DataStructure.Dictionary.WordRAM.realizes_radixSortEvenProg`: framed triple and exact
-  realization for `radixSortEvenProg`.
+  `Cslib.DataStructure.Dictionary.WordRAM.realizesBounded_radixSortEvenProg`,
+  `Cslib.DataStructure.Dictionary.WordRAM.realizes_radixSortEvenProg`: framed triple,
+  frontier-bounded realization, and exact realization for `radixSortEvenProg`.
 * `Cslib.DataStructure.Dictionary.WordRAM.hasAdjDupProg_framedTriple`,
-  `Cslib.DataStructure.Dictionary.WordRAM.realizes_hasAdjDupProg`: framed triple and exact
-  realization for `hasAdjDupProg`.
+  `Cslib.DataStructure.Dictionary.WordRAM.realizesBounded_hasAdjDupProg`: framed triple and
+  frontier-bounded realization for `hasAdjDupProg`.
 * `Cslib.DataStructure.Dictionary.WordRAM.RadixSortValid.bounds`,
   `Cslib.DataStructure.Dictionary.WordRAM.RadixSortValid.of_frontier`: region end bounds and
   frontier-preservation transport for `RadixSortValid`.
@@ -834,10 +836,10 @@ private theorem countingPassAuxProg_cost_pos (e : RadixSortEnv) (sh : ℕ) (s : 
   simp only [countingPassAuxProg, memoryCost_bind', hpref]
   omega
 
-private theorem realizes_countBody :
-    Realizes .exact countBody WordEncoding.encode WordEncoding.encode countStepSafe
+private theorem realizesBounded_countBody :
+    RealizesBounded .exact countBody WordEncoding.encode WordEncoding.encode countStepSafe
       (fun _ _ => 0) := by
-  realize [realizes_readPackedGen, realizes_writePackedGen] cases ⟨⟨e, sh⟩, i⟩
+  realize [realizesBounded_readPackedGen, realizesBounded_writePackedGen] cases ⟨⟨e, sh⟩, i⟩
   all_goals
     obtain ⟨hv, hi, hcnt⟩ := h
     have hw := hv.w_eq
@@ -852,11 +854,11 @@ private theorem realizes_countBody :
         hmem.frontier_fits.of_le (hv.cntWords_eq ▸ hv.bounds.2.2.2.2)⟩
     | exact Nat.one_le_two_pow
 
-private theorem realizes_prefixBody :
-    Realizes .exact prefixBody WordEncoding.encode WordEncoding.encode prefixStepSafe
+private theorem realizesBounded_prefixBody :
+    RealizesBounded .exact prefixBody WordEncoding.encode WordEncoding.encode prefixStepSafe
       (fun _ _ => 0) := by
   unfold prefixBody
-  realize [realizes_readPackedGen, realizes_writePackedGen] cases ⟨⟨e, b⟩, acc⟩
+  realize [realizesBounded_readPackedGen, realizesBounded_writePackedGen] cases ⟨⟨e, b⟩, acc⟩
   all_goals
     obtain ⟨hv, hb, hacc⟩ := h
     have hw := hv.w_eq
@@ -867,10 +869,10 @@ private theorem realizes_prefixBody :
     | exact ⟨2 ^ e.radBits, hw.symm, hv.w_pos, hv.cntBits_le, hb,
         hmem.frontier_fits.of_le (hv.cntWords_eq ▸ hv.bounds.2.2.2.2)⟩
 
-private theorem realizes_scatterBody :
-    Realizes .exact scatterBody WordEncoding.encode WordEncoding.encode scatterStepSafe
+private theorem realizesBounded_scatterBody :
+    RealizesBounded .exact scatterBody WordEncoding.encode WordEncoding.encode scatterStepSafe
       (fun _ _ => 0) := by
-  realize [realizes_readPackedGen, realizes_writePackedGen] cases ⟨⟨e, sh⟩, i⟩
+  realize [realizesBounded_readPackedGen, realizesBounded_writePackedGen] cases ⟨⟨e, sh⟩, i⟩
   all_goals
     obtain ⟨hv, hi, hpos⟩ := h
     have hw := hv.w_eq
@@ -892,36 +894,35 @@ private theorem realizes_scatterBody :
         hmem.frontier_fits.of_le (hbd.2.2.2.1 (by omega))⟩
     | exact Nat.one_le_two_pow
 
-private theorem realizes_countingPassAuxProg :
-    Realizes .exact (fun (e, sh) => countingPassAuxProg e sh)
+private theorem realizesBounded_countingPassAuxProg :
+    RealizesBounded .exact (fun (e, sh) => countingPassAuxProg e sh)
       WordEncoding.encode WordEncoding.encode
       (fun w (e, sh) s => RadixSortValid w e s ∧ Fits w sh) (fun _ _ => 0) := by
-  have hcnt := realizes_forRangeProg realizes_countBody fun x s => by
+  have hcnt := realizesBounded_forRangeProg realizesBounded_countBody fun x s => by
     simp only [countBody, readPackedGenProg, writePackedGenProg, memoryCost_bind',
       memoryCost_readPackedProg, memoryCost_writePackedProg]
     omega
-  have hpref := realizes_forRangeFoldProg realizes_prefixBody fun x s => by
+  have hpref := realizesBounded_forRangeFoldProg realizesBounded_prefixBody fun x s => by
     rw [prefixBody_cost]
     omega
-  have hscat := realizes_forRangeProg realizes_scatterBody fun x s => by
+  have hscat := realizesBounded_forRangeProg realizesBounded_scatterBody fun x s => by
     simp only [scatterBody, readPackedGenProg, writePackedGenProg, memoryCost_bind',
       memoryCost_readPackedProg, memoryCost_writePackedProg]
     split_ifs <;> omega
   unfold countingPassAuxProg
-  realize [realizes_fillConstProg, hcnt, hpref, hscat] cases ⟨e, sh⟩
+  realize [realizesBounded_fillConstProg, hcnt, hpref, hscat] cases ⟨e, sh⟩
   · exact h.1.bounds.2.2.2.2
   · exact (countingPassAuxProg_spec hmem h.1).1.1
   · exact Nat.one_shiftLeft e.radBits ▸ Nat.pow_lt_pow_right Nat.one_lt_two h.1.radBits_lt
   · exact (countingPassAuxProg_spec hmem h.1).1.2.1
   · exact (countingPassAuxProg_spec hmem h.1).1.2.2
 
-/-- Exact-basis uniform realization of `countingPassProg`. -/
-theorem realizes_countingPassProg :
-    Realizes .exact (fun ((e, rev), sh) => countingPassProg e rev sh)
+private theorem realizesBounded_countingPassProg :
+    RealizesBounded .exact (fun ((e, rev), sh) => countingPassProg e rev sh)
       WordEncoding.encode WordEncoding.encode
       (fun w ((e, _), sh) s => RadixSortValid w e s ∧ Fits w sh) (fun _ _ => 0) := by
   unfold countingPassProg
-  realize [realizes_countingPassAuxProg] cases ⟨⟨e, rev⟩, sh⟩
+  realize [realizesBounded_countingPassAuxProg] cases ⟨⟨e, rev⟩, sh⟩
   exact h.1.swap
 
 private theorem radixSortEven_loop_spec {w hp : ℕ} {e : RadixSortEnv} {s₀ : Memory.State}
@@ -993,12 +994,12 @@ theorem radixSortEvenProg_framedTriple {w : ℕ} {e : RadixSortEnv} {s₀ : Memo
       exact (readPacked_lt _ _ _ _ _).trans_le (Nat.pow_le_pow_right two_pos hk)
   exact ⟨⟨htfr, hwt⟩, hext, hext ▸ hps.1, hext ▸ hps.2⟩
 
-private theorem realizes_radixPairStepProg :
-    Realizes .exact radixPairStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_radixPairStepProg :
+    RealizesBounded .exact radixPairStepProg WordEncoding.encode WordEncoding.encode
       (fun w (e, sh) s => RadixSortValid w e s ∧ Fits w (sh + e.radBits + e.radBits))
       (fun _ _ => 0) := by
   unfold radixPairStepProg
-  realize [realizes_countingPassProg] cases ⟨e, sh⟩
+  realize [realizesBounded_countingPassProg] cases ⟨e, sh⟩
   all_goals first
     | exact h.2.of_le (by omega)
     | exact h.1.of_frontier
@@ -1006,9 +1007,10 @@ private theorem realizes_radixPairStepProg :
           (countingPassProg_framedTriple hmem h.1 (rev := 0) (sh := sh)).post.1.1)
     | exact Nat.one_lt_two_pow_iff.mpr h.1.w_pos.ne'
 
-/-- Exact-basis uniform realization of `radixSortEvenProg`. -/
-theorem realizes_radixSortEvenProg :
-    Realizes .exact (fun (e, hp) => radixSortEvenProg e hp) WordEncoding.encode WordEncoding.encode
+/-- Exact-basis uniform frontier-bounded realization of `radixSortEvenProg`. -/
+theorem realizesBounded_radixSortEvenProg :
+    RealizesBounded .exact (fun (e, hp) => radixSortEvenProg e hp)
+      WordEncoding.encode WordEncoding.encode
       (fun w (e, hp) s => RadixSortValid w e s ∧ Fits w (2 * hp * e.radBits))
       (fun _ _ => 0) := by
   have hpair_pos : ∀ x s, 1 ≤ memoryCost (radixPairStepProg x) s := fun ⟨e, sh⟩ s => by
@@ -1016,9 +1018,16 @@ theorem realizes_radixSortEvenProg :
     simp only [radixPairStepProg, countingPassProg, ite_true, memoryCost_bind']
     omega
   unfold radixSortEvenProg
-  realize [realizes_radixPairStepProg] cases ⟨e, hp⟩
+  realize [realizesBounded_radixPairStepProg] cases ⟨e, hp⟩
   exact iterationSafe_imp (radixSortEven_loop_spec hmem h.1).1
     (fun _ => rfl) (fun _ _ hs => ⟨hs.1, h.2.of_le hs.2⟩)
+
+/-- Exact-basis uniform realization of `radixSortEvenProg`. -/
+theorem realizes_radixSortEvenProg :
+    Realizes .exact (fun (e, hp) => radixSortEvenProg e hp) WordEncoding.encode WordEncoding.encode
+      (fun w (e, hp) s => RadixSortValid w e s ∧ Fits w (2 * hp * e.radBits))
+      (fun _ _ => 0) :=
+  realizesBounded_radixSortEvenProg.toRealizes
 
 private theorem hasAdjDup_loop_spec {w : ℕ} {e : KeyArrayEnv} {s₀ : Memory.State}
     (hv : KeyArrayValid w e s₀) (hlen : 1 < e.len) :
@@ -1091,26 +1100,26 @@ theorem hasAdjDupProg_framedTriple {w : ℕ} {s₀ : Memory.State} {e : KeyArray
             (Fin.ne_of_val_ne (Nat.ne_of_lt (Nat.lt_succ_self j)) :
               (⟨j, Nat.lt_of_succ_lt hj⟩ : Fin _) ≠ ⟨j + 1, hj⟩)⟩⟩
 
-private theorem realizes_hasAdjDupBody :
-    Realizes .exact hasAdjDupBody WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_hasAdjDupBody :
+    RealizesBounded .exact hasAdjDupBody WordEncoding.encode WordEncoding.encode
       (fun w ((e, i), _) s => KeyArrayValid w e s ∧ i + 1 < e.len) (fun _ _ => 0) := by
   unfold hasAdjDupBody
-  realize [realizes_readPackedGen] cases ⟨⟨e, i⟩, prev, dup⟩
+  realize [realizesBounded_readPackedGen] cases ⟨⟨e, i⟩, prev, dup⟩
   all_goals
     obtain ⟨⟨hw, hw_pos, hkb, _, hfr⟩, hi⟩ := h
     first
     | fits
     | exact ⟨e.len, hw.symm, hw_pos, hkb, hi, hmem.frontier_fits.of_le hfr⟩
 
-/-- Exact-basis uniform realization of `hasAdjDupProg`. -/
-theorem realizes_hasAdjDupProg :
-    Realizes .exact hasAdjDupProg WordEncoding.encode WordEncoding.encode KeyArrayValid
+/-- Exact-basis uniform frontier-bounded realization of `hasAdjDupProg`. -/
+theorem realizesBounded_hasAdjDupProg :
+    RealizesBounded .exact hasAdjDupProg WordEncoding.encode WordEncoding.encode KeyArrayValid
       (fun _ _ => 0) := by
-  have hloop := realizes_forRangeFoldProg realizes_hasAdjDupBody fun x s => by
+  have hloop := realizesBounded_forRangeFoldProg realizesBounded_hasAdjDupBody fun x s => by
     simp only [hasAdjDupBody, readPackedGenProg, memoryCost_bind', memoryCost_readPackedProg]
     omega
   unfold hasAdjDupProg
-  realize [hloop, realizes_readPackedGen]
+  realize [hloop, realizesBounded_readPackedGen]
   all_goals
     obtain ⟨hw, hw_pos, hkb, hfit_len, hfr⟩ := h
     simp only [readPackedGenProg, clientResult_readPackedProg, Nat.add_zero] at *

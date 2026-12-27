@@ -25,8 +25,9 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024];
 [arXiv:2310.20536v1, Sections 5.2, 5.3, and 5.6](https://arxiv.org/html/2310.20536v1#S5)).
 Formalizes the bitstream-packed level-1 root storage forest layout, validity, and representation
 invariants integrating `N_1 = P.numNodes 1` SWAR B+-tree slices (`RootBTree.Base`), dense
-per-root `(key, quot)` arrays, per-root `(count, insCount)` headers, and the shared value pool
-(`RootPool.Push`), leaving point operations, initialization, insertions, and deletions to
+per-root `(key, quot)` arrays, per-root `(count, insCount)` headers, and the `2 * N_1`-bucket
+shared value pool (`RootPool.Push`, with overflow buckets `[N_1, 2 * N_1)` held at count `0` under
+`RootForestCoreRep`), leaving point operations, initialization, insertions, and deletions to
 downstream `RootStorage` modules under `#5349`:
 
 * Level-1 root SWAR B+-tree schedule parameters (`rootBTreeEnv`), excess-key split-potential
@@ -75,7 +76,8 @@ downstream `RootStorage` modules under `#5349`:
 
 * Projection, unfolding, and basic non-degeneracy lemmas (`RootStorage.btreeSliceBits_rootBTreeEnv`,
   `RootStorage.validRootSlice_zero`, `RootStorage.btreeSliceBits_rootSliceEnv`,
-  `RootStorage.poolDirFields_rootPoolEnv`, `RootStorage.RootForestEnvValid.of_frontier`,
+  `RootStorage.lt_rootPoolEnv_numRoots`, `RootStorage.poolDirFields_rootPoolEnv`,
+  `RootStorage.RootForestEnvValid.of_frontier`,
   `RootStorage.RootForestEnvValid.ptrBits_pos`, `RootStorage.RootForestEnvValid.fpBits_pos`,
   `RootStorage.RootForestEnvValid.valLaneBits_pos`,
   `RootStorage.RootForestEnvValid.four_tMin_le_pow`,
@@ -514,12 +516,13 @@ instance : WordEncoding RootForestEnv := ⟨14, encRootForestEnv⟩
 @[expose, wram_arith] def oneSliceBits (fe : RootForestEnv) : ℕ := 2 * fe.valLaneBits +
     fe.nSlice * ((fe.fpBits + 8) + 2 * fe.tMin * (fe.fpBits + 2) + 2 * fe.tMin * fe.valLaneBits)
 
-/-- Number of `ptrBits` fields in the shared `RootPoolEnv` directory (`slabSize ≥ 1`). -/
-@[expose, wram_arith] def rootPoolDirFieldsOf (fe : RootForestEnv) : ℕ := 2 + fe.numRoots +
-    fe.numRoots * (fe.tableCap1 / fe.slabSize + 1) +
+/-- Number of `ptrBits` fields in the shared `2 * numRoots`-bucket `RootPoolEnv` directory
+(`slabSize ≥ 1`). -/
+@[expose, wram_arith] def rootPoolDirFieldsOf (fe : RootForestEnv) : ℕ := 2 + 2 * fe.numRoots +
+    2 * fe.numRoots * (fe.tableCap1 / fe.slabSize + 1) +
     2 * (fe.poolCap / fe.slabSize + 1) +
-    fe.numRoots * (2 * fe.slabSize) +
-    2 * (2 * fe.numRoots * fe.slabSize + 2)
+    2 * fe.numRoots * (2 * fe.slabSize) +
+    2 * (2 * (2 * fe.numRoots) * fe.slabSize + 2)
 
 /-- Bit offset of active count `count` for root `u₁`. -/
 @[expose, wram_arith] def rootCountOff (fe : RootForestEnv) (u₁ : ℕ) : ℕ :=
@@ -586,18 +589,26 @@ instance : WordEncoding RootForestEnv := ⟨14, encRootForestEnv⟩
 theorem btreeSliceBits_rootSliceEnv (fe : RootForestEnv) (u₁ : ℕ) :
     btreeSliceBits (rootSliceEnv fe u₁) fe.nSlice = oneSliceBits fe := rfl
 
-/-- Child `RootPoolEnv` for the shared root value pool inside `fe`. -/
+/-- Child `RootPoolEnv` for the shared `2 * fe.numRoots`-bucket root value pool inside `fe`:
+buckets `[0, fe.numRoots)` hold active level-1 root values and buckets
+`[fe.numRoots, 2 * fe.numRoots)` provide per-root global-rehash overflow value stacks. -/
 @[expose] def rootPoolEnv (fe : RootForestEnv) : RootPoolEnv where
   w := fe.w
   streamBase := fe.streamBase
   dirBitOff := rootPoolOff fe
   valPoolBitOff := rootPoolValOff fe
-  numRoots := fe.numRoots
+  numRoots := 2 * fe.numRoots
   tableCap1 := fe.tableCap1
   poolCap := fe.poolCap
   slabSize := fe.slabSize
   ptrBits := fe.ptrBits
   valBits := fe.valBits
+
+/-- Every active level-1 root index `u < fe.numRoots` is a valid bucket index in
+`rootPoolEnv fe`. -/
+theorem lt_rootPoolEnv_numRoots {fe : RootForestEnv} {u : ℕ} (hu : u < fe.numRoots) :
+    u < (rootPoolEnv fe).numRoots :=
+  hu.trans_le (Nat.le_mul_of_pos_left _ Nat.two_pos)
 
 /-- `poolDirFields (rootPoolEnv fe)` equals `rootPoolDirFieldsOf fe` when `1 ≤ slabSize`. -/
 theorem poolDirFields_rootPoolEnv {fe : RootForestEnv} (hK1 : 1 ≤ fe.slabSize) :
@@ -667,8 +678,8 @@ structure RootForestEnvValid (w totalBits V : ℕ) (fe : RootForestEnv)
   two_tableCap1_add_two_lt_pow : 2 * fe.tableCap1 + 2 < 2 ^ fe.ptrBits
   /-- Shared pool capacity plus `2` fits strictly inside `2 ^ fe.ptrBits`. -/
   poolCap_add_two_lt_pow : fe.poolCap + 2 < 2 ^ fe.ptrBits
-  /-- Tail directory capacity `2 * numRoots * slabSize + 2` fits inside `2 ^ fe.ptrBits`. -/
-  tailDirCap_lt_pow : 2 * fe.numRoots * fe.slabSize + 2 < 2 ^ fe.ptrBits
+  /-- Tail directory capacity `2 * (2 * numRoots) * slabSize + 2` fits inside `2 ^ fe.ptrBits`. -/
+  tailDirCap_lt_pow : 2 * (2 * fe.numRoots) * fe.slabSize + 2 < 2 ^ fe.ptrBits
   /-- Root B+-tree minimum degree `tMin` is at least `8`. -/
   tMin_ge : 8 ≤ fe.tMin
   /-- Root B+-tree slice capacity `nSlice` is at least `64`. -/
@@ -835,7 +846,7 @@ private theorem canonical_tailDirCap_lt_n {U V n R p_min q_min p_max q_max : ℕ
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
     let P := canonicalSchedule h
     let ptrBits := Nat.clog 2 (n + 2)
-    4 ≤ P.rootSlabSize ∧ 2 * P.numNodes 1 * P.rootSlabSize < n ∧
+    4 ≤ P.rootSlabSize ∧ 2 * (2 * P.numNodes 1) * P.rootSlabSize < n ∧
     2 * P.tableCap 1 < n ∧ P.rootValPoolCap + 2 < 2 ^ ptrBits := by
   intro P ptrBits
   have hn2 := h.two_le_n
@@ -860,16 +871,16 @@ private theorem canonical_tailDirCap_lt_n {U V n R p_min q_min p_max q_max : ℕ
     omega)
   obtain ⟨hT_pos, hT_le⟩ := canonical_target_bounds h
   have h1k : 1 < treeDepth U (redundancyRatio n R) := two_le_treeDepth _ _
-  have htd_lt : 2 * P.numNodes 1 * P.rootSlabSize < n := by
+  have htd_lt : 2 * (2 * P.numNodes 1) * P.rootSlabSize < n := by
     have hN1_L9 : P.numNodes 1 * L ^ 9 ≤ n := (Nat.mul_le_mul_left (P.numNodes 1)
       (Nat.pow_le_pow_left h.log_univ_bounds.1 9)).trans (canonical_targetSize_one h).2
-    have h10 := (by norm_num : 9 ≤ 10 ^ 7).trans (Nat.pow_le_pow_left (by omega : 10 ≤ L) 7)
-    have h8_lt : 2 * P.rootSlabSize < L ^ 9 := by
+    have h10 := (by norm_num : 17 ≤ 10 ^ 7).trans (Nat.pow_le_pow_left (by omega : 10 ≤ L) 7)
+    have h8_lt : 4 * P.rootSlabSize < L ^ 9 := by
       have h9 : L ^ 7 * L ^ 2 = L ^ 9 := (Nat.pow_add L 7 2).symm
       nlinarith only [hK_eq, Nat.pow_le_pow_left hptr_2L 2, h10, h9,
         Nat.one_le_pow 2 L (by omega)]
     exact ((by ring :
-      2 * P.numNodes 1 * P.rootSlabSize = P.numNodes 1 * (2 * P.rootSlabSize)) ▸
+      2 * (2 * P.numNodes 1) * P.rootSlabSize = P.numNodes 1 * (4 * P.rootSlabSize)) ▸
       Nat.mul_lt_mul_of_pos_left h8_lt (P.numNodes_pos 1)).trans_le hN1_L9
   have h2tc_lt : 2 * P.tableCap 1 < n := by
     have hntc : P.numNodes 1 * P.tableCap 1 ≤ 3 * (P.numNodes 2 * P.delta 2) :=
@@ -930,7 +941,7 @@ theorem canonicalRootForestEnv_valid {U V n R p_min q_min p_max q_max w totalBit
     dsimp only [fe, canonicalRootForestEnv]
     rw [canonicalSchedule_cap h]
     omega
-  have htd_ptr : 2 * fe.numRoots * fe.slabSize + 2 < 2 ^ fe.ptrBits := by
+  have htd_ptr : 2 * (2 * fe.numRoots) * fe.slabSize + 2 < 2 ^ fe.ptrBits := by
     dsimp only [fe, canonicalRootForestEnv]
     rw [canonicalSchedule_cap h]
     omega
@@ -952,34 +963,35 @@ theorem canonicalRootForestEnv_valid {U V n R p_min q_min p_max q_max w totalBit
 private theorem rootForest_dir_slack_le {U V n R p_min q_min p_max q_max w streamBase
     forestBitOff : ℕ} (h : ValidRegime U V n R p_min q_min p_max q_max) :
     let fe := canonicalRootForestEnv h w streamBase forestBitOff
-    (rootHdrBits fe + rootPoolDirFieldsOf fe * fe.ptrBits) * redundancyRatio n R ≤ 48 * n := by
+    (rootHdrBits fe + rootPoolDirFieldsOf fe * fe.ptrBits) * redundancyRatio n R ≤ 96 * n := by
   intro fe
   let P := canonicalSchedule h
   have hK1 : 1 ≤ P.rootSlabSize := (by decide : 1 ≤ 4).trans (canonical_tailDirCap_lt_n h).1
   have hf_le :
-      2 * P.numNodes 1 + (2 + P.numNodes 1 + P.numNodes 1 * (P.tableCap 1 / P.rootSlabSize + 1) +
-        2 * (P.rootValPoolCap / P.rootSlabSize + 1) + P.numNodes 1 * (2 * P.rootSlabSize) +
-        2 * (2 * P.numNodes 1 * P.rootSlabSize + 2)) ≤
-      6 * (P.numNodes 1 * (P.tableCap 1 / P.rootSlabSize + 1 + P.rootSlabSize) +
+      2 * P.numNodes 1 + (2 + 2 * P.numNodes 1 +
+        2 * P.numNodes 1 * (P.tableCap 1 / P.rootSlabSize + 1) +
+        2 * (P.rootValPoolCap / P.rootSlabSize + 1) + 2 * P.numNodes 1 * (2 * P.rootSlabSize) +
+        2 * (2 * (2 * P.numNodes 1) * P.rootSlabSize + 2)) ≤
+      12 * (P.numNodes 1 * (P.tableCap 1 / P.rootSlabSize + 1 + P.rootSlabSize) +
         P.rootValPoolCap / P.rootSlabSize + 4) := by
     have h4 := P.numNodes_pos 1
     linarith [Nat.zero_le (P.numNodes 1 * (P.tableCap 1 / P.rootSlabSize)),
       Nat.zero_le (P.numNodes 1 * P.rootSlabSize), Nat.zero_le (P.rootValPoolCap / P.rootSlabSize)]
-  have hdir_le6 : rootHdrBits fe + rootPoolDirFieldsOf fe * fe.ptrBits ≤ 6 * P.rootPoolDirBits := by
+  have hdir_le : rootHdrBits fe + rootPoolDirFieldsOf fe * fe.ptrBits ≤ 12 * P.rootPoolDirBits := by
     dsimp only [rootHdrBits, rootPoolDirFieldsOf, TreeSchedule.rootPoolDirBits, fe,
       canonicalRootForestEnv]
     rw [max_eq_left hK1]
     calc _ = (2 * P.numNodes 1 + _) * Nat.clog 2 (P.cap + 2) := (Nat.add_mul _ _ _).symm
-      _ ≤ (6 * _) * Nat.clog 2 (P.cap + 2) := Nat.mul_le_mul_right _ hf_le
-      _ = 6 * (_ * Nat.clog 2 (P.cap + 2)) := Nat.mul_assoc 6 _ _
+      _ ≤ (12 * _) * Nat.clog 2 (P.cap + 2) := Nat.mul_le_mul_right _ hf_le
+      _ = 12 * (_ * Nat.clog 2 (P.cap + 2)) := Nat.mul_assoc 12 _ _
   have hp8 : P.rootPoolDirBits * redundancyRatio n R ≤ 8 * n :=
     (Nat.mul_le_mul_right _ (Nat.le_add_left P.rootPoolDirBits _)).trans
       (rootExtra_and_poolDir_slack_le h)
   calc (rootHdrBits fe + rootPoolDirFieldsOf fe * fe.ptrBits) * redundancyRatio n R
-      ≤ (6 * P.rootPoolDirBits) * redundancyRatio n R := Nat.mul_le_mul_right _ hdir_le6
-    _ = 6 * (P.rootPoolDirBits * redundancyRatio n R) := by ring
-    _ ≤ 6 * (8 * n) := Nat.mul_le_mul_left 6 hp8
-    _ = 48 * n := by ring
+      ≤ (12 * P.rootPoolDirBits) * redundancyRatio n R := Nat.mul_le_mul_right _ hdir_le
+    _ = 12 * (P.rootPoolDirBits * redundancyRatio n R) := by ring
+    _ ≤ 12 * (8 * n) := Nat.mul_le_mul_left 12 hp8
+    _ = 96 * n := by ring
 
 private theorem rootForest_slice_split_le {U V n R p_min q_min p_max q_max w streamBase
     forestBitOff : ℕ} (h : ValidRegime U V n R p_min q_min p_max q_max) :
@@ -1156,7 +1168,7 @@ theorem rootForestBits_le_allRootTablesBits_add {U V n R p_min q_min p_max q_max
 
 /-! ## Section 3: `rootForestPot`, `RootForestCoreRep`, and `RootStorageRep` -/
 
-/-- Active per-root item count clipped to `u < fe.numRoots`. -/
+/-- Active per-root item count clipped to `u < fe.numRoots` (`0` on overflow buckets). -/
 @[expose] def rootCountsOf (fe : RootForestEnv) (mem : ℕ → ℕ) (u : ℕ) : ℕ :=
   if u < fe.numRoots then readRootCount fe mem u else 0
 
@@ -1181,7 +1193,7 @@ structure RootForestCoreRep {U V n R p_min q_min p_max q_max : ℕ}
     (fe : RootForestEnv) (vals : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) : Prop where
   /-- Environment matches `canonicalRootForestEnv h`. -/
   fe_eq : fe = canonicalRootForestEnv h fe.w fe.streamBase fe.forestBitOff
-  /-- Shared pool invariant for `rootCountsOf fe mem` and `vals`. -/
+  /-- Shared `2 * fe.numRoots`-bucket pool invariant for `rootCountsOf fe mem` and `vals`. -/
   pool : RootPoolRep V (rootPoolEnv fe) (rootCountsOf fe mem) vals mem
   /-- Per-root lazy B+-tree insertion counter is at most `2 * tableCap1`. -/
   insCount_le : ∀ u₁ < fe.numRoots, readRootInsCount fe mem u₁ ≤ 2 * fe.tableCap1

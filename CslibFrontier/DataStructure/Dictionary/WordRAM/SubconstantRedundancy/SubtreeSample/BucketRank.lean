@@ -29,7 +29,7 @@ implements that redistribution step via stable counting sort and a packed exclus
 2. **Exclusive prefix-sum loop (`§2`):** implements the non-exposed `@[irreducible]` Word-RAM loop
    `prefixSumLoopProg` replacing each packed `e.cntBits`-bit bucket counter `cnt[b]` in place with
    the exclusive prefix sum `∑_{c < b} cnt₀[c]` in `cost ≤ 6 * e.numBuckets` memory operations,
-   certified with `realizes_prefixSumLoop` (`Realizes .exact`, `¬ReadsWidth`) and
+   certified with `realizesBounded_prefixSumLoop` (`RealizesBounded .exact`, `¬ReadsWidth`) and
    `prefixSumLoop_spec` (`Memory.FramedTriple`).
 
 ## Main definitions
@@ -50,9 +50,8 @@ implements that redistribution step via stable counting sort and a packed exclus
 * `bucketRank_lt_of_lt`: strict monotonicity of `bucketRank` within a single bucket.
 * `bucketSeen_zero`, `bucketSeen_succ`, `bucketSeen_eq_bucketCount`: base, step, and full-slice
   identities for running per-bucket counts.
-* `realizesBounded_prefixSumLoop`, `realizes_prefixSumLoop`, `prefixSumLoop_spec`:
-  `RealizesBounded .exact` and `Realizes .exact` certificates and `Memory.FramedTriple` functional
-  specification (`cost ≤ 6 * e.numBuckets`).
+* `realizesBounded_prefixSumLoop`, `prefixSumLoop_spec`: `RealizesBounded .exact` certificate and
+  `Memory.FramedTriple` functional specification (`cost ≤ 6 * e.numBuckets`).
 
 ## References
 
@@ -390,14 +389,6 @@ theorem realizesBounded_prefixSumLoop :
     (fun _ ⟨⟨_, (_, _)⟩, _⟩ _ _ hwf ⟨_, hv, hbl, hsum⟩ =>
       (prefixSumLoop_iter_spec hv hwf hbl hsum).1)
     fun _ _ => le_rfl
-
-/-- Parameter-free `Realizes .exact` certificate for `prefixSumLoopProg`. -/
-theorem realizes_prefixSumLoop :
-    Realizes .exact prefixSumLoopProg
-      (WordEncoding.encode (α := (BucketCntEnv × (ℕ × ℕ)) × ℕ))
-      (WordEncoding.encode (α := ℕ × ℕ))
-      PrefixSumLoopPre (fun _ _ => 0) :=
-  realizesBounded_prefixSumLoop.toRealizes
 
 private theorem sum_fin_lt_eq_Ico {n k : ℕ} (hk : k ≤ n) (f : ℕ → ℕ) :
     ∑ c : Fin n, (if c.val < k then f c.val else 0) = ∑ c ∈ Finset.Ico 0 k, f c := by

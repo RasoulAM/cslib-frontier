@@ -16,12 +16,12 @@ import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Challenge
 import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Fallback
 import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Lazy
 import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Pushforward
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Represented
 import CslibFrontier.Languages.Probabilistic.Simulation.Log
 import CslibFrontier.Probability.PMF.EventCalculus
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.Reindex
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.ENNRealToReal
@@ -502,10 +502,9 @@ private noncomputable def mlkemEagerFbGame
   OracleComp.interpret (mlkemEagerFbHandler pke G J Jfb pk sk (H pk) cStar)
     (A ⟨pk, cStar, if b then kRand else kReal⟩)
 
-private def mlkemLogZ : MLKEMROQuery M Hk Z CT → List Z → List Z
-  | .J x, l => x.1 :: l
-  | .G _, l => l
-  | .decaps _, l => l
+private def mlkemLogZ : MLKEMROQuery M Hk Z CT → List Z
+  | .J x => [x.1]
+  | .G _ | .decaps _ => []
 
 private noncomputable def mlkemElig [DecidableEq CT]
     (pke : ExplicitCoinPKE PK SK M R CT) (H : PK → Hk) (pk : PK) (sk : SK)
@@ -524,47 +523,30 @@ private theorem mlkem_identUntilBad_log [DecidableEq CT]
     (pk : PK) (sk : SK) (z : Z) (G : M × Hk → K × R) (J : Z × CT → K) (Jfb : CT → K)
     (m : M) :
     OracleComp.IdenticalUntilBad
-      (fun q st =>
+      (OracleComp.traceHandler
         (mlkemEagerHandler pke G (mlkemFbTable (mlkemElig pke H pk sk G m) z J Jfb)
-          ⟨sk, pk, H pk, z⟩ (pke.encDet pk m (G (m, H pk)).2) q).map (·, mlkemLogZ q st))
-      (fun q st =>
-        (mlkemEagerFbHandler pke G J Jfb pk sk (H pk)
-          (pke.encDet pk m (G (m, H pk)).2) q).map (·, mlkemLogZ q st))
+          ⟨sk, pk, H pk, z⟩ (pke.encDet pk m (G (m, H pk)).2))
+        fun q _ => mlkemLogZ q)
+      (OracleComp.traceHandler
+        (mlkemEagerFbHandler pke G J Jfb pk sk (H pk) (pke.encDet pk m (G (m, H pk)).2))
+        fun q _ => mlkemLogZ q)
       (fun st => z ∈ st) := by
   set c := pke.encDet pk m (G (m, H pk)).2
   set J' := mlkemFbTable (mlkemElig pke H pk sk G m) z J Jfb
-  refine ⟨?_, ?_, ?_⟩
-  · intro q st _ a st' hst'
-    by_cases hbad : ∃ x, q = .J x ∧ x.1 = z
-    · -- A `J` query with seed `z` always sets the bad event `z ∈ st'`.
-      obtain ⟨x, rfl, hx⟩ := hbad
-      have hz (μ : PMF K) :
-          (μ.map (·, mlkemLogZ (MLKEMROQuery.J (M := M) (Hk := Hk) x) st)) (a, st') = 0 :=
-        (_root_.PMF.apply_eq_zero_iff _ _).mpr fun hmem =>
-          hst' (Eq.mpr (congrArg (z ∈ ·) (snd_eq_of_mem_support_map_pair hmem))
-            (by simp [mlkemLogZ, hx]))
-      exact (hz _).trans (hz _).symm
-    · -- For every query not querying `J(z, ·)`, both handlers agree identically.
-      have heqH : mlkemEagerHandler pke G J' ⟨sk, pk, H pk, z⟩ c q =
-          mlkemEagerFbHandler pke G J Jfb pk sk (H pk) c q := by
-        cases q with
-        | G _ => rfl
-        | J x =>
-          have hne : x.1 ≠ z := fun h => hbad ⟨x, rfl, h⟩
-          simp [mlkemEagerHandler, mlkemEagerFbHandler, MLKEMROQuery.dispatch, J', mlkemFbTable,
-            hne]
-        | decaps ct =>
-          simp only [mlkemEagerHandler, mlkemEagerFbHandler, MLKEMROQuery.dispatch,
-            MLKEMTransform.decapsWith]
-          by_cases hct : ct = c
-          · simp [hct]
-          · cases hdec : decT pke (fun m => (G (m, H pk)).2) pk sk ct <;>
-              simp [hct, hdec, J', mlkemFbTable, mlkemElig, c]
-      rw [heqH]
-  all_goals
-    intro q st hst ⟨_, st'⟩ hx
-    rw [snd_eq_of_mem_support_map_pair hx]
-    cases q <;> simp [mlkemLogZ, hst]
+  refine OracleComp.identicalUntilBad_traceHandler _ _ (fun q _ => mlkemLogZ q) (z ∈ ·)
+    (fun h hz => h hz) fun q _ hq => ?_
+  cases q with
+  | G _ => rfl
+  | J x =>
+    have hne : x.1 ≠ z := fun h => hq (by simp [mlkemLogZ, h])
+    simp [mlkemEagerHandler, mlkemEagerFbHandler, MLKEMROQuery.dispatch, J', mlkemFbTable, hne]
+  | decaps ct =>
+    simp only [mlkemEagerHandler, mlkemEagerFbHandler, MLKEMROQuery.dispatch,
+      MLKEMTransform.decapsWith]
+    by_cases hct : ct = c
+    · simp [hct]
+    · cases hdec : decT pke (fun m => (G (m, H pk)).2) pk sk ct <;>
+        simp [hct, hdec, J', mlkemFbTable, mlkemElig, c]
 
 private noncomputable def mlkemExpect
     [Fintype M] [Fintype Hk] [Fintype Z] [Fintype CT] [Finite R] [Finite K]
@@ -605,9 +587,10 @@ private theorem mlkemExpect_hitSeed_le
     {qG qJ : ℕ} (hq : MLKEMROQueryBounds A qG qJ) {pSeed : ℝ≥0}
     (hp : ∀ z, ProbComp.eval sampleSeed z ≤ pSeed) (b : Bool) :
     mlkemExpect pke sampleMsg sampleSeed sampleKey (fun pk sk z G J Jfb m kRand =>
-      ((OracleComp.interpret (m := StateT (List Z) PMF)
-        (fun q st => (mlkemEagerFbHandler pke G J Jfb pk sk (H pk)
-          (pke.encDet pk m (G (m, H pk)).2) q).map (·, mlkemLogZ q st))
+      ((OracleComp.interpret
+        (OracleComp.traceHandler
+          (mlkemEagerFbHandler pke G J Jfb pk sk (H pk) (pke.encDet pk m (G (m, H pk)).2))
+          fun q _ => mlkemLogZ q)
         (A ⟨pk, pke.encDet pk m (G (m, H pk)).2, if b then kRand else (G (m, H pk)).1⟩)).run
         []).map fun x => decide (z ∈ x.2)) true ≤ qJ * pSeed := by
   refine bind_apply_le_on_support _ fun _ _ => ?_
@@ -618,9 +601,8 @@ private theorem mlkemExpect_hitSeed_le
   rw [_root_.PMF.bind_comm (ProbComp.eval sampleSeed)]
   refine bind_apply_le_on_support _ fun x hx => ?_
   have hlen : x.2.length ≤ qJ := by
-    simpa using (hq.boundJ _).measure_le _ List.length (fun q st _ st' hmem => by
-      have hst' : st' = mlkemLogZ q st := snd_eq_of_mem_support_map_pair hmem
-      cases q <;> simp [hst', mlkemLogZ]) hx
+    simpa using OracleComp.length_le_of_mem_support_traceHandler (hq.boundJ _) _
+      (fun q _ => mlkemLogZ q) (fun q _ => by cases q <;> simp [mlkemLogZ]) hx
   have hμ : ∀ z, ((ProbComp.eval sampleSeed).map id) z ≤ pSeed := fun z => by
     simpa only [_root_.PMF.map_id] using hp z
   calc ((ProbComp.eval sampleSeed).map fun z => decide (z ∈ x.2)) true
@@ -680,8 +662,12 @@ private theorem mlkem_advantage_eagerIndCcaGame_eagerFbGame_le
         set prog := A ⟨pk, c, if b then kRand else (G (m, H pk)).1⟩
         have h := mlkem_identUntilBad_log pke H pk sk z G J Jfb m
         have hc := (h.closeTo_run prog []).map Prod.fst
-        rw [OracleComp.map_fst_run_interpret_log, OracleComp.map_fst_run_interpret_log,
-          h.bad_eq] at hc
+        have hdrop (o) :
+            _root_.PMF.map Prod.fst
+              ((OracleComp.interpret (OracleComp.traceHandler o fun q _ => mlkemLogZ q) prog).run
+                []) = OracleComp.interpret o prog :=
+          OracleComp.map_fst_run_interpret_log o (fun q l => mlkemLogZ q ++ l) prog []
+        rw [hdrop, hdrop, h.bad_eq] at hc
         exact hc.mono (le_of_eq (map_decide_apply_true _ _).symm)).mono
       (mlkemExpect_hitSeed_le pke sampleMsg sampleSeed sampleKey H A hq hp b)
   ennreal_to_real at hclose

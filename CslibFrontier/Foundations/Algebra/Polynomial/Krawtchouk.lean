@@ -277,7 +277,7 @@ private theorem coeff_krawtchoukPoly_genfun (q : K) {n w : ℕ} (hw : w ≤ n) (
       (krawtchoukPoly K q n k).eval (w : K) := by
   have hsub : (1 - X : K[X]) = 1 + C (-1 : K) * X := by
     simp [sub_eq_add_neg]
-  rw [mul_comm, hsub, coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk,
+  rw [mul_comm, hsub, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     eval_krawtchoukPoly_natCast q hw k]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Cslib.ForMathlib.Polynomial.coeff_one_add_C_mul_X_pow,

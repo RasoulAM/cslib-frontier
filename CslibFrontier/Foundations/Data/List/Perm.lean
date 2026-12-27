@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Data.List.Perm.Basic
+public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 
 /-!
@@ -23,6 +24,8 @@ forest in the order in which a linked list visits their roots.
 * `List.Perm.exists_perm_map_eq`: the lifted permutation.
 * `List.flatMap_filter_key_perm`: gathering a list into buckets indexed by distinct keys
   preserves all entries and their multiplicities.
+* `Cslib.ForMathlib.List.sum_filter_eq_length`: the sizes of the buckets add up to the length of
+  the list.
 * `List.nodup_map_inl_append_map_inr`: sum tags separate the two sides of an append.
 -/
 
@@ -72,3 +75,15 @@ theorem nodup_map_inl_append_map_inr {α β : Type*} (xs : List α) (ys : List �
   simp
 
 end List
+
+namespace Cslib.ForMathlib.List
+
+/-- If all keys lie in `s`, the sizes of the buckets add up to the length of the list. -/
+theorem sum_filter_eq_length {α κ : Type*} [DecidableEq κ] (key : α → κ) (s : Finset κ)
+    (xs : List α) (hs : ∀ x ∈ xs, key x ∈ s) :
+    ∑ k ∈ s, (xs.filter fun x => key x = k).length = xs.length := by
+  have hlen := (List.flatMap_filter_key_perm key s.nodup_toList fun x hx =>
+    Finset.mem_toList.mpr (hs x hx)).length_eq
+  rwa [List.length_flatMap, ← List.sum_toFinset _ s.nodup_toList, Finset.toList_toFinset] at hlen
+
+end Cslib.ForMathlib.List

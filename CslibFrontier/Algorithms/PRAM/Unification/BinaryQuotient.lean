@@ -43,6 +43,19 @@ descriptor has no children. -/
     if h : left < n ∧ right < n then some (⟨left, h.1⟩, ⟨right, h.2⟩) else none
   else none
 
+/-- The tag and both ordered children determine the descriptor. Peeling
+may change the done bits without changing any of these columns. -/
+@[expose] def BinaryPeelingLayout.descriptorCells {n M : ℕ} (layout : BinaryPeelingLayout n M) :=
+  Set.range layout.tag.cell ∪ Set.range layout.left.cell ∪ Set.range layout.right.cell
+
+theorem BinaryPeelingLayout.children_eq_of_eqOn {n M w : ℕ}
+    {layout : BinaryPeelingLayout n M} {m m' : Memory M w}
+    (same : Set.EqOn m m' layout.descriptorCells) :
+    layout.children m = layout.children m' := by
+  funext i
+  simp only [children, same (.inl (.inl ⟨i, rfl⟩)), same (.inl (.inr ⟨i, rfl⟩)),
+    same (.inr ⟨i, rfl⟩)]
+
 end Cslib.PRAM
 
 namespace Cslib.TermRewriting.RankedTermGraph.Parallel
@@ -73,7 +86,8 @@ noncomputable def paddedQuotient (G : RankedTermGraph L (Fin n)) (labels : Fin n
       | .app f xs => .app f (kerLift labels ∘ xs)
     else .var
 
-private theorem padded_child_iff {G : RankedTermGraph L (Fin n)} {labels : Fin n → Fin n}
+/-- Representative addresses preserve exactly the quotient edges. -/
+theorem padded_child_iff {G : RankedTermGraph L (Fin n)} {labels : Fin n → Fin n}
     (flat : ∀ i, labels (labels i) = labels i) {a b : Fin n} :
     (paddedQuotient G labels).Child a b ↔
       ∃ x y, kerLift labels x = a ∧ kerLift labels y = b ∧

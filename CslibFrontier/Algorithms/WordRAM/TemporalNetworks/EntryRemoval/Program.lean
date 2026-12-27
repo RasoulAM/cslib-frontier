@@ -7,7 +7,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.WordRAM.BellmanFord
+public import CslibFrontier.Computability.WordRAM.Signed.WithTop
 public import CslibFrontier.Computability.WordRAM.Realization.ForRange
 public import CslibFrontier.Computability.WordRAM.Realization.ForRangeFold
 public import CslibFrontier.Computability.WordRAM.Realization.Signed
@@ -413,8 +413,7 @@ def shrinkProg (q : ℕ × ℕ) : Memory.Prog ℕ := do
 
 /-! ### Codes -/
 
-open Cslib.WordRAM.Signed (encode)
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe encode_ne_one)
+open Cslib.WordRAM.Signed (encode encodeDist encodeDist_coe encode_ne_one)
 
 theorem cle_eq (a b : WithTop ℤ) : cle (encodeDist a) (encodeDist b) = 1 ↔ a ≤ b := by
   cases b with

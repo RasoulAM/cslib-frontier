@@ -41,6 +41,8 @@ source's algorithm.
 * `STNU.IsLowerConsistent.exists_isReduced`: without negative loops, some matrix of generated edges
   is closed under the rules.
 * `STNU.IsClosing.reducedAt_shorten`: after a round for a link, its rules are closed.
+* `STNU.IsDynamicallyControllable.exists_isLowerPotential`: in a controllable network, a matrix of
+  generated edges has a potential.
 
 ## Proof
 
@@ -105,6 +107,36 @@ structure ReducedAt (N : STNU V K G) (O : V → V → WithTop G) (k : K) : Prop 
   upper {p : V} {v : G} : O p (N.tgt k) ≤ v →
     O p (N.act k) ≤ (max (v - N.upper k) (-N.lower k) : G)
 
+/-- A matrix that is closed under the rules for every link is reduced. -/
+theorem IsReduced.of_reducedAt (h : ∀ k, N.ReducedAt O k) : N.IsReduced O where
+  relax hq hp hv hw hg := ((h _).relax hq hp (hw.trans_lt (WithTop.coe_lt_coe.mpr hg))).trans
+    (add_le_add hv hw)
+  lower {_ k _} hj hw hg := ((h k).lower hj (hw.trans_lt (WithTop.coe_lt_coe.mpr hg))).trans
+    (add_le_add_right hw _)
+  upper hv := (h _).upper hv
+
+/-- A link that blocks `k` starts later than `k` in every potential. -/
+theorem ReducedAt.act_lt (hr : N.ReducedAt O k) (hN : N.WellFormed) {h : V → G}
+    (hh : N.IsLowerPotential O h) {j : K}
+    (hg : O (N.act j) (N.tgt k) < (N.upper k - N.lower k : G)) : h (N.act k) < h (N.act j) := by
+  obtain ⟨u, hu⟩ := WithTop.ne_top_iff_exists.mp hg.ne_top
+  rw [← hu, WithTop.coe_lt_coe] at hg
+  have := (hh.ordinary (N.act j) (N.act k)).trans (add_le_add_right (hr.upper hu.symm.le) _)
+  have : h (N.act k) ≤ h (N.act j) + max (u - N.upper k) (-N.lower k) := by exact_mod_cast this
+  have := hN.lower_pos k
+  grind
+
+/-- In a controllable network, generated edges have a potential together with the lower-case
+edges. -/
+theorem IsDynamicallyControllable.exists_isLowerPotential [Finite V]
+    (hdc : N.IsDynamicallyControllable .instantaneous) (hN : N.WellFormed) (hO : N.Generated O) :
+    ∃ h, N.IsLowerPotential O h := by
+  obtain ⟨h, h₁, h₂⟩ := hdc.exists_potential hN
+  refine ⟨h, fun p q => ?_, fun k => (h₂ k).le⟩
+  cases e : O p q with
+  | top => simp
+  | coe w => exact_mod_cast h₁ (hO e)
+
 /-- A matrix of generated edges has a potential together with the lower-case edges. -/
 private theorem IsLowerConsistent.exists_isLowerPotential [Finite V] [Finite K]
     (hc : N.IsLowerConsistent) (hO : N.Generated O) : ∃ h, N.IsLowerPotential O h := by
@@ -165,7 +197,7 @@ theorem shorten_of_ne {d : V → WithTop G} {p q : V} (h₁ : q ≠ N.tgt k) (h�
     N.shorten O k d p q = O p q := by simp [shorten, h₁, h₂]
 
 omit [IsOrderedAddMonoid G] in
-@[simp] theorem shorten_tgt {d : V → WithTop G} (p : V) :
+theorem shorten_tgt {d : V → WithTop G} (p : V) :
     N.shorten O k d p (N.tgt k) = d p := by
   simp [shorten]
 
@@ -317,13 +349,8 @@ private theorem exists_finish [Finite V] [Fintype K] [DecidableEq K] (hN : N.Wel
   have hP' := hP.of_round hN (hA k) hkP hle heq
   by_cases hb : ∃ j ∉ P, O' (N.act j) (N.tgt k) < (N.upper k - N.lower k : G)
   · obtain ⟨j, hj, hg⟩ := hb
-    have hlt {h : V → G} (hh : N.IsLowerPotential O' h) : h (N.act k) < h (N.act j) := by
-      obtain ⟨u, hu⟩ := WithTop.ne_top_iff_exists.mp hg.ne_top
-      rw [← hu, WithTop.coe_lt_coe] at hg
-      have := (hh.ordinary (N.act j) (N.act k)).trans (add_le_add_right (hred.upper hu.symm.le) _)
-      have : h (N.act k) ≤ h (N.act j) + max (u - N.upper k) (-N.lower k) := by exact_mod_cast this
-      have := hN.lower_pos k
-      grind
+    have hlt {h : V → G} (hh : N.IsLowerPotential O' h) : h (N.act k) < h (N.act j) :=
+      hred.act_lt hN hh hg
     have hord' {h : V → G} (hh : N.IsLowerPotential O' h) : ∀ i ∈ S, h (N.act i) ≤ h (N.act k) :=
       hord h (hh.anti hle)
     obtain ⟨h, hh⟩ := hc.exists_isLowerPotential hO'
@@ -355,11 +382,7 @@ theorem IsLowerConsistent.exists_isReduced [Finite V] (hc : N.IsLowerConsistent)
         N.Generated O ∧ (∀ p q, O p q ≤ N.req p q) ∧ ∀ k, N.ReducedAt O k by
     obtain ⟨O, h₁, h₂, h₃⟩ := this _ ∅ N.req rfl .requirement (fun _ _ => le_rfl)
       (by simp [Finished])
-    refine ⟨O, ⟨fun hq hp hv hw hg => ?_, fun {j k w} hj hw hg => ?_, fun hv => (h₃ _).upper hv⟩,
-      h₂, fun _ _ _ => h₁, hc.exists_isLowerPotential h₁⟩
-    · exact ((h₃ _).relax hq hp (hw.trans_lt (WithTop.coe_lt_coe.mpr hg))).trans (add_le_add hv hw)
-    · exact ((h₃ k).lower hj (hw.trans_lt (WithTop.coe_lt_coe.mpr hg))).trans
-        (add_le_add_right hw _)
+    exact ⟨O, .of_reducedAt h₃, h₂, fun _ _ _ => h₁, hc.exists_isLowerPotential h₁⟩
   intro n
   induction n with
   | zero =>

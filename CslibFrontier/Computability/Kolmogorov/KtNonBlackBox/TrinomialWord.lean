@@ -411,12 +411,12 @@ theorem evalPolyGFWord_lt (r_tr : ℕ) (cs : List ℕ) (α : ℕ) :
 theorem evalPolyGFWord_equivFin (t : ℕ) (cs : List (TrinomialField t)) (α : TrinomialField t) :
     evalPolyGFWord (3 ^ t) (cs.map fun c => (TrinomialField.equivFin t c).val)
         (TrinomialField.equivFin t α).val =
-      (TrinomialField.equivFin t ((polyOfCoeffs cs).eval α)).val := by
+      (TrinomialField.equivFin t ((Polynomial.ofCoeffList cs).eval α)).val := by
   induction cs with
-  | nil => simp [evalPolyGFWord, polyOfCoeffs_nil, equivFin_zero_trinomial]
+  | nil => simp [evalPolyGFWord, Polynomial.ofCoeffList_nil, equivFin_zero_trinomial]
   | cons c cs ih =>
     rw [evalPolyGFWord, List.map_cons, List.reverse_cons, List.foldl_append, List.foldl_cons,
-      List.foldl_nil, ← evalPolyGFWord, ih, polyOfCoeffs_cons, Polynomial.eval_add,
+      List.foldl_nil, ← evalPolyGFWord, ih, Polynomial.ofCoeffList_cons, Polynomial.eval_add,
       Polynomial.eval_C, Polynomial.eval_mul, Polynomial.eval_X, trinomialMul_equivFin]
     have hmask : (TrinomialField.equivFin t c).val &&& (2 ^ (2 * 3 ^ t) - 1) =
         (TrinomialField.equivFin t c).val := by

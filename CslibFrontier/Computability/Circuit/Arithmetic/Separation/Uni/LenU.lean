@@ -13,6 +13,7 @@ import CslibFrontier.Foundations.Data.List.Blocks
 import CslibFrontier.Foundations.Data.List.SumBounds
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Tactic.Ring
+import CslibFrontier.Foundations.Data.List.Perm
 
 /-!
 # Total tape lengths of matched runs
@@ -118,7 +119,8 @@ theorem canon_length {M K : Type} [Fintype K] [DecidableEq K] {n : ℕ}
             (Subtype.val : NB M K → Sy M K)).length =
           ((srt (bsl K) l j).filter fun r => r.2 ⟨j, hj⟩ = b).length * (n + 3) := by
         rw [cps, toNB_val _ (bar_encW _), dOut_dl, length_encW_recs (by omega)]
-      rw [sum_congr rfl fun b _ => h3 b, ← sum_mul, ForMathlib.List.RadixSort.sum_filter, hl]
+      rw [sum_congr rfl fun b _ => h3 b, ← sum_mul,
+        ForMathlib.List.sum_filter_eq_length _ _ _ fun _ _ => mem_univ _, hl]
     · exact h2 p hp
 
 /-- Exact total emitted length on the sorting, bucket, and comparison tapes under `IMU`. -/

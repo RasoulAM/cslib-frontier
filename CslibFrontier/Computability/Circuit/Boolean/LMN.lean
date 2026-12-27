@@ -70,23 +70,6 @@ namespace Unbounded
 open BitString
 open scoped BigOperators
 
-/-- The weight of a restriction of a `±1`-valued function on sets of at least `s` coordinates is
-zero if the restriction is `s`-shallow, and at most one otherwise. -/
-private theorem sum_fourierCoeff_sq_le_ite (f : BooleanFunction n) (J : Finset (Fin n))
-    (z : BitString n) (s : ℕ) :
-    ∑ S with s ≤ #S, fourierCoeff (fun x => signVal (f (J.piecewise x z))) S ^ 2 ≤
-      if Shallow s (PartialAssignment.outside J z) f then 0 else 1 := by
-  split_ifs with h
-  · -- a decision tree of depth below `s` has no weight on sets of `s` coordinates
-    obtain ⟨t, ht, hd⟩ := h.exists_tree
-    have hfun : (fun x => signVal (f (J.piecewise x z))) = fun x => signVal (t.eval x) :=
-      funext fun x => by rw [ht, PartialAssignment.fill_outside]
-    exact (sum_eq_zero fun S hS => by
-      simp [hfun, DecisionTree.fourierCoeff_eq_zero_of_depth_lt signVal t
-        (hd.trans_le (mem_filter.1 hS).2)]).le
-  · rw [← sum_fourierCoeff_sq_signVal fun x => f (J.piecewise x z)]
-    exact sum_le_sum_of_subset_of_nonneg (filter_subset _ _) fun _ _ _ => sq_nonneg _
-
 /-- For a fixed set `J` of free coordinates, the weight of a `±1`-valued function on the sets
 meeting `J` in at least `s` coordinates is at most the fraction of the words `z` that leave `f`
 deep when fixing the coordinates outside `J` to `z`. -/
@@ -97,7 +80,10 @@ private theorem sum_fourierCoeff_sq_le_card (f : BooleanFunction n) (J : Finset 
   rw [← expect_sum_fourierCoeff_piecewise_sq (fun x => signVal (f x)) J s]
   calc 𝔼 z, ∑ S with s ≤ #S, fourierCoeff (fun x => signVal (f (J.piecewise x z))) S ^ 2
       ≤ 𝔼 z : BitString n, (if Shallow s (PartialAssignment.outside J z) f then 0 else 1 : ℝ) :=
-        expect_le_expect fun z _ => sum_fourierCoeff_sq_le_ite f J z s
+        expect_le_expect fun z _ => by
+          simpa only [Shallow, PartialAssignment.fill_outside] using
+            DecisionTree.sum_fourierCoeff_sq_le_complexity_indicator
+              (fun x => f (J.piecewise x z)) s
     _ = _ := by
         rw [expect_eq_sum_div_card, natCast_card_filter]
         simp [ite_not]

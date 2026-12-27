@@ -29,6 +29,12 @@ Reviewers handle CI evidence, independent review and the merge queue. You can us
 GitHub account without giving anyone access, installing an agent or filling out review forms.
 See [what to expect from reviewers](review/rubrics/_conduct.md).
 
+**Need a hand?** Tell us on the issue or PR what is getting in your way and what you would
+like to do yourself. You can also link the thread from the
+[contributor support rotation](https://github.com/cslib-community/cslib-frontier/issues/23161).
+A coordinator can help find a first theorem, check a definition against an example or prepare
+a fix on a separate branch. You keep the lead unless you ask to hand it over.
+
 A suggestion can start with a result you would like to see and a source or example.
 Agree on a substantial development before implementing it. An issue in this repository, written
 with the [development template](.github/ISSUE_TEMPLATE/development.md), is one good way to

@@ -33,7 +33,8 @@ packed 6-field item record buffer (`ItemTuple`, `ItemBufEnv`, `readItemTupleGenP
    `stride = 6 * fieldBits + 1` bits inside a padded `w`-bit bitstream (six `fieldBits`-bit
    generic payload fields `f0..f5` plus one `1`-bit `done` flag). Provides parameter-free
    (`¬ReadsWidth`) `readItemTupleGenProg` (`cost ≤ 12`) and `writeItemTupleGenProg` (`cost ≤ 24`)
-   with `Realizes .exact` certificates and `Memory.FramedTriple` specs.
+   with `RealizesBounded .exact` certificates (plus `Realizes .exact` for `writeItemTupleGenProg`)
+   and `Memory.FramedTriple` specs.
 2. **In-place cycle-following permutation (`cyclePermItemsGenProg`)**: zeroes `done[lo .. lo + len)`
    via `ForRange`, then executes `3 * len` steps of cycle-following swaps (`cost ≤ 130 * len`),
    writing `orig i` to slot `lo + (π i).val` for any `π : Equiv.Perm (Fin len)` without changing
@@ -56,13 +57,15 @@ packed 6-field item record buffer (`ItemTuple`, `ItemBufEnv`, `readItemTupleGenP
 
 ## Main results
 
-* `realizes_readItemTupleGen`, `readItemTupleGenProg_framedTriple`: `Realizes .exact` and
-  `Memory.FramedTriple` (`∅` frame, `cost ≤ 12`) for `readItemTupleGenProg`.
-* `realizes_writeItemTupleGen`, `writeItemTupleGenProg_framedTriple`: `Realizes .exact` and
+* `realizesBounded_readItemTupleGen`, `readItemTupleGenProg_framedTriple`:
+  `RealizesBounded .exact` and `Memory.FramedTriple` (`∅` frame, `cost ≤ 12`) for
+  `readItemTupleGenProg`.
+* `realizesBounded_writeItemTupleGen`, `realizes_writeItemTupleGen`,
+  `writeItemTupleGenProg_framedTriple`: `RealizesBounded .exact`, `Realizes .exact`, and
   `Memory.FramedTriple` (`cost ≤ 24`) for `writeItemTupleGenProg`.
-* `realizes_cyclePermItemsGen`, `cyclePermItemsGenProg_framedTriple`: `Realizes .exact` and
-  `Memory.FramedTriple` (`cost ≤ 130 * e.len`) for `cyclePermItemsGenProg` under any
-  `π : Equiv.Perm (Fin e.len)`.
+* `realizesBounded_cyclePermItemsGen`, `cyclePermItemsGenProg_framedTriple`:
+  `RealizesBounded .exact` and `Memory.FramedTriple` (`cost ≤ 130 * e.len`) for
+  `cyclePermItemsGenProg` under any `π : Equiv.Perm (Fin e.len)`.
 * `ItemBufValid.of_frontier`: frontier-monotonicity of `ItemBufValid`.
 
 ## References
@@ -257,12 +260,13 @@ private theorem itemBuf_idx_bounds {totalBits cap lo len i : ℕ} {e : ItemBufEn
   exact ⟨by stride_omega, by stride_omega, by stride_omega,
     by stride_omega, by stride_omega, by stride_omega⟩
 
-/-- Parameter-free `Realizes .exact` certificate for `readItemTupleGenProg`. -/
-theorem realizes_readItemTupleGen :
-    Realizes .exact readItemTupleGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`readItemTupleGenProg`. -/
+theorem realizesBounded_readItemTupleGen :
+    RealizesBounded .exact readItemTupleGenProg WordEncoding.encode WordEncoding.encode
       ReadItemTuplePre (fun _ _ => 0) := by
   unfold readItemTupleGenProg
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals
     rcases d with ⟨e, idx⟩
     obtain ⟨totalBits, hew, hw, hfbw, hbd, hfr, hfit, hfit5⟩ := h.field_bounds
@@ -329,12 +333,13 @@ abbrev WriteItemTuplePre (w : ℕ) :
     (ItemBufEnv × ℕ) × ItemTuple → Memory.State → Prop
   | ((e, idx), _), s => ReadItemTuplePre w (e, idx) s
 
-/-- Parameter-free `Realizes .exact` certificate for `writeItemTupleGenProg`. -/
-theorem realizes_writeItemTupleGen :
-    Realizes .exact writeItemTupleGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`writeItemTupleGenProg`. -/
+theorem realizesBounded_writeItemTupleGen :
+    RealizesBounded .exact writeItemTupleGenProg WordEncoding.encode WordEncoding.encode
       WriteItemTuplePre (fun _ _ => 0) := by
   unfold writeItemTupleGenProg
-  realize [realizes_writeBitsAtGen]
+  realize [realizesBounded_writeBitsAtGen]
   all_goals
     rcases d with ⟨⟨e, idx⟩, t⟩
     obtain ⟨totalBits, hew, hw, hfbw, hbd, hfr, hfit, hfit5⟩ := h.field_bounds
@@ -345,6 +350,12 @@ theorem realizes_writeItemTupleGen :
       | wram_omega
       | (dsimp only [BitAccessPre]
          exact ⟨totalBits, hew, hw, hfbw, by omega, hfr⟩)
+
+/-- Parameter-free `Realizes .exact` certificate for `writeItemTupleGenProg`. -/
+theorem realizes_writeItemTupleGen :
+    Realizes .exact writeItemTupleGenProg WordEncoding.encode WordEncoding.encode
+      WriteItemTuplePre (fun _ _ => 0) :=
+  realizesBounded_writeItemTupleGen.toRealizes
 
 private theorem writeItemTriple_ft {totalBits : ℕ} (e : ItemBufEnv)
     (p0 p1 p2 v0 v1 v2 : ℕ) {s : Memory.State} (hfbw : e.fieldBits ≤ e.w)
@@ -526,11 +537,11 @@ private def ZeroDoneStepPre (w : ℕ) : (ItemBufEnv × ℕ) × ℕ → Memory.St
   | ((e, lo), k), s =>
     ∃ totalBits cap, ItemBufValid w totalBits cap e s ∧ lo + k < cap
 
-private theorem realizes_zeroDoneStep :
-    Realizes .exact zeroDoneStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_zeroDoneStep :
+    RealizesBounded .exact zeroDoneStepProg WordEncoding.encode WordEncoding.encode
       ZeroDoneStepPre (fun _ _ => 0) := by
   unfold zeroDoneStepProg
-  realize [realizes_writeBitsAtGen]
+  realize [realizesBounded_writeBitsAtGen]
   all_goals
     rcases d with ⟨⟨e, lo⟩, k⟩
     obtain ⟨totalBits, cap, ⟨hew, hfb1, hfbw, hst, hbd, hfit, hfr⟩, hlk⟩ := h
@@ -693,12 +704,12 @@ private theorem tgt_idx_bounds {totalBits i : ℕ} {e : CyclePermEnv}
     e.tgtBitOff + i * e.ptrBits + e.ptrBits ≤ e.tgtBitOff + e.len * e.ptrBits :=
   ⟨by stride_omega, by stride_omega⟩
 
-private theorem realizes_cyclePermStep :
-    Realizes .exact cyclePermStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_cyclePermStep :
+    RealizesBounded .exact cyclePermStepProg WordEncoding.encode WordEncoding.encode
       CyclePermStepPre (fun _ _ => 0) := by
   unfold cyclePermStepProg
-  realize [realizes_readBitsAtGen, realizes_writeBitsAtGen,
-    realizes_readItemTupleGen, realizes_writeItemTupleGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen,
+    realizesBounded_readItemTupleGen, realizesBounded_writeItemTupleGen]
   all_goals
     rcases d with ⟨e, st⟩
     obtain ⟨totalBits, cap, hew, hw, hfb1, hfbw, hst, htb, hbd, hfit, hfr,
@@ -946,23 +957,24 @@ private theorem cyclePermLoop_iterSafe {w totalBits cap : ℕ} {e : CyclePermEnv
     fun _ _ _ _ => trivial
   exact hiter.1
 
-/-- Parameter-free `Realizes .exact` certificate for `cyclePermItemsGenProg`. -/
-theorem realizes_cyclePermItemsGen :
-    Realizes .exact cyclePermItemsGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`cyclePermItemsGenProg`. -/
+theorem realizesBounded_cyclePermItemsGen :
+    RealizesBounded .exact cyclePermItemsGenProg WordEncoding.encode WordEncoding.encode
       CyclePermItemsPre (fun _ _ => 0) := by
-  have hzero : Realizes .exact
+  have hzero : RealizesBounded .exact
       (fun (env, n) => forRangeProg zeroDoneStepProg env n)
       WordEncoding.encode WordEncoding.encode
       (fun w (env, n) s => forRangeSafe zeroDoneStepProg ZeroDoneStepPre w env n s)
       (fun _ _ => 0) :=
-    realizes_forRangeProg realizes_zeroDoneStep fun ⟨_, _⟩ _ => by
+    realizesBounded_forRangeProg realizesBounded_zeroDoneStep fun ⟨_, _⟩ _ => by
       prog_cost [zeroDoneStepProg, memoryCost_writeBitsAtGenProg]
-  have hlp : Realizes .exact cyclePermLoopProg WordEncoding.encode WordEncoding.encode
+  have hlp : RealizesBounded .exact cyclePermLoopProg WordEncoding.encode WordEncoding.encode
       (fun w ((e, st), fuel) s =>
         iterationSafe cyclePermStepProg CyclePermStepPre w e fuel st s)
       (fun _ _ => 0) :=
-    Realizes.iterate₀ WordEncoding.encode WordEncoding.encode
-      realizes_cyclePermStep fun ⟨e, st⟩ s => cyclePermStep_cost_pos e st s
+    RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode
+      realizesBounded_cyclePermStep fun ⟨e, st⟩ s => cyclePermStep_cost_pos e st s
   unfold cyclePermItemsGenProg
   realize [hzero, hlp]
   all_goals

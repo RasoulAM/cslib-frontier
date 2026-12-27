@@ -14,8 +14,6 @@ public import CslibFrontier.Crypto.Computational.EqualPlaintextsProtocol
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.FiatShamir.Concrete
 import CslibFrontier.Crypto.Protocols.SigmaProtocol.Concrete
 import CslibFrontier.Probability.PMF.UniformPoint
-import CslibFrontier.Tactic.ENNRealToNNReal
-import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 
@@ -60,13 +58,13 @@ refutations across all three protocol layers of
    * `exists_withinDDHControl_equalPlaintextsReencryptToDDH`,
      `equalPlaintextsReencrypt_controlWithin_of_ddh`,
      `ddh_equalPlaintextsReencrypt_of_controlWithin`: self-contained finite-control transfer from
-     `WithinDDHControl` (fixed reduction overheads `(kGlue, sGlue, c, d)` independent of adversary
-     and security parameter, plus `7 / 2 ^ n` fair-coin error) and asymptotic recovery of
-     `DDH.equalPlaintextsReencrypt`.
+     `WithinDDHControl` (fixed reduction overheads `(kGlue, sGlue, c, d)` and `ddhZeroDistinguisher`
+     profile `B₀` independent of adversary and security parameter, plus `7 / 2 ^ n` fair-coin error)
+     and asymptotic recovery of `DDH.equalPlaintextsReencrypt`.
    * `reencryptZeroTester` (`exists_withinReencryptControl_reencryptZeroTester`,
      `advantage_equalPlaintextsReencrypt_reencryptZeroTester_ge`,
      `not_equalPlaintextsReencrypt_controlWithin_lt`, `not_equalPlaintextsReencrypt_const`):
-     explicit PPT distinguisher witnessing the `1 / q - 1 / q² - 3 / 2 ^ n` fixed-group gap.
+     explicit PPT distinguisher witnessing the `1 / q - 1 / 2 ^ n` fixed-group gap.
 
 ## Main definitions
 
@@ -631,23 +629,30 @@ theorem exists_withinDDHControl_equalPlaintextsReencryptToDDH :
 from `WithinDDHControl` advantage `εDDH` against `F.toPrimeOrderGroupFamily`, derives
 `Game.IndistinguishableWithin` over `WithinReencryptControl F` between
 `equalPlaintextsReencryptRealGame` and `equalPlaintextsReencryptSimGame` with bound
-`εDDH n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 7 / 2 ^ n`. -/
+`εDDH n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 10 * εDDH n B₀ + 7 / 2 ^ n`,
+for a fixed polynomially bounded `ddhZeroDistinguisher` profile `B₀`. -/
 theorem equalPlaintextsReencrypt_controlWithin_of_ddh {F : DecodablePrimeOrderGroupFamily}
     {setup : ℕ → PMF F.Desc} {εDDH : ℕ → ControlProfile → ℝ≥0}
     (hDDH : Game.IndistinguishableWithin (F.toPrimeOrderGroupFamily.ddhRealGame setup)
       (F.toPrimeOrderGroupFamily.ddhRandomGame setup)
       (WithinDDHControl F.toPrimeOrderGroupFamily) εDDH) :
-    ∃ kGlue sGlue c d : ℕ, Game.IndistinguishableWithin
-      (F.equalPlaintextsReencryptRealGame setup)
-      (F.equalPlaintextsReencryptSimGame setup)
-      (WithinReencryptControl F)
-      (fun n B =>
-        εDDH n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) + 7 / 2 ^ n) := by
+    ∃ kGlue sGlue c d : ℕ, ∃ B₀ : ControlProfile,
+      PolynomiallyBounded B₀.profile ∧
+      Game.IndistinguishableWithin
+        (F.equalPlaintextsReencryptRealGame setup)
+        (F.equalPlaintextsReencryptSimGame setup)
+        (WithinReencryptControl F)
+        (fun n B =>
+          εDDH n (Encryption.twoStageWrapperControlProfile kGlue sGlue c d B) +
+            10 * εDDH n B₀ + 7 / 2 ^ n) := by
   obtain ⟨kGlue, sGlue, c, d, -, -, hctrl⟩ :=
     F.exists_withinDDHControl_equalPlaintextsReencryptToDDH
-  refine ⟨kGlue, sGlue, c, d, fun n B A hA => ?_⟩
+  obtain ⟨B₀, hB₀, hwB₀⟩ :=
+    F.toPrimeOrderGroupFamily.exists_withinDDHControl_ddhZeroDistinguisher
+  refine ⟨kGlue, sGlue, c, d, B₀, hB₀, fun n B A hA => ?_⟩
   exact (F.advantage_equalPlaintextsReencrypt_le_ddh setup A n).trans
-    (add_le_add (hDDH n _ _ (hctrl n A B hA)) le_rfl)
+    (add_le_add (add_le_add (hDDH n _ _ (hctrl n A B hA))
+      (mul_le_mul_of_nonneg_left (hDDH n B₀ _ (hwB₀ n)) zero_le)) le_rfl)
 
 /-- Recover asymptotic `DDH.equalPlaintextsReencrypt` security (`A.IsPPT → Negligible ...`) from any
 finite-control `WithinReencryptControl` bound negligible on polynomially bounded
@@ -670,12 +675,12 @@ theorem ddh_equalPlaintextsReencrypt_of_controlWithin {F : DecodablePrimeOrderGr
   obtain ⟨B₂, hB₂, hw₂⟩ := exists_withinControlProfile_of_isPPTOn hg
   exact negligible_of_le (hneg ⟨B₁, B₂⟩ hB₁ hB₂) fun n => hsec n ⟨B₁, B₂⟩ A ⟨hw₁ n, hw₂ n⟩
 
-/-- Uniform strict-PPT distinguisher choosing canonical `(0, 0)` and testing whether `ct₁` encodes
-`(0, 0)`. -/
+/-- Uniform strict-PPT distinguisher choosing canonical `(0, 0)` and testing whether `ct₁.v` equals
+`ct₀.v` (impossible under nonzero re-encryption randomness `β ≠ 0`, occurring with probability
+`≈ 1 / q` in the simulated game). -/
 @[expose] noncomputable def reencryptZeroTester : WordEqualPlaintextsReencryptAdversary F where
   choose _ x := pure (⟨F.encode x.1 0, F.encode x.1 0⟩, [])
-  guess _ inp :=
-    pure (decide (inp.ct₁.v = F.encode inp.desc 0) && decide (inp.ct₁.e = F.encode inp.desc 0))
+  guess _ inp := pure (decide (inp.ct₁.v = inp.ct₀.v))
 
 /-- Finite-control admissibility witness for `reencryptZeroTester F` across all `n`. -/
 theorem exists_withinReencryptControl_reencryptZeroTester :
@@ -693,97 +698,64 @@ theorem exists_withinReencryptControl_reencryptZeroTester :
   obtain ⟨B₂, hB₂, hw₂⟩ := exists_withinControlProfile_of_isPPTOn hg
   exact ⟨⟨B₁, B₂⟩, hB₁, hB₂, fun n => ⟨hw₁ n, hw₂ n⟩⟩
 
-private theorem reencryptZeroTester_real_close (d : F.Desc) (n : ℕ) :
-    Game.advantage
-      (F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n)
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun β : ZMod (F.order d) =>
-        PMF.pure (decide (β = 0))) ≤ 1 / 2 ^ n := by
-  have heval :
-      F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n =
-      (ProbComp.eval (F.sampleExp n d)).bind fun β =>
-        PMF.pure (decide ((β : ZMod (F.order d)) = 0)) := by
-    simp only [equalPlaintextsReencryptRealGame, Game.withSetup_pure, reencryptZeroTester,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, F.isElem_encode, Bool.and_self,
-      ↓reduceIte, F.add_encode, zero_add, (F.encode_injective d).eq_iff,
-      smul_eq_zero, F.generator_ne_zero, or_false, ← Bool.decide_and, and_or_left, and_self,
-      or_iff_left_of_imp And.left, PMF.bind_const]
-  rw [heval]
-  exact F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d fun β => PMF.pure (decide (β = 0))
+private theorem reencryptZeroTester_real_eq (d : F.Desc) (n : ℕ) :
+    F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n =
+      PMF.pure false :=
+  F.reencryptRealGame_eq_pure_false_of_guess (fun _ => PMF.pure d) (reencryptZeroTester F) n
+    fun _ _ hv _ _ _ _ _ => by simp [reencryptZeroTester, hv]
 
 private theorem reencryptZeroTester_sim_close (d : F.Desc) (n : ℕ) :
     Game.advantage
       (F.equalPlaintextsReencryptSimGame (fun _ => PMF.pure d) (reencryptZeroTester F) n)
       ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun v₁ : ZMod (F.order d) =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun e₁ : ZMod (F.order d) =>
-          PMF.pure (decide (v₁ = 0) && decide (e₁ = 0))) ≤ 2 / 2 ^ n := by
+        PMF.pure (decide (v₁ = 0))) ≤ 1 / 2 ^ n := by
   have heval :
       F.equalPlaintextsReencryptSimGame (fun _ => PMF.pure d) (reencryptZeroTester F) n =
       (ProbComp.eval (F.sampleExp n d)).bind fun v₁ =>
-        (ProbComp.eval (F.sampleExp n d)).bind fun e₁ =>
-          PMF.pure
-            (decide ((v₁ : ZMod (F.order d)) = 0) && decide ((e₁ : ZMod (F.order d)) = 0)) := by
+        PMF.pure (decide ((v₁ : ZMod (F.order d)) = 0)) := by
     simp only [equalPlaintextsReencryptSimGame, Game.withSetup_pure, reencryptZeroTester,
       ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, F.isElem_encode, Bool.and_self,
       ↓reduceIte, (F.encode_injective d).eq_iff, smul_eq_zero, F.generator_ne_zero, or_false,
       PMF.bind_const]
   rw [heval]
-  exact F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_pair_le n d fun v₁ e₁ =>
-    PMF.pure (decide (v₁ = 0) && decide (e₁ = 0))
+  exact F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d fun v₁ =>
+    PMF.pure (decide (v₁ = 0))
 
 /-- Concrete finite-parameter distinguishing lower bound for `reencryptZeroTester F` over any group
-description `d`: `(F.order d)⁻¹ - (F.order d)⁻¹ ^ 2 ≤ advantage + 3 / 2 ^ n`. -/
+description `d`: `(F.order d)⁻¹ ≤ advantage + 1 / 2 ^ n`. -/
 theorem advantage_equalPlaintextsReencrypt_reencryptZeroTester_ge (d : F.Desc) (n : ℕ) :
-    ((F.order d : ℝ≥0)⁻¹ - (F.order d : ℝ≥0)⁻¹ ^ 2) ≤
+    (F.order d : ℝ≥0)⁻¹ ≤
       Game.advantage
         (F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n)
         (F.equalPlaintextsReencryptSimGame (fun _ => PMF.pure d) (reencryptZeroTester F) n) +
-        3 / 2 ^ n := by
-  let q := F.order d
-  let pReal := (PMF.uniformOfFintype (ZMod q)).bind fun β : ZMod q => PMF.pure (decide (β = 0))
-  let pSim := (PMF.uniformOfFintype (ZMod q)).bind fun v₁ : ZMod q =>
-    (PMF.uniformOfFintype (ZMod q)).bind fun e₁ : ZMod q =>
-      PMF.pure (decide (v₁ = 0) && decide (e₁ = 0))
-  have hreal : Game.advantage pReal
-      (F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n) ≤
-      1 / 2 ^ n := by
-    rw [Game.advantage_comm]
-    exact F.reencryptZeroTester_real_close d n
+        1 / 2 ^ n := by
+  let pSim := (PMF.uniformOfFintype (ZMod (F.order d))).bind fun v₁ : ZMod (F.order d) =>
+    PMF.pure (decide (v₁ = 0))
   have htri :
-      Game.advantage pReal pSim ≤
+      Game.advantage (PMF.pure false) pSim ≤
         Game.advantage
           (F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n)
           (F.equalPlaintextsReencryptSimGame (fun _ => PMF.pure d) (reencryptZeroTester F) n) +
-          3 / 2 ^ n := by
-    game_trans
-      (F.equalPlaintextsReencryptRealGame (fun _ => PMF.pure d) (reencryptZeroTester F) n),
-      (F.equalPlaintextsReencryptSimGame (fun _ => PMF.pure d) (reencryptZeroTester F) n)
-      using [hreal, le_rfl, F.reencryptZeroTester_sim_close d n]
-  have hp1 : Game.succProbability pReal = (q : ℝ≥0)⁻¹ := by
-    have h := PMF.uniformOfFintype_bind_decide_eq_apply_true (0 : ZMod q)
+          1 / 2 ^ n := by
+    rw [F.reencryptZeroTester_real_eq d n]
+    exact (Game.advantage_triangle _
+      (F.equalPlaintextsReencryptSimGame (fun _ => PMF.pure d) (reencryptZeroTester F) n) _).trans
+      (add_le_add le_rfl (F.reencryptZeroTester_sim_close d n))
+  have hp : Game.advantage (PMF.pure false) pSim = (F.order d : ℝ≥0)⁻¹ := by
+    rw [Game.advantage_comm, Game.advantage_pure_false, Game.succProbability]
+    have h := PMF.uniformOfFintype_bind_decide_eq_apply_true (0 : ZMod (F.order d))
     simp only [ZMod.card, eq_comm] at h
-    rw [Game.succProbability, ← h, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
-  have hp2 : Game.succProbability pSim = (q : ℝ≥0)⁻¹ ^ 2 := by
-    have hp2_e : pSim true = ((q : ℝ≥0∞)⁻¹ ^ 2) := by
-      simp [pSim, PMF.bind_apply, tsum_fintype, PMF.uniformOfFintype_apply, PMF.pure_apply,
-        ite_and, Finset.sum_ite_eq', sq]
-    ennreal_to_nnreal [Game.succProbability] using hp2_e
-  have hudiff : ((q : ℝ≥0)⁻¹ - (q : ℝ≥0)⁻¹ ^ 2) ≤ Game.advantage pReal pSim := by
-    rw [← NNReal.coe_le_coe, Game.coe_advantage, hp1, hp2]
-    have hle : (q : ℝ≥0)⁻¹ ^ 2 ≤ (q : ℝ≥0)⁻¹ := by
-      simpa [sq] using mul_le_of_le_one_right zero_le
-        (inv_le_one_of_one_le₀ (by exact_mod_cast (F.prime_order d).one_lt.le))
-    rw [NNReal.coe_sub hle]
-    exact le_abs_self _
-  exact hudiff.trans htri
+    rw [← h, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
+  exact hp.symm.le.trans htri
 
 /-- Concrete finite-control refutation for `equalPlaintextsReencrypt`: at any step `n₀` with
 group `d n₀` where `reencryptZeroTester F` satisfies `WithinReencryptControl F n₀ B₀`, any
-bound strictly tighter than `(F.order (d n₀))⁻¹ - (F.order (d n₀))⁻¹ ^ 2 - 3 / 2 ^ n₀` fails. -/
+bound strictly tighter than `(F.order (d n₀))⁻¹ - 1 / 2 ^ n₀` fails. -/
 theorem not_equalPlaintextsReencrypt_controlWithin_lt (d : ℕ → F.Desc)
     {n₀ : ℕ} {B₀ : Encryption.StageControlProfile}
     {ε : ℕ → Encryption.StageControlProfile → ℝ≥0}
     (hw : F.WithinReencryptControl n₀ B₀ (reencryptZeroTester F))
-    (hlt : ε n₀ B₀ + 3 / 2 ^ n₀ < (F.order (d n₀) : ℝ≥0)⁻¹ - (F.order (d n₀) : ℝ≥0)⁻¹ ^ 2) :
+    (hlt : ε n₀ B₀ + 1 / 2 ^ n₀ < (F.order (d n₀) : ℝ≥0)⁻¹) :
     ¬ Game.IndistinguishableWithin
       (F.equalPlaintextsReencryptRealGame fun n => PMF.pure (d n))
       (F.equalPlaintextsReencryptSimGame fun n => PMF.pure (d n))
@@ -795,7 +767,7 @@ theorem not_equalPlaintextsReencrypt_controlWithin_lt (d : ℕ → F.Desc)
 
 /-- Unconditional fixed-group asymptotic refutation: over any fixed prime-order group `d`, no
 protocol security theorem holds for re-encryption + honest `equalPlaintexts` proofs because
-`reencryptZeroTester F` achieves advantage `(F.order d)⁻¹ - (F.order d)⁻¹ ^ 2 - 3 / 2 ^ n`. -/
+`reencryptZeroTester F` achieves advantage `(F.order d)⁻¹ - 1 / 2 ^ n`. -/
 theorem not_equalPlaintextsReencrypt_const (d : F.Desc) :
     ¬ ∀ A : WordEqualPlaintextsReencryptAdversary F, A.IsPPT →
       Negligible fun n =>
@@ -804,18 +776,9 @@ theorem not_equalPlaintextsReencrypt_const (d : F.Desc) :
   intro hall
   have hneg := hall (reencryptZeroTester F)
     ⟨ComputableInPolyTime.isPPTOn (by fun_prop), ComputableInPolyTime.isPPTOn (by fun_prop)⟩
-  refine not_negligible_const ?_ (by
-    negligible using F.advantage_equalPlaintextsReencrypt_reencryptZeroTester_ge d)
-  have hq : (2 : ℝ) ≤ F.order d := by exact_mod_cast (F.prime_order d).two_le
-  intro hzero
-  have hr : (F.order d : ℝ)⁻¹ - (F.order d : ℝ)⁻¹ ^ 2 ≤ 0 := by
-    have hle : (F.order d : ℝ≥0)⁻¹ ≤ (F.order d : ℝ≥0)⁻¹ ^ 2 := tsub_eq_zero_iff_le.mp hzero
-    have hler : (F.order d : ℝ)⁻¹ ≤ (F.order d : ℝ)⁻¹ ^ 2 := by
-      simpa only [NNReal.coe_pow, NNReal.coe_inv, NNReal.coe_natCast] using
-        NNReal.coe_le_coe.mpr hle
-    linarith
-  field_simp at hr
-  nlinarith
+  refine not_negligible_const
+    (inv_ne_zero (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero))
+    (by negligible using F.advantage_equalPlaintextsReencrypt_reencryptZeroTester_ge d)
 
 end DecodablePrimeOrderGroupFamily
 

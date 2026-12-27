@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.PolyTime.JetArray
 public import CslibFrontier.Foundations.Data.Polynomial.StagedJetArithmetic
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.List.OfFn
 import CslibFrontier.Tactic.PolyTime
@@ -235,16 +236,13 @@ noncomputable def taylorOuterVJet (J ℓ : ℕ) {R : Type*} [CommRing R] (t : R)
       (fun j' u' => (Polynomial.taylor t (P.coeff u')).coeff j')
       (fun j' u' => (Polynomial.taylor t (Q.coeff u')).coeff j') j u).symm
     change (Polynomial.taylor t ((P * Q).coeff u)).coeff j = _
-    rw [Polynomial.coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ
-      (fun u₁ u₂ => P.coeff u₁ * Q.coeff u₂) u, map_sum, Polynomial.finsetSum_coeff,
-      Nat.succ_eq_add_one, ← Finset.sum_comm]
+    rw [Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, map_sum, Polynomial.finsetSum_coeff,
+      ← Finset.sum_comm]
     refine Finset.sum_congr rfl fun u₁ _ => ?_
     rw [show Polynomial.taylor t (P.coeff u₁ * Q.coeff ((u : ℕ) - u₁)) =
       Polynomial.taylor t (P.coeff u₁) * Polynomial.taylor t (Q.coeff ((u : ℕ) - u₁)) by
         simp only [Polynomial.taylor_apply, Polynomial.mul_comp]]
-    exact (Polynomial.coeff_mul _ _ j).trans (Finset.Nat.sum_antidiagonal_eq_sum_range_succ
-      (fun j₁ j₂ => (Polynomial.taylor t (P.coeff u₁)).coeff j₁ *
-        (Polynomial.taylor t (Q.coeff ((u : ℕ) - u₁))).coeff j₂) j)
+    exact Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range _ _ j
   map_zero' := JetTable.ext fun _ _ => by
     simp only [JetTable.of_apply, Polynomial.coeff_zero, LinearMap.map_zero, JetTable.coe_zero]
   map_add' P Q := JetTable.ext fun _ _ => by

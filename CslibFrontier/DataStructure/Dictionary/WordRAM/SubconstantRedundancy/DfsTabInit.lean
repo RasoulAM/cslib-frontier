@@ -20,7 +20,7 @@ Word-RAM realization of the Section 5.6 level-3 DFS lookup table builder toward 
 * **Level-search loop (`dfsLevelStepGenProg`, `dfsLevelLoopProg`)**: steps from level `3` through
   `depth`, latching the first hit level tag `j - 2` and relative packed coordinate
   `packRelCoord cb3 idBits vRel idJ rqJ` while passing later iterations through via a unit-cost
-  dummy read so `Realizes.iterate₀` applies directly.
+  dummy read so `RealizesBounded.iterate₀` applies directly.
 * **Entry initialization loop (`initDfsTabEntryStepProg`, `initDfsTabEntryLoopProg`)**: enumerates
   all `2 ^ (sub3TotalBits + idBits 3)` pairs `(M, id3)`, writes `M` to `dfsScratchOff`, executes
   `dfsLevelLoopProg`, and stores `hitTag + (hitPacked <<< tagBits)` into `dfsTabOff`.
@@ -36,12 +36,12 @@ Word-RAM realization of the Section 5.6 level-3 DFS lookup table builder toward 
   `InitDfsTabValid3`.
 * `dfsStepMaxCost`, `initDfsTabCostBound`: per-level and full-table `memoryCost` upper bounds.
 * `initDfsLookupTabGenProg`, `InitDfsLookupTabPre`: parameter-free `2 ^ (sub3TotalBits + idBits 3)`
-  table builder and its `Realizes .exact` safety domain.
+  table builder and its `RealizesBounded .exact` safety domain.
 
 ## Main results
 
-* `realizes_initDfsLookupTabGen`: uniform parameter-free `Realizes .exact` certificate for
-  `initDfsLookupTabGenProg`.
+* `realizesBounded_initDfsLookupTabGen`: uniform parameter-free frontier-bounded
+  `RealizesBounded .exact` certificate for `initDfsLookupTabGenProg`.
 * `initDfsLookupTab_spec`: paired `InitDfsLookupTabPre` and `Memory.FramedTriple` specification
   establishing `DfsLookupTabRep`, preserved `InitDfsTabValid`/`WellFormed`, and intra-stream
   non-interference for `initDfsLookupTabGenProg`.
@@ -50,7 +50,8 @@ Word-RAM realization of the Section 5.6 level-3 DFS lookup table builder toward 
 
 * `InitDfsTabValid.congr_ready`, `DfsLevelState` (`6`-word `WordEncoding` instance),
   `dfsLevelStepGenProg`, `dfsLevelLoopProg`, `initDfsTabEntryStepProg`, `initDfsTabEntryLoopProg`,
-  and their `realizes_*` certificates remain module-private behind `initDfsLookupTabGenProg`.
+  and their `realizesBounded_*` certificates remain module-private behind
+  `initDfsLookupTabGenProg`.
 * Derivable bounds (`0 < tagBits`, `0 < dfsEntryBits`, `0 < descFieldBits`, `0 < leafSubEntryBits`,
   `Fits w (leafChooseUn * leafU)`, `e.sub3TotalBits + P.idBits 3 < w`,
   `2 * P.tableCap j * (P.idBits j + 4) ≤ w` for `4 ≤ j < P.depth`, and `0 < tableCap j`) are
@@ -79,7 +80,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DfsProbe
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DfsTabStep
 open Finset
 
-/-! ## Section 1: Level-search and entry-loop programs (`realizes_*`) -/
+/-! ## Section 1: Level-search and entry-loop programs (`realizesBounded_*`) -/
 
 /-- `6`-word level-search loop state `(j, hitTag, vRel, idJ, rqJ, hitPacked)`. -/
 private structure DfsLevelState where
@@ -149,12 +150,12 @@ private def DfsLevelStepPre (w : ℕ) : DfsEnv × DfsLevelState → Memory.State
         DfsAdvanceCoordPre w ⟨e, dj, st.j, ⟨st.vRel, st.idJ, st.rqJ⟩⟩ s) ∧
       (¬ st.j < e.depth → DfsLeafProbePre w ⟨e, dj, st.vRel, st.idJ⟩ s))
 
-/-- Uniform `Realizes .exact` certificate for `dfsLevelStepGenProg`. -/
-private theorem realizes_dfsLevelStepGen :
-    Realizes .exact dfsLevelStepGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `dfsLevelStepGenProg`. -/
+private theorem realizesBounded_dfsLevelStepGen :
+    RealizesBounded .exact dfsLevelStepGenProg WordEncoding.encode WordEncoding.encode
       DfsLevelStepPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen, realizes_dfsInnerProbe,
-    realizes_dfsAdvanceCoord, realizes_dfsLeafProbe]
+  realize [realizesBounded_readLevelDescGen, realizesBounded_dfsInnerProbe,
+    realizesBounded_dfsAdvanceCoord, realizesBounded_dfsLeafProbe]
   all_goals
     rcases d with ⟨e, st⟩
     dsimp only at *
@@ -180,12 +181,12 @@ private theorem realizes_dfsLevelStepGen :
 private def dfsLevelLoopProg : (DfsEnv × DfsLevelState) × ℕ → Memory.Prog DfsLevelState :=
   fun ((e, st₀), fuel) => iterate dfsLevelStepGenProg e fuel st₀
 
-private theorem realizes_dfsLevelLoop :
-    Realizes .exact dfsLevelLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_dfsLevelLoop :
+    RealizesBounded .exact dfsLevelLoopProg WordEncoding.encode WordEncoding.encode
       (fun w ((e, st₀), fuel) s =>
         iterationSafe dfsLevelStepGenProg DfsLevelStepPre w e fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ WordEncoding.encode WordEncoding.encode realizes_dfsLevelStepGen
+  RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode realizesBounded_dfsLevelStepGen
     fun ⟨_, st⟩ s => Decidable.byCases (p := st.hitTag = 0)
       (fun h => by
         rw [dfsLevelStepGenProg, ite_eq_left h, memoryCost_bind',
@@ -229,11 +230,11 @@ private def InitDfsTabEntryStepPre (w : ℕ) : DfsEnv × ℕ → Memory.State �
     BitAccessPre w
       ⟨e.sc.streamBase, e.dfsTabOff + idx * e.dfsEntryBits, e.dfsEntryBits, w⟩ s2
 
-/-- Uniform `Realizes .exact` certificate for `initDfsTabEntryStepProg`. -/
-private theorem realizes_initDfsTabEntryStep :
-    Realizes .exact initDfsTabEntryStepProg WordEncoding.encode WordEncoding.encode
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `initDfsTabEntryStepProg`. -/
+private theorem realizesBounded_initDfsTabEntryStep :
+    RealizesBounded .exact initDfsTabEntryStepProg WordEncoding.encode WordEncoding.encode
       InitDfsTabEntryStepPre (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen, realizes_dfsLevelLoop]
+  realize [realizesBounded_writeBitsAtGen, realizesBounded_dfsLevelLoop]
   · exact h.1 ▸ h.2.2.2.2.2.2.1
   · exact Nat.lt_of_lt_of_le (by decide : 3 < 2 ^ 2) (Nat.pow_le_pow_right Nat.two_pos h.2.1)
   · exact Nat.shiftLeft_eq 1 _ ▸ (Nat.one_mul _).symm ▸ Nat.one_le_two_pow
@@ -250,12 +251,13 @@ private theorem realizes_initDfsTabEntryStep :
 private def initDfsTabEntryLoopProg : (DfsEnv × ℕ) × ℕ → Memory.Prog ℕ :=
   fun ((e, idx₀), fuel) => iterate initDfsTabEntryStepProg e fuel idx₀
 
-private theorem realizes_initDfsTabEntryLoop :
-    Realizes .exact initDfsTabEntryLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_initDfsTabEntryLoop :
+    RealizesBounded .exact initDfsTabEntryLoopProg WordEncoding.encode WordEncoding.encode
       (fun w ((e, idx₀), fuel) s =>
         iterationSafe initDfsTabEntryStepProg InitDfsTabEntryStepPre w e fuel idx₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ WordEncoding.encode WordEncoding.encode realizes_initDfsTabEntryStep
+  RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode
+    realizesBounded_initDfsTabEntryStep
     fun ⟨_, _⟩ _ => by
       rw [initDfsTabEntryStepProg, memoryCost_bind', memoryCost_writeBitsAtGenProg]
       exact Nat.le_add_right_of_le (by decide)
@@ -280,11 +282,12 @@ def InitDfsLookupTabPre (w : ℕ) : DfsEnv → Memory.State → Prop
       iterationSafe initDfsTabEntryStepProg InitDfsTabEntryStepPre w e
         (2 ^ (e.sub3TotalBits + e.idBits3)) 0 s)
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `initDfsLookupTabGenProg`. -/
-theorem realizes_initDfsLookupTabGen :
-    Realizes .exact initDfsLookupTabGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`initDfsLookupTabGenProg`. -/
+theorem realizesBounded_initDfsLookupTabGen :
+    RealizesBounded .exact initDfsLookupTabGenProg WordEncoding.encode WordEncoding.encode
       InitDfsLookupTabPre (fun _ _ => 0) := by
-  realize [realizes_initDfsTabEntryLoop]
+  realize [realizesBounded_initDfsTabEntryLoop]
   · exact Nat.lt_of_lt_of_le (by decide : 3 < 2 ^ 2) (Nat.pow_le_pow_right Nat.two_pos h.1)
   · exact Nat.shiftLeft_eq 1 _ ▸ (Nat.one_mul _).symm ▸
       Nat.pow_lt_pow_right Nat.one_lt_two (h.2 (Nat.not_lt.mp hc)).1

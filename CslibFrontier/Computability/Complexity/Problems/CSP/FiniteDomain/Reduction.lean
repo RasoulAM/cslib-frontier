@@ -145,14 +145,8 @@ private theorem hasPolymorphism_symm_of_bijective {D Rel : Type*} [Finite D]
         rw [← pow_succ, Nat.sub_add_cancel (orderOf_pos eπ), pow_orderOf_eq_one])).symm
     intro d
     simpa [hinv, eπ] using congrFun (Equiv.Perm.iterate_eq_pow eπ (orderOf eπ - 1)).symm d
-  have hiterPol : ∀ t : ℕ, CSP.HasPolymorphism arity sem (fun x : Fin 1 → D ↦ π^[t] (x 0)) := by
-    intro t
-    induction t with
-    | zero => exact fun _ ↦ isPolymorphism_projection (0 : Fin 1) _
-    | succ t iht =>
-      exact fun r ↦ by simpa [Function.iterate_succ_apply'] using (hπPol r).comp (fun _ ↦ iht r)
   intro r a ha
-  simpa [eπ, hsymmEq] using hiterPol (orderOf eπ - 1) r a ha
+  simpa [eπ, hsymmEq] using (hπPol r).iterate (orderOf eπ - 1) a ha
 
 /-! ### Primitive-positive gadget and polymorphism reductions -/
 

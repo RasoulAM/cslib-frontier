@@ -13,7 +13,7 @@ public import CslibFrontier.Algorithms.Lean.Query.Arith.BulkOps
 import CslibFrontier.Algorithms.Lean.Query.Arith.MatMul
 import CslibFrontier.Algorithms.Lean.Query.FreeM.LiftM
 import CslibFrontier.Foundations.Algebra.Polynomial.Degree
-import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.CyclicCodes
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Foundations.Data.Fin.ZeroPad
 
 /-!
@@ -147,7 +147,7 @@ omit [DecidableEq F] in
 private theorem eval_discrepancyQuery (p b : F[X]) (i : ℕ) (h : p.natDegree ≤ i) :
     (discrepancyQuery p.coeff b.coeff p.natDegree i).eval honest = (p * b).coeff i := by
   rw [discrepancyQuery, ofArith, FreeM.eval_liftM, eval_schoolbookDot _ (fun _ _ => rfl)
-    (fun _ _ => rfl), poly_coeff_mul_eq_sum_range,
+    (fun _ _ => rfl), Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     ← Finset.sum_range (fun j => p.coeff j * b.coeff (i - j))]
   refine Finset.sum_subset (Finset.range_mono (Nat.succ_le_succ h)) fun j _ hj => ?_
   rw [Finset.mem_range] at hj

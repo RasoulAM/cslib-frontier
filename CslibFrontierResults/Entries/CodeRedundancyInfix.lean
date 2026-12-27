@@ -43,5 +43,4 @@ register_result "solid-code-redundancy-lower-bound" where
     Only infix-freeness is used (as the chapter's remark after Theorem 11.5 anticipates), so \
     the bound is also proved for infix-free images. The source's r > 1 is not assumed: over \
     an alphabet with at most one letter no such κ exists. Statements (1) and (2) of Theorem \
-    11.5 (prefix codes with ϱ_κ ~ log_r log_r n, and overlap-free prefix codes with \
-    ϱ_κ ≲ (3/2) log₂ log₂ n) are not formalized."
+    11.5 are prefix-code-redundancy-log-log and markov-code-redundancy-three-halves-log-log."

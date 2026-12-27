@@ -22,7 +22,8 @@ Tests `TrinomialEvalProg` toward `#5349` ([LiLiangYuZhou2024], Section 5.1) via 
   `s_out = 4`), verifying `evalTrinomialGenProg_framedTriple`,
   `extractTrinomialSeed_eq_trinomialBitsEquiv`, `extractTrinomialSeed_congr`,
   `Memory.WellFormed 16`, cost bounds, and outside-frame sentinels;
-* native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via `realizes_evalTrinomialGen`.
+* native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
+  `realizesBounded_evalTrinomialGen`.
 -/
 
 public section
@@ -270,7 +271,7 @@ theorem test_trinomial_eval_boundaries_and_nonzero :
     exact eval_poly_5_eq_9
 
 /-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
-`realizes_evalTrinomialGen` on `(tpK2, 5)`. -/
+`realizesBounded_evalTrinomialGen` on `(tpK2, 5)`. -/
 theorem test_native_trinomial_execWithin :
     let tp : TrinomialEvalParams := ⟨16, 1, 13, 10, 2, 18, 1, 3, 2, 4⟩
     ∃ (r T : ℕ) (f : Fin r) (src : Fin 11 → Fin r) (res : Fin 1 → Fin r) (c : Code .exact r)
@@ -280,7 +281,8 @@ theorem test_native_trinomial_execWithin :
       memoryState f x = tabInitState ∧ ExecWithin 16 c x y T ∧
       y.regs (res 0) = 9 ∧ y.regs f = 26 ∧ y.mem 0 = 555 ∧ y.mem 25 = 999 ∧ y ≠ x := by
   intro tp
-  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ := runNativeShared realizes_evalTrinomialGen
+  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ :=
+    runNativeShared realizesBounded_evalTrinomialGen.toRealizes
   have hvp := trinomial_witness_valid (kDeg := 2) (sOut := 4) (by decide) (by decide)
   have hpre : EvalTrinomialPre 16 (tp, 5) tabInitState :=
     ⟨77, 1, hvp, tabInitState_spec.1, by decide, by decide, by decide⟩

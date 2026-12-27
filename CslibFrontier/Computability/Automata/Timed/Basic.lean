@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Cslib.Foundations.Semantics.LTS.Basic
 public import Mathlib.Data.Finset.Basic
 public import Mathlib.Basic.NNReal.Basic
+import CslibFrontier.Foundations.Semantics.LTS.TransitionSpec
 
 /-! # Timed automata
 
@@ -346,43 +347,31 @@ theorem reachableConfig_inv [DecidableEq Clock] {A : TimedAutomaton Loc Act Cloc
   exact LTS.mtrInv_of_trInv (p := fun s => (A.inv s.loc).sat s.val)
     (fun _ _ _ htr _ => toLTS_tr_inv_dst htr) _ _ _ hm hinv₀
 
-private theorem exists_toLTS_mTr_iff_abstract [DecidableEq Clock]
-    (A : TimedAutomaton Loc Act Clock) (c₁ c₂ : Config Loc Clock) :
-    (∃ w, A.toLTS.MTr c₁ w c₂) ↔ (∃ w, A.toAbstractLTS.MTr c₁ w c₂) := by
-  constructor
-  · rintro ⟨w, hm⟩
-    induction hm with
-    | refl => exact ⟨[], LTS.MTr.refl⟩
-    | @stepL _ μ _ _ _ htr _ ih =>
-      rcases ih with ⟨w', hm'⟩
-      cases μ with
-      | delay d => exact ⟨.delay :: w', LTS.MTr.stepL ⟨d, htr⟩ hm'⟩
-      | action a => exact ⟨.action a :: w', LTS.MTr.stepL htr hm'⟩
-  · rintro ⟨w, hm⟩
-    induction hm with
-    | refl => exact ⟨[], LTS.MTr.refl⟩
-    | @stepL _ μ _ _ _ htr _ ih =>
-      rcases ih with ⟨w', hm'⟩
-      cases μ with
-      | delay =>
-        rcases htr with ⟨d, htr'⟩
-        exact ⟨.delay d :: w', LTS.MTr.stepL htr' hm'⟩
-      | action a =>
-        exact ⟨.action a :: w', LTS.MTr.stepL htr hm'⟩
-
 /-- Location reachability coincides in the concrete and time-abstract transition systems. -/
 theorem reachableLoc_iff_abstract [DecidableEq Clock]
     (A : TimedAutomaton Loc Act Clock) (target : Loc) :
     A.ReachableLoc target ↔
       ∃ ℓ₀ ∈ A.init, (A.inv ℓ₀).sat Valuation.zero ∧
         ∃ v w, A.toAbstractLTS.MTr ⟨ℓ₀, Valuation.zero⟩ w ⟨target, v⟩ := by
+  let init (c : Config Loc Clock) : Prop :=
+    ∃ ℓ₀ ∈ A.init, (A.inv ℓ₀).sat Valuation.zero ∧ c = ⟨ℓ₀, Valuation.zero⟩
+  have hfwd : LTS.Refines ⟨init, A.toLTS⟩ ⟨init, A.toAbstractLTS⟩ id :=
+    ⟨fun _ => id, fun
+      | _, .delay d, _, h => .single ⟨.delay, d, h⟩
+      | _, .action a, _, h => .single ⟨.action a, h⟩⟩
+  have hbwd : LTS.Refines ⟨init, A.toAbstractLTS⟩ ⟨init, A.toLTS⟩ id :=
+    ⟨fun _ => id, fun
+      | _, .delay, _, ⟨d, h⟩ => .single ⟨.delay d, h⟩
+      | _, .action a, _, h => .single ⟨.action a, h⟩⟩
   constructor
-  · rintro ⟨v, ℓ₀, hinit, hinv, w, hm⟩
-    obtain ⟨w', hm'⟩ := (A.exists_toLTS_mTr_iff_abstract _ _).mp ⟨w, hm⟩
-    exact ⟨ℓ₀, hinit, hinv, v, w', hm'⟩
+  · rintro ⟨v, ℓ₀, hinit, hinv, hr⟩
+    obtain ⟨_, ⟨ℓ₀', hinit', hinv', rfl⟩, w', hm'⟩ :=
+      hfwd.preserves_reachable ⟨_, ⟨ℓ₀, hinit, hinv, rfl⟩, hr⟩
+    exact ⟨ℓ₀', hinit', hinv', v, w', hm'⟩
   · rintro ⟨ℓ₀, hinit, hinv, v, w, hm⟩
-    obtain ⟨w', hm'⟩ := (A.exists_toLTS_mTr_iff_abstract _ _).mpr ⟨w, hm⟩
-    exact ⟨v, ℓ₀, hinit, hinv, w', hm'⟩
+    obtain ⟨_, ⟨ℓ₀', hinit', hinv', rfl⟩, hr⟩ :=
+      hbwd.preserves_reachable ⟨_, ⟨ℓ₀, hinit, hinv, rfl⟩, w, hm⟩
+    exact ⟨v, ℓ₀', hinit', hinv', hr⟩
 
 end TimedAutomaton
 

@@ -520,7 +520,7 @@ theorem isTweakUnique_reduction [DecidableEq T] (htw : Function.Injective tw)
   exact ProbOracleComp.isCostBounded_sample_bind fun X =>
     ((isCostBounded_tableRun_tweak C H tw x htw X C.size t).bind_zero_right fun ct =>
       ProbOracleComp.isCostBounded_sample _
-        (D (simulateWith C H tw (C.eval interpretation x) X ct))).mono (by split_ifs <;> omega)
+        (D (simulateWith C H tw (C.eval interpretation x) X ct))).mono (by split_ifs <;> simp)
 
 theorem eval_run_reduction (D : View C K → ProbComp Bool)
     (f : CCR.Query (K × Bool) T → K × Bool) :

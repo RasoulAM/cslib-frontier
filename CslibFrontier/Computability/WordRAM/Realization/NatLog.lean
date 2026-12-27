@@ -16,7 +16,8 @@ import CslibFrontier.Tactic.Realize
 
 This module provides zero-memory-cost (`memoryCost = 0`) Word-RAM programs computing `Nat.log 2 x`
 and `Nat.iterLog k x` via pure register arithmetic (`boundedWhile` and `iterate`), certified with
-both `Memory.FramedTriple` (`cost = 0`, `S = ∅`) and `Realizes .exact`.
+both `Memory.FramedTriple` (`cost = 0`, `S = ∅`) and realization (`RealizesBounded .exact` for
+`natLog2Prog`, `Realizes .exact` for `iterLogProg`).
 
 ## Main definitions
 
@@ -26,8 +27,8 @@ both `Memory.FramedTriple` (`cost = 0`, `S = ∅`) and `Realizes .exact`.
 
 ## Main results
 
-* `natLog2Prog_spec`, `realizes_natLog2Prog`: `Memory.FramedTriple` (`cost = 0`) and
-  `Realizes .exact` (`work = Nat.log 2 x + 2`) certificates for `natLog2Prog`.
+* `natLog2Prog_spec`, `realizesBounded_natLog2Prog`: `Memory.FramedTriple` (`cost = 0`) and
+  `RealizesBounded .exact` (`work = Nat.log 2 x + 2`) certificates for `natLog2Prog`.
 * `iterLogProg_spec`, `realizes_iterLogProg`: `Memory.FramedTriple` (`cost = 0`) and
   `Realizes .exact` (`work = k * (Nat.log 2 x + 3)`) certificates for `iterLogProg`.
 -/
@@ -82,12 +83,12 @@ theorem natLog2Prog_spec (w x : ℕ) (s : Memory.State) :
     by simp [natLog2Prog, client_simps, hst],
     by simp [natLog2Prog, client_simps, hres]⟩
 
-/-- Uniform `Realizes .exact` certificate for `natLog2Prog` with zero memory accesses and
-`O(Nat.log 2 x + 1)` local register work. -/
-theorem realizes_natLog2Prog :
-    Realizes .exact natLog2Prog WordEncoding.encode WordEncoding.encode
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `natLog2Prog` with zero memory
+accesses and `O(Nat.log 2 x + 1)` local register work. -/
+theorem realizesBounded_natLog2Prog :
+    RealizesBounded .exact natLog2Prog WordEncoding.encode WordEncoding.encode
       (fun w _ _ => Fits w 1) (fun x _ => Nat.log 2 x + 2) := by
-  have hraw : Realizes .exact natLog2Prog WordEncoding.encode WordEncoding.encode
+  have hraw : RealizesBounded .exact natLog2Prog WordEncoding.encode WordEncoding.encode
       (fun w x s =>
         Fits w 1 ∧
         whileSafe (fun _ (p : ℕ × ℕ) => 1 < p.1) natLog2Step
@@ -158,7 +159,7 @@ private theorem iterLog_work_le (x k a : ℕ) (ha : a ≤ x) (s : Memory.State) 
 theorem realizes_iterLogProg :
     Realizes .exact (fun (k, x) => iterLogProg k x) WordEncoding.encode WordEncoding.encode
       (fun w _ _ => Fits w 1) (fun (k, x) _ => k * (Nat.log 2 x + 3)) := by
-  realize [realizes_natLog2Prog]
+  realize [realizesBounded_natLog2Prog.toRealizes]
   · exact iterationSafe_of_stepInv _ _ w _ (fun _ _ _ => True)
       (fun _ _ _ _ => ⟨h, trivial⟩) trivial
   · exact iterLog_work_le d.2 d.1 d.2 le_rfl s

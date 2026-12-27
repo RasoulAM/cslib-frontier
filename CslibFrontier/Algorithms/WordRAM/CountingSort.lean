@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WordRAM.Realization.RecordOps
-import CslibFrontier.Computability.WordRAM.Realization.ForRange
+public import CslibFrontier.Computability.WordRAM.Realization.ForRange
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.Tactic.Fits
 import CslibFrontier.Tactic.Realize
@@ -46,6 +46,8 @@ Given `count` contiguous records of width `stride` starting at `inBase` whose ke
   exact linear memory cost `2 * (stride * rows.length) + 6 * rows.length + 3 * numKeys + 2`,
   `Memory.WellFormed`, and `HoldsRecords stride out.base (countingSortPure ...)`.
 * `realizes_countingSortProg`: `Realizes .exact` certificate with `work = 0`.
+* `csortCount_spec`, `realizes_csortCountLoop`: the counting pass by itself.
+* `holdsRecords_flatMap_range_iff`: records stored bucket by bucket at prefix offsets.
 -/
 
 public section
@@ -113,13 +115,15 @@ word_enc_structure countingSortArgsWords : CountingSortArgs where
   keyOff : wordWords,
   inBase : wordWords
 
-private def csortCountBody (p : (ℕ × ℕ × ℕ × ℕ) × ℕ) : Memory.Prog Unit := do
+/-- Count record `i` in the cell of its key. -/
+def csortCountBody (p : (ℕ × ℕ × ℕ × ℕ) × ℕ) : Memory.Prog Unit := do
   let ((inBase, stride, keyOff, cntBase), i) := p
   let k ← Memory.read (inBase + stride * i + keyOff)
   let c ← Memory.read (cntBase + k)
   Memory.write (cntBase + k) (c + 1)
 
-private theorem realizes_csortCountLoop :
+/-- Uniform `Realizes .exact` certificate for the counting pass. -/
+theorem realizes_csortCountLoop :
     Realizes .exact (fun (env, n) => forRangeProg csortCountBody env n)
       WordEncoding.encode WordEncoding.encode (fun _ _ _ => True) (fun _ _ => 0) :=
   realizes_forRangeProg_stateless (bodySafe := fun _ _ _ => True)
@@ -182,15 +186,6 @@ def countingSortProg (a : CountingSortArgs) : Memory.Prog Block := do
 
 /-! ## Multi-pass verification -/
 
-private theorem sum_filter_eq_length {α : Type*} (keyOf : α → ℕ) :
-    ∀ (numKeys : ℕ) (xs : List α), (∀ x ∈ xs, keyOf x < numKeys) →
-      ∑ v ∈ Finset.range numKeys, (xs.filter fun x => decide (keyOf x = v)).length =
-        xs.length := by
-  intro numKeys xs hbound
-  have hlen := (countingSortPure_perm numKeys keyOf xs hbound).length_eq
-  rwa [countingSortPure, List.length_flatMap, ← List.sum_toFinset _ List.nodup_range,
-    List.toFinset_range] at hlen
-
 /-- Scanning one more record appends it to the bucket of its own key and to no other. -/
 private theorem filter_take_succ {α : Type*} (keyOf : α → ℕ) {rows : List α} {k : ℕ}
     (hk : k < rows.length) (v : ℕ) :
@@ -200,7 +195,8 @@ private theorem filter_take_succ {α : Type*} (keyOf : α → ℕ) {rows : List 
   rw [List.take_add_one, List.getElem?_eq_getElem hk, Option.toList_some, List.filter_append]
   by_cases h : keyOf rows[k] = v <;> simp [h]
 
-private theorem countingSort_pass1 {w numKeys stride keyOff inBase cntBase : ℕ}
+/-- The counting pass: from zeros, the cell of each key ends as the number of records with it. -/
+theorem csortCount_spec {w numKeys stride keyOff inBase cntBase : ℕ}
     {rows : List (Fin stride → ℕ)} {s₀ : Memory.State}
     (hwf₀ : Memory.WellFormed w s₀)
     (hin₀ : inBase + stride * rows.length ≤ s₀.frontier)
@@ -246,19 +242,17 @@ private theorem countingSort_pass1 {w numKeys stride keyOff inBase cntBase : ℕ
   simp only [bucket, filter_take_succ keyOf hk, List.length_append]
   by_cases h : keyOf rows[k] = v <;> simp [bucket, h, Ne.symm, hcnt v hv]
 
-/-- The concatenation of the record lists `f v` for `v < n` is stored at `base` when each `f v`
-is stored at its prefix offset `base + stride * ∑ u < v, (f u).length`. -/
-private theorem holdsRecords_flatMap_range {stride base : ℕ} {mem : ℕ → ℕ}
-    (f : ℕ → List (Fin stride → ℕ)) : ∀ n, (∀ v < n, HoldsRecords stride
-      (base + stride * ∑ u ∈ Finset.range v, (f u).length) (f v) mem) →
-    HoldsRecords stride base ((List.range n).flatMap f) mem
-  | 0, _ => HoldsRecords.nil _ _ _
-  | n + 1, h => by
+/-- The concatenation of the record lists `f v` for `v < n` is stored at `base` exactly when each
+`f v` is stored at its prefix offset `base + stride * ∑ u < v, (f u).length`. -/
+theorem holdsRecords_flatMap_range_iff {stride base : ℕ} {mem : ℕ → ℕ}
+    (f : ℕ → List (Fin stride → ℕ)) : ∀ n, HoldsRecords stride base ((List.range n).flatMap f) mem ↔
+      ∀ v < n, HoldsRecords stride (base + stride * ∑ u ∈ Finset.range v, (f u).length) (f v) mem
+  | 0 => iff_of_true (HoldsRecords.nil _ _ _) fun _ hv => absurd hv (Nat.not_lt_zero _)
+  | n + 1 => by
     have hlen : ((List.range n).flatMap f).length = ∑ u ∈ Finset.range n, (f u).length := by
-      clear h; induction n <;> simp [List.range_succ, Finset.sum_range_succ, *]
+      induction n <;> simp [List.range_succ, Finset.sum_range_succ, *]
     rw [List.range_succ, List.flatMap_append, List.flatMap_singleton, HoldsRecords.append_iff,
-      hlen]
-    exact ⟨holdsRecords_flatMap_range f n fun v hv => h v (by omega), h n (by omega)⟩
+      hlen, holdsRecords_flatMap_range_iff f n, Nat.forall_lt_succ_right]
 
 private theorem countingSort_pass3 {w numKeys stride keyOff inBase cntBase outBase : ℕ}
     {rows : List (Fin stride → ℕ)} {s₂ : Memory.State}
@@ -296,7 +290,9 @@ private theorem countingSort_pass3 {w numKeys stride keyOff inBase cntBase outBa
     simpa only [bucket, List.take_of_length_le le_rfl, Finset.sum_range_succ] using
       Finset.sum_le_sum_of_subset (f := fun u => (rows.filter fun r => decide (keyOf r = u)).length)
         (Finset.range_mono (show u + 1 ≤ v from huv))
-  have hbo_full : bucketOff numKeys = rows.length := sum_filter_eq_length keyOf numKeys rows hbound
+  have hbo_full : bucketOff numKeys = rows.length :=
+    ForMathlib.List.sum_filter_eq_length keyOf (.range numKeys) rows fun r hr =>
+        Finset.mem_range.mpr (hbound r hr)
   refine forRangeProg_framed (fun i t => t.frontier = s₂.frontier ∧
       Memory.WellFormed w t ∧ ∀ v < numKeys,
         t.mem (cntBase + v) = bucketOff v + (bucket i v).length ∧
@@ -304,7 +300,7 @@ private theorem countingSort_pass3 {w numKeys stride keyOff inBase cntBase outBa
     ⟨rfl, hwf₂, fun v hv => ⟨by simpa [bucket] using hcnt₂ v hv, by
       simpa only [bucket, List.take_zero, List.filter_nil] using HoldsRecords.nil _ _ _⟩⟩
     (fun i hi t ⟨htfr, hwt, hinv⟩ hmod => ?_)
-    fun t ⟨htfr, hwt, hinv⟩ _ => ⟨htfr, hwt, holdsRecords_flatMap_range _ _ fun v hv => by
+    fun t ⟨htfr, hwt, hinv⟩ _ => ⟨htfr, hwt, (holdsRecords_flatMap_range_iff _ _).mpr fun v hv => by
       simpa only [bucket, List.take_of_length_le le_rfl] using (hinv v hv).2⟩
   have htri : HoldsRecords stride inBase rows t.mem :=
     hxs₂.congr fun x _ hx => hmod.mem_eq_of_not_mem (by omega) (by region_omega)
@@ -415,12 +411,13 @@ private theorem countingSort_pipeline {w numKeys stride keyOff inBase : ℕ}
       clear_of_not_owns (fun howns => by simp only [Block.Owns, cntBase] at howns; omega)
   have hzero₀ : ∀ v < numKeys, s₀.mem (cntBase + v) = 0 :=
     fun v hv => clear_of_owns (Block.owns_add (b := ⟨cntBase, numKeys⟩) hv)
-  have hft₁ := countingSort_pass1 hwf₀ (by region_omega) (by region_omega) hin hxs₀
+  have hft₁ := csortCount_spec hwf₀ (by region_omega) (by region_omega) hin hxs₀
     hzero₀ hkey hbound hfit_cnt
   obtain ⟨-, -, hmod₁, hs₁_fr, hwf₁, hcnt₁⟩ := framedTriple_iff_realization.mp hft₁
   have hfit_sum : Fits w (∑ v ∈ Finset.range numKeys, s₁.mem (cntBase + v)) := by
     rwa [Finset.sum_congr rfl fun v hv => hcnt₁ v (Finset.mem_range.mp hv),
-      sum_filter_eq_length keyOf numKeys rows hbound]
+      ForMathlib.List.sum_filter_eq_length keyOf (.range numKeys) rows fun r hr =>
+        Finset.mem_range.mpr (hbound r hr)]
   have hft₂ := prefixSumProg_spec hwf₁ (by fits) (by region_omega) hfit_sum
   obtain ⟨-, -, hmod₂, -, hs₂_fr, hwf₂, hcnt₂⟩ := framedTriple_iff_realization.mp hft₂
   have hxs₂ : HoldsRecords stride inBase rows s₂.mem :=

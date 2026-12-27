@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Cslib.Foundations.Semantics.LTS.OmegaExecution
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 
 /-!
 # Self-stabilizing labelled transition systems
@@ -137,14 +138,12 @@ theorem eventually_legitimate (h : SelfStabilizing lts Legitimate)
     {ss : ωSequence State} {μs : ωSequence Label}
     (hexec : lts.OmegaExecution ss μs) :
     ∃ k₀, ∀ k ≥ k₀, ss k ∈ Legitimate := by
-  by_contra hnot
-  have hno_chain (x) (hacc : Acc (CorruptedStep lts Legitimate) x) : ∀ k, ss k = x → False := by
-    induction hacc with
-    | intro _ _ ih =>
-      rintro k rfl
-      exact ih (ss (k + 1)) ⟨fun hk => hnot ⟨k, fun m => h.omegaExecution_mem_of_le hexec hk⟩,
-        μs k, hexec k⟩ (k + 1) rfl
-  exact hno_chain (ss 0) (h.converges.apply (ss 0)) 0 rfl
+  obtain ⟨k₀, _, hk₀⟩ := ωSequence.leadsTo_wf (xs := ss) h.converges (fun x => {x}) Legitimate
+    (fun x k (hk : ss k = x) => (Classical.em (ss k ∈ Legitimate)).elim
+      (fun hmem => ⟨k, le_rfl, .inl hmem⟩)
+      (fun hmem => ⟨k + 1, Nat.le_succ k, .inr ⟨ss (k + 1), hk ▸ ⟨hmem, μs k, hexec k⟩, rfl⟩⟩))
+    0 ⟨ss 0, rfl⟩
+  exact ⟨k₀, fun k => h.omegaExecution_mem_of_le hexec hk₀⟩
 
 /-- Because no state is terminal, every initial state `s₀` admits an infinite execution starting at
 `s₀`. -/

@@ -250,20 +250,22 @@ theorem InferenceLayout.binary_spec (layout : InferenceLayout n M)
     (width : M ≤ 2 ^ w) (Base : Type*) {d : ℕ}
     (bound : 3 * n ≤ d ∨ ∃ h : WellFounded (quotient Base rows).Child,
       ∀ q, (quotient Base rows).height h q ≤ d) :
-    (layout.program kernels).FramedSpec rule memory Set.univ
+    (layout.program kernels).FramedSpec rule memory (layout.writes kernels)
       (layout.limit kernels d (d + 1)) (fun m =>
         ∃ waves, InferenceResult layout Base rows m waves) := by
   obtain ⟨stable, wavesLe⟩ := phase_bounds (M := M) (w := w) bound
-  obtain ⟨ready, setup, _, cost, label, labels, initial, data, running, clash⟩ :=
+  obtain ⟨ready, setup, setupFrame, cost, label, labels, initial, data, running, clash⟩ :=
     layout.setup_spec lanes kernels memory encoded width Base
   have eq := packedInputs_label rows label (fun _ => 0)
-  obtain ⟨waves, out, solved, _, solveCost, result⟩ :=
+  obtain ⟨waves, out, solved, solveFrame, solveCost, result⟩ :=
     layout.finish.solve_spec (graph Base rows) TypeSymbol.arrow (graph_binary Base rows)
       (requests rows) rule kernels worker ready.memory width _
       (packed rows label (fun _ => 0)) (arrowTagEncoding Base rows) data
       (by rw [eq]; exact labels) (by rw [eq]; exact initial) running clash
       (Nat.add_le_add_right (min_le_right _ _) 1) stable
-  refine ⟨_, Program.run_seq setup solved, fun a h => (h (Set.mem_univ a)).elim,
+  have frame := setupFrame.trans (solveFrame.mono
+    (Set.Subset.trans Set.inter_subset_right Set.subset_union_right))
+  refine ⟨_, Program.run_seq setup solved, frame,
     (Usage.thenDo_mono cost solveCost).trans ?_, waves, result⟩
   unfold InferenceLayout.limit FinishLayout.limit
   have hw := wavesLe result
@@ -283,7 +285,7 @@ theorem InferenceLayout.program_spec (layout : InferenceLayout n M)
     (memory : Memory M w) (encoded : layout.compiler.Encodes memory rows)
     (width : M ≤ 2 ^ w) (Base : Type*)
     {d : ℕ} (bound : 3 * n ≤ d ∨ principalDepth t ≤ d) :
-    (layout.program kernels).FramedSpec rule memory Set.univ
+    (layout.program kernels).FramedSpec rule memory (layout.writes kernels)
       (layout.limit kernels d (d + 1)) (fun m =>
         (layout.Accepts m ↔ principalDepth t < ⊤) ∧
         ∃ waves, InferenceResult layout Base rows m waves) := by

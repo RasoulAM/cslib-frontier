@@ -156,8 +156,8 @@ public theorem traceMemEventsAux_bounds {r : ℕ} (p : Program .additive r)
         | none => simp
         | some ins =>
           cases ins with
-          | op o => cases o <;> simp [stepMemEvents]
-          | _ => simp [stepMemEvents]
+          | op o => cases o <;> simp
+          | _ => simp
       refine ⟨by simp only [traceMemEventsAux, List.length_append, List.length_cons]; omega,
         fun e he => ?_⟩
       rcases List.mem_append.mp he with he | he
@@ -175,17 +175,17 @@ public theorem traceMemEventsAux_bounds {r : ℕ} (p : Program .additive r)
           | op o =>
             cases o with
             | load d a =>
-              simp only [stepMemEvents, List.mem_singleton] at he
+              simp only [stepMemEvents_load, List.mem_singleton] at he
               subst he
               exact ⟨by simp only [List.length_cons]; omega, (hreg prev a).trans (le_max_left _ _),
                 ((hreg cur d).trans hcur_le).trans (le_max_right _ _)⟩
             | store a s =>
-              simp only [stepMemEvents, List.mem_singleton] at he
+              simp only [stepMemEvents_store, List.mem_singleton] at he
               subst he
               exact ⟨by simp only [List.length_cons]; omega, (hreg prev a).trans (le_max_left _ _),
                 (hreg prev s).trans (le_max_left _ _)⟩
-            | _ => simp [stepMemEvents] at he
-          | _ => simp [stepMemEvents] at he
+            | _ => simp at he
+          | _ => simp at he
       · obtain ⟨h1, h2, h3⟩ := hm e he
         exact ⟨by simp only [List.length_cons]; omega, by omega, by omega⟩
 
@@ -711,11 +711,10 @@ private theorem core_prePred_inO {r : ℕ} (p : Program .additive r) :
   have hsb0 := encCoreQuery_stepBound_inO.comp_linear hq
   have hraw := (ComputableInDegree.of_undelimit (encIn := encBits) (encMid := encBits)
     fun _ => rfl).inO_one.comp_linear (MultiTapeTM.ComputableInOWithOutput.snd encCoreQuery encBits)
-  have hmsbP : TMPoly (additiveTraceSnapBound p.length r) encNat encNat := by
-    open MultiTapeTM.ComputableInPolyTime in
-    unfold additiveTraceSnapBound
-    exact binary_add' (binary_add' (const (2 * Nat.size p.length))
-      (binary_mul' (const r) (binary_add' (binary_mul' (const 2) id') (const 1)))) (const 4)
+  have hmsbP : TMPoly (additiveTraceSnapBound p.length r) encNat encNat :=
+    additiveTraceSnapBoundOfSize_polyTime.comp
+      ((MultiTapeTM.ComputableInPolyTime.const (Nat.size p.length, r)).prod
+        MultiTapeTM.ComputableInPolyTime.id')
   obtain ⟨dmsb, _, hmsbDeg⟩ := hmsbP.exists_degree
   obtain ⟨dpf, hpf⟩ := computableInO_prefilterFrames
   let Dpf := max (max dmsb dpf) 2
@@ -730,8 +729,9 @@ private theorem core_prePred_inO {r : ℕ} (p : Program .additive r) :
   set S := Nat.size (qc.1.w + qc.1.stepBound + 1)
   set mb := additiveTraceSnapBound p.length r qc.1.w
   have hmsz : mb.size ≤ S + Nat.size Cmsb + 2 := by
-    have h1 := (Nat.size_le_size (by dsimp only [mb, additiveTraceSnapBound, Cmsb]; nlinarith :
-      mb ≤ Cmsb * (qc.1.w + 1))).trans (Nat.size_mul_le _ _)
+    have h1 := (Nat.size_le_size (by
+      dsimp only [mb, additiveTraceSnapBound, additiveTraceSnapBoundOfSize, Cmsb]
+      nlinarith : mb ≤ Cmsb * (qc.1.w + 1))).trans (Nat.size_mul_le _ _)
     have h2 : Nat.size (qc.1.w + 1) ≤ S := Nat.size_le_size (by omega)
     omega
   have hsbsz : qc.1.stepBound.size ≤ S := Nat.size_le_size (by omega)
@@ -847,7 +847,7 @@ private theorem core_safeSnaps_inO {r : ℕ} (p : Program .additive r) :
       have := (prefilterFrames_sound h).2 u hu
       have := length_encTraceSnap_decode_le r u
       have : additiveTraceSnapBound p.length r qc.1.w ≤ Cmsb * coreW qc := by
-        dsimp only [additiveTraceSnapBound, Cmsb, coreW]
+        dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize, Cmsb, coreW]
         nlinarith
       have : 1 ≤ coreW qc := by
         dsimp only [coreW]
@@ -872,7 +872,7 @@ private theorem core_safeSnaps_inO {r : ℕ} (p : Program .additive r) :
     split_ifs with h
     · obtain ⟨hfr_len, hfr_el⟩ := prefilterFrames_sound h
       have hab : additiveTraceSnapBound p.length r qc.1.w ≤ Cmsb * coreW qc := by
-        dsimp only [additiveTraceSnapBound, Cmsb, coreW]
+        dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize, Cmsb, coreW]
         nlinarith
       have hfr_max := listMax_le (f := fun a : List Bool => (encBits a).length)
         fun u hu => (hfr_el u hu).trans hab

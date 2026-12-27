@@ -434,7 +434,7 @@ private theorem coeff_pow_mul_pow_eq_krawtchoukInt (q : ℕ) {n w : ℕ} (hw : w
       krawtchoukInt q n k w := by
   rw [show (1 - Polynomial.X : Polynomial ℤ) = 1 + Polynomial.C (-1) * Polynomial.X by
       simp [sub_eq_add_neg],
-    Polynomial.coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk,
+    Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     krawtchoukInt_eq_sum_of_le q hw k]
   refine sum_congr rfl fun j _ => ?_
   rw [Cslib.ForMathlib.Polynomial.coeff_one_add_C_mul_X_pow,

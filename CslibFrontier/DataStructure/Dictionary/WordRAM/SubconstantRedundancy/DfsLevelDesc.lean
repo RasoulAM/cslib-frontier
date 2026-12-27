@@ -25,8 +25,8 @@ to follow-up modules under `#5349`.
 
 `LevelDesc`, `LevelDescLoc`, `LevelDescAccessPre`, `SharedEvalScalars`, `StepParentDesc`,
 `StepChildDesc`, `BuildStepCoordArgs`, `LayoutOffsets`, `LevelDescTableRep`, and the canonical
-`WordEncoding` / `Memory.FramedTriple` / `Realizes .exact` infrastructure are original
-formalization infrastructure over `DfsCoordSpec` and `Bitstream`.
+`WordEncoding` / `Memory.FramedTriple` / `RealizesBounded .exact` / `Realizes .exact`
+infrastructure are original formalization infrastructure over `DfsCoordSpec` and `Bitstream`.
 
 ## Main definitions
 
@@ -54,10 +54,11 @@ formalization infrastructure over `DfsCoordSpec` and `Bitstream`.
 * `readLevelDesc_state_and_cost`, `readLevelDesc_framedTriple`, `realizesBounded_readLevelDescGen`,
   `realizes_readLevelDescGen`: exact state, cost, `Memory.FramedTriple`, `RealizesBounded .exact`,
   and `Realizes .exact` specs for `readLevelDescGenProg`.
-* `writeLevelDesc_framedTriple`, `realizes_writeLevelDescGen`: `Memory.FramedTriple` (including
-  read-back, frontier preservation, and disjoint-slice preservation) and `Realizes .exact` specs
-  for `writeLevelDescGenProg`.
-* `realizes_buildStepCoordGen`: uniform `Realizes .exact` certificate for `buildStepCoordGenProg`.
+* `writeLevelDesc_framedTriple`, `realizesBounded_writeLevelDescGen`: `Memory.FramedTriple`
+  (including read-back, frontier preservation, and disjoint-slice preservation) and
+  `RealizesBounded .exact` specs for `writeLevelDescGenProg`.
+* `realizesBounded_buildStepCoordGen`, `realizes_buildStepCoordGen`: uniform
+  `RealizesBounded .exact` and `Realizes .exact` certificates for `buildStepCoordGenProg`.
 * `sub3RelOff_add_level_le_total`, `sub3RelOff_add_node_le_total`, `sub3TotalBits_pos`: `sub3`
   level and node slice containment and positivity.
 * `LevelDescTableRep.congr`, `LevelDescTableRep.fieldBits_pos`, `buildStepCoord_canonical_eq`:
@@ -293,10 +294,10 @@ private theorem realizesBounded_readFieldOctetGen :
     try dsimp only [BitAccessPre] at *
     first | exact ⟨totalBits, rfl, hfb_pos.trans_le hfb_w, hfb_w, by omega, hfr⟩ | wram_omega
 
-private theorem realizes_writeFieldOctetGen :
-    Realizes .exact writeFieldOctetGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_writeFieldOctetGen :
+    RealizesBounded .exact writeFieldOctetGenProg WordEncoding.encode WordEncoding.encode
       (fun w (a, o) s => OctetAccessPre w a s ∧ o.FieldsLt a.width) (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen] cases ⟨a, o⟩
+  realize [realizesBounded_writeBitsAtGen] cases ⟨a, o⟩
   all_goals
     obtain ⟨⟨totalBits, rfl, hfb_pos, hfb_w, hbd, hfit_tb, hfr⟩, _⟩ := h
     repeat rw [clientState_writeBitsAtGenProg] at *
@@ -520,12 +521,13 @@ theorem realizes_readLevelDescGen :
       LevelDescAccessPre (fun _ _ => 0) :=
   realizesBounded_readLevelDescGen.toRealizes
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `writeLevelDescGenProg`. -/
-theorem realizes_writeLevelDescGen :
-    Realizes .exact writeLevelDescGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`writeLevelDescGenProg`. -/
+theorem realizesBounded_writeLevelDescGen :
+    RealizesBounded .exact writeLevelDescGenProg WordEncoding.encode WordEncoding.encode
       (fun w (loc, desc) s => LevelDescAccessPre w loc s ∧ desc.FieldsLt loc.fieldBits)
       (fun _ _ => 0) := by
-  realize [realizes_writeFieldOctetGen] cases ⟨loc, desc⟩
+  realize [realizesBounded_writeFieldOctetGen] cases ⟨loc, desc⟩
   all_goals
     obtain ⟨⟨totalBits, rfl, hfb_pos, hfb_w, hbd, hfit_bd, hfr⟩, hdesc⟩ := h
     obtain ⟨ho0, ho1, ho2⟩ := LevelDesc.fieldsLt_iff_octets.mp hdesc
@@ -749,14 +751,21 @@ double-tabulation is enabled. -/
   1 < w ∧
     (a.parent.usesDoubleTab = 1 → Fits w (2 * a.sc.dtRep) ∧ Fits w (2 * a.sc.dtRep * a.sc.dtChars))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `buildStepCoordGenProg`. -/
-theorem realizes_buildStepCoordGen :
-    Realizes .exact buildStepCoordGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`buildStepCoordGenProg`. -/
+theorem realizesBounded_buildStepCoordGen :
+    RealizesBounded .exact buildStepCoordGenProg WordEncoding.encode WordEncoding.encode
       BuildStepCoordPre (fun _ _ => 0) := by
   realize
   all_goals
     obtain ⟨hw1, _⟩ := h
     wram_omega [lt_of_lt_of_le (by decide : 2 < 2 ^ 2) (Nat.pow_le_pow_right Nat.two_pos hw1)]
+
+/-- Uniform parameter-free `Realizes .exact` certificate for `buildStepCoordGenProg`. -/
+theorem realizes_buildStepCoordGen :
+    Realizes .exact buildStepCoordGenProg WordEncoding.encode WordEncoding.encode
+      BuildStepCoordPre (fun _ _ => 0) :=
+  realizesBounded_buildStepCoordGen.toRealizes
 
 /-- Pure result equation for `buildStepCoordGenProg`. -/
 @[simp] theorem clientResult_buildStepCoordGenProg (a : BuildStepCoordArgs) (s : Memory.State) :

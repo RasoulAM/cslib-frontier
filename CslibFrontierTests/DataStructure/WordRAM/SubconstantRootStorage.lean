@@ -37,7 +37,10 @@ Exercises the six `SubconstantRedundancy.RootStorage` modules (`Base`, `Query`, 
 * `test_rootStorage_insert`: `V = 3` `rootInitAllGenProg_framedTriple` followed by
   `rootInsertGenProg_framedTriple`;
 * `test_rootStorage_delete`: `V = 3` `rootInitAllGenProg_framedTriple` followed by
-  `rootDeleteGenProg_framedTriple`.
+  `rootDeleteGenProg_framedTriple`;
+* `test_rootStorage_overflow_bucket`: `V = 3` `rootInitAllGenProg_framedTriple` followed by
+  `poolPushBack_framedTriple` and `poolReadVal_framedTriple` on every overflow bucket
+  `u ∈ [fe.numRoots, 2 * fe.numRoots)`.
 -/
 
 public section
@@ -236,7 +239,7 @@ theorem test_rootStorage_init_clear :
           (canonicalSchedule hreg).val_pos
       let u0 : Fin ((canonicalSchedule hreg).numNodes 1) :=
         ⟨0, (canonicalSchedule hreg).numNodes_pos 1⟩
-      Memory.FramedTriple w s (rootInitAllGenProg fe) (20 * fe.numRoots + 8)
+      Memory.FramedTriple w s (rootInitAllGenProg fe) (24 * fe.numRoots + 8)
         (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun () t₁ =>
         Memory.WellFormed w t₁ ∧
         t₁.frontier = s.frontier ∧
@@ -282,7 +285,7 @@ theorem test_rootStorage_compact :
           (canonicalSchedule hreg).val_pos
       let u0 : Fin ((canonicalSchedule hreg).numNodes 1) :=
         ⟨0, (canonicalSchedule hreg).numNodes_pos 1⟩
-      Memory.FramedTriple w s (rootInitAllGenProg fe) (20 * fe.numRoots + 8)
+      Memory.FramedTriple w s (rootInitAllGenProg fe) (24 * fe.numRoots + 8)
         (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun () t₁ =>
         RootStorageRep hreg fe emptyTbls t₁.mem ∧
         Memory.FramedTriple w t₁ (rootCompactIfFullGenProg (fe, u0.val))
@@ -336,7 +339,7 @@ theorem test_rootStorage_insert :
         (⟨0, (canonicalSchedule hreg).quotUniv_pos 1⟩, ⟨1, by
           have := canonicalSchedule_valBound hreg
           omega⟩)
-      Memory.FramedTriple w s (rootInitAllGenProg fe) (20 * fe.numRoots + 8)
+      Memory.FramedTriple w s (rootInitAllGenProg fe) (24 * fe.numRoots + 8)
         (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun () t₁ =>
         RootStorageRep hreg fe emptyTbls t₁.mem ∧
         ∃ (hcap_u : (emptyTbls u0).tableMeta.dom.card < (canonicalSchedule hreg).tableCap 1)
@@ -386,7 +389,7 @@ theorem test_rootStorage_delete :
       let u0 : Fin ((canonicalSchedule hreg).numNodes 1) :=
         ⟨0, (canonicalSchedule hreg).numNodes_pos 1⟩
       let k0 : Fin (2 ^ (canonicalSchedule hreg).idBits 1) := ⟨0, Nat.two_pow_pos _⟩
-      Memory.FramedTriple w s (rootInitAllGenProg fe) (20 * fe.numRoots + 8)
+      Memory.FramedTriple w s (rootInitAllGenProg fe) (24 * fe.numRoots + 8)
         (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun () t₁ =>
         RootStorageRep hreg fe emptyTbls t₁.mem ∧
         Memory.FramedTriple w t₁ (rootDeleteGenProg (fe, (u0.val, k0.val)))
@@ -405,6 +408,59 @@ theorem test_rootStorage_delete :
         ⟨0, (canonicalSchedule hreg).numNodes_pos 1⟩ ⟨0, Nat.two_pow_pos _⟩).mono le_rfl
         fun res t₂ ⟨hwf2, hfr2, hres, hpot2, hrep2, _⟩ => ⟨hwf2, hfr2.trans hfr1, by
           simpa only [StorageTable.query_empty] using hres, hpot2, hrep2⟩⟩⟩
+
+/-- Closed `V = 3` witness exercising `rootInitAllGenProg_framedTriple` followed by
+`poolPushBack_framedTriple` and `poolReadVal_framedTriple` on every overflow bucket
+`u ∈ [fe.numRoots, 2 * fe.numRoots)` (including `fe.numRoots` and `2 * fe.numRoots - 1`), while
+preserving `rootCountsOf` and leaving `poolCap` unchanged. -/
+theorem test_rootStorage_overflow_bucket :
+    let hreg := sublinearRegimeOf (V := 3) (by decide)
+    ∃ (w totalBits : ℕ) (s : Memory.State),
+      let fe := canonicalRootForestEnv hreg w 0 0
+      let pe := rootPoolEnv fe
+      pe.numRoots = 2 * fe.numRoots ∧
+      pe.poolCap = fe.poolCap ∧
+      0 < fe.numRoots ∧
+      Memory.FramedTriple w s (rootInitAllGenProg fe) (24 * fe.numRoots + 8)
+        (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun () t₁ =>
+        ∀ u, fe.numRoots ≤ u → u < 2 * fe.numRoots →
+          rootCountsOf fe t₁.mem u = 0 ∧
+          Memory.FramedTriple w t₁ (poolPushBackGenProg (pe, (u, (0, 2))))
+            (46 * fe.slabSize + 46)
+            (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun () t₂ =>
+            Memory.WellFormed w t₂ ∧
+            t₂.frontier = s.frontier ∧
+            rootCountsOf fe t₂.mem = rootCountsOf fe t₁.mem ∧
+            Memory.FramedTriple w t₂ (poolReadValGenProg (pe, (u, 0))) 6 ∅
+              (fun r t₃ => r = 2 ∧ t₃ = t₂) := by
+  intro hreg
+  obtain ⟨w, totalBits, s, _, hwf, hv⟩ := exists_valid_rootForest_state hreg
+  obtain ⟨htc_pos, hpool_pos⟩ := canonical_root_caps_pos hreg
+  refine ⟨w, totalBits, s, rfl, rfl, hv.numRoots_pos,
+    (rootInitAllGenProg_framedTriple (h := hreg) hv hwf rfl).mono le_rfl
+      fun _ t₁ ⟨hwf1, hfr1, _, hrep1, _⟩ u hge hlt => ?_⟩
+  have hv1 := hv.of_frontier hfr1.ge
+  have ⟨_, hcore1, _⟩ := hrep1
+  have hcnt0 : ∀ v : ℕ, rootCountsOf (canonicalRootForestEnv hreg w 0 0) t₁.mem v = 0 :=
+    fun v => if hv_lt : v < (canonicalRootForestEnv hreg w 0 0).numRoots then by
+        rw [rootCountsOf, ite_eq_left hv_lt, hrep1.count_eq_card_dom ⟨v, hv_lt⟩,
+          StorageTable.dom_empty, Finset.card_empty]
+      else ite_eq_right hv_lt
+  refine ⟨ite_eq_right (Nat.not_lt_of_ge hge),
+    (poolPushBack_framedTriple (u₁ := u) (count_b := 0) (val := 2)
+      hv1.pool hwf1 hv1.frontier_le (rootPoolPtrBounds_of_valid hv1) hcore1.pool
+      hlt (hcnt0 u).symm htc_pos
+      (by
+        simp only [hcnt0, Finset.sum_const_zero, Nat.zero_add]
+        exact hpool_pos)
+      (by decide)).mono le_rfl fun _ t₂ ⟨hfr2, hwf2, _, hpool2, hout2⟩ => ?_⟩
+  have hv2 := hv1.of_frontier hfr2.ge
+  obtain ⟨hcnt_eq, _, _, _⟩ :=
+    pool_write_frame hv1.w_eq fun o wd _ hb => hout2 o wd (Or.inl hb)
+  exact ⟨hwf2, hfr2.trans hfr1, hcnt_eq,
+    (poolReadVal_framedTriple (idx := 0) hv2.pool hv2.frontier_le hpool2 hlt
+      (by simpa only [Function.update_self] using Nat.zero_lt_one)).mono le_rfl
+      fun _ _ ⟨hr, ht⟩ => ⟨by simpa only [Function.update_self] using hr, ht⟩⟩
 
 end CslibFrontierTests.DataStructure.WordRAM.SubconstantRootStorage
 

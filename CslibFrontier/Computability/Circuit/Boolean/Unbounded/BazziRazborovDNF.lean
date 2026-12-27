@@ -57,6 +57,8 @@ CNFs (after L. M. J. Bazzi, *Polylogarithmic Independence Can Fool DNF Formulas*
 
 ## Main results
 
+* `Cslib.Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_dnf_le_of_error`: Fourier concentration
+  up to degree `O(w log(1/ε))`.
 * `Cslib.Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_dnf_le`: size-independent high-degree
   Fourier tail `≤ 2 / 2 ^ s` for width-`w` DNFs above degree `2 * max 8 (2 * s) * (16 * w + 1) - 1`.
 * `Cslib.Circuits.Boolean.Unbounded.isGapSandwiched_dnf_of_width_le`: degree-`razborovWidthDeg`
@@ -68,6 +70,7 @@ CNFs (after L. M. J. Bazzi, *Polylogarithmic Independence Can Fool DNF Formulas*
 
 ## References
 
+* [R. O'Donnell, *Analysis of Boolean Functions*][ODonnell2014], Theorem 4.22, p. 101.
 * L. M. J. Bazzi, *Polylogarithmic Independence Can Fool DNF Formulas*, SIAM J. Comput. 38(6),
   2220–2272, 2009.
 * [J. Håstad, *Almost optimal lower bounds for small depth circuits*][Hastad1986]
@@ -110,6 +113,38 @@ theorem sum_fourierCoeff_sq_dnf_le (φ : DNF (Fin n)) (hlen : ∀ c ∈ φ, c.le
             Nat.mul_div_le n (16 * w + 1)) using 3
         ext ρ
         simp only [mem_filter, PartialAssignment.withFree, Shallow, not_lt, DNF.eval_clean]
+
+private theorem dnf_tail_degree_bound (hw : 1 ≤ w) (hs : 4 ≤ s) :
+    2 * max 8 (2 * s) * (16 * w + 1) ≤ 68 * w * s - 1 + 1 := by
+  rw [max_eq_right (by omega), Nat.sub_add_cancel (by nlinarith)]
+  nlinarith
+
+/-- **Theorem 4.22** [O'Donnell][ODonnell2014]. For every positive error, a width-`w`
+DNF has Fourier weight at most that error above degree `O(w log(1/ε))` as `ε` tends to
+zero. The threshold is independent of the number of terms. -/
+theorem sum_fourierCoeff_sq_dnf_le_of_error (φ : DNF (Fin n))
+    (hlen : ∀ c ∈ φ, c.length ≤ w) (hε : 0 < ε) :
+    let s := max 4 (Nat.clog 2 ⌈2 / ε⌉₊)
+    ∑ U with 68 * w * s - 1 < #U, fourierCoeff (fun x => signVal (φ.eval x)) U ^ 2 ≤ ε := by
+  intro s
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · have h : ∃ b, ∀ x, φ.eval x = b := by
+      cases φ with
+      | nil => exact ⟨false, fun x => rfl⟩
+      | cons c cs =>
+        have hc := List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero (hlen c (by simp)))
+        exact ⟨true, fun x => (DNF.eval_eq_true_iff _ _).mpr ⟨c, by simp, by simp [hc]⟩⟩
+    obtain ⟨b, hb⟩ := h
+    rw [sum_eq_zero]
+    · exact hε.le
+    intro U hU
+    have hne : U ≠ ∅ := (card_pos.mp ((Nat.zero_le _).trans_lt (mem_filter.mp hU).2)).ne_empty
+    simp only [hb, fourierCoeff_const, ite_eq_right hne, zero_pow two_ne_zero]
+  refine (sum_fourierCoeff_sq_dnf_le φ hlen
+    (dnf_tail_degree_bound hw (le_max_left 4 _))).trans ?_
+  rw [div_le_comm₀ (by positivity) hε]
+  have h : ⌈2 / ε⌉₊ ≤ 2 ^ s := (Nat.clog_le_iff_le_pow one_lt_two).mp (le_max_right _ _)
+  exact (Nat.le_ceil _).trans (by exact_mod_cast h)
 
 /-! ### Razborov's degree schedules and DNF/CNF gap-sandwiching polynomials -/
 
@@ -171,9 +206,6 @@ private theorem exists_zeroEnergy_approx_dnf (ψ : DNF (Fin n)) (hw : 1 ≤ w) (
       𝔼 x : BitString n, (bitVal ℝ (DNF.eval x ψ) - g x) ^ 2 ≤
         (ψ.length : ℝ) ^ 2 / (2 : ℝ) ^ (s + 1) := by
   set d₁ := 68 * w * s - 1
-  have hd₁ : 2 * max 8 (2 * s) * (16 * w + 1) ≤ d₁ + 1 := by
-    rw [max_eq_right (by omega), Nat.sub_add_cancel (by nlinarith)]
-    nlinarith
   choose f hfdeg hfl2 using fun k : Fin ψ.length =>
     exists_mem_lowDegree_expect_sq_bitVal_sub_eq
       (fun x : BitString n => DNF.eval x (ψ.take k.val)) d₁
@@ -214,7 +246,8 @@ private theorem exists_zeroEnergy_approx_dnf (ψ : DNF (Fin n)) (hw : 1 ≤ w) (
         gcongr with k
         rw [hfl2 k]
         refine (div_le_div_of_nonneg_right (sum_fourierCoeff_sq_dnf_le (ψ.take k.val)
-          (fun c hc => hlen c (List.mem_of_mem_take hc)) hd₁) (by norm_num)).trans_eq ?_
+          (fun c hc => hlen c (List.mem_of_mem_take hc)) (dnf_tail_degree_bound hw hs))
+          (by norm_num)).trans_eq ?_
         rw [pow_succ]
         ring
     _ = (ψ.length : ℝ) ^ 2 / (2 : ℝ) ^ (s + 1) := by

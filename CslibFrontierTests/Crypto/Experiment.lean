@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 import CslibFrontier.Computability.Probabilistic.PPT.Composition
 import CslibFrontier.Crypto.Computational.TwoStage
 import CslibFrontier.Crypto.Computational.Encryption.Basic
+import CslibFrontier.Crypto.Game.Eval
 
 /-! Clients of the experiment core (`Experiment`, `distAdvantage`, `Game.withSetup`) and of
 two-stage adversaries (`TwoStage`, `TwoStage.IsPPT`, `MessagePair`, `lrExperiment`). -/
@@ -22,6 +23,30 @@ open scoped NNReal
 example : (Experiment.succProbability (pure true) : ℝ) = 1 := by
   rw [Experiment.coe_succProbability, ProbComp.probability_pure]
   rfl
+
+-- Support-based exact-one rules apply directly to `Game.succProbability`,
+-- `Experiment.succProbability` (via its reducible abbreviation), and `Pr[e]`.
+example :
+    Game.succProbability
+      ((PMF.uniformOfFintype Bool).bind fun b => PMF.pure (b || !b)) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  obtain ⟨b, -, rfl⟩ := by
+    simpa only [PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] using hout
+  cases b <;> rfl
+
+example : Experiment.succProbability (do let b ← $ᵗ Bool; pure (b == b)) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hout
+  obtain ⟨b, -, rfl⟩ := hout
+  exact beq_self_eq_true b
+
+example : Pr[do let b ← $ᵗ Bool; pure (b || !b)] = 1 := by
+  refine Game.pr_eq_one_of_support fun out hout => ?_
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hout
+  obtain ⟨b, -, rfl⟩ := hout
+  cases b <;> rfl
 
 -- The constant experiments are distinguished with advantage one, read as `|Pr[e₀] - Pr[e₁]|`.
 example : (Experiment.advantage (pure true) (pure false) : ℝ) = 1 := by

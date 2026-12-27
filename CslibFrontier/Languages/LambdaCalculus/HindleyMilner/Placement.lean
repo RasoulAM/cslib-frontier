@@ -87,35 +87,42 @@ theorem bound (j : Fin rs.length) :
   simp only at last
   omega
 
-/-- Put a job's rows in address order and relocate its references once. -/
-private def chunks (blocks : ∀ j : Fin rs.length, ResolvedLayout.Input (size b (rs.get j))) :=
-  let offsets := starts b rs
-  List.ofFn fun j =>
-    let job := blocks j
-    let start := offsets.get j
-    let shift (k : Fin (size b (rs.get j))) : Fin (volume b rs) :=
-      ⟨start + k.val, lt_of_lt_of_le (Nat.add_lt_add_left k.isLt _) (bound b rs j)⟩
-    List.ofFn fun i => Assembly.relocate shift (job.rows i)
+/-- Build a dense column in row order. Compute each block before flattening,
+so a lookup never has to search for the job that owns the row. -/
+def column {α : Type*} (block : (j : Fin rs.length) → Vector α (size b (rs.get j))) :
+    Vector α (volume b rs) :=
+  ⟨(Array.ofFn fun j => (block j).toArray).flatten, by
+    rw [Array.size_eq_length_toList]
+    simp only [Array.toList_flatten, Array.toList_ofFn, List.map_ofFn, Function.comp_def,
+      Vector.toList_toArray, List.length_flatten, Vector.length_toList, List.sum_ofFn, volume]⟩
 
-/-- Store all the rows contiguously, so looking up a row never has to
-reconstruct its block or search for the job that owns it. -/
+theorem column_addr {α : Type*} (block : (j : Fin rs.length) → Vector α (size b (rs.get j)))
+    (j : Fin rs.length) (i : Fin (size b (rs.get j))) :
+    (column b rs block).get (addr b rs j i) = (block j)[i.val] := by
+  let chunks := List.ofFn fun j => (block j).toList
+  obtain ⟨_, _, read⟩ := ForMathlib.List.getElem_flatten_of_finSigmaFinEquiv
+    (d := fun j : Fin rs.length => size b (rs.get j)) chunks
+    List.length_ofFn (by intro k; simp [chunks]) ⟨j, i⟩
+  change (Array.ofFn fun l => (block l).toArray).flatten.toList[(addr b rs j i).val]'_ = _
+  simp only [Array.toList_flatten, Array.toList_ofFn, List.map_ofFn, Function.comp_def,
+    Vector.toList_toArray]
+  exact read.trans (by simp only [chunks, List.getElem_ofFn, Vector.getElem_toList])
+
+/-- Relocate references once per job and store all the rows contiguously. -/
 def join (blocks : ∀ j : Fin rs.length, ResolvedLayout.Input (size b (rs.get j))) :
     Vector (ScopedRow (volume b rs)) (volume b rs) :=
-  ⟨(chunks b rs blocks).flatten.toArray, by
-    simp only [List.size_toArray, List.length_flatten, chunks, List.map_ofFn,
-      Function.comp_def, List.length_ofFn, List.sum_ofFn, volume]⟩
+  let offsets := starts b rs
+  column b rs fun j =>
+    let job := blocks j
+    let shift (k : Fin (size b (rs.get j))) : Fin (volume b rs) :=
+      ⟨offsets.get j + k.val, lt_of_lt_of_le (Nat.add_lt_add_left k.isLt _) (bound b rs j)⟩
+    Vector.ofFn fun i => Assembly.relocate shift (job.rows i)
 
 theorem join_addr {blocks : ∀ j : Fin rs.length, ResolvedLayout.Input (size b (rs.get j))}
     (j : Fin rs.length) (i : Fin (size b (rs.get j))) :
     (join b rs blocks).get (addr b rs j i) =
       Assembly.relocate (addr b rs j) ((blocks j).rows i) := by
-  obtain ⟨_, _, read⟩ := ForMathlib.List.getElem_flatten_of_finSigmaFinEquiv
-    (d := fun j : Fin rs.length => size b (rs.get j)) (chunks b rs blocks)
-    List.length_ofFn (by intro k; simp [chunks]) ⟨j, i⟩
-  change (chunks b rs blocks).flatten.toArray[(addr b rs j i).val]'_ = _
-  erw [List.getElem_toArray]
-  refine read.trans ?_
-  simp only [chunks, List.getElem_ofFn]
+  rw [join, column_addr, Vector.getElem_ofFn]
   exact congrArg (fun f => Assembly.relocate f ((blocks j).rows i))
     (funext fun k => Fin.ext (addr_val b rs j k).symm)
 

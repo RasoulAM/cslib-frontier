@@ -27,8 +27,8 @@ slices:
   preserving the `[0, sTop)` slab bijection and `PoolRawTailRep` above `(sTop + 1) * K` (via
   `PoolRawTailRep.congr`).
 * Exposes `demoteSwapIfLtGenProg` (`cost ≤ 12 * e.slabSize + 20`, `¬ReadsWidth`) certified by
-  `demoteSwapIfLt_framedTriple` (`Memory.FramedTriple`) and `realizes_demoteSwapIfLtGen`
-  (`Realizes .exact`).
+  `demoteSwapIfLt_framedTriple` (`Memory.FramedTriple`) and `realizesBounded_demoteSwapIfLtGen`
+  (`RealizesBounded .exact`).
 
 ## Main definitions
 
@@ -37,8 +37,9 @@ slices:
 
 ## Main results
 
-* `demoteSwapIfLt_framedTriple`, `realizes_demoteSwapIfLtGen`: `Memory.FramedTriple`
-  (`cost ≤ 12 * e.slabSize + 20`) and `Realizes .exact` certificates for `demoteSwapIfLtGenProg`.
+* `demoteSwapIfLt_framedTriple`, `realizesBounded_demoteSwapIfLtGen`: `Memory.FramedTriple`
+  (`cost ≤ 12 * e.slabSize + 20`) and `RealizesBounded .exact` certificates for
+  `demoteSwapIfLtGenProg`.
 
 ## References
 
@@ -156,10 +157,10 @@ private theorem swapSlabSlotStep_cost (x : (RootPoolEnv × (ℕ × ℕ)) × ℕ)
   rw [memoryCost_bind', memoryCost_bind', memoryCost_bind', memoryCost_writePoolSlotGenProg]
   omega
 
-private theorem realizes_swapSlabSlotStepGen :
-    Realizes .exact swapSlabSlotStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_swapSlabSlotStepGen :
+    RealizesBounded .exact swapSlabSlotStepGenProg WordEncoding.encode WordEncoding.encode
       SwapSlabSlotStepPre (fun _ _ => 0) := by
-  realize [realizes_readPoolSlotGen, realizes_writePoolSlotGen]
+  realize [realizesBounded_readPoolSlotGen, realizesBounded_writePoolSlotGen]
   all_goals
     rcases d with ⟨⟨e, ⟨sRem, sTop⟩⟩, off⟩
     obtain ⟨totalBits, V, hv, hfr, hlt, hsK, hoff, hvR, hvT⟩ := h
@@ -235,11 +236,11 @@ private theorem swapSlabSlotStep_framed {w totalBits V sRem sTop k : ℕ} {e : R
 private def swapSlabSlotLoopProg : (RootPoolEnv × (ℕ × ℕ)) × ℕ → Memory.Prog Unit :=
   fun (env, n) => forRangeProg swapSlabSlotStepGenProg env n
 
-private theorem realizes_swapSlabSlotLoop :
-    Realizes .exact swapSlabSlotLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_swapSlabSlotLoop :
+    RealizesBounded .exact swapSlabSlotLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (env, n) s => forRangeSafe swapSlabSlotStepGenProg SwapSlabSlotStepPre w env n s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_swapSlabSlotStepGen swapSlabSlotStep_cost
+  realizesBounded_forRangeProg realizesBounded_swapSlabSlotStepGen swapSlabSlotStep_cost
 
 private theorem swapSlabSlotLoop_framed {w totalBits V sRem sTop : ℕ} {e : RootPoolEnv}
     {s₀ : Memory.State} (hv : RootPoolEnvValid w totalBits V e)
@@ -289,10 +290,10 @@ private def SwapSlabHdrPre (w : ℕ) : RootPoolEnv × (ℕ × ℕ) → Memory.St
       readDirField e s.mem (dirSlabOwnerRootIdx e sTop) < e.numRoots ∧
       readDirField e s.mem (dirSlabOwnerOrdIdx e sTop) < maxRootSlabs e
 
-private theorem realizes_swapSlabHdrGen :
-    Realizes .exact swapSlabHdrGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_swapSlabHdrGen :
+    RealizesBounded .exact swapSlabHdrGenProg WordEncoding.encode WordEncoding.encode
       SwapSlabHdrPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_writeDirFieldGen]
+  realize [realizesBounded_readDirFieldGen, realizesBounded_writeDirFieldGen]
   all_goals
     rcases d with ⟨e, ⟨sRem, sTop⟩⟩
     obtain ⟨totalBits, V, hv, hfr, hptr, hlt, hsT_mps, hu_top, hj_top⟩ := h
@@ -384,11 +385,13 @@ private theorem demoteSwapIfLt_stages {w totalBits V u₁ qPrev : ℕ} {e : Root
       hcw ▸ hd1 (dirSlabOwnerOrdIdx e sTop) (by wram_omega) ▸ hjT_mrs⟩,
     hsw.2, huT, hjT_mrs, hsT_mps⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `demoteSwapIfLtGenProg`. -/
-theorem realizes_demoteSwapIfLtGen :
-    Realizes .exact demoteSwapIfLtGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`demoteSwapIfLtGenProg`. -/
+theorem realizesBounded_demoteSwapIfLtGen :
+    RealizesBounded .exact demoteSwapIfLtGenProg WordEncoding.encode WordEncoding.encode
       DemoteSwapIfLtPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_swapSlabSlotLoop, realizes_swapSlabHdrGen]
+  realize [realizesBounded_readDirFieldGen, realizesBounded_swapSlabSlotLoop,
+    realizesBounded_swapSlabHdrGen]
   all_goals
     rcases d with ⟨e, ⟨u₁, qPrev⟩⟩
     obtain ⟨totalBits, V, counts, vals, hv, hfr, hptr, hrep, hu, hq_lt⟩ := h

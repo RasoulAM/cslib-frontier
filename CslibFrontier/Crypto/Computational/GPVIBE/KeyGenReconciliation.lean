@@ -12,6 +12,7 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.SimulateState
 
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Foundations.Data.ZMod.Basic
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Potential
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
@@ -428,35 +429,28 @@ private theorem isCostBounded_extractIndicator_gpvDedupExtractComp {n m w : ℕ}
     (cache : List (ID × (Fin m → ℤ))) (id : ID) :
     OracleComp.IsCostBounded (gpvExtractIndicator id) (gpvDedupExtractComp prog cache)
       (if (cache.lookup id).isSome then 0 else 1) := by
-  induction prog using ProbOracleComp.induction generalizing cache with
-  | pure a => exact .pure (a, cache) _
-  | sample_bind k cont ih =>
-    simp only [gpvDedupExtractComp, ProbOracleComp.simulateState_bind,
-      ProbOracleComp.simulateState_sample, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-    exact ((ProbOracleComp.isCostBounded_sample _ _).bind fun r => ih r cache).mono (by simp)
-  | query_bind q cont ih =>
-    simp only [gpvDedupExtractComp, ProbOracleComp.simulateState_bind,
-      ProbOracleComp.simulateState_query, StateT.run_bind] at ih ⊢
-    rcases q with id' | id'
-    · cases hlk : cache.lookup id' with
-      | some e =>
-        rw [StateT.run, gpvDedupHandler, memoize_of_some _ _ _ _ hlk, pure_bind]
-        exact ih e cache
-      | none =>
-        rw [StateT.run, gpvDedupHandler, memoize_of_none _ _ _ hlk]
-        simp only [bind_assoc, pure_bind]
-        refine OracleComp.IsCostBounded.liftBind_iff.mpr ⟨?_, fun e => (ih e _).mono ?_⟩ <;>
-          by_cases hid : id' = id
-        · subst hid
-          simp [gpvExtractIndicator, hlk]
-        · simp [gpvExtractIndicator, hid]
-        · subst hid
-          simp [gpvExtractIndicator, hlk, List.lookup_cons_self]
-        · rw [List.lookup_cons, beq_false_of_ne (Ne.symm hid)]
-          simp [gpvExtractIndicator, hid]
-    · simp only [gpvDedupHandler, StateT.run_lift, bind_assoc, pure_bind]
-      refine ((ProbOracleComp.isCostBounded_query _ _).bind fun u => ih u cache).mono ?_
-      simp
+  refine ProbOracleComp.simulateState_isCostBounded_potential gpvDedupHandler
+    (fun c => if (c.lookup id).isSome then 0 else 1) (fun q c cont hcont => ?_) prog cache
+  rcases q with id' | id'
+  · cases hlk : c.lookup id' with
+    | some e =>
+      rw [StateT.run, gpvDedupHandler, memoize_of_some _ _ _ _ hlk, pure_bind]
+      exact hcont (e, c)
+    | none =>
+      rw [StateT.run, gpvDedupHandler, memoize_of_none _ _ _ hlk]
+      simp only [bind_assoc, pure_bind]
+      refine OracleComp.IsCostBounded.liftBind_iff.mpr ⟨?_, fun e => (hcont (e, _)).mono ?_⟩ <;>
+        by_cases hid : id' = id
+      · subst hid
+        simp [hlk]
+      · simp [hid]
+      · subst hid
+        simp [hlk, List.lookup_cons_self]
+      · rw [List.lookup_cons, beq_false_of_ne (Ne.symm hid)]
+        simp [hid]
+  · simp only [gpvDedupHandler, StateT.run_lift, bind_assoc, pure_bind]
+    exact ((ProbOracleComp.isCostBounded_query _ _).bind
+      (m := if (c.lookup id).isSome then 0 else 1) fun u => hcont (u, c)).mono (by simp)
 
 /-- Prefix-free encoding of the saved state and local `Extract` cache `(state, kCache)` across
 the `choose`/`guess` boundary of `gpvDedupExtractAdv`. Layout: the delimited bit list `state`,

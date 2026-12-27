@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.Progress.Basic
 import CslibFrontier.Computability.Distributed.ConcurrentObjects.Progress.Hierarchy
+import CslibFrontier.Foundations.Semantics.LTS.Temporal
 
 /-!
 # Separating Obstruction-Freedom from Lock-Freedom: Racing Claim-and-Verify Protocol
@@ -156,18 +157,17 @@ theorem racingClaimSystem_not_isLockFree (P : Type*) [DecidableEq P] [Nontrivial
   -- `r = 2`: `p₀` writes `some p₀` (`writeClaim → verifyClaim`)
   -- `r = 3`: `p₁` sees `some p₀ ≠ some p₁` (`verifyClaim → writeClaim`)
   let mkThreads := ProgressSystem.twoThreads ClaimPhase.idle p₀ p₁
-  let stateAt (n : ℕ) : RacingClaimState P :=
-    match n % 4 with
-    | 0 => { owner := some p₀, threads := mkThreads .verifyClaim .writeClaim }
-    | 1 => { owner := some p₁, threads := mkThreads .verifyClaim .verifyClaim }
-    | 2 => { owner := some p₁, threads := mkThreads .writeClaim .verifyClaim }
-    | _ => { owner := some p₀, threads := mkThreads .verifyClaim .verifyClaim }
-  let labelAt (n : ℕ) : StepLabel P :=
-    match n % 4 with
-    | 0 => .exec p₁ false
-    | 1 => .exec p₀ false
-    | 2 => .exec p₀ false
-    | _ => .exec p₁ false
+  let c₀ : RacingClaimState P :=
+    { owner := some p₀, threads := mkThreads .verifyClaim .writeClaim }
+  let c₁ : RacingClaimState P :=
+    { owner := some p₁, threads := mkThreads .verifyClaim .verifyClaim }
+  let c₂ : RacingClaimState P :=
+    { owner := some p₁, threads := mkThreads .writeClaim .verifyClaim }
+  let c₃ : RacingClaimState P :=
+    { owner := some p₀, threads := mkThreads .verifyClaim .verifyClaim }
+  let labels : List (StepLabel P) :=
+    [.exec p₁ false, .exec p₀ false, .exec p₀ false, .exec p₁ false]
+  let hlabels : labels ≠ [] := List.cons_ne_nil _ _
   let s₁ : RacingClaimState P :=
     { owner := none, threads := Function.update (fun _ : P => ClaimPhase.idle) p₀ .writeClaim }
   let s₂ : RacingClaimState P :=
@@ -176,47 +176,31 @@ theorem racingClaimSystem_not_isLockFree (P : Type*) [DecidableEq P] [Nontrivial
     (ProgressSystem.Reachable.init _).step (lbl := .invoke p₀) ⟨rfl, rfl⟩
   have hr₂ : (racingClaimSystem P).Reachable s₂ :=
     hr₁.step (lbl := .invoke p₁) ⟨by simp only [s₁, Function.update_of_ne hne.symm], rfl⟩
-  have hr₃ : (racingClaimSystem P).Reachable (stateAt 0) :=
+  have hr₃ : (racingClaimSystem P).Reachable c₀ :=
     hr₂.step (lbl := .exec p₀ false) (by
-      simp only [ProgressSystem.lts, racingClaimSystem, racingClaimStep, s₂, stateAt, Nat.zero_mod,
-        mkThreads, ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq, not_false_eq_true,
+      simp only [ProgressSystem.lts, racingClaimSystem, racingClaimStep, s₂, c₀, mkThreads,
+        ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq, not_false_eq_true,
         ProgressSystem.update_twoThreads_fst hne, and_self])
-  have hvalid : ∀ n, (racingClaimSystem P).lts.Tr (stateAt n) (labelAt n) (stateAt (n + 1)) := by
-    intro n
-    have hmod : n % 4 = 0 ∨ n % 4 = 1 ∨ n % 4 = 2 ∨ n % 4 = 3 := by omega
-    rcases hmod with hm | hm | hm | hm
-    · have hm' : (n + 1) % 4 = 1 := by omega
-      simp only [stateAt, labelAt, hm, hm', ProgressSystem.lts, racingClaimSystem, racingClaimStep,
-        mkThreads, ProgressSystem.twoThreads_snd, ne_eq, reduceCtorEq, not_false_eq_true,
-        ProgressSystem.update_twoThreads_snd, and_self]
-    · have hm' : (n + 1) % 4 = 2 := by omega
-      have hne_opt : (some p₁ : Option P) ≠ some p₀ := fun h => hne (Option.some.inj h).symm
-      simp only [stateAt, labelAt, hm, hm', ProgressSystem.lts, racingClaimSystem, racingClaimStep,
-        mkThreads, ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq, not_false_eq_true,
-        hne_opt, ↓reduceIte, ProgressSystem.update_twoThreads_fst hne, and_self]
-    · have hm' : (n + 1) % 4 = 3 := by omega
-      simp only [stateAt, labelAt, hm, hm', ProgressSystem.lts, racingClaimSystem, racingClaimStep,
-        mkThreads, ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq, not_false_eq_true,
-        ProgressSystem.update_twoThreads_fst hne, and_self]
-    · have hm' : (n + 1) % 4 = 0 := by omega
-      have hne_opt : (some p₀ : Option P) ≠ some p₁ := fun h => hne (Option.some.inj h)
-      simp only [stateAt, labelAt, hm, hm', ProgressSystem.lts, racingClaimSystem, racingClaimStep,
-        mkThreads, ProgressSystem.twoThreads_snd, ne_eq, reduceCtorEq, not_false_eq_true,
-        hne_opt, ↓reduceIte, ProgressSystem.update_twoThreads_snd, and_self]
+  have hcyc : (racingClaimSystem P).lts.Execution c₀ labels c₀ [c₀, c₁, c₂, c₃, c₀] := by
+    refine .stepL ?_ (.stepL ?_ (.stepL ?_ (.stepL ?_ (.refl _)))) <;>
+      simp [ProgressSystem.lts, racingClaimSystem, racingClaimStep, c₀, c₁, c₂, c₃, mkThreads,
+        ProgressSystem.twoThreads_fst hne, ProgressSystem.twoThreads_snd,
+        ProgressSystem.update_twoThreads_fst hne, ProgressSystem.update_twoThreads_snd,
+        hne, hne.symm]
   let exec : (racingClaimSystem P).InfiniteExec :=
-    { states := stateAt
-      labels := labelAt
+    { states := ωSequence.cycle [c₀, c₁, c₂, c₃] (List.cons_ne_nil _ _)
+      labels := ωSequence.cycle labels hlabels
       reachable_zero := hr₃
-      valid := hvalid }
-  have hexec_all : ∀ M, ∃ n ≥ M, (exec.labels n).isExec = true := by
-    intro M
-    refine ⟨M, Nat.le_refl M, ?_⟩
-    have hmod : M % 4 = 0 ∨ M % 4 = 1 ∨ M % 4 = 2 ∨ M % 4 = 3 := by omega
-    rcases hmod with hm | hm | hm | hm <;> simp only [exec, labelAt, hm, StepLabel.isExec_exec]
+      valid := LTS.OmegaExecution.cycle hlabels hcyc }
+  have hexec_all : ∀ M, ∃ n ≥ M, (exec.labels n).isExec = true := fun M =>
+    ⟨M, Nat.le_refl M, by
+      have hm : exec.labels M ∈ labels := ωSequence.cycle_mem labels hlabels M
+      simp only [labels, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with h | h | h | h <;> simp [h]⟩
   obtain ⟨n, _, hc⟩ := hlf exec hexec_all 0
-  have hmod : n % 4 = 0 ∨ n % 4 = 1 ∨ n % 4 = 2 ∨ n % 4 = 3 := by omega
-  rcases hmod with hm | hm | hm | hm <;>
-    simp only [exec, labelAt, hm, StepLabel.isCompleted_exec, Bool.false_eq_true] at hc
+  have hm : exec.labels n ∈ labels := ωSequence.cycle_mem labels hlabels n
+  simp only [labels, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with h | h | h | h <;> simp [h] at hc
 
 /-- Original concrete `ProgressSystem` separation of obstruction-freedom from lock-freedom
 (illustrating [HerlihyLuchangcoMoir2003], §1, pp. 1–2): there exists a finite-process

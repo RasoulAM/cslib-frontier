@@ -18,6 +18,7 @@ public import Mathlib.Data.FinEnum
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -1236,16 +1237,11 @@ private theorem matchedReal_to_uniformHs_adv_le
       peel_binds x y
       exact uniformOfFintype_bind_smul hg fun z =>
         ProbComp.eval (tls13ToDDH S M cont (x • S.g) (y • S.g) z)
-    have hR : KeyDerivation.realOutput (PMF.uniformOfFintype G) (fun _ => ())
-          (S.extractDH S.derivedEarly)
-          (fun _ k => ProbComp.eval (tls13ToHsExtractKDF S sampleExp M cont k)) =
-        (ProbComp.eval sampleExp).bind fun x => (ProbComp.eval sampleExp).bind fun y =>
-          (PMF.uniformOfFintype G).bind fun z =>
-            ProbComp.eval (tls13ToDDH S M cont (x • S.g) (y • S.g) z) := by
-      simp only [KeyDerivation.realOutput, tls13ToHsExtractKDF, tls13ToDDH, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
-      pmf_swap
-    rw [hL, hR]
+    rw [hL]
+    simp only [KeyDerivation.realOutput, tls13ToHsExtractKDF, tls13ToDDH, rhl_inline,
+      ProbComp.eval_uniform]
+    rhl_swap right y to_front
+    rhl_swap right x to_front
     exact Game.closeTo_iff_advantage_le.mp <| by
       simpa only [two_mul, ENNReal.coe_add] using hExp.bind fun _ _ => hExp.bind_left _
   have hHop2 : KeyDerivation.idealOutput (PMF.uniformOfFintype G) (fun _ => ())
@@ -1254,14 +1250,11 @@ private theorem matchedReal_to_uniformHs_adv_le
       ProbComp.eval (PRF.realExperiment (fun k p => S.expand k p.1 p.2)
         (tls13ToHsExpandPRF S sampleExp M cont)) := by
     simp only [KeyDerivation.idealOutput, PMF.bind_const, tls13ToHsExtractKDF,
-      PRF.realExperiment, tls13ToHsExpandPRF, ProbComp.eval_bind, ProbComp.eval_uniform,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_query,
-      ProbComp.eval_pure, pmf_norm]
+      PRF.realExperiment, tls13ToHsExpandPRF, rhl_inline, ProbComp.eval_uniform]
   have hHop3 : ProbComp.eval (PRF.idealExperiment (tls13ToHsExpandPRF S sampleExp M cont)) =
       ProbComp.eval (tls13UniformHsStage S sampleExp M cont) := by
-    simp only [PRF.idealExperiment, tls13ToHsExpandPRF, tls13UniformHsStage, ProbComp.eval_bind,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_query,
-      ProbComp.eval_pure, ProbComp.eval_uniform, pmf_norm]
+    simp only [PRF.idealExperiment, tls13ToHsExpandPRF, tls13UniformHsStage, rhl_inline,
+      ProbComp.eval_uniform]
     pmf_swap with pk x y rC rS
     exact PRF.eval_ideal_two _ _ (by rintro ⟨⟩) fun sHTS dHS =>
       tls13RunMatchedStage S M cont pk.1 pk.2 rC rS (x • S.g) (y • S.g)
@@ -1430,34 +1423,31 @@ theorem tls13_forwardSecrecy_adv_le
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (le_rfl : KeyDerivation.advantage _ (fun _ => ()) S.extractZero _ _ ≤ _)
     simp only [tls13UniformHsStage, KeyDerivation.realOutput, tls13FSToMsExtractKDF,
-      ProbComp.eval_bind, ProbComp.eval_uniform]
-    pmf_hoist (occ := 2) (PMF.uniformOfFintype K)
+      rhl_inline, ProbComp.eval_uniform]
+    rhl_swap left dHS to_front
     peel_binds dHS _ _ _ _ _ _
     exact eval_tls13RunMatchedStage_congr S _ _ _ _ _ _ _ _ _ _ dHS _ fun _ _ _ _ _ _ => rfl
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (le_rfl : PRF.advantage (fun k p => S.expand k p.1 p.2) _ ≤ _)
     simp only [KeyDerivation.idealOutput, PMF.bind_const, tls13FSToMsExtractKDF,
-      tls13RunMatchedStage, PRF.realExperiment, tls13FSToApExpandPRF, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbOracleComp.run_bind, ProbOracleComp.run_sample, pmf_norm]
+      tls13RunMatchedStage, PRF.realExperiment, tls13FSToApExpandPRF, rhl_inline,
+      ProbComp.eval_uniform]
     pmf_swap with ms keys x y rC rS sHTS
     peel_binds mOpt
     cases mOpt <;> dsimp only
-    · simp [ProbOracleComp.run_pure, pmf_norm]
-    · split_ifs <;> simp [ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-        ProbOracleComp.run_query, pmf_norm]
+    · simp [rhl_inline]
+    · split_ifs <;> simp [rhl_inline]
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (Game.advantage_comm _ _ ▸ matchedReal_to_uniformHs_adv_le S hg sampleExp hExp _ _)
     rw [eval_tls13UniformHsStage_drop_dHS S sampleExp _ _ fun _ _ _ _ _ _ _ => rfl]
     simp only [PRF.idealExperiment, tls13FSToApExpandPRF, tls13RunMatchedStage, tls13FSIdealCont,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
-      ProbComp.eval_uniform, pmf_norm]
+      rhl_inline, ProbComp.eval_uniform]
     pmf_swap with keys x y rC rS sHTS
     rw [PMF.bind_comm]
     peel_binds mOpt
     cases mOpt <;> dsimp only
-    · simp [ProbOracleComp.run_pure, pmf_norm, PMF.bind_const]
-    · split_ifs <;> simp only [ProbOracleComp.run_bind, ProbOracleComp.run_query,
-        ProbOracleComp.run_sample, ProbComp.eval_bind, ProbComp.eval_uniform, pmf_norm]
+    · simp [rhl_inline, PMF.bind_const]
+    · split_ifs <;> simp only [rhl_inline, ProbComp.eval_uniform]
       · exact PRF.eval_ideal_two _ _ (by rintro ⟨⟩) fun c s => A.phase3 _ _ (some (c, s))
       · exact PMF.bind_const _ _
   · exact le_rfl

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.RingTheory.RootsOfUnity.Principal
 public import Mathlib.Algebra.Polynomial.Eval.Degree
 public import Mathlib.LinearAlgebra.Vandermonde
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Tactic.SumRing
 
 /-!
@@ -192,7 +193,7 @@ theorem cyclicConv_coeff {n : ℕ} {p q : Polynomial R} (hpq : p.natDegree + q.n
       ∑ i ∈ range n, p.coeff i * q.coeff (if i ≤ (k : ℕ) then (k : ℕ) - i else n - i + k) := by
     rw [cyclicConv, ← Fin.sum_univ_eq_sum_range]
     exact sum_congr rfl fun i _ => by rw [hsub]
-  rw [hL, Polynomial.coeff_mul, Nat.sum_antidiagonal_eq_sum_range_succ_mk,
+  rw [hL, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     ← sum_range_add_sum_Ico _ (show (k : ℕ) + 1 ≤ n by omega),
     sum_eq_zero (s := Ico _ _) fun i hi => ?_, add_zero]
   · refine sum_congr rfl fun i hi => ?_

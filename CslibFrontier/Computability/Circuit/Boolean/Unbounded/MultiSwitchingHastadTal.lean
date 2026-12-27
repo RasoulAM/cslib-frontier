@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Vincent Liew. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Vincent Liew
 -/
 
 module
@@ -56,6 +56,10 @@ small-depth circuits*, 2014) and its consequences for `AC⁰` parity correlation
 
 ## Main results
 
+* `Cslib.Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_andOrCost`:
+  the LMN theorem with a degree bound in terms of AND/OR gate count and error.
+* `Cslib.Circuits.Boolean.Unbounded.exists_two_pow_lt_cost_of_agree_parity`:
+  an exponential size lower bound for approximating parity with constant advantage.
 * `Cslib.Circuits.Boolean.Unbounded.card_filter_not_multiShallow_le`: whole-term `8k`-alphabet
   multi-switching lemma.
 * `Cslib.Circuits.Boolean.Unbounded.abs_expect_signVal_mul_parity_le_hastad2014`: optimal-exponent
@@ -78,6 +82,7 @@ imported here, while `LeafPartition` (leaf-binding evaluation and leaf union bou
 
 ## References
 
+* [R. O’Donnell, *Analysis of Boolean Functions*][ODonnell2014], §4.5, pp. 103–107.
 * J. Håstad, *On the correlation of parity and small-depth circuits*, 2014.
 * [J. Håstad, *Almost optimal lower bounds for small depth circuits*][Hastad1986]
 * [A. A. Razborov, *Bounded arithmetic and lower bounds in Boolean complexity*][Razborov1995]
@@ -148,11 +153,12 @@ theorem abs_expect_signVal_mul_parity_le_hastad2014 (C : Cslib.Circuits.Circuit 
       (d : ℝ) * #(PartialAssignment.withFree (Fin n) (n / Q)) by exact_mod_cast hbad]
 
 /-- **Tal's optimal-exponent `AC⁰` Fourier tail bound** [Tal2017]: for a circuit of AND/OR depth
-(`Circuit.depthWith andOrCost`, negations free) at most `d ≥ 1` and size at most `M`, whenever
+(`Circuit.depthWith andOrCost`, negations free) at most `d ≥ 1` and AND/OR cost ≤ `M`, whenever
 `272 * (340 * max 1 (Nat.clog 2 M)) ^ (d - 1) * max 1 r ≤ t + 1` (explicit formalization constants),
 the Fourier weight on sets of size greater than `t` is at most `2 * d / 2 ^ r`. -/
-theorem sum_fourierCoeff_sq_le_tal (C : Cslib.Circuits.Circuit signature n 1) (hd : 1 ≤ d)
-    (hdepth : C.depthWith andOrCost ≤ d) (hsize : C.size ≤ M)
+private theorem sum_fourierCoeff_sq_le_tal_of_card (C : Circuit signature n 1) (hd : 1 ≤ d)
+    (hdepth : C.depthWith andOrCost ≤ d)
+    (hcard : #(univ.filter fun g : Fin C.size => (C.program.lines g).op ≠ .not) ≤ M)
     (ht : 272 * (340 * max 1 (Nat.clog 2 M)) ^ (d - 1) * max 1 r ≤ t + 1) :
     ∑ U with t < #U, fourierCoeff (fun x => signVal (C.eval interpretation x 0)) U ^ 2 ≤
       2 * d / 2 ^ r := by
@@ -162,7 +168,7 @@ theorem sum_fourierCoeff_sq_le_tal (C : Cslib.Circuits.Circuit signature n 1) (h
     positivity
   obtain ⟨Q, s, hQpos, hrs, -, -, hQt, hbad⟩ :=
     MultiSwitchingHastadTal.Internal.card_filter_not_shallow_ac0_le C hd hdepth
-      (((card_filter_le _ _).trans (by simp)).trans hsize) (by nlinarith only [ht, htn])
+      hcard (by nlinarith only [ht, htn])
   have htail := sum_fourierCoeff_sq_le_of_not_shallow (f := fun x => C.eval interpretation x 0)
     (s := s) (q := Q) (t := t) (G := d * 2 ^ (s - r)) hQpos (hQt.trans ht) fun _ => by
       rw [show 2 ^ s = 2 ^ (s - r) * 2 ^ r by rw [← pow_add, Nat.sub_add_cancel hrs], mul_assoc]
@@ -171,6 +177,63 @@ theorem sum_fourierCoeff_sq_le_tal (C : Cslib.Circuits.Circuit signature n 1) (h
   rw [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat,
     show (2 : ℝ) ^ s = 2 ^ r * 2 ^ (s - r) by rw [← pow_add, Nat.add_sub_of_le hrs]]
   field_simp
+
+/-- **Tal's optimal-exponent `AC⁰` Fourier tail bound** [Tal2017]: for a circuit of AND/OR depth
+(`Circuit.depthWith andOrCost`, negations free) at most `d ≥ 1` and size at most `M`, whenever
+`272 * (340 * max 1 (Nat.clog 2 M)) ^ (d - 1) * max 1 r ≤ t + 1` (explicit formalization constants),
+the Fourier weight on sets of size greater than `t` is at most `2 * d / 2 ^ r`. -/
+theorem sum_fourierCoeff_sq_le_tal (C : Cslib.Circuits.Circuit signature n 1) (hd : 1 ≤ d)
+    (hdepth : C.depthWith andOrCost ≤ d) (hsize : C.size ≤ M)
+    (ht : 272 * (340 * max 1 (Nat.clog 2 M)) ^ (d - 1) * max 1 r ≤ t + 1) :
+    ∑ U with t < #U, fourierCoeff (fun x => signVal (C.eval interpretation x 0)) U ^ 2 ≤
+      2 * d / 2 ^ r :=
+  sum_fourierCoeff_sq_le_tal_of_card C hd hdepth
+    (((card_filter_le _ _).trans (by simp)).trans hsize) ht
+
+/-- **LMN theorem** in the formulation of [O'Donnell][ODonnell2014], §4.5, p. 106.
+Tal's bound gives the sharper size factor `log M` in place of `log (M / ε)`.
+With negations free the size parameter counts AND/OR gates, including the output. -/
+theorem sum_fourierCoeff_sq_le_of_andOrCost (C : Circuit signature n 1) (hd : 1 ≤ d)
+    (hdepth : C.depthWith andOrCost ≤ d) (hcost : C.program.cost andOrCost ≤ M)
+    {ε : ℝ} (hε : 0 < ε) :
+    let t := 272 * (340 * max 1 (Nat.clog 2 M)) ^ (d - 1) *
+      max 1 (Nat.clog 2 ⌈2 * (d : ℝ) / ε⌉₊)
+    ∑ U with t < #U, fourierCoeff (fun x => signVal (C.eval interpretation x 0)) U ^ 2 ≤ ε := by
+  intro t
+  let r := Nat.clog 2 ⌈2 * (d : ℝ) / ε⌉₊
+  rw [cost_andOrCost_eq_card] at hcost
+  refine (sum_fourierCoeff_sq_le_tal_of_card (r := r) C hd hdepth hcost
+    (Nat.le_succ t)).trans ?_
+  rw [div_le_iff₀ (by positivity), mul_comm ε, ← div_le_iff₀ hε]
+  have h : ⌈2 * (d : ℝ) / ε⌉₊ ≤ 2 ^ r := Nat.le_pow_clog one_lt_two _
+  exact (Nat.le_ceil _).trans (by exact_mod_cast h)
+
+/-- **Corollary 4.32** [O'Donnell][ODonnell2014]. Any fixed positive advantage over
+chance on parity forces exponentially many gates. For depth `d ≥ 2` and `n ≥ K`, take the
+largest `k ≥ 1` with `K * k ^ (d - 1) ≤ n`. Even excluding the output gate the size is at
+least `2 ^ k`. The constant `K` depends only on depth and advantage. -/
+theorem exists_two_pow_lt_cost_of_agree_parity (hd : 2 ≤ d) {ε : ℝ} (hε : 0 < ε) :
+    ∃ K : ℕ, 0 < K ∧ ∀ {n k : ℕ} (C : Circuit signature n 1), 1 ≤ k →
+      K * k ^ (d - 1) ≤ n → C.depthWith andOrCost ≤ d →
+      1 / 2 + ε ≤ (#{x : BitString n | C.eval interpretation x 0 = parity n x} : ℝ) / 2 ^ n →
+      2 ^ k < C.program.cost andOrCost := by
+  obtain ⟨r, hr⟩ := pow_unbounded_of_one_lt ((d : ℝ) / (2 * ε)) one_lt_two
+  have hsmall : (d : ℝ) / 2 ^ r < 2 * ε := by
+    rw [div_lt_iff₀ (by positivity), mul_comm]
+    exact (div_lt_iff₀ (by positivity)).mp hr
+  refine ⟨68 * 340 ^ (d - 1) * max 1 r, by positivity, ?_⟩
+  intro n k C hk hn hdepth hagree
+  by_contra! hcost
+  rw [cost_andOrCost_eq_card] at hcost
+  have h := abs_expect_signVal_mul_parity_le_hastad2014 (r := r) C (by omega : 1 ≤ d)
+    hdepth hcost (by
+      rw [Nat.clog_pow 2 k one_lt_two, max_eq_right hk, mul_pow]
+      rwa [← mul_assoc, mul_right_comm])
+  have ha := abs_dens_agree_parity_sub_half_eq (fun x => C.eval interpretation x 0)
+  have hb := le_abs_self ((#{x : BitString n | C.eval interpretation x 0 = parity n x} : ℝ) /
+    2 ^ n - 1 / 2)
+  rw [ha] at hb
+  linarith
 
 private theorem poly_le_two_pow_five_mul {q : ℕ} (hq : 1 ≤ q) :
     q * (8 * q + 16) + 5 ≤ 2 ^ (5 * q) := by

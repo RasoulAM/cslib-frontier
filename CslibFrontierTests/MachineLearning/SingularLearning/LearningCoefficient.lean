@@ -7,6 +7,7 @@ Authors: Richard Dodson
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Comparison
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Integrability
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.MonomialZeta
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.PartitionLimit
@@ -41,6 +42,26 @@ namespace CslibFrontierTests.LearningCoefficient
 
 open Cslib.MachineLearning Filter MeasureTheory Module
 open scoped Topology
+
+example {ι : Type*} [Fintype ι] {n : ι → ℕ} {l : ℝ}
+    {u : (ι → ℝ) → ℝ} (hn : ∀ i, 0 < n i)
+    (hl : IsLeast (Set.range fun i => (n i : ℝ)⁻¹) l) (hu : ContinuousAt u 0)
+    (hp : 0 < u 0) :
+    learningCoeff (fun x => u x * ∏ i, |x i| ^ n i) 0 = l := by
+  refine (hasVolumeOrder_unit_mul_absMonomial (a := fun i => (n i : ℝ))
+    (fun i => by exact_mod_cast hn i) hl hu hp ?_).learningCoeff_eq
+  simp only [Real.rpow_natCast]
+  exact EventuallyEq.rfl
+
+example {K g : ℝ → ℝ} {w : ℝ} {n : ℕ} (hn : 0 < n)
+    (hg : ContinuousAt g w) (hp : g w ≠ 0)
+    (he : K =ᶠ[𝓝 w] fun x => (x - w) ^ n * g x) :
+    HasVolumeOrder (fun x => |K x|) w (n : ℝ)⁻¹ 1 := by
+  refine hasVolumeOrder_unit_mul_abs_sub_rpow (by exact_mod_cast hn)
+    hg.abs (abs_pos.mpr hp) ?_
+  filter_upwards [he] with x hx
+  rw [hx, abs_mul, abs_pow, Real.rpow_natCast, mul_comm]
+
 
 example {E : Type*} [PseudoMetricSpace E] [MeasureSpace E] (K : E → ℝ) {δ : ℝ} (hδ : 0 < δ)
     (hK : ∀ x, δ ≤ K x) (w : E) : learningCoeff K w = ⊤ := by

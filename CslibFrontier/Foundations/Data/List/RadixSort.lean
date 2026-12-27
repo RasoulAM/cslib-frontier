@@ -8,7 +8,6 @@ module
 -- upstream: candidate (Mathlib Data/List)
 
 public import CslibFrontier.Init
-public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Data.Fintype.Pi
 import CslibFrontier.Foundations.Data.List.Perm
 
@@ -207,13 +206,6 @@ theorem chk_table {bs : List B} (hbs : ∀ b, b ∈ bs) (hn : bs.Nodup) (T L : L
         exact List.not_mem_nil (hT ▸ List.mem_filter.2 ⟨h a ha, by simp⟩)]
       simp [headOk]
     · simp [headOk]
-
-theorem sum_filter [Fintype B] (j : Fin n) (l : List (Rc n B)) :
-    ∑ b, (l.filter fun r => r.2 j = b).length = l.length := by
-  have hlen := (List.flatMap_filter_key_perm (xs := l) (fun r => r.2 j)
-    (Finset.nodup_toList Finset.univ) (fun _ _ => by simp)).length_eq
-  rwa [List.length_flatMap, ← List.sum_toFinset _ (Finset.nodup_toList Finset.univ),
-    Finset.toList_toFinset] at hlen
 
 theorem length_pass {bs : List B} (hbs : ∀ b, b ∈ bs) (hn : bs.Nodup) (j : Fin n)
     (l : List (Rc n B)) : (pass bs j l).length = l.length :=

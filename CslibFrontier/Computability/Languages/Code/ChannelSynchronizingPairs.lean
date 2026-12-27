@@ -236,7 +236,7 @@ theorem IsUniformlySynchronous.hasSynchronizingPairs [Inhabited α] {K : Set (Li
 
 /-- Every output of `γ` on `w₁ w₂` has a factorization `(x)(y)` that is `γ`-admissible for
 `(w₁)(w₂)`: by property `𝒫₁` if `w₁` and `w₂` are nonempty, and by property `𝒫₃` otherwise. -/
-private theorem exists_isAdmissibleFor_pair [Inhabited α] (h₁ : γ.HasAdmissibleFactorizations)
+theorem exists_isAdmissibleFor_pair [Inhabited α] (h₁ : γ.HasAdmissibleFactorizations)
     (h₃ : γ.EmptyToEmpty) {w₁ w₂ w' : List α}
     (hw' : WordSchema.fin w' ∈ γ.outputs (.fin (w₁ ++ w₂))) :
     ∃ x y : List α, w' = x ++ y ∧ γ.IsAdmissibleFor [x, y] [w₁, w₂] := by

@@ -13,13 +13,11 @@ public import CslibFrontier.Foundations.Data.BitString.List.Operations
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.UniformNat
-import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Crypto.Game.MultiGuess
 import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
@@ -671,23 +669,20 @@ theorem succProbability_targetCollisionGame_naorYungCompressionEval_le
   have hcomp : ProbComp.eval (targetCollisionGame (fun m => (m + 1) * (m + 2))
       (naorYungCompressionEval f) (fun m x => x.length == 2 * (m + 1)) adversary n) = μ.map W := by
     simp only [targetCollisionGame, μ, W, BitString.eval_sampleList, PMF.map, pmf_norm]
-  have hsum : (μ.map W) true ≤
-      ∑ s : Fin (dyadicSize (n + 1)), (naorYungCascadeSlotTrial f adversary n s.val) true := by
-    refine (PMF.map_true_le_sum μ (Finset.range (n + 1))
-      (F := fun i t => isCollision (naorYungStep f n) (fun m w => w.length == m + 2) n
-        (BitString.listRow (n + 2) i t.2.1) (naorYungCascadeInput f n i t.2.1 t.1.1)
-        (naorYungCascadeInput f n i t.2.1 t.2.2)) fun ⟨choice, K, x₁⟩ _ hW => by
-      obtain ⟨hx₀, hx₁, hne, hcol⟩ := isCollision_eq_true_iff.mp hW
-      obtain ⟨i, hi, hw_ne, hw_col⟩ :=
-        exists_naorYungCascadeInput_collision (beq_iff_eq.mp hx₀) (beq_iff_eq.mp hx₁) hne hcol
-      exact ⟨i, Finset.mem_range.mpr hi, by simp [isCollision_eq_true_iff, hw_ne, hw_col]⟩).trans ?_
-    rw [Fin.sum_univ_eq_sum_range (fun j => (naorYungCascadeSlotTrial f adversary n j) true)]
-    exact (Finset.sum_congr rfl fun j hj =>
-      congrArg (· true) (naorYungCascadeSlotTrial_eq f adversary n j (Finset.mem_range.mp hj)).symm
-      ).trans_le (Finset.sum_le_sum_of_subset (Finset.range_mono (lt_dyadicSize (n + 1)).le))
-  rw [hcomp, hred, Game.succProbability_uniform, Fintype.card_fin,
-    mul_div_cancel₀ _ (by exact_mod_cast (dyadicSize_pos (n + 1)).ne')]
-  ennreal_to_nnreal using hsum
+  have : NeZero (dyadicSize (n + 1)) := ⟨(dyadicSize_pos (n + 1)).ne'⟩
+  rw [hcomp, hred]
+  refine Game.succProbability_map_le_mul_uniform_of_exists (lt_dyadicSize (n + 1)).le μ
+    (fun i t => isCollision (naorYungStep f n) (fun m w => w.length == m + 2) n
+      (BitString.listRow (n + 2) i t.2.1) (naorYungCascadeInput f n i t.2.1 t.1.1)
+      (naorYungCascadeInput f n i t.2.1 t.2.2))
+    (naorYungCascadeSlotTrial f adversary n) ?_
+    (fun j hj => (congrArg Game.succProbability
+      (naorYungCascadeSlotTrial_eq f adversary n j hj)).ge)
+  rintro ⟨choice, K, x₁⟩ _ hW
+  obtain ⟨hx₀, hx₁, hne, hcol⟩ := isCollision_eq_true_iff.mp hW
+  obtain ⟨i, hi, hw_ne, hw_col⟩ :=
+    exists_naorYungCascadeInput_collision (beq_iff_eq.mp hx₀) (beq_iff_eq.mp hx₁) hne hcol
+  exact ⟨i, hi, by simp [isCollision_eq_true_iff, hw_ne, hw_col]⟩
 
 /-- **Naor–Yung `KeyedCompressionFamily`** ([NaorYung1989], Section 3; [Goldreich2004],
 Section 6.4.3.2): compresses `2(n + 1)`-bit blocks to `(n + 1)`-bit blocks under

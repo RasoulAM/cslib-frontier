@@ -238,27 +238,9 @@ private theorem rpProb_exists_rowConst_le {n : ℕ} {p : ℝ} (hp0 : 0 ≤ p) (h
 
 private theorem rpExpect_half_pow_free {n : ℕ} (p : ℝ) :
     rpExpect (n := n) p (fun ρ₁ => (1 / 2 : ℝ) ^ ρ₁.free.card) = (1 - p / 2) ^ n := by
-  have hprod : ∀ ρ₁ : PartialAssignment (Fin n),
-      rpWeight p ρ₁ * (1 / 2 : ℝ) ^ ρ₁.free.card =
-        ∏ j : Fin n, rpCoordWeight p (ρ₁ j) * (if ρ₁ j = none then (1 / 2 : ℝ) else 1) := by
-    intro ρ₁
-    have hfree : (1 / 2 : ℝ) ^ ρ₁.free.card =
-        ∏ j : Fin n, if ρ₁ j = none then (1 / 2 : ℝ) else 1 := by
-      have hc : ρ₁.free = Finset.univ.filter fun j : Fin n => ρ₁ j = none := by
-        ext j; simp [PartialAssignment.mem_free]
-      rw [Finset.prod_ite, Finset.prod_const, Finset.prod_const_one, mul_one, hc]
-    rw [hfree, rpWeight, ← Finset.prod_mul_distrib]
-  unfold rpExpect
-  simp_rw [hprod]
-  rw [← Fintype.prod_sum (fun j o => rpCoordWeight p o * (if o = none then (1 / 2 : ℝ) else 1))]
-  have hterm : ∀ j : Fin n,
-      ∑ o : Option Bool, rpCoordWeight p o * (if o = none then (1 / 2 : ℝ) else 1) =
-        1 - p / 2 := fun j => by
-    rw [Fintype.sum_option, Fintype.sum_bool]
-    simp only [rpCoordWeight, ↓reduceIte, Option.some_ne_none, mul_one]
-    ring
-  rw [Fintype.prod_congr _ _ fun j => hterm j, Finset.prod_const, Finset.card_univ,
-    Fintype.card_fin]
+  simpa only [rpExpect, Finset.univ_inter, Finset.card_univ, Fintype.card_fin,
+    show 1 - p + p * (1 / 2) = 1 - p / 2 by ring] using
+    sum_rpWeight_mul_pow_card_inter_free p (1 / 2) (Finset.univ : Finset (Fin n))
 
 private theorem card_filter_rowConst_le {n : ℕ} (ρ₁ : PartialAssignment (Fin n)) :
     (Finset.univ.filter fun g : BooleanFunction n => ρ₁ ∈ rowConst g).card ≤

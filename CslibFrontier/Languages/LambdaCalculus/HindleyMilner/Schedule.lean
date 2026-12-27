@@ -58,7 +58,7 @@ previously computed value, or zero for an absent or forward reference. -/
 
 variable (step : Region → List ℕ → ℕ) {rs : List Region} {i : ℕ}
 
-private theorem weights_snoc (rs : List Region) (t : Region) :
+theorem weights_snoc (rs : List Region) (t : Region) :
     weights step (rs ++ [t]) = weights step rs ++ [step t (t.reads.map (weight step rs))] := by
   rw [weights, List.foldl_append]
   rfl

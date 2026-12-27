@@ -14,6 +14,8 @@ import CslibFrontier.Computability.Complexity.Problems.CSP.Basic
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.EqualityContraction
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.InvPol
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Reduction
+import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Hardness
+import CslibFrontier.Logics.Polymorphism.BooleanClone
 
 /-!
 # Finite-domain CSP and exact-arity CSP tests
@@ -315,6 +317,228 @@ example (encUnit : Unit ↪ List Bool) (encFin3 : Fin 3 ↪ List Bool) :
       (ExactCSPSAT (Fin 3) (arityWithConsts neqArity) (semWithConsts neqSem))
       (ExactCSPSAT (Fin 3) neqArity neqSem) :=
   polyTimeReducible_core_with_constants encUnit encFin3 neqArity neqSem isCore_neq
+
+/-! ### Non-vacuity and boundary witnesses for `FiniteDomain.Hardness` -/
+
+/-- `K₃` with a twin fourth vertex (`3` behaves identically to `0`): non-core retracting onto a
+3-element core. -/
+private def twinK3Retract : Fin 4 → Fin 4
+  | ⟨3, _⟩ => 0
+  | x => x
+
+private def twinK3Sem : Unit → List (Fin 4) → Bool
+  | (), [a, b] => twinK3Retract a != twinK3Retract b
+  | (), _ => false
+
+private theorem twinK3Retract_idem (x : Fin 4) :
+    twinK3Retract (twinK3Retract x) = twinK3Retract x := by
+  revert x; decide
+
+private theorem hasPolymorphism_twinK3Retract :
+    CSP.HasPolymorphism neqArity twinK3Sem (fun x : Fin 1 → Fin 4 ↦ twinK3Retract (x 0)) := by
+  intro r a ha
+  cases r
+  have h0 := CSP.mem_relation_iff.mp (ha 0)
+  rw [CSP.mem_relation_iff, show List.ofFn (fun i ↦ twinK3Retract (a 0 i)) =
+      (List.ofFn (a 0)).map twinK3Retract by rw [List.map_ofFn]; rfl]
+  rcases List.length_eq_two.mp (by rw [List.length_ofFn]; rfl : (List.ofFn (a 0)).length = 2) with
+    ⟨x, y, hxy⟩
+  rw [hxy] at h0 ⊢
+  simpa [twinK3Sem, twinK3Retract_idem] using h0
+
+-- Non-core witness: `twinK3Sem` is not a core because `twinK3Retract` is a non-injective
+-- endomorphism (`twinK3Retract 0 = twinK3Retract 3`).
+example : ¬ IsCore neqArity twinK3Sem := by
+  intro hcore
+  have h03 : (0 : Fin 4) = 3 := (hcore twinK3Retract hasPolymorphism_twinK3Retract).1 rfl
+  exact absurd h03 (by decide)
+
+-- Explicit idempotent core retraction witness on `twinK3Sem`: `twinK3Retract` is idempotent,
+-- preserves `twinK3Sem`, and its 3-element range `{0, 1, 2}` is a core.
+example :
+    CSP.HasPolymorphism neqArity twinK3Sem (fun x : Fin 1 → Fin 4 ↦ twinK3Retract (x 0)) ∧
+    (∀ x : Fin 4, twinK3Retract (twinK3Retract x) = twinK3Retract x) ∧
+    IsCore neqArity (restrictSem twinK3Sem (Set.range twinK3Retract)) := by
+  refine ⟨hasPolymorphism_twinK3Retract, twinK3Retract_idem, ?_⟩
+  intro e he
+  have hinj : Function.Injective e := by
+    intro x y hxy
+    by_contra hne
+    obtain ⟨ax, hax⟩ := x.property
+    obtain ⟨ay, hay⟩ := y.property
+    have hne' : twinK3Retract x.val ≠ twinK3Retract y.val := by
+      rw [← hax, ← hay, twinK3Retract_idem, twinK3Retract_idem]
+      intro h
+      exact hne (Subtype.ext (hax.symm.trans (h.trans hay)))
+    have hmem : (fun i : Fin (neqArity ()) ↦ if i.val = 0 then x else y) ∈
+        CSP.relation neqArity (restrictSem twinK3Sem (Set.range twinK3Retract)) () := by
+      rw [CSP.mem_relation_iff]
+      simp [neqArity, restrictSem, twinK3Sem, List.ofFn_succ, hne']
+    have hres := CSP.mem_relation_iff.mp
+      (he () (fun _ i ↦ if i.val = 0 then x else y) (fun _ ↦ hmem))
+    simp [neqArity, restrictSem, twinK3Sem, List.ofFn_succ, hxy] at hres
+  exact ⟨hinj, Finite.surjective_of_injective hinj⟩
+
+-- Negative boundary witness: binary equality `eqSem` on `Fin 3` fails the projection-quotient
+-- hypothesis `hproj` of `npComplete_of_proj_quotient_on_core` because any core image has size ≤ 1,
+-- so no `ProjQuotient` exists (in particular no surjective `Q.coord : Q.dom → Bool`).
+example : ¬ ∃ r : Fin 3 → Fin 3,
+    CSP.HasPolymorphism neqArity eqSem (fun x : Fin 1 → Fin 3 ↦ r (x 0)) ∧
+    IsCore neqArity (restrictSem eqSem (Set.range r)) ∧
+    Nonempty (ProjQuotient (arityWithConsts neqArity)
+      (@semWithConsts (Set.range r) Unit (Classical.decEq _)
+        (restrictSem eqSem (Set.range r)))) := by
+  rintro ⟨r, _, hcore, ⟨Q⟩⟩
+  obtain ⟨s₀, hs₀⟩ := Q.surj false
+  obtain ⟨s₁, hs₁⟩ := Q.surj true
+  have hne : s₀ ≠ s₁ := fun heq ↦ by
+    rw [heq, hs₁] at hs₀
+    exact Bool.false_ne_true hs₀.symm
+  have hvalNe : s₀.val ≠ s₁.val := fun heq ↦ hne (Subtype.ext heq)
+  obtain ⟨i, hi⟩ : ∃ i : Fin Q.dim, s₀.val i ≠ s₁.val i := by
+    by_contra hall; push Not at hall; exact hvalNe (funext hall)
+  have hconst : CSP.HasPolymorphism neqArity (restrictSem eqSem (Set.range r))
+      (fun _ : Fin 1 → Set.range r ↦ s₀.val i) := by
+    intro u _ _
+    cases u
+    rw [CSP.mem_relation_iff]
+    simp [neqArity, restrictSem, eqSem, List.ofFn_succ]
+  exact hi ((hcore (fun _ ↦ s₀.val i) hconst).1 rfl).symm
+
+-- Positive witness: `SelfDualThreeSAT` satisfies the projection-quotient hypothesis `hproj` of
+-- `npComplete_of_proj_quotient_on_core` (`r = id`, `dim = 1`, `dom = Set.univ`,
+-- `coord t = (t.val 0).val`).
+private theorem not_hasSchaefer_selfDualThreeSAT :
+    ¬ CSP.HasSchaeferPolymorphism SelfDualThreeSAT.arity SelfDualThreeSAT.sem := by
+  rintro (h | h | h | h | h | h)
+  · have hbad : SelfDualThreeSAT.sem ⟨true, true, true⟩
+        (List.ofFn fun _ : Fin 4 ↦ false) = true :=
+      h ⟨true, true, true⟩ (fun _ ↦ ![false, true, false, false]) (fun _ ↦ by
+        dsimp only [CSP.relation, Set.mem_ofPred_eq]; decide)
+    exact Bool.false_ne_true hbad
+  · have hbad : SelfDualThreeSAT.sem ⟨true, true, true⟩
+        (List.ofFn fun _ : Fin 4 ↦ true) = true :=
+      h ⟨true, true, true⟩ (fun _ ↦ ![false, true, false, false]) (fun _ ↦ by
+        dsimp only [CSP.relation, Set.mem_ofPred_eq]; decide)
+    exact Bool.false_ne_true hbad
+  · have hbad : SelfDualThreeSAT.sem ⟨true, true, true⟩
+        (List.ofFn fun i : Fin 4 ↦
+          (![false, true, false, false] i) && (![false, false, true, false] i)) = true :=
+      h ⟨true, true, true⟩
+        (fun j ↦ if j = 0 then ![false, true, false, false] else ![false, false, true, false])
+        (fun j ↦ by rw [CSP.mem_relation_iff]; fin_cases j <;> decide)
+    exact Bool.false_ne_true hbad
+  · have hbad : SelfDualThreeSAT.sem ⟨false, false, false⟩
+        (List.ofFn fun i : Fin 4 ↦
+          (![false, false, true, true] i) || (![false, true, false, true] i)) = true :=
+      h ⟨false, false, false⟩
+        (fun j ↦ if j = 0 then ![false, false, true, true] else ![false, true, false, true])
+        (fun j ↦ by rw [CSP.mem_relation_iff]; fin_cases j <;> decide)
+    exact Bool.false_ne_true hbad
+  · have hbad : SelfDualThreeSAT.sem ⟨true, true, true⟩
+        (List.ofFn fun i : Fin 4 ↦ Cslib.majority 3 fun j : Fin 3 ↦
+          match j with
+          | ⟨0, _⟩ => ![false, true, false, false] i
+          | ⟨1, _⟩ => ![false, false, true, false] i
+          | ⟨2, _⟩ => ![false, false, false, true] i) = true :=
+      h ⟨true, true, true⟩
+        (fun j ↦ match j with
+          | ⟨0, _⟩ => ![false, true, false, false]
+          | ⟨1, _⟩ => ![false, false, true, false]
+          | ⟨2, _⟩ => ![false, false, false, true])
+        (fun j ↦ by rw [CSP.mem_relation_iff]; fin_cases j <;> decide)
+    exact Bool.false_ne_true hbad
+  · have hbad : SelfDualThreeSAT.sem ⟨true, true, true⟩
+        (List.ofFn fun i : Fin 4 ↦ Cslib.parity 3 fun j : Fin 3 ↦
+          match j with
+          | ⟨0, _⟩ => ![false, true, true, false] i
+          | ⟨1, _⟩ => ![false, true, false, true] i
+          | ⟨2, _⟩ => ![false, false, true, true] i) = true :=
+      h ⟨true, true, true⟩
+        (fun j ↦ match j with
+          | ⟨0, _⟩ => ![false, true, true, false]
+          | ⟨1, _⟩ => ![false, true, false, true]
+          | ⟨2, _⟩ => ![false, false, true, true])
+        (fun j ↦ by rw [CSP.mem_relation_iff]; fin_cases j <;> decide)
+    exact Bool.false_ne_true hbad
+
+private theorem isCore_selfDualThreeSAT_range_id :
+    IsCore SelfDualThreeSAT.arity (restrictSem SelfDualThreeSAT.sem (Set.range id)) := by
+  intro e he
+  let eB : Bool → Bool := fun b ↦ (e ⟨b, ⟨b, rfl⟩⟩).val
+  have heB : CSP.HasPolymorphism SelfDualThreeSAT.arity SelfDualThreeSAT.sem
+      (fun x : Fin 1 → Bool ↦ eB (x 0)) := by
+    intro s a ha
+    have hres := he s (fun j i ↦ ⟨a j i, ⟨a j i, rfl⟩⟩) fun j ↦ by
+      rw [CSP.mem_relation_iff]
+      simpa [restrictSem, List.map_ofFn, Function.comp_def] using CSP.mem_relation_iff.mp (ha j)
+    rw [CSP.mem_relation_iff] at hres ⊢
+    simpa [restrictSem, List.map_ofFn, Function.comp_def, eB] using hres
+  have hinj : Function.Injective e := by
+    intro x y hxy
+    by_contra hne
+    have hxv : x.val ≠ y.val := fun h ↦ hne (Subtype.ext h)
+    have heq : eB false = eB true := by
+      have hval := congrArg Subtype.val hxy
+      rcases x with ⟨_ | _, _⟩ <;> rcases y with ⟨_ | _, _⟩
+      · exact absurd rfl hxv
+      · exact hval
+      · exact hval.symm
+      · exact absurd rfl hxv
+    have hconst : CSP.HasPolymorphism SelfDualThreeSAT.arity SelfDualThreeSAT.sem
+        (fun _ : Fin 1 → Bool ↦ eB false) := by
+      have hfun : (fun x : Fin 1 → Bool ↦ eB (x 0)) = (fun _ : Fin 1 → Bool ↦ eB false) := by
+        funext a; cases a 0
+        · rfl
+        · exact heq.symm
+      rwa [hfun] at heB
+    cases hval : eB false
+    · exact not_hasSchaefer_selfDualThreeSAT (Or.inl (hval ▸ hconst))
+    · exact not_hasSchaefer_selfDualThreeSAT (Or.inr (Or.inl (hval ▸ hconst)))
+  exact ⟨hinj, Finite.surjective_of_injective hinj⟩
+
+example : NPComplete SelfDualThreeSAT.enc
+    (ExactCSPSAT Bool SelfDualThreeSAT.arity SelfDualThreeSAT.sem) := by
+  refine npComplete_of_proj_quotient_on_core SelfDualThreeSAT.encSign
+    SelfDualThreeSAT.arity SelfDualThreeSAT.sem ?_
+  refine ⟨id, fun _ ↦ isPolymorphism_projection (0 : Fin 1) _,
+    isCore_selfDualThreeSAT_range_id, ⟨{
+      dim := 1
+      dom := Set.univ
+      inv := fun _ _ _ _ _ _ ↦ Set.mem_univ _
+      coord := fun t ↦ (t.val 0).val
+      surj := fun b ↦ ⟨⟨fun _ ↦ ⟨b, ⟨b, rfl⟩⟩, Set.mem_univ _⟩, rfl⟩
+      proj := ?_
+    }⟩⟩
+  intro m hm f hf
+  let fB : (Fin m → Bool) → Bool := fun a ↦ (f (fun j ↦ ⟨a j, ⟨a j, rfl⟩⟩)).val
+  have hfB : CSP.HasPolymorphism SelfDualThreeSAT.arity SelfDualThreeSAT.sem fB := by
+    intro s a ha
+    have hres := hf (Sum.inl s) (fun j i ↦ ⟨a j i, ⟨a j i, rfl⟩⟩) fun j ↦ by
+      rw [CSP.mem_relation_iff]
+      simpa [arityWithConsts, semWithConsts, restrictSem, List.map_ofFn, Function.comp_def] using
+        CSP.mem_relation_iff.mp (ha j)
+    rw [CSP.mem_relation_iff] at hres ⊢
+    simpa [arityWithConsts, semWithConsts, restrictSem, List.map_ofFn, Function.comp_def, fB]
+      using hres
+  have hfFalse : fB (fun _ ↦ false) = false := by
+    have hres := hf (Sum.inr ⟨false, ⟨false, rfl⟩⟩)
+      (fun _ _ ↦ ⟨false, ⟨false, rfl⟩⟩) (fun _ ↦ by
+        rw [CSP.mem_relation_iff]
+        simp [arityWithConsts, semWithConsts, List.ofFn_succ])
+    rw [CSP.mem_relation_iff] at hres
+    have hEq : f (fun _ ↦ ⟨false, ⟨false, rfl⟩⟩) = ⟨false, ⟨false, rfl⟩⟩ := by
+      simpa [arityWithConsts, semWithConsts, List.ofFn_succ] using hres
+    exact congrArg Subtype.val hEq
+  obtain ⟨idx, hproj | hneg⟩ :=
+    CSP.projection_or_negation_of_not_hasSchaeferPolymorphism
+      SelfDualThreeSAT.arity SelfDualThreeSAT.sem not_hasSchaefer_selfDualThreeSAT hm hfB
+  · exact ⟨idx, fun xs ↦ by
+      have := congrFun hproj (fun j ↦ ((xs j).val 0).val)
+      simpa [applySubpow, fB] using this⟩
+  · have := congrFun hneg (fun _ : Fin m ↦ false)
+    rw [hfFalse] at this
+    exact (Bool.false_ne_true this).elim
 
 end CslibFrontierTests.FiniteDomainCSP
 end Section_FiniteDomainCSP

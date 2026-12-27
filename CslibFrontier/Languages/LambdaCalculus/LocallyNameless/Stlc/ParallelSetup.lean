@@ -57,12 +57,18 @@ def setup (layout : InferenceLayout n M) (label : Program P) : Program P :=
 @[expose] def setupLimit (n M : ℕ) (cc : Usage) : Usage :=
   ⟨100 + cc.time, 15 + 199 * n + cc.work, max (M + 32 * n + 2) cc.liveWords⟩
 
+/-- All cells potentially used by inference. The compiler need only be
+allowed to change its output. The packed solver has its own workspace. -/
+@[expose] def writes (layout : InferenceLayout n M)
+    (kernels : layout.finish.round.Kernels rule P w) :=
+  Set.range layout.compiler.output.cell ∪ layout.finish.workspace kernels
+
 private theorem initial_spec (round : RoundLayout (3 * n) (2 * n) M)
     (lanes : 16 * (n + 1) ≤ P) (kernels : round.Kernels rule P w)
     {rows : Fin n → ScopedRow n} {mem : Memory M w} (Base : Type*)
     (width : M ≤ 2 ^ w) (stored : Materialized round rows mem) :
     (round.graph.components.initialize.seq kernels.labeling.code).FramedSpec
-      rule mem (Set.range round.graph.static.cell)ᶜ
+      rule mem kernels.writes
       ((ComponentLabeling.initializationLimit (3 * n) (2 * n) M).thenDo kernels.labeling.limit)
       (fun m => ∃ label, round.graph.components.ReadsFlatLabels m label ∧
         Setoid.ker label = (graph Base rows).rounds (requests rows) 0) := by
@@ -84,12 +90,9 @@ private theorem initial_spec (round : RoundLayout (3 * n) (2 * n) M)
     exact ⟨Fin.isLt _, Fin.isLt _⟩
   refine (kernels.labeling.run_from_edges (by omega) (by omega) width mem separate endpoints
     bounded).mono ?_ le_rfl ?_
-  · rintro a ((l | f) | s) h
-    · exact Set.disjoint_left.mp kernels.labeling_safe (.inl l) (.inl h)
-    · exact Set.disjoint_left.mp (Block.cells_disjoint_of_before (by
-        dsimp [ChildRequests.Layout.static, ChildRequests.Layout.components]
-        omega)) h f
-    · exact Set.disjoint_left.mp kernels.labeling_safe (.inr s) (.inl h)
+  · intro a
+    simp only [RoundLayout.Kernels.writes, ChildRequests.Layout.outputs, Set.mem_union]
+    tauto
   · rintro m ⟨label, reads, partition⟩
     refine ⟨label, reads, partition.trans (congrArg EqvGen.setoid ?_)⟩
     funext x y
@@ -103,16 +106,16 @@ theorem setup_spec (layout : InferenceLayout n M) {rows : Fin n → ScopedRow n}
     (memory : Memory M w) (encoding : layout.compiler.Encodes memory rows)
     (width : M ≤ 2 ^ w) (Base : Type*) :
     let round := layout.finish.round
-    (layout.setup kernels.labeling.code).FramedSpec rule memory Set.univ
+    (layout.setup kernels.labeling.code).FramedSpec rule memory (layout.writes kernels)
       (setupLimit n M kernels.labeling.limit) (fun m => ∃ label,
         round.graph.components.ReadsFlatLabels m label ∧
         Setoid.ker label = (graph Base rows).rounds (requests rows) 0 ∧
         round.StaticReads (packedInputs rows label (fun _ => 0)) (tag rows) m ∧
         (m round.running).val = 1 ∧ (m round.clash).val = 0) := by
   let round := layout.finish.round
-  obtain ⟨compiled, compile, _, cost, emits⟩ :=
+  obtain ⟨compiled, compile, fc, cost, emits⟩ :=
     layout.compiler.program_spec memory rows (by omega : n ≤ P) encoding width rule
-  obtain ⟨table, pack, _, pc, stored⟩ :=
+  obtain ⟨table, pack, fp, pc, stored⟩ :=
     materialize_spec round (P := P) (by unfold materializedWords; omega) width emits rule
   obtain ⟨labeled, init, frame, lc, label, reads, partition⟩ :=
     initial_spec round lanes kernels Base width stored
@@ -130,7 +133,16 @@ theorem setup_spec (layout : InferenceLayout n M) {rows : Fin n → ScopedRow n}
   have data := stored.data label (fun _ => 0)
   have run := Program.run_seq (Program.run_seq (Program.run_seq compile pack) init)
     (Program.run_seq hr hs)
-  refine ⟨_, run, fun a ha => (ha (Set.mem_univ a)).elim,
+  have packSub : Set.range (materializedBlock round).cell ⊆ layout.finish.workspace kernels :=
+    fun a h => .inl (le_trans (Nat.le_add_right ..)
+      (((materializedBlock round).mem_range_cell a).mp h).1)
+  have statusSub : ({round.clash} ∪ {round.running} : Set (Fin M)) ⊆ kernels.writes := by
+    intro a
+    simp only [RoundLayout.Kernels.writes, Set.mem_union, Set.mem_insert_iff, Set.mem_singleton_iff]
+    tauto
+  have modified := (fp.mono packSub).trans
+    ((frame.trans ((fr.union fs).mono statusSub)).mono (layout.finish.saturate_within kernels))
+  refine ⟨_, run, fc.union modified,
     (Usage.thenDo_mono (Usage.thenDo_mono (Usage.thenDo_mono cost pc) lc)
       (Usage.thenDo_mono rc sc)).trans ?_,
     label, ⟨?_, reads.2⟩, partition, data.preserved ?_, readyBit, ?_⟩
@@ -139,8 +151,7 @@ theorem setup_spec (layout : InferenceLayout n M) {rows : Fin n → ScopedRow n}
     omega
   · intro i
     exact (congrArg Subtype.val (kept (.inl ⟨i, rfl⟩))).trans (reads.1 i)
-  · simp only [Modifies, compl_compl] at frame
-    exact fun _ h => (kept (.inr h)).trans (frame h)
+  · exact fun _ h => (kept (.inr h)).trans (frame.eqOn kernels.static_safe h)
   · rw [fs (x := round.clash) (ne_of_gt (show round.running < round.clash from round.clashAfter))]
     exact resetBit
 

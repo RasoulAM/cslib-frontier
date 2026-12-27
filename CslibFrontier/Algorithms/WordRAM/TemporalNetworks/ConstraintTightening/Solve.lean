@@ -25,7 +25,7 @@ in full pay for its memory operations
 namespace Cslib.Algorithms.WordRAM.ConstraintTightening
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization
 open TemporalNetworks.IncrementalPathConsistency (localRun tightenLocal)
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 open EntryRemoval (HT rd wr cl Bd bd_zero Room cle cadd_eq cle_eq)
 open Cslib.ForMathlib.Nat (pairSwap pairSwap_lt_two_mul)
 

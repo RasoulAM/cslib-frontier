@@ -9,6 +9,8 @@ module
 
 import CslibFrontier.Languages.Probabilistic.QueryCount
 import CslibFrontier.Languages.Probabilistic.QueryCount.Demand
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Potential
 import CslibFrontier.Foundations.Control.Monad.FindM
 import CslibFrontier.Languages.Probabilistic.Traverse.FindM
 import CslibFrontier.Languages.Probabilistic.QueriesWith.Cost
@@ -19,7 +21,9 @@ import Mathlib.Data.Fintype.BigOperators
 
 Exercises off-diagonal channel demand matrices and composition, and checks `List.findM?`,
 `List.findSomeM?`, `OracleComp.queriesWith`, and `IsCostBounded` boundary and attainment cases
-under `module` encapsulation.
+under `module` encapsulation. Also checks `ProbOracleComp.IsQueryBoundedBy` and
+`ProbOracleComp.simulateState_isCostBounded_potential` tightness, off-diagonal stateful matrix
+transfer, and scoped `grind` witnesses.
 -/
 
 set_option linter.privateModule false
@@ -230,5 +234,122 @@ example (o₂ : ℕ → Bool) :
   rw [h1]
   simp only [↓reduceIte, List.append_nil]
   rfl
+
+/-! ### Per-tag vector query budgets and stateful potential bounds -/
+
+namespace QueryBoundedBy
+
+open Cslib.ProbOracleComp (tagCost IsQueryBoundedBy isQueryBoundedBy_map_iff simulateState
+  simulateState_query simulateState_isCostBounded_potential)
+open scoped Cslib.ProbOracleComp
+
+private inductive CounterQ | inc
+private abbrev counterSpec : CounterQ → Type := fun _ => ℕ
+
+private inductive TableQ | put (k v : ℕ) | get (k : ℕ)
+private abbrev tableSpec : TableQ → Type
+  | .put _ _ => Unit
+  | .get _ => Option ℕ
+
+private inductive OuterQ | store (k : ℕ) | peek (k : ℕ)
+private abbrev outerSpec : OuterQ → Type := fun _ => Option ℕ
+
+private def innerTag : CounterQ ⊕ TableQ → Bool := Sum.elim (fun _ => false) (fun _ => true)
+private def outerTag : OuterQ → Bool | .store _ => false | .peek _ => true
+
+private def wrapperHandler :
+    (q : OuterQ) → StateT ℕ (ProbOracleComp (counterSpec ⊕ₒ tableSpec)) (outerSpec q)
+  | .store k => do
+    let _ ← StateT.lift (ProbOracleComp.query (spec := counterSpec ⊕ₒ tableSpec) (.inl .inc))
+    let c ← StateT.lift (ProbOracleComp.query (spec := counterSpec ⊕ₒ tableSpec) (.inl .inc))
+    let _ ← StateT.lift
+      (ProbOracleComp.query (spec := counterSpec ⊕ₒ tableSpec) (.inr (.put k c)))
+    let writes ← get
+    set (writes + 1)
+    return some c
+  | .peek k =>
+    StateT.lift (ProbOracleComp.query (spec := counterSpec ⊕ₒ tableSpec) (.inr (.get k)))
+
+private def wrapperMatrix : Bool → Bool → ℕ
+  | false, false => 2
+  | false, true => 1
+  | true, false => 0
+  | true, true => 1
+
+private def sampleClient : ProbOracleComp outerSpec (Option ℕ) := do
+  let _ ← ProbOracleComp.query (.store 7)
+  ProbOracleComp.query (.peek 7)
+
+private theorem sampleClient_bounded : IsQueryBoundedBy outerTag (fun _ => 1) sampleClient := by
+  simp [sampleClient, outerTag]
+
+-- Tightness: dropping either channel budget to `0` fails on `sampleClient`.
+example :
+    ¬ IsQueryBoundedBy outerTag (fun b => if b then 1 else 0) sampleClient ∧
+      ¬ IsQueryBoundedBy outerTag (fun b => if b then 0 else 1) sampleClient := by
+  simp [sampleClient, outerTag]
+
+-- Off-diagonal stateful matrix composition, `map`, scalar collapse, and weighted collapse.
+example :
+    let run := (simulateState wrapperHandler sampleClient).run 0
+    IsQueryBoundedBy innerTag (fun _ => 2) (Prod.fst <$> run) ∧
+      run.IsQueryBounded 4 ∧
+      IsCostBounded (Sum.elim (fun _ => 0) (fun q => if innerTag q then 5 else 1)) run 12 := by
+  intro run
+  have hstep : ∀ q s,
+      IsQueryBoundedBy innerTag (wrapperMatrix (outerTag q)) ((wrapperHandler q).run s) := by
+    intro q s
+    cases q <;> simp [wrapperHandler, outerTag, innerTag, wrapperMatrix]
+  have hvec : IsQueryBoundedBy innerTag (fun _ => 2) run :=
+    (sampleClient_bounded.simulateState wrapperHandler wrapperMatrix hstep 0).mono fun t => by
+      cases t <;> simp [wrapperMatrix]
+  refine ⟨(isQueryBoundedBy_map_iff ..).mpr hvec, by simpa using hvec.to_isQueryBounded, ?_⟩
+  simpa using hvec.to_isCostBounded (fun b => if b then 5 else 1)
+
+-- Cross-module scoped `grind` rules on `tagCost`.
+example (q : ℕ ⊕ OuterQ) (t : Bool) (k : ℕ) :
+    tagCost outerTag t q + 2 ≤ 3 ∧
+      tagCost outerTag t (.inl k) = 0 ∧
+      tagCost outerTag (outerTag (.store k)) (.inr (.store k)) = 1 := by
+  grind
+
+-- One-shot caching handler: non-unit cost `3` from `none`, `0` from `some v`, tight against `2`.
+private def onceHandler (_ : Unit) : StateT (Option ℕ) (ProbOracleComp (fun _ : Unit => ℕ)) ℕ := do
+  match ← get with
+  | some v => return v
+  | none =>
+    let v ← StateT.lift (ProbOracleComp.query ())
+    set (some v)
+    return v
+
+private theorem onceHandler_costBounded {α : Type} (A : ProbOracleComp (fun _ : Unit => ℕ) α)
+    (s₀ : Option ℕ) :
+    IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 3))
+      ((simulateState onceHandler A).run s₀) (if s₀.isSome then 0 else 3) := by
+  refine simulateState_isCostBounded_potential onceHandler (fun s => if s.isSome then 0 else 3)
+    (fun _ s cont hcont => ?_) A s₀
+  cases s with
+  | some v => simpa [onceHandler] using hcont (v, some v)
+  | none =>
+    simp only [onceHandler, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set,
+      StateT.run_pure, bind_assoc, pure_bind, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    exact (IsCostBounded.liftBind_iff (q := Sum.inr ())).mpr
+      ⟨le_rfl, fun v => (hcont (v, some v)).mono (by simp)⟩
+
+example {α : Type} (A : ProbOracleComp (fun _ : Unit => ℕ) α) (v : ℕ) :
+    IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 3))
+      ((simulateState onceHandler A).run none) 3 ∧
+    IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 3))
+      ((simulateState onceHandler A).run (some v)) 0 ∧
+    ¬ IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 3))
+      ((simulateState onceHandler
+        (ProbOracleComp.query (spec := fun _ : Unit => ℕ) ())).run none) 2 := by
+  refine ⟨onceHandler_costBounded A none, onceHandler_costBounded A (some v), fun h => ?_⟩
+  simp only [simulateState_query, onceHandler, StateT.run_bind, StateT.run_get, StateT.run_lift,
+    StateT.run_set, StateT.run_pure, bind_assoc, pure_bind] at h
+  have hle := ((IsCostBounded.liftBind_iff (q := Sum.inr ())).mp h).1
+  simp at hle
+
+end QueryBoundedBy
 
 end CslibFrontierTests.OracleChannelDemand

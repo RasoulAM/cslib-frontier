@@ -99,7 +99,7 @@ register_result "cyclic-dual-generator" where
     { paper := Roth2006, theorem := "Corollary 8.4", locator := "Ch. 8, §8.2, p. 247" }
   ]
   theorems := [
-    Cslib.Code.BerlekampMasseyBCHForney.cyclicDualSubmodule_eq_reciprocal
+    Cslib.Code.BerlekampMasseyBCHForney.orthogonal_cyclicCodeOfGen_eq_reciprocal
   ]
   review := .externalAgentReviewed
   reviewNote := "Outside agent codex-source-edemaine-19133 checked Roth, Introduction to Coding \

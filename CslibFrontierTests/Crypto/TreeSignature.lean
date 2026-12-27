@@ -126,6 +126,146 @@ example : echoTree.verify pk msg (signWithLeaf echo echoSeeded zeroCoins 2 key l
     true := by
   decide +kernel
 
+/-! ### Canonical public-key and signature framing regressions -/
+
+-- Positive witness at `n = 0`: canonical `[false] = encProd encUnary encBits (0, [])` accepts a
+-- canonical depth-1 signature.
+example :
+    encProd encUnary encBits (0, []) = [false] ∧
+      verify echo (· + 1) [false] [] (signWithLeaf echo echoSeeded zeroCoins 0 [] [false] []) =
+        true := by
+  decide +kernel
+
+/-- Unterminated trailing frame obtained from `delimit u` by flipping the closing `false` bit to
+`true`. -/
+private def malleateDelimit (u : List Bool) : List Bool :=
+  (u.flatMap fun b => [true, b]) ++ [true]
+
+private theorem undelimit_malleateDelimit : ∀ u : List Bool, undelimit (malleateDelimit u) = u
+  | [] => rfl
+  | b :: u => by
+    simpa only [malleateDelimit, List.flatMap_cons, List.cons_append, List.nil_append,
+      undelimit_true_cons_cons] using congrArg (b :: ·) (undelimit_malleateDelimit u)
+
+private theorem dropDelimited_malleateDelimit :
+    ∀ u : List Bool, dropDelimited (malleateDelimit u) = []
+  | [] => rfl
+  | b :: u => by
+    simpa only [malleateDelimit, List.flatMap_cons, List.cons_append, List.nil_append,
+      dropDelimited_true_cons_cons] using dropDelimited_malleateDelimit u
+
+private theorem frames_append_malleateDelimit {α : Type} (enc : α ↪ List Bool)
+    (cs : List α) (u : List Bool) :
+    frames (encList enc cs ++ malleateDelimit u) = cs.map enc ++ [u] := by
+  induction cs with
+  | nil =>
+    rw [encList_nil, List.nil_append, frames_of_ne_nil (by simp [malleateDelimit]),
+      undelimit_malleateDelimit, dropDelimited_malleateDelimit, frames_nil]
+    rfl
+  | cons a cs ih =>
+    rw [encList_cons, List.append_assoc, frames_delimit_append, ih, List.map_cons, List.cons_append]
+
+private theorem malleateDelimit_ne_delimit (u : List Bool) : malleateDelimit u ≠ delimit u := by
+  intro h
+  have htail := List.append_cancel_left (by simpa only [malleateDelimit, delimit] using h)
+  cases htail
+
+/-- Non-canonical signature encoding whose trailing certificate list frame is left unterminated with
+`[true]` instead of `[false]`. -/
+private def malleateCertsSig (leaf : List Bool) (cs : List (List Bool × List Bool))
+    (c : List Bool × List Bool) (last : List Bool) : List Bool :=
+  encProd encBits (encProd encBits encBits)
+    (leaf, encList (encProd encBits encBits) cs ++ malleateDelimit (encProd encBits encBits c),
+      last)
+
+-- Concrete malleation of the honest `n = 2` signature: `malleateCertsSig` is distinct from the
+-- honest signature, decodes identically under `signatureDecoder`, and is rejected by `verify`.
+example :
+    let honest := signWithLeaf echo echoSeeded zeroCoins 2 key leaf msg
+    let forged := malleateCertsSig leaf [([], encProd encUnary encBits (1, []))]
+      ([], encProd encUnary encBits (0, [])) (encProd encUnary encBits (1, msg))
+    forged ≠ honest ∧
+      signatureDecoder.decode forged = signatureDecoder.decode honest ∧
+      verify echo (· + 1) pk msg honest = true ∧
+      verify echo (· + 1) pk msg forged = false := by
+  decide +kernel
+
+-- Universal trailing-delimiter certificate malleation: for every scheme, depth, key, message, and
+-- nonempty certificate chain `cs ++ [c]`, `malleateCertsSig` decodes identically to
+-- `encodeSignature`, differs from it, and is rejected by `verify`.
+example (S : IndexedSignatureScheme) (depth : ℕ → ℕ) (pk msg leaf last : List Bool)
+    (cs : List (List Bool × List Bool)) (c : List Bool × List Bool) :
+    let forged := malleateCertsSig leaf cs c last
+    signatureDecoder.decode forged = (leaf, cs ++ [c], last) ∧
+      forged ≠ encodeSignature leaf (cs ++ [c]) last ∧
+      verify S depth pk msg forged = false := by
+  have hdec :
+      signatureDecoder.decode (malleateCertsSig leaf cs c last) = (leaf, cs ++ [c], last) := by
+    simp only [malleateCertsSig, signatureDecoder, Decoder.pair, Decoder.list, Decoder.bits,
+      encProd_apply, encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append, id_eq,
+      frames_append_malleateDelimit, List.map_append, List.map_map, List.map_singleton]
+    simp only [Function.comp_def, encProd_apply, encBits_apply, undelimit_delimit_append,
+      dropDelimited_delimit_append, Prod.mk.eta, List.map_id']
+  have hne : malleateCertsSig leaf cs c last ≠ encodeSignature leaf (cs ++ [c]) last := by
+    intro h
+    have h1 := congrArg (undelimit ∘ dropDelimited) h
+    simp only [Function.comp_apply, malleateCertsSig, encodeSignature, encProd_apply, encBits_apply,
+      dropDelimited_delimit_append, undelimit_delimit_append, encList_append, encList_cons,
+      encList_nil, List.append_nil] at h1
+    exact malleateDelimit_ne_delimit (encProd encBits encBits c) (List.append_cancel_left h1)
+  refine ⟨hdec, hne, ?_⟩
+  simp only [verify, hdec, beq_false_of_ne hne.symm, Bool.and_false, Bool.false_and]
+
+-- Universal unary public-key malleation (`n ≥ 1`): replacing `encUnary n` (`n` `true` bits) with
+-- `n` `false` bits decodes to the same `(n, rootPk)` pair, differs from the canonical key, and is
+-- rejected by `verify`.
+example (S : IndexedSignatureScheme) (depth : ℕ → ℕ) (n : ℕ) (hn : 1 ≤ n)
+    (rootPk msg sig : List Bool) :
+    let badPk := delimit (List.replicate n false) ++ rootPk
+    keyDecoder.decode badPk = (n, rootPk) ∧
+      badPk ≠ encProd encUnary encBits (n, rootPk) ∧
+      verify S depth badPk msg sig = false := by
+  have hdec : keyDecoder.decode (delimit (List.replicate n false) ++ rootPk) = (n, rootPk) := by
+    simp only [keyDecoder, Decoder.pair, Decoder.unary, Decoder.bits, undelimit_delimit_append,
+      dropDelimited_delimit_append, List.length_replicate, id_eq]
+  have hne : delimit (List.replicate n false) ++ rootPk ≠ encProd encUnary encBits (n, rootPk) := by
+    intro h
+    have hu := congrArg undelimit h
+    simp only [encProd_apply, encUnary_apply, encBits_apply, undelimit_delimit_append] at hu
+    rcases Nat.exists_eq_add_of_le hn with ⟨k, rfl⟩
+    simp only [Nat.add_comm 1 k, List.replicate_succ, List.cons.injEq] at hu
+    exact Bool.false_ne_true hu.1
+  refine ⟨hdec, hne, ?_⟩
+  simp only [verify, hdec, beq_false_of_ne hne.symm, Bool.false_and]
+
+-- Universal malformed `pk` and `sig` aliasing rejection: `[]` and `[true]` decode to `(0, [])`
+-- like `[false]` under `keyDecoder`, and `[]`, `[true]`, `[false]` all decode to `([], [], [])`
+-- under `signatureDecoder`, yet all of them are rejected by `verify`.
+example (S : IndexedSignatureScheme) (depth : ℕ → ℕ) (pk msg sig : List Bool) :
+    keyDecoder.decode [] = (0, []) ∧
+      keyDecoder.decode [true] = (0, []) ∧
+      verify S depth [] msg sig = false ∧
+      verify S depth [true] msg sig = false ∧
+      verify S depth pk msg [] = false ∧
+      verify S depth pk msg [true] = false ∧
+      verify S depth pk msg [false] = false := by
+  have hpkNil : (encProd encUnary encBits (keyDecoder.decode []) == []) = false := by
+    decide +kernel
+  have hpkTrue : (encProd encUnary encBits (keyDecoder.decode [true]) == [true]) = false := by
+    decide +kernel
+  have hsigNil : (let (l, c, s) := signatureDecoder.decode []
+      encodeSignature l c s == []) = false := by decide +kernel
+  have hsigTrue : (let (l, c, s) := signatureDecoder.decode [true]
+      encodeSignature l c s == [true]) = false := by decide +kernel
+  have hsigFalse : (let (l, c, s) := signatureDecoder.decode [false]
+      encodeSignature l c s == [false]) = false := by decide +kernel
+  refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [verify, hpkNil, Bool.false_and]
+  · simp only [verify, hpkTrue, Bool.false_and]
+  · simp only [verify, hsigNil, Bool.and_false, Bool.false_and]
+  · simp only [verify, hsigTrue, Bool.and_false, Bool.false_and]
+  · simp only [verify, hsigFalse, Bool.and_false, Bool.false_and]
+
 noncomputable example (S : IndexedSignatureScheme) : S.Seeded := S.seeded
 
 -- Exact word-layout preservation (`rfl`), `Inhabited`, `ext`, and `fun_prop` for `CertState`.

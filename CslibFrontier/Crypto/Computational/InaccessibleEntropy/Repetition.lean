@@ -10,14 +10,12 @@ module
 public import CslibFrontier.Computability.Probabilistic.UniformNat
 public import CslibFrontier.Crypto.Computational.InaccessibleEntropy.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.ReplaceRow
+import CslibFrontier.Crypto.Game.MultiGuess
 import CslibFrontier.Probability.BitString.List
 import CslibFrontier.Probability.Concentration
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Probability.Product
-import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -432,24 +430,16 @@ theorem repEscape_le_dyadicSize_mul_escape (t : ℕ → ℕ) {inLen₀ : ℕ →
       ProbComp.eval_bind, Cslib.BitString.eval_sampleList, ProbComp.eval_sampleDyadicIndex,
       ProbComp.eval_pure, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
     rw [PMF.bind_comm]
-  have hle_ennreal : lhsGame true ≤ (dyadicSize rCount : ℝ≥0∞) * rhsGame true := calc
-    lhsGame true
-      ≤ ∑ j ∈ range rCount, (μ.map (fun p => decide (rowPred j p.1 p.2))) true := by
-        rw [hlhs_eq]
-        refine (PMF.map_true_mono μ (F := fun p => (List.range rCount).any
-          (fun j => decide (rowPred j p.1 p.2))) fun p _ h => ?_).trans
-          (PMF.map_any_range_true_le_sum μ rCount fun j p => decide (rowPred j p.1 p.2))
-        obtain ⟨j, hj⟩ := hrow_witness p.1 p.2 (of_decide_eq_true h)
-        exact List.any_eq_true.mpr ⟨j.val, List.mem_range.mpr j.isLt, decide_eq_true hj⟩
-    _ = ∑ j ∈ range rCount, idxGame j true := by
-        simp_rw [← Fin.sum_univ_eq_sum_range, hj_eq]
-    _ ≤ ∑ k ∈ range (dyadicSize rCount), idxGame k true :=
-        sum_le_sum_of_subset (range_mono (lt_dyadicSize rCount).le)
-    _ = (dyadicSize rCount : ℝ≥0∞) * rhsGame true := by
-        rw [hrhs_eq, ← Fin.sum_univ_eq_sum_range]
-        simpa only [Fintype.card_fin] using
-          (PMF.card_mul_uniformOfFintype_bind_apply (α := Fin (dyadicSize rCount)) _ true).symm
-  rw [Game.coe_succProbability, Game.coe_succProbability]
-  ennreal_to_real using hle_ennreal
+  have : NeZero (dyadicSize rCount) := ⟨(dyadicSize_pos rCount).ne'⟩
+  have hle : Game.succProbability lhsGame ≤
+      (dyadicSize rCount : NNReal) * Game.succProbability rhsGame := by
+    rw [hlhs_eq, hrhs_eq]
+    exact Game.succProbability_map_le_mul_uniform_of_exists (lt_dyadicSize rCount).le μ
+      (fun j p => decide (rowPred j p.1 p.2)) idxGame
+      (fun p _ h =>
+        let ⟨j, hj⟩ := hrow_witness p.1 p.2 (of_decide_eq_true h)
+        ⟨j.val, j.isLt, decide_eq_true hj⟩)
+      (fun j hj => (congrArg Game.succProbability (hj_eq ⟨j, hj⟩)).le)
+  exact_mod_cast hle
 
 end Cslib.Crypto

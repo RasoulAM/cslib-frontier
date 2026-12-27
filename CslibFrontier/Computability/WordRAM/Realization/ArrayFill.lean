@@ -41,40 +41,51 @@ to show that the first write pays for the enclosing loop iteration. -/
   let _ ← iterate fillConstStep (base, val) count 0
   pure ()
 
-private theorem realizes_fillConstStep :
-    Realizes .exact fillConstStep WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_fillConstStep :
+    RealizesBounded .exact fillConstStep WordEncoding.encode WordEncoding.encode
       (fun w d _ => Fits w (d.1.1 + d.2) ∧ Fits w (d.2 + 1)) (fun _ _ => 0) := by
   unfold fillConstStep
   realize
   · exact h.1
   · exact h.2
 
+private theorem realizesBounded_fillConstProg_of_fits :
+    RealizesBounded .exact (fun ((base, val), count) => fillConstProg base val count)
+      WordEncoding.encode WordEncoding.encode
+      (fun w ((base, _), count) _ => Fits w (base + count)) (fun _ _ => 0) := by
+  unfold fillConstProg
+  realize [realizesBounded_fillConstStep]
+  rcases d with ⟨⟨base, val⟩, count⟩
+  refine iterationSafe_of_stepInv _ _ w _
+    (fun rem (idx : ℕ) _ => idx + rem = count) ?_ (Nat.zero_add _)
+  intro rem idx t hsum
+  dsimp only [fillConstStep] at h ⊢
+  simp only [client_simps]
+  exact ⟨⟨by fits, by fits⟩, by omega⟩
+
 /-- Realization with a word-size bound on the endpoint of the range. The memory allocation
 requirement is supplied by history admissibility. -/
 theorem realizes_fillConstProg_of_fits :
     Realizes .exact (fun ((base, val), count) => fillConstProg base val count)
       WordEncoding.encode WordEncoding.encode
-      (fun w ((base, _), count) _ => Fits w (base + count)) (fun _ _ => 0) := by
-  have hraw : Realizes .exact (fun d : (ℕ × ℕ) × ℕ => fillConstProg d.1.1 d.1.2 d.2)
+      (fun w ((base, _), count) _ => Fits w (base + count)) (fun _ _ => 0) :=
+  realizesBounded_fillConstProg_of_fits.toRealizes
+
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for an allocated range, with
+`work = 0`. -/
+theorem realizesBounded_fillConstProg :
+    RealizesBounded .exact (fun ((base, val), count) => fillConstProg base val count)
       WordEncoding.encode WordEncoding.encode
-      (fun w d _ => Fits w (d.1.1 + d.2)) (fun _ _ => 0) := by
-    unfold fillConstProg
-    realize [realizes_fillConstStep]
-    refine iterationSafe_of_stepInv _ _ w _
-      (fun rem (idx : ℕ) _ => idx + rem = d.2) ?_ (Nat.zero_add _)
-    intro rem idx t hsum
-    dsimp only [fillConstStep]
-    simp only [client_simps]
-    exact ⟨⟨h.of_le (by omega), h.of_le (by omega)⟩, by omega⟩
-  exact hraw.congr (fun ⟨⟨_, _⟩, _⟩ => rfl)
+      (fun _ ((base, _), count) s => base + count ≤ s.frontier) (fun _ _ => 0) :=
+  realizesBounded_fillConstProg_of_fits.consequence
+    (fun _ ⟨⟨_, _⟩, _⟩ _ _ hwf h => hwf.frontier_fits.of_le h) (fun _ _ => le_rfl)
 
 /-- Uniform `Realizes .exact` certificate for an allocated range, with `work = 0`. -/
 theorem realizes_fillConstProg :
     Realizes .exact (fun ((base, val), count) => fillConstProg base val count)
       WordEncoding.encode WordEncoding.encode
       (fun _ ((base, _), count) s => base + count ≤ s.frontier) (fun _ _ => 0) :=
-  realizes_fillConstProg_of_fits.consequence
-    (fun _ ⟨⟨_, _⟩, _⟩ _ _ hwf h => hwf.frontier_fits.of_le h) (fun _ _ => le_rfl)
+  realizesBounded_fillConstProg.toRealizes
 
 private theorem fillConstProg_effect (base val count : ℕ) (s : Memory.State) :
     let t := (Memory.spec 0).clientState s (fillConstProg base val count)

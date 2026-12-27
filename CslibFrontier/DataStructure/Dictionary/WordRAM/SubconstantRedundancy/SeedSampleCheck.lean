@@ -41,8 +41,8 @@ Section 5.5, Algorithm 4, `arXiv:2310.20536v1`):
 
 ## Main results
 
-* `realizes_checkNodeSeed`: parameter-free `Realizes .exact` (`work = 0`) certificate for
-  `checkNodeSeedGenProg`.
+* `realizesBounded_checkNodeSeed`: parameter-free `RealizesBounded .exact` (`work = 0`) certificate
+  for `checkNodeSeedGenProg`.
 * `checkNodeSeed_spec`: full functional, frame, safety, and `memoryCost` specification of
   `checkNodeSeedGenProg`.
 
@@ -286,17 +286,19 @@ private def wireCoord {f : NodeSeedCheckEnv → ℕ} (k : Fin 57)
 private def wRs : Wire NodeSeedCheckEnv.rs := ⟨_, fun e j => (encNodeSeedCheckEnv_rs e j).symm⟩
 private def wCnt : Wire NodeSeedCheckEnv.cnt := ⟨_, fun e j => (encNodeSeedCheckEnv_cnt e j).symm⟩
 
-private theorem realizes_loop_from_zero {step : NodeSeedCheckEnv × ℕ → Memory.Prog ℕ}
+private theorem realizesBounded_loop_from_zero {step : NodeSeedCheckEnv × ℕ → Memory.Prog ℕ}
     {StepPre : ℕ → NodeSeedCheckEnv × ℕ → Memory.State → Prop}
-    (hstep : Realizes .exact step WordEncoding.encode WordEncoding.encode StepPre (fun _ _ => 0))
+    (hstep : RealizesBounded .exact step WordEncoding.encode WordEncoding.encode
+      StepPre (fun _ _ => 0))
     (hcost : ∀ x s, 1 ≤ memoryCost (step x) s) :
-    Realizes .exact (fun e : NodeSeedCheckEnv => iterate step e e.rs.len 0)
+    RealizesBounded .exact (fun e : NodeSeedCheckEnv => iterate step e e.rs.len 0)
       WordEncoding.encode WordEncoding.encode
       (fun w e s => iterationSafe step StepPre w e e.rs.len 0 s) (fun _ _ => 0) := by
-  have hloop := Realizes.iterate₀ WordEncoding.encode WordEncoding.encode hstep hcost
-  exact ((Wire.bindConst 0
-    ((Wire.id.prod (wireCoord 16 encNodeSeedCheckEnv_coord_16).liftFst).realizes hloop)).congr
-    fun _ => rfl).consequence (fun w _ _ _ _ h => ⟨Nat.two_pow_pos w, h⟩) fun _ _ => le_rfl
+  have hloop := RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode hstep hcost
+  exact ((Wire.bindConstBounded 0
+    ((Wire.id.prod (wireCoord 16 encNodeSeedCheckEnv_coord_16).liftFst).realizesBounded
+      hloop)).congr fun _ => rfl).consequence
+    (fun w _ _ _ _ h => ⟨Nat.two_pow_pos w, h⟩) fun _ _ => le_rfl
 
 private theorem NodeSeedCheckValid.w_pos {P : TreeSchedule} {ℓ w totalBits nodeBitOff clmulBase
     scratchBase n_clmul : ℕ} {e : NodeSeedCheckEnv} {s : Memory.State}
@@ -379,10 +381,11 @@ private def FillIdArrStepPre (w : ℕ) : NodeSeedCheckEnv × ℕ → Memory.Stat
   | (e, i), s => ∃ P ℓ totalBits nodeBitOff clmulBase scratchBase n_clmul,
     NodeSeedCheckValid P ℓ w totalBits nodeBitOff clmulBase scratchBase n_clmul e s ∧ i < e.rs.len
 
-private theorem realizes_fillIdArrStep : Realizes .exact fillIdArrStepProg
+private theorem realizesBounded_fillIdArrStep : RealizesBounded .exact fillIdArrStepProg
     (WordEncoding.encode (α := NodeSeedCheckEnv × ℕ)) (WordEncoding.encode (α := ℕ))
     FillIdArrStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_idCompressorGen, realizes_writePackedGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_idCompressorGen,
+    realizesBounded_writePackedGen]
   all_goals rcases d with ⟨e, i⟩
   all_goals obtain ⟨P, ℓ, totalBits, nodeBitOff, clmulBase, scratchBase, n_clmul, hv, hi⟩ := h
   · exact hv.hr.hfit_tb.of_le (hv.step_item_bounds hi).1.le
@@ -614,11 +617,11 @@ private theorem innerRouterCnt_step_safe {w : ℕ} {e : NodeSeedCheckEnv} {i : �
   exact (Nat.add_one_le_iff.mpr ((hv.hcnt_sb ▸ hcnt_le _ hb_lt).trans_lt hi)).trans_lt
     (hv.hcnt_len.trans_le (Nat.pow_le_pow_right two_pos hcbw))
 
-private theorem realizes_innerRouterCntStep : Realizes .exact innerRouterCntStepProg
+private theorem realizesBounded_innerRouterCntStep : RealizesBounded .exact innerRouterCntStepProg
     (WordEncoding.encode (α := NodeSeedCheckEnv × ℕ)) (WordEncoding.encode (α := ℕ))
     InnerRouterCntStepPre (fun _ _ => 0) := by
-  realize [realizes_readPackedGen, realizes_routerRoundGen,
-    realizes_readBitsAtGen, realizes_writeBitsAtGen]
+  realize [realizesBounded_readPackedGen, realizesBounded_routerRoundGen,
+    realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen]
   all_goals rcases d with ⟨e, i⟩
   · obtain ⟨_, _, _, _, _, _, _, hv, hi, _⟩ := h
     exact ⟨e.rs.len, hv.hw_rs.symm, hv.w_pos, hv.hrs_keyBits ▸
@@ -809,7 +812,7 @@ private theorem checkInnerBuckets_ft {P : TreeSchedule} {ℓ w totalBits rtSeedB
     dsimp only
     rw [hcnt₂ b hb, hload b]
 
-private theorem realizes_checkInnerBuckets : Realizes .exact checkInnerBucketsProg
+private theorem realizesBounded_checkInnerBuckets : RealizesBounded .exact checkInnerBucketsProg
     (WordEncoding.encode (α := NodeSeedCheckEnv)) (WordEncoding.encode (α := ℕ))
     CheckInnerBucketsPre (fun _ _ => 0) := by
   let wNb : Wire (fun e : NodeSeedCheckEnv => e.cnt.numBuckets) :=
@@ -818,14 +821,15 @@ private theorem realizes_checkInnerBuckets : Realizes .exact checkInnerBucketsPr
     let w := (wCnt.prod (wireCoord 55 encNodeSeedCheckEnv_coord_55)).prod
       (wireCoord 56 encNodeSeedCheckEnv_coord_56)
     ⟨w.ix, w.encode_eq⟩
-  exact (((Wire.bindConst 0 (((wCnt.liftFst.prod Wire.snd).prod wNb.liftFst).realizes
-      realizes_zeroBucketLoop)).bind₀
-    (((Wire.fst (β := ℕ)).realizes
-      (realizes_loop_from_zero realizes_innerRouterCntStep fun _ _ => by
+  exact (((Wire.bindConstBounded 0 (((wCnt.liftFst.prod Wire.snd).prod wNb.liftFst).realizesBounded
+      realizesBounded_zeroBucketLoop)).bind₀
+    (((Wire.fst (β := ℕ)).realizesBounded
+      (realizesBounded_loop_from_zero realizesBounded_innerRouterCntStep fun _ _ => by
         prog_cost [innerRouterCntStepProg, memoryCost_readPackedGen])).bind₀
-      (Wire.bindConst 0 (Wire.bindConst 1 ((((wR.liftFst.liftFst.liftFst.liftFst.prod
-        (Wire.fst.projSnd.prod Wire.snd)).prod wNb.liftFst.liftFst.liftFst.liftFst).realizes
-        realizes_checkBucketRangeLoop).bind₀ Wire.snd.projSnd.pureWire))))).congr
+      (Wire.bindConstBounded 0 (Wire.bindConstBounded 1 ((((wR.liftFst.liftFst.liftFst.liftFst.prod
+        (Wire.fst.projSnd.prod Wire.snd)).prod
+          wNb.liftFst.liftFst.liftFst.liftFst).realizesBounded
+        realizesBounded_checkBucketRangeLoop).bind₀ Wire.snd.projSnd.pureBounded))))).congr
     fun _ => rfl).consequence
     (fun w _ _ _ hmem ⟨_, _, _, _, _, _, _, hv⟩ =>
       let ⟨⟨hz, hc, hb⟩, _⟩ := checkInnerBuckets_ft hv hmem
@@ -833,7 +837,7 @@ private theorem realizes_checkInnerBuckets : Realizes .exact checkInnerBucketsPr
         trivial⟩)
     fun _ _ => le_rfl
 
-/-! ## Section 4: Top-Level `realizes_checkNodeSeed`, `checkNodeSeed_spec`, and Witness -/
+/-! ## Section 4: Top-Level `realizesBounded_checkNodeSeed`, `checkNodeSeed_spec`, and Witness -/
 
 private abbrev rsPairs (e : NodeSeedCheckEnv) (w : ℕ) (m : ℕ → ℕ) : List (ℕ × ℕ) :=
   extractPairs e.rs.keysBase e.rs.valsBase e.rs.keyBits e.rs.valBits w e.rs.len m
@@ -887,8 +891,9 @@ private theorem checkNodeSeed_prep {P : TreeSchedule} {ℓ w totalBits nodeBitOf
     s₁, hs1_eq.symm, hv₁.hrad, hs2_eq.symm ▸ hka₂, hs_perm, hs_pw,
     by simpa only [extractPairs, List.map_map, Function.comp_def] using hdup_iff, hf_ids⟩
 
-/-- Parameter-free `Realizes .exact` (`work = 0`) certificate for `checkNodeSeedGenProg`. -/
-theorem realizes_checkNodeSeed : Realizes .exact checkNodeSeedGenProg
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` (`work = 0`) certificate for
+`checkNodeSeedGenProg`. -/
+theorem realizesBounded_checkNodeSeed : RealizesBounded .exact checkNodeSeedGenProg
     (WordEncoding.encode (α := NodeSeedCheckEnv)) (WordEncoding.encode (α := ℕ))
     CheckNodeSeedPre (fun _ _ => 0) := by
   let wKey : Wire (fun e : NodeSeedCheckEnv =>
@@ -897,15 +902,20 @@ theorem realizes_checkNodeSeed : Realizes .exact checkNodeSeedGenProg
       (wireCoord 16 encNodeSeedCheckEnv_coord_16)).prod
       (wireCoord 17 encNodeSeedCheckEnv_coord_17)).prod (wireCoord 21 encNodeSeedCheckEnv_coord_21)
     ⟨w.ix, w.encode_eq⟩
-  refine (((realizes_loop_from_zero realizes_fillIdArrStep fun _ _ => by
+  let wId := Wire.id (ε := ((((NodeSeedCheckEnv × ℕ) × Unit) × ℕ) × ℕ) × ℕ)
+  let wE := wId.projFst.projFst.projFst.projFst.projFst
+  let wIn := (wireCoord (f := fun e => e.isInner) 47 encNodeSeedCheckEnv_coord_47).comp wE
+  refine (((realizesBounded_loop_from_zero realizesBounded_fillIdArrStep fun _ _ => by
       prog_cost [fillIdArrStepProg, memoryCost_readBitsAtGenProg]).bind₀
-    ((Wire.appConst wRs.liftFst 2 realizes_radixSortEvenProg).bind₀
-      ((wKey.liftFst.liftFst.realizes realizes_hasAdjDupProg).bind₀
-        (Wire.branchEqConst (Wire.snd : Wire (Prod.snd : ((NodeSeedCheckEnv × ℕ) × Unit) × ℕ → ℕ)) 0
-          (Wire.branchEqConst (wireCoord (f := fun e => e.isInner) 47
-            encNodeSeedCheckEnv_coord_47).liftFst.liftFst.liftFst 1
-            (Wire.fst.liftFst.liftFst.realizes realizes_checkInnerBuckets) (Wire.pureConst 1))
-          (Wire.pureConst 0))))).congr fun _ => rfl).consequence ?_ fun _ _ => le_rfl
+    ((Wire.bindConstBounded 2 ((((wRs.liftFst (β := ℕ)).liftFst (β := ℕ)).prod
+        Wire.snd).realizesBounded realizesBounded_radixSortEvenProg)).bind₀
+      ((wKey.liftFst.liftFst.realizesBounded realizesBounded_hasAdjDupProg).bind₀
+        (Wire.bindConstBounded 0 (Wire.bindConstBounded 1
+          (Wire.branchEqBounded wId.projFst.projFst.projSnd wId.projFst.projSnd
+            (Wire.branchEqBounded wIn wId.projSnd
+              (wE.realizesBounded realizesBounded_checkInnerBuckets) wId.projSnd.pureBounded)
+            wId.projFst.projSnd.pureBounded)))))).congr fun _ => rfl).consequence ?_
+    fun _ _ => le_rfl
   rintro w e s _ hmem ⟨P, ℓ, totalBits, nodeBitOff, clmulBase, scratchBase, n_clmul, hv⟩
   obtain ⟨hf_s, hft_pre⟩ := checkNodeSeed_prep hv hmem
   obtain ⟨_, s₂, _, hs2_eq, _, _, _, _, hv₂, _, s₁, hs1_eq, hrad₁, hka₂, _⟩ := hft_pre.exists_eq
@@ -937,15 +947,13 @@ theorem realizes_checkNodeSeed : Realizes .exact checkNodeSeedGenProg
     omega
   refine ⟨hf_s, ⟨(by decide : 2 < 2 ^ 3).trans_le (Nat.pow_le_pow_right two_pos (Nat.succ_le_of_lt
     ((Nat.mul_le_mul_left 2 (clmulChunkBits_pos n_clmul)).trans_lt hv.hr.h2bTri_lt))),
-    hs1_eq ▸ hrad₁, Nat.mul_assoc 2 2 _ ▸ hfit4⟩, hs1_eq ▸ hka₂, Nat.two_pow_pos w, ?_⟩
+    hs1_eq ▸ hrad₁, hfit4⟩, hs1_eq ▸ hka₂, Nat.two_pow_pos w, h1, ?_⟩
+  dsimp only
   split_ifs with hdup hin
-  · have hlt : ℓ < P.depth := lt_of_not_ge fun hge =>
-      zero_ne_one ((hv.hisInner.trans (ite_eq_right (not_lt.mpr hge))).symm.trans hin)
-    rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind] at hs2_eq
-    exact ⟨h1, hs2_eq ▸
-      ⟨P, ℓ, totalBits, _, clmulBase, scratchBase, n_clmul, hv₂.toInnerCntValid hlt⟩⟩
-  · exact ⟨h1, h1⟩
-  · exact Nat.two_pow_pos w
+  have hlt : ℓ < P.depth := lt_of_not_ge fun hge =>
+    zero_ne_one ((hv.hisInner.trans (ite_eq_right (not_lt.mpr hge))).symm.trans hin)
+  rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind] at hs2_eq
+  exact hs2_eq ▸ ⟨P, ℓ, totalBits, _, clmulBase, scratchBase, n_clmul, hv₂.toInnerCntValid hlt⟩
 
 private theorem checkNodeSeed_good_inner {P : TreeSchedule} {m w streamBase rtOff n_clmul keysBase
     len : ℕ} (hsL : P.branchBits (m + 1) ≤ P.idBits (m + 1)) {m₂ : ℕ → ℕ}

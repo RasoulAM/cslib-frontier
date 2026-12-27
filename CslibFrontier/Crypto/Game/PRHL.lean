@@ -40,7 +40,8 @@ set of probability at most `ε : ℝ≥0∞`. At `ε = 0`, `ApproxCoupled` coinc
 
 ## Main results
 
-* `Cslib.Crypto.Game.PRHL.rhl_pure`, `Cslib.Crypto.Game.PRHL.rhl_refl`,
+* `Cslib.Crypto.Game.PRHL.rhl_pure`, `Cslib.Crypto.Game.PRHL.Coupled.of_map_eq`,
+  `Cslib.Crypto.Game.PRHL.rhl_refl`,
   `Cslib.Crypto.Game.PRHL.rhl_rnd_eq`, `Cslib.Crypto.Game.PRHL.rhl_rnd`,
   `Cslib.Crypto.Game.PRHL.rhl_bind`, `Cslib.Crypto.Game.PRHL.rhl_bind_same`,
   `Cslib.Crypto.Game.PRHL.rhl_rnd_bind`, `Cslib.Crypto.Game.PRHL.rhl_bind_left`,
@@ -122,14 +123,22 @@ theorem rhl_pure {α : Type u} {β : Type v} {a : α} {b : β} {R : α → β �
   rw [PMF.mem_support_pure_iff] at hp
   exact hp ▸ h
 
-/-- Reflexive coupling rule: any distribution `μ` is coupled with itself for any relation `R`
-holding on the diagonal of `μ.support`. -/
-theorem rhl_refl {α : Type u} (μ : PMF α) {R : α → α → Prop} (hR : ∀ a ∈ μ.support, R a a) :
-    Coupled μ μ R := by
-  refine ⟨μ.map fun a => (a, a), Probability.PMF.IsCoupling.refl μ, ?_⟩
+/-- Pushforward coupling rule: if `μ₁.map f = μ₂`, then `μ₁` and `μ₂` are coupled by any relation
+`R` satisfied by `(a, f a)` for every `a ∈ μ₁.support`. -/
+theorem Coupled.of_map_eq {α : Type u} {β : Type v} {μ₁ : PMF α} {μ₂ : PMF β} {f : α → β}
+    {R : α → β → Prop} (h : μ₁.map f = μ₂) (hR : ∀ a ∈ μ₁.support, R a (f a)) :
+    Coupled μ₁ μ₂ R := by
+  refine ⟨μ₁.map fun a => (a, f a),
+    ⟨Probability.PMF.map_map_eq_self μ₁ fun _ => rfl, (PMF.map_comp ..).trans h⟩, ?_⟩
   intro p hp
   obtain ⟨a, ha, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hp
   exact hR a ha
+
+/-- Reflexive coupling rule: any distribution `μ` is coupled with itself for any relation `R`
+holding on the diagonal of `μ.support`. -/
+theorem rhl_refl {α : Type u} (μ : PMF α) {R : α → α → Prop} (hR : ∀ a ∈ μ.support, R a a) :
+    Coupled μ μ R :=
+  Coupled.of_map_eq (PMF.map_id μ) hR
 
 /-- Identical-draw coupling rule: any distribution `μ` is coupled with itself by `Eq`. -/
 theorem rhl_rnd_eq {α : Type u} (μ : PMF α) : Coupled μ μ Eq :=
@@ -140,15 +149,8 @@ coupled along any equivalence `e : α ≃ β` by `b = e a`. -/
 theorem rhl_rnd {α : Type u} {β : Type v} [Fintype α] [Nonempty α] [Fintype β] [Nonempty β]
     (e : α ≃ β) :
     Coupled (Probability.PMF.uniformOfFintype α) (Probability.PMF.uniformOfFintype β)
-      (fun a b => b = e a) := by
-  refine ⟨(Probability.PMF.uniformOfFintype α).map fun a => (a, e a), ⟨?_, ?_⟩, ?_⟩
-  · rw [PMF.map_comp]
-    exact PMF.map_id _
-  · rw [PMF.map_comp]
-    exact Probability.PMF.uniformOfFintype_map_equiv e
-  · intro p hp
-    obtain ⟨a, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hp
-    rfl
+      (fun a b => b = e a) :=
+  Coupled.of_map_eq (Probability.PMF.uniformOfFintype_map_equiv e) fun _ _ => rfl
 
 /-- Postcondition weakening (rule of consequence) for exact couplings. -/
 theorem rhl_conseq {α : Type u} {β : Type v} {μ₁ : PMF α} {μ₂ : PMF β} {R S : α → β → Prop}
@@ -254,13 +256,8 @@ theorem rhl_rnd_bind {α : Type u} {β : Type v} {γ₁ : Type v₁} {γ₂ : Ty
 
 /-- Private helper: couple `μ₁` with `PMF.pure ()` preserving `μ₁.support`. -/
 private theorem coupled_unit_support {α : Type u} (μ : PMF α) :
-    Coupled μ (PMF.pure ()) (fun a _ => a ∈ μ.support) := by
-  refine ⟨μ.map fun a => (a, ()), ⟨?_, ?_⟩, ?_⟩
-  · rw [PMF.map_comp]; exact PMF.map_id μ
-  · rw [PMF.map_comp]; exact PMF.map_const μ ()
-  · intro p hp
-    obtain ⟨a, ha, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hp
-    exact ha
+    Coupled μ (PMF.pure ()) (fun a _ => a ∈ μ.support) :=
+  Coupled.of_map_eq (PMF.map_const μ ()) fun _ ha => ha
 
 /-- One-sided left sampling rule for exact pRHL. -/
 theorem rhl_bind_left {α₁ : Type u₁} {β₁ : Type v₁} {β₂ : Type v₂}

@@ -226,7 +226,7 @@ theorem length_encFlatSnap_le {maxPC r w : ℕ} (snap : FlatSnap)
     rw [← hlen]
     exact length_encList_le encNat snap.regs fun v hv => length_encNat_le_of_lt_two_pow (hregs v hv)
   rw [encFlatSnap_apply, encFlatSnapFields, length_encProd]
-  dsimp only [additiveTraceSnapBound]
+  dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize]
   omega
 
 /-- Encoded `RAMWriteEntry` length is at most `3 * w + 1`. -/

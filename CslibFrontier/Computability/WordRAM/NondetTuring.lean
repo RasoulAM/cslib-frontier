@@ -80,7 +80,7 @@ private theorem ramtime_additive_param_bounds {r : ℕ} (p : Program .additive r
     have h1kL : 1 ≤ (k + 3) * L := by nlinarith
     have hs1 : additiveTraceSnapBound p.length r wb ≤
         (2 * Nat.size p.length + 2 * r + 8) * (wb + 1) := by
-      dsimp only [additiveTraceSnapBound]
+      dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize]
       nlinarith
     have hs2 : 2 * additiveTraceSnapBound p.length r wb + 1 ≤
         4 * (2 * Nat.size p.length + 2 * r + 8) * ((k + 3) * L) := by nlinarith
@@ -90,7 +90,7 @@ private theorem ramtime_additive_param_bounds {r : ℕ} (p : Program .additive r
     have hm := (Nat.mul_le_mul (Nat.mul_le_mul_left 2 hstep_le) hs2).trans_eq
       (by dsimp only [U]; ring :
         2 * (2 * (c + 1) * M) * (4 * (2 * Nat.size p.length + 2 * r + 8) * ((k + 3) * L)) = 16 * U)
-    dsimp only [additiveCertLen]
+    dsimp only [additiveCertLen, additiveCertLenOfSize, additiveTraceSnapBound] at hm ⊢
     have : 17 * (c + 1) * (k + 3) * (2 * Nat.size p.length + 2 * r + 8) * (M * L) = 17 * U := by
       dsimp only [U]
       ring
@@ -214,7 +214,9 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
       (fun a => (enc a).length + ((encNat (enc a).length).length + 1) ^ dw) :=
     (hwDeg.inO.comp (MultiTapeTM.ComputableInOWithOutput.lengthNat.comp hencBits)).weaken_same
       2 fun _ => by dsimp only [Function.comp_apply]; omega
-  obtain ⟨dcl, _, hclDeg⟩ := (additiveCertLen_polyTime p.length r).exists_degree
+  obtain ⟨dcl, _, hclDeg⟩ := (additiveCertLen_polyTime.comp
+    ((MultiTapeTM.ComputableInPolyTime.const (Nat.size p.length, r)).prod
+      MultiTapeTM.ComputableInPolyTime.id')).exists_degree
   obtain ⟨dv, hV⟩ := computableInO_verifyAdditiveExec p
   let D := max (max dv (max ds dw)) (max dcl 2) + 2
   let C_cert := 17 * (c + 1) * (k + 3) * (2 * Nat.size p.length + 2 * r + 8)
@@ -237,8 +239,8 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
         C_cert * (M * L ^ D) + C_pair ^ D * (M * L ^ D) + 8 * (M * L ^ D) +
           (C_cert + C_pair ^ D + 8) := by ring
     change _ ≤ (C_cert + C_pair ^ D + 8) * (M * L ^ D + 1)
-    dsimp only [Function.comp_apply, widthB, stepB, additiveCertLen, C_pair]
-      at hcert_T hpair_T hsp ⊢
+    dsimp only [Function.comp_apply, widthB, stepB, additiveCertLen, additiveCertLenOfSize,
+      additiveTraceSnapBound, additiveTraceSnapBoundOfSize, C_pair] at hcert_T hpair_T hsp ⊢
     omega
   have hfits (a : α) : InputFits (widthB a) ((enc a).map Bool.toNat) :=
     inputFits_bitsToNats (by dsimp only [widthB]; nlinarith)
@@ -289,11 +291,8 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
   · obtain ⟨v, m, hex, hm, _, hiff⟩ := hrun_ex a
     exact ⟨fun ha => ⟨m, hm, (hiff.mpr ha) ▸ hex⟩, fun ⟨_, _, hex'⟩ => hiff.mp (hex.unique hex').1⟩
   · obtain ⟨v, m, hex, hm, hvle, hiff⟩ := hrun_ex a
-    refine ⟨fun ha => ⟨m, hm, ?_⟩, fun ⟨_, _, hex'⟩ ha => ?_⟩
-    · have := mt hiff.mp ha
-      exact (show v = 0 by omega) ▸ hex
-    · have := hiff.mpr ha
-      have := (hex.unique hex').1
-      omega
+    exact ⟨fun ha => ⟨m, hm, (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ
+      (lt_of_le_of_ne hvle (mt hiff.mp ha)))) ▸ hex⟩,
+      fun ⟨_, _, hex'⟩ ha => absurd ((hex.unique hex').1.symm.trans (hiff.mpr ha)) (by decide)⟩
 
 end Cslib.WordRAM

@@ -7,7 +7,10 @@ Authors: Karn Seth, Samuel Schlesinger, Cslib contributors
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.ReplayInput
 import CslibFrontier.Crypto.Computational.CompositeResiduosity.Concrete
 import CslibFrontier.Crypto.Computational.Paillier.Concrete
 import CslibFrontier.Crypto.Computational.Paillier.Statistical
@@ -622,6 +625,111 @@ example :
   have h2δ : 2 * δ ≤ 1 / 2 := (mul_le_mul_of_nonneg_left hδ (by norm_num)).trans_eq (by norm_num)
   exact ⟨hle, hle.trans_lt
     ((add_lt_add_of_le_of_lt h2δ (nativePaillier_err_lt_half hn)).trans_eq (by norm_num))⟩
+
+-- Positive hoisted-quantifier and capped-budget witness for `indcpaControlWithin_paillier`: a
+-- single `(kGlue, sGlue, c, d)` (`1 ≤ c ∧ 1 ≤ d`) precedes `(gen, n, B, δ)`, preserves
+-- `PolynomiallyBounded W.profile`, and yields `advantage ≤ 2 * δ + 10 / 2 ^ n < 1` whenever
+-- `5 ≤ n` and `δ ≤ 1 / 4`.
+open scoped Classical in
+example :
+    ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
+      ∀ (gen : ℕ → ProbComp Desc) (n : ℕ) (B : StageControlProfile) (δ : ℝ≥0),
+        5 ≤ n →
+        PolynomiallyBounded B.choose.profile →
+        PolynomiallyBounded B.guess.profile →
+        δ ≤ 1 / 4 →
+        (∀ k, ∀ desc ∈ (ProbComp.eval (gen k)).support, k ≤ desc.p.size ∧ k ≤ desc.q.size) →
+        let W := twoStageWrapperControlProfile kGlue sGlue c d B
+        let εCap : ℕ → ControlTime.ControlProfile → ℝ≥0 := fun k b =>
+          if k = n ∧ b.tapes ≤ W.tapes ∧ b.states ≤ W.states ∧
+              ∀ m, b.profile m ≤ W.profile m then δ else 1
+        Game.IndistinguishableWithin (dcrRealGame fun k => ProbComp.eval (gen k))
+          (dcrRandomGame fun k => ProbComp.eval (gen k)) WithinDCRControl εCap →
+        PolynomiallyBounded W.profile ∧
+          ∀ adv, WithinStageControl encNat n B adv →
+            Encryption.advantage (gameOn validMessages (keyGen gen) encrypt adv) n ≤
+              2 * δ + 10 / 2 ^ n ∧
+            Encryption.advantage (gameOn validMessages (keyGen gen) encrypt adv) n < 1 := by
+  obtain ⟨kGlue, sGlue, c, d, hc, hd, hpaillier⟩ := indcpaControlWithin_paillier
+  refine ⟨kGlue, sGlue, c, d, hc, hd, ?_⟩
+  intro gen n B δ hn hBc hBg hδ hsize W εCap hDCR
+  refine ⟨polynomiallyBounded_twoStageWrapperSteps hBc hBg, fun adv hA => ?_⟩
+  have hle : Encryption.advantage (gameOn validMessages (keyGen gen) encrypt adv) n ≤
+      2 * εCap n W + 10 / 2 ^ n := hpaillier hsize hDCR n B adv hA
+  have hcap : εCap n W = δ :=
+    ite_eq_left_iff.mpr fun h => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h
+  rw [hcap] at hle
+  exact ⟨hle, hle.trans_lt (two_mul_add_ten_div_pow_lt_one hn hδ)⟩
+
+-- Obstruction witness for the idealized infallible-generator premise of
+-- `indcpaControlWithin_paillier`, `indcpaControlWithin_upTo_paillier`, and
+-- `indcpaOn_paillier_of_controlWithin`: any strict-PPT `gen : ℕ → ProbComp Desc` satisfying
+-- `hsize` yields a deterministic polynomial-time generator of distinct `n`-bit prime pairs on the
+-- all-`false` coin tape of clock length `c * (n + 1) ^ d`.
+example (gen : ℕ → ProbComp Desc) (hgen : IsPPTOn encUnary encDesc gen)
+    (hsize : ∀ n, ∀ desc ∈ (ProbComp.eval (gen n)).support,
+      n ≤ desc.p.size ∧ n ≤ desc.q.size) :
+    ∃ f : ℕ → Desc, ComputableInPolyTime f encUnary encDesc ∧
+      ∀ n, f n ∈ (ProbComp.eval (gen n)).support ∧
+        (f n).p.Prime ∧ (f n).q.Prime ∧ (f n).p ≠ (f n).q ∧
+        n ≤ (f n).p.size ∧ n ≤ (f n).q.size := by
+  obtain ⟨k, State, _, machine, c, d, hrun⟩ := hgen.exists_halting_polyClock
+  let coins : ℕ → List Bool := fun n => List.replicate (c * (n + 1) ^ d) false
+  have hclock : ComputableInPolyTime (fun n => c * (n + 1) ^ d) encUnary encUnary :=
+    ComputableInPolyTime.unary_mul.comp ((ComputableInPolyTime.const c).prod
+      ((ComputableInPolyTime.unary_pow d).comp
+        (ComputableInPolyTime.unary_add.comp
+          (ComputableInPolyTime.id'.prod (ComputableInPolyTime.const 1)))))
+  have hraw : ComputableInPolyTime (fun n => machine.runClosedCoins (coins n) (encUnary n))
+      encUnary encBits :=
+    (Turing.MultiTapePTM.computableInPolyTime_runClosedCoins machine).comp
+      (((ComputableInPolyTime.bitsReplicate false).comp hclock).prod
+        (ComputableInPolyTime.of_eq fun _ => rfl))
+  have hex : ∀ n, ∃ desc ∈ (ProbComp.eval (gen n)).support,
+      encDesc desc = machine.runClosedCoins (coins n) (encUnary n) := fun n => by
+    have hsup := machine.runClosedCoins_mem_support (coins n) (encUnary n)
+    have hlen : (coins n).length = c * ((encUnary n).length + 1) ^ d := by
+      simp [coins, encUnary_apply]
+    rw [hlen, ← (hrun n).1, PMF.mem_support_map_iff] at hsup
+    exact hsup
+  refine ⟨fun n => (hex n).choose, hraw.of_enc_eq fun n => (hex n).choose_spec.2, fun n => ?_⟩
+  have hmem := (hex n).choose_spec.1
+  have hsz := hsize n _ hmem
+  exact ⟨hmem, (hex n).choose.property.prime_fst, (hex n).choose.property.prime_snd,
+    (hex n).choose.property.fst_ne_snd, hsz.1, hsz.2⟩
+
+-- Negative capped-budget refutation witness for `indcpaControlWithin_paillier`: on
+-- `balancedPickGen 0` at `n = 4`, `totientCPAAdv` achieves advantage `1`, refuting any
+-- `WithinDCRControl` error surface capped at `1 / 8` on the exact wrapper profile `W`
+-- (`2 * (1 / 8) + 10 / 2 ^ 4 = 7 / 8 < 1`).
+open scoped Classical in
+example :
+    ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
+      ∃ B : StageControlProfile,
+        PolynomiallyBounded B.choose.profile ∧ PolynomiallyBounded B.guess.profile ∧
+        let W := twoStageWrapperControlProfile kGlue sGlue c d B
+        let εCap : ℕ → ControlTime.ControlProfile → ℝ≥0 := fun k b =>
+          if k = 4 ∧ b.tapes ≤ W.tapes ∧ b.states ≤ W.states ∧
+              ∀ m, b.profile m ≤ W.profile m then (1 / 8 : ℝ≥0) else 1
+        ¬ Game.IndistinguishableWithin (dcrRealGame fun k => ProbComp.eval (balancedPickGen 0 k))
+          (dcrRandomGame fun k => ProbComp.eval (balancedPickGen 0 k)) WithinDCRControl εCap := by
+  obtain ⟨kGlue, sGlue, c, d, hc, hd, hpaillier⟩ := indcpaControlWithin_paillier
+  let d4 : Desc := balancedPick 4
+  obtain ⟨B, hBc, hBg, hw⟩ := (isPPT_totientCPAAdv d4.p d4.q).exists_withinStageControl
+  refine ⟨kGlue, sGlue, c, d, hc, hd, B, hBc, hBg, ?_⟩
+  intro W εCap hDCR
+  have hle : Encryption.advantage
+      (gameOn validMessages (keyGen (balancedPickGen 0)) encrypt (totientCPAAdv d4.p d4.q)) 4 ≤
+      2 * εCap 4 W + 10 / 2 ^ 4 :=
+    hpaillier (balancedPickGen_size 0) hDCR 4 B (totientCPAAdv d4.p d4.q) (hw 4)
+  have hcap : εCap 4 W = 1 / 8 :=
+    ite_eq_left_iff.mpr fun h0 => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h0
+  have hpk : (ProbComp.eval (keyGen (balancedPickGen 0) 4)).map Prod.fst =
+      PMF.pure (encNat d4.modulus) := by
+    simp [keyGen, balancedPickGen, d4, ProbComp.eval_pure]
+  rw [advantage_gameOn_totientCPAAdv_eq_one d4 hpk, hcap, ← NNReal.coe_le_coe] at hle
+  push_cast at hle
+  norm_num at hle
 
 /-! ### 5. Canonical unit ciphertext and secret-key framing validation -/
 

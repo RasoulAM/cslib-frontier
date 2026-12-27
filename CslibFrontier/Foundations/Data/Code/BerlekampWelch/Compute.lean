@@ -66,6 +66,8 @@ public section
 
 namespace Cslib.Code
 
+open Cslib.ForMathlib.Polynomial
+  (coeffsBelow_eq_ofFn ofCoeffList_coeffsBelow_of_degree_lt)
 open Finset Polynomial Cslib.LinearAlgebra
 open scoped Matrix
 
@@ -75,24 +77,9 @@ variable {F : Type*} [Field F]
 
 private theorem ofCoeffList_ofFn_eq_sum {d : ℕ} (c : Fin d → F) :
     ofCoeffList (List.ofFn c) = ∑ j : Fin d, C (c j) * X ^ j.val := by
-  induction d with
-  | zero => simp
-  | succ d ih =>
-    rw [List.ofFn_succ, ofCoeffList_cons, ih (fun j => c j.succ), Fin.sum_univ_succ,
-      Finset.mul_sum, Fin.val_zero, pow_zero, mul_one]
-    exact congrArg _ (Finset.sum_congr rfl fun j _ => by
-      rw [Fin.val_succ, pow_succ', mul_left_comm])
-
-private theorem degree_ofCoeffList_lt_length (l : List F) :
-    (ofCoeffList l).degree < (l.length : WithBot ℕ) := by
-  rcases eq_or_ne (ofCoeffList l) 0 with h0 | hne
-  · simp [h0]
-  · cases l with
-    | nil => exact absurd ofCoeffList_nil hne
-    | cons _ _ =>
-      rw [degree_eq_natDegree hne]
-      exact WithBot.coe_lt_coe.mpr
-        ((natDegree_ofCoeffList_le _).trans_lt (Nat.sub_lt (Nat.succ_pos _) Nat.one_pos))
+  rw [ofCoeffList_eq_sum, List.length_ofFn, ← Fin.sum_univ_eq_sum_range]
+  exact Finset.sum_congr rfl fun j _ => by
+    simp [List.getD_eq_getElem?_getD, j.isLt]
 
 private def keyMatrix {n : ℕ} (α w : Fin n → F) (e k : ℕ) :
     Matrix (Fin n) (Fin (2 * e + k + 1)) F :=
@@ -120,15 +107,6 @@ private theorem mulVec_keyMatrix_eq {n e k : ℕ} (α w : Fin n → F)
       eval_mul, eval_C, eval_pow, eval_X, neg_mul]
     exact congrArg Neg.neg (mul_comm _ _)
 
-private theorem ofCoeffList_ofFn_coeff {d : ℕ} {p : F[X]} (hp : p.degree < d) :
-    ofCoeffList (List.ofFn fun j : Fin d => p.coeff j.val) = p := by
-  ext m
-  rw [coeff_ofCoeffList]
-  by_cases hm : m < d
-  · simp [hm]
-  · rw [List.getD_eq_default _ _ (by rw [List.length_ofFn]; omega),
-      coeff_eq_zero_of_degree_lt (hp.trans_le (WithBot.coe_le_coe.2 (not_lt.1 hm)))]
-
 private theorem exists_keyMatrix_kernel_of_isSolution {n e k : ℕ} {α w : Fin n → F}
     {E Q : F[X]} (hSol : IsSolution α w e k E Q) :
     ∃ u : Fin (2 * e + k + 1) → F, keyMatrix α w e k *ᵥ u = 0 ∧ u ⟨e, by omega⟩ ≠ 0 := by
@@ -143,20 +121,19 @@ private theorem exists_keyMatrix_kernel_of_isSolution {n e k : ℕ} {α w : Fin 
     show (fun j : Fin (e + k) => u ⟨e + 1 + j.val, by omega⟩) = fun j => Q.coeff j.val from
       funext fun j => by
         simp only [u, show ¬ e + 1 + j.val < e + 1 by omega, ↓reduceIte, Nat.add_sub_cancel_left],
-    ofCoeffList_ofFn_coeff ((natDegree_lt_iff_degree_lt hSol.monic.ne_zero).1
+    ← coeffsBelow_eq_ofFn, ← coeffsBelow_eq_ofFn,
+    ofCoeffList_coeffsBelow_of_degree_lt ((natDegree_lt_iff_degree_lt hSol.monic.ne_zero).1
       (hSol.natDegree_eq.trans_lt (Nat.lt_succ_self e))),
-    ofCoeffList_ofFn_coeff hSol.degree_lt, hSol.eval_eq i, sub_self, Pi.zero_apply]
+    ofCoeffList_coeffsBelow_of_degree_lt hSol.degree_lt, hSol.eval_eq i, sub_self, Pi.zero_apply]
 
 private theorem monic_ofCoeffList_ofFn_last_one {e : ℕ} (c : Fin (e + 1) → F)
     (hlast : c ⟨e, Nat.lt_succ_self e⟩ = 1) :
     (ofCoeffList (List.ofFn c)).Monic ∧ (ofCoeffList (List.ofFn c)).natDegree = e := by
   have happ : List.ofFn c = (List.ofFn fun j : Fin e => c j.castSucc) ++ [1] := by
     rw [List.ofFn_succ_last, Fin.last, hlast]
-  have htrim : CoeffList.IsTrimmed (List.ofFn c) :=
-    happ ▸ CoeffList.isTrimmed_append_singleton _ one_ne_zero
-  exact ⟨by rw [Monic, htrim.leadingCoeff_ofCoeffList, happ, List.getLastD_concat],
-    by simpa only [List.length_ofFn, Nat.add_sub_cancel] using
-      htrim.natDegree_ofCoeffList (List.ne_nil_of_length_pos (by simp))⟩
+  rw [happ]
+  simpa only [List.length_ofFn] using
+    monic_ofCoeffList_append_one (List.ofFn fun j : Fin e => c j.castSucc)
 
 end BerlekampWelch
 
@@ -198,7 +175,7 @@ theorem berlekampWelchCoeffs_spec {F : Type*} [Field F] [DecidableEq F] {n : ℕ
   split_ifs at hq with hv hchk
   obtain rfl := Option.some.inj hq
   exact ⟨CoeffList.isTrimmed_div _ _, hchk.2.1,
-    (degree_ofCoeffList_lt_length _).trans_le (WithBot.coe_le_coe.2 hchk.2.1),
+    (degree_ofCoeffList_lt _).trans_le (WithBot.coe_le_coe.2 hchk.2.1),
     by simpa only [hammingDist, eval_ofCoeffList] using hchk.2.2⟩
 
 /-- **Completeness of `berlekampWelchCoeffs`**: when `α` is injective and `2 * e + k ≤ n`, every
@@ -218,7 +195,7 @@ theorem berlekampWelchCoeffs_eq_some {F : Type*} [Field F] [DecidableEq F] {n : 
     monic_ofCoeffList_ofFn_last_one (fun j : Fin (e + 1) => v ⟨j.val, by omega⟩) hv1
   have hSol : IsSolution α w e k (ofCoeffList eList) (ofCoeffList qList) :=
     ⟨hE_monic, hE_nat,
-      by simpa only [qList, List.length_ofFn] using degree_ofCoeffList_lt_length qList,
+      by simpa only [qList, List.length_ofFn] using degree_ofCoeffList_lt qList,
       fun i => by
         have hk := congrFun (mulVec_kernelVecAt (keyMatrix α w e k) ⟨e, by omega⟩) i
         rw [mulVec_keyMatrix_eq, Pi.zero_apply, sub_eq_zero] at hk

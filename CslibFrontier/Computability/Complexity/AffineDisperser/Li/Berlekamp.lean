@@ -14,6 +14,7 @@ public import CslibFrontier.Foundations.Data.BitString.List.Operations
 public import CslibFrontier.Foundations.Data.BitString.List.ZModTwo
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.DivMod
 public import CslibFrontier.Foundations.LinearAlgebra.KernelVector
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Foundations.Data.List.Blocks
 import CslibFrontier.Foundations.Data.List.GetD
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -224,10 +225,8 @@ theorem polyMul_eq_coeffList (p q : List Bool) :
     · rw [List.getD_map_range _ false hk,
         ← List.foldl_map (g := xor) (f := fun i => p.getD i false && q.getD (k - i) false),
         bitEquiv_symm_foldl_xor, List.map_map, Function.comp_def, List.sum_map_range_eq_sum_range,
-        ← coeff_ofCoeffList, CoeffList.ofCoeffList_mul, coeff_mul,
-        Finset.Nat.sum_antidiagonal_eq_sum_range_succ fun i j =>
-          (ofCoeffList (p.map bitEquiv.symm)).coeff i *
-            (ofCoeffList (q.map bitEquiv.symm)).coeff j]
+        ← coeff_ofCoeffList, CoeffList.ofCoeffList_mul,
+        Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range]
       simp only [← polyOfBits_eq_ofCoeffList, coeff_polyOfBits, ← Bool.mul_eq_and, map_mul]
     · rw [List.getD_eq_default _ _ (by grind),
         List.getD_eq_default _ _

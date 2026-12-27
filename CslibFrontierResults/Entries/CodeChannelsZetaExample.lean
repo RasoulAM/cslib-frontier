@@ -28,7 +28,13 @@ register_result "deletion-channel-example-4-1-3-zeta" where
   corollaries := [
     Cslib.Language.isZetaCode_example413
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-22801 at main \
+    commit b517c3bbcc against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 517–525 and 531–534 from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/22801#issuecomment-8114895844). An \
+    earlier check by claude-source-22801 at PR commit d452967c01 also passed \
+    (https://github.com/cslib-community/cslib-frontier/pull/22801#issuecomment-8088557760)."
   scope := "Channel model: ZetaChannel (module ChannelsZeta) is the part of a channel \
     (Definition 3.1) on instances of bi-infinite word schemata, an instance [y, n] being the map \
     i ↦ y(i − n) on ℤ; by 𝒫₀ this is the only part Definition 4.1 uses for η = ζ. \

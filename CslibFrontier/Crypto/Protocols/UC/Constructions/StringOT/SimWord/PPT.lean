@@ -48,6 +48,8 @@ equivalence with interactive Turing machine UC [Canetti2020] is claimed.
   `stringOTSimWord len`.
 * `Cslib.Crypto.Protocols.UC.stringOTSimWord_isReplyBounded`: global reply-length bound for
   `stringOTSimWord len`.
+* `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_stringOTSimWord`: `stringOTSimWord len` is
+  itself `SteadyAdversaryAdmissible`.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_stringOTSimWord`: uniform strict-PPT closure under
   `compSim` for `SteadyAdversaryAdmissible` adversaries.
 * `Cslib.Crypto.Protocols.UC.isPPTFamily_execMachine_stringOTSimWord`: uniform strict-PPT
@@ -142,6 +144,16 @@ theorem stringOTSimWord_isReplyBounded {len : ℕ → ℕ} (hlen : Cslib.Polynom
     fun p q s y hy =>
       (bounds_simHandleWord len p.secParam p.corrupted q s y
         (ProbOracleComp.support_lowerWith_subset _ _ _ hy)).1⟩
+
+/-- `stringOTSimWord len` is itself `SteadyAdversaryAdmissible`, so an outer simulator can be
+composed with it: its state growth ignores the reply bound, and one activation spends at most
+`3 * len κ + 32` units of `requestCost`. -/
+theorem steadyAdversaryAdmissible_stringOTSimWord {len : ℕ → ℕ}
+    (hlen : ComputableInPolyTime len encUnary encUnary) :
+    SteadyAdversaryAdmissible fotFixedLenIdealNetPort stringOTRoutedNetPort (stringOTSimWord len) :=
+  ⟨⟨stringOTSimWordCert hlen, fun _ _ _ => le_rfl⟩, fun p _ => 3 * len p.secParam + 32,
+    by realize_ppt, fun p w s => isCostBounded_simHandleWord len p.secParam p.corrupted
+      (stringOTRoutedNetPort.queryDecoder.decode w) s⟩
 
 /-- Composing `stringOTSimWord len` with any `SteadyAdversaryAdmissible` real-world adversary `A`
 yields a uniform strict-PPT ideal-world adversary `compSim (stringOTSimWord len) A` over

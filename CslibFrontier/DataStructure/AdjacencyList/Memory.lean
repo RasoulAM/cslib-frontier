@@ -132,6 +132,26 @@ theorem Holds.edge_lt {m : ℕ → ℕ} (h : Holds L adj m) (u : Fin n) {i : ℕ
   have := h.end_le u
   omega
 
+/-- What a degree query reads: the offsets of `u` and `u + 1` lie below the frontier, and differ by
+the out-degree of `u`. -/
+theorem Inv.degree {adj : AdjacencyList.State n} {s : Memory.State} (hL : L.Valid n)
+    (hA : Inv L adj s) (u : Fin n) :
+    L.offsets.base + u.val < s.frontier ∧ L.offsets.base + (u.val + 1) < s.frontier ∧
+      s.mem (L.offsets.base + (u.val + 1)) = s.mem (L.offsets.base + u.val) + (adj u).length :=
+  ⟨hA.offsets_allocated.lt_frontier (by rw [hL.offsets_length]; omega),
+    hA.offsets_allocated.lt_frontier (by rw [hL.offsets_length]; omega), hA.holds.offset_succ u⟩
+
+/-- What an edge query reads: the offset of `u` and both words of its edge `i` lie below the
+frontier, and the words hold the target and the weight of the edge. -/
+theorem Inv.edge {adj : AdjacencyList.State n} {s : Memory.State} (hL : L.Valid n)
+    (hA : Inv L adj s) (u : Fin n) {i : ℕ} (hi : i < (adj u).length) :
+    L.offsets.base + u.val < s.frontier ∧
+      L.edges.base + (2 * (s.mem (L.offsets.base + u.val) + i) + 1) < s.frontier ∧
+      s.mem (L.edges.base + 2 * (s.mem (L.offsets.base + u.val) + i)) = ((adj u)[i]).1.val ∧
+      s.mem (L.edges.base + (2 * (s.mem (L.offsets.base + u.val) + i) + 1)) = ((adj u)[i]).2 :=
+  ⟨(hA.degree hL u).1, hA.edges_allocated.lt_frontier (hA.holds.edge_lt u hi),
+    hA.holds.target u i hi, hA.holds.weight u i hi⟩
+
 /-- **Each query returns the specified answer** within three memory units, and writes nothing. -/
 theorem ops_triple (hL : L.Valid n) {s : Memory.State} (hs : Inv L adj s)
     (o : AdjacencyList.Op n) (hv : AdjacencyList.valid adj o) :

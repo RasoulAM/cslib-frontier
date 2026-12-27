@@ -68,7 +68,7 @@ Hurwitz's theorem. The Farey hypotheses here bracket a rational weakly (an endpo
 and also bound the denominators by `M`, so they are stated directly.
 
 The identification of the two fractions with the convergent and semiconvergent of Mathlib's
-`GenContFract.of x` is not proved here.
+`GenContFract.of x` is in `NumberTheory.ContinuedFractions.Semiconvergent`.
 
 ## References
 

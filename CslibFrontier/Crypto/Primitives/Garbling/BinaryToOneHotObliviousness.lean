@@ -283,7 +283,7 @@ theorem isTweakUnique_reduction [DecidableEq T] (H : L → T → L)
   intro τ
   exact ProbOracleComp.isCostBounded_sample_bind fun A =>
     ((isCostBounded_oracleSteps_tweak H tw n htw x A τ).bind_zero_right fun steps =>
-      ProbOracleComp.isCostBounded_sample _ (D (A, steps.1))).mono (by split_ifs <;> omega)
+      ProbOracleComp.isCostBounded_sample _ (D (A, steps.1))).mono (by split_ifs <;> simp)
 
 /-- Against a fixed function the reduction runs `D` on uniform labels and the ciphertexts of
 `runSteps`. -/

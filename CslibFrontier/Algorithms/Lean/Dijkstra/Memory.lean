@@ -51,7 +51,6 @@ file does not provide.
 * `dijkstra_eq`: the client does not depend on the key and value bounds of its interfaces.
 * `frontier_init`: the initial frontier of the input words.
 * `holds_inputGraph`: the input holds the graph in the adjacency arrays.
-* `inputGraph_degree`, `inputGraph_edge`: what degree and edge queries read from those arrays.
 * `inv_input`: after allocation, the structures represent the initial state.
 * `eq_encodeDist`: a distance-table cell that decodes to the distance holds its encoding.
 * `run_spec`: admissibility, distances and memory cost of `run`.
@@ -182,26 +181,6 @@ theorem holds_inputGraph (G : ListInstance) :
       omega
     rw [hoff _ u.isLt.le, haddr]
     exact G.init_weight (r := 0) u hi
-
-/-- What a degree query reads from the input adjacency arrays: the offsets of `u` and `u + 1` lie
-below the frontier, and differ by the out-degree of `u`. -/
-theorem inputGraph_degree {n m : ℕ} {adj : AdjacencyList.State n} {s : Memory.State}
-    (hA : AdjacencyList.Memory.Inv (inputGraph n m) adj s) (u : Fin n) :
-    3 + u.val < s.frontier ∧ 3 + (u.val + 1) < s.frontier ∧
-      s.mem (3 + (u.val + 1)) = s.mem (3 + u.val) + (adj u).length :=
-  ⟨hA.offsets_allocated.lt_frontier (Nat.lt_succ_of_lt u.isLt),
-    hA.offsets_allocated.lt_frontier (Nat.succ_lt_succ u.isLt), hA.holds.offset_succ u⟩
-
-/-- What an edge query reads from the input adjacency arrays: the offset of `u` and both words of
-its edge `i` lie below the frontier, and the words hold the target and the weight of the edge. -/
-theorem inputGraph_edge {n m : ℕ} {adj : AdjacencyList.State n} {s : Memory.State}
-    (hA : AdjacencyList.Memory.Inv (inputGraph n m) adj s) (u : Fin n) {i : ℕ}
-    (hi : i < (adj u).length) :
-    3 + u.val < s.frontier ∧ n + 4 + (2 * (s.mem (3 + u.val) + i) + 1) < s.frontier ∧
-      s.mem (n + 4 + 2 * (s.mem (3 + u.val) + i)) = ((adj u)[i]).1.val ∧
-      s.mem (n + 4 + (2 * (s.mem (3 + u.val) + i) + 1)) = ((adj u)[i]).2 :=
-  ⟨(inputGraph_degree hA u).1, hA.edges_allocated.lt_frontier (hA.holds.edge_lt u hi),
-    hA.holds.target u i hi, hA.holds.weight u i hi⟩
 
 /-- **The distance table and the graph after allocation.** Past the input of `G`, a distance table
 allocated without clearing, together with the adjacency arrays of the input, represent an empty

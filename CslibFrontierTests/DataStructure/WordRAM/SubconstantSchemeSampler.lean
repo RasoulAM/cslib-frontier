@@ -16,7 +16,7 @@ import CslibFrontierTests.DataStructure.WordRAM.WordRAMRandTestSupport
 
 Tests pure bitstream permutation/scheme decoding (`IsPermSlice`, `extractPerm`, `extractScheme`)
 and stub-rejecting parameter-free (`¬Code.ReadsWidth`) native Word-RAM randomized execution
-(`realizesRand_sampleSchemeLoopGen`, `sampleSchemeLoop_support`, `sampleScheme_eq_schemePMF`)
+(`realizesRandBounded_sampleSchemeLoopGen`, `sampleSchemeLoop_support`, `sampleScheme_eq_schemePMF`)
 toward `#5349` ([LiLiangYuZhou2024], Section 5.2) via plain `public import` only:
 
 * Cross-word `IsPermSlice` and `extractPerm` round-trip at nonzero base (`base = 2`, `bitOff = 30`,
@@ -238,7 +238,7 @@ theorem test_native_sampleSchemeLoop_shared_code :
           readBitsAt 1 8 5 8 out.2.mem = 21) := by
   intro m16 m8 hNonId
   obtain ⟨r, C, frontier, src, res, c, hnw, hrun⟩ :=
-    runNativeRandShared realizesRand_sampleSchemeLoopGen
+    runNativeRandShared realizesRandBounded_sampleSchemeLoopGen.toRealizesRand
   have hwf16 : Memory.WellFormed 16 ⟨m16, 9⟩ :=
     mkSentinelMemWF (by decide) (by decide) fun _ => by split_ifs <;> decide
   have hwf0 : Memory.WellFormed 16 ⟨fun _ => 0, 6⟩ :=

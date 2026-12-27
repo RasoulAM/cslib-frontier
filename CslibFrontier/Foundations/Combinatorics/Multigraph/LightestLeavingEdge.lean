@@ -548,6 +548,13 @@ theorem upTo_union_between (B : ℕ → Set E) {a b : ℕ} (h : a ≤ b) :
     · exact .inr ⟨j, haj, hjb, he⟩
     · exact .inl ⟨j, h₁, hja, he⟩
 
+/-- The edges of stages `a + 1` to `b` depend only on those stages. -/
+theorem between_congr {B B' : ℕ → Set E} {a b : ℕ} (h : ∀ k, a < k → k ≤ b → B k = B' k) :
+    between B a b = between B' a b := by
+  ext e
+  exact ⟨fun ⟨k, hak, hkb, he⟩ => ⟨k, hak, hkb, h k hak hkb ▸ he⟩,
+    fun ⟨k, hak, hkb, he⟩ => ⟨k, hak, hkb, (h k hak hkb).symm ▸ he⟩⟩
+
 /-- The first `n` stages of [ChongHanLam2001], procedure Iterative-MST (§2, p. 301).
 Every edge of stage `i + 1` is the lightest edge leaving some tree of stages `1` to `i`,
 and the lightest edge leaving a tree with fewer than `2 ^ (i + 1)` vertices is in the
@@ -585,6 +592,10 @@ variable {B : ℕ → Set E} {n : ℕ}
 
 theorem mono (h : IsStaged ends w S B n) {k : ℕ} (hk : k ≤ n) : IsStaged ends w S B k :=
   ⟨fun i hi => h.hooks i (hi.trans_le hk), fun i v hi => h.covers i v (hi.trans_le hk)⟩
+
+/-- Any sets are the first `0` stages. -/
+theorem zero : IsStaged ends w S B 0 :=
+  ⟨fun i hi => absurd hi i.not_lt_zero, fun i _ hi => absurd hi i.not_lt_zero⟩
 
 /-- The first `n` stages, with a set that hooks and covers as stage `n + 1`, are the first
 `n + 1` stages. -/

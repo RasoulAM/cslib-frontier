@@ -14,10 +14,10 @@ public import CslibFrontier.Foundations.Data.Code.ListDecoding
 public import Mathlib.Analysis.Real.Sqrt
 
 import CslibFrontier.Foundations.Algebra.LargeChar
+import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
 import CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.Echelon
 import CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.FoldedWronskian
 import CslibFrontier.Foundations.Data.Code.FoldedRSProximityGaps.HasseWronskian
-import CslibFrontier.Foundations.Data.Code.ReedSolomon
 import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Foundations.Data.Polynomial.HermiteInterpolation
 import CslibFrontier.Tactic.LinarithCast
@@ -154,23 +154,14 @@ private theorem degree_add_sum_mul_lt {r D₀ D_X k : ℕ} (hDX : D_X = D₀ + 1
     have := hg j h.2
     exact WithBot.coe_lt_coe.2 (Polynomial.natDegree_mul_le.trans_lt (by omega))
 
-/-- Helper: injectivity of the folded-RS orbit evaluation map restricted to the first `w ≤ P.s`
-shifts. -/
-private theorem frs_orbit_window_injective (P : FRSParams F) {w : ℕ} (hw : w ≤ P.s) :
-    Function.Injective fun p : P.D × Fin w => P.γ ^ (p.2 : ℕ) * (p.1 : F) := fun p q h => by
-  have hpair := P.horb (a₁ := (p.1, ⟨p.2, by omega⟩)) (a₂ := (q.1, ⟨q.2, by omega⟩)) h
-  exact Prod.ext (congrArg (Prod.fst : P.D × Fin P.s → P.D) hpair)
-    (Fin.ext (congrArg (fun t : P.D × Fin P.s => (t.2 : ℕ)) hpair))
-
 /-- Helper: a polynomial of degree `< D₀` vanishing on `Sf × Fin w` with `D₀ ≤ |Sf| * w` is `0`. -/
 private theorem eq_zero_of_frs_vanish (P : FRSParams F) {w D₀ : ℕ} (hw : w ≤ P.s)
     {Q : F[X]} (hQ : Q.degree < D₀) {Sf : Finset P.D} (hcard : D₀ ≤ Sf.card * w)
     (hvan : ∀ α ∈ Sf, ∀ j : Fin w, Q.eval (P.γ ^ (j : ℕ) * (α : F)) = 0) : Q = 0 := by
-  classical
   by_contra hQ0
-  have hle := (Finset.card_le_card (s := Sf ×ˢ (univ : Finset (Fin w))) fun p hp =>
-    mem_filter.2 ⟨mem_univ _, hvan p.1 (mem_product.1 hp).1 p.2⟩).trans
-    (card_filter_eval_eq_zero_le (frs_orbit_window_injective P hw) hQ0)
+  have hle := Polynomial.card_le_natDegree_of_injOn_eval_eq_zero hQ0
+    (s := Sf ×ˢ (univ : Finset (Fin w))) (P.orbit_window_injective hw).injOn
+    fun p hp => hvan p.1 (mem_product.1 hp).1 p.2
   simp only [Finset.card_product, Finset.card_univ, Fintype.card_fin] at hle
   have := (Polynomial.natDegree_lt_iff_degree_lt hQ0).2 hQ
   omega
@@ -180,17 +171,13 @@ private theorem eq_zero_of_frs_vanish (P : FRSParams F) {w D₀ : ℕ} (hw : w �
 private theorem eq_zero_of_hasseJet_vanish {w D₀ : ℕ} {Q : F[X]} (hQ : Q.degree < D₀)
     {Sf : Finset F} (hcard : D₀ ≤ Sf.card * w)
     (hvan : ∀ α ∈ Sf, ∀ j : Fin w, (Q.hasseDeriv j.val).eval α = 0) : Q = 0 := by
-  by_contra hQ0
-  have hdvd : (∏ α ∈ Sf, (X - C α) ^ w) ∣ Q :=
-    Finset.prod_dvd_of_coprime (fun _ _ _ _ hne => (isCoprime_X_sub_C_of_ne hne).pow)
-      fun α hα => Polynomial.X_sub_C_pow_dvd_iff_taylor_coeff.2 fun j hj => by
-        simpa [Polynomial.taylor_coeff] using hvan α hα ⟨j, hj⟩
-  have hle := Polynomial.natDegree_le_of_dvd hdvd hQ0
-  rw [Polynomial.natDegree_prod_of_monic _ _ fun _ _ => (Polynomial.monic_X_sub_C _).pow _] at hle
-  simp only [Polynomial.natDegree_pow, Polynomial.natDegree_X_sub_C, mul_one, sum_const,
-    smul_eq_mul] at hle
-  have := (Polynomial.natDegree_lt_iff_degree_lt hQ0).2 hQ
-  omega
+  apply eq_zero_of_forall_X_sub_C_pow_dvd (s := Sf) (t := id) (J := fun _ => w)
+    (fun _ _ _ _ hne => (sub_ne_zero.2 hne).isUnit)
+  · rw [Finset.sum_const, nsmul_eq_mul]
+    exact hQ.trans_le (WithBot.coe_le_coe.mpr hcard)
+  · intro α hα
+    exact Polynomial.X_sub_C_pow_dvd_iff_taylor_coeff.2 fun j hj => by
+      simpa [Polynomial.taylor_coeff] using hvan α hα ⟨j, hj⟩
 
 /-- Helper: nonzero kernel element for any Guruswami–Wang interpolation map into `D × Fin w → F`. -/
 private theorem gw_interp_exists_ker {D : Finset F} {r w D₀ D_X : ℕ}
@@ -294,15 +281,14 @@ private theorem finrank_ker_le_of_echelon_root {k r : ℕ} (op : degreeLT F k �
   set Wp : Submodule F F[X] := (LinearMap.ker op).map (degreeLT F k).subtype
   obtain ⟨v, d, hd_mono, hd_lt, hvW, hv_monic, hv_deg, -⟩ :=
     exists_echelon_basis_desc (finrank F Wp) k Wp (fun _ ⟨x, _, hx⟩ => hx ▸ x.property) rfl
-  have hcard := card_filter_eval_eq_zero_le
-    (fun i₁ i₂ h => hd_mono.injective (hpt (hd_lt i₁) (hd_lt i₂) h)) hR0
-  have hall : #{i : Fin (finrank F Wp) | R.eval (pt (d i)) = 0} = finrank F Wp := by
-    rw [Finset.filter_eq_self.2 fun i _ => ?_, card_univ, Fintype.card_fin]
-    obtain ⟨gi, hgi_ker, hgi_eq⟩ := Submodule.mem_map.1 (hvW i)
-    change gi.val = v i at hgi_eq
-    simpa [hgi_eq, hv_deg i] using
-      hroot gi (hgi_eq.symm ▸ hv_monic i) (LinearMap.mem_ker.1 hgi_ker)
-  omega
+  have hcard := Polynomial.card_le_natDegree_of_injOn_eval_eq_zero hR0
+    (s := univ) (f := pt ∘ d)
+    (fun i₁ _ i₂ _ h => hd_mono.injective (hpt (hd_lt i₁) (hd_lt i₂) h)) fun i _ => by
+      obtain ⟨gi, hgi_ker, hgi_eq⟩ := Submodule.mem_map.1 (hvW i)
+      change gi.val = v i at hgi_eq
+      simpa [Function.comp_apply, hgi_eq, hv_deg i] using
+        hroot gi (hgi_eq.symm ▸ hv_monic i) (LinearMap.mem_ker.1 hgi_ker)
+  simpa only [card_univ, Fintype.card_fin] using hcard.trans hRdeg
 
 /-- Pick a nonzero entry of `A : Fin r → degreeLT F D_X` maximizing a key `f`. -/
 private theorem exists_max_nonzero {r D_X : ℕ} {α : Type*} [LinearOrder α]

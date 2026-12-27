@@ -20,6 +20,7 @@ import CslibFrontier.Computability.Circuit.Boolean.Formula.FormulaApproxDegree
 import CslibFrontier.Foundations.BooleanAnalysis.FourierRestriction
 import CslibFrontier.Foundations.BooleanAnalysis.LowDegreeGranularity
 import CslibFrontier.Foundations.BooleanAnalysis.Mobius
+import CslibFrontier.Foundations.BooleanAnalysis.RandomRestriction
 import CslibFrontier.Foundations.Data.Nat.Asymptotics
 import CslibFrontier.Tactic.FinIndex
 import Mathlib.Algebra.BigOperators.Field
@@ -401,87 +402,6 @@ private theorem sum_expect_totalDegree_eq_le_formulaSize {n d : ℕ} {ι : Type*
   ring
 
 /-! ### Part 3: Tal's spectral switching lemma under `R_p` -/
-
-private theorem rpWeight_eq_pow_free {n : ℕ} (p : ℝ) (ρ : PartialAssignment (Fin n)) :
-    rpWeight p ρ = p ^ #ρ.free * ((1 - p) / 2) ^ (n - #ρ.free) := by
-  rw [rpWeight, ← Finset.prod_mul_prod_compl ρ.free]
-  congr 1
-  · rw [← Finset.prod_const]
-    exact Finset.prod_congr rfl fun i hi => by rw [PartialAssignment.mem_free.1 hi]; rfl
-  · have hcard : #ρ.freeᶜ = n - #ρ.free := by rw [card_compl, Fintype.card_fin]
-    rw [← hcard, ← Finset.prod_const]
-    refine Finset.prod_congr rfl fun i hi => ?_
-    cases h : ρ i with
-    | none => exact absurd (PartialAssignment.mem_free.2 h) (mem_compl.1 hi)
-    | some _ => rfl
-
-/-- Rewriting an `R_p`-weighted expectation over `PartialAssignment (Fin n)` as a binomial average
-over free sets `J` of the uniform expectation over fixed bits `z`. -/
-private theorem sum_rpWeight_mul_eq_sum_expect {n : ℕ} (p : ℝ)
-    (Φ : PartialAssignment (Fin n) → ℝ) :
-    ∑ ρ : PartialAssignment (Fin n), rpWeight p ρ * Φ ρ =
-      ∑ J : Finset (Fin n),
-        p ^ #J * (1 - p) ^ (n - #J) * 𝔼 z : BitString n, Φ (PartialAssignment.outside J z) := by
-  have hrhs :
-      ∑ J : Finset (Fin n),
-          p ^ #J * (1 - p) ^ (n - #J) * 𝔼 z : BitString n, Φ (PartialAssignment.outside J z) =
-        ∑ ρ : PartialAssignment (Fin n),
-          ∑ _z ∈ (univ : Finset (BitString n)).filter
-              (fun z => PartialAssignment.outside ρ.free z = ρ),
-            (p ^ #ρ.free * (1 - p) ^ (n - #ρ.free) / (2 : ℝ) ^ n) * Φ ρ := by
-    have hstep (J : Finset (Fin n)) :
-        p ^ #J * (1 - p) ^ (n - #J) * 𝔼 z : BitString n, Φ (PartialAssignment.outside J z) =
-          ∑ ρ with ρ.free = J,
-            ∑ _z ∈ (univ : Finset (BitString n)).filter
-                (fun z => PartialAssignment.outside J z = ρ),
-              (p ^ #J * (1 - p) ^ (n - #J) / (2 : ℝ) ^ n) * Φ ρ := by
-      rw [Fintype.expect_eq_sum_div_card, Fintype.card_fun, Fintype.card_bool, Fintype.card_fin,
-        Nat.cast_pow, Nat.cast_ofNat, mul_div_assoc', Finset.mul_sum, Finset.sum_div,
-        ← Finset.sum_fiberwise_of_maps_to (g := PartialAssignment.outside J)
-          (t := univ.filter fun ρ => ρ.free = J)
-          (fun z _ => mem_filter.2 ⟨mem_univ _, PartialAssignment.free_outside J z⟩)]
-      exact Finset.sum_congr rfl fun ρ _ => Finset.sum_congr rfl fun z hz => by
-        rw [(mem_filter.1 hz).2]
-        ring
-    simp_rw [hstep]
-    rw [← Finset.sum_fiberwise_of_maps_to (g := fun ρ : PartialAssignment (Fin n) => ρ.free)
-      (s := univ) (t := univ) (fun _ _ => mem_univ _)]
-    exact Finset.sum_congr rfl fun J _ => Finset.sum_congr rfl fun ρ hρ => by
-      rw [(mem_filter.1 hρ).2]
-  rw [hrhs]
-  refine Finset.sum_congr rfl fun ρ _ => ?_
-  rw [Finset.sum_const, PartialAssignment.card_filter_outside_eq ρ, nsmul_eq_mul,
-    rpWeight_eq_pow_free, Nat.cast_pow, Nat.cast_ofNat]
-  have h2pow : (2 : ℝ) ^ #ρ.free * (2 : ℝ) ^ (n - #ρ.free) = (2 : ℝ) ^ n := by
-    rw [← pow_add, Nat.add_sub_cancel' (by simpa using card_le_univ ρ.free)]
-  rw [div_pow, ← h2pow, ← mul_assoc ((2 : ℝ) ^ #ρ.free), ← mul_div_assoc, ← mul_div_assoc,
-    mul_div_mul_left _ _ (by positivity : (2 : ℝ) ^ #ρ.free ≠ 0)]
-
-private theorem sum_binomial_subset_eq_pow {n : ℕ} (p : ℝ) (A : Finset (Fin n)) :
-    ∑ J : Finset (Fin n) with A ⊆ J, p ^ #J * (1 - p) ^ (n - #J) = p ^ #A := by
-  have h := Finset.prod_add (fun _ : Fin n => p) (fun i => if i ∈ A then 0 else 1 - p) univ
-  have hlhs : ∏ i : Fin n, (p + if i ∈ A then 0 else 1 - p) = p ^ #A := by
-    rw [← Finset.prod_mul_prod_compl A]
-    have h1 : ∏ i ∈ A, (p + if i ∈ A then 0 else 1 - p) = p ^ #A := by
-      rw [← Finset.prod_const]
-      exact Finset.prod_congr rfl fun i hi => by simp [hi]
-    have h2 : ∏ i ∈ Aᶜ, (p + if i ∈ A then 0 else 1 - p) = 1 :=
-      Finset.prod_eq_one fun i hi => by simp [mem_compl.1 hi]
-    rw [h1, h2, mul_one]
-  rw [hlhs, powerset_univ] at h
-  rw [h, Finset.sum_filter]
-  refine Finset.sum_congr rfl fun J _ => ?_
-  rw [Finset.prod_const]
-  split_ifs with hAJ
-  · congr 1
-    have hcard : #(univ \ J) = n - #J := by
-      rw [card_sdiff_of_subset (subset_univ J), card_univ, Fintype.card_fin]
-    rw [← hcard, ← Finset.prod_const]
-    exact Finset.prod_congr rfl fun i hi =>
-      (ite_eq_right fun hiA => (mem_sdiff.1 hi).2 (hAJ hiA)).symm
-  · obtain ⟨i, hiA, hiJ⟩ := Finset.not_subset.1 hAJ
-    rw [Finset.prod_eq_zero (f := fun i => if i ∈ A then (0 : ℝ) else 1 - p)
-      (mem_sdiff.2 ⟨mem_univ _, hiJ⟩) (ite_eq_left hiA), mul_zero]
 
 /-- **Tal's spectral switching lemma under `R_p`** ([Tal2014], Section 3, Theorem 3.2, combined with
 Reichardt's amplified approximate-degree bound `approxDegree_le_formulaSize` [Reichardt2011]): for

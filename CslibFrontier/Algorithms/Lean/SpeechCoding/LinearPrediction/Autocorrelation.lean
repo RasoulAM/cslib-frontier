@@ -33,8 +33,8 @@ predictor from the autocorrelation of a finite signal, which is deterministic on
   `Cslib.LinearPrediction.HasAutocorrelation.isNondeterministic_iff_filter`,
   `Cslib.LinearPrediction.HasAutocorrelation.isNondeterministic_iff_posDef`: processes for which
   no prediction is perfect.
-* `Cslib.LinearPrediction.HasAutocorrelation.eq_levinson_of_norm_filter_le`: the best predictor is
-  unique if the autocorrelation matrix is nonsingular.
+* `Cslib.LinearPrediction.HasAutocorrelation.det_autocorrelationMatrix_ne_zero_iff_eq_levinson`: the
+  best predictor is unique exactly if the autocorrelation matrix is nonsingular.
 * `Cslib.LinearPrediction.tsum_filter_levinson_sq_le`: the autocorrelation method minimizes the
   sum of the squared prediction errors.
 * `Cslib.LinearPrediction.aeval_levinson_timeAutocorrelation_ne_zero`: the autocorrelation method
@@ -83,14 +83,7 @@ theorem det_autocorrelationMatrix_ne_zero_iff [CommRing K] [IsDomain K] (r : ℤ
       ∀ A : K[X], A.degree < m → (∀ i < m, filter r i A = 0) → A = 0 := by
   have hv (A : degreeLT K m) (i : Fin m) :
       (autocorrelationMatrix r m *ᵥ degreeLTEquiv K m A) i = filter r (i : ℕ) (A : K[X]) := by
-    rcases m.eq_zero_or_pos with rfl | hm
-    · exact i.elim0
-    have hd : (A : K[X]).natDegree < m := by
-      by_cases h0 : (A : K[X]) = 0
-      · rwa [h0, natDegree_zero]
-      · exact (natDegree_lt_iff_degree_lt h0).2 (mem_degreeLT.1 A.property)
-    rw [filter_eq_sum_range r _ hd, ← Fin.sum_univ_eq_sum_range
-      fun k => (A : K[X]).coeff k • r ((i : ℕ) - k)]
+    rw [filter_eq_sum_fin r _ (mem_degreeLT.1 A.property)]
     simp only [Matrix.mulVec, dotProduct]
     refine Finset.sum_congr rfl fun k _ => ?_
     rw [autocorrelationMatrix_apply, smul_eq_mul, mul_comm]; rfl
@@ -122,6 +115,36 @@ private theorem sum_coeff_mul_filter_comm (hr : r.Even) {A B : K[X]} {m : ℕ}
   refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
   rw [← hr (j - k), neg_sub, mul_left_comm]
 
+/-- The matrix of order `m` is nonsingular if no memory less than `m` gives a perfect prediction. -/
+theorem det_autocorrelationMatrix_ne_zero_of_error (hr : r.Even) {m : ℕ}
+    (hD : ∀ k < m, (levinson r k).error ≠ 0) : (autocorrelationMatrix r m).det ≠ 0 := by
+  rw [det_autocorrelationMatrix_ne_zero_iff]
+  induction m with
+  | zero => exact fun A hA _ => degree_eq_bot.1 (Nat.WithBot.lt_zero_iff.1 (by simpa using hA))
+  | succ m ih =>
+    intro A hA h0
+    replace ih := ih fun k hk => hD k (hk.trans m.lt_succ_self)
+    have hAd : A.natDegree < m + 1 := by
+      by_cases hA0 : A = 0
+      · rw [hA0, natDegree_zero]; exact m.succ_pos
+      · exact (natDegree_lt_iff_degree_lt hA0).2 hA
+    have hA0 : A.coeff 0 = 0 := by
+      have := sum_coeff_mul_filter_comm hr hAd (Nat.lt_succ_of_le (natDegree_levinson_le r m))
+      rw [Finset.sum_range_succ', Finset.sum_eq_zero fun j hj => by
+          rw [filter_levinson hr (fun k _ hk0 => absurd hk0 (hD k (by lia))) (j + 1)
+            (Finset.mem_Icc.2 ⟨j.succ_pos, Finset.mem_range.1 hj⟩), mul_zero],
+        Finset.sum_eq_zero fun j hj => by rw [h0 j (Finset.mem_range.1 hj), mul_zero],
+        zero_add, Nat.cast_zero, filter_zero_levinson hr] at this
+      exact (mul_eq_zero.1 this).resolve_right (hD m m.lt_succ_self)
+    obtain ⟨W, rfl⟩ := X_dvd_iff.2 hA0
+    rw [ih W ?_ fun i hi => ?_, mul_zero]
+    · by_cases hW : W = 0
+      · rw [hW, degree_zero]; exact WithBot.bot_lt_coe m
+      · rw [natDegree_X_mul hW] at hAd
+        exact (natDegree_lt_iff_degree_lt hW).1 (Nat.lt_of_succ_lt_succ hAd)
+    · have := h0 (i + 1) (Nat.succ_lt_succ hi)
+      rwa [filter_X_mul, Nat.cast_succ, add_sub_cancel_right] at this
+
 /-- **A process is nondeterministic exactly if no finite memory gives a perfect prediction.** -/
 theorem isNondeterministic_iff_levinson (hr : r.Even) :
     IsNondeterministic r ↔ ∀ m, (levinson r m).error ≠ 0 := by
@@ -139,31 +162,8 @@ theorem isNondeterministic_iff_levinson (hr : r.Even) :
           · exact filter_levinson hr (fun k hk hk0 => absurd hk0 (ih k hk)) i
               (Finset.mem_Icc.2 ⟨hi0, Nat.lt_succ_iff.1 hi⟩)
       simpa [this] using coeff_zero_levinson r m
-  · intro hD m
-    induction m with
-    | zero => exact fun A hA _ => degree_eq_bot.1 (Nat.WithBot.lt_zero_iff.1 (by simpa using hA))
-    | succ m ih =>
-      intro A hA h0
-      have hAd : A.natDegree < m + 1 := by
-        by_cases hA0 : A = 0
-        · rw [hA0, natDegree_zero]; exact m.succ_pos
-        · exact (natDegree_lt_iff_degree_lt hA0).2 hA
-      have hA0 : A.coeff 0 = 0 := by
-        have := sum_coeff_mul_filter_comm hr hAd (Nat.lt_succ_of_le (natDegree_levinson_le r m))
-        rw [Finset.sum_range_succ', Finset.sum_eq_zero fun j hj => by
-            rw [filter_levinson hr (fun k _ hk0 => absurd hk0 (hD k)) (j + 1)
-              (Finset.mem_Icc.2 ⟨j.succ_pos, Finset.mem_range.1 hj⟩), mul_zero],
-          Finset.sum_eq_zero fun j hj => by rw [h0 j (Finset.mem_range.1 hj), mul_zero],
-          zero_add, Nat.cast_zero, filter_zero_levinson hr] at this
-        exact (mul_eq_zero.1 this).resolve_right (hD m)
-      obtain ⟨W, rfl⟩ := X_dvd_iff.2 hA0
-      rw [ih W ?_ fun i hi => ?_, mul_zero]
-      · by_cases hW : W = 0
-        · rw [hW, degree_zero]; exact WithBot.bot_lt_coe m
-        · rw [natDegree_X_mul hW] at hAd
-          exact (natDegree_lt_iff_degree_lt hW).1 (Nat.lt_of_succ_lt_succ hAd)
-      · have := h0 (i + 1) (Nat.succ_lt_succ hi)
-        rwa [filter_X_mul, Nat.cast_succ, add_sub_cancel_right] at this
+  · exact fun hD m => (det_autocorrelationMatrix_ne_zero_iff r m).1
+      (det_autocorrelationMatrix_ne_zero_of_error hr fun k _ => hD k)
 
 end Matrix
 
@@ -192,7 +192,8 @@ theorem isNondeterministic_iff_posDef (h : HasAutocorrelation x r) :
   refine forall_congr' fun m => ?_
   rw [(h.posSemidef_autocorrelationMatrix m).posDef_iff_det_ne_zero]
 
-private theorem norm_filter_eq_zero_iff (h : HasAutocorrelation x r) (n : ℤ) {A : ℝ[X]} {m : ℕ}
+/-- The output of a filter is zero exactly if the filter annihilates the autocorrelation. -/
+theorem norm_filter_eq_zero_iff (h : HasAutocorrelation x r) (n : ℤ) {A : ℝ[X]} {m : ℕ}
     (hA : A.natDegree < m) : ‖filter x n A‖ = 0 ↔ ∀ i < m, filter r (i : ℕ) A = 0 := by
   constructor
   · intro h0 i _
@@ -215,28 +216,40 @@ theorem isNondeterministic_iff_filter (h : HasAutocorrelation x r) (n : ℤ) :
     by_contra hne
     exact hR A hne ((h.norm_filter_eq_zero_iff n ((natDegree_lt_iff_degree_lt hne).2 hA)).2 h0)
 
-/-- **The best predictor is unique** if the autocorrelation matrix is nonsingular: a filter `B` with
-memory `m` and the coefficient one at lag zero whose error is not larger is the filter of the
-recursion. -/
-theorem eq_levinson_of_norm_filter_le (h : HasAutocorrelation x r) (n : ℤ) {B : ℝ[X]} {m : ℕ}
-    (hR : (autocorrelationMatrix r m).det ≠ 0) (hB : B.natDegree ≤ m) (h0 : B.coeff 0 = 1)
-    (hle : ‖filter x n B‖ ≤ ‖filter x n (levinson r m).poly‖) : B = (levinson r m).poly := by
-  have hz : ‖filter x n (B - (levinson r m).poly)‖ = 0 := by
-    have h₁ := h.norm_filter_sq_eq n hB h0
-    have h₂ := pow_le_pow_left₀ (norm_nonneg _) hle 2
-    rw [(h.levinson_spec m).1, h₁] at h₂
-    exact pow_eq_zero_iff two_ne_zero |>.1 (le_antisymm (by linarith) (sq_nonneg _))
-  obtain ⟨W, hW⟩ := X_dvd_iff.2 (show (B - (levinson r m).poly).coeff 0 = 0 by
-    rw [coeff_sub, h0, coeff_zero_levinson, sub_self])
-  rw [← sub_eq_zero, hW]
-  by_cases hW0 : W = 0
-  · rw [hW0, mul_zero]
-  have hd : W.natDegree < m := by
-    have := (natDegree_sub_le B (levinson r m).poly).trans (max_le hB (natDegree_levinson_le r m))
-    rwa [hW, natDegree_X_mul hW0] at this
-  rw [hW, filter_X_mul, h.norm_filter_eq_zero_iff _ hd] at hz
-  exact absurd ((det_autocorrelationMatrix_ne_zero_iff r m).1 hR W
-    ((natDegree_lt_iff_degree_lt hW0).1 hd) hz) hW0
+/-- **The best predictor is unique exactly if the autocorrelation matrix is nonsingular**: then the
+filter of the recursion is the only filter `B` with memory `m` and the coefficient one at lag zero
+whose error is not larger. -/
+theorem det_autocorrelationMatrix_ne_zero_iff_eq_levinson (h : HasAutocorrelation x r) (n : ℤ)
+    (m : ℕ) : (autocorrelationMatrix r m).det ≠ 0 ↔ ∀ B : ℝ[X], B.natDegree ≤ m → B.coeff 0 = 1 →
+      ‖filter x n B‖ ≤ ‖filter x n (levinson r m).poly‖ → B = (levinson r m).poly := by
+  rw [det_autocorrelationMatrix_ne_zero_iff]
+  constructor
+  · intro hR B hB h0 hle
+    have hz : ‖filter x n (B - (levinson r m).poly)‖ = 0 := by
+      have h₁ := h.norm_filter_sq_eq n hB h0
+      have h₂ := pow_le_pow_left₀ (norm_nonneg _) hle 2
+      rw [(h.levinson_spec m).1, h₁] at h₂
+      exact pow_eq_zero_iff two_ne_zero |>.1 (le_antisymm (by linarith) (sq_nonneg _))
+    obtain ⟨W, hW⟩ := X_dvd_iff.2 (show (B - (levinson r m).poly).coeff 0 = 0 by
+      rw [coeff_sub, h0, coeff_zero_levinson, sub_self])
+    rw [← sub_eq_zero, hW]
+    by_cases hW0 : W = 0
+    · rw [hW0, mul_zero]
+    have hd : W.natDegree < m := by
+      have := (natDegree_sub_le B (levinson r m).poly).trans (max_le hB (natDegree_levinson_le r m))
+      rwa [hW, natDegree_X_mul hW0] at this
+    rw [hW, filter_X_mul, h.norm_filter_eq_zero_iff _ hd] at hz
+    exact absurd (hR W ((natDegree_lt_iff_degree_lt hW0).1 hd) hz) hW0
+  · intro hu A hA h0
+    by_contra hne
+    have hd := (natDegree_lt_iff_degree_lt hne).2 hA
+    have hz := (h.norm_filter_eq_zero_iff (n - 1) hd).2 h0
+    have := hu ((levinson r m).poly + X * A) (natDegree_add_le_of_degree_le
+      (natDegree_levinson_le r m) (by rwa [natDegree_X_mul hne]))
+      (by simp [coeff_zero_levinson]) <| by
+        rw [map_add, filter_X_mul]
+        exact (norm_add_le _ _).trans_eq (by rw [hz, add_zero])
+    exact (mul_ne_zero X_ne_zero hne) (add_eq_left.1 this)
 
 end HasAutocorrelation
 
@@ -270,6 +283,16 @@ theorem hasAutocorrelation_shifts (s : ℤ →₀ ℝ) :
     ((Equiv.addRight j).tsum_eq fun t => s t * s (t + (i - j)))
   rw [shifts_apply, shifts_apply, Equiv.coe_addRight, RCLike.inner_apply, conj_trivial,
     show t + j + (i - j) = t + i by ring, mul_comm]
+
+/-- The shifts of a single sample are white noise. -/
+theorem hasAutocorrelation_shifts_single (a : ℝ) :
+    HasAutocorrelation (shifts (Finsupp.single 0 a)) (Pi.single 0 (a ^ 2)) := by
+  intro i j
+  rw [lp.inner_eq_tsum, tsum_eq_single (-i) fun t ht => by
+    simp [shifts_apply, show (0 : ℤ) ≠ t + i by lia]]
+  rcases eq_or_ne i j with rfl | hij
+  · simp [shifts_apply, sq]
+  · simp [shifts_apply, show (0 : ℤ) ≠ -i + j by lia, Pi.single_eq_of_ne (show i - j ≠ 0 by lia)]
 
 /-- The squared error of the filter `A` is the sum of its squared outputs at all times. -/
 theorem norm_filter_shifts_sq (s : ℤ →₀ ℝ) (A : ℝ[X]) :

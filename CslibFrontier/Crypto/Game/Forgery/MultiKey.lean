@@ -9,21 +9,19 @@ module
 
 public import CslibFrontier.Crypto.Game.Forgery.VerificationQueries
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
+import CslibFrontier.Crypto.Game.MultiGuess
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Handler
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Languages.Probabilistic.Oracle.Support
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Languages.Probabilistic.Vector.Perm
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.DensityBounds
-import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
@@ -156,10 +154,6 @@ structure IndexedVqState (count : ℕ) (M Tag : Type) where
   /-- Winning slots observed so far (at most one under `recordFirstWinningSlot`). -/
   winningSlots : List (Fin count)
 
-private def IndexedVqState.toVqState {count : ℕ} {M Tag : Type}
-    (st : IndexedVqState count M Tag) : VqOracleState (Fin count × M) Tag :=
-  ⟨st.log, st.winningSlots.head?.isSome⟩
-
 private def recordWinningSlots {K M Tag : Type} [Inhabited Tag] [DecidableEq M] [DecidableEq Tag]
     {count : ℕ} (sign : K → M → ProbComp Tag) (verify : K → M → Tag → Bool)
     (keys : Fin count → K) (q : (Fin count × M) ⊕ ((Fin count × M) × Tag))
@@ -215,68 +209,38 @@ the slot, the observer supplies local default replies and keeps the recorded slo
   let (_, st) ← (A.runState (recordFirstWinningSlot sign verify keys)).run ⟨[], []⟩
   return st.winningSlots.head?
 
-private theorem eval_multiKeyVqFirstWinExperiment_continuing {K M Tag : Type} [Inhabited Tag]
-    [DecidableEq M] [DecidableEq Tag] {count : ℕ} (keyGen : ProbComp K)
-    (sign : K → M → ProbComp Tag) (verify : K → M → Tag → Bool)
-    (A : ProbOracleComp (forgeVqSpec (Fin count × M) Tag) Unit) :
-    (multiKeyVqFirstWinExperiment keyGen sign verify A).eval = (do
-      let keys ← OracleComp.replicateFin count keyGen
-      let (_, st) ← (A.runState (recordWinningSlots sign verify keys)).run ⟨[], []⟩
-      return st.winningSlots.head? : ProbComp (Option (Fin count))).eval := by
-  simp only [multiKeyVqFirstWinExperiment, pmf_norm, ProbOracleComp.eval_runState]
-  refine congrArg (PMF.bind (ProbComp.eval (OracleComp.replicateFin count keyGen)))
-    (funext fun keys => ?_)
-  have h := ProbOracleComp.runWith_map_eq_of_terminal
-    (fun q st => (recordFirstWinningSlot sign verify keys q st).eval)
-    (fun q st => (recordWinningSlots sign verify keys q st).eval)
-    (fun st => st.winningSlots.head?) ?_ ?_ ?_ A ⟨[], []⟩
-  · simpa only [← PMF.bind_pure_comp, Function.comp_def] using h
-  · intro q st h
-    simp [recordFirstWinningSlot, h]
-  · intro q st r h reply t ht
-    cases q <;> supp_cases ht [recordFirstWinningSlot, h, Option.isSome_some, ite_true] <;> exact h
-  · intro q st r h reply t ht
-    cases q with
-    | inl pair =>
-      rcases pair with ⟨i, m⟩
-      supp_cases ht [recordWinningSlots, vqOracle, vqOracleWithFreshness]
-      exact h
-    | inr pair =>
-      rcases pair with ⟨⟨i, m⟩, tag⟩
-      supp_cases ht [recordWinningSlots, vqOracle, vqOracleWithFreshness, Bool.false_or]
-      split <;> simp [h]
-
 /-- Existence of the recorded winning slot has the same law as the multi-key game's win flag. -/
 theorem eval_multiKeyVqFirstWinExperiment_isSome {K M Tag : Type} [Inhabited Tag] [DecidableEq M]
     [DecidableEq Tag] {count : ℕ} (keyGen : ProbComp K) (sign : K → M → ProbComp Tag)
     (verify : K → M → Tag → Bool) (A : ProbOracleComp (forgeVqSpec (Fin count × M) Tag) Unit) :
     (multiKeyVqFirstWinExperiment keyGen sign verify A).eval.map Option.isSome =
       (multiKeyVqForgeExperiment keyGen sign verify A).eval := by
-  simp only [eval_multiKeyVqFirstWinExperiment_continuing, multiKeyVqForgeExperiment,
-    vqForgeExperimentWithFreshness,
-    ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, ProbOracleComp.eval_runState,
-    PMF.map_bind, PMF.pure_map, PMF.bind_map, Function.comp_def]
+  simp only [multiKeyVqFirstWinExperiment, multiKeyVqForgeExperiment,
+    vqForgeExperimentWithFreshness, pmf_norm, Function.comp_def]
   refine congrArg (PMF.bind (ProbComp.eval (OracleComp.replicateFin count keyGen)))
-    (funext fun keys => ?_)
-  have h := ProbOracleComp.runWith_map_state
-    (fun q st => (recordWinningSlots sign verify keys q st).eval)
-    (fun q st => (vqOracle (Signer.ofSign fun ks (i, m) => sign (ks i) m)
-      (fun () ks (i, m) tag => verify (ks i) m tag) () keys q st).eval)
-    IndexedVqState.toVqState (fun q st => ?_) A ⟨[], []⟩
-  · simpa only [PMF.bind_map, Function.comp_def, IndexedVqState.toVqState, List.head?_nil,
-      Option.isSome_none]
-      using congrArg (fun p => p.bind fun x => PMF.pure x.2.won) h
-  cases q with
-  | inl m =>
-    simp [recordWinningSlots, vqOracle, vqOracleWithFreshness, Signer.ofSign,
-      IndexedVqState.toVqState,
-      ProbComp.eval_map, PMF.map_comp, Function.comp_def]
-  | inr p =>
-    rcases p with ⟨⟨i, m⟩, tag⟩
-    cases hVerify : verify (keys i) m tag <;> cases hFresh : freshPair (i, m) tag st.log <;>
-      simp [recordWinningSlots, vqOracle, vqOracleWithFreshness, IndexedVqState.toVqState,
-        ProbComp.eval_pure,
-        hVerify, hFresh]
+    (funext fun keys => Game.PRHL.coupled_eq_iff.mp <| Game.PRHL.rhl_bind
+      (Game.PRHL.rhl_runState_until
+        (fun st₁ st₂ => st₁.log = st₂.log ∧ st₁.winningSlots.head?.isSome = false ∧
+          st₂.won = false)
+        (fun st₁ st₂ => st₁.winningSlots.head?.isSome = true ∧ st₂.won = true)
+        ?_ ?_ ?_ A (Or.inl ⟨rfl, rfl, rfl⟩)) ?_)
+  · rintro (⟨i, m⟩ | ⟨⟨i, m⟩, tag⟩) st₁ st₂ ⟨hlog, h₁, h₂⟩
+    · simp only [StateT.run, recordFirstWinningSlot, h₁, Bool.false_eq_true, ↓reduceIte,
+        recordWinningSlots, vqOracle, vqOracleWithFreshness, hlog, h₂, pmf_norm]
+      exact Game.PRHL.rhl_bind_same _ fun _ _ => Game.PRHL.rhl_pure (Or.inl ⟨rfl, rfl, h₁, rfl⟩)
+    · simp only [StateT.run, recordFirstWinningSlot, h₁, Bool.false_eq_true, ↓reduceIte,
+        recordWinningSlots, vqOracle, vqOracleWithFreshness, hlog, h₂, Bool.false_or, pmf_norm]
+      cases hV : verify (keys i) m tag <;> cases hF : freshPair (i, m) tag st₂.log
+      · exact Game.PRHL.rhl_pure (Or.inl ⟨rfl, rfl, by simp [h₁], rfl⟩)
+      · exact Game.PRHL.rhl_pure (Or.inl ⟨rfl, rfl, by simp [h₁], rfl⟩)
+      · exact Game.PRHL.rhl_pure (Or.inl ⟨rfl, rfl, by simp [h₁], rfl⟩)
+      · exact Game.PRHL.rhl_pure (Or.inr ⟨by simp, rfl⟩)
+  · rintro q st₁ st₂ ⟨h₁, h₂⟩ _ ht
+    cases q <;> supp_cases ht [StateT.run, recordFirstWinningSlot, h₁] <;> exact ⟨h₁, h₂⟩
+  · rintro q st₁ st₂ ⟨h₁, h₂⟩ _ ht
+    cases q <;> supp_cases ht [StateT.run, vqOracleWithFreshness] <;> simp [h₁, h₂]
+  · rintro ⟨_, st₁⟩ ⟨_, st₂⟩ (⟨_, _, h₁, h₂⟩ | ⟨h₁, h₂⟩) <;>
+      exact Game.PRHL.rhl_pure (h₁.trans h₂.symm)
 
 /-- The game-level guessing step of [BonehShoup2023], Exercise 6.3(b), printed pp. 246–247.
 The success probability is the number of keys times the probability that a uniform independent
@@ -291,15 +255,12 @@ theorem multiKeyVqForgeExperiment_eq_mul_firstWinGuess {K M Tag : Type} [Inhabit
         let firstWin ← multiKeyVqFirstWinExperiment keyGen sign verify A
         return decide (firstWin = some guess) : Experiment).eval true := by
   rw [← eval_multiKeyVqFirstWinExperiment_isSome]
-  let μ := (multiKeyVqFirstWinExperiment keyGen sign verify A).eval
-  have hmatch (guess : Fin (count + 1)) (winner : Option (Fin (count + 1))) :
-      (winner.isSome && decide (winner.getD 0 = guess)) = decide (winner = some guess) := by
-    cases winner <;> simp
-  simpa only [Function.comp_def, hmatch, Fintype.card_fin, ProbComp.eval_bind,
-    ProbComp.eval_unifFin, ProbComp.eval_pure, ← PMF.bind_pure_comp, PMF.bind_bind,
-    PMF.pure_bind] using
-    Probability.PMF.map_fst_apply_true_eq_card_mul_uniform_guess
-      (μ.map fun winner => (winner.isSome, winner.getD 0))
+  simpa only [Fintype.card_fin, ENNReal.coe_mul, ENNReal.coe_natCast, Game.succProbability,
+    ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ProbComp.eval_bind, ProbComp.eval_unifFin,
+    ProbComp.eval_pure, ← PMF.bind_pure_comp, Function.comp_def] using
+    congrArg ((↑) : NNReal → ℝ≥0∞)
+      (Game.succProbability_map_isSome_eq_card_mul_uniform_guess
+        (multiKeyVqFirstWinExperiment keyGen sign verify A).eval)
 
 /-! ### Forwarding one slot to a single-key challenger -/
 
@@ -589,18 +550,20 @@ theorem multiKeyVqForgeExperiment_eq_mul_singleDyadic {K M Tag : Type} [Inhabite
   have hbody (guess : Fin (Probability.dyadicSize count)) :
       (if valid : guess.val < count + 1 then
         μ.map (fun winner => decide (winner = some ⟨guess.val, valid⟩)) else PMF.pure false) =
-      μ.map (fun winner => winner.isSome && decide (padded (winner.getD 0) = guess)) := by
+      μ.map (fun winner => decide (winner.map padded = some guess)) := by
     by_cases valid : guess.val < count + 1
     · simp only [valid, dite_true]
       exact congrArg (PMF.map · μ) (funext fun w => by cases w <;> simp [padded, Fin.ext_iff])
-    · simp only [valid, dite_false]
-      rw [← PMF.map_const μ false]
+    · simp only [valid, dite_false, ← PMF.map_const μ false]
       exact congrArg (PMF.map · μ) (funext fun
         | none => rfl
-        | some i => (decide_eq_false fun h => valid (congrArg Fin.val h ▸ i.isLt)).symm)
-  simpa only [hbody, μ, PMF.map_comp, Function.comp_def, Fintype.card_fin] using
-    Probability.PMF.map_fst_apply_true_eq_card_mul_uniform_guess
-      (μ.map fun winner => (winner.isSome, padded (winner.getD 0)))
+        | some i => (decide_eq_false fun h =>
+            valid (congrArg Fin.val (Option.some.inj h) ▸ i.isLt)).symm)
+  simpa only [hbody, μ, PMF.map_comp, Function.comp_def, Option.isSome_map, Fintype.card_fin,
+    ENNReal.coe_mul, ENNReal.coe_natCast, Game.succProbability,
+    ENNReal.coe_toNNReal (PMF.apply_ne_top _ _)] using
+    congrArg ((↑) : NNReal → ℝ≥0∞)
+      (Game.succProbability_map_isSome_eq_card_mul_uniform_guess (μ.map (Option.map padded)))
 
 /-! ### Adversary-chosen key counts -/
 

@@ -12,7 +12,7 @@ public import Mathlib.Data.Fin.Basic
 public import Mathlib.Data.List.Infix
 public import Mathlib.Data.Set.Finite.Basic
 
-import Mathlib.Data.Fintype.Basic
+import CslibFrontier.Foundations.Data.ConfigSpace
 import CslibFrontier.Foundations.Data.List.Counting
 
 /-!
@@ -339,23 +339,13 @@ private theorem isSquareFree_of_isSquareFreeBool {A : Type*} [DecidableEq A] {w 
     have hjk : j < k := by omega
     simpa [List.getElem_take, List.getElem_drop] using hall j hjk
 
-private def allTriplesBool : Bool :=
-  ([0, 1, 2] : List (Fin 3)).all fun a ↦
-    ([0, 1, 2] : List (Fin 3)).all fun b ↦
-      ([0, 1, 2] : List (Fin 3)).all fun c ↦
-        if a ≠ b ∧ b ≠ c then isSquareFreeBool ([a, b, c].flatMap leechBlock) else true
-
-private theorem allTriplesBool_eq_true : allTriplesBool = true := by
-  decide
-
-private theorem mem_fin3_list (a : Fin 3) : a ∈ ([0, 1, 2] : List (Fin 3)) :=
-  fin3_cases (P := fun x ↦ x ∈ ([0, 1, 2] : List (Fin 3))) (by decide) (by decide) (by decide) a
-
 private theorem isSquareFreeBool_leech_triple (a b c : Fin 3) (hab : a ≠ b) (hbc : b ≠ c) :
     isSquareFreeBool ([a, b, c].flatMap leechBlock) = true := by
-  have hall := allTriplesBool_eq_true
-  simp only [allTriplesBool, List.all_eq_true] at hall
-  have hspec := hall a (mem_fin3_list a) b (mem_fin3_list b) c (mem_fin3_list c)
+  have hspec :=
+    ((ConfigSpace.fin 3).prod ((ConfigSpace.fin 3).prod (ConfigSpace.fin 3))).forall_of_all
+      (p := fun (a, b, c) ↦
+        if a ≠ b ∧ b ≠ c then isSquareFreeBool ([a, b, c].flatMap leechBlock) else true)
+      (by decide +kernel) (a, b, c)
   simpa [hab, hbc] using hspec
 
 private theorem next_fin3_ne (a : Fin 3) :
@@ -377,32 +367,6 @@ private theorem isSquareFree_leech_single (a : Fin 3) :
   have hab : a ≠ b := next_fin3_ne a
   exact (isSquareFree_leech_pair a b hab).of_infix ⟨[], leechBlock b, by simp [List.flatMap_cons]⟩
 
-private def distinctFin3Pairs : List (Fin 3 × Fin 3) :=
-  [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
-
-private theorem mem_distinctFin3Pairs {a b : Fin 3} (hab : a ≠ b) :
-    (a, b) ∈ distinctFin3Pairs := by
-  revert hab
-  refine fin3_cases (P := fun x ↦ x ≠ b → (x, b) ∈ distinctFin3Pairs) ?_ ?_ ?_ a
-  · exact fin3_cases (P := fun y ↦ (0 : Fin 3) ≠ y → ((0 : Fin 3), y) ∈ distinctFin3Pairs)
-      (fun h ↦ absurd rfl h) (fun _ ↦ by decide) (fun _ ↦ by decide) b
-  · exact fin3_cases (P := fun y ↦ (1 : Fin 3) ≠ y → ((1 : Fin 3), y) ∈ distinctFin3Pairs)
-      (fun _ ↦ by decide) (fun h ↦ absurd rfl h) (fun _ ↦ by decide) b
-  · exact fin3_cases (P := fun y ↦ (2 : Fin 3) ≠ y → ((2 : Fin 3), y) ∈ distinctFin3Pairs)
-      (fun _ ↦ by decide) (fun _ ↦ by decide) (fun h ↦ absurd rfl h) b
-
-private def windowSyncBool : Bool :=
-  distinctFin3Pairs.all fun p₁ ↦
-    distinctFin3Pairs.all fun p₂ ↦
-      (List.range 13).all fun r₁ ↦
-        (List.range 13).all fun r₂ ↦
-          let w₁ := ((leechBlock p₁.1 ++ leechBlock p₁.2).drop r₁).take 13
-          let w₂ := ((leechBlock p₂.1 ++ leechBlock p₂.2).drop r₂).take 13
-          if w₁ = w₂ then decide (r₁ = r₂) else true
-
-private theorem windowSyncBool_eq_true : windowSyncBool = true := by
-  decide
-
 /-- Window synchronization for Leech's morphism: any two matching `13`-letter windows inside pairs
 of distinct consecutive blocks occur at the exact same offset modulo `13`. -/
 private theorem leech_window_offset_eq (a₁ b₁ a₂ b₂ : Fin 3) (h₁ : a₁ ≠ b₁) (h₂ : a₂ ≠ b₂)
@@ -411,10 +375,18 @@ private theorem leech_window_offset_eq (a₁ b₁ a₂ b₂ : Fin 3) (h₁ : a�
       ((leechBlock a₁ ++ leechBlock b₁)[r₁.val + j.val]'(by simp; omega)) =
         ((leechBlock a₂ ++ leechBlock b₂)[r₂.val + j.val]'(by simp; omega))) :
     r₁ = r₂ := by
-  have hall := windowSyncBool_eq_true
-  simp only [windowSyncBool, List.all_eq_true, List.mem_range] at hall
-  have hspec := hall (a₁, b₁) (mem_distinctFin3Pairs h₁) (a₂, b₂) (mem_distinctFin3Pairs h₂)
-    r₁.val r₁.isLt r₂.val r₂.isLt
+  let pairSpace := (ConfigSpace.fin 3).prod (ConfigSpace.fin 3)
+  let offSpace := (ConfigSpace.fin 13).prod (ConfigSpace.fin 13)
+  have hpair := (pairSpace.prod pairSpace).forall_of_all
+    (p := fun (p₁, p₂) ↦
+      p₁.1 == p₁.2 || p₂.1 == p₂.2 ||
+        let u₁ := leechBlock p₁.1 ++ leechBlock p₁.2
+        let u₂ := leechBlock p₂.1 ++ leechBlock p₂.2
+        offSpace.all fun (r₁, r₂) ↦
+          !((u₁.drop r₁.val).take 13 == (u₂.drop r₂.val).take 13) || r₁ == r₂)
+    (by decide +kernel) ((a₁, b₁), (a₂, b₂))
+  simp only [beq_false_of_ne h₁, beq_false_of_ne h₂, Bool.false_or] at hpair
+  have hspec := offSpace.forall_of_all hpair (r₁, r₂)
   have hw_eq : ((leechBlock a₁ ++ leechBlock b₁).drop r₁.val).take 13 =
       ((leechBlock a₂ ++ leechBlock b₂).drop r₂.val).take 13 := by
     apply List.ext_getElem
@@ -426,8 +398,7 @@ private theorem leech_window_offset_eq (a₁ b₁ a₂ b₂ : Fin 3) (h₁ : a�
         simp only [List.length_take] at hj1
         omega
       simpa [List.getElem_take, List.getElem_drop] using heq ⟨j, hj13⟩
-  simp only [hw_eq, ↓reduceIte, decide_eq_true_eq] at hspec
-  exact Fin.ext hspec
+  simpa [hw_eq] using hspec
 
 private theorem getElem_flatMap_in_pair {w : List (Fin 3)} {q : ℕ} (hq : q + 1 < w.length)
     {r j : ℕ} (hrj : r + j < 26) :

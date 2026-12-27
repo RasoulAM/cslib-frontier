@@ -456,8 +456,7 @@ theorem succProbability_knownWitnessPreSigEufCmaGame_brute_eq_one (M n : ℕ) (d
     (hd : F.order d ≤ M) :
     Game.succProbability
         (F.knownWitnessPreSigEufCmaGame n d m (F.knownWitnessBruteForger M m n)) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  refine (PMF.map_id _).symm.trans (Probability.PMF.map_eq_pure_iff.mpr fun b hb => ?_)
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
   supp_cases hb [knownWitnessPreSigEufCmaGame, eval_schnorrSigKeyGen, pmf_norm] with
     ⟨α, -, ⟨⟨out, pairs⟩, cache⟩, hrun, ⟨preOk, _⟩, hpre, rfl⟩
   rw [runWith_runLogged_routeWordProgram] at hrun

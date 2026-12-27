@@ -634,7 +634,7 @@ private example (hw : Function.Injective w) (hloop : ∀ e ∈ S, ¬(ends e).IsD
     (hpar : Set.InjOn ends S) :
     IsStaged ends w S (fun _ => output w (initial ends w S 1)) 1 :=
   Requirements.isStaged_succ (upTo_zero (E := E) _ ▸ requirements_initial hw hloop hpar le_rfl)
-    ⟨fun i hi => absurd hi i.not_lt_zero, fun i _ hi => absurd hi i.not_lt_zero⟩ rfl
+    .zero rfl
 
 -- A loop is stored by the initial lists and leaves no tree, so R1 fails.
 private example : ¬Requirements (fun _ : Unit => s((), ())) (fun _ => (0 : ℕ)) {()} 2 ∅ 1

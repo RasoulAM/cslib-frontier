@@ -35,13 +35,23 @@ register_result "mceliece-niederreiter-owcpa-equivalence" where
     (IsPPTOn (encKeyedInput encBits) encBits); both reductions mcElieceToNiederreiterWord and \
     niederreiterToMcElieceWord carry explicit uniform IsPPTOn certificates \
     (isPPTOn_mcElieceToNiederreiterWord, isPPTOn_niederreiterToMcElieceWord). (2) Randomness: \
-    scheme key generation, encryption, and reductions use executable strict-PPT samplers \
-    (sampleGLBits, samplePermList, sampleSubsetProgram) proven within 2⁻ᵏ total variation \
-    distance of exact uniform; the concrete advantage inequalities carry an explicit \
-    7 · 2⁻ᵏ additive overhead. (3) Objects proved secure vs. correct: mcElieceWordPKE and \
-    niederreiterWordPKE are proved complete (mcElieceWordPKE_correct, \
-    niederreiterWordPKE_correct) and strict-PPT/polytime, and the same scheme objects appear in \
-    WordMcElieceOWCPA and WordNiederreiterOWCPA. (4) Quantifiers and parameters: universally \
+    scheme key generation, encryption, and reductions use executable strict-PPT samplers: \
+    Option-returning sampleGLBits and samplePermList (proven within 2⁻ᵏ total variation distance \
+    of some-embedded exact uniform, returning none on retry exhaustion) and sampleSubsetProgram \
+    (within 2⁻ᵏ total variation distance of exact uniform); the concrete advantage inequalities \
+    carry an explicit 7 · 2⁻ᵏ additive overhead. (3) Objects proved secure vs. correct: \
+    mcElieceWordPKE and niederreiterWordPKE use Option (List Bool) keys, emitting (none, none) \
+    with probability 1 at κ = 0 and at most (3/4)^(4κ) + (2⁻¹)^κ overall \
+    (eval_mcElieceWordKeyGen_none_le, eval_niederreiterWordKeyGen_none_le), with \
+    encrypt none _ = pure [] and decrypt none _ = none; mcElieceWordPKE_correct and \
+    niederreiterWordPKE_correct prove completeness on emitted (some pk, some sk) pairs only; \
+    isPPTOn_mcElieceWordKeyGen, isPPTOn_mcElieceWordEncrypt, \
+    computableInPolyTime_mcElieceWordDecrypt, isPPTOn_niederreiterWordKeyGen, \
+    isPPTOn_niederreiterWordEncrypt, and computableInPolyTime_niederreiterWordDecrypt certify \
+    the underlying mcElieceWord* and niederreiterWord* operations rather than the Option-wrapped \
+    PKE fields directly; and the OW-CPA games (WordMcElieceOWCPA, WordNiederreiterOWCPA) and \
+    both reductions abort to out-of-length rejection words on none without calling A. \
+    (4) Quantifiers and parameters: universally \
     quantified over every WordCodeParams family (polytime dim, codim, blockLen, weight, \
     generator/parity-check matrices, and decoders); non-vacuity and falsification at constant \
     dimension k = 4 are checked via hamming7WordParams in CslibFrontierTests.Crypto.McEliece. \
@@ -51,5 +61,7 @@ register_result "mceliece-niederreiter-owcpa-equivalence" where
     single deterministic code (params.code κ) per security parameter κ (sampling only (S, P) or \
     (M, P)) rather than sampling a fresh secret code per key; (b) uniform strict PPT (IsPPTOn) \
     rather than algorithms whose runtime bound may fail with negligible probability; (c) \
-    2⁻ᵏ-close-to-uniform samplers rather than exact uniform samplers; (d) only OW-CPA is \
+    Option-returning 2⁻ᵏ-close-to-uniform samplers (failing closed to none on retry exhaustion \
+    and aborting OW-CPA games and reductions to out-of-length rejection words without calling A) \
+    rather than exact infallible uniform samplers; (d) only OW-CPA is \
     claimed (IND-CPA/CCA2 and Goppa key-indistinguishability are out of scope)."

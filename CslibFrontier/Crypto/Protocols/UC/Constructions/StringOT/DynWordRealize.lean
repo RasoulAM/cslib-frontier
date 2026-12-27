@@ -21,6 +21,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.WordState
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
 import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Protocols.UC.Machine.Truncate
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -163,6 +164,8 @@ subtype-restricted copy of `(fotFixedLen len).toProtocol` with identical `exec` 
   `Cslib.Crypto.Protocols.UC.dynStringOTWordSim_polyBounded`,
   `Cslib.Crypto.Protocols.UC.isPPT_compSim_dynStringOTWordSim`: strict-PPT, global reply-bound,
   call-budget, and `compSim`-closure certificates for `dynStringOTWordSim SID len`.
+* `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_dynStringOTWordSim`: `dynStringOTWordSim` is
+  itself `SteadyAdversaryAdmissible`.
 * `Cslib.Crypto.Protocols.UC.advantage_dynStringOTWord_multiSession_dummy_le`,
   `Cslib.Crypto.Protocols.UC.eval_exec_dynStringOTWord_multiSession_dummy_eq_of_not_corruptReceiver`
   — pointwise call-bounded statistical bound and unconditional exact `0`-error simulation when
@@ -1610,6 +1613,45 @@ theorem isPPT_compSim_dynStringOTWordSim (dSID : Decoder encSID) {len : ℕ → 
   hA.comp_of_replyBounded_cost (dynStringOTWordSim_isPPT dSID hlen)
     (dynStringOTWordSim_isReplyBounded dSID hlen.polynomiallyBounded)
     hAcost.choose hAcost.choose_spec.1 (fun p req s => hAcost.choose_spec.2 p req.2 s)
+
+omit [DecidableEq SID] in
+private theorem steadyAdversaryAdmissible_dynStringOTAdapterSim (dSID : Decoder encSID) :
+    SteadyAdversaryAdmissible (dynStringOTMultiIdealNetPort dSID)
+      (dynOuterNetPort dSID (dynStringOTPartyPort dSID)
+        (WordPort.ofDecoder Decoder.unit Decoder.unit) fotFixedLenPartyPort fotBoolBackPort)
+      (dynStringOTAdapterSim SID) := by
+  obtain ⟨cert⟩ := dynStringOTAdapterSim_isPPT dSID
+  let ctrl := dynOuterNetPort dSID (dynStringOTPartyPort dSID)
+    (WordPort.ofDecoder Decoder.unit Decoder.unit) fotFixedLenPartyPort fotBoolBackPort
+  have hq := ctrl.queryDecoder.computableInPolyTime.encoding_comp
+  refine ⟨cert.exists_steady_of_subsingleton fun _ _ => inferInstanceAs (Subsingleton Unit),
+    fun _ w => 2 * (ctrl.query (ctrl.queryDecoder.decode w)).length + 8, by realize_ppt,
+    fun _ w _ => ?_⟩
+  change OracleComp.IsCostBounded _ _ (2 * (ctrl.query (ctrl.queryDecoder.decode w)).length + 8)
+  rcases ctrl.queryDecoder.decode w with _ | ⟨⟩ | ⟨sid, ⟨i, x⟩ | bq⟩
+  · exact .pure _ _
+  · exact .pure _ _
+  · refine ((OracleComp.IsCostBounded.query _).bind_pure).mono ?_
+    change (false :: (dynStringOTPartyPort dSID).query (i, ⟨sid, x⟩)).length + 1 ≤
+      2 * (true :: true :: encProd encSID encBits
+        (sid, false :: fotFixedLenPartyPort.query (i, x))).length + 8
+    enc_len [dynStringOTPartyPort, fotFixedLenPartyPort, WordPort.party, subSessionInputPort,
+      encSubSessionInput_apply]
+  · refine ((OracleComp.IsCostBounded.query _).bind_pure).mono ?_
+    change (true :: (dynStringOTBackPort dSID).query ⟨sid, bq⟩).length + 1 ≤
+      2 * (true :: true :: encProd encSID encBits
+        (sid, true :: fotBoolBackPort.query bq)).length + 8
+    enc_len [dynStringOTBackPort, subSessionBackdoorPort, encSubSessionBackdoor_apply]
+
+/-- `dynStringOTWordSim SID len` is itself `SteadyAdversaryAdmissible`, so an outer simulator can be
+composed with it. -/
+theorem steadyAdversaryAdmissible_dynStringOTWordSim (dSID : Decoder encSID) {len : ℕ → ℕ}
+    (hlen : ComputableInPolyTime len encUnary encUnary) :
+    SteadyAdversaryAdmissible (dynStringOTMultiIdealNetPort dSID) (dynStringOTRoutedNetPort dSID)
+      (dynStringOTWordSim SID len) :=
+  ((steadyAdversaryAdmissible_stringOTSimWord hlen).dynHybridSimWord dSID
+    (dynStringOTPartyPort dSID) (WordPort.ofDecoder Decoder.unit Decoder.unit)).compSim
+    (steadyAdversaryAdmissible_dynStringOTAdapterSim dSID)
 
 /-- Pointwise call-bounded statistical distinguishing bound for `dynStringOTWordProtocol SID len`
 against `((fotFixedLen len).multiSession SID).toProtocol` with `dynStringOTWordSim SID len`, across

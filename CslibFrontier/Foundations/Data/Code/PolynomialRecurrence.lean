@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.BerlekampMassey
 public import Mathlib.Algebra.Polynomial.FieldDivision
-import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.CyclicCodes
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 
 /-!
 # Polynomial recurrences and Berlekamp–Massey synthesis
@@ -78,7 +78,7 @@ private noncomputable def IsRecurrence.register (h : P.IsRecurrence b n) : LFSRC
 
 private theorem IsRecurrence.discrepancy (h : P.IsRecurrence b n) {m : ℕ} (hm : P.order ≤ m) :
     lfsrDiscrepancy h.register b.coeff m = (P.σ * b).coeff m := by
-  rw [lfsrDiscrepancy_eq_sum_of_le _ _ _ m hm, poly_coeff_mul_eq_sum_range]
+  rw [lfsrDiscrepancy_eq_sum_of_le _ _ _ m hm, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range]
   rfl
 
 private theorem IsRecurrence.generates (h : P.IsRecurrence b n) :

@@ -66,7 +66,7 @@ public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 
 /-- A dispatchable network with numbered time-points and links and integers as bounds, that
 satisfies the conditions of `Good`. -/

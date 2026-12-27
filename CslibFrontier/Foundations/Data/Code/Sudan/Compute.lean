@@ -98,6 +98,7 @@ public section
 
 namespace Cslib.Code
 
+open Cslib.ForMathlib.Polynomial (ofCoeffList_coeffsBelow_of_degree_lt)
 open Finset Polynomial Polynomial.CoeffList Cslib.LinearAlgebra
 open scoped Polynomial.Bivariate
 
@@ -867,15 +868,6 @@ private theorem decodeCoeffsOfBiv_eq_nil_of_toBivPoly_eq_zero {F : Type*} [Field
     simp [rrLevelsCompute, (trimBivRows_eq_nil_iff Q).mpr hQ]
   simp [decodeCoeffsOfBiv, RothRuckenstein.rrRootsCompute, hlev]
 
-private theorem ofCoeffList_coeffsBelow_of_degree_lt {F : Type*} [Semiring F]
-    {P : F[X]} {k : ℕ} (hdeg : P.degree < k) : ofCoeffList (P.coeffsBelow k) = P := by
-  rcases eq_or_ne P 0 with rfl | hP0
-  · rcases Nat.eq_zero_or_pos k with rfl | hk0
-    · simp [Polynomial.coeffsBelow]
-    · exact ofCoeffList_coeffsBelow (by simpa using hk0)
-  · rw [Polynomial.degree_eq_natDegree hP0] at hdeg
-    exact ofCoeffList_coeffsBelow (WithBot.coe_lt_coe.mp hdeg)
-
 private theorem length_le_of_isTrimmed_of_degree_lt {F : Type*} [Semiring F]
     {c : List F} (hc : CoeffList.IsTrimmed c) {k : ℕ} (hdeg : (ofCoeffList c).degree < k) :
     c.length ≤ k := by
@@ -910,7 +902,7 @@ private theorem mem_map_ofCoeffList_decodeCoeffsOfBiv {F : Type*} [Field F] [Dec
     simp only [decodeCoeffsOfBiv, List.mem_map, List.mem_filter,
       RothRuckenstein.rrRootsCompute_eq_rrRoots] at hc
     obtain ⟨cs, ⟨hrr, _⟩, rfl⟩ := hc
-    rw [ofCoeffList_trim, ← RothRuckenstein.polyOfCoeffs_eq_ofCoeffList]
+    rw [ofCoeffList_trim]
     exact ((RothRuckenstein.mem_rrRoots_iff hfull hQ0 k cs).mp hrr).2
   · rintro ⟨hdeg, heval, hp⟩
     have hcb := ofCoeffList_coeffsBelow_of_degree_lt hdeg
@@ -919,7 +911,7 @@ private theorem mem_map_ofCoeffList_decodeCoeffsOfBiv {F : Type*} [Field F] [Dec
       RothRuckenstein.rrRootsCompute_eq_rrRoots]
     exact ⟨P.coeffsBelow k,
       ⟨(RothRuckenstein.mem_rrRoots_iff hfull hQ0 k _).mpr
-        ⟨P.length_coeffsBelow k, by rwa [RothRuckenstein.polyOfCoeffs_eq_ofCoeffList, hcb]⟩,
+        ⟨P.length_coeffsBelow k, by rwa [hcb]⟩,
       (hpred _).mpr (by rwa [hcb])⟩, rfl⟩
 
 private theorem toFinset_map_decodeCoeffsOfBiv_eq {F : Type*} [Field F] [DecidableEq F]

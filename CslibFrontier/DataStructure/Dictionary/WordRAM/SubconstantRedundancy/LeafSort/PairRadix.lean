@@ -42,7 +42,7 @@ operates directly on interleaved `(key, val)` bitfields via `Bitstream.readBitsA
    and `PairRadixSortPost`).
 3. **Strided code-pair fill loop (`§3`)**: packs `(code_k, k)` pairs from any strided bitstream
    field sequence above `arrBitOff + len * (keyBits + valBits)` into `arrBitOff[0 .. len)`
-   (`fillCodePairsProg`, `cost ≤ 10 * len`), certified by `realizes_fillCodePairs` and
+   (`fillCodePairsProg`, `cost ≤ 10 * len`), certified by `realizesBounded_fillCodePairs` and
    `fillCodePairs_spec`.
 
 ## Main definitions
@@ -70,11 +70,10 @@ operates directly on interleaved `(key, val)` bitfields via `Bitstream.readBitsA
   of a key-sorting permutation of `arrBitOff[0 .. e.len)`, and bitstream preservation outside
   `[e.arrBitOff, e.cntBitOff + 2 ^ e.radBits * e.cntBits)`).
 * `LeafSort.realizesBounded_fillCodePairs`,
-  `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.realizes_fillCodePairs`,
   `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.fillCodePairs_spec`:
-  frontier-bounded (`RealizesBounded .exact`) and exact (`Realizes .exact`) parameter-free
-  (`¬ReadsWidth`, `work = 0`) realization certificates and `Memory.FramedTriple` specification
-  (`cost ≤ 10 * e.re.len`) for `fillCodePairsProg`.
+  frontier-bounded (`RealizesBounded .exact`) parameter-free (`¬ReadsWidth`, `work = 0`)
+  realization certificate and `Memory.FramedTriple` specification (`cost ≤ 10 * e.re.len`) for
+  `fillCodePairsProg`.
 
 ## References
 
@@ -816,13 +815,6 @@ theorem realizesBounded_fillCodePairs :
     omega
   realize [hloop]
   exact h
-
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`fillCodePairsProg`. -/
-theorem realizes_fillCodePairs :
-    Realizes .exact fillCodePairsProg WordEncoding.encode WordEncoding.encode
-      FillCodePairsPre (fun _ _ => 0) :=
-  realizesBounded_fillCodePairs.toRealizes
 
 private structure FillCodeInv (w : ℕ) (e : FillCodeSortEnv) (codeFn : Fin e.re.len → ℕ)
     (s₀ : Memory.State) (m : ℕ) (t : Memory.State) : Prop where

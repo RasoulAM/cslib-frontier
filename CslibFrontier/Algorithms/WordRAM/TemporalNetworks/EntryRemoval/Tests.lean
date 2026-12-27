@@ -21,7 +21,7 @@ kinds of test compute `ExtendedSTNU.quickRemove` (`testReq_triple`, `testWait_tr
 @[expose] public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 variable {n m w ws M b : ℕ} {σ : St n m} {s : Memory.State}
 
 private theorem leT {a b : WithTop ℤ} {Q : Memory.State → Prop} (h : Q s) :
@@ -250,7 +250,7 @@ theorem testWait_triple (h : Has w ws N T Q s) (hw : Room w b) (hF : Fine N T Q 
   have key : σ.net.quickRemove σ.T σ.Q (.inr (x, k)) = true ↔
       σ.net.wait x k = ⊤ ∨ σ.net.tgt k = x ∨ e = 1 := by
     rw [he]; exact quickRemove_inr _ _ _ x k
-  simp only [BellmanFord.encodeDist_eq_one_iff]
+  simp only [Signed.encodeDist_eq_one_iff]
   by_cases hq : σ.net.wait x k = ⊤ ∨ σ.net.tgt k = x ∨ e = 1
   · have hs : step σ.T σ.Q σ.net (.inr (x, k)) = σ.net.without (.inr (x, k)) :=
       ite_eq_left (key.mpr hq)

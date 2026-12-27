@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.Progress.Basic
 import Mathlib.Data.Fintype.Pigeonhole
 import Mathlib.Data.Set.Finite.Basic
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 
 /-!
 # Progress Hierarchy, Bounded-Shared-Change Lock-Freedom, and Atomic Increment
@@ -160,23 +161,21 @@ infinitely often. -/
 private theorem not_inf_strict_drop_of_antitone {g : ℕ → ℕ} {N : ℕ}
     (hle : ∀ m ≥ N, g (m + 1) ≤ g m)
     (hdrop : ∀ K, ∃ k ≥ K, g (N + k + 1) < g (N + k)) : False := by
-  have hmono : ∀ {a b}, N ≤ a → a ≤ b → g b ≤ g a := fun {a b} ha hab => by
-    induction b, hab using Nat.le_induction with
-    | base => exact Nat.le_refl _
-    | succ m hlt ih => exact (hle m (by omega)).trans ih
-  have hbound : ∀ r : ℕ, ∃ k, g (N + k) + r ≤ g N := by
-    intro r
-    induction r with
-    | zero => exact ⟨0, Nat.le_refl _⟩
-    | succ r' ih =>
-      obtain ⟨k₀, hk₀⟩ := ih
-      obtain ⟨k₁, hk₁_ge, hk₁_lt⟩ := hdrop k₀
-      have hle_01 := hmono (a := N + k₀) (b := N + k₁) (by omega) (by omega)
-      exact ⟨k₁ + 1, by
-        rw [← Nat.add_assoc N]
-        omega⟩
-  obtain ⟨_, hk_bad⟩ := hbound (g N + 1)
-  omega
+  exact (ωSequence.leadsTo_measure (xs := ⟨fun k => g (N + k)⟩) id (p := Set.univ) (q := ∅)
+    (fun n => ωSequence.leadsTo_of_step_of_exit
+      (fun k ⟨⟨_, hk⟩, _⟩ => by
+        have h1 : g (N + k) = n := hk
+        have h2 : g (N + (k + 1)) ≤ g (N + k) := by
+          simpa only [Nat.add_assoc] using hle (N + k) (Nat.le_add_right N k)
+        rcases Nat.eq_or_lt_of_le (h1 ▸ h2) with heq | hlt
+        · exact .inl ⟨trivial, heq⟩
+        · exact .inr (.inr ⟨trivial, hlt⟩))
+      (fun k hall => by
+        obtain ⟨j, hj, hlt⟩ := hdrop k
+        have h1 : g (N + j) = n := (hall j hj).1.2
+        exact ⟨j, hj, .inr ⟨trivial, by
+          simpa only [ωSequence.get_fun, id_eq, ← Nat.add_assoc, h1] using hlt⟩⟩))
+    0 trivial).elim fun _ h => h.2
 
 /-- Over finitely many processes `[Finite P]`, if no operation completes at or after `N`, then
 eventually every transition is an implementation step (`.exec`). -/

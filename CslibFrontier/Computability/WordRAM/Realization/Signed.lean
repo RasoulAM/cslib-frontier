@@ -191,6 +191,20 @@ theorem validHistory_signedSubProg (w : ℕ) (s : Memory.State) (d : ℕ × ℕ)
   rw [memoryCost_bind', memoryCost_signedNegProg, clientState_signedNegProg,
     memoryCost_signedAddProg]
 
+theorem clientResult_signedAddProg_le (s : Memory.State) (u v : ℕ) :
+    (Memory.spec 0).clientResult s (signedAddProg (u, v)) ≤ u + v + 1 := by
+  unfold signedAddProg
+  dsimp only
+  split_ifs <;> simp only [client_simps] <;> omega
+
+theorem clientResult_signedSubProg_le (s : Memory.State) (u v : ℕ) :
+    (Memory.spec 0).clientResult s (signedSubProg (u, v)) ≤ u + v + 2 := by
+  unfold signedSubProg
+  rw [StateTransitionSpec.clientResult_bind, clientState_signedNegProg]
+  refine (clientResult_signedAddProg_le s _ _).trans ?_
+  unfold signedNegProg
+  split_ifs <;> simp only [client_simps] <;> omega
+
 theorem signedSubProg_realizes :
     Realizes .exact signedSubProg (appendWords wordWords wordWords) wordWords
       (fun w d _ =>

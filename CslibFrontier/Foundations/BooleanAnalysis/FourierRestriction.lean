@@ -104,36 +104,34 @@ theorem expect_fourierCoeff_piecewise_sq (f : (ι → Bool) → ℝ) (J S : Fins
       rw [← sdiff_union_inter V J, ← sdiff_union_inter U J, h, hU.2, hV.2])
     simp [hne]
 
+/-- Averaging the weight of any family of sets after fixing the coordinates outside
+`J` gives the weight of the sets whose intersection with `J` lies in that family. -/
+theorem expect_sum_fourierCoeff_piecewise_sq_filter (f : (ι → Bool) → ℝ) (J : Finset ι)
+    (P : Finset ι → Prop) [DecidablePred P] :
+    𝔼 z, ∑ S with P S, fourierCoeff (fun x => f (J.piecewise x z)) S ^ 2 =
+      ∑ U with P (U ∩ J), fourierCoeff f U ^ 2 := by
+  rw [expect_sum_comm]
+  simp only [expect_fourierCoeff_piecewise_sq]
+  simp_rw [sum_filter (p := fun U => U ∩ J = _)]
+  rw [sum_comm, sum_filter]
+  exact sum_congr rfl fun U _ => by rw [sum_ite_eq]; simp
+
 /-- **The expected weight of a restriction above a degree**: averaged over the fixed bits, the
 Fourier weight of the restriction on sets of at least `m` coordinates is the weight of `f` on the
 sets meeting `J` in at least `m` coordinates. -/
 theorem expect_sum_fourierCoeff_piecewise_sq (f : (ι → Bool) → ℝ) (J : Finset ι) (m : ℕ) :
     𝔼 z, ∑ S with m ≤ #S, fourierCoeff (fun x => f (J.piecewise x z)) S ^ 2 =
-      ∑ U with m ≤ #(U ∩ J), fourierCoeff f U ^ 2 := by
-  rw [expect_sum_comm]
-  simp only [expect_fourierCoeff_piecewise_sq]
-  calc ∑ S with m ≤ #S, ∑ U with U ∩ J = S, fourierCoeff f U ^ 2
-      = ∑ S with m ≤ #S, ∑ U, if U ∩ J = S then fourierCoeff f U ^ 2 else 0 := by
-        simp only [sum_filter]
-    _ = ∑ U, ∑ S with m ≤ #S, if U ∩ J = S then fourierCoeff f U ^ 2 else 0 := sum_comm
-    _ = ∑ U with m ≤ #(U ∩ J), fourierCoeff f U ^ 2 := by
-        rw [sum_filter]
-        refine sum_congr rfl fun U _ => ?_
-        rw [sum_ite_eq]
-        simp
+      ∑ U with m ≤ #(U ∩ J), fourierCoeff f U ^ 2 :=
+  expect_sum_fourierCoeff_piecewise_sq_filter f J (fun S => m ≤ #S)
 
 /-! ### Averaging out the coordinates outside a set -/
 
-/-- **The Fourier coefficients of the average over the coordinates outside `J`**: averaging keeps
-the coefficients on the subsets of `J` and kills the others. -/
-theorem fourierCoeff_expect_piecewise (f : (ι → Bool) → ℝ) (J S : Finset ι) :
-    fourierCoeff (fun x => 𝔼 z, f (J.piecewise x z)) S =
+/-- Averaging a restriction's coefficient over the fixed bits keeps precisely
+the coefficients supported on free coordinates. -/
+theorem expect_fourierCoeff_piecewise (f : (ι → Bool) → ℝ) (J S : Finset ι) :
+    𝔼 z, fourierCoeff (fun x => f (J.piecewise x z)) S =
       if S ⊆ J then fourierCoeff f S else 0 := by
-  have h : fourierCoeff (fun x => 𝔼 z, f (J.piecewise x z)) S =
-      𝔼 z, fourierCoeff (fun x => f (J.piecewise x z)) S := by
-    simp only [fourierCoeff, expect_mul]
-    exact expect_comm _ _ _
-  simp only [h, fourierCoeff_piecewise, expect_sum_comm, ← mul_expect, expect_chi,
+  simp only [fourierCoeff_piecewise, expect_sum_comm, ← mul_expect, expect_chi,
     sdiff_eq_empty_iff_subset, mul_ite, mul_one, mul_zero]
   split_ifs with hS
   · rw [sum_eq_single_of_mem S (mem_filter (p := (· ∩ J = S)).2 ⟨mem_univ S, inter_eq_left.2 hS⟩)
@@ -143,6 +141,15 @@ theorem fourierCoeff_expect_piecewise (f : (ι → Bool) → ℝ) (J S : Finset 
     simp [hS]
   · exact sum_eq_zero fun U hU => ite_eq_right fun hUJ =>
       hS ((mem_filter.1 hU).2 ▸ inter_subset_right)
+
+/-- **The Fourier coefficients of the average over the coordinates outside `J`**: averaging keeps
+the coefficients on the subsets of `J` and kills the others. -/
+theorem fourierCoeff_expect_piecewise (f : (ι → Bool) → ℝ) (J S : Finset ι) :
+    fourierCoeff (fun x => 𝔼 z, f (J.piecewise x z)) S =
+      if S ⊆ J then fourierCoeff f S else 0 := by
+  rw [← expect_fourierCoeff_piecewise]
+  simp only [fourierCoeff, expect_mul]
+  exact expect_comm _ _ _
 
 /-- **The average over the coordinates outside `J`** is the part of the Fourier expansion on the
 subsets of `J`. -/

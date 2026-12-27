@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Crypto.Protocols.UC.PPT.FiniteNetwork
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.QueryCount.QueriesSatisfy
-import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
@@ -74,9 +73,14 @@ in `(Z, draw)`, while `ConcreteWitness.of_pptBudget_runtime` and
   `Cslib.Crypto.Protocols.UC.PPTCertificate.exists_empty_handle_bounds`,
   `Cslib.ProbOracleComp.queriesSatisfy_of_lowerWith`,
   `Cslib.Crypto.Protocols.UC.Machine.IsPPTFamily.replyCapOn_of_cost`,
-  `Cslib.Crypto.Protocols.UC.isCostBounded_absorbAdversary_of_inv`: concrete `PPTCertificate`
+  `Cslib.Crypto.Protocols.UC.HasPolyRequestCost`,
+  `Cslib.Crypto.Protocols.UC.absorbAdversary_compSim`,
+  `Cslib.Crypto.Protocols.UC.isCostBounded_absorbAdversary_of_inv`,
+  `Cslib.Crypto.Protocols.UC.isCostBounded_absorbAdversary_of_growth`,
+  `Cslib.Crypto.Protocols.UC.hasPolyRequestCost_absorbAdversary`,
+  `Cslib.Crypto.Protocols.UC.queriesSatisfy_absorbAdversary_party_le`: concrete `PPTCertificate`
   initialization and per-activation bounds, cost-bounded `ReplyCapOn` extraction, and
-  invariant-guided `absorbAdversary` request-cost transport.
+  `absorbAdversary` request-cost / party-query transport.
 * `Cslib.Crypto.Protocols.UC.Computational.WithinPPTEnv.mono_bounds`,
   `Cslib.Crypto.Protocols.UC.Computational.withinPPTEnv_of_withinRuntime`,
   `Cslib.Crypto.Protocols.UC.Computational.WithinPPTEnv.link_of_bound`,
@@ -337,6 +341,129 @@ theorem Machine.IsPPTFamily.replyCapOn_of_cost {n : ℕ} {ιI ιE : Type} {I : �
   exact hrec (Z e.secParam e.aux) (B (e.secParam, e.aux)) s0 sO le_rfl (hZ e.secParam e.aux)
     (Nat.add_le_add_right (hinit e.secParam C s0 hs0) _)
 
+/-- Uniform polynomial-time computable bound on an environment's total per-run
+`WordInterface.requestCost`. -/
+abbrev HasPolyRequestCost {n : ℕ} {In Out Q R : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (control : WordPort Q R)
+    (Z : Environment n In Out Q R) : Prop :=
+  ∃ B : ℕ × List Bool → ℕ,
+    ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+    ∀ κ z, OracleComp.IsCostBounded (WordInterface.exec party control).requestCost
+      (Z κ z) (B (κ, z))
+
+/-- Absorbing a composed simulator `compSim S A` equals absorbing `A` first and then `S`. -/
+theorem absorbAdversary_compSim {n : ℕ} {In Out Q₀ R₀ Q₁ R₁ Q R : Type}
+    (C : Finset (Fin n)) (S : Adversary n Q₁ R₁ Q₀ R₀) (A : Adversary n Q R Q₁ R₁)
+    (Z : Environment n In Out Q R) :
+    absorbAdversary C (compSim S A) Z = absorbAdversary C S (absorbAdversary C A Z) := by
+  funext κ z
+  dsimp only [absorbAdversary, compSim, liftAdversary]
+  rw [Machine.liftRight_comp, Machine.link_comp]
+
+private theorem liftAdversary_runFrom_sample {n : ℕ} {In Out NQ NR Q R α : Type}
+    (M : Machine (netSpec NQ NR) (netSpec Q R)) (m' : ℕ)
+    (cont : Fin (m' + 1) → ProbOracleComp (execSpec n In Out Q R) α) (s : M.State) :
+    (liftAdversary (Out := Out) M).runFrom (OracleComp.query (Sum.inl m') >>= cont) s =
+      ProbOracleComp.sample (.unifFin m') >>= fun u =>
+        (liftAdversary (Out := Out) M).runFrom (cont u) s := by
+  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
+  let sL : LA.State := s
+  exact (Machine.runFrom_bind LA (ProbOracleComp.sample (.unifFin m')) cont sL).trans
+    (by rw [Machine.runFrom_sample, bind_map_left])
+
+private theorem liftAdversary_runFrom_inl {n : ℕ} {In Out NQ NR Q R α : Type}
+    (M : Machine (netSpec NQ NR) (netSpec Q R)) (pq : Fin n × In)
+    (cont : Option Out → ProbOracleComp (execSpec n In Out Q R) α) (s : M.State) :
+    (liftAdversary (Out := Out) M).runFrom (OracleComp.query (Sum.inr (.inl pq)) >>= cont) s =
+      ProbOracleComp.query (Sum.inl pq) >>= fun r =>
+        (liftAdversary (Out := Out) M).runFrom (cont r) s := by
+  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
+  let sL : LA.State := s
+  have hL : (LA.handle (.inl pq)).run sL =
+      (fun a => (a, sL)) <$> ProbOracleComp.query (Sum.inl pq) := liftAdversary_handle_inl M pq s
+  exact (Machine.runFrom_bind LA (ProbOracleComp.query (.inl pq)) cont sL).trans
+    (by rw [Machine.runFrom_query, hL, bind_map_left])
+
+private theorem liftAdversary_runFrom_inr {n : ℕ} {In Out NQ NR Q R α : Type}
+    (M : Machine (netSpec NQ NR) (netSpec Q R)) (qc : Q)
+    (cont : R → ProbOracleComp (execSpec n In Out Q R) α) (s : M.State) :
+    (liftAdversary (Out := Out) M).runFrom (OracleComp.query (Sum.inr (.inr qc)) >>= cont) s =
+      Machine.liftRightProgram (partySpec n In Out) ((M.handle qc).run s) >>= fun y =>
+        (liftAdversary (Out := Out) M).runFrom (cont y.1) y.2 := by
+  let LA := liftAdversary (n := n) (In := In) (Out := Out) M
+  let sL : LA.State := s
+  exact (Machine.runFrom_bind LA (ProbOracleComp.query (.inr qc)) cont sL).trans
+    (congrArg (· >>= _) (Machine.runFrom_query LA (.inr qc) sL))
+
+private theorem isCostBounded_absorbAdversary_aux {n : ℕ} {In Out NQ NR Q R : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR) (control : WordPort Q R)
+    (A : Adversary n Q R NQ NR) (C : Finset (Fin n)) (Z : Environment n In Out Q R)
+    (κ : ℕ) (z : List Bool) (B MStep : ℕ) (inv : ℕ → (A κ C).State → Prop)
+    (hmono : ∀ {k₁ k₂ s}, k₁ ≤ k₂ → inv k₂ s → inv k₁ s)
+    (hinit : ∀ s ∈ (A κ C).init.eval.support, inv B s)
+    (hstep : ∀ q s k, k ≤ B → (control.query q).length + 1 ≤ k → inv k s →
+      OracleComp.IsCostBounded (WordInterface.net net).requestCost
+        (((A κ C).handle q).run s) MStep ∧
+        ∀ y ∈ OracleComp.support (((A κ C).handle q).run s),
+          inv (k - ((control.query q).length + 1)) y.2)
+    (hZ : OracleComp.IsCostBounded (WordInterface.exec party control).requestCost (Z κ z) B) :
+    OracleComp.IsCostBounded (WordInterface.exec party net).requestCost
+      (absorbAdversary C A Z κ z) (B * max 1 MStep) := by
+  let iI := WordInterface.exec party net
+  let M := max 1 MStep
+  have hrun : ∀ {α : Type} {prog : ProbOracleComp (execSpec n In Out Q R) α} {k : ℕ},
+      k ≤ B → OracleComp.IsCostBounded (WordInterface.exec party control).requestCost prog k →
+      ∀ s : (A κ C).State, inv k s → OracleComp.IsCostBounded iI.requestCost
+        ((liftAdversary (Out := Out) (A κ C)).runFrom prog s) (k * M) := by
+    intro α prog k hkB hbk
+    induction hbk with
+    | pure _ _ => exact fun _ _ => .pure _ _
+    | liftBind op cont k _ ih =>
+      intro s hs
+      rcases op with m' | (pq | qc)
+      · have hk' : k ≤ B := by
+          simpa only [WordInterface.requestCost, Sum.elim_inl, Nat.add_zero] using hkB
+        have hs' : inv k s := by
+          simpa only [WordInterface.requestCost, Sum.elim_inl, Nat.add_zero] using hs
+        exact (liftAdversary_runFrom_sample (Out := Out) (A κ C) m' cont s).symm ▸
+          ((ProbOracleComp.isCostBounded_sample (spec := protocolSpec n In Out NQ NR)
+            (fun q => (iI.request q).length + 1) _).bind fun u => ih u hk' s hs').mono
+            (Nat.zero_add _).le
+      · have hk' : k + ((party.query pq).length + 1) ≤ B := hkB
+        have hs' : inv (k + ((party.query pq).length + 1)) s := hs
+        have hcM := Nat.le_mul_of_pos_right ((party.query pq).length + 1) (le_max_left 1 MStep)
+        have hstepL : OracleComp.IsCostBounded iI.requestCost
+            (ProbOracleComp.query (Sum.inl pq) >>= fun r =>
+              (liftAdversary (Out := Out) (A κ C)).runFrom (cont r) s)
+            (k * M + ((party.query pq).length + 1)) :=
+          OracleComp.IsCostBounded.liftBind (Sum.inr (Sum.inl pq))
+            (fun r => (liftAdversary (Out := Out) (A κ C)).runFrom (cont r) s) (k * M)
+            fun r => ih r (by omega) s (hmono (Nat.le_add_right _ _) hs')
+        exact (liftAdversary_runFrom_inl (Out := Out) (A κ C) pq cont s).symm ▸
+          hstepL.mono ((Nat.add_le_add_left hcM _).trans_eq (Nat.add_mul k _ M).symm)
+      · have hk' : k + ((control.query qc).length + 1) ≤ B := hkB
+        have hs' : inv (k + ((control.query qc).length + 1)) s := hs
+        obtain ⟨hb, hi⟩ := hstep qc s (k + ((control.query qc).length + 1)) hk'
+          (Nat.le_add_left _ _) hs'
+        refine (liftAdversary_runFrom_inr (Out := Out) (A κ C) qc cont s).symm ▸
+          (OracleComp.IsCostBounded.bind_on_support
+            (isCostBounded_liftRightProgram (WordInterface.net party) (WordInterface.net net) hb)
+            fun y hy => ih y.1 (by omega) y.2 ?_).mono ?_
+        · simp only [Machine.liftRightProgram, OracleComp.support,
+            OracleComp.supportWith_interpret] at hy
+          rw [← Nat.add_sub_cancel k ((control.query qc).length + 1)]
+          exact hi y (OracleComp.supportWith_mono (fun _ _ _ => Set.mem_univ _) _ hy)
+        · have hM := (le_max_right 1 MStep).trans
+            (Nat.le_mul_of_pos_left M (Nat.succ_pos (control.query qc).length))
+          exact (Nat.add_le_add_right hM _).trans_eq
+            ((Nat.add_comm _ _).trans (Nat.add_mul k _ M).symm)
+  exact (OracleComp.IsCostBounded.bind_on_support
+    (ProbOracleComp.isCostBounded_sample (spec := protocolSpec n In Out NQ NR)
+      (fun q => (iI.request q).length + 1) _) fun s hs =>
+      (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        (hrun le_rfl hZ s (hinit s (ProbOracleComp.support_sample _ ▸ hs)))).mono
+    (Nat.zero_add _).le
+
 /-- Transport an environment's `WordInterface.requestCost` bound `B` through `absorbAdversary C A`
 using a state invariant `inv` on `A` and a per-activation request-cost bound `MStep`. -/
 theorem isCostBounded_absorbAdversary_of_inv {n : ℕ} {In Out NQ NR Q R : Type}
@@ -350,61 +477,90 @@ theorem isCostBounded_absorbAdversary_of_inv {n : ℕ} {In Out NQ NR Q R : Type}
         ∀ y ∈ OracleComp.support (((A κ C).handle q).run s), inv y.2)
     (hZ : OracleComp.IsCostBounded (WordInterface.exec party control).requestCost (Z κ z) B) :
     OracleComp.IsCostBounded (WordInterface.exec party net).requestCost
+      (absorbAdversary C A Z κ z) (B * max 1 MStep) :=
+  isCostBounded_absorbAdversary_aux party net control A C Z κ z B MStep (fun _ s => inv s)
+    (fun _ hs => hs) hinit (fun q s _ hkB hck hs => hstep q s hs (hck.trans hkB)) hZ
+
+/-- Transport an environment's `WordInterface.requestCost` bound `B` through `absorbAdversary` when
+the adversary's state potential `size` grows by at most `(|query| + 1) * G` per activation and its
+outgoing request cost is at most `MStep` whenever `size s ≤ Smax`. -/
+theorem isCostBounded_absorbAdversary_of_growth {n : ℕ} {In Out NQ NR Q R : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR)
+    (control : WordPort Q R) (A : Adversary n Q R NQ NR) (C : Finset (Fin n))
+    (Z : Environment n In Out Q R) (κ : ℕ) (z : List Bool) (B G Smax MStep : ℕ)
+    (size : (A κ C).State → ℕ)
+    (hinit : ∀ s ∈ (A κ C).init.eval.support, size s + B * G ≤ Smax)
+    (hstep : ∀ q s, size s ≤ Smax →
+      OracleComp.IsCostBounded (WordInterface.net net).requestCost
+        (((A κ C).handle q).run s) MStep ∧
+      ∀ y ∈ OracleComp.support (((A κ C).handle q).run s),
+        size y.2 ≤ size s + ((control.query q).length + 1) * G)
+    (hZ : OracleComp.IsCostBounded (WordInterface.exec party control).requestCost (Z κ z) B) :
+    OracleComp.IsCostBounded (WordInterface.exec party net).requestCost
       (absorbAdversary C A Z κ z) (B * max 1 MStep) := by
-  let iI := WordInterface.exec party net
-  let iE := WordInterface.exec party control
-  let M := max 1 MStep
-  have hrun : ∀ {α : Type} (prog : ProbOracleComp (execSpec n In Out Q R) α) (k : ℕ),
-      k ≤ B → OracleComp.IsCostBounded iE.requestCost prog k →
-      ∀ s, inv s → OracleComp.IsCostBounded iI.requestCost
-        ((liftAdversary (Out := Out) (A κ C)).runFrom prog s) (k * M) := by
-    intro α prog
-    induction prog with
-    | pure a => exact fun _ _ _ _ _ => OracleComp.IsCostBounded.pure _ _
-    | liftBind op cont ih =>
-      intro k hkB hbk s hs
-      obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hbk
-      cases op with
-      | inl m' =>
-        uc_norm [show PFunctor.FreeM.liftBind (Sum.inl m' : ℕ ⊕ _) cont =
-          ProbOracleComp.sample (.unifFin m') >>= cont from rfl, bind_map_left]
-        exact ((ProbOracleComp.isCostBounded_sample (spec := protocolSpec n In Out NQ NR)
-            (fun q => (iI.request q).length + 1) _).bind fun u => ih u k hkB
-          (by simpa only [WordInterface.requestCost, Sum.elim_inl, Nat.sub_zero] using hcont u)
-          s hs).mono (Nat.zero_add _).le
-      | inr q =>
-        uc_norm [show PFunctor.FreeM.liftBind (.inr q : ℕ ⊕ _) cont =
-          ProbOracleComp.query q >>= cont from rfl]
-        rcases q with pq | qc
-        · have hcost : (party.query pq).length + 1 ≤ k := hle
-          have h1 : OracleComp.IsCostBounded iI.requestCost
-              (((liftAdversary (Out := Out) (A κ C)).handle (.inl pq)).run s)
-              ((party.query pq).length + 1) :=
-            (OracleComp.IsCostBounded.query (Sum.inr (Sum.inl pq)) |>.bind fun _ =>
-              OracleComp.IsCostBounded.pure _ 0).mono (Nat.add_zero _).le
-          refine (h1.bind_on_support fun y hy => ih y.1 (k - ((party.query pq).length + 1))
-            ((Nat.sub_le _ _).trans hkB) (hcont y.1) y.2 ?_).mono ?_
-          · supp_cases hy [liftAdversary, Machine.liftRight, StateT.run, StateT.lift]
-            exact hs
-          · exact (Nat.add_le_add_right
-              (Nat.le_mul_of_pos_right _ (Nat.succ_le_iff.mp (le_max_left 1 MStep))) _).trans_eq
-              (by rw [← Nat.add_mul, Nat.add_sub_of_le hcost])
-        · have hcost : (control.query qc).length + 1 ≤ k := hle
-          obtain ⟨hb, hi⟩ := hstep qc s hs (hcost.trans hkB)
-          have h1 := (isCostBounded_liftRightProgram (WordInterface.net party)
-            (WordInterface.net net) hb).mono (le_max_right 1 MStep)
-          refine (h1.bind_on_support fun y hy => ih y.1 (k - ((control.query qc).length + 1))
-            ((Nat.sub_le _ _).trans hkB) (hcont y.1) y.2 (hi y ?_)).mono ?_
-          · simp only [Machine.liftRightProgram, OracleComp.support,
-              OracleComp.supportWith_interpret] at hy
-            exact OracleComp.supportWith_mono (fun _ _ _ => Set.mem_univ _) _ hy
-          · rw [Nat.add_comm, ← Nat.succ_mul]
-            exact Nat.mul_le_mul_right M (by omega)
-  exact ((ProbOracleComp.isCostBounded_sample (spec := protocolSpec n In Out NQ NR)
-      (fun q => (iI.request q).length + 1) _).bind_on_support fun s hs =>
-    (OracleComp.isCostBounded_map_iff _ _ _).mpr
-      (hrun (Z κ z) B le_rfl hZ s (hinit s (ProbOracleComp.support_sample _ ▸ hs)))).mono
-    (Nat.zero_add _).le
+  refine isCostBounded_absorbAdversary_aux party net control A C Z κ z B MStep
+    (fun k s => size s + k * G ≤ Smax)
+    (fun hk hs => (Nat.add_le_add_left (Nat.mul_le_mul_right G hk) _).trans hs)
+    hinit (fun q s k _ hck hs => ?_) hZ
+  obtain ⟨hb, hgr⟩ := hstep q s (by omega)
+  refine ⟨hb, fun y hy => ?_⟩
+  have hsy := hgr y hy
+  have hmul : (k - ((control.query q).length + 1)) * G +
+      ((control.query q).length + 1) * G = k * G := by
+    rw [← Nat.add_mul, Nat.sub_add_cancel hck]
+  omega
+
+/-- Transport a polynomial `WordInterface.requestCost` bound on `Z` through `absorbAdversary C A`
+whenever `A` satisfies `AdversaryRequestCostBounded net control A`. -/
+theorem hasPolyRequestCost_absorbAdversary {n : ℕ} {In Out NQ NR Q R : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR)
+    (control : WordPort Q R) {A : Adversary n Q R NQ NR}
+    (hA : AdversaryRequestCostBounded net control A) (C : Finset (Fin n))
+    (Z : Environment n In Out Q R) (hCost : HasPolyRequestCost party control Z) :
+    HasPolyRequestCost party net (absorbAdversary C A Z) := by
+  obtain ⟨budget, hpoly, hsends⟩ := hA
+  obtain ⟨c, d, hcd⟩ := hpoly.exists_le
+  obtain ⟨B, hB, hZ⟩ := hCost
+  let K := 2 * Nat.card (Finset (Fin n)) + 6
+  refine ⟨fun p => B p * max 1 (c * (4 * p.1 + K + B p) ^ d), by realize_ppt, fun κ z =>
+    isCostBounded_absorbAdversary_of_inv party net control A C Z κ z (B (κ, z))
+      (c * (4 * κ + K + B (κ, z)) ^ d) (fun _ => True) (fun _ _ => trivial)
+      (fun q s _ hq => ⟨?_, fun _ _ => trivial⟩) (hZ κ z)⟩
+  have hstep := hsends ⟨κ, 0, C⟩ (control.query q) s
+  rw [control.queryDecoder.decode_enc] at hstep
+  refine hstep.mono ((hcd (⟨κ, 0, C⟩, control.query q)).trans
+    (Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ d)))
+  have hcor := length_encFinite_lt C
+  dsimp only [K]
+  enc_len [encPPTParam_apply, encPPTParamFields]
+
+/-- Every party query issued by `absorbAdversary C A Z κ z` has encoded length at most `B` whenever
+the total `WordInterface.requestCost` of `Z κ z` is bounded by `B`. -/
+theorem queriesSatisfy_absorbAdversary_party_le {n : ℕ} {In Out NQ NR Q R : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (control : WordPort Q R)
+    (A : Adversary n Q R NQ NR) (C : Finset (Fin n)) (Z : Environment n In Out Q R)
+    (κ : ℕ) (z : List Bool) (B : ℕ)
+    (hZ : OracleComp.IsCostBounded (WordInterface.exec party control).requestCost (Z κ z) B) :
+    (absorbAdversary C A Z κ z).QueriesSatisfy
+      (Sum.elim (fun pq => (party.query pq).length ≤ B) fun _ => True) := by
+  have hqs : ∀ {α : Type} {prog : ProbOracleComp (execSpec n In Out Q R) α} {k : ℕ},
+      OracleComp.IsCostBounded (WordInterface.exec party control).requestCost prog k → k ≤ B →
+      prog.QueriesSatisfy (Sum.elim (fun pq => (party.query pq).length ≤ B) fun _ => True) := by
+    intro α prog k hbk
+    induction hbk with
+    | pure _ _ => exact fun _ => .pure _
+    | liftBind op _ k _ ih =>
+      intro hk
+      refine OracleComp.QueriesSatisfy.liftBind_iff.mpr ⟨?_, fun a => ih a (by omega)⟩
+      rcases op with _ | (pq | _)
+      · trivial
+      · have hk' : k + ((party.query pq).length + 1) ≤ B := hk
+        exact show (party.query pq).length ≤ B by omega
+      · trivial
+  exact OracleComp.QueriesSatisfy.bind (ProbOracleComp.QueriesSatisfy.sample _) fun s =>
+    (OracleComp.queriesSatisfy_map_iff _ _).mpr
+      (queriesSatisfy_liftAdversary_runFrom (A κ C) (fun _ h => h) (fun _ => trivial)
+        (Z κ z) (hqs hZ le_rfl) s)
 
 /-! ### 2. Multi-activation truncated runs and concrete state/query bounds (`PPTCertificate`) -/
 

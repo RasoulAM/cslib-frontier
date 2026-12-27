@@ -942,15 +942,15 @@ private theorem smallChar_mult_corrAgree_le {p m d a : ℕ} [Fact p.Prime]
       · rw [map_zero,
           show (X ^ k : Fq[X]) = (X ^ k').comp (X ^ s) by simp [k, Polynomial.pow_comp, ← pow_mul],
           hasseDeriv_comp_X_pow_char_pow (p := p) a (X ^ k') (by omega) hj, Polynomial.eval_zero]
-  have hle := Polynomial.natDegree_le_of_dvd (Finset.prod_dvd_of_coprime
-    (fun x₁ _ x₂ _ hne => (Polynomial.isCoprime_X_sub_C_of_isUnit_sub <| isUnit_iff_ne_zero.2 <|
-      sub_ne_zero.2 fun h => hne <| Subtype.ext <|
-        (hyOf x₁).symm.trans ((congrArg (algebraMap Fq FQ) h).trans (hyOf x₂))).pow) hdvd_x) hH_ne
-  rw [Polynomial.natDegree_prod_of_monic _ _ fun _ _ => (Polynomial.monic_X_sub_C _).pow _,
-    hH_deg] at hle
-  simp only [Polynomial.natDegree_pow, Polynomial.natDegree_X_sub_C, mul_one, Finset.sum_const,
-    smul_eq_mul] at hle
-  exact Nat.le_of_mul_le_mul_left (by rwa [mul_comm] at hle) hs_pos
+  have hyOf_inj : Function.Injective yOf := fun x₁ x₂ h =>
+    Subtype.ext ((hyOf x₁).symm.trans ((congrArg (algebraMap Fq FQ) h).trans (hyOf x₂)))
+  by_contra! hlt
+  apply hH_ne
+  refine eq_zero_of_forall_X_sub_C_pow_dvd (s := T) (t := yOf) (J := fun _ => s)
+    (fun _ _ _ _ hne => (sub_ne_zero.2 fun h => hne (hyOf_inj h)).isUnit) ?_ hdvd_x
+  rw [degree_eq_natDegree hH_ne, hH_deg, Finset.sum_const, Nat.nsmul_eq_mul]
+  exact WithBot.coe_lt_coe.mpr ((Nat.mul_comm s T.card).symm ▸
+    (Nat.mul_lt_mul_of_pos_left hlt hs_pos : k < s * T.card))
 
 /-- Helper: transferring a subfield-RS Hamming distance bound into
 `multiplicityCode D (p^a * k') (p^a)` via the `p^a`-th power composition `f ↦ f(X^{p^a})`. -/

@@ -70,9 +70,9 @@ back. -/
 theorem filter_errorFilter {K E : Type*} [Semiring K] [AddCommMonoid E] [Module K E] (x : ℤ → E)
     (n : ℤ) {m : ℕ} (a : Fin m → K) :
     filter x n (errorFilter a) = x n + ∑ l, a l • x (n - (l + 1)) := by
-  have h (k : ℕ) (c : K) : filter x n (monomial k c) = c • x (n - k) := by simp [filter]
-  rw [errorFilter, map_add, map_sum, ← monomial_zero_one, h, one_smul, Nat.cast_zero, sub_zero]
-  simp only [h, Nat.cast_add, Nat.cast_one]
+  rw [errorFilter, map_add, map_sum, ← monomial_zero_one, filter_monomial, one_smul, Nat.cast_zero,
+    sub_zero]
+  simp only [filter_monomial, Nat.cast_add, Nat.cast_one]
 
 /-- The sum over the times in `N` of the squared prediction errors for the coefficients `a`. -/
 @[expose] noncomputable def sumSqError {K : Type*} [Semiring K] (s : ℤ → K) (N : Finset ℤ) {m : ℕ}

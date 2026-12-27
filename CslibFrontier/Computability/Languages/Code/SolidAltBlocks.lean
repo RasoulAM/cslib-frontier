@@ -148,7 +148,8 @@ private theorem head?_altBlocks_cons {n : ℕ} (hn : 0 < n) (l : List ℕ) :
   obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_lt hn
   simp [replicate_succ]
 
-private theorem head?_altBlocks_ne (hab : a ≠ b) {l : List ℕ} (hl : ∀ n ∈ l, 0 < n) :
+/-- For `a ≠ b` and positive block lengths, `altBlocks b a l` does not start with `a`. -/
+theorem head?_altBlocks_ne (hab : a ≠ b) {l : List ℕ} (hl : ∀ n ∈ l, 0 < n) :
     (altBlocks b a l).head? ≠ some a := by
   cases l with
   | nil => simp
@@ -244,7 +245,7 @@ private theorem altBlockWord_eq_append_of_odd (a b : α) (m n : ℕ) {X : List �
 
 /-- A solid code has no word `a^m w a^n` with `m, n ≥ 1`: its last letter `a` is a nonempty
 proper suffix that is also a proper prefix. -/
-private theorem IsSolid.replicate_append_replicate_not_mem {C : Set (List α)} (hC : IsSolid C)
+theorem IsSolid.replicate_append_replicate_not_mem {C : Set (List α)} (hC : IsSolid C)
     {m n : ℕ} (hm : 0 < m) (hn : 0 < n) (w : List α) :
     replicate m a ++ w ++ replicate n a ∉ C := by
   obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hm.ne'

@@ -19,8 +19,8 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024],
 Compiles the proactive-splitting top-down phases of `btreeInsert` (`SuccinctWhpSwarBTree`) atop
 `RootBTree.Base` into parameter-free (`¬ReadsWidth`) `Memory.Prog` subroutines with
 `Memory.FramedTriple` (preserving frontier, outside memory, and intra-stream disjoint bits) and
-`Realizes .exact` certificates for downstream root-B-tree callers under `#5349`: empty-root setup
-(`ensureRootSliceGenProg`), root splitting (`splitRootIfFullGenProg`), and bounded descent
+`RealizesBounded .exact` certificates for downstream root-B-tree callers under `#5349`: empty-root
+setup (`ensureRootSliceGenProg`), root splitting (`splitRootIfFullGenProg`), and bounded descent
 (`descendSplitLoopProg`).
 
 ## Implementation notes
@@ -40,11 +40,11 @@ Compiles the proactive-splitting top-down phases of `btreeInsert` (`SuccinctWhpS
 
 ## Main results
 
-* `RootBTree.ensureRootSliceGenProg_framedTriple`, `RootBTree.realizes_ensureRootSliceGen`,
-  `RootBTree.ensureRootSlice_rep`: framed spec (`cost ≤ 22`), `Realizes .exact`, and
+* `RootBTree.ensureRootSliceGenProg_framedTriple`, `RootBTree.realizesBounded_ensureRootSliceGen`,
+  `RootBTree.ensureRootSlice_rep`: framed spec (`cost ≤ 22`), `RealizesBounded .exact`, and
   representation preservation for `ensureRootSliceGenProg`.
-* `RootBTree.splitRootIfFullGenProg_framedTriple`, `RootBTree.realizes_splitRootIfFullGen`,
-  `RootBTree.descendSplitLoopProg_framedTriple`, `RootBTree.realizes_descendSplitLoop`:
+* `RootBTree.splitRootIfFullGenProg_framedTriple`, `RootBTree.realizesBounded_splitRootIfFullGen`,
+  `RootBTree.descendSplitLoopProg_framedTriple`, `RootBTree.realizesBounded_descendSplitLoop`:
   proactive root split (`cost ≤ 50`) and bounded descent (`cost ≤ 54 * fuel`) specs/certificates.
 
 ## References
@@ -143,9 +143,10 @@ private theorem clientState_writeBTreeAllocGenProg_frontier (a : BTreeSliceEnv �
     ((Memory.spec 0).clientState s (writeBTreeAllocGenProg a)).frontier = s.frontier := by
   rw [writeBTreeAllocGenProg, clientState_writeBitsAtGenProg]
 
-private theorem realizes_writeBTreeAllocGen :
-    Realizes .exact writeBTreeAllocGenProg encode encode WriteBTreeAllocPre (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen] cases ⟨e, newAlloc⟩
+private theorem realizesBounded_writeBTreeAllocGen :
+    RealizesBounded .exact writeBTreeAllocGenProg encode encode
+      WriteBTreeAllocPre (fun _ _ => 0) := by
+  realize [realizesBounded_writeBitsAtGen] cases ⟨e, newAlloc⟩
   obtain ⟨totalBits, nSlice, hv⟩ := h
   rcases hv.w_eq with rfl
   exact slice_alloc_bitAccess hv le_rfl
@@ -184,12 +185,12 @@ def ensureRootSliceGenProg : BTreeSliceEnv → Memory.Prog Unit
     else
       pure ()
 
-/-- Uniform `Realizes .exact` certificate for `ensureRootSliceGenProg`. -/
-theorem realizes_ensureRootSliceGen :
-    Realizes .exact ensureRootSliceGenProg encode encode BTreeResetPre (fun _ _ => 0) := by
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `ensureRootSliceGenProg`. -/
+theorem realizesBounded_ensureRootSliceGen :
+    RealizesBounded .exact ensureRootSliceGenProg encode encode BTreeResetPre (fun _ _ => 0) := by
   set_option realize.tidy true in
-  realize [realizes_readBitsAtGen, realizes_writeBTreeAllocGen, realizes_writeBitsAtGen,
-    realizes_writeBTreeNodeGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_writeBTreeAllocGen,
+    realizesBounded_writeBitsAtGen, realizesBounded_writeBTreeNodeGen]
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, hv⟩ := h
@@ -293,9 +294,10 @@ private def WriteSplitFourPre (w : ℕ) : WriteSplitFourArgs → Memory.State �
       BTreeEnvValid w totalBits nSlice env s ∧
       idx1 < nSlice ∧ idx2 < nSlice ∧ idx3 < nSlice
 
-private theorem realizes_writeSplitFourGen :
-    Realizes .exact writeSplitFourGenProg encode encode WriteSplitFourPre (fun _ _ => 0) := by
-  realize [realizes_writeBTreeNodeGen, realizes_writeBTreeAllocGen]
+private theorem realizesBounded_writeSplitFourGen :
+    RealizesBounded .exact writeSplitFourGenProg encode encode
+      WriteSplitFourPre (fun _ _ => 0) := by
+  realize [realizesBounded_writeBTreeNodeGen, realizesBounded_writeBTreeAllocGen]
     cases ⟨e, i1, nd1, i2, nd2, i3, nd3, na⟩
   all_goals
     clear hwords hmem
@@ -365,12 +367,13 @@ def splitRootIfFullGenProg : BTreeSliceEnv → Memory.Prog Unit
       sl.root < nSlice ∧
       (metaCount (sl.nodes sl.root).metaWord = 2 * e.tMin - 1 → sl.alloc + 2 ≤ nSlice)
 
-/-- Uniform `Realizes .exact` certificate for `splitRootIfFullGenProg`. -/
-theorem realizes_splitRootIfFullGen :
-    Realizes .exact splitRootIfFullGenProg encode encode SplitRootIfFullPre (fun _ _ => 0) := by
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `splitRootIfFullGenProg`. -/
+theorem realizesBounded_splitRootIfFullGen :
+    RealizesBounded .exact splitRootIfFullGenProg encode encode
+      SplitRootIfFullPre (fun _ _ => 0) := by
   set_option realize.tidy true in
-  realize [realizes_readBitsAtGen, realizes_readBTreeNodeGen,
-    realizesBounded_splitFullNodeScalar.toRealizes, realizes_writeSplitFourGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_readBTreeNodeGen,
+    realizesBounded_splitFullNodeScalar, realizesBounded_writeSplitFourGen]
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, hv, hrt_ns, hfull⟩ := h
@@ -600,11 +603,11 @@ private def DescendSplitChildSplitPre (w : ℕ) : DescendSplitChildArgs → Memo
       childNode.keysWord < 2 ^ btreeKeysBits env ∧
       childNode.valsWord < 2 ^ btreeValsBits env
 
-private theorem realizes_descendSplitChildSplitGen :
-    Realizes .exact descendSplitChildSplitGenProg encode encode
+private theorem realizesBounded_descendSplitChildSplitGen :
+    RealizesBounded .exact descendSplitChildSplitGenProg encode encode
       DescendSplitChildSplitPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizesBounded_splitFullNodeScalar.toRealizes,
-    realizesBounded_wordInsertAtGen.toRealizes, realizes_writeSplitFourGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_splitFullNodeScalar,
+    realizesBounded_wordInsertAtGen, realizesBounded_writeSplitFourGen]
     cases ⟨e, cur, q, cnt, r, childIdx, nd, childNd⟩
   all_goals
     clear hwords hmem
@@ -634,11 +637,12 @@ private theorem realizes_descendSplitChildSplitGen :
         (Nat.mul_le_mul_right _ (by omega : cnt + 2 ≤ 2 * e.tMin)).trans_lt hv.two_valsBits_lt,
         (Nat.lt_of_succ_le hal1).trans hv.nSlice_lt_pow, hvw_lt⟩
 
-private theorem realizes_descendSplitStepGen :
-    Realizes .exact descendSplitStepGenProg encode encode DescendSplitStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizesBounded_swarRankScalar.toRealizes,
-    realizesBounded_laneGetGen.toRealizes, realizes_readBTreeNodeGen,
-    realizes_descendSplitChildSplitGen] cases ⟨e, cur, q⟩
+private theorem realizesBounded_descendSplitStepGen :
+    RealizesBounded .exact descendSplitStepGenProg encode encode
+      DescendSplitStepPre (fun _ _ => 0) := by
+  realize [realizesBounded_readBitsAtGen, realizesBounded_swarRankScalar,
+    realizesBounded_laneGetGen, realizesBounded_readBTreeNodeGen,
+    realizesBounded_descendSplitChildSplitGen] cases ⟨e, cur, q⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, isR, lo, hi, mf, T, hv, hal_le, hal1_imp, hrt, hnf,
@@ -872,10 +876,10 @@ def DescendSplitLoopPre (w : ℕ) : (BTreeSliceEnv × (ℕ × ℕ)) × ℕ → M
   | ((e, st₀), fuel), s =>
     iterationSafe descendSplitStepGenProg DescendSplitStepPre w e fuel st₀ s
 
-/-- Uniform `Realizes .exact` certificate for `descendSplitLoopProg`. -/
-theorem realizes_descendSplitLoop :
-    Realizes .exact descendSplitLoopProg encode encode DescendSplitLoopPre (fun _ _ => 0) :=
-  Realizes.iterate₀ encode encode realizes_descendSplitStepGen fun ⟨e, cur, q⟩ s => by
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `descendSplitLoopProg`. -/
+theorem realizesBounded_descendSplitLoop :
+    RealizesBounded .exact descendSplitLoopProg encode encode DescendSplitLoopPre (fun _ _ => 0) :=
+  RealizesBounded.iterate₀ encode encode realizesBounded_descendSplitStepGen fun ⟨_, _, _⟩ _ => by
     simp only [descendSplitStepGenProg, memoryCost_bind', memoryCost_readBitsAtGenProg]
     omega
 

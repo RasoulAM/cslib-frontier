@@ -13,6 +13,7 @@ public import CslibFrontier.Algorithms.Lean.Query.Arith.Karatsuba.Defs
 public import CslibFrontier.Init
 public import Mathlib.RingTheory.PowerSeries.Inverse
 
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Correctness
 import CslibFrontier.Algorithms.Lean.Query.Arith.FFT.Cost
 import CslibFrontier.Algorithms.Lean.Query.Arith.Karatsuba.Correctness
@@ -412,11 +413,7 @@ private lemma coeff_mul_ofCoeffList_ofFn {α : Type} [CommRing α] {k : ℕ}
       ∑ j : Fin (i.val + 1),
         a ⟨j.val, by have := j.isLt; have := i.isLt; omega⟩ *
           b ⟨i.val - j.val, by have := i.isLt; omega⟩ := by
-  rw [Polynomial.coeff_mul,
-    Finset.Nat.sum_antidiagonal_eq_sum_range_succ
-      (fun r s ↦ (Polynomial.ofCoeffList (List.ofFn a)).coeff r *
-        (Polynomial.ofCoeffList (List.ofFn b)).coeff s),
-    ← Fin.sum_univ_eq_sum_range]
+  rw [Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, ← Fin.sum_univ_eq_sum_range]
   refine Finset.sum_congr rfl fun j _ ↦ ?_
   have hj : j.val < 2 ^ k := by have := j.isLt; have := i.isLt; omega
   have hij : i.val - j.val < 2 ^ k := by have := i.isLt; omega

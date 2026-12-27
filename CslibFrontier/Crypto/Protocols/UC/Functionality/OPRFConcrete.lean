@@ -13,7 +13,7 @@ import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
-import CslibFrontier.Languages.Probabilistic.RandomOracle.AnswerList
+import CslibFrontier.Languages.Probabilistic.RandomOracle.LazyRO
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -273,325 +273,358 @@ private theorem mapClientEvalEnv_avoidsPoll {Param AdvQ AdvR : Type} (f : List B
     · exact OracleComp.QueriesSatisfy.query (by simp)
 
 private abbrev OPRFTableKey := Option (List Bool) × List Bool
+private abbrev OPRFROSpec := RandomOracle.ROSpec OPRFTableKey ℕ
 
-private structure OPRFFunState (Param : Type) where
-  secParam : ℕ
+private structure OPRFCtrl (Param : Type) where
   param : Param
   serverCorrupt : Bool
   allowed : ℕ
   used : ℕ
   pending : Option (List Bool)
-  table : RandomOracle.Cache (fun _ : OPRFTableKey => ℕ)
 
-private structure OPRFBlindState (Param : Type) where
-  core : OPRFFunState Param
-  deferred : List OPRFTableKey
+private def toCtrl {Param : Type} (s : OPRFState Param) : OPRFCtrl Param :=
+  ⟨s.param, s.serverCorrupt, s.allowed, s.used, s.pending⟩
 
-private structure OPRFGhostlessState (Param : Type) where
-  secParam : ℕ
-  param : Param
-  serverCorrupt : Bool
-  allowed : ℕ
-  used : ℕ
-  hasPending : Bool
-  table : RandomOracle.Cache (fun _ : OPRFTableKey => ℕ)
+private def toROState {Param : Type} (s : OPRFState Param) :
+    OPRFCtrl Param × Oracle.Table OPRFTableKey ℕ :=
+  (toCtrl s, Oracle.Table.ofList s.table)
 
-private noncomputable def toFunState {Param : Type} (s : OPRFState Param) : OPRFFunState Param where
-  secParam := s.secParam
-  param := s.param
-  serverCorrupt := s.serverCorrupt
-  allowed := s.allowed
-  used := s.used
-  pending := s.pending
-  table := RandomOracle.ofList s.table
+private def eraseCtrl {Param : Type} (c : OPRFCtrl Param) : OPRFCtrl Param :=
+  { c with pending := c.pending.map fun _ => [] }
 
-private noncomputable def funStepIn {Param : Type} (outBits : ℕ → ℕ)
-    (i : Fin 2) (x : OPRFInput) (s : OPRFFunState Param) :
-    PMF (Option (OPRFOutput Param) × OPRFFunState Param) :=
+private def oprfStepIn {Param : Type} (keep : Bool) (i : Fin 2) (x : OPRFInput)
+    (c : OPRFCtrl Param) : ProbOracleComp OPRFROSpec (Option (OPRFOutput Param) × OPRFCtrl Param) :=
   if i = 0 then
     match x with
-    | .params => PMF.pure (some (.params s.param), s)
-    | .allow => PMF.pure (none, { s with allowed := s.allowed + 1 })
+    | .params => pure (some (.params c.param), c)
+    | .allow => pure (none, { c with allowed := c.allowed + 1 })
     | .serverEval inp =>
-      (RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval) (none, inp)
-        s.table).map fun (y, tab') => (some (.value y), { s with table := tab' })
-    | .eval _ | .poll => PMF.pure (none, s)
+      (fun y => (some (.value y), c)) <$>
+        ProbOracleComp.query (RandomOracle.ROQuery.get (none, inp))
+    | .eval _ | .poll => pure (none, c)
   else
     match x with
-    | .params => PMF.pure (some (.params s.param), s)
+    | .params => pure (some (.params c.param), c)
     | .eval inp =>
-      match s.pending with
-      | none => PMF.pure (none, { s with pending := some inp })
-      | some _ => PMF.pure (none, s)
-    | .poll => PMF.pure (none, s)
-    | .serverEval _ | .allow => PMF.pure (none, s)
+      match c.pending with
+      | none => pure (none, { c with pending := some (if keep then inp else []) })
+      | some _ => pure (none, c)
+    | .poll | .serverEval _ | .allow => pure (none, c)
 
-private noncomputable def funStepBack {Param : Type} (outBits : ℕ → ℕ)
-    (q : OPRFBackQ) (s : OPRFFunState Param) : PMF (OPRFBackR Param × OPRFFunState Param) :=
+private def oprfStepBack {Param : Type} (q : OPRFBackQ) (c : OPRFCtrl Param) :
+    ProbOracleComp OPRFROSpec (OPRFBackR Param × OPRFCtrl Param) :=
+  let stR (pend : Bool) : OPRFBackR Param :=
+    .status { param := c.param, allowed := c.allowed, pending := pend }
   match q with
-  | .status => PMF.pure (.status {
-      param := s.param, allowed := s.allowed, pending := s.pending.isSome }, s)
+  | .status => pure (stR c.pending.isSome, c)
   | .deliver tag =>
-    match s.pending with
-    | none => PMF.pure (.status { param := s.param, allowed := s.allowed, pending := false }, s)
+    match c.pending with
+    | none => pure (stR false, c)
     | some inp =>
-      if s.serverCorrupt then
-        (RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval)
-          (some (tag.getD []), inp) s.table).map fun (_, tab') =>
-            (.status { param := s.param, allowed := s.allowed, pending := false },
-              { s with pending := none, table := tab' })
-      else if s.used < s.allowed then
-        (RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval)
-          (none, inp) s.table).map fun (_, tab') =>
-            (.status { param := s.param, allowed := s.allowed, pending := false },
-              { s with pending := none, used := s.used + 1, table := tab' })
-      else
-        PMF.pure (.status { param := s.param, allowed := s.allowed, pending := true }, s)
+      if c.serverCorrupt then
+        (fun _ => (stR false, { c with pending := none })) <$>
+          ProbOracleComp.query (RandomOracle.ROQuery.sample (some (tag.getD []), inp))
+      else if c.used < c.allowed then
+        (fun _ => (stR false, { c with pending := none, used := c.used + 1 })) <$>
+          ProbOracleComp.query (RandomOracle.ROQuery.sample (none, inp))
+      else pure (stR true, c)
   | .offlineEval tag inp =>
-    if s.serverCorrupt then
-      (RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval)
-        (some tag, inp) s.table).map fun (y, tab') =>
-          (.evalResult (some y), { s with table := tab' })
-    else PMF.pure (.evalResult none, s)
+    if c.serverCorrupt then
+      (fun y => (.evalResult (some y), c)) <$>
+        ProbOracleComp.query (RandomOracle.ROQuery.get (some tag, inp))
+    else pure (.evalResult none, c)
 
-private noncomputable def blindStepIn {Param : Type} (outBits : ℕ → ℕ)
-    (i : Fin 2) (x : OPRFInput) (b : OPRFBlindState Param) :
-    PMF (Option (OPRFOutput Param) × OPRFBlindState Param) :=
-  (funStepIn outBits i x b.core).map fun (r, c') => (r, { b with core := c' })
+private def routedPkg {Param : Type} (C : Finset (Fin 2)) (keep : Bool) :
+    OraclePkg OPRFROSpec
+      (fun _ : RoutedNetQ 2 OPRFInput OPRFBackQ =>
+        RoutedNetR (OPRFOutput Param) (OPRFBackR Param))
+      (OPRFCtrl Param) where
+  handle
+    | .inl (i, x), c =>
+      if i ∈ C then (fun p => (.inl p.1, p.2)) <$> oprfStepIn keep i x c
+      else pure (.inl none, c)
+    | .inr bq, c => (fun p => (.inr p.1, p.2)) <$> oprfStepBack bq c
 
-private noncomputable def blindStepBack {Param : Type} (outBits : ℕ → ℕ)
-    (q : OPRFBackQ) (b : OPRFBlindState Param) : PMF (OPRFBackR Param × OPRFBlindState Param) :=
-  match q with
-  | .status => PMF.pure (.status {
-      param := b.core.param, allowed := b.core.allowed, pending := b.core.pending.isSome }, b)
-  | .deliver tag =>
-    match b.core.pending with
-    | none => PMF.pure (.status {
-        param := b.core.param, allowed := b.core.allowed, pending := false }, b)
-    | some inp =>
-      if b.core.serverCorrupt then
-        PMF.pure (.status { param := b.core.param, allowed := b.core.allowed, pending := false },
-          { core := { b.core with pending := none },
-            deferred := (some (tag.getD []), inp) :: b.deferred })
-      else if b.core.used < b.core.allowed then
-        PMF.pure (.status { param := b.core.param, allowed := b.core.allowed, pending := false },
-          { core := { b.core with pending := none, used := b.core.used + 1 },
-            deferred := (none, inp) :: b.deferred })
-      else
-        PMF.pure (.status {
-          param := b.core.param, allowed := b.core.allowed, pending := true }, b)
-  | .offlineEval tag inp =>
-    if b.core.serverCorrupt then
-      (RandomOracle.answer (fun _ => (dyadicSample outBits b.core.secParam).eval)
-        (some tag, inp) b.core.table).map fun (y, tab') =>
-          (.evalResult (some y), { b with core := { b.core with table := tab' } })
-    else PMF.pure (.evalResult none, b)
-
-private noncomputable def ghostlessStepIn {Param : Type} (outBits : ℕ → ℕ)
-    (i : Fin 2) (x : OPRFInput) (s : OPRFGhostlessState Param) :
-    PMF (Option (OPRFOutput Param) × OPRFGhostlessState Param) :=
-  if i = 0 then
-    match x with
-    | .params => PMF.pure (some (.params s.param), s)
-    | .allow => PMF.pure (none, { s with allowed := s.allowed + 1 })
-    | .serverEval inp =>
-      (RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval) (none, inp)
-        s.table).map fun (y, tab') => (some (.value y), { s with table := tab' })
-    | .eval _ | .poll => PMF.pure (none, s)
-  else
-    match x with
-    | .params => PMF.pure (some (.params s.param), s)
-    | .eval _ =>
-      if s.hasPending then PMF.pure (none, s)
-      else PMF.pure (none, { s with hasPending := true })
-    | .poll => PMF.pure (none, s)
-    | .serverEval _ | .allow => PMF.pure (none, s)
-
-private noncomputable def ghostlessStepBack {Param : Type} (outBits : ℕ → ℕ)
-    (q : OPRFBackQ) (s : OPRFGhostlessState Param) :
-    PMF (OPRFBackR Param × OPRFGhostlessState Param) :=
-  match q with
-  | .status => PMF.pure (.status {
-      param := s.param, allowed := s.allowed, pending := s.hasPending }, s)
-  | .deliver _ =>
-    if s.hasPending then
-      if s.serverCorrupt then
-        PMF.pure (.status { param := s.param, allowed := s.allowed, pending := false },
-          { s with hasPending := false })
-      else if s.used < s.allowed then
-        PMF.pure (.status { param := s.param, allowed := s.allowed, pending := false },
-          { s with hasPending := false, used := s.used + 1 })
-      else
-        PMF.pure (.status { param := s.param, allowed := s.allowed, pending := true }, s)
-    else PMF.pure (.status { param := s.param, allowed := s.allowed, pending := false }, s)
-  | .offlineEval tag inp =>
-    if s.serverCorrupt then
-      (RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval)
-        (some tag, inp) s.table).map fun (y, tab') =>
-          (.evalResult (some y), { s with table := tab' })
-    else PMF.pure (.evalResult none, s)
-
-private noncomputable def routedHandler {S Out BackR : Type} (C : Finset (Fin 2))
-    (stepIn : Fin 2 → OPRFInput → StateT S PMF (Option Out))
-    (stepBack : OPRFBackQ → StateT S PMF BackR) :
-    (q : RoutedNetQ 2 OPRFInput OPRFBackQ) → StateT S PMF (RoutedNetR Out BackR)
-  | .inl (i, x), s =>
-    if i ∈ C then (stepIn i x s).map fun p => (.inl p.1, p.2)
-    else PMF.pure (.inl none, s)
-  | .inr bq, s => (stepBack bq s).map fun p => (.inr p.1, p.2)
-
-private noncomputable def execHandler {Param AdvQ AdvR S : Type}
+private def execPkg {Param AdvQ AdvR : Type}
     (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
-    (κ : ℕ) (C : Finset (Fin 2))
-    (stepIn : Fin 2 → OPRFInput → StateT S PMF (Option (OPRFOutput Param)))
-    (stepBack : OPRFBackQ → StateT S PMF (OPRFBackR Param)) :
-    (q : (Fin 2 × OPRFInput) ⊕ AdvQ) →
-      StateT ((A κ C).State × S) PMF (execSpec 2 OPRFInput (OPRFOutput Param) AdvQ AdvR q)
-  | .inl (i, x), (sA, s) =>
-    if i ∈ C then PMF.pure (none, (sA, s))
-    else (stepIn i x s).map fun (r, s') => (r, (sA, s'))
-  | .inr qA, (sA, s) =>
-    (ProbOracleComp.runWith (routedHandler C stepIn stepBack)
-      (((A κ C).handle qA).run sA) s).map fun ((r, sA'), s') => (r, (sA', s'))
+    (κ : ℕ) (C : Finset (Fin 2)) (keep : Bool) :
+    OraclePkg OPRFROSpec (execSpec 2 OPRFInput (OPRFOutput Param) AdvQ AdvR)
+      ((A κ C).State × OPRFCtrl Param) where
+  handle
+    | .inl (i, x), (sA, c) =>
+      if i ∈ C then pure (none, (sA, c))
+      else (fun p => (p.1, (sA, p.2))) <$> oprfStepIn keep i x c
+    | .inr qA, (sA, c) =>
+      (fun ((r, sA'), c') => (r, (sA', c'))) <$>
+        (routedPkg C keep).simulate (((A κ C).handle qA).run sA) c
 
-private theorem evalTable_map_toFunState {Param : Type} (outBits : ℕ → ℕ)
-    (key : OPRFTableKey) (s : OPRFState Param) :
-    (evalTable outBits key s).eval.map (fun (y, s') => (y, (toFunState s').table)) =
-      RandomOracle.answer (fun _ => (dyadicSample outBits s.secParam).eval) key
-        (toFunState s).table := by
-  simp only [evalTable, evalRandomOracleOn, toFunState, evalRandomOracle, StateT.run, bind_assoc,
-    pure_bind, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.pure_map]
-  rw [ProbComp.eval_memoize]
-  simpa only [PMF.map, Function.comp_def] using
-    RandomOracle.memoize_map_ofList (fun _ => (dyadicSample outBits s.secParam).eval) key s.table
+private theorem run_routedPkg {Param : Type} (C : Finset (Fin 2)) (keep : Bool)
+    (q : RoutedNetQ 2 OPRFInput OPRFBackQ) (c : OPRFCtrl Param) :
+    ((routedPkg C keep).handle q).run c = (routedPkg C keep).handle q c := rfl
 
-private theorem evalTable_bind_map_toFunState {Param α : Type} (outBits : ℕ → ℕ)
-    (key : OPRFTableKey) (s₀ : OPRFState Param)
-    (f₀ : ℕ → OPRFState Param → α) (g₀ : ℕ → OPRFState Param → OPRFState Param)
-    (hf₀ : ∀ y tab', f₀ y { s₀ with table := tab' } = f₀ y s₀)
-    (hg₀ : ∀ y tab',
-      toFunState (g₀ y { s₀ with table := tab' }) =
-        { toFunState s₀ with table := RandomOracle.ofList tab' }) :
-    ((evalTable outBits key s₀ >>= fun r => pure (f₀ r.1 r.2, g₀ r.1 r.2)).eval.map
-        (fun (r, s') => (r, toFunState s'))) =
-      (RandomOracle.answer (fun _ => (dyadicSample outBits s₀.secParam).eval) key
-        (toFunState s₀).table).map fun (y, tab') =>
-          (f₀ y s₀, { toFunState s₀ with table := tab' }) := by
-  rw [ProbComp.eval_bind, PMF.map_bind]
-  have hcongr :
-      ((evalTable outBits key s₀).eval.bind fun a =>
-        PMF.map (fun (r, s') => (r, toFunState s'))
-          (ProbComp.eval (pure (f₀ a.1 a.2, g₀ a.1 a.2)))) =
-        (evalTable outBits key s₀).eval.bind fun a =>
-          PMF.pure (f₀ a.1 s₀, { toFunState s₀ with table := (toFunState a.2).table }) := by
-    refine PMF.bind_congr_on_support (evalTable outBits key s₀).eval _ _ fun ⟨y, s'⟩ hm => ?_
-    rw [ProbComp.eval_pure, PMF.pure_map]
-    rcases evalTable_mem_support outBits key s₀ hm with ⟨tab', rfl⟩
-    exact congrArg PMF.pure (Prod.ext (hf₀ y tab') (hg₀ y tab'))
-  rw [hcongr, ← evalTable_map_toFunState outBits key s₀]
-  simp only [pmf_norm, PMF.map]
+private theorem run_execPkg {Param AdvQ AdvR : Type}
+    (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
+    (κ : ℕ) (C : Finset (Fin 2)) (keep : Bool)
+    (q : (Fin 2 × OPRFInput) ⊕ AdvQ) (st : (A κ C).State × OPRFCtrl Param) :
+    ((execPkg A κ C keep).handle q).run st = (execPkg A κ C keep).handle q st := rfl
 
-private theorem foprfOnInput_map_toFunState {Param : Type} (outBits : ℕ → ℕ)
-    (i : Fin 2) (x : OPRFInput) (s : OPRFState Param)
+private theorem evalTable_map_roLazy {Param α : Type} (outBits : ℕ → ℕ)
+    (key : OPRFTableKey) (s : OPRFState Param)
+    (f : ℕ → OPRFState Param → α) (g : ℕ → OPRFState Param → OPRFState Param)
+    (hf : ∀ y tab', f y { s with table := tab' } = f y s)
+    (hg : ∀ y tab', toROState (g y { s with table := tab' }) = (toCtrl s, .ofList tab')) :
+    (fun (r, s') => (r, toROState s')) <$>
+        (evalTable outBits key s >>= fun r => pure (f r.1 r.2, g r.1 r.2)) =
+      (fun (y, tab') => (f y s, (toCtrl s, tab'))) <$>
+        (RandomOracle.roLazy (fun _ => dyadicSample outBits s.secParam) (.get key)).run
+          (Oracle.Table.ofList s.table) := by
+  rw [← RandomOracle.map_memoize_eq_roLazy_get]
+  have hev : evalTable outBits key s =
+      (memoize (fun _ => dyadicSample outBits s.secParam) key).run s.table >>=
+        fun (v, c') => pure (v, { s with table := c' }) := by
+    change (((memoize (fun _ => dyadicSample outBits s.secParam) key).run s.table >>=
+        fun (v, c') => pure (v, ({ secParam := s.secParam, cache := c' } :
+          RandomOracleState OPRFTableKey ℕ))) >>=
+        fun (v, ro') => pure (v, { s with table := ro'.cache })) = _
+    simp only [bind_assoc, pure_bind]
+  rw [hev]
+  simp only [bind_assoc, pure_bind, map_bind, map_pure, Functor.map_map, hf, hg]
+  exact bind_pure_comp _ _
+
+private theorem foprfOnInput_map_eager {Param : Type} (outBits : ℕ → ℕ) (κ : ℕ)
+    (i : Fin 2) (x : OPRFInput) (s : OPRFState Param) (hsec : s.secParam = κ)
     (hi : i = 1 → x ≠ .poll ∧ s.clientCorrupt = false) :
-    (foprfOnInput outBits i x s).eval.map (fun (r, s') => (r, toFunState s')) =
-      funStepIn outBits i x (toFunState s) := by
+    (fun (r, s') => (r, toROState s')) <$> foprfOnInput outBits i x s =
+      (fun ((r, c'), t') => (r, (c', t'))) <$>
+        ((oprfStepIn true i x (toCtrl s)).runState
+          (RandomOracle.roEager fun _ => dyadicSample outBits κ)).run
+          (Oracle.Table.ofList s.table) := by
   by_cases hi0 : i = 0
   · subst hi0
     cases x with
     | serverEval inp =>
-      exact evalTable_bind_map_toFunState (α := Option (OPRFOutput Param)) outBits (none, inp) s
-        (fun y _ => some (.value y)) (fun _ s' => s') (fun _ _ => rfl) (fun _ _ => rfl)
-    | _ => simp [foprfOnInput, funStepIn, toFunState, pmf_norm]
-  · have hi1 : i = 1 := by omega
-    subst hi1
+      simpa only [foprfOnInput, ↓reduceIte, oprfStepIn, ProbOracleComp.runState_map,
+        ProbOracleComp.runState_query, StateT.run_map, RandomOracle.roEager_get, Functor.map_map,
+        Function.comp_def, hsec] using
+        evalTable_map_roLazy (α := Option (OPRFOutput Param)) outBits (none, inp) s
+          (fun y _ => some (.value y)) (fun _ s' => s') (fun _ _ => rfl) (fun _ _ => rfl)
+    | _ => simp [foprfOnInput, oprfStepIn, toROState, toCtrl]
+  · obtain rfl : i = 1 := by omega
     rcases hi rfl with ⟨hnp, hcc⟩
     cases x with
     | poll => exact absurd rfl hnp
     | eval inp =>
-      dsimp only [foprfOnInput, funStepIn, toFunState]
-      simp only [show (1 : Fin 2) ≠ 0 by decide, ↓reduceIte, hcc, Bool.false_eq_true]
-      cases hp : s.pending
-      · simp [pmf_norm]
-      · simp [hp, pmf_norm]
-    | _ => simp [foprfOnInput, funStepIn, toFunState, pmf_norm]
+      cases hp : s.pending <;>
+        simp [foprfOnInput, oprfStepIn, toROState, toCtrl, hcc, hp]
+    | _ => simp [foprfOnInput, oprfStepIn, toROState, toCtrl]
 
-private theorem foprfOnBackdoor_map_toFunState {Param : Type} (outBits : ℕ → ℕ)
-    (q : OPRFBackQ) (s : OPRFState Param) :
-    (foprfOnBackdoor outBits q s).eval.map (fun (r, s') => (r, toFunState s')) =
-      funStepBack outBits q (toFunState s) := by
+private theorem foprfOnBackdoor_map_eager {Param : Type} (outBits : ℕ → ℕ) (κ : ℕ)
+    (q : OPRFBackQ) (s : OPRFState Param) (hsec : s.secParam = κ) :
+    (fun (r, s') => (r, toROState s')) <$> foprfOnBackdoor outBits q s =
+      (fun ((r, c'), t') => (r, (c', t'))) <$>
+        ((oprfStepBack q (toCtrl s)).runState
+          (RandomOracle.roEager fun _ => dyadicSample outBits κ)).run
+          (Oracle.Table.ofList s.table) := by
   cases q with
-  | status => simp [foprfOnBackdoor, funStepBack, OPRFState.toStatus, toFunState, pmf_norm]
+  | status => simp [foprfOnBackdoor, oprfStepBack, OPRFState.toStatus, toROState, toCtrl]
   | deliver tag =>
-    dsimp only [foprfOnBackdoor, funStepBack, toFunState, OPRFState.toStatus]
     cases hp : s.pending with
-    | none => simp [hp, pmf_norm]
+    | none => simp [foprfOnBackdoor, oprfStepBack, OPRFState.toStatus, toROState, toCtrl, hp]
     | some inp =>
+      dsimp only [foprfOnBackdoor, oprfStepBack, toCtrl]
+      simp only [hp]
       split_ifs with hsc hlt
-      · simpa only [toFunState, OPRFState.toStatus, Option.isSome_none] using
-          evalTable_bind_map_toFunState outBits (some (tag.getD []), inp) { s with pending := none }
+      · simpa only [ProbOracleComp.runState_map, ProbOracleComp.runState_query, StateT.run_map,
+          RandomOracle.run_roEager_sample_eq_map_get, Functor.map_map, Function.comp_def,
+          OPRFState.toStatus, Option.isSome_none, toCtrl, hsec] using
+          evalTable_map_roLazy outBits (some (tag.getD []), inp) { s with pending := none }
             (fun _ s' => (OPRFBackR.status s'.toStatus : OPRFBackR Param))
             (fun y s' => { s' with ready := some y }) (fun _ _ => rfl) (fun _ _ => rfl)
-      · simpa only [toFunState, OPRFState.toStatus, Option.isSome_none] using
-          evalTable_bind_map_toFunState outBits (none, inp)
-            { s with pending := none, used := s.used + 1 }
+      · simpa only [ProbOracleComp.runState_map, ProbOracleComp.runState_query, StateT.run_map,
+          RandomOracle.run_roEager_sample_eq_map_get, Functor.map_map, Function.comp_def,
+          OPRFState.toStatus, Option.isSome_none, toCtrl, hsec] using
+          evalTable_map_roLazy outBits (none, inp) { s with pending := none, used := s.used + 1 }
             (fun _ s' => (OPRFBackR.status s'.toStatus : OPRFBackR Param))
             (fun y s' => { s' with ready := some y }) (fun _ _ => rfl) (fun _ _ => rfl)
-      · simp [hp, pmf_norm]
+      · simp [OPRFState.toStatus, toROState, toCtrl, hp]
   | offlineEval tag inp =>
-    dsimp only [foprfOnBackdoor, funStepBack, toFunState]
+    dsimp only [foprfOnBackdoor, oprfStepBack, toCtrl]
     split_ifs
-    · exact evalTable_bind_map_toFunState outBits (some tag, inp) s
-        (fun y _ => (OPRFBackR.evalResult (some y) : OPRFBackR Param))
-        (fun _ s' => s') (fun _ _ => rfl) (fun _ _ => rfl)
-    · simp [pmf_norm]
+    · simpa only [ProbOracleComp.runState_map, ProbOracleComp.runState_query, StateT.run_map,
+        RandomOracle.roEager_get, Functor.map_map, Function.comp_def, toCtrl, hsec] using
+        evalTable_map_roLazy outBits (some tag, inp) s
+          (fun y _ => (OPRFBackR.evalResult (some y) : OPRFBackR Param))
+          (fun _ s' => s') (fun _ _ => rfl) (fun _ _ => rfl)
+    · simp [toROState, toCtrl]
 
-private theorem execMachine_foprf_step_fun {Param AdvQ AdvR : Type}
+private theorem idealNetOracle_foprf_secParam {Param : Type}
+    (gen : ℕ → ProbComp Param) (outBits : ℕ → ℕ) (C : Finset (Fin 2)) (κ : ℕ)
+    (q : RoutedNetQ 2 OPRFInput OPRFBackQ) (s : OPRFState Param) (hs : s.secParam = κ)
+    (a : RoutedNetR (OPRFOutput Param) (OPRFBackR Param)) (s' : OPRFState Param)
+    (hm : (a, s') ∈ (idealNetOracle (foprf gen outBits) C q s).support) : s'.secParam = κ := by
+  have htab : ∀ (s₀ : OPRFState Param) key y (s₁ : OPRFState Param),
+      s₀.secParam = κ → (s₀.serverCorrupt = false → key.1 = none) →
+      (y, s₁) ∈ (evalTable outBits key s₀).eval.support → s₁.secParam = κ := by
+    intro s₀ _ _ s₁ h₀ _ h
+    rcases evalTable_mem_support outBits _ _ h with ⟨_, rfl⟩
+    exact h₀
+  rcases q with ⟨i, x⟩ | bq
+  · have hm' := (Set.ext_iff.mp
+      (congrArg PMF.support (idealNetOracle_inl (foprf gen outBits) C i x s)) (a, s')).mp hm
+    by_cases hi : i ∈ C
+    · simp only [hi, ↓reduceIte, PMF.mem_support_map_iff] at hm'
+      rcases hm' with ⟨⟨_, _⟩, h, heq⟩
+      exact (Prod.mk.inj heq).2 ▸ foprfOnInput_inv outBits (·.secParam = κ) (fun _ h => h)
+        (fun _ h _ => h) (fun _ _ _ h => h) htab i x s hs h
+    · simp only [hi, ↓reduceIte, PMF.mem_support_pure_iff] at hm'
+      exact (Prod.mk.inj hm').2 ▸ hs
+  · have hm' := (Set.ext_iff.mp
+      (congrArg PMF.support (idealNetOracle_inr (foprf gen outBits) C bq s)) (a, s')).mp hm
+    rw [PMF.mem_support_map_iff] at hm'
+    rcases hm' with ⟨⟨_, _⟩, h, heq⟩
+    exact (Prod.mk.inj heq).2 ▸ foprfOnBackdoor_inv outBits (·.secParam = κ)
+      (fun _ h _ => h) (fun _ _ _ h => h) htab bq s hs h
+
+private theorem execMachine_foprf_step_eager {Param AdvQ AdvR : Type}
     (gen : ℕ → ProbComp Param) (outBits : ℕ → ℕ)
     (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
     (κ : ℕ) (C : Finset (Fin 2)) (h1 : (1 : Fin 2) ∉ C) (q : (Fin 2 × OPRFInput) ⊕ AdvQ)
     (st : (execMachine (foprf gen outBits).toProtocol A κ C).State)
-    (hq : (match q with | .inl (i, .poll) => i ≠ 1 | _ => True))
-    (hcc : st.2.clientCorrupt = false) :
+    (hq : match q with | .inl (i, .poll) => i ≠ 1 | _ => True)
+    (hinv : st.2.clientCorrupt = false ∧ st.2.secParam = κ) :
     (Machine.closeEval (((execMachine (foprf gen outBits).toProtocol A κ C).handle q).run st)).map
-        (fun (a, st') => (a, (st'.1, toFunState st'.2))) =
-      execHandler A κ C (funStepIn outBits) (funStepBack outBits) q (st.1, toFunState st.2) := by
+        (fun (a, st') => (a, ((st'.1, toCtrl st'.2), Oracle.Table.ofList st'.2.table))) =
+      ProbComp.eval ((((execPkg A κ C true).link
+        (RandomOracle.roEagerPkg fun _ => dyadicSample outBits κ)).toOracle q).run
+        ((st.1, toCtrl st.2), Oracle.Table.ofList st.2.table)) := by
+  let O := RandomOracle.roEager fun _ : OPRFTableKey => dyadicSample outBits κ
+  rcases st with ⟨sA, sF⟩
+  rw [OraclePkg.toOracle_link, OraclePkg.run_attach, run_execPkg]
+  have hO : (RandomOracle.roEagerPkg fun _ => dyadicSample outBits κ).toOracle = O :=
+    funext (RandomOracle.toOracle_roEagerPkg _)
+  rw [hO]
   rcases q with ⟨i, x⟩ | qA
-  all_goals rcases st with ⟨sA', sF'⟩
   · refine (congrArg (PMF.map _)
-      (closeEval_execMachine_ideal_inl (foprf gen outBits) A κ C i x (sA', sF'))).trans ?_
+      (closeEval_execMachine_ideal_inl (foprf gen outBits) A κ C i x (sA, sF))).trans ?_
     by_cases hi : i ∈ C
-    · simp only [hi, ↓reduceIte, execHandler, PMF.map, PMF.pure_bind, Function.comp]
-    · simp only [hi, ↓reduceIte, execHandler, IdealFunctionality.toProtocol, foprf, StateT.run]
-      have hi' : i = 1 → x ≠ .poll ∧ sF'.clientCorrupt = false := by
+    · simp only [execPkg, hi, ↓reduceIte, ProbOracleComp.runState_pure, StateT.run_pure, pmf_norm]
+      exact PMF.pure_map _ _
+    · have hi' : i = 1 → x ≠ .poll ∧ sF.clientCorrupt = false := by
         rintro rfl
-        refine ⟨fun hp => ?_, hcc⟩
-        subst hp
-        exact hq rfl
-      have hstep := congrArg (PMF.map fun p => (p.1, (sA', p.2)))
-        (foprfOnInput_map_toFunState outBits i x sF' hi')
-      simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp] at hstep ⊢
-      exact hstep
+        exact ⟨fun hp => by subst hp; exact hq rfl, hinv.1⟩
+      have hstep := congrArg (fun m => (ProbComp.eval m).map fun (r, c', t') => (r, ((sA, c'), t')))
+        (foprfOnInput_map_eager outBits κ i x sF hinv.2 hi')
+      simp only [execPkg, hi, ↓reduceIte, IdealFunctionality.toProtocol, foprf, toROState, O,
+        ProbOracleComp.runState_map, StateT.run_map, pmf_norm] at hstep ⊢
+      exact (PMF.map_comp _ _ _).trans hstep
   · refine (congrArg (PMF.map _)
-      (closeEval_execMachine_ideal_inr (foprf gen outBits) A κ C qA sA' sF')).trans ?_
-    simp only [execHandler]
-    have hinner := ProbOracleComp.runWith_map_state (idealNetOracle (foprf gen outBits) C)
-      (routedHandler C (funStepIn outBits) (funStepBack outBits)) toFunState (fun q' s' => by
+      (closeEval_execMachine_ideal_inr (foprf gen outBits) A κ C qA sA sF)).trans ?_
+    have hinner := ProbOracleComp.runWith_map_state_of_invariant
+      (idealNetOracle (foprf gen outBits) C)
+      (fun q' s' => ProbComp.eval ((routedPkg C true).attach O q' s'))
+      toROState (·.secParam = κ) (idealNetOracle_foprf_secParam gen outBits C κ)
+      (fun q' s' hs' => by
+        change _ = ProbComp.eval (((routedPkg C true).attach O q').run (toROState s'))
+        rw [OraclePkg.run_attach, run_routedPkg]
         rcases q' with ⟨i, x⟩ | bq
         · refine (congrArg (PMF.map _) (idealNetOracle_inl (foprf gen outBits) C i x s')).trans ?_
           by_cases hi : i ∈ C
-          · simp only [hi, ↓reduceIte, routedHandler, foprf, StateT.run, PMF.map_comp,
-              Function.comp_def, ← foprfOnInput_map_toFunState outBits i x s'
-                (fun h => False.elim (h1 (h ▸ hi)))]
-          · simp [hi, routedHandler, PMF.pure_map]
+          · have hs := congrArg (fun m => (ProbComp.eval m).map
+              fun (r, p) => (Sum.inl (β := OPRFBackR Param) r, p))
+              (foprfOnInput_map_eager outBits κ i x s' hs' fun h => False.elim (h1 (h ▸ hi)))
+            simp only [routedPkg, hi, ↓reduceIte, foprf, toROState, O,
+              ProbOracleComp.runState_map, StateT.run_map, pmf_norm] at hs ⊢
+            exact hs
+          · simp [routedPkg, hi, toROState, pmf_norm]
         · refine (congrArg (PMF.map _) (idealNetOracle_inr (foprf gen outBits) C bq s')).trans ?_
-          simp only [routedHandler, foprf, StateT.run, PMF.map_comp, Function.comp_def,
-            ← foprfOnBackdoor_map_toFunState outBits bq s'])
-      (((A κ C).handle qA).run sA') sF'
-    simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp] using
-      congrArg (PMF.map fun ((r, sA''), s'') => (r, (sA'', s''))) hinner
+          have hs := congrArg (fun m => (ProbComp.eval m).map
+            fun (r, p) => (Sum.inr (α := Option (OPRFOutput Param)) r, p))
+            (foprfOnBackdoor_map_eager outBits κ bq s' hs')
+          simp only [routedPkg, foprf, toROState, O, ProbOracleComp.runState_map, StateT.run_map,
+            pmf_norm] at hs ⊢
+          exact hs)
+      (((A κ C).handle qA).run sA) sF hinv.2
+    have houter := congrArg (PMF.map fun ((r, sA'), c', t') => (r, ((sA', c'), t'))) hinner
+    simp only [execPkg, ProbOracleComp.runState_map, StateT.run_map, OraclePkg.runState_simulate,
+      ProbOracleComp.eval_runState, toROState, pmf_norm] at houter ⊢
+    exact (PMF.map_comp _ _ _).trans houter
 
-private theorem eval_exec_foprf_eq_fun {Param AdvQ AdvR : Type}
+private theorem oprfStep_lazy_erase {Param : Type} (dout : OPRFTableKey → ProbComp ℕ) :
+    (∀ i x (c : OPRFCtrl Param) (t : Oracle.Table OPRFTableKey ℕ),
+      (fun ((r, c'), t') => ((r, eraseCtrl c'), t')) <$>
+          ((oprfStepIn true i x c).runState (RandomOracle.roLazy dout)).run t =
+        ((oprfStepIn false i x (eraseCtrl c)).runState (RandomOracle.roLazy dout)).run t) ∧
+    (∀ q (c : OPRFCtrl Param) (t : Oracle.Table OPRFTableKey ℕ),
+      (fun ((r, c'), t') => ((r, eraseCtrl c'), t')) <$>
+          ((oprfStepBack q c).runState (RandomOracle.roLazy dout)).run t =
+        ((oprfStepBack q (eraseCtrl c)).runState (RandomOracle.roLazy dout)).run t) := by
+  refine ⟨fun i x c t => ?_, fun q c t => ?_⟩
+  · by_cases hi : i = 0
+    · subst hi
+      cases x <;> simp [oprfStepIn, eraseCtrl, Functor.map_map]
+    · cases x with
+      | eval _ => cases hp : c.pending <;> simp [oprfStepIn, eraseCtrl, hi, hp]
+      | _ => simp [oprfStepIn, eraseCtrl, hi]
+  · cases q with
+    | status => simp [oprfStepBack, eraseCtrl]
+    | deliver _ =>
+      cases hp : c.pending with
+      | none => simp [oprfStepBack, eraseCtrl, hp]
+      | some _ =>
+        dsimp only [oprfStepBack, eraseCtrl]
+        simp only [hp, Option.map_some]
+        split_ifs <;> simp [hp]
+    | offlineEval _ _ =>
+      dsimp only [oprfStepBack, eraseCtrl]
+      split_ifs <;> simp [Functor.map_map]
+
+private theorem eval_execPkg_lazy_erase {Param AdvQ AdvR : Type}
+    (dout : OPRFTableKey → ProbComp ℕ)
+    (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
+    (κ : ℕ) (C : Finset (Fin 2))
+    (prog : ProbOracleComp (execSpec 2 OPRFInput (OPRFOutput Param) AdvQ AdvR) Bool)
+    (sA : (A κ C).State) (c₀ : OPRFCtrl Param) (t₀ : Oracle.Table OPRFTableKey ℕ) :
+    (ProbOracleComp.runWith
+        (fun q s => ProbComp.eval (((execPkg A κ C true).attach
+          (RandomOracle.roLazy dout) q).run s)) prog ((sA, c₀), t₀)).map Prod.fst =
+      (ProbOracleComp.runWith
+        (fun q s => ProbComp.eval (((execPkg A κ C false).attach
+          (RandomOracle.roLazy dout) q).run s)) prog ((sA, eraseCtrl c₀), t₀)).map Prod.fst := by
+  let O := RandomOracle.roLazy dout
+  obtain ⟨hIn, hBack⟩ := oprfStep_lazy_erase (Param := Param) dout
+  refine ProbOracleComp.runWith_map_fst_of_represent _ _
+    (fun ((sA', c), t) => ((sA', eraseCtrl c), t)) (fun q ⟨⟨sA', c⟩, t⟩ => ?_) prog ((sA, c₀), t₀)
+  rw [OraclePkg.run_attach, OraclePkg.run_attach, run_execPkg, run_execPkg]
+  rcases q with ⟨i, x⟩ | qA
+  · by_cases hi : i ∈ C
+    · simp [execPkg, hi, pmf_norm]
+    · have hs := congrArg (fun m => (ProbComp.eval m).map fun ((r, c'), t') => (r, ((sA', c'), t')))
+        (hIn i x c t)
+      simpa [execPkg, hi, O, pmf_norm] using hs
+  · have hinner := ProbOracleComp.runWith_map_state
+      (fun q' s' => ProbComp.eval ((routedPkg C true).attach O q' s'))
+      (fun q' s' => ProbComp.eval ((routedPkg C false).attach O q' s'))
+      (fun (c', t') => (eraseCtrl c', t'))
+      (fun q' ⟨c', t'⟩ => by
+        change (ProbComp.eval (((routedPkg C true).attach O q').run (c', t'))).map _ =
+          ProbComp.eval (((routedPkg C false).attach O q').run (eraseCtrl c', t'))
+        rw [OraclePkg.run_attach, OraclePkg.run_attach, run_routedPkg, run_routedPkg]
+        rcases q' with ⟨i, x⟩ | bq
+        · by_cases hi : i ∈ C
+          · have hs := congrArg (fun m => (ProbComp.eval m).map
+              fun ((r, c''), t'') => (Sum.inl (β := OPRFBackR Param) r, (c'', t''))) (hIn i x c' t')
+            simpa [routedPkg, hi, O, pmf_norm] using hs
+          · simp [routedPkg, hi, pmf_norm]
+        · have hs := congrArg (fun m => (ProbComp.eval m).map
+            fun ((r, c''), t'') => (Sum.inr (α := Option (OPRFOutput Param)) r, (c'', t'')))
+            (hBack bq c' t')
+          simpa [routedPkg, O, pmf_norm] using hs)
+      (((A κ C).handle qA).run sA') (c, t)
+    have houter := congrArg (PMF.map fun ((r, sA''), c', t') => (r, ((sA'', c'), t'))) hinner
+    simpa [execPkg, OraclePkg.runState_simulate, ProbOracleComp.eval_runState, O,
+      pmf_norm] using houter
+
+private theorem eval_exec_foprf_eq_lazy {Param AdvQ AdvR : Type}
     (gen : ℕ → ProbComp Param) (outBits : ℕ → ℕ)
     (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
     (C : Finset (Fin 2)) (h1 : (1 : Fin 2) ∉ C)
@@ -600,13 +633,12 @@ private theorem eval_exec_foprf_eq_fun {Param AdvQ AdvR : Type}
     (exec (foprf gen outBits).toProtocol A C Z κ z).eval =
       (gen κ).eval.bind fun p =>
         ((A κ C).init.eval).bind fun sA =>
-          (ProbOracleComp.runWith (execHandler A κ C (funStepIn outBits) (funStepBack outBits))
-            (Z κ z)
-            (sA, {
-              secParam := κ, param := p, serverCorrupt := decide ((0 : Fin 2) ∈ C),
-              allowed := 0, used := 0, pending := none,
-              table := fun _ => none })).map Prod.fst := by
+          (ProbOracleComp.runWith
+            (fun q s => ProbComp.eval (((execPkg A κ C false).attach
+              (RandomOracle.roLazy fun _ => dyadicSample outBits κ) q).run s))
+            (Z κ z) ((sA, ⟨p, decide ((0 : Fin 2) ∈ C), 0, 0, none⟩), ∅)).map Prod.fst := by
   let M := execMachine (foprf gen outBits).toProtocol A κ C
+  let dout : OPRFTableKey → ProbComp ℕ := fun _ => dyadicSample outBits κ
   rw [exec, Machine.eval_run_eq_bind_closeEval]
   let sF₀ : Param → (A κ C).State → M.State := fun p' sA' => (sA', {
     secParam := κ, param := p', serverCorrupt := decide ((0 : Fin 2) ∈ C),
@@ -619,236 +651,33 @@ private theorem eval_exec_foprf_eq_fun {Param AdvQ AdvR : Type}
     rfl
   rw [hinit]
   simp only [PMF.bind_bind]
-  congr 1
-  funext p
-  congr 1
-  funext sA
+  refine congrArg (PMF.bind _) (funext fun p => congrArg (PMF.bind _) (funext fun sA => ?_))
   rw [PMF.pure_bind, Machine.closeEval_runFrom]
-  simpa only [pmf_norm, PMF.map, toFunState, RandomOracle.ofList_nil, sF₀] using
-    ProbOracleComp.runWith_map_fst_simulation_of_queries
-      (fun q t => Machine.closeEval ((M.handle q).run t))
-      (execHandler A κ C (funStepIn outBits) (funStepBack outBits))
-      (fun st => PMF.pure (st.1, toFunState st.2))
-      (fun q => match q with | .inl (i, .poll) => i ≠ 1 | _ => True)
-      (fun st => st.2.clientCorrupt = false)
-      (fun q st _ hcc r st' hm => execMachine_foprf_inv gen outBits A κ C
-        (fun s => s.clientCorrupt = false) (fun _ h => h) (fun _ h _ => h) (fun _ _ _ h => h)
-        (fun _ _ h => h) (ProbOracleComp.query q) hcc
-        (by simpa only [Machine.runFrom_query] using hm))
-      (fun q st hq hcc => by simpa only [pmf_norm, PMF.map] using
-        execMachine_foprf_step_fun gen outBits A κ C h1 q st hq hcc)
-      (Z κ z) (sF₀ p sA) hZ (decide_eq_false h1)
-
-private noncomputable def relateBlindToFun {Param : Type} (outBits : ℕ → ℕ)
-    (b : OPRFBlindState Param) : PMF (OPRFFunState Param) :=
-  (RandomOracle.answerList (fun _ => (dyadicSample outBits b.core.secParam).eval)
-    b.deferred b.core.table).map fun tab' =>
-    { b.core with table := tab' }
-
-private theorem blindStep_sim_funStep {Param : Type} (outBits : ℕ → ℕ) :
-    (∀ i x (b : OPRFBlindState Param),
-      (blindStepIn outBits i x b).bind (fun (r, b') => (relateBlindToFun outBits b').map (r, ·)) =
-        (relateBlindToFun outBits b).bind (funStepIn outBits i x)) ∧
-    (∀ q (b : OPRFBlindState Param),
-      (blindStepBack outBits q b).bind (fun (r, b') => (relateBlindToFun outBits b').map (r, ·)) =
-        (relateBlindToFun outBits b).bind (funStepBack outBits q)) := by
-  have hcomm (b : OPRFBlindState Param) (k : OPRFTableKey) :=
-    (RandomOracle.answerList_bind_answer (fun _ => (dyadicSample outBits b.core.secParam).eval)
-      b.deferred k b.core.table).symm
-  refine ⟨fun i x b => ?_, fun q b => ?_⟩
-  · by_cases hi : i = 0
-    · subst hi
-      cases x with
-      | serverEval inp =>
-        simpa [blindStepIn, funStepIn, relateBlindToFun, pmf_norm, PMF.map] using
-          congrArg (PMF.map fun (y, tab') => (some (OPRFOutput.value y : OPRFOutput Param),
-            ({ b.core with table := tab' } : OPRFFunState Param))) (hcomm b (none, inp))
-      | _ => simp [blindStepIn, funStepIn, relateBlindToFun, pmf_norm, PMF.map]
-    · have hi1 : i = 1 := by omega
-      subst hi1
-      cases x with
-      | eval inp =>
-        cases hp : b.core.pending
-        · simp [blindStepIn, funStepIn, relateBlindToFun, show (1 : Fin 2) ≠ 0 by decide, hp,
-            pmf_norm, PMF.map]
-        · simp [blindStepIn, funStepIn, relateBlindToFun, show (1 : Fin 2) ≠ 0 by decide, hp,
-            pmf_norm, PMF.map]
-      | _ => simp [blindStepIn, funStepIn, relateBlindToFun,
-          show (1 : Fin 2) ≠ 0 by decide, pmf_norm, PMF.map]
-  · cases q with
-    | status => simp [blindStepBack, funStepBack, relateBlindToFun, pmf_norm, PMF.map]
-    | deliver tag =>
-      cases hp : b.core.pending with
-      | none => simp [blindStepBack, funStepBack, relateBlindToFun, hp, pmf_norm, PMF.map]
-      | some inp =>
-        dsimp only [blindStepBack, funStepBack, relateBlindToFun, hp]
-        let stR : OPRFBackR Param :=
-          .status { param := b.core.param, allowed := b.core.allowed, pending := false }
-        split_ifs with hsc hlt
-        · simpa [funStepBack, hp, hsc, stR, RandomOracle.answerList_cons, pmf_norm, PMF.map] using
-            congrArg (PMF.map fun p =>
-              (stR, ({ b.core with pending := none, table := p.2 } : OPRFFunState Param)))
-              (hcomm b (some (tag.getD []), inp))
-        · simpa [funStepBack, hp, hsc, hlt, stR, RandomOracle.answerList_cons,
-              pmf_norm, PMF.map] using
-            congrArg (PMF.map fun p =>
-              (stR, ({ b.core with pending := none, used := b.core.used + 1, table := p.2 } :
-                OPRFFunState Param))) (hcomm b (none, inp))
-        · simp [funStepBack, hp, hsc, hlt, pmf_norm, PMF.map]
-    | offlineEval tag inp =>
-      dsimp only [blindStepBack, funStepBack, relateBlindToFun]
-      split_ifs with hsc
-      · simpa [funStepBack, hsc, pmf_norm, PMF.map] using congrArg (PMF.map fun p =>
-          ((OPRFBackR.evalResult (some p.1) : OPRFBackR Param),
-            ({ b.core with table := p.2 } : OPRFFunState Param))) (hcomm b (some tag, inp))
-      · simp [funStepBack, hsc, pmf_norm, PMF.map]
-
-private def dropGhost {Param : Type} (b : OPRFBlindState Param) : OPRFGhostlessState Param :=
-  { secParam := b.core.secParam, param := b.core.param, serverCorrupt := b.core.serverCorrupt,
-    allowed := b.core.allowed, used := b.core.used,
-    hasPending := b.core.pending.isSome, table := b.core.table }
-
-private theorem blindStep_dropGhost {Param : Type} (outBits : ℕ → ℕ) :
-    (∀ i x (b : OPRFBlindState Param),
-      (blindStepIn outBits i x b).map (fun (r, b') => (r, dropGhost b')) =
-        ghostlessStepIn outBits i x (dropGhost b)) ∧
-    (∀ q (b : OPRFBlindState Param),
-      (blindStepBack outBits q b).map (fun (r, b') => (r, dropGhost b')) =
-        ghostlessStepBack outBits q (dropGhost b)) := by
-  refine ⟨fun i x b => ?_, fun q b => ?_⟩
-  · by_cases hi : i = 0
-    · subst hi
-      cases x
-      all_goals simp [blindStepIn, funStepIn, ghostlessStepIn, dropGhost, pmf_norm]
-    · have hi1 : i = 1 := by omega
-      subst hi1
-      cases x with
-      | eval _ =>
-        cases hp : b.core.pending
-        · simp [blindStepIn, funStepIn, ghostlessStepIn, dropGhost,
-            show (1 : Fin 2) ≠ 0 by decide, hp]
-        · simp [blindStepIn, funStepIn, ghostlessStepIn, dropGhost,
-            show (1 : Fin 2) ≠ 0 by decide, hp]
-      | _ => simp [blindStepIn, funStepIn, ghostlessStepIn, dropGhost,
-          show (1 : Fin 2) ≠ 0 by decide]
-  · cases q with
-    | status => simp [blindStepBack, ghostlessStepBack, dropGhost]
-    | deliver _ =>
-      cases hp : b.core.pending
-      · simp [blindStepBack, ghostlessStepBack, dropGhost, hp, Option.isSome]
-      · simp only [blindStepBack, ghostlessStepBack, dropGhost, hp, Option.isSome_some]
-        split_ifs
-        · simp
-        · simp
-        · simp [hp, pmf_norm]
-    | offlineEval _ _ =>
-      dsimp only [blindStepBack, ghostlessStepBack, dropGhost]
-      split_ifs
-      · simp [pmf_norm]
-      · simp [pmf_norm]
-
-private theorem execHandler_prob_simulation {Param AdvQ AdvR S₁ S₂ : Type}
-    (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
-    (κ : ℕ) (C : Finset (Fin 2))
-    (stepIn₁ : Fin 2 → OPRFInput → StateT S₁ PMF (Option (OPRFOutput Param)))
-    (stepBack₁ : OPRFBackQ → StateT S₁ PMF (OPRFBackR Param))
-    (stepIn₂ : Fin 2 → OPRFInput → StateT S₂ PMF (Option (OPRFOutput Param)))
-    (stepBack₂ : OPRFBackQ → StateT S₂ PMF (OPRFBackR Param))
-    (relate : S₁ → PMF S₂)
-    (hIn : ∀ i x s₁,
-      (stepIn₁ i x s₁).bind (fun (r, s₁') => (relate s₁').map (r, ·)) =
-        (relate s₁).bind (stepIn₂ i x))
-    (hBack : ∀ q s₁,
-      (stepBack₁ q s₁).bind (fun (r, s₁') => (relate s₁').map (r, ·)) =
-        (relate s₁).bind (stepBack₂ q))
-    (prog : ProbOracleComp (execSpec 2 OPRFInput (OPRFOutput Param) AdvQ AdvR) Bool)
-    (sA : (A κ C).State) (s₁ : S₁) :
-    (ProbOracleComp.runWith (execHandler A κ C stepIn₁ stepBack₁) prog (sA, s₁)).map Prod.fst =
-      (relate s₁).bind fun s₂ =>
-        (ProbOracleComp.runWith (execHandler A κ C stepIn₂ stepBack₂) prog (sA, s₂)).map
-          Prod.fst := by
-  have hrun := ProbOracleComp.runWith_map_fst_simulation
-    (execHandler A κ C stepIn₁ stepBack₁) (execHandler A κ C stepIn₂ stepBack₂)
-    (fun st => (relate st.2).map (st.1, ·))
-    (fun q ⟨sA', s'⟩ => by
-      rcases q with ⟨i, x⟩ | qA
-      · by_cases hi : i ∈ C
-        · simp [execHandler, hi, PMF.map, PMF.pure_bind]
-        · simp only [execHandler, hi, ↓reduceIte, PMF.bind_map, Function.comp_def]
-          have hm := congrArg (PMF.map fun (r, t') => (r, (sA', t'))) (hIn i x s')
-          simpa only [PMF.map_bind, PMF.map_comp, Function.comp_def] using hm
-      · simp only [execHandler, PMF.bind_map, Function.comp_def]
-        have hinner := ProbOracleComp.runWith_simulation
-          (routedHandler C stepIn₁ stepBack₁) (routedHandler C stepIn₂ stepBack₂) relate
-          (fun q' t' => by
-            rcases q' with ⟨i, x⟩ | bq
-            · by_cases hi : i ∈ C
-              · have hrout : routedHandler C stepIn₂ stepBack₂ (.inl (i, x)) =
-                    fun s => (stepIn₂ i x s).map (fun (r, s') => (.inl r, s')) :=
-                  funext fun s => by simp [routedHandler, hi]
-                simp only [routedHandler, hi, ↓reduceIte, PMF.bind_map, Function.comp_def]
-                rw [hrout]
-                have hm := congrArg (PMF.map fun ((r : Option (OPRFOutput Param)), t'') =>
-                  ((Sum.inl r : RoutedNetR (OPRFOutput Param) (OPRFBackR Param)), t''))
-                  (hIn i x t')
-                simpa only [PMF.map_bind, PMF.map_comp, Function.comp_def] using hm
-              · have hrout : routedHandler C stepIn₂ stepBack₂ (.inl (i, x)) =
-                    fun s => PMF.pure (.inl none, s) :=
-                  funext fun s => by simp [routedHandler, hi]
-                rw [hrout]
-                simp [routedHandler, hi, PMF.map, Function.comp_def, PMF.pure_bind]
-            · have hrout : routedHandler C stepIn₂ stepBack₂ (.inr bq) =
-                  fun s => (stepBack₂ bq s).map (fun (r, s') => (.inr r, s')) :=
-                funext fun s => by simp [routedHandler]
-              simp only [routedHandler, PMF.bind_map, Function.comp_def]
-              rw [hrout]
-              have hm := congrArg (PMF.map fun ((r : OPRFBackR Param), t'') =>
-                ((Sum.inr r : RoutedNetR (OPRFOutput Param) (OPRFBackR Param)), t''))
-                (hBack bq t')
-              simpa only [PMF.map_bind, PMF.map_comp, Function.comp_def] using hm)
-          (((A κ C).handle qA).run sA') s'
-        have houter := congrArg (PMF.map fun ((r, sA''), t') => (r, (sA'', t'))) hinner
-        simpa only [PMF.map_bind, PMF.map_comp, Function.comp_def] using houter)
-    prog (sA, s₁)
-  simpa only [PMF.map_bind, PMF.bind_map, Function.comp_def] using hrun
-
-private theorem eval_exec_foprf_eq_ghostless {Param AdvQ AdvR : Type}
-    (gen : ℕ → ProbComp Param) (outBits : ℕ → ℕ)
-    (A : ExecAdversary 2 OPRFInput (OPRFOutput Param) OPRFBackQ (OPRFBackR Param) AdvQ AdvR)
-    (C : Finset (Fin 2)) (h1 : (1 : Fin 2) ∉ C)
-    (Z : Environment 2 OPRFInput (OPRFOutput Param) AdvQ AdvR) (κ : ℕ) (z : List Bool)
-    (hZ : OPRFAvoidsPoll (Z κ z)) :
-    (exec (foprf gen outBits).toProtocol A C Z κ z).eval =
-      (gen κ).eval.bind fun p =>
-        ((A κ C).init.eval).bind fun sA =>
-          (ProbOracleComp.runWith
-            (execHandler A κ C (ghostlessStepIn outBits) (ghostlessStepBack outBits))
-            (Z κ z)
-            (sA, {
-              secParam := κ, param := p, serverCorrupt := decide ((0 : Fin 2) ∈ C),
-              allowed := 0, used := 0, hasPending := false, table := fun _ => none })).map
-                Prod.fst := by
-  rw [eval_exec_foprf_eq_fun gen outBits A C h1 Z κ z hZ]
-  congr 1
-  funext p
-  congr 1
-  funext sA
-  let c₀ : OPRFFunState Param := {
-    secParam := κ, param := p, serverCorrupt := decide ((0 : Fin 2) ∈ C),
-    allowed := 0, used := 0, pending := none, table := fun _ => none }
-  let b₀ : OPRFBlindState Param := { core := c₀, deferred := [] }
-  have hbf := execHandler_prob_simulation A κ C (blindStepIn outBits) (blindStepBack outBits)
-    (funStepIn outBits) (funStepBack outBits) (relateBlindToFun outBits)
-    (blindStep_sim_funStep outBits).1 (blindStep_sim_funStep outBits).2 (Z κ z) sA b₀
-  simp only [show relateBlindToFun outBits b₀ = PMF.pure b₀.core by
-    simp [relateBlindToFun, b₀, RandomOracle.answerList], PMF.pure_bind] at hbf
-  have hbg := execHandler_prob_simulation A κ C (blindStepIn outBits) (blindStepBack outBits)
-    (ghostlessStepIn outBits) (ghostlessStepBack outBits) (fun b => PMF.pure (dropGhost b))
-    (fun i x b => by simpa [pmf_norm, PMF.map] using (blindStep_dropGhost outBits).1 i x b)
-    (fun q b => by simpa [pmf_norm, PMF.map] using (blindStep_dropGhost outBits).2 q b)
-    (Z κ z) sA b₀
-  simp only [PMF.pure_bind, b₀, dropGhost] at hbg
-  exact hbf.symm.trans hbg
+  let c₀ : OPRFCtrl Param := ⟨p, decide ((0 : Fin 2) ∈ C), 0, 0, none⟩
+  have hE := ProbOracleComp.runWith_map_fst_simulation_of_queries
+    (fun q t => Machine.closeEval ((M.handle q).run t))
+    (fun q s => ProbComp.eval (((execPkg A κ C true).link
+      (RandomOracle.roEagerPkg dout)).toOracle q |>.run s))
+    (fun st => PMF.pure ((st.1, toCtrl st.2), Oracle.Table.ofList st.2.table))
+    (fun q => match q with | .inl (i, .poll) => i ≠ 1 | _ => True)
+    (fun st => st.2.clientCorrupt = false ∧ st.2.secParam = κ)
+    (fun q st _ hinv _ _ hm => execMachine_foprf_inv gen outBits A κ C
+      (fun s => s.clientCorrupt = false ∧ s.secParam = κ) (fun _ h => h) (fun _ h _ => h)
+      (fun _ _ _ h => h) (fun _ _ h => h) (ProbOracleComp.query q) hinv
+      (by simpa only [Machine.runFrom_query] using hm))
+    (fun q st hq hinv => by
+      simpa only [pmf_norm, PMF.map] using
+        execMachine_foprf_step_eager gen outBits A κ C h1 q st hq hinv)
+    (Z κ z) (sF₀ p sA) hZ ⟨decide_eq_false h1, rfl⟩
+  simp only [pmf_norm, toCtrl, Oracle.Table.ofList_nil, sF₀] at hE
+  have hEL := RandomOracle.eval_link_roEagerPkg_eq_roLazyPkg dout (execPkg A κ C true)
+    (Z κ z) (sA, c₀) ∅
+  simp only [ProbComp.eval_map, ProbOracleComp.eval_runState] at hEL
+  have hL : ((execPkg A κ C true).link (RandomOracle.roLazyPkg dout)).toOracle =
+      (execPkg A κ C true).attach (RandomOracle.roLazy dout) :=
+    funext fun q => by rw [OraclePkg.toOracle_link, funext (RandomOracle.toOracle_roLazyPkg dout)]
+  rw [hL] at hEL
+  exact hE.trans (hEL.trans (eval_execPkg_lazy_erase dout A κ C (Z κ z) sA c₀ ∅))
 
 private theorem runWith_mapClientEvalEnv_eq {Param AdvQ AdvR S : Type}
     (o : (q : Fin 2 × OPRFInput ⊕ AdvQ) →
@@ -892,16 +721,15 @@ theorem eval_exec_foprf_mapClientEvalEnv_eq {Param AdvQ AdvR : Type}
     exact (closeEval_execMachine_ideal_inl_of_mem (foprf gen outBits) A κ h1
         (mapClientEvalInput f inp) (sA, sF)).trans
       (closeEval_execMachine_ideal_inl_of_mem (foprf gen outBits) A κ h1 inp (sA, sF)).symm
-  · rw [eval_exec_foprf_eq_ghostless gen outBits A C h1 (mapClientEvalEnv f Z) κ z
+  · rw [eval_exec_foprf_eq_lazy gen outBits A C h1 (mapClientEvalEnv f Z) κ z
         (mapClientEvalEnv_avoidsPoll f Z κ z (hZ h1)),
-      eval_exec_foprf_eq_ghostless gen outBits A C h1 Z κ z (hZ h1)]
-    congr 1
-    funext p
-    congr 1
-    funext sA
+      eval_exec_foprf_eq_lazy gen outBits A C h1 Z κ z (hZ h1)]
+    refine congrArg (PMF.bind _) (funext fun p => congrArg (PMF.bind _) (funext fun sA => ?_))
     congr 1
     exact runWith_mapClientEvalEnv_eq _ f
-      (fun inp st => by cases inp <;> simp [mapClientEvalInput, execHandler, h1, ghostlessStepIn])
+      (fun inp ⟨⟨_, _⟩, _⟩ => by
+        rw [OraclePkg.run_attach, OraclePkg.run_attach, run_execPkg, run_execPkg]
+        cases inp <;> simp [mapClientEvalInput, execPkg, h1, oprfStepIn])
       Z κ z _
 
 /-- **Unconditional `0`-error concrete client-input privacy:** for any corruption set `C`,

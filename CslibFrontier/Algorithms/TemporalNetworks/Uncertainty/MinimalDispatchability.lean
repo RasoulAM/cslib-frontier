@@ -1039,19 +1039,20 @@ private theorem IsEquivalent.exists_fits [Nontrivial G]
 /-- An entry can be replaced by one that can stand in for it. -/
 private theorem Fits.trade [Finite V] [DecidableEq K] {g : Entry V K} {r t : WithTop G}
     {a b ε γ : G} (hc : Fits N c dd) (S : Setting N dd) (T : Trade N dd e r g t a b ε γ)
-    (he : c e = r) (hg : t ≤ c g) (hlow : ∀ ω, N.IsSituation ω → dd ω (src g) (dst N g) ≤ γ)
+    (he : c e = r) (hg : t ≤ c g)
     (hr : ∀ x k, e = .inr (x, k) → r < ((-N.lower k : G) : WithTop G)) :
     Fits N (Function.update (Function.update c e ⊤) g t) dd := by
   set c' := Function.update (Function.update c e ⊤) g t
   have h₁ : Function.update c' e r = Function.update c g t := by
-    funext f
-    by_cases hf : f = e
-    · subst hf
-      simp [T.ne, he]
-    by_cases hf' : f = g
-    · subst hf'
-      simp [c', hf]
-    · simp [c', hf, hf']
+    rw [Function.update_comm T.ne.symm, Function.update_idem, ← he, Function.update_eq_self]
+  have hlow ω (hω : N.IsSituation ω) : dd ω (src g) (dst N g) ≤ γ := by
+    have hd := S.ref ω hω
+    have he : dd ω (src e) (dst N e) ≤ ε :=
+      (((hc ω hω).1 _ _).trans ((le_net.mp le_rfl).1 e rfl rfl)).trans_eq
+        (he ▸ T.val_left ω hω)
+    have h := hd.le_add (hd.le_add (T.dist_src ω hω).2 he) (T.dist_dst ω hω).2
+    rw [T.sum] at h
+    exact h.trans (by exact_mod_cast (by grind : -a + (a + γ + b) + -b ≤ γ))
   have low ω (hω : N.IsSituation ω) i j :
       dd ω i j ≤ (net N (Function.update c g t)).projection ω i j := by
     by_cases hxy : i = src g ∧ j = dst N g
@@ -1175,11 +1176,7 @@ private theorem Fits.exists_part [Finite V] (hN : Fits N n dd) (hM : Fits N m dd
       by_cases hf : f = e
       · exact .inr (by simpa [hf] using hp f)
       · simpa [hf] using hp f, h₁, h₂⟩
-  have lowe {e : Entry V K} {n : Entry V K → WithTop G} (h : Fits N n dd) ω
-      (hω : N.IsSituation ω) : dd ω (src e) (dst N e) ≤ val ω (n e) e :=
-    ((h ω hω).1 _ _).trans ((le_net.mp le_rfl).1 e rfl rfl)
-  have hN' := hN.trade S T rfl hgn (fun ω hω => (lowe hM ω hω).trans_eq (T.val_right ω hω))
-    fun x k h => h ▸ hn x k (h ▸ hne)
+  have hN' := hN.trade S T rfl hgn fun x k h => h ▸ hn x k (h ▸ hne)
   obtain ⟨p, hp, h₁, h₂⟩ := ih _ (less (by simp [T.ne]) fun f hf hfe => by
       simp [hfe, show f ≠ g from fun h => hg (h ▸ hf)]) hN' (fun x k => by
         by_cases hx : (.inr (x, k) : Entry V K) = g
@@ -1197,8 +1194,7 @@ private theorem Fits.exists_part [Finite V] (hN : Fits N n dd) (hM : Fits N m dd
     simpa [hf, hf'] using hp f
   have hpg' : p g = m g := (hp g).resolve_right hpg |>.trans (by simp)
   refine ⟨Function.update (Function.update p g ⊤) e (n e), fun f => ?_,
-    h₁.trade S T.symm hpg' (hpe ▸ le_top)
-      (fun ω hω => (lowe hN ω hω).trans_eq (T.val_left ω hω)) fun x k h => h ▸ hm x k (h ▸ hg),
+    h₁.trade S T.symm hpg' (hpe ▸ le_top) fun x k h => h ▸ hm x k (h ▸ hg),
     le_trans ?_ h₂⟩
   · by_cases hf : f = e
     · simp [hf]
@@ -1544,8 +1540,8 @@ public theorem exists_duration_eq_of_isLinked {x y : V} (ht : Function.Injective
   split_ifs at h₃ h₄ <;> grind
 
 omit [IsOrderedAddMonoid G] in
-/-- With only one time, there are no links and at most one time-point if only links fix
-distances. -/
+/-- With only one time and positive least durations, there are no links, and there is at most one
+time-point if only links fix distances. -/
 public theorem OnlyLinksFix.subsingleton [Subsingleton G] (hfix : N.OnlyLinksFix)
     (hl : ∀ k, 0 < N.lower k) : IsEmpty K ∧ Subsingleton V := by
   have hK : IsEmpty K := ⟨fun k => (hl k).ne (Subsingleton.elim _ _)⟩
@@ -1894,8 +1890,6 @@ private example : (waiting late).IsIrredundant ∧ (waiting late).size = 3 ∧
         simp at a₁ a₂
         omega
 
-end ExtendedSTNU
-
 /-- A link from `0` to `1` that always takes `3`, and requirements `r`. -/
 private def fixedLink (r : Fin 3 → Fin 3 → WithTop ℤ) : ExtendedSTNU (Fin 3) (Fin 1) ℤ where
   req := r
@@ -1954,5 +1948,7 @@ private example :
     exact ⟨step (r₂, r₁) (by simp), step (r₁, r₂) (by simp)⟩
   · have := (h.schedules (fun _ => 3) (fun _ => ⟨le_rfl, le_rfl⟩) ![0, 3, 6]).mp (by decide +kernel)
     exact absurd (this 0 2) (by decide +kernel)
+
+end ExtendedSTNU
 
 end Cslib.Algorithms.TemporalNetworks

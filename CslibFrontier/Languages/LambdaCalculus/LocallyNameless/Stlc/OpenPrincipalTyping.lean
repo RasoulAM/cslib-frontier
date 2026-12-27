@@ -161,19 +161,6 @@ theorem exists_contextSolution_iff (names : Fin k ↪ Base) (fit : k ≤ n) :
   rw [Equiv.apply_symm_apply, typeTermEquiv_pin]
   exact fixed i
 
-/-- The first request from every helper attaches it to an ordinary port.
-There are no isolated helper classes with unreported depth. -/
-private theorem exists_port (q : Classes Base rows) : ∃ p, Quotient.mk _ (port p) = q := by
-  induction q using Quotient.inductionOn with
-  | _ v =>
-    obtain ⟨p | i, rfl⟩ := (vertexEquiv n).surjective v
-    · exact ⟨p, rfl⟩
-    obtain ⟨p, edge⟩ : ∃ p, (helper i, port p) ∈ requests rows := by
-      cases eq : (rows i).constraint i with
-      | same lhs _ | arrow lhs _ _ =>
-        exact ⟨lhs, (mem_requests_iff _ _).mpr ⟨i, 0, by rw [request, eq]; rfl⟩⟩
-    exact ⟨p, (Quotient.sound (closure_request edge)).symm⟩
-
 end IndexedTypeGraph
 
 variable [DecidableEq Var]
@@ -200,17 +187,7 @@ The bound includes the supplied types even when their binders are unused. -/
 theorem height_bound {d : ℕ} (bound : openPrincipalDepth Δ t ≤ d) :
     ∃ h : WellFounded (quotient Base rows).Child, ∀ q, (quotient Base rows).height h q ≤ d := by
   obtain ⟨τ, ok, depths⟩ := ctx.bounded_solution bound
-  obtain ⟨_, model, _⟩ := (numeric_iff_model rows τ).mp ok.solves
-  let h := wellFounded_child model.closure_clashFree_acyclic.2
-  obtain ⟨σ, factor⟩ := principalTypes_factor rows h ok.solves
-  refine ⟨h, fun q => ?_⟩
-  obtain ⟨p, rfl⟩ := exists_port q
-  have height : (quotient Base rows).height h (Quotient.mk _ (port p)) =
-      (principalTypes Base rows h p).arrowDepth := height_eq_arrowDepth_portTypes port h p
-  rw [height]
-  apply le_trans _ (depths p)
-  rw [← factor p]
-  exact Ty.arrowDepth_le_subst _ _
+  exact height_bound_of_solution ok.solves depths
 
 /-- A bounded numerical solution gives a bound on the minimum joint depth. -/
 theorem depth_le {d : ℕ} {τ : Fin (2 * n) → Ty (Base ⊕ X)}

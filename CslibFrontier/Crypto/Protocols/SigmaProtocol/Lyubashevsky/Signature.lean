@@ -17,7 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -496,22 +496,7 @@ private theorem counterfactual_hit_le {Ω M α : Type} [DecidableEq M]
   have hb := lyubashevsky_commit_lookup_le n m k q γ β R hγ history
     (fun v => S v.1) (fun A v => T A v.1) (fun v => msg v.1)
     (fun v => v.2.2.2.map entryToPair) hlength
-  have horder :
-      (do
-        let A ← PMF.uniformOfFintype (Matrix (Fin n) (Fin m) (ZMod q))
-        let h ← H A
-        let coin ← (lyubashevsky n m k q γ β).commit (S h) (A, T A h)
-        let trace ← (interpret (withTranscript (oracle (BitString k))) (next A h)).run (cache h, [])
-        return ((trace.2.2.map entryToPair).lookup (msg h, coin.1)).isSome) =
-      (do
-        let A ← PMF.uniformOfFintype (Matrix (Fin n) (Fin m) (ZMod q))
-        let h ← H A
-        let trace ← (interpret (withTranscript (oracle (BitString k))) (next A h)).run (cache h, [])
-        let coin ← (lyubashevsky n m k q γ β).commit (S h) (A, T A h)
-        return ((trace.2.2.map entryToPair).lookup (msg h, coin.1)).isSome) := by
-    simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
-    pmf_swap
-  rw [horder]
+  rhl_swap left trace before coin
   simpa only [pmf_norm, history] using hb
 
 /-- Update the random oracle cache after a simulated signing attempt. On an accepted transcript

@@ -14,6 +14,7 @@ public import Mathlib.Algebra.MvPolynomial.Eval
 public import Mathlib.Algebra.Polynomial.Eval.Defs
 public import Mathlib.Data.Fintype.Pi
 public import Mathlib.RingTheory.MvPolynomial.Homogeneous
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Tactic.TotalDegree
 import Mathlib.RingTheory.Polynomial.Basic
 
@@ -167,7 +168,7 @@ of positive coefficients. -/
 theorem coeff_mul_succ (a b : Polynomial F) (m : ℕ) :
     (a * b).coeff (m + 1) = a.coeff 0 * b.coeff (m + 1) + b.coeff 0 * a.coeff (m + 1) +
       ∑ j ∈ Finset.range m, a.coeff (j + 1) * b.coeff (m - j) := by
-  rw [coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk, Finset.sum_range_succ,
+  rw [coeff_mul_eq_sum_range, Finset.sum_range_succ,
     Finset.sum_range_succ']
   simp only [Nat.sub_zero, Nat.sub_self, Nat.add_sub_add_right]
   ring

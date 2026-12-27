@@ -17,7 +17,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
 import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.Simulate
+import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -93,6 +95,8 @@ reply-retaining strict-PPT adversaries are admitted; unresolved scope tracked un
 * `Cslib.Crypto.Protocols.UC.Adversary.IsPPT.dynHybridSimWord`,
   `Cslib.Crypto.Protocols.UC.isPPT_compSim_dynHybridSimWord`: uniform strict-PPT certificates for
   `dynHybridSimWord` and `compSim (dynHybridSimWord S) A`.
+* `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.dynHybridSimWord`: `dynHybridSimWord`
+  preserves `SteadyAdversaryAdmissible`.
 
 ## References
 
@@ -1575,6 +1579,71 @@ theorem Adversary.IsPPT.dynHybridSimWord [DecidableEq SID] (dSID : Decoder encSI
       (dynOuterNetPort dSID party raw sub subNet₁) :=
   let ⟨cert⟩ := hS
   ⟨cert.dynHybridSimWord dSID party raw⟩
+
+/-- Lifting a program of a session simulator to session `sid` lengthens each call by the encoded
+session identifier. -/
+private theorem isCostBounded_liftDynSubNet (dSID : Decoder encSID)
+    (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
+    {sub : WordPort (Fin n × SubIn) (Option SubOut)} {subNet : WordPort NQ NR} {α : Type}
+    (sid : SID) {prog : ProbOracleComp (netSpec (RoutedNetQ n SubIn NQ) (RoutedNetR SubOut NR)) α}
+    {B : ℕ} (h : OracleComp.IsCostBounded
+      (WordInterface.net (WordPort.sum sub subNet)).requestCost prog B) :
+    OracleComp.IsCostBounded
+      (WordInterface.net (dynOuterNetPort dSID party raw sub subNet)).requestCost
+      (liftDynSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) sid prog)
+      (B * (2 * (encSID sid).length + 4)) := by
+  refine (h.mul_of_le (cost' := Sum.elim (fun _ => 0) fun q =>
+    (true :: true :: encProd encSID encBits (sid, (WordPort.sum sub subNet).query q)).length + 1)
+      ?_).interpret ?_
+  · rintro (_ | q)
+    · exact Nat.zero_le _
+    · change (true :: true :: encProd encSID encBits
+        (sid, (WordPort.sum sub subNet).query q)).length + 1 ≤
+          (((WordPort.sum sub subNet).query q).length + 1) * (2 * (encSID sid).length + 4)
+      rw [Nat.succ_mul, Nat.mul_add]
+      enc_len
+  · rintro (_ | q)
+    · exact .query _
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)
+
+/-- `dynHybridSimWord` preserves `SteadyAdversaryAdmissible`: the lifted growth bound is that of
+`S` at a shifted reply bound, and each call is lengthened by the encoded session identifier, which
+is part of the request. -/
+theorem SteadyAdversaryAdmissible.dynHybridSimWord [DecidableEq SID] (dSID : Decoder encSID)
+    (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
+    (hS : SteadyAdversaryAdmissible (WordPort.sum sub subNet₂) (WordPort.sum sub subNet₁) S) :
+    SteadyAdversaryAdmissible (dynOuterNetPort dSID party raw sub subNet₂)
+      (dynOuterNetPort dSID party raw sub subNet₁)
+      (UC.dynHybridSimWord (SID := SID) (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR)
+        S) := by
+  obtain ⟨⟨cert, hsteady⟩, budget, hbudget, hsends⟩ := hS
+  let port₁ := dynOuterNetPort dSID party raw sub subNet₁
+  let sidLen (w : List Bool) : ℕ := (encSID (dSID.decode (undelimit w.tail.tail))).length
+  refine ⟨⟨cert.dynHybridSimWord dSID party raw, fun p b w => Nat.add_le_add_right
+    (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (hsteady ⟨p.secParam, p.replyBound +
+      ((WordPort.sum sub subNet₂).reply (.inl none)).length, p.corrupted⟩ _ _)) _) 3⟩,
+    fun p w => budget p (dropDelimited w.tail.tail) * (2 * sidLen w + 4) +
+      ((port₁.query (port₁.queryDecoder.decode w)).length + 1), ?_, fun p w s => ?_⟩
+  · have hq := port₁.queryDecoder.computableInPolyTime.encoding_comp
+    have hsid := dSID.computableInPolyTime
+    realize_ppt [sidLen]
+  · rcases w with _ | ⟨_ | _, _ | ⟨_ | _, u⟩⟩
+    case cons.true.cons.true =>
+      have hrun (st : (S p.secParam p.corrupted).State) :=
+        isCostBounded_liftDynSubNet (In := In) (Out := Out) dSID party raw
+          (dSID.decode (undelimit u)) (hsends p (dropDelimited u) st)
+      refine OracleComp.IsCostBounded.mono ?_ (Nat.le_add_right _ _)
+      rw [show port₁.queryDecoder.decode (true :: true :: u) = _ from
+        decode_dynOuter_sub dSID party raw sub subNet₁ u]
+      dsimp only [UC.dynHybridSimWord, dynHybridSimWordMachine, StateT.run]
+      simp only [liftDynSubNet_map]
+      cases List.lookup (dSID.decode (undelimit u)) s with
+      | none => exact ProbOracleComp.isCostBounded_sample_bind fun st =>
+          (OracleComp.isCostBounded_map_iff _ _ _).mpr (hrun st)
+      | some st => exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (hrun st)
+    all_goals
+      exact (((OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)).bind
+        fun _ => .pure _ 0).mono (Nat.le_add_left _ _)
 
 /-- Uniform strict-PPT closure of `compSim (dynHybridSimWord S) A` for any reply-bounded strict-PPT
 single-session simulator `S` and any strict-PPT adversary `A` satisfying

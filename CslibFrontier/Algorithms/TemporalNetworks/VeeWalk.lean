@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Algorithms.TemporalNetworks.Dispatchability
 import CslibFrontier.Algorithms.ShortestPaths.DistancePotential
 import Mathlib.Algebra.Order.Ring.Defs -- shake: keep (instances for `grind`)
-import Mathlib.Data.Set.Finite.Lemmas
 
 /-!
 # Vee-paths with weights

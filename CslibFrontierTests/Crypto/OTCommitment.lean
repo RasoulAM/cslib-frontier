@@ -10,12 +10,12 @@ module
 import CslibFrontier.Crypto.Protocols.MPC.OTCommitment
 import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.PolyTime
 import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.World
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.BitOTWordRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.LinearSolve
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.ProtocolWord.PPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.Realize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.SimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.SimWord.PPT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.BitOTWordRealize
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.RealizePPT
@@ -47,6 +47,10 @@ Concrete boundary, sharpness, and counterexample witnesses for:
    (zero-state budget, off-trace `Machine.IsReplyBounded` on `hComBitOTSimWord`, and global
    `Machine.RepliesWithin` on `hComBitOTWordProtocol`), and a negative distinguishing witness
    against a broken protocol.
+9. Computational emulation of `fHCom2Word` over bit OT by `hCom2BitOTWordProtocol`: a session-`1`
+   wire encoding pin, all certificates and emulation theorems at `cap`, both witnesses on a two-call
+   environment for every corruption set, explicit numeric and zero errors, and a negative
+   distinguishing witness in the direction from committer `1` to verifier `0`.
 -/
 
 set_option linter.privateModule false
@@ -726,5 +730,168 @@ example (S : ExecAdversary 2 HComInput HComOutput HComBackdoor (Option HComOutpu
   simp [Game.succProbability]
 
 end HComBitOTWordRealize
+
+/-! ### 9. Computational emulation of `fHCom2Word` over bit OT (`hCom2BitOTWordProtocol`) -/
+
+section HCom2BitOTWordRealize
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.HCom Turing.MultiTapeTM
+open scoped NNReal
+
+/-- One party-port call of an environment for `hCom2BitOTWordProtocol`. -/
+private abbrev askParty (q : Fin 2 × HComInput) :
+    ProbOracleComp (execSpec 2 HComInput HComOutput (RoutedNetQ 2 HComInput HCom2BitOTCompNetQ)
+      (RoutedNetR HComOutput HCom2BitOTCompNetR)) (Option HComOutput) :=
+  ProbOracleComp.query (Sum.inl q)
+
+/-- Party `1` commits to the first auxiliary-input bit in slot `0`, then the environment polls party
+`0` for the receipt and XORs its presence with that bit. -/
+private def commitPollEnv : Environment 2 HComInput HComOutput
+    (RoutedNetQ 2 HComInput HCom2BitOTCompNetQ) (RoutedNetR HComOutput HCom2BitOTCompNetR) :=
+  fun _ z => askParty (1, .commit 0 (z.headD false)) >>= fun _ =>
+    (fun o : Option HComOutput => o.isSome ^^ z.headD false) <$> askParty (0, .queryCommit 0)
+
+private theorem commitPollEnv_isPPT :
+    commitPollEnv.IsPPT hcomPartyPort hCom2BitOTRoutedNetPort := by
+  let iE := WordInterface.exec hcomPartyPort hCom2BitOTRoutedNetPort
+  have hq := iE.isOraclePPTOn_lowerWith_query (input := encProd encEnvParam encBits)
+    (query := fun _ => .inl (0, .queryCommit 0)) (limit := fun p => p.1.replyBound)
+    (.const (encOut := encFinite iE.Channel) (.inl ())) (.const _) (by realize_ppt)
+  have hpoll := (hq.map_with (f := fun p w => w.headD false ^^ p.1.aux.headD false)
+    (by realize_ppt)).of_eq
+      (g := fun p => ProbOracleComp.lowerWith iE p.1.replyBound
+        ((fun o : Option HComOutput => o.isSome ^^ p.1.aux.headD false) <$>
+          askParty (0, .queryCommit 0))) fun _ => by
+    rw [ProbOracleComp.lowerWith_map, Functor.map_map]
+    refine congrArg (· <$> _) (funext fun o => ?_)
+    cases o <;> rfl
+  have hreq : ComputableInPolyTime
+      (fun e : EnvParam => iE.request (.inl (1, .commit 0 (e.aux.headD false))))
+      encEnvParam encBits :=
+    (ComputableInPolyTime.of_finite fun b : Bool => iE.request (.inl (1, .commit 0 b))).comp
+      (by realize_ppt : ComputableInPolyTime (fun e : EnvParam => e.aux.headD false)
+        encEnvParam encBool)
+  exact iE.isOraclePPTOn_lowerWith_queryBind (lim := fun e : EnvParam => e.replyBound)
+    (k := fun e _ => (fun o : Option HComOutput => o.isSome ^^ e.aux.headD false) <$>
+      askParty (0, .queryCommit 0))
+    (.const (encOut := encFinite iE.Channel) (.inl ())) hreq (by realize_ppt) hpoll
+
+-- Concrete wire-encoding pin: a query to session `1` carries the session index in the word.
+example :
+    hCom2BitOTRoutedNetPort.query (.inr (.sub 1 (.inr (.outer .startCommitterSetup)))) =
+      [true, true, true, false, true, false, false] := by
+  decide +kernel
+
+-- Strict-PPT certificates and emulation theorems at `cap κ = 2 * κ + 3`, over any control port.
+example {Q R : Type} (control : WordPort Q R) :
+    (hCom2BitOTWordProtocol cap).IsPPT hcomPartyPort (hCom2CompNetPortOf hComBitOTRealNetPort) ∧
+      (hCom2BitOTSimWord cap).IsPPT hCom2IdealNetPort hCom2BitOTRoutedNetPort ∧
+      Computational.ConcreteEmulates (hCom2BitOTRuntimeSource control)
+        (hCom2RuntimeTarget control) (hCom2BitOTWordProtocol cap) (fHCom2Word cap).toProtocol
+        (fun _ b => b) (fun κ _ => ((2 * max (κ + 1) (2 * κ) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ) ∧
+      Computational.EmulatesOn hcomPartyPort control (hCom2BitOTSource control) (hCom2Target Q R)
+        (hCom2BitOTWordProtocol cap) (fHCom2Word cap).toProtocol ∧
+      Computational.EmulatesOn hcomPartyPort control (hCom2BitOTSource control) (hCom2Target Q R)
+        (hCom2BitOTWordProtocol cap) (fHCom2 cap).toProtocol :=
+  ⟨hCom2BitOTWordProtocol_isPPT computable_cap, hCom2BitOTSimWord_isPPT computable_cap,
+    hCom2BitOTWord_concreteEmulates computable_cap control,
+    hCom2BitOTWord_emulatesOn_fHCom2Word_admissible computable_cap control,
+    hCom2BitOTWord_emulatesOn_admissible computable_cap control⟩
+
+-- Both witnesses apply to `dummyAdversary` and `commitPollEnv` for all four corruption sets.
+example (C : Finset (Fin 2)) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 HComInput HCom2BitOTCompNetQ)
+      (RoutedNetR HComOutput HCom2BitOTCompNetR)
+    Computational.Close (exec (hCom2BitOTWordProtocol cap) D C commitPollEnv)
+        (exec (fHCom2Word cap).toProtocol (hCom2BitOTSimWord cap) C commitPollEnv) ∧
+      Computational.Close (exec (hCom2BitOTWordProtocol cap) D C commitPollEnv)
+        (exec (fHCom2Word cap).toProtocol (compSim (hCom2BitOTSimWord cap) D) C commitPollEnv) :=
+  ⟨(hCom2BitOTWord_dummyWitness computable_cap).close C _ ⟨commitPollEnv_isPPT, trivial⟩,
+    (hCom2BitOTWord_admissibleWitness computable_cap hCom2BitOTRoutedNetPort
+      hCom2BitOTSource_eligible_dummy).close C _ ⟨commitPollEnv_isPPT, trivial⟩⟩
+
+-- For any adversary and corruption set the error is below `1 / 16` at `κ = 10`, and it vanishes for
+-- the dummy adversary at `C = ∅` and `C = {0, 1}`.
+example {Q R : Type} (A : ExecAdversary 2 HComInput HComOutput HCom2BitOTCompNetQ
+    HCom2BitOTCompNetR Q R) (C : Finset (Fin 2)) (Z : Environment 2 HComInput HComOutput Q R)
+    (z : List Bool) :
+    advantage (hCom2BitOTWordProtocol cap) (fHCom2Word cap).toProtocol A
+        (compSim (hCom2BitOTSimWord cap) A) C Z 10 z < (16 : ℝ≥0)⁻¹ ∧
+      ∀ C' ∈ ({∅, {0, 1}} : Finset (Finset (Fin 2))), ∀ κ,
+        (exec (hCom2BitOTWordProtocol cap) (dummyAdversary 2 _ _) C' commitPollEnv κ z).eval =
+          (exec (fHCom2Word cap).toProtocol (hCom2BitOTSimWord cap) C' commitPollEnv κ z).eval :=
+  ⟨(advantage_hCom2BitOTWord_compSim_le cap A C Z 10 z).trans_lt (by norm_num),
+    fun _ hC' κ => eval_exec_hCom2BitOTWord_dummy_eq cap (by decide +revert) commitPollEnv κ z⟩
+
+-- Concrete `RuntimeBudget` schedule witness (scaling sampler `draw κ = 1^κ`) and zero-state
+-- `RuntimeBudget` rejection for `hCom2BitOTRuntimeSource`, mirroring §8.
+example (C : Finset (Fin 2)) (κ₀ : ℕ) {Q R : Type} (control : WordPort Q R)
+    (A : ExecAdversary 2 HComInput HComOutput HCom2BitOTCompNetQ HCom2BitOTCompNetR Q R)
+    (Z : Environment 2 HComInput HComOutput Q R) (draw₀ : Computational.Sampler) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 HComInput HCom2BitOTCompNetQ)
+      (RoutedNetR HComOutput HCom2BitOTCompNetR)
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    let rSrc := hCom2BitOTRuntimeSource hCom2BitOTRoutedNetPort
+    let err (κ : ℕ) : ℝ≥0 := ((2 * max (κ + 1) (2 * κ) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ
+    (∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+      ∀ κ, rSrc.tester κ (budget κ) D C commitPollEnv draw ∧
+        Game.advantage
+          (Computational.sampled (exec (hCom2BitOTWordProtocol cap) D C commitPollEnv) draw κ)
+          (Computational.sampled (exec (fHCom2Word cap).toProtocol
+            (compSim (hCom2BitOTSimWord cap) D) C commitPollEnv) draw κ) ≤ err κ) ∧
+      ¬ (hCom2BitOTRuntimeSource control).tester κ₀
+        ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, 0, 0⟩ A C Z draw₀ := by
+  intro D draw rSrc err
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.id' (encIn := encUnary)).encoding_comp.isPPTOn
+  obtain ⟨budget, hpoly, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule commitPollEnv_isPPT hdraw (fun _ => 0) (.const 0)
+  have wC := hCom2BitOTWord_concreteWitness computable_cap hCom2BitOTRoutedNetPort
+    hCom2BitOTSource_eligible_dummy
+  exact ⟨⟨budget, hpoly, fun κ =>
+      let ht := ⟨trivial, Nat.zero_le _, hrun κ⟩
+      ⟨ht, wC.bound κ (budget κ) C commitPollEnv draw ht⟩⟩,
+    fun ⟨_, _, hEnv, _⟩ => Computational.not_withinEnvControlTime_zero_states hEnv⟩
+
+-- Negative distinguishing witness: `commitPollEnv` separates a broken protocol, which reports a
+-- receipt that was never delivered, from `fHCom2Word` with advantage `1` against every simulator.
+example (S : ExecAdversary 2 HComInput HComOutput HCom2Backdoor (Option HComOutput)
+    (RoutedNetQ 2 HComInput HCom2BitOTCompNetQ) (RoutedNetR HComOutput HCom2BitOTCompNetR)) :
+    let broken : Protocol 2 HComInput HComOutput HCom2BitOTCompNetQ HCom2BitOTCompNetR :=
+      fun _ _ =>
+        { State := Unit
+          init := pure ()
+          handle := fun
+            | .inl _ => fun _ => pure (some (.committed 0), ())
+            | .inr _ => fun _ => pure (.inr (.inl none), ()) }
+    advantage broken (fHCom2Word cap).toProtocol (dummyAdversary 2 _ _) S ∅
+      commitPollEnv 0 [] = 1 := by
+  intro broken
+  have hreal : exec broken (dummyAdversary 2 _ _) ∅ commitPollEnv 0 [] = pure true := by
+    rw [exec_dummyAdversary]
+    rfl
+  let E := execMachine (fHCom2Word cap).toProtocol S 0 ∅
+  let mkS : (S 0 ∅).State → E.State := fun sS => (sS, HCom2WordState.init 3)
+  have hideal :
+      (exec (fHCom2Word cap).toProtocol S ∅ commitPollEnv 0 []).eval = PMF.pure false := by
+    rw [exec, Machine.eval_run_eq_bind_closeEval]
+    have hinit : E.init.eval = (S 0 ∅).init.eval.map mkS := by
+      simp [E, mkS, execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+        IdealFunctionality.toProtocol, fHCom2Word, cap, PMF.map]
+    change E.init.eval.bind (fun s =>
+      (Machine.closeEval (E.runFrom (commitPollEnv 0 []) s)).map Prod.fst) = _
+    rw [hinit, PMF.bind_map]
+    have hstep (sS : (S 0 ∅).State) :
+        (Machine.closeEval (E.runFrom (commitPollEnv 0 []) (mkS sS))).map Prod.fst =
+          PMF.pure false := by
+      let s' : E.State := (sS, ((HCom2WordState.init 3).stepInput 1 (.commit 0 false)).2)
+      have hrun : E.runFrom (commitPollEnv 0 []) (mkS sS) = pure (false, s') := rfl
+      rw [hrun, Machine.closeEval_pure, PMF.pure_map]
+    simp only [Function.comp_def, hstep, PMF.bind_const]
+  rw [advantage, hreal, ProbComp.eval_pure, hideal, Game.advantage_pure_false]
+  simp [Game.succProbability]
+
+end HCom2BitOTWordRealize
 
 end CslibFrontierTests.Crypto.OTCommitment

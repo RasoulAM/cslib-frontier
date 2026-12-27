@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Primitives.ByteString.Xor
 public import CslibFrontier.Crypto.Primitives.KDF.ByteInterface
 public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Algebra.Module.Defs
+import CslibFrontier.Crypto.Primitives.ByteString.Registry
 
 /-!
 # RFC 9180 Hybrid Public Key Encryption (HPKE): Specification and Functional Correctness
@@ -112,6 +113,7 @@ public section
 namespace Cslib.Crypto.Protocols.HPKE
 
 open Cslib.Crypto
+open scoped Cslib.Crypto.Format
 
 /-! ### RFC 9180 Section 4: KDF and labeled extract/expand -/
 
@@ -138,38 +140,13 @@ I2OSP(aead_id, 2))` (RFC 9180, Section 5.1), returning `none` if any identifier 
     (kemSuiteId kemId).isSome ↔ kemId < 65536 := by
   simp only [kemSuiteId, Option.isSome_map, i2osp_isSome_iff]
 
-private theorem hpkeSuiteId_eq_some_iff {kemId kdfId aeadId : ℕ} {s : List Byte} :
-    hpkeSuiteId kemId kdfId aeadId = some s ↔
-      ∃ k d a, i2osp 2 kemId = some k ∧ i2osp 2 kdfId = some d ∧ i2osp 2 aeadId = some a ∧
-        s = asciiBytes "HPKE" ++ k ++ d ++ a := by
-  simp only [hpkeSuiteId, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq]
-  constructor
-  · rintro ⟨k, hk, d, hd, a, ha, rfl⟩
-    exact ⟨k, d, a, hk, hd, ha, rfl⟩
-  · rintro ⟨k, d, a, hk, hd, ha, rfl⟩
-    exact ⟨k, hk, d, hd, a, ha, rfl⟩
-
 /-- `hpkeSuiteId kemId kdfId aeadId` succeeds if and only if all three identifiers are below
 `65536`. -/
 @[simp, scoped grind =] theorem hpkeSuiteId_isSome_iff {kemId kdfId aeadId : ℕ} :
     (hpkeSuiteId kemId kdfId aeadId).isSome ↔
       kemId < 65536 ∧ kdfId < 65536 ∧ aeadId < 65536 := by
-  rw [Option.isSome_iff_exists]
-  simp only [hpkeSuiteId_eq_some_iff]
-  constructor
-  · rintro ⟨_, k, d, a, hk, hd, ha, _⟩
-    exact ⟨by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨k, hk⟩),
-      by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨d, hd⟩),
-      by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨a, ha⟩)⟩
-  · rintro ⟨hk, hd, ha⟩
-    obtain ⟨k, hk'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2)).mpr (by simpa using hk))
-    obtain ⟨d, hd'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2)).mpr (by simpa using hd))
-    obtain ⟨a, ha'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2)).mpr (by simpa using ha))
-    exact ⟨_, k, d, a, hk', hd', ha', rfl⟩
+  simp [hpkeSuiteId, Option.isSome_iff_exists, Option.bind_eq_some_iff, i2osp_eq_some_iff,
+    and_assoc]
 
 /-- Structured RFC 9180 suite tag distinguishing KEM suites (`"KEM" || I2OSP(kem_id, 2)`) from
 HPKE suites (`"HPKE" || I2OSP(kem_id, 2) || I2OSP(kdf_id, 2) || I2OSP(aead_id, 2)`). -/
@@ -192,39 +169,27 @@ theorem hpkeSuiteTag_append_inj {tag₁ tag₂ : HPKESuiteTag} {s₁ s₂ t₁ t
     (h₁ : tag₁.toSuiteId = some s₁) (h₂ : tag₂.toSuiteId = some s₂)
     (heq : s₁ ++ t₁ = s₂ ++ t₂) :
     tag₁ = tag₂ ∧ s₁ = s₂ ∧ t₁ = t₂ := by
-  cases tag₁ with
-  | kem k₁ =>
-    obtain ⟨b₁, hb₁, rfl⟩ := Option.map_eq_some_iff.mp h₁
-    cases tag₂ with
-    | kem k₂ =>
-      obtain ⟨b₂, hb₂, rfl⟩ := Option.map_eq_some_iff.mp h₂
-      have htail : b₁ ++ t₁ = b₂ ++ t₂ := by
-        simpa only [List.append_assoc, List.append_cancel_left_eq] using heq
-      obtain ⟨rfl, rfl⟩ := List.append_inj htail ((i2osp_length hb₁).trans (i2osp_length hb₂).symm)
-      exact ⟨congrArg HPKESuiteTag.kem (i2osp_injective hb₁ hb₂), rfl, rfl⟩
-    | hpke k₂ d₂ a₂ =>
-      obtain ⟨_, _, _, _, _, _, rfl⟩ := hpkeSuiteId_eq_some_iff.mp h₂
-      have hhead := congrArg List.head? heq
-      simp [asciiBytes] at hhead
-  | hpke k₁ d₁ a₁ =>
-    obtain ⟨bk₁, bd₁, ba₁, hk₁, hd₁, ha₁, rfl⟩ := hpkeSuiteId_eq_some_iff.mp h₁
-    cases tag₂ with
-    | kem k₂ =>
-      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h₂
-      have hhead := congrArg List.head? heq
-      simp [asciiBytes] at hhead
-    | hpke k₂ d₂ a₂ =>
-      obtain ⟨bk₂, bd₂, ba₂, hk₂, hd₂, ha₂, rfl⟩ := hpkeSuiteId_eq_some_iff.mp h₂
-      have hrest₁ : bk₁ ++ (bd₁ ++ (ba₁ ++ t₁)) = bk₂ ++ (bd₂ ++ (ba₂ ++ t₂)) := by
-        simpa only [List.append_assoc, List.append_cancel_left_eq] using heq
-      obtain ⟨rfl, hrest₂⟩ :=
-        List.append_inj hrest₁ ((i2osp_length hk₁).trans (i2osp_length hk₂).symm)
-      obtain ⟨rfl, hrest₃⟩ :=
-        List.append_inj hrest₂ ((i2osp_length hd₁).trans (i2osp_length hd₂).symm)
-      obtain ⟨rfl, rfl⟩ :=
-        List.append_inj hrest₃ ((i2osp_length ha₁).trans (i2osp_length ha₂).symm)
-      exact ⟨by rw [i2osp_injective hk₁ hk₂, i2osp_injective hd₁ hd₂, i2osp_injective ha₁ ha₂],
-        rfl, rfl⟩
+  let fmt := Format.alt (asciiBytes "KEM") (asciiBytes "HPKE") (by decide +kernel)
+    Format.u16 (Format.u16 ⧺ Format.u16 ⧺ Format.u16)
+  let toTag : Fin (2 ^ 16) ⊕ Fin (2 ^ 16) × Fin (2 ^ 16) × Fin (2 ^ 16) → HPKESuiteTag
+    | .inl k => .kem k.val
+    | .inr (k, d, a) => .hpke k.val d.val a.val
+  have hrep : ∀ {tag : HPKESuiteTag} {s}, tag.toSuiteId = some s →
+      ∃ x, s = fmt.encode x ∧ tag = toTag x := by
+    rintro (k | ⟨k, d, a⟩) s hs
+    · have hk : k < 65536 := kemSuiteId_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨s, hs⟩)
+      refine ⟨.inl ⟨k, hk⟩, ?_, rfl⟩
+      simpa [HPKESuiteTag.toSuiteId, kemSuiteId, i2osp_eq_natToFixedBytesBE (len := 2) hk, fmt]
+        using hs.symm
+    · obtain ⟨hk, hd, ha⟩ := hpkeSuiteId_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨s, hs⟩)
+      refine ⟨.inr (⟨k, hk⟩, ⟨d, hd⟩, ⟨a, ha⟩), ?_, rfl⟩
+      simpa [HPKESuiteTag.toSuiteId, hpkeSuiteId, i2osp_eq_natToFixedBytesBE (len := 2) hk,
+        i2osp_eq_natToFixedBytesBE (len := 2) hd, i2osp_eq_natToFixedBytesBE (len := 2) ha, fmt,
+        List.append_assoc] using hs.symm
+  obtain ⟨x₁, rfl, rfl⟩ := hrep h₁
+  obtain ⟨x₂, rfl, rfl⟩ := hrep h₂
+  obtain ⟨rfl, rfl⟩ := fmt.encode_append_inj heq
+  exact ⟨rfl, rfl, rfl⟩
 
 /-- Standard RFC 9180 domain-separation labels used by `DHKEM` and `KeySchedule` (Sections 4.1 and
 5.1). -/
@@ -262,9 +227,16 @@ inductive HPKELabel where
 concatenations `l₁.toBytes ++ t₁ = l₂.toBytes ++ t₂` force `l₁ = l₂` and `t₁ = t₂`. -/
 theorem hpkeLabel_append_inj {l₁ l₂ : HPKELabel} {t₁ t₂ : List Byte}
     (h : l₁.toBytes ++ t₁ = l₂.toBytes ++ t₂) : l₁ = l₂ ∧ t₁ = t₂ := by
-  cases l₁ <;> cases l₂ <;> first
-    | exact ⟨rfl, by simpa only [List.append_cancel_left_eq] using h⟩
-    | simp [HPKELabel.toBytes, asciiBytes] at h
+  let sorted : List HPKELabel :=
+    [.baseNonce, .eaePrk, .exp, .infoHash, .key, .pskIdHash, .secret, .sharedSecret]
+  have hmem : ∀ l, l ∈ sorted := by rintro (_ | _ | _ | _ | _ | _ | _ | _) <;> simp [sorted]
+  have hpw := (List.pairwise_map.mp
+    (pairwise_of_chainDivergeLt (xs := sorted.map HPKELabel.toBytes) (by decide +kernel))).imp
+    fun hab => (prefixDisjoint_eq_true_iff _ _).mpr hab
+  have : Std.Symm (fun a b : HPKELabel => prefixDisjoint a.toBytes b.toBytes = true) :=
+    ⟨fun _ _ hab => (prefixDisjoint_comm _ _).trans hab⟩
+  exact (Format.enumTag sorted hmem HPKELabel.toBytes fun i j =>
+    hpw.forall (hmem i) (hmem j)).encode_append_inj h
 
 /-- Input `labeled_ikm = concat("HPKE-v1", suite_id, label, ikm)` passed to `Extract` by
 `LabeledExtract` (RFC 9180, Section 4). -/
@@ -297,16 +269,9 @@ suites). -/
 @[simp, scoped grind =] theorem labeledExpand_isSome_iff {kdf : KDF.ByteKDF}
     {suiteId prk label info : List Byte} {L : ℕ} :
     (labeledExpand kdf suiteId prk label info L).isSome ↔ L < 65536 ∧ L ≤ kdf.maxExpandLen := by
-  unfold labeledExpand labeledExpandInput
-  cases hi : i2osp 2 L with
-  | none =>
-    have hge : 65536 ≤ L := by simpa using i2osp_eq_none_iff.mp hi
-    simp [show ¬ L < 65536 by omega]
-  | some bs =>
-    have hlt : L < 65536 := by
-      have his : (i2osp 2 L).isSome = true := by simp [hi]
-      simpa using i2osp_isSome_iff.mp his
-    simp [hlt]
+  by_cases h : L < 65536
+  · simp [labeledExpand, labeledExpandInput, i2osp_eq_natToFixedBytesBE (len := 2) h, h]
+  · simp [labeledExpand, labeledExpandInput, i2osp_eq_none_iff.mpr (by omega : 256 ^ 2 ≤ L), h]
 
 /-- Every successful output of `labeledExpand` has exact length `L`. -/
 theorem labeledExpand_length {kdf : KDF.ByteKDF} {suiteId prk label info : List Byte} {L : ℕ}
@@ -347,17 +312,11 @@ theorem labeledExpand_input_injective {s₁ s₂ l₁ l₂ info₁ info₂ out :
     (h₁ : labeledExpandInput s₁ l₁ info₁ L₁ = some out)
     (h₂ : labeledExpandInput s₂ l₂ info₂ L₂ = some out) :
     s₁ = s₂ ∧ l₁ = l₂ ∧ info₁ = info₂ ∧ L₁ = L₂ := by
-  obtain ⟨b₁, hb₁, hout₁⟩ := Option.map_eq_some_iff.mp h₁
-  obtain ⟨b₂, hb₂, hout₂⟩ := Option.map_eq_some_iff.mp h₂
-  have hcat : b₁ ++ (hpkeVersion ++ (s₁ ++ (l₁ ++ info₁))) =
-      b₂ ++ (hpkeVersion ++ (s₂ ++ (l₂ ++ info₂))) := by
-    simpa only [List.append_assoc] using hout₁.trans hout₂.symm
-  obtain ⟨rfl, hver⟩ := List.append_inj hcat ((i2osp_length hb₁).trans (i2osp_length hb₂).symm)
-  have hL : L₁ = L₂ := i2osp_injective hb₁ hb₂
-  have hrest : s₁ ++ (l₁ ++ info₁) = s₂ ++ (l₂ ++ info₂) := by
-    simpa only [List.append_cancel_left_eq] using hver
-  obtain ⟨rfl, hrem⟩ := hs _ _ hrest
-  obtain ⟨rfl, rfl⟩ := hl _ _ hrem
+  obtain ⟨b₁, hb₁, rfl⟩ := Option.map_eq_some_iff.mp h₁
+  obtain ⟨b₂, hb₂, hout⟩ := Option.map_eq_some_iff.mp h₂
+  obtain ⟨hL, hver⟩ := i2osp_append_inj hb₁ hb₂ (by simpa only [List.append_assoc] using hout.symm)
+  obtain ⟨rfl, rfl, rfl⟩ := labeledExtract_input_injective hs hl
+    (by simpa only [labeledExtractInput, List.append_assoc] using hver)
   exact ⟨rfl, rfl, rfl, hL⟩
 
 /-! ### RFC 9180 Section 4.1: `DHKEM` over a prime-order `ZMod q`-module -/
@@ -721,19 +680,14 @@ theorem computeNonce_injective {nN : ℕ} {baseNonce : List Byte} (hlen : nN ≤
     {seq₁ seq₂ : ℕ} (h₁ : seq₁ < 2 ^ (8 * nN)) (h₂ : seq₂ < 2 ^ (8 * nN))
     (heq : computeNonce nN baseNonce seq₁ = computeNonce nN baseNonce seq₂) :
     seq₁ = seq₂ := by
-  have hs₁ : (i2osp nN seq₁).isSome := by
-    rw [i2osp_isSome_iff, show (256 : ℕ) ^ nN = 2 ^ (8 * nN) by rw [Nat.pow_mul]]
-    exact h₁
-  have hs₂ : (i2osp nN seq₂).isSome := by
-    rw [i2osp_isSome_iff, show (256 : ℕ) ^ nN = 2 ^ (8 * nN) by rw [Nat.pow_mul]]
-    exact h₂
-  obtain ⟨b₁, hb₁⟩ := Option.isSome_iff_exists.mp hs₁
-  obtain ⟨b₂, hb₂⟩ := Option.isSome_iff_exists.mp hs₂
-  simp only [computeNonce, hb₁, hb₂, Option.map_some, Option.some.injEq] at heq
+  have hpow : (2 : ℕ) ^ (8 * nN) = 256 ^ nN := Nat.pow_mul 2 8 nN
+  simp only [computeNonce, i2osp_eq_natToFixedBytesBE (h₁.trans_eq hpow),
+    i2osp_eq_natToFixedBytesBE (h₂.trans_eq hpow), Option.map_some, Option.some.injEq] at heq
   have hcancel := congrArg (xorBytes baseNonce) heq
-  rw [xorBytes_cancel_left (by rw [i2osp_length hb₁]; exact hlen),
-    xorBytes_cancel_left (by rw [i2osp_length hb₂]; exact hlen)] at hcancel
-  exact i2osp_injective hb₁ (hcancel ▸ hb₂)
+  rw [xorBytes_cancel_left (by simpa using hlen),
+    xorBytes_cancel_left (by simpa using hlen)] at hcancel
+  exact congrArg Fin.val
+    ((Format.uint nN).encode_injective (a₁ := ⟨seq₁, h₁⟩) (a₂ := ⟨seq₂, h₂⟩) hcancel)
 
 /-- Multi-message context encryption `ContextS.Seal(aad, pt)` (RFC 9180, Section 5.2): checks the
 sequence exhaustion bound `ctx.seq < 2 ^ (8 * suite.nN) - 1`, computes the per-sequence nonce,

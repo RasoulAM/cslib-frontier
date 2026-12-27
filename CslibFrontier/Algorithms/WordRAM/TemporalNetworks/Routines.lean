@@ -26,7 +26,6 @@ public section
 namespace Cslib.Algorithms.WordRAM.TemporalNetworks
 
 open Cslib.WordRAM Cslib.WordRAM.Signed Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encode_ne_one encodeDist_top encodeDist_coe)
 
 /-- The code of the sum of a negative and a nonnegative number, as `addCode` computes it. -/
 private theorem encode_add {d o : ℤ} (hd : d < 0) (ho : 0 ≤ o) :

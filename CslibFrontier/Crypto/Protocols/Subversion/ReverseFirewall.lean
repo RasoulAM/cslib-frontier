@@ -197,12 +197,9 @@ theorem functionalityMaintaining_iff_prob_eq_one {PK SK M CT S : Type*} [Decidab
         Pr[(sub.enc s kp.pk m).map (fun ct => decide (scheme.dec kp.sk ct = m))] = 1 := by
   constructor
   · intro hfm s kp hkp m
-    have hpure : (sub.enc s kp.pk m).map (fun ct => decide (scheme.dec kp.sk ct = m)) =
-        PMF.pure true :=
-      Probability.PMF.map_eq_pure_iff.mpr fun ct hct => by
-        simp [hfm s kp hkp m ct hct]
-    rw [hpure]
-    simp
+    refine Game.pr_eq_one_of_support fun b hb => ?_
+    obtain ⟨ct, hct, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hb
+    exact decide_eq_true (hfm s kp hkp m ct hct)
   · intro hprob s kp hkp m ct hct
     have hsucc : Game.succProbability
         ((sub.enc s kp.pk m).map (fun c => decide (scheme.dec kp.sk c = m))) = 1 :=

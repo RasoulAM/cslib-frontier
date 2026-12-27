@@ -38,8 +38,9 @@ Provides the safety-predicate bundle (`HornerSafePreds`), the invariant-to-safet
   certificates.
 * `realizes_reduceAddStepProg`, `realizesBounded_reduceAddStepProg`: trinomial-reduction step
   certificates.
-* `realizes_hornerStepProg`, `realizes_hornerLoopProg`, `realizesBounded_hornerStepProg`:
-  parameterized single-step and bounded-loop realization certificates.
+* `realizes_hornerStepProg`, `realizes_hornerLoopProg`, `realizesBounded_hornerStepProg`,
+  `realizesBounded_hornerLoopProg`: parameterized single-step and bounded-loop realization
+  certificates.
 
 ## Implementation notes
 
@@ -784,6 +785,39 @@ theorem realizesBounded_hornerStepProg
   have ⟨hout_cost, hred_cost⟩ := hornerStep_loop_cost ops
   set_option realize.stageLoopEnv true in realize [hz, hout, hred]
   all_goals hornerStepSide d h
+
+/-- Parameterized `RealizesBounded .exact` certificate for the bounded Horner iteration loop. -/
+theorem realizesBounded_hornerLoopProg
+    (hz : RealizesBounded .exact ops.zeroProd
+      (WordEncoding.encode (α := HornerEnv)) (WordEncoding.encode (α := Unit))
+      preds.zeroProd (fun _ _ => 0))
+    (hra : RealizesBounded .exact ops.readAcc
+      (WordEncoding.encode (α := HornerEnv × ℕ)) (WordEncoding.encode (α := ℕ))
+      preds.readAcc (fun _ _ => 0))
+    (hwa : RealizesBounded .exact ops.writeAcc
+      (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ)) (WordEncoding.encode (α := Unit))
+      preds.writeAcc (fun _ _ => 0))
+    (hrp : RealizesBounded .exact ops.readProd
+      (WordEncoding.encode (α := HornerEnv × ℕ)) (WordEncoding.encode (α := ℕ))
+      preds.readProd (fun _ _ => 0))
+    (hwp : RealizesBounded .exact ops.writeProd
+      (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ)) (WordEncoding.encode (α := Unit))
+      preds.writeProd (fun _ _ => 0))
+    (hrc : RealizesBounded .exact ops.readClmul
+      (WordEncoding.encode (α := HornerEnv × ℕ)) (WordEncoding.encode (α := ℕ))
+      preds.readClmul (fun _ _ => 0))
+    (hrs : RealizesBounded .exact ops.readSeedLimb
+      (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ)) (WordEncoding.encode (α := ℕ))
+      preds.readSeedLimb (fun _ _ => 0)) :
+    RealizesBounded .exact (fun ((env, st₀), fuel) => iterate (hornerStepProg ops) env fuel st₀)
+      (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ)) (WordEncoding.encode (α := ℕ))
+      (fun w ((env, st₀), fuel) s =>
+        iterationSafe (hornerStepProg ops) (SharedHornerPre ops preds) w env fuel st₀ s)
+      (fun _ _ => 0) :=
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := HornerEnv)) (WordEncoding.encode (α := ℕ))
+    (realizesBounded_hornerStepProg ops hz hra hwa hrp hwp hrc hrs) fun _ s => by
+      unfold hornerStepProg
+      exact one_le_memoryCost_bind_left (ops.zeroProd_cost _ s)
 
 end HornerCertificates
 

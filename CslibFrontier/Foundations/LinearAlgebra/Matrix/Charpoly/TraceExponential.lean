@@ -10,6 +10,7 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.Polynomial.OfFn
 public import CslibFrontier.Foundations.Data.Polynomial.FiniteExponential
 public import Mathlib.LinearAlgebra.Matrix.Charpoly.Coeff
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Foundations.RingTheory.Derivation.Wronskian
 import Mathlib.Algebra.Polynomial.Derivation
 import Mathlib.Tactic.Ring
@@ -184,7 +185,7 @@ private theorem trace_exponential_newton {ι : Type*} [Fintype ι] [DecidableEq 
   classical
   let G := ofFn (D + 1) (fun j => -(M ^ (j : ℕ)).trace / ((j : ℕ) : K))
   have h := finiteExponential_differential_coeff D G (by simp [G]) hK k hk
-  rw [coeff_derivative, coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk] at h
+  rw [coeff_derivative, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range] at h
   have hsum : (∑ j ∈ Finset.range (k + 1),
       (derivative G).coeff j *
         (finiteExponential D G).coeff (k - j)) =

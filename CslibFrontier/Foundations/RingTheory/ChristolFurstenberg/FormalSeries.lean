@@ -373,8 +373,7 @@ noncomputable def polyToSeries : Polynomial R →+* FormalSeries R where
   map_mul' p q := by
     ext n
     change (p * q).coeff n = ∑ i ∈ Finset.range (n + 1), p.coeff i * q.coeff (n - i)
-    rw [Polynomial.coeff_mul,
-      Finset.Nat.sum_antidiagonal_eq_sum_range_succ (fun i j => p.coeff i * q.coeff j) n]
+    exact Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range p q n
   map_zero' := FormalSeries.ext <| funext Polynomial.coeff_zero
   map_add' p q := FormalSeries.ext <| funext (Polynomial.coeff_add p q)
 

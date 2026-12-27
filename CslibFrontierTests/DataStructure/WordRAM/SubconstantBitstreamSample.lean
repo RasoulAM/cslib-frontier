@@ -18,7 +18,7 @@ Tests the universal bit-level bitstream view (`readBitsAt_eq_packLimbs_one`, `fi
 `appendEquiv_symm_extractBits`, `readBitsAt_congr`, `extractBits_congr_mem`,
 `extractBits_writeBitsAt_of_disjoint`) and the uniform bitstream sampler (`sampleBitsLoopGenProg`,
 `sampleBitsLoop_zero`, `sampleBitsLoop_support`, `sampleBitsLoop_extractBits_of_disjoint`,
-`sampleBitsLoop_law`, `realizesRand_sampleBitsLoopGen`) toward `#5349` ([LiLiangYuZhou2024],
+`sampleBitsLoop_law`, `realizesRandBounded_sampleBitsLoopGen`) toward `#5349` ([LiLiangYuZhou2024],
 Sections 5.1, 5.4, and 5.5) via plain `public import`:
 
 * cross-word bit-level packing, splitting, and disjoint-write framing at `w = 16` using nonzero
@@ -120,7 +120,8 @@ theorem test_native_sampleBitsLoop_execRandLaw_shared_code :
           (sampleBitsLoopGenProg ((env, 30), 5)) (memoryState f x₅)).map
           fun (a, s) => (WordEncoding.encode a, s)) := by
   intro env m₀ s₀
-  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ := runNativeRandShared realizesRand_sampleBitsLoopGen
+  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ :=
+    runNativeRandShared realizesRandBounded_sampleBitsLoopGen.toRealizesRand
   have hwf₀ : Memory.WellFormed 16 s₀ := ⟨by decide, fun a => by
     dsimp only [Fits, s₀, m₀]
     split_ifs <;> decide⟩

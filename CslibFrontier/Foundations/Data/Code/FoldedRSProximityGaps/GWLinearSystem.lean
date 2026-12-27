@@ -229,10 +229,7 @@ theorem gw_linear_system_of_agree {F K : Type*} [Field F] [Field K] {ℓ p Δ r 
     let xpt (α : P.D) (k : ℕ) : K := φ (MvPolynomial.C (P.γ ^ k * (α : F)))
     have hcard_le := Polynomial.card_le_natDegree_of_injOn_eval_eq_zero hne
       (s := S ×ˢ (univ : Finset (Fin (P.s - r + 1))))
-      (Set.injOn_of_injective fun (q1 q2 : P.D × Fin (P.s - r + 1)) heq =>
-        let ⟨h1, h2⟩ := Prod.mk.inj <| P.horb (a₁ := (q1.1, ⟨q1.2.val, by omega⟩))
-          (a₂ := (q2.1, ⟨q2.2.val, by omega⟩)) (hφC heq)
-        Prod.ext h1 (Fin.ext (congrArg (fun x : Fin P.s => (x : ℕ)) h2)))
+      (fun _ _ _ _ heq => P.orbit_window_injective (by omega) (hφC heq))
       fun ⟨α, τ⟩ hmem => by
         change Ppoly.eval (xpt α τ) = 0
         rw [← map_zero φ, ← hid α τ]
@@ -268,7 +265,7 @@ theorem gw_linear_system_of_agree {F K : Type*} [Field F] [Field K] {ℓ p Δ r 
     simp only [Ppoly, A0, coeff_add, finsetSum_coeff, hcoeff D0 (a 0) ha0_ge, mul_comm (Aj _),
       add_comm]]
   congr 1
-  simp_rw [Polynomial.coeff_mul, Nat.sum_antidiagonal_eq_sum_range_succ_mk, fj, Aj,
+  simp_rw [Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, fj, Aj,
     comp_C_mul_X_coeff, fun j : Fin r => hcoeff D1 (a j.succ) (hasucc_ge j),
     ← map_pow φ, ← map_pow MvPolynomial.C]
   rw [sum_comm, ← show (range P.k).filter (· ≤ (i : ℕ)) = range ((i : ℕ) + 1) from

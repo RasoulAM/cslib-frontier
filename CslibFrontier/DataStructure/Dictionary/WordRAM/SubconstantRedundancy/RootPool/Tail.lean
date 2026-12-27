@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootPool.Base
-import CslibFrontier.Tactic.Realize
+import CslibFrontier.Computability.WordRAM.Realization.BoundedTactic
 import CslibFrontier.Tactic.WramOmega
 
 /-!
@@ -21,7 +21,7 @@ tail-bijection invariant `PoolRawTailRep`, bridges between `RootPoolRep` and `Po
 compiles `O(1)` worst-case tail append (`poolRawTailInsertGenProg`, `cost ≤ 22`) and
 swap-with-last removal (`poolRawTailRemoveGenProg`, `cost ≤ 32`) into parameter-free
 (`¬ReadsWidth`) `Memory.Prog` subroutines certified with `Memory.FramedTriple` and
-`Realizes .exact`.
+`RealizesBounded .exact`.
 
 Full-slab promotion, amortized push-back, and amortized pop-back with slab demotion are deferred
 to subsequent `RootPool` layers.
@@ -43,10 +43,10 @@ to subsequent `RootPool` layers.
   and `RootPoolRep` projection.
 * `framed_readDir`, `framed_readPool`, `framed_writeDir`: continuation-style `Memory.FramedTriple`
   bind rules for directory reads, pool-slot reads, and directory writes.
-* `poolRawTailInsert_framedTriple`, `realizes_poolRawTailInsertGen`: `Memory.FramedTriple` and
-  `Realizes .exact` certificates for `poolRawTailInsertGenProg`.
-* `poolRawTailRemove_framedTriple`, `realizes_poolRawTailRemoveGen`: `Memory.FramedTriple` and
-  `Realizes .exact` certificates for `poolRawTailRemoveGenProg`.
+* `poolRawTailInsert_framedTriple`, `realizesBounded_poolRawTailInsertGen`: `Memory.FramedTriple`
+  and `RealizesBounded .exact` certificates for `poolRawTailInsertGenProg`.
+* `poolRawTailRemove_framedTriple`, `realizesBounded_poolRawTailRemoveGen`: `Memory.FramedTriple`
+  and `RealizesBounded .exact` certificates for `poolRawTailRemoveGenProg`.
 
 ## References
 
@@ -448,12 +448,13 @@ theorem poolRawTailInsert_framedTriple {w totalBits V lowBound : ℕ} {e : RootP
     · rw [htr_new, hto_new, htp_new]
       exact ⟨Or.inr ⟨rfl, rfl⟩, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `poolRawTailInsertGenProg`. -/
-theorem realizes_poolRawTailInsertGen :
-    Realizes .exact poolRawTailInsertGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`poolRawTailInsertGenProg`. -/
+theorem realizesBounded_poolRawTailInsertGen :
+    RealizesBounded .exact poolRawTailInsertGenProg WordEncoding.encode WordEncoding.encode
       PoolRawTailInsertPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_writePoolSlotGen, realizes_writeDirFieldGen]
-    cases ⟨e, u₁, ord, val⟩
+  realize [realizesBounded_readDirFieldGen, realizesBounded_writePoolSlotGen,
+    realizesBounded_writeDirFieldGen] cases ⟨e, u₁, ord, val⟩
   all_goals
     obtain ⟨totalBits, V, hv, hfr, htd_ptr, hu, hord, hval, ht_pc, ht_cap⟩ := h
     obtain ⟨_, _, _, _, _, hm1, hm2, _, _, _, _⟩ := rootPool_tail_valid_bounds hv (by omega)
@@ -576,11 +577,12 @@ private theorem rawTailSwapTop_framedTriple {w totalBits V lowBound : ℕ} {e : 
           absurd (htp_old.symm.trans (by rw [h1, h2, htp_top])) (by omega)]
       exact ⟨⟨hao, fun ⟨h1, h2⟩ => hne_rem (by rw [← htp_old, h1, h2, ht_rem])⟩, htp_old⟩
 
-private theorem realizes_rawTailSwapTopGen :
-    Realizes .exact rawTailSwapTopGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_rawTailSwapTopGen :
+    RealizesBounded .exact rawTailSwapTopGenProg WordEncoding.encode WordEncoding.encode
       RawTailSwapTopPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_readPoolSlotGen,
-    realizes_writePoolSlotGen, realizes_writeDirFieldGen] cases ⟨e, vRem, tRem, tTop⟩
+  realize [realizesBounded_readDirFieldGen, realizesBounded_readPoolSlotGen,
+    realizesBounded_writePoolSlotGen, realizesBounded_writeDirFieldGen]
+    cases ⟨e, vRem, tRem, tTop⟩
   all_goals
     obtain ⟨totalBits, V, lowBound, active, tVals, hv, hfr, htd_ptr, hraw, hvRem_w, hlt_top,
       htTop_eq⟩ := h
@@ -695,12 +697,13 @@ theorem poolRawTailRemove_framedTriple {w totalBits V lowBound : ℕ} {e : RootP
     exact ⟨⟨hao, fun ⟨h1, h2⟩ =>
       absurd (htp_old.symm.trans (by rw [h1, h2])) (by omega)⟩, htp_old⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `poolRawTailRemoveGenProg`. -/
-theorem realizes_poolRawTailRemoveGen :
-    Realizes .exact poolRawTailRemoveGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`poolRawTailRemoveGenProg`. -/
+theorem realizesBounded_poolRawTailRemoveGen :
+    RealizesBounded .exact poolRawTailRemoveGenProg WordEncoding.encode WordEncoding.encode
       PoolRawTailRemovePre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_readPoolSlotGen, realizes_rawTailSwapTopGen,
-    realizes_writeDirFieldGen] cases ⟨e, u₁, ord⟩
+  realize [realizesBounded_readDirFieldGen, realizesBounded_readPoolSlotGen,
+    realizesBounded_rawTailSwapTopGen, realizesBounded_writeDirFieldGen] cases ⟨e, u₁, ord⟩
   all_goals
     obtain ⟨totalBits, V, lowBound, active, tVals, hv, hfr, htd_ptr, hraw, hact⟩ := h
     obtain ⟨hu, hord, hval_rem⟩ := hraw.active_bounds u₁ ord hact

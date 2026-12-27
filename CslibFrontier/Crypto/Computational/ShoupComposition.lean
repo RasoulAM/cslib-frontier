@@ -15,15 +15,13 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PadicVal
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
 import CslibFrontier.Computability.Probabilistic.UniformNat
-import CslibFrontier.Crypto.Game.Hybrid
+import CslibFrontier.Crypto.Game.MultiGuess
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Foundations.Logic.Function.Iterate
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -1466,36 +1464,25 @@ theorem succProbability_targetCollisionGame_shoupCompose_le
       shoupComposeFindWith, shoupSlotTrial, eval_sampleDyadicIndex, BitString.eval_sampleList,
       shoupStateDecoder.decode_enc, pmf_norm, PMF.map, Function.comp_def]
     rfl
-  have hcover : ∀ tup ∈ μ.support, winComp tup = true →
-      (List.range D).any (fun r => shoupSlotWin baseKeyLen outLen s t h n r tup) = true := by
-    rintro ⟨choice, K, x₁⟩ _ hW
-    obtain ⟨hx₀, hx₁, hne, hcol⟩ := isCollision_eq_true_iff.mp hW
-    obtain ⟨i, hi_pos, hi_le, hw_ne, hw_col⟩ := exists_shoupCascade_step_collision
-      hs_pos hb_le hL_le (h n (BitString.listRow (baseKeyLen n) 0 K))
-      (fun w => h_len _ w (BitString.length_listRow _ 0 K)) (K.drop (baseKeyLen n))
-      choice.1 x₁ (by simpa only [beq_iff_eq] using hx₀) (by simpa only [beq_iff_eq] using hx₁)
-      hne hcol
-    refine List.any_eq_true.mpr ⟨i - 1, List.mem_range.mpr ((by omega : i - 1 < t n).trans
-      (lt_dyadicSize (t n))), ?_⟩
-    simp only [shoupSlotWin, show i - 1 < t n by omega, ↓reduceIte,
-      show i - 1 + 1 = i by omega, isCollision_eq_true_iff, beq_iff_eq,
-      length_shoupStepInput, true_and]
-    exact ⟨hw_ne, hw_col⟩
-  have hsum : (μ.map winComp) true ≤
-      ∑ r : Fin D, (shoupSlotTrial baseKeyLen outLen s t h adversary n r.val) true := by
-    refine ((PMF.map_true_mono μ hcover).trans
-      (PMF.map_any_range_true_le_sum μ D (shoupSlotWin baseKeyLen outLen s t h n))).trans ?_
-    rw [Finset.sum_fin_eq_sum_range]
-    refine Finset.sum_le_sum fun r hr => ?_
-    simp only [Finset.mem_range.mp hr, ↓reduceDIte]
-    by_cases hraw : r < t n
-    · rw [shoupSlotTrial_eq_map adversary hraw h_len]
-    · rw [(PMF.apply_eq_zero_iff _ _).mpr fun hm => by supp_cases hm [shoupSlotWin, hraw]]
-      exact zero_le
-  have : Nonempty (Fin D) := ⟨⟨0, dyadicSize_pos (t n)⟩⟩
-  rw [hcomp_eq, hred_eq, Game.succProbability_uniform, Fintype.card_fin,
-    mul_div_cancel₀ _ (by exact_mod_cast (dyadicSize_pos (t n)).ne')]
-  ennreal_to_nnreal [Game.succProbability] using hsum
+  have : NeZero D := ⟨(dyadicSize_pos (t n)).ne'⟩
+  rw [hcomp_eq, hred_eq]
+  refine Game.succProbability_map_le_mul_uniform_of_exists (lt_dyadicSize (t n)).le μ
+    (shoupSlotWin baseKeyLen outLen s t h n)
+    (shoupSlotTrial baseKeyLen outLen s t h adversary n) ?_
+    (fun r hr => (congrArg Game.succProbability
+      (shoupSlotTrial_eq_map adversary hr h_len)).ge)
+  rintro ⟨choice, K, x₁⟩ _ hW
+  obtain ⟨hx₀, hx₁, hne, hcol⟩ := isCollision_eq_true_iff.mp hW
+  obtain ⟨i, hi_pos, hi_le, hw_ne, hw_col⟩ := exists_shoupCascade_step_collision
+    hs_pos hb_le hL_le (h n (BitString.listRow (baseKeyLen n) 0 K))
+    (fun w => h_len _ w (BitString.length_listRow _ 0 K)) (K.drop (baseKeyLen n))
+    choice.1 x₁ (by simpa only [beq_iff_eq] using hx₀) (by simpa only [beq_iff_eq] using hx₁)
+    hne hcol
+  refine ⟨i - 1, by omega, ?_⟩
+  simp only [shoupSlotWin, show i - 1 < t n by omega, ↓reduceIte,
+    show i - 1 + 1 = i by omega, isCollision_eq_true_iff, beq_iff_eq,
+    length_shoupStepInput, true_and]
+  exact ⟨hw_ne, hw_col⟩
 
 /-- **Asymptotic `[Shoup2000]` / `[HHRVW2020]` Lemma 5.7**: if `h` is target collision
 resistant on `(outLen n + s n)`-bit inputs with `1 ≤ s n` and `outLen n ≤ L n ≤

@@ -17,7 +17,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Foundations.Data.ZMod.NatCast
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.SuppCases
 
@@ -858,8 +857,7 @@ theorem succProbability_lsagEufCmaGame_smallOrder_eq_one (setup : ℕ → PMF F.
     (hord : ∀ d ∈ (setup n).support, F.order d ≤ M) :
     Game.succProbability
       (F.lsagEufCmaGame setup ringSize chalBits (F.lsagSmallOrderForge chalBits M) n) = 1 := by
-  refine Game.succProbability_eq_one_iff.mpr ((PMF.map_id _).symm.trans
-    (Probability.PMF.map_eq_pure_iff.mpr fun b hb => ?_))
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
   dsimp only [lsagEufCmaGame] at hb
   supp_cases hb with ⟨d, hd, hWord, hh, kp, hkp, res, hres, ver, hver, rfl⟩
   obtain ⟨h, hhNe, rfl⟩ := F.lsagTagBaseGen_support_elem hh
@@ -877,8 +875,7 @@ theorem succProbability_lsagLinkabilityGame_smallOrder_eq_one (setup : ℕ → P
     Game.succProbability
       (F.lsagLinkabilityGame setup ringSize chalBits (F.lsagSmallOrderLinkAdv chalBits M) n) =
       1 := by
-  refine Game.succProbability_eq_one_iff.mpr ((PMF.map_id _).symm.trans
-    (Probability.PMF.map_eq_pure_iff.mpr fun b hb => ?_))
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
   dsimp only [lsagLinkabilityGame, lsagSmallOrderLinkAdv] at hb
   supp_cases hb with ⟨d, hd, hWord, hh, kp, hkp, res, hres, ver, hver, rfl⟩
   obtain ⟨h, hhNe, rfl⟩ := F.lsagTagBaseGen_support_elem hh

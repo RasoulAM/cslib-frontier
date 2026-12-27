@@ -48,8 +48,8 @@ native instructions) in-place item-buffer routing pass for a single inner node `
 
 ## Main results
 
-* `realizes_routeNodeSliceGen`: parameter-free `Realizes .exact` (`work = 0`) certificate for
-  `routeNodeSliceGenProg`.
+* `realizesBounded_routeNodeSliceGen`: parameter-free `RealizesBounded .exact` (`work = 0`)
+  certificate for `routeNodeSliceGenProg`.
 * `routeNodeSlice_spec`: `Memory.FramedTriple` functional, `SeedEvalReady`-preserving, and
   bitstream-preserving specification for `routeNodeSliceGenProg e` (`cost ≤ 10 * numBuckets +`
   `len * (idCompressorCostBound + routerRoundCostBound + 184)`).
@@ -76,7 +76,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.StepCoordProg
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.TrinomialEvalProg
 open Cslib.Probability
 
-/-! ## Section 1: Environments, Step Program, and `Realizes` Certificates -/
+/-! ## Section 1: Environments, Step Program, and `RealizesBounded` / `Realizes` Certificates -/
 
 /-- Runtime parameter record for routing items in `[lo, lo + len)` of an inner node at level
 `1 ≤ ℓ < depth` and accumulating packed child bucket counts in `cnt`. -/
@@ -226,12 +226,13 @@ private theorem routeItemStep_readTuple_eq {w totalBits cap i : ℕ} {e : RouteI
     ⟨totalBits, hew, hfb1, hfbw, hst, hbd_i, hfit_tb, hfr⟩,
     Nat.pow_le_pow_right Nat.two_pos hfbw⟩
 
-private theorem realizes_routeItemStep :
-    Realizes .exact routeItemStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_routeItemStep :
+    RealizesBounded .exact routeItemStepProg WordEncoding.encode WordEncoding.encode
       RouteItemStepPre (fun _ _ => 0) := by
   unfold routeItemStepProg
-  realize [realizes_readItemTupleGen, realizes_idCompressorGen, realizes_routerRoundGen,
-    realizes_writeItemTupleGen, realizes_readBitsAtGen, realizes_writeBitsAtGen]
+  realize [realizesBounded_readItemTupleGen, realizesBounded_idCompressorGen,
+    realizesBounded_routerRoundGen, realizesBounded_writeItemTupleGen,
+    realizesBounded_readBitsAtGen, realizesBounded_writeBitsAtGen]
   all_goals
     rcases d with ⟨e, i⟩
     obtain ⟨totalBits, cap, he, hce, hlo_len, hi_lt, hbb_w, hmb_eq, hnb_eq,
@@ -261,12 +262,13 @@ private theorem realizes_routeItemStep :
 private def routeItemsLoopProg : (RouteItemsEnv × ℕ) × ℕ → Memory.Prog ℕ
   | ((e, i), fuel) => iterate routeItemStepProg e fuel i
 
-private theorem realizes_routeItemsLoop :
-    Realizes .exact routeItemsLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_routeItemsLoop :
+    RealizesBounded .exact routeItemsLoopProg WordEncoding.encode WordEncoding.encode
       (fun w ((e, i), fuel) s => iterationSafe routeItemStepProg RouteItemStepPre w e fuel i s)
       (fun _ _ => 0) := by
   unfold routeItemsLoopProg
-  exact Realizes.iterate₀ WordEncoding.encode WordEncoding.encode realizes_routeItemStep
+  exact RealizesBounded.iterate₀ WordEncoding.encode WordEncoding.encode
+    realizesBounded_routeItemStep
     fun ⟨_, _⟩ _ => by
       dsimp only [routeItemStepProg]
       prog_cost [memoryCost_readBitsAtGenProg, memoryCost_writeBitsAtGenProg]
@@ -335,14 +337,15 @@ def RouteNodeSlicePre (w : ℕ) : RouteNodeSliceEnv → Memory.State → Prop
     BuildTgtPermLoopPre w ((bt, 0), e.route.len) s₃ ∧
     CyclePermItemsPre w cp s₄
 
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`routeNodeSliceGenProg`. -/
-theorem realizes_routeNodeSliceGen :
-    Realizes .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `routeNodeSliceGenProg`. -/
+theorem realizesBounded_routeNodeSliceGen :
+    RealizesBounded .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
       RouteNodeSlicePre (fun _ _ => 0) := by
   unfold routeNodeSliceGenProg
-  realize [realizes_zeroBucketLoop, realizes_routeItemsLoop, realizes_prefixSumLoop,
-    realizes_buildTgtPermLoop, realizes_cyclePermItemsGen]
+  realize [realizesBounded_zeroBucketLoop, realizesBounded_routeItemsLoop,
+    realizesBounded_prefixSumLoop, realizesBounded_buildTgtPermLoop,
+    realizesBounded_cyclePermItemsGen]
   all_goals
     dsimp only [RouteNodeSlicePre] at h ⊢
     obtain ⟨h0, h1, h2, h3, h4⟩ := h

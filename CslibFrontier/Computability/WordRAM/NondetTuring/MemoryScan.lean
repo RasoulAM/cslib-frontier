@@ -249,15 +249,11 @@ private theorem initMemEvents_filter_time_pos (input : List ℕ) (a t : ℕ) (ht
 private theorem stepMemEvents_time_eq {r : ℕ} (t : ℕ) (ins : Instr .additive r)
     (prev cur : TraceSnap r) (e : MemEvent) (he : e ∈ stepMemEvents t ins prev cur) :
     e.time = t := by
-  cases ins with
-  | op o =>
-    cases o with
-    | load _ _ | store _ _ =>
-      simp only [stepMemEvents, List.mem_singleton] at he
-      subst he
-      rfl
-    | _ => simp [stepMemEvents] at he
-  | _ => simp [stepMemEvents] at he
+  dsimp only [stepMemEvents, rawStepMemEvents] at he
+  split_ifs at he
+  · rw [List.mem_singleton.mp he]
+  · rw [List.mem_singleton.mp he]
+  · simp at he
 
 private theorem stepMemEventsAt_time_eq {r : ℕ} (t : ℕ) (prev cur : TraceSnap r)
     (p : Program .additive r) (e : MemEvent) (he : e ∈ stepMemEventsAt t prev cur 0 p) :
@@ -283,13 +279,18 @@ private theorem stepMemEventsAt_addr_lt {r : ℕ} {w t : ℕ} {prev cur : TraceS
     cases ins with
     | op o =>
       cases o with
-      | load _ _ | store _ _ =>
-        simp only [stepMemEvents, List.mem_singleton] at he
+      | load _ _ =>
+        simp only [stepMemEvents_load, List.mem_singleton] at he
         subst he
-        simp only [checkInstr, Bool.and_eq_true, decide_eq_true_eq, fits_iff] at hchk
+        simp only [checkInstr_load, Bool.and_eq_true, decide_eq_true_eq, fits_iff] at hchk
         exact hchk.1.1
-      | _ => simp [stepMemEvents] at he
-    | _ => simp [stepMemEvents] at he
+      | store _ _ =>
+        simp only [stepMemEvents_store, List.mem_singleton] at he
+        subst he
+        simp only [checkInstr_store, Bool.and_eq_true, decide_eq_true_eq, fits_iff] at hchk
+        exact hchk.1.1
+      | _ => simp at he
+    | _ => simp at he
 
 private theorem traceMemEventsAux_filter_eq {r : ℕ} (p : Program .additive r) :
     ∀ (rest : List (TraceSnap r)) (idx : ℕ) (prev : TraceSnap r) (a t : ℕ),
@@ -447,7 +448,7 @@ private theorem addrFold_trace_prefix {r : ℕ} (p : Program .additive r) (input
       | op o =>
         cases o with
         | load d addrReg =>
-          simp only [stepMemEvents, snapMem, hprev_eq, hp]
+          simp only [stepMemEvents_load, snapMem, hprev_eq, hp]
           by_cases ha_eq : (snaps[t]'hlt_t).regs addrReg = a
           · simp only [List.filter_cons, ha_eq, decide_true, ↓reduceIte, List.filter_nil,
               List.foldl_cons, List.foldl_nil, addrFoldNext, Bool.false_eq_true, hval]
@@ -463,7 +464,7 @@ private theorem addrFold_trace_prefix {r : ℕ} (p : Program .additive r) (input
               List.filter_nil, List.foldl_nil]
             exact ⟨hval, htriv hok_iff (by simp [LoadMatchesAt, hprev_eq, hcur_eq, hp, ha_eq])⟩
         | store addrReg srcReg =>
-          simp only [stepMemEvents, snapMem, hprev_eq, hp]
+          simp only [stepMemEvents_store, snapMem, hprev_eq, hp]
           by_cases ha_eq : (snaps[t]'hlt_t).regs addrReg = a
           · simp only [List.filter_cons, ha_eq, decide_true, ↓reduceIte, List.filter_nil,
               List.foldl_cons, List.foldl_nil, addrFoldNext, Function.update_self]
@@ -472,10 +473,12 @@ private theorem addrFold_trace_prefix {r : ℕ} (p : Program .additive r) (input
               List.filter_nil, List.foldl_nil, Function.update_of_ne (Ne.symm ha_eq)]
             exact ⟨hval, htriv hok_iff (by simp [LoadMatchesAt, hprev_eq, hcur_eq, hp])⟩
         | _ =>
-          simp only [stepMemEvents, List.filter_nil, List.foldl_nil, snapMem, hprev_eq, hp]
+          simp only [stepMemEvents_const, stepMemEvents_copy, stepMemEvents_alu, List.filter_nil,
+            List.foldl_nil, snapMem, hprev_eq, hp]
           exact ⟨hval, htriv hok_iff (by simp [LoadMatchesAt, hprev_eq, hcur_eq, hp])⟩
       | _ =>
-        simp only [stepMemEvents, List.filter_nil, List.foldl_nil, snapMem, hprev_eq, hp]
+        simp only [stepMemEvents_jump, stepMemEvents_branch, stepMemEvents_halt,
+          stepMemEvents_rand, List.filter_nil, List.foldl_nil, snapMem, hprev_eq, hp]
         exact ⟨hval, htriv hok_iff (by simp [LoadMatchesAt, hprev_eq, hcur_eq, hp])⟩
 
 private theorem filter_bucket_addr_eq (events : List MemEvent) (bt a : ℕ) :

@@ -126,6 +126,18 @@ def savedTable (b : ℕ) {m : ℕ} (answers : Fin m → Signature) : Vector (Slo
 def slotAt {m : ℕ} (slots : Vector (Slot b) m) (i : ℕ) : Slot b :=
   if h : i < m then slots[i] else Slot.blank b
 
+/-- An entry is either blank or the compacted result at the requested index.
+The blank case includes missing indices and undemanded results that did not fit. -/
+theorem savedTable_cases {m : ℕ} (b : ℕ) (answers : Fin m → Signature) (i : ℕ) :
+    slotAt (savedTable b answers) i = Slot.blank b ∨
+      ∃ h : i < m, ∃ fit : (answers ⟨i, h⟩).trim.size ≤ b + 1,
+        slotAt (savedTable b answers) i = Slot.save (answers ⟨i, h⟩).trim fit := by
+  by_cases h : i < m
+  · by_cases fit : (answers ⟨i, h⟩).trim.size ≤ b + 1
+    · exact .inr ⟨h, fit, by simp [slotAt, savedTable, h, fit]⟩
+    · exact .inl (by simp [slotAt, savedTable, h, fit])
+  · exact .inl (by simp [slotAt, h])
+
 variable {answers : Fin rs.length → Signature}
 
 theorem savedTable_get (fits : Fits rs b answers) (j : Fin rs.length)

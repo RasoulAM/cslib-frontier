@@ -207,6 +207,17 @@ theorem order_symm (h : Match b b') (i : ℕ) (hi : i < b.data.recipe.fields.len
   b'.order.injective (Fin.ext (by rw [← h.order, Equiv.apply_symm_apply,
     Equiv.apply_symm_apply]))
 
+/-- Matching bundles choose alike by owner number: a value computed from the owner with number
+`i`, or `d` when there is none, is the same for both. -/
+theorem dite_owners_eq (h : Match b b') {Q : Sort*} (f : {u : V // place u = v} → Q) (d : Q)
+    (i : ℕ) :
+    (if hi : i < b.data.recipe.oldOut.length then f (b.owners.symm ⟨i, hi⟩) else d) =
+      if hi : i < b'.data.recipe.oldOut.length then f (b'.owners.symm ⟨i, hi⟩) else d := by
+  have hlen := Bundle.oldOut_length_eq b b'
+  by_cases hi : i < b.data.recipe.oldOut.length
+  · rw [dite_eq_left hi, dite_eq_left (hi.trans_eq hlen), h.owners_symm i hi (hi.trans_eq hlen)]
+  · rw [dite_eq_right hi, dite_eq_right fun h' => hi (h'.trans_eq hlen.symm)]
+
 end Bundle.Match
 
 /-- Identity bundles with the same address order match. -/

@@ -42,10 +42,13 @@ Renfei Zhou, *Dynamic Dictionary with Subconstant Wasted Bits per Key* ([LiLiang
 * `TreeSchedule.SeedAssignment.card_activeAt_one_eq_bucketLoad`,
   `TreeSchedule.SeedAssignment.card_activeAt_succ_succ_eq_bucketLoad`: level-`1` and
   level-`k + 2` active key counts equal parent-router bucket loads.
-* `TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base`: strict-ancestor goodness inside
+* `TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base_ge`,
+  `TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base`: strict-ancestor goodness inside
   a subtree given subtree-local goodness and agreement with a good base assignment outside.
-* `TreeSchedule.SeedAssignment.injOn_primCoordAt_of_ancestorsGood`: injectivity of primary
-  coordinates under strict-ancestor goodness, without top-level cardinality bounds.
+* `TreeSchedule.SeedAssignment.injOn_primCoordAt_of_ancestorsGood`,
+  `TreeSchedule.SeedAssignment.ancestorsGood_invariants_pos`: injectivity of primary coordinates
+  and (for `2 ≤ ℓ`) active-set load bounds from positive strict-ancestor goodness, without
+  top-level cardinality bounds or level-`0` seed goodness.
 * `TreeSchedule.SeedAssignment.card_primSetAt_bounds_of_ancestorsGood`: routed primitive-ID set
   cardinality bounds `[nLow ℓ, nHigh ℓ]` from strict-ancestor goodness.
 * `TreeSchedule.SeedAssignment.load_bounds_of_allGoodSeeds`,
@@ -1119,6 +1122,36 @@ theorem card_activeAt_succ_succ_eq_bucketLoad (seeds : P.SeedAssignment)
   dsimp only [FeistelPerm.bucketLoad]
   rw [hSid_eq, Finset.filter_image]
 
+/-- Strict-ancestor goodness at levels `lo ≤ j < ℓ` for any level-`ℓ` node `v` in
+`InSubtree ℓ₀ u₀` when `s` agrees with `base` at all levels `< ℓ₀`, is good inside
+`InSubtree ℓ₀ u₀` at levels `< ℓ`, and `base` is good along `u₀`'s strict ancestors
+`lo ≤ j < ℓ₀`. -/
+theorem ancestorsGood_of_subtree_and_base_ge {s base : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)} {lo ℓ₀ ℓ : ℕ} (hℓ : ℓ ≤ P.depth)
+    {u₀ : Fin (P.numNodes ℓ₀)} {v : Fin (P.numNodes ℓ)} (hv : P.InSubtree ℓ₀ u₀ ℓ v)
+    (hout : ∀ (j : ℕ) (hj : j < ℓ₀) (w : Fin (P.numNodes j)),
+      s.seed j (hj.le.trans (hv.1.trans hℓ)) w = base.seed j (hj.le.trans (hv.1.trans hℓ)) w)
+    (hsub : ∀ (j : ℕ) (hj : j < ℓ) (w : Fin (P.numNodes j)),
+      P.InSubtree ℓ₀ u₀ j w →
+        P.IsGoodNodeSeed j (s.seed j (hj.le.trans hℓ) w) (s.primSetAt S j (hj.le.trans hℓ) w))
+    (hanc₀ : ∀ (j : ℕ), lo ≤ j → ∀ (hj : j < ℓ₀),
+      P.IsGoodNodeSeed j (base.seed j (hj.le.trans (hv.1.trans hℓ)) (P.ancestorAt hj.le u₀))
+        (base.primSetAt S j (hj.le.trans (hv.1.trans hℓ)) (P.ancestorAt hj.le u₀))) :
+    ∀ (j : ℕ), lo ≤ j → ∀ (hj : j < ℓ),
+      P.IsGoodNodeSeed j (s.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le v))
+        (s.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le v)) := by
+  intro j hlo hj
+  by_cases h0j : ℓ₀ ≤ j
+  · exact hsub j hj (P.ancestorAt hj.le v)
+      ⟨h0j, (P.ancestorAt_trans h0j hj.le v).trans hv.2⟩
+  · have hjlt : j < ℓ₀ := Nat.lt_of_not_ge h0j
+    have htr : P.ancestorAt hj.le v = P.ancestorAt hjlt.le u₀ := by
+      rw [← hv.2, P.ancestorAt_trans hjlt.le hv.1 v]
+    rw [hout j hjlt _,
+      primSetAt_congr_ancestors S (hj.le.trans hℓ) _ fun i hi => hout i (hi.trans hjlt) _,
+      htr]
+    exact hanc₀ j hlo hjlt
+
 /-- Strict-ancestor goodness for any level-`ℓ` node `v` in `InSubtree ℓ₀ u₀` when `s` agrees with
 `base` at levels `< ℓ₀`, is good inside `InSubtree ℓ₀ u₀` at levels `< ℓ`, and `base` is good
 along `u₀`'s strict ancestors `< ℓ₀`. -/
@@ -1135,44 +1168,36 @@ theorem ancestorsGood_of_subtree_and_base {s base : P.SeedAssignment}
         (base.primSetAt S j (hj.le.trans (hv.1.trans hℓ)) (P.ancestorAt hj.le u₀))) :
     ∀ (j : ℕ) (hj : j < ℓ),
       P.IsGoodNodeSeed j (s.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le v))
-        (s.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le v)) := by
-  intro j hj
-  by_cases h0j : ℓ₀ ≤ j
-  · exact hsub j hj (P.ancestorAt hj.le v)
-      ⟨h0j, by rw [P.ancestorAt_trans h0j hj.le v]; exact hv.2⟩
-  · have hjlt : j < ℓ₀ := Nat.lt_of_not_ge h0j
-    have htr : P.ancestorAt hj.le v = P.ancestorAt hjlt.le u₀ := by
-      rw [← hv.2, P.ancestorAt_trans hjlt.le hv.1 v]
-    rw [hout j hjlt _,
-      primSetAt_congr_ancestors S (hj.le.trans hℓ) _ fun i hi => hout i (hi.trans hjlt) _,
-      htr]
-    exact hanc₀ j hjlt
+        (s.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le v)) :=
+  fun j hj => ancestorsGood_of_subtree_and_base_ge (lo := 0) hℓ hv hout hsub
+    (fun i _ hi => hanc₀ i hi) j (Nat.zero_le j) hj
 
-/-- Unpacks strict-ancestor goodness at `(m + 1, u)` into strict-ancestor goodness and node
-goodness at `(m, parentNode m u)`. -/
+/-- Unpacks strict-ancestor goodness from level `lo` at `(m + 1, u)` into strict-ancestor goodness
+and (when `lo ≤ m`) node goodness at `(m, parentNode m u)`. -/
 private theorem ancestorsGood_parent (seeds : P.SeedAssignment) (S : Finset (Fin P.paddedUniv))
-    {m : ℕ} (hℓ : m + 1 ≤ P.depth) (u : Fin (P.numNodes (m + 1)))
-    (hanc : ∀ (j : ℕ) (hj : j < m + 1),
+    {lo m : ℕ} (hℓ : m + 1 ≤ P.depth) (u : Fin (P.numNodes (m + 1)))
+    (hanc : ∀ (j : ℕ), lo ≤ j → ∀ (hj : j < m + 1),
       P.IsGoodNodeSeed j (seeds.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le u))
         (seeds.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le u))) :
-    (∀ (j : ℕ) (hj : j < m),
+    (∀ (j : ℕ), lo ≤ j → ∀ (hj : j < m),
       P.IsGoodNodeSeed j
         (seeds.seed j (hj.le.trans (Nat.le_of_succ_le hℓ)) (P.ancestorAt hj.le (P.parentNode m u)))
         (seeds.primSetAt S j (hj.le.trans (Nat.le_of_succ_le hℓ))
           (P.ancestorAt hj.le (P.parentNode m u)))) ∧
-    P.IsGoodNodeSeed m (seeds.seed m (Nat.le_of_succ_le hℓ) (P.parentNode m u))
-      (seeds.primSetAt S m (Nat.le_of_succ_le hℓ) (P.parentNode m u)) := by
-  refine ⟨fun j hj => ?_, ?_⟩
+    (lo ≤ m → P.IsGoodNodeSeed m (seeds.seed m (Nat.le_of_succ_le hℓ) (P.parentNode m u))
+      (seeds.primSetAt S m (Nat.le_of_succ_le hℓ) (P.parentNode m u))) := by
+  refine ⟨fun j hlo hj => ?_, fun hlm => ?_⟩
   · rw [show P.ancestorAt hj.le (P.parentNode m u) = P.ancestorAt (Nat.le_succ_of_le hj.le) u from
       (P.ancestorAt_succ hj.le u).symm]
-    exact hanc j (Nat.lt_succ_of_lt hj)
-  · simpa using hanc m (Nat.lt_succ_self m)
+    exact hanc j hlo (Nat.lt_succ_of_lt hj)
+  · rw [← P.ancestorAt_le_succ u]
+    exact hanc m hlm (Nat.lt_succ_self m)
 
 /-- Ancestor-local injectivity of primary coordinates and (when `u`'s seed is good) level-`ℓ`
-compressed IDs, independent of top-level set cardinality `#S`. -/
+compressed IDs, independent of top-level set cardinality `#S` and level-`0` seed goodness. -/
 private theorem ancestorsGood_inj_aux (seeds : P.SeedAssignment) (S : Finset (Fin P.paddedUniv)) :
     ∀ (ℓ : ℕ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ)),
-      (∀ (j : ℕ) (hj : j < ℓ),
+      (∀ (j : ℕ), 1 ≤ j → ∀ (hj : j < ℓ),
         P.IsGoodNodeSeed j (seeds.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le u))
           (seeds.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le u))) →
       Set.InjOn (fun x => (seeds.primCoordAt ℓ hℓ x).2) (seeds.activeAt S ℓ hℓ u) ∧
@@ -1187,9 +1212,6 @@ private theorem ancestorsGood_inj_aux (seeds : P.SeedAssignment) (S : Finset (Fi
       fun _ h1 => False.elim (by omega)⟩
   | succ m ih =>
     intro hℓ u_next hanc
-    let u_m := P.parentNode m u_next
-    obtain ⟨hanc_m, hgm⟩ := seeds.ancestorsGood_parent S hℓ u_next hanc
-    have hinj_id_m_opt := (ih (by omega) u_m hanc_m).2 hgm
     cases m with
     | zero =>
       have hinj1 : Set.InjOn (fun x => (seeds.primCoordAt 1 hℓ x).2)
@@ -1198,9 +1220,11 @@ private theorem ancestorsGood_inj_aux (seeds : P.SeedAssignment) (S : Finset (Fi
           (Prod.ext ((mem_activeAt_iff.mp hx).2.trans (mem_activeAt_iff.mp hy).2.symm) hxy)
       exact ⟨hinj1, fun hg1 _ => seeds.injOn_idAt_succ_of_good (k := 0) hℓ hinj1 hg1⟩
     | succ k =>
+      let u_m := P.parentNode (k + 1) u_next
+      obtain ⟨hanc_m, hgm⟩ := seeds.ancestorsGood_parent S hℓ u_next hanc
       have h1_m : 1 ≤ k + 1 := Nat.succ_pos k
       have hlt_m : k + 1 < P.depth := by omega
-      have hinj_id_m := hinj_id_m_opt h1_m
+      have hinj_id_m := (ih hlt_m.le u_m hanc_m).2 (hgm h1_m) h1_m
       have hinj_prim_next : Set.InjOn (fun x => (seeds.primCoordAt (k + 2) hℓ x).2)
           (seeds.activeAt S (k + 2) hℓ u_next) := fun x hx y hy hxy => by
         have hx_m : x ∈ seeds.activeAt S (k + 1) hlt_m.le u_m := by
@@ -1221,7 +1245,43 @@ theorem injOn_primCoordAt_of_ancestorsGood (seeds : P.SeedAssignment)
       P.IsGoodNodeSeed j (seeds.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le u))
         (seeds.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le u))) :
     Set.InjOn (fun x => (seeds.primCoordAt ℓ hℓ x).2) (seeds.activeAt S ℓ hℓ u) :=
-  (seeds.ancestorsGood_inj_aux S ℓ hℓ u hanc).1
+  (seeds.ancestorsGood_inj_aux S ℓ hℓ u fun j _ hj => hanc j hj).1
+
+/-- Positive-ancestor routing invariants at `(ℓ, u)`: whenever every strict ancestor `j` with
+`1 ≤ j < ℓ` satisfies `IsGoodNodeSeed` (without assuming `#S ∈ [nLow 0, nHigh 0]` or level-`0`
+seed goodness), `(primCoordAt ℓ hℓ ·).2` is injective on `activeAt S ℓ hℓ u`,
+`nLow ℓ ≤ #(activeAt S ℓ hℓ u) ≤ nHigh ℓ` holds for `2 ≤ ℓ`, and (if `u`'s seed is good)
+`idAt ℓ` is injective on `activeAt S ℓ hℓ u`. -/
+theorem ancestorsGood_invariants_pos (seeds : P.SeedAssignment) (S : Finset (Fin P.paddedUniv))
+    (ℓ : ℕ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
+    (hanc : ∀ (j : ℕ), 1 ≤ j → ∀ (hj : j < ℓ),
+      P.IsGoodNodeSeed j (seeds.seed j (hj.le.trans hℓ) (P.ancestorAt hj.le u))
+        (seeds.primSetAt S j (hj.le.trans hℓ) (P.ancestorAt hj.le u))) :
+    Set.InjOn (fun x => (seeds.primCoordAt ℓ hℓ x).2) (seeds.activeAt S ℓ hℓ u) ∧
+    (2 ≤ ℓ → P.nLow ℓ ≤ #(seeds.activeAt S ℓ hℓ u) ∧ #(seeds.activeAt S ℓ hℓ u) ≤ P.nHigh ℓ) ∧
+    (P.IsGoodNodeSeed ℓ (seeds.seed ℓ hℓ u) (seeds.primSetAt S ℓ hℓ u) →
+      ∀ h1 : 1 ≤ ℓ, Set.InjOn (seeds.idAt ℓ h1 hℓ) (seeds.activeAt S ℓ hℓ u)) := by
+  obtain ⟨hinj_prim, hinj_id⟩ := seeds.ancestorsGood_inj_aux S ℓ hℓ u hanc
+  refine ⟨hinj_prim, fun h2 => ?_, hinj_id⟩
+  rcases ℓ with _ | _ | k
+  · exact False.elim (by omega)
+  · exact False.elim (by omega)
+  · let u_m := P.parentNode (k + 1) u
+    obtain ⟨hanc_m, hgm'⟩ := seeds.ancestorsGood_parent S hℓ u hanc
+    have hgm := hgm' (Nat.succ_pos k)
+    have hlt_m : k + 1 < P.depth := by omega
+    have hinj_id_m := (seeds.ancestorsGood_inj_aux S (k + 1) hlt_m.le u_m hanc_m).2 hgm
+      (Nat.succ_pos k)
+    rcases hsm : seeds.seed (k + 1) hlt_m.le u_m with _ | ⟨_, idS_m, r_m⟩ | ⟨hge, _⟩
+    · rw [hsm] at hgm
+      have hsL : P.branchBits (k + 1) ≤ P.idBits (k + 1) := by
+        have := P.idBits_step_le (k + 1) (Nat.succ_pos k) hlt_m
+        omega
+      have hcard := seeds.card_activeAt_succ_succ_eq_bucketLoad S hℓ u_m (P.childBranch (k + 1) u)
+        hinj_id_m hsm hsL
+      rw [P.childNodeEquiv_parent_branch] at hcard
+      exact hcard.symm ▸ hgm.2 (P.childBranch (k + 1) u)
+    · exact False.elim (hge hlt_m)
 
 /-- Ancestor-local routing invariants at `(ℓ, u)`: whenever `#S ∈ [nLow 0, nHigh 0]` and every
 strict ancestor `j < ℓ` of `u` satisfies `IsGoodNodeSeed`, `(primCoordAt ℓ hℓ ·).2` is injective on
@@ -1238,34 +1298,18 @@ theorem ancestorsGood_invariants (seeds : P.SeedAssignment) {S : Finset (Fin P.p
       (P.IsGoodNodeSeed ℓ (seeds.seed ℓ hℓ u) (seeds.primSetAt S ℓ hℓ u) →
         ∀ h1 : 1 ≤ ℓ, Set.InjOn (seeds.idAt ℓ h1 hℓ) (seeds.activeAt S ℓ hℓ u)) := by
   intro ℓ hℓ u hanc
-  obtain ⟨hinj_prim, hinj_id⟩ := seeds.ancestorsGood_inj_aux S ℓ hℓ u hanc
+  obtain ⟨hinj_prim, hbds_pos, hinj_id⟩ :=
+    seeds.ancestorsGood_invariants_pos S ℓ hℓ u fun j _ hj => hanc j hj
   refine ⟨hinj_prim, ?_, hinj_id⟩
-  cases ℓ with
-  | zero =>
-    rw [seeds.activeAt_zero S u]
+  rcases ℓ with _ | _ | k
+  · rw [seeds.activeAt_zero S u]
     exact hcard0
-  | succ m =>
-    let u_m := P.parentNode m u
-    obtain ⟨hanc_m, hgm⟩ := seeds.ancestorsGood_parent S hℓ u hanc
-    cases m with
-    | zero =>
-      rcases hs0 : seeds.seed 0 (Nat.zero_le _) u_m with ⟨r₀⟩
-      rw [hs0] at hgm
-      exact (seeds.card_activeAt_one_eq_bucketLoad S u hs0).symm ▸ hgm (P.childBranch 0 u)
-    | succ k =>
-      have hlt_m : k + 1 < P.depth := by omega
-      have hinj_id_m := (seeds.ancestorsGood_inj_aux S (k + 1) hlt_m.le u_m hanc_m).2 hgm
-        (Nat.succ_pos k)
-      rcases hsm : seeds.seed (k + 1) hlt_m.le u_m with _ | ⟨_, idS_m, r_m⟩ | ⟨hge, _⟩
-      · rw [hsm] at hgm
-        have hsL : P.branchBits (k + 1) ≤ P.idBits (k + 1) := by
-          have := P.idBits_step_le (k + 1) (Nat.succ_pos k) hlt_m
-          omega
-        have hcard := seeds.card_activeAt_succ_succ_eq_bucketLoad S hℓ u_m (P.childBranch (k + 1) u)
-          hinj_id_m hsm hsL
-        rw [P.childNodeEquiv_parent_branch] at hcard
-        exact hcard.symm ▸ hgm.2 (P.childBranch (k + 1) u)
-      · exact False.elim (hge hlt_m)
+  · obtain ⟨-, hgm'⟩ := seeds.ancestorsGood_parent (lo := 0) S hℓ u fun j _ hj => hanc j hj
+    have hgm := hgm' (Nat.zero_le 0)
+    rcases hs0 : seeds.seed 0 (Nat.zero_le _) (P.parentNode 0 u) with ⟨r₀⟩
+    rw [hs0] at hgm
+    exact (seeds.card_activeAt_one_eq_bucketLoad S u hs0).symm ▸ hgm (P.childBranch 0 u)
+  · exact hbds_pos (by omega)
 
 /-- Whenever `#S ∈ [nLow 0, nHigh 0]` and every strict ancestor `j < ℓ` of `u` has a good seed on
 `S`, the routed primitive-ID set `seeds.primSetAt S ℓ hℓ u` has cardinality in

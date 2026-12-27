@@ -34,6 +34,7 @@ instruction count on every path through `Cslib.Program.ExecRand.map`.
 * `Cslib.WordRAM.ExecRandBounded.inductionOn`: eliminator splitting primitive steps into checked
   data instructions and uniform draws.
 * `Cslib.WordRAM.ExecRandBounded.toExecRand`: forgets the address frontier to recover `ExecRand`.
+* `Cslib.WordRAM.ExecRandBounded.mono_bound`: weakens the address frontier `L₁` to any `L₂ ≥ L₁`.
 * `Cslib.WordRAM.ExecRandBounded.of_execBoundedExact`: embeds deterministic `ExecBoundedExact` as a
   point-mass randomized execution.
 * `Cslib.WordRAM.ExecRandBounded.seq_of_exec_regOnly`: prepends a register-only deterministic
@@ -197,6 +198,21 @@ theorem toExecRand {w L : ℕ} {c : Code B r} {x : Data r} {m : ProbComp (Data r
     · simpa [evalBoundedRandOp] using he
   simpa using Cslib.Program.ExecRand.map (I := boundedInstructionSet w L B r)
     (J := instructionSet w B r) (op := id) (test := id) (state := id) ops (fun _ _ => Iff.rfl) h
+
+/-- Weaken the address bound `L₁` to any `L₂ ≥ L₁`. -/
+theorem mono_bound {w L₁ L₂ : ℕ} {c : Code B r} {x : Data r} {m : ProbComp (Data r × ℕ)}
+    (hL : L₁ ≤ L₂) (h : ExecRandBounded w L₁ c x m) : ExecRandBounded w L₂ c x m := by
+  induction h with
+  | skip => exact Cslib.Program.ExecRand.skip
+  | op hb ho => exact .op (hb.mono hL) ho
+  | rand hf => exact .rand hf
+  | seq _ _ ih₁ ih₂ => exact Cslib.Program.ExecRand.seq ih₁ ih₂
+  | branch_pos hc _ ih => exact Cslib.Program.ExecRand.branch_pos hc ih
+  | branch_neg hc _ ih => exact Cslib.Program.ExecRand.branch_neg hc ih
+  | loop_exit hc => exact Cslib.Program.ExecRand.loop_exit hc
+  | loop_iter hc _ _ ih₁ ih₂ => exact Cslib.Program.ExecRand.loop_iter hc ih₁ ih₂
+  | loopUntil_exit hc => exact Cslib.Program.ExecRand.loopUntil_exit hc
+  | loopUntil_iter hc _ _ ih₁ ih₂ => exact Cslib.Program.ExecRand.loopUntil_iter hc ih₁ ih₂
 
 /-- Embed a deterministic frontier-bounded execution `ExecBoundedExact` as a point-mass
 `ExecRandBounded`. -/

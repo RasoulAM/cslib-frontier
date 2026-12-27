@@ -24,8 +24,7 @@ abstract states instead of statements about addresses.
 @[expose] public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
-open Cslib.WordRAM.Signed (encode)
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 variable {n m : ℕ}
 
 /-- What the memory represents while the program runs. -/

@@ -29,6 +29,8 @@ these cases using bounded comparisons of the exponents.
 
 * `binEntryExpr_spec`: the bin entry expression is normalized, at most `1 / 2` in absolute value,
   and represents the bin function of the clamped first signal in the output unit.
+* `binEntryExpr_valid`, `plain_binEntryExpr`: with any routing, the bin entry is normalized, at
+  most `1 / 2` in absolute value, and a plain expression.
 -/
 
 public section
@@ -272,6 +274,26 @@ private theorem BinRouting.expr_spec (routing : BinRouting) (m : ℕ)
       rw [NumExpr.eval_compl, NumExpr.eval, hχVal, factor]
       simp only [NumExpr.eval, Nat.cast_add, Nat.cast_one, ite_true]
 
+/-- The argument of a bin entry is normalized and represents the bin argument of the first
+signal. -/
+private theorem binArgExpr_spec (s k : ℕ) {a : RowOutputInput → ℝ} (hx : |a .first| ≤ 1)
+    (hs : max (entryCap concreteParams) 16 ≤ (2 : ℝ) ^ s) :
+    (binArgExpr s concreteParams.k (decide (k = 0))).Valid a ∧
+      (2 : ℝ) ^ s * (binArgExpr s concreteParams.k (decide (k = 0))).eval a =
+        binArgument k (2 ^ s * a .first) := by
+  have hs₁ : (16 : ℚ) ≤ 2 ^ s := by exact_mod_cast (le_max_right _ _).trans hs
+  have hcap : (if decide (k = 0) then concreteParams.k + 1 else 16) ≤ 2 ^ s := by
+    have h := (le_max_left (entryCap concreteParams) (16 : ℝ)).trans hs
+    unfold entryCap at h
+    split
+    exacts [by exact_mod_cast h, by exact_mod_cast hs₁]
+  refine ⟨⟨⟨hcap, by positivity⟩, ⟨by decide, by decide⟩, hx⟩, ?_⟩
+  simp only [binArgExpr, NumExpr.eval, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_zero,
+    Nat.cast_one, zero_div, mul_min_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s),
+    mul_max_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s), mul_zero, binArgument]
+  rw [mul_div_cancel₀ _ (by positivity)]
+  by_cases hk : k = 0 <;> simp [hk, entryCap]
+
 /-- The selected expression equals the plain or copy-routed bin, with enough room in
 the output unit for the clipped-denominator row decoder. -/
 theorem binEntryExpr_spec (s c stage k : ℕ) (symbol : Option (Fin (concreteParams.m + 1)))
@@ -289,18 +311,8 @@ theorem binEntryExpr_spec (s c stage k : ℕ) (symbol : Option (Fin (concretePar
   let x := (2 : ℝ) ^ s * a .first
   let B := max (entryCap concreteParams) 16
   have hs₁ : (16 : ℚ) ≤ 2 ^ s := by exact_mod_cast (le_max_right _ _).trans hs
-  have hcap : (if top then concreteParams.k + 1 else 16) ≤ 2 ^ s := by
-    have h := (le_max_left (entryCap concreteParams) (16 : ℝ)).trans hs
-    unfold entryCap at h
-    split
-    exacts [by exact_mod_cast h, by exact_mod_cast hs₁]
-  have harg : arg.Valid a := ⟨⟨hcap, by positivity⟩, ⟨by decide, by decide⟩, hx⟩
-  have hargVal : (2 : ℝ) ^ s * arg.eval a = binArgument k x := by
-    simp only [arg, binArgExpr, NumExpr.eval, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_zero,
-      Nat.cast_one, zero_div, mul_min_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s),
-      mul_max_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s), mul_zero, binArgument, x]
-    rw [mul_div_cancel₀ _ (by positivity)]
-    by_cases hk : k = 0 <;> simp [top, hk, entryCap]
+  obtain ⟨harg, hargVal⟩ : arg.Valid a ∧ (2 : ℝ) ^ s * arg.eval a = binArgument k x :=
+    binArgExpr_spec s k hx hs
   obtain ⟨hw, hwVal⟩ := binWeightExpr_spec k hs₁ harg
   obtain ⟨hr, hrVal⟩ := routing.expr_spec concreteParams.m hs₁ harg
   let inner := (arg.mul (binWeightExpr s top arg)).mul (routing.expr s concreteParams.m arg)
@@ -319,5 +331,61 @@ theorem binEntryExpr_spec (s c stage k : ℕ) (symbol : Option (Fin (concretePar
     | some j => exact fun _ => copyRoute_mem concreteParams stage j _
   have hmem : binFn concreteParams k route x ∈ Set.Icc 0 B := binFn_mem concreteParams k hroute x
   exact NumExpr.scale_two_pow_spec hinner hinnerVal (by linarith [abs_of_nonneg hmem.1, hmem.2, hc])
+
+/-- **A bin entry with any routing** is normalized and at most `1 / 2` in absolute value. -/
+theorem binEntryExpr_valid (s c k : ℕ) (routing : BinRouting) {a : RowOutputInput → ℝ}
+    (hx : |a .first| ≤ 1) (hs : max (entryCap concreteParams) 16 ≤ (2 : ℝ) ^ s)
+    (hc : 2 * max (entryCap concreteParams) 16 ≤ (2 : ℝ) ^ c) :
+    (binEntryExpr s c concreteParams.k concreteParams.m (decide (k = 0)) routing).Valid a ∧
+      |(binEntryExpr s c concreteParams.k concreteParams.m (decide (k = 0)) routing).eval a| ≤
+        1 / 2 := by
+  have hs₁ : (16 : ℚ) ≤ 2 ^ s := by exact_mod_cast (le_max_right _ _).trans hs
+  obtain ⟨harg, hargVal⟩ := binArgExpr_spec s k hx hs
+  obtain ⟨hw, -⟩ := binWeightExpr_spec k hs₁ harg
+  obtain ⟨hr, -⟩ := routing.expr_spec concreteParams.m hs₁ harg
+  have hcap : (if k = 0 then entryCap concreteParams else 16) ≤
+      max (entryCap concreteParams) 16 := by
+    split
+    exacts [le_max_left _ _, le_max_right _ _]
+  have hcap0 : (0 : ℝ) ≤ if k = 0 then entryCap concreteParams else 16 := by
+    split
+    exacts [by linarith [one_le_entryCap concreteParams], by norm_num]
+  have hb : |binArgument k (2 ^ s * a .first)| ≤ max (entryCap concreteParams) 16 := by
+    unfold binArgument
+    rw [abs_of_nonneg (le_min hcap0 (le_max_left _ _))]
+    exact (min_le_left _ _).trans hcap
+  set arg := binArgExpr s concreteParams.k (decide (k = 0))
+  set wt := binWeightExpr s (decide (k = 0)) arg
+  set rt := routing.expr s concreteParams.m arg
+  have h := NumExpr.scale_two_pow_spec (s := s) (c := c) (x := (arg.mul wt).mul rt)
+    ⟨⟨harg, hw⟩, hr⟩ rfl ?_
+  · exact ⟨h.1, h.2.1⟩
+  simp only [NumExpr.eval, ← mul_assoc, hargVal, abs_mul]
+  calc 2 * |binArgument k (2 ^ s * a .first)| * |wt.eval a| * |rt.eval a|
+      ≤ 2 * max (entryCap concreteParams) 16 * 1 * 1 := by
+        gcongr
+        exacts [NumExpr.abs_eval_le_one hw, NumExpr.abs_eval_le_one hr]
+    _ ≤ 2 ^ c := by linarith
+
+/-- A bin entry is a plain expression. -/
+theorem plain_binEntryExpr (s c rounds copies : ℕ) (top : Bool) (routing : BinRouting) :
+    (binEntryExpr s c rounds copies top routing).Plain fun _ => True := by
+  have harg : (binArgExpr s rounds top).Plain fun _ => True := ⟨trivial, trivial, trivial⟩
+  have hw : (binWeightExpr s top (binArgExpr s rounds top)).Plain fun _ => True := by
+    unfold binWeightExpr
+    split
+    · exact NumExpr.plain_switch _ _ _ harg
+    · exact ⟨by omega, NumExpr.plain_switch _ _ _ harg, NumExpr.plain_switch _ _ _ harg⟩
+  have hr : (routing.expr s copies (binArgExpr s rounds top)).Plain fun _ => True := by
+    cases routing with
+    | unrouted => trivial
+    | uniform => trivial
+    | onlyPrimary _ => trivial
+    | transition p =>
+      have hχ := NumExpr.plain_switch 2 4 s harg
+      cases p
+      · exact ⟨trivial, hχ⟩
+      · exact NumExpr.plain_compl ⟨trivial, hχ⟩
+  exact NumExpr.plain_scale _ ⟨⟨harg, hw⟩, hr⟩
 
 end Cslib.LogSpaceDerandomization.HierarchyParams.H4RankEnvironment

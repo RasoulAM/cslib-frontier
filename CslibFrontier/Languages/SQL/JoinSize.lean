@@ -78,15 +78,12 @@ theorem length_eq_joinSize_filterMap_of_eval_join_eqCols_eq_ok {i : Fin n} {j : 
     (h : (join (Expr.eqCols i j) q₁ q₂).eval D = .ok ts) :
     ts.length = joinSize (rs.filterMap (· i)) (ss.filterMap (· j)) := by
   have h' := congrArg Except.toOption h
-  rw [eval_join, h₁, h₂, Except.ok_bind, Except.ok_bind, Expr.toOption_filterRows] at h'
+  simp only [eval_join, h₁, h₂, Except.ok_bind, Except.toOption_ok, Expr.toOption_filterRows] at h'
   split_ifs at h'
-  · rw [Except.toOption_ok, Option.some.injEq] at h'
-    rw [← h', Row.product, List.filter_map, List.length_map,
-      ← length_filter_product_eq_joinSize_filterMap]
-    refine congrArg List.length (List.filter_congr fun (r, s) _ => decide_eq_decide.mpr ?_)
-    dsimp only
-    rw [Except.toOption_eq_some_iff, Expr.evalTruth_eqCols_eq_ok_true_iff]
-  · exact absurd h' (by simp)
+  rw [← Option.some.inj h', Row.product, List.filter_map, List.length_map,
+    ← length_filter_product_eq_joinSize_filterMap]
+  exact congrArg List.length (List.filter_congr fun (_, _) _ => by
+    simp [Except.toOption_eq_some_iff, Expr.evalTruth_eqCols_eq_ok_true_iff])
 
 /-- **Equijoin row counts are join sizes.** If `q₁` and `q₂` evaluate to `rs` and `ss`, and the
 key columns `i` and `j` hold `NULL` or values of one type `τ`, then the equijoin
@@ -98,11 +95,10 @@ theorem eval_join_eqCols_length_eq_joinSize_filterMap (i : Fin n) (j : Fin m)
     (h₁ : q₁.eval D = .ok rs) (h₂ : q₂.eval D = .ok ss) {τ : SqlType}
     (hrs : ∀ r ∈ rs, (r i).HasType τ) (hss : ∀ s ∈ ss, (s j).HasType τ) :
     ∃ ts, (join (Expr.eqCols i j) q₁ q₂).eval D = .ok ts ∧
-      ts.length = joinSize (rs.filterMap (· i)) (ss.filterMap (· j)) := by
-  have h := eval_join_eq_ok_of_forall (θ := Expr.eqCols i j) h₁ h₂ fun r hr s hs => by
-    rw [Expr.evalTruth_eqCols]
-    exact CmpOp.exists_eval_eq_ok (hrs r hr) (hss s hs)
-  exact ⟨_, h, length_eq_joinSize_filterMap_of_eval_join_eqCols_eq_ok h₁ h₂ h⟩
+      ts.length = joinSize (rs.filterMap (· i)) (ss.filterMap (· j)) :=
+  let h := eval_join_eq_ok_of_forall (θ := Expr.eqCols i j) h₁ h₂ fun r hr s hs =>
+    Expr.evalTruth_eqCols i j r s ▸ CmpOp.exists_eval_eq_ok (hrs r hr) (hss s hs)
+  ⟨_, h, length_eq_joinSize_filterMap_of_eval_join_eqCols_eq_ok h₁ h₂ h⟩
 
 /-- **Equijoin row counts with `NULL` as a value.** Under the hypotheses of
 `Query.eval_join_eqCols_length_eq_joinSize_filterMap`, if one of the inputs has no `NULL` key,
@@ -116,11 +112,10 @@ theorem eval_join_eqCols_length_eq_joinSize (i : Fin n) (j : Fin m)
     ∃ ts, (join (Expr.eqCols i j) q₁ q₂).eval D = .ok ts ∧
       ts.length = joinSize (rs.map (· i)) (ss.map (· j)) := by
   obtain ⟨ts, h, hlen⟩ := eval_join_eqCols_length_eq_joinSize_filterMap i j h₁ h₂ hrs hss
-  refine ⟨ts, h, ?_⟩
-  rw [hlen, ← length_filter_product_eq_joinSize_filterMap, ← length_filter_product_eq_joinSize]
-  refine congrArg List.length (List.filter_congr fun (r, s) hrs' => decide_eq_decide.mpr ?_)
-  obtain ⟨hr, hs⟩ := List.mem_product.mp hrs'
-  have hne : r i ≠ none ∨ s j ≠ none := hnull.imp (· r hr) (· s hs)
+  refine ⟨ts, h, hlen.trans ?_⟩
+  rw [← length_filter_product_eq_joinSize_filterMap, ← length_filter_product_eq_joinSize]
+  refine congrArg List.length (List.filter_congr fun (r, s) hrs' => ?_)
+  have hne := hnull.imp (· r (List.mem_product.mp hrs').1) (· s (List.mem_product.mp hrs').2)
   cases hri : r i <;> cases hsj : s j <;> simp_all [eq_comm]
 
 /-- **Equijoin row counts for well-typed inputs.** On a conforming instance, if `q₁` and `q₂` are

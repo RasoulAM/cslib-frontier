@@ -17,6 +17,7 @@ import CslibFrontier.Tactic.NatDegree
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.Polynomial.Eval.SMul
+import Mathlib.Algebra.Polynomial.Expand
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -585,12 +586,8 @@ private theorem coeff_even_odd_decomp (f₀ f₁ : F[X]) (e : ℕ) (b : Bool) :
       if b then f₁.coeff e else f₀.coeff e := by
   have hcomp (g : F[X]) (k : ℕ) :
       (g.comp (X ^ 2)).coeff k = if k % 2 = 0 then g.coeff (k / 2) else 0 := by
-    rw [Polynomial.comp_eq_sum_left, Polynomial.sum_def, Polynomial.finsetSum_coeff]
-    simp only [Polynomial.coeff_C_mul, ← pow_mul, Polynomial.coeff_X_pow]
-    split_ifs with hk
-    · rw [Finset.sum_eq_single (k / 2) (fun m _ hne => by rw [ite_eq_right (by omega), mul_zero])
-        (fun h => by simp [Polynomial.notMem_support_iff.1 h]), ite_eq_left (by omega), mul_one]
-    · exact Finset.sum_eq_zero fun m _ => by rw [ite_eq_right (by omega), mul_zero]
+    rw [← Polynomial.expand_eq_comp_X_pow, Polynomial.coeff_expand two_pos]
+    simp only [Nat.dvd_iff_mod_eq_zero]
   cases b with
   | false =>
     rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true, add_zero,

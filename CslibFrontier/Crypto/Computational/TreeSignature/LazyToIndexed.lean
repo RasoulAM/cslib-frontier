@@ -843,8 +843,9 @@ private theorem win_implies_any_plantedWin (S : IndexedSignatureScheme) (depth :
     ne_eq, List.contains_iff_mem, beq_iff_eq] at hwin
   rcases hdec : signatureDecoder.decode sigStar with ⟨leaf, certs, last⟩
   obtain ⟨⟨_, hfresh⟩, hver⟩ := hwin
-  simp only [verify, keyDecoder.decode_enc, hdec, Bool.and_eq_true, beq_iff_eq] at hver
-  obtain ⟨⟨⟨hleafLen, hcertsLen⟩, hchainOk⟩, hlastOk⟩ := hver
+  simp only [verify, keyDecoder.decode_enc, hdec, beq_self_eq_true, Bool.true_and,
+    Bool.and_eq_true, beq_iff_eq] at hver
+  obtain ⟨⟨⟨⟨_, hleafLen⟩, hcertsLen⟩, hchainOk⟩, hlastOk⟩ := hver
   set pk₀ := (keys.getD 0 ([], [])).1
   obtain ⟨hchainPk, hchainAll⟩ := foldl_verifyStep_spec S true pk₀ leaf.dropLast certs
     (by rw [List.length_dropLast, hleafLen]; omega)

@@ -20,7 +20,7 @@ greatest durations that start at one time-point of the current network (`rowProg
 public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 variable {n m w ws M : ℕ} {σ : St n m} {s : Memory.State}
 
 private theorem rowReq_loop (h : Holds w ws σ s) (x : Fin n) :

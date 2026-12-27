@@ -633,7 +633,7 @@ theorem canonical_slotDecodeLayout
       descFieldBits_le := hfbw
       desc_bd := (desc_row_le_forest h le_rfl).trans hfbo_tb
       extTab_bd := (canonical_extTab_end_le_forest h).trans hfbo_tb
-      rootU1_lt := hru
+      rootU1_lt := lt_rootPoolEnv_numRoots (fe := (canonicalTreeLayout h w base).fe) hru
       fit_totalBits := hfit_tb
       streamEnd_le_frontier := hv_rf.frontier_le }
 
@@ -671,7 +671,8 @@ theorem decodePoolSlotOff_lowBits_of_rep
       (valLowBitsOf h) w mem = vals u sExt % 2 ^ valLowBitsOf h := by
   have hvb_w : Nat.clog 2 (canonicalSchedule h).valBound ≤ w :=
     Nat.clog_le_of_le_pow ((canonicalSchedule_valBound h).trans_le hV)
-  obtain ⟨_, hrd, _⟩ := poolSlotOf_spec hrep hu hsExt
+  obtain ⟨_, hrd, _⟩ := poolSlotOf_spec hrep
+    (lt_rootPoolEnv_numRoots (fe := (canonicalTreeLayout h w base).fe) hu) hsExt
   exact (readBitsAt_low_bits (valLowBitsOf_le h).1 hvb_w).trans
     (congrArg (· % 2 ^ valLowBitsOf h) hrd)
 
@@ -824,7 +825,7 @@ private theorem poolSlot_bounds {U V n R p_min q_min p_max q_max w base rootU1 s
   let fe := (canonicalTreeLayout h w base).fe
   obtain ⟨h1, h2, h3, h4, h5, hsum, _⟩ := rootOff_le fe
   have hps : poolSlotOf (rootPoolEnv fe) mem rootU1 sl < fe.poolCap :=
-    (poolSlotOf_spec hpool hru hsl).1
+    (poolSlotOf_spec hpool (lt_rootPoolEnv_numRoots (fe := fe) hru) hsl).1
   have hstep : poolSlotOf (rootPoolEnv fe) mem rootU1 sl * fe.valBits + fe.valBits ≤
       fe.poolCap * fe.valBits := StrideOmega.mul_add_le_of_lt hps
   have hlv : valLowBitsOf h ≤ fe.valBits := (valLowBitsOf_le h).1
@@ -1039,7 +1040,8 @@ private theorem decode_canonical
   have hdep : dec.depth = P.depth := rfl
   rcases hcode with ⟨hℓ1, sl, hsl, rfl⟩ | ⟨ℓ, r, sl, h2, h0ℓ, hℓd, hr, hsl, rfl⟩ |
       ⟨r, sl, hr, hsl, rfl⟩ | ⟨h2₀, idx, hidx, rfl⟩
-  · have htc : counts rootU1 ≤ P.tableCap 1 := (hpool.root_bounds rootU1 hru).1
+  · have htc : counts rootU1 ≤ P.tableCap 1 := (hpool.root_bounds rootU1
+      (lt_rootPoolEnv_numRoots (fe := (canonicalTreeLayout h w base).fe) hru)).1
     obtain ⟨hs_eq, _, hℓ_eq⟩ := slotCode_packSlotCode (ℓ := 1) (Nat.two_pow_pos qB)
       ((hsl.trans_le (hcnt1.trans htc)).trans (hparts.tableCap_lt 1 (by omega) hd2))
     refine .pool sl hsl (Or.inl ⟨hℓ1, rfl⟩) ?_
@@ -1199,10 +1201,11 @@ theorem validActiveSlotCode_and_bounds_of_canonical
     have htb : decodeSlotOff dec mem code + valLowBitsOf h < layoutTotalBits h :=
       lt_of_eq_of_lt (congrArg (· + valLowBitsOf h) hoff)
         (hhi.trans_lt (hro.pay_sl.trans_lt hro.sl_lt_tb))
-    have hpv := poolSlotValid_of_rep hpool hru (hsl.trans_le hcnt1)
+    have hru_p := lt_rootPoolEnv_numRoots (fe := (canonicalTreeLayout h w base).fe) hru
+    have hpv := poolSlotValid_of_rep hpool hru_p (hsl.trans_le hcnt1)
     refine ⟨?_, hlo.trans_eq hoff.symm, htb⟩
     rcases hsrc with ⟨hℓ1, rfl⟩ | ⟨_, idx, hidx, hje, hse, rfl⟩
-    · have htc : counts rootU1 ≤ P.tableCap 1 := (hpool.root_bounds rootU1 hru).1
+    · have htc : counts rootU1 ≤ P.tableCap 1 := (hpool.root_bounds rootU1 hru_p).1
       obtain ⟨hs_eq, _, hℓ_eq⟩ := slotCode_packSlotCode (qB := dec.shiftBits) (ℓ := 1)
         (Nat.two_pow_pos _)
         ((hsl.trans_le (hcnt1.trans htc)).trans (hparts.tableCap_lt 1 (by omega) P.two_le_depth))
@@ -1304,11 +1307,12 @@ theorem decodeSlotOff_disj_of_canonical_ne
     rcases hd₂ with ⟨s₂, hs₂, hsrc₂, ho₂⟩ | ⟨j₂, u₂, s₂, h2₂, hj₂, hu₂, hs₂, hsrc₂, ho₂⟩ |
       ⟨r₂, s₂, _, hs₂, rfl, ho₂⟩ <;>
     rw [ho₁, ho₂]
-  · obtain ⟨_, _, hinj⟩ := poolSlotOf_spec hpool hru (hs₁.trans_le hcnt1)
+  · have hru_p := lt_rootPoolEnv_numRoots (fe := (canonicalTreeLayout h w base).fe) hru
+    obtain ⟨_, _, hinj⟩ := poolSlotOf_spec hpool hru_p (hs₁.trans_le hcnt1)
     refine strided_disj (b := pe.valPoolBitOff) (i := poolSlotOf pe mem rootU1 s₁)
       (j := poolSlotOf pe mem rootU1 s₂) (s := pe.valBits) (o := 0) (fun he => ?_)
       ((Nat.zero_add _).trans_le (valLowBitsOf_le h).1)
-    obtain rfl : s₁ = s₂ := (hinj rootU1 s₂ hru (hs₂.trans_le hcnt1) he).2
+    obtain rfl : s₁ = s₂ := (hinj rootU1 s₂ hru_p (hs₂.trans_le hcnt1) he).2
     rcases hsrc₁ with ⟨_, rfl⟩ | ⟨_, i₁, hi₁, hj₁, hs₁', rfl⟩ <;>
       rcases hsrc₂ with ⟨_, rfl⟩ | ⟨_, i₂, hi₂, hj₂, hs₂', rfl⟩
     · exact hne rfl

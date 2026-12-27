@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.De
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Languages.Probabilistic.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -34,16 +33,17 @@ To sign `msg`, the signer checks that `msg` has length `n` (returning `[]` other
 `SignatureScheme`'s `n`-bit message space), samples a uniform leaf `a₁ ⋯ a_d`, and certifies the
 path: the node `a₁ ⋯ a_{i-1}` signs the public key of its child `a₁ ⋯ a_i` at index `a_i` for
 `i < d`, and the node `a₁ ⋯ a_{d-1}` signs `msg` at index `a_d`. The signature is the leaf, the
-`d - 1` certified child keys with their signatures, and the final signature. Verification
-recomputes the chain from the root, checking that the leaf has length `depth n` and the chain
-`depth n - 1` certificates. The public key is `(n, root public key)` and the secret key `(n, k)`
-with `k` uniform of length `keyLen n`.
+`d - 1` certified child keys with their signatures, and the final signature. Verification checks
+canonical framing of the public key and signature, then recomputes the chain from the root,
+checking that the leaf has length `depth n` and the chain `depth n - 1` certificates. The public
+key is `(n, root public key)` and the secret key `(n, k)` with `k` uniform of length `keyLen n`.
 
 The scheme differs from Fig. 14.7 in four labelled ways: the root key pair is derived from `k`
 like every other node, rather than sampled by key generation and stored in the secret key; the
 tree is binary, using only the indices `0` and `1` of the indexed scheme; the public key carries
 `n`, from which verification fixes the depth, which the source leaves to global parameters; and
-verification checks the leaf length and the certificate count explicitly. The coins of a node's
+verification checks canonical public-key and signature framing, the leaf length, and the
+certificate count explicitly. The coins of a node's
 signature depend on the node and the index only, not on what is signed.
 
 The coin function is a parameter with a polynomial-time certificate. This module provides the
@@ -178,14 +178,15 @@ public key, and move to the child. -/
 def verifyStep : Bool × List Bool → Bool × (List Bool × List Bool) → Bool × List Bool
   | (ok, pk), (bit, childPk, sig) => (ok && S.verify pk bit.toNat childPk sig, childPk)
 
-/-- Verification: the leaf has length `depth n` with `depth n - 1` certificates, the certificates
-chain from the root along the leaf's prefix, and the last certified key signs `msg` at the leaf's
-last bit. -/
+/-- Verification: the public key and signature have canonical framing, the leaf has length
+`depth n` with `depth n - 1` certificates, the certificates chain from the root along the leaf's
+prefix, and the last certified key signs `msg` at the leaf's last bit. -/
 def verify (pk msg sig : List Bool) : Bool :=
   let p := keyDecoder.decode pk
   let (leaf, certs, last) := signatureDecoder.decode sig
   let r := (leaf.dropLast.zip certs).foldl (verifyStep S) (true, p.2)
-  (leaf.length == depth p.1) && (certs.length + 1 == depth p.1) && r.1 &&
+  (encProd encUnary encBits p == pk) && (encodeSignature leaf certs last == sig) &&
+    (leaf.length == depth p.1) && (certs.length + 1 == depth p.1) && r.1 &&
     S.verify r.2 (leaf.getLastD false).toNat msg last
 
 /-! ### Completeness -/
@@ -517,6 +518,16 @@ theorem computableInPolyTime_verify :
   have _ := keyDecoder.computableInPolyTime
   have _ := signatureDecoder.computableInPolyTime
   have _ := S.verify_polyTime
+  have _ : ComputableInPolyTime
+      (fun w : List Bool => encProd encUnary encBits (keyDecoder.decode w))
+      encBits encBits :=
+    ComputableInPolyTime.encoding_comp keyDecoder.computableInPolyTime
+  have _ : ComputableInPolyTime
+      (fun w : List Bool =>
+        encProd encBits (encProd (encList (encProd encBits encBits)) encBits)
+          (signatureDecoder.decode w))
+      encBits encBits :=
+    ComputableInPolyTime.encoding_comp signatureDecoder.computableInPolyTime
   let E := encProd encBits (encProd encBits encBits)
   have hr : ComputableInPolyTime
       (fun p : List Bool × List Bool × List Bool =>
@@ -529,7 +540,7 @@ theorem computableInPolyTime_verify :
         (signatureDecoder.decode p.2.2).1.getLastD false) E encBool := by
     simp only [List.getLastD_eq_getLast?, List.getLast?_eq_getElem?, ← List.getD_eq_getElem?_getD]
     polytime
-  simp only [verify, List.dropLast_eq_take, ← chainCheck.eq_def]
+  simp only [verify, encodeSignature, List.dropLast_eq_take, ← chainCheck.eq_def]
   polytime
 
 end Efficiency

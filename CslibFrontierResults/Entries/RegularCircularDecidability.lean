@@ -28,7 +28,11 @@ register_result "regular-circular-code-decidability" where
     Cslib.Language.isCircularCode_accepts_iff,
     Cslib.Language.isUniformlySynchronousCode_accepts_iff_of_finite
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-22829 at commit \
+    4cdb439ea7 (the merged head of #22829) against JurgensenKonstantinidis1997 (first edition, \
+    Vol. 1, Ch. 8; scan SHA-256 10c9ada5…a83bab), from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/22829#issuecomment-8090067535)."
   scope := "For any Mathlib DFA M over a finite alphabet with finitely many states, decidable \
     state equality and decidable acceptance, the computable instance \
     Cslib.Language.instDecidableIsCircularCodeAccepts decides IsCircularCode M.accepts \

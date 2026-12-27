@@ -21,8 +21,8 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024], Sect
 Algorithm 4, `arXiv:2310.20536v1`). Provides parameter-free (`¬ReadsWidth`) read-only `Memory.Prog`
 builders assembling the runtime environments for leaf compression (`CompressLeafEnv`), inner and
 leaf node-seed rejection sampling (`NodeSeedTrialInput`), and inner slice routing
-(`RouteNodeSliceEnv`), paired with `Realizes .exact` certificates (`work = 0`) and canonical
-`Memory.FramedTriple` specifications against `LevelDescTableRep`.
+(`RouteNodeSliceEnv`), paired with `RealizesBounded .exact` and `Realizes .exact` certificates
+(`work = 0`) and canonical `Memory.FramedTriple` specifications against `LevelDescTableRep`.
 
 ## Main definitions
 
@@ -40,16 +40,18 @@ leaf node-seed rejection sampling (`NodeSeedTrialInput`), and inner slice routin
 
 ## Main results
 
-* `realizes_prepCompressLeaf`, `prepCompressLeaf_spec`: `Realizes .exact` certificate and canonical
-  `LevelDescTableRep` specification (`cost ≤ 144`, read-only `∅`) for `prepCompressLeafProg`.
-* `realizes_prepNodeSeedLeaf`, `prepNodeSeedLeaf_spec`: `Realizes .exact` certificate and canonical
-  `LevelDescTableRep` specification (`cost ≤ 96`, read-only `∅`) for `prepNodeSeedLeafProg`.
-* `realizes_prepNodeSeedInner`, `prepNodeSeedInner_spec`: `Realizes .exact` certificate and
-  canonical `LevelDescTableRep` specification (`cost ≤ 144`, read-only `∅`) for
-  `prepNodeSeedInnerProg`.
-* `realizes_prepRouteNodeSlice`, `prepRouteNodeSlice_spec`: `Realizes .exact` certificate and
-  canonical `LevelDescTableRep` specification (`cost ≤ 192`, read-only `∅`) for
-  `prepRouteNodeSliceProg`.
+* `realizesBounded_prepCompressLeaf`, `prepCompressLeaf_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
+  specification (`cost ≤ 144`, read-only `∅`) for `prepCompressLeafProg`.
+* `realizesBounded_prepNodeSeedLeaf`, `prepNodeSeedLeaf_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
+  specification (`cost ≤ 96`, read-only `∅`) for `prepNodeSeedLeafProg`.
+* `realizesBounded_prepNodeSeedInner`, `prepNodeSeedInner_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
+  specification (`cost ≤ 144`, read-only `∅`) for `prepNodeSeedInnerProg`.
+* `realizesBounded_prepRouteNodeSlice`, `prepRouteNodeSlice_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
+  specification (`cost ≤ 192`, read-only `∅`) for `prepRouteNodeSliceProg`.
 
 ## References
 
@@ -388,11 +390,12 @@ private theorem canonical_inner_setup {P : TreeSchedule}
   (let res := (Memory.spec 0).clientResult s (resolveSeedBaseProg ⟨d.cfg, d.j, d.useAlt⟩)
    Fits w (res.seedBaseOff + d.curNode * res.desc.nodeHashSeedBits))
 
-/-- Parameter-free `Realizes .exact` certificate for `prepCompressLeafProg`. -/
-theorem realizes_prepCompressLeaf :
-    Realizes .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`prepCompressLeafProg`. -/
+theorem realizesBounded_prepCompressLeaf :
+    RealizesBounded .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
       PrepCompressLeafPre (fun _ _ => 0) := by
-  realize [realizes_resolveSeedBase, realizes_readLevelDescGen]
+  realize [realizesBounded_resolveSeedBase, realizesBounded_readLevelDescGen]
   all_goals
     obtain ⟨h1, hrm_p, hfit_nb⟩ := h
     obtain ⟨_, hw5, hfit_st, _, _, _⟩ := levelDescAccessPre_word_bounds hrm_p.1
@@ -507,11 +510,12 @@ theorem prepCompressLeaf_spec {P : TreeSchedule} {n_clmul w totalBits : ℕ}
    Fits w (2 ^ ((res.desc.idBits + 3) / 4) * d.cfg.ptrBits + w) ∧
    Fits w (res.seedBaseOff + d.curNode * res.desc.nodeHashSeedBits))
 
-/-- Parameter-free `Realizes .exact` certificate for `prepNodeSeedLeafProg`. -/
-theorem realizes_prepNodeSeedLeaf :
-    Realizes .exact prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`prepNodeSeedLeafProg`. -/
+theorem realizesBounded_prepNodeSeedLeaf :
+    RealizesBounded .exact prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedLeafPre (fun _ _ => 0) := by
-  realize [realizes_resolveSeedBase]
+  realize [realizesBounded_resolveSeedBase]
   all_goals
     obtain ⟨hrm_p, hfit_it, hrad_w, hfit_rc, hfit_nb⟩ := h
     obtain ⟨hw_eq, hw5, hfit_st, _, hdiv4, hpw⟩ := levelDescAccessPre_word_bounds hrm_p.1
@@ -654,11 +658,13 @@ theorem prepNodeSeedLeaf_spec {P : TreeSchedule} {n_clmul w totalBits : ℕ}
    res.desc.branchBits < w ∧
    Fits w (res.seedBaseOff + d.curNode * res.desc.nodeHashSeedBits + res.desc.idSeedBits))
 
-/-- Parameter-free `Realizes .exact` certificate for `prepNodeSeedInnerProg`. -/
-theorem realizes_prepNodeSeedInner :
-    Realizes .exact prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`prepNodeSeedInnerProg`. -/
+theorem realizesBounded_prepNodeSeedInner :
+    RealizesBounded .exact prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedInnerPre (fun _ _ => 0) := by
-  realize [realizes_resolveSeedBase, realizes_readLevelDescGen, realizes_buildStepCoordGen]
+  realize [realizesBounded_resolveSeedBase, realizesBounded_readLevelDescGen,
+    realizesBounded_buildStepCoordGen]
   all_goals
     obtain ⟨hrm_p, hnx_p, hfit_it, hbc_p, hrad_w, hfit_rc, hbb_w, hfit_id⟩ := h
     obtain ⟨hw_eq, hw5, hfit_st, hfj1, hdiv4, hpw⟩ := levelDescAccessPre_word_bounds hnx_p
@@ -809,11 +815,13 @@ theorem prepNodeSeedInner_spec {P : TreeSchedule}
    Fits w (d.curNode * 2 ^ res.desc.branchBits) ∧
    Fits w (res.seedBaseOff + d.curNode * res.desc.nodeHashSeedBits + res.desc.idSeedBits))
 
-/-- Parameter-free `Realizes .exact` certificate for `prepRouteNodeSliceProg`. -/
-theorem realizes_prepRouteNodeSlice :
-    Realizes .exact prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`prepRouteNodeSliceProg`. -/
+theorem realizesBounded_prepRouteNodeSlice :
+    RealizesBounded .exact prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
       PrepRouteNodeSlicePre (fun _ _ => 0) := by
-  realize [realizes_resolveSeedBase, realizes_readLevelDescGen, realizes_buildStepCoordGen]
+  realize [realizesBounded_resolveSeedBase, realizesBounded_readLevelDescGen,
+    realizesBounded_buildStepCoordGen]
   all_goals
     obtain ⟨h1, hrm_p, hnx_p, hbc_p, hbb_w, hid_w, hfbc, hfit_id⟩ := h
     obtain ⟨_, hw5, hfit_st, hfj1, _, _⟩ := levelDescAccessPre_word_bounds hnx_p

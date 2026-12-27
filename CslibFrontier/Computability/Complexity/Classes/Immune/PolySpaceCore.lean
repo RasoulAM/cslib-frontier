@@ -52,6 +52,9 @@ cores for `PSPACE` (`Cslib.Complexity.isPolySpaceCore_iff_isComplexityCore`):
   contained in `A` or in its complement, deciding `B` first and answering the constant bit on `B`
   yields a decider of `A` running in polynomial space on `B`.
 
+No machine decides an undecidable set, so `IsPolySpaceCore enc A X` holds vacuously for every `X`
+when `¬ IsDecidable A enc`; the second direction needs decidability.
+
 Because `PSPACE enc` is countable (`Cslib.Complexity.countable_PSPACE`), contains all finite sets,
 and is closed under union and complement, every problem outside `PSPACE enc` has an infinite proper
 `PSPACE`-complexity core (`Cslib.Complexity.notMem_PSPACE_iff_exists_infinite_isPolySpaceCore`).
@@ -223,7 +226,11 @@ variable {β : Type} {enc : β ↪ List Bool} {A X : Set β}
 
 /-- `X` is a **polynomial-space complexity core** of `A`: for every machine with a binary alphabet
 and finitely many states deciding `A`, and every polynomially bounded `s`, the machine stays within
-`s (enc x).length` work-tape cells on only finitely many `x ∈ X`. -/
+`s (enc x).length` work-tape cells on only finitely many `x ∈ X`.
+
+When `¬ IsDecidable A enc`, no machine decides `A`, so `IsPolySpaceCore enc A X` holds vacuously
+for every `X`; use `IsComplexityCore (PSPACE enc) A X` for a class-level core notion that remains
+non-vacuous on undecidable `A`. -/
 def IsPolySpaceCore (enc : β ↪ List Bool) (A X : Set β) : Prop :=
   ∀ (k : ℕ) (State : Type) [Finite State] (tm : MultiTapeTM k Bool State),
     (∀ a, tm.Computes (enc a) [indicator A a]) → ∀ s : ℕ → ℕ, PolynomiallyBounded s →
@@ -513,26 +520,33 @@ theorem exists_mem_EXPSPACE_infinite_isDecidable_isPolySpaceCore :
     exists_infinite_isDecidable_isPolySpaceCore (isDecidable_of_mem_EXPSPACE hA) hnotPS
   exact ⟨A, hA, X, hXA, hinf, hdec, hcore⟩
 
-/-- **Problems hard for `EXPSPACE` have infinite proper polynomial-space complexity cores**, since
-`PSPACE ⊊ EXPSPACE` and `PSPACE` is closed under polynomial-time reductions. -/
+/-- **Problems hard for `EXPSPACE` have infinite proper polynomial-space complexity cores** that
+are also non-vacuous complexity cores for `PSPACE` (even if `A` is undecidable, where
+`IsPolySpaceCore` alone holds vacuously), since `PSPACE ⊊ EXPSPACE` and `PSPACE` is closed under
+polynomial-time reductions. -/
 theorem PolyTimeHard.exists_infinite_isPolySpaceCore_EXPSPACE {β : Type} {enc : β ↪ List Bool}
     {A : Set β} (h : PolyTimeHard @EXPSPACE enc A) :
-    ∃ X ⊆ A, X.Infinite ∧ IsPolySpaceCore enc A X :=
-  notMem_PSPACE_iff_exists_infinite_isPolySpaceCore.mp fun hA =>
+    ∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (PSPACE enc) A X ∧ IsPolySpaceCore enc A X := by
+  obtain ⟨X, hXA, hX, hcore⟩ := notMem_PSPACE_iff_exists_infinite_isComplexityCore.mp fun hA =>
     let ⟨_, hB, hBPS⟩ := Set.exists_of_ssubset PSPACE_ssubset_EXPSPACE
     hBPS ((h encBits _ hB).mem_PSPACE hA)
+  exact ⟨X, hXA, hX, hcore, hcore.isPolySpaceCore⟩
 
 /-- **Under `P ≠ PSPACE`, every `PSPACE`-hard problem has an infinite proper polynomial-time
-complexity core.** -/
+complexity core** that is also a non-vacuous complexity core for `P` (even if `A` is undecidable,
+where `IsPolyTimeCore` alone holds vacuously). -/
 theorem PSPACEHard.exists_infinite_isPolyTimeCore_of_P_ne_PSPACE {β : Type} {enc : β ↪ List Bool}
     {A : Set β} (h : PSPACEHard enc A) (hne : P encBits ≠ PSPACE encBits) :
-    ∃ X ⊆ A, X.Infinite ∧ IsPolyTimeCore enc A X :=
-  notMem_P_iff_exists_infinite_isPolyTimeCore.mp fun hA =>
+    ∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (P enc) A X ∧ IsPolyTimeCore enc A X := by
+  obtain ⟨X, hXA, hX, hcore⟩ := exists_infinite_isComplexityCore_P_subset fun hA =>
     hne (P_subset_PSPACE.antisymm fun B hB => (h encBits B hB).mem_P hA)
+  exact ⟨X, hXA, hX, hcore, hcore.isPolyTimeCore⟩
 
 /-- **Under `P ≠ PSPACE`, `TQBF` has an infinite proper polynomial-time complexity core.** -/
 theorem TQBF.exists_infinite_isPolyTimeCore_of_P_ne_PSPACE (hne : P encBits ≠ PSPACE encBits) :
     ∃ X ⊆ TQBF, X.Infinite ∧ IsPolyTimeCore encQBF TQBF X :=
-  TQBF_pspaceHard.exists_infinite_isPolyTimeCore_of_P_ne_PSPACE hne
+  let ⟨X, hXA, hX, _, hcore⟩ :=
+    TQBF_pspaceHard.exists_infinite_isPolyTimeCore_of_P_ne_PSPACE hne
+  ⟨X, hXA, hX, hcore⟩
 
 end Cslib.Complexity

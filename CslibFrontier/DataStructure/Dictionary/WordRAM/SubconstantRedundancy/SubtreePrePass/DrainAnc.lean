@@ -1095,7 +1095,8 @@ private theorem drainLocateRoot_spec {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h)
   have hs_cnt := ((rootMapPrefix_eq_some_iff (hcore_b.key_inj u₁.val hu₁)).mp hmap).1
   have hs_tc := hs_cnt.trans_le (rootCount_le_tc hcore_b hu₁)
   have hs_cp := hs_cnt.trans_le hctx.cnt_le
-  obtain ⟨_, hrd_b, _⟩ := poolSlotOf_spec hcore_b.pool hu₁
+  have hu₁_p := lt_rootPoolEnv_numRoots hu₁
+  obtain ⟨_, hrd_b, _⟩ := poolSlotOf_spec hcore_b.pool hu₁_p
     (by simpa only [rootCountsOf, ite_eq_left hu₁] using hs_cnt)
   have hv_eq := (hctx.vals_agree sExt hs_cnt).trans (hrd_b.trans hv_b)
   have hsl_rep := validRootSlice_toBTreeSliceRep u₁.val hcore_b.fe_eq
@@ -1105,7 +1106,7 @@ private theorem drainLocateRoot_spec {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h)
   simp only [ht₁, hr₁', hmap] at hbt_eq
   have hrq_ft := readRootQuot_framedTriple hv_rf hu₁ hs_tc
   have hs₂ := (clientState_width w _ s).symm.trans hrq_ft.post.2
-  have hpv_ft := poolReadVal_framedTriple hv_rf.pool hv_rf.frontier_le hctx.pool_rep hu₁ hs_cp
+  have hpv_ft := poolReadVal_framedTriple hv_rf.pool hv_rf.frontier_le hctx.pool_rep hu₁_p hs_cp
   refine ⟨?_, ?_⟩
   · dsimp only [DrainLocateRootPre, env, canonicalDrainWaitEnv, mkDrainWaitEnv,
       mkCanonicalSlotDecodeCfg]
@@ -1115,7 +1116,7 @@ private theorem drainLocateRoot_spec {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h)
     rw [hs₂]
     exact ⟨⟨_, _, hv_rf, hu₁⟩, ⟨_, _, _, hv_rf.slice hu₁, hsl_rep, id1.isLt⟩,
       ⟨_, _, hv_rf, hu₁, hs_tc⟩,
-      ⟨_, _, _, _, hv_rf.pool, hv_rf.frontier_le, hctx.pool_rep, hu₁, hs_cp⟩⟩
+      ⟨_, _, _, _, hv_rf.pool, hv_rf.frontier_le, hctx.pool_rep, hu₁_p, hs_cp⟩⟩
   · dsimp only [drainLocateRootProg]
     rw [mkRootSliceEnvGenProg_eq, pure_bind]
     framed_walk
@@ -1494,7 +1495,7 @@ private example :
   obtain ⟨_, s₂, _, _, _, _, hfr₂, _, _, hpool₂, hout₂⟩ :=
     (poolPushBack_framedTriple (u₁ := 0) (count_b := 0) (val := 1)
       hv₁.pool hwf₁ hv₁.frontier_le (rootPoolPtrBounds_of_valid hv₁) hcore₁.pool
-      (P.numNodes_pos 1) (hcnt0 0).symm htc1
+      (lt_rootPoolEnv_numRoots hv₁.numRoots_pos) (hcnt0 0).symm htc1
       (by
         simp only [hcnt0, Finset.sum_const_zero, Nat.zero_add]
         exact hpc1)

@@ -20,17 +20,28 @@ import CslibFrontier.Tactic.RealizePPT
 /-!
 # Finite-control concrete security and breaks for Paillier encryption
 
-This module gives finite-control concrete `(k, s, t, ε)` IND-CPA transfers for Paillier encryption
-(`Paillier.keyGen`, `Paillier.nativeKeyGen`, `Paillier.encrypt`) in the framework of
-`Game.IndistinguishableWithin`, from a concrete decisional composite residuosity (DCR) bound
-against `WithinDCRControl` distinguishers (after [KatzLindell2020], Definition 15.10 and
-Theorem 15.13, locators not verified; closing the conditioned-setup gap for `nativeKeyGen` is
-tracked in `#5293`), together with explicit fixed-modulus sharpness witnesses.
+This module gives intermediate finite-control concrete `(k, s, t, ε)` IND-CPA transfers for
+Paillier encryption (`Paillier.keyGen`, `Paillier.nativeKeyGen`, `Paillier.encrypt`) in the
+framework of `Game.IndistinguishableWithin`, from a concrete decisional composite residuosity
+(DCR) bound against `WithinDCRControl` distinguishers (steps after [KatzLindell2020],
+Definition 15.10 and Theorem 15.13, locators not verified; tracked in `#5293`), together with
+explicit fixed-modulus sharpness witnesses.
+
+Both families of transfers remain Rule-2 intermediate steps tracked in `#5293`: the `keyGen gen`
+transfers (`indcpaControlWithin_paillier`, `indcpaControlWithin_upTo_paillier`,
+`indcpaOn_paillier_of_controlWithin`) quantify over an idealized infallible modulus generator
+`gen : ℕ → ProbComp BalancedModulus.Desc` whose entire support satisfies `hsize` (any strict-PPT
+instantiation would deterministically emit distinct `n`-bit primes in polynomial time on the
+all-zero coin tape, so fallible `Option`-valued generators such as `genBalancedModulus` and
+`nativeKeyGen` cannot instantiate `gen`), while `indcpaControlWithin_nativePaillier` assumes
+concrete DCR relative to the conditioned law `balancedModulusSetup` rather than unconditioned
+`genBalancedModulus` / `GenModulus`.
 
 Because `WithinDCRControl` and `Encryption.WithinStageControl` track finite-control bounds
-`(tapes, states)` independent of `n` and the adversary together with halting step profiles (`#5285`,
-`#11120`), these concrete transfers prevent exponential prefix-trie hardwiring and recover uniform
-strict-PPT asymptotic security (`dcr_of_controlWithin`, `indcpaOn_paillier_of_controlWithin`).
+`(tapes, states)` independent of `n` and the adversary together with halting step profiles
+(`#5285`, `#11120`), these concrete transfers prevent exponential prefix-trie hardwiring and
+recover uniform strict-PPT asymptotic `DCR` (`dcr_of_controlWithin`) and the asymptotic
+infallible-generator IND-CPA step (`indcpaOn_paillier_of_controlWithin`).
 
 ## Main definitions
 
@@ -47,15 +58,15 @@ strict-PPT asymptotic security (`dcr_of_controlWithin`, `indcpaOn_paillier_of_co
   `Cslib.Crypto.Paillier.indcpaControlWithin_upTo_of_closeTo`,
   `Cslib.Crypto.Paillier.indcpaControlWithin_paillier`,
   `Cslib.Crypto.Paillier.indcpaControlWithin_upTo_paillier`,
-  `Cslib.Crypto.Paillier.indcpaControlWithin_nativePaillier`: finite-control concrete IND-CPA
-  transfers from concrete DCR for arbitrary close-to-`Desc` key generators, `keyGen gen`, and
-  `nativeKeyGen` (step against conditioned `balancedModulusSetup`, `#5293`), with reduction
-  overheads `(kGlue, sGlue, c, d)` (`1 ≤ c ∧ 1 ≤ d`) hoisted outside setup, key-generator,
-  length-bound, and error parameters.
+  `Cslib.Crypto.Paillier.indcpaControlWithin_nativePaillier`: Rule-2 steps (`#5293`) toward
+  finite-control concrete IND-CPA security from concrete DCR for close-to-`Desc` key generators,
+  idealized infallible `keyGen gen` (satisfying `hsize` on its entire support), and `nativeKeyGen`
+  (against conditioned `balancedModulusSetup`), with reduction overheads `(kGlue, sGlue, c, d)`
+  (`1 ≤ c ∧ 1 ≤ d`) hoisted outside setup, key-generator, length-bound, and error parameters.
 * `Cslib.Crypto.Paillier.dcr_of_controlWithin`,
   `Cslib.Crypto.Paillier.indcpaOn_paillier_of_controlWithin`: asymptotic recovery of `DCR` and
-  `Encryption.INDCPAOn` when the concrete DCR error surface is negligible on polynomial step
-  profiles.
+  (as an idealized infallible-generator step tracked in `#5293`) `Encryption.INDCPAOn` when the
+  concrete DCR error surface is negligible on polynomial step profiles.
 * `Cslib.Crypto.Paillier.isPPT_totientCPAAdv`,
   `Cslib.Crypto.Paillier.advantage_gameOn_totientCPAAdv_eq_one`: uniform strict-PPT certificate
   and exact `advantage = 1` fixed-modulus IND-CPA sharpness witness.
@@ -215,13 +226,16 @@ theorem indcpaControlWithin_upTo_of_closeTo :
     (hDCR n _ _ (withinControlProfileUpTo_of_twoStageWrapperControl
       (fun B' hB' => htime n adversary B' true hB') hA))) le_rfl
 
-/-- **Finite-control concrete `(k, s, t, ε)` IND-CPA transfer for Paillier encryption**
-(formal adaptation of [KatzLindell2020], Definition 15.10 and Theorem 15.13, locators not
-verified). Reduction overheads `(kGlue, sGlue, c, d)` (`1 ≤ c ∧ 1 ≤ d`) are hoisted outside
-`gen`, `ε`, and the adversary; because `WithinDCRControl` and `WithinStageControl` track fixed
-`(tapes, states)` independent of `n` (`#5285`, `#11120`), this concrete transfer recovers
-asymptotic `DCR` and `Encryption.INDCPAOn` (`dcr_of_controlWithin`,
-`indcpaOn_paillier_of_controlWithin`). -/
+/-- Step toward finite-control concrete `(k, s, t, ε)` IND-CPA security for Paillier encryption
+(after [KatzLindell2020], Definition 15.10 and Theorem 15.13, locators not verified; tracked in
+`#5293`): quantifies over an idealized infallible modulus generator `gen : ℕ → ProbComp Desc`
+whose entire support satisfies `hsize` (any strict-PPT instantiation would deterministically emit
+distinct `n`-bit primes in polynomial time on the all-zero coin tape, so fallible `Option`-valued
+generators such as `genBalancedModulus` / `nativeKeyGen` use `optGameOn` in
+`indcpaControlWithin_nativePaillier` instead). Reduction overheads `(kGlue, sGlue, c, d)`
+(`1 ≤ c ∧ 1 ≤ d`) are hoisted outside `gen`, `ε`, and the adversary; because `WithinDCRControl`
+and `WithinStageControl` track fixed `(tapes, states)` independent of `n` (`#5285`, `#11120`),
+this transfer also yields the asymptotic step `indcpaOn_paillier_of_controlWithin`. -/
 theorem indcpaControlWithin_paillier :
     ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
       ∀ {gen : ℕ → ProbComp Desc} {ε : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0},
@@ -240,10 +254,13 @@ theorem indcpaControlWithin_paillier :
   simpa only [mul_zero, zero_add] using hclose (εKey := fun _ => 0)
     (fun n => (map_fst_eval_keyGen (gen := gen) n).symm ▸ CloseTo.refl _) hsize hDCR
 
-/-- **Finite-control scalar `(k, s, t, ε)` IND-CPA transfer for Paillier encryption**
-(formal adaptation of [KatzLindell2020], Definition 15.10 and Theorem 15.13, locators not
-verified), with separate `(choose, guess)` finite-control `StageControlBudgets` and reduction
-overheads `(kGlue, sGlue, c, d)` (`1 ≤ c ∧ 1 ≤ d`) hoisted outside `gen`, `maxLen`, and `ε`. -/
+/-- Step toward finite-control scalar `(k, s, t, ε)` IND-CPA security for Paillier encryption
+(after [KatzLindell2020], Definition 15.10 and Theorem 15.13, locators not verified; tracked in
+`#5293`): quantifies over an idealized infallible modulus generator `gen : ℕ → ProbComp Desc`
+whose entire support satisfies `hsize` (bridging unconditioned fallible modulus generation
+`genBalancedModulus` / `nativeKeyGen` to `optGameOn` remains open in `#5293`), with separate
+`(choose, guess)` finite-control `StageControlBudgets` and reduction overheads
+`(kGlue, sGlue, c, d)` (`1 ≤ c ∧ 1 ≤ d`) hoisted outside `gen`, `maxLen`, and `ε`. -/
 theorem indcpaControlWithin_upTo_paillier :
     ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
       ∀ {gen : ℕ → ProbComp Desc} {maxLen : ℕ → ℕ} {ε : ℕ → StageControlBudget → ℝ≥0},
@@ -312,9 +329,13 @@ theorem dcr_of_controlWithin {setup : ℕ → PMF Desc}
   obtain ⟨b, hb, hw⟩ := Probability.ControlTime.exists_withinControlProfile_of_isPPTOn hD
   exact negligible_of_le (hneg b hb) fun n => hDCR n b D (hw n)
 
-/-- Recover asymptotic `Encryption.INDCPAOn` for Paillier encryption directly from finite-control
-concrete DCR security `hDCR` (`indcpaControlWithin_paillier`) and negligibility along
-polynomially bounded `ControlProfile`s. -/
+/-- Step toward asymptotic Paillier IND-CPA security (after [KatzLindell2020], Theorem 15.13,
+locator not verified; tracked in `#5293`): recovers `Encryption.INDCPAOn` for `keyGen gen` under
+an idealized infallible modulus generator `gen : ℕ → ProbComp Desc` whose entire support
+satisfies `hsize`, directly from finite-control concrete DCR security `hDCR`
+(`indcpaControlWithin_paillier`) and negligibility along polynomially bounded `ControlProfile`s
+(matching `DCR.indcpaOn_paillier`; bridging unconditioned fallible modulus generation to
+`optGameOn` remains open in `#5293`). -/
 theorem indcpaOn_paillier_of_controlWithin {gen : ℕ → ProbComp Desc}
     {ε : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)

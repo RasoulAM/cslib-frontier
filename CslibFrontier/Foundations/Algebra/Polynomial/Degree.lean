@@ -51,6 +51,14 @@ namespace Cslib.ForMathlib.Polynomial
 open _root_.Polynomial
 open scoped BigOperators
 
+/-- A strict degree cutoff allows the zero polynomial, including at cutoff `0`.
+For a nonzero polynomial it is the same cutoff on its natural degree. -/
+theorem degree_lt_iff_eq_zero_or_natDegree_lt {R : Type*} [Semiring R] {p : R[X]} {n : ℕ} :
+    p.degree < n ↔ p = 0 ∨ p.natDegree < n := by
+  rcases eq_or_ne p 0 with rfl | hp
+  · simp
+  · simpa only [hp, false_or] using (natDegree_lt_iff_degree_lt hp (n := n)).symm
+
 /-- Scanning a coefficient prefix containing the leading term gives the natural degree. -/
 theorem findGreatest_coeff_ne_zero {R : Type*} [Semiring R] [DecidableEq R] {p : R[X]}
     {r : ℕ} (h : p.natDegree ≤ r) :

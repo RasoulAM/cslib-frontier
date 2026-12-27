@@ -29,6 +29,8 @@ Mathlib's exactness theorem. Thus rational inputs, including integers, require n
 
 ## Main results
 
+* `Cslib.ForMathlib.GenContFract.exists_tail`: the tail formula for consecutive continuants, over
+  any linearly ordered field with a floor.
 * `Cslib.ForMathlib.GenContFract.abs_sub_convs_lt`: the strict comparison using the continuant
   denominator.
 * `Cslib.ForMathlib.Real.abs_sub_convergent_lt`: the corrected source statement using reduced
@@ -91,7 +93,13 @@ private theorem best_of_tail {p q a b c d : ℤ} {t x : ℝ}
   rw [← hden, abs_mul, abs_of_pos hd', hs, mul_one] at hlarge
   cast_linarith
 
-private theorem contsAux_int (x : ℝ) (n : ℕ) :
+section Tail
+
+variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K] [FloorRing K]
+
+omit [IsStrictOrderedRing K] in
+/-- The auxiliary continuants of a computed continued fraction are integers. -/
+theorem GenContFract.exists_int_contsAux_eq (x : K) (n : ℕ) :
     ∃ a b : ℤ, (of x).contsAux n = ⟨a, b⟩ := by
   induction n using Nat.twoStepInduction with
   | zero => exact ⟨1, 0, by simp⟩
@@ -107,9 +115,48 @@ private theorem contsAux_int (x : ℝ) (n : ℕ) :
       rw [contsAux_recurrence hs hab hab', ha, hk]
       simp
 
-private theorem den_pos (x : ℝ) (n : ℕ) : 0 < (of x).dens n :=
+/-- The continuant denominators of a computed continued fraction are positive. -/
+theorem GenContFract.dens_pos (x : K) (n : ℕ) : 0 < (of x).dens n :=
   zero_lt_one.trans_le <| zeroth_den_eq_one.symm.trans_le <|
     monotone_nat_of_le_succ (f := (of x).dens) (fun _ => of_den_mono) n.zero_le
+
+/-- **The tail of a continued fraction.** If the expansion of `x` does not terminate at `n`, its
+auxiliary continuants `p, q` and `a, b` (so that `a / b` is the `n`th convergent) are integers with
+`|p * b - q * a| = 1`, and `x = (p + t * a) / (q + t * b)` for a complete quotient `t > 1`, whose
+floor gives the next continuant denominator `q + ⌊t⌋ * b`. -/
+theorem GenContFract.exists_tail (x : K) {n : ℕ} (hterm : ¬ (of x).TerminatedAt n) :
+    ∃ (p q a b : ℤ) (t : K), (of x).contsAux n = ⟨p, q⟩ ∧ (of x).contsAux (n + 1) = ⟨a, b⟩ ∧
+      |p * b - q * a| = 1 ∧ 1 < t ∧ x = (p + t * a) / (q + t * b) ∧
+      (of x).dens (n + 1) = q + ⌊t⌋ * b := by
+  obtain ⟨gp, hgp⟩ := Option.ne_none_iff_exists'.mp hterm
+  obtain ⟨f', hf', -⟩ := IntFractPair.exists_succ_get?_stream_of_gcf_of_get?_eq_some hgp
+  have hs := get?_of_eq_some_of_succ_get?_intFractPair_stream hf'
+  obtain ⟨f, hf, hf0, rfl⟩ := IntFractPair.succ_nth_stream_eq_some_iff.mp hf'
+  obtain ⟨p, q, hpq⟩ := GenContFract.exists_int_contsAux_eq x n
+  obtain ⟨a, b, hab⟩ := GenContFract.exists_int_contsAux_eq x (n + 1)
+  have hfr : 0 < f.fr := lt_of_le_of_ne (IntFractPair.nth_stream_fr_nonneg hf) hf0.symm
+  have hx := compExactValue_correctness_of_stream_eq_some hf
+  rw [hpq, hab] at hx
+  simp only [compExactValue, hf0, ↓reduceIte, nextConts, nextNum, nextDen, one_mul] at hx
+  refine ⟨p, q, a, b, f.fr⁻¹, hpq, hab, ?_,
+    (one_lt_inv₀ hfr).mpr (IntFractPair.nth_stream_fr_lt_one hf), ?_, ?_⟩
+  · have hdet : (p : K) * b - q * a = 1 ∨ (p : K) * b - q * a = -1 := by
+      rcases n with _ | m
+      · simp only [zero_add, zeroth_contAux_eq_one_zero, first_contAux_eq_h_one,
+          Pair.mk.injEq] at hpq hab
+        simp [← hpq.1, ← hpq.2, ← hab.2]
+      · have hdet := (SimpContFract.of x).determinant
+          (mt (terminated_stable (Nat.le_succ m)) hterm)
+        change ((of x).contsAux (m + 1)).a * ((of x).contsAux (m + 2)).b -
+          ((of x).contsAux (m + 1)).b * ((of x).contsAux (m + 2)).a = _ at hdet
+        rw [hpq, hab] at hdet
+        exact hdet ▸ neg_one_pow_eq_or K (m + 1)
+    exact (abs_eq zero_le_one).2 (by exact_mod_cast hdet)
+  · rwa [add_comm (p : K), add_comm (q : K)]
+  · rw [den_eq_conts_b, nth_cont_eq_succ_nth_contAux, contsAux_recurrence hs hpq hab]
+    simp [IntFractPair.of, add_comm]
+
+end Tail
 
 /-- Every convergent after the zeroth is strictly closer than any distinct fraction with a
 positive denominator at most its continuant denominator. No irrationality assumption is needed;
@@ -121,35 +168,18 @@ theorem GenContFract.abs_sub_convs_lt (x : ℝ) {n : ℕ} (hn : 1 ≤ n) {c d : 
   by_cases hterm : (of x).TerminatedAt n
   · rw [← of_correctness_of_terminatedAt hterm, sub_self, abs_zero]
     exact abs_pos.mpr (sub_ne_zero.mpr ((of_correctness_of_terminatedAt hterm).trans_ne hne.symm))
-  obtain ⟨gp, hgp⟩ := Option.ne_none_iff_exists'.mp hterm
-  obtain ⟨f', hf', -⟩ := IntFractPair.exists_succ_get?_stream_of_gcf_of_get?_eq_some hgp
-  obtain ⟨f, hf, hf0, -⟩ := IntFractPair.succ_nth_stream_eq_some_iff.mp hf'
-  obtain ⟨p, q, hpq⟩ := contsAux_int x n
-  obtain ⟨a, b, hab⟩ := contsAux_int x (n + 1)
+  obtain ⟨p, q, a, b, t, hpq, hab, hdet, ht, hx, -⟩ := GenContFract.exists_tail x hterm
   have hb : (of x).dens n = (b : ℝ) := by
     rw [den_eq_conts_b, nth_cont_eq_succ_nth_contAux, hab]
   have hconv : (of x).convs n = (a : ℝ) / b := by
     rw [conv_eq_conts_a_div_conts_b, nth_cont_eq_succ_nth_contAux, hab]
-  have hbp : 0 < b := by exact_mod_cast (hb ▸ den_pos x n)
+  have hbp : 0 < b := by exact_mod_cast (hb ▸ GenContFract.dens_pos x n)
   obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : n ≠ 0)
   have hqp : 0 < q := by
-    have h : 0 < ((of x).contsAux (m + 1)).b := den_pos x m
+    have h : 0 < ((of x).contsAux (m + 1)).b := GenContFract.dens_pos x m
     simpa [hpq] using h
-  have hdet := (SimpContFract.of x).determinant
-    (mt (terminated_stable (Nat.le_succ m)) hterm)
-  change ((of x).contsAux (m + 1)).a * ((of x).contsAux (m + 2)).b -
-    ((of x).contsAux (m + 1)).b * ((of x).contsAux (m + 2)).a = _ at hdet
-  rw [hpq, hab] at hdet
-  have hdeta : |p * b - q * a| = 1 := by
-    dsimp only at hdet; exact_mod_cast (congrArg abs hdet).trans (abs_neg_one_pow _)
-  have hfr : 0 < f.fr := lt_of_le_of_ne (IntFractPair.nth_stream_fr_nonneg hf) hf0.symm
-  have ht : 1 < f.fr⁻¹ := (one_lt_inv₀ hfr).mpr (IntFractPair.nth_stream_fr_lt_one hf)
-  have hx := compExactValue_correctness_of_stream_eq_some hf
-  rw [hpq, hab] at hx
-  simp only [compExactValue, hf0, ↓reduceIte, nextConts, nextNum, nextDen, one_mul] at hx
   rw [hconv] at hne ⊢
-  exact best_of_tail hqp hbp hd (by exact_mod_cast hb ▸ hdb) hdeta ht
-    (by convert hx using 1; ring_nf) hne
+  exact best_of_tail hqp hbp hd (by exact_mod_cast hb ▸ hdb) hdet ht hx hne
 
 /-- Corrected best approximation theorem ([Arora and Barak][AroraBarak07], Theorem 20.26,
 web draft 2007-01-08, printed p. 432 / PDF p. 448).
@@ -167,10 +197,10 @@ theorem Real.abs_sub_convergent_lt (x : ℝ) {n : ℕ} (hn : 1 ≤ n) {c d : ℤ
     (hd : 0 < d) (hdb : d ≤ (x.convergent n).den)
     (hne : (c : ℝ) / d ≠ (x.convergent n : ℝ)) :
     |x - (x.convergent n : ℝ)| < |x - (c : ℝ) / d| := by
-  obtain ⟨a, b, hab⟩ := contsAux_int x (n + 1)
+  obtain ⟨a, b, hab⟩ := GenContFract.exists_int_contsAux_eq x (n + 1)
   have hb : (of x).dens n = (b : ℝ) := by
     rw [den_eq_conts_b, nth_cont_eq_succ_nth_contAux, hab]
-  have hbpos : 0 < b := by exact_mod_cast (hb ▸ den_pos x n)
+  have hbpos : 0 < b := by exact_mod_cast (hb ▸ GenContFract.dens_pos x n)
   have hconv : x.convergent n = (a : ℚ) / b := by
     apply Rat.cast_injective (α := ℝ)
     rw [← _root_.Real.convs_eq_convergent, conv_eq_conts_a_div_conts_b,

@@ -38,11 +38,18 @@ This module defines the product `p`-random restriction distribution `R_p` on
 
 * `Cslib.BitString.rpCoordWeight_nonneg`, `Cslib.BitString.sum_rpCoordWeight`: nonnegativity and
   unit-sum normalization of single-coordinate weights.
+* `Cslib.BitString.rpWeight_eq_pow`, `Cslib.BitString.rpWeight_ratio`: dependence on the
+  number of free coordinates and the weight ratio when fixing coordinates.
 * `Cslib.BitString.rpWeight_nonneg`, `Cslib.BitString.sum_rpWeight`: nonnegativity and unit-sum
   normalization of `rpWeight p` over `PartialAssignment (Fin n)`.
 * `Cslib.BitString.rpProb_nonneg`, `Cslib.BitString.rpProb_mono`: basic probability properties of
   `rpProb`.
+* `Cslib.BitString.rpProb_le_mul_of_assign`: comparison of event masses by fixing a common
+  set of free coordinates.
 * `Cslib.BitString.rpWeight_eq_mul_update_some`: ratio identity for fixing a free coordinate.
+* `Cslib.BitString.sum_rpWeight_mul_pow_card_inter_free`: generating function for the number
+  of free coordinates in a given set.
+* `Cslib.BitString.rpProb_forall_mem_eq_pow`: joint probability of independent tests.
 * `Cslib.BitString.rpProb_all_free_eq_pow`: under `R_p`, the probability that every coordinate in
   `T` stays free equals `p ^ #T`.
 * `Cslib.BitString.sum_rpWeight_mul_comp_embedding`: marginalization of `rpWeight p` along an
@@ -108,51 +115,105 @@ theorem sum_rpWeight (p : ℝ) :
     _ = ∏ _ : Fin n, (1 : ℝ) := Finset.prod_congr rfl fun _ _ => sum_rpCoordWeight p
     _ = 1 := Finset.prod_const_one
 
+/-- The product weight depends only on the number of free coordinates. -/
+theorem rpWeight_eq_pow (p : ℝ) (ρ : PartialAssignment (Fin n)) :
+    rpWeight p ρ = p ^ #ρ.free * ((1 - p) / 2) ^ (n - #ρ.free) := by
+  have h (i : Fin n) : rpCoordWeight p (ρ i) = if ρ i = none then p else (1 - p) / 2 := by
+    cases ρ i <;> simp [rpCoordWeight]
+  simp only [rpWeight, h, prod_ite, prod_const, PartialAssignment.free]
+  have hc := card_filter_add_card_filter_not (s := univ) (fun i => ρ i = none)
+  rw [card_univ, Fintype.card_fin] at hc
+  rw [← Nat.sub_eq_of_eq_add' hc.symm]
+
+/-- When `ρ` has `s` more free coordinates than `θ`, their weights differ by a factor
+of `(2p/(1-p))^s`. Neither restriction needs to extend the other. -/
+theorem rpWeight_ratio {ρ θ : PartialAssignment (Fin n)} {p : ℝ} {s : ℕ} (hp : p ≠ 1)
+    (h : #ρ.free = #θ.free + s) :
+    rpWeight p ρ = (2 * p / (1 - p)) ^ s * rpWeight p θ := by
+  have hn : #ρ.free ≤ n := (card_le_univ _).trans_eq (Fintype.card_fin _)
+  rw [rpWeight_eq_pow, rpWeight_eq_pow, h, show n - #θ.free = n - (#θ.free + s) + s by omega,
+    pow_add, pow_add]
+  simp only [div_pow, mul_pow]
+  have ht : 1 - p ≠ 0 := sub_ne_zero.mpr hp.symm
+  field_simp
+
+/-- If all restrictions in `A` leave `S` free and fixing `S` to `a` sends them
+into `B`, the mass of `A` is bounded by the mass of `B` times the weight ratio.
+Freeing `S` recovers the original restriction, so no multiplicity factor is needed. -/
+theorem rpProb_le_mul_of_assign {p : ℝ} (hp : 0 ≤ p) (hp' : p < 1)
+    {A B : Finset (PartialAssignment (Fin n))} (S : Finset (Fin n)) (a : BitString n)
+    (hfree : ∀ ρ ∈ A, S ⊆ ρ.free) (hmap : ∀ ρ ∈ A, ρ.assign S a ∈ B) :
+    rpProb p A ≤ (2 * p / (1 - p)) ^ #S * rpProb p B := by
+  let f := fun ρ : PartialAssignment (Fin n) => ρ.assign S a
+  have hinj : Set.InjOn f ↑A := by
+    intro ρ hρ θ hθ he
+    have h := congrArg (fun τ : PartialAssignment (Fin n) => τ.unassign (∅ ∪ S)) he
+    simpa only [f, PartialAssignment.unassign_union_assign (hfree ρ hρ),
+      PartialAssignment.unassign_union_assign (hfree θ hθ), PartialAssignment.unassign_empty]
+      using h
+  have hsum : rpProb p A = (2 * p / (1 - p)) ^ #S * rpProb p (A.image f) := by
+    rw [rpProb, rpProb, sum_image hinj, mul_sum]
+    refine sum_congr rfl fun ρ hρ => rpWeight_ratio hp'.ne ?_
+    rw [PartialAssignment.free_assign, card_sdiff_add_card_eq_card (hfree ρ hρ)]
+  rw [hsum]
+  exact mul_le_mul_of_nonneg_left (rpProb_mono hp hp'.le (image_subset_iff.mpr hmap))
+    (pow_nonneg (div_nonneg (by positivity) (sub_nonneg.mpr hp'.le)) _)
+
 /-- When `ρ i = none` and `p ≠ 1`,
 `rpWeight p ρ = (2 * p / (1 - p)) * rpWeight p (update ρ i (some b))`. -/
 theorem rpWeight_eq_mul_update_some {p : ℝ} (hp1 : p ≠ 1)
     {ρ : PartialAssignment (Fin n)} {i : Fin n} (hi : ρ i = none) (b : Bool) :
     rpWeight p ρ = (2 * p / (1 - p)) * rpWeight p (update ρ i (some b)) := by
-  unfold rpWeight
-  rw [← Finset.mul_prod_erase univ _ (mem_univ i),
-    ← Finset.mul_prod_erase univ (fun j => rpCoordWeight p (update ρ i (some b) j)) (mem_univ i)]
-  have hrest :
-      ∏ j ∈ univ.erase i, rpCoordWeight p (update ρ i (some b) j) =
-        ∏ j ∈ univ.erase i, rpCoordWeight p (ρ j) :=
-    Finset.prod_congr rfl fun j hj => by rw [update_of_ne (ne_of_mem_erase hj)]
-  have h1p : 1 - p ≠ 0 := sub_ne_zero.mpr hp1.symm
-  rw [hrest, update_self, hi]
-  simp only [rpCoordWeight]
-  field_simp
+  simpa only [pow_one] using rpWeight_ratio (ρ := ρ) (θ := update ρ i (some b))
+    (s := 1) hp1 (by rw [PartialAssignment.free_update, card_erase_add_one
+      (PartialAssignment.mem_free.mpr hi)])
+
+/-- Probability generating function of the number of coordinates in `U` left free
+by an independent restriction. The polynomial identity holds for all real `p` and `t`. -/
+theorem sum_rpWeight_mul_pow_card_inter_free (p t : ℝ) (U : Finset (Fin n)) :
+    ∑ ρ, rpWeight p ρ * t ^ #(U ∩ ρ.free) = (1 - p + p * t) ^ #U := by
+  let g := fun (i : Fin n) (o : Option Bool) =>
+    rpCoordWeight p o * (if i ∈ U ∧ o = none then t else 1)
+  have hw (ρ : PartialAssignment (Fin n)) :
+      rpWeight p ρ * t ^ #(U ∩ ρ.free) = ∏ i, g i (ρ i) := by
+    simp only [g, prod_mul_distrib, prod_ite, prod_const, one_pow, mul_one, rpWeight]
+    rw [show U ∩ ρ.free = univ.filter (fun i => i ∈ U ∧ ρ i = none) by ext; simp]
+  have hg (i : Fin n) : ∑ o, g i o = if i ∈ U then 1 - p + p * t else 1 := by
+    by_cases hi : i ∈ U
+    · simp [g, hi, Fintype.sum_option, rpCoordWeight]
+      ring
+    · simpa [g, hi] using sum_rpCoordWeight p
+  rw [sum_congr rfl fun ρ _ => hw ρ, ← Fintype.prod_sum g]
+  simp only [hg, prod_ite, prod_const, one_pow, mul_one, filter_mem_eq_inter, univ_inter]
+
+/-- Independent coordinate tests of common success probability `q` succeed together
+on `T` with probability `q ^ #T`. -/
+theorem rpProb_forall_mem_eq_pow (p : ℝ) (T : Finset (Fin n))
+    (P : Fin n → Option Bool → Prop) [∀ i, DecidablePred (P i)] {q : ℝ}
+    (hq : ∀ i ∈ T, ∑ o with P i o, rpCoordWeight p o = q) :
+    rpProb p {ρ | ∀ i ∈ T, P i (ρ i)} = q ^ #T := by
+  let g := fun (i : Fin n) (o : Option Bool) =>
+    if i ∈ T → P i o then rpCoordWeight p o else 0
+  have hw (ρ : PartialAssignment (Fin n)) :
+      (if ∀ i ∈ T, P i (ρ i) then rpWeight p ρ else 0) = ∏ i, g i (ρ i) := by
+    split_ifs with ha
+    · exact prod_congr rfl fun i _ => (ite_eq_left (ha i)).symm
+    · push Not at ha
+      obtain ⟨i, hi, he⟩ := ha
+      exact (prod_eq_zero (mem_univ i) (by simp [g, hi, he])).symm
+  have hg (i : Fin n) : ∑ o, g i o = if i ∈ T then q else 1 := by
+    by_cases hi : i ∈ T
+    · simpa [g, hi, sum_filter] using hq i hi
+    · simpa [g, hi] using sum_rpCoordWeight p
+  rw [rpProb, sum_filter, sum_congr rfl fun ρ _ => hw ρ, ← Fintype.prod_sum g]
+  simp only [hg, prod_ite, prod_const, one_pow, mul_one, filter_mem_eq_inter, univ_inter]
 
 /-- Under `R_p`, the probability that every coordinate in `T` stays free (`none`) is `p ^ #T`. -/
 theorem rpProb_all_free_eq_pow (p : ℝ) (T : Finset (Fin n)) :
     rpProb p (univ.filter fun ρ => ∀ i ∈ T, ρ i = none) = p ^ T.card := by
-  classical
-  let w : Fin n → Option Bool → ℝ := fun i o =>
-    if i ∈ T then (if o = none then rpCoordWeight p o else 0) else rpCoordWeight p o
-  have hprod : ∀ ρ : PartialAssignment (Fin n),
-      (if ∀ i ∈ T, ρ i = none then rpWeight p ρ else 0) = ∏ i : Fin n, w i (ρ i) := fun ρ => by
-    split_ifs with hfree
-    · refine Finset.prod_congr rfl fun i _ => ?_
-      by_cases hi : i ∈ T
-      · simp [w, hi, hfree i hi]
-      · simp [w, hi]
-    · push Not at hfree
-      obtain ⟨i, hiT, hine⟩ := hfree
-      exact (Finset.prod_eq_zero (mem_univ i) (by simp [w, hiT, hine])).symm
-  calc rpProb p (univ.filter fun ρ => ∀ i ∈ T, ρ i = none)
-      = ∑ ρ : PartialAssignment (Fin n), if ∀ i ∈ T, ρ i = none then rpWeight p ρ else 0 := by
-        rw [rpProb, Finset.sum_filter]
-    _ = ∑ ρ : Fin n → Option Bool, ∏ i : Fin n, w i (ρ i) :=
-        Finset.sum_congr rfl fun ρ _ => hprod ρ
-    _ = ∏ i : Fin n, ∑ o : Option Bool, w i o := (Fintype.prod_sum w).symm
-    _ = ∏ i : Fin n, (if i ∈ T then p else 1) := by
-        refine Finset.prod_congr rfl fun i _ => ?_
-        by_cases hi : i ∈ T
-        · simp [w, hi, rpCoordWeight]
-        · simp only [w, hi, ↓reduceIte, sum_rpCoordWeight]
-    _ = p ^ T.card := by simp
+  apply rpProb_forall_mem_eq_pow p T (fun _ o => o = none)
+  intro i _
+  simp [sum_filter, rpCoordWeight]
 
 /-- Marginalizing `rpWeight p` over coordinates outside the image of an injection
 `emb : ι ↪ Fin n`: the `R_p`-weighted sum of `g (ρ ∘ emb)` equals the product-weighted sum over

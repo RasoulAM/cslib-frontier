@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Un
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 public import CslibFrontier.Foundations.BooleanAnalysis.SparseEquations
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffList
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
@@ -215,9 +216,7 @@ theorem getD_truncZJet_of_lt {J j : ℕ} (hj : j < J) (u : List ℤ) :
 private lemma coeff_ofCoeffList_mul_eq {R : Type*} [Semiring R] (p q : List R) (k : ℕ) :
     (ofCoeffList p * ofCoeffList q).coeff k =
       ((List.range (k + 1)).map fun i => p.getD i 0 * q.getD (k - i) 0).sum := by
-  rw [Polynomial.coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ
-    (fun i j => (ofCoeffList p).coeff i * (ofCoeffList q).coeff j),
-    ← List.sum_map_range_eq_sum_range]
+  rw [Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, ← List.sum_map_range_eq_sum_range]
   exact congrArg List.sum (List.map_congr_left fun i _ => by simp only [coeff_ofCoeffList])
 
 /-- Entrywise `getD` specification of `polyAdd`. -/

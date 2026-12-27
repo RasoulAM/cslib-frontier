@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
 public import CslibFrontier.Crypto.Primitives.ByteString.Xor
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 
 /-!
 # SequenceHash and SequenceMAC Tuple Framing
@@ -87,6 +88,7 @@ public section
 namespace Cslib.Crypto.Protocols.Hash.SequenceHash
 
 open Cslib.Crypto
+open scoped Cslib.Crypto.Format
 
 /-! ### 128-bit integer encodings (`EncodeMSBF` and `EncodeLSBF`) -/
 
@@ -251,29 +253,13 @@ theorem encodeItems_append (xs ys : List (List Byte)) :
 
 private theorem encodeItems_concat {xs : List (List Byte)} {m buf : List Byte}
     (h : encodeItems (xs ++ [m]) = some buf) :
-    ∃ exs em, encodeItems xs = some exs ∧ encodeItem m = some em ∧ buf = exs ++ em := by
-  rw [encodeItems_append] at h
-  cases hxs : encodeItems xs with
-  | none =>
-    rw [hxs] at h
-    cases h
-  | some exs =>
-    cases hm : encodeItem m with
-    | none =>
-      rw [hxs] at h
-      simp only [encodeItems, hm] at h
-      cases h
-    | some em =>
-      rw [hxs] at h
-      simp only [encodeItems, hm] at h
-      cases h
-      exact ⟨exs, em, rfl, rfl, by rw [List.append_nil]⟩
-
-private theorem encodeItem_length_ge {m em : List Byte} (h : encodeItem m = some em) :
-    16 ≤ em.length := by
-  obtain ⟨lm, hlm, rfl⟩ := Option.map_eq_some_iff.mp h
-  rw [List.length_append, encodeLSBF_length hlm]
-  omega
+    ∃ exs, m.length < 256 ^ 16 ∧ encodeItems xs = some exs ∧
+      buf = exs ++ (m ++ (natToFixedBytesBE 16 m.length).toList.reverse) := by
+  simp only [encodeItems_append, encodeItems, encodeItem, encodeLSBF, Option.bind_eq_bind,
+    Option.pure_def, Option.bind_some, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+    Option.some.injEq, i2osp_eq_some_iff, List.append_nil] at h
+  obtain ⟨exs, hxs, _, ⟨_, ⟨_, ⟨_, ⟨hm, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
+  exact ⟨exs, hm, hxs, rfl⟩
 
 /-- **Item-Sequence Framing Injectivity**: `encodeItems` is strictly injective on all sequences of
 bytestrings shorter than `2^128` bytes. Decoding proceeds uniquely from the right using each item's
@@ -285,35 +271,24 @@ theorem encodeItems_injective {xs ys : List (List Byte)} {buf : List Byte}
     cases ys using List.reverseRecOn with
     | nil => rfl
     | append_singleton ys' m =>
-      obtain ⟨rfl⟩ := Option.some.inj hx
-      obtain ⟨_, em, _, hem, hbuf⟩ := encodeItems_concat hy
-      have hge := encodeItem_length_ge hem
+      obtain ⟨_, _, _, hbuf⟩ := encodeItems_concat (Option.some.inj hx ▸ hy)
       have := congrArg List.length hbuf
-      simp only [List.length_nil, List.length_append] at this
-      omega
+      simp at this
   | append_singleton xs' x ih =>
     cases ys using List.reverseRecOn with
     | nil =>
-      obtain ⟨rfl⟩ := Option.some.inj hy
-      obtain ⟨_, ex, _, hex, hbuf⟩ := encodeItems_concat hx
-      have hge := encodeItem_length_ge hex
+      obtain ⟨_, _, _, hbuf⟩ := encodeItems_concat (Option.some.inj hy ▸ hx)
       have := congrArg List.length hbuf
-      simp only [List.length_nil, List.length_append] at this
-      omega
+      simp at this
     | append_singleton ys' y =>
-      obtain ⟨exs, ex, hxs', hex, rfl⟩ := encodeItems_concat hx
-      obtain ⟨eys, ey, hys', hey, hbuf⟩ := encodeItems_concat hy
-      obtain ⟨lx, hlx, rfl⟩ := Option.map_eq_some_iff.mp hex
-      obtain ⟨ly, hly, rfl⟩ := Option.map_eq_some_iff.mp hey
-      rw [← List.append_assoc, ← List.append_assoc] at hbuf
-      have hlen_l : lx.length = ly.length :=
-        (encodeLSBF_length hlx).trans (encodeLSBF_length hly).symm
-      have hl_eq : lx = ly := List.append_inj_right' hbuf hlen_l
-      have hxy_len : x.length = y.length := encodeLSBF_injective hlx (hl_eq ▸ hly)
-      have hpre := List.append_inj_left' hbuf hlen_l
-      have hx_eq : x = y := List.append_inj_right' hpre hxy_len
-      have hexs_eq : exs = eys := List.append_inj_left' hpre hxy_len
-      rw [ih hxs' (hexs_eq ▸ hys'), hx_eq]
+      obtain ⟨exs, hxlt, hxs', rfl⟩ := encodeItems_concat hx
+      obtain ⟨eys, hylt, hys', hbuf⟩ := encodeItems_concat hy
+      obtain ⟨hxy, hexs⟩ := (Format.lp 16).encode_append_inj
+        (x := ⟨x.reverse, by simpa using hxlt⟩) (y := ⟨y.reverse, by simpa using hylt⟩)
+        (r₁ := exs.reverse) (r₂ := eys.reverse)
+        (by simpa [List.append_assoc] using congrArg List.reverse hbuf)
+      rw [ih hxs' (List.reverse_injective hexs ▸ hys'),
+        List.reverse_injective (congrArg Subtype.val hxy)]
 
 /-- `encodeItems` fails if and only if some item has length at least `2^128`. -/
 theorem encodeItems_eq_none_iff {items : List (List Byte)} :
@@ -326,7 +301,7 @@ theorem encodeItems_eq_none_iff {items : List (List Byte)} :
     | none =>
       have hge : 2 ^ 128 ≤ m.length := by
         simpa only [encodeItem, Option.map_eq_none_iff, encodeLSBF_eq_none_iff] using hm
-      simp [hge]
+      exact iff_of_true rfl (Or.inl hge)
     | some em =>
       have hlt : ¬ 2 ^ 128 ≤ m.length := by
         have hsome : (encodeLSBF m.length).isSome := by
@@ -459,89 +434,42 @@ theorem FunctionIndicator.code_injective : Function.Injective FunctionIndicator.
   let kBytes ← i2osp 16 key.length
   return pad b (headerOPrefix ++ fBytes ++ sBytes ++ kBytes)
 
+private def funcFmt : Format FunctionIndicator true :=
+  Format.comap (.uint 16) (fun F => ⟨F.code, by cases F <;> decide⟩) fun _ _ h =>
+    FunctionIndicator.code_injective (congrArg Fin.val h)
+
+private theorem encode_funcFmt (F : FunctionIndicator) :
+    funcFmt.encode F = (natToFixedBytesBE 16 F.code).toList := rfl
+
+private def headerIFmt : Format (FunctionIndicator × Fin (2 ^ (8 * 16))) true :=
+  Format.const headerIPrefix ▸⧺ funcFmt ⧺ Format.uint 16
+
+private def headerOFmt :
+    Format (FunctionIndicator × Fin (2 ^ (8 * 16)) × Fin (2 ^ (8 * 16))) true :=
+  Format.const headerOPrefix ▸⧺ funcFmt ⧺ Format.uint 16 ⧺ Format.uint 16
+
+private theorem pad_eq_append (b : ℕ) (x : List Byte) :
+    pad b x = x ++ (pad b x).drop x.length := by
+  simpa only [take_pad] using (List.take_append_drop x.length (pad b x)).symm
+
 private theorem headerI_parts {b : ℕ} {F : FunctionIndicator} {key h : List Byte}
     (hh : headerI b F key = some h) :
-    ∃ fBytes kBytes, i2osp 16 F.code = some fBytes ∧ i2osp 16 key.length = some kBytes ∧
-      h = pad b (headerIPrefix ++ fBytes ++ kBytes) ∧
-      (headerIPrefix ++ fBytes ++ kBytes).length = 40 := by
-  unfold headerI at hh
-  cases hf : i2osp 16 F.code with
-  | none =>
-    rw [hf] at hh
-    cases hh
-  | some fBytes =>
-    cases hk : i2osp 16 key.length with
-    | none =>
-      rw [hf, hk] at hh
-      cases hh
-    | some kBytes =>
-      rw [hf, hk] at hh
-      cases hh
-      refine ⟨fBytes, kBytes, rfl, rfl, rfl, ?_⟩
-      simp only [List.length_append, i2osp_length hf, i2osp_length hk, headerIPrefix,
-        List.length_cons, List.length_nil]
+    ∃ hk : key.length < 2 ^ (8 * 16), h = pad b (headerIFmt.encode (F, ⟨key.length, hk⟩)) := by
+  simp only [headerI, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq, i2osp_eq_some_iff] at hh
+  obtain ⟨_, ⟨_, rfl⟩, _, ⟨hk, rfl⟩, rfl⟩ := hh
+  exact ⟨hk.trans_eq (Nat.pow_mul 2 8 16).symm,
+    by simp [headerIFmt, encode_funcFmt, List.append_assoc]⟩
 
 private theorem headerO_parts {b : ℕ} {F : FunctionIndicator} {custom key h : List Byte}
     (hh : headerO b F custom key = some h) :
-    ∃ fBytes sBytes kBytes, i2osp 16 F.code = some fBytes ∧
-      i2osp 16 custom.length = some sBytes ∧ i2osp 16 key.length = some kBytes ∧
-      h = pad b (headerOPrefix ++ fBytes ++ sBytes ++ kBytes) ∧
-      (headerOPrefix ++ fBytes ++ sBytes ++ kBytes).length = 56 := by
-  unfold headerO at hh
-  cases hf : i2osp 16 F.code with
-  | none =>
-    rw [hf] at hh
-    cases hh
-  | some fBytes =>
-    cases hs : i2osp 16 custom.length with
-    | none =>
-      rw [hf, hs] at hh
-      cases hh
-    | some sBytes =>
-      cases hk : i2osp 16 key.length with
-      | none =>
-        rw [hf, hs, hk] at hh
-        cases hh
-      | some kBytes =>
-        rw [hf, hs, hk] at hh
-        cases hh
-        refine ⟨fBytes, sBytes, kBytes, rfl, rfl, rfl, rfl, ?_⟩
-        simp only [List.length_append, i2osp_length hf, i2osp_length hs, i2osp_length hk,
-          headerOPrefix, List.length_cons, List.length_nil]
-
-private theorem headerI_length_eq {b : ℕ} {F₁ F₂ : FunctionIndicator}
-    {key₁ key₂ h₁ h₂ : List Byte}
-    (hh₁ : headerI b F₁ key₁ = some h₁) (hh₂ : headerI b F₂ key₂ = some h₂) :
-    h₁.length = h₂.length := by
-  obtain ⟨_, _, _, _, rfl, hl₁⟩ := headerI_parts hh₁
-  obtain ⟨_, _, _, _, rfl, hl₂⟩ := headerI_parts hh₂
-  exact pad_length_eq_of_length_eq (hl₁.trans hl₂.symm)
-
-private theorem headerO_length_eq {b : ℕ} {F₁ F₂ : FunctionIndicator}
-    {custom₁ custom₂ key₁ key₂ h₁ h₂ : List Byte}
-    (hh₁ : headerO b F₁ custom₁ key₁ = some h₁)
-    (hh₂ : headerO b F₂ custom₂ key₂ = some h₂) :
-    h₁.length = h₂.length := by
-  obtain ⟨_, _, _, _, _, _, rfl, hl₁⟩ := headerO_parts hh₁
-  obtain ⟨_, _, _, _, _, _, rfl, hl₂⟩ := headerO_parts hh₂
-  exact pad_length_eq_of_length_eq (hl₁.trans hl₂.symm)
-
-private theorem take_8_pad_prefix (b : ℕ) (pre rest : List Byte) (hpre : pre.length = 8) :
-    (pad b (pre ++ rest)).take 8 = pre ∧ 8 ≤ (pad b (pre ++ rest)).length := by
-  have htake := take_pad b (pre ++ rest)
-  have hmin : min 8 (pre ++ rest).length = 8 := by
-    simp only [List.length_append, hpre]
-    omega
-  have h8 : (pad b (pre ++ rest)).take 8 = pre := by
-    have hcomp : ((pad b (pre ++ rest)).take (pre ++ rest).length).take 8 =
-        (pad b (pre ++ rest)).take 8 := by
-      rw [List.take_take, hmin]
-    rw [← hcomp, htake, List.take_append_of_le_length (by omega), ← hpre, List.take_length]
-  have hlen : 8 ≤ (pad b (pre ++ rest)).length := by
-    have := congrArg List.length htake
-    simp only [List.length_take, List.length_append, hpre] at this
-    omega
-  exact ⟨h8, hlen⟩
+    ∃ (hs : custom.length < 2 ^ (8 * 16)) (hk : key.length < 2 ^ (8 * 16)),
+      h = pad b (headerOFmt.encode (F, ⟨custom.length, hs⟩, ⟨key.length, hk⟩)) := by
+  simp only [headerO, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq, i2osp_eq_some_iff] at hh
+  obtain ⟨_, ⟨_, rfl⟩, _, ⟨hs, rfl⟩, _, ⟨hk, rfl⟩, rfl⟩ := hh
+  exact ⟨hs.trans_eq (Nat.pow_mul 2 8 16).symm, hk.trans_eq (Nat.pow_mul 2 8 16).symm,
+    by simp [headerOFmt, encode_funcFmt, List.append_assoc]⟩
 
 /-- **Inner-vs-Outer Header Separation**: `headerI` and `headerO` never agree, because their
 leading 8 bytes (`"SEQHSH_I"` vs `"SEQHSH_O"`) differ at byte 7. -/
@@ -549,61 +477,30 @@ theorem headerI_ne_headerO {b : ℕ} {F₁ F₂ : FunctionIndicator}
     {key₁ custom key₂ h₁ h₂ : List Byte}
     (hh₁ : headerI b F₁ key₁ = some h₁) (hh₂ : headerO b F₂ custom key₂ = some h₂) :
     h₁ ≠ h₂ := by
-  obtain ⟨f₁, k₁, _, _, rfl, _⟩ := headerI_parts hh₁
-  obtain ⟨f₂, s₂, k₂, _, _, _, rfl, _⟩ := headerO_parts hh₂
-  intro heq
-  have h8 := congrArg (List.take 8) heq
-  have ht₁ := (take_8_pad_prefix b headerIPrefix (f₁ ++ k₁) rfl).1
-  have ht₂ := (take_8_pad_prefix b headerOPrefix (f₂ ++ s₂ ++ k₂) rfl).1
-  simp only [List.append_assoc] at h8 ht₁ ht₂
-  rw [ht₁, ht₂] at h8
-  exact absurd h8 (by decide)
+  obtain ⟨_, rfl⟩ := headerI_parts hh₁
+  obtain ⟨_, _, rfl⟩ := headerO_parts hh₂
+  rw [pad_eq_append b (headerIFmt.encode _), pad_eq_append b (headerOFmt.encode _)]
+  exact Format.encode_append_ne_of_prefixesDisjoint headerIFmt headerOFmt
+    (by decide_prefixes_disjoint [headerIFmt, headerOFmt]) _ _ _ _
 
 /-- `headerI` commits unambiguously to the function indicator `F` and key length `key.length`. -/
 theorem headerI_injective {b : ℕ} {F₁ F₂ : FunctionIndicator} {key₁ key₂ h : List Byte}
     (hh₁ : headerI b F₁ key₁ = some h) (hh₂ : headerI b F₂ key₂ = some h) :
     F₁ = F₂ ∧ key₁.length = key₂.length := by
-  obtain ⟨f₁, k₁, hf₁, hk₁, rfl, hl₁⟩ := headerI_parts hh₁
-  obtain ⟨f₂, k₂, hf₂, hk₂, hpad, hl₂⟩ := headerI_parts hh₂
-  have hraw : headerIPrefix ++ f₁ ++ k₁ = headerIPrefix ++ f₂ ++ k₂ := by
-    have h40 : (pad b (headerIPrefix ++ f₁ ++ k₁)).take (headerIPrefix ++ f₁ ++ k₁).length =
-        (pad b (headerIPrefix ++ f₂ ++ k₂)).take (headerIPrefix ++ f₂ ++ k₂).length := by
-      rw [hl₁, hl₂, hpad]
-    simpa only [take_pad] using h40
-  have hfk : f₁ ++ k₁ = f₂ ++ k₂ := by
-    simpa only [List.append_assoc] using List.append_cancel_left (by
-      simpa only [List.append_assoc] using hraw)
-  have hf_len : f₁.length = f₂.length := (i2osp_length hf₁).trans (i2osp_length hf₂).symm
-  have hf_eq : f₁ = f₂ := List.append_inj_left hfk hf_len
-  have hk_eq : k₁ = k₂ := List.append_inj_right hfk hf_len
-  exact ⟨FunctionIndicator.code_injective (i2osp_injective hf₁ (hf_eq ▸ hf₂)),
-    i2osp_injective hk₁ (hk_eq ▸ hk₂)⟩
+  obtain ⟨_, rfl⟩ := headerI_parts hh₁
+  obtain ⟨_, hpad⟩ := headerI_parts hh₂
+  have h := (pad_eq_append b _).symm.trans (hpad.trans (pad_eq_append b _))
+  simpa using (headerIFmt.encode_append_inj h).1
 
 /-- `headerO` commits unambiguously to `F`, `custom.length`, and `key.length`. -/
 theorem headerO_injective {b : ℕ} {F₁ F₂ : FunctionIndicator}
     {custom₁ custom₂ key₁ key₂ h : List Byte}
     (hh₁ : headerO b F₁ custom₁ key₁ = some h) (hh₂ : headerO b F₂ custom₂ key₂ = some h) :
     F₁ = F₂ ∧ custom₁.length = custom₂.length ∧ key₁.length = key₂.length := by
-  obtain ⟨f₁, s₁, k₁, hf₁, hs₁, hk₁, rfl, hl₁⟩ := headerO_parts hh₁
-  obtain ⟨f₂, s₂, k₂, hf₂, hs₂, hk₂, hpad, hl₂⟩ := headerO_parts hh₂
-  have hraw : headerOPrefix ++ f₁ ++ s₁ ++ k₁ = headerOPrefix ++ f₂ ++ s₂ ++ k₂ := by
-    have h56 : (pad b (headerOPrefix ++ f₁ ++ s₁ ++ k₁)).take
-          (headerOPrefix ++ f₁ ++ s₁ ++ k₁).length =
-        (pad b (headerOPrefix ++ f₂ ++ s₂ ++ k₂)).take
-          (headerOPrefix ++ f₂ ++ s₂ ++ k₂).length := by
-      rw [hl₁, hl₂, hpad]
-    simpa only [take_pad] using h56
-  have hfsk : f₁ ++ (s₁ ++ k₁) = f₂ ++ (s₂ ++ k₂) := by
-    simpa only [List.append_assoc] using List.append_cancel_left (by
-      simpa only [List.append_assoc] using hraw)
-  have hf_len : f₁.length = f₂.length := (i2osp_length hf₁).trans (i2osp_length hf₂).symm
-  have hs_len : s₁.length = s₂.length := (i2osp_length hs₁).trans (i2osp_length hs₂).symm
-  have hf_eq : f₁ = f₂ := List.append_inj_left hfsk hf_len
-  have hsk_eq : s₁ ++ k₁ = s₂ ++ k₂ := List.append_inj_right hfsk hf_len
-  have hs_eq : s₁ = s₂ := List.append_inj_left hsk_eq hs_len
-  have hk_eq : k₁ = k₂ := List.append_inj_right hsk_eq hs_len
-  exact ⟨FunctionIndicator.code_injective (i2osp_injective hf₁ (hf_eq ▸ hf₂)),
-    i2osp_injective hs₁ (hs_eq ▸ hs₂), i2osp_injective hk₁ (hk_eq ▸ hk₂)⟩
+  obtain ⟨_, _, rfl⟩ := headerO_parts hh₁
+  obtain ⟨_, _, hpad⟩ := headerO_parts hh₂
+  have h := (pad_eq_append b _).symm.trans (hpad.trans (pad_eq_append b _))
+  simpa [and_assoc] using (headerOFmt.encode_append_inj h).1
 
 /-! ### `SequenceFunction`, `SequenceHash`, and `SequenceMAC` -/
 
@@ -666,55 +563,26 @@ private theorem innerInput_parts {H : HashSpec} {key : List Byte} {F : FunctionI
     {items : List (List Byte)} {buf : List Byte} (h : innerInput H key F items = some buf) :
     ∃ hdrI enc, headerI H.blockSize F key = some hdrI ∧ encodeItems items = some enc ∧
       buf = deriveBlock H.hash H.blockSize 0x55 key ++ hdrI ++ enc := by
-  unfold innerInput at h
-  cases hh : headerI H.blockSize F key with
-  | none =>
-    rw [hh] at h
-    cases h
-  | some hdrI =>
-    cases he : encodeItems items with
-    | none =>
-      rw [hh, he] at h
-      cases h
-    | some enc =>
-      rw [hh, he] at h
-      cases h
-      exact ⟨hdrI, enc, rfl, rfl, rfl⟩
+  simp only [innerInput, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq] at h
+  obtain ⟨hdrI, hh, enc, he, rfl⟩ := h
+  exact ⟨hdrI, enc, hh, he, rfl⟩
 
 private theorem outerInput_parts {H : HashSpec} {key custom : List Byte} {F : FunctionIndicator}
     {items : List (List Byte)} {buf : List Byte}
     (h : outerInput H key custom F items = some buf) :
-    ∃ hdrO nBytes lBytes inner,
+    ∃ hdrO inner, items.length < 2 ^ (8 * 16) ∧ H.digestLen < 2 ^ (8 * 16) ∧
       headerO H.blockSize F custom key = some hdrO ∧
-      i2osp 16 items.length = some nBytes ∧
-      i2osp 16 H.digestLen = some lBytes ∧
       innerInput H key F items = some inner ∧
       buf = deriveBlock H.hash H.blockSize 0xaa key ++ hdrO ++
-        deriveBlock H.hash H.blockSize 0x00 custom ++ nBytes ++ lBytes ++ H.hash inner := by
-  unfold outerInput at h
-  cases hh : headerO H.blockSize F custom key with
-  | none =>
-    rw [hh] at h
-    cases h
-  | some hdrO =>
-    cases hn : i2osp 16 items.length with
-    | none =>
-      rw [hh, hn] at h
-      cases h
-    | some nBytes =>
-      cases hl : i2osp 16 H.digestLen with
-      | none =>
-        rw [hh, hn, hl] at h
-        cases h
-      | some lBytes =>
-        cases hi : innerInput H key F items with
-        | none =>
-          rw [hh, hn, hl, hi] at h
-          cases h
-        | some inner =>
-          rw [hh, hn, hl, hi] at h
-          cases h
-          exact ⟨hdrO, nBytes, lBytes, inner, rfl, rfl, rfl, rfl, rfl⟩
+        deriveBlock H.hash H.blockSize 0x00 custom ++
+        (natToFixedBytesBE 16 items.length).toList ++
+        (natToFixedBytesBE 16 H.digestLen).toList ++ H.hash inner := by
+  simp only [outerInput, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq, i2osp_eq_some_iff] at h
+  obtain ⟨hdrO, hh, _, ⟨hn, rfl⟩, _, ⟨hl, rfl⟩, inner, hi, rfl⟩ := h
+  exact ⟨hdrO, inner, hn.trans_eq (Nat.pow_mul 2 8 16).symm,
+    hl.trans_eq (Nat.pow_mul 2 8 16).symm, hh, hi, rfl⟩
 
 /-! ### Framing injectivity and domain separation -/
 
@@ -727,23 +595,19 @@ theorem innerInput_ne_outerInput {H : HashSpec}
     {items₁ items₂ : List (List Byte)} {b₁ b₂ : List Byte}
     (h₁ : innerInput H key₁ F₁ items₁ = some b₁)
     (h₂ : outerInput H key₂ custom F₂ items₂ = some b₂) : b₁ ≠ b₂ := by
-  obtain ⟨hdrI, enc, hhI, _, rfl⟩ := innerInput_parts h₁
-  obtain ⟨hdrO, nB, lB, inn, hhO, _, _, _, rfl⟩ := outerInput_parts h₂
-  obtain ⟨f₁, k₁, _, _, rfl, _⟩ := headerI_parts hhI
-  obtain ⟨f₂, s₂, k₂, _, _, _, rfl, _⟩ := headerO_parts hhO
+  obtain ⟨_, _, hhI, _, rfl⟩ := innerInput_parts h₁
+  obtain ⟨_, _, _, _, hhO, _, rfl⟩ := outerInput_parts h₂
+  obtain ⟨_, rfl⟩ := headerI_parts hhI
+  obtain ⟨_, _, rfl⟩ := headerO_parts hhO
   intro heq
-  have hdrop := congrArg (fun l => (l.drop H.blockSize).take 8) heq
-  have hk₁ : (deriveBlock H.hash H.blockSize 0x55 key₁).length = H.blockSize :=
-    deriveBlock_length 0x55 key₁ (fun _ => hHle _)
-  have hk₂ : (deriveBlock H.hash H.blockSize 0xaa key₂).length = H.blockSize :=
-    deriveBlock_length 0xaa key₂ (fun _ => hHle _)
-  simp only [List.append_assoc] at hdrop
-  rw [List.drop_left' hk₁, List.drop_left' hk₂] at hdrop
-  have ⟨ht₁, hp₁⟩ := take_8_pad_prefix H.blockSize headerIPrefix (f₁ ++ k₁) rfl
-  have ⟨ht₂, hp₂⟩ := take_8_pad_prefix H.blockSize headerOPrefix (f₂ ++ s₂ ++ k₂) rfl
-  simp only [List.append_assoc] at ht₁ hp₁ ht₂ hp₂
-  rw [List.take_append_of_le_length hp₁, List.take_append_of_le_length hp₂, ht₁, ht₂] at hdrop
-  exact absurd hdrop (by decide)
+  simp only [List.append_assoc] at heq
+  have hrest := List.append_inj_right heq
+    ((deriveBlock_length 0x55 key₁ fun _ => hHle _).trans
+      (deriveBlock_length 0xaa key₂ fun _ => hHle _).symm)
+  rw [pad_eq_append _ (headerIFmt.encode _), pad_eq_append _ (headerOFmt.encode _),
+    List.append_assoc, List.append_assoc] at hrest
+  exact Format.encode_append_ne_of_prefixesDisjoint headerIFmt headerOFmt
+    (by decide_prefixes_disjoint [headerIFmt, headerOFmt]) _ _ _ _ hrest
 
 /-- Componentwise decomposition of equal `innerInput` byte buffers. -/
 private theorem innerInput_eq_components {H : HashSpec}
@@ -754,19 +618,17 @@ private theorem innerInput_eq_components {H : HashSpec}
     (h₂ : innerInput H key₂ F₂ items₂ = some buf) :
     deriveBlock H.hash H.blockSize 0x55 key₁ = deriveBlock H.hash H.blockSize 0x55 key₂ ∧
     F₁ = F₂ ∧ key₁.length = key₂.length ∧ items₁ = items₂ := by
-  obtain ⟨hdrI₁, enc₁, hh₁, he₁, rfl⟩ := innerInput_parts h₁
-  obtain ⟨hdrI₂, enc₂, hh₂, he₂, hbuf⟩ := innerInput_parts h₂
+  obtain ⟨_, _, hh₁, he₁, rfl⟩ := innerInput_parts h₁
+  obtain ⟨_, _, hh₂, he₂, hbuf⟩ := innerInput_parts h₂
+  obtain ⟨_, rfl⟩ := headerI_parts hh₁
+  obtain ⟨_, rfl⟩ := headerI_parts hh₂
   simp only [List.append_assoc] at hbuf
-  have hk_len : (deriveBlock H.hash H.blockSize 0x55 key₁).length =
-      (deriveBlock H.hash H.blockSize 0x55 key₂).length :=
-    (deriveBlock_length 0x55 key₁ (fun _ => hHle _)).trans
-      (deriveBlock_length 0x55 key₂ (fun _ => hHle _)).symm
-  have hk_eq := List.append_inj_left hbuf hk_len
-  have hrest := List.append_inj_right hbuf hk_len
-  have hhdr_len := headerI_length_eq hh₁ hh₂
-  have hhdr_eq := List.append_inj_left hrest hhdr_len
-  have henc_eq := List.append_inj_right hrest hhdr_len
-  obtain ⟨hF, hklen⟩ := headerI_injective hh₁ (hhdr_eq ▸ hh₂)
+  obtain ⟨hk_eq, hrest⟩ := List.append_inj hbuf
+    ((deriveBlock_length 0x55 key₁ fun _ => hHle _).trans
+      (deriveBlock_length 0x55 key₂ fun _ => hHle _).symm)
+  obtain ⟨hhdr_eq, henc_eq⟩ := List.append_inj hrest
+    (pad_length_eq_of_length_eq (by simp [headerIFmt, encode_funcFmt]))
+  obtain ⟨hF, hklen⟩ := headerI_injective hh₁ (hh₂.trans (congrArg some hhdr_eq.symm))
   exact ⟨hk_eq, hF, hklen, encodeItems_injective he₁ (henc_eq ▸ he₂)⟩
 
 /-- **Inner Framing Injectivity (one-block keys)**: when `key₁.length ≤ H.blockSize`, `innerInput`
@@ -797,28 +659,26 @@ private theorem outerInput_eq_components {H : HashSpec}
         deriveBlock H.hash H.blockSize 0x00 custom₂ ∧
       F₁ = F₂ ∧ custom₁.length = custom₂.length ∧ key₁.length = key₂.length ∧
       items₁.length = items₂.length ∧ H.hash inner₁ = H.hash inner₂ := by
-  obtain ⟨hdrO₁, nB₁, lB₁, inn₁, hh₁, hn₁, hl₁, hi₁, rfl⟩ := outerInput_parts h₁
-  obtain ⟨hdrO₂, nB₂, lB₂, inn₂, hh₂, hn₂, hl₂, hi₂, hbuf⟩ := outerInput_parts h₂
+  obtain ⟨_, inn₁, hn₁, hl₁, hh₁, hi₁, rfl⟩ := outerInput_parts h₁
+  obtain ⟨_, inn₂, hn₂, hl₂, hh₂, hi₂, hbuf⟩ := outerInput_parts h₂
+  obtain ⟨_, _, rfl⟩ := headerO_parts hh₁
+  obtain ⟨_, _, rfl⟩ := headerO_parts hh₂
   simp only [List.append_assoc] at hbuf
-  have hk_len := (deriveBlock_length 0xaa key₁ (fun _ => hHle _)).trans
-    (deriveBlock_length 0xaa key₂ (fun _ => hHle _)).symm
-  have hk_eq := List.append_inj_left hbuf hk_len
-  have r₁ := List.append_inj_right hbuf hk_len
-  have hhdr_len := headerO_length_eq hh₁ hh₂
-  have hhdr_eq := List.append_inj_left r₁ hhdr_len
-  have r₂ := List.append_inj_right r₁ hhdr_len
-  have hs_len := (deriveBlock_length 0x00 custom₁ (fun _ => hHle _)).trans
-    (deriveBlock_length 0x00 custom₂ (fun _ => hHle _)).symm
-  have hs_eq := List.append_inj_left r₂ hs_len
-  have r₃ := List.append_inj_right r₂ hs_len
-  have hn_len := (i2osp_length hn₁).trans (i2osp_length hn₂).symm
-  have hn_eq := List.append_inj_left r₃ hn_len
-  have r₄ := List.append_inj_right r₃ hn_len
-  have hl_len := (i2osp_length hl₁).trans (i2osp_length hl₂).symm
-  have hH_eq := List.append_inj_right r₄ hl_len
-  obtain ⟨hF, hslen, hklen⟩ := headerO_injective hh₁ (hhdr_eq ▸ hh₂)
-  exact ⟨inn₁, inn₂, hi₁, hi₂, hk_eq, hs_eq, hF, hslen, hklen,
-    i2osp_injective hn₁ (hn_eq ▸ hn₂), hH_eq⟩
+  obtain ⟨hk_eq, r₁⟩ := List.append_inj hbuf
+    ((deriveBlock_length 0xaa key₁ fun _ => hHle _).trans
+      (deriveBlock_length 0xaa key₂ fun _ => hHle _).symm)
+  obtain ⟨hhdr_eq, r₂⟩ := List.append_inj r₁
+    (pad_length_eq_of_length_eq (by simp [headerOFmt, encode_funcFmt]))
+  obtain ⟨hs_eq, r₃⟩ := List.append_inj r₂
+    ((deriveBlock_length 0x00 custom₁ fun _ => hHle _).trans
+      (deriveBlock_length 0x00 custom₂ fun _ => hHle _).symm)
+  have htail := (Format.uint 16 ⧺ Format.uint 16 ⧺ Format.rawTail).encode_injective
+    (a₁ := (⟨items₁.length, hn₁⟩, ⟨H.digestLen, hl₁⟩, H.hash inn₁))
+    (a₂ := (⟨items₂.length, hn₂⟩, ⟨H.digestLen, hl₂⟩, H.hash inn₂)) r₃
+  simp only [Prod.mk.injEq, Fin.mk.injEq] at htail
+  obtain ⟨hn_eq, _, hH_eq⟩ := htail
+  obtain ⟨hF, hslen, hklen⟩ := headerO_injective hh₁ (hh₂.trans (congrArg some hhdr_eq.symm))
+  exact ⟨inn₁, inn₂, hi₁, hi₂, hk_eq, hs_eq, hF, hslen, hklen, hn_eq, hH_eq⟩
 
 /-- **Outer Framing Injectivity (one-block keys and customizers)**: when `key₁.length ≤ H.blockSize`
 and `custom₁.length ≤ H.blockSize`, equal `outerInput` buffers force identical `(key, custom, F)`,

@@ -67,7 +67,6 @@ public section
 namespace Cslib.Algorithms.WordRAM.TemporalNetworks
 
 open Cslib.WordRAM Cslib.WordRAM.Signed Cslib.Algorithms.TemporalNetworks
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encode_ne_one encodeDist_top encodeDist_coe)
 
 variable {w : ℕ} (I : Instance)
 

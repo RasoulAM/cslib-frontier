@@ -56,16 +56,17 @@ sharpness/refutation witnesses over `CslibFrontier.Crypto.Protocols.FNPPSI` and
    single-challenge, client-message-only):**
    `exists_withinStageControl_fnpWordHybridAdversary` lifts `Encryption.WithinStageControl` across
    `fnpWordHybridAdversary` via adversary- and `n`-independent `SampleKeepStageOverhead` pairs.
-   Composing with `Paillier.Concrete` transfers concrete Paillier IND-CPA bounds
-   (`fnpWordClient_indcpaControlWithin_of_paillier`) and concrete `WithinDCRControl` bounds
-   (`fnpWordClient_indcpaControlWithin_of_closeTo`, `fnpWordClient_indcpaControlWithin_paillier`,
-   and the conditioned-setup step `fnpWordClient_indcpaControlWithin_nativePaillier`) into
+   Composing with `Paillier.Concrete` yields intermediate steps (`#5293`) transferring concrete
+   Paillier IND-CPA bounds (`fnpWordClient_indcpaControlWithin_of_paillier`) and concrete
+   `WithinDCRControl` bounds (`fnpWordClient_indcpaControlWithin_of_closeTo`, the idealized
+   infallible-generator step `fnpWordClient_indcpaControlWithin_paillier`, and the
+   conditioned-setup step `fnpWordClient_indcpaControlWithin_nativePaillier`) into
    `fnpConcreteClientError` and `fnpNativeConcreteClientError`, establishes sufficient `< 1`
    operating regimes (`fnpConcreteClientError_lt_one_of_bounds`,
    `fnpNativeConcreteClientError_lt_one_of_bounds`), and recovers uniform strict-PPT
-   `Encryption.INDCPAOn` (`fnpWordClientPrivate_of_paillierControlWithin`,
-   `fnpWordClientPrivate_of_dcrControlWithin`) and `Encryption.INDCPAOptOn`
-   (`fnpWordClientPrivate_native_of_dcrControlWithin`).
+   `Encryption.INDCPAOn` (`fnpWordClientPrivate_of_paillierControlWithin`, and the idealized
+   infallible-generator step `fnpWordClientPrivate_of_dcrControlWithin`) and
+   `Encryption.INDCPAOptOn` (`fnpWordClientPrivate_native_of_dcrControlWithin`).
 4. **Word-level client-privacy boundaries and concrete breaks (standard model, semi-honest,
    single-challenge, client-message-only):**
    When `nX n = 0`, `advantage_fnpWordClientGame_eq_zero_of_nX_zero` shows `0` IND-CPA advantage.
@@ -127,11 +128,15 @@ sharpness/refutation witnesses over `CslibFrontier.Crypto.Protocols.FNPPSI` and
   two-party semi-honest protocol security of [FreedmanNissimPinkas2004], including word-level
   server-response evaluation, certified simulator efficiency for `fnpSim`, malicious-party security,
   and hashing-based balanced allocation, remains open in `#5293`.
-* **Intermediate steps (`#5293`):** `fnpWordClient_indcpaControlWithin_nativePaillier` and
+* **Intermediate steps (`#5293`):** `fnpWordClient_indcpaControlWithin_paillier` and
+  `fnpWordClientPrivate_of_dcrControlWithin` quantify over an idealized infallible modulus
+  generator `gen : ℕ → ProbComp Desc` whose entire support satisfies `hsize` (matching
+  `Paillier.indcpaControlWithin_paillier` and `Paillier.DCR.indcpaOn_paillier`).
+  `fnpWordClient_indcpaControlWithin_nativePaillier` and
   `fnpWordClientPrivate_native_of_dcrControlWithin` assume concrete DCR security relative to the
   conditioned law `Paillier.balancedModulusSetup` (`genBalancedModulus (max n 3)` conditioned on
-  `GoodBalancedPair (max n 3)`, not `genBalancedModulus` itself; closing the setup gap is tracked in
-  `#5293`). `fnpWordClient_indcpaControlWithin_of_paillier` and
+  `GoodBalancedPair (max n 3)`, not `genBalancedModulus` itself; closing the setup gap is tracked
+  in `#5293`). `fnpWordClient_indcpaControlWithin_of_paillier` and
   `fnpWordClientPrivate_of_paillierControlWithin` are conditional steps assuming concrete
   single-message IND-CPA of `(keyGen, Paillier.encrypt)` against `WithinStageControl encNat`.
 
@@ -835,11 +840,14 @@ theorem fnpWordClient_indcpaControlWithin_of_closeTo {nX : ℕ → ℕ}
   exact ⟨ovC, ovG, kGlue, sGlue, c, d, fun hclose hsize hDCR =>
     hpaillier (hcloseTo hclose hsize hDCR)⟩
 
-/-- **Finite-control concrete `(k, s, t, ε)` transfer for standard-model, semi-honest,
-single-challenge client-message-only privacy** (`fnpWordClientMsg`, `Paillier.keyGen gen`) under
-concrete `WithinDCRControl` DCR security (`#5293` tracks full two-party protocol security and
-word-level server response). Overheads `(ovC, ovG, kGlue, sGlue, c, d)` are hoisted outside `gen`,
-`εDCR`, and DCR hypotheses. -/
+/-- Step toward finite-control concrete `(k, s, t, ε)` standard-model, semi-honest,
+single-challenge client-message-only privacy (after [FreedmanNissimPinkas2004] and
+[KatzLindell2020], Definition 15.10 and Theorem 15.13, locators not verified; tracked in
+`#5293`): quantifies over an idealized infallible modulus generator `gen : ℕ → ProbComp Desc`
+whose entire support satisfies `hsize` (bridging unconditioned fallible modulus generation to
+`optGameOn`, as well as full two-party protocol security and word-level server response, remains
+open in `#5293`). Overheads `(ovC, ovG, kGlue, sGlue, c, d)` are hoisted outside `gen`, `εDCR`,
+and DCR hypotheses. -/
 theorem fnpWordClient_indcpaControlWithin_paillier {nX : ℕ → ℕ}
     (hnX : ComputableInPolyTime nX encUnary encUnary) :
     ∃ (ovC ovG : SampleKeepStageOverhead) (kGlue sGlue c d : ℕ),
@@ -933,11 +941,13 @@ theorem fnpWordClientPrivate_of_paillierControlWithin {nX : ℕ → ℕ}
     (ovG.polynomiallyBounded_profile hBg)).polynomiallyBounded_mul hpoly
   negligible using fun n => hconc' n B adversary (hwB n)
 
-/-- **Standard-model, semi-honest, single-challenge client-message-only privacy**
-(`Encryption.INDCPAOn`, `Paillier.keyGen gen`) recovered from concrete `WithinDCRControl` DCR
-bounds negligible along polynomially bounded `ControlProfile`s (client-privacy half of
-[FreedmanNissimPinkas2004]; full two-party protocol security and word-level server response remain
-open in `#5293`). -/
+/-- Step toward standard-model, semi-honest, single-challenge client-message-only privacy (after
+[FreedmanNissimPinkas2004] and [KatzLindell2020], Theorem 15.13, locator not verified; tracked in
+`#5293`): recovers `Encryption.INDCPAOn` for `Paillier.keyGen gen` under an idealized infallible
+modulus generator `gen : ℕ → ProbComp Desc` whose entire support satisfies `hsize`, from concrete
+`WithinDCRControl` DCR bounds negligible along polynomially bounded `ControlProfile`s (bridging
+unconditioned fallible modulus generation to `optGameOn`, as well as full two-party protocol
+security and word-level server response, remains open in `#5293`). -/
 theorem fnpWordClientPrivate_of_dcrControlWithin {nX : ℕ → ℕ}
     (hnX : ComputableInPolyTime nX encUnary encUnary) {gen : ℕ → ProbComp Desc}
     {εDCR : ℕ → ControlProfile → ℝ≥0}

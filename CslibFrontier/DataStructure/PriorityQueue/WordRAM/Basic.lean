@@ -346,9 +346,8 @@ theorem run_ops_exact {P : PQCode B r_pq} {n K_max w base t_bound : ℕ}
   rw [hops] at hs_fin htr_eq
   subst hs_fin htr_eq
   rw [(indexedMinPQSpec n K_max).totalCostTranscript_canonicalTranscript] at hbound
-  exact ⟨0 + c.size, x₀, t_init, z, t_ops,
-    he_init.runs (pc := 0) (p := c.program P.output) (Program.Contains.self _).append_left,
-    ⟨x₀.regs P.output, step_halt (by simp [Code.program])⟩,
+  exact ⟨c.size, x₀, t_init, z, t_ops, he_init.runs_program P.output,
+    ⟨x₀.regs P.output, c.step_program_size P.output x₀⟩,
     hmod₀, runsOps_of_impl hdec hruns_ops, hr_z, ht_init, by omega⟩
 
 /-! ### Basis-polymorphic inline caller blocks and execution lemmas -/

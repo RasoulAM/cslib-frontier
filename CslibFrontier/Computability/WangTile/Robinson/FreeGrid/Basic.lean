@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.WangTile.Robinson.Shading.Geometry
 public import CslibFrontier.Computability.WangTile.Robinson.Signals
 import CslibFrontier.Computability.WangTile.Robinson.Canonical.Patches
+import CslibFrontier.Foundations.Data.ConfigSpace
 import Mathlib.Order.Interval.Finset.Nat
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Ring
@@ -469,26 +470,11 @@ private instance (node : Node) : Decidable (EvenRulesCore node) := by
 
 section
 
-private def evenChunk (b : ℕ) : Bool :=
-  (List.range 78).all fun k =>
-    decide (EvenRulesCore ⟨⟨(78 * b + k) % 312, Nat.mod_lt _ (by decide)⟩⟩)
-
-private theorem even_checked0 : evenChunk 0 = true := by decide +kernel
-private theorem even_checked1 : evenChunk 1 = true := by decide +kernel
-private theorem even_checked2 : evenChunk 2 = true := by decide +kernel
-private theorem even_checked3 : evenChunk 3 = true := by decide +kernel
-
 private theorem evenRules (node : Node) : EvenRules node := by
   rcases node with ⟨⟨k, hk⟩⟩
-  have hchunk : evenChunk (k / 78) = true := by
-    have : k / 78 < 4 := by omega
-    match hq : k / 78 with
-    | 0 => exact even_checked0 | 1 => exact even_checked1
-    | 2 => exact even_checked2 | 3 => exact even_checked3
-    | _ + 4 => omega
-  have hcore : EvenRulesCore ⟨⟨k, hk⟩⟩ := by
-    simpa only [show (78 * (k / 78) + k % 78) % 312 = k by omega, decide_eq_true_eq] using
-      (List.all_eq_true.mp hchunk) (k % 78) (List.mem_range.mpr (Nat.mod_lt _ (by decide)))
+  have hcore : EvenRulesCore ⟨⟨k, hk⟩⟩ :=
+    of_decide_eq_true <| (ConfigSpace.fin 312).forall_of_all
+      (p := fun i => decide (EvenRulesCore ⟨i⟩)) (by decide +kernel) ⟨k, hk⟩
   intro axis
   obtain ⟨h0, h1, htail, h10⟩ := hcore axis
   have tail (a : Fin 8) (ha : ¬ a.val < 2) (f : Fin 3) : fineClear axis true ⟨⟨k, hk⟩⟩ a f := by

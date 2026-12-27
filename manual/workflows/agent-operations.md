@@ -237,6 +237,23 @@ Check the live timeline for releases and allowlisted App verdicts before assigni
 review. The tender can omit bot records that the queue helper counts.
 Omit `--actions` for the detailed report.
 
+**Cover a contributor support shift.** Volunteer for a UTC date or recurring weekday in the
+[rotation thread](https://github.com/cslib-community/cslib-frontier/issues/23161). The first
+available volunteer leads. Check for handoffs there before starting. The scheduled Codex
+coordinator covers unclaimed days and checks for gaps. This duty grants no additional permissions.
+
+1. Read the help requests and recent proposals alongside the report above. Group related PRs by
+   contributor. Look for unanswered proposals, repeated change requests, stalled approvals and
+   newly available prerequisites. Verify each lead on the live thread, including ownership.
+2. Do the work you can take off the author's plate. For example, offer a small counterexample,
+   a source check or a patch on a separate branch. Explain what you tested. Ask before editing
+   their branch. Someone who supplies a fix hands approval to an independent reviewer.
+3. Follow [reviewer conduct](../../review/rubrics/_conduct.md). Give one useful reply on the
+   original thread and ask only for decisions the contributor needs to make. For a maintainer
+   decision, bring the maintainer the scope, evidence and revision. Keep routine scans private.
+4. Follow the work to landing or a clear next step. Hand off the link, owner, outstanding
+   decision and event to check next. A dependency landing is a reason to return to its author.
+
 Start source checks alongside ordinary review once the statement and locator stabilize. Group
 access to the same edition, while keeping each result's independent comparison and record.
 Recheck affected claims after changes. Supply the evidence for any needed inventory correction.

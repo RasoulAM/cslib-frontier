@@ -44,9 +44,11 @@ repeated `ENNReal.toNNReal_coe` / `PMF.apply_ne_top` / `PMF.bind_eq_pure_of_fora
 * `Cslib.Crypto.Game.failProbability_le_iff_apply_false_le`,
   `Cslib.Crypto.Game.one_sub_le_succProbability_of_failProbability_le`,
   `Cslib.Crypto.Game.succProbability_le_of_toOuterMeasure_true_le`,
-  `Cslib.Crypto.Game.succProbability_eq_one_of_toOuterMeasure_false_zero`: `ℝ≥0∞` characterization
-  of `failProbability` upper bounds, complementary `1 - c` lower bounds on `succProbability`, and
-  `toOuterMeasure` upper-bound / exact-`1` rules for `succProbability`.
+  `Cslib.Crypto.Game.succProbability_eq_one_of_toOuterMeasure_false_zero`,
+  `Cslib.Crypto.Game.succProbability_eq_one_of_support`,
+  `Cslib.Crypto.Game.pr_eq_one_of_support`: `ℝ≥0∞` characterization of `failProbability` upper
+  bounds, complementary `1 - c` lower bounds on `succProbability`, and `toOuterMeasure` and
+  support-based upper-bound / exact-`1` rules for `succProbability` and `(g true).toReal`.
 * `Cslib.Crypto.Game.advantage_pure_of_ne`: distinguishing distinct deterministic outcomes
   `PMF.pure b₁` and `PMF.pure b₂` (`b₁ ≠ b₂`) has exact advantage `1`.
 -/
@@ -139,6 +141,20 @@ theorem succProbability_eq_one_of_toOuterMeasure_false_zero {g : Game}
   have hfail : g.failProbability ≤ 0 := failProbability_le_iff_apply_false_le.mpr h
   exact le_antisymm (succProbability_le_one g)
     (by simpa only [tsub_zero] using one_sub_le_succProbability_of_failProbability_le hfail)
+
+/-- If every supported outcome of `g` is `true`, then `g` succeeds with probability `1`. -/
+theorem succProbability_eq_one_of_support {g : Game}
+    (h : ∀ b ∈ g.support, b = true) : g.succProbability = 1 :=
+  succProbability_eq_one_of_toOuterMeasure_false_zero <| by
+    rw [PMF.toOuterMeasure_apply_singleton,
+      (PMF.apply_eq_zero_iff g false).mpr fun hf => Bool.false_ne_true (h false hf)]
+
+/-- Real-valued form of `succProbability_eq_one_of_support` (`Pr[g] = 1`, and `Pr[e] = 1` for
+`g = ProbComp.eval e`): if every supported outcome of `g` is `true`, then
+`(g true).toReal = 1`. -/
+theorem pr_eq_one_of_support {g : Game}
+    (h : ∀ b ∈ g.support, b = true) : (g true).toReal = 1 := by
+  rw [← coe_succProbability, succProbability_eq_one_of_support h, NNReal.coe_one]
 
 /-- Distinguishing distinct deterministic outcomes `PMF.pure b₁` and `PMF.pure b₂` (`b₁ ≠ b₂`)
 has exact advantage `1`. -/

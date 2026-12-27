@@ -23,7 +23,7 @@ vertices on the list (`compare_triple`), passing distances on (`pass_triple`), a
 @[expose] public section
 namespace Cslib.Algorithms.WordRAM.ConstraintTightening
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe encode_ne_one)
+open Cslib.WordRAM.Signed (encodeDist)
 open EntryRemoval (HT rd wr cl foldLoop Bd Room cle cadd cadd_eq cle_eq fit_add)
 open Cslib.ForMathlib.Nat (pairSwap_lt_two_mul)
 

@@ -29,6 +29,8 @@ The auxiliary score used by the incoming gate retains its unit-interval scale.
 ## Main results
 
 * `RowTaskData.outputExpr_eq_select`: the expression of a task is the expression of its codes.
+* `selectOutputExpr_unit`, `selectEntryExpr_spec`: the selected unit outputs and decoder entries
+  are normalized on operands in `[-1, 1]`, and plain except for the correction entry.
 * `RowTaskData.outputExpr_spec`: the expression computes the task's row function.
 * `RetentionInputDigits.taskOutputDigits_value`: on the streams of a clamped row, its digits
   represent the row function of the task.
@@ -137,6 +139,44 @@ private theorem entryCap_le_of_atomCap {c : ℕ}
   unfold entryCap
   rw [max_eq_left (by linarith)]
   linarith
+
+/-- For the codes `j ≥ 2`, the expression is the row decoder of the selected entry. -/
+theorem selectOutputExpr_of_two_le (m s c ζBits rounds : ℕ) {j : ℕ} (k : ℕ) (hj : 2 ≤ j) :
+    selectOutputExpr m s c ζBits rounds j k =
+      rowDecoderExpr s ζBits (selectEntryExpr m s c rounds j k) := by
+  obtain ⟨i, rfl⟩ := Nat.exists_eq_add_of_le' hj
+  rfl
+
+/-- **The unit outputs of the codes `j ≤ 1`** are plain, and normalized on operands in
+`[-1, 1]`. -/
+theorem selectOutputExpr_unit (m s c ζBits rounds : ℕ) {j : ℕ} (k : ℕ) (hj : j ≤ 1)
+    {a : RowOutputInput → ℝ} (hx : |a .first| ≤ 1) (hr : |a .rank| ≤ 1) :
+    (selectOutputExpr m s c ζBits rounds j k).Plain (fun _ => True) ∧
+      (selectOutputExpr m s c ζBits rounds j k).Valid a := by
+  have hc : (NumExpr.const 1 (2 ^ c) : NumExpr RowOutputInput).Valid a :=
+    ⟨one_le_pow₀ (by decide), by positivity⟩
+  interval_cases j
+  · exact ⟨⟨trivial, plain_unitRowExpr s .score⟩, hc, (unitRowExpr_spec s .score hx hr).1⟩
+  · exact ⟨⟨trivial, plain_unitRowExpr s .preparation⟩, hc,
+      (unitRowExpr_spec s .preparation hx hr).1⟩
+
+/-- **The entries of the codes `j ≥ 2`** are normalized and at most `1 / 2` in absolute value on
+operands in `[-1, 1]`, and plain for `j ≤ 4`. -/
+theorem selectEntryExpr_spec (s c : ℕ) {j : ℕ} (k : ℕ) (hj : 2 ≤ j) {a : RowOutputInput → ℝ}
+    (hx : |a .first| ≤ 1) (hrounds : concreteParams.k + 2 ≤ 2 ^ s)
+    (hcQ : 2 * concreteParams.Q concreteParams.toHierarchyParams.atomCap ≤ (2 : ℝ) ^ c) :
+    let entry := selectEntryExpr concreteParams.m s c concreteParams.k j k
+    entry.Valid a ∧ |entry.eval a| ≤ 1 / 2 ∧ (j ≤ 4 → entry.Plain fun _ => True) := by
+  have hbin (routing : BinRouting) :=
+    binEntryExpr_valid s c k routing hx (entryCap_le_of_rounds hrounds)
+      (entryCap_le_of_atomCap hcQ)
+  match j, hj with
+  | 2, _ => exact ⟨(hbin _).1, (hbin _).2, fun _ => plain_binEntryExpr _ _ _ _ _ _⟩
+  | 3, _ => exact ⟨(hbin _).1, (hbin _).2, fun _ => plain_binEntryExpr _ _ _ _ _ _⟩
+  | 4, _ => exact ⟨(hbin _).1, (hbin _).2, fun _ => plain_binEntryExpr _ _ _ _ _ _⟩
+  | j + 5, _ =>
+    have h := correctionEntryExpr_spec s c hx hrounds hcQ
+    exact ⟨h.1, h.2.1, fun h5 => absurd h5 (by omega)⟩
 
 /-- The selected expression gives the task's row function on the final signals and rank.
 The second-signal unit includes the exact dyadic sensitivity of the estimator. -/

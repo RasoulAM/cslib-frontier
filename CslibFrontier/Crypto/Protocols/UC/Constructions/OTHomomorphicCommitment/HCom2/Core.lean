@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitm
 public import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
 public import CslibFrontier.Crypto.Protocols.UC.RuntimeConcrete
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -379,24 +380,17 @@ private theorem hCom2HybridWrap_sends {NQ NR : Type} (subNet : WordPort NQ NR) :
   · simp only [budget, hq, hCom2CompUnpack]
     omega
 
-/-- Uniform strict-PPT composition theorem for `composeFamily hCom2Hybrid π` whenever each
-subroutine protocol `π s` carries a `StepPolyBounded` certificate. -/
+/-- Uniform strict-PPT composition theorem for `composeFamily hCom2Hybrid π` over any
+subroutine network port `subNet` whenever both session protocols `π s` are uniform strict PPT. -/
 theorem hCom2Hybrid_composeFamily_isPPT {NQ NR : Type} {subNet : WordPort NQ NR}
-    {π : Fin 2 → Protocol 2 HComInput HComOutput NQ NR} {c₀ c₁ d₀ d₁ : ℕ}
-    {cert₀ : PPTCertificate (π 0) WordInterface.empty (WordInterface.protocol hcomPartyPort subNet)}
-    {cert₁ : PPTCertificate (π 1) WordInterface.empty (WordInterface.protocol hcomPartyPort subNet)}
-    (h₀ : StepPolyBounded cert₀ c₀ d₀) (h₁ : StepPolyBounded cert₁ c₁ d₁) :
+    {π : Fin 2 → Protocol 2 HComInput HComOutput NQ NR}
+    (hπ : ∀ s, (π s).IsPPT hcomPartyPort subNet) :
     (composeFamily hCom2Hybrid π).IsPPT hcomPartyPort (hCom2CompNetPortOf subNet) := by
-  let certs : (s : Fin 2) → PPTCertificate (π s) WordInterface.empty
-      (WordInterface.protocol hcomPartyPort subNet) := fun s =>
-    match s with | ⟨0, _⟩ => cert₀ | ⟨1, _⟩ => cert₁
-  have hc : ∀ s, StepPolyBounded (certs s) (max c₀ c₁) (max d₀ d₁) := fun s => by
-    fin_cases s
-    exacts [h₀.mono (le_max_left _ _) (le_max_left _ _),
-      h₁.mono (le_max_right _ _) (le_max_right _ _)]
   obtain ⟨budget, hbudget, hsends⟩ := hCom2HybridWrap_sends subNet
-  exact (StepPolyBounded.parFinDep fun s => (hc s).routeCorrupt).isPPT_comp
-    (statelessCert (hCom2HybridWrap_handle_ppt subNet)) (fun _ _ _ => le_rfl) budget hbudget hsends
+  exact (statelessCert (hCom2HybridWrap_handle_ppt subNet)).isPPT_comp_of_steady_cost
+    ⟨parFinDepCert fun s => Classical.choice
+      ((hπ s).corruptRouter (WordPort.computable_partyIndex hcomIn))⟩
+    (fun _ _ _ => le_rfl) budget hbudget hsends
 
 /-- Bidirectional word-state commitment protocol formed by composing `hCom2Hybrid` with the two
 directional word-state commitment functionalities `fHComWord 0 cap` and `fHComWord 1 cap`. -/
@@ -411,10 +405,8 @@ is uniform strict PPT whenever `cap` is computable in polynomial time from unary
 `encNat`. -/
 theorem hCom2WordProtocol_isPPT {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :
-    (hCom2WordProtocol cap).IsPPT hcomPartyPort hCom2CompNetPort := by
-  obtain ⟨c₀, d₀, cert₀, h₀⟩ := fHComWord_stepPolyBounded 0 hcap
-  obtain ⟨c₁, d₁, cert₁, h₁⟩ := fHComWord_stepPolyBounded 1 hcap
-  exact hCom2Hybrid_composeFamily_isPPT h₀ h₁
+    (hCom2WordProtocol cap).IsPPT hcomPartyPort hCom2CompNetPort :=
+  hCom2Hybrid_composeFamily_isPPT fun s => (fHComWord_isPPT s hcap).toProtocol
 
 /-- Session reply forwarded by `hCom2Sim` for an ideal party-port query. -/
 private abbrev hCom2SimPartyReply (r : RoutedNetR HComOutput (Option HComOutput)) :

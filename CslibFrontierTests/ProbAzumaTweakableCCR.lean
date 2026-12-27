@@ -208,18 +208,7 @@ def adaptiveUniqueAdv : ProbOracleComp (fun _ : CCR.Query Bool Bool => Bool) Boo
   pure (r₁ == r₂)
 
 theorem isTweakUnique_adaptiveUniqueAdv : CCR.IsTweakUnique adaptiveUniqueAdv := by
-  intro t
-  dsimp only [adaptiveUniqueAdv]
-  refine ((ProbOracleComp.isCostBounded_query
-    (spec := fun _ : CCR.Query Bool Bool => Bool)
-    (fun q : CCR.Query Bool Bool => if q.tweak = t then 1 else 0)
-    ⟨false, false, false⟩).bind (m := if true = t then 1 else 0) fun r₁ =>
-    ((ProbOracleComp.isCostBounded_query
-      (spec := fun _ : CCR.Query Bool Bool => Bool)
-      (fun q : CCR.Query Bool Bool => if q.tweak = t then 1 else 0)
-      ⟨r₁, true, r₁⟩).bind fun r₂ =>
-      OracleComp.IsCostBounded.pure (r₁ == r₂) 0).mono (by simp)).mono ?_
-  cases t <;> simp
+  simp [CCR.IsTweakUnique, adaptiveUniqueAdv]
 
 /-- Because `adaptiveUniqueAdv` never repeats a tweak, answering its queries with fresh uniform bits
 equals running `PRF.idealExperiment`. -/
@@ -236,18 +225,7 @@ def arithUniqueAdv : ProbOracleComp (fun _ : CCR.Arithmetic.Query (ZMod 4) (ZMod
   pure (decide (r₁ + r₂ = 0))
 
 theorem isTweakUnique_arithUniqueAdv : CCR.Arithmetic.IsTweakUnique arithUniqueAdv := by
-  intro t
-  dsimp only [arithUniqueAdv]
-  refine ((ProbOracleComp.isCostBounded_query
-    (spec := fun _ : CCR.Arithmetic.Query (ZMod 4) (ZMod 4) => ZMod 4)
-    (fun q : CCR.Arithmetic.Query (ZMod 4) (ZMod 4) => if q.tweak = t then 1 else 0)
-    ⟨0, 0, 1⟩).bind (m := if 1 = t then 1 else 0) fun r₁ =>
-    ((ProbOracleComp.isCostBounded_query
-      (spec := fun _ : CCR.Arithmetic.Query (ZMod 4) (ZMod 4) => ZMod 4)
-      (fun q : CCR.Arithmetic.Query (ZMod 4) (ZMod 4) => if q.tweak = t then 1 else 0)
-      ⟨r₁, 1, r₁ + 1⟩).bind fun r₂ =>
-      OracleComp.IsCostBounded.pure (decide (r₁ + r₂ = 0)) 0).mono (by simp)).mono ?_
-  by_cases h0 : 0 = t <;> by_cases h1 : 1 = t <;> simp_all
+  simp [CCR.Arithmetic.IsTweakUnique, arithUniqueAdv]
 
 /-- Arithmetic CCR tweak-uniqueness equivalence on `arithUniqueAdv`. -/
 theorem idealGame_arithUniqueAdv_eq_memoize :
@@ -267,14 +245,7 @@ def repeatTweakAdv : ProbOracleComp (fun _ : CCR.Query Bool Bool => Bool) Bool :
 
 /-- `repeatTweakAdv` violates `CCR.IsTweakUnique`. -/
 theorem not_isTweakUnique_repeatTweakAdv : ¬ CCR.IsTweakUnique repeatTweakAdv := by
-  intro h
-  have h1 := h false
-  dsimp only [repeatTweakAdv, ProbOracleComp.query] at h1
-  obtain ⟨_, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h1
-  have h2 := hcont (false : Bool)
-  simp only [Sum.elim_inr, ↓reduceIte, Nat.sub_self] at h2
-  obtain ⟨hle, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h2
-  simp at hle
+  simp [CCR.IsTweakUnique, repeatTweakAdv]
 
 /-- **Failure without tweak uniqueness**: against a random function (`PRF.idealExperiment`),
 `repeatTweakAdv` outputs `true` with probability `1`, whereas against fresh uniform answers

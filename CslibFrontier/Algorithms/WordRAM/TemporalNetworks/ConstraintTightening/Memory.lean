@@ -19,8 +19,8 @@ and stacks in `σ`. There is one lemma for each kind of write.
 
 @[expose] public section
 namespace Cslib.Algorithms.WordRAM.ConstraintTightening
-open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist)
+open Cslib.DataStructure Cslib.WordRAM
+open Cslib.WordRAM.Signed (encodeDist)
 open Cslib.ForMathlib.Nat
 
 variable {n m : ℕ}

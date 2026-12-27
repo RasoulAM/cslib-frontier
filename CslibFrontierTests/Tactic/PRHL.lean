@@ -23,7 +23,7 @@ Exercises `Cslib.Crypto.Game.PRHL` and `Cslib.Tactic.PRHL` across:
 * ElGamal additive prime-order group blinding (including `ProbComp` `do`-notation with `$ᵗ`);
 * Up-to-bad hybrid game hops discharging `Game.advantage G₁ G₂ ≤ ε` and `Pr[bad]` bounds;
 * Direct unit and negative diagnostic tests for `rhl_pure`, `rhl_bind`, `rhl_rnd`, `rhl_cond`,
-  `rhl_conseq`, `rhl_prob_le`, and `rhl_step`.
+  `rhl_conseq`, `rhl_prob_le`, `rhl_step`, `rhl_swap`, and the `rhl_inline` simp set.
 -/
 
 set_option linter.privateModule false
@@ -388,6 +388,20 @@ example {α : Type u} {β : Type v} (μ : PMF α) (f : α → β) :
   rhl_step
   rhl_pure
 
+/-- `Coupled.of_map_eq` couples a joint state distribution with its projected marginal and
+supports postconditions that hold only on the left distribution's support. -/
+example {α : Type u} {β : Type v} {γ : Type w} (μ : PMF (α × β × γ)) (ν : PMF (α × β))
+    (hmap : μ.map (Prod.map id Prod.fst) = ν) :
+    Coupled μ ν (fun (a, b, _) (a', b') => a = a' ∧ b = b') :=
+  Coupled.of_map_eq hmap fun _ _ => ⟨rfl, rfl⟩
+
+example :
+    Coupled (PMF.pure (3, true)) (PMF.pure 3) (fun x y => x.1 = y ∧ x.2 = true) :=
+  Coupled.of_map_eq (f := Prod.fst) (PMF.pure_map _ _) fun x hx => by
+    rw [PMF.mem_support_pure_iff] at hx
+    subst hx
+    exact ⟨rfl, rfl⟩
+
 example {β₁ : Type u} {α₂ : Type v} {β₂ : Type w} (b₁ : β₁) (μ₂ : PMF α₂) (f₂ : α₂ → β₂)
     (R : β₁ → β₂ → Prop) (h : ∀ a₂ ∈ μ₂.support, R b₁ (f₂ a₂)) :
     Coupled (PMF.pure b₁) (μ₂.bind fun a₂ => PMF.pure (f₂ a₂)) R := by
@@ -540,5 +554,233 @@ error: rhl_bind: `using` cannot be combined with `left` or `right`
 #guard_msgs in
 example (μ : PMF ℕ) (a : ℕ) : Coupled (μ.bind fun _ => PMF.pure a) (PMF.pure a) Eq := by
   rhl_bind left using Eq
+
+/-! ### `rhl_swap` and `rhl_inline` positive and negative tests -/
+
+/-- Reordering identical-distribution draws by binder name (`to_front`, `before`, `after`) and
+closing a reflexive `PMF` equality at reducible transparency. -/
+example (d : PMF ℕ) (f : ℕ → ℕ → ℕ → ℕ → PMF Bool) :
+    (d.bind fun a => d.bind fun b => d.bind fun c => d.bind fun e => f a b c e) =
+      (d.bind fun e => d.bind fun c => d.bind fun b => d.bind fun a => f a b c e) := by
+  rhl_swap left e to_front
+  rhl_swap left c before a
+  rhl_swap left a after b
+
+/-- Moving a later binder immediately `after` an earlier anchor and an earlier binder immediately
+`before` a later anchor (both directions of `before` and `after`). -/
+example (d : PMF ℕ) (f : ℕ → ℕ → ℕ → PMF Bool) :
+    (d.bind fun a => d.bind fun b => d.bind fun c => f a b c) =
+      (d.bind fun a => d.bind fun c => d.bind fun b => f a b c) := by
+  rhl_swap left c after a
+
+example (d : PMF ℕ) (f : ℕ → ℕ → ℕ → PMF Bool) :
+    (d.bind fun a => d.bind fun b => d.bind fun c => f a b c) =
+      (d.bind fun b => d.bind fun a => d.bind fun c => f a b c) := by
+  rhl_swap left a before c
+
+section
+universe u v w
+/-- Universe-polymorphic `rhl_swap` across distinct universe levels, plus dependent-prefix interior
+swap and trailing `PMF.map` normalization. -/
+example {α : Type u} {β : Type v} {γ : Type w}
+    (p : PMF α) (q : α → PMF β) (r : α → PMF γ) :
+    (p.bind fun a => (q a).bind fun b => (r a).map fun c => (a, b, c)) =
+      (p.bind fun a => (r a).bind fun c => (q a).bind fun b => PMF.pure (a, b, c)) := by
+  rhl_swap left c before b
+end
+
+/-- `rhl_swap` keeps a `PMF.map` source intact instead of fusing it via `PMF.bind_map`. -/
+example (p : PMF ℕ) (q : PMF Bool) (g : Bool → ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => (q.map g).bind fun y => f x y) =
+      ((q.map g).bind fun y => p.bind fun x => f x y) := by
+  rhl_swap left y to_front
+
+/-- `rhl_swap` on `Coupled`, `ApproxCoupled`, `CloseTo`, `Game.advantage`, `Game.succProbability`,
+`PMF.toOuterMeasure`, and scaled point-mass bounds (`c * μ true`). -/
+example (d : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    Coupled (d.bind fun x => d.bind fun y => f x y)
+      (d.bind fun y => d.bind fun x => f x y) Eq := by
+  rhl_swap right x before y
+  rhl_step
+
+example (d : PMF ℕ) (f : ℕ → ℕ → PMF Bool) (ε : ℝ≥0∞) :
+    ApproxCoupled (d.bind fun x => d.bind fun y => f x y)
+      (d.bind fun y => d.bind fun x => f x y) Eq ε := by
+  rhl_swap left x after y
+  rhl_step
+
+example (d : PMF ℕ) (f : ℕ → ℕ → PMF Bool) (ε : ℝ≥0∞) :
+    CloseTo (d.bind fun x => d.bind fun y => f x y)
+      (d.bind fun y => d.bind fun x => f x y) ε := by
+  rhl_swap left y to_front
+  exact (CloseTo.refl _).mono zero_le
+
+example (d : PMF ℕ) (f : ℕ → ℕ → Game) :
+    Game.advantage (d.bind fun x => d.bind fun y => f x y)
+      (d.bind fun y => d.bind fun x => f x y) ≤ 0 := by
+  rhl_swap right x to_front
+  simp
+
+example (d : PMF ℕ) (f : ℕ → ℕ → Game) :
+    Game.succProbability (d.bind fun x => d.bind fun y => f x y) ≤
+      Game.succProbability (d.bind fun y => d.bind fun x => f x y) := by
+  rhl_swap left y to_front
+  exact le_rfl
+
+example (d : PMF ℕ) (f : ℕ → ℕ → PMF ℕ) (S : Set ℕ) :
+    (d.bind fun x => d.bind fun y => f x y).toOuterMeasure S ≤
+      (d.bind fun y => d.bind fun x => f x y).toOuterMeasure S := by
+  rhl_swap left y to_front
+  exact le_rfl
+
+example (d : PMF ℕ) (f : ℕ → ℕ → PMF Bool) (c : ℝ≥0∞) (hc : 1 ≤ c) :
+    (d.bind fun x => d.bind fun y => f x y) true ≤
+      c * (d.bind fun y => d.bind fun x => f x y) true := by
+  rhl_swap right x to_front
+  exact le_mul_of_one_le_left' hc
+
+/-- Hygienic pattern binders (`let (pk, sk) ← ...`) do not shadow a user binder named `x`. -/
+example (kp : PMF (ℕ × ℕ)) (d : PMF ℕ) (f : ℕ → ℕ → ℕ → PMF Bool) :
+    (do let (pk, sk) ← kp; let x ← d; f pk sk x) =
+      (d.bind fun x => kp.bind fun p => f p.1 p.2 x) := by
+  rhl_swap left x to_front
+
+/-- `before`, `after`, and `to_front` are non-reserved tokens and stay usable as variable names. -/
+example (before after to_front : ℕ) : before + after + to_front = to_front + after + before := by
+  omega
+
+/-- `rhl_inline` preserves binder names across `ProbOracleComp.runState_bind`, `StateT.run_bind`
+(including a lambda-bodied `StateT` handler under `withDefault`), `StateT.run_lift`, `bind_assoc`,
+`ProbComp.eval_bind`, and `PMF.bind_bind`. -/
+example (p q : ProbComp ℕ) (f : ℕ → ℕ → Bool) :
+    let prog : ProbOracleComp (fun _ : Unit => ℕ) Bool := do
+      let first ← ProbOracleComp.sample p
+      let second ← ProbOracleComp.sample q
+      return f first second
+    let h : (u : Unit) → StateT ℕ ProbComp ℕ := fun _ s => pure (0, s)
+    ProbComp.eval ((prog.runState h).run 0) =
+      (ProbComp.eval q).bind fun second =>
+        (ProbComp.eval p).bind fun first => PMF.pure (f first second, 0) := by
+  intro prog h
+  simp only [prog, rhl_inline]
+  rhl_swap left second before first
+
+/-- `rhl_inline` preserves binder names across `StateT.run_bind` when the handler is a raw lambda
+of type `σ → ProbComp (α × σ)` (requiring `.default` transparency inside the simproc). -/
+example (p : ProbComp ℕ) (f : ℕ → ℕ → Bool) :
+    let step : ℕ → ProbComp (ℕ × ℕ) := fun s => p >>= fun tok => pure (tok, s + 1)
+    ProbComp.eval (StateT.run (m := ProbComp) (σ := ℕ)
+        (Bind.bind (m := StateT ℕ ProbComp) step fun tok =>
+          StateT.lift p >>= fun nonce => pure (f tok nonce)) 0) =
+      (ProbComp.eval p).bind fun nonce =>
+        (ProbComp.eval p).bind fun tok => PMF.pure (f tok nonce, 1) := by
+  intro step
+  simp only [step, rhl_inline]
+  dsimp only [StateT.run]
+  simp only [rhl_inline]
+  rhl_swap left nonce before tok
+
+/-- `rhl_inline` preserves binder names across `ProbOracleComp.run_bind` and
+`ProbComp.eval_bind`. -/
+example (p : ProbComp ℕ) (f : ℕ → ℕ → Bool) :
+    let prog : ProbOracleComp (fun _ : Unit => ℕ) Bool := do
+      let k₁ ← ProbOracleComp.sample p
+      let k₂ ← ProbOracleComp.sample p
+      return f k₁ k₂
+    ProbComp.eval (prog.run fun _ => pure 0) =
+      (ProbComp.eval p).bind fun k₂ => (ProbComp.eval p).bind fun k₁ => PMF.pure (f k₁ k₂) := by
+  intro prog
+  simp only [prog, rhl_inline]
+  rhl_swap left k₂ to_front
+
+/-- `rhl_inline` preserves binder names across `PMF.bind_bind`. -/
+example (p : PMF ℕ) (f : ℕ → ℕ → Bool) :
+    ((p.bind fun k₁ => p.bind fun k₂ => PMF.pure (k₁, k₂)).bind fun pr =>
+      PMF.pure (f pr.1 pr.2)) =
+      (p.bind fun k₂ => p.bind fun k₁ => PMF.pure (f k₁ k₂)) := by
+  simp only [rhl_inline]
+  rhl_swap left k₁ after k₂
+
+/--
+error: rhl_swap: cannot move 'y' before 'x'; its distribution depends on 'x':
+  q x
+-/
+#guard_msgs in
+example (p : PMF ℕ) (q : ℕ → PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => (q x).bind fun y => f x y) = (p.bind fun x => (q x).bind fun y => f x y) := by
+  rhl_swap left y before x
+
+/--
+error: rhl_swap: cannot move 'x' after 'y'; the distribution of 'y' depends on 'x':
+  q x
+-/
+#guard_msgs in
+example (p : PMF ℕ) (q : ℕ → PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => (q x).bind fun y => f x y) = (p.bind fun x => (q x).bind fun y => f x y) := by
+  rhl_swap left x after y
+
+/--
+error: rhl_swap: binder 'z' not found in left bind spine [x, y]
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun y => f x y) = (p.bind fun x => p.bind fun y => f x y) := by
+  rhl_swap left z to_front
+
+/--
+error: rhl_swap: binder 'z' not found in left bind spine [x, y]
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun y => f x y) = (p.bind fun x => p.bind fun y => f x y) := by
+  rhl_swap left x before z
+
+/--
+error: rhl_swap: binder 'x' is ambiguous in left bind spine [x, x]
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun x => f x) = (p.bind fun x => p.bind fun x => f x) := by
+  rhl_swap left x to_front
+
+/--
+error: rhl_swap: target 'x' equals anchor 'x'
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun y => f x y) = (p.bind fun x => p.bind fun y => f x y) := by
+  rhl_swap left x before x
+
+/--
+error: rhl_swap: binder 'x' is already immediately before 'y'
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun y => f x y) = (p.bind fun x => p.bind fun y => f x y) := by
+  rhl_swap left x before y
+
+/--
+error: rhl_swap: binder 'y' is already immediately after 'x'
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun y => f x y) = (p.bind fun x => p.bind fun y => f x y) := by
+  rhl_swap left y after x
+
+/--
+error: rhl_swap: binder 'x' is already at the front of the left bind spine
+-/
+#guard_msgs in
+example (p : PMF ℕ) (f : ℕ → ℕ → PMF Bool) :
+    (p.bind fun x => p.bind fun y => f x y) = (p.bind fun x => p.bind fun y => f x y) := by
+  rhl_swap left x to_front
+
+/--
+error: rhl_swap: unsupported goal shape; expected `Coupled`, `ApproxCoupled`, `CloseTo`, `Game.advantage`, or a `=` / `≤` goal over a `PMF` term
+  True
+-/
+#guard_msgs in
+example : True := by
+  rhl_swap left x to_front
 
 end CslibFrontierTests.Tactic.PRHL

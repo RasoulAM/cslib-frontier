@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.FourthRootHierarchyParams
 public import CslibFrontier.Foundations.Analysis.SignedDigitStream.NumExpr
-import CslibFrontier.Foundations.Analysis.SignedDigitStream.NumFunctions
+public import CslibFrontier.Foundations.Analysis.SignedDigitStream.NumFunctions
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -53,7 +53,7 @@ open Cslib Cslib.SignedDigitStream
 variable {ι : Type*} {a : ι → ℝ} (s : ℕ) (x : NumExpr ι)
 
 /-- The correction ramp, divided by `2 ^ s`. -/
-def exprQ : NumExpr ι := .ramp (1 / 2048) (1 / 6144) s x
+@[expose] def exprQ : NumExpr ι := .ramp (1 / 2048) (1 / 6144) s x
 
 /-- The cutoff of detectors. -/
 def exprϕ : NumExpr ι := .switch (1 / 819200) (1 / 409600) s x

@@ -82,10 +82,10 @@ example :
     have hev := congrArg (Polynomial.eval (0 : ZMod 2)) h0
     rw [eval_evalZeroPoly, Polynomial.eval_zero] at hev
     simp [Q, P, Polynomial.evalEval] at hev
-  have hpoly11 : polyOfCoeffs ([1, 1] : List (ZMod 2)) = P := by
-    simp [P]
-  have hpoly01 : polyOfCoeffs ([0, 1] : List (ZMod 2)) = X := by
-    simp
+  have hpoly11 : Polynomial.ofCoeffList ([1, 1] : List (ZMod 2)) = P := by
+    simp [Polynomial.ofCoeffList_cons, P]
+  have hpoly01 : Polynomial.ofCoeffList ([0, 1] : List (ZMod 2)) = X := by
+    simp [Polynomial.ofCoeffList_cons]
   refine ⟨?_, ?_, ?_, (natDegree_evalZeroPoly_stripX_shiftY_le hq0_ne (β := 1)).2.2⟩
   · rw [mem_rrRoots_iff enumZ2_full hQ_ne]
     exact ⟨rfl, by simp [Q, hpoly11]⟩
@@ -119,11 +119,11 @@ example :
     have h2 : (Y - C P₂ : (ZMod 5)[X][Y]).natDegree ≤ 1 :=
       (Polynomial.natDegree_sub_le _ _).trans (max_le (by simp) (by simp))
     exact Polynomial.natDegree_mul_le.trans (by omega)
-  have hpoly12 : polyOfCoeffs ([1, 2] : List (ZMod 5)) = P₁ := by
-    simp only [polyOfCoeffs_cons, polyOfCoeffs_nil, mul_zero, add_zero, P₁]
+  have hpoly12 : Polynomial.ofCoeffList ([1, 2] : List (ZMod 5)) = P₁ := by
+    simp only [Polynomial.ofCoeffList_cons, Polynomial.ofCoeffList_nil, mul_zero, add_zero, P₁]
     ring
-  have hpoly34 : polyOfCoeffs ([3, 4] : List (ZMod 5)) = P₂ := by
-    simp only [polyOfCoeffs_cons, polyOfCoeffs_nil, mul_zero, add_zero, P₂]
+  have hpoly34 : Polynomial.ofCoeffList ([3, 4] : List (ZMod 5)) = P₂ := by
+    simp only [Polynomial.ofCoeffList_cons, Polynomial.ofCoeffList_nil, mul_zero, add_zero, P₂]
     ring
   refine ⟨?_, ?_, ?_,
     (length_rrLevels_le enumZ5_nodup Q (le_refl 1)).trans hQ_deg,
@@ -134,7 +134,7 @@ example :
     exact ⟨rfl, by simp [Q, hpoly34]⟩
   · rw [mem_rrRoots_iff enumZ5_full hQ_ne]
     rintro ⟨_, hev⟩
-    have h00 : polyOfCoeffs ([0, 0] : List (ZMod 5)) = 0 := by simp
+    have h00 : Polynomial.ofCoeffList ([0, 0] : List (ZMod 5)) = 0 := by simp
     rw [h00] at hev
     exact hQ00 (by rw [hev, Polynomial.eval_zero])
 
@@ -175,8 +175,8 @@ example :
         Polynomial.eval_X, List.mem_cons, List.not_mem_nil, or_false]; decide)
   have hcard : 3 + 1 * (2 - 1) ≤ #good := by decide
   have hQ_eval : Q.eval P = 0 := sudanBoxInterpolant_eval_eq_zero hP_deg hgood hcard
-  have hpoly12 : polyOfCoeffs ([1, 2] : List (ZMod 5)) = P := by
-    simp only [polyOfCoeffs_cons, polyOfCoeffs_nil, mul_zero, add_zero, P]
+  have hpoly12 : Polynomial.ofCoeffList ([1, 2] : List (ZMod 5)) = P := by
+    simp only [Polynomial.ofCoeffList_cons, Polynomial.ofCoeffList_nil, mul_zero, add_zero, P]
     ring
   refine ⟨hQ_ne, hQ_deg, ?_, (length_rrRoots_le enumZ5_nodup Q 2).trans_lt hQ_deg⟩
   rw [mem_rrRoots_iff enumZ5_full hQ_ne]
@@ -253,10 +253,10 @@ example :
       mul_zero, add_zero, Polynomial.coeff_add, Polynomial.coeff_C_succ, zero_add,
       Polynomial.coeff_X_mul, Polynomial.coeff_C_zero, Polynomial.coeff_zero] at hc
     exact (by decide : (4 : ZMod 5) ≠ 0) hc
-  have hroot : (toBivPoly Q).eval (RothRuckenstein.polyOfCoeffs ([1, 1] : List (ZMod 5))) = 0 := by
+  have hroot : (toBivPoly Q).eval (Polynomial.ofCoeffList ([1, 1] : List (ZMod 5))) = 0 := by
     simp only [Q, toBivPoly, List.map_cons, List.map_nil, ofCoeffList_cons, ofCoeffList_nil,
-      RothRuckenstein.polyOfCoeffs_cons, RothRuckenstein.polyOfCoeffs_nil, mul_zero, add_zero,
-      Polynomial.eval_add, Polynomial.eval_C, Polynomial.eval_mul, Polynomial.eval_X, map_one]
+      mul_zero, add_zero, Polynomial.eval_add, Polynomial.eval_C, Polynomial.eval_mul,
+      Polynomial.eval_X, map_one]
     have h4 : (4 : ZMod 5) + 1 = 0 := by decide
     calc
       (1 : (ZMod 5)[X]) + X * 1 + (1 + X * 1) * C 4 = (1 + X) * C ((4 : ZMod 5) + 1) := by

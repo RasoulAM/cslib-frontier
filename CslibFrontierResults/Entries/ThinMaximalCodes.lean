@@ -32,7 +32,13 @@ register_result "thin-maximal-codes" where
     Cslib.Language.IsCompleteLanguage.exists_lt_sum_of_thin,
     Cslib.Language.IsMaximalPrefixCode.isCompleteLanguage
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-22800 at main \
+    commit b517c3bbcc against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 538–539, 556 and 582–584 from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/22800#issuecomment-8114895560). An \
+    earlier check by claude-source-22800 at PR commit 600363c8fe also passed \
+    (https://github.com/cslib-community/cslib-frontier/pull/22800#issuecomment-8088554141)."
   scope := "Theorem 10.1(b) and (c) for thin languages over a finite alphabet. Thin (p. 582: \
     not dense, i.e. some word is a factor of no word of the language) is stated unfolded as \
     `∃ w, ∀ v ∈ C, ¬ w <:+: v`, as in Corollary 10.1 (`Thin.lean`). The source assumes an \
@@ -65,7 +71,13 @@ register_result "thin-maximal-bifix-codes" where
   corollaries := [
     Cslib.Language.IsMaximalSuffixCode.isCompleteLanguage
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-22800 at main \
+    commit b517c3bbcc against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 538–539, 556 and 582–584 from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/22800#issuecomment-8114895560). An \
+    earlier check by claude-source-22800 at PR commit 600363c8fe also passed \
+    (https://github.com/cslib-community/cslib-frontier/pull/22800#issuecomment-8088554141)."
   scope := "Theorem 10.1(d) for thin languages over a finite alphabet (the source assumes at \
     least two letters, p. 522), with thinness unfolded and maximality under insertion of a \
     nonempty word as in `finite-maximal-bifix-codes`. (d1) ⇒ (d2): a maximal bifix code is a \
@@ -87,7 +99,13 @@ register_result "thin-maximal-circular-decodable-codes" where
     Cslib.Language.maximal_isCircularCode_iff_of_thin,
     Cslib.Language.maximal_hasDecipheringDelay_iff_of_thin
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-22800 at main \
+    commit b517c3bbcc against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 538–539, 556 and 582–584 from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/22800#issuecomment-8114895560). An \
+    earlier check by claude-source-22800 at PR commit 600363c8fe also passed \
+    (https://github.com/cslib-community/cslib-frontier/pull/22800#issuecomment-8088554141)."
   scope := "Theorem 10.1(e) and (f) for thin languages over a finite alphabet (the source \
     assumes at least two letters, p. 522), with thinness unfolded and 𝓛-maximality, \
     𝓛_circular and 𝓛_rdecodable as in `finite-maximal-circular-decodable-codes`. The \

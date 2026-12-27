@@ -39,12 +39,13 @@ advance subroutines over `DfsProbe` and `DfsLevelDesc`:
 
 ## Main results
 
-* `dfsInnerProbe_framedTriple`, `realizes_dfsInnerProbe`, `dfsInnerProbe_mem_iff`: framed spec
-  (`cost ≤ 2`, frame `∅`), `Realizes .exact`, and `nodeDom` iff over `Sub3SubtreeMatches`.
-* `dfsLeafProbe_framedTriple`, `realizes_dfsLeafProbe`, `dfsLeafProbe_mem_iff`: framed spec
-  (`cost ≤ 4`, frame `∅`), `Realizes .exact`, and `nodeDom` iff over `Sub3SubtreeMatches`.
-* `realizes_dfsAdvanceCoord`, `dfsAdvanceCoord_step_spec`: `Realizes .exact` certificate and
-  framed semantic step spec for `dfsAdvanceCoordProg`.
+* `dfsInnerProbe_framedTriple`, `realizesBounded_dfsInnerProbe`, `dfsInnerProbe_mem_iff`: framed
+  spec (`cost ≤ 2`, frame `∅`), `RealizesBounded .exact`, and `nodeDom` iff over
+  `Sub3SubtreeMatches`.
+* `dfsLeafProbe_framedTriple`, `realizesBounded_dfsLeafProbe`, `dfsLeafProbe_mem_iff`: framed spec
+  (`cost ≤ 4`, frame `∅`), `RealizesBounded .exact`, and `nodeDom` iff over `Sub3SubtreeMatches`.
+* `realizesBounded_dfsAdvanceCoord`, `dfsAdvanceCoord_step_spec`: `RealizesBounded .exact`
+  certificate and framed semantic step spec for `dfsAdvanceCoordProg`.
 * `InitDfsTabValid3.congr_ready`, `dfsLevelHitSem_of_active`: state-congruence transport and
   active-to-hit invariant bridge.
 
@@ -236,11 +237,12 @@ theorem dfsInnerProbe_framedTriple {w totalBits : ℕ} {a : DfsNodeProbeArgs} {s
     simp only [Nat.shiftLeft_eq, one_mul, pure_bind, swarFindEqGenProg_eq_pure]
     exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `dfsInnerProbeProg`. -/
-theorem realizes_dfsInnerProbe :
-    Realizes .exact dfsInnerProbeProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`dfsInnerProbeProg`. -/
+theorem realizesBounded_dfsInnerProbe :
+    RealizesBounded .exact dfsInnerProbeProg WordEncoding.encode WordEncoding.encode
       DfsInnerProbePre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizesBounded_swarFindEqGen.toRealizes]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_swarFindEqGen]
   all_goals try simp only [Nat.shiftLeft_eq, Nat.one_mul]
   all_goals try exact Nat.two_pow_pos _
   all_goals try exact (Nat.sub_pos_of_lt (Nat.one_lt_two_pow (Nat.succ_ne_zero _))).ne'
@@ -366,11 +368,12 @@ theorem dfsLeafProbe_framedTriple {w totalBits : ℕ} {a : DfsNodeProbeArgs} {s 
     exact (Memory.FramedTriple.pure (Q := fun out t => t = s ∧ out = 0) ⟨rfl, rfl⟩).mono
       (Nat.zero_le 2) fun _ _ => id
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `dfsLeafProbeProg`. -/
-theorem realizes_dfsLeafProbe :
-    Realizes .exact dfsLeafProbeProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`dfsLeafProbeProg`. -/
+theorem realizesBounded_dfsLeafProbe :
+    RealizesBounded .exact dfsLeafProbeProg WordEncoding.encode WordEncoding.encode
       DfsLeafProbePre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals obtain ⟨totalBits, hw_eq, hlsb_pos, hlsb_w, hlse_pos, hlse_w, hid_lt,
     hbd, hbd_fit, hlst_bd, htab_fit, hfr⟩ := h
   · exact (Nat.add_one_mul _ _ ▸ hbd_fit).of_le (by omega)
@@ -439,11 +442,13 @@ def dfsAdvanceCoordProg (a : DfsAdvanceArgs) : Memory.Prog LevelCoordWord := do
   BuildStepCoordPre w bsArg s ∧
   StepCoordFwdPre w ((Memory.spec 0).clientResult s (buildStepCoordGenProg bsArg), a.coord) s
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `dfsAdvanceCoordProg`. -/
-theorem realizes_dfsAdvanceCoord :
-    Realizes .exact dfsAdvanceCoordProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`dfsAdvanceCoordProg`. -/
+theorem realizesBounded_dfsAdvanceCoord :
+    RealizesBounded .exact dfsAdvanceCoordProg WordEncoding.encode WordEncoding.encode
       DfsAdvanceCoordPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen, realizes_buildStepCoordGen, realizes_stepCoordFwdGen]
+  realize [realizesBounded_readLevelDescGen, realizesBounded_buildStepCoordGen,
+    realizesBounded_stepCoordFwdGen]
   · exact h.1
   · exact h.2.1
   · exact h.2.2.2.2.1

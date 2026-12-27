@@ -745,8 +745,9 @@ private theorem rootNodeRep_core_iff {w fr base tc : ℕ}
           exact hsl,
        fun k => (hqe k).trans (hqmap htc k.val).symm⟩⟩
 
-/-- Equivalence between flat `RootStorageRep` and `SharedRootPoolRep` plus per-root `RootNodeRep`
-on `coreLayout`, given that each root's `.seed` slot already encodes `(roots u₁).seed`. -/
+/-- Equivalence between flat `RootStorageRep` and `SharedRootPoolRep` (with
+`RootPoolOverflowEmpty`) plus per-root `RootNodeRep` on `coreLayout`, given that each root's
+`.seed` slot already encodes `(roots u₁).seed`. -/
 theorem rootStorageRep_core_iff {w fr base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
     (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ fr)
@@ -762,6 +763,7 @@ theorem rootStorageRep_core_iff {w fr base : ℕ}
     RootStorageRep h (canonicalTreeLayout h w base).fe (fun u₁ => (roots u₁).table) mem ↔
     ∃ (cnts : ℕ → ℕ) (vals : ℕ → ℕ → ℕ),
       SharedRootPoolRep h w cnts vals (r .rootPoolDir) ((rootPoolValSpan h).get r) ∧
+      RootPoolOverflowEmpty P cnts ∧
       ∀ u₁ : Fin (P.numNodes 1),
         RootNodeRep P w (roots u₁) (cnts u₁.val)
           (fun f => (rootSpanWith h .seeds u₁.val f).get r) (vals u₁.val) := by
@@ -770,19 +772,25 @@ theorem rootStorageRep_core_iff {w fr base : ℕ}
   constructor
   · rintro ⟨vals, hcore, hq⟩
     refine ⟨rootCountsOf fe mem, vals,
-      (sharedRootPoolRep_core_iff h hU hV hfr _ vals mem).mp hcore.pool, fun u => ?_⟩
+      (sharedRootPoolRep_core_iff h hU hV hfr _ vals mem).mp hcore.pool,
+      fun u hge _ => ite_eq_right (show ¬ u < fe.numRoots from Nat.not_lt_of_ge hge),
+      fun u => ?_⟩
     have hrc : rootCountsOf fe mem u.val = readRootCount fe mem u.val := ite_eq_left u.isLt
     rw [hrc]
     exact (rootNodeRep_core_iff h hU hfr u (roots u) (vals u.val) mem (hseeds u)).mpr
       ⟨rfl, rootCount_le_tc hcore u.isLt, hcore.insCount_le u.val u.isLt,
        hcore.quot_lt u.val u.isLt, hcore.key_inj u.val u.isLt,
        hcore.slice_valid u.val u.isLt, hq u⟩
-  · rintro ⟨cnts, vals, hpool, hnd⟩
+  · rintro ⟨cnts, vals, hpool, hov, hnd⟩
     have hall (u : Fin (P.numNodes 1)) :=
       (rootNodeRep_core_iff h hU hfr u (roots u) (vals u.val) mem (hseeds u)).mp (hnd u)
     have hpool' := rootPoolRep_transfer (rootPoolEnv fe) (rootPoolEnv fe)
       (c₁ := cnts) (c₂ := rootCountsOf fe mem) rfl rfl rfl rfl
-      (fun u hu => (ite_eq_left (show u < fe.numRoots from hu)).trans (hall ⟨u, hu⟩).1) rfl rfl
+      (fun u hu => if hlt : u < P.numNodes 1 then
+          (ite_eq_left (show u < fe.numRoots from hlt)).trans (hall ⟨u, hlt⟩).1
+        else
+          (ite_eq_right (show ¬ u < fe.numRoots from hlt)).trans
+            (hov u (Nat.le_of_not_lt hlt) hu).symm) rfl rfl
       ((sharedRootPoolRep_core_iff h hU hV hfr cnts vals mem).mpr hpool)
     refine ⟨vals, ⟨rfl, hpool', fun u hu => ?_, fun u hu => ?_, fun u hu => ?_, fun u hu => ?_⟩,
       fun u => ?_⟩
@@ -1232,8 +1240,8 @@ private theorem treeStoreRep_of_treeMemRep {w fr base padCard : ℕ}
   have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
   obtain ⟨hsc_rd, hpc_rd, htop_rd⟩ := hdr_top_core_eq h hU hfr mem
   have hVw : V ≤ 2 ^ w := hm.val_le_two_pow
-  obtain ⟨cnts, vals, hpool, hrn⟩ := (rootStorageRep_core_iff h hU hVw hfr st.roots mem fun u₁ =>
-    (st.seeds_one h1d u₁).symm.trans ((hm.nodeSeedsRep 1 le_rfl h1d u₁).trans
+  obtain ⟨cnts, vals, hpool, hov, hrn⟩ := (rootStorageRep_core_iff h hU hVw hfr st.roots mem
+    fun u₁ => (st.seeds_one h1d u₁).symm.trans ((hm.nodeSeedsRep 1 le_rfl h1d u₁).trans
       (seed_span_core_eq h hU hfr h1d u₁.isLt mem).symm)).mp hm.rootRep
   have hs3 (h3 : 3 ≤ P.depth) := ((sub3Matches_core_iff h hfr st mem h3).mp (hm.sub3Matches h3)).2
   refine ⟨hVw, (clmulRep_core_iff h hU hfr mem).mp hm.clmulRep,
@@ -1242,7 +1250,7 @@ private theorem treeStoreRep_of_treeMemRep {w fr base padCard : ℕ}
       ⟨hm.schemeExtracted, hm.mmTabRep, hm.mmTransRep, hm.chooseRep, hm.descRep, hm.dfsTabRep⟩,
     (st.seeds_zero (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩).symm.trans
       (hm.topSeedRep.trans htop_rd.symm),
-    cnts, vals, hpool, fun u₁ => ⟨hrn u₁, fun _ =>
+    cnts, vals, hpool, hov, fun u₁ => ⟨hrn u₁, fun _ =>
       (SubtreeRep.iff_forall_inSubtree h (Or.inl rfl) 2 le_rfl P.two_le_depth _ r).mpr
         ⟨fun j h2j hlt v _ => ?_, fun v _ => ?_⟩⟩⟩
   · obtain ⟨hmt, hqw, hvw, hq, hv⟩ :=
@@ -1275,7 +1283,7 @@ private theorem treeMemRep_of_treeStoreRep {w fr base padCard : ℕ}
   let P := canonicalSchedule h
   let r := (coreLayout h w base).get (ofMemStore w fr mem)
   obtain ⟨hsc_rd, hpc_rd, htop_rd⟩ := hdr_top_core_eq h hU hfr mem
-  obtain ⟨cnts, vals, hpool, hfor⟩ := hs.forest
+  obtain ⟨cnts, vals, hpool, hov, hfor⟩ := hs.forest
   have hsub {j : ℕ} (h2j : 2 ≤ j) (hjd : j ≤ P.depth) (v : Fin (P.numNodes j)) :=
     ((RootSubtreeRep.focus h (Or.inl rfl) h2j hjd v _ r _).mp (hfor _)).1
   have hin (j : ℕ) (h2j : 2 ≤ j) (hlt : j < P.depth) (v : Fin (P.numNodes j)) :=
@@ -1290,8 +1298,8 @@ private theorem treeMemRep_of_treeStoreRep {w fr base padCard : ℕ}
   refine ⟨hVw, (clmulRep_core_iff h hU hfr mem).mpr hs.clmulRep, t1, t2, t3, t4, t5, t6,
     (st.seeds_zero _ _).trans (hs.topSeedRep.trans htop_rd),
     fun ℓ h1 hℓ u => ?_, fun h3 => ?_,
-    (rootStorageRep_core_iff h hU hVw hfr st.roots mem
-      fun u₁ => (hfor u₁).rootNode.seed_eq).mpr ⟨cnts, vals, hpool, fun u₁ => (hfor u₁).rootNode⟩,
+    (rootStorageRep_core_iff h hU hVw hfr st.roots mem fun u => (hfor u).rootNode.seed_eq).mpr
+      ⟨cnts, vals, hpool, hov, fun u₁ => (hfor u₁).rootNode⟩,
     fun ℓ h2 hlt u => (innerTableRep_core_iff h h2 hlt u hfr _ mem).mpr
       ⟨(hin ℓ h2 hlt u).metaRep, (hin ℓ h2 hlt u).quotBits_le_w, (hin ℓ h2 hlt u).valBits_le_w,
        (hin ℓ h2 hlt u).quot_eq, (hin ℓ h2 hlt u).val_eq⟩,

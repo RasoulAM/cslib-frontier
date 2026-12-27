@@ -11,12 +11,10 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Core
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.ZeroKnowledge
 
 import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Crypto.Game.FailureEvent
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Steps
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
-import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Event
-import CslibFrontier.Probability.PMF.EventBind
 
 /-!
 # Corrupt-Prover Indistinguishability Proofs for UC Sigma Zero-Knowledge
@@ -30,7 +28,8 @@ proving the two corrupt-prover cases (`0 ∈ C`):
   (`C = {0, 1}`), exact `0` advantage.
 * `Cslib.Crypto.Protocols.UC.SigmaZKInternal.advantage_sigmaZK_C0`: corrupted prover with honest
   verifier (`C = {0}`), advantage at most `α κ` via lazy-challenge sampling (`MidC0State`),
-  `IdenticalUntilBad`, 2-special soundness, and a private one-shot bad-event bound.
+  `IdenticalUntilBad`, 2-special soundness, and
+  `Cslib.Crypto.Game.toOuterMeasure_runWith_bad_le_sum_Ico`.
 -/
 
 open Cslib.Crypto.Protocols.UC
@@ -97,59 +96,15 @@ private theorem toOuterMeasure_subsingleton_le {α : Type} (μ : PMF α) {S : Se
   · exact le_of_eq_of_le μ.toOuterMeasure.empty zero_le
   · simpa only [PMF.toOuterMeasure_apply_singleton] using hμ a
 
-private theorem oneShotBad_aux {Query : Type} {spec : Query → Type} {S α : Type}
-    (step : (q : Query) → S → PMF (spec q × (S × Bool))) (good : S → Prop) (armed : S → Bool)
-    (ε : ℝ≥0∞)
-    (hstep : ∀ q s, good s →
-      (∀ y ∈ (step q s).support,
-        let (_, (s', b)) := y
-        b = false ∧ good s' ∧ (armed s' = true → armed s = true)) ∨
-      (armed s = true ∧
-        (∀ y ∈ (step q s).support,
-          let (_, (s', b)) := y
-          b = false → good s' ∧ armed s' = false) ∧
-        (step q s).toOuterMeasure {x | OracleComp.FlagBad x.2} ≤ ε))
-    (prog : ProbOracleComp spec α) (s : S) (b : Bool) (hs : b = false → good s) :
-    (ProbOracleComp.runWith (OracleComp.withBadFlag step) prog (s, b)).toOuterMeasure
-      {x | OracleComp.FlagBad x.2} ≤
-      if b then 1 else if armed s then ε else 0 := by
-  induction prog using ProbOracleComp.induction generalizing s b with
-  | pure _ => cases b <;> simp [OracleComp.FlagBad]
-  | sample_bind n cont ih =>
-    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, PMF.bind_map]
-    exact Cslib.Probability.PMF.toOuterMeasure_bind_le _ _ _ fun i => ih i s b hs
-  | query_bind q cont ih =>
-    cases b with
-    | true => exact Cslib.Probability.PMF.toOuterMeasure_le_one _ _
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_query, OracleComp.withBadFlag_false]
-      rcases hstep q s (hs rfl) with hsafe | ⟨harm, hdisarm, hbad⟩
-      · have h := Cslib.Probability.PMF.toOuterMeasure_bind_le_add (step q s)
-          (fun x => ProbOracleComp.runWith (OracleComp.withBadFlag step) (cont x.1) x.2)
-          ∅ {y | OracleComp.FlagBad y.2} (if armed s then ε else 0) fun ⟨a, s', bf⟩ hmem _ => by
-            obtain ⟨rfl, hgs', hmon⟩ := hsafe (a, (s', bf)) hmem
-            refine (ih a s' false (fun _ => hgs')).trans ?_
-            cases h1 : armed s' <;> cases h2 : armed s <;> simp_all
-        simpa using h
-      · simp only [harm, ↓reduceIte]
-        have h := Cslib.Probability.PMF.toOuterMeasure_bind_le_add (step q s)
-          (fun x => ProbOracleComp.runWith (OracleComp.withBadFlag step) (cont x.1) x.2)
-          {y | OracleComp.FlagBad y.2} {y | OracleComp.FlagBad y.2} 0
-          fun ⟨a, s', bf⟩ hmem hnb => by
-            cases bf
-            · obtain ⟨hgs', hna⟩ := hdisarm (a, (s', false)) hmem rfl
-              simpa [hna] using ih a s' false (fun _ => hgs')
-            · exact (hnb rfl).elim
-        rw [add_zero] at h
-        exact h.trans hbad
-
 private theorem pureSafeStep {α S : Type} {good : S → Prop} {armed : S → Bool}
     {a : α} {s s' : S} (hs' : good s') (harm : armed s' = true → armed s = true) :
     ∀ y ∈ (PMF.pure (a, (s', false))).support,
-      let (_, (s'', b)) := y
-      b = false ∧ good s'' ∧ (armed s'' = true → armed s = true) := fun _ hy =>
-  (PMF.mem_support_pure_iff _ _).mp hy ▸ ⟨rfl, hs', harm⟩
+      ¬ OracleComp.FlagBad y.2 ∧ good y.2.1 ∧
+        (if armed s then 0 else 1) ≤ (if armed y.2.1 then 0 else 1) := by
+  intro y hy
+  obtain rfl := (PMF.mem_support_pure_iff _ _).mp hy
+  refine ⟨Bool.false_ne_true, hs', ?_⟩
+  cases h1 : armed s' <;> cases h2 : armed s <;> simp_all
 
 /-! ### Case 4: Corrupted prover (`C = {0}`, 3 hops via `MidC0`, error `≤ α κ`) -/
 
@@ -492,14 +447,19 @@ theorem advantage_sigmaZK_C0 [DecidableRel cfg.rel] [DecidableEq X] [DecidableEq
       cases s <;> rfl
   have hbad : (ProbOracleComp.runWith (OracleComp.withBadFlag (midC0FlagStep cfg κ false))
       (Env κ z) (.idle, false)).toOuterMeasure {x | OracleComp.FlagBad x.2} ≤ (α κ : ℝ≥0∞) := by
-    have h := oneShotBad_aux (step := midC0FlagStep cfg κ false) (good := goodC0 cfg κ)
-      (armed := armedC0) (ε := (α κ : ℝ≥0∞)) ?_ (Env κ z) .idle false (fun _ => trivial)
+    have h := Game.toOuterMeasure_runWith_bad_le_sum_Ico
+      (handler := OracleComp.withBadFlag (midC0FlagStep cfg κ false))
+      (fun st => goodC0 cfg κ st.1) OracleComp.FlagBad
+      (fun st => if armedC0 st.1 then 0 else 1) 1 (fun _ => (α κ : ℝ≥0∞))
+      ?_ (Env κ z) (s := (.idle, false)) trivial Bool.false_ne_true
     · simpa [armedC0] using h
-    · intro q s hs
+    · rintro q ⟨s, b⟩ hs hnb
+      obtain rfl := Bool.eq_false_iff.mpr hnb
+      rw [OracleComp.withBadFlag_false]
       have hstay {r} {P : Prop} (h : midC0FlagStep cfg κ false q s = PMF.pure (r, (s, false))) :
           (∀ y ∈ (midC0FlagStep cfg κ false q s).support,
-            let (_, (s', b)) := y
-            b = false ∧ goodC0 cfg κ s' ∧ (armedC0 s' = true → armedC0 s = true)) ∨ P :=
+            ¬ OracleComp.FlagBad y.2 ∧ goodC0 cfg κ y.2.1 ∧
+              (if armedC0 s then 0 else 1) ≤ (if armedC0 y.2.1 then 0 else 1)) ∨ P :=
         Or.inl (h ▸ pureSafeStep hs id)
       rcases q with ⟨i, inp⟩ | ⟨_, _⟩ | oq | rq
       · fin_cases i
@@ -524,11 +484,7 @@ theorem advantage_sigmaZK_C0 [DecidableRel cfg.rel] [DecidableEq X] [DecidableEq
             exact pureSafeStep trivial fun _ => rfl)
         | deliverCommit x t =>
           cases s <;> try exact hstay (PMF.pure_map _ _)
-          refine Or.inr ⟨rfl, fun y hy hb => ?_, ?_⟩
-          · simp only [midC0FlagStep, PMF.mem_support_map_iff] at hy
-            rcases hy with ⟨_, _, rfl⟩
-            simp only [decide_eq_false_iff_not, not_and] at hb
-            exact ⟨or_iff_not_imp_left.mpr hb, rfl⟩
+          refine Or.inr ⟨by simp [armedC0], ?_, fun y hy hnb' => ?_⟩
           · simp only [midC0FlagStep, PMF.toOuterMeasure_map_apply]
             refine toOuterMeasure_subsingleton_le (cfg.sampleChallenge κ).eval ?_ hatom
             intro e₁ he₁ e₂ he₂
@@ -537,6 +493,10 @@ theorem advantage_sigmaZK_C0 [DecidableRel cfg.rel] [DecidableEq X] [DecidableEq
             by_contra hne
             obtain ⟨_, hss⟩ := hsound
             exact he₁.1 (hss.exists_witness hne he₁.2.choose_spec he₂.2.choose_spec)
+          · simp only [midC0FlagStep, PMF.mem_support_map_iff] at hy
+            rcases hy with ⟨_, _, rfl⟩
+            simp only [OracleComp.FlagBad, decide_eq_true_eq, not_and] at hnb'
+            exact ⟨or_iff_not_imp_left.mpr hnb', by simp [armedC0]⟩
         | deliverResp z =>
           cases s <;> try exact hstay (PMF.pure_map _ _)
           left

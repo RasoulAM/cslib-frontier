@@ -34,7 +34,8 @@ open Cslib.DataStructure.PriorityQueue
 open Cslib.Algorithms.Dijkstra (ListInstance)
 open Cslib.Algorithms.WordRAM.Dijkstra (encodeDist)
 
-private def rate (n : ℕ) : OpKind → ℕ
+/-- The amortized cost of each kind of operation, in memory units. -/
+@[expose] def rate (n : ℕ) : OpKind → ℕ
   | .insert => 43
   | .extractMin => 92 * (Nat.log 2 n + 1)
   | .decreaseKey => 104
@@ -42,7 +43,8 @@ private def rate (n : ℕ) : OpKind → ℕ
   | .distance => 1
   | .graph => 3
 
-private theorem charge_le_rate {n K V : ℕ} (s : (spec n K V).State)
+/-- `rate` bounds the charges of all operations that the searches use. -/
+theorem charge_le_rate {n K V : ℕ} (s : (spec n K V).State)
     (o : (spec n K V).Op) (ho : kind o ≠ .inspect) :
     opCharge n K V s o ≤ rate n (kind o) := by
   rcases o with (_ | _ | _ | _ | _) | ((_ | _) | (_ | _))

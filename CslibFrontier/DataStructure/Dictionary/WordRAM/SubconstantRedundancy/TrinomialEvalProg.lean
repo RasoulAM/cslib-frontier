@@ -35,10 +35,10 @@ engine (`RuntimeReducedKWise.Horner`) to `trinomialPolyHash`:
    `Fin k_deg → Fin (2 ^ (2 * 3 ^ t_step))`, proving exact agreement with `extractBits` and
    word-range framing.
 2. **Word-RAM trinomial evaluator (`evalTrinomialGenProg`)**: instantiates the shared Horner step
-   engine (`hornerStepProg`, `hornerLoopProg_framedTriple`, `realizes_hornerLoopProg`) with
+   engine (`hornerStepProg`, `hornerLoopProg_framedTriple`, `realizesBounded_hornerLoopProg`) with
    `BitPackedArray` scratch/table accessors and `Bitstream.readBitsAtGenProg` seed-limb reads,
    producing `Memory.FramedTriple` (`evalTrinomialGenProg_framedTriple`) and parameter-free
-   `Realizes .exact` (`realizes_evalTrinomialGen`) certificates.
+   `RealizesBounded .exact` (`realizesBounded_evalTrinomialGen`) certificates.
 
 ## Main definitions
 
@@ -57,8 +57,8 @@ engine (`RuntimeReducedKWise.Horner`) to `trinomialPolyHash`:
   table invariance.
 * `extractTrinomialSeed_eq_trinomialBitsEquiv`, `extractTrinomialSeed_congr_reads`,
   `extractTrinomialSeed_congr`, `extractTrinomialSeed_of_modifies`: seed extraction laws.
-* `evalTrinomialGenProg_framedTriple`, `realizes_evalTrinomialGen`: exact trinomial evaluation and
-  parameter-free `Realizes .exact` certification.
+* `evalTrinomialGenProg_framedTriple`, `realizesBounded_evalTrinomialGen`: exact trinomial
+  evaluation and parameter-free `RealizesBounded .exact` certification.
 
 ## References
 
@@ -304,13 +304,13 @@ private def ClearScratchLimbPre (w : ℕ) : (TrinomialEvalParams × ℕ) × ℕ 
   | ((tp, off), pos), _ =>
     Fits w (off + pos) ∧ triPackedOk w tp.scratchBase tp.cEff tp.w (off + pos)
 
-private theorem realizes_clearScratchLoop :
-    Realizes .exact (fun (env, cnt) => forRangeProg clearScratchLimbBodyProg env cnt)
+private theorem realizesBounded_clearScratchLoop :
+    RealizesBounded .exact (fun (env, cnt) => forRangeProg clearScratchLimbBodyProg env cnt)
       WordEncoding.encode WordEncoding.encode
       (fun w (env, cnt) s =>
         forRangeSafe clearScratchLimbBodyProg ClearScratchLimbPre w env cnt s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg (by realize [realizes_writePackedGen] cases ⟨⟨tp, off⟩, pos⟩)
+  realizesBounded_forRangeProg (by realize [realizesBounded_writePackedGen] cases ⟨⟨tp, off⟩, pos⟩)
     fun _ _ => by simp only [clearScratchLimbBodyProg, memoryCost_writePackedGen]; omega
 
 private theorem clearScratchRange_core {w totalBits t_step off cnt : ℕ} {tp : TrinomialEvalParams}
@@ -434,32 +434,31 @@ private def triSafePreds : HornerSafePreds where
   readSeedLimb := triSrs
   zeroProd := triSz
 
-private theorem realizes_triReadAcc :
-    Realizes .exact triReadAcc (WordEncoding.encode (α := HornerEnv × ℕ))
+private theorem realizesBounded_triReadAcc :
+    RealizesBounded .exact triReadAcc (WordEncoding.encode (α := HornerEnv × ℕ))
       (WordEncoding.encode (α := ℕ)) triSra (fun _ _ => 0) := by
-  realize [realizes_readPackedGen] cases ⟨env, m⟩
+  realize [realizesBounded_readPackedGen] cases ⟨env, m⟩
   exact h
 
-private theorem realizes_triWriteAcc :
-    Realizes .exact triWriteAcc (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
+private theorem realizesBounded_triWriteAcc :
+    RealizesBounded .exact triWriteAcc (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := Unit)) triSwa (fun _ _ => 0) := by
-  realize [realizes_writePackedGen] cases ⟨⟨env, m⟩, v⟩
+  realize [realizesBounded_writePackedGen] cases ⟨⟨env, m⟩, v⟩
   exact h
 
-private theorem realizes_triReadProd :
-    Realizes .exact triReadProd (WordEncoding.encode (α := HornerEnv × ℕ))
+private theorem realizesBounded_triReadProd :
+    RealizesBounded .exact triReadProd (WordEncoding.encode (α := HornerEnv × ℕ))
       (WordEncoding.encode (α := ℕ)) triSrp (fun _ _ => 0) := by
-  realize [realizes_readPackedGen] cases ⟨env, dd⟩
+  realize [realizesBounded_readPackedGen] cases ⟨env, dd⟩
 
-private theorem realizes_triWriteProd :
-    Realizes .exact triWriteProd (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
+private theorem realizesBounded_triWriteProd :
+    RealizesBounded .exact triWriteProd (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := Unit)) triSwp (fun _ _ => 0) := by
-  realize [realizes_writePackedGen] cases ⟨⟨env, dd⟩, v⟩
+  realize [realizesBounded_writePackedGen] cases ⟨⟨env, dd⟩, v⟩
 
-private theorem realizes_triReadClmul :
-    Realizes .exact triReadClmul (WordEncoding.encode (α := HornerEnv × ℕ))
+private theorem realizesBounded_triReadClmul :
+    RealizesBounded .exact triReadClmul (WordEncoding.encode (α := HornerEnv × ℕ))
       (WordEncoding.encode (α := ℕ)) triSrc (fun _ _ => 0) := by
-  refine RealizesBounded.toRealizes ?_
   rw [show triReadClmul = fun x => StorageBackend.bitPacked.lookupProg
       (⟨x.1.aux3, 1 <<< (2 * x.1.bShift), 2 * x.1.bShift, x.1.aux0⟩, x.2) from
     funext fun x => by simp only [triReadClmul, clmulLayout, Nat.one_shiftLeft]]
@@ -469,16 +468,16 @@ private theorem realizes_triReadClmul :
     simp only [Nat.one_shiftLeft] at *
     assumption
 
-private theorem realizes_triReadSeedLimb :
-    Realizes .exact triReadSeedLimb (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
+private theorem realizesBounded_triReadSeedLimb :
+    RealizesBounded .exact triReadSeedLimb (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := ℕ)) triSrs (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen] cases ⟨⟨env, cIdx⟩, m⟩
+  realize [realizesBounded_readBitsAtGen] cases ⟨⟨env, cIdx⟩, m⟩
   wram_omega [h.2.2.1, Nat.le_mul_of_pos_right (cIdx * (2 * env.L0) + m) h.2.1]
 
-private theorem realizes_triZeroProd :
-    Realizes .exact triZeroProd (WordEncoding.encode (α := HornerEnv))
+private theorem realizesBounded_triZeroProd :
+    RealizesBounded .exact triZeroProd (WordEncoding.encode (α := HornerEnv))
       (WordEncoding.encode (α := Unit)) triSz (fun _ _ => 0) := by
-  realize [realizes_readPackedGen, realizes_clearScratchLoop] cases env
+  realize [realizesBounded_readPackedGen, realizesBounded_clearScratchLoop] cases env
   unfold readPackedGenProg
   rw [clientState_readPackedProg]
   exact h.2.2.2
@@ -699,16 +698,16 @@ private theorem triSafeBridge {w totalBits t_step zVal : ℕ} {tp : TrinomialEva
 private def triHornerLoopProg : (HornerEnv × ℕ) × ℕ → Memory.Prog ℕ :=
   fun ((env, st₀), fuel) => iterate (hornerStepProg triHornerOps) env fuel st₀
 
-private theorem realizes_triHornerLoop :
-    Realizes .exact triHornerLoopProg (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
+private theorem realizesBounded_triHornerLoop :
+    RealizesBounded .exact triHornerLoopProg (WordEncoding.encode (α := (HornerEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := ℕ))
       (fun w ((env, st₀), fuel) s =>
         iterationSafe (hornerStepProg triHornerOps)
           (SharedHornerPre triHornerOps triSafePreds) w env fuel st₀ s)
       (fun _ _ => 0) :=
-  realizes_hornerLoopProg (preds := triSafePreds) triHornerOps realizes_triZeroProd
-    realizes_triReadAcc realizes_triWriteAcc realizes_triReadProd realizes_triWriteProd
-    realizes_triReadClmul realizes_triReadSeedLimb
+  realizesBounded_hornerLoopProg (preds := triSafePreds) triHornerOps realizesBounded_triZeroProd
+    realizesBounded_triReadAcc realizesBounded_triWriteAcc realizesBounded_triReadProd
+    realizesBounded_triWriteProd realizesBounded_triReadClmul realizesBounded_triReadSeedLimb
 
 private def triPackOutStepProg : TrinomialEvalParams × (ℕ × ℕ) → Memory.Prog (ℕ × ℕ)
   | (tp, (m, accOut)) => do
@@ -731,11 +730,11 @@ private def TriPackOutPre (w : ℕ) : TrinomialEvalParams × (ℕ × ℕ) → Me
     tp.scratchBase + packedWords (6 * tp.halfLimbs) tp.cEff w ≤ s.frontier ∧
     Fits w (tp.scratchBase + packedWords (6 * tp.halfLimbs) tp.cEff w)
 
-private theorem realizes_triPackOutStep :
-    Realizes .exact triPackOutStepProg
+private theorem realizesBounded_triPackOutStep :
+    RealizesBounded .exact triPackOutStepProg
       (WordEncoding.encode (α := TrinomialEvalParams × (ℕ × ℕ)))
       (WordEncoding.encode (α := ℕ × ℕ)) TriPackOutPre (fun _ _ => 0) := by
-  realize [realizes_readPackedGen] cases ⟨tp, ⟨m, accOut⟩⟩
+  realize [realizesBounded_readPackedGen] cases ⟨tp, ⟨m, accOut⟩⟩
   all_goals obtain ⟨rfl, hw, hc_lt, hs_lt, hm_lt, hfit6, hfit_deg, hacc_lt, hfr_sc, hfit_sc⟩ := h
   all_goals first
     | fits [Nat.mul_le_mul_right tp.cEff hm_lt.le]
@@ -745,14 +744,14 @@ private theorem realizes_triPackOutStep :
 private def triPackOutLoopProg : (TrinomialEvalParams × (ℕ × ℕ)) × ℕ → Memory.Prog (ℕ × ℕ) :=
   fun ((env, st₀), fuel) => iterate triPackOutStepProg env fuel st₀
 
-private theorem realizes_triPackOutLoop :
-    Realizes .exact triPackOutLoopProg
+private theorem realizesBounded_triPackOutLoop :
+    RealizesBounded .exact triPackOutLoopProg
       (WordEncoding.encode (α := (TrinomialEvalParams × (ℕ × ℕ)) × ℕ))
       (WordEncoding.encode (α := ℕ × ℕ))
       (fun w ((env, st₀), fuel) s =>
         iterationSafe triPackOutStepProg TriPackOutPre w env fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ _ _ realizes_triPackOutStep fun _ _ => by
+  RealizesBounded.iterate₀ _ _ realizesBounded_triPackOutStep fun _ _ => by
     simp only [triPackOutStepProg, memoryCost_bind', memoryCost_readPackedGen]
     omega
 
@@ -885,14 +884,14 @@ theorem evalTrinomialGenProg_framedTriple {w totalBits t_step U : ℕ} {tp : Tri
         t.frontier = s₀.frontier ∧ Memory.WellFormed w t :=
   (evalTrinomial_core hvp hwf₀ htab₀ hz_fit hz_deg hfit_deg).2
 
-/-- Uniform parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for
+/-- Uniform parameter-free (`¬ReadsWidth`) frontier-bounded `RealizesBounded .exact` certificate for
 `evalTrinomialGenProg`. -/
-theorem realizes_evalTrinomialGen :
-    Realizes .exact evalTrinomialGenProg
+theorem realizesBounded_evalTrinomialGen :
+    RealizesBounded .exact evalTrinomialGenProg
       (WordEncoding.encode (α := TrinomialEvalParams × ℕ))
       (WordEncoding.encode (α := ℕ)) EvalTrinomialPre (fun _ _ => 0) := by
-  realize [realizes_clearScratchLoop, realizes_triHornerLoop, realizes_triPackOutLoop] cases
-    ⟨tp, zVal⟩
+  realize [realizesBounded_clearScratchLoop, realizesBounded_triHornerLoop,
+    realizesBounded_triPackOutLoop] cases ⟨tp, zVal⟩
   all_goals
     obtain ⟨totalBits, t_step, hvp, htab, hz_fit, hz_deg, hfit_deg⟩ := h
     obtain ⟨⟨h1, h2, h3⟩, _⟩ := evalTrinomial_core

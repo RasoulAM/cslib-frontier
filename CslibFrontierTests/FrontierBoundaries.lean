@@ -14,7 +14,9 @@ import CslibFrontier.Computability.Circuit.Frontier.Layouts.Basic
 import CslibFrontier.Computability.Circuit.Frontier.Layouts.Gaussian.PairBound.CertChecker
 import CslibFrontier.Computability.Circuit.Frontier.Layouts.WeightedMatching
 import CslibFrontier.Computability.Circuit.Frontier.MultiPass
+import CslibFrontier.Computability.Circuit.Frontier.Protocol
 import CslibFrontier.Computability.Circuit.Frontier.ThresholdTop
+import CslibFrontier.Computability.Circuit.Frontier.Witness
 
 /-!
 # Frontier circuit boundary and executable tests
@@ -29,6 +31,7 @@ circuit-frontier modules:
   `floorSqrt`, `ceilSqrt`), `PairAtlas` matrix evaluation, and `Hypergraph` rational certificates.
 * Concrete `K₄` and parallel-edge theta-multigraph matching-cost checks.
 * Irrational-weight (`-√2`) `ThresholdTop.eval` passing and failing witnesses.
+* An asymmetric protocol bound on an unbalanced 24-bit coordinate split.
 * Concrete deterministic 2-pass `SameOrderPassNBP` (`eqSame2Pass`) witness on `Fin 2 → Bool`.
 -/
 
@@ -564,5 +567,28 @@ example : eqSame2Pass.Deterministic ∧ eqSame2Pass.accepted.Nonempty := by
         simp [eqSame2Pass, SameOrderPassNBP.newly, domRestrict]
 
 end SameOrderPassNBPWitness
+
+/-! ### A protocol on an unbalanced coordinate split -/
+
+/-- On some 24-bit target, every protocol with three Bob bits and no Alice bits on
+an 11 / 13 split has agreement at most 90%. Swapping the budgets at the three-bit
+endpoint would give an upper bound greater than one. -/
+example : ∃ S : Set (Fin 24 → Bool), ∀ X : Set (Fin 24), X.ncard = 11 →
+    ∀ (T : Set (Fin 24 → Bool))
+      (p : Cslib.Communication.Protocol (X → Bool) (↥Xᶜ → Bool) Bool),
+      p.aliceBits = 0 → p.bobBits ≤ 3 → p.run = cutFun T X → agreement S T ≤ 9 / 10 := by
+  obtain ⟨S, hS⟩ := exists_rectangleBias (ι := Fin 24) (K := 400) (b := 1 / 4)
+    (by norm_num) (by norm_num)
+  refine ⟨S, ?_⟩
+  intro X hX T p ha hb hp
+  have hY : Xᶜ.ncard = 13 := by
+    have h := ncard_add_ncard_compl X
+    rw [hX, Nat.card_fin] at h
+    omega
+  have hpw : (2 : ℝ) ^ p.bobBits ≤ 2 ^ 3 := pow_le_pow_right₀ (by norm_num) hb
+  apply (hS.agreement_le_of_protocol (by norm_num) X p hp).trans
+  rw [ha, Nat.card_fun, Nat.card_fun, Nat.card_coe_set_eq, Nat.card_coe_set_eq, hX, hY]
+  norm_num [Nat.card_eq_fintype_card] at hpw ⊢
+  linarith
 
 end CslibFrontierTests.FrontierBoundaries

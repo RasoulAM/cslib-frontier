@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.BerlekampMasseyCyclicBCHAndForneyDecoding.ForneyDecoding
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import Mathlib.Tactic.Ring
 
 /-!
@@ -80,7 +81,7 @@ omit [DecidableEq F] in
 private theorem discrepancy (Γ S : F[X]) (s m : ℕ) (R : LFSRConfig F) (h : R.len ≤ m) :
     (Γ * R.connectionPoly * S).coeff (s + m) =
       lfsrDiscrepancy R (fun j => (Γ * S).coeff (s + j)) m := by
-  rw [mul_comm Γ, mul_assoc, poly_coeff_mul_eq_sum_range,
+  rw [mul_comm Γ, mul_assoc, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range,
     lfsrDiscrepancy_eq_sum_of_le R _ _ (s + m) (by omega)]
   refine sum_congr rfl fun j _ => ?_
   rw [LFSRConfig.coeff_connectionPoly]

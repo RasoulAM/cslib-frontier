@@ -40,10 +40,17 @@ signals and this rank in the same fixed dyadic unit.
 * `HierarchyParams.H4RankEnvironment.rowDecoderExpr_value`: the general row decoder represents
   the estimator's entry output in the output unit.
 * `HierarchyParams.H4RankEnvironment.rowDecoderExpr_eq_bind`,
-  `HierarchyParams.H4RankEnvironment.rowDecoderDen_spec`: the row decoder is a product with the
-  reciprocal of its denominator, which lies in `[1/2, 1]`.
+  `HierarchyParams.H4RankEnvironment.rowDecoderDen_spec`,
+  `HierarchyParams.H4RankEnvironment.plain_rowDecoderDen`: the row decoder is a product with the
+  reciprocal of its plain denominator, which lies in `[1/2, 1]`.
 * `HierarchyParams.H4RankEnvironment.correctionEntryExpr_spec`: the correction cutoff fits in
   half the output unit.
+* `HierarchyParams.H4RankEnvironment.correctionProduct_eq_bind`,
+  `HierarchyParams.H4RankEnvironment.plain_correctionPlain`,
+  `HierarchyParams.H4RankEnvironment.plain_correctionOctave`,
+  `HierarchyParams.H4RankEnvironment.correctionOctave_spec`: the correction product is a plain
+  expression of the operands and of the reciprocals of the octaves of the denominator in its
+  ramp, each octave a plain expression of the first signal in `[1/2, 1]`.
 -/
 
 public section
@@ -197,6 +204,10 @@ theorem rowDecoderExpr_eq_bind (s ζBits : ℕ) (entry : NumExpr RowOutputInput)
   rw [NumExpr.bind_scale]
   rfl
 
+/-- The denominator of the row decoder is a plain expression. -/
+theorem plain_rowDecoderDen (s ζBits : ℕ) : (rowDecoderDen s ζBits).Plain fun _ => True :=
+  ⟨trivial, NumExpr.plain_clip _ _ trivial⟩
+
 /-- The denominator of the row decoder is normalized and is the clipped second signal. -/
 theorem rowDecoderDen_spec (s ζBits : ℕ) {a : RowOutputInput → ℝ} (hv : |a .second| ≤ 1) :
     (rowDecoderDen s ζBits).Valid a ∧
@@ -266,11 +277,13 @@ theorem rowDecoderExpr_value (s c ζBits : ℕ) {ζ : ℝ} (hζ : ζ = ((2 : ℝ
   refine ⟨hvalid, ?_⟩
   rw [hval, hden, entryOutput, ← mul_div_assoc, ← mul_assoc, h.2.2]
 
+/-- The first signal clamped to the atom cap, the argument of the correction ramp. -/
+@[expose] def correctionArg (s rounds : ℕ) : NumExpr RowOutputInput :=
+  .minimum (.const (rounds + 2) (2 ^ s)) (.maximum (.const 0 1) (.leaf .first))
+
 /-- The correction cutoff in the row output unit, with the source atom cap. -/
 def correctionEntryExpr (s c rounds : ℕ) : NumExpr RowOutputInput :=
-  let x : NumExpr RowOutputInput := .leaf .first
-  let bounded := NumExpr.minimum (.const (rounds + 2) (2 ^ s)) (.maximum (.const 0 1) x)
-  .scale (2 ^ s / 2 ^ c) (exprQ s bounded)
+  .scale (2 ^ s / 2 ^ c) (exprQ s (correctionArg s rounds))
 
 private theorem concrete_atomCap :
     concreteParams.toHierarchyParams.atomCap = (concreteParams.k : ℝ) + 2 := by
@@ -291,16 +304,14 @@ theorem correctionEntryExpr_spec (s c : ℕ) {a : RowOutputInput → ℝ}
     expr.Valid a ∧ |expr.eval a| ≤ 1 / 2 ∧
       (2 : ℝ) ^ c * expr.eval a =
         concreteParams.toHierarchyParams.atomCutoff (2 ^ s * a .first) := by
-  let x : NumExpr RowOutputInput := .leaf .first
-  let k := concreteParams.k
-  let bounded : NumExpr RowOutputInput :=
-    .minimum (.const (k + 2) (2 ^ s)) (.maximum (.const 0 1) x)
+  let bounded := correctionArg s concreteParams.k
   have hv : bounded.Valid a := ⟨⟨hs, by positivity⟩, ⟨by decide, by decide⟩, hx⟩
   have hb : (2 : ℝ) ^ s * bounded.eval a =
       min concreteParams.toHierarchyParams.atomCap (max 0 (2 ^ s * a .first)) := by
-    simp only [bounded, NumExpr.eval, Nat.cast_add, Nat.cast_ofNat, Nat.cast_pow, Nat.cast_zero,
-      Nat.cast_one, zero_div, mul_min_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s),
-      mul_max_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s), mul_zero, concrete_atomCap, x]
+    simp only [bounded, correctionArg, NumExpr.eval, Nat.cast_add, Nat.cast_ofNat, Nat.cast_pow,
+      Nat.cast_zero, Nat.cast_one, zero_div,
+      mul_min_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s),
+      mul_max_of_nonneg _ _ (by positivity : 0 ≤ (2 : ℝ) ^ s), mul_zero, concrete_atomCap]
     rw [mul_div_cancel₀ _ (by positivity)]
   obtain ⟨hQ, hval⟩ := exprQ_spec s hv
   let cutoff := concreteParams.toHierarchyParams.atomCutoff (2 ^ s * a .first)
@@ -312,6 +323,65 @@ theorem correctionEntryExpr_spec (s c : ℕ) {a : RowOutputInput → ℝ}
   refine NumExpr.scale_two_pow_spec hQ hcut' ?_
   rw [abs_of_nonneg (concreteParams.toHierarchyParams.atomCutoff_nonneg _)]
   linarith [concreteParams.toHierarchyParams.atomCutoff_le (2 ^ s * a .first)]
+
+/-- **The plain part of the correction product**: the correction entry times the row gate, with
+the leaf `inr j` in place of the reciprocal of the octave `j` of the denominator in its ramp. -/
+@[expose] def correctionPlain (s c rounds : ℕ) : NumExpr (RowOutputInput ⊕ ℕ) :=
+  .mul (.scale (2 ^ s / 2 ^ c) ((NumExpr.rampPlain (1 / 2048) (1 / 6144) s).bind fun o =>
+      o.elim ((correctionArg s rounds).bind (.leaf ∘ .inl)) (.leaf ∘ .inr)))
+    ((exprρ s (.leaf .rank)).bind (.leaf ∘ .inl))
+
+/-- The octave `j` of the denominator in the correction ramp: the argument of a reciprocal. -/
+@[expose] def correctionOctave (s rounds j : ℕ) : NumExpr RowOutputInput :=
+  NumExpr.rampOctave (1 / 2048) (1 / 6144) s j (correctionArg s rounds)
+
+/-- **The correction product as a substitution** of the operands and the reciprocals of the
+octaves into its plain part. -/
+theorem correctionProduct_eq_bind (s c rounds : ℕ) :
+    NumExpr.mul (correctionEntryExpr s c rounds) (exprρ s (.leaf .rank)) =
+      (correctionPlain s c rounds).bind
+        (Sum.elim .leaf fun j => .recip (correctionOctave s rounds j)) := by
+  rw [correctionEntryExpr, exprQ, NumExpr.ramp_eq_bind]
+  simp only [correctionPlain, NumExpr.bind, NumExpr.bind_scale, NumExpr.bind_bind,
+    Function.comp_def, Sum.elim_inl, NumExpr.bind_leaf]
+  congr
+  funext o
+  cases o <;> simp only [Option.elim, NumExpr.bind_bind, NumExpr.bind, Sum.elim_inl, Sum.elim_inr,
+    NumExpr.bind_leaf, correctionOctave]
+
+private theorem plain_correctionArg (s rounds : ℕ) {p : RowOutputInput → Prop} (h : p .first) :
+    (correctionArg s rounds).Plain p :=
+  ⟨trivial, trivial, h⟩
+
+/-- The plain part of the correction product is plain, with operand leaves only at the first
+signal and the rank, and leaves `inr j` only below the number of octaves. -/
+theorem plain_correctionPlain (s c rounds : ℕ) {p : RowOutputInput → Prop} (hf : p .first)
+    (hr : p .rank) : (correctionPlain s c rounds).Plain
+      (Sum.elim p (· < NumExpr.rampOctaves (1 / 6144) s)) := by
+  have hl : ∀ i : RowOutputInput, p i →
+      ((NumExpr.leaf ∘ Sum.inl) i : NumExpr (RowOutputInput ⊕ ℕ)).Plain
+        (Sum.elim p (· < NumExpr.rampOctaves (1 / 6144) s)) := fun _ h => h
+  refine ⟨NumExpr.plain_scale _ ((NumExpr.plain_rampPlain _ _ s).bind fun o ho => ?_),
+    ((plain_exprϕ_exprρ_exprγ_exprκ s (x := .leaf .rank) (p := p) hr).2.1).bind hl⟩
+  cases o with
+  | none => exact (plain_correctionArg s rounds hf).bind hl
+  | some j => exact ho
+
+/-- The argument of the reciprocal of an octave of the correction ramp is plain, with leaves only
+at the first signal. -/
+theorem plain_correctionOctave (s rounds j : ℕ) {p : RowOutputInput → Prop} (h : p .first) :
+    (correctionOctave s rounds j).Plain p :=
+  NumExpr.plain_rampOctave _ _ s j (plain_correctionArg s rounds h)
+
+/-- The argument of the reciprocal of an octave of the ramp of a normalized correction entry is
+normalized and in `[1 / 2, 1]`. -/
+theorem correctionOctave_spec {s c rounds : ℕ} (j : ℕ) {a : RowOutputInput → ℝ}
+    (hv : (correctionEntryExpr s c rounds).Valid a) :
+    (correctionOctave s rounds j).Valid a ∧
+      (correctionOctave s rounds j).eval a ∈ Set.Icc (1 / 2 : ℝ) 1 := by
+  have h1 : (1 : ℚ) ≤ 2 ^ s := one_le_pow₀ (by norm_num)
+  exact NumExpr.rampOctave_spec j hv.of_scale.of_ramp (by norm_num) (by linarith) (by norm_num)
+    (by linarith)
 
 namespace RetentionInputDigits
 

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.States
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.StateWords
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.AtOne
 import Mathlib.Algebra.Polynomial.Div
 import Mathlib.LinearAlgebra.Matrix.SchurComplement
@@ -304,8 +305,8 @@ private theorem prop_identity_near (K N : ℕ) {S T : Type*}
       (Finset.prod_pow_eq_pow_sum ..)
   rw [← Finset.sum_subset (Finset.subset_univ (goodT K N)), ← Finset.sum_coe_sort]
   · refine Finset.sum_congr rfl fun T _ => ?_
-    rw [hw, termMat_eq_glue, hab, mul_left_comm, coeff_mul,
-      Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk, Finset.sum_range]
+    rw [hw, termMat_eq_glue, hab, mul_left_comm,
+      Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, Finset.sum_range]
   · intro T _ hT
     rw [hw]
     by_cases hb : T.toLeft.card = T.toRight.card

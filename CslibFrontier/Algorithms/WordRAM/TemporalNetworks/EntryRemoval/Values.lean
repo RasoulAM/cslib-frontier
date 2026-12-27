@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.QuickRemoval
-public import CslibFrontier.Algorithms.WordRAM.BellmanFord
+public import CslibFrontier.Computability.WordRAM.Signed.WithTop
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.SplitIfs
@@ -24,8 +24,7 @@ in `O(n M)` for `n` time-points and numbers of the network up to `M` (`fw_bound`
 @[expose] public section
 namespace Cslib.Algorithms.WordRAM.EntryRemoval
 open Cslib.Algorithms.ShortestPaths Cslib.Algorithms.TemporalNetworks
-open Cslib.WordRAM.Signed (encode)
-open Cslib.Algorithms.WordRAM.BellmanFord (encodeDist encodeDist_top encodeDist_coe)
+open Cslib.WordRAM.Signed (encodeDist)
 
 variable {n m : ℕ}
 

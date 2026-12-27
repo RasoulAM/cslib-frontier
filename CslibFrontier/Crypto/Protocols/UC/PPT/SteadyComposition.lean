@@ -28,6 +28,8 @@ bound relative to the callee state is required.
   caller composed with any certified callee is a strict-PPT family.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.isPPT_compSim`: composing any
   strict-PPT simulator with any `SteadyAdversaryAdmissible` adversary is strict PPT.
+* `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.compSim`: `SteadyAdversaryAdmissible` is
+  closed under composition.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.hybridSim`: `SteadyAdversaryAdmissible`
   is preserved when a subroutine simulator is lifted through `UC.hybridSim`.
 
@@ -103,6 +105,66 @@ theorem isPPT_compSim {NetQ NetR BackQ BackR AdvQ AdvR : Type} {net : WordPort N
   let ⟨a, hsteady⟩ := hA.steady
   let ⟨budget, hbudget, hsends⟩ := hA.sends
   a.isPPT_comp_of_steady_cost hS hsteady budget hbudget fun p req s => hsends p req.2 s
+
+/-- A budget `n ≤ N` for `cost` gives the budget `n * c` for a cost that is at most `c` times it on
+the calls of cost at most `N`: no call of the program costs more than `n`. -/
+private theorem isCostBounded_mul_of_le {ι α : Type} {spec : OracleSpec ι} {cost cost' : ι → ℕ}
+    {prog : OracleComp spec α} {n N c : ℕ} (h : OracleComp.IsCostBounded cost prog n) (hn : n ≤ N)
+    (hcost : ∀ q, cost q ≤ N → cost' q ≤ cost q * c) :
+    OracleComp.IsCostBounded cost' prog (n * c) := by
+  induction h with
+  | pure a n => exact .pure a (n * c)
+  | liftBind q cont n _ ih =>
+    rw [Nat.add_mul]
+    exact (OracleComp.IsCostBounded.liftBind q cont (n * c) fun a =>
+      ih a ((Nat.le_add_right _ _).trans hn)).mono
+        (Nat.add_le_add_left (hcost q ((Nat.le_add_left _ _).trans hn)) _)
+
+/-- `SteadyAdversaryAdmissible` is closed under composition: running a steady adversary `A` on top
+of a steady simulator `S` is again steady. The certificates and budgets are evaluated at reply bound
+`0`, so neither the composite growth nor its request cost depends on the reply bound. -/
+theorem compSim {NetQ NetR BackQ BackR AdvQ AdvR : Type} {net : WordPort NetQ NetR}
+    {back : WordPort BackQ BackR} {control : WordPort AdvQ AdvR}
+    {A : Adversary n AdvQ AdvR NetQ NetR} (hA : SteadyAdversaryAdmissible net control A)
+    {S : Adversary n NetQ NetR BackQ BackR} (hS : SteadyAdversaryAdmissible back net S) :
+    SteadyAdversaryAdmissible back control (UC.compSim S A) := by
+  obtain ⟨⟨a, ha⟩, bA, hbA, sendsA⟩ := hA
+  obtain ⟨⟨d, hd⟩, bS, hbS, sendsS⟩ := hS
+  let p₀ (p : PPTParam n) : PPTParam n := ⟨p.secParam, 0, p.corrupted⟩
+  have hp₀ : ComputableInPolyTime p₀ (encPPTParam n) (encPPTParam n) := by
+    unfold p₀
+    realize_ppt
+  let budget (p : PPTParam n) (w : List Bool) : ℕ := bA (p₀ p) w
+  have hbudget : ComputableInPolyTime (fun x : PPTParam n × List Bool => budget x.1 x.2)
+      (encProd (encPPTParam n) encBits) encUnary :=
+    hbA.comp ((hp₀.comp (.fst _ _)).prod (.snd _ _))
+  obtain ⟨cG, eG, hG⟩ := d.growth_poly.exists_le
+  obtain ⟨cS, eS, hSb⟩ := hbS.polyBounded.exists_le
+  let bound (c e : ℕ) (p : PPTParam n) (w : List Bool) : ℕ :=
+    c * (2 * (encPPTParam n (p₀ p)).length + budget p w + 1) ^ e
+  have hbound (c e : ℕ) : ComputableInPolyTime (fun x : PPTParam n × List Bool => bound c e x.1 x.2)
+      (encProd (encPPTParam n) encBits) encUnary := by
+    unfold bound
+    realize_ppt
+  obtain ⟨c, e, hreply⟩ := d.exists_reply_poly
+  obtain ⟨cert, hcert⟩ := a.exists_comp_of_steady_of_reply_poly d ha budget (bound cG eG) hbudget
+    (hbound cG eG) (fun p req s => sendsA (p₀ p) req.2 s)
+    (fun p w q hq => (hd (p₀ p) p.replyBound _).trans (growth_le_of_request_le hG (p₀ p) hq))
+    c e hreply
+  refine ⟨⟨cert, fun p b w => ?_⟩, fun p w => budget p w * bound cS eS p w, by realize_ppt,
+    fun p w s => (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_⟩
+  · rw [hcert, hcert]
+    exact Nat.add_le_add_right (Nat.mul_le_mul_left 2 (ha p b w)) _
+  · refine ProbOracleComp.IsCostBounded.run_interpret
+      (cost := fun q => bS (p₀ p) (net.query q)) (fun q t => ?_)
+      (isCostBounded_mul_of_le (sendsA (p₀ p) w s.1) le_rfl fun q hq => ?_) s.2
+    · have h := sendsS (p₀ p) (net.query q) t
+      rw [net.queryDecoder.decode_enc] at h
+      exact h
+    · rcases q with _ | q
+      · exact Nat.zero_le _
+      · exact (growth_le_of_request_le hSb (p₀ p) hq).trans
+          (Nat.le_mul_of_pos_left _ (Nat.succ_pos _))
 
 /-- Lifting a program of a subroutine simulator to the composed routed network at most triples its
 request cost, since every call gains two tag bits. -/

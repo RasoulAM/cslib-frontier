@@ -136,8 +136,7 @@ with one more instruction. -/
 theorem Exec.executesList {w : ℕ} {c : Code B r} {x y : Data r} {n : ℕ} (h : Exec w c x y n)
     (out : Fin r) (hfit : Fits w (y.regs out + (outputList y.mem (y.regs out)).length)) :
     ExecutesList w (c.program out) ⟨0, x⟩ (outputList y.mem (y.regs out)) (n + 1) :=
-  ⟨_, n, _, h.runs (pc := 0) (p := c.program out) (Program.Contains.self _).append_left,
-    step_halt (by simp [Code.program]), rfl, hfit, rfl⟩
+  ⟨_, n, _, h.runs_program out, c.step_program_size out y, rfl, hfit, rfl⟩
 
 /-- A structured certificate leaving the address of `f a` in register `out` computes `f`, with
 one more instruction for the final halt. -/

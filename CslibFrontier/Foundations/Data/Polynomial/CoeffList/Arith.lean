@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffList
 public import Mathlib.Algebra.Polynomial.Derivative
+import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
 import CslibFrontier.Foundations.Data.List.Blocks
 import Mathlib.Algebra.BigOperators.NatAntidiagonal
 import Mathlib.Algebra.Polynomial.Degree.Lemmas
@@ -387,8 +388,7 @@ theorem length_mul_le (p q : List R) : (mul p q).length ≤ p.length + q.length 
     have := List.length_pos_of_ne_nil h.2
     rw [ofCoeffList_trim]
     ext k
-    rw [coeff_ofCoeffList, coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ
-      (fun i j => (ofCoeffList p).coeff i * (ofCoeffList q).coeff j)]
+    rw [coeff_ofCoeffList, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range]
     by_cases hk : k < p.length + q.length - 1
     · simp [List.getD_eq_getElem?_getD, hk, List.sum_map_range_eq_sum_range, coeff_ofCoeffList]
     · rw [List.getD_eq_default _ _ (by simp; omega)]

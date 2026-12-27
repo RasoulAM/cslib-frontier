@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.PAKE.OPAQUE.Protocol
 public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Foundations.Algebra.Module.ZModPrimeOrder
 import CslibFrontier.Languages.Probabilistic.UntilBad.PlantedQuery
 import CslibFrontier.Tactic.UniformRelabel
@@ -423,17 +424,6 @@ theorem opaque_idealOfflineOracle_dictionary_bound {q : ℕ}
       serverId? clientId? envNonce hne)
     A hQ
 
-private theorem runWith_offlineOracle_true {α : Type} (verify : PW → Bool)
-    (A : ProbOracleComp (offlineSpec PW) α) :
-    (ProbOracleComp.runWith (offlineOracle verify) A true).map Prod.snd = PMF.pure true := by
-  induction A using ProbOracleComp.induction with
-  | pure a => simp [ProbOracleComp.runWith_pure]
-  | sample_bind n cont ih =>
-    simp only [ProbOracleComp.runWith_sample_bind, PMF.map_bind, ih, PMF.bind_const]
-  | query_bind g cont ih =>
-    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, offlineOracle,
-      Bool.true_or, PMF.pure_bind, ih]
-
 private theorem runWith_offlineOracle_recovery_le {Tag : Type} [DecidableEq PW] [DecidableEq Tag]
     (tagOf : PW → Tag) {pw : PW}
     {verify : PW → Bool} (hfalse : ∀ g, tagOf g ≠ tagOf pw → verify g = false)
@@ -442,26 +432,22 @@ private theorem runWith_offlineOracle_recovery_le {Tag : Type} [DecidableEq PW] 
         r.2 || decide (r.1 = pw)) true ≤
       ((ProbOracleComp.runWith (offlineOracle fun g => decide (tagOf g = tagOf pw))
         (A >>= fun pwOut => ProbOracleComp.query pwOut) false).map Prod.snd) true := by
-  induction A using ProbOracleComp.induction with
-  | pure pwOut =>
-    simp only [ProbOracleComp.runWith_pure, PMF.pure_map, Bool.false_or, pure_bind,
-      ProbOracleComp.runWith_query, offlineOracle]
-    by_cases hEq : pwOut = pw
-    · subst hEq
-      simp
-    · simp [hEq]
-  | sample_bind n cont ih =>
-    simp only [ProbOracleComp.runWith_sample_bind, bind_assoc, PMF.map_bind, PMF.bind_apply]
-    exact tsum_le_tsum fun i => mul_le_mul_of_nonneg_left (ih i) zero_le
-  | query_bind g cont ih =>
-    rw [bind_assoc, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_query]
-    simp only [offlineOracle, PMF.pure_bind]
+  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.map_bind,
+    offlineOracle, PMF.pure_map]
+  refine Game.PRHL.rhl_map_true_le (f₂ := fun r => r.2 || decide (tagOf r.1 = tagOf pw))
+    (Game.PRHL.rhl_runWith_until (fun s₁ s₂ => s₁ = false ∧ s₂ = false) (fun _ s₂ => s₂ = true)
+      ?_ (fun _ _ _ h _ _ => h) ?_ A (Or.inl ⟨rfl, rfl⟩)) ?_
+  · rintro g _ _ ⟨rfl, rfl⟩
     by_cases hgt : tagOf g = tagOf pw
-    · simp only [hgt, decide_true, Bool.false_or, runWith_offlineOracle_true, PMF.pure_apply_self]
-      exact PMF.coe_le_one _ _
-    · simp only [hfalse g hgt, decide_eq_false hgt, Bool.false_or]
-      exact ih false
+    · exact Game.PRHL.rhl_pure (Or.inr (by simp [hgt]))
+    · exact Game.PRHL.rhl_pure (Or.inl (by simp [hgt, hfalse g hgt]))
+  · rintro _ _ _ h _ hz
+    simp only [offlineOracle, h, Bool.true_or, PMF.mem_support_pure_iff] at hz
+    exact hz ▸ rfl
+  · rintro ⟨pw₁, b₁⟩ ⟨pw₂, b₂⟩ (⟨rfl, rfl, rfl⟩ | rfl) hw
+    · simp only [Bool.false_or, decide_eq_true_eq] at hw ⊢
+      exact congrArg tagOf hw
+    · simp
 
 /-- **Idealized input-less offline-oracle password-recovery step (`(Q + 1) / |D|`, an idealized
 step toward [BourdrezKrawczykLewiWood2025], Sections 1 and 10.11, not a computational/ROM salted

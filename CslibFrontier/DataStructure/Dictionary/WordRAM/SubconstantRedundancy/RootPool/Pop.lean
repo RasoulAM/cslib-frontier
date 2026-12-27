@@ -9,8 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootPool.Push
+import CslibFrontier.Computability.WordRAM.Realization.BoundedTactic
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootPool.Demote
-import CslibFrontier.Tactic.Realize
 import CslibFrontier.Tactic.WramOmega
 
 /-!
@@ -35,10 +35,10 @@ Implements the amortized `O(1)` pop-back dispatcher for the shared opposite-ends
 
 ## Main results
 
-* `poolPopBack_framedTriple`, `realizes_poolPopBackGen`: `Memory.FramedTriple` (`cost ≤
+* `poolPopBack_framedTriple`, `realizesBounded_poolPopBackGen`: `Memory.FramedTriple` (`cost ≤
   36 * e.slabSize + 8`, preserving `t.frontier = s.frontier`, `Memory.WellFormed w t`,
   `RootPoolRep`, disjoint bitstream slices, and amortized `46 * rootPoolPot` bound with additive
-  constant `92`) and `Realizes .exact` certificates for `poolPopBackGenProg`.
+  constant `92`) and `RealizesBounded .exact` certificates for `poolPopBackGenProg`.
 
 ## References
 
@@ -209,11 +209,13 @@ private theorem pop_demote_pre {w totalBits V u₁ count_b : ℕ} {e : RootPoolE
     dsimp only [dirSlabCntIdx, dirSlabCntOff] at hq1 hcnt_mul ⊢
     rw [← hcnt_eq, hcnt_mul, Nat.sub_add_cancel hq1]⟩⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `poolPopBackGenProg`. -/
-theorem realizes_poolPopBackGen :
-    Realizes .exact poolPopBackGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`poolPopBackGenProg`. -/
+theorem realizesBounded_poolPopBackGen :
+    RealizesBounded .exact poolPopBackGenProg WordEncoding.encode WordEncoding.encode
       PoolPopBackPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_poolRawTailRemoveGen, realizes_demoteAndPopSlabGen]
+  realize [realizesBounded_readDirFieldGen, realizesBounded_poolRawTailRemoveGen,
+    realizesBounded_demoteAndPopSlabGen]
   all_goals
     rcases d with ⟨e, ⟨u₁, count_b⟩⟩
     obtain ⟨totalBits, V, counts, vals, hv, hfr, hptr, hrep, hu, hcnt_eq, hc_pos⟩ := h

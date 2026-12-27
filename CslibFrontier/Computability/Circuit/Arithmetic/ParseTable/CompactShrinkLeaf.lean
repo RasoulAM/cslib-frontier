@@ -152,7 +152,7 @@ every local map in map order, and the old half-wires of every owner. -/
 
 /-- There are `6 * roleCount j` local maps at `v`: one for every party and every motif with the
 site of that party at `v`. -/
-private theorem mapCount_eq : O.mapCount = 6 * roleCount j := by
+theorem mapCount_eq : O.mapCount = 6 * roleCount j := by
   let e : step.geometry.LocalMap step.layout (step.outputNumbering.nodes.symm v) ≃
       (p : Party) × {m : step.geometry.Motif // step.geometry.roleSite step.layout m
         (SixPartyLayout.site step.layout p) = step.outputNumbering.nodes.symm v} :=

@@ -18,6 +18,18 @@ public meta import Lean.Elab.Command
 `check_nat_intervals name for P with k blocks of depth d` proves `P n` for
 `n : Fin (k * 2 ^ d)`. Each block gets a separate kernel reduction, so the
 checker need not retain the reduction trace for the entire range at once.
+
+## Main definitions
+
+* `Cslib.checkNatInterval`: balanced binary-tree universal check on `[offset, offset + 2 ^ depth)`.
+* `check_nat_intervals`: command generating a kernel-checked `private theorem` over
+  `Fin (k * 2 ^ d)` without reserving `blocks`, `of`, or `depth` as keywords.
+
+## Main results
+
+* `Cslib.checkNatInterval_sound`: soundness of `checkNatInterval` for every `i < 2 ^ depth`.
+* `Cslib.of_checkNatInterval_blocks`: lifts per-block `checkNatInterval` checks to
+  `Fin (blocks * 2 ^ depth)`.
 -/
 
 public section
@@ -30,7 +42,9 @@ namespace Cslib
   | depth + 1, offset =>
     checkNatInterval test depth offset && checkNatInterval test depth (offset + 2 ^ depth)
 
-private theorem checkNatInterval_sound (test : ℕ → Bool) (depth offset i : ℕ)
+/-- If `checkNatInterval test depth offset` returns `true`, then `test` returns `true` at every
+index `offset + i` with `i < 2 ^ depth`. -/
+theorem checkNatInterval_sound (test : ℕ → Bool) (depth offset i : ℕ)
     (hi : i < 2 ^ depth) (h : checkNatInterval test depth offset = true) :
     test (offset + i) = true := by
   induction depth generalizing offset i with
@@ -65,7 +79,8 @@ open Lean Elab Command in
 /-- Generate a private theorem for a decidable predicate on a finite range, checking each
 power-of-two block separately with kernel reduction. -/
 elab "check_nat_intervals " name:ident " for " predicate:term
-    " with " blocks:num " blocks" " of" " depth " depth:num : command => withFreshMacroScope do
+    " with " blocks:num ppSpace &"blocks" ppSpace &"of" ppSpace &"depth" ppSpace depth:num :
+    command => withFreshMacroScope do
   let mut proofs := #[]
   for b in [:blocks.getNat] do
     let lemmaName ← MonadQuotation.addMacroScope (name.getId.appendIndexAfter b)

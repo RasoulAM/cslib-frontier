@@ -44,6 +44,7 @@ public section
 namespace Cslib.Circuits.Formula.Hastad.Internal
 
 open Cslib.Circuits Cslib.Circuits.Boolean Cslib.BitString Cslib.Circuits.Formula.Hastad
+open Cslib.BitString.PartialAssignment (isFilter_univ)
 open Finset Function
 
 variable {n : ℕ}

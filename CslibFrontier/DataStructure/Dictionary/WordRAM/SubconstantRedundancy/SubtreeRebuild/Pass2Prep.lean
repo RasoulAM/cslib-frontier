@@ -846,6 +846,7 @@ private theorem pass2_valPerm_setup {w base lvl0 rootU1 u₀ len count1 extLen f
       (canonicalTreeLayout h w base).dfs.descFieldBits w (canonicalSchedule h).cap s₀.mem)
     (hpool : RootPoolRep V (rootPoolEnv (canonicalTreeLayout h w base).fe) counts vals s₀.mem)
     (h1 : 1 ≤ lvl0) (hℓ₀ : lvl0 ≤ (canonicalSchedule h).depth)
+    (hru : rootU1 < (canonicalSchedule h).numNodes 1)
     (hu₀ : u₀ < (canonicalSchedule h).numNodes lvl0) (hcnt1 : count1 ≤ counts rootU1)
     (hext : ExtTabValid (canonicalSchedule h)
       (mkCanonicalSlotDecodeCfg h w base lvl0 rootU1 u₀) lvl0 count1 extLen s₀.mem)
@@ -888,9 +889,9 @@ private theorem pass2_valPerm_setup {w base lvl0 rootU1 u₀ len count1 extLen f
   have hold_act (j : Fin len) (hnz : slotCodeLevel dec.shiftBits (oldCode j) ≠ 0) :=
     (hold_code j).resolve_left fun hz => hnz (by rw [hz, slotCodeLevel, Nat.zero_div])
   have hdisj {c₁ c₂} := decodeSlotOff_disj_of_canonical_ne (code₁ := c₁) (code₂ := c₂)
-    h hdesc hpool h1 hℓ₀ hdl.rootU1_lt hu₀ hcnt1 hext
+    h hdesc hpool h1 hℓ₀ hru hu₀ hcnt1 hext
   have hvb {c} := validActiveSlotCode_and_bounds_of_canonical (code := c)
-    h hU hV hdesc hpool h1 hℓ₀ hdl.rootU1_lt hu₀ hcnt1 hext
+    h hU hV hdesc hpool h1 hℓ₀ hru hu₀ hcnt1 hext
   have hfld (i : Fin len) (d : ℕ) (hd : d + descFieldBits P ≤ 6 * descFieldBits P + 1) :=
     (read_strided_itemField (canonicalItemBuf h w base) d i.val s_c.mem).trans
       (pass2_read_slot hdl.streamEnd_le_frontier hsm_m .items rfl hdl.descFieldBits_le
@@ -975,7 +976,7 @@ theorem pass2Relocate_canonical_spec {w base lvl0 rootU1 u₀ len count1 extLen 
   have hg := canonical_pass2_workGeom h hU h1 hℓ₀ hlen
   have hdl := canonical_slotDecodeLayout (base := base) (u₀ := u₀) h hU hV hfr h1 hℓ₀ hru
   have hlt {c} := fun hc => (canonicalActiveCode_lt_and_pos (code := c) h h1 hℓ₀
-    (hcnt1.trans (hpool.root_bounds rootU1 hru).1) hext.len_le_delta hc).1
+    (hcnt1.trans (hpool.root_bounds rootU1 hdl.rootU1_lt).1) hext.len_le_delta hc).1
   obtain ⟨hdp, hdec_ft⟩ := buildSlotDecodeCfg_canonical_spec (rootU1 := rootU1) (u₀ := u₀)
     h hU hV hfr hdesc h1 hℓ₀
   obtain ⟨_, _, hr_dec, hs_dec, -, -, rfl, hsd⟩ := hdec_ft.exists_eq
@@ -985,7 +986,7 @@ theorem pass2Relocate_canonical_spec {w base lvl0 rootU1 u₀ len count1 extLen 
     hold_inj hnew_inj
   obtain ⟨⟨⟩, s_c, -, hs_c, hsm_eq, -, hsm⟩ := hsm_ft.exists_eq
   obtain ⟨hvl, hvg, hmeta, hnew_tb, horig⟩ := pass2_valPerm_setup hU hV hdl hg hdesc hpool h1 hℓ₀
-    hu₀ hcnt1 hext hlen hfresh hold_eq hnew_eq hold_inj hnew_inj hold_code hnew_code hsm
+    hru hu₀ hcnt1 hext hlen hfresh hold_eq hnew_eq hold_inj hnew_inj hold_code hnew_code hsm
   obtain ⟨hvp_pre, hvp_ft⟩ := twoPassValPerm_spec hsm.wf hvl hvg hmeta
   obtain ⟨⟨⟩, s_d, -, -, hvp_eq, hmod_vp, hvp⟩ := hvp_ft.exists_eq
   have hsm_eq' := hsm_eq.frame_mono (UpdateOps.forest_ico_subset_stream h)
