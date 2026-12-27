@@ -265,13 +265,6 @@ section Protocols
 
 variable {n : ℕ} {In Out NetQ NetR : Type}
 
-private theorem closeEval_corruptRouter_inl_mem (C : Finset (Fin n))
-    (P : Machine OracleSpec.empty (protocolSpec n In Out NetQ NetR))
-    {i : Fin n} (hi : i ∈ C) (x : In) (s : P.State) :
-    Machine.closeEval (((corruptRouter C P).handle (.inl (i, x))).run s) =
-      PMF.pure (none, s) := by
-  uc_norm [corruptRouter_handle_inl_of_mem C P hi]
-
 private theorem keep_corruptRouter_of_keep (C : Finset (Fin n))
     (P₁ : Machine OracleSpec.empty (protocolSpec n In Out NetQ NetR))
     (Inv : P₁.State → Prop)
@@ -283,7 +276,7 @@ private theorem keep_corruptRouter_of_keep (C : Finset (Fin n))
     Inv y.2 := by
   rcases q with ⟨i, x⟩ | ⟨⟨i, x⟩ | q⟩
   · by_cases hi : i ∈ C
-    · uc_norm [closeEval_corruptRouter_inl_mem C P₁ hi] at hy
+    · rw [closeEval_corruptRouter_inl, ite_eq_left hi] at hy
       exact (PMF.mem_support_pure_iff _ _).mp hy ▸ hs
     · uc_norm [corruptRouter_handle_inl_of_notMem C P₁ hi] at hy
       exact keep (.inl (i, x)) s₁ hs ⟨y.1, y.2⟩ hy
@@ -344,8 +337,8 @@ theorem closeTo_closeEval_corruptRouter_kernel (C : Finset (Fin n))
   rcases q with ⟨i, x⟩ | ⟨⟨i, x⟩ | q⟩
   · by_cases hi : i ∈ C
     · rw [corruptRouter_kernel_pure C P₁ P₂ K s₁ (.inl (i, x)) none
-        (closeEval_corruptRouter_inl_mem C P₁ hi x s₁)
-        (fun s₂ => closeEval_corruptRouter_inl_mem C P₂ hi x s₂)]
+        ((closeEval_corruptRouter_inl C P₁ i x s₁).trans (ite_eq_left hi))
+        (fun s₂ => (closeEval_corruptRouter_inl C P₂ i x s₂).trans (ite_eq_left hi))]
       exact (CloseTo.refl _).mono zero_le
     · uc_norm [corruptRouter_handle_inl_of_notMem C _ hi]
       exact step _ s₁ hs

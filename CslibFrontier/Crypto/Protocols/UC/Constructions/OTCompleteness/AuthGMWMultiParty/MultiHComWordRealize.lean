@@ -152,6 +152,8 @@ functionalities. No equivalence to interactive Turing machine UC [Canetti2020] i
   `Computational.ConcreteWitness` and `Computational.ConcreteEmulates` steps targeting
   `(fMultiHComWord n cap).toProtocol` with identity budget map and error
   `((n * cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)`.
+* `Cslib.Crypto.Protocols.UC.negligible_multiHCom_global_err`: negligibility of the global error
+  `((n * cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)` for polynomially bounded `cap`.
 * `Cslib.Crypto.Protocols.UC.multiHComDummyWitness`: designated `Computational.Witness` step pairing
   `dummyAdversary` directly with `multiHComSimWord n cap` targeting
   `(fMultiHComWord n cap).toProtocol`.
@@ -349,7 +351,9 @@ theorem multiHCom_concreteEmulates (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
 
 /-! ### Asymptotic uniform strict-PPT witnesses and `Computational.EmulatesOn` -/
 
-private theorem negligible_multiHCom_global_err (n : ℕ) {cap : ℕ → ℕ}
+/-- The global statistical error `((n * cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)` is negligible
+whenever `cap` is polynomially bounded. -/
+theorem negligible_multiHCom_global_err (n : ℕ) {cap : ℕ → ℕ}
     (hcapPoly : PolynomiallyBounded cap) :
     Negligible (fun κ => ((n * cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) := by
   have hpb : PolynomiallyBounded (fun κ => n * cap κ) := (PolynomiallyBounded.const n).mul hcapPoly
