@@ -15,6 +15,7 @@ import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ErrorCorrection
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Frame
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.FrameRepeat
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Pitch
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.PitchTracking
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Prediction
 
 /-!
@@ -48,6 +49,47 @@ register_result "imbe-bit-allocation" where
     (64) counts the first coefficient of each block, but Section 6.3.2 and Annex G do not. The \
     order here is theirs. The order of the bits in the frame and the error correction are not \
     included."
+
+register_result "imbe-pitch-tracking" where
+  title := "Pitch tracking in the Project 25 IMBE encoder"
+  topic := "signal processing"
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "The initial pitch estimate, equations (10) to (23) and Flow Charts 2 to 4",
+      locator := "Sections 5.1.2 to 5.1.4, pp. 12-16; Annex K, pp. 99-103" }
+  ]
+  theorems := [
+    Cslib.IMBE.isLeast_forwardError,
+    Cslib.IMBE.initialPitch_error_le
+  ]
+  corollaries := [
+    Cslib.IMBE.initialPitch_mem,
+    Cslib.IMBE.initialPitch_error_eq,
+    Cslib.IMBE.forwardPitch_mem,
+    Cslib.IMBE.apply_forwardPitch_le,
+    Cslib.IMBE.bestNear_le,
+    Cslib.IMBE.bestPeriod_le
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked the \
+    definitions, all registered statements and the entry against the page images of the standard, \
+    also by a simulation written from the flow charts: in full at commit 2b2549a46af9, and the \
+    later changes at commit b2c3ef36e470. Records: \
+    https://github.com/cslib-community/cslib-frontier/pull/23421#issuecomment-8127840890 and \
+    https://github.com/cslib-community/cslib-frontier/pull/23421#issuecomment-8127868728"
+  scope := "The standard gives the algorithm; the theorems are not in it. The error functions of \
+    the frames are any real functions, and periods are counted in half samples. The first theorem \
+    says that a search over one frame at a time finds the least forward cumulative error over all \
+    allowed periods of the next two frames. The second says that the cumulative error of the \
+    estimate is at most 0.48, or at most 3.5 times the forward cumulative error of any period. The \
+    estimate is one of the 203 periods of the standard if that of the frame before is. That \
+    estimate and the sum of the errors of the two frames before are parameters. Among periods with \
+    the same error the shortest one is taken, and a fraction of a period between two half samples \
+    is rounded up, as in the flow charts. The conditions (18) and (19) compare products, as in the \
+    flow charts; the text has quotients, which is the same for positive errors. How the error \
+    function is computed from the speech, the refinement of the estimate and the running time are \
+    not included."
 
 register_result "imbe-spectral-amplitudes" where
   title := "The coder of the spectral amplitudes in the Project 25 IMBE vocoder"
