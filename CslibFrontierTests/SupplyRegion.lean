@@ -119,9 +119,9 @@ the load draws 100 W at all times. -/
 example : ∃ w φ i, bulk.IsLoadedTrajectoryOn 3 0 (fun j => ([].getD j 0 : ℚ)) w φ i (Set.Ici 0) ∧
     ∀ t ≥ 0, w t = (0 : ℚ) + (100 : ℚ) / (potential (φ t) 3 - potential (φ t) 0) := by
   obtain ⟨φ₁, i₁, h₁⟩ := SupplyRegionCert.exists_rest bulk_check 0
-  obtain ⟨w, φ, i, hφ, -, hw⟩ := SupplyRegionCert.exists_constantPower bulk_check
+  obtain ⟨w, φ, i, -, hφ, -, hw⟩ := SupplyRegionCert.exists_constantPower bulk_check
     ⟨0, by constructor <;> norm_num [SupplyLoad.peak], φ₁, i₁, h₁, rfl⟩
-  exact ⟨w, φ, i, hφ, hw⟩
+  exact ⟨w, φ, i, hφ, fun t ht => (hw t ht).2⟩
 
 /-- The statement is about this power and this floor. -/
 example : bulkCert.check bulk 3 0 ⟨9, 0, 0, 101⟩ [] = false ∧

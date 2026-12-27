@@ -408,14 +408,15 @@ theorem exists_rest (h : cert.check c p q L u = true) (w : ℝ) :
   exact this.not_ge (sum_form_le h le_rfl hV)
 
 /-- **A load that draws its full current and power.** From every start at rest there is a trajectory
-on `[0, ∞)` whose load current is `maxCurrent + maxPower / v` at all times, for the voltage `v` at
-the load. -/
+on `[0, ∞)` whose load current is continuous and `maxCurrent + maxPower / v` at all times, for
+the voltage `v` at the load, which stays above the floor. -/
 theorem exists_constantPower (h : cert.check c p q L u = true) {φ₀ : Fin c.nodes → ℝ}
     {i₀ : Fin (c.withClamp p q).branches.length → ℝ}
     (h₀ : c.IsRestStart p q L (fun j => (u.getD j 0 : ℝ)) φ₀ i₀) :
-    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+    ∃ w φ i, Continuous w ∧ c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
-      ∀ t ≥ 0, w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) :=
+      ∀ t ≥ 0, L.floor < potential (φ t) p - potential (φ t) q ∧
+        w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) :=
   (supports_of_check h).exists_constantPower (holdsUp_of_check h) h₀
 
 end SupplyRegionCert

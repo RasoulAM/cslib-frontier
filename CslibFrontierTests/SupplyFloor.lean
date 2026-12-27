@@ -94,17 +94,8 @@ example : ∃ w φ i, cable.IsLoadedTrajectoryOn 3 0 (fun j => ([].getD j 0 : �
   obtain ⟨φ₁, i₁, h₁⟩ := SupplyFloorCert.exists_rest cable_check 0
   have h₀ : cable.IsRestStart 3 0 cableLoad (fun j => ([].getD j 0 : ℚ)) φ₁ i₁ :=
     ⟨0, by constructor <;> norm_num [cableLoad, SupplyLoad.peak], φ₁, i₁, h₁, rfl⟩
-  obtain ⟨w, φ, i, hφ, hs, hw⟩ := SupplyFloorCert.exists_constantPower cable_check h₀
-  obtain ⟨w₀, hw₀, φ₂, i₂, h₂, hs₂⟩ := h₀
-  refine ⟨w, φ, i, hφ, fun t ht => ⟨hw t ht, ?_⟩⟩
-  refine cable_holdsUp.floor_lt ⟨w₀, hw₀, φ₂, i₂, h₂, hs.trans hs₂⟩ hφ (fun t ht hv => ?_) t ht
-  rw [hw t ht]
-  have hv' : (0 : ℝ) ≤ potential (φ t) 3 - potential (φ t) 0 :=
-    le_trans (by norm_num [cableLoad]) hv
-  refine ⟨?_, le_rfl⟩
-  have := div_nonneg (show (0 : ℝ) ≤ (cableLoad.maxPower : ℚ) by norm_num [cableLoad]) hv'
-  have : ((cableLoad.minCurrent : ℚ) : ℝ) ≤ (cableLoad.maxCurrent : ℚ) := by norm_num [cableLoad]
-  linarith
+  obtain ⟨w, φ, i, -, hφ, -, hw⟩ := SupplyFloorCert.exists_constantPower cable_check h₀
+  exact ⟨w, φ, i, hφ, fun t ht => (hw t ht).symm⟩
 
 /-- The statement is about this floor, power, range of currents and node. -/
 example : cableCert.check cable 3 0 ⟨10, -1 / 2, 1 / 2, 10⟩ [] = false ∧

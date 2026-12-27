@@ -51,6 +51,7 @@ combined into corners: the size grows linearly with the number of inputs.
 * `Cslib.LinearAlgebra.InvariantEllipsoidCert.exists_input`,
   `Cslib.LinearAlgebra.InvariantEllipsoidCert.exists_rest`: for given gains, the inputs are an
   affine function of the state, and there is a rest state.
+* `Cslib.LinearAlgebra.InvariantEllipsoidCert.isCompact_form_le_one`: the ellipsoid is compact.
 -/
 
 public section
@@ -450,6 +451,45 @@ theorem exists_rest (h : c.check G = true) {g : Fin m → ℝ}
   · have : linearPart n m (G.state.getD i []) y = -_ := congrFun (congrArg Prod.fst hy) i
     rw [affine_eq]
     linarith
+
+/-- **The ellipsoid is compact.** -/
+theorem isCompact_form_le_one (h : c.check G = true) :
+    IsCompact {x : Fin n → ℝ | c.form n x ≤ 1} := by
+  have hpos (x : Fin n → ℝ) (hx : x ≠ 0) : 0 < c.form n x := by
+    have hlo (k : Fin m) : 0 ≤ (((G.lo.getD k 0 : ℚ) : ℝ) - (G.lo.getD k 0 : ℚ)) *
+        ((G.hi.getD k 0 : ℚ) - (G.lo.getD k 0 : ℚ)) := by rw [sub_self, zero_mul]
+    obtain ⟨w, hw⟩ := LinearMap.injective_iff_surjective.1 (inputMap_injective h hlo)
+      fun k => (G.lo.getD k 0 : ℚ) * linearPart n m (G.signals.getD k []) (x, 0)
+    refine (form_pos (w := w) h hlo (fun k => ?_) (by simp [hx])).1
+    have hk : w k - (G.lo.getD k 0 : ℚ) * linearPart n m (G.signals.getD k []) (0, w) = _ :=
+      congrFun hw k
+    rw [← Prod.fst_add_snd (x, w), map_add, mul_add, ← hk]
+    ring
+  have hc : Continuous (c.form n) := by
+    unfold form
+    fun_prop
+  -- the least value `δ` on the unit sphere bounds the norm on the ellipsoid
+  obtain ⟨δ, hδ, hle⟩ : ∃ δ > 0, ∀ x : Fin n → ℝ, ‖x‖ = 1 → δ ≤ c.form n x := by
+    rcases (Metric.sphere (0 : Fin n → ℝ) 1).eq_empty_or_nonempty with he | he
+    · exact ⟨1, one_pos, fun x hx => absurd (mem_sphere_zero_iff_norm.2 hx) (he ▸ notMem_empty x)⟩
+    · obtain ⟨x, hx, hmin⟩ := (isCompact_sphere _ _).exists_isMinOn he hc.continuousOn
+      exact ⟨c.form n x, hpos x (ne_zero_of_mem_unit_sphere ⟨x, hx⟩),
+        fun y hy => hmin (mem_sphere_zero_iff_norm.2 hy)⟩
+  refine Metric.isCompact_of_isClosed_isBounded (isClosed_le hc continuous_const)
+    (isBounded_iff_forall_norm_le.2 ⟨1 + 1 / δ, fun x (hx : c.form n x ≤ 1) => ?_⟩)
+  by_cases h₀ : x = 0
+  · rw [h₀, norm_zero]
+    positivity
+  have hn := norm_pos_iff.2 h₀
+  have h₁ := hle (‖x‖⁻¹ • x) (norm_smul_inv_norm (𝕜 := ℝ) h₀)
+  have h₂ : c.form n (‖x‖⁻¹ • x) = (‖x‖ ^ 2)⁻¹ * c.form n x := by
+    simp only [form, mulVec_smul, dotProduct_smul, smul_dotProduct, smul_eq_mul]
+    field_simp
+  rw [h₂, inv_mul_eq_div, le_div_iff₀ (by positivity)] at h₁
+  have h₃ : ‖x‖ ^ 2 ≤ 1 / δ := by
+    rw [le_div_iff₀ hδ]
+    linarith
+  nlinarith
 
 /-! ### Outputs that are functions of the state -/
 

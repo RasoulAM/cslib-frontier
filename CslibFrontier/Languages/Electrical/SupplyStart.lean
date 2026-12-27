@@ -357,8 +357,9 @@ theorem exists_start (h : cert.check c p q L u w₀ T = true) :
     simp only [check, Bool.and_eq_true] at h
     exact h.1.1.1.1
   have hS := SupplyRegionCert.supports_of_check hr
-  obtain ⟨w₁, φ₀, i₀, hφ₀, hs₀, hw₁⟩ := hS.exists_lipschitzLoad (LipschitzWith.const (w₀ : ℝ)) 0 0
-  obtain ⟨w, φ, i, hφ, hs, hw⟩ := hS.exists_continued (φ₀ T) (i₀ T)
+  obtain ⟨w₁, φ₀, i₀, -, hφ₀, hs₀, hw₁⟩ :=
+    hS.exists_lipschitzLoad (LipschitzWith.const (w₀ : ℝ)) 0 0
+  obtain ⟨w, φ, i, -, hφ, hs, hw⟩ := hS.exists_continued (φ₀ T) (i₀ T)
   obtain rfl : w₁ = fun _ => (w₀ : ℝ) := funext hw₁
   have h₀ : (c.withClamp p q).stored (φ₀ 0) (i₀ 0) = 0 := by
     have h₁ (k : ℕ) : potential (0 : Fin c.nodes → ℝ) k = 0 := by

@@ -532,7 +532,7 @@ voltage. -/
 theorem Supports.exists_lipschitzLoad (h : cert.Supports c p q L u) {W : ℝ → ℝ} {K : ℝ≥0}
     (hK : LipschitzWith K W) (φ₀ : Fin c.nodes → ℝ)
     (i₀ : Fin (c.withClamp p q).branches.length → ℝ) :
-    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+    ∃ w φ i, Continuous w ∧ c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
       ∀ t, w t = W (potential (φ t) p - potential (φ t) q) := by
   obtain ⟨D, x₀, -, hD⟩ := h.exists_isLoop
@@ -556,7 +556,9 @@ theorem Supports.exists_lipschitzLoad (h : cert.Supports c p q L u) {W : ℝ →
   have hsol := D.isSolutionOn_reconstruct (s := Ici 0) (x := x)
     (u := fun t => ClampCert.clampInput c p q (fun j => (u.getD j 0 : ℝ)) (W (V (x t))))
     fun t _ => (hx t).hasDerivWithinAt.congr_deriv (hD (x t) _).1.symm
-  refine ⟨_, _, _, ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun t _ => W (V (x t)))
+  refine ⟨_, _, _, hK.continuous.comp ((hV ▸ hVK).continuous.comp
+      (continuous_iff_continuousAt.2 fun t => (hx t).continuousAt)),
+    ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun t _ => W (V (x t)))
     (w := fun t => W (V (x t))) (c := c) h.circuit hsol fun _ _ => rfl,
     ClampCert.stored_reconstruct D φ₀ i₀ _ (by rw [hx₀]), fun t =>
       congrArg W (hD (x t) _).2.symm⟩
@@ -564,7 +566,7 @@ theorem Supports.exists_lipschitzLoad (h : cert.Supports c p q L u) {W : ℝ →
 /-- A trajectory from every start for the law of a constant power, continued below the floor. -/
 theorem Supports.exists_continued (h : cert.Supports c p q L u) (φ₀ : Fin c.nodes → ℝ)
     (i₀ : Fin (c.withClamp p q).branches.length → ℝ) :
-    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+    ∃ w φ i, Continuous w ∧ c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
       ∀ t, w t = L.maxCurrent +
         L.maxPower / max (potential (φ t) p - potential (φ t) q) L.floor :=
@@ -577,10 +579,11 @@ theorem Supports.exists_constantPower (h : cert.Supports c p q L u)
     (hup : c.HoldsUp p q L fun j => (u.getD j 0 : ℝ)) {φ₀ : Fin c.nodes → ℝ}
     {i₀ : Fin (c.withClamp p q).branches.length → ℝ}
     (h₀ : c.IsRestStart p q L (fun j => (u.getD j 0 : ℝ)) φ₀ i₀) :
-    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+    ∃ w φ i, Continuous w ∧ c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
-      ∀ t ≥ 0, w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) := by
-  obtain ⟨w, φ, i, hφ, hs, hw⟩ := h.exists_continued φ₀ i₀
+      ∀ t ≥ 0, L.floor < potential (φ t) p - potential (φ t) q ∧
+        w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) := by
+  obtain ⟨w, φ, i, hwc, hφ, hs, hw⟩ := h.exists_continued φ₀ i₀
   have hL := h.load
   simp only [SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq] at hL
   obtain ⟨w₀, hw₀, φ₁, i₁, h₁, hs₁⟩ := h₀
@@ -591,17 +594,19 @@ theorem Supports.exists_constantPower (h : cert.Supports c p q L u)
       rw [hw t, max_eq_left hv]
       exact ⟨(Rat.cast_le.2 hL.2).trans (le_add_of_nonneg_right (div_nonneg hP (hF.le.trans hv))),
         le_rfl⟩
-  exact ⟨w, φ, i, hφ, hs, fun t ht => by rw [hw t, max_eq_left (hfl t ht).le]⟩
+  exact ⟨w, φ, i, hwc, hφ, hs, fun t ht =>
+    ⟨hfl t ht, by rw [hw t, max_eq_left (hfl t ht).le]⟩⟩
 
 /-- **A load that draws its full current and power.** From every start at rest there is a trajectory
-on `[0, ∞)` whose load current is `maxCurrent + maxPower / v` at all times, for the voltage `v` at
-the load. -/
+on `[0, ∞)` whose load current is continuous and `maxCurrent + maxPower / v` at all times, for
+the voltage `v` at the load, which stays above the floor. -/
 theorem exists_constantPower (h : cert.check c p q L u = true) {φ₀ : Fin c.nodes → ℝ}
     {i₀ : Fin (c.withClamp p q).branches.length → ℝ}
     (h₀ : c.IsRestStart p q L (fun j => (u.getD j 0 : ℝ)) φ₀ i₀) :
-    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+    ∃ w φ i, Continuous w ∧ c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
-      ∀ t ≥ 0, w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) :=
+      ∀ t ≥ 0, L.floor < potential (φ t) p - potential (φ t) q ∧
+        w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) :=
   (supports_of_check h).exists_constantPower (holdsUp_of_check h) h₀
 
 end SupplyFloorCert

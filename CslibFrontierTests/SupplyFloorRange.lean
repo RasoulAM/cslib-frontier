@@ -162,6 +162,26 @@ theorem esr_holdsUp {θ : List ℚ} (hθ : (tolerance (1 / 10)).Admits θ) :
     ((tolerance (1 / 10)).substitute θ esr).netlist.HoldsUpWithin 3 0 load [⟨11, 13⟩] false :=
   SupplyBoxCert.holdsUpWithin_of_check esr_check hθ
 
+/-- **The claim is not vacuous**, although the load current changes the voltage at once: for every
+instance, with the source at 12 V, there is a rest state without a load, and from it a trajectory
+with the converter at 10 W, a continuous current, and the bus above 9 V. -/
+example {θ : List ℚ} (hθ : (tolerance (1 / 10)).Admits θ) :
+    let c := ((tolerance (1 / 10)).substitute θ esr).netlist
+    ∃ w φ i, Continuous w ∧ c.IsLoadedTrajectoryOn 3 0 (fun _ => 12) w φ i (Ici 0) ∧
+      ∀ t ≥ 0, w t = (0 : ℚ) + (10 : ℚ) / (potential (φ t) 3 - potential (φ t) 0) ∧
+        (9 : ℚ) < potential (φ t) 3 - potential (φ t) 0 := by
+  intro c
+  have hu : c.InputsWithin [⟨11, 13⟩] fun _ => 12 := fun j => by
+    obtain rfl : j = (0 : Fin 1) := Subsingleton.elim (α := Fin 1) j 0
+    constructor <;> norm_num
+  have h := esr_check
+  simp only [SupplyBoxCert.check, Bool.and_eq_true] at h
+  obtain ⟨hv, hmem⟩ := ToleranceDecl.variesTo_substitute (P := esr) esrCert.centre hθ
+  obtain ⟨φ₁, i₁, h₁⟩ := SupplyRangeCert.exists_rest h.2 hv hmem (fun _ => 12) 0
+  obtain ⟨w, φ, i, hc, hφ, -, hw⟩ := SupplyRangeCert.exists_constantPower h.2 hv hmem hu
+    ⟨0, by constructor <;> norm_num [load, SupplyLoad.peak], φ₁, i₁, h₁, rfl⟩
+  exact ⟨w, φ, i, hc, hφ, fun t ht => (hw t ht).symm⟩
+
 /-- Jumps of the load, a greater power, a wider range of the source, a greater tolerance, another
 node, and altered certificates are rejected. -/
 example : esrCert.check (tolerance (1 / 10)) esr 3 0 load [⟨11, 13⟩] true = false ∧
@@ -251,9 +271,9 @@ example : ∃ w φ i, cable.netlist.IsLoadedTrajectoryOn 3 0 (fun _ => 12) w φ 
     constructor <;> norm_num
   obtain ⟨φ₁, i₁, h₁⟩ := SupplyRangeCert.exists_rest cable_check cable_variesTo (by simp)
     (fun _ => 12) 0
-  obtain ⟨w, φ, i, hφ, -, hw⟩ := SupplyRangeCert.exists_constantPower cable_check cable_variesTo
-    (by simp) rfl hu ⟨0, by constructor <;> norm_num [load, SupplyLoad.peak], φ₁, i₁, h₁, rfl⟩
-  exact ⟨w, φ, i, hφ, hw⟩
+  obtain ⟨w, φ, i, -, hφ, -, hw⟩ := SupplyRangeCert.exists_constantPower cable_check cable_variesTo
+    (by simp) hu ⟨0, by constructor <;> norm_num [load, SupplyLoad.peak], φ₁, i₁, h₁, rfl⟩
+  exact ⟨w, φ, i, hφ, fun t ht => (hw t ht).2⟩
 
 /-- For inputs at zero and exact components this is `Netlist.HoldsUp`. -/
 example {c : Netlist} {p q : ℕ} {L : SupplyLoad} (h : c.HoldsUp p q L 0) :
