@@ -74,10 +74,12 @@ CKKS baby-step / giant-step (BSGS) diagonal linear transforms (background:
   over fixed non-adaptive parameters (`diagPt`, `m_in` / `v_msg`, `z`) with no PPT witness.
   Active tail and sub-Gaussian hypotheses are sharply guarded: `ht : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 →
   0 < t` in BGV/BFV (so `t = 0` is excluded when `t ≠ 1 ∧ n₁ ≠ 0 ∧ n₂ ≠ 0`), `n ≠ 0 →` on
-  `hq_decomp` / `hδb` / `hδg` (incl. `shift_eq_one`), `n₁ ≠ 0 → n₂ ≠ 0 →` on `hδe`, and `ℓ ≠ 0 →`
-  retained where `q = 1, ℓ = 0` is reachable (BGV/BFV `_le` / `_le_of_subgaussian` at
-  `B_diag = B_sm = 0`, and all three CKKS theorems at `z = 0`; omitted in BGV/BFV `_shift_eq_one`
-  where `hneq`, `hdiag_bd`, `hdec`, and `hq_decomp` force `ℓ ≠ 0`). No theorem assumes
+  `hq_decomp` / `hδb` / `hδg` (incl. `shift_eq_one`), `n₁ ≠ 0 → n₂ ≠ 0 →` on `hδe`, and `q ≠ 1 →`
+  on error-law / sub-Gaussian hypotheses (and on CKKS `hdiag_bd` alongside `n ≠ 0 →`) because
+  `ZMod 1` is a `Subsingleton`, making all error laws inert for every `ℓ` at `q = 1` (while `2 ≤ q
+  ≤ 2 ^ (ℓ * b)` derives `ℓ ≠ 0` whenever `q ≠ 1` and `n ≠ 0 ∧ (1 < n₁ ∨ 1 < n₂)`). BGV/BFV `ht`,
+  `hdiag_bd`, and `hdec` remain unguarded at `q = 1` so `B_diag = 0` is forced, and BGV/BFV
+  `_shift_eq_one` already force `2 ≤ q` from `hneq`, `hdiag_bd`, and `hdec`. No theorem assumes
   `[Fact t.Prime]`. Sub-Gaussian parameters `σ_* : ℝ≥0` take no positivity hypothesis, allowing
   `σ_* = 0` (where Lean's division yields `exp 0 = 1`, giving per-coordinate tail `2`).
 * All runtime and complexity properties follow
@@ -180,12 +182,45 @@ table at index `0` (skipped by `mkRotStep`) and independently draws `mkAutKeysLa
     else mkAutKeysLaw η b (Nat.powMod 5 (i.val * n₁) (2 * 2 ^ m))
       (odd_powMod_five m (i.val * n₁)) s (giantErrLaw ⟨i.val - 1, by omega⟩)
 
+private theorem ell_ne_zero_of_q_ne_one {q ℓ b : ℕ} [NeZero q] (hq1 : q ≠ 1)
+    (hqd : q ≤ 2 ^ (ℓ * b)) : ℓ ≠ 0 := fun h0 => by
+  have hq0 : q ≠ 0 := NeZero.ne q
+  simp only [h0, zero_mul, pow_zero] at hqd
+  omega
+
+private theorem bsgs_bdiag_zero_of_pos {m n₁ n₂ B_diag k : ℕ}
+    (hn₁0 : n₁ ≠ 0) (hn₂0 : n₂ ≠ 0) (hk : 0 < k)
+    (hzero : n₂ * n₁ * 2 ^ m * B_diag * k = 0) : B_diag = 0 := by
+  by_contra hB
+  exact (Nat.mul_pos (Nat.mul_pos (Nat.mul_pos (Nat.mul_pos (Nat.pos_of_ne_zero hn₂0)
+    (Nat.pos_of_ne_zero hn₁0)) (pow_pos two_pos m)) (Nat.pos_of_ne_zero hB)) hk).ne' hzero
+
+private theorem bfv_bdiag_zero_of_q_eq_one {m t n₁ n₂ b ℓ B_ksk B_diag B_e B_sm n : ℕ}
+    (ht2 : 2 ≤ t) (hn₁0 : n₁ ≠ 0) (hn₂0 : n₂ ≠ 0)
+    (hdec : 2 * (t * (n₂ * n₁ * 2 ^ m * B_diag * B_e +
+        mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ + n * B_sm) +
+      (1 % t) * (n₂ * n₁ * 2 ^ m * B_diag * (t - 1))) < 1) : B_diag = 0 :=
+  bsgs_bdiag_zero_of_pos (m := m) (B_diag := B_diag) hn₁0 hn₂0 (k := t - 1) (by omega)
+    (by have h : (1 % t) * (n₂ * n₁ * 2 ^ m * B_diag * (t - 1)) = 0 := by omega
+        simpa [Nat.mod_eq_of_lt (by omega : 1 < t)] using h)
+
+private theorem bsgs_eq_zero_of_B_diag_zero {m t n₁ n₂ B_diag : ℕ}
+    (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (hdiag_bd : ∀ i j l, |(diagPt i j).coeffs l| ≤ B_diag) (hB0 : B_diag = 0)
+    (x : Negacyclic (ZMod t) (2 ^ m)) :
+    bsgsPoly (fun i j => castPoly (q := t) (diagPt i j)) x = 0 :=
+  Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun j _ => by
+    have hd0 : diagPt i j = 0 := Negacyclic.ext (funext fun l =>
+      abs_nonpos_iff.mp (by simpa [hB0] using hdiag_bd i j l))
+    simp [hd0]
+
 private theorem toOuterMeasure_mkBsgsKeys_bind_le {n m q ℓ K B_ksk : ℕ} [NeZero q]
-    (η b : ℕ) (step : ℕ → ℕ) (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
+    (hq1 : q ≠ 1) (η b : ℕ) (hqd : n ≠ 0 → 1 < K → q ≤ 2 ^ (ℓ * b))
+    (step : ℕ → ℕ) (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (keyErrLaw : Fin (K - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (ev : Set Bool) (cont : (Fin K → Fin n → KeySwitchKey (2 ^ m) q ℓ) → PMF Bool)
     {δ errRest : ℝ≥0}
-    (hδ : n ≠ 0 → 1 < K → ℓ ≠ 0 → ∀ r : Fin (K - 1),
+    (hδ : n ≠ 0 → 1 < K → ∀ r : Fin (K - 1),
       (keyErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ)
     (hgood : ∀ keys, (∃ e : Fin K → Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m),
       (∀ idx : Fin K, idx.val ≠ 0 → ∀ p,
@@ -198,8 +233,7 @@ private theorem toOuterMeasure_mkBsgsKeys_bind_le {n m q ℓ K B_ksk : ℕ} [NeZ
       else mkAutKeysLaw η b (Nat.powMod 5 (step idx.val) (2 * 2 ^ m))
         (odd_powMod_five m (step idx.val)) s (keyErrLaw ⟨idx.val - 1, by omega⟩)).bind
       cont).toOuterMeasure ev ≤
-      (((if n ≠ 0 ∧ 1 < K ∧ ℓ ≠ 0 then ((K - 1 : ℕ) : ℝ≥0) * δ else 0) + errRest : ℝ≥0) :
-        ℝ≥0∞) := by
+      (((if n ≠ 0 ∧ 1 < K then ((K - 1 : ℕ) : ℝ≥0) * δ else 0) + errRest : ℝ≥0) : ℝ≥0∞) := by
   let goodKey (idx : Fin K) (rk : Fin n → KeySwitchKey (2 ^ m) q ℓ) : Prop :=
     idx.val ≠ 0 → ∃ e : Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m),
       (∀ p, IsKSK b (s p) (galoisAutomorph (5 ^ step idx.val) (Odd.pow odd_five) (s p))
@@ -220,7 +254,7 @@ private theorem toOuterMeasure_mkBsgsKeys_bind_le {n m q ℓ K B_ksk : ℕ} [NeZ
   refine (MeasureTheory.OuterMeasure.mono _ (fun _ h => not_forall.mp h)).trans
     ((Probability.PMF.toOuterMeasure_pi_exists_le laws fun idx => {rk | ¬ goodKey idx rk}).trans ?_)
   have hterm (idx : Fin K) : (laws idx).toOuterMeasure {rk | ¬ goodKey idx rk} ≤
-      if idx.val = 0 then 0 else ((if n = 0 ∨ ℓ = 0 then 0 else δ : ℝ≥0) : ℝ≥0∞) := by
+      if idx.val = 0 then 0 else ((if n = 0 then 0 else δ : ℝ≥0) : ℝ≥0∞) := by
     by_cases h0 : idx.val = 0
     · simp only [laws, h0, ↓reduceDIte, ↓reduceIte, PMF.toOuterMeasure_pure_apply]
       rw [ite_eq_right (fun hb => hb fun hne => absurd h0 hne)]
@@ -228,38 +262,40 @@ private theorem toOuterMeasure_mkBsgsKeys_bind_le {n m q ℓ K B_ksk : ℕ} [NeZ
       simp only [laws, h0, ↓reduceDIte, ↓reduceIte]
       have hbad := toOuterMeasure_mkAutKeyTable_bad_le (B_rot := B_ksk) η b
         (Nat.powMod 5 (step idx.val) (2 * 2 ^ m)) (odd_powMod_five m (step idx.val)) s
-        (keyErrLaw ⟨idx.val - 1, by omega⟩) (fun hn hℓ => hδ hn hlt hℓ ⟨idx.val - 1, by omega⟩)
+        (keyErrLaw ⟨idx.val - 1, by omega⟩) fun hn _ => hδ hn hlt ⟨idx.val - 1, by omega⟩
       have hsubk : {rk | ¬ goodKey idx rk} ⊆
           {rk | ¬ ∃ e : Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m),
             (∀ p, IsKSK b (s p) (galoisAutomorph (Nat.powMod 5 (step idx.val) (2 * 2 ^ m))
               (odd_powMod_five m (step idx.val)) (s p)) (rk p) fun k => (η : ℤ) • e p k) ∧
             ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} := fun rk hrk he =>
         hrk fun _ => by simpa only [galoisAutomorph_powMod_five] using he
-      exact (MeasureTheory.OuterMeasure.mono _ hsubk).trans hbad
+      by_cases hn0 : n = 0
+      · simp only [hn0, true_or, ↓reduceIte, ENNReal.coe_zero] at hbad ⊢
+        exact (MeasureTheory.OuterMeasure.mono _ hsubk).trans hbad
+      · have hℓ0 := ell_ne_zero_of_q_ne_one hq1 (hqd hn0 hlt)
+        simp only [hn0, hℓ0, or_self, ↓reduceIte] at hbad ⊢
+        exact (MeasureTheory.OuterMeasure.mono _ hsubk).trans hbad
   refine (Finset.sum_le_sum fun idx _ => hterm idx).trans_eq ?_
-  by_cases hact : n ≠ 0 ∧ 1 < K ∧ ℓ ≠ 0
-  · obtain ⟨hn0, _, hℓ0⟩ := hact
-    simp only [hn0, hℓ0, or_self, ↓reduceIte,
-      show n ≠ 0 ∧ 1 < K ∧ ℓ ≠ 0 from ⟨hn0, ‹_›, hℓ0⟩]
+  by_cases hact : n ≠ 0 ∧ 1 < K
+  · simp only [hact.1, ↓reduceIte, show n ≠ 0 ∧ 1 < K from hact]
     rw [sum_ite_val_eq_zero, nsmul_eq_mul]
-    simp [hn0, hℓ0]
+    simp [hact.1]
   · simp only [hact, ↓reduceIte, ENNReal.coe_zero]
     exact Finset.sum_eq_zero fun idx _ => by
       by_cases h0 : idx.val = 0
       · simp [h0]
-      · have hor : n = 0 ∨ ℓ = 0 := or_iff_not_imp_left.mpr fun hn0 =>
-          not_not.mp fun hℓ0 => hact ⟨hn0, by omega, hℓ0⟩
-        simp [h0, hor]
+      · simp [h0, show n = 0 from not_not.mp fun hn0 => hact ⟨hn0, by omega⟩]
 
 private theorem toOuterMeasure_mkBsgsGame_le {n m q ℓ n₁ n₂ B_ksk B_sm : ℕ} [NeZero q]
-    (η b : ℕ) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
+    (hq1 : q ≠ 1) (η b : ℕ) (hqd : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
+    (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (babyErrLaw : Fin (n₁ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (giantErrLaw : Fin (n₂ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (errLaw : PMF (Negacyclic ℤ (2 ^ m))) (goodE : Negacyclic ℤ (2 ^ m) → Prop)
     (ev : Set Bool) (δ_baby δ_giant δ_e : ℝ≥0)
-    (hδb : n ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r,
+    (hδb : n ≠ 0 → 1 < n₁ → ∀ r,
       (babyErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_baby)
-    (hδg : n ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r,
+    (hδg : n ≠ 0 → 1 < n₂ → ∀ r,
       (giantErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_giant)
     (hδe : errLaw.toOuterMeasure {e | ¬ goodE e} ≤ δ_e)
     (pred : (Fin n → Negacyclic (ZMod q) (2 ^ m)) →
@@ -287,14 +323,14 @@ private theorem toOuterMeasure_mkBsgsGame_le {n m q ℓ n₁ n₂ B_ksk B_sm : �
             errLaw.bind fun e =>
               (Probability.PMF.iid (ThresholdFHE.polyUniformPMF (2 ^ m) B_sm) n).bind fun e_sm =>
                 _root_.PMF.pure (pred s babyKeys giantKeys a e e_sm)).toOuterMeasure ev ≤
-      (((if n ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
-        ((if n ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) + δ_e) :
+      (((if n ≠ 0 ∧ 1 < n₁ then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
+        ((if n ≠ 0 ∧ 1 < n₂ then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) + δ_e) :
         ℝ≥0) : ℝ≥0∞) :=
   Probability.PMF.toOuterMeasure_bind_le secretLaw _ ev fun s =>
-    toOuterMeasure_mkBsgsKeys_bind_le (B_ksk := B_ksk) η b id s babyErrLaw ev _ hδb
-      fun babyKeys ⟨e_baby, hbk, hbb⟩ =>
-    toOuterMeasure_mkBsgsKeys_bind_le (B_ksk := B_ksk) η b (· * n₁) s giantErrLaw ev _ hδg
-      fun giantKeys ⟨e_giant, hgk, hgb⟩ =>
+    toOuterMeasure_mkBsgsKeys_bind_le (B_ksk := B_ksk) hq1 η b (fun hn h => hqd hn (Or.inl h))
+      id s babyErrLaw ev _ hδb fun babyKeys ⟨e_baby, hbk, hbb⟩ =>
+    toOuterMeasure_mkBsgsKeys_bind_le (B_ksk := B_ksk) hq1 η b (fun hn h => hqd hn (Or.inr h))
+      (· * n₁) s giantErrLaw ev _ hδg fun giantKeys ⟨e_giant, hgk, hgb⟩ =>
     toOuterMeasure_mkSingleEnc_bind_le (B_sm := B_sm) errLaw goodE ev δ_e hδe _
       fun a e e_sm he hsm =>
         hgood s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm
@@ -303,7 +339,7 @@ private theorem toOuterMeasure_mkBsgsZeroDim_le {n m q ℓ n₁ n₂ B_sm : ℕ}
     (η b : ℕ) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (babyErrLaw : Fin (n₁ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (giantErrLaw : Fin (n₂ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
-    (errLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (errLaw : PMF (Negacyclic ℤ (2 ^ m))) (ev : Set Bool)
     (pred : (Fin n → Negacyclic (ZMod q) (2 ^ m)) →
       (Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ) →
       (Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ) →
@@ -311,20 +347,19 @@ private theorem toOuterMeasure_mkBsgsZeroDim_le {n m q ℓ n₁ n₂ B_sm : ℕ}
       (Fin n → Negacyclic ℤ (2 ^ m)) → Bool)
     (hgood : ∀ s babyKeys giantKeys a e e_sm,
       (∀ p l, |(e_sm p).coeffs l| ≤ (B_sm : ℤ)) →
-      pred s babyKeys giantKeys a e e_sm = false) :
+      pred s babyKeys giantKeys a e e_sm ∉ ev) :
     (secretLaw.bind fun s =>
       (mkBsgsBabyKeysLaw η b s babyErrLaw).bind fun babyKeys =>
         (mkBsgsGiantKeysLaw η b n₁ s giantErrLaw).bind fun giantKeys =>
           (Probability.PMF.uniformOfFintype (Fin n → Negacyclic (ZMod q) (2 ^ m))).bind fun a =>
             errLaw.bind fun e =>
               (Probability.PMF.iid (ThresholdFHE.polyUniformPMF (2 ^ m) B_sm) n).bind fun e_sm =>
-                _root_.PMF.pure (pred s babyKeys giantKeys a e e_sm)).toOuterMeasure {true} ≤ 0 :=
+                _root_.PMF.pure (pred s babyKeys giantKeys a e e_sm)).toOuterMeasure ev ≤ 0 :=
   Probability.PMF.toOuterMeasure_bind_le secretLaw _ _ fun s =>
     Probability.PMF.toOuterMeasure_bind_le _ _ _ fun babyKeys =>
       Probability.PMF.toOuterMeasure_bind_le _ _ _ fun giantKeys =>
-        toOuterMeasure_mkSingleEnc_bind_le (B_sm := B_sm) errLaw (fun _ => True) {true} 0
-          (by simp) _ fun a e e_sm _ hsm => by
-            simp [hgood s babyKeys giantKeys a e e_sm hsm]
+        toOuterMeasure_mkSingleEnc_bind_le (B_sm := B_sm) errLaw (fun _ => True) ev 0
+          (by simp) _ fun a e e_sm _ hsm => hgood s babyKeys giantKeys a e e_sm hsm
 
 private theorem bsgs_dims_of_ne_zero {m t n₁ n₂ B_diag : ℕ}
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
@@ -337,13 +372,71 @@ private theorem bsgs_dims_of_ne_zero {m t n₁ n₂ B_diag : ℕ}
     exact hneq (by simp [bsgsPoly])
   · subst h
     exact hneq (by simp [bsgsPoly])
-  · subst h
-    exact hneq (Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun j _ => by
-      have hd0 : diagPt i j = 0 := Negacyclic.ext (funext fun l =>
-        abs_nonpos_iff.mp (by simpa using hdiag_bd i j l))
-      simp [hd0])
+  · exact hneq (bsgs_eq_zero_of_B_diag_zero diagPt hdiag_bd h x)
   · subst h
     exact hneq (Negacyclic.ext (funext fun _ => Subsingleton.elim _ _))
+
+private theorem mkCKKSDecrypt_q_eq_one {n d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
+    (ct : MKCiphertext n d 1) (shares : Fin n → Negacyclic (ZMod 1) d) (r : Fin (d / 2)) :
+    mkCKKSDecrypt hd Δ ct shares r = 0 := by
+  rw [mkCKKSDecrypt_eq,
+    show mkCombine ct shares = 0 from Negacyclic.ext (funext fun _ => Subsingleton.elim _ _),
+    show centerLiftPoly (0 : Negacyclic (ZMod 1) d) = 0 from
+      Negacyclic.ext (funext fun l => by simp [centerLiftPoly]),
+    decode_apply, map_zero, map_zero, Pi.zero_apply, mul_zero]
+
+private theorem mkBsgs_ckks_q_one_bound {n m n₁ n₂ b ℓ B_ksk B_diag B_e B_sm : ℕ}
+    (hn : n₂ * n₁ = 2 ^ m / 2)
+    (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
+    (hM : ∀ (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
+      embedInt (pow_ne_zero m two_ne_zero) (diagPt i j) r =
+        M (r - ⟨i.val * n₁,
+            hn ▸ Nat.mul_lt_mul_of_pos_right i.isLt (Nat.zero_lt_of_lt j.isLt)⟩)
+          (r + ⟨j.val, lt_of_lt_of_le j.isLt
+            (hn ▸ Nat.le_mul_of_pos_left n₁ (Nat.zero_lt_of_lt i.isLt))⟩))
+    (v : Negacyclic ℤ (2 ^ m)) {Δ M_z E_m B_M : ℝ} (hΔ : 0 < Δ)
+    (hBM : ∀ r : Fin (2 ^ m / 2), ∑ c : Fin (2 ^ m / 2), ‖M r c‖ ≤ B_M)
+    (z : Fin (2 ^ m / 2) → ℂ) (hMz : ∀ r : Fin (2 ^ m / 2), ‖z r‖ ≤ M_z)
+    (hE : ∀ r, ‖embedInt (pow_ne_zero m two_ne_zero) v r - (Δ : ℂ) * z r‖ ≤ E_m)
+    (hnowrap : Δ * (B_M * M_z) + B_M * (E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) +
+      (mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) +
+      (n : ℝ) * (B_sm : ℝ) < ((1 : ℕ) : ℝ) / 2)
+    (r : Fin (2 ^ m / 2)) :
+    ‖(0 : ℂ) - M.mulVec z r‖ ≤
+      (B_M * (E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) + ((2 ^ m : ℕ) : ℝ) *
+        ((mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) + (n : ℝ) * (B_sm : ℝ))) /
+        Δ := by
+  have hBM0 : 0 ≤ B_M := (Finset.sum_nonneg fun _ _ => norm_nonneg _).trans (hBM r)
+  have hnw0 : Δ * (B_M * M_z) + B_M * E_m +
+      (mkBsgsKsNoiseBound 0 (2 ^ m) 0 0 0 0 n₁ n₂ : ℝ) + ((0 : ℕ) : ℝ) * ((0 : ℕ) : ℝ) <
+      ((1 : ℕ) : ℝ) / 2 := by
+    have hnn : 0 ≤ B_M * (((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) +
+        (mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) + (n : ℝ) * (B_sm : ℝ) := by
+      positivity
+    simp only [Nat.cast_one, mkBsgsKsNoiseBound, mkAutomorphNoiseBound, zero_mul, mul_zero,
+      Nat.cast_zero, add_zero] at hnowrap ⊢
+    change Δ * (B_M * M_z) + B_M * (E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) +
+        (mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) +
+        (n : ℝ) * (B_sm : ℝ) < 1 / 2 at hnowrap
+    linarith
+  have hdec := mkBsgsDiag_ckksDecrypt_error_le (n := 0) (q := 1) hn 0 0 0 0 0 hΔ
+    (fun h => absurd rfl h) Fin.elim0 (fun _ => Fin.elim0) (fun _ => Fin.elim0)
+    (fun _ => Fin.elim0) (fun _ => Fin.elim0) (fun _ _ p => p.elim0) (fun _ _ p => p.elim0)
+    (fun _ _ p => p.elim0) (fun _ _ p => p.elim0) diagPt (fun h => absurd rfl h) M hM hBM
+    ⟨Fin.elim0, castPoly v⟩ v z Fin.elim0 (by simp [MKCiphertext.phase]) hMz hE
+    (fun p => p.elim0) hnw0 r
+  dsimp only at hdec
+  rw [mkCKKSDecrypt_q_eq_one] at hdec
+  refine hdec.trans (div_le_div_of_nonneg_right ?_ hΔ.le)
+  have hnn : 0 ≤ B_M * (((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) + ((2 ^ m : ℕ) : ℝ) *
+      ((mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) + (n : ℝ) * (B_sm : ℝ)) := by
+    positivity
+  have h0 : mkBsgsKsNoiseBound 0 (2 ^ m) 0 0 0 0 n₁ n₂ = 0 := by
+    simp [mkBsgsKsNoiseBound, mkAutomorphNoiseBound]
+  rw [h0]
+  simp only [Nat.cast_zero, zero_mul, add_zero]
+  linarith
 
 /-! ### 2. Multi-Key BGV BSGS Decoding-Error Games -/
 
@@ -374,10 +467,10 @@ whether `bgvDecrypt` after `mkBsgsDiag` differs from
                     (fun p => mkPartial t ct' p (s p) (e_sm p)) ≠
                   bsgsPoly (fun i j => castPoly (q := t) (diagPt i j)) m_in))
 
-/-- Guarded tail union bound for `mkBsgsBGVDecodeErrorGame`: collapses to `0` at `t = 1`; for
-`t ≠ 1`, executes honestly on `n = 0`, `m = 0`, and `n₁ = 0 ∨ n₂ = 0`, charging `(n₁ - 1) * δ_baby`
-only when `n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0`, `(n₂ - 1) * δ_giant` only when
-`n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0`, and `δ_e` only when `n₁ ≠ 0 ∧ n₂ ≠ 0`. -/
+/-- Guarded tail union bound for `mkBsgsBGVDecodeErrorGame`: collapses to `0` at `t = 1` or `q = 1`;
+for `t ≠ 1 ∧ q ≠ 1`, executes honestly on `n = 0`, `m = 0`, and `n₁ = 0 ∨ n₂ = 0`, charging
+`(n₁ - 1) * δ_baby` only when `n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁`, `(n₂ - 1) * δ_giant` only when
+`n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂`, and `δ_e` only when `n₁ ≠ 0 ∧ n₂ ≠ 0`. -/
 theorem succProbability_mkBsgsBGVDecodeErrorGame_le {n m t q ℓ n₁ n₂ b B_ksk B_diag B_e B_sm : ℕ}
     [NeZero q] (ht : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 → 0 < t)
     (hq_decomp : t ≠ 1 → n ≠ 0 → n₁ ≠ 0 → n₂ ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
@@ -392,17 +485,17 @@ theorem succProbability_mkBsgsBGVDecodeErrorGame_le {n m t q ℓ n₁ n₂ b B_k
       2 * (n₂ * n₁ * 2 ^ m * B_diag * (t / 2 + t * B_e) +
         t * mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ + t * n * B_sm) < q)
     {δ_baby δ_giant δ_e : ℝ≥0}
-    (hδb : t ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r,
+    (hδb : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ∀ r,
       (babyErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_baby)
-    (hδg : t ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r,
+    (hδg : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ∀ r,
       (giantErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_giant)
-    (hδe : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 →
+    (hδe : t ≠ 1 → q ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 →
       errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ δ_e) :
     (mkBsgsBGVDecodeErrorGame b B_sm secretLaw babyErrLaw giantErrLaw errLaw diagPt
       m_in).succProbability ≤
-      if t = 1 then 0 else
-        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
-        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) +
+      if t = 1 ∨ q = 1 then 0 else
+        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
+        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) +
         (if n₁ ≠ 0 ∧ n₂ ≠ 0 then δ_e else 0) := by
   by_cases ht1 : t = 1
   · simp [mkBsgsBGVDecodeErrorGame, ht1, Game.succProbability_pure_false]
@@ -410,52 +503,55 @@ theorem succProbability_mkBsgsBGVDecodeErrorGame_le {n m t q ℓ n₁ n₂ b B_k
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   by_cases h12 : n₁ = 0 ∨ n₂ = 0
   · refine (toOuterMeasure_mkBsgsZeroDim_le (B_sm := B_sm) t b secretLaw babyErrLaw giantErrLaw
-      errLaw _ fun s babyKeys giantKeys a e e_sm hsm => ?_).trans_eq
+      errLaw {true} _ fun s babyKeys giantKeys a e e_sm hsm => ?_).trans_eq
       (by rcases h12 with rfl | rfl <;> simp)
-    let ct : MKCiphertext n (2 ^ m) q :=
-      ⟨a, (∑ p, a p * s p) + castPoly (centerLiftPoly m_in + (t : ℤ) • e)⟩
-    let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
     have hbd : 2 * (0 + t * n * B_sm) < q := Nat.lt_of_le_of_lt
-      (by
-        rcases h12 with rfl | rfl <;> refine Nat.mul_le_mul_left 2 ?_
-        · simpa only [zero_mul, mul_zero, zero_add] using Nat.le_add_left (t * n * B_sm) _
-        · simpa only [zero_mul, mul_zero, zero_add] using Nat.le_add_left (t * n * B_sm) _)
-      (hdec ht1)
-    rw [decide_eq_false_iff_not, not_not]
-    rcases h12 with rfl | rfl <;>
-      exact bgvDecrypt_correct (B_v := 0) s ct' 0 _ e_sm
-        (by simp [ct', mkBsgsDiag, MKCiphertext.phase, materializePoly_eq])
-        (by simp [bsgsPoly]) (by simp) hsm hbd
+      (by rcases h12 with rfl | rfl <;> simp) (hdec ht1)
+    simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
+    rcases h12 with rfl | rfl <;> exact bgvDecrypt_correct (B_v := 0) s _ 0 _ e_sm
+      (by simp [mkBsgsDiag, MKCiphertext.phase, materializePoly_eq])
+      (by simp [bsgsPoly]) (by simp) hsm hbd
   push Not at h12
   obtain ⟨hn₁0, hn₂0⟩ := h12
   have htpos : 0 < t := ht ht1 hn₁0 hn₂0
   let : NeZero t := ⟨htpos.ne'⟩
-  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) t b secretLaw babyErrLaw
-    giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {true} δ_baby δ_giant δ_e
-    (fun hn => hδb ht1 hn hn₂0) (fun hn => hδg ht1 hn hn₁0) (hδe ht1 hn₁0 hn₂0) _
-    fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq ?_
-  · let ct : MKCiphertext n (2 ^ m) q :=
-      ⟨a, (∑ p, a p * s p) + castPoly (centerLiftPoly m_in + (t : ℤ) • e)⟩
-    let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
-    obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkBsgsDiag_phase_and_noise_le b ℓ t B_ksk B_diag
-      (fun _ _ _ _ => Nat.pos_of_ne_zero (NeZero.ne q)) (fun hn => hq_decomp ht1 hn)
-      s babyKeys giantKeys e_baby e_giant (fun _ => hbk) (fun _ => hgk)
-      (fun _ => hbb) (fun _ => hgb) diagPt (fun _ i j _ => hdiag_bd ht1 i j) ct
-      (centerLiftPoly m_in + (t : ℤ) • e) (fun _ _ => by simp [ct, MKCiphertext.phase])
-    have hbgv := bgvDecrypt_correct s ct'
-      (bsgsPoly diagPt (centerLiftPoly m_in + (t : ℤ) • e) + (t : ℤ) • e_ks)
-      (bsgsPoly (fun i j => castPoly (q := t) (diagPt i j)) m_in) e_sm hph_out
-      (by
-        rw [map_add, castPoly_smul_self, add_zero, mapPoly_bsgsPoly, map_add,
-          castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-      (fun l => by
-        simp only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_mul]
-        exact (abs_add_le _ _).trans (add_le_add
-          (SlotBatching.abs_bsgsPoly_le (hdiag_bd ht1) (BGV.abs_encrypt_phase_le m_in he) l)
-          (BGV.abs_natSmul_coeffs_le hbd_ks l))) hsm (hdec ht1)
+  by_cases hq1 : q = 1
+  · subst hq1
+    have hdec1 := hdec ht1
+    have hB0 := bsgs_bdiag_zero_of_pos (m := m) (B_diag := B_diag) hn₁0 hn₂0
+      (k := t / 2 + t * B_e) (Nat.add_pos_left (Nat.div_pos (by omega) two_pos) _) (by omega)
+    refine (toOuterMeasure_mkBsgsZeroDim_le (B_sm := B_sm) t b secretLaw babyErrLaw giantErrLaw
+      errLaw {true} _ fun _ _ _ _ _ e_sm hsm => ?_).trans_eq (by simp)
     simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
-    exact hbgv
-  · simp [hn₁0, hn₂0, add_assoc]
+    exact bgvDecrypt_correct (B_v := 0) _ _ 0 _ e_sm
+      (Negacyclic.ext (funext fun _ => Subsingleton.elim _ _))
+      (by rw [map_zero, bsgs_eq_zero_of_B_diag_zero diagPt (hdiag_bd ht1) hB0]) (by simp) hsm
+      (by omega)
+  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) hq1 t b
+    (fun hn => hq_decomp ht1 hn hn₁0 hn₂0) secretLaw babyErrLaw giantErrLaw errLaw
+    (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {true} δ_baby δ_giant δ_e
+    (fun hn => hδb ht1 hq1 hn hn₂0) (fun hn => hδg ht1 hq1 hn hn₁0) (hδe ht1 hq1 hn₁0 hn₂0) _
+    fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq
+    (by simp [hq1, hn₁0, hn₂0, add_assoc])
+  let ct : MKCiphertext n (2 ^ m) q :=
+    ⟨a, (∑ p, a p * s p) + castPoly (centerLiftPoly m_in + (t : ℤ) • e)⟩
+  let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
+  obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkBsgsDiag_phase_and_noise_le b ℓ t B_ksk B_diag
+    (fun _ _ _ _ => Nat.pos_of_ne_zero (NeZero.ne q)) (fun hn => hq_decomp ht1 hn)
+    s babyKeys giantKeys e_baby e_giant (fun _ => hbk) (fun _ => hgk)
+    (fun _ => hbb) (fun _ => hgb) diagPt (fun _ i j _ => hdiag_bd ht1 i j) ct
+    (centerLiftPoly m_in + (t : ℤ) • e) (fun _ _ => by simp [ct, MKCiphertext.phase])
+  simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
+  exact bgvDecrypt_correct s ct'
+    (bsgsPoly diagPt (centerLiftPoly m_in + (t : ℤ) • e) + (t : ℤ) • e_ks)
+    (bsgsPoly (fun i j => castPoly (q := t) (diagPt i j)) m_in) e_sm hph_out
+    (by rw [map_add, castPoly_smul_self, add_zero, mapPoly_bsgsPoly, map_add,
+          castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+    (fun l => by
+      simp only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_mul]
+      exact (abs_add_le _ _).trans (add_le_add
+        (SlotBatching.abs_bsgsPoly_le (hdiag_bd ht1) (BGV.abs_encrypt_phase_le m_in he) l)
+        (BGV.abs_natSmul_coeffs_le hbd_ks l))) hsm (hdec ht1)
 
 /-- Sub-Gaussian specialization of `succProbability_mkBsgsBGVDecodeErrorGame_le`, allowing
 `σ_baby, σ_giant, σ_e = 0` without positivity hypotheses. -/
@@ -471,14 +567,14 @@ theorem succProbability_mkBsgsBGVDecodeErrorGame_le_of_subgaussian
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (val_baby : Ω_baby → ℤ)
     (μ_baby : Fin (n₁ - 1) → (Fin n × Fin ℓ) × Fin (2 ^ m) → PMF Ω_baby) (σ_baby : ℝ≥0)
-    (hsub_baby : t ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r pkl,
+    (hsub_baby : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ∀ r pkl,
       HasSubgaussianMGF (fun x => (val_baby x : ℝ)) (σ_baby ^ 2) (μ_baby r pkl).toMeasure)
     (val_giant : Ω_giant → ℤ)
     (μ_giant : Fin (n₂ - 1) → (Fin n × Fin ℓ) × Fin (2 ^ m) → PMF Ω_giant) (σ_giant : ℝ≥0)
-    (hsub_giant : t ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r pkl,
+    (hsub_giant : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ∀ r pkl,
       HasSubgaussianMGF (fun x => (val_giant x : ℝ)) (σ_giant ^ 2) (μ_giant r pkl).toMeasure)
     (val_e : Ω_e → ℤ) (μ_e : Fin (2 ^ m) → PMF Ω_e) (σ_e : ℝ≥0)
-    (hsub_e : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 → ∀ l,
+    (hsub_e : t ≠ 1 → q ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 → ∀ l,
       HasSubgaussianMGF (fun x => (val_e x : ℝ)) (σ_e ^ 2) (μ_e l).toMeasure)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_bd : t ≠ 1 → ∀ i j l, |(diagPt i j).coeffs l| ≤ B_diag)
@@ -495,24 +591,24 @@ theorem succProbability_mkBsgsBGVDecodeErrorGame_le_of_subgaussian
         Negacyclic.ofCoeffs fun l => val_giant (ω ((p, k), l)))
       ((Probability.PMF.pi μ_e).map fun ω => Negacyclic.ofCoeffs fun l => val_e (ω l))
       diagPt m_in).succProbability ≤
-      if t = 1 then 0 else
-        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then
+      if t = 1 ∨ q = 1 then 0 else
+        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ then
           ((n₁ - 1 : ℕ) : ℝ≥0) * tail (n * ℓ * 2 ^ m) B_ksk σ_baby else 0) +
-        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then
+        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ then
           ((n₂ - 1 : ℕ) : ℝ≥0) * tail (n * ℓ * 2 ^ m) B_ksk σ_giant else 0) +
         (if n₁ ≠ 0 ∧ n₂ ≠ 0 then tail (2 ^ m) B_e σ_e else 0) :=
   succProbability_mkBsgsBGVDecodeErrorGame_le ht hq_decomp secretLaw _ _ _ diagPt
     hdiag_bd m_in hdec
-    (fun ht1 hn0 hn₂0 h1 hℓ r => by
+    (fun ht1 hq1 hn0 hn₂0 h1 r => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_baby r) val_baby σ_baby B_ksk
-          (hsub_baby ht1 hn0 hn₂0 h1 hℓ r))
-    (fun ht1 hn0 hn₁0 h1 hℓ r => by
+          (hsub_baby ht1 hq1 hn0 hn₂0 h1 r))
+    (fun ht1 hq1 hn0 hn₁0 h1 r => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_giant r) val_giant σ_giant B_ksk
-          (hsub_giant ht1 hn0 hn₁0 h1 hℓ r))
-    (fun ht1 hn₁0 hn₂0 =>
-      RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e ht1 hn₁0 hn₂0))
+          (hsub_giant ht1 hq1 hn0 hn₁0 h1 r))
+    (fun ht1 hq1 hn₁0 hn₂0 =>
+      RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e ht1 hq1 hn₁0 hn₂0))
 
 /-- Exact `= 1` failure sharpness for `mkBsgsBGVDecodeErrorGame` (valid including at `n = 0` and
 `m = 0`): shifting `errLaw` by `((q / t : ℕ) : ℤ) • u_sh` (with `‖u_sh‖_∞ ≤ 1`) forces every
@@ -550,14 +646,19 @@ theorem succProbability_mkBsgsBGVDecodeErrorGame_shift_eq_one
         (Nat.pos_of_ne_zero hn₁0)) (pow_pos two_pos m)) (Nat.pos_of_ne_zero hBd)
     simp only [Nat.zero_div, zero_mul, add_zero, zero_add, Nat.mod_zero] at hdec
     nlinarith
+  have hq1 : q ≠ 1 := fun h1 => by
+    subst h1
+    have hdec1 := hdec
+    exact absurd (bsgs_bdiag_zero_of_pos (m := m) hn₁0 hn₂0 (k := t / 2 + t * B_e + 1 % t)
+      (Nat.add_pos_left (Nat.add_pos_left (Nat.div_pos ht2 two_pos) _) _) (by omega)) hBd
   let : NeZero t := ⟨by omega⟩
   intro e_shift
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold mkBsgsBGVDecodeErrorGame
   simp only [ht1, ↓reduceIte, _root_.PMF.bind_map, Function.comp_def]
-  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) t b secretLaw babyErrLaw
-    giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {false} 0 0 0
-    (fun hn h1 _ => hδb hn h1) (fun hn h1 _ => hδg hn h1) hδe _
+  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) hq1 t b hq_decomp
+    secretLaw babyErrLaw giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {false} 0 0 0
+    hδb hδg hδe _
     fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq
     (by simp)
   obtain ⟨hph0, hmv, hvb⟩ := BGV.phase_encrypt_add_shift (0 : Negacyclic (ZMod q) (2 ^ m)) 0
@@ -619,10 +720,10 @@ short-circuits to `PMF.pure false` only when `t = 1`; executes honestly for all 
                     (fun p => mkPartial 1 ct' p (s p) (e_sm p)) ≠
                   bsgsPoly (fun i j => castPoly (q := t) (diagPt i j)) m_in))
 
-/-- Guarded tail union bound for `mkBsgsBFVDecodeErrorGame`: collapses to `0` at `t = 1`; for
-`t ≠ 1`, executes honestly on `n = 0`, `m = 0`, and `n₁ = 0 ∨ n₂ = 0`, charging `(n₁ - 1) * δ_baby`
-only when `n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0`, `(n₂ - 1) * δ_giant` only when
-`n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0`, and `δ_e` only when `n₁ ≠ 0 ∧ n₂ ≠ 0`. -/
+/-- Guarded tail union bound for `mkBsgsBFVDecodeErrorGame`: collapses to `0` at `t = 1` or `q = 1`;
+for `t ≠ 1 ∧ q ≠ 1`, executes honestly on `n = 0`, `m = 0`, and `n₁ = 0 ∨ n₂ = 0`, charging
+`(n₁ - 1) * δ_baby` only when `n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁`, `(n₂ - 1) * δ_giant` only when
+`n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂`, and `δ_e` only when `n₁ ≠ 0 ∧ n₂ ≠ 0`. -/
 theorem succProbability_mkBsgsBFVDecodeErrorGame_le {n m t q ℓ n₁ n₂ b B_ksk B_diag B_e B_sm : ℕ}
     [NeZero q] (ht : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 → 0 < t)
     (hq_decomp : t ≠ 1 → n ≠ 0 → n₁ ≠ 0 → n₂ ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
@@ -638,17 +739,17 @@ theorem succProbability_mkBsgsBFVDecodeErrorGame_le {n m t q ℓ n₁ n₂ b B_k
           mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ + n * B_sm) +
         (q % t) * (n₂ * n₁ * 2 ^ m * B_diag * (t - 1))) < q)
     {δ_baby δ_giant δ_e : ℝ≥0}
-    (hδb : t ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r,
+    (hδb : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ∀ r,
       (babyErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_baby)
-    (hδg : t ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r,
+    (hδg : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ∀ r,
       (giantErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_giant)
-    (hδe : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 →
+    (hδe : t ≠ 1 → q ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 →
       errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ δ_e) :
     (mkBsgsBFVDecodeErrorGame b B_sm secretLaw babyErrLaw giantErrLaw errLaw diagPt
       m_in).succProbability ≤
-      if t = 1 then 0 else
-        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
-        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) +
+      if t = 1 ∨ q = 1 then 0 else
+        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
+        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) +
         (if n₁ ≠ 0 ∧ n₂ ≠ 0 then δ_e else 0) := by
   by_cases ht1 : t = 1
   · simp [mkBsgsBFVDecodeErrorGame, ht1, Game.succProbability_pure_false]
@@ -656,55 +757,57 @@ theorem succProbability_mkBsgsBFVDecodeErrorGame_le {n m t q ℓ n₁ n₂ b B_k
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   by_cases h12 : n₁ = 0 ∨ n₂ = 0
   · refine (toOuterMeasure_mkBsgsZeroDim_le (B_sm := B_sm) 1 b secretLaw babyErrLaw giantErrLaw
-      errLaw _ fun s babyKeys giantKeys a e e_sm hsm => ?_).trans_eq
+      errLaw {true} _ fun s babyKeys giantKeys a e e_sm hsm => ?_).trans_eq
       (by rcases h12 with rfl | rfl <;> simp)
-    let ct : MKCiphertext n (2 ^ m) q :=
-      ⟨a, (∑ p, a p * s p) + castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m_in + e)⟩
-    let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
     have hbd : 2 * (t * (0 + n * B_sm) + (q % t) * 0) < q := Nat.lt_of_le_of_lt
-      (by
-        rcases h12 with rfl | rfl <;> refine Nat.mul_le_mul_left 2 ?_
-        · simpa only [zero_mul, mul_zero, zero_add, add_zero] using
-            Nat.mul_le_mul_left t (Nat.le_add_left (n * B_sm) _)
-        · simpa only [zero_mul, mul_zero, zero_add, add_zero] using
-            Nat.mul_le_mul_left t (Nat.le_add_left (n * B_sm) _))
-      (hdec ht1)
-    rw [decide_eq_false_iff_not, not_not]
+      (by rcases h12 with rfl | rfl <;> simp [Nat.mul_le_mul_left]) (hdec ht1)
+    simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
     rcases h12 with rfl | rfl <;>
-      exact (bfvDecrypt_correct_int (B_m := 0) (B_v := 0) s ct' 0 0 e_sm
-        (by simp [ct', mkBsgsDiag, MKCiphertext.phase, materializePoly_eq])
+      exact (bfvDecrypt_correct_int (B_m := 0) (B_v := 0) s _ 0 0 e_sm
+        (by simp [mkBsgsDiag, MKCiphertext.phase, materializePoly_eq])
         (by simp) (by simp) hsm hbd).trans (by simp [bsgsPoly])
   push Not at h12
   obtain ⟨hn₁0, hn₂0⟩ := h12
   let : NeZero t := ⟨(ht ht1 hn₁0 hn₂0).ne'⟩
-  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) 1 b secretLaw babyErrLaw
-    giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {true} δ_baby δ_giant δ_e
-    (fun hn => hδb ht1 hn hn₂0) (fun hn => hδg ht1 hn hn₁0) (hδe ht1 hn₁0 hn₂0) _
-    fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq ?_
-  · let ct : MKCiphertext n (2 ^ m) q :=
-      ⟨a, (∑ p, a p * s p) + castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m_in + e)⟩
-    let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
-    obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkBsgsDiag_phase_and_noise_le b ℓ 1 B_ksk B_diag
-      (fun _ _ _ _ => Nat.pos_of_ne_zero (NeZero.ne q)) (fun hn => hq_decomp ht1 hn)
-      s babyKeys giantKeys e_baby e_giant (fun _ => hbk) (fun _ => hgk)
-      (fun _ => hbb) (fun _ => hgb) diagPt (fun _ i j _ => hdiag_bd ht1 i j) ct
-      ((BFV.delta q t : ℤ) • BFV.plainLift m_in + e) (fun _ _ => by simp [ct, MKCiphertext.phase])
-    have hbfv := bfvDecrypt_correct_int s ct' (bsgsPoly diagPt (BFV.plainLift m_in))
-      (bsgsPoly diagPt e + e_ks) e_sm
-      (by
-        have hlin : bsgsPoly diagPt ((BFV.delta q t : ℤ) • BFV.plainLift m_in + e) =
-            (BFV.delta q t : ℤ) • bsgsPoly diagPt (BFV.plainLift m_in) + bsgsPoly diagPt e := by
-          simp only [bsgsPoly, map_add, map_zsmul, mul_add, mul_smul_comm, Finset.sum_add_distrib,
-            Finset.smul_sum]
-        simpa only [Nat.cast_one, one_smul, hlin, add_assoc] using hph_out)
-      (SlotBatching.abs_bsgsPoly_le (hdiag_bd ht1) (BFV.abs_plainLift_le m_in))
-      (fun l => by
-        simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
-          (abs_add_le _ _).trans (add_le_add (SlotBatching.abs_bsgsPoly_le (hdiag_bd ht1) he l)
-            (hbd_ks l))) hsm (hdec ht1)
+  by_cases hq1 : q = 1
+  · subst hq1
+    have hB0 := bfv_bdiag_zero_of_q_eq_one
+      (Nat.lt_of_le_of_ne (Nat.pos_of_ne_zero (NeZero.ne t)) (Ne.symm ht1)) hn₁0 hn₂0 (hdec ht1)
+    refine (toOuterMeasure_mkBsgsZeroDim_le (B_sm := B_sm) 1 b secretLaw babyErrLaw giantErrLaw
+      errLaw {true} _ fun _ _ _ _ _ e_sm hsm => ?_).trans_eq (by simp)
     simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
-    rw [hbfv, mapPoly_bsgsPoly, BFV.castPoly_plainLift]
-  · simp [hn₁0, hn₂0, add_assoc]
+    exact (bfvDecrypt_correct_int (B_m := 0) (B_v := 0) _ _ 0 0 e_sm
+      (Negacyclic.ext (funext fun _ => Subsingleton.elim _ _)) (by simp) (by simp) hsm
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (by
+        simp only [zero_add, mul_zero, add_zero]
+        exact (Nat.mul_le_mul_left t (Nat.le_add_left _ _)).trans (Nat.le_add_right _ _)))
+        (hdec ht1))).trans
+      ((map_zero _).trans (bsgs_eq_zero_of_B_diag_zero diagPt (hdiag_bd ht1) hB0 m_in).symm)
+  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) hq1 1 b
+    (fun hn => hq_decomp ht1 hn hn₁0 hn₂0) secretLaw babyErrLaw giantErrLaw errLaw
+    (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {true} δ_baby δ_giant δ_e
+    (fun hn => hδb ht1 hq1 hn hn₂0) (fun hn => hδg ht1 hq1 hn hn₁0) (hδe ht1 hq1 hn₁0 hn₂0) _
+    fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq
+    (by simp [hq1, hn₁0, hn₂0, add_assoc])
+  let ct : MKCiphertext n (2 ^ m) q :=
+    ⟨a, (∑ p, a p * s p) + castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m_in + e)⟩
+  let ct' := mkBsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
+  obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkBsgsDiag_phase_and_noise_le b ℓ 1 B_ksk B_diag
+    (fun _ _ _ _ => Nat.pos_of_ne_zero (NeZero.ne q)) (fun hn => hq_decomp ht1 hn)
+    s babyKeys giantKeys e_baby e_giant (fun _ => hbk) (fun _ => hgk)
+    (fun _ => hbb) (fun _ => hgb) diagPt (fun _ i j _ => hdiag_bd ht1 i j) ct
+    ((BFV.delta q t : ℤ) • BFV.plainLift m_in + e) (fun _ _ => by simp [ct, MKCiphertext.phase])
+  simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
+  rw [bfvDecrypt_correct_int s ct' (bsgsPoly diagPt (BFV.plainLift m_in))
+    (bsgsPoly diagPt e + e_ks) e_sm
+    (by
+      simpa only [Nat.cast_one, one_smul, bsgsPoly, map_add, map_zsmul, mul_add, mul_smul_comm,
+        Finset.sum_add_distrib, Finset.smul_sum, add_assoc] using hph_out)
+    (SlotBatching.abs_bsgsPoly_le (hdiag_bd ht1) (BFV.abs_plainLift_le m_in))
+    (fun l => by
+      simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
+        (abs_add_le _ _).trans (add_le_add (SlotBatching.abs_bsgsPoly_le (hdiag_bd ht1) he l)
+          (hbd_ks l))) hsm (hdec ht1), mapPoly_bsgsPoly, BFV.castPoly_plainLift]
 
 /-- Sub-Gaussian specialization of `succProbability_mkBsgsBFVDecodeErrorGame_le`, allowing
 `σ_baby, σ_giant, σ_e = 0` without positivity hypotheses. -/
@@ -720,14 +823,14 @@ theorem succProbability_mkBsgsBFVDecodeErrorGame_le_of_subgaussian
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (val_baby : Ω_baby → ℤ)
     (μ_baby : Fin (n₁ - 1) → (Fin n × Fin ℓ) × Fin (2 ^ m) → PMF Ω_baby) (σ_baby : ℝ≥0)
-    (hsub_baby : t ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r pkl,
+    (hsub_baby : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₂ ≠ 0 → 1 < n₁ → ∀ r pkl,
       HasSubgaussianMGF (fun x => (val_baby x : ℝ)) (σ_baby ^ 2) (μ_baby r pkl).toMeasure)
     (val_giant : Ω_giant → ℤ)
     (μ_giant : Fin (n₂ - 1) → (Fin n × Fin ℓ) × Fin (2 ^ m) → PMF Ω_giant) (σ_giant : ℝ≥0)
-    (hsub_giant : t ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r pkl,
+    (hsub_giant : t ≠ 1 → q ≠ 1 → n ≠ 0 → n₁ ≠ 0 → 1 < n₂ → ∀ r pkl,
       HasSubgaussianMGF (fun x => (val_giant x : ℝ)) (σ_giant ^ 2) (μ_giant r pkl).toMeasure)
     (val_e : Ω_e → ℤ) (μ_e : Fin (2 ^ m) → PMF Ω_e) (σ_e : ℝ≥0)
-    (hsub_e : t ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 → ∀ l,
+    (hsub_e : t ≠ 1 → q ≠ 1 → n₁ ≠ 0 → n₂ ≠ 0 → ∀ l,
       HasSubgaussianMGF (fun x => (val_e x : ℝ)) (σ_e ^ 2) (μ_e l).toMeasure)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_bd : t ≠ 1 → ∀ i j l, |(diagPt i j).coeffs l| ≤ B_diag)
@@ -745,24 +848,24 @@ theorem succProbability_mkBsgsBFVDecodeErrorGame_le_of_subgaussian
         Negacyclic.ofCoeffs fun l => val_giant (ω ((p, k), l)))
       ((Probability.PMF.pi μ_e).map fun ω => Negacyclic.ofCoeffs fun l => val_e (ω l))
       diagPt m_in).succProbability ≤
-      if t = 1 then 0 else
-        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then
+      if t = 1 ∨ q = 1 then 0 else
+        (if n ≠ 0 ∧ n₂ ≠ 0 ∧ 1 < n₁ then
           ((n₁ - 1 : ℕ) : ℝ≥0) * tail (n * ℓ * 2 ^ m) B_ksk σ_baby else 0) +
-        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then
+        (if n ≠ 0 ∧ n₁ ≠ 0 ∧ 1 < n₂ then
           ((n₂ - 1 : ℕ) : ℝ≥0) * tail (n * ℓ * 2 ^ m) B_ksk σ_giant else 0) +
         (if n₁ ≠ 0 ∧ n₂ ≠ 0 then tail (2 ^ m) B_e σ_e else 0) :=
   succProbability_mkBsgsBFVDecodeErrorGame_le ht hq_decomp secretLaw _ _ _ diagPt
     hdiag_bd m_in hdec
-    (fun ht1 hn0 hn₂0 h1 hℓ r => by
+    (fun ht1 hq1 hn0 hn₂0 h1 r => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_baby r) val_baby σ_baby B_ksk
-          (hsub_baby ht1 hn0 hn₂0 h1 hℓ r))
-    (fun ht1 hn0 hn₁0 h1 hℓ r => by
+          (hsub_baby ht1 hq1 hn0 hn₂0 h1 r))
+    (fun ht1 hq1 hn0 hn₁0 h1 r => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_giant r) val_giant σ_giant B_ksk
-          (hsub_giant ht1 hn0 hn₁0 h1 hℓ r))
-    (fun ht1 hn₁0 hn₂0 =>
-      RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e ht1 hn₁0 hn₂0))
+          (hsub_giant ht1 hq1 hn0 hn₁0 h1 r))
+    (fun ht1 hq1 hn₁0 hn₂0 =>
+      RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e ht1 hq1 hn₁0 hn₂0))
 
 /-- Exact `= 1` failure sharpness for `mkBsgsBFVDecodeErrorGame` (valid including at `n = 0` and
 `m = 0`): shifting `errLaw` by `(BFV.delta q t : ℤ) • BFV.plainLift δm` forces every supported
@@ -789,14 +892,18 @@ theorem succProbability_mkBsgsBFVDecodeErrorGame_shift_eq_one
     let e_shift : Negacyclic ℤ (2 ^ m) := (BFV.delta q t : ℤ) • BFV.plainLift δm
     (mkBsgsBFVDecodeErrorGame b B_sm secretLaw babyErrLaw giantErrLaw
       (errLaw.map (· + e_shift)) diagPt m_in).succProbability = 1 := by
-  have ht1 : t ≠ 1 := (bsgs_dims_of_ne_zero diagPt hdiag_bd _ hneq).2.2.2
+  obtain ⟨hn₁0, hn₂0, hBd, ht1⟩ := bsgs_dims_of_ne_zero diagPt hdiag_bd _ hneq
+  have ht2 : 2 ≤ t := Nat.lt_of_le_of_ne (Nat.pos_of_ne_zero (NeZero.ne t)) ht1.symm
+  have hq1 : q ≠ 1 := fun h1 => by
+    subst h1
+    exact absurd (bfv_bdiag_zero_of_q_eq_one ht2 hn₁0 hn₂0 hdec) hBd
   intro e_shift
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold mkBsgsBFVDecodeErrorGame
   simp only [ht1, ↓reduceIte, _root_.PMF.bind_map, Function.comp_def]
-  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) 1 b secretLaw babyErrLaw
-    giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {false} 0 0 0
-    (fun hn h1 _ => hδb hn h1) (fun hn h1 _ => hδg hn h1) hδe _
+  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) hq1 1 b hq_decomp
+    secretLaw babyErrLaw giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {false} 0 0 0
+    hδb hδg hδe _
     fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq
     (by simp)
   obtain ⟨hph0, hvb⟩ := BFV.phase_encrypt_add_shift (0 : Negacyclic (ZMod q) (2 ^ m)) 0
@@ -864,9 +971,9 @@ executes honestly for `n = 0` and tests whether some slot `r` of `mkCKKSDecrypt`
                   (fun p => mkPartial 1 ct' p (s p) (e_sm p))
                 _root_.PMF.pure (decide (∃ r : Fin (2 ^ m / 2), ε < ‖dec r - M.mulVec z r‖))
 
-/-- Guarded tail union bound for `mkBsgsCKKSDecodeErrorGame`: collapses to `0` at `m = 0`; executes
-honestly at `n = 0`, charging `(n₁ - 1) * δ_baby` only when `n ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0`,
-`(n₂ - 1) * δ_giant` only when `n ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0`, and `δ_e` unconditionally. -/
+/-- Guarded tail union bound for `mkBsgsCKKSDecodeErrorGame`: collapses to `0` at `m = 0` or
+`q = 1`; for `m ≠ 0 ∧ q ≠ 1`, executes honestly at `n = 0`, charging `(n₁ - 1) * δ_baby` only when
+`n ≠ 0 ∧ 1 < n₁`, `(n₂ - 1) * δ_giant` only when `n ≠ 0 ∧ 1 < n₂`, and `δ_e` unconditionally. -/
 theorem succProbability_mkBsgsCKKSDecodeErrorGame_le {n m q ℓ n₁ n₂ b B_ksk B_diag B_e B_sm : ℕ}
     [NeZero q] (hm_eq : m ≠ 0 → n₂ * n₁ = 2 ^ m / 2)
     (hq_decomp : m ≠ 0 → n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
@@ -875,7 +982,7 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_le {n m q ℓ n₁ n₂ b B_ks
     (giantErrLaw : Fin (n₂ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (errLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
-    (hdiag_bd : m ≠ 0 → ∀ i j, j.val ≠ 0 → ∀ l, |(diagPt i j).coeffs l| ≤ B_diag)
+    (hdiag_bd : m ≠ 0 → q ≠ 1 → n ≠ 0 → ∀ i j, j.val ≠ 0 → ∀ l, |(diagPt i j).coeffs l| ≤ B_diag)
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
     (hM : ∀ (hn : n₂ * n₁ = 2 ^ m / 2) (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
       embedInt (pow_ne_zero m two_ne_zero) (diagPt i j) r =
@@ -886,7 +993,7 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_le {n m q ℓ n₁ n₂ b B_ks
     (v_msg : Negacyclic ℤ (2 ^ m)) {Δ M_z E_m B_M ε : ℝ} (hΔ : m ≠ 0 → 0 < Δ)
     (hBM : ∀ r : Fin (2 ^ m / 2), ∑ c : Fin (2 ^ m / 2), ‖M r c‖ ≤ B_M)
     (z : Fin (2 ^ m / 2) → ℂ) (hMz : ∀ r : Fin (2 ^ m / 2), ‖z r‖ ≤ M_z)
-    (hE : m ≠ 0 → ∀ r, ‖embedInt (pow_ne_zero m two_ne_zero) v_msg r - (Δ : ℂ) * z r‖ ≤ E_m)
+    (hE : ∀ r, ‖embedInt (pow_ne_zero m two_ne_zero) v_msg r - (Δ : ℂ) * z r‖ ≤ E_m)
     (hnowrap : m ≠ 0 →
       Δ * (B_M * M_z) + B_M * (E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) +
         (mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) +
@@ -896,38 +1003,47 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_le {n m q ℓ n₁ n₂ b B_ks
         ((mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) + (n : ℝ) * (B_sm : ℝ))) /
         Δ ≤ ε)
     {δ_baby δ_giant δ_e : ℝ≥0}
-    (hδb : m ≠ 0 → n ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r,
+    (hδb : m ≠ 0 → q ≠ 1 → n ≠ 0 → 1 < n₁ → ∀ r,
       (babyErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_baby)
-    (hδg : m ≠ 0 → n ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r,
+    (hδg : m ≠ 0 → q ≠ 1 → n ≠ 0 → 1 < n₂ → ∀ r,
       (giantErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ δ_giant)
-    (hδe : m ≠ 0 → errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ δ_e) :
+    (hδe : m ≠ 0 → q ≠ 1 → errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ δ_e) :
     (mkBsgsCKKSDecodeErrorGame b B_sm secretLaw babyErrLaw giantErrLaw errLaw diagPt M v_msg Δ z
       ε).succProbability ≤
-      if m = 0 then 0 else
-        (if n ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
-        (if n ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) + δ_e := by
+      if m = 0 ∨ q = 1 then 0 else
+        (if n ≠ 0 ∧ 1 < n₁ then ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby else 0) +
+        (if n ≠ 0 ∧ 1 < n₂ then ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant else 0) + δ_e := by
   by_cases hm0 : m = 0
   · simp [mkBsgsCKKSDecodeErrorGame, hm0, Game.succProbability_pure_false]
   have hn : n₂ * n₁ = 2 ^ m / 2 := hm_eq hm0
   simp only [mkBsgsCKKSDecodeErrorGame, hm0, ↓reduceIte]
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) 1 b secretLaw babyErrLaw
-    giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {true} δ_baby δ_giant δ_e
-    (hδb hm0) (hδg hm0) (hδe hm0) _
+  by_cases hq1 : q = 1
+  · subst hq1
+    refine (toOuterMeasure_mkBsgsZeroDim_le (B_sm := B_sm) 1 b secretLaw babyErrLaw giantErrLaw
+      errLaw {true} _ fun s babyKeys giantKeys a e e_sm _ => ?_).trans_eq (by simp)
+    simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_exists, not_lt]
+    intro r
+    rw [mkCKKSDecrypt_q_eq_one]
+    exact (mkBsgs_ckks_q_one_bound hn diagPt M (hM hn) v_msg (hΔ hm0) hBM z hMz hE (hnowrap hm0)
+      r).trans (hε hm0)
+  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) hq1 1 b (hq_decomp hm0)
+    secretLaw babyErrLaw giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {true}
+    δ_baby δ_giant δ_e (hδb hm0 hq1) (hδg hm0 hq1) (hδe hm0 hq1) _
     fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq
-    (by simp [add_assoc])
+    (by simp [hq1, add_assoc])
   have hE' (r : Fin (2 ^ m / 2)) :
       ‖embedInt (pow_ne_zero m two_ne_zero) (v_msg + e) r - (Δ : ℂ) * z r‖ ≤
         E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ) := by
     rw [map_add, Pi.add_apply, add_sub_right_comm]
-    exact (norm_add_le _ _).trans (add_le_add (hE hm0 r)
+    exact (norm_add_le _ _).trans (add_le_add (hE r)
       (norm_embedInt_le (pow_ne_zero m two_ne_zero) e (fun l => by exact_mod_cast he l) r))
   simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_exists, not_lt]
   exact fun r => (mkBsgsDiag_ckksDecrypt_error_le hn b ℓ B_ksk B_diag B_sm (hΔ hm0)
     (hq_decomp hm0) s babyKeys giantKeys e_baby e_giant
     (fun j hj p => by simpa only [Nat.cast_one, one_smul] using hbk j hj p)
     (fun i hi p => by simpa only [Nat.cast_one, one_smul] using hgk i hi p)
-    hbb hgb diagPt (fun _ => hdiag_bd hm0) M (hM hn) hBM
+    hbb hgb diagPt (hdiag_bd hm0 hq1) M (hM hn) hBM
     ⟨a, (∑ p, a p * s p) + castPoly (v_msg + e)⟩ (v_msg + e) z e_sm
     (by simp [MKCiphertext.phase]) hMz hE' hsm (hnowrap hm0) r).trans (hε hm0)
 
@@ -945,17 +1061,17 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_le_of_subgaussian
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (val_baby : Ω_baby → ℤ)
     (μ_baby : Fin (n₁ - 1) → (Fin n × Fin ℓ) × Fin (2 ^ m) → PMF Ω_baby) (σ_baby : ℝ≥0)
-    (hsub_baby : m ≠ 0 → n ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r pkl,
+    (hsub_baby : m ≠ 0 → q ≠ 1 → n ≠ 0 → 1 < n₁ → ∀ r pkl,
       HasSubgaussianMGF (fun x => (val_baby x : ℝ)) (σ_baby ^ 2) (μ_baby r pkl).toMeasure)
     (val_giant : Ω_giant → ℤ)
     (μ_giant : Fin (n₂ - 1) → (Fin n × Fin ℓ) × Fin (2 ^ m) → PMF Ω_giant) (σ_giant : ℝ≥0)
-    (hsub_giant : m ≠ 0 → n ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r pkl,
+    (hsub_giant : m ≠ 0 → q ≠ 1 → n ≠ 0 → 1 < n₂ → ∀ r pkl,
       HasSubgaussianMGF (fun x => (val_giant x : ℝ)) (σ_giant ^ 2) (μ_giant r pkl).toMeasure)
     (val_e : Ω_e → ℤ) (μ_e : Fin (2 ^ m) → PMF Ω_e) (σ_e : ℝ≥0)
-    (hsub_e : m ≠ 0 → ∀ l,
+    (hsub_e : m ≠ 0 → q ≠ 1 → ∀ l,
       HasSubgaussianMGF (fun x => (val_e x : ℝ)) (σ_e ^ 2) (μ_e l).toMeasure)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
-    (hdiag_bd : m ≠ 0 → ∀ i j, j.val ≠ 0 → ∀ l, |(diagPt i j).coeffs l| ≤ B_diag)
+    (hdiag_bd : m ≠ 0 → q ≠ 1 → n ≠ 0 → ∀ i j, j.val ≠ 0 → ∀ l, |(diagPt i j).coeffs l| ≤ B_diag)
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
     (hM : ∀ (hn : n₂ * n₁ = 2 ^ m / 2) (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
       embedInt (pow_ne_zero m two_ne_zero) (diagPt i j) r =
@@ -966,7 +1082,7 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_le_of_subgaussian
     (v_msg : Negacyclic ℤ (2 ^ m)) {Δ M_z E_m B_M ε : ℝ} (hΔ : m ≠ 0 → 0 < Δ)
     (hBM : ∀ r : Fin (2 ^ m / 2), ∑ c : Fin (2 ^ m / 2), ‖M r c‖ ≤ B_M)
     (z : Fin (2 ^ m / 2) → ℂ) (hMz : ∀ r : Fin (2 ^ m / 2), ‖z r‖ ≤ M_z)
-    (hE : m ≠ 0 → ∀ r, ‖embedInt (pow_ne_zero m two_ne_zero) v_msg r - (Δ : ℂ) * z r‖ ≤ E_m)
+    (hE : ∀ r, ‖embedInt (pow_ne_zero m two_ne_zero) v_msg r - (Δ : ℂ) * z r‖ ≤ E_m)
     (hnowrap : m ≠ 0 →
       Δ * (B_M * M_z) + B_M * (E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) +
         (mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) +
@@ -984,27 +1100,27 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_le_of_subgaussian
         Negacyclic.ofCoeffs fun l => val_giant (ω ((p, k), l)))
       ((Probability.PMF.pi μ_e).map fun ω => Negacyclic.ofCoeffs fun l => val_e (ω l))
       diagPt M v_msg Δ z ε).succProbability ≤
-      if m = 0 then 0 else
-        (if n ≠ 0 ∧ 1 < n₁ ∧ ℓ ≠ 0 then
+      if m = 0 ∨ q = 1 then 0 else
+        (if n ≠ 0 ∧ 1 < n₁ then
           ((n₁ - 1 : ℕ) : ℝ≥0) * tail (n * ℓ * 2 ^ m) B_ksk σ_baby else 0) +
-        (if n ≠ 0 ∧ 1 < n₂ ∧ ℓ ≠ 0 then
+        (if n ≠ 0 ∧ 1 < n₂ then
           ((n₂ - 1 : ℕ) : ℝ≥0) * tail (n * ℓ * 2 ^ m) B_ksk σ_giant else 0) +
         tail (2 ^ m) B_e σ_e :=
   succProbability_mkBsgsCKKSDecodeErrorGame_le hm_eq hq_decomp secretLaw _ _ _ diagPt hdiag_bd
     M hM v_msg hΔ hBM z hMz hE hnowrap hε
-    (fun hm0 hn0 h1 hℓ r => by
+    (fun hm0 hq1 hn0 h1 r => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_baby r) val_baby σ_baby B_ksk
-          (hsub_baby hm0 hn0 h1 hℓ r))
-    (fun hm0 hn0 h1 hℓ r => by
+          (hsub_baby hm0 hq1 hn0 h1 r))
+    (fun hm0 hq1 hn0 h1 r => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_giant r) val_giant σ_giant B_ksk
-          (hsub_giant hm0 hn0 h1 hℓ r))
-    (fun hm0 => RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hm0))
+          (hsub_giant hm0 hq1 hn0 h1 r))
+    (fun hm0 hq1 => RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hm0 hq1))
 
-/-- Exact `= 1` failure sharpness for `mkBsgsCKKSDecodeErrorGame` (valid including at `n = 0`):
-shifting `errLaw` by `e_shift` (so `v_msg + e_shift` approximates `Δ * z'` within `E_m`) forces
-every supported sample to fail at slot `r₀` whenever
+/-- Exact `= 1` failure sharpness for `mkBsgsCKKSDecodeErrorGame` (valid including at `n = 0` and
+`q = 1`): shifting `errLaw` by `e_shift` (so `v_msg + e_shift` approximates `Δ * z'` within `E_m`)
+forces every supported sample to fail at slot `r₀` whenever
 `ε + E_out / Δ < ‖M.mulVec z' r₀ - M.mulVec z r₀‖`. -/
 theorem succProbability_mkBsgsCKKSDecodeErrorGame_shift_eq_one
     {n m q ℓ n₁ n₂ b B_ksk B_diag B_e B_sm : ℕ} [NeZero q] (hn : n₂ * n₁ = 2 ^ m / 2)
@@ -1014,7 +1130,7 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_shift_eq_one
     (giantErrLaw : Fin (n₂ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (errLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
-    (hdiag_bd : ∀ i j, j.val ≠ 0 → ∀ l, |(diagPt i j).coeffs l| ≤ B_diag)
+    (hdiag_bd : q ≠ 1 → n ≠ 0 → ∀ i j, j.val ≠ 0 → ∀ l, |(diagPt i j).coeffs l| ≤ B_diag)
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ)
     (hM : ∀ (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
       embedInt (pow_ne_zero m two_ne_zero) (diagPt i j) r =
@@ -1033,11 +1149,11 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_shift_eq_one
     (hshift : ε + (B_M * (E_m + ((2 ^ m : ℕ) : ℝ) * (B_e : ℝ)) + ((2 ^ m : ℕ) : ℝ) *
         ((mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂ : ℝ) + (n : ℝ) * (B_sm : ℝ))) / Δ <
       ‖M.mulVec z' r₀ - M.mulVec z r₀‖)
-    (hδb : n ≠ 0 → 1 < n₁ → ℓ ≠ 0 → ∀ r,
+    (hδb : q ≠ 1 → n ≠ 0 → 1 < n₁ → ∀ r,
       (babyErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ 0)
-    (hδg : n ≠ 0 → 1 < n₂ → ℓ ≠ 0 → ∀ r,
+    (hδg : q ≠ 1 → n ≠ 0 → 1 < n₂ → ∀ r,
       (giantErrLaw r).toOuterMeasure {e | ¬ ∀ p k l, |(e p k).coeffs l| ≤ (B_ksk : ℤ)} ≤ 0)
-    (hδe : errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ 0) :
+    (hδe : q ≠ 1 → errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ 0) :
     (mkBsgsCKKSDecodeErrorGame b B_sm secretLaw babyErrLaw giantErrLaw
       (errLaw.map (· + e_shift)) diagPt M v_msg Δ z ε).succProbability = 1 := by
   have hm0 : m ≠ 0 := fun h0 => by
@@ -1046,8 +1162,18 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_shift_eq_one
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold mkBsgsCKKSDecodeErrorGame
   simp only [hm0, ↓reduceIte, _root_.PMF.bind_map, Function.comp_def]
-  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) 1 b secretLaw babyErrLaw
-    giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {false} 0 0 0 hδb hδg hδe _
+  by_cases hq1 : q = 1
+  · subst hq1
+    refine toOuterMeasure_mkBsgsZeroDim_le (B_sm := B_sm) 1 b secretLaw babyErrLaw giantErrLaw
+      errLaw {false} _ fun s babyKeys giantKeys a e e_sm _ => ?_
+    have hdec := mkBsgs_ckks_q_one_bound hn diagPt M hM (v_msg + e_shift) hΔ hBM z' hMz' hE'
+      hnowrap r₀
+    have hgt : ε < ‖(0 : ℂ) - M.mulVec z r₀‖ := CKKS.norm_sub_triangle_of_lt hdec hshift
+    exact fun hf => (decide_eq_false_iff_not.mp (Set.mem_singleton_iff.mp hf))
+      ⟨r₀, by simpa only [mkCKKSDecrypt_q_eq_one] using hgt⟩
+  refine (toOuterMeasure_mkBsgsGame_le (B_ksk := B_ksk) (B_sm := B_sm) hq1 1 b hq_decomp
+    secretLaw babyErrLaw giantErrLaw errLaw (fun e => ∀ l, |e.coeffs l| ≤ (B_e : ℤ)) {false} 0 0 0
+    (hδb hq1) (hδg hq1) (hδe hq1) _
     fun s babyKeys giantKeys e_baby e_giant a e e_sm hbk hbb hgk hgb he hsm => ?_).trans_eq
     (by simp)
   have hE'' (r : Fin (2 ^ m / 2)) :
@@ -1064,7 +1190,7 @@ theorem succProbability_mkBsgsCKKSDecodeErrorGame_shift_eq_one
     s babyKeys giantKeys e_baby e_giant
     (fun j hj p => by simpa only [Nat.cast_one, one_smul] using hbk j hj p)
     (fun i hi p => by simpa only [Nat.cast_one, one_smul] using hgk i hi p)
-    hbb hgb diagPt (fun _ => hdiag_bd) M hM hBM ct ((v_msg + e_shift) + e) z' e_sm
+    hbb hgb diagPt (hdiag_bd hq1) M hM hBM ct ((v_msg + e_shift) + e) z' e_sm
     (by
       rw [MKCiphertext.phase, add_sub_cancel_left]
       congr 1
@@ -1152,7 +1278,7 @@ private example :
     witBsCoin (fun _ _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ _ _ _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     witBsCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
-    (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    (fun _ _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     witBsCRT (fun _ => witBsCRT_bd) mIn (fun _ => by decide)
   have hbfv := succProbability_mkBsgsBFVDecodeErrorGame_le_of_subgaussian
     (n := 2) (m := 3) (t := 17) (q := q) (ℓ := 32) (n₁ := 2) (n₂ := 2) (b := 1) (B_ksk := 5)
@@ -1162,18 +1288,18 @@ private example :
     witBsCoin (fun _ _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ _ _ _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     witBsCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
-    (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    (fun _ _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     witBsCRT (fun _ => witBsCRT_bd) mIn (fun _ => by decide)
-  have hlt' : (if 17 = 1 then (0 : ℝ≥0) else
-      (if 2 ≠ 0 ∧ 2 ≠ 0 ∧ 1 < 2 ∧ 32 ≠ 0 then ((2 - 1 : ℕ) : ℝ≥0) *
+  have hlt' : (if 17 = 1 ∨ q = 1 then (0 : ℝ≥0) else
+      (if 2 ≠ 0 ∧ 2 ≠ 0 ∧ 1 < 2 then ((2 - 1 : ℕ) : ℝ≥0) *
         Real.toNNReal (((2 * 32 * 2 ^ 3 : ℕ) : ℝ) *
           (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2)))) else 0) +
-      (if 2 ≠ 0 ∧ 2 ≠ 0 ∧ 1 < 2 ∧ 32 ≠ 0 then ((2 - 1 : ℕ) : ℝ≥0) *
+      (if 2 ≠ 0 ∧ 2 ≠ 0 ∧ 1 < 2 then ((2 - 1 : ℕ) : ℝ≥0) *
         Real.toNNReal (((2 * 32 * 2 ^ 3 : ℕ) : ℝ) *
           (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2)))) else 0) +
       (if 2 ≠ 0 ∧ 2 ≠ 0 then Real.toNNReal (((2 ^ 3 : ℕ) : ℝ) *
         (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2)))) else 0)) < 1 := by
-    simpa only [show (17 = 1) = False by decide, show (2 ≠ 0 ∧ 2 ≠ 0 ∧ 1 < 2 ∧ 32 ≠ 0) = True
+    simpa only [show (17 = 1 ∨ q = 1) = False by decide, show (2 ≠ 0 ∧ 2 ≠ 0 ∧ 1 < 2) = True
       by decide, show (2 ≠ 0 ∧ 2 ≠ 0) = True by decide, ↓reduceIte, Nat.add_sub_cancel] using hlt
   exact ⟨lt_of_le_of_lt hbgv hlt', lt_of_le_of_lt hbfv hlt'⟩
 
@@ -1291,18 +1417,18 @@ private example :
     (fun _ _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ _ _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) witBsCoin
     (fun _ => Probability.PMF.uniformOfFintype Bool) 1
-    (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) witBsCKKSDiag
-    (fun _ i j _ => witBsCKKSDiag_bd i j) M hM vMsg (Δ := Δ) (M_z := 3) (E_m := 4) (B_M := 16)
+    (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) witBsCKKSDiag
+    (fun _ _ _ i j _ => witBsCKKSDiag_bd i j) M hM vMsg (Δ := Δ) (M_z := 3) (E_m := 4) (B_M := 16)
     (ε := 1 / 100) (fun _ => by norm_num [Δ]) hBM z
     (fun k => by
       fin_cases k <;> simp [z]
-      norm_num) (fun _ => hE)
+      norm_num) hE
     (fun _ => by norm_num [Δ, mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
     (fun _ => by norm_num [Δ, mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
   have heq := succProbability_mkBsgsCKKSDecodeErrorGame_shift_eq_one (n := 2) (m := 3) (q := q)
     (ℓ := 48) (n₁ := 2) (n₂ := 2) (b := 1) (B_ksk := 5) (B_diag := 10) (B_e := 1) (B_sm := 1)
     rfl (fun _ _ => by decide) sLaw (fun _ => kLaw) (fun _ => kLaw) eLaw witBsCKKSDiag
-    (fun i j _ => witBsCKKSDiag_bd i j) M (hM rfl) vMsg eShift (Δ := Δ) (M_z' := 4) (E_m := 8)
+    (fun _ _ i j _ => witBsCKKSDiag_bd i j) M (hM rfl) vMsg eShift (Δ := Δ) (M_z' := 4) (E_m := 8)
     (B_M := 16) (ε := 1 / 100) (by norm_num [Δ]) hBM z z' (fun k => by
       fin_cases k <;> simp [z']
       norm_num) hE'
@@ -1310,10 +1436,10 @@ private example :
     (by rw [show (⟨0, by decide⟩ : Fin (2 ^ 3 / 2)) = (0 : Fin 4) from rfl, hgap]
         norm_num [Δ, mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
     (fun _ _ _ _ => witBsCoin_mat_tail_zero (by decide))
-    (fun _ _ _ _ => witBsCoin_mat_tail_zero (by decide)) witBsCoin_poly_tail_zero
+    (fun _ _ _ _ => witBsCoin_mat_tail_zero (by decide)) (fun _ => witBsCoin_poly_tail_zero)
   exact ⟨lt_of_le_of_lt hle (by
-      simpa only [show (3 = 0) = False by decide,
-        show (2 ≠ 0 ∧ 1 < 2 ∧ 48 ≠ 0) = True by decide, ↓reduceIte, Nat.add_sub_cancel] using hlt),
+      simpa only [show (3 = 0 ∨ q = 1) = False by decide,
+        show (2 ≠ 0 ∧ 1 < 2) = True by decide, ↓reduceIte, Nat.add_sub_cancel] using hlt),
     heq⟩
 
 -- W2a: Genuine `= 0` boundaries (`t = 1` for BGV/BFV, `m = 0` for CKKS), plus rotation-free
@@ -1348,8 +1474,8 @@ private example
     (fun _ : Bool => 0) (fun r => r.elim0) 0 (fun _ _ h => by omega)
     (fun _ : Bool => 0) (fun r => r.elim0) 0 (fun _ _ h => by omega)
     witBsCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
-    (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-    (fun _ _ => 1) (fun _ _ j hj _ => absurd (Nat.lt_one_iff.mp j.isLt) hj)
+    (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
+    (fun _ _ => 1) (fun _ _ _ _ j hj _ => absurd (Nat.lt_one_iff.mp j.isLt) hj)
     1 (fun _ i j r => by
       have hi : i = 0 := Fin.ext (Nat.lt_one_iff.mp i.isLt)
       have hj : j = 0 := Fin.ext (Nat.lt_one_iff.mp j.isLt)
@@ -1372,7 +1498,7 @@ private example
       have hk : k = ⟨0, by decide⟩ := Fin.ext (Nat.lt_one_iff.mp k.isLt)
       subst hk
       norm_num)
-    (fun _ r => (norm_embedInt_encode_sub_le (m := 1) (by decide) (2 ^ 10) ![1] r).trans
+    (fun r => (norm_embedInt_encode_sub_le (m := 1) (by decide) (2 ^ 10) ![1] r).trans
       (by norm_num))
     (fun _ => by norm_num [mkBsgsKsNoiseBound])
     (fun _ => by norm_num [mkBsgsKsNoiseBound])
@@ -1405,28 +1531,73 @@ private example
     (B_diag := 1) (B_e := 1) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
     (fun _ _ _ => by decide) (fun _ h => absurd rfl h) s0 kB kG eCoin (fun _ _ => 1)
     (fun _ _ _ l => Negacyclic.abs_one_coeffs_le l) 1 (fun _ => by decide)
-    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ _ _ => witBsCoin_poly_tail_zero)
+    (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun _ _ _ _ => witBsCoin_poly_tail_zero)
   have hbfv := succProbability_mkBsgsBFVDecodeErrorGame_le
     (n := 0) (m := 2) (t := 5) (q := 2 ^ 20) (ℓ := 1) (n₁ := 2) (n₂ := 1) (b := 0) (B_ksk := 0)
     (B_diag := 1) (B_e := 1) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
     (fun _ _ _ => by decide) (fun _ h => absurd rfl h) s0 kB kG eCoin (fun _ _ => 1)
     (fun _ _ _ l => Negacyclic.abs_one_coeffs_le l) 1 (fun _ => by decide)
-    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ _ _ => witBsCoin_poly_tail_zero)
+    (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun _ _ _ _ => witBsCoin_poly_tail_zero)
   have hckks := succProbability_mkBsgsCKKSDecodeErrorGame_le
     (n := 0) (m := 2) (q := 2 ^ 20) (ℓ := 1) (n₁ := 2) (n₂ := 1) (b := 0) (B_ksk := 0)
-    (B_diag := 1) (B_e := 1) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
+    (B_diag := 0) (B_e := 1) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
     (fun _ => rfl) (fun _ h => absurd rfl h) s0 kB kG eCoin (fun _ _ => 1)
-    (fun _ _ _ _ l => Negacyclic.abs_one_coeffs_le l) M (fun _ _ _ _ => by simp [M])
+    (fun _ _ h => absurd rfl h) M (fun _ _ _ _ => by simp [M])
     (encode (m := 2) (by decide) (2 ^ 12) z) (Δ := 2 ^ 12) (M_z := 1) (E_m := 4) (B_M := 2)
     (ε := 1 / 10) (fun _ => by norm_num)
     (fun r => by norm_num [M, Fin.sum_univ_two]) z
     (fun k => by
       fin_cases k <;> simp [z])
-    (fun _ r => (norm_embedInt_encode_sub_le (m := 2) (by decide) (2 ^ 12) z r).trans
+    (fun r => (norm_embedInt_encode_sub_le (m := 2) (by decide) (2 ^ 12) z r).trans
       (by norm_num))
     (fun _ => by norm_num [mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
     (fun _ => by norm_num [mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
-    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ => witBsCoin_poly_tail_zero)
+    (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) (fun _ _ => witBsCoin_poly_tail_zero)
+  exact ⟨nonpos_iff_eq_zero.mp (by simpa using hbgv),
+    nonpos_iff_eq_zero.mp (by simpa using hbfv),
+    nonpos_iff_eq_zero.mp (by simpa using hckks)⟩
+
+-- W2c: Isolated `q = 1, ℓ = 1` boundaries (`n = 2, m = 2, n₁ = 2, n₂ = 1, b = 0`) for BGV, BFV,
+-- and CKKS with arbitrary unbounded `sQ`, `kBQ`, `kGQ`, `eQ`, exercising `q ≠ 1 →` (incl. CKKS
+-- `hdiag_bd` with nonzero `diagPt := fun _ _ => 1` and `B_diag := 0`).
+private example
+    (sQ : PMF (Fin 2 → Negacyclic (ZMod 1) (2 ^ 2)))
+    (kBQ : Fin 1 → PMF (Fin 2 → Fin 1 → Negacyclic ℤ (2 ^ 2)))
+    (kGQ : Fin 0 → PMF (Fin 2 → Fin 1 → Negacyclic ℤ (2 ^ 2)))
+    (eQ : PMF (Negacyclic ℤ (2 ^ 2))) :
+    let M : Matrix (Fin (2 ^ 2 / 2)) (Fin (2 ^ 2 / 2)) ℂ := Matrix.of fun _ _ => 1
+    (mkBsgsBGVDecodeErrorGame (n := 2) (m := 2) (t := 5) (q := 1) (ℓ := 1) (n₁ := 2) (n₂ := 1)
+      0 0 sQ kBQ kGQ eQ (fun _ _ => 0) 1).succProbability = 0 ∧
+    (mkBsgsBFVDecodeErrorGame (n := 2) (m := 2) (t := 5) (q := 1) (ℓ := 1) (n₁ := 2) (n₂ := 1)
+      0 0 sQ kBQ kGQ eQ (fun _ _ => 0) 1).succProbability = 0 ∧
+    (mkBsgsCKKSDecodeErrorGame (n := 2) (m := 2) (q := 1) (ℓ := 1) (n₁ := 2) (n₂ := 1) 0 0
+      sQ kBQ kGQ eQ (fun _ _ => 1) M 0 1 (fun _ => 0) 0).succProbability = 0 := by
+  intro M
+  have hbgv := succProbability_mkBsgsBGVDecodeErrorGame_le
+    (n := 2) (m := 2) (t := 5) (q := 1) (ℓ := 1) (n₁ := 2) (n₂ := 1) (b := 0) (B_ksk := 0)
+    (B_diag := 0) (B_e := 0) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
+    (fun _ _ _ => by decide) (fun _ _ _ _ _ => by decide) sQ kBQ kGQ eQ (fun _ _ => 0)
+    (fun _ _ _ _ => by simp) 1 (fun _ => by decide)
+    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+  have hbfv := succProbability_mkBsgsBFVDecodeErrorGame_le
+    (n := 2) (m := 2) (t := 5) (q := 1) (ℓ := 1) (n₁ := 2) (n₂ := 1) (b := 0) (B_ksk := 0)
+    (B_diag := 0) (B_e := 0) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
+    (fun _ _ _ => by decide) (fun _ _ _ _ _ => by decide) sQ kBQ kGQ eQ (fun _ _ => 0)
+    (fun _ _ _ _ => by simp) 1 (fun _ => by decide)
+    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+  have hckks := succProbability_mkBsgsCKKSDecodeErrorGame_le
+    (n := 2) (m := 2) (q := 1) (ℓ := 1) (n₁ := 2) (n₂ := 1) (b := 0) (B_ksk := 0)
+    (B_diag := 0) (B_e := 0) (B_sm := 0) (δ_baby := 0) (δ_giant := 0) (δ_e := 0)
+    (fun _ => rfl) (fun _ _ _ => by decide) sQ kBQ kGQ eQ (fun _ _ => 1)
+    (fun _ h => absurd rfl h) M (fun _ _ _ _ => by simp [M])
+    0 (Δ := 1) (M_z := 0) (E_m := 0) (B_M := 2) (ε := 0)
+    (fun _ => by norm_num) (fun r => by norm_num [M, Fin.sum_univ_two]) (fun _ => 0)
+    (fun _ => by simp) (fun _ => by simp)
+    (fun _ => by norm_num [mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
+    (fun _ => by norm_num [mkBsgsKsNoiseBound, mkAutomorphNoiseBound])
+    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
   exact ⟨nonpos_iff_eq_zero.mp (by simpa using hbgv),
     nonpos_iff_eq_zero.mp (by simpa using hbfv),
     nonpos_iff_eq_zero.mp (by simpa using hckks)⟩
