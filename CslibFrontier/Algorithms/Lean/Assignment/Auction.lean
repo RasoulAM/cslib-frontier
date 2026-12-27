@@ -38,7 +38,9 @@ This is the cost form (`c = -a`) of [Bertsekas1998], §7.1.1, (7.2)–(7.5), wit
 single unassigned person (the Gauss–Seidel version). Bertsekas sets `w = -∞` (in benefit form)
 when the bidder has a single object; we raise the price by `ε` instead, which also preserves
 `ε`-complementary slackness. The loop (`auctionLoop`) runs until the stack is empty, with fuel
-`bidBound n (costSpread c) ε` computed from the data (`auction`).
+`bidBound n (costSpread c) ε` computed from the data (`auction`); compiled execution replaces
+`auctionLoop` via `@[csimp]` (`auctionLoop_eq_auctionLoopImpl`) with `auctionLoopImpl`, updating
+materialized `Vector` buffers in place.
 
 ## Cost model and limitations
 
@@ -59,8 +61,8 @@ when the bidder has a single object; we raise the price by `ε` instead, which a
 
 ## Main definitions
 
-* `AuctionState`, `bestObject`, `secondBest`, `bidPrice`, `bidStep`, `auctionInit`, `auctionLoop`:
-  the auction as a Lean program.
+* `AuctionState`, `bestObject`, `secondBest`, `bidPrice`, `bidStep`, `auctionInit`, `auctionLoop`,
+  `auctionLoopImpl`: the auction as a Lean program and its `Vector`-backed compiled loop.
 * `bidBound`, `costSpread`, `auction`: the fuel bound and the complete algorithm.
 * `auctionPerm c hε`: the computed assignment, as a permutation of `Fin n`.
 * `scaledAuction c`, `scaledAuctionPerm c`: the exact auction, run on `(n + 1) • c` with `ε = 1`,
@@ -84,6 +86,8 @@ when the bidder has a single object; we raise the price by `ε` instead, which a
   `n ((n + 1) C + 1) + 1` bids.
 * `price_nonneg_bidStep`, `auction_add_const`, `auctionPerm_add_const`: nonnegativity of object
   prices and invariance of the auction trajectory under uniform cost shifts `c + d`.
+* `auctionLoop_eq_auctionLoopImpl`: `@[csimp]` equivalence between `auctionLoop` and
+  `auctionLoopImpl`.
 
 ## References
 
@@ -161,6 +165,73 @@ with no unassigned person is fixed. -/
     match s.free with
     | [] => s
     | _ :: _ => auctionLoop c ε fuel (bidStep c ε s)
+
+private def bestObjectVec (objs : List (Fin n)) (c : Fin n × Fin n → ℤ) (price : Vector ℤ n)
+    (i : Fin n) : Option (Fin n) :=
+  objs.argmin fun k => c (i, k) + price[k.val]
+
+private def secondBestVec (objs : List (Fin n)) (c : Fin n × Fin n → ℤ) (price : Vector ℤ n)
+    (i j : Fin n) : Option ℤ :=
+  ((objs.filter fun k => decide (k ≠ j)).map fun k => c (i, k) + price[k.val]).min?
+
+private def bidPriceVec (objs : List (Fin n)) (c : Fin n × Fin n → ℤ) (ε : ℤ)
+    (price : Vector ℤ n) (i j : Fin n) : ℤ :=
+  match secondBestVec objs c price i j with
+  | some w => w - c (i, j) + ε
+  | none => price[j.val] + ε
+
+private def auctionLoopVec (objs : List (Fin n)) (c : Fin n × Fin n → ℤ) (ε : ℤ) :
+    ℕ → Vector (Option (Fin n)) n → Vector ℤ n → List (Fin n) → ℕ → AuctionState n
+  | 0, owner, price, free, bids => ⟨owner.get, price.get, free, bids⟩
+  | _ + 1, owner, price, [], bids => ⟨owner.get, price.get, [], bids⟩
+  | fuel + 1, owner, price, i :: rest, bids =>
+    match bestObjectVec objs c price i with
+    | none => auctionLoopVec objs c ε fuel owner price (i :: rest) bids
+    | some j =>
+      let prev := owner[j.val]
+      let p' := bidPriceVec objs c ε price i j
+      auctionLoopVec objs c ε fuel (owner.set j.val (some i)) (price.set j.val p')
+        (prev.toList ++ rest) (bids + 1)
+
+/-- Compiler implementation of `auctionLoop` maintaining materialized `owner` and `price` vectors
+across bids instead of stacking `Function.update` closures. -/
+def auctionLoopImpl (c : Fin n × Fin n → ℤ) (ε : ℤ) (fuel : ℕ) (s : AuctionState n) :
+    AuctionState n :=
+  auctionLoopVec (List.finRange n) c ε fuel (Vector.ofFn s.owner) (Vector.ofFn s.price)
+    s.free s.bids
+
+private theorem vector_get_set {α : Type*} (v : Vector α n) (j : Fin n) (x : α) (h : j.val < n) :
+    (v.set j.val x h).get = Function.update v.get j x := by
+  funext k
+  change (v.set j.val x h)[k.val] = Function.update (fun i : Fin n => v[i.val]) j x k
+  grind [Function.update_apply, Fin.ext_iff]
+
+private theorem auctionLoopVec_eq (c : Fin n × Fin n → ℤ) (ε : ℤ) :
+    ∀ (fuel : ℕ) (owner : Vector (Option (Fin n)) n) (price : Vector ℤ n)
+      (free : List (Fin n)) (bids : ℕ),
+      auctionLoopVec (List.finRange n) c ε fuel owner price free bids =
+        auctionLoop c ε fuel ⟨owner.get, price.get, free, bids⟩
+  | 0, _, _, _, _ => rfl
+  | _ + 1, _, _, [], _ => rfl
+  | fuel + 1, owner, price, i :: rest, bids => by
+    have hb : bestObjectVec (List.finRange n) c price i = bestObject c price.get i := rfl
+    have hp (j : Fin n) :
+        bidPriceVec (List.finRange n) c ε price i j = bidPrice c ε price.get i j := rfl
+    simp only [auctionLoopVec, auctionLoop, bidStep, hb, hp]
+    cases bestObject c price.get i with
+    | none => exact auctionLoopVec_eq c ε fuel owner price (i :: rest) bids
+    | some j =>
+      dsimp only
+      rw [auctionLoopVec_eq c ε fuel, vector_get_set, vector_get_set]
+      rfl
+
+/-- Proved compiler replacement of `auctionLoop` by `auctionLoopImpl`. -/
+@[csimp] theorem auctionLoop_eq_auctionLoopImpl : @auctionLoop = @auctionLoopImpl := by
+  funext n c ε fuel s
+  rw [auctionLoopImpl, auctionLoopVec_eq]
+  have ho : (Vector.ofFn s.owner).get = s.owner := funext fun k => Vector.getElem_ofFn ..
+  have hp : (Vector.ofFn s.price).get = s.price := funext fun k => Vector.getElem_ofFn ..
+  cases s; simp only [ho, hp]
 
 /-- The bid bound `n (C + ε) / ε + 1` for a row cost range `C`. -/
 @[expose] def bidBound (n : ℕ) (C ε : ℤ) : ℕ := n * (C + ε).toNat / ε.toNat + 1

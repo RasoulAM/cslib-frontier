@@ -8,6 +8,7 @@ module
 -- upstream: local-only (test driver)
 
 import CslibFrontier.Algorithms.Lean.Assignment.Auction
+meta import CslibFrontier.Algorithms.Lean.Assignment.Auction
 import CslibFrontier.Algorithms.WordRAM.Auction
 import Mathlib.Data.Fin.VecNotation
 import Mathlib.Data.Fintype.Perm
@@ -34,6 +35,11 @@ auction algorithm (`CslibFrontier.Algorithms.Lean.Assignment.Auction` and
    negative singleton `n = 1` (`w = 8`), all-zero `C = 0` ties (`n = 3`), `c2`, `c3` (at both
    `w = 16` and `w = 64`), Bertsekas's price war (`ε = 1` and `ε = 2`), and an `n = 12` instance
    (`C = 55`, `w = 64`).
+6. **`Vector`-backed `@[csimp]` loop (`auctionLoopImpl`, `auctionLoop_eq_auctionLoopImpl`):**
+   kernel-checked agreement between `auctionLoopImpl` and `auctionLoop` across partial, resumed
+   non-initial, and completed runs (including `n = 0` and `n = 1`), plus compiled `#eval`
+   regression checks on a `12,003`-bid `3 × 3` price-war instance (`C = 12000`, `ε = 1`) and a
+   `20 × 20` exact scaled instance.
 -/
 
 set_option linter.privateModule false
@@ -254,5 +260,51 @@ example :
     ⟨t₂, ha₂ ▸ he₂, by simpa [c2EpsInst] using hl₂⟩,
     ⟨t₃, ha₃ ▸ he₃, by simpa [tieEpsInst] using hl₃⟩,
     ⟨t₄, ha₄ ▸ he₄, by simpa [tieEps2Inst] using hl₄⟩⟩
+
+/-! ### `Vector`-backed `@[csimp]` loop (`auctionLoopImpl`) and runtime regression checks -/
+
+/-- `auctionLoopImpl` agrees with `auctionLoop` across partial mid-run fuel, resumed non-initial
+states (`bidStep`), completed runs (`c3` and `tie`), and boundary sizes `n = 0` and `n = 1`. -/
+example :
+    (auctionLoopImpl (fun e => 4 * c3 e) 1 2 (auctionInit 3)).bids = 2 ∧
+    (auctionLoopImpl (fun e => 4 * c3 e) 1 2 (auctionInit 3)).free.length = 1 ∧
+    (List.finRange 3).map (auctionLoopImpl (fun e => 4 * c3 e) 1 64 (auctionInit 3)).price =
+      [2, 9, 7] ∧
+    (let sMid := bidStep tie 1 (bidStep tie 1 (auctionInit 3))
+     (auctionLoopImpl tie 1 32 sMid).bids = 13 ∧
+     (auctionLoopImpl tie 1 32 sMid).free = [] ∧
+     (List.finRange 3).map (auctionLoopImpl tie 1 32 sMid).price = [11, 11, 2] ∧
+     (List.finRange 3).map (auctionLoopImpl tie 1 32 sMid).objectOf = [2, 0, 1]) ∧
+    (auctionLoopImpl (n := 0) (fun _ => 0) 1 5 (auctionInit 0)).bids = 0 ∧
+    (auctionLoopImpl (fun _ : Fin 1 × Fin 1 => 7) 3 5 (auctionInit 1)).price 0 = 3 := by
+  simp only [← auctionLoop_eq_auctionLoopImpl]
+  decide +kernel
+
+private meta def pingPong12000 : Fin 3 × Fin 3 → ℤ :=
+  fun (_, j) => if j.val < 2 then 0 else 12000
+
+private meta def modFive20 : Fin 20 × Fin 20 → ℤ :=
+  fun (i, j) => ((i.val + j.val) % 5 : ℕ)
+
+private meta def checkCompiledAuction : Bool × ℕ × Bool :=
+  let st := auction pingPong12000 1
+  let stImpl := auctionLoopImpl pingPong12000 1 12003 (auctionInit 3)
+  let okPingPong :=
+    st.bids == 12003 &&
+    st.free.isEmpty &&
+    (List.finRange 3).map st.price == [12001, 12001, 2] &&
+    (List.finRange 3).map st.objectOf == [0, 1, 2] &&
+    (List.finRange 3).all (fun j => st.owner j == stImpl.owner j && st.price j == stImpl.price j)
+  let st20 := scaledAuction modFive20
+  let p20 := scaledAuctionPerm modFive20
+  let ok20 :=
+    st20.free.isEmpty &&
+    decide (((List.finRange 20).map p20).Nodup) &&
+    ((List.finRange 20).map fun i => modFive20 (i, p20 i)).sum == 0
+  (okPingPong, st.bids, ok20)
+
+/-- info: (true, 12003, true) -/
+#guard_msgs in
+#eval checkCompiledAuction
 
 end CslibFrontierTests.AuctionAssignment
