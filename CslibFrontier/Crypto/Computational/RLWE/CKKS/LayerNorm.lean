@@ -77,6 +77,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.abs_invSqrt_scaled_le`: scaled magnitude bound on `invSqrtApprox`.
 * `Cslib.Crypto.RLWE.CKKS.abs_rmsNormApprox_sub_rmsNorm_le`,
   `Cslib.Crypto.RLWE.CKKS.abs_layerNormApprox_sub_layerNorm_le`: quadratic convergence bounds for
   `rmsNormApprox` and `layerNormApprox`.
@@ -256,7 +257,8 @@ noncomputable def ckksRmsNorm {m : ℕ} (P : LeveledParams m)
   let ct_xs := RLWE.materializeCiphertext (ckksLinCombRescale P (ℓ + 1) ![Real.sqrt s] ![ct_xd])
   RLWE.materializeCiphertext (mulRescale P rlk ℓ ct_xs ct_inv)
 
-private theorem abs_invSqrt_scaled_le {r : ℕ} {u c_lo : ℝ}
+/-- Upper bound on `|invSqrtApprox r u|` in terms of a positive lower bound `c_lo ≤ u ≤ 4`. -/
+theorem abs_invSqrt_scaled_le {r : ℕ} {u c_lo : ℝ}
     (hc_lo : r ≠ 0 → 0 < c_lo) (hlo : r ≠ 0 → c_lo ≤ u) (hu4 : r ≠ 0 → u ≤ 4) :
     |invSqrtApprox r u| ≤ if r = 0 then 1 else (Real.sqrt c_lo)⁻¹ := by
   refine (abs_invSqrtApprox_le r (fun hr => (hc_lo hr).trans_le (hlo hr)) hu4).trans ?_
