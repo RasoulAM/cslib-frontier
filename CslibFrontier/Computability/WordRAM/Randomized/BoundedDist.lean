@@ -11,6 +11,8 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.WordRAM.Randomized.Bounded
 public import CslibFrontier.Computability.WordRAM.Randomized.Expected
 import CslibFrontier.Computability.WordRAM.Randomized.Rename
+import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.PMF.Marginal
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -140,6 +142,30 @@ theorem seq_const {μ₂ : Data r → PMF (Data r)} {T₂ : Data r → ℝ≥0�
     (hB₂ : ∀ y ∈ μ₁.support, T₂ y ≤ B₂) :
     ExecCodeDistBounded w L (.seq c₁ c₂) x (μ₁.bind μ₂) (T₁ + B₂) :=
   ExecCodeDistBy.seq_const h₁ h₂ hB₂
+
+/-- Sequence with a support-indexed existential continuation under a uniform expected-step bound
+`B₂`, preserving the `f`-marginal of `μ₁` and propagating a support postcondition `Q`. -/
+theorem seq_const_exists_map {β : Type*} {B₂ : ℝ≥0∞} {Q : Data r → Prop}
+    (h₁ : ExecCodeDistBounded w L c₁ x μ₁ T₁) (f : Data r → β)
+    (h₂ : ∀ u ∈ μ₁.support, ∃ ν, ExecCodeDistBounded w L c₂ u ν B₂ ∧
+      ∀ z ∈ ν.support, f z = f u ∧ Q z) :
+    ∃ μ, ExecCodeDistBounded w L (.seq c₁ c₂) x μ (T₁ + B₂) ∧
+      μ.map f = μ₁.map f ∧ ∀ z ∈ μ.support, Q z := by
+  classical
+  let μ₂ (u : Data r) := if hu : u ∈ μ₁.support then (h₂ u hu).choose else PMF.pure u
+  have hsp (u : Data r) (hu : u ∈ μ₁.support) :
+      ExecCodeDistBounded w L c₂ u (μ₂ u) B₂ ∧ ∀ z ∈ (μ₂ u).support, f z = f u ∧ Q z := by
+    dsimp only [μ₂]
+    rw [dite_eq_left hu]
+    exact (h₂ u hu).choose_spec
+  refine ⟨μ₁.bind μ₂, h₁.seq_const (fun u hu => (hsp u hu).1) (fun _ _ => le_rfl),
+    (PMF.map_bind μ₁ μ₂ f).trans
+      ((Probability.PMF.bind_congr_on_support μ₁ _ (fun u => (μ₂ u).map fun _ => f u)
+        fun u hu => Probability.PMF.map_congr_on_support (μ₂ u) f (fun _ => f u)
+          fun z hz => ((hsp u hu).2 z hz).1).trans
+        (Probability.PMF.bind_map_const μ₁ μ₂ f)), fun z hz => ?_⟩
+  supp_cases hz with ⟨u, hu, hzu⟩
+  exact ((hsp u hu).2 z hzu).2
 
 /-- Weaken the memory-access frontier `L₁` to any `L₂ ≥ L₁`. -/
 theorem mono_bound {L₁ L₂ : ℕ} (hL : L₁ ≤ L₂) (h : ExecCodeDistBounded w L₁ c x μ T) :
