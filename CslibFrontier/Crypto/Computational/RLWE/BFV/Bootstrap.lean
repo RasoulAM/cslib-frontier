@@ -65,8 +65,9 @@ proves scalar digit extraction without modulus switching or homomorphic decrypti
 polynomial evaluation for approximate CKKS ciphertexts, and
 `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/Linear.lean` provides prime-`t` SIMD
 `CoeffToSlot` and `SlotToCoeff` transforms. Packed-slot `CoeffToSlot` and `SlotToCoeff` over
-prime-power CRT slots, Chen–Han lowest-digit-removal polynomials, RNS/NTT execution, and
-circular-security reductions for encrypting `s_in` under `s_out` are out of scope.
+prime-power CRT slots, RNS/NTT execution, and circular-security reductions for encrypting `s_in`
+under `s_out` are out of scope; for Chen–Han lowest-digit-removal polynomials, see
+`CslibFrontier/Crypto/Computational/RLWE/BFV/BootstrapChenHan.lean`.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -76,13 +77,20 @@ No `CslibFrontierResults/` entry is claimed.
   `d * (p ^ (e + r) / 2) * B_bk` for `bfvHomCoeffPhase`.
 * `Cslib.Crypto.RLWE.BFV.bfvHomCoeffPhase`: homomorphic evaluation of the shifted `i`-th
   decryption-phase coefficient modulo `p ^ (e + r)` against `bk`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapNoise`: computable `ℓ_∞` noise bound formula
-  `d * bfvDigitExtractNoise d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk)` for `bfvBootstrap`
-  (the formula itself does not depend on `q_in` or `B_in`).
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff`: unexposed single-coefficient BFV bootstrapping
-  (modulus switch, `bfvHomCoeffPhase`, and `bfvDigitExtract`).
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrap`: unexposed full-polynomial BFV bootstrapping defined by
-  applying `bfvBootstrapCoeff` to each `i : Fin d` and repacking with `negacyclicMonomial i.val`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapNoiseWith`,
+  `Cslib.Crypto.RLWE.BFV.bfvBootstrapNoise`: computable `ℓ_∞` noise bound formulas
+  `d * bfvDigitExtractNoiseWith degBd d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk)` and its
+  Beigel–Tarui specialization `bfvBootstrapNoise` (the formulas themselves do not depend on `q_in`
+  or `B_in`).
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffWith`: unexposed single-coefficient BFV bootstrapping
+  (modulus switch, `bfvHomCoeffPhase`, and `bfvDigitExtractWith`).
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff`: `@[expose]` specialization of `bfvBootstrapCoeffWith`
+  to `digitLiftPoly p`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith`: unexposed full-polynomial BFV bootstrapping defined by
+  applying `bfvBootstrapCoeffWith` to each `i : Fin d` and repacking with
+  `negacyclicMonomial i.val`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrap`: `@[expose]` specialization of `bfvBootstrapWith` to
+  `digitLiftPoly p`.
 
 ## Main results
 
@@ -90,17 +98,20 @@ No `CslibFrontierResults/` entry is claimed.
   bound (in terms of `|(v_in.coeffs i : ℚ)|`) for `ciphertextModSwitch (p ^ (e + r)) ct_in`.
 * `Cslib.Crypto.RLWE.BFV.bfvHomCoeffPhase_phase_and_noise_le`: `PhaseRel` invariant and `ℓ_∞`
   noise bound `bfvHomCoeffPhaseNoise d p e r B_bk` for `bfvHomCoeffPhase`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff_phase_and_noise_le`: single-coefficient `PhaseRel`
-  invariant and `ℓ_∞` noise bound `bfvDigitExtractNoise d Q p e r P
-  (bfvHomCoeffPhaseNoise d p e r B_bk)` for `bfvBootstrapCoeff`, under valid keys, input `PhaseRel`
-  and pointwise noise `|v_in.coeffs i| ≤ B_in`, and `hmargin`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrap_phase_and_noise_le`: full-polynomial `PhaseRel` invariant
-  and `ℓ_∞` noise bound `bfvBootstrapNoise d Q p e r B_bk P` for `bfvBootstrap`, under valid keys,
-  input `PhaseRel` and noise `∀ k, |v_in.coeffs k| ≤ B_in`, and `hmargin`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrap_decrypt_eq`: exact decryption `decrypt (p ^ e)
-  (castPoly s_out) (bfvBootstrap p e r P rlk bk ct_in) = m` under valid keys, input `PhaseRel` and
-  noise, `hmargin`, `p ^ (e + r) ∣ Q`, and
-  `2 * p ^ e * bfvBootstrapNoise d Q p e r B_bk P < Q`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapNoise_eq_with`: identifies `bfvBootstrapNoise` with the
+  Beigel–Tarui instantiation of `bfvBootstrapNoiseWith`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffWith_phase_and_noise_le`,
+  `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff_phase_and_noise_le`: single-coefficient `PhaseRel`
+  invariant and `ℓ_∞` noise bound for `bfvBootstrapCoeffWith` / `bfvBootstrapCoeff`, under valid
+  keys, input `PhaseRel` and pointwise noise `|v_in.coeffs i| ≤ B_in`, and `hmargin`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith_phase_and_noise_le`,
+  `Cslib.Crypto.RLWE.BFV.bfvBootstrap_phase_and_noise_le`: full-polynomial `PhaseRel` invariant
+  and `ℓ_∞` noise bound for `bfvBootstrapWith` / `bfvBootstrap`, under valid keys, input
+  `PhaseRel` and noise `∀ k, |v_in.coeffs k| ≤ B_in`, and `hmargin`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith_decrypt_eq`,
+  `Cslib.Crypto.RLWE.BFV.bfvBootstrap_decrypt_eq`: exact decryption recovering `m` under valid
+  keys, input `PhaseRel` and noise, `hmargin`, `p ^ (e + r) ∣ Q`, and the corresponding
+  `2 * p ^ e * bfvBootstrapNoise* ... < Q` bound.
 
 ## References
 
@@ -270,38 +281,71 @@ theorem bfvHomCoeffPhase_phase_and_noise_le {d Q p e r B_bk : ℕ}
 
 /-! ### Single-Coefficient and Full-Polynomial BFV Bootstrapping -/
 
+/-- Generic computable worst-case `ℓ_∞` noise bound formula for full-polynomial `bfvBootstrapWith`,
+parameterized by the lifting-polynomial degree-bound family `degBd : ℕ → ℕ`. -/
+@[expose] def bfvBootstrapNoiseWith (degBd : ℕ → ℕ) (d Q p e r B_bk : ℕ)
+    (P : LeveledParams Q) : ℕ :=
+  d * bfvDigitExtractNoiseWith degBd d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk)
+
 /-- Computable worst-case `ℓ_∞` noise bound formula for full-polynomial `bfvBootstrap`. Only this
 bound formula is independent of `q_in` and `B_in`; correctness still depends on both via
 `hmargin`. -/
 @[expose] def bfvBootstrapNoise (d Q p e r B_bk : ℕ) (P : LeveledParams Q) : ℕ :=
   d * bfvDigitExtractNoise d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk)
 
+/-- `bfvBootstrapNoise` is the Beigel–Tarui instantiation of `bfvBootstrapNoiseWith`. -/
+theorem bfvBootstrapNoise_eq_with (d Q p e r B_bk : ℕ) (P : LeveledParams Q) :
+    bfvBootstrapNoise d Q p e r B_bk P =
+      bfvBootstrapNoiseWith (fun ℓ => max 1 ((2 * ℓ - 1) * (p - 1))) d Q p e r B_bk P :=
+  congrArg (d * ·) (bfvDigitExtractNoise_eq_with d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk))
+
+/-- Generic single-coefficient BFV bootstrapping parameterized by a lifting-polynomial family
+`liftPoly : ℕ → Polynomial ℤ`: switches `ct_in` to `p ^ (e + r)`, evaluates the shifted `i`-th
+decryption-phase coefficient homomorphically via `bfvHomCoeffPhase`, and strips the lowest `r`
+noise digits via `bfvDigitExtractWith liftPoly`. -/
+noncomputable def bfvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q : ℕ} (p e r : ℕ)
+    (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
+    (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
+  let ct_ms := ciphertextModSwitch (p ^ (e + r)) ct_in
+  bfvDigitExtractWith liftPoly d Q p e r P rlk (bfvHomCoeffPhase p e r bk ct_ms i)
+
 /-- Single-coefficient BFV bootstrapping: switches `ct_in` to `p ^ (e + r)`, evaluates the shifted
 `i`-th decryption-phase coefficient homomorphically via `bfvHomCoeffPhase`, and strips the lowest
 `r` noise digits via `bfvDigitExtract`. -/
-noncomputable def bfvBootstrapCoeff {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
+@[expose] noncomputable def bfvBootstrapCoeff {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
-  let ct_ms := ciphertextModSwitch (p ^ (e + r)) ct_in
-  bfvDigitExtract d Q p e r P rlk (bfvHomCoeffPhase p e r bk ct_ms i)
+  bfvBootstrapCoeffWith (digitLiftPoly p) p e r P rlk bk ct_in i
+
+/-- Generic full-polynomial BFV bootstrapping parameterized by a lifting-polynomial family
+`liftPoly : ℕ → Polynomial ℤ`: applies `bfvBootstrapCoeffWith liftPoly` to each coefficient index
+`i : Fin d`, multiplies by `negacyclicMonomial i.val`, and sums the `mask` and `body`
+components. -/
+noncomputable def bfvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q : ℕ} (p e r : ℕ)
+    (P : LeveledParams Q) (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
+    (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
+  let term : Fin d → Ciphertext d Q := fun i =>
+    Ciphertext.mulConst (negacyclicMonomial i.val)
+      (bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i)
+  { mask := ∑ i : Fin d, (term i).mask
+    body := ∑ i : Fin d, (term i).body }
 
 /-- Full-polynomial BFV bootstrapping: applies `bfvBootstrapCoeff` to each coefficient index
 `i : Fin d`, multiplies by `negacyclicMonomial i.val`, and sums the `mask` and `body`
 components. -/
-noncomputable def bfvBootstrap {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
+@[expose] noncomputable def bfvBootstrap {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
-  let term : Fin d → Ciphertext d Q := fun i =>
-    Ciphertext.mulConst (negacyclicMonomial i.val) (bfvBootstrapCoeff p e r P rlk bk ct_in i)
-  { mask := ∑ i : Fin d, (term i).mask
-    body := ∑ i : Fin d, (term i).body }
+  bfvBootstrapWith (digitLiftPoly p) p e r P rlk bk ct_in
 
-/-- Single-coefficient `PhaseRel` invariant and `ℓ_∞` noise bound for `bfvBootstrapCoeff` under
-valid relinearization and bootstrapping keys, input `PhaseRel` and pointwise noise
-`|v_in.coeffs i| ≤ B_in`, `p ^ (e + r) ∣ Q`, and the modulus-switching margin `hmargin` (which is
-unsatisfiable when `r = 0`, or when `p = 2` and `r = 1`). -/
-theorem bfvBootstrapCoeff_phase_and_noise_le {d q_in Q p e r B_in B_bk : ℕ} [NeZero Q]
-    (hq : 0 < q_in) (hp : p.Prime) (hdvd : p ^ (e + r) ∣ Q) (P : LeveledParams Q)
+/-- Generic single-coefficient `PhaseRel` invariant and `ℓ_∞` noise bound for
+`bfvBootstrapCoeffWith` under any valid lifting-polynomial family `(liftPoly, degBd)`. -/
+theorem bfvBootstrapCoeffWith_phase_and_noise_le {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q_in Q p e r B_in B_bk : ℕ} [NeZero Q]
+    (hq : 0 < q_in) (hp : p.Prime)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hdvd : p ^ (e + r) ∣ Q) (P : LeveledParams Q)
     (s_in s_out : Negacyclic ℤ d)
     (rlk : KeySwitchKey d Q P.ksLen) (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
     (hs_out : ∀ k, |s_out.coeffs k| ≤ P.secretBd)
@@ -320,10 +364,10 @@ theorem bfvBootstrapCoeff_phase_and_noise_le {d q_in Q p e r B_in B_bk : ℕ} [N
         ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
         (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ)) :
     ∃ v_i : Negacyclic ℤ d,
-      PhaseRel (p ^ e) (castPoly s_out) (bfvBootstrapCoeff p e r P rlk bk ct_in i)
+      PhaseRel (p ^ e) (castPoly s_out) (bfvBootstrapCoeffWith liftPoly p e r P rlk bk ct_in i)
         (plainLift (m.coeffs i • (1 : Negacyclic (ZMod (p ^ e)) d))) v_i ∧
       ∀ k, |v_i.coeffs k| ≤
-        bfvDigitExtractNoise d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk) := by
+        bfvDigitExtractNoiseWith degBd d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk) := by
   have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
   obtain ⟨v_ms, hms_ph, hms_bd⟩ := bfvModSwitch_phase_le (r := r) hq hp.pos s_in ct_in m v_in
     hphase
@@ -361,9 +405,102 @@ theorem bfvBootstrapCoeff_phase_and_noise_le {d q_in Q p e r B_in B_bk : ℕ} [N
       Nat.add_mul_div_right _ _ hpr, Nat.div_eq_of_lt hshift_lt, zero_add]
   have hip := bfvHomCoeffPhase_phase_and_noise_le hp.pos hdvd s_in s_out bk e_bk hbk he_bk
     (ciphertextModSwitch (p ^ (e + r)) ct_in) i u_i hu
-  have hex := bfvDigitExtract_phase_and_noise_le (e := e) hp P s_out rlk e_rlk hs_out hrlk
-    he_rlk r u_i (bfvHomCoeffPhaseNoise d p e r B_bk) _ hdvd hip
-  simpa [bfvBootstrapCoeff, hdiv, ZMod.natCast_zmod_val] using hex
+  have hex := bfvDigitExtractWith_phase_and_noise_le (e := e) hp hlift hdeg P s_out rlk e_rlk
+    hs_out hrlk he_rlk r u_i (bfvHomCoeffPhaseNoise d p e r B_bk) _ hdvd hip
+  simpa [bfvBootstrapCoeffWith, hdiv, ZMod.natCast_zmod_val] using hex
+
+/-- Single-coefficient `PhaseRel` invariant and `ℓ_∞` noise bound for `bfvBootstrapCoeff` under
+valid relinearization and bootstrapping keys, input `PhaseRel` and pointwise noise
+`|v_in.coeffs i| ≤ B_in`, `p ^ (e + r) ∣ Q`, and the modulus-switching margin `hmargin` (which is
+unsatisfiable when `r = 0`, or when `p = 2` and `r = 1`). -/
+theorem bfvBootstrapCoeff_phase_and_noise_le {d q_in Q p e r B_in B_bk : ℕ} [NeZero Q]
+    (hq : 0 < q_in) (hp : p.Prime) (hdvd : p ^ (e + r) ∣ Q) (P : LeveledParams Q)
+    (s_in s_out : Negacyclic ℤ d)
+    (rlk : KeySwitchKey d Q P.ksLen) (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
+    (hs_out : ∀ k, |s_out.coeffs k| ≤ P.secretBd)
+    (hrlk : IsKSK P.b (castPoly s_out) (castPoly s_out ^ 2) rlk e_rlk)
+    (he_rlk : ∀ j k, |(e_rlk j).coeffs k| ≤ P.kskBd)
+    (bk : Fin d → Ciphertext d Q) (e_bk : Fin d → Negacyclic ℤ d)
+    (hbk : ∀ j, PhaseRel (p ^ (e + r)) (castPoly s_out) (bk j)
+      (plainLift ((s_in.coeffs j : ZMod (p ^ (e + r))) •
+        (1 : Negacyclic (ZMod (p ^ (e + r))) d))) (e_bk j))
+    (he_bk : ∀ j k, |(e_bk j).coeffs k| ≤ B_bk)
+    (ct_in : Ciphertext d q_in) (m : Negacyclic (ZMod (p ^ e)) d) (v_in : Negacyclic ℤ d)
+    (hphase : PhaseRel (p ^ e) (castPoly s_in) ct_in (plainLift m) v_in)
+    (i : Fin d) (hv : |v_in.coeffs i| ≤ B_in)
+    (hmargin :
+      (p ^ (e + r) : ℚ) / q_in * B_in +
+        ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
+        (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ)) :
+    ∃ v_i : Negacyclic ℤ d,
+      PhaseRel (p ^ e) (castPoly s_out) (bfvBootstrapCoeff p e r P rlk bk ct_in i)
+        (plainLift (m.coeffs i • (1 : Negacyclic (ZMod (p ^ e)) d))) v_i ∧
+      ∀ k, |v_i.coeffs k| ≤
+        bfvDigitExtractNoise d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk) := by
+  rw [bfvDigitExtractNoise_eq_with]
+  exact bfvBootstrapCoeffWith_phase_and_noise_le hq hp
+    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    hdvd P s_in s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase i hv
+    hmargin
+
+/-- Generic full-polynomial `PhaseRel` invariant and `ℓ_∞` noise bound for `bfvBootstrapWith`
+under any valid lifting-polynomial family `(liftPoly, degBd)`. -/
+theorem bfvBootstrapWith_phase_and_noise_le {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q_in Q p e r B_in B_bk : ℕ} [NeZero Q]
+    (hq : 0 < q_in) (hp : p.Prime)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hdvd : p ^ (e + r) ∣ Q) (P : LeveledParams Q)
+    (s_in s_out : Negacyclic ℤ d)
+    (rlk : KeySwitchKey d Q P.ksLen) (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
+    (hs_out : ∀ k, |s_out.coeffs k| ≤ P.secretBd)
+    (hrlk : IsKSK P.b (castPoly s_out) (castPoly s_out ^ 2) rlk e_rlk)
+    (he_rlk : ∀ j k, |(e_rlk j).coeffs k| ≤ P.kskBd)
+    (bk : Fin d → Ciphertext d Q) (e_bk : Fin d → Negacyclic ℤ d)
+    (hbk : ∀ j, PhaseRel (p ^ (e + r)) (castPoly s_out) (bk j)
+      (plainLift ((s_in.coeffs j : ZMod (p ^ (e + r))) •
+        (1 : Negacyclic (ZMod (p ^ (e + r))) d))) (e_bk j))
+    (he_bk : ∀ j k, |(e_bk j).coeffs k| ≤ B_bk)
+    (ct_in : Ciphertext d q_in) (m : Negacyclic (ZMod (p ^ e)) d) (v_in : Negacyclic ℤ d)
+    (hphase : PhaseRel (p ^ e) (castPoly s_in) ct_in (plainLift m) v_in)
+    (hv : ∀ k, |v_in.coeffs k| ≤ B_in)
+    (hmargin :
+      (p ^ (e + r) : ℚ) / q_in * B_in +
+        ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
+        (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ)) :
+    ∃ v_out : Negacyclic ℤ d,
+      PhaseRel (p ^ e) (castPoly s_out) (bfvBootstrapWith liftPoly p e r P rlk bk ct_in)
+        (plainLift m) v_out ∧
+      ∀ k, |v_out.coeffs k| ≤ bfvBootstrapNoiseWith degBd d Q p e r B_bk P := by
+  have hall := fun i => bfvBootstrapCoeffWith_phase_and_noise_le (e := e) (r := r) hq hp hlift
+    hdeg hdvd P s_in s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase i
+    (hv i) hmargin
+  choose v hv_ph hv_bd using hall
+  refine ⟨∑ i : Fin d, negacyclicMonomial i.val * v i, ?_, fun k => ?_⟩
+  · have hm : plainLift m = ∑ i : Fin d,
+        negacyclicMonomial i.val * plainLift (m.coeffs i • (1 : Negacyclic (ZMod (p ^ e)) d)) := by
+      conv_lhs => rw [eq_sum_coeffs_smul_negacyclicMonomial (plainLift m)]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      have hpl : plainLift (m.coeffs i • (1 : Negacyclic (ZMod (p ^ e)) d)) =
+          (plainLift m).coeffs i • (1 : Negacyclic ℤ d) := by
+        ext k
+        simp only [coeffs_plainLift, Negacyclic.coeffs_smul, Negacyclic.coeffs_one, Pi.smul_apply,
+          smul_eq_mul]
+        split_ifs <;> simp
+      rw [hpl, mul_smul_comm, mul_one]
+    rw [PhaseRel, bfvBootstrapWith, Ciphertext.phase, Finset.sum_mul, ← Finset.sum_sub_distrib, hm,
+      Finset.smul_sum, map_add, map_sum, map_sum, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [← Ciphertext.phase, Ciphertext.phase_mulConst, hv_ph i,
+      ← mapPoly_negacyclicMonomial (Int.castRingHom (ZMod Q)) i.val]
+    change castPoly (negacyclicMonomial i.val) * _ = _
+    rw [← map_mul, mul_add, mul_smul_comm, map_add]
+  · refine (Negacyclic.abs_sum_coeffs_le Finset.univ (fun i => negacyclicMonomial i.val * v i) k
+      (B := fun _ =>
+        (bfvDigitExtractNoiseWith degBd d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk) : ℤ))
+      fun i _ => abs_negacyclicMonomial_mul_le i.val (hv_bd i) k).trans_eq ?_
+    simp [bfvBootstrapNoiseWith]
 
 /-- Full-polynomial `PhaseRel` invariant and `ℓ_∞` noise bound for `bfvBootstrap` under valid
 relinearization and bootstrapping keys, input `PhaseRel` and noise `∀ k, |v_in.coeffs k| ≤ B_in`,
@@ -392,33 +529,48 @@ theorem bfvBootstrap_phase_and_noise_le {d q_in Q p e r B_in B_bk : ℕ} [NeZero
     ∃ v_out : Negacyclic ℤ d,
       PhaseRel (p ^ e) (castPoly s_out) (bfvBootstrap p e r P rlk bk ct_in) (plainLift m) v_out ∧
       ∀ k, |v_out.coeffs k| ≤ bfvBootstrapNoise d Q p e r B_bk P := by
-  have hall := fun i => bfvBootstrapCoeff_phase_and_noise_le (e := e) (r := r) hq hp hdvd P s_in
-    s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase i (hv i) hmargin
-  choose v hv_ph hv_bd using hall
-  refine ⟨∑ i : Fin d, negacyclicMonomial i.val * v i, ?_, fun k => ?_⟩
-  · have hm : plainLift m = ∑ i : Fin d,
-        negacyclicMonomial i.val * plainLift (m.coeffs i • (1 : Negacyclic (ZMod (p ^ e)) d)) := by
-      conv_lhs => rw [eq_sum_coeffs_smul_negacyclicMonomial (plainLift m)]
-      refine Finset.sum_congr rfl fun i _ => ?_
-      have hpl : plainLift (m.coeffs i • (1 : Negacyclic (ZMod (p ^ e)) d)) =
-          (plainLift m).coeffs i • (1 : Negacyclic ℤ d) := by
-        ext k
-        simp only [coeffs_plainLift, Negacyclic.coeffs_smul, Negacyclic.coeffs_one, Pi.smul_apply,
-          smul_eq_mul]
-        split_ifs <;> simp
-      rw [hpl, mul_smul_comm, mul_one]
-    rw [PhaseRel, bfvBootstrap, Ciphertext.phase, Finset.sum_mul, ← Finset.sum_sub_distrib, hm,
-      Finset.smul_sum, map_add, map_sum, map_sum, ← Finset.sum_add_distrib]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [← Ciphertext.phase, Ciphertext.phase_mulConst, hv_ph i,
-      ← mapPoly_negacyclicMonomial (Int.castRingHom (ZMod Q)) i.val]
-    change castPoly (negacyclicMonomial i.val) * _ = _
-    rw [← map_mul, mul_add, mul_smul_comm, map_add]
-  · refine (Negacyclic.abs_sum_coeffs_le Finset.univ (fun i => negacyclicMonomial i.val * v i) k
-      (B := fun _ =>
-        (bfvDigitExtractNoise d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk) : ℤ))
-      fun i _ => abs_negacyclicMonomial_mul_le i.val (hv_bd i) k).trans_eq ?_
-    simp [bfvBootstrapNoise]
+  rw [bfvBootstrapNoise_eq_with]
+  exact bfvBootstrapWith_phase_and_noise_le hq hp
+    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    hdvd P s_in s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase hv
+    hmargin
+
+/-- Generic exact decryption correctness for full-polynomial `bfvBootstrapWith` under any valid
+lifting-polynomial family `(liftPoly, degBd)`. -/
+theorem bfvBootstrapWith_decrypt_eq {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q_in Q p e r B_in B_bk : ℕ}
+    (hq : 0 < q_in) (hp : p.Prime)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hdvd : p ^ (e + r) ∣ Q) (P : LeveledParams Q)
+    (s_in s_out : Negacyclic ℤ d)
+    (rlk : KeySwitchKey d Q P.ksLen) (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
+    (hs_out : ∀ k, |s_out.coeffs k| ≤ P.secretBd)
+    (hrlk : IsKSK P.b (castPoly s_out) (castPoly s_out ^ 2) rlk e_rlk)
+    (he_rlk : ∀ j k, |(e_rlk j).coeffs k| ≤ P.kskBd)
+    (bk : Fin d → Ciphertext d Q) (e_bk : Fin d → Negacyclic ℤ d)
+    (hbk : ∀ j, PhaseRel (p ^ (e + r)) (castPoly s_out) (bk j)
+      (plainLift ((s_in.coeffs j : ZMod (p ^ (e + r))) •
+        (1 : Negacyclic (ZMod (p ^ (e + r))) d))) (e_bk j))
+    (he_bk : ∀ j k, |(e_bk j).coeffs k| ≤ B_bk)
+    (ct_in : Ciphertext d q_in) (m : Negacyclic (ZMod (p ^ e)) d) (v_in : Negacyclic ℤ d)
+    (hphase : PhaseRel (p ^ e) (castPoly s_in) ct_in (plainLift m) v_in)
+    (hv : ∀ k, |v_in.coeffs k| ≤ B_in)
+    (hmargin :
+      (p ^ (e + r) : ℚ) / q_in * B_in +
+        ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
+        (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ))
+    (hQ : 2 * p ^ e * bfvBootstrapNoiseWith degBd d Q p e r B_bk P < Q) :
+    decrypt (p ^ e) (castPoly s_out) (bfvBootstrapWith liftPoly p e r P rlk bk ct_in) = m := by
+  have : NeZero Q := ⟨by omega⟩
+  have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
+  obtain ⟨v_out, hph, hv_out⟩ := bfvBootstrapWith_phase_and_noise_le hq hp hlift hdeg hdvd P s_in
+    s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase hv hmargin
+  have hpe_dvd : p ^ e ∣ Q := dvd_trans (pow_dvd_pow p (Nat.le_add_right e r)) hdvd
+  refine decrypt_correct_of_nat_bound (castPoly s_out) _ m v_out hph hv_out ?_
+  rw [Nat.mod_eq_zero_of_dvd hpe_dvd]
+  simpa [mul_assoc] using hQ
 
 /-- Exact decryption correctness of full-polynomial `bfvBootstrap`: under valid relinearization and
 bootstrapping keys, input `PhaseRel` and noise `∀ k, |v_in.coeffs k| ≤ B_in`, the modulus-switching
@@ -445,15 +597,12 @@ theorem bfvBootstrap_decrypt_eq {d q_in Q p e r B_in B_bk : ℕ}
         ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
         (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ))
     (hQ : 2 * p ^ e * bfvBootstrapNoise d Q p e r B_bk P < Q) :
-    decrypt (p ^ e) (castPoly s_out) (bfvBootstrap p e r P rlk bk ct_in) = m := by
-  have : NeZero Q := ⟨by omega⟩
-  have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
-  obtain ⟨v_out, hph, hv_out⟩ := bfvBootstrap_phase_and_noise_le hq hp hdvd P s_in s_out rlk e_rlk
-    hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase hv hmargin
-  have hpe_dvd : p ^ e ∣ Q := dvd_trans (pow_dvd_pow p (Nat.le_add_right e r)) hdvd
-  refine decrypt_correct_of_nat_bound (castPoly s_out) _ m v_out hph hv_out ?_
-  rw [Nat.mod_eq_zero_of_dvd hpe_dvd]
-  simpa [mul_assoc] using hQ
+    decrypt (p ^ e) (castPoly s_out) (bfvBootstrap p e r P rlk bk ct_in) = m :=
+  bfvBootstrapWith_decrypt_eq hq hp
+    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+    hdvd P s_in s_out rlk e_rlk hs_out hrlk he_rlk bk e_bk hbk he_bk ct_in m v_in hphase hv
+    hmargin (by rwa [← bfvBootstrapNoise_eq_with])
 
 /-! ### Concrete Witnesses -/
 
