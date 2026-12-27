@@ -191,22 +191,20 @@ under `blumKeyGen` across all unary polynomial-time size schedules `N` (after
 `QuadraticResiduosityHard`, #5293 §3 / #5578; uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmMatrixTwoParam_blum {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     (gmMatrixTwoParam (GoldwasserMicali.blumKeyGen gen)).IsChosenIndexPrivate :=
   isChosenIndexPrivate_gmMatrixTwoParam_of_indcpaOn fun _ hs =>
-    GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hsize hQR hs
+    GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hQR hs
 
 /-- Two-parameter adaptive chosen-index privacy step toward #12909 for `gmMatrixTwoParam`
 under `textbookKeyGen` across all unary polynomial-time size schedules `N` (after
 [KushilevitzOstrovsky1997], Section 3.1; parameterized by a modulus generator `gen` under
 `QuadraticResiduosityHard`, #5293 §3 / #5578; uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmMatrixTwoParam_textbook {gen : ℕ → ProbComp ModulusDesc}
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     (gmMatrixTwoParam (GoldwasserMicali.textbookKeyGen gen)).IsChosenIndexPrivate :=
   isChosenIndexPrivate_gmMatrixTwoParam_of_indcpaOn fun _ hs =>
-    GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hsize hQR hs
+    GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hQR hs
 
 private theorem isNonuniformPrivate_gmMatrixTwoParam_of_boundedWords
     {keyGen : ℕ → ProbComp (List Bool × List Bool)}

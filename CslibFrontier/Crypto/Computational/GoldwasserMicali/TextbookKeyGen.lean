@@ -54,12 +54,14 @@ Construction 15.28 and Theorem 15.29, locator not verified, #5578):
   with probability at least `1 - 1 / 2 ^ n` (`toOuterMeasure_not_exists_keyDesc_textbookKeyGen_le`,
   `closeTo_decrypt_encrypt_textbookKeyGen`, `closeTo_decryptWord_encryptWord_textbookKeyGen`).
 * **Single-bit and multi-bit IND-CPA steps from `QuadraticResiduosityHard` alone**: combining
-  `closeTo_textbookKeyGen_publicKeyLaw` with `advantage_idealPublicKeyGame_le_qr` and
-  `advantage_idealPublicKeyWordGame_le_qr` proves quantitative bounds with factor-`2` QR loss
-  independent of message length (`advantage_textbookGame_le_qr`,
-  `advantage_textbookWordGame_le_qr`), single-bit `Encryption.INDCPA`
-  (`indcpa_textbookGoldwasserMicali`), and multi-bit `Encryption.WordINDCPA`
-  (`wordINDCPA_textbookGoldwasserMicali`) without any Blum-modulus or ideal-key hypothesis.
+  `closeTo_textbookKeyGen_publicKeyLaw` with `advantage_idealPublicKeyGame_le_qr_nonUnits` and
+  `advantage_idealPublicKeyWordGame_le_qr_nonUnits` proves quantitative bounds without a prime
+  bit-length lower bound (`advantage_textbookGame_le_qr_nonUnits`,
+  `advantage_textbookWordGame_le_qr_nonUnits`, specializing to `advantage_textbookGame_le_qr` and
+  `advantage_textbookWordGame_le_qr` for `n`-bit primes) with factor-`2` QR loss independent of
+  message length, yielding single-bit `Encryption.INDCPA` (`indcpa_textbookGoldwasserMicali`) and
+  multi-bit `Encryption.WordINDCPA` (`wordINDCPA_textbookGoldwasserMicali`) without any
+  Blum-modulus or ideal-key hypothesis.
 
 ## Main definitions
 
@@ -98,7 +100,9 @@ Construction 15.28 and Theorem 15.29, locator not verified, #5578):
   `Cslib.Crypto.GoldwasserMicali.advantage_textbookGame_le_qr`,
   `Cslib.Crypto.GoldwasserMicali.indcpa_textbookGoldwasserMicali`,
   `Cslib.Crypto.GoldwasserMicali.length_textbookPublicKey_le`,
+  `Cslib.Crypto.GoldwasserMicali.advantage_textbookWordGame_le_qr_nonUnits`,
   `Cslib.Crypto.GoldwasserMicali.advantage_textbookWordGame_le_qr`,
+  `Cslib.Crypto.GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali`,
   `Cslib.Crypto.GoldwasserMicali.wordINDCPA_textbookGoldwasserMicali`: quantitative bounds and
   asymptotic single-bit and multi-bit IND-CPA security from `QuadraticResiduosityHard` alone.
 
@@ -660,17 +664,18 @@ theorem advantage_textbookGame_le_qr {gen : ℕ → ProbComp ModulusDesc} {n : �
 (`textbookKeyGen gen`, `encrypt`) from `QuadraticResiduosityHard` alone, parameterized by a modulus
 generator `gen : ℕ → ProbComp ModulusDesc` (native modulus generation tracked in #5293 §3; after
 [KatzLindell2020], Section 15.4.4, Construction 15.28 and Theorem 15.29, locator not verified,
-#5578). Let `gen` draw distinct odd `n`-bit primes (`ModulusDesc`, with no Blum restriction). If
-quadratic residuosity is hard relative to `gen`, then `(textbookKeyGen gen, encrypt)` satisfies
-`Encryption.INDCPA` against all uniform strict-PPT adversaries. Neither indistinguishability of keys
-from an ideal law nor computability of `gen` is assumed. -/
+#5578). Let `gen` draw distinct odd primes (`ModulusDesc`, with no Blum restriction or separate
+prime bit-length lower bound). If quadratic residuosity is hard relative to `gen`, then
+`(textbookKeyGen gen, encrypt)` satisfies `Encryption.INDCPA` against all uniform strict-PPT
+adversaries. Neither indistinguishability of keys from an ideal law nor computability of `gen` is
+assumed. -/
 theorem indcpa_textbookGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     Encryption.INDCPA (textbookKeyGen gen) encrypt := by
   intro adversary hA
   have hD := hQR (qrDistinguisher adversary) (isPPTOn_qrDistinguisher hA)
-  negligible using fun n => advantage_textbookGame_le_qr (hsize n) adversary
+  have htail := hQR.negligible_expectedNonUnitFraction
+  negligible using fun n => advantage_textbookGame_le_qr_nonUnits adversary
 
 /-- Encoded bit length of `textbookPublicKey p q z_p z_q` in terms of an upper bound `B` on
 `p.size` and `q.size`, valid for all `z_p, z_q : ℕ` whenever `0 < p` and `0 < q`. -/
@@ -689,6 +694,34 @@ theorem length_textbookPublicKey_le {p q B : ℕ} (hp_pos : 0 < p) (hq_pos : 0 <
   simp only [textbookPublicKey, encProd_apply, List.length_append, length_delimit, encNat_apply]
   omega
 
+/-- Quantitative multi-bit IND-CPA bound for `(textbookKeyGen gen, encryptWord)` on bounded-length
+words without a prime bit-length lower bound: bitwise encryption of equal-length words of length at
+most `maxLen n` reduces to `QuadraticResiduosityHard` with **factor-`2` loss** (independent of
+`maxLen n`) plus `(2 * maxLen n + 2) / 2 ^ n + 2 * maxLen n * expectedNonUnitFraction (...)`. -/
+theorem advantage_textbookWordGame_le_qr_nonUnits (maxLen : ℕ → ℕ)
+    {gen : ℕ → ProbComp ModulusDesc} {n : ℕ} (adversary : Encryption.WordAdversary) :
+    Encryption.advantage
+        (Encryption.gameOn (validBoundedWords maxLen) (textbookKeyGen gen) encryptWord adversary)
+        n ≤
+      2 * Game.advantage
+        (qrRealGame (fun k => ProbComp.eval (gen k)) (qrWordDistinguisher maxLen adversary) n)
+        (qrIdealGame (fun k => ProbComp.eval (gen k)) (qrWordDistinguisher maxLen adversary) n) +
+      (2 * maxLen n + 2 : ℝ≥0) / 2 ^ n +
+      2 * (maxLen n : ℝ≥0) *
+        expectedNonUnitFraction ((ProbComp.eval (gen n)).map ModulusDesc.modulus) := by
+  let ideal (bit : Bool) :=
+    publicKeyWordGame maxLen (qrIdealEnsemble (fun k => ProbComp.eval (gen k)) n) adversary bit n
+  have hhop (bit : Bool) :
+      Game.advantage
+        (ProbComp.eval
+          (Encryption.gameOn (validBoundedWords maxLen) (textbookKeyGen gen)
+            encryptWord adversary bit n))
+        (ideal bit) ≤ 1 / 2 ^ n := by
+    rw [Encryption.eval_gameOn_eq_publicKeyGameOn]
+    exact Game.advantage_bind_le_of_closeTo (closeTo_textbookKeyGen_publicKeyLaw gen n) _
+  game_trans [ideal false, ideal true] using
+    [hhop false, advantage_idealPublicKeyWordGame_le_qr_nonUnits maxLen adversary, hhop true]
+
 /-- Quantitative multi-bit IND-CPA step for `(textbookKeyGen gen, encryptWord)` on bounded-length
 words (after [KatzLindell2020], Section 15.4.4, locator not verified, #5578): via lossy
 quadratic-residue public keys, bitwise encryption of equal-length words of length at most
@@ -703,25 +736,15 @@ theorem advantage_textbookWordGame_le_qr (maxLen : ℕ → ℕ) {gen : ℕ → P
       2 * Game.advantage
         (qrRealGame (fun k => ProbComp.eval (gen k)) (qrWordDistinguisher maxLen adversary) n)
         (qrIdealGame (fun k => ProbComp.eval (gen k)) (qrWordDistinguisher maxLen adversary) n) +
-      (10 * maxLen n + 2 : ℝ≥0) / 2 ^ n := by
-  let ideal (bit : Bool) :=
-    publicKeyWordGame maxLen (qrIdealEnsemble (fun k => ProbComp.eval (gen k)) n) adversary bit n
-  have hhop (bit : Bool) :
-      Game.advantage
-        (ProbComp.eval
-          (Encryption.gameOn (validBoundedWords maxLen) (textbookKeyGen gen)
-            encryptWord adversary bit n))
-        (ideal bit) ≤ 1 / 2 ^ n := by
-    rw [Encryption.eval_gameOn_eq_publicKeyGameOn]
-    exact Game.advantage_bind_le_of_closeTo (closeTo_textbookKeyGen_publicKeyLaw gen n) _
-  game_trans [ideal false, ideal true] using
-    [hhop false, advantage_idealPublicKeyWordGame_le_qr maxLen hsize adversary, hhop true]
+      (10 * maxLen n + 2 : ℝ≥0) / 2 ^ n :=
+  (advantage_textbookWordGame_le_qr_nonUnits maxLen adversary).trans
+    ((add_le_add le_rfl (mul_le_mul_of_nonneg_left
+      (expectedNonUnitFraction_modulusDesc_le_of_size hsize) zero_le)).trans_eq (by ring))
 
 /-- Length-bounded bitwise `Encryption.INDCPAOn` for `(textbookKeyGen gen, encryptWord)` for any
 unary polynomial-time length cap `maxLen`, from `QuadraticResiduosityHard` with no Blum restriction
-or prime-size upper bound. -/
+or prime-size bounds. -/
 theorem indcpaOn_validBoundedWords_textbookGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
     {maxLen : ℕ → ℕ} (hmax : ComputableInPolyTime maxLen encUnary encUnary) :
     Encryption.INDCPAOn (Encryption.validBoundedWords maxLen) encBits
@@ -729,21 +752,22 @@ theorem indcpaOn_validBoundedWords_textbookGoldwasserMicali {gen : ℕ → ProbC
   intro adversary hadversary
   have hD := hQR (qrWordDistinguisher maxLen adversary)
     (isPPTOn_qrWordDistinguisher hmax hadversary)
-  negligible using fun n => advantage_textbookWordGame_le_qr maxLen (hsize n) adversary
+  have htail := hQR.negligible_expectedNonUnitFraction
+  negligible using fun n => advantage_textbookWordGame_le_qr_nonUnits maxLen adversary
 
 /-- Multi-bit IND-CPA step toward #5293 for textbook bitwise Goldwasser–Micali encryption
 (`textbookKeyGen gen`, `encryptWord`) from `QuadraticResiduosityHard` alone, parameterized by a
 modulus generator `gen : ℕ → ProbComp ModulusDesc` (native modulus generation tracked in #5293 §3;
 after [KatzLindell2020], Section 15.4.4, Construction 15.28 and Theorem 15.29, locator not
-verified, #5578). Let `gen` draw distinct odd primes (`ModulusDesc`, with no Blum restriction) whose
-bit-lengths are at least `n` and at most `sizeBound n` for a polynomially bounded function
-`sizeBound` (for example `fun n => n + c`, or the output cap of any uniform strict-PPT `gen`). If
-quadratic residuosity is hard relative to `gen`, then `(textbookKeyGen gen, encryptWord)` satisfies
-`Encryption.WordINDCPA` against all uniform strict-PPT word adversaries, with factor-`2` QR
-reduction loss independent of message length (`advantage_textbookWordGame_le_qr`). -/
+verified, #5578). Let `gen` draw distinct odd primes (`ModulusDesc`, with no Blum restriction or
+separate prime bit-length lower bound) whose bit-lengths are at most `sizeBound n` for a
+polynomially bounded function `sizeBound` (for example `fun n => n + c`, or the output cap of any
+uniform strict-PPT `gen`). If quadratic residuosity is hard relative to `gen`, then
+`(textbookKeyGen gen, encryptWord)` satisfies `Encryption.WordINDCPA` against all uniform
+strict-PPT word adversaries, with factor-`2` QR reduction loss independent of message length
+(`advantage_textbookWordGame_le_qr_nonUnits`). -/
 theorem wordINDCPA_textbookGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound : ℕ → ℕ} (hbound : PolynomiallyBounded sizeBound)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
@@ -754,6 +778,6 @@ theorem wordINDCPA_textbookGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
       obtain ⟨d, hd, z_p, z_q, rfl⟩ := exists_of_mem_support_textbookKeyGen hkeys
       exact length_textbookPublicKey_le d.prime_p.pos d.prime_q.pos
         (hupper n d hd).1 (hupper n d hd).2 z_p z_q)
-    fun _ hmax => indcpaOn_validBoundedWords_textbookGoldwasserMicali hsize hQR hmax
+    fun _ hmax => indcpaOn_validBoundedWords_textbookGoldwasserMicali hQR hmax
 
 end Cslib.Crypto.GoldwasserMicali

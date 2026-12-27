@@ -12,8 +12,6 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.Family
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicali
 public import CslibFrontier.Foundations.Data.BitString.Block
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sigma
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Tactic.RealizePPT
@@ -45,7 +43,7 @@ over Goldwasser–Micali encryption, as a step toward [KushilevitzOstrovsky1997]
 * `Cslib.Crypto.Protocols.PIR.Computational.isChosenIndexPrivate_gmMatrixFamily_blum`,
   `Cslib.Crypto.Protocols.PIR.Computational.isChosenIndexPrivate_gmMatrixFamily_textbook`:
   adaptive chosen-index privacy over the growing index types `Fin (s n ^ 2)` from
-  `QuadraticResiduosityHard` without any prime-size upper bound.
+  `QuadraticResiduosityHard` without any prime-size bounds.
 * `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_gmMatrixFamily_blum`,
   `Cslib.Crypto.Protocols.PIR.Computational.hasCommBound_gmMatrixFamily_textbook`,
   `Cslib.Crypto.Protocols.PIR.Computational.gmMatrixWireBound_le_sqrt_mul`: `O(√(N n) · K n)`
@@ -153,33 +151,31 @@ theorem isStatCorrect_gmMatrixFamily_textbook (gen : ℕ → ProbComp ModulusDes
 
 /-- Growing-family adaptive chosen-index privacy step toward #12909 for `gmMatrixFamily` under
 `blumKeyGen` (after [KushilevitzOstrovsky1997], Section 3.1; parameterized by a modulus generator
-`gen` under `QuadraticResiduosityHard` without any prime-size upper bound, #5293 §3 / #5578;
+`gen` under `QuadraticResiduosityHard` without any prime-size bounds, #5293 §3 / #5578;
 uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmMatrixFamily_blum {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     (gmMatrixFamily (GoldwasserMicali.blumKeyGen gen) s).IsChosenIndexPrivate
       (fun n => encFinNat (s n ^ 2)) :=
   SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family
-    (GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hsize hQR hs)
+    (GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hQR hs)
     (computableInPolyTime_gmMatrixEncodeWord hs)
     (fun _ _ _ _ => by simp [Encryption.validBoundedWords, gmMatrixEncodeWord])
     (eval_serverQuery_gmMatrixFamily _ s)
 
 /-- Growing-family adaptive chosen-index privacy step toward #12909 for `gmMatrixFamily` under
 `textbookKeyGen` (after [KushilevitzOstrovsky1997], Section 3.1; parameterized by a modulus
-generator `gen` under `QuadraticResiduosityHard` with no Blum restriction or prime-size upper
-bound, #5293 §3 / #5578; uniform strict-PPT privacy model). -/
+generator `gen` under `QuadraticResiduosityHard` with no Blum restriction or prime-size bounds,
+#5293 §3 / #5578; uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmMatrixFamily_textbook {gen : ℕ → ProbComp ModulusDesc}
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     (gmMatrixFamily (GoldwasserMicali.textbookKeyGen gen) s).IsChosenIndexPrivate
       (fun n => encFinNat (s n ^ 2)) :=
   SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family
-    (GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hsize hQR hs)
+    (GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hQR hs)
     (computableInPolyTime_gmMatrixEncodeWord hs)
     (fun _ _ _ _ => by simp [Encryption.validBoundedWords, gmMatrixEncodeWord])
     (eval_serverQuery_gmMatrixFamily _ s)
@@ -374,7 +370,6 @@ and honest-party efficiency, for every unary polynomial-time side length `s`. -/
 theorem gmMatrixFamily_blum_secure_sublinear_efficient {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound : ℕ → ℕ}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
@@ -388,7 +383,7 @@ theorem gmMatrixFamily_blum_secure_sublinear_efficient {gen : ℕ → ProbComp M
       P.IsEfficient (fun n => encFinNat (s n ^ 2)) (fun n => encFinFn (s n ^ 2) encBool)
         (fun _ => encBool) :=
   ⟨isCorrect_gmMatrixFamily_blum hblum s,
-    isChosenIndexPrivate_gmMatrixFamily_blum hblum hsize hQR hs,
+    isChosenIndexPrivate_gmMatrixFamily_blum hblum hQR hs,
     hasCommBound_gmMatrixFamily_blum hupper s,
     fun n hn => gmMatrixWireBound_le_sqrt_mul (s n) (sizeBound n) hn,
     fun n h => by rw [sq]; exact gmMatrixWireBound_lt_sq h,
