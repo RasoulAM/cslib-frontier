@@ -29,17 +29,22 @@ Each agent `i : ι` has a private unit cost `cᵢ > 0` (for related machines of 
 `cᵢ = 1 / sᵢ`), is assigned work `work c i ≥ 0`, and receives a payment `payment c i`, yielding
 quasilinear utility `payment c i - cᵢ * work c i`. A work rule is *antitone* (`IsAntitoneWork`) if
 increasing an agent's own cost `cᵢ` never increases its assigned work `work (update c i cᵢ') i`.
-Whenever the tail `x ↦ work (update c i x) i` is integrable on `(cᵢ, ∞)`, the **Archer–Tardos
-payment formula** `pᵢ(c) = cᵢ * work c i + ∫ x in Ioi (cᵢ), work (update c i x) i` makes every
-antitone work rule DSIC and individually rational, and is the unique DSIC payment rule satisfying
-the normalization `lim_{x → ∞} pᵢ(update c i x) = 0`.
+Whenever the tail `x ↦ work (update c i x) i` is integrable on `(cᵢ, ∞)` (`HasIntegrableTail`),
+the **Archer-Tardos payment formula**
+`pᵢ(c) = cᵢ * work c i + ∫ x in Ioi (cᵢ), work (update c i x) i` makes every antitone work rule
+DSIC and individually rational, and is the unique DSIC payment rule satisfying the normalization
+`lim_{x → ∞} pᵢ(update c i x) = 0`. Conversely, no DSIC cost mechanism with real-valued payments
+can be individually rational if some agent's assigned work on `(cᵢ, ∞)` remains bounded below by a
+positive constant (`CostMechanism.IsDSIC.not_isIR_of_work_ge_pos`).
 
 On uniformly related machines with public nonnegative job weights `w : J → ℝ` and `m ≥ 2`
-machines, exact makespan minimization with any fixed cost-independent tie-breaking linear order on
-schedules (`lexOptAlloc`) is antitone in machine unit costs (equivalently, monotone in machine
-speeds) and assigns zero work to any machine whose unit cost is sufficiently large. Consequently
-its work tail is compactly supported, integrable, and yields a DSIC, individually rational exact
-makespan-minimization mechanism (`lexOptMechanism_isDSIC`, `lexOptMechanism_isIR`).
+machines (`[Nontrivial M]`), exact makespan minimization with any fixed cost-independent
+tie-breaking linear order on schedules (`lexOptAlloc`) is antitone in machine unit costs
+(equivalently, monotone in machine speeds) and assigns zero work to any machine whose unit cost is
+sufficiently large. Consequently its work tail is compactly supported, integrable
+(`lexOptWork_hasIntegrableTail`), and yields a DSIC, individually rational exact
+makespan-minimization mechanism (`lexOptMechanism`, `lexOptMechanism_isDSIC`,
+`lexOptMechanism_isIR`).
 
 ## Main definitions
 
@@ -60,6 +65,8 @@ makespan-minimization mechanism (`lexOptMechanism_isDSIC`, `lexOptMechanism_isIR
   `archerTardosMechanism_isDSIC`, `archerTardosMechanism_isIR`, `archerTardosPayment_nonneg`:
   antitone work rules with integrable (e.g., eventually vanishing) tails are DSIC and individually
   rational under Archer–Tardos payments.
+* `CostMechanism.IsDSIC.not_isIR_of_work_ge_pos`: monopoly impossibility for real-valued payments
+  when assigned work remains bounded below by a positive constant on `(cᵢ, ∞)`.
 * `CostMechanism.IsDSIC.payment_eq_archerTardosPayment`:
   uniqueness of Archer–Tardos payments under `lim_{x → ∞} pᵢ(x, c₋ᵢ) = 0`.
 * `Cslib.GameTheory.Mechanism.RelatedScheduling.lexOptWork_isAntitoneWork`,
@@ -147,17 +154,23 @@ theorem hasIntegrableTail_of_antitone_of_eventually_zero [DecidableEq ι]
       ((integrableOn_zero (μ := volume) (s := Set.Ioi (max a C))).congr_fun
         (fun x hx => (hC x ((le_max_right a C).trans_lt hx)).symm) measurableSet_Ioi)
 
-/-- **Archer–Tardos payment formula** ([ArcherTardos2001];
+/-- **Archer-Tardos payment formula** ([ArcherTardos2001];
 [NisanRoughgardenTardosVazirani2007], Chapter 12, §12.2, Theorem 12.2, p. 305):
-`pᵢ(c) = cᵢ * qᵢ(c) + ∫ x in Ioi (cᵢ), qᵢ(update c i x)`. -/
-@[expose] noncomputable def archerTardosPayment [DecidableEq ι] (q : (ι → ℝ) → ι → ℝ)
-    (c : ι → ℝ) (i : ι) : ℝ :=
+for a work rule `q` with integrable tails (`HasIntegrableTail q`),
+`pᵢ(c) = cᵢ * qᵢ(c) + ∫ x in Ioi (cᵢ), qᵢ(update c i x)`. On positive cost profiles
+(`c ∈ posCosts`), requiring `HasIntegrableTail q` guarantees integrability of the `(cᵢ, ∞)` tail
+and prevents divergent tail integrals from silently collapsing to `0` under Bochner integration
+(`HasIntegrableTail` quantifies over `posCosts`, and therefore says nothing about slices where
+`cᵢ` or another agent's cost is nonpositive). -/
+@[expose] noncomputable def archerTardosPayment [DecidableEq ι] {q : (ι → ℝ) → ι → ℝ}
+    (_hint : HasIntegrableTail q) (c : ι → ℝ) (i : ι) : ℝ :=
   c i * q c i + ∫ x in Set.Ioi (c i), q (Function.update c i x) i
 
-/-- The cost mechanism pairing work rule `q` with Archer–Tardos payments. -/
-@[expose] noncomputable def archerTardosMechanism [DecidableEq ι] (q : (ι → ℝ) → ι → ℝ) :
-    CostMechanism ι :=
-  ⟨q, archerTardosPayment q⟩
+/-- The cost mechanism pairing a work rule `q` having integrable tails (`HasIntegrableTail q`)
+with Archer-Tardos payments. -/
+@[expose] noncomputable def archerTardosMechanism [DecidableEq ι] {q : (ι → ℝ) → ι → ℝ}
+    (hint : HasIntegrableTail q) : CostMechanism ι :=
+  ⟨q, archerTardosPayment hint⟩
 
 /-- Along one agent's own positive cost coordinate, negating work and payment turns a DSIC cost
 mechanism into a one-dimensional truthful pair on `(0, ∞)`. -/
@@ -186,10 +199,10 @@ Chapter 12, §12.2, Theorem 12.2, p. 305): an antitone work rule with
 integrable tails is DSIC under `archerTardosPayment`. -/
 theorem archerTardosMechanism_isDSIC [DecidableEq ι] {q : (ι → ℝ) → ι → ℝ}
     (hq : IsAntitoneWork q) (hint : HasIntegrableTail q) :
-    (archerTardosMechanism q).IsDSIC := fun c hc i v hv => by
+    (archerTardosMechanism hint).IsDSIC := fun c hc i v hv => by
   have h := SingleParameter.isTruthfulOn_of_utility_sub_utility_eq_integral
     (X := fun x => -q (Function.update c i x) i)
-    (P := fun x => -archerTardosPayment q (Function.update c i x) i)
+    (P := fun x => -archerTardosPayment hint (Function.update c i x) i)
     (hq c hc i).neg Set.ordConnected_Ioi (fun a ha _ _ hab => by
       simp only [archerTardosPayment, Function.update_self, Function.update_idem,
         intervalIntegral.integral_of_le hab, MeasureTheory.integral_neg]
@@ -197,33 +210,33 @@ theorem archerTardosMechanism_isDSIC [DecidableEq ι] {q : (ι → ℝ) → ι �
   simp only [CostMechanism.utility, archerTardosMechanism, Function.update_eq_self] at h ⊢
   linarith
 
-/-- Truthful utility under Archer–Tardos payments equals the tail integral
+/-- Truthful utility under Archer-Tardos payments equals the tail integral
 `∫ x in Ioi (c i), q (update c i x) i`. -/
-theorem utility_archerTardosMechanism [DecidableEq ι] (q : (ι → ℝ) → ι → ℝ) (i : ι)
-    (c : ι → ℝ) :
-    (archerTardosMechanism q).utility i (c i) c =
+theorem utility_archerTardosMechanism [DecidableEq ι] {q : (ι → ℝ) → ι → ℝ}
+    (hint : HasIntegrableTail q) (i : ι) (c : ι → ℝ) :
+    (archerTardosMechanism hint).utility i (c i) c =
       ∫ x in Set.Ioi (c i), q (Function.update c i x) i :=
   add_sub_cancel_left _ _
 
-/-- With nonnegative work and an integrable tail, Archer–Tardos payments are individually
+/-- With nonnegative work and an integrable tail, Archer-Tardos payments are individually
 rational. -/
 theorem archerTardosMechanism_isIR [DecidableEq ι] {q : (ι → ℝ) → ι → ℝ}
     (hq0 : ∀ c ∈ posCosts, ∀ i, 0 ≤ q c i) (hint : HasIntegrableTail q) :
-    (archerTardosMechanism q).IsIR := fun c hc i => by
+    (archerTardosMechanism hint).IsIR := fun c hc i => by
   rw [utility_archerTardosMechanism]
   exact (integral_zero (μ := volume.restrict (Set.Ioi (c i))) (G := ℝ)).symm.trans_le <|
     setIntegral_mono_on (integrableOn_zero (μ := volume) (s := Set.Ioi (c i)))
       (hint c hc i (c i) (hc i)) measurableSet_Ioi fun _ hx =>
         hq0 _ (update_mem_posCosts hc i ((hc i).trans hx)) i
 
-/-- With nonnegative work and an integrable tail, Archer–Tardos payments are nonnegative on
+/-- With nonnegative work and an integrable tail, Archer-Tardos payments are nonnegative on
 positive cost profiles. -/
 theorem archerTardosPayment_nonneg [DecidableEq ι] {q : (ι → ℝ) → ι → ℝ}
     (hq0 : ∀ c ∈ posCosts, ∀ i, 0 ≤ q c i) (hint : HasIntegrableTail q) {c : ι → ℝ}
     (hc : c ∈ posCosts) (i : ι) :
-    0 ≤ archerTardosPayment q c i :=
+    0 ≤ archerTardosPayment hint c i :=
   add_nonneg (mul_nonneg (hc i).le (hq0 c hc i))
-    (utility_archerTardosMechanism q i c ▸ archerTardosMechanism_isIR hq0 hint c hc i)
+    (utility_archerTardosMechanism hint i c ▸ archerTardosMechanism_isIR hq0 hint c hc i)
 
 /-- Finite-interval payment identity for any DSIC cost mechanism: on `0 < a ≤ b`,
 `(p(a) - a q(a)) - (p(b) - b q(b)) = ∫ x in Ioc a b, q(x)`. -/
@@ -237,6 +250,37 @@ theorem CostMechanism.IsDSIC.utility_sub_utility_eq_integral [DecidableEq ι] {M
   simp only [intervalIntegral.integral_of_le hab, MeasureTheory.integral_neg,
     CostMechanism.utility] at hU ⊢
   linarith
+
+/-- **Archer-Tardos monopoly impossibility** (lower-bound corollary of the finite-payment
+condition in [ArcherTardos2001], Section 4, Theorem 4.4, with Theorem 4.2 supplying the truthful
+payment identity): no DSIC cost mechanism with real-valued payments can be individually rational
+if some agent's assigned work on `(c i, ∞)` remains bounded below by a positive constant `W > 0`.
+In particular, when a single monopolist machine must process positive total job weight regardless
+of its reported cost, no finite-payment DSIC and individually rational mechanism exists. -/
+theorem CostMechanism.IsDSIC.not_isIR_of_work_ge_pos [DecidableEq ι] {M : CostMechanism ι}
+    (hM : M.IsDSIC) {c : ι → ℝ} (hc : c ∈ posCosts) (i : ι) {W : ℝ} (hW : 0 < W)
+    (hge : ∀ x : ℝ, c i < x → W ≤ M.work (Function.update c i x) i) :
+    ¬ M.IsIR := fun hIR => by
+  set U₀ := M.utility i (c i) c
+  set b := c i + (max 0 U₀ + 1) / W
+  have hba : c i ≤ b :=
+    le_add_of_nonneg_right (div_nonneg (add_nonneg (le_max_left 0 U₀) zero_le_one) hW.le)
+  have hid := hM.utility_sub_utility_eq_integral hc i (hc i) hba
+  rw [Function.update_eq_self] at hid
+  have hanti : IntervalIntegrable (fun x => M.work (Function.update c i x) i) volume (c i) b :=
+    ((hM.isAntitoneWork c hc i).mono fun _ hx =>
+      (hc i).trans_le (Set.uIcc_of_le hba ▸ hx).1).intervalIntegrable
+  have hint_ge : max 0 U₀ + 1 ≤ ∫ x in Set.Ioc (c i) b, M.work (Function.update c i x) i := by
+    have hmono := setIntegral_mono_on
+      (integrableOn_const (C := W) (hs := Real.volume_Ioc ▸ ENNReal.ofReal_ne_top))
+      hanti.1 measurableSet_Ioc fun x hx => hge x hx.1
+    rw [setIntegral_const, Measure.real, Real.volume_Ioc,
+      ENNReal.toReal_ofReal (sub_nonneg.2 hba), smul_eq_mul, add_sub_cancel_left,
+      div_mul_cancel₀ _ hW.ne'] at hmono
+    exact hmono
+  have hIR_b := hIR (Function.update c i b) (update_mem_posCosts hc i ((hc i).trans_le hba)) i
+  rw [Function.update_self] at hIR_b
+  linarith [le_max_right (0 : ℝ) U₀]
 
 private theorem tendsto_mul_zero_of_antitoneOn_integrableOn {f : ℝ → ℝ} {a : ℝ} (ha : 0 < a)
     (hnonneg : ∀ x > 0, 0 ≤ f x) (hf : AntitoneOn f (Set.Ioi 0))
@@ -270,7 +314,7 @@ theorem CostMechanism.IsDSIC.payment_eq_archerTardosPayment [DecidableEq ι] {M 
     (hM : M.IsDSIC) (hq0 : ∀ c ∈ posCosts, ∀ i, 0 ≤ M.work c i)
     (hint : HasIntegrableTail M.work) {c : ι → ℝ} (hc : c ∈ posCosts) (i : ι)
     (hlim : Tendsto (fun x => M.payment (Function.update c i x) i) atTop (𝓝 0)) :
-    M.payment c i = archerTardosPayment M.work c i :=
+    M.payment c i = archerTardosPayment hint c i :=
   sub_eq_iff_eq_add'.1 <| tendsto_nhds_unique tendsto_const_nhds <|
     (add_zero (∫ x in Set.Ioi (c i), M.work (Function.update c i x) i) ▸
       (intervalIntegral_tendsto_integral_Ioi (c i) (hint c hc i (c i) (hc i)) tendsto_id).add
@@ -415,13 +459,6 @@ theorem lexOptWork_isAntitoneWork [LinearOrder (J → M)] {w : J → ℝ} (hw : 
     exact lt_irrefl _ (le_antisymm (lexOptAlloc_le_of_optimal w _ hay_opt_cx)
       (lexOptAlloc_le_of_optimal w _ hax_opt_cy) ▸ hwork_lt)
 
-/-- The **Archer–Tardos exact related-machine scheduling mechanism** combining `lexOptAlloc`
-with `archerTardosPayment` ([ArcherTardos2001]; [NisanRoughgardenTardosVazirani2007], Chapter 12,
-Exercise 12.1, p. 328). -/
-@[expose] noncomputable def lexOptMechanism [LinearOrder (J → M)] (w : J → ℝ) :
-    CostMechanism M :=
-  archerTardosMechanism fun c => work w (lexOptAlloc w c)
-
 end NonemptyMachines
 
 section NontrivialMachines
@@ -463,17 +500,24 @@ theorem lexOptWork_hasIntegrableTail {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
   hasIntegrableTail_of_antitone_of_eventually_zero (lexOptWork_isAntitoneWork hw)
     fun _ hc i => lexOptWork_eq_zero_of_large_cost hw hc i
 
+/-- The **Archer-Tardos exact related-machine scheduling mechanism** combining `lexOptAlloc`
+with `archerTardosPayment` for `m ≥ 2` machines (`[Nontrivial M]`) and nonnegative job weights
+([ArcherTardos2001]; [NisanRoughgardenTardosVazirani2007], Chapter 12, Exercise 12.1, p. 328). -/
+@[expose] noncomputable def lexOptMechanism {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
+    CostMechanism M :=
+  archerTardosMechanism (lexOptWork_hasIntegrableTail hw)
+
 /-- **Truthfulness of `lexOptMechanism`**: for `m ≥ 2` related machines and nonnegative job
-weights, exact makespan minimization with fixed tie-breaking and Archer–Tardos payments is DSIC. -/
+weights, exact makespan minimization with fixed tie-breaking and Archer-Tardos payments is DSIC. -/
 theorem lexOptMechanism_isDSIC {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
-    (lexOptMechanism (M := M) (J := J) w).IsDSIC :=
+    (lexOptMechanism (M := M) (J := J) hw).IsDSIC :=
   archerTardosMechanism_isDSIC (lexOptWork_isAntitoneWork hw) (lexOptWork_hasIntegrableTail hw)
 
 /-- **Individual rationality of `lexOptMechanism`**: for `m ≥ 2` related machines and nonnegative
-job weights, exact makespan minimization with fixed tie-breaking and Archer–Tardos payments is
+job weights, exact makespan minimization with fixed tie-breaking and Archer-Tardos payments is
 individually rational. -/
 theorem lexOptMechanism_isIR {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
-    (lexOptMechanism (M := M) (J := J) w).IsIR :=
+    (lexOptMechanism (M := M) (J := J) hw).IsIR :=
   archerTardosMechanism_isIR (fun c _ i => work_nonneg hw (lexOptAlloc w c) i)
     (lexOptWork_hasIntegrableTail hw)
 

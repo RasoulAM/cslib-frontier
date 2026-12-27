@@ -383,12 +383,24 @@ section RelatedWitnesses
 open RelatedScheduling MeasureTheory
 
 /-- Threshold work rule on one agent: gets `1` unit of work iff reported unit cost is `≤ 2`.
-Its Archer–Tardos payment at cost `1` is `1 * 1 + ∫_{1}^{2} 1 = 2`, the critical threshold. -/
+Its Archer-Tardos payment at cost `1` is `1 * 1 + ∫_{1}^{2} 1 = 2`, the critical threshold. -/
 @[expose] public noncomputable def thresholdWork : (Unit → ℝ) → Unit → ℝ :=
   fun c _ => if c () ≤ 2 then 1 else 0
 
+private theorem thresholdWork_isAntitoneWork : IsAntitoneWork thresholdWork :=
+  fun _ _ _ x _ y _ hxy => by
+    change (if y ≤ 2 then (1 : ℝ) else 0) ≤ if x ≤ 2 then 1 else 0
+    split_ifs <;> linarith
+
+/-- `thresholdWork` vanishes above cost `2` and therefore has an integrable tail. -/
+public theorem thresholdWork_hasIntegrableTail : HasIntegrableTail thresholdWork :=
+  hasIntegrableTail_of_antitone_of_eventually_zero thresholdWork_isAntitoneWork fun _ _ _ =>
+    ⟨2, fun _ hx => ite_eq_right (not_le.2 hx)⟩
+
+/-- At unit cost `1`, the Archer-Tardos payment for `thresholdWork` equals the critical threshold
+`2`. -/
 public theorem thresholdWork_archerTardos_payment :
-    archerTardosPayment thresholdWork (fun _ => 1) () = 2 := by
+    archerTardosPayment thresholdWork_hasIntegrableTail (fun _ => 1) () = 2 := by
   have hint_eq : (∫ x in Set.Ioi (1 : ℝ), thresholdWork (Function.update (fun _ => 1) () x) ()) =
       1 := by
     have hunion : Set.Ioi (1 : ℝ) = Set.Ioc 1 2 ∪ Set.Ioi 2 :=
@@ -430,21 +442,19 @@ public theorem thresholdWork_archerTardos_payment :
 witness for `archerTardosMechanism_isDSIC`, `archerTardosMechanism_isIR`, and
 `archerTardosPayment_nonneg`. -/
 public theorem thresholdWork_archerTardos_dsic_ir :
-    (archerTardosMechanism thresholdWork).IsDSIC ∧
-      (archerTardosMechanism thresholdWork).IsIR ∧
-      0 ≤ archerTardosPayment thresholdWork (fun _ => 1) () := by
+    (archerTardosMechanism thresholdWork_hasIntegrableTail).IsDSIC ∧
+      (archerTardosMechanism thresholdWork_hasIntegrableTail).IsIR ∧
+      0 ≤ archerTardosPayment thresholdWork_hasIntegrableTail (fun _ => 1) () := by
   have hq0 : ∀ c ∈ posCosts, ∀ i : Unit, 0 ≤ thresholdWork c i := fun c _ _ => by
     dsimp [thresholdWork]; split_ifs <;> norm_num
-  have hanti : IsAntitoneWork thresholdWork := fun c _ _ x _ y _ hxy => by
-    change (if y ≤ 2 then (1 : ℝ) else 0) ≤ if x ≤ 2 then 1 else 0
-    split_ifs <;> linarith
-  have hint : HasIntegrableTail thresholdWork :=
-    hasIntegrableTail_of_antitone_of_eventually_zero hanti fun _ _ _ =>
-      ⟨2, fun x hx => by simp [thresholdWork, not_le.2 hx]⟩
   have hc1 : (fun _ : Unit => (1 : ℝ)) ∈ posCosts := fun _ => zero_lt_one
-  exact ⟨archerTardosMechanism_isDSIC hanti hint,
-    archerTardosMechanism_isIR hq0 hint,
-    archerTardosPayment_nonneg hq0 hint hc1 ()⟩
+  exact ⟨archerTardosMechanism_isDSIC thresholdWork_isAntitoneWork thresholdWork_hasIntegrableTail,
+    archerTardosMechanism_isIR hq0 thresholdWork_hasIntegrableTail,
+    archerTardosPayment_nonneg hq0 thresholdWork_hasIntegrableTail hc1 ()⟩
+
+/-- Nonnegativity of the `2`-job weights `![1, 2]` for `related_two_machines_witness`. -/
+public theorem twoMachinesNRTV_nonneg : ∀ j : Fin 2, 0 ≤ (![1, 2] : Fin 2 → ℝ) j := fun j => by
+  fin_cases j <;> norm_num
 
 /-- Non-vacuous `2`-machine, `2`-job related-machine witness (`w = ![1, 2]`, `c = ![1, 2]`):
 `lexOptMechanism` is DSIC and IR, and achieves exact `optRelatedMakespan = 2`. -/
@@ -453,16 +463,16 @@ public theorem related_two_machines_witness :
       (Fintype.equivFin (Fin 2 → Fin 2)).injective
     let w : Fin 2 → ℝ := ![1, 2]
     let c : Fin 2 → ℝ := ![1, 2]
-    (lexOptMechanism (M := Fin 2) (J := Fin 2) w).IsDSIC ∧
-      (lexOptMechanism (M := Fin 2) (J := Fin 2) w).IsIR ∧
+    (lexOptMechanism (M := Fin 2) (J := Fin 2) twoMachinesNRTV_nonneg).IsDSIC ∧
+      (lexOptMechanism (M := Fin 2) (J := Fin 2) twoMachinesNRTV_nonneg).IsIR ∧
       optRelatedMakespan w c = 2 := by
   let : LinearOrder (Fin 2 → Fin 2) := LinearOrder.lift' (Fintype.equivFin (Fin 2 → Fin 2))
     (Fintype.equivFin (Fin 2 → Fin 2)).injective
   let w : Fin 2 → ℝ := ![1, 2]
   let c : Fin 2 → ℝ := ![1, 2]
-  have hw : ∀ j : Fin 2, 0 ≤ w j := fun j => by fin_cases j <;> norm_num [w]
   have hc : c ∈ posCosts := fun i => by fin_cases i <;> norm_num [c]
-  refine ⟨lexOptMechanism_isDSIC hw, lexOptMechanism_isIR hw, ?_⟩
+  refine ⟨lexOptMechanism_isDSIC twoMachinesNRTV_nonneg,
+    lexOptMechanism_isIR twoMachinesNRTV_nonneg, ?_⟩
   apply le_antisymm
   · let aStar : Fin 2 → Fin 2 := ![1, 0]
     refine (optRelatedMakespan_le w c aStar).trans
