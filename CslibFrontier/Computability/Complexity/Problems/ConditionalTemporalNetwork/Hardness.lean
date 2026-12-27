@@ -23,7 +23,8 @@ import Mathlib.Tactic.Linarith
 To decide whether a conditional temporal network has a viable dynamic strategy is `PSPACE`-hard
 [CairoRizzi2016, Theorem 1][CairoRizzi2016], if an observation can only be used later
 (`dynamicallyConsistentStrict_pspaceHard`), and also if it can be used at the same time
-(`dynamicallyConsistent_pspaceHard`). One reduction proves both.
+(`dynamicallyConsistent_pspaceHard`) or at least `1` later (`delayed_one_pspaceHard`).
+One reduction proves all three.
 
 ## Proof
 
@@ -55,7 +56,7 @@ at a late time.
   mapped to a network without a schedule.
 * The source has real times. Here they lie in any linearly ordered commutative ring.
 * Its Theorem 1 is for the strict definition. That the same reduction works if an observation can be
-  used at the same time is not in the source.
+  used at the same time, or only after the time `1`, is not in the source.
 * In the proof of Lemma 3 (arXiv version) the source takes both propositions to be true if
   `Dᵢ ≥ Bᵢ + 1`, and claims that this violates `Dᵢ ≤ Bᵢ + 1`. It does not if `Dᵢ = Bᵢ + 1`. The
   lemma still holds: here they are true if `Dᵢ > Bᵢ + 1`, and for `Dᵢ = Bᵢ + 1` both are false,
@@ -66,13 +67,15 @@ at a late time.
   time. All bounds are at most `n + 4` in absolute value, so hardness does not depend on the binary
   encoding.
 
-`ConditionalTemporalNetwork.Membership` proves that the problem is in `PSPACE`, also if time-points
-have labels [CairoRizzi2016, Theorem 2][CairoRizzi2016].
+`ConditionalTemporalNetwork.Membership` proves that the first two problems are in `PSPACE`, also if
+time-points have labels [CairoRizzi2016, Theorem 2][CairoRizzi2016]. For the one with a reaction
+time, this is in `ConditionalTemporalNetwork.ReactionTime`.
 
 ## Main results
 
 * `Cslib.Complexity.ConditionalNetwork.dynamicallyConsistentStrict_pspaceHard`,
-  `Cslib.Complexity.ConditionalNetwork.dynamicallyConsistent_pspaceHard`: the problems are
+  `Cslib.Complexity.ConditionalNetwork.dynamicallyConsistent_pspaceHard`,
+  `Cslib.Complexity.ConditionalNetwork.delayed_one_pspaceHard`: the problems are
   `PSPACE`-hard.
 
 ## References
@@ -575,8 +578,8 @@ section Reverse
 variable {K : Type*} [CommRing K] [LinearOrder K] [IsStrictOrderedRing K] {n : ℕ} {xs : List ℕ}
   {ψ : CNF ℕ}
 
-/-- What is executed by `T` only depends on what is observed by `T`. Both definitions of a dynamic
-strategy imply this. -/
+/-- What is executed by `T` only depends on what is observed by `T`. All three definitions of a
+dynamic strategy imply this. -/
 private def UsesPast (N : ConditionalNetwork)
     (σ : (Fin N.observations.length → Bool) → N.Point → K) : Prop :=
   ∀ s s' T, (∀ p, σ s (N.obs p) ≤ T → s' p = s p) → ∀ x, σ s x ≤ T ∨ σ s' x ≤ T → σ s' x = σ s x
@@ -621,6 +624,11 @@ private theorem usesPast_of_strict {N : ConditionalNetwork}
   · exact (hσ s s' x (isExecuted s x) (key s s' T h x hx)).2
   · exact (hσ s' s x (isExecuted s' x) (hσ.history_eq s s' _ fun p _ hp =>
       h p (hp.le.trans hx)).symm).2.symm
+
+private theorem usesPast_of_delayed {N : ConditionalNetwork}
+    {σ : CSTN.Strategy N.Point (Fin N.observations.length) K}
+    (hσ : (N.toCSTN K).IsDelayedDynamic 1 σ) : UsesPast N σ.time := fun _ _ _ h _ hx =>
+  hσ.time_eq one_pos (fun p hp => h p ((le_add_of_nonneg_right zero_le_one).trans hp)) hx
 
 omit [IsStrictOrderedRing K] in
 private theorem usesPast_of_instantaneous {N : ConditionalNetwork} (hN : N.observations.Nodup)
@@ -855,8 +863,29 @@ private theorem ofFormula_mem_iff {n : ℕ} {xs : List ℕ} {ψ : CNF ℕ} (hxs 
       (isDynamic_of_congr fun _ _ _ => strategy_congr).2⟩
     exact (congrArg Nat.cast (strategy_zero s)).trans Nat.cast_zero
 
+private theorem ofFormula_mem_delayed_iff {n : ℕ} {xs : List ℕ} {ψ : CNF ℕ}
+    (hxs : xs.length = 2 * n) (hψ : ∀ c ∈ ψ, ∀ l ∈ c, l.1 ∈ xs) :
+    ⟨ofFormula n xs ψ, 1⟩ ∈ DelayedNetwork.dynamicallyConsistent K ↔
+      Alternation true (List.replicate (2 * n) 1) (Holds xs ψ) := by
+  constructor
+  · rintro ⟨_, _, _, σ, hv, hσ⟩
+    exact alternation_of_strategy hxs hψ (usesPast_of_delayed (by simpa using hσ)) hv.meets
+  · intro h
+    refine ⟨one_pos, List.nodup_range, ((n + 4) * (n + 1) : ℕ), ⟨_, fun _ _ => 0⟩,
+      ⟨fun s => ?_, fun s x => Nat.cast_nonneg _,
+        fun s x => Nat.cast_le.mpr (times_le (mem_points.mp x.property)),
+        strategy_meets hxs hψ h⟩, fun s₁ s₂ x he => ?_⟩
+    · exact (congrArg Nat.cast (strategy_zero s)).trans Nat.cast_zero
+    · refine congrArg Nat.cast (strategy_congr fun p hp =>
+        ((Set.ext_iff.mp he (p, s₁ p)).mp ⟨rfl, ?_⟩).1.symm)
+      have : ((strategy n xs ψ s₁ ((ofFormula n xs ψ).obs p) + 1 : ℕ) : K) ≤ strategy n xs ψ s₁ x :=
+        Nat.cast_le.mpr hp
+      rw [Nat.cast_add_one] at this
+      exact (congrArg (_ + ·) Int.cast_one).trans_le this
+
 private theorem noNetwork_notMem :
-    noNetwork ∉ dynamicallyConsistentStrict K ∧ noNetwork ∉ dynamicallyConsistent K := by
+    noNetwork ∉ dynamicallyConsistentStrict K ∧ noNetwork ∉ dynamicallyConsistent K ∧
+      ⟨noNetwork, 1⟩ ∉ DelayedNetwork.dynamicallyConsistent K := by
   have key : ∀ t : noNetwork.Point → K, ¬ ∀ x y l, CSTN.Sat (fun _ => false) l →
       (t y : WithTop K) ≤ t x + noNetwork.con K x y l := fun t h => by
     have := meets_iff.mp h ⟨0, 0, -1, []⟩ (by simp [noNetwork]) ⟨0, by simp [noNetwork]⟩
@@ -864,11 +893,12 @@ private theorem noNetwork_notMem :
     push_cast at this
     linarith
   exact ⟨fun ⟨_, σ, hv, _⟩ => key _ fun x y l hl => hv _ x y l hl (isExecuted _ x) (isExecuted _ y),
-    fun ⟨_, _, σ, hv, _⟩ => key _ (hv.meets _)⟩
+    fun ⟨_, _, σ, hv, _⟩ => key _ (hv.meets _), fun ⟨_, _, _, σ, hv, _⟩ => key _ (hv.meets _)⟩
 
 private theorem reduce_mem_iff (x : PrenexCNF) :
     (reduce x ∈ dynamicallyConsistentStrict K ↔ x ∈ TQBFCNF) ∧
-      (reduce x ∈ dynamicallyConsistent K ↔ x ∈ TQBFCNF) := by
+      (reduce x ∈ dynamicallyConsistent K ↔ x ∈ TQBFCNF) ∧
+      (⟨reduce x, 1⟩ ∈ DelayedNetwork.dynamicallyConsistent K ↔ x ∈ TQBFCNF) := by
   obtain ⟨ps, ψ⟩ := x
   rw [mk_mem_TQBFCNF_iff_alternation]
   dsimp only [reduce]
@@ -876,9 +906,11 @@ private theorem reduce_mem_iff (x : PrenexCNF) :
   all_goals simp only [List.all_eq_true, decide_eq_true_eq] at hall
   · rw [and_iff_right hall]
     exact ⟨ofFormula_mem_strict_iff K (QBF.length_roundVars ps) hall,
-      ofFormula_mem_iff K (QBF.length_roundVars ps) hall⟩
+      ofFormula_mem_iff K (QBF.length_roundVars ps) hall,
+      ofFormula_mem_delayed_iff K (QBF.length_roundVars ps) hall⟩
   · exact ⟨iff_of_false (noNetwork_notMem K).1 fun h => hall h.1,
-      iff_of_false (noNetwork_notMem K).2 fun h => hall h.1⟩
+      iff_of_false (noNetwork_notMem K).2.1 fun h => hall h.1,
+      iff_of_false (noNetwork_notMem K).2.2 fun h => hall h.1⟩
 
 /-- **It is `PSPACE`-hard to decide whether a conditional network is dynamically consistent**, if an
 observation can only be used later [CairoRizzi2016, Theorem 1][CairoRizzi2016]. -/
@@ -890,7 +922,13 @@ public theorem dynamicallyConsistentStrict_pspaceHard :
 /-- **It is also `PSPACE`-hard if an observation can be used at the same time.** -/
 public theorem dynamicallyConsistent_pspaceHard : PSPACEHard enc (dynamicallyConsistent K) :=
   TQBFCNF_pspaceHard.trans
-    ⟨reduce, computableInPolyTime_reduce, fun x => (reduce_mem_iff K x).2.symm⟩
+    ⟨reduce, computableInPolyTime_reduce, fun x => (reduce_mem_iff K x).2.1.symm⟩
+
+/-- **It is also `PSPACE`-hard if a strategy needs the time `1` to react to an observation.** -/
+public theorem delayed_one_pspaceHard :
+    PSPACEHard enc {N | ⟨N, 1⟩ ∈ DelayedNetwork.dynamicallyConsistent K} :=
+  TQBFCNF_pspaceHard.trans
+    ⟨reduce, computableInPolyTime_reduce, fun x => (reduce_mem_iff K x).2.2.symm⟩
 
 end Main
 

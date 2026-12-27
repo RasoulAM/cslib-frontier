@@ -7,6 +7,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.TemporalNetworks.Conditional.ReactionTime
 public import CslibFrontier.Algorithms.TemporalNetworks.Conditional.StrictHorizon
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
@@ -18,7 +19,7 @@ public import Mathlib.Data.List.MinMax
 In a conditional temporal network some time-points are observations, which reveal the truth value of
 a proposition, and a constraint can have a label that says for which truth values it has to hold.
 Is there a strategy that meets all constraints and only uses what has been observed? This module has
-the networks as finite data with an encoding, and this question as a decision problem, for two
+the networks as finite data with an encoding, and this question as a decision problem, for three
 definitions of what a strategy can use:
 
 * `ConditionalNetwork.dynamicallyConsistentStrict`: an observation can only be used later
@@ -28,6 +29,8 @@ definitions of what a strategy can use:
 * `ConditionalNetwork.dynamicallyConsistent`: an observation can be used at the time at which it is
   made (`CSTN.IsDynamicallyConsistent`). Here the time-point `zero` is at time `0`, no time is
   negative, and all times are at most some horizon.
+* `DelayedNetwork.dynamicallyConsistent`: an observation can be used after a time that is given
+  as a positive integer (`CSTN.IsDelayedConsistent`). The rest is as in the second problem.
 
 In the source time-points can have labels too, and are only executed in the scenarios that satisfy
 them. `PointLabeledNetwork` has such labels, and `PointLabeledNetwork.dynamicallyConsistentStrict`
@@ -35,9 +38,10 @@ is the first problem for these networks. The source requires that the label of a
 implies the labels of its time-points (Definition 8). Here this is not required, and a constraint
 only has to hold if both of its time-points are executed.
 
-`ConditionalTemporalNetwork.Membership` proves that all three problems are `PSPACE`-complete, those
-with observations that can only be used later for times in an ordered field or integers.
-`ConditionalTemporalNetwork.Hardness` has the hardness proof for the two problems without labels on
+`ConditionalTemporalNetwork.Membership` proves that the problems without a reaction time are
+`PSPACE`-complete, those with observations that can only be used later for times in an ordered field
+or integers. `ConditionalTemporalNetwork.ReactionTime` does it for the one with a reaction time.
+`ConditionalTemporalNetwork.Hardness` has the hardness proof for the problems without labels on
 time-points. `ConditionalTemporalNetwork.Uncertain` has networks with uncertain durations.
 
 Bounds are integers in binary, and times lie in a linearly ordered ring `K`, for example the real
@@ -55,7 +59,8 @@ numbers are ignored.
 * `Cslib.Complexity.ConditionalNetwork.toLabeledCSTN`, `Cslib.Complexity.ConditionalNetwork.toCSTN`:
   the networks of `Algorithms.TemporalNetworks.Conditional`.
 * `Cslib.Complexity.ConditionalNetwork.dynamicallyConsistentStrict`,
-  `Cslib.Complexity.ConditionalNetwork.dynamicallyConsistent`: the decision problems.
+  `Cslib.Complexity.ConditionalNetwork.dynamicallyConsistent`,
+  `Cslib.Complexity.DelayedNetwork.dynamicallyConsistent`: the decision problems.
 * `Cslib.Complexity.PointLabeledNetwork`,
   `Cslib.Complexity.PointLabeledNetwork.dynamicallyConsistentStrict`: networks with labels on
   time-points, and the problem for them.
@@ -328,6 +333,34 @@ private example : reactAtOnce ∉ dynamicallyConsistentStrict ℤ := by
   omega
 
 end ConditionalNetwork
+
+/-! ### Reaction times -/
+
+/-- A conditional network and a time that a strategy needs to react to an observation. -/
+structure DelayedNetwork where
+  /-- The time-points and constraints. -/
+  network : ConditionalNetwork
+  /-- An observation can be used after this time. -/
+  reactionTime : ℤ
+  deriving DecidableEq, Repr
+
+namespace DelayedNetwork
+
+/-- The network, and the time in signed binary. -/
+enc_structure enc : DelayedNetwork where
+  network : ConditionalNetwork.enc, reactionTime : encIntBin
+
+/-- The networks with a viable strategy that needs the given positive time to react to an
+observation. Every proposition has its own observation. -/
+@[expose] def dynamicallyConsistent (K : Type*) [Ring K] [LinearOrder K] : Set DelayedNetwork :=
+  {N | 0 < N.reactionTime ∧ N.network.observations.Nodup ∧
+    ∃ h, (N.network.toCSTN K).IsDelayedConsistent (N.reactionTime : K) h}
+
+/-- The reaction time `0` is not allowed. -/
+private example : (⟨⟨0, [], [], []⟩, 0⟩ : DelayedNetwork) ∉ dynamicallyConsistent ℤ :=
+  fun h => lt_irrefl _ h.1
+
+end DelayedNetwork
 
 /-! ### Labels on time-points -/
 

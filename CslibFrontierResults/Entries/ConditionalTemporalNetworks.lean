@@ -14,6 +14,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.Conditional.ReactionTime
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.StrictHorizon
 import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Hardness
 import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Membership
+import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.ReactionTime
 
 /-! # Dynamic consistency of conditional simple temporal networks -/
 
@@ -379,3 +380,45 @@ register_result "cairo-rizzi-cstn-pspace-complete" where
     that the space is polynomial. The proof of that lemma in the arXiv version omits a term: \
     log M is linear in the number of propositions, since K = 2^|P| |T|. The bound that it \
     gives is still polynomial."
+
+register_result "cstn-reaction-time-pspace-complete" where
+  title := "Whether a conditional simple temporal network with integer bounds has a strategy with \
+    a given integer reaction time is PSPACE-complete"
+  topic := "space complexity"
+  original := true
+  sources := [
+    { paper := HunsbergerPosenato2018Epsilon,
+      theorem := "The reduction CSTN and Theorem 24 (background)",
+      locator := "Definition 7 and Section 3.1, p. 15:4; Definitions 15-23 and Theorem 24, \
+        pp. 15:8-15:9" },
+    { paper := CairoRizzi2016,
+      theorem := "Theorem 1 (background)",
+      locator := "Section III of the arXiv version, 1608.08545v1" }
+  ]
+  theorems := [
+    Cslib.Complexity.DelayedNetwork.dynamicallyConsistent_pspaceComplete
+  ]
+  corollaries := [
+    Cslib.Complexity.DelayedNetwork.dynamicallyConsistent_reducible,
+    Cslib.Complexity.ConditionalNetwork.delayed_one_pspaceHard
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-27, at commit fa89ffb01ee8785b6a68df98b1954bcdc56c24bc, \
+    recorded on #23394 \
+    (https://github.com/cslib-community/cslib-frontier/pull/23394#issuecomment-8127005100). \
+    It read Definitions 5-23, Section 3.1 and the statements of Theorems 14 and 24 of the first \
+    source, and Definitions 5-14, Section III up to the strategy in Lemma 2 and the statement of \
+    Theorem 1 of the second. \
+    It did not build the code."
+  scope := "The input is a finite network with integer bounds and a positive integer e, all in \
+    binary. The question is whether there is a strategy that meets all constraints and uses an \
+    observation only after at least the time e. Each proposition has its own observation, and only \
+    constraints have labels. One time-point is at time 0, no time is negative, and all times are \
+    at most some horizon. Times lie in any linearly ordered commutative ring, such as the real \
+    numbers. The first source gives the conversion used for membership and notes that it takes \
+    linearly many operations; it does not state the complexity of the problem. Here the conversion \
+    is in polynomial time on Turing machines. Hardness follows from the reduction of the second \
+    source, whose Theorem 1 is for observations that can be used at any later time; that it also \
+    works here is not in the source. By the second corollary the problem is hard even if e is \
+    always 1. Rational bounds and reaction times are not part of the input."

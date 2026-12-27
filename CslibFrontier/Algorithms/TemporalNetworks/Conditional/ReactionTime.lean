@@ -173,7 +173,7 @@ section Delay
 variable [DecidableEq V]
 
 /-- The new observations come exactly `ε` after the old ones, and otherwise nothing changes. -/
-private theorem delay_meets_iff {s : P → Bool} {t : V ⊕ P → G} :
+theorem delay_meets_iff {s : P → Bool} {t : V ⊕ P → G} :
     (∀ x y l, Sat s l → (t y : WithTop G) ≤ t x + (N.delay ε).con x y l) ↔
       (∀ i j l, Sat s l → (t (.inl j) : WithTop G) ≤ t (.inl i) + N.con i j l) ∧
       ∀ p, t (.inr p) = t (.inl (N.obs p)) + ε := by

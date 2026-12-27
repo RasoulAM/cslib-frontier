@@ -13,12 +13,14 @@ public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Computability.Complexity.Reduction
 import CslibFrontier.Algorithms.TemporalNetworks.ConditionalUncertainty.Reduction
 import CslibFrontier.Computability.Complexity.Classes.Space.Closure
+import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.EvenOdd
 import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Hardness
 import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Membership
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Tactic.PolyTime
+import Mathlib.Data.List.Enum
 
 /-!
 # Dynamic controllability of conditional temporal networks with uncertain durations
@@ -280,44 +282,16 @@ private example : compile ⟨⟨0, [1], [], [⟨0, 1, 5, [(0, true), (1, false)]
 
 variable {N : UncertainNetwork}
 
-private theorem mem_compile {v : ℕ} :
-    v ∈ N.compile.zero :: (N.compile.observations ++ N.compile.others) ↔
-      (∃ x ∈ N.base.zero :: (N.base.observations ++ N.base.others), 2 * x = v) ∨
-        ∃ k < N.links.length, 2 * k + 1 = v := by
-  simp only [compile, base, List.mem_cons, List.mem_append, List.mem_map, List.mem_range]
-  constructor
-  · rintro (rfl | (⟨x, hx, rfl⟩ | ⟨k, hk, rfl⟩) | ⟨x, hx, rfl⟩)
-    · exact .inl ⟨_, .inl rfl, rfl⟩
-    · exact .inl ⟨x, .inr (.inl hx), rfl⟩
-    · exact .inr ⟨k, hk, rfl⟩
-    · exact .inl ⟨x, .inr (.inr hx), rfl⟩
-  · rintro (⟨x, rfl | hx | hx, rfl⟩ | ⟨k, hk, rfl⟩)
-    · exact .inl rfl
-    · exact .inr (.inl (.inl ⟨x, hx, rfl⟩))
-    · exact .inr (.inr ⟨x, hx, rfl⟩)
-    · exact .inr (.inl (.inr ⟨k, hk, rfl⟩))
-
 /-- The time-points of the new network. -/
 private noncomputable def points (N : UncertainNetwork) :
     N.base.Point ⊕ Fin N.links.length ≃ N.compile.Point :=
-  Equiv.ofBijective (Sum.elim (fun x => ⟨2 * x.val, mem_compile.mpr (.inl ⟨_, x.property, rfl⟩)⟩)
-    fun k => ⟨2 * k.val + 1, mem_compile.mpr (.inr ⟨_, k.isLt, rfl⟩)⟩) (by
-    constructor
-    · rintro (x | j) (y | k) h <;> have := congrArg Subtype.val h <;>
-        simp only [Sum.elim_inl, Sum.elim_inr] at this
-      · exact congrArg _ (Subtype.ext (by omega))
-      · omega
-      · omega
-      · exact congrArg _ (Fin.ext (by omega))
-    · rintro ⟨v, hv⟩
-      rcases mem_compile.mp hv with ⟨x, hx, rfl⟩ | ⟨k, hk, rfl⟩
-      · exact ⟨.inl ⟨x, hx⟩, rfl⟩
-      · exact ⟨.inr ⟨k, hk⟩, rfl⟩)
+  ConditionalNetwork.evenOdd N.base.zero N.base.observations N.base.others _
 
-@[simp] private theorem points_inl (x : N.base.Point) : (N.points (.inl x)).val = 2 * x.val := rfl
+private theorem points_inl (x : N.base.Point) : (N.points (.inl x)).val = 2 * x.val :=
+  ConditionalNetwork.evenOdd_inl x
 
-@[simp] private theorem points_inr (k : Fin N.links.length) :
-    (N.points (.inr k)).val = 2 * k.val + 1 := rfl
+private theorem points_inr (k : Fin N.links.length) :
+    (N.points (.inr k)).val = 2 * k.val + 1 := ConditionalNetwork.evenOdd_inr k
 
 /-- The propositions of the new network. -/
 private def props (N : UncertainNetwork) : Fin N.base.observations.length ⊕ Fin N.links.length ≃
@@ -334,10 +308,12 @@ private theorem obs_props (p : Fin N.base.observations.length ⊕ Fin N.links.le
     N.compile.obs (N.props p) = N.points (Sum.map N.base.obs id p) := by
   refine Subtype.ext ?_
   rcases p with p | k
-  · have hp : p.val < N.network.observations.length := p.isLt
+  · refine .trans ?_ (points_inl _).symm
+    have hp : p.val < N.network.observations.length := p.isLt
     change N.compile.observations[p.val]'_ = 2 * N.network.observations[p.val]
     simp [compile, hp]
-  · change N.compile.observations[N.network.observations.length + k.val]'_ = 2 * k.val + 1
+  · refine .trans ?_ (points_inr k).symm
+    change N.compile.observations[N.network.observations.length + k.val]'_ = 2 * k.val + 1
     simp [compile]
 
 section Correct
@@ -352,11 +328,13 @@ private theorem linkConstraints_iff {s : Fin N.compile.observations.length → B
       t (N.points (.inl ((N.toCSTNU K).tgt k))) = t (N.points (.inl ((N.toCSTNU K).act k))) +
         if s (N.props (.inr k)) then (N.toCSTNU K).lower k else (N.toCSTNU K).upper k := by
   have ha : ∀ x : N.compile.Point, x.val = 2 * N.links[k].source ↔
-      x = N.points (.inl ((N.toCSTNU K).act k)) := fun x => by rw [Subtype.ext_iff]; rfl
+      x = N.points (.inl ((N.toCSTNU K).act k)) := fun x => by
+    rw [Subtype.ext_iff, points_inl]; rfl
   have ht : ∀ x : N.compile.Point, x.val = 2 * N.links[k].target ↔
-      x = N.points (.inl ((N.toCSTNU K).tgt k)) := fun x => by rw [Subtype.ext_iff]; rfl
+      x = N.points (.inl ((N.toCSTNU K).tgt k)) := fun x => by
+    rw [Subtype.ext_iff, points_inl]; rfl
   have ho : ∀ x : N.compile.Point, x.val = 2 * k.val + 1 ↔ x = N.points (.inr k) :=
-    fun x => by rw [Subtype.ext_iff]; rfl
+    fun x => by rw [Subtype.ext_iff, points_inr]
   have hp : ∀ b, (∀ p b', (p.val, b') ∈ [(N.network.observations.length + k.val, b)] →
       s p = b') ↔ s (N.props (.inr k)) = b := fun b => by
     constructor
@@ -399,22 +377,12 @@ private theorem compile_meets_iff (hN : (N.toCSTNU K).WellFormed)
       · intro h p b hp
         exact h ⟨p.val, hp.2⟩ b hp.1
       · exact fun h p b hp => h _ b ⟨hp, p.isLt⟩
-    constructor
-    · intro h x y hx hy hs
-      obtain ⟨x | k, rfl⟩ := N.points.surjective x
-      · obtain ⟨y | k, rfl⟩ := N.points.surjective y
-        · exact h x y (by simpa using hx) (by simpa using hy) (hl.mpr hs)
-        · simp only [points_inr] at hy; omega
-      · simp only [points_inr] at hx; omega
-    · exact fun h x y hx hy hs => h (N.points (.inl x)) (N.points (.inl y)) (by simp [hx])
-        (by simp [hy]) (hl.mp hs)
+    refine .trans ?_ ConditionalNetwork.forall_even_iff.symm
+    exact forall₂_congr fun x y => forall₂_congr fun _ _ => imp_congr hl Iff.rfl
   · have key := fun k : Fin N.links.length =>
       linkConstraints_iff (K := K) (s := s) (t := t) k (Int.cast_le.mp (hN.lower_le_upper k))
-    refine (forall_congr' fun k => (key k).symm).trans ⟨fun h q hq => ?_, fun h k => ?_⟩
-    · obtain ⟨hlt, e⟩ := List.mem_zipIdx' (x := q.1) (i := q.2) hq
-      rw [e]
-      exact h ⟨q.2, hlt⟩
-    · exact h (N.links[k], k.val) (List.mem_zipIdx_iff_getElem?.mpr (by simp))
+    refine .trans ?_ List.forall_mem_zipIdx'.symm
+    exact (forall_congr' fun k => (key k).symm).trans Fin.forall_iff
 
 private theorem compile_iff (hN : (N.toCSTNU K).WellFormed) :
     N.compile ∈ ConditionalNetwork.dynamicallyConsistent K ↔
@@ -429,17 +397,14 @@ private theorem compile_iff (hN : (N.toCSTNU K).WellFormed) :
       N.props.symm.injective)
   refine (and_iff_right hn).trans (exists_congr fun h => ?_)
   rw [← CSTNU.toConditional_iff hN]
-  exact (CSTN.isDynamicallyConsistent_congr N.points N.props rfl obs_props
-    (compile_meets_iff hN)).symm
+  exact (CSTN.isDynamicallyConsistent_congr N.points N.props
+    (Subtype.ext (points_inl (N.base.toCSTN K).zero).symm) obs_props (compile_meets_iff hN)).symm
 
 end Correct
 
-/-- A network in which two propositions have the same observation. -/
-private def noNetwork : ConditionalNetwork := ⟨0, [0, 0], [], []⟩
-
 /-- The reduction. -/
 private def reduce (N : UncertainNetwork) : ConditionalNetwork :=
-  if N.isWellFormed then N.compile else noNetwork
+  if N.isWellFormed then N.compile else .sameObservation
 
 private theorem reduce_mem_iff (K : Type*) [CommRing K] [LinearOrder K] [IsStrictOrderedRing K]
     (N : UncertainNetwork) :
@@ -448,8 +413,8 @@ private theorem reduce_mem_iff (K : Type*) [CommRing K] [LinearOrder K] [IsStric
   split_ifs with h
   · have hN := isWellFormed_iff (K := K) |>.mp h
     exact (and_iff_right hN).trans (compile_iff hN).symm
-  · exact iff_of_false (fun hN => h (isWellFormed_iff.mpr hN.1)) fun hN => by
-      simpa [noNetwork] using hN.1
+  · exact iff_of_false (fun hN => h (isWellFormed_iff.mpr hN.1))
+      (ConditionalNetwork.sameObservation_notMem K)
 
 /-! ### Polynomial time -/
 
