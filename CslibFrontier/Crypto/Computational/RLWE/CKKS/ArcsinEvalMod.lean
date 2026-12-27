@@ -51,9 +51,9 @@ All results are deterministic worst-case analytic and canonical-embedding / decr
 for Taylor-based `arcsinPoly3` and `arcsinPoly5` post-composition with `ckksEvalMod`. Optimal
 minimax polynomial synthesis, arbitrary-degree `arcsin` series, sparse-secret bootstrapping beyond
 `ModRaise`'s `ℓ_∞` bound, RNS execution, computational security, and call-by-value runtime
-operation counts are out of scope. This module extends
-`CslibFrontier/Crypto/Computational/RLWE/CKKS/Bootstrap.lean` without modifying existing modules or
-`references.bib`.
+operation counts are out of scope. This module builds directly on
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/Bootstrap.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/CKKS/ModRaise.lean`.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -83,11 +83,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.scaledArcsinSin3_mod_approx_le`,
   `Cslib.Crypto.RLWE.CKKS.scaledArcsinSin5_mod_approx_le`: periodic modular-reduction remainders for
   arbitrary integer wraps `k : ℤ`.
-* `Cslib.Crypto.RLWE.CKKS.arcsin3_bound_lt_sin_bound`,
-  `Cslib.Crypto.RLWE.CKKS.arcsin5_bound_lt_arcsin3_bound`,
-  `Cslib.Crypto.RLWE.CKKS.scaledArcsin3_bound_lt_sin_bound`,
+* `Cslib.Crypto.RLWE.CKKS.scaledArcsin3_bound_lt_sin_bound`,
   `Cslib.Crypto.RLWE.CKKS.scaledArcsin5_bound_lt_arcsin3_bound`: strict improvements over the cubic
-  `scaledSin` remainder bound on `0 < |θ| ≤ 1` and `2 * π * B_v ≤ q₀`.
+  `scaledSin` remainder bound on `0 < B_v` and `2 * π * B_v ≤ q₀`.
 * `Cslib.Crypto.RLWE.CKKS.abs_arcsinPoly3_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.abs_arcsinPoly5_sub_le`: Lipschitz error-propagation bounds on `[-M, M]`.
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly3_phase_and_error_le`,
@@ -271,36 +269,35 @@ private theorem scaled_mod_approx_le_of_bound (p : ℝ → ℝ) (k : ℕ) {C q�
 /-- Periodic quintic modular-reduction bound for `scaledArcsinSin3` on any integer wrap `k : ℤ`. -/
 theorem scaledArcsinSin3_mod_approx_le {q₀ : ℝ} (hq₀ : q₀ ≠ 0) (x : ℝ) (k : ℤ) :
     |scaledArcsinSin3 q₀ x - (x - (k : ℝ) * q₀)| ≤
-      (3 / 40 : ℝ) * (2 * Real.pi) ^ 4 * |x - (k : ℝ) * q₀| ^ 5 / |q₀| ^ 4 :=
-  scaled_mod_approx_le_of_bound arcsinPoly3 4 hq₀ abs_arcsinPoly3_sin_sub_le x k
+      (3 / 40 : ℝ) * (2 * Real.pi) ^ 4 * |x - (k : ℝ) * q₀| ^ 5 / q₀ ^ 4 := by
+  rw [← (by decide : Even 4).pow_abs q₀]
+  exact scaled_mod_approx_le_of_bound arcsinPoly3 4 hq₀ abs_arcsinPoly3_sin_sub_le x k
 
 /-- Periodic septic modular-reduction bound for `scaledArcsinSin5` on any integer wrap `k : ℤ`. -/
 theorem scaledArcsinSin5_mod_approx_le {q₀ : ℝ} (hq₀ : q₀ ≠ 0) (x : ℝ) (k : ℤ) :
     |scaledArcsinSin5 q₀ x - (x - (k : ℝ) * q₀)| ≤
-      (5 / 112 : ℝ) * (2 * Real.pi) ^ 6 * |x - (k : ℝ) * q₀| ^ 7 / |q₀| ^ 6 :=
-  scaled_mod_approx_le_of_bound arcsinPoly5 6 hq₀ abs_arcsinPoly5_sin_sub_le x k
+      (5 / 112 : ℝ) * (2 * Real.pi) ^ 6 * |x - (k : ℝ) * q₀| ^ 7 / q₀ ^ 6 := by
+  rw [← (by decide : Even 6).pow_abs q₀]
+  exact scaled_mod_approx_le_of_bound arcsinPoly5 6 hq₀ abs_arcsinPoly5_sin_sub_le x k
 
-/-- Strict improvement of the quintic `arcsinPoly3 ∘ sin` remainder bound over the cubic `sin`
-remainder bound `(1 / 6) * |θ| ^ 3` on `0 < |θ| ≤ 1`. -/
-theorem arcsin3_bound_lt_sin_bound {θ : ℝ} (h0 : 0 < |θ|) (h1 : |θ| ≤ 1) :
+private theorem arcsin3_bound_lt_sin_bound {θ : ℝ} (h0 : 0 < |θ|) (h1 : |θ| ≤ 1) :
     (3 / 40 : ℝ) * |θ| ^ 5 < (1 / 6 : ℝ) * |θ| ^ 3 := by
   have hsq : |θ| ^ 2 ≤ 1 := by nlinarith
   have hpos : 0 < |θ| ^ 3 := pow_pos h0 3
   nlinarith [show |θ| ^ 5 = |θ| ^ 2 * |θ| ^ 3 by ring]
 
-/-- Strict improvement of the septic `arcsinPoly5 ∘ sin` remainder bound over the quintic
-`arcsinPoly3 ∘ sin` remainder bound on `0 < |θ| ≤ 1`. -/
-theorem arcsin5_bound_lt_arcsin3_bound {θ : ℝ} (h0 : 0 < |θ|) (h1 : |θ| ≤ 1) :
+private theorem arcsin5_bound_lt_arcsin3_bound {θ : ℝ} (h0 : 0 < |θ|) (h1 : |θ| ≤ 1) :
     (5 / 112 : ℝ) * |θ| ^ 7 < (3 / 40 : ℝ) * |θ| ^ 5 := by
   have hsq : |θ| ^ 2 ≤ 1 := by nlinarith
   have hpos : 0 < |θ| ^ 5 := pow_pos h0 5
   nlinarith [show |θ| ^ 7 = |θ| ^ 2 * |θ| ^ 5 by ring]
 
 private theorem scaled_bound_lt_of_unit {q₀ B_v C₁ C₂ : ℝ} {k₁ k₂ : ℕ}
-    (hq₀ : 0 < q₀) (hBv : 0 < B_v) (hθ : 2 * Real.pi * B_v ≤ q₀)
+    (hBv : 0 < B_v) (hθ : 2 * Real.pi * B_v ≤ q₀)
     (hcmp : ∀ {θ : ℝ}, 0 < |θ| → |θ| ≤ 1 → C₁ * |θ| ^ (k₁ + 1) < C₂ * |θ| ^ (k₂ + 1)) :
     C₁ * (2 * Real.pi) ^ k₁ * B_v ^ (k₁ + 1) / q₀ ^ k₁ <
       C₂ * (2 * Real.pi) ^ k₂ * B_v ^ (k₂ + 1) / q₀ ^ k₂ := by
+  have hq₀ : 0 < q₀ := (mul_pos Real.two_pi_pos hBv).trans_le hθ
   have hpos : 0 < 2 * Real.pi * B_v / q₀ := by positivity
   have hmul := mul_lt_mul_of_pos_left
     (hcmp (by rwa [abs_of_pos hpos]) (by rwa [abs_of_pos hpos, div_le_one hq₀]))
@@ -314,22 +311,22 @@ private theorem scaled_bound_lt_of_unit {q₀ B_v C₁ C₂ : ℝ} {k₁ k₂ : 
   rwa [hrew C₁ k₁, hrew C₂ k₂]
 
 /-- Strict improvement of `scaledArcsinSin3`'s quintic modular-reduction bound over `scaledSin`'s
-cubic bound when `0 < q₀`, `0 < B_v`, and `2 * π * B_v ≤ q₀`. -/
-theorem scaledArcsin3_bound_lt_sin_bound {q₀ B_v : ℝ} (hq₀ : 0 < q₀) (hBv : 0 < B_v)
+cubic bound when `0 < B_v` and `2 * π * B_v ≤ q₀`. -/
+theorem scaledArcsin3_bound_lt_sin_bound {q₀ B_v : ℝ} (hBv : 0 < B_v)
     (hθ : 2 * Real.pi * B_v ≤ q₀) :
     (3 / 40 : ℝ) * (2 * Real.pi) ^ 4 * B_v ^ 5 / q₀ ^ 4 <
       (2 * Real.pi ^ 2 / (3 * q₀ ^ 2)) * B_v ^ 3 := by
   rw [show (2 * Real.pi ^ 2 / (3 * q₀ ^ 2)) * B_v ^ 3 =
     (1 / 6 : ℝ) * (2 * Real.pi) ^ 2 * B_v ^ 3 / q₀ ^ 2 by ring]
-  exact scaled_bound_lt_of_unit hq₀ hBv hθ arcsin3_bound_lt_sin_bound
+  exact scaled_bound_lt_of_unit hBv hθ arcsin3_bound_lt_sin_bound
 
 /-- Strict improvement of `scaledArcsinSin5`'s septic modular-reduction bound over
-`scaledArcsinSin3`'s quintic bound when `0 < q₀`, `0 < B_v`, and `2 * π * B_v ≤ q₀`. -/
-theorem scaledArcsin5_bound_lt_arcsin3_bound {q₀ B_v : ℝ} (hq₀ : 0 < q₀) (hBv : 0 < B_v)
+`scaledArcsinSin3`'s quintic bound when `0 < B_v` and `2 * π * B_v ≤ q₀`. -/
+theorem scaledArcsin5_bound_lt_arcsin3_bound {q₀ B_v : ℝ} (hBv : 0 < B_v)
     (hθ : 2 * Real.pi * B_v ≤ q₀) :
     (5 / 112 : ℝ) * (2 * Real.pi) ^ 6 * B_v ^ 7 / q₀ ^ 6 <
       (3 / 40 : ℝ) * (2 * Real.pi) ^ 4 * B_v ^ 5 / q₀ ^ 4 :=
-  scaled_bound_lt_of_unit hq₀ hBv hθ arcsin5_bound_lt_arcsin3_bound
+  scaled_bound_lt_of_unit hBv hθ arcsin5_bound_lt_arcsin3_bound
 
 /-- Lipschitz error-propagation bound for `arcsinPoly3` on `[-M, M]`. -/
 theorem abs_arcsinPoly3_sub_le {u u' M : ℝ} (hu : |u| ≤ M) (hu' : |u'| ≤ M) :
@@ -1405,8 +1402,8 @@ private example :
   have htot : (6 : ℝ) / 2 ^ 67 + (2 : ℝ) ^ 245 / (2 ^ 180 * 2 ^ 67) < 1 / 3 := by norm_num
   have hBv : 2 * 2 ^ 67 < q₀ := by norm_num [q₀]
   refine ⟨Nat.cast_lt.mp ((by norm_num [q₀] : (q₀ : ℝ) < (2 : ℝ) ^ 249).trans hq1),
-    scaledArcsin5_bound_lt_arcsin3_bound (by positivity) (by positivity) hθ,
-    scaledArcsin3_bound_lt_sin_bound (by positivity) (by positivity) hθ, fun j => ?_, fun j => ?_⟩
+    scaledArcsin5_bound_lt_arcsin3_bound (by positivity) hθ,
+    scaledArcsin3_bound_lt_sin_bound (by positivity) hθ, fun j => ?_, fun j => ?_⟩
   · exact (decrypt_ckksArcsinBootstrap3_error_le (b := 2) (s := 0) (r := 17) (ℓ_out := 1)
       hBv P s_key (mkKeys 23) (hkeys 23) (mkDiags 23) arcsinChebCoeffs
       (by positivity) (by positivity) (by positivity) hK (hdiags 23) arcsinCheb_approx ct_in v_in
