@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNorm
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.LogisticRegression
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSort
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SigmoidApprox
@@ -78,6 +79,10 @@ Exercises the CKKS API on concrete parameters:
    (`section SlotArgmaxWitnesses`): exercises `decrypt_ckksSlotMax_error_le`,
    `decrypt_ckksSlotArgmax_error_le`, and `decrypt_ckksSlotArgmaxSelect_error_le` with `< 1 / 4`
    slot error on a unique winner (`i* = 1`, `γ = 3 / 8`), reusing `Pow2ErrCfg 3`.
+11. Concrete `m = 2` (`2`-feature, `2`-sample, `2`-step) encrypted mini-batch logistic
+   regression witness (`section LogisticRegressionWitnesses`): exercises
+   `decrypt_ckksLogRegGD_error_le` with `< 1 / 10` error against exact `logRegGD` and strict
+   weight sign separation (`0 < wT 0 ∧ wT 1 < 0`), reusing `dyadicParams` and `Pow2ErrCfg 2`.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -4389,5 +4394,213 @@ private example :
     exact lt_of_le_of_lt (hb.trans (add_le_add (hdiv hEsel) le_rfl)) (by norm_num)
 
 end SlotArgmaxWitnesses
+
+section LogisticRegressionWitnesses
+
+private theorem logReg_sig_le {ℓ : ℕ} (hℓ : ℓ ≤ 8) {B_z E_z : ℝ}
+    (hBz0 : 0 ≤ B_z) (hBz : B_z ≤ 1 / 2) (hEz0 : 0 ≤ E_z) (hEz : E_z ≤ 10 ^ 7) :
+    0 ≤ ckksSigmoidErr dyadicParams 1 1 (1 / 2) B_z (1 / 10) (ℓ + 2) E_z ∧
+      ckksSigmoidErr dyadicParams 1 1 (1 / 2) B_z (1 / 10) (ℓ + 2) E_z ≤ E_z / 2 + 7000 := by
+  dsimp only [ckksSigmoidErr, ckksScaledSigmoidErr, ckksExpErr, expBaseErr, repeatSquareErr,
+    ckksInvErr, ckksInvLoopErr]
+  simp only [Nat.zero_add, Nat.add_zero, pow_one, expApprox,
+    show (∏ i : Fin 1, (1 + (1 / 10 : ℝ) ^ (2 ^ i.val))) = 1 + 1 / 10 by norm_num]
+  have hb := pow2_linCombErr_le dyadicCfg (ℓ := ℓ + 2 + 1 + 1 + 1 + 1)
+    (fun _ : Fin 1 => (1 : ℝ) / 2) hBz0 hEz0
+  norm_num [dyadicCfg] at hb
+  generalize linCombErr dyadicParams (ℓ + 2 + 1 + 1 + 1 + 1) _ B_z E_z = E_b at hb ⊢
+  have he := dyadic_mulRescaleErr_le (ℓ := ℓ + 2 + 1 + 1 + 1) (by omega)
+    (M₁ := 1 + B_z / 2) (M₂ := 1 + B_z / 2) (E₁ := E_b + 1 / 2) (E₂ := E_b + 1 / 2)
+    (by linarith) (by linarith) (by linarith [hb.1]) (by linarith [hb.1])
+  generalize mulRescaleErr dyadicParams (ℓ + 2 + 1 + 1 + 1) _ _ _ _ = E_e at he ⊢
+  have he_sq : (E_b + 1 / 2) * (E_b + 1 / 2) ≤ 26000 * 2 ^ 30 := by nlinarith [hb.2, hEz]
+  have he_ub : E_e ≤ (13 / 10 : ℝ) * E_z + 26100 := by
+    nlinarith [he.2, he_sq, hb.1, hb.2, hBz0, hBz]
+  have hcd := pow2_linCombErr_le dyadicCfg (ℓ := ℓ + 2 + 1 + 1) ![(1 / 2 : ℝ)]
+    (M := 1 + (1 + B_z / 2) ^ 2) (E := 1 / 2 + E_e) (by positivity) (by linarith [he.1])
+  norm_num [dyadicCfg] at hcd
+  generalize linCombErr dyadicParams (ℓ + 2 + 1 + 1) _ _ _ = E_cd at hcd ⊢
+  have hcd_ub : E_cd ≤ (51 / 100 : ℝ) * E_e + 13 := by nlinarith [hcd.2, hBz0, hBz, he.1]
+  have hi := dyadic_mulRescaleErr_le (ℓ := ℓ + 2 + 1) (by omega) (M₁ := 1) (M₂ := 1 + 1 / 10)
+    (E₁ := 1 / 2) (E₂ := 1 / 2 + (1 / 2 + E_cd)) (by norm_num) (by norm_num) (by norm_num)
+    (by linarith [hcd.1])
+  generalize mulRescaleErr dyadicParams (ℓ + 2 + 1) _ _ _ _ = E_i at hi ⊢
+  have hp := pow2_linCombErr_le dyadicCfg (ℓ := ℓ + 2) ![(1 / 2 : ℝ)]
+    (M := 1 + 1 / 10) (E := E_i) (by norm_num) hi.1
+  norm_num [dyadicCfg] at hp
+  rw [show (1 : ℝ) + 1 / 10 = 11 / 10 by norm_num]
+  exact ⟨hp.1, by linarith [hp.2, hi.2, hcd.1, hcd_ub, he.1, he_ub, hEz0]⟩
+
+private theorem logReg_step_le {ℓ : ℕ} (hℓ : ℓ ≤ 8) {B_w B_z E_w : ℝ}
+    (hBw0 : 0 ≤ B_w) (hBw : B_w ≤ 1) (hBz0 : 0 ≤ B_z) (hBz : B_z ≤ 1 / 2)
+    (hEw0 : 0 ≤ E_w) (hEw : E_w ≤ 2 * 10 ^ 6) :
+    0 ≤ ckksLogRegStepErr dyadicParams 2 1 1 (1 / 2) (1 / 2) B_w (1 / 4) 1 B_z (1 / 10)
+        ℓ E_w 6 6 ∧
+      ckksLogRegStepErr dyadicParams 2 1 1 (1 / 2) (1 / 2) B_w (1 / 4) 1 B_z (1 / 10)
+        ℓ E_w 6 6 ≤ (3 / 2) * E_w + 105100 := by
+  dsimp only [ckksLogRegStepErr, ckksTotalSumsErr]
+  simp only [ite_eq_right (by decide : 2 ≠ 0), ite_eq_right (by decide : 1 ≠ 0), Nat.cast_ofNat,
+    Fin.prod_univ_one, Fin.val_zero, pow_zero, pow_one]
+  have hpr := dyadic_mulRescaleErr_le (ℓ := ℓ + 1 + 1 + 5) (by omega)
+    (M₁ := B_w) (M₂ := 1 / 4) (E₁ := E_w) (E₂ := 6) hBw0 (by norm_num) hEw0 (by norm_num)
+  generalize mulRescaleErr dyadicParams (ℓ + 1 + 1 + 5) B_w (1 / 4) E_w 6 = E_pr at hpr ⊢
+  set E_z := (2 : ℝ) ^ (2 - 1) * E_pr + ((2 ^ (2 - 1) - 1 : ℕ) : ℝ) * (((2 ^ 2 : ℕ) : ℝ) *
+    ((dyadicParams.ksLen (ℓ + 1 + 1 + 5) * 2 ^ 2 * (2 ^ dyadicParams.b - 1) *
+      dyadicParams.kskBound : ℕ) : ℝ))
+  have hz : 0 ≤ E_z ∧ E_z ≤ E_w + 802066 :=
+    ⟨add_nonneg (mul_nonneg (by positivity) hpr.1) (by positivity), by
+      have hks : (((4 + 3 * (ℓ + 1 + 1 + 5)) * 4 * (2 ^ 10 - 1) * 1 : ℕ) : ℝ) ≤ 200508 := by
+        exact_mod_cast (by omega)
+      dsimp only [E_z, dyadicParams] at hpr ⊢
+      norm_num at hks hpr ⊢
+      linarith [hpr.2, hks, hBw, hEw0, hEw]⟩
+  have hsig := logReg_sig_le hℓ hBz0 hBz hz.1 (by linarith [hz.2])
+  generalize ckksSigmoidErr dyadicParams 1 1 (1 / 2) B_z (1 / 10) (ℓ + 2) E_z = E_p at hsig ⊢
+  have hw := dyadic_dropLevelsErr_le (ℓ := ℓ) 8 hBw0 hEw0 (by linarith)
+  have hy := dyadic_dropLevelsErr_le (ℓ := ℓ + 2) 6 (M := 1) (E := 6)
+    (by norm_num) (by norm_num) (by norm_num)
+  have hx := dyadic_dropLevelsErr_le (ℓ := ℓ + 2) 6 (M := 1 / 4) (E := 6)
+    (by norm_num) (by norm_num) (by norm_num)
+  norm_num at hw hy hx
+  generalize dropLevelsErr dyadicParams 1 (1 + 1 + 4) (ℓ + 2) 6 = E_y at hy ⊢
+  generalize dropLevelsErr dyadicParams (1 / 4) (1 + 1 + 4) (ℓ + 2) 6 = E_x at hx ⊢
+  have hg := dyadic_mulRescaleErr_le (ℓ := ℓ + 1) (by omega)
+    (M₁ := |(1 / 2 : ℝ)| * (1 + 1 / 10) + 1) (M₂ := 1 / 4) (E₁ := E_p + E_y) (E₂ := E_x)
+    (by norm_num) (by norm_num) (by linarith [hsig.1, hy.1]) hx.1
+  generalize mulRescaleErr dyadicParams (ℓ + 1) _ _ _ _ = E_g at hg ⊢
+  have hu := pow2_linCombErr_le dyadicCfg (ℓ := ℓ) (fun _ : Fin 2 => -(1 / 2 : ℝ) / 2)
+    (M := (|(1 / 2 : ℝ)| * (1 + 1 / 10) + 1) * (1 / 4)) (E := E_g) (by norm_num) hg.1
+  norm_num [dyadicCfg] at hu hg
+  rw [show (fun _ : Fin 2 => -(1 / 2 : ℝ) / 2) = (fun _ => -(1 / 4 : ℝ)) by funext _; norm_num,
+    show (|(1 / 2 : ℝ)| * (1 + 1 / 10) + 1) * (1 / 4) = 31 / 80 by norm_num]
+  exact ⟨add_nonneg hw.1 hu.1, by nlinarith [hw.2, hu.2, hg.1, hg.2, hsig.1, hsig.2, hz.2, hy.2,
+    hx.1, hx.2, hBw]⟩
+
+private theorem logReg_w1_bounds :
+    let bz : ℝ := ((2 ^ 2 / 2 : ℕ) : ℝ) * ((0 + ((2 - 1 : ℕ) : ℝ) * (|(1 / 2 : ℝ)| *
+      (|(1 / 2 : ℝ)| * ∏ i : Fin 1, (1 + (1 / 10 : ℝ) ^ (2 ^ i.val)) + 1) * (1 / 4))) * (1 / 4))
+    bz ≤ 1 / 8 ∧
+      (∀ z : ℝ, |z| ≤ bz → |1 - (1 / 2 : ℝ) * (1 + expApprox 1 (-z))| ≤ 1 / 10) ∧
+      ckksLogRegGDErr dyadicParams 2 1 1 (1 / 2) (1 / 2) 0 (1 / 4) 1 (1 / 10) 2 0 6 6 6 <
+        (2 : ℝ) ^ 25 ∧
+      logRegGDDrift (2 ^ 2 / 2) 2 2 (1 / 2) (1 / 4) (sigmoidUniformErr 1 1 (1 / 10) bz) <
+        1 / 20 := by
+  intro bz
+  have hbz : bz ≤ 1 / 8 := by norm_num [bz, Fin.prod_univ_one]
+  have hM_y (z : ℝ) (hz : |z| ≤ bz) : |1 - (1 / 2 : ℝ) * (1 + expApprox 1 (-z))| ≤ 1 / 10 := by
+    have hzb := abs_le.mp (hz.trans hbz)
+    rw [abs_le]
+    dsimp only [expApprox]
+    constructor <;> nlinarith [hzb.1, hzb.2, sq_nonneg z]
+  exact ⟨hbz, hM_y, by
+    obtain ⟨hnn0, hs0⟩ := logReg_step_le (ℓ := 8) (by decide) (B_w := 0) (B_z := 0) (E_w := 6)
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    obtain ⟨_, hs1⟩ := logReg_step_le (ℓ := 0) (by decide) (B_z := bz)
+      (B_w := 0 + (1 : ℝ) * (|(1 / 2 : ℝ)| * (|(1 / 2 : ℝ)| * (1 + (1 / 10 : ℝ) ^ (2 ^ 0)) + 1) *
+        (1 / 4)))
+      (E_w := ckksLogRegStepErr dyadicParams 2 1 1 (1 / 2) (1 / 2) 0 (1 / 4) 1 0 (1 / 10) 8 6 6 6)
+      (by norm_num) (by norm_num) (by norm_num [bz]) (hbz.trans (by norm_num)) hnn0 (by linarith)
+    simp only [ckksLogRegGDErr, dyadicParams, bz, ite_eq_right (by decide : 2 ≠ 0),
+      Fin.prod_univ_one, Fin.val_zero, pow_zero, Nat.cast_zero, zero_mul, add_zero, Nat.cast_one,
+      one_mul, mul_zero] at hs0 hs1 ⊢
+    norm_num at hs0 hs1 ⊢
+    linarith, by
+    have he1 := (Real.exp_le_exp.mpr (hbz.trans (by norm_num : (1 / 8 : ℝ) ≤ 1))).trans
+      (by linarith [Real.exp_one_lt_d9] : Real.exp 1 ≤ 3)
+    have hmul := mul_le_mul he1 (pow_le_pow_left₀ (by norm_num [bz]) hbz 2) (sq_nonneg bz)
+      (by norm_num)
+    dsimp only [logRegGDDrift, logRegLipFactor, sigmoidUniformErr]
+    norm_num at hmul ⊢
+    linarith⟩
+
+-- Closed `m = 2` (`2` features/slots), `n_b = 2` encrypted samples
+-- `x_0 = ![1 / 4, 0], y_0 = 1`, `x_1 = ![-1 / 4, 1 / 4], y_1 = 0`, `T = 2` encrypted GD steps at
+-- `r_exp = 1, r_inv = 1, c = 1 / 2, η = 1 / 2, w_0 = ![0, 0]` (`16` levels total), reusing
+-- `dyadicParams` / `dyadicKey` / `dyadicMask` / `dyadicErr` / `dyadicRlk` / `dyadicRotKeys`,
+-- proving decryption error `< 1 / 10` against exact `logRegGD` and strict sign separation
+-- `0 < w_T 0 ∧ w_T 1 < 0`.
+private example :
+    let P := dyadicParams
+    let x0 : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then 1 / 4 else 0
+    let x1 : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then -1 / 4 else 1 / 4
+    let X : Fin 2 → Fin 2 → Fin (2 ^ 2 / 2) → ℝ := fun _ b => if b.val = 0 then x0 else x1
+    let y : Fin 2 → Fin 2 → ℝ := fun _ b => if b.val = 0 then 1 else 0
+    let w0 : Fin (2 ^ 2 / 2) → ℝ := fun _ => 0
+    let mkCt (k : ℕ) (u : Fin (2 ^ 2 / 2) → ℂ) : Ciphertext (2 ^ 2) (P.q k) :=
+      encrypt (castPoly dyadicKey) (dyadicMask k)
+        (encode (m := 2) (by decide) (P.Δ k) u) dyadicErr
+    let ct_X : (t : Fin 2) → Fin 2 →
+        Ciphertext (2 ^ 2) (P.q (0 + (2 - t.val) * (1 + 1 + 6))) :=
+      fun t b => mkCt _ (fun j => (X t b j : ℂ))
+    let ct_y : (t : Fin 2) → Fin 2 →
+        Ciphertext (2 ^ 2) (P.q (0 + (2 - t.val) * (1 + 1 + 6))) :=
+      fun t b => mkCt _ (fun _ => (y t b : ℂ))
+    let ct_w : Ciphertext (2 ^ 2) (P.q (0 + 2 * (1 + 1 + 6))) :=
+      mkCt _ (fun j => (w0 j : ℂ))
+    let wT := logRegGD 2 (1 / 2) X y w0
+    0 < wT ⟨0, by decide⟩ ∧ wT ⟨1, by decide⟩ < 0 ∧
+      ∀ j : Fin (2 ^ 2 / 2),
+        ‖decrypt (pow_ne_zero 2 two_ne_zero) (P.Δ 0) (castPoly dyadicKey)
+          (ckksLogRegGD P dyadicRlk dyadicRotKeys 1 1 (1 / 2) (1 / 2) 2 0 ct_X ct_y ct_w) j -
+          (wT j : ℂ)‖ < 1 / 10 := by
+  intro P x0 x1 X y w0 mkCt ct_X ct_y ct_w wT
+  have hrot (k : ℕ) (r : Fin (2 - 1)) : ∃ e_r,
+      IsKSK P.b (castPoly (q := P.q k) dyadicKey)
+        (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 2))
+          (odd_powMod_five 2 (2 ^ r.val)) (castPoly (q := P.q k) dyadicKey))
+        (dyadicRotKeys k r) e_r ∧ ∀ j i, |(e_r j).coeffs i| ≤ P.kskBound :=
+    ⟨fun _ => dyadicErr, isKSK_kskEncrypt _ _ _ _ _, fun _ => abs_dyadicErr_le⟩
+  have hX (t b : Fin 2) (j : Fin (2 ^ 2 / 2)) : |X t b j| ≤ (1 / 4 : ℝ) := by
+    fin_cases t <;> fin_cases b <;> fin_cases j <;> norm_num [X, x0, x1]
+  have hy (t b : Fin 2) : |y t b| ≤ (1 : ℝ) := by fin_cases t <;> fin_cases b <;> norm_num [y]
+  obtain ⟨hbz, hM_y, hE_lt, hdrift_lt⟩ := logReg_w1_bounds
+  have hana_j (j : Fin (2 ^ 2 / 2)) := abs_logRegGDApprox_sub_logRegGD_le (r_exp := 1) (r_inv := 1)
+    (c := 1 / 2) (η := 1 / 2) (B_w0 := 0) (B_X := 1 / 4) (B_y := 1) (M_y := 1 / 10) 2 X y w0
+    (fun _ _ _ => by simp [w0]) hX hy (fun _ _ _ => by norm_num) (fun _ _ => hM_y)
+    (fun _ _ => hbz.trans (by norm_num)) j
+  have hsign : 0 < wT ⟨0, by decide⟩ ∧ wT ⟨1, by decide⟩ < 0 := by
+    have ha : (1 / 10 : ℝ) < logRegGDApprox 1 1 (1 / 2) 2 (1 / 2) X y w0 ⟨0, by decide⟩ ∧
+        logRegGDApprox 1 1 (1 / 2) 2 (1 / 2) X y w0 ⟨1, by decide⟩ < -(1 / 20 : ℝ) := by
+      simp [logRegGDApprox, logRegStepApprox, sigmoidApprox, expApprox, invApprox,
+        Fin.sum_univ_two, X, x0, x1, y, w0]
+      norm_num
+    have h0 := abs_lt.mp ((hana_j ⟨0, by decide⟩).trans_lt hdrift_lt)
+    have h1 := abs_lt.mp ((hana_j ⟨1, by decide⟩).trans_lt hdrift_lt)
+    exact ⟨by linarith [h0.1, ha.1], by linarith [h1.2, ha.2]⟩
+  refine ⟨hsign.1, hsign.2, fun j => ?_⟩
+  have hdec := decrypt_ckksLogRegGD_error_le (r_exp := 1) (r_inv := 1) (T := 2) (ℓ := 0)
+    (rotKeys := dyadicRotKeys) P (1 / 2) (1 / 2) ct_X ct_y ct_w
+    (fun t b => encode (m := 2) (by decide) (P.Δ (0 + (2 - t.val) * (1 + 1 + 6)))
+      (fun i => (X t b i : ℂ)) + dyadicErr)
+    (fun t b => encode (m := 2) (by decide) (P.Δ (0 + (2 - t.val) * (1 + 1 + 6)))
+      (fun _ => (y t b : ℂ)) + dyadicErr)
+    (encode (m := 2) (by decide) (P.Δ (0 + 2 * (1 + 1 + 6))) (fun i => (w0 i : ℂ)) + dyadicErr)
+    X y w0
+    (fun _ h => by omega) (fun _ _ => dyadicRlk_valid)
+    (by
+      intro _ _ _ t r
+      generalize 0 + (2 - 1 - t.val) * (1 + 1 + 6) + (1 + 1 + 5) = k
+      exact hrot k r)
+    (phase_encrypt _ _ _ _) (fun _ _ => phase_encrypt _ _ _ _) (fun _ _ => phase_encrypt _ _ _ _)
+    (fun _ => by simp [w0]) hX hy (fun _ _ _ => by norm_num) (fun _ _ => hM_y)
+    (fun _ _ => hbz.trans (by norm_num))
+    (dyadicEncode_err_le (0 + 2 * (1 + 1 + 6)) _ dyadicErr abs_dyadicErr_le)
+    (fun t b => dyadicEncode_err_le (0 + (2 - t.val) * (1 + 1 + 6)) _ dyadicErr abs_dyadicErr_le)
+    (fun t b => dyadicEncode_err_le (0 + (2 - t.val) * (1 + 1 + 6)) _ dyadicErr abs_dyadicErr_le)
+    (by
+      have hB : (if (2 : ℕ) = 0 then (0 : ℝ) else 0 + (2 : ℝ) * (|(1 / 2 : ℝ)| *
+          (|(1 / 2 : ℝ)| * ∏ i : Fin 1, (1 + (1 / 10 : ℝ) ^ (2 ^ i.val)) + 1) * (1 / 4))) ≤ 1 := by
+        norm_num [Fin.prod_univ_one]
+      have hnw1 := dyadic_nowrap_one (hE_lt.trans (by norm_num : (2 : ℝ) ^ 25 < 2 ^ 26))
+      exact (add_le_add_left (mul_le_mul_of_nonneg_left hB (P.Δ_pos 0).le) _).trans_lt
+        (by simpa only [mul_one] using hnw1)) j
+  have hΔ : P.Δ 0 = 2 ^ 30 := rfl
+  rw [hΔ] at hdec
+  exact hdec.trans_lt (by
+    dsimp only [P]
+    norm_num [Fin.prod_univ_one] at hE_lt hdrift_lt ⊢
+    linarith)
+
+end LogisticRegressionWitnesses
 
 end CslibFrontierTests.Crypto.CKKS
