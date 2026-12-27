@@ -9,6 +9,7 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.HarmonicFit
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.PitchError
 
 /-!
 # The analysis of the IMBE speech coder
@@ -54,3 +55,44 @@ register_result "imbe-harmonic-fit" where
     an arbitrary sequence, so the transform (29) of the speech is not used. The estimation of \
     the pitch, the threshold for the voicing measure and the estimation of the spectral \
     amplitudes that are coded are not included."
+
+register_result "imbe-pitch-error" where
+  title := "The pitch error function of the Project 25 IMBE vocoder"
+  topic := "signal processing"
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "The error function, equations (5) to (8)",
+      locator := "Section 5.1.1, p. 12" }
+  ]
+  theorems := [
+    Cslib.IMBE.integral_pitchResidual,
+    Cslib.IMBE.integral_pitchScale,
+    Cslib.IMBE.isLeast_pitchResidual
+  ]
+  corollaries := [
+    Cslib.IMBE.pitchResidual_two_mul,
+    Cslib.IMBE.pitchError_const_mul
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked the \
+    definitions, all registered statements and the entry against the page image of Section 5.1.1, \
+    and tested them numerically with the window of Annex B: in full at commit 54420df6431c, and \
+    the later changes at commit 394a77f5eed9. Records: \
+    https://github.com/cslib-community/cslib-frontier/pull/23428#issuecomment-8128247578 and \
+    https://github.com/cslib-community/cslib-frontier/pull/23428#issuecomment-8128267835"
+  scope := "The standard gives the formula; the theorems are not in it. Periods are counted in \
+    half samples, and the speech after the low-pass filter (9) is an arbitrary sequence. The \
+    standard lists the window for the times -150 to 150 only. The definitions take a window on \
+    all integers, and the results on whole periods assume that it is zero at the other times. \
+    The first two theorems give the means of the numerator and the denominator of (5) for \
+    samples of equal mean square whose products have mean zero, and a window normalized as in \
+    (6). The two means are equal for every period. This says nothing about the mean of the \
+    quotient. The third says that the numerator is the least weighted squared error of a signal \
+    with the given period. It assumes a whole number of samples as period, all multiples of the \
+    period in place of those up to 150 samples, and a window that gives equal weight to all \
+    residue classes modulo the period. The window of the standard satisfies the last condition \
+    only approximately. The first corollary has the numerator without that condition, and the \
+    second says that the error function does not depend on the loudness of the speech. The \
+    filter, the values of the window and the tracking of the pitch over the frames are not \
+    included."
