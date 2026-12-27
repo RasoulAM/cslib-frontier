@@ -196,17 +196,6 @@ private theorem totalSumsCt_phase_zero {m q : ℕ} (b ℓ : ℕ) (ct : Ciphertex
         ih (fun r => rk r.castSucc) (fun r => rs r.castSucc)]
       simp only [totalSumsPoly, map_add, mapPoly_galoisAutomorph, galoisAutomorph_powMod_five]
 
-private theorem foldl_eq_totalSumsCt {m q : ℕ} (b ℓ : ℕ) :
-    ∀ (k : ℕ) (rk : Fin k → KeySwitchKey (2 ^ m) q ℓ) (ct : Ciphertext (2 ^ m) q),
-      Fin.foldl k (fun acc r => acc + automorphKeySwitch b ℓ (5 ^ (2 ^ r.val))
-        (Odd.pow odd_five) (rk r) acc) ct = totalSumsCt b ℓ rk ct
-  | 0, _, _ => rfl
-  | k + 1, rk, ct => by
-      rw [Fin.foldl_succ_last]
-      simp only [Fin.val_castSucc, Fin.val_last]
-      rw [foldl_eq_totalSumsCt b ℓ k (fun r => rk r.castSucc) ct,
-        totalSumsCt, materializeCiphertext_eq, rotStep_of_ne_zero b ℓ (Nat.two_pow_pos k).ne']
-
 private theorem ckksTotalSums_collective_phase {m q n b ℓ B_e : ℕ} {Δ E_in : ℝ}
     (hm : 1 ≤ m) (hq_pos : 0 < q) (hq : n ≠ 0 → 1 < m → q ≤ 2 ^ (ℓ * b))
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
@@ -232,14 +221,17 @@ private theorem ckksTotalSums_collective_phase {m q n b ℓ B_e : ℕ} {Δ E_in 
     have hph0 := totalSumsCt_phase_zero b ℓ ct v_in (by simpa using hph) (m - 1) a_rot rotShares
     refine ⟨totalSumsPoly m (m - 1) v_in, by simpa using hph0, fun j => ?_⟩
     have hemb : CKKS.embedInt (pow_ne_zero m two_ne_zero) (totalSumsPoly m (m - 1) v_in) j =
-        ∑ r : Fin (2 ^ (m - 1)), CKKS.embedInt (pow_ne_zero m two_ne_zero) v_in
-          ⟨(j.val + r.val) % (2 ^ m / 2), Nat.mod_lt _ (halfDim_pos hm)⟩ := by
+        ∑ r : Fin (2 ^ m / 2), CKKS.embedInt (pow_ne_zero m two_ne_zero) v_in r := by
       simp only [CKKS.embedInt_eq_canonicalEmbedReal, CKKS.canonicalEmbedReal_apply,
-        totalSumsPoly_eq_sum, map_sum, Finset.sum_apply, mapPoly_galoisAutomorph]
-      exact Finset.sum_congr rfl fun r _ => CKKS.canonicalEmbed_automorph_five_pow hm r.val _ j
-    rw [hemb, ← sum_rot_eq_sum hm z j, Finset.mul_sum, ← Finset.sum_sub_distrib]
+        mapPoly_totalSumsPoly]
+      exact canonicalEmbed_totalSumsPoly _ j
+    rw [hemb, Finset.mul_sum, ← Finset.sum_sub_distrib]
     refine (norm_sum_le _ _).trans ((Finset.sum_le_sum fun r _ => hE _).trans_eq ?_)
-    simp [ckksTotalSumsErr]
+    have hhalf : 2 ^ m / 2 = 2 ^ (m - 1) := by
+      cases m with
+      | zero => omega
+      | succ m' => simp [pow_succ]
+    simp [ckksTotalSumsErr, hhalf]
   · have hk_iff : m - 1 ≠ 0 ↔ 1 < m := by omega
     have hkeys := fun r : Fin (m - 1) =>
       isKSK_collectiveAutKey 1 b (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
@@ -291,8 +283,9 @@ theorem collectiveTotalSum_phase_and_noise_le {m q n : ℕ} (η b ℓ B_e : ℕ)
     refine ⟨0, ?_, fun _ => by simp⟩
     have hrow0 := totalSumsCt_phase_zero b ℓ ct v (by simpa using hph) (m - 1) a_rot rotShares
     simp only [Finset.univ_eq_empty, Finset.sum_empty, totalSum, Ciphertext.phase_add,
-      collectiveAutKey_phase_zero, rowSum, foldl_eq_totalSumsCt, rotKeys, swapKey, hrow0,
-      totalSumsPoly_eq_sum, rs, smul_zero, add_zero, ← map_add, ← mapPoly_galoisAutomorph]
+      collectiveAutKey_phase_zero, rowSum, SlotBatching.foldl_rowSum_eq_totalSumsCt, rotKeys,
+      swapKey, hrow0, totalSumsPoly_eq_sum, rs, smul_zero, add_zero, ← map_add,
+      ← mapPoly_galoisAutomorph]
   · have : NeZero q := ⟨(hq_pos hn).ne'⟩
     have hkeys := fun r : Fin (m - 1) =>
       isKSK_collectiveAutKey η b (5 ^ (2 ^ r.val)) (Odd.pow odd_five)

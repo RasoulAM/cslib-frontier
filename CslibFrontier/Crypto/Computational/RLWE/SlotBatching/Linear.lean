@@ -345,7 +345,8 @@ private theorem phase_sum_ct {d q : ℕ} {ι : Type*} [Fintype ι]
       ∑ k : ι, (cts k).phase s := by
   simp only [Ciphertext.phase, Finset.sum_mul, Finset.sum_sub_distrib]
 
-private theorem foldl_rowSum_eq_totalSumsCt {m q : ℕ} (b ℓ : ℕ) :
+/-- Unfolding identity rewriting the `Fin.foldl` accumulator inside `rowSum` as `totalSumsCt`. -/
+theorem foldl_rowSum_eq_totalSumsCt {m q : ℕ} (b ℓ : ℕ) :
     ∀ (k : ℕ) (rotPow2 : Fin k → KeySwitchKey (2 ^ m) q ℓ) (ct : Ciphertext (2 ^ m) q),
       Fin.foldl k
         (fun acc r => acc + automorphKeySwitch b ℓ (5 ^ (2 ^ r.val)) (Odd.pow odd_five)
