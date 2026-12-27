@@ -43,11 +43,24 @@ is `c ⊕ parity r`. -/
 def parityComplete (c : Bool) {j : ℕ} (r : BitString j) : BitString (j + 1) :=
   Fin.snoc r (c ^^ parity j r)
 
+/-- A fixed-parity completion preserves all message bits, so it is injective. -/
+theorem parityComplete_injective (c : Bool) (n : ℕ) :
+    Function.Injective (@parityComplete c n) := by
+  intro x y h
+  simpa only [parityComplete, Fin.init_snoc] using congrArg Fin.init h
+
 /-- The completion of `r` to parity `c` has parity `c`. -/
 theorem parity_parityComplete (c : Bool) {j : ℕ} (r : BitString j) :
     parity (j + 1) (parityComplete c r) = c := by
   rw [parityComplete, parity_snoc]
   cases c <;> cases parity j r <;> rfl
+
+/-- Two words have different parities exactly when their Hamming distance is odd. -/
+theorem xor_parity_eq_decide_odd_hammingDist {n : ℕ} (x y : BitString n) :
+    (parity n x ^^ parity n y) = decide (hammingDist x y % 2 = 1) := by
+  change (parityOn univ x ^^ parityOn univ y) = _
+  rw [← parityOn_add, parityOn, hammingDist]
+  congr 3
 
 /-- Completing two words to the same parity rounds their Hamming distance up to an even number. -/
 theorem hammingDist_parityComplete (c : Bool) {j : ℕ} (x y : BitString j) :
@@ -59,12 +72,9 @@ theorem hammingDist_parityComplete (c : Bool) {j : ℕ} (x y : BitString j) :
       (Fin.snoc y (c ^^ parity j y)) = _
     simp only [hammingDist, card_filter, Fin.sum_univ_castSucc, Fin.snoc_castSucc, Fin.snoc_last,
       ne_eq, ite_not]
-  have hpar : (parity j x ^^ parity j y) = decide (hammingDist x y % 2 = 1) := by
-    change (parityOn univ x ^^ parityOn univ y) = _
-    rw [← parityOn_add, parityOn, hammingDist]
-    congr 3
   rw [hsnoc]
   congr 1
+  have hpar := xor_parity_eq_decide_odd_hammingDist x y
   revert hpar
   rcases Nat.mod_two_eq_zero_or_one (hammingDist x y) with h | h <;> rw [h] <;>
     cases c <;> cases parity j x <;> cases parity j y <;> decide

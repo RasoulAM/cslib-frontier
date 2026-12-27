@@ -156,10 +156,39 @@ end PlotkinSum
 
 section Rate
 
+/-- The dimension of a code over a finite alphabet is the logarithm of its cardinality to
+the base given by the alphabet size [GuruswamiRudraSudan2025, Definition 1.2.3]. -/
+@[expose]
+noncomputable def dimension {ι α : Type*} [Fintype α] (C : Set (ι → α)) : ℝ :=
+  Real.logb (Fintype.card α) (Nat.card C)
+
 /-- The *rate* of a code `C : Set (ι → α)` over a finite alphabet `α`: `log_|α| |C| / |ι|`. -/
 @[expose]
 noncomputable def rate {ι α : Type*} [Fintype ι] [Fintype α] (C : Set (ι → α)) : ℝ :=
   Real.logb (Fintype.card α) (Nat.card C) / Fintype.card ι
+
+/-- A nonempty code over an alphabet of at least two symbols has dimension at most its
+block length [GuruswamiRudraSudan2025, §1.2]. -/
+theorem dimension_le_length {ι α : Type*} [Fintype ι] [Fintype α] [Nontrivial α]
+    {C : Set (ι → α)} (hC : C.Nonempty) :
+    dimension C ≤ Fintype.card ι := by
+  classical
+  have := hC.to_subtype
+  have hpos : (0 : ℝ) < Nat.card C := by exact_mod_cast Nat.card_pos
+  have hq : (1 : ℝ) < Fintype.card α := by exact_mod_cast Fintype.one_lt_card
+  have h : Nat.card C ≤ Fintype.card α ^ Fintype.card ι := by
+    simpa only [Nat.card_eq_fintype_card (α := ι → α), Fintype.card_fun] using
+      Nat.card_le_card_of_injective (Subtype.val : C → ι → α) Subtype.val_injective
+  calc
+    dimension C ≤ Real.logb (Fintype.card α) ((Fintype.card α : ℝ) ^ Fintype.card ι) :=
+      Real.logb_le_logb_of_le hq hpos (by exact_mod_cast h)
+    _ = Fintype.card ι := Real.logb_self_pow (zero_lt_one.trans hq) hq.ne' _
+
+/-- A nonempty code over an alphabet of at least two symbols has rate at most one. -/
+theorem rate_le_one {ι α : Type*} [Fintype ι] [Fintype α] [Nontrivial α]
+    {C : Set (ι → α)} (hC : C.Nonempty) : rate C ≤ 1 := by
+  change dimension C / Fintype.card ι ≤ 1
+  exact div_le_one_of_le₀ (dimension_le_length hC) (by positivity)
 
 /-- A linear code over a finite field `F` has cardinality `|F| ^ dim F C`. -/
 theorem card_linearCode_eq_pow_finrank {ι F : Type*} [Finite ι] [Field F] [Fintype F]
@@ -167,15 +196,22 @@ theorem card_linearCode_eq_pow_finrank {ι F : Type*} [Finite ι] [Field F] [Fin
     Nat.card C = Fintype.card F ^ Module.finrank F C := by
   rw [Module.natCard_eq_pow_finrank (K := F) (V := C), Nat.card_eq_fintype_card]
 
+/-- Combinatorial dimension agrees with vector-space dimension for a finite linear code. -/
+theorem dimension_linearCode_eq_finrank {ι F : Type*} [Finite ι] [Field F] [Fintype F]
+    (C : Submodule F (ι → F)) : dimension (C : Set (ι → F)) = Module.finrank F C := by
+  have hF : (1 : ℝ) < Fintype.card F := by exact_mod_cast Fintype.one_lt_card
+  rw [dimension, show Nat.card (C : Set (ι → F)) = Nat.card C from rfl,
+    card_linearCode_eq_pow_finrank]
+  push_cast
+  exact Real.logb_self_pow (zero_lt_one.trans hF) hF.ne' _
+
 /-- The rate of a linear code over a finite field `F` equals `dim F C / |ι|` (for `|ι| > 0`). -/
 theorem rate_linearCode_eq_finrank_div_card {ι F : Type*} [Fintype ι] [Field F] [Fintype F]
     (hι : 0 < Fintype.card ι) (C : Submodule F (ι → F)) :
     rate (C : Set (ι → F)) = Module.finrank F C / Fintype.card ι := by
-  have hF : (1 : ℝ) < Fintype.card F := by exact_mod_cast Fintype.one_lt_card
   have hι' : (Fintype.card ι : ℝ) ≠ 0 := by positivity
-  rw [rate, show Nat.card (C : Set (ι → F)) = Nat.card C from rfl, card_linearCode_eq_pow_finrank]
-  push_cast
-  rw [div_left_inj₀ hι', Real.logb_self_pow (zero_lt_one.trans hF) hF.ne']
+  change dimension (C : Set (ι → F)) / Fintype.card ι = _
+  exact (div_left_inj₀ hι').mpr (dimension_linearCode_eq_finrank C)
 
 end Rate
 
@@ -389,8 +425,7 @@ theorem exists_card_eq_and_two_mul_add_one_le_minDist_iff (n t M : ℕ) :
   constructor
   · rintro ⟨C, rfl, hC⟩
     refine ⟨C.image (BitString.parityComplete false),
-      card_image_of_injective _ fun x y h => by
-        simpa only [BitString.parityComplete, Fin.init_snoc] using congrArg Fin.init h,
+      card_image_of_injective _ (BitString.parityComplete_injective false n),
       le_minDist_iff.2 ?_⟩
     simp only [coe_image, Set.mem_image, mem_coe]
     rintro _ ⟨x, hx, rfl⟩ _ ⟨y, hy, rfl⟩ hxy

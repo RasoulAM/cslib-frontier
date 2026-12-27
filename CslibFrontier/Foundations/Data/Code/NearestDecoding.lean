@@ -60,6 +60,14 @@ theorem exists_isNearestDecoder [Finite M] [Nonempty M] (E : M → ι → B) :
   choose D hD using fun y : ι → B => Finite.exists_min fun m => hammingDist (E m) y
   exact ⟨D, hD⟩
 
+/-- Scanning a nonempty enumeration of messages with `List.minOn` implements the naive
+nearest-codeword decoder of [GuruswamiRudraSudan2025, Algorithm 1.4.1]. The head is the
+initial candidate, and equal distances retain the earlier candidate. -/
+theorem isNearestDecoder_list_minOn (E : M → ι → B) {messages : List M}
+    (hne : messages ≠ []) (hmem : ∀ m, m ∈ messages) :
+    IsNearestDecoder E (fun y => messages.minOn (fun m => hammingDist (E m) y) hne) :=
+  fun y m => List.apply_minOn_le_of_mem (f := fun a => hammingDist (E a) y) (hmem m)
+
 /-- A nearest-codeword decoder of an injective code decodes every codeword correctly. -/
 theorem IsNearestDecoder.leftInverse {E : M → ι → B} {D : (ι → B) → M}
     (hD : IsNearestDecoder E D) (hE : Function.Injective E) : Function.LeftInverse D E :=
