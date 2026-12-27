@@ -36,10 +36,10 @@ evaluation (`slotToCoeffFFT`, `coeffToSlotHalfFFT`) and exact canonical-embeddin
    stride `step = 2 ^ (m - 2 - s)`, splitting `U₀` into `m - 1` butterfly stages
    `fftStageMat m s` (`s : Fin (m - 1)`) followed by bit-reversal `Cslib.Radix.bitRev (m - 1)` on
    the coefficient index (reused from `CslibFrontier/Foundations/Data/Nat/Radix/Reversal.lean`).
-3. **Exact row and cyclic-diagonal sparsity:** each `fftStageMat m s` and its conjugate transpose
-   have exact row support cardinality `2` (`fftStageMat_row_support_card_eq_two`), exact `ℓ₁` row
-   norm `2`, and cyclic-diagonal support contained in `fftStageDiags m s = {0, step, h - step}` of
-   cardinality at most `3` (`2` at `s = 0`).
+3. **Exact row and cyclic-diagonal sparsity:** each `fftStageMat m s` has exact row support
+   cardinality `2` (`fftStageMat_row_support_card_eq_two`), and both `fftStageMat m s` and its
+   conjugate transpose have exact `ℓ₁` row norm `2` and cyclic-diagonal support contained in
+   `fftStageDiags m s = {0, step, h - step}` of cardinality at most `3` (`2` at `s = 0`).
 4. **Homomorphic FFT evaluation:** `fftStageEval`, `slotToCoeffFFT`, and `coeffToSlotHalfFFT` are
    computable ciphertext transforms chaining `m - 1` materialized calls to `sparseDiagLinear`
    over `fftStageDiags m s` (at most `3` rotations per stage; no asymptotic runtime claim is
@@ -409,62 +409,75 @@ private theorem fftStageMat_row_pair {m : ℕ} (s : Fin (m - 1)) (j : Fin (2 ^ m
         ite_eq_right (fun h => hb (Fin.ext h))]
 
 private theorem fftStageMat_col_pair {m : ℕ} (s : Fin (m - 1)) (i : Fin (2 ^ m / 2)) :
-    ∃ a b : Fin (2 ^ m / 2), a ≠ b ∧ ‖fftStageMat m s a i‖ = 1 ∧
-      ‖fftStageMat m s b i‖ = 1 ∧ ∀ j : Fin (2 ^ m / 2), j ≠ a → j ≠ b →
-        fftStageMat m s j i = 0 := by
-  let step := 2 ^ (m - 2 - s.val)
+    let step := 2 ^ (m - 2 - s.val)
+    ∃ k₁ k₂ : Fin (2 ^ m / 2), k₁ ≠ k₂ ∧ k₁.val % step = i.val % step ∧
+      k₂.val % step = i.val % step ∧ (k₁.val / step) % 2 = 0 ∧ (k₂.val / step) % 2 = 1 ∧
+      k₁.val / (step * 2) = i.val / (step * 2) ∧ k₂.val / (step * 2) = i.val / (step * 2) ∧
+      (∀ j, j ≠ k₁ → j ≠ k₂ → fftStageMat m s j i = 0) ∧
+      fftStageMat m s k₁ i = (if (i.val / step) % 2 = 0 then 1 else
+        (root (2 ^ m) ⟨k₁.val % step,
+          lt_trans (Nat.mod_lt _ (pow_pos two_pos _)) (stage_step_lt_halfDim s)⟩) ^ (2 ^ s.val)) ∧
+      fftStageMat m s k₂ i = (if (i.val / step) % 2 = 0 then 1 else
+        -(root (2 ^ m) ⟨k₂.val % step,
+          lt_trans (Nat.mod_lt _ (pow_pos two_pos _))
+            (stage_step_lt_halfDim s)⟩) ^ (2 ^ s.val)) := by
+  intro step
   have hstep_pos : 0 < step := pow_pos two_pos _
   by_cases hpar : (i.val / step) % 2 = 0
-  · have hlt := add_step_lt_halfDim s hpar
-    have hpar' : ¬((i.val + step) / step) % 2 = 0 := by
-      rw [Nat.add_div_right _ hstep_pos]
+  · let k₂ : Fin (2 ^ m / 2) := ⟨i.val + step, add_step_lt_halfDim s hpar⟩
+    have hd : k₂.val / step = i.val / step + 1 := Nat.add_div_right i.val hstep_pos
+    refine ⟨i, k₂, fun h => Nat.ne_of_lt (Nat.lt_add_of_pos_right hstep_pos) (congrArg Fin.val h),
+      rfl, Nat.add_mod_right .., hpar, by omega, rfl, by
+        rw [← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul, hd]
+        omega,
+      fun j ha hb => ?_,
+      by dsimp only [fftStageMat, Matrix.of_apply]
+         rw [ite_eq_left hpar, ite_eq_left rfl, ite_eq_left hpar],
+      by dsimp only [fftStageMat, Matrix.of_apply]
+         rw [ite_eq_right (show ¬(k₂.val / step) % 2 = 0 by omega), ite_eq_left rfl,
+           ite_eq_left hpar]⟩
+    dsimp only [fftStageMat, Matrix.of_apply]
+    split_ifs with hj h1 h2 h3 h4
+    · exact (ha (Fin.ext h1.symm)).elim
+    · have := Nat.add_div_right j.val hstep_pos
+      change (j.val + step) / step = j.val / step + 1 at this
+      rw [← h2] at this
+      dsimp only [step] at hj hpar this
       omega
-    have hne_val : i.val + step ≠ i.val := Nat.ne_of_gt (Nat.lt_add_of_pos_right hstep_pos)
-    refine ⟨i, ⟨i.val + step, hlt⟩, fun h => hne_val (congrArg Fin.val h).symm, ?_, ?_,
-      fun j ha hb => ?_⟩
-    · dsimp only [fftStageMat, Matrix.of_apply]
-      rw [ite_eq_left hpar, ite_eq_left rfl, norm_one]
-    · dsimp only [fftStageMat, Matrix.of_apply]
-      rw [ite_eq_right hpar', ite_eq_left rfl, norm_one]
-    · dsimp only [fftStageMat, Matrix.of_apply]
-      split_ifs with hj h1 h2 h3 h4
-      · exact (ha (Fin.ext h1.symm)).elim
-      · have hd := Nat.add_div_right j.val hstep_pos
-        change (j.val + step) / step = j.val / step + 1 at hd
-        rw [← h2] at hd
-        dsimp only [step] at hj hpar hd
-        omega
-      · rfl
-      · exact (hb (Fin.ext h3.symm)).elim
-      · exact (ha (Fin.ext h4.symm)).elim
-      · rfl
+    · rfl
+    · exact (hb (Fin.ext h3.symm)).elim
+    · exact (ha (Fin.ext h4.symm)).elim
+    · rfl
   · have hge := step_le_of_div_mod_ne_zero hstep_pos hpar
-    have hsub_add : i.val - step + step = i.val := Nat.sub_add_cancel hge
-    have hpar' : ((i.val - step) / step) % 2 = 0 := by
-      have hd := Nat.add_div_right (i.val - step) hstep_pos
-      rw [hsub_add] at hd
+    let k₁ : Fin (2 ^ m / 2) := ⟨i.val - step, by omega⟩
+    have hsub : k₁.val + step = i.val := Nat.sub_add_cancel hge
+    have hd : i.val / step = k₁.val / step + 1 := by
+      rw [← hsub]
+      exact Nat.add_div_right k₁.val hstep_pos
+    refine ⟨k₁, i, fun h => Nat.ne_of_lt (Nat.sub_lt (by omega) hstep_pos) (congrArg Fin.val h),
+      by rw [← hsub, Nat.add_mod_right], rfl, by omega, by omega, by
+        rw [← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul, hd]
+        omega, rfl,
+      fun j ha hb => ?_,
+      by dsimp only [fftStageMat, Matrix.of_apply]
+         have hkp : (k₁.val / step) % 2 = 0 := by omega
+         have hne_k : i.val ≠ k₁.val := Nat.ne_of_gt (by dsimp only [k₁]; omega)
+         rw [ite_eq_left hkp, ite_eq_right hne_k, ite_eq_left hsub.symm, ite_eq_right hpar],
+      by dsimp only [fftStageMat, Matrix.of_apply]
+         rw [ite_eq_right hpar, ite_eq_right (Nat.ne_of_gt (Nat.lt_add_of_pos_right hstep_pos)),
+           ite_eq_left rfl, ite_eq_right hpar]⟩
+    dsimp only [fftStageMat, Matrix.of_apply]
+    split_ifs with hj h1 h2 h3 h4
+    · exact (hb (Fin.ext h1.symm)).elim
+    · exact (ha (Fin.ext (Nat.eq_sub_of_add_eq h2.symm))).elim
+    · rfl
+    · have := Nat.add_div_right i.val hstep_pos
+      change (i.val + step) / step = i.val / step + 1 at this
+      rw [h3] at this
+      dsimp only [step] at hpar this hj
       omega
-    have hne_val : i.val - step ≠ i.val := Nat.ne_of_lt (Nat.sub_lt (by omega) hstep_pos)
-    refine ⟨⟨i.val - step, by omega⟩, i, fun h => hne_val (congrArg Fin.val h), ?_, ?_,
-      fun j ha hb => ?_⟩
-    · dsimp only [fftStageMat, Matrix.of_apply]
-      rw [ite_eq_left hpar', ite_eq_right hne_val.symm, ite_eq_left hsub_add.symm, norm_pow,
-        norm_root, one_pow]
-    · dsimp only [fftStageMat, Matrix.of_apply]
-      rw [ite_eq_right hpar, ite_eq_right (Nat.ne_of_gt (Nat.lt_add_of_pos_right hstep_pos)),
-        ite_eq_left rfl, norm_neg, norm_pow, norm_root, one_pow]
-    · dsimp only [fftStageMat, Matrix.of_apply]
-      split_ifs with hj h1 h2 h3 h4
-      · exact (hb (Fin.ext h1.symm)).elim
-      · exact (ha (Fin.ext (Nat.eq_sub_of_add_eq h2.symm))).elim
-      · rfl
-      · have hd := Nat.add_div_right i.val hstep_pos
-        change (i.val + step) / step = i.val / step + 1 at hd
-        rw [h3] at hd
-        dsimp only [step] at hpar hd hj
-        omega
-      · exact (hb (Fin.ext h4.symm)).elim
-      · rfl
+    · exact (hb (Fin.ext h4.symm)).elim
+    · rfl
 
 /-- Every row of `fftStageMat m s` has exact support cardinality `2`. -/
 theorem fftStageMat_row_support_card_eq_two (m : ℕ) (s : Fin (m - 1)) (j : Fin (2 ^ m / 2)) :
@@ -495,319 +508,103 @@ theorem fftStageMat_row_l1_eq_two (m : ℕ) (s : Fin (m - 1)) (j : Fin (2 ^ m / 
 /-- Every row of `(fftStageMat m s)ᴴ` has exact `ℓ₁` norm `2`. -/
 theorem fftStageMat_conjTranspose_row_l1_eq_two (m : ℕ) (s : Fin (m - 1)) (j : Fin (2 ^ m / 2)) :
     ∑ i : Fin (2 ^ m / 2), ‖(fftStageMat m s).conjTranspose j i‖ = 2 := by
-  obtain ⟨a, b, hab, ha, hb, hzero⟩ := fftStageMat_col_pair s j
+  obtain ⟨a, b, hab, _, _, _, _, _, _, hzero, hva, hvb⟩ := fftStageMat_col_pair s j
+  have ha : ‖fftStageMat m s a j‖ = 1 := by rw [hva]; split_ifs <;> simp [norm_root]
+  have hb : ‖fftStageMat m s b j‖ = 1 := by rw [hvb]; split_ifs <;> simp [norm_root]
   simp only [Matrix.conjTranspose_apply, norm_star]
   rw [← Finset.sum_subset (Finset.subset_univ ({a, b} : Finset _)) fun i _ hi => by
     simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hi
     simp [hzero i hi.1 hi.2], Finset.sum_pair hab, ha, hb]
   norm_num
 
-/-! ### 3. Recursive Radix-2 Butterfly Factorization Theorem -/
+/-! ### 3. Direct Radix-2 Butterfly Factorization Theorem -/
 
-private theorem fromBlocks_foldl_mul {n : ℕ} {α : Type*} (l : List α)
-    (f : α → Matrix (Fin n) (Fin n) ℂ) (acc : Matrix (Fin n) (Fin n) ℂ) :
-    Matrix.fromBlocks (l.foldl (fun a x => a * f x) acc) 0 0 (l.foldl (fun a x => a * f x) acc) =
-      l.foldl (fun a x => a * Matrix.fromBlocks (f x) 0 0 (f x))
-        (Matrix.fromBlocks acc 0 0 acc) := by
-  induction l generalizing acc with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.foldl_cons, ih, Matrix.fromBlocks_multiply, Matrix.mul_zero, Matrix.zero_mul,
-      add_zero, zero_add]
-
-private noncomputable def stageMatGen (r s : ℕ) (ζ : Fin (2 ^ r) → ℂ) :
-    Matrix (Fin (2 ^ r)) (Fin (2 ^ r)) ℂ :=
-  let step := 2 ^ (r - 1 - s)
-  Matrix.of fun j i =>
-    let w := (ζ ⟨j.val % step,
-      lt_of_lt_of_le (Nat.mod_lt _ (pow_pos two_pos _))
-        (Nat.pow_le_pow_right two_pos (by omega))⟩) ^ (2 ^ s)
-    if (j.val / step) % 2 = 0 then
-      if i.val = j.val then 1
-      else if i.val = j.val + step then w
-      else 0
-    else
-      if i.val + step = j.val then 1
-      else if i.val = j.val then -w
-      else 0
-
-private noncomputable def fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ) :
-    Matrix (Fin (2 ^ r)) (Fin (2 ^ r)) ℂ :=
-  (List.finRange r).foldl (fun acc s => acc * stageMatGen r s.val ζ) 1
-
-private theorem stageMatGen_zero_eq {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
-    (j i : Fin (2 ^ (r + 1))) :
-    stageMatGen (r + 1) 0 ζ j i =
-      if j.val < 2 ^ r then
-        if i.val = j.val then 1
-        else if i.val = j.val + 2 ^ r then ζ j
-        else 0
-      else
-        if i.val + 2 ^ r = j.val then 1
-        else if i.val = j.val then -ζ ⟨j.val - 2 ^ r, by omega⟩
-        else 0 := by
-  have hstep : 2 ^ (r + 1 - 1 - 0) = 2 ^ r := by simp
-  have hlt_j : j.val < 2 ^ r * 2 := lt_of_lt_of_eq j.isLt (pow_succ 2 r)
-  have hpar : (j.val / 2 ^ r) % 2 = 0 ↔ j.val < 2 ^ r := by
-    have hlt2 : j.val / 2 ^ r < 2 := Nat.div_lt_of_lt_mul hlt_j
-    refine ⟨fun h => ?_, fun h => by simp [Nat.div_eq_of_lt h]⟩
-    by_contra hge
-    have := Nat.div_pos (Nat.le_of_not_lt hge) (pow_pos two_pos r)
-    omega
-  unfold stageMatGen
-  simp only [Matrix.of_apply, hstep, pow_zero, pow_one]
-  by_cases hj : j.val < 2 ^ r
-  · simp [hj, hpar.mpr hj, Nat.mod_eq_of_lt hj]
-  · have hm : j.val % 2 ^ r = j.val - 2 ^ r := by
-      rw [Nat.mod_eq_sub_mod (by omega : 2 ^ r ≤ j.val), Nat.mod_eq_of_lt (by omega)]
-    simp [hj, show ¬ (j.val / 2 ^ r) % 2 = 0 from fun h => hj (hpar.mp h), hm]
-
-private theorem stageMatGen_succ_eq_fromBlocks {r s : ℕ} (hs : s < r) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
-    let e : Fin (2 ^ r) ⊕ Fin (2 ^ r) ≃ Fin (2 ^ (r + 1)) :=
-      finSumFinEquiv.trans (finCongr (by rw [← two_mul, ← pow_succ']))
-    let ζ' : Fin (2 ^ r) → ℂ := fun x =>
-      (ζ ⟨x.val, lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩) ^ 2
-    Matrix.fromBlocks (stageMatGen r s ζ') 0 0 (stageMatGen r s ζ') =
-      Matrix.reindex e.symm e.symm (stageMatGen (r + 1) (s + 1) ζ) := by
-  intro e ζ'
-  have hstep_pos : 0 < 2 ^ (r - 1 - s) := pow_pos two_pos _
-  have h2r_eq : 2 ^ r = 2 ^ (r - 1 - s) * 2 ^ (s + 1) := by
-    rw [← pow_add]
-    congr 1
-    omega
-  have hmod_add (x : ℕ) : (2 ^ r + x) % 2 ^ (r - 1 - s) = x % 2 ^ (r - 1 - s) := by
-    rw [Nat.add_comm, h2r_eq, Nat.add_mul_mod_self_left]
-  have hdiv_add (x : ℕ) : (2 ^ r + x) / 2 ^ (r - 1 - s) % 2 = x / 2 ^ (r - 1 - s) % 2 := by
-    rw [Nat.add_comm, show 2 ^ r = 2 ^ (r - 1 - s) * (2 * 2 ^ s) by rw [← pow_succ', h2r_eq],
-      Nat.add_mul_div_left _ _ hstep_pos]
-    omega
-  ext (i | i) (k | k) <;>
-    simp only [Matrix.fromBlocks_apply₁₁, Matrix.fromBlocks_apply₁₂, Matrix.fromBlocks_apply₂₁,
-      Matrix.fromBlocks_apply₂₂, Matrix.zero_apply, Matrix.reindex_apply, Matrix.submatrix_apply,
-      Equiv.symm_symm, stageMatGen, Matrix.of_apply, e, ζ', Equiv.trans_apply, finCongr_apply,
-      Fin.val_cast, finSumFinEquiv_apply_left, finSumFinEquiv_apply_right, Fin.val_castAdd,
-      Fin.val_natAdd, show r + 1 - 1 - (s + 1) = r - 1 - s by omega, ← pow_mul, ← pow_succ']
-  · by_cases hp : i.val / 2 ^ (r - 1 - s) % 2 = 0
-    · have := add_step_lt_pow hs i.isLt hp
-      simp [hp, show ¬ 2 ^ r + k.val = i.val by omega,
-        show ¬ 2 ^ r + k.val = i.val + 2 ^ (r - 1 - s) by omega]
-    · simp [hp, show ¬ 2 ^ r + k.val = i.val by omega,
-        show ¬ 2 ^ r + k.val + 2 ^ (r - 1 - s) = i.val by omega]
-  · rw [hdiv_add i.val]
-    by_cases hp : i.val / 2 ^ (r - 1 - s) % 2 = 0
-    · simp [hp, show ¬ k.val = 2 ^ r + i.val by omega,
-        show ¬ k.val = 2 ^ r + i.val + 2 ^ (r - 1 - s) by omega]
-    · have hne : ¬ k.val + 2 ^ (r - 1 - s) = 2 ^ r + i.val := fun heq => by
-        have hd : (2 ^ r + i.val) / 2 ^ (r - 1 - s) = k.val / 2 ^ (r - 1 - s) + 1 := by
-          rw [← heq, Nat.add_div_right k.val hstep_pos]
-        have hdiv := hdiv_add i.val
-        rw [hd] at hdiv
-        have := add_step_lt_pow hs k.isLt (by omega)
-        omega
-      simp [hp, hne, show ¬ k.val = 2 ^ r + i.val by omega]
-  · have hlt_m (x : ℕ) : x % 2 ^ (r - 1 - s) < 2 ^ (r + 1) :=
-      lt_of_lt_of_le (Nat.mod_lt _ hstep_pos) (Nat.pow_le_pow_right two_pos (by omega))
-    rw [hdiv_add i.val,
-      show ζ ⟨(2 ^ r + i.val) % 2 ^ (r - 1 - s), hlt_m _⟩ =
-        ζ ⟨i.val % 2 ^ (r - 1 - s), hlt_m _⟩ from congrArg ζ (Fin.ext (hmod_add i.val))]
-    by_cases hp : i.val / 2 ^ (r - 1 - s) % 2 = 0 <;>
-      simp [hp, show 2 ^ r + k.val = 2 ^ r + i.val + 2 ^ (r - 1 - s) ↔
-          k.val = i.val + 2 ^ (r - 1 - s) by omega,
-        show 2 ^ r + k.val + 2 ^ (r - 1 - s) = 2 ^ r + i.val ↔
-          k.val + 2 ^ (r - 1 - s) = i.val by omega]
-
-private theorem fftGenFold_succ (r : ℕ) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
-    let e : Fin (2 ^ r) ⊕ Fin (2 ^ r) ≃ Fin (2 ^ (r + 1)) :=
-      finSumFinEquiv.trans (finCongr (by rw [← two_mul, ← pow_succ']))
-    let ζ' : Fin (2 ^ r) → ℂ := fun x =>
-      (ζ ⟨x.val, lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩) ^ 2
-    fftGenFold (r + 1) ζ =
-      stageMatGen (r + 1) 0 ζ *
-        Matrix.reindex e e (Matrix.fromBlocks (fftGenFold r ζ') 0 0 (fftGenFold r ζ')) := by
-  intro e ζ'
-  unfold fftGenFold
-  rw [List.finRange_succ, List.foldl_cons, one_mul, fromBlocks_foldl_mul, Matrix.fromBlocks_one]
-  have htail : ∀ (l : List (Fin r))
-      (acc : Matrix (Fin (2 ^ r) ⊕ Fin (2 ^ r)) (Fin (2 ^ r) ⊕ Fin (2 ^ r)) ℂ),
-      l.foldl (fun a s => a * stageMatGen (r + 1) s.succ.val ζ)
-        (stageMatGen (r + 1) 0 ζ * Matrix.reindex e e acc) =
-      stageMatGen (r + 1) 0 ζ * Matrix.reindex e e
-        (l.foldl (fun a s => a * Matrix.fromBlocks (stageMatGen r s.val ζ') 0 0
-          (stageMatGen r s.val ζ')) acc) := by
-    intro l acc
-    induction l generalizing acc with
-    | nil => rfl
-    | cons s ls ihl =>
-      simp only [List.foldl_cons]
-      have hst : stageMatGen (r + 1) s.succ.val ζ = Matrix.reindex e e
-          (Matrix.fromBlocks (stageMatGen r s.val ζ') 0 0 (stageMatGen r s.val ζ')) := by
-        rw [stageMatGen_succ_eq_fromBlocks s.isLt ζ]
-        ext a b
-        simp only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_symm, Fin.val_succ]
-        exact congrArg₂ _ (e.apply_symm_apply a).symm (e.apply_symm_apply b).symm
-      rw [mul_assoc, hst, Matrix.reindex_apply, Matrix.reindex_apply,
-        Matrix.submatrix_mul_equiv acc _ e.symm e.symm e.symm, ← Matrix.reindex_apply, ihl]
-  rw [List.foldl_map]
-  have h1 := htail (List.finRange r) 1
-  have hone : Matrix.reindex e e
-      (1 : Matrix (Fin (2 ^ r) ⊕ Fin (2 ^ r)) (Fin (2 ^ r) ⊕ Fin (2 ^ r)) ℂ) = 1 := by
-    ext a b
-    simp [Matrix.reindex_apply, Matrix.one_apply]
-  rwa [hone, mul_one] at h1
-
-private theorem stageMatGen_zero_mul_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
-    (D : Matrix (Fin (2 ^ (r + 1))) (Fin (2 ^ (r + 1))) ℂ)
-    (j k : Fin (2 ^ (r + 1))) :
-    (stageMatGen (r + 1) 0 ζ * D) j k =
-      if hj : j.val < 2 ^ r then
-        D j k + ζ j * D ⟨j.val + 2 ^ r, lt_of_lt_of_eq (by omega) (pow_succ' 2 r).symm⟩ k
-      else
-        D ⟨j.val - 2 ^ r, by omega⟩ k -
-          ζ ⟨j.val - 2 ^ r, by omega⟩ * D j k := by
-  have hj_lt : j.val < 2 * 2 ^ r := lt_of_lt_of_eq j.isLt (pow_succ' 2 r)
-  rw [Matrix.mul_apply]
-  split_ifs with hj
-  · have hj2 : j.val + 2 ^ r < 2 ^ (r + 1) := lt_of_lt_of_eq (by omega) (pow_succ' 2 r).symm
-    have hne : j ≠ ⟨j.val + 2 ^ r, hj2⟩ := fun h => by
-      have hv := congrArg Fin.val h
-      dsimp only at hv
-      omega
-    rw [← Finset.sum_subset (Finset.subset_univ ({j, ⟨j.val + 2 ^ r, hj2⟩} : Finset _))
-      fun x _ hx => by
-        simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hx
-        rw [stageMatGen_zero_eq]
-        simp [hj, show x.val ≠ j.val from fun h => hx.1 (Fin.ext h),
-          show x.val ≠ j.val + 2 ^ r from fun h => hx.2 (Fin.ext h)],
-      Finset.sum_pair hne, stageMatGen_zero_eq, stageMatGen_zero_eq]
-    simp [hj]
-  · have hne : (⟨j.val - 2 ^ r, by omega⟩ : Fin (2 ^ (r + 1))) ≠ j := fun h => by
-      have hv := congrArg Fin.val h
-      dsimp only at hv
-      omega
-    rw [← Finset.sum_subset (Finset.subset_univ ({⟨j.val - 2 ^ r, by omega⟩, j} : Finset _))
-      fun x _ hx => by
-        simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hx
-        rw [stageMatGen_zero_eq]
-        rw [ite_eq_right hj,
-          ite_eq_right (fun h => hx.1 (Fin.ext (Nat.eq_sub_of_add_eq h))),
-          ite_eq_right (fun h => hx.2 (Fin.ext h)), zero_mul],
-      Finset.sum_pair hne, stageMatGen_zero_eq, stageMatGen_zero_eq]
-    simp [hj, show j.val - 2 ^ r + 2 ^ r = j.val by omega, sub_eq_add_neg]
-
-private theorem fromBlocks_reindex_bitRev_apply {r : ℕ}
-    (M : Matrix (Fin (2 ^ r)) (Fin (2 ^ r)) ℂ) (idx k : Fin (2 ^ (r + 1))) :
-    let e : Fin (2 ^ r) ⊕ Fin (2 ^ r) ≃ Fin (2 ^ (r + 1)) :=
-      finSumFinEquiv.trans (finCongr (by rw [← two_mul, ← pow_succ']))
-    Matrix.reindex e e (Matrix.fromBlocks M 0 0 M) idx
-        ⟨Cslib.Radix.bitRev (r + 1) k.val, Cslib.Radix.bitRev_lt _ _⟩ =
-      if (idx.val < 2 ^ r ↔ k.val % 2 = 0) then
-        M ⟨idx.val % 2 ^ r, Nat.mod_lt _ (pow_pos two_pos r)⟩
-          ⟨Cslib.Radix.bitRev r (k.val / 2), Cslib.Radix.bitRev_lt r (k.val / 2)⟩
-      else 0 := by
-  intro e
-  have hbr_eq := Cslib.Radix.bitRev_succ r k.val
-  have hbr_lt := Cslib.Radix.bitRev_lt r (k.val / 2)
-  have hsub_lt (x : Fin (2 ^ (r + 1))) (h : ¬ x.val < 2 ^ r) : x.val - 2 ^ r < 2 ^ r := by
-    have := x.isLt
-    have := pow_succ' 2 r
-    omega
-  have hsymm (x : Fin (2 ^ (r + 1))) :
-      e.symm x = if hx : x.val < 2 ^ r then Sum.inl ⟨x.val, hx⟩
-        else Sum.inr ⟨x.val - 2 ^ r, hsub_lt x hx⟩ := by
-    apply e.injective
-    rw [Equiv.apply_symm_apply]
-    split_ifs with hx
-    · exact Fin.ext rfl
-    · exact Fin.ext (by
-        simp only [e, Equiv.trans_apply, finCongr_apply, Fin.val_cast,
-          finSumFinEquiv_apply_right, Fin.val_natAdd]
-        omega)
-  rw [Matrix.reindex_apply, Matrix.submatrix_apply, hsymm idx, hsymm ⟨_, Cslib.Radix.bitRev_lt _ _⟩]
-  by_cases hi : idx.val < 2 ^ r <;> rcases Nat.mod_two_eq_zero_or_one k.val with hp | hp
-  · have hbr0 : Cslib.Radix.bitRev (r + 1) k.val = Cslib.Radix.bitRev r (k.val / 2) := by
-      rw [hbr_eq, hp, zero_mul, zero_add]
-    have hb : Cslib.Radix.bitRev (r + 1) k.val < 2 ^ r := hbr0.symm ▸ hbr_lt
-    simp [hi, hb, hp, Nat.mod_eq_of_lt hi, show (⟨Cslib.Radix.bitRev (r + 1) k.val, hb⟩ :
-      Fin (2 ^ r)) = ⟨_, hbr_lt⟩ from Fin.ext hbr0]
-  · have hnb : ¬ Cslib.Radix.bitRev (r + 1) k.val < 2 ^ r := by
-      rw [hbr_eq, hp, one_mul]
-      omega
-    simp [hi, hnb, hp]
-  · have hb : Cslib.Radix.bitRev (r + 1) k.val < 2 ^ r := by
-      rw [hbr_eq, hp, zero_mul, zero_add]
-      exact hbr_lt
-    simp [hi, hb, hp]
-  · have hbr1 : Cslib.Radix.bitRev (r + 1) k.val = 2 ^ r + Cslib.Radix.bitRev r (k.val / 2) := by
-      rw [hbr_eq, hp, one_mul]
-    have hnb : ¬ Cslib.Radix.bitRev (r + 1) k.val < 2 ^ r :=
-      Nat.not_lt.mpr (hbr1 ▸ Nat.le_add_right _ _)
-    have hmod_ge : idx.val % 2 ^ r = idx.val - 2 ^ r := by
-      rw [Nat.mod_eq_sub_mod (Nat.le_of_not_lt hi), Nat.mod_eq_of_lt (hsub_lt idx hi)]
-    simp [hi, hnb, hp, hmod_ge, show (⟨Cslib.Radix.bitRev (r + 1) k.val - 2 ^ r,
-      hsub_lt ⟨_, Cslib.Radix.bitRev_lt _ _⟩ hnb⟩ : Fin (2 ^ r)) =
-        ⟨_, hbr_lt⟩ from Fin.ext (by rw [Fin.val_mk, hbr1, Nat.add_sub_cancel_left])]
-
-private theorem vanderMat_eq_fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ)
-    (hanti : ∀ s : ℕ, s < r → ∀ j : Fin (2 ^ r),
-      ∀ (hj : j.val + 2 ^ (r - 1 - s) < 2 ^ r),
-        (ζ ⟨j.val + 2 ^ (r - 1 - s), hj⟩) ^ (2 ^ s) = -(ζ j) ^ (2 ^ s))
-    (j k : Fin (2 ^ r)) :
-    (ζ j) ^ k.val =
-      fftGenFold r ζ j ⟨Cslib.Radix.bitRev r k.val, Cslib.Radix.bitRev_lt r k.val⟩ := by
-  induction r with
+private theorem root_pow_two_pow_eq_sign_mul_mod {m : ℕ} (s : Fin (m - 1))
+    (j : Fin (2 ^ m / 2)) :
+    (root (2 ^ m) j) ^ (2 ^ s.val) =
+      (if (j.val / 2 ^ (m - 2 - s.val)) % 2 = 0 then (1 : ℂ) else -1) *
+        (root (2 ^ m) ⟨j.val % 2 ^ (m - 2 - s.val),
+          lt_trans (Nat.mod_lt _ (pow_pos two_pos _)) (stage_step_lt_halfDim s)⟩) ^
+          (2 ^ s.val) := by
+  let step := 2 ^ (m - 2 - s.val)
+  have hstep_pos : 0 < step := pow_pos two_pos _
+  induction hq : j.val / step generalizing j with
   | zero =>
-    rw [show k.val = 0 by omega]
-    simp [fftGenFold, Fin.eq_zero j]
-  | succ r ih =>
-    let ζ' : Fin (2 ^ r) → ℂ := fun x =>
-      (ζ ⟨x.val, lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩) ^ 2
-    have hanti' : ∀ s < r, ∀ x : Fin (2 ^ r), ∀ hx : x.val + 2 ^ (r - 1 - s) < 2 ^ r,
-        (ζ' ⟨x.val + 2 ^ (r - 1 - s), hx⟩) ^ (2 ^ s) = -(ζ' x) ^ (2 ^ s) := fun s hs x hx => by
-      have hidx : r + 1 - 1 - (s + 1) = r - 1 - s := by omega
-      have hh := hanti (s + 1) (by omega) ⟨x.val, lt_of_lt_of_le x.isLt
-        (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩
-        (lt_of_lt_of_le (by rwa [hidx]) (Nat.pow_le_pow_right two_pos (Nat.le_succ r)))
-      dsimp only [ζ']
-      rw [← pow_mul, ← pow_mul, ← pow_succ']
-      simpa only [hidx] using hh
-    have hhalf_k : k.val / 2 < 2 ^ r := Nat.div_lt_of_lt_mul (lt_of_lt_of_eq k.isLt (pow_succ' 2 r))
-    have hD (idx : Fin (2 ^ (r + 1))) :=
-      (fromBlocks_reindex_bitRev_apply (fftGenFold r ζ') idx k).trans <|
-        if_congr Iff.rfl
-          ((ih ζ' hanti' ⟨idx.val % 2 ^ r, Nat.mod_lt _ (pow_pos two_pos r)⟩
-            ⟨k.val / 2, hhalf_k⟩).symm.trans (pow_mul _ 2 _).symm)
-          rfl
-    rw [fftGenFold_succ r ζ, stageMatGen_zero_mul_apply]
-    split_ifs with hj
-    · rw [hD j, hD ⟨j.val + 2 ^ r, _⟩]
-      simp only [hj, true_iff, show ¬ j.val + 2 ^ r < 2 ^ r by omega, false_iff,
-        Nat.mod_eq_of_lt hj, Nat.add_mod_right]
-      rcases Nat.mod_two_eq_zero_or_one k.val with hk0 | hk1
-      · simp only [hk0, ↓reduceIte, not_true_eq_false, mul_zero, add_zero]
-        conv_lhs => rw [show k.val = 2 * (k.val / 2) by omega]
-      · simp only [hk1, one_ne_zero, ↓reduceIte, not_false_eq_true, zero_add]
-        conv_lhs => rw [show k.val = 2 * (k.val / 2) + 1 by omega, pow_succ']
-    · have hj_is := j.isLt
-      have hpow := pow_succ' 2 r
-      have hlo : j.val - 2 ^ r < 2 ^ r := by omega
-      have hsign : ζ j = -ζ ⟨j.val - 2 ^ r, by omega⟩ := by
-        simpa [show j.val - 2 ^ r + 2 ^ r = j.val by omega] using
-          hanti 0 (Nat.succ_pos r) ⟨j.val - 2 ^ r, by omega⟩ (by
-            simp only [Nat.add_sub_cancel, Nat.sub_zero]
-            omega)
-      rw [hD ⟨j.val - 2 ^ r, by omega⟩, hD j]
-      simp only [hlo, true_iff, hj, false_iff, Nat.mod_eq_of_lt hlo,
-        Nat.mod_eq_sub_mod (Nat.le_of_not_lt hj)]
-      have hsq : (ζ j) ^ 2 = (ζ ⟨j.val - 2 ^ r, by omega⟩) ^ 2 := by
-        rw [hsign]
-        ring
-      rcases Nat.mod_two_eq_zero_or_one k.val with hk0 | hk1
-      · simp only [hk0, ↓reduceIte, not_true_eq_false, mul_zero, sub_zero]
-        conv_lhs => rw [show k.val = 2 * (k.val / 2) by omega]
-        rw [pow_mul, hsq, ← pow_mul]
-      · simp only [hk1, one_ne_zero, ↓reduceIte, not_false_eq_true, zero_sub]
-        conv_lhs => rw [show k.val = 2 * (k.val / 2) + 1 by omega]
-        rw [pow_succ', pow_mul, hsq, ← pow_mul, hsign, neg_mul]
+    simp only [Nat.zero_mod, ↓reduceIte, one_mul]
+    exact congrArg (fun x => (root (2 ^ m) x) ^ (2 ^ s.val))
+      (Fin.ext (Nat.mod_eq_of_lt (Nat.lt_of_div_eq_zero hstep_pos hq)).symm)
+  | succ q ih =>
+    have hge : step ≤ j.val := Nat.le_of_not_lt fun h =>
+      Nat.succ_ne_zero q (hq.symm.trans (Nat.div_eq_of_lt h))
+    let j' : Fin (2 ^ m / 2) := ⟨j.val - step, by omega⟩
+    have hadd : j'.val + step = j.val := Nat.sub_add_cancel hge
+    have hdiv : j'.val / step = q := Nat.succ.inj
+      ((Nat.add_div_right j'.val hstep_pos).symm.trans (by rw [hadd, hq]))
+    have hflip := root_pow_two_pow_add_half (show s.val + 2 ≤ m by have := s.isLt; omega) j'
+      (hadd.symm ▸ j.isLt)
+    rw [show (⟨j'.val + step, _⟩ : Fin (2 ^ m / 2)) = j from Fin.ext hadd] at hflip
+    rw [hflip, ih j' hdiv, show (⟨j'.val % step,
+        lt_trans (Nat.mod_lt _ hstep_pos) (stage_step_lt_halfDim s)⟩ : Fin (2 ^ m / 2)) =
+      ⟨j.val % step, lt_trans (Nat.mod_lt _ hstep_pos) (stage_step_lt_halfDim s)⟩ from
+      Fin.ext (by change j'.val % step = j.val % step; rw [← hadd, Nat.add_mod_right])]
+    rcases Nat.mod_two_eq_zero_or_one q with h0 | h1
+    · rw [ite_eq_left h0, ite_eq_right (show ¬(q + 1) % 2 = 0 by omega), one_mul, neg_one_mul]
+    · rw [ite_eq_right (show ¬q % 2 = 0 by omega), ite_eq_left (show (q + 1) % 2 = 0 by omega),
+        one_mul, neg_one_mul, neg_neg]
+
+private theorem fftStageMat_mul_block_apply {m t : ℕ} (ht : t + 1 ≤ m - 1)
+    (P : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) (j i : Fin (2 ^ m / 2))
+    (hP : ∀ k : Fin (2 ^ m / 2),
+      P j k = if k.val % 2 ^ (m - 1 - t) = j.val % 2 ^ (m - 1 - t) then
+        (root (2 ^ m) j) ^ (Cslib.Radix.bitRev t (k.val / 2 ^ (m - 1 - t))) else 0) :
+    (P * fftStageMat m ⟨t, by omega⟩) j i =
+      if i.val % 2 ^ (m - 1 - (t + 1)) = j.val % 2 ^ (m - 1 - (t + 1)) then
+        (root (2 ^ m) j) ^ (Cslib.Radix.bitRev (t + 1) (i.val / 2 ^ (m - 1 - (t + 1))))
+      else 0 := by
+  let s : Fin (m - 1) := ⟨t, by omega⟩
+  let step := 2 ^ (m - 2 - s.val)
+  have hstep_pos : 0 < step := pow_pos two_pos _
+  have hstep_mod (x : ℕ) : x % (step * 2) = (x / step) % 2 * step + x % step := by
+    nlinarith [Nat.div_add_mod x step, Nat.div_add_mod (x / step) 2,
+      Nat.div_add_mod x (step * 2), Nat.div_div_eq_div_mul x step 2]
+  obtain ⟨k₁, k₂, hne, hm1, hm2, hp1, hp2, hd1, hd2, hz, hv1, hv2⟩ := fftStageMat_col_pair s i
+  rw [show m - 1 - (t + 1) = m - 2 - s.val by dsimp only [s]; omega,
+    Matrix.mul_apply, ← Finset.sum_subset (Finset.subset_univ ({k₁, k₂} : Finset _))
+    (fun k _ hk => by
+      simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hk
+      rw [hz k hk.1 hk.2, mul_zero]),
+    Finset.sum_pair hne, hP k₁, hP k₂,
+    show 2 ^ (m - 1 - t) = step * 2 by
+      rw [show m - 1 - t = m - 2 - s.val + 1 by dsimp only [s]; omega, pow_succ],
+    hd1, hd2, hstep_mod k₁.val, hstep_mod k₂.val, hstep_mod j.val, hp1, hp2, hm1, hm2, hv1, hv2,
+    show i.val / (step * 2) = i.val / step / 2 from (Nat.div_div_eq_div_mul ..).symm]
+  have hmi : i.val % step < step := Nat.mod_lt _ hstep_pos
+  have hmj : j.val % step < step := Nat.mod_lt _ hstep_pos
+  have heq_iff (c : ℕ) : (c * step + i.val % step = j.val / step % 2 * step + j.val % step) ↔
+      c = j.val / step % 2 ∧ i.val % step = j.val % step := by
+    refine ⟨fun h => ⟨?_, ?_⟩, fun ⟨hc, hr⟩ => by rw [hc, hr]⟩
+    · simpa [add_comm _ (i.val % step), add_comm _ (j.val % step),
+        Nat.add_mul_div_right _ _ hstep_pos, Nat.div_eq_of_lt hmi,
+        Nat.div_eq_of_lt hmj] using congrArg (· / step) h
+    · simpa [add_comm _ (i.val % step), add_comm _ (j.val % step),
+        Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hmi,
+        Nat.mod_eq_of_lt hmj] using congrArg (· % step) h
+  simp only [show 2 ^ (m - 2 - s.val) = step from rfl, heq_iff 0, heq_iff 1]
+  by_cases hmod : i.val % step = j.val % step
+  · have hw := root_pow_two_pow_eq_sign_mul_mod s j
+    simp only [show 2 ^ (m - 2 - s.val) = step from rfl] at hw
+    have hfk {x : Fin (2 ^ m / 2)} (hx : x.val % step = i.val % step) :
+        (⟨x.val % step, lt_trans (Nat.mod_lt _ hstep_pos) (stage_step_lt_halfDim s)⟩ :
+          Fin (2 ^ m / 2)) =
+        ⟨j.val % step, lt_trans (Nat.mod_lt _ hstep_pos) (stage_step_lt_halfDim s)⟩ :=
+      Fin.ext (hx.trans hmod)
+    rw [hfk hm1, hfk hm2, ite_eq_left hmod, Cslib.Radix.bitRev_succ]
+    dsimp only [s] at hw ⊢
+    rcases Nat.mod_two_eq_zero_or_one (j.val / step) with hj | hj <;>
+      simp only [hj, one_ne_zero, ↓reduceIte, one_mul, neg_one_mul] at hw ⊢ <;>
+      rcases Nat.mod_two_eq_zero_or_one (i.val / step) with hi | hi <;>
+      simp [hi, hmod, pow_add, hw] <;> ring
+  · simp [hmod]
 
 /-- **Exact radix-2 butterfly factorization of `U₀`**: for `1 ≤ m`, `slotToCoeffMat m false j k`
 equals `fftStageProd m j (bitRev (m - 1) k)`. -/
@@ -820,42 +617,31 @@ theorem slotToCoeffMat_false_eq_fftStageProd {m : ℕ} (hm : 1 ≤ m)
             (match m, hm with
             | r + 1, _ => by simp [pow_succ'] : 2 ^ m / 2 = 2 ^ (m - 1)).symm⟩ := by
   have hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm two_pos
-  let e : Fin (2 ^ m / 2) ≃ Fin (2 ^ (m - 1)) := finCongr hh
-  let ζ : Fin (2 ^ (m - 1)) → ℂ := fun x => root (2 ^ m) (e.symm x)
-  have hanti : ∀ s : ℕ, s < m - 1 → ∀ x : Fin (2 ^ (m - 1)),
-      ∀ (hx : x.val + 2 ^ (m - 1 - 1 - s) < 2 ^ (m - 1)),
-        (ζ ⟨x.val + 2 ^ (m - 1 - 1 - s), hx⟩) ^ (2 ^ s) = -(ζ x) ^ (2 ^ s) := fun s hs x hx => by
-    have hidx : m - 1 - 1 - s = m - 2 - s := by omega
-    have hbd : (e.symm x).val + 2 ^ (m - 2 - s) < 2 ^ m / 2 := by
-      have : x.val + 2 ^ (m - 2 - s) < 2 ^ (m - 1) := hidx ▸ hx
-      exact lt_of_lt_of_eq this hh.symm
-    simpa [ζ, e, hidx] using root_pow_two_pow_add_half (by omega : s + 2 ≤ m) (e.symm x) hbd
-  have hmain := vanderMat_eq_fftGenFold (m - 1) ζ hanti (e j) (e k)
-  have hfold_eq : ∀ (l : List (Fin (m - 1)))
-      (acc : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ),
-      l.foldl (fun a s => a * stageMatGen (m - 1) s.val ζ) (Matrix.reindex e e acc) =
-      Matrix.reindex e e (l.foldl (fun a s => a * fftStageMat m s) acc) := by
-    intro l acc
-    induction l generalizing acc with
-    | nil => rfl
-    | cons s ls ih =>
-      simp only [List.foldl_cons]
-      have hst : stageMatGen (m - 1) s.val ζ = Matrix.reindex e e (fftStageMat m s) := by
-        ext a b
-        have hsub : m - 1 - 1 - s.val = m - 2 - s.val := by omega
-        simp [stageMatGen, fftStageMat, ζ, e, hsub]
-      rw [hst, Matrix.reindex_apply, Matrix.reindex_apply,
-        Matrix.submatrix_mul_equiv acc _ e.symm e.symm e.symm, ← Matrix.reindex_apply, ih]
-  have h1 : fftGenFold (m - 1) ζ = Matrix.reindex e e (fftStageProd m) := by
-    unfold fftGenFold fftStageProd
-    have h := hfold_eq (List.finRange (m - 1)) 1
-    have hone : Matrix.reindex e e (1 : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) = 1 := by
-      ext a b
-      simp [Matrix.reindex_apply, Matrix.one_apply]
-    simpa [hone] using h
-  rw [show slotToCoeffMat m false j k = (ζ (e j)) ^ (e k).val by simp [slotToCoeffMat, ζ, e],
-    hmain, h1]
-  simp [Matrix.reindex_apply, Matrix.submatrix_apply, e]
+  have hinv : ∀ t ≤ m - 1, ∀ i : Fin (2 ^ m / 2),
+      ((List.finRange (m - 1)).take t).foldl (fun acc s => acc * fftStageMat m s)
+          (1 : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) j i =
+        if i.val % 2 ^ (m - 1 - t) = j.val % 2 ^ (m - 1 - t) then
+          (root (2 ^ m) j) ^ (Cslib.Radix.bitRev t (i.val / 2 ^ (m - 1 - t))) else 0 := by
+    intro t; induction t with
+    | zero =>
+      intro _ i
+      have hi : i.val < 2 ^ (m - 1) := lt_of_lt_of_eq i.isLt hh
+      have hj : j.val < 2 ^ (m - 1) := lt_of_lt_of_eq j.isLt hh
+      simp [Matrix.one_apply, Nat.mod_eq_of_lt hi, Nat.mod_eq_of_lt hj, Nat.div_eq_of_lt hi,
+        Fin.ext_iff, eq_comm]
+    | succ t ih =>
+      intro ht i
+      rw [show (List.finRange (m - 1)).take (t + 1) =
+          (List.finRange (m - 1)).take t ++ [⟨t, by omega⟩] by
+            rw [List.take_succ_eq_append_getElem (by simp; omega)]; simp,
+        List.foldl_append, List.foldl_cons, List.foldl_nil]
+      exact fftStageMat_mul_block_apply ht _ j i (ih (by omega))
+  have h := hinv (m - 1) le_rfl
+    ⟨Cslib.Radix.bitRev (m - 1) k.val, lt_of_lt_of_eq (Cslib.Radix.bitRev_lt _ _) hh.symm⟩
+  simp only [Nat.sub_self, pow_zero, Nat.mod_one, ↓reduceIte, Nat.div_one,
+    List.take_of_length_le (by simp : (List.finRange (m - 1)).length ≤ m - 1)] at h
+  rw [fftStageProd, h, Cslib.Radix.bitRev_involutive (lt_of_lt_of_eq k.isLt hh)]
+  simp [slotToCoeffMat]
 
 private theorem foldl_mul_left_mul {n : ℕ} {α : Type*} (l : List α)
     (f : α → Matrix (Fin n) (Fin n) ℂ) (a b : Matrix (Fin n) (Fin n) ℂ) :
