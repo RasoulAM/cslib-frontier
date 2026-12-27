@@ -9,10 +9,10 @@ module
 
 public import Cslib.Crypto.Primitives.PRG.Defs
 public import CslibFrontier.Probability.Product
-import CslibFrontier.Tactic.GameHop.HybridStep
+import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Primitives.PRG.Game
 import CslibFrontier.Probability.Product.Resample
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Parallel composition of finite pseudorandom generators: concrete hybrid step
@@ -154,28 +154,16 @@ strict-PPT theorem). For `[NeZero n]` and every unrestricted `PMF`-kernel advers
 theorem advantage_parallel_eq (G : Generator Seed Output) (n : ℕ) [NeZero n]
     (A : Adversary (Fin n → Output)) :
     (G.parallel n).advantage A = n * G.advantage (G.parallelReduction n A) := by
-  let games : ℕ → Game := fun j => (parallelHybrid G n j).bind A
-  have h0 : games 0 = (G.parallel n).realExperiment A := by
-    simp [games, Generator.realExperiment]
-  have hn_eq : games n = Generator.idealExperiment A := by
-    simp [games, Generator.idealExperiment]
-  have hreal_red : G.realExperiment (G.parallelReduction n A) =
-      (PMF.uniformOfFintype (Fin n)).bind fun ω =>
-        if ω.val < n then games ω.val else PMF.pure false := by
-    unfold Generator.realExperiment parallelReduction
-    pmf_swap with ω
-    simp only [ω.isLt, ↓reduceIte, games]
-    exact parallelHybrid_bind_of_lt G n A ω
-  have hideal_red : Generator.idealExperiment (G.parallelReduction n A) =
-      (PMF.uniformOfFintype (Fin n)).bind fun ω =>
-        if ω.val < n then games (ω.val + 1) else PMF.pure false := by
-    unfold Generator.idealExperiment parallelReduction
-    pmf_swap with ω
-    simp only [ω.isLt, ↓reduceIte, games]
-    exact parallelHybrid_succ_bind G n A ω
-  rw [Generator.advantage_eq_game, Generator.advantage_eq_game, ← h0, ← hn_eq,
-    hreal_red, hideal_red]
-  hybrid_step
+  rw [Generator.advantage_eq_game, Generator.advantage_eq_game, ← NNReal.coe_natCast,
+    ← NNReal.coe_mul]
+  congr 1
+  have havg := Game.advantage_hybrid_average (fun j => (parallelHybrid G n j).bind A) n n le_rfl
+  simp only [parallelHybrid_zero, parallelHybrid_self, Fin.is_lt, ↓reduceIte] at havg
+  refine havg.trans (congrArg _ (Eq.symm ?_))
+  unfold Generator.realExperiment Generator.idealExperiment parallelReduction
+  rhl_swap left ω to_front
+  rhl_swap right ω to_front
+  simp only [parallelHybrid_bind_of_lt, parallelHybrid_succ_bind]
 
 end GeneratorParallel
 

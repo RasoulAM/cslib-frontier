@@ -24,6 +24,7 @@ import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -214,32 +215,11 @@ theorem succProbability_collisionGame_le_real_prefixFreeCollisionReduction
       (fun _ d (key : BitString d) => family (List.ofFn key)) guessPair n) ≤
     Game.succProbability (ProbComp.eval (prfRealGameOn oracleValid family
       (prefixFreeCollisionReduction width outLen valid guessPair) n)) := by
-  let accept (key : List Bool) (guess : CollisionGuess (List Bool)) :=
-    if valid n guess.first && valid n guess.second && decide (guess.first ≠ guess.second) then
-      let block := PRF.separatingWordBlock (width n) guess.first guess.second
-      let reply := fun word =>
-        (prfOracleOn (oracleValid n) family key (word ++ block)).take (outLen n)
-      decide (reply guess.first = reply guess.second)
-    else false
-  have hRun (key : List Bool) :
-      (prefixFreeCollisionReduction width outLen valid guessPair n []).run
-        (fun req => pure (prfOracleOn (oracleValid n) family key req.2)) =
-      ((guessPair (n, n)) >>= fun guess => pure (accept key guess)) := by
-    simp only [prefixFreeCollisionReduction, prefixFreeCollisionReductionWithCap,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample]
-    congr 1
-    funext guess
-    by_cases hg :
-        (valid n guess.first && valid n guess.second && decide (guess.first ≠ guess.second)) =
-          true
-    · simp only [accept, ite_eq_left hg, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-        ProbOracleComp.run_query, ProbOracleComp.run_pure, pure_bind, map_pure]
-    · simp only [accept, ite_eq_right hg, ProbOracleComp.run_pure]
   apply ENNReal.coe_le_coe.mp
-  simp only [Game.coe_succProbability_ennreal, collisionGame, Game.withSetup_pure,
-    prfRealGameOn, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-    BitString.eval_sampleList, BitString.uniformList, PMF.bind_map, Function.comp_def, hRun]
-  rw [PMF.bind_comm (PMF.uniformOfFintype (BitString n)) (ProbComp.eval (guessPair (n, n)))]
+  simp only [Game.coe_succProbability_ennreal, collisionGame, Game.withSetup_pure, prfRealGameOn,
+    prefixFreeCollisionReduction, prefixFreeCollisionReductionWithCap, ProbComp.eval_uniform,
+    BitString.eval_sampleList, BitString.uniformList, rhl_inline]
+  rhl_swap right guess to_front
   refine PMF.bind_apply_mono_on_support _ true fun guess _ =>
     PMF.bind_apply_mono_on_support _ true fun key _ => ?_
   by_cases hWin : guess.first ≠ guess.second ∧ valid n guess.first = true ∧
@@ -247,9 +227,10 @@ theorem succProbability_collisionGame_le_real_prefixFreeCollisionReduction
       family (List.ofFn key) guess.first = family (List.ofFn key) guess.second
   · obtain ⟨hne, hl, hr, hEq⟩ := hWin
     have hBlock := PRF.length_separatingWordBlock (width n) guess.first guess.second
-    simp [accept, prfOracleOn, hne, hl, hr, hEq, hDomain hl hBlock, hDomain hr hBlock,
-      hExtend List.length_ofFn hl hr hBlock hEq]
-  · simp [hWin]
+    simp only [hl, hr, hne, ne_eq, not_false_eq_true, decide_true, Bool.and_self, ↓reduceIte,
+      rhl_inline, prfOracleOn, hDomain hl hBlock, hDomain hr hBlock,
+      hExtend List.length_ofFn hl hr hBlock hEq, hEq, and_self, le_refl]
+  · simp only [hWin, decide_false, PMF.pure_apply, reduceCtorEq, ↓reduceIte, zero_le]
 
 /-- The ideal-game step of [BonehShoup2023], v0.6, Theorem 7.3, printed p. 259, (7.8).
 Every accepted guess makes two distinct valid queries and their uniform replies are independent.
@@ -536,20 +517,11 @@ theorem succProbability_multiQueryGame_le_real_prefixFreeBatchReduction
     Game.succProbability (ProbComp.eval (prfRealGameOn oracleValid family
       (prefixFreeBatchReduction width outLen Q valid guessBatch) n)) := by
   let reply (key word : List Bool) := (prfOracleOn (oracleValid n) family key word).take (outLen n)
-  let accept (key : List Bool) (guesses : List (List Bool)) :=
-    !decide ((prefixFreeBatchQueries (width n) (Q n) (valid n) guesses).map (reply key)).Nodup
-  have hrun (key : List Bool) :
-      (prefixFreeBatchReduction width outLen Q valid guessBatch n []).run
-        (fun req => pure (prfOracleOn (oracleValid n) family key req.2)) =
-      ((guessBatch (n, n)) >>= fun guesses => pure (accept key guesses)) := by
-    simp only [prefixFreeBatchReduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-      ProbOracleComp.run_mapM, ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure,
-      List.mapM_pure, pure_bind, ProbOracleComp.run_pure, accept, reply]
   apply ENNReal.coe_le_coe.mp
-  simp only [Game.coe_succProbability_ennreal, multiQueryGame, Game.withSetup_pure,
-    prfRealGameOn, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-    BitString.eval_sampleList, BitString.uniformList, PMF.bind_map, Function.comp_def, hrun]
-  rw [PMF.bind_comm (PMF.uniformOfFintype (BitString n)) (ProbComp.eval (guessBatch (n, n)))]
+  simp only [Game.coe_succProbability_ennreal, multiQueryGame, Game.withSetup_pure, prfRealGameOn,
+    prefixFreeBatchReduction, ProbOracleComp.run_mapM, List.mapM_pure, ProbComp.eval_uniform,
+    BitString.eval_sampleList, BitString.uniformList, rhl_inline]
+  rhl_swap right guesses to_front
   refine PMF.bind_apply_mono_on_support _ true fun guesses hguesses =>
     PMF.bind_apply_mono_on_support _ true fun key _ => ?_
   by_cases hWin : ∃ u ∈ guesses, ∃ v ∈ guesses, u ≠ v ∧ valid n u = true ∧
@@ -577,9 +549,10 @@ theorem succProbability_multiQueryGame_le_real_prefixFreeBatchReduction
         (reply (List.ofFn key))).Nodup := fun hnodup =>
       hne (List.append_cancel_right
         (List.inj_on_of_nodup_map hnodup (hmem u hu hvalidU) (hmem v hv hvalidV) heq))
-    simp only [accept, hqueries, decide_eq_false hcollision, Bool.not_false, PMF.pure_apply]
+    dsimp only [reply] at hcollision
+    simp only [hqueries, decide_eq_false hcollision, Bool.not_false, PMF.pure_apply, ↓reduceIte]
     split <;> simp
-  · simp [hWin]
+  · simp only [hWin, decide_false, PMF.pure_apply, reduceCtorEq, ↓reduceIte, zero_le]
 
 private theorem mem_support_batchReplies {outLen : ℕ}
     {queries : List (List Bool)} (hDistinct : queries.Nodup)
