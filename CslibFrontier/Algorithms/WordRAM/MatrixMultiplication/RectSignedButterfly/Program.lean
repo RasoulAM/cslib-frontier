@@ -19,10 +19,7 @@ import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.Nat.Div
 import CslibFrontier.Tactic.StrideOmega
-import CslibFrontier.Tactic.WramOmega
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Structured `Basis.standard` Word-RAM rectangular butterfly program and shared frames
@@ -629,54 +626,11 @@ def code : Code Basis.standard 48 := ram[
   ⟪Internal.phase7OutButterflyCode⟫;
   ⟪Internal.phase8UnpackCode⟫ ]
 
-private theorem isRandFree_setupCode : Internal.setupCode.IsRandFree := by decide
-private theorem isRandFree_phase1MaskCode : Internal.phase1MaskCode.IsRandFree := by decide
-private theorem isRandFree_phase2PackLeftCode : Internal.phase2PackLeftCode.IsRandFree := by decide
-private theorem isRandFree_phase3PackRightCode : Internal.phase3PackRightCode.IsRandFree := by
-  decide
-private theorem isRandFree_phase4LeftButterflyCode :
-    Internal.phase4LeftButterflyCode.IsRandFree := by decide
-private theorem isRandFree_phase5RightButterflyCode :
-    Internal.phase5RightButterflyCode.IsRandFree := by decide
-private theorem isRandFree_phase6PointwiseMulCode :
-    Internal.phase6PointwiseMulCode.IsRandFree := by decide
-private theorem isRandFree_phase7OutButterflyCode :
-    Internal.phase7OutButterflyCode.IsRandFree := by decide
-private theorem isRandFree_phase8UnpackCode : Internal.phase8UnpackCode.IsRandFree := by decide
-
 /-- `code` uses no random-bit instructions. -/
-theorem isRandFree_code : code.IsRandFree :=
-  ⟨isRandFree_setupCode, isRandFree_phase1MaskCode, isRandFree_phase2PackLeftCode,
-   isRandFree_phase3PackRightCode, isRandFree_phase4LeftButterflyCode,
-   isRandFree_phase5RightButterflyCode, isRandFree_phase6PointwiseMulCode,
-   isRandFree_phase7OutButterflyCode, isRandFree_phase8UnpackCode⟩
-
-private theorem not_readsWidth_setupCode : ¬Internal.setupCode.ReadsWidth := by decide
-private theorem not_readsWidth_phase1MaskCode : ¬Internal.phase1MaskCode.ReadsWidth := by decide
-private theorem not_readsWidth_phase2PackLeftCode : ¬Internal.phase2PackLeftCode.ReadsWidth := by
-  decide
-private theorem not_readsWidth_phase3PackRightCode : ¬Internal.phase3PackRightCode.ReadsWidth := by
-  decide
-private theorem not_readsWidth_phase4LeftButterflyCode :
-    ¬Internal.phase4LeftButterflyCode.ReadsWidth := by decide
-private theorem not_readsWidth_phase5RightButterflyCode :
-    ¬Internal.phase5RightButterflyCode.ReadsWidth := by decide
-private theorem not_readsWidth_phase6PointwiseMulCode :
-    ¬Internal.phase6PointwiseMulCode.ReadsWidth := by decide
-private theorem not_readsWidth_phase7OutButterflyCode :
-    ¬Internal.phase7OutButterflyCode.ReadsWidth := by decide
-private theorem not_readsWidth_phase8UnpackCode : ¬Internal.phase8UnpackCode.ReadsWidth := by
-  decide
+theorem isRandFree_code : code.IsRandFree := by decide
 
 /-- `code` never inspects the machine word width. -/
-theorem not_readsWidth_code : ¬code.ReadsWidth := by
-  unfold code
-  simp only [Code.ReadsWidth, not_or]
-  exact ⟨not_readsWidth_setupCode, not_readsWidth_phase1MaskCode,
-    not_readsWidth_phase2PackLeftCode, not_readsWidth_phase3PackRightCode,
-    not_readsWidth_phase4LeftButterflyCode, not_readsWidth_phase5RightButterflyCode,
-    not_readsWidth_phase6PointwiseMulCode, not_readsWidth_phase7OutButterflyCode,
-    not_readsWidth_phase8UnpackCode⟩
+theorem not_readsWidth_code : ¬code.ReadsWidth := by decide
 
 namespace Internal
 
@@ -685,64 +639,31 @@ theorem code_eq : code = ram[
     ⟪phase4LeftButterflyCode⟫; ⟪phase5RightButterflyCode⟫; ⟪phase6PointwiseMulCode⟫;
     ⟪phase7OutButterflyCode⟫; ⟪phase8UnpackCode⟫ ] := by rfl
 
-private theorem preserves_phase2PackLeftCode :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 26 → phase2PackLeftCode.Preserves r := by decide
-private theorem preserves_phase3PackRightCode :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 26 → phase3PackRightCode.Preserves r := by decide
-private theorem preserves_phase8UnpackCode :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 26 → phase8UnpackCode.Preserves r := by decide
-private theorem preserves_setupCode_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → setupCode.Preserves r := by decide
-private theorem preserves_phase1_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → phase1MaskCode.Preserves r := by decide
-private theorem preserves_phase4_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → phase4LeftButterflyCode.Preserves r := by decide
-private theorem preserves_phase5_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → phase5RightButterflyCode.Preserves r := by decide
-private theorem preserves_phase6_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → phase6PointwiseMulCode.Preserves r := by decide
-private theorem preserves_phase7_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → phase7OutButterflyCode.Preserves r := by decide
-
 /-! ### Shared width-envelope, signed-arithmetic, session-register, and block helpers -/
 
 private theorem widthEnv_lt_two_pow_sub_three {f : RectCallFrame} {w : ℕ}
     (hw : rectButterflyWidth f ≤ w) : 16 * widthEnv f < 2 ^ (w - 3) := by
-  have hw64 : 64 ≤ w := by unfold rectButterflyWidth at hw; omega
-  have hclog : widthEnv f ≤ 2 ^ Nat.clog 2 (widthEnv f) := Nat.le_pow_clog (by decide) _
-  have hexp : Nat.clog 2 (widthEnv f) + 5 ≤ w - 3 := by
-    unfold rectButterflyWidth at hw
-    change 64 + 2 * Nat.clog 2 (widthEnv f) ≤ w at hw
-    omega
-  have hpow : 2 ^ (Nat.clog 2 (widthEnv f) + 5) ≤ 2 ^ (w - 3) :=
-    Nat.pow_le_pow_right (by decide) hexp
-  have hpos : 0 < 2 ^ Nat.clog 2 (widthEnv f) := Nat.two_pow_pos _
-  rw [Nat.pow_add] at hpow
-  have h32 : 2 ^ 5 = 32 := by decide
-  rw [h32] at hpow
+  have hw' : 64 + 2 * Nat.clog 2 (widthEnv f) ≤ w := hw
+  have hclog := Nat.le_pow_clog (by decide : 1 < 2) (widthEnv f)
+  have hpos := Nat.two_pow_pos (Nat.clog 2 (widthEnv f))
+  have hpow := Nat.pow_add 2 (Nat.clog 2 (widthEnv f)) 5 ▸
+    Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : Nat.clog 2 (widthEnv f) + 5 ≤ w - 3)
   omega
 
 theorem fits_of_le_widthEnv {f : RectCallFrame} {w v : ℕ}
-    (hw : rectButterflyWidth f ≤ w) (hv : v ≤ 16 * widthEnv f) : Fits w v := by
-  have hlt := widthEnv_lt_two_pow_sub_three hw
-  have hpow : 2 ^ (w - 3) ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) (by omega)
-  exact lt_of_le_of_lt hv (lt_of_lt_of_le hlt hpow)
+    (hw : rectButterflyWidth f ≤ w) (hv : v ≤ 16 * widthEnv f) : Fits w v :=
+  lt_of_le_of_lt hv ((widthEnv_lt_two_pow_sub_three hw).trans_le
+    (Nat.pow_le_pow_right (by decide) (by omega)))
 
 private theorem signedFits_of_natAbs_le_widthEnv {f : RectCallFrame} {w : ℕ} {z : ℤ}
     (hw : rectButterflyWidth f ≤ w) (hz : z.natAbs ≤ widthEnv f) :
     GenericRAM.Signed.Fits (w - 2) z := by
-  have hw64 : 64 ≤ w := by unfold rectButterflyWidth at hw; omega
-  have hlt := widthEnv_lt_two_pow_sub_three hw
-  have hfitB : GenericRAM.Signed.Fits (w - 2) (widthEnv f : ℤ) := by
-    refine ⟨by omega, ?_, ?_⟩
-    · have : (0 : ℤ) ≤ 2 ^ (w - 2 - 1) := by positivity
-      omega
-    · have hsub : w - 2 - 1 = w - 3 := by omega
-      rw [hsub]
-      have hcast : ((widthEnv f : ℕ) : ℤ) < ((2 ^ (w - 3) : ℕ) : ℤ) := by
-        exact_mod_cast (show widthEnv f < 2 ^ (w - 3) by omega)
-      simpa only [Nat.cast_pow, Nat.cast_ofNat] using hcast
-  exact GenericRAM.Signed.Fits.of_natAbs_le hfitB hz
+  have hw64 : 64 ≤ w := (Nat.le_add_right 64 _).trans hw
+  have hlt : widthEnv f < 2 ^ (w - 2 - 1) := by
+    simpa only [show w - 2 - 1 = w - 3 by omega] using
+      (Nat.le_mul_of_pos_left _ (by decide : 0 < 16)).trans_lt (widthEnv_lt_two_pow_sub_three hw)
+  have hnonneg : (0 : ℤ) ≤ 2 ^ (w - 2 - 1) := by positivity
+  exact .of_natAbs_le ⟨by omega, by omega, by exact_mod_cast hlt⟩ hz
 
 theorem fits_const {f : RectCallFrame} {w : ℕ} (hw : rectButterflyWidth f ≤ w)
     {c : ℕ} (hc : c ≤ 64) : Fits w c :=
@@ -766,21 +687,19 @@ private theorem exec_signedBinOp {f : RectCallFrame} {w T : ℕ} (hw : rectButte
     ∃ y, ExecWithin w ram[ left ← a; right ← b; ⟪inner⟫; dst ← result ] x y (T + 3) ∧
       y.regs dst = Signed.encode res ∧ y.mem = x.mem ∧
       ∀ r : Fin 48, 9 ≤ r.val → r ≠ dst → y.regs r = x.regs r := by
-  have hw64 : 64 ≤ w := by unfold rectButterflyWidth at hw; omega
-  have hw_eq : w - 2 + 2 = w := by omega
-  have hinner' : ∀ z : Data 48, z.regs left = Signed.encode u → z.regs right = Signed.encode v →
+  have hw64 : 64 ≤ w := (Nat.le_add_right 64 _).trans hw
+  have hinner' (z : Data 48) (hzl : z.regs left = Signed.encode u)
+      (hzr : z.regs right = Signed.encode v) :
       ∃ y, ExecWithin w inner z y T ∧ y.regs result = Signed.encode res ∧ Signed.Frame z y := by
-    intro z hzl hzr; obtain ⟨y, hy, hr, hfr⟩ := hinner z hzl hzr
-    rw [hw_eq] at hy; exact ⟨y, hy, hr, hfr⟩
-  have hbleft : b ≠ left := fun h => by rw [h] at hb9; exact absurd hb9 (by decide)
+    simpa only [Nat.sub_add_cancel (by omega : 2 ≤ w)] using hinner z hzl hzr
   refine (WP.seq ?_).exists_execWithin
-  wram_exec [ha, hbleft, hb]
+  wram_exec [ha, show b ≠ left from fun h => absurd (h ▸ hb9) (by decide), hb]
   wram_call (hinner' _ (by wram_simp) (by wram_simp)) with z ⟨hzres, hzfr⟩
   wram_exec [hzres]
   refine ⟨by wram_simp, hzfr.1, fun r hr hne => ?_⟩
   rw [Data.set_regs_of_ne hne, hzfr.2 r (Or.inr hr),
-    Data.set_regs_of_ne (fun h => by rw [h] at hr; exact absurd hr (by decide)),
-    Data.set_regs_of_ne (fun h => by rw [h] at hr; exact absurd hr (by decide))]
+    Data.set_regs_of_ne (fun h => absurd (h ▸ hr) (by decide)),
+    Data.set_regs_of_ne (fun h => absurd (h ▸ hr) (by decide))]
 
 theorem exec_signedAdd {f : RectCallFrame} {w : ℕ} (hw : rectButterflyWidth f ≤ w)
     {dst a b : Fin 48} (hb9 : 9 ≤ b.val)
@@ -852,39 +771,31 @@ theorem holdsRectArgs_of_eq {f : RectCallFrame} {x y : Data 48}
     HoldsRectArgs f y := by
   struct_frame hx
 
-private theorem holdsPows_of_eq {f : RectCallFrame} {x y : Data 48}
-    (hx : HoldsPows f x) (heq : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 24 → y.regs r = x.regs r) :
-    HoldsPows f y := by
-  struct_frame hx
-
 theorem holdsSession_of_eq {f : RectCallFrame} {x y : Data 48}
     (hx : HoldsSession f x) (heq : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 26 → y.regs r = x.regs r) :
-    HoldsSession f y :=
-  ⟨holdsPows_of_eq hx.toHoldsPows fun r hr1 hr2 => heq r hr1 (by omega),
-   (heq rS (by decide) (by decide)).trans hx.rS_eq,
-   (heq rS2 (by decide) (by decide)).trans hx.rS2_eq⟩
+    HoldsSession f y := by
+  struct_frame hx
 
 theorem stride_triple_inj {stride hi₁ d₁ lo₁ hi₂ d₂ lo₂ : ℕ}
     (hd₁ : d₁ < 10) (hd₂ : d₂ < 10) (hlo₁ : lo₁ < stride) (hlo₂ : lo₂ < stride)
     (h : (hi₁ * 10 + d₁) * stride + lo₁ = (hi₂ * 10 + d₂) * stride + lo₂) :
     hi₁ = hi₂ ∧ d₁ = d₂ ∧ lo₁ = lo₂ := by
   have hmod := congrArg (· % stride) h
-  simp only [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hlo₁, Nat.mod_eq_of_lt hlo₂] at hmod
   have hdiv := congrArg (· / stride) h
-  rw [Nat.mul_add_div_of_lt _ hlo₁, Nat.mul_add_div_of_lt _ hlo₂] at hdiv
+  simp only [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hlo₁, Nat.mod_eq_of_lt hlo₂,
+    Nat.mul_add_div_of_lt _ hlo₁, Nat.mul_add_div_of_lt _ hlo₂] at hmod hdiv
   exact ⟨by omega, by omega, hmod⟩
 
 theorem idx_decomp_ten {numHi stride idx : ℕ} (hstride : 0 < stride)
     (hidx : idx < numHi * 10 * stride) :
     ∃ hi' d' lo', hi' < numHi ∧ d' < 10 ∧ lo' < stride ∧
       idx = (hi' * 10 + d') * stride + lo' := by
-  have hq : idx / stride < numHi * 10 := Nat.div_lt_of_lt_mul (by linarith)
+  have hq : idx / stride < numHi * 10 := Nat.div_lt_of_lt_mul (Nat.mul_comm _ stride ▸ hidx)
   refine ⟨idx / stride / 10, idx / stride % 10, idx % stride,
-    Nat.div_lt_of_lt_mul (by linarith), Nat.mod_lt _ (by decide), Nat.mod_lt _ hstride, ?_⟩
-  calc idx = stride * (idx / stride) + idx % stride := (Nat.div_add_mod idx stride).symm
-    _ = stride * (10 * (idx / stride / 10) + idx / stride % 10) + idx % stride := by
-          rw [Nat.div_add_mod (idx / stride) 10]
-    _ = (idx / stride / 10 * 10 + idx / stride % 10) * stride + idx % stride := by ring
+    Nat.div_lt_of_lt_mul (Nat.mul_comm _ 10 ▸ hq), Nat.mod_lt _ (by decide),
+    Nat.mod_lt _ hstride, ?_⟩
+  conv_lhs => rw [← Nat.div_add_mod idx stride, ← Nat.div_add_mod (idx / stride) 10]
+  ring
 
 /-- Scratch buffer `0` (`10 ^ (10 * level)` words at `scratchPtr`). -/
 @[expose] def buf0Block (f : RectCallFrame) : Block :=
@@ -932,13 +843,6 @@ end Internal
 
 /-- `code` preserves all caller argument registers `9..15` (`rN` through `rScratchPtr`). -/
 theorem preserves_code_args :
-    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → code.Preserves r := by
-  intro r hr1 hr2
-  exact ⟨Internal.preserves_setupCode_args r hr1 hr2, Internal.preserves_phase1_args r hr1 hr2,
-    Internal.preserves_phase2PackLeftCode r hr1 (by omega),
-    Internal.preserves_phase3PackRightCode r hr1 (by omega),
-    Internal.preserves_phase4_args r hr1 hr2, Internal.preserves_phase5_args r hr1 hr2,
-    Internal.preserves_phase6_args r hr1 hr2, Internal.preserves_phase7_args r hr1 hr2,
-    Internal.preserves_phase8UnpackCode r hr1 (by omega)⟩
+    ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → code.Preserves r := by decide
 
 end Cslib.Algorithms.WordRAM.MatrixMultiplication.RectSignedButterfly

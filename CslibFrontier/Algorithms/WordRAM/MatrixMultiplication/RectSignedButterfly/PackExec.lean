@@ -14,9 +14,6 @@ import CslibFrontier.Computability.WordRAM.MemoryView
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame -- shake: keep
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
 import CslibFrontier.Tactic.StrideOmega
-import CslibFrontier.Tactic.WramOmega
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Execution proofs for Phases 0–3 and radix decoders of `RectSignedButterfly`
@@ -64,12 +61,9 @@ private theorem exec_setupPowsLoop {f : RectCallFrame} {w : ℕ} (hw : rectButte
       s.regs rPow7 = 7 ^ i ∧ s.regs rPow10 = 10 ^ i)
     limit (10 * f.level) cost 4 [hxL, hxI, hx2, hx7, hx10]
   · intro i hi v m hI ⟨hm, h2, h7, h10⟩
-    have hp10 : 10 ^ (i + 1) ≤ 10 ^ (10 * f.level) := Nat.pow_le_pow_right (by decide) hi
-    have h2le : 2 ^ i * 2 ≤ 10 ^ (i + 1) :=
-      (Nat.pow_succ 2 i).symm ▸ pow_le_ten_pow_of_le (by decide) (by decide) le_rfl
-    have h7le : 7 ^ i * 7 ≤ 10 ^ (i + 1) :=
-      (Nat.pow_succ 7 i).symm ▸ pow_le_ten_pow_of_le (by decide) (by decide) le_rfl
-    have h10eq : 10 ^ i * 10 = 10 ^ (i + 1) := (Nat.pow_succ 10 i).symm
+    have h2le := Nat.pow_succ 2 i ▸ pow_le_ten_pow_of_le (by decide) (by decide) hi
+    have h7le := Nat.pow_succ 7 i ▸ pow_le_ten_pow_of_le (by decide) (by decide) hi
+    have h10le := Nat.pow_succ 10 i ▸ pow_le_ten_pow_of_le (by decide) (by decide) hi
     wram_exec * [hI, h2, h7, h10]
     wram_simp [hm, Nat.pow_succ]
   · intro v m _ ⟨hm, h2, h7, h10⟩
@@ -81,10 +75,9 @@ theorem exec_setupCode {f : RectCallFrame} {w : ℕ} (hw : rectButterflyWidth f 
       y.mem = x.mem ∧ HoldsPows f y := by
   have hL_le := ten_mul_le_ten_pow f.level
   have h10_pos : 1 ≤ 10 ^ (10 * f.level) := Nat.pow_pos (by decide)
-  have h10_le := (le_widthEnv_basic f).2.2
-  have hsc_le := (le_widthEnv_basic f).1
-  have h3_le : 3 ^ (9 * f.level) ≤ 10 ^ (10 * f.level) :=
-    pow_le_ten_pow_of_le (by decide) (by decide) (by omega)
+  obtain ⟨hsc_le, -, h10_le⟩ := le_widthEnv_basic f
+  have h3_le := pow_le_ten_pow_of_le (b := 3) (by decide) (by decide)
+    (by omega : 9 * f.level ≤ 10 * f.level)
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   unfold setupCode
   wram_exec * [hargs.rLevel_eq, Nat.mul_comm f.level 10]
@@ -95,7 +88,8 @@ theorem exec_setupCode {f : RectCallFrame} {w : ℕ} (hw : rectButterflyWidth f 
     with y2 ⟨⟨hy2p3, -, -, hy2m, -, -⟩, hy2out⟩
   wram_exec *
   refine ⟨by wram_simp [hy2m, hm1], ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩ <;>
-    first | regs_frame | (wram_simp; ring)
+    first | regs_frame | (wram_simp [Nat.two_mul, Nat.add_assoc])
+  ring
 
 /-! ### Phase 1: Hamming-shell mask table and integer square root -/
 
@@ -154,11 +148,11 @@ private theorem exec_phase1ScanCode {f : RectCallFrame} {w : ℕ} (hw : rectButt
     have hmr_le := prefixCount_le L k m
     wram_exec * [hI]
     wram_call (exec_phase1PopCode hw hmlt _ (by regs_frame) ..) framed with v1 m1 ⟨hm1, hWt⟩
-    have hmt_owns : (maskBlock f).Owns (mtBase + m) := by
-      simp only [maskBlock, Block.Owns, mtBase, L] at hmlt ⊢; omega
+    have hmt_owns : (maskBlock f).Owns (mtBase + m) :=
+      ⟨Nat.le_add_right _ _, Nat.add_lt_add_left hmlt _⟩
     wram_exec * [hI, hWt, hsVal, hp.rMaskTbl_eq, hp.args.rLevel_eq, hp.rPow2_eq]
     all_goals
-      refine ⟨by wram_simp, ?_, by rw [prefixCount_succ]; wram_simp [hsVal, hc, L, k],
+      refine ⟨by wram_simp, ?_, by wram_simp [prefixCount_succ, hsVal, hc, L, k],
         fun j hj => ?_⟩
       · wram_simp [hm1]
         exact Modifies.trans_self hmod (Modifies.write_of_owns hmt_owns _)
@@ -198,73 +192,21 @@ theorem exec_phase1MaskCode {f : RectCallFrame} {w : ℕ} (hw : rectButterflyWid
   wram_call (NatSqrt.exec (w := w)) renamed phase1SqrtMap_injective
     [hy1arg, fits_of_le_widthEnv hw (by omega : 4 * C + 4 ≤ 16 * widthEnv f)]
     with y2 ⟨⟨hy2S, -, hy2m, -⟩, hy2out⟩
-  have hy2S' : y2.regs rS = Nat.sqrt C := by rw [hy1arg] at hy2S; exact hy2S
+  have hy2S' : y2.regs rS = Nat.sqrt C := hy1arg ▸ hy2S
   have hsq : Nat.sqrt C * Nat.sqrt C ≤ C := Nat.sqrt_le C
   wram_exec *
   refine ⟨?_, ⟨by regs_frame, by wram_simp [hy2S', C, L], by wram_simp [C, L]⟩,
-    by wram_simp [hy2m]; exact hy1mod, fun m hm => by wram_simp [hy2m]; exact hy1tbl m hm⟩
+    by simpa only [Data.set_mem, Data.havoc_mem, hy2m] using hy1mod,
+    fun m hm => by simpa only [Data.set_mem, Data.havoc_mem, hy2m] using hy1tbl m hm⟩
   rw [hy1arg]
-  have h1 : 2 ^ L * (L * 6 + 15) ≤ 10 ^ L * (L * 6 + 15) := Nat.mul_le_mul_right _ h2le10
+  have h1 : 2 ^ L * (L * 6 + 15) ≤ 6 * (L * 10 ^ L) + 15 * 10 ^ L :=
+    (Nat.mul_le_mul_right _ h2le10).trans_eq (by ring)
   have h2 : Nat.sqrt C ≤ 10 ^ L := ((Nat.sqrt_le_self C).trans hch_le).trans h2le10
-  dsimp only [C, L] at h1 h2 h10_pos ⊢
-  nlinarith
+  have h3 : 26 * (L + 1) * 10 ^ L = 26 * (L * 10 ^ L) + 26 * 10 ^ L := by ring
+  dsimp only [C, L] at h1 h2 h3 h10_pos ⊢
+  omega
 
 /-! ### Unified digit-splitting decoders (radix 7 and radix 10) -/
-
-/-- Unified executor for `decodeLoopCode branch` computing `SplitAcc.decode spec (10 * level) idx`.
-Shared by radix-7 packing (`decode7Code`) and radix-10 unpacking (`decode10Code`). -/
-private theorem exec_decodeLoopCode {f : RectCallFrame} {w Tbranch idx : ℕ}
-    (hw : rectButterflyWidth f ≤ w) (spec : SplitSpec) (branch : Code .standard 48)
-    (hbase0 : 0 < spec.base) (hbase10 : spec.base ≤ 10)
-    (hidx : idx < 10 ^ (10 * f.level))
-    (hpres : branch.Preserves rL ∧ branch.Preserves rJ ∧ branch.Preserves rTmp ∧
-      branch.Preserves rT0 ∧ branch.Preserves rBitPow ∧ branch.Preserves rT3)
-    (Inv : ℕ → SplitAcc → Data 48 → Prop)
-    (hInv_bp : ∀ j st s, Inv j st s → s.regs rBitPow = st.bitPow ∧ st.bitPow = 2 ^ j)
-    (hInv_digTmp : ∀ j st s d t, Inv j st s → Inv j st ((s.set rDig d).set rTmp t))
-    (hbranch : ∀ (j tmp : ℕ) (st : SplitAcc) (s : Data 48),
-      j < 10 * f.level → tmp ≤ idx → Inv j st s →
-      s.regs rDig = tmp % spec.base → s.regs rTmp = tmp / spec.base →
-      s.regs rT0 = spec.base →
-      ∃ z, ExecWithin w branch s z Tbranch ∧ z.mem = s.mem ∧
-        Inv (j + 1) (st.apply (spec.delta (tmp % spec.base)))
-          ((z.set rBitPow (st.bitPow + st.bitPow)).set rJ (j + 1)))
-    (x : Data 48) (hxL : x.regs rL = 10 * f.level) (hxJ : x.regs rJ = 0)
-    (hxTmp : x.regs rTmp = idx) (hxT0 : x.regs rT0 = spec.base) (hxT3 : x.regs rT3 = 1)
-    (hxInv : Inv 0 SplitAcc.init x) :
-    ∃ y, ExecWithin w (decodeLoopCode branch) x y (10 * f.level * (Tbranch + 6) + 2) ∧
-      y.mem = x.mem ∧ Inv (10 * f.level) (SplitAcc.decode spec (10 * f.level) idx) y := by
-  set L := 10 * f.level
-  have h10_le := (le_widthEnv_basic f).2.2
-  have hL_le := ten_mul_le_ten_pow f.level
-  have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
-  obtain ⟨hL, hJ, hTmp, hT0, hBP, hT3⟩ := hpres
-  let body : Code .standard 48 := ram[rDig ← rTmp % rT0; rTmp ← rTmp / rT0; ⟪branch⟫;
-    rBitPow ← rBitPow + rBitPow; rJ ← rJ + rT3]
-  have hpresL : body.Preserves rL := ⟨by decide, by decide, hL, by decide, by decide⟩
-  have hpresT0 : body.Preserves rT0 := ⟨by decide, by decide, hT0, by decide, by decide⟩
-  have hpresT3 : body.Preserves rT3 := ⟨by decide, by decide, hT3, by decide, by decide⟩
-  unfold decodeLoopCode
-  wram_loop_count (fun j s => ∃ tmp st, tmp ≤ idx ∧ s.mem = x.mem ∧ s.regs rTmp = tmp ∧
-      Inv j st s ∧ SplitAcc.loop spec (L - j) tmp st = SplitAcc.decode spec L idx)
-    limit L cost (Tbranch + 4) [hxL, hxJ, hpresL]
-  · exact ⟨idx, SplitAcc.init, le_rfl, hxTmp, hxInv, rfl⟩
-  · intro j hjlt v m hJ ⟨tmp, st, htle, hsm, hsTmp, hInv, hloopEq⟩
-    have hbp := hInv_bp j st _ hInv
-    have h2j : 2 ^ j ≤ 10 ^ L := pow_le_ten_pow_of_le (by decide) (by decide) hjlt.le
-    have hdiv_le := Nat.div_le_self tmp spec.base
-    rw [show L - j = (L - (j + 1)) + 1 by omega, SplitAcc.loop] at hloopEq
-    have hsT0 := (Data.havoc_regs_of_preserves hpresT0 x v m).trans hxT0
-    have hsT3 := (Data.havoc_regs_of_preserves hpresT3 x v m).trans hxT3
-    wram_exec * [Nat.ne_of_gt hbase0]
-    wram_call (hbranch j tmp st _ hjlt htle (hInv_digTmp j st _ _ _ hInv) ..) framed
-      with v1 m1 ⟨hz1m, hz1Inv⟩
-    wram_exec * [hBP, hJ, hT3, hTmp, hbp.1]
-    exact ⟨by wram_simp, tmp / spec.base, _, hdiv_le.trans htle, by wram_simp [hz1m, hsm],
-      by wram_simp [hTmp], hz1Inv, hloopEq⟩
-  · intro v m _ ⟨_, st, _, hym, _, hInvY, hloopEq⟩
-    rw [SplitAcc.loop] at hloopEq
-    exact ⟨le_rfl, hym, hloopEq ▸ hInvY⟩
 
 /-- Unified split-accumulator register invariant shared by radix-7 and radix-10 decoders. -/
 private structure SplitRegInv (t1 t2 : ℕ) (usePow4 : Bool) (j : ℕ) (d : SplitAcc)
@@ -294,12 +236,71 @@ private theorem SplitRegInv.digTmp {t1 t2 : ℕ} {usePow4 : Bool} {j : ℕ} {d :
     h.wtLe, h.maskLt, h.bpEq, h.p3Eq, h.aLt, h.p4Eq, h.bLt⟩ <;>
     wram_simp [h.wt, h.mask, h.bp, h.i0, h.q, h.p3, h.p4, h.t1_eq, h.t2_eq, h.t3_eq]
 
-private theorem split_pow_bounds {f : RectCallFrame} {j wt : ℕ}
-    (hjlt : j < 10 * f.level) (hwt : wt ≤ j) :
+/-- Unified executor for `decodeLoopCode branch` computing `SplitAcc.decode spec (10 * level) idx`.
+Shared by radix-7 packing (`decode7Code`) and radix-10 unpacking (`decode10Code`). -/
+private theorem exec_decodeLoopCode {f : RectCallFrame} {w Tbranch idx t1 t2 : ℕ} {usePow4 : Bool}
+    (hw : rectButterflyWidth f ≤ w) (spec : SplitSpec) (branch : Code .standard 48)
+    (hbase0 : 0 < spec.base) (hidx : idx < 10 ^ (10 * f.level))
+    (hpres : branch.Preserves rL ∧ branch.Preserves rJ ∧ branch.Preserves rTmp ∧
+      branch.Preserves rT0 ∧ branch.Preserves rBitPow ∧ branch.Preserves rT3)
+    (hbranch : ∀ (j : ℕ) (st : SplitAcc) (s : Data 48) (dig : ℕ),
+      j < 10 * f.level → dig < spec.base → SplitRegInv t1 t2 usePow4 j st s →
+      s.regs rDig = dig →
+      ∃ z, ExecWithin w branch s z Tbranch ∧ z.mem = s.mem ∧
+        SplitRegInv t1 t2 usePow4 (j + 1) (st.apply (spec.delta dig))
+          ((z.set rBitPow (st.bitPow + st.bitPow)).set rJ (j + 1)))
+    (x : Data 48) (hxL : x.regs rL = 10 * f.level) (hxJ : x.regs rJ = 0)
+    (hxTmp : x.regs rTmp = idx) (hxT0 : x.regs rT0 = spec.base)
+    (hxInv : SplitRegInv t1 t2 usePow4 0 SplitAcc.init x) :
+    ∃ y, ExecWithin w (decodeLoopCode branch) x y (10 * f.level * (Tbranch + 6) + 2) ∧
+      y.mem = x.mem ∧
+      y.regs rWt = (SplitAcc.decode spec (10 * f.level) idx).wt ∧
+      y.regs rMask = (SplitAcc.decode spec (10 * f.level) idx).mask ∧
+      y.regs rI0 = (SplitAcc.decode spec (10 * f.level) idx).a ∧
+      y.regs rQ = (SplitAcc.decode spec (10 * f.level) idx).b := by
+  set L := 10 * f.level
+  have h10_le := (le_widthEnv_basic f).2.2
+  have hL_le := ten_mul_le_ten_pow f.level
+  have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
+  obtain ⟨hL, hJ, hTmp, hT0, hBP, hT3⟩ := hpres
+  let body : Code .standard 48 := ram[rDig ← rTmp % rT0; rTmp ← rTmp / rT0; ⟪branch⟫;
+    rBitPow ← rBitPow + rBitPow; rJ ← rJ + rT3]
+  have hpresL : body.Preserves rL := ⟨by decide, by decide, hL, by decide, by decide⟩
+  have hpresT0 : body.Preserves rT0 := ⟨by decide, by decide, hT0, by decide, by decide⟩
+  have hpresT3 : body.Preserves rT3 := ⟨by decide, by decide, hT3, by decide, by decide⟩
+  unfold decodeLoopCode
+  wram_loop_count (fun j s => ∃ tmp st, tmp ≤ idx ∧ s.mem = x.mem ∧ s.regs rTmp = tmp ∧
+      SplitRegInv t1 t2 usePow4 j st s ∧
+      SplitAcc.loop spec (L - j) tmp st = SplitAcc.decode spec L idx)
+    limit L cost (Tbranch + 4) [hxL, hxJ, hpresL]
+  · exact ⟨idx, SplitAcc.init, le_rfl, hxTmp, hxInv, rfl⟩
+  · intro j hjlt v m hsJ ⟨tmp, st, htle, hsm, hsTmp, hInv, hloopEq⟩
+    have hbp := hInv.bpEq ▸ pow_le_ten_pow_of_le (L := L) (by decide) (by decide) hjlt.le
+    have hdiv_le := Nat.div_le_self tmp spec.base
+    have hmod_le := Nat.mod_le tmp spec.base
+    rw [show L - j = (L - (j + 1)) + 1 by omega, SplitAcc.loop] at hloopEq
+    have hsT0 := (Data.havoc_regs_of_preserves hpresT0 x v m).trans hxT0
+    have hsT3 := (Data.havoc_regs_of_preserves hpresT3 x v m).trans hxInv.t3_eq
+    wram_exec * [Nat.ne_of_gt hbase0]
+    wram_call (hbranch j st _ (tmp % spec.base) hjlt (Nat.mod_lt _ hbase0) (hInv.digTmp _ _)
+        (by wram_simp))
+      framed with v1 m1 ⟨hz1m, hz1Inv⟩
+    wram_exec * [hBP, hJ, hsJ, hT3, hTmp, hInv.bp]
+    exact ⟨by wram_simp, tmp / spec.base, _, hdiv_le.trans htle,
+      by wram_simp [hz1m, hsm], by wram_simp [hTmp], hz1Inv, hloopEq⟩
+  · intro v m _ ⟨_, st, _, hym, _, hInvY, hloopEq⟩
+    rw [SplitAcc.loop] at hloopEq
+    subst hloopEq
+    exact ⟨le_rfl, hym, hInvY.wt, hInvY.mask, hInvY.i0, hInvY.q⟩
+
+private theorem split_pow_bounds {f : RectCallFrame} {t1 t2 : ℕ} {useP4 : Bool} {j : ℕ}
+    {d : SplitAcc} {x : Data 48} (h : SplitRegInv t1 t2 useP4 j d x) (hjlt : j < 10 * f.level) :
     10 ^ (10 * f.level) ≤ widthEnv f ∧ 10 * f.level ≤ 10 ^ (10 * f.level) ∧
-    2 ^ j ≤ 10 ^ (10 * f.level) ∧ 3 ^ (j - wt) ≤ 10 ^ (10 * f.level) ∧
-    4 ^ wt ≤ 10 ^ (10 * f.level) :=
-  ⟨(le_widthEnv_basic f).2.2, ten_mul_le_ten_pow f.level,
+    d.wt ≤ j ∧ d.mask < 2 ^ j ∧ d.bitPow = 2 ^ j ∧
+    2 ^ j ≤ 10 ^ (10 * f.level) ∧ 3 ^ (j - d.wt) ≤ 10 ^ (10 * f.level) ∧
+    4 ^ d.wt ≤ 10 ^ (10 * f.level) :=
+  have hwt := h.wtLe
+  ⟨(le_widthEnv_basic f).2.2, ten_mul_le_ten_pow f.level, hwt, h.maskLt, h.bpEq,
    pow_le_ten_pow_of_le (by decide) (by decide) (by omega),
    pow_le_ten_pow_of_le (by decide) (by decide) (by omega),
    pow_le_ten_pow_of_le (by decide) (by decide) (by omega)⟩
@@ -308,7 +309,6 @@ private theorem splitRegInv_step {t1 t2 : ℕ} {useP4 : Bool} {j : ℕ}
     {d : SplitAcc} {δ : SplitDelta} {x z : Data 48}
     (h : SplitRegInv t1 t2 useP4 j d x)
     (hwt : z.regs rWt = d.wt + δ.dwt) (hmask : z.regs rMask = d.mask + δ.dmask * d.bitPow)
-    (hbp : z.regs rBitPow = d.bitPow + d.bitPow)
     (hi0 : z.regs rI0 = d.a + δ.da * d.powA) (hq : z.regs rQ = d.b + δ.db * d.powB)
     (hp3 : z.regs rPow3Acc = d.powA * δ.mulA)
     (hp4 : useP4 = true → z.regs rPow4Acc = d.powB * δ.mulB)
@@ -319,18 +319,26 @@ private theorem splitRegInv_step {t1 t2 : ℕ} {useP4 : Bool} {j : ℕ}
         (δ.dwt = 1 ∧ δ.mulB = 4 ∧ δ.db < 4))) ∨
       (useP4 = false ∧ ((δ.dwt = 0 ∧ δ.mulB = 3 ∧ δ.db < 3) ∨
         (δ.dwt = 1 ∧ δ.mulB = 1 ∧ δ.db = 0)))) :
-    SplitRegInv t1 t2 useP4 (j + 1) (d.apply δ) z := by
-  refine ⟨hwt, hmask, by dsimp only [SplitAcc.apply]; omega, hi0, hq, hp3, hp4, ht1, ht2, ht3,
+    SplitRegInv t1 t2 useP4 (j + 1) (d.apply δ)
+      ((z.set rBitPow (d.bitPow + d.bitPow)).set rJ (j + 1)) := by
+  have hwtLe := h.wtLe
+  have hmaskLt := h.maskLt
+  have hreg {r : Fin 48} {v : ℕ} (hv : z.regs r = v)
+      (hr : 34 ≤ r.val ∧ r.val ≠ 36 := by decide) :
+      ((z.set rBitPow (d.bitPow + d.bitPow)).set rJ (j + 1)).regs r = v := by
+    rw [Data.set_regs_of_ne (fun h => absurd (h ▸ hr) (by decide)),
+      Data.set_regs_of_ne (fun h => absurd (h ▸ hr) (by decide)), hv]
+  refine ⟨hreg hwt, hreg hmask, by wram_simp [SplitAcc.apply, Nat.mul_two],
+    hreg hi0, hreg hq, hreg hp3, fun hu => hreg (hp4 hu), hreg ht1, hreg ht2, hreg ht3,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> dsimp only [SplitAcc.apply]
-  · have := h.wtLe; rcases hstepA with ⟨hdw, _, _⟩ | ⟨hdw, _, _⟩ <;> omega
-  · have := h.maskLt; rw [hdm, h.bpEq, Nat.pow_succ]
-    rcases hstepA with ⟨hdw, _, _⟩ | ⟨hdw, _, _⟩ <;> (rw [hdw]; omega)
+  · rcases hstepA with ⟨hdw, _, _⟩ | ⟨hdw, _, _⟩ <;> omega
+  · rw [hdm, h.bpEq, Nat.pow_succ]
+    rcases hstepA with ⟨hdw, _, _⟩ | ⟨hdw, _, _⟩ <;> simp only [hdw] <;> omega
   · rw [h.bpEq, Nat.pow_succ]
-  · have := h.wtLe
-    rcases hstepA with ⟨hdw, hmA, _⟩ | ⟨hdw, hmA, _⟩
+  · rcases hstepA with ⟨hdw, hmA, _⟩ | ⟨hdw, hmA, _⟩
     · rw [hdw, hmA, h.p3Eq, show j + 1 - (d.wt + 0) = j - d.wt + 1 by omega, Nat.pow_succ]
     · rw [hdw, hmA, h.p3Eq, Nat.mul_one, show j + 1 - (d.wt + 1) = j - d.wt by omega]
-  · rcases hstepA with ⟨_, hmA, hdA⟩ | ⟨_, hmA, hdA⟩ <;> nlinarith only [h.aLt, hmA, hdA]
+  · rcases hstepA with ⟨_, hmA, hdA⟩ | ⟨_, hmA, hdA⟩ <;> stride_omega [h.aLt, hmA, hdA]
   · have hp4Eq := h.p4Eq
     rcases hstepB with ⟨rfl, ⟨hdw, hmB, _⟩ | ⟨hdw, hmB, _⟩⟩ | ⟨rfl, ⟨hdw, hmB, _⟩ | ⟨hdw, hmB, _⟩⟩
     · simp_all
@@ -338,15 +346,18 @@ private theorem splitRegInv_step {t1 t2 : ℕ} {useP4 : Bool} {j : ℕ}
     · rcases hstepA with ⟨_, hmA, _⟩ | ⟨hdw', _, _⟩ <;> simp_all
     · rcases hstepA with ⟨hdw', _, _⟩ | ⟨_, hmA, _⟩ <;> simp_all
   · rcases hstepB with ⟨_, ⟨_, hmB, hdB⟩ | ⟨_, hmB, hdB⟩⟩ | ⟨_, ⟨_, hmB, hdB⟩ | ⟨_, hmB, hdB⟩⟩ <;>
-      nlinarith only [h.bLt, hmB, hdB]
+      stride_omega [h.bLt, hmB, hdB]
 
 private theorem fits_digit_acc {f : RectCallFrame} {w a d p m : ℕ}
     (hw : rectButterflyWidth f ≤ w) (ha : a < p) (hd : d ≤ m) (hm : m ≤ 4)
     (hp : p ≤ 10 ^ (10 * f.level)) :
     Fits w (d * p) ∧ Fits w (a + d * p) ∧ Fits w (p * (m + 1)) := by
   have h10 := (le_widthEnv_basic f).2.2
-  exact ⟨fits_of_le_widthEnv hw (by nlinarith), fits_of_le_widthEnv hw (by nlinarith),
-    fits_of_le_widthEnv hw (by nlinarith)⟩
+  have hdp : d * p ≤ 4 * p := Nat.mul_le_mul_right p (hd.trans hm)
+  have hpm : p * (m + 1) ≤ 5 * p :=
+    (Nat.mul_le_mul_left p (Nat.add_le_add_right hm 1)).trans_eq (Nat.mul_comm p 5)
+  exact ⟨fits_of_le_widthEnv hw (by omega), fits_of_le_widthEnv hw (by omega),
+    fits_of_le_widthEnv hw (by omega)⟩
 
 private theorem exec_decode7BranchCode {f : RectCallFrame} {w j dig : ℕ} {d : SplitAcc}
     (hw : rectButterflyWidth f ≤ w) (hjlt : j < 10 * f.level) (hdig : dig < 7)
@@ -354,10 +365,7 @@ private theorem exec_decode7BranchCode {f : RectCallFrame} {w j dig : ℕ} {d : 
     ∃ z, ExecWithin w decode7BranchCode x z 8 ∧ z.mem = x.mem ∧
       SplitRegInv 3 4 true (j + 1) (d.apply (split7.delta dig))
         ((z.set rBitPow (d.bitPow + d.bitPow)).set rJ (j + 1)) := by
-  obtain ⟨h10_le, hL_le, h2j, h3j, h4j⟩ := split_pow_bounds hjlt h.wtLe
-  have hwtLe := h.wtLe
-  have hmaskLt := h.maskLt
-  have hbpEq := h.bpEq
+  obtain ⟨h10_le, hL_le, hwtLe, hmaskLt, hbpEq, h2j, h3j, h4j⟩ := split_pow_bounds h hjlt
   have hp4 : d.powB = 4 ^ d.wt := by simpa only [↓reduceIte] using h.p4Eq
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   by_cases hlt : dig < 3
@@ -365,7 +373,7 @@ private theorem exec_decode7BranchCode {f : RectCallFrame} {w j dig : ℕ} {d : 
       (h.p3Eq.symm ▸ h3j)
     wram_exec * [decode7BranchCode, hlt, h.t1_eq, h.p3, h.i0]
     rw [show split7.delta dig = ⟨0, 0, dig, 3, 0, 1⟩ by simp only [split7, hlt, ↓reduceIte]]
-    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ ?_ (fun _ => ?_) ?_ ?_ ?_ rfl
+    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ (fun _ => ?_) ?_ ?_ ?_ rfl
       (Or.inl ⟨rfl, rfl, hlt⟩) (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl, rfl⟩⟩)⟩ <;>
       wram_simp [h.wt, h.mask, h.q, h.p4 rfl, h.t1_eq, h.t2_eq, h.t3_eq,
         Nat.zero_mul, Nat.add_zero, Nat.mul_one]
@@ -374,7 +382,7 @@ private theorem exec_decode7BranchCode {f : RectCallFrame} {w j dig : ℕ} {d : 
     wram_exec * [decode7BranchCode, hlt, h.t1_eq, h.wt, h.t3_eq, h.mask, h.bp, h.p4 rfl, h.q,
       h.t2_eq]
     rw [show split7.delta dig = ⟨1, 1, 0, 1, dig - 3, 4⟩ by simp only [split7, hlt, ↓reduceIte]]
-    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ ?_ (fun _ => ?_) ?_ ?_ ?_ rfl
+    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ (fun _ => ?_) ?_ ?_ ?_ rfl
       (Or.inr ⟨rfl, rfl, rfl⟩) (Or.inl ⟨rfl, Or.inr ⟨rfl, rfl, show dig - 3 < 4 by omega⟩⟩)⟩ <;>
       wram_simp [h.i0, h.p3, h.t1_eq, h.t2_eq, h.t3_eq,
         Nat.zero_mul, Nat.one_mul, Nat.add_zero, Nat.mul_one]
@@ -385,10 +393,7 @@ private theorem exec_decode10BranchCode {f : RectCallFrame} {w j dig : ℕ} {d :
     ∃ z, ExecWithin w decode10BranchCode x z 9 ∧ z.mem = x.mem ∧
       SplitRegInv 9 3 false (j + 1) (d.apply (split10.delta dig))
         ((z.set rBitPow (d.bitPow + d.bitPow)).set rJ (j + 1)) := by
-  obtain ⟨h10_le, hL_le, h2j, h3j, _⟩ := split_pow_bounds hjlt h.wtLe
-  have hwtLe := h.wtLe
-  have hmaskLt := h.maskLt
-  have hbpEq := h.bpEq
+  obtain ⟨h10_le, hL_le, hwtLe, hmaskLt, hbpEq, h2j, h3j, _⟩ := split_pow_bounds h hjlt
   have hpB : d.powB = d.powA := by simpa only [Bool.false_eq_true, ↓reduceIte] using h.p4Eq
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   by_cases hlt : dig < 9
@@ -399,16 +404,27 @@ private theorem exec_decode10BranchCode {f : RectCallFrame} {w j dig : ℕ} {d :
     wram_exec * [decode10BranchCode, hlt, h.t1_eq, h.t2_eq, h.p3, h.i0, h.q]
     rw [show split10.delta dig = ⟨0, 0, dig / 3, 3, dig % 3, 3⟩ by
       simp only [split10, hlt, ↓reduceIte]]
-    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ ?_ nofun ?_ ?_ ?_ rfl
+    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ nofun ?_ ?_ ?_ rfl
       (Or.inl ⟨rfl, rfl, show dig / 3 < 3 by omega⟩)
       (Or.inr ⟨rfl, Or.inl ⟨rfl, rfl, show dig % 3 < 3 by omega⟩⟩)⟩ <;>
       wram_simp [h.wt, h.mask, hpB, h.t1_eq, h.t2_eq, h.t3_eq, Nat.zero_mul, Nat.add_zero]
   · wram_exec * [decode10BranchCode, hlt, h.t1_eq, h.wt, h.t3_eq, h.mask, h.bp]
     rw [show split10.delta dig = ⟨1, 1, 0, 1, 0, 1⟩ by simp only [split10, hlt, ↓reduceIte]]
-    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ ?_ nofun ?_ ?_ ?_ rfl
+    refine ⟨rfl, splitRegInv_step h ?_ ?_ ?_ ?_ ?_ nofun ?_ ?_ ?_ rfl
       (Or.inr ⟨rfl, rfl, rfl⟩) (Or.inr ⟨rfl, Or.inr ⟨rfl, rfl, rfl⟩⟩)⟩ <;>
       wram_simp [h.i0, h.q, h.p3, h.t1_eq, h.t2_eq, h.t3_eq,
         Nat.zero_mul, Nat.one_mul, Nat.add_zero, Nat.mul_one]
+
+private theorem splitRegInv_init {t1 t2 : ℕ} {usePow4 : Bool} {s : Data 48}
+    (hp4 : usePow4 = true → s.regs rPow4Acc = 1)
+    (hwt : s.regs rWt = 0 := by wram_simp) (hmask : s.regs rMask = 0 := by wram_simp)
+    (hbp : s.regs rBitPow = 1 := by wram_simp) (hi0 : s.regs rI0 = 0 := by wram_simp)
+    (hq : s.regs rQ = 0 := by wram_simp) (hp3 : s.regs rPow3Acc = 1 := by wram_simp)
+    (ht1 : s.regs rT1 = t1 := by wram_simp) (ht2 : s.regs rT2 = t2 := by wram_simp)
+    (ht3 : s.regs rT3 = 1 := by wram_simp) :
+    SplitRegInv t1 t2 usePow4 0 SplitAcc.init s :=
+  ⟨hwt, hmask, hbp, hi0, hq, hp3, hp4, ht1, ht2, ht3,
+   le_rfl, Nat.zero_lt_one, rfl, rfl, Nat.zero_lt_one, by cases usePow4 <;> rfl, Nat.zero_lt_one⟩
 
 private theorem exec_decode7Code {f : RectCallFrame} {w idx : ℕ} (hw : rectButterflyWidth f ≤ w)
     (x : Data 48) (hs : HoldsSession f x)
@@ -419,22 +435,16 @@ private theorem exec_decode7Code {f : RectCallFrame} {w idx : ℕ} (hw : rectBut
       y.regs rMask = (SplitAcc.decode split7 (10 * f.level) idx).mask ∧
       y.regs rI0 = (SplitAcc.decode split7 (10 * f.level) idx).a ∧
       y.regs rQ = (SplitAcc.decode split7 (10 * f.level) idx).b := by
-  have hidx10 : idx < 10 ^ (10 * f.level) :=
-    lt_of_lt_of_le hidx (pow_le_ten_pow_of_le (by decide) (by decide) le_rfl)
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   unfold decode7Code decode7InitA decode7InitB
   wram_exec *
-  wram_call (exec_decodeLoopCode hw split7 decode7BranchCode (by decide) (by decide) hidx10
-    (by decide) (SplitRegInv 3 4 true) (fun _ _ _ h => ⟨h.bp, h.bpEq⟩)
-    (fun _ _ _ d t h => h.digTmp d t)
-    (fun j _ _ s hjlt _ hInv hsDig _ _ =>
-      exec_decode7BranchCode hw hjlt (Nat.mod_lt _ (by decide)) s hInv hsDig)
-    _ (by wram_simp [hs.rL_eq]) (by wram_simp) (by wram_simp) (by wram_simp; rfl) (by wram_simp)
-    (by refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun _ => ?_, ?_, ?_, ?_,
-          le_rfl, Nat.zero_lt_one, rfl, rfl, Nat.zero_lt_one, rfl, Nat.zero_lt_one⟩ <;>
-        wram_simp [SplitAcc.init]))
-    with y ⟨hym, hyInv⟩
-  exact ⟨by omega, hym, hyInv.wt, hyInv.mask, hyInv.i0, hyInv.q⟩
+  wram_call (exec_decodeLoopCode hw split7 decode7BranchCode (by decide)
+      (lt_of_lt_of_le hidx (pow_le_ten_pow_of_le (by decide) (by decide) le_rfl)) (by decide)
+      (fun _ _ s _ hjlt hd hInv => exec_decode7BranchCode hw hjlt hd s hInv)
+      _ (by wram_simp [hs.rL_eq]) (by wram_simp) (by wram_simp) (by wram_simp [split7])
+      (splitRegInv_init fun _ => by wram_simp))
+    with y hy
+  exact ⟨by omega, hy⟩
 
 theorem exec_decode10Code {f : RectCallFrame} {w idx : ℕ} (hw : rectButterflyWidth f ≤ w)
     (x : Data 48) (hs : HoldsSession f x)
@@ -448,26 +458,14 @@ theorem exec_decode10Code {f : RectCallFrame} {w idx : ℕ} (hw : rectButterflyW
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   unfold decode10Code decode10InitA decode10InitB
   wram_exec *
-  wram_call (exec_decodeLoopCode hw split10 decode10BranchCode (by decide) (by decide) hidx
-    (by decide) (SplitRegInv 9 3 false) (fun _ _ _ h => ⟨h.bp, h.bpEq⟩)
-    (fun _ _ _ d t h => h.digTmp d t)
-    (fun j _ _ s hjlt _ hInv hsDig _ _ =>
-      exec_decode10BranchCode hw hjlt (Nat.mod_lt _ (by decide)) s hInv hsDig)
-    _ (by wram_simp [hs.rL_eq]) (by wram_simp) (by wram_simp) (by wram_simp; rfl) (by wram_simp)
-    (by refine ⟨?_, ?_, ?_, ?_, ?_, ?_, nofun, ?_, ?_, ?_,
-          le_rfl, Nat.zero_lt_one, rfl, rfl, Nat.zero_lt_one, rfl, Nat.zero_lt_one⟩ <;>
-        wram_simp [SplitAcc.init]))
-    with y ⟨hym, hyInv⟩
-  exact ⟨by omega, hym, hyInv.wt, hyInv.mask, hyInv.i0, hyInv.q⟩
+  wram_call (exec_decodeLoopCode hw split10 decode10BranchCode (by decide) hidx (by decide)
+      (fun _ _ s _ hjlt hd hInv => exec_decode10BranchCode hw hjlt hd s hInv)
+      _ (by wram_simp [hs.rL_eq]) (by wram_simp) (by wram_simp) (by wram_simp [split10])
+      (splitRegInv_init nofun))
+    with y hy
+  exact ⟨by omega, hy⟩
 
 /-! ### Shared packing/unpacking arithmetic fit helpers -/
-
-private theorem mat_nd_le_space {n d k : ℕ} (hd : d ≤ 4 ^ k) :
-    n * d ≤ rectButterflySpace n k := by
-  have h1 : n * d ≤ n * 4 ^ k := Nat.mul_le_mul_left n hd
-  have h2 : 1 * (n * 4 ^ k) ≤ 3 * (n * 4 ^ k) := Nat.mul_le_mul_right _ (by decide)
-  have h3 : 3 * (n * 4 ^ k) = 3 * n * 4 ^ k := by ring
-  wram_omega [h1, h2, h3]
 
 theorem fits_mat_entry {f : RectCallFrame} {w ptr rows cols i j : ℕ}
     (hw : rectButterflyWidth f ≤ w) (hptr : ptr + rows * cols ≤ widthEnv f)
@@ -494,7 +492,7 @@ theorem maskTbl_read_eq {f : RectCallFrame} {mem : ℕ → ℕ} {wt mask : ℕ}
       else 2 ^ (10 * f.level)) :
     mem (f.scratchPtr + 3 * 10 ^ (10 * f.level) + mask) =
       prefixCount (10 * f.level) f.level mask := by
-  rw [hmt mask hmask]; simp only [hpop, hwt, ↓reduceIte]
+  simp only [hmt mask hmask, hpop, hwt, ↓reduceIte]
 
 theorem packLookup_prefix_fits {f : RectCallFrame} {w mask wt pow3 idx0 : ℕ}
     (hw : rectButterflyWidth f ≤ w) (hwt : wt = f.level)
@@ -508,49 +506,24 @@ theorem packLookup_prefix_fits {f : RectCallFrame} {w mask wt pow3 idx0 : ℕ}
     Fits w (mr / s * p) ∧ Fits w (mr % s * p) ∧
     Fits w (mr / s * p + idx0) ∧ Fits w (mr % s * p + idx0) := by
   intro s p mr
-  set L := 10 * f.level
-  have h10_le : 10 ^ L ≤ widthEnv f := (le_widthEnv_basic f).2.2
-  have h2le10 : 2 ^ L ≤ 10 ^ L := pow_le_ten_pow_of_le (by decide) (by decide) le_rfl
-  have h3le10 : p ≤ 10 ^ L := pow_le_ten_pow_of_le (by decide) (by decide) (by omega)
-  have hi0_lt : idx0 < p := by rwa [hp3, show L - wt = 9 * f.level by omega] at hi0
+  have h10_le : 10 ^ (10 * f.level) ≤ widthEnv f := (le_widthEnv_basic f).2.2
+  have hp_le : p ≤ 10 ^ (10 * f.level) :=
+    pow_le_ten_pow_of_le (by decide) (by decide) (by omega)
+  have hi0_lt : idx0 < p := by rwa [hp3, show 10 * f.level - wt = 9 * f.level by omega] at hi0
+  have hp_pos : 1 ≤ p := Nat.pow_pos (by decide)
   have hs_pos : 0 < s := Nat.sqrt_pos.mpr (Nat.choose_pos (by omega))
-  have hs_le_2L : s ≤ 2 ^ L := (Nat.sqrt_le_self _).trans <| by
-    simpa only [prefixCount_full, Cslib.Algorithms.MatrixMultiplication.Schonhage.K] using
-      prefixCount_le L f.level (2 ^ L)
-  have hu_lt : mr / s < s := Nat.div_lt_of_lt_mul (by simpa only [Nat.mul_comm] using hmr)
-  have hv_lt : mr % s < s := Nat.mod_lt _ hs_pos
-  have hsp_le : s * p ≤ 10 ^ L :=
+  have hsp_le : s * p ≤ 10 ^ (10 * f.level) :=
     (Cslib.Tensor.rectMMBlockSize_le_ten_pow f.level).trans
       (Nat.pow_le_pow_right (by decide) (by omega))
-  have := (Nat.mul_le_mul_right p hu_lt.le).trans hsp_le
-  have := (Nat.mul_le_mul_right p hv_lt.le).trans hsp_le
+  have hu_le := (Nat.mul_le_mul_right p
+    (Nat.div_lt_of_lt_mul (Nat.mul_comm s s ▸ hmr)).le).trans hsp_le
+  have hv_le := (Nat.mul_le_mul_right p (Nat.mod_lt mr hs_pos).le).trans hsp_le
+  have := Nat.le_mul_of_pos_right (mr / s) hp_pos
+  have := Nat.le_mul_of_pos_right (mr % s) hp_pos
+  dsimp only [s, p, mr] at *
   refine ⟨Nat.ne_of_gt hs_pos, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> exact fits_of_le_widthEnv hw (by omega)
 
 /-! ### Phases 2–3: Left and right matrix packing -/
-
-private theorem exec_packLookup_block2 {f : RectCallFrame} {w pos q : ℕ} (useMod : Bool)
-    (hw : rectButterflyWidth f ≤ w) (hd : f.d ≤ 4 ^ f.level) (hpos : pos < f.n) (hq : q < f.d)
-    (z : Data 48) (hzpos : z.regs rTmp2 = pos) (hzq : z.regs rQ = q)
-    (hzn : z.regs rN = f.n) (hzd : z.regs rD = f.d)
-    (hzl : z.regs rLeftPtr = f.leftPtr) (hzr : z.regs rRightPtr = f.rightPtr) :
-    ∃ z', ExecWithin w
-      (if useMod then ram[rAddr ← rQ * rN; rAddr ← rAddr + rTmp2; rAddr ← rRightPtr + rAddr]
-       else ram[rAddr ← rTmp2 * rD; rAddr ← rAddr + rQ; rAddr ← rLeftPtr + rAddr]) z z' 3 ∧
-      z'.mem = z.mem ∧
-      z'.regs rAddr =
-        (if useMod then f.rightPtr + q * f.n + pos else f.leftPtr + pos * f.d + q) := by
-  have hnd := mat_nd_le_space (n := f.n) (k := f.level) hd
-  cases useMod <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · have hptrL : f.leftPtr + f.n * f.d ≤ widthEnv f := by wram_omega [hnd]
-    obtain ⟨_, hfid, hfidq, hfladdr⟩ := fits_mat_entry hw hptrL hpos hq
-    wram_exec *
-    exact ⟨rfl, by wram_simp; omega⟩
-  · have hptrR : f.rightPtr + f.d * f.n ≤ widthEnv f := by
-      simpa only [Nat.mul_comm f.d f.n] using
-        (by wram_omega [hnd] : f.rightPtr + f.n * f.d ≤ widthEnv f)
-    obtain ⟨_, hfqn, hfqnj, hfraddr⟩ := fits_mat_entry hw hptrR hq hpos
-    wram_exec *
-    exact ⟨rfl, by wram_simp; omega⟩
 
 private theorem exec_packLookupCode {f : RectCallFrame} {w idx : ℕ} (useMod : Bool)
     (M : Fin f.n → Fin f.d → ℤ) (x : Data 48) (hw : rectButterflyWidth f ≤ w)
@@ -574,9 +547,12 @@ private theorem exec_packLookupCode {f : RectCallFrame} {w idx : ℕ} (useMod : 
   set d := SplitAcc.decode split7 (10 * f.level) idx
   set mr := prefixCount (10 * f.level) f.level d.mask
   set s := Nat.sqrt ((10 * f.level).choose f.level)
-  set blk := if useMod = true then mr % s else mr / s
   have hdecP := decode_split7_eq_parts (10 * f.level) idx
   simp only at hdecP
+  have hnd : f.n * f.d ≤ rectButterflySpace f.n f.level := by
+    have h1 := Nat.mul_le_mul_left f.n hd
+    have h2 : 3 * (f.n * 4 ^ f.level) = 3 * f.n * 4 ^ f.level := by ring
+    wram_omega [h1, h2]
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   have hfmta := fits_maskTbl_addr hw hdecP.2.2.2.2.1
   rw [bandValue_eq_of_decode_split7]
@@ -585,32 +561,24 @@ private theorem exec_packLookupCode {f : RectCallFrame} {w idx : ℕ} (useMod : 
   by_cases hwt : d.wt = f.level
   · have hmt_eq : x.mem (f.scratchPtr + 3 * 10 ^ (10 * f.level) + d.mask) = mr :=
       maskTbl_read_eq hdecP.2.2.2.1.symm hwt hdecP.2.2.2.2.1 hmt
-    wram_exec * [hwt, hs.args.rLevel_eq, hs.rMaskTbl_eq, hmt_eq, hs.rS2_eq]
-    · have hmr := hc
+    wram_exec * [hxWt, hxMask, hs.args.rLevel_eq, hs.rMaskTbl_eq, hmt_eq, hs.rS2_eq]
+    · have hmr : mr < s * s := hc
+      clear hc
       obtain ⟨hs_ne0, hfdiv, hfmod, hfup, hfvp, hfi, hfj⟩ :=
         packLookup_prefix_fits hw hwt hdecP.2.2.2.2.2.2.1 hdecP.2.2.2.2.2.2.2.1 hmr
-      have hfbp : Fits w (blk * 3 ^ (9 * f.level)) := by cases useMod <;> assumption
-      have hfpos : Fits w (blk * 3 ^ (9 * f.level) + d.a) := by cases useMod <;> assumption
-      have hb1 (s₀ : Data 48) (hT : s₀.regs rTmp = mr) (hS : s₀.regs rS = s) :
-          ∃ z1, ExecWithin w (if useMod then ram[rTmp2 ← rTmp % rS] else ram[rTmp2 ← rTmp / rS])
-            s₀ z1 1 ∧ z1 = s₀.set rTmp2 blk := by
-        cases useMod <;> simp only [Bool.false_eq_true, ↓reduceIte, blk] <;>
-          (wram_exec * [hT, hS, hs_ne0]; rfl)
-      wram_call (hb1 _ (by wram_simp) (by wram_simp [hs.rS_eq, s])) with z1 hz1
-      subst hz1
-      wram_exec * [hs.rPow3_eq, hs.args.rN_eq, hs.args.rD_eq]
-      · rename_i hpos
-        wram_call (exec_packLookup_block2 useMod hw hd hpos hc _ ..) [hxQ, hs.args.rN_eq,
-          hs.args.rD_eq, hs.args.rLeftPtr_eq, hs.args.rRightPtr_eq] with z2 ⟨hz2m, hz2a⟩
-        have hz2_eq := hz2m.symm ▸ hM ⟨_, hpos⟩ ⟨_, hc⟩
-        wram_exec * [hz2_eq]
-        exact ⟨hz2m, by simp [-ite_mul, Data.set_regs, d, mr, s, blk, hwt, hmr, hpos, hc]⟩
-      · rename_i hpos
-        exact ⟨rfl, by
-          simp [-ite_mul, Data.set_regs, Signed.encode, d, mr, s, blk, hwt, hmr, hpos, hc]⟩
-      · exact ⟨rfl, by simp [-ite_mul, Data.set_regs, Signed.encode, d, mr, s, blk, hwt, hmr, hc]⟩
-    · exact ⟨rfl, by simp [Data.set_regs, Signed.encode, d, mr, hc]⟩
-  · wram_exec * [hs.args.rLevel_eq, hwt]
+      have hptrL : f.leftPtr + f.n * f.d ≤ widthEnv f := by wram_omega [hnd]
+      have hptrR : f.rightPtr + f.d * f.n ≤ widthEnv f :=
+        Nat.mul_comm f.n f.d ▸ (by wram_omega [hnd] : f.rightPtr + f.n * f.d ≤ widthEnv f)
+      cases useMod <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_assoc] at hM ⊢ <;>
+      · wram_exec * [hs.rS_eq, hs_ne0, hs.rPow3_eq, hxI0, hxQ, hs.args.rN_eq, hs.args.rD_eq,
+          hs.args.rLeftPtr_eq, hs.args.rRightPtr_eq]
+        · rename_i hpos
+          exact ⟨rfl, by simp [Data.set_regs, hM ⟨_, hpos⟩ ⟨_, hc⟩, d, mr, s, hwt, hmr, hpos, hc]⟩
+        · rename_i hpos
+          exact ⟨rfl, by simp [Data.set_regs, Signed.encode, d, mr, s, hwt, hmr, hpos, hc]⟩
+        · exact ⟨rfl, by simp [Data.set_regs, Signed.encode, d, mr, s, hwt, hmr, hc]⟩
+    · exact ⟨rfl, by simp [Data.set_regs, Signed.encode, d, mr, hwt, hc]⟩
+  · wram_exec * [hxWt, hs.args.rLevel_eq, hwt]
     exact ⟨rfl, by simp [Data.set_regs, Signed.encode, d, hwt]⟩
 
 private theorem exec_packPhase_loop {f : RectCallFrame} {w : ℕ} (hw : rectButterflyWidth f ≤ w)
@@ -656,20 +624,19 @@ private theorem exec_packPhase_loop {f : RectCallFrame} {w : ℕ} (hw : rectButt
   have h7le10 : 7 ^ L ≤ 10 ^ L := pow_le_ten_pow_of_le (by decide) (by decide) le_rfl
   have hfitW : Fits w (16 * widthEnv f) := fits_of_le_widthEnv hw le_rfl
   have hpresPow7 : body.Preserves rPow7 := hpres rPow7 (by decide) (by decide)
-  have hpresLk : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 27 → (packLookupCode useMod).Preserves r := by
+  have hpresSub : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 27 →
+      (ram[⟪decode7Code⟫; ⟪packLookupCode useMod⟫] : Code .standard 48).Preserves r := by
     cases useMod <;> decide
-  have hpresD7 : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 27 → decode7Code.Preserves r := by decide
-  have hssOf : ∀ v m, HoldsSession f (Data.havoc body (x.set rI 0) v m) := fun v m =>
+  have hssOf (v) (m) : HoldsSession f (Data.havoc body (x.set rI 0) v m) :=
     holdsSession_of_eq hs fun r hr1 hr2 =>
       (Data.havoc_regs_of_preserves (hpres r hr1 hr2) ..).trans
-        (Data.set_regs_of_ne (by rintro rfl; exact absurd hr2 (by decide)) _)
+        (Data.set_regs_of_ne (fun h => absurd (h ▸ hr2) (by decide)) _)
   wram_exec *
   wram_loop_count (fun idx st => Modifies bufBlk.footprint x.mem st.mem ∧
       ∀ j < idx, st.mem (bufBase + j) =
         Signed.encode (BandDigits.bandValue L f.level f.n 0 useMod (matOfFin M) j))
     limit (7 ^ L) cost (16 * L + 42) [hs.rPow7_eq, hpresPow7, Nat.zero_le, Modifies.refl]
   · intro idx hidxlt v m hI ⟨hmod, hbuf⟩
-    have hidx10 : idx < 10 ^ L := lt_of_lt_of_le hidxlt h7le10
     have hss := hssOf v m
     dsimp only [body] at hss
     wram_call (exec_decode7Code hw _ hss hidxlt hI)
@@ -679,27 +646,40 @@ private theorem exec_packPhase_loop {f : RectCallFrame} {w : ℕ} (hw : rectButt
     · have hpres2 (r : Fin 48) (h1 : 9 ≤ r.val) (h2 : r.val ≤ 27) :
           (Data.havoc (packLookupCode useMod) (Data.havoc decode7Code
             (Data.havoc body (x.set rI 0) v m) v1 m) v2 m2).regs r =
-            (Data.havoc body (x.set rI 0) v m).regs r := by
-        rw [Data.havoc_regs_of_preserves (hpresLk r h1 h2),
-          Data.havoc_regs_of_preserves (hpresD7 r h1 h2)]
+            (Data.havoc body (x.set rI 0) v m).regs r :=
+        (Data.havoc_regs_of_preserves (hpresSub r h1 h2).2 ..).trans
+          (Data.havoc_regs_of_preserves (hpresSub r h1 h2).1 ..)
       have hI2 := (hpres2 rI (by decide) (by decide)).trans hI
-      have hbufR : _ = bufBase := (hpres2 bufReg hbufPres.1 (by omega)).trans <|
+      have hbufR := (hpres2 bufReg hbufPres.1 (by omega)).trans <|
         (Data.havoc_regs_of_preserves (hpres bufReg hbufPres.1 hbufPres.2) ..).trans <|
-          (Data.set_regs_of_ne (by rintro rfl; exact absurd hbufPres.2 (by decide)) _).trans hbufReg
+          (Data.set_regs_of_ne (fun h => absurd (h ▸ hbufPres.2) (by decide)) _).trans hbufReg
       dsimp only [body] at hI2 hbufR
       wram_exec * [hI2, hbufR, hVal]
       refine ⟨by wram_simp, fun a ha => ?_, fun j hj => ?_⟩
-      · have hne : a ≠ bufBase + idx := fun heq => ha (heq ▸ hbufMem idx hidx10)
+      · have hne : a ≠ bufBase + idx :=
+          fun heq => ha (heq ▸ hbufMem idx (lt_of_lt_of_le hidxlt h7le10))
         wram_simp [hne, hm2, hm1, hmod a ha]
-      · by_cases hjeq : j = idx
-        · subst hjeq
-          wram_simp [L]
+      · rcases eq_or_ne j idx with rfl | hne
+        · wram_simp [L]
         · wram_simp [show bufBase + j ≠ bufBase + idx by omega, hm2, hm1, hbuf j (by omega)]
     · exact fun pos q => (hmod _ (hdisjM pos q)).trans (hM pos q)
     · exact fun m' hm' => (hmod _ (hdisjMT m' hm')).trans (hmt m' hm')
   · intro v m _ ⟨hmod, hbuf⟩
-    have := Nat.mul_le_mul h7le10 (show 16 * L + 44 ≤ 60 * (L + 1) by omega)
-    exact ⟨by nlinarith, hssOf v m, hmod, hbuf⟩
+    have h1 := (Nat.mul_le_mul h7le10 (show 16 * L + 42 + 2 ≤ 60 * (L + 1) by omega)).trans_eq
+      (by ring : 10 ^ L * (60 * (L + 1)) = 60 * (L + 1) * 10 ^ L)
+    exact ⟨by omega, hssOf v m, hmod, hbuf⟩
+
+private theorem pack_buf_props (f : RectCallFrame) (base : ℕ)
+    (hle : base + 10 ^ (10 * f.level) ≤ f.scratchPtr + 3 * 10 ^ (10 * f.level)) :
+    (∀ idx < 10 ^ (10 * f.level),
+      base + idx ∈ (Block.mk base (10 ^ (10 * f.level))).footprint) ∧
+    base + 10 ^ (10 * f.level) ≤ widthEnv f ∧
+    (∀ m < 2 ^ (10 * f.level),
+      f.scratchPtr + 3 * 10 ^ (10 * f.level) + m ∉
+        (Block.mk base (10 ^ (10 * f.level))).footprint) :=
+  have := (le_widthEnv_basic f).1
+  ⟨fun idx hidx => Block.mem_footprint.mpr ⟨Nat.le_add_right _ _, Nat.add_lt_add_left hidx _⟩,
+   by omega, fun _ _ => Block.notMem_footprint (Or.inr (by omega))⟩
 
 theorem exec_phase2PackLeftCode {f : RectCallFrame} {w : ℕ}
     (X : Fin f.n → Fin f.d → ℤ) (x : Data 48) (hw : rectButterflyWidth f ≤ w)
@@ -717,15 +697,12 @@ theorem exec_phase2PackLeftCode {f : RectCallFrame} {w : ℕ}
       HoldsSession f y ∧ Modifies (buf0Block f).footprint x.mem y.mem ∧
       ∀ idx < 7 ^ (10 * f.level),
         y.mem (f.scratchPtr + idx) = Signed.encode
-          (BandDigits.bandValue (10 * f.level) f.level f.n 0 false (matOfFin X) idx) := by
-  have hsc_le := (le_widthEnv_basic f).1
-  exact exec_packPhase_loop hw hd false rBuf0 f.scratchPtr (buf0Block f) X x hs
-    hs.rBuf0_eq ⟨by decide, by decide⟩ (by decide)
-    (fun idx hidx => by simp only [Block.mem_footprint, Block.Owns, buf0Block]; omega) (by omega)
-    (fun i q hm =>
-      Finset.disjoint_left.mp hdisjLeft mat_idx_mem_footprint ((buf_subset_scratch f).1 hm))
-    (fun m hm => by simp only [Block.mem_footprint, Block.Owns, buf0Block]; omega)
-    (fun i q => hX i q) hmt
+          (BandDigits.bandValue (10 * f.level) f.level f.n 0 false (matOfFin X) idx) :=
+  let p := pack_buf_props f f.scratchPtr (by omega)
+  exec_packPhase_loop hw hd false rBuf0 f.scratchPtr (buf0Block f) X x hs
+    hs.rBuf0_eq ⟨by decide, by decide⟩ (by decide) p.1 p.2.1
+    (fun _ _ hm => Finset.disjoint_left.mp hdisjLeft mat_idx_mem_footprint
+      ((buf_subset_scratch f).1 hm)) p.2.2 hX hmt
 
 theorem exec_phase3PackRightCode {f : RectCallFrame} {w : ℕ}
     (Y : Fin f.d → Fin f.n → ℤ) (x : Data 48) (hw : rectButterflyWidth f ≤ w)
@@ -744,14 +721,11 @@ theorem exec_phase3PackRightCode {f : RectCallFrame} {w : ℕ}
       ∀ idx < 7 ^ (10 * f.level),
         y.mem (f.scratchPtr + 2 * 10 ^ (10 * f.level) + idx) =
           Signed.encode (BandDigits.bandValue (10 * f.level) f.level f.n 0 true
-            (matOfFin fun j q => Y q j) idx) := by
-  have hsc_le := (le_widthEnv_basic f).1
-  exact exec_packPhase_loop hw hd true rBuf2 (f.scratchPtr + 2 * 10 ^ (10 * f.level)) (buf2Block f)
-    (fun j q => Y q j) x hs hs.rBuf2_eq ⟨by decide, by decide⟩ (by decide)
-    (fun idx hidx => by simp only [Block.mem_footprint, Block.Owns, buf2Block]; omega) (by omega)
-    (fun j q hm =>
-      Finset.disjoint_left.mp hdisjRight mat_idx_mem_footprint ((buf_subset_scratch f).2.2.1 hm))
-    (fun m hm => by simp only [Block.mem_footprint, Block.Owns, buf2Block]; omega)
-    (fun j q => hY q j) hmt
+            (matOfFin fun j q => Y q j) idx) :=
+  let p := pack_buf_props f (f.scratchPtr + 2 * 10 ^ (10 * f.level)) (by omega)
+  exec_packPhase_loop hw hd true rBuf2 (f.scratchPtr + 2 * 10 ^ (10 * f.level)) (buf2Block f)
+    (fun j q => Y q j) x hs hs.rBuf2_eq ⟨by decide, by decide⟩ (by decide) p.1 p.2.1
+    (fun _ _ hm => Finset.disjoint_left.mp hdisjRight mat_idx_mem_footprint
+      ((buf_subset_scratch f).2.2.1 hm)) p.2.2 (fun j q => hY q j) hmt
 
 end Cslib.Algorithms.WordRAM.MatrixMultiplication.RectSignedButterfly.Internal

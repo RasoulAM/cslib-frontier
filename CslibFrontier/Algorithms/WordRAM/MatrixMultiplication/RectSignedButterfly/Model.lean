@@ -79,26 +79,26 @@ open Cslib.Algorithms.MatrixMultiplication.Schonhage.DenseRect
   1840 * (10 * k + 1) * 10 ^ (10 * k) + 64 * n ^ 2 + 256
 
 private theorem bandSize_ten_mul (k : ℕ) : bandSize (10 * k) k = rectMMBlockSize k := by
-  simp only [bandSize, K0, DenseRect.N0_ten_mul, rectMMBlockSize]
-  rfl
+  simp [bandSize, K0, K, DenseRect.N0_ten_mul, rectMMBlockSize]
 
 /-- Explicit `O(N ^ 2 * (log₂ N + 1) ^ 2)` instruction bound for `rectButterflyTime` at
 `level = rectLevelFor n`. -/
 theorem rectButterflyTime_le_n_sq_log_sq {n : ℕ} (hn : 1 ≤ n) :
     rectButterflyTime n (rectLevelFor n) ≤ 4 * 10 ^ 16 * n ^ 2 * (Nat.log 2 n + 1) ^ 2 := by
   unfold rectButterflyTime
-  set k := rectLevelFor n
-  set L := Nat.log 2 n + 1
-  have hk : k ≤ L := (rectLevelFor_le_log n).trans (by omega)
-  have hmain := Nat.mul_le_mul (by omega : 1840 * (10 * k + 1) ≤ 1840 * (11 * L))
-    ((ten_pow_le_rectMMBlockSize_sq k).trans (Nat.mul_le_mul (by omega : 40 * k + 4 ≤ 44 * L)
+  have hk : rectLevelFor n ≤ Nat.log 2 n + 1 := (rectLevelFor_le_log n).trans (by omega)
+  have hmain := Nat.mul_le_mul (by omega : 1840 * (10 * rectLevelFor n + 1) ≤
+      1840 * (11 * (Nat.log 2 n + 1)))
+    ((ten_pow_le_rectMMBlockSize_sq _).trans (Nat.mul_le_mul
+      (by omega : 40 * rectLevelFor n + 4 ≤ 44 * (Nat.log 2 n + 1))
       (Nat.pow_le_pow_left (rectMMBlockSize_rectLevelFor_le hn) 2)))
   have h1 : 1 ≤ n ^ 2 := Nat.pow_pos hn
-  have h2 : 320 * n ^ 2 ≤ 320 * (n ^ 2 * L ^ 2) := by
-    rw [← mul_assoc]
-    exact Nat.le_mul_of_pos_right _ (Nat.pow_pos (Nat.succ_pos _))
-  have hring : 1840 * (11 * L) * (44 * L * (2 * 10 ^ 5 * n) ^ 2) =
-      356224 * 10 ^ 11 * (n ^ 2 * L ^ 2) := by ring
+  have h2 := Nat.le_mul_of_pos_right (320 * n ^ 2) (Nat.pow_pos (a := Nat.log 2 n + 1) (n := 2)
+    (Nat.succ_pos _))
+  have hring : 1840 * (11 * (Nat.log 2 n + 1)) *
+      (44 * (Nat.log 2 n + 1) * (2 * 10 ^ 5 * n) ^ 2) =
+      356224 * 10 ^ 11 * (n ^ 2 * (Nat.log 2 n + 1) ^ 2) := by ring
+  rw [mul_assoc (320 : ℕ)] at h2
   rw [mul_assoc (4 * 10 ^ 16)]
   omega
 
@@ -329,13 +329,11 @@ theorem decode_split7_eq_parts (L idx : ℕ) :
   | zero =>
     simp [SplitAcc.decode, SplitAcc.loop, SplitAcc.init, BandDigits.parts, population_zero]
   | succ L ih =>
-    obtain ⟨hmask, ha, hb, hwt, hmlt, hbit, hpowA, ha_lt, hpowB, hb_lt⟩ := ih (idx / 7)
+    obtain ⟨_, _, _, hwt, _, _, _, _, _, _⟩ := ih (idx / 7)
     have hwt_le : (SplitAcc.decode split7 L (idx / 7)).wt ≤ L := hwt ▸ population_le L _
     dsimp only
     rw [decode_split7_succ, BandDigits.parts]
-    dsimp only
-    split_ifs <;> dsimp only <;>
-      refine ⟨by omega, by omega, by omega, ?_, ?_, ?_, ?_, by omega, ?_, by omega⟩ <;>
+    split_ifs <;>
       simp only [population_succ, pow_succ, Nat.succ_sub hwt_le, Nat.add_comm 1] at * <;>
       grind
 
@@ -347,13 +345,11 @@ theorem decode_split10_props (L idx : ℕ) :
   induction L generalizing idx with
   | zero => simp [SplitAcc.decode, SplitAcc.loop, SplitAcc.init, population_zero]
   | succ L ih =>
-    obtain ⟨hwt, hmlt, hbit, hpowA, hpowB, ha_lt, hb_lt⟩ := ih (idx / 10)
+    obtain ⟨hwt, _, _, _, _, _, _⟩ := ih (idx / 10)
     have hwt_le : (SplitAcc.decode split10 L (idx / 10)).wt ≤ L := hwt ▸ population_le L _
     dsimp only
     rw [decode_split10_succ]
-    dsimp only
-    split_ifs <;> dsimp only <;>
-      refine ⟨?_, ?_, ?_, ?_, by omega, by omega, by omega⟩ <;>
+    split_ifs <;>
       simp only [population_succ, pow_succ, Nat.succ_sub hwt_le] at * <;>
       grind
 
@@ -378,9 +374,9 @@ theorem decode_split10_pack (L m i0 j0 : ℕ)
   | zero =>
     simp only [pow_zero, population_zero, Nat.sub_zero, SplitAcc.decode, SplitAcc.loop,
       SplitAcc.init] at *
-    exact ⟨trivial, by omega, by omega, by omega⟩
+    grind
   | succ L ih =>
-    have hmdiv : m / 2 < 2 ^ L := by rw [pow_succ] at hm; omega
+    have hmdiv : m / 2 < 2 ^ L := Nat.div_lt_of_lt_mul (by simpa only [pow_succ'] using hm)
     have hpop_le := population_le L (m / 2)
     dsimp only
     rw [QueryDigits.pack, decode_split10_succ]
@@ -388,12 +384,9 @@ theorem decode_split10_pack (L m i0 j0 : ℕ)
     by_cases hmod : m % 2 = 0
     · rw [hmod, Nat.zero_add, Nat.succ_sub hpop_le, pow_succ] at hi0 hj0
       have := ih (m / 2) (i0 / 3) (j0 / 3) hmdiv (by omega) (by omega)
-      simp only [hmod, ↓reduceIte]
       grind
-    · rw [show m % 2 = 1 by omega,
-        show L + 1 - (1 + population L (m / 2)) = L - population L (m / 2) by omega] at hi0 hj0
-      have := ih (m / 2) i0 j0 hmdiv hi0 hj0
-      simp only [hmod, ↓reduceIte]
+    · have hexp : L + 1 - (m % 2 + population L (m / 2)) = L - population L (m / 2) := by omega
+      have := ih (m / 2) i0 j0 hmdiv (hexp ▸ hi0) (hexp ▸ hj0)
       grind
 
 /-! ### Packing bridge and exact integer matrix-product identity -/
@@ -444,11 +437,9 @@ private theorem lsbStages_eq_radixTransform {inR outR L : ℕ} (hin : 0 < inR)
     (c : ℕ → ℕ → ℤ) (a : ℕ → ℤ) {idx : ℕ} (hidx : idx < outR ^ L) :
     (radixTransform inR outR c L ((List.range (inR ^ L)).map a))[idx]? =
       some (lsbStages inR outR c L a idx) := by
-  let τ : Fin L → Fin outR := finFunctionFinEquiv.symm ⟨idx, hidx⟩
   have hrad := DenseRect.getElem?_radixTransform_batched hin c ((List.range (inR ^ L)).map a)
-    (by simp) 0 Nat.zero_lt_one τ
-  simp only [Nat.one_mul, Nat.zero_add, Nat.mul_zero, Nat.add_zero, Equiv.apply_symm_apply, τ]
-    at hrad
+    (by simp) 0 Nat.zero_lt_one (finFunctionFinEquiv.symm ⟨idx, hidx⟩)
+  simp only [Nat.one_mul, Nat.zero_add, Nat.mul_zero, Nat.add_zero, Equiv.apply_symm_apply] at hrad
   rw [hrad, lsbStages_full inR outR c L a idx hidx, ← Fin.sum_univ_eq_sum_range,
     ← (finFunctionFinEquiv (m := inR) (n := L)).sum_comp]
   refine congrArg some (sum_congr rfl fun u _ => ?_)
@@ -492,14 +483,12 @@ private theorem bandValue_eq_min {n d : ℕ} (k : ℕ) (useMod : Bool)
     refine if_congr ⟨fun h => lt_min h ?_, fun h => (lt_min_iff.1 h).1⟩ rfl rfl
     obtain ⟨hmask, ha, _, hwt, _, _, hpowA, ha_lt, _, _⟩ := decode_split7_eq_parts (10 * k) idx
     have hpop := ((MaskTable.lookup_ne_zero_iff (10 * k) k _).mp hq).2.1
-    have hout : (BandDigits.parts (10 * k) idx).outer < N0 (10 * k) k := by
-      rw [← ha, DenseRect.N0_ten_mul]
-      simpa only [hpowA, hwt, hmask, hpop, show 10 * k - k = 9 * k by omega] using ha_lt
     rw [← bandSize_ten_mul, bandSize, Nat.zero_mul, Nat.zero_add]
-    have := Nat.mul_le_mul_right (N0 (10 * k) k)
-      (Nat.succ_le_of_lt (MaskTable.lookup_block_lt hq useMod))
-    rw [Nat.succ_mul] at this
-    omega
+    have hr : (BandDigits.parts (10 * k) idx).outer < N0 (10 * k) k := by
+      simpa only [← ha, DenseRect.N0_ten_mul, hpowA, hwt, hmask, hpop,
+        show 10 * k - k = 9 * k by omega] using ha_lt
+    exact (Nat.add_lt_add_left hr _).trans_le
+      (Nat.succ_mul _ _ ▸ Nat.mul_le_mul_right _ (MaskTable.lookup_block_lt hq useMod))
 
 private theorem bandValue_mod_pow {n d : ℕ} (k : ℕ) (useMod : Bool)
     (M : Fin n → Fin d → ℤ) (idx : ℕ) :
@@ -541,34 +530,33 @@ theorem pureButterfly_eq_matmul {n d k : ℕ}
   obtain ⟨hwt_eq, hmlt, _, hpowA, _, ha_lt, hb_lt⟩ := decode_split10_props L idxC
   rw [hpowA, hwtC, show L - k = 9 * k by omega] at ha_lt hb_lt
   have hs_pos : 0 < s := Nat.pos_of_mul_pos_left ((Nat.zero_le _).trans_lt hc)
-  have hblk_lt {q r : ℕ} (hq : q < s) (hr : r < p) : q * p + r < s * p := by
-    have := Nat.mul_le_mul_right p (Nat.succ_le_of_lt hq)
-    rw [Nat.succ_mul] at this
-    omega
-  let I : Fin N :=
-    ⟨(c / s) * p + decC.a, lt_min hi (hblk_lt ((Nat.div_lt_iff_lt_mul hs_pos).mpr hc) ha_lt)⟩
-  let J : Fin N := ⟨(c % s) * p + decC.b, lt_min hj (hblk_lt (Nat.mod_lt c hs_pos) hb_lt)⟩
-  have hN0 : N0 L k = p := DenseRect.N0_ten_mul k
+  have hmul {q r} (hq : q < s) (hr : r < p) : q * p + r < s * p :=
+    (Nat.add_lt_add_left hr _).trans_le (Nat.succ_mul q p ▸ Nat.mul_le_mul_right p hq)
+  let I : Fin N := ⟨(c / s) * p + decC.a,
+    lt_min hi (hmul ((Nat.div_lt_iff_lt_mul hs_pos).mpr hc) ha_lt)⟩
+  let J : Fin N := ⟨(c % s) * p + decC.b, lt_min hj (hmul (Nat.mod_lt c hs_pos) hb_lt)⟩
   have hlu_eq : MaskTable.lookup L k decC.mask = c + 1 := by
     rw [MaskTable.lookup, ite_eq_left ⟨hmlt, hwt_eq.symm.trans hwtC, hc⟩]
   obtain ⟨gh, hgh⟩ :=
     MaskTable.exists_selectedMask_of_lookup (by omega : MaskTable.lookup L k decC.mask ≠ 0)
-  have hbp := MaskTable.lookup_blockPair gh
-  rw [hgh, hlu_eq, Nat.add_sub_cancel] at hbp
-  change c / s = gh.1.val ∧ c % s = gh.2.val at hbp
+  have hbp : c / s = gh.1.val ∧ c % s = gh.2.val := by
+    simpa only [hgh, hlu_eq, Nat.add_sub_cancel, show K0 L k = s from rfl] using
+      MaskTable.lookup_blockPair gh
+  have hN0 : N0 L k = p := DenseRect.N0_ten_mul k
   have hblk {q r : ℕ} (hr : r < p) (b : Fin (K0 L k)) (hb : q = b.val) :
       blockOf (MaskTable.layout hmL) (q * p + r) = b ∧ (q * p + r) % N0 L k = r :=
     ⟨Fin.ext (by
         subst hb
         simp only [blockOf, hN0, Nat.mul_add_div_of_lt _ hr, Nat.mod_eq_of_lt b.isLt]),
       by rw [hN0, Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hr]⟩
+  obtain ⟨hbI1, hbI2⟩ := hblk ha_lt gh.1 hbp.1
+  obtain ⟨hbJ1, hbJ2⟩ := hblk hb_lt gh.2 hbp.2
   have hmain := DenseRect.decodeBandC_single_eq_mul hmL hN
     (Matrix.of fun (i : Fin N) (q : Fin (D k)) => matOfFin X i.val q.val)
     (Matrix.of fun (q : Fin (D k)) (j : Fin N) => matOfFin (fun j q => Y q j) j.val q.val)
     (matOfFin X) (matOfFin fun j q => Y q j) (fun _ _ => rfl) (fun _ _ => rfl) I J
   dsimp only [I, J] at hmain
-  rw [(hblk ha_lt gh.1 hbp.1).1, (hblk hb_lt gh.2 hbp.2).1, (hblk ha_lt gh.1 hbp.1).2,
-    (hblk hb_lt gh.2 hbp.2).2, hgh, pack_decode_split10 L idxC,
+  rw [hbI1, hbJ1, hbI2, hbJ2, hgh, pack_decode_split10 L idxC,
     List.map_congr_left (fun a _ => (bandValue_eq_min k false X a).symm),
     List.map_congr_left (fun a _ => (bandValue_eq_min k true (fun j q => Y q j) a).symm),
     encodeBandA, encodeBandB,
@@ -588,11 +576,11 @@ theorem pureButterfly_eq_matmul {n d k : ℕ}
   refine (Option.some.inj hmain).trans ?_
   simp only [Matrix.mul_apply, Matrix.of_apply, matOfFin,
     show (c / s) * p + decC.a < n from hi, show (c % s) * p + decC.b < n from hj, ↓reduceDIte]
-  refine (Finset.sum_subset (Finset.subset_univ (Finset.univ.image (Fin.castLE hd))) fun q _ hnot =>
+  exact (Finset.sum_subset (Finset.subset_univ (Finset.univ.image (Fin.castLE hd))) fun q _ hnot =>
     by simp [show ¬ q.val < d from fun hlt =>
-      hnot (Finset.mem_image.mpr ⟨⟨q.val, hlt⟩, Finset.mem_univ _, Fin.ext rfl⟩)]).symm.trans ?_
-  rw [Finset.sum_image fun _ _ _ _ h => Fin.castLE_injective hd h]
-  exact sum_congr rfl fun q _ => by simp [q.isLt]
+      hnot (Finset.mem_image.mpr ⟨⟨q.val, hlt⟩, Finset.mem_univ _, Fin.ext rfl⟩)]).symm.trans
+    ((Finset.sum_image fun _ _ _ _ h => Fin.castLE_injective hd h).trans
+      (sum_congr rfl fun q _ => by simp [q.isLt]))
 
 /-! ### Checked non-vacuity witness (`k = 1`, `n = 2`, `d = 2`, `idxC = 49`) -/
 
@@ -611,9 +599,10 @@ private example (X : Fin 2 → Fin 2 → ℤ) (Y : Fin 2 → Fin 2 → ℤ) :
     have := Nat.sqrt_lt'.mpr (by decide : (10 * 1).choose 1 < 4 ^ 2)
     omega
   refine ⟨?_, rectButterflyTime_le_n_sq_log_sq (by decide)⟩
-  have h := pureButterfly_eq_matmul (k := 1) X Y (by decide) 49
-    (by rw [hdec]) (by rw [hdec, hpc, hsq]; decide)
-    (by rw [hdec, hpc, hsq]; decide) (by rw [hdec, hpc, hsq]; decide)
+  have h := pureButterfly_eq_matmul (k := 1) X Y (by decide) 49 (by rw [hdec])
+    (by simpa only [hdec, hpc, hsq] using (by decide : 0 < 3 * 3))
+    (by simpa only [hdec, hpc, hsq] using (by decide : 0 / 3 * 3 ^ (9 * 1) + 1 < 2))
+    (by simpa only [hdec, hpc, hsq] using (by decide : 0 % 3 * 3 ^ (9 * 1) + 1 < 2))
   dsimp only at h ⊢
   refine h.trans (sum_congr rfl fun q _ =>
     congrArg₂ (· * ·) (congrArg (X · q) ?_) (congrArg (Y q ·) ?_)) <;>
