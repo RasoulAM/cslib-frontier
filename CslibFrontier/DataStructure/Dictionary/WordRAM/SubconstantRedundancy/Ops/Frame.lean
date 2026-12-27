@@ -56,6 +56,9 @@ Flat `TreeMemRep` and `rootForestPot` framing lives in `SubtreeSpace`.
   cumulative level-slot end bound, left-associated `Layout.sub3NodeOff` expansion, level-3 DFS
   subtree node-entry width and containment bounds, and the `3 ≤ depth` `leafSubBitOff`
   decomposition into `Layout.sub3NodeOff`.
+* `Ops.readBitsAt_eq_of_below_stream`:
+  preserves `readBitsAt` at word base `sb` across a frontier-preserving `Memory.FramedTriple`
+  modifying only `Set.Ico lo hi` with `hi ≤ sb`.
 * `Ops.exists_validRegime_four_le_depth`:
   closed `ValidRegime` existence witness with `1 ≤ L` and `4 ≤ depth`.
 
@@ -93,6 +96,22 @@ open Cslib.Tactic
 private theorem sum_range_add_le (f : ℕ → ℕ) {ℓ N : ℕ} (h : ℓ < N) :
     (∑ j ∈ Finset.range ℓ, f j) + f ℓ ≤ ∑ j ∈ Finset.range N, f j :=
   Finset.sum_range_succ f ℓ ▸ Finset.sum_le_sum_of_subset (Finset.range_mono h)
+
+section
+open Cslib.DataStructure
+
+/-- A frontier-preserving `Memory.FramedTriple` modifying only `Set.Ico lo hi` with `hi ≤ sb`
+preserves every `readBitsAt` slice starting at word base `sb`. -/
+theorem readBitsAt_eq_of_below_stream {α : Type} {w c lo hi sb : ℕ}
+    {s : Memory.State} {p : Memory.Prog α} {Q : α → Memory.State → Prop}
+    (hft : Memory.FramedTriple w s p c (Set.Ico lo hi) Q) (hhi : hi ≤ sb)
+    (hfr : ((Memory.spec w).clientState s p).frontier = s.frontier) :
+    ∀ off wd, readBitsAt sb off wd w ((Memory.spec w).clientState s p).mem =
+      readBitsAt sb off wd w s.mem :=
+  fun _ _ => readBitsAt_congr_ge fun a ha =>
+    hft.mem_eq_of_frontier_eq hfr a fun hS => Nat.not_lt_of_ge (hhi.trans ha) hS.2
+
+end
 
 /-- Slot `u < count` of stride `s` inside level `ℓ < N` (with `f ℓ = count * s`) ends at or before
 the cumulative prefix offset of level `N`. -/

@@ -127,17 +127,6 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeHarvest
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm
 
-/-! ## Shared Framing Helpers -/
-
-private theorem readBitsAt_eq_of_below_stream {α : Type} {w c lo hi sb : ℕ}
-    {s : Memory.State} {p : Memory.Prog α} {Q : α → Memory.State → Prop}
-    (hft : Memory.FramedTriple w s p c (Set.Ico lo hi) Q) (hhi : hi ≤ sb)
-    (hfr : ((Memory.spec w).clientState s p).frontier = s.frontier) :
-    ∀ off wd, readBitsAt sb off wd w ((Memory.spec w).clientState s p).mem =
-      readBitsAt sb off wd w s.mem :=
-  fun _ _ => readBitsAt_congr_ge fun a ha =>
-    hft.mem_eq_of_frontier_eq hfr a fun hS => Nat.not_lt_of_ge (hhi.trans ha) hS.2
-
 /-! ## Section 1: `chooseTabOff` Recovery -/
 
 /-- Recover `mmTablesEndOff` (canonically `chooseTabOffOf P`) from `(nLeaf, l)` using the cached

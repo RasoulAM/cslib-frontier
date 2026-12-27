@@ -27,8 +27,8 @@ subroutines of `SubtreePrePass.DrainAnc` (`drainAncWalkGenProg`, `drainLocateAnc
 
 1. **Drained external-slot record, prefix, and decoding**: defines `DrainedExtInfo` (with
    `DrainedExtInfo.congr` and `DrainedExtInfo.readExtSlotLvl_eq`),
-   the prefix predicate `DrainedExtPrefix` (with `DrainedExtPrefix.congr` and
-   `DrainedExtPrefix.snoc`, mirroring `EmitPrefixOk`), and `drainedEmitRecs`; derives
+   the prefix predicate `DrainedExtPrefix` (with `DrainedExtPrefix.congr`, mirroring
+   `EmitPrefixOk`), and `drainedEmitRecs`; derives
    `SubtreeHarvest.ExtTabValid` from pairwise-distinct drained keys (`extTabValid_of_drained`, with
    no `TreeMemRep` or `RootForestCoreRep` premise); and proves low-bit readback of `decodeSlotOff`
    on every drained external code (`drainedExtInfo_decodeLowBits_eq`, reusing
@@ -68,9 +68,8 @@ subroutines of `SubtreePrePass.DrainAnc` (`drainAncWalkGenProg`, `drainLocateAnc
 
 ## Main results
 
-* `DrainedExtInfo.congr`, `DrainedExtInfo.readExtSlotLvl_eq`, `DrainedExtPrefix.congr`,
-  `DrainedExtPrefix.snoc`: slice congruence, stored-level extraction, and prefix congruence and
-  append rules for `DrainedExtPrefix`.
+* `DrainedExtInfo.congr`, `DrainedExtInfo.readExtSlotLvl_eq`, `DrainedExtPrefix.congr`:
+  slice congruence, stored-level extraction, and prefix congruence for `DrainedExtPrefix`.
 * `extTabValid_of_drained`, `drainedExtInfo_decodeLowBits_eq`: `ExtTabValid` derivation for
   pairwise-distinct drained keys and low-bit `decodeSlotOff` readback for drained external slot
   codes.
@@ -96,7 +95,7 @@ subroutines of `SubtreePrePass.DrainAnc` (`drainAncWalkGenProg`, `drainLocateAnc
   `SubtreeHarvest.exists_canonical_desc_witness`: the first runs `rootInitAllGenProg_framedTriple`,
   `rootInsertGenProg_framedTriple`, and `writeExtEntry_canonical_spec` to exercise
   `DrainedExtInfo`, `DrainedExtInfo.congr`, `DrainedExtInfo.readExtSlotLvl_eq`,
-  `DrainedExtPrefix.snoc`, `DrainRootFrame.regions`,
+  `DrainedExtPrefix`, `DrainRootFrame.regions`,
   `extTabValid_of_drained` (on `[x]`), and `drainedExtInfo_decodeLowBits_eq` (on a live inserted
   root slot with value `1`); the second exercises `SubtreeHarvest.decodeSlotOff_canonical_ext`
   (inner branch at `jExt = 2`, `ℓ₀ = 3`), `WordEncoding.width DrainWaitRootArgs`, and
@@ -313,7 +312,7 @@ theorem DrainedExtPrefix.congr {mem' : ℕ → ℕ}
 
 /-- Append rule for `DrainedExtPrefix`: preserving `[extOff, extOff + ys.length * (4 * fb))` and
 establishing `DrainedExtInfo` for `y` at `ys.length` yields `DrainedExtPrefix` for `ys ++ [y]`. -/
-theorem DrainedExtPrefix.snoc {mem' : ℕ → ℕ}
+private theorem DrainedExtPrefix.snoc {mem' : ℕ → ℕ}
     {sl : Fin (canonicalSchedule h).paddedUniv → ℕ}
     {valOf : Fin (canonicalSchedule h).paddedUniv → Fin (canonicalSchedule h).valBound}
     {ys : List (Fin (canonicalSchedule h).paddedUniv)}
