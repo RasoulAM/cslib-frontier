@@ -79,14 +79,23 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.SlotBatching.conv2DPlainPoly_map`,
+  `Cslib.Crypto.RLWE.SlotBatching.conv2DPlainPoly_add`,
+  `Cslib.Crypto.RLWE.SlotBatching.conv2DPlainPoly_zsmul`: ring-homomorphism and `ℤ`-linearity
+  lemmas for `conv2DPlainPoly`.
 * `Cslib.Crypto.RLWE.SlotBatching.rotCol_finProd`: cyclic column rotation of a row-major
   `finProdFinEquiv` index without wraparound.
 * `Cslib.Crypto.RLWE.SlotBatching.sum_active_const`: double sum of a constant over active offsets
   `(dr, dc)` with `dr < H ∧ dc < W` in any semiring `R`.
+* `Cslib.Crypto.RLWE.SlotBatching.sum_active_nz_const`,
+  `Cslib.Crypto.RLWE.SlotBatching.active_count_gt_one`: nonzero-offset active sum and active-count
+  lower-bound lemmas shared with multi-key 2D convolution.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_conv2DPlainPoly`: exact slotwise agreement between
   `conv2DPlainPoly` and `conv2DZeroPad` across both packed rows.
 * `Cslib.Crypto.RLWE.SlotBatching.slotConv2D_phase_and_noise_le`: unified `η`-scaled phase and
   worst-case `ℓ_∞` noise bound for `slotConv2D` with sharp empty-kernel and `1 × 1` guards.
+* `Cslib.Crypto.RLWE.SlotBatching.abs_conv2DPlainPoly_le`: worst-case `ℓ_∞` coefficient bound
+  for `conv2DPlainPoly`.
 * `Cslib.Crypto.RLWE.SlotBatching.slotConv2D_eq_zero_of_active_zero`,
   `Cslib.Crypto.RLWE.SlotBatching.conv2DZeroPad_eq_zero_of_active_zero`: empty-kernel (`active = 0`)
   zero-output lemmas shared with downstream CKKS 2D convolution proofs.
@@ -176,7 +185,8 @@ open Cslib Cslib.Crypto.RLWE
       mask dr dc * galoisAutomorph (5 ^ (dr.val * W + dc.val)) (Odd.pow odd_five) w
     else 0
 
-private theorem conv2DPlainPoly_map {R S : Type*} [CommRing R] [CommRing S] {m kH kW : ℕ}
+/-- Applying `Negacyclic.mapPoly` commutes with `conv2DPlainPoly`. -/
+theorem conv2DPlainPoly_map {R S : Type*} [CommRing R] [CommRing S] {m kH kW : ℕ}
     (φ : R →+* S) (H W : ℕ) (mask : Fin kH → Fin kW → Negacyclic R (2 ^ m))
     (w : Negacyclic R (2 ^ m)) :
     mapPoly φ (conv2DPlainPoly H W mask w) =
@@ -187,7 +197,8 @@ private theorem conv2DPlainPoly_map {R S : Type*} [CommRing R] [CommRing S] {m k
   · rw [map_mul, mapPoly_galoisAutomorph]
   · simp
 
-private theorem conv2DPlainPoly_add {R : Type*} [CommRing R] {m kH kW : ℕ} (H W : ℕ)
+/-- `conv2DPlainPoly` is additive in the input polynomial. -/
+theorem conv2DPlainPoly_add {R : Type*} [CommRing R] {m kH kW : ℕ} (H W : ℕ)
     (mask : Fin kH → Fin kW → Negacyclic R (2 ^ m)) (w₁ w₂ : Negacyclic R (2 ^ m)) :
     conv2DPlainPoly H W mask (w₁ + w₂) =
       conv2DPlainPoly H W mask w₁ + conv2DPlainPoly H W mask w₂ := by
@@ -197,7 +208,8 @@ private theorem conv2DPlainPoly_add {R : Type*} [CommRing R] {m kH kW : ℕ} (H 
   · rw [map_add, mul_add]
   · simp
 
-private theorem conv2DPlainPoly_zsmul {R : Type*} [CommRing R] {m kH kW : ℕ} (H W : ℕ)
+/-- `conv2DPlainPoly` commutes with `ℤ`-scalar multiplication on the input polynomial. -/
+theorem conv2DPlainPoly_zsmul {R : Type*} [CommRing R] {m kH kW : ℕ} (H W : ℕ)
     (mask : Fin kH → Fin kW → Negacyclic R (2 ^ m)) (c : ℤ) (w : Negacyclic R (2 ^ m)) :
     conv2DPlainPoly H W mask (c • w) = c • conv2DPlainPoly H W mask w := by
   simp only [conv2DPlainPoly, Finset.smul_sum]
@@ -318,7 +330,9 @@ theorem sum_active_const {R : Type*} [Semiring R] (H W kH kW : ℕ) (c : R) :
   simp only [hrow, Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const,
     nsmul_eq_mul, Fin.card_filter_val_lt, slotConv2DActiveCount, Nat.cast_mul, mul_assoc]
 
-private theorem sum_active_nz_const (H W kH kW c : ℕ) :
+/-- Summing a constant `c : ℕ` over all active nonzero offsets `(dr, dc)` yields
+`(slotConv2DActiveCount H W kH kW - 1) * c`. -/
+theorem sum_active_nz_const (H W kH kW c : ℕ) :
     (∑ dr : Fin kH, ∑ dc : Fin kW,
       if dr.val < H ∧ dc.val < W then if dr.val * W + dc.val = 0 then 0 else c else 0) =
       (slotConv2DActiveCount H W kH kW - 1) * c := by
@@ -336,7 +350,8 @@ private theorem sum_active_nz_const (H W kH kW c : ℕ) :
   by_cases hdr : dr.val = 0 <;> by_cases hdc : dc.val = 0 <;>
     simp [Fin.ext_iff, hdr, hdc, show 0 < H by omega, show 0 < W by omega, show W ≠ 0 by omega]
 
-private theorem active_count_gt_one {H W kH kW : ℕ} (dr : Fin kH) (dc : Fin kW)
+/-- Any active nonzero offset `(dr, dc)` witnesses `1 < slotConv2DActiveCount H W kH kW`. -/
+theorem active_count_gt_one {H W kH kW : ℕ} (dr : Fin kH) (dc : Fin kW)
     (h1 : dr.val < H) (h2 : dc.val < W) (hnz : dr.val * W + dc.val ≠ 0) :
     1 < slotConv2DActiveCount H W kH kW := by
   have hH : 1 ≤ min kH H := by omega
@@ -422,12 +437,20 @@ theorem slotConv2D_phase_and_noise_le {m q b ℓ η B_ksk B_mask H W kH kW : ℕ
       by simpa only [Nat.cast_sum] using
         Negacyclic.abs_sum_coeffs_le Finset.univ (fun dc => e dr dc) i fun dc _ => he_bd dr dc i
 
-private theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
+/-- Worst-case `ℓ_∞` coefficient bound for `conv2DPlainPoly` over `ℤ`, guarding `hw` sharply on
+`slotConv2DActiveCount H W kH kW ≠ 0 →`. -/
+theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
     (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m))
     (hmask : ∀ dr dc, dr.val < H ∧ dc.val < W → ∀ i, |(mask dr dc).coeffs i| ≤ B_mask)
-    (w : Negacyclic ℤ (2 ^ m)) (hw : ∀ i, |w.coeffs i| ≤ B_w) (i : Fin (2 ^ m)) :
+    (w : Negacyclic ℤ (2 ^ m))
+    (hw : slotConv2DActiveCount H W kH kW ≠ 0 → ∀ i, |w.coeffs i| ≤ B_w) (i : Fin (2 ^ m)) :
     |(conv2DPlainPoly H W mask w).coeffs i| ≤
       (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_w) : ℕ) := by
+  by_cases hact0 : slotConv2DActiveCount H W kH kW = 0
+  · have hp0 : conv2DPlainPoly H W mask w = 0 :=
+      Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ =>
+        ite_eq_right fun ⟨h1, h2⟩ => Nat.mul_ne_zero (by omega) (by omega) hact0
+    simp [hp0, hact0]
   rw [conv2DPlainPoly, ← Nat.cast_id (n := slotConv2DActiveCount H W kH kW),
     ← sum_active_const, Nat.cast_sum]
   refine Negacyclic.abs_sum_coeffs_le Finset.univ _ i fun dr _ => ?_
@@ -438,7 +461,7 @@ private theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
     have hcop : Nat.Coprime (5 ^ (dr.val * W + dc.val)) (2 ^ m) :=
       (Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m
     exact Negacyclic.abs_mul_coeffs_le (hmask dr dc hact)
-      (fun k => abs_galoisAutomorph_le (Odd.pow odd_five) hcop hw k) i
+      (fun k => abs_galoisAutomorph_le (Odd.pow odd_five) hcop (hw hact0) k) i
   · simp [hact]
 
 /-- `slotConv2D` evaluates to `0` whenever `slotConv2DActiveCount H W kH kW = 0`. -/
@@ -532,13 +555,13 @@ theorem bfv_batchEquiv_decrypt_slotConv2D {m t q b ℓ B_ksk B_v H W kH kW : ℕ
     rw [hph_out, conv2DPlainPoly_add, conv2DPlainPoly_zsmul, Nat.cast_one, one_zsmul, add_assoc]
   have hm_bd : ∀ i, |mOut.coeffs i| ≤
       (slotConv2DActiveCount H W kH kW * (2 ^ m * (t / 2) * (t - 1)) : ℕ) :=
-    abs_conv2DPlainPoly_le H W _ hmask _ fun i => by
+    abs_conv2DPlainPoly_le H W _ hmask _ fun _ i => by
       have hlt : (((batchEquiv hm ζ hprim).symm (pack2D hHW img)).coeffs i).val < t :=
         ZMod.val_lt _
       rw [BFV.coeffs_plainLift, abs_of_nonneg (Int.natCast_nonneg _)]
       exact Int.ofNat_le.mpr (by omega)
   rw [BFV.decrypt_scaled s _ mOut _ e_ks hph' hm_bd
-      (abs_conv2DPlainPoly_le H W _ hmask v_in (hv hact0)) he_out hd,
+      (abs_conv2DPlainPoly_le H W _ hmask v_in hv) he_out hd,
     show castPoly (q := t) mOut = conv2DPlainPoly H W
       (fun dr dc => castPoly (q := t) (conv2DMask hm ζ hprim hHW K dr dc))
       ((batchEquiv hm ζ hprim).symm (pack2D hHW img)) by
@@ -591,7 +614,7 @@ theorem bgv_batchEquiv_decrypt_slotConv2D {m t q b ℓ B_ksk B_in H W kH kW : �
     (fun _ => by omega) hq_decomp s rotKeys e_ksk hksk he_ksk
     (conv2DMask hm ζ hprim hHW K) (fun dr dc h1 _ => hmask dr dc h1) ct v_in hph
   rw [BGV.decrypt_scaled s _ _ e_ks hph_out
-      (abs_conv2DPlainPoly_le H W _ hmask v_in (hv hact0)) he_out hd,
+      (abs_conv2DPlainPoly_le H W _ hmask v_in hv) he_out hd,
     show castPoly (q := t) (conv2DPlainPoly H W (conv2DMask hm ζ hprim hHW K) v_in) =
       conv2DPlainPoly H W (fun dr dc => castPoly (q := t) (conv2DMask hm ζ hprim hHW K dr dc))
         ((batchEquiv hm ζ hprim).symm (pack2D hHW img)) by

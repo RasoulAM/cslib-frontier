@@ -70,10 +70,14 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.norm_conv2DZeroPad_le`: kernel-weighted `ℓ_∞` magnitude bound for
+  `SlotBatching.conv2DZeroPad`.
 * `Cslib.Crypto.RLWE.CKKS.canonicalEmbed_conv2DPlainPoly`: exact complex-slot plaintext 2D
   convolution identity for `SlotBatching.conv2DPlainPoly`.
 * `Cslib.Crypto.RLWE.CKKS.ckksConv2DApproxErrBound_nonneg`: nonnegativity of
   `ckksConv2DApproxErrBound`.
+* `Cslib.Crypto.RLWE.CKKS.embedInt_conv2DPlainPoly_approx_le`: canonical-embedding approximation
+  error bound for `SlotBatching.conv2DPlainPoly` at scale `Δ_m * Δ_x`.
 * `Cslib.Crypto.RLWE.CKKS.slotConv2D_ckks_phase_and_error_le`: exact phase and worst-case
   canonical-embedding error bound for `SlotBatching.slotConv2D` with approximate masks and input.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_slotConv2D_ckks_error_le`: unrescaled CKKS slotwise decryption
@@ -120,7 +124,8 @@ private theorem slot_eq_finProd {H W h : ℕ} (hHW : H * W = h) (j : Fin h) :
   apply Fin.ext
   exact (Nat.mod_add_div j.val W).symm
 
-private theorem norm_conv2DZeroPad_le {H W kH kW : ℕ}
+/-- Kernel-weighted `ℓ_∞` magnitude bound for single-channel `SlotBatching.conv2DZeroPad`. -/
+theorem norm_conv2DZeroPad_le {H W kH kW : ℕ}
     (kernel : Fin kH → Fin kW → ℂ) (img : Fin H → Fin W → ℂ) {B_x : ℝ}
     (himg : ∀ r c, ‖img r c‖ ≤ B_x) (r : Fin H) (c : Fin W) :
     ‖conv2DZeroPad (fun _ => kernel) (fun _ => img) 0 r c‖ ≤
@@ -263,6 +268,43 @@ private theorem slotConv2D_ckks_term_le {m H W kH kW : ℕ} (hm : 1 ≤ m)
       (by simpa only [embedInt_apply] using hvin j') (by simp)
   · simp [hact, show ¬ (rc.1.val + dr.val < H ∧ rc.2.val + dc.val < W) by omega]
 
+/-- Worst-case canonical-embedding approximation bound for `SlotBatching.conv2DPlainPoly` under
+approximate integer masks and approximate input encoding at output scale `Δ_m * Δ_x`. -/
+theorem embedInt_conv2DPlainPoly_approx_le {m H W kH kW : ℕ}
+    (hHW : H * W = 2 ^ m / 2)
+    (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m)) (v_in : Negacyclic ℤ (2 ^ m))
+    (kernel : Fin kH → Fin kW → ℂ) (img : Fin H → Fin W → ℂ)
+    {Δ_m Δ_x B_x E_m E_in : ℝ} (hΔ_m : 0 ≤ Δ_m) (hΔ_x : 0 ≤ Δ_x)
+    (hmask_approx : ∀ dr dc, dr.val < H ∧ dc.val < W → ∀ j,
+      ‖embedInt (pow_ne_zero m two_ne_zero) (mask dr dc) j -
+        (Δ_m : ℂ) * conv2DMaskSlots hHW (fun _ => kernel) dr dc 0 j‖ ≤ E_m)
+    (hvin : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_in j -
+      (Δ_x : ℂ) * pack2D hHW (fun _ => img) 0 j‖ ≤ E_in)
+    (himg : ∀ r c, ‖img r c‖ ≤ B_x)
+    (j : Fin (2 ^ m / 2)) :
+    ‖embedInt (pow_ne_zero m two_ne_zero) (conv2DPlainPoly H W mask v_in) j -
+      ((Δ_m * Δ_x : ℝ) : ℂ) *
+        pack2D hHW (conv2DZeroPad (fun _ => kernel) (fun _ => img)) 0 j‖ ≤
+      Δ_m * (∑ dr : Fin kH, ∑ dc : Fin kW,
+        if dr.val < H ∧ dc.val < W then ‖kernel dr dc‖ else 0) * E_in +
+        (slotConv2DActiveCount H W kH kW : ℝ) * (Δ_x * B_x * E_m + E_m * E_in) := by
+  have hm : 1 ≤ m := one_le_of_fin_half j
+  rw [show pack2D hHW (conv2DZeroPad (fun _ => kernel) (fun _ => img)) 0 j =
+      conv2DZeroPad (fun _ => kernel) (fun _ => img) 0
+        (finProdFinEquiv.symm (finCongr hHW.symm j)).1
+        (finProdFinEquiv.symm (finCongr hHW.symm j)).2 from rfl,
+    conv2DPlainPoly, conv2DZeroPad]
+  simp only [map_sum, Finset.sum_apply, Finset.mul_sum, ← Finset.sum_sub_distrib]
+  refine ((norm_sum_le _ _).trans (Finset.sum_le_sum fun dr _ =>
+    (norm_sum_le _ _).trans (Finset.sum_le_sum fun dc _ =>
+      slotConv2D_ckks_term_le hm hHW mask v_in kernel img hΔ_m hΔ_x
+        hmask_approx hvin himg j dr dc))).trans_eq ?_
+  simp_rw [Finset.sum_add_distrib, sum_active_const]
+  rw [Finset.sum_mul]
+  refine congrArg (· + _) (Finset.sum_congr rfl fun dr _ => ?_)
+  rw [Finset.sum_mul]
+  exact Finset.sum_congr rfl fun dc _ => by split_ifs <;> ring
+
 /-- Exact phase and worst-case canonical-embedding error bound for `SlotBatching.slotConv2D`
 under approximate encrypted inputs and approximate integer masks (e.g. `CKKS.encode`): reuses
 `SlotBatching.slotConv2D_phase_and_noise_le` at `η = 1` with sharp guards for empty and `1 × 1`
@@ -309,35 +351,13 @@ theorem slotConv2D_ckks_phase_and_error_le {m q b ℓ B_ksk B_mask H W kH kW : �
     rw [slot_eq_finProd hHW j, pack2D_apply, conv2DZeroPad_eq_zero_of_active_zero _ _ hact0]
     simp [ckksConv2DApproxErrBound, sum_active_kernel_norm_eq_zero kernel hact0,
       slotConv2DNoise, hact0]
-  have hm : 1 ≤ m := by
-    simp only [slotConv2DActiveCount, Nat.mul_eq_zero, not_or] at hact0
-    exact one_le_of_fin_half ⟨0, hHW ▸ Nat.mul_pos (by omega) (by omega)⟩
   obtain ⟨e_ks, hph_out, he_ks⟩ := slotConv2D_phase_and_noise_le (η := 1) hq_pos hq s rotKeys
     e_ksk (fun dr dc h1 h2 => by simpa only [Nat.cast_one, one_zsmul] using hksk dr dc h1 h2)
     he_ksk mask hmask_bd ct v_in hph
   refine ⟨conv2DPlainPoly H W mask v_in + e_ks, by simpa only [Nat.cast_one, one_zsmul] using
     hph_out, fun j => ?_⟩
-  have hmain : ‖embedInt (pow_ne_zero m two_ne_zero) (conv2DPlainPoly H W mask v_in) j -
-      ((Δ_m * Δ_x : ℝ) : ℂ) *
-        pack2D hHW (conv2DZeroPad (fun _ => kernel) (fun _ => img)) 0 j‖ ≤
-      Δ_m * (∑ dr : Fin kH, ∑ dc : Fin kW,
-        if dr.val < H ∧ dc.val < W then ‖kernel dr dc‖ else 0) * E_in +
-        (slotConv2DActiveCount H W kH kW : ℝ) * (Δ_x * B_x * E_m + E_m * E_in) := by
-    rw [show pack2D hHW (conv2DZeroPad (fun _ => kernel) (fun _ => img)) 0 j =
-        conv2DZeroPad (fun _ => kernel) (fun _ => img) 0
-          (finProdFinEquiv.symm (finCongr hHW.symm j)).1
-          (finProdFinEquiv.symm (finCongr hHW.symm j)).2 from rfl,
-      conv2DPlainPoly, conv2DZeroPad]
-    simp only [map_sum, Finset.sum_apply, Finset.mul_sum, ← Finset.sum_sub_distrib]
-    refine ((norm_sum_le _ _).trans (Finset.sum_le_sum fun dr _ =>
-      (norm_sum_le _ _).trans (Finset.sum_le_sum fun dc _ =>
-        slotConv2D_ckks_term_le hm hHW mask v_in kernel img (hΔ_m hact0) (hΔ_x hact0)
-          hmask_approx (hvin hact0) (himg hact0) j dr dc))).trans_eq ?_
-    simp_rw [Finset.sum_add_distrib, sum_active_const]
-    rw [Finset.sum_mul]
-    refine congrArg (· + _) (Finset.sum_congr rfl fun dr _ => ?_)
-    rw [Finset.sum_mul]
-    exact Finset.sum_congr rfl fun dc _ => by split_ifs <;> ring
+  have hmain := embedInt_conv2DPlainPoly_approx_le hHW mask v_in kernel img (hΔ_m hact0)
+    (hΔ_x hact0) hmask_approx (hvin hact0) (himg hact0) j
   rw [map_add, Pi.add_apply, add_sub_right_comm, ckksConv2DApproxErrBound]
   exact (norm_add_le _ _).trans (add_le_add hmain (norm_embedInt_le (pow_ne_zero m two_ne_zero)
     e_ks (B := (slotConv2DNoise (2 ^ m) b ℓ B_ksk B_mask H W kH kW : ℝ))
