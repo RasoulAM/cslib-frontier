@@ -57,7 +57,8 @@ triples `BenesEncodedLayer m`, materializing intermediate `RLWE.rotStep` outputs
 before `mulConst`, and executing `2 * layers.length` calls to `RLWE.rotStep` (no asymptotic
 runtime claim is proved). For `r = m - 2`, `2 ^ (m - 1) - 2 ^ r = 2 ^ r`, so `rotBwd (m - 2)`
 applies the same automorphism as `rotFwd (m - 2)`. For `k = m - 1`, the network uses `2 * k - 1`
-layers and `2 * (2 * k - 1)` key switches at multiplicative depth `2 * k - 1` with `(3 * d * B_d)`
+layers and `2 * (2 * k - 1)` key switches at constant-multiplication depth `2 * k - 1` with
+`(3 * d * B_d)`
 per-layer noise growth, compared to `bsgsDiag` (`(n₁ - 1) + (n₂ - 1)` key switches at depth `1`
 with `n₁ + n₂` keys, e.g. `6` vs `14` at `k = 4`; Beneš uses fewer key switches only for `k ≥ 9`).
 The existential theorems `exists_benesLayers_perm` and `exists_homBenesPerm_{bgv,bfv}_decrypt`
@@ -654,26 +655,26 @@ theorem bfv_batchEquiv_decrypt_homBenesPerm {m t q b ℓ B_ksk B_d B_v : ℕ} [F
 private theorem exists_encodedLayer {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (L : BenesLayer (m - 1)) :
     ∃ E : BenesEncodedLayer m, IsBenesMaskTriple hm ζ hprim L E ∧
-      (∀ i, |E.stayPt.coeffs i| ≤ (t - 1 : ℕ)) ∧ (∀ i, |E.fwdPt.coeffs i| ≤ (t - 1 : ℕ)) ∧
-      (∀ i, |E.bwdPt.coeffs i| ≤ (t - 1 : ℕ)) := by
+      (∀ i, |E.stayPt.coeffs i| ≤ (t / 2 : ℕ)) ∧ (∀ i, |E.fwdPt.coeffs i| ≤ (t / 2 : ℕ)) ∧
+      (∀ i, |E.bwdPt.coeffs i| ≤ (t / 2 : ℕ)) := by
   let hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm two_pos
   let mkPt (f : Fin (2 ^ (m - 1)) → Bool) : Negacyclic ℤ (2 ^ m) :=
-    BFV.plainLift ((batchEquiv hm ζ hprim).symm fun _ col => if f (finCongr hh col) then 1 else 0)
+    centerLiftPoly ((batchEquiv hm ζ hprim).symm fun _ col => if f (finCongr hh col) then 1 else 0)
   let E : BenesEncodedLayer m :=
     ⟨L.bit, mkPt (stayMask L), mkPt (fwdMask L), mkPt (bwdMask L)⟩
   have hmk (f : Fin (2 ^ (m - 1)) → Bool) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
       batchEquiv hm ζ hprim (castPoly (q := t) (mkPt f)) row col =
         if f (finCongr hh col) then 1 else 0 := by
-    simp only [mkPt, BFV.castPoly_plainLift, RingEquiv.apply_symm_apply]
+    simp only [mkPt, castPoly_centerLiftPoly, RingEquiv.apply_symm_apply]
   exact ⟨E, ⟨rfl, hmk _, hmk _, hmk _⟩,
-    BFV.abs_plainLift_le _, BFV.abs_plainLift_le _, BFV.abs_plainLift_le _⟩
+    abs_centerLiftPoly_le _, abs_centerLiftPoly_le _, abs_centerLiftPoly_le _⟩
 
 private theorem exists_encodedLayers {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (cfg : List (BenesLayer (m - 1))) :
     ∃ enc : List (BenesEncodedLayer m), List.Forall₂ (IsBenesMaskTriple hm ζ hprim) cfg enc ∧
-      ∀ E ∈ enc, (∀ i, |E.stayPt.coeffs i| ≤ (t - 1 : ℕ)) ∧
-        (∀ i, |E.fwdPt.coeffs i| ≤ (t - 1 : ℕ)) ∧
-        (∀ i, |E.bwdPt.coeffs i| ≤ (t - 1 : ℕ)) := by
+      ∀ E ∈ enc, (∀ i, |E.stayPt.coeffs i| ≤ (t / 2 : ℕ)) ∧
+        (∀ i, |E.fwdPt.coeffs i| ≤ (t / 2 : ℕ)) ∧
+        (∀ i, |E.bwdPt.coeffs i| ≤ (t / 2 : ℕ)) := by
   induction cfg with
   | nil => exact ⟨[], List.Forall₂.nil, fun _ h => (List.not_mem_nil h).elim⟩
   | cons L rest ih =>
@@ -707,8 +708,8 @@ theorem exists_homBenesPerm_bgv_decrypt {m t : ℕ} [Fact t.Prime]
           ct.phase s = castPoly v →
           castPoly (q := t) v = (batchEquiv hm ζ hprim).symm u →
           (∀ i : Fin (2 ^ m), |v.coeffs i| ≤ B_v) →
-          2 * ((3 * 2 ^ m * (t - 1)) ^ (2 * (m - 1) - 1) * B_v +
-            benesKsBound (2 ^ m) (t - 1) (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk)
+          2 * ((3 * 2 ^ m * (t / 2)) ^ (2 * (m - 1) - 1) * B_v +
+            benesKsBound (2 ^ m) (t / 2) (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk)
               (2 * (m - 1) - 1) * t) < q →
           ∀ row : Fin 2, ∀ col : Fin (2 ^ m / 2),
             batchEquiv hm ζ hprim (BGV.decrypt t s (homBenesPerm b rotFwd rotBwd enc ct)) row col =
@@ -746,9 +747,9 @@ theorem exists_homBenesPerm_bfv_decrypt {m t : ℕ} [Fact t.Prime]
           ct.phase s =
             castPoly ((BFV.delta q t : ℤ) • BFV.plainLift ((batchEquiv hm ζ hprim).symm u) + v) →
           (∀ i : Fin (2 ^ m), |v.coeffs i| ≤ B_v) →
-          2 * (t * ((3 * 2 ^ m * (t - 1)) ^ (2 * (m - 1) - 1) * B_v +
-            benesKsBound (2 ^ m) (t - 1) (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) (2 * (m - 1) - 1)) +
-            (q % t) * ((3 * 2 ^ m * (t - 1)) ^ (2 * (m - 1) - 1) * (t - 1))) < q →
+          2 * (t * ((3 * 2 ^ m * (t / 2)) ^ (2 * (m - 1) - 1) * B_v +
+            benesKsBound (2 ^ m) (t / 2) (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) (2 * (m - 1) - 1)) +
+            (q % t) * ((3 * 2 ^ m * (t / 2)) ^ (2 * (m - 1) - 1) * (t - 1))) < q →
           ∀ row : Fin 2, ∀ col : Fin (2 ^ m / 2),
             batchEquiv hm ζ hprim (BFV.decrypt t s (homBenesPerm b rotFwd rotBwd enc ct)) row col =
               u row ((finCongr hh).symm (π (finCongr hh col))) := by
@@ -812,46 +813,12 @@ private theorem wit_mask_ok (p : Negacyclic ℤ 8) (mask : Fin 4 → Bool)
 private theorem wit_hrel17 :
     have : Fact (Nat.Prime 17) := ⟨by decide⟩
     List.Forall₂ (IsBenesMaskTriple (m := 3) (by decide) 3 wit_hprim17)
-      [witL0, witL1, witL2] [witE0, witE1, witE2] := by
-  have h0s : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE0.stayPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if stayMask witL0 c then 1 else 0 := by decide
-  have h0f : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE0.fwdPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if fwdMask witL0 c then 1 else 0 := by decide
-  have h0b : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE0.bwdPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if bwdMask witL0 c then 1 else 0 := by decide
-  have h1s : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE1.stayPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if stayMask witL1 c then 1 else 0 := by decide
-  have h1f : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE1.fwdPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if fwdMask witL1 c then 1 else 0 := by decide
-  have h1b : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE1.bwdPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if bwdMask witL1 c then 1 else 0 := by decide
-  have h2s : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE2.stayPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if stayMask witL2 c then 1 else 0 := by decide
-  have h2f : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE2.fwdPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if fwdMask witL2 c then 1 else 0 := by decide
-  have h2b : ∀ (r : Fin 2) (c : Fin 4),
-      ∑ i : Fin 8, (witE2.bwdPt.coeffs i : ZMod 17) *
-        ((3 : ZMod 17) ^ (2 * ((5 ^ c.val * 15 ^ r.val) % 16 / 2) + 1)) ^ i.val =
-        if bwdMask witL2 c then 1 else 0 := by decide
-  exact .cons ⟨rfl, wit_mask_ok _ _ h0s, wit_mask_ok _ _ h0f, wit_mask_ok _ _ h0b⟩
-    (.cons ⟨rfl, wit_mask_ok _ _ h1s, wit_mask_ok _ _ h1f, wit_mask_ok _ _ h1b⟩
-      (.cons ⟨rfl, wit_mask_ok _ _ h2s, wit_mask_ok _ _ h2f, wit_mask_ok _ _ h2b⟩ .nil))
+      [witL0, witL1, witL2] [witE0, witE1, witE2] :=
+  .cons ⟨rfl, wit_mask_ok _ _ (by decide), wit_mask_ok _ _ (by decide), wit_mask_ok _ _ (by decide)⟩
+    (.cons ⟨rfl, wit_mask_ok _ _ (by decide), wit_mask_ok _ _ (by decide),
+      wit_mask_ok _ _ (by decide)⟩
+      (.cons ⟨rfl, wit_mask_ok _ _ (by decide), wit_mask_ok _ _ (by decide),
+        wit_mask_ok _ _ (by decide)⟩ .nil))
 
 private theorem wit_hmu17 (u : Fin 2 → Fin 4 → ZMod 17) :
     have : Fact (Nat.Prime 17) := ⟨by decide⟩
@@ -954,14 +921,14 @@ private example :
     fin_cases col <;> rfl
 
 -- W1b: Instantiation of the ciphertext-oblivious `exists_homBenesPerm_bgv_decrypt` at
--- `m = 3, t = 17, ℓ = 11, q = 2 ^ 44` (`B_d = 16`, non-Galois-fixed secret `s = X`).
+-- `m = 3, t = 17, ℓ = 10, q = 2 ^ 40` (`B_d = 8`, non-Galois-fixed secret `s = X`).
 private example :
     haveI : Fact (Nat.Prime 17) := ⟨by decide⟩
     let u : Fin 2 → Fin 4 → ZMod 17 := ![![1, 2, 3, 4], ![5, 6, 7, 8]]
     let π : Fin 4 → Fin 4 := ![2, 0, 3, 1]
     let vBgv : Negacyclic ℤ 8 :=
       BFV.plainLift ((batchEquiv (m := 3) (by decide) 3 wit_hprim17).symm u) + (17 : ℤ) • 1
-    let sH : Negacyclic (ZMod (2 ^ 44)) 8 := Negacyclic.ofCoeffs ![0, 1, 0, 0, 0, 0, 0, 0]
+    let sH : Negacyclic (ZMod (2 ^ 40)) 8 := Negacyclic.ofCoeffs ![0, 1, 0, 0, 0, 0, 0, 0]
     let gFH (r : Fin 2) := galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) sH
     let gBH (r : Fin 2) :=
       galoisAutomorph (5 ^ (2 ^ (3 - 1) - 2 ^ r.val)) (Odd.pow odd_five) sH
@@ -969,13 +936,11 @@ private example :
       ∀ row : Fin 2, ∀ col : Fin 4,
         batchEquiv (m := 3) (by decide) 3 wit_hprim17
           (BGV.decrypt 17 sH (homBenesPerm 4
-            (fun r => kskEncrypt 4 sH (gFH r) (fun _ => 1) (fun _ : Fin 11 => (17 : ℤ) • 1))
-            (fun r => kskEncrypt 4 sH (gBH r) (fun _ => 1) (fun _ : Fin 11 => (17 : ℤ) • 1))
+            (fun r => kskEncrypt 4 sH (gFH r) (fun _ => 1) (fun _ : Fin 10 => (17 : ℤ) • 1))
+            (fun r => kskEncrypt 4 sH (gBH r) (fun _ => 1) (fun _ : Fin 10 => (17 : ℤ) • 1))
             enc ⟨1, castPoly vBgv + sH⟩)) row col = u row (π col) := by
   have : Fact (Nat.Prime 17) := ⟨by decide⟩
-  let u : Fin 2 → Fin 4 → ZMod 17 := ![![1, 2, 3, 4], ![5, 6, 7, 8]]
-  let vBgv : Negacyclic ℤ 8 :=
-    BFV.plainLift ((batchEquiv (m := 3) (by decide) 3 wit_hprim17).symm u) + (17 : ℤ) • 1
+  intro u π vBgv sH gFH gBH
   have hbv : ∀ i : Fin 8, |vBgv.coeffs i| ≤ (33 : ℕ) := fun i =>
     (Negacyclic.abs_add_coeffs_le (BFV.abs_plainLift_le _)
       (BGV.abs_natSmul_coeffs_le Negacyclic.abs_one_coeffs_le (t := 17)) i).trans (by decide)
@@ -983,14 +948,11 @@ private example :
   obtain ⟨enc, hlen, heval⟩ := exists_homBenesPerm_bgv_decrypt (m := 3) (t := 17)
     (by decide) 3 wit_hprim17 πE
   refine ⟨enc, hlen, fun row col => ?_⟩
-  let sH : Negacyclic (ZMod (2 ^ 44)) 8 := Negacyclic.ofCoeffs ![0, 1, 0, 0, 0, 0, 0, 0]
-  let e1H : Fin 11 → Negacyclic ℤ 8 := fun _ => 1
-  let eTH : Fin 11 → Negacyclic ℤ 8 := fun _ => (17 : ℤ) • 1
-  exact heval (q := 2 ^ 44) (b := 4) (ℓ := 11) (B_ksk := 1) (B_v := 33) (fun _ => by norm_num) sH
-    (fun r => kskEncrypt 4 sH (galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) sH)
-      (fun _ => 1) eTH)
-    (fun r => kskEncrypt 4 sH
-      (galoisAutomorph (5 ^ (2 ^ (3 - 1) - 2 ^ r.val)) (Odd.pow odd_five) sH) (fun _ => 1) eTH)
+  let e1H : Fin 10 → Negacyclic ℤ 8 := fun _ => 1
+  let eTH : Fin 10 → Negacyclic ℤ 8 := fun _ => (17 : ℤ) • 1
+  exact heval (q := 2 ^ 40) (b := 4) (ℓ := 10) (B_ksk := 1) (B_v := 33) (fun _ => by norm_num) sH
+    (fun r => kskEncrypt 4 sH (gFH r) (fun _ => 1) eTH)
+    (fun r => kskEncrypt 4 sH (gBH r) (fun _ => 1) eTH)
     (fun _ => ⟨e1H, isKSK_kskEncrypt 4 sH _ (fun _ => 1) eTH,
       fun _ => Negacyclic.abs_one_coeffs_le⟩)
     (fun _ => ⟨e1H, isKSK_kskEncrypt 4 sH _ (fun _ => 1) eTH,
