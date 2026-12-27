@@ -28,7 +28,7 @@ position-binding reductions from `CslibFrontier/Crypto/Primitives/Accumulator/Ba
   and `merkleVC` under `collisionGameFor`, `catalanoFioreVC` under root extraction, and
   `kzgSubvectorVC` under bilateral degree-`d` `KZGSRS` trapdoor search (`kzgTrapdoorGame`).
 * **Sharpness separations:** generic explicit-forger/equivocator and always-accepting refutations,
-  `H x₀ = 1`, hash collisions, and known-order breaks on `guoUniversalAccumulator`, and colliding
+  hash collisions and known-order breaks on `guoUniversalAccumulator`, and colliding
   hashes on `merkleDynamicAccumulator` and `merkleVC`.
 
 ## Main definitions
@@ -56,8 +56,7 @@ position-binding reductions from `CslibFrontier/Crypto/Primitives/Accumulator/Ba
   `succWithin_merkleVC_positionBinding_of_collision`,
   `succWithin_catalanoFioreVC_positionBinding_of_rootExtraction`,
   `succWithin_kzgSubvectorVC_positionBinding_of_trapdoorSearch`
-* `not_succWithin_guoUniversalAccumulator_universalSoundness_of_hash_one`,
-  `not_succWithin_guoUniversalAccumulator_memSoundness_of_hash_collision`,
+* `not_succWithin_guoUniversalAccumulator_memSoundness_of_hash_collision`,
   `not_succWithin_guoUniversalAccumulator_universalSoundness_of_knownOrder`,
   `not_succWithin_guoUniversalAccumulator_nonMemSoundness_of_knownOrder`,
   `not_succWithin_merkleDynamicAccumulator_memSoundness_of_collision`,
@@ -296,10 +295,10 @@ end AccumulatorAndVCConcrete
 section ConcreteSchemes
 
 /-- Concrete `Game.SuccWithin` bound for `guoUniversalAccumulator.universalSoundnessGame` under
-`strongRSAGame` whenever `∀ n x, H n x ≠ 1`. -/
+`strongRSAGame`. -/
 theorem succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA
     {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
-    (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ) (hH : ∀ n x, H n x ≠ 1)
+    (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ)
     {Within : ℕ → Resource → StrongRSAAdversary → Prop}
     {ε : ℕ → Resource → ℝ≥0}
     (hsrsa : Game.SuccWithin (strongRSAGame setup) Within ε) :
@@ -315,14 +314,14 @@ theorem succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA
     let rt := guoExtractRoot p (H m) f
     (rt.root, rt.exponent)) <$> adv m p) hadv
   simpa [strongRSAGame, Game.withSetup] using
-    (succProbability_guoUniversalAccumulator_le_strongRSAGame setup (hH n) (fun _ => adv n)
+    (succProbability_guoUniversalAccumulator_le_strongRSAGame setup (H n) (fun _ => adv n)
       n).trans (by simpa [strongRSAGame, Game.withSetup] using hbound)
 
 /-- Concrete `Game.SuccWithin` bound for `guoUniversalAccumulator.nonMemSoundnessGame` under
-`strongRSAGame` whenever `∀ n x, H n x ≠ 1`. -/
+`strongRSAGame`. -/
 theorem succWithin_guoUniversalAccumulator_nonMemSoundness_of_strongRSA
     {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
-    (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ) (hH : ∀ n x, H n x ≠ 1)
+    (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ)
     {Within : ℕ → Resource → StrongRSAAdversary → Prop}
     {ε : ℕ → Resource → ℝ≥0}
     (hsrsa : Game.SuccWithin (strongRSAGame setup) Within ε) :
@@ -335,19 +334,31 @@ theorem succWithin_guoUniversalAccumulator_nonMemSoundness_of_strongRSA
         (rt.root, rt.exponent)) <$> adv m p)
       ε := by
   intro n r adv hadv
-  have h := UniversalAccumulator.succWithin_nonMemSoundnessGame_of_universalSoundness
-    (fun n => guoUniversalAccumulator (setup n) (H n))
-    (fun n p _ _ _ _ hx => guoVerifySubset_singleton p.modulus p.base (H n) hx)
-    (succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA setup H hH hsrsa)
-  exact h n r adv (by simpa [Functor.map_map, Function.comp_def] using hadv)
+  have hlift :
+      Game.succProbability
+          ((guoUniversalAccumulator (setup n) (H n)).nonMemSoundnessGame (adv n)) ≤
+        Game.succProbability
+          ((guoUniversalAccumulator (setup n) (H n)).universalSoundnessGame
+            (fun p =>
+              (guoUniversalAccumulator (setup n) (H n)).nonMemToUniversalForgery p <$>
+                adv n p)) :=
+    Game.succProbability_witnessSearch_le _ (fun p _ f hf => by
+      obtain ⟨hxmem, hnon⟩ :=
+        ((guoUniversalAccumulator (setup n) (H n)).isNonMemForgery_eq_true_iff p f).mp hf
+      obtain ⟨hN, hx1, hg, -⟩ := guoVerifyNonMem_eq_true_iff.mp hnon
+      exact ((guoUniversalAccumulator (setup n) (H n)).isUniversalForgery_eq_true_iff p _).mpr
+        ⟨guoVerifySubset_singleton p.modulus p.base (H n) hN hg hx1 hxmem, hnon⟩) (adv n)
+  exact hlift.trans <|
+    succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA setup H hsrsa n r
+      (fun m p => (guoUniversalAccumulator (setup m) (H m)).nonMemToUniversalForgery p <$> adv m p)
+      (by simpa [Functor.map_map, Function.comp_def] using hadv)
 
 /-- Concrete `Game.SuccWithin` bound for `guoUniversalAccumulator.memSoundnessGame` under
-`strongRSAGame` whenever `H n` is injective, prime-valued, and `setup n` yields unit bases. -/
+`strongRSAGame` whenever `H n` is injective and prime-valued. -/
 theorem succWithin_guoUniversalAccumulator_memSoundness_of_strongRSA
     {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
     (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ)
     (hHinj : ∀ n, Function.Injective (H n)) (hHprime : ∀ n x, (H n x).Prime)
-    (hcop : ∀ n, ∀ p ∈ (setup n).support, Nat.Coprime p.base p.modulus)
     {Within : ℕ → Resource → StrongRSAAdversary → Prop}
     {ε : ℕ → Resource → ℝ≥0}
     (hsrsa : Game.SuccWithin (strongRSAGame setup) Within ε) :
@@ -360,14 +371,33 @@ theorem succWithin_guoUniversalAccumulator_memSoundness_of_strongRSA
         (rt.root, rt.exponent)) <$> adv m p)
       ε := by
   intro n r adv hadv
-  have h := UniversalAccumulator.succWithin_memSoundnessGame_of_universalSoundness
-    (fun n => guoUniversalAccumulator (setup n) (H n))
-    (fun n p hp S _ x _ hxS =>
-      guoVerifyNonMem_guoCommit p.modulus p.base (hcop n p hp) (hHprime n x)
-        (fun y _ => hHprime n y) fun y hy heq => hxS (hHinj n heq ▸ hy))
-    (succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA setup H
-      (fun n x => (hHprime n x).ne_one) hsrsa)
-  exact h n r adv (by simpa [Functor.map_map, Function.comp_def] using hadv)
+  have hlift :
+      Game.succProbability
+          ((guoUniversalAccumulator (setup n) (H n)).toDynamicAccumulator.memSoundnessGame
+            (adv n)) ≤
+        Game.succProbability
+          ((guoUniversalAccumulator (setup n) (H n)).universalSoundnessGame
+            (fun p =>
+              (guoUniversalAccumulator (setup n) (H n)).memToUniversalForgery p <$> adv n p)) :=
+    Game.succProbability_witnessSearch_le _ (fun p _ f hf => by
+      obtain ⟨hxS, hmem⟩ :=
+        ((guoUniversalAccumulator (setup n) (H n)).toDynamicAccumulator.isMemForgery_eq_true_iff
+          p f).mp hf
+      obtain ⟨hN, _, hcopc, _⟩ := guoVerifySubset_eq_true_iff.mp hmem
+      have hexp_pos : 0 < guoExponent (H n) f.set :=
+        Finset.prod_pos fun y _ => (hHprime n y).pos
+      dsimp only [guoUniversalAccumulator] at hcopc
+      rw [guoCommit, powMod_of_ne_zero (by omega), Nat.Coprime,
+        (Nat.mod_modEq _ _).gcd_eq] at hcopc
+      have hbase : Nat.Coprime p.base p.modulus :=
+        (Nat.coprime_pow_left_iff hexp_pos p.base p.modulus).mp hcopc
+      exact ((guoUniversalAccumulator (setup n) (H n)).isUniversalForgery_eq_true_iff p _).mpr
+        ⟨hmem, guoVerifyNonMem_guoCommit p.modulus p.base hN hbase (hHprime n f.element)
+          (fun y _ => hHprime n y) fun y hy heq => hxS (hHinj n heq ▸ hy)⟩) (adv n)
+  exact hlift.trans <|
+    succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA setup H hsrsa n r
+      (fun m p => (guoUniversalAccumulator (setup m) (H m)).memToUniversalForgery p <$> adv m p)
+      (by simpa [Functor.map_map, Function.comp_def] using hadv)
 
 /-- Concrete `Game.SuccWithin` bound for `merkleDynamicAccumulator.memSoundnessGame` from
 `collisionGameFor keyDist H (fun _ _ _ => true)`. -/
@@ -557,36 +587,9 @@ theorem not_succWithin_positionBindingGame_of_equivocator
       hadv
   exact Game.SuccWithin.not_of_lt n₀ r₀ adv hw (by simpa [hg, Game.succProbability] using hε)
 
-/-- **Sharpness of `H x ≠ 1` in `guoUniversalAccumulator`**: whenever `H n₀ x₀ = 1` and
-`1 < p.modulus` on `(setup n₀).support`, `(1, x₀, 1, (g % N, 0))` breaks `universalSoundnessGame`
-with probability `1`. -/
-theorem not_succWithin_guoUniversalAccumulator_universalSoundness_of_hash_one
-    {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
-    (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ)
-    (Within : ℕ → Resource →
-      (∀ n, GUOParams → ProbComp (UniversalForgery (Elem n) ℕ ℕ GUONonMemProof)) → Prop)
-    (ε : ℕ → Resource → ℝ≥0) {n₀ : ℕ} {r₀ : Resource} (x₀ : Elem n₀)
-    (hH1 : H n₀ x₀ = 1) (hN : ∀ p ∈ (setup n₀).support, 1 < p.modulus)
-    (adv : ∀ n, GUOParams → ProbComp (UniversalForgery (Elem n) ℕ ℕ GUONonMemProof))
-    (hadv : ∀ p ∈ (setup n₀).support,
-      ProbComp.eval (adv n₀ p) = PMF.pure ⟨1, x₀, 1, ⟨p.base % p.modulus, 0⟩⟩)
-    (hw : Within n₀ r₀ adv) (hε : ε n₀ r₀ < 1) :
-    ¬ Game.SuccWithin
-        (fun a n => (guoUniversalAccumulator (setup n) (H n)).universalSoundnessGame (a n))
-        Within ε := by
-  refine not_succWithin_universalSoundnessGame_of_forger
-    (fun n => guoUniversalAccumulator (setup n) (H n)) Within ε
-    (fun p => ⟨1, x₀, 1, ⟨p.base % p.modulus, 0⟩⟩) (fun p hp => ?_) adv hadv hw hε
-  have hNp : 1 < p.modulus := hN p hp
-  have hmod1 : 1 % p.modulus = 1 := Nat.mod_eq_of_lt hNp
-  refine ⟨?_, ?_⟩
-  · simp [guoUniversalAccumulator, guoVerifySubset, hH1,
-      powMod_of_ne_zero (by omega : p.modulus ≠ 0), hmod1]
-  · simp [guoUniversalAccumulator, guoVerifyNonMem, hH1,
-      powMod_of_ne_zero (by omega : p.modulus ≠ 0)]
-
 /-- **Sharpness of injectivity of `H` in `guoUniversalAccumulator`**: a hash collision
-`H n₀ x₀ = H n₀ x₁` (`x₀ ≠ x₁`) yields `MemForgery` `⟨{x₀}, x₁, p.base⟩` winning
+`H n₀ x₀ = H n₀ x₁` (`x₀ ≠ x₁`, `1 < H n₀ x₁`) on valid GUO parameters (`1 < p.modulus` and
+`Nat.Coprime p.base p.modulus`) yields `MemForgery` `⟨{x₀}, x₁, p.base % p.modulus⟩` winning
 `memSoundnessGame` with probability `1`. -/
 theorem not_succWithin_guoUniversalAccumulator_memSoundness_of_hash_collision
     {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
@@ -594,10 +597,11 @@ theorem not_succWithin_guoUniversalAccumulator_memSoundness_of_hash_collision
     (Within : ℕ → Resource →
       (∀ n, GUOParams → ProbComp (MemForgery (Elem n) ℕ)) → Prop)
     (ε : ℕ → Resource → ℝ≥0) {n₀ : ℕ} {r₀ : Resource} {x₀ x₁ : Elem n₀}
-    (hne : x₀ ≠ x₁) (hcol : H n₀ x₀ = H n₀ x₁)
+    (hne : x₀ ≠ x₁) (hcol : H n₀ x₀ = H n₀ x₁) (hH : 1 < H n₀ x₁)
+    (hvalid : ∀ p ∈ (setup n₀).support, 1 < p.modulus ∧ Nat.Coprime p.base p.modulus)
     (adv : ∀ n, GUOParams → ProbComp (MemForgery (Elem n) ℕ))
     (hadv : ∀ p ∈ (setup n₀).support,
-      ProbComp.eval (adv n₀ p) = PMF.pure ⟨{x₀}, x₁, p.base⟩)
+      ProbComp.eval (adv n₀ p) = PMF.pure ⟨{x₀}, x₁, p.base % p.modulus⟩)
     (hw : Within n₀ r₀ adv) (hε : ε n₀ r₀ < 1) :
     ¬ Game.SuccWithin
         (fun a n =>
@@ -605,22 +609,26 @@ theorem not_succWithin_guoUniversalAccumulator_memSoundness_of_hash_collision
         Within ε := by
   refine not_succWithin_memSoundnessGame_of_forger
     (fun n => (guoUniversalAccumulator (setup n) (H n)).toDynamicAccumulator) Within ε
-    (fun p => ⟨{x₀}, x₁, p.base⟩) (fun p _ => ?_) adv hadv hw hε
+    (fun p => ⟨{x₀}, x₁, p.base % p.modulus⟩) (fun p hp => ?_) adv hadv hw hε
+  obtain ⟨hNp, hcop⟩ := hvalid p hp
+  have hN0 : 0 < p.modulus := by omega
   refine ⟨Finset.notMem_singleton.mpr hne.symm, ?_⟩
-  simp [guoUniversalAccumulator, guoVerifySubset, guoCommit, guoExponent, hcol]
+  rw [guoUniversalAccumulator, guoVerifySubset_eq_true_iff]
+  refine ⟨hNp, hH, coprime_powMod hcop _, Nat.mod_lt _ hN0, ?_⟩
+  simp [guoCommit, guoExponent, hcol, powMod_of_ne_zero hN0.ne', Nat.pow_mod]
 
 /-- **Known-order sharpness on `guoUniversalAccumulator.universalSoundnessGame`**: an order
-multiple `u p` coprime to `H n₀ x₀` gives an explicit forgery winning with probability `1`. -/
+multiple `u p` coprime to `H n₀ x₀` (`1 < H n₀ x₀`) gives an explicit forgery winning with
+probability `1`. -/
 theorem not_succWithin_guoUniversalAccumulator_universalSoundness_of_knownOrder
     {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
     (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ)
     (Within : ℕ → Resource →
       (∀ n, GUOParams → ProbComp (UniversalForgery (Elem n) ℕ ℕ GUONonMemProof)) → Prop)
     (ε : ℕ → Resource → ℝ≥0) {n₀ : ℕ} {r₀ : Resource}
-    (x₀ : Elem n₀) (u : GUOParams → ℕ)
+    (x₀ : Elem n₀) (u : GUOParams → ℕ) (hH : 1 < H n₀ x₀)
     (hord : ∀ p ∈ (setup n₀).support,
-      1 < p.modulus ∧ 0 < u p ∧ p.base ^ u p ≡ 1 [MOD p.modulus] ∧
-        Nat.Coprime (H n₀ x₀) (u p))
+      1 < p.modulus ∧ p.base ^ u p ≡ 1 [MOD p.modulus] ∧ Nat.Coprime (H n₀ x₀) (u p))
     (adv : ∀ n, GUOParams → ProbComp (UniversalForgery (Elem n) ℕ ℕ GUONonMemProof))
     (hadv : ∀ p ∈ (setup n₀).support,
       ProbComp.eval (adv n₀ p) =
@@ -633,29 +641,39 @@ theorem not_succWithin_guoUniversalAccumulator_universalSoundness_of_knownOrder
     (fun n => guoUniversalAccumulator (setup n) (H n)) Within ε
     (fun p => ⟨1, x₀, 1, ⟨knownOrderRoot p.modulus (u p) (H n₀ x₀) p.base, 0⟩⟩)
     (fun p hp => ?_) adv hadv hw hε
-  obtain ⟨hNp, hu, hg, hcop⟩ := hord p hp
+  obtain ⟨hNp, hg, hcop⟩ := hord p hp
+  have hu : 0 < u p := Nat.pos_of_ne_zero fun h0 => by
+    rw [h0, Nat.coprime_zero_right] at hcop
+    omega
+  have hN0 : 0 < p.modulus := by omega
+  have hbase : Nat.Coprime p.base p.modulus :=
+    (Nat.coprime_pow_left_iff hu p.base p.modulus).mp <| by
+      rw [Nat.Coprime, hg.gcd_eq, Nat.gcd_one_left]
   have hmod1 : 1 % p.modulus = 1 := Nat.mod_eq_of_lt hNp
   have hpow := powMod_knownOrderRoot hu hg hcop
+  have hroot_lt : knownOrderRoot p.modulus (u p) (H n₀ x₀) p.base < p.modulus := by
+    rw [knownOrderRoot, powMod_of_ne_zero hN0.ne']
+    exact Nat.mod_lt _ hN0
   refine ⟨?_, ?_⟩
-  · simp [guoUniversalAccumulator, guoVerifySubset,
-      powMod_of_ne_zero (by omega : p.modulus ≠ 0), hmod1]
-  · simp [guoUniversalAccumulator, guoVerifyNonMem, hpow,
-      powMod_of_ne_zero (by omega : p.modulus ≠ 0), hmod1]
+  · rw [guoUniversalAccumulator, guoVerifySubset_eq_true_iff]
+    exact ⟨hNp, hH, Nat.coprime_one_left _, hNp, by simp [powMod_of_ne_zero hN0.ne', hmod1]⟩
+  · rw [guoUniversalAccumulator, guoVerifyNonMem_eq_true_iff]
+    exact ⟨hNp, hH, hbase, Nat.coprime_one_left _, hNp, hroot_lt, by
+      simp [hpow, powMod_of_ne_zero hN0.ne', hmod1]⟩
 
 /-- **Known-order sharpness on `guoUniversalAccumulator.nonMemSoundnessGame`**: given a known order
-multiple `u p` coprime to `H n₀ x₀` (`p.base ^ u p ≡ 1 [MOD p.modulus]` with `0 < u p` and
-`1 < p.modulus`), forging a non-membership proof for `x₀ ∈ {x₀}` breaks `nonMemSoundnessGame`
-with probability `1`. -/
+multiple `u p` coprime to `H n₀ x₀` (`1 < H n₀ x₀`, `p.base ^ u p ≡ 1 [MOD p.modulus]`, and
+`1 < p.modulus`), forging a non-membership proof for `x₀ ∈ {x₀}` breaks
+`nonMemSoundnessGame` with probability `1`. -/
 theorem not_succWithin_guoUniversalAccumulator_nonMemSoundness_of_knownOrder
     {Elem : ℕ → Type} {Resource : Type*} [∀ n, DecidableEq (Elem n)]
     (setup : ℕ → PMF GUOParams) (H : ∀ n, Elem n → ℕ)
     (Within : ℕ → Resource →
       (∀ n, GUOParams → ProbComp (NonMemForgery (Elem n) GUONonMemProof)) → Prop)
     (ε : ℕ → Resource → ℝ≥0) {n₀ : ℕ} {r₀ : Resource}
-    (x₀ : Elem n₀) (u : GUOParams → ℕ)
+    (x₀ : Elem n₀) (u : GUOParams → ℕ) (hH : 1 < H n₀ x₀)
     (hord : ∀ p ∈ (setup n₀).support,
-      1 < p.modulus ∧ 0 < u p ∧ p.base ^ u p ≡ 1 [MOD p.modulus] ∧
-        Nat.Coprime (H n₀ x₀) (u p))
+      1 < p.modulus ∧ p.base ^ u p ≡ 1 [MOD p.modulus] ∧ Nat.Coprime (H n₀ x₀) (u p))
     (adv : ∀ n, GUOParams → ProbComp (NonMemForgery (Elem n) GUONonMemProof))
     (hadv : ∀ p ∈ (setup n₀).support,
       ProbComp.eval (adv n₀ p) =
@@ -668,24 +686,27 @@ theorem not_succWithin_guoUniversalAccumulator_nonMemSoundness_of_knownOrder
     (fun n => guoUniversalAccumulator (setup n) (H n)) Within ε
     (fun p => ⟨{x₀}, x₀, ⟨knownOrderRoot p.modulus (u p) (H n₀ x₀) p.base, 0⟩⟩)
     (fun p hp => ?_) adv hadv hw hε
-  obtain ⟨hNp, hu, hg, hcop⟩ := hord p hp
-  have hbase : Nat.Coprime p.base p.modulus := by
-    have hpowCop : Nat.Coprime (p.base ^ u p) p.modulus := by
+  obtain ⟨hNp, hg, hcop⟩ := hord p hp
+  have hu : 0 < u p := Nat.pos_of_ne_zero fun h0 => by
+    rw [h0, Nat.coprime_zero_right] at hcop
+    omega
+  have hN0 : 0 < p.modulus := by omega
+  have hbase : Nat.Coprime p.base p.modulus :=
+    (Nat.coprime_pow_left_iff hu p.base p.modulus).mp <| by
       rw [Nat.Coprime, hg.gcd_eq, Nat.gcd_one_left]
-    exact (Nat.coprime_pow_left_iff hu p.base p.modulus).mp hpowCop
   have hpow := powMod_knownOrderRoot hu hg hcop
-  have hunit : Nat.Coprime (guoCommit p.modulus p.base (H n₀) {x₀}) p.modulus := by
-    rw [guoCommit, powMod_of_ne_zero (by omega : p.modulus ≠ 0), Nat.Coprime,
-      (Nat.mod_modEq _ _).gcd_eq]
-    exact hbase.pow_left _
-  have hp0 : powMod p.modulus (guoCommit p.modulus p.base (H n₀) {x₀}) 0 = 1 := by
-    simp [powMod_of_ne_zero (by omega : p.modulus ≠ 0), Nat.mod_eq_of_lt hNp]
-  suffices hver : (guoCommit p.modulus p.base (H n₀) {x₀}).Coprime p.modulus ∧
-      p.base * powMod p.modulus (guoCommit p.modulus p.base (H n₀) {x₀}) 0 % p.modulus =
-        p.base % p.modulus by
-    refine ⟨Finset.mem_singleton_self x₀, ?_⟩
-    simpa [guoUniversalAccumulator, guoVerifyNonMem, hpow] using hver
-  exact ⟨hunit, by rw [hp0, Nat.mul_one]⟩
+  have hunit : Nat.Coprime (guoCommit p.modulus p.base (H n₀) {x₀}) p.modulus :=
+    coprime_powMod hbase _
+  have hc_lt : guoCommit p.modulus p.base (H n₀) {x₀} < p.modulus := by
+    rw [guoCommit, powMod_of_ne_zero hN0.ne']
+    exact Nat.mod_lt _ hN0
+  have hroot_lt : knownOrderRoot p.modulus (u p) (H n₀ x₀) p.base < p.modulus := by
+    rw [knownOrderRoot, powMod_of_ne_zero hN0.ne']
+    exact Nat.mod_lt _ hN0
+  refine ⟨Finset.mem_singleton_self x₀, ?_⟩
+  rw [guoUniversalAccumulator, guoVerifyNonMem_eq_true_iff]
+  exact ⟨hNp, hH, hbase, hunit, hc_lt, hroot_lt, by
+    simp [hpow, powMod_of_ne_zero hN0.ne', Nat.mod_eq_of_lt hNp]⟩
 
 /-- **Colliding-hash sharpness on `merkleDynamicAccumulator`**: whenever distinct elements
 `x₀ ≠ x₁` collide under `H k ∘ merkleTaggedLeaf (enc n₀)` across `(keyDist n₀).support`,

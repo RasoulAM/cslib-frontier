@@ -7,7 +7,6 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Computational.GUOAccumulator
 import Mathlib.Tactic.NormNum.Prime
 import CslibFrontier.Crypto.Computational.GUOAccumulator.Security
 import CslibFrontier.Crypto.Negligible.Basic
@@ -50,7 +49,7 @@ example : guoVerifySubset 35 8 3 32 = true ∧ guoVerifySubset 35 8 5 8 = true :
 
 example : guoVerifySubset 35 (guoCommit 35 2 testH {0, 1}) (testH 0)
     (guoSubsetWitness 35 2 testH {0, 1} {0}) = true :=
-  guoVerifySubset_singleton 35 2 testH (by decide)
+  guoVerifySubset_singleton 35 2 testH (by decide) (by decide) (by decide) (by decide)
 
 /-- Inserting `2` raises the commitment to the power `7`: `8 ^ 7 ≡ 22`. -/
 example : guoCommit 35 2 testH (insert 2 {0, 1}) = powMod 35 (guoCommit 35 2 testH {0, 1}) 7 :=
@@ -86,7 +85,7 @@ example : guoVerifyNonMem 35 2 8 7 2 (-6) = true := by decide
 example : guoVerifyNonMem 35 2 (guoCommit 35 2 testH {0, 1}) (testH 2)
     (guoNonMemWitness 35 2 (testH 2) (guoExponent testH {0, 1}))
     (-(guoNonMemCoeff (testH 2) (guoExponent testH {0, 1}) : ℤ)) = true :=
-  guoVerifyNonMem_guoCommit 35 2 (by decide) (by norm_num [testH])
+  guoVerifyNonMem_guoCommit 35 2 (by decide) (by decide) (by norm_num [testH])
     (by simp [testH]; norm_num) (by simp [testH])
 
 example : guoNonMemCoeff 7 15 < 7 := guoNonMemCoeff_lt (by norm_num) 15
@@ -109,60 +108,84 @@ example : commonRoot 35 3 5 18 22 = 23 ∧ guoSubsetWitness 35 2 testH {0, 1, 2}
   decide
 
 example : guoVerifySubset 35 22 (3 * 5) (commonRoot 35 3 5 18 22) = true :=
-  guoVerifySubset_commonRoot (by decide) (by decide) (by decide) (by decide)
+  guoVerifySubset_commonRoot (by decide) (by decide) (by decide)
 
 example : guoVerifySubset 35 (guoCommit 35 2 testH {0, 1, 2}) (testH 0 * testH 1)
     (guoSubsetWitness 35 2 testH {0, 1, 2} {0, 1}) = true :=
-  guoVerifySubset_pair 35 2 testH (by decide) (by decide) (by decide)
+  guoVerifySubset_pair 35 2 testH (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide)
 
 example : guoVerifySubset 35 (guoCommit 35 2 testH {0, 1, 2}) (guoExponent testH {0, 1})
     (guoSubsetWitness 35 2 testH {0, 1, 2} {0, 1}) = true :=
-  guoVerifySubset_subsetWitness 35 2 testH (by decide)
+  guoVerifySubset_subsetWitness 35 2 testH (by decide) (by decide) (by decide) (by decide)
 
 /-- The aggregate splits: `23 ^ 5 ≡ 18`, the membership proof of `0`. -/
 example : powMod 35 23 5 = 18 ∧ guoVerifySubset 35 22 3 (powMod 35 23 5) = true :=
-  ⟨by decide, guoVerifySubset_split (f := 5) (by decide)⟩
+  ⟨by decide, guoVerifySubset_split (f := 5) (by decide) (by decide)⟩
 
-/- ### The hypotheses are needed -/
+/- ### Boundary validation and rejection witnesses -/
 
-/-- Aggregation needs a unit commitment: modulo `6`, `2` passes Bob's check against `c = 2`, which
-is not a unit, with the exponents `3` and `5`, but Shamir's trick returns `4`, which fails with
-`15`. -/
-example : guoVerifySubset 6 2 3 2 = true ∧ guoVerifySubset 6 2 5 2 = true ∧
-    commonRoot 6 3 5 2 2 = 4 ∧ guoVerifySubset 6 2 15 (commonRoot 6 3 5 2 2) = false := by
-  unfold commonRoot BinaryGcd.modInv
+/-- Non-unit commitments (`c = 2` modulo `6`, `c = 0` modulo `35`) are rejected by both verifiers,
+even when the raw congruence `b ^ e ≡ c [MOD N]` holds. -/
+example : powMod 6 2 3 = 2 ∧ guoVerifySubset 6 2 3 2 = false ∧
+    guoVerifySubset 35 0 3 0 = false ∧ guoVerifyNonMem 35 2 0 3 0 (-1) = false := by
   decide
 
-/-- Alice's non-membership proof needs a unit base: for `(N, g, h, E) = (15, 3, 5, 6)` the
-commitment `3 ^ 6 ≡ 9` is not a unit. -/
+/-- Alice's non-membership proof needs a unit base: for `(N, g, h, E) = (15, 3, 5, 6)`, both `g`
+and `3 ^ 6 ≡ 9` fail coprimality, so `guoVerifyNonMem` rejects it. -/
 example : guoVerifyNonMem 15 3 (powMod 15 3 6) 5 (guoNonMemWitness 15 3 5 6)
     (-(guoNonMemCoeff 5 6 : ℤ)) = false := by
   unfold guoNonMemWitness guoNonMemCoeff BinaryGcd.modInv
   decide
 
-/-- `guoVerifyNonMem_witness` needs `0 < h`: even though `Nat.Coprime 0 1` holds for
-`(N, g, h, E) = (3, 2, 0, 1)`, Alice's executable formula
-`(guoNonMemWitness 3 2 0 1, -(guoNonMemCoeff 0 1 : ℤ))` fails via `ℕ` junk defaults at `h = 0`
-(`1 % 0 = 1`, truncating `0 - 1 = 0`, `BinaryGcd.modInv 0 0 = 0`, and `_ / 0 = 0`, returning
-`(b, γ) = (1, 0)`). -/
-example : guoNonMemCoeff 0 1 = 0 ∧ guoNonMemWitness 3 2 0 1 = 1 ∧
-    guoVerifyNonMem 3 2 (powMod 3 2 1) 0 (guoNonMemWitness 3 2 0 1)
-      (-(guoNonMemCoeff 0 1 : ℤ)) = false := by
-  unfold guoNonMemWitness guoNonMemCoeff BinaryGcd.modInv
-  decide
+/-- Exponents `e ∈ {0, 1}` are rejected universally by `guoVerifySubset` and `guoVerifyNonMem`,
+blocking trivial `h = 1` simultaneous forgeries and arbitrary-`b` `h = 0` forgeries. -/
+example (N g c b : ℕ) (γ : ℤ) :
+    guoVerifySubset N c 0 b = false ∧ guoVerifySubset N c 1 b = false ∧
+      guoVerifyNonMem N g c 0 b γ = false ∧ guoVerifyNonMem N g c 1 b γ = false := by
+  simp [guoVerifySubset, guoVerifyNonMem]
 
-/-- By contrast, valid non-membership witnesses for `(N, g, h, E) = (3, 2, 0, 1)` (with
-`c = powMod 3 2 1 = 2`) pass `guoVerifyNonMem`: both `(b, γ) = (1, 1)` (`1 * 2 % 3 = 2 % 3`) and
-`(b, γ) = (1, -1)` (`1 = 2 * 2 % 3`). -/
-example : Nat.Coprime 0 1 ∧
-    guoVerifyNonMem 3 2 (powMod 3 2 1) 0 1 1 = true ∧
-    guoVerifyNonMem 3 2 (powMod 3 2 1) 0 1 (-1) = true := by
-  decide
+/-- Degenerate moduli `N ∈ {0, 1}` and zero commitment `c = 0` are rejected universally. -/
+example (N g c e b : ℕ) (γ : ℤ) :
+    guoVerifySubset 0 c e b = false ∧ guoVerifySubset 1 c e b = false ∧
+      guoVerifyNonMem 0 g c e b γ = false ∧ guoVerifyNonMem 1 g c e b γ = false ∧
+      guoVerifySubset N 0 e b = false ∧ guoVerifyNonMem N g 0 e b γ = false := by
+  refine ⟨by simp [guoVerifySubset], by simp [guoVerifySubset],
+    by simp [guoVerifyNonMem], by simp [guoVerifyNonMem], ?_, ?_⟩
+  · refine Bool.eq_false_iff.mpr fun h => ?_
+    obtain ⟨hN, _, hc, _⟩ := guoVerifySubset_eq_true_iff.mp h
+    have : N = 1 := (Nat.coprime_zero_left N).mp hc
+    omega
+  · refine Bool.eq_false_iff.mpr fun h => ?_
+    obtain ⟨hN, _, _, hc, _⟩ := guoVerifyNonMem_eq_true_iff.mp h
+    have : N = 1 := (Nat.coprime_zero_left N).mp hc
+    omega
 
-/-- `guoVerifyNonMem_witness` holds for `h = 1`, so its hypothesis is `0 < h`, not `1 < h`. -/
-example : guoVerifyNonMem 35 2 (powMod 35 2 15) 1 (guoNonMemWitness 35 2 1 15)
-    (-(guoNonMemCoeff 1 15 : ℤ)) = true :=
-  guoVerifyNonMem_witness (by decide) (by norm_num) (by decide)
+/-- Non-unit bases `g` are rejected universally by `guoVerifyNonMem`. -/
+example (N g c h b : ℕ) (γ : ℤ) (hng : ¬ Nat.Coprime g N) :
+    guoVerifyNonMem N g c h b γ = false :=
+  Bool.eq_false_iff.mpr fun hv => hng (guoVerifyNonMem_eq_true_iff.mp hv).2.2.1
+
+/-- Non-canonical shifted proofs `b + k * N` and commitments `c + k * N` (`1 ≤ k`) are rejected
+universally, preventing proof and commitment malleability. -/
+example (N g c e b k : ℕ) (γ : ℤ) (hk : 1 ≤ k) :
+    guoVerifySubset N c e (b + k * N) = false ∧
+      guoVerifySubset N (c + k * N) e b = false ∧
+      guoVerifyNonMem N g c e (b + k * N) γ = false ∧
+      guoVerifyNonMem N g (c + k * N) e b γ = false := by
+  have hle : N ≤ k * N := Nat.le_mul_of_pos_left N (by omega)
+  refine ⟨Bool.eq_false_iff.mpr fun h => ?_, Bool.eq_false_iff.mpr fun h => ?_,
+    Bool.eq_false_iff.mpr fun h => ?_, Bool.eq_false_iff.mpr fun h => ?_⟩
+  · obtain ⟨_, _, _, hlt, _⟩ := guoVerifySubset_eq_true_iff.mp h
+    omega
+  · obtain ⟨hN, _, _, _, hpow⟩ := guoVerifySubset_eq_true_iff.mp h
+    rw [powMod_of_ne_zero (by omega)] at hpow
+    have hlt : b ^ e % N < N := Nat.mod_lt _ (by omega)
+    omega
+  · obtain ⟨_, _, _, _, _, hlt, _⟩ := guoVerifyNonMem_eq_true_iff.mp h
+    omega
+  · obtain ⟨_, _, _, _, hlt, _, _⟩ := guoVerifyNonMem_eq_true_iff.mp h
+    omega
 
 /-- Primality: the hashes `4` and `2` are distinct and not coprime, in either order. -/
 example : ¬ Nat.Coprime 4 (guoExponent (fun _ : ℕ => 2) {0}) ∧
@@ -175,12 +198,6 @@ example : ∃ y ∈ ({0} : Finset ℕ), y ≠ 1 ∧ (fun _ : ℕ => 3) y = (fun 
 
 example : Nat.Coprime (testH 2) (guoExponent testH {0, 1}) :=
   coprime_guoExponent (by norm_num [testH]) (by simp [testH]; norm_num) (by simp [testH])
-
-/-- The unit check on `c` is needed: `(c, a, b, γ) = (0, 0, 0, -1)` passes the membership check
-and the equation of the non-membership check modulo `35`, for the hash `3`, but `0` is not a unit,
-so `guoVerifyNonMem` rejects it. -/
-example : guoVerifySubset 35 0 3 0 = true ∧ (powMod 35 0 3 == 2 * powMod 35 0 1 % 35) = true ∧
-    guoVerifyNonMem 35 2 0 3 0 (-1) = false := by decide
 
 /- ### The root from a membership and a non-membership proof -/
 
@@ -287,21 +304,20 @@ example : ¬ StrongRSA fun _ => PMF.pure ⟨15, 2⟩ := by
   intro hS
   have hA : GUOForger.IsPPT fun _ _ => pure ⟨8, [], 2, 8, 0⟩ :=
     (ComputableInPolyTime.const _).isPPTOn
-  have hneg := hS.negligible_guoAccumulatorGame (H := fun _ => 3) (by simp)
+  have hneg := hS.negligible_guoAccumulatorGame (H := fun _ => 3)
     (ComputableInPolyTime.const _) hA
   simp only [guoAccumulatorGame_const] at hneg
   exact not_negligible_const (by simp [Game.succProbability]) hneg
 
-/- ### `H x ≠ 1` is needed -/
+/- ### Degenerate exponents and moduli are rejected by `GUOForgery.isValid` -/
 
-/-- With `H = 1`, the forgery `(c, x, a, (b, γ)) = (1, [], 1, (2, 0))` wins with probability `1` at
-`(N, g) = (4, 2)`, where the strong RSA assumption holds (`strongRSA_const_four_two` in
-`CslibFrontierTests/Crypto/StrongRSA.lean`). -/
-example (n : ℕ) :
-    guoAccumulatorGame (fun _ => PMF.pure ⟨4, 2⟩) (fun _ => 1)
-      (fun _ _ => pure ⟨1, [], 1, 2, 0⟩) n = PMF.pure true := by
-  have h : GUOForgery.isValid (fun _ => 1) ⟨4, 2⟩ ⟨1, [], 1, 2, 0⟩ = true := by decide
-  simp [guoAccumulatorGame, h]
+/-- Even on an honest RSA modulus `1 < N` with unit base and commitment, `H x = 1` cannot win
+`GUOForgery.isValid`, and degenerate moduli `N ∈ {0, 1}` are universally rejected. -/
+example (H : List Bool → ℕ) (p : GUOParams) (f : GUOForgery) (g : ℕ) :
+    GUOForgery.isValid (fun _ => 1) p f = false ∧
+      GUOForgery.isValid H ⟨0, g⟩ f = false ∧
+      GUOForgery.isValid H ⟨1, g⟩ f = false := by
+  simp [GUOForgery.isValid, guoVerifySubset]
 
 end CslibFrontierTests.Crypto.GUOAccumulatorSecurity
 
@@ -416,7 +432,9 @@ private noncomputable def trivialBitVC : VectorCommitment Unit 2 Bool Unit Unit 
   updateCommit _ _ _ _ _ _ := ()
   updateOpen _ _ _ _ _ _ _ := ()
 
--- Unconditional Strong-RSA concrete bounds and `H = 1` / collision separations on `(4, 2)`.
+-- Unconditional Strong-RSA concrete bounds (including `H` taking value `1`) and collision break.
+-- `guoFourTwoSetup` emits `(4, 2)` as a non-unit unconditional Strong-RSA fixture, so zero win
+-- probability is expected.
 example :
     let Hprime : ℕ → Bool → ℕ := fun _ b => if b then 3 else 5
     Game.SuccWithin
@@ -430,49 +448,44 @@ example :
   intro Hprime
   refine ⟨?_, ?_⟩
   · exact succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA
-      guoFourTwoSetup Hprime (fun _ b => by cases b <;> decide)
-      (strongRSA_succWithin_four_two fun _ _ _ => True)
+      guoFourTwoSetup Hprime (strongRSA_succWithin_four_two fun _ _ _ => True)
   · exact succWithin_guoUniversalAccumulator_nonMemSoundness_of_strongRSA
-      guoFourTwoSetup Hprime (fun _ b => by cases b <;> decide)
-      (strongRSA_succWithin_four_two fun _ _ _ => True)
+      guoFourTwoSetup Hprime (strongRSA_succWithin_four_two fun _ _ _ => True)
 
 example :
     let Hone : ℕ → Bool → ℕ := fun _ b => if b then 3 else 1
-    ¬ Game.SuccWithin
+    Game.SuccWithin
         (fun (adv : ℕ → GUOParams → ProbComp (UniversalForgery Bool ℕ ℕ GUONonMemProof)) n =>
           (guoUniversalAccumulator (guoFourTwoSetup n) (Hone n)).universalSoundnessGame (adv n))
-        (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 : ℝ≥0) / 2) := by
+        (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => 0) := by
   intro Hone
-  refine not_succWithin_guoUniversalAccumulator_universalSoundness_of_hash_one
-    guoFourTwoSetup Hone (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2)
-    (n₀ := 0) (r₀ := ()) false rfl
-    (fun p hp => by
-      rw [guoFourTwoSetup, PMF.mem_support_pure_iff] at hp
-      subst hp
-      decide)
-    (fun _ p => pure ⟨1, false, 1, ⟨p.base % p.modulus, 0⟩⟩)
-    (fun _ _ => ProbComp.eval_pure _) trivial (by norm_num)
+  exact succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA
+    guoFourTwoSetup Hone (strongRSA_succWithin_four_two fun _ _ _ => True)
 
 example :
     let Hcol : ℕ → Bool → ℕ := fun _ _ => 3
+    let unitSetup : ℕ → PMF GUOParams := fun _ => PMF.pure ⟨15, 2⟩
     Game.SuccWithin
         (fun (adv : ℕ → GUOParams → ProbComp (NonMemForgery Bool GUONonMemProof)) n =>
           (guoUniversalAccumulator (guoFourTwoSetup n) (Hcol n)).nonMemSoundnessGame (adv n))
         (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => 0) ∧
       ¬ Game.SuccWithin
         (fun (adv : ℕ → GUOParams → ProbComp (MemForgery Bool ℕ)) n =>
-          (guoUniversalAccumulator (guoFourTwoSetup n)
+          (guoUniversalAccumulator (unitSetup n)
             (Hcol n)).toDynamicAccumulator.memSoundnessGame (adv n))
         (fun (_ : ℕ) (_ : Unit) _ => True) (fun _ _ => (1 : ℝ≥0) / 2) := by
-  intro Hcol
+  intro Hcol unitSetup
   refine ⟨?_, ?_⟩
   · exact succWithin_guoUniversalAccumulator_nonMemSoundness_of_strongRSA
-      guoFourTwoSetup Hcol (fun _ _ => by decide)
-      (strongRSA_succWithin_four_two fun _ _ _ => True)
+      guoFourTwoSetup Hcol (strongRSA_succWithin_four_two fun _ _ _ => True)
   · exact not_succWithin_guoUniversalAccumulator_memSoundness_of_hash_collision
-      guoFourTwoSetup Hcol (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2)
-      (n₀ := 0) (r₀ := ()) (by decide : (false : Bool) ≠ true) rfl
-      (fun _ p => pure ⟨{false}, true, p.base⟩)
+      unitSetup Hcol (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2)
+      (n₀ := 0) (r₀ := ()) (by decide : (false : Bool) ≠ true) rfl (by decide)
+      (fun p hp => by
+        rw [PMF.mem_support_pure_iff] at hp
+        subst hp
+        exact ⟨by decide, by decide⟩)
+      (fun _ p => pure ⟨{false}, true, p.base % p.modulus⟩)
       (fun _ _ => ProbComp.eval_pure _) trivial (by norm_num)
 
 -- Known-order universal and non-membership probability-1 breaks at `(N, g) = (15, 2)`.
@@ -490,21 +503,21 @@ example :
   intro setup H
   let u : GUOParams → ℕ := fun _ => 4
   have hord : ∀ p ∈ (setup 0).support,
-      1 < p.modulus ∧ 0 < u p ∧ p.base ^ u p ≡ 1 [MOD p.modulus] ∧
+      1 < p.modulus ∧ p.base ^ u p ≡ 1 [MOD p.modulus] ∧
         Nat.Coprime (H 0 ()) (u p) := by
     intro p hp
     rw [PMF.mem_support_pure_iff] at hp
     subst hp
-    refine ⟨by decide, by decide, ?_, by decide⟩
+    refine ⟨by decide, ?_, by decide⟩
     decide
   refine ⟨?_, ?_⟩
   · exact not_succWithin_guoUniversalAccumulator_universalSoundness_of_knownOrder
-      setup H (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2) (n₀ := 0) (r₀ := ()) () u hord
-      (fun _ p => pure ⟨1, (), 1, ⟨knownOrderRoot p.modulus (u p) (H 0 ()) p.base, 0⟩⟩)
+      setup H (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2) (n₀ := 0) (r₀ := ()) () u (by decide)
+      hord (fun _ p => pure ⟨1, (), 1, ⟨knownOrderRoot p.modulus (u p) (H 0 ()) p.base, 0⟩⟩)
       (fun _ _ => ProbComp.eval_pure _) trivial (by norm_num)
   · exact not_succWithin_guoUniversalAccumulator_nonMemSoundness_of_knownOrder
-      setup H (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2) (n₀ := 0) (r₀ := ()) () u hord
-      (fun _ p => pure ⟨{()}, (), ⟨knownOrderRoot p.modulus (u p) (H 0 ()) p.base, 0⟩⟩)
+      setup H (fun _ _ _ => True) (fun _ _ => (1 : ℝ≥0) / 2) (n₀ := 0) (r₀ := ()) () u (by decide)
+      hord (fun _ p => pure ⟨{()}, (), ⟨knownOrderRoot p.modulus (u p) (H 0 ()) p.base, 0⟩⟩)
       (fun _ _ => ProbComp.eval_pure _) trivial (by norm_num)
 
 -- Non-vacuous exact (`ε = 0`) vs trivial (`= 1`) accumulator and VC / Verkle separations.
