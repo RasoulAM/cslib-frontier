@@ -533,47 +533,6 @@ theorem ckksBootstrapErr_refine_lt {m b s r ℓ_out q₀ B_v K M B_cur : ℕ}
 
 /-! ### 3. Concrete Error-Bound-Decrease and Boundary Witnesses -/
 
-private noncomputable def metaWitParams : LeveledParams 1 where
-  q | 0 => 2 ^ 180 | 1 => 2 ^ 220 | n + 2 => 2 ^ (540 + 180 * n)
-  q_pos j := by cases j with | zero => positivity | succ j => cases j <;> positivity
-  Δ | 0 => (2 : ℝ) ^ 40 | 1 => (2 : ℝ) ^ 40 | _ + 2 => (2 : ℝ) ^ 180
-  Δ_pos j := by cases j with | zero => positivity | succ j => cases j <;> positivity
-  scale_step k := by
-    cases k with
-    | zero => norm_num
-    | succ k =>
-      cases k with
-      | zero =>
-        dsimp only
-        rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
-          eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
-      | succ n =>
-        change (2 : ℝ) ^ 180 =
-          ((2 ^ (540 + 180 * n) : ℕ) : ℝ) / ((2 ^ (540 + 180 * (n + 1)) : ℕ) : ℝ) *
-            ((2 : ℝ) ^ 180) ^ 2
-        rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
-          eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
-        exact congrArg ((2 : ℝ) ^ ·) (by omega)
-  b := 1
-  ksLen | 0 => 180 | 1 => 220 | n + 2 => 540 + 180 * n
-  q_le_gadget j := by
-    cases j with
-    | zero => exact le_of_eq (by change 2 ^ 180 = 2 ^ (180 * 1); rw [mul_one])
-    | succ j =>
-      cases j with
-      | zero => exact le_of_eq (by change 2 ^ 220 = 2 ^ (220 * 1); rw [mul_one])
-      | succ n => exact le_of_eq (by change 2 ^ _ = 2 ^ (_ * 1); rw [mul_one])
-  kskBound := 1
-  secretBound := 1
-  freshBound := 4
-
-private theorem metaWit_qrat (k : ℕ) :
-    (metaWitParams.q (k + 2) : ℝ) / (metaWitParams.q (k + 3) : ℝ) = 1 / (2 : ℝ) ^ 180 := by
-  change ((2 ^ (540 + 180 * k) : ℕ) : ℝ) / ((2 ^ (540 + 180 * (k + 1)) : ℕ) : ℝ) = _
-  rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat,
-    show 540 + 180 * (k + 1) = (540 + 180 * k) + 180 by omega,
-    pow_add (2 : ℝ) (540 + 180 * k) 180, div_mul_eq_div_div, div_self (pow_ne_zero _ two_ne_zero)]
-
 private noncomputable def metaWitCoeffs : Fin (2 ^ (1 + 1)) → ℝ :=
   let α := Real.pi / (2 : ℝ) ^ 17
   let β := -Real.pi / (2 : ℝ) ^ 21
@@ -610,8 +569,10 @@ private theorem metaWit_cheb_approx (y : ℝ) (hy : |y| ≤ 1) :
   exact (Real.cos_bound (hθ_bd.trans (by norm_num))).trans
     (by linarith only [pow_le_pow_left₀ (abs_nonneg _) hθ_bd 4])
 
-private theorem metaWit_da20_le :
-    let P := metaWitParams
+private theorem metaWit_da20_le (P : LeveledParams 1) (hb1 : P.b = 1) (hks1 : P.kskBound = 1)
+    (hs1 : P.secretBound = 1) (hΔ2 : ∀ k, P.Δ (k + 2) = (2 : ℝ) ^ 180)
+    (hq1 : P.q 1 = 2 ^ 220) (hq2 : ∀ k, P.q (k + 2) = 2 ^ (540 + 180 * k))
+    (hl2 : ∀ k, P.ksLen (k + 2) = 540 + 180 * k) :
     let E_c2s := 2 * (((2 ^ 1 / 2 : ℕ) : ℝ) * 10 * (((2 ^ 1 : ℕ) : ℝ) * (2 : ℝ) ^ 82) +
       (|P.Δ 24 / (((2 ^ 1 : ℕ) : ℝ) * (2 : ℝ) ^ 82)| * ((2 ^ 1 / 2 : ℕ) : ℝ) +
         ((2 ^ 1 / 2 : ℕ) : ℝ) * 10) *
@@ -619,116 +580,120 @@ private theorem metaWit_da20_le :
           ((1 : ℕ) : ℝ))) +
       (((2 ^ 1 : ℕ) : ℝ) * (P.ksLen 24 : ℝ) * ((2 ^ 1 : ℕ) : ℝ) * ((2 ^ 1 - 1 : ℕ) : ℝ) *
         ((1 : ℕ) : ℝ))
-    let x0 := ckksChebBSGSErr P 1 1 21 E_c2s metaWitCoeffs + P.Δ 21 * (1 / (2 : ℝ) ^ 60)
-    doubleAngleErr P 20 1 x0 ≤ (2 : ℝ) ^ 25 := by
-  intro P E_c2s x0
+    doubleAngleErr P 20 1
+      (ckksChebBSGSErr P 1 1 21 E_c2s metaWitCoeffs + P.Δ 21 * (1 / (2 : ℝ) ^ 60)) ≤
+        (2 : ℝ) ^ 25 := by
+  intro E_c2s
+  set x0 := ckksChebBSGSErr P 1 1 21 E_c2s metaWitCoeffs + P.Δ 21 * (1 / (2 : ℝ) ^ 60)
+  have hqrat (k : ℕ) : (P.q (k + 2) : ℝ) / (P.q (k + 3) : ℝ) = 1 / (2 : ℝ) ^ 180 := by
+    rw [hq2 k, hq2 (k + 1), Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat,
+      show 540 + 180 * (k + 1) = (540 + 180 * k) + 180 by omega,
+      pow_add (2 : ℝ) (540 + 180 * k) 180, div_mul_eq_div_div, div_self (pow_ne_zero _ two_ne_zero)]
   have hc : ∀ i : Fin 4, |metaWitCoeffs i| ≤ 2 := fun i => by
     have h1 := Real.pi_pos
     have h2 := Real.pi_lt_four
-    fin_cases i
-    · simp only [metaWitCoeffs, Fin.zero_eta, Matrix.cons_val_zero, abs_le]
-      constructor
-      all_goals nlinarith
-    · simp only [metaWitCoeffs, Fin.mk_one, Matrix.cons_val_one, Matrix.cons_val_zero, abs_le]
-      constructor
-      all_goals nlinarith
-    · simp only [metaWitCoeffs, Fin.reduceFinMk, Matrix.cons_val, abs_le]
-      constructor
-      all_goals nlinarith
-    · simp [metaWitCoeffs]
-  have hΔ2 : ∀ k, P.Δ (k + 2) = (2 : ℝ) ^ 180 := fun _ => rfl
-  have hl2 : ∀ k, P.ksLen (k + 2) = 540 + 180 * k := fun _ => rfl
-  have hb1 : P.b = 1 := rfl
-  have hks1 : P.kskBound = 1 := rfl
-  have hs1 : P.secretBound = 1 := rfl
+    fin_cases i <;>
+      simp only [metaWitCoeffs, Fin.zero_eta, Fin.mk_one, Fin.reduceFinMk,
+        Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, abs_le] <;>
+      exact ⟨by nlinarith, by nlinarith⟩
   have ⟨h0_lo, h0_hi⟩ : (2 : ℝ) ^ 110 ≤ x0 ∧ x0 ≤ (2 : ℝ) ^ 121 := by
-    have hq21 : (P.q 21 : ℝ) / (P.q 22 : ℝ) = 1 / (2 : ℝ) ^ 180 := metaWit_qrat 19
-    have hq22 : (P.q 22 : ℝ) / (P.q 23 : ℝ) = 1 / (2 : ℝ) ^ 180 := metaWit_qrat 20
-    have hq23 : (P.q 23 : ℝ) / (P.q 24 : ℝ) = 1 / (2 : ℝ) ^ 180 := metaWit_qrat 21
-    have h3 : metaWitCoeffs 3 = 0 := by simp [metaWitCoeffs]
     dsimp only [x0, E_c2s]
     simp only [ckksChebBSGSErr, bsgsRecErr, linCombErr, babyTableErr, giantHeadErr, dropErr,
       mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, chebQuot, chebRem,
       Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
       Nat.reducePow, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, ↓reduceDIte, ↓reduceIte,
-      Fin.reduceFinMk, Fin.cast_eq_self,
-      hq21, hq22, hq23, hΔ2 19, hΔ2 20, hΔ2 21, hΔ2 22,
-      hl2 20, hl2 22, hb1, hks1, hs1]
-    have hnn0 := abs_nonneg (metaWitCoeffs 0)
-    have hnn1 := abs_nonneg (metaWitCoeffs 1)
-    have hnn2 := abs_nonneg (metaWitCoeffs 2)
-    have hnn13 := abs_nonneg (metaWitCoeffs 1 - metaWitCoeffs 3)
-    have hab13 := abs_sub (metaWitCoeffs 1) (metaWitCoeffs 3)
+      Fin.reduceFinMk, Fin.cast_eq_self, hqrat 19, hqrat 20, hqrat 21,
+      hΔ2 19, hΔ2 20, hΔ2 21, hΔ2 22, hl2 20, hl2 22, hb1, hks1, hs1]
     have h3z : |metaWitCoeffs 3| = 0 := by simp [metaWitCoeffs]
-    have hnn02 := abs_nonneg (metaWitCoeffs 0 - metaWitCoeffs 2)
-    have hab02 := abs_sub (metaWitCoeffs 0) (metaWitCoeffs 2)
     norm_num
-    constructor
-    all_goals linarith only [hc 0, hc 1, hc 2, hnn0, hnn1, hnn2, hnn13, hab13, h3z, hnn02, hab02]
+    exact ⟨by linarith only [abs_nonneg (metaWitCoeffs 0), abs_nonneg (metaWitCoeffs 1),
+        abs_nonneg (metaWitCoeffs 2), abs_nonneg (metaWitCoeffs 0 - metaWitCoeffs 2),
+        abs_nonneg (metaWitCoeffs 1 - metaWitCoeffs 3), h3z],
+      by linarith only [hc 0, hc 1, hc 2, h3z, abs_sub (metaWitCoeffs 1) (metaWitCoeffs 3),
+        abs_sub (metaWitCoeffs 0) (metaWitCoeffs 2)]⟩
   have hx0_nn : 0 ≤ x0 := (by norm_num : (0 : ℝ) ≤ 2 ^ 110).trans h0_lo
   have hda19 : doubleAngleErr P 19 2 x0 ≤ (2 : ℝ) ^ 161 :=
     ((doubleAngleErr_le_pow_mul P (α := 17 / 4) (E_max := (2 : ℝ) ^ 170) (by norm_num) 19 2
       hx0_nn (by linarith only [h0_hi]) fun k hk x h1 h2 => by
         rw [show 2 + k = k + 2 by omega]
         simp only [mulRescaleErr, rescaleNoise]
-        rw [show k + 2 + 1 = k + 3 by omega,
-          show (P.q (k + 2) : ℝ) / (P.q (k + 3) : ℝ) = 1 / (2 : ℝ) ^ 180 from metaWit_qrat k,
-          show k + 3 = (k + 1) + 2 by omega, hΔ2 (k + 1), hl2 (k + 1), hb1, hks1, hs1]
+        rw [show k + 2 + 1 = k + 3 by omega, hqrat k, show k + 3 = (k + 1) + 2 by omega,
+          hΔ2 (k + 1), hl2 (k + 1), hb1, hks1, hs1]
         simp only [Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add, Nat.cast_mul]
         have hkR : (k : ℝ) ≤ 19 := by exact_mod_cast hk.le
-        constructor
-        all_goals nlinarith only [h0_lo, h1, h2, hkR, sq_nonneg x]).trans
+        exact ⟨by nlinarith only [h0_lo, h1, h2, hkR, sq_nonneg x],
+          by nlinarith only [h0_lo, h1, h2, hkR, sq_nonneg x]⟩).trans
       (mul_le_mul_of_nonneg_left h0_hi (by positivity))).trans (by norm_num)
   set y := doubleAngleErr P 19 2 x0
+  set B : ℝ := (2 : ℝ) ^ 320
   have h19_nn : 0 ≤ y := doubleAngleErr_nonneg P 19 2 hx0_nn
   change 2 * mulRescaleErr P 1 1 1 y y + 1 / 2 ≤ (2 : ℝ) ^ 25
-  have hq1 : P.q 1 = 2 ^ 220 := rfl
-  have hq2 : P.q 2 = 2 ^ (540 + 180 * 0) := by dsimp only [P, metaWitParams]
-  simp only [mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, hb1, hks1, hs1, hq1, hq2,
+  simp only [mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, hb1, hks1, hs1, hq1, hq2 0,
     hΔ2 0, hl2 0, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one]
-  have hqrat1 : (2 : ℝ) ^ 220 / (2 : ℝ) ^ (540 + 180 * 0) = 1 / (2 : ℝ) ^ 320 := by
-    rw [show (540 + 180 * 0 : ℕ) = 220 + 320 by decide, pow_add, div_mul_eq_div_div,
-      div_self (pow_ne_zero _ two_ne_zero)]
-  have hsq : y * y ≤ (2 : ℝ) ^ 322 :=
-    (mul_self_le_mul_self h19_nn hda19).trans_eq (by rw [← pow_add])
-  have hm : (2 : ℝ) ^ 180 * 1 * y ≤ (2 : ℝ) ^ 341 := by
+  rw [show (2 : ℝ) ^ 220 / (2 : ℝ) ^ (540 + 180 * 0) = 1 / B by
+      rw [show (540 + 180 * 0 : ℕ) = 220 + 320 by decide, pow_add, div_mul_eq_div_div,
+        div_self (pow_ne_zero _ two_ne_zero)],
+    show (2 : ℝ) ^ 1 * ((540 + 180 * 0 : ℕ) : ℝ) * (2 : ℝ) ^ 1 *
+      ((2 ^ 1 - 1 : ℕ) : ℝ) * 1 = 2160 by norm_num,
+    show (2 : ℝ) ^ 1 / 2 * (1 + (2 : ℝ) ^ 1 * 1) = 3 by norm_num]
+  have hsq : y * y ≤ B * 2 ^ 2 :=
+    (mul_self_le_mul_self h19_nn hda19).trans_eq (by rw [← pow_add, ← pow_add])
+  have hm : (2 : ℝ) ^ 180 * 1 * y ≤ B * 2 ^ 21 := by
     simpa only [mul_one] using
-      (mul_le_mul_of_nonneg_left hda19 (by positivity)).trans_eq (by rw [← pow_add])
-  have hconst : ((2 ^ 1 : ℕ) : ℝ) * ((540 + 180 * 0 : ℕ) : ℝ) * ((2 ^ 1 : ℕ) : ℝ) *
-      ((2 ^ 1 - 1 : ℕ) : ℝ) * 1 = 2160 := by norm_num
-  have hrn : ((2 ^ 1 : ℕ) : ℝ) / 2 * (1 + ((2 ^ 1 : ℕ) : ℝ) * 1) = 3 := by norm_num
-  have hsum : (2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2160 ≤
-      (2 : ℝ) ^ 320 * (2 : ℝ) ^ 23 := by
-    have hpow : (2 : ℝ) ^ 341 + (2 : ℝ) ^ 341 + (2 : ℝ) ^ 322 + 2160 ≤
-        (2 : ℝ) ^ 320 * (2 : ℝ) ^ 23 := by
-      have h2160 : (2160 : ℝ) ≤ (2 : ℝ) ^ 320 :=
-        (by norm_num : (2160 : ℝ) ≤ (2 : ℝ) ^ 12).trans
-          (pow_le_pow_right₀ (by norm_num) (by decide))
-      rw [show (341 : ℕ) = 320 + 21 by decide, show (322 : ℕ) = 320 + 2 by decide,
-        pow_add, pow_add]
-      have hfac := mul_le_mul_of_nonneg_left
-        (by norm_num : (2 : ℝ) ^ 21 * 2 + (2 : ℝ) ^ 2 + 1 ≤ (2 : ℝ) ^ 23)
-        (by positivity : (0 : ℝ) ≤ (2 : ℝ) ^ 320)
-      rw [show (2 : ℝ) ^ 320 * ((2 : ℝ) ^ 21 * 2 + (2 : ℝ) ^ 2 + 1) =
-        (2 : ℝ) ^ 320 * (2 : ℝ) ^ 21 + (2 : ℝ) ^ 320 * (2 : ℝ) ^ 21 +
-          (2 : ℝ) ^ 320 * (2 : ℝ) ^ 2 + (2 : ℝ) ^ 320 by ring] at hfac
-      exact (add_le_add le_rfl h2160).trans hfac
-    exact (add_le_add (add_le_add (add_le_add hm hm) hsq) le_rfl).trans hpow
-  rw [hqrat1]
-  simp only [Nat.cast_pow, Nat.cast_ofNat] at hconst hrn ⊢
-  rw [hconst, hrn]
-  have hmul : (1 : ℝ) / (2 : ℝ) ^ 320 *
-      ((2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2160) ≤ (2 : ℝ) ^ 23 :=
+      (mul_le_mul_of_nonneg_left hda19 (by positivity)).trans_eq (by rw [← pow_add, ← pow_add])
+  have h2160 : (2160 : ℝ) ≤ B :=
+    (by norm_num : (2160 : ℝ) ≤ (2 : ℝ) ^ 12).trans (pow_le_pow_right₀ (by norm_num) (by decide))
+  have hfac (z : ℝ) :
+      z * 2 ^ 21 + z * 2 ^ 21 + z * 2 ^ 2 + z = z * ((2 : ℝ) ^ 21 * 2 + 2 ^ 2 + 1) := by ring
+  have hsum : (2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2160 ≤ B * (2 : ℝ) ^ 23 :=
+    (add_le_add (add_le_add (add_le_add hm hm) hsq) h2160).trans
+      ((hfac B).le.trans (mul_le_mul_of_nonneg_left (by norm_num) (by positivity)))
+  have hmul : (1 : ℝ) / B * ((2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2160) ≤
+      (2 : ℝ) ^ 23 :=
     (mul_le_mul_of_nonneg_left hsum (by positivity)).trans_eq (by
       rw [← mul_assoc, one_div_mul_cancel (pow_ne_zero _ two_ne_zero), one_mul])
-  linarith only [hmul, (by norm_num : 2 * ((2 : ℝ) ^ 23 + 3) + 1 / 2 ≤ (2 : ℝ) ^ 25)]
+  have hfin : 2 * ((2 : ℝ) ^ 23 + 3) + 1 / 2 ≤ (2 : ℝ) ^ 25 := by norm_num
+  exact (add_le_add (mul_le_mul_of_nonneg_left (add_le_add hmul le_rfl) (by norm_num))
+    le_rfl).trans hfin
 
 -- W1: Joint-satisfiability witness at `m = 1` (`d = 2`, `h = 1`), `b = 1, s = 1, r = 20`,
 -- `ℓ_out = 1, q₀ = 2 ^ 80 < 2 ^ 220 = P.q 1, K = 1, t = 2, M = ![4, 4], B_cur = ![2 ^ 65, 2 ^ 65]`:
 -- proves `q₀ < P.q 1`, strict decrease `E_2 < E_0` (exercising the `t' + 1` branch of `hBstep`),
 -- and end-to-end `decrypt_ckksMetaBootstrap_error_le < 1 / 3` (strictly below `‖z j‖ = 1 / 2`).
 private example :
-    let P := metaWitParams
+    let P : LeveledParams 1 := {
+      q := fun | 0 => 2 ^ 180 | 1 => 2 ^ 220 | n + 2 => 2 ^ (540 + 180 * n)
+      q_pos := fun j => by cases j with | zero => positivity | succ j => cases j <;> positivity
+      Δ := fun | 0 => (2 : ℝ) ^ 40 | 1 => (2 : ℝ) ^ 40 | _ + 2 => (2 : ℝ) ^ 180
+      Δ_pos := fun j => by cases j with | zero => positivity | succ j => cases j <;> positivity
+      scale_step := fun k => by
+        cases k with
+        | zero => norm_num
+        | succ k =>
+          cases k with
+          | zero =>
+            dsimp only
+            rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
+              eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
+          | succ n =>
+            change (2 : ℝ) ^ 180 =
+              ((2 ^ (540 + 180 * n) : ℕ) : ℝ) / ((2 ^ (540 + 180 * (n + 1)) : ℕ) : ℝ) *
+                ((2 : ℝ) ^ 180) ^ 2
+            rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
+              eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
+            exact congrArg ((2 : ℝ) ^ ·) (by omega)
+      b := 1
+      ksLen := fun | 0 => 180 | 1 => 220 | n + 2 => 540 + 180 * n
+      q_le_gadget := fun j => by
+        cases j with
+        | zero => exact le_of_eq (by change 2 ^ 180 = 2 ^ (180 * 1); rw [mul_one])
+        | succ j =>
+          cases j with
+          | zero => exact le_of_eq (by change 2 ^ 220 = 2 ^ (220 * 1); rw [mul_one])
+          | succ n => exact le_of_eq (by change 2 ^ _ = 2 ^ (_ * 1); rw [mul_one])
+      kskBound := 1
+      secretBound := 1
+      freshBound := 4 }
     let q₀ : ℕ := 2 ^ 80
     let ksC2s : KeySwitchSpec := ⟨1, P.ksLen 24, 1⟩
     let ksS2c : KeySwitchSpec := ⟨1, P.ksLen 1, 1⟩
@@ -840,11 +805,11 @@ private example :
       show ((2 ^ 1 : ℕ) : ℝ) = 2 by norm_num,
       show 1 + 20 + 1 + 1 + 1 = 24 by decide,
       abs_of_pos hΔ24_pos, abs_of_pos hsc_pos, Nat.cast_one]
-    have hda_le' := metaWit_da20_le
+    have hda_le' := metaWit_da20_le P rfl rfl rfl (fun _ => rfl) rfl (fun _ => rfl) (fun _ => rfl)
     dsimp only [ksC2s] at hda_le' ⊢
     simp only [Nat.reduceAdd, Nat.reducePow, Nat.reduceSub, Nat.reduceDiv,
       Nat.cast_one, Nat.cast_ofNat] at hda_le' ht4 ⊢
-    rw [abs_of_pos (show 0 < metaWitParams.Δ 24 / (2 * 2 ^ 82) from hΔ24_pos)] at hda_le'
+    rw [abs_of_pos hΔ24_pos] at hda_le'
     have hΔ1 : P.Δ 1 = (2 : ℝ) ^ 40 := rfl
     rw [hΔ1] at hsc_le ⊢
     have hda_nn' (u : ℝ) : 0 ≤ doubleAngleErr P 20 1
