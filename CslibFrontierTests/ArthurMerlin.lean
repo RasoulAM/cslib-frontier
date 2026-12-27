@@ -288,4 +288,97 @@ example : (∅ : Set ℕ) ∈ AM encUnary := by
 
 end Operators
 
+section GraphNonIsomorphismCheck
+
+open GraphNonIsomorphism PublicCoin
+
+private def adj1 : Bool → ℕ → ℕ → Bool := fun _ _ _ => false
+
+private def g2Edge : List Bool := [false, true, true, false]
+
+private def adj2 : Bool → ℕ → ℕ → Bool := fun b i j =>
+  if b then false else g2Edge.getD (i * 2 + j) false
+
+/-- Honest `PublicCoin.check` acceptance across `n = 0`, `n = 1` (exact and zero-padded `E`), and
+`n = 2` with a swap automorphism and swap relabelling certificate. -/
+example :
+    check 0 0 adj1 [] [false] = true ∧
+    check 0 2 adj1 [false, false] [true] = true ∧
+    check 1 2 adj1 [false, true] [false, true] = true ∧
+    check 1 4 adj1 [false, true, false, false] [false, true] = true ∧
+    check 2 8 adj2 (g2Edge ++ [false, true, true, false])
+      [false, false, true, true, false] = true := by
+  decide
+
+/-- Malformed certificate matrix rows (all-zero rows, multi-one rows, non-injective rows, and wrong
+graph selector bit) are rejected by `PublicCoin.check`. -/
+example :
+    check 1 2 adj1 [false, true] [false, false] = false ∧
+    check 2 8 adj2 (g2Edge ++ [true, false, false, true])
+      [false, false, false, false, true] = false ∧
+    check 2 8 adj2 (g2Edge ++ [true, false, false, true])
+      [false, true, true, false, true] = false ∧
+    check 2 8 adj2 (g2Edge ++ [true, false, false, true])
+      [false, false, true, true, true] = false ∧
+    check 2 8 adj2 (g2Edge ++ [true, false, false, true])
+      [false, true, false, true, false] = false ∧
+    check 2 8 adj2 (g2Edge ++ [true, false, false, true])
+      [true, true, false, false, true] = false := by
+  decide
+
+/-- Truncated and oversized element words `u`, truncated and oversized certificates `v`, nonzero
+trailing padding bits in `u`, and under-sized `E < 2 * (n * n)` are rejected by
+`PublicCoin.check`. -/
+example :
+    check 1 5 adj1 [false, true] [false, true] = false ∧
+    check 2 12 adj2 (g2Edge ++ [true, false, false, true])
+      [false, true, false, false, true] = false ∧
+    check 1 2 adj1 [false, true, false] [false, true] = false ∧
+    check 1 2 adj1 [false, true, true] [false, true] = false ∧
+    check 1 2 adj1 [false, true] [] = false ∧
+    check 1 2 adj1 [false, true] [false] = false ∧
+    check 2 8 adj2 (g2Edge ++ [true, false, false, true]) [false, false, true] = false ∧
+    check 1 2 adj1 [false, true] [false, true, false] = false ∧
+    check 1 2 adj1 [false, true] [false, true, true, true] = false ∧
+    check 1 3 adj1 [false, true, true] [false, true] = false ∧
+    check 2 7 adj1 [false, false, false, false, false, true, true]
+      [false, true, false, false, true] = false := by
+  decide
+
+/-- `PublicCoin.check_eq_true_iff_exists` witnesses exact canonical framing lengths on every
+accepted pair `(u, v)`. -/
+example {n E : ℕ} {adj : Bool → ℕ → ℕ → Bool} {u v : List Bool}
+    (h : check n E adj u v = true) :
+    2 * (n * n) ≤ E ∧ u.length = E ∧ v.length = 1 + n * n := by
+  obtain ⟨hE, M, σ, τ, b, -, -, rfl, rfl⟩ := check_eq_true_iff_exists.1 h
+  exact ⟨hE, List.length_ofFn, List.length_ofFn⟩
+
+/-- Non-droppability witness for `hE : 2 * (n * n) ≤ E` in `PublicCoin.card_filter_check`: at
+`n = 1, E = 1 < 2`, no `1`-bit string passes `check`, whereas `pairs` has `1! = 1` element. -/
+example :
+    (Finset.univ.filter fun x : BitString 1 =>
+        ∃ z : BitString (1 + 1 * 1),
+          check 1 1 adj1 (List.ofFn x) (List.ofFn z) = true).card ≠
+      (pairs (Matrix.of fun i j : Fin 1 => adj1 false i j) ∪
+        pairs (Matrix.of fun i j : Fin 1 => adj1 true i j)).card := by
+  have hL : (Finset.univ.filter fun x : BitString 1 =>
+      ∃ z : BitString (1 + 1 * 1),
+        check 1 1 adj1 (List.ofFn x) (List.ofFn z) = true) = ∅ := by
+    refine Finset.filter_false_of_mem fun x _ ⟨z, hz⟩ => ?_
+    obtain ⟨hE, -⟩ := check_eq_true_iff.1 hz
+    omega
+  rw [hL, Finset.card_empty, card_pairs_union]
+  split_ifs <;> decide
+
+/-- `PublicCoin.test` slices the `(1 + n * n)`-bit certificate prefix from padded set-lower-bound
+witnesses, rejects truncated certificate suffixes, and accepts vertex-count mismatches. -/
+example :
+    test 2 (⟨⟨[0], []⟩, ⟨[0], []⟩⟩, [false, true, false, true, false, false]) = true ∧
+    test 2 (⟨⟨[0], []⟩, ⟨[0], []⟩⟩, [false, true, false]) = false ∧
+    test 2 (⟨⟨[], []⟩, ⟨[0], []⟩⟩, []) = true := by
+  simp only [test, Polynomial.eval_ofNat]
+  decide
+
+end GraphNonIsomorphismCheck
+
 end CslibFrontierTests.ArthurMerlin

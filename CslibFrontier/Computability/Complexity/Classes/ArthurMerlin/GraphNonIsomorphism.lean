@@ -15,7 +15,6 @@ public import Mathlib.Data.Nat.Factorial.Basic
 
 import CslibFrontier.Computability.Complexity.Classes.ArthurMerlin.Advice
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Factorial
-import CslibFrontier.Foundations.Data.BitString.Basic
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.Matrix.Reindex
 import CslibFrontier.Tactic.PolyTime
@@ -38,7 +37,8 @@ than an instance and acts on uncurried functions, so the orbits are finite sets 
 and the orbit–stabilizer count, a sum of automorphism group sizes over an orbit, is proved by
 partitioning the permutations into fibers.
 
-Merlin can certify membership of a pair, by naming the graph and a relabelling of it. Pairs are
+Merlin can certify membership of a pair, by naming the graph and a relabelling of it, in `1 + n²`
+bits (`Cslib.Complexity.GraphNonIsomorphism.PublicCoin.cert`). Pairs are
 written as strings of `2 L² + 1` bits, `L` the length of the encoded instance
 (`Cslib.Complexity.GraphNonIsomorphism.PublicCoin.code`): the matrix `M` and the matrix of `σ`,
 row by row with entry `(i, j)` at `finProdFinEquiv (i, j)`, and `false` bits. When the graphs
@@ -53,12 +53,17 @@ protocol in `CslibFrontier.Computability.Complexity.Classes.IP.GraphNonIsomorphi
   `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.pairs`: relabellings, and relabellings with an
   automorphism.
 * `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.code`,
-  `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.test`: strings of pairs and their certificates.
+  `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.cert`,
+  `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.check`,
+  `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.test`: strings of pairs, their certificates, and
+  their tests.
 
 ## Main results
 
 * `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.card_pairs`: an orbit gives `n!` pairs.
 * `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.card_pairs_union`: `2 n!` or `n!` pairs.
+* `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.check_eq_true_iff_exists`: `check` accepts
+  exactly canonical `(code E M σ, cert b τ)` encodings of certified pairs.
 * `Cslib.Complexity.GraphNonIsomorphism.PublicCoin.card_filter_check`: the certified strings
   correspond to the pairs.
 * `Cslib.Complexity.GraphNonIsomorphism.mem_GraphIsomorphism_iff_mem_orbit`: isomorphism as
@@ -200,11 +205,11 @@ def code (E : ℕ) (M : Matrix (Fin n) (Fin n) Bool) (σ : Equiv.Perm (Fin n)) :
 
 /-- Bit `q` of a certificate naming the graph `b` and a permutation `τ`: `b`, then the entries of
 the matrix of `τ`, row by row, then `false`. -/
-private def certBit (b : Bool) (τ : Equiv.Perm (Fin n)) (q : ℕ) : Bool :=
+def certBit (b : Bool) (τ : Equiv.Perm (Fin n)) (q : ℕ) : Bool :=
   if q = 0 then b else matrixBit (Matrix.of fun i j => decide (τ i = j)) (q - 1)
 
-/-- A certificate naming the graph `b` and a permutation `τ`, in `C` bits. -/
-private def cert (C : ℕ) (b : Bool) (τ : Equiv.Perm (Fin n)) : BitString C :=
+/-- A certificate naming the graph `b` and a permutation `τ`, in `1 + n * n` bits. -/
+def cert (b : Bool) (τ : Equiv.Perm (Fin n)) : BitString (1 + n * n) :=
   fun q => certBit b τ q
 
 /-- The matrix read from the first `n * n` bits of a word. -/
@@ -268,51 +273,67 @@ private theorem decodeMap_eq {k : ℕ} {u : List Bool} {σ : Equiv.Perm (Fin n)}
   rw [List.getD_eq_getElem?_getD, List.getElem?_drop, ← List.getD_eq_getElem?_getD, hu i j hj,
     decide_val_eq hj]
 
-private theorem decodeMap_code {E : ℕ} (hE : 2 * (n * n) ≤ E) (M : Matrix (Fin n) (Fin n) Bool)
-    (σ : Equiv.Perm (Fin n)) : decodeMap n (n * n) (List.ofFn (code E M σ)) = σ := by
-  refine decodeMap_eq fun i j hj => ?_
+private theorem getD_ofFn_code_perm {E : ℕ} (hE : 2 * (n * n) ≤ E)
+    (M : Matrix (Fin n) (Fin n) Bool) (σ : Equiv.Perm (Fin n)) (i : Fin n) {j : ℕ} (hj : j < n) :
+    (List.ofFn (code E M σ)).getD (n * n + (i * n + j)) false = decide (σ i = ⟨j, hj⟩) := by
   have hlt : (i : ℕ) * n + j < n * n := index_lt i ⟨j, hj⟩
   rw [List.getD_ofFn_of_lt _ (by omega)]
   simp only [code, codeBit, show ¬(n * n + (i * n + j) < n * n) by omega, ↓reduceIte,
     Nat.add_sub_cancel_left]
   rw [matrixBit_index _ i ⟨j, hj⟩, Matrix.of_apply]
 
-private theorem getD_ofFn_cert_zero {C : ℕ} (hC : 0 < C) (b : Bool) (τ : Equiv.Perm (Fin n)) :
-    (List.ofFn (cert C b τ)).getD 0 false = b := by
-  rw [List.getD_ofFn_of_lt _ hC]
-  simp [cert, certBit]
+private theorem decodeMap_code {E : ℕ} (hE : 2 * (n * n) ≤ E) (M : Matrix (Fin n) (Fin n) Bool)
+    (σ : Equiv.Perm (Fin n)) : decodeMap n (n * n) (List.ofFn (code E M σ)) = σ :=
+  decodeMap_eq fun i _ hj => getD_ofFn_code_perm hE M σ i hj
 
-private theorem decodeMap_cert {C : ℕ} (hC : n * n + 1 ≤ C) (b : Bool) (τ : Equiv.Perm (Fin n)) :
-    decodeMap n 1 (List.ofFn (cert C b τ)) = τ := by
-  refine decodeMap_eq fun i j hj => ?_
+private theorem getD_ofFn_cert_zero (b : Bool) (τ : Equiv.Perm (Fin n)) :
+    (List.ofFn (cert b τ)).getD 0 false = b := by
+  rw [List.getD_ofFn_of_lt _ (by omega)]
+  rfl
+
+private theorem getD_ofFn_cert_perm (b : Bool) (τ : Equiv.Perm (Fin n)) (i : Fin n) {j : ℕ}
+    (hj : j < n) :
+    (List.ofFn (cert b τ)).getD (1 + (i * n + j)) false = decide (τ i = ⟨j, hj⟩) := by
   have hlt : (i : ℕ) * n + j < n * n := index_lt i ⟨j, hj⟩
   rw [List.getD_ofFn_of_lt _ (by omega)]
   simp only [cert, certBit, show 1 + (i * n + j) ≠ 0 by omega, ↓reduceIte,
     Nat.add_sub_cancel_left]
   rw [matrixBit_index _ i ⟨j, hj⟩, Matrix.of_apply]
 
+private theorem decodeMap_cert (b : Bool) (τ : Equiv.Perm (Fin n)) :
+    decodeMap n 1 (List.ofFn (cert b τ)) = τ :=
+  decodeMap_eq fun i _ hj => getD_ofFn_cert_perm b τ i hj
+
 /-! ### The test -/
 
 /-- The test of an element `u` and a certificate `v`, for matrices of size `n`, elements of `E` bits
 and the adjacency `adj b i j` of graph `b`. Write `f` for the map selected by the second matrix of
-`u` (`image`), `M` for the first matrix of `u`, `b` for the first
-bit of `v` and `τ` for the map selected by the rest of `v`. The test accepts when the bits of `u`
-after position `2 n²` are `false`, the second matrix of `u` is the matrix of `f`, `f` is an
-injective automorphism of `M`, and `τ` is injective and carries the adjacency of graph `b` to
-`M`. -/
+`u` (`image`), `M` for the first matrix of `u`, `b` for the first bit of `v` and `τ` for the map
+selected by the rest of `v`. The test accepts when `2 n² ≤ E`, `u` has `E` bits, `v` has `1 + n²`
+bits, the bits of `u` after position `2 n²` are `false`, the second matrix of `u` is the matrix of
+`f`, `f` is an injective automorphism of `M`, the matrix of `v` is the matrix of `τ`, and `τ` is
+injective and carries the adjacency of graph `b` to `M`. -/
 def check (n E : ℕ) (adj : Bool → ℕ → ℕ → Bool) (u v : List Bool) : Bool :=
   let f := fun i => image n (u.drop (n * n)) i
   let τ := fun i => image n (v.drop 1) i
-  ((List.range (E - 2 * (n * n))).all fun p => !u.getD (2 * (n * n) + p) false) &&
+  decide (2 * (n * n) ≤ E) &&
+    decide (u.length = E) &&
+    decide (v.length = 1 + n * n) &&
+    ((List.range (E - 2 * (n * n))).all fun p => !u.getD (2 * (n * n) + p) false) &&
     (List.range n).all fun i => (List.range n).all fun j =>
       (u.getD (n * n + (i * n + j)) false == decide (f i = j)) &&
       (decide (i = j) || decide (f i ≠ f j)) &&
       (u.getD (f i * n + f j) false == u.getD (i * n + j) false) &&
+      (v.getD (1 + (i * n + j)) false == decide (τ i = j)) &&
       (decide (i = j) || decide (τ i ≠ τ j)) &&
       (u.getD (τ i * n + τ j) false == adj (v.getD 0 false) i j)
 
+/-- Unfolded propositional characterization of `check n E adj u v = true`. -/
 theorem check_eq_true_iff {n E : ℕ} {adj : Bool → ℕ → ℕ → Bool} {u v : List Bool} :
     check n E adj u v = true ↔
+      2 * (n * n) ≤ E ∧
+      u.length = E ∧
+      v.length = 1 + n * n ∧
       (∀ p < E - 2 * (n * n), u.getD (2 * (n * n) + p) false = false) ∧
       ∀ i < n, ∀ j < n,
         u.getD (n * n + (i * n + j)) false =
@@ -321,6 +342,8 @@ theorem check_eq_true_iff {n E : ℕ} {adj : Bool → ℕ → ℕ → Bool} {u v
           image n (u.drop (n * n)) j) ∧
         u.getD (image n (u.drop (n * n)) i * n +
           image n (u.drop (n * n)) j) false = u.getD (i * n + j) false ∧
+        v.getD (1 + (i * n + j)) false =
+          decide (image n (v.drop 1) i = j) ∧
         (i = j ∨ image n (v.drop 1) i ≠ image n (v.drop 1) j) ∧
         u.getD (image n (v.drop 1) i * n +
           image n (v.drop 1) j) false = adj (v.getD 0 false) i j := by
@@ -329,13 +352,14 @@ theorem check_eq_true_iff {n E : ℕ} {adj : Bool → ℕ → ℕ → Bool} {u v
 
 /-- The test of the protocol for graph non-isomorphism, with elements of `N(L)` bits, `L` the
 length of the encoded pair of graphs: graphs with different numbers of distinct vertices pass, and
-otherwise the element and the certificate must pass `check`. -/
+otherwise the `N(L)`-bit element and `(1 + n²)`-bit certificate prefix must pass `check`. -/
 def test (N : Polynomial ℕ) (x : GraphIsomorphismInstance × List Bool) : Bool :=
   decide (x.1.second.distinctVertices.length ≠ x.1.first.distinctVertices.length) ||
     check x.1.first.distinctVertices.length (N.eval (encGraphIsomorphism x.1).length)
       (fun b i j => if b then x.1.second.adjIndex i j else x.1.first.adjIndex i j)
       (x.2.take (N.eval (encGraphIsomorphism x.1).length))
-      (x.2.drop (N.eval (encGraphIsomorphism x.1).length))
+      ((x.2.drop (N.eval (encGraphIsomorphism x.1).length)).take
+        (1 + x.1.first.distinctVertices.length * x.1.first.distinctVertices.length))
 
 private theorem computableInPolyTime_check {γ : Type} {input : γ ↪ List Bool}
     {n E : γ → ℕ} {adj : γ → Bool → ℕ → ℕ → Bool} {u v : γ → List Bool}
@@ -372,15 +396,19 @@ variable {E : ℕ} {adj : Bool → ℕ → ℕ → Bool} {u v : List Bool}
 
 private theorem injective_decodeMap_left (h : check n E adj u v = true) :
     Function.Injective (decodeMap n (n * n) u) := by
+  obtain ⟨_, _, _, _, hrows⟩ := check_eq_true_iff.1 h
   intro i j hij
-  rcases ((check_eq_true_iff.1 h).2 i i.isLt j j.isLt).2.1 with h' | h'
+  obtain ⟨_, hfinj, _, _, _, _⟩ := hrows i i.isLt j j.isLt
+  rcases hfinj with h' | h'
   · exact Fin.ext h'
   · exact absurd (congrArg Fin.val hij) h'
 
 private theorem injective_decodeMap_right (h : check n E adj u v = true) :
     Function.Injective (decodeMap n 1 v) := by
+  obtain ⟨_, _, _, _, hrows⟩ := check_eq_true_iff.1 h
   intro i j hij
-  rcases ((check_eq_true_iff.1 h).2 i i.isLt j j.isLt).2.2.2.1 with h' | h'
+  obtain ⟨_, _, _, _, hτinj, _⟩ := hrows i i.isLt j j.isLt
+  rcases hτinj with h' | h'
   · exact Fin.ext h'
   · exact absurd (congrArg Fin.val hij) h'
 
@@ -390,92 +418,147 @@ private theorem reindex_decodeMatrix (h : check n E adj u v = true) :
         (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_left h)))
         (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_left h)))
         (decodeMatrix n u) =
-      decodeMatrix n u :=
-  reindex_eq_iff.2 fun i j => ((check_eq_true_iff.1 h).2 i i.isLt j j.isLt).2.2.1
+      decodeMatrix n u := by
+  obtain ⟨_, _, _, _, hrows⟩ := check_eq_true_iff.1 h
+  refine reindex_eq_iff.2 fun i j => ?_
+  obtain ⟨_, _, haut, _, _, _⟩ := hrows i i.isLt j j.isLt
+  exact haut
+
+/-- The map selected by an accepted certificate relabels graph `v.getD 0 false` to `u`'s matrix. -/
+private theorem reindex_adj_eq_decodeMatrix (h : check n E adj u v = true) :
+    Matrix.reindex
+        (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_right h)))
+        (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_right h)))
+        (Matrix.of fun i j : Fin n => adj (v.getD 0 false) i j) =
+      decodeMatrix n u := by
+  obtain ⟨_, _, _, _, hrows⟩ := check_eq_true_iff.1 h
+  refine reindex_eq_iff.2 fun i j => ?_
+  obtain ⟨_, _, _, _, _, horb⟩ := hrows i i.isLt j j.isLt
+  exact horb
 
 /-- The matrix of an accepted element is a relabelling of the graph named by the certificate. -/
 private theorem decodeMatrix_mem_orbit (h : check n E adj u v = true) :
     decodeMatrix n u ∈ orbit (Matrix.of fun i j : Fin n => adj (v.getD 0 false) i j) :=
-  mem_orbit.2
-    ⟨Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_right h)),
-      reindex_eq_iff.2 fun i j => ((check_eq_true_iff.1 h).2 i i.isLt j j.isLt).2.2.2.2⟩
+  mem_orbit.2 ⟨_, reindex_adj_eq_decodeMatrix h⟩
 
-end Check
-
-/-- Every pair `(M, σ)` in `pairs (Matrix.of fun i j => adj b i j)` has a certificate of `C` bits
-that passes `check` on `code E M σ`. -/
-private theorem exists_cert_check_code {E C : ℕ} (hE : 2 * (n * n) + 1 ≤ E) (hC : n * n + 1 ≤ C)
-    (adj : Bool → ℕ → ℕ → Bool) {M : Matrix (Fin n) (Fin n) Bool} {σ : Equiv.Perm (Fin n)}
-    {b : Bool} (hb : (M, σ) ∈ pairs (Matrix.of fun i j : Fin n => adj b i j)) :
-    ∃ z : BitString C, check n E adj (List.ofFn (code E M σ)) (List.ofFn z) = true := by
-  obtain ⟨-, horb, haut⟩ := mem_filter.1 hb
-  obtain ⟨τ, hτ⟩ := mem_orbit.1 horb
-  refine ⟨cert C b τ, check_eq_true_iff.2 ⟨fun p hp => ?_, fun i hi j hj => ?_⟩⟩
-  · rw [List.getD_ofFn_of_lt _ (by omega)]
-    simp only [code, codeBit, show ¬(2 * (n * n) + p < n * n) by omega, ↓reduceIte]
-    exact matrixBit_of_le _ (by omega)
-  · have hf := congrArg Fin.val (congrFun (decodeMap_code (by omega : 2 * (n * n) ≤ E) M σ) ⟨i, hi⟩)
-    have hg := congrArg Fin.val (congrFun (decodeMap_cert hC b τ) ⟨i, hi⟩)
-    have hf' := congrArg Fin.val (congrFun (decodeMap_code (by omega : 2 * (n * n) ≤ E) M σ)
-      ⟨j, hj⟩)
-    have hg' := congrArg Fin.val (congrFun (decodeMap_cert hC b τ) ⟨j, hj⟩)
-    simp only [decodeMap] at hf hg hf' hg'
-    have hM (i' j' : Fin n) : (List.ofFn (code E M σ)).getD (i' * n + j') false = M i' j' := by
-      simpa [decodeMatrix] using
-        congrFun₂ (decodeMatrix_code (by omega : n * n ≤ E) M σ) i' j'
-    rw [hf, hg, hf', hg', getD_ofFn_cert_zero (by omega)]
-    have hlt : i * n + j < n * n := index_lt ⟨i, hi⟩ ⟨j, hj⟩
-    refine ⟨?_, ?_, ?_, ?_, ?_⟩
-    · rw [List.getD_ofFn_of_lt _ (by omega)]
-      simp only [code, codeBit, show ¬(n * n + (i * n + j) < n * n) by omega, ↓reduceIte,
-        Nat.add_sub_cancel_left]
-      rw [matrixBit_index _ ⟨i, hi⟩ ⟨j, hj⟩, Matrix.of_apply]
-      exact decide_eq_decide.2 Fin.ext_iff
-    · by_cases hij : i = j
-      · exact Or.inl hij
-      · exact Or.inr fun h => hij (by simpa using σ.injective (Fin.ext h))
-    · rw [hM, hM ⟨i, hi⟩ ⟨j, hj⟩]
-      exact reindex_eq_iff.1 haut ⟨i, hi⟩ ⟨j, hj⟩
-    · by_cases hij : i = j
-      · exact Or.inl hij
-      · exact Or.inr fun h => hij (by simpa using τ.injective (Fin.ext h))
-    · rw [hM]
-      exact reindex_eq_iff.1 hτ ⟨i, hi⟩ ⟨j, hj⟩
-
-/-- Decoding an element `x` that passes `check` and encoding it again recovers `x`. -/
-private theorem code_decodeMatrix_of_check {E C : ℕ} {adj : Bool → ℕ → ℕ → Bool}
-    {x : BitString E} {z : BitString C}
-    (hz : check n E adj (List.ofFn x) (List.ofFn z) = true) :
-    code E (decodeMatrix n (List.ofFn x))
-      (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_left hz))) =
-      x := by
-  obtain ⟨hrest, hrows⟩ := check_eq_true_iff.1 hz
-  funext p
-  change codeBit _ _ p.val = x p
-  by_cases h₁ : p.val < n * n
+/-- Any element `u` accepted by `check` is the canonical `E`-bit `code` of its decoded matrix and
+automorphism. -/
+private theorem eq_ofFn_code_of_check (hz : check n E adj u v = true) :
+    u = List.ofFn (code E (decodeMatrix n u)
+      (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_left hz)))) := by
+  obtain ⟨_, huLen, _, hrest, hrows⟩ := check_eq_true_iff.1 hz
+  refine List.ext_getElem (huLen.trans List.length_ofFn.symm) fun p hp hp' => ?_
+  have hpE : p < E := huLen ▸ hp
+  rw [← List.getD_eq_getElem _ false hp, List.getElem_ofFn]
+  change u.getD p false = codeBit _ _ p
+  by_cases h₁ : p < n * n
   · simp only [codeBit, h₁, ↓reduceIte, matrixBit, ↓reduceDIte, BitString.blocksEquiv_symm_apply,
       Matrix.of_symm_apply, decodeMatrix, Matrix.of_apply]
-    rw [index_symm h₁, List.getD_ofFn_of_lt _ p.isLt]
-  · by_cases h₂ : p.val - n * n < n * n
+    rw [index_symm h₁]
+  · by_cases h₂ : p - n * n < n * n
     · simp only [codeBit, h₁, ↓reduceIte, matrixBit, h₂, ↓reduceDIte,
         BitString.blocksEquiv_symm_apply, Matrix.of_symm_apply, Matrix.of_apply,
         Equiv.ofBijective_apply, decodeMap]
-      have hrow := (hrows _ (finProdFinEquiv.symm ⟨p.val - n * n, h₂⟩).1.isLt _
-        (finProdFinEquiv.symm ⟨p.val - n * n, h₂⟩).2.isLt).1
-      rw [index_symm h₂, Nat.add_sub_cancel' (by omega), List.getD_ofFn_of_lt _ p.isLt] at hrow
-      rw [hrow]
+      obtain ⟨huf, _, _, _, _, _⟩ := hrows _ (finProdFinEquiv.symm ⟨p - n * n, h₂⟩).1.isLt _
+        (finProdFinEquiv.symm ⟨p - n * n, h₂⟩).2.isLt
+      rw [index_symm h₂, Nat.add_sub_cancel' (by omega)] at huf
+      rw [huf]
+      symm
       exact decide_eq_decide.2 Fin.ext_iff
     · simp only [codeBit, h₁, ↓reduceIte, matrixBit_of_le _ (Nat.not_lt.1 h₂)]
-      have := hrest (p.val - 2 * (n * n)) (by omega)
-      rw [Nat.add_sub_cancel' (by omega), List.getD_ofFn_of_lt _ p.isLt] at this
-      exact this.symm
+      have hpad := hrest (p - 2 * (n * n)) (by omega)
+      rwa [Nat.add_sub_cancel' (by omega)] at hpad
 
-/-- **The certified pairs**: the elements of `E` bits with a certificate of `C` bits that passes
-`check` are as many as the pairs of a relabelling of one of the two adjacency matrices and an
-automorphism of it. -/
-theorem card_filter_check {E C : ℕ} (hE : 2 * (n * n) + 1 ≤ E) (hC : n * n + 1 ≤ C)
-    (adj : Bool → ℕ → ℕ → Bool) :
-    #{x : BitString E | ∃ z : BitString C, check n E adj (List.ofFn x) (List.ofFn z) = true} =
+/-- Any certificate `v` accepted by `check` is the canonical `(1 + n * n)`-bit `cert` of its graph
+bit and decoded isomorphism. -/
+private theorem eq_ofFn_cert_of_check (hz : check n E adj u v = true) :
+    v = List.ofFn (cert (v.getD 0 false)
+      (Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_right hz)))) := by
+  obtain ⟨_, _, hvLen, _, hrows⟩ := check_eq_true_iff.1 hz
+  refine List.ext_getElem (hvLen.trans List.length_ofFn.symm) fun q hq hq' => ?_
+  have hqC : q < 1 + n * n := hvLen ▸ hq
+  rw [← List.getD_eq_getElem _ false hq, List.getElem_ofFn]
+  change v.getD q false = certBit (v.getD 0 false) _ q
+  by_cases hq0 : q = 0
+  · subst hq0
+    rfl
+  · have h₁ : q - 1 < n * n := by omega
+    simp only [certBit, hq0, ↓reduceIte, matrixBit, h₁, ↓reduceDIte,
+      BitString.blocksEquiv_symm_apply, Matrix.of_symm_apply, Matrix.of_apply,
+      Equiv.ofBijective_apply, decodeMap]
+    obtain ⟨_, _, _, hvτ, _, _⟩ := hrows _ (finProdFinEquiv.symm ⟨q - 1, h₁⟩).1.isLt _
+      (finProdFinEquiv.symm ⟨q - 1, h₁⟩).2.isLt
+    rw [index_symm h₁, Nat.add_sub_cancel' (by omega)] at hvτ
+    rw [hvτ]
+    symm
+    exact decide_eq_decide.2 Fin.ext_iff
+
+end Check
+
+private theorem check_ofFn_code_cert {E : ℕ} (hE : 2 * (n * n) ≤ E)
+    (adj : Bool → ℕ → ℕ → Bool) {M : Matrix (Fin n) (Fin n) Bool} {σ τ : Equiv.Perm (Fin n)}
+    {b : Bool} (haut : Matrix.reindex σ σ M = M)
+    (hτ : Matrix.reindex τ τ (Matrix.of fun i j : Fin n => adj b i j) = M) :
+    check n E adj (List.ofFn (code E M σ)) (List.ofFn (cert b τ)) = true := by
+  refine check_eq_true_iff.2 ⟨hE, List.length_ofFn, List.length_ofFn, fun p hp => ?_,
+    fun i hi j hj => ?_⟩
+  · rw [List.getD_ofFn_of_lt _ (by omega)]
+    simp only [code, codeBit, show ¬(2 * (n * n) + p < n * n) by omega, ↓reduceIte]
+    exact matrixBit_of_le _ (by omega)
+  · have hf := congrArg Fin.val (congrFun (decodeMap_code hE M σ) ⟨i, hi⟩)
+    have hg := congrArg Fin.val (congrFun (decodeMap_cert b τ) ⟨i, hi⟩)
+    have hf' := congrArg Fin.val (congrFun (decodeMap_code hE M σ) ⟨j, hj⟩)
+    have hg' := congrArg Fin.val (congrFun (decodeMap_cert b τ) ⟨j, hj⟩)
+    simp only [decodeMap] at hf hg hf' hg'
+    have hM (i' j' : Fin n) : (List.ofFn (code E M σ)).getD (i' * n + j') false = M i' j' := by
+      simpa [decodeMatrix] using congrFun₂ (decodeMatrix_code (by omega : n * n ≤ E) M σ) i' j'
+    have hinj (π : Equiv.Perm (Fin n)) : i = j ∨ (π ⟨i, hi⟩).val ≠ (π ⟨j, hj⟩).val :=
+      Classical.or_iff_not_imp_left.2 fun hij h => hij (by simpa using π.injective (Fin.ext h))
+    rw [hf, hg, hf', hg', getD_ofFn_cert_zero, getD_ofFn_code_perm hE M σ ⟨i, hi⟩ hj,
+      getD_ofFn_cert_perm b τ ⟨i, hi⟩ hj]
+    refine ⟨decide_eq_decide.2 Fin.ext_iff, hinj σ, ?_, decide_eq_decide.2 Fin.ext_iff, hinj τ, ?_⟩
+    · rw [hM, hM ⟨i, hi⟩ ⟨j, hj⟩]
+      exact reindex_eq_iff.1 haut ⟨i, hi⟩ ⟨j, hj⟩
+    · rw [hM]
+      exact reindex_eq_iff.1 hτ ⟨i, hi⟩ ⟨j, hj⟩
+
+/-- `check n E adj u v` accepts if and only if `2 * (n * n) ≤ E` and `(u, v)` are the canonical bit
+encodings `(code E M σ, cert b τ)` of a matrix `M`, an automorphism `σ` of `M`, a graph selector
+`b`, and an isomorphism `τ` from graph `b` to `M`. -/
+theorem check_eq_true_iff_exists {n E : ℕ} {adj : Bool → ℕ → ℕ → Bool} {u v : List Bool} :
+    check n E adj u v = true ↔
+      2 * (n * n) ≤ E ∧
+        ∃ (M : Matrix (Fin n) (Fin n) Bool) (σ τ : Equiv.Perm (Fin n)) (b : Bool),
+          Matrix.reindex σ σ M = M ∧
+          Matrix.reindex τ τ (Matrix.of fun i j : Fin n => adj b i j) = M ∧
+          u = List.ofFn (code E M σ) ∧
+          v = List.ofFn (cert b τ) := by
+  refine ⟨fun h => ?_, ?_⟩
+  · obtain ⟨hE, _, _, _, _⟩ := check_eq_true_iff.1 h
+    exact ⟨hE, decodeMatrix n u,
+      Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_left h)),
+      Equiv.ofBijective _ (Finite.injective_iff_bijective.1 (injective_decodeMap_right h)),
+      v.getD 0 false, reindex_decodeMatrix h, reindex_adj_eq_decodeMatrix h,
+      eq_ofFn_code_of_check h, eq_ofFn_cert_of_check h⟩
+  · rintro ⟨hE, M, σ, τ, b, haut, hτ, rfl, rfl⟩
+    exact check_ofFn_code_cert hE adj haut hτ
+
+/-- Every pair `(M, σ)` in `pairs (Matrix.of fun i j => adj b i j)` has a certificate of
+`1 + n * n` bits that passes `check` on `code E M σ`. -/
+private theorem exists_cert_check_code {E : ℕ} (hE : 2 * (n * n) ≤ E)
+    (adj : Bool → ℕ → ℕ → Bool) {M : Matrix (Fin n) (Fin n) Bool} {σ : Equiv.Perm (Fin n)}
+    {b : Bool} (hb : (M, σ) ∈ pairs (Matrix.of fun i j : Fin n => adj b i j)) :
+    ∃ z : BitString (1 + n * n), check n E adj (List.ofFn (code E M σ)) (List.ofFn z) = true := by
+  obtain ⟨-, horb, haut⟩ := mem_filter.1 hb
+  obtain ⟨τ, hτ⟩ := mem_orbit.1 horb
+  exact ⟨cert b τ, check_ofFn_code_cert hE adj haut hτ⟩
+
+/-- **The certified pairs**: for `2 * (n * n) ≤ E`, the elements of `E` bits with a certificate of
+`1 + n * n` bits that passes `check` are as many as the pairs of a relabelling of one of the two
+adjacency matrices and an automorphism of it. -/
+theorem card_filter_check {E : ℕ} (hE : 2 * (n * n) ≤ E) (adj : Bool → ℕ → ℕ → Bool) :
+    #{x : BitString E |
+        ∃ z : BitString (1 + n * n), check n E adj (List.ofFn x) (List.ofFn z) = true} =
       #(pairs (Matrix.of fun i j : Fin n => adj false i j) ∪
         pairs (Matrix.of fun i j : Fin n => adj true i j)) := by
   refine card_bij'
@@ -483,7 +566,7 @@ theorem card_filter_check {E C : ℕ} (hE : 2 * (n * n) + 1 ≤ E) (hC : n * n +
       (Finite.injective_iff_bijective.1
         (injective_decodeMap_left (mem_filter.1 hx).2.choose_spec))))
     (fun t _ => code E t.1 t.2) (fun x hx => ?_) (fun t ht => ?_) (fun x hx => ?_)
-    (fun t ht => ?_)
+    (fun t _ => ?_)
   · -- an accepted element gives a pair
     have hz := (mem_filter.1 hx).2.choose_spec
     have horb := decodeMatrix_mem_orbit hz
@@ -493,14 +576,14 @@ theorem card_filter_check {E C : ℕ} (hE : 2 * (n * n) + 1 ≤ E) (hC : n * n +
     · exact Or.inr (mem_filter.2 ⟨mem_univ _, horb, reindex_decodeMatrix hz⟩)
   · -- a pair has an accepted code
     rcases mem_union.1 ht with h | h
-    · exact mem_filter.2 ⟨mem_univ _, exists_cert_check_code hE hC adj (b := false) h⟩
-    · exact mem_filter.2 ⟨mem_univ _, exists_cert_check_code hE hC adj (b := true) h⟩
+    · exact mem_filter.2 ⟨mem_univ _, exists_cert_check_code hE adj (b := false) h⟩
+    · exact mem_filter.2 ⟨mem_univ _, exists_cert_check_code hE adj (b := true) h⟩
   · -- decoding an accepted element and coding it again gives it back
-    exact code_decodeMatrix_of_check (mem_filter.1 hx).2.choose_spec
+    exact (List.ofFn_inj.1 (eq_ofFn_code_of_check (mem_filter.1 hx).2.choose_spec)).symm
   · -- coding a pair and decoding it gives it back
     refine Prod.ext (decodeMatrix_code (by omega) _ _) (Equiv.ext fun i => ?_)
     simp only [Equiv.ofBijective_apply]
-    exact congrFun (decodeMap_code (by omega) _ _) i
+    exact congrFun (decodeMap_code hE _ _) i
 
 end PublicCoin
 
@@ -541,21 +624,26 @@ private theorem card_certifiedSet_eq_card_pairs_union {G₀ G₁ : Graph}
   -- with equally many vertices, the certified set has `n!` or `2 n!` elements
   set N : Polynomial ℕ := 2 * Polynomial.X ^ 2 + 1
   set c : Polynomial ℕ := Polynomial.X ^ 2 + 1
+  have hlen' := length_distinctVertices_mul_le G₀ G₁
+  have hc_le : 1 + G₀.distinctVertices.length * G₀.distinctVertices.length ≤
+      c.eval (encGraphIsomorphism ⟨G₀, G₁⟩).length := by
+    simp only [c, Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_X, Polynomial.eval_one]
+    omega
   have hset : certifiedSet encGraphIsomorphism N c (test N) ⟨G₀, G₁⟩ =
       univ.filter fun x : BitString (N.eval (encGraphIsomorphism ⟨G₀, G₁⟩).length) =>
-        ∃ z : BitString (c.eval (encGraphIsomorphism ⟨G₀, G₁⟩).length),
+        ∃ z : BitString (1 + G₀.distinctVertices.length * G₀.distinctVertices.length),
           check G₀.distinctVertices.length (N.eval (encGraphIsomorphism ⟨G₀, G₁⟩).length)
             (fun b i j => if b then G₁.adjIndex i j else G₀.adjIndex i j)
             (List.ofFn x) (List.ofFn z) = true := by
-    refine filter_congr fun x _ => exists_congr fun z => ?_
+    refine filter_congr fun x _ => ?_
     simp only [test, h, ne_eq, not_true_eq_false, decide_false, Bool.false_or,
       List.take_left' List.length_ofFn, List.drop_left' List.length_ofFn]
-  have hlen' := length_distinctVertices_mul_le G₀ G₁
+    exact BitString.exists_take_ofFn_iff hc_le (g := fun w =>
+      check G₀.distinctVertices.length (N.eval (encGraphIsomorphism ⟨G₀, G₁⟩).length)
+        (fun b i j => if b then G₁.adjIndex i j else G₀.adjIndex i j) (List.ofFn x) w = true)
   rw [hset, card_filter_check
     (by simp only [N, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_pow,
-      Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_ofNat]; omega)
-    (by simp only [c, Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_X,
-      Polynomial.eval_one]; omega)]
+      Polynomial.eval_X, Polynomial.eval_one, Polynomial.eval_ofNat]; omega)]
   rfl
 
 /-- **Graph non-isomorphism is in `AM`** [Goldwasser and Sipser][GoldwasserSipser1986],
