@@ -183,7 +183,7 @@ the lane of `s` at that block (`BlockTables.iterationLaneEmbed`), the shrinking 
 under translation by `t` placed above the port bits, translation by that lane preserves the
 widths of the network before the refresh, and translation by `t` preserves the expander widths
 and the templates of the selected refresh terms. -/
-def ShiftAgree : {t n : ℕ} →
+@[expose] def ShiftAgree : {t n : ℕ} →
     {A : Level n (2 ^ B.degrees.headD B.port) (B.inputLanes r t)} →
     {F : Level (B.outputBases t n) (2 ^ B.degrees.headD B.port) r} →
     {history : VertexIteration B r t A F} → {input input' : A.Network K} →
