@@ -430,8 +430,8 @@ theorem totalSum_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ η B_ksk : ℕ
     rw [hnat]; ring
 
 /-- Exact `η`-scaled phase and key-switching `ℓ_∞` noise bound for `bsgsDiag`. Key-switching
-validity is required only for `j.val ≠ 0` (baby steps) and `i.val * n₁ ≠ 0` (giant steps); shift
-`0` is skipped by `rotStep`. -/
+validity (and `hdiag`) are required only for `j.val ≠ 0` (baby steps) and `i.val * n₁ ≠ 0`
+(giant steps); shift `0` is skipped by `rotStep`. -/
 theorem bsgsDiag_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η B_ksk B_d : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) (2 ^ m))
     (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
@@ -447,7 +447,7 @@ theorem bsgsDiag_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η B
         (fun k => (η : ℤ) • e_giant_int i k))
     (he_giant : ∀ i k l, |(e_giant_int i k).coeffs l| ≤ B_ksk)
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
-    (hdiag : ∀ i j idx, |(diagPt i j).coeffs idx| ≤ B_d)
+    (hdiag : ∀ i j, j.val ≠ 0 → ∀ idx, |(diagPt i j).coeffs idx| ≤ B_d)
     (ct : Ciphertext (2 ^ m) q) (v : Negacyclic ℤ (2 ^ m)) (hph : ct.phase s = castPoly v) :
     ∃ e_ks : Negacyclic ℤ (2 ^ m),
       (bsgsDiag b ℓ n₁ n₂ babyKeys giantKeys diagPt ct).phase s =
@@ -465,7 +465,13 @@ theorem bsgsDiag_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η B
   have herrIn_bd (i : Fin n₂) (l : Fin (2 ^ m)) :
       |(errIn i).coeffs l| ≤ (((n₁ - 1) * 2 ^ m * B_d * K : ℕ) : ℤ) := by
     refine (Negacyclic.abs_sum_coeffs_le Finset.univ (fun j => diagPt i j * eb j) l
-      (fun j _ => Negacyclic.abs_mul_coeffs_le (hdiag i j) (heb_bd j) l)).trans_eq ?_
+      (B := fun j => ((2 ^ m * B_d * (if j.val = 0 then 0 else K) : ℕ) : ℤ))
+      fun j _ => ?_).trans_eq ?_
+    · by_cases hj : j.val = 0
+      · have h0 : eb j = 0 := Negacyclic.ext (funext fun r =>
+          abs_nonpos_iff.mp (by simpa only [hj, ↓reduceIte, Nat.cast_zero] using heb_bd j r))
+        simp [hj, h0]
+      · exact Negacyclic.abs_mul_coeffs_le (hdiag i j hj) (heb_bd j) l
     rw [← Nat.cast_sum]
     congr 1
     rw [← Finset.mul_sum, sum_ite_val_eq_zero, smul_eq_mul]
@@ -539,7 +545,8 @@ theorem fullLinear_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η
         (((2 * bsgsKsFactor (2 ^ m) n₁ n₂ B_d + n₂ * n₁ * 2 ^ m * B_d) *
           (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk) : ℕ) : ℤ) := by
   obtain ⟨e₁, hp₁, he₁⟩ := bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ η B_ksk B_d hq s babyKeys
-    e_baby_int hbaby he_baby giantKeys e_giant_int hgiant he_giant diagSame hSame ct v hph
+    e_baby_int hbaby he_baby giantKeys e_giant_int hgiant he_giant diagSame
+      (fun i j _ => hSame i j) ct v hph
   obtain ⟨e_sw, hp_sw, he_sw⟩ := phase_automorph_scaled_le b ℓ η B_ksk hq (2 * 2 ^ m - 1)
     (odd_two_mul_two_pow_sub_one m) s swapKey e_swap hswap he_swap ct
   have hp_sw' : (automorphKeySwitch b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) swapKey
@@ -547,7 +554,8 @@ theorem fullLinear_phase_and_noise_le {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ η
       (η : ℤ) • e_sw) := by
     rw [hp_sw, hph, ← mapPoly_galoisAutomorph, map_sub]
   obtain ⟨e₂, hp₂, he₂⟩ := bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ η B_ksk B_d hq s babyKeys
-    e_baby_int hbaby he_baby giantKeys e_giant_int hgiant he_giant diagCross hCross _ _ hp_sw'
+    e_baby_int hbaby he_baby giantKeys e_giant_int hgiant he_giant diagCross
+      (fun i j _ => hCross i j) _ _ hp_sw'
   refine ⟨e₁ + e₂ - bsgsPoly diagCross e_sw, ?_, fun idx => ?_⟩
   · dsimp only [fullLinear]
     rw [Ciphertext.phase_add, hp₁, hp₂, bsgsPoly_sub, bsgsPoly_zsmul, ← map_add]
@@ -844,7 +852,7 @@ theorem bfv_batchEquiv_decrypt_bsgsDiag
   have : NeZero q := ⟨by omega⟩
   obtain ⟨e_ks, hp, he⟩ := bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ 1 B_ksk B_d hq s babyKeys e_baby
     (fun j hj => by simpa using hbaby j hj) he_baby giantKeys e_giant
-    (fun i hi => by simpa using hgiant i hi) he_giant diagPt hdiag_bd ct _ hph
+    (fun i hi => by simpa using hgiant i hi) he_giant diagPt (fun i j _ => hdiag_bd i j) ct _ hph
   let m0 := BFV.plainLift ((batchEquiv hm ζ hprim).symm u)
   have hdec_eq := BFV.decrypt_scaled s _ (bsgsPoly diagPt m0) (bsgsPoly diagPt v) e_ks
     (by rw [hp]; congr 1; rw [bsgsPoly_add, bsgsPoly_zsmul, Nat.cast_one, one_zsmul, add_assoc])
@@ -882,7 +890,7 @@ theorem bgv_batchEquiv_decrypt_bsgsDiag
       (M row).mulVec (u row) col := by
   have : NeZero q := ⟨by omega⟩
   obtain ⟨e_ks, hp, he⟩ := bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ t B_ksk B_d hq s babyKeys e_baby
-    hbaby he_baby giantKeys e_giant hgiant he_giant diagPt hdiag_bd ct v hph
+    hbaby he_baby giantKeys e_giant hgiant he_giant diagPt (fun i j _ => hdiag_bd i j) ct v hph
   have hdec_eq := BGV.decrypt_scaled s _ _ e_ks hp (abs_bsgsPoly_le hdiag_bd hv) he hdec
   rw [hdec_eq, castPoly, mapPoly_bsgsPoly, hmu,
     show (fun i j => castPoly (q := t) (diagPt i j)) =
