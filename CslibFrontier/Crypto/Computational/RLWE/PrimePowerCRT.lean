@@ -67,8 +67,8 @@ slotwise compatibility (background: [GentryHaleviSmart2012], [SmartVercauteren20
   subsingleton). The `1 ≤ k` hypothesis appears only on `henselLiftRoot_castHom_prime` and
   `exists_primePower_negacyclic_root`, where `p ∣ p ^ k` types `ZMod.castHom`. In Section 5,
   `[NeZero q]` and `[Fact p.Prime]` are omitted and derived from `hdec` and `Odd p` respectively.
-* `primePowerBatchEquiv_aeval_lift` states the algebraic slotwise congruence for any integer
-  polynomial `f` satisfying `∀ x, f.eval x ≡ g x [ZMOD p ^ (e + r)]` (covering both
+* `primePowerBatchEquiv_aeval_lift` states the pointwise algebraic slotwise congruence for any
+  integer polynomial `f` satisfying `f.eval v ≡ y [ZMOD p ^ (e + r)]` (covering both
   `BFV.digitLiftPoly` in `CslibFrontier/Crypto/Computational/RLWE/BFV/DigitExtract.lean` and
   `Cslib.ForMathlib.Polynomial.chenHanLiftPoly` in
   `CslibFrontier/Foundations/Data/Polynomial/ChenHan.lean`). Concrete witnesses check
