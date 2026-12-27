@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryLayoutHistory
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDecisionIteration
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeLinkedVisits
 
 /-!
 # Layout stages of a decided iteration
@@ -26,7 +27,8 @@ The widths are at most `(T.fieldGrowth + 1) ^ depth * (c.widthBound + 1)`: one f
 `T.fieldGrowth + 1` per block over the incoming width bound. The file also bounds the stage
 table: the motif counts sum to at most the number of input positions times
 `Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.guessRows T.port 0 T.degrees 1`, and each
-stage's rows end before the routes of its block's terminal arena.
+stage's rows end before the routes of its block's terminal arena, and so, for `n > 0` bases, at
+most `NativeBlock.linkedAdvance T 1 0 0` words per input position past the first cursor's base.
 
 ## Main definitions
 
@@ -44,6 +46,9 @@ stage's rows end before the routes of its block's terminal arena.
   iteration sum to at most the number of input positions times `guessRows T.port 0 T.degrees 1`.
 * `NativeDecidingGraph.Block.blockLayoutStages_end_le`: every stage row of a block ends before
   the routes of the block's terminal arena.
+* `NativeDecidingGraph.Block.iterationLayoutStages_end_le`: for `n > 0` bases, every stage row of
+  an iteration ends at most `NativeBlock.linkedAdvance T 1 0 0` words per input position past
+  the first cursor's base.
 -/
 
 public section
@@ -146,18 +151,6 @@ private theorem stageRows_append {s₁ s₂ : List (ℕ × ℕ)} {W : ℕ} {e₁
       (hBnd ⟨0, Nat.zero_lt_succ _⟩) rfl
       (ih ⟨fun m => w m.succ, fun m => hMem m.succ, fun m => hBnd m.succ, rfl⟩)
 
-/-- One growth step: a width bound `F * (w + 1)` at this step, and a bound
-`(F + 1) ^ n * (w' + 1)` from `n` later steps started at `w' ≤ F * (w + 1)`, are both at most
-`(F + 1) ^ (n + 1) * (w + 1)`. -/
-private theorem width_step_le {F n w w' : ℕ} (hw : w' ≤ F * (w + 1)) :
-    F * (w + 1) ≤ (F + 1) ^ (n + 1) * (w + 1) ∧
-      (F + 1) ^ n * (w' + 1) ≤ (F + 1) ^ (n + 1) * (w + 1) := by
-  refine ⟨Nat.mul_le_mul_right _ ((Nat.le_succ F).trans ?_), ?_⟩
-  · simpa using Nat.pow_le_pow_right (Nat.succ_pos F) (Nat.succ_pos n)
-  · calc (F + 1) ^ n * (w' + 1)
-        ≤ (F + 1) ^ n * ((F + 1) * (w + 1)) := Nat.mul_le_mul_left _ (by nlinarith)
-      _ = (F + 1) ^ (n + 1) * (w + 1) := by rw [pow_succ]; ring
-
 private theorem retained_stageRows [CommSemiring K] (S : ShrinkGrid K)
     (port suffix : ℕ) :
     ∀ {js : List ℕ} {n : ℕ} {A : Level n (2 ^ js.headD port) (laneBits port suffix js)}
@@ -219,6 +212,11 @@ private theorem blockLayoutStages_motifs_sum (port suffix : ℕ) :
       blockLayoutStages_motifs_sum port suffix js]
     rfl
 
+private theorem two_le_divisor_cons (j : ℕ) (js : List ℕ) : 2 ≤ divisor (j :: js) := by
+  rw [divisor]
+  exact le_mul_of_le_of_one_le (le_mul_of_le_of_one_le (Nat.le_self_pow (by omega) 2)
+    Nat.one_le_two_pow) (divisor_pos js)
+
 private theorem motifs_sum_le_of_two_le (T : BlockTables K D) (r : ℕ)
     (divide : 2 ≤ divisor T.degrees) : ∀ (depth n : ℕ) (c : Cursor),
       ((iterationLayoutStages T r depth n c).map Prod.snd).sum ≤
@@ -251,10 +249,7 @@ theorem iterationLayoutStages_motifs_sum_le (T : BlockTables K D) (r depth n : �
     simp [empty]
   | cons j js =>
     rw [← degrees]
-    refine motifs_sum_le_of_two_le T r ?_ depth n c
-    rw [degrees, divisor]
-    exact le_mul_of_le_of_one_le (le_mul_of_le_of_one_le (Nat.le_self_pow (by omega) 2)
-      Nat.one_le_two_pow) (divisor_pos js)
+    exact motifs_sum_le_of_two_le T r (degrees ▸ two_le_divisor_cons j js) depth n c
 
 private theorem arena_supply_end_le_routes (n j r out base : ℕ) :
     let a := arena n j r out base
@@ -285,5 +280,36 @@ theorem blockLayoutStages_end_le (port suffix : ℕ) :
                 (TerminalArena.advanceBase n j next (laneBits port suffix js) base)
               exact low.trans ((Nat.le_add_right _ _).trans sep.le))))
     · exact blockLayoutStages_end_le port suffix js next _ _ p hp
+
+/-- Every stage of an iteration lies in the block of one of its frames, for any first refresh
+index and shape table zero. -/
+private theorem exists_frame_of_mem_iterationLayoutStages (T : BlockTables K D) (r : ℕ) :
+    ∀ (depth n : ℕ) (c : Cursor) (raw : ℕ) (p : ℕ × ℕ), p ∈ iterationLayoutStages T r depth n c →
+      ∃ x ∈ publicLayouts T r 0 depth n c raw,
+        p ∈ blockLayoutStages T.port x.suffix T.degrees x.n x.cursor.base
+  | 0, _, _, _, _, hp => by simp [iterationLayoutStages] at hp
+  | k + 1, n, c, raw, p, hp => by
+    rcases List.mem_append.mp hp with hp | hp
+    · exact ⟨_, List.mem_cons_self, hp⟩
+    obtain ⟨x, hx, hpx⟩ := exists_frame_of_mem_iterationLayoutStages T r k _ _ _ p hp
+    exact ⟨x, List.mem_cons_of_mem _ hx, hpx⟩
+
+/-- For `n > 0` bases, every stage row of an iteration of `depth` blocks from the cursor `c` ends
+at most `NativeBlock.linkedAdvance T 1 0 0` words per input position, of which there are
+`n * 2 ^ T.inputLanes r depth`, past `c.base`. -/
+theorem iterationLayoutStages_end_le (T : BlockTables K D) {r depth n : ℕ} (c : Cursor)
+    (hn : 0 < n) {p : ℕ × ℕ} (hp : p ∈ iterationLayoutStages T r depth n c) :
+    p.1 + 8 * p.2 ≤ c.base + n * 2 ^ T.inputLanes r depth * linkedAdvance T 1 0 0 := by
+  obtain ⟨x, hx, hpx⟩ := exists_frame_of_mem_iterationLayoutStages T r depth n c 0 p hp
+  cases degrees : T.degrees with
+  | nil => simp [degrees, blockLayoutStages] at hpx
+  | cons j js =>
+    rw [degrees] at hpx
+    have arena := x.arenaEnd_le_frontier T
+    simp only [FrameLayout.arena, degrees, List.headD_cons, List.tail_cons] at arena
+    exact (blockLayoutStages_end_le T.port x.suffix js j x.n x.cursor.base p hpx).trans <|
+      (Nat.le_add_right ..).trans <| arena.trans <| (x.frontier_le_nextCursor T).trans <|
+      (Nat.le_add_right ..).trans <|
+      nextCursor_base_le_of_mem_publicLayouts T (degrees ▸ two_le_divisor_cons j js) hn hx
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeDecidingGraph.Block

@@ -18,9 +18,12 @@ import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeArenaFor
 * `Cursor` records a graph, its width tape, two cursors and a width cap.
 * `entryCursor` places the next graph and its labels at a given base.
 * `advance` moves the workspace and guess pointers past one shrinking level.
+* `CursorAllocated`: the width tape and the graph arrays of a cursor start at or below its base.
 
 ## Main results
 
+* `entryCursor_allocated`: `entryCursor` satisfies `CursorAllocated` when its width tape starts
+  at or below the `base` argument.
 * `RegisterForms.advanceData` computes every successor word without
   needing expressions for the previous graph or the previous width tape.
 -/
@@ -51,6 +54,27 @@ structure Cursor where
   let labels := graph.inverse + darts
   ⟨(NativeNextLabels.output graph n j labels).toTables, NativeNextLabels.frontier n j labels,
     widths, guesses, cap⟩
+
+/-- The width tape and the four graph arrays of a cursor start at or below its base. -/
+structure CursorAllocated (c : Cursor) : Prop where
+  /-- The width tape. -/
+  widths : c.widths ≤ c.base
+  /-- The color array. -/
+  colors : c.graph.colors ≤ c.base
+  /-- The offset array. -/
+  offsets : c.graph.offsets ≤ c.base
+  /-- The target array. -/
+  targets : c.graph.targets ≤ c.base
+  /-- The shift array. -/
+  shifts : c.graph.shifts ≤ c.base
+
+/-- `entryCursor` places the graph and its labels after `base`, so its arrays start at or below
+its base, and so does its width tape when that starts at or below `base`. -/
+theorem entryCursor_allocated (n j base widths guesses cap : ℕ) (hw : widths ≤ base) :
+    CursorAllocated (entryCursor n j base widths guesses cap) := by
+  constructor <;> dsimp only [entryCursor, NativeChildGraph.rawGraph, NativeNextLabels.output,
+    NativeNextLabels.labelBase, NativeNextLabels.frontier, NativeNextLabels.scratchBase,
+    Arrays.toTables] <;> omega
 
 /-- Each motif consumes eight guess words. The restored widths and routes
 precede the next graph, whose degree is `2 ^ next`. -/
