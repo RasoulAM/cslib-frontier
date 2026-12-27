@@ -53,7 +53,7 @@ covered by `CslibFrontier/Crypto/Computational/RLWE/TFHE/RadixMulNoise.lean` (ba
 4. **Sign extension (`tfheSignedExtendDecodeErrorGame`)**: short-circuits strictly at `k' = 0`
    (never on `k' ≤ k` or `k = 0`, because at `0 < k = k'` `tfheSignedExtend` returns `A` directly
    without PBS so input noise `e_A` can still break decoding). Tests limb-wise decoding against the
-   canonical sign-extended digits; PBS key/margin/tail hypotheses (with `2 ≤ B`, no `2 ∣ B`) are
+   canonical sign-extended digits; PBS key/margin/tail hypotheses (with `2 ∣ B`) are
    guarded on `k ≠ 0 → k < k' →`, while `e_A` noise tail is guarded on `k ≠ 0 → q ≠ 1 →` (since
    `k ≤ k'`, and `q = 1` is only reachable at `k' = k, B = 1` where `ZMod 1` is trivial), and
    `k' = k` uses only the input decoding budget `2 * (2 * B * B_in + (B - 1) * (q % (2 * B))) < q`.
@@ -70,10 +70,10 @@ covered by `CslibFrontier/Crypto/Computational/RLWE/TFHE/RadixMulNoise.lean` (ba
 * `[NeZero d]` is required because these operations use `fullDomainPBS`; `[NeZero q]` stays on the
   games for uniform mask sampling, while `Odd q`, `B ∣ d`, decomposition bounds, and flat-bucket
   margins are guarded sharply on `k ≠ 0 →` (and `k < k' →` for `tfheSignedExtend`). Parity `2 ∣ B`
-  is needed only where `signedOfDigits` sign interpretation enters (`tfheSignedSignBit` and
-  `tfheSignedSub` `_le`/`_le_of_subgaussian`); `tfheSignedNeg` `_le`/`_le_of_subgaussian` and
-  `tfheSignedExtend` `_le`/`_le_of_subgaussian` weaken this to `2 ≤ B`, while `tfheSignedNeg` and
-  `tfheSignedSub` `_shift_eq_one` derive `2 ≤ B` from `a 0 + 1 < B`.
+  is needed only where `signedOfDigits` sign interpretation enters (`tfheSignedSignBit`,
+  `tfheSignedSub`, and `tfheSignedExtend` `_le`/`_le_of_subgaussian`, guarded on `k < k' →` for
+  `tfheSignedExtend`); `tfheSignedNeg` `_le`/`_le_of_subgaussian` weakens this to `2 ≤ B`, while
+  `tfheSignedNeg` and `tfheSignedSub` `_shift_eq_one` derive `2 ≤ B` from `a 0 + 1 < B`.
 * At `k = 0`, `signedOfDigits` is `0` and the half-open range `[-(B ^ 0 / 2), B ^ 0 / 2) = [0, 0)`
   is empty; `tfheSignedSub` sets `ovf = 0` at `k = 0`, and `tfheSignedSubDecodeErrorGame` returns
   `pure false` at `k = 0`. For `tfheSignedExtend`, `k = 0 < k'` outputs noiseless `0` limbs
@@ -265,9 +265,9 @@ Short-circuits strictly at `k' = 0` (executing honestly when `0 < k = k'` with i
       lweEncrypt (binarySecret q s_in) (a_A i)
         (((a i * (q / (2 * B)) : ℕ) : ZMod q) + (e_A i : ZMod q))
     let extVal (i : Fin k') : ℕ :=
-      if hk0 : k = 0 then 0
+      if k = 0 then 0
       else if hi : i.val < k then a ⟨i.val, hi⟩
-      else if B / 2 ≤ a ⟨k - 1, by omega⟩ then B - 1 else 0
+      else if signedOfDigits B a < 0 then B - 1 else 0
     let res := tfheSignedExtend (k' := k') B b_br b_ks b_pf b_out ℓ_out cbk ksk A
     pure (decide (¬ ∀ i : Fin k',
       ZMod.modulusSwitch (2 * B) ((res.get i).phase (binarySecret q s_in)) =
@@ -475,9 +475,9 @@ private def signedExtendFail {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ} [NeZero d]
     (A : Fin k → LWECiphertext n q) (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) : Bool :=
   let extVal (i : Fin k') : ℕ :=
-    if hk0 : k = 0 then 0
+    if k = 0 then 0
     else if hi : i.val < k then a ⟨i.val, hi⟩
-    else if B / 2 ≤ a ⟨k - 1, by omega⟩ then B - 1 else 0
+    else if signedOfDigits B a < 0 then B - 1 else 0
   let res := tfheSignedExtend (k' := k') B b_br b_ks b_pf b_out ℓ_out cbk ksk A
   decide (¬ ∀ i : Fin k',
     ZMod.modulusSwitch (2 * B) ((res.get i).phase (binarySecret q s_in)) =
@@ -1281,7 +1281,7 @@ private theorem signedExtend_lt_good {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ}
     [NeZero d] (hk : k ≠ 0) (hlt : k < k')
     (B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ)
     (a : Fin k → ℕ) (ha_lt : ∀ i, a i < B)
-    (hB2 : 2 ≤ B) (hBd : B ∣ d) (hq_odd : Odd q)
+    (hEven : 2 ∣ B) (hBd : B ∣ d) (hq_odd : Odd q)
     (hq_br : q ≤ 2 ^ (ℓ_br * b_br)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
     (hq_pf : q ≤ 2 ^ (ℓ_pf * b_pf)) (hq_out : q ≤ 2 ^ (ℓ_out * b_out))
     (hflat_margin :
@@ -1307,11 +1307,12 @@ private theorem signedExtend_lt_good {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ}
         (((a i * (q / (2 * B)) : ℕ) : ZMod q) + (e_A i : ZMod q))
     let extVal (i : Fin k') : ℕ :=
       if hi : i.val < k then a ⟨i.val, hi⟩
-      else if B / 2 ≤ a ⟨k - 1, by omega⟩ then B - 1 else 0
+      else if signedOfDigits B a < 0 then B - 1 else 0
     let res := tfheSignedExtend (k' := k') B b_br b_ks b_pf b_out ℓ_out cbk ksk A
     decide (¬ ∀ i : Fin k',
       ZMod.modulusSwitch (2 * B) ((res.get i).phase (binarySecret q s_in)) =
         (extVal i : ZMod (2 * B))) = false := by
+  have hB2 : 2 ≤ B := Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)) hEven
   have hfm := Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
     (Nat.add_le_add_left hW 1)) _) hflat_margin
   have hkeys := validFDPBSKeys_of_parts hq_odd hq_br hq_ks hq_pf hq_out hW hS' hcbk hksk
@@ -1332,8 +1333,10 @@ private theorem signedExtend_lt_good {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ}
       (encryptsLimb_of_lweEncrypt (a := a_A (Fin.last m))
         (lt_of_lt_of_le hlast_lt (Nat.le_mul_of_pos_left _ two_pos))
         (he_A (Fin.last m))) (by split_ifs <;> omega)
-    have hlast : (Fin.last m : Fin (m + 1)) = ⟨m.succ - 1, by omega⟩ := Fin.ext (by simp)
-    simpa only [hi, ↓reduceDIte, Nat.succ_ne_zero, hlast, materializeLWECt_eq] using
+    have hcond : (if B / 2 ≤ a (Fin.last m) then B - 1 else 0) =
+        if signedOfDigits B a < 0 then B - 1 else 0 := by
+      simp only [signedOfDigits_lt_zero_iff hEven a ha_lt]
+    simpa only [hi, ↓reduceDIte, hcond, materializeLWECt_eq] using
       encryptsLimb_decode hfd (budget_of_flat_margin (le_max_right _ _) hfm)
 
 private theorem signedExtend_q_ne_one_of_lt {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
@@ -1360,7 +1363,7 @@ private theorem signedExtend_zero_of_trivial {n d q ℓ_br ℓ_ks ℓ_pf k k' : 
     (pfksMaskErrLaw pfksBodyErrLaw :
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ)) (a : Fin k → ℕ) (ha_lt : ∀ i, a i < B)
-    (htriv : k = 0 ∨ q = 1) (hB2 : k ≠ 0 → k < k' → 2 ≤ B) (hBd : k ≠ 0 → k < k' → B ∣ d)
+    (htriv : k = 0 ∨ q = 1) (hEven : k ≠ 0 → k < k' → 2 ∣ B) (hBd : k ≠ 0 → k < k' → B ∣ d)
     (hfm : k ≠ 0 → k < k' →
       2 * (2 * d * max B_in (fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks
           b_pf ℓ_pf B_pf b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
@@ -1386,7 +1389,9 @@ private theorem signedExtend_zero_of_trivial {n d q ℓ_br ℓ_ks ℓ_pf k k' : 
   have hq1 : q = 1 := htriv.resolve_left hk
   subst hq1
   have hkeq : k' = k := by_contra fun hne =>
-    signedExtend_q_ne_one_of_lt (hB2 hk (by omega)) (hBd hk (by omega)) (hfm hk (by omega)) rfl
+    signedExtend_q_ne_one_of_lt
+      (Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)) (hEven hk (by omega)))
+      (hBd hk (by omega)) (hfm hk (by omega)) rfl
   subst hkeq
   have hB1 : B = 1 := by_contra fun hne => by
     have h0' := Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)
@@ -1398,7 +1403,7 @@ private theorem signedExtend_zero_of_trivial {n d q ℓ_br ℓ_ks ℓ_pf k k' : 
 
 /-- Tail union bound on `tfheSignedExtendDecodeErrorGame` for `k ≤ k'`: short-circuits strictly at
 `k' = 0`; executes honestly at `0 < k = k'` charging only `δ_A` under `hbudget_in` (all PBS
-hypotheses with `2 ≤ B` guarded on `k ≠ 0 → k < k' →`, and `hA` guarded on `k ≠ 0 → q ≠ 1 →`). -/
+hypotheses with `2 ∣ B` guarded on `k ≠ 0 → k < k' →`, and `hA` guarded on `k ≠ 0 → q ≠ 1 →`). -/
 theorem succProbability_tfheSignedExtendDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ}
     [NeZero d] [NeZero q] (hk_le : k ≤ k')
     (B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ)
@@ -1409,7 +1414,7 @@ theorem succProbability_tfheSignedExtendDecodeErrorGame_le {n d q ℓ_br ℓ_ks 
       PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (a : Fin k → ℕ) (ha_lt : ∀ i, a i < B)
-    (hB2 : k ≠ 0 → k < k' → 2 ≤ B) (hBd : k ≠ 0 → k < k' → B ∣ d)
+    (hEven : k ≠ 0 → k < k' → 2 ∣ B) (hBd : k ≠ 0 → k < k' → B ∣ d)
     (hq_odd : k ≠ 0 → k < k' → Odd q)
     (hq_br : k ≠ 0 → k < k' → q ≤ 2 ^ (ℓ_br * b_br))
     (hq_ks : k ≠ 0 → k < k' → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1446,20 +1451,20 @@ theorem succProbability_tfheSignedExtendDecodeErrorGame_le {n d q ℓ_br ℓ_ks 
   by_cases htriv : k = 0 ∨ q = 1
   · simpa only [htriv, ↓reduceIte] using signedExtend_zero_of_trivial hk' hk_le B B_in b_br b_ks
       b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bkErrLaw pfksMaskErrLaw
-      pfksBodyErrLaw kskErrLaw a ha_lt htriv hB2 hBd hflat_margin hbudget_in
+      pfksBodyErrLaw kskErrLaw a ha_lt htriv hEven hBd hflat_margin hbudget_in
   obtain ⟨hk, hq1⟩ := not_or.mp htriv
   simp only [tfheSignedExtendDecodeErrorGame, hk', hk, hq1, or_self, ↓reduceIte]
   by_cases hlt : k < k'
   · simp only [hlt, ↓reduceIte]
-    simpa only [signedExtendFail, hk, ↓reduceDIte] using succProbability_single_le B b_br
+    simpa only [signedExtendFail, hk, ↓reduceIte] using succProbability_single_le B b_br
       b_ks b_pf W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw
       kskErrLaw a (fun e => ∀ i, |e i| ≤ (B_in : ℤ)) δ_sIn δ_S δ_A δ_bk δ_pm δ_pb δ_ksk
       (signedExtendFail (k' := k') B b_br b_ks b_pf b_out ℓ_out a)
       (hsIn hk hlt) (hS hk hlt) (hA hk hq1) (hbk hk hlt) (hpm hk hlt) (hpb hk hlt) (hks hk hlt)
       fun s_in S a_A e_A cbk ksk hW hS' he_A hcbk hksk => by
-        simpa only [signedExtendFail, hk, ↓reduceDIte] using
+        simpa only [signedExtendFail, hk, ↓reduceIte] using
           signedExtend_lt_good hk hlt B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks a
-            ha_lt (hB2 hk hlt) (hBd hk hlt) (hq_odd hk hlt) (hq_br hk hlt) (hq_ks hk hlt)
+            ha_lt (hEven hk hlt) (hBd hk hlt) (hq_odd hk hlt) (hq_br hk hlt) (hq_ks hk hlt)
             (hq_pf hk hlt) (hq_out hk hlt) (hflat_margin hk hlt) s_in S a_A e_A cbk ksk hW hS'
             he_A hcbk hksk
   · obtain rfl : k' = k := by omega
@@ -1512,7 +1517,7 @@ theorem succProbability_tfheSignedExtendDecodeErrorGame_le_of_subgaussian
     (hsub_ks : k ≠ 0 → k < k' → ∀ jr,
       HasSubgaussianMGF (fun x => (val_ks x : ℝ)) (σ_ks ^ 2) (μ_ks jr).toMeasure)
     (a : Fin k → ℕ) (ha_lt : ∀ i, a i < B)
-    (hB2 : k ≠ 0 → k < k' → 2 ≤ B) (hBd : k ≠ 0 → k < k' → B ∣ d)
+    (hEven : k ≠ 0 → k < k' → 2 ∣ B) (hBd : k ≠ 0 → k < k' → B ∣ d)
     (hq_odd : k ≠ 0 → k < k' → Odd q)
     (hq_br : k ≠ 0 → k < k' → q ≤ 2 ^ (ℓ_br * b_br))
     (hq_ks : k ≠ 0 → k < k' → q ≤ 2 ^ (ℓ_ks * b_ks))
@@ -1547,14 +1552,16 @@ theorem succProbability_tfheSignedExtendDecodeErrorGame_le_of_subgaussian
   intro δ_A
   have hsub_lt : ∀ hk hlt, ∀ i,
       HasSubgaussianMGF (fun x => (val_in x : ℝ)) (σ_in ^ 2) (μ_A i).toMeasure := fun hk hlt =>
-    hsub_A hk (signedExtend_q_ne_one_of_lt (hB2 hk hlt) (hBd hk hlt) (hflat_margin hk hlt))
+    hsub_A hk (signedExtend_q_ne_one_of_lt
+      (Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩)) (hEven hk hlt))
+      (hBd hk hlt) (hflat_margin hk hlt))
   have ht := fun hk hlt => radixSubgaussian_tails B_in B_br B_pf B_ks val_in μ_A μ_A σ_in val_bk
     μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
     (fun _ => hsub_lt hk hlt) (fun _ => hsub_lt hk hlt)
     (fun _ => hsub_bk hk hlt) (fun _ => hsub_pm hk hlt) (fun _ => hsub_pb hk hlt)
     (fun _ => hsub_ks hk hlt)
   exact succProbability_tfheSignedExtendDecodeErrorGame_le hk_le B B_in b_br b_ks b_pf b_out
-    ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a ha_lt hB2 hBd hq_odd hq_br hq_ks
+    ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a ha_lt hEven hBd hq_odd hq_br hq_ks
     hq_pf hq_out hflat_margin hbudget_in δ_sIn δ_S δ_A _ _ _ _ hsIn hS
     (fun hk hq1 => (PMF.toOuterMeasure_map_pi_le_of_subgaussian μ_A val_in σ_in B_in
       (hsub_A hk hq1) (fun ω i => val_in (ω i)) {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)}
@@ -1635,7 +1642,7 @@ theorem succProbability_tfheSignedExtendDecodeErrorGame_shift_eq_one
   rw [ite_eq_right fun hall => ?_]
   · exact le_rfl
   have h0 := hall ⟨0, h0_lt⟩
-  simp only [hk, h0_lt_k, ↓reduceDIte, hct_eq, hdec0] at h0
+  simp only [hk, h0_lt_k, ↓reduceIte, ↓reduceDIte, hct_eq, hdec0] at h0
   change ((a i0 + 1 : ℕ) : ZMod (2 * B)) = ((a i0 : ℕ) : ZMod (2 * B)) at h0
   have hv := congrArg ZMod.val h0
   rw [ZMod.val_natCast_of_lt ha0, ZMod.val_natCast_of_lt (Nat.lt_of_succ_lt ha0)] at hv
@@ -1949,16 +1956,14 @@ private example (e0 : ℤ) :
     (fun _ => z hbk) (fun _ => z hpf) (fun _ => z hpf) (fun _ => z hks)
   exact lt_of_le_of_lt hsb (by norm_num)
 
--- W2c: Odd radix `B = 3` (`d = 15`) on `Neg_le` and `Extend_le` (no `2 ∣ B` required).
+-- W2c: Odd radix `B = 3` (`d = 15`) on `Neg_le` (no `2 ∣ B` required).
 private example :
     let eO := (PMF.pi fun _ : Fin 2 => witSR_muBool).map fun ω i => witSRCoin (ω i)
     let bk := bkErrLawOfCoeff witSRCoin (fun (_ : Fin 1) (_ : RGSWCoeffIdx 15 30) => witSR_muBool)
     let pf := pfksErrLawOfCoeff witSRCoin (fun (_ : Fin 16 × Fin 30 × Fin 15) => witSR_muBool)
     let ks := (PMF.pi fun _ : Fin 15 × Fin 30 => witSR_muBool).map fun ω j r => witSRCoin (ω (j, r))
     (tfheSignedNegDecodeErrorGame 1073741823 3 1 1 1 1 30 witSR_sIn (PMF.pure 1) eO bk pf pf ks
-      ![1, 2]).succProbability < 1 ∧
-    (tfheSignedExtendDecodeErrorGame (k' := 3) 1073741823 3 1 1 1 1 30 witSR_sIn (PMF.pure 1) eO
-      bk pf pf ks ![1, 2]).succProbability < 1 := by
+      ![1, 2]).succProbability < 1 := by
   have hs0 := ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp witSR_supps.1
   have hS0 := ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun S hS' =>
     (PMF.mem_support_pure_iff (1 : Negacyclic ℤ 15) S).mp hS' ▸ Negacyclic.abs_one_coeffs_le
@@ -1972,29 +1977,14 @@ private example :
     (fun _ _ => witSRCoin_subgaussian) ![1, 2] (by decide) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => by decide) 0 0 (fun _ => hs0) (fun _ => hS0)
-  have hext := succProbability_tfheSignedExtendDecodeErrorGame_le_of_subgaussian
-    (n := 1) (d := 15) (q := 1073741823) (ℓ_br := 30) (ℓ_ks := 30) (ℓ_pf := 30) (k := 2) (k' := 3)
-    (by decide) 3 5 1 1 1 1 30 1 1 5 5 5 witSR_sIn (PMF.pure 1) witSRCoin (fun _ => witSR_muBool) 1
-    witSRCoin (fun _ _ => witSR_muBool) 1 witSRCoin (fun _ => witSR_muBool) 1
-    witSRCoin (fun _ => witSR_muBool) 1 witSRCoin (fun _ => witSR_muBool) 1
-    (fun _ _ _ => witSRCoin_subgaussian) (fun _ _ _ _ => witSRCoin_subgaussian)
-    (fun _ _ _ => witSRCoin_subgaussian) (fun _ _ _ => witSRCoin_subgaussian)
-    (fun _ _ _ => witSRCoin_subgaussian) ![1, 2] (by decide) (fun _ _ => by decide)
-    (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ => by decide)
-    (fun _ _ => by decide) (fun _ _ => by decide) (fun _ _ => by decide)
-    (fun _ h => absurd h (by decide)) 0 0 (fun _ _ => hs0) (fun _ _ => hS0)
   have hodd_lt :
       let t (c : ℕ) := Real.toNNReal ((c : ℝ) *
         (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))))
       (0 : ℝ≥0) + 0 + t 2 + t (2 * 1 * 30 * 15) + t ((15 + 1) * 30 * 15) +
         t ((15 + 1) * 30 * 15) + t (15 * 30) < 1 :=
     lt_of_le_of_lt (by dsimp only; gcongr <;> norm_num) witSR_single_tails_lt_one
-  have h23 : (2 : ℕ) < 3 := by decide
-  exact ⟨lt_of_le_of_lt hng (by
-      norm_num at hodd_lt ⊢
-      exact hodd_lt),
-    lt_of_le_of_lt hext (by
-      norm_num [h23] at hodd_lt ⊢
-      exact hodd_lt)⟩
+  exact lt_of_le_of_lt hng (by
+    norm_num at hodd_lt ⊢
+    exact hodd_lt)
 
 end Cslib.Crypto.RLWE.TFHE
