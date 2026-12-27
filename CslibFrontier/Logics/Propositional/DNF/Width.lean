@@ -72,17 +72,24 @@ open Logic.PL
 normal form with `s` terms is `ε`-close to one computed by a formula with at most `s` terms, each
 consistent, without repeated literals and with at most `log₂ (s / ε)` literals
 [O'Donnell, Proposition 4.9][ODonnell2014].
+Every assignment accepted by the approximation satisfies the original formula.
 The book takes `ε ∈ (0, 1]`; `0 < ε` suffices. -/
 theorem exists_dnf_hammingDist_div_le (φ : DNF ι) {ε : ℝ} (hε : 0 < ε) :
     ∃ ψ : DNF ι, ψ.length ≤ φ.length ∧
       (∀ t ∈ ψ, t.Nodup ∧ t.consistent = true ∧
         (t.length : ℝ) ≤ Real.logb 2 (φ.length / ε)) ∧
+      (∀ x, ψ.eval x = true → φ.eval x = true) ∧
       (hammingDist (fun x : ι → Bool => φ.eval x) fun x => ψ.eval x : ℝ) /
         2 ^ Fintype.card ι ≤ ε := by
   set L := Real.logb 2 (φ.length / ε)
   set ψ : DNF ι :=
     (φ.filter fun t => decide ((t.varWidth : ℝ) ≤ L) && t.consistent).map List.dedup
-  refine ⟨ψ, (List.length_map _).trans_le (List.length_filter_le _ _), fun t ht => ?_, ?_⟩
+  have himp (x : ι → Bool) : ψ.eval x = true → φ.eval x = true := by
+    rw [DNF.eval_eq_true_iff, DNF.eval_eq_true_iff]
+    rintro ⟨t', ht', htx⟩
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ht'
+    exact ⟨t, (List.mem_filter.1 ht).1, by rwa [Term.eval_dedup] at htx⟩
+  refine ⟨ψ, (List.length_map _).trans_le (List.length_filter_le _ _), fun t ht => ?_, himp, ?_⟩
   · obtain ⟨s, hs, rfl⟩ := List.mem_map.1 ht
     simp only [List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hs
     obtain ⟨σ, hσ⟩ := Term.consistent_iff_exists_eval.1 hs.2.2
@@ -108,9 +115,7 @@ theorem exists_dnf_hammingDist_div_le (φ : DNF ι) {ε : ℝ} (hε : 0 < ε) :
       refine ⟨t.dedup, List.mem_map.2 ⟨t, ?_, rfl⟩, by rwa [Term.eval_dedup]⟩
       simp only [List.mem_filter, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨ht, hL, Term.consistent_of_eval htx⟩
-    · rintro ⟨t', ht', htx⟩
-      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ht'
-      exact ⟨t, (List.mem_filter.1 ht).1, by rwa [Term.eval_dedup] at htx⟩
+    · simpa only [DNF.eval_eq_true_iff] using himp x
   -- Each deleted term is satisfied on at most an `ε / s` fraction of the inputs.
   have hterm (t : Term ι) (ht : t ∈ B) :
       (#{x : ι → Bool | t.eval x = true} : ℝ) ≤ ε / φ.length * 2 ^ Fintype.card ι := by
@@ -148,7 +153,7 @@ theorem exists_cnf_hammingDist_div_le (φ : CNF ι) {ε : ℝ} (hε : 0 < ε) :
         (c.length : ℝ) ≤ Real.logb 2 (φ.length / ε)) ∧
       (hammingDist (fun x : ι → Bool => φ.eval x) fun x => ψ.eval x : ℝ) /
         2 ^ Fintype.card ι ≤ ε := by
-  obtain ⟨ψ, hlen, hwidth, hdist⟩ := exists_dnf_hammingDist_div_le φ.negate hε
+  obtain ⟨ψ, hlen, hwidth, _, hdist⟩ := exists_dnf_hammingDist_div_le φ.negate hε
   have hφ : φ.negate.length = φ.length := List.length_map _
   refine ⟨ψ.negate, by simpa [DNF.negate, hφ] using hlen, fun c hc => ?_, ?_⟩
   · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hc

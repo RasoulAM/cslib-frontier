@@ -35,6 +35,8 @@ parity instructions of a strict majority circuit.
 
 ## Main results
 
+* `Cslib.MachineLearning.UniformLearning.querySpectrum_failure_le` controls the mask list
+  and empirical estimates together.
 * `isOraclePPTOn_kmCode` gives the worst-case polynomial clock.
 * `kmCode_learns_concentrated` and `kmCode_learns_spectralNorm` give the two
   approximate learning guarantees.
@@ -59,8 +61,29 @@ open BitString Finset PACLearning Cslib.Probability Turing.MultiTapeTM Circuits
 open Complexity.XORSAT
 open scoped Complexity.XORSAT.Dense
 
-private def compileVotes (p : List (List Bool) × List (List Bool × Bool)) : Dense.System :=
+/-- Compile selected masks and the labeled rows returned by `querySpectrum`
+into the signed parity instructions of the spectrum circuit. -/
+def compileVotes (p : List (List Bool) × List (List Bool × Bool)) : Dense.System :=
   spectrumVotes (p.1, p.2.map fun r => ⟨r.1, r.2⟩)
+
+/-- The compilation is polynomial in the masks and the returned batch. -/
+theorem computableInPolyTime_compileVotes :
+    ComputableInPolyTime compileVotes
+      (encProd (encList encBits) (encList (encProd encBits encBool))) Dense.encSystem := by
+  unfold compileVotes
+  apply computableInPolyTime_spectrumVotes.comp
+  unfold encSpectrumInput
+  polytime
+
+/-- The decoded instructions use precisely the empirical coefficients of the chosen masks. -/
+theorem eval_compileVotes {n m : ℕ} (T : Finset (Finset (Fin n)))
+    {L : List (List Bool)} (hp : L.Perm (T.toList.map indicatorList))
+    (e : LabeledSample (BitString n) Bool m) (hm : 0 < m) :
+    (fun x => (spectrumCircuit n (compileVotes
+      (L, List.ofFn fun j => (List.ofFn (e j).1, (e j).2)))).eval Boolean.interpretation x 0) =
+        signRound fun x => ∑ S ∈ T, empiricalCoeff e S * chi ℝ S x := by
+  simpa only [compileVotes, List.map_ofFn, Function.comp_def, spectrumInput, sampleSystem]
+    using eval_spectrumCircuit T hp e hm
 
 /-- A common inverse weight parameter for class bound `s` and inverse accuracy
 `r = ⌈1/ε⌉`. The first term suffices for concentration, the first two for
@@ -87,11 +110,7 @@ theorem isOraclePPTOn_kmCode :
     let d := kmPrecision p.2.1 p.2.2
     (p.1, d, 44 * d ^ 2 * (p.1 + 2))) (middle := encSearchParams)
     (program := fun p => compileVotes <$> querySpectrum p.1 p.2.1 p.2.2)
-  · apply isOraclePPTOn_querySpectrum.map
-    unfold compileVotes
-    apply computableInPolyTime_spectrumVotes.comp
-    unfold encSpectrumInput
-    polytime
+  · exact isOraclePPTOn_querySpectrum.map computableInPolyTime_compileVotes
   · unfold encSearchParams at *
     simp only [sq]
     polytime
@@ -103,6 +122,31 @@ variable {n d s r : ℕ}
   (ProbComp.eval ((kmCode n s r).run (membershipOracle f))).map
     fun code x => (spectrumCircuit n code).eval Boolean.interpretation x 0
 
+/-- A single high-probability event gives a heavy list at threshold `τ` and
+simultaneously accurate coefficients from the returned examples. Any postprocessing
+property proved under these two guarantees inherits the same failure bound. -/
+theorem querySpectrum_failure_le (f : BooleanFunction n) {τ : ℝ} (hτ : 0 < τ)
+    (hlo : 5 ≤ τ ^ 2 * d) (hhi : 3 < d → τ ^ 2 * d ≤ 12)
+    {m : ℕ} (hm : 44 * d ^ 2 * (n + 2) ≤ m)
+    (P : List (List Bool) × List (List Bool × Bool) → Prop)
+    (hP : ∀ (L : List (List Bool)) (e : LabeledSample (BitString n) Bool m),
+      IsHeavyList (fun x => signVal (f x)) τ L →
+      (∀ S, |empiricalCoeff e S - fourierCoeff (fun x => signVal (f x)) S| ≤ 1 / d) →
+      P (L, List.ofFn fun j => (List.ofFn (e j).1, (e j).2))) :
+    (ProbComp.eval ((querySpectrum n d m).run (membershipOracle f))).toOuterMeasure
+      {p | ¬ P p} ≤ ENNReal.ofReal (1 / 10) := by
+  have hd' : 0 < d := Nat.pos_of_ne_zero fun h => by norm_num [h] at hlo
+  rw [eval_querySpectrum, PMF.toOuterMeasure_map_apply]
+  refine ((PMF.uniformOfFintype _).toOuterMeasure.mono ?_).trans
+    (uniform_not_accurate_prefix_le (f := fun x => signVal (f x)) (by simp) hd' hm)
+  intro ω h ha
+  refine h (hP _ (examples f fun j => (ω j).1) ?_ fun S => (ha.2 S).le)
+  simpa only [cast_rationalSigns] using isHeavyList_boundedBuckets
+    (lt_of_lt_of_le (by positivity) hm) (rationalSigns f) (by simp) hτ
+    hlo hhi ω
+    (l := (List.finRange n).reverse) (by ext; simp)
+    (by simpa only [cast_rationalSigns] using ha.1)
+
 private theorem runKM_failure_le (f : BooleanFunction n) (hd : 0 < d)
     (hd₀ : kmPrecision s r = d) (P : BooleanFunction n → Prop)
     (hP : ∀ (T : Finset (Finset (Fin n))) (c : Finset (Fin n) → ℝ),
@@ -113,28 +157,19 @@ private theorem runKM_failure_le (f : BooleanFunction n) (hd : 0 < d)
       P (signRound fun x => ∑ S ∈ T, c S * chi ℝ S x)) :
     (runKM f s r).toOuterMeasure {g | ¬ P g} ≤ ENNReal.ofReal (1 / 10) := by
   have hm' : 0 < 44 * d ^ 2 * (n + 2) := by positivity
-  rw [runKM, kmCode, hd₀, ProbOracleComp.run_map, ProbComp.eval_map, eval_querySpectrum,
-    PMF.map_comp, PMF.map_comp, PMF.toOuterMeasure_map_apply]
-  refine ((PMF.uniformOfFintype _).toOuterMeasure.mono ?_).trans
-    (uniform_not_accurate_prefix_le (f := fun x => signVal (f x)) (by simp) hd le_rfl)
-  intro ω h ha
+  rw [runKM, kmCode, hd₀, ProbOracleComp.run_map, ProbComp.eval_map, PMF.map_comp,
+    PMF.toOuterMeasure_map_apply]
   have he : √(8 / (d : ℝ)) ^ 2 * d = 8 := by
     rw [Real.sq_sqrt (by positivity), div_mul_cancel₀ _ (by positivity)]
   have hpos : 0 < √(8 / (d : ℝ)) := by positivity
-  obtain ⟨T, hp, hin, hout, hcard⟩ := isHeavyList_boundedBuckets hm'
-    (rationalSigns f) (by simp) hpos
-    (by rw [he]; norm_num) (by intro; rw [he]; norm_num) ω
-    (l := (List.finRange n).reverse) (by ext; simp)
-    (by simpa only [cast_rationalSigns] using ha.1)
-  simp only [cast_rationalSigns] at hin hout
-  apply h
-  simp only [Function.comp_def, compileVotes, List.map_ofFn]
-  have hsem := eval_spectrumCircuit T hp (examples f fun j => (ω j).1) hm'
-  simp only [spectrumInput, sampleSystem, examples] at hsem
-  rw [hsem]
-  refine hP T (sampleCoeff f ω) (fun S hs =>
+  refine querySpectrum_failure_le f hpos (by rw [he]; norm_num) (by intro; rw [he]; norm_num)
+    le_rfl
+    (fun p => P fun x => (spectrumCircuit n (compileVotes p)).eval Boolean.interpretation x 0) ?_
+  rintro L e ⟨T, hp, hin, hout, hcard⟩ ha
+  rw [eval_compileVotes T hp e hm']
+  refine hP T (empiricalCoeff e) (fun S hs =>
     lt_of_not_ge fun hh => mem_compl.mp hs (hin S hh)) (fun S hs =>
-    (half_pos hpos).trans (hout S hs)) ?_ (fun S _ => (ha.2 S).le)
+    (half_pos hpos).trans (hout S hs)) ?_ (fun S _ => ha S)
   rw [Real.sq_sqrt (by positivity)] at hcard
   field_simp at hcard
   exact_mod_cast (show (#T : ℝ) ≤ d by linarith)

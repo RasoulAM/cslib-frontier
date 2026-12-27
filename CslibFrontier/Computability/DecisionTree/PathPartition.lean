@@ -157,19 +157,8 @@ theorem exists_le_abs_fourierCoeff_of_path (g : β → ℝ) (t : DecisionTree ι
   let f := fun y => g (t.eval y)
   have he (z : ι → Bool) : f (J.piecewise x z) = f x := by
     exact congrArg g (t.eval_eq_of_forall_mem_queries fun i hi => piecewise_eq_of_mem _ _ _ hi)
-  have hs := expect_piecewise_eq_sum f J x
-  simp only [he, Fintype.expect_const, filter_subset_univ] at hs
-  obtain ⟨S, hS, hmax⟩ := J.powerset.exists_max_image (fun T => |fourierCoeff f T|)
-    ⟨∅, mem_powerset.mpr (empty_subset _)⟩
-  refine ⟨S, mem_powerset.mp hS, (div_le_iff₀ (by positivity)).mpr ?_⟩
-  calc
-    |f x| ≤ ∑ T ∈ J.powerset, |fourierCoeff f T| := by
-      rw [hs]
-      exact abs_sum_mul_chi_le J.powerset (fourierCoeff f) x
-    _ ≤ ∑ _T ∈ J.powerset, |fourierCoeff f S| := sum_le_sum hmax
-    _ ≤ _ := by
-      rw [sum_const, card_powerset, nsmul_eq_mul, Nat.cast_pow, Nat.cast_ofNat, mul_comm]
-      exact mul_le_mul_of_nonneg_left
-        (pow_le_pow_right₀ (by norm_num) (t.card_queries_le_cost x)) (abs_nonneg _)
+  obtain ⟨S, hS, h⟩ := exists_le_abs_fourierCoeff_of_piecewise f J x he
+  exact ⟨S, hS, le_trans (div_le_div_of_nonneg_left (abs_nonneg _) (by positivity)
+    (pow_le_pow_right₀ (by norm_num) (t.card_queries_le_cost x))) h⟩
 
 end Cslib.DecisionTree

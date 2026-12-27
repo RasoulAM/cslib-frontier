@@ -10598,6 +10598,14 @@ Reinterpreting the same clauses as terms computes the Boolean dual, giving a DNF
 [DecisionTree/NormalFormSize](../CslibFrontier/Computability/DecisionTree/NormalFormSize.lean) bounds the combined count of DNF terms and CNF clauses by the leaf count of Definition 3.14 (p. 74).
 [DecisionTree/NormalForm](../CslibFrontier/Computability/DecisionTree/NormalForm.lean) gives correctness and the depth bound on both widths.
 [DNF/Monotone](../CslibFrontier/Logics/Propositional/DNF/Monotone.lean) characterizes monotone functions by positive DNFs and exhibits a formula with a negated literal computing the constant true function.
+§4.6, pp. 107–108, Exercise 4.4.
+[DNF/HeavyCoefficient](../CslibFrontier/Logics/Propositional/DNF/HeavyCoefficient.lean) takes the one-sided approximation of Proposition 4.9 at error `1/4`.
+If no term remains the constant coefficient has magnitude at least `1/2`.
+Otherwise a retained term fixes a subcube where the original DNF is true.
+The [subcube estimate](../CslibFrontier/Foundations/BooleanAnalysis/FourierRestriction.lean) shared with Exercise 3.30 gives magnitude at least `1/(4s)` at degree at most `log₂ s + 2`.
+[KushilevitzMansour/WeakLearning](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour/WeakLearning.lean) runs Goldreich–Levin at threshold `1/q` with `q = 4s`.
+The first returned mask has magnitude above `1/(2q)` on the success event, and the same examples estimate every coefficient within `1/(8q²)`.
+The sign therefore agrees with the true coefficient, giving error at most `1/2 − 1/(16s)` with probability at least `9/10` in polynomial oracle time.
 §4.1, p. 95, Proposition 4.7 and Corollary 4.8, and §4.3, pp. 99–100, Theorem 4.20.
 [DNF/Influence](../CslibFrontier/Logics/Propositional/DNF/Influence.lean) derives the bound on total influence by twice the minimum DNF width from the existing bound for formulas of bounded width in distinct variables.
 For width at most `w` and `ε > 0`, Proposition 3.2 then bounds the Fourier weight above degree `⌊2w/ε⌋` by `ε`.

@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 162 | 5 | 52 | 0 | 81 | **55.7%** | 54.0% |
 | Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 111 | 3 | 28 | 0 | 183 | **35.1%** | 25.9% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **405** | **8** | **114** | **0** | **300** | **49.9%** | **39.7%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 112 | 3 | 28 | 0 | 182 | **35.4%** | 26.1% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **406** | **8** | **114** | **0** | **299** | **50.1%** | **39.8%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 41 | 1 | 0 | 4 | **91.3%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 42 | 1 | 0 | 3 | **93.5%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **42 covered** (91.3% of formalizable; 41 direct, 1 source corrected), 0 partial, 4 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **43 covered** (93.5% of formalizable; 42 direct, 1 source corrected), 0 partial, 3 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -384,7 +384,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **42 covered** (91.3% of fo
 | Ex. 4.1, Every n-bit Boolean function has a DNF of size ≤ 2^n and width ≤ n | Exercise | 107 | **Covered.** `DNF.exists_bounded` in [Complexity.lean](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) gives both size and width bounds on the same DNF with distinct variables per term. |
 | Ex. 4.2, Switching ANDs and ORs converts a CNF for f into a DNF for f† | Exercise | 107 | **Covered.** `CNF.eval_as_dnf` in [Complexity.lean](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) reads the identical list of literals with the connectives swapped and proves the dual evaluation formula. |
 | Ex. 4.3, Monotone DNFs compute exactly the monotone Boolean functions | Exercise | 107 | **Covered.** [Monotone.lean](../CslibFrontier/Logics/Propositional/DNF/Monotone.lean) proves `DNF.monotone_iff_exists_positive` and `DNF.exists_not_positive_of_nonempty`, including a negative literal in a DNF computing a monotone function. |
-| Ex. 4.4, Heavy low-degree Fourier coefficient and weak learning of size-s DNFs | Exercise | 107 | **Not located.** Heavy coefficient `abs(f̂(S)) ≥ Ω(1/s)` at degree `≤ log s + O(1)` and weak learner for DNFs are not located. |
+| Ex. 4.4, Heavy low-degree Fourier coefficient and weak learning of size-s DNFs | Exercise | 107 | **Covered.** [DNF/HeavyCoefficient.lean](../CslibFrontier/Logics/Propositional/DNF/HeavyCoefficient.lean) proves `DNF.exists_heavy_fourierCoeff` at degree at most `log₂ s + 2` and magnitude at least `1/(4s)`. [KushilevitzMansour/WeakLearning.lean](../CslibFrontier/MachineLearning/UniformLearning/KushilevitzMansour/WeakLearning.lean) proves `isOraclePPTOn_weakParityCode` and `weakParityCode_learns_dnf` with uniform error at most `1/2 − 1/(16s)` and failure at most `1/10`. |
 | Ex. 4.5, Verify Proposition 4.12 | Exercise | 108 | **Not reusable.** Proof-completion exercise duplicating Proposition 4.12 with no separate reusable statement. |
 | Ex. 4.6, Verify Proposition 4.14 | Exercise | 108 | **Not reusable.** Proof-completion exercise duplicating Proposition 4.14 (`Cslib.BitString.fourierCoeff_signVal_tribes_empty`, `Cslib.BitString.fourierCoeff_signVal_tribes_of_ne_empty`) with no separate reusable statement. |
 | Ex. 4.7, Truly unbiased function with O(log n / n) influences | Exercise | 108 | **Covered.** `exists_expect_eq_zero_influence_le_of_tribes` in [BalancedInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/BalancedInfluence.lean) enlarges the truth set of Tribes to exactly half the cube. Each influence is at most twice its original value, hence at most `12 ln(n)/n` for widths at least two. |
