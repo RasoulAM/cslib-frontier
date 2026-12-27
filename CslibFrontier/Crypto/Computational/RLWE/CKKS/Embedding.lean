@@ -61,7 +61,8 @@ automorphism API in `CslibFrontier.Crypto.Computational.RLWE.Automorphism`:
   `Cslib.Crypto.RLWE.CKKS.norm_embedInt_encode_add_sub_le_of_coeff_le`.
 * `Cslib.Crypto.RLWE.CKKS.abs_coeffs_int_le_of_approx`,
   `Cslib.Crypto.RLWE.CKKS.norm_mul_approx_add_le`, `Cslib.Crypto.RLWE.CKKS.norm_decode_sub_le`,
-  `Cslib.Crypto.RLWE.CKKS.exists_rescale_real_error_le`: coefficient, slotwise product, decoding,
+  `Cslib.Crypto.RLWE.CKKS.exists_rescale_real_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.norm_embedInt_rescale_sub_le`: coefficient, slotwise product, decoding,
   and rescaling error estimates shared by the single-key, RNS, and multi-key CKKS modules.
 
 ## Scope
@@ -828,5 +829,30 @@ theorem exists_rescale_real_error_le {d : ℕ} (hd : d ≠ 0) (q q' : ℕ) (e' v
     exact_mod_cast hnear i
   exact ⟨e_rs, by simp [e_rs], he,
     fun j => norm_canonicalEmbed_le d hd _ (fun k => by simpa using he k) j⟩
+
+/-- Pointwise canonical-embedding error transport across `CKKS.rescale q q'`: scales the input
+slotwise error `E_in` by `q' / q` and adds the rounding-error bound `B_rs` at output scale
+`((q' : ℝ) / (q : ℝ)) * Δ`. -/
+theorem norm_embedInt_rescale_sub_le {d q q' : ℕ} (hd : d ≠ 0) {Δ E_in B_rs : ℝ}
+    (v v' : Negacyclic ℤ d) (e_rs : Negacyclic ℝ d)
+    (target : Fin (d / 2) → ℂ)
+    (hv'_eq : mapPoly (Int.castRingHom ℝ) v' =
+      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v + e_rs)
+    (j : Fin (d / 2))
+    (hE : ‖embedInt hd v j - (Δ : ℂ) * target j‖ ≤ E_in)
+    (he_rs : ‖canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j‖ ≤ B_rs) :
+    ‖embedInt hd v' j - ((((q' : ℝ) / (q : ℝ)) * Δ : ℝ) : ℂ) * target j‖ ≤
+      (q' : ℝ) / (q : ℝ) * E_in + B_rs := by
+  let r : ℝ := (q' : ℝ) / (q : ℝ)
+  rw [show embedInt hd v' j - ((r * Δ : ℝ) : ℂ) * target j =
+      (r : ℂ) * (embedInt hd v j - (Δ : ℂ) * target j) +
+        canonicalEmbed d hd (mapPoly Complex.ofRealHom e_rs) j by
+    simp only [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, hv'_eq, map_add,
+      mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
+      smul_eq_mul, Complex.ofReal_mul, r]
+    ring]
+  refine (norm_add_le _ _).trans (add_le_add ?_ he_rs)
+  simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
+    mul_le_mul_of_nonneg_left hE (by positivity : 0 ≤ r)
 
 end Cslib.Crypto.RLWE.CKKS

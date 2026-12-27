@@ -447,30 +447,6 @@ theorem decrypt_slotConv2D_ckks_error_le {m q b ℓ B_ksk B_mask H W kH kW : ℕ
   exact decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (mul_pos (hΔ_m hact0) (hΔ_x hact0))
     s _ v_out _ hph_out hnowrap herr_out j
 
-private theorem norm_rescale_embed_sub_le {m q q' : ℕ} {Δ E_out B_rs : ℝ}
-    (v_out v' : Negacyclic ℤ (2 ^ m)) (e_rs : Negacyclic ℝ (2 ^ m))
-    (target : Fin (2 ^ m / 2) → ℂ)
-    (hv'_eq : mapPoly (Int.castRingHom ℝ) v' =
-      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v_out + e_rs)
-    (herr_out : ∀ l, ‖embedInt (pow_ne_zero m two_ne_zero) v_out l - (Δ : ℂ) * target l‖ ≤ E_out)
-    (he_rs_emb : ∀ l, ‖canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero)
-      (mapPoly Complex.ofRealHom e_rs) l‖ ≤ B_rs)
-    (l : Fin (2 ^ m / 2)) :
-    ‖embedInt (pow_ne_zero m two_ne_zero) v' l -
-      ((((q' : ℝ) / (q : ℝ)) * Δ : ℝ) : ℂ) * target l‖ ≤
-      (q' : ℝ) / (q : ℝ) * E_out + B_rs := by
-  let r : ℝ := (q' : ℝ) / (q : ℝ)
-  rw [show embedInt (pow_ne_zero m two_ne_zero) v' l - ((r * Δ : ℝ) : ℂ) * target l =
-      (r : ℂ) * (embedInt (pow_ne_zero m two_ne_zero) v_out l - (Δ : ℂ) * target l) +
-        canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) (mapPoly Complex.ofRealHom e_rs) l by
-    simp only [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, hv'_eq, map_add,
-      mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
-      smul_eq_mul, Complex.ofReal_mul, r]
-    ring]
-  refine (norm_add_le _ _).trans (add_le_add ?_ (he_rs_emb l))
-  simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
-    mul_le_mul_of_nonneg_left (herr_out l) (by positivity : 0 ≤ r)
-
 /-- Rescaled (`q → q'`) CKKS slotwise decryption error bound for
 `CKKS.rescale q q' (SlotBatching.slotConv2D ...)`: combines `decrypt_slotConv2D_ckks_error_le`'s
 error estimate with `CKKS.rescale_phase_error_le` at output scale `(q' / q) * (Δ_m * Δ_x)`. -/
@@ -567,7 +543,9 @@ theorem decrypt_rescale_slotConv2D_ckks_error_le {m q q' b ℓ B_ksk B_mask H W 
     hmask_bd kernel img (fun _ => hΔ_m.le) (fun _ => hΔ_x.le) hmask_approx ct v_in hph hvin himg
   obtain ⟨v', e_rs, hph', hv'_eq, _, he_rs_emb⟩ :=
     rescale_phase_error_le (pow_ne_zero m two_ne_zero) (q' := q') s_int _ v_out hph_out
-  have herr' := fun l => norm_rescale_embed_sub_le v_out v' e_rs target hv'_eq herr_out he_rs_emb l
+  have herr' := fun l =>
+    norm_embedInt_rescale_sub_le (pow_ne_zero m two_ne_zero) v_out v' e_rs target hv'_eq l
+      (herr_out l) (he_rs_emb l)
   have hnowrap : ∀ i : Fin (2 ^ m), |(v'.coeffs i : ℝ)| < (q' : ℝ) / 2 := fun i =>
     (abs_coeffs_int_le_of_approx hm hΔ'_nn v' target hM herr' i).trans_lt (hdec hact0)
   exact decrypt_approx_error_le (pow_ne_zero m two_ne_zero) hΔ'_pos _ _ v' target hph'
