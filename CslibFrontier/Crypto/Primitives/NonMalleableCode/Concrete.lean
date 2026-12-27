@@ -9,11 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Primitives.NonMalleableCode
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.StatisticalDistance.ClosedForm
 import CslibFrontier.Probability.StatisticalDistance.Event
@@ -531,23 +530,6 @@ private noncomputable def sameSimConstAdversary {S C : ℕ → Type*} [∀ n, No
       if hm : m = n₀ then hm ▸ fun _ out => PMF.pure (decide (out = some s₁))
       else fun _ _ => PMF.pure false }
 
-private theorem advantage_sameSimConstAdversary_eq_one {S C : ℕ → Type*} [∀ n, Nonempty (S n)]
-    (cs : ∀ n, CodingScheme (S n) (C n)) {n₀ : ℕ} {s₀ s₁ : S n₀} (hne : s₀ ≠ s₁) {c₁ : C n₀}
-    (hc₁ : c₁ ∈ ((cs n₀).encode s₁).support) :
-    Game.advantage (nmcRealGame cs (sameSimConstAdversary n₀ s₀ s₁ c₁) n₀)
-        (nmcIdealGame (fun _ _ => PMF.pure none) (sameSimConstAdversary n₀ s₀ s₁ c₁) n₀) = 1 := by
-  classical
-  let adv := sameSimConstAdversary n₀ s₀ s₁ c₁
-  have hreal : nmcRealGame cs adv n₀ = PMF.pure true := by
-    simp only [nmcRealGame, adv, sameSimConstAdversary, dite_true, PMF.pure_bind]
-    have htamper : tamperExp (cs n₀) (Function.const (C n₀) c₁) s₀ = PMF.pure (some s₁) := by
-      rw [tamperExp]
-      exact Cslib.Probability.PMF.map_eq_pure_iff.mpr fun _ _ => (cs n₀).correct s₁ c₁ hc₁
-    simp [htamper]
-  have hideal : nmcIdealGame (fun _ _ => PMF.pure none) adv n₀ = PMF.pure false := by
-    simp [nmcIdealGame, adv, sameSimConstAdversary, evalSim_pure_none, hne]
-  rw [hreal, hideal, Game.advantage_pure_of_ne (fun h => Bool.noConfusion h)]
-
 /-- Exact advantage `= 1` separation: no coding scheme is `< 1`-indistinguishable from the
 `same*`-only simulator `fun _ _ => PMF.pure none` under constant tampering whenever `|S n₀| ≥ 2`.
 -/
@@ -561,10 +543,11 @@ theorem not_indistinguishableWithin_sameSim_const {S C : ℕ → Type*} {Resourc
     (hε : ε n₀ r₀ < 1) :
     ¬ Game.IndistinguishableWithin (nmcRealGame cs)
         (nmcIdealGame fun _ _ => PMF.pure none) Within ε := by
-  intro hsec
-  have hadv := hsec n₀ r₀ (sameSimConstAdversary n₀ s₀ s₁ c₁)
-    (hWithin _ (by simp [sameSimConstAdversary]))
-  rw [advantage_sameSimConstAdversary_eq_one cs hne hc₁] at hadv
-  exact not_lt_of_ge hadv hε
+  refine Game.IndistinguishableWithin.not_of_lt n₀ r₀ (sameSimConstAdversary n₀ s₀ s₁ c₁)
+    (hWithin _ (by simp [sameSimConstAdversary])) ?_
+  rw [Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (by simp [nmcRealGame, sameSimConstAdversary, tamperExp, (cs n₀).correct s₁ c₁ hc₁])
+    (by simp [nmcIdealGame, sameSimConstAdversary, evalSim_pure_none, hne])]
+  exact hε
 
 end Cslib.Crypto.Primitives.NonMalleableCode

@@ -11,6 +11,8 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Primitives.Masking.Basic
 public import CslibFrontier.Crypto.Primitives.Masking.Composition
 public import CslibFrontier.Crypto.Primitives.Masking.ISW
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -668,20 +670,18 @@ private theorem not_indistinguishableWithin_binaryProbe_pointAdv {F Wire : ℕ �
   fun ⟨sim, hsim⟩ => not_indistinguishableWithin_of_agreeing_ideal hw₀ hw₁
     (by rw [binaryProbeIdealGame_pointAdv, binaryProbeIdealGame_pointAdv]) hε hsim
 
-private theorem unaryProbeRealGame_eq_pure_of_recover {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)]
-    (G : ∀ n, UnaryGadget (F n) (d n) (Wire n)) (n₀ : ℕ) [DecidableEq (F n₀)]
-    (O_int : Finset (Wire n₀)) (O_out : Finset (Fin (d n₀ + 1)))
-    (recover : ProbeView (F n₀) O_int O_out → F n₀)
-    (hrec : ∀ s : F n₀, ∀ v ∈ ((encodeSecret (d n₀) s).bind ((G n₀).observe O_int O_out)).support,
-      recover v = s) (s target : F n₀) :
-    unaryProbeRealGame G
-      (unaryProbePointAdv n₀ O_int O_out s fun v => decide (recover v = target)) n₀ =
-      PMF.pure (decide (s = target)) := by
-  rw [unaryProbeRealGame_pointAdv, ← PMF.bind_pure_comp]
-  refine (Cslib.Probability.PMF.bind_congr_on_support _ _
-    (fun _ => PMF.pure (decide (s = target))) fun v hv => ?_).trans (PMF.bind_const _ _)
-  simp [hrec s v hv]
+private theorem advantage_map_decide_eq_one {α β : Type*} [DecidableEq β]
+    {p₀ p₁ : PMF α} {f : α → β} {y₀ y₁ : β} (hne : y₀ ≠ y₁)
+    (h₀ : ∀ v ∈ p₀.support, f v = y₀) (h₁ : ∀ v ∈ p₁.support, f v = y₁) :
+    Game.advantage (p₀.map fun v => decide (f v = y₀))
+      (p₁.map fun v => decide (f v = y₀)) = 1 :=
+  Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by
+      obtain ⟨v, hv, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hb
+      simp [h₀ v hv])
+    (fun _ hb => by
+      obtain ⟨v, hv, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hb
+      simp [h₁ v hv, hne.symm])
 
 private theorem probComp_eval_pure_map_decide {α : Type*} [DecidableEq α] (x s : α) :
     (Cslib.ProbComp.eval (pure x)).map (fun r => decide (r = s)) = PMF.pure (decide (x = s)) := by
@@ -702,40 +702,6 @@ private theorem unaryProbeGuessGame_pointAdv {F Wire : ℕ → Type*} {d : ℕ �
   exact probe_point_cast_congr n₀ O_int O_out (by simp) (by simp)
     (fun O P => (encodeSecret (d n₀) s).bind ((G n₀).observe O P))
     (fun v => PMF.pure (decide (g v = s)))
-
-private theorem unaryProbeGuess_succ_of_recover {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] [∀ n, DecidableEq (F n)]
-    (G : ∀ n, UnaryGadget (F n) (d n) (Wire n)) (n₀ : ℕ)
-    (O_int : Finset (Wire n₀)) (O_out : Finset (Fin (d n₀ + 1)))
-    (recover : ProbeView (F n₀) O_int O_out → F n₀)
-    (hrec : ∀ s : F n₀, ∀ v ∈ ((encodeSecret (d n₀) s).bind ((G n₀).observe O_int O_out)).support,
-      recover v = s) :
-    Game.succProbability
-      (unaryProbeGuessGame G (unaryProbeGuessPointAdv n₀ O_int O_out recover) n₀) = 1 := by
-  have hgame : unaryProbeGuessGame G (unaryProbeGuessPointAdv n₀ O_int O_out recover) n₀ =
-      PMF.pure true := by
-    rw [unaryProbeGuessGame_pointAdv]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
-      fun s _ => (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
-        fun v hv => by simp [hrec s v hv]).trans (PMF.bind_const _ _)).trans
-      (PMF.bind_const _ _)
-  simp [Game.succProbability, hgame]
-
-private theorem binaryProbeRealGame_eq_pure_of_recover {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)]
-    (G : ∀ n, BinaryGadget (F n) (d n) (Wire n)) (n₀ : ℕ) [DecidableEq (F n₀)]
-    (O_int : Finset (Wire n₀)) (O_out : Finset (Fin (d n₀ + 1))) (s₂ : F n₀)
-    (recover : ProbeView (F n₀) O_int O_out → F n₀)
-    (hrec : ∀ s₁ : F n₀, ∀ v ∈ ((encodeSecret (d n₀) s₁).bind fun a =>
-        (encodeSecret (d n₀) s₂).bind ((G n₀).observe O_int O_out a)).support,
-      recover v = s₁) (s₁ target : F n₀) :
-    binaryProbeRealGame G
-      (binaryProbePointAdv n₀ O_int O_out s₁ s₂ fun v => decide (recover v = target)) n₀ =
-      PMF.pure (decide (s₁ = target)) := by
-  rw [binaryProbeRealGame_pointAdv, ← PMF.bind_pure_comp]
-  refine (Cslib.Probability.PMF.bind_congr_on_support _ _
-    (fun _ => PMF.pure (decide (s₁ = target))) fun v hv => ?_).trans (PMF.bind_const _ _)
-  simp [hrec s₁ v hv]
 
 private theorem binaryProbeGuessGame_pointAdv {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] [∀ n, DecidableEq (F n)]
@@ -765,15 +731,10 @@ private theorem binaryProbeGuess_succ_of_recover {F Wire : ℕ → Type*} {d : �
       recover v = s₁) :
     Game.succProbability
         (binaryProbeGuessGame G (binaryProbeGuessPointAdv n₀ O_int O_out s₂ recover) n₀) = 1 := by
-  have hgame :
-      binaryProbeGuessGame G (binaryProbeGuessPointAdv n₀ O_int O_out s₂ recover) n₀ =
-        PMF.pure true := by
-    rw [binaryProbeGuessGame_pointAdv]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
-      fun s₁ _ => (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
-        fun v hv => by simp [hrec s₁ v hv]).trans (PMF.bind_const _ _)).trans
-      (PMF.bind_const _ _)
-  simp [Game.succProbability, hgame]
+  rw [binaryProbeGuessGame_pointAdv]
+  refine Game.succProbability_eq_one_of_support fun _ hb => ?_
+  supp_cases hb with ⟨s₁, v, hv, rfl⟩
+  simp [hrec s₁ v (by simpa using hv)]
 
 private theorem unaryProbe_fullOut_recover {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, UnaryGadget (F n) (d n) (Wire n))
@@ -781,26 +742,8 @@ private theorem unaryProbe_fullOut_recover {F Wire : ℕ → Type*} {d : ℕ →
     (s : F n₀) (v : ProbeView (F n₀) ∅ Finset.univ)
     (hv : v ∈ ((encodeSecret (d n₀) s).bind ((G n₀).observe ∅ Finset.univ)).support) :
     (∑ i : Fin (d n₀ + 1), v.output ⟨i, Finset.mem_univ i⟩) = s := by
-  rcases (PMF.mem_support_bind_iff _ _ _).mp hv with ⟨a, ha, hv'⟩
-  simp only [UnaryGadget.observe, PMF.mem_support_map_iff] at hv'
-  rcases hv' with ⟨tr, htr, rfl⟩
+  supp_cases hv [UnaryGadget.observe] with ⟨a, ha, tr, htr, rfl⟩
   simpa [GadgetTrace.observe, decode] using (hdec a tr htr).trans (decode_encodeSecret ha)
-
-private theorem advantage_unaryProbe_fullOut_eq_one {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, UnaryGadget (F n) (d n) (Wire n))
-    (n₀ : ℕ) [DecidableEq (F n₀)]
-    (hdec : ∀ a, ∀ tr ∈ ((G n₀).eval a).support, decode tr.output = decode a)
-    {s₀ s₁ : F n₀} (hne : s₀ ≠ s₁) :
-    let D : ProbeView (F n₀) (d := d n₀) (Wire := Wire n₀) ∅ Finset.univ → Bool :=
-      fun v => decide ((∑ i : Fin (d n₀ + 1), v.output ⟨i, Finset.mem_univ i⟩) = s₀)
-    Game.advantage (unaryProbeRealGame G (unaryProbePointAdv n₀ ∅ Finset.univ s₀ D) n₀)
-      (unaryProbeRealGame G (unaryProbePointAdv n₀ ∅ Finset.univ s₁ D) n₀) = 1 := by
-  intro D
-  have h0 := unaryProbeRealGame_eq_pure_of_recover G n₀ ∅ Finset.univ _
-    (unaryProbe_fullOut_recover G n₀ hdec) s₀ s₀
-  have h1 := unaryProbeRealGame_eq_pure_of_recover G n₀ ∅ Finset.univ _
-    (unaryProbe_fullOut_recover G n₀ hdec) s₁ s₀
-  simp [D, h0, h1, hne.symm, Game.advantage_pure_false, Game.succProbability]
 
 /-- Sharpness at `d + 1` output probes (unary): refutes any simulator with `ε n₀ r₀ < 2⁻¹`. -/
 theorem not_indistinguishableWithin_unaryProbe_fullOut {F Wire : ℕ → Type*} {d : ℕ → ℕ}
@@ -817,9 +760,11 @@ theorem not_indistinguishableWithin_unaryProbe_fullOut {F Wire : ℕ → Type*} 
   classical
   refine not_indistinguishableWithin_unaryProbe_pointAdv G Within ε ∅ Finset.univ s₀ s₁ _
     (hWithin _ (by simp [unaryProbePointAdv]) (by simp [unaryProbePointAdv]))
-    (hWithin _ (by simp [unaryProbePointAdv]) (by simp [unaryProbePointAdv]))
-    (by rw [advantage_unaryProbe_fullOut_eq_one G n₀ hdec hne]
-        exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num))
+    (hWithin _ (by simp [unaryProbePointAdv]) (by simp [unaryProbePointAdv])) <| by
+    rw [unaryProbeRealGame_pointAdv, unaryProbeRealGame_pointAdv,
+      advantage_map_decide_eq_one hne (unaryProbe_fullOut_recover G n₀ hdec s₀)
+        (unaryProbe_fullOut_recover G n₀ hdec s₁)]
+    exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num)
 
 /-- No `ε n₀ r₀ < 1` `Game.SuccWithin` bound holds when `d n₀ + 1` output shares may be probed. -/
 theorem not_succWithin_unaryProbeGuess_fullOut {F Wire : ℕ → Type*} {d : ℕ → ℕ}
@@ -830,11 +775,14 @@ theorem not_succWithin_unaryProbeGuess_fullOut {F Wire : ℕ → Type*} {d : ℕ
     (hWithin : ∀ adv, adv.intProbes n₀ = ∅ → adv.outProbes n₀ = Finset.univ → Within n₀ r₀ adv)
     (hdec : ∀ a, ∀ tr ∈ ((G n₀).eval a).support, decode tr.output = decode a)
     (hε : ε n₀ r₀ < 1) : ¬ Game.SuccWithin (unaryProbeGuessGame G) Within ε :=
-  Game.SuccWithin.not_of_lt n₀ r₀ (unaryProbeGuessPointAdv n₀ ∅ Finset.univ _)
-    (hWithin _ (by simp [unaryProbeGuessPointAdv]) (by simp [unaryProbeGuessPointAdv]))
-    (by rw [unaryProbeGuess_succ_of_recover G n₀ ∅ Finset.univ _
-          (unaryProbe_fullOut_recover G n₀ hdec)]
-        exact hε)
+  Game.SuccWithin.not_of_lt n₀ r₀
+    (unaryProbeGuessPointAdv n₀ ∅ Finset.univ
+      fun v => ∑ i : Fin (d n₀ + 1), v.output ⟨i, Finset.mem_univ i⟩)
+    (hWithin _ (by simp [unaryProbeGuessPointAdv]) (by simp [unaryProbeGuessPointAdv])) <| by
+    rw [unaryProbeGuessGame_pointAdv, Game.succProbability_eq_one_of_support fun _ hb => by
+      supp_cases hb with ⟨s, v, hv, rfl⟩
+      simp [unaryProbe_fullOut_recover G n₀ hdec s v (by simpa using hv)]]
+    exact hε
 
 private theorem binaryProbe_fullOut_sum {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, BinaryGadget (F n) (d n) (Wire n))
@@ -844,30 +792,9 @@ private theorem binaryProbe_fullOut_sum {F Wire : ℕ → Type*} {d : ℕ → �
     (hv : v ∈ ((encodeSecret (d n₀) s₁).bind fun a =>
       (encodeSecret (d n₀) s₂).bind ((G n₀).observe ∅ Finset.univ a)).support) :
     (∑ i : Fin (d n₀ + 1), v.output ⟨i, Finset.mem_univ i⟩) = op s₁ s₂ := by
-  supp_cases hv with ⟨a, ha, b, hb, hv''⟩
-  simp only [BinaryGadget.observe, PMF.mem_support_map_iff] at hv''
-  rcases hv'' with ⟨tr, htr, rfl⟩
+  supp_cases hv [BinaryGadget.observe] with ⟨a, ha, b, hb, tr, htr, rfl⟩
   simpa [GadgetTrace.observe, decode] using
     (hdec a b tr htr).trans (by rw [decode_encodeSecret ha, decode_encodeSecret hb])
-
-private theorem advantage_binaryProbe_fullOut_eq_one {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, BinaryGadget (F n) (d n) (Wire n))
-    (n₀ : ℕ) [DecidableEq (F n₀)] (op : F n₀ → F n₀ → F n₀)
-    (hdec : ∀ a b, ∀ tr ∈ ((G n₀).eval a b).support, decode tr.output = op (decode a) (decode b))
-    {s₀ s₁ s₂ : F n₀} (hne : op s₀ s₂ ≠ op s₁ s₂) :
-    let D : ProbeView (F n₀) (d := d n₀) (Wire := Wire n₀) ∅ Finset.univ → Bool :=
-      fun v => decide ((∑ i : Fin (d n₀ + 1), v.output ⟨i, Finset.mem_univ i⟩) = op s₀ s₂)
-    Game.advantage (binaryProbeRealGame G (binaryProbePointAdv n₀ ∅ Finset.univ s₀ s₂ D) n₀)
-      (binaryProbeRealGame G (binaryProbePointAdv n₀ ∅ Finset.univ s₁ s₂ D) n₀) = 1 := by
-  intro D
-  have hreal : ∀ t, binaryProbeRealGame G (binaryProbePointAdv n₀ ∅ Finset.univ t s₂ D) n₀ =
-      PMF.pure (decide (op t s₂ = op s₀ s₂)) := fun t => by
-    rw [binaryProbeRealGame_pointAdv, ← PMF.bind_pure_comp]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _
-      (fun _ => PMF.pure (decide (op t s₂ = op s₀ s₂))) fun v hv => ?_).trans
-      (PMF.bind_const _ _)
-    simp [D, binaryProbe_fullOut_sum G n₀ op hdec t s₂ v hv]
-  simp [hreal s₀, hreal s₁, hne.symm, Game.advantage_pure_false, Game.succProbability]
 
 /-- Sharpness at `d + 1` output probes (binary): refutes any simulator with `ε n₀ r₀ < 2⁻¹`. -/
 theorem not_indistinguishableWithin_binaryProbe_fullOut {F Wire : ℕ → Type*} {d : ℕ → ℕ}
@@ -884,9 +811,11 @@ theorem not_indistinguishableWithin_binaryProbe_fullOut {F Wire : ℕ → Type*}
   classical
   refine not_indistinguishableWithin_binaryProbe_pointAdv G Within ε ∅ Finset.univ s₀ s₁ s₂ _
     (hWithin _ (by simp [binaryProbePointAdv]) (by simp [binaryProbePointAdv]))
-    (hWithin _ (by simp [binaryProbePointAdv]) (by simp [binaryProbePointAdv]))
-    (by rw [advantage_binaryProbe_fullOut_eq_one G n₀ op hdec hne]
-        exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num))
+    (hWithin _ (by simp [binaryProbePointAdv]) (by simp [binaryProbePointAdv])) <| by
+    rw [binaryProbeRealGame_pointAdv, binaryProbeRealGame_pointAdv,
+      advantage_map_decide_eq_one hne (binaryProbe_fullOut_sum G n₀ op hdec s₀ s₂)
+        (binaryProbe_fullOut_sum G n₀ op hdec s₁ s₂)]
+    exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num)
 
 /-- No `ε n₀ r₀ < 1` `Game.SuccWithin` bound holds for `binaryProbeGuessGame` at `d + 1` output
 probes. -/
@@ -916,28 +845,8 @@ private theorem unaryProbe_fullIn_recover {F Wire : ℕ → Type*} {d : ℕ → 
       ((G n₀).observe (Finset.univ.image inWire) ∅)).support) :
     (∑ i : Fin (d n₀ + 1),
       v.internal ⟨inWire i, Finset.mem_image_of_mem inWire (Finset.mem_univ i)⟩) = s := by
-  rcases (PMF.mem_support_bind_iff _ _ _).mp hv with ⟨a, ha, hv'⟩
-  simp only [UnaryGadget.observe, PMF.mem_support_map_iff] at hv'
-  rcases hv' with ⟨tr, htr, rfl⟩
+  supp_cases hv [UnaryGadget.observe] with ⟨a, ha, tr, htr, rfl⟩
   simpa [GadgetTrace.observe, hin a tr htr, decode] using decode_encodeSecret ha
-
-private theorem advantage_unaryProbe_fullIn_eq_one {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, UnaryGadget (F n) (d n) (Wire n))
-    (n₀ : ℕ) [DecidableEq (Wire n₀)] [DecidableEq (F n₀)] (inWire : Fin (d n₀ + 1) → Wire n₀)
-    (hin : ∀ a, ∀ tr ∈ ((G n₀).eval a).support, ∀ i, tr.wires (inWire i) = a i)
-    {s₀ s₁ : F n₀} (hne : s₀ ≠ s₁) :
-    let O_int := Finset.univ.image inWire
-    let D : ProbeView (F n₀) (d := d n₀) (Wire := Wire n₀) O_int ∅ → Bool := fun v => decide
-      ((∑ i : Fin (d n₀ + 1),
-        v.internal ⟨inWire i, Finset.mem_image_of_mem inWire (Finset.mem_univ i)⟩) = s₀)
-    Game.advantage (unaryProbeRealGame G (unaryProbePointAdv n₀ O_int ∅ s₀ D) n₀)
-      (unaryProbeRealGame G (unaryProbePointAdv n₀ O_int ∅ s₁ D) n₀) = 1 := by
-  intro O_int D
-  have h0 := unaryProbeRealGame_eq_pure_of_recover G n₀ O_int ∅ _
-    (unaryProbe_fullIn_recover G n₀ inWire hin) s₀ s₀
-  have h1 := unaryProbeRealGame_eq_pure_of_recover G n₀ O_int ∅ _
-    (unaryProbe_fullIn_recover G n₀ inWire hin) s₁ s₀
-  simp [D, h0, h1, hne.symm, Game.advantage_pure_false, Game.succProbability]
 
 /-- Sharpness at `d + 1` internal probes (`O_out = ∅`, unary): refutes any simulator with
 `ε n₀ r₀ < 2⁻¹`. -/
@@ -956,9 +865,11 @@ theorem not_indistinguishableWithin_unaryProbe_fullIn {F Wire : ℕ → Type*} {
   classical
   refine not_indistinguishableWithin_unaryProbe_pointAdv G Within ε (Finset.univ.image inWire) ∅
     s₀ s₁ _ (hWithin _ (by simp [unaryProbePointAdv]) (by simp [unaryProbePointAdv]))
-    (hWithin _ (by simp [unaryProbePointAdv]) (by simp [unaryProbePointAdv]))
-    (by rw [advantage_unaryProbe_fullIn_eq_one G n₀ inWire hin hne]
-        exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num))
+    (hWithin _ (by simp [unaryProbePointAdv]) (by simp [unaryProbePointAdv])) <| by
+    rw [unaryProbeRealGame_pointAdv, unaryProbeRealGame_pointAdv,
+      advantage_map_decide_eq_one hne (unaryProbe_fullIn_recover G n₀ inWire hin s₀)
+        (unaryProbe_fullIn_recover G n₀ inWire hin s₁)]
+    exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num)
 
 private theorem binaryProbe_fullIn_recover {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, BinaryGadget (F n) (d n) (Wire n))
@@ -969,28 +880,8 @@ private theorem binaryProbe_fullIn_recover {F Wire : ℕ → Type*} {d : ℕ →
       (encodeSecret (d n₀) s₂).bind ((G n₀).observe (Finset.univ.image inWire) ∅ a)).support) :
     (∑ i : Fin (d n₀ + 1),
       v.internal ⟨inWire i, Finset.mem_image_of_mem inWire (Finset.mem_univ i)⟩) = s₁ := by
-  supp_cases hv with ⟨a, ha, b, _, hv''⟩
-  simp only [BinaryGadget.observe, PMF.mem_support_map_iff] at hv''
-  rcases hv'' with ⟨tr, htr, rfl⟩
+  supp_cases hv [BinaryGadget.observe] with ⟨a, ha, b, _, tr, htr, rfl⟩
   simpa [GadgetTrace.observe, hin a b tr htr, decode] using decode_encodeSecret ha
-
-private theorem advantage_binaryProbe_fullIn_eq_one {F Wire : ℕ → Type*} {d : ℕ → ℕ}
-    [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] (G : ∀ n, BinaryGadget (F n) (d n) (Wire n))
-    (n₀ : ℕ) [DecidableEq (Wire n₀)] [DecidableEq (F n₀)] (inWire : Fin (d n₀ + 1) → Wire n₀)
-    (hin : ∀ a b, ∀ tr ∈ ((G n₀).eval a b).support, ∀ i, tr.wires (inWire i) = a i)
-    {s₀ s₁ s₂ : F n₀} (hne : s₀ ≠ s₁) :
-    let O_int := Finset.univ.image inWire
-    let D : ProbeView (F n₀) (d := d n₀) (Wire := Wire n₀) O_int ∅ → Bool := fun v => decide
-      ((∑ i : Fin (d n₀ + 1),
-        v.internal ⟨inWire i, Finset.mem_image_of_mem inWire (Finset.mem_univ i)⟩) = s₀)
-    Game.advantage (binaryProbeRealGame G (binaryProbePointAdv n₀ O_int ∅ s₀ s₂ D) n₀)
-      (binaryProbeRealGame G (binaryProbePointAdv n₀ O_int ∅ s₁ s₂ D) n₀) = 1 := by
-  intro O_int D
-  have h0 := binaryProbeRealGame_eq_pure_of_recover G n₀ O_int ∅ s₂ _
-    (binaryProbe_fullIn_recover G n₀ inWire hin · s₂) s₀ s₀
-  have h1 := binaryProbeRealGame_eq_pure_of_recover G n₀ O_int ∅ s₂ _
-    (binaryProbe_fullIn_recover G n₀ inWire hin · s₂) s₁ s₀
-  simp [D, h0, h1, hne.symm, Game.advantage_pure_false, Game.succProbability]
 
 /-- Sharpness at `d + 1` internal probes (`O_out = ∅`, binary): refutes any simulator with
 `ε n₀ r₀ < 2⁻¹`. -/
@@ -1009,9 +900,11 @@ theorem not_indistinguishableWithin_binaryProbe_fullIn {F Wire : ℕ → Type*} 
   classical
   refine not_indistinguishableWithin_binaryProbe_pointAdv G Within ε (Finset.univ.image inWire) ∅
     s₀ s₁ 0 _ (hWithin _ (by simp [binaryProbePointAdv]) (by simp [binaryProbePointAdv]))
-    (hWithin _ (by simp [binaryProbePointAdv]) (by simp [binaryProbePointAdv]))
-    (by rw [advantage_binaryProbe_fullIn_eq_one G n₀ inWire hin hne]
-        exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num))
+    (hWithin _ (by simp [binaryProbePointAdv]) (by simp [binaryProbePointAdv])) <| by
+    rw [binaryProbeRealGame_pointAdv, binaryProbeRealGame_pointAdv,
+      advantage_map_decide_eq_one hne (binaryProbe_fullIn_recover G n₀ inWire hin s₀ 0)
+        (binaryProbe_fullIn_recover G n₀ inWire hin s₁ 0)]
+    exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num)
 
 private theorem advantage_brokenMul_probe_eq_one (F : ℕ → Type*)
     [∀ n, CommRing (F n)] [∀ n, Fintype (F n)] [∀ n, DecidableEq (F n)] {d : ℕ → ℕ}
@@ -1062,11 +955,7 @@ theorem not_succWithin_brokenMulGuess (F : ℕ → Type*)
     (hWithin _ (by simp [binaryProbeGuessPointAdv]) (by simp [binaryProbeGuessPointAdv])) ?_
   rw [binaryProbeGuess_succ_of_recover (fun n => brokenMul (F n) (d n)) n₀
       {BrokenMulWire.unmaskedProd} ∅ 1 _ fun _ _ hv => by
-        supp_cases hv with ⟨a, ha, b, hb, hv''⟩
-        simp only [BinaryGadget.observe, PMF.mem_support_map_iff] at hv''
-        rcases hv'' with ⟨tr, htr, rfl⟩
-        simp only [brokenMul, PMF.mem_support_map_iff] at htr
-        rcases htr with ⟨out, _, rfl⟩
+        supp_cases hv [BinaryGadget.observe, brokenMul] with ⟨a, ha, b, hb, _, ⟨_, _, rfl⟩, rfl⟩
         simp [GadgetTrace.observe, decode_encodeSecret ha, decode_encodeSecret hb]]
   exact hε
 
@@ -1111,20 +1000,16 @@ theorem not_indistinguishableWithin_idGadget_tSNI (F : ℕ → Type*) [∀ n, No
       (selI n₀ (if hm : n₀ = n₀ then ∅ else ∅)
         (if hm : n₀ = n₀ then {0} else ∅)).restrict (fun _ => a₁) from funext fun i =>
       absurd (Finset.card_pos.mpr ⟨i.val, by simpa only [↓reduceDIte] using i.property⟩) (by omega)]
-  have hreal0 : unarySharingRealGame (fun n => idGadget (F n) (d n)) (mkAdv a₀) n₀ =
-      PMF.pure true := by
-    simp [unarySharingRealGame, mkAdv, unarySharingPointAdv, idGadget, UnaryGadget.observe,
-      GadgetTrace.observe, pointProbeCast, D, Finset.restrict]
-  have hreal1 : unarySharingRealGame (fun n => idGadget (F n) (d n)) (mkAdv a₁) n₀ =
-      PMF.pure false := by
-    simp [unarySharingRealGame, mkAdv, unarySharingPointAdv, idGadget, UnaryGadget.observe,
-      GadgetTrace.observe, pointProbeCast, D, Finset.restrict, hne.symm]
-  exact not_indistinguishableWithin_of_agreeing_ideal
+  refine not_indistinguishableWithin_of_agreeing_ideal
     (hWithin _ (by simp [mkAdv, unarySharingPointAdv]) (by simp [mkAdv, unarySharingPointAdv]))
     (hWithin _ (by simp [mkAdv, unarySharingPointAdv]) (by simp [mkAdv, unarySharingPointAdv]))
-    hid (by rw [hreal0, hreal1, Game.advantage_pure_false, Game.succProbability]
-            simp only [PMF.pure_apply, ↓reduceIte, ENNReal.toNNReal_one]
-            exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num)) hsim
+    hid ?_ hsim
+  rw [Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (by simp [unarySharingRealGame, mkAdv, unarySharingPointAdv, idGadget, UnaryGadget.observe,
+      GadgetTrace.observe, pointProbeCast, D, Finset.restrict])
+    (by simp [unarySharingRealGame, mkAdv, unarySharingPointAdv, idGadget, UnaryGadget.observe,
+      GadgetTrace.observe, pointProbeCast, D, Finset.restrict, hne.symm])]
+  exact lt_of_lt_of_eq (add_lt_add hε hε) (by norm_num)
 
 private theorem fin_last_ne_zero {k : ℕ} (hk : 1 ≤ k) : Fin.last k ≠ (0 : Fin (k + 1)) := by
   intro h
@@ -1258,13 +1143,10 @@ private theorem iswMul_diag_zmod2_dist_on_one {k : ℕ} (hk : 1 ≤ k) :
     (((encodeSecret k (1 : ZMod 2)).bind
       ((iswMul (ZMod 2) k).diag.observe (diagBadProbes k) ∅)).map diagBadTest) =
       PMF.pure false := by
-  rw [← PMF.bind_pure_comp]
-  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false)
-    fun v hv => ?_).trans (PMF.bind_const _ _)
-  rcases (PMF.mem_support_bind_iff _ _ _).mp hv with ⟨a, ha, hv'⟩
-  simp only [UnaryGadget.observe, PMF.mem_support_map_iff] at hv'
-  rcases hv' with ⟨tr, htr, rfl⟩
-  rw [Function.comp_apply, diagBadTest_observe_iswMul a tr htr,
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun _ hb => ?_
+  supp_cases hb [UnaryGadget.observe] with ⟨_, ⟨a, ha, tr, htr, rfl⟩, rfl⟩
+  rw [diagBadTest_observe_iswMul a tr htr,
     diagBadTest_eq_false_on_one hk a (decode_encodeSecret ha)]
 
 /-- Exact `(2 ^ d)⁻¹` probing break on `(iswMul (ZMod 2) d).diag` using `≤ d` internal probes. -/
