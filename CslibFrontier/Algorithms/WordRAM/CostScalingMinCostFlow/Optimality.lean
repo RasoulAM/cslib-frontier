@@ -42,8 +42,10 @@ admissible-order structures used by the pure and Word-RAM cost-scaling solvers.
 * `Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.sum_resReducedCost_isResCycle`: telescoping sum
   of reduced costs around any residual cycle.
 * `Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.priceFixed_of_abs_reducedCost_gt`,
-  `epsOptimal_agree_of_abs_reducedCost_ge`, `sharpCycle_boundary_witness`: strongly polynomial
-  arc-fixing criteria and sharp `n`-cycle boundary witness ([Tardos1985]; [GoldbergTarjan1990]).
+  `epsOptimal_agree_of_abs_reducedCost_ge_add`, `epsOptimal_agree_of_abs_reducedCost_ge`,
+  `sharpCycle_boundary_witness`: strongly polynomial arc-fixing criteria and sharp `n`-cycle
+  boundary witness ([Tardos1985]; [GoldbergTarjan1990], MIT/LCS/TM-333 Section 4.2, Theorem 4.2
+  and Corollary 4.3).
 
 ## Implementation notes
 
@@ -194,6 +196,21 @@ variable {V : Type*}
   cost u v := ((Fintype.card V + 1 : ℕ) : ℤ) * M.cost u v
   balance := M.balance
 
+/-- `scaledNetwork M` preserves arc capacities. -/
+@[simp, scoped grind =] theorem scaledNetwork_cap [Fintype V] (M : CostNetwork V ℤ) :
+    (scaledNetwork M).cap = M.cap :=
+  rfl
+
+/-- `scaledNetwork M` preserves vertex supply balances. -/
+@[simp, scoped grind =] theorem scaledNetwork_balance [Fintype V] (M : CostNetwork V ℤ) :
+    (scaledNetwork M).balance = M.balance :=
+  rfl
+
+/-- `scaledNetwork M` scales every arc cost by `Fintype.card V + 1`. -/
+@[scoped grind =] theorem scaledNetwork_cost [Fintype V] (M : CostNetwork V ℤ) (u v : V) :
+    (scaledNetwork M).cost u v = ((Fintype.card V + 1 : ℕ) : ℤ) * M.cost u v :=
+  rfl
+
 /-- Reduced cost `M.cost u v + π u - π v` of directed arc `(u, v)`. -/
 @[expose] def reducedCost (M : CostNetwork V ℤ) (π : V → ℤ) (u v : V) : ℤ :=
   M.cost u v + π u - π v
@@ -201,6 +218,11 @@ variable {V : Type*}
 /-- Reduced cost `M.resCost a + π a.src - π a.dst` of a residual arc `a`. -/
 @[expose] def resReducedCost (M : CostNetwork V ℤ) (π : V → ℤ) (a : ResArc V) : ℤ :=
   M.resCost a + π a.src - π a.dst
+
+/-- The reduced cost of a forward residual arc `(u, v, true)` equals `reducedCost M π u v`. -/
+@[simp, scoped grind =] theorem resReducedCost_fwd (M : CostNetwork V ℤ) (π : V → ℤ) (u v : V) :
+    resReducedCost M π ⟨u, v, true⟩ = reducedCost M π u v :=
+  rfl
 
 /-- A feasible flow `f` is `ε`-optimal with respect to potentials `π` if every positive-capacity
 residual arc has reduced cost at least `-ε`. -/
@@ -266,8 +288,15 @@ on `(u, v)`. -/
 @[expose] def flipArc (a : ResArc V) : ResArc V :=
   ⟨a.dst, a.src, !a.isFwd⟩
 
+/-- Reversing a residual arc twice returns the original arc. -/
+@[simp, scoped grind =] theorem flipArc_flipArc (a : ResArc V) :
+    flipArc (flipArc a) = a := by
+  rcases a with ⟨u, v, b⟩
+  cases b <;> rfl
+
 /-- Reversing a residual arc negates its reduced cost. -/
-theorem resReducedCost_flipArc (M : CostNetwork V ℤ) (π : V → ℤ) (a : ResArc V) :
+@[simp, scoped grind =] theorem resReducedCost_flipArc (M : CostNetwork V ℤ) (π : V → ℤ)
+    (a : ResArc V) :
     resReducedCost M π (flipArc a) = -resReducedCost M π a := by
   rcases a with ⟨u, v, b⟩
   cases b
@@ -277,6 +306,13 @@ theorem resReducedCost_flipArc (M : CostNetwork V ℤ) (π : V → ℤ) (a : Res
   · simp only [flipArc, Bool.not_true, resReducedCost, CostNetwork.resCost, Bool.false_eq_true,
       ↓reduceIte]
     rw [neg_sub, sub_add_eq_sub_sub, sub_eq_add_neg (π v), add_comm (π v)]
+
+/-- The reduced cost of a backward residual arc `(u, v, false)` equals
+`-reducedCost M π v u`. -/
+@[simp, scoped grind =] theorem resReducedCost_bwd (M : CostNetwork V ℤ) (π : V → ℤ) (u v : V) :
+    resReducedCost M π ⟨u, v, false⟩ = -reducedCost M π v u := by
+  simpa only [flipArc, Bool.not_true, resReducedCost_fwd] using
+    resReducedCost_flipArc M π ⟨v, u, true⟩
 
 section ArcFixing
 
@@ -444,8 +480,7 @@ private theorem epsOptimal_arc_extreme_of_abs_gt {M : CostNetwork V ℤ}
     (reducedCost M π u v < 0 → f u v = M.cap u v) := by
   refine ⟨fun hpos => by_contra fun hne => ?_, fun hneg => by_contra fun hne => ?_⟩
   · have hle := hopt ⟨v, u, false⟩ (Nat.pos_of_ne_zero hne)
-    rw [show (⟨v, u, false⟩ : ResArc V) = flipArc ⟨u, v, true⟩ from rfl,
-      resReducedCost_flipArc] at hle
+    rw [resReducedCost_bwd] at hle
     exact not_lt_of_ge (neg_le_neg_iff.mp hle) (show ε < reducedCost M π u v from
       abs_of_pos hpos ▸ hε_lt)
   · have hle : -ε ≤ reducedCost M π u v :=
@@ -463,14 +498,11 @@ private theorem resReducedCost_first_of_flow_diff {M : CostNetwork V ℤ}
   · have hrc_pos : 0 < reducedCost M π u v := lt_of_not_ge fun hle =>
       (lt_or_eq_of_le hle).elim (fun hlt0 => Nat.not_lt_of_ge (hfcap hlt0 ▸ g.le_cap u v) hlt)
         fun h0 => not_lt_of_ge hε (by simpa only [h0, abs_zero] using hε_lt)
-    rw [abs_of_pos hrc_pos, show (⟨v, u, false⟩ : ResArc V) = flipArc ⟨u, v, true⟩ from rfl,
-      resReducedCost_flipArc]
-    rfl
+    rw [abs_of_pos hrc_pos, resReducedCost_bwd]
   · have hrc_neg : reducedCost M π u v < 0 := lt_of_not_ge fun hge =>
       (lt_or_eq_of_le hge).elim (fun hgt0 => Nat.not_lt_zero _ (hf0 hgt0 ▸ hgt_f))
         fun h0 => not_lt_of_ge hε (by simpa only [← h0, abs_zero] using hε_lt)
-    rw [abs_of_neg hrc_neg, neg_neg]
-    rfl
+    rw [abs_of_neg hrc_neg, neg_neg, resReducedCost_fwd]
 
 /-- **Exact strongly polynomial arc-fixing theorem** ([Tardos1985]; [GoldbergTarjan1990]):
 on any network with at least two vertices, if `(f, π)` is `ε`-optimal (`0 ≤ ε`) and
@@ -495,38 +527,54 @@ theorem priceFixed_of_abs_reducedCost_gt {M : CostNetwork V ℤ}
   exact ((CostNetwork.isMinCost_iff_not_exists_negCycle g).mp hg)
     ⟨a₀ :: rest, hcyc, hwc.trans_lt (sub_neg.mpr hgt)⟩
 
-/-- **Cross-phase `2nε` persistence theorem** ([GoldbergTarjan1990]):
-if `(f, π)` is `ε`-optimal (`0 < ε`), `(g, π')` is `ε'`-optimal (`ε' ≤ ε`), and
+/-- **Two-parameter `n(ε + ε')` arc-fixing theorem** ([GoldbergTarjan1990], MIT/LCS/TM-333
+Section 4.2, Theorem 4.2): if `(f, π)` is `ε`-optimal (`0 < ε`), `(g, π')` is `ε'`-optimal
+(`0 ≤ ε'`), and `|reducedCost M π u v| ≥ |V| * (ε + ε')`, then `g u v = f u v`, provided
+`2 ≤ |V| ∨ 0 < ε'`. The side condition excludes the degenerate `|V| = 1`, `ε' = 0` negative
+self-loop case where `|V| * (ε + ε') = ε` does not force `ε < |reducedCost M π u v|`. -/
+theorem epsOptimal_agree_of_abs_reducedCost_ge_add {M : CostNetwork V ℤ}
+    {f g : M.Flow} {π π' : V → ℤ} {ε ε' : ℤ} (hε : 0 < ε) (hε' : 0 ≤ ε')
+    (hcard : 2 ≤ Fintype.card V ∨ 0 < ε')
+    (hf : IsEpsOptimal M f π ε) (hg : IsEpsOptimal M g π' ε') {u v : V}
+    (hge : (Fintype.card V : ℤ) * (ε + ε') ≤ |reducedCost M π u v|) :
+    g u v = f u v := by
+  have hcard_pos : 1 ≤ Fintype.card V := Fintype.card_pos_iff.mpr ⟨u⟩
+  have hε_lt : ε < |reducedCost M π u v| := by
+    refine lt_of_lt_of_le ?_ hge
+    rcases hcard with h2 | hε'_pos
+    · have hmul : (2 : ℤ) * (ε + ε') ≤ (Fintype.card V : ℤ) * (ε + ε') :=
+        Int.mul_le_mul_of_nonneg_right (Int.ofNat_le.mpr h2) (by omega)
+      omega
+    · have hmul : (1 : ℤ) * (ε + ε') ≤ (Fintype.card V : ℤ) * (ε + ε') :=
+        Int.mul_le_mul_of_nonneg_right (Int.ofNat_le.mpr hcard_pos) (by omega)
+      omega
+  by_contra hne
+  obtain ⟨a₀, rest, hcyc, _, hfres, hcase⟩ := exists_resCycle_of_flow_diff hne
+  have hwc_ub := walkCost_le_of_epsOptimal_cycle hε.le hf hcyc hfres
+  have hwc_lb : -((Fintype.card V : ℤ) * ε') ≤ M.walkCost (a₀ :: rest) := by
+    have hlb := sum_resReducedCost_isResCycle M π' hcyc ▸
+      sum_ge_of_forall_mem (l := a₀ :: rest) (g := resReducedCost M π') (c := -ε')
+        fun b hb => hg b (Flow.pos_resCap_of_mem_isResCycle hcyc hb)
+    have hlen : ((a₀ :: rest).length : ℤ) * ε' ≤ (Fintype.card V : ℤ) * ε' :=
+      Int.mul_le_mul_of_nonneg_right (Int.ofNat_le.mpr (isResCycle_length_le_card hcyc)) hε'
+    rw [mul_neg] at hlb
+    exact (neg_le_neg hlen).trans hlb
+  rw [Int.ofNat_sub hcard_pos, Nat.cast_one,
+    resReducedCost_first_of_flow_diff hε.le hf hε_lt hcase, sub_mul, one_mul] at hwc_ub
+  rw [mul_add] at hge
+  omega
+
+/-- **Cross-phase `2nε` persistence theorem** ([GoldbergTarjan1990], MIT/LCS/TM-333 Section 4.2,
+Corollary 4.3): if `(f, π)` is `ε`-optimal (`0 < ε`), `(g, π')` is `ε'`-optimal (`ε' ≤ ε`), and
 `|reducedCost M π u v| ≥ 2 * |V| * ε`, then `g u v = f u v`. -/
 theorem epsOptimal_agree_of_abs_reducedCost_ge {M : CostNetwork V ℤ}
     {f g : M.Flow} {π π' : V → ℤ} {ε ε' : ℤ} (hε : 0 < ε) (hε'le : ε' ≤ ε)
     (hf : IsEpsOptimal M f π ε) (hg : IsEpsOptimal M g π' ε') {u v : V}
     (hge : 2 * (Fintype.card V : ℤ) * ε ≤ |reducedCost M π u v|) :
-    g u v = f u v := by
-  have hcard_pos : 1 ≤ Fintype.card V := Fintype.card_pos_iff.mpr ⟨u⟩
-  have hε_lt : ε < |reducedCost M π u v| := ((one_mul ε).symm.trans_lt
-    (Int.mul_lt_mul_of_pos_right (Int.ofNat_lt.mpr (Nat.lt_of_lt_of_le (Nat.le_of_ble_eq_true rfl)
-      (Nat.mul_le_mul_left 2 hcard_pos))) hε)).trans_le hge
-  by_contra hne
-  obtain ⟨a₀, rest, hcyc, _, hfres, hcase⟩ := exists_resCycle_of_flow_diff hne
-  have hwc_ub := walkCost_le_of_epsOptimal_cycle hε.le hf hcyc hfres
-  have hwc_lb : -(Fintype.card V : ℤ) * ε ≤ M.walkCost (a₀ :: rest) := by
-    have hlb := sum_resReducedCost_isResCycle M π' hcyc ▸
-      sum_ge_of_forall_mem (l := a₀ :: rest) (g := resReducedCost M π') (c := -ε')
-        fun b hb => hg b (Flow.pos_resCap_of_mem_isResCycle hcyc hb)
-    have h2 : -(Fintype.card V : ℤ) * ε ≤ ((a₀ :: rest).length : ℤ) * (-ε) := by
-      rw [neg_mul, mul_neg, neg_le_neg_iff]
-      exact Int.mul_le_mul_of_nonneg_right (Int.ofNat_le.mpr (isResCycle_length_le_card hcyc)) hε.le
-    exact h2.trans ((Int.mul_le_mul_of_nonneg_left (neg_le_neg hε'le)
-      (Int.natCast_nonneg _)).trans hlb)
-  rw [Int.ofNat_sub hcard_pos, Nat.cast_one, resReducedCost_first_of_flow_diff hε.le hf hε_lt hcase,
-    sub_mul, one_mul] at hwc_ub
-  have hcomb := neg_mul (Fintype.card V : ℤ) ε ▸ hwc_lb.trans hwc_ub
-  have h3 := Int.add_le_add_left hcomb |reducedCost M π u v|
-  rw [← sub_eq_add_neg, ← add_assoc, add_neg_cancel, zero_add] at h3
-  have hle := sub_le_iff_le_add'.mp h3
-  rw [← add_sub_assoc, ← two_mul, ← mul_assoc] at hle
-  exact not_lt_of_ge hge (hle.trans_lt (sub_lt_self _ hε))
+    g u v = f u v :=
+  epsOptimal_agree_of_abs_reducedCost_ge_add hε hε.le (Or.inr hε) hf
+    (fun a ha => (neg_le_neg hε'le).trans (hg a ha))
+    (by rw [← two_mul, mul_left_comm, ← mul_assoc]; exact hge)
 
 end ArcFixing
 
@@ -565,8 +613,7 @@ private theorem succ_mod_pred {n : ℕ} (hn : 2 ≤ n) (u : Fin n) :
     rw [hun, Nat.sub_add_cancel (by omega : 1 ≤ n), Nat.mod_self,
       Nat.zero_add, Nat.mod_eq_of_lt (by omega : n - 1 < n)]
 
-/-- The unit cycle flow on `sharpCycleNetwork n ε` satisfies flow conservation at every vertex. -/
-theorem sharpCycleUnitFlow_balance_eq (n : ℕ) (hn : 2 ≤ n) (v : Fin n) :
+private theorem sharpCycleUnitFlow_balance_eq (n : ℕ) (hn : 2 ≤ n) (v : Fin n) :
     (∑ w : Fin n, ((if w.val = (v.val + 1) % n then 1 else 0 : ℕ) : ℤ)) -
       (∑ u : Fin n, ((if v.val = (u.val + 1) % n then 1 else 0 : ℕ) : ℤ)) = 0 := by
   have hn0 : 0 < n := Nat.lt_of_lt_of_le (Nat.succ_pos 1) hn
@@ -587,10 +634,16 @@ theorem sharpCycleUnitFlow_balance_eq (n : ℕ) (hn : 2 ≤ n) (v : Fin n) :
   rw [hout, hin, sub_self]
 
 /-- Unit circulation around the cycle of `sharpCycleNetwork n ε`. -/
-@[expose] def sharpCycleUnitFlow (n : ℕ) (hn : 2 ≤ n) (ε : ℤ) : (sharpCycleNetwork n ε).Flow where
+def sharpCycleUnitFlow (n : ℕ) (hn : 2 ≤ n) (ε : ℤ) : (sharpCycleNetwork n ε).Flow where
   toFun u v := if v.val = (u.val + 1) % n then 1 else 0
   le_cap _ _ := le_rfl
   balance_eq := sharpCycleUnitFlow_balance_eq n hn
+
+/-- Flow value of `sharpCycleUnitFlow n hn ε` on arc `(u, v)`. -/
+@[simp, scoped grind =] theorem sharpCycleUnitFlow_apply (n : ℕ) (hn : 2 ≤ n) (ε : ℤ)
+    (u v : Fin n) :
+    sharpCycleUnitFlow n hn ε u v = if v.val = (u.val + 1) % n then 1 else 0 := by
+  simp [sharpCycleUnitFlow]
 
 private def sharpCyclePotential (n : ℕ) (ε : ℤ) (v : Fin n) : ℤ :=
   if v.val = 0 then 0 else ((n - v.val : ℕ) : ℤ) * ε
@@ -666,8 +719,7 @@ theorem sharpCycle_boundary_witness (n : ℕ) (hn : 2 ≤ n) (ε : ℤ) (hε : 0
       · exact le_rfl
   · simp only [reducedCost, sharpCycleNetwork, hv1, ↓reduceIte, add_zero, sub_zero]
     exact abs_of_nonneg hnn
-  · change (if (1 : ℕ) = (0 + 1) % n then 1 else 0) ≠ 0
-    rw [hv1, ite_eq_left rfl]
+  · rw [sharpCycleUnitFlow_apply, hv1, ite_eq_left rfl]
     exact Nat.one_ne_zero
 
 end SharpCycle
@@ -735,6 +787,23 @@ structure RefineState {n : ℕ} (M : CostNetwork (Fin n) ℤ) where
 /-- View a feasible `CostNetwork.Flow` as a `Pseudoflow`. -/
 @[expose] def ofFlow {n : ℕ} {M : CostNetwork (Fin n) ℤ} (f : M.Flow) : Pseudoflow M :=
   ⟨f.toFun, f.le_cap⟩
+
+/-- The underlying flow matrix of `ofFlow f` equals `f.toFun`. -/
+@[simp, scoped grind =] theorem ofFlow_toFun {n : ℕ} {M : CostNetwork (Fin n) ℤ} (f : M.Flow) :
+    (ofFlow f).toFun = f.toFun :=
+  rfl
+
+/-- Residual capacities of `ofFlow f` coincide with `f.resCap`. -/
+@[simp, scoped grind =] theorem ofFlow_resCap {n : ℕ} {M : CostNetwork (Fin n) ℤ} (f : M.Flow)
+    (a : ResArc (Fin n)) :
+    (ofFlow f).resCap a = f.resCap a :=
+  rfl
+
+/-- Every feasible flow viewed as a pseudoflow has zero excess at every vertex. -/
+@[simp, scoped grind =] theorem ofFlow_excess {n : ℕ} {M : CostNetwork (Fin n) ℤ} (f : M.Flow)
+    (v : Fin n) :
+    (ofFlow f).excess v = 0 := by
+  rw [Pseudoflow.excess, ofFlow_toFun, ← f.balance_eq v, sub_add_cancel, sub_self]
 
 end PseudoflowTypes
 

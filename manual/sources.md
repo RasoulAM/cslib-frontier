@@ -5866,7 +5866,7 @@ Credited as background for decomposing bounded-degree graph coloring into `Δ` o
 Andrew V. Goldberg and Robert E. Tarjan.
 "Finding Minimum-Cost Circulations by Successive Approximation."
 *Mathematics of Operations Research* 15(3), 430–466, 1990 (bibliography key `GoldbergTarjan1990`). https://doi.org/10.1287/moor.15.3.430 ; open-access MIT Laboratory for Computer Science technical report `MIT/LCS/TM-333` (July 1987) https://publications.csail.mit.edu/lcs/pubs/pdf/MIT-LCS-TM-333.pdf . Checked firsthand on 2026-12-11 UTC against the 55-page scanned technical report `MIT/LCS/TM-333` (SHA-256 `2430f2004473efbebf0f5dc8e284fb7559ff05b8e1b2c54b25cc73cb440cda4d`; the paywalled *Mathematics of Operations Research* journal pagination was not inspected separately): Section 2.2 Theorems 2.1–2.3 (printed pp. 7–8 / PDF pp. 9–10, negative-cycle and complementary-slackness characterizations, `ε`-optimality, and exact optimality for integer costs when `ε < 1/n`), Section 4.1 Theorem 4.1 (printed pp. 13–14 / PDF pp. 15–16, `O(log(nC))` factor-of-2 cost-scaling iterations of `refine`), Section 4.2 Theorem 4.2 and Corollary 4.3 (printed p. 16 / PDF p. 18, reduced-cost arc-fixing at `n(ε + ε')` and `2nε`, crediting Tardos [50] for the `ε' = 0` case), Section 5 Theorem 5.4 and Lemmas 5.8–5.9 (printed pp. 21–23 / PDF pp. 23–25, correctness of `refine`, per-vertex price change `< 3nε`, and `≤ 3n(n - 1)` total relabelings), and Section 6.2 Theorem 6.5 with the first-active variant (printed pp. 27–28 / PDF pp. 29–30, `O(n³)` per phase and `O(n³ log(nC))` weakly polynomial bound).
-Cited in [`CostScalingMinCostFlow.lean`](../CslibFrontier/Algorithms/WordRAM/CostScalingMinCostFlow.lean) and [`CslibFrontierResults/Entries/CostScalingMinCostFlow.lean`](../CslibFrontierResults/Entries/CostScalingMinCostFlow.lean) for deterministic integer cost-scaling minimum-cost flow (`O(n³ log(n(C + 1) + 2))` Word-RAM bound) and reduced-cost arc fixing.
+Cited in [`CostScalingMinCostFlow.lean`](../CslibFrontier/Algorithms/WordRAM/CostScalingMinCostFlow.lean), [`Optimality.lean`](../CslibFrontier/Algorithms/WordRAM/CostScalingMinCostFlow/Optimality.lean), and [`CslibFrontierResults/Entries/CostScalingMinCostFlow.lean`](../CslibFrontierResults/Entries/CostScalingMinCostFlow.lean) for deterministic integer cost-scaling minimum-cost flow (`O(n³ log(n(C + 1) + 2))` Word-RAM bound) and reduced-cost arc fixing (Theorem 4.2 at `n(ε + ε')` under `2 ≤ |V| ∨ 0 < ε'`, sharpened `ε' = 0` bound `> (n - 1)ε`, and Corollary 4.3 at `2nε`).
 
 <a id="goldbergtarjan88"></a>
 ## goldbergtarjan88
@@ -7992,6 +7992,14 @@ Steven L. Kleiman and Dan Laksov.
 "Schubert Calculus."
 *The American Mathematical Monthly* 79(10), 1061–1082, 1972 (bibliography key `KleimanLaksov1972`). https://doi.org/10.1080/00029890.1972.11993188 . Bibliographic metadata checked via bibliographic records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
 Cited at topic level in [PluckerEmbeddingAndGrassmannian.lean](../CslibFrontier/Foundations/AlgebraicGeometry/PluckerEmbeddingAndGrassmannian.lean) for exterior-algebra Grassmannians and Plücker relations.
+
+<a id="klein1967"></a>
+## klein1967
+
+Morton Klein.
+"A Primal Method for Minimal Cost Flows with Applications to the Assignment and Transportation Problems."
+*Management Science* 14(3), 205-220, 1967 (bibliography key `Klein1967`). https://doi.org/10.1287/mnsc.14.3.205 . Bibliographic metadata only (`references.bib`); the paywalled full text was not inspected locally in this pass and no internal section or theorem locators are claimed.
+Cited as historical attribution for the negative-cycle minimum-cost flow optimality criterion in [`MinCostFlow.lean`](../CslibFrontier/Algorithms/Lean/MaxFlow/MinCostFlow.lean), [`CostScalingMinCostFlow.lean`](../CslibFrontier/Algorithms/WordRAM/CostScalingMinCostFlow.lean), [`Optimality.lean`](../CslibFrontier/Algorithms/WordRAM/CostScalingMinCostFlow/Optimality.lean), and [`Solver.lean`](../CslibFrontier/Algorithms/WordRAM/CostScalingMinCostFlow/Solver.lean) (formal proofs rest on [schrijver03](#schrijver03), Chapter 12, Section 12.2).
 
 <a id="klein2000"></a>
 ## klein2000
