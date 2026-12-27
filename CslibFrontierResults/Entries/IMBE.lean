@@ -16,6 +16,7 @@ import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ErrorCorrection
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Frame
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.FrameRepeat
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Pitch
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.PitchRefinement
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.PitchTracking
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Prediction
 
@@ -91,6 +92,47 @@ register_result "imbe-pitch-tracking" where
     flow charts; the text has quotients, which is the same for positive errors. How the error \
     function is computed from the speech, the refinement of the estimate and the running time are \
     not included."
+
+register_result "imbe-pitch-refinement" where
+  title := "Pitch refinement in the Project 25 IMBE encoder"
+  topic := "signal processing"
+  original := true
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "The pitch refinement, equations (24) to (30) and Flow Chart 12",
+      locator := "Section 5.1.5, pp. 16-17; Annex K, pp. 117-118" }
+  ]
+  theorems := [
+    Cslib.IMBE.encodePitch_refinedPitch_le,
+    Cslib.IMBE.refinementError_refinedPitch_eq_zero
+  ]
+  corollaries := [
+    Cslib.IMBE.exists_refinedPitch_eq,
+    Cslib.IMBE.period_refinementCandidate_mem_Icc,
+    Cslib.IMBE.abs_period_refinementCandidate_sub_le,
+    Cslib.IMBE.lastBin_mem_Icc,
+    Cslib.IMBE.refinementError_synthetic
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked the \
+    definitions, the statements and the entry against the page images of the standard, also by a \
+    simulation of the candidates: in full at commit efd5a8a7339c, and the later changes at \
+    commit 73954935b53f. Records: \
+    https://github.com/cslib-community/cslib-frontier/pull/23468#issuecomment-8129320061 and \
+    https://github.com/cslib-community/cslib-frontier/pull/23468#issuecomment-8129331402"
+  scope := "The standard gives the algorithm; the theorems are not in it. The spectrum is any \
+    sequence of complex numbers and the initial estimate any of the 203 periods of the standard. \
+    The first theorem says that the refined frequency has one of the 208 valid codes. The second \
+    says that if the spectrum is harmonic for one of the ten candidates, with any amplitudes, the \
+    refined frequency has the error zero; it need not be that candidate. The window is \
+    nonnegative, not zero and supported on 221 samples. The corollaries say that the refined \
+    frequency is the candidate with the least error, and the one with the shortest period among \
+    several, that the periods of all candidates are between 19.875 and 123.125 samples and within \
+    9/8 samples of the initial estimate, that the sum of the error ends between the bins 99 and \
+    117, and that a harmonic spectrum has the error zero at its own frequency. Speech is not \
+    exactly harmonic, and nothing is claimed about the accuracy of the pitch for it. Rounding and \
+    the running time are not included."
 
 register_result "imbe-spectral-amplitudes" where
   title := "The coder of the spectral amplitudes in the Project 25 IMBE vocoder"

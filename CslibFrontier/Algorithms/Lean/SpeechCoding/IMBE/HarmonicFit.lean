@@ -247,6 +247,13 @@ theorem eq_amplitude_of_fitError_le {a : ℕ → ℂ}
     (sum_congr rfl fun k _ => by simp; ring) ha) (sum_nonneg hn)) l hl
   simpa [hpos.ne', sub_eq_zero] using h
 
+/-- The amplitudes of a synthetic spectrum are the ones that it was made with. -/
+theorem amplitude_synthetic (a : ℕ → ℂ) {l : ℕ}
+    (hpos : 0 < ∑ m ∈ bins ω l (l + 1), ‖shape w ω l m‖ ^ 2) :
+    amplitude w ω (synthetic w ω a) l = a l := by
+  refine (eq_amplitude_of_fitError_le (p := l) (q := l + 1) ?_ (by simp) hpos).symm
+  simpa [fitError] using sum_nonneg fun _ _ => sq_nonneg _
+
 /-- **The amplitudes of the standard are the only optimal ones**, for a nonnegative window of 221
 samples and bands that are at least one bin wide. -/
 theorem eq_amplitude_of_window_nonneg (h0 : ∀ n, 0 ≤ w n) (hw : w ≠ 0)
