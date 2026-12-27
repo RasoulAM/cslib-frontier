@@ -12,8 +12,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.In
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 public import CslibFrontier.Foundations.BooleanAnalysis.SparseEquations
-public import CslibFrontier.Foundations.Data.Polynomial.CoeffList
-import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
+public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.Jet
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
@@ -69,6 +68,7 @@ public section
 namespace Cslib
 
 open Polynomial Turing.MultiTapeTM
+open ForMathlib.Polynomial.CoeffList (mulJet truncJet)
 
 /-! ### Coefficient `ℓ₁`-norms and shared encoding-length bounds -/
 
@@ -157,16 +157,16 @@ theorem polyNorm1_take_reverse_le_two_pow_encList (l : List ℤ) (i : ℕ) :
 
 /-- The `k`-th Cauchy-product coefficient `∑_{i ≤ k} p_i q_{k - i}`. -/
 @[expose] def cauchyCoeff (p q : List ℤ) (k : ℕ) : ℤ :=
-  ((List.range (k + 1)).map fun i => p.getD i 0 * q.getD (k - i) 0).sum
+  ForMathlib.Polynomial.CoeffList.cauchyCoeff p q k
 
 /-- 1D truncated `z`-jet Cauchy product `(u · v) mod z^J` of length `J`. -/
-@[expose] def mulZJet (J : ℕ) (u v : List ℤ) : List ℤ := (List.range J).map (cauchyCoeff u v)
+@[expose] def mulZJet (J : ℕ) (u v : List ℤ) : List ℤ := mulJet J u v
 
 /-- Multiplication of univariate integer polynomials represented by low-first coefficient lists. -/
 @[expose] def polyMul (p q : List ℤ) : List ℤ := mulZJet (p.length + q.length) p q
 
 /-- Truncate or zero-pad a 1D integer `z`-jet to length `J`. -/
-@[expose] def truncZJet (J : ℕ) (u : List ℤ) : List ℤ := (List.range J).map fun j => u.getD j 0
+@[expose] def truncZJet (J : ℕ) (u : List ℤ) : List ℤ := truncJet J u
 
 /-- 1D truncated `z`-jet power `u^s mod z^J` of length `J`. -/
 @[expose] def powZJet (J : ℕ) (u : List ℤ) (s : ℕ) : List ℤ := (mulZJet J u)^[s] (truncZJet J [1])
@@ -213,12 +213,6 @@ theorem getD_truncZJet_of_lt {J j : ℕ} (hj : j < J) (u : List ℤ) :
     (truncZJet J u).getD j 0 = u.getD j 0 :=
   List.getD_map_range _ 0 hj
 
-private lemma coeff_ofCoeffList_mul_eq {R : Type*} [Semiring R] (p q : List R) (k : ℕ) :
-    (ofCoeffList p * ofCoeffList q).coeff k =
-      ((List.range (k + 1)).map fun i => p.getD i 0 * q.getD (k - i) 0).sum := by
-  rw [Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range, ← List.sum_map_range_eq_sum_range]
-  exact congrArg List.sum (List.map_congr_left fun i _ => by simp only [coeff_ofCoeffList])
-
 /-- Entrywise `getD` specification of `polyAdd`. -/
 theorem getD_polyAdd (p q : List ℤ) (i : ℕ) :
     (polyAdd p q).getD i 0 = p.getD i 0 + q.getD i 0 := by
@@ -243,12 +237,12 @@ theorem polyNorm1_polyAdd_le (p q : List ℤ) :
   exact coeffNorm1_add_le _ _
 
 /-- `mulZJet J u v` has length `J`. -/
-@[simp] theorem length_mulZJet (J : ℕ) (u v : List ℤ) : (mulZJet J u v).length = J := by
-  simp only [mulZJet, List.length_map, List.length_range]
+@[simp] theorem length_mulZJet (J : ℕ) (u v : List ℤ) : (mulZJet J u v).length = J :=
+  ForMathlib.Polynomial.CoeffList.length_mulJet J u v
 
 /-- `truncZJet J u` has length `J`. -/
-@[simp] theorem length_truncZJet (J : ℕ) (u : List ℤ) : (truncZJet J u).length = J := by
-  simp only [truncZJet, List.length_map, List.length_range]
+@[simp] theorem length_truncZJet (J : ℕ) (u : List ℤ) : (truncZJet J u).length = J :=
+  ForMathlib.Polynomial.CoeffList.length_truncJet J u
 
 /-- `powZJet J u s` has length `J`. -/
 @[simp] theorem length_powZJet (J : ℕ) (u : List ℤ) (s : ℕ) : (powZJet J u s).length = J := by
@@ -260,7 +254,8 @@ theorem polyNorm1_polyAdd_le (p q : List ℤ) :
 `ofCoeffList u * ofCoeffList v`. -/
 theorem coeff_ofCoeffList_mulZJet {J j : ℕ} (hj : j < J) (u v : List ℤ) :
     (ofCoeffList (mulZJet J u v)).coeff j = (ofCoeffList u * ofCoeffList v).coeff j := by
-  rw [coeff_ofCoeffList, mulZJet, List.getD_map_range _ 0 hj, coeff_ofCoeffList_mul_eq, cauchyCoeff]
+  rw [coeff_ofCoeffList, mulZJet, mulJet, List.getD_map_range _ 0 hj,
+    ForMathlib.Polynomial.CoeffList.cauchyCoeff_eq]
 
 /-- Coefficient specification of `mulZJet` on degree-`< J` prefixes. -/
 theorem getD_mulZJet_of_lt {J j : ℕ} (hj : j < J) (u v : List ℤ) :
@@ -278,33 +273,23 @@ theorem getD_mulZJet_of_lt {J j : ℕ} (hj : j < J) (u v : List ℤ) :
 /-- `polyMul` represents polynomial multiplication under `Polynomial.ofCoeffList`. -/
 theorem ofCoeffList_polyMul (p q : List ℤ) :
     ofCoeffList (polyMul p q) = ofCoeffList p * ofCoeffList q := by
-  ext k
-  by_cases hk : k < p.length + q.length
-  · exact coeff_ofCoeffList_mulZJet hk p q
-  · rw [coeff_ofCoeffList, List.getD_eq_default _ _ (by rw [polyMul, length_mulZJet]; omega),
-      coeff_ofCoeffList_mul_eq]
-    symm
-    apply List.sum_eq_zero
-    intro _ hx
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
-    have := List.mem_range.mp hi
-    by_cases hip : i < p.length
-    · rw [List.getD_eq_default q _ (by omega), mul_zero]
-    · rw [List.getD_eq_default p _ (by omega), zero_mul]
+  by_cases h : p.length + q.length = 0
+  · obtain ⟨rfl, rfl⟩ : p = [] ∧ q = [] := by simpa using h
+    simp [polyMul, mulZJet, mulJet]
+  refine ForMathlib.Polynomial.CoeffList.ofCoeffList_mulJet (J := p.length + q.length)
+    rfl rfl (natDegree_mul_le.trans_lt ?_)
+  have := natDegree_ofCoeffList_le p
+  have := natDegree_ofCoeffList_le q
+  omega
 
 /-- Submultiplicativity of `polyNorm1` under truncated `z`-jet multiplication `mulZJet`. -/
 theorem polyNorm1_mulZJet_le (J : ℕ) (u v : List ℤ) :
     polyNorm1 (mulZJet J u v) ≤ polyNorm1 (u.take J) * polyNorm1 (v.take J) := by
-  rw [polyNorm1, mulZJet, List.map_map, Function.comp_def, List.sum_map_range_eq_sum_range]
-  have hterms :
-      ∑ j ∈ Finset.range J, (cauchyCoeff u v j).natAbs =
-        ∑ j ∈ Finset.range J,
-          ((ofCoeffList (u.take J) * ofCoeffList (v.take J)).coeff j).natAbs :=
-    Finset.sum_congr rfl fun j hj => by
-      have hlt := Finset.mem_range.mp hj
-      rw [← getD_mulZJet_of_lt hlt, mulZJet, List.getD_map_range _ 0 hlt]
-  rw [hterms, polyNorm1, polyNorm1, ← Polynomial.coeffNorm1_ofCoeffList (u.take J),
+  rw [polyNorm1, ← List.sum_range_getD_eq_sum_map _ 0 Int.natAbs, length_mulZJet, polyNorm1,
+    polyNorm1, ← Polynomial.coeffNorm1_ofCoeffList (u.take J),
     ← Polynomial.coeffNorm1_ofCoeffList (v.take J)]
+  refine le_trans (Finset.sum_congr rfl (fun j hj =>
+    congrArg Int.natAbs (getD_mulZJet_of_lt (Finset.mem_range.mp hj) u v))).le ?_
   exact (sum_natAbs_coeff_le_coeffNorm1 _ _).trans (coeffNorm1_mul_le _ _)
 
 /-- Submultiplicativity of `polyNorm1` under `polyMul`. -/
@@ -357,24 +342,8 @@ theorem getD_powZJet_of_lt {J j : ℕ} (hj : j < J) (u : List ℤ) (s : ℕ) :
 /-- `truncZJet` preserves the prefix `ℓ₁`-norm. -/
 theorem polyNorm1_truncZJet (J : ℕ) (u : List ℤ) :
     polyNorm1 (truncZJet J u) = polyNorm1 (u.take J) := by
-  induction J generalizing u with
-  | zero => simp only [truncZJet, List.range_zero, List.map_nil, List.take_zero, polyNorm1_nil]
-  | succ J ih =>
-    cases u with
-    | nil =>
-      rw [List.take_nil, polyNorm1_nil, polyNorm1]
-      apply List.sum_eq_zero
-      intro _ hx
-      obtain ⟨_, hz, rfl⟩ := List.mem_map.mp hx
-      obtain ⟨_, _, rfl⟩ := List.mem_map.mp hz
-      simp only [List.getD_nil, Int.natAbs_zero]
-    | cons a rest =>
-      rw [truncZJet, List.range_succ_eq_map, List.map_cons, List.getD_cons_zero, List.map_map,
-        List.take_succ_cons, polyNorm1_cons, polyNorm1_cons,
-        show (List.range J).map ((fun j => (a :: rest).getD j 0) ∘ Nat.succ) = truncZJet J rest from
-          List.map_congr_left fun j _ => by
-            simp only [Function.comp_apply, Nat.succ_eq_add_one, List.getD_cons_succ],
-        ih rest]
+  rw [polyNorm1, polyNorm1, ← Polynomial.coeffNorm1_ofCoeffList, ofCoeffList_truncZJet,
+    Polynomial.coeffNorm1_ofCoeffList]
 
 /-- Powering bound for `powZJet` under `polyNorm1`. -/
 theorem polyNorm1_powZJet_le (J : ℕ) (u : List ℤ) (s : ℕ) :
@@ -496,7 +465,7 @@ attribute [local fun_prop] length_list'
     (hq : ComputableInPolyTime q encIn (encList encIntBin))
     (hk : ComputableInPolyTime k encIn encUnary) :
     ComputableInPolyTime (fun x => cauchyCoeff (p x) (q x) (k x)) encIn encIntBin := by
-  fun_prop [cauchyCoeff]
+  fun_prop [cauchyCoeff, ForMathlib.Polynomial.CoeffList.cauchyCoeff]
 
 /-- Compositional plain polynomial-time certificate for `mulZJet`. -/
 @[fun_prop] theorem computableInPolyTime_mulZJet {J : α → ℕ} {u v : α → List ℤ}
