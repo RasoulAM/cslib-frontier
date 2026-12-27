@@ -13,7 +13,6 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Shared Shamir Threshold `IND-CPA^D` Simulation and Separation Helpers
@@ -31,8 +30,10 @@ and `IND-CPA^D` security [LiMicciancio2021].
    `lagrangeQuot n S h • e` to absorb `(n!) ^ 2 • (scale • e)` for any integer scaling factor
    `scale : ℤ` and post-processing map `embed`, yielding `CloseTo` distance
    `d * |lagrangeQuot n S h| * B_e / (2 * B_sm + 1)` and its pivot-free `(n!) ^ 2` bound.
-2. **Option-gated `IND-CPA^D` simulation adapter** (`indCPADAdvantage_optionPair_le`): lifts
-   per-key, per-encryption, per-evaluation, and per-decryption invariants directly into
+2. **Shared RLWE key/op types and option-gated `IND-CPA^D` simulation adapter**
+   (`ShamirRLWEPublicKey`, `ShamirRLWEOp`, `indCPADAdvantage_option_le`): factors the shared
+   corrupt-shares-plus-relinearization-key view and `{add, neg, mul}` operation type for BFV/BGV,
+   and lifts per-key, per-encryption, per-evaluation, and per-decryption invariants directly into
    `indCPADAdvantage_le_sim_add_two_mul`.
 3. **Qualified-coalition threshold-necessity distinguisher** (`shamirCoalitionDistinguisher`,
    `decQueryBounded_shamirCoalitionDistinguisher`, `indCPADAdvantage_shamirCoalition_eq_one`):
@@ -49,17 +50,18 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.RLWE.ThresholdFHE.ShamirRLWEPublicKey`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.ShamirRLWEOp`: shared public key view and leveled `{add, neg,
+  mul}` operation type for Shamir threshold BFV and BGV.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirCoalitionDistinguisher`: scheme-agnostic `0`-query
   distinguisher reconstructing `n! • s` from exposed corrupt Shamir shares.
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.ThresholdFHE.closeTo_shamirFlood_of_eq`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeQuot_coeff_bound_le`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.option_map_some_exact_and_closeTo`: single-honest-party
-  `scale`-scaled Shamir flooding simulation, its `(n!) ^ 2` numerator bound, and `Option`-lifted
-  exactness and simulation pairing.
-* `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_optionPair_le`: `Option`-gated `IND-CPA^D`
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeQuot_coeff_bound_le`: single-honest-party
+  `scale`-scaled Shamir flooding simulation and its `(n!) ^ 2` numerator bound.
+* `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_option_le`: `Option`-gated `IND-CPA^D`
   statistical-simulation reduction wrapper.
 * `Cslib.Crypto.RLWE.ThresholdFHE.decQueryBounded_shamirCoalitionDistinguisher`,
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_shamirCoalition_eq_one`: `0`-query bound and
@@ -146,45 +148,52 @@ theorem lagrangeQuot_coeff_bound_le {d n B : ℕ} (S : Finset (Fin n)) (h : Fin 
     exact_mod_cast abs_lagrangeQuot_le n S h
   exact Nat.mul_le_mul_right B (Nat.mul_le_mul_left d hq_le)
 
-/-- Lift support-level exactness and `CloseTo` simulation through `PMF.map some`. -/
-theorem option_map_some_exact_and_closeTo {α : Type} (pmf ideal : PMF α)
-    (P_exact : α → Prop) (δ : ℝ≥0) (hexact : ∀ y ∈ pmf.support, P_exact y)
-    (hclose : CloseTo pmf ideal δ) :
-    (∀ out ∈ (pmf.map some).support, ∃ y, out = some y ∧ P_exact y) ∧
-      CloseTo (pmf.map some) (ideal.map some) δ := by
-  refine ⟨fun out hout => ?_, hclose.map some⟩
-  supp_cases hout with ⟨y, hy, rfl⟩
-  exact ⟨y, rfl, hexact y hy⟩
+/-- Public key view exposed to corrupt coalition `C`: corrupt Shamir shares and the
+relinearization key for `s ^ 2 → s`. -/
+structure ShamirRLWEPublicKey (d q ksLen : ℕ) {n : ℕ} (C : Finset (Fin n)) where
+  /-- Secret shares of the corrupt coalition `C`. -/
+  corruptShares : (i : C) → Negacyclic (ZMod q) d
+  /-- Relinearization key switching `s ^ 2` to `s`. -/
+  rlk : KeySwitchKey d q ksLen
+
+/-- Homomorphic operations supported by the leveled Shamir threshold BFV and BGV schemes. -/
+inductive ShamirRLWEOp : Type
+  /-- Homomorphic addition of two ciphertexts. -/
+  | add
+  /-- Homomorphic negation of a ciphertext. -/
+  | neg
+  /-- Relinearized homomorphic multiplication. -/
+  | mul
 
 /-- `Option`-gated `IND-CPA^D` statistical-simulation reduction wrapper lifting scheme-specific
 key, encryption, evaluation, and decryption invariants directly into
 `indCPADAdvantage_le_sim_add_two_mul`. -/
-theorem indCPADAdvantage_optionPair_le {Msg Ct PK SK Op Out : Type} [DecidableEq Msg]
-    (scheme : ApproxHEScheme (Option Msg) (Option (ℕ × Ct)) PK SK Op Out)
+theorem indCPADAdvantage_option_le {Msg Ct PK SK Op Out : Type} [DecidableEq Msg]
+    (scheme : ApproxHEScheme (Option Msg) (Option Ct) PK SK Op Out)
     (idealDec : PK → Option Msg → PMF Out)
     (ValidKeys : PK → SK → Prop)
-    (ValidPair : SK → Option Msg → Option (ℕ × Ct) → Prop)
+    (ValidPair : SK → Option Msg → Option Ct → Prop)
     (errBd : Msg → ℕ) (K B_max : ℕ) (D : ℝ≥0)
     (hkeyGen : ∀ kp ∈ scheme.keyGen.support, ValidKeys kp.pk kp.sk)
     (hnone_pair : ∀ sk, ValidPair sk none none)
     (hsome_none : ∀ sk x, ¬ ValidPair sk (some x) none)
-    (hnone_some : ∀ sk bc, ¬ ValidPair sk none (some bc))
+    (hnone_some : ∀ sk c, ¬ ValidPair sk none (some c))
     (henc_none : ∀ pk sk, scheme.enc pk sk none = PMF.pure none)
     (henc_some : ∀ pk sk x ct, ValidKeys pk sk → ct ∈ (scheme.enc pk sk (some x)).support →
       ValidPair sk (some x) ct)
     (heval : ∀ pk sk op ms cts, ValidKeys pk sk → List.Forall₂ (ValidPair sk) ms cts →
       ValidPair sk (scheme.evalPlain op ms) (scheme.evalCt pk op cts))
     (hdec_none : ∀ pk sk, CloseTo (scheme.dec sk none) (idealDec pk none) 0)
-    (hdec_some : ∀ pk sk x eb lct, ValidKeys pk sk → ValidPair sk (some x) (some (eb, lct)) →
-      CloseTo (scheme.dec sk (some (eb, lct))) (idealDec pk (some x))
+    (hdec_some : ∀ pk sk x c, ValidKeys pk sk → ValidPair sk (some x) (some c) →
+      CloseTo (scheme.dec sk (some c)) (idealDec pk (some x))
         ((((K * errBd x : ℕ) : ℝ≥0) / D : ℝ≥0)))
     (hmax : ∀ x : Msg, errBd x ≤ B_max)
-    (A : INDCPADAdversary (Option Msg) (Option (ℕ × Ct)) PK Op Out)
+    (A : INDCPADAdversary (Option Msg) (Option Ct) PK Op Out)
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage scheme A ≤
       indCPADSimAdvantage scheme idealDec A +
         2 * (q_D : ℝ≥0) * ((((K * B_max : ℕ) : ℝ≥0) / D : ℝ≥0)) := by
-  let Inv : PK → SK → Bool → INDCPADState (Option Msg) (Option (ℕ × Ct)) → Prop :=
+  let Inv : PK → SK → Bool → INDCPADState (Option Msg) (Option Ct) → Prop :=
     fun pk sk b st => ValidKeys pk sk ∧
       ∀ entry ∈ st.entries, ValidPair sk (if b then entry.msg1 else entry.msg0) entry.ct
   refine indCPADAdvantage_le_sim_add_two_mul scheme idealDec Inv _ ?_ A hq
@@ -214,9 +223,9 @@ theorem indCPADAdvantage_optionPair_le {Msg Ct PK SK Op Out : Type} [DecidableEq
     match hm : entry.msg0, hc : entry.ct with
     | none, none => exact (hdec_none kp.pk kp.sk).mono zero_le
     | some x, none => exact absurd (hm ▸ hc ▸ hvp) (hsome_none kp.sk x)
-    | none, some bc => exact absurd (hm ▸ hc ▸ hvp) (hnone_some kp.sk bc)
-    | some x, some (eb, lct) =>
-      refine (hdec_some kp.pk kp.sk x eb lct hst.1 (hm ▸ hc ▸ hvp)).mono
+    | none, some c => exact absurd (hm ▸ hc ▸ hvp) (hnone_some kp.sk c)
+    | some x, some c =>
+      refine (hdec_some kp.pk kp.sk x c hst.1 (hm ▸ hc ▸ hvp)).mono
         (ENNReal.coe_le_coe.mpr (div_le_div_of_nonneg_right ?_ zero_le))
       exact_mod_cast Nat.mul_le_mul_left K (hmax x)
 
