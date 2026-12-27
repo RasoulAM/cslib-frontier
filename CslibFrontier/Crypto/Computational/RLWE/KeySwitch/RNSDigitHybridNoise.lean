@@ -13,6 +13,8 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.GamePeel
+import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.PMF.EventBind
@@ -28,9 +30,9 @@ Probabilistic decoding-error games, tail union bounds, independent sub-Gaussian 
 specializations, exact `= 1` noise-overflow sharpness, and boundary specializations (`fine` and
 `single`) for all three `dnum`-partitioned RNS-CRT hybrid key-switching primitives in
 `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/RNSDigitHybrid.lean` (background:
-[BajardEynardHasanZucca2017], [BrakerskiGentryVaikuntanathan2014], [CheonHanKimKimSong2018],
-[CheonKimKimSong2017], [FanVercauteren2012], [GentryHaleviSmart2012], [GentryHaleviSmart2012b],
-[HaleviPolyakovShoup2019], [Hoeffding1963], [Vershynin2018]):
+[BajardEynardHasanZucca2017], [BrakerskiGentryVaikuntanathan2014], [FanVercauteren2012],
+[GentryHaleviSmart2012], [GentryHaleviSmart2012b], [HaleviPolyakovShoup2019], [Hoeffding1963],
+[Vershynin2018]):
 
 1. **Exact game transport to `RNSHybridNoise.lean`:** proves that each `dnum`-entry game on
    `(π, B)` equals the corresponding single-limb RNS-CRT game in
@@ -55,17 +57,20 @@ specializations, exact `= 1` noise-overflow sharpness, and boundary specializati
 
 * All three games are `noncomputable` ideal `PMF` distributions (no PPT efficiency witness) and are
   `@[expose]`d without optimistic `PMF.pure false` short-circuits: every game executes directly on
-  every `(k, dnum, d, t, P)` (including `k = dnum = 0`, `d = 0`, `t = 0`, `t = 1`, and `P = 1`).
+  every `(k, dnum, d, t, P)` with `P ≠ 0` (including `k = dnum = 0`, `d = 0`, `t = 0`, `t = 1`, and
+  `P = 1`).
 * **Boundary guards and minimal typeclasses.** Every definition and theorem derives `NeZero B.Q`
   and `NeZero (B.Q * P)` internally from `B.Q_ne_zero` and `[NeZero P]`. On all six upper-bound
   theorems (`_le` and `_le_of_subgaussian`), the degenerate `Subsingleton` plaintext regime
   `d = 0 ∨ t = 1` yields failure probability `0` unconditionally, so `hbudget`, `hcop`, `hcop_g`,
   and tail/sub-Gaussian premises are guarded by `d ≠ 0 → t ≠ 1 →`, and the two BGV secret tails
   are further guarded by `P ≠ 1 →` (since `rnsHybridKSNoiseBound` is independent of `sNorm` at
-  `P = 1`). Because `π : RNSBlockPartition k dnum` is surjective onto `Fin dnum` (`hsurj`),
-  `dnum = 0` forces `B.Q = 1`, which contradicts `hbudget` whenever `d ≠ 0 ∧ 2 ≤ t`; accordingly,
-  `dnum ≠ 0` is derived internally on all nine theorems and no `dnum ≠ 0` guard or branch is kept.
-  Both BGV `_shift_eq_one` theorems derive `NeZero t` internally from `hbudget`, and
+  `P = 1`). Because `π.assign : Fin k → Fin dnum` maps into `Fin 0` when `dnum = 0`, `dnum = 0`
+  forces `k = 0` and hence `B.Q = 1` (empty `Fin 0` product via `toBlockBasis_Q`), which
+  contradicts `hbudget` whenever `d ≠ 0 ∧ 2 ≤ t`; the upper-bound proofs discharge the
+  `RNSHybridNoise` `dnum = 0` branch directly via `0 ≤ δ`, and the `_shift_eq_one` proofs delegate
+  directly to `RNSHybridNoise` without a `dnum ≠ 0` branch or guard.
+  Both BGV `_shift_eq_one` theorems derive `NeZero t` internally via `RNSHybridNoise`, and
   the BFV `_shift_eq_one` theorem needs no `[NeZero d]` because `m₂ ≠ 0` excludes `d = 0`. In
   `rnsBlockHybridKsBgvDecodeErrorGame`, `sInLaw` is completely unconstrained.
 * **Substitution endomorphism vs. rotation.** `rnsBlockHybridAutBgvDecodeErrorGame` requires only
@@ -111,8 +116,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rnsBlockHybridKsBgvDecodeErrorGame_fine`,
   `Cslib.Crypto.RLWE.rnsBlockHybridRelinBfvDecodeErrorGame_fine`,
   `Cslib.Crypto.RLWE.rnsBlockHybridAutBgvDecodeErrorGame_fine`,
-  `Cslib.Crypto.RLWE.rnsBlockHybridKsBgvDecodeErrorGame_single`: exact boundary equality at
-  `RNSBlockPartition.fine k` and `RNSBlockPartition.single hk`.
+  `Cslib.Crypto.RLWE.rnsBlockHybridKsBgvDecodeErrorGame_single`: boundary corollaries at
+  `RNSBlockPartition.fine k` (via `RNSBlockPartition.toBlockBasis_fine`) and
+  `RNSBlockPartition.single hk`.
 
 ## References
 
@@ -124,12 +130,6 @@ Background references only.
 * [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
   Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ACM Transactions on Computation Theory 6(3),
   2014, pp. 1–36.
-* [J. H. Cheon, K. Han, A. Kim, M. Kim, and Y. Song, *Bootstrapping for Approximate Homomorphic
-  Encryption*][CheonHanKimKimSong2018], Advances in Cryptology – EUROCRYPT 2018, LNCS, Springer,
-  2018, pp. 360–384.
-* [J. H. Cheon, A. Kim, M. Kim, and Y. Song, *Homomorphic Encryption for Arithmetic of Approximate
-  Numbers*][CheonKimKimSong2017], Advances in Cryptology – ASIACRYPT 2017, LNCS 10624, Springer,
-  2017, pp. 409–437.
 * [J. Fan and F. Vercauteren, *Somewhat Practical Fully Homomorphic
   Encryption*][FanVercauteren2012], Cryptology ePrint Archive, Paper 2012/144, 2012.
 * [C. Gentry, S. Halevi, and N. P. Smart, *Fully Homomorphic Encryption with Polylog
@@ -153,53 +153,9 @@ public section
 namespace Cslib.Crypto.RLWE
 
 open Cslib Cslib.Crypto Cslib.Probability ProbabilityTheory
-open scoped NNReal ENNReal
+open scoped NNReal
 
-/-! ### 1. Shared Private Helpers -/
-
-private theorem toBlockBasis_fine {k : ℕ} (B : RNSBasis k) :
-    (RNSBlockPartition.fine k).toBlockBasis B = B := by
-  have hq : ((RNSBlockPartition.fine k).toBlockBasis B).q = B.q :=
-    funext (RNSBlockPartition.blockMod_fine B)
-  cases B' : (RNSBlockPartition.fine k).toBlockBasis B
-  cases B
-  simp only [B'] at hq
-  cases hq
-  rfl
-
-private theorem subsingleton_negacyclic_of_zero_or_one {d t : ℕ} (h : d = 0 ∨ t = 1) :
-    Subsingleton (Negacyclic (ZMod t) d) := by
-  rcases h with rfl | rfl
-  · exact ⟨fun _ _ => Negacyclic.ext (funext fun i => i.elim0)⟩
-  · exact ⟨fun _ _ => Negacyclic.ext (funext fun _ => Subsingleton.elim _ _)⟩
-
-private theorem dnum_ne_zero_of_bgv_budget {k dnum d t P B_s B_e B_ksk : ℕ}
-    {π : RNSBlockPartition k dnum} {B : RNSBasis k} (ht : 2 ≤ t)
-    (hbudget : 2 * (t / 2 + t * (B_e + rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
-      (d * B_s))) < B.Q) : dnum ≠ 0 := by
-  intro h0
-  subst h0
-  have hQ1 : B.Q = 1 := by
-    simpa [RNSBasis.Q] using (π.toBlockBasis_Q B).symm
-  omega
-
-private theorem dnum_ne_zero_of_bfv_budget {k dnum d t P B_s B₁ B₂ B_ksk : ℕ}
-    {π : RNSBlockPartition k dnum} {B : RNSBasis k} (ht : 2 ≤ t)
-    (hbudget : 2 * ((t : ℚ) * (BFV.tensorNoiseBound d t B.Q B_s B₁ B₂ +
-      (rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk (d * B_s) : ℚ)) +
-      ((B.Q % t : ℕ) : ℚ) * ((t - 1 : ℕ) : ℚ)) < (B.Q : ℚ)) : dnum ≠ 0 := by
-  intro h0
-  subst h0
-  have hQ1 : B.Q = 1 := by
-    simpa [RNSBasis.Q] using (π.toBlockBasis_Q B).symm
-  rw [hQ1, Nat.mod_eq_of_lt (by omega : 1 < t)] at hbudget
-  have htn : (0 : ℚ) ≤ BFV.tensorNoiseBound d t 1 B_s B₁ B₂ := by
-    unfold BFV.tensorNoiseBound BFV.scaledProdNoiseBound
-    positivity
-  have ht1 : (1 : ℚ) ≤ ((t - 1 : ℕ) : ℚ) := by exact_mod_cast (show 1 ≤ t - 1 by omega)
-  nlinarith
-
-/-! ### 2. BGV `t`-Scaled `dnum`-Partitioned Hybrid Key-Switching -/
+/-! ### 1. BGV `t`-Scaled `dnum`-Partitioned Hybrid Key-Switching -/
 
 /-- BGV decoding-error game for `dnum`-partitioned `t`-scaled RNS-CRT hybrid key-switching
 (`rnsBlockHybridKeySwitch`): samples `s₁ ← sInLaw`, `s₂ ← sOutLaw`, uniform masks `a_in` over
@@ -270,29 +226,25 @@ theorem succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le {k dnum d : ℕ}
       if d = 0 ∨ t = 1 then 0 else (if P = 1 then 0 else δ_s) + δ_e + δ_ksk := by
   by_cases htriv : d = 0 ∨ t = 1
   · rw [ite_eq_left htriv]
-    have hsub := subsingleton_negacyclic_of_zero_or_one htriv
     refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-    simp only [rnsBlockHybridKsBgvDecodeErrorGame, ENNReal.coe_zero, nonpos_iff_eq_zero]
-    exact le_antisymm (PMF.toOuterMeasure_bind_le sInLaw _ _ fun _ =>
+    simp only [rnsBlockHybridKsBgvDecodeErrorGame, ENNReal.coe_zero]
+    exact PMF.toOuterMeasure_bind_le sInLaw _ _ fun _ =>
       PMF.toOuterMeasure_bind_le sOutLaw _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
       PMF.toOuterMeasure_bind_le eLaw _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
-        simp [decide_eq_false (not_not.mpr (Subsingleton.elim _ _))]) zero_le
+        simp [decide_eq_false fun hne => not_deg_of_ne hne htriv]
   · push Not at htriv
-    have ht2 : 2 ≤ t := by
-      have := NeZero.ne t
-      omega
-    have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bgv_budget ht2 (hbudget htriv.1 htriv.2)
     rw [ite_eq_right (by omega), rnsBlockHybridKsBgvDecodeErrorGame_eq_rnsHybrid]
-    simpa only [ite_eq_right hdnum] using
-      succProbability_rnsHybridKsBgvDecodeErrorGame_le (π.toBlockBasis B) t P B_s B_e B_ksk
-        (hcop htriv.1 htriv.2) sInLaw sOutLaw eLaw kskErrLaw m
-        ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2) δ_s δ_e δ_ksk
-        (hs htriv.1 htriv.2) (he htriv.1 htriv.2) (fun _ => hksk htriv.1 htriv.2)
+    refine (succProbability_rnsHybridKsBgvDecodeErrorGame_le (π.toBlockBasis B) t P B_s B_e B_ksk
+      (hcop htriv.1 htriv.2) sInLaw sOutLaw eLaw kskErrLaw m
+      ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2) δ_s δ_e δ_ksk
+      (hs htriv.1 htriv.2) (he htriv.1 htriv.2) (fun _ => hksk htriv.1 htriv.2)).trans ?_
+    split_ifs <;> simp
 
 /-- Independent sub-Gaussian tail specialization for `rnsBlockHybridKsBgvDecodeErrorGame` with
-distinct finite coordinate carriers and unguarded variance proxies `σ_s, σ_e, σ_ksk : ℝ≥0`. -/
+distinct finite coordinate carriers and unguarded variance proxies
+`σ_s ^ 2, σ_e ^ 2, σ_ksk ^ 2`. -/
 theorem succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le_of_subgaussian {k dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (t P : ℕ) [NeZero t] [NeZero P]
     {Ω_s Ω_e Ω_ksk : Type*}
@@ -325,29 +277,17 @@ theorem succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le_of_subgaussian {k 
           (2 * Real.exp (-((B_e + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_e : ℝ) ^ 2)))) +
         Real.toNNReal (((dnum * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ksk : ℝ) ^ 2)))) := by
-  by_cases htriv : d = 0 ∨ t = 1
-  · simpa only [ite_eq_left htriv] using
-      succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le π B t P B_s B_e B_ksk hcop sInLaw
-        _ _ _ m hbudget 0 0 0
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-  · push Not at htriv
-    have ht2 : 2 ≤ t := by
-      have := NeZero.ne t
-      omega
-    have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bgv_budget ht2 (hbudget htriv.1 htriv.2)
-    rw [ite_eq_right (by omega), rnsBlockHybridKsBgvDecodeErrorGame_eq_rnsHybrid]
-    simpa only [ite_eq_right hdnum] using
-      succProbability_rnsHybridKsBgvDecodeErrorGame_le_of_subgaussian (π.toBlockBasis B) t P
-        B_s B_e B_ksk (hcop htriv.1 htriv.2) sInLaw val_s μ_s σ_s val_e μ_e σ_e val_ksk μ_ksk
-        σ_ksk (hsub_s htriv.1 htriv.2) (hsub_e htriv.1 htriv.2)
-        (fun _ => hsub_ksk htriv.1 htriv.2) m
-        ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2)
+  exact succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le π B t P B_s B_e B_ksk hcop sInLaw
+    _ _ _ m hbudget _ _ _
+    (fun hd ht hP => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd ht hP))
+    (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd ht))
+    (fun hd ht => by
+      simpa only [Fintype.card_fin] using
+        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hd ht))
 
 /-- Exact `= 1` modular wrap-around sharpness for `rnsBlockHybridKsBgvDecodeErrorGame`: shifting
 `eLaw` by `((B.Q / t : ℕ) : ℤ) • 1` when `¬ t ∣ B.Q` forces decryption to disagree with `m` on
-every supported draw (`NeZero t` is derived internally from `hbudget`). -/
+every supported draw (`NeZero t` is derived internally via `RNSHybridNoise`). -/
 theorem succProbability_rnsBlockHybridKsBgvDecodeErrorGame_shift_eq_one {k dnum d : ℕ} [NeZero d]
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (t P : ℕ) [NeZero P] (B_s B_e B_ksk : ℕ)
     (hcop : Nat.Coprime t P) (hdvd : ¬ t ∣ B.Q)
@@ -361,23 +301,13 @@ theorem succProbability_rnsBlockHybridKsBgvDecodeErrorGame_shift_eq_one {k dnum 
     (rnsBlockHybridKsBgvDecodeErrorGame π B t P sInLaw sOutLaw
       (eLaw.map fun e => e + ((B.Q / t : ℕ) : ℤ) • (1 : Negacyclic ℤ d)) kskErrLaw
       m).succProbability = 1 := by
-  have ht2 : 2 ≤ t := by
-    by_cases ht0 : t = 0
-    · subst ht0
-      simp only [Nat.mod_zero, Nat.zero_div, zero_mul, zero_add] at hbudget
-      omega
-    · have ht1 : t ≠ 1 := fun h1 => hdvd (h1 ▸ one_dvd B.Q)
-      omega
-  have hbudget' : 2 * (t / 2 + t * (B_e + rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
-      (d * B_s))) < B.Q := by omega
-  have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bgv_budget ht2 hbudget'
   have hQ := π.toBlockBasis_Q B
   rw [rnsBlockHybridKsBgvDecodeErrorGame_eq_rnsHybrid, ← hQ]
   exact succProbability_rnsHybridKsBgvDecodeErrorGame_shift_eq_one (π.toBlockBasis B) t P
     B_s B_e B_ksk hcop (hQ.symm ▸ hdvd) sInLaw sOutLaw eLaw kskErrLaw m (hQ.symm ▸ hbudget)
     hs_supp he_supp (fun _ => hksk_supp)
 
-/-! ### 3. BFV Multiplication with Unscaled (`t = 1`) `dnum`-Partitioned Relinearization -/
+/-! ### 2. BFV Multiplication with Unscaled (`t = 1`) `dnum`-Partitioned Relinearization -/
 
 /-- BFV decoding-error game for homomorphic multiplication followed by unscaled (`t = 1`)
 `dnum`-partitioned RNS-CRT hybrid relinearization (`rnsBlockHybridRelin`). -/
@@ -453,31 +383,27 @@ theorem succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le {k dnum d : ℕ
       if d = 0 ∨ t = 1 then 0 else δ_s + δ₁ + δ₂ + δ_rlk := by
   by_cases htriv : d = 0 ∨ t = 1
   · rw [ite_eq_left htriv]
-    have hsub := subsingleton_negacyclic_of_zero_or_one htriv
     refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-    simp only [rnsBlockHybridRelinBfvDecodeErrorGame, ENNReal.coe_zero, nonpos_iff_eq_zero]
-    exact le_antisymm (PMF.toOuterMeasure_bind_le sLaw _ _ fun _ =>
+    simp only [rnsBlockHybridRelinBfvDecodeErrorGame, ENNReal.coe_zero]
+    exact PMF.toOuterMeasure_bind_le sLaw _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
       PMF.toOuterMeasure_bind_le vLaw₁ _ _ fun _ =>
       PMF.toOuterMeasure_bind_le vLaw₂ _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
-        simp [decide_eq_false (not_not.mpr (Subsingleton.elim _ _))]) zero_le
+        simp [decide_eq_false fun hne => not_deg_of_ne hne htriv]
   · push Not at htriv
-    have ht2 : 2 ≤ t := by
-      have := NeZero.ne t
-      omega
-    have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bfv_budget ht2 (hbudget htriv.1 htriv.2)
     rw [ite_eq_right (by omega), rnsBlockHybridRelinBfvDecodeErrorGame_eq_rnsHybrid]
-    simpa only [ite_eq_right hdnum] using
-      succProbability_rnsHybridRelinBfvDecodeErrorGame_le (π.toBlockBasis B) t P B_s B₁ B₂
-        B_ksk sLaw vLaw₁ vLaw₂ rlkErrLaw m₁ m₂
-        ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2) δ_s δ₁ δ₂ δ_rlk
-        (hs htriv.1 htriv.2) (hv₁ htriv.1 htriv.2) (hv₂ htriv.1 htriv.2)
-        (fun _ => hrlk htriv.1 htriv.2)
+    refine (succProbability_rnsHybridRelinBfvDecodeErrorGame_le (π.toBlockBasis B) t P B_s B₁ B₂
+      B_ksk sLaw vLaw₁ vLaw₂ rlkErrLaw m₁ m₂
+      ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2) δ_s δ₁ δ₂ δ_rlk
+      (hs htriv.1 htriv.2) (hv₁ htriv.1 htriv.2) (hv₂ htriv.1 htriv.2)
+      (fun _ => hrlk htriv.1 htriv.2)).trans ?_
+    split_ifs <;> simp
 
 /-- Independent sub-Gaussian tail specialization for `rnsBlockHybridRelinBfvDecodeErrorGame` with
-distinct finite coordinate carriers and unguarded variance proxies `σ_s, σ₁, σ₂, σ_rlk : ℝ≥0`. -/
+distinct finite coordinate carriers and unguarded variance proxies
+`σ_s ^ 2, σ₁ ^ 2, σ₂ ^ 2, σ_rlk ^ 2`. -/
 theorem succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le_of_subgaussian {k dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (t P : ℕ) [NeZero t] [NeZero P]
     {Ω_s Ω₁ Ω₂ Ω_rlk : Type*}
@@ -518,26 +444,14 @@ theorem succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le_of_subgaussian 
           (2 * Real.exp (-((B₂ + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ₂ : ℝ) ^ 2)))) +
         Real.toNNReal (((dnum * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2)))) := by
-  by_cases htriv : d = 0 ∨ t = 1
-  · simpa only [ite_eq_left htriv] using
-      succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le π B t P B_s B₁ B₂ B_ksk
-        _ _ _ _ m₁ m₂ hbudget 0 0 0 0
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-  · push Not at htriv
-    have ht2 : 2 ≤ t := by
-      have := NeZero.ne t
-      omega
-    have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bfv_budget ht2 (hbudget htriv.1 htriv.2)
-    rw [ite_eq_right (by omega), rnsBlockHybridRelinBfvDecodeErrorGame_eq_rnsHybrid]
-    simpa only [ite_eq_right hdnum] using
-      succProbability_rnsHybridRelinBfvDecodeErrorGame_le_of_subgaussian (π.toBlockBasis B) t P
-        B_s B₁ B₂ B_ksk val_s μ_s σ_s val₁ μ₁ σ₁ val₂ μ₂ σ₂ val_rlk μ_rlk σ_rlk
-        (hsub_s htriv.1 htriv.2) (hsub₁ htriv.1 htriv.2) (hsub₂ htriv.1 htriv.2)
-        (fun _ => hsub_rlk htriv.1 htriv.2) m₁ m₂
-        ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2)
+  exact succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le π B t P B_s B₁ B₂ B_ksk
+    _ _ _ _ m₁ m₂ hbudget _ _ _ _
+    (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd ht))
+    (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ₁ val₁ σ₁ B₁ (hsub₁ hd ht))
+    (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ₂ val₂ σ₂ B₂ (hsub₂ hd ht))
+    (fun hd ht => by
+      simpa only [Fintype.card_fin] using
+        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_rlk val_rlk σ_rlk B_ksk (hsub_rlk hd ht))
 
 /-- Exact `= 1` MSB-shift overflow sharpness for `rnsBlockHybridRelinBfvDecodeErrorGame`: shifting
 `vLaw₁` by `(BFV.delta B.Q t : ℤ) • BFV.plainLift 1` when `m₂ ≠ 0` forces decryption to disagree
@@ -556,20 +470,13 @@ theorem succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_shift_eq_one {k dn
     (rnsBlockHybridRelinBfvDecodeErrorGame π B t P sLaw
       (vLaw₁.map fun v => v + (BFV.delta B.Q t : ℤ) • BFV.plainLift (t := t) 1)
       vLaw₂ rlkErrLaw m₁ m₂).succProbability = 1 := by
-  have ht2 : 2 ≤ t := by
-    have := NeZero.ne t
-    by_contra hlt
-    have ht1 : t = 1 := by omega
-    subst ht1
-    exact hm₂ ((subsingleton_negacyclic_of_zero_or_one (Or.inr rfl)).elim _ _)
-  have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bfv_budget ht2 hbudget
   have hQ := π.toBlockBasis_Q B
   rw [rnsBlockHybridRelinBfvDecodeErrorGame_eq_rnsHybrid, ← hQ]
   exact succProbability_rnsHybridRelinBfvDecodeErrorGame_shift_eq_one (π.toBlockBasis B) t P
     B_s B₁ B₂ B_ksk sLaw vLaw₁ vLaw₂ rlkErrLaw m₁ m₂ hm₂ (hQ.symm ▸ hbudget)
     hs_supp hv₁_supp hv₂_supp (fun _ => hrlk_supp)
 
-/-! ### 4. BGV `t`-Scaled `dnum`-Partitioned Galois Substitution/Rotation -/
+/-! ### 3. BGV `t`-Scaled `dnum`-Partitioned Galois Substitution/Rotation -/
 
 /-- BGV decoding-error game for `dnum`-partitioned RNS-CRT hybrid Galois substitution key-switching
 (`rnsBlockHybridAutomorphKeySwitch`). -/
@@ -635,28 +542,24 @@ theorem succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le {k dnum d : ℕ}
       if d = 0 ∨ t = 1 then 0 else (if P = 1 then 0 else δ_s) + δ_e + δ_autk := by
   by_cases htriv : d = 0 ∨ t = 1
   · rw [ite_eq_left htriv]
-    have hsub := subsingleton_negacyclic_of_zero_or_one htriv
     refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-    simp only [rnsBlockHybridAutBgvDecodeErrorGame, ENNReal.coe_zero, nonpos_iff_eq_zero]
-    exact le_antisymm (PMF.toOuterMeasure_bind_le sLaw _ _ fun _ =>
+    simp only [rnsBlockHybridAutBgvDecodeErrorGame, ENNReal.coe_zero]
+    exact PMF.toOuterMeasure_bind_le sLaw _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
       PMF.toOuterMeasure_bind_le eLaw _ _ fun _ =>
       PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
-        simp [decide_eq_false (not_not.mpr (Subsingleton.elim _ _))]) zero_le
+        simp [decide_eq_false fun hne => not_deg_of_ne hne htriv]
   · push Not at htriv
-    have ht2 : 2 ≤ t := by
-      have := NeZero.ne t
-      omega
-    have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bgv_budget ht2 (hbudget htriv.1 htriv.2)
     rw [ite_eq_right (by omega), rnsBlockHybridAutBgvDecodeErrorGame_eq_rnsHybrid]
-    simpa only [ite_eq_right hdnum] using
-      succProbability_rnsHybridAutBgvDecodeErrorGame_le (π.toBlockBasis B) t P g B_s B_e B_ksk
-        (hcop htriv.1 htriv.2) hg (hcop_g htriv.1 htriv.2) sLaw eLaw autkErrLaw m
-        ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2) δ_s δ_e δ_autk
-        (hs htriv.1 htriv.2) (he htriv.1 htriv.2) (fun _ => hautk htriv.1 htriv.2)
+    refine (succProbability_rnsHybridAutBgvDecodeErrorGame_le (π.toBlockBasis B) t P g B_s B_e
+      B_ksk (hcop htriv.1 htriv.2) hg (hcop_g htriv.1 htriv.2) sLaw eLaw autkErrLaw m
+      ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2) δ_s δ_e δ_autk
+      (hs htriv.1 htriv.2) (he htriv.1 htriv.2) (fun _ => hautk htriv.1 htriv.2)).trans ?_
+    split_ifs <;> simp
 
 /-- Independent sub-Gaussian tail specialization for `rnsBlockHybridAutBgvDecodeErrorGame` with
-distinct finite coordinate carriers and unguarded variance proxies `σ_s, σ_e, σ_autk : ℝ≥0`. -/
+distinct finite coordinate carriers and unguarded variance proxies
+`σ_s ^ 2, σ_e ^ 2, σ_autk ^ 2`. -/
 theorem succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le_of_subgaussian {k dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (t P g : ℕ) [NeZero t] [NeZero P]
     {Ω_s Ω_e Ω_autk : Type*}
@@ -691,29 +594,18 @@ theorem succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le_of_subgaussian {k
           (2 * Real.exp (-((B_e + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_e : ℝ) ^ 2)))) +
         Real.toNNReal (((dnum * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_autk : ℝ) ^ 2)))) := by
-  by_cases htriv : d = 0 ∨ t = 1
-  · simpa only [ite_eq_left htriv] using
-      succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le π B t P g B_s B_e B_ksk hcop hg
-        hcop_g _ _ _ m hbudget 0 0 0
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-        (fun hd ht => (htriv.elim hd ht).elim)
-  · push Not at htriv
-    have ht2 : 2 ≤ t := by
-      have := NeZero.ne t
-      omega
-    have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bgv_budget ht2 (hbudget htriv.1 htriv.2)
-    rw [ite_eq_right (by omega), rnsBlockHybridAutBgvDecodeErrorGame_eq_rnsHybrid]
-    simpa only [ite_eq_right hdnum] using
-      succProbability_rnsHybridAutBgvDecodeErrorGame_le_of_subgaussian (π.toBlockBasis B) t P g
-        B_s B_e B_ksk (hcop htriv.1 htriv.2) hg (hcop_g htriv.1 htriv.2) val_s μ_s σ_s val_e μ_e
-        σ_e val_autk μ_autk σ_autk (hsub_s htriv.1 htriv.2) (hsub_e htriv.1 htriv.2)
-        (fun _ => hsub_autk htriv.1 htriv.2) m
-        ((π.toBlockBasis_Q B).symm ▸ hbudget htriv.1 htriv.2)
+  exact succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le π B t P g B_s B_e B_ksk hcop hg
+    hcop_g _ _ _ m hbudget _ _ _
+    (fun hd ht hP => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd ht hP))
+    (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd ht))
+    (fun hd ht => by
+      simpa only [Fintype.card_fin] using
+        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_autk val_autk σ_autk B_ksk (hsub_autk hd ht))
 
 /-- Exact `= 1` modular wrap-around sharpness for `rnsBlockHybridAutBgvDecodeErrorGame`: shifting
 `eLaw` by `((B.Q / t : ℕ) : ℤ) • 1` when `¬ t ∣ B.Q` forces decryption to disagree with
-`galoisAutomorph g hg m` on every supported draw (`NeZero t` is derived internally). -/
+`galoisAutomorph g hg m` on every supported draw (`NeZero t` is derived internally via
+`RNSHybridNoise`). -/
 theorem succProbability_rnsBlockHybridAutBgvDecodeErrorGame_shift_eq_one {k dnum d : ℕ} [NeZero d]
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (t P g : ℕ) [NeZero P] (B_s B_e B_ksk : ℕ)
     (hcop : Nat.Coprime t P) (hg : Odd g) (hcop_g : Nat.Coprime g d) (hdvd : ¬ t ∣ B.Q)
@@ -727,23 +619,13 @@ theorem succProbability_rnsBlockHybridAutBgvDecodeErrorGame_shift_eq_one {k dnum
     (rnsBlockHybridAutBgvDecodeErrorGame π B t P g hg sLaw
       (eLaw.map fun e => e + ((B.Q / t : ℕ) : ℤ) • (1 : Negacyclic ℤ d)) autkErrLaw
       m).succProbability = 1 := by
-  have ht2 : 2 ≤ t := by
-    by_cases ht0 : t = 0
-    · subst ht0
-      simp only [Nat.mod_zero, Nat.zero_div, zero_mul, zero_add] at hbudget
-      omega
-    · have ht1 : t ≠ 1 := fun h1 => hdvd (h1 ▸ one_dvd B.Q)
-      omega
-  have hbudget' : 2 * (t / 2 + t * (B_e + rnsHybridKSNoiseBound (π.toBlockBasis B) d P B_ksk
-      (d * B_s))) < B.Q := by omega
-  have hdnum : dnum ≠ 0 := dnum_ne_zero_of_bgv_budget ht2 hbudget'
   have hQ := π.toBlockBasis_Q B
   rw [rnsBlockHybridAutBgvDecodeErrorGame_eq_rnsHybrid, ← hQ]
   exact succProbability_rnsHybridAutBgvDecodeErrorGame_shift_eq_one (π.toBlockBasis B) t P g
     B_s B_e B_ksk hcop hg hcop_g (hQ.symm ▸ hdvd) sLaw eLaw autkErrLaw m (hQ.symm ▸ hbudget)
     hs_supp he_supp (fun _ => hautk_supp)
 
-/-! ### 5. Boundary Specializations (`fine` and `single`) -/
+/-! ### 4. Boundary Specializations (`fine` and `single`) -/
 
 /-- At `π = RNSBlockPartition.fine k`, `rnsBlockHybridKsBgvDecodeErrorGame` equals
 `rnsHybridKsBgvDecodeErrorGame B`. -/
@@ -753,7 +635,7 @@ theorem rnsBlockHybridKsBgvDecodeErrorGame_fine {k d : ℕ} (B : RNSBasis k) (t 
     rnsBlockHybridKsBgvDecodeErrorGame (RNSBlockPartition.fine k) B t P sInLaw sOutLaw eLaw
       kskErrLaw m =
       rnsHybridKsBgvDecodeErrorGame B t P sInLaw sOutLaw eLaw kskErrLaw m := by
-  rw [rnsBlockHybridKsBgvDecodeErrorGame_eq_rnsHybrid, toBlockBasis_fine]
+  rw [rnsBlockHybridKsBgvDecodeErrorGame_eq_rnsHybrid, RNSBlockPartition.toBlockBasis_fine]
 
 /-- At `π = RNSBlockPartition.fine k`, `rnsBlockHybridRelinBfvDecodeErrorGame` equals
 `rnsHybridRelinBfvDecodeErrorGame B`. -/
@@ -763,7 +645,7 @@ theorem rnsBlockHybridRelinBfvDecodeErrorGame_fine {k d : ℕ} (B : RNSBasis k) 
     rnsBlockHybridRelinBfvDecodeErrorGame (RNSBlockPartition.fine k) B t P sLaw vLaw₁ vLaw₂
       rlkErrLaw m₁ m₂ =
       rnsHybridRelinBfvDecodeErrorGame B t P sLaw vLaw₁ vLaw₂ rlkErrLaw m₁ m₂ := by
-  rw [rnsBlockHybridRelinBfvDecodeErrorGame_eq_rnsHybrid, toBlockBasis_fine]
+  rw [rnsBlockHybridRelinBfvDecodeErrorGame_eq_rnsHybrid, RNSBlockPartition.toBlockBasis_fine]
 
 /-- At `π = RNSBlockPartition.fine k`, `rnsBlockHybridAutBgvDecodeErrorGame` equals
 `rnsHybridAutBgvDecodeErrorGame B`. -/
@@ -773,7 +655,7 @@ theorem rnsBlockHybridAutBgvDecodeErrorGame_fine {k d : ℕ} (B : RNSBasis k) (t
     rnsBlockHybridAutBgvDecodeErrorGame (RNSBlockPartition.fine k) B t P g hg sLaw eLaw
       autkErrLaw m =
       rnsHybridAutBgvDecodeErrorGame B t P g hg sLaw eLaw autkErrLaw m := by
-  rw [rnsBlockHybridAutBgvDecodeErrorGame_eq_rnsHybrid, toBlockBasis_fine]
+  rw [rnsBlockHybridAutBgvDecodeErrorGame_eq_rnsHybrid, RNSBlockPartition.toBlockBasis_fine]
 
 /-- At `π = RNSBlockPartition.single hk` (`dnum = 1`), `rnsBlockHybridKsBgvDecodeErrorGame` equals
 the single-digit `hybridKeySwitchSingle` BGV decoding-error game over `ZMod (B.Q * P)`. -/
@@ -842,7 +724,7 @@ theorem rnsBlockHybridKsBgvDecodeErrorGame_single {k d : ℕ} (hk : 0 < k) (B : 
   dsimp only [Function.comp_apply]
   rw [hsingle, hksk_eq]
 
-/-! ### 6. Non-Degenerate Multi-Limb (`k = 3, dnum = 2`), Boundary, and Separation Witnesses -/
+/-! ### 5. Non-Degenerate Multi-Limb (`k = 3, dnum = 2`), Boundary, and Separation Witnesses -/
 
 private def witBlkBasis3 : RNSBasis 3 where
   q := ![11, 13, 19]
@@ -864,12 +746,6 @@ private theorem witBlk_ks_eq :
     rnsHybridKSNoiseBound (witBlkPart3to2.toBlockBasis witBlkBasis3) 2 11 3 6 = 46 := by
   have hsum : (∑ j : Fin 2, witBlkPart3to2.blockMod witBlkBasis3 j / 2) = 80 := by decide
   simp only [rnsHybridKSNoiseBound, RNSBlockPartition.toBlockBasis, hsum]
-
-private theorem witBlk_ks_single_eq :
-    rnsHybridKSNoiseBound
-      ((RNSBlockPartition.single (k := 3) (by decide)).toBlockBasis witBlkBasis3) 2 11 3 6 =
-      743 := by
-  rw [rnsHybridKSNoiseBound_single, witBlk_Q_eq]
 
 private theorem witBlk_supp_poly {p : Negacyclic ℤ 2}
     (hp : p ∈ ((Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool).map
@@ -918,8 +794,8 @@ private noncomputable def witBlkKskLaw : PMF (Fin 2 → Negacyclic ℤ 2) :=
 
 -- W1a: Simultaneous `k = 3`, `dnum = 2 < 3` witness (`B = [11, 13, 19]`, `Q = 2717`,
 -- `blocks = [143, 19]`, `P = 11`, `d = 2`, `t = 3`, `B_s = B_e = B_ksk = 3`, `σ = 1`) proving
--- strict ordering (`14 < 46 < 743`), budget separation over `single` (`4482 > 2717`), and `< 1`
--- sub-Gaussian tails for all three games.
+-- strict ordering (`14 < 46 < 743`), unshifted budget separation over `single` (`4478 > 2717`),
+-- and `< 1` sub-Gaussian tails for all three games.
 private example :
     let B := witBlkBasis3
     let π := witBlkPart3to2
@@ -930,7 +806,7 @@ private example :
       rnsHybridKSNoiseBound (π.toBlockBasis B) 2 11 3 6 = 46 ∧
       rnsHybridKSNoiseBound
         ((RNSBlockPartition.single (k := 3) (by decide)).toBlockBasis B) 2 11 3 6 = 743 ∧
-      B.Q < 2 * (3 / 2 + 3 * (3 + 743) + B.Q % 3) ∧
+      B.Q < 2 * (3 / 2 + 3 * (3 + 743)) ∧
       (rnsBlockHybridKsBgvDecodeErrorGame π B 3 11
         witBlkPolyLaw witBlkPolyLaw witBlkPolyLaw witBlkKskLaw m₁).succProbability < 1 ∧
       (rnsBlockHybridRelinBfvDecodeErrorGame π B 3 11
@@ -976,10 +852,10 @@ private example :
     (fun _ _ => by
       rw [witBlk_Q_eq, witBlk_ks_eq]
       decide)
-  have hsep : B.Q < 2 * (3 / 2 + 3 * (3 + 743) + B.Q % 3) := by
+  have hsep : B.Q < 2 * (3 / 2 + 3 * (3 + 743)) := by
     rw [witBlk_Q_eq]
     decide
-  exact ⟨hfine, witBlk_ks_eq, witBlk_ks_single_eq, hsep,
+  exact ⟨hfine, witBlk_ks_eq, by rw [rnsHybridKSNoiseBound_single, witBlk_Q_eq], hsep,
     hks_le.trans_lt (by simpa [witBlkTail, witBlkPolyLaw, witBlkKskLaw] using htail8),
     hbfv_le'.trans_lt (by simpa [witBlkTail, witBlkPolyLaw, witBlkKskLaw] using htail10),
     haut_le.trans_lt (by simpa [witBlkTail, witBlkPolyLaw, witBlkKskLaw] using htail8)⟩
@@ -1035,39 +911,68 @@ private example :
       (fun _ _ hp => witBlk_supp_poly hp) (fun _ hp => witBlk_supp_poly hp)
       (fun _ he => witBlk_supp_ksk he)⟩
 
--- W2: Boundaries — `d = 0`, `t = 1`, `k = dnum = 0` (`RNSBlockPartition.fine 0`), non-trivial
--- `P = 1` at `d = 2, t = 3` (dropping `hs` without bounding `sInLaw` or `sOutLaw`), plus `fine`
--- and `single` exact game equalities.
-private example (B₀ : RNSBasis 0) (sInLaw sOutLaw eLaw : PMF (Negacyclic ℤ 2))
-    (sLaw₀ eLaw₀ : PMF (Negacyclic ℤ 0)) (ksk₀ : PMF (Fin 0 → Negacyclic ℤ 0))
-    (ksk₁ : PMF (Negacyclic ℤ 2)) (kskLaw2 : PMF (Fin 2 → Negacyclic ℤ 2))
-    (δ_e δ_ksk : ℝ≥0)
-    (he : eLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ δ_e)
-    (hksk : kskLaw2.toOuterMeasure {e | ¬ ∀ j i, |(e j).coeffs i| ≤ (1 : ℤ)} ≤ δ_ksk)
-    (m₀ : Negacyclic (ZMod 3) 0) (m₁ : Negacyclic (ZMod 1) 2)
-    (kskLaw3 : PMF (Fin 3 → Negacyclic ℤ 2)) (m : Negacyclic (ZMod 3) 2) :
+-- W2a: Closed `k = dnum = 0, d = 0` (`RNSBlockPartition.fine 0`) and `t = 1` boundaries across all
+-- three games (leaving `sInLaw` and `sOutLaw` universally quantified and unbounded).
+private example (sInLaw sOutLaw : PMF (Negacyclic ℤ 2)) :
+    let B₀ : RNSBasis 0 := ⟨Fin.elim0, fun i => i.elim0, fun i => i.elim0⟩
+    let eLaw₀ : PMF (Negacyclic ℤ 0) := PMF.pure 0
+    let ksk₀ : PMF (Fin 0 → Negacyclic ℤ 0) := PMF.pure Fin.elim0
+    let m₀ : Negacyclic (ZMod 3) 0 := 0
+    let m₁ : Negacyclic (ZMod 1) 2 := 0
+    (rnsBlockHybridKsBgvDecodeErrorGame (RNSBlockPartition.fine 0) B₀ 3 1
+        eLaw₀ eLaw₀ eLaw₀ ksk₀ m₀).succProbability = 0 ∧
+      (rnsBlockHybridKsBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 1 1
+        sInLaw sOutLaw witBlkPolyLaw (witBlkPolyLaw.map fun e _ => e) m₁).succProbability = 0 ∧
+      (rnsBlockHybridRelinBfvDecodeErrorGame witBlkPart3to2 witBlkBasis3 1 1
+        sInLaw sOutLaw witBlkPolyLaw (witBlkPolyLaw.map fun e _ => e) m₁ m₁).succProbability = 0 ∧
+      (rnsBlockHybridAutBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 1 1 3 (by decide)
+        sInLaw witBlkPolyLaw (witBlkPolyLaw.map fun e _ => e) m₁).succProbability = 0 := by
+  intro B₀ eLaw₀ ksk₀ m₀ m₁
+  refine ⟨le_antisymm (by
+      simpa using succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le
+        (RNSBlockPartition.fine 0) B₀ 3 1 0 0 0 (fun hd => absurd rfl hd) eLaw₀ eLaw₀ eLaw₀ ksk₀
+        m₀ (fun hd => absurd rfl hd) 0 0 0 (fun hd => absurd rfl hd) (fun hd => absurd rfl hd)
+        (fun hd => absurd rfl hd)) zero_le,
+    le_antisymm (by
+      simpa using succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le
+        witBlkPart3to2 witBlkBasis3 1 1 0 0 0 (fun _ ht => absurd rfl ht) sInLaw sOutLaw
+        witBlkPolyLaw _ m₁ (fun _ ht => absurd rfl ht) 0 0 0 (fun _ ht => absurd rfl ht)
+        (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht)) zero_le,
+    le_antisymm (by
+      simpa using succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le
+        witBlkPart3to2 witBlkBasis3 1 1 0 0 0 0 sInLaw sOutLaw witBlkPolyLaw _ m₁ m₁
+        (fun _ ht => absurd rfl ht) 0 0 0 0 (fun _ ht => absurd rfl ht)
+        (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht))
+      zero_le,
+    le_antisymm (by
+      simpa using succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le
+        witBlkPart3to2 witBlkBasis3 1 1 3 0 0 0 (fun _ ht => absurd rfl ht) (by decide)
+        (fun _ ht => absurd rfl ht) sInLaw witBlkPolyLaw _ m₁ (fun _ ht => absurd rfl ht) 0 0 0
+        (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht))
+      zero_le⟩
+
+-- W2b: Non-trivial `P = 1` at `d = 2, t = 3` (dropping `hs` without bounding `sInLaw` or
+-- `sOutLaw`), plus `fine` and `single` exact game equalities.
+private example (sInLaw sOutLaw : PMF (Negacyclic ℤ 2)) :
+    let m : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![1, 2]
+    let ksk₁ : PMF (Negacyclic ℤ 2) := witBlkPolyLaw
+    let kskLaw3 : PMF (Fin 3 → Negacyclic ℤ 2) :=
+      (Probability.PMF.pi fun _ : Fin 3 × Fin 2 => PMF.uniformOfFintype Bool).map
+        fun ω j => Negacyclic.ofCoeffs fun i => witBlkCoin (ω (j, i))
     let hk : 0 < 3 := by decide
     letI : NeZero witBlkBasis3.Q := ⟨witBlkBasis3.Q_ne_zero⟩
     letI : NeZero (witBlkBasis3.Q * 11) := ⟨mul_ne_zero witBlkBasis3.Q_ne_zero (by decide)⟩
-    (rnsBlockHybridKsBgvDecodeErrorGame (RNSBlockPartition.fine 0) B₀ 3 1
-        sLaw₀ sLaw₀ eLaw₀ ksk₀ m₀).succProbability = 0 ∧
-      (rnsBlockHybridKsBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 1 1
-        sInLaw sOutLaw eLaw (ksk₁.map fun e _ => e) m₁).succProbability = 0 ∧
-      (rnsBlockHybridRelinBfvDecodeErrorGame witBlkPart3to2 witBlkBasis3 1 1
-        sInLaw sOutLaw eLaw (ksk₁.map fun e _ => e) m₁ m₁).succProbability = 0 ∧
-      (rnsBlockHybridAutBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 1 1 3 (by decide)
-        sInLaw eLaw (ksk₁.map fun e _ => e) m₁).succProbability = 0 ∧
-      (rnsBlockHybridKsBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 3 1
-        sInLaw sOutLaw eLaw kskLaw2 m).succProbability ≤ δ_e + δ_ksk ∧
+    (rnsBlockHybridKsBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 3 1
+        sInLaw sOutLaw (PMF.pure 0) (PMF.pure fun _ => 0) m).succProbability = 0 ∧
       (rnsBlockHybridKsBgvDecodeErrorGame (RNSBlockPartition.fine 3) witBlkBasis3 3 11
-        sInLaw sOutLaw eLaw kskLaw3 m =
-        rnsHybridKsBgvDecodeErrorGame witBlkBasis3 3 11 sInLaw sOutLaw eLaw kskLaw3 m) ∧
+        sInLaw sOutLaw witBlkPolyLaw kskLaw3 m =
+        rnsHybridKsBgvDecodeErrorGame witBlkBasis3 3 11 sInLaw sOutLaw witBlkPolyLaw kskLaw3 m) ∧
       (rnsBlockHybridKsBgvDecodeErrorGame (RNSBlockPartition.single hk) witBlkBasis3 3 11
-        sInLaw sOutLaw eLaw (ksk₁.map fun e _ => e) m =
+        sInLaw sOutLaw witBlkPolyLaw (ksk₁.map fun e _ => e) m =
         sInLaw.bind fun s₁ =>
           sOutLaw.bind fun s₂ =>
             (PMF.uniformOfFintype (Negacyclic (ZMod witBlkBasis3.Q) 2)).bind fun a_in =>
-              eLaw.bind fun e =>
+              witBlkPolyLaw.bind fun e =>
                 (PMF.uniformOfFintype (Negacyclic (ZMod (witBlkBasis3.Q * 11)) 2)).bind fun ak =>
                   ksk₁.map fun ek =>
                     let ct := BGV.encrypt 3 (castPoly s₁) a_in e m
@@ -1076,41 +981,26 @@ private example (B₀ : RNSBasis 0) (sInLaw sOutLaw eLaw : PMF (Negacyclic ℤ 2
                         (3 : ZMod (witBlkBasis3.Q * 11)) • castPoly ek⟩
                     decide (BGV.decrypt 3 (castPoly s₂) (hybridKeySwitchSingle 3 11 ksk ct) ≠ m))
       := by
-  intro hk
+  intro m ksk₁ kskLaw3 hk
   have hP1_bd : 2 * (3 / 2 + 3 * (1 + rnsHybridKSNoiseBound
       (witBlkPart3to2.toBlockBasis witBlkBasis3) 2 1 1 (2 * 0))) < witBlkBasis3.Q := by
     have hsum : (∑ j : Fin 2, witBlkPart3to2.blockMod witBlkBasis3 j / 2) = 80 := by decide
     rw [witBlk_Q_eq]
     simp only [rnsHybridKSNoiseBound, RNSBlockPartition.toBlockBasis, hsum]
     decide
-  refine ⟨le_antisymm (by
-      simpa using succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le
-        (RNSBlockPartition.fine 0) B₀ 3 1 0 0 0 (fun hd => absurd rfl hd) sLaw₀ sLaw₀ eLaw₀ ksk₀
-        m₀ (fun hd => absurd rfl hd) 0 0 0 (fun hd => absurd rfl hd) (fun hd => absurd rfl hd)
-        (fun hd => absurd rfl hd)) zero_le,
+  have hP1 : (rnsBlockHybridKsBgvDecodeErrorGame witBlkPart3to2 witBlkBasis3 3 1
+      sInLaw sOutLaw (PMF.pure 0) (PMF.pure fun _ => 0) m).succProbability = 0 :=
     le_antisymm (by
       simpa using succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le
-        witBlkPart3to2 witBlkBasis3 1 1 0 0 0 (fun _ ht => absurd rfl ht) sInLaw sOutLaw eLaw
-        _ m₁ (fun _ ht => absurd rfl ht) 0 0 0 (fun _ ht => absurd rfl ht)
-        (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht)) zero_le,
-    le_antisymm (by
-      simpa using succProbability_rnsBlockHybridRelinBfvDecodeErrorGame_le
-        witBlkPart3to2 witBlkBasis3 1 1 0 0 0 0 sInLaw sOutLaw eLaw _ m₁ m₁
-        (fun _ ht => absurd rfl ht) 0 0 0 0 (fun _ ht => absurd rfl ht)
-        (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht))
-      zero_le,
-    le_antisymm (by
-      simpa using succProbability_rnsBlockHybridAutBgvDecodeErrorGame_le
-        witBlkPart3to2 witBlkBasis3 1 1 3 0 0 0 (fun _ ht => absurd rfl ht) (by decide)
-        (fun _ ht => absurd rfl ht) sInLaw eLaw _ m₁ (fun _ ht => absurd rfl ht) 0 0 0
-        (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht))
-      zero_le,
-    (by
-      simpa using succProbability_rnsBlockHybridKsBgvDecodeErrorGame_le
-        witBlkPart3to2 witBlkBasis3 3 1 0 1 1 (fun _ _ => by decide) sInLaw sOutLaw eLaw kskLaw2 m
-        (fun _ _ => hP1_bd) 0 δ_e δ_ksk (fun _ _ hP => absurd rfl hP) (fun _ _ => he)
-        (fun _ _ => hksk)),
-    rnsBlockHybridKsBgvDecodeErrorGame_fine witBlkBasis3 3 11 sInLaw sOutLaw eLaw kskLaw3 m,
-    rnsBlockHybridKsBgvDecodeErrorGame_single hk witBlkBasis3 3 11 sInLaw sOutLaw eLaw ksk₁ m⟩
+        witBlkPart3to2 witBlkBasis3 3 1 0 1 1 (fun _ _ => by decide) sInLaw sOutLaw
+        (PMF.pure 0) (PMF.pure fun _ => 0) m (fun _ _ => hP1_bd) 0 0 0
+        (fun _ _ hP => absurd rfl hP)
+        (fun _ _ => by simp [PMF.toOuterMeasure_pure_apply])
+        (fun _ _ => by simp [PMF.toOuterMeasure_pure_apply])) zero_le
+  exact ⟨hP1,
+    rnsBlockHybridKsBgvDecodeErrorGame_fine witBlkBasis3 3 11 sInLaw sOutLaw witBlkPolyLaw
+      kskLaw3 m,
+    rnsBlockHybridKsBgvDecodeErrorGame_single hk witBlkBasis3 3 11 sInLaw sOutLaw witBlkPolyLaw
+      ksk₁ m⟩
 
 end Cslib.Crypto.RLWE

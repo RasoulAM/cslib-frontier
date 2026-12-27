@@ -86,7 +86,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.RNSBlockPartition.toBlockBasis_Q`: `(π.toBlockBasis B).Q = B.Q`.
+* `Cslib.Crypto.RLWE.RNSBlockPartition.toBlockBasis_Q`,
+  `Cslib.Crypto.RLWE.RNSBlockPartition.toBlockBasis_fine`: `(π.toBlockBasis B).Q = B.Q` and
+  `(fine k).toBlockBasis B = B`.
 * `Cslib.Crypto.RLWE.rnsBlockDecompOfLimbs_eq_rnsDigitDecomp`: exact equivalence of pure-RNS
   per-block decomposition with `rnsDigitDecomp (π.toBlockBasis B)`.
 * `Cslib.Crypto.RLWE.phase_rnsBlockHybridKeySwitch_noise_le`,
@@ -204,6 +206,16 @@ theorem toBlockBasis_Q {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBa
   change ∏ i ∈ univ.filter (fun i => i = j), B.q i = B.q j
   rw [prod_filter]
   simp only [prod_ite_eq', mem_univ, ↓reduceIte]
+
+/-- Under the finest partition, the coarsened basis equals the original basis `B`. -/
+@[simp] theorem toBlockBasis_fine {k : ℕ} (B : RNSBasis k) :
+    (fine k).toBlockBasis B = B := by
+  have hq : ((fine k).toBlockBasis B).q = B.q := funext (blockMod_fine B)
+  cases B' : (fine k).toBlockBasis B
+  cases B
+  simp only [B'] at hq
+  cases hq
+  rfl
 
 /-- Under the single-block partition, the sole block modulus is the composite modulus `B.Q`. -/
 @[simp] theorem blockMod_single {k : ℕ} (hk : 0 < k) (B : RNSBasis k) (j : Fin 1) :
