@@ -77,4 +77,12 @@ example : SAT.groupClique 2 non3CNF ∉ Clique := by
 
 example : SAT.groupClique 0 sat2 = ⟨⟨[], []⟩, 1⟩ := by decide
 
+example (hSH : rSH) :
+    ¬SolvesWithErrorInTimeO (PromiseProblem.ofSet Clique) encCliqueInstance ErrorModel.bounded
+      (fun x => (2 : ℝ) ^ ((x.m + 1 : ℝ) ^ (1 : ℝ)) *
+        (x.graph.vertices.length + 1 : ℝ) ^ ((x.m + 1 : ℝ) ^ (1 / 2 : ℝ)) *
+        ((encCliqueInstance x).length + 1 : ℝ) ^ (1 : ℕ)) := by
+  simpa only [Nat.cast_one, one_mul] using
+    hSH.not_clique_powerVertex (a := 1) (p := 1 / 2) zero_lt_one (by norm_num) (by norm_num) 1 1 1
+
 end Cslib.Complexity.Tests.CliqueGrouping
