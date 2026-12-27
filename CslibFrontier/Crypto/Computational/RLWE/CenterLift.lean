@@ -29,9 +29,11 @@ rational polynomial scaling shared by the RLWE schemes (BFV, CKKS, and their eva
    into `(-q/2, q/2]` when `q ≠ 0`, and equal to the identity when `q = 0`), which reduces back to
    its argument, has coefficients of magnitude at most `q / 2` (for `[NeZero q]`), and inverts
    `castPoly` on integer polynomials with `2 * |v_i| < q` (or `|v_i| < q / 2` over `ℝ`).
-2. **Kernel of `castPoly`** (`exists_quot_of_castPoly_eq`, `quot_coeff_eq`): two integer polynomials
-   with the same reduction modulo `m` differ by `m` times an integer polynomial, and `quot_coeff_eq`
-   extracts the coefficientwise difference equation.
+2. **Kernel of `castPoly`** (`exists_quot_of_castPoly_eq`, `quot_coeff_eq`,
+   `bgv_exists_scaled_err`): two integer polynomials with the same reduction modulo `m` differ by
+   `m` times an integer polynomial, `quot_coeff_eq` extracts the coefficientwise difference
+   equation, and `bgv_exists_scaled_err` decomposes a bounded BGV phase lift into
+   `centerLiftPoly m + (t : ℤ) • err` with `|err.coeffs k| ≤ (B_out + t / 2) / t`.
 3. **Nearest-integer rational scaling** (`roundScalePoly`, `coeffs_roundScalePoly`,
    `two_mul_abs_roundScalePoly_error_le`, `abs_scale_real_le`, `abs_roundScalePoly_sub_le`,
    `abs_int_le_ediv_of_real_bound`, `abs_roundScalePoly_le`): coefficientwise
@@ -56,8 +58,9 @@ theorem/section locators or `register_result` entries are claimed.
   `Cslib.Crypto.RLWE.centerLiftPoly_castPoly_eq`,
   `Cslib.Crypto.RLWE.CKKS.centerLiftPoly_castPoly_eq_of_real`: round trip, coefficient bounds,
   and no-wrap inverse of the centered lift.
-* `Cslib.Crypto.RLWE.exists_quot_of_castPoly_eq`, `Cslib.Crypto.RLWE.quot_coeff_eq`: equal
-  reductions differ by a multiple of the modulus, with coefficientwise difference equation.
+* `Cslib.Crypto.RLWE.exists_quot_of_castPoly_eq`, `Cslib.Crypto.RLWE.quot_coeff_eq`,
+  `Cslib.Crypto.RLWE.bgv_exists_scaled_err`: equal reductions differ by a multiple of the
+  modulus, with coefficientwise difference equation and bounded BGV centered-lift decomposition.
 * `Cslib.Crypto.RLWE.coeffs_roundScalePoly`,
   `Cslib.Crypto.RLWE.two_mul_abs_roundScalePoly_error_le`,
   `Cslib.Crypto.RLWE.abs_roundScalePoly_sub_le`, `Cslib.Crypto.RLWE.abs_roundScalePoly_le`:
@@ -139,6 +142,38 @@ theorem quot_coeff_eq {d : ℕ} {m : ℕ} {p₁ p₂ K : Negacyclic ℤ d}
   simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Pi.add_apply, Pi.smul_apply,
     smul_eq_mul] at hi
   linarith
+
+/-- Decompose an integer BGV phase lift `v` of `m : Negacyclic (ZMod t) d` with
+`∀ k, |v.coeffs k| ≤ B_out` into `centerLiftPoly m + (t : ℤ) • err` with
+`∀ k, |err.coeffs k| ≤ (B_out + t / 2) / t`. Valid for all `t : ℕ` (including `t = 0`, where
+`err = 0`). -/
+theorem bgv_exists_scaled_err {d t B_out : ℕ} (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
+    (hm : castPoly (q := t) v = m) (hv : ∀ k : Fin d, |v.coeffs k| ≤ (B_out : ℤ)) :
+    ∃ err : Negacyclic ℤ d,
+      v = centerLiftPoly m + (t : ℤ) • err ∧
+      ∀ k : Fin d, |err.coeffs k| ≤ (((B_out + t / 2) / t : ℕ) : ℤ) := by
+  by_cases ht : t = 0
+  · subst ht
+    refine ⟨0, ?_, fun _ => by simp⟩
+    rw [smul_zero, add_zero]
+    ext k
+    have hk := congrArg (fun p : Negacyclic (ZMod 0) d => p.coeffs k) hm
+    rw [coeffs_centerLiftPoly, ← hk, coeffs_mapPoly, Int.coe_castRingHom]
+    rfl
+  let : NeZero t := ⟨ht⟩
+  obtain ⟨err, herr⟩ :=
+    exists_quot_of_castPoly_eq t v (centerLiftPoly m) (hm.trans (castPoly_centerLiftPoly m).symm)
+  refine ⟨err, herr, fun k => ?_⟩
+  have hq : (t : ℤ) * err.coeffs k = v.coeffs k - (centerLiftPoly m).coeffs k :=
+    quot_coeff_eq herr k
+  have htpos : (0 : ℤ) < (t : ℤ) := Int.natCast_pos.mpr (Nat.pos_of_ne_zero ht)
+  have habs : (t : ℤ) * |err.coeffs k| = |v.coeffs k - (centerLiftPoly m).coeffs k| := by
+    rw [← abs_of_pos htpos, ← abs_mul, hq]
+  have hmul : |err.coeffs k| * (t : ℤ) ≤ ((B_out + t / 2 : ℕ) : ℤ) := by
+    rw [mul_comm, habs, Nat.cast_add]
+    exact (abs_sub (v.coeffs k) ((centerLiftPoly m).coeffs k)).trans
+      (add_le_add (hv k) (abs_centerLiftPoly_le m k))
+  exact ((Int.le_ediv_iff_mul_le htpos).mpr hmul).trans_eq (Int.natCast_ediv _ _).symm
 
 /-- Coefficientwise nearest-integer scaling `p ↦ round ((t : ℚ) / q * p)` on `Negacyclic ℤ d`. -/
 @[expose] def roundScalePoly (t q : ℕ) {d : ℕ} (p : Negacyclic ℤ d) : Negacyclic ℤ d :=
