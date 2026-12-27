@@ -74,9 +74,10 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
    `openMemberIdx_signWithCoins`), support validity (`verify_of_mem_support_signDist`,
    `openSig_of_mem_support_signDist`), and rewinding-based opening consistency
    (`openSig_eq_extracted_of_fork`).
-5. **Member revocation key update (§6, p. 13):** `revokeGroupPublicKey` and `revokeMemberKey`,
-   preserving `ŵ = γ • ĝ₂` and `IsSDHPair` for every unrevoked member `x ≠ x₁`
-   (`revoke_isSDHPair`).
+5. **Member revocation key update (§6, p. 13):** `ValidRevocationToken`, `revokeGroupPublicKey`,
+   and `revokeMemberKey`, validating pairing consistency and updated non-degeneracy (rejecting
+   forged tokens such as `x₁⁻¹ • g₂` that collapse `ŵ` to `0`) while preserving `ŵ = γ • ĝ₂` and
+   `IsSDHPair` for every unrevoked member `x ≠ x₁` (`revoke_isSDHPair`).
 
 ## Scope
 
@@ -142,9 +143,11 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   `Cslib.Crypto.Protocols.BBS04GroupSig.openMemberIdx`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.signDist`: compact group signatures, non-degenerate pairing
   verification, uniform signing distribution, and opening.
-* `Cslib.Crypto.Protocols.BBS04GroupSig.revokeGroupPublicKey`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey`: Section 6 revocation key updates
-  (returning `Option` and rejecting the revoked member's own key).
+* `Cslib.Crypto.Protocols.BBS04GroupSig.ValidRevocationToken`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeGroupPublicKey`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey`: Section 6 revocation token pairing
+  validation and `Option`-returning key updates (rejecting invalid revocation tokens and the
+  revoked member's own key).
 
 ## Main results
 
@@ -153,6 +156,7 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   `Cslib.Crypto.Protocols.BBS04GroupSig.validManagerKey_mkGroupPublicKey`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.keyGenVal_eq_some_iff`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.keyGenVal_sound`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.pair_w_ne_zero_of_keyGenVal`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.isSDHPair_mkMemberKey`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.eq_mkMemberKey_of_isSDHPair`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.not_isSDHPair_of_add_eq_zero`,
@@ -175,6 +179,7 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   proved), and fixed-group SDH extraction with opening consistency (after Lemma 4.4); unregistered.
 * `Cslib.Crypto.Protocols.BBS04GroupSig.rederiveCommit_eq_iff`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.verifyBool_eq_true_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.w_ne_zero_of_verify`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.verify_of_mem_support_protocol1FullSimDist`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.verify_signWithCoins_iff`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.verify_signWithCoins`,
@@ -187,12 +192,17 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   `Cslib.Crypto.Protocols.BBS04GroupSig.openSig_eq_extracted_of_fork`: fixed-group signature
   verification/opening correctness, simulator verification alignment, watch-only `T₃` marginal
   invariance across `h`-cosets (after Theorem 5.1; unregistered), and rewinding opening soundness.
-* `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey_eq_none_iff`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.validManagerKey_revokeGroupPublicKey`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.pair_revokeGroupPublicKey_ne_zero`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.revoke_isSDHPair`: Section 6 revocation rejects the revoked
-  member's key while preserving manager-key validity, pairing non-degeneracy, and SDH validity for
-  every unrevoked member.
+* `Cslib.Crypto.Protocols.BBS04GroupSig.revokeGroupPublicKey_eq_some_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeGroupPublicKey_eq_none_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey_eq_none_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeGroupPublicKey_sound`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.validRevocationToken_of_smul`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.eq_smul_of_validRevocationToken`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revoke_rejects_zero_w_token`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revoke_isSDHPair`: Section 6 revocation validates the
+  revocation token against `gpk`, uniquely pins honest tokens under non-degenerate pairings,
+  rejects `ŵ = 0` tokens and the revoked member's key, and preserves manager-key validity,
+  pairing non-degeneracy, and SDH validity for every unrevoked member.
 
 ## References
 
@@ -472,6 +482,19 @@ theorem keyGenVal_sound [Fact q.Prime] [DecidableEq G₁] [DecidableEq GT] {n : 
   dsimp only [IsSDHPair, mkGroupPublicKey] at h0
   rw [hA0, map_zero, LinearMap.zero_apply] at h0
   exact h0.symm
+
+/-- Every bundle returned by `keyGenVal` has a non-degenerate issuer-key pairing
+`e(g₁, w) ≠ 0` (strengthening `kb.gpk.w ≠ 0`). -/
+theorem pair_w_ne_zero_of_keyGenVal [Fact q.Prime] [DecidableEq G₁] [DecidableEq GT] {n : ℕ}
+    {g₁ : G₁} {g₂ : G₂} {pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT}
+    {h : G₁} {gmsk : ManagerSecretKey q} {γ : ZMod q} {xs : Fin n → ZMod q}
+    {kb : KeyBundle G₁ G₂ GT q n}
+    (hkb : keyGenVal g₁ g₂ pair h gmsk γ xs = some kb) :
+    kb.gpk.pair kb.gpk.g₁ kb.gpk.w ≠ 0 := by
+  obtain ⟨_, hpair, hγ, _, _, _, rfl⟩ := (keyGenVal_eq_some_iff _ _ _ _ _ _ _ _).mp hkb
+  dsimp only [mkGroupPublicKey]
+  rw [map_smul]
+  exact smul_ne_zero hγ hpair
 
 /-! ### 2. Linear Encryption Core and Exact Manager Opening -/
 
@@ -880,12 +903,14 @@ variable {Msg : Type}
   let c := H m ct R
   ⟨ct, c, r + c • proverWitness sk α β⟩
 
-/-- BBS04 `Verify` predicate requiring non-degenerate base pairing `e(g₁, g₂) ≠ 0` and Fiat-Shamir
+/-- BBS04 `Verify` predicate requiring non-degenerate base pairing `e(g₁, g₂) ≠ 0`,
+non-degenerate issuer-key pairing `e(g₁, w) ≠ 0` (enforcing `w ≠ 0`), and Fiat-Shamir
 consistency `c = H(m, T₁, T₂, T₃, R̃₁, ..., R̃₅)` ([BonehBoyenShacham2004], §5 Eq. (11), p. 7). -/
 @[expose] def verify (gpk : GroupPublicKey G₁ G₂ GT q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (m : Msg) (σ : GroupSignature G₁ q) : Prop :=
   gpk.pair gpk.g₁ gpk.g₂ ≠ 0 ∧
+    gpk.pair gpk.g₁ gpk.w ≠ 0 ∧
     σ.c = H m σ.ct (rederiveCommit gpk σ.ct σ.c σ.s)
 
 /-- Computable decidability of `verify` from decidable equality on `GT`. -/
@@ -894,7 +919,7 @@ instance instDecidableVerify [DecidableEq GT]
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (m : Msg) (σ : GroupSignature G₁ q) :
     Decidable (verify gpk H m σ) :=
-  inferInstanceAs (Decidable (_ ∧ _))
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 /-- Decidable Boolean checker for `verify`. -/
 @[expose] def verifyBool [DecidableEq GT] (gpk : GroupPublicKey G₁ G₂ GT q)
@@ -909,6 +934,14 @@ instance instDecidableVerify [DecidableEq GT]
     (m : Msg) (σ : GroupSignature G₁ q) :
     verifyBool gpk H m σ = true ↔ verify gpk H m σ :=
   decide_eq_true_iff
+
+/-- Every signature accepted by `verify` requires a nonzero issuer public key `gpk.w ≠ 0`
+(derived from `e(g₁, w) ≠ 0`). -/
+theorem w_ne_zero_of_verify {gpk : GroupPublicKey G₁ G₂ GT q}
+    {H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q}
+    {m : Msg} {σ : GroupSignature G₁ q} (hver : verify gpk H m σ) :
+    gpk.w ≠ 0 :=
+  fun h0 => hver.2.1 (by rw [h0, map_zero])
 
 /-- BBS04 `Open` recovering the signer's certificate `A ∈ G₁` after verifying `σ`
 ([BonehBoyenShacham2004], §5 `Open`, p. 8). -/
@@ -928,56 +961,58 @@ recovered certificate `A` ([BonehBoyenShacham2004], §5 `Open`, p. 8). -/
     (List.finRange n).find? fun i => decide (certs i = A)
 
 /-- Every transcript in the support of `protocol1FullSimDist` (including zero-blinding transcripts
-with `T₁ = 0` or `T₂ = 0`) passes `verify` whenever `e(g₁, g₂) ≠ 0` and `H` maps
+with `T₁ = 0` or `T₂ = 0`) passes `verify` whenever `e(g₁, g₂) ≠ 0`, `e(g₁, w) ≠ 0`, and `H` maps
 `(m, tr.ct, tr.commit)` to `tr.challenge` (random-oracle programming step of
 [BonehBoyenShacham2004], Theorem 5.2, p. 9). -/
 theorem verify_of_mem_support_protocol1FullSimDist [NeZero q] [Fintype G₁] [Nonempty G₁]
     (gpk : GroupPublicKey G₁ G₂ GT q) (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (hpw : gpk.pair gpk.g₁ gpk.w ≠ 0)
     {tr : Protocol1Transcript G₁ GT (ZMod q) q}
     (htr : tr ∈ (protocol1FullSimDist gpk (Function.Embedding.refl (ZMod q))).support)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q) (m : Msg)
     (hH : H m tr.ct tr.commit = tr.challenge) :
     verify gpk H m ⟨tr.ct, tr.challenge, tr.response⟩ := by
   classical
-  refine ⟨hpair, ?_⟩
+  refine ⟨hpair, hpw, ?_⟩
   dsimp only
   rw [(rederiveCommit_eq_iff gpk tr.ct tr.commit tr.challenge tr.response).mpr
     (accepts_of_mem_support_protocol1FullSimDist gpk (Function.Embedding.refl (ZMod q)) htr)]
   exact hH.symm
 
-/-- For an SDH pair `sk`, `signWithCoins` passes `verify` if and only if the base pairing
-`e(g₁, g₂)` is nonzero. -/
+/-- For an SDH pair `sk`, `signWithCoins` passes `verify` if and only if both `e(g₁, g₂)` and
+`e(g₁, w)` are nonzero. -/
 theorem verify_signWithCoins_iff (gpk : GroupPublicKey G₁ G₂ GT q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk)
     (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
     verify gpk H m (signWithCoins gpk H sk m α β r) ↔
-      gpk.pair gpk.g₁ gpk.g₂ ≠ 0 := by
+      gpk.pair gpk.g₁ gpk.g₂ ≠ 0 ∧ gpk.pair gpk.g₁ gpk.w ≠ 0 := by
   simp only [verify, signWithCoins, rederiveCommit, map_add, map_smul,
     sdhLinearMap_proverWitness gpk sk hsdh α β, add_sub_cancel_right, and_true]
 
 /-- Fixed-group verification correctness (unregistered, after [BonehBoyenShacham2004], Theorem 5.1,
-p. 9): under non-degenerate base pairing `e(g₁, g₂) ≠ 0`, every signature produced by
-`signWithCoins` from an SDH pair verifies. -/
+p. 9): under non-degenerate base and issuer-key pairings `e(g₁, g₂) ≠ 0` and `e(g₁, w) ≠ 0`, every
+signature produced by `signWithCoins` from an SDH pair verifies. -/
 theorem verify_signWithCoins (gpk : GroupPublicKey G₁ G₂ GT q)
-    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0) (hpw : gpk.pair gpk.g₁ gpk.w ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk)
     (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
     verify gpk H m (signWithCoins gpk H sk m α β r) :=
-  (verify_signWithCoins_iff gpk H sk hsdh m α β r).mpr hpair
+  (verify_signWithCoins_iff gpk H sk hsdh m α β r).mpr ⟨hpair, hpw⟩
 
 /-- Fixed-group opening certificate correctness (unregistered, after [BonehBoyenShacham2004],
 Theorem 5.1, p. 9): opening any honest signature under a valid manager key and non-degenerate base
-pairing recovers `some sk.A`. -/
+and issuer-key pairings recovers `some sk.A`. -/
 theorem openSig_signWithCoins [DecidableEq GT] (gpk : GroupPublicKey G₁ G₂ GT q)
     (gmsk : ManagerSecretKey q)
     (hvalid : ValidManagerKey gpk gmsk) (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (hpw : gpk.pair gpk.g₁ gpk.w ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk)
     (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
     openSig gpk gmsk H m (signWithCoins gpk H sk m α β r) = some sk.A := by
-  have hver := verify_signWithCoins gpk hpair H sk hsdh m α β r
+  have hver := verify_signWithCoins gpk hpair hpw H sk hsdh m α β r
   rw [openSig, (verifyBool_eq_true_iff gpk H m _).mpr hver, ite_eq_left rfl]
   exact congrArg some (linDecrypt_linEncrypt gpk gmsk hvalid sk.A α β)
 
@@ -994,7 +1029,8 @@ theorem openMemberIdx_signWithCoins [Fact q.Prime] [DecidableEq G₁] [Decidable
     openMemberIdx kb.gpk kb.gmsk H (fun j => (kb.gsk j).A) m
       (signWithCoins kb.gpk H (kb.gsk i) m α β r) = some i := by
   obtain ⟨hvalid, hpair, _, hinjA, hmem⟩ := keyGenVal_sound hkb
-  have hopen := openSig_signWithCoins kb.gpk kb.gmsk hvalid hpair H (kb.gsk i) (hmem i).2.2
+  have hpw := pair_w_ne_zero_of_keyGenVal hkb
+  have hopen := openSig_signWithCoins kb.gpk kb.gmsk hvalid hpair hpw H (kb.gsk i) (hmem i).2.2
     m α β r
   simp only [openMemberIdx, hopen, Option.bind_some]
   rw [List.find?_eq_some_iff_getElem]
@@ -1028,27 +1064,29 @@ theorem map_T₃_signDist_eq [NeZero q] (gpk : GroupPublicKey G₁ G₂ GT q)
     Equiv.refl_apply]
   module
 
-/-- Every signature in the support of `signDist` satisfies `verify` when `e(g₁, g₂) ≠ 0`. -/
+/-- Every signature in the support of `signDist` satisfies `verify` when `e(g₁, g₂) ≠ 0` and
+`e(g₁, w) ≠ 0`. -/
 theorem verify_of_mem_support_signDist [NeZero q] (gpk : GroupPublicKey G₁ G₂ GT q)
-    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0) (hpw : gpk.pair gpk.g₁ gpk.w ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk) (m : Msg)
     {σ : GroupSignature G₁ q} (hσ : σ ∈ (signDist gpk H sk m).support) :
     verify gpk H m σ := by
   supp_cases hσ [signDist] with ⟨⟨α, β, r⟩, rfl⟩
-  exact verify_signWithCoins gpk hpair H sk hsdh m α β r
+  exact verify_signWithCoins gpk hpair hpw H sk hsdh m α β r
 
 /-- Every signature in the support of `signDist` opens to `some sk.A` under a valid manager key and
-non-degenerate base pairing. -/
+non-degenerate base and issuer-key pairings. -/
 theorem openSig_of_mem_support_signDist [NeZero q] [DecidableEq GT]
     (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : ManagerSecretKey q)
     (hvalid : ValidManagerKey gpk gmsk) (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (hpw : gpk.pair gpk.g₁ gpk.w ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk) (m : Msg)
     {σ : GroupSignature G₁ q} (hσ : σ ∈ (signDist gpk H sk m).support) :
     openSig gpk gmsk H m σ = some sk.A := by
   supp_cases hσ [signDist] with ⟨⟨α, β, r⟩, rfl⟩
-  exact openSig_signWithCoins gpk gmsk hvalid hpair H sk hsdh m α β r
+  exact openSig_signWithCoins gpk gmsk hvalid hpair hpw H sk hsdh m α β r
 
 /-- For any bundle `kb` returned by `keyGenVal`, every signature in the support of member `i`'s
 `signDist` opens to `some i` via `openMemberIdx`. -/
@@ -1100,82 +1138,226 @@ end Scheme
 
 /-! ### 5. Member Revocation Key Update (§6, p. 13) -/
 
-/-- Updated group public key `(ψ(A₁*), A₁*, h, u, v, g₂ - x₁ • A₁*)` after revoking `(A₁*, x₁)`
+/-- Public validity predicate for a Section 6 revocation token `(ψ, A₁*, x₁)` against `gpk`
+([BonehBoyenShacham2004], §6, p. 13): checks non-degenerate base and issuer-key pairings
+(`e(g₁, g₂) ≠ 0`, `e(g₁, w) ≠ 0`), homomorphism alignment (`ψ g₂ = g₁`), the SDH pairing equation
+`e(ψ(A₁*), w + x₁ • g₂) = e(g₁, g₂)`, pairing symmetry `e(g₁, A₁*) = e(ψ(A₁*), g₂)`, and
+non-degeneracy of the updated base and issuer-key pairings (`e(ψ(A₁*), A₁*) ≠ 0`,
+`e(ψ(A₁*), g₂ - x₁ • A₁*) ≠ 0`). -/
+@[expose] def ValidRevocationToken (gpk : GroupPublicKey G₁ G₂ GT q)
+    (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q) : Prop :=
+  gpk.pair gpk.g₁ gpk.g₂ ≠ 0 ∧
+    gpk.pair gpk.g₁ gpk.w ≠ 0 ∧
+    ψ gpk.g₂ = gpk.g₁ ∧
+    IsSDHPair gpk ⟨ψ A₁Star, x₁⟩ ∧
+    gpk.pair gpk.g₁ A₁Star = gpk.pair (ψ A₁Star) gpk.g₂ ∧
+    gpk.pair (ψ A₁Star) A₁Star ≠ 0 ∧
+    gpk.pair (ψ A₁Star) (gpk.g₂ - x₁ • A₁Star) ≠ 0
+
+/-- Computable decidability of `ValidRevocationToken` from decidable equality on `G₁` and `GT`. -/
+instance instDecidableValidRevocationToken [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁)
+    (A₁Star : G₂) (x₁ : ZMod q) :
+    Decidable (ValidRevocationToken gpk ψ A₁Star x₁) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _))
+
+/-- Validated group public key update returning `some (ψ(A₁*), A₁*, h, u, v, g₂ - x₁ • A₁*)`
+when `ValidRevocationToken gpk ψ A₁Star x₁` holds, and `none` otherwise
 ([BonehBoyenShacham2004], §6, p. 13). -/
-@[expose] def revokeGroupPublicKey (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁)
-    (A₁Star : G₂) (x₁ : ZMod q) : GroupPublicKey G₁ G₂ GT q where
-  g₁ := ψ A₁Star
-  g₂ := A₁Star
-  h := gpk.h
-  u := gpk.u
-  v := gpk.v
-  w := gpk.g₂ - x₁ • A₁Star
-  pair := gpk.pair
-
-/-- Member key update `Â = (x - x₁)⁻¹ • (ψ(A₁*) - A)` after revoking `(A₁*, x₁)`, returning
-`none` on the revoked exponent `sk.x = x₁` ([BonehBoyenShacham2004], §6, p. 13). -/
-@[expose] def revokeMemberKey (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q)
-    (sk : MemberSecretKey G₁ q) : Option (MemberSecretKey G₁ q) :=
-  if sk.x = x₁ then
-    none
+@[expose] def revokeGroupPublicKey [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁)
+    (A₁Star : G₂) (x₁ : ZMod q) : Option (GroupPublicKey G₁ G₂ GT q) :=
+  if ValidRevocationToken gpk ψ A₁Star x₁ then
+    some
+      { g₁ := ψ A₁Star
+        g₂ := A₁Star
+        h := gpk.h
+        u := gpk.u
+        v := gpk.v
+        w := gpk.g₂ - x₁ • A₁Star
+        pair := gpk.pair }
   else
+    none
+
+/-- Validated member key update `Â = (x - x₁)⁻¹ • (ψ(A₁*) - A)` after revoking `(A₁*, x₁)`
+against `gpk`, returning `none` when `ValidRevocationToken gpk ψ A₁Star x₁` fails or on the
+revoked exponent `sk.x = x₁` ([BonehBoyenShacham2004], §6, p. 13). -/
+@[expose] def revokeMemberKey [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q)
+    (sk : MemberSecretKey G₁ q) : Option (MemberSecretKey G₁ q) :=
+  if ValidRevocationToken gpk ψ A₁Star x₁ ∧ sk.x ≠ x₁ then
     some ⟨(sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A), sk.x⟩
+  else
+    none
 
-omit [AddCommGroup GT] [Module (ZMod q) GT] in
-/-- `revokeMemberKey` returns `none` if and only if `sk.x = x₁`. -/
-@[simp] theorem revokeMemberKey_eq_none_iff (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q)
+/-- `revokeGroupPublicKey` returns `some gpk'` if and only if `ValidRevocationToken` holds and
+`gpk'` is the updated group public key. -/
+theorem revokeGroupPublicKey_eq_some_iff [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁)
+    (A₁Star : G₂) (x₁ : ZMod q) (gpk' : GroupPublicKey G₁ G₂ GT q) :
+    revokeGroupPublicKey gpk ψ A₁Star x₁ = some gpk' ↔
+      ValidRevocationToken gpk ψ A₁Star x₁ ∧
+        gpk' =
+          { g₁ := ψ A₁Star
+            g₂ := A₁Star
+            h := gpk.h
+            u := gpk.u
+            v := gpk.v
+            w := gpk.g₂ - x₁ • A₁Star
+            pair := gpk.pair } := by
+  simp only [revokeGroupPublicKey]
+  split_ifs with htok
+  · simp [htok, eq_comm]
+  · simp [htok]
+
+/-- `revokeGroupPublicKey` returns `none` if and only if `ValidRevocationToken` fails. -/
+@[simp] theorem revokeGroupPublicKey_eq_none_iff [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁)
+    (A₁Star : G₂) (x₁ : ZMod q) :
+    revokeGroupPublicKey gpk ψ A₁Star x₁ = none ↔
+      ¬ ValidRevocationToken gpk ψ A₁Star x₁ := by
+  simp only [revokeGroupPublicKey]
+  split_ifs with htok <;> simp [htok]
+
+/-- `revokeMemberKey` returns `none` if and only if `ValidRevocationToken` fails or
+`sk.x = x₁`. -/
+@[simp] theorem revokeMemberKey_eq_none_iff [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q)
     (sk : MemberSecretKey G₁ q) :
-    revokeMemberKey ψ A₁Star x₁ sk = none ↔ sk.x = x₁ := by
-  by_cases h : sk.x = x₁ <;> simp [revokeMemberKey, h]
+    revokeMemberKey gpk ψ A₁Star x₁ sk = none ↔
+      ¬ ValidRevocationToken gpk ψ A₁Star x₁ ∨ sk.x = x₁ := by
+  simp only [revokeMemberKey]
+  split_ifs with hcond
+  · simp [hcond.1, hcond.2]
+  · simp only [true_iff]
+    by_cases htok : ValidRevocationToken gpk ψ A₁Star x₁
+    · exact Or.inr (Classical.byContradiction fun hne => hcond ⟨htok, hne⟩)
+    · exact Or.inl htok
 
-/-- `revokeGroupPublicKey` leaves `(h, u, v)` unchanged and therefore preserves
-`ValidManagerKey`. -/
-@[simp] theorem validManagerKey_revokeGroupPublicKey (gpk : GroupPublicKey G₁ G₂ GT q)
-    (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q) (gmsk : ManagerSecretKey q) :
-    ValidManagerKey (revokeGroupPublicKey gpk ψ A₁Star x₁) gmsk ↔ ValidManagerKey gpk gmsk :=
-  Iff.rfl
+/-- Every group public key returned by `revokeGroupPublicKey` preserves `ValidManagerKey`,
+non-degenerate base pairing `e(ĝ₁, ĝ₂) ≠ 0`, non-degenerate issuer-key pairing
+`e(ĝ₁, ŵ) ≠ 0`, and nonzero issuer public key `ŵ ≠ 0`. -/
+theorem revokeGroupPublicKey_sound [DecidableEq G₁] [DecidableEq GT]
+    {gpk gpk' : GroupPublicKey G₁ G₂ GT q} {ψ : G₂ →ₗ[ZMod q] G₁}
+    {A₁Star : G₂} {x₁ : ZMod q}
+    (hrev : revokeGroupPublicKey gpk ψ A₁Star x₁ = some gpk') :
+    (∀ gmsk : ManagerSecretKey q, ValidManagerKey gpk' gmsk ↔ ValidManagerKey gpk gmsk) ∧
+      gpk'.pair gpk'.g₁ gpk'.g₂ ≠ 0 ∧
+      gpk'.pair gpk'.g₁ gpk'.w ≠ 0 ∧
+      gpk'.w ≠ 0 := by
+  obtain ⟨⟨_, _, _, _, _, hpair', hpw'⟩, rfl⟩ :=
+    (revokeGroupPublicKey_eq_some_iff gpk ψ A₁Star x₁ gpk').mp hrev
+  exact ⟨fun _ => Iff.rfl, hpair', hpw', fun hw0 => hpw' (by dsimp only at hw0; rw [hw0, map_zero])⟩
 
-/-- Revocation preserves non-degeneracy of the base pairing `e(ĝ₁, ĝ₂) ≠ 0` whenever
-`(γ + x₁) • A₁* = g₂` and `ψ g₂ = g₁`. -/
-theorem pair_revokeGroupPublicKey_ne_zero (gpk : GroupPublicKey G₁ G₂ GT q)
+/-- Every honest revocation token `(A₁*, x₁)` satisfying `(γ + x₁) • A₁* = g₂` under a valid
+issuer key `w = γ • g₂` (`γ ≠ 0`), non-degenerate base pairing `e(g₁, g₂) ≠ 0`, and homomorphism
+`ψ g₂ = g₁` passes `ValidRevocationToken`. -/
+theorem validRevocationToken_of_smul [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
     (ψ : G₂ →ₗ[ZMod q] G₁) (hψ : ψ gpk.g₂ = gpk.g₁)
-    (γ x₁ : ZMod q) (A₁Star : G₂) (hrev : (γ + x₁) • A₁Star = gpk.g₂)
-    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0) :
-    let gpk' := revokeGroupPublicKey gpk ψ A₁Star x₁
-    gpk'.pair gpk'.g₁ gpk'.g₂ ≠ 0 := by
-  intro gpk' h0
-  have hψA : (γ + x₁) • ψ A₁Star = gpk.g₁ := by rw [← map_smul, hrev, hψ]
-  apply hpair
-  rw [← hψA, ← hrev, map_smul, map_smul, LinearMap.smul_apply]
-  dsimp only [gpk', revokeGroupPublicKey] at h0
-  rw [h0, smul_zero, smul_zero]
+    (γ x₁ : ZMod q) (hw : gpk.w = γ • gpk.g₂) (hγ : γ ≠ 0)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (A₁Star : G₂) (hrev : (γ + x₁) • A₁Star = gpk.g₂) :
+    ValidRevocationToken gpk ψ A₁Star x₁ := by
+  have hg₂ : gpk.g₂ ≠ 0 := fun h0 => hpair (by rw [h0, map_zero])
+  have hγx₁ : γ + x₁ ≠ 0 := fun h0 => hg₂ (by rw [← hrev, h0, zero_smul])
+  have hA₁ : A₁Star = (γ + x₁)⁻¹ • gpk.g₂ := by
+    rw [← hrev, ← mul_smul, inv_mul_cancel₀ hγx₁, one_smul]
+  have hψA : ψ A₁Star = (γ + x₁)⁻¹ • gpk.g₁ := by rw [hA₁, map_smul, hψ]
+  have hpw : gpk.pair gpk.g₁ gpk.w ≠ 0 := by
+    rw [hw, map_smul]
+    exact smul_ne_zero hγ hpair
+  have hsdh : IsSDHPair gpk ⟨ψ A₁Star, x₁⟩ := by
+    simpa only [mkMemberKey, hψA] using isSDHPair_mkMemberKey gpk γ x₁ hw hγx₁
+  have hsym : gpk.pair gpk.g₁ A₁Star = gpk.pair (ψ A₁Star) gpk.g₂ := by
+    rw [hψA, hA₁, map_smul, map_smul, LinearMap.smul_apply]
+  have hpair' : gpk.pair (ψ A₁Star) A₁Star ≠ 0 := by
+    rw [hψA, hA₁, map_smul, map_smul, LinearMap.smul_apply]
+    exact smul_ne_zero (inv_ne_zero hγx₁) (smul_ne_zero (inv_ne_zero hγx₁) hpair)
+  have hpw' : gpk.pair (ψ A₁Star) (gpk.g₂ - x₁ • A₁Star) ≠ 0 := by
+    have hsub : gpk.g₂ - x₁ • A₁Star = γ • A₁Star := by
+      rw [← hrev]
+      module
+    rw [hsub, map_smul]
+    exact smul_ne_zero hγ hpair'
+  exact ⟨hpair, hpw, hψ, hsdh, hsym, hpair', hpw'⟩
 
-/-- Revocation correctness ([BonehBoyenShacham2004], §6, p. 13): given a revoked token
-`(A₁*, x₁)` satisfying `(γ + x₁) • A₁* = g₂` (under homomorphism `ψ : G₂ →ₗ G₁` with
-`ψ g₂ = g₁`), the updated issuer key satisfies `ŵ = γ • ĝ₂` and every unrevoked member
-`(A, x)` with `(γ + x) • A = g₁` and `x ≠ x₁` updates to `some sk'` satisfying `sk'.x = sk.x`,
-the updated scaling equation `(γ + sk'.x) • sk'.A = ĝ₁` (allowing sequential revocations to chain
-directly), and `IsSDHPair` for the new public key. -/
-theorem revoke_isSDHPair [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
+/-- Under left non-degeneracy of `pair · g₂` and right non-degeneracy of `pair g₁ ·`, every token
+accepted by `ValidRevocationToken` uniquely equals the honest SDH revocation token
+`A₁* = (γ + x₁)⁻¹ • g₂` (ruling out any forged token, including `x₁⁻¹ • g₂`). -/
+theorem eq_smul_of_validRevocationToken [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
+    (ψ : G₂ →ₗ[ZMod q] G₁) (γ x₁ : ZMod q) (hw : gpk.w = γ • gpk.g₂)
+    (hndL : ∀ a : G₁, gpk.pair a gpk.g₂ = 0 → a = 0)
+    (hndR : ∀ b : G₂, gpk.pair gpk.g₁ b = 0 → b = 0)
+    (A₁Star : G₂) (htok : ValidRevocationToken gpk ψ A₁Star x₁) :
+    γ + x₁ ≠ 0 ∧
+      ψ A₁Star = (γ + x₁)⁻¹ • gpk.g₁ ∧
+      A₁Star = (γ + x₁)⁻¹ • gpk.g₂ ∧
+      (γ + x₁) • A₁Star = gpk.g₂ := by
+  obtain ⟨hpair, -, -, hsdh, hsym, -, -⟩ := htok
+  have hγx₁ : γ + x₁ ≠ 0 := fun h0 =>
+    not_isSDHPair_of_add_eq_zero gpk γ hw hpair ⟨ψ A₁Star, x₁⟩ h0 hsdh
+  have hψA : ψ A₁Star = (γ + x₁)⁻¹ • gpk.g₁ :=
+    congrArg MemberSecretKey.A (eq_mkMemberKey_of_isSDHPair gpk γ hw hndL ⟨ψ A₁Star, x₁⟩ hγx₁ hsdh)
+  have hker : gpk.pair gpk.g₁ (A₁Star - (γ + x₁)⁻¹ • gpk.g₂) = 0 := by
+    rw [map_sub, hsym, hψA, map_smul, map_smul, LinearMap.smul_apply, sub_self]
+  have hA₁ : A₁Star = (γ + x₁)⁻¹ • gpk.g₂ := sub_eq_zero.mp (hndR _ hker)
+  have hrev : (γ + x₁) • A₁Star = gpk.g₂ := by
+    rw [hA₁, ← mul_smul, mul_inv_cancel₀ hγx₁, one_smul]
+  exact ⟨hγx₁, hψA, hA₁, hrev⟩
+
+/-- Any revocation token satisfying `x₁ • A₁* = g₂` (in particular the publicly computable token
+`A₁* = x₁⁻¹ • g₂` for `x₁ ≠ 0` that would set `ŵ = 0`) is rejected unconditionally by both
+`revokeGroupPublicKey` and `revokeMemberKey`. -/
+theorem revoke_rejects_zero_w_token [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (ψ : G₂ →ₗ[ZMod q] G₁)
+    (A₁Star : G₂) (x₁ : ZMod q) (hzero : x₁ • A₁Star = gpk.g₂) :
+    ¬ ValidRevocationToken gpk ψ A₁Star x₁ ∧
+      revokeGroupPublicKey gpk ψ A₁Star x₁ = none ∧
+      ∀ sk : MemberSecretKey G₁ q, revokeMemberKey gpk ψ A₁Star x₁ sk = none := by
+  have hnot : ¬ ValidRevocationToken gpk ψ A₁Star x₁ := fun htok =>
+    htok.2.2.2.2.2.2 (by rw [hzero, sub_self, map_zero])
+  exact ⟨hnot, (revokeGroupPublicKey_eq_none_iff gpk ψ A₁Star x₁).mpr hnot,
+    fun sk => (revokeMemberKey_eq_none_iff gpk ψ A₁Star x₁ sk).mpr (Or.inl hnot)⟩
+
+/-- Revocation correctness ([BonehBoyenShacham2004], §6, p. 13): given a valid issuer key
+`w = γ • g₂` (`γ ≠ 0`), non-degenerate base pairing `e(g₁, g₂) ≠ 0`, homomorphism `ψ : G₂ →ₗ G₁`
+with `ψ g₂ = g₁`, and honest revocation token `(A₁*, x₁)` satisfying `(γ + x₁) • A₁* = g₂`,
+`revokeGroupPublicKey` returns `some gpk'` preserving `ψ ĝ₂ = ĝ₁`, `ŵ = γ • ĝ₂`,
+`e(ĝ₁, ĝ₂) ≠ 0`, and `e(ĝ₁, ŵ) ≠ 0`, and every unrevoked member `(A, x)` with
+`(γ + x) • A = g₁` and `x ≠ x₁` updates via `revokeMemberKey` to `some sk'` satisfying
+`sk'.x = sk.x`, `(γ + sk'.x) • sk'.A = ĝ₁` (allowing sequential revocations to chain directly),
+and `IsSDHPair` for `gpk'`. -/
+theorem revoke_isSDHPair [Fact q.Prime] [DecidableEq G₁] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q)
     (ψ : G₂ →ₗ[ZMod q] G₁) (hψ : ψ gpk.g₂ = gpk.g₁)
-    (γ x₁ : ZMod q) (A₁Star : G₂) (hrev : (γ + x₁) • A₁Star = gpk.g₂)
+    (γ x₁ : ZMod q) (hw : gpk.w = γ • gpk.g₂) (hγ : γ ≠ 0)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (A₁Star : G₂) (hrev : (γ + x₁) • A₁Star = gpk.g₂)
     (sk : MemberSecretKey G₁ q) (hmem : (γ + sk.x) • sk.A = gpk.g₁) (hne : sk.x ≠ x₁) :
-    let gpk' := revokeGroupPublicKey gpk ψ A₁Star x₁
-    ∃ sk' : MemberSecretKey G₁ q,
-      revokeMemberKey ψ A₁Star x₁ sk = some sk' ∧
-        sk'.x = sk.x ∧
+    ∃ gpk' : GroupPublicKey G₁ G₂ GT q,
+      revokeGroupPublicKey gpk ψ A₁Star x₁ = some gpk' ∧
+        ψ gpk'.g₂ = gpk'.g₁ ∧
         gpk'.w = γ • gpk'.g₂ ∧
-        (γ + sk'.x) • sk'.A = gpk'.g₁ ∧
-        IsSDHPair gpk' sk' := by
-  have hw : gpk.g₂ - x₁ • A₁Star = γ • A₁Star := by
+        gpk'.pair gpk'.g₁ gpk'.g₂ ≠ 0 ∧
+        gpk'.pair gpk'.g₁ gpk'.w ≠ 0 ∧
+        ∃ sk' : MemberSecretKey G₁ q,
+          revokeMemberKey gpk ψ A₁Star x₁ sk = some sk' ∧
+            sk'.x = sk.x ∧
+            (γ + sk'.x) • sk'.A = gpk'.g₁ ∧
+            IsSDHPair gpk' sk' := by
+  have htok := validRevocationToken_of_smul gpk ψ hψ γ x₁ hw hγ hpair A₁Star hrev
+  let gpk' : GroupPublicKey G₁ G₂ GT q :=
+    { g₁ := ψ A₁Star, g₂ := A₁Star, h := gpk.h, u := gpk.u, v := gpk.v,
+      w := gpk.g₂ - x₁ • A₁Star, pair := gpk.pair }
+  have hgpk' : revokeGroupPublicKey gpk ψ A₁Star x₁ = some gpk' :=
+    (revokeGroupPublicKey_eq_some_iff gpk ψ A₁Star x₁ gpk').mpr ⟨htok, rfl⟩
+  have hw' : gpk.g₂ - x₁ • A₁Star = γ • A₁Star := by
     rw [← hrev]
     module
-  have hψA : (γ + x₁) • ψ A₁Star = gpk.g₁ := by
-    rw [← map_smul, hrev, hψ]
+  have hψA : (γ + x₁) • ψ A₁Star = gpk.g₁ := by rw [← map_smul, hrev, hψ]
   let sk' : MemberSecretKey G₁ q := ⟨(sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A), sk.x⟩
-  have hsome : revokeMemberKey ψ A₁Star x₁ sk = some sk' := by
-    rw [revokeMemberKey, ite_eq_right_iff]
-    exact fun hx => False.elim (hne hx)
+  have hsome : revokeMemberKey gpk ψ A₁Star x₁ sk = some sk' := by
+    rw [revokeMemberKey, ite_eq_left ⟨htok, hne⟩]
   have hscale : (γ + sk.x) • sk'.A = ψ A₁Star := by
     change (γ + sk.x) • ((sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A)) = ψ A₁Star
     have hsplit : (γ + sk.x) • (ψ A₁Star - sk.A) = (sk.x - x₁) • ψ A₁Star := by
@@ -1184,9 +1366,9 @@ theorem revoke_isSDHPair [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
       rw [smul_sub, hdecomp, hψA, hmem]
       module
     rw [smul_comm, hsplit, ← mul_smul, inv_mul_cancel₀ (sub_ne_zero.mpr hne), one_smul]
-  refine ⟨sk', hsome, rfl, hw, hscale, ?_⟩
-  dsimp only [IsSDHPair, revokeGroupPublicKey]
-  rw [hw, ← add_smul, map_smul, ← LinearMap.smul_apply, ← map_smul]
+  refine ⟨gpk', hgpk', rfl, hw', htok.2.2.2.2.2.1, htok.2.2.2.2.2.2, sk', hsome, rfl, hscale, ?_⟩
+  dsimp only [IsSDHPair, gpk']
+  rw [hw', ← add_smul, map_smul, ← LinearMap.smul_apply, ← map_smul]
   exact congrArg (fun a => gpk.pair a A₁Star) hscale
 
 end Algebra
@@ -1210,7 +1392,9 @@ private example :
     let e := protocol1ExtractSDH gpk (Function.Embedding.refl (ZMod 7))
       σ₀.ct (sdhLinearMap gpk σ₀.ct r) 1 s1 2 s2
     let A₁Star : ZMod 7 := (4 + 2 : ZMod 7)⁻¹
-    let gpkRev := revokeGroupPublicKey gpk LinearMap.id A₁Star 2
+    let gpkRev : GroupPublicKey (ZMod 7) (ZMod 7) (ZMod 7) 7 :=
+      { g₁ := A₁Star, g₂ := A₁Star, h := gpk.h, u := gpk.u, v := gpk.v,
+        w := gpk.g₂ - (2 : ZMod 7) • A₁Star, pair := pair7 }
     (keyGenVal (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4 xs).isSome = true ∧
       ValidManagerKey gpk gmsk ∧
       IsSDHPair gpk (gsk 0) ∧
@@ -1223,9 +1407,12 @@ private example :
       openMemberIdx gpk gmsk H (fun j => (gsk j).A) 42 σ₁ = some 1 ∧
       openSig gpk gmsk H 43 σ₀ = none ∧
       e.sk = gsk 0 ∧
-      revokeMemberKey LinearMap.id A₁Star 2 (gsk 1) = none ∧
-      revokeMemberKey LinearMap.id A₁Star 2 (gsk 0) = some ⟨4, 1⟩ ∧
-      IsSDHPair gpkRev ⟨4, 1⟩ := by
+      ValidRevocationToken gpk LinearMap.id A₁Star 2 ∧
+      (revokeGroupPublicKey gpk LinearMap.id A₁Star 2).isSome = true ∧
+      revokeMemberKey gpk LinearMap.id A₁Star 2 (gsk 1) = none ∧
+      revokeMemberKey gpk LinearMap.id A₁Star 2 (gsk 0) = some ⟨4, 1⟩ ∧
+      IsSDHPair gpkRev ⟨4, 1⟩ ∧
+      verifyBool gpkRev H 42 (signWithCoins gpkRev H ⟨4, 1⟩ 42 2 3 r) = true := by
   decide +kernel
 
 /-- Negative statistical witness (`q = 7`): every real Protocol 1 ciphertext for member `0` decrypts
@@ -1248,6 +1435,7 @@ private example :
   have h30 : (3 : ZMod 7) ≠ 0 := by decide
   have h20 : (2 : ZMod 7) ≠ 0 := by decide
   have hpair : (LinearMap.mul (ZMod 7) (ZMod 7)) 1 1 ≠ 0 := by decide
+  have hpw : (LinearMap.mul (ZMod 7) (ZMod 7)) 1 ((4 : ZMod 7) • (1 : ZMod 7)) ≠ 0 := by decide
   have h0A : (0 : ZMod 7) ≠ (mkMemberKey (q := 7) (1 : ZMod 7) 4 1).A := by decide +kernel
   intro pair7 gmsk xs gpk sk0
   have : Fact (Nat.Prime 7) := ⟨by decide⟩
@@ -1264,7 +1452,7 @@ private example :
       true_and]
     exact ⟨0, 0, 0, 0, Rs, hRs, rfl⟩
   refine ⟨⟨linEncrypt gpk 0 0 0, Rs.1, 0, Rs.2⟩, hmem, ?_,
-    verify_of_mem_support_protocol1FullSimDist gpk hpair hmem _ 42 rfl⟩
+    verify_of_mem_support_protocol1FullSimDist gpk hpair hpw hmem _ 42 rfl⟩
   rw [linDecrypt_linEncrypt gpk gmsk hvalid 0 0 0]
   exact h0A
 
