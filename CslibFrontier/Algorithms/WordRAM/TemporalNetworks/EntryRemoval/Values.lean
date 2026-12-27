@@ -423,8 +423,8 @@ def waitTest (x : Fin n) (k : Fin m) (c : WithTop ℤ) : WithTop ℤ :=
 def negTime (x : Fin n) (k : Fin m) : WithTop ℤ :=
   ((-N.lower k : ℤ) : WithTop ℤ) ⊓ (((-N.upper k : ℤ) : WithTop ℤ) ⊔ N.wait x k)
 
-theorem quickRemove_inr (x : Fin n) (k : Fin m) :
-    N.quickRemove T Q (.inr (x, k)) = true ↔ N.wait x k = ⊤ ∨ N.tgt k = x ∨
+theorem quickRemove_inr (r : Fin n → Fin n) (o : Fin n → ℤ) (x : Fin n) (k : Fin m) :
+    N.quickRemove r o T Q (.inr (x, k)) = true ↔ N.wait x k = ⊤ ∨ N.tgt k = x ∨
       waitTest N T Q x k (negTime N x k) ≤ N.wait x k ⊔ negTime N x k := by
   unfold ExtendedSTNU.quickRemove waitTest negTime
   cases h : N.wait x k with

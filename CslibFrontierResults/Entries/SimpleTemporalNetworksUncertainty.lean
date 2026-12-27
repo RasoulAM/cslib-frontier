@@ -622,9 +622,8 @@ register_result "stnu-entry-removal" where
     formalized. No running-time claim."
 
 register_result "stnu-entry-removal-cubic-time" where
-  title := "If only contingent links fix distances and their durations vary, redundant entries \
-    of a dispatchable simple temporal network with uncertainty are removed in cubic time on the \
-    word RAM"
+  title := "If only contingent links fix distances, a smallest equivalent dispatchable simple \
+    temporal network with uncertainty is found in cubic time on the word RAM"
   topic := "graph algorithms"
   original := true
   sources := [
@@ -638,6 +637,7 @@ register_result "stnu-entry-removal-cubic-time" where
     Cslib.Algorithms.WordRAM.EntryRemoval.Instance.output_spec
   ]
   corollaries := [
+    Cslib.Algorithms.TemporalNetworks.ExtendedSTNU.IsDispatchable.quickShrink_flatten,
     Cslib.Algorithms.TemporalNetworks.ExtendedSTNU.IsDispatchable.quickShrink_eq
   ]
   review := .agentReviewed
@@ -646,26 +646,39 @@ register_result "stnu-entry-removal-cubic-time" where
     recorded on #21786 \
     (https://github.com/cslib-community/cslib-frontier/pull/21786#issuecomment-8024073256). \
     The statements about the source, the locators, the conditions and the examples were \
-    checked. No theorem of the source is claimed."
+    checked. No theorem of the source is claimed. At that commit every link had to have a least \
+    duration strictly below its greatest. The version without this condition was compared with \
+    the source by another such agent, 2026-12-27, at commit \
+    e05eadea14219aa5ea04c13463e7e6353a19656b \
+    (https://github.com/cslib-community/cslib-frontier/pull/23467#issuecomment-8129315363). \
+    It did not check the proofs or run the full build."
   scope := "A fixed word-RAM program that halts within C (n + 1)^3 instructions for n numbered \
     time-points, for a constant C that is not given, at every word width that fits a bound \
-    quadratic in n and linear in n times the largest absolute value of a bound of the network. \
+    quadratic in n and linear in n^2 times the largest absolute value of a bound of the network. \
     The bounds of the network are integers of one word each, and all times and durations are \
     integers too, also in the notions of dispatchable and equivalent; the source has real \
-    numbers. The network has to be dispatchable already, with positive least durations \
-    strictly below the greatest ones, distinct contingent time-points for distinct links, and \
-    waits for a positive time (negative entries), and only links may fix distances. The source \
-    has no such condition on fixed distances. Examples show that the quicker test can remove \
-    too much if more than links fix distances, or if a link has only one duration. The output \
-    words are the requirements and the waits that are left, without the sizes and the links, \
-    which stay the same. They describe the network of stnu-entry-removal for one \
-    order of the entries: it is irredundant and equivalent to the input, and has the fewest \
-    entries among all equivalent dispatchable networks. The program is not the source's \
+    numbers. The network has to be dispatchable already, with positive least durations, \
+    distinct contingent time-points for distinct links, and waits for a positive time (negative \
+    entries), and only links may fix distances. The source has no such condition on fixed \
+    distances. The least and greatest duration of a link may be equal; the source has the least \
+    strictly below the greatest. A link may start at the end of another one; the source assumes \
+    without loss of generality that this does not happen. For links with one duration the \
+    program first moves the nonnegative requirements to the earliest of the time-points that \
+    such links join, so the output can have requirements that the input does not have. The \
+    source has a related step, which moves edges to one representative of each set of \
+    time-points at fixed distances (p. 294). Examples show that the quicker \
+    test can remove too much if more than links fix distances, or without this first step. The \
+    output words are the requirements and the waits that are left, without the sizes and the \
+    links, which stay the same. The output is irredundant and equivalent to the input, and has \
+    the fewest entries among all equivalent dispatchable networks. The program is not the source's \
     Algorithm 1, which removes entries with the help of stand-in edges and takes O(k n^3) for \
     k links. The source finds the longest shortest paths with stand-in edges, in up to k \
     rounds (Algorithm 2). Here they are found without such edges, one time-point after the \
     other. They are computed once, and the test of an entry uses only the first steps of the \
-    paths from its start. The source's algorithms and theorems are not formalized."
+    paths from its start. The source's algorithms and theorems are not formalized. The cubic \
+    bound is not the best one in the literature: for m constraints, the same authors state \
+    O(m n + n^2 k + n^2 log n) for a later algorithm (HunsbergerPosenato2025Better), which is \
+    not formalized either."
 
 register_result "cairo-hunsberger-rizzi-upper-case-reduction" where
   title := "Three rules that generate only ordinary edges decide the dynamic controllability of \

@@ -44,6 +44,10 @@ structure St (n m : ℕ) where
   rN : Fin n → WithTop ℤ
   /-- The row of nonnegative entries. -/
   rP : Fin n → WithTop ℤ
+  /-- The first time-points of the groups. -/
+  root : Fin n → Fin n
+  /-- The times since the first time-points of the groups. -/
+  off : Fin n → ℤ
 
 theorem cell_lt {a b i j : ℕ} (hi : i < a) (hj : j < b) : i * b + j < a * b := by
   rw [mul_comm i]; exact Nat.mul_add_lt_mul_of_lt_of_lt hi hj
@@ -66,6 +70,8 @@ structure Holds (w ws : ℕ) (σ : St n m) (s : Memory.State) : Prop where
   done (i : Fin n) : s.mem (ws + n * n + n * n + n * m + i) = (σ.done i).toNat
   rN (i : Fin n) : s.mem (ws + n * n + n * n + n * m + n + i) = encodeDist (σ.rN i)
   rP (i : Fin n) : s.mem (ws + n * n + n * n + n * m + n + n + i) = encodeDist (σ.rP i)
+  root (i : Fin n) : s.mem (ws + n * n + n * n + n * m + n + n + n + i) = σ.root i
+  off (i : Fin n) : s.mem (ws + n * n + n * n + n * m + n + n + n + n + i) = encodeDist (σ.off i)
 
 /-- One changed entry of a table. -/
 def set2 {α β γ : Type*} [DecidableEq α] [DecidableEq β] (f : α → β → γ) (x : α) (y : β) (v : γ) :
@@ -198,9 +204,25 @@ private theorem Holds.set_rP (h : Holds w ws σ s) (x : Fin n) {v : WithTop ℤ}
   write_frame
   change₁ h.rP i x
 
+private theorem Holds.set_root (h : Holds w ws σ s) (x : Fin n) {v : Fin n} (hv : Fits w v) :
+    Holds w ws { σ with root := Function.update σ.root x v }
+      ⟨Function.update s.mem (ws + n * n + n * n + n * m + n + n + n + x) v, s.frontier⟩ := by
+  have hx := x.isLt
+  write_frame
+  change₁ h.root i x
+
+private theorem Holds.set_off (h : Holds w ws σ s) (x : Fin n) {v : ℤ}
+    (hv : Fits w (encodeDist v)) :
+    Holds w ws { σ with off := Function.update σ.off x v }
+      ⟨Function.update s.mem (ws + n * n + n * n + n * m + n + n + n + n + x) (encodeDist v),
+        s.frontier⟩ := by
+  have hx := x.isLt
+  write_frame
+  change₁ h.off i x
+
 /-- Cells from the output block on do not matter. -/
 private theorem Holds.set_out (h : Holds w ws σ s) {a v : ℕ}
-    (ha : ws + 2 * (n * n) + n * m + 3 * n ≤ a) (hv : Fits w v) :
+    (ha : ws + 2 * (n * n) + n * m + 5 * n ≤ a) (hv : Fits w v) :
     Holds w ws σ ⟨Function.update s.mem a v, s.frontier⟩ := by
   write_frame
 end Writes
@@ -295,7 +317,7 @@ private theorem minAt_triple (h : Holds w ws σ s) {a : ℕ} {u v : WithTop ℤ}
   simp only [pure_bind, cmin_eq]
   exact .write ha hf trivial (hQ hf)
 
-private theorem out_eq : Lay.out ⟨n, m, ws⟩ = ws + n * n + n * n + n * m + n + n + n := rfl
+private theorem out_eq : Lay.out ⟨n, m, ws⟩ = ws + n * n + n * n + n * m + n + n + n + n + n := rfl
 
 theorem Holds.lt_out (h : Holds w ws σ s) : Lay.out ⟨n, m, ws⟩ < s.frontier := by
   have hfr := h.fr; unfold wsSize at hfr; rw [out_eq]; omega
@@ -371,6 +393,14 @@ theorem Holds.lt_rP (h : Holds w ws σ s) (i : Fin n) :
     ws + n * n + n * n + n * m + n + n + i < s.frontier := by
   have h₁ := h.fr; have h₂ := h.base; have h₃ := i.isLt; unfold wsSize at h₁; omega
 
+theorem Holds.lt_root (h : Holds w ws σ s) (i : Fin n) :
+    ws + n * n + n * n + n * m + n + n + n + i < s.frontier := by
+  have h₁ := h.fr; have h₂ := h.base; have h₃ := i.isLt; unfold wsSize at h₁; omega
+
+theorem Holds.lt_off (h : Holds w ws σ s) (i : Fin n) :
+    ws + n * n + n * n + n * m + n + n + n + n + i < s.frontier := by
+  have h₁ := h.fr; have h₂ := h.base; have h₃ := i.isLt; unfold wsSize at h₁; omega
+
 theorem Holds.min_rN (h : Holds w ws σ s) (x : Fin n) {v : WithTop ℤ} (hv : Fits w (encodeDist v)) :
     HT w s (minAt (ws + n * n + n * n + n * m + n + x) (encodeDist v)) 2 fun _ t =>
       Holds w ws { σ with rN := cap σ.rN x v } t :=
@@ -408,6 +438,16 @@ theorem Holds.wr_rP (h : Holds w ws σ s) (x : Fin n) {v : WithTop ℤ} (hv : Fi
     HT w s (Memory.write (ws + n * n + n * n + n * m + n + n + x) (encodeDist v)) 1 fun _ t =>
       Holds w ws { σ with rP := Function.update σ.rP x v } t :=
   .write (h.lt_rP x) hv trivial (h.set_rP x hv)
+
+theorem Holds.wr_root (h : Holds w ws σ s) (x : Fin n) {v : Fin n} (hv : Fits w v) :
+    HT w s (Memory.write (ws + n * n + n * n + n * m + n + n + n + x) v) 1 fun _ t =>
+      Holds w ws { σ with root := Function.update σ.root x v } t :=
+  .write (h.lt_root x) hv trivial (h.set_root x hv)
+
+theorem Holds.wr_off (h : Holds w ws σ s) (x : Fin n) {v : ℤ} (hv : Fits w (encodeDist v)) :
+    HT w s (Memory.write (ws + n * n + n * n + n * m + n + n + n + n + x) (encodeDist v)) 1
+      fun _ t => Holds w ws { σ with off := Function.update σ.off x v } t :=
+  .write (h.lt_off x) hv trivial (h.set_off x hv)
 
 theorem Holds.wr_done (h : Holds w ws σ s) (x : Fin n) {v : Bool} (hv : Fits w v.toNat) :
     HT w s (Memory.write (ws + n * n + n * n + n * m + x) v.toNat) 1 fun _ t =>

@@ -193,18 +193,21 @@ private theorem Rounds.mono {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {S : Finset (
     (h : Rounds N S T Q b) (hbc : b ≤ c) : Rounds N S T Q c :=
   ⟨h.dist, h.wait, fun x y => (h.bdT x y).mono hbc, fun x k => (h.bdQ x k).mono hbc⟩
 
-/-- After `r` rounds at least `r` time-points are finished. -/
-private def Tables (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (M r : ℕ) (σ : St n m) : Prop :=
-  σ.net = N ∧ σ.P = N.nonnegDist (List.finRange n) ∧ ∃ S : Finset (Fin n),
+/-- After `r` rounds at least `r` time-points are finished. The groups are those of `σ₀`. -/
+private def Tables (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (σ₀ : St n m) (M r : ℕ) (σ : St n m) :
+    Prop :=
+  σ.net = N ∧ σ.root = σ₀.root ∧ σ.off = σ₀.off ∧ σ.P = N.nonnegDist (List.finRange n) ∧
+    ∃ S : Finset (Fin n),
     (∀ z, σ.done z = decide (z ∈ S)) ∧ Rounds N S σ.T σ.Q (n * M + r * M) ∧ r ≤ S.card
 
-private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {r : ℕ} (h : Holds w ws σ s)
+private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {σ₀ : St n m} {r : ℕ}
+    (h : Holds w ws σ s)
     (hw : Room w (2 * (n * M) + M)) (hbd : NetBd N M) (hD : N.IsDispatchable) (hN : N.WellFormed)
-    (hσ : Tables N M r σ) (hr : r < n) (i : ℕ) :
+    (hσ : Tables N σ₀ M r σ) (hr : r < n) (i : ℕ) :
     HT w s (round (⟨n, m, ws⟩, i)) ((9 * n + 21 * m + 2) * n + (5 * n + 8 * m + 2) * n +
-      (5 * n + 5) * m + 7 * n + 21 * m + 3) fun _ t => ∃ σ', Tables N M (r + 1) σ' ∧
+      (5 * n + 5) * m + 7 * n + 21 * m + 3) fun _ t => ∃ σ', Tables N σ₀ M (r + 1) σ' ∧
         Holds w ws σ' t := by
-  obtain ⟨rfl, hP, S, hS, hR, hcard⟩ := hσ
+  obtain ⟨rfl, hr₁, hr₂, hP, S, hS, hR, hcard⟩ := hσ
   have hrM : (r + 1) * M ≤ n * M := Nat.mul_le_mul_right M hr
   have hrM' : (r + 1) * M = r * M + M := by ring
   have hwM : Room w M := hw.mono (by omega)
@@ -219,7 +222,8 @@ private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {r : ℕ} (h
       obtain ⟨z, hz, hzd⟩ := hx x x.isLt (by simpa [hS] using hxS)
       exact hz (hxt z (by simpa [hS] using hzd))
     simp only [ite_true]
-    refine .pure ⟨{ σ with rN := rN, rP := rP }, ⟨rfl, hP, S, hS, hR.mono (by omega), ?_⟩, ht⟩
+    refine .pure ⟨{ σ with rN := rN, rP := rP },
+      ⟨rfl, hr₁, hr₂, hP, S, hS, hR.mono (by omega), ?_⟩, ht⟩
     rw [huniv, Finset.card_univ, Fintype.card_fin]; exact hr
   · have hxn : ¬ x.val = n := x.isLt.ne
     have hxS : x ∉ S := by simpa [hS] using hxd
@@ -240,7 +244,7 @@ private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {r : ℕ} (h
         T := Function.update σ.T x (nextT σ.net σ.T x), Q :=
           Function.update σ.Q x (nextQ σ.net σ.Q x)
         done := Function.update σ.done x true, rN := σ.net.negPart x, rP := σ.net.nonnegPart x },
-        ⟨rfl, hP, insert x S, fun z => ?_,
+        ⟨rfl, hr₁, hr₂, hP, insert x S, fun z => ?_,
         (hR.next hD hN hbd (by omega) htop).mono (by omega), ?_⟩, h₄⟩
     · by_cases hz : z = x
       · subst hz; simp
@@ -253,18 +257,19 @@ theorem rounds_loop {N : ExtendedSTNU (Fin n) (Fin m) ℤ} (h : Holds w ws σ s)
     (hT : ∀ i j, Bd (n * M) (σ.T i j)) (hQ : ∀ i k, Bd (n * M) (σ.Q i k)) :
     HT w s (forRangeProg round ⟨n, m, ws⟩ n) (((9 * n + 21 * m + 2) * n +
       (5 * n + 8 * m + 2) * n + (5 * n + 5) * m + 7 * n + 21 * m + 3) * n) fun _ t =>
-        ∃ σ', σ'.net = N ∧ σ'.T = N.worstDist (List.finRange n) ∧
+        ∃ σ', σ'.net = N ∧ σ'.root = σ.root ∧ σ'.off = σ.off ∧
+          σ'.T = N.worstDist (List.finRange n) ∧
           σ'.Q = N.waitDist (List.finRange n) ∧ (∀ i j, Bd (2 * (n * M)) (σ'.T i j)) ∧
           (∀ i k, Bd (2 * (n * M)) (σ'.Q i k)) ∧ Holds w ws σ' t := by
-  have hσ : Tables N M 0 σ := ⟨hnet, hP, ∅, by simpa using hdone,
+  have hσ : Tables N σ M 0 σ := ⟨hnet, rfl, rfl, hP, ∅, by simpa using hdone,
     ⟨by simp, by simp, by simpa using hT, by simpa using hQ⟩, by simp⟩
-  refine loop (fun r t => ∃ σ', Tables N M r σ' ∧ Holds w ws σ' t) ⟨σ, hσ, h⟩
+  refine loop (fun r t => ∃ σ', Tables N σ M r σ' ∧ Holds w ws σ' t) ⟨σ, hσ, h⟩
     (fun r t ⟨σ', hσ', ht⟩ => round_triple ht hw hbd hD hN hσ' r.isLt r) ?_
-  rintro t ⟨σ', ⟨hnet, -, S, -, hR, hcard⟩, ht⟩
+  rintro t ⟨σ', ⟨hnet, hr₁, hr₂, -, S, -, hR, hcard⟩, ht⟩
   have huniv : S = Finset.univ :=
     Finset.eq_univ_of_card S (le_antisymm (Finset.card_le_univ S) (by simpa using hcard))
   subst huniv
-  exact ⟨σ', hnet, funext₂ fun x y => hR.dist x (Finset.mem_univ x) y,
+  exact ⟨σ', hnet, hr₁, hr₂, funext₂ fun x y => hR.dist x (Finset.mem_univ x) y,
     funext₂ fun x k => hR.wait x (Finset.mem_univ x) k, fun i j => (hR.bdT i j).mono (by omega),
     fun i k => (hR.bdQ i k).mono (by omega), ht⟩
 end Cslib.Algorithms.WordRAM.EntryRemoval

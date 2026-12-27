@@ -56,9 +56,9 @@ Algorithm 1. This is another algorithm.
 * Times are in any linearly ordered commutative group, for most results a nontrivial one. The source
   has real numbers.
 * The source shows a running time of `O(k * n ^ 3)`. There is no claim about running time here. For
-  networks with integer bounds in which only links fix distances and every link can take different
-  durations, `CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval` gives a word-RAM
-  program with cubic time.
+  networks with integer bounds in which only links fix distances,
+  `CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval` gives a word-RAM program with
+  cubic time.
 
 ## References
 

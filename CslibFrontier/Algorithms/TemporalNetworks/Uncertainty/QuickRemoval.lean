@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.EntryRemoval
+public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.LinkGroups
 import CslibFrontier.Foundations.Algebra.Order.WithTop
 
 /-!
@@ -25,7 +26,10 @@ for an entry then looks only at the first steps from its start.
 
 ## Main results
 
-* `ExtendedSTNU.IsDispatchable.quickShrink_eq`: the result is that of `ExtendedSTNU.shrink`.
+* `ExtendedSTNU.IsDispatchable.quickShrink_eq`: for flat networks (`ExtendedSTNU.IsFlat`) the
+  result is that of `ExtendedSTNU.shrink`.
+* `ExtendedSTNU.IsDispatchable.quickShrink_flatten`: for the flattened network the result is
+  equivalent to the given network, irredundant, and as small as possible.
 * `ExtendedSTNU.IsDispatchable.worstDist_eq`, `ExtendedSTNU.IsDispatchable.waitDist_eq`: the
   bounds for a time-point follow from those of the time-points that its negative entries lead to.
 * `ExtendedSTNU.IsDispatchable.exists_negPart_eq_top`: every nonempty set of time-points has one
@@ -36,14 +40,19 @@ for an entry then looks only at the first steps from its start.
 
 A path that starts with a negative entry and goes on along a shortest vee-path is a vee-path. After
 a nonnegative first step, the way on could need the entry itself. Then there would be time-points at
-a fixed distance for a range of durations, which `ExtendedSTNU.OnlyLinksFix` rules out. This is why
-the result needs that assumption, and that every link can take different durations.
+a fixed distance for a range of durations, which `ExtendedSTNU.OnlyLinksFix` rules out unless links
+with one possible duration join them. So the first step of a nonnegative requirement has to leave
+the group of its start (`ExtendedSTNU.groupStep`). For this the nonnegative requirements have to
+start at the first time-points of the groups, where `ExtendedSTNU.flatten` moves them. The examples
+at the end show that the test can remove too much if more than links fix distances, or if the groups
+are ignored.
 
 ## References
 
 * [Hunsberger and Posenato, *Converting Simple Temporal Networks with Uncertainty into Minimal
   Equivalent Dispatchable Form*][HunsbergerPosenato2024Minimal]. The source addresses the same
-  problem with another algorithm; see `ExtendedSTNU.shrink`.
+  problem with another algorithm, and assumes that every link can take different durations; see
+  `ExtendedSTNU.shrink`.
 -/
 
 namespace Cslib.Algorithms.TemporalNetworks.ExtendedSTNU
@@ -62,19 +71,27 @@ The end of `k` counts as a wait for the greatest duration. -/
   N.waitStep^[ks.length] fun x k =>
     N.wait x k ⊓ if N.tgt k = x then ((-N.upper k : G) : WithTop G) else ⊤
 
-/-- The least bound for `x` and `y` that a first step from `x` gives with the bounds `T`. -/
-@[expose] public def firstStep [Fintype V] (N : ExtendedSTNU V K G) (T : V → V → WithTop G)
-    (x y : V) : WithTop G :=
-  (Finset.univ.inf fun z => if z = x then ⊤ else
+/-- The least bound for `x` and `y` that a first step out of the group of `x` gives with the bounds
+`T`, if `x` is the first time-point of its group. The step may also be a link that starts in the
+group. `r` and `o` are the first time-points of the groups and the times since then. -/
+@[expose] public def groupStep [Fintype V] (N : ExtendedSTNU V K G) (r : V → V) (o : V → G)
+    (T : V → V → WithTop G) (x y : V) : WithTop G :=
+  (Finset.univ.inf fun z => if r z = r x then ⊤ else
     (N.negPart x z + T z y) ⊓ (N.nonnegPart x z + (T z y ⊔ 0))) ⊓
-  Finset.univ.inf fun k => if N.tgt k = x then ⊤ else
-    (T (N.tgt k) y ⊔ 0) ⊔ (N.wait x k + T (N.act k) y)
+  Finset.univ.inf fun k => if r (N.tgt k) = r x then ⊤ else
+    ((T (N.tgt k) y ⊔ 0) ⊔ (N.wait x k + T (N.act k) y)) ⊓
+      if r (N.act k) = r x then ((o (N.act k) + N.upper k : G) : WithTop G) + (T (N.tgt k) y ⊔ 0)
+      else ⊤
 
 /-- Whether the network can do without one entry, from the bounds `T` and `Q` of the network that
-the removal started with. Only the first step from the start of the entry is looked at. -/
-@[expose] public def quickRemove [Fintype V] [DecidableEq K] (T : V → V → WithTop G)
-    (Q : V → K → WithTop G) (N : ExtendedSTNU V K G) : Entry V K → Bool
-  | .inl (i, j) => decide (i = j ∨ (N.without (.inl (i, j))).firstStep T i j ≤ N.req i j)
+the removal started with. Only the first step from the start of the entry is looked at. It has to be
+negative for a negative requirement, and to leave the group for a nonnegative one. -/
+@[expose] public def quickRemove [Fintype V] [DecidableEq K] (r : V → V) (o : V → G)
+    (T : V → V → WithTop G) (Q : V → K → WithTop G) (N : ExtendedSTNU V K G) : Entry V K → Bool
+  | .inl (i, j) =>
+    decide ((if N.req i j < 0 then
+      Finset.univ.inf fun z => (N.without (.inl (i, j))).negPart i z + T z j
+    else (N.without (.inl (i, j))).groupStep r o T i j) ≤ N.req i j)
   | .inr (x, k) =>
     match N.wait x k with
     | ⊤ => true
@@ -83,15 +100,17 @@ the removal started with. Only the first step from the start of the entry is loo
       decide (N.tgt k = x ∨ (Finset.univ.inf fun z => (N.without (.inr (x, k))).negPart x z +
         (T z (N.act k) ⊓ (Q z k ⊔ ((-t : G) : WithTop G)))) ≤ ((max q (-t) : G) : WithTop G))
 
-/-- Goes through the entries `es` once and removes each that the network can do without. The bounds
-`T` and `Q` stay the same. -/
-@[expose] public def quickShrink [Fintype V] [DecidableEq K] (T : V → V → WithTop G)
-    (Q : V → K → WithTop G) : List (Entry V K) → ExtendedSTNU V K G → ExtendedSTNU V K G
+/-- Goes through the entries `es` once and removes each that the network can do without, with the
+test `quickRemove`. -/
+@[expose] public def quickShrink [Fintype V] [DecidableEq K] (r : V → V) (o : V → G)
+    (T : V → V → WithTop G) (Q : V → K → WithTop G) :
+    List (Entry V K) → ExtendedSTNU V K G → ExtendedSTNU V K G
   | [], N => N
-  | e :: es, N => quickShrink T Q es (if N.quickRemove T Q e then N.without e else N)
+  | e :: es, N =>
+    quickShrink r o T Q es (if N.quickRemove r o T Q e then N.without e else N)
 
 variable [IsOrderedAddMonoid G] {N : ExtendedSTNU V K G} {ω : K → G} {C C' d : V → V → WithTop G}
-  {ks : List V} {x y z i j m : V} {a b c w δ : G} {k : K}
+  {ks : List V} {x y z i j m : V} {a b c w δ : G} {k : K} {r : V → V} {o : V → G}
 
 /-! ### One entry, for fixed durations -/
 
@@ -152,10 +171,11 @@ private theorem Sched.le {s : V → G} (h : N.Sched ω s) (hc : N.projection ω 
   have := (h x y).trans (add_le_add_right hc _)
   exact_mod_cast this
 
-/-- A range of durations for every link. -/
+/-- A range of durations for every link, with more than one if the link has more than one. -/
 private structure IsBox (N : ExtendedSTNU V K G) (lo hi : K → G) : Prop where
   lower_le : ∀ k, N.lower k ≤ lo k
-  lt : ∀ k, lo k < hi k
+  le : ∀ k, lo k ≤ hi k
+  lt : ∀ k, N.lower k < N.upper k → lo k < hi k
   le_upper : ∀ k, hi k ≤ N.upper k
 
 omit [AddCommGroup G] [Fintype K] [DecidableEq V] [IsOrderedAddMonoid G] in
@@ -166,26 +186,27 @@ private theorem IsBox.isSituation {lo hi : K → G} (h : N.IsBox lo hi)
 private theorem IsBox.eq_of_le {lo hi : K → G} (hB : N.IsBox lo hi) (hN : N.WellFormed)
     (hfix : N.OnlyLinksFix) (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
     (h : ∀ ω, (∀ k, lo k ≤ ω k ∧ ω k ≤ hi k) → ∀ s, N.Sched ω s → s y ≤ s x + a ∧ s x ≤ s y + b)
-    (hab : a + b ≤ 0) : x = y := by
+    (hab : a + b ≤ 0) : N.SameGroup x y := by
   classical
-  by_contra hne
   have pos {ω : K → G} (hω : ∀ k, lo k ≤ ω k ∧ ω k ≤ hi k) k : 0 < ω k :=
     (hN.lower_pos k).trans_le (hB.isSituation hω k).1
-  have h₀ k : lo k ≤ lo k ∧ lo k ≤ hi k := ⟨le_rfl, (hB.lt k).le⟩
+  have h₀ k : lo k ≤ lo k ∧ lo k ≤ hi k := ⟨le_rfl, hB.le k⟩
   have hl : N.IsLinked x y := by_contra fun hl =>
     let ⟨s, hs, hsa⟩ := hfix lo (hB.isSituation h₀) x y hl a
     have := h lo h₀ s hs
     by grind
   obtain ⟨s₀, hs₀⟩ := hS lo (hB.isSituation h₀)
-  obtain ⟨k, hk⟩ := exists_duration_eq_of_isLinked hN.tgt_injective hl hne
+  refine (exists_duration_eq_of_isLinked hN.tgt_injective (fun k => N.lower k = N.upper k) hl).elim
+    id fun ⟨k, hkS, hk⟩ => ?_
+  have hlt := hB.lt k ((hN.lower_le_upper k).lt_of_ne hkS)
   have h₁ l : lo l ≤ Function.update lo k (hi k) l ∧ Function.update lo k (hi k) l ≤ hi l := by
-    rcases eq_or_ne l k with rfl | hl <;> simp [*, (hB.lt l).le]
+    rcases eq_or_ne l k with rfl | hl <;> simp [*, hB.le l]
   obtain ⟨s₁, hs₁⟩ := hS _ (hB.isSituation h₁)
   have h₂ := hk hs₀ hs₁ (pos h₀) (pos h₁) (fun l hl => by simp [hl]) <| by
     have := h _ h₀ _ hs₀
     have := h _ h₁ _ hs₁
     grind
-  exact (hB.lt k).ne' (Function.update_self k (hi k) lo ▸ h₂)
+  exact absurd (Function.update_self k (hi k) lo ▸ h₂) hlt.ne'
 
 /-! ### Bounds that need the entry -/
 
@@ -201,8 +222,7 @@ private structure Back (N : ExtendedSTNU V K G) (i x : V) (r : G) (lo hi : K →
   le : ∀ ω, (∀ k, lo k ≤ ω k ∧ ω k ≤ hi k) → ∀ s, N.Sched ω s → s i ≤ s x + r
 
 private theorem Back.cons {lo hi : K → G} (h : N.Back i z a lo hi)
-    (hlt : ∀ k, N.lower k < N.upper k)
-    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
+    (hN : N.WellFormed) (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
     (hc : ∀ ω, N.IsSituation ω → N.projection ω x z ≤ (c : WithTop G)) (h0 : c < 0) :
     N.Back i x (c + a) lo hi where
   box := h.box
@@ -214,7 +234,7 @@ private theorem Back.cons {lo hi : K → G} (h : N.Back i z a lo hi)
     grind
   ne k hk := by
     rintro rfl
-    have hω : N.IsSituation N.lower := fun k => ⟨le_rfl, (hlt k).le⟩
+    have hω : N.IsSituation N.lower := fun k => ⟨le_rfl, hN.lower_le_upper k⟩
     obtain ⟨s, hs⟩ := hS _ hω
     have := h.tgt k hk _ hω rfl s hs
     have := hs.le (hc _ hω)
@@ -223,11 +243,15 @@ private theorem Back.cons {lo hi : K → G} (h : N.Back i z a lo hi)
     have := hs.le (hc ω (h.box.isSituation hω))
     grind
 
+omit [IsOrderedAddMonoid G] [Fintype K] [DecidableEq V] in
+private theorem isBox_full (hN : N.WellFormed) : N.IsBox N.lower N.upper :=
+  ⟨fun _ => le_rfl, hN.lower_le_upper, fun _ => id, fun _ => le_rfl⟩
+
 omit [IsOrderedAddMonoid G] in
-private theorem back_full (hlt : ∀ k, N.lower k < N.upper k)
+private theorem back_full (hN : N.WellFormed)
     (h : ∀ ω, N.IsSituation ω → ∀ s, N.Sched ω s → s i ≤ s x + a) :
     N.Back i x a N.lower N.upper :=
-  ⟨⟨fun _ => le_rfl, hlt, fun _ => le_rfl⟩, fun _ hk => absurd ⟨rfl, rfl⟩ hk,
+  ⟨isBox_full hN, fun _ hk => absurd ⟨rfl, rfl⟩ hk,
     fun _ hk => absurd ⟨rfl, rfl⟩ hk, fun _ hk => absurd ⟨rfl, rfl⟩ hk, fun ω hω => h ω hω⟩
 
 private theorem Sched.wait {s : V → G} (h : N.Sched ω s) (hq : N.wait x k = c) :
@@ -237,15 +261,17 @@ private theorem Sched.wait {s : V → G} (h : N.Sched ω s) (hq : N.wait x k = c
 /-- The wait of `x` for `k` ends before the link does. -/
 private theorem Back.wait_act {lo hi : K → G} (h : N.Back i (N.act k) a lo hi)
     (hN : N.WellFormed) (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s) (hx : x ≠ N.tgt k)
-    (hq : N.wait x k = c) (hc : -c < N.upper k) : ∃ lo hi, N.Back i x (c + a) lo hi ∧
+    (hq : N.wait x k = c) (hc : -c ≤ N.upper k) (hc' : N.lower k < N.upper k → -c < N.upper k) :
+    ∃ lo hi, N.Back i x (c + a) lo hi ∧
       ∀ ω, (∀ k, lo k ≤ ω k ∧ ω k ≤ hi k) → ∀ s, N.Sched ω s →
         s (N.act k) ≤ s x + c ∧ s i ≤ s (N.act k) + a := by
   classical
   have hB := h.box
-  have h₀ : ∀ k, lo k ≤ lo k ∧ lo k ≤ hi k := fun k => ⟨le_rfl, (hB.lt k).le⟩
+  have h₀ : ∀ k, lo k ≤ lo k ∧ lo k ≤ hi k := fun k => ⟨le_rfl, hB.le k⟩
   obtain ⟨s₀, hs₀⟩ := hS lo (hB.isSituation h₀)
   have hk : lo k = N.lower k ∧ hi k = N.upper k :=
     by_contra fun hk => lt_irrefl _ (h.act k hk lo (hB.isSituation h₀) s₀ hs₀)
+  have hle := hB.le k
   have hlt := hB.lt k
   have hc0 := hN.neg_of_wait hq
   have bef ω (hω : N.IsSituation ω) s (hs : N.Sched ω s) : s (N.act k) < s x := by
@@ -266,7 +292,11 @@ private theorem Back.wait_act {lo hi : K → G} (h : N.Back i (N.act k) a lo hi)
     rcases eq_or_ne l k with rfl | hl
     · simp only [Function.update_self]
       grind
-    · simp [hl, hB.lt l], hB.le_upper⟩,
+    · simp [hl, hB.le l], fun l hl' => by
+    rcases eq_or_ne l k with rfl | hl
+    · simp only [Function.update_self]
+      grind
+    · simp [hl, hB.lt l hl'], hB.le_upper⟩,
     fun l hl ω hω s hs => if hlk : l = k then hlk ▸ bef ω hω s hs
       else (h.act l (by simpa [hlk] using hl) ω hω s hs).trans (bef ω hω s hs),
     fun l hl ω hω hωl s hs => ?_, fun l hl => ?_, fun ω hω s hs =>
@@ -283,7 +313,7 @@ private theorem Back.wait_act {lo hi : K → G} (h : N.Back i (N.act k) a lo hi)
     · rintro rfl
       have hω : N.IsSituation (Function.update lo l (N.lower l)) := fun m => by
         rcases eq_or_ne m l with rfl | hm
-        · simp [(hB.lower_le m).trans ((hB.lt m).le.trans (hB.le_upper m))]
+        · simp [(hB.lower_le m).trans ((hB.le m).trans (hB.le_upper m))]
         · simpa [hm] using hB.isSituation h₀ m
       obtain ⟨s, hs⟩ := hS _ hω
       have := h.tgt l (by simpa [hlk] using hl) _ hω (by simp) s hs
@@ -299,12 +329,17 @@ private theorem Back.wait_tgt {lo hi : K → G} (h : N.Back i (N.tgt k) a lo hi)
   classical
   have hB := h.box
   have hk : lo k = N.lower k ∧ hi k = N.upper k := by_contra fun hk => h.ne k hk rfl
+  have hle := hB.le k
   have hlt := hB.lt k
   refine ⟨Function.update hi k (min (hi k) (-c)), ⟨hB.lower_le, fun l => by
     rcases eq_or_ne l k with rfl | hl
     · simp only [Function.update_self]
       grind
-    · simp [hl, hB.lt l], fun l => by
+    · simp [hl, hB.le l], fun l hl' => by
+    rcases eq_or_ne l k with rfl | hl
+    · simp only [Function.update_self]
+      grind
+    · simp [hl, hB.lt l hl'], fun l => by
     rcases eq_or_ne l k with rfl | hl <;> simp [*, hB.le_upper l]⟩,
     fun l hl => by simp [hl], fun ω hω s hs => ?_⟩
   have h₁ : ω k ≤ min (hi k) (-c) := by simpa using (hω k).2
@@ -316,7 +351,6 @@ private theorem Back.wait_tgt {lo hi : K → G} (h : N.Back i (N.tgt k) a lo hi)
 
 /-- The same as a path from `x`, if the path from the end of `k` is there for all durations. -/
 private theorem back_of_wait_tgt (hN : N.WellFormed)
-    (hlt : ∀ k, N.lower k < N.upper k)
     (hx : x ≠ N.tgt k) (hq : N.wait x k = c) (hc : N.lower k < -c)
     (h : ∀ ω, N.IsSituation ω → ∀ s, N.Sched ω s → s i ≤ s (N.tgt k) + a) :
     ∃ lo hi, N.Back i x a lo hi := by
@@ -324,7 +358,7 @@ private theorem back_of_wait_tgt (hN : N.WellFormed)
   have hc0 : c < 0 := by
     have := hN.lower_pos k
     grind
-  obtain ⟨hi, hB, hh, hle⟩ := (back_full hlt h).wait_tgt hq hc
+  obtain ⟨hi, hB, hh, hle⟩ := (back_full hN h).wait_tgt hq hc
   have hlk {l} (hl : ¬ (N.lower l = N.lower l ∧ hi l = N.upper l)) : l = k :=
     by_contra fun h => hl ⟨rfl, hh l h⟩
   refine ⟨_, hi, hB, fun l hl ω hω s hs => ?_, fun l hl ω hω hωl s hs => ?_,
@@ -429,7 +463,7 @@ private theorem walk_or_back (hδ : N.req i j = δ)
 /-- **The dichotomy.** Each bound that the rounds find is reached without the entry from `i` to `j`,
 or it comes from a path to `i`. -/
 private theorem vee_or_back [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
-    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s) (hlt : ∀ k, N.lower k < N.upper k)
+    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
     (hδ : N.req i j = δ) (h0 : 0 ≤ δ) (n : ℕ) :
     ∀ x (w : G), (N.worstStep fun z => N.nonnegDist ks z j)^[n]
       (fun z => N.nonnegDist ks z j) x ≤ w →
@@ -449,7 +483,7 @@ private theorem vee_or_back [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
         ∃ r lo hi, r + δ ≤ w ∧ N.Back i x r lo hi :=
     (base h).imp (fun ⟨b, hb, g⟩ ω hω =>
       let ⟨b', hb', g⟩ := (hM.good hω).walk g
-      ⟨_, 0, b', .nil _, g, by grind⟩) fun ⟨r, hr, g⟩ => ⟨r, _, _, hr, back_full hlt g⟩
+      ⟨_, 0, b', .nil _, g, by grind⟩) fun ⟨r, hr, g⟩ => ⟨r, _, _, hr, back_full hN g⟩
   induction n with
   | zero => exact fun _ _ h => ofBase h
   | succ n ih =>
@@ -460,7 +494,7 @@ private theorem vee_or_back [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
     · exact ih x w h
     · obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le h
       refine (ih z e he.le).imp (fun ih ω hω => ?_) fun ⟨r, lo, hi, hr, ih⟩ =>
-        ⟨c + r, lo, hi, by grind, ih.cons hlt hS (fun ω hω =>
+        ⟨c + r, lo, hi, by grind, ih.cons hN hS (fun ω hω =>
           let ⟨c', hc', _, hp⟩ := (hN.good hω).negPart hc
           hp ▸ by exact_mod_cast hc') (negPart_eq hc).2⟩
       obtain ⟨c', hc', h0, hp⟩ := (hM.good hω).negPart (negPart_without hδ h0 hc)
@@ -468,7 +502,7 @@ private theorem vee_or_back [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
     · obtain ⟨h₁, h₂⟩ := sup_le_iff.mp h
       obtain ⟨q, e, hq, he, hqe⟩ := exists_of_add_le h₂
       have hq0 := hN.neg_of_wait hq
-      have hk := hlt k
+      have hk := hN.lower_le_upper k
       by_cases hx : x = N.tgt k
       · exact hx ▸ ofBase h₁
       by_cases hql : N.lower k < -q
@@ -476,16 +510,16 @@ private theorem vee_or_back [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
         · by_cases hqu : -q < N.upper k
           · refine (ih _ e he.le).imp (fun ih ω hω => vee_of_wait hM hω (D.ref ω hω) (low ω hω) hq
               (fun _ => ⟨b, hb, g⟩) fun _ => ⟨e, hqe, ih ω hω⟩) fun ⟨r, _, _, hr, ih⟩ =>
-              let ⟨lo, hi, hB, _⟩ := ih.wait_act hN hS hx hq hqu
+              let ⟨lo, hi, hB, _⟩ := ih.wait_act hN hS hx hq hqu.le fun _ => hqu
               ⟨q + r, lo, hi, by grind, hB⟩
           · exact .inl fun ω hω => vee_of_wait hM hω (D.ref ω hω) (low ω hω) hq
               (fun _ => ⟨b, hb, g⟩) fun h => by
                 have := (hω k).2
                 grind
-        · obtain ⟨lo, hi, hB⟩ := back_of_wait_tgt hN hlt hx hq hql g
+        · obtain ⟨lo, hi, hB⟩ := back_of_wait_tgt hN hx hq hql g
           exact .inr ⟨r, lo, hi, hr, hB⟩
       · refine (ih _ e he.le).imp (fun ih ω hω => ?_) fun ⟨r, _, _, hr, ih⟩ =>
-          let ⟨lo, hi, hB, _⟩ := ih.wait_act hN hS hx hq (by grind)
+          let ⟨lo, hi, hB, _⟩ := ih.wait_act hN hS hx hq (by grind) (by grind)
           ⟨q + r, lo, hi, by grind, hB⟩
         obtain ⟨c, hc, hcq⟩ := WithTop.le_coe_iff.mp
           (WithTop.coe_max q (-ω k) ▸ hq ▸
@@ -494,6 +528,19 @@ private theorem vee_or_back [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
         exact (Vee.cons hc (by grind) (ih ω hω)).mono_right (by grind)
 
 /-! ### Requirements -/
+
+omit [DecidableEq K] in
+/-- A projected entry of zero comes from a requirement of at most zero. -/
+private theorem WellFormed.req_le_zero (hN : N.WellFormed) (hω : ∀ k, 0 < ω k)
+    (hc : N.projection ω x y = ((0 : G) : WithTop G)) : N.req x y ≤ ((0 : G) : WithTop G) := by
+  have h₂ : 0 ≤ N.projection ω x y := hc.symm ▸ WithTop.coe_nonneg.mpr le_rfl
+  rcases projection_le_coe_iff.mp hc.le with h | ⟨k, ⟨-, -, h⟩ | ⟨ha, ⟨ht, -⟩ | h⟩⟩
+  · exact h
+  · exact absurd (hω k) (not_lt.mpr h)
+  · exact absurd ht (((projection_nonneg_iff hω).mp h₂).2 k ha).1
+  · have h₃ := ((projection_nonneg_iff hω).mp h₂).2 k ha
+    have h₄ := le_antisymm (le_sup_left.trans h) h₃.2
+    exact absurd (hN.wait_neg x k (by simp [h₄])) (not_lt.mpr h₃.2)
 
 omit [DecidableEq K] in
 /-- A walk of weight zero along nonnegative entries has weight zero for all durations. -/
@@ -505,17 +552,35 @@ private theorem Sched.le_of_walk_zero {ω' : K → G} {s : V → G} (h : N.Sched
   | @cons y z x c w hc h0 hw ih =>
     have := hw.nonneg
     obtain rfl : c = 0 := by grind
-    have h₁ : N.req z y ≤ ((0 : G) : WithTop G) := by
-      have h₂ : 0 ≤ N.projection ω z y := hc.symm ▸ WithTop.coe_nonneg.mpr le_rfl
-      rcases projection_le_coe_iff.mp hc.le with h | ⟨k, ⟨-, -, h⟩ | ⟨ha, ⟨ht, -⟩ | h⟩⟩
-      · exact h
-      · exact absurd (hω k) (not_lt.mpr h)
-      · exact absurd ht (((projection_nonneg_iff hω).mp h₂).2 k ha).1
-      · have h₃ := ((projection_nonneg_iff hω).mp h₂).2 k ha
-        have h₄ := le_antisymm (le_sup_left.trans h) h₃.2
-        exact absurd (hN.wait_neg z k (by simp [h₄])) (not_lt.mpr h₃.2)
+    have h₁ := hN.req_le_zero hω hc
     have := h.le ((projection_le_req z y).trans h₁)
     grind
+
+omit [DecidableEq K] in
+/-- Without requirements inside groups, no other time-point is on a cycle of nonnegative entries of
+weight zero. -/
+private theorem IsPart.eq_of_walk_zero {M : ExtendedSTNU V K G} (hp : M.IsPart N)
+    (hN : N.WellFormed) (hfix : N.OnlyLinksFix)
+    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s) (hflat : N.IsFlat) (hω : ∀ k, 0 < ω k)
+    (h₁ : Walk (fun i j => M.projection ω j i) (0 ≤ ·) y x a) (ha : a ≤ 0)
+    (h₂ : Walk (fun i j => M.projection ω j i) (0 ≤ ·) x y b) (hb : b ≤ 0) : x = y := by
+  have hM := hp.wellFormed hN
+  cases h₁ with
+  | nil => rfl
+  | @cons _ z _ c w hc h0 hw =>
+    have hw0 := hw.nonneg
+    obtain rfl : c = 0 := by grind
+    have hw' : w ≤ 0 := by grind
+    have h₃ := hM.req_le_zero hω hc
+    have hg : N.SameGroup z y := (isBox_full hN).eq_of_le hN hfix hS (a := 0) (b := 0)
+      (fun ω' _ s hs => by
+        have hs' : M.Sched ω' s := fun x y =>
+          (hs x y).trans (add_le_add_right (hp.projection_le _ _) _)
+        have g₁ := hs'.le ((projection_le_req z y).trans h₃)
+        have g₂ := hs'.le_of_walk_zero hM hω hw hw'
+        have g₃ := hs'.le_of_walk_zero hM hω h₂ hb
+        exact ⟨g₁, by grind⟩) (by simp)
+    rcases hp.req z y with h | h <;> simp [h, hflat.req z y hg] at h₃
 
 omit [IsOrderedAddMonoid G] [DecidableEq K] in
 /-- If only the entry from `i` to `j` changes and its work was the bound `c`, then there still is a
@@ -538,8 +603,9 @@ private theorem Dists.vee_or_eq (D : N.Dists dd) (hω : N.IsSituation ω)
 /-- A nonnegative requirement is not needed if a shortest path goes through a time-point from which
 one can go on without it. -/
 private theorem vee_through (D : N.Dists dd) (hN : N.WellFormed)
-    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s) (hlt : ∀ k, N.lower k < N.upper k)
-    (hfix : N.OnlyLinksFix) (hδ : N.req i j = δ) (h0 : 0 ≤ δ) (hω : N.IsSituation ω) (hmj : m ≠ j)
+    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
+    (hfix : N.OnlyLinksFix) (hflat : N.IsFlat) (hδ : N.req i j = δ) (h0 : 0 ≤ δ)
+    (hω : N.IsSituation ω) (hmj : m ≠ j)
     (ha : dd ω i m ≤ (a : WithTop G)) (hb : Vee ((N.without (.inl (i, j))).projection ω) m j b)
     (hb0 : 0 ≤ b ∨ a < 0) (hab : a + b ≤ δ) :
     Vee ((N.without (.inl (i, j))).projection ω) i j δ := by
@@ -551,80 +617,110 @@ private theorem vee_through (D : N.Dists dd) (hN : N.WellFormed)
       (fun _ _ => projection_without_ne)
       (fun i j => (D.le ω hω i j).trans (hp.projection_le i j)) h0 (fun u h₁ h₂ => ?_)
       hmj ha hb hb0 hab
-  refine (⟨fun _ => le_rfl, hlt, fun _ => le_rfl⟩ : N.IsBox N.lower N.upper).eq_of_le
-    hN hfix hS (a := 0) (b := 0) (fun ω' _ s hs => ?_) (by simp)
-  have hs' : (N.without (.inl (i, j))).Sched ω' s := fun x y =>
-    (hs x y).trans (add_le_add_right (hp.projection_le _ _) _)
-  exact ⟨by simpa using hs'.le_of_walk_zero hM (hM.good hω).pos h₂ le_rfl,
-    by simpa using hs'.le_of_walk_zero hM (hM.good hω).pos h₁ le_rfl⟩
+  exact hp.eq_of_walk_zero hN hfix hS hflat (hM.good hω).pos h₂ le_rfl h₁ le_rfl
+
+/-- The ways out of the group of `i` that the quick test for a nonnegative entry from `i` to `j`
+looks at, in the network `M` without the entry: an entry, a wait, or a link that starts in the
+group. -/
+private def Leaves (N M : ExtendedSTNU V K G) (T : V → V → WithTop G) (i j : V) (δ : G) : Prop :=
+  (∃ z, ¬ N.SameGroup i z ∧
+    (M.negPart i z + T z j) ⊓ (M.nonnegPart i z + (T z j ⊔ 0)) ≤ (δ : WithTop G)) ∨
+  (∃ k, ¬ N.SameGroup i (N.tgt k) ∧
+    (T (N.tgt k) j ⊔ 0) ⊔ (M.wait i k + T (N.act k) j) ≤ (δ : WithTop G)) ∨
+  ∃ k r, ¬ N.SameGroup i (N.tgt k) ∧ N.SameGroup i (N.act k) ∧
+    (∀ ω, N.IsSituation ω → ∃ r' ≤ r,
+      Walk (fun x y => M.projection ω y x) (0 ≤ ·) (N.act k) i r') ∧
+    ((r + N.upper k : G) : WithTop G) + (T (N.tgt k) j ⊔ 0) ≤ δ
 
 /-- **The quick test is right for nonnegative requirements.** -/
-private theorem vee_of_firstStep [Fintype V] {T : V → V → WithTop G} (D : N.Dists dd)
-    (hN : N.WellFormed)
-    (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s) (hlt : ∀ k, N.lower k < N.upper k)
-    (hfix : N.OnlyLinksFix) (hT : ∀ x (w : G), T x j ≤ w → N.worstDist ks x j ≤ w)
+private theorem Leaves.vee [Fintype V] {T : V → V → WithTop G} (D : N.Dists dd)
+    (hN : N.WellFormed) (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
+    (hfix : N.OnlyLinksFix) (hflat : N.IsFlat)
+    (hT : ∀ x (w : G), T x j ≤ w → N.worstDist ks x j ≤ w)
     (hδ : N.req i j = δ) (h0 : 0 ≤ δ)
-    (h : (N.without (.inl (i, j))).firstStep T i j ≤ δ) (hω : N.IsSituation ω) :
+    (h : N.Leaves (N.without (.inl (i, j))) T i j δ) (hω : N.IsSituation ω) :
     Vee ((N.without (.inl (i, j))).projection ω) i j δ := by
   set M := N.without (.inl (i, j))
   have hp := isPart_without N (.inl (i, j))
   have hM := hp.wellFormed hN
   have low i j := (D.le ω hω i j).trans (hp.projection_le (ω := ω) i j)
   have dich {x} {w : G} (hw : T x j ≤ w) :=
-    vee_or_back D hN hS hlt hδ h0 ks.length x w (hT x w hw)
-  rcases (by simpa [firstStep, Finset.inf_le_iff (WithTop.coe_lt_top δ)] using h) with
-    ⟨z, h⟩ | ⟨k, h⟩
-  · split_ifs at h with hz
-    · simp at h
-    have no_back (c : G) {r lo hi} (hB : N.Back i z r lo hi) (hcr : c + r ≤ 0)
-        (hle : ∀ ω', N.IsSituation ω' → M.projection ω' i z ≤ c) : False :=
-      hz <| (hB.box.eq_of_le hN hfix hS (a := c) (b := r) (fun ω' hω' s hs =>
-        ⟨hs.le ((hp.projection_le _ _).trans (hle ω' (hB.box.isSituation hω'))),
-          hB.le ω' hω' s hs⟩) hcr).symm
-    rcases inf_le_iff.mp h with h | h
+    vee_or_back D hN hS hδ h0 ks.length x w (hT x w hw)
+  have through {m a b} := vee_through D hN hS hfix hflat hδ h0 hω (m := m) (a := a) (b := b)
+  have toM {ω s} (hs : N.Sched ω s) : M.Sched ω s := fun x y =>
+    (hs x y).trans (add_le_add_right (hp.projection_le _ _) _)
+  have no_back {z : V} (hz : ¬ N.SameGroup i z) (c : G) {r lo hi} (hB : N.Back i z r lo hi)
+      (hcr : c + r ≤ 0)
+      (hle : ∀ ω', N.IsSituation ω' → ∀ s, N.Sched ω' s → s z ≤ s i + c) : False :=
+    hz <| hB.box.eq_of_le hN hfix hS (a := c) (b := r) (fun ω' hω' s hs =>
+      ⟨hle ω' (hB.box.isSituation hω') s hs, hB.le ω' hω' s hs⟩) hcr
+  rcases h with ⟨z, hz, h⟩ | ⟨k, hz, h⟩ | ⟨k, r, hz, -, hr, h⟩
+  · rcases inf_le_iff.mp h with h | h
     · obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le h
       refine (dich he.le).elim (fun ih =>
         let ⟨_, hc', h0', hp'⟩ := (hM.good hω).negPart hc
         (Vee.cons hp' h0' (ih ω hω)).mono_right (by grind)) fun ⟨_, _, _, hr, hB⟩ =>
-        (no_back c hB (by grind) fun ω' hω' =>
+        (no_back hz c hB (by grind) fun ω' hω' s hs =>
           let ⟨_, hc', _, hp'⟩ := (hM.good hω').negPart hc
-          hp'.trans_le (by exact_mod_cast hc')).elim
+          (toM hs).le (hp'.trans_le (by exact_mod_cast hc'))).elim
     · obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le h
       have ⟨he₁, he₂⟩ : T z j ≤ e ∧ 0 ≤ e := by simpa using sup_le_iff.mp he.le
       refine (dich he₁).elim (fun ih =>
         let ⟨c', hc', h0', hp'⟩ := (hM.good hω).nonnegPart hc
         if hzj : z = j then ⟨i, 0, c' + 0, .nil _, .cons (hzj ▸ hp') h0' (.nil _), by grind⟩
-        else vee_through D hN hS hlt hfix hδ h0 hω hzj
+        else through hzj
           ((low i z).trans (hp'.trans_le (by exact_mod_cast hc'))) (ih ω hω) (.inl he₂) hce)
         fun ⟨_, _, _, hr, hB⟩ =>
-        (no_back c hB (by grind) fun ω' hω' =>
+        (no_back hz c hB (by grind) fun ω' hω' s hs =>
           let ⟨_, hc', _, hp'⟩ := (hM.good hω').nonnegPart hc
-          hp'.trans_le (by exact_mod_cast hc')).elim
-  · split_ifs at h with hik
-    · simp at h
+          (toM hs).le (hp'.trans_le (by exact_mod_cast hc'))).elim
+  · have hik : N.tgt k ≠ i := fun h => hz (h ▸ .refl _)
     obtain ⟨q, e, hq, he, hqe⟩ := exists_of_add_le (le_sup_right.trans h)
-    have : _ ∧ _ ∧ _ ∧ _ := ⟨hN.neg_of_wait (k := k) hq, hlt k, hω k, hN.lower_pos k⟩
+    have hq' : N.wait i k = q := (hp.wait i k).elim (fun h => h.symm.trans hq) fun h =>
+      absurd (h.symm.trans hq) (by simp)
+    have : _ ∧ _ ∧ _ ∧ _ := ⟨hN.neg_of_wait (k := k) hq', hN.lower_le_upper k, hω k, hN.lower_pos k⟩
     obtain ⟨c, hc, hcq⟩ := WithTop.le_coe_iff.mp
       (WithTop.coe_max q (-ω k) ▸ hq ▸ projection_wait (N := M) (ω := ω) i k)
     by_cases hle : q ≤ -ω k ∧ N.lower k < -q
     · refine (dich (le_sup_left.trans (le_sup_left.trans h))).elim (fun ih => ?_)
         fun ⟨_, _, _, hr, hB⟩ =>
-          let ⟨_, hB', _, hle'⟩ := hB.wait_tgt hq hle.2
-          absurd (hB'.eq_of_le hN hfix hS hle' (by grind)) (Ne.symm hik)
+          let ⟨_, hB', _, hle'⟩ := hB.wait_tgt hq' hle.2
+          absurd (hB'.eq_of_le hN hfix hS hle' (by grind)) hz
       obtain ⟨l, hl, hlk⟩ := WithTop.le_coe_iff.mp (projection_act_tgt (N := M) (ω := ω) k)
       exact if hkj : N.tgt k = j then
         have := (D.ref ω hω).nonneg_add ((low _ _).trans_eq hl)
           ((low (N.tgt k) (N.act k)).trans (projection_tgt_act k))
         ⟨N.act k, c + 0, l + 0, .cons hc (by grind) (.nil _),
           .cons (hkj ▸ hl) (by grind) (.nil _), by grind⟩
-      else vee_through D hN hS hlt hfix hδ h0 hω (a := 0) hkj
+      else through (a := 0) hkj
         (((D.ref ω hω).le_add ((low _ _).trans_eq hc) ((low _ _).trans_eq hl)).trans
           (by exact_mod_cast (by grind : c + l ≤ 0))) (ih ω hω) (.inl h0) (by simp)
     · refine (dich he.le).elim (fun ih => (Vee.cons hc (by grind) (ih ω hω)).mono_right (by grind))
         fun ⟨_, _, _, hr, hB⟩ =>
-          let ⟨_, _, hB', hle'⟩ := hB.wait_act hN hS (Ne.symm hik) hq (by grind)
-          absurd (hB'.box.eq_of_le hN hfix hS hle' (by grind)) fun heq =>
-            absurd ((hS ω hω).choose_spec.wait (heq ▸ hq)) (by grind)
+          let ⟨_, _, hB', hle'⟩ := hB.wait_act hN hS hik.symm hq' (by grind) (by grind)
+          absurd (hflat.wait i k (hB'.box.eq_of_le hN hfix hS hle' (by grind))) (by simp [hq'])
+  · obtain ⟨_, e, hc, he, hce⟩ := exists_of_add_le h
+    obtain rfl := WithTop.coe_injective hc
+    have ⟨he₁, he₂⟩ : T (N.tgt k) j ≤ e ∧ 0 ≤ e := by simpa using sup_le_iff.mp he.le
+    refine (dich he₁).elim (fun ih => ?_) fun ⟨_, _, _, hr', hB⟩ =>
+      (no_back hz (r + N.upper k) hB (by grind) fun ω' hω' s hs => ?_).elim
+    · obtain ⟨r', hr', w⟩ := hr ω hω
+      obtain ⟨l, hl, hlk⟩ := WithTop.le_coe_iff.mp (projection_act_tgt (N := M) (ω := ω) k)
+      have hu := (hω k).2
+      have := (D.ref ω hω).nonneg_add ((low _ _).trans_eq hl)
+        ((low (N.tgt k) (N.act k)).trans (projection_tgt_act k))
+      have := (hM.good hω).pos k
+      exact if hkj : N.tgt k = j then
+        ⟨i, 0, l + r', .nil _, .cons (hkj ▸ hl) (by grind) w, by grind⟩
+      else through (a := r + N.upper k) hkj
+        (((D.ref ω hω).le_add (w.unflip.le (D.ref ω hω) low) ((low _ _).trans_eq hl)).trans
+          (by exact_mod_cast (by grind : r' + l ≤ r + N.upper k))) (ih ω hω) (.inl he₂) hce
+    · obtain ⟨r', hr', w⟩ := hr ω' hω'
+      have h₁ := w.unflip.le (isDistanceMatrix_sub s) (toM hs).sub_le
+      have h₂ := hs.le (projection_act_tgt k)
+      have := (hω' k).2
+      norm_cast at h₁
+      grind
 
 /-- What the tables `T` and `Q` have to satisfy. -/
 private structure Tables (N : ExtendedSTNU V K G) (T : V → V → WithTop G) (Q : V → K → WithTop G) :
@@ -655,50 +751,23 @@ private theorem Tables.dist_act_neg (h : N.Tables T Q) (hN : N.WellFormed)
   grind
 
 /-- With negative requirements the test needs no assumptions about fixed distances. -/
-private theorem vee_of_firstStep_neg [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
+private theorem vee_of_negStep [Fintype V] (D : N.Dists dd) (hN : N.WellFormed)
     (hT : ∀ {x} {w : G}, T x j ≤ w → dd ω x j ≤ w)
     (hδ : N.req i j = δ) (h0 : δ < 0)
-    (h : (N.without (.inl (i, j))).firstStep T i j ≤ δ) (hω : N.IsSituation ω) :
-    Vee ((N.without (.inl (i, j))).projection ω) i j δ := by
+    (h : (Finset.univ.inf fun z => (N.without (.inl (i, j))).negPart i z + T z j) ≤ δ)
+    (hω : N.IsSituation ω) : Vee ((N.without (.inl (i, j))).projection ω) i j δ := by
   have hp := isPart_without N (.inl (i, j))
-  rw [firstStep, inf_le_iff, Finset.inf_le_iff (WithTop.coe_lt_top δ),
-    Finset.inf_le_iff (WithTop.coe_lt_top δ)] at h
-  rcases h with ⟨z, -, h⟩ | ⟨k, -, h⟩
-  · split_ifs at h with hz
-    · simp at h
-    rcases inf_le_iff.mp h with h | h
-    · obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le h
-      obtain ⟨c', hc', h0', hp'⟩ := ((hp.wellFormed hN).good hω).negPart hc
-      exact (D.vee_or_eq hω hp.projection_le (fun _ _ => projection_without_ne) (c := δ)
-        (hδ ▸ projection_without_self)).elim id fun hc =>
-        vee_of_neg_step (D.vees ω hω) hc (D.ref ω hω) (D.le ω hω)
-          (fun _ _ => projection_without_ne)
-          (fun i j => (D.le ω hω i j).trans (hp.projection_le i j)) h0 hp' h0'
-          (hT he.le) (by grind)
-    · exact absurd ((add_nonneg (zero_le_nonnegPart _ _) le_sup_right).trans h)
-        (not_le.mpr (by exact_mod_cast h0))
-  · split_ifs at h with hik
-    · simp at h
-    exact absurd (le_sup_right.trans (le_sup_left.trans h)) (not_le.mpr (by exact_mod_cast h0))
+  obtain ⟨z, -, h⟩ := (Finset.inf_le_iff (WithTop.coe_lt_top δ)).mp h
+  obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le h
+  obtain ⟨c', hc', h0', hp'⟩ := ((hp.wellFormed hN).good hω).negPart hc
+  exact (D.vee_or_eq hω hp.projection_le (fun _ _ => projection_without_ne) (c := δ)
+    (hδ ▸ projection_without_self)).elim id fun hc =>
+    vee_of_neg_step (D.vees ω hω) hc (D.ref ω hω) (D.le ω hω)
+      (fun _ _ => projection_without_ne)
+      (fun i j => (D.le ω hω i j).trans (hp.projection_le i j)) h0 hp' h0'
+      (hT he.le) (by grind)
 
 /-! ### The test misses nothing -/
-
-omit [DecidableEq K] in
-/-- A bound that a walk along nonnegative entries gives has a first step. -/
-private theorem Tables.firstStep_of_walk [Fintype V] (h : N.Tables T Q) (hN : N.WellFormed)
-    (hw : Walk N.nonnegPart (0 ≤ ·) x y w) (hxy : x ≠ y) : N.firstStep T x y ≤ w := by
-  induction hw with
-  | nil => exact absurd rfl hxy
-  | @cons x z y c w hc h0 hw ih =>
-    have hw0 := hw.nonneg
-    rcases eq_or_ne z x with rfl | hzx
-    · exact (ih hxy).trans (by exact_mod_cast (by grind : w ≤ c + w))
-    · have hT : T z y ≤ w := h.dist.mpr fun ω hω s hs => hs.walk (hN.good hω) (Walk.unflip
-        (C := fun i j => N.nonnegPart j i) hw)
-      refine inf_le_left.trans ((Finset.inf_le (Finset.mem_univ z)).trans ?_)
-      rw [ite_eq_right hzx, hc]
-      exact inf_le_right.trans (WithTop.coe_add c w ▸ add_le_add_right
-        (sup_le hT (by exact_mod_cast hw0)) _)
 
 omit [DecidableEq K] in
 private theorem Tables.dist_of_iterate [Fintype V] (h : N.Tables T Q) (hN : N.WellFormed) {n : ℕ}
@@ -712,13 +781,121 @@ private theorem Tables.dist_of_iterate [Fintype V] (h : N.Tables T Q) (hN : N.We
   grind
 
 omit [DecidableEq K] in
-private theorem Tables.firstStep_of_iterate [Fintype V] (h : N.Tables T Q) (hN : N.WellFormed)
-    (hS : ∃ ω, N.IsSituation ω ∧ ∃ s, N.Sched ω s) (hxy : x ≠ y) (n : ℕ) :
+/-- A negative bound starts with a negative entry. -/
+private theorem Tables.negStep_of_iterate [Fintype V] (h : N.Tables T Q) (hN : N.WellFormed)
+    (h0 : w < 0) (n : ℕ) :
     (N.worstStep fun z => N.nonnegDist ks z y)^[n] (fun z => N.nonnegDist ks z y) x ≤ w →
-      N.firstStep T x y ≤ w := by
-  have base : N.nonnegDist ks x y ≤ w → N.firstStep T x y ≤ w := fun hw => by
+      (Finset.univ.inf fun z => N.negPart x z + T z y) ≤ w := by
+  have none {z} (hw : N.nonnegDist ks z y ≤ w) : False := by
+    obtain ⟨b, hb, g⟩ := exists_walk_of_nonnegDist hw
+    exact absurd (g.nonneg.trans hb) (not_le.mpr h0)
+  induction n with
+  | zero => exact fun hw => (none hw).elim
+  | succ n ih =>
+    intro hw
+    rw [Function.iterate_succ_apply', worstStep, inf_le_iff, inf_le_iff,
+      Finset.inf_le_iff (WithTop.coe_lt_top w), Finset.inf_le_iff (WithTop.coe_lt_top w)] at hw
+    rcases hw with (hw | ⟨z, -, hw⟩) | ⟨k, -, hw⟩
+    · exact ih hw
+    · obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le hw
+      refine (Finset.inf_le (Finset.mem_univ z)).trans ?_
+      rw [hc]
+      exact (add_le_add_right (h.dist_of_iterate hN he.le) _).trans (by exact_mod_cast hce)
+    · exact (none (le_sup_left.trans hw)).elim
+
+omit [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G] [Fintype K] [DecidableEq V]
+  [DecidableEq K] in
+/-- If no link with one possible duration ends at `i`, then such links lead up to `i` from its whole
+group. -/
+private theorem _root_.Cslib.Algorithms.TemporalNetworks.STNU.SameGroup.up
+    (hN : Function.Injective N.tgt)
+    (hi : ∀ k, N.lower k = N.upper k → N.tgt k ≠ i) (h : N.SameGroup i x) :
+    Relation.ReflTransGen (fun x y => ∃ k, N.lower k = N.upper k ∧ N.tgt k = x ∧ N.act k = y)
+      x i := by
+  suffices ∀ {x y}, N.SameGroup x y → (Relation.ReflTransGen (fun x y =>
+      ∃ k, N.lower k = N.upper k ∧ N.tgt k = x ∧ N.act k = y) x i ↔ Relation.ReflTransGen
+        (fun x y => ∃ k, N.lower k = N.upper k ∧ N.tgt k = x ∧ N.act k = y) y i) from
+    (this h).mp .refl
+  intro x y h
+  induction h with
+  | rel x y h =>
+    refine ⟨fun g => ?_, fun g => .head h g⟩
+    obtain ⟨k, hk, rfl, rfl⟩ := h
+    rcases g.cases_head with g | ⟨_, ⟨l, -, hl, rfl⟩, g⟩
+    · exact absurd g (hi k hk)
+    · exact hN hl ▸ g
+  | refl => rfl
+  | symm _ _ _ ih => exact ih.symm
+  | trans _ _ _ _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+
+omit [DecidableEq K] in
+/-- A walk along nonnegative entries from the group of `i` to a time-point outside leaves it. -/
+private theorem IsPart.leaves_of_walk {M : ExtendedSTNU V K G} (hp : M.IsPart N)
+    (h : M.Tables T Q) (hN : N.WellFormed) (hflat : N.IsFlat)
+    (hi : ∀ k, N.lower k = N.upper k → N.tgt k ≠ i) {r : G} (hw : Walk M.nonnegPart (0 ≤ ·) x j w) :
+    N.SameGroup i x → ¬ N.SameGroup i j → (∀ ω, N.IsSituation ω → ∃ r' ≤ r,
+      Walk (fun x y => M.projection ω y x) (0 ≤ ·) x i r') → 0 ≤ r → N.Leaves M T i j (r + w) := by
+  have hM := hp.wellFormed hN
+  have hsit {ω} (hω : N.IsSituation ω) : M.IsSituation ω := fun k =>
+    ⟨hp.lower ▸ (hω k).1, hp.upper ▸ (hω k).2⟩
+  induction hw generalizing r with
+  | nil => exact fun h h' => absurd h h'
+  | @cons x z y c w hc h0 hw ih =>
+    intro hx hy hr hr0
+    have hw0 := hw.nonneg
+    by_cases hz : N.SameGroup i z
+    · rw [← add_assoc]
+      refine ih hz hy (fun ω hω => ?_) (add_nonneg hr0 h0)
+      obtain ⟨r', hr', g⟩ := hr ω hω
+      obtain ⟨c', hc', h0', hc''⟩ := (hM.good (hsit hω)).nonnegPart hc
+      exact ⟨c' + r', by grind, .cons hc'' h0' g⟩
+    have hT : T z y ⊔ 0 ≤ (w : WithTop G) := sup_le (h.dist.mpr fun ω hω s hs =>
+      hs.walk (hM.good hω) (Walk.unflip (C := fun i j => M.nonnegPart j i) hw))
+      (by exact_mod_cast hw0)
+    rcases (hx.up hN.tgt_injective hi).cases_head with rfl | ⟨_, ⟨l, hl, rfl, -⟩, -⟩
+    · refine .inl ⟨z, hz, inf_le_right.trans ?_⟩
+      rw [hc]
+      exact (add_le_add_right hT _).trans (by exact_mod_cast (by grind : c + w ≤ r + (c + w)))
+    · obtain ⟨h₁, -⟩ := nonnegPart_eq hc
+      have hpos k : 0 < M.upper k := (hM.lower_pos k).trans_le (hM.lower_le_upper k)
+      obtain ⟨p₁, p₂⟩ := (projection_nonneg_iff hpos).mp
+        (h₁.symm ▸ WithTop.coe_nonneg.mpr h0 : 0 ≤ M.projection M.upper (N.tgt l) z)
+      rcases projection_le_coe_iff.mp h₁.le with g | ⟨k, ⟨ha, rfl, g⟩ | ⟨ha, g⟩⟩
+      · rcases hflat.start l z hl with g' | g'
+        · rcases hp.req (N.tgt l) z with e | e
+          · exact absurd (e ▸ p₁) (not_le.mpr g')
+          · simp [e] at g
+        · exact absurd g (by rcases hp.req (N.tgt l) z with e | e <;> simp [e, g'])
+      · refine .inr (.inr ⟨k, r, hp.tgt ▸ hz, hp.act ▸ ha ▸ hx, fun ω hω => ?_, ?_⟩)
+        · rw [← hp.act, ha]
+          exact hr ω hω
+        · rw [← hp.tgt, ← hp.upper]
+          refine (add_le_add_right hT _).trans ?_
+          exact_mod_cast (by grind : r + M.upper k + w ≤ r + (c + w))
+      · obtain ⟨q₁, q₂⟩ := p₂ k ha
+        rcases g with ⟨g, -⟩ | g
+        · exact absurd g q₁
+        · refine absurd (hM.wait_neg _ k fun e => ?_) (not_lt.mpr q₂)
+          simp [e] at g
+
+omit [DecidableEq K] in
+/-- **The quick test misses no nonnegative requirement.** -/
+private theorem IsPart.leaves_of_iterate [Fintype V] {M : ExtendedSTNU V K G} (hp : M.IsPart N)
+    (h : M.Tables T Q) (hN : N.WellFormed) (hflat : N.IsFlat)
+    (hS : ∃ ω, M.IsSituation ω ∧ ∃ s, M.Sched ω s)
+    (hi : ∀ k, N.lower k = N.upper k → N.tgt k ≠ i) (hij : ¬ N.SameGroup i j) (n : ℕ) :
+    (M.worstStep fun z => M.nonnegDist ks z j)^[n] (fun z => M.nonnegDist ks z j) i ≤ w →
+      N.Leaves M T i j w := by
+  have hM := hp.wellFormed hN
+  have base : M.nonnegDist ks i j ≤ w → N.Leaves M T i j w := fun hw => by
     obtain ⟨b, hb, hw⟩ := exists_walk_of_nonnegDist hw
-    exact (h.firstStep_of_walk hN (Walk.unflip hw) hxy).trans (by exact_mod_cast hb)
+    have := hp.leaves_of_walk h hN hflat hi (r := 0) (Walk.unflip hw) (.refl _) hij
+      (fun _ _ => ⟨0, le_rfl, .nil _⟩) le_rfl
+    rw [zero_add] at this
+    have hb' : (b : WithTop G) ≤ w := by exact_mod_cast hb
+    exact this.imp (fun ⟨z, hz, g⟩ => ⟨z, hz, g.trans hb'⟩) (.imp
+      (fun ⟨z, hz, g⟩ => ⟨z, hz, g.trans hb'⟩)
+      fun ⟨k, r, hz, hk, hr, g⟩ => ⟨k, r, hz, hk, hr, g.trans hb'⟩)
   induction n with
   | zero => exact base
   | succ n ih =>
@@ -728,26 +905,40 @@ private theorem Tables.firstStep_of_iterate [Fintype V] (h : N.Tables T Q) (hN :
     rcases hw with (hw | ⟨z, -, hw⟩) | ⟨k, -, hw⟩
     · exact ih hw
     · obtain ⟨c, e, hc, he, hce⟩ := exists_of_add_le hw
-      have hzx : z ≠ x := by
-        rintro rfl
-        obtain ⟨ω, hω, s, hs⟩ := hS
-        obtain ⟨c', hc', h0, hp⟩ := (hN.good hω).negPart hc
-        have := hs.le hp.le
+      refine .inl ⟨z, fun hz => ?_, ?_⟩
+      · obtain ⟨ω, hω, s, hs⟩ := hS
+        obtain ⟨c', hc', h0, hc''⟩ := (hM.good hω).negPart hc
+        have h₁ := hs.le hc''.le
+        have h₂ : s i ≤ s z := by
+          have := hz.up hN.tgt_injective hi
+          clear h₁ hc'' hc he hce hz hw
+          induction this using Relation.ReflTransGen.head_induction_on with
+          | refl => rfl
+          | head hk _ ih =>
+            obtain ⟨k, -, rfl, rfl⟩ := hk
+            have h₁ := hs.le (projection_tgt_act k)
+            have h₂ := (hM.good hω).pos k
+            rw [hp.act, hp.tgt] at h₁
+            grind
         grind
-      refine inf_le_left.trans ((Finset.inf_le (Finset.mem_univ z)).trans ?_)
-      rw [ite_eq_right hzx, hc]
-      exact inf_le_left.trans ((add_le_add_right (h.dist_of_iterate hN he.le) _).trans
-        (by exact_mod_cast hce))
+      · rw [hc]
+        exact inf_le_left.trans ((add_le_add_right (h.dist_of_iterate hM he.le) _).trans
+          (by exact_mod_cast hce))
     · obtain ⟨h₁, h₂⟩ := sup_le_iff.mp hw
-      by_cases hkx : N.tgt k = x
-      · exact base (hkx ▸ h₁)
-      · obtain ⟨q, e, hq, he, hqe⟩ := exists_of_add_le h₂
-        obtain ⟨b, hb, g⟩ := exists_walk_of_nonnegDist h₁
-        refine inf_le_right.trans ((Finset.inf_le (Finset.mem_univ k)).trans ?_)
-        rw [ite_eq_right hkx, hq]
-        refine sup_le (sup_le (h.dist_of_iterate hN (n := 0) h₁)
+      obtain ⟨q, e, hq, he, hqe⟩ := exists_of_add_le h₂
+      by_cases hk : N.SameGroup i (N.tgt k)
+      · rcases (hk.up hN.tgt_injective hi).cases_head with hki | ⟨_, ⟨l, hl, hlk, rfl⟩, -⟩
+        · rw [hp.tgt, hki] at h₁
+          exact base h₁
+        · obtain rfl := hN.tgt_injective hlk
+          have := hflat.wait i l (.trans _ _ _ hk (.rel _ _ ⟨l, hl, rfl, rfl⟩))
+          rcases hp.wait i l with g | g <;> simp [g, this] at hq
+      · obtain ⟨b, hb, g⟩ := exists_walk_of_nonnegDist h₁
+        refine .inr (.inl ⟨k, hk, ?_⟩)
+        rw [← hp.tgt, ← hp.act, hq]
+        refine sup_le (sup_le (h.dist_of_iterate hM (n := 0) h₁)
           (by exact_mod_cast g.nonneg.trans hb)) ?_
-        exact (add_le_add_right (h.dist_of_iterate hN he.le) _).trans (by exact_mod_cast hqe)
+        exact (add_le_add_right (h.dist_of_iterate hM he.le) _).trans (by exact_mod_cast hqe)
 
 /-! ### Waits -/
 
@@ -996,40 +1187,125 @@ private theorem Tables.without {e : Entry V K} (h : N.Tables T Q)
     split_ifs with h₁ h₂ h₂
     exacts [hle, le_top, absurd (hle.trans_lt h₂) h₁, le_rfl]) _
 
-private theorem quickRemove_req_iff [Fintype V] [Nontrivial G] (h : N.IsDispatchable)
-    (hN : N.WellFormed)
-    (hks : ∀ v, v ∈ ks) (hlt : ∀ k, N.lower k < N.upper k) (hfix : N.OnlyLinksFix)
-    (hT : N.Tables T Q) : N.quickRemove T Q (.inl (i, j)) ↔
+omit [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G] [Fintype K] [DecidableEq V]
+  [DecidableEq K] in
+/-- A part of a flat network is flat. -/
+private theorem IsPart.isFlat [Zero G] [LT G] {M : ExtendedSTNU V K G} (hp : M.IsPart N)
+    (h : N.IsFlat) : M.IsFlat where
+  req x y hxy := (hp.req x y).elim (·.trans (h.req x y (by
+    simpa only [STNU.SameGroup, hp.lower, hp.upper, hp.act, hp.tgt] using hxy))) id
+  wait x k hxk := (hp.wait x k).elim (·.trans (h.wait x k (by
+    simpa only [STNU.SameGroup, hp.lower, hp.upper, hp.act, hp.tgt] using hxk))) id
+  start k y hk := by
+    rw [hp.lower, hp.upper] at hk
+    rw [hp.tgt]
+    rcases hp.req (N.tgt k) y with e | e
+    · exact e ▸ h.start k y hk
+    · exact .inr e
+
+omit [DecidableEq K] in
+/-- `groupStep` looks at the ways out of a group. -/
+private theorem groupStep_le_iff [Fintype V] {M : ExtendedSTNU V K G} (hp : M.IsPart N)
+    (hr : N.IsRooting r o) (hN : N.WellFormed) (hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s)
+    (hi : r i = i) :
+    M.groupStep r o T i j ≤ (δ : WithTop G) ↔ N.Leaves M T i j δ := by
+  have hg {x y} : r x = r y ↔ N.SameGroup x y := hr.eq_iff hN.tgt_injective
+  have hg' {x} : r x = r i ↔ N.SameGroup i x := eq_comm.trans hg
+  have hM := hp.wellFormed hN
+  rw [groupStep, inf_le_iff, Finset.inf_le_iff (WithTop.coe_lt_top δ),
+    Finset.inf_le_iff (WithTop.coe_lt_top δ)]
+  have walks {ω} (hω : N.IsSituation ω) {k} (hk : N.SameGroup i (N.act k)) (s : V → G)
+      (hs : N.Sched ω s) :
+      Walk (M.projection ω) (· < 0) (N.act k) i (-o (N.act k)) ∧
+        Walk (fun x y => M.projection ω y x) (0 ≤ ·) (N.act k) i (o (N.act k)) := by
+    have hsM : M.Sched ω s := fun x y => (hs x y).trans (add_le_add_right (hp.projection_le _ _) _)
+    have := ((hr.up (N.act k)).walks (C := M.projection ω) hω hN.lower_pos
+      (isDistanceMatrix_sub s) hsM.sub_le (fun l => hp.act ▸ hp.tgt ▸ projection_act_tgt l)
+      (fun l => hp.act ▸ hp.tgt ▸ projection_tgt_act l))
+    rwa [hg'.mpr hk, hi] at this
+  constructor
+  · rintro (⟨z, -, h⟩ | ⟨k, -, h⟩)
+    · split_ifs at h with hz
+      · simp at h
+      · exact .inl ⟨z, mt hg'.mpr hz, h⟩
+    · rw [hp.tgt, hp.act, hp.upper] at h
+      split_ifs at h with hz hk
+      · simp at h
+      · rcases inf_le_iff.mp h with h | h
+        · exact .inr (.inl ⟨k, mt hg'.mpr hz, h⟩)
+        · exact .inr (.inr ⟨k, o (N.act k), mt hg'.mpr hz, hg'.mp hk, fun ω hω =>
+            ⟨_, le_rfl, let ⟨s, hs⟩ := hS ω hω; walks hω (hg'.mp hk) s hs |>.2⟩, h⟩)
+      · exact .inr (.inl ⟨k, mt hg'.mpr hz, h.trans' (by simp)⟩)
+  · rintro (⟨z, hz, h⟩ | ⟨k, hz, h⟩ | ⟨k, a, hz, hk, ha, h⟩)
+    · exact .inl ⟨z, Finset.mem_univ _, by rwa [ite_eq_right (mt hg'.mp hz)]⟩
+    · refine .inr ⟨k, Finset.mem_univ _, ?_⟩
+      rw [hp.tgt, hp.act, hp.upper, ite_eq_right (mt hg'.mp hz)]
+      exact inf_le_left.trans h
+    · refine .inr ⟨k, Finset.mem_univ _, ?_⟩
+      rw [hp.tgt, hp.act, hp.upper, ite_eq_right (mt hg'.mp hz), ite_eq_left (hg'.mpr hk)]
+      refine inf_le_right.trans ((add_le_add_left ?_ _).trans h)
+      have low : N.IsSituation N.lower := fun k => ⟨le_rfl, hN.lower_le_upper k⟩
+      obtain ⟨s, hs⟩ := hS _ low
+      have hsM : M.Sched N.lower s := fun x y =>
+        (hs x y).trans (add_le_add_right (hp.projection_le _ _) _)
+      obtain ⟨a', ha', w⟩ := ha _ low
+      have h₁ := w.unflip.le (isDistanceMatrix_sub s) hsM.sub_le
+      have h₂ := (walks low hk s hs).1.le (isDistanceMatrix_sub s) hsM.sub_le
+      norm_cast at h₁ h₂ ⊢
+      grind
+
+/-- The quick test is right for negative requirements. -/
+private theorem negStep_iff [Fintype V] [Nontrivial G] (h : N.IsDispatchable)
+    (hN : N.WellFormed) (hks : ∀ v, v ∈ ks) (hT : N.Tables T Q) (h0 : N.req i j < 0) :
+    (Finset.univ.inf fun z => (N.without (.inl (i, j))).negPart i z + T z j) ≤ N.req i j ↔
+      N.IsEquivalent (N.without (.inl (i, j))) ∧ (N.without (.inl (i, j))).IsDispatchable := by
+  obtain ⟨dd, D, -, hE⟩ := h.exists_dists
+  obtain ⟨δ, hr⟩ := WithTop.ne_top_iff_exists.mp h0.ne_top
+  have hδ : δ < 0 := by exact_mod_cast hr ▸ h0
+  refine ⟨fun hq => D.removable_req fun ω hω c hc => ?_, fun ⟨h₁, h₂⟩ => ?_⟩
+  · exact Vee.mono_right (vee_of_negStep D hN
+      (fun h' => dd_le hE hω (hT.dist.mp h' ω hω)) hr.symm hδ (hr ▸ hq) hω)
+      (by exact_mod_cast hr ▸ hc)
+  · have hc := (h.canRemove_iff hN hks (e := .inl (i, j))).mpr ⟨h₁, h₂⟩
+    simp only [canRemove, decide_eq_true_eq] at hc
+    rw [← hr] at hc ⊢
+    exact (hT.without h₁).negStep_of_iterate ((isPart_without N _).wellFormed hN) hδ ks.length hc
+
+/-- The quick test is right for nonnegative requirements of flat networks. -/
+private theorem groupStep_iff [Fintype V] [Nontrivial G] (h : N.IsDispatchable)
+    (hN : N.WellFormed) (hks : ∀ v, v ∈ ks) (hfix : N.OnlyLinksFix) (hflat : N.IsFlat)
+    (hr : N.IsRooting r o) (hT : N.Tables T Q) (h0 : 0 ≤ N.req i j) :
+    (N.without (.inl (i, j))).groupStep r o T i j ≤ N.req i j ↔
       N.IsEquivalent (N.without (.inl (i, j))) ∧ (N.without (.inl (i, j))).IsDispatchable := by
   obtain ⟨dd, D, -, hE⟩ := h.exists_dists
   have hS : ∀ ω, N.IsSituation ω → ∃ s, N.Sched ω s := fun ω hω => scheds h hω
-  simp only [quickRemove, decide_eq_true_eq]
-  refine ⟨fun hq => D.removable_req fun ω hω c hc => ?_, fun ⟨h₁, h₂⟩ => ?_⟩
-  · rcases eq_or_ne i j with rfl | hij
-    · obtain ⟨_, hs⟩ := hS ω hω
-      have := hs.le ((projection_le_req i i).trans hc)
-      exact (Vee.nil i).mono_right (by grind)
-    · obtain ⟨δ, hr, hδc⟩ := WithTop.le_coe_iff.mp hc
-      replace hq := hr ▸ hq.resolve_left hij
-      exact Vee.mono_right ((lt_or_ge δ 0).elim
-        (fun h0 =>
-          vee_of_firstStep_neg D hN (fun h' => dd_le hE hω (hT.dist.mp h' ω hω)) hr h0 hq hω)
-        fun h0 => vee_of_firstStep D hN hS hlt hfix
-          (fun x w hw => (h.worstDist_le_iff hN hks).mpr (hT.dist.mp hw)) hr h0 hq hω) hδc
-  · by_cases hij : i = j
-    · exact .inl hij
-    have hc := (h.canRemove_iff hN hks (e := .inl (i, j))).mpr ⟨h₁, h₂⟩
-    simp only [canRemove, decide_eq_true_eq] at hc
-    cases hr : N.req i j with
-    | top => exact .inr le_top
-    | coe δ =>
-      have low : N.IsSituation N.lower := fun k => ⟨le_rfl, (hlt k).le⟩
-      exact .inr <| (hT.without h₁).firstStep_of_iterate ((isPart_without N _).wellFormed hN)
-        ⟨_, low, scheds h₂ low⟩ hij ks.length (hr ▸ hc)
+  have low : N.IsSituation N.lower := fun k => ⟨le_rfl, hN.lower_le_upper k⟩
+  have hp := isPart_without N (.inl (i, j))
+  cases hδ : N.req i j with
+  | top =>
+    exact iff_of_true le_top (D.removable_req fun _ _ _ hc => by simp [hδ] at hc)
+  | coe δ =>
+    rw [hδ] at h0
+    have h0 : 0 ≤ δ := by exact_mod_cast h0
+    have hi k (hk : N.lower k = N.upper k) : N.tgt k ≠ i := by
+      rintro rfl
+      rcases hflat.start k j hk with g | g
+      · exact absurd h0 (not_le.mpr (by exact_mod_cast hδ ▸ g))
+      · simp [hδ] at g
+    have hij : ¬ N.SameGroup i j := fun g => by simp [hflat.req i j g] at hδ
+    rw [groupStep_le_iff hp hr hN hS (hr.of_root hi).1]
+    refine ⟨fun hq => D.removable_req fun ω hω c hc => ?_, fun ⟨h₁, h₂⟩ => ?_⟩
+    · exact Vee.mono_right (hq.vee D hN hS hfix hflat
+        (fun x w hw => (h.worstDist_le_iff hN hks).mpr (hT.dist.mp hw)) hδ h0 hω)
+        (by exact_mod_cast hδ ▸ hc)
+    · have hc := (h.canRemove_iff hN hks (e := .inl (i, j))).mpr ⟨h₁, h₂⟩
+      simp only [canRemove, decide_eq_true_eq] at hc
+      exact hp.leaves_of_iterate (hT.without h₁) hN hflat ⟨_, low, scheds h₂ low⟩ hi hij ks.length
+        (hδ ▸ hc)
 
 private theorem quickRemove_wait_iff [Fintype V] [Nontrivial G] (h : N.IsDispatchable)
     (hN : N.WellFormed) (hks : ∀ v, v ∈ ks) (hT : N.Tables T Q) :
-    N.quickRemove T Q (.inr (x, k)) ↔
+    N.quickRemove r o T Q (.inr (x, k)) ↔
       N.IsEquivalent (N.without (.inr (x, k))) ∧ (N.without (.inr (x, k))).IsDispatchable := by
   obtain ⟨dd, D, -, hE⟩ := h.exists_dists
   have hp := isPart_without N (.inr (x, k))
@@ -1104,6 +1380,18 @@ private theorem card_filter_lt_of_lt [Fintype V] {s : V → G} {x z : V} (hz : s
   Finset.card_lt_card <| (Finset.ssubset_iff_of_subset fun y hy =>
     Finset.mem_filter.mpr ⟨Finset.mem_univ y, (Finset.mem_filter.mp hy).2.trans hz⟩).mpr
     ⟨z, by simpa using hz, by simp⟩
+
+omit [DecidableEq K] in
+/-- The time-points of a dispatchable network have ranks that grow along links. -/
+public theorem IsDispatchable.exists_rank [Fintype V] (h : N.IsDispatchable) (hN : N.WellFormed) :
+    ∃ ρ : V → ℕ, (∀ k, ρ (N.act k) < ρ (N.tgt k)) ∧ ∀ x, ρ x < Fintype.card V := by
+  have hω : N.IsSituation N.lower := fun k => ⟨le_rfl, hN.lower_le_upper k⟩
+  obtain ⟨s, hs⟩ := scheds h hω
+  refine ⟨fun x => (Finset.univ.filter fun y => s y < s x).card, fun k => card_filter_lt_of_lt ?_,
+    fun x => Finset.card_lt_univ_of_notMem (x := x) (by simp)⟩
+  have := hs.le (projection_tgt_act k)
+  have := hN.lower_pos k
+  grind
 
 omit [DecidableEq K] in
 /-- After as many rounds as there are time-points earlier than `x`, nothing changes at `x`. -/
@@ -1301,33 +1589,29 @@ public theorem IsDispatchable.exists_negPart_eq_top
     absurd (hs.lt_of_negPart (hN.good hω) h) (not_lt.mpr (hmin z hz))⟩
 
 omit [IsOrderedAddMonoid G] in
-/-- With at most one time-point and only one time, both tests remove everything. -/
-private theorem quickShrink_eq_of_subsingleton [Fintype V] [Subsingleton G] [Subsingleton V]
-    [IsEmpty K] (T : V → V → WithTop G) (Q : V → K → WithTop G) (es : List (Entry V K))
-    (N : ExtendedSTNU V K G) : quickShrink T Q es N = ExtendedSTNU.shrink ks es N := by
+private theorem quickShrink_eq_of_isEmpty [Fintype V] [IsEmpty K]
+    (es : List (Entry V K)) (h : ∀ i j, N.req i j = ⊤) :
+    quickShrink r o T Q es N = ExtendedSTNU.shrink ks es N := by
   induction es generalizing N with
   | nil => rfl
   | cons e es ih =>
-    rcases e with ⟨i, j⟩ | ⟨x, k⟩
-    · obtain rfl := Subsingleton.elim i j
-      have h : (N.without (.inl (i, i))).worstDist ks i i ≤ N.req i i := by
-        cases N.req i i with
-        | top => exact le_top
-        | coe r =>
-          rw [Subsingleton.elim r 0, WithTop.coe_zero]
-          exact (iterate_worstStep_le _ _ _).trans (ite_eq_left rfl).le
-      simp [quickShrink, ExtendedSTNU.shrink, quickRemove, canRemove, h, ih]
+    rcases e with ⟨i, j⟩ | ⟨-, k⟩
+    · have h' : ∀ a b, (N.without (.inl (i, j))).req a b = ⊤ := fun a b => by
+        simp [ExtendedSTNU.without, h]
+      simp [quickShrink, ExtendedSTNU.shrink, quickRemove, canRemove, h, ih h']
     · exact isEmptyElim k
 
-/-- **The quick test removes the same entries.** If every link can take different durations and only
-links fix distances, then the bounds of the given network are enough for the whole run. -/
-public theorem IsDispatchable.quickShrink_eq [Fintype V] (h : N.IsDispatchable) (hN : N.WellFormed)
-    (hks : ∀ v, v ∈ ks) (hlt : ∀ k, N.lower k < N.upper k) (hfix : N.OnlyLinksFix)
-    (es : List (Entry V K)) :
-    quickShrink (N.worstDist ks) (N.waitDist ks) es N = ExtendedSTNU.shrink ks es N := by
+/-- **The quick test removes the same entries.** If only links fix distances, then the bounds of the
+given network are enough for the whole run, for a network that is flat. Links may have one possible
+duration. -/
+public theorem IsDispatchable.quickShrink_eq [Fintype V] (h : N.IsDispatchable)
+    (hN : N.WellFormed) (hks : ∀ v, v ∈ ks) (hfix : N.OnlyLinksFix) (hflat : N.IsFlat)
+    (hr : N.IsRooting r o) (es : List (Entry V K)) :
+    quickShrink r o (N.worstDist ks) (N.waitDist ks) es N = ExtendedSTNU.shrink ks es N := by
   rcases subsingleton_or_nontrivial G with hG | hG
   · obtain ⟨hK, hV⟩ := hfix.subsingleton hN.lower_pos
-    exact quickShrink_eq_of_subsingleton _ _ es N
+    exact quickShrink_eq_of_isEmpty es fun i j =>
+      hflat.req i j (Subsingleton.elim i j ▸ .refl _)
   have hT := tables_worstDist h hN hks
   revert hT
   generalize N.worstDist ks = T
@@ -1336,28 +1620,68 @@ public theorem IsDispatchable.quickShrink_eq [Fintype V] (h : N.IsDispatchable) 
   induction es generalizing N with
   | nil => rfl
   | cons e es ih =>
-    have he : N.quickRemove T Q e ↔ N.canRemove ks e := by
+    have he : N.quickRemove r o T Q e ↔ N.canRemove ks e := by
       rw [h.canRemove_iff hN hks]
       rcases e with ⟨i, j⟩ | ⟨x, k⟩
-      · exact quickRemove_req_iff h hN hks hlt hfix hT
+      · simp only [quickRemove, decide_eq_true_eq]
+        split_ifs with h0
+        · exact negStep_iff h hN hks hT h0
+        · exact groupStep_iff h hN hks hfix hflat hr hT (not_lt.mp h0)
       · exact quickRemove_wait_iff h hN hks hT
     rw [ExtendedSTNU.quickShrink, ExtendedSTNU.shrink, Bool.eq_iff_iff.mpr he]
     split_ifs with hc
     · obtain ⟨h₁, h₂⟩ := (h.canRemove_iff hN hks).mp hc
       have hp := isPart_without N e
-      refine ih h₂ (hp.wellFormed hN) hlt (fun ω hω i j hij a => ?_) (hT.without h₁)
-      obtain ⟨s, hs, hne⟩ := hfix ω hω i j hij a
-      exact ⟨s, (h₁.schedules ω hω s).mpr hs, hne⟩
-    · exact ih h hN hlt hfix hT
+      exact ih h₂ (hp.wellFormed hN) (h₁.onlyLinksFix hfix) (hp.isFlat hflat)
+        (hr.congr rfl rfl rfl rfl) (hT.without h₁)
+    · exact ih h hN hfix hflat hr hT
+
+omit [DecidableEq K] in
+/-- **Flattening keeps a dispatchable network equivalent and dispatchable.** -/
+public theorem IsDispatchable.flatten [Fintype V] [Nontrivial G] (h : N.IsDispatchable)
+    (hN : N.WellFormed) (hr : N.IsRooting r o) :
+    N.IsEquivalent (N.flatten r o) ∧ (N.flatten r o).IsDispatchable := by
+  obtain ⟨dd, D, -, -⟩ := h.exists_dists
+  have D' := hr.dists hN D
+  exact ⟨⟨rfl, rfl, rfl, rfl, fun ω hω s =>
+    ((D'.vees ω hω).meets_iff (D'.le ω hω)).trans ((D.vees ω hω).meets_iff (D.le ω hω)).symm⟩,
+    fun ω hω => isDispatchable_of_hasVees (D'.ref ω hω) (D'.le ω hω) (D'.vees ω hω)⟩
+
+/-- **The smallest network, with one pass.** Move the nonnegative requirements of a dispatchable
+network to the first time-points of the groups, and remove entries with the quick test. If only
+links fix distances, the result is equivalent, irredundant, and as small as every equivalent
+dispatchable network. -/
+public theorem IsDispatchable.quickShrink_flatten [Fintype V] [Nontrivial G]
+    (h : N.IsDispatchable)
+    (hN : N.WellFormed) (hks : ∀ v, v ∈ ks) (hfix : N.OnlyLinksFix) (hr : N.IsRooting r o)
+    {es : List (Entry V K)} (hes : ∀ e, (N.flatten r o).entries e ≠ ⊤ → e ∈ es) :
+    let F := N.flatten r o
+    let P := quickShrink r o (F.worstDist ks) (F.waitDist ks) es F
+    N.IsEquivalent P ∧ P.IsIrredundant ∧
+      ∀ M : ExtendedSTNU V K G, N.IsEquivalent M → M.IsDispatchable → P.size ≤ M.size := by
+  intro F P
+  have hF : F.WellFormed := hN.flatten
+  obtain ⟨he, hd⟩ : N.IsEquivalent F ∧ F.IsDispatchable := h.flatten hN hr
+  have hfix' : F.OnlyLinksFix := he.onlyLinksFix hfix
+  have hP : P = ExtendedSTNU.shrink ks es F :=
+    hd.quickShrink_eq hF hks hfix' (hr.isFlat hN) (hr.congr rfl rfl rfl rfl) es
+  obtain ⟨-, h₂, h₃⟩ := hd.shrink hF hks hes
+  rw [hP]
+  refine ⟨he.trans h₂, h₃, fun M hM hMd => hd.size_shrink_le hF hks hes hfix' ?_ hMd⟩
+  exact ⟨hM.act, hM.tgt, hM.lower, hM.upper, fun ω hω s =>
+    (hM.schedules ω hω s).trans (he.schedules ω hω s).symm⟩
 
 end Main
 
+/-! ### Examples -/
+
 /-- **The assumption on fixed distances is needed.** In `threeDeadlines` more than links fix
-distances. The quicker test removes all three deadlines for `1`, and `shrink` keeps one. -/
+distances, and no link has one possible duration. The quicker test removes all three deadlines for
+`1`, and `shrink` keeps one. -/
 private example :
     let ks : List (Fin 4) := [0, 1, 2, 3]
     let es : List (Entry (Fin 4) (Fin 1)) := [.inl (2, 1), .inl (3, 1), .inl (0, 1)]
-    let quick := quickShrink (threeDeadlines.worstDist ks) (threeDeadlines.waitDist ks) es
+    let quick := quickShrink id 0 (threeDeadlines.worstDist ks) (threeDeadlines.waitDist ks) es
       threeDeadlines
     quick.req = ![![⊤, ⊤, ⊤, ⊤], ![⊤, ⊤, ⊤, ⊤], ![2, ⊤, ⊤, ⊤], ![0, ⊤, ⊤, ⊤]] ∧
       (shrink ks es threeDeadlines).req =
@@ -1373,13 +1697,17 @@ private def oneDuration : ExtendedSTNU (Fin 3) (Fin 1) ℤ where
   upper _ := 2
   wait := ![![⊤], ![⊤], ![-1]]
 
-/-- **Every link has to be able to take different durations.** In `oneDuration` the quicker test
-removes the deadline of `2` after `0`, and `shrink` keeps it. -/
+/-- **Links with one possible duration need groups.** If every time-point of `oneDuration` counts as
+its own group, the quicker test removes the deadline of `2` after `0`. With the groups it keeps
+it. -/
 private example :
     let ks : List (Fin 3) := [0, 1, 2]
     let es : List (Entry (Fin 3) (Fin 1)) := [.inl (0, 2), .inl (1, 2), .inl (2, 1), .inr (2, 0)]
-    let quick := quickShrink (oneDuration.worstDist ks) (oneDuration.waitDist ks) es oneDuration
-    quick.req 0 2 = ⊤ ∧ (shrink ks es oneDuration).req 0 2 = 3 := by
+    let p := oneDuration.roots [0] 3
+    let flat := oneDuration.flatten p.1 p.2
+    (quickShrink id 0 (oneDuration.worstDist ks) (oneDuration.waitDist ks) es
+        oneDuration).req 0 2 = ⊤ ∧
+      (quickShrink p.1 p.2 (flat.worstDist ks) (flat.waitDist ks) es flat).req 0 2 = 3 := by
   decide +kernel
 
 end Cslib.Algorithms.TemporalNetworks.ExtendedSTNU
