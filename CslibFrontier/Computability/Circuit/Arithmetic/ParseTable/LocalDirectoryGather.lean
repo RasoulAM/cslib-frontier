@@ -8,25 +8,33 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalJobLaneWriter
+public import CslibFrontier.Computability.WordRAM.GatherHalo
+public import CslibFrontier.Computability.WordRAM.MemorySlice
 import CslibFrontier.Computability.WordRAM.CopyExact
 import CslibFrontier.Computability.WordRAM.CopyDelimitedBits
+import CslibFrontier.Computability.WordRAM.GatherRecv
 import CslibFrontier.Computability.WordRAM.ExactNotation
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 
 /-!
-# Gathering the records of local jobs: the `pre` segment
+# Gathering the records of local jobs: the phases of a job
 
 The issuer `SegmentIssuer` emits a job from a twelve-cell record that names its six segments;
 for a local job these are `localJobSegments`. A gather program writes these records for every job
-`(b, s)` of a layout, where `b` is a base and `s` a lane. This file holds its first phases on 48
-registers: the initialization, and the phases that write the segment `pre` of a job into an arena
-and store the record cells that do not depend on `adm` and `recv`. `pre` is a base blob followed
-by the delimited lane data. The phases read their addresses and sizes from a header in memory
-whose address is in `hdrBase`, and from the entry of the base whose address is in `basePtr`, so
-the same code serves every layout:
+`(b, s)` of a layout, where `b` is a base and `s` a lane. This file holds its initialization and
+the five phases of one job, on 48 registers: the phases that write the segment `pre` of a job into
+an arena and store the record cells that do not depend on `adm` and `recv`; and the phases that
+write `adm` and `recv` into the arena and store their record cells. `pre` is a base blob followed
+by the delimited lane data, `adm` holds the halo words that `GatherHalo.code` selects for the
+lane, and `recv` the received blocks that `GatherRecv.code` gathers for it. The phases read their
+addresses and sizes from a header in memory whose address is in `hdrBase`, and from the entry of
+the base whose address is in `basePtr`, so the same code serves every layout:
 
 * header words `0`, `22`: the claim base and the distance from a job's first claim word to the
   end of its claims;
+* header word `1`: the base of the array that the halo words are read from;
+* header words `2` to `5`, `20` and `21`: the directory base, payload base, width array, start
+  array, directory width and number of rows of `GatherRecv.code`;
 * header words `6` to `10`: the advice base, the `WindowConfig` header, the range frame, the
   window buffer and the lane buffer of `WriteLocalJobLane.code`;
 * header words `11`, `12`: the addresses of the bits of `mid` and `post`;
@@ -34,7 +42,9 @@ the same code serves every layout:
   bases, the number of lanes, the number of bits of the lane index and the number of zeros before
   them;
 * entry words `0` to `3`: the address and length of the base blob, and the address and number of
-  rows of the seed table.
+  rows of the seed table;
+* entry words `4` to `6`: the address and number of rows of the halo table, and the address of the
+  table of received blocks.
 
 ## Main definitions
 
@@ -43,12 +53,18 @@ the same code serves every layout:
 * `LocalDirectoryGather.stepCopyPre`: copy the base blob with `ArrayCopy.exactProgram` and append
   the lane data delimited by `CopyDelimitedBits.code`.
 * `LocalDirectoryGather.stepEmitPreRec`: store the `pre`, claim, `mid` and `post` cells.
+* `LocalDirectoryGather.stepEmitHalo`: write `adm` with `GatherHalo.code` and store its cells.
+* `LocalDirectoryGather.stepEmitRecv`: write `recv` with `GatherRecv.code`, store its cells and
+  move to the next job.
 
 ## Main results
 
 * `LocalDirectoryGather.stepInit_exec`, `LocalDirectoryGather.stepEmitLane_exec`,
-  `LocalDirectoryGather.stepCopyPre_exec` and `LocalDirectoryGather.stepEmitPreRec_exec`: the
+  `LocalDirectoryGather.stepCopyPre_exec`, `LocalDirectoryGather.stepEmitPreRec_exec`,
+  `LocalDirectoryGather.stepEmitHalo_exec` and `LocalDirectoryGather.stepEmitRecv_exec`: the
   contracts of these phases.
+* `LocalDirectoryGather.stepInit_preserves` to `LocalDirectoryGather.stepEmitRecv_preserves_iff`:
+  the loop-state registers that each phase keeps.
 -/
 
 public section
@@ -197,6 +213,66 @@ def stepCopyPre : Code .exact 48 :=
 def stepEmitPreRec : Code .exact 48 :=
   .seq storePreClaims (.seq storeMid storePost)
 
+/-- Save the arena cursor and set up `GatherHalo.code` to write the halo words into the arena. -/
+private def prepHalo : Code .exact 48 :=
+  ram_exact[
+    t0 ← arenaPtr;
+    t2 ← #4; t2 ← basePtr + t2; c0 ← *t2;
+    t2 ← hdrBase + one; c1 ← *t2;
+    c2 ← sCur;
+    c3 ← arenaPtr;
+    t2 ← #5; t2 ← basePtr + t2; c4 ← *t2
+  ]
+
+/-- Advance the arena cursor and store the `adm` cells of the record. -/
+private def storeHalo : Code .exact 48 :=
+  ram_exact[
+    arenaPtr ← c3;
+    t2 ← #6; t2 ← curRec + t2; *t2 ← t0;
+    t2 ← t2 + one; *t2 ← arenaPtr
+  ]
+
+/-- Save the arena cursor and load the first four arguments of `GatherRecv.code`. -/
+private def prepRecv1 : Code .exact 48 :=
+  ram_exact[
+    t0 ← arenaPtr;
+    t2 ← #6; t2 ← basePtr + t2; c0 ← *t2;
+    t2 ← #2; t2 ← hdrBase + t2; c1 ← *t2;
+    t2 ← #3; t2 ← hdrBase + t2; c2 ← *t2;
+    t2 ← #4; t2 ← hdrBase + t2; c3 ← *t2
+  ]
+
+/-- Load the remaining five arguments of `GatherRecv.code`. -/
+private def prepRecv2 : Code .exact 48 :=
+  ram_exact[
+    t2 ← #5; t2 ← hdrBase + t2; c4 ← *t2;
+    t2 ← #20; t2 ← hdrBase + t2; c5 ← *t2;
+    c6 ← sCur;
+    c7 ← arenaPtr;
+    t2 ← #21; t2 ← hdrBase + t2; c8 ← *t2
+  ]
+
+/-- Store the `recv` cells of the record and move to the next job. -/
+private def storeRecvAdvance : Code .exact 48 :=
+  ram_exact[
+    arenaPtr ← c7;
+    t2 ← #10; t2 ← curRec + t2; *t2 ← t0;
+    t2 ← t2 + one; *t2 ← arenaPtr;
+    t2 ← #12; curRec ← curRec + t2;
+    idxCur ← idxCur + one;
+    sCur ← sCur + one
+  ]
+
+/-- Write the halo words of the job into the arena and store the `adm` cells of the record. -/
+def stepEmitHalo : Code .exact 48 :=
+  .seq prepHalo (.seq (GatherHalo.code.rename (callee (by decide))) storeHalo)
+
+/-- Write the received blocks of the job into the arena, store the `recv` cells of the record and
+move to the next job. -/
+def stepEmitRecv : Code .exact 48 :=
+  .seq prepRecv1 (.seq prepRecv2 (.seq (GatherRecv.code.rename (callee (by decide)))
+    storeRecvAdvance))
+
 /-! ### Register frames
 
 Of the loop-state registers `0` to `9`, each phase keeps those it does not write, so that a
@@ -224,6 +300,30 @@ theorem stepEmitPreRec_preserves {i : Fin 48} (hi : i.val < 10) (hne : i ≠ are
     stepEmitPreRec.Preserves i := by
   unfold stepEmitPreRec
   revert hne hi; revert i; decide
+
+/-- Of the loop-state registers, `stepEmitHalo` keeps exactly those other than `arenaPtr`. -/
+theorem stepEmitHalo_preserves_iff {i : Fin 48} (hi : i.val < 10) :
+    stepEmitHalo.Preserves i ↔ i ≠ arenaPtr := by
+  have key : ∀ i : Fin 48, i.val < 10 →
+      (prepHalo.Preserves i ∧ storeHalo.Preserves i ↔ i ≠ arenaPtr) := by decide
+  have hr := Code.preserves_rename_of_offset GatherHalo.code (callee (by decide)) (fun _ => rfl) i
+    (.inl (by omega))
+  unfold stepEmitHalo
+  exact ⟨fun h => (key i hi).mp ⟨h.1, h.2.2⟩,
+    fun h => ⟨((key i hi).mpr h).1, hr, ((key i hi).mpr h).2⟩⟩
+
+/-- Of the loop-state registers, `stepEmitRecv` keeps exactly those other than `sCur`, `curRec`,
+`idxCur` and `arenaPtr`. -/
+theorem stepEmitRecv_preserves_iff {i : Fin 48} (hi : i.val < 10) :
+    stepEmitRecv.Preserves i ↔ i ≠ sCur ∧ i ≠ curRec ∧ i ≠ idxCur ∧ i ≠ arenaPtr := by
+  have key : ∀ i : Fin 48, i.val < 10 →
+      (prepRecv1.Preserves i ∧ prepRecv2.Preserves i ∧ storeRecvAdvance.Preserves i ↔
+        i ≠ sCur ∧ i ≠ curRec ∧ i ≠ idxCur ∧ i ≠ arenaPtr) := by decide
+  have hr := Code.preserves_rename_of_offset GatherRecv.code (callee (by decide)) (fun _ => rfl) i
+    (.inl (by omega))
+  unfold stepEmitRecv
+  exact ⟨fun h => (key i hi).mp ⟨h.1, h.2.1, h.2.2.2⟩,
+    fun h => ⟨((key i hi).mpr h).1, ((key i hi).mpr h).2.1, hr, ((key i hi).mpr h).2.2⟩⟩
 
 /-! ### Contracts -/
 
@@ -355,5 +455,98 @@ theorem stepEmitPreRec_exec {w hdr0 rec idx preLo preHi cA mid post span : ℕ} 
   wram_simp *
   intro a ha
   wram_simp
+
+/-- `stepEmitHalo` writes the halo words of lane `v` (in `sCur`) at the arena cursor `ar` in
+`16 * entries.length + 21` steps: word `i` is the word at `GatherHalo.address cB v entries[i]`
+before the phase, where `cB` is header word `1` and the rows `entries` are at the address in entry
+word `4`, with their number in entry word `5`. It stores `ar` and the end of the words in cells
+`6` and `7` of the record at `rec` (in `curRec`) and sets `arenaPtr` to that end. Outside the
+words it changes no memory cell other than these two. The other premises are those of
+`GatherHalo.exec`, and the two cells lie below or above the words. -/
+theorem stepEmitHalo_exec {w hdr0 ent rec ar tbl cB v : ℕ} {entries : List (ℕ × ℕ × ℕ)}
+    (z : Data 48) (hH : z.regs hdrBase = hdr0) (hB : z.regs basePtr = ent)
+    (hCR : z.regs curRec = rec) (hA : z.regs arenaPtr = ar) (hO : z.regs one = 1)
+    (hS : z.regs sCur = v) (hCB : z.mem (hdr0 + 1) = cB) (hTbl : z.mem (ent + 4) = tbl)
+    (hRem : z.mem (ent + 5) = entries.length)
+    (image : Block.HoldsList tbl (Block.tripleWords entries) z.mem)
+    (hFitXor : ∀ e ∈ entries,
+      let (_, mask, _) := e
+      Fits w (mask ^^^ v))
+    (hFitAddr : ∀ e ∈ entries, Fits w (GatherHalo.address cB v e))
+    (hDisjTbl : tbl + 3 * entries.length ≤ ar ∨ ar ≤ tbl)
+    (hDisjCB : ∀ i : Fin entries.length,
+      let a := GatherHalo.address cB v entries[i.val]
+      a < ar ∨ ar + i.val ≤ a)
+    (hSep : rec + 8 ≤ ar ∨ ar + entries.length ≤ rec + 6)
+    (hFitHdr : Fits w (hdr0 + 1)) (hFitEnt : Fits w (ent + 5)) (hFitRec : Fits w (rec + 7))
+    (hFitTbl : Fits w (tbl + 3 * entries.length)) (hFitAr : Fits w (ar + entries.length)) :
+    ∃ y, ExecWithin w stepEmitHalo z y (16 * entries.length + 21) ∧
+      y.regs arenaPtr = ar + entries.length ∧
+      y.mem (rec + 6) = ar ∧ y.mem (rec + 7) = ar + entries.length ∧
+      Block.HoldsList ar (entries.map fun e => z.mem (GatherHalo.address cB v e)) y.mem ∧
+      ∀ a, a ≠ rec + 6 → a ≠ rec + 7 → (a < ar ∨ ar + entries.length ≤ a) →
+        y.mem a = z.mem a := by
+  have hFit1 : Fits w 1 := hFitHdr.of_le (by omega)
+  wram_exec [stepEmitHalo, prepHalo, hH, hB, hS, hA, hO, hCB, hTbl, hRem]
+  wram_call (GatherHalo.exec tbl cB v ar entries) renamed
+    [image, hFitTbl, hFitAr, hFitXor, hFitAddr, hDisjTbl, hDisjCB, hFit1]
+    with y ⟨⟨hd, out, frame⟩, regs⟩
+  wram_exec * [storeHalo, hd]
+  wram_simp *
+  refine ⟨out.frame fun a h1 h2 => ?_, fun a h6 h7 ha => by wram_simp [frame a ha]⟩
+  rw [List.length_map] at h2
+  rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+
+/-- `stepEmitRecv` writes the received blocks of lane `v` (in `sCur`) at the arena cursor `ar`:
+the words `out` that `GatherRecv.code` gathers from memory before the phase, in
+`7 * out.length + 36 * entries.length + 37` steps. Its rows `entries` are at the address in entry
+word `6`; the directory base, payload base, width array, start array, directory width `q` and
+number of rows are header words `2` to `5`, `20` and `21`. It stores `ar` and the end of `out` in
+cells `10` and `11` of the record at `rec` (in `curRec`), sets `arenaPtr` to that end, moves
+`curRec` to the next record and adds one to `idxCur` and to `sCur`. Outside `out` it changes no
+memory cell other than these two. The other premises are those of `GatherRecv.exec`, and the two
+cells lie below or above `out`. -/
+theorem stepEmitRecv_exec {w hdr0 ent rec idx ar tbl dir0 pay0 wArr0 stArr0 q v : ℕ}
+    {entries : List (ℕ × ℕ)} {out : List ℕ} (z : Data 48) (hH : z.regs hdrBase = hdr0)
+    (hB : z.regs basePtr = ent) (hCR : z.regs curRec = rec) (hI : z.regs idxCur = idx)
+    (hA : z.regs arenaPtr = ar) (hO : z.regs one = 1) (hS : z.regs sCur = v)
+    (hTbl : z.mem (ent + 6) = tbl) (hDir : z.mem (hdr0 + 2) = dir0)
+    (hPay : z.mem (hdr0 + 3) = pay0) (hWArr : z.mem (hdr0 + 4) = wArr0)
+    (hStArr : z.mem (hdr0 + 5) = stArr0) (hQ : z.mem (hdr0 + 20) = q)
+    (hRem : z.mem (hdr0 + 21) = entries.length)
+    (image : Block.HoldsList tbl (Block.pairWords entries) z.mem)
+    (hTblBelow : tbl + 2 * entries.length ≤ ar)
+    (hDirBelow : ∀ e ∈ entries, dir0 + (e.1 + (e.2 ^^^ v)) * q + q ≤ ar)
+    (hArrBelow : ∀ e ∈ entries,
+      wArr0 + (e.1 + (e.2 ^^^ v)) < ar ∧ stArr0 + (e.1 + (e.2 ^^^ v)) < ar)
+    (hPayBelow : ∀ e ∈ entries,
+      pay0 + z.mem (stArr0 + (e.1 + (e.2 ^^^ v))) + z.mem (wArr0 + (e.1 + (e.2 ^^^ v))) ≤ ar)
+    (hFitAr : Fits w (ar + entries.length * q +
+      (entries.map fun e => z.mem (wArr0 + (e.1 + (e.2 ^^^ v)))).sum))
+    (hFitHdr : Fits w (hdr0 + 21)) (hFitEnt : Fits w (ent + 6)) (hFitRec : Fits w (rec + 12))
+    (hFitIdx : Fits w (idx + 1)) (hFitV : Fits w (v + 1))
+    (hOut : out = entries.flatMap fun e =>
+      readMemSlice z.mem (dir0 + (e.1 + (e.2 ^^^ v)) * q) q ++
+        readMemSlice z.mem (pay0 + z.mem (stArr0 + (e.1 + (e.2 ^^^ v))))
+          (z.mem (wArr0 + (e.1 + (e.2 ^^^ v)))))
+    (hSep : rec + 12 ≤ ar ∨ ar + out.length ≤ rec + 10) :
+    ∃ y, ExecWithin w stepEmitRecv z y (7 * out.length + 36 * entries.length + 37) ∧
+      y.regs sCur = v + 1 ∧ y.regs curRec = rec + 12 ∧ y.regs idxCur = idx + 1 ∧
+      y.regs arenaPtr = ar + out.length ∧
+      y.mem (rec + 10) = ar ∧ y.mem (rec + 11) = ar + out.length ∧
+      Block.HoldsList ar out y.mem ∧
+      ∀ a, a ≠ rec + 10 → a ≠ rec + 11 → (a < ar ∨ ar + out.length ≤ a) →
+        y.mem a = z.mem a := by
+  subst hOut
+  wram_exec [stepEmitRecv, prepRecv1, prepRecv2, hH, hB, hS, hA, hTbl, hDir, hPay, hWArr, hStArr,
+    hQ, hRem]
+  wram_call (GatherRecv.exec tbl dir0 pay0 wArr0 stArr0 q v ar entries) renamed
+    [image, hTblBelow, hDirBelow, hArrBelow, hPayBelow, hFitAr]
+    with y ⟨⟨hd, bits, frame⟩, regs⟩
+  wram_simp at hd bits frame
+  wram_exec * [storeRecvAdvance, hd, hCR, hI, hO]
+  wram_simp *
+  refine ⟨bits.frame fun a h1 h2 => ?_, fun a h10 h11 ha => by wram_simp [frame a ha]⟩
+  rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.LocalDirectoryGather
