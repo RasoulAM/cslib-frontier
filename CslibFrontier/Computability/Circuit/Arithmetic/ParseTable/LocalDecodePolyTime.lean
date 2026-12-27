@@ -106,16 +106,16 @@ private theorem small_headD {S : ℕ} {st : List LocalRecipe} (h : ∀ R ∈ st,
   | R :: _ => h R List.mem_cons_self
 
 /-- A function vanishing on the empty recipe sums over a stack as its head plus its tail. -/
-private theorem sum_map_headD_tail (f : LocalRecipe → ℕ) (hf : f .empty = 0)
+theorem LocalRecipe.sum_map_headD_tail (f : LocalRecipe → ℕ) (hf : f .empty = 0)
     (st : List LocalRecipe) : f (st.headD .empty) + (st.tail.map f).sum = (st.map f).sum := by
   cases st <;> simp [hf]
 
 /-- Splitting a stack at an append: its head, the reversed lower recipes and the rest. -/
-private theorem sum_split_append (f : LocalRecipe → ℕ) (hf : f .empty = 0)
+theorem LocalRecipe.sum_split_append (f : LocalRecipe → ℕ) (hf : f .empty = 0)
     (st : List LocalRecipe) (lower : ℕ) : f (st.headD .empty) +
       (((st.tail.take lower).reverse).map f).sum + ((st.tail.drop lower).map f).sum =
       (st.map f).sum := by
-  rw [← sum_map_headD_tail f hf st, List.map_reverse, List.sum_reverse, Nat.add_assoc,
+  rw [← LocalRecipe.sum_map_headD_tail f hf st, List.map_reverse, List.sum_reverse, Nat.add_assoc,
     ← List.sum_append, ← List.map_append, List.take_append_drop]
 
 /-- Pushing a recipe that is small for the length of the operation. -/
@@ -152,8 +152,8 @@ private theorem PostfixStackBound.step {S : ℕ} {c : List PostfixOp} {st : List
   | rekey route =>
     have hroute : route.length ≤ S :=
       le_trans (by simp [ePostfixOp_apply, ePostfixOp_toSum]; omega) hS
-    have := sum_map_headD_tail (·.hidden) rfl st
-    have := sum_map_headD_tail (·.maps.length) rfl st
+    have := LocalRecipe.sum_map_headD_tail (·.hidden) rfl st
+    have := LocalRecipe.sum_map_headD_tail (·.maps.length) rfl st
     refine ⟨by simp only [PostfixOp.step, List.length_cons, List.length_tail,
         List.length_append]; omega,
       by simp only [PostfixOp.step, List.map_cons, List.sum_cons, LocalRecipe.rekey]; omega,
@@ -163,8 +163,8 @@ private theorem PostfixStackBound.step {S : ℕ} {c : List PostfixOp} {st : List
   | append lower route =>
     have hroute : route.fields.length + route.old.length ≤ S :=
       le_trans (by simp [ePostfixOp_apply, ePostfixOp_toSum, eRoute_apply]; omega) hS
-    have := sum_split_append (·.hidden) rfl st lower
-    have := sum_split_append (·.maps.length) rfl st lower
+    have := LocalRecipe.sum_split_append (·.hidden) rfl st lower
+    have := LocalRecipe.sum_split_append (·.maps.length) rfl st lower
     have := LocalRecipe.compose_hidden_le (st.headD .empty) (st.tail.take lower).reverse route
     have := LocalRecipe.compose_maps_le (st.headD .empty) (st.tail.take lower).reverse route
     refine ⟨by simp only [PostfixOp.step, List.length_cons, List.length_drop, List.length_tail,
