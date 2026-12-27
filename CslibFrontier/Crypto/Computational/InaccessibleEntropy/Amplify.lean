@@ -25,8 +25,9 @@ and 5.5), this module formalizes STEPS 1–3 of `[HHRVW2020]`, Section 5.1.5, Pr
 (pp. 30–31):
 
 1. **Concrete parameter schedule** (`ampSlack`, `ampReps`, `ampGridCount`, `ampShrinkLen`): from any
-   `AdversaryInaccessibleEntropyFamily` $F$ (`[HHRVW2020]`, Definition 3.9, p. 15) with input width
-   $n_0(n)$ and gap denominator $D(n) \ge 1$, set
+   hardness-free `FixedWidthGapFamilyData` $F$ with input width $n_0(n)$ and gap denominator
+   $D(n) \ge 1$ (and in particular any `AdversaryInaccessibleEntropyFamily`, `[HHRVW2020]`,
+   Definition 3.9, p. 15), set
    $$\Delta(n) = 3 (n + 2) D(n) (n_0(n) + 1)^2, \qquad
      t(n) = 6 D(n) \Delta(n), \qquad
      \kappa(n) = 6 D(n) (n_0(n) + 1) + 3,$$
@@ -61,11 +62,13 @@ and 5.5), this module formalizes STEPS 1–3 of `[HHRVW2020]`, Section 5.1.5, Pr
 
 * `Cslib.Crypto.ampSlack`, `Cslib.Crypto.ampReps`, `Cslib.Crypto.ampGridCount`,
   `Cslib.Crypto.ampShrinkLen`, `Cslib.Crypto.ampConcreteGoodIdx`: pure-`ℕ` amplification,
-  shrinkage, grid-size schedule, and concrete candidate-grid truncation index for an
-  `AdversaryInaccessibleEntropyFamily`.
-* `Cslib.Crypto.ShrinkingCollisionGrid`: uniform polynomial-time grid of shrinking candidates
-  (`shrinkLen n ≥ 1`) admitting an adversary-dependent collision-resistant candidate sequence on
-  random inputs.
+  shrinkage, grid-size schedule, and concrete candidate-grid truncation index for a hardness-free
+  `FixedWidthGapFamilyData`.
+* `Cslib.Crypto.ShrinkingGridData`, `Cslib.Crypto.ampShrinkingGridData`,
+  `Cslib.Crypto.ShrinkingCollisionGrid`: hardness-free uniform polynomial-time grid of shrinking
+  candidates (`shrinkLen n ≥ 1`), the amplified grid data from `FixedWidthGapFamilyData`, and the
+  extension admitting an adversary-dependent collision-resistant candidate sequence on random
+  inputs.
 * `Cslib.Crypto.AdversaryInaccessibleEntropyFamily.exists_shrinkingCollisionGrid_log`:
   `log n`-bit shrinking grid witness (`shrinkLen n = Nat.log 2 n + 1`).
 
@@ -102,17 +105,17 @@ open scoped BigOperators ENNReal NNReal
 
 /-- Concentration and hash-truncation slack
 $\Delta(n) = 3 (n + 2) D(n) (n_0(n) + 1)^2$ (`[HHRVW2020]`, Section 5.1.5, STEP 1, p. 30). -/
-@[expose] def ampSlack (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) : ℕ :=
+@[expose] def ampSlack (F : FixedWidthGapFamilyData) (n : ℕ) : ℕ :=
   3 * (n + 2) * F.denom n * ((F.inLen n + 1) * (F.inLen n + 1))
 
 /-- Parallel repetition count $t(n) = 6 D(n) \Delta(n)$ (`[HHRVW2020]`, Section 5.1.5, STEP 1,
 p. 30). -/
-@[expose] def ampReps (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) : ℕ :=
+@[expose] def ampReps (F : FixedWidthGapFamilyData) (n : ℕ) : ℕ :=
   6 * F.denom n * ampSlack F n
 
 /-- Number of candidate truncation indices $\kappa(n) = 6 D(n) (n_0(n) + 1) + 3$ (`[HHRVW2020]`,
 Section 5.1.5, STEP 5, p. 31). -/
-@[expose] def ampGridCount (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) : ℕ :=
+@[expose] def ampGridCount (F : FixedWidthGapFamilyData) (n : ℕ) : ℕ :=
   6 * F.denom n * (F.inLen n + 1) + 3
 
 /-- Logarithmic output shrinkage $\lfloor \log_2 n \rfloor + 1$ bits (`[HHRVW2020]`, Section 5.1.3,
@@ -122,26 +125,25 @@ Lemma 5.5, p. 29, and Section 5.1.5, STEP 3, p. 31). Reuses `rompelTruncWidth`. 
 /-- Effective repeated input bit width: equals `ampReps F n * F.inLen n` whenever `1 ≤ F.inLen n`
 (in particular for all `n ≥ N₀`), with a fallback `n + 2` when `F.inLen n = 0` so nontrivial
 shrinkage holds unconditionally at every `n : ℕ`. -/
-@[expose] def ampRepInLen (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) : ℕ :=
+@[expose] def ampRepInLen (F : FixedWidthGapFamilyData) (n : ℕ) : ℕ :=
   if F.inLen n = 0 then n + 2 else ampReps F n * F.inLen n
 
 /-- Effective repeated output bit width matching `ampRepInLen`. -/
-@[expose] def ampRepOutLen (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) : ℕ :=
+@[expose] def ampRepOutLen (F : FixedWidthGapFamilyData) (n : ℕ) : ℕ :=
   if F.inLen n = 0 then n + 2 else ampReps F n * F.outLen n
 
 /-- Effective repeated word evaluator matching `ampRepInLen` and `ampRepOutLen`. -/
-@[expose] def ampRepEvalWord (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) (u : List Bool) :
+@[expose] def ampRepEvalWord (F : FixedWidthGapFamilyData) (n : ℕ) (u : List Bool) :
     List Bool :=
   if F.inLen n = 0 then List.replicate (n + 2) false
   else repEvalWord (ampReps F n) (F.inLen n) (F.evalWord n) u
 
-/-- A uniform polynomial-time candidate grid of shrinking hash functions
+/-- Hardness-free uniform polynomial-time candidate grid of shrinking hash functions
 $F_3^{(n, q)} : \{0, 1\}^{\mathrm{inLen}(n)} \to \{0, 1\}^{\mathrm{outLen}(n)}$ ($0 \le q <
-\mathrm{gridCount}(n)$) with shrinkage `shrinkLen n ≥ 1` such that every uniform strict-PPT
-adversary `B` has an in-range candidate sequence `goodIdx` (which may depend on `B`) that is
-collision-resistant on random inputs against `B` (`[HHRVW2020]`, Section 5.1.5, STEPS 1–3 and
-STEP 5, pp. 30–31). -/
-structure ShrinkingCollisionGrid where
+\mathrm{gridCount}(n)$) with shrinkage `shrinkLen n ≥ 1` and `n + 1 ≤ outLen n`. Separates the
+syntactic and plain polynomial-time grid interface from `ShrinkingCollisionGrid`'s asymptotic
+random-collision hardness field `exists_good_candidate`. -/
+structure ShrinkingGridData where
   /-- Input bit width $N_3(n)$ shared by all candidates at security parameter $n$. -/
   inLen : ℕ → ℕ
   /-- Output bit width $M_3(n) = N_3(n) - \mathrm{shrinkLen}(n)$ shared by all candidates. -/
@@ -174,6 +176,14 @@ structure ShrinkingCollisionGrid where
   outLen_add_shrink : ∀ n, outLen n + shrinkLen n = inLen n
   /-- Exact output length `outLen n` for every candidate and raw word. -/
   length_evalGrid : ∀ n q raw, (evalGrid n q raw).length = outLen n
+
+/-- A uniform polynomial-time candidate grid of shrinking hash functions
+$F_3^{(n, q)} : \{0, 1\}^{\mathrm{inLen}(n)} \to \{0, 1\}^{\mathrm{outLen}(n)}$ ($0 \le q <
+\mathrm{gridCount}(n)$) with shrinkage `shrinkLen n ≥ 1` such that every uniform strict-PPT
+adversary `B` has an in-range candidate sequence `goodIdx` (which may depend on `B`) that is
+collision-resistant on random inputs against `B` (`[HHRVW2020]`, Section 5.1.5, STEPS 1–3 and
+STEP 5, pp. 30–31). -/
+structure ShrinkingCollisionGrid extends ShrinkingGridData where
   /-- Every uniform strict-PPT adversary `B` admits an in-range candidate sequence `goodIdx` that is
   collision-resistant on random inputs against `B`. -/
   exists_good_candidate :
@@ -183,25 +193,28 @@ structure ShrinkingCollisionGrid where
           Game.succProbability (ProbComp.eval
             (randomCollisionGame (fun k => evalGrid k (goodIdx k)) inLen B n)))
 
+instance : CoeOut ShrinkingCollisionGrid ShrinkingGridData :=
+  ⟨ShrinkingCollisionGrid.toShrinkingGridData⟩
+
 /-! ### Polynomial-time certificates and dimension bounds -/
 
-attribute [local fun_prop] AdversaryInaccessibleEntropyFamily.polyTime_inLen
-  AdversaryInaccessibleEntropyFamily.polyTime_outLen
-  AdversaryInaccessibleEntropyFamily.polyTime_denom
-  AdversaryInaccessibleEntropyFamily.polyTime_evalWord
+attribute [local fun_prop] FixedWidthGapFamilyData.polyTime_inLen
+  FixedWidthGapFamilyData.polyTime_outLen
+  FixedWidthGapFamilyData.polyTime_denom
+  FixedWidthGapFamilyData.polyTime_evalWord
 
 @[fun_prop]
-theorem computableInPolyTime_ampSlack (F : AdversaryInaccessibleEntropyFamily) :
+theorem computableInPolyTime_ampSlack (F : FixedWidthGapFamilyData) :
     ComputableInPolyTime (ampSlack F) encUnary encUnary := by
   realize_ppt [ampSlack]
 
 @[fun_prop]
-theorem computableInPolyTime_ampReps (F : AdversaryInaccessibleEntropyFamily) :
+theorem computableInPolyTime_ampReps (F : FixedWidthGapFamilyData) :
     ComputableInPolyTime (ampReps F) encUnary encUnary := by
   realize_ppt [ampReps]
 
 @[fun_prop]
-theorem computableInPolyTime_ampGridCount (F : AdversaryInaccessibleEntropyFamily) :
+theorem computableInPolyTime_ampGridCount (F : FixedWidthGapFamilyData) :
     ComputableInPolyTime (ampGridCount F) encUnary encUnary := by
   realize_ppt [ampGridCount]
 
@@ -220,32 +233,32 @@ theorem two_pow_ampShrinkLen_le (n : ℕ) : 2 ^ ampShrinkLen n ≤ 2 * (n + 1) :
   two_pow_rompelTruncWidth_le n
 
 @[fun_prop]
-theorem computableInPolyTime_ampRepInLen (F : AdversaryInaccessibleEntropyFamily) :
+theorem computableInPolyTime_ampRepInLen (F : FixedWidthGapFamilyData) :
     ComputableInPolyTime (ampRepInLen F) encUnary encUnary := by
   realize_ppt [ampRepInLen]
 
 @[fun_prop]
-theorem computableInPolyTime_ampRepOutLen (F : AdversaryInaccessibleEntropyFamily) :
+theorem computableInPolyTime_ampRepOutLen (F : FixedWidthGapFamilyData) :
     ComputableInPolyTime (ampRepOutLen F) encUnary encUnary := by
   realize_ppt [ampRepOutLen]
 
 @[fun_prop]
-theorem computableInPolyTime_ampRepEvalWord (F : AdversaryInaccessibleEntropyFamily) :
+theorem computableInPolyTime_ampRepEvalWord (F : FixedWidthGapFamilyData) :
     ComputableInPolyTime (fun p : ℕ × List Bool => ampRepEvalWord F p.1 p.2)
       (encProd encUnary encBits) encBits := by
   realize_ppt [ampRepEvalWord]
 
-private theorem le_ampSlack (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) :
+private theorem le_ampSlack (F : FixedWidthGapFamilyData) (n : ℕ) :
     3 * (n + 2) ≤ ampSlack F n :=
   (Nat.le_mul_of_pos_right _ (F.denom_pos n)).trans
     (Nat.le_mul_of_pos_right _ (by positivity))
 
-private theorem ampReps_pos (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) :
+private theorem ampReps_pos (F : FixedWidthGapFamilyData) (n : ℕ) :
     0 < ampReps F n :=
   Nat.mul_pos (Nat.mul_pos (by omega) (F.denom_pos n))
     (lt_of_lt_of_le (by omega) (le_ampSlack F n))
 
-private theorem le_ampRepInLen (F : AdversaryInaccessibleEntropyFamily) (n : ℕ) :
+private theorem le_ampRepInLen (F : FixedWidthGapFamilyData) (n : ℕ) :
     n + 2 ≤ ampRepInLen F n := by
   unfold ampRepInLen ampReps
   split_ifs with h0
@@ -254,23 +267,25 @@ private theorem le_ampRepInLen (F : AdversaryInaccessibleEntropyFamily) (n : ℕ
       nlinarith [Nat.pos_of_ne_zero h0, F.denom_pos n]
     nlinarith [le_ampSlack F n]
 
-private theorem add_ampShrinkLen_le_inputHashInLen (F : AdversaryInaccessibleEntropyFamily)
+/-- Output-width lower bound ensuring `n + 1 + ampShrinkLen n ≤ inputHashInLen (ampRepInLen F n)`
+for every `FixedWidthGapFamilyData` `F` and security parameter `n`. -/
+theorem add_ampShrinkLen_le_inputHashInLen (F : FixedWidthGapFamilyData)
     (n : ℕ) : n + 1 + ampShrinkLen n ≤ inputHashInLen (ampRepInLen F n) := by
   unfold inputHashInLen
   nlinarith [le_ampRepInLen F n, ampShrinkLen_le n]
 
 /-! ### Main grid theorem: STEPS 1–3 of Theorem 5.1 -/
 
-/-- Explicit concrete HHRVW candidate-grid truncation index at parameter `n` for an
-`AdversaryInaccessibleEntropyFamily` `F` and accessible-set family `accSet`. -/
-@[expose] noncomputable def ampConcreteGoodIdx (F : AdversaryInaccessibleEntropyFamily)
+/-- Explicit concrete HHRVW candidate-grid truncation index at parameter `n` for a hardness-free
+`FixedWidthGapFamilyData` `F` and accessible-set family `accSet`. -/
+@[expose] noncomputable def ampConcreteGoodIdx (F : FixedWidthGapFamilyData)
     (accSet : (n : ℕ) → BitString (F.inLen n) → Finset (BitString (F.inLen n)))
     (n : ℕ) : ℕ :=
   Nat.floor (((ampReps F n : ℝ) * accessibleSetExpectation (accSet n)) / (ampSlack F n : ℝ)) + 3
 
 /-- Unconditional bound `ampConcreteGoodIdx F accSet n < ampGridCount F n`, since
 `#(accSet n z) ≤ 2 ^ F.inLen n` implies `accessibleSetExpectation (accSet n) ≤ F.inLen n`. -/
-theorem ampConcreteGoodIdx_lt_ampGridCount (F : AdversaryInaccessibleEntropyFamily)
+theorem ampConcreteGoodIdx_lt_ampGridCount (F : FixedWidthGapFamilyData)
     (accSet : (n : ℕ) → BitString (F.inLen n) → Finset (BitString (F.inLen n))) (n : ℕ) :
     ampConcreteGoodIdx F accSet n < ampGridCount F n := by
   have ha_le : accessibleSetExpectation (accSet n) ≤ F.inLen n := by
@@ -300,7 +315,7 @@ theorem ampConcreteGoodIdx_lt_ampGridCount (F : AdversaryInaccessibleEntropyFami
     gcongr
   · rw [ampGridCount, mul_add]; linarith [F.denom_pos n]
 
-private theorem amp_hoeffding_exponent_le (F : AdversaryInaccessibleEntropyFamily) {n : ℕ}
+private theorem amp_hoeffding_exponent_le (F : FixedWidthGapFamilyData) {n : ℕ}
     (hw₀_pos : 1 ≤ F.inLen n) :
     -2 * (ampSlack F n : ℝ) ^ 2 / ((ampReps F n : ℝ) * (F.inLen n : ℝ) ^ 2) ≤ -(n : ℝ) := by
   have hD : (1 : ℝ) ≤ F.denom n := by exact_mod_cast F.denom_pos n
@@ -321,13 +336,14 @@ private theorem amp_hoeffding_exponent_le (F : AdversaryInaccessibleEntropyFamil
   linarith
 
 /-- **Unconditional concrete HHRVW gap-amplification inequality** (`[HHRVW2020]`, Section 5.1.5,
-STEPS 1–3, pp. 30–31): at any security parameter `n` where `accSet n` witnesses the
-`1 / F.denom n` entropy gap, `randomCollisionGame` on candidate `ampConcreteGoodIdx F accSet` has
-success probability at most `dyadicSize (ampReps F n)` times the single-copy escape probability of
+STEPS 1–3, pp. 30–31): for any hardness-free `FixedWidthGapFamilyData` `F`, at any security
+parameter `n` where `accSet n` witnesses the `1 / F.denom n` entropy gap, `randomCollisionGame` on
+candidate `ampConcreteGoodIdx F accSet` has success probability at most `dyadicSize (ampReps F n)`
+times the single-copy escape probability of
 `repEscapeInverter ... (shrunkHashEscapeInverter ... B)` plus
 `((4 * n + 6 : ℕ) : ℝ≥0) * (1 / 2 : ℝ≥0) ^ n`. -/
 theorem succProbability_randomCollisionGame_amp_le
-    (F : AdversaryInaccessibleEntropyFamily)
+    (F : FixedWidthGapFamilyData)
     (accSet : (n : ℕ) → BitString (F.inLen n) → Finset (BitString (F.inLen n)))
     {n : ℕ} (hself : ∀ z, z ∈ accSet n z)
     (hgap : accessibleSetExpectation (accSet n) ≤
@@ -414,6 +430,32 @@ theorem succProbability_randomCollisionGame_amp_le
     at hcoll hrep_esc htail_acc hpow_in hout_term ⊢
   cast_linarith only [hcoll, hrep_esc, htail_acc, hpow_in, hout_term]
 
+/-- Hardness-free `(Nat.log 2 n + 1)`-bit shrinking candidate grid induced by any
+`FixedWidthGapFamilyData` (`[HHRVW2020]`, Section 5.1.5, STEPS 1–3, pp. 30–31). -/
+@[expose] def ampShrinkingGridData (F : FixedWidthGapFamilyData) : ShrinkingGridData where
+  inLen := fun n => shrunkHashInLen (ampRepInLen F n) (ampRepOutLen F n) (ampShrinkLen n)
+  outLen := fun n => shrunkHashOutLen (ampRepInLen F n) (ampRepOutLen F n) (ampShrinkLen n)
+  shrinkLen := ampShrinkLen
+  gridCount := ampGridCount F
+  evalGrid := fun n q raw =>
+    shrunkHashEvalWord (ampRepInLen F n) (ampRepOutLen F n)
+      (ampRepEvalWord F n) (q * ampSlack F n) (ampShrinkLen n) raw
+  polyTime_inLen := by
+    realize_ppt [shrunkHashInLen, outHashLen, inputHashInLen, inputHashOutLen]
+  polyTime_outLen := by
+    realize_ppt [shrunkHashOutLen, outHashLen, inputHashInLen, inputHashOutLen]
+  polyTime_shrinkLen := computableInPolyTime_ampShrinkLen
+  polyTime_gridCount := computableInPolyTime_ampGridCount F
+  polyTime_evalGrid := by realize_ppt
+  gridCount_pos := fun n => by unfold ampGridCount; omega
+  shrinkLen_pos := ampShrinkLen_pos
+  le_outLen := fun n => by
+    have := add_ampShrinkLen_le_inputHashInLen F n
+    unfold shrunkHashOutLen outHashLen; omega
+  outLen_add_shrink := fun n => shrunkHashOutLen_add_shrink
+    (Nat.le_of_add_left_le (add_ampShrinkLen_le_inputHashInLen F n)) _
+  length_evalGrid := fun _ _ _ => length_shrunkHashEvalWord _ _ _ _ _ _
+
 /-- **`[HHRVW2020]`, Section 5.1.5, Proof of Theorem 5.1, STEPS 1–3 (pp. 30–31) from Definition
 3.9**: every `AdversaryInaccessibleEntropyFamily` yields a uniform polynomial-time
 `ShrinkingCollisionGrid` of strictly `(Nat.log 2 n + 1)`-bit shrinking hash candidates. -/
@@ -421,28 +463,7 @@ theorem AdversaryInaccessibleEntropyFamily.exists_shrinkingCollisionGrid_log
     (F : AdversaryInaccessibleEntropyFamily) :
     ∃ G : ShrinkingCollisionGrid, ∀ n, G.shrinkLen n = Nat.log 2 n + 1 := by
   refine ⟨{
-    inLen := fun n => shrunkHashInLen (ampRepInLen F n) (ampRepOutLen F n) (ampShrinkLen n)
-    outLen := fun n => shrunkHashOutLen (ampRepInLen F n) (ampRepOutLen F n) (ampShrinkLen n)
-    shrinkLen := ampShrinkLen
-    gridCount := ampGridCount F
-    evalGrid := fun n q raw =>
-      shrunkHashEvalWord (ampRepInLen F n) (ampRepOutLen F n)
-        (ampRepEvalWord F n) (q * ampSlack F n) (ampShrinkLen n) raw
-    polyTime_inLen := by
-      realize_ppt [shrunkHashInLen, outHashLen, inputHashInLen, inputHashOutLen]
-    polyTime_outLen := by
-      realize_ppt [shrunkHashOutLen, outHashLen, inputHashInLen, inputHashOutLen]
-    polyTime_shrinkLen := computableInPolyTime_ampShrinkLen
-    polyTime_gridCount := computableInPolyTime_ampGridCount F
-    polyTime_evalGrid := by realize_ppt
-    gridCount_pos := fun n => by unfold ampGridCount; omega
-    shrinkLen_pos := ampShrinkLen_pos
-    le_outLen := fun n => by
-      have := add_ampShrinkLen_le_inputHashInLen F n
-      unfold shrunkHashOutLen outHashLen; omega
-    outLen_add_shrink := fun n => shrunkHashOutLen_add_shrink
-      (Nat.le_of_add_left_le (add_ampShrinkLen_le_inputHashInLen F n)) _
-    length_evalGrid := fun _ _ _ => length_shrunkHashEvalWord _ _ _ _ _ _
+    toShrinkingGridData := ampShrinkingGridData F.toFixedWidthGapFamilyData
     exists_good_candidate := fun B hB => by
       obtain ⟨accSet, hself, _, ⟨N₀, hN₀⟩, hesc_neg⟩ := F.exists_accessibleSet
         (isPPT_repEscapeInverter (t := ampReps F) (inLen₀ := F.inLen)

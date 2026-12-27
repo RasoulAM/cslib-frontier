@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Computational.TargetCollisionResistant.Concre
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.ReplaceRow
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Hybrid
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Tactic.RealizePPT
@@ -262,14 +261,14 @@ section UnconditionalComposition
 /-- End-to-end uniform reduction adversary from `targetCollisionGame` on `rompelHash G` to
 `randomCollisionGame` on `G`, composing `uowhfTreeAdversary` with `rompelCompressionInverter`. -/
 @[expose]
-noncomputable def rompelHashInverter (G : ShrinkingCollisionGrid) (maxBlocks : ℕ → ℕ)
+noncomputable def rompelHashInverter (G : ShrinkingGridData) (maxBlocks : ℕ → ℕ)
     (adversary : TargetCollisionFinder) : ℕ → List Bool → ProbComp (List Bool) :=
   rompelCompressionInverter G
     (uowhfTreeAdversary (rompelCompression G).eval (rompelCompression G).keyLen
       (rompelCompression G).blockLen maxBlocks adversary)
 
 /-- Uniform strict-PPT certificate for `rompelHashInverter`. -/
-theorem isPPT_rompelHashInverter (G : ShrinkingCollisionGrid) {maxBlocks : ℕ → ℕ}
+theorem isPPT_rompelHashInverter (G : ShrinkingGridData) {maxBlocks : ℕ → ℕ}
     {adversary : TargetCollisionFinder}
     (hmax : ComputableInPolyTime maxBlocks encUnary encUnary) (ha : adversary.IsPPT) :
     IsPPT encBits (rompelHashInverter G maxBlocks adversary) :=
@@ -277,16 +276,16 @@ theorem isPPT_rompelHashInverter (G : ShrinkingCollisionGrid) {maxBlocks : ℕ �
     (isPPT_uowhfTreeAdversary (rompelCompression G).polyTime
       (rompelCompression G).keyLen_polyTime (rompelCompression G).blockLen_polyTime hmax ha)
 
-/-- **Unconditional end-to-end concrete inequality for `rompelHash G`**: at any `n` with
-`1 ≤ maxBlocks n` and `maxBlocks n < 2 ^ n`, any `qStar < G.gridCount n`, and any
-`TargetCollisionFinder` satisfying `WithinMsgLen` within `(maxBlocks n, 2 ^ n - 1)`, the target
-collision probability of `rompelHash G` is at most
+/-- **Unconditional end-to-end concrete inequality for `rompelHash G`**: for any hardness-free
+`ShrinkingGridData` `G`, at any `n` with `1 ≤ maxBlocks n` and `maxBlocks n < 2 ^ n`, any
+`qStar < G.gridCount n`, and any `TargetCollisionFinder` satisfying `WithinMsgLen` within
+`(maxBlocks n, 2 ^ n - 1)`, the target collision probability of `rompelHash G` is at most
 `dyadicSize ((n + 1) * maxBlocks n) * dyadicSize (G.gridCount n) *
   dyadicSize (rompelCascadeSteps G n)`
 times the `randomCollisionGame` probability of `rompelHashInverter G maxBlocks adversary` on
 candidate `qStar`. -/
 theorem succProbability_targetCollisionGame_rompelHash_le
-    (G : ShrinkingCollisionGrid) {maxBlocks : ℕ → ℕ}
+    (G : ShrinkingGridData) {maxBlocks : ℕ → ℕ}
     (adversary : TargetCollisionFinder) {n qStar : ℕ}
     (hB : 1 ≤ maxBlocks n) (hmax_lt : maxBlocks n < 2 ^ n)
     (hqStar : qStar < G.gridCount n)
@@ -815,12 +814,12 @@ theorem succWithin_randomCollisionGame_repShrunkHash_controlWithin
   exact_mod_cast hreal
 
 /-- **Self-contained finite-control HHRVW gap-amplification transfer** (`[HHRVW2020]`, Theorem 5.1,
-STEPS 1–3, pp. 30–31): transfers a single-copy `accessibleEscapeGame` `Game.SuccWithin` bound under
-`WithinSecondPreimageControl` to candidate `ampConcreteGoodIdx F accSet` with loss
-`dyadicSize (ampReps F n)` and explicit exponential error `((4 * n + 6 : ℕ) : ℝ≥0) * (1 / 2) ^ n`
-for all `n ≥ N₀` (above the gap threshold `N₀`). -/
+STEPS 1–3, pp. 30–31): for any hardness-free `FixedWidthGapFamilyData` `F`, transfers a single-copy
+`accessibleEscapeGame` `Game.SuccWithin` bound under `WithinSecondPreimageControl` to candidate
+`ampConcreteGoodIdx F accSet` with loss `dyadicSize (ampReps F n)` and explicit exponential error
+`((4 * n + 6 : ℕ) : ℝ≥0) * (1 / 2) ^ n` for all `n ≥ N₀` (above the gap threshold `N₀`). -/
 theorem succWithin_randomCollisionGame_ampShrunkHash_controlWithin
-    (F : AdversaryInaccessibleEntropyFamily)
+    (F : FixedWidthGapFamilyData)
     {accSet : (n : ℕ) → BitString (F.inLen n) → Finset (BitString (F.inLen n))}
     {N₀ : ℕ} (hself : ∀ n, N₀ ≤ n → ∀ z, z ∈ accSet n z)
     (hgap : ∀ n, N₀ ≤ n → accessibleSetExpectation (accSet n) ≤

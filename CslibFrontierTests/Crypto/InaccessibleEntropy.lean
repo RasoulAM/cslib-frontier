@@ -553,6 +553,305 @@ example (G : ShrinkingCollisionGrid) :
       (rompelCompression G).eval (rompelCompression G).keyLen (rompelCompression G).blockLen 0]
     norm_num
 
+private def dropOneGapData : FixedWidthGapFamilyData where
+  inLen := fun k => k + 1
+  outLen := id
+  denom := fun _ => 1
+  evalWord := fun _ w => w.drop 1
+  polyTime_inLen := by fun_prop
+  polyTime_outLen := .id'
+  polyTime_denom := .const 1
+  denom_pos := fun _ => le_rfl
+  polyTime_evalWord := (ComputableInPolyTime.snd _ _).bitsDropWithInput (.const 1)
+  length_evalWord := fun n z hz => by simp [hz]
+
+private theorem dropOneGapData_conditionalEntropy (n : ℕ) :
+    PMF.conditionalEntropy ((PMF.uniformOfFintype (BitString (n + 1))).map fun z =>
+      (wordToFinMap (n + 1) n (fun w => w.drop 1) z, z)) = 1 := by
+  rw [← expected_realSampleEntropy_eq_conditionalEntropy]
+  have hfib (z : BitString (n + 1)) :
+      #(fiberSet (wordToFinMap (n + 1) n (fun w => w.drop 1))
+        (wordToFinMap (n + 1) n (fun w => w.drop 1) z)) = 2 := by
+    let z' : BitString (n + 1) := Function.update z 0 (!z 0)
+    have hne : z ≠ z' := fun h => by
+      have h0 := congrFun h 0
+      simp only [z', Function.update_self] at h0
+      cases z 0 <;> simp_all
+    have hset : fiberSet (wordToFinMap (n + 1) n (fun w => w.drop 1))
+        (wordToFinMap (n + 1) n (fun w => w.drop 1) z) = {z, z'} := by
+      ext x
+      simp only [mem_fiberSet, mem_insert, mem_singleton, wordToFinMap]
+      have hget (w : BitString (n + 1)) (i : Fin n) :
+          BitString.ofList n ((List.ofFn w).drop 1) i = w i.succ := by
+        simp [BitString.ofList, List.getD_eq_getElem?_getD]
+      constructor
+      · intro hx
+        have hsucc : ∀ i : Fin n, x i.succ = z i.succ := fun i => by
+          simpa only [hget] using congrFun hx i
+        by_cases h0 : x 0 = z 0
+        · exact Or.inl (funext (Fin.cases h0 hsucc))
+        · refine Or.inr (funext (Fin.cases ?_ fun i => ?_))
+          · simp only [z', Function.update_self]
+            cases hx0 : x 0 <;> cases hz0 : z 0 <;> simp_all
+          · simp only [z', Function.update_of_ne (Fin.succ_ne_zero i), hsucc i]
+      · rintro (rfl | rfl)
+        · rfl
+        · funext i
+          simp only [hget, z', Function.update_of_ne (Fin.succ_ne_zero i)]
+    rw [hset, card_pair hne]
+  have hsum1 :
+      (∑ z : BitString (n + 1),
+        ((PMF.uniformOfFintype (BitString (n + 1))) z).toReal) = 1 := by
+    simp [PMF.uniformOfFintype_apply, ENNReal.toReal_inv]
+  simp only [realSampleEntropy, hfib, Nat.cast_ofNat,
+    Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2), mul_one]
+  exact hsum1
+
+-- Concrete non-vacuity instantiation of `ampConcreteGoodIdx_lt_ampGridCount` and
+-- `succProbability_randomCollisionGame_amp_le` on `evalWord _ w := w.drop 1` without
+-- assuming asymptotic inaccessible-entropy hardness.
+example (n : ℕ) (B : ℕ → List Bool → ProbComp (List Bool)) :
+    ampConcreteGoodIdx dropOneGapData (fun _ z => {z}) n < ampGridCount dropOneGapData n ∧
+    Game.succProbability (ProbComp.eval
+      (randomCollisionGame
+        (fun k => shrunkHashEvalWord (ampRepInLen dropOneGapData k)
+          (ampRepOutLen dropOneGapData k) (ampRepEvalWord dropOneGapData k)
+          (ampConcreteGoodIdx dropOneGapData (fun _ z => {z}) k * ampSlack dropOneGapData k)
+          (ampShrinkLen k))
+        (fun k => shrunkHashInLen (ampRepInLen dropOneGapData k)
+          (ampRepOutLen dropOneGapData k) (ampShrinkLen k)) B n)) ≤
+      (dyadicSize (ampReps dropOneGapData n) : ℝ≥0) *
+        Game.succProbability (ProbComp.eval
+          (accessibleEscapeGame dropOneGapData.evalWord dropOneGapData.inLen
+            (fun _ z => {z})
+            (repEscapeInverter (ampReps dropOneGapData) dropOneGapData.inLen
+              (shrunkHashEscapeInverter
+                (fun k => ampReps dropOneGapData k * dropOneGapData.inLen k)
+                (fun k => ampReps dropOneGapData k * dropOneGapData.outLen k)
+                ampShrinkLen B)) n)) +
+      ((4 * n + 6 : ℕ) : ℝ≥0) * (1 / 2 : ℝ≥0) ^ n := by
+  have hgap : accessibleSetExpectation (fun z : BitString (n + 1) => ({z} : Finset _)) ≤
+      PMF.conditionalEntropy ((PMF.uniformOfFintype (BitString (n + 1))).map fun z =>
+        (wordToFinMap (n + 1) n (fun w => w.drop 1) z, z)) -
+        1 / (dropOneGapData.denom n : ℝ) := by
+    rw [dropOneGapData_conditionalEntropy n]
+    simp [accessibleSetExpectation, dropOneGapData]
+  exact ⟨ampConcreteGoodIdx_lt_ampGridCount dropOneGapData (fun _ z => {z}) n,
+    succProbability_randomCollisionGame_amp_le dropOneGapData (fun _ z => {z})
+      (fun z => mem_singleton_self z) hgap B⟩
+
+-- Concrete instantiation of `succWithin_randomCollisionGame_ampShrunkHash_controlWithin` on
+-- `dropOneGapData` without asymptotic hardness.
+example :
+    ∃ _ _ c₁ d₁ _ _ c₂ d₂ : ℕ, 1 ≤ c₁ ∧ 1 ≤ d₁ ∧ 1 ≤ c₂ ∧ 1 ≤ d₂ ∧
+      Game.SuccWithin
+        (fun B n => ProbComp.eval
+          (randomCollisionGame
+            (fun k => shrunkHashEvalWord (ampRepInLen dropOneGapData k)
+              (ampRepOutLen dropOneGapData k) (ampRepEvalWord dropOneGapData k)
+              (ampConcreteGoodIdx dropOneGapData (fun _ z => {z}) k * ampSlack dropOneGapData k)
+              (ampShrinkLen k))
+            (fun k => shrunkHashInLen (ampRepInLen dropOneGapData k)
+              (ampRepOutLen dropOneGapData k) (ampShrinkLen k)) B n))
+        WithinSecondPreimageControl
+        fun n _ =>
+          if n < 0 then 1
+          else (dyadicSize (ampReps dropOneGapData n) : ℝ≥0) * 1 +
+            ((4 * n + 6 : ℕ) : ℝ≥0) * (1 / 2 : ℝ≥0) ^ n := by
+  have hgap : ∀ n, 0 ≤ n →
+      accessibleSetExpectation (fun z : BitString (n + 1) => ({z} : Finset _)) ≤
+        PMF.conditionalEntropy ((PMF.uniformOfFintype (BitString (n + 1))).map fun z =>
+          (wordToFinMap (n + 1) n (fun w => w.drop 1) z, z)) -
+          1 / (dropOneGapData.denom n : ℝ) := fun n _ => by
+    rw [dropOneGapData_conditionalEntropy n]
+    simp [accessibleSetExpectation, dropOneGapData]
+  exact succWithin_randomCollisionGame_ampShrunkHash_controlWithin dropOneGapData (N₀ := 0)
+    (fun _ _ z => mem_singleton_self z) hgap
+    (ε := fun _ _ => 1) (fun _ _ _ _ => Game.succProbability_le_one _)
+
+/-- Negative test: `dropOneGapData` (`evalWord _ w := w.drop 1`, `denom _ := 1`) cannot inhabit
+`AdversaryInaccessibleEntropyFamily`, confirming that `succProbability_randomCollisionGame_amp_le`
+and `succWithin_randomCollisionGame_ampShrunkHash_controlWithin` hold without asymptotic
+inaccessible-entropy hardness. -/
+theorem not_exists_adversaryInaccessibleEntropyFamily_dropOneGapData :
+    ¬ ∃ F : AdversaryInaccessibleEntropyFamily,
+      F.toFixedWidthGapFamilyData = dropOneGapData := by
+  rintro ⟨⟨_, hcf⟩, rfl⟩
+  have hwf : IsWordCollisionFinder dropOneGapData.inLen dropOneGapData.evalWord
+      flipHeadBitFinder := fun n zWord hz raw hraw => by
+    simp only [flipHeadBitFinder, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hraw
+    subst hraw
+    have hne : zWord ≠ [] := List.ne_nil_of_length_pos (by simp [dropOneGapData] at hz; omega)
+    exact ⟨(length_flipHeadBit_of_ne_nil hne).trans hz, drop_one_flipHeadBit zWord⟩
+  obtain ⟨accSet, hself, _, ⟨N₀, hN₀⟩, hesc⟩ :=
+    hcf flipHeadBitFinder isPPT_flipHeadBitFinder hwf
+  refine not_negligible_const (c := 1) one_ne_zero
+    (negligible_of_eventually_le hesc (Filter.eventually_atTop.mpr ⟨N₀, fun n hn => ?_⟩))
+  have hsum0 : accessibleSetExpectation (accSet n) = 0 :=
+    le_antisymm (by
+      have h : accessibleSetExpectation (accSet n) ≤
+          PMF.conditionalEntropy ((PMF.uniformOfFintype (BitString (n + 1))).map fun z =>
+            (wordToFinMap (n + 1) n (fun w => w.drop 1) z, z)) - 1 / ((1 : ℕ) : ℝ) := hN₀ n hn
+      rw [dropOneGapData_conditionalEntropy n, Nat.cast_one] at h
+      linarith)
+      (accessibleSetExpectation_nonneg _)
+  have hterm0 : ∀ z : BitString (n + 1), Real.logb 2 #(accSet n z) = 0 := fun z => by
+    have hmem := (Finset.sum_eq_zero_iff_of_nonneg fun x _ => mul_nonneg ENNReal.toReal_nonneg
+      (Real.logb_nonneg (by norm_num) (by exact_mod_cast card_pos.mpr ⟨x, hself n x⟩))).mp
+      hsum0 z (mem_univ z)
+    have hpos : (0 : ℝ) < ((PMF.uniformOfFintype (BitString (n + 1))) z).toReal := by
+      simp [PMF.uniformOfFintype_apply, ENNReal.toReal_inv]
+    exact (mul_eq_zero.mp hmem).resolve_left hpos.ne'
+  have hnotMem (z : BitString (n + 1)) :
+      BitString.ofList (n + 1) (flipHeadBit (List.ofFn z)) ∉ accSet n z := fun hm => by
+    have hne : z ≠ BitString.ofList (n + 1) (flipHeadBit (List.ofFn z)) := fun heq => by
+      have hlist := congrArg List.ofFn heq
+      have hnn : (List.ofFn z : List Bool) ≠ [] := List.ne_nil_of_length_pos (by simp)
+      rw [BitString.ofFn_ofList
+        ((length_flipHeadBit_of_ne_nil hnn).trans List.length_ofFn)] at hlist
+      exact flipHeadBit_ne_self (List.ofFn z) hlist.symm
+    have hsub : ({z, BitString.ofList (n + 1) (flipHeadBit (List.ofFn z))} : Finset _) ⊆
+        accSet n z := fun w hw => by
+      rcases mem_insert.mp hw with h | hw'
+      · exact h ▸ hself n z
+      · exact mem_singleton.mp hw' ▸ hm
+    have hge1 : (1 : ℝ) ≤ Real.logb 2 #(accSet n z) :=
+      (Real.logb_self_eq_one (by norm_num : (1 : ℝ) < 2)).symm.trans_le
+        (Real.logb_le_logb_of_le (by norm_num) (by norm_num)
+          (by exact_mod_cast (card_pair hne).symm.trans_le (card_le_card hsub)))
+    linarith [hterm0 z]
+  exact (succProbability_accessibleEscapeGame_flipHead_eq_one dropOneGapData.evalWord accSet
+    (by simp only [dropOneGapData]; omega) (fun z => drop_one_flipHeadBit (List.ofFn z))
+    hnotMem).ge
+
+private def dropOneGridData : ShrinkingGridData where
+  inLen := fun n => n + 2
+  outLen := fun n => n + 1
+  shrinkLen := fun _ => 1
+  gridCount := fun _ => 1
+  evalGrid := fun n _ raw => BitString.listRow (n + 1) 0 (raw.drop 1)
+  polyTime_inLen := by fun_prop
+  polyTime_outLen := by fun_prop
+  polyTime_shrinkLen := .const 1
+  polyTime_gridCount := .const 1
+  polyTime_evalGrid :=
+    ComputableInPolyTime.bitsRowWithInput
+      ((ComputableInPolyTime.fst encUnary (encProd encUnary encBits)).unary_add' (.const 1))
+      (.const 0)
+      (((ComputableInPolyTime.snd encUnary (encProd encUnary encBits)).snd').bitsDropWithInput
+        (.const 1))
+  gridCount_pos := fun _ => le_rfl
+  shrinkLen_pos := fun _ => le_rfl
+  le_outLen := fun _ => le_rfl
+  outLen_add_shrink := fun _ => rfl
+  length_evalGrid := fun n _ _ => BitString.length_listRow (n + 1) 0 _
+
+-- Concrete non-vacuity instantiation of `succProbability_targetCollisionGame_rompelCompression_le`
+-- and `succProbability_targetCollisionGame_rompelHash_le` on `dropOneGridData` without assuming
+-- asymptotic `ShrinkingCollisionGrid` hardness.
+example :
+    let adv : TargetCollisionFinder :=
+      { choose := fun _ => pure ([false], [])
+        find := fun _ _ _ => pure [true] }
+    Game.succProbability (ProbComp.eval
+      (targetCollisionGame (rompelCompression dropOneGridData).keyLen
+        (rompelCompression dropOneGridData).eval
+        (rompelCompression dropOneGridData).validInput adv 1)) ≤
+      (dyadicSize (dropOneGridData.gridCount 1) *
+        dyadicSize (rompelCascadeSteps dropOneGridData 1) : ℝ≥0) *
+        Game.succProbability (ProbComp.eval
+          (randomCollisionGame (fun k => dropOneGridData.evalGrid k 0) dropOneGridData.inLen
+            (rompelCompressionInverter dropOneGridData adv) 1)) ∧
+    Game.succProbability (ProbComp.eval
+      (targetCollisionGame (rompelHash dropOneGridData).keyLen
+        (rompelHash dropOneGridData).eval (fun _ _ => true) adv 1)) ≤
+      (dyadicSize ((1 + 1) * 1) * dyadicSize (dropOneGridData.gridCount 1) *
+        dyadicSize (rompelCascadeSteps dropOneGridData 1) : ℝ≥0) *
+        Game.succProbability (ProbComp.eval
+          (randomCollisionGame (fun k => dropOneGridData.evalGrid k 0) dropOneGridData.inLen
+            (rompelHashInverter dropOneGridData (fun _ => 1) adv) 1)) := by
+  intro adv
+  have hmsg : adv.WithinMsgLen (rompelHash dropOneGridData).keyLen 1 (1, 2 ^ 1 - 1) := by
+    refine ⟨fun choice hc => ?_, fun choice hc K _ m₁ hm₁ => ?_⟩
+    · simp only [adv, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hc
+      subst hc; decide
+    · simp only [adv, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hm₁
+      subst hm₁; decide
+  exact ⟨succProbability_targetCollisionGame_rompelCompression_le dropOneGridData adv (by decide),
+    succProbability_targetCollisionGame_rompelHash_le dropOneGridData (maxBlocks := fun _ => 1)
+      adv (by decide) (by decide) (by decide) hmsg⟩
+
+/-- Negative test: `dropOneGridData` cannot inhabit `ShrinkingCollisionGrid` because
+`flipHeadBitFinder` wins `randomCollisionGame` with probability `1` on every candidate,
+confirming that `succProbability_targetCollisionGame_rompelCompression_le` and
+`succProbability_targetCollisionGame_rompelHash_le` hold without asymptotic hardness. -/
+theorem not_exists_shrinkingCollisionGrid_dropOneGridData :
+    ¬ ∃ G : ShrinkingCollisionGrid, G.toShrinkingGridData = dropOneGridData := by
+  rintro ⟨⟨_, hgood⟩, rfl⟩
+  obtain ⟨goodIdx, _, hneg⟩ := hgood flipHeadBitFinder isPPT_flipHeadBitFinder
+  refine not_negligible_const (one_ne_zero : (1 : ℝ≥0) ≠ 0) (hneg.congr fun n => ?_)
+  exact succProbability_randomCollisionGame_flipHead_eq_one
+    (fun k => dropOneGridData.evalGrid k (goodIdx k)) dropOneGridData.inLen
+    (by simp only [dropOneGridData]; omega)
+    fun w _ => congrArg (BitString.listRow (n + 1) 0) (drop_one_flipHeadBit w)
+
+-- Direct composition of `succWithin_accessibleEscapeGame_rompelBase_controlWithin` with
+-- `succWithin_randomCollisionGame_ampShrunkHash_controlWithin` on `g = id` (which is not `OneWay`),
+-- exercising the unbundled `FixedWidthGapFamilyData` carrier end-to-end.
+example :
+    let F : FixedWidthGapFamilyData :=
+      { inLen := fun k => rompelBaseInLen k k
+        outLen := fun k => rompelBaseOutLen k k
+        denom := fun k => 64 * (k + 1)
+        evalWord := rompelBaseEvalWord id id
+        polyTime_inLen := by unfold rompelBaseInLen rompelSeedWidth; fun_prop
+        polyTime_outLen := by unfold rompelBaseOutLen rompelSeedWidth; fun_prop
+        polyTime_denom := by fun_prop
+        denom_pos := fun _ => by omega
+        polyTime_evalWord := computableInPolyTime_rompelBaseEvalWord .id' .id'
+        length_evalWord := fun n z _ => length_rompelBaseEvalWord id id n z }
+    ∃ _ _ c₁ d₁ _ _ c₂ d₂ : ℕ, 1 ≤ c₁ ∧ 1 ≤ d₁ ∧ 1 ≤ c₂ ∧ 1 ≤ d₂ ∧
+      Game.SuccWithin
+        (fun B n => ProbComp.eval
+          (randomCollisionGame
+            (fun k => shrunkHashEvalWord (ampRepInLen F k) (ampRepOutLen F k)
+              (ampRepEvalWord F k)
+              (ampConcreteGoodIdx F (rompelAccessibleSet 0 id id) k * ampSlack F k)
+              (ampShrinkLen k))
+            (fun k => shrunkHashInLen (ampRepInLen F k) (ampRepOutLen F k) (ampShrinkLen k))
+            B n))
+        WithinSecondPreimageControl
+        fun n _ =>
+          if n < 1 then 1
+          else (dyadicSize (ampReps F n) : ℝ≥0) * (((4 * (n + 1) ^ 0 : ℕ) : ℝ≥0) * 1) +
+            ((4 * n + 6 : ℕ) : ℝ≥0) * (1 / 2 : ℝ≥0) ^ n := by
+  intro F
+  obtain ⟨_, _, _, _, _, _, hEsc⟩ :=
+    succWithin_accessibleEscapeGame_rompelBase_controlWithin (c₀ := 0) (g := id) (outLen := id)
+      .id' (fun _ _ hw => hw) (ε := fun _ _ => 1) (fun _ _ _ _ => Game.succProbability_le_one _)
+  have hgap : ∀ n, 1 ≤ n →
+      accessibleSetExpectation (rompelAccessibleSet 0 id id n) ≤
+        PMF.conditionalEntropy ((PMF.uniformOfFintype (BitString (F.inLen n))).map fun z =>
+          (wordToFinMap (F.inLen n) (F.outLen n) (F.evalWord n) z, z)) -
+          1 / (F.denom n : ℝ) := fun n hn => by
+    have hcoll : (4 * (2 : ℝ) ^ (0 * Nat.log 2 n) - 3) *
+        PMF.collisionProbability ((Cslib.BitString.uniformList n).map id) ≤ 1 / 2 := by
+      rw [PMF.map_id, Cslib.BitString.uniformList,
+        PMF.collisionProbability_map_of_injective _ _ List.ofFn_injective,
+        PMF.collisionProbability_uniform]
+      simp only [zero_mul, pow_zero, mul_one, Fintype.card_fun, Fintype.card_fin,
+        Fintype.card_bool, Nat.cast_pow, Nat.cast_ofNat]
+      have h2 : (2 : ℝ) ≤ (2 : ℝ) ^ n := by
+        exact_mod_cast (Nat.pow_le_pow_right (by decide : 0 < 2) hn : 2 ^ 1 ≤ 2 ^ n)
+      rw [show (4 : ℝ) - 3 = 1 by norm_num, one_mul, one_div]
+      exact inv_le_inv₀ (by positivity) (by norm_num) |>.mpr h2
+    have h := rompelBase_accessible_le_conditionalEntropy_sub 0 id id n (by omega)
+      (fun _ hw => hw) hcoll
+    simpa only [F, id_eq, Nat.cast_zero, zero_mul, zero_add, Nat.cast_mul, Nat.cast_ofNat,
+      Nat.cast_add, Nat.cast_one] using h
+  exact succWithin_randomCollisionGame_ampShrunkHash_controlWithin F (N₀ := 1)
+    (fun n _ z => self_mem_rompelAccessibleSet 0 id id n z) hgap hEsc
+
 end ConcreteBoundsTests
 
 end CslibFrontierTests.Crypto.InaccessibleEntropy
