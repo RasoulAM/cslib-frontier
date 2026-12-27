@@ -124,7 +124,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## References
 
-Background references only:
+Background references only.
 
 * [J.-P. Bossuat, C. Mouchet, J. Troncoso-Pastoriza, and J.-P. Hubaux, *Efficient Bootstrapping for
   Approximate Homomorphic Encryption with Non-sparse
@@ -205,11 +205,6 @@ theorem galoisAutomorph_invPowModFive_cancel {R : Type*} [CommRing R] {m : ℕ}
     (by rw [← pow_add]; exact hmod) p).trans (galoisAutomorph_one p)
 
 /-! ### 2. Materialized Fold Helpers and Shared Utilities -/
-
-private theorem foldl_materializePoly_add {R : Type*} [CommRing R] {d : ℕ}
-    (n : ℕ) (f : Fin n → Negacyclic R d) :
-    Fin.foldl n (fun acc i => materializePoly (acc + f i)) 0 = ∑ i : Fin n, f i := by
-  simpa only [materializePoly_eq, zero_add] using Cslib.ForMathlib.Fin.foldl_add f 0
 
 private theorem foldl_materializeCt_add {d q : ℕ} :
     ∀ (n : ℕ) (f : Fin n → Ciphertext d q),
@@ -803,18 +798,20 @@ private theorem doubleHoisted_inner_phase {m Q t n₁ : ℕ} (hn1p : 0 < n₁)
   intro bodyRot innerBody
   have hbr : innerBody = ∑ j : Fin n₁,
       castPoly (di j) * galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) ct.body :=
-    (foldl_materializePoly_add n₁ fun j => castPoly (di j) * bodyRot.get j).trans <|
+    (show innerBody = ∑ j : Fin n₁, castPoly (di j) * bodyRot.get j by
+      simpa only [innerBody, materializePoly_eq] using
+        (Cslib.ForMathlib.Fin.foldl_add (fun j => castPoly (di j) * bodyRot.get j) 0).trans
+          (zero_add _)).trans <|
       Finset.sum_congr rfl fun j _ => (congrArg (castPoly (di j) * ·) (Vector.get_ofFn _ j)).trans
         (by by_cases hj : j.val = 0 <;> simp [hj, materializePoly_eq, galoisAutomorph_powMod_five])
   have hmask0 : castPoly (q := Q) (di ⟨0, hn1p⟩) * ct.mask * castPoly s = ∑ j : Fin n₁,
       if j.val = 0 then castPoly (di j) * galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) ct.mask *
         galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) (castPoly s) else 0 := by
-    rw [Finset.sum_eq_single ⟨0, hn1p⟩ (fun j _ hj => by simp [Fin.ext_iff.not.mp hj])
-      (fun h => absurd (Finset.mem_univ _) h)]; simp
-  rw [materializeCiphertext_eq, hbr, Ciphertext.phase, show _ + md.body - (_ + md.mask) * _ =
-      (∑ j : Fin n₁, castPoly (di j) * galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) ct.body) -
-      castPoly (di ⟨0, hn1p⟩) * ct.mask * castPoly s + md.phase (castPoly s) by
-    rw [Ciphertext.phase]; ring, hqi, hmask0, ← add_sub_assoc, ← sub_eq_add_neg]
+    rw [Finset.sum_eq_single ⟨0, hn1p⟩
+      (fun _ _ hj => ite_eq_right_iff.mpr fun h => (hj (Fin.ext h)).elim) (by simp)]
+    simp
+  rw [materializeCiphertext_eq, hbr, Ciphertext.phase, add_mul, add_sub_add_comm, hmask0,
+    ← Ciphertext.phase, hqi, ← add_sub_assoc, ← sub_eq_add_neg]
   simp only [← Finset.sum_sub_distrib, map_sum]
   exact congrArg (· - (t : ZMod Q) • castPoly qi) (Finset.sum_congr rfl fun j _ => by
     rw [map_mul, mapPoly_galoisAutomorph, ← hph, Ciphertext.phase, map_sub, map_mul, mul_sub]
@@ -836,34 +833,29 @@ private theorem doubleHoistedNoise_sum_le {m P n₁ n₂ K B_d : ℕ} (hn1 : 0 <
         (doubleHoistedModDownCount n₁ n₂ : ℤ) *
           ((P / 2 : ℕ) : ℤ) * (1 + ∑ r : Fin (2 ^ m), |s.coeffs r|) := by
   by_cases hn2 : n₂ = 0
-  · subst hn2; simp [doubleHoistedModDownCount, bsgsKsFactor]
+  · subst hn2
+    simp [doubleHoistedModDownCount, bsgsKsFactor]
+  have hP0 : (0 : ℤ) ≤ P := Int.natCast_nonneg P
   let M_rd : ℤ := ((P / 2 : ℕ) : ℤ) * (1 + ∑ r : Fin (2 ^ m), |s.coeffs r|)
-  let eTot (i : Fin n₂) := -(galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) (qi i) + qg i)
-  calc (P : ℤ) * |(∑ i : Fin n₂, eTot i).coeffs idx|
-      ≤ ∑ i : Fin n₂, (P : ℤ) * |(eTot i).coeffs idx| :=
-        (mul_le_mul_of_nonneg_left
-          (Negacyclic.abs_sum_coeffs_le Finset.univ eTot idx (fun _ _ => le_rfl))
-          (Int.natCast_nonneg P)).trans_eq (Finset.mul_sum ..)
-    _ ≤ ∑ i : Fin n₂, ((if n₁ ≤ 1 then 0 else (((n₁ - 1) * 2 ^ m * B_d * K : ℕ) : ℤ) + M_rd) +
-          (if i.val = 0 then 0 else (K : ℤ) + M_rd)) := Finset.sum_le_sum fun i _ => by
-        obtain ⟨r0, _, hr0⟩ := exists_coeffs_galoisAutomorph (k := 5 ^ (i.val * n₁))
-          (Odd.pow odd_five) ((Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m) (qi i) idx
-        have htri : |(eTot i).coeffs idx| ≤ |(qi i).coeffs r0| + |(qg i).coeffs idx| := by
-          simp only [eTot, Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg, Negacyclic.coeffs_add,
-            Pi.add_apply]
-          refine (abs_add_le _ _).trans_eq ?_
-          simp only [hr0, abs_mul, abs_pow, abs_neg, abs_one, one_pow, one_mul]
-        exact (mul_le_mul_of_nonneg_left htri (Int.natCast_nonneg P)).trans
-          (by rw [mul_add]; exact add_le_add (hqi_bd i r0) (hqg_bd i idx))
-    _ = ((bsgsKsFactor (2 ^ m) n₁ n₂ B_d * K : ℕ) : ℤ) +
-          (doubleHoistedModDownCount n₁ n₂ : ℤ) *
-            ((P / 2 : ℕ) : ℤ) * (1 + ∑ r : Fin (2 ^ m), |s.coeffs r|) := by
-        simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-          nsmul_eq_mul, sum_ite_val_eq_zero, doubleHoistedModDownCount, hn1.ne', hn2, or_self,
-          ↓reduceIte]
-        by_cases h1 : n₁ ≤ 1
-        · simp [h1, show n₁ - 1 = 0 by omega, bsgsKsFactor, M_rd]; ring
-        · simp [h1, bsgsKsFactor, M_rd]; ring
+  refine ((mul_le_mul_of_nonneg_left
+      (Negacyclic.abs_sum_coeffs_le Finset.univ _ idx (fun _ _ => le_rfl)) hP0).trans_eq
+      (Finset.mul_sum ..)).trans ((Finset.sum_le_sum (g := fun i =>
+        (if n₁ ≤ 1 then 0 else (((n₁ - 1) * 2 ^ m * B_d * K : ℕ) : ℤ) + M_rd) +
+          (if i.val = 0 then 0 else (K : ℤ) + M_rd)) fun i _ => ?_).trans_eq ?_)
+  · obtain ⟨r0, _, hr0⟩ := exists_coeffs_galoisAutomorph (k := 5 ^ (i.val * n₁))
+      (Odd.pow odd_five) ((Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m) (qi i) idx
+    refine (mul_le_mul_of_nonneg_left ?_ hP0).trans
+      (mul_add (P : ℤ) _ _ ▸ add_le_add (hqi_bd i r0) (hqg_bd i idx))
+    simp only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg, Negacyclic.coeffs_add, Pi.add_apply]
+    exact (abs_add_le _ _).trans_eq (by simp [hr0, abs_mul])
+  · simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul, sum_ite_val_eq_zero, doubleHoistedModDownCount, hn1.ne', hn2, or_self,
+      ↓reduceIte, bsgsKsFactor]
+    by_cases h1 : n₁ ≤ 1
+    · simp [h1, Nat.sub_eq_zero_of_le h1, M_rd]
+      ring
+    · simp [h1, M_rd]
+      ring
 
 private theorem doubleHoisted_phase_eq_of_count_zero {m Q t b ℓ P n₁ n₂ : ℕ}
     (hmd0 : doubleHoistedModDownCount n₁ n₂ = 0)
@@ -933,10 +925,8 @@ theorem doubleHoistedHybridBsgsDiag_phase_and_noise_le {m Q t b ℓ P n₁ n₂ 
       doubleHoisted_phase_eq_of_count_zero hmd0 s invBabyKeys giantKeys diagPt ct v hph,
       fun _ => (by simp : (P : ℤ) * |(0 : Negacyclic ℤ (2 ^ m)).coeffs _| = 0).trans_le
         (by positivity)⟩
-  have hn1 : n₁ ≠ 0 := fun h => hmd0 (by simp [doubleHoistedModDownCount, h])
-  have hn2 : n₂ ≠ 0 := fun h => hmd0 (by simp [doubleHoistedModDownCount, h])
-  have hn1p : 0 < n₁ := Nat.pos_of_ne_zero hn1
-  have hn2p : 0 < n₂ := Nat.pos_of_ne_zero hn2
+  have hn1p : 0 < n₁ := Nat.pos_of_ne_zero fun h => hmd0 (by simp [doubleHoistedModDownCount, h])
+  have hn2p : 0 < n₂ := Nat.pos_of_ne_zero fun h => hmd0 (by simp [doubleHoistedModDownCount, h])
   have : NeZero Q := ⟨(hQpos hmd0).ne'⟩
   let u := polyDecomp b ℓ ct.mask
   let U : Negacyclic ℤ (2 ^ m) := ∑ k : Fin ℓ, ((2 ^ (k.val * b) : ℕ) : ℤ) • u k
@@ -967,8 +957,9 @@ theorem doubleHoistedHybridBsgsDiag_phase_and_noise_le {m Q t b ℓ P n₁ n₂ 
     s (giantKeys i) (e_giant i) (hgiant i) (he_giant i) (inner i)
   refine ⟨∑ i : Fin n₂, -(galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) (qi i) + qg i),
     ?_, doubleHoistedNoise_sum_le hn1p s qi qg hqi_bd
-      (fun i r => by simpa only [mul_eq_zero, hn1, or_false] using hqg_bd i r)⟩
-  simp only [doubleHoistedHybridBsgsDiag, hn2, hn1, or_self, ↓reduceIte, hn1p, ↓reduceDIte]
+      (fun i r => by simpa only [mul_eq_zero, hn1p.ne', or_false] using hqg_bd i r)⟩
+  simp only [doubleHoistedHybridBsgsDiag, hn2p.ne', hn1p.ne', or_self, ↓reduceIte, hn1p,
+    ↓reduceDIte]
   rw [foldl_materializeCt_add, bsgsPoly_eq_nested, Finset.smul_sum, map_add, map_sum, map_sum,
     ← Finset.sum_add_distrib]
   simp only [Ciphertext.phase, Finset.sum_mul, ← Finset.sum_sub_distrib]
