@@ -45,7 +45,8 @@ Completes the initialization and push-back side of the shared level-1 root value
   `rootSlabPot_pop_demote`, `rootSlabPot_le_count`: potential invariants.
 * `RootPoolRep.preserveOldSlabs`, `RootPoolRep.preserveSlabs_of_tailOp`: representation
   preservation across old-slab directory and slot updates.
-* `rootPoolPot_update_le`: single-root hysteresis potential lifting to `rootPoolPot`.
+* `rootPoolPot_congr_cnts`, `rootPoolPot_update_le`: `rootPoolPot` congruence on counts below
+  `e.numRoots`, and single-root hysteresis potential lifting to `rootPoolPot`.
 * `poolInitDir_framedTriple`, `realizesBounded_poolInitDirGen`: `Memory.FramedTriple` and
   `RealizesBounded .exact` certificates for `poolInitDirGenProg`.
 * `poolPushBack_framedTriple`, `realizesBounded_poolPushBackGen`: `Memory.FramedTriple` (including
@@ -129,6 +130,12 @@ theorem rootSlabPot_le_count {K count q : ℕ} (hqK : q * K ≤ count) :
     (hq0 : ∀ u₁ < e.numRoots, readDirField e mem (dirSlabCntIdx u₁) = 0) :
     rootPoolPot e (fun _ => 0) mem = 0 :=
   Finset.sum_eq_zero fun u₁ hu₁ => by rw [hq0 u₁ (mem_range.mp hu₁), rootSlabPot_zero]
+
+/-- `rootPoolPot` depends on the count vector only at bucket indices below `e.numRoots`. -/
+theorem rootPoolPot_congr_cnts {e : RootPoolEnv} {c₁ c₂ : ℕ → ℕ} {m : ℕ → ℕ}
+    (hc : ∀ u < e.numRoots, c₁ u = c₂ u) :
+    rootPoolPot e c₁ m = rootPoolPot e c₂ m :=
+  Finset.sum_congr rfl fun u hu => by rw [hc u (Finset.mem_range.mp hu)]
 
 /-! ## Section 2: `O(N_1)` Directory Initialization (`poolInitDirGenProg`) -/
 

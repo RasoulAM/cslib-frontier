@@ -41,6 +41,12 @@ reads the relocated low `lv` bits from the target slot and recombines them with 
 
 ## Main definitions
 
+* `SubtreeRebuild.P3RootItemArgs`, `SubtreeRebuild.encP3RootItemArgs`,
+  `SubtreeRebuild.pass3WriteRootItemProg`, `SubtreeRebuild.Pass3WriteRootItemPre`,
+  `SubtreeRebuild.P3InnerItemArgs`, `SubtreeRebuild.encP3InnerItemArgs`,
+  `SubtreeRebuild.pass3WriteInnerItemProg`, `SubtreeRebuild.Pass3WriteInnerItemPre`: `21`-word
+  level-1 root and `17`-word inner-node single-slot writeback records, encodings, non-exposed
+  programs, and safety domains.
 * `SubtreeRebuild.Pass3SubArgs`, `SubtreeRebuild.encPass3SubArgs`,
   `SubtreeRebuild.pass3SubRootFp`, `SubtreeRebuild.pass3SubNodeFp`,
   `SubtreeRebuild.pass3SubGenProg`, `SubtreeRebuild.Pass3SubPre`: `52`-word argument record,
@@ -54,11 +60,18 @@ reads the relocated low `lv` bits from the target slot and recombines them with 
 
 ## Main results
 
+* `SubtreeRebuild.realizesBounded_pass3WriteRootItem`,
+  `SubtreeRebuild.realizesBounded_pass3WriteInnerItem`, `SubtreeRebuild.pass3WriteRootItem_spec`,
+  `SubtreeRebuild.pass3WriteInnerItem_spec`: `RealizesBounded .exact` (`work = 0`) and
+  `Memory.FramedTriple` specifications (`cost ≤ 22` and `cost ≤ 64`, supporting `V ≤ 2 ^ w`) for
+  single-slot root and inner writeback.
 * `SubtreeRebuild.realizesBounded_pass3Sub`: `RealizesBounded .exact` (`work = 0`) certificate for
   `pass3SubGenProg`.
-* `SubtreeRebuild.pass3Sub_mm_in_tabs`, `SubtreeRebuild.pass3Sub_node_spans_eq`: canonical minimap
-  lookup-table placement before `descBaseOffOf` and global-offset alignment for non-root `.payload`
-  and leaf `.spillHdr` spans.
+* `SubtreeRebuild.pass3Sub_mm_in_tabs`, `SubtreeRebuild.pass3Sub_read_fits`,
+  `SubtreeRebuild.pass3Sub_node_spans_eq`, `SubtreeRebuild.pass3Sub_rootKQ_in_span`: canonical
+  minimap lookup-table placement before `descBaseOffOf`, well-formed `coreView` slice preservation
+  for `readBitsAt`, global-offset alignment for non-root `.payload` and leaf `.spillHdr` spans, and
+  root key/quotient slot containment in `rootSpanWith`.
 * `SubtreeRebuild.pass3Sub_of_rules`: paired `Pass3SubPre` and `Memory.FramedTriple`
   (`cost ≤ 48 + 76 * len`) four-branch loop-induction rule for `pass3SubGenProg`.
 
@@ -239,23 +252,44 @@ private theorem realizesBounded_readRootLow :
   realize [realizesBounded_poolReadValGen]
   exact h (by omega) (by omega)
 
-private structure P3RootItemArgs where
+/-- `21`-word argument record for `pass3WriteRootItemProg`. -/
+structure P3RootItemArgs where
+  /-- Level-1 root storage forest environment (`14` words). -/
   fe : RootForestEnv
-  (u1 sc k q highV lv opMode : ℕ)
+  /-- Target level-1 root index. -/
+  u1 : ℕ
+  /-- Target dense slot index inside root `u1`. -/
+  sc : ℕ
+  /-- Level-1 compressed key ID. -/
+  k : ℕ
+  /-- Level-1 quotient. -/
+  q : ℕ
+  /-- High value bits `val >>> lv`. -/
+  highV : ℕ
+  /-- Number of relocated low value bits (`valLowBitsOf h`). -/
+  lv : ℕ
+  /-- Operation mode (`0` uses zero low bits; every `opMode ≠ 0` reads the target pool slot). -/
+  opMode : ℕ
   deriving DecidableEq
-private word_enc_structure encP3RootItemArgs : P3RootItemArgs where
+
+/-- Faithful `21`-word register encoding of `P3RootItemArgs`. -/
+word_enc_structure encP3RootItemArgs : P3RootItemArgs where
   fe : encRootForestEnv, u1 : wordWords, sc : wordWords, k : wordWords,
   q : wordWords, highV : wordWords, lv : wordWords, opMode : wordWords
-private instance : WordEncoding P3RootItemArgs := ⟨21, encP3RootItemArgs⟩
 
-private def pass3WriteRootItemProg (a : P3RootItemArgs) : Memory.Prog Unit := do
+instance : WordEncoding P3RootItemArgs := ⟨21, encP3RootItemArgs⟩
+
+/-- Non-exposed single-slot level-1 root value-recombination and writeback program
+(`cost ≤ 22`). -/
+def pass3WriteRootItemProg (a : P3RootItemArgs) : Memory.Prog Unit := do
   let pe ← mkRootPoolEnvGenProg a.fe
   let rawLow ← readRootLowProg ⟨pe, a.u1, a.sc, a.lv, a.opMode⟩
   let v ← combineValProg ⟨a.fe.w, a.lv, rawLow, a.highV⟩
   writeRootKeyQuotGenProg (a.fe, ⟨a.u1, a.sc, a.k, a.q⟩)
   poolWriteValGenProg (pe, (a.u1, (a.sc, v)))
 
-private def Pass3WriteRootItemPre (w : ℕ) (a : P3RootItemArgs) (s : Memory.State) : Prop :=
+/-- Safety domain for `pass3WriteRootItemProg`, discharged by `pass3WriteRootItem_spec`. -/
+def Pass3WriteRootItemPre (w : ℕ) (a : P3RootItemArgs) (s : Memory.State) : Prop :=
   let pe := rootPoolEnv a.fe
   let rp := readRootLowProg ⟨pe, a.u1, a.sc, a.lv, a.opMode⟩
   let rl := (Memory.spec 0).clientResult s rp
@@ -270,7 +304,9 @@ private def Pass3WriteRootItemPre (w : ℕ) (a : P3RootItemArgs) (s : Memory.Sta
   WriteRootKeyQuotPre w (a.fe, ⟨a.u1, a.sc, a.k, a.q⟩) s₂ ∧
   PoolWriteValPre w (pe, (a.u1, (a.sc, v))) s₃
 
-private theorem realizesBounded_pass3WriteRootItem :
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`pass3WriteRootItemProg`. -/
+theorem realizesBounded_pass3WriteRootItem :
     RealizesBounded .exact pass3WriteRootItemProg encode encode
       Pass3WriteRootItemPre (fun _ _ => 0) := by
   realize [realizesBounded_mkRootPoolEnvGen, realizesBounded_readRootLow,
@@ -281,24 +317,47 @@ private theorem realizesBounded_pass3WriteRootItem :
     try simp only [clientState_mkRootPoolEnvGenProg, clientResult_mkRootPoolEnvGenProg]
     first | exact hmk | exact hrl | exact hcv | exact hwk | exact hpw
 
-private structure P3InnerItemArgs where
+/-- `17`-word argument record for `pass3WriteInnerItemProg`. -/
+structure P3InnerItemArgs where
+  /-- Inner-node `LevelDesc` and payload view (`6` words). -/
   ip : InnerEnvParams
+  /-- Level-3 DFS subtree region parameters (`3` words). -/
   s3 : Sub3Params
-  (lvl node sc k q highV lv opMode : ℕ)
+  /-- Target inner level (`2 ≤ lvl < depth`). -/
+  lvl : ℕ
+  /-- Target node index at level `lvl`. -/
+  node : ℕ
+  /-- Target slot index inside the inner table. -/
+  sc : ℕ
+  /-- Compressed key ID at level `lvl`. -/
+  k : ℕ
+  /-- Quotient at level `lvl`. -/
+  q : ℕ
+  /-- High value bits `val >>> lv`. -/
+  highV : ℕ
+  /-- Number of relocated low value bits (`valLowBitsOf h`). -/
+  lv : ℕ
+  /-- Operation mode (`0` uses zero low bits; every `opMode ≠ 0` reads the target slot). -/
+  opMode : ℕ
   deriving DecidableEq
-private word_enc_structure encP3InnerItemArgs : P3InnerItemArgs where
+
+/-- Faithful `17`-word register encoding of `P3InnerItemArgs`. -/
+word_enc_structure encP3InnerItemArgs : P3InnerItemArgs where
   ip : encInnerEnvParams, s3 : encSub3Params, lvl : wordWords, node : wordWords,
   sc : wordWords, k : wordWords, q : wordWords, highV : wordWords,
   lv : wordWords, opMode : wordWords
-private instance : WordEncoding P3InnerItemArgs := ⟨17, encP3InnerItemArgs⟩
 
-private def pass3WriteInnerItemProg (a : P3InnerItemArgs) : Memory.Prog Unit := do
+instance : WordEncoding P3InnerItemArgs := ⟨17, encP3InnerItemArgs⟩
+
+/-- Non-exposed single-slot inner-node value-recombination and writeback program (`cost ≤ 64`). -/
+def pass3WriteInnerItemProg (a : P3InnerItemArgs) : Memory.Prog Unit := do
   let ie ← buildNodeInnerEnvGenProg (((a.ip, a.s3), a.lvl), a.node)
   let vOff := ie.payloadBitOff + a.sc * (ie.quotBits + ie.valBits) + ie.quotBits
   let v ← readCombineBitsProg (⟨ie.streamBase, vOff, a.lv, ie.w⟩, (a.opMode, a.highV))
   innerWriteSlotGenProg (ie, ⟨a.sc, a.k, a.q, v⟩)
 
-private def Pass3WriteInnerItemPre (w : ℕ) (a : P3InnerItemArgs) (s : Memory.State) : Prop :=
+/-- Safety domain for `pass3WriteInnerItemProg`, discharged by `pass3WriteInnerItem_spec`. -/
+def Pass3WriteInnerItemPre (w : ℕ) (a : P3InnerItemArgs) (s : Memory.State) : Prop :=
   let bp := buildNodeInnerEnvGenProg (((a.ip, a.s3), a.lvl), a.node)
   let ie := (Memory.spec 0).clientResult s bp
   let s₁ := (Memory.spec 0).clientState s bp
@@ -309,7 +368,9 @@ private def Pass3WriteInnerItemPre (w : ℕ) (a : P3InnerItemArgs) (s : Memory.S
   InnerWriteSlotPre w (ie, ⟨a.sc, a.k, a.q, (Memory.spec 0).clientResult s₁
     (readCombineBitsProg rca)⟩) ((Memory.spec 0).clientState s₁ (readCombineBitsProg rca))
 
-private theorem realizesBounded_pass3WriteInnerItem :
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`pass3WriteInnerItemProg`. -/
+theorem realizesBounded_pass3WriteInnerItem :
     RealizesBounded .exact pass3WriteInnerItemProg encode encode
       Pass3WriteInnerItemPre (fun _ _ => 0) := by
   realize [realizesBounded_buildNodeInnerEnvGen, realizesBounded_readCombineBits,
@@ -910,6 +971,23 @@ theorem pass3Sub_mm_in_tabs (P : TreeSchedule) :
     (Nat.le_add_right (elemTabOffOf P) _).trans <|
     (Nat.le_add_right (mmActOffOf P) _).trans (Nat.le_add_right (mmBufOffOf P) _)⟩
 
+/-- Preserve a `readBitsAt` slice inside `CoreRegion` `r` across a `coreView` modification between
+well-formed states when every bit of the slice lies outside `F.bits r`. -/
+theorem pass3Sub_read_fits {w base off k : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {F : StoreFootprint CoreRegion} {s s' : Memory.State} (r : CoreRegion)
+    (hwf : Memory.WellFormed w s) (hwf' : Memory.WellFormed w s')
+    (hmod : ModifiesStore F (coreView h w base s.mem) (coreView h w base s'.mem))
+    (hlo : coreStreamCut h r.toFin.val ≤ off)
+    (hhi : off + k ≤ coreStreamCut h (r.toFin.val + 1))
+    (hout : ∀ j < k, off + j - coreStreamCut h r.toFin.val ∉ F.bits r) :
+    readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w s'.mem =
+      readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w s.mem :=
+  readBitsAt_eq_of_coreModifies_of_fits (tot := layoutTotalBits h) h r hmod
+    (hwf.mem_fits _) (hwf'.mem_fits _) hlo hhi
+    (hhi.trans (coreStreamCut_le_layoutTotalBits h _))
+    (canonical_streamBase_add_eq (w := w) (base := base) h).le hout
+
 /-- Global bitstream offset and length alignment of `nodeSpanWith h .seeds` for inner `.payload`,
 leaf `.payload`, and leaf `.spillHdr` slots. -/
 theorem pass3Sub_node_spans_eq {w base : ℕ}
@@ -954,7 +1032,9 @@ theorem pass3Sub_node_spans_eq {w base : ℕ}
     rw [ite_eq_right (Nat.lt_irrefl _)]
     exact ⟨rfl, rfl⟩
 
-private theorem p3s_rootKQ_in_span {w base u₁ sc : ℕ}
+/-- Dense key and quotient slots `sc < fe.tableCap1` of root `u₁` lie inside
+`rootSpanWith h .seeds u₁ .keys` and `rootSpanWith h .seeds u₁ .quots`. -/
+theorem pass3Sub_rootKQ_in_span {w base u₁ sc : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
     (hsc : sc < (canonicalTreeLayout h w base).fe.tableCap1) :
     let P := canonicalSchedule h
@@ -1033,10 +1113,12 @@ private theorem p3s_rootLow_spec {w totalBits u₁ sc lv opMode val : ℕ} {pe :
         ⟨hr ▸ (hbd sc hsc).trans_le (Nat.pow_le_pow_right Nat.two_pos hpv.hval_w),
           hr ▸ hlo hop, ht⟩
 
-private theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : ℕ}
+/-- Paired safety and `Memory.FramedTriple` specification (`cost ≤ 22`) for
+`pass3WriteRootItemProg`, deriving `V ≤ 2 ^ w` and the canonical frontier bound from `hv`. -/
+theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : ℕ}
     {cnts : ℕ → ℕ} {vs : ℕ → ℕ → ℕ} {s : Memory.State}
     (hv : RootForestEnvValid w (layoutTotalBits h) V (canonicalTreeLayout h w base).fe s)
-    (hV : V < 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier) (hwf : Memory.WellFormed w s)
+    (hwf : Memory.WellFormed w s)
     (hu : u₁ < (canonicalTreeLayout h w base).fe.numRoots)
     (hrep : RootPoolRep (2 ^ (canonicalTreeLayout h w base).fe.valBits)
       (rootPoolEnv (canonicalTreeLayout h w base).fe) cnts vs s.mem)
@@ -1047,9 +1129,12 @@ private theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : �
     let fe := (canonicalTreeLayout h w base).fe
     let a : P3RootItemArgs := ⟨fe, u₁, sc, k, q, highV, valLowBitsOf h, opMode⟩
     Pass3WriteRootItemPre w a s ∧
-    Memory.FramedTriple w s (pass3WriteRootItemProg a) 22 (p3s_reg h w base) fun _ t =>
+    Memory.FramedTriple w s (pass3WriteRootItemProg a) 22
+      (Set.Ico fe.streamBase (fe.streamBase + packedWords (layoutTotalBits h) 1 w)) fun _ t =>
       Pass3SubRootEffect h w base u₁ sc k q val cnts vs s t := by
   intro fe a
+  have hV : V ≤ 2 ^ w := hv.pool.hV_vb.trans (Nat.pow_le_pow_right Nat.two_pos hv.pool.hval_w)
+  have hfr := (canonical_streamBase_add_eq (w := w) (base := base) h).symm.trans_le hv.frontier_le
   let hpv : RootPoolEnvValid w (layoutTotalBits h) (2 ^ fe.valBits) (rootPoolEnv fe) :=
     { hv.pool with hV_vb := le_rfl }
   have hu2 : u₁ < 2 * fe.numRoots := lt_rootPoolEnv_numRoots hu
@@ -1058,7 +1143,7 @@ private theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : �
   obtain ⟨rl, s₁, hr1, hs1, hft1, _, hrl_lt, hrl_m, hs1e⟩ :=
     (p3s_rootLow_spec (pe := rootPoolEnv fe) hpv hv.frontier_le hrep hu2 hsc hz hlo).exists_eq
   obtain ⟨hcp, hc_raw⟩ :=
-    combineVal_spec s (valLowBitsOf_le_w h hV.le) hrl_lt (hval.trans hV) hrl_m hhi
+    combineVal_spec s (valLowBitsOf_le_w h hV) hrl_lt (hval.trans_le hV) hrl_m hhi
   obtain ⟨rv, s₂, hr2, hs2, hft2, _, hrve, hs2e⟩ := hc_raw.exists_eq
   obtain ⟨_, s₃, _, hs3, hft3, hm₃, hwf₃, hfr₃, hk₃, hq₃, hoth₃, hdis₃⟩ :=
     (writeRootKeyQuot_framedTriple hv hwf hu hsc_tc hk
@@ -1069,7 +1154,7 @@ private theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : �
   have hkq4 (s' : ℕ) (hs' : s' < fe.tableCap1) :
       readRootKey fe s₄.mem u₁ s' = readRootKey fe s₃.mem u₁ s' ∧
       readRootQuot fe s₄.mem u₁ s' = readRootQuot fe s₃.mem u₁ s' := by
-    obtain ⟨⟨_, hk2⟩, ⟨_, hq2⟩⟩ := p3s_rootKQ_in_span (w := w) (base := base) (u₁ := u₁) h hs'
+    obtain ⟨⟨_, hk2⟩, ⟨_, hq2⟩⟩ := pass3Sub_rootKQ_in_span (w := w) (base := base) (u₁ := u₁) h hs'
     obtain ⟨_, _, _, _, h45, _⟩ := rootOff_le fe
     exact ⟨hdis₄ _ _ (.inl ((hk2.trans (rootSpanWith_fit h (.inl rfl) hu .keys)).trans h45)),
       hdis₄ _ _ (.inl ((hq2.trans (rootSpanWith_fit h (.inl rfl) hu .quots)).trans h45))⟩
@@ -1093,7 +1178,7 @@ private theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : �
         (hkq4 sc hsc_tc).2.trans hq₃, fun s' hs' hne =>
           ⟨(hkq4 s' hs').1.trans (hoth₃ u₁ hu s' hs' (.inr hne)).1,
             (hkq4 s' hs').2.trans (hoth₃ u₁ hu s' hs' (.inr hne)).2⟩⟩)
-    obtain ⟨⟨k1, k2⟩, ⟨q1, q2⟩⟩ := p3s_rootKQ_in_span (w := w) (base := base) (u₁ := u₁) h hsc_tc
+    obtain ⟨⟨k1, k2⟩, q1, q2⟩ := pass3Sub_rootKQ_in_span (w := w) (base := base) (u₁ := u₁) h hsc_tc
     have hw0 : 0 < w := Nat.lt_of_lt_of_le (Nat.zero_lt_succ 95) hv.w_ge
     refine coreModifies_of_stream_bits h (pass3SubRootFp h u₁) (hm₃.trans hm₄) hfr fun o _ hcb => ?_
     have sk := coreSpan_disj_of_cb h hcb (rootSpanWith h .seeds u₁ .keys)
@@ -1102,16 +1187,17 @@ private theorem pass3WriteRootItem_spec {w base u₁ sc k q highV opMode val : �
       (rootSpanWith_fit h (.inl rfl) hu .quots) fun _ hj => .inr (.inl ⟨rfl, hj⟩)
     have sv := coreSpan_disj_of_cb h hcb (rootPoolValSpan h) (rootPoolValSpan_fit h)
       fun _ hj => .inr (.inr ⟨rfl, hj⟩)
-    refine (hdis₄ o 1 (sv.imp (·.trans_eq (Nat.add_zero _))
-      fun hx => (Nat.add_le_add_right (Nat.le_add_right (rootPoolValOff fe) 0) _).trans hx)).trans
-      ?_
+    refine (hdis₄ o 1 (sv.imp (·.trans_eq (Nat.add_zero _)) fun hx =>
+      (Nat.add_le_add_right (Nat.le_add_right (rootPoolValOff fe) 0) _).trans hx)).trans ?_
     rw [hs3.symm.trans (clientState_writeRootKeyQuotGenProg fe u₁ sc k q s)]
     exact (readBitsAt_writeBitsAt_of_disjoint hw0 (sq.symm.imp q2.trans (·.trans q1)) _ _).trans
       (readBitsAt_writeBitsAt_of_disjoint hw0 (sk.symm.imp k2.trans (·.trans k1)) _ _)
 
-private theorem pass3WriteInnerItem_spec {w base j u sc k q highV opMode val : ℕ}
+/-- Paired safety and `Memory.FramedTriple` specification (`cost ≤ 64`) for
+`pass3WriteInnerItemProg` under the weak bounds `U ≤ 2 ^ w` and `V ≤ 2 ^ w`. -/
+theorem pass3WriteInnerItem_spec {w base j u sc k q highV opMode val : ℕ}
     {s : Memory.State}
-    (hU : U ≤ 2 ^ w) (hV : V < 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier)
+    (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier)
     (hwf : Memory.WellFormed w s)
     (hdesc : LevelDescTableRep (canonicalSchedule h) (canonicalLayoutOffsets (canonicalSchedule h))
       (canonicalTreeLayout h w base).mm.streamBase (canonicalTreeLayout h w base).dfs.descBaseOff
@@ -1129,15 +1215,16 @@ private theorem pass3WriteInnerItem_spec {w base j u sc k q highV opMode val : �
     let a : P3InnerItemArgs :=
       ⟨innerParamsOf tl, sub3ParamsOf tl, j, u, sc, k, q, highV, valLowBitsOf h, opMode⟩
     Pass3WriteInnerItemPre w a s ∧
-    Memory.FramedTriple w s (pass3WriteInnerItemProg a) 64 (p3s_reg h w base) fun _ t =>
+    Memory.FramedTriple w s (pass3WriteInnerItemProg a) 64
+      (Set.Ico tl.mm.streamBase (tl.mm.streamBase + packedWords (layoutTotalBits h) 1 w)) fun _ t =>
       Pass3SubInnerEffect h w base j u sc k q val s t := by
   intro tl a
   let ie := nodeInnerTableEnv h w tl.mm.streamBase j u
   have hctx := canonical_preForest_ctx h hU
-  obtain ⟨_, hfit_tb, _⟩ := fits_layoutTotalBits_and_space h hU hV.le
+  obtain ⟨_, hfit_tb, _⟩ := fits_layoutTotalBits_and_space h hU hV
   have hfr_tb := (canonical_streamBase_add_eq (w := w) (base := base) h).trans_le hfr
   obtain ⟨hbd_p, hbd_raw, hm_wth, hp_tb⟩ :=
-    buildNodeInnerEnv_raw_spec hU hV.le (canonical_forest_frontier hfr) hdesc h2 hlt ⟨u, hu⟩
+    buildNodeInnerEnv_raw_spec hU hV (canonical_forest_frontier hfr) hdesc h2 hlt ⟨u, hu⟩
   obtain ⟨rie, s₁, hbr, hbs, hb_ft, _, hrie, hs₁e⟩ := hbd_raw.exists_eq
   have hp_tb' : ie.payloadBitOff + innerPayloadBits ie < layoutTotalBits h := hp_tb
   have hm_lt : ie.cap * (ie.idBits + 4) < w :=
@@ -1146,7 +1233,7 @@ private theorem pass3WriteInnerItem_spec {w base j u sc k q highV opMode val : �
   have h2q := (two_mul_quotUniv_lt_univ h (by omega) hlt.le).trans_le hU
   have hq_w : ie.quotBits ≤ w := Nat.clog_le_of_le_pow (by omega)
   have hv_w : ie.valBits ≤ w :=
-    Nat.clog_le_of_le_pow ((canonicalSchedule_valBound h).trans_le hV.le)
+    Nat.clog_le_of_le_pow ((canonicalSchedule_valBound h).trans_le hV)
   have hm_pay : ie.metaBitOff + innerMetaBits ie < payloadBaseOffOf h :=
     (hm_wth.trans hctx.wth_lt_fbo).trans_le (Nat.le_add_right _ _)
   have hpay_le : payloadBaseOffOf h ≤ ie.payloadBitOff :=
@@ -1158,7 +1245,7 @@ private theorem pass3WriteInnerItem_spec {w base j u sc k q highV opMode val : �
   have htb_lt : layoutTotalBits h < 2 ^ w := hfit_tb
   obtain ⟨hrc_p, hrc_raw⟩ := readCombineBits_spec (sb := ie.streamBase)
     (off := ie.payloadBitOff + sc * (ie.quotBits + ie.valBits) + ie.quotBits) hctx.w_pos
-    (valLowBitsOf_le_w h hV.le) (by omega) hfr_tb (hval.trans hV) hhi hz hlo
+    (valLowBitsOf_le_w h hV) (by omega) hfr_tb (hval.trans_le hV) hhi hz hlo
   obtain ⟨rv, s₂, hrr, hrs, hrc_ft, _, hrve, hs₂e⟩ := hrc_raw.exists_eq
   have hval_p : val < 2 ^ ie.valBits :=
     (hval.trans_eq (canonicalSchedule_valBound h).symm).trans_le (Nat.le_pow_clog Nat.one_lt_two _)
@@ -1523,7 +1610,7 @@ private theorem pass3SubStep_spec {k : ℕ} {s : Memory.State}
       ⟨hlc, hv', hk0, hcard, hmem, hin, hsc⟩ | hlc
   · obtain ⟨hf0, hf2, hf5, hfz⟩ := ctx.item_fields ⟨k, hk⟩ (hlc.le.trans (Nat.one_le_of_lt hd2))
     obtain ⟨vs, hrep, hlo, hstep⟩ := rules.on_root ⟨k, hk⟩ s hinv hlc hℓ1
-    obtain ⟨hp, hft⟩ := pass3WriteRootItem_spec hv ctx.val_lt hfr hwf_s (ctx.root_lt hℓ1) hrep
+    obtain ⟨hp, hft⟩ := pass3WriteRootItem_spec hv hwf_s (ctx.root_lt hℓ1) hrep
       (hsc.trans_le (ctx.c1_le hℓ1)) (hlc ▸ hf0) (hlc ▸ hf2) (valOf ⟨k, hk⟩).isLt hf5 hfz hlo
     rw [ite_eq_left hlc]
     exact ⟨⟨fun _ => hp, fun hx => (hx hlc).elim, fun hx => (hx hlc).elim⟩,
@@ -1531,7 +1618,7 @@ private theorem pass3SubStep_spec {k : ℕ} {s : Memory.State}
   · have ⟨h2, hlt'⟩ : 2 ≤ lc ∧ lc < P.depth := ⟨h2₀, hlt⟩
     obtain ⟨hf0, hf2, hf5, hfz⟩ := ctx.item_fields ⟨k, hk⟩ hlt.le
     obtain ⟨hlo, hstep⟩ := rules.on_inner ⟨k, hk⟩ s hinv h2 hlt hsc hv' hin
-    obtain ⟨hp, hft⟩ := pass3WriteInnerItem_spec ctx.univ_le ctx.val_lt hfr hwf_s hdesc_s
+    obtain ⟨hp, hft⟩ := pass3WriteInnerItem_spec ctx.univ_le ctx.val_lt.le hfr hwf_s hdesc_s
       h2 hlt hv' hsc hf0 hf2 (valOf ⟨k, hk⟩).isLt hf5 hfz hlo
     rw [ite_eq_right (by omega), ite_eq_left hlt']
     exact ⟨⟨fun _ => by omega, fun _ _ => hp, fun _ _ => by omega⟩,

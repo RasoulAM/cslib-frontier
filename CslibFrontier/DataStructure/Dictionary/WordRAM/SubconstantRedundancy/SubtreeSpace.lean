@@ -41,8 +41,9 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
 * `leaf_header_div_eq_subset`: identifies the quotient of a leaf node's packed minimap header by
   `leafSpillRadix P ^ leafN P` with the `subsetEquiv` rank of `ln.dom`.
 * `clmulRep_core_iff`, `innerTableRep_core_iff`, `waitRep_core_iff`, `splitLeafRep_core_iff`,
-  `sharedRootPoolRep_core_iff`, `rootNodeRep_core_iff`, `rootStorageRep_core_iff`: component
-  equivalences between flat canonical predicates and projected `coreLayout` views.
+  `sharedRootPoolRep_core_iff`, `extractBTreeSlice_core_eq`, `rootNodeRep_core_iff`,
+  `rootStorageRep_core_iff`: component equivalences and root B+-tree slice extraction identity
+  between flat canonical predicates and projected `coreLayout` views.
 * `rootForestPot_congr`: `rootForestPot` invariance under equal `toBits` views of the `rootMeta`
   and `rootPoolDir` ports (requiring only `U ≤ 2 ^ w`).
 * `treeMemRep_iff_treeStoreRep`: full equivalence between `Layout.TreeMemRep` and `TreeStoreRep`
@@ -600,7 +601,9 @@ theorem sharedRootPoolRep_core_iff {w fr base : ℕ}
       ((rootPoolRep_transfer e0 em rfl rfl rfl rfl (fun _ _ => rfl) hd_0m hv_0m hr).congr
         (fun i hi => (hdir i hi).symm) (fun p hp => (hval p hp).symm))⟩
 
-private theorem extractBTreeSlice_core_eq {w fr base : ℕ}
+/-- Extracting root `u₁`'s B+-tree slice from its projected `rootSpanWith h .seeds u₁.val .btree`
+view equals extracting it directly from flat memory under `U ≤ 2 ^ w`. -/
+theorem extractBTreeSlice_core_eq {w fr base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     (hfr : base + totalSpaceWords h w ≤ fr) (u₁ : Fin ((canonicalSchedule h).numNodes 1))
     (mem : ℕ → ℕ) :

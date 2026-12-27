@@ -14,7 +14,8 @@ import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.RadixRun
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
-import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.HarvestCommon
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Query
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Base
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Pass1Levels
 
 /-!
@@ -156,8 +157,8 @@ private theorem pass1_modifiesStore {U V n R p_min q_min p_max q_max w base lvl0
       ((coreLayout h w base).get (ofMemStore w fr s₀.mem))
       ((coreLayout h w base).get (ofMemStore w fr s'.mem)) := by
   let P := canonicalSchedule h
-  refine SubtreePrePass.coreModifies_of_scratch_stream_bits h (pass1Footprint h lvl0 u₀)
-    (fun _ => trivial) hmod hfr fun o _ hcb => hout o 1 (fun j h2 hj h0j => ?_) (fun r hr => ?_) ?_
+  refine coreModifies_of_scratch_stream_bits h (pass1Footprint h lvl0 u₀) (fun _ => Set.mem_univ _)
+    hmod hfr fun o _ hcb => hout o 1 (fun j h2 hj h0j => ?_) (fun r hr => ?_) ?_
   · let b := subtreeBase P lvl0 u₀.val j
     let c := subtreeCount P lvl0 j
     let st := nodeWaitSliceBits P j

@@ -50,8 +50,8 @@ subsequent `RootPool` layers.
 
 ## Main results
 
-* `RootPoolRep.congr`, `poolSlotOf_spec`: bitstream-slice congruence and slot-resolution injectivity
-  for `RootPoolRep`.
+* `RootPoolRep.rebound`, `RootPoolRep.congr`, `poolSlotOf_spec`: value-bound relabeling,
+  bitstream-slice congruence, and slot-resolution injectivity for `RootPoolRep`.
 * `RootPoolRep.slabCnt_lt_maxRootSlabs`, `RootPoolRep.sUsed_lt_maxPoolSlabs`: derived per-root and
   global active slab-count bounds under `RootPoolRep`.
 * `rootPool_coord_fit`, `dirRootTailPosIdx_inj`, `rootPool_dirFields_lt_pow`, `rootPool_two_lt_pow`,
@@ -437,6 +437,16 @@ theorem RootPoolRep.sUsed_lt_maxPoolSlabs {V : ℕ} {e : RootPoolEnv} {counts : 
     have ⟨_, _, h2K, _⟩ := hrep.root_bounds _ (hrep.slab_bwd 0 hpos).1
     lt_div_max_succ le_rfl (by omega)
       ((Nat.le_add_right _ _).trans (hrep.st_eq.trans_le hrep.sum_le))
+
+/-- Change the logical value upper bound of `RootPoolRep` from `V` to `V'` whenever every active
+slot value in every bucket `u < e.numRoots` lies strictly below `V'`. -/
+theorem RootPoolRep.rebound {V V' : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
+    {vals : ℕ → ℕ → ℕ} {mem : ℕ → ℕ} (hrep : RootPoolRep V e counts vals mem)
+    (hbd : ∀ u < e.numRoots, ∀ i < counts u, vals u i < V') :
+    RootPoolRep V' e counts vals mem :=
+  { hrep with root_bounds := fun u hu =>
+      let ⟨h1, h2, h3, _⟩ := hrep.root_bounds u hu
+      ⟨h1, h2, h3, hbd u hu⟩ }
 
 private theorem rootPoolRep_of_dir_congr {V : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
     {vals vals' : ℕ → ℕ → ℕ} {mem mem' : ℕ → ℕ} (hrep : RootPoolRep V e counts vals mem)

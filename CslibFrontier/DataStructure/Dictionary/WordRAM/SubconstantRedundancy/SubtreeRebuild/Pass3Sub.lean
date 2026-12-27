@@ -203,22 +203,6 @@ private def P3OtherNodes (h : ValidRegime U V n R p_min q_min p_max q_max) (w ba
       o + wd ≤ leafSlotsBitOff tl.leafStageEnv tl.sp.memBits u' + leafN P * tl.sp.memBits →
       readBitsAt tl.mm.streamBase o wd w t.mem = readBitsAt tl.mm.streamBase o wd w s.mem)
 
-private theorem p3s_read_fits {w base off k : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max)
-    {F : StoreFootprint CoreRegion} {s s' : Memory.State} (r : CoreRegion)
-    (hwf : Memory.WellFormed w s) (hwf' : Memory.WellFormed w s')
-    (hmod : ModifiesStore F (coreView h w base s.mem) (coreView h w base s'.mem))
-    (hlo : coreStreamCut h r.toFin.val ≤ off)
-    (hhi : off + k ≤ coreStreamCut h (r.toFin.val + 1))
-    (hout : ∀ j < k, off + j - coreStreamCut h r.toFin.val ∉ F.bits r) :
-    readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w s'.mem =
-      readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w s.mem :=
-  readBitsAt_eq_of_coreModifies_of_fits (tot := layoutTotalBits h) h r hmod
-    (hwf.mem_fits _) (hwf'.mem_fits _) hlo hhi
-    (hhi.trans ((coreStreamCut_mono h (show r.toFin.val + 1 ≤ 27 from r.toFin.isLt)).trans
-      (Nat.sub_le _ 1)))
-    (canonical_streamBase_add_eq (w := w) (base := base) h).le hout
-
 private theorem p3s_read_in_nodeSpan {w base ℓ u off k : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
     {F : StoreFootprint CoreRegion} {s s' : Memory.State}
@@ -234,7 +218,7 @@ private theorem p3s_read_in_nodeSpan {w base ℓ u off k : ℕ}
       i ∉ F.bits (nodeSpanWith h .seeds ℓ u f).port) :
     readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w s'.mem =
       readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w s.mem :=
-  p3s_read_fits h (nodeSpanWith h .seeds ℓ u f).port hwf hwf' hmod
+  pass3Sub_read_fits h (nodeSpanWith h .seeds ℓ u f).port hwf hwf' hmod
     ((Nat.le_add_right _ _).trans hlo)
     (hhi.trans (nodeSpanWith_fit h (.inl rfl) h2 hℓ hu f))
     fun j hj => hout _ ⟨by omega, by omega⟩
@@ -349,7 +333,7 @@ private theorem p3s_subFp_keep_static {w base ℓ₀ u₁ : ℕ}
   obtain ⟨hd_lo, hd_hi⟩ := desc_in_tabs P
   obtain ⟨hm_lo, hm_hi⟩ := pass3Sub_mm_in_tabs P
   have htab (o wd : ℕ) (h1 : schemeBitOffOf P ≤ o) (h2 : o + wd ≤ seedRegionOffOf P) :=
-    p3s_read_fits h .tabs hwf₀ hwf hmod h1 h2 fun _ _ => p3s_subFp_port_empty h (.inl rfl) _
+    pass3Sub_read_fits h .tabs hwf₀ hwf hmod h1 h2 fun _ _ => p3s_subFp_port_empty h (.inl rfl) _
   refine ⟨hdesc.congr fun o h1 h2 => htab o _ (hd_lo.trans h1) (h2.trans hd_hi),
     hmm.congr fun o wd h1 h2 =>
       htab o wd (hm_lo.trans h1) (h2.trans (hm_hi.trans ((Nat.le_add_right _ _).trans hd_hi))),
@@ -360,7 +344,7 @@ private theorem p3s_subFp_keep_static {w base ℓ₀ u₁ : ℕ}
       dsimp only [itemDoneBitOff, canonicalItemBuf, P] at hw ⊢
       rw [Nat.succ_mul] at hw
       omega
-    exact p3s_read_fits h .items hwf₀ hwf hmod ((Nat.le_add_right _ _).trans h1)
+    exact pass3Sub_read_fits h .items hwf₀ hwf hmod ((Nat.le_add_right _ _).trans h1)
       (h2.trans hend) fun _ _ => p3s_subFp_port_empty h (.inr (.inl rfl)) _
   · obtain ⟨ho, hl⟩ := nodeSpan_leaf_nodeMeta_eq h .seeds w base v
     refine p3s_read_in_nodeSpan h hwf₀ hwf hmod P.two_le_depth le_rfl v.isLt .nodeMeta
@@ -395,7 +379,7 @@ private theorem p3s_subFp_pots {w base ℓ₀ u₁ : ℕ}
   have hdir (o : ℕ) (h1 : rootPoolOff fe ≤ o) (h2 : o + fe.ptrBits ≤ rootPoolValOff fe) :
       readBitsAt fe.streamBase o fe.ptrBits fe.w t.mem =
         readBitsAt fe.streamBase o fe.ptrBits fe.w s₀.mem :=
-    p3s_read_fits h .rootPoolDir hwf₀ hwf hmod h1 h2
+    pass3Sub_read_fits h .rootPoolDir hwf₀ hwf hmod h1 h2
       fun _ _ => p3s_subFp_port_empty h (.inr (.inr rfl)) _
   refine ⟨rootForestPot_eq_of_hdr_dir (fun o h1 h2 => ?_) hdir,
     fun _ => Finset.sum_congr rfl fun u hu => congrArg (rootSlabPot _ _) <|
@@ -403,7 +387,7 @@ private theorem p3s_subFp_pots {w base ℓ₀ u₁ : ℕ}
         rootPoolValOff fe from (Nat.add_assoc _ _ _).le.trans (Nat.add_le_add_left
           (Cslib.Tactic.StrideOmega.mul_add_le_of_lt
             ((Nat.add_lt_add_left (Finset.mem_range.mp hu) 2).trans_le h2n)) _))⟩
-  refine p3s_read_fits h .rootMeta hwf₀ hwf hmod h1 (h2.trans (h12.trans (h23.trans h34)))
+  refine pass3Sub_read_fits h .rootMeta hwf₀ hwf hmod h1 (h2.trans (h12.trans (h23.trans h34)))
     fun j hj hm => ?_
   have hlt : o + j - coreStreamCut h CoreRegion.rootMeta.toFin.val < rootSlicesOff fe0 := by
     change forestBitOffOf (canonicalSchedule h) ≤ o at h1

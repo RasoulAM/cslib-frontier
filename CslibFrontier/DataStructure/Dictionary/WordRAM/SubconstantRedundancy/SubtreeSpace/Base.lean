@@ -51,9 +51,10 @@ and alternate seed banks share one disjointness proof.
 
 * `rootPoolVal_add_eq`, `rootOff_shift`: `payloadBaseOffOf` endpoint of `rootPoolValSpan` and
   translation of canonical root-forest section offsets from `forestBitOff = 0`.
-* `nodeSpanWith_disjoint`, `nodeSpanWith_fit`, `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
+* `nodeSpanWith_disjoint`, `rootSpanWith_disjoint`, `rootSpan_disj_nodeSpan`, `nodeSpanWith_fit`,
+  `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
   `nodeSpan_leaf_nodeMeta_eq`, `offSpine_disj_subtree`: pairwise disjointness of distinct node
-  slots sharing a `CoreRegion`, region containment for every node and
+  and level-1 root slots sharing a `CoreRegion`, region containment for every node and
   level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner and leaf
   `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted along
   `subtreeLayoutWith`.
@@ -508,7 +509,8 @@ private theorem rootMeta_slot_bounds (h : ValidRegime U V n R p_min q_min p_max 
   dsimp only [rootPoolOff, rootQuotArrOff, rootKeyArrOff, rootSlicesOff, rootHdrBits]
   exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem rootSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Distinct level-1 root slots sharing a `CoreRegion` have disjoint bit intervals. -/
+theorem rootSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
     {sp : CoreRegion} (hsp : sp = .seeds ∨ sp = .altSeeds)
     {u₁ u₂ : ℕ} {f₁ f₂ : RootSlot}
     (hu₁ : u₁ < (canonicalSchedule h).numNodes 1) (hu₂ : u₂ < (canonicalSchedule h).numNodes 1)
@@ -532,7 +534,9 @@ private theorem rootSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max
        exact ico_disj_of_sep (by omega))
     | (rcases hsp with rfl | rfl <;> dsimp only [rootSpanWith] at hp <;> cases hp)
 
-private theorem rootSpan_disj_nodeSpan (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Any level-1 root slot and any non-root node slot (`2 ≤ ℓ ≤ depth`) sharing a `CoreRegion` have
+disjoint bit intervals. -/
+theorem rootSpan_disj_nodeSpan (h : ValidRegime U V n R p_min q_min p_max q_max)
     {sp : CoreRegion} (hsp : sp = .seeds ∨ sp = .altSeeds)
     {u₁ ℓ u : ℕ} {fr : RootSlot} {fn : NodeSlot}
     (hu₁ : u₁ < (canonicalSchedule h).numNodes 1)

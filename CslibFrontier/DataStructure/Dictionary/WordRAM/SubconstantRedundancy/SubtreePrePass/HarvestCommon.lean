@@ -48,7 +48,7 @@ reusable loop-prefix invariant, and upward coordinate step-and-emit primitive
   `HarvestedRecOk.congr_below_leaf`: width/layout bounds, canonical root/inner slot-offset
   decoding, and below-leaf record transport.
 * `ItemWindowFrame.to_agreesStatic`, `ItemWindowFrame.snoc_emit`,
-  `coreModifies_of_scratch_stream_bits`, `ItemWindowFrame.to_coreModifies`,
+  `ItemWindowFrame.to_coreModifies`,
   `harvestFootprint_preserves_pool`, `harvestFootprint_preserves_rootSubtree`,
   `harvestFootprint_preserves_pot`, `rootSubtree_focus_at`: `CoreRegion` lifting (leaving `.clmul`,
   `.guard`, `.bridgeSeed`, and `.altSeeds` intact), preservation of `SharedRootPoolRep` (arbitrary
@@ -455,66 +455,6 @@ theorem ItemWindowFrame.snoc_emit {w base e₀ e : ℕ} {m₀ m m' : ℕ → ℕ
 @[expose] def harvestFootprint (valBits : Set ℕ) : StoreFootprint CoreRegion where
   bits | .scratch | .items => Set.univ | .valStore => valBits | _ => ∅
   resize := ∅
-
-/-- Lift a scratch-plus-bitstream `Memory.Modifies` bound and single-bit bitstream preservation into
-`ModifiesStore ⟨G.bits, ∅⟩` on `coreLayout`, dropping `.clmul` and `.guard`. -/
-theorem coreModifies_of_scratch_stream_bits {w fr base tot : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) (G : StoreFootprint CoreRegion)
-    {s s' : Memory.State} (hscr : ∀ j, j ∈ G.bits .scratch)
-    (hmod : Memory.Modifies (Set.Ico base (base + scratchWords (canonicalSchedule h) w) ∪
-      Set.Ico (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
-        (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w +
-          packedWords tot 1 w)) s s')
-    (hfr : fr ≤ s.frontier)
-    (hbits : ∀ o < packedWords tot 1 w * w,
-      (∀ (r : CoreRegion) {a b : ℕ}, coreStreamCut h r.toFin.val ≤ a →
-        b ≤ coreStreamCut h (r.toFin.val + 1) →
-        (∀ j, a ≤ coreStreamCut h r.toFin.val + j →
-          coreStreamCut h r.toFin.val + j < b → j ∈ G.bits r) → o + 1 ≤ a ∨ b ≤ o) →
-      readBitsAt (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
-        o 1 w s'.mem =
-      readBitsAt (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
-        o 1 w s.mem) :
-    ModifiesStore ⟨G.bits, ∅⟩ ((coreLayout h w base).get (ofMemStore w fr s.mem))
-      ((coreLayout h w base).get (ofMemStore w fr s'.mem)) := by
-  let P := canonicalSchedule h
-  let L := coreLayout h w base
-  let mMid (a : ℕ) := if base ≤ a ∧ a < base + scratchWords P w then s'.mem a else s.mem a
-  have h1 : ModifiesStore ⟨G.bits, ∅⟩
-      (L.get (ofMemStore w fr s.mem)) (L.get (ofMemStore w fr mMid)) :=
-    L.modifies_get_of_bits G fun k j hj hp hjG => by
-      have hw : 0 < w := Nat.pos_of_mul_pos_left (Nat.zero_lt_of_lt hp)
-      set p := (L.span k).off + j
-      have hlt := Nat.mod_lt p hw
-      have hdm : p / w * w + p % w = p := by rw [Nat.mul_comm, Nat.div_add_mod]
-      have hnot : ¬ (base ≤ p / w ∧ p / w < base + scratchWords P w) := fun ⟨hlo, hhi⟩ => by
-        refine Set.disjoint_left.mp (L.disjoint .scratch k (fun he => hjG (he ▸ hscr j)) rfl) ?_
-          ⟨Nat.le_add_right _ _, Nat.add_lt_add_left hj _⟩
-        have hoff : (L.span .scratch).off = base * w := by
-          simp only [L, coreLayout, BitLayout.ofPrefix, CoreRegion.toFin, Fin.val_zero,
-            List.take_zero, List.sum_nil, Nat.add_zero]
-        have hm1 := Nat.mul_le_mul_right w hlo
-        have hm2 := mul_add_le_of_lt (s := w) hhi
-        rw [Nat.add_mul] at hm2
-        change (L.span .scratch).off ≤ p ∧ p < (L.span .scratch).off + scratchWords P w * w
-        omega
-      have hp_eq : p = (0 + p / w) * w + p % w := by rw [Nat.zero_add, hdm]
-      have hfr_p : (0 + p / w) * w + p % w + 1 ≤ fr * w := by omega
-      rw [hp_eq, readBits_ofMem_eq_readBitSlice mMid hlt hw hfr_p,
-        readBits_ofMem_eq_readBitSlice s.mem hlt hw hfr_p]
-      dsimp only [readBitSlice]
-      rw [Nat.min_eq_left (by omega : 1 ≤ w - p % w), Nat.sub_self 1, Nat.pow_zero, Nat.sub_self 1,
-        Nat.and_zero, Nat.and_zero, Nat.zero_shiftLeft, Nat.xor_zero, Nat.xor_zero, Nat.zero_add,
-        show mMid (p / w) = s.mem (p / w) from ite_eq_right hnot]
-  have hmid : Memory.Modifies (Set.Ico (base + scratchWords P w + clmulWords P w)
-      (base + scratchWords P w + clmulWords P w + packedWords tot 1 w)) ⟨mMid, s.frontier⟩ s' :=
-    ⟨hmod.1, fun a ha haS => if hsc : base ≤ a ∧ a < base + scratchWords P w
-      then (ite_eq_left hsc).symm
-      else (hmod.2 a ha fun hu => hu.elim hsc haS).trans (ite_eq_right hsc).symm⟩
-  exact h1.trans (coreModifies_of_stream_bits h G hmid hfr fun o ho hout =>
-    (hbits o ho hout).trans (readBitsAt_congr_ge fun a ha =>
-      (ite_eq_right fun hsc : base ≤ a ∧ a < base + scratchWords P w =>
-        Nat.not_le.mpr (hsc.2.trans_le (Nat.le_add_right _ _)) ha).symm))
 
 /-- Lift `ItemWindowFrame` and `Memory.Modifies (queryModSet h w base)` to `harvestFootprint ∅`. -/
 theorem ItemWindowFrame.to_coreModifies {w fr base e₀ e₁ : ℕ} {s₀ s' : Memory.State}

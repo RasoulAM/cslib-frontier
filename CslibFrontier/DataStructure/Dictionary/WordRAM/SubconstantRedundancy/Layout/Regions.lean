@@ -54,8 +54,10 @@ slot-code decoding targets a single region.
   and of every bitstream region with `2 ≤ r.toFin.val < 26`.
 * `readBits_core_stream`: evaluates `AddressSpace.readBits` on any projected `coreStreamCut` region
   (`k ≤ w`) as `readBitsAt` from `sb` (non-empty slices force `2 ≤ r.toFin.val < 26`).
-* `coreModifies_of_stream_bits`, `coreModifies_of_readBitsAt`: lift flat `Memory.Modifies` on
-  `[sb, sb + packedWords tot 1 w)` (or pure single-bit `readBitsAt` preservation when non-stream
+* `coreModifies_of_stream_bits`, `coreModifies_of_scratch_stream_bits`,
+  `coreModifies_of_readBitsAt`: lift flat `Memory.Modifies` on
+  `[sb, sb + packedWords tot 1 w)` (optionally unioned with the scratch block
+  `[base, base + scratchWords P w)`, or pure single-bit `readBitsAt` preservation when non-stream
   regions lie in `G`) into `ModifiesStore` on `coreLayout`, without requiring word boundedness.
 * `readBitsAt_eq_of_coreModifies`, `readBitsAt_eq_of_coreModifies_of_fits`: recover `readBitsAt`
   equality inside one `coreStreamCut` region from `ModifiesStore` on `coreLayout` (for `k ≤ w`, and
@@ -427,6 +429,67 @@ theorem coreModifies_of_stream_bits {w fr base tot : ℕ}
   · rw [show (L.span r).len = _ from hlen]
     omega
   · rw [show (L.span r).off = _ from hoff, Nat.add_assoc _ (coreStreamCut h r.toFin.val), he]
+
+/-- Lift a scratch-plus-bitstream `Memory.Modifies` bound and single-bit bitstream preservation into
+`ModifiesStore ⟨G.bits, ∅⟩` on `coreLayout`, dropping `.clmul` and `.guard`. -/
+theorem coreModifies_of_scratch_stream_bits {w fr base tot : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (G : StoreFootprint CoreRegion)
+    {s s' : Memory.State} (hscr : ∀ j, j ∈ G.bits .scratch)
+    (hmod : Memory.Modifies (Set.Ico base (base + scratchWords (canonicalSchedule h) w) ∪
+      Set.Ico (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w +
+          packedWords tot 1 w)) s s')
+    (hfr : fr ≤ s.frontier)
+    (hbits : ∀ o < packedWords tot 1 w * w,
+      (∀ (r : CoreRegion) {a b : ℕ}, coreStreamCut h r.toFin.val ≤ a →
+        b ≤ coreStreamCut h (r.toFin.val + 1) →
+        (∀ j, a ≤ coreStreamCut h r.toFin.val + j →
+          coreStreamCut h r.toFin.val + j < b → j ∈ G.bits r) → o + 1 ≤ a ∨ b ≤ o) →
+      readBitsAt (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        o 1 w s'.mem =
+      readBitsAt (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        o 1 w s.mem) :
+    ModifiesStore ⟨G.bits, ∅⟩ ((coreLayout h w base).get (ofMemStore w fr s.mem))
+      ((coreLayout h w base).get (ofMemStore w fr s'.mem)) := by
+  let P := canonicalSchedule h
+  let L := coreLayout h w base
+  let mMid (a : ℕ) := if base ≤ a ∧ a < base + scratchWords P w then s'.mem a else s.mem a
+  have h1 : ModifiesStore ⟨G.bits, ∅⟩
+      (L.get (ofMemStore w fr s.mem)) (L.get (ofMemStore w fr mMid)) :=
+    L.modifies_get_of_bits G fun k j hj hp hjG => by
+      have hw : 0 < w := Nat.pos_of_mul_pos_left (Nat.zero_lt_of_lt hp)
+      set p := (L.span k).off + j
+      have hlt := Nat.mod_lt p hw
+      have hdm : p / w * w + p % w = p := by rw [Nat.mul_comm, Nat.div_add_mod]
+      have hnot : ¬ (base ≤ p / w ∧ p / w < base + scratchWords P w) := fun ⟨hlo, hhi⟩ => by
+        refine Set.disjoint_left.mp (L.disjoint .scratch k (fun he => hjG (he ▸ hscr j)) rfl) ?_
+          ⟨Nat.le_add_right _ _, Nat.add_lt_add_left hj _⟩
+        have hoff : (L.span .scratch).off = base * w := by
+          simp only [L, coreLayout, BitLayout.ofPrefix, CoreRegion.toFin, Fin.val_zero,
+            List.take_zero, List.sum_nil, Nat.add_zero]
+        have hm1 := Nat.mul_le_mul_right w hlo
+        have hm2 : (p / w + 1) * w ≤ (base + scratchWords P w) * w :=
+          Nat.mul_le_mul_right w hhi
+        rw [Nat.add_mul, Nat.one_mul, Nat.add_mul] at hm2
+        change (L.span .scratch).off ≤ p ∧ p < (L.span .scratch).off + scratchWords P w * w
+        omega
+      have hp_eq : p = (0 + p / w) * w + p % w := by rw [Nat.zero_add, hdm]
+      have hfr_p : (0 + p / w) * w + p % w + 1 ≤ fr * w := by omega
+      rw [hp_eq, readBits_ofMem_eq_readBitSlice mMid hlt hw hfr_p,
+        readBits_ofMem_eq_readBitSlice s.mem hlt hw hfr_p]
+      dsimp only [readBitSlice]
+      rw [Nat.min_eq_left (by omega : 1 ≤ w - p % w), Nat.sub_self 1, Nat.pow_zero, Nat.sub_self 1,
+        Nat.and_zero, Nat.and_zero, Nat.zero_shiftLeft, Nat.xor_zero, Nat.xor_zero, Nat.zero_add,
+        show mMid (p / w) = s.mem (p / w) from ite_eq_right hnot]
+  have hmid : Memory.Modifies (Set.Ico (base + scratchWords P w + clmulWords P w)
+      (base + scratchWords P w + clmulWords P w + packedWords tot 1 w)) ⟨mMid, s.frontier⟩ s' :=
+    ⟨hmod.1, fun a ha haS => if hsc : base ≤ a ∧ a < base + scratchWords P w
+      then (ite_eq_left hsc).symm
+      else (hmod.2 a ha fun hu => hu.elim hsc haS).trans (ite_eq_right hsc).symm⟩
+  exact h1.trans (coreModifies_of_stream_bits h G hmid hfr fun o ho hout =>
+    (hbits o ho hout).trans (readBitsAt_congr_ge fun a ha =>
+      (ite_eq_right fun hsc : base ≤ a ∧ a < base + scratchWords P w =>
+        Nat.not_le.mpr (hsc.2.trans_le (Nat.le_add_right _ _)) ha).symm))
 
 /-- Reading `k ≤ w` bits inside a projected `coreStreamCut` region `r` recovers `readBitsAt` from
 `sb` whenever `base + totalSpaceWords h w ≤ fr`. Non-empty (`0 < k`) slices force
