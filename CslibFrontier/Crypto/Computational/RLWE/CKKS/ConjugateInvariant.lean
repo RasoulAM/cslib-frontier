@@ -86,7 +86,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.ciMulRescale`, `Cslib.Crypto.RLWE.CKKS.ciRotate`,
   `Cslib.Crypto.RLWE.CKKS.stdToCI`, `Cslib.Crypto.RLWE.CKKS.stdToCIHalf`: computable compact
   homomorphic operations and ring-switching conversions, with
-  `Cslib.Crypto.RLWE.CKKS.ciToRLWE_ciAdd` and `Cslib.Crypto.RLWE.CKKS.ciToRLWE_ciSub`.
+  `Cslib.Crypto.RLWE.CKKS.ciDecomp_apply`, `Cslib.Crypto.RLWE.CKKS.ciToRLWE_ciAdd`, and
+  `Cslib.Crypto.RLWE.CKKS.ciToRLWE_ciSub`.
 
 ## Main results
 
@@ -99,8 +100,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.isConjInvariant_iff_embedInt_im_eq_zero`,
   `Cslib.Crypto.RLWE.CKKS.abs_embedInt_ciEncode_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.abs_ciDecode_ciEncode_sub_le`.
-* `Cslib.Crypto.RLWE.CKKS.ciDecomp_apply`,
-  `Cslib.Crypto.RLWE.CKKS.ciDecomp_abs_le`,
+* `Cslib.Crypto.RLWE.CKKS.ciDecomp_abs_le`,
   `Cslib.Crypto.RLWE.CKKS.ciDecomp_recompose`.
 * `Cslib.Crypto.RLWE.CKKS.ciAdd_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ciRescale_phase_and_error_le`,
@@ -1154,9 +1154,8 @@ theorem ciMulRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (b ℓ B_ksk B
   have hci := isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne'
   have hmid := ciPack_coeffs_mid (R := ZMod q) (Nat.two_pow_pos m).ne'
   have hsc := isConjInvariant_castPoly (q := q) (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
-  have hsm : sQ.coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 := by
-    change (Int.castRingHom (ZMod q)) ((ciPack (2 ^ m) s).coeffs ⟨2 ^ m, by omega⟩) = 0
-    rw [ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s, map_zero]
+  have hsm : sQ.coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 := (congrArg (Int.castRingHom (ZMod q))
+    (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s)).trans (Int.castRingHom (ZMod q)).map_zero
   let t := tensorMul (ciToRLWE ct₁) (ciToRLWE ct₂)
   let u := ciDecomp b ℓ (ciUnpack (2 ^ m) t.c2)
   let rel : Ciphertext (2 ^ (m + 1)) q :=
@@ -1169,10 +1168,9 @@ theorem ciMulRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (b ℓ B_ksk B
   have hrel_ph : (ciToRLWE relCI).phase sQ = castPoly (q := q) (v₁ * v₂ + u ⬝ᵥ e_rlk) := by
     have htp := phase_tensorMul sQ (ciToRLWE ct₁) (ciToRLWE ct₂)
     rw [hph₁, hph₂, ← map_mul] at htp
-    rw [show ciToRLWE relCI = rel from
-      ciToRLWE_unpack_relin ct₁ ct₂ rlk u hkm_ci hkb_ci hkm_mid hkb_mid]
-    dsimp only [rel]
-    rw [materializeCiphertext_eq, Ciphertext.phase_sub, hsw_ph]
+    rw [show ciToRLWE relCI = materializeCiphertext (⟨-t.c1, t.c0⟩ - keySwitchWith rlk u ⟨t.c2, 0⟩)
+      from ciToRLWE_unpack_relin ct₁ ct₂ rlk u hkm_ci hkb_ci hkm_mid hkb_mid,
+      materializeCiphertext_eq, Ciphertext.phase_sub, hsw_ph]
     simp only [Ciphertext.phase, QuadCiphertext.phase, map_add] at htp ⊢
     linear_combination htp
   obtain ⟨v', e_rs, hv'_ci, hrs_ph, hrs_eq, _, hrs_emb⟩ := ciRescale_phase_and_error_le
@@ -1184,15 +1182,13 @@ theorem ciMulRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (b ℓ B_ksk B
           (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' _)) (he_rlk_ci j)) hrel_ph
   rw [show ciMulRescale q q' b ℓ rlk ct₁ ct₂ = ciRescale q q' relCI by
     dsimp only [ciMulRescale, relCI, rel]
-    rw [show (Vector.ofFn (ciDecomp b ℓ (ciUnpack (2 ^ m)
-      (tensorMul (ciToRLWE ct₁) (ciToRLWE ct₂)).c2))).get = u from
-        funext fun j => Vector.getElem_ofFn j.isLt]
+    rw [show (Vector.ofFn (ciDecomp b ℓ (ciUnpack (2 ^ m) (tensorMul (ciToRLWE ct₁)
+      (ciToRLWE ct₂)).c2))).get = u from funext fun j => Vector.getElem_ofFn j.isLt]
     rfl]
   refine ⟨v', hv'_ci, hrs_ph, fun j => ?_⟩
   have hsum_s : ∑ l : Fin (2 ^ (m + 1)), |(sP.coeffs l : ℝ)| ≤ (2 ^ (m + 1) : ℕ) * (B_s : ℝ) :=
-    (Finset.sum_le_sum (g := fun _ => (B_s : ℝ)) fun l _ => by
-      exact_mod_cast (abs_ciPack_coeffs_le s B_s hs
-        ⟨l.val, by rw [← pow_succ]; exact l.isLt⟩)).trans_eq (by simp)
+    (Finset.sum_le_sum (g := fun _ => (B_s : ℝ)) fun l _ => by exact_mod_cast
+      (abs_ciPack_coeffs_le s B_s hs ⟨l.val, by rw [← pow_succ]; exact l.isLt⟩)).trans_eq (by simp)
   rw [show embedInt hd v' j - (Δ' : ℂ) * (z₁ j * z₂ j) = (((q' : ℝ) / q : ℝ) : ℂ) *
       (embedInt hd v₁ j * embedInt hd v₂ j + embedInt hd (u ⬝ᵥ e_rlk) j -
         ((Δ₁ : ℂ) * z₁ j) * ((Δ₁ : ℂ) * z₂ j)) +
@@ -1202,13 +1198,13 @@ theorem ciMulRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (b ℓ B_ksk B
       smul_eq_mul, map_mul, Pi.mul_apply,
       (by exact_mod_cast hstep : (Δ' : ℂ) = (((q' : ℝ) / q : ℝ) : ℂ) * (Δ₁ : ℂ) ^ 2)]
     ring]
-  refine (norm_add_le _ _).trans (add_le_add ?_ ((hrs_emb j).trans
-    (by nlinarith [Nat.cast_nonneg (α := ℝ) (2 ^ (m + 1))])))
-  simpa [abs_of_nonneg (by positivity : 0 ≤ (q' : ℝ) / q)] using mul_le_mul_of_nonneg_left
-    (norm_mul_approx_add_le
+  have hqnn : 0 ≤ (q' : ℝ) / q := by positivity
+  refine (norm_add_le _ _).trans (add_le_add (by
+    simpa [abs_of_nonneg hqnn] using mul_le_mul_of_nonneg_left (norm_mul_approx_add_le
       (by simpa [abs_of_nonneg hΔ₁] using mul_le_mul_of_nonneg_left (hM₁ j) hΔ₁)
       (by simpa [abs_of_nonneg hΔ₁] using mul_le_mul_of_nonneg_left (hM₂ j) hΔ₁)
-      (hE₁ j) (hE₂ j) (hks_emb j)) (by positivity)
+      (hE₁ j) (hE₂ j) (hks_emb j)) hqnn)
+    ((hrs_emb j).trans (by nlinarith [Nat.cast_nonneg (α := ℝ) (2 ^ (m + 1))])))
 
 /-- Phase and canonical-embedding error bound for compact slot rotation `ciRotate`: rotates the
 `2 ^ m` real slots by `+r mod 2 ^ m`, preserves exact ciphertext `IsConjInvariant`, and incurs
@@ -1432,8 +1428,8 @@ theorem stdToCIHalf_phase_and_error_le {m q : ℕ} (hq : Odd q) (s : Fin (2 ^ m)
       show (embedInt hd v j).re - Δ * (z j).re = (embedInt hd v j - (Δ : ℂ) * z j).re by simp]
     exact (Complex.abs_re_le_norm _).trans (hE j)
 
-/-- Approximate real decryption error bound for `ciDecrypt`, directly reusing
-`CKKS.decrypt_approx_error_le`. -/
+/-- Approximate real decryption error bound for `ciDecrypt`, using
+`centerLiftPoly_castPoly_eq_of_real` and `norm_decode_sub_le`. -/
 theorem ciDecrypt_error_le {m q : ℕ} {Δ B : ℝ} (hΔ : 0 < Δ) (s : Fin (2 ^ m) → ℤ)
     (ct : CICiphertext m q) (v : Negacyclic ℤ (2 ^ (m + 1))) (target : Fin (2 ^ m) → ℝ)
     (hph : (ciToRLWE ct).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
