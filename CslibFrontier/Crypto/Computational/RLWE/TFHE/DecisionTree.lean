@@ -219,26 +219,25 @@ private theorem threshold_int_setup {n d q M : ℕ} (hq : 0 < q)
       4 * (M : ℤ) * μ_q = 2 * z * (q - r₁) + (q - r₂) + 4 * M * e_in := by
   intro μ_q r₁ r₂ E
   have hZ : |E| ≤ (M : ℤ) * q * (1 + BitString.weight s_in) := by
-    have hqQ : (q : ℚ) ≠ 0 := by positivity
     have hmul : (0 : ℚ) ≤ 2 * M * q := by positivity
     have hkey : (2 * (M : ℚ) * q) * ((μ_ms : ℚ) - (2 * d : ℚ) / q * (μ_q : ℚ)) = (E : ℚ) := by
       simp only [E]
-      field_simp
+      field_simp [show (q : ℚ) ≠ 0 by positivity]
       push_cast
       ring
     exact_mod_cast (abs_le.mpr
       ⟨by linarith [hkey ▸ mul_le_mul_of_nonneg_left (abs_le.mp hms).1 hmul],
        by linarith [hkey ▸ mul_le_mul_of_nonneg_left (abs_le.mp hms).2 hmul]⟩ :
       |(E : ℚ)| ≤ (M : ℚ) * q * (1 + BitString.weight s_in))
-  have hr1_le_r2 : r₁ ≤ r₂ := Int.ofNat_le.mpr <|
-    (Nat.mod_mod_of_dvd q ⟨2, by ring⟩).symm.trans_le (Nat.mod_le (q % (4 * M)) (2 * M))
   have h1 : (2 * (M : ℤ)) * (q / (2 * M) : ℕ) = q - r₁ := eq_sub_of_add_eq (by
     exact_mod_cast Nat.div_add_mod q (2 * M) : (2 * (M : ℤ)) * _ + (q % (2 * M) : ℕ) = q)
   have h2 : (4 * (M : ℤ)) * (q / (4 * M) : ℕ) = q - r₂ := eq_sub_of_add_eq (by
     exact_mod_cast Nat.div_add_mod q (4 * M) : (4 * (M : ℤ)) * _ + (q % (4 * M) : ℕ) = q)
-  exact ⟨hZ, hr1_le_r2, Int.ofNat_le.mpr (Nat.mod_le q (2 * M)), by
-    simp only [μ_q]
-    linear_combination 2 * z * h1 + h2⟩
+  exact ⟨hZ, Int.ofNat_le.mpr <| (Nat.mod_mod_of_dvd q ⟨2, by ring⟩).symm.trans_le
+      (Nat.mod_le (q % (4 * M)) (2 * M)),
+    Int.ofNat_le.mpr (Nat.mod_le q (2 * M)), by
+      dsimp only [μ_q]
+      linear_combination 2 * z * h1 + h2⟩
 
 private theorem threshold_modSwitch_lt_d {n d q M B_in : ℕ} [NeZero d]
     (s_in : Fin n → Bool) (z e_in μ_ms : ℤ)
@@ -253,39 +252,36 @@ private theorem threshold_modSwitch_lt_d {n d q M B_in : ℕ} [NeZero d]
   have hd : 0 < d := NeZero.pos d
   have hq : 0 < q := Nat.pos_of_ne_zero fun h => by simp [h] at hmargin
   have : NeZero (2 * d) := ⟨by omega⟩
+  obtain ⟨hZ, hr1_le_r2, hr1_le_q, hμ_eq⟩ := threshold_int_setup hq s_in z e_in μ_ms hms
   set μ_q : ℤ := z * (q / (2 * M) : ℕ) + (q / (4 * M) : ℕ) + e_in
   set r₁ : ℤ := ((q % (2 * M) : ℕ) : ℤ)
   set r₂ : ℤ := ((q % (4 * M) : ℕ) : ℤ)
-  set E : ℤ := 2 * (M : ℤ) * q * μ_ms - 4 * M * d * μ_q
-  obtain ⟨hZ, hr1_le_r2, hr1_le_q, hμ_eq⟩ := threshold_int_setup hq s_in z e_in μ_ms hms
   have hmZ : (d : ℤ) * (4 * M * B_in + r₂) + M * q * (1 + BitString.weight s_in) < d * q := by
     simpa only [r₂, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one] using
       Int.ofNat_lt.mpr hmargin
   have hE_abs := abs_le.mp hZ
   have he_abs := abs_le.mp he
   have h2d : ((2 * d : ℕ) : ℤ) = 2 * d := by norm_cast
-  have hr1_nn : (0 : ℤ) ≤ r₁ := Int.natCast_nonneg _
-  have hr2_nn : (0 : ℤ) ≤ r₂ := Int.natCast_nonneg _
-  have hE_eq : 2 * (M : ℤ) * q * μ_ms = E + d * (4 * M * μ_q) := by
-    dsimp only [E]
-    ring
+  have hr_nn : (0 : ℤ) ≤ r₁ ∧ (0 : ℤ) ≤ r₂ := ⟨Int.natCast_nonneg _, Int.natCast_nonneg _⟩
   have hMq : 0 < 2 * (M : ℤ) * q := by positivity
   have heM : -4 * (M : ℤ) * B_in ≤ 4 * M * e_in ∧ 4 * M * e_in ≤ 4 * M * B_in :=
     ⟨by nlinarith only [he_abs.1, hM], by nlinarith only [he_abs.2, hM]⟩
   have hdm {u v : ℤ} (h : u ≤ v) : (d : ℤ) * u ≤ d * v :=
     mul_le_mul_of_nonneg_left h (Int.natCast_nonneg d)
+  have hE_eq : 2 * (M : ℤ) * q * μ_ms =
+      (2 * (M : ℤ) * q * μ_ms - 4 * M * d * μ_q) + d * (4 * M * μ_q) := by ring
   by_cases hz : 0 ≤ z
   · have hzqr : 0 ≤ 2 * z * (q - r₁) ∧ 2 * z * (q - r₁) ≤ (2 * (M : ℤ) - 2) * q :=
-      ⟨by nlinarith only [hz, hr1_le_q], by nlinarith only [hz, hhi, hr1_nn, hq]⟩
+      ⟨by nlinarith only [hz, hr1_le_q], by nlinarith only [hz, hhi, hr_nn.1, hq]⟩
     have hpos : 0 < μ_ms := pos_of_mul_pos_right (by
       linarith [hE_eq, hE_abs.1, hdm (by linarith [hμ_eq, heM.1, hzqr.1] :
         q - r₂ - 4 * (M : ℤ) * B_in ≤ 4 * M * μ_q), hmZ]) hMq.le
     have hlt : μ_ms < d := lt_of_mul_lt_mul_left (by
-      have hsub : (d : ℤ) * ((2 * M - 1) * q + 4 * M * B_in) =
-          (2 * (M : ℤ) * q) * d - d * q + d * (4 * M * B_in) := by ring
-      linarith [hE_eq, hE_abs.2, hdm (by linarith [hμ_eq, heM.2, hzqr.2, hr2_nn] :
-        4 * (M : ℤ) * μ_q ≤ (2 * M - 1) * q + 4 * M * B_in), hmZ, hsub,
-        mul_nonneg (Int.natCast_nonneg d) hr2_nn]) hMq.le
+      linarith [hE_eq, hE_abs.2, hdm (by linarith [hμ_eq, heM.2, hzqr.2, hr_nn.2] :
+        4 * (M : ℤ) * μ_q ≤ (2 * M - 1) * q + 4 * M * B_in), hmZ,
+        (by ring : (d : ℤ) * ((2 * M - 1) * q + 4 * M * B_in) =
+          (2 * (M : ℤ) * q) * d - d * q + d * (4 * M * B_in)),
+        mul_nonneg (Int.natCast_nonneg d) hr_nn.2]) hMq.le
     have hval : (((μ_ms : ZMod (2 * d)).val : ℕ) : ℤ) = μ_ms := by
       rw [ZMod.val_intCast, h2d, Int.emod_eq_of_lt (by omega) (by omega)]
     simp [hz, show (μ_ms : ZMod (2 * d)).val < d by omega]
@@ -296,11 +292,11 @@ private theorem threshold_modSwitch_lt_d {n d q M B_in : ℕ} [NeZero d]
       linarith [hE_eq, hE_abs.2, hdm (by linarith [hμ_eq, heM.2, hzqr.2, hr1_le_r2] :
         4 * (M : ℤ) * μ_q ≤ -q + r₂ + 4 * M * B_in), hmZ]) hMq.le
     have hgt : -(d : ℤ) < μ_ms := lt_of_mul_lt_mul_left (by
-      have hsub : (d : ℤ) * (-(2 * (M : ℤ) - 1) * q - r₂ - 4 * M * B_in) =
-          (2 * (M : ℤ) * q) * (-(d : ℤ)) + d * q - d * (4 * M * B_in + r₂) := by ring
       linarith [hE_eq, hE_abs.1, hdm (by
-        linarith [hμ_eq, heM.1, hzqr.1, mul_nonneg (by positivity : (0 : ℤ) ≤ 2 * M) hr1_nn] :
-          -(2 * (M : ℤ) - 1) * q - r₂ - 4 * M * B_in ≤ 4 * M * μ_q), hmZ, hsub]) hMq.le
+        linarith [hμ_eq, heM.1, hzqr.1, mul_nonneg (by positivity : (0 : ℤ) ≤ 2 * M) hr_nn.1] :
+          -(2 * (M : ℤ) - 1) * q - r₂ - 4 * M * B_in ≤ 4 * M * μ_q), hmZ,
+        (by ring : (d : ℤ) * (-(2 * (M : ℤ) - 1) * q - r₂ - 4 * M * B_in) =
+          (2 * (M : ℤ) * q) * (-(d : ℤ)) + d * q - d * (4 * M * B_in + r₂))]) hMq.le
     have hval : (((μ_ms : ZMod (2 * d)).val : ℕ) : ℤ) = μ_ms + 2 * d := by
       rw [ZMod.val_intCast, h2d, ← Int.add_emod_right μ_ms (2 * d),
         Int.emod_eq_of_lt (by omega) (by omega)]
@@ -785,16 +781,18 @@ private example :
       (by norm_num [tfheDecisionForestNoise, tfheDecisionTreeNoise, circuitBootNoiseBound, F,
         dtWitTree1, dtWitTree2, Cslib.DecisionTree.depth, Fin.sum_univ_two, dtWitQ, dtWitD, dtWitL])
       (fun _ => dtWitBundle x)
-  have h1 := hdec ![1, 2] (fun k _ => by fin_cases k <;>
-    simp [F, ValidDecisionTree, dtWitTree1, dtWitTree2, Cslib.DecisionTree.queries, thresholdPred])
-    (by
-      rw [hev1]
-      norm_num)
-  have h2 := hdec ![1, 0] (fun k _ => by fin_cases k <;>
-    simp [F, ValidDecisionTree, dtWitTree1, dtWitTree2, Cslib.DecisionTree.queries, thresholdPred])
-    (by
-      rw [hev2]
-      norm_num)
+  have hv1 : ValidDecisionForest 4 F ![1, 2] := fun k _ => by
+    fin_cases k <;> simp [F, ValidDecisionTree, dtWitTree1, dtWitTree2,
+      Cslib.DecisionTree.queries, thresholdPred]
+  have hv2 : ValidDecisionForest 4 F ![1, 0] := fun k _ => by
+    fin_cases k <;> simp [F, ValidDecisionTree, dtWitTree1, dtWitTree2,
+      Cslib.DecisionTree.queries, thresholdPred]
+  have h1 := hdec ![1, 2] hv1 (by
+    rw [hev1]
+    norm_num)
+  have h2 := hdec ![1, 0] hv2 (by
+    rw [hev2]
+    norm_num)
   exact ⟨hev1, hev2, by simpa [hev1] using h1, by simpa [hev2] using h2⟩
 
 -- Witness 2: Closed zero-binder degenerate witness at `q = 0`, `numFeat = 0`, `depth = 0` leaf
