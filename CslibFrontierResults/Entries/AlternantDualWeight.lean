@@ -66,5 +66,5 @@ register_result "alternant-dual-weight-window-narrow" where
     (Roth's narrow-sense primitive alternant code). Every nonzero word c of C^⊥ \
     satisfies |(p − 1)|E|/p − w(c)| ≤ D(p − 1)√|E|/p. Roth derives it by shortening the \
     dual code of Theorem 5.4; here a dual word is extended by 0 to the singly-extended \
-    code with designed distance D + 1. The corollary's closing distance bound is not \
-    stated separately."
+    code with designed distance D + 1. The corollary's closing distance bound is \
+    registered separately."

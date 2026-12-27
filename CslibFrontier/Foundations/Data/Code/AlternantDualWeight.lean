@@ -245,4 +245,19 @@ theorem weight_mem_orthogonal_alternantCode_narrow [DecidableEq E] {D : ℕ}
     convert h using 2
     ring
 
+/-- The distance form of [Roth2006], Corollary 5.5: take the integer ceiling
+of the lower endpoint of the narrow-sense dual weight interval. -/
+theorem le_minDist_orthogonal_alternantCode_narrow [DecidableEq E] (D : ℕ) :
+    (⌈((p - 1) * Fintype.card E / p : ℝ) -
+      D * (p - 1) * Real.sqrt (Fintype.card E) / p⌉₊ : ℕ∞) ≤
+        minDist ((Cslib.BitString.orthogonal
+          (alternantCode (ZMod p) (Subtype.val : {β : E // β ≠ 0} → E)
+            Subtype.val D)) : Set ({β : E // β ≠ 0} → ZMod p)) := by
+  apply (le_minDist_iff_hammingNorm _).mpr
+  intro c hc hc0
+  apply ENat.natCast_le_natCast.mpr
+  rw [Nat.ceil_le]
+  have h := (abs_le.mp (weight_mem_orthogonal_alternantCode_narrow p E hc hc0)).2
+  linarith
+
 end Cslib.Code

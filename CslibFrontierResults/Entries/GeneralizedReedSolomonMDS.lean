@@ -37,6 +37,25 @@ register_result "grs-codes-are-mds" where
     accompanying theorem identifies this code with the evaluation code {(v_i' p(α_i))_i \
     : deg p < k}, v_i' = w_i / v_i with w the barycentric weights."
 
+register_result "cauchy-systematic-grs-generator" where
+  title := "Scaled Cauchy blocks generate finite-locator systematic GRS codes"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 5.9(1)", locator := "Ch. 5, Problems, p. 168" }
+  ]
+  theorems := [Cslib.Code.exists_generalizedReedSolomon_eq_cauchy_systematic,
+    Cslib.Code.exists_cauchy_block_of_generalizedReedSolomon_systematic]
+  review := .agentReviewed
+  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
+    Problem 5.9(1), p. 168, finite-locator clause. Source relation uses [I|A] and\
+    entries (ηⱼ₊ₖ/ηᵢ)/(αⱼ₊ₖ−αᵢ)."
+  scope := "Adjoining the scaled Cauchy block to the identity gives a GRS generator, and the \
+    non-information block of a systematic GRS generator conversely has the scaled Cauchy form. \
+    The statements specialize to Roth's finite field and distinct finite locators, with zero \
+    available in the singly extended case. They also allow arbitrary fields, repeated parity \
+    locators, and empty blocks. The case with infinity outside the information set is \
+    recorded separately."
+
 register_result "grs-systematic-generator-entries" where
   title := "Systematic GRS generator rows have scaled Cauchy entries"
   topic := "coding theory"
@@ -106,3 +125,18 @@ register_result "primitive-grs-dual-multipliers" where
     matrix has N − k rows. Roth states duality for k < N. For k ≥ N, the original has no \
     checks and both descriptions of its dual are zero. In the normalized case vᵢ = 1, this \
     gives the narrow-sense dual."
+
+register_result "singly-extended-normalized-grs-dual" where
+  title := "The dual of a normalized singly extended primitive GRS code is of the same form"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006, theorem := "Problem 5.1", locator := "Ch. 5, Problems, p. 163" }
+  ]
+  theorems := [Cslib.Code.orthogonal_grsParityCheck_fullField]
+  review := .agentReviewed
+  reviewNote := "Independent six-point source check by codex-roth-source-review at 6695dfa41501.\
+    Problem 5.1, p. 163, with the singly extended primitive convention on p. 150.\
+    Source relation [q,k] ↦ [q,q−k] under duality."
+  scope := "The locators enumerate the whole finite field, including zero. The dual swaps \
+    the number of parity-check rows from q − k to k with all column multipliers equal to one. \
+    The statement also covers k at or above the length, when the dual is zero."

@@ -14,6 +14,7 @@ public import Mathlib.Algebra.Polynomial.Div
 public import Mathlib.Data.ZMod.Basic
 public import Mathlib.InformationTheory.Hamming
 import CslibFrontier.Foundations.Data.ZMod.Two
+import CslibFrontier.Foundations.Algebra.Polynomial.Div
 
 /-!
 # Binary Goppa Codes: Algebraic Definition and Syndrome-Derivative Identity
@@ -114,26 +115,7 @@ less than `P.poly.degree`. -/
 /-- `(X - C (L i)) * invLinearMod P i ≡ 1 (mod P.poly)`. -/
 theorem mul_invLinearMod_sub_one_dvd (P : GoppaParams F n) (i : Fin n) :
     P.poly ∣ (X - C (P.support i)) * invLinearMod P i - 1 := by
-  have hmod := Polynomial.modByMonic_add_div P.poly (X - C (P.support i))
-  rw [Polynomial.modByMonic_X_sub_C_eq_C_eval] at hmod
-  have hlin : (X - C (P.support i)) * (P.poly /ₘ (X - C (P.support i))) =
-      P.poly - C (P.poly.eval (P.support i)) := eq_sub_of_add_eq' hmod
-  have hinv : C (P.poly.eval (P.support i))⁻¹ * C (P.poly.eval (P.support i)) = (1 : F[X]) := by
-    rw [← map_mul, inv_mul_cancel₀ (P.eval_ne_zero i), map_one]
-  refine ⟨-C (P.poly.eval (P.support i))⁻¹, ?_⟩
-  unfold invLinearMod
-  calc
-    (X - C (P.support i)) * (-C (P.poly.eval (P.support i))⁻¹ *
-        (P.poly /ₘ (X - C (P.support i)))) - 1
-        = -C (P.poly.eval (P.support i))⁻¹ *
-            ((X - C (P.support i)) * (P.poly /ₘ (X - C (P.support i)))) - 1 := by ring
-    _ = -C (P.poly.eval (P.support i))⁻¹ * (P.poly - C (P.poly.eval (P.support i))) - 1 := by
-          rw [hlin]
-    _ = -C (P.poly.eval (P.support i))⁻¹ * P.poly +
-          (C (P.poly.eval (P.support i))⁻¹ * C (P.poly.eval (P.support i)) - 1) := by ring
-    _ = P.poly * -C (P.poly.eval (P.support i))⁻¹ := by
-          rw [hinv]
-          ring
+  exact Cslib.ForMathlib.Polynomial.dvd_mul_X_sub_C_inv_sub_one P.poly (P.eval_ne_zero i)
 
 /-- Every modular inverse representative `invLinearMod P i` has degree strictly less than
 `P.poly.degree`. -/

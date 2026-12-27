@@ -93,6 +93,18 @@ theorem finrank_splittingField_X_pow_85_sub_one (L : Type*) [Field L] [Algebra (
     [IsSplittingField (ZMod 2) L (X ^ 85 - 1)] : Module.finrank (ZMod 2) L = 8 := by
   apply finrank_X_pow_sub_one_of_least (n := 85) <;> decide
 
+/-- The smallest field containing the length-17 normalized Reed–Solomon locators
+has degree eight over the binary field [Roth2006], Problem 5.15(1). -/
+theorem finrank_splittingField_X_pow_17_sub_one (L : Type*) [Field L] [Algebra (ZMod 2) L]
+    [IsSplittingField (ZMod 2) L (X ^ 17 - 1)] : Module.finrank (ZMod 2) L = 8 := by
+  apply finrank_X_pow_sub_one_of_least (n := 17) <;> decide
+
+/-- The smallest field containing the length-21 normalized Reed–Solomon locators
+has degree six over the binary field [Roth2006], Problem 5.30(1). -/
+theorem finrank_splittingField_X_pow_21_sub_one (L : Type*) [Field L] [Algebra (ZMod 2) L]
+    [IsSplittingField (ZMod 2) L (X ^ 21 - 1)] : Module.finrank (ZMod 2) L = 6 := by
+  apply finrank_X_pow_sub_one_of_least (n := 21) <;> decide
+
 private example (L : Type*) [Field L] [Algebra (ZMod 2) L]
     [IsSplittingField (ZMod 2) L (X ^ 9 - 1)] : Module.finrank (ZMod 2) L = 6 := by
   apply finrank_X_pow_sub_one_of_least (n := 9) <;> decide
