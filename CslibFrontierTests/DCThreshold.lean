@@ -88,6 +88,14 @@ theorem sense_switches {θ : List ℚ} (hθ : sense.tol.Admits θ) {V I : Fin 2 
   · have := (hf vf ⟨by simpa [sense] using hv, by constructor <;> simp [sense] <;> linarith⟩).2
     simpa [sense] using this
 
+/-- **The accepted case is not empty**: at a supply of `9 V` every instance has an operating point,
+and an off comparator with a reference of `2 V` turns on there. -/
+example {θ : List ℚ} (hθ : sense.tol.Admits θ) :
+    ∃ vin I₀, sense.Behavior senseNet θ ![9, vin] ![I₀, -0] ∧ TurnsOn 2 vin := by
+  have hw : sense.wellPosed senseNet = true := by decide +kernel
+  obtain ⟨vin, I₀, h⟩ := (DCThreshold.exists_behavior hw hθ 0).2 9
+  exact ⟨vin, I₀, h, ((sense_switches hθ h (by simp)).1 2 (by norm_num)).1 (by norm_num)⟩
+
 /-- The same network with a turn-on required by `8.5 V`. -/
 def tightSense : DCThreshold :=
   { sense with rising := { sense.rising with supplyHi := 17 / 2 } }

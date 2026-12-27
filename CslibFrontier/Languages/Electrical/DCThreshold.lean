@@ -76,6 +76,8 @@ in `ToleranceDecl`; voltages and pin currents are real.
 * `DCThreshold.exists_of_mem_violations`: a reported violation is an operating point of an
   admitted instance whose crossing supply is outside the required band.
 * `DCThreshold.violations_eq_nil_iff`: the check of an edge is exact.
+* `DCThreshold.exists_behavior`: every admitted instance has an operating point at every voltage of
+  the comparator input, and at every supply voltage, so the statements above are not empty.
 
 The proofs do not follow a source.
 -/
@@ -842,6 +844,18 @@ private theorem behavior_spec (hw : S.wellPosed P = true) {θ : List ℚ} (hθ :
     hs hp fun h0 => by
       change (S.form P θ).det = 0 at h0
       simp [h0] at hd⟩
+
+/-- **Every admitted instance has operating points**, for every current `i` into the comparator
+input: one at every voltage of the comparator input, and one at every supply voltage. -/
+theorem exists_behavior (hw : S.wellPosed P = true) {θ : List ℚ} (hθ : S.tol.Admits θ) (i : ℝ) :
+    (∀ vin, ∃ vs I₀, S.Behavior P θ ![vs, vin] ![I₀, -i]) ∧
+      ∀ vs, ∃ vin I₀, S.Behavior P θ ![vs, vin] ![I₀, -i] := by
+  obtain ⟨ha, -, hb⟩ := behavior_spec hw hθ
+  refine ⟨fun vin => ⟨_, hb vin i⟩, fun vs => ?_⟩
+  obtain ⟨I₀, h⟩ := hb
+    ((vs - (S.form P θ).perPin * i - (S.form P θ).offset) / (S.form P θ).perRef) i
+  rw [mul_div_cancel₀ _ (Rat.cast_ne_zero.2 ha.ne'), sub_sub, add_assoc, sub_add_cancel] at h
+  exact ⟨_, I₀, h⟩
 
 /-- An affine function of two variables is at most `M` on a rectangle if it is at its corners. -/
 private theorem affine_le_of_corners {a b c v v₁ v₂ i i₁ i₂ M : ℝ} (hv : v ∈ Icc v₁ v₂)
