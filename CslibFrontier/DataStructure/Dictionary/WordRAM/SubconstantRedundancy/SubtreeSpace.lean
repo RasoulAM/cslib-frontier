@@ -38,6 +38,8 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
 
 ## Main results
 
+* `leaf_header_div_eq_subset`: identifies the quotient of a leaf node's packed minimap header by
+  `leafSpillRadix P ^ leafN P` with the `subsetEquiv` rank of `ln.dom`.
 * `clmulRep_core_iff`, `innerTableRep_core_iff`, `waitRep_core_iff`, `splitLeafRep_core_iff`,
   `sharedRootPoolRep_core_iff`, `rootNodeRep_core_iff`, `rootStorageRep_core_iff`: component
   equivalences between flat canonical predicates and projected `coreLayout` views.
@@ -130,7 +132,9 @@ private theorem shiftLeft_add_div_mod {q cb v : ℕ} (hv : v < 2 ^ cb) :
     Nat.div_eq_of_lt hv, Nat.add_zero, Nat.mul_add_mod, Nat.mod_eq_of_lt hv]
   exact ⟨rfl, rfl⟩
 
-private theorem leaf_header_div_eq_subset (P : TreeSchedule) (ln : P.LeafNode) :
+/-- Dividing a leaf node's packed minimap header by `leafSpillRadix P ^ leafN P` yields the
+combinatorial `subsetEquiv` rank of its active-key domain `ln.dom`. -/
+theorem leaf_header_div_eq_subset (P : TreeSchedule) (ln : P.LeafNode) :
     ln.toFixedEncoded.header.val / leafSpillRadix P ^ leafN P =
       (Cslib.BitString.subsetEquiv (2 ^ P.idBits P.depth) (P.nLow P.depth)
         ⟨ln.dom, ln.card_dom⟩).val := by
