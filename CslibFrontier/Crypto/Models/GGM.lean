@@ -33,27 +33,35 @@ Extends the generic-group formalization in `CslibFrontier/Crypto/Computational/G
    `Cslib.Crypto.GenericGroup.advantage_distGame_le` and bivariate degree-2 Schwartz–Zippel
    (`MvPolynomial.card_filter_eval_eq_zero_mul_card_le`), in the generic-group framework of
    [BonehShoup2023], Section 16.3 (original formalization in this library's `GenericGroup` setting).
-2. **Structural GGM-to-AGM bridge (`runGroupOracle`, `IsTrackedGGMProg`, `compileGGMToAGM`,
-   `map_fst_compileGGMToAGM_eq_runGroupOracle`,
+2. **Concrete-oracle GGM-to-AGM transcript compiler (`runGroupOracle`, `IsTrackedGGMProg`,
+   `compileGGMToAGM`, `map_fst_compileGGMToAGM_eq_runGroupOracle`,
    `isValidAlgebraicRep_of_mem_support_compileGGMToAGM`,
    `exists_some_isValidAlgebraicRep_of_mem_support_compileGGMToAGM`):** compiles any
-   `ProbOracleComp (GroupOracleSpec q G) G` running against `GenericGroup.groupAnswer q g` into a
-   stateful representation-tracking execution with the exact same output distribution. Whenever the
-   compiler returns `(z, some coeffs)`, `coeffs` is a valid `AGM.IsValidAlgebraicRep` of `z` over
-   `g :: rest`; under the unrandomized `groupAnswer q g` oracle, an untracked program that emits an
-   unqueried group element yields `(z, none)`, whereas every *tracked* program
+   `ProbOracleComp (GroupOracleSpec q G) G` running against the unrandomized concrete group oracle
+   `GenericGroup.groupAnswer q g` into a stateful representation-tracking execution with the exact
+   same output distribution. Whenever the compiler returns `(z, some coeffs)`, `coeffs` is a valid
+   `AGM.IsValidAlgebraicRep` of `z` over `g :: rest`; an untracked program that emits an unqueried
+   group element yields `(z, none)`, whereas every *tracked* program
    (`IsTrackedGGMProg g {x | x ∈ g :: rest} prog`) whose `.op` operands and returned output come
    from the initial basis or prior oracle replies is guaranteed to yield `(z, some coeffs)` (never
-   `none`) with a valid representation (motivated by [FuchsbauerKiltzLoss2018]; original
-   formalization).
+   `none`) with a valid representation.
+   Note that this section operates over concrete `G` elements against `groupAnswer q g`, distinct
+   from Shoup's randomized-handle oracle `runLabeled L` in Section 1, and does not formalize the
+   randomized-handle inclusion `GGM ⊂ AGM` or bridge to `AGM.AlgebraicWordOutput` /
+   `PrimeOrderGroupFamily`. Because programs receive concrete `G` elements rather than opaque
+   handles `S` and `IsTrackedGGMProg` allows arbitrary `.label β` queries, non-generic programs
+   that inspect concrete inputs to compute `β` (such as `query (.label (x * y)) >>= pure` on
+   `ZMod q`) also satisfy `IsTrackedGGMProg` (background motivation: [FuchsbauerKiltzLoss2018];
+   original formalization).
 
 ## Main definitions
 
 * `Cslib.Crypto.Models.GGM.ggmDdhRealGame`, `Cslib.Crypto.Models.GGM.ggmDdhRandomGame`:
-  generic-group Decisional Diffie–Hellman real and random games.
+  generic-group Decisional Diffie-Hellman real and random games.
 * `Cslib.Crypto.Models.GGM.runGroupOracle`, `Cslib.Crypto.Models.GGM.IsTrackedGGMProg`,
-  `Cslib.Crypto.Models.GGM.compileGGMToAGM`: concrete group-oracle evaluator, inductive tracked
-  generic-group program predicate, and online GGM-to-AGM linear representation compiler.
+  `Cslib.Crypto.Models.GGM.compileGGMToAGM`: concrete group-oracle evaluator, inductive
+  concrete-oracle transcript-tracking predicate, and online concrete-oracle linear representation
+  compiler.
 
 ## Main results
 
@@ -65,15 +73,17 @@ Extends the generic-group formalization in `CslibFrontier/Crypto/Computational/G
 * `Cslib.Crypto.Models.GGM.map_fst_compileGGMToAGM_eq_runGroupOracle`,
   `Cslib.Crypto.Models.GGM.isValidAlgebraicRep_of_mem_support_compileGGMToAGM`,
   `Cslib.Crypto.Models.GGM.exists_some_isValidAlgebraicRep_of_mem_support_compileGGMToAGM`:
-  distributional equivalence, soundness, and tracked-program completeness of GGM-to-AGM compilation.
+  distributional equivalence, soundness, and tracked-program completeness of the concrete-oracle
+  representation compiler.
 
 ## References
 
 * Generic-group model framework: [D. Boneh, V. Shoup, *A Graduate Course in Applied
   Cryptography*][BonehShoup2023], Section 16.3 (pp. 692-696; generic-group model and Theorem 16.3
-  on pp. 693-695).
-* Background motivation for the GGM-to-AGM bridge (primary PDF not locally inspected for section
-  locators): [G. Fuchsbauer, E. Kiltz, and J. Loss, *The Algebraic Group Model and its
+  on pp. 693-695) and [V. Shoup, *Lower Bounds for Discrete Logarithms and Related
+  Problems*][Shoup1997] (background metadata; no theorem locators claimed).
+* Background motivation for linear-representation tracking (primary PDF not locally inspected for
+  section locators): [G. Fuchsbauer, E. Kiltz, and J. Loss, *The Algebraic Group Model and its
   Applications*][FuchsbauerKiltzLoss2018], IACR ePrint 2017/620.
 -/
 
@@ -256,7 +266,7 @@ theorem indistinguishableWithError_ggmDdh (q : ℕ → ℕ) (S : ℕ → Type)
 
 end DDH
 
-/-! ### Structural bridge: GGM query transcripts to AGM linear representations -/
+/-! ### Concrete-oracle transcript compiler: group-oracle queries to AGM linear representations -/
 
 section GGMToAGMBridge
 
@@ -391,13 +401,19 @@ private theorem isValidRepTable_agmTrackStep {G : Type} [AddCommGroup G] [Module
             (htab (ℓ₂, v₂) (mem_of_lookup_eq_some h₂)) κ₁ κ₂
         · exact htab p hp'
 
-/-- Inductive characterization of a *tracked* generic-group program starting from a set `known` of
-previously received group elements (relative to generator `g`):
+/-- Inductive characterization of a *tracked* concrete-oracle program starting from a set `known` of
+previously received group elements (relative to generator `g` under `groupAnswer q g`):
 - returning `z` requires `z ∈ known`;
 - drawing uniform randomness keeps `known` unchanged across all branches;
-- a `.label β` query adds `β • g` to `known` for the continuation;
+- a `.label β` query adds `β • g` to `known` for the continuation (for any `β : ZMod q`, so
+  non-generic programs that inspect concrete `G` inputs to choose `β` still satisfy this
+  transcript-tracking invariant);
 - a `.op ℓ₁ ℓ₂ κ₁ κ₂` query applies only to already-known operands `ℓ₁, ℓ₂ ∈ known` and adds
-  `κ₁ • ℓ₁ + κ₂ • ℓ₂` to `known` for the continuation. -/
+  `κ₁ • ℓ₁ + κ₂ • ℓ₂` to `known` for the continuation.
+
+This invariant characterizes when `compileGGMToAGM` never loses track of a returned element under
+`groupAnswer q g`; it does not enforce representation-obliviousness as in Shoup's randomized-handle
+model `runLabeled L`. -/
 inductive IsTrackedGGMProg {G : Type} [AddCommGroup G] [Module (ZMod q) G] (g : G) :
     Set G → ProbOracleComp (GroupOracleSpec q G) G → Prop
   | pure {known : Set G} {z : G} (hz : z ∈ known) :
@@ -417,8 +433,9 @@ inductive IsTrackedGGMProg {G : Type} [AddCommGroup G] [Module (ZMod q) G] (g : 
         (cont (some (κ₁ • ℓ₁ + κ₂ • ℓ₂)))) :
       IsTrackedGGMProg g known (ProbOracleComp.query (.op ℓ₁ ℓ₂ κ₁ κ₂) >>= cont)
 
-/-- Online GGM-to-AGM compiler: executes `prog` against the concrete group oracle `groupAnswer q g`
-while tracking AGM linear representations over `g :: rest`, returning its output group element `z`
+/-- Online concrete-oracle transcript-tracking compiler: executes `prog` against the unrandomized
+concrete group oracle `groupAnswer q g` (not Shoup's randomized-handle oracle `runLabeled L`) while
+recording AGM linear representations over `g :: rest`, returning its output group element `z`
 together with `some coeffs` if `z` was recorded in the tracked table (or `none` if `prog` returned
 an untracked/unqueried group element). -/
 noncomputable def compileGGMToAGM {G : Type} [AddCommGroup G] [Module (ZMod q) G]
@@ -527,10 +544,10 @@ private theorem lookup_isSome_of_isTrackedGGMProg {G : Type} [AddCommGroup G] [M
       · simp [hxq]
       · simpa only [List.lookup, beq_eq_false_iff_ne.mpr hxq] using hcov x hx'
 
-/-- **Completeness and soundness of GGM-to-AGM compilation**: for every tracked generic-group
-program `prog` starting from the initial basis `g :: rest`, every outcome `(z, rep)` in the
-support of `compileGGMToAGM g rest prog` succeeds with `rep = some coeffs` (never `none`), where
-`coeffs` is a valid AGM linear representation of `z` over `g :: rest`. -/
+/-- **Completeness and soundness of concrete-oracle transcript compilation**: for every tracked
+concrete-oracle program `prog` starting from the initial basis `g :: rest`, every outcome `(z, rep)`
+in the support of `compileGGMToAGM g rest prog` succeeds with `rep = some coeffs` (never `none`),
+where `coeffs` is a valid AGM linear representation of `z` over `g :: rest`. -/
 theorem exists_some_isValidAlgebraicRep_of_mem_support_compileGGMToAGM {G : Type} [AddCommGroup G]
     [Module (ZMod q) G] [DecidableEq G] (g : G) (rest : List G)
     {prog : ProbOracleComp (GroupOracleSpec q G) G}

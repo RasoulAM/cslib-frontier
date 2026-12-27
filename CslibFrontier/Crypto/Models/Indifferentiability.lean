@@ -39,8 +39,9 @@ prefix-free Merkle–Damgård and Sponge instantiations from
    1-MAC-query / 0-RO-query adversary in `pr_secretPrefixMacGame_ideal_singleQuery`), yet is
    broken with probability `1` by an explicit 2-query length-extension adversary when instantiated
    with unpadded plain Merkle–Damgård `mdIter` (`pr_secretPrefixMacGame_mdIter_eq_one`).
-2. **Multi-stage separation (isolated two-stage prefix compression):**
-   Even though prefix-free Merkle–Damgård (`stopBitEncode`) is provably indifferentiable from a
+2. **Multi-stage separation (isolated two-stage prefix compression, motivated by
+   [RistenpartShachamShrimpton2011]):**
+   Even though prefix-free Merkle-Damgård (`stopBitEncode`) is provably indifferentiable from a
    random oracle with simulator `simPrefixFreeMD` (`QueryBounded 1`) and advantage at most
    `Q² / |H|`, an explicit `(L, 1)`-query isolated two-stage adversary wins
    `twoStageCompressionRealGame` with probability `1`
@@ -56,10 +57,22 @@ prefix-free Merkle–Damgård and Sponge instantiations from
 * **Information-theoretic / query-bounded model:** All cryptosystems, adversaries, and simulators
   are arbitrary probabilistic oracle programs (`ProbOracleComp`) constrained by query/cost budgets
   without computational runtime bounds.
-* **Citation status (unregistered query-bounded steps, `#5293`):** `[MaurerRennerHolenstein2004]`,
-  `[CoronDodisMalinaudPuniya2005]`, and `[BertoniDaemenPeetersVanAssche2008]` are cited as
-  background from bibliographic metadata only; internal section, theorem, and page locators or
-  `CslibFrontierResults/` entries are omitted (tracking issue `#5293`).
+* **Citation and registry status (`#5293`):** Both separations are registered as library-original
+  (`original := true`) in `CslibFrontierResults.Entries.CryptoModels`
+  (`indifferentiability-plain-md-mac-separation` and
+  `indifferentiability-multistage-prefix-compression-separation`, tracking `#5293`). Verified
+  primary-source background comparisons:
+  - [MaurerRennerHolenstein2004], Section 4.2, Definition 3 and Theorem 1 (PDF pp. 11-14 of
+    `MaReHo04.pdf`);
+  - [CoronDodisMalinaudPuniya2005], Section 1 (printed p. 2 / PDF p. 3) and Section 3.2 (printed
+    pp. 7-8 / PDF pp. 8-9 of `merkle.pdf`), where `MAC(k, m) = H(k || m)` is an unnumbered
+    motivating example without the quantitative ideal-RO bound `qF / |B| + 1 / |H|`;
+  - [BertoniDaemenPeetersVanAssche2008], Theorems 1-2 (PDF pp. 13 and 15 of
+    `SpongeIndifferentiability.pdf`);
+  - [RistenpartShachamShrimpton2011], background credit for the multi-stage prefix-compression
+    separation (kept `original := true` because this formalization specializes to query-bounded
+    `stopBitEncode` prefix-free Merkle-Damgård without runtime bounds or `OnlineComputable`; see
+    `bib/crypto-models.bib` and `CslibFrontierResults.Entries.CryptoModels`).
 
 ## Main definitions
 
@@ -98,6 +111,8 @@ prefix-free Merkle–Damgård and Sponge instantiations from
   a Hash Function*][CoronDodisMalinaudPuniya2005].
 * [G. Bertoni, J. Daemen, M. Peeters, and G. Van Assche, *On the Indifferentiability of the Sponge
   Construction*][BertoniDaemenPeetersVanAssche2008].
+* [T. Ristenpart, H. Shacham, and T. Shrimpton, *Careful with Composition: Limitations of the
+  Indifferentiability Framework*][RistenpartShachamShrimpton2011].
 -/
 
 public section
@@ -731,6 +746,71 @@ private def twoStageHit {n L : ℕ} {H : Type}
     (tr : Transcript (fun _ : {m : List (BitString n) // m ≠ []} => H)) : Bool :=
   tr.any fun e => decide (e.1 = twoStageCompressionTarget xs z)
 
+private noncomputable abbrev twoStageROAns (n : ℕ) (H : Type) [Fintype H] [Nonempty H] :=
+  RandomOracle.answer (fun (_ : {m : List (BitString n) // m ≠ []}) => PMF.uniformOfFintype H)
+
+private theorem twoStageHit_stage1_le {n : ℕ} {H : Type} [Fintype H] [Nonempty H]
+    (L q₁ : ℕ)
+    (stage1 : (Fin L → BitString n) →
+      ProbOracleComp (fun _ : {m : List (BitString n) // m ≠ []} => H) H)
+    (hstage1 : ∀ xs, (stage1 xs).IsQueryBounded q₁) :
+    ((PMF.uniformOfFintype (Fin L → BitString n)).bind fun xs =>
+      (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (stage1 xs)
+        (fun _ => none, [])).bind fun (_, (_, tr₁)) =>
+        (PMF.uniformOfFintype (BitString n)).map fun z => twoStageHit xs z tr₁) true ≤
+      (q₁ : ℝ≥0∞) * (Fintype.card (BitString n) : ℝ≥0∞)⁻¹ := by
+  refine Probability.PMF.bind_apply_le_on_support _ fun xs _ =>
+    Probability.PMF.bind_apply_le_on_support _ fun ⟨_, _, tr₁⟩ hm1 => ?_
+  rw [Probability.PMF.map_apply_eq_toOuterMeasure]
+  refine Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_filterMap tr₁
+    (fun e => some (e.1.val.getLast e.1.property)) (fun _ => 1) _ q₁ (fun z hz => ?_)
+    (fun _ _ _ _ => le_rfl) (by simpa using (hstage1 xs).length_transcript_le _ hm1)
+  simp only [Set.mem_ofPred_eq, twoStageHit, List.any_eq_true, decide_eq_true_eq] at hz
+  obtain ⟨e, he, hEq⟩ := hz
+  exact ⟨e, he, by simp [congrArg Subtype.val hEq, twoStageCompressionTarget]⟩
+
+private theorem twoStageHit_stage2_fixedAdvice_le {n : ℕ} {H : Type}
+    [Fintype H] [Nonempty H] (L q₂ : ℕ)
+    (A' : TwoStageAdversary {m : List (BitString n) // m ≠ []} H
+      (Fin L → BitString n) H (BitString n) H)
+    (hstage2 : ∀ a z, (A'.stage2 a z).IsQueryBounded q₂) (a : H) :
+    ((PMF.uniformOfFintype (Fin L → BitString n)).bind fun xs =>
+      (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage1 xs)
+        (fun _ => none, [])).bind fun (_, (c₁, _)) =>
+      (PMF.uniformOfFintype (BitString n)).bind fun z =>
+        (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage2 a z)
+          (c₁, [])).map fun (_, (_, tr₂)) => twoStageHit xs z tr₂) true ≤
+      (q₂ : ℝ≥0∞) * (Fintype.card (Fin L → BitString n) : ℝ≥0∞)⁻¹ := by
+  have hdrop xs z : ((ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage1 xs)
+        (fun _ => none, [])).bind fun (_, (c₁, _)) =>
+      (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage2 a z) (c₁, [])).map
+        fun (_, (_, tr₂)) => twoStageHit xs z tr₂) =
+      (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage2 a z)
+        (fun _ => none, [])).map fun (_, (_, tr₂)) => twoStageHit xs z tr₂ := by
+    have h := congrArg (PMF.map fun (_, tr) => twoStageHit xs z tr)
+      (RandomOracle.runWith_answer_discard_prefix_withTranscript
+        (fun _ => PMF.uniformOfFintype H) (A'.stage1 xs) (A'.stage2 a z) (fun _ => none) [])
+    rw [← ProbOracleComp.run_interpret_withTranscript _ (A'.stage1 xs) (fun _ => none) [],
+      PMF.bind_map, PMF.map_bind] at h
+    simpa only [twoStageROAns, PMF.map_comp, Function.comp_def] using h
+  simp_rw [PMF.bind_comm (ProbOracleComp.runWith (withTranscript (twoStageROAns n H))
+    (A'.stage1 _) _), hdrop]
+  rw [PMF.bind_comm]
+  refine Probability.PMF.bind_apply_le_on_support _ fun z _ =>
+    Probability.PMF.bind_uniformOfFintype_map_true_le
+      (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage2 a z)
+        (fun _ => none, []))
+      (fun xs (_, (_, tr₂)) => twoStageHit xs z tr₂) _ fun ⟨_, _, tr₂⟩ hm2 => ?_
+  refine Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_filterMap tr₂
+    (fun e => if h : e.1.val.dropLast.length = L then
+      some (fun i => e.1.val.dropLast[i.val]'(by omega)) else none)
+    (fun _ => 1) _ q₂ (fun xs hxs => ?_) (fun _ _ _ _ => le_rfl)
+    (by simpa using (hstage2 a z).length_transcript_le _ hm2)
+  simp only [Set.mem_ofPred_eq, twoStageHit, List.any_eq_true, decide_eq_true_eq] at hxs
+  obtain ⟨e, he, hEq⟩ := hxs
+  exact ⟨e, he, by simp [show e.1.val.dropLast = List.ofFn xs by
+    simp [congrArg Subtype.val hEq, twoStageCompressionTarget]]⟩
+
 /-- **Ideal-RO security of the two-stage prefix-compression game**: against a lazy random oracle,
 every isolated `(q₁, q₂)`-query two-stage adversary wins `twoStageCompressionIdealGame` with
 probability at most `q₁ / 2^n + |H| * q₂ / (2^n)^L + 1 / |H|`. -/
@@ -744,14 +824,13 @@ theorem succProbability_twoStageCompressionIdealGame_le {n : ℕ} {H : Type}
       (q₁ : ℝ) / Fintype.card (BitString n) +
         (Fintype.card H : ℝ) * (q₂ : ℝ) / (Fintype.card (BitString n) : ℝ) ^ L +
         1 / Fintype.card H := by
-  let ans := RandomOracle.answer (fun (_ : {m : List (BitString n) // m ≠ []}) =>
-    PMF.uniformOfFintype H)
   let U₁ := PMF.uniformOfFintype (Fin L → BitString n)
   let U₂ := PMF.uniformOfFintype (BitString n)
-  let run1 xs := ProbOracleComp.runWith (withTranscript ans) (A'.stage1 xs) (fun _ => none, [])
-  let run2 a z c := ProbOracleComp.runWith (withTranscript ans) (A'.stage2 a z) (c, [])
+  let run1 xs := ProbOracleComp.runWith (withTranscript (twoStageROAns n H))
+    (A'.stage1 xs) (fun _ => none, [])
   let p2 (xs : Fin L → BitString n) a c z :=
-    (run2 a z c).map fun (_, (_, tr₂)) => twoStageHit xs z tr₂
+    (ProbOracleComp.runWith (withTranscript (twoStageROAns n H)) (A'.stage2 a z) (c, [])).map
+      fun (_, (_, tr₂)) => twoStageHit xs z tr₂
   have henn :
       twoStageCompressionIdealGame (indiffLazyUniformRO _ H) L A' true ≤
         (q₁ : ℝ≥0∞) * (Fintype.card (BitString n) : ℝ≥0∞)⁻¹ +
@@ -762,8 +841,7 @@ theorem succProbability_twoStageCompressionIdealGame_le {n : ℕ} {H : Type}
     dsimp only
     rw [PMF.pure_bind]
     simp_rw [← ProbOracleComp.run_interpret_withTranscript
-      (RandomOracle.answer (fun (_ : {m : List (BitString n) // m ≠ []}) =>
-        PMF.uniformOfFintype H)) (A'.stage1 _) (fun _ => none) [], PMF.bind_map]
+      (twoStageROAns n H) (A'.stage1 _) (fun _ => none) [], PMF.bind_map]
     refine (Probability.PMF.bind_apply_le_add_const_on_support U₁
       (g := fun xs => (run1 xs).bind fun (a₁, (c₁, tr₁)) => U₂.bind fun z =>
         if twoStageHit xs z tr₁ then PMF.pure true else p2 xs a₁ c₁ z)
@@ -784,17 +862,9 @@ theorem succProbability_twoStageCompressionIdealGame_le {n : ℕ} {H : Type}
       true fun xs _ =>
         Probability.PMF.bind_apply_le_add_on_support (run1 xs) true fun ⟨a₁, c₁, tr₁⟩ _ =>
           Probability.PMF.bind_apply_le_add_on_support U₂ true fun z _ => by
-            split_ifs with h1 <;> simp [h1]).trans (add_le_add ?_ ?_)
-    · refine Probability.PMF.bind_apply_le_on_support U₁ fun xs _ =>
-        Probability.PMF.bind_apply_le_on_support (run1 xs) fun ⟨_, _, tr₁⟩ hm1 => ?_
-      rw [Probability.PMF.map_apply_eq_toOuterMeasure]
-      refine Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_filterMap tr₁
-        (fun e => some (e.1.val.getLast e.1.property)) (fun _ => 1) _ q₁ (fun z hz => ?_)
-        (fun _ _ _ _ => le_rfl) (by simpa using (hA'.stage1_le xs).length_transcript_le _ hm1)
-      simp only [Set.mem_ofPred_eq, twoStageHit, List.any_eq_true, decide_eq_true_eq] at hz
-      obtain ⟨e, he, hEq⟩ := hz
-      exact ⟨e, he, by simp [congrArg Subtype.val hEq, twoStageCompressionTarget]⟩
-    · calc _ ≤ ∑ a : H, (U₁.bind fun xs =>
+            split_ifs with h1 <;> simp [h1]).trans
+      (add_le_add (twoStageHit_stage1_le L q₁ A'.stage1 hA'.stage1_le) ?_)
+    calc _ ≤ ∑ a : H, (U₁.bind fun xs =>
               (run1 xs).bind fun (_, (c₁, _)) => U₂.bind fun z => p2 xs a c₁ z) true := by
             simp only [PMF.bind_apply, ← Finset.mul_sum,
               ← Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
@@ -804,31 +874,9 @@ theorem succProbability_twoStageCompressionIdealGame_le {n : ℕ} {H : Type}
                   (Finset.single_le_sum (f := fun a : H => p2 xs a c₁ z true)
                     (fun _ _ => zero_le) (Finset.mem_univ a₁)) zero_le) zero_le) zero_le
         _ ≤ ∑ _a : H, (q₂ : ℝ≥0∞) * (Fintype.card (Fin L → BitString n) : ℝ≥0∞)⁻¹ :=
-            Finset.sum_le_sum fun a _ => ?_
+            Finset.sum_le_sum fun a _ =>
+              twoStageHit_stage2_fixedAdvice_le L q₂ A' hA'.stage2_le a
         _ = _ := by rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-      have hdrop xs z : ((run1 xs).bind fun (_, (c₁, _)) => p2 xs a c₁ z) =
-          p2 xs a (fun _ => none) z := by
-        have h := congrArg (PMF.map fun (_, tr) => twoStageHit xs z tr)
-          (RandomOracle.runWith_answer_discard_prefix_withTranscript
-            (fun _ => PMF.uniformOfFintype H) (A'.stage1 xs) (A'.stage2 a z) (fun _ => none) [])
-        rw [← ProbOracleComp.run_interpret_withTranscript _ (A'.stage1 xs) (fun _ => none) [],
-          PMF.bind_map, PMF.map_bind] at h
-        simpa only [run1, run2, p2, ans, PMF.map_comp, Function.comp_def] using h
-      simp_rw [PMF.bind_comm (run1 _), hdrop]
-      rw [PMF.bind_comm]
-      refine Probability.PMF.bind_apply_le_on_support U₂ fun z _ =>
-        Probability.PMF.bind_uniformOfFintype_map_true_le (run2 a z (fun _ => none))
-          (fun xs (_, (_, tr₂)) => twoStageHit xs z tr₂) _ fun ⟨_, _, tr₂⟩ hm2 => ?_
-      refine Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_filterMap tr₂
-        (fun e => if h : e.1.val.dropLast.length = L then
-          some (fun i => e.1.val.dropLast[i.val]'(by omega)) else none)
-        (fun _ => 1) _ q₂ (fun xs hxs => ?_) (fun _ _ _ _ => le_rfl)
-        (by simpa using (hA'.stage2_le a z).length_transcript_le _ hm2)
-      simp only [Set.mem_ofPred_eq, twoStageHit, List.any_eq_true, decide_eq_true_eq] at hxs
-      obtain ⟨e, he, hEq⟩ := hxs
-      have hpref : e.1.val.dropLast = List.ofFn xs := by
-        simp [congrArg Subtype.val hEq, twoStageCompressionTarget]
-      exact ⟨e, he, by simp [hpref]⟩
   have hB : (Fintype.card (BitString n) : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have hBL : (Fintype.card (Fin L → BitString n) : ℝ≥0∞) ≠ 0 :=
     Nat.cast_ne_zero.mpr Fintype.card_ne_zero

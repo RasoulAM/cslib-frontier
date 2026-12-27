@@ -510,6 +510,71 @@ example :
   refine (advantage_ggmDdh_le_choose (T := 1) (by norm_num) hbd).trans_eq ?_
   norm_num [Nat.choose]
 
+/-- Exact positive-advantage DDH witness on `ZMod 5`: `ddhAdv0Five` returns `decide (w = u)` with
+zero queries, attaining `Pr_real[a * b = a] = 9 / 25` vs `Pr_rand[c = a] = 1 / 5` and exact
+advantage `4 / 25 > 0`, proving `ggmDdhRealGame ddhAdv0Five ≠ ggmDdhRandomGame ddhAdv0Five`. -/
+private def ddhAdv0Five (_g u _v w : ZMod 5) :
+    ProbOracleComp (GroupOracleSpec 5 (ZMod 5)) Bool :=
+  pure (decide (w = u))
+
+private instance : Nonempty (ZMod 5 ↪ ZMod 5) := ⟨Function.Embedding.refl _⟩
+
+private theorem succProbability_uniform_pair_decide_five (P : ZMod 5 → ZMod 5 → Prop)
+    [DecidableRel P] :
+    Game.succProbability
+      ((PMF.uniformOfFintype (ZMod 5)).bind fun a =>
+        (PMF.uniformOfFintype (ZMod 5)).bind fun b => PMF.pure (decide (P a b))) =
+      ((Finset.univ.filter fun p : ZMod 5 × ZMod 5 => P p.1 p.2).card : ℝ≥0) / 25 := by
+  have hval : ((PMF.uniformOfFintype (ZMod 5)).bind fun a =>
+      (PMF.uniformOfFintype (ZMod 5)).bind fun b => PMF.pure (decide (P a b))) true =
+      ((Finset.univ.filter fun p : ZMod 5 × ZMod 5 => P p.1 p.2).card : ENNReal) / 25 := by
+    simp only [PMF.bind_apply, tsum_fintype, PMF.uniformOfFintype_apply, ZMod.card,
+      PMF.pure_apply, Nat.cast_ofNat, eq_comm (a := true), decide_eq_true_eq]
+    have hsum : (∑ a : ZMod 5, (5 : ENNReal)⁻¹ *
+          ∑ b : ZMod 5, (5 : ENNReal)⁻¹ * (if P a b then (1 : ENNReal) else 0)) =
+        (5 : ENNReal)⁻¹ * (5 : ENNReal)⁻¹ *
+          ∑ p : ZMod 5 × ZMod 5, (if P p.1 p.2 then (1 : ENNReal) else 0) := by
+      simp only [← Finset.mul_sum, Fintype.sum_prod_type]
+      rw [← mul_assoc]
+    rw [hsum, Finset.sum_boole, div_eq_mul_inv, mul_comm,
+      ← ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num))]
+    norm_num
+  rw [Game.succProbability, hval, ENNReal.toNNReal_div, ENNReal.toNNReal_natCast,
+    ENNReal.toNNReal_ofNat]
+
+example :
+    Game.advantage (ggmDdhRealGame ddhAdv0Five) (ggmDdhRandomGame ddhAdv0Five) = 4 / 25 ∧
+      (0 : ℝ≥0) < 4 / 25 ∧
+      ggmDdhRealGame ddhAdv0Five ≠ ggmDdhRandomGame ddhAdv0Five := by
+  have hreal_pmf : ggmDdhRealGame ddhAdv0Five =
+      (PMF.uniformOfFintype (ZMod 5)).bind fun a =>
+        (PMF.uniformOfFintype (ZMod 5)).bind fun b => PMF.pure (decide (a * b = a)) := by
+    simp only [ggmDdhRealGame, ddhAdv0Five, runLabeled, OracleComp.interpret_pure,
+      EmbeddingLike.apply_eq_iff_eq, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
+      PMF.bind_const]
+  have hrand_pmf : ggmDdhRandomGame ddhAdv0Five =
+      (PMF.uniformOfFintype (ZMod 5)).bind fun a =>
+        (PMF.uniformOfFintype (ZMod 5)).bind fun c => PMF.pure (decide (c = a)) := by
+    simp only [ggmDdhRandomGame, ddhAdv0Five, runLabeled, OracleComp.interpret_pure,
+      EmbeddingLike.apply_eq_iff_eq, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
+      PMF.bind_const]
+  have hreal : (ggmDdhRealGame ddhAdv0Five).succProbability = 9 / 25 := by
+    rw [hreal_pmf, succProbability_uniform_pair_decide_five (fun a b => a * b = a),
+      show (Finset.univ.filter fun p : ZMod 5 × ZMod 5 => p.1 * p.2 = p.1).card = 9 by decide]
+    norm_num
+  have hrand : (ggmDdhRandomGame ddhAdv0Five).succProbability = 1 / 5 := by
+    rw [hrand_pmf, succProbability_uniform_pair_decide_five (fun a c => c = a),
+      show (Finset.univ.filter fun p : ZMod 5 × ZMod 5 => p.2 = p.1).card = 5 by decide]
+    norm_num
+  have hadv :
+      Game.advantage (ggmDdhRealGame ddhAdv0Five) (ggmDdhRandomGame ddhAdv0Five) = 4 / 25 := by
+    apply NNReal.coe_injective
+    rw [Game.coe_advantage, hreal, hrand]
+    norm_num
+  refine ⟨hadv, by norm_num, fun heq => ?_⟩
+  rw [heq, Game.advantage_self] at hadv
+  norm_num at hadv
+
 /-- Concrete 1-query tracked GGM program computing `2 • x + 3 • y` from received elements `(x, y)`.
 -/
 private def ggmLinProg (x y : ZMod 11) :
@@ -538,6 +603,42 @@ example :
   obtain ⟨coeffs, rfl, hrep⟩ :=
     exists_some_isValidAlgebraicRep_of_mem_support_compileGGMToAGM 1 [4, 7] htrack hmem
   exact ⟨coeffs, hmem, hrep⟩
+
+/-- Concrete 1-query non-generic CDH program on `ZMod 11`: directly inspects concrete inputs `x, y`
+and issues `.label (x * y)` to the concrete oracle `groupAnswer 11 1`. -/
+private def ggmNonGenericCdhProg (x y : ZMod 11) :
+    ProbOracleComp (GroupOracleSpec 11 (ZMod 11)) (ZMod 11) := do
+  let z ← ProbOracleComp.query (spec := GroupOracleSpec 11 (ZMod 11)) (.label (x * y))
+  pure z
+
+/-- Boundary witness contrasting concrete-oracle `IsTrackedGGMProg` against randomized-handle Shoup
+GGM: because `IsTrackedGGMProg` allows arbitrary `.label β` queries computed from concrete `G`
+elements, the non-generic 1-query CDH program `ggmNonGenericCdhProg x y` is tracked and compiled
+with a valid representation over `[1, x, y]`, whereas returning an unqueried `5` directly is not
+tracked. -/
+example (x y : ZMod 11) :
+    IsTrackedGGMProg (q := 11) (1 : ZMod 11) {z | z ∈ [(1 : ZMod 11), x, y]}
+      (ggmNonGenericCdhProg x y) ∧
+    (∃ coeffs,
+      (x * y, some coeffs) ∈
+        (compileGGMToAGM (q := 11) (1 : ZMod 11) [x, y] (ggmNonGenericCdhProg x y)).support ∧
+      IsValidAlgebraicRep (q := 11) coeffs [(1 : ZMod 11), x, y] (x * y)) ∧
+    ¬ IsTrackedGGMProg (q := 11) (1 : ZMod 11) {z | z ∈ [(1 : ZMod 11), 4, 7]}
+      (pure (5 : ZMod 11)) := by
+  have htrack : IsTrackedGGMProg (q := 11) (1 : ZMod 11) {z | z ∈ [(1 : ZMod 11), x, y]}
+      (ggmNonGenericCdhProg x y) :=
+    IsTrackedGGMProg.label (IsTrackedGGMProg.pure (Set.mem_insert _ _))
+  have hxy :
+      x * y ∈ (runGroupOracle (q := 11) (1 : ZMod 11) (ggmNonGenericCdhProg x y)).support := by
+    simp [runGroupOracle, ggmNonGenericCdhProg, ProbOracleComp.query, OracleComp.sumHandler,
+      groupAnswer]
+  rw [← map_fst_compileGGMToAGM_eq_runGroupOracle 1 [x, y], PMF.mem_support_map_iff] at hxy
+  obtain ⟨⟨z, rep⟩, hmem, rfl⟩ := hxy
+  obtain ⟨coeffs, rfl, hrep⟩ :=
+    exists_some_isValidAlgebraicRep_of_mem_support_compileGGMToAGM 1 [x, y] htrack hmem
+  refine ⟨htrack, ⟨coeffs, hmem, hrep⟩, fun h5 => ?_⟩
+  cases h5 with
+  | pure hz => exact absurd hz (by decide)
 
 end CslibFrontierTests.Crypto.GenericGroupDDHAndAGM
 

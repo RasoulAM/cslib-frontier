@@ -59,11 +59,23 @@ functionality `F`, and a stateful simulator `S^F`:
 * **Simulator query bound:** `S.QueryBounded qS` bounds the number of ideal-functionality
   `F`-queries made **per `P`-call**, so an adversary making at most `qP` direct primitive queries
   compiles to an ideal adversary making at most `qP * qS` direct `F`-queries.
-* **Citation status (unregistered query-bounded step, `#5293`):** `[MaurerRennerHolenstein2004]`,
-  `[CoronDodisMalinaudPuniya2005]`, and `[BertoniDaemenPeetersVanAssche2008]` are cited as
-  background from bibliographic metadata only; primary PDFs were not inspected locally, so internal
-  section, theorem, and page locators or `CslibFrontierResults/` entries are omitted (tracking
-  issue `#5293`).
+* **Citation and registry status (`#5293`):** Registered as library-original (`original := true`) in
+  `CslibFrontierResults.Entries.CryptoModels` (`indifferentiability-single-stage-composition`,
+  tracking `#5293`) because this formalization omits computational runtime bounds
+  (`t_A, t_B, t_D, t_S, t_G`), omits the converse direction and asymptotic `Negligible` family
+  formulation of [MaurerRennerHolenstein2004] Theorem 1, uses a fixed-output Sponge rather than a
+  variable-output function (VOF), and defines `simPrefixFreeMD` / `simSponge*` noncomputably
+  without `O(q^2)` time bounds. Verified primary-source background comparisons:
+  - [MaurerRennerHolenstein2004], Section 4.2, Definition 3 and Theorem 1 (PDF pp. 11-14 of
+    `MaReHo04.pdf`);
+  - [CoronDodisMalinaudPuniya2005], Section 2, Definition 2 and Theorem 2.1 (printed p. 6 / PDF
+    p. 7 of `merkle.pdf`; Theorem 3.1 on PDF p. 10 is not claimed as a fulfilled endpoint because
+    `simPrefixFreeMD` has no `t_S = l * O(q^2)` runtime bound);
+  - [BertoniDaemenPeetersVanAssche2008], Theorems 1-2 (PDF pp. 13 and 15 of
+    `SpongeIndifferentiability.pdf`; not claimed as fulfilled endpoints due to fixed-output vs VOF
+    and missing `t_S = O(N^2)` runtime bound);
+  - [RistenpartShachamShrimpton2011], Section 3 (background context on single-stage vs multi-stage
+    composition; see `bib/crypto-models.bib` and `CslibFrontierResults.Entries.CryptoModels`).
 
 ## Main definitions
 
@@ -108,6 +120,8 @@ functionality `F`, and a stateful simulator `S^F`:
   a Hash Function*][CoronDodisMalinaudPuniya2005].
 * [G. Bertoni, J. Daemen, M. Peeters, and G. Van Assche, *On the Indifferentiability of the Sponge
   Construction*][BertoniDaemenPeetersVanAssche2008].
+* [T. Ristenpart, H. Shacham, and T. Shrimpton, *Careful with Composition: Limitations of the
+  Indifferentiability Framework*][RistenpartShachamShrimpton2011].
 -/
 
 public section
@@ -823,11 +837,11 @@ private theorem succProbability_singleStageRealGame_le_add_indiffAdvantage
   linarith
 
 /-- **Single-stage indifferentiability composition (one-sided / search-game preservation, `ℝ`)**
-(unregistered query-bounded step after [MaurerRennerHolenstein2004], `#5293`): if every
-`(qG, qP * qS)`-bounded ideal adversary wins `G^F` with probability at most `δ`, and `(C, P)` is
-`(Q, ε)`-indifferentiable from `(F, S)` under cost model `cost` with `S.QueryBounded qS` and
-`singleStageDistCost cInit cAns cP cFin qG qP ≤ Q`, then every `(qG, qP)`-bounded real adversary
-wins `G^{C^P}` with probability at most `δ + ε`. -/
+(query-bounded information-theoretic step after [MaurerRennerHolenstein2004], Section 4.2,
+Theorem 1, PDF pp. 11-14; tracking `#5293`): if every `(qG, qP * qS)`-bounded ideal adversary wins
+`G^F` with probability at most `δ`, and `(C, P)` is `(Q, ε)`-indifferentiable from `(F, S)` under
+cost model `cost` with `S.QueryBounded qS` and `singleStageDistCost cInit cAns cP cFin qG qP ≤ Q`,
+then every `(qG, qP)`-bounded real adversary wins `G^{C^P}` with probability at most `δ + ε`. -/
 theorem singleStage_composition_succProbability_le
     {HQuery HDigest PQuery PResp GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     (G : SingleStageGame HQuery HDigest GQuery GSpec Out)
@@ -853,11 +867,11 @@ theorem singleStage_composition_succProbability_le
   linarith [hindiff (G.toDistinguisher A) hD, hideal (A.composeSimulator S) hA']
 
 /-- **Single-stage indifferentiability composition (two-game distinguishing preservation, `ℝ`)**
-(unregistered query-bounded step after [MaurerRennerHolenstein2004], `#5293`): if every
-`(qG, qP * qS)`-bounded ideal adversary distinguishes `G₁^F` from `G₂^F` with advantage at most
-`δ`, and `(C, P)` is `(Q₁, ε₁)`- and `(Q₂, ε₂)`-indifferentiable from `(F, S)` under cost model
-`cost`, then every `(qG, qP)`-bounded real adversary distinguishes `G₁^{C^P}` from `G₂^{C^P}` with
-advantage at most `δ + ε₁ + ε₂`. -/
+(query-bounded information-theoretic step after [MaurerRennerHolenstein2004], Section 4.2,
+Theorem 1, PDF pp. 11-14; tracking `#5293`): if every `(qG, qP * qS)`-bounded ideal adversary
+distinguishes `G₁^F` from `G₂^F` with advantage at most `δ`, and `(C, P)` is `(Q₁, ε₁)`- and
+`(Q₂, ε₂)`-indifferentiable from `(F, S)` under cost model `cost`, then every `(qG, qP)`-bounded
+real adversary distinguishes `G₁^{C^P}` from `G₂^{C^P}` with advantage at most `δ + ε₁ + ε₂`. -/
 theorem singleStage_composition_advantage_le
     {HQuery HDigest PQuery PResp GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     (G₁ G₂ : SingleStageGame HQuery HDigest GQuery GSpec Out)
@@ -921,8 +935,8 @@ theorem singleStage_composition_advantage_le
   linarith
 
 /-- **Single-stage indifferentiability composition (two-game distinguishing preservation, `ℝ≥0`)**
-(unregistered query-bounded step after [MaurerRennerHolenstein2004], `#5293`): `ℝ≥0` form via
-`Game.advantage`. -/
+(query-bounded information-theoretic step after [MaurerRennerHolenstein2004], Section 4.2,
+Theorem 1, PDF pp. 11-14; tracking `#5293`): `ℝ≥0` form via `Game.advantage`. -/
 theorem singleStage_composition_advantage_le_nnreal
     {HQuery HDigest PQuery PResp GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     (G₁ G₂ : SingleStageGame HQuery HDigest GQuery GSpec Out)
@@ -1036,8 +1050,10 @@ theorem singleStage_prefixFreeMD_stopBitEncode_succProbability_le
 
 /-- End-to-end single-stage composition for the random-transformation Sponge construction
 (`spongeRF_indifferentiable`, after [MaurerRennerHolenstein2004],
-[BertoniDaemenPeetersVanAssche2008]): ideal-RO single-stage security `δ` transfers to
-`spongeRFConstruction pad k` up to additive error `Q² / |C|`. -/
+[BertoniDaemenPeetersVanAssche2008]): for primitive-call budget `Q` (charging
+`(pad m).length + k` internal transformation calls per hash query and `1` per direct `P`-query),
+ideal-RO single-stage security `δ` transfers to `spongeRFConstruction pad k` up to additive error
+`Q² / |C|`. -/
 theorem singleStage_spongeRF_succProbability_le
     {M R C GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     [DecidableEq M] [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
@@ -1065,8 +1081,10 @@ theorem singleStage_spongeRF_succProbability_le
 
 /-- End-to-end single-stage composition for the random-permutation Sponge construction
 (`spongeRP_indifferentiable`, after [MaurerRennerHolenstein2004],
-[BertoniDaemenPeetersVanAssche2008]): ideal-RO single-stage security `δ` transfers to
-`spongeRPConstruction pad k` up to additive error `Q² / |C| + Q(Q - 1) / (2 |R| |C|)`. -/
+[BertoniDaemenPeetersVanAssche2008]): for primitive-call budget `Q` (charging
+`(pad m).length + k` internal permutation calls per hash query and `1` per direct `P`-query),
+ideal-RO single-stage security `δ` transfers to `spongeRPConstruction pad k` up to additive error
+`Q² / |C| + Q(Q - 1) / (2 |R| |C|)`. -/
 theorem singleStage_spongeRP_succProbability_le
     {M R C GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     [DecidableEq M] [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
@@ -1096,7 +1114,9 @@ theorem singleStage_spongeRP_succProbability_le
     A hA
 
 /-- End-to-end single-stage composition for random-transformation Sponge with `pad10star`
-(`spongeRF_pad10star_indifferentiable`). -/
+(`spongeRF_pad10star_indifferentiable`), for primitive-call budget `Q` (charging
+`(spongePad10Star r m).length + k` internal transformation calls per hash query and `1` per direct
+`P`-query). -/
 theorem singleStage_spongeRF_pad10star_succProbability_le
     {r c : ℕ} {GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     (hr : 0 < r) (k : ℕ)
@@ -1118,7 +1138,9 @@ theorem singleStage_spongeRF_pad10star_succProbability_le
     hG hQ hideal A hA
 
 /-- End-to-end single-stage composition for random-permutation Sponge with `pad10star`
-(`spongeRP_pad10star_indifferentiable`). -/
+(`spongeRP_pad10star_indifferentiable`), for primitive-call budget `Q` (charging
+`(spongePad10Star r m).length + k` internal permutation calls per hash query and `1` per direct
+`P`-query). -/
 theorem singleStage_spongeRP_pad10star_succProbability_le
     {r c : ℕ} {GQuery : Type} {GSpec : OracleSpec GQuery} {Out : Type}
     (hr : 0 < r) (k : ℕ)

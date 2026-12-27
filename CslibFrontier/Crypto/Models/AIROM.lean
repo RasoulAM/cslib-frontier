@@ -53,7 +53,9 @@ zero-query full-table preprocessing attack when advice suffices to store the loo
 
 * [D. Unruh, *Random Oracles and Auxiliary Input*][Unruh2007] (locator not verified)
 * [S. Coretti, Y. Dodis, S. Guo, J. P. Steinberger, *Random Oracles and
-  Non-Uniformity*][CorettiDodisGuoSteinberger2018] (locator not verified)
+  Non-Uniformity*][CorettiDodisGuoSteinberger2018], Section 3.1, Theorem 7, printed pp. 17-18 /
+  PDF pp. 18-19 (author full version; presampling engine in Sections 2.1-2.2 and Appendix A,
+  printed pp. 10-16 and 40-41 / PDF pp. 11-17 and 41-42).
 -/
 
 public section
@@ -663,7 +665,7 @@ and the `(P n, T n)`-`BF-ROM` distinguishing advantage between `exp₀ n` and `e
 then any `(S n, T n)`-`AI-ROM` adversary has negligible distinguishing advantage. -/
 theorem negligible_airom_distinguish
     {D R γ α : ℕ → Type} [∀ n, Fintype (D n)] [∀ n, DecidableEq (D n)]
-    [∀ n, Fintype (R n)] [∀ n, Nonempty (R n)] [∀ n, DecidableEq (R n)]
+    [∀ n, Fintype (R n)] [∀ n, Nonempty (R n)]
     {S T T_exp P : ℕ → ℕ} (hS : PolynomiallyBounded S) (hTexp : PolynomiallyBounded T_exp)
     (hP_pos : ∀ n, 1 ≤ P n) (hP_neg : Negligible (fun n => ((P n : ℝ≥0))⁻¹))
     (exp₀ exp₁ : ∀ n, (γ n → ProbOracleComp (fun _ : D n => R n) (α n)) →
@@ -750,5 +752,117 @@ private example :
 private example (O : BitFixingOracle (BitString 4) (BitString 4) 5) :
     IsDense 5 0 O.toPMF ∧ O.fixed.card ≤ 5 :=
   ⟨bitFixingOracle_isDense_zero O, by grind⟩
+
+private theorem bfromMaxAdvantage_roInvert_roPreimage_le (n P T : ℕ) :
+    bfromMaxAdvantage (BitString n) (BitString n) P T roInvertExp roPreimageExp ≤
+      2 * ((P + T + 1 : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ n := by
+  refine bfromMaxAdvantage_le fun O B hB => ?_
+  rw [← NNReal.coe_le_coe]
+  have hinv := bfrom_roInvert_le O B hB
+  have hpre := bfrom_roPreimage_le O B hB
+  have hcard : (Fintype.card (BitString n) : ℝ) = (2 : ℝ) ^ n := by
+    simp [BitString]
+  rw [hcard, Game.coe_succProbability] at hinv hpre
+  rw [Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability]
+  have h0 : 0 ≤ Pr[bfromGame O roInvertExp B] := ENNReal.toReal_nonneg
+  have h1 : 0 ≤ Pr[bfromGame O roPreimageExp B] := ENNReal.toReal_nonneg
+  push_cast at hinv hpre ⊢
+  have htwo :
+      ((P : ℝ) + (T : ℝ) + 1) / (2 : ℝ) ^ n + ((P : ℝ) + (T : ℝ) + 1) / (2 : ℝ) ^ n =
+        2 * ((P : ℝ) + (T : ℝ) + 1) / (2 : ℝ) ^ n := by ring
+  rw [abs_le]
+  constructor <;> linarith
+
+/-- Concrete `exp₀ ≠ exp₁` distinguishing witness instantiating `airom_to_bfrom_distinguish` on
+`roInvertExp` vs `roPreimageExp` over `BitString 10` at `(S, T, T_exp, slack, P) =
+(2, 1, 3, 2, 64)`: the two experiments are genuinely distinct (under the constant-zero oracle, the
+zero-query algorithm `fun _ => pure (fun _ => false)` succeeds with probability `1` in
+`roInvertExp` vs `1 / 1024` in `roPreimageExp`), and every `(2, 1)`-`AI-ROM` distinguisher has
+advantage `< 4 / 5`. -/
+private example
+    (A : AIROMAdversary (BitString 10) (BitString 10) 2 (BitString 10) (BitString 10))
+    (hA : A.IsQueryBounded 1) :
+    (roInvertExp (D := BitString 10) (R := BitString 10) ≠ roPreimageExp) ∧
+    (Game.advantage (airomGame roInvertExp A) (airomGame roPreimageExp A) : ℝ) < 4 / 5 := by
+  constructor
+  · intro heq
+    let zero10 : BitString 10 := fun _ => false
+    let H₀ : BitString 10 → BitString 10 := fun _ => zero10
+    let B₀ : BitString 10 → ProbOracleComp (fun _ : BitString 10 => BitString 10) (BitString 10) :=
+      fun _ => pure zero10
+    have hprob := congrArg (fun exp => Pr[evalAgainstOracle (PMF.pure H₀) (exp B₀)]) heq
+    have hinv : Pr[evalAgainstOracle (PMF.pure H₀) (roInvertExp B₀)] = 1 := by
+      simp [evalAgainstOracle, roInvertExp, B₀, H₀, PMF.pure_bind, ProbComp.eval_uniform]
+    have hpre : Pr[evalAgainstOracle (PMF.pure H₀) (roPreimageExp B₀)] = 1 / 1024 := by
+      simp only [evalAgainstOracle, roPreimageExp, B₀, H₀, run_bind, run_sample, run_pure,
+        run_query, pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
+        PMF.pure_bind, Probability.PMF.bind_apply_toReal,
+        Probability.PMF.uniformOfFintype_apply_toReal]
+      rw [Finset.sum_eq_single zero10]
+      · simp [BitString]
+      · intro y _ hy
+        simp [Ne.symm hy]
+      · intro h
+        exact absurd (Finset.mem_univ _) h
+    rw [hinv, hpre] at hprob
+    norm_num at hprob
+  · have h := airom_to_bfrom_distinguish roInvertExp roPreimageExp
+      (fun _ hB => isQueryBounded_roInvertExp hB)
+      (fun _ hB => (isQueryBounded_roPreimageExp hB).mono (by omega))
+      A hA (P := 64) (by decide) (slack := 2) (by norm_num)
+    have hbf :
+        (bfromMaxAdvantage (BitString 10) (BitString 10) 64 1 roInvertExp roPreimageExp : ℝ) ≤
+          2 * (66 : ℝ) / (2 : ℝ) ^ 10 := by
+      simpa using NNReal.coe_le_coe.mpr (bfromMaxAdvantage_roInvert_roPreimage_le 10 64 1)
+    have hlog : Real.log 2 < 1 :=
+      (Real.log_lt_iff_lt_exp two_pos).mpr
+        (by linarith [Real.add_one_lt_exp (one_ne_zero : (1 : ℝ) ≠ 0)])
+    have h2pow : (2 : ℝ) ^ (-(2 : ℝ)) = 1 / 4 := by
+      rw [Real.rpow_neg zero_le_two]
+      norm_num
+    rw [h2pow] at h
+    linarith
+
+/-- Joint satisfiability witness for `negligible_airom_distinguish` with super-polynomial
+presampling budget `P n = 2 ^ (n / 2)` on `roInvertExp` vs `roPreimageExp` over `BitString n`:
+every `(n, n)`-`AI-ROM` adversary family has negligible distinguishing advantage, witnessed on a
+concrete `(n, n)`-query adversary family. -/
+private example :
+    ∃ A : ∀ n, AIROMAdversary (BitString n) (BitString n) n (BitString n) (BitString n),
+      (∀ n, (A n).IsQueryBounded n) ∧
+      Negligible (fun n => ((2 ^ (n / 2) : ℕ) : ℝ≥0)⁻¹) ∧
+      Negligible (fun n => Game.advantage (airomGame roInvertExp (A n))
+        (airomGame roPreimageExp (A n))) := by
+  let A : ∀ n, AIROMAdversary (BitString n) (BitString n) n (BitString n) (BitString n) :=
+    fun _ => { preprocess := fun _ _ => false, online := fun _ _ => pure fun _ => false }
+  have hA : ∀ n, (A n).IsQueryBounded n := fun _ =>
+    AIROMAdversary.isQueryBounded_of_forall fun _ _ => .pure _ _
+  have hP_neg : Negligible (fun n => ((2 ^ (n / 2) : ℕ) : ℝ≥0)⁻¹) := by
+    have hle : ∀ n, ((2 ^ (n / 2) : ℕ) : ℝ≥0)⁻¹ ≤ ((2 : ℝ≥0) ^ (n / 2))⁻¹ := fun _ => by
+      push_cast
+      exact le_rfl
+    negligible using hle
+  have hbf : Negligible (fun n => bfromMaxAdvantage (BitString n) (BitString n)
+      (2 ^ (n / 2)) n roInvertExp roPreimageExp) := by
+    have hle : ∀ n, bfromMaxAdvantage (BitString n) (BitString n) (2 ^ (n / 2)) n
+        roInvertExp roPreimageExp ≤
+        2 * ((2 : ℝ≥0) ^ (n / 2))⁻¹ + 2 * ((n + 1 : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ n := fun n => by
+      refine (bfromMaxAdvantage_roInvert_roPreimage_le n (2 ^ (n / 2)) n).trans ?_
+      have hpow : (2 : ℝ≥0) ^ (n / 2) / (2 : ℝ≥0) ^ n ≤ ((2 : ℝ≥0) ^ (n / 2))⁻¹ := by
+        rw [div_le_iff₀ (by positivity), inv_mul_eq_div, le_div_iff₀ (by positivity), ← pow_add]
+        exact pow_le_pow_right₀ (by norm_num) (by omega)
+      push_cast
+      calc 2 * ((2 : ℝ≥0) ^ (n / 2) + (n : ℝ≥0) + 1) / (2 : ℝ≥0) ^ n
+          = 2 * ((2 : ℝ≥0) ^ (n / 2) / (2 : ℝ≥0) ^ n) +
+              2 * ((n : ℝ≥0) + 1) / (2 : ℝ≥0) ^ n := by ring
+        _ ≤ 2 * ((2 : ℝ≥0) ^ (n / 2))⁻¹ + 2 * ((n : ℝ≥0) + 1) / (2 : ℝ≥0) ^ n := by gcongr
+    negligible using hle
+  refine ⟨A, hA, hP_neg, negligible_airom_distinguish
+    PolynomiallyBounded.id (PolynomiallyBounded.id.add (.const 2))
+    (fun _ => Nat.one_le_two_pow) hP_neg
+    (fun _ => roInvertExp) (fun _ => roPreimageExp)
+    (fun _ _ hB => isQueryBounded_roInvertExp hB)
+    (fun _ _ hB => (isQueryBounded_roPreimageExp hB).mono (by omega))
+    hbf A hA⟩
 
 end Cslib.Crypto.AIROM
