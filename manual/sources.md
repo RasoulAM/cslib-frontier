@@ -10539,6 +10539,12 @@ Each new restriction has free probability `1/(10ℓ)` for `ℓ = log₂(2s/ε)`.
 The union bound over interior gates costs at most `ε/2`.
 The output contributes at most another `ε/2` at threshold `log₂(2/ε)`.
 If size or width is zero the circuit is constant and the event is empty.
+§4.6, p. 108, Exercise 4.12(a–d).
+[Unbounded/ParityLayers](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/ParityLayers.lean) attains the [parity lower bounds](../CslibFrontier/Logics/Propositional/Parity.lean) with truth tables, giving exact DNF and CNF size `2^(n−1)` for positive input lengths.
+For depth `d ≥ 2`, split each block of variables into at most `b = ⌈n^(1/(d−1))⌉` subblocks.
+A layer shares witnesses for both parity values of every block.
+A gate matching a proposed vector of child parities tests that none of the children witnesses the opposite sign.
+This gives at most `(d−1) 2^(d−1) n^(1−1/(d−1)) 2^(n^(1/(d−1)))` interior gates, in particular `8 √n 2^√n` at depth three.
 §4.1, pp. 93–94, Definitions 4.1, 4.3 and 4.4, Proposition 4.5, and §4.6, p. 107, Exercises 4.1–4.3.
 [DNF/Complexity](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) measures size by list length and width by the maximum term length, zero for the empty list.
 Each minimum is attained with distinct variables within every term.
