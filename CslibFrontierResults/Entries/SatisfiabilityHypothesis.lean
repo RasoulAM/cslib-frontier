@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.SATVariantsSH
 import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.Schaefer
 import CslibFrontier.Computability.Complexity.FineGrained.SharpSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.SharpThreeOccurrenceReduction
 import CslibFrontier.Computability.Complexity.FineGrained.SharpTwoSATPower
 import CslibFrontier.Computability.Complexity.FineGrained.WeakExponentialTimeHypothesis
 
@@ -240,6 +241,26 @@ register_result "rsh-sat-three-occurrences" where
     encoding and the width and occurrence guards are part of the language. The solver may err \
     with probability at most one third on either answer. The time bound applies on every seed \
     and includes seed preparation and polynomial overhead in the input length."
+
+register_result "rsharp-sh-sat-three-occurrences" where
+  title := "Randomized counting SH gives clause-count and variable-count bounds for #3SAT-3"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Proof of Theorem 7.1(a) (parsimonious counting transfer)",
+      locator := "arXiv:2611.02650v2, §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.rSharpSH.not_computesWithErrorInPowerExpTime_sharpThreeSATThree_numVars,
+    Cslib.Complexity.rSharpSH.not_computesWithErrorInPowerExpTime_sharpThreeSATThree_length
+  ]
+  scope := "Under randomized counting SH, a multitape counter on native binary CNF inputs \
+    cannot return the exact binary count with probability at least two thirds at any fixed \
+    positive exponent power below one in the occurring-variable count or the clause count. \
+    The counted formulas have width at most three and at most three literal occurrences per \
+    variable. The guarded function returns zero on inputs outside those bounds. The runtime \
+    includes seed preparation and polynomial overhead in the input length on every seed."
 
 register_result "rsh-planar-sat-three-occurrences" where
   title := "Randomized SH gives variable-count lower bounds for planar SAT"
