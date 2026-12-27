@@ -132,17 +132,14 @@ coefficients store `u ((slotIndexEquiv hm).symm r)`. -/
 @[expose] def bfvSlotToCoeffMat {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) :
     Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t) :=
-  fun row row' => Matrix.of fun col col' =>
-    batchEquiv hm ζ hprim (negacyclicMonomial (slotIndex m row' col').val) row col
+  slotToCoeffMat hm ζ hprim
 
 /-- Exact `2 × 2` block matrix over `ZMod t` mapping CRT slots of `w` to the slot vector storing
 `w.coeffs (slotIndex m row col)` at slot `(row, col)`. -/
 @[expose] def bfvCoeffToSlotMat {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) :
     Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t) :=
-  fun row row' => Matrix.of fun col col' =>
-    ((batchEquiv hm ζ hprim).symm fun r c => if r = row' ∧ c = col' then 1 else 0).coeffs
-      (slotIndex m row col)
+  coeffToSlotMat hm ζ hprim
 
 /-- Applying `bfvSlotToCoeffMat` to slot vector `u` yields the CRT slots of the polynomial whose
 `r`-th coefficient is `u ((slotIndexEquiv hm).symm r)`. -/
@@ -152,28 +149,8 @@ theorem bfvSlotToCoeffMat_mulVec {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ :
     ∑ row' : Fin 2, (bfvSlotToCoeffMat hm ζ hprim row row').mulVec (u row') col =
       batchEquiv hm ζ hprim
         (Negacyclic.ofCoeffs fun r =>
-          u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2) row col := by
-  let p : Negacyclic (ZMod t) (2 ^ m) :=
-    Negacyclic.ofCoeffs fun r => u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2
-  have hp_sum : p = ∑ r : Fin (2 ^ m), p.coeffs r • negacyclicMonomial r.val :=
-    Negacyclic.eq_sum_coeffs_smul_negacyclicMonomial p
-  have hp : p = ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2),
-      u r c • negacyclicMonomial (slotIndex m r c).val := by
-    rw [hp_sum, ← Fintype.sum_prod_type']
-    refine (Fintype.sum_equiv (slotIndexEquiv hm) _ _ fun rc => ?_).symm
-    simp only [p, slotIndexEquiv_apply]
-    rw [← slotIndexEquiv_apply hm rc, Equiv.symm_apply_apply]
-  change (∑ row' : Fin 2, (bfvSlotToCoeffMat hm ζ hprim row row').mulVec (u row') col) =
-    batchEquiv hm ζ hprim p row col
-  rw [hp, map_sum]
-  simp only [Finset.sum_apply, map_sum, Matrix.mulVec, dotProduct, bfvSlotToCoeffMat,
-    Matrix.of_apply]
-  refine Finset.sum_congr rfl fun row' _ => Finset.sum_congr rfl fun col' _ => ?_
-  have hsmul : ∀ (a : ZMod t) (q : Negacyclic (ZMod t) (2 ^ m)),
-      batchEquiv hm ζ hprim (a • q) row col = batchEquiv hm ζ hprim q row col * a := fun a q => by
-    rw [Algebra.smul_def, map_mul, mul_comm]
-    simp [Algebra.algebraMap_eq_smul_one]
-  exact (hsmul (u row' col') (negacyclicMonomial (slotIndex m row' col').val)).symm
+          u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2) row col :=
+  slotToCoeffMat_mulVec hm ζ hprim u row col
 
 /-- Applying `bfvCoeffToSlotMat` to the CRT slots of `w` extracts `w.coeffs (slotIndex m row col)`
 at slot `(row, col)`. -/
@@ -182,41 +159,8 @@ theorem bfvCoeffToSlotMat_mulVec {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ :
     (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     ∑ row' : Fin 2,
       (bfvCoeffToSlotMat hm ζ hprim row row').mulVec (batchEquiv hm ζ hprim w row') col =
-      w.coeffs (slotIndex m row col) := by
-  let e : Fin 2 → Fin (2 ^ m / 2) → (Fin 2 → Fin (2 ^ m / 2) → ZMod t) :=
-    fun row' col' r c => if r = row' ∧ c = col' then 1 else 0
-  have hdecomp : batchEquiv hm ζ hprim w =
-      ∑ row' : Fin 2, ∑ col' : Fin (2 ^ m / 2),
-        batchEquiv hm ζ hprim w row' col' • e row' col' := by
-    funext r c
-    simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, e]
-    rw [Finset.sum_eq_single r]
-    · rw [Finset.sum_eq_single c]
-      · simp
-      · intro c' _ hc'
-        simp [hc'.symm]
-      · intro h
-        exact absurd (Finset.mem_univ c) h
-    · intro r' _ hr'
-      exact Finset.sum_eq_zero fun _ _ => by simp [hr'.symm]
-    · intro h
-      exact absurd (Finset.mem_univ r) h
-  have hw : w = ∑ row' : Fin 2, ∑ col' : Fin (2 ^ m / 2),
-      batchEquiv hm ζ hprim w row' col' • (batchEquiv hm ζ hprim).symm (e row' col') := by
-    apply (batchEquiv hm ζ hprim).injective
-    rw [map_sum]
-    conv_lhs => rw [hdecomp]
-    refine Finset.sum_congr rfl fun row' _ => ?_
-    rw [map_sum]
-    refine Finset.sum_congr rfl fun col' _ => ?_
-    funext r c
-    symm
-    rw [Algebra.smul_def, map_mul, RingEquiv.apply_symm_apply]
-    simp [Algebra.algebraMap_eq_smul_one]
-  conv_rhs => rw [hw]
-  simp only [Negacyclic.coeffs_sum, Negacyclic.coeffs_smul, Finset.sum_apply, Pi.smul_apply,
-    smul_eq_mul, Matrix.mulVec, dotProduct, bfvCoeffToSlotMat, Matrix.of_apply, e]
-  refine Finset.sum_congr rfl fun row' _ => Finset.sum_congr rfl fun col' _ => mul_comm _ _
+      w.coeffs (slotIndex m row col) :=
+  coeffToSlotMat_mulVec hm ζ hprim w row col
 
 /-! ### 2. Exact `BFV slots → LWE` Switching -/
 
