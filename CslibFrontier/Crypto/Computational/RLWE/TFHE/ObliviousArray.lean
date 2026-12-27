@@ -44,7 +44,8 @@ TFHE, composing `TFHE.extractBits`
    a `Vector.ofFn` by threading `cur` from `ctVal` through `k` materialized `rgswCMux` gates along
    the `k` selector bits (switching to `arr[j]` at the first mismatching bit and staying at
    `arr[j]` thereafter). Because `phase_rgswCMux_bool` adds at most `cmuxStepNoise` independently
-   of `ct₁ - ct₀`, every slot `j` carries noise at most `max bVal bArr + k * cmuxStepNoise`.
+   of `ct₁ - ct₀`, slot `j` carries noise at most `(if j = idx then bVal else bArr) + k *
+   cmuxStepNoise`.
 4. **Arbitrary-length oblivious memory programs** (`ArrayOp`, `PlainArrayOp`, `plainArrayExec`,
    `tfheArrayExec`, `tfheArrayExecNoise`, `tfheArrayExecNoise_le`, `ArrayOpEncodes`,
    `tfheArrayExec_phase_and_noise_le`): executes `List (ArrayOp n d q)` sequences of
@@ -62,10 +63,14 @@ TFHE, composing `TFHE.extractBits`
   and `copy` instructions) are public parameters; every accessed index and every stored or written
   array element is encrypted.
 * Every theorem using `ValidTFHEArrayKey` guards it on `k ≠ 0 →` (and additionally on
-  `ops ≠ [] →` in `tfheArrayExec_phase_and_noise_le`), and `tfheArrayRead*` / `tfheArrayWrite*`
-  likewise guard `hidx`/`heIdx` on `k ≠ 0 →` and scope `harr` on writes to the fixed target slot
-  `j ≠ idx →`, so degenerate `k = 0`, `q = 0`, `ops = []`, and overwritten-slot regimes require no
-  unused modulus, gadget, index, or old-slot hypotheses.
+  `ops ≠ [] →` in `tfheArrayExec_phase_and_noise_le`), except `tfheIndexSelectors_isRGSW` where
+  `r : Fin k` already implies `k ≠ 0`. Output RGSW gadget coverage `hqOut` is passed directly to
+  `tfheArrayRead*`, `tfheArrayWrite*`, and `tfheArrayExec_phase_and_noise_le` rather than carried
+  in `ValidTFHEArrayKey`. Likewise, `tfheArrayRead*` / `tfheArrayWrite*` guard `hidx`/`heIdx` on
+  `k ≠ 0 →`, and fixed-slot `tfheArrayWrite*` theorems guard `harr` on `j ≠ idx →` and
+  `hVal`/`heVal` on `j = idx →`, so degenerate `k = 0`, `q = 0`, `ops = []`, overwritten-slot,
+  and untouched-slot regimes require no unused modulus, gadget, index, value, or old-slot
+  hypotheses.
 * `tfheIndexSelectors` invokes `extractBits` once into a `Vector (LWECiphertext n q) k`, calls
   `materializeLWECt` on each bit before `circuitBootstrap`, and materializes every RGSW row via
   `Vector.ofFn` and `materializeCiphertext`. Every array read, conditional slot update, and array
@@ -103,9 +108,9 @@ No `CslibFrontierResults/` entry is claimed.
   noise growth `bArr + k * cmuxStepNoise`, and `ZMod.modulusSwitch` decoding for oblivious reads.
 * `Cslib.Crypto.RLWE.TFHE.tfheArrayWriteWith_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.TFHE.tfheArrayWrite_phase_and_noise_le`,
-  `Cslib.Crypto.RLWE.TFHE.tfheArrayWrite_decode_correct`: phase correctness for every slot,
-  noise growth `max bVal bArr + k * cmuxStepNoise`, and `ZMod.modulusSwitch` decoding for
-  oblivious writes.
+  `Cslib.Crypto.RLWE.TFHE.tfheArrayWrite_decode_correct`: phase correctness for a fixed slot `j`,
+  noise growth `(if j = idx then bVal else bArr) + k * cmuxStepNoise`, and `ZMod.modulusSwitch`
+  decoding for oblivious writes.
 * `Cslib.Crypto.RLWE.TFHE.tfheArrayExecNoise_le`,
   `Cslib.Crypto.RLWE.TFHE.tfheArrayExec_phase_and_noise_le`: linear-in-`ops.length` noise upper
   bound and full program correctness across arbitrary `write`/`copy` sequences.
@@ -144,7 +149,7 @@ RGSW row error bound `bCb`. -/
 /-- Bundled setup, gadget-coverage, error-bound, and modulus-switching margin hypotheses for
 oblivious `2 ^ k`-entry TFHE array operations under explicit RLWE secret `S : Negacyclic ℤ d`. -/
 structure ValidTFHEArrayKey {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
-    (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd : ℕ)
+    (k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs) : Prop where
   /-- Oddness of `q`, required for `2⁻¹` in `extractBits` and `circuitBootstrap`. -/
@@ -153,8 +158,6 @@ structure ValidTFHEArrayKey {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
   hqBr : q ≤ 2 ^ (ℓBr * bBr)
   /-- Private functional key-switching gadget completeness. -/
   hqPf : q ≤ 2 ^ (ℓPf * bPf)
-  /-- Output RGSW gadget completeness. -/
-  hqOut : q ≤ 2 ^ (ℓOut * bOut)
   /-- LWE key-switching gadget completeness. -/
   hqKs : q ≤ 2 ^ (ℓKs * bKs)
   /-- Coefficientwise `ℓ_∞` bound on the RLWE secret key `S`. -/
@@ -192,15 +195,14 @@ and `circuitBootstrap` (`k` circuit bootstraps total, independent of array size 
     ⟨(Vector.ofFn fun j => materializeCiphertext (rgsw.maskPart j)).get,
      (Vector.ofFn fun j => materializeCiphertext (rgsw.bodyPart j)).get⟩
 
-/-- Correctness and noise bound for `tfheIndexSelectors`: under `ValidTFHEArrayKey` (guarded on
-`k ≠ 0`), entry `r : Fin k` is a valid RGSW encryption of `idx.val.testBit r.val` under `castPoly S`
-with error magnitude at most `circuitBootNoiseBound`. -/
+/-- Correctness and noise bound for `tfheIndexSelectors`: under `ValidTFHEArrayKey`, entry
+`r : Fin k` is a valid RGSW encryption of `idx.val.testBit r.val` under `castPoly S` with error
+magnitude at most `circuitBootNoiseBound`. -/
 theorem tfheIndexSelectors_isRGSW {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
     (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs)
-    (hkeys : k ≠ 0 →
-      ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
+    (hkeys : ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
     (idx : Fin (2 ^ k)) (ctIdx : LWECiphertext n q) (eIdx : ℤ)
     (hidx : ctIdx.phase (binarySecret q sIn) = ((idx.val * (q / 2 ^ k) : ℕ) : ZMod q) + eIdx)
     (heIdx : |eIdx| ≤ (idxErrBd : ℤ)) (r : Fin k) :
@@ -211,12 +213,11 @@ theorem tfheIndexSelectors_isRGSW {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
         circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) ∧
       (∀ j t, |(e₁ j).coeffs t| ≤
         circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) := by
-  have hk' := hkeys (Nat.ne_zero_of_lt r.isLt)
-  obtain ⟨eBr0, eBr1, em0, em1, eb0, eb1, hcbk, hbr0, hbr1, hm0, hb0, hm1, hb1⟩ := hk'.hcbk
-  obtain ⟨eKsk, hksk, heksk⟩ := hk'.hksk
-  obtain ⟨v, hvPh, hvBd⟩ := extractBits_correct k bBr bKs brBd ksBd idxErrBd hk'.hqOdd
-    hk'.hqBr hk'.hqKs (castPoly S) sIn cbk.bk eBr0 eBr1 hcbk.1 hbr0 hbr1 ksk eKsk hksk heksk
-    hk'.hmarginEx idx ctIdx eIdx hidx heIdx r
+  obtain ⟨eBr0, eBr1, em0, em1, eb0, eb1, hcbk, hbr0, hbr1, hm0, hb0, hm1, hb1⟩ := hkeys.hcbk
+  obtain ⟨eKsk, hksk, heksk⟩ := hkeys.hksk
+  obtain ⟨v, hvPh, hvBd⟩ := extractBits_correct k bBr bKs brBd ksBd idxErrBd hkeys.hqOdd
+    hkeys.hqBr hkeys.hqKs (castPoly S) sIn cbk.bk eBr0 eBr1 hcbk.1 hbr0 hbr1 ksk eKsk hksk heksk
+    hkeys.hmarginEx idx ctIdx eIdx hidx heIdx r
   have heq : (tfheIndexSelectors k bBr bPf bOut ℓOut bKs cbk ksk ctIdx)[r.val] =
       circuitBootstrap bBr bPf bOut ℓOut cbk (extractBits k bBr bKs cbk.bk ksk ctIdx r) := by
     simp only [tfheIndexSelectors, Vector.getElem_ofFn, materializeLWECt_eq]
@@ -225,9 +226,9 @@ theorem tfheIndexSelectors_isRGSW {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
     all_goals rfl
   rw [heq]
   exact isRGSW_circuitBootstrap bBr bPf bOut ℓOut sBd brBd pfBd
-    (pbsNoiseBound n d bBr ℓBr brBd bKs ℓKs ksBd) hk'.hqOdd hk'.hqBr hk'.hqPf sIn S hk'.hS cbk
-    eBr0 eBr1 em0 em1 eb0 eb1 hcbk hbr0 hbr1 hm0 hb0 hm1 hb1 _ (idx.val.testBit r.val) v hvPh
-    hvBd hk'.hmarginCb
+    (pbsNoiseBound n d bBr ℓBr brBd bKs ℓKs ksBd) hkeys.hqOdd hkeys.hqBr hkeys.hqPf sIn S hkeys.hS
+    cbk eBr0 eBr1 em0 em1 eb0 eb1 hcbk hbr0 hbr1 hm0 hb0 hm1 hb1 _ (idx.val.testBit r.val) v hvPh
+    hvBd hkeys.hmarginCb
 
 /-! ### 2. Homomorphic Oblivious Array Read -/
 
@@ -301,8 +302,9 @@ theorem tfheArrayRead_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
     (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd bArr : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs)
+    (hqOut : k ≠ 0 → q ≤ 2 ^ (ℓOut * bOut))
     (hkeys : k ≠ 0 →
-      ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
+      ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
     (arr : Vector (Ciphertext d q) (2 ^ k)) (idx : Fin (2 ^ k))
     (msg : Negacyclic (ZMod q) d) (eArr : Negacyclic ℤ d)
     (harr : arr[idx.val].phase (castPoly S) = msg + castPoly eArr)
@@ -319,10 +321,10 @@ theorem tfheArrayRead_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
           (circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) : ℕ) :=
   tfheArrayReadWith_phase_and_noise_le bOut
     (circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) bArr
-    (fun hk => (hkeys hk).hqOut) (fun hk => (hkeys hk).hqOdd.pos) (castPoly S) idx
+    hqOut (fun hk => (hkeys hk).hqOdd.pos) (castPoly S) idx
     (tfheIndexSelectors k bBr bPf bOut ℓOut bKs cbk ksk ctIdx)
     (fun r => tfheIndexSelectors_isRGSW k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd
-      sIn S cbk ksk hkeys idx ctIdx eIdx
+      sIn S cbk ksk (hkeys (Nat.ne_zero_of_lt r.isLt)) idx ctIdx eIdx
       (hidx (Nat.ne_zero_of_lt r.isLt)) (heIdx (Nat.ne_zero_of_lt r.isLt)) r)
     arr msg eArr harr heArr
 
@@ -332,8 +334,9 @@ theorem tfheArrayRead_decode_correct {n d q ℓBr ℓPf ℓKs pOut : ℕ} [NeZer
     (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd bArr : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs)
+    (hqOut : k ≠ 0 → q ≤ 2 ^ (ℓOut * bOut))
     (hkeys : k ≠ 0 →
-      ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
+      ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
     (arr : Vector (Ciphertext d q) (2 ^ k)) (idx : Fin (2 ^ k))
     (val : ZMod pOut) (eArr : Negacyclic ℤ d)
     (harr : arr[idx.val].phase (castPoly S) =
@@ -350,7 +353,7 @@ theorem tfheArrayRead_decode_correct {n d q ℓBr ℓPf ℓKs pOut : ℕ} [NeZer
       (((tfheArrayRead k bBr bPf bOut ℓOut bKs cbk ksk arr ctIdx).phase (castPoly S)).coeffs
         ⟨0, NeZero.pos d⟩) = val := by
   obtain ⟨eOut, hph, he⟩ := tfheArrayRead_phase_and_noise_le k bBr bPf bOut ℓOut bKs sBd brBd pfBd
-    ksBd idxErrBd bArr sIn S cbk ksk hkeys arr idx _ eArr harr heArr ctIdx eIdx hidx heIdx
+    ksBd idxErrBd bArr sIn S cbk ksk hqOut hkeys arr idx _ eArr harr heArr ctIdx eIdx hidx heIdx
   exact decode_const_slot _ _ val eOut hph (he ⟨0, NeZero.pos d⟩) hdec
 
 /-! ### 3. Homomorphic Oblivious Array Write (Zero Extra Bootstraps) -/
@@ -413,79 +416,110 @@ private theorem rgswCondStep_phase_le {d q ℓOut : ℕ} [NeZero q]
       (phase_rgswCMux_bool bOut ℓOut bCb hqOut s true sel e₀ e₁ hsel he₀ he₁ ctOld cur).1,
       (phase_rgswCMux_bool bOut ℓOut bCb hqOut s true sel e₀ e₁ hsel he₀ he₁ ctOld cur).2⟩
 
-private theorem tfheSlotCondUpdate_phase_and_noise_le {d q ℓOut k : ℕ} [NeZero q]
-    (bOut bCb bArr bVal : ℕ) (hqOut : q ≤ 2 ^ (ℓOut * bOut))
-    (s : Negacyclic (ZMod q) d) (idx j : Fin (2 ^ k))
+private theorem tfheSlotCondUpdate_eq_phase_le {d q ℓOut k : ℕ} [NeZero q]
+    (bOut bCb bVal : ℕ) (hqOut : q ≤ 2 ^ (ℓOut * bOut))
+    (s : Negacyclic (ZMod q) d) (idx : Fin (2 ^ k))
     (sels : Vector (RGSWCiphertext d q ℓOut) k)
     (hsels : ∀ r : Fin k, ∃ e₀ e₁ : Fin ℓOut → Negacyclic ℤ d,
       IsRGSW bOut s (if idx.val.testBit r.val then 1 else 0) sels[r.val] e₀ e₁ ∧
       (∀ l t, |(e₀ l).coeffs t| ≤ bCb) ∧ (∀ l t, |(e₁ l).coeffs t| ≤ bCb))
-    (ctOld ctVal : Ciphertext d q) (msgOld msgVal : Negacyclic (ZMod q) d)
-    (eOld eVal : Negacyclic ℤ d)
-    (hOld : j ≠ idx → ctOld.phase s = msgOld + castPoly eOld)
+    (ctOld ctVal : Ciphertext d q) (msgVal : Negacyclic (ZMod q) d) (eVal : Negacyclic ℤ d)
     (hVal : ctVal.phase s = msgVal + castPoly eVal)
-    (heOld : j ≠ idx → ∀ t : Fin d, |eOld.coeffs t| ≤ bArr)
     (heVal : ∀ t : Fin d, |eVal.coeffs t| ≤ bVal) :
     ∃ eOut : Negacyclic ℤ d,
-      (tfheSlotCondUpdate bOut sels j ctOld ctVal).phase s =
-        (if j = idx then msgVal else msgOld) + castPoly eOut ∧
-      ∀ t : Fin d, |eOut.coeffs t| ≤ (max bVal bArr + k * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
+      (tfheSlotCondUpdate bOut sels idx ctOld ctVal).phase s = msgVal + castPoly eOut ∧
+      ∀ t : Fin d, |eOut.coeffs t| ≤ (bVal + k * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
   let step (cur : Ciphertext d q) (r : Fin k) : Ciphertext d q :=
-    materializeCiphertext (if j.val.testBit r.val then rgswCMux bOut ℓOut sels[r.val] ctOld cur
+    materializeCiphertext (if idx.val.testBit r.val then rgswCMux bOut ℓOut sels[r.val] ctOld cur
       else rgswCMux bOut ℓOut sels[r.val] cur ctOld)
   have hinv : ∀ m (hm : m ≤ k),
       ∃ eCur : Negacyclic ℤ d,
         (Fin.foldl m (fun cur (r : Fin m) => step cur ⟨r.val, Nat.lt_of_lt_of_le r.isLt hm⟩)
-          ctVal).phase s =
-          (if ∀ r : ℕ, r < m → j.val.testBit r = idx.val.testBit r then msgVal else msgOld) +
-            castPoly eCur ∧
-        ∀ t : Fin d, |eCur.coeffs t| ≤ (max bVal bArr + m * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
+          ctVal).phase s = msgVal + castPoly eCur ∧
+        ∀ t : Fin d, |eCur.coeffs t| ≤ (bVal + m * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
     intro m hm
     induction m with
     | zero => exact ⟨eVal, by simp [Fin.foldl_zero, hVal], fun t => by
-        simpa only [zero_mul, add_zero] using (heVal t).trans (Int.ofNat_le.mpr (le_max_left _ _))⟩
+        simpa only [zero_mul, add_zero] using heVal t⟩
     | succ m ih =>
       obtain ⟨eCur, hCurPh, hCurBd⟩ := ih (Nat.le_of_succ_le hm)
       rw [Fin.foldl_succ_last]
       obtain ⟨e₀, e₁, hrgsw, he₀, he₁⟩ := hsels ⟨m, hm⟩
-      let cur := Fin.foldl m (fun acc (r : Fin m) =>
-        step acc ⟨r.val, Nat.lt_of_lt_of_le r.isLt (Nat.le_of_succ_le hm)⟩) ctVal
       obtain ⟨eExt, hstPh, hstBd⟩ := rgswCondStep_phase_le bOut bCb hqOut s
-        (j.val.testBit m) (idx.val.testBit m) sels[m] e₀ e₁ hrgsw he₀ he₁ ctOld cur
+        (idx.val.testBit m) (idx.val.testBit m) sels[m] e₀ e₁ hrgsw he₀ he₁ ctOld _
+      refine ⟨eCur + eExt, ?_, fun t => ?_⟩
+      · dsimp only [step, Fin.val_last, Fin.val_castSucc]
+        rw [hstPh, ite_eq_left rfl, hCurPh, map_add, add_assoc]
+      · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.succ_mul, Nat.cast_add, Nat.cast_add]
+        have hC := hCurBd t
+        rw [Nat.cast_add] at hC
+        linarith [abs_add_le (eCur.coeffs t) (eExt.coeffs t), hC, hstBd t]
+  exact hinv k le_rfl
+
+private theorem tfheSlotCondUpdate_ne_phase_le {d q ℓOut k : ℕ} [NeZero q]
+    (bOut bCb bArr : ℕ) (hqOut : q ≤ 2 ^ (ℓOut * bOut))
+    (s : Negacyclic (ZMod q) d) (idx j : Fin (2 ^ k)) (hne : j ≠ idx)
+    (sels : Vector (RGSWCiphertext d q ℓOut) k)
+    (hsels : ∀ r : Fin k, ∃ e₀ e₁ : Fin ℓOut → Negacyclic ℤ d,
+      IsRGSW bOut s (if idx.val.testBit r.val then 1 else 0) sels[r.val] e₀ e₁ ∧
+      (∀ l t, |(e₀ l).coeffs t| ≤ bCb) ∧ (∀ l t, |(e₁ l).coeffs t| ≤ bCb))
+    (ctOld ctVal : Ciphertext d q) (msgOld : Negacyclic (ZMod q) d) (eOld : Negacyclic ℤ d)
+    (hOld : ctOld.phase s = msgOld + castPoly eOld)
+    (heOld : ∀ t : Fin d, |eOld.coeffs t| ≤ bArr) :
+    ∃ eOut : Negacyclic ℤ d,
+      (tfheSlotCondUpdate bOut sels j ctOld ctVal).phase s = msgOld + castPoly eOut ∧
+      ∀ t : Fin d, |eOut.coeffs t| ≤ (bArr + k * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
+  let step (cur : Ciphertext d q) (r : Fin k) : Ciphertext d q :=
+    materializeCiphertext (if j.val.testBit r.val then rgswCMux bOut ℓOut sels[r.val] ctOld cur
+      else rgswCMux bOut ℓOut sels[r.val] cur ctOld)
+  have hinv : ∀ m (hm : m ≤ k), (∃ r : ℕ, r < m ∧ j.val.testBit r ≠ idx.val.testBit r) →
+      ∃ eCur : Negacyclic ℤ d,
+        (Fin.foldl m (fun cur (r : Fin m) => step cur ⟨r.val, Nat.lt_of_lt_of_le r.isLt hm⟩)
+          ctVal).phase s = msgOld + castPoly eCur ∧
+        ∀ t : Fin d, |eCur.coeffs t| ≤ (bArr + m * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
+    intro m hm hmis
+    induction m with
+    | zero =>
+      obtain ⟨r, hr, _⟩ := hmis
+      omega
+    | succ m ih =>
+      rw [Fin.foldl_succ_last]
+      obtain ⟨e₀, e₁, hrgsw, he₀, he₁⟩ := hsels ⟨m, hm⟩
+      obtain ⟨eExt, hstPh, hstBd⟩ := rgswCondStep_phase_le bOut bCb hqOut s
+        (j.val.testBit m) (idx.val.testBit m) sels[m] e₀ e₁ hrgsw he₀ he₁ ctOld _
       by_cases hbit : j.val.testBit m = idx.val.testBit m
-      · have hmatch : (∀ r : ℕ, r < m → j.val.testBit r = idx.val.testBit r) ↔
-            (∀ r : ℕ, r < m + 1 → j.val.testBit r = idx.val.testBit r) :=
-          ⟨fun h r hr => (Nat.lt_succ_iff_lt_or_eq.mp hr).elim (h r) fun heq => heq ▸ hbit,
-           fun h r hr => h r (Nat.lt_succ_of_lt hr)⟩
+      · obtain ⟨r, hr, hrmis⟩ := hmis
+        have hmis' : ∃ r : ℕ, r < m ∧ j.val.testBit r ≠ idx.val.testBit r :=
+          ⟨r, (Nat.lt_succ_iff_lt_or_eq.mp hr).resolve_right (fun heq => hrmis (heq ▸ hbit)), hrmis⟩
+        obtain ⟨eCur, hCurPh, hCurBd⟩ := ih (Nat.le_of_succ_le hm) hmis'
         refine ⟨eCur + eExt, ?_, fun t => ?_⟩
         · dsimp only [step, Fin.val_last, Fin.val_castSucc]
           rw [hstPh, ite_eq_left hbit, hCurPh, map_add, add_assoc]
-          exact congrArg (· + _) (if_congr hmatch rfl rfl)
         · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.succ_mul, Nat.cast_add, Nat.cast_add]
           have hC := hCurBd t
           rw [Nat.cast_add] at hC
           linarith [abs_add_le (eCur.coeffs t) (eExt.coeffs t), hC, hstBd t]
-      · have hno : ¬ ∀ r : ℕ, r < m + 1 → j.val.testBit r = idx.val.testBit r :=
-          fun h => hbit (h m (Nat.lt_succ_self m))
-        have hne : j ≠ idx := fun h => hbit (h ▸ rfl)
-        refine ⟨eOld + eExt, ?_, fun t => ?_⟩
+      · refine ⟨eOld + eExt, ?_, fun t => ?_⟩
         · dsimp only [step, Fin.val_last, Fin.val_castSucc]
-          rw [hstPh, ite_eq_right hbit, hOld hne, map_add, add_assoc, ite_eq_right hno]
+          rw [hstPh, ite_eq_right hbit, hOld, map_add, add_assoc]
         · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.succ_mul, Nat.cast_add, Nat.cast_add]
-          linarith [abs_add_le (eOld.coeffs t) (eExt.coeffs t), hstBd t,
-            (heOld hne t).trans (Int.ofNat_le.mpr (le_max_right bVal bArr)),
+          linarith [abs_add_le (eOld.coeffs t) (eExt.coeffs t), hstBd t, heOld t,
             Int.natCast_nonneg (m * cmuxStepNoise d bOut ℓOut bCb)]
-  obtain ⟨eOut, hph, hbd⟩ := hinv k le_rfl
-  have heqIff : (∀ r : ℕ, r < k → j.val.testBit r = idx.val.testBit r) ↔ j = idx :=
-    ⟨fun h => Fin.ext (Nat.eq_of_testBit_eq fun r => if hr : r < k then h r hr else by
-        rw [Nat.testBit_lt_two_pow (j.isLt.trans_le (Nat.pow_le_pow_right (by decide) (by omega))),
-          Nat.testBit_lt_two_pow (idx.isLt.trans_le
-            (Nat.pow_le_pow_right (by decide) (by omega)))]),
-     fun h r _ => h ▸ rfl⟩
-  exact ⟨eOut, by simpa only [tfheSlotCondUpdate, step, heqIff] using hph, hbd⟩
+  have hmisK : ∃ r : ℕ, r < k ∧ j.val.testBit r ≠ idx.val.testBit r := by
+    by_contra hno
+    apply hne
+    apply Fin.ext
+    apply Nat.eq_of_testBit_eq
+    intro r
+    by_cases hr : r < k
+    · exact not_not.mp fun h => hno ⟨r, hr, h⟩
+    · rw [Nat.testBit_lt_two_pow (j.isLt.trans_le (Nat.pow_le_pow_right (by decide) (by omega))),
+        Nat.testBit_lt_two_pow (idx.isLt.trans_le (Nat.pow_le_pow_right (by decide) (by omega)))]
+  exact hinv k le_rfl hmisK
 
-/-- Phase correctness and noise bound for a fixed slot `j` of `tfheArrayWriteWith`; requires a
-phase/noise assumption only on slot `j` itself when `j ≠ idx`. -/
+/-- Phase correctness and noise bound for a fixed slot `j` of `tfheArrayWriteWith`; requires
+`harr` only when `j ≠ idx` and `hVal` only when `j = idx`, giving noise at most
+`(if j = idx then bVal else bArr) + k * cmuxStepNoise`. -/
 theorem tfheArrayWriteWith_phase_and_noise_le {d q ℓOut k : ℕ}
     (bOut bCb bArr bVal : ℕ) (hqOut : k ≠ 0 → q ≤ 2 ^ (ℓOut * bOut))
     (hqPos : k ≠ 0 → 0 < q) (s : Negacyclic (ZMod q) d) (idx : Fin (2 ^ k))
@@ -496,41 +530,45 @@ theorem tfheArrayWriteWith_phase_and_noise_le {d q ℓOut k : ℕ}
     (arr : Vector (Ciphertext d q) (2 ^ k)) (j : Fin (2 ^ k)) (msgOld : Negacyclic (ZMod q) d)
     (harr : j ≠ idx → ∃ e : Negacyclic ℤ d,
       arr[j.val].phase s = msgOld + castPoly e ∧ ∀ t : Fin d, |e.coeffs t| ≤ bArr)
-    (ctVal : Ciphertext d q) (msgVal : Negacyclic (ZMod q) d) (eVal : Negacyclic ℤ d)
-    (hVal : ctVal.phase s = msgVal + castPoly eVal)
-    (heVal : ∀ t : Fin d, |eVal.coeffs t| ≤ bVal) :
+    (ctVal : Ciphertext d q) (msgVal : Negacyclic (ZMod q) d)
+    (hVal : j = idx → ∃ e : Negacyclic ℤ d,
+      ctVal.phase s = msgVal + castPoly e ∧ ∀ t : Fin d, |e.coeffs t| ≤ bVal) :
     ∃ eOut : Negacyclic ℤ d,
       (tfheArrayWriteWith bOut sels arr ctVal)[j.val].phase s =
         (if j = idx then msgVal else msgOld) + castPoly eOut ∧
-      ∀ t : Fin d, |eOut.coeffs t| ≤ (max bVal bArr + k * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
+      ∀ t : Fin d, |eOut.coeffs t| ≤
+        ((if j = idx then bVal else bArr) + k * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
   by_cases hk : k = 0
   · subst hk
     have hj : j = idx :=
       Fin.ext ((Nat.lt_one_iff.mp j.isLt).trans (Nat.lt_one_iff.mp idx.isLt).symm)
+    obtain ⟨eVal, hph, heVal⟩ := hVal hj
     refine ⟨eVal, ?_, fun t => ?_⟩
     · simpa only [tfheArrayWriteWith, Vector.getElem_ofFn, tfheSlotCondUpdate, Fin.foldl_zero,
-        hj, ↓reduceIte] using hVal
-    · simpa only [zero_mul, add_zero] using (heVal t).trans (Int.ofNat_le.mpr (le_max_left _ _))
+        hj, ↓reduceIte] using hph
+    · simpa only [hj, ↓reduceIte, zero_mul, add_zero] using heVal t
   · have : NeZero q := ⟨(hqPos hk).ne'⟩
     by_cases hj : j = idx
     · subst hj
-      simpa only [tfheArrayWriteWith, Vector.getElem_ofFn] using
-        tfheSlotCondUpdate_phase_and_noise_le bOut bCb bArr bVal (hqOut hk) s j j sels hsels
-          arr[j.val] ctVal msgOld msgVal 0 eVal (fun h => (h rfl).elim) hVal
-          (fun h => (h rfl).elim) heVal
+      obtain ⟨eVal, hph, heVal⟩ := hVal rfl
+      simpa only [tfheArrayWriteWith, Vector.getElem_ofFn, ↓reduceIte] using
+        tfheSlotCondUpdate_eq_phase_le bOut bCb bVal (hqOut hk) s j sels hsels
+          arr[j.val] ctVal msgVal eVal hph heVal
     · obtain ⟨eOld, hOld, heOld⟩ := harr hj
-      simpa only [tfheArrayWriteWith, Vector.getElem_ofFn] using
-        tfheSlotCondUpdate_phase_and_noise_le bOut bCb bArr bVal (hqOut hk) s idx j sels hsels
-          arr[j.val] ctVal msgOld msgVal eOld eVal (fun _ => hOld) hVal (fun _ => heOld) heVal
+      simpa only [tfheArrayWriteWith, Vector.getElem_ofFn, hj, ↓reduceIte] using
+        tfheSlotCondUpdate_ne_phase_le bOut bCb bArr (hqOut hk) s idx j hj sels hsels
+          arr[j.val] ctVal msgOld eOld hOld heOld
 
 /-- End-to-end phase correctness and noise bound for a fixed slot `j` of `tfheArrayWrite` (`k`
-circuit bootstraps total, zero extra bootstraps per slot); `harr` is needed only when `j ≠ idx`. -/
+circuit bootstraps total, zero extra bootstraps per slot); `harr` is needed only when `j ≠ idx`
+and `hVal` only when `j = idx`. -/
 theorem tfheArrayWrite_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
     (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd bArr bVal : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs)
+    (hqOut : k ≠ 0 → q ≤ 2 ^ (ℓOut * bOut))
     (hkeys : k ≠ 0 →
-      ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
+      ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
     (arr : Vector (Ciphertext d q) (2 ^ k)) (idx j : Fin (2 ^ k)) (msgOld : Negacyclic (ZMod q) d)
     (harr : j ≠ idx → ∃ e : Negacyclic ℤ d,
       arr[j.val].phase (castPoly S) = msgOld + castPoly e ∧ ∀ t : Fin d, |e.coeffs t| ≤ bArr)
@@ -538,32 +576,33 @@ theorem tfheArrayWrite_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZer
     (hidx : k ≠ 0 →
       ctIdx.phase (binarySecret q sIn) = ((idx.val * (q / 2 ^ k) : ℕ) : ZMod q) + eIdx)
     (heIdx : k ≠ 0 → |eIdx| ≤ (idxErrBd : ℤ))
-    (ctVal : Ciphertext d q) (msgVal : Negacyclic (ZMod q) d) (eVal : Negacyclic ℤ d)
-    (hVal : ctVal.phase (castPoly S) = msgVal + castPoly eVal)
-    (heVal : ∀ t : Fin d, |eVal.coeffs t| ≤ bVal) :
+    (ctVal : Ciphertext d q) (msgVal : Negacyclic (ZMod q) d)
+    (hVal : j = idx → ∃ e : Negacyclic ℤ d,
+      ctVal.phase (castPoly S) = msgVal + castPoly e ∧ ∀ t : Fin d, |e.coeffs t| ≤ bVal) :
     ∃ eOut : Negacyclic ℤ d,
       (tfheArrayWrite k bBr bPf bOut ℓOut bKs cbk ksk arr ctIdx ctVal)[j.val].phase (castPoly S) =
         (if j = idx then msgVal else msgOld) + castPoly eOut ∧
       ∀ t : Fin d, |eOut.coeffs t| ≤
-        (max bVal bArr + k * cmuxStepNoise d bOut ℓOut
+        ((if j = idx then bVal else bArr) + k * cmuxStepNoise d bOut ℓOut
           (circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) : ℕ) :=
   tfheArrayWriteWith_phase_and_noise_le bOut
     (circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) bArr bVal
-    (fun hk => (hkeys hk).hqOut) (fun hk => (hkeys hk).hqOdd.pos) (castPoly S) idx
+    hqOut (fun hk => (hkeys hk).hqOdd.pos) (castPoly S) idx
     (tfheIndexSelectors k bBr bPf bOut ℓOut bKs cbk ksk ctIdx)
     (fun r => tfheIndexSelectors_isRGSW k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd
-      sIn S cbk ksk hkeys idx ctIdx eIdx
+      sIn S cbk ksk (hkeys (Nat.ne_zero_of_lt r.isLt)) idx ctIdx eIdx
       (hidx (Nat.ne_zero_of_lt r.isLt)) (heIdx (Nat.ne_zero_of_lt r.isLt)) r)
-    arr j msgOld harr ctVal msgVal eVal hVal heVal
+    arr j msgOld harr ctVal msgVal hVal
 
 /-- Scaled constant-coefficient decoding correctness for a fixed slot `j` of `tfheArrayWrite`;
-`harr` is needed only when `j ≠ idx`. -/
+`harr` is needed only when `j ≠ idx` and `hVal` only when `j = idx`. -/
 theorem tfheArrayWrite_decode_correct {n d q ℓBr ℓPf ℓKs pOut : ℕ} [NeZero d] [NeZero pOut]
     (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd bArr bVal : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs)
+    (hqOut : k ≠ 0 → q ≤ 2 ^ (ℓOut * bOut))
     (hkeys : k ≠ 0 →
-      ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
+      ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
     (arr : Vector (Ciphertext d q) (2 ^ k)) (idx j : Fin (2 ^ k)) (oldVal : ZMod pOut)
     (harr : j ≠ idx → ∃ e : Negacyclic ℤ d,
       arr[j.val].phase (castPoly S) =
@@ -573,20 +612,21 @@ theorem tfheArrayWrite_decode_correct {n d q ℓBr ℓPf ℓKs pOut : ℕ} [NeZe
     (hidx : k ≠ 0 →
       ctIdx.phase (binarySecret q sIn) = ((idx.val * (q / 2 ^ k) : ℕ) : ZMod q) + eIdx)
     (heIdx : k ≠ 0 → |eIdx| ≤ (idxErrBd : ℤ))
-    (ctVal : Ciphertext d q) (newVal : ZMod pOut) (eVal : Negacyclic ℤ d)
-    (hVal : ctVal.phase (castPoly S) =
-      (((newVal.val * (q / pOut) : ℕ) : ZMod q) • 1) + castPoly eVal)
-    (heVal : ∀ t : Fin d, |eVal.coeffs t| ≤ bVal)
-    (hdec : 2 * pOut * (max bVal bArr + k * cmuxStepNoise d bOut ℓOut
+    (ctVal : Ciphertext d q) (newVal : ZMod pOut)
+    (hVal : j = idx → ∃ e : Negacyclic ℤ d,
+      ctVal.phase (castPoly S) =
+        (((newVal.val * (q / pOut) : ℕ) : ZMod q) • 1) + castPoly e ∧
+      ∀ t : Fin d, |e.coeffs t| ≤ bVal)
+    (hdec : 2 * pOut * ((if j = idx then bVal else bArr) + k * cmuxStepNoise d bOut ℓOut
         (circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd)) +
       2 * (pOut - 1) * (q % pOut) < q) :
     ZMod.modulusSwitch pOut
       (((tfheArrayWrite k bBr bPf bOut ℓOut bKs cbk ksk arr ctIdx ctVal)[j.val].phase
         (castPoly S)).coeffs ⟨0, NeZero.pos d⟩) = if j = idx then newVal else oldVal := by
   obtain ⟨eOut, hph, he⟩ := tfheArrayWrite_phase_and_noise_le k bBr bPf bOut ℓOut bKs sBd brBd pfBd
-    ksBd idxErrBd bArr bVal sIn S cbk ksk hkeys arr idx j
+    ksBd idxErrBd bArr bVal sIn S cbk ksk hqOut hkeys arr idx j
     (((oldVal.val * (q / pOut) : ℕ) : ZMod q) • 1) harr ctIdx eIdx hidx heIdx
-    ctVal (((newVal.val * (q / pOut) : ℕ) : ZMod q) • 1) eVal hVal heVal
+    ctVal (((newVal.val * (q / pOut) : ℕ) : ZMod q) • 1) hVal
   set tgt : ZMod pOut := if j = idx then newVal else oldVal
   rw [show (if j = idx then (((newVal.val * (q / pOut) : ℕ) : ZMod q) • (1 : Negacyclic _ d))
       else (((oldVal.val * (q / pOut) : ℕ) : ZMod q) • 1)) =
@@ -689,15 +729,16 @@ inductive ArrayOpEncodes {n d q k : ℕ} (idxErrBd bVal : ℕ)
 /-- End-to-end correctness of `tfheArrayExec`: for any sequence of encrypted `.write`/`.copy`
 instructions encoding `pops`, every output slot matches `plainArrayExec pops msgs` with additive
 noise at most `tfheArrayExecNoise` (which is at most `bInit + 2 * ops.length * k * cmuxStepNoise`).
-`ValidTFHEArrayKey` is guarded on both `k ≠ 0` and `ops ≠ []`. -/
+`ValidTFHEArrayKey` and `hqOut` are guarded on both `k ≠ 0` and `ops ≠ []`. -/
 theorem tfheArrayExec_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero d]
     (k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd : ℕ)
     (sIn : Fin n → Bool) (S : Negacyclic ℤ d)
     (cbk : CircuitBootKey n d q ℓBr ℓPf) (ksk : LWEKeySwitchKey d n q ℓKs)
     (ops : List (ArrayOp n d q)) (pops : List (PlainArrayOp k (Negacyclic (ZMod q) d)))
     (bCur : ℕ)
+    (hqOut : k ≠ 0 → ops ≠ [] → q ≤ 2 ^ (ℓOut * bOut))
     (hkeys : k ≠ 0 → ops ≠ [] →
-      ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
+      ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk)
     (hops : List.Forall₂ (ArrayOpEncodes idxErrBd bCur sIn S) ops pops)
     (arr : Vector (Ciphertext d q) (2 ^ k)) (msgs : Vector (Negacyclic (ZMod q) d) (2 ^ k))
     (harr : ∀ j : Fin (2 ^ k), ∃ e : Negacyclic ℤ d,
@@ -723,32 +764,32 @@ theorem tfheArrayExec_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
   | cons op ops' ih =>
     cases hops with
     | cons hop hops' =>
+      have hqNow : k ≠ 0 → q ≤ 2 ^ (ℓOut * bOut) := fun hk => hqOut hk (List.cons_ne_nil _ _)
       have hkeysNow : k ≠ 0 →
-          ValidTFHEArrayKey k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk :=
+          ValidTFHEArrayKey k bBr bPf bKs sBd brBd pfBd ksBd idxErrBd sIn S cbk ksk :=
         fun hk => hkeys hk (List.cons_ne_nil _ _)
       cases hop with
       | @write ctIdx ctVal idx msg hidx hval =>
         obtain ⟨eIdx, hidxPh, heIdx⟩ := hidx
-        obtain ⟨eVal, hvalPh, heVal⟩ := hval
         let bNext := bCur + k * cmuxStepNoise d bOut ℓOut bCb
         have harr' : ∀ i : Fin (2 ^ k), ∃ e : Negacyclic ℤ d,
             (tfheArrayWrite k bBr bPf bOut ℓOut bKs cbk ksk arr ctIdx ctVal)[i.val].phase
               (castPoly S) = (msgs.set idx.val msg)[i.val] + castPoly e ∧
             ∀ t : Fin d, |e.coeffs t| ≤ bNext := fun i => by
           obtain ⟨e, hph, he⟩ := tfheArrayWrite_phase_and_noise_le k bBr bPf bOut ℓOut bKs sBd
-            brBd pfBd ksBd idxErrBd bCur bCur sIn S cbk ksk hkeysNow arr idx i msgs[i.val]
-            (fun _ => harr i) ctIdx eIdx (fun _ => hidxPh) (fun _ => heIdx) ctVal msg eVal hvalPh
-            heVal
-          refine ⟨e, ?_, by simpa only [max_self, bNext, bCb] using he⟩
+            brBd pfBd ksBd idxErrBd bCur bCur sIn S cbk ksk hqNow hkeysNow arr idx i msgs[i.val]
+            (fun _ => harr i) ctIdx eIdx (fun _ => hidxPh) (fun _ => heIdx) ctVal msg
+            (fun _ => hval)
+          refine ⟨e, ?_, by simpa only [ite_self, bNext, bCb] using he⟩
           simpa only [Vector.getElem_set, Fin.ext_iff, eq_comm] using hph
-        exact ih _ bNext (fun hk _ => hkeysNow hk)
+        exact ih _ bNext (fun hk _ => hqNow hk) (fun hk _ => hkeysNow hk)
           (hops'.imp fun _ _ h => hmono (Nat.le_add_right _ _) h) _ _ harr'
       | @copy ctSrc ctDst src dst hsrc hdst =>
         obtain ⟨eSrc, hsrcPh, heSrc⟩ := hsrc
         obtain ⟨eDst, hdstPh, heDst⟩ := hdst
         obtain ⟨eSrcArr, hsrcArrPh, hsrcArrBd⟩ := harr src
         obtain ⟨eRd, hrdPh, hrdBd⟩ := tfheArrayRead_phase_and_noise_le k bBr bPf bOut ℓOut bKs sBd
-          brBd pfBd ksBd idxErrBd bCur sIn S cbk ksk hkeysNow arr src msgs[src.val] eSrcArr
+          brBd pfBd ksBd idxErrBd bCur sIn S cbk ksk hqNow hkeysNow arr src msgs[src.val] eSrcArr
           hsrcArrPh hsrcArrBd ctSrc eSrc (fun _ => hsrcPh) (fun _ => heSrc)
         let bRd := bCur + k * cmuxStepNoise d bOut ℓOut bCb
         let bNext := bCur + 2 * k * cmuxStepNoise d bOut ℓOut bCb
@@ -758,15 +799,19 @@ theorem tfheArrayExec_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
               (castPoly S) = (msgs.set dst.val msgs[src.val])[i.val] + castPoly e ∧
             ∀ t : Fin d, |e.coeffs t| ≤ bNext := fun i => by
           obtain ⟨e, hph, he⟩ := tfheArrayWrite_phase_and_noise_le k bBr bPf bOut ℓOut bKs sBd
-            brBd pfBd ksBd idxErrBd bCur bRd sIn S cbk ksk hkeysNow arr dst i msgs[i.val]
-            (fun _ => harr i) ctDst eDst (fun _ => hdstPh) (fun _ => heDst) ctRd msgs[src.val] eRd
-            hrdPh hrdBd
-          refine ⟨e, ?_, fun t => (he t).trans_eq ?_⟩
+            brBd pfBd ksBd idxErrBd bCur bRd sIn S cbk ksk hqNow hkeysNow arr dst i msgs[i.val]
+            (fun _ => harr i) ctDst eDst (fun _ => hdstPh) (fun _ => heDst) ctRd msgs[src.val]
+            (fun _ => ⟨eRd, hrdPh, hrdBd⟩)
+          refine ⟨e, ?_, fun t => (he t).trans (Int.ofNat_le.mpr ?_)⟩
           · simpa only [Vector.getElem_set, Fin.ext_iff, eq_comm] using hph
-          · simp only [bRd, bNext, bCb, max_eq_left (Nat.le_add_right bCur _)]
-            push_cast
-            ring
-        exact ih _ bNext (fun hk _ => hkeysNow hk)
+          · by_cases hid : i = dst
+            · rw [ite_eq_left hid]
+              simp only [bRd, bNext, bCb]
+              linarith
+            · rw [ite_eq_right hid]
+              simp only [bNext, bCb, mul_assoc]
+              exact Nat.add_le_add_left (Nat.le_mul_of_pos_left _ two_pos) _
+        exact ih _ bNext (fun hk _ => hqNow hk) (fun hk _ => hkeysNow hk)
           (hops'.imp fun _ _ h => hmono (Nat.le_add_right _ _) h) _ _ harr'
 
 /-! ### 5. Closed Non-Vacuous and Boundary Witnesses -/
@@ -798,7 +843,7 @@ private theorem witArr_keys_valid (a a' : Fin 8 → Negacyclic (ZMod 4294967281)
         let m : Fin 1 → ZMod q := fun _ => ((j.val + r.val + 1 : ℕ) : ZMod q)
         ⟨m, m ⬝ᵥ binarySecret q sIn +
           (2 ^ (r.val * 4) : ZMod q) * (castPoly (q := q) S).coeffs j + 1⟩⟩
-    ValidTFHEArrayKey 2 4 4 4 8 4 1 1 1 1 1 sIn S cbk ksk := by
+    ValidTFHEArrayKey 2 4 4 4 1 1 1 1 1 sIn S cbk ksk := by
   intro q sIn S e cbk ksk
   have he : ∀ t : Fin 16, |e.coeffs t| ≤ (1 : ℕ) := fun t => by
     simp only [e]
@@ -811,8 +856,7 @@ private theorem witArr_keys_valid (a a' : Fin 8 → Negacyclic (ZMod 4294967281)
       x.phase (castPoly S) = m + castPoly e := by
     rw [Ciphertext.phase, hx]
     ring
-  refine ⟨⟨2147483640, by norm_num [q]⟩, by norm_num [q], by norm_num [q], by norm_num [q],
-    by norm_num [q], hS,
+  refine ⟨⟨2147483640, by norm_num [q]⟩, by norm_num [q], by norm_num [q], by norm_num [q], hS,
     ⟨_, _, _, _, _, _,
       ⟨fun i => isRGSW_rgswEncrypt 4 (castPoly S) (if sIn i then 1 else 0) a a' _ _,
         ⟨fun _ _ => hphC _ _ rfl, fun _ => hphC _ _ rfl⟩,
@@ -892,7 +936,7 @@ private example :
             (((tfheArrayExec 2 4 4 4 8 4 cbk ksk ops arr)[j.val].phase (castPoly S)).coeffs 0) =
               expectedExec[j.val]) := by
   intro q sIn S e a a' cbk ksk vals arr mkIdx ctVal ops expectedExec bCb
-  have hkeys : ValidTFHEArrayKey 2 4 4 4 8 4 1 1 1 1 1 sIn S cbk ksk := witArr_keys_valid a a'
+  have hkeys : ValidTFHEArrayKey 2 4 4 4 1 1 1 1 1 sIn S cbk ksk := witArr_keys_valid a a'
   have he : ∀ t : Fin 16, |e.coeffs t| ≤ (1 : ℕ) := fun t => by
     simp only [e]
     split_ifs <;> decide
@@ -926,19 +970,25 @@ private example :
     fin_cases j <;> simp [expectedExec, v6, vals, show (6 : ZMod 8).val = 6 by decide]
   obtain ⟨e2, he2, hbd2⟩ := harr 2
   refine ⟨hkeys.hqOdd, hpop,
-    tfheArrayRead_decode_correct 2 4 4 4 8 4 1 1 1 1 1 1 sIn S cbk ksk (fun _ => hkeys)
+    tfheArrayRead_decode_correct 2 4 4 4 8 4 1 1 1 1 1 1 sIn S cbk ksk
+      (fun _ => by norm_num [q]) (fun _ => hkeys)
       arr 2 (vals[2]) e2 he2 hbd2 (mkIdx 2) 1 (fun _ => hidx 2) (fun _ => by norm_num)
       (by norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]),
     fun j => tfheArrayWrite_decode_correct 2 4 4 4 8 4 1 1 1 1 1 1 1 sIn S cbk ksk
-      (fun _ => hkeys) arr 1 j (vals[j.val]) (fun _ => harr j) (mkIdx 1) 1 (fun _ => hidx 1)
-      (fun _ => by norm_num) ctVal 6 e hval he
-      (by norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]),
+      (fun _ => by norm_num [q]) (fun _ => hkeys) arr 1 j (vals[j.val]) (fun _ => harr j) (mkIdx 1)
+      1 (fun _ => hidx 1) (fun _ => by norm_num) ctVal 6 (fun _ => ⟨e, hval, he⟩)
+      (by
+        by_cases hj : j = 1
+        · simp only [hj, ↓reduceIte]
+          norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]
+        · simp only [hj, ↓reduceIte]
+          norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]),
     fun j => ?_⟩
   have hops : List.Forall₂ (ArrayOpEncodes 1 1 sIn S) ops pops :=
     .cons (.write ⟨1, hidx 1, by norm_num⟩ ⟨e, hval, he⟩)
       (.cons (.copy ⟨1, hidx 1, by norm_num⟩ ⟨1, hidx 3, by norm_num⟩) .nil)
   obtain ⟨eOut, hph, hbd⟩ := tfheArrayExec_phase_and_noise_le 2 4 4 4 8 4 1 1 1 1 1 sIn S cbk ksk
-    ops _ 1 (fun _ _ => hkeys) hops arr
+    ops _ 1 (fun _ _ => by norm_num [q]) (fun _ _ => hkeys) hops arr
     (Vector.ofFn fun i => ((vals[i.val].val * (q / 8) : ℕ) : ZMod q) • 1)
     (fun i => by simpa only [Vector.getElem_ofFn] using harr i) j
   have hph' := hph.trans (congrArg (· + castPoly eOut) (hms j))
@@ -947,8 +997,9 @@ private example :
     (by norm_num [ops, bCb, circuitBootNoiseBound, cmuxStepNoise, q])⟩
 
 -- Witness W2 (Degenerate boundary `k = 0`, `q = 0`, `ops = []`): all `ValidTFHEArrayKey`,
--- `hidx`/`heIdx`, and write `harr` guards are inactive (even on non-matching `ctIdx = ⟨1, 1⟩`),
--- and `tfheArrayRead`, `tfheArrayWrite`, and `tfheArrayExec` succeed with zero noise.
+-- `hqOut`, `hidx`/`heIdx`, and write `harr` guards are inactive (even on non-matching
+-- `ctIdx = ⟨1, 1⟩`), and `tfheArrayRead`, `tfheArrayWrite`, and `tfheArrayExec` succeed with zero
+-- noise.
 private example :
     let cbk : CircuitBootKey 1 1 0 0 0 :=
       { bk := fun _ => ⟨Fin.elim0, Fin.elim0⟩
@@ -974,13 +1025,14 @@ private example :
       ∀ t : Fin 1, |e.coeffs t| ≤ 0 := fun j =>
     ⟨0, by simp [arr, ct0, Ciphertext.phase], fun _ => by simp⟩
   exact ⟨tfheArrayRead_phase_and_noise_le 0 0 0 0 0 0 0 0 0 0 0 0 ![false] 0 cbk ksk
-      (fun h => (h rfl).elim) arr 0 0 0 (by simp [arr, ct0, Ciphertext.phase]) (fun _ => by simp)
+      (fun h => (h rfl).elim) (fun h => (h rfl).elim) arr 0 0 0
+      (by simp [arr, ct0, Ciphertext.phase]) (fun _ => by simp)
       ctIdx 0 (fun h => (h rfl).elim) (fun h => (h rfl).elim),
     tfheArrayWrite_phase_and_noise_le 0 0 0 0 0 0 0 0 0 0 0 0 0 ![false] 0 cbk ksk
-      (fun h => (h rfl).elim) arr 0 0 0 (fun h => (h rfl).elim)
+      (fun h => (h rfl).elim) (fun h => (h rfl).elim) arr 0 0 0 (fun h => (h rfl).elim)
       ctIdx 0 (fun h => (h rfl).elim) (fun h => (h rfl).elim)
-      ct0 0 0 (by simp [ct0, Ciphertext.phase]) (fun _ => by simp),
+      ct0 0 (fun _ => ⟨0, by simp [ct0, Ciphertext.phase], fun _ => by simp⟩),
     tfheArrayExec_phase_and_noise_le 0 0 0 0 0 0 0 0 0 0 0 ![false] 0 cbk ksk [] [] 0
-      (fun h _ => (h rfl).elim) .nil arr _ harr 0⟩
+      (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim) .nil arr _ harr 0⟩
 
 end Cslib.Crypto.RLWE.TFHE
