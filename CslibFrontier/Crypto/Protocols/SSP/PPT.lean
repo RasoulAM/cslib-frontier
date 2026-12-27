@@ -857,12 +857,7 @@ private theorem isPPT_prodOfDep {m : ℕ} {ιI ιE : Type} {I : ιI → Type} {E
         (⟨c.1, c.2⟩ : (depSessionInterface fun _ => iE).Channel))
       (encFinite (sessionInterface m iE).Channel)
       (encFinite (depSessionInterface fun _ => iE).Channel) := ComputableInPolyTime.of_finite _
-  refine ⟨{
-    codec := cert.codec
-    init := cert.init
-    normalize := cert.normalize
-    growth := cert.growth
-    growth_poly := cert.growth_poly
+  refine ⟨{ cert with
     handle := (cert.handle.preprocess
       (prepare := fun x : PPTParam 0 × ((sessionInterface m iE).Channel × List Bool) × List Bool =>
         (x.1, (⟨x.2.1.1.1, x.2.1.1.2⟩, x.2.1.2), x.2.2))

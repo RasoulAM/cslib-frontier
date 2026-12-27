@@ -438,14 +438,9 @@ private theorem eqnsHold_dropTrivialEqn (hC : C.WellFormed) {e : ℕ} (he : e �
 /-- Dropping an equation with no terms preserves well-formedness. -/
 theorem WellFormed.dropTrivialEqn (hC : C.WellFormed) {e : ℕ} (he : e ∈ C.eqns)
     (hterms : (C.eqn e).terms = ∅) : (C.dropTrivialEqn e).WellFormed where
-  disjoint_params_aux := hC.disjoint_params_aux
-  disjoint_params_gates := hC.disjoint_params_gates
-  disjoint_aux_gates := hC.disjoint_aux_gates
-  reads_lt := hC.reads_lt
-  reads_live := hC.reads_live
+  __ := hC
   terms_subset := fun e' he' => hC.terms_subset e' (Finset.mem_of_mem_erase he')
   card_terms_le := fun e' he' => hC.card_terms_le e' (Finset.mem_of_mem_erase he')
-  out_live := hC.out_live
   solvable := fun u => by
     obtain ⟨val, hu, heq⟩ := hC.solvable u
     exact ⟨val, hu, (eqnsHold_dropTrivialEqn hC he hterms val).2 heq⟩

@@ -559,16 +559,11 @@ theorem Scheme.IsEfficient.withTokenDecoding {encFn : Fn ↪ List Bool}
     (htag : ComputableInPolyTime (fun (k, tok) => spec.tag k tok) (encProd encUnary encBits)
       encBits) :
     (G.withTokenDecoding spec).IsEfficient encFn where
-  inLen := heff.inLen
-  outLen := heff.outLen
-  coins := heff.coins
+  __ := heff
   gb := by
     have _ := heff.gb
     realize_ppt [Scheme.withTokenDecoding]
-  encode := heff.encode
-  evalGarbled := heff.evalGarbled
   decode := tokenDecode_polyTime htag
-  ev := heff.ev
 
 /-- Any successful decoding forgery `Y' ≠ Ev(F, X)` against `G.withTokenDecoding spec` must
 produce a wire chunk `Y'_o` differing from the honest wire token `(Ev(F, X))_o` whose tag under

@@ -235,17 +235,8 @@ structure Valid (L : BTreeEpochLayout) (wM : ℕ) : Prop where
 theorem Valid.toSliceRefValid {L : BTreeEpochLayout} {wM b role : ℕ}
     (hv : L.Valid wM) (hb : b < L.numBuckets) (hrole : role < 3) :
     (L.toSliceRef b role).Valid L.toPoolBounds wM where
-  hwEq := hv.hwEq
+  __ := hv
   hhdrBits := hv.hptrBits
-  htMin := hv.htMin
-  hwMeta := hv.hwMeta
-  hwKeys := hv.hwKeys
-  hwVals := hv.hwVals
-  h4key := hv.h4key
-  h2val := hv.h2val
-  hmetaCap := hv.hmetaCap
-  hkeyCap := hv.hkeyCap
-  hnSliceVal := hv.hnSliceVal
   hnSliceHdr := hv.hnSlicePtr
   hhdrIdx := by
     change 16 * b + 6 + 2 * role + 1 < 16 * L.numBuckets
@@ -259,10 +250,6 @@ theorem Valid.toSliceRefValid {L : BTreeEpochLayout} {wM b role : ℕ}
         = (3 * b + role + 1) * L.nSlice := (Nat.succ_mul _ _).symm
       _ ≤ 3 * L.numBuckets * L.nSlice := Nat.mul_le_mul_right _ hidx
   htot := hv.hfitTot
-  hdisj0 := hv.hdisj0
-  hdisj1 := hv.hdisj1
-  hdisj2 := hv.hdisj2
-  hfitEnd := hv.hfitEnd
 
 end BTreeEpochLayout
 

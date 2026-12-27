@@ -145,16 +145,10 @@ private theorem progDecomp_empty (n : ℕ) :
 private theorem progDecomp_one {n g k : ℕ} {q : Program signature n g}
     (ih : ProgDecomp q k) (wires : Fin (signature.Arity Op.one) → Wire n g) :
     Nonempty (ProgDecomp (q.gate ⟨Op.one, wires⟩) k) := by
-  refine ⟨{
-    gFn := ih.gFn
-    cH := ih.cH
-    aX := ih.aX
-    aG := ih.aG
+  refine ⟨{ ih with
     cW := Wire.lastCases true ih.cW
     wX := Wire.lastCases (fun _ => false) ih.wX
     wG := Wire.lastCases (fun _ => false) ih.wG
-    causal := ih.causal
-    gFn_eq := ih.gFn_eq
     trace_eq := fun w x => ?_ }⟩
   refine Wire.lastCases ?_ (fun w₀ => ?_) w
   · change (q.gate ⟨Op.one, wires⟩).eval interpretation x (Fin.last g) = _
@@ -169,16 +163,10 @@ private theorem progDecomp_xor {n g k : ℕ} {q : Program signature n g}
     Nonempty (ProgDecomp (q.gate ⟨Op.xor, wires⟩) k) := by
   let u₀ := wires 0
   let u₁ := wires 1
-  refine ⟨{
-    gFn := ih.gFn
-    cH := ih.cH
-    aX := ih.aX
-    aG := ih.aG
+  refine ⟨{ ih with
     cW := Wire.lastCases (ih.cW u₀ + ih.cW u₁) ih.cW
     wX := Wire.lastCases (fun j => ih.wX u₀ j + ih.wX u₁ j) ih.wX
     wG := Wire.lastCases (fun ℓ => ih.wG u₀ ℓ + ih.wG u₁ ℓ) ih.wG
-    causal := ih.causal
-    gFn_eq := ih.gFn_eq
     trace_eq := fun w x => ?_ }⟩
   refine Wire.lastCases ?_ (fun w₀ => ?_) w
   · change (q.gate ⟨Op.xor, wires⟩).eval interpretation x (Fin.last g) = _
