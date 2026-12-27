@@ -29,12 +29,13 @@ register_result "dedekind-zeta-nonvanishing" where
     exists_zetaContinuation_ne_zero_of_re_eq_one,
     dedekindZeta_continuation_ne_zero_of_re_eq_one
   ]
-  review := .recorded
-  reviewNote := "Awaits independent non-author 6-point primary-source check against Landau1903 \
-    Part II, Introduction, facts 1 and 2, p. 666 (GDZ scan PPN235181684_0056/LOG_0045, SHA-256 \
-    d893fa8837a60f9409293cc28372d6e255417ed82e23c5541fd736c2cd7b618d). Composes the already \
-    reviewed prerequisites zetaContinuation (#18907) and \
-    dedekindZeta_extension_ne_zero_of_re_eq_one (#19115)."
+  review := .externalAgentReviewed
+  reviewNote := "Independent six-point source check by coordinator-codex-edemaine, outside the \
+    authoring fleet. Landau1903, Part II, Introduction, facts 1 and 2, p. 666 \
+    (GDZ PDF p. 23, SHA-256 d893fa8837a60f9409293cc28372d6e255417ed82e23c5541fd736c2cd7b618d). \
+    https://github.com/cslib-community/cslib-frontier/pull/21084#issuecomment-7975172210 \
+    Attribution rechecked at 013774c48415db11b985d36520ea6e289040d005. \
+    https://github.com/cslib-community/cslib-frontier/pull/21084#pullrequestreview-6523363573"
   scope := "For any number field K, exists_zetaContinuation_ne_zero_of_re_eq_one composes \
     zetaContinuation with dedekindZeta_extension_ne_zero_of_re_eq_one to obtain a meromorphic \
     continuation f : ℂ → ℂ of NumberField.dedekindZeta K that is holomorphic on {1}ᶜ, \
