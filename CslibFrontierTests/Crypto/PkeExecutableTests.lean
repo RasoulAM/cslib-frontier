@@ -1219,17 +1219,146 @@ example :
       let Λ₀ ← openAtMod pp35 ms35 0
       let Λ₁ ← openAtMod pp35 ms35 1
       let Λ₂ ← openAtMod pp35 ms35 2
+      let C' ← updateCommitMod pp35 C 1 3
+      let Λ₀' ← updateOpenMod pp35 Λ₀ 0 1 3
       return (verifyMod pp35 C Λ₀ 0 1 &&
         verifyMod pp35 C Λ₁ 1 3 &&
         verifyMod pp35 C Λ₂ 2 4 &&
         !verifyMod pp35 C Λ₀ 0 2 &&
-        verifyMod pp35 (updateCommitMod pp35 C 1 3) (updateOpenMod pp35 Λ₀ 0 1 3) 0 1)) =
+        verifyMod pp35 C' Λ₀' 0 1)) =
         some true ∧
-      (commitMod pp35 ms35).map (fun C => updateCommitMod pp35 C 1 3) =
+      (commitMod pp35 ms35).bind (fun C => updateCommitMod pp35 C 1 3) =
         commitMod pp35 [1, 6, 4] ∧
-      (openAtMod pp35 ms35 0).map (fun Λ => updateOpenMod pp35 Λ 0 1 3) =
+      (openAtMod pp35 ms35 0).bind (fun Λ => updateOpenMod pp35 Λ 0 1 3) =
         openAtMod pp35 [1, 6, 4] 0 := by
   decide
+
+-- Concrete `N = 35 = 5 * 7, a = 2, es = [5, 7]` positive and negative regression checks:
+-- (1) honest `[1, 2]` commits to `32`, opens to `4` at `0` and `2` at `1`, verifies, and supports
+--     in-bounds incremental updates at `j = 0` and `j = 1`;
+-- (2) out-of-bounds update index `j = 2` (and `i = 2`, `N = 1`, or mismatched `generators.length`)
+--     is rejected with `none` by both `updateCommitMod` and `updateOpenMod`;
+-- (3) non-unit (`0`, `5`) and unreduced (`35`, `67 = 32 + 35`, `39 = 4 + 35`) commitment/opening
+--     inputs are rejected with `none` by `updateCommitMod` and `updateOpenMod`;
+-- (4) out-of-range messages `[5, 2]`, `[-1, 2]`, `[1, 7]`, `[1, -1]`, and the shifted vector
+--     `[1 + 5, 2 - 7] = [6, -5]` are rejected with `none` by `commitMod` and `openAtMod`;
+-- (5) non-unit bases `a = 5` (`gcd(5, 35) = 5`), `a = 7`, and `a = 0` are rejected across
+--     `verifyMod` (`false`) and `commitMod`/`openAtMod`/`updateCommitMod`/`updateOpenMod` (`none`,
+--     for both positive and negative `δ`).
+example :
+    let pp := derivePublicParams 35 2 [5, 7]
+    let ppBadBase := derivePublicParams 35 5 [5, 7]
+    let ppShortGen : PublicParams := { pp with generators := [23] }
+    commitMod pp [1, 2] = some 32 ∧
+      openAtMod pp [1, 2] 0 = some 4 ∧
+      openAtMod pp [1, 2] 1 = some 2 ∧
+      commitMod pp [0, 2] = some 9 ∧
+      openAtMod pp [0, 2] 0 = some 4 ∧
+      openAtMod pp [0, 2] 1 = some 1 ∧
+      verifyMod pp 32 4 0 1 = true ∧
+      verifyMod pp 32 2 1 2 = true ∧
+      (commitMod pp [1, 2]).bind (fun C => updateCommitMod pp C 1 3) = commitMod pp [1, 5] ∧
+      (openAtMod pp [1, 2] 0).bind (fun Λ => updateOpenMod pp Λ 0 1 3) = openAtMod pp [1, 5] 0 ∧
+      updateCommitMod pp 32 2 1 = none ∧
+      updateOpenMod pp 4 0 2 1 = none ∧
+      updateOpenMod pp 4 2 0 1 = none ∧
+      updateCommitMod (derivePublicParams 1 2 [5, 7]) 0 0 1 = none ∧
+      updateOpenMod (derivePublicParams 1 2 [5, 7]) 0 0 0 1 = none ∧
+      updateCommitMod ppShortGen 32 0 1 = none ∧
+      updateOpenMod ppShortGen 4 0 0 1 = none ∧
+      updateCommitMod pp 0 0 1 = none ∧
+      updateCommitMod pp 5 0 1 = none ∧
+      updateCommitMod pp 35 0 0 = none ∧
+      updateCommitMod pp 67 0 0 = none ∧
+      updateOpenMod pp 0 0 1 1 = none ∧
+      updateOpenMod pp 5 0 1 1 = none ∧
+      updateOpenMod pp 35 0 0 0 = none ∧
+      updateOpenMod pp 39 0 0 0 = none ∧
+      commitMod pp [5, 2] = none ∧
+      openAtMod pp [5, 2] 0 = none ∧
+      commitMod pp [-1, 2] = none ∧
+      openAtMod pp [-1, 2] 0 = none ∧
+      commitMod pp [1, 7] = none ∧
+      openAtMod pp [1, 7] 0 = none ∧
+      commitMod pp [1, -1] = none ∧
+      openAtMod pp [1, -1] 0 = none ∧
+      commitMod pp [6, -5] = none ∧
+      verifyMod ppBadBase 1 1 0 0 = false ∧
+      commitMod ppBadBase [1, 2] = none ∧
+      openAtMod ppBadBase [1, 2] 0 = none ∧
+      updateCommitMod ppBadBase 1 0 1 = none ∧
+      updateCommitMod ppBadBase 1 1 1 = none ∧
+      updateOpenMod ppBadBase 1 0 0 1 = none ∧
+      updateOpenMod ppBadBase 1 0 1 1 = none ∧
+      updateCommitMod ppBadBase 1 0 (-1) = none ∧
+      updateOpenMod ppBadBase 1 0 1 (-1) = none ∧
+      verifyMod (derivePublicParams 35 7 [5, 7]) 1 1 0 0 = false ∧
+      commitMod (derivePublicParams 35 7 [5, 7]) [1, 2] = none ∧
+      verifyMod (derivePublicParams 35 0 [5, 7]) 1 1 0 0 = false ∧
+      commitMod (derivePublicParams 35 0 [5, 7]) [0, 0] = none := by
+  decide
+
+-- Theorem-level completeness, update preservation (including negative `δ = -1` on `[1, 2] ->
+-- [0, 2]`), and hypothesis non-droppability witnesses on `N = 35, a = 2, es = [5, 7]`:
+-- * `verifyMod_openAtMod`, `updateCommitMod_commitMod`, `updateOpenMod_openAtMod`, and
+--   `verifyMod_update` apply cleanly on `ms = [1, 2]` (for `j ≠ i`, `j = i` with `δ = 2`, and
+--   negative `δ = -1` reducing `[1, 2]` to `[0, 2]`);
+-- * the updated-message range hypotheses `0 ≤ mi + δ` and `mi + δ < es[j]` in `verifyMod_update`
+--   and the endpoint range hypotheses on `ms[j]` and `m'` in `updateCommitMod_commitMod` and
+--   `updateOpenMod_openAtMod` are strictly non-droppable.
+example :
+    let pp := derivePublicParams 35 2 [5, 7]
+    (∃ C Λ, commitMod pp [1, 2] = some C ∧ openAtMod pp [1, 2] 0 = some Λ ∧
+      verifyMod pp C Λ 0 1 = true) ∧
+    ((commitMod pp [1, 2]).bind (fun C => updateCommitMod pp C 0 (-1)) = commitMod pp [0, 2] ∧
+      (openAtMod pp [1, 2] 0).bind (fun Λ => updateOpenMod pp Λ 0 0 (-1)) = openAtMod pp [0, 2] 0 ∧
+      (openAtMod pp [1, 2] 1).bind (fun Λ => updateOpenMod pp Λ 1 0 (-1)) = openAtMod pp [0, 2] 1) ∧
+    (∃ C' Λ', updateCommitMod pp 32 1 3 = some C' ∧ updateOpenMod pp 4 0 1 3 = some Λ' ∧
+      verifyMod pp C' Λ' 0 1 = true) ∧
+    (∃ C' Λ', updateCommitMod pp 32 0 2 = some C' ∧ updateOpenMod pp 4 0 0 2 = some Λ' ∧
+      verifyMod pp C' Λ' 0 3 = true) ∧
+    (∃ C' Λ', updateCommitMod pp 32 0 (-1) = some C' ∧ updateOpenMod pp 4 0 0 (-1) = some Λ' ∧
+      verifyMod pp C' Λ' 0 0 = true) ∧
+    ((do
+        let C' ← updateCommitMod pp 32 0 4
+        let Λ' ← updateOpenMod pp 4 0 0 4
+        return verifyMod pp C' Λ' 0 5) = some false) ∧
+    ((do
+        let C' ← updateCommitMod pp 32 0 (-2)
+        let Λ' ← updateOpenMod pp 4 0 0 (-2)
+        return verifyMod pp C' Λ' 0 (-1)) = some false) ∧
+    ((commitMod pp [5, 2]).bind (fun C => updateCommitMod pp C 0 (-4)) ≠
+      commitMod pp ([5, 2].set 0 1)) ∧
+    ((commitMod pp [1, 2]).bind (fun C => updateCommitMod pp C 0 4) ≠
+      commitMod pp ([1, 2].set 0 5)) ∧
+    ((openAtMod pp [-1, 2] 0).bind (fun Λ => updateOpenMod pp Λ 0 0 2) ≠
+      openAtMod pp ([-1, 2].set 0 1) 0) ∧
+    ((openAtMod pp [1, 2] 0).bind (fun Λ => updateOpenMod pp Λ 0 0 (-2)) ≠
+      openAtMod pp ([1, 2].set 0 (-1)) 0) := by
+  intro pp
+  refine ⟨verifyMod_openAtMod (N := 35) (a := 2) (by decide) (by decide) [5, 7]
+      (ms := [1, 2]) rfl (i := 0) (by decide) (by decide),
+    ⟨updateCommitMod_commitMod [5, 7] (ms := [1, 2]) rfl (j := 0) (by decide) (m' := 0)
+        (by decide) (by decide) (by decide) (by decide),
+      updateOpenMod_openAtMod [5, 7] (ms := [1, 2]) rfl 0 (j := 0) (by decide) (m' := 0)
+        (by decide) (by decide) (by decide) (by decide),
+      updateOpenMod_openAtMod [5, 7] (ms := [1, 2]) rfl 1 (j := 0) (by decide) (m' := 0)
+        (by decide) (by decide) (by decide) (by decide)⟩,
+    ?_, ?_, ?_, by decide, ?_, by decide, by decide, by decide, by decide⟩
+  · simpa using verifyMod_update (N := 35) (a := 2) [5, 7]
+      (C := 32) (Λ := 4) (i := 0) (j := 1) (mi := 1) (by decide) (by decide) 3
+      (by decide) (by decide)
+  · simpa using verifyMod_update (N := 35) (a := 2) [5, 7]
+      (C := 32) (Λ := 4) (i := 0) (j := 0) (mi := 1) (by decide) (by decide) 2
+      (by decide) (by decide)
+  · simpa using verifyMod_update (N := 35) (a := 2) [5, 7]
+      (C := 32) (Λ := 4) (i := 0) (j := 0) (mi := 1) (by decide) (by decide) (-1)
+      (by decide) (by decide)
+  · obtain ⟨C', hC'⟩ := Option.ne_none_iff_exists'.mp
+      ((updateCommitMod_eq_none_iff pp 32 0 (-2)).not.mpr (by decide))
+    obtain ⟨Λ', hΛ'⟩ := Option.ne_none_iff_exists'.mp
+      ((updateOpenMod_eq_none_iff pp 4 0 0 (-2)).not.mpr (by decide))
+    simp [hC', hΛ', verifyMod]
 
 -- Non-unit commitments/openings, unreduced residues (`C + N`, `Λ + N`), out-of-bounds indices,
 -- degenerate moduli `0` and `1`, mismatched generator/exponent lengths, over/under-length vectors,
