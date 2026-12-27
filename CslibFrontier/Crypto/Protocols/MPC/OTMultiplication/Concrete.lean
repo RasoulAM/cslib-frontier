@@ -9,11 +9,13 @@ module
 
 public import CslibFrontier.Crypto.Protocols.MPC.OTMultiplication
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Subsingleton
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -208,16 +210,11 @@ theorem succWithin_shareMulFromOTIncorrectGame_zero (q : ℕ) [NeZero q]
     (Within : ℕ → Resource → ((Fin 2 → ZMod q) → ProbComp Bool) → Prop) :
     Game.SuccWithin (shareMulFromOTIncorrectGame q x) Within (fun _ _ => 0) := by
   intro _ _ A _
-  have hzero : shareMulFromOTIncorrectGame q x A 0 = PMF.pure false := by
-    rw [shareMulFromOTIncorrectGame]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun res hres => ?_).trans
-      (PMF.bind_const _ _)
-    have hmem := mem_support_shareMulFromOTProtocol q x hres
-    rw [sharedMulFunctionality, ProbComp.mem_support_sampleAdditiveShares_iff] at hmem
-    simp only [hmem, ↓reduceIte]
-  change Game.succProbability (shareMulFromOTIncorrectGame q x A 0) ≤ 0
-  rw [hzero]
-  simp [Game.succProbability]
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [shareMulFromOTIncorrectGame] with ⟨res, hres, hb⟩
+  have hmem := mem_support_shareMulFromOTProtocol q x hres
+  rw [sharedMulFunctionality, ProbComp.mem_support_sampleAdditiveShares_iff] at hmem
+  simpa [hmem] using hb
 
 /-- Real joint view-and-output concrete game for `tripleFromOTMulProtocol q` in
 `batchOTWorld`. -/
@@ -335,16 +332,11 @@ theorem succWithin_tripleFromOTMulIncorrectGame_zero (q : ℕ) [NeZero q] {Resou
     (Within : ℕ → Resource → ((Fin 2 → Beaver.TripleShare (ZMod q)) → ProbComp Bool) → Prop) :
     Game.SuccWithin (tripleFromOTMulIncorrectGame q) Within (fun _ _ => 0) := by
   intro _ _ A _
-  have hzero : tripleFromOTMulIncorrectGame q A 0 = PMF.pure false := by
-    rw [tripleFromOTMulIncorrectGame]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun res hres => ?_).trans
-      (PMF.bind_const _ _)
-    have hsupp := mem_support_tripleFromOTMulProtocol q hres
-    have hc := Beaver.sum_c_of_mem_support_beaverTripleFunctionality hsupp
-    simp only [hc, ↓reduceIte]
-  change Game.succProbability (tripleFromOTMulIncorrectGame q A 0) ≤ 0
-  rw [hzero]
-  simp [Game.succProbability]
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [tripleFromOTMulIncorrectGame] with ⟨res, hres, hb⟩
+  have hc := Beaver.sum_c_of_mem_support_beaverTripleFunctionality
+    (mem_support_tripleFromOTMulProtocol q hres)
+  simpa [hc] using hb
 
 end PrivacyAndCorrectness
 
@@ -378,22 +370,6 @@ private def beaverEqSplitEquiv (q : ℕ) :
     fin_cases i <;> ext <;> simp
   right_inv
     | ((_, _, _, _, _), _) => by ext <;> simp
-
-private theorem eval_beaverEqDistinguisher_real (q : ℕ) [NeZero q] :
-    tripleFromOTMulOutRealGame q Finset.univ (beaverEqDistinguisher q) 0 = PMF.pure true := by
-  rw [tripleFromOTMulOutRealGame, PMF.bind_map]
-  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun res hres => ?_).trans
-    (PMF.bind_const _ _)
-  have hsupp := mem_support_tripleFromOTMulProtocol q hres
-  have hc := Beaver.sum_c_of_mem_support_beaverTripleFunctionality hsupp
-  have hc' :
-      (∑ i : (Finset.univ : Finset (Fin 2)), ((Finset.univ.restrict res.2) i).c) =
-        (∑ i : (Finset.univ : Finset (Fin 2)), ((Finset.univ.restrict res.2) i).a) *
-          (∑ i : (Finset.univ : Finset (Fin 2)), ((Finset.univ.restrict res.2) i).b) := by
-    simp only [Finset.restrict_def, sum_univ_fin2 (fun i => (res.2 i).c),
-      sum_univ_fin2 (fun i => (res.2 i).a), sum_univ_fin2 (fun i => (res.2 i).b)]
-    exact hc
-  simp only [Function.comp_def, beaverEqDistinguisher, ProbComp.eval_pure, hc', decide_true]
 
 private theorem eval_beaverEqDistinguisher_uniform (q : ℕ) [NeZero q] :
     Game.succProbability
@@ -446,9 +422,14 @@ theorem not_indistinguishableWithin_tripleFromOTMul_out_fullCoalition (q : ℕ) 
       (tripleFromOTMulOutUniformGame q Finset.univ) Within ε := by
   exact Game.IndistinguishableWithin.not_of_lt n res _ hD <| hε.trans_le <|
     Game.tsub_le_advantage_of_le
-      (by rw [show tripleFromOTMulOutRealGame q Finset.univ (beaverEqDistinguisher q) n =
-            PMF.pure true from eval_beaverEqDistinguisher_real q]
-          simp [Game.succProbability])
+      (Game.succProbability_eq_one_of_support fun b hb => by
+        supp_cases hb [tripleFromOTMulOutRealGame, beaverEqDistinguisher]
+          with ⟨_, ⟨res, hres, rfl⟩, rfl⟩
+        simp only [Finset.restrict_def, sum_univ_fin2 (fun i => (res.2 i).c),
+          sum_univ_fin2 (fun i => (res.2 i).a), sum_univ_fin2 (fun i => (res.2 i).b),
+          decide_eq_true_eq]
+        exact Beaver.sum_c_of_mem_support_beaverTripleFunctionality
+          (mem_support_tripleFromOTMulProtocol q hres)).ge
       (eval_beaverEqDistinguisher_uniform q).le
 
 /-- Deterministic zero-coin version of `shareMulFromOTProtocol` (`sampleCoins _ := pure 0`),
@@ -477,21 +458,6 @@ answer vector in `shareMulFromOTSchedule q` and comparing with `target`. -/
       (Fin 2 → ZMod q)) : ProbComp Bool :=
   pure (decide (∑ k : Fin (otBitWidth q), (res.1 ⟨1, h1⟩).received.1 1 rfl k = target))
 
-private theorem evalWith_shareMulZeroCoinsProtocol (q : ℕ) [NeZero q]
-    (x : Fin 2 → ZMod q × ZMod q) :
-    ((shareMulZeroCoinsProtocol q).evalWith (batchOTWorld (otBitWidth q) (ZMod q)) x).map
-        (fun res => ∑ k : Fin (otBitWidth q), (res.1 1).received.1 1 rfl k) =
-      PMF.pure ((x 0).1 * (x 1).2) := by
-  rw [Protocol.evalWith_eq]
-  simp only [shareMulZeroCoinsProtocol, shareMulFromOTSteps, shareMulFromOTQuery0,
-    shareMulFromOTQuery1, ProbComp.eval_pi_pure, PMF.pure_bind,
-    Steps.evalWith_oracle, Steps.evalWith_done, batchOTWorld, ProbComp.eval_pure, pmf_norm]
-  congr 1
-  change (∑ k : Fin (otBitWidth q),
-    otMul2SenderPairs (x 0).1 0 k (zmodToBits (x 1).2 k)) = (x 0).1 * (x 1).2
-  simpa only [Pi.zero_apply, Finset.sum_const_zero, zero_add] using
-    otMul2ZMod_correct (q := q) (x 0).1 (x 1).2 0
-
 /-- **Exact `= 1` proper-coalition zero-coin leakage break on `shareMulZeroCoinsProtocol`**:
 without randomizing OT masks (`sampleCoins := 0`), any coalition containing Party `1` (even the
 proper coalition `I = {1}`) recovers `(x 0).1 * (x 1).2` from Party `1`'s OT answers with
@@ -509,27 +475,23 @@ theorem not_indistinguishableWithin_shareMulZeroCoins_properCoalition {q : ℕ} 
     (hε : ε n res < 1) :
     ¬ Game.IndistinguishableWithin (shareMulZeroCoinsRealGame q I x)
       (shareMulZeroCoinsRealGame q I x') Within ε := by
-  have heval : ∀ y : Fin 2 → ZMod q × ZMod q,
-      shareMulZeroCoinsRealGame q I y (zeroCoinsOTRecvDistinguisher I h1 ((x 0).1 * (x 1).2)) n =
-        PMF.pure (decide ((y 0).1 * (y 1).2 = (x 0).1 * (x 1).2)) := by
-    intro y
-    have hmap := congrArg (PMF.map fun s => decide (s = (x 0).1 * (x 1).2))
-      (evalWith_shareMulZeroCoinsProtocol q y)
-    simp only [pmf_norm] at hmap
-    simp only [shareMulZeroCoinsRealGame, Protocol.realJoint, zeroCoinsOTRecvDistinguisher,
-      ProbComp.eval_pure, pmf_norm, Finset.restrict_def]
-    exact hmap
-  have hg1 :
-      shareMulZeroCoinsRealGame q I x (zeroCoinsOTRecvDistinguisher I h1 ((x 0).1 * (x 1).2)) n =
-        PMF.pure true := by
-    simpa using heval x
-  have hg2 :
-      shareMulZeroCoinsRealGame q I x' (zeroCoinsOTRecvDistinguisher I h1 ((x 0).1 * (x 1).2)) n =
-        PMF.pure false := by
-    simpa [hne.symm] using heval x'
-  exact Game.IndistinguishableWithin.not_of_lt n res _ hD (by
-    rw [hg1, hg2, Game.advantage_pure_true_left]
-    simpa [Game.failProbability] using hε)
+  have hsupp (y : Fin 2 → ZMod q × ZMod q) (b : Bool)
+      (hb : b ∈ (shareMulZeroCoinsRealGame q I y
+        (zeroCoinsOTRecvDistinguisher I h1 ((x 0).1 * (x 1).2)) n).support) :
+      b = decide ((y 0).1 * (y 1).2 = (x 0).1 * (x 1).2) := by
+    supp_cases hb [shareMulZeroCoinsRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      shareMulZeroCoinsProtocol, shareMulFromOTSteps, shareMulFromOTQuery0, shareMulFromOTQuery1,
+      ProbComp.eval_pi_pure, Steps.evalWith_oracle, Steps.evalWith_done, batchOTWorld,
+      zeroCoinsOTRecvDistinguisher, Finset.restrict_def]
+    have hsum : (∑ k : Fin (otBitWidth q),
+        otMul2SenderPairs (y 0).1 0 k (zmodToBits (y 1).2 k)) = (y 0).1 * (y 1).2 := by
+      simpa only [Pi.zero_apply, Finset.sum_const_zero, zero_add] using
+        otMul2ZMod_correct (q := q) (y 0).1 (y 1).2 0
+    exact congrArg (fun s => decide (s = (x 0).1 * (x 1).2)) hsum
+  refine Game.IndistinguishableWithin.not_of_lt n res _ hD (hε.trans_eq ?_)
+  exact (Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => (hsupp x b hb).trans (decide_eq_true rfl))
+    (fun b hb => (hsupp x' b hb).trans (decide_eq_false hne.symm))).symm
 
 /-- Deterministic zero-coin version of `tripleFromOTMulProtocol` (`sampleCoins _ := pure default`),
 reusing `tripleFromOTMulSteps q`. -/

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.ObliviousTransfer
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Tactic.SuppCases
@@ -985,12 +986,20 @@ private theorem mem_support_handle_inl_fot {M AdvQ AdvR : Type}
   rw [PMF.mem_support_pure_iff] at h'
   exact Prod.mk.inj h'
 
-private theorem otDeliveryProgram_support_false {M AdvQ AdvR : Type} [DecidableEq M]
+/-- **Concrete `0`-error delivery soundness for `fot`:** for every adversary `A`, static
+corruption set `C` with honest sender `0 ∉ C`, arbitrary `{Resource : Type*}`, `Within`, and
+three-stage `OTDeliveryAdv` interacting on `netSpec` through `A`, polling receiver `1` in
+`otDeliveryGame` after `.send` and `.choose` never delivers `m ≠ msgs.select b` (probability
+`0`). Boundary note: `0 ∉ C` is required (`0 ∈ C` allows substituting `msgs'` on the network
+port); when `1 ∈ C`, `corruptRouter` discards honest party-`1` `.query` calls (`none`), so
+`otDeliveryGame` evaluates to `PMF.pure false` trivially. -/
+theorem fot_deliverySound_succWithin {M AdvQ AdvR : Type} [DecidableEq M] {Resource : Type*}
     (A : ExecAdversary 2 (OTInput M) (OTOutput M) OTBackdoor OTBackdoorReply AdvQ AdvR)
     {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∉ C) (z : List Bool)
-    (adv : OTDeliveryAdv M AdvQ AdvR) (κ : ℕ) {b : Bool}
-    (hb : b ∈ (otDeliveryGame (fot M).toProtocol A C z adv κ).support) :
-    b = false := by
+    (Within : ℕ → Resource → OTDeliveryAdv M AdvQ AdvR → Prop) :
+    Game.SuccWithin (otDeliveryGame (fot M).toProtocol A C z) Within (fun _ _ => 0) := by
+  intro κ _ adv _
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
   uc_norm [otDeliveryGame, Machine.run, Machine.link, otDeliveryProgram] at hb
   supp_cases hb with
     ⟨st₀, hst₀, ⟨msgs, st₁⟩, hcm, ⟨_, st₂⟩, hsend, ⟨bit, st₃⟩, hcb,
@@ -1005,8 +1014,7 @@ private theorem otDeliveryProgram_support_false {M AdvQ AdvR : Type} [DecidableE
   by_cases h1 : (1 : Fin 2) ∈ C
   · have hpoll' : (out, st₆) ∈ (PMF.pure ((none : Option (OTOutput M)), st₅)).support :=
       closeEval_execMachine_ideal_inl_of_mem (fot M) A κ h1 .query st₅ ▸ hpoll
-    rw [PMF.mem_support_pure_iff] at hpoll'
-    rcases Prod.mk.inj hpoll' with ⟨rfl, _⟩
+    supp_cases hpoll'
     rcases hret with ⟨⟨a', st'⟩, ha', rfl⟩
     uc_norm at ha'
     supp_cases ha'
@@ -1026,23 +1034,5 @@ private theorem otDeliveryProgram_support_false {M AdvQ AdvR : Type} [DecidableE
     simp only [Fin.isValue, show (1 : Fin 2) ≠ 0 by decide, ↓reduceIte, hS5, hR5] at hret
     split_ifs at hret <;> rcases hret with ⟨⟨a', st'⟩, ha', rfl⟩ <;> uc_norm at ha' <;>
       supp_cases ha' <;> simp
-
-/-- **Concrete `0`-error delivery soundness for `fot`:** for every adversary `A`, static
-corruption set `C` with honest sender `0 ∉ C`, arbitrary `{Resource : Type*}`, `Within`, and
-three-stage `OTDeliveryAdv` interacting on `netSpec` through `A`, polling receiver `1` in
-`otDeliveryGame` after `.send` and `.choose` never delivers `m ≠ msgs.select b` (probability
-`0`). Boundary note: `0 ∉ C` is required (`0 ∈ C` allows substituting `msgs'` on the network
-port); when `1 ∈ C`, `corruptRouter` discards honest party-`1` `.query` calls (`none`), so
-`otDeliveryGame` evaluates to `PMF.pure false` trivially. -/
-theorem fot_deliverySound_succWithin {M AdvQ AdvR : Type} [DecidableEq M] {Resource : Type*}
-    (A : ExecAdversary 2 (OTInput M) (OTOutput M) OTBackdoor OTBackdoorReply AdvQ AdvR)
-    {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∉ C) (z : List Bool)
-    (Within : ℕ → Resource → OTDeliveryAdv M AdvQ AdvR → Prop) :
-    Game.SuccWithin (otDeliveryGame (fot M).toProtocol A C z) Within (fun _ _ => 0) := by
-  intro κ _ adv _
-  have hzero : (otDeliveryGame (fot M).toProtocol A C z adv κ) true = 0 :=
-    (PMF.apply_eq_zero_iff _ true).mpr fun hmem =>
-      Bool.false_ne_true (otDeliveryProgram_support_false A h0 z adv κ hmem).symm
-  simp only [Game.succProbability, hzero, ENNReal.toNNReal_zero, le_refl]
 
 end Cslib.Crypto.Protocols.UC

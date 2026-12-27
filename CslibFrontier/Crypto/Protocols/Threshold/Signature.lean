@@ -10,8 +10,10 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game.Forgery
 public import CslibFrontier.Crypto.Protocols.Threshold.ShareMap
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Threshold signatures
@@ -523,27 +525,6 @@ any signature returned by `S.combine` verifies under `S.verify`. -/
     S.combine pkc m shares = .signature sig →
     S.verify vk m sig = true
 
-private theorem eval_consistencyExperiment_eq_pure_false_of_exactConsistent [Fintype Party]
-    {S : Scheme Party VK PKC SK M Share Sig} (hcon : S.ExactConsistent)
-    (A : ConsistencyAdversary Party VK PKC SK M Share) :
-    ProbComp.eval (S.consistencyExperiment A) = PMF.pure false := by
-  simp only [Scheme.consistencyExperiment, ProbComp.eval_bind]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun keys hkey => ?_).trans
-    (by simp)
-  rcases keys with ⟨vk, pkc, sk⟩
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun msh _ => ?_).trans
-    (by simp)
-  rcases msh with _ | ⟨m, shares⟩
-  · simp
-  simp only [ProbComp.eval_pure]
-  cases hcomb : S.combine pkc m shares with
-  | blame _ => simp
-  | signature sig =>
-    by_cases hcard : S.threshold ≤ (submittedParties shares).card
-    · have hver := hcon vk pkc sk m shares sig hkey hcard hcomb
-      simp [hcard, hver]
-    · simp [hcard]
-
 /-- Pointwise exact consistency implies asymptotic consistency against every adversary class. -/
 theorem Scheme.ExactConsistent.consistent
     {Party VK PKC SK M Share Sig : ℕ → Type} [∀ κ, Fintype (Party κ)]
@@ -554,7 +535,18 @@ theorem Scheme.ExactConsistent.consistent
     (hcon : ∀ κ, (S κ).ExactConsistent) :
     Scheme.Consistent S Admissible := by
   intro A _
-  simp [eval_consistencyExperiment_eq_pure_false_of_exactConsistent (hcon _)]
+  refine negligible_zero.congr fun κ => ?_
+  rw [Game.advantage_pure_false]
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).symm
+  supp_cases hb [Scheme.consistencyExperiment] with ⟨⟨vk, pkc, sk⟩, hkey, msh, _, rfl⟩
+  rcases msh with _ | ⟨m, shares⟩
+  · rfl
+  cases hcomb : (S κ).combine pkc m shares with
+  | blame _ => simp [hcomb]
+  | signature sig =>
+    simp only [hcomb, Bool.and_eq_false_iff, decide_eq_false_iff_not, Bool.not_eq_false']
+    exact or_iff_not_imp_left.mpr fun hcard =>
+      hcon κ vk pkc sk m shares sig hkey (not_not.mp hcard) hcomb
 
 end Consistency
 

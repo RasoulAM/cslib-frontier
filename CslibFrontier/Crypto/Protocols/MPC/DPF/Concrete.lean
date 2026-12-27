@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.Control
 public import CslibFrontier.Crypto.Protocols.MPC.DPF
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -936,22 +937,13 @@ theorem not_treeDPF_word_targetPrivacy_zeroPRG {Resource : Type*} (b : Bool)
     by_contra hlt
     have hnil : α₁ κ = [] := List.length_eq_zero_iff.mp (by omega)
     simp [hnil] at hbit₁
-  have hg₀ : distinguishingGame (ProbComp.eval (treeDPFKeyWord constZeroGenerator b α₀ β₀ κ))
-      (zeroPRGCtrlBitDist κ) = PMF.pure false := by
-    rw [distinguishingGame_eq_bind]
-    refine (PMF.bind_congr_on_support _ _ _ fun key hmem => ?_).trans (PMF.bind_const _ _)
-    obtain ⟨_, _, hbit⟩ := constZeroGenerator_key_slices hα₀ hmem
-    rw [zeroPRGCtrlBitDist, ProbComp.eval_pure, hbit, hbit₀]
-  have hg₁ : distinguishingGame (ProbComp.eval (treeDPFKeyWord constZeroGenerator b α₁ β₁ κ))
-      (zeroPRGCtrlBitDist κ) = PMF.pure true := by
-    rw [distinguishingGame_eq_bind]
-    refine (PMF.bind_congr_on_support _ _ _ fun key hmem => ?_).trans (PMF.bind_const _ _)
-    obtain ⟨_, _, hbit⟩ := constZeroGenerator_key_slices hα₁ hmem
-    rw [zeroPRGCtrlBitDist, ProbComp.eval_pure, hbit, hbit₁]
-  have hlt : ε κ r < Game.advantage (PMF.pure false) (PMF.pure true) := by
-    simpa [Game.succProbability] using hε
-  rw [← hg₀, ← hg₁] at hlt
-  exact Game.IndistinguishableWithin.not_of_lt κ r zeroPRGCtrlBitDist hadmit hlt
+  refine Game.IndistinguishableWithin.not_of_lt κ r zeroPRGCtrlBitDist hadmit (hε.trans_eq ?_)
+  refine (Game.advantage_eq_one_of_support Bool.false_ne_true (fun out hout => ?_)
+    (fun out hout => ?_)).symm
+  · supp_cases hout [distinguishingGame_eq_bind, zeroPRGCtrlBitDist] with ⟨key, hmem, rfl⟩
+    exact (constZeroGenerator_key_slices hα₀ hmem).2.2.trans hbit₀
+  · supp_cases hout [distinguishingGame_eq_bind, zeroPRGCtrlBitDist] with ⟨key, hmem, rfl⟩
+    exact (constZeroGenerator_key_slices hα₁ hmem).2.2.trans hbit₁
 
 private theorem constZeroGenerator_pir_key_slices {b : Bool} {depth : ℕ → ℕ}
     {α : ℕ → List Bool} {κ : ℕ} (hd : 1 ≤ depth κ) (hα : (α κ).length = depth κ)
@@ -1090,21 +1082,15 @@ theorem not_treeDPF_pir_queryPrivacy_zeroPRG {Resource : Type*} (b : Bool)
         (fun D m => distinguishingGame
           (ProbComp.eval (treeDPFPirZMod2KeyWord constZeroGenerator b depth α₁ m)) (D m))
         Within ε := by
-  have heval (α : ℕ → List Bool) (hα : (α κ).length = depth κ) (bit : Bool)
-      (hbit : (α κ).getD 0 false = bit) :
-      distinguishingGame (ProbComp.eval (treeDPFPirZMod2KeyWord constZeroGenerator b depth α κ))
-          (zeroPRGCtrlBitDist (κ + 1)) = PMF.pure bit := by
-    rw [distinguishingGame_eq_bind, eval_treeDPFPirZMod2KeyWord_eq_take, PMF.monad_bind_eq_bind,
-      PMF.bind_map]
-    refine (PMF.bind_congr_on_support _ _ _ fun key hmem => ?_).trans (PMF.bind_const _ _)
-    obtain ⟨_, _, hbit_t⟩ := constZeroGenerator_pir_key_slices hd hα hmem
-    dsimp only [Function.comp_def]
-    rw [zeroPRGCtrlBitDist, ProbComp.eval_pure, hbit_t, hbit]
-  have hlt : ε κ r < Game.advantage (PMF.pure false) (PMF.pure true) := by
-    simpa [Game.succProbability] using hε
-  rw [← heval α₀ hα₀ false hbit₀, ← heval α₁ hα₁ true hbit₁] at hlt
-  exact Game.IndistinguishableWithin.not_of_lt κ r (fun m key => zeroPRGCtrlBitDist (m + 1) key)
-    hadmit hlt
+  refine Game.IndistinguishableWithin.not_of_lt κ r _ hadmit (hε.trans_eq ?_)
+  refine (Game.advantage_eq_one_of_support Bool.false_ne_true (fun out hout => ?_)
+    (fun out hout => ?_)).symm
+  · supp_cases hout [distinguishingGame_eq_bind, eval_treeDPFPirZMod2KeyWord_eq_take,
+      zeroPRGCtrlBitDist] with ⟨_, ⟨key, hmem, rfl⟩, rfl⟩
+    exact (constZeroGenerator_pir_key_slices hd hα₀ hmem).2.2.trans hbit₀
+  · supp_cases hout [distinguishingGame_eq_bind, eval_treeDPFPirZMod2KeyWord_eq_take,
+      zeroPRGCtrlBitDist] with ⟨_, ⟨key, hmem, rfl⟩, rfl⟩
+    exact (constZeroGenerator_pir_key_slices hd hα₁ hmem).2.2.trans hbit₁
 
 end Refutations
 

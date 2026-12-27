@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.PKE
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Functionality.FirstWriteTableConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
@@ -442,18 +443,13 @@ theorem fpke_decCorrect_succWithin {AdvQ AdvR : Type} {Resource : Type*}
     Game.SuccWithin (pkeDecCorrectGame (fpke validMsg dummy).toProtocol validMsg A z) Within
       (fun _ _ => 0) := by
   intro κ _ adv _
-  suffices hzero : (pkeDecCorrectGame (fpke validMsg dummy).toProtocol validMsg A z adv κ) true =
-      0 by
-    simp [Game.succProbability, hzero]
-  rw [PMF.apply_eq_zero_iff]
-  intro hmem
-  change true ∈ (Machine.closeEval ((execMachine _ A κ ∅).link _)).support at hmem
+  refine (Game.succProbability_eq_zero_of_support fun b hmem => ?_).le
+  change b ∈ (Machine.closeEval ((execMachine _ A κ ∅).link _)).support at hmem
   supp_cases hmem [Machine.link, Machine.closeEval_bind, Machine.closeEval_map,
-    Machine.closeEval_sample] with ⟨st₀, hst₀, ⟨b', stFin⟩, hprog, hb⟩
+    Machine.closeEval_sample] with ⟨st₀, hst₀, ⟨b', stFin⟩, hprog, rfl⟩
   have hP0 := (mem_support_execMachine_init hst₀).2
   uc_norm [IdealFunctionality.toProtocol, fpke] at hP0
   supp_cases hP0
-  suffices hfalse : b' = false from Bool.noConfusion (hfalse.symm.trans hb)
   have closePure {prog : ProbOracleComp (execSpec 2 PKEInput PKEOutput AdvQ AdvR) Bool} {s}
       (hp : prog = pure false) (h : (b', stFin) ∈ (Machine.closeEval
         ((execMachine (fpke validMsg dummy).toProtocol A κ ∅).runFrom prog s)).support) :
