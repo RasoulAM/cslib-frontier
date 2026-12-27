@@ -192,7 +192,7 @@ theorem isNondeterministic_iff_posDef (h : HasAutocorrelation x r) :
   refine forall_congr' fun m => ?_
   rw [(h.posSemidef_autocorrelationMatrix m).posDef_iff_det_ne_zero]
 
-/-- The output of a filter is zero exactly if the filter annihilates the autocorrelation. -/
+/-- The output of a filter has norm zero exactly if the filter annihilates the autocorrelation. -/
 theorem norm_filter_eq_zero_iff (h : HasAutocorrelation x r) (n : ℤ) {A : ℝ[X]} {m : ℕ}
     (hA : A.natDegree < m) : ‖filter x n A‖ = 0 ↔ ∀ i < m, filter r (i : ℕ) A = 0 := by
   constructor
@@ -200,7 +200,7 @@ theorem norm_filter_eq_zero_iff (h : HasAutocorrelation x r) (n : ℤ) {A : ℝ[
     rw [← h.inner_filter n]
     exact abs_nonpos_iff.1 ((abs_real_inner_le_norm _ _).trans_eq (by rw [h0, zero_mul]))
   · intro h0
-    rw [← sq_eq_zero_iff, ← real_inner_self_eq_norm_sq, h.inner_filter_filter n A A hA]
+    rw [← sq_eq_zero_iff, ← real_inner_self_eq_norm_sq, h.inner_filter_filter_self n A A hA]
     exact Finset.sum_eq_zero fun i hi => by rw [h0 i (Finset.mem_range.1 hi), mul_zero]
 
 /-- **A process is nondeterministic exactly if no nonzero filter with finite memory has the output

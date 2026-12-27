@@ -21,6 +21,10 @@ The errors tend to `max 1 (b ^ 2)`. For `|b| ≤ 1` this is the mean square of t
 |b|` the filter `1 + b z⁻¹` is not a minimum delay filter, the noise is not the innovation of the
 sequence, and the best prediction from the infinite past has the larger error `b ^ 2`.
 
+## Main definitions
+
+* `Cslib.LinearPrediction.movingAverageAutocorrelation`: the autocorrelation of the sequence.
+
 ## Main results
 
 * `Cslib.LinearPrediction.levinson_movingAverage`: the predictors and their errors.

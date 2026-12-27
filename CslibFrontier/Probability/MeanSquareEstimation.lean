@@ -581,6 +581,7 @@ theorem condExp_randomWalk {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E
       exact le_iSup₂_of_le
         (f := fun i (_ : i ∈ Set.Iio n) => MeasurableSpace.comap (W i) inferInstance) i
         ((Finset.mem_range.1 hik).trans_le hk) le_rfl
+  -- `iIndepFun.indep_comap_natural_of_lt` is this for the filtration of the steps
   have hind : Indep (MeasurableSpace.comap (W n) inferInstance) (𝓕 n) μ := by
     refine indep_of_indep_of_le_right ?_ hle
     have := indep_iSup_of_disjoint (fun k => (hW k).measurable.comap_le) h

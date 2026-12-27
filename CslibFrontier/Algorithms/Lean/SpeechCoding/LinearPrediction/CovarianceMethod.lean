@@ -126,6 +126,7 @@ theorem exists_forall_sumSqError_le (m : ℕ) :
     (fun i : Fin m => past s N (i + 1)) (past s N 0)
   exact ⟨-a, (forall_sumSqError_le_iff s N _).2 ((mulVec_neg_iff s N _).1 (by rwa [neg_neg]))⟩
 
+/-- The error is a sum of squares. -/
 theorem sumSqError_nonneg (a : Fin m → ℝ) : 0 ≤ sumSqError s N a :=
   Finset.sum_nonneg fun _ _ => sq_nonneg _
 

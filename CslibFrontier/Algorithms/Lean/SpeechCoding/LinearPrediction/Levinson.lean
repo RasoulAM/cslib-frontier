@@ -42,11 +42,15 @@ and the autocorrelation `r` are `filter r j A = 0` for `1 ≤ j ≤ m`: by
 * `Cslib.LinearPrediction.HasAutocorrelation.levinson_spec`: the filter solves the normal equations
   and has the given squared error, also if a prediction is perfect.
 * `Cslib.LinearPrediction.error_levinson_eq_sum`: the error from the filter and the autocorrelation.
+* `Cslib.LinearPrediction.levinson_one`, `Cslib.LinearPrediction.levinson_two`: the predictors with
+  memory one and two.
 * `Cslib.LinearPrediction.HasAutocorrelation.norm_filter_levinson_le`: it is the best predictor.
 * `Cslib.LinearPrediction.HasAutocorrelation.norm_filter_levinson_reflect_le`: the reversed filter
   is the best backward predictor.
 * `Cslib.LinearPrediction.HasAutocorrelation.abs_reflection_le_one`: the bound on the reflection
   coefficients.
+* `Cslib.LinearPrediction.HasAutocorrelation.filter_of_filter_eq_zero`: a filter with an output
+  orthogonal to the past whitens the sequence.
 * `Cslib.LinearPrediction.hasAutocorrelation_toLp`: random variables with finite second moments.
 * `Cslib.LinearPrediction.stepUpOnce_stepDown`: a step up inverts a step down.
 * `Cslib.LinearPrediction.stepDown_stepUp`: a step down inverts a step up.
@@ -54,7 +58,7 @@ and the autocorrelation `r` are `filter r j A = 0` for `1 ≤ j ≤ m`: by
 ## References
 
 * [A. Gersho and R. M. Gray, *Vector Quantization and Signal Compression*][GershoGray1992], §§4.3
-  to 4.5
+  to 4.5 and Problem 4.8, p. 126
 -/
 
 public section
@@ -109,6 +113,12 @@ theorem filter_reflect_of_even {x : ℤ → E} (hx : x.Even) (n : ℤ) {A : K[X]
 @[simp] theorem filter_monomial (x : ℤ → E) (n : ℤ) (k : ℕ) (c : K) :
     filter x n (monomial k c) = c • x (n - k) := by
   simp [filter]
+
+/-- The output of the filter `1 - a z⁻¹`. -/
+theorem filter_one_sub_C_mul_X {K E : Type*} [Ring K] [AddCommGroup E] [Module K E] (x : ℤ → E)
+    (n : ℤ) (a : K) : filter x n (1 - C a * X) = x n - a • x (n - 1) := by
+  rw [map_sub, ← monomial_zero_one, C_mul_X_eq_monomial, filter_monomial, filter_monomial]
+  simp
 
 /-- Two filters one after the other. -/
 theorem filter_filter {K E : Type*} [CommSemiring K] [AddCommMonoid E] [Module K E] (x : ℤ → E)
@@ -229,7 +239,7 @@ section Field
 variable {K : Type*} [Field K]
 
 /-- A prediction error filter with its mean squared error. -/
-structure Predictor (K : Type*) [Semiring K] where
+@[ext] structure Predictor (K : Type*) [Semiring K] where
   /-- The prediction error filter, a polynomial in the unit delay. -/
   poly : K[X]
   /-- The mean squared prediction error. -/
@@ -329,6 +339,51 @@ theorem filter_levinson {r : ℤ → K} (hr : r.Even) {m : ℕ}
     · rw [hj j (Finset.mem_Icc.2 ⟨hjm.1, by omega⟩), ← Nat.cast_sub hjm.2,
         hj (m + 1 - j) (Finset.mem_Icc.2 ⟨by omega, by omega⟩), mul_zero, add_zero]
 
+/-- The predictor with memory one, in terms of the autocorrelation. -/
+theorem levinson_one (r : ℤ → K) :
+    levinson r 1 = ⟨1 - C (r 1 / r 0) * X, (r 0 ^ 2 - r 1 ^ 2) / r 0⟩ := by
+  have h : reflection r 0 = -r 1 / r 0 := by
+    simp [reflection, Predictor.nextReflection, levinson,
+      filter_eq_sum_range _ _ (natDegree_one.trans_lt one_pos)]
+  refine Predictor.ext ?_ ?_
+  · rw [poly_levinson_succ, h]; simp [levinson, neg_div, sub_eq_add_neg]
+  · rw [error_levinson_succ, h]
+    by_cases h₀ : r 0 = 0
+    · simp [levinson, h₀]
+    · simp only [levinson]; field_simp
+
+/-- **The predictor with memory two**, in terms of the autocorrelation. -/
+theorem levinson_two {r : ℤ → K} (h₀ : r 0 ≠ 0) (h₁ : r 0 ^ 2 - r 1 ^ 2 ≠ 0) :
+    levinson r 2 = ⟨1 - C (r 1 * (r 0 - r 2) / (r 0 ^ 2 - r 1 ^ 2)) * X -
+        C ((r 0 * r 2 - r 1 ^ 2) / (r 0 ^ 2 - r 1 ^ 2)) * X ^ 2,
+      (r 0 - r 2) * (r 0 ^ 2 + r 0 * r 2 - 2 * r 1 ^ 2) / (r 0 ^ 2 - r 1 ^ 2)⟩ := by
+  have hp := congrArg Predictor.poly (levinson_one r)
+  have he := congrArg Predictor.error (levinson_one r)
+  simp only at hp he
+  have hκ₁ : reflection r 1 = -(r 0 * r 2 - r 1 ^ 2) / (r 0 ^ 2 - r 1 ^ 2) := by
+    have hf : filter r ((1 : ℕ) + 1) (levinson r 1).poly = r 2 - r 1 / r 0 * r 1 := by
+      rw [hp, filter_one_sub_C_mul_X]
+      simp [one_add_one_eq_two]
+    rw [reflection, Predictor.nextReflection, he, hf]
+    field_simp
+  refine Predictor.ext ?_ ?_
+  · have hx : (1 - C (r 1 / r 0) * X).reflect 2 = X ^ 2 - C (r 1 / r 0) * X := by
+      have h := reflect_C_mul_X_pow 2 1 (c := r 1 / r 0)
+      rw [revAt_le one_le_two, pow_one] at h
+      rw [reflect_sub, h, reflect_one]
+      simp
+    have hc : r 1 / r 0 + -((r 0 * r 2 - r 1 ^ 2) / (r 0 ^ 2 - r 1 ^ 2)) * (r 1 / r 0) =
+        r 1 * (r 0 - r 2) / (r 0 ^ 2 - r 1 ^ 2) := by
+      field_simp
+      ring
+    have hC := congrArg C hc
+    rw [C_add, C_mul, C_neg] at hC
+    rw [poly_levinson_succ, hκ₁, hp, hx, neg_div _ (r 0 * r 2 - r 1 ^ 2), C_neg]
+    linear_combination -X * hC
+  · rw [error_levinson_succ, he, hκ₁]
+    field_simp
+    ring
+
 end Field
 
 /-! ### Stationary sequences -/
@@ -362,18 +417,48 @@ theorem inner_filter (h : HasAutocorrelation x r) (n j : ℤ) (A : ℝ[X]) :
   rw [real_inner_smul_left, h]
   congr 2; ring
 
-theorem inner_filter_filter (h : HasAutocorrelation x r) (n : ℤ) (A B : ℝ[X]) {m : ℕ}
+/-- The inner product of two filter outputs at two times. -/
+theorem inner_filter_filter (h : HasAutocorrelation x r) (i j : ℤ) (A B : ℝ[X]) {m : ℕ}
+    (hB : B.natDegree < m) :
+    ⟪filter x i A, filter x j B⟫_ℝ =
+      ∑ k ∈ Finset.range m, B.coeff k * filter r (i - j + k) A := by
+  rw [filter_eq_sum_range x j hB, inner_sum]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  rw [real_inner_smul_right, ← h.inner_filter i]
+  congr 3; ring
+
+theorem inner_filter_filter_self (h : HasAutocorrelation x r) (n : ℤ) (A B : ℝ[X]) {m : ℕ}
     (hB : B.natDegree < m) :
     ⟪filter x n A, filter x n B⟫_ℝ = ∑ k ∈ Finset.range m, B.coeff k * filter r k A := by
-  simp only [filter_eq_sum_range x n hB, inner_sum, real_inner_smul_right, h.inner_filter]
+  simp only [h.inner_filter_filter n n A B hB, sub_self, zero_add]
 
 /-- A filter `B` of memory `m` sees only the term at lag zero of an error orthogonal to the past. -/
 theorem inner_filter_eq (h : HasAutocorrelation x r) (n : ℤ) {A B : ℝ[X]} {m : ℕ}
     (hA : ∀ j ∈ Finset.Icc 1 m, filter r j A = 0) (hB : B.natDegree ≤ m) :
     ⟪filter x n A, filter x n B⟫_ℝ = B.coeff 0 * filter r 0 A := by
-  rw [h.inner_filter_filter n A B (Nat.lt_succ_of_le hB), Finset.sum_range_succ',
+  rw [h.inner_filter_filter_self n A B (Nat.lt_succ_of_le hB), Finset.sum_range_succ',
     Finset.sum_eq_zero fun k hk => ?_, zero_add, Nat.cast_zero]
   rw [hA (k + 1) (Finset.mem_Icc.2 ⟨by omega, Finset.mem_range.1 hk⟩), mul_zero]
+
+/-- **A filter with an output orthogonal to the past whitens the sequence**: if the output is
+orthogonal to every earlier value, then the outputs are white noise. The sequence is then
+autoregressive, if `A.coeff 0 = 1`. -/
+theorem filter_of_filter_eq_zero (h : HasAutocorrelation x r) {A : ℝ[X]}
+    (hA : ∀ k : ℕ, filter r (k + 1) A = 0) :
+    HasAutocorrelation (fun n => filter x n A) (Pi.single 0 (A.coeff 0 * filter r 0 A)) := by
+  have hlt {i j : ℤ} (hij : i < j) : ⟪filter x j A, filter x i A⟫_ℝ = 0 := by
+    obtain ⟨d, rfl⟩ : ∃ d : ℕ, j = i + d + 1 := ⟨(j - i - 1).toNat, by omega⟩
+    rw [h.inner_filter_filter _ _ A A A.natDegree.lt_succ_self]
+    refine Finset.sum_eq_zero fun k _ => ?_
+    rw [show i + d + 1 - i + (k : ℤ) = (d + k : ℕ) + 1 by push_cast; ring, hA, mul_zero]
+  intro i j
+  rcases lt_trichotomy i j with hij | rfl | hij
+  · rw [real_inner_comm, hlt hij, Pi.single_eq_of_ne (by omega)]
+  · rw [sub_self, Pi.single_eq_same]
+    refine h.inner_filter_eq i (fun k hk => ?_) le_rfl
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' (Finset.mem_Icc.1 hk).1
+    exact_mod_cast hA k
+  · rw [hlt hij, Pi.single_eq_of_ne (by omega)]
 
 /-- **The Levinson-Durbin recursion** solves the normal equations of every stationary sequence, also
 if it is deterministic, and `(levinson r m).error` is the squared error. -/
@@ -455,7 +540,7 @@ theorem levinson_reflect_spec (h : HasAutocorrelation x r) (m : ℕ) (n : ℤ) :
   refine ⟨?_, fun j hm => by rw [h.inner_filter]; exact hj j hm⟩
   have hr : ((levinson r m).poly.reflect (m + 1)).natDegree < m + 1 + 1 :=
     Nat.lt_succ_of_le (natDegree_reflect_le.trans (max_le le_rfl hd))
-  rw [← real_inner_self_eq_norm_sq, h.inner_filter_filter n _ _ hr, Finset.sum_range_succ,
+  rw [← real_inner_self_eq_norm_sq, h.inner_filter_filter_self n _ _ hr, Finset.sum_range_succ,
     Finset.sum_eq_zero fun k hk => ?_, zero_add, coeff_reflect, revAt_le le_rfl, Nat.sub_self,
     coeff_zero_levinson, one_mul, filter_reflect_of_even h.even _ hd, sub_self,
     ← (h.levinson_spec m).1 n, ← real_inner_self_eq_norm_sq,
@@ -482,7 +567,7 @@ theorem norm_filter_levinson_reflect_le (h : HasAutocorrelation x r) (n : ℤ) {
     (natDegree_sub_le _ _).trans (max_le hB
       (natDegree_reflect_le.trans (max_le le_rfl (hd.trans m.le_succ))))
   have ho : ⟪filter x n R, filter x n (B - R)⟫_ℝ = 0 := by
-    rw [h.inner_filter_filter n _ _ hdeg]
+    rw [h.inner_filter_filter_self n _ _ hdeg]
     refine Finset.sum_eq_zero fun k hk => ?_
     rcases k.eq_zero_or_pos with rfl | hk0
     · rw [coeff_sub, h0, hR0, sub_self, zero_mul]

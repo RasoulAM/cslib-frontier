@@ -23,8 +23,14 @@ memory by combining the predictor from the older values, which looks one step fu
 the one-step prediction error filter of the Levinson-Durbin recursion. The number `s` of steps can
 be any integer; for `s ≤ 0` the predicted value may be in the memory.
 
+## Main definitions
+
+* `Cslib.LinearPrediction.multiStep`: the predictor of the recursion.
+
 ## Main results
 
+* `Cslib.LinearPrediction.degree_multiStep_lt`: it only uses the memory.
+* `Cslib.LinearPrediction.HasAutocorrelation.filter_multiStep`: it solves the normal equations.
 * `Cslib.LinearPrediction.HasAutocorrelation.forall_norm_sub_filter_le_iff`: the normal equations.
 * `Cslib.LinearPrediction.HasAutocorrelation.norm_sub_filter_multiStep_le`: the recursion gives an
   optimal predictor for every number of steps and every memory, also if the autocorrelation matrix
