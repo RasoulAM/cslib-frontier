@@ -57,6 +57,8 @@ edge `m ↔ m + 1` coordinate steps over `LevelCoordWord`, `DescLookupEnv`, and 
 
 * `seedBound_le_forestBitOff`: every canonical per-node primary seed slice ends at or before
   `forestBitOffOf P`.
+* `routerScratch_sub_Ico`: every canonical level-`ℓ` (`ℓ < depth`) router scratch set lies inside
+  `Set.Ico base (base + scratchWords P w)` under `SeedEvalReady`.
 * `realizesBounded_routeOneZeroInvGen`, `routeOneZeroInv_spec`: parameter-free
   `RealizesBounded .exact` certificate and canonical framed refinement for
   `routeOneZeroInvGenProg`.
@@ -132,7 +134,9 @@ theorem seedBound_le_forestBitOff {U V n R p_min q_min p_max q_max ℓ : ℕ}
     ((Nat.le_add_right _ _).trans
       (workTmpHdrOffOf_add_leafHdrBits_lt_forestBitOffOf (canonicalSchedule h)).le)
 
-private theorem routerScratch_sub_Ico {U V n R p_min q_min p_max q_max w base ℓ off : ℕ}
+/-- Under `SeedEvalReady`, the canonical level-`ℓ` (`ℓ < depth`) router scratch set at any seed
+offset `off` lies inside `Set.Ico base (base + scratchWords (canonicalSchedule h) w)`. -/
+theorem routerScratch_sub_Ico {U V n R p_min q_min p_max q_max w base ℓ off : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {s : Memory.State}
     (hrdy : SeedEvalReady (canonicalSchedule h) w (forestBitOffOf (canonicalSchedule h))
       (canonicalTreeLayout h w base).mm.streamBase

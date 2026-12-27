@@ -35,7 +35,8 @@ and `SubtreeRebuild` under `#5349`):
   seed-independent level-`1` primitive identifiers and per-root padded-key lifts.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.bridgeStepBits`, `BridgeSeed`,
   `bridgeRound`, `roundSlice`, `PrefixBalanced`, `IsGoodBridgeSeed`, `goodBridgeSeeds`,
-  `curBridgeSet`: gradual global-rehash round hash and intermediate root primitive-ID sets.
+  `curBridgeSet`, `prefixRoundLoad`: gradual global-rehash round hash, intermediate root
+  primitive-ID sets, and prefix-round load counts.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.WaitEntries`, `waitEntriesOf`,
   `leafDomOfWaitEntries`, `storeLvlOfWaitEntries`, `stepWaitNormalInsert`, `stepWaitDeleteAt`:
   scheme-independent waiting-list snapshots and exact tree-operation transition laws.
@@ -44,6 +45,10 @@ and `SubtreeRebuild` under `#5349`):
 
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.primCoordAt_one_snd_eq`: level-`1`
   primitive coordinates are independent of the `SeedAssignment`.
+* `card_primSetAt_one_filter_eq`: filtered level-`1` `primSetAt` cardinality counts filtered keys
+  routed to `u`.
+* `log_n_ge_2560000`, `canonical_nFloor_one_bounds`: canonical `Nat.log 2 n` floor and two-sided
+  level-`1` `nFloor` bounds under `ValidRegime`.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.dens_not_isGoodBridgeSeed_le`,
   `uniform_goodBridgeSeeds_ge_half`: at least half of all `BridgeSeed (canonicalSchedule h)`
   seeds satisfy `IsGoodBridgeSeed`.
@@ -145,6 +150,23 @@ theorem primSetAt_one_map_liftPrimOne (A : Finset (P.PrimId 1)) :
 
 end PrimOne
 
+/-- Cardinality of a filtered level-`1` `primSetAt` equals the number of keys in `S` routed to `u`
+whose seed-independent `prim1OfPaddedKey` satisfies `pred`. -/
+theorem card_primSetAt_one_filter_eq {P : TreeSchedule} (seeds : P.SeedAssignment)
+    (S : Finset (Fin P.paddedUniv)) (h1d : 1 ≤ P.depth) (u : Fin (P.numNodes 1))
+    (pred : P.PrimId 1 → Prop) [DecidablePred pred] :
+    ((seeds.primSetAt S 1 h1d u).filter pred).card =
+      (S.filter fun x => seeds.nodeAt 1 h1d x = u ∧ pred (prim1OfPaddedKey P x)).card := by
+  rw [primSetAt_one_eq_image, Finset.filter_image]
+  have hinj : Set.InjOn (prim1OfPaddedKey P)
+      (((seeds.activeAt S 1 h1d u).filter fun x => pred (prim1OfPaddedKey P x)) : Set _) :=
+    fun _ h1 _ h2 hp => injOn_prim1OfPaddedKey_nodeAt seeds h1d u
+      (TreeSchedule.SeedAssignment.mem_activeAt_iff.mp (mem_filter.mp (Finset.mem_coe.mp h1)).1).2
+      (TreeSchedule.SeedAssignment.mem_activeAt_iff.mp (mem_filter.mp (Finset.mem_coe.mp h2)).1).2
+      hp
+  refine (Finset.card_image_of_injOn hinj).trans (congrArg Finset.card (Finset.ext fun x => ?_))
+  simp only [mem_filter, TreeSchedule.SeedAssignment.mem_activeAt_iff, and_assoc]
+
 /-! ## Section 2: `BridgeSeed`, Concentration, and `2 * N₁` Pool Conservation -/
 
 section BridgeSeed
@@ -207,7 +229,8 @@ variable (u : Fin (P.numNodes 1))
 
 variable {P}
 
-private noncomputable def prefixRoundLoad (P : TreeSchedule) (θ : BridgeSeed P)
+/-- Number of primitive IDs in `A` scheduled in bridge rounds strictly before `t`. -/
+@[expose] noncomputable def prefixRoundLoad (P : TreeSchedule) (θ : BridgeSeed P)
     (A : Finset (P.PrimId 1)) (t : ℕ) : ℕ :=
   #(A.filter fun p => (bridgeRound P θ p).val < t)
 
@@ -292,14 +315,18 @@ private theorem sum_primSetAt_filter_eq (θ : BridgeSeed P) (seeds : P.SeedAssig
   intro h1d
   rw [show S.filter (fun y => pred (bridgeRound P θ (prim1OfPaddedKey P y)).val) =
       Finset.univ.biUnion fun v : Fin (P.numNodes 1) =>
-        (seeds.activeAt S 1 h1d v).filter
-          fun y => pred (bridgeRound P θ (prim1OfPaddedKey P y)).val from
-      Finset.ext fun y => by simp [TreeSchedule.SeedAssignment.mem_activeAt_iff],
-    Finset.card_biUnion fun _ _ _ _ hne => Finset.disjoint_left.mpr fun _ h1 h2 => by grind]
-  refine Finset.sum_congr rfl fun v _ => ?_
-  rw [primSetAt_one_eq_image, Finset.filter_image]
-  exact Finset.card_image_of_injOn fun _ _ _ _ hp =>
-    injOn_prim1OfPaddedKey_nodeAt seeds h1d v (by grind) (by grind) hp
+        S.filter fun y =>
+          seeds.nodeAt 1 h1d y = v ∧ pred (bridgeRound P θ (prim1OfPaddedKey P y)).val from
+      Finset.ext fun y => by
+        simp only [mem_filter, Finset.mem_biUnion, Finset.mem_univ, true_and]
+        exact ⟨fun ⟨hy, hp⟩ => ⟨seeds.nodeAt 1 h1d y, hy, rfl, hp⟩,
+          fun ⟨_, hy, _, hp⟩ => ⟨hy, hp⟩⟩,
+    Finset.card_biUnion fun _ _ _ _ hne => Finset.disjoint_left.mpr fun _ h1 h2 => by
+      obtain ⟨_, hv1, _⟩ := mem_filter.mp h1
+      obtain ⟨_, hv2, _⟩ := mem_filter.mp h2
+      exact hne (hv1.symm.trans hv2)]
+  exact Finset.sum_congr rfl fun v _ =>
+    card_primSetAt_one_filter_eq seeds S h1d v fun p => pred (bridgeRound P θ p).val
 
 /-- Total active keys across all level-`1` roots at round `t` never exceed `#(So ∪ S')`. -/
 theorem sum_card_curBridgeSet_le (s0 g : P.SeedAssignment) (So S' : Finset (Fin P.paddedUniv))
@@ -343,7 +370,8 @@ include h
 
 local notation "cP" => canonicalSchedule h
 
-private theorem log_n_ge_2560000 : 2560000 ≤ Nat.log 2 n :=
+/-- Every `ValidRegime` satisfies `2560000 ≤ Nat.log 2 n`. -/
+theorem log_n_ge_2560000 : 2560000 ≤ Nat.log 2 n :=
   (Nat.le_mul_of_pos_right 2560000 (by positivity)).trans h.poly_le_log
 
 private theorem clog_log_univ_le_div_eight :
@@ -360,7 +388,9 @@ private theorem clog_log_univ_le_div_eight :
 private theorem log_univ_ge_2560000 : 2560000 ≤ Nat.log 2 U :=
   (log_n_ge_2560000 h).trans h.log_univ_bounds.1
 
-private theorem canonical_nFloor_one_bounds :
+/-- Two-sided bound `(Nat.log 2 U) ^ 9 ≤ nFloor 1 < 2 * (Nat.log 2 U) ^ 9` for
+`canonicalSchedule h`. -/
+theorem canonical_nFloor_one_bounds :
     (Nat.log 2 U) ^ 9 ≤ (cP).nFloor 1 ∧ (cP).nFloor 1 < 2 * (Nat.log 2 U) ^ 9 := by
   obtain ⟨hT_pos, hT_le⟩ := canonical_target_bounds h
   have h1k : 1 < treeDepth U (redundancyRatio n R) :=

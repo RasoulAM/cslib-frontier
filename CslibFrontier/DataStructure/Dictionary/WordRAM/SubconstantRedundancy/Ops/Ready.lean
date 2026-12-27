@@ -44,6 +44,9 @@ preconditions and readiness certificates needed by downstream Word-RAM dictionar
   `canonical_seedEvalReady_forest`, `canonical_rootForestEnvValid`, `canonical_levelDescFieldsLt`,
   `canonical_dfs_bit_bounds`, `canonical_dfsProbePre`: canonical Word-RAM readiness certificates
   and level-3 DFS bit/offset bounds over `canonicalSchedule h` and `canonicalTreeLayout`.
+* `canonical_two_mul_clmulChunkBits_lt_w`, `canonical_numNodes_le_n`,
+  `idCompRightUniv_le_paddedUniv`: carryless-multiplication chunk-width, per-level node-count,
+  and ID-compressor right-factor bounds.
 
 ## References
 
@@ -129,7 +132,9 @@ theorem canonical_branchBits_le_log {U V n R p_min q_min p_max q_max ℓ : ℕ}
   have hn2 := h.two_le_n
   exact (Nat.le_log_iff_pow_le Nat.one_lt_two (by omega)).mpr h2pow
 
-private theorem idCompRightUniv_le_paddedUniv (P : TreeSchedule) {ℓ : ℕ}
+/-- Every positive level `1 ≤ ℓ ≤ depth` has ID-compressor right-factor size at most
+`P.paddedUniv`. -/
+theorem idCompRightUniv_le_paddedUniv (P : TreeSchedule) {ℓ : ℕ}
     (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) :
     P.idCompRightUniv ℓ ≤ P.paddedUniv := by
   dsimp only [TreeSchedule.idCompRightUniv]
