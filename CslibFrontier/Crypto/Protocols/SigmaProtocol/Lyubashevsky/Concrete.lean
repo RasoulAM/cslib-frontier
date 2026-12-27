@@ -27,10 +27,11 @@ Lyubashevsky's lattice identification protocol and Fiat–Shamir-with-aborts sig
 1. **Sharp `1 / 2 ^ p.k` guessing soundness lower bounds (`ProofOfKnowledge`, `DirectAttack`):**
    - `lyubashevskyGuessingProver` is a zero-witness uniform strict PPT prover
      (`isPPT_lyubashevskyGuessingProver`) achieving acceptance probability at least `(2 ^ p.k)⁻¹` in
-     `wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding p y` whenever the rejection box is
-     non-empty (`p.β ≤ p.γ`; `inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing`),
-     refuting asymptotic PPT soundness for challenge-bounded parameter families `(p n, y n)`
-     satisfying `(p n).β ≤ (p n).γ` (`not_forall_ppt_negligible_lyubashevskyWordAcceptanceGame`)
+     `wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding p y` whenever the modulus is
+     non-degenerate and the rejection box is non-empty (`1 < p.q`, `p.β ≤ p.γ`;
+     `inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing`), refuting asymptotic PPT
+     soundness for challenge-bounded parameter families `(p n, y n)` satisfying
+     `1 < (p n).q ∧ (p n).β ≤ (p n).γ` (`not_forall_ppt_negligible_lyubashevskyWordAcceptanceGame`)
      and any `Game.SuccWithin` bound strictly below `(2 ^ p.k)⁻¹` over an arbitrary
      `{Resource : Type*}` and `{Within}` admitting it
      (`not_succWithin_lyubashevskyAcceptance_of_guessing`).
@@ -143,18 +144,20 @@ private theorem accepts_zero_false (n m k q γ β : ℕ) (hβ : β ≤ γ)
 
 /-- **Sharp `1 / 2 ^ p.k` knowledge-error lower bound**: `lyubashevskyGuessingProver` succeeds in
 `wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding p y` with probability at least
-`(2 ^ p.k : ℝ≥0)⁻¹` whenever `p.β ≤ p.γ`. -/
+`(2 ^ p.k : ℝ≥0)⁻¹` whenever `1 < p.q` and `p.β ≤ p.γ`. -/
 theorem inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing (p : LyubashevskyParams)
     (y : Matrix (Fin p.n) (Fin p.m) (ZMod p.q) × Matrix (Fin p.n) (Fin p.k) (ZMod p.q))
-    (hβ : p.β ≤ p.γ) (n : ℕ) :
+    (hq : 1 < p.q) (hβ : p.β ≤ p.γ) (n : ℕ) :
     ((2 ^ p.k : ℝ≥0)⁻¹) ≤
       Game.succProbability
         (wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding p y
           lyubashevskyGuessingProver n) := by
   have hacc : AcceptsWord lyubashevskyFamily lyubashevskyEncoding p y
       (lyubashevskyEncoding.commitment p 0) (fun _ => false)
-      (lyubashevskyEncoding.response p (some 0)) :=
-    ⟨0, some 0, rfl, rfl, accepts_zero_false p.n p.m p.k p.q p.γ p.β hβ y⟩
+      (lyubashevskyEncoding.response p (some 0)) := by
+    refine ⟨0, some 0, rfl, rfl, ?_⟩
+    simp only [SigmaProtocol.Accepts, lyubashevskyFamily, hq, decide_true, Bool.true_and]
+    exact accepts_zero_false p.n p.m p.k p.q p.γ p.β hβ y
   simpa only [wordAcceptanceGame, Fintype.card_fun, Fintype.card_fin, Fintype.card_bool,
     Nat.cast_pow, Nat.cast_ofNat] using
     inv_card_le_succProbability_acceptanceGame_of_word (P := lyubashevskyFamily)
@@ -166,13 +169,13 @@ theorem inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing (p : Lyub
         (lyubashevskyEncoding.challenge p (fun _ => false)) =
         pure (lyubashevskyEncoding.response p (some 0)) from rfl) hacc
 
-/-- **Tightness of the `1 / 2 ^ p.k` extraction error**: whenever `p.β ≤ p.γ`,
+/-- **Tightness of the `1 / 2 ^ p.k` extraction error**: whenever `1 < p.q` and `p.β ≤ p.γ`,
 `lyubashevskyGuessingProver` refutes any `Game.SuccWithin` bound strictly below `(2 ^ p.k : ℝ≥0)⁻¹`
 over an arbitrary `{Within}` admitting `lyubashevskyGuessingProver` at `(n₀, r)`. -/
 theorem not_succWithin_lyubashevskyAcceptance_of_guessing {Resource : Type*}
     (p : LyubashevskyParams)
     (y : Matrix (Fin p.n) (Fin p.m) (ZMod p.q) × Matrix (Fin p.n) (Fin p.k) (ZMod p.q))
-    (hβ : p.β ≤ p.γ)
+    (hq : 1 < p.q) (hβ : p.β ≤ p.γ)
     {Within : ℕ → Resource → MaliciousProver LyubashevskyParams → Prop}
     {ε : ℕ → Resource → ℝ≥0} {n₀ : ℕ} {r : Resource}
     (hA : Within n₀ r lyubashevskyGuessingProver)
@@ -180,20 +183,21 @@ theorem not_succWithin_lyubashevskyAcceptance_of_guessing {Resource : Type*}
     ¬ Game.SuccWithin (wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding p y)
       Within ε :=
   Game.SuccWithin.not_of_lt n₀ r lyubashevskyGuessingProver hA
-    (hlt.trans_le (inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing p y hβ n₀))
+    (hlt.trans_le (inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing p y hq hβ n₀))
 
 /-- **Asymptotic PPT soundness refutation for challenge-bounded parameter families**: for any
-parameter family `p : ℕ → LyubashevskyParams` and statement family `y` whose rejection box stays
-non-empty with bounded challenge length `(p n).β ≤ (p n).γ ∧ (p n).k ≤ B` infinitely often
-(`∃ B, ∃ᶠ n in Filter.atTop, (p n).β ≤ (p n).γ ∧ (p n).k ≤ B`), `lyubashevskyGuessingProver`
-achieves acceptance probability at least `(2 ^ B : ℝ≥0)⁻¹ > 0` infinitely often in
-`wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding`, refuting negligible acceptance
-error. -/
+parameter family `p : ℕ → LyubashevskyParams` and statement family `y` whose modulus stays above
+`1` and rejection box stays non-empty with bounded challenge length
+`1 < (p n).q ∧ (p n).β ≤ (p n).γ ∧ (p n).k ≤ B` infinitely often
+(`∃ B, ∃ᶠ n in Filter.atTop, 1 < (p n).q ∧ (p n).β ≤ (p n).γ ∧ (p n).k ≤ B`),
+`lyubashevskyGuessingProver` achieves acceptance probability at least `(2 ^ B : ℝ≥0)⁻¹ > 0`
+infinitely often in `wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding`, refuting
+negligible acceptance error. -/
 theorem not_forall_ppt_negligible_lyubashevskyWordAcceptanceGame
     (p : ℕ → LyubashevskyParams)
     (y : ∀ n, Matrix (Fin (p n).n) (Fin (p n).m) (ZMod (p n).q) ×
       Matrix (Fin (p n).n) (Fin (p n).k) (ZMod (p n).q))
-    (hB : ∃ B : ℕ, ∃ᶠ n in Filter.atTop, (p n).β ≤ (p n).γ ∧ (p n).k ≤ B) :
+    (hB : ∃ B : ℕ, ∃ᶠ n in Filter.atTop, 1 < (p n).q ∧ (p n).β ≤ (p n).γ ∧ (p n).k ≤ B) :
     ¬ ∀ A : MaliciousProver LyubashevskyParams, A.IsPPT encLyubashevskyParams →
       Negligible fun n => Game.succProbability
         (wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding (p n) (y n) A n) := by
@@ -201,8 +205,8 @@ theorem not_forall_ppt_negligible_lyubashevskyWordAcceptanceGame
   obtain ⟨B, hB⟩ := hB
   have hneg := hsec lyubashevskyGuessingProver isPPT_lyubashevskyGuessingProver
   refine not_negligible_of_frequently_ge (inv_ne_zero (pow_ne_zero B two_ne_zero)) ?_ hneg
-  refine hB.mono fun n ⟨hβ, hk⟩ => le_trans ?_
-    (inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing (p n) (y n) hβ n)
+  refine hB.mono fun n ⟨hq, hβ, hk⟩ => le_trans ?_
+    (inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing (p n) (y n) hq hβ n)
   exact inv_anti₀ (by positivity) (pow_le_pow_right₀ (by norm_num) hk)
 
 end ProofOfKnowledge

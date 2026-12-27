@@ -268,8 +268,8 @@ theorem lyubashevskySignPostprocess_ofFn (hash : List Bool × List Bool → List
     (msg : List Bool) (r : Fin p.m → ℤ) :
     lyubashevskySignPostprocess hash (lyubashevskySignInput p S y.1 msg, List.ofFn r) =
       lyubashevskySignatureWords p
-        (fsAbortSignStep (lyubashevskyFamily p) (lyubashevskyNativeHash hash p) S y msg
-          (y.1 *ᵥ (Int.cast ∘ r), r)) := by
+        (fsAbortSignStep (lyubashevsky p.n p.m p.k p.q p.γ p.β) (lyubashevskyNativeHash hash p)
+          S y msg (y.1 *ᵥ (Int.cast ∘ r), r)) := by
   change (if decide (p.β ≤ p.γ) && inBoxList p.m (p.γ - p.β)
     (lyubashevskySignResponse ((lyubashevskySignInput p S y.1 msg, List.ofFn r),
       hash (msg, lyubashevskySignCommitment (lyubashevskySignInput p S y.1 msg, List.ofFn r))))
@@ -280,7 +280,7 @@ theorem lyubashevskySignPostprocess_ofFn (hash : List Bool × List Bool → List
     else none) = _
   rw [lyubashevskySignCommitment_ofFn, lyubashevskySignResponse_ofFn, inBoxList_ofFn]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  split_ifs <;> simp only [lyubashevskySignatureWords, fsAbortSignStep, lyubashevskyFamily,
+  split_ifs <;> simp only [lyubashevskySignatureWords, fsAbortSignStep,
     lyubashevsky] <;> split_ifs <;> first | rfl | contradiction
 
 /-- One native attempt approximates the exact signing law, preserving rejection and aborts. -/

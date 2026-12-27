@@ -238,6 +238,78 @@ example :
   simp only [← lyubashevskyVerifyWord_eq_true_iff_acceptsWord]
   decide +kernel
 
+/-- Positive and negative witnesses for `lyubashevskyVerifyList` and
+`lyubashevskyVerifyList_eq_true_iff`: exact dimensions pass, while out-of-box trailing coordinates
+on `z`, extra/missing entries on `w`, `c`, `A`, or `T`, and degenerate moduli `q ≤ 1` fail. -/
+example :
+    (lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6]] [2] [true] (some [1, 0]) = true ↔
+      1 < 7 ∧ 1 ≤ 2 ∧
+        ([[1, 2]] : List (List ℤ)).length = 1 ∧
+        (∀ row ∈ ([[1, 2]] : List (List ℤ)), row.length = 2) ∧
+        ([[6]] : List (List ℤ)).length = 1 ∧ (∀ row ∈ ([[6]] : List (List ℤ)), row.length = 1) ∧
+        ([2] : List ℤ).length = 1 ∧ [true].length = 1 ∧
+        ∃ z, some ([1, 0] : List ℤ) = some z ∧ z.length = 2 ∧
+          inBoxList 2 (2 - 1) z = true ∧
+          lyubashevskyVerifyEqList 1 2 1 7 [[1, 2]] [[6]] [2] z [true] = true) ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6]] [2] [true] (some [1, 0]) = true ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6]] [2] [true] (some [1, 0, 1001]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6]] [2] [true] (some [1]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6]] [2, 0] [true] (some [1, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6]] [2] [true, false] (some [1, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2], [0, 0]] [[6]] [2] [true] (some [1, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1]] [[6]] [2] [true] (some [1, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2, 3]] [[6]] [2] [true] (some [1, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 7 2 1 [[1, 2]] [[6, 0]] [2] [true] (some [1, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 1 2 1 [[0, 0]] [[0]] [0] [true] (some [0, 0]) = false ∧
+    lyubashevskyVerifyList 1 2 1 0 2 1 [[0, 0]] [[0]] [0] [false] (some [0, 0]) = false :=
+  ⟨lyubashevskyVerifyList_eq_true_iff 1 2 1 7 2 1 [[1, 2]] [[6]] [2] [true] (some [1, 0]),
+    by decide⟩
+
+/-- Raw-word soundness witnesses for `lyubashevskyVerifyWord` and
+`lyubashevskyVerifyWord_eq_true_iff` on malformed, malleated, extra-row, wrong-column, and
+unreduced statement words `yw`. -/
+example :
+    (∃ y w c oz,
+      lyubashevskyEncoding.statement params y = lyubashevskyEncoding.statement params (A, T) ∧
+      lyubashevskyEncoding.commitment params w = lyubashevskyEncoding.commitment params ![2] ∧
+      lyubashevskyEncoding.challenge params c = lyubashevskyEncoding.challenge params ![true] ∧
+      lyubashevskyEncoding.response params oz =
+        lyubashevskyEncoding.response params (some ![1, 0]) ∧
+      (lyubashevskyFamily params).Accepts y w c oz) ∧
+    lyubashevskyVerifyWord
+      (params, [], lyubashevskyEncoding.commitment params 0, [false],
+        lyubashevskyEncoding.response params (some 0)) = false ∧
+    lyubashevskyVerifyWord
+      (params, [true], lyubashevskyEncoding.commitment params 0, [false],
+        lyubashevskyEncoding.response params (some 0)) = false ∧
+    lyubashevskyVerifyWord
+      (params, [false], lyubashevskyEncoding.commitment params 0, [false],
+        lyubashevskyEncoding.response params (some 0)) = false ∧
+    lyubashevskyVerifyWord
+      (params, lyubashevskyEncoding.statement params (A, T) ++ [false],
+        lyubashevskyEncoding.commitment params ![2], [true],
+        lyubashevskyEncoding.response params (some ![1, 0])) = false ∧
+    lyubashevskyVerifyWord
+      (params,
+        encProd (encList (encList encIntBin)) (encList (encList encIntBin))
+          ([[1, 2], [0, 0]], [[6]]),
+        lyubashevskyEncoding.commitment params ![2], [true],
+        lyubashevskyEncoding.response params (some ![1, 0])) = false ∧
+    lyubashevskyVerifyWord
+      (params,
+        encProd (encList (encList encIntBin)) (encList (encList encIntBin))
+          ([[1]], [[6]]),
+        lyubashevskyEncoding.commitment params ![2], [true],
+        lyubashevskyEncoding.response params (some ![1, 0])) = false ∧
+    lyubashevskyVerifyWord
+      (params,
+        encProd (encList (encList encIntBin)) (encList (encList encIntBin))
+          ([[8, 2]], [[6]]),
+        lyubashevskyEncoding.commitment params ![2], [true],
+        lyubashevskyEncoding.response params (some ![1, 0])) = false := by
+  refine ⟨((lyubashevskyVerifyWord_eq_true_iff params _ _ _ _).mp (by decide +kernel)).2, ?_⟩
+  decide +kernel
+
 /-- On coin bits `[false, false, true, true] ++ [false, false, true, false]` (which decode via
 `sampleIntBoxListCoins 2 2 4` to `z = [1, 0] ∈ [-1, 1]²`), `lyubashevskySimulateCoins` outputs the
 encoded accepting transcript `(w, some z) = (![2], some ![1, 0])` for challenge `![true]`. -/
@@ -308,6 +380,58 @@ example : (lyubashevsky 1 2 1 7 1 2).respond S (A, T) ![0, 0] ![false] = none �
     lyubashevskySimulate_of_lt (by decide) _ _, ?_, by decide⟩
   rw [verifierRealizedBy_lyubashevskyVerifyWord]
   decide
+
+/-! ### Modulus boundary contrast: `q = 2` (`1 < q`) versus `q ∈ {0, 1}` (`q ≤ 1`) -/
+
+private abbrev modTwoParams : LyubashevskyParams :=
+  { n := 1, m := 2, k := 1, width := 4, q := 2, γ := 2, β := 1 }
+
+private abbrev modOneParams : LyubashevskyParams :=
+  { n := 1, m := 2, k := 1, width := 4, q := 1, γ := 2, β := 1 }
+
+private abbrev modZeroParams : LyubashevskyParams :=
+  { n := 1, m := 2, k := 1, width := 4, q := 0, γ := 2, β := 1 }
+
+/-- At `q = 2`, `1 < q` holds and `(A, T) = (!![1, 0], !![1])` accepts `(w = ![0], c = ![true],
+z = some ![1, 0])`; at degenerate moduli `q = 1` and `q = 0`, `lyubashevskyVerifyWord`,
+`AcceptsWord`, `lyubashevskyFamily.respond`, `lyubashevskyFamilySimulate`, and
+`lyubashevskySimulateCoins` all reject or abort even on the all-zero transcript. -/
+example :
+    lyubashevskyVerifyWord
+      (modTwoParams,
+        lyubashevskyEncoding.statement modTwoParams (!![1, 0], !![1]),
+        lyubashevskyEncoding.commitment modTwoParams ![0],
+        lyubashevskyEncoding.challenge modTwoParams ![true],
+        lyubashevskyEncoding.response modTwoParams (some ![1, 0])) = true ∧
+    lyubashevskyVerifyWord
+      (modOneParams,
+        lyubashevskyEncoding.statement modOneParams (0, 0),
+        lyubashevskyEncoding.commitment modOneParams 0,
+        lyubashevskyEncoding.challenge modOneParams ![true],
+        lyubashevskyEncoding.response modOneParams (some 0)) = false ∧
+    ¬ AcceptsWord lyubashevskyFamily lyubashevskyEncoding modOneParams (0, 0)
+      (lyubashevskyEncoding.commitment modOneParams 0) ![true]
+      (lyubashevskyEncoding.response modOneParams (some 0)) ∧
+    (lyubashevskyFamily modOneParams).respond 0 (0, 0) (fun _ => 0) ![false] = none ∧
+    lyubashevskyFamilySimulate modOneParams (0, 0) ![false] = PMF.pure none ∧
+    lyubashevskySimulateCoins
+      ((modOneParams,
+        lyubashevskyEncoding.statement modOneParams (0, 0),
+        lyubashevskyEncoding.challenge modOneParams ![false]),
+        [false, false, true, false, false, false, true, false]) = none ∧
+    lyubashevskyVerifyWord
+      (modZeroParams,
+        lyubashevskyEncoding.statement modZeroParams (0, 0),
+        lyubashevskyEncoding.commitment modZeroParams 0,
+        lyubashevskyEncoding.challenge modZeroParams ![false],
+        lyubashevskyEncoding.response modZeroParams (some 0)) = false ∧
+    ¬ AcceptsWord lyubashevskyFamily lyubashevskyEncoding modZeroParams (0, 0)
+      (lyubashevskyEncoding.commitment modZeroParams 0) ![false]
+      (lyubashevskyEncoding.response modZeroParams (some 0)) := by
+  simp only [← lyubashevskyVerifyWord_eq_true_iff_acceptsWord]
+  simp only [lyubashevskyFamily, lyubashevskyFamilySimulate,
+    show ¬(1 < modOneParams.q) by decide, ↓reduceIte, true_and]
+  decide +kernel
 
 example {p q : LyubashevskyParams} (hn : p.n = q.n) (hm : p.m = q.m) (hk : p.k = q.k)
     (hw : p.width = q.width) (hq : p.q = q.q) (hγ : p.γ = q.γ) (hβ : p.β = q.β) : p = q := by
