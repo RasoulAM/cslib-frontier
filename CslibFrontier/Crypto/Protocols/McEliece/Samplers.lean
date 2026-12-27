@@ -19,7 +19,6 @@ import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Filter
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.NonsingularMatrix
 import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.UniformSubset
@@ -80,7 +79,8 @@ open scoped ENNReal NNReal BigOperators
 section GLBits
 
 private theorem isFullRankBits_square_iff_isUnit_det (k : ℕ) (Mbits : List Bool) :
-    isFullRankBits k k Mbits = true ↔ IsUnit (matFromBits k k Mbits).det := by
+    isFullRankBits k k Mbits = true ↔
+      Mbits.length = k * k ∧ IsUnit (matFromBits k k Mbits).det := by
   rw [isFullRankBits_eq_true_iff, ← Matrix.isUnit_iff_isUnit_det,
     ← Matrix.mulVec_surjective_iff_isUnit, Matrix.mulVec_surjective_iff_rank_eq_card,
     Fintype.card_fin]
@@ -136,12 +136,11 @@ theorem mem_support_sampleGLBits {k fuel : ℕ} {Mbits : List Bool}
       IsUnit (matFromBits k k Mbits).det := by
   rw [sampleGLBits_eval_eq] at hM
   have hatt := mem_support_eval_retrySome hM
-  supp_cases hatt [sampleGLOpt] with ⟨bits, hsupp, hite⟩
+  supp_cases hatt [sampleGLOpt] with ⟨bits, _, hite⟩
   split_ifs at hite with hfull
   cases hite
-  exact ⟨Cslib.BitString.length_of_mem_support_uniformList
-      (Cslib.BitString.eval_sampleList (k * k) ▸ hsupp),
-    hfull, (isFullRankBits_square_iff_isUnit_det k Mbits).mp hfull⟩
+  obtain ⟨hlen, hdet⟩ := (isFullRankBits_square_iff_isUnit_det k Mbits).mp hfull
+  exact ⟨hlen, hfull, hdet⟩
 
 private theorem eval_sampleGLOpt_eq (k : ℕ) :
     ProbComp.eval (sampleGLOpt k) =

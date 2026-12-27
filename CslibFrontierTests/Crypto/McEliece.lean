@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Crypto.Protocols.McEliece
+public import CslibFrontier.Crypto.Protocols.McEliece.GF2LinAlg
 public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
 import CslibFrontier.Crypto.Protocols.McEliece.NiederreiterKEM
@@ -21,12 +22,13 @@ import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
 # McEliece and Niederreiter Algebraic Core and OW-CPA Security Tests
 
 Executable and boundary tests for `CslibFrontier.Crypto.Protocols.McEliece` (algebraic core,
-`FiniteOW`, and `WordEquivalence`) instantiated on the systematic `[7, 4, 3]` binary Hamming code
-over `ZMod 2` (`t = 1`), covering masked orthogonality, completeness, beyond-radius coset
-collision/mis-decryption, singular-scrambler collisions, `hamming7Code` / `hamming7WordParams`
-instantiations, constant-parameter OW-CPA falsification (`not_wordMcElieceOWCPA_hamming7`,
-`not_wordNiederreiterOWCPA_hamming7`), fail-closed zero-fuel and dimension-dependent uniform-cap
-sampler/key-generation witnesses, and weight-`> t` sampler-support exclusion.
+`GF2LinAlg`, `FiniteOW`, and `WordEquivalence`) instantiated on the systematic `[7, 4, 3]` binary
+Hamming code over `ZMod 2` (`t = 1`), covering masked orthogonality, completeness, beyond-radius
+coset collision/mis-decryption, singular-scrambler collisions, `isFullRankBits` exact bit-length
+and rank regressions, `hamming7Code` / `hamming7WordParams` instantiations, constant-parameter
+OW-CPA falsification (`not_wordMcElieceOWCPA_hamming7`, `not_wordNiederreiterOWCPA_hamming7`),
+fail-closed zero-fuel and dimension-dependent uniform-cap sampler/key-generation witnesses, and
+weight-`> t` sampler-support exclusion.
 -/
 
 public section
@@ -687,5 +689,148 @@ private example :
   exact ⟨hle, hrhs, hrhs ▸ hlt⟩
 
 end GoppaAndNiederreiter
+
+/-! ### Exact bit-length framing and rank regression tests for `isFullRankBits` -/
+
+section FullRankBitsRegressions
+
+private theorem isFullRankBits_of_right_inv {r c : ℕ} {Mbits : List Bool}
+    (R : Matrix (Fin c) (Fin r) (ZMod 2)) (hlen : Mbits.length = r * c)
+    (hR : matFromBits r c Mbits * R = 1) : isFullRankBits r c Mbits = true :=
+  (isFullRankBits_eq_true_iff r c Mbits).mpr ⟨hlen, rank_eq_of_right_inv _ R hR⟩
+
+private theorem isFullRankBits_of_det_eq_one {k : ℕ} {Mbits : List Bool}
+    (hlen : Mbits.length = k * k) (hdet : (matFromBits k k Mbits).det = 1) :
+    isFullRankBits k k Mbits = true :=
+  isFullRankBits_of_right_inv (matFromBits k k Mbits)⁻¹ hlen
+    (Matrix.mul_nonsing_inv _ (hdet.symm ▸ isUnit_one))
+
+private theorem isFullRankBits_eq_false_of_gt {r c : ℕ} (hgt : c < r) (Mbits : List Bool) :
+    isFullRankBits r c Mbits = false :=
+  Bool.eq_false_iff.mpr fun h => Nat.ne_of_lt
+    (((matFromBits r c Mbits).rank_le_card_width.trans_eq (Fintype.card_fin c)).trans_lt hgt)
+    ((isFullRankBits_eq_true_iff r c Mbits).mp h).2
+
+private theorem isFullRankBits_eq_false_of_left_ker {r c : ℕ} {Mbits : List Bool}
+    (u : Fin r → ZMod 2) (hu0 : u ≠ 0) (hker : u ᵥ* matFromBits r c Mbits = 0) :
+    isFullRankBits r c Mbits = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  have hrank := ((isFullRankBits_eq_true_iff r c Mbits).mp h).2
+  have hli : LinearIndependent (ZMod 2) (matFromBits r c Mbits) :=
+    linearIndependent_iff_card_eq_finrank_span.mpr
+      ((Fintype.card_fin r).trans (hrank.symm.trans
+        (Matrix.finrank_span_range_row (matFromBits r c Mbits)).symm))
+  exact hu0 (funext (Fintype.linearIndependent_iff.mp hli u
+    (by simpa only [← Matrix.vecMul_eq_sum] using hker)))
+
+/-- Exact-length (`Mbits.length = r * c`) full-row-rank matrices are accepted by `isFullRankBits`,
+including zero-row boundary dimensions, rectangular generators/parity-check matrices, and
+invertible square scramblers. -/
+theorem isFullRankBits_exact_length_positive_regressions :
+    isFullRankBits 0 0 [] = true ∧
+    isFullRankBits 0 3 [] = true ∧
+    isFullRankBits 1 1 [true] = true ∧
+    isFullRankBits 1 2 [true, false] = true ∧
+    isFullRankBits 1 2 [false, true] = true ∧
+    isFullRankBits 2 2 [true, false, false, true] = true ∧
+    isFullRankBits 2 2 [false, true, true, false] = true ∧
+    isFullRankBits 2 3 [true, false, false, false, true, false] = true ∧
+    isFullRankBits 3 3 (matToBits M7) = true ∧
+    isFullRankBits 4 4 (matToBits S7) = true ∧
+    isFullRankBits 4 7 (matToBits G7) = true ∧
+    isFullRankBits 3 7 (matToBits H7) = true :=
+  ⟨isFullRankBits_of_det_eq_one (by decide) (by decide),
+   isFullRankBits_of_right_inv 0 (by decide) (by decide),
+   isFullRankBits_of_det_eq_one (by decide) (by decide),
+   isFullRankBits_of_right_inv !![1; 0] (by decide) (by decide),
+   isFullRankBits_of_right_inv !![0; 1] (by decide) (by decide),
+   isFullRankBits_of_det_eq_one (by decide) (by decide),
+   isFullRankBits_of_det_eq_one (by decide) (by decide),
+   isFullRankBits_of_right_inv !![1, 0; 0, 1; 0, 0] (by decide) (by decide),
+   isFullRankBits_of_det_eq_one (by decide) (by decide),
+   isFullRankBits_of_det_eq_one (by decide) (by decide),
+   isFullRankBits_of_right_inv R7 (by decide) (by decide),
+   isFullRankBits_of_right_inv Q7 (by decide) (by decide)⟩
+
+/-- Exact-length (`Mbits.length = r * c`) rank-deficient matrices (including `r > c`, zero rows,
+repeated rows, and `S7Sing`) are rejected by `isFullRankBits`. -/
+theorem isFullRankBits_exact_length_rank_deficient_regressions :
+    isFullRankBits 2 0 [] = false ∧
+    isFullRankBits 1 1 [false] = false ∧
+    isFullRankBits 1 2 [false, false] = false ∧
+    isFullRankBits 2 2 [false, false, false, false] = false ∧
+    isFullRankBits 2 2 [false, true, false, true] = false ∧
+    isFullRankBits 2 2 [true, true, true, true] = false ∧
+    isFullRankBits 2 3 [true, false, true, true, false, true] = false ∧
+    isFullRankBits 3 2 [true, false, false, true, true, true] = false ∧
+    isFullRankBits 4 4 (matToBits S7Sing) = false :=
+  ⟨isFullRankBits_eq_false_of_gt (by decide) [],
+   isFullRankBits_eq_false_of_left_ker ![1] (by decide) (by decide),
+   isFullRankBits_eq_false_of_left_ker ![1] (by decide) (by decide),
+   isFullRankBits_eq_false_of_left_ker ![1, 0] (by decide) (by decide),
+   isFullRankBits_eq_false_of_left_ker ![1, 1] (by decide) (by decide),
+   isFullRankBits_eq_false_of_left_ker ![1, 1] (by decide) (by decide),
+   isFullRankBits_eq_false_of_left_ker ![1, 1] (by decide) (by decide),
+   isFullRankBits_eq_false_of_gt (by decide) [true, false, false, true, true, true],
+   isFullRankBits_eq_false_of_left_ker ![1, 1, 0, 0] (by decide) (by decide)⟩
+
+/-- Truncated (`Mbits.length < r * c`) and oversized (`Mbits.length > r * c`) bitstrings are
+rejected by `isFullRankBits`, even when zero-padding or prefix truncation yields a full-rank
+matrix under `matFromBits`. -/
+theorem isFullRankBits_malformed_length_regressions :
+    isFullRankBits 1 1 [] = false ∧
+    isFullRankBits 1 2 [true] = false ∧
+    isFullRankBits 2 2 [false, true, true] = false ∧
+    isFullRankBits 2 3 [true, false, false, false, true] = false ∧
+    isFullRankBits 3 3 [false, false, true, false, true, false, true] = false ∧
+    isFullRankBits 4 4 ((matToBits S7).take 15) = false ∧
+    isFullRankBits 0 0 [true] = false ∧
+    isFullRankBits 0 2 [false, true] = false ∧
+    isFullRankBits 1 1 [true, false] = false ∧
+    isFullRankBits 2 2 [true, false, false, true, true] = false ∧
+    isFullRankBits 2 2 [true, false, false, true, true, true] = false ∧
+    isFullRankBits 2 2 [true, true, false, true, false, false] = false ∧
+    isFullRankBits 3 3
+      [true, false, false, false, true, false, false, false, true, false] = false ∧
+    isFullRankBits 4 4 (matToBits S7 ++ [false]) = false :=
+  ⟨isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide),
+   isFullRankBits_eq_false_of_length_ne (by decide)⟩
+
+/-- Non-redundancy of the `Mbits.length = r * c` clause in `isFullRankBits_eq_true_iff`:
+both the truncated `3`-bit word `[false, true, true]` (zero-padded by `matFromBits 2 2` to the
+anti-identity matrix) and the oversized `5`-bit word `[true, false, false, true, true]` (whose
+trailing bit is ignored by `matFromBits 2 2`) decode to rank-`2` matrices, yet neither round-trips
+through `matToBits` and both are rejected by `isFullRankBits 2 2`. -/
+theorem isFullRankBits_length_clause_nonredundant :
+    (matFromBits 2 2 [false, true, true]).rank = 2 ∧
+    matToBits (matFromBits 2 2 [false, true, true]) ≠ [false, true, true] ∧
+    isFullRankBits 2 2 [false, true, true] = false ∧
+    (matFromBits 2 2 [true, false, false, true, true]).rank = 2 ∧
+    matToBits (matFromBits 2 2 [true, false, false, true, true]) ≠
+      [true, false, false, true, true] ∧
+    isFullRankBits 2 2 [true, false, false, true, true] = false := by
+  have htrunc_rank : (matFromBits 2 2 [false, true, true]).rank = 2 :=
+    rank_eq_of_right_inv (matFromBits 2 2 [false, true, true])
+      (matFromBits 2 2 [false, true, true, false]) (by decide)
+  have hover_rank : (matFromBits 2 2 [true, false, false, true, true]).rank = 2 :=
+    rank_eq_of_right_inv (matFromBits 2 2 [true, false, false, true, true])
+      (matFromBits 2 2 [true, false, false, true]) (by decide)
+  exact ⟨htrunc_rank, by decide, isFullRankBits_eq_false_of_length_ne (by decide),
+    hover_rank, by decide, isFullRankBits_eq_false_of_length_ne (by decide)⟩
+
+end FullRankBitsRegressions
 
 end CslibFrontierTests.Crypto.McEliece

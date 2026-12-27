@@ -43,7 +43,8 @@ vectors `[col_j(A) | e_j]`, this module computes in polynomial time:
   `Cslib.Crypto.Protocols.McEliece.vecMatBits`,
   `Cslib.Crypto.Protocols.McEliece.permMatBits`: polynomial-time word-level vector, matrix, and
   permutation operations (binary matrix multiplication reuses `Cslib.Matrix.mulBinary _ _ _ 1`).
-* `Cslib.Crypto.Protocols.McEliece.isFullRankBits`: full-row-rank decision procedure over `ZMod 2`.
+* `Cslib.Crypto.Protocols.McEliece.isFullRankBits`: exact-length full-row-rank decision procedure
+  over `ZMod 2`.
 * `Cslib.Crypto.Protocols.McEliece.dualMatrixBits`: `(c - r) × c` dual matrix computation.
 * `Cslib.Crypto.Protocols.McEliece.preimageBits`: linear-system preimage computation.
 * `Cslib.Crypto.Protocols.McEliece.rightInverseBits`: `c × r` right-inverse computation.
@@ -54,6 +55,7 @@ vectors `[col_j(A) | e_j]`, this module computes in polynomial time:
   `Cslib.Crypto.Protocols.McEliece.vecMatBits_eq`,
   `Cslib.Crypto.Protocols.McEliece.matFromBits_permMatBits`: exact algebraic bridges to `Matrix`.
 * `Cslib.Crypto.Protocols.McEliece.isFullRankBits_eq_true_iff`,
+  `Cslib.Crypto.Protocols.McEliece.isFullRankBits_eq_false_of_length_ne`,
   `Cslib.Crypto.Protocols.McEliece.dualMatrixBits_spec`,
   `Cslib.Crypto.Protocols.McEliece.preimageBits_spec`,
   `Cslib.Crypto.Protocols.McEliece.rightInverseBits_spec`: exact correctness specifications.
@@ -247,9 +249,9 @@ private theorem bitsToZMod_zmodVecToBits (n : ℕ) (v : List ℕ) :
 private def matRowsZMod (r c : ℕ) (Mbits : List Bool) : List (List ℕ) :=
   (List.range r).map fun i => bitsToZModVec (listRow c i Mbits)
 
-/-- Test whether an `r × c` matrix word over `ZMod 2` has full row rank `r`. -/
+/-- Test whether `Mbits` is an exact `r * c`-bit matrix word over `ZMod 2` of full row rank `r`. -/
 def isFullRankBits (r c : ℕ) (Mbits : List Bool) : Bool :=
-  decide ((vecListInsert 2 [] (matRowsZMod r c Mbits)).length = r)
+  Mbits.length == r * c && decide ((vecListInsert 2 [] (matRowsZMod r c Mbits)).length = r)
 
 private def matColsAugRows (r c : ℕ) (Mbits : List Bool) : List (List ℕ) :=
   (List.range c).map fun j =>
@@ -318,8 +320,11 @@ private theorem finrank_spanOfBasis {p N : ℕ} (hp : p.Prime) {B : PivotBasis}
         simp [List.mem_iff_getElem, Fin.exists_iff, eq_comm]),
     finrank_span_eq_card (linearIndependent_pivotBasis hp hB), Fintype.card_fin]
 
+/-- `isFullRankBits r c Mbits` returns `true` if and only if `Mbits` has exact bit length `r * c`
+and `matFromBits r c Mbits` has full row rank `r`. -/
 theorem isFullRankBits_eq_true_iff (r c : ℕ) (Mbits : List Bool) :
-    isFullRankBits r c Mbits = true ↔ (matFromBits r c Mbits).rank = r := by
+    isFullRankBits r c Mbits = true ↔
+      Mbits.length = r * c ∧ (matFromBits r c Mbits).rank = r := by
   have : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
   have hrows : ∀ v ∈ matRowsZMod r c Mbits, v.length = c := fun v hv => by
     rcases List.mem_map.mp hv with ⟨i, _, rfl⟩
@@ -341,7 +346,13 @@ theorem isFullRankBits_eq_true_iff (r c : ℕ) (Mbits : List Bool) :
   have hfin : Module.finrank (ZMod 2)
       (Submodule.span (ZMod 2) (Set.range (matFromBits r c Mbits))) =
       (matFromBits r c Mbits).rank := Matrix.finrank_span_range_row (matFromBits r c Mbits)
-  rw [isFullRankBits, decide_eq_true_eq, ← finrank_spanOfBasis Nat.prime_two hB, hspan, hfin]
+  rw [isFullRankBits, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    ← finrank_spanOfBasis Nat.prime_two hB, hspan, hfin]
+
+/-- `isFullRankBits r c Mbits` rejects every bit list whose length differs from `r * c`. -/
+theorem isFullRankBits_eq_false_of_length_ne {r c : ℕ} {Mbits : List Bool}
+    (hlen : Mbits.length ≠ r * c) : isFullRankBits r c Mbits = false :=
+  Bool.eq_false_iff.mpr fun h => hlen ((isFullRankBits_eq_true_iff r c Mbits).mp h).1
 
 private theorem matColsAugRows_mem_len {r c : ℕ} {Mbits : List Bool} :
     ∀ v ∈ matColsAugRows r c Mbits, v.length = r + c := by
