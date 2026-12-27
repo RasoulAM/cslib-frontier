@@ -726,6 +726,14 @@ inductive ArrayOpEncodes {n d q k : ℕ} (idxErrBd bVal : ℕ)
         |eDst| ≤ (idxErrBd : ℤ)) :
       ArrayOpEncodes idxErrBd bVal sIn S (.copy ctSrc ctDst) (.copy src dst)
 
+private theorem arrayOpEncodes_mono {n d q k idxErrBd a b : ℕ} {sIn : Fin n → Bool}
+    {S : Negacyclic ℤ d} {op : ArrayOp n d q} {pop : PlainArrayOp k (Negacyclic (ZMod q) d)}
+    (hab : a ≤ b) :
+    ArrayOpEncodes idxErrBd a sIn S op pop → ArrayOpEncodes idxErrBd b sIn S op pop
+  | .write hidx ⟨eVal, hv, he⟩ =>
+    .write hidx ⟨eVal, hv, fun t => (he t).trans (Int.ofNat_le.mpr hab)⟩
+  | .copy hsrc hdst => .copy hsrc hdst
+
 /-- End-to-end correctness of `tfheArrayExec`: for any sequence of encrypted `.write`/`.copy`
 instructions encoding `pops`, every output slot matches `plainArrayExec pops msgs` with additive
 noise at most `tfheArrayExecNoise` (which is at most `bInit + 2 * ops.length * k * cmuxStepNoise`).
@@ -751,12 +759,6 @@ theorem tfheArrayExec_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
         (tfheArrayExecNoise k bOut ℓOut
           (circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd) ops bCur : ℕ) := by
   let bCb := circuitBootNoiseBound n d bBr ℓBr brBd sBd bPf ℓPf pfBd
-  have hmono : ∀ {a b : ℕ}, a ≤ b →
-      ∀ {op : ArrayOp n d q} {pop : PlainArrayOp k (Negacyclic (ZMod q) d)},
-      ArrayOpEncodes idxErrBd a sIn S op pop → ArrayOpEncodes idxErrBd b sIn S op pop
-    | _, _, hab, _, _, .write hidx ⟨eVal, hv, he⟩ =>
-      .write hidx ⟨eVal, hv, fun t => (he t).trans (Int.ofNat_le.mpr hab)⟩
-    | _, _, _, _, _, .copy hsrc hdst => .copy hsrc hdst
   induction ops generalizing pops bCur arr msgs with
   | nil =>
     cases hops
@@ -783,7 +785,7 @@ theorem tfheArrayExec_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
           refine ⟨e, ?_, by simpa only [ite_self, bNext, bCb] using he⟩
           simpa only [Vector.getElem_set, Fin.ext_iff, eq_comm] using hph
         exact ih _ bNext (fun hk _ => hqNow hk) (fun hk _ => hkeysNow hk)
-          (hops'.imp fun _ _ h => hmono (Nat.le_add_right _ _) h) _ _ harr'
+          (hops'.imp fun _ _ h => arrayOpEncodes_mono (Nat.le_add_right _ _) h) _ _ harr'
       | @copy ctSrc ctDst src dst hsrc hdst =>
         obtain ⟨eSrc, hsrcPh, heSrc⟩ := hsrc
         obtain ⟨eDst, hdstPh, heDst⟩ := hdst
@@ -802,17 +804,15 @@ theorem tfheArrayExec_phase_and_noise_le {n d q ℓBr ℓPf ℓKs : ℕ} [NeZero
             brBd pfBd ksBd idxErrBd bCur bRd sIn S cbk ksk hqNow hkeysNow arr dst i msgs[i.val]
             (fun _ => harr i) ctDst eDst (fun _ => hdstPh) (fun _ => heDst) ctRd msgs[src.val]
             (fun _ => ⟨eRd, hrdPh, hrdBd⟩)
-          refine ⟨e, ?_, fun t => (he t).trans (Int.ofNat_le.mpr ?_)⟩
-          · simpa only [Vector.getElem_set, Fin.ext_iff, eq_comm] using hph
-          · by_cases hid : i = dst
-            · rw [ite_eq_left hid]
-              simp only [bRd, bNext, bCb]
-              linarith
-            · rw [ite_eq_right hid]
-              simp only [bNext, bCb, mul_assoc]
-              exact Nat.add_le_add_left (Nat.le_mul_of_pos_left _ two_pos) _
+          refine ⟨e, by simpa only [Vector.getElem_set, Fin.ext_iff, eq_comm] using hph,
+            fun t => (he t).trans (Int.ofNat_le.mpr ?_)⟩
+          split_ifs
+          · simp only [bRd, bNext, bCb]
+            linarith
+          · simp only [bNext, bCb, mul_assoc]
+            exact Nat.add_le_add_left (Nat.le_mul_of_pos_left _ two_pos) _
         exact ih _ bNext (fun hk _ => hqNow hk) (fun hk _ => hkeysNow hk)
-          (hops'.imp fun _ _ h => hmono (Nat.le_add_right _ _) h) _ _ harr'
+          (hops'.imp fun _ _ h => arrayOpEncodes_mono (Nat.le_add_right _ _) h) _ _ harr'
 
 /-! ### 5. Closed Non-Vacuous and Boundary Witnesses -/
 
