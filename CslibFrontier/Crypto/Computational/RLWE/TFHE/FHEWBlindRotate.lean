@@ -50,10 +50,12 @@ for:
   sub-Gaussian noise bounds, computational/circular security, and asymptotic runtime claims are out
   of scope.
 * In `phase_apBlindRotateAcc` and `phase_apBlindRotate`, `hpow` is guarded on
-  `(∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r` (which implies `2 ≤ B_r` and `1 ≤ r` when `0 < d`), and
-  `hq_pos`, `hq_g`, `hbk`, `he₀`, and `he₁` are guarded on `apActiveDigits B_r r a ≠ 0 →` (so
-  `d = 0`, `q = 0`, `n = 0`, `r = 0`, or `a = 0` require no bootstrapping keys or decomposition
-  bounds).
+  `(∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r` (which implies `2 ≤ B_r` and `1 ≤ r` when `0 < d`),
+  `hq_pos` and `hq_g` are guarded on `d ≠ 0 → apActiveDigits B_r r a ≠ 0 →` (so `d = 0` skips both
+  even for nonzero `a : Fin n → ZMod 0`), and `hbk`, `he₀`, and `he₁` are guarded on
+  `apActiveDigits B_r r a ≠ 0 →` (trivial at `d = 0` by subsingleton/`Fin 0`). When `n = 0`,
+  `r = 0`, `B_r ≤ 1`, or `a = 0`, we have `apActiveDigits B_r r a = 0` (which also permits `q = 0`
+  and requires no bootstrapping keys or decomposition bounds).
 * In `apPBS_phase` and `apPBS_correct`, `[NeZero q]` is required by `lweModSwitch`; `hq_g`, `hbk`,
   `he₀`, `he₁`, `hq_ks`, `hksk`, and `he_ksk` are guarded on
   `apActiveDigits B_r r (lweModSwitch (2 * d) ct_in).mask ≠ 0 →` (when all digits are zero,
@@ -119,7 +121,7 @@ namespace Cslib.Crypto.RLWE.TFHE
 /-- AP/FHEW base-`B_r` bootstrapping key for dimension `n`, ring degree `d`, modulus `q`, gadget
 length `ℓ`, and `r` radix digits, storing RGSW encryptions only for nonzero digits
 `u ∈ {1, ..., B_r - 1}` (indexed as `⟨u - 1, _⟩ : Fin (B_r - 1)`). -/
-structure APBootKey (n d q ℓ B_r r : ℕ) where
+@[ext] structure APBootKey (n d q ℓ B_r r : ℕ) where
   /-- RGSW encryption of `X^{((u + 1) * B_r ^ j * s_in i) % (2 * d)}` under `S`. -/
   keys : Fin n → Fin r → Fin (B_r - 1) → RGSWCiphertext d q ℓ
 
@@ -134,10 +136,13 @@ modular LWE secret `s_in : Fin n → ZMod (2 * d)`. -/
       (negacyclicMonomial (((u.val + 1) * B_r ^ j.val * (s_in i).val) % (2 * d)))
       (bk.keys i j u) (e₀ i j u) (e₁ i j u)
 
-/-- Count of nonzero base-`B_r` digits across the first `r` digit positions of each entry of
-`a : Fin n → ZMod (2 * d)`. Zero digits are skipped with zero noise by `apBlindRotateAcc`. -/
+/-- Count of active base-`B_r` digits (`0 < u ∧ u < B_r`) across the first `r` digit positions of
+each entry of `a : Fin n → ZMod (2 * d)`. Zero and out-of-range digits (including `B_r = 0`) are
+skipped with zero noise by `apBlindRotateAcc`. -/
 @[expose] def apActiveDigits {n d : ℕ} (B_r r : ℕ) (a : Fin n → ZMod (2 * d)) : ℕ :=
-  ∑ i : Fin n, ∑ j : Fin r, if Radix.digit B_r (a i).val j.val = 0 then 0 else 1
+  ∑ i : Fin n, ∑ j : Fin r,
+    let u := Radix.digit B_r (a i).val j.val
+    if 0 < u ∧ u < B_r then 1 else 0
 
 /-- The active digit count is bounded by the total number of digit positions `n * r`. -/
 theorem apActiveDigits_le {n d : ℕ} (B_r r : ℕ) (a : Fin n → ZMod (2 * d)) :
@@ -145,6 +150,7 @@ theorem apActiveDigits_le {n d : ℕ} (B_r r : ℕ) (a : Fin n → ZMod (2 * d))
   calc apActiveDigits B_r r a
       ≤ ∑ _i : Fin n, ∑ _j : Fin r, (1 : ℕ) :=
         Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => by
+          dsimp only
           split_ifs <;> omega
     _ = n * r := by simp
 
@@ -172,25 +178,30 @@ nonzero base-`B_r` digit of `(a i).val` and leaving the accumulator unchanged on
     (tv : Negacyclic (ZMod q) d) : Ciphertext d q :=
   apBlindRotateAcc b_g bk a b ⟨0, tv⟩
 
+private def apDigitFold {d q ℓ B_r r : ℕ} (b_g : ℕ)
+    (bk_i : Fin r → Fin (B_r - 1) → RGSWCiphertext d q ℓ) (ai : ℕ)
+    (acc : Ciphertext d q) : Ciphertext d q :=
+  Fin.foldl r (fun acc' j =>
+    let u := Radix.digit B_r ai j.val
+    if hu : 0 < u ∧ u < B_r then
+      materializeCiphertext (rgswExternalProduct b_g ℓ (bk_i j ⟨u - 1, by omega⟩) acc')
+    else acc') acc
+
 private theorem apBlindRotateAcc_of_active_zero {n d q ℓ B_r r : ℕ} (b_g : ℕ)
     (bk : APBootKey n d q ℓ B_r r) (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d))
     (acc₀ : Ciphertext d q) (hzero : apActiveDigits B_r r a = 0) :
     apBlindRotateAcc b_g bk a b acc₀ =
       acc₀.mulConst (negacyclicMonomial (2 * d - b.val)) := by
-  have hd : ∀ (i : Fin n) (j : Fin r), Radix.digit B_r (a i).val j.val = 0 := by
-    intro i j
+  have hd : ∀ (i : Fin n) (j : Fin r),
+      ¬ (0 < Radix.digit B_r (a i).val j.val ∧ Radix.digit B_r (a i).val j.val < B_r) := by
+    intro i j hpos
     have hi := (Finset.sum_eq_zero_iff.mp hzero) i (Finset.mem_univ i)
     have hj := (Finset.sum_eq_zero_iff.mp hi) j (Finset.mem_univ j)
-    by_contra hne
-    simp [hne] at hj
+    simp [hpos] at hj
   have hinner : ∀ (m : ℕ) (bk_i : Fin m → Fin (B_r - 1) → RGSWCiphertext d q ℓ) (ai : ℕ)
       (acc : Ciphertext d q),
-      (∀ j : Fin m, Radix.digit B_r ai j.val = 0) →
-      Fin.foldl m (fun acc' j =>
-        let u := Radix.digit B_r ai j.val
-        if hu : 0 < u ∧ u < B_r then
-          materializeCiphertext (rgswExternalProduct b_g ℓ (bk_i j ⟨u - 1, by omega⟩) acc')
-        else acc') acc = acc := by
+      (∀ j : Fin m, ¬ (0 < Radix.digit B_r ai j.val ∧ Radix.digit B_r ai j.val < B_r)) →
+      apDigitFold b_g bk_i ai acc = acc := by
     intro m
     induction m with
     | zero =>
@@ -198,16 +209,12 @@ private theorem apBlindRotateAcc_of_active_zero {n d q ℓ B_r r : ℕ} (b_g : �
         rfl
     | succ k ih =>
         intro bk_i ai acc hdi
-        rw [Fin.foldl_succ_last]
-        dsimp only [Fin.val_last]
-        rw [dite_eq_right (by
-          have hk0 : Radix.digit B_r ai k = 0 := by
-            simpa only [Fin.val_last] using hdi (Fin.last k)
-          rw [hk0]
-          simp)]
+        rw [apDigitFold, Fin.foldl_succ_last, dite_eq_right (by
+          simpa only [Fin.val_last] using hdi (Fin.last k))]
         exact ih (fun j => bk_i j.castSucc) ai acc (fun j => hdi j.castSucc)
   have houter : ∀ (m : ℕ) (bk' : APBootKey m d q ℓ B_r r) (a' : Fin m → ZMod (2 * d)),
-      (∀ (i : Fin m) (j : Fin r), Radix.digit B_r (a' i).val j.val = 0) →
+      (∀ (i : Fin m) (j : Fin r),
+        ¬ (0 < Radix.digit B_r (a' i).val j.val ∧ Radix.digit B_r (a' i).val j.val < B_r)) →
       apBlindRotateAcc b_g bk' a' b acc₀ =
         acc₀.mulConst (negacyclicMonomial (2 * d - b.val)) := by
     intro m
@@ -218,6 +225,7 @@ private theorem apBlindRotateAcc_of_active_zero {n d q ℓ B_r r : ℕ} (b_g : �
     | succ k ih =>
         intro bk' a' hda
         rw [apBlindRotateAcc, Fin.foldl_succ_last]
+        change apDigitFold b_g (bk'.keys (Fin.last k)) (a' (Fin.last k)).val _ = _
         rw [hinner r (bk'.keys (Fin.last k)) (a' (Fin.last k)).val _ (hda (Fin.last k))]
         exact ih ⟨fun i => bk'.keys i.castSucc⟩ (fun i => a' i.castSucc)
           (fun i j => hda i.castSucc j)
@@ -230,6 +238,11 @@ private theorem dot_eq_zero_of_active_zero {n d B_r r : ℕ} [NeZero d]
     a ⬝ᵥ s_in = 0 := by
   by_cases hne : ∃ i, a i ≠ 0
   · have hpr := hpow hne
+    have hB_r : 0 < B_r := by
+      by_contra h0
+      have hle := hpr.trans_eq (by rw [Nat.eq_zero_of_not_pos h0, zero_pow_eq])
+      have hd_pos := NeZero.pos d
+      split_ifs at hle <;> omega
     have : NeZero (2 * d) := ⟨Nat.mul_ne_zero two_ne_zero (NeZero.ne d)⟩
     have ha0 (i : Fin n) : a i = 0 := by
       have hi := (Finset.sum_eq_zero_iff.mp hzero) i (Finset.mem_univ i)
@@ -239,7 +252,7 @@ private theorem dot_eq_zero_of_active_zero {n d B_r r : ℕ} [NeZero d]
         have hj := (Finset.sum_eq_zero_iff.mp hi) j (Finset.mem_univ j)
         have hdg : Radix.digit B_r (a i).val j.val = 0 := by
           by_contra hc
-          simp [hc] at hj
+          simp [Nat.pos_of_ne_zero hc, Radix.digit_lt hB_r] at hj
         simp [hdg]
       have hv0 : (a i).val = 0 := by
         rw [Nat.mod_eq_of_lt (lt_of_lt_of_le (ZMod.val_lt _) hpr)] at hsum
@@ -248,15 +261,6 @@ private theorem dot_eq_zero_of_active_zero {n d B_r r : ℕ} [NeZero d]
     simp [dotProduct, ha0]
   · push Not at hne
     simp [dotProduct, hne]
-
-private def apDigitFold {d q ℓ B_r r : ℕ} (b_g : ℕ)
-    (bk_i : Fin r → Fin (B_r - 1) → RGSWCiphertext d q ℓ) (ai : ℕ)
-    (acc : Ciphertext d q) : Ciphertext d q :=
-  Fin.foldl r (fun acc' j =>
-    let u := Radix.digit B_r ai j.val
-    if hu : 0 < u ∧ u < B_r then
-      materializeCiphertext (rgswExternalProduct b_g ℓ (bk_i j ⟨u - 1, by omega⟩) acc')
-    else acc') acc
 
 private theorem phase_apDigitFold {d q ℓ B_r r : ℕ} [NeZero q]
     (b_g B_rgsw B_acc : ℕ) (hq_g : q ≤ 2 ^ (ℓ * b_g)) (hB_r : 0 < B_r)
@@ -272,7 +276,9 @@ private theorem phase_apDigitFold {d q ℓ B_r r : ℕ} [NeZero q]
     (e_acc : Negacyclic ℤ d)
     (hacc : acc.phase S = negacyclicMonomial e_prev * tv + castPoly e_acc)
     (he_acc : ∀ idx : Fin d, |e_acc.coeffs idx| ≤ B_acc) :
-    let act := ∑ j : Fin r, if Radix.digit B_r ai j.val = 0 then 0 else 1
+    let act := ∑ j : Fin r,
+      let u := Radix.digit B_r ai j.val
+      if 0 < u ∧ u < B_r then 1 else 0
     let sumD := ∑ j : Fin r, B_r ^ j.val * Radix.digit B_r ai j.val
     ∃ e_out : Negacyclic ℤ d,
       (apDigitFold b_g bk_i ai acc).phase S =
@@ -290,17 +296,17 @@ private theorem phase_apDigitFold {d q ℓ B_r r : ℕ} [NeZero q]
             Fin.val_castSucc, Fin.sum_univ_castSucc, hu0, lt_self_iff_false, false_and, ↓reduceDIte,
             mul_zero, add_zero] using hmid_ph,
           fun idx => by simpa only [Fin.sum_univ_castSucc, Fin.val_last, Fin.val_castSucc, hu0,
-            ↓reduceIte, add_zero] using hmid_bd idx⟩
+            lt_self_iff_false, false_and, ↓reduceIte, add_zero] using hmid_bd idx⟩
       · have hu_pos : 0 < Radix.digit B_r ai k := Nat.pos_of_ne_zero hu0
-        let uF : Fin (B_r - 1) := ⟨Radix.digit B_r ai k - 1,
-          Nat.sub_lt_sub_right hu_pos (Radix.digit_lt hB_r ai k)⟩
+        have hu_lt : Radix.digit B_r ai k < B_r := Radix.digit_lt hB_r ai k
+        let uF : Fin (B_r - 1) := ⟨Radix.digit B_r ai k - 1, Nat.sub_lt_sub_right hu_pos hu_lt⟩
         let am := apDigitFold b_g (bk_i ·.castSucc) ai acc
         let exp := ((uF.val + 1) * B_r ^ k * si.val) % (2 * d)
         refine ⟨negacyclicMonomial exp * e_mid +
           rgswExtNoise b_g ℓ am (e₀ (Fin.last k) uF) (e₁ (Fin.last k) uF), ?_, fun idx => ?_⟩
         · rw [apDigitFold, Fin.foldl_succ_last]
           dsimp only [Fin.val_last]
-          rw [dite_eq_left ⟨hu_pos, Radix.digit_lt hB_r ai k⟩, materializeCiphertext_eq]
+          rw [dite_eq_left ⟨hu_pos, hu_lt⟩, materializeCiphertext_eq]
           change (rgswExternalProduct b_g ℓ (bk_i (Fin.last k) uF) am).phase S = _
           rw [phase_rgswExternalProduct b_g ℓ hq_g S _ _ _ _ (hbk (Fin.last k) uF), hmid_ph,
             Fin.sum_univ_castSucc, mul_add, ← mul_assoc, ← negacyclicMonomial_add,
@@ -312,8 +318,8 @@ private theorem phase_apDigitFold {d q ℓ B_r r : ℕ} [NeZero q]
           rw [show uF.val + 1 = Radix.digit B_r ai k from Nat.sub_add_cancel hu_pos,
             Nat.mod_add_mod, add_mul, Fin.val_last]
           exact congrArg (· % (2 * d)) (by simp only [Fin.val_castSucc]; ring)
-        · simp only [Fin.sum_univ_castSucc, Fin.val_last, Fin.val_castSucc, hu0, ↓reduceIte,
-            Negacyclic.coeffs_add, Pi.add_apply]
+        · simp only [Fin.sum_univ_castSucc, Fin.val_last, Fin.val_castSucc, hu_pos, hu_lt,
+            and_self, ↓reduceIte, Negacyclic.coeffs_add, Pi.add_apply]
           linarith [abs_negacyclicMonomial_mul_le exp hmid_bd idx,
             abs_rgswExtNoise_le b_g ℓ B_rgsw am _ _ (he₀ (Fin.last k) uF)
               (he₁ (Fin.last k) uF) idx,
@@ -381,14 +387,17 @@ private theorem phase_apBlindRotateAcc_pos {n d q ℓ B_r r : ℕ} [NeZero d] [N
 (`phase_apBlindRotateAcc`)**: under `(∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r` (which derives `0 < B_r`),
 blind-rotating `acc₀` over `(a, b)` for any arbitrary modular secret `s_in : Fin n → ZMod (2 * d)`
 produces an RLWE encryption of `X^{-(b - a ⬝ᵥ s_in)} * tv` with additive noise bounded by
-`B_init + apActiveDigits B_r r a * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw)`. All key and modulus
-premises are guarded on `apActiveDigits B_r r a ≠ 0 →`. -/
+`B_init + apActiveDigits B_r r a * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw)`. `hq_pos` and `hq_g` are
+guarded on `d ≠ 0 → apActiveDigits B_r r a ≠ 0 →` (skipping both at `d = 0` even for nonzero
+`a : Fin n → ZMod 0`), while `hbk`, `he₀`, and `he₁` are guarded on `apActiveDigits B_r r a ≠ 0 →`
+(trivial at `d = 0` by subsingleton/`Fin 0`, and inactive when `n = 0`, `r = 0`, `B_r ≤ 1`, or
+`a = 0`, which also permits `q = 0`). -/
 theorem phase_apBlindRotateAcc {n d q ℓ B_r r : ℕ}
     (b_g B_rgsw B_init : ℕ)
     (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d))
     (hpow : (∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r)
-    (hq_pos : apActiveDigits B_r r a ≠ 0 → 0 < q)
-    (hq_g : apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
+    (hq_pos : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → 0 < q)
+    (hq_g : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → ZMod (2 * d))
     (bk : APBootKey n d q ℓ B_r r)
     (e₀ e₁ : Fin n → Fin r → Fin (B_r - 1) → Fin ℓ → Negacyclic ℤ d)
@@ -415,7 +424,7 @@ theorem phase_apBlindRotateAcc {n d q ℓ B_r r : ℕ}
         Ciphertext.phase_mulConst, hacc₀, mul_add, map_mul, mapPoly_negacyclicMonomial],
       fun idx => by simpa only [hact, Nat.cast_zero, zero_mul, add_zero] using
         abs_negacyclicMonomial_mul_le (2 * d - b.val) he₀_init idx⟩
-  · have : NeZero q := ⟨(hq_pos hact).ne'⟩
+  · have : NeZero q := ⟨(hq_pos hd.ne' hact).ne'⟩
     have hne_a : ∃ i, a i ≠ 0 := by
       by_contra hc
       push Not at hc
@@ -424,16 +433,16 @@ theorem phase_apBlindRotateAcc {n d q ℓ B_r r : ℕ}
       by_contra h0
       have hpr := (hpow hne_a).trans_eq (by rw [Nat.eq_zero_of_not_pos h0, zero_pow_eq])
       split_ifs at hpr <;> omega
-    exact phase_apBlindRotateAcc_pos b_g B_rgsw B_init (hq_g hact) hB_pos a b (hpow hne_a) S s_in
-      bk e₀ e₁ (hbk hact) (he₀ hact) (he₁ hact) acc₀ tv e₀_init hacc₀ he₀_init
+    exact phase_apBlindRotateAcc_pos b_g B_rgsw B_init (hq_g hd.ne' hact) hB_pos a b (hpow hne_a)
+      S s_in bk e₀ e₁ (hbk hact) (he₀ hact) (he₁ hact) acc₀ tv e₀_init hacc₀ he₀_init
 
 /-- Specialization of `phase_apBlindRotateAcc` to the trivial accumulator `⟨0, tv⟩`. -/
 theorem phase_apBlindRotate {n d q ℓ B_r r : ℕ}
     (b_g B_rgsw : ℕ)
     (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d))
     (hpow : (∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r)
-    (hq_pos : apActiveDigits B_r r a ≠ 0 → 0 < q)
-    (hq_g : apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
+    (hq_pos : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → 0 < q)
+    (hq_g : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → ZMod (2 * d))
     (bk : APBootKey n d q ℓ B_r r)
     (e₀ e₁ : Fin n → Fin r → Fin (B_r - 1) → Fin ℓ → Negacyclic ℤ d)
@@ -538,8 +547,8 @@ theorem apPBS_phase {n d q ℓ_br ℓ_ks B_r r : ℕ} [NeZero d] [NeZero q]
     rw [hks, hacc_eq, Ciphertext.mulConst, hbody_eq,
       coeffs_zero_negacyclicMonomial_mul_testPoly f hf, Int.cast_zero, add_zero]
   · obtain ⟨e_br, hbr_ph, hbr_bd⟩ := phase_apBlindRotate b_g B_rgsw ct_ms.mask ct_ms.body hpow
-      (fun _ => NeZero.pos q) hq_g S (fun i => (s_in i : ZMod (2 * d))) bk e₀ e₁ hbk he₀ he₁
-      (testPoly f)
+      (fun _ _ => NeZero.pos q) (fun _ => hq_g) S (fun i => (s_in i : ZMod (2 * d))) bk e₀ e₁ hbk
+      he₀ he₁ (testPoly f)
     refine ⟨μ_ms, e_br.coeffs 0 - lweKSNoise b_ks (sampleExtract acc).mask e_ksk, hms_ph, hms_bd',
       ?_, ?_⟩
     · rw [apPBS, materializeLWECt_eq,
@@ -791,6 +800,10 @@ private example :
       else ((1 * (2 ^ 16 / 4) : ℕ) : ZMod (2 ^ 16))
     (apBlindRotateAcc 0 bk0 Fin.elim0 0 ⟨0, 0⟩ = ⟨0, 0⟩) ∧
     (apActiveDigits (d := 6) 0 0 (0 : Fin 2 → ZMod 12) = 0) ∧
+    (apActiveDigits (d := 0) 0 1 (![1] : Fin 1 → ZMod (2 * 0)) = 0) ∧
+    (∃ e_br : Negacyclic ℤ 0,
+      (apBlindRotateAcc 0 (⟨fun _ _ _ => ⟨Fin.elim0, Fin.elim0⟩⟩ : APBootKey 1 0 0 0 2 1)
+          ![1] 0 ⟨0, 0⟩).phase 0 = 0 + castPoly e_br ∧ ∀ idx, |e_br.coeffs idx| ≤ 0) ∧
     (∃ e_br : Negacyclic ℤ 6,
       (apBlindRotateAcc 0 bkZ 0 0 ⟨0, 0⟩).phase 0 = 0 + castPoly e_br ∧
       ∀ idx, |e_br.coeffs idx| ≤ 0) ∧
@@ -835,7 +848,13 @@ private example :
       simp only [hact0, apPBSNoiseBound]
       norm_num)
   refine ⟨by simp [apBlindRotateAcc, materializeCiphertext_eq, Ciphertext.mulConst],
-    by simp [apActiveDigits], ?_, hdecZ⟩
+    by simp [apActiveDigits], by simp [apActiveDigits], ?_, ?_, hdecZ⟩
+  · simpa using phase_apBlindRotateAcc (n := 1) (d := 0) (q := 0) (ℓ := 0) (B_r := 2) (r := 1)
+      0 0 0 ![1] 0 (fun _ => by decide) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+      0 0 ⟨fun _ _ _ => ⟨Fin.elim0, Fin.elim0⟩⟩ (fun _ _ _ => Fin.elim0) (fun _ _ _ => Fin.elim0)
+      (fun _ _ _ _ => ⟨fun c => c.elim0, fun c => c.elim0⟩) (fun _ _ _ _ _ idx => idx.elim0)
+      (fun _ _ _ _ _ idx => idx.elim0) ⟨0, 0⟩ 0 0 (by simp [Ciphertext.phase])
+      (fun idx => idx.elim0)
   simpa using phase_apBlindRotateAcc (n := 2) (d := 6) (q := 0) (ℓ := 0) (B_r := 0) (r := 0)
     0 0 0 0 0 (fun ⟨_, hi⟩ => (hi rfl).elim) (by simp [apActiveDigits]) (by simp [apActiveDigits])
     0 0 bkZ (fun _ => Fin.elim0) (fun _ => Fin.elim0) (by simp [apActiveDigits])
