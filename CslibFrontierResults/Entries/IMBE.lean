@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 
 import CslibFrontierResults.Registry
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.AdaptiveSmoothing
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.BitOrder
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ClosedLoop
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Coder
@@ -389,6 +390,47 @@ register_result "imbe-frame-repeat" where
     consecutive invalid frame and for an estimate of at least 0.085. The flow chart is not \
     formalized."
   review := .recorded
+
+register_result "imbe-adaptive-smoothing" where
+  title := "The adaptive smoothing of the Project 25 IMBE decoder"
+  topic := "signal processing"
+  original := true
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "Equations (111) to (116) (definitions)",
+      locator := "Section 8, p. 48; Section 9, pp. 48-50" }
+  ]
+  theorems := [
+    Cslib.IMBE.sum_smoothAmplitude,
+    Cslib.IMBE.smoothAmplitude_eq_self,
+    Cslib.IMBE.smoothVoicing_eq_self
+  ]
+  corollaries := [
+    Cslib.IMBE.amplitudeLimit_eq_or_le,
+    Cslib.IMBE.le_amplitudeLimit,
+    Cslib.IMBE.lt_voicingThreshold
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked the \
+    definitions, the statements and the entry at commit 8922ec157748 against the page images of \
+    the standard, and by a simulation of 100000 frames. Later changes are to the wording only. \
+    Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23472#issuecomment-8129589314"
+  scope := "The definitions follow the text of the standard. None of the theorems is in it. \
+    The sum of the smoothed amplitudes is the smaller of the sum of the amplitudes and the limit \
+    (115), if the limit is not negative. The limit is 20480 for a good frame, and otherwise it \
+    is that of the previous frame plus 6000 minus 300 for each corrected error. The decoder \
+    corrects at most 15 errors in a frame, so in this case the limit grows by at least 1500, and \
+    it never falls below 20480 once it has reached it. So a frame whose amplitudes have a sum \
+    below 20480 is not scaled, whatever the number of errors, if the limit of the previous frame \
+    is at least 20480. The threshold (112) for the voicing is above 44.7, because the local \
+    energy (111) is at least 10000, so the decoded voicing of a harmonic with an amplitude of at \
+    most 44.7 is kept. Annex A has no initial value for the limit, which a first frame with more \
+    than six corrected errors needs if it is not repeated. The theorems on the limit assume that \
+    the previous one is at least 20480, as it is after every good frame. They are about one \
+    frame, and do not say whether the limit is updated in a repeated or muted frame; Flow Chart \
+    9 computes it only in the other frames. Nothing is claimed about the quality of the speech."
 
 register_result "imbe-closed-loop" where
   title := "The errors of the Project 25 IMBE amplitude coder do not build up over the frames"
