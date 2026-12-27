@@ -21,6 +21,9 @@ on this address. Empty blocks are allowed and may share a pointer.
 
 * `packLayouts_read` recovers each block from the single packed memory image.
 * `packBlocks_read` specializes the result to lists of already encoded words.
+* `packBlocks_ptr_eq` gives the address of each such block.
+* `packBlocks_read_getD` and `packBlocks_getD_add_le` read a block's address as
+  `ptrs[i]?.getD 0`, the form in which a table entry stores it.
 -/
 
 public section
@@ -122,11 +125,38 @@ theorem packBlocks_ptr_add_le (cur : ℕ) (bs : List (List ℕ)) {i : ℕ} (hi :
   have h := packLayouts_ptr_add_le cur (bs.map fun b _ => b) (i := i) (by simpa using hi)
   rwa [List.getElem_map] at h
 
+/-- A fixed block starts just after the blocks before it. -/
+theorem packBlocks_ptr_eq (cur : ℕ) (bs : List (List ℕ)) {i : ℕ} (hi : i < bs.length) :
+    (packBlocks cur bs).1[i]'(by rw [packBlocks_ptrs_length]; exact hi) =
+      cur + ((bs.take i).map List.length).sum := by
+  induction bs generalizing cur i with
+  | nil => simp at hi
+  | cons b bs ih =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      rw [List.take_succ_cons, List.map_cons, List.sum_cons, ← Nat.add_assoc,
+        ← ih (cur + b.length) (Nat.lt_of_succ_lt_succ hi)]
+      rfl
+
 /-- Each fixed block is present at its assigned pointer. -/
 theorem packBlocks_read {mem : ℕ → ℕ} {cur : ℕ} {bs : List (List ℕ)}
     (image : HoldsList cur (packBlocks cur bs).2 mem) {i : ℕ} (hi : i < bs.length) :
     HoldsList ((packBlocks cur bs).1[i]'(by rw [packBlocks_ptrs_length]; exact hi)) bs[i] mem := by
   have h := packLayouts_read (fs := bs.map fun b _ => b) image (i := i) (by simpa using hi)
   rwa [List.getElem_map] at h
+
+/-- `packBlocks_read` with the pointer read as `ptrs[i]?.getD 0`. -/
+theorem packBlocks_read_getD {mem : ℕ → ℕ} {cur : ℕ} {bs : List (List ℕ)}
+    (image : HoldsList cur (packBlocks cur bs).2 mem) {i : ℕ} (hi : i < bs.length) :
+    HoldsList ((packBlocks cur bs).1[i]?.getD 0) bs[i] mem := by
+  rw [List.getElem?_eq_getElem (by rw [packBlocks_ptrs_length]; exact hi), Option.getD_some]
+  exact packBlocks_read image hi
+
+/-- `packBlocks_ptr_add_le` with the pointer read as `ptrs[i]?.getD 0`. -/
+theorem packBlocks_getD_add_le (cur : ℕ) (bs : List (List ℕ)) {i : ℕ} (hi : i < bs.length) :
+    (packBlocks cur bs).1[i]?.getD 0 + bs[i].length ≤ cur + (packBlocks cur bs).2.length := by
+  rw [List.getElem?_eq_getElem (by rw [packBlocks_ptrs_length]; exact hi), Option.getD_some]
+  exact packBlocks_ptr_add_le cur bs hi
 
 end Cslib.WordRAM.Block
