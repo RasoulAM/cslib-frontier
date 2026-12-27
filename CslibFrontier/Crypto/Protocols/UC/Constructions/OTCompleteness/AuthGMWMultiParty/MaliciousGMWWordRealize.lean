@@ -24,8 +24,9 @@ word-state `n`-party malicious GMW protocol obtained by composing
 ideal `fMultiHComWord` and pairwise `fHComMulWord` sessions. It combines
 * the pointwise statistical bound `advantage_authGMWWord_dummy_le` and error bounds
   `corruptErr_le_authGMWWordErr` and `negligible_authGMWWordErr` for `authGMWWordErr`,
-* the exact zero-error outer simulation equality `exec_maliciousGMWAuth_eq` and the execution
-  identities `exec_compose_dummy`, `eval_exec_compose_hybridSim`, and `eval_exec_fAuthGMWWord_eq`,
+* the exact zero-error outer simulation equalities `exec_maliciousGMWAuth_eq` and
+  `eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq`, and the execution identity
+  `exec_compose_dummy`,
 * the linear-step strict-PPT certificate `authGMWSimWordCertificate` (with
   `authGMWSimWordCertificate_step_le` and `authGMWSimWord_isPPT`), and
 * the unrestricted fixed-instance outer simulator composition theorem
@@ -360,10 +361,8 @@ theorem advantage_maliciousGMWWord_dummy_le (n wIn wOut : ℕ)
         (dummyAdversary n _ _) (maliciousGMWWordDummySim n wIn wOut C) Cset Z κ z ≤
       (gmwCapVal n wIn wOut C : ℝ≥0) *
         ((Cset.card * (n - Cset.card) * (κ + 5) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1) := by
-  dsimp only [advantage]
-  rw [maliciousGMWWordProtocol, exec_compose_dummy, maliciousGMWWordDummySim,
-    exec_fsfe_compSim_maliciousGMWAuthSim_eq, maliciousGMWAuthProtocol,
-    eval_exec_compose_hybridSim, ← eval_exec_fAuthGMWWord_eq]
+  rw [advantage, maliciousGMWWordProtocol, exec_compose_dummy, maliciousGMWWordDummySim,
+    eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq]
   exact advantage_authGMWWord_dummy_le n (gmwCap n wIn wOut C) Cset
     (absorbHybrid Cset (maliciousGMWAuthHybrid n wIn wOut C) Z) κ z
 

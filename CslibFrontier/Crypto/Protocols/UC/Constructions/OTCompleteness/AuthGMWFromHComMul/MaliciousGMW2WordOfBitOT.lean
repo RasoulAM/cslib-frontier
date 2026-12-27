@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.AuthGMW2WordOfBitOT
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Realize
-
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Simulation
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 
 /-!
@@ -32,8 +30,8 @@ the environment, or the auxiliary-input sampler.
 
 ## Error and call budgets
 
-The outer step is exact (`exec_maliciousGMWAuth_eq`), so the statistical error is the error of
-`authGMW2WordProtocolOfBitOT` at the constant capacity `gmwCap 2 wIn wOut C`.
+The outer step is exact (`eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq`), so the statistical
+error is the error of `authGMW2WordProtocolOfBitOT` at the constant capacity `gmwCap 2 wIn wOut C`.
 
 * When `(0 : Fin 2) ∈ Cset ∨ (1 : Fin 2) ∉ Cset`, i.e. `Cset ∈ {∅, {0}, {0, 1}}`, the bound is
   `authGMW2OfBitOTErr (gmwCap 2 wIn wOut C) κ` with no call bound. For `Cset ∈ {∅, {0, 1}}` it
@@ -278,10 +276,7 @@ private theorem advantage_maliciousGMW2WordOfBitOT_dummy_eq (wIn wOut : ℕ)
         (authGMW2WordSimOfBitOT (gmwCap 2 wIn wOut C)) Cset
         (absorbHybrid Cset (maliciousGMWAuthHybrid 2 wIn wOut C) Z) κ z := by
   rw [advantage, advantage, maliciousGMW2WordProtocolOfBitOT, exec_compose_dummy,
-    maliciousGMW2WordDummySimOfBitOT, exec_compSim, ← exec_maliciousGMWAuth_eq,
-    ← exec_eq_exec_dummy (maliciousGMWAuthProtocol 2 wIn wOut C)
-      (hybridSim (authGMW2WordSimOfBitOT (gmwCap 2 wIn wOut C))),
-    maliciousGMWAuthProtocol, eval_exec_compose_hybridSim, ← eval_exec_fAuthGMWWord_eq]
+    maliciousGMW2WordDummySimOfBitOT, eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq]
 
 /-- Pointwise distinguishing advantage at most `maliciousGMW2WordOfBitOTErr wIn wOut C κ q` between
 `maliciousGMW2WordProtocolOfBitOT wIn wOut C` with `dummyAdversary` and
@@ -298,10 +293,8 @@ theorem advantage_maliciousGMW2WordOfBitOT_dummy_le (wIn wOut : ℕ)
         (dummyAdversary 2 _ _) (maliciousGMW2WordDummySimOfBitOT wIn wOut C) Cset Z κ z ≤
       maliciousGMW2WordOfBitOTErr wIn wOut C κ q := by
   rw [advantage_maliciousGMW2WordOfBitOT_dummy_eq]
-  have h := absorbHybrid_polyBounded Cset (maliciousGMWAuthHybrid_polyBounded 2 wIn wOut C)
-    (Z := fun _ _ => Z κ z) (pZ := Polynomial.C q) (fun _ _ => by rwa [Polynomial.eval_C]) κ z
-  rw [eval_absorbPoly, Polynomial.eval_C, Polynomial.eval_C] at h
-  exact advantage_authGMW2WordProtocolOfBitOT_dummy_le (gmwCap 2 wIn wOut C) Cset _ κ _ z h
+  exact advantage_authGMW2WordProtocolOfBitOT_dummy_le (gmwCap 2 wIn wOut C) Cset _ κ _ z
+    (isQueryBounded_absorbHybrid_maliciousGMWAuthHybrid 2 wIn wOut C Cset Z hq)
 
 /-- Pointwise distinguishing advantage at most `maliciousGMW2WordOfBitOTErr wIn wOut C κ q` for an
 arbitrary, possibly unbounded, adversary `A` and environment that together make at most `q`

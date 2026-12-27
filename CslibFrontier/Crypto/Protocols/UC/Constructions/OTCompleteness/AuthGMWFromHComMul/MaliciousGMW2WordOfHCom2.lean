@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.AuthGMW2WordOfHCom2
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Realize
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Simulation
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 
 /-!
@@ -32,19 +31,20 @@ The composition reuses:
 * the outer simulator composition theorem `isPPT_compSim_maliciousGMWAuthSim_of_fixedFinite` with
   `authGMW2WordSimOfHCom2_isPPT` lifted through `Adversary.IsPPT.hybridSim` (and outer composition
   with every `SteadyAdversaryAdmissible` adversary via `SteadyAdversaryAdmissible.isPPT_compSim`),
-* the black-box exact zero-error identity `exec_maliciousGMWAuth_eq` for the outer hybrid,
-  `eval_exec_fAuthGMWWord_eq` for the word-state authenticated-GMW interface, and
+* the black-box exact zero-error identity
+  `eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq` for the outer hybrid, and
   `advantage_authGMW2WordProtocolOfHCom2_dummy_le` /
   `advantage_authGMW2WordProtocolOfHCom2_dummy_le_of_iff` for the inner subprotocol, glued through
-  `exec_compose_dummy`, `eval_exec_compose_hybridSim`, `advantage_compSim`, and `exec_compSim`, and
+  `exec_compose_dummy`, `advantage_compSim`, and `exec_compSim`, and
 * `negligible_hComMulOfHCom2Err` and `authGMW2MulCap_polynomiallyBounded` for negligibility of
   `hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 wIn wOut C))`.
 
 ## Statistical error and simulator composition
 
-Because the outer `maliciousGMWAuthProtocol` to `fsfe` step is exact (`exec_maliciousGMWAuth_eq`),
-composing with `authGMW2WordProtocolOfHCom2` inherits the exact statistical error of the latter at
-capacity `gmwCap 2 wIn wOut C`:
+Because the outer `maliciousGMWAuthProtocol` to `fsfe` step is exact
+(`eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq`), composing with
+`authGMW2WordProtocolOfHCom2` inherits the exact statistical error of the latter at capacity
+`gmwCap 2 wIn wOut C`:
 * `advantage_maliciousGMW2WordOfHCom2_dummy_le` and
   `advantage_maliciousGMW2WordOfHCom2_compSim_le` bound the distinguishing advantage by
   `hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 wIn wOut C)) κ` across all four static corruption
@@ -293,22 +293,6 @@ theorem isPPT_compSim_maliciousGMW2WordSimOfHCom2_of_fixedFinite (wIn wOut : ℕ
 
 /-! ### Pointwise statistical simulation bounds and negligibility -/
 
-private theorem eval_exec_maliciousGMW2WordDummySimOfHCom2_eq (wIn wOut : ℕ)
-    (C : Circuit Boolean.signature (2 * wIn) (2 * wOut)) (Cset : Finset (Fin 2))
-    (Z : Environment 2 (SFEInput (BitString wIn)) (SFEOutput (BitString wOut))
-      (RoutedNetQ 2 (SFEInput (BitString wIn)) MaliciousGMW2OfHCom2NetQ)
-      (RoutedNetR (SFEOutput (BitString wOut)) MaliciousGMW2OfHCom2NetR))
-    (κ : ℕ) (z : List Bool) :
-    (exec (fsfe (MPC.circuitFunctionality 2 wIn wOut C)).toProtocol
-        (maliciousGMW2WordDummySimOfHCom2 wIn wOut C) Cset Z κ z).eval =
-      (exec (fAuthGMWWord 2 (gmwCap 2 wIn wOut C)).toProtocol
-        (authGMW2WordSimOfHCom2 (gmwCap 2 wIn wOut C)) Cset
-        (absorbHybrid Cset (maliciousGMWAuthHybrid 2 wIn wOut C) Z) κ z).eval := by
-  rw [maliciousGMW2WordDummySimOfHCom2, exec_compSim, ← exec_maliciousGMWAuth_eq,
-    ← exec_eq_exec_dummy (maliciousGMWAuthProtocol 2 wIn wOut C)
-      (hybridSim (authGMW2WordSimOfHCom2 (gmwCap 2 wIn wOut C))),
-    maliciousGMWAuthProtocol, eval_exec_compose_hybridSim, ← eval_exec_fAuthGMWWord_eq]
-
 /-- Intermediate `#1212` step (for the synchronous-barrier protocol described in the module
 docstring; not ITM UC [Canetti2020]): pointwise distinguishing advantage at most
 `hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 wIn wOut C)) κ` between
@@ -326,7 +310,7 @@ theorem advantage_maliciousGMW2WordOfHCom2_dummy_le (wIn wOut : ℕ)
         (dummyAdversary 2 _ _) (maliciousGMW2WordDummySimOfHCom2 wIn wOut C) Cset Z κ z ≤
       hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 wIn wOut C)) κ := by
   rw [advantage, maliciousGMW2WordProtocolOfHCom2, exec_compose_dummy,
-    eval_exec_maliciousGMW2WordDummySimOfHCom2_eq]
+    maliciousGMW2WordDummySimOfHCom2, eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq]
   exact advantage_authGMW2WordProtocolOfHCom2_dummy_le (gmwCap 2 wIn wOut C) Cset
     (absorbHybrid Cset (maliciousGMWAuthHybrid 2 wIn wOut C) Z) κ z
 
@@ -347,7 +331,7 @@ theorem advantage_maliciousGMW2WordOfHCom2_dummy_le_of_iff (wIn wOut : ℕ)
         (dummyAdversary 2 _ _) (maliciousGMW2WordDummySimOfHCom2 wIn wOut C) Cset Z κ z ≤
       (mulExtCap (authGMW2MulCap (gmwCap 2 wIn wOut C)) κ : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ := by
   rw [advantage, maliciousGMW2WordProtocolOfHCom2, exec_compose_dummy,
-    eval_exec_maliciousGMW2WordDummySimOfHCom2_eq]
+    maliciousGMW2WordDummySimOfHCom2, eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq]
   exact advantage_authGMW2WordProtocolOfHCom2_dummy_le_of_iff (gmwCap 2 wIn wOut C) hC
     (absorbHybrid Cset (maliciousGMWAuthHybrid 2 wIn wOut C) Z) κ z
 

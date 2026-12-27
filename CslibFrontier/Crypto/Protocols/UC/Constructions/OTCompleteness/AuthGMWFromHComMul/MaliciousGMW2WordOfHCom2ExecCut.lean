@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfHCom2
-import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 
 /-!
 # Execution-Capped Emulation for Two-Party Malicious GMW over `(fHCom2Word, fMulOTWord)`
@@ -38,10 +37,9 @@ strict-PPT output laws (`#1212`).
   `Computational.ExecCap` for every strict-PPT simulator.
 * **Real `ProtocolCap`.** On the real side, `fHCom2Word` echoes queried slot indices and index
   lists, so `execCap_maliciousGMW2WordProtocolOfHCom2_of_cost` transports the environment's
-  request-cost bound through any `AdversaryRequestCostBounded` strict-PPT adversary (via
-  `hasPolyRequestCost_absorbAdversary`, without requiring `SteadyAdversaryAdmissible`) and applies
-  `Machine.IsPPTFamily.replyCapOn_of_cost` to
-  `maliciousGMW2WordProtocolOfHCom2_isPPT_of_fixedFinite`.
+  request-cost bound through any `AdversaryRequestCostBounded` strict-PPT adversary (without
+  requiring `SteadyAdversaryAdmissible`) by applying `execCap_sfeProtocol_of_cost` (in
+  `MaliciousGMW.Realize`) to `maliciousGMW2WordProtocolOfHCom2_isPPT_of_fixedFinite`.
 
 Where `maliciousGMWAuthExecCutSource` requires a global `Machine.IsReplyBounded` bound on the
 adversary, `maliciousGMW2WordOfHCom2ExecCutSource` retains `SteadyAdversaryAdmissible` (which
@@ -162,11 +160,8 @@ theorem execCap_maliciousGMW2WordProtocolOfHCom2_of_cost (wIn wOut : ℕ)
         (WordInterface.exec (sfePartyPort 2 wIn wOut) control).requestCost (Z κ z) (B (κ, z))) :
     Computational.ExecCap (sfePartyPort 2 wIn wOut) maliciousGMW2WordOfHCom2CompNetPort control
       (maliciousGMW2WordProtocolOfHCom2 wIn wOut C) A Cset Z :=
-  ⟨(hA.liftAdversary (party := sfePartyPort 2 wIn wOut)).replyCapOn_of_cost Cset Z hcost,
-    ((maliciousGMW2WordProtocolOfHCom2_isPPT_of_fixedFinite wIn wOut C).corruptRouter
-      (WordPort.computable_partyIndex (sfeInputPort wIn wOut))).replyCapOn_of_cost Cset _
-      (hasPolyRequestCost_absorbAdversary (sfePartyPort 2 wIn wOut)
-        (maliciousGMW2WordOfHCom2RealNetPort wIn wOut) control hcostA Cset Z hcost)⟩
+  execCap_sfeProtocol_of_cost 2 wIn wOut
+    (maliciousGMW2WordProtocolOfHCom2_isPPT_of_fixedFinite wIn wOut C) hA hcostA Cset Z hcost
 
 /-! ### Emulation into the execution-capped target -/
 

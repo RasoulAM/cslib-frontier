@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Computational
+public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Certificates
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.WordState
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Simulation
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
@@ -40,7 +42,7 @@ fixed `(n, wIn, wOut, C)`: uniformity is in `(κ, replyBound, Cset, req, state)`
 `(1^κ, z)` for closed executions), not uniformly or `poly(n, wIn, wOut, |C|)` across growing
 circuit families (remaining open under `#1212` / `#5285`). While the state codecs in
 `MaliciousGMW.SimStep` and `MaliciousGMW.Certificates` are computable polynomial-length binary
-codecs and `fsfe` evaluates `C.code` via `evalCircuitOutputs`, the hybrid and simulator handlers
+codecs and `fsfe` evaluates `C` via `evalCircuitOutputs`, the hybrid and simulator handlers
 still use fixed-instance finite-case witnesses (`*_of_fixedFinite`). Because `fAuthGMW`
 stores uncountable `ℕ`-indexed wire tables (`AuthGMWState`) and cannot carry a `WordCodec`,
 `maliciousGMWAuthProtocol` itself has no `Protocol.IsPPT` certificate; instead, `Protocol.IsPPT` is
@@ -64,6 +66,11 @@ itself remains an ideal hybrid functionality (its OT-hybrid realization is track
 * `Cslib.Crypto.Protocols.UC.exec_maliciousGMWAuthBounded_eq`: exact `ProbComp Bool` equality
   between `maliciousGMWAuthBoundedProtocol` and `maliciousGMWAuthProtocol` for all adversaries,
   corruption sets, environments, security parameters, and auxiliary inputs.
+* `Cslib.Crypto.Protocols.UC.eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq`: exact ideal-side
+  composition shared by every protocol that answers the authenticated-GMW calls of
+  `maliciousGMWAuthHybrid`.
+* `Cslib.Crypto.Protocols.UC.isQueryBounded_absorbHybrid_maliciousGMWAuthHybrid`: the matching call
+  budget of the absorbed environment.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuth_witness`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuth_emulatesOn`: uniform strict-PPT realization of
   `fsfe (MPC.circuitFunctionality n wIn wOut C)` by `maliciousGMWAuthProtocol n wIn wOut C`.
@@ -74,6 +81,8 @@ itself remains an ideal hybrid functionality (its OT-hybrid realization is track
 * `Cslib.Crypto.Protocols.UC.execCap_fsfe_circuitFunctionality_of_cost`: ideal-side
   `Computational.ExecCap` against `fsfe (MPC.circuitFunctionality n wIn wOut C)` for every
   strict-PPT simulator and every environment with a polynomial-time unary request-cost bound.
+* `Cslib.Crypto.Protocols.UC.execCap_sfeProtocol_of_cost`: real-side `Computational.ExecCap` for
+  every strict-PPT protocol over `sfePartyPort n wIn wOut` under the same request-cost bound.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuth_execCut_witness`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuth_emulatesOn_execCut`,
   `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_maliciousGMWAuth`,
@@ -165,6 +174,43 @@ private theorem eval_exec_maliciousGMWAuth_compSim_eq (n wIn wOut : ℕ)
     exec_compSim (fsfe (MPC.circuitFunctionality n wIn wOut C)).toProtocol
       (maliciousGMWAuthSim n wIn wOut C) A Cset Z κ z,
     exec_maliciousGMWAuth_eq]
+
+/-- Exact ideal-side composition for any simulator `S` of an authenticated-GMW protocol against
+`fAuthGMWWord n (gmwCap n wIn wOut C)`: running `hybridSim S` on top of
+`maliciousGMWAuthSim n wIn wOut C` against `fsfe (MPC.circuitFunctionality n wIn wOut C)` has the
+output law of running `S` with `maliciousGMWAuthHybrid n wIn wOut C` absorbed into the environment.
+Together with `exec_compose_dummy` it reduces the advantage of a composite protocol
+`compose (maliciousGMWAuthHybrid n wIn wOut C) π` to the advantage of `π`, with no added error. -/
+theorem eval_exec_compSim_maliciousGMWAuthSim_hybridSim_eq (n wIn wOut : ℕ)
+    (C : Circuit Boolean.signature (n * wIn) (n * wOut)) {NQ NR : Type}
+    (S : Adversary n (RoutedNetQ n (AuthGMWInput n) NQ) (RoutedNetR AuthGMWOutput NR)
+      (RoutedNetQ n (AuthGMWInput n) (AuthGMWBackQ n)) (RoutedNetR AuthGMWOutput (AuthGMWBackR n)))
+    (Cset : Finset (Fin n))
+    (Z : Environment n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut))
+      (RoutedNetQ n (SFEInput (BitString wIn)) (Unit ⊕ RoutedNetQ n (AuthGMWInput n) NQ))
+      (RoutedNetR (SFEOutput (BitString wOut)) (Unit ⊕ RoutedNetR AuthGMWOutput NR)))
+    (κ : ℕ) (z : List Bool) :
+    (exec (fsfe (MPC.circuitFunctionality n wIn wOut C)).toProtocol
+        (compSim (maliciousGMWAuthSim n wIn wOut C) (hybridSim S)) Cset Z κ z).eval =
+      (exec (fAuthGMWWord n (gmwCap n wIn wOut C)).toProtocol S Cset
+        (absorbHybrid Cset (maliciousGMWAuthHybrid n wIn wOut C) Z) κ z).eval := by
+  rw [← eval_exec_maliciousGMWAuth_compSim_eq, maliciousGMWAuthProtocol,
+    eval_exec_compose_hybridSim, ← eval_exec_fAuthGMWWord_eq]
+
+/-- Absorbing `maliciousGMWAuthHybrid n wIn wOut C` into an environment that makes at most `q` calls
+at `(κ, z)` gives an environment making at most `ucAbsorbBound q (gmwHybridBudget n wIn wOut C)`
+calls there. -/
+theorem isQueryBounded_absorbHybrid_maliciousGMWAuthHybrid (n wIn wOut : ℕ)
+    (C : Circuit Boolean.signature (n * wIn) (n * wOut)) {NQ NR : Type} (Cset : Finset (Fin n))
+    (Z : Environment n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut))
+      (RoutedNetQ n (SFEInput (BitString wIn)) (Unit ⊕ RoutedNetQ n (AuthGMWInput n) NQ))
+      (RoutedNetR (SFEOutput (BitString wOut)) (Unit ⊕ RoutedNetR AuthGMWOutput NR)))
+    {κ q : ℕ} {z : List Bool} (hq : OracleComp.IsQueryBounded (Z κ z) q) :
+    OracleComp.IsQueryBounded (absorbHybrid Cset (maliciousGMWAuthHybrid n wIn wOut C) Z κ z)
+      (ucAbsorbBound q (gmwHybridBudget n wIn wOut C)) := by
+  have h := absorbHybrid_polyBounded Cset (maliciousGMWAuthHybrid_polyBounded n wIn wOut C)
+    (Z := fun _ _ => Z κ z) (pZ := Polynomial.C q) (fun _ _ => by rwa [Polynomial.eval_C]) κ z
+  rwa [eval_absorbPoly, Polynomial.eval_C, Polynomial.eval_C] at h
 
 /-! ### Unrestricted strict-PPT profiles, witnesses, and emulation -/
 
@@ -311,6 +357,28 @@ theorem execCap_fsfe_circuitFunctionality_of_cost (n wIn wOut : ℕ) [NeZero n]
   ⟨(hS.liftAdversary (party := sfePartyPort n wIn wOut)).replyCapOn_of_cost Cset Z hcost,
     Computational.ReplyCap.of_global _ Cset
       (fsfe_circuitFunctionality_isReplyBounded n wIn wOut C).routeCorrupt⟩
+
+/-- For an environment of polynomially bounded unary-computable `WordInterface.requestCost`, the
+untruncated execution of every strict-PPT protocol `π` over `sfePartyPort n wIn wOut` with every
+strict-PPT, `AdversaryRequestCostBounded` adversary carries the full `Computational.ExecCap`
+(`#10521`). Neither `SteadyAdversaryAdmissible` nor a call bound is required. -/
+theorem execCap_sfeProtocol_of_cost (n wIn wOut : ℕ) [NeZero n] {NQ NR Q R : Type}
+    {net : WordPort NQ NR} {control : WordPort Q R}
+    {π : Protocol n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut)) NQ NR}
+    (hπ : π.IsPPT (sfePartyPort n wIn wOut) net)
+    {A : ExecAdversary n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut)) NQ NR Q R}
+    (hA : A.IsPPT ((sfePartyPort n wIn wOut).sum net) control)
+    (hcostA : AdversaryRequestCostBounded ((sfePartyPort n wIn wOut).sum net) control A)
+    (Cset : Finset (Fin n))
+    (Z : Environment n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut)) Q R)
+    (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (sfePartyPort n wIn wOut) control).requestCost (Z κ z) (B (κ, z))) :
+    Computational.ExecCap (sfePartyPort n wIn wOut) net control π A Cset Z :=
+  ⟨(hA.liftAdversary (party := sfePartyPort n wIn wOut)).replyCapOn_of_cost Cset Z hcost,
+    (hπ.corruptRouter (WordPort.computable_partyIndex (sfeInputPort wIn wOut))).replyCapOn_of_cost
+      Cset _ (hasPolyRequestCost_absorbAdversary (sfePartyPort n wIn wOut)
+        ((sfePartyPort n wIn wOut).sum net) control hcostA Cset Z hcost)⟩
 
 /-- Intermediate step toward `#1212` (not uniform across growing circuit families, `#5285`):
 `ExecCap`-hardened `Computational.Witness` for the `fAuthGMW`-hybrid protocol
