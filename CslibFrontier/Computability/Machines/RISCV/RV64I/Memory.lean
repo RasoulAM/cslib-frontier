@@ -30,6 +30,15 @@ therefore are not a timing-leakage observer. `MemoryRetirement.observe` projects
 retired control/instruction and access kind/address, erasing transferred values. `ArraySum`
 proves architectural trace independence for this projection; physical timing is not modeled.
 
+## Main definitions
+
+* `read64`, `write64`, `WordsAt`: little-endian doubleword access and aligned word-array layout.
+* `MemoryFault`, `MemoryAccess`, `MemoryState`, `MemoryInstruction`: shared byte-memory state,
+  supported doubleword loads and stores, and local fault outcomes.
+* `decodeMemory`, `executeMemory`, `memoryStep`, `memoryLTS`: instruction decoding, execution,
+  and labelled transition system over unified byte memory (with `.Tr` unfolding `memoryLTS_tr`).
+* `MemoryRetirement.observe`: value-erased architectural control and access-address projection.
+
 ## Main results
 
 * `read64_write64`: storing and reloading the eight little-endian bytes recovers the word.
@@ -43,9 +52,9 @@ proves architectural trace independence for this projection; physical timing is 
 
 The LD/SD field layouts and full-width data effects follow [SailRISCV2026], revision
 `06ee55efcf91e21cd74b0ee48f22d85bb35f037b`, `model/extensions/I/base_insts.sail`,
-lines 274–331. The model's `vmem_read`/`vmem_write` calls include virtual-memory and
-platform behavior outside this aligned, mapped-byte environment. Generated Sail
-correspondence remains in #11884; this module does not assert it.
+lines 274-331. The model's `vmem_read`/`vmem_write` calls include virtual-memory and
+platform behavior outside this aligned, mapped-byte environment. Mechanized correspondence
+with generated Sail output is outside this module's scope.
 -/
 
 public section
@@ -80,7 +89,7 @@ theorem write64_frame (memory : ByteMemory) (address value position : BitVec 64)
   simp only [write64, ite_eq_right (Nat.not_lt.mpr outside)]
 
 /-- Reading back a doubleword recovers exactly the stored word, including modular addresses. -/
-theorem read64_write64 (memory : ByteMemory) (address value : BitVec 64) :
+@[simp, scoped grind =] theorem read64_write64 (memory : ByteMemory) (address value : BitVec 64) :
     read64 (write64 memory address value) address = some value := by
   simp only [read64, write64, BitVec.add_comm address, BitVec.add_sub_cancel, BitVec.sub_self]
   simp only [BitVec.reduceToNat, Nat.reduceLT, ite_true,
@@ -294,8 +303,15 @@ structure MemoryRetired where
     ⟨⟨state.registers.pc, word, effect.state.registers.pc⟩, effect.access⟩⟩
 
 /-- Successful byte-memory execution, labelled by the instruction and data effects. -/
-@[expose] def memoryLTS (writable : BitVec 64 → Bool) : LTS MemoryState MemoryRetirement :=
+def memoryLTS (writable : BitVec 64 → Bool) : LTS MemoryState MemoryRetirement :=
   ⟨fun start observation finish => memoryStep writable start = .ok ⟨finish, observation⟩⟩
+
+/-- A transition in `memoryLTS` is a successful `memoryStep` with matching state and label. -/
+@[simp, scoped grind =] theorem memoryLTS_tr (writable : BitVec 64 → Bool)
+    (start : MemoryState) (observation : MemoryRetirement) (finish : MemoryState) :
+    (memoryLTS writable).Tr start observation finish ↔
+      memoryStep writable start = .ok ⟨finish, observation⟩ :=
+  Iff.rfl
 
 /-- A successful register-slice step lifts to the shared byte-memory semantics without
 changing any byte or adding a data access. -/

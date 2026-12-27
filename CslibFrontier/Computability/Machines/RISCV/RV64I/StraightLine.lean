@@ -19,11 +19,16 @@ machine fetching the encoded bytes, with exactly one retirement per instruction.
 Byte placement and PC increments use modular 64-bit addresses. An image may wrap around
 the address space, provided its byte equalities are consistent. The final PC may be zero.
 Instruction memory is immutable; the theorem makes no assumption about other mapped bytes.
-This is an original execution theorem for the local ISA slice, not a typed-source compiler
-or a generated Sail correspondence. Those objectives remain in #11892 and #11884.
+This is an execution theorem for the local ISA slice; typed source compilation and mechanized
+correspondence with generated Sail output are outside this module's scope.
+
+## Main definitions
+
+* `straightLineTrace`: expected retirement trace for a contiguous straight-line word block.
 
 ## Main results
 
+* `length_straightLineTrace`: a straight-line trace has one retirement per instruction word.
 * `execute_encodedData`: source instruction execution implies fetched byte execution with
   the stated retirement trace.
 -/
@@ -36,6 +41,12 @@ namespace Cslib.RISCV.RV64I
 @[expose] def straightLineTrace (base : BitVec 64) (words : List (BitVec 32)) : List Retirement :=
   words.mapIdx fun i word =>
     ⟨base + BitVec.ofNat 64 (4 * i), word, base + BitVec.ofNat 64 (4 * (i + 1))⟩
+
+/-- A straight-line retirement trace has one entry per encoded instruction word. -/
+@[simp, scoped grind =] theorem length_straightLineTrace (base : BitVec 64)
+    (words : List (BitVec 32)) :
+    (straightLineTrace base words).length = words.length := by
+  simp [straightLineTrace]
 
 private theorem straightLineTrace_cons (base : BitVec 64) (word : BitVec 32)
     (words : List (BitVec 32)) :
@@ -91,7 +102,7 @@ theorem execute_encodedData {instructions : List RegisterInstruction} {words : L
     have nextPc := executeData_pc encoded step
     rw [straightLineTrace_cons, ← nextPc]
     refine LTS.MTr.stepL ?_ (ih encodedTail tail ?_)
-    · change registerStep memory start = some ⟨next, ⟨start.pc, word, next.pc⟩⟩
+    · rw [registerLTS_tr]
       have first : fetch32 memory start.pc = some word := by
         simpa using fetched 0 word (by simp)
       simp [registerStep, first, decode_encodeData encoded, step, nextPc]

@@ -47,21 +47,21 @@ example (empty different collision : Bool) :
     simp [initial, memory, lower, upper]
   · cases empty <;> rfl
   · cases empty <;> cases different <;>
-      simp [initial, State.read, WordsAt, memory, dataBytes, read64]
-  · cases empty <;> simp [initial, State.read]
-  · cases collision <;> simp [initial, State.read]
-  · simp [initial, State.read]
+      simp [initial, WordsAt, memory, dataBytes, read64]
+  · cases collision <;> simp [initial]
+  · simp [initial]
   · intro i hi
     have checked : ∀ i : Fin 32,
         (memory different (0x30000#64 + BitVec.ofNat 64 i.val)).isSome = true := by
       cases different <;> decide
-    simpa [initial, State.read] using checked ⟨i, hi⟩
+    simpa [initial] using checked ⟨i, hi⟩
   · intro i hi
     have checked : ∀ i : Fin 32,
         writable (0x30000#64 + BitVec.ofNat 64 i.val) = true := by decide
-    simpa [initial, State.read] using checked ⟨i, hi⟩
+    simpa [initial] using checked ⟨i, hi⟩
   · intro position lower upper
-    simp only [initial, State.read, BitVec.reduceEq, ↓reduceIte, BitVec.reduceSub]
+    simp only [initial, State.read_mk_of_ne_zero, ne_eq, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
+      not_false_eq_true, ↓reduceIte, BitVec.reduceSub]
     simp only [BitVec.toNat_sub, BitVec.reduceToNat, Nat.reducePow, Nat.reduceSub]
     lia
   · cases empty with
@@ -69,7 +69,7 @@ example (empty different collision : Bool) :
       intro i hi
       have checked : ∀ i : Fin 24,
           32 ≤ (0x20000#64 + BitVec.ofNat 64 i.val - 0x30000#64).toNat := by decide
-      simpa [initial, State.read] using checked ⟨i, hi⟩
+      simpa [initial] using checked ⟨i, hi⟩
     | true =>
       intro i hi
       exact False.elim (Nat.not_lt_zero i hi)
@@ -114,3 +114,72 @@ example : (run 16 (initial true false false)).toOption.map (fun events => events
 example : (run 46 (initial false false true)).toOption.map (fun events =>
     (events.length, events.getLast?.map (fun event => (event.control.pc, event.control.nextPc)))) =
     some (46, some (0x10058, 0x10000)) := by decide +kernel
+
+private def misalignedInitial (count : BitVec 64) : MemoryState :=
+  ⟨⟨0x10000, fun r => if r = 1 then 0x40000 else if r = 2 then 0x30020
+    else if r = 10 then 0x20004 else if r = 11 then count else 7⟩, memory true⟩
+
+-- A 4-byte-only aligned input pointer (a0 = 0x20004) succeeds in 16 steps for `count = 0`
+-- (empty `WordsAt` performs zero loads), whereas `count = 1` retires 9 instructions and faults
+-- with `.error .loadMisaligned` on step 10 (`ld a1, 0(s0)`).
+example : (run 16 (misalignedInitial 0)).toOption.map (fun events =>
+      (events.length, events.getLast?.map (fun e => (e.control.pc, e.control.nextPc)))) =
+      some (16, some (0x10058, 0x40000)) ∧
+    (run 9 (misalignedInitial 1)).isOk = true ∧
+    (match run 10 (misalignedInitial 1) with
+      | .error .loadMisaligned => true | _ => false) = true := by decide +kernel
+
+private def wrapMemory : ByteMemory := fun address =>
+  if 0x10000 ≤ address.toNat ∧ address.toNat < 0x10064 then
+    ArraySum.bytes[address.toNat - 0x10000]?
+  else if 0x30000 ≤ address.toNat ∧ address.toNat < 0x30020 then some 0
+  else if address = 0xfffffffffffffff8 then some 10
+  else if 0xfffffffffffffff9 ≤ address.toNat then some 0
+  else if address = 0 then some 20
+  else if address.toNat < 8 then some 0
+  else none
+
+private def wrapInitial : MemoryState :=
+  ⟨⟨0x10000, fun r => if r = 1 then 0x40000 else if r = 2 then 0x30020
+    else if r = 10 then 0xfffffffffffffff8 else if r = 11 then 2 else 7⟩, wrapMemory⟩
+
+private def runFinish : ℕ → MemoryState → Except MemoryFault (List MemoryRetirement × MemoryState)
+  | 0, state => .ok ([], state)
+  | n + 1, state => do
+    let retired ← memoryStep writable state
+    let (rest, finish) ← runFinish n retired.state
+    pure (retired.observation :: rest, finish)
+
+-- Two aligned words wrapping across `2^64` (`0xfffffffffffffff8` and `0x0`) satisfy
+-- `ArraySum.CallPrecondition` (without any artificial non-wrapping hypothesis) and retire
+-- cleanly in `16 + 10 * 2 = 36` steps with sum `10 + 20 = 30`.
+example : ArraySum.CallPrecondition writable wrapInitial [10, 20] := by
+  constructor
+  · rfl
+  · intro address lower upper
+    simp [wrapInitial, wrapMemory, lower, upper]
+  · rfl
+  · simp [wrapInitial, WordsAt, wrapMemory, read64]
+  · decide
+  · decide
+  · intro i hi
+    have checked : ∀ i : Fin 32,
+        (wrapMemory (0x30000#64 + BitVec.ofNat 64 i.val)).isSome = true := by decide
+    simpa [wrapInitial] using checked ⟨i, hi⟩
+  · intro i hi
+    have checked : ∀ i : Fin 32,
+        writable (0x30000#64 + BitVec.ofNat 64 i.val) = true := by decide
+    simpa [wrapInitial] using checked ⟨i, hi⟩
+  · intro position lower upper
+    simp only [wrapInitial, State.read_mk_of_ne_zero, ne_eq, BitVec.ofNat_eq_ofNat,
+      BitVec.reduceEq, not_false_eq_true, ↓reduceIte, BitVec.reduceSub]
+    simp only [BitVec.toNat_sub, BitVec.reduceToNat, Nat.reducePow, Nat.reduceSub]
+    lia
+  · intro i hi
+    have checked : ∀ i : Fin 16,
+        32 ≤ (0xfffffffffffffff8#64 + BitVec.ofNat 64 i.val - 0x30000#64).toNat := by decide
+    simpa [wrapInitial] using checked ⟨i, hi⟩
+
+example : (runFinish 36 wrapInitial).toOption.map (fun (events, finish) =>
+    (events.length, finish.registers.read 10, finish.registers.pc)) =
+    some (36, 30, 0x40000) := by decide +kernel

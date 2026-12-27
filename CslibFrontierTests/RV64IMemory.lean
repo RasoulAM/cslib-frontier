@@ -11,8 +11,6 @@ import CslibFrontier.Computability.Machines.RISCV.RV64I.Memory
 
 /-! # Imported checks for unified instruction and data memory -/
 
-public section
-
 set_option linter.privateModule false
 
 open Cslib Cslib.RISCV.RV64I
@@ -74,16 +72,16 @@ example (value : BitVec 64) :
   have storeStep : memoryStep writable (start value) =
       .ok ⟨stored, ⟨⟨0x10000, 0x00b53023, 0x10004⟩, some (.store64 0x20000 value)⟩⟩ := by
     simp only [memoryStep, start, BitVec.ofNat_eq_ofNat, fetch_store, decode_store]
-    simp only [executeMemory, State.read]
-    simp [allowed, stored, start, bind, pure, Except.bind, Except.pure]
+    simp [executeMemory, allowed, stored, start, bind, pure, Except.bind, Except.pure]
   let loaded : MemoryState :=
     { stored with registers := stored.registers.write 12 value 0x10008 }
   have loadStep : memoryStep writable stored =
       .ok ⟨loaded, ⟨⟨0x10004, 0x00053603, 0x10008⟩, some (.load64 0x20000 value)⟩⟩ := by
     simp [memoryStep, stored, start, nextFetch, decode_load, executeMemory,
-      State.read, State.write, read64_write64, loaded, bind, pure, Except.bind, Except.pure]
-  exact ⟨loaded, .stepL storeStep (.stepL loadStep .refl), by
-    simp [loaded, stored, State.write, State.read]⟩
+      loaded, bind, pure, Except.bind, Except.pure]
+  exact ⟨loaded, .stepL ((memoryLTS_tr _ _ _ _).mpr storeStep)
+    (.stepL ((memoryLTS_tr _ _ _ _).mpr loadStep) .refl), by
+    simp [loaded, stored]⟩
 
 -- Little-endian bytes, including the top byte.
 example : write64 (fun _ => none) 0x20000 0x0123456789abcdef 0x20007 = some 0x01 := by decide

@@ -30,8 +30,14 @@ original theorems about the explicitly defined RV64I slice, not physical timing 
 Instruction memory and the cleared return target are public. `execution` assumes four-byte
 target alignment; `trace_eq` derives it from successful execution. The result ends when JALR
 retires; it does not fetch the caller's next instruction.
-Clocked RTL and generated Sail refinement remain in #11884 and #11905. The assembly fixture
-and its executable-ELF binding check live under `tools/systems/rv64-select/`.
+Mechanized equivalence with generated Sail output and clocked RTL refinement are outside this
+module's scope. The companion assembly fixture, RTL core, and executable-ELF binding check live
+under `tools/systems/rv64-select/`.
+
+## Main definitions
+
+* `bytes`, `memory`, `start`, `trace`: linked 20-byte selector image, memory map, boolean-entry
+  state, and public five-step retirement trace.
 
 ## Main results
 
@@ -90,7 +96,8 @@ private theorem body_execution (selectLeft : Bool) (left right returnAddress : B
   have loaded (i : Nat) (byte : BitVec 8)
       (atIndex : (instructionBytes bodyWords)[i]? = some byte) :
       memory (0x10000 + BitVec.ofNat 64 i) = some byte := by
-    have bound : i < 16 := List.getElem?_eq_some_iff.mp atIndex |>.1
+    have bound : i < 16 := by
+      simpa [bodyWords] using (List.getElem?_eq_some_iff.mp atIndex).1
     interval_cases i <;> simpa [instructionBytes, Program.compileBlocks, bodyWords,
       memory, bytes] using atIndex
   have selectWord : right ^^^ ((left ^^^ right) &&& 0xffffffffffffffff#64) = left := by
@@ -102,8 +109,7 @@ private theorem body_execution (selectLeft : Bool) (left right returnAddress : B
       body.read 10 = (if selectLeft then left else right) ∧
       body.read 1#5 = returnAddress ∧ body.pc = 0x10010#64 := by
     cases selectLeft <;>
-      simp [instructions, List.foldlM_cons, executeRegister, start, State.write,
-        State.read, selectWord]
+      simp [instructions, List.foldlM_cons, executeRegister, start, selectWord]
   obtain ⟨body, executed, result⟩ := sourceRun
   exact ⟨body, execute_encodedData encoded loaded (by change 0x10000 % 4 = 0; decide)
     executed, result⟩
@@ -120,12 +126,12 @@ theorem execution (selectLeft : Bool) (left right returnAddress : BitVec 64)
     body_execution selectLeft left right returnAddress initial
   refine ⟨body.write 0 (body.pc + 4) (returnAddress &&& ~~~1), ?_, ?_, rfl⟩
   · apply bodySteps.stepR
-    change registerStep memory body = some _
+    rw [registerLTS_tr]
     simp only [BitVec.toNat_and] at aligned
     change (returnAddress.toNat &&& 0xfffffffffffffffe) % 4 = 0 at aligned
     simp [registerStep, bodyPc, fetch_4, decode_4, executeRegister, returnValue,
-      bind, pure, Option.bind, guard, aligned, State.write, Nat.mod_eq_of_lt returnAddress.isLt]
-  · simpa [State.read, State.write] using result
+      bind, pure, Option.bind, guard, aligned, Nat.mod_eq_of_lt returnAddress.isLt]
+  · simpa [State.read_of_ne_zero] using result
 
 /-- Every successful five-step execution has the same public architectural trace, whatever
 the secrets. Its successful JALR retirement already entails return-target alignment. -/
@@ -140,18 +146,17 @@ theorem trace_eq (selectLeft : Bool) (left right returnAddress : BitVec 64)
   obtain ⟨middle, firstFour, last⟩ := steps.split (μs := [a, b, c, d]) (μs' := [e])
   obtain ⟨body, bodySteps, _, returnValue, bodyPc⟩ :=
     body_execution selectLeft left right returnAddress initial
-  have same := firstFour.eq_of_length_eq_of_unique_step ?_ bodySteps rfl
+  have same := firstFour.eq_of_length_eq_of_unique_step ?_ bodySteps (by simp [bodyWords])
   · obtain ⟨prefixEq, rfl⟩ := same
     have lastStep := last.single_invert _ _ _ _
-    change registerStep memory middle = some ⟨finish, e⟩ at lastStep
+    rw [registerLTS_tr] at lastStep
     simp only [registerStep, bodyPc, fetch_4, bind, Option.bind, decode_4,
       executeRegister] at lastStep
     simp only [BitVec.ofNat_eq_ofNat, returnValue, guard] at lastStep
     split_ifs at lastStep
-    simp_all [trace, straightLineTrace, bodyWords, State.write]
+    simp_all [trace, straightLineTrace, bodyWords]
   · intro state firstEvent secondEvent firstState secondState firstStep secondStep
-    change registerStep memory state = some ⟨firstState, firstEvent⟩ at firstStep
-    change registerStep memory state = some ⟨secondState, secondEvent⟩ at secondStep
+    rw [registerLTS_tr] at firstStep secondStep
     have equal := Option.some.inj (firstStep.symm.trans secondStep)
     cases equal
     exact ⟨rfl, rfl⟩
