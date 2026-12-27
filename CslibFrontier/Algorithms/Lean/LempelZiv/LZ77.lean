@@ -8,10 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Data.Array.CommonPrefix
 public import Mathlib.Data.Nat.Find
 public import Mathlib.Logic.Function.Iterate
-
-import Mathlib.Data.List.Infix
 
 /-!
 # Lempel–Ziv sliding-window parsing (LZ77) and the exhaustive history (LZ76)
@@ -31,8 +30,10 @@ with an unbounded window, `ABBABBABBBAABABAA` parses as `A, B, BA, BBABBB, AA, B
 
 Scope: the window bounds only how far back a copy may start. As in [LempelZiv1976], a copy may be
 arbitrarily long; the lookahead buffer of [ZivLempel1977], which also bounds the phrase length, and
-its fixed-width codewords are not modelled. The functions are list-based reference
-implementations, and no running time is claimed.
+its fixed-width codewords are not modelled. The logical definitions are list-based specifications;
+`parseImpl` provides an array-backed compiler implementation for `parse` via the `@[csimp]` theorem
+`parse_eq_parseImpl`, leaving kernel definitions and reduction unchanged. No formal running-time
+bound is claimed.
 
 ## Main definitions
 
@@ -42,7 +43,9 @@ implementations, and no running time is claimed.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ77.IsHistory`: a sequence of nonempty phrases, each
   reproducible except for its last symbol.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ77.IsExhaustive`: no phrase but the last is reproducible.
-* `Cslib.Algorithms.Lean.LempelZiv.LZ77.parse`: the greedy parse.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ77.parse`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ77.parseImpl`: the greedy parse and its array-backed compiler
+  implementation.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ77.encode`, `Cslib.Algorithms.Lean.LempelZiv.LZ77.decode`:
   the `(offset, length, next)` code. The decoder copies symbol by symbol and does not depend on
   the window.
@@ -51,6 +54,8 @@ implementations, and no running time is claimed.
 
 ## Main results
 
+* `Cslib.Algorithms.Lean.LempelZiv.LZ77.parse_eq_parseImpl`: proved compiler replacement of
+  `parse` by `parseImpl`.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ77.flatten_parse`,
   `Cslib.Algorithms.Lean.LempelZiv.LZ77.isHistory_parse`,
   `Cslib.Algorithms.Lean.LempelZiv.LZ77.isExhaustive_parse`: the greedy parse is an exhaustive
@@ -231,11 +236,6 @@ prefix of `r` followed by one more symbol (all of `r` if `r` is reproducible). -
 /-- The greedy (exhaustive) parse of `x` with window `W`. -/
 @[expose] def parse (W : ℕ) (x : List α) : List (List α) := parseAux W x.length [] x
 
-/-- The Lempel–Ziv complexity of `x` ([LempelZiv1976]): the number of phrases of its exhaustive
-history with an unbounded window. Copies never start before the beginning of the text, so the
-window `|x|` is unbounded for `x`. -/
-@[expose] def complexity (x : List α) : ℕ := (parse x.length x).length
-
 /-- The longest reproducible prefix of `r` is no longer than `r`. -/
 theorem copyLen_le_length (W : ℕ) (h r : List α) : copyLen W h r ≤ r.length :=
   Nat.findGreatest_le _
@@ -253,6 +253,133 @@ theorem le_copyLen {W : ℕ} {h r u : List α} (hu : Reproducible W h u) (hur : 
 
 private theorem parseAux_nil (W n : ℕ) (h : List α) : parseAux W n h [] = [] := by
   cases n <;> rfl
+
+/-! ### Array-backed compiler implementation -/
+
+open Cslib.ForMathlib.Array (extendLcp extendLcp_eq_lcpLen)
+open Cslib.ForMathlib.List (le_lcpLen_iff)
+
+omit [DecidableEq α] in
+private theorem prefix_drop_iff_take_eq (arr : Array α) {s pos ℓ : ℕ} (hs : s < pos)
+    (hℓ : pos + ℓ ≤ arr.size) :
+    (arr.toList.drop pos).take ℓ <+:
+      (arr.toList.take pos ++ (arr.toList.drop pos).take ℓ).drop s ↔
+      (arr.toList.drop s).take ℓ = (arr.toList.drop pos).take ℓ := by
+  rw [← List.take_add, List.prefix_iff_eq_take, List.length_take_of_le (by grind),
+    List.drop_take, List.take_take, Nat.min_eq_left (by omega), eq_comm]
+
+private def maxMatchFrom (arr : Array α) (pos s best : ℕ) : ℕ :=
+  if s < pos then
+    maxMatchFrom arr pos (s + 1) (max best (extendLcp arr s pos 0))
+  else
+    best
+termination_by pos - s
+
+private theorem le_maxMatchFrom (arr : Array α) (pos s best : ℕ) :
+    best ≤ maxMatchFrom arr pos s best ∧
+      ∀ {s' : ℕ}, s' < pos → s ≤ s' →
+        extendLcp arr s' pos 0 ≤ maxMatchFrom arr pos s best := by
+  fun_induction maxMatchFrom arr pos s best <;> grind
+
+private theorem reproducible_maxMatchFrom (W : ℕ) (arr : Array α) {pos : ℕ}
+    (hpos : pos ≤ arr.size) :
+    ∀ {s best : ℕ}, pos - min W pos ≤ s → pos + best ≤ arr.size →
+      Reproducible W (arr.toList.take pos) ((arr.toList.drop pos).take best) →
+      pos + maxMatchFrom arr pos s best ≤ arr.size ∧
+        Reproducible W (arr.toList.take pos)
+          ((arr.toList.drop pos).take (maxMatchFrom arr pos s best)) := by
+  intro s best hlo hbest hrep
+  fun_induction maxMatchFrom arr pos s best with
+  | case1 s best hs ih =>
+    obtain ⟨_, hlen, htake⟩ :=
+      le_lcpLen_iff.mp (extendLcp_eq_lcpLen arr s pos 0 (Nat.zero_le _)).le
+    have hle : pos + extendLcp arr s pos 0 ≤ arr.size := by grind
+    have hmrep : Reproducible W (arr.toList.take pos)
+        ((arr.toList.drop pos).take (extendLcp arr s pos 0)) := by
+      rcases Nat.eq_zero_or_pos (extendLcp arr s pos 0) with hm0 | hmpos
+      · rw [hm0, List.take_zero]
+        exact reproducible_nil _ _
+      · refine Or.inr ⟨pos - s, by omega, by omega, by grind, ?_⟩
+        rw [show (arr.toList.take pos).length - (pos - s) = s by grind,
+          prefix_drop_iff_take_eq arr hs hle]
+        exact htake
+    rcases max_choice best (extendLcp arr s pos 0) with h | h <;> rw [h] at ih ⊢ <;> grind
+  | case2 => exact ⟨hbest, hrep⟩
+
+private theorem maxMatchFrom_eq_copyLen (W : ℕ) (arr : Array α) {pos : ℕ}
+    (hpos : pos ≤ arr.size) :
+    maxMatchFrom arr pos (pos - min W pos) 0 =
+      copyLen W (arr.toList.take pos) (arr.toList.drop pos) := by
+  have ⟨hbound, hrep⟩ := reproducible_maxMatchFrom W arr hpos (s := pos - min W pos) (best := 0)
+    le_rfl hpos (by simpa only [List.take_zero] using reproducible_nil W _)
+  refine Nat.le_antisymm ?_ ?_
+  · have := le_copyLen hrep (List.take_prefix _ _)
+    grind
+  · have hc_le : pos + copyLen W (arr.toList.take pos) (arr.toList.drop pos) ≤ arr.size := by
+      have := copyLen_le_length W (arr.toList.take pos) (arr.toList.drop pos)
+      grind
+    rcases reproducible_take_copyLen W (arr.toList.take pos) (arr.toList.drop pos) with
+      hempty | ⟨d, hd0, hdW, hdh, hpre⟩
+    · have := congrArg List.length hempty
+      grind
+    · have hs' : pos - d < pos := by grind
+      rw [show (arr.toList.take pos).length - d = pos - d by grind,
+        prefix_drop_iff_take_eq arr hs' hc_le] at hpre
+      have hle_ext : copyLen W (arr.toList.take pos) (arr.toList.drop pos) ≤
+          extendLcp arr (pos - d) pos 0 := by
+        rw [extendLcp_eq_lcpLen arr (pos - d) pos 0 (Nat.zero_le _), le_lcpLen_iff]
+        exact ⟨by grind, by grind, hpre⟩
+      have := (le_maxMatchFrom arr pos (pos - min W pos) 0).2 hs' (by omega)
+      omega
+
+private def parseLoop (W : ℕ) (arr : Array α) (pos : ℕ) (acc : Array (List α)) :
+    List (List α) :=
+  if pos < arr.size then
+    let step := maxMatchFrom arr pos (pos - min W pos) 0 + 1
+    parseLoop W arr (pos + step) (acc.push (arr.extract pos (pos + step)).toList)
+  else
+    acc.toList
+termination_by arr.size - pos
+
+private theorem parseLoop_eq (W : ℕ) (arr : Array α) :
+    ∀ (pos : ℕ) (acc : Array (List α)) {n : ℕ}, arr.size - pos ≤ n →
+      parseLoop W arr pos acc =
+        acc.toList ++ parseAux W n (arr.toList.take pos) (arr.toList.drop pos) := by
+  intro pos acc
+  fun_induction parseLoop W arr pos acc with
+  | case1 pos acc hlt step ih =>
+    intro n hn
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+    have hstep : step = copyLen W (arr.toList.take pos) (arr.toList.drop pos) + 1 := by
+      simpa only [step] using congrArg (· + 1) (maxMatchFrom_eq_copyLen W arr hlt.le)
+    have hcons := List.drop_eq_getElem_cons (l := arr.toList) (i := pos) (by grind)
+    rw [ih (n := m) (by omega), Array.toList_push, Array.toList_extract,
+      List.extract_eq_take_drop, Nat.add_sub_cancel_left, List.append_assoc, List.singleton_append,
+      List.take_add (i := pos) (j := step), show arr.toList.drop (pos + step) =
+        (arr.toList.drop pos).drop step by rw [List.drop_drop, Nat.add_comm], hstep]
+    conv_rhs => rw [hcons, parseAux, ← hcons]
+  | case2 pos acc hge =>
+    intro n _
+    rw [List.drop_eq_nil_of_le (by grind), parseAux_nil, List.append_nil]
+
+/-- Array-backed compiler implementation of `parse`: converts `x` to an `Array α` once and at each
+cursor `pos` scans window start indices `s ∈ [pos - min W pos, pos)` via
+`Cslib.ForMathlib.Array.extendLcp`. -/
+def parseImpl (W : ℕ) (x : List α) : List (List α) :=
+  parseLoop W x.toArray 0 #[]
+
+/-- Proved compiler replacement of `parse` by `parseImpl`. -/
+@[csimp] theorem parse_eq_parseImpl : @parse = @parseImpl := by
+  funext α _ W x
+  simpa [parse, parseImpl] using
+    (parseLoop_eq W x.toArray 0 #[] (n := x.length) (by simp)).symm
+
+/-! ### Complexity and properties of the greedy parse -/
+
+/-- The Lempel-Ziv complexity of `x` ([LempelZiv1976]): the number of phrases of its exhaustive
+history with an unbounded window. Copies never start before the beginning of the text, so the
+window `|x|` is unbounded for `x`. -/
+@[expose] def complexity (x : List α) : ℕ := (parse x.length x).length
 
 private theorem flatten_parseAux (W : ℕ) :
     ∀ (n : ℕ) (h r : List α), r.length ≤ n → (parseAux W n h r).flatten = r
