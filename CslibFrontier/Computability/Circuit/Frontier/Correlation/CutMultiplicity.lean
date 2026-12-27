@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Phillipp Schoppmann. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Phillipp Schoppmann
 -/
 
 module
@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Circuit.Frontier.Correlation.RealRank
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.EntrywisePolynomial
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.HadamardRank
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.SeparatorFactor
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.WeightedMarginal
 import CslibFrontier.Tactic.NatDegree
 import Mathlib.Tactic.NormNum
@@ -62,11 +63,17 @@ tail via the real-rank/Frobenius bound (`Correlation.RealRank`).
 * `Cslib.Circuits.Frontier.spectrumRankBound` counts pairs of homogeneous monomials.
 * `Cslib.Circuits.Frontier.Network.feasibleCutStates`: crossing-wire assignments extending to a
   satisfying assignment on a given input.
+* `Cslib.Circuits.Frontier.Network.cutMultiplicityMatrix`: arithmetic feasible-state multiplicity
+  matrix across a network cut.
 * `Cslib.Circuits.Frontier.witnessCutState`: the crossing-wire trace induced by a hidden witness.
 * `Cslib.Circuits.Frontier.weightedWitnessCount` sums products of bit weights over witnesses.
 
 ## Main results
 
+* `Cslib.Circuits.Frontier.Network.cutMultiplicityMatrix_apply_eq_sum`,
+  `Cslib.Circuits.Frontier.Network.rank_cutMultiplicityMatrix_le`: separator factorization and
+  matrix rank bound for the cut multiplicity matrix over any commutative semiring with the strong
+  rank condition.
 * `Cslib.Circuits.Frontier.feasibleCutStates_hiddenNetwork_eq_image_witnessCutState`: feasible
   states are exactly the image of accepting witnesses.
 * `Cslib.Circuits.Frontier.Network.abs_correlation_quadForm_le_of_countSpectrumSecondMoment`:
@@ -123,37 +130,69 @@ theorem mem_feasibleCutStates_iff {U : Type*} (N : Network U ι V E) (L : Set V)
       (domRestrict_eq_domRestrict_iff.mp hx.symm) (domRestrict_eq_domRestrict_iff.mp hy.symm)
     ⟨γ, hγ, (domRestrict_eq_domRestrict_iff.mpr (hγα.mono (N.edgeCut_subset_touching L))).trans ha⟩⟩
 
-variable (N : Network Bool ι V E) (L : Set V)
+end Network
 
-variable [Finite E]
+section CutMultiplicityMatrix
+
+namespace Network
+
+variable {U ι V E : Type*}
 
 open Classical in
-/-- The cut multiplicity factors through one index per assignment of the crossing wires. -/
-private theorem rank_cutMultiplicity [Finite ι] :
-    let X := N.readIn L
-    let e := Equiv.piEquivPiSubtypeProd (· ∈ X) fun _ => Bool
-    (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
-      ((N.feasibleCutStates L (e.symm (p, q))).ncard : ℝ)).rank ≤ 2 ^ (N.edgeCut L).ncard := by
-  intro X e
+/-- Arithmetic feasible-state multiplicity matrix of `N` across the cut `L`: entry `(p, q)` counts
+the number of distinct feasible crossing-edge assignments for the glued input `e.symm (p, q)`,
+cast into the semiring `R`. -/
+noncomputable def cutMultiplicityMatrix (R : Type*) [Semiring R] (N : Network U ι V E) (L : Set V) :
+    Matrix (N.readIn L → U) (↥(N.readIn L)ᶜ → U) R :=
+  let e := Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => U
+  Matrix.of fun p q => ((N.feasibleCutStates L (e.symm (p, q))).ncard : R)
+
+open Classical in
+/-- Entry `(p, q)` of `cutMultiplicityMatrix R N L` is the feasible-state count on the glued
+input. -/
+@[simp] theorem cutMultiplicityMatrix_apply (R : Type*) [Semiring R] (N : Network U ι V E)
+    (L : Set V) (p : N.readIn L → U) (q : ↥(N.readIn L)ᶜ → U) :
+    N.cutMultiplicityMatrix R L p q =
+      ((N.feasibleCutStates L
+        ((Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => U).symm (p, q))).ncard : R) := by
+  simp only [cutMultiplicityMatrix, Matrix.of_apply]
+
+open Classical in
+/-- Pointwise separator factorization of `cutMultiplicityMatrix` across `N.edgeCut L → U`. -/
+theorem cutMultiplicityMatrix_apply_eq_sum (R : Type*) [Semiring R] [Fintype U]
+    (N : Network U ι V E) (L : Set V) [Fintype ↥(N.edgeCut L)]
+    (p : N.readIn L → U) (q : ↥(N.readIn L)ᶜ → U) :
+    N.cutMultiplicityMatrix R L p q =
+      ∑ s : N.edgeCut L → U,
+        (if ∃ x, (N.readIn L).domRestrict x = p ∧ s ∈ N.feasibleCutStates L x then (1 : R) else 0) *
+        (if ∃ y, (N.readIn L)ᶜ.domRestrict y = q ∧ s ∈ N.feasibleCutStates L y then 1 else 0) := by
+  let e := Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => U
+  have hs (s : N.edgeCut L → U) := N.mem_feasibleCutStates_iff L s (e.symm (p, q))
+  rw [show (N.readIn L).domRestrict (e.symm (p, q)) = p from
+        congrArg Prod.fst (e.apply_symm_apply _),
+    show (N.readIn L)ᶜ.domRestrict (e.symm (p, q)) = q from
+        congrArg Prod.snd (e.apply_symm_apply _)] at hs
+  simp only [cutMultiplicityMatrix, Matrix.of_apply, ite_mul, one_mul, zero_mul, ← ite_and, ← hs,
+    Finset.sum_boole, Set.ncard_eq_toFinset_card']
+  exact congrArg (fun S : Finset _ => (S.card : R)) (Finset.ext fun s => by simp [e])
+
+/-- **Matrix rank bound for cut multiplicity.** Over any commutative semiring with the strong rank
+condition (in particular any field), the cut multiplicity matrix has rank at most
+`|U| ^ |(N.edgeCut L)|`. -/
+theorem rank_cutMultiplicityMatrix_le (R : Type*) [CommSemiring R] [StrongRankCondition R]
+    [Fintype U] [Finite E] (N : Network U ι V E) (L : Set V) :
+    (N.cutMultiplicityMatrix R L).rank ≤ Fintype.card U ^ (N.edgeCut L).ncard := by
+  classical
   let := Fintype.ofFinite ↥(N.edgeCut L)
-  let A : Matrix (X → Bool) (N.edgeCut L → Bool) ℝ := Matrix.of fun p s =>
-    if ∃ x, X.domRestrict x = p ∧ s ∈ N.feasibleCutStates L x then 1 else 0
-  let B : Matrix (N.edgeCut L → Bool) (↥Xᶜ → Bool) ℝ := Matrix.of fun s q =>
-    if ∃ y, Xᶜ.domRestrict y = q ∧ s ∈ N.feasibleCutStates L y then 1 else 0
-  rw [show (Matrix.of fun (p : X → Bool) (q : ↥Xᶜ → Bool) =>
-      ((N.feasibleCutStates L (e.symm (p, q))).ncard : ℝ)) = A * B from Matrix.ext fun p q => by
-    have hs (s) := N.mem_feasibleCutStates_iff L s (e.symm (p, q))
-    rw [show (N.readIn L).domRestrict (e.symm (p, q)) = p from
-          congrArg Prod.fst (e.apply_symm_apply _),
-        show (N.readIn L)ᶜ.domRestrict (e.symm (p, q)) = q from
-          congrArg Prod.snd (e.apply_symm_apply _)] at hs
-    simp only [Matrix.of_apply, Matrix.mul_apply, A, B, X, ite_mul, one_mul, zero_mul, ← ite_and,
-      ← hs, Finset.sum_boole, ncard_eq_toFinset_card']
-    exact congrArg (fun S : Finset _ => (S.card : ℝ)) (Finset.ext fun s => by simp)]
-  simpa only [Fintype.card_fun, Fintype.card_bool, Set.fintypeCard_eq_ncard] using
-    (rank_mul_le_left A B).trans (rank_le_card_width A)
+  have hcard : Fintype.card (N.edgeCut L → U) = Fintype.card U ^ (N.edgeCut L).ncard := by
+    simp [Set.fintypeCard_eq_ncard]
+  rw [← hcard]
+  exact Cslib.ForMathlib.Matrix.rank_le_card_of_eq_sum_mul _ _ fun p q =>
+    N.cutMultiplicityMatrix_apply_eq_sum R L p q
 
 end Network
+
+end CutMultiplicityMatrix
 
 private noncomputable def spectrumProduct (D : Finset ℝ) : Polynomial ℝ :=
   ∏ k ∈ D, (1 - Polynomial.C k⁻¹ * Polynomial.X)
@@ -271,7 +310,7 @@ theorem abs_correlation_quadForm_le_of_countSpectrumSecondMoment [Fintype ι] [D
   gcongr
   let ev := Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => Bool
   let M : Matrix (N.readIn L → Bool) (↥(N.readIn L)ᶜ → Bool) ℝ :=
-    Matrix.of fun u v => (a (ev.symm (u, v)) : ℝ)
+    N.cutMultiplicityMatrix ℝ L
   rw [show (Matrix.of fun (u : N.readIn L → Bool) (v : ↥(N.readIn L)ᶜ → Bool) =>
       F (ev.symm (u, v))) = Matrix.of fun u v => (p u).eval (M u v) from Matrix.ext fun u v =>
     congrArg (fun w => (p w).eval _) (congrArg Prod.fst (ev.apply_symm_apply _))]
@@ -279,7 +318,8 @@ theorem abs_correlation_quadForm_le_of_countSpectrumSecondMoment [Fintype ι] [D
     ((Polynomial.natDegree_sub_le _ _).trans (max_le (by simp)
       ((Polynomial.natDegree_C_mul_le _ _).trans (spectrumProduct_natDegree_le _)))).trans
       (Finset.card_image_le.trans (hd u))).trans
-    (Nat.choose_le_choose _ (Nat.add_le_add_right (N.rank_cutMultiplicity L) _)))
+    (Nat.choose_le_choose _ (Nat.add_le_add_right
+      (by simpa only [Fintype.card_bool] using N.rank_cutMultiplicityMatrix_le ℝ L) _)))
 
 /-- **Distinct cut multiplicities.** Suppose every accepted input has a number of feasible
 cut assignments in the set `D u` determined by the left input `u`. Squared correlation times `2^ρ`
@@ -305,7 +345,8 @@ theorem sq_correlation_quadForm_mul_le_of_cutMultiplicity [Fintype ι]
     (fun u => Finset.card_image_le.trans (hd u)) (fun _ => le_rfl)
     (fun x hx => ⟨by simpa using hx,
       Or.inl (by simpa using Finset.mem_image_of_mem (Nat.cast : ℕ → ℝ) (hD x ((ha x).mpr hx)))⟩)
-    (N.rank_cutMultiplicity L)
+    (by simpa only [cutMultiplicityMatrix, Fintype.card_bool] using
+      N.rank_cutMultiplicityMatrix_le ℝ L)
 
 end Network
 
@@ -444,7 +485,9 @@ theorem rank_weightedWitnessCount_le (L : Set (Compiler.Vertex c)) (w : Fin k �
   let N := (Compiler.network c I Acc).reindex (finSumFinEquiv (m := n) (n := k)).symm
   let F := fun z => ((N.feasibleCutStates L z).ncard : ℝ)
   simp_rw [weightedWitnessCount_eq c I Acc L w]
-  exact (rank_weightedMarginal_le (N.readIn L) F w).trans (N.rank_cutMultiplicity L)
+  have hrank : (N.cutMultiplicityMatrix ℝ L).rank ≤ 2 ^ (N.edgeCut L).ncard := by
+    simpa only [Fintype.card_bool] using N.rank_cutMultiplicityMatrix_le ℝ L
+  exact (rank_weightedMarginal_le (N.readIn L) F w).trans hrank
 
 /-- **Scaled weighted witnesses.** Multiply the witness sum at a cut entry by the
 corresponding entry of `G`. Every nonzero sum must stay nonzero and land on its row or

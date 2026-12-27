@@ -13,16 +13,16 @@ public import CslibFrontier.Computability.Circuit.Frontier.Correlation.CutMultip
 public import CslibFrontier.Computability.Circuit.Frontier.CutFun
 public import CslibFrontier.Computability.Communication.Nondeterministic.CoverNumber
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.NonnegRank
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.SeparatorFactor
 
 /-!
 # Separator cover, rank, and nonnegative-rank bounds for networks and branching programs
 
 Instantiates the rectangular-fiber cover bound
-(`Cslib.Communication.Nondeterministic.coverNumber_le_encard_of_rectangularFibers`) and the
-separator matrix-factorization bounds (`Cslib.ForMathlib.Matrix.rank_le_card_of_eq_sum_mul`,
-`Matrix.HasNonnegFactorization`) on constraint networks and layered read-once nondeterministic
-branching programs:
+(`Cslib.Communication.Nondeterministic.coverNumber_le_encard_of_rectangularFibers`) and extends the
+cut-multiplicity separator matrix-factorization interface of `Correlation.CutMultiplicity` with
+nonnegative factorizations (`Matrix.HasNonnegFactorization`), Boolean support comparison, and
+`PairAtlas` unambiguity on constraint networks and layered read-once nondeterministic branching
+programs:
 
 * **Constraint-network cuts (`Network`).** Using `Network.mem_feasibleCutStates_iff`, every
   crossing-edge assignment has a rectangular feasibility fiber across the cut `N.readIn L`, so the
@@ -55,8 +55,6 @@ branching programs:
 
 * `Cslib.Circuits.Frontier.Network.activeCutStates`: crossing-edge assignments feasible on at
   least one input.
-* `Cslib.Circuits.Frontier.Network.cutMultiplicityMatrix`: arithmetic feasible-state multiplicity
-  matrix across a network cut.
 * `Cslib.Circuits.Frontier.ReadOnceNBP.feasibleLayerStates`,
   `Cslib.Circuits.Frontier.ReadOnceNBP.activeLayerStates`: states visited at layer `t` by
   accepting paths.
@@ -71,10 +69,9 @@ branching programs:
   `Cslib.Circuits.Frontier.ReadOnceNBP.coverNumberFun_accepted_le_encard_activeLayerStates`,
   `Cslib.Circuits.Frontier.ReadOnceNBP.coverNumberFun_accepted_le_card_states`: cover bounds at a
   fixed branching-program layer.
-* `Cslib.Circuits.Frontier.Network.rank_cutMultiplicityMatrix_le`,
-  `Cslib.Circuits.Frontier.Network.hasNonnegFactorization_cutMultiplicityMatrix`,
-  `Cslib.Circuits.Frontier.Network.nonnegRank_cutMultiplicityMatrix_le`: matrix rank and
-  nonnegative rank bounds on cut multiplicity.
+* `Cslib.Circuits.Frontier.Network.hasNonnegFactorization_cutMultiplicityMatrix`,
+  `Cslib.Circuits.Frontier.Network.nonnegRank_cutMultiplicityMatrix_le`: nonnegative factorization
+  and nonnegative-rank bounds on cut multiplicity.
 * `Cslib.Circuits.Frontier.Network.cutFun_eq_true_iff_cutMultiplicityMatrix_ne_zero`,
   `Cslib.Circuits.Frontier.Network.cutMultiplicityMatrix_eq_communicationMatrix_iff_subsingleton`:
   Boolean support vs. arithmetic multiplicity.
@@ -155,59 +152,7 @@ theorem coverNumberFun_accepted_le_one_of_edgeCut_empty (N : Network U ι V E) {
   exact (N.coverNumberFun_accepted_le_encard_activeCutStates L).trans
     (Set.encard_le_one_iff.mpr fun _ _ ha hb => hsub ha hb)
 
-/-! ### Cut multiplicity matrix, rank, nonnegative rank, and `PairAtlas` unambiguity -/
-
-open Classical in
-/-- Arithmetic feasible-state multiplicity matrix of `N` across the cut `L`: entry `(p, q)` counts
-the number of distinct feasible crossing-edge assignments for the glued input `e.symm (p, q)`,
-cast into the semiring `R`. -/
-noncomputable def cutMultiplicityMatrix (R : Type*) [Semiring R] (N : Network U ι V E) (L : Set V) :
-    Matrix (N.readIn L → U) (↥(N.readIn L)ᶜ → U) R :=
-  let e := Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => U
-  Matrix.of fun p q => ((N.feasibleCutStates L (e.symm (p, q))).ncard : R)
-
-open Classical in
-/-- Entry `(p, q)` of `cutMultiplicityMatrix R N L` is the feasible-state count on the glued
-input. -/
-@[simp] theorem cutMultiplicityMatrix_apply (R : Type*) [Semiring R] (N : Network U ι V E)
-    (L : Set V) (p : N.readIn L → U) (q : ↥(N.readIn L)ᶜ → U) :
-    N.cutMultiplicityMatrix R L p q =
-      ((N.feasibleCutStates L
-        ((Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => U).symm (p, q))).ncard : R) := by
-  simp only [cutMultiplicityMatrix, Matrix.of_apply]
-
-open Classical in
-/-- Pointwise separator factorization of `cutMultiplicityMatrix` across `N.edgeCut L → U`. -/
-theorem cutMultiplicityMatrix_apply_eq_sum (R : Type*) [Semiring R] [Fintype U]
-    (N : Network U ι V E) (L : Set V) [Fintype ↥(N.edgeCut L)]
-    (p : N.readIn L → U) (q : ↥(N.readIn L)ᶜ → U) :
-    N.cutMultiplicityMatrix R L p q =
-      ∑ s : N.edgeCut L → U,
-        (if ∃ x, (N.readIn L).domRestrict x = p ∧ s ∈ N.feasibleCutStates L x then (1 : R) else 0) *
-        (if ∃ y, (N.readIn L)ᶜ.domRestrict y = q ∧ s ∈ N.feasibleCutStates L y then 1 else 0) := by
-  let e := Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => U
-  have hs (s : N.edgeCut L → U) := N.mem_feasibleCutStates_iff L s (e.symm (p, q))
-  rw [show (N.readIn L).domRestrict (e.symm (p, q)) = p from
-        congrArg Prod.fst (e.apply_symm_apply _),
-    show (N.readIn L)ᶜ.domRestrict (e.symm (p, q)) = q from
-        congrArg Prod.snd (e.apply_symm_apply _)] at hs
-  simp only [cutMultiplicityMatrix, Matrix.of_apply, ite_mul, one_mul, zero_mul, ← ite_and, ← hs,
-    Finset.sum_boole, Set.ncard_eq_toFinset_card']
-  exact congrArg (fun S : Finset _ => (S.card : R)) (Finset.ext fun s => by simp [e])
-
-/-- **Matrix rank bound for cut multiplicity.** Over any commutative semiring with the strong rank
-condition (in particular any field), the cut multiplicity matrix has rank at most
-`|U| ^ |(N.edgeCut L)|`. -/
-theorem rank_cutMultiplicityMatrix_le (R : Type*) [CommSemiring R] [StrongRankCondition R]
-    [Fintype U] [Finite E] (N : Network U ι V E) (L : Set V) :
-    (N.cutMultiplicityMatrix R L).rank ≤ Fintype.card U ^ (N.edgeCut L).ncard := by
-  classical
-  let := Fintype.ofFinite ↥(N.edgeCut L)
-  have hcard : Fintype.card (N.edgeCut L → U) = Fintype.card U ^ (N.edgeCut L).ncard := by
-    simp [Set.fintypeCard_eq_ncard]
-  rw [← hcard]
-  exact Cslib.ForMathlib.Matrix.rank_le_card_of_eq_sum_mul _ _ fun p q =>
-    N.cutMultiplicityMatrix_apply_eq_sum R L p q
+/-! ### Cut multiplicity nonnegative rank, Boolean support, and `PairAtlas` unambiguity -/
 
 open Classical in
 /-- **Nonnegative factorization for cut multiplicity.** Over any ordered semiring with `0 ≤ 1`,
@@ -243,7 +188,7 @@ theorem cutFun_eq_true_iff_cutMultiplicityMatrix_ne_zero (R : Type*) [Semiring R
     (p : N.readIn L → U) (q : ↥(N.readIn L)ᶜ → U) :
     cutFun N.accepted (N.readIn L) p q = true ↔ N.cutMultiplicityMatrix R L p q ≠ 0 := by
   classical
-  rw [cutFun_eq_true_iff, cutMultiplicityMatrix, Matrix.of_apply, Nat.cast_ne_zero,
+  rw [cutFun_eq_true_iff, cutMultiplicityMatrix_apply, Nat.cast_ne_zero,
     ← Nat.pos_iff_ne_zero, Set.ncard_pos, N.nonempty_feasibleCutStates_iff]
 
 /-- **Exact characterization of when cut multiplicity equals the Boolean acceptance matrix.** Over
@@ -264,7 +209,7 @@ theorem cutMultiplicityMatrix_eq_communicationMatrix_iff_subsingleton (R : Type*
     have hent := congrArg (fun M => M ((N.readIn L).domRestrict x) ((N.readIn L)ᶜ.domRestrict x)) h
     have hback : e.symm ((N.readIn L).domRestrict x, (N.readIn L)ᶜ.domRestrict x) = x :=
       e.symm_apply_apply x
-    simp only [cutMultiplicityMatrix, Communication.communicationMatrix, Matrix.of_apply,
+    simp only [cutMultiplicityMatrix_apply, Communication.communicationMatrix, Matrix.of_apply,
       cutFun_eq_true_iff] at hent
     change ((N.feasibleCutStates L (e.symm _)).ncard : R) =
       if e.symm _ ∈ N.accepted then 1 else 0 at hent
@@ -280,7 +225,7 @@ theorem cutMultiplicityMatrix_eq_communicationMatrix_iff_subsingleton (R : Type*
         fun ⟨a, ha⟩ => ha ▸ Set.subsingleton_singleton
   · intro hsub
     ext p q
-    simp only [cutMultiplicityMatrix, Communication.communicationMatrix, Matrix.of_apply,
+    simp only [cutMultiplicityMatrix_apply, Communication.communicationMatrix, Matrix.of_apply,
       cutFun_eq_true_iff]
     change ((N.feasibleCutStates L (e.symm (p, q))).ncard : R) =
       if e.symm (p, q) ∈ N.accepted then 1 else 0
@@ -325,7 +270,7 @@ theorem hasUnambiguousRectangles_of_subsingleton [Fintype U] [Finite E] (N : Net
   rw [hfilt]
   have heq := congrArg (fun M => M p q)
     ((N.cutMultiplicityMatrix_eq_communicationMatrix_iff_subsingleton ℕ L).2 hsub)
-  simpa only [cutMultiplicityMatrix, Communication.communicationMatrix, Matrix.of_apply,
+  simpa only [cutMultiplicityMatrix_apply, Communication.communicationMatrix, Matrix.of_apply,
     Nat.cast_id] using heq
 
 end Network
