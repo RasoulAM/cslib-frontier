@@ -42,6 +42,8 @@ corollaries over the shared-key transcript laws in
   `Cslib.Crypto.RLWE.ThresholdFHE.multiAdditive_zeroSmudging_advantage_eq_one`,
   `Cslib.Crypto.RLWE.ThresholdFHE.multiReplicated_zeroSmudging_advantage_eq_one`: 1D exact
   tightness and `advantage = 1` breaks.
+* `Cslib.Crypto.RLWE.ThresholdFHE.bgvPhase_partialDecrypt_multi_closeTo`: circuit-agnostic
+  `Q`-query additive `n`-of-`n` smudging simulation for arbitrary BGV lifted-phase invariants.
 
 ## Scope
 
@@ -136,6 +138,24 @@ theorem multiReplicated_closeTo {Party : Type*} [Fintype Party] [DecidableEq Par
       (((Q : ℝ≥0) * smudgingError d B_e B_sm : ℝ≥0) : ℝ≥0∞) :=
   (replicated_partialDecrypt_multi_closeTo (B_sm := B_sm) A hempty S hS scale s cts targets
     errs (fun _ => B_e) hphase he C hC).mono (sum_const_smudgingError Q d B_e B_sm).le
+
+/-- Unconditional `Q`-query additive `n`-of-`n` smudging simulation for arbitrary BGV ciphertexts
+satisfying the lifted-phase invariant (valid for all `t : ℕ`, including `t = 0`). The ideal
+simulator `multiAdditiveSim` is `noncomputable`, `cts` is fixed, and `multiAdditiveReal` samples
+fresh uniform `ZMod q` shares of `s`. -/
+theorem bgvPhase_partialDecrypt_multi_closeTo {d t q n Q B_v B_sm : ℕ} [NeZero q]
+    (s : Negacyclic (ZMod q) d) (cts : Fin Q → Ciphertext d q)
+    (m : Fin Q → Negacyclic (ZMod t) d)
+    (hph_in : Q ≠ 0 → d ≠ 0 → ∀ cIdx : Fin Q, ∃ v : Negacyclic ℤ d,
+      (cts cIdx).phase s = castPoly v ∧ castPoly (q := t) v = m cIdx ∧
+      ∀ k : Fin d, |v.coeffs k| ≤ (B_v : ℤ))
+    (C : Finset (Fin n)) (hC : C ≠ Finset.univ) :
+    CloseTo (multiAdditiveReal (t : ℤ) B_sm s cts C)
+      (multiAdditiveSim (t : ℤ) B_sm cts
+        (fun cIdx => castPoly (q := q) (centerLiftPoly (m cIdx))) C hC)
+      ((Q : ℝ≥0) * smudgingError d ((B_v + t / 2) / t) B_sm) := by
+  obtain ⟨errs, hphase, herr⟩ := bgvPhase_exists_scaled_errs s cts m hph_in
+  exact multiAdditive_closeTo (t : ℤ) s cts _ errs hphase herr C hC
 
 /-! #### Exact 1D Smudging Tightness and `≥ 1` Regime Break -/
 

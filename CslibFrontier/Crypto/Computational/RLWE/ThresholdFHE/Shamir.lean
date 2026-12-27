@@ -93,6 +93,8 @@ BonehGennaroGoldfederJainKimRasmussenSahai2018].
   BGV under `k + 1 ≤ S.card`, `Nat.Coprime (Nat.factorial n) t`, and the respective noise budgets.
 * `Cslib.Crypto.RLWE.ThresholdFHE.multiShamir_closeTo`: unconditional statistical-closeness bound
   between `multiShamirReal` and `multiShamirSim` for every `C ⊆ L` with `L.card = k` and every `S`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.bgvPhase_multiShamir_closeTo`: circuit-agnostic `Q`-query Shamir
+  `(k + 1)`-of-`n` smudging simulation for arbitrary BGV lifted-phase invariants.
 
 ## References
 
@@ -662,6 +664,28 @@ theorem multiShamir_closeTo {d q k n Q : ℕ} [Fact q.Prime]
   refine le_of_eq (congrArg ENNReal.ofNNReal ?_)
   push_cast
   ring
+
+/-- Unconditional `Q`-query Shamir `(k + 1)`-of-`n` smudging simulation for arbitrary BGV
+ciphertexts satisfying the lifted-phase invariant (valid for all `t : ℕ`, including `t = 0`). The
+ideal simulator `multiShamirSim` is `noncomputable`, `cts` is fixed, and `multiShamirReal` samples
+fresh degree-`k` Shamir shares of `s`. -/
+theorem bgvPhase_multiShamir_closeTo {d t q k n Q B_v B_sm : ℕ} [Fact q.Prime]
+    (hkn : k < n) (hnq : n < q) (s : Negacyclic (ZMod q) d)
+    (cts : Fin Q → Ciphertext d q) (m : Fin Q → Negacyclic (ZMod t) d)
+    (S C L : Finset (Fin n)) (hCL : C ⊆ L) (hL : L.card = k)
+    (hph_in : Q ≠ 0 → d ≠ 0 → ∀ cIdx : Fin Q, ∃ v : Negacyclic ℤ d,
+      (cts cIdx).phase s = castPoly v ∧ castPoly (q := t) v = m cIdx ∧
+      ∀ l : Fin d, |v.coeffs l| ≤ (B_v : ℤ)) :
+    CloseTo (multiShamirReal hkn hnq (t : ℤ) B_sm s cts S C)
+      (multiShamirSim hkn hnq (t : ℤ) B_sm cts
+        (fun cIdx => castPoly (q := q) (centerLiftPoly (m cIdx))) S C L hCL)
+      ((Q : ℝ≥0) * ((((S \ C).card * d * Nat.factorial n ^ 2 * ((B_v + t / 2) / t) : ℕ) : ℝ≥0) /
+        (2 * B_sm + 1) : ℝ≥0)) := by
+  obtain ⟨errs, hphase, herr⟩ := bgvPhase_exists_scaled_errs s cts m hph_in
+  refine (multiShamir_closeTo hkn hnq (t : ℤ) B_sm s cts _ errs _ S C L hCL hL hphase herr).mono
+    ?_
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  exact le_rfl
 
 /-! ### 4. Boundary and Non-Vacuity Witnesses -/
 

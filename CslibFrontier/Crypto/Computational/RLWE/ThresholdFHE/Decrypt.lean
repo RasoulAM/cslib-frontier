@@ -31,6 +31,9 @@ ciphertexts over `Negacyclic (ZMod q) d`, supporting both:
 3. **Shared mod-`Q` 1-round collective refresh components** (`refreshShare1`, `refreshNoiseBound`,
    `bfvRefreshShare1`, `bfvRefreshNoiseBound`): per-party mod-`Q` re-encryption shares and
    worst-case noise bounds shared by threshold and multi-key collective bootstrapping.
+4. **BGV lifted-phase error extraction** (`bgvPhase_exists_scaled_errs`): extracts bounded integer
+   noise polynomials `errs` with `(cts cIdx).phase s = castPoly (centerLiftPoly (m cIdx)) +
+   castPoly (t • errs cIdx)` and `‖errs cIdx‖_∞ ≤ (B_v + t / 2) / t` for all `t : ℕ`.
 
 ## References
 
@@ -308,5 +311,31 @@ under the fresh mask `a'` and target key share `s'_i` modulo `Q`. -/
 `t ∣ Q`). -/
 @[expose] def bfvRefreshNoiseBound (t Q n B₁ : ℕ) : ℕ :=
   n * B₁ + n * (Q % t)
+
+/-- Extracts bounded scaled BGV error polynomials `errs` for `Q` ciphertexts satisfying the
+lifted-phase invariant (valid for all `t : ℕ`, including `t = 0`, and guarded on `Q ≠ 0 → d ≠ 0 →`
+via `Cslib.Crypto.RLWE.bgv_exists_scaled_err`). -/
+theorem bgvPhase_exists_scaled_errs {d t q Q B_v : ℕ}
+    (s : Negacyclic (ZMod q) d) (cts : Fin Q → Ciphertext d q)
+    (m : Fin Q → Negacyclic (ZMod t) d)
+    (hph_in : Q ≠ 0 → d ≠ 0 → ∀ cIdx : Fin Q, ∃ v : Negacyclic ℤ d,
+      (cts cIdx).phase s = castPoly v ∧ castPoly (q := t) v = m cIdx ∧
+      ∀ k : Fin d, |v.coeffs k| ≤ (B_v : ℤ)) :
+    ∃ errs : Fin Q → Negacyclic ℤ d,
+      (∀ cIdx : Fin Q, (cts cIdx).phase s =
+        castPoly (q := q) (centerLiftPoly (m cIdx)) + castPoly ((t : ℤ) • errs cIdx)) ∧
+      ∀ cIdx : Fin Q, ∀ k : Fin d, |(errs cIdx).coeffs k| ≤ (((B_v + t / 2) / t : ℕ) : ℤ) := by
+  have herr_all (cIdx : Fin Q) : ∃ err : Negacyclic ℤ d,
+      (cts cIdx).phase s =
+        castPoly (q := q) (centerLiftPoly (m cIdx)) + castPoly ((t : ℤ) • err) ∧
+      ∀ k : Fin d, |err.coeffs k| ≤ (((B_v + t / 2) / t : ℕ) : ℤ) := by
+    by_cases hd0 : d = 0
+    · subst hd0
+      exact ⟨0, Negacyclic.ext (funext fun k => Fin.elim0 k), fun k => Fin.elim0 k⟩
+    · obtain ⟨v, hph, hm, hv⟩ := hph_in (fun h => Fin.elim0 (h ▸ cIdx)) hd0 cIdx
+      obtain ⟨err, herr, hbd⟩ := bgv_exists_scaled_err v (m cIdx) hm hv
+      exact ⟨err, by rw [hph, herr, map_add], hbd⟩
+  choose errs hphase herr using herr_all
+  exact ⟨errs, hphase, herr⟩
 
 end Cslib.Crypto.RLWE.ThresholdFHE

@@ -9,58 +9,53 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Compare
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Collective
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Concrete.Smudging
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 public import CslibFrontier.Init
 
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Concrete.Smudging
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 import CslibFrontier.Crypto.Protocols.CircleSTARK.Mersenne31
 import CslibFrontier.Probability.PMF.Support
 import Mathlib.Tactic.NormNum
 
 /-!
-# BGV Phase-Simulation Bridges and Collective-RKG Less-Than Decryption
+# Collective-RKG Threshold BGV Less-Than Decryption
 
-Provides circuit-agnostic `Q`-query smudging-simulation bridges for BGV phase invariants (built on
+Provides an end-to-end 2-round collective-key BGV less-than decryption theorem composing
+`ThresholdFHE.collectivePK` (`collectivePK_eq_keyGenDet`), 2-round `ThresholdFHE.isKSK_rkg`,
+`BGV.bgvLt_phase_and_noise_le`, and 1-round additive `ThresholdFHE.bgv_decrypt_correct` over
+`Negacyclic (ZMod q) d`. For `2 ≤ n`, no single party holds `∑ i, s i` during `collectivePK` share
+generation, either `RKG` round, or `bgvPartial` decryption (`n = 1` is also covered
+deterministically).
+
+The circuit-agnostic `Q`-query BGV smudging-simulation bridges exercised by the inline witnesses
+live in their respective topic modules: `bgvPhase_partialDecrypt_multi_closeTo` in
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Concrete/Smudging.lean`,
+`bgvPhase_multiShamir_closeTo` in
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Shamir.lean`, and the shared extractor
+`bgvPhase_exists_scaled_errs` in
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Decrypt.lean` (built on
 `Cslib.Crypto.RLWE.bgv_exists_scaled_err` from
-`CslibFrontier/Crypto/Computational/RLWE/CenterLift.lean` and
-`ThresholdFHE.{smudgingError,multiAdditive_closeTo,multiShamir_closeTo}`), together with an
-end-to-end 2-round collective-key BGV less-than decryption theorem:
-
-1. **Circuit-agnostic BGV `Q`-query phase simulation (`bgvPhase_partialDecrypt_multi_closeTo`,
-   `bgvPhase_multiShamir_closeTo`)**: given any `Q` fixed ciphertexts satisfying the BGV phase
-   invariant `(cts cIdx).phase s = castPoly v`, `castPoly (q := t) v = m cIdx`, and
-   `∀ k, |v.coeffs k| ≤ B_v`, proves unconditional `CloseTo` distance at most
-   `Q * smudgingError d ((B_v + t / 2) / t) B_sm` (additive `n`-of-`n`) or
-   `Q * smudgingError ((S \ C).card * d * n.factorial ^ 2) ((B_v + t / 2) / t) B_sm` (Shamir
-   `(k + 1)`-of-`n`), valid for all `t : ℕ` (including `t = 0`), with `Q ≠ 0 → d ≠ 0 →` guards.
-2. **End-to-end collective-PK + collective-RKG BGV less-than decryption
-   (`threshold_rkg_bgvLt_decrypt_eq`)**: composes `ThresholdFHE.collectivePK`
-   (`collectivePK_eq_keyGenDet`), 2-round `ThresholdFHE.isKSK_rkg`, `BGV.bgvLt_phase_and_noise_le`,
-   and 1-round additive `ThresholdFHE.bgv_decrypt_correct` over `Negacyclic (ZMod q) d`. For
-   `2 ≤ n`, no single party holds `∑ i, s i` during `collectivePK` share generation, either `RKG`
-   round, or `bgvPartial` decryption (`n = 1` is also covered deterministically).
+`CslibFrontier/Crypto/Computational/RLWE/CenterLift.lean`).
 
 ## Scope
 
-* Passive (honest-but-curious) model with fixed, non-adaptive ciphertexts `cts` and fixed corrupt
-  coalition `C`. Both simulation theorems use `noncomputable` ideal `PMF` simulators
-  (`multiAdditiveSim`, `multiShamirSim`) with no PPT witness, and cover only partial-decryption
-  transcripts (not `collectivePK`, `rlk`, `RKG` round messages, or computational RLWE security).
-* `multiAdditiveReal` and `multiShamirReal` draw fresh uniform `ZMod q` sharings of `s` rather than
-  reusing bounded integer shares `s i` (such as those in `threshold_rkg_bgvLt_decrypt_eq`).
 * `threshold_rkg_bgvLt_decrypt_eq` is deterministic correctness only, takes arbitrary input
   ciphertexts satisfying the BGV phase invariants (not restricted to `PublicKey.encryptDet`), and
   recovers the ring-level polynomial evaluation `aeval (m_b - m_a) (ltPoly t)` without assuming
   `[Fact t.Prime]`. Interpreting that polynomial as a comparison indicator requires `[Fact t.Prime]`
-  and half-range inputs via `FiniteFieldCompare.eval_ltPoly` (and a primitive root for
+  and half-range inputs via `FiniteFieldCompare.eval_ltPoly_sub_eq_ite` (and a primitive root for
   `SlotBatching.batchEquiv`).
-* Reuses `bgv_exists_scaled_err` (`CslibFrontier/Crypto/Computational/RLWE/CenterLift.lean`),
-  `CircleSTARK.prime_mersenne31`,
-  `ThresholdFHE.{smudgingError,mul_smudgingError_lt_one_iff,multiAdditive_closeTo}`,
+* The inline witnesses also exercise passive, non-adaptive `noncomputable` ideal `PMF` simulators
+  (`multiAdditiveSim`, `multiShamirSim`) with no PPT witness, covering only partial-decryption
+  transcripts (not `collectivePK`, `rlk`, `RKG` round messages, or computational RLWE security).
+  `multiAdditiveReal` and `multiShamirReal` draw fresh uniform `ZMod q` sharings of `s` rather than
+  reusing bounded integer shares `s i`.
+* Reuses `CircleSTARK.prime_mersenne31`,
+  `ThresholdFHE.{smudgingError,mul_smudgingError_lt_one_iff,bgvPhase_partialDecrypt_multi_closeTo}`,
   `ThresholdFHE.{collectivePK,collectivePK_eq_keyGenDet,isKSK_rkg,bgv_decrypt_correct}`,
-  `ThresholdFHE.multiShamir_closeTo`, `Negacyclic.{abs_one_coeffs_le,abs_sum_coeffs_le}`, and
-  `Probability.PMF.{bind_eq_pure_of_forall_mem_support,map_eq_pure_iff}`.
+  `ThresholdFHE.bgvPhase_multiShamir_closeTo`, `Negacyclic.{abs_one_coeffs_le,abs_sum_coeffs_le}`,
+  and `Probability.PMF.{bind_eq_pure_of_forall_mem_support,map_eq_pure_iff}`.
 * Active/malicious security, zero-knowledge proofs, adaptive corruption, modulus switching, and
   RNS/NTT execution are out of scope.
 
@@ -68,10 +63,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.bgvPhase_partialDecrypt_multi_closeTo`: circuit-agnostic
-  `Q`-query additive `n`-of-`n` smudging simulation for BGV phase invariants.
-* `Cslib.Crypto.RLWE.ThresholdFHE.bgvPhase_multiShamir_closeTo`: circuit-agnostic `Q`-query Shamir
-  `(k + 1)`-of-`n` smudging simulation for BGV phase invariants.
 * `Cslib.Crypto.RLWE.ThresholdFHE.threshold_rkg_bgvLt_decrypt_eq`: end-to-end 1-round collective
   `PK` + 2-round collective `RKG` + `BGV.bgvLt` + 1-round additive decryption correctness.
 
@@ -103,73 +94,7 @@ open Cslib.ForMathlib.Polynomial.FiniteFieldCompare Cslib.Probability
 open Polynomial
 open scoped NNReal
 
-/-! ### 1. Circuit-Agnostic BGV `Q`-Query Phase-Simulation Bridges -/
-
-private theorem bgvPhase_exists_scaled_errs {d t q Q B_v : ℕ}
-    (s : Negacyclic (ZMod q) d) (cts : Fin Q → Ciphertext d q)
-    (m : Fin Q → Negacyclic (ZMod t) d)
-    (hph_in : Q ≠ 0 → d ≠ 0 → ∀ cIdx : Fin Q, ∃ v : Negacyclic ℤ d,
-      (cts cIdx).phase s = castPoly v ∧ castPoly (q := t) v = m cIdx ∧
-      ∀ k : Fin d, |v.coeffs k| ≤ (B_v : ℤ)) :
-    ∃ errs : Fin Q → Negacyclic ℤ d,
-      (∀ cIdx : Fin Q, (cts cIdx).phase s =
-        castPoly (q := q) (centerLiftPoly (m cIdx)) + castPoly ((t : ℤ) • errs cIdx)) ∧
-      ∀ cIdx : Fin Q, ∀ k : Fin d, |(errs cIdx).coeffs k| ≤ (((B_v + t / 2) / t : ℕ) : ℤ) := by
-  have herr_all (cIdx : Fin Q) : ∃ err : Negacyclic ℤ d,
-      (cts cIdx).phase s =
-        castPoly (q := q) (centerLiftPoly (m cIdx)) + castPoly ((t : ℤ) • err) ∧
-      ∀ k : Fin d, |err.coeffs k| ≤ (((B_v + t / 2) / t : ℕ) : ℤ) := by
-    by_cases hd0 : d = 0
-    · subst hd0
-      exact ⟨0, Negacyclic.ext (funext fun k => Fin.elim0 k), fun k => Fin.elim0 k⟩
-    · obtain ⟨v, hph, hm, hv⟩ := hph_in (fun h => Fin.elim0 (h ▸ cIdx)) hd0 cIdx
-      obtain ⟨err, herr, hbd⟩ := bgv_exists_scaled_err v (m cIdx) hm hv
-      exact ⟨err, by rw [hph, herr, map_add], hbd⟩
-  choose errs hphase herr using herr_all
-  exact ⟨errs, hphase, herr⟩
-
-/-- Unconditional `Q`-query additive `n`-of-`n` smudging simulation for arbitrary BGV ciphertexts
-satisfying the lifted-phase invariant (valid for all `t : ℕ`, including `t = 0`). The ideal
-simulator `multiAdditiveSim` is `noncomputable`, `cts` is fixed, and `multiAdditiveReal` samples
-fresh uniform `ZMod q` shares of `s`. -/
-theorem bgvPhase_partialDecrypt_multi_closeTo {d t q n Q B_v B_sm : ℕ} [NeZero q]
-    (s : Negacyclic (ZMod q) d) (cts : Fin Q → Ciphertext d q)
-    (m : Fin Q → Negacyclic (ZMod t) d)
-    (hph_in : Q ≠ 0 → d ≠ 0 → ∀ cIdx : Fin Q, ∃ v : Negacyclic ℤ d,
-      (cts cIdx).phase s = castPoly v ∧ castPoly (q := t) v = m cIdx ∧
-      ∀ k : Fin d, |v.coeffs k| ≤ (B_v : ℤ))
-    (C : Finset (Fin n)) (hC : C ≠ Finset.univ) :
-    CloseTo (multiAdditiveReal (t : ℤ) B_sm s cts C)
-      (multiAdditiveSim (t : ℤ) B_sm cts
-        (fun cIdx => castPoly (q := q) (centerLiftPoly (m cIdx))) C hC)
-      ((Q : ℝ≥0) * smudgingError d ((B_v + t / 2) / t) B_sm) := by
-  obtain ⟨errs, hphase, herr⟩ := bgvPhase_exists_scaled_errs s cts m hph_in
-  exact multiAdditive_closeTo (t : ℤ) s cts _ errs hphase herr C hC
-
-/-- Unconditional `Q`-query Shamir `(k + 1)`-of-`n` smudging simulation for arbitrary BGV
-ciphertexts satisfying the lifted-phase invariant (valid for all `t : ℕ`, including `t = 0`). The
-ideal simulator `multiShamirSim` is `noncomputable`, `cts` is fixed, and `multiShamirReal` samples
-fresh degree-`k` Shamir shares of `s`. -/
-theorem bgvPhase_multiShamir_closeTo {d t q k n Q B_v B_sm : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q) (s : Negacyclic (ZMod q) d)
-    (cts : Fin Q → Ciphertext d q) (m : Fin Q → Negacyclic (ZMod t) d)
-    (S C L : Finset (Fin n)) (hCL : C ⊆ L) (hL : L.card = k)
-    (hph_in : Q ≠ 0 → d ≠ 0 → ∀ cIdx : Fin Q, ∃ v : Negacyclic ℤ d,
-      (cts cIdx).phase s = castPoly v ∧ castPoly (q := t) v = m cIdx ∧
-      ∀ l : Fin d, |v.coeffs l| ≤ (B_v : ℤ)) :
-    CloseTo (multiShamirReal hkn hnq (t : ℤ) B_sm s cts S C)
-      (multiShamirSim hkn hnq (t : ℤ) B_sm cts
-        (fun cIdx => castPoly (q := q) (centerLiftPoly (m cIdx))) S C L hCL)
-      ((Q : ℝ≥0) * smudgingError ((S \ C).card * d * Nat.factorial n ^ 2)
-        ((B_v + t / 2) / t) B_sm) := by
-  obtain ⟨errs, hphase, herr⟩ := bgvPhase_exists_scaled_errs s cts m hph_in
-  refine (multiShamir_closeTo hkn hnq (t : ℤ) B_sm s cts _ errs _ S C L hCL hL hphase herr).mono
-    ?_
-  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, smudgingError,
-    Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one]
-  exact le_rfl
-
-/-! ### 2. End-to-End Collective-PK + Collective-RKG BGV Less-Than Decryption -/
+/-! ### Collective-PK + Collective-RKG BGV Less-Than Decryption -/
 
 /-- End-to-end deterministic correctness composing 1-round `collectivePK`, 2-round collective
 `RKG` (`isKSK_rkg`), `BGV.bgvLt`, and 1-round additive `n`-of-`n` `bgvDecrypt`. Each party's
@@ -405,9 +330,10 @@ private example :
     (fun _ => witCmp_bgvEnc s witCmpAltMask witCmpAltErr witCmpAltErr_bd 2)
     (fun _ => by omega) (fun _ => by decide) (fun _ => isKSK_kskEncrypt 1 s _ _ _)
     (fun _ _ k => Negacyclic.abs_one_coeffs_le k)
-  refine ⟨bgvPhase_multiShamir_closeTo (d := 2) (t := 5) (q := q) (k := 1) (n := 3) (Q := 1)
+  refine ⟨(bgvPhase_multiShamir_closeTo (d := 2) (t := 5) (q := q) (k := 1) (n := 3) (Q := 1)
       (B_v := B_v) (B_sm := B_sm) hkn hnq s (fun _ => ct) (fun _ => mOut) S {0} {0}
-      (by decide) (by decide) (fun _ _ _ => hlt), ?_⟩
+      (by decide) (by decide) (fun _ _ _ => hlt)).mono (by
+        simp [smudgingError, B_e]), ?_⟩
   refine (mul_smudgingError_lt_one_iff 1 _ B_e B_sm).mpr ?_
   dsimp only [B_sm]
   omega
