@@ -77,9 +77,10 @@ lemmas used by the subtree-rehash pre-pass:
 
 ## Main results
 
-* `canonical_prePassWorkOrder`, `canonicalItemBuf_valid`, `packSlotCode_canonical_bounds`:
-  canonical workspace ordering, pre-forest `ItemBufValid` certificate for `canonicalItemBuf`, and
-  descriptor-width and word-fit bounds for `packSlotCode`.
+* `wait_le_workTmpHdr`, `canonical_prePassWorkOrder`, `canonicalItemBuf_valid`,
+  `packSlotCode_canonical_bounds`: waiting-region-to-workspace and canonical workspace ordering,
+  pre-forest `ItemBufValid` certificate for `canonicalItemBuf`, and descriptor-width and word-fit
+  bounds for `packSlotCode`.
 * `readExtEntry_congr`, `realizesBounded_writeExtEntryGen`, `writeExtEntry_canonical_spec`: slice
   congruence for `SubtreeRebuild.readExtEntry`, `RealizesBounded .exact` (`work = 0`), and canonical
   pre-forest `Memory.FramedTriple` (`cost ≤ 16`) for `writeExtEntryGenProg`.
@@ -155,7 +156,8 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm
 
 /-! ## Section 1: Workspace Region Order, Item-Buffer Validity, and Slot-Code Bounds -/
 
-private theorem wait_le_workTmpHdr {U V n R p_min q_min p_max q_max : ℕ}
+/-- The canonical waiting-list region starts at or before `workTmpHdrOffOf P`. -/
+theorem wait_le_workTmpHdr {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
     waitRegionOffOf (canonicalSchedule h) ≤ workTmpHdrOffOf (canonicalSchedule h) :=
   let r := canonical_region_order h
