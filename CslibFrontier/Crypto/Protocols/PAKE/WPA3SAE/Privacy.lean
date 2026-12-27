@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.PAKE.WPA3SAE.SAEPKSecurity
 import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.UniformBound
@@ -1481,17 +1482,8 @@ theorem saepk_plaintext_kAp_breaks_ap_unlinkability (p : DragonflyParams q G)
           mod₁ kAp₁ sk₁)).map (saePkApKeyDistinguisher kAp₁))
         ((ProbComp.eval (saePkApConfirm p ks cfg variant₂ ctxAP₂ kck₂ kek₂ sc₂ apMsg₂ staMsg₂
           mod₂ kAp₂ sk₂)).map (saePkApKeyDistinguisher kAp₁)) = 1 := by
-  have h1 : (ProbComp.eval (saePkApConfirm p ks cfg variant₁ ctxAP₁ kck₁ kek₁ sc₁ apMsg₁ staMsg₁
-      mod₁ kAp₁ sk₁)).map (saePkApKeyDistinguisher kAp₁) = PMF.pure true := by
-    simp only [saePkApConfirm, saePkApKeyDistinguisher, pmf_norm, PMF.map, Function.comp_def,
-      decide_true, PMF.bind_const]
-  have h2 : (ProbComp.eval (saePkApConfirm p ks cfg variant₂ ctxAP₂ kck₂ kek₂ sc₂ apMsg₂ staMsg₂
-      mod₂ kAp₂ sk₂)).map (saePkApKeyDistinguisher kAp₁) = PMF.pure false := by
-    simp only [saePkApConfirm, saePkApKeyDistinguisher, pmf_norm, PMF.map, Function.comp_def,
-      hne.symm, decide_false, PMF.bind_const]
-  rw [h1, h2]
-  apply NNReal.eq
-  simp [Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_ <;>
+    simp [saePkApConfirm, saePkApKeyDistinguisher, pmf_norm, hne.symm]
 
 /-- Observed passive payload-only `SAE-PK+` session view under MAC randomization:
 `(staMac, transcript)`. Omits plaintext 802.11 frame-header and negotiation fields: `apMac`/BSSID,
@@ -1954,16 +1946,9 @@ private example :
       (saeMacRandRealGame (bKck := 4) (w := 8) privParamsZ7 privEncZ7Bits privMacBytes
         privProf₂ (AMode privProf₂.mode)) = 1 := by
   intro msg ctx inA inB tags AMode
-  have h1 : ProbComp.eval (saeMacRandRealGame (bKck := 4) (w := 8) privParamsZ7 privEncZ7Bits
-      privMacBytes privProf₁ (AMode privProf₁.mode)) = PMF.pure true := by
+  refine ⟨by decide, Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_⟩ <;>
     simp [saeMacRandRealGame, saePassiveTranscriptRealGame, saePassiveKeyRealGame, AMode,
-      privProf₁, pmf_norm, PMF.map, Function.comp_def, PMF.bind_const]
-  have h2 : ProbComp.eval (saeMacRandRealGame (bKck := 4) (w := 8) privParamsZ7 privEncZ7Bits
-      privMacBytes privProf₂ (AMode privProf₂.mode)) = PMF.pure false := by
-    simp [saeMacRandRealGame, saePassiveTranscriptRealGame, saePassiveKeyRealGame, AMode,
-      privProf₂, pmf_norm, PMF.map, Function.comp_def, PMF.bind_const]
-  refine ⟨by decide, NNReal.eq ?_⟩
-  simp [Experiment.advantage, h1, h2, Game.succProbability]
+      privProf₁, privProf₂, pmf_norm]
 
 /-- Checked concrete `IsPPTOn` witness on odd prime `ZMod 7` (`sampleWidth = 8`), proving
 non-vacuity of `isPPTOn_saeTailDdhDistinguisher`. -/

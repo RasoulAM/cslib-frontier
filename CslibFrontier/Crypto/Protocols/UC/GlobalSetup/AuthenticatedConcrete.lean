@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.GlobalSetup.Authenticated
 public import CslibFrontier.Crypto.Protocols.UC.GlobalSetupConcrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.Machine.Simulate
 import CslibFrontier.Crypto.Protocols.UC.Norm
 
@@ -604,54 +604,6 @@ private def tagReadEnv :
       (Sum.inl (Sum.inl ((0 : Fin 1), ())))
     return out.getD false
 
-private theorem eval_tagReadEnv_compose (κ : ℕ)
-    (π : GlobalProtocol 1 Unit Bool Unit Unit (Inside ({false} : Set Bool) (fun _ : Bool => Bool)))
-    (A : GlobalAdversary 1
-      (RoutedNetQ 1 Unit (Unit ⊕ RoutedNetQ 1 Unit Unit))
-      (RoutedNetR Bool (Unit ⊕ RoutedNetR Bool Unit))
-      (RoutedNetQ 1 Unit (Unit ⊕ RoutedNetQ 1 Unit Unit))
-      (RoutedNetR Bool (Unit ⊕ RoutedNetR Bool Unit))
-      (Stamped Bool (fun _ : Bool => Bool)))
-    (hstate : (π κ ∅).State = Unit) (hinit : (π κ ∅).init = pure (cast hstate.symm ())) (b : Bool)
-    (hπ : (tagFlagSetup κ).runFrom
-        (ProbOracleComp.simulate (fun x => ProbOracleComp.query (inside ({false} : Set Bool) x))
-          (((π κ ∅).handle (.inl (0, ()))).run (cast hstate.symm ()))) false =
-      pure ((some false, cast hstate.symm ()), b)) :
-    authGame (fun _ => (none : Option (Fin 1))) tagFlagSetup
-        (GlobalPort.compose (tagReadHybrid {false} ⟨false, rfl⟩) π) A
-        ⟨∅, tagReadEnv, []⟩ κ = PMF.pure b := by
-  dsimp only [authGame, gGame, GlobalExec]
-  rw [Machine.eval_run_eq_bind_closeEval]
-  dsimp only [bindEnv, tagReadEnv, GlobalPort.rename]
-  simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
-    ProbOracleComp.simulate_pure, onRight, install]
-  have hi : (gExecMachine tagFlagSetup (bindTarget (inside (({false} : Set Bool) ∪ {false}))
-      (GlobalPort.compose (tagReadHybrid {false} ⟨false, rfl⟩) π)) A κ ∅).init =
-      ((A κ ∅).init >>= fun sS => pure ((sS, ((), cast hstate.symm ())), false)) := by
-    simp [gExecMachine, Machine.comp, shareRight, routeCorrupt, gLiftAdversary, bindTarget,
-      GlobalPort.compose, gCompose, gHybridWrap, hybridWrapWith, bindOuter, tagReadHybrid,
-      tagFlagSetup, StateT.run, hinit]
-  rw [hi]
-  uc_norm
-  rw [← PMF.bind_const (A κ ∅).init.eval (PMF.pure b)]
-  refine congrArg ((A κ ∅).init.eval.bind ·) (funext fun sS => ?_)
-  have hstep : ((gExecMachine tagFlagSetup (bindTarget (inside (({false} : Set Bool) ∪ {false}))
-      (GlobalPort.compose (tagReadHybrid {false} ⟨false, rfl⟩) π)) A κ ∅).handle
-      (.inl (.inl ((0 : Fin 1), ())))).run ((sS, ((), cast hstate.symm ())), false) =
-      pure (some b, ((sS, ((), cast hstate.symm ())), b)) := by
-    uc_norm [gExecMachine, Machine.comp, gLiftAdversary, shareRight, routeCorrupt, routeNet,
-      bindTarget, GlobalPort.compose, gCompose, gHybridWrap, hybridWrapWith, bindOuter,
-      GlobalPort.rename, onRight, liftPartyWithG, tagReadHybrid, inside,
-      OracleComp.sumHandler, StateT.run, StateT.lift, OracleComp.interpret_bind,
-      OracleComp.interpret_query, OracleComp.interpret_pure, ProbOracleComp.interpret_query,
-      ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure,
-      ProbOracleComp.simulate_simulate, Equiv.prodAssoc_apply, Finset.notMem_empty, ↓reduceIte]
-    refine (congrArg (· >>= _) hπ).trans ?_
-    uc_norm [tagFlagSetup, Equiv.prodAssoc_apply, ↓reduceIte, Bool.false_eq_true]
-  refine (congrArg (fun p => (Machine.closeEval p).bind
-    (fun a => PMF.pure (Option.getD a.1 false, a.2).1)) hstep).trans ?_
-  uc_norm [Option.getD_some]
-
 /-- **Sharpness of `Disjoint D E` in `authCompose_*`:** although `tagWriteProto` and `tagIdleProto`
 are `0`-indistinguishable under `{false}` (`authEmulatesDummyWithin_tagWrite_tagIdle`), composing
 with `tagReadHybrid {false} ⟨false, rfl⟩` (which has call budget `2` by `tagReadHybrid_isBounded`,
@@ -674,12 +626,23 @@ theorem not_authCompose_indistinguishableWithin_overlap
   intro hInd
   have hle := hInd κ 1 ⟨∅, tagReadEnv, []⟩
     ((OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _))
-  rw [authDummyGame, eval_tagReadEnv_compose κ tagWriteProto (gDummyAdversary 1 _ _ _) rfl rfl true
-      (by uc_norm [tagWriteProto, tagFlagSetup, inside, StateT.run, StateT.lift,
-        ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure]),
-    eval_tagReadEnv_compose κ tagIdleProto S rfl rfl false (by
-      uc_norm [tagIdleProto, StateT.run, ProbOracleComp.simulate_pure]),
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm] at hle
-  exact not_lt_of_ge hle hε
+  rw [authDummyGame] at hle
+  have hp : ∀ {m : Type → Type} [Monad m] {α : Type} (x : α),
+      (pure x : StateT Unit m α) () = pure (x, ()) := fun _ => rfl
+  refine not_lt_of_ge
+    ((Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_).symm.le.trans hle) hε <;>
+  · dsimp only [authGame, gGame, GlobalExec]
+    rw [Machine.eval_run_eq_bind_closeEval]
+    uc_norm [bindEnv, tagReadEnv, gExecMachine, Machine.comp, gLiftAdversary, shareRight,
+      routeCorrupt, routeNet, bindTarget, GlobalPort.compose, gCompose, gHybridWrap,
+      hybridWrapWith, bindOuter, GlobalPort.rename, onRight, install, liftPartyWithG, tagReadHybrid,
+      tagWriteProto, tagIdleProto, tagFlagSetup, inside, OracleComp.sumHandler, StateT.run,
+      StateT.lift, hp, OracleComp.interpret_bind, OracleComp.interpret_query,
+      OracleComp.interpret_pure, ProbOracleComp.interpret_query, ProbOracleComp.simulate_bind,
+      ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, ProbOracleComp.simulate_simulate,
+      Equiv.prodAssoc_apply, Finset.notMem_empty, ↓reduceIte, Bool.false_eq_true, Option.getD_some,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    rintro _ ⟨_, ⟨_, _, rfl⟩, rfl⟩
+    rfl
 
 end Cslib.Crypto.Protocols.UC.GlobalPort

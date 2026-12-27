@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.CorrelationRobust.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.IKNP.Family
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Crypto.Protocols.MPC.EmptyCoalitionConcrete
 import CslibFrontier.Crypto.Protocols.MPC.WorldPerturbation
@@ -20,6 +20,7 @@ import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security, finite-control reductions, and separations for IKNP OT extension
@@ -1225,48 +1226,6 @@ def iknpZeroSeedDist {κ m : ℕ} (H : Fin (m + 1) → BitString κ → Bool) :
     let (_, msg, _) := v.received
     pure ((msg rfl 0 false) ^^ H 0 (v.coins 0))
 
-private theorem eval_iknpZeroSeed_realJoint {κ m : ℕ} (H : Fin (m + 1) → BitString κ → Bool)
-    (r : Fin (m + 1) → Bool) (b : Bool) :
-    ((iknpProtocol H).realJoint (iknpZeroSeedWorld κ (m + 1)) {1}
-        (Fin.cases (fun j bit => if j = 0 ∧ bit = false then b else false) (fun _ => r))).bind
-      (fun res => ProbComp.eval (iknpZeroSeedDist H res)) = PMF.pure b := by
-  let x := Fin.cases (motive := fun i => (batchOTSpec (m + 1) Bool).Query () i)
-    (fun j bit => if j = 0 ∧ bit = false then b else false) (fun _ => r)
-  let ans : (coins : (i : Fin 2) → IKNPCoins κ (m + 1) i) →
-      (sl : Fin 2) → (batchOTSpec κ (BitString (m + 1))).Answer () sl := fun coins sl =>
-    batchOTAnswer (Fin.cases (fun i => iknpQuery 0 (x 1, coins 1) i) (fun _ _ => false)) sl
-  have hstep : ∀ coins : (i : Fin 2) → IKNPCoins κ (m + 1) i,
-      (iknpProtocol H).steps.evalWith (iknpZeroSeedWorld κ (m + 1))
-        (fun i => (x i, coins i)) =
-        PMF.pure (fun i =>
-          (Round.deliverOracle (spec := batchOTSpec κ (BitString (m + 1))) iknpRoleReversal
-            (ans coins) i,
-          Round.deliverMessage (iknpSend H ((x 0, coins 0),
-            Round.deliverOracle (spec := batchOTSpec κ (BitString (m + 1))) iknpRoleReversal
-              (ans coins) 0)) i, ())) := by
-    intro coins
-    refine (Steps.evalWith_oracle _ _ _ _).trans ?_
-    simp only [iknpZeroSeedWorld, ProbComp.eval_pure, PMF.pure_bind, Steps.evalWith_message,
-      Steps.evalWith_done, PMF.pure_map]
-    rfl
-  rw [Protocol.realJoint, Protocol.evalWith_eq, PMF.map_bind, PMF.bind_bind]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun coins _ => ?_
-  change (PMF.map _ (PMF.map _ ((iknpProtocol H).steps.evalWith (iknpZeroSeedWorld κ (m + 1))
-      (fun i => (x i, coins i))))).bind _ = _
-  rw [hstep, PMF.pure_map, PMF.pure_map, PMF.pure_bind]
-  simp only [iknpZeroSeedDist, ProbComp.eval_pure, Prod.map, Finset.restrict]
-  have hrow : iknpRows (fun i => iknpQuery 0 (x 1, coins 1) i false) 0 = coins 1 0 := by
-    funext l
-    change iknpColumns (x 1) (coins 1) l false 0 = coins 1 0 l
-    dsimp only [iknpColumns]
-    cases coins 1 0 l <;> rfl
-  change PMF.pure
-      (((x 0 0 false ^^ H 0 (iknpRows (fun i => iknpQuery 0 (x 1, coins 1) i false) 0)) ^^
-        H 0 (coins 1 0))) =
-    PMF.pure b
-  rw [hrow]
-  exact congrArg PMF.pure (by cases b <;> cases H 0 (coins 1 0) <;> rfl)
-
 /-- When the base-OT world leaks the `0`-column (`iknpZeroSeedWorld`) and the receiver sets
 `r 0 = true`, `iknpZeroSeedDist H` achieves `semiHonestAdvantage ≥ 1 / 2` on one of the two
 unchosen bits `X 0 false ∈ {false, true}` against **any** simulator `S` and **any** `H`. -/
@@ -1295,13 +1254,28 @@ theorem semiHonestAdvantage_iknpZeroSeed_ge_half {κ m : ℕ}
         by_cases hj : j = 0 <;> simp [hj, hr0]
     simp only [idealJoint, batchOTFunctionality, Functionality.ofDeterministic, pure_bind,
       hrestrict, hout]
+  have hsupp : ∀ b c, c ∈ (((iknpProtocol H).realJoint (iknpZeroSeedWorld κ (m + 1)) {1}
+      (x b)).bind fun res => ProbComp.eval (iknpZeroSeedDist H res)).support → c = b := by
+    intro b c hc
+    simp only [Protocol.realJoint, Protocol.evalWith_eq, iknpProtocol, Steps.evalWith_oracle,
+      iknpZeroSeedWorld, ProbComp.eval_pure, PMF.pure_bind, Steps.evalWith_message,
+      Steps.evalWith_done, PMF.pure_map, PMF.map_bind, PMF.bind_bind, iknpZeroSeedDist, Prod.map,
+      Finset.restrict] at hc
+    supp_cases hc with ⟨coins, _, rfl⟩
+    have hrow : iknpRows (fun i => iknpQuery 0 (x b 1, coins 1) i false) 0 = coins 1 0 := by
+      funext l
+      change coins 1 0 l + (false && x b 1 0) = coins 1 0 l
+      cases coins 1 0 l <;> rfl
+    change ((x b 0 0 false ^^ H 0 (iknpRows (fun i => iknpQuery 0 (x b 1, coins 1) i false) 0)) ^^
+      H 0 (coins 1 0)) = b
+    rw [hrow]
+    cases b <;> cases H 0 (coins 1 0) <;> rfl
   have hsum : (1 : ℝ≥0) ≤
       semiHonestAdvantage (iknpProtocol H) (iknpZeroSeedWorld κ (m + 1))
         (batchOTFunctionality (m + 1) Bool) {1} S (x false) (iknpZeroSeedDist H) +
       semiHonestAdvantage (iknpProtocol H) (iknpZeroSeedWorld κ (m + 1))
         (batchOTFunctionality (m + 1) Bool) {1} S (x true) (iknpZeroSeedDist H) := by
-    rw [← Game.advantage_pure_of_ne Bool.false_ne_true,
-      ← eval_iknpZeroSeed_realJoint H r false, ← eval_iknpZeroSeed_realJoint H r true]
+    rw [← Game.advantage_eq_one_of_support Bool.false_ne_true (hsupp false) (hsupp true)]
     game_trans [ProbComp.eval
       (idealJoint (batchOTFunctionality (m + 1) Bool) {1} S (x false) >>= iknpZeroSeedDist H)]
     · rw [Game.advantage_comm]

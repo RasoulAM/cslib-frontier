@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.QROMTight
 public import CslibFrontier.Crypto.Protocols.McEliece.Goppa.FiniteCode
 public import CslibFrontier.Crypto.Protocols.McEliece.QROMINDCCA
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.NormNum
@@ -271,27 +272,12 @@ theorem niederreiterPKE_indCpa_advantage_one {k r n : ℕ} (code : FiniteCode k 
       e₁.property.le
     rw [h] at h0
     exact Subtype.ext (Option.some.inj (h0.symm.trans h1))
-  have htrue : Pr[(niederreiterPKE code).toPKE.cpaExperiment (fun _ _ _ => true) B true] = 1 := by
-    simp only [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-      niederreiterPKE, B, MessagePair.select, cond_eq_ite, ↓reduceIte, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, Cslib.Probability.PMF.bind_apply_toReal,
-      decide_true, PMF.pure_apply_self, ENNReal.toReal_one, mul_one,
-      Cslib.Probability.PMF.sum_toReal]
-  have hfalse :
-      Pr[(niederreiterPKE code).toPKE.cpaExperiment (fun _ _ _ => true) B false] = 0 := by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
     simp only [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
       niederreiterPKE, B, MessagePair.select, cond_eq_ite, Bool.false_eq_true, ↓reduceIte,
       ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind,
-      Cslib.Probability.PMF.bind_apply_toReal]
-    refine Finset.sum_eq_zero fun sk _ => ?_
-    have hdec : decide (Cslib.Code.syndrome (niederreiterPubKey sk.fst.val code.H sk.snd) e₀.val =
-        Cslib.Code.syndrome (niederreiterPubKey sk.fst.val code.H sk.snd) e₁.val) = false :=
-      decide_eq_false (hsyn_ne sk)
-    rw [hdec, PMF.pure_apply_of_ne _ _ (by decide), ENNReal.toReal_zero, mul_zero]
-  apply NNReal.coe_injective
-  rw [Experiment.advantage, Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability,
-    htrue, hfalse]
-  norm_num
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, hsyn_ne, decide_false, decide_true,
+      forall_exists_index, and_imp, imp_self, implies_true]
 
 /-! ### 5. Inline full-RHS `< 1` non-vacuity witness -/
 

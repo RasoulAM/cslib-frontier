@@ -12,12 +12,13 @@ public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.KeyExchange
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.ZeroError
 import CslibFrontier.Crypto.Protocols.UC.Functionality.ConcreteNorm
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.SuppCases
 
@@ -221,23 +222,19 @@ theorem keAgreeGame_eq_pure_false (keyGen : ℕ → ProbComp (List Bool))
     (dom : ℕ → List Bool → Bool) (C : Finset (Fin 2)) {AdvQ AdvR : Type}
     (cfg : KeExecInstance AdvQ AdvR) (κ : ℕ) :
     keAgreeGame keyGen dom C cfg κ = PMF.pure false := by
-  have hinit : ∀ (sP₀ : KeAgreeState),
-      sP₀ ∈ ((fkeAgree keyGen dom).init κ C).eval.support → KeAgreeInv dom κ sP₀ := by
-    intro sP₀ hsP₀
+  rw [← Game.succProbability_eq_zero_iff]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  uc_norm [keAgreeGame] at hb
+  supp_cases hb with ⟨sP₀, hsP₀, sA₀, _, ⟨_, _, sP⟩, hres, hb'⟩
+  supp_cases hb'
+  have hinit : KeAgreeInv dom κ sP₀ := by
     supp_cases hsP₀ [fkeAgree, fke, ProbComp.eval_map] with ⟨ke, hke, rfl⟩
-    split_ifs at hke
-    · supp_cases hke [ProbComp.eval_map] with ⟨k, _, rfl⟩
+    split_ifs at hke <;> supp_cases hke [ProbComp.eval_map] <;>
       exact ⟨rfl, rfl, by simp, by simp⟩
-    · supp_cases hke
-      exact ⟨rfl, rfl, by simp, by simp⟩
-  uc_norm [keAgreeGame]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun sP₀ hsP₀ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun sA₀ _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun res hres => congrArg PMF.pure ?_
   exact (execMachine_ideal_inv_of_pure (fkeAgree keyGen dom) cfg.adv κ C
     (fun _ _ _ => rfl) (fun _ _ => rfl) (KeAgreeInv dom κ)
     (fun i _ _ h => keAgreeInv_input dom κ i h) (fun q _ h => keAgreeInv_backdoor dom κ q h)
-    (cfg.env κ cfg.aux) (st₀ := (sA₀, sP₀)) (hinit sP₀ hsP₀) hres).2.1
+    (cfg.env κ cfg.aux) (st₀ := (sA₀, sP₀)) hinit hres).2.1
 
 /-- **Concrete `0`-error key agreement and corrupted-mode domain validity (`fkeAgree`).** Holds for
 every corruption set `C ⊆ Fin 2` and every `{Resource : Type*}` / `Within` predicate. -/
@@ -580,16 +577,14 @@ theorem succProbability_keLeakyGuessAttack_eq_one (keyGen : ℕ → ProbComp (Li
     (dom : ℕ → List Bool → Bool) (z : List Bool) (κ : ℕ) :
     Game.succProbability (keGuessGame keyGen (keLeakyBackdoor dom)
       (dummyAdversary 2 _ _) z keLeakyGuessAttack κ) = 1 := by
-  suffices hgame : keGuessGame keyGen (keLeakyBackdoor dom) (dummyAdversary 2 _ _) z
-      keLeakyGuessAttack κ = PMF.pure true by
-    rw [hgame, Game.succProbability]
-    simp
-  uc_norm [keGuessGame, liftAdversary, Machine.liftRight, dummyAdversary, Machine.id]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kReal _ => ?_
-  refine (congrArg (PMF.bind · _) (congrArg ProbComp.eval
-    (closeProgram_keHidden_dummy_status keyGen (keLeakyBackdoor dom) κ kReal rfl _))).trans ?_
-  uc_norm
-  simp
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  uc_norm [keGuessGame, liftAdversary, Machine.liftRight, dummyAdversary, Machine.id] at hb
+  supp_cases hb with ⟨kReal, _, ⟨g, sA, sP⟩, hrun, hb'⟩
+  have hrun' := (congrArg (fun p => (g, sA, sP) ∈ p.eval.support)
+    (closeProgram_keHidden_dummy_status keyGen (keLeakyBackdoor dom) κ kReal rfl _)).mp hrun
+  uc_norm at hrun'
+  supp_cases hrun'
+  simpa using hb'
 
 /-- Exact distinguishing advantage of `keLeakyChallengeAttack` against `keLeakyBackdoor`:
 `1 - Pr[kReal = kFresh]` (combine with `Game.IndistinguishableWithin.not_of_lt` to refute tighter
@@ -613,11 +608,6 @@ theorem advantage_keLeakyChallengeAttack_eq (keyGen : ℕ → ProbComp (List Boo
       (closeProgram_keHidden_dummy_status keyGen (keLeakyBackdoor dom) κ kReal rfl _))).trans ?_
     uc_norm
     cases b <;> simp [Function.comp_apply, KeState.backdoor]
-  have htrue : keChallengeGame keyGen (keLeakyBackdoor dom) true
-      (dummyAdversary 2 _ _) z keLeakyChallengeAttack κ = PMF.pure true := by
-    rw [heval true, PMF.ext_iff]
-    intro x
-    cases x <;> simp [PMF.map_apply, PMF.pure_apply, PMF.tsum_coe]
   have hcol : (keChallengeGame keyGen (keLeakyBackdoor dom) false
       (dummyAdversary 2 _ _) z keLeakyChallengeAttack κ) true =
       ∑' k : List Bool, (keyGen κ).eval k * (keyGen κ).eval k := by
@@ -625,12 +615,13 @@ theorem advantage_keLeakyChallengeAttack_eq (keyGen : ℕ → ProbComp (List Boo
     simp only [Bool.false_eq_true, ↓reduceIte]
     refine tsum_congr fun kReal => congrArg ((keyGen κ).eval kReal * ·) ?_
     simpa only [eq_comm] using Probability.PMF.map_decide_eq_apply_true (keyGen κ).eval kReal
-  rw [htrue, Game.advantage, Game.succProbability, Game.succProbability, hcol]
   have hle : ((∑' k : List Bool, (keyGen κ).eval k * (keyGen κ).eval k).toNNReal) ≤ 1 :=
     ENNReal.coe_le_coe.mp (ENNReal.coe_toNNReal_le_self.trans (hcol ▸ PMF.coe_le_one _ true))
-  rw [show (PMF.pure true true).toNNReal = 1 by simp [PMF.pure_apply], nnDist_comm,
-    NNReal.nnDist_eq, tsub_eq_zero_iff_le.mpr hle]
-  simp
+  have htrue : Game.succProbability (keChallengeGame keyGen (keLeakyBackdoor dom) true
+      (dummyAdversary 2 _ _) z keLeakyChallengeAttack κ) = 1 :=
+    Game.succProbability_eq_one_of_support (by simp [heval true])
+  rw [Game.advantage, htrue, Game.succProbability, hcol, nnDist_comm, NNReal.nnDist_eq,
+    tsub_eq_zero_iff_le.mpr hle, max_eq_left zero_le]
 
 /-- Against `keHiddenFunctionality keyGen (KeState.backdoor dom)`, the `1`-query constant guesser
 `keConstGuessAttack k₀` succeeds with exact probability `((keyGen κ).eval k₀).toNNReal` (combine

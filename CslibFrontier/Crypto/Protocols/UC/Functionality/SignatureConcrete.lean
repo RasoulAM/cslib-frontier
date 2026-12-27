@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Signature
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
 import CslibFrontier.Tactic.SuppCases
@@ -316,9 +317,8 @@ theorem sigEventGame_eq_pure_false {AdvQ AdvR : Type} (ev : SigSecurityEvent)
     (A : ExecAdversary 2 SigInput SigOutput SigBackQ SigBackR AdvQ AdvR)
     {C : Finset (Fin 2)} (hev : ev = .forgery → (0 : Fin 2) ∉ C)
     (z : List Bool) (Z : Environment 2 SigInput SigOutput AdvQ AdvR) (κ : ℕ) :
-    sigEventGame ev A C z Z κ = PMF.pure false := by
-  have hsupp : ∀ {b : Bool}, b ∈ (sigEventGame ev A C z Z κ).support → b = false := by
-    intro b hb
+    sigEventGame ev A C z Z κ = PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
     dsimp only [sigEventGame] at hb
     supp_cases hb with ⟨st₀, hst₀, ⟨out, ⟨stA₁, s₁⟩⟩, hrun, rfl⟩
     have hP₀ : st₀.2 = { sig := { signerCorrupt := decide ((0 : Fin 2) ∈ C) } } := by
@@ -340,12 +340,6 @@ theorem sigEventGame_eq_pure_false {AdvQ AdvR : Type} (ev : SigSecurityEvent)
       · exact fun h => (PMF.mem_support_pure_iff _ _).mp hr ▸ sigMonitorInv_onBackdoor q₀ h
     cases ev <;>
       first | exact hFin.forged rfl | exact hFin.inconsistent | exact hFin.incomplete
-  have ht : sigEventGame ev A C z Z κ true = 0 :=
-    (PMF.apply_eq_zero_iff _ true).2 fun hb => Bool.false_ne_true (hsupp hb).symm
-  have hf : sigEventGame ev A C z Z κ false = 1 := by
-    simpa [ht] using (sigEventGame ev A C z Z κ).tsum_coe
-  ext b
-  cases b <;> simp [ht, hf]
 
 /-- **Concrete `0`-error unforgeability of `fsig`.** Whenever signer `0 ∉ C`, verifier `1` never
 accepts an unsigned message under `fsig`'s registered key, for every adversary `A`, environment `Z`,

@@ -13,7 +13,7 @@ public import Mathlib.Algebra.Module.Defs
 public import Mathlib.Data.Fintype.Perm
 public import Mathlib.Data.ZMod.Basic
 public import Mathlib.GroupTheory.Perm.Basic
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Foundations.Algebra.Module.ZModPrimeOrder
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -815,13 +815,8 @@ theorem brokenOnion_unlinkability_advantage_one {L : ℕ} {G Slot Tag Payload : 
     Game.advantage
       (onionUnlinkabilityGame PMF.pure ![p₀, p₁] ![p₁, p₀] D false)
       (onionUnlinkabilityGame PMF.pure ![p₀, p₁] ![p₁, p₀] D true) = 1 := by
-  intro p₀ p₁ D
-  have hL : onionUnlinkabilityGame PMF.pure ![p₀, p₁] ![p₁, p₀] D false = PMF.pure true := by
-    simp [onionUnlinkabilityGame, D, p₀]
-  have hR : onionUnlinkabilityGame PMF.pure ![p₀, p₁] ![p₁, p₀] D true = PMF.pure false := by
-    simp [onionUnlinkabilityGame, D, p₁, hne.symm]
-  rw [hL, hR]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_ <;>
+    simp [onionUnlinkabilityGame, hne.symm]
 
 -- Concrete `ZMod 5` non-vacuity check for `idealSphinx_onionUnlinkability_advantage_zero`:
 -- distinct nonzero headers `(1, 2)` vs `(2, 1)` achieve `Game.advantage = 0 < 1`.

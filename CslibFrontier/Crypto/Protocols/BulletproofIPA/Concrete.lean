@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Crypto.Protocols.BulletproofIPA
 public import CslibFrontier.Crypto.Protocols.TreeSpecialSound.Probability
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.PMF.ToReal
@@ -490,23 +491,13 @@ theorem succProbability_ipaNoWitnessSoundnessGame_le_of_noRelation (F G : ℕ �
     have hge := ipaTreeExtract_prob_ge_sum (F n) (G n) (k n) (gens n, x.2) P_int
     have hzero : ((ipaTreeExtract (F n) (G n) (k n) (gens n, x.2) P_int).map
         (fun r => r.1.isSome) true).toReal = 0 := by
-      have hmap : (ipaTreeExtract (F n) (G n) (k n) (gens n, x.2) P_int).map
-          (fun r => r.1.isSome) true = 0 := by
-        rw [PMF.map_apply, tsum_eq_zero_iff]
-        rintro ⟨ot, cost⟩
-        cases ot with
-        | none => simp
-        | some res =>
-          by_cases hsup : (some res, cost) ∈
-              (ipaTreeExtract (F n) (G n) (k n) (gens n, x.2) P_int).support
-          · exfalso
-            have hsnd := ipaTreeExtract_sound (F n) (G n) (k n) (gens n, x.2) P_int hsup
-            cases res with
-            | inl w => exact hH ⟨w, hsnd⟩
-            | inr d => exact hNo.false ⟨d, hsnd.1, hsnd.2⟩
-          · rw [PMF.mem_support_iff, not_not] at hsup
-            simp [hsup]
-      simp [hmap]
+      rw [← Game.coe_succProbability, Game.succProbability_eq_zero_of_support, NNReal.coe_zero]
+      intro b hb
+      obtain ⟨⟨_ | (w | d), cost⟩, hsup, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hb
+      · rfl
+      · exact (hH ⟨w, ipaTreeExtract_sound (F n) (G n) (k n) (gens n, x.2) P_int hsup⟩).elim
+      · obtain ⟨h1, h2⟩ := ipaTreeExtract_sound (F n) (G n) (k n) (gens n, x.2) P_int hsup
+        exact (hNo.false ⟨d, h1, h2⟩).elim
     have hle : (runIpaRounds (prover.roundStep n) (prover.final n) (k n) x.1 (gens n) x.2
         true).toReal ≤ (6 * (k n : ℝ)) / ((Fintype.card (F n) - 1 : ℕ) : ℝ) := by
       linarith

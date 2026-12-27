@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.HQC.INDCPA
 public import CslibFrontier.Crypto.Primitives.HQC.Correctness
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.Salted.Correctness
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.QROMTight
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Primitives.HQC.QROMINDCCA
 import CslibFrontier.Crypto.Protocols.PKE.ExplicitCoin.Correctness
 import Mathlib.Tactic.NormNum
@@ -489,26 +490,9 @@ theorem hqcDerandNoSalt_indCpa_advantage_one (P : PKEParams)
       congrArg (fun c => c.pke.v) h
     dsimp only [pkeEncrypt] at hv
     exact add_right_cancel hv
-  have htrue : Pr[derandPKE.toPKE.cpaExperiment (fun _ _ _ => true) B true] = 1 := by
-    simp only [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-      derandPKE, B, MessagePair.select, cond_eq_ite, ↓reduceIte, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind, Cslib.Probability.PMF.bind_apply_toReal,
-      decide_true, PMF.pure_apply_self, ENNReal.toReal_one, mul_one,
-      Cslib.Probability.PMF.sum_toReal]
-  have hfalse : Pr[derandPKE.toPKE.cpaExperiment (fun _ _ _ => true) B false] = 0 := by
-    simp only [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-      derandPKE, B, MessagePair.select, cond_eq_ite, Bool.false_eq_true, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
-      Cslib.Probability.PMF.bind_apply_toReal]
-    refine Finset.sum_eq_zero fun keys _ => ?_
-    have hdec : decide ((hqcSaltedPKE P Unit encode decode).encDet keys.1 (m₀, ()) ⟨0, 0, 0⟩ =
-        (hqcSaltedPKE P Unit encode decode).encDet keys.1 (m₁, ()) ⟨0, 0, 0⟩) = false :=
-      decide_eq_false (hct_ne keys.1)
-    rw [hdec, PMF.pure_apply_of_ne _ _ (by decide), ENNReal.toReal_zero, mul_zero]
-  apply NNReal.coe_injective
-  rw [Experiment.advantage, Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability,
-    htrue, hfalse]
-  norm_num
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+    simp [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
+      derandPKE, B, MessagePair.select, hct_ne]
 
 private def toySaltedParams : PKEParams where
   n := 6
