@@ -483,9 +483,7 @@ private theorem rootInsertSuffix_framedTriple {w totalBits V insCnt1 count : ℕ
   let l := Nat.le_add_right
   have hk_end := hkq.trans (hqp.trans (hppv.trans ((l _ _).trans hsum.le)))
   have h4pf := rootPool_frame_of_ge (V := V) fun o k hlo => hdis4 o k (Or.inr
-    ((Nat.add_assoc (rootSlicesOff fe) _ _ ▸ Nat.add_le_add_left
-      (Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := oneSliceBits fe) hu)
-      (rootSlicesOff fe)).trans (((l _ _).trans (l _ _)).trans hlo)))
+    ((rootSlice_end_le_key hu).trans (((l _ _).trans (l _ _)).trans hlo)))
   exact ⟨hwf6, hfr6.trans (hfr5.trans hfr4),
     (hoth6 (2 * a.rootIdx) (by omega) (by omega)).trans hrc5,
     fun u hu' hne => (hoth6 (2 * u) (by omega) (by omega)).trans
@@ -502,9 +500,7 @@ private theorem rootInsertSuffix_framedTriple {w totalBits V insCnt1 count : ℕ
     fun _ _ hd => (hdis6 _ _ (hd.imp id (hsk.trans hk_end).trans)).trans
       ((hdis5 _ _ (hd.imp id (hsk.trans hk_end).trans)).trans
         (hdis4 _ _ (hd.imp (·.trans ((l _ _).trans (l _ _)))
-          (((Nat.add_assoc (rootSlicesOff fe) _ _ ▸ Nat.add_le_add_left
-            (Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := oneSliceBits fe) hu)
-            (rootSlicesOff fe)).trans hk_end).trans ·))))⟩
+          (((rootSlice_end_le_key hu).trans hk_end).trans ·))))⟩
 
 private theorem rootInsert_post_rep {U V n R p_min q_min p_max q_max : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {fe : RootForestEnv}
@@ -693,12 +689,7 @@ theorem rootInsertGenProg_framedTriple {U V n R p_min q_min p_max q_max w totalB
     (by simpa only [rootCountsOf, ite_eq_left hu'] using congrFun hcnt3 u)
   have hcnt6 : rootCountsOf fe s6.mem =
       Function.update (rootCountsOf fe s.mem) u₁.val (readRootCount fe s.mem u₁.val + 1) :=
-    funext fun u => by
-      rcases eq_or_ne u u₁.val with rfl | hne
-      · simp only [Function.update_self, rootCountsOf, hu, ↓reduceIte, hrc6_u]
-      · by_cases hu' : u < fe.numRoots <;>
-          simp only [Function.update_of_ne hne, rootCountsOf, hu', ↓reduceIte]
-        exact hrc6_oth' u hu' hne
+    rootCountsOf_update hu hrc6_u hrc6_oth'
   have hsum6 := sum_insCount_update hu hins6_oth
   rw [hins3_u, hins6_u] at hsum6
   refine ⟨hwf6, hfr6.trans hfr3, ?_, rootInsert_post_rep hcore hq_tbl hu hc_lt hins1_lt
