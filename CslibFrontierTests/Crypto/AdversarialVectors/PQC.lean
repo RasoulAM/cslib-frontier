@@ -10,6 +10,7 @@ module
 import CslibFrontier.Crypto.Computational.MLDSA.FIPS204.Encoding
 import CslibFrontier.Crypto.Computational.SIS.MLKEM.Encoding
 import CslibFrontier.Crypto.Primitives.SLHDSA.Address
+import CslibFrontier.Crypto.Primitives.SLHDSA.HashCalls
 import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Digits
 
 /-!
@@ -29,7 +30,8 @@ covering non-duplicated cases beyond `MLKEM.lean`, `MLDSAFIPS204.lean`, `SLHDSAA
 * **FIPS 205 SLH-DSA:** `Address.WellFormed` nonzero-padding rejection across all six constrained
   address types, cross-type `toBits` domain separation, compressed-address `layer = 255`/`256`
   overflow collision and `tree = 2 ^ 64 - 1` upper bound, WOTS+ `Base2bInput` truncation and
-  1-bit checksum shift (`479`), and per-word LSB tamper checks on `Address.toBits`.
+  1-bit checksum shift (`479`), per-word LSB tamper checks on `Address.toBits`, and `ValidTInput`
+  SHA-256 (`< 2 ^ 61` bytes) / SHA-512 (`< 2 ^ 125` bytes) domain overflow rejections.
 -/
 
 -- This test module exercises exported PQC codec APIs and exports no test fixtures.
@@ -210,5 +212,38 @@ theorem slhdsa_address_singleBit_word_tamper :
       (Address.wotsHash 0 0 0 1 0).toBits ≠ base.toBits ∧
       (Address.wotsHash 0 0 0 0 1).toBits ≠ base.toBits := by
   decide +kernel
+
+/-- Exact FIPS 180-4 / FIPS 205 `ValidTInput` domain boundaries: standardized block counts
+(`l ≤ 67`) are valid under `.sha2`, whereas `l = 2 ^ 57` at `n = 16` (`2 ^ 61 + 86` bytes),
+`l = 2 ^ 121` at `n = 24`, and `l = 2 ^ 120` at `n = 32` (`2 ^ 125 + 150` bytes) violate the
+SHA-256 / SHA-512 input-length bounds while remaining valid under `.shake`. -/
+theorem slhdsa_validTInput_sha2_domain_boundaries :
+    let adrs := Address.wotsPK 0 0 0
+    let z16 : NBytes .bytes16 := fun _ => 0
+    let z24 : NBytes .bytes24 := fun _ => 0
+    let z32 : NBytes .bytes32 := fun _ => 0
+    let m16_67 : LBlocksBytes .bytes16 67 := fun _ => 0
+    let m16_over : LBlocksBytes .bytes16 (2 ^ 57) := fun _ => 0
+    let m24_over : LBlocksBytes .bytes24 (2 ^ 121) := fun _ => 0
+    let m32_over : LBlocksBytes .bytes32 (2 ^ 120) := fun _ => 0
+    ValidTInput .sha2 z16 adrs m16_67 ∧
+      ¬ ValidTInput .sha2 z16 adrs m16_over ∧
+      ¬ ValidTInput .sha2 z24 adrs m24_over ∧
+      ¬ ValidTInput .sha2 z32 adrs m32_over ∧
+      ValidTInput .shake z16 adrs m16_over := by
+  refine ⟨validTInput_of_blocks_le_67 .sha2 _ _ _ (by decide), ?_, ?_, ?_, ?_⟩
+  · change ¬ (sha256Input _ _ _).length < 2 ^ 61
+    rw [length_sha256Input]
+    change ¬ (64 + 22 + 2 ^ 57 * 16 < 2 ^ 61)
+    omega
+  · change ¬ (sha512Input _ _ _).length < 2 ^ 125
+    rw [length_sha512Input]
+    change ¬ (128 + 22 + 2 ^ 121 * 24 < 2 ^ 125)
+    omega
+  · change ¬ (sha512Input _ _ _).length < 2 ^ 125
+    rw [length_sha512Input]
+    change ¬ (128 + 22 + 2 ^ 120 * 32 < 2 ^ 125)
+    omega
+  · trivial
 
 end CslibFrontierTests.Crypto.AdversarialVectors.PQC

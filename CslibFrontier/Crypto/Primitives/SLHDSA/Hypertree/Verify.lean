@@ -32,8 +32,7 @@ XMSS trees.
 
 This module does not implement hypertree signing (Algorithm 12), XMSS or WOTS+ key generation or
 signing (Algorithms 6, 7, 9, 10), FORS, top-level SLH-DSA digest slicing or signing/verification,
-security reductions, or machine/circuit costs (#4987). Hand-written call ledgers are excluded per
-the scope decision on #5623.
+security reductions, or machine/circuit costs (#4987).
 
 ## Main definitions
 
@@ -61,6 +60,9 @@ the scope decision on #5623.
 * `Cslib.Crypto.SLHDSA.Hypertree.layerAddress_eq`,
   `Cslib.Crypto.SLHDSA.Hypertree.layerAddress_fitsCompressed`: closed-form layer/tree address and
   SHA2 compressed-address injectivity bound.
+* `Cslib.Crypto.SLHDSA.Hypertree.htRoot_eq`,
+  `Cslib.Crypto.SLHDSA.Hypertree.htTreeRoot_eq`: public unfolding equations for the reconstructed
+  and abstract top-layer hypertree roots.
 * `Cslib.Crypto.SLHDSA.Hypertree.layerRoot_eq_treeRoot`,
   `Cslib.Crypto.SLHDSA.Hypertree.htVerify_eq_true_of_validPath`: exact hypertree root-recovery
   correctness over an abstract hypertree of Algorithm 9 trees.
@@ -241,7 +243,7 @@ theorem layerTreeIndex_lt_two_pow_64 {p : SecurityBytes} {shape : ParameterShape
     (Nat.pow_le_pow_right (by decide) (ParameterShape.totalHeight_sub_xmssHeight_le_64 p shape)))
 
 /-- At the top layer `d - 1`, the Algorithm 13 tree index is always `0` (the unique root tree). -/
-theorem layerTreeIndex_top {p : SecurityBytes} {shape : ParameterShape}
+@[scoped grind =] theorem layerTreeIndex_top {p : SecurityBytes} {shape : ParameterShape}
     (idxTree : TreeIndex p shape) :
     layerTreeIndex idxTree (ParameterShape.layers p shape - 1) = 0 := by
   rw [layerTreeIndex_eq]
@@ -259,7 +261,7 @@ theorem layerTreeIndex_top {p : SecurityBytes} {shape : ParameterShape}
     (layerTreeIndex_lt_two_pow_64 idxTree layer).trans (by decide)⟩
 
 /-- At the top layer `d - 1`, the Algorithm 13 tree address is `0`. -/
-@[simp] theorem layerTreeAddress_top {p : SecurityBytes} {shape : ParameterShape}
+@[simp, scoped grind =] theorem layerTreeAddress_top {p : SecurityBytes} {shape : ParameterShape}
     (idxTree : TreeIndex p shape) :
     layerTreeAddress idxTree (ParameterShape.layers p shape - 1) = 0 :=
   Fin.ext (layerTreeIndex_top idxTree)
@@ -333,9 +335,9 @@ def layerRoot (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
         (layerAddress idxTree (layer + 1) hlayer)
 
 /-- Layer `0` of Algorithm 13 reconstructs the bottom XMSS root from message `M` (lines 1--4). -/
-theorem layerRoot_zero (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
-    (M : WOTS.Message p) (sig : Signature p shape) (publicSeed : NBytes p)
-    (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
+@[scoped grind =] theorem layerRoot_zero (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (M : WOTS.Message p) (sig : Signature p shape)
+    (publicSeed : NBytes p) (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
     (h0 : 0 < ParameterShape.layers p shape) :
     layerRoot family M sig publicSeed idxTree idxLeaf 0 h0 =
       XMSS.xmssPkFromSig family idxLeaf (sig ⟨0, h0⟩) M publicSeed
@@ -365,6 +367,16 @@ def htRoot (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
     (ParameterShape.layers p shape - 1)
     (Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide))
 
+/-- The top-layer candidate root is `layerRoot` at layer `d - 1`. -/
+theorem htRoot_eq (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (M : WOTS.Message p) (sig : Signature p shape) (publicSeed : NBytes p)
+    (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape) :
+    htRoot family M sig publicSeed idxTree idxLeaf =
+      layerRoot family M sig publicSeed idxTree idxLeaf
+        (ParameterShape.layers p shape - 1)
+        (Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide)) := by
+  rfl
+
 /-- FIPS 205 Section 7.2, Algorithm 13 (`ht_verify`): reconstruct the top-layer XMSS root across
 all `d` layers and compare it with `pkRoot` (lines 13--17). -/
 def htVerify (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
@@ -374,9 +386,9 @@ def htVerify (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
   decide (htRoot family M sig publicSeed idxTree idxLeaf = pkRoot)
 
 /-- Algorithm 13 accepts iff its reconstructed top-layer root equals `pkRoot`. -/
-theorem htVerify_eq_true_iff (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
-    (M : WOTS.Message p) (sig : Signature p shape) (publicSeed : NBytes p)
-    (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
+@[simp, scoped grind =] theorem htVerify_eq_true_iff (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (M : WOTS.Message p) (sig : Signature p shape)
+    (publicSeed : NBytes p) (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
     (pkRoot : NBytes p) :
     htVerify family M sig publicSeed idxTree idxLeaf pkRoot = true ↔
       htRoot family M sig publicSeed idxTree idxLeaf = pkRoot := by
@@ -397,6 +409,24 @@ def htTreeRoot (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape
         ((Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide)).trans
           (ParameterShape.layers_lt_256 p shape)).trans (by decide)⟩
       0 0 0 0)
+
+/-- The abstract hypertree public root is the Algorithm 9 tree root of the unique top-layer tree
+`(d - 1, 0)`. -/
+theorem htTreeRoot_eq (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaves : Fin (ParameterShape.layers p shape) → TreeAddress →
+      XMSS.LeafIndex p shape → NBytes p)
+    (publicSeed : NBytes p) :
+    htTreeRoot family leaves publicSeed =
+      XMSS.treeRoot family
+        (leaves ⟨ParameterShape.layers p shape - 1,
+          Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide)⟩ 0)
+        publicSeed
+        (Address.wotsHash
+          ⟨ParameterShape.layers p shape - 1,
+            ((Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide)).trans
+              (ParameterShape.layers_lt_256 p shape)).trans (by decide)⟩
+          0 0 0 0) := by
+  rfl
 
 /-- Exact layer-by-layer root recovery of Algorithm 13 over an abstract hypertree of Algorithm 9
 XMSS trees.
@@ -499,5 +529,114 @@ theorem htVerify_eq_true_of_validPath (family : HashFamily) {p : SecurityBytes}
     (Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide))
   rw [htop] at hadrs ⊢
   rw [hadrs]
+
+/-- Materialized `Vector` evaluator for `layerRoot`, computing each XMSS layer root once. -/
+@[noinline] def layerRootVec (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (M : WOTS.Message p) (sig : Signature p shape) (publicSeed : NBytes p)
+    (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape) :
+    (layer : ℕ) → layer < ParameterShape.layers p shape → Vector Byte p.count
+  | 0, h0 =>
+      XMSS.xmssPkFromSigVec family idxLeaf (sig ⟨0, h0⟩) M publicSeed (layerAddress idxTree 0 h0)
+  | layer + 1, hlayer =>
+      let prev := layerRootVec family M sig publicSeed idxTree idxLeaf layer
+        (Nat.lt_of_succ_lt hlayer)
+      XMSS.xmssPkFromSigVec family (layerLeafIndex idxTree idxLeaf (layer + 1))
+        (sig ⟨layer + 1, hlayer⟩) (fun i => prev[i.val]) publicSeed
+        (layerAddress idxTree (layer + 1) hlayer)
+
+/-- Materialized `Vector`-backed compiler implementation of `layerRoot`. -/
+@[expose, macro_inline] def layerRootImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (M : WOTS.Message p) (sig : Signature p shape)
+    (publicSeed : NBytes p) (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
+    (layer : ℕ) (hlayer : layer < ParameterShape.layers p shape) : NBytes p :=
+  have v := layerRootVec family M sig publicSeed idxTree idxLeaf layer hlayer
+  fun i => v[i.val]
+
+private theorem layerRootVec_get_eq (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (M : WOTS.Message p) (sig : Signature p shape)
+    (publicSeed : NBytes p) (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
+    (layer : ℕ) (hlayer : layer < ParameterShape.layers p shape) :
+    (fun i : Fin p.count =>
+      (layerRootVec family M sig publicSeed idxTree idxLeaf layer hlayer)[i.val]) =
+      layerRoot family M sig publicSeed idxTree idxLeaf layer hlayer := by
+  induction layer with
+  | zero =>
+      rw [layerRoot_zero, XMSS.xmssPkFromSig_eq_xmssPkFromSigImpl]
+      rfl
+  | succ layer ih =>
+      rw [layerRoot_succ, ← ih (Nat.lt_of_succ_lt hlayer), XMSS.xmssPkFromSig_eq_xmssPkFromSigImpl]
+      rfl
+
+/-- Proved compiler replacement of `layerRoot` by `layerRootImpl`. -/
+@[csimp] theorem layerRoot_eq_layerRootImpl : @layerRoot = @layerRootImpl := by
+  funext family p shape M sig publicSeed idxTree idxLeaf layer hlayer
+  exact (layerRootVec_get_eq family M sig publicSeed idxTree idxLeaf layer hlayer).symm
+
+/-- Materialized `Vector` evaluator for `htRoot`. -/
+@[noinline] def htRootVec (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (M : WOTS.Message p) (sig : Signature p shape) (publicSeed : NBytes p)
+    (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape) : Vector Byte p.count :=
+  layerRootVec family M sig publicSeed idxTree idxLeaf
+    (ParameterShape.layers p shape - 1)
+    (Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide))
+
+/-- Materialized `Vector`-backed compiler implementation of `htRoot`. -/
+@[expose, macro_inline] def htRootImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (M : WOTS.Message p) (sig : Signature p shape)
+    (publicSeed : NBytes p) (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape) :
+    NBytes p :=
+  have v := htRootVec family M sig publicSeed idxTree idxLeaf
+  fun i => v[i.val]
+
+/-- Proved compiler replacement of `htRoot` by `htRootImpl`. -/
+@[csimp] theorem htRoot_eq_htRootImpl : @htRoot = @htRootImpl := by
+  funext family p shape M sig publicSeed idxTree idxLeaf
+  rw [htRoot_eq, layerRoot_eq_layerRootImpl]
+  rfl
+
+/-- Materialized single-pass compiler implementation of `htVerify`, computing `htRootVec` once
+before comparing bytes against `pkRoot`. -/
+@[expose] def htVerifyImpl (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (M : WOTS.Message p) (sig : Signature p shape) (publicSeed : NBytes p)
+    (idxTree : TreeIndex p shape) (idxLeaf : XMSS.LeafIndex p shape)
+    (pkRoot : NBytes p) : Bool :=
+  let v := htRootVec family M sig publicSeed idxTree idxLeaf
+  decide ((fun i : Fin p.count => v[i.val]) = pkRoot)
+
+/-- Proved compiler replacement of `htVerify` by `htVerifyImpl`. -/
+@[csimp] theorem htVerify_eq_htVerifyImpl : @htVerify = @htVerifyImpl := by
+  funext family p shape M sig publicSeed idxTree idxLeaf pkRoot
+  rw [htVerify, htRoot_eq_htRootImpl]
+  rfl
+
+/-- Materialized `Vector` evaluator for `htTreeRoot`. -/
+@[noinline] def htTreeRootVec (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaves : Fin (ParameterShape.layers p shape) → TreeAddress →
+      XMSS.LeafIndex p shape → NBytes p)
+    (publicSeed : NBytes p) : Vector Byte p.count :=
+  XMSS.treeRootVec family
+    (leaves ⟨ParameterShape.layers p shape - 1,
+      Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide)⟩ 0)
+    publicSeed
+    (Address.wotsHash
+      ⟨ParameterShape.layers p shape - 1,
+        ((Nat.sub_lt (ParameterShape.layers_pos p shape) (by decide)).trans
+          (ParameterShape.layers_lt_256 p shape)).trans (by decide)⟩
+      0 0 0 0)
+
+/-- Materialized `Vector`-backed compiler implementation of `htTreeRoot`. -/
+@[expose, macro_inline] def htTreeRootImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape}
+    (leaves : Fin (ParameterShape.layers p shape) → TreeAddress →
+      XMSS.LeafIndex p shape → NBytes p)
+    (publicSeed : NBytes p) : NBytes p :=
+  have v := htTreeRootVec family leaves publicSeed
+  fun i => v[i.val]
+
+/-- Proved compiler replacement of `htTreeRoot` by `htTreeRootImpl`. -/
+@[csimp] theorem htTreeRoot_eq_htTreeRootImpl : @htTreeRoot = @htTreeRootImpl := by
+  funext family p shape leaves publicSeed
+  rw [htTreeRoot_eq, XMSS.treeRoot_eq_treeRootImpl]
+  rfl
 
 end Cslib.Crypto.SLHDSA.Hypertree

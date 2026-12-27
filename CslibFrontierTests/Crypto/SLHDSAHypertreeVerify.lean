@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Primitives.SLHDSA.Hypertree.Verify
+import CslibFrontier.Crypto.Primitives.SLHDSA.MessageCalls
 
 -- This test module exports no public declarations.
 set_option linter.privateModule false
@@ -262,5 +263,104 @@ example (family : HashFamily) (p : SecurityBytes) (shape : ParameterShape)
   simp only [corruptFirstByte, ↓reduceIte] at h0
   have hlt := (htTreeRoot family leaves publicSeed ⟨0, p.count_pos⟩).isLt
   omega
+
+/-! ### Ordinary-import specification equations, prefix consistency, and tree unfolding -/
+
+/-- Ordinary-import client exercising `prf_shake`, `prf_sha2`, `tL_shake`, and `tL_sha2_*`
+without `meta import`. -/
+theorem hashCalls_spec_equations_client (pkSeed16 sk16 : NBytes .bytes16)
+    (pkSeed24 : NBytes .bytes24) (pkSeed32 : NBytes .bytes32) (adrs : Address)
+    (m16 : TwoNBytes .bytes16) (m24 : TwoNBytes .bytes24) (m32 : TwoNBytes .bytes32) :
+    (f .shake pkSeed16 adrs sk16).toList =
+        Keccak.shake256 (shakeInput pkSeed16 adrs sk16) 16 ∧
+      f .sha2 pkSeed16 adrs sk16 =
+        Fin.take 16 (by decide) (SHA2.sha256 (sha256Input pkSeed16 adrs sk16)) ∧
+      (h .shake pkSeed16 adrs m16).toList =
+        Keccak.shake256 (shakeInput pkSeed16 adrs m16) 16 ∧
+      h .sha2 pkSeed16 adrs m16 =
+        Fin.take 16 (by decide) (SHA2.sha256 (sha256Input pkSeed16 adrs m16)) ∧
+      h .sha2 pkSeed24 adrs m24 =
+        Fin.take 24 (by decide) (SHA2.sha512 (sha512Input pkSeed24 adrs m24)) ∧
+      h .sha2 pkSeed32 adrs m32 =
+        Fin.take 32 (by decide) (SHA2.sha512 (sha512Input pkSeed32 adrs m32)) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [f, prf_shake, FixedBytes.toList_ofListExact]; rfl
+  · rw [f, prf_sha2]; rfl
+  · rw [h, tL_shake, FixedBytes.toList_ofListExact]; rfl
+  · rw [h, tL_sha2_bytes16]
+  · rw [h, tL_sha2_bytes24]
+  · rw [h, tL_sha2_bytes32]
+
+/-- Ordinary-import client exercising `prfMessage_*`, `hMessage_*`, `hMessage_small_eq_take_fast`,
+and `MGF1.mgf1SHA{256,512}Bytes_eq_toList` without `meta import`. -/
+theorem messageCalls_spec_equations_client (sk16 r16 pk16 root16 : NBytes .bytes16)
+    (sk24 r24 pk24 root24 : NBytes .bytes24) (sk32 r32 pk32 root32 : NBytes .bytes32)
+    (msg : List Byte) :
+    (prfMessage .shake sk16 r16 msg).toList =
+        Keccak.shake256 (shakePRFMessageInput sk16 r16 msg) 16 ∧
+      prfMessage .sha2 sk16 r16 msg =
+        Fin.take 16 (by decide) (HMAC.hmacSHA256 sk16.toList (prfMessageText r16 msg)) ∧
+      prfMessage .sha2 sk24 r24 msg =
+        Fin.take 24 (by decide) (HMAC.hmacSHA512 sk24.toList (prfMessageText r24 msg)) ∧
+      prfMessage .sha2 sk32 r32 msg =
+        Fin.take 32 (by decide) (HMAC.hmacSHA512 sk32.toList (prfMessageText r32 msg)) ∧
+      (hMessage .shake .small r16 pk16 root16 msg).toList =
+        Keccak.shake256 (hMessageDigestInput r16 pk16 root16 msg) 30 ∧
+      (hMessage .sha2 .small r16 pk16 root16 msg).toList =
+        MGF1.mgf1SHA256Bytes
+          (hMessageMGFSeed r16 pk16 (SHA2.sha256 (hMessageDigestInput r16 pk16 root16 msg))) 30 ∧
+      (hMessage .sha2 .small r24 pk24 root24 msg).toList =
+        MGF1.mgf1SHA512Bytes
+          (hMessageMGFSeed r24 pk24 (SHA2.sha512 (hMessageDigestInput r24 pk24 root24 msg))) 39 ∧
+      (hMessage .sha2 .small r32 pk32 root32 msg).toList =
+        MGF1.mgf1SHA512Bytes
+          (hMessageMGFSeed r32 pk32 (SHA2.sha512 (hMessageDigestInput r32 pk32 root32 msg))) 47 ∧
+      hMessage .sha2 .small r16 pk16 root16 msg =
+        Fin.take 30 (ParameterShape.digestBytes_small_le_fast .bytes16)
+          (hMessage .sha2 .fast r16 pk16 root16 msg) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [prfMessage_shake, FixedBytes.toList_ofListExact]; rfl
+  · exact prfMessage_sha2_bytes16 sk16 r16 msg
+  · exact prfMessage_sha2_bytes24 sk24 r24 msg
+  · exact prfMessage_sha2_bytes32 sk32 r32 msg
+  · rw [hMessage_shake, FixedBytes.toList_ofListExact]; rfl
+  · rw [hMessage_sha2_bytes16, ← MGF1.mgf1SHA256Bytes_eq_toList]; rfl
+  · rw [hMessage_sha2_bytes24, ← MGF1.mgf1SHA512Bytes_eq_toList]; rfl
+  · rw [hMessage_sha2_bytes32, ← MGF1.mgf1SHA512Bytes_eq_toList]; rfl
+  · exact hMessage_small_eq_take_fast .sha2 r16 pk16 root16 msg
+
+/-- Ordinary-import client exercising `WOTS.publicKeyInput_eq_blocksEquiv_symm`,
+`XMSS.treeNode_zero`, `XMSS.treeNode_succ`, `XMSS.siblingPath_apply`, `htRoot_eq`, and
+`htTreeRoot_eq`. -/
+theorem tree_and_hypertree_equations_client (family : HashFamily)
+    (wotsSig : WOTS.Signature .bytes16) (M : WOTS.Message .bytes16)
+    (leaf : XMSS.LeafIndex .bytes16 .fast → NBytes .bytes16)
+    (leaves : Fin (ParameterShape.layers .bytes16 .fast) → TreeAddress →
+      XMSS.LeafIndex .bytes16 .fast → NBytes .bytes16)
+    (sig : Signature .bytes16 .fast) (publicSeed : NBytes .bytes16) :
+    Cslib.BitString.block (WOTS.publicKeyInput family wotsSig M publicSeed sampleAddress) =
+        WOTS.chainEndNodes family wotsSig M publicSeed sampleAddress ∧
+      XMSS.siblingPath family leaf publicSeed sampleAddress leafFive ⟨0, by decide⟩ =
+        leaf ⟨4, by decide⟩ ∧
+      XMSS.siblingPath family leaf publicSeed sampleAddress leafFive ⟨1, by decide⟩ =
+        h family publicSeed (Address.tree 3 0x0102030405060708 1 3)
+          (FixedBytes.pairBlocks (leaf ⟨6, by decide⟩) (leaf ⟨7, by decide⟩)) ∧
+      (htVerify family M sig publicSeed idxTree43 leafFive
+          (htTreeRoot family leaves publicSeed) = true ↔
+        layerRoot family M sig publicSeed idxTree43 leafFive 21 (by decide) =
+          XMSS.treeRoot family (leaves ⟨21, by decide⟩ 0) publicSeed
+            (Address.wotsHash 21 0 0 0 0)) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [WOTS.publicKeyInput_eq_blocksEquiv_symm, Cslib.BitString.block_blocksEquiv_symm]
+  · rw [XMSS.siblingPath_apply]
+    change XMSS.treeNode family leaf publicSeed sampleAddress 0 (by decide) 4 (by decide) = _
+    exact XMSS.treeNode_zero family leaf publicSeed sampleAddress (by decide) 4 (by decide)
+  · rw [XMSS.siblingPath_apply]
+    change XMSS.treeNode family leaf publicSeed sampleAddress 1 (by decide) 3 (by decide) = _
+    rw [XMSS.treeNode_succ]
+    simp only [XMSS.treeNode_zero]
+    rfl
+  · simp only [htVerify_eq_true_iff, htRoot_eq, htTreeRoot_eq]
+    rfl
 
 end SLHDSAHypertreeVerifyTests

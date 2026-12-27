@@ -61,6 +61,9 @@ supplies no hash-call counts or machine, program-size, gate, qubit or query cost
 * `Cslib.Crypto.SLHDSA.XMSS.authenticationAddress_eq_tree`: after `k` iterations the address is
   the `TREE` address of the input layer and tree with tree height `k` and tree index
   `⌊idx / 2^k⌋`.
+* `Cslib.Crypto.SLHDSA.XMSS.treeNode_zero`, `Cslib.Crypto.SLHDSA.XMSS.treeNode_succ`,
+  `Cslib.Crypto.SLHDSA.XMSS.siblingPath_apply`: public specification equations for the abstract
+  Algorithm 9 tree and Algorithm 10 sibling path.
 * `Cslib.Crypto.SLHDSA.XMSS.authenticationNode_eq_treeNode`: climbing `k` steps of Algorithm 11
   from `leaf idx` along `siblingPath` recovers node `(k, ⌊idx / 2^k⌋)` of the abstract Algorithm 9
   tree.
@@ -179,7 +182,7 @@ def authenticationNode (family : HashFamily) {p : SecurityBytes} {shape : Parame
               (Nat.le_of_succ_le hlevels)))
 
 /-- Before the loop the node is the leaf. -/
-@[simp] theorem authenticationNode_zero (family : HashFamily) {p : SecurityBytes}
+@[simp, scoped grind =] theorem authenticationNode_zero (family : HashFamily) {p : SecurityBytes}
     {shape : ParameterShape} (idx : LeafIndex p shape)
     (authentication : Fin (ParameterShape.xmssHeight p shape) → NBytes p)
     (publicSeed : NBytes p) (address : Address) (leaf : NBytes p)
@@ -260,6 +263,45 @@ def treeNode (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
           (treeNode family leaf publicSeed address z (Nat.le_of_succ_le hz) (2 * i) (by omega))
           (treeNode family leaf publicSeed address z (Nat.le_of_succ_le hz) (2 * i + 1) hlt))
 
+/-- At height `0`, abstract Algorithm 9 node `(0, i)` is `leaf i`. -/
+@[simp, scoped grind =] theorem treeNode_zero (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (leaf : LeafIndex p shape → NBytes p)
+    (publicSeed : NBytes p) (address : Address)
+    (hz : 0 ≤ ParameterShape.xmssHeight p shape) (i : ℕ)
+    (hi : i < 2 ^ (ParameterShape.xmssHeight p shape - 0)) :
+    treeNode family leaf publicSeed address 0 hz i hi = leaf ⟨i, by simpa using hi⟩ := by
+  rfl
+
+/-- At height `z + 1`, abstract Algorithm 9 node `(z + 1, i)` hashes its left child `(z, 2i)` and
+right child `(z, 2i + 1)` under the `TREE` address with height `z + 1` and index `i`. -/
+theorem treeNode_succ (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p) (address : Address)
+    (z : ℕ) (hz : z + 1 ≤ ParameterShape.xmssHeight p shape)
+    (i : ℕ) (hi : i < 2 ^ (ParameterShape.xmssHeight p shape - (z + 1))) :
+    treeNode family leaf publicSeed address (z + 1) hz i hi =
+      h family publicSeed
+        (Address.tree address.layerAddress address.treeAddress
+          ⟨z + 1, hz.trans_lt
+            (Nat.lt_two_pow_self.trans_le (ParameterShape.two_pow_xmssHeight_le p shape))⟩
+          ⟨i, hi.trans_le ((Nat.pow_le_pow_right (by decide) (Nat.sub_le _ _)).trans
+            (ParameterShape.two_pow_xmssHeight_le p shape))⟩)
+        (FixedBytes.pairBlocks
+          (treeNode family leaf publicSeed address z (Nat.le_of_succ_le hz) (2 * i) (by
+            have hpow : 2 ^ (ParameterShape.xmssHeight p shape - z) =
+                2 * 2 ^ (ParameterShape.xmssHeight p shape - (z + 1)) := by
+              rw [← Nat.pow_succ']
+              congr 1
+              omega
+            omega))
+          (treeNode family leaf publicSeed address z (Nat.le_of_succ_le hz) (2 * i + 1) (by
+            have hpow : 2 ^ (ParameterShape.xmssHeight p shape - z) =
+                2 * 2 ^ (ParameterShape.xmssHeight p shape - (z + 1)) := by
+              rw [← Nat.pow_succ']
+              congr 1
+              omega
+            omega))) := by
+  rfl
+
 /-- The root `(h', 0)` of an abstract FIPS 205 Algorithm 9 XMSS Merkle tree over leaves `leaf`. -/
 def treeRoot (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
     (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p) (address : Address) :
@@ -298,6 +340,29 @@ def siblingPath (family : HashFamily) {p : SecurityBytes} {shape : ParameterShap
           omega
         · simp only [hqeven, ite_false]
           exact Nat.lt_of_le_of_lt (Nat.sub_le q 1) hqm)
+
+/-- Pointwise specification of `siblingPath`: entry `j` is abstract Algorithm 9 node `(j, q + 1)`
+when `q = ⌊idx / 2^j⌋` is even and `(j, q - 1)` when `q` is odd. -/
+theorem siblingPath_apply (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p) (address : Address)
+    (idx : LeafIndex p shape) (j : Fin (ParameterShape.xmssHeight p shape)) :
+    siblingPath family leaf publicSeed address idx j =
+      treeNode family leaf publicSeed address j.val (Nat.le_of_lt j.isLt)
+        (if idx.val / 2 ^ j.val % 2 = 0 then idx.val / 2 ^ j.val + 1
+          else idx.val / 2 ^ j.val - 1) (by
+          have hq : idx.val / 2 ^ j.val < 2 ^ (ParameterShape.xmssHeight p shape - j.val) := by
+            rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), ← Nat.pow_add,
+              Nat.sub_add_cancel (Nat.le_of_lt j.isLt)]
+            exact idx.isLt
+          rcases dvd_pow_self 2 (Nat.sub_ne_zero_of_lt j.isLt) with ⟨m, hm⟩
+          have hqm : idx.val / 2 ^ j.val < 2 * m := hm ▸ hq
+          rw [hm]
+          by_cases hqeven : idx.val / 2 ^ j.val % 2 = 0
+          · simp only [hqeven, ite_true]
+            omega
+          · simp only [hqeven, ite_false]
+            exact Nat.lt_of_le_of_lt (Nat.sub_le _ 1) hqm) := by
+  rfl
 
 private theorem treeNode_congr_index (family : HashFamily) {p : SecurityBytes}
     {shape : ParameterShape} (leaf : LeafIndex p shape → NBytes p)
@@ -361,5 +426,228 @@ theorem xmssPkFromSig_eq_treeRoot (family : HashFamily) {p : SecurityBytes}
       treeRoot family leaf publicSeed address := by
   rw [xmssPkFromSig_eq, hleaf, hauth, authenticationNode_eq_treeNode]
   exact treeNode_congr_index family leaf publicSeed address _ _ _ (Nat.div_eq_of_lt idx.isLt)
+
+/-- Materialized `Vector` evaluator for `authenticationNode`, executing one `H` call per level. -/
+@[noinline] def authenticationNodeVec (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (idx : LeafIndex p shape)
+    (authentication : Fin (ParameterShape.xmssHeight p shape) → NBytes p)
+    (publicSeed : NBytes p) (address : Address) (leaf : NBytes p) :
+    (levels : ℕ) → levels ≤ ParameterShape.xmssHeight p shape → Vector Byte p.count
+  | 0, _ => Vector.ofFn leaf
+  | levels + 1, hlevels =>
+      let prev := authenticationNodeVec family idx authentication publicSeed address leaf levels
+        (Nat.le_of_succ_le hlevels)
+      let prevFn : NBytes p := fun i => prev[i.val]
+      let authNode := Vector.ofFn (authentication ⟨levels, hlevels⟩)
+      let authFn : NBytes p := fun i => authNode[i.val]
+      tLVec family 2 publicSeed (authenticationAddress address idx (levels + 1) hlevels)
+        (if idx.val / 2 ^ levels % 2 = 0 then
+          FixedBytes.pairBlocks prevFn authFn
+        else
+          FixedBytes.pairBlocks authFn prevFn)
+
+/-- Materialized `Vector`-backed compiler implementation of `authenticationNode`. -/
+@[expose, macro_inline] def authenticationNodeImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (idx : LeafIndex p shape)
+    (authentication : Fin (ParameterShape.xmssHeight p shape) → NBytes p)
+    (publicSeed : NBytes p) (address : Address) (leaf : NBytes p)
+    (levels : ℕ) (hlevels : levels ≤ ParameterShape.xmssHeight p shape) : NBytes p :=
+  have v := authenticationNodeVec family idx authentication publicSeed address leaf levels hlevels
+  fun i => v[i.val]
+
+private theorem authenticationNodeVec_get_eq (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (idx : LeafIndex p shape)
+    (authentication : Fin (ParameterShape.xmssHeight p shape) → NBytes p)
+    (publicSeed : NBytes p) (address : Address) (leaf : NBytes p) (levels : ℕ)
+    (hlevels : levels ≤ ParameterShape.xmssHeight p shape) :
+    (fun i : Fin p.count =>
+      (authenticationNodeVec family idx authentication publicSeed address leaf
+        levels hlevels)[i.val]) =
+      authenticationNode family idx authentication publicSeed address leaf levels hlevels := by
+  induction levels with
+  | zero =>
+      funext i
+      simp [authenticationNodeVec]
+  | succ levels ih =>
+      rw [authenticationNode_succ, ← ih (Nat.le_of_succ_le hlevels)]
+      have hauth : (fun i : Fin p.count =>
+          (Vector.ofFn (authentication ⟨levels, hlevels⟩))[i.val]) =
+          authentication ⟨levels, hlevels⟩ := funext fun i => by simp
+      have hh := congrFun (congrFun (congrFun (congrFun (congrFun h_eq_hImpl family) p)
+        publicSeed) (authenticationAddress address idx (levels + 1) hlevels))
+        (if idx.val / 2 ^ levels % 2 = 0 then
+          FixedBytes.pairBlocks
+            (fun i : Fin p.count =>
+              (authenticationNodeVec family idx authentication publicSeed address leaf
+                levels (Nat.le_of_succ_le hlevels))[i.val])
+            (authentication ⟨levels, hlevels⟩)
+        else
+          FixedBytes.pairBlocks (authentication ⟨levels, hlevels⟩)
+            (fun i : Fin p.count =>
+              (authenticationNodeVec family idx authentication publicSeed address leaf
+                levels (Nat.le_of_succ_le hlevels))[i.val]))
+      simpa only [authenticationNodeVec, hauth, hImpl] using hh.symm
+
+/-- Proved compiler replacement of `authenticationNode` by `authenticationNodeImpl`. -/
+@[csimp] theorem authenticationNode_eq_authenticationNodeImpl :
+    @authenticationNode = @authenticationNodeImpl := by
+  funext family p shape idx authentication publicSeed address leaf levels hlevels
+  exact (authenticationNodeVec_get_eq family idx authentication publicSeed address leaf
+    levels hlevels).symm
+
+/-- Materialized `Vector` evaluator for `xmssPkFromSig`, running WOTS+ reconstruction and each
+authentication-path level once. -/
+@[noinline] def xmssPkFromSigVec (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (idx : LeafIndex p shape) (sig : Signature p shape)
+    (M : WOTS.Message p) (publicSeed : NBytes p) (address : Address) : Vector Byte p.count :=
+  let leafVec := WOTS.wotsPkFromSigVec family sig.wots M publicSeed
+    ((address.setTypeAndClear .wotsHash).setKeyPairAddress
+      (idx.castLE (ParameterShape.two_pow_xmssHeight_le p shape)))
+  authenticationNodeVec family idx sig.authentication publicSeed address
+    (fun i => leafVec[i.val]) (ParameterShape.xmssHeight p shape) (Nat.le_refl _)
+
+/-- Materialized `Vector`-backed compiler implementation of `xmssPkFromSig`. -/
+@[expose, macro_inline] def xmssPkFromSigImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (idx : LeafIndex p shape) (sig : Signature p shape)
+    (M : WOTS.Message p) (publicSeed : NBytes p) (address : Address) : NBytes p :=
+  have v := xmssPkFromSigVec family idx sig M publicSeed address
+  fun i => v[i.val]
+
+/-- Proved compiler replacement of `xmssPkFromSig` by `xmssPkFromSigImpl`. -/
+@[csimp] theorem xmssPkFromSig_eq_xmssPkFromSigImpl : @xmssPkFromSig = @xmssPkFromSigImpl := by
+  funext family p shape idx sig M publicSeed address
+  rw [xmssPkFromSig_eq, WOTS.wotsPkFromSig_eq_wotsPkFromSigImpl,
+    authenticationNode_eq_authenticationNodeImpl]
+  rfl
+
+/-- Materialized `Vector` evaluator for `treeNode`, computing each subtree node once. -/
+@[noinline] def treeNodeVec (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p) (address : Address) :
+    (z : ℕ) → (hz : z ≤ ParameterShape.xmssHeight p shape) →
+    (i : ℕ) → (hi : i < 2 ^ (ParameterShape.xmssHeight p shape - z)) → Vector Byte p.count
+  | 0, _, i, hi => Vector.ofFn (leaf ⟨i, by simpa using hi⟩)
+  | z + 1, hz, i, hi =>
+      have hpow : 2 ^ (ParameterShape.xmssHeight p shape - z) =
+          2 * 2 ^ (ParameterShape.xmssHeight p shape - (z + 1)) := by
+        rw [← Nat.pow_succ']
+        congr 1
+        omega
+      have hlt : 2 * i + 1 < 2 ^ (ParameterShape.xmssHeight p shape - z) := by omega
+      let left := treeNodeVec family leaf publicSeed address z (Nat.le_of_succ_le hz)
+        (2 * i) (by omega)
+      let right := treeNodeVec family leaf publicSeed address z (Nat.le_of_succ_le hz)
+        (2 * i + 1) hlt
+      tLVec family 2 publicSeed
+        (Address.tree address.layerAddress address.treeAddress
+          ⟨z + 1, hz.trans_lt
+            (Nat.lt_two_pow_self.trans_le (ParameterShape.two_pow_xmssHeight_le p shape))⟩
+          ⟨i, hi.trans_le ((Nat.pow_le_pow_right (by decide) (Nat.sub_le _ _)).trans
+            (ParameterShape.two_pow_xmssHeight_le p shape))⟩)
+        (FixedBytes.pairBlocks (fun j => left[j.val]) (fun j => right[j.val]))
+
+/-- Materialized `Vector`-backed compiler implementation of `treeNode`. -/
+@[expose, macro_inline] def treeNodeImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p)
+    (address : Address) (z : ℕ) (hz : z ≤ ParameterShape.xmssHeight p shape)
+    (i : ℕ) (hi : i < 2 ^ (ParameterShape.xmssHeight p shape - z)) : NBytes p :=
+  have v := treeNodeVec family leaf publicSeed address z hz i hi
+  fun j => v[j.val]
+
+private theorem treeNodeVec_get_eq (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p)
+    (address : Address) (z : ℕ) (hz : z ≤ ParameterShape.xmssHeight p shape)
+    (i : ℕ) (hi : i < 2 ^ (ParameterShape.xmssHeight p shape - z)) :
+    (fun j : Fin p.count => (treeNodeVec family leaf publicSeed address z hz i hi)[j.val]) =
+      treeNode family leaf publicSeed address z hz i hi := by
+  induction z generalizing i with
+  | zero =>
+      funext j
+      simp [treeNodeVec]
+  | succ z ih =>
+      have hpow : 2 ^ (ParameterShape.xmssHeight p shape - z) =
+          2 * 2 ^ (ParameterShape.xmssHeight p shape - (z + 1)) := by
+        rw [← Nat.pow_succ']
+        congr 1
+        omega
+      have hlt0 : 2 * i < 2 ^ (ParameterShape.xmssHeight p shape - z) := by omega
+      have hlt1 : 2 * i + 1 < 2 ^ (ParameterShape.xmssHeight p shape - z) := by omega
+      rw [treeNode_succ, ← ih (Nat.le_of_succ_le hz) (2 * i) hlt0,
+        ← ih (Nat.le_of_succ_le hz) (2 * i + 1) hlt1]
+      have hh := congrFun (congrFun (congrFun (congrFun (congrFun h_eq_hImpl family) p)
+        publicSeed) (Address.tree address.layerAddress address.treeAddress
+          ⟨z + 1, hz.trans_lt
+            (Nat.lt_two_pow_self.trans_le (ParameterShape.two_pow_xmssHeight_le p shape))⟩
+          ⟨i, hi.trans_le ((Nat.pow_le_pow_right (by decide) (Nat.sub_le _ _)).trans
+            (ParameterShape.two_pow_xmssHeight_le p shape))⟩))
+        (FixedBytes.pairBlocks
+          (fun j : Fin p.count => (treeNodeVec family leaf publicSeed address z
+            (Nat.le_of_succ_le hz) (2 * i) hlt0)[j.val])
+          (fun j : Fin p.count => (treeNodeVec family leaf publicSeed address z
+            (Nat.le_of_succ_le hz) (2 * i + 1) hlt1)[j.val]))
+      simpa only [treeNodeVec, hImpl] using hh.symm
+
+/-- Proved compiler replacement of `treeNode` by `treeNodeImpl`. -/
+@[csimp] theorem treeNode_eq_treeNodeImpl : @treeNode = @treeNodeImpl := by
+  funext family p shape leaf publicSeed address z hz i hi
+  exact (treeNodeVec_get_eq family leaf publicSeed address z hz i hi).symm
+
+/-- Materialized `Vector` evaluator for `treeRoot`. -/
+@[noinline] def treeRootVec (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p) (address : Address) :
+    Vector Byte p.count :=
+  treeNodeVec family leaf publicSeed address (ParameterShape.xmssHeight p shape) (Nat.le_refl _) 0
+    (by simp)
+
+/-- Materialized `Vector`-backed compiler implementation of `treeRoot`. -/
+@[expose, macro_inline] def treeRootImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p)
+    (address : Address) : NBytes p :=
+  have v := treeRootVec family leaf publicSeed address
+  fun i => v[i.val]
+
+/-- Proved compiler replacement of `treeRoot` by `treeRootImpl`. -/
+@[csimp] theorem treeRoot_eq_treeRootImpl : @treeRoot = @treeRootImpl := by
+  funext family p shape leaf publicSeed address
+  rw [treeRoot_eq, treeNode_eq_treeNodeImpl]
+  rfl
+
+/-- Materialized `Vector` evaluator for `siblingPath`, computing every sibling node once. -/
+@[noinline] def siblingPathVec (family : HashFamily) {p : SecurityBytes} {shape : ParameterShape}
+    (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p) (address : Address)
+    (idx : LeafIndex p shape) :
+    Vector (Vector Byte p.count) (ParameterShape.xmssHeight p shape) :=
+  Vector.ofFn fun j =>
+    let q := idx.val / 2 ^ j.val
+    have hq : q < 2 ^ (ParameterShape.xmssHeight p shape - j.val) := by
+      rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), ← Nat.pow_add,
+        Nat.sub_add_cancel (Nat.le_of_lt j.isLt)]
+      exact idx.isLt
+    have heven : 2 ∣ 2 ^ (ParameterShape.xmssHeight p shape - j.val) :=
+      dvd_pow_self 2 (Nat.sub_ne_zero_of_lt j.isLt)
+    treeNodeVec family leaf publicSeed address j.val (Nat.le_of_lt j.isLt)
+      (if q % 2 = 0 then q + 1 else q - 1) (by
+        rcases heven with ⟨m, hm⟩
+        have hqm : q < 2 * m := hm ▸ hq
+        rw [hm]
+        by_cases hqeven : q % 2 = 0
+        · simp only [hqeven, ite_true]
+          omega
+        · simp only [hqeven, ite_false]
+          exact Nat.lt_of_le_of_lt (Nat.sub_le q 1) hqm)
+
+/-- Materialized `Vector`-backed compiler implementation of `siblingPath`. -/
+@[expose, macro_inline] def siblingPathImpl (family : HashFamily) {p : SecurityBytes}
+    {shape : ParameterShape} (leaf : LeafIndex p shape → NBytes p) (publicSeed : NBytes p)
+    (address : Address) (idx : LeafIndex p shape) :
+    Fin (ParameterShape.xmssHeight p shape) → NBytes p :=
+  have v := siblingPathVec family leaf publicSeed address idx
+  fun j i => v[j.val][i.val]
+
+/-- Proved compiler replacement of `siblingPath` by `siblingPathImpl`. -/
+@[csimp] theorem siblingPath_eq_siblingPathImpl : @siblingPath = @siblingPathImpl := by
+  funext family p shape leaf publicSeed address idx j
+  rw [siblingPath_apply, treeNode_eq_treeNodeImpl]
+  funext i
+  simp [siblingPathImpl, siblingPathVec, treeNodeImpl]
 
 end Cslib.Crypto.SLHDSA.XMSS

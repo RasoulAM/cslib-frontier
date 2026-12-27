@@ -34,7 +34,6 @@ instantiations, or a security theorem.
 ## Main definitions
 
 * `Cslib.Crypto.SLHDSA.base2b`: Algorithm 4 on byte strings.
-* `Cslib.Crypto.SLHDSA.SecurityBytes`: the three standard values of `n`.
 * `Cslib.Crypto.SLHDSA.WOTS.Digit`: one base-16 WOTS+ digit.
 * `Cslib.Crypto.SLHDSA.WOTS.messageDigits`: the `len1` message digits.
 * `Cslib.Crypto.SLHDSA.WOTS.checksum`: the complement checksum.
@@ -89,8 +88,8 @@ theorem length_base2b_chunk (X : List Byte) (b outLen : ℕ) (h : Base2bInput X 
   rw [List.length_take, List.length_drop, length_bytesToBitsBE, Nat.min_eq_left]; omega
 
 /-- Algorithm 4 reads the unsigned value of the `i`-th consecutive `b`-bit chunk. -/
-@[simp] theorem base2b_val (X : List Byte) (b outLen : ℕ) (h : Base2bInput X b outLen)
-    (i : Fin outLen) :
+@[simp, scoped grind =] theorem base2b_val (X : List Byte) (b outLen : ℕ)
+    (h : Base2bInput X b outLen) (i : Fin outLen) :
     (base2b X b outLen h i).val =
       binaryValue (((bytesToBitsBE X).drop (i.val * b)).take b) :=
   rfl
@@ -99,6 +98,8 @@ theorem length_base2b_chunk (X : List Byte) (b outLen : ℕ) (h : Base2bInput X 
 theorem base2b_lt (X : List Byte) (b outLen : ℕ) (h : Base2bInput X b outLen)
     (i : Fin outLen) : (base2b X b outLen h i).val < 2 ^ b :=
   (base2b X b outLen h i).isLt
+
+scoped grind_pattern base2b_lt => (base2b X b outLen h i).val
 
 namespace WOTS
 
@@ -123,6 +124,8 @@ abbrev len (p : SecurityBytes) : ℕ := len1 p + len2
 /-- Every standardized WOTS+ signature and public-key package has at most 67 blocks. -/
 theorem len_le_67 (p : SecurityBytes) : len p ≤ 67 := by
   cases p <;> decide
+
+scoped grind_pattern len_le_67 => len p
 
 /-- An `n`-byte message consumed by WOTS+. -/
 abbrev Message (p : SecurityBytes) := Fin p.count → Byte
@@ -157,6 +160,8 @@ theorem checksum_lt {p : SecurityBytes} (M : Message p) : checksum M < 2 ^ (len2
     _ < 2 ^ (len2 * lgW) := by
       norm_num [len1, w, len2, lgW] at *
       omega
+
+scoped grind_pattern checksum_lt => checksum M
 
 /-- The checksum exactly complements the message digits to the maximum base-16 digit sum. -/
 theorem message_sum_add_checksum {p : SecurityBytes} (M : Message p) :
@@ -212,12 +217,14 @@ def digits {p : SecurityBytes} (M : Message p) : Fin (len p) → Digit :=
   Fin.append (messageDigits M) (checksumDigits M)
 
 /-- The message prefix of `digits` is exactly `messageDigits`. -/
-@[simp] theorem digits_castAdd {p : SecurityBytes} (M : Message p) (i : Fin (len1 p)) :
+@[simp, scoped grind =] theorem digits_castAdd {p : SecurityBytes} (M : Message p)
+    (i : Fin (len1 p)) :
     digits M (Fin.castAdd len2 i) = messageDigits M i :=
   Fin.append_left _ _ _
 
 /-- The checksum suffix of `digits` is exactly `checksumDigits`. -/
-@[simp] theorem digits_natAdd {p : SecurityBytes} (M : Message p) (i : Fin len2) :
+@[simp, scoped grind =] theorem digits_natAdd {p : SecurityBytes} (M : Message p)
+    (i : Fin len2) :
     digits M (Fin.natAdd (len1 p) i) = checksumDigits M i :=
   Fin.append_right _ _ _
 
