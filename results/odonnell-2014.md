@@ -6,7 +6,7 @@ Printed page numbers in the arXiv edition coincide identically with PDF page num
 
 ## Coverage summary
 
-Following the project's statement fidelity rules ([policy/statements.md](../policy/statements.md)), algorithmic theorems that certify sample or query complexity without a certified Word-RAM or multi-tape Turing machine running time (e.g., Chapter 3 learning algorithms, Chapter 6 deterministic estimators, Theorem 11.72 Goemans–Williamson SDP solver) are classified as **Partial**, as are uniform-cube or `p`-biased specializations of general finite product-space results (Chapters 8 and 10). Source defects corrected in formalization (Exercise 3.13 missing nonemptiness; Exercise 3.35(b) middle-level cutoff in even dimensions; Exercise 3.40(b) inverse accuracy as in part (a); Theorem 5.35 missing dummy-variable closure; Proposition 6.7(2) missing `0 ≤ ε`; Proposition 7.46 missing nonnegative maximum; Remark 10.3 `ρ < 1` avoiding division by zero at `ρ = 1`) are marked **Covered (source corrected)**. Theorem 4.24 has the same status because every width-zero DNF has spectral norm one and violates the printed bound for `k ≥ 1`. The formalization requires a positive width bound.
+Following the project's statement fidelity rules ([policy/statements.md](../policy/statements.md)), algorithmic theorems that certify sample or query complexity without a certified Word-RAM or multi-tape Turing machine running time (e.g., Chapter 3 learning algorithms, Chapter 6 deterministic estimators, Theorem 11.72 Goemans–Williamson SDP solver) are classified as **Partial**, as are uniform-cube or `p`-biased specializations of general finite product-space results (Chapters 8 and 10). Source defects corrected in formalization (Exercise 3.13 missing nonemptiness; Exercise 3.35(b) middle-level cutoff in even dimensions; Exercise 3.40(b) inverse accuracy as in part (a); Exercise 4.17(a) initially empty clauses under the library convention; Theorem 5.35 missing dummy-variable closure; Proposition 6.7(2) missing `0 ≤ ε`; Proposition 7.46 missing nonnegative maximum; Remark 10.3 `ρ < 1` avoiding division by zero at `ρ = 1`) are marked **Covered (source corrected)**. Theorem 4.24 has the same status because every width-zero DNF has spectral norm one and violates the printed bound for `k ≥ 1`. The formalization requires a positive width bound.
 
 ### Coverage breakdown by kind
 
@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 162 | 5 | 52 | 0 | 81 | **55.7%** | 54.0% |
 | Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 113 | 3 | 28 | 0 | 181 | **35.7%** | 26.4% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **407** | **8** | **114** | **0** | **298** | **50.2%** | **39.9%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 113 | 4 | 28 | 0 | 180 | **36.0%** | 26.6% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **407** | **9** | **114** | **0** | **297** | **50.3%** | **40.0%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 43 | 1 | 0 | 2 | **95.7%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 43 | 2 | 0 | 1 | **97.8%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **44 covered** (95.7% of formalizable; 43 direct, 1 source corrected), 0 partial, 2 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **45 covered** (97.8% of formalizable; 43 direct, 2 source corrected), 0 partial, 1 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -397,7 +397,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **44 covered** (95.7% of fo
 | Ex. 4.14, CNF size lower bound w^s for Tribes_{w,s} | Exercise | 109 | **Covered.** `CNF.isLeast_length_of_eval_eq_tribes` in [Propositional/Tribes.lean](../CslibFrontier/Logics/Propositional/Tribes.lean) gives the exact minimum of `w^s` clauses, using one false input per choice of a variable in each tribe and a matching positive CNF. |
 | Ex. 4.15, Tribes_n is Ω(1)-far from every (3/4)n-junta | Exercise | 109 | **Covered.** `Cslib.BitString.one_div_256_le_hammingDist_tribes_div` in [TribesJunta.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesJunta.lean) proves distance at least `1/256` from every `(3/4)n`-junta. |
 | Ex. 4.16, Transitive-symmetric function with Var ≥ Ω(1) has I[f] ≥ Ω(log n) | Exercise | 109 | **Covered.** `expect_sub_expect_sq_mul_log_card_div_le_totalInfluence` in [BalancedInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/BalancedInfluence.lean) combines KKL and equality of the coordinate influences to give `I[f] ≥ Var[f] ln(n)/4`. |
-| Ex. 4.17, Sharp total influence bound I[f] ≤ w for width-w CNF/DNF | Exercise | 109 | **Not located.** Decision-tree / permutation argument proving `I[f] ≤ w` is not located. |
+| Ex. 4.17, Sharp total influence bound I[f] ≤ w for width-w CNF/DNF | Exercise | 109 | **Covered (source corrected).** [CNF/Seed.lean](../CslibFrontier/Logics/Propositional/CNF/Seed.lean) proves (a–d) for the graph of the procedure. For (a), `IsSeedOutput.eval_iff` gives the precise condition that no clause is initially empty. `empty_clause_seedOutput` exhibits the exception. The uniform seed and order give `seedProb_eq`, `two_rpow_le_seedProb_mul` and `one_div_le_forced_fraction`. [CNF/SharpInfluence.lean](../CslibFrontier/Logics/Propositional/CNF/SharpInfluence.lean) proves (e), `Cslib.BitString.totalInfluence_cnf_le_width` and its DNF dual, without this extra condition. |
 | Ex. 4.18, Random monotone DNF and non-existence of small DNFs | Exercise | 109 | **Not located.** Random monotone DNF construction is not located. |
 | Ex. 4.19, Baby Switching Lemma with constant 3 | Exercise | 110 | **Covered.** `existsUnique_firstTerm_update` in [DecisionTree/Switching.lean](../CslibFrontier/Computability/DecisionTree/Switching.lean) gives the unique fixing for any free variable of the first surviving term. [DecisionTree/BabySwitching.lean](../CslibFrontier/Computability/DecisionTree/BabySwitching.lean) bounds the fiber by the width and uses `rpWeight_eq_mul_update_some` to obtain `3δw`. |
 | Ex. 4.20, Prove Theorem 4.30 via (d, w, s')-circuits | Exercise | 110 | **Not reusable.** Proof-completion exercise duplicating Theorem 4.30 with no separate reusable statement. |

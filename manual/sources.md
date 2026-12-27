@@ -10697,7 +10697,19 @@ Summing the increments of the exponential moment gives an upper bound of `3/2`, 
 For Theorem 4.25, take `k = 68 w max(4,⌈log₂(4/ε)⌉) - 1`.
 Theorem 4.22 controls the degree tail by half the error, and Exercise 3.16 applied to the low-degree part accounts for the other half.
 The cardinality bound `(9/2) (20 w)^(2k) / ε` is `w^O(w log(1/ε))` for `w ≥ 2` and `0 < ε ≤ 1/2`.
-§4.5, pp. 103–107, Definitions 4.26–4.27, the LMN Theorem, Theorem 4.30 and Corollary 4.32.
+§4.6, p. 109, Exercise 4.17 asks for the sharp bound on total influence in terms of CNF width.
+[CNF/Seed](../CslibFrontier/Logics/Propositional/CNF/Seed.lean) describes the execution in order of increasing permutation rank, using the inverse of the book’s permutation.
+A residual clause demands a value if the other literals have already become false, counting identical copies once.
+Conflicting demands abort the run, and a coordinate with no demand uses its seed bit.
+For (a), the last variable of each nonempty clause ensures its satisfaction on any non-aborting trace.
+An initially empty clause gives a counterexample under the library convention, since it demands nothing and is always false.
+For (b–d), a solution with `m` forced coordinates in a given order has `2^m` seeds out of `2^n`.
+The arithmetic-geometric mean inequality gives the lower bound `2^(E[m]−n)` on its output probability.
+[CNF/Coding](../CslibFrontier/Logics/Propositional/CNF/Coding.lean) counts the orders in which a sensitive variable is last among the variables of a critical clause, a fraction at least `1/w`.
+For (e), [CNF/SharpInfluence](../CslibFrontier/Logics/Propositional/CNF/SharpInfluence.lean) uses `2m ≤ 2^m` for integer `m ≥ 0` and the disjointness of seed sets for different solutions.
+Counting both orientations of each boundary edge gives `I[f] ≤ w`, including width zero and initially empty clauses.
+Complementing the output gives the same bound for DNFs.
+§4.5, pp. 103–107, Definitions 4.26–4.27, the LMN Theorem, Theorems 4.30–4.31 and Corollary 4.32.
 The AND/OR gate count of a layered circuit of size `s` is `M = s + 1` including the output, with negations of input literals free.
 Its AND/OR depth is at most the number of layers above the literals.
 The bounds below hold for general unbounded circuits with these resources, without requiring alternation or layering.
