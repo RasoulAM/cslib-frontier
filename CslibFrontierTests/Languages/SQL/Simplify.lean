@@ -12,9 +12,8 @@ public import CslibFrontierTests.Languages.SQL.QueryLaws
 /-! Checked runs of the SQL simplifier on the schema and instance of `CslibFrontierTests.SQL.Query`,
 through ordinary imports: what it rewrites, what it refuses to rewrite when a guard fails (with a
 checked counterexample showing that the guard is needed), and the certificate carrying a fact from
-a simplified expression or query back to the original. Simplified expressions and queries are
-compared by `rfl`: the simplifier builds a simplified `SELECT` list with `FinVec.map`, so that of a
-literal `![…]` list is again a literal list. -/
+a simplified expression or query back to the original. Simplified expressions are compared by `rfl`;
+vector-backed `SELECT` lists are compared pointwise via `decide`. -/
 
 public section
 
@@ -130,7 +129,9 @@ abbrev pushQ : Query S 4 :=
 -- moves into it, then through the derived table, where it becomes `name = 'ann'` on `emp`.
 example : pushQ.simplify =
     join (binary (.cmp .eq) (col 0) (col 2)) (project ![col 1, col 0] (select isAnn emp)) dept :=
-  rfl
+  congrArg (fun es => join (binary (.cmp .eq) (col 0) (col 2))
+      (project es (select isAnn emp)) dept)
+    (funext (by decide))
 
 -- The certificate transports results: on the test instance, as on every conforming one, the
 -- original query returns what the simplified one does.
@@ -168,10 +169,12 @@ example : (select (isAnn.rename (Fin.castAdd 2)) (distinct empDept)).simplify =
 example : (project ![col 1, col 0] (project ![col 1, col 0] emp)).simplify = emp := rfl
 example :
     (project ![binary (.arith .mul) (col 0) (int 2)] (project ![col 1, col 0] emp)).simplify =
-      project ![binary (.arith .mul) (col 1) (int 2)] emp := rfl
+      project ![binary (.arith .mul) (col 1) (int 2)] emp :=
+  congrArg (project · emp) (funext (by decide))
 example : (project ![binary (.arith .add) (col 1) (int 0)]
       (project ![col 1, col 0] (project ![col 1, col 0] emp))).simplify =
-    project ![col 1] emp := rfl
+    project ![col 1] emp :=
+  congrArg (project · emp) (funext (by decide))
 
 /-! ### Refusals at the query level -/
 
@@ -190,7 +193,8 @@ example : (select divZeroEq (select isAnn emp)).simplify = select divZeroEq (sel
 -- An unsafe inner projection does not fuse: the outer one ignores it, so fusion would drop the
 -- division.
 example : (project ![int 1] (project ![divZeroEq] emp)).simplify =
-    project ![int 1] (project ![divZeroEq] emp) := rfl
+    project ![int 1] (project ![divZeroEq] emp) :=
+  congrArg₂ project (funext (by decide)) (congrArg (project · emp) (funext (by decide)))
 
 /-- `SELECT name + 1, dept FROM emp`, a type error. -/
 abbrev badProj : Query S 2 := project ![binary (.arith .add) (col 0) (int 1), col 1] emp
@@ -200,9 +204,13 @@ abbrev badProj : Query S 2 := project ![binary (.arith .add) (col 0) (int 1), co
 example : badProj.typeOf = none := rfl
 example : (project ![col 1, binary (.arith .add) (int 1) (int 1)]
       (project ![col 1, col 0] badProj)).simplify =
-    project ![col 1, binary (.arith .add) (int 1) (int 1)] (project ![col 1, col 0] badProj) := rfl
+    project ![col 1, binary (.arith .add) (int 1) (int 1)] (project ![col 1, col 0] badProj) :=
+  congrArg (fun q => project ![col 1, binary (.arith .add) (int 1) (int 1)]
+      (project ![col 1, col 0] q))
+    (congrArg (project · emp) (funext (by decide)))
 example : (project (fun _ : Fin 1 => col 1) badProj).simplify =
-    project (fun _ => col 1) badProj := rfl
+    project (fun _ => col 1) badProj :=
+  congrArg (project (fun _ => col 1)) (congrArg (project · emp) (funext (by decide)))
 
 /-! ### Transporting a fact across the certificate -/
 
@@ -226,5 +234,93 @@ example : caseQ.simplify = select isAnn emp := rfl
 example : ¬caseQ.IsSafe := by decide
 example (D' : Database S) (hD' : D'.Conforms) : ∃ rs, caseQ.eval D' = .ok rs :=
   exists_eval_eq_ok_of_isSafe_simplify (by decide) hD'
+
+/-! ### Scaling regressions and observational error equivalence -/
+
+-- A 32-column `SELECT` simplifies and reads its last column in linear time (whereas `FinVec.map`
+-- built a nested `Fin.cons` chain with `O(2^k)` lookup cost).
+example :
+    let q : Query S 32 :=
+      project (fun i : Fin 32 => binary (.arith .add) (binary (.arith .add) (col 1) (int 0))
+        (int i.val)) (select isAnn emp)
+    (match q.simplify with
+     | project es (select p (table t)) =>
+       match t with
+       | T.emp =>
+         decide (p = isAnn ∧ es 0 = col 1 ∧
+           es ⟨31, by omega⟩ = binary (.arith .add) (col 1) (int 31))
+       | _ => false
+     | _ => false) = true :=
+  rfl
+
+example :
+    let q : Query S 32 :=
+      project (fun i : Fin 32 => binary (.arith .add) (col 1) (int i.val)) (select isAnn emp)
+    (q.simplify.eval D).toOption.map (fun rs => rs.map fun r => (r 0, r ⟨31, by omega⟩)) =
+      some [(some (.int 1), some (.int 32)), (some (.int 1), some (.int 32))] := by
+  decide
+
+-- Single-use non-atomic expressions still fuse and push through projections.
+example :
+    (project ![binary (.arith .add) (col 0) (int 1)]
+      (project ![binary (.arith .mul) (col 1) (int 2)] emp)).simplify =
+    project ![binary (.arith .add) (binary (.arith .mul) (col 1) (int 2)) (int 1)] emp :=
+  congrArg (project · emp) (funext (by decide))
+
+example :
+    (select (binary (.cmp .eq) (col 0) (int 2))
+      (project ![binary (.arith .mul) (col 1) (int 2)] emp)).simplify =
+    project ![binary (.arith .mul) (col 1) (int 2)]
+      (select (binary (.cmp .eq) (binary (.arith .mul) (col 1) (int 2)) (int 2)) emp) :=
+  congrArg (project · _) (funext (by decide))
+
+-- Duplicating a non-atomic inner expression across multiple outer columns blocks fusion.
+example :
+    (project ![col 0, col 0] (project ![binary (.arith .add) (col 1) (int 1)] emp)).simplify =
+    project ![col 0, col 0] (project ![binary (.arith .add) (col 1) (int 1)] emp) :=
+  congrArg₂ project (funext (by decide)) (congrArg (project · emp) (funext (by decide)))
+
+private def exprSize {n : ℕ} : Expr n → ℕ
+  | lit _ | null _ | col _ => 1
+  | unary _ e => 1 + exprSize e
+  | binary _ e₁ e₂ => 1 + exprSize e₁ + exprSize e₂
+  | inList e _ => 1 + exprSize e
+  | caseWhen c a b => 1 + exprSize c + exprSize a + exprSize b
+
+private def querySize : {n : ℕ} → Query S n → ℕ
+  | _, table _ => 1
+  | _, select p q => 1 + exprSize p + querySize q
+  | _, project (k := k) es q =>
+    1 + Fin.foldr k (fun i acc => exprSize (es i) + acc) 0 + querySize q
+  | _, join θ q₁ q₂ => 1 + exprSize θ + querySize q₁ + querySize q₂
+  | _, unionAll q₁ q₂ => 1 + querySize q₁ + querySize q₂
+  | _, distinct q => 1 + querySize q
+
+private def stackDoubleDistinctProj : ℕ → Query S 1 → Query S 1
+  | 0, q => q
+  | d + 1, q =>
+    distinct (project (fun _ : Fin 1 => binary (.arith .add) (col 0) (col 0))
+      (stackDoubleDistinctProj d q))
+
+-- A 30-deep stack of `SELECT col 0 + col 0` does not blow up under `fuseProject`.
+example : querySize (stackDoubleProj 30 (project ![col 0] empty)).simplify = 121 := by decide
+
+-- Alternating `project`/`distinct` with a top `select` does not blow up under `pushSelect`.
+example :
+    querySize (select (binary (.cmp .eq) (col 0) (int 0))
+      (stackDoubleDistinctProj 30 (project ![col 0] empty))).simplify = 157 := by
+  decide
+
+-- On an ill-typed `select_unionAll` query, `raw.eval D` and `raw.simplify.eval D` can return
+-- different `EvalError` constructors while agreeing on `.toOption` (`none`), matching the
+-- observational contract of `Query.equiv_simplify`.
+private abbrev unionErrQ : Query S 2 :=
+  select divZeroEq (unionAll emp (select (col 0) emp))
+
+example : unionErrQ.typeOf = none := rfl
+example : unionErrQ.eval D = .error .typeMismatch := rfl
+example : unionErrQ.simplify.eval D = .error .divisionByZero := rfl
+example : (unionErrQ.eval D).toOption = none := rfl
+example : (unionErrQ.simplify.eval D).toOption = none := rfl
 
 end CslibFrontierTests.SQL.Simplify
