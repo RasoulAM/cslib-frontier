@@ -13,12 +13,12 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Through
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -159,38 +159,7 @@ theorem eval_run_hashReduction [Fintype K₁] [Nonempty K₁] (H : K₁ → M �
     (O : Y → ProbComp Z) :
     ProbComp.eval ((hashReduction H A).run O) =
       (PMF.uniformOfFintype K₁).bind fun k => ProbComp.eval (A.run fun m => O (H k m)) := by
-  simp only [hashReduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_simulate, ProbOracleComp.run_query, ProbComp.eval_bind,
-    ProbComp.eval_uniform]
-
-/-- The ideal experiment of `B_F` evaluated via `RandomOracle.answer` on the simulated program. -/
-private theorem eval_idealExperiment_hashReduction [Fintype K₁] [Nonempty K₁] [Fintype Y]
-    [DecidableEq Y] [Fintype Z] [Nonempty Z] (H : K₁ → M → Y) (A : Adversary M Z) :
-    ProbComp.eval (idealExperiment (hashReduction H A)) =
-      (PMF.uniformOfFintype K₁).bind fun k =>
-        (ProbOracleComp.runWith (RandomOracle.answer fun _ : Y => PMF.uniformOfFintype Z)
-          (ProbOracleComp.simulate (fun m => ProbOracleComp.query (H k m)) A)
-          (fun _ => none)).map Prod.fst := by
-  rw [eval_idealExperiment]
-  refine (RandomOracle.uniform_interpret_prob_eq_lazy (Response := fun _ : Y => Z)
-    (hashReduction H A)).trans ?_
-  rw [hashReduction, ProbOracleComp.runWith_sample_bind, PMF.map_bind, ProbComp.eval_uniform]
-
-/-- Winning Attack Game 7.2 with `idealQueries A` expressed as the average over hash keys of
-an image collision in the lazy memoization cache. -/
-private theorem eval_multiQueryExperiment_idealQueries_true [Fintype K₁] [Nonempty K₁]
-    [DecidableEq M] [DecidableEq Y] [Fintype Z] [Nonempty Z] (H : K₁ → M → Y)
-    (A : Adversary M Z) :
-    ProbComp.eval (UHF.multiQueryExperiment H (idealQueries A)) true =
-      ∑' k, PMF.uniformOfFintype K₁ k *
-        (ProbOracleComp.runWith (memoize fun _ : M => PMF.uniformOfFintype Z) A
-          []).toOuterMeasure {x | RandomOracle.HasImageCollision (H k) x.2} := by
-  simp only [UHF.multiQueryExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, eval_idealQueries, PMF.bind_map, Function.comp_def]
-  rw [PMF.bind_comm, PMF.bind_apply]
-  refine tsum_congr fun k => congrArg (PMF.uniformOfFintype K₁ k * ·) ?_
-  rw [Probability.PMF.bind_pure_decide_apply_true]
-  exact congrArg _ (Set.ext fun x => (RandomOracle.hasImageCollision_iff (H k) x.2).symm)
+  simp only [rhl_inline, hashReduction, ProbComp.eval_uniform]
 
 /-- Equation (7.22) ([BonehShoup2023], Version 0.6, Section 7.3, p. 264), Games 1 and 2: against
 a uniform function, hashing the queries first changes the adversary's output only when two
@@ -201,13 +170,18 @@ theorem advantage_idealExperiment_hashReduction_le [Fintype K₁] [Nonempty K₁
     (Game.advantage (ProbComp.eval (idealExperiment (hashReduction H A)))
         (ProbComp.eval (idealExperiment A)) : ℝ≥0∞) ≤
       ProbComp.eval (UHF.multiQueryExperiment H (idealQueries A)) true := by
-  rw [Game.advantage_comm, ← Game.closeTo_iff_coe_advantage_le,
-    eval_idealExperiment_eq_runWith_memoize, eval_idealExperiment_hashReduction,
-    eval_multiQueryExperiment_idealQueries_true,
+  simp only [rhl_inline, UHF.multiQueryExperiment, eval_idealQueries, ProbComp.eval_uniform]
+  rhl_swap right k to_front
+  rw [PMF.bind_apply, Game.advantage_comm, ← Game.closeTo_iff_coe_advantage_le,
+    eval_idealExperiment_eq_runWith_memoize, eval_idealExperiment,
+    ← Probability.PMF.monad_bind_eq_bind,
+    RandomOracle.uniform_interpret_prob_eq_lazy (Response := fun _ : Y => Z) (hashReduction H A),
+    hashReduction, ProbOracleComp.runWith_sample_bind, PMF.map_bind, ProbComp.eval_uniform,
     ← PMF.bind_const (PMF.uniformOfFintype K₁) ((ProbOracleComp.runWith
       (memoize fun _ : M => PMF.uniformOfFintype Z) A []).map Prod.fst)]
-  exact Probability.CloseTo.bind_right_tsum (PMF.uniformOfFintype K₁) fun k _ =>
-    RandomOracle.closeTo_runWith_memoize_simulate_query (H k) (PMF.uniformOfFintype Z) A
+  refine Probability.CloseTo.bind_right_tsum (PMF.uniformOfFintype K₁) fun k _ => ?_
+  simp only [Probability.PMF.bind_pure_decide_apply_true, ← RandomOracle.hasImageCollision_iff]
+  exact RandomOracle.closeTo_runWith_memoize_simulate_query (H k) (PMF.uniformOfFintype Z) A
 
 /-- Concrete bound (7.20) for finite types, a step toward [BonehShoup2023], Theorem 7.7
 (Version 0.6, Section 7.3, pp. 262–263), not the cited result: for every `H`, `F`, and adversary

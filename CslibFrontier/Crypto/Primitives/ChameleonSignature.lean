@@ -22,6 +22,7 @@ import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -213,7 +214,7 @@ theorem eval_onlineOfflineSign_eq_sign [Fintype Rand] [Nonempty Rand]
   have hpair := ch.eval_forge_pair_eq hvalid m₀ m
   have hbind := congrArg
     (fun μ => μ.bind fun p => (ProbComp.eval (base.sign ssk p.1)).map fun σ => (p.2, σ)) hpair
-  simpa [onlineOfflineSign, scheme, adaptSig, ProbComp.eval_uniform, pmf_norm, Function.comp_def]
+  simpa only [rhl_inline, onlineOfflineSign, scheme, adaptSig, ProbComp.eval_uniform, PMF.map]
     using hbind
 
 /-- One-query trapdoor recipient forger: queries `m₀` once and adapts the returned signature to `m₁`
@@ -747,40 +748,6 @@ private theorem isCollisionFor_dlChameleonCollisionOf (n : ℕ) (d : F.Desc) (en
   exact ⟨⟨hmStar, hrStar⟩, ⟨hm, hr⟩,
     fun h => hneMsg (congrArg Prod.fst ((encProd encBits encBits).injective h)), hdig.symm⟩
 
-private theorem eval_eufCmaGame_dlChameleonSigToBaseForger (gen : ℕ → ProbComp F.Desc)
-    {bound : ℕ → ℕ → ℕ}
-    (hbound : ∀ n, ∀ keys ∈ (ProbComp.eval (S.keyGen n)).support, ∀ msg sig,
-      sig ∈ (ProbComp.eval (S.sign keys.2 msg)).support → sig.length ≤ bound n msg.length)
-    (adversary : Forger) (n : ℕ) :
-    ProbComp.eval (S.eufCmaGame (dlChameleonSigToBaseForger F gen bound adversary) n) =
-      (ProbComp.eval (gen n)).bind fun d =>
-        (ProbComp.eval (F.dlChameleonKeyGenProb n d)).bind fun kv =>
-          (ProbComp.eval (S.keyGen n)).bind fun keys =>
-            (ProbComp.eval (((adversary n (encProd encBits encBits
-                (keys.1, encProd F.encDesc encBits (d, F.encode d kv.1)))).runState
-                (dlChameleonPairOracle F S n d (F.encode d kv.1) keys.2)).run [])).bind
-              fun out =>
-                let digestStar := F.encodePedersenCommit
-                  (d, F.encode d kv.1, ofBits out.1.1,
-                    ofBits ((Decoder.bits.pair Decoder.bits).decode out.1.2).1)
-                PMF.pure (!(out.2.map fun p =>
-                    F.encodePedersenCommit (d, F.encode d kv.1, ofBits p.1, ofBits p.2)).contains
-                    digestStar &&
-                  S.verify keys.1 digestStar
-                    ((Decoder.bits.pair Decoder.bits).decode out.1.2).2) := by
-  simp only [WordSignatureScheme.eufCmaGame, dlChameleonSigToBaseForger, ProbComp.eval_bind,
-    ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
-    F.eval_dlChameleonWordKeyGenProb, encProd_apply, encBits_apply,
-    dropDelimited_delimit_append, pmf_norm]
-  rw [PMF.bind_comm]
-  refine PMF.bind_congr_on_support _ _ _ fun d _ => ?_
-  rw [PMF.bind_comm]
-  refine PMF.bind_congr_on_support _ _ _ fun kv _ =>
-    PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_
-  rw [eval_run_dlChameleonBaseHandler F S n d (F.encode d kv.1) keys.2 (hbound n keys hkeys)]
-  simp only [pmf_norm]
-
 /-- **Concrete two-branch EUF-CMA reduction**: for any `bound` upper-bounding `S`-signature lengths
 and any `adversary : Forger`, forging against `dlChameleonSigEufCmaGame` succeeds at most as often
 as forging against `S.eufCmaGame` plus finding a collision in `F.dlChameleonWordHash` under
@@ -798,20 +765,25 @@ theorem succProbability_dlChameleonSigEufCmaGame_le (gen : ℕ → ProbComp F.De
           (fun m => ProbComp.eval (F.dlChameleonPublicKeyGenProb gen m))
           F.dlChameleonWordHash F.validDLChameleonInput
           (dlChameleonSigToCollisionFinder F S adversary) n) := by
-  have hdrop (d : F.Desc) (w : List Bool) :
-      dropDelimited (encProd F.encDesc encBits (d, w)) = w := by
-    simp [encProd_apply, encBits_apply]
-  rw [eval_eufCmaGame_dlChameleonSigToBaseForger F S gen hbound adversary n]
-  simp only [dlChameleonSigEufCmaGame, collisionGameFor, Game.withSetup, collisionExperiment,
-    F.eval_dlChameleonWordKeyGenProb, F.eval_dlChameleonPublicKeyGenProb,
-    dlChameleonPublicKeyDistProb, dlChameleonSigToCollisionFinder, hdrop,
-    eval_run_signingOracleOn_eq_map_pairOracle, pmf_norm]
+  simp only [rhl_inline, dlChameleonSigEufCmaGame, WordSignatureScheme.eufCmaGame,
+    dlChameleonSigToBaseForger, ← ProbOracleComp.runState.eq_def, collisionGameFor, Game.withSetup,
+    collisionExperiment, F.eval_dlChameleonWordKeyGenProb, F.eval_dlChameleonPublicKeyGenProb,
+    dlChameleonPublicKeyDistProb, dlChameleonSigToCollisionFinder, encProd_apply, encBits_apply,
+    dropDelimited_delimit_append, eval_run_signingOracleOn_eq_map_pairOracle]
+  conv_rhs =>
+    arg 1
+    tactic =>
+      rhl_swap left keys after x
+      rfl
   refine Game.succProbability_bind_le_add_on_support _ fun d _ =>
     Game.succProbability_bind_le_add_on_support _ fun kv _ =>
-      Game.succProbability_bind_le_add_on_support _ fun keys _ =>
-        Game.succProbability_bind_le_add_on_support _ fun ⟨⟨mStar, sigStar⟩, log⟩ hout => ?_
+      Game.succProbability_bind_le_add_on_support _ fun keys hkeys => ?_
+  rw [ProbOracleComp.eval_runState (ProbOracleComp.simulate _ _),
+    eval_run_dlChameleonBaseHandler F S n d (F.encode d kv.1) keys.2 (hbound n keys hkeys),
+    PMF.bind_map]
+  refine Game.succProbability_bind_le_add_on_support _ fun ⟨⟨mStar, sigStar⟩, log⟩ hout => ?_
   have hlog := valid_mem_log_of_run_dlChameleonPairOracle F S n d (F.encode d kv.1) keys.2 _ hout
-  dsimp only
+  dsimp only [Function.comp_apply]
   cases hwin : (!(log.map Prod.fst).contains mStar &&
       dlChameleonSigVerify F S d (F.encode d kv.1) keys.1 mStar sigStar)
   · simp [Game.succProbability]

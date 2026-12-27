@@ -27,7 +27,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.LazyRO
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -564,8 +564,7 @@ private lemma wordEvalReal_step {n w : ℕ} {family : List Bool → List Bool �
   | some k =>
     simp [pmf_norm, List.take_of_length_le (hlen k (hst _ (List.mem_of_lookup_eq_some hlu))).le]
   | none =>
-    simp only [pmf_norm, BitString.eval_sampleList, PMF.map_bind, PMF.pure_map,
-      Oracle.Table.ofList_cons]
+    simp only [rhl_inline, BitString.eval_sampleList, Oracle.Table.ofList_cons]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun k hk => ?_
     simp [List.take_of_length_le (hlen k (BitString.length_of_mem_support_uniformList hk)).le]
 
@@ -837,9 +836,8 @@ private lemma runWith_slotTyped_eq_wordPad {State : Type}
       cases st.keys.lookup q.slot with
       | some k => simp [pmf_norm, wordPrfEval, BitString.listRow_zero]
       | none =>
-        simp only [pmf_norm, BitString.eval_sampleList, PMF.bind_bind, PMF.pure_bind,
-          Prod.map_apply, id_eq, Function.comp_def, wordPrfEval, BitString.listRow_zero,
-          Oracle.Table.ofList_cons, PMF.map]
+        simp only [rhl_inline, BitString.eval_sampleList, Prod.map_apply, id_eq, wordPrfEval,
+          BitString.listRow_zero, Oracle.Table.ofList_cons, PMF.map]
     · simp [ProbOracleComp.runWith_pure, PMF.pure_map]
   · simp only [ProbOracleComp.runWith_map, ProbOracleComp.runWith_run_interpret, PMF.map_comp]
     refine hlift wordToSem _ ⟨[], []⟩ rfl fun req ⟨st, ext⟩ => ?_
@@ -861,8 +859,7 @@ private lemma runWith_slotTyped_eq_wordPad {State : Type}
       cases st.keys.lookup q.slot with
       | some k => simp [pmf_norm]
       | none =>
-        simp only [pmf_norm, BitString.eval_sampleList, PMF.map_bind, PMF.pure_map,
-          PMF.bind_bind, PMF.pure_bind, Oracle.Table.ofList_cons]
+        simp only [rhl_inline, BitString.eval_sampleList, Oracle.Table.ofList_cons]
     · simp [ProbOracleComp.runWith_pure, PMF.pure_map]
 
 private lemma runWith_multiKeyPrfReductionWord_eq_body {State : Type}
@@ -935,7 +932,8 @@ private lemma eval_prfRealGameOn_multiKeyPrfReductionWord
   simp only [prfRealGameOn, multiKeyPrfReductionWord, prfExperiment, Bool.false_eq_true, ↓reduceIte,
     ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
     ProbComp.eval_sampleDyadicIndex, PMF.bind_map, Function.comp_def]
-  pmf_swap with i
+  rhl_swap left x to_front
+  refine congrArg (PMF.bind _) (funext fun i => ?_)
   split_ifs with hi
   · refine congrArg ((ProbComp.eval (BitString.sampleList n)).bind ·) (funext fun key => ?_)
     rw [ProbOracleComp.run_simulate]
@@ -944,7 +942,7 @@ private lemma eval_prfRealGameOn_multiKeyPrfReductionWord
       (P.toTyped_queriesSatisfy_valid valid outLen Q n)
     refine hsat.eval_run_congr fun x hx => ?_
     simp [prfOracleOn, hx, wordPrfEval]
-  · simp [ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.bind_const]
+  · simp only [ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.bind_const]
 
 private lemma eval_prfIdealGameOn_multiKeyPrfReductionWord
     (valid : ℕ → List Bool → Bool) (outLen Q : ℕ → ℕ)

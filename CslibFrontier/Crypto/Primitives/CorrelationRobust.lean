@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Basic
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -88,7 +88,7 @@ noncomputable abbrev advantage [Fintype K] [Nonempty K] [Add K] [Fintype L] [Non
 theorem realGame_add_const [AddGroup K] [Fintype K]
     (H : Fin m → K → L) (c : K) (A : Adversary m K L) :
     realGame (fun j x => H j (x + c)) A = realGame H A := by
-  simp only [realGame, pmf_norm, ProbComp.eval_uniform]
+  simp only [rhl_inline, realGame, ProbComp.eval_uniform]
   relabel_uniform (Equiv.addRight c) with s
   simp [Equiv.addRight, add_assoc]
 
@@ -99,19 +99,12 @@ theorem realGame_oneQuery_eq_idealGame_of_bijective [AddGroup K] [Fintype K]
     [Fintype L] [Nonempty L] (H : Fin 1 → K → L) (hbij : Function.Bijective (H 0))
     (A : Adversary 1 K L) :
     realGame H A = idealGame A := by
-  simp only [realGame, idealGame, pmf_norm, ProbComp.eval_uniform]
-  rw [PMF.bind_comm]
-  refine congrArg (Cslib.Probability.PMF.uniformOfFintype (Fin 1 → K)).bind (funext fun t => ?_)
-  have hbijFn : Function.Bijective (fun s : K => fun j : Fin 1 => H j (t j + s)) := by
-    let e : K ≃ (Fin 1 → L) :=
-      (Equiv.addLeft (t 0)).trans
-        ((Equiv.ofBijective (H 0) hbij).trans (Equiv.funUnique (Fin 1) L).symm)
-    have heq : (fun s : K => fun j : Fin 1 => H j (t j + s)) = fun s => e s := by
-      ext s j
-      fin_cases j
-      rfl
-    rw [heq]
-    exact e.bijective
-  exact Cslib.Probability.PMF.uniformOfFintype_bind_bijective hbijFn fun _ => rfl
+  simp only [rhl_inline, realGame, idealGame, ProbComp.eval_uniform]
+  rhl_swap left t to_front
+  refine congrArg (PMF.bind _) (funext fun t => ?_)
+  relabel_uniform ((Equiv.addLeft (t 0)).trans
+    ((Equiv.ofBijective (H 0) hbij).trans (Equiv.funUnique (Fin 1) L).symm)) with s
+  exact congrArg (fun u => ProbComp.eval (A (t, u)))
+    (funext fun j => congrArg (fun i => H i (t i + s)) (Fin.eq_zero j))
 
 end Cslib.Crypto.CorrelationRobust

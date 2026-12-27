@@ -12,7 +12,7 @@ public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.Uniform.Fiber
 import CslibFrontier.Probability.Uniform.Translate
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -295,29 +295,19 @@ theorem cosetEncodeMat_uniform_on_subset (O : SeededLinearOKVS K R Seed n m)
         p.property (Finset.mem_product.mpr ⟨Finset.mem_univ _, h⟩)⟩
       left_inv := fun _ => rfl
       right_inv := fun _ => rfl }
-  have hlhs :
-      ((PMF.uniformOfFintype (Fin C → Fin m → R)).bind fun r =>
-        (PMF.uniformOfFintype (Fin C → {i : Fin n // i ∉ Q} → R)).map fun u =>
-          O.cosetEncodeMat seed keys (fun c i => if hi : i ∈ Q then vals c i else u c ⟨i, hi⟩)
-            r) =
-        (PMF.uniformOfFintype ({p : Fin C × Fin n // p ∉ Q'} → R)).bind fun u =>
-          ((PMF.uniformOfFintype (Fin C → Fin m → R)).map fun r =>
-            sMat ((fun p => if hp : p ∈ Q' then vals' p else u ⟨p, hp⟩) - f r) + r).map some := by
-    have hrew : ∀ r, (PMF.uniformOfFintype (Fin C → {i : Fin n // i ∉ Q} → R)).map (fun u =>
-        O.cosetEncodeMat seed keys (fun c i => if hi : i ∈ Q then vals c i else u c ⟨i, hi⟩) r) =
-      (PMF.uniformOfFintype ({p : Fin C × Fin n // p ∉ Q'} → R)).map fun u =>
-        O.cosetEncodeMat seed keys (fun c i => if hi : i ∈ Q then vals c i else eu u c ⟨i, hi⟩) r :=
-      fun r => by relabel_uniform eu with u
-    simp_rw [hrew]
-    pmf_swap with u r
-    simp only [cosetEncodeMat, hok, ↓reduceDIte, cosetEncode]
+  refine Eq.trans ?_ (hfib.trans ?_)
+  · rhl_swap left u to_front
+    relabel_uniform eu with u
+    refine congrArg (PMF.bind _) (funext fun r => ?_)
+    simp only [Function.comp_apply, cosetEncodeMat, hok, ↓reduceDIte, cosetEncode]
     have hcol : ∀ c, (fun i => (if hi : i ∈ Q then vals c i else eu u c ⟨i, hi⟩) -
         (O.okvsOfSeed seed).decode (r c) (keys i)) =
         fun i => ((fun p => if hp : p ∈ Q' then vals' p else u ⟨p, hp⟩) - f r) (c, i) := by
-      intro c; funext i
+      intro c
+      funext i
       by_cases hi : i ∈ Q <;> simp [hi, Q', vals', eu, f, decodeMatAddHom]
     simp only [hcol, hs, Option.map_some, Option.get_some]
-    exact congrArg (fun x => PMF.pure (some x)) (funext fun c => add_comm (r c) _)
+    exact congrArg (fun x => PMF.pure (some x)) (funext fun c => add_comm _ (r c))
   let eT : {T : Fin C → Fin m → R // ∀ p ∈ Q', f T p = vals' p} ≃
       {T : Fin C → Fin m → R //
         ∀ c, ∀ i ∈ Q, (O.okvsOfSeed seed).decode (T c) (keys i) = vals c i} :=
@@ -329,7 +319,6 @@ theorem cosetEncodeMat_uniform_on_subset (O : SeededLinearOKVS K R Seed n m)
   have : Nonempty {T : Fin C → Fin m → R //
       ∀ c, ∀ i ∈ Q, (O.okvsOfSeed seed).decode (T c) (keys i) = vals c i} :=
     O.cosetEncodeMat_subset_nonempty Q hok
-  rw [hlhs, hfib]
   relabel_uniform eT
 
 /-- For an admissible seed (`hok : (O.detEncode seed keys 0).isSome`), under a uniform additive pad
@@ -380,23 +369,6 @@ theorem cosetEncodeMat_joint_uniform (O : SeededLinearOKVS K R Seed n m) {C : �
     exact Prod.ext rfl (ePad.left_inv pad).symm
   rw [hstep1, PMF.uniformOfFintype_bind_shifted_add_uniform f sMat]
 
-private theorem cosetEncode_uniform_of_uniform (O : SeededLinearOKVS K R Seed n m) (seed : Seed)
-    (keys : Fin n → K) (hok : (O.detEncode seed keys 0).isSome) :
-    ((PMF.uniformOfFintype (Fin m → R)).bind fun r =>
-      (PMF.uniformOfFintype (Fin n → R)).map fun vals =>
-        O.cosetEncode seed keys vals r) =
-      (PMF.uniformOfFintype (Fin m → R)).map some := by
-  obtain ⟨s, hs⟩ := O.exists_section hok
-  have hbase := congrArg (PMF.map some)
-    (PMF.uniformOfFintype_bind_shifted_add_uniform
-      (fun r : Fin m → R => fun i : Fin n => (O.okvsOfSeed seed).decode r (keys i)) s)
-  rw [PMF.map_bind] at hbase
-  rw [← hbase]
-  pmf_swap with vals r
-  simp only [cosetEncode, show (fun i => vals i - (O.okvsOfSeed seed).decode r (keys i)) =
-      vals - fun i => (O.okvsOfSeed seed).decode r (keys i) from rfl,
-    hs, Option.map_some, add_comm]
-
 /-- **Seeded obliviousness**: sampling `seed ← O.seedDist`, a uniform mask `r : Fin m → R`, and
 uniform values `vals : Fin n → R` makes `(seed, cosetEncode seed keys vals r)` statistically
 `O.failBound`-close (`CloseTo`) to `(seed, some T)` with independent uniform `T : Fin m → R`. -/
@@ -412,9 +384,13 @@ theorem closeTo_cosetEncode_uniform (O : SeededLinearOKVS K R Seed n m)
       O.failBound := by
   simpa only [add_zero] using
     O.closeTo_seedDist_bind_le_failBound keys hinj _ _ 0 fun seed hok => by
-    have hpair := congrArg (PMF.map (seed, ·)) (O.cosetEncode_uniform_of_uniform seed keys hok)
-    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def] at hpair
-    rw [hpair]
+    obtain ⟨s, hs⟩ := O.exists_section hok
+    rw [← congrArg (PMF.map fun T => (seed, some T))
+      (PMF.uniformOfFintype_bind_shifted_add_uniform
+        (fun r : Fin m → R => fun i : Fin n => (O.okvsOfSeed seed).decode r (keys i)) s)]
+    rhl_swap left vals to_front
+    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, cosetEncode, hs, Option.map_some,
+      Pi.sub_def, add_comm]
     exact CloseTo.refl _
 
 end CosetUniformity
