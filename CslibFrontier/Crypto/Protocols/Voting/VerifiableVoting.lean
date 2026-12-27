@@ -12,10 +12,10 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.ElGamalMixnet
 public import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
@@ -601,29 +601,18 @@ theorem idealHelios_universalVerifiability_succProbability_zero {n : ℕ} {g : G
       ⟨idealHeliosScheme (q := q) n g, sk • g, ValidElGamalTally (q := q) g sk, decV, adv⟩
     Game.succProbability game.run = 0 := by
   intro game
-  rw [Game.succProbability_eq_zero_iff]
-  have hfalse : ∀ p : BulletinBoard (Fin n) (Ciphertext G) Unit × TallyResult G Unit,
-      (game.allBallotsValid p.1 && game.scheme.verifyTally game.pk p.1 p.2 &&
-        !(@decide (game.validTally p.1 p.2) (game.decValid p))) = false := by
-    intro ⟨board, res⟩
-    by_cases hb : game.allBallotsValid board = true
-    · by_cases ht : game.scheme.verifyTally game.pk board res = true
-      · have hval : game.validTally board res :=
-          idealHelios_universalVerifiability_sound sk board res
-            ((UniversalVerifiabilityGame.allBallotsValid_eq_true_iff game board).mp hb) ht
-        have hdec : @decide (game.validTally board res) (game.decValid (board, res)) = true :=
-          @decide_eq_true _ (game.decValid (board, res)) hval
-        simp only [hb, ht, Bool.true_and, hdec, Bool.not_true]
-      · simp only [Bool.not_eq_true] at ht
-        simp only [hb, ht, Bool.and_false, Bool.false_and]
-    · simp only [Bool.not_eq_true] at hb
-      simp only [hb, Bool.false_and]
-  rw [UniversalVerifiabilityGame.run,
-    show (fun p : BulletinBoard (Fin n) (Ciphertext G) Unit × TallyResult G Unit =>
-        game.allBallotsValid p.1 && game.scheme.verifyTally game.pk p.1 p.2 &&
-          !(@decide (game.validTally p.1 p.2) (game.decValid p))) = Function.const _ false from
-      funext hfalse,
-    PMF.map_const]
+  refine Game.succProbability_eq_zero_of_support fun b hmem => ?_
+  supp_cases hmem [UniversalVerifiabilityGame.run] with ⟨⟨board, res⟩, _, rfl⟩
+  by_cases hb : game.allBallotsValid board = true
+  · by_cases ht : game.scheme.verifyTally game.pk board res = true
+    · have hval : game.validTally board res :=
+        idealHelios_universalVerifiability_sound sk board res
+          ((UniversalVerifiabilityGame.allBallotsValid_eq_true_iff game board).mp hb) ht
+      have hdec : @decide (game.validTally board res) (game.decValid (board, res)) = true :=
+        @decide_eq_true _ (game.decValid (board, res)) hval
+      simp only [hb, ht, Bool.true_and, hdec, Bool.not_true]
+    · simp [ht]
+  · simp [hb]
 
 /-! ### Ballot-stuffing boundary witness -/
 
@@ -817,36 +806,24 @@ theorem mixedIdealHelios_ballotPrivacy_advantage_one_of_ne_tally {n : ℕ} (g : 
       ⟨idealHeliosScheme (q := q) n g, sk • g, sk, v₀, v₁, mixHeliosBoard q g (sk • g), D⟩
     Game.advantage (game.world false) (game.world true) = 1 := by
   intro D game
-  have hWorld (v : Fin n → Bool) :
-      (castProfile (idealHeliosScheme (q := q) n g).cast (sk • g) v).bind (fun rawBoard =>
-        (mixHeliosBoard q g (sk • g) rawBoard).bind fun board =>
-          D board ((idealHeliosScheme (q := q) n g).tally (sk • g) sk board)) =
-        PMF.pure (decide ((tallyBool v : ZMod q) • g = (tallyBool v₀ : ZMod q) • g)) := by
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun rawBoard hmem => ?_
-    simp only [mixHeliosBoard, shuffleDist, idealHeliosScheme, boardCiphertextSum, D, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun π _ => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
+  have hWorld (bit : Bool) : ∀ b ∈ (game.world bit).support,
+      b = decide ((tallyBool (if bit then v₁ else v₀) : ZMod q) • g =
+        (tallyBool v₀ : ZMod q) • g) := fun b hb => by
+    supp_cases hb [BallotPrivacyGame.world, game, mixHeliosBoard, shuffleDist, D]
+      with ⟨rawBoard, hmem, _, ⟨_, ⟨π, r, rfl⟩, rfl⟩, rfl⟩
     have hsum : dec sk (∑ i : Fin n, shuffle g (sk • g) π r
-        (fun j => (rawBoard.entries j).payload) i) = (tallyBool v : ZMod q) • g := by
+        (fun j => (rawBoard.entries j).payload) i) =
+        (tallyBool (if bit then v₁ else v₀) : ZMod q) • g := by
       rw [dec_sum]
       simp only [shuffle, dec_reEnc]
-      have hdec : ∀ j : Fin n,
-          dec sk (rawBoard.entries j).payload = voteScalar (q := q) (v j) • g := fun j => by
+      have hdec : ∀ j : Fin n, dec sk (rawBoard.entries j).payload =
+          voteScalar (q := q) ((if bit then v₁ else v₀) j) • g := fun j => by
         obtain ⟨r₀, hr₀⟩ := exists_rand_of_mem_support_castProfile_idealHelios g (sk • g) hmem j
         rw [hr₀, dec_enc]
-      simp only [hdec, Equiv.sum_comp π fun j => voteScalar (q := q) (v j) • g, ← Finset.sum_smul,
+      simp only [hdec, Equiv.sum_comp π fun j => voteScalar (q := q) _ • g, ← Finset.sum_smul,
         sum_voteScalar_eq_tallyBool]
-    rw [hsum]
-  rw [BallotPrivacyGame.world_false, BallotPrivacyGame.world_true]
-  change Game.advantage
-    ((castProfile (idealHeliosScheme (q := q) n g).cast (sk • g) v₀).bind fun rawBoard =>
-      (mixHeliosBoard q g (sk • g) rawBoard).bind fun board =>
-        D board ((idealHeliosScheme (q := q) n g).tally (sk • g) sk board))
-    ((castProfile (idealHeliosScheme (q := q) n g).cast (sk • g) v₁).bind fun rawBoard =>
-      (mixHeliosBoard q g (sk • g) rawBoard).bind fun board =>
-        D board ((idealHeliosScheme (q := q) n g).tally (sk • g) sk board)) = 1
-  rw [hWorld v₀, hWorld v₁, decide_eq_true rfl, decide_eq_false hne.symm]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+    simp only [idealHeliosScheme, boardCiphertextSum, hsum]
+  exact Game.advantage_eq_one_of_support (by simp [hne.symm]) (hWorld false) (hWorld true)
 
 /-! ### Receipt-freeness / coercion-resistance boundary theorems -/
 
@@ -867,31 +844,22 @@ theorem receiptRevealingIdealHelios_breaks_receiptFreeness {g : G} (hg : g ≠ 0
       ⟨scheme, pk, vReal, vFake, sim, coercer⟩
     Game.advantage (game.world false) (game.world true) = 1 := by
   intro scheme pk coercer game
-  have hFalse : game.world false = PMF.pure true := by
-    simp only [ReceiptFreenessGame.world_false, game, scheme, idealHeliosScheme, coercer,
-      PMF.bind_map]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
-    simp only [Function.comp_def, decide_true]
-  have hTrue : game.world true = PMF.pure false := by
-    simp only [ReceiptFreenessGame.world_true, game, scheme, idealHeliosScheme, coercer,
-      PMF.bind_map]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun rcptFake _ => ?_
-    have hneq : enc g pk (voteScalar (q := q) vReal • g) r ≠
-        enc g pk (voteScalar (q := q) vFake • g) rcptFake.token := by
-      intro heq
-      have hdec := congrArg (dec sk) heq
-      simp only [pk, dec_enc] at hdec
-      cases vReal <;> cases vFake
-      · exact hne rfl
-      · simp only [voteScalar_false, voteScalar_true, zero_smul, one_smul] at hdec
-        exact hg hdec.symm
-      · simp only [voteScalar_false, voteScalar_true, zero_smul, one_smul] at hdec
-        exact hg hdec
-      · exact hne rfl
-    simp only [decide_eq_false hneq]
-  rw [hFalse, hTrue]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [ReceiptFreenessGame.world_false, game, scheme, idealHeliosScheme, coercer]
+      with ⟨_, ⟨_, rfl⟩, rfl⟩
+    exact decide_eq_true rfl
+  · supp_cases hb [ReceiptFreenessGame.world_true, game, scheme, idealHeliosScheme, coercer]
+      with ⟨_, ⟨r, rfl⟩, rcptFake, _, rfl⟩
+    refine decide_eq_false fun heq => ?_
+    have hdec := congrArg (dec sk) heq
+    simp only [pk, dec_enc] at hdec
+    cases vReal <;> cases vFake
+    · exact hne rfl
+    · simp only [voteScalar_false, voteScalar_true, zero_smul, one_smul] at hdec
+      exact hg hdec.symm
+    · simp only [voteScalar_false, voteScalar_true, zero_smul, one_smul] at hdec
+      exact hg hdec
+    · exact hne rfl
 
 /-- Exact-`PMF` re-encryption receipt-unbinding step: if a voter's ballot
 `enc g pk (voteScalar v • g) r₀` is re-randomized by `ElGamalMixnet.reEncDist` before posting and
@@ -991,13 +959,10 @@ private example
       congrArg Ciphertext.c₂ h
     have h10 : (1 : ZMod 5) = 0 := by simpa [g] using add_left_cancel hc₂
     exact absurd h10 (by decide)
-  have hBroken : Game.advantage (brokenGame.world false) (brokenGame.world true) = 1 := by
-    have hL : brokenGame.world false = PMF.pure true := by
-      simp [brokenGame, BallotPrivacyGame.world_false, castProfile, detScheme, attackD, v₀]
-    have hR : brokenGame.world true = PMF.pure false := by
-      simp [brokenGame, BallotPrivacyGame.world_true, castProfile, detScheme, attackD, v₁, hne]
-    rw [hL, hR]
-    exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  have hBroken : Game.advantage (brokenGame.world false) (brokenGame.world true) = 1 :=
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+      (fun _ hb => by simpa [brokenGame, castProfile, detScheme, attackD, v₀] using hb)
+      (fun _ hb => by simpa [brokenGame, castProfile, detScheme, attackD, v₁, hne] using hb)
   refine ⟨hTally, hBroken, ?_⟩
   rw [mixedIdealHelios_ballotPrivacy_advantage_zero g pk sk hTally D]
   exact zero_lt_one
@@ -1204,14 +1169,10 @@ theorem swappedBallotPairGame_plaintext_advantage_one
       (ProbComp.eval
         (swappedBallotPairGame keyGen plaintextBitEncrypt
           swappedBallotPlaintextDistinguisher true n)) = 1 := by
-  have hEval (b : Bool) :
-      ProbComp.eval
-        (swappedBallotPairGame keyGen plaintextBitEncrypt
-          swappedBallotPlaintextDistinguisher b n) = PMF.pure b := by
-    simp only [swappedBallotPairGame, plaintextBitEncrypt, swappedBallotPlaintextDistinguisher,
-      pmf_norm, dropDelimited_encProd, undelimit_encProd_encBits, List.headD_cons, PMF.bind_const]
-  rw [hEval false, hEval true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+    exact fun _ hb => by
+      simpa [swappedBallotPairGame, plaintextBitEncrypt, swappedBallotPlaintextDistinguisher,
+        dropDelimited_encProd, undelimit_encProd_encBits] using hb
 
 end ComputationalSwappedBallot
 

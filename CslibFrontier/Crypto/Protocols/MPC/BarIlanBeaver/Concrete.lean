@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.Advantage.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.BarIlanBeaver
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Support
@@ -119,35 +120,6 @@ observed by corrupted party `i₀ : I` vanishes (`∑ s, msgs s = 0`). -/
     let (_, _, inbox) := (views i₀).received
     pure (decide (∑ s : Fin m, sumReceivedMsgs (allPairs m) i₀.val inbox s = 0))
 
-private theorem bind_invZeroOpen_ideal_eq {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    {m : ℕ} {I : Finset (Fin m)} (i₀ : I) (x : Fin m → F) :
-    (ProbComp.eval (idealJoint (invFunctionality F m) I (invSim F m I) x >>=
-        invZeroOpenDistinguisher F m I i₀)) = PMF.pure false := by
-  have : NeZero m := ⟨Nat.ne_of_gt i₀.val.pos⟩
-  rw [ProbComp.eval_bind, eval_idealJoint_invSim]
-  simp only [invZeroOpenDistinguisher, invViewOf, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun _ _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun u _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun w hw => ?_
-  rw [sumReceivedMsgs_receivedScheduleOfInbox, ProbComp.sum_sampleAdditiveShares _ hw]
-  simp [u.ne_zero]
-
-private theorem bind_invZeroOpen_real_eq {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    {m : ℕ} {I : Finset (Fin m)} (i₀ : I) (x : Fin m → F) :
-    ((invProtocol F m).realJoint (invWorld F m) I x).bind
-        (fun r => ProbComp.eval (invZeroOpenDistinguisher F m I i₀ r)) =
-      PMF.pure (decide (∑ i : Fin m, x i = 0)) := by
-  have : NeZero m := ⟨Nat.ne_of_gt i₀.val.pos⟩
-  simp only [Protocol.realJoint, evalWith_invProtocol, invZeroOpenDistinguisher, invViewOf,
-    Prod.map_apply, Finset.restrict, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun rShares hrShares =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun w hw => ?_
-  have hw' : ∑ j : Fin m, w j = (∑ i : Fin m, x i) * (r : F) := by
-    dsimp only [sharedMulFunctionality] at hw
-    rw [ProbComp.sum_sampleAdditiveShares _ hw, ProbComp.sum_sampleAdditiveShares _ hrShares]
-  simp [sumReceivedMsgs_receivedScheduleOfInbox, hw', r.ne_zero]
-
 /-- **Failure of `invSim` on zero-sum inputs (`= 1` advantage):** whenever `i₀ : I` and
 `∑ i, x i = 0`, `invZeroOpenDistinguisher` achieves distinguishing advantage `1` between
 `jointIdealGame` under `invSim` and `jointRealGame`. -/
@@ -159,9 +131,16 @@ theorem advantage_invProtocol_zero_sum_eq_one {F : Type} [Field F] [Fintype F] [
           (invZeroOpenDistinguisher F m I i₀) n)
         (jointRealGame (invProtocol F m) (invWorld F m) I x
           (invZeroOpenDistinguisher F m I i₀) n) = 1 := by
-  simp only [jointIdealGame, jointRealGame, bind_invZeroOpen_ideal_eq, bind_invZeroOpen_real_eq, hx,
-    decide_true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true
+  have : NeZero m := ⟨Nat.ne_of_gt i₀.val.pos⟩
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [jointIdealGame, eval_idealJoint_invSim, invZeroOpenDistinguisher, invViewOf]
+      with ⟨_, ⟨_, _, u, w, hw, rfl⟩, rfl⟩
+    simp [sumReceivedMsgs_receivedScheduleOfInbox, ProbComp.sum_sampleAdditiveShares _ hw,
+      u.ne_zero]
+  · supp_cases hb [jointRealGame, Protocol.realJoint, evalWith_invProtocol,
+      invZeroOpenDistinguisher, invViewOf, Prod.map_apply, Finset.restrict, sharedMulFunctionality]
+      with ⟨_, ⟨_, ⟨_, _, _, w, hw, rfl⟩, rfl⟩, rfl⟩
+    simp [sumReceivedMsgs_receivedScheduleOfInbox, ProbComp.sum_sampleAdditiveShares _ hw, hx]
 
 private theorem mem_subCoalition_refl {m : ℕ} {I : Finset (Fin m)} (i : I) :
     i.val ∈ Composition.subCoalition (Function.Embedding.refl (Fin m)) I :=
@@ -196,40 +175,6 @@ vanishes. -/
         recvInv
     pure (decide (∑ s : Fin m, sumReceivedMsgs (allPairs m) i₀.val inbox s = 0))
 
-private theorem bind_divZeroDenom_ideal_eq {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    {m : ℕ} {I : Finset (Fin m)} (i₀ : I) (ab : Fin m → F × F) :
-    ProbComp.eval (idealJoint (divFunctionality F m) I (divSim F m I) ab >>=
-        divZeroDenomDistinguisher F m I i₀) = PMF.pure false := by
-  have : NeZero m := ⟨Nat.ne_of_gt i₀.val.pos⟩
-  rw [ProbComp.eval_bind, eval_idealJoint_divSim]
-  simp only [divZeroDenomDistinguisher, pmf_norm, Schedule.Received.split_append,
-    pull_refl_pushRestrict, invViewOf]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun _ _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun _ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun u _ =>
-        Probability.PMF.bind_eq_pure_of_forall_mem_support (b := false) fun w hw => ?_
-  rw [sumReceivedMsgs_receivedScheduleOfInbox, ProbComp.sum_sampleAdditiveShares _ hw]
-  simp [u.ne_zero]
-
-private theorem bind_divZeroDenom_real_eq {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    {m : ℕ} {I : Finset (Fin m)} (i₀ : I) (ab : Fin m → F × F) :
-    ((divProtocol F m).realJoint (invWorld F m) I ab).bind
-        (fun r => ProbComp.eval (divZeroDenomDistinguisher F m I i₀ r)) =
-      PMF.pure (decide (∑ i : Fin m, (ab i).2 = 0)) := by
-  have : NeZero m := ⟨Nat.ne_of_gt i₀.val.pos⟩
-  rw [realJoint_divProtocol_eq, evalWith_invProtocol]
-  simp only [divZeroDenomDistinguisher, pmf_norm, Schedule.Received.split_append,
-    pull_refl_pushRestrict, invViewOf]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun rShares hrShares =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun w hw =>
-        Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-  have hw' : ∑ j : Fin m, w j = (∑ i : Fin m, (ab i).2) * (r : F) := by
-    dsimp only [sharedMulFunctionality] at hw
-    rw [ProbComp.sum_sampleAdditiveShares _ hw]
-    simp [ProbComp.sum_sampleAdditiveShares _ hrShares]
-  simp [sumReceivedMsgs_receivedScheduleOfInbox, hw', r.ne_zero]
-
 /-- **Failure of `divSim` on zero-denominator inputs (`= 1` advantage):** whenever `i₀ : I` and
 `∑ i, (ab i).2 = 0`, `divZeroDenomDistinguisher` achieves distinguishing advantage `1` between
 `jointIdealGame` under `divSim` and `jointRealGame`. -/
@@ -241,9 +186,17 @@ theorem advantage_divProtocol_zero_denom_eq_one {F : Type} [Field F] [Fintype F]
           (divZeroDenomDistinguisher F m I i₀) n)
         (jointRealGame (divProtocol F m) (invWorld F m) I ab
           (divZeroDenomDistinguisher F m I i₀) n) = 1 := by
-  simp only [jointIdealGame, jointRealGame, bind_divZeroDenom_ideal_eq, bind_divZeroDenom_real_eq,
-    hb, decide_true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true
+  have : NeZero m := ⟨Nat.ne_of_gt i₀.val.pos⟩
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb' => ?_) (fun b hb' => ?_)
+  · supp_cases hb' [jointIdealGame, eval_idealJoint_divSim, divZeroDenomDistinguisher, invViewOf]
+      with ⟨_, ⟨_, _, _, u, w, hw, rfl⟩, rfl⟩
+    simp [Schedule.Received.split_append, pull_refl_pushRestrict,
+      sumReceivedMsgs_receivedScheduleOfInbox, ProbComp.sum_sampleAdditiveShares _ hw, u.ne_zero]
+  · supp_cases hb' [jointRealGame, realJoint_divProtocol_eq, evalWith_invProtocol,
+      divZeroDenomDistinguisher, invViewOf, sharedMulFunctionality]
+      with ⟨_, ⟨_, ⟨_, _, _, w, hw, rfl⟩, _, _, rfl⟩, rfl⟩
+    simp [Schedule.Received.split_append, pull_refl_pushRestrict,
+      sumReceivedMsgs_receivedScheduleOfInbox, ProbComp.sum_sampleAdditiveShares _ hw, hb]
 
 /-- Explicit full-coalition (`Finset.univ`) distinguisher against `divSim`: reconstructs every
 party's sub-protocol inversion output `yi` and denominator share `vi.input.2` from its
@@ -314,23 +267,6 @@ private theorem bind_divUnivInvSum_ideal_eq {F : Type} [Field F] [Fintype F] [De
   simp only [hinner, PMF.bind_const]
   exact eval_uniform_univ_sum_decide hm (∑ i : Fin m, (ab i).2)⁻¹
 
-private theorem bind_divUnivInvSum_real_eq {F : Type} [Field F] [Fintype F] [DecidableEq F]
-    {m : ℕ} (ab : Fin m → F × F) {n : ℕ} :
-    jointRealGame (divProtocol F m) (invWorld F m) Finset.univ ab
-        (divUnivInvSumDistinguisher F m) n = PMF.pure true := by
-  rw [jointRealGame, realJoint_divProtocol_eq]
-  simp only [divUnivInvSumDistinguisher, ProbComp.eval_pure, PMF.map, PMF.bind_bind,
-    PMF.pure_bind, Function.comp_def, Schedule.Received.split_append, pull_refl_pushRestrict]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun res hres =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-  have hsnd := Protocol.snd_eq_outputOfView_of_mem_support_evalWith hres
-  have hsum := sum_output_invProtocol (fun i => (ab i).2) hres
-  have hout : ∀ i : Fin m,
-      (invProtocol F m).steps.outputAt i ((ab i).2, ()) (res.1 i).received = res.2 i := fun i => by
-    supp_cases hres [evalWith_invProtocol] with ⟨_, _, _, _, _, rfl⟩
-    exact congrFun hsnd.symm i
-  simp [hout, hsum]
-
 /-- **Full-coalition defect of `divSim` (`I = Finset.univ`, `1 - |F|⁻¹` advantage):** whenever
 `0 < m`, `divUnivInvSumDistinguisher` achieves distinguishing advantage
 `1 - (Fintype.card F : ℝ≥0)⁻¹` between `jointIdealGame` under `divSim F m Finset.univ` and
@@ -350,7 +286,17 @@ theorem advantage_divProtocol_univ_eq {F : Type} [Field F] [Fintype F] [Decidabl
       ENNReal.toNNReal_natCast]
   have hre : Game.succProbability (jointRealGame (divProtocol F m) (invWorld F m) Finset.univ ab
       (divUnivInvSumDistinguisher F m) n) = 1 := by
-    simp [bind_divUnivInvSum_real_eq ab, Game.succProbability]
+    refine Game.succProbability_eq_one_of_support fun b hb => ?_
+    supp_cases hb [jointRealGame, realJoint_divProtocol_eq, divUnivInvSumDistinguisher]
+      with ⟨_, ⟨res, hres, _, _, rfl⟩, rfl⟩
+    have hsnd := Protocol.snd_eq_outputOfView_of_mem_support_evalWith hres
+    have hsum := sum_output_invProtocol (fun i => (ab i).2) hres
+    have hout : ∀ i : Fin m,
+        (invProtocol F m).steps.outputAt i ((ab i).2, ()) (res.1 i).received = res.2 i := by
+      intro i
+      supp_cases hres [evalWith_invProtocol] with ⟨_, _, _, _, _, rfl⟩
+      exact congrFun hsnd.symm i
+    simp [Schedule.Received.split_append, pull_refl_pushRestrict, hout, hsum]
   rw [Game.advantage, hid, hre, NNReal.nnDist_eq,
     tsub_eq_zero_of_le (inv_le_one_of_one_le₀ (by exact_mod_cast Fintype.card_pos (α := F))),
     zero_max]

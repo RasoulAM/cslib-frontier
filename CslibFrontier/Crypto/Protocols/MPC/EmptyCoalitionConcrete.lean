@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game.CloseTo
 public import CslibFrontier.Crypto.Protocols.MPC.EmptyCoalition
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
@@ -212,28 +212,17 @@ theorem advantage_wrongOutputFamily_empty_eq_one (setup : ℕ → PMF Unit)
     Game.advantage
         (wrongOutputFamily.realGame (fun _ _ => noOracleWorld) setup ∅ (wrongOutputEnv setup) n)
         (wrongOutputFamily.idealGame wrongOutputFunc setup ∅ S (wrongOutputEnv setup) n) = 1 := by
-  have hreal :
-      wrongOutputFamily.realGame (fun _ _ => noOracleWorld) setup ∅ (wrongOutputEnv setup) n =
-        PMF.pure false := by
-    simp only [ProtocolFamily.realGame, wrongOutputEnv]
-    refine (PMF.bind_congr_on_support (setup n) _ _ fun d hd => ?_).trans (PMF.bind_const _ _)
-    split_ifs with h
-    · cases d
-      simp [wrongOutputFamily, Protocol.realJoint, Protocol.evalWith_eq,
-        Steps.evalWith_done, Protocol.outputOfView, Steps.outputAt]
-    · exact absurd hd h
-  have hideal :
-      wrongOutputFamily.idealGame wrongOutputFunc setup ∅ S (wrongOutputEnv setup) n =
-        PMF.pure true := by
-    simp only [ProtocolFamily.idealGame, wrongOutputEnv]
-    refine (PMF.bind_congr_on_support (setup n) _ _ fun d hd => ?_).trans (PMF.bind_const _ _)
-    split_ifs with h
-    · rw [ProbComp.eval_pure, PMF.pure_bind, ProtocolFamily.idealJoint_empty_eq_map_outputs]
-      dsimp only [wrongOutputFamily, wrongOutputFunc, Functionality.ofDeterministic]
-      simp only [ProbComp.eval_pure, PMF.pure_map, PMF.pure_bind]
-    · exact absurd hd h
-  rw [hreal, hideal]
-  exact Game.advantage_pure_of_ne (by decide)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · obtain ⟨⟨⟩, hd, hb⟩ := (PMF.mem_support_bind_iff _ _ _).mp hb
+    rw [dite_eq_left hd] at hb
+    simpa [wrongOutputEnv, wrongOutputFamily, Protocol.realJoint, Protocol.evalWith_eq,
+      Steps.evalWith_done, Protocol.outputOfView, Steps.outputAt] using hb
+  · obtain ⟨d, hd, hb⟩ := (PMF.mem_support_bind_iff _ _ _).mp hb
+    rw [dite_eq_left hd] at hb
+    dsimp only [wrongOutputEnv] at hb
+    rw [ProbComp.eval_pure, PMF.pure_bind, ProtocolFamily.idealJoint_empty_eq_map_outputs] at hb
+    dsimp only [wrongOutputFamily, wrongOutputFunc, Functionality.ofDeterministic] at hb
+    simpa only [ProbComp.eval_pure, PMF.pure_map, PMF.pure_bind, PMF.mem_support_pure_iff] using hb
 
 /-- `2`-party protocol family over `Fin (k + 1)` that computes `![x 0, 0]` faithfully (hence is
 `0`-error secure against `∅`) while sending `x 0` in the clear to party `1`. -/
@@ -404,26 +393,14 @@ theorem advantage_leakyFixedEnv_zeroSim_eq_one {k : ℕ} (hk : 1 ≤ k) (setup :
     intro h
     have hv := congrArg Fin.val h
     simp [Nat.mod_eq_of_lt (by omega : 1 < k + 1)] at hv
-  have hreal :
-      (leakyCorrectFamily k).realGame (fun _ _ => noOracleWorld) setup {1}
-          (leakyFixedEnv k setup) n =
-        PMF.pure true := by
-    refine (PMF.bind_congr_on_support (setup n) _ _ fun d hd => ?_).trans (PMF.bind_const _ _)
-    split_ifs with h
-    · simp [Protocol.realJoint, Protocol.evalWith_eq, leakyCorrectFamily, leakyFixedEnv,
-        Steps.evalWith_message, Steps.evalWith_done, Protocol.outputOfView, Steps.outputAt]
-    · exact absurd hd h
-  have hideal :
-      (leakyCorrectFamily k).idealGame (leakyCorrectFunc k) setup {1} (leakyZeroSim k)
-          (leakyFixedEnv k setup) n =
-        PMF.pure false := by
-    refine (PMF.bind_congr_on_support (setup n) _ _ fun d hd => ?_).trans (PMF.bind_const _ _)
-    split_ifs with h
-    · rw [leakyFixedEnv, ProbComp.eval_pure, PMF.pure_bind, eval_idealJoint]
-      simp [leakyCorrectFunc, leakyZeroSim, Functionality.ofDeterministic, h1]
-    · exact absurd hd h
-  rw [hreal, hideal]
-  exact Game.advantage_pure_of_ne (by decide)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · obtain ⟨d, hd, hb⟩ := (PMF.mem_support_bind_iff _ _ _).mp hb
+    rw [dite_eq_left hd] at hb
+    simpa [Protocol.realJoint, Protocol.evalWith_eq, leakyCorrectFamily, leakyFixedEnv,
+      Steps.evalWith_message, Steps.evalWith_done, Protocol.outputOfView, Steps.outputAt] using hb
+  · obtain ⟨d, hd, hb⟩ := (PMF.mem_support_bind_iff _ _ _).mp hb
+    simpa [hd, leakyFixedEnv, eval_idealJoint, leakyCorrectFunc, leakyZeroSim,
+      Functionality.ofDeterministic, h1] using hb
 
 end Separations
 

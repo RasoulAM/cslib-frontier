@@ -9,10 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Proactive
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Mobile-Adversary Games and Attacks for Proactive Shamir Secret Sharing
@@ -167,22 +166,6 @@ theorem proactiveMobileParty_indistinguishableWithin {Resource : Type*}
   fun n v =>
     pure (decide (reconstruct (params n) (I n (e₀ n)) (v (e₀ n)) = a₀ n))
 
-private theorem proactiveMobileGame_reconstruct_eq_pure [∀ n, DecidableEq (F n)]
-    (params : ∀ n, Params (F n) (Party n)) (E : ℕ → ℕ)
-    (I : ∀ n, Fin (E n + 1) → Finset (Party n)) (e₀ : ∀ n, Fin (E n + 1)) (a₀ a : ∀ n, F n)
-    {n : ℕ} (hI : (params n).threshold + 1 ≤ (I n (e₀ n)).card) :
-    proactiveMobileGame params E I a (proactiveEpochReconstructDistinguisher params E I e₀ a₀) n =
-      PMF.pure (decide (a n = a₀ n)) := by
-  simp only [proactiveMobileGame, mobileAdversaryView, proactiveEpochReconstructDistinguisher,
-    ProbComp.eval_freeMBind, ProbComp.eval_freeMMap, ProbComp.eval_uniform, pmf_norm]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun r₀ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun δ _ => ?_
-  have hrec :
-      reconstruct (params n) (I n (e₀ n))
-        (fun i : I n (e₀ n) => epochShares (params n) (a n) r₀ δ (e₀ n) i) = a n :=
-    reconstruct_share_eq_secret (params n) (epochRandomness (params n) r₀ δ (e₀ n)) (a n) hI
-  simp only [hrec]
-
 /-- **Same-epoch `(t + 1)`-corruption break (`mobileAdversaryView`, `= 1` advantage):** if any
 epoch `e₀ n` contains at least `(params n).threshold + 1` corrupt parties and `a₀ n ≠ a₁ n`,
 `proactiveEpochReconstructDistinguisher` achieves exact advantage `1`. -/
@@ -195,9 +178,13 @@ theorem advantage_proactiveMobile_sameEpoch [∀ n, DecidableEq (F n)]
         (proactiveEpochReconstructDistinguisher params E I e₀ a₀) n)
       (proactiveMobileGame params E I a₁
         (proactiveEpochReconstructDistinguisher params E I e₀ a₀) n) = 1 := by
-  rw [proactiveMobileGame_reconstruct_eq_pure params E I e₀ a₀ a₀ hI,
-    proactiveMobileGame_reconstruct_eq_pure params E I e₀ a₀ a₁ hI,
-    decide_eq_true rfl, decide_eq_false hne.symm, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  have hsupp (a : ∀ n, F n) : ∀ b ∈ (proactiveMobileGame params E I a
+      (proactiveEpochReconstructDistinguisher params E I e₀ a₀) n).support,
+      b = decide (a n = a₀ n) := fun b hb => by
+    supp_cases hb [proactiveMobileGame, mobileAdversaryView,
+      proactiveEpochReconstructDistinguisher] with ⟨_, ⟨r₀, δ, rfl⟩, rfl⟩
+    simp only [epochShares, reconstruct_share_eq_secret (params n) _ (a n) hI]
+  exact Game.advantage_eq_one_of_support (by simp [hne.symm]) (hsupp a₀) (hsupp a₁)
 
 /-- **Same-epoch `(t + 1)`-corruption break (`mobilePartyAdversaryView`, `= 1` advantage):**
 same-epoch `t + 1` corruption equally gives exact advantage `1` in the multiparty game. -/
@@ -278,27 +265,6 @@ theorem refreshPair_indistinguishableWithin {Resource : Type*}
       else v.snd ⟨i.val, (Finset.mem_union.mp i.property).resolve_left hi₀⟩
     pure (decide (reconstruct (params n) (I₀ n ∪ I₁ n) combined = a₀ n))
 
-private theorem unrefreshedCrossEpochGame_dist_eq_pure
-    [∀ n, DecidableEq (Party n)] [∀ n, DecidableEq (F n)]
-    (params : ∀ n, Params (F n) (Party n)) (I₀ I₁ : ∀ n, Finset (Party n))
-    (a₀ a : ∀ n, F n) {n : ℕ} (hU : (params n).threshold + 1 ≤ (I₀ n ∪ I₁ n).card) :
-    unrefreshedCrossEpochGame params I₀ I₁ a
-        (unrefreshedCrossEpochDistinguisher params I₀ I₁ a₀) n =
-      PMF.pure (decide (a n = a₀ n)) := by
-  simp only [unrefreshedCrossEpochGame, unrefreshedCrossEpochDistinguisher, ProbComp.eval_pure]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun r₀ _ => ?_
-  have hcomb :
-      (fun i : (I₀ n ∪ I₁ n : Finset (Party n)) =>
-        if hi₀ : i.val ∈ I₀ n then
-          (I₀ n).restrict (share (params n) r₀ (a n)) ⟨i.val, hi₀⟩
-        else
-          (I₁ n).restrict (share (params n) r₀ (a n))
-            ⟨i.val, (Finset.mem_union.mp i.property).resolve_left hi₀⟩) =
-        fun i : (I₀ n ∪ I₁ n : Finset (Party n)) => share (params n) r₀ (a n) i := by
-    ext i
-    split_ifs <;> rfl
-  rw [hcomb, reconstruct_share_eq_secret (params n) r₀ (a n) hU]
-
 /-- **Unrefreshed cross-epoch break (`= 1` advantage):** without refreshing, two individually
 unauthorized coalitions `I₀ n, I₁ n` whose union `I₀ n ∪ I₁ n` has size at least `t + 1`
 distinguish distinct secrets `a₀ n ≠ a₁ n` with exact advantage `1`. -/
@@ -312,9 +278,12 @@ theorem advantage_unrefreshedCrossEpoch
         (unrefreshedCrossEpochDistinguisher params I₀ I₁ a₀) n)
       (unrefreshedCrossEpochGame params I₀ I₁ a₁
         (unrefreshedCrossEpochDistinguisher params I₀ I₁ a₀) n) = 1 := by
-  rw [unrefreshedCrossEpochGame_dist_eq_pure params I₀ I₁ a₀ a₀ hU,
-    unrefreshedCrossEpochGame_dist_eq_pure params I₀ I₁ a₀ a₁ hU,
-    decide_eq_true rfl, decide_eq_false hne.symm, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  have hsupp (a : ∀ n, F n) : ∀ b ∈ (unrefreshedCrossEpochGame params I₀ I₁ a
+      (unrefreshedCrossEpochDistinguisher params I₀ I₁ a₀) n).support,
+      b = decide (a n = a₀ n) := fun b hb => by
+    supp_cases hb [unrefreshedCrossEpochGame, unrefreshedCrossEpochDistinguisher] with ⟨r₀, rfl⟩
+    simp [Finset.restrict, reconstruct_share_eq_secret (params n) r₀ (a n) hU]
+  exact Game.advantage_eq_one_of_support (by simp [hne.symm]) (hsupp a₀) (hsupp a₁)
 
 end RefreshVsUnrefreshed
 
