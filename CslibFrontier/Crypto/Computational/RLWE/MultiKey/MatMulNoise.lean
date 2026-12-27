@@ -54,33 +54,33 @@ depth-3 `n`-party multi-key packed CKKS square matrix multiplication (`mkMatMul`
    `ε_out`.
 3. **Tail union bound, sub-Gaussian specialization, and shift sharpness
    (`succProbability_mkMatMulCKKSDecodeErrorGame_{le,le_of_subgaussian,shift_eq_one}`)**:
-   reuses `mkMatMul_phase_and_error_le`, `mkCKKSDecrypt_matMul_error_le`,
+   reuses `mkCKKSDecrypt_matMul_error_le`,
    `toOuterMeasure_mkAutKeyTable_bad_le`, `toOuterMeasure_mkSingleEnc_bind_le`,
-   `CKKS.toOuterMeasure_embed_poly_le`, `CKKS.toOuterMeasure_shift_embed_bind_le`, and
-   `CKKS.norm_sub_triangle_of_lt`.
+   `CKKS.toOuterMeasure_embed_poly_le`, and `CKKS.norm_sub_triangle_of_lt`.
 
 ## Scope
 
 * Reuses `MultiKey.mkAutKeysLaw`, `MultiKey.mkRelinKeysLaw`, `MultiKey.isMKRelinKey_of_kskEncrypt`,
-  `MultiKey.toOuterMeasure_mkAutKeyTable_bad_le`, `MultiKey.mem_support_iid_polyUniform` from
+  `MultiKey.toOuterMeasure_mkAutKeyTable_bad_le`, `MultiKey.toOuterMeasure_mkSingleEnc_bind_le` from
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`,
   `RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le` / `RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le` from
   `CslibFrontier/Crypto/Computational/RLWE/SubGaussian.lean`,
   `CKKS.embedInt_encode_shift_sub_le`, `CKKS.toOuterMeasure_embed_poly_le`,
-  `CKKS.toOuterMeasure_shift_embed_bind_le`, `CKKS.norm_sub_triangle_of_lt`
+  `CKKS.norm_sub_triangle_of_lt`
   from `CslibFrontier/Crypto/Computational/RLWE/CKKS/RelinWindowNoise.lean`,
-  `ThresholdFHE.{toOuterMeasure_bind_tail_le,toOuterMeasure_bad_le_zero_of_supp}` from
-  `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Noise.lean`, and `Real.exp_le_half_pow`
+  `ThresholdFHE.{toOuterMeasure_bind_tail_le,toOuterMeasure_guard_bind_le}`,
+  `ThresholdFHE.{toOuterMeasure_bad_le_zero_of_supp,toOuterMeasure_shift_le_zero}`
+  from `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Noise.lean`, and `Real.exp_le_half_pow`
   from `CslibFrontier/Foundations/Analysis/SpecialFunctions/ExpBounds.lean`.
 * `mkMatMulCKKSDecodeErrorGame` short-circuits to `PMF.pure false` solely on `m = 0` (`Fin 0`
   empty slot set) — never on `n = 0` or `r = 1`, where `mkMatMul` executes faithfully and input
   errors can still shift the decoded matrix. Because `mkRotStep` skips key switching at offset `0`,
   `mkMatMulRotKeysLaw` samples zero rotation keys at `r = 1` (`m = 1`).
-* Secret, diagonal-bound, and input-error sub-Gaussian premises are guarded sharply on
+* Secret, diagonal-bound, and input-error sub-Gaussian premises are guarded on
   `m ≠ 0 →` (and `n ≠ 0 →` for secrets and `hdiags_bd`). Auxiliary-randomness and
-  relinearization-key premises are guarded on `m ≠ 0 → n ≠ 0 → P.q (ℓ + 1) ≠ 1 →` on `_le` (and
-  omitted on `_le_of_subgaussian` and `_shift_eq_one`, where `0 ≤ E_A, E_B` and `hnowrap` force
-  `P.q (ℓ + 1) ≠ 1`), while rotation-key premises are guarded sharply on
+  relinearization-key premises are guarded on `m ≠ 0 → n ≠ 0 → P.q (ℓ + 1) ≠ 1 →` on `_le` (only
+  the `P.q (ℓ + 1) ≠ 1 →` guard is omitted on `_le_of_subgaussian` and `_shift_eq_one`, not the
+  premises themselves), while rotation-key premises are guarded on
   `m ≠ 0 → n ≠ 0 → P.q (ℓ + 3) ≠ 1 →` / `P.q (ℓ + 2) ≠ 1 →`: when a level modulus equals `1`,
   `ZMod 1` is a `Subsingleton` so those key and randomness laws are inert even when `P.ksLen _ ≠ 0`
   (conversely, `P.q k ≠ 1` implies `P.ksLen k ≠ 0` via `P.q_le_gadget`).
@@ -90,7 +90,7 @@ depth-3 `n`-party multi-key packed CKKS square matrix multiplication (`mkMatMul`
 * `succProbability_mkMatMulCKKSDecodeErrorGame_shift_eq_one` shifts `aErrLaw` by any integer
   polynomial `shift : Negacyclic ℤ (2 ^ m)` (deriving `0 < r` and `1 ≤ m` from `i₀ : Fin r` and
   allowing `n = 0`), forcing failure probability `1` whenever `(A' * B) i₀ j₀` separates from
-  `(A * B) i₀ j₀` beyond `ε_out + (E_C + 2 ^ m * n * B_sm) / P.Δ ℓ`.
+  `(A * B) i₀ j₀` beyond `ε_out + (mkMatMulErr ... + 2 ^ m * n * B_sm) / P.Δ ℓ`.
 * Sub-Gaussian corollaries require no positivity guards on any `σ_* : ℝ≥0`: at `σ = 0`, Lean's
   real division yields `-(B + 1) ^ 2 / 0 = 0`, giving the valid trivial tail `2 * exp 0 = 2`.
 * All `PMF`-valued laws and `Game`s are `noncomputable`. Computational RLWE/CRS security, adaptive
@@ -291,57 +291,6 @@ private theorem toOuterMeasure_mkMatMulRotKeys_bind_le {n m r : ℕ} (P : Levele
     hq (Nat.le_antisymm (by simpa [h0] using P.q_le_gadget k) (P.q_pos k))
   by_cases hn : n = 0 <;> simp [hn, hq, hℓ]
 
-private theorem toOuterMeasure_guard_n_le {n : ℕ} {α : Type*} (law : PMF (Fin n → α))
-    (good : (Fin n → α) → Prop) (δ : ℝ≥0) (hvac : n = 0 → ∀ x, good x)
-    (h : n ≠ 0 → law.toOuterMeasure {x | ¬ good x} ≤ δ) :
-    law.toOuterMeasure {x | ¬ good x} ≤ if n = 0 then 0 else δ := by
-  by_cases hn : n = 0
-  · simp only [hn, ↓reduceIte, ENNReal.coe_zero]
-    exact ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (p := law) fun x _ => hvac hn x
-  · simpa [hn] using h hn
-
-private theorem toOuterMeasure_mkMatMulRotPair_bind_le {n m r ℓ B_r B_b B_d B_f : ℕ}
-    (P : LeveledParams m) (hr : r * r = 2 ^ m / 2)
-    (rotTopErrLaw : {δ : Fin (2 ^ m / 2) //
-        δ ∈ castDiags hr (sigmaDiags r ∪ tauDiags r) ∧ δ.val ≠ 0} →
-      PMF (Fin n → Fin (P.ksLen (ℓ + 3)) → Negacyclic ℤ (2 ^ m)))
-    (rotMidErrLaw : {δ : Fin (2 ^ m / 2) //
-        δ ∈ castDiags hr (sigmaDiags r ∪ tauDiags r) ∧ δ.val ≠ 0} →
-      PMF (Fin n → Fin (P.ksLen (ℓ + 2)) → Negacyclic ℤ (2 ^ m)))
-    (dummyTop : Fin (2 ^ m / 2) → Fin n → KeySwitchKey (2 ^ m) (P.q (ℓ + 3)) (P.ksLen (ℓ + 3)))
-    (dummyMid : Fin (2 ^ m / 2) → Fin n → KeySwitchKey (2 ^ m) (P.q (ℓ + 2)) (P.ksLen (ℓ + 2)))
-    (ev : Set Bool) (errRest : ℝ≥0)
-    (δ_top δ_mid : {δ : Fin (2 ^ m / 2) //
-      δ ∈ castDiags hr (sigmaDiags r ∪ tauDiags r) ∧ δ.val ≠ 0} → ℝ≥0)
-    (htop : n ≠ 0 → P.q (ℓ + 3) ≠ 1 → ∀ δ,
-      (rotTopErrLaw δ).toOuterMeasure {e | ¬ ∀ i j l, |(e i j).coeffs l| ≤ P.kskBound} ≤ δ_top δ)
-    (hmid : n ≠ 0 → P.q (ℓ + 2) ≠ 1 → ∀ δ,
-      (rotMidErrLaw δ).toOuterMeasure {e | ¬ ∀ i j l, |(e i j).coeffs l| ≤ P.kskBound} ≤ δ_mid δ)
-    (cont : (Fin n → Negacyclic ℤ (2 ^ m)) → MKMatMulKeys n P ℓ → PMF Bool)
-    (hgood : ∀ s keys, ValidMKMatMulKeys P ℓ hr s keys B_r B_b B_d B_f →
-      (cont s keys).toOuterMeasure ev ≤ errRest)
-    (s : Fin n → Negacyclic ℤ (2 ^ m)) (hs_ok : ∀ p i, |(s p).coeffs i| ≤ P.secretBound)
-    (a' : Fin (P.ksLen (ℓ + 1)) → Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
-    (rks : Fin n → MKRelinKey (2 ^ m) (P.q (ℓ + 1)) (P.ksLen (ℓ + 1)))
-    (hrk_ok : 0 < r →
-      ∃ (a : Fin (P.ksLen (ℓ + 1)) → Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
-        (r_aux : Fin n → Negacyclic ℤ (2 ^ m))
-        (eb ed ef : Fin n → Fin (P.ksLen (ℓ + 1)) → Negacyclic ℤ (2 ^ m)),
-        (∀ p, IsMKRelinKey 1 P.b a a' (castPoly (s p)) (castPoly (r_aux p))
-          (rks p) (eb p) (ed p) (ef p)) ∧
-        (∀ p i, |(r_aux p).coeffs i| ≤ B_r) ∧ (∀ p j i, |(eb p j).coeffs i| ≤ B_b) ∧
-        (∀ p j i, |(ed p j).coeffs i| ≤ B_d) ∧ (∀ p j i, |(ef p j).coeffs i| ≤ B_f)) :
-    ((mkMatMulRotKeysLaw P (ℓ + 3) hr (fun p => castPoly (s p)) rotTopErrLaw dummyTop).bind
-      fun rotTop =>
-        (mkMatMulRotKeysLaw P (ℓ + 2) hr (fun p => castPoly (s p)) rotMidErrLaw dummyMid).bind
-          fun rotMid => cont s ⟨rotTop, rotMid, a', rks⟩).toOuterMeasure ev ≤
-      (((if n = 0 ∨ P.q (ℓ + 3) = 1 then 0 else ∑ δ, δ_top δ) +
-        ((if n = 0 ∨ P.q (ℓ + 2) = 1 then 0 else ∑ δ, δ_mid δ) + errRest) : ℝ≥0) : ℝ≥0∞) :=
-  toOuterMeasure_mkMatMulRotKeys_bind_le P (ℓ + 3) hr s rotTopErrLaw dummyTop ev _ δ_top _ htop
-    fun rotTop hrt => toOuterMeasure_mkMatMulRotKeys_bind_le P (ℓ + 2) hr s rotMidErrLaw
-      dummyMid ev _ δ_mid errRest hmid fun rotMid hrm =>
-      hgood s ⟨rotTop, rotMid, a', rks⟩ ⟨fun _ => hs_ok, hrt, hrm, hrk_ok⟩
-
 private theorem toOuterMeasure_mkMatMulRelin_bind_le {n m r ℓ B_r B_b B_d B_f : ℕ}
     (P : LeveledParams m) [NeZero (P.q (ℓ + 1))] (hr : r * r = 2 ^ m / 2)
     (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ (2 ^ m)))
@@ -390,9 +339,19 @@ private theorem toOuterMeasure_mkMatMulRelin_bind_le {n m r ℓ B_r B_b B_d B_f 
         (if n = 0 ∨ P.q (ℓ + 1) = 1 then 0 else δ_r + δ_b + δ_d + δ_f) +
         (if n = 0 ∨ P.q (ℓ + 3) = 1 then 0 else ∑ δ, δ_top δ) +
         (if n = 0 ∨ P.q (ℓ + 2) = 1 then 0 else ∑ δ, δ_mid δ) + errRest : ℝ≥0) : ℝ≥0∞) := by
-  let _ : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos (ℓ + 1)).ne'⟩
-  have hrot := toOuterMeasure_mkMatMulRotPair_bind_le P hr rotTopErrLaw rotMidErrLaw dummyTop
-    dummyMid ev errRest δ_top δ_mid htop hmid cont hgood
+  have hrot s (hs_ok : n ≠ 0 → ∀ p i, |(s p).coeffs i| ≤ (P.secretBound : ℤ)) a' rks
+      (hrk_ok : 0 < r →
+        ∃ (a : Fin (P.ksLen (ℓ + 1)) → Negacyclic (ZMod (P.q (ℓ + 1))) (2 ^ m))
+          (r_aux : Fin n → Negacyclic ℤ (2 ^ m))
+          (eb ed ef : Fin n → Fin (P.ksLen (ℓ + 1)) → Negacyclic ℤ (2 ^ m)),
+          (∀ p, IsMKRelinKey 1 P.b a a' (castPoly (s p)) (castPoly (r_aux p))
+            (rks p) (eb p) (ed p) (ef p)) ∧
+          (∀ p i, |(r_aux p).coeffs i| ≤ B_r) ∧ (∀ p j i, |(eb p j).coeffs i| ≤ B_b) ∧
+          (∀ p j i, |(ed p j).coeffs i| ≤ B_d) ∧ (∀ p j i, |(ef p j).coeffs i| ≤ B_f)) :=
+    toOuterMeasure_mkMatMulRotKeys_bind_le P (ℓ + 3) hr s rotTopErrLaw dummyTop ev _ δ_top _ htop
+      fun rotTop hrt => toOuterMeasure_mkMatMulRotKeys_bind_le P (ℓ + 2) hr s rotMidErrLaw
+        dummyMid ev _ δ_mid errRest hmid fun rotMid hrm =>
+        hgood s ⟨rotTop, rotMid, a', rks⟩ ⟨fun _ p => hs_ok p.pos.ne' p, hrt, hrm, hrk_ok⟩
   rw [show (if n = 0 then (0 : ℝ≥0) else δ_s) +
       (if n = 0 ∨ P.q (ℓ + 1) = 1 then 0 else δ_r + δ_b + δ_d + δ_f) +
       (if n = 0 ∨ P.q (ℓ + 3) = 1 then 0 else ∑ δ, δ_top δ) +
@@ -401,8 +360,8 @@ private theorem toOuterMeasure_mkMatMulRelin_bind_le {n m r ℓ B_r B_b B_d B_f 
       ((if n = 0 ∨ P.q (ℓ + 1) = 1 then 0 else δ_r + δ_b + δ_d + δ_f) +
       ((if n = 0 ∨ P.q (ℓ + 3) = 1 then 0 else ∑ δ, δ_top δ) +
       ((if n = 0 ∨ P.q (ℓ + 2) = 1 then 0 else ∑ δ, δ_mid δ) + errRest))) by simp only [add_assoc]]
-  refine ThresholdFHE.toOuterMeasure_bind_tail_le secretLaw _ _ ev
-    (toOuterMeasure_guard_n_le secretLaw _ δ_s (fun hn _ p => (hn ▸ p).elim0) hs) fun s hs_ok => ?_
+  refine ThresholdFHE.toOuterMeasure_guard_bind_le secretLaw _ (n = 0) _ δ_s _ ev hs
+    fun s hs_ok => ?_
   by_cases hq1 : P.q (ℓ + 1) = 1
   · simp only [hq1, or_true, ↓reduceIte, zero_add]
     exact Probability.PMF.toOuterMeasure_bind_le _ _ ev fun _ =>
@@ -422,23 +381,24 @@ private theorem toOuterMeasure_mkMatMulRelin_bind_le {n m r ℓ B_r B_b B_d B_f 
       ((if n = 0 ∨ P.q (ℓ + 3) = 1 then 0 else ∑ δ, δ_top δ) +
       ((if n = 0 ∨ P.q (ℓ + 2) = 1 then 0 else ∑ δ, δ_mid δ) + errRest))))) by
     by_cases hn : n = 0 <;> simp [hn, add_assoc]]
-  refine ThresholdFHE.toOuterMeasure_bind_tail_le randLaw _ _ ev
-    (toOuterMeasure_guard_n_le randLaw _ δ_r (fun hn _ p => (hn ▸ p).elim0) fun hn => hr_bd hn hq1)
-    fun r_aux hr_ok => Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a =>
+  refine ThresholdFHE.toOuterMeasure_guard_bind_le randLaw _ (n = 0) _ δ_r _ ev
+    (fun hn => hr_bd hn hq1) fun r_aux hr_ok =>
+    Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a =>
       Probability.PMF.toOuterMeasure_bind_le _ _ ev fun a' => ?_
   unfold mkRelinKeysLaw
   simp only [_root_.PMF.bind_bind, _root_.PMF.pure_bind, Nat.cast_one, one_smul]
-  refine ThresholdFHE.toOuterMeasure_bind_tail_le ebLaw _ _ ev
-    (toOuterMeasure_guard_n_le ebLaw _ δ_b (fun hn _ p => (hn ▸ p).elim0) fun hn => heb hn hq1)
-    fun eb heb_ok => ThresholdFHE.toOuterMeasure_bind_tail_le edLaw _ _ ev
-      (toOuterMeasure_guard_n_le edLaw _ δ_d (fun hn _ p => (hn ▸ p).elim0) fun hn => hed hn hq1)
-      fun ed hed_ok => ThresholdFHE.toOuterMeasure_bind_tail_le efLaw _ _ ev
-        (toOuterMeasure_guard_n_le efLaw _ δ_f (fun hn _ p => (hn ▸ p).elim0) fun hn => hef hn hq1)
-        fun ef hef_ok => hrot s hs_ok a' _ fun _ => ⟨a, r_aux, eb, ed, ef, fun p => by
+  refine ThresholdFHE.toOuterMeasure_guard_bind_le ebLaw _ (n = 0) _ δ_b _ ev
+    (fun hn => heb hn hq1) fun eb heb_ok =>
+    ThresholdFHE.toOuterMeasure_guard_bind_le edLaw _ (n = 0) _ δ_d _ ev
+      (fun hn => hed hn hq1) fun ed hed_ok =>
+      ThresholdFHE.toOuterMeasure_guard_bind_le efLaw _ (n = 0) _ δ_f _ ev
+        (fun hn => hef hn hq1) fun ef hef_ok =>
+        hrot s hs_ok a' _ fun _ => ⟨a, r_aux, eb, ed, ef, fun p => by
             simpa only [Nat.cast_one, one_smul] using
               isMKRelinKey_of_kskEncrypt 1 P.b a a' (castPoly (s p))
                 (castPoly (r_aux p)) (eb p) (ed p) (ef p),
-          hr_ok, heb_ok, hed_ok, hef_ok⟩
+          fun p => hr_ok p.pos.ne' p, fun p => heb_ok p.pos.ne' p,
+          fun p => hed_ok p.pos.ne' p, fun p => hef_ok p.pos.ne' p⟩
 
 private noncomputable def mkMatMulDecodeCont {n m r : ℕ} (P : LeveledParams m) (ℓ : ℕ)
     (hr : r * r = 2 ^ m / 2) (hm : 1 ≤ m) (B_sm : ℕ)
@@ -595,58 +555,6 @@ theorem succProbability_mkMatMulCKKSDecodeErrorGame_le
       simp only [↓reduceIte]
       exact congrArg (fun x : ℝ≥0 => (x : ℝ≥0∞)) hsum_eq)
 
-private theorem q_succ_ne_one_of_nowrap {n m r ℓ B_diag B_r B_b B_d B_f B_sm : ℕ}
-    (P : LeveledParams m) (hr : r * r = 2 ^ m / 2) (hm0 : m ≠ 0)
-    (diags : MatMulDiags m r) (A B : Matrix (Fin r) (Fin r) ℂ)
-    {ε_diag M_A M_B M_AB E_A E_B : ℝ}
-    (hdiags : ValidMatMulDiags P ℓ hr ε_diag diags)
-    (hM_A : ∀ i j : Fin r, ‖A i j‖ ≤ M_A) (hM_B : ∀ i j : Fin r, ‖B i j‖ ≤ M_B)
-    (hM_AB : ∀ i j : Fin r, ‖(A * B) i j‖ ≤ M_AB) (hEA : 0 ≤ E_A) (hEB : 0 ≤ E_B)
-    (hnowrap : P.Δ ℓ * M_AB +
-      mkMatMulErr n P ℓ r B_diag B_r B_b B_d B_f M_A M_B
-        (((2 ^ m : ℕ) : ℝ) / 2 + E_A) (((2 ^ m : ℕ) : ℝ) / 2 + E_B) ε_diag +
-        (n : ℝ) * (B_sm : ℝ) < (P.q ℓ : ℝ) / 2) :
-    P.q (ℓ + 1) ≠ 1 := fun hq1 => by
-  have hd : (2 : ℝ) ≤ ((2 ^ m : ℕ) : ℝ) := by exact_mod_cast Nat.le_self_pow hm0 2
-  have hhalf : 0 < 2 ^ m / 2 := Nat.div_pos (Nat.le_self_pow hm0 2) two_pos
-  have hr_pos : 0 < r := Nat.pos_of_ne_zero fun h0 => by
-    rw [h0, zero_mul] at hr
-    omega
-  have hMA := (norm_nonneg _).trans (hM_A ⟨0, hr_pos⟩ ⟨0, hr_pos⟩)
-  have hMB := (norm_nonneg _).trans (hM_B ⟨0, hr_pos⟩ ⟨0, hr_pos⟩)
-  have hε := (norm_nonneg _).trans (hdiags.sigma_approx ⟨0, hhalf⟩
-    (Finset.mem_map.mpr ⟨⟨0, Nat.mul_pos hr_pos hr_pos⟩, Finset.mem_union_left _
-      (Finset.mem_image.mpr ⟨⟨0, hr_pos⟩, Finset.mem_univ _, rfl⟩), rfl⟩) ⟨0, hhalf⟩)
-  have hres : 1 ≤ mkRescaleNoise n (2 ^ m) P.secretBound := by
-    unfold mkRescaleNoise
-    nlinarith [show (0 : ℝ) ≤ (n : ℝ) * (2 ^ m : ℕ) * P.secretBound by positivity]
-  have hst (k₁ q₂ S_c S_z : ℕ) (M_z E_i : ℝ) (hMz : 0 ≤ M_z) (hEi : 0 ≤ E_i) :
-      1 ≤ mkSparseDiagLinearRescaleErr n (2 ^ m) (P.q k₁) q₂ P.b (P.ksLen k₁)
-        P.kskBound P.secretBound B_diag S_c S_z (P.Δ k₁) 1 M_z E_i ε_diag := by
-    have := P.Δ_pos k₁
-    exact le_add_of_nonneg_of_le (by positivity) hres
-  have hA0 := hst (ℓ + 3) (P.q (ℓ + 2)) (2 * r - 1) (2 * r - 2) M_A
-    (((2 ^ m : ℕ) : ℝ) / 2 + E_A) hMA (by positivity)
-  have hB0 := hst (ℓ + 3) (P.q (ℓ + 2)) r (r - 1) M_B
-    (((2 ^ m : ℕ) : ℝ) / 2 + E_B) hMB (by positivity)
-  have hA1 := hst (ℓ + 2) 1 (min r 2) (if r ≤ 1 then 0 else 2) M_A _ hMA (zero_le_one.trans hA0)
-  have hB1 := hst (ℓ + 2) 1 1 (if r ≤ 1 then 0 else 1) M_B _ hMB (zero_le_one.trans hB0)
-  unfold mkMatMulErr mkCKKSMulRescaleErr at hnowrap
-  simp only [hq1, Nat.cast_one, div_one] at hnowrap
-  refine not_lt_of_ge ?_ hnowrap
-  calc (P.q ℓ : ℝ) / 2 ≤ 0 + 1 * ((P.q ℓ : ℝ) * 1 + 1) + 0 := by linarith
-    _ ≤ _ := add_le_add (add_le_add
-        (mul_nonneg (P.Δ_pos ℓ).le ((norm_nonneg _).trans (hM_AB ⟨0, hr_pos⟩ ⟨0, hr_pos⟩)))
-        (mul_le_mul (by exact_mod_cast hr_pos) (add_le_add
-          (mul_le_mul_of_nonneg_left (by
-            linarith [one_le_mul_of_one_le_of_one_le hA1 hB1,
-              mul_nonneg (mul_nonneg (P.Δ_pos (ℓ + 1)).le hMA) (zero_le_one.trans hB1),
-              mul_nonneg (mul_nonneg (P.Δ_pos (ℓ + 1)).le hMB) (zero_le_one.trans hA1),
-              mul_nonneg (Nat.cast_nonneg (α := ℝ) (2 ^ m))
-                (Nat.cast_nonneg (α := ℝ) (mkRelinNoiseBound n (2 ^ m) P.b (P.ksLen (ℓ + 1))
-                  P.secretBound B_r B_b B_d B_f))]) (Nat.cast_nonneg _)) hres)
-          (by positivity) (Nat.cast_nonneg r))) (by positivity)
-
 /-- Independent sub-Gaussian specialization of `succProbability_mkMatMulCKKSDecodeErrorGame_le`
 across secrets, auxiliary randomness, relinearization-key error tables, active nonzero rotation-key
 error tables at levels `ℓ + 3` and `ℓ + 2`, and both input errors (no positivity guard on any
@@ -746,6 +654,8 @@ theorem succProbability_mkMatMulCKKSDecodeErrorGame_le_of_subgaussian
         (if n = 0 ∨ P.q (ℓ + 2) = 1 then 0
           else (n_rot : ℝ≥0) * tail (n * P.ksLen (ℓ + 2) * 2 ^ m) P.kskBound σ_mid) +
         tail (2 ^ m) B_A σ_A + tail (2 ^ m) B_B σ_B := by
+  by_cases hm0 : m = 0
+  · simp [mkMatMulCKKSDecodeErrorGame, hm0, Game.succProbability_pure_false]
   refine (succProbability_mkMatMulCKKSDecodeErrorGame_le P hr _ _ _ _ _ _ _ _ _ dummyTop dummyMid
     diags A B hdiags hdiags_bd hM_A hM_B hM_AB hnowrap hbudget _ _ _ _ _ _ _ _ _
     (fun hm0 hn0 => by
@@ -772,137 +682,37 @@ theorem succProbability_mkMatMulCKKSDecodeErrorGame_le_of_subgaussian
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le (μ_mid δ) val_mid σ_mid P.kskBound
           (hsub_mid hm0 hn0 hq δ))
     (by
-      by_cases hm0 : m = 0
-      · subst hm0
-        simp
-      · simpa only [Nat.cast_mul, Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]
-          using CKKS.toOuterMeasure_embed_poly_le μ_A val_A σ_A (hsub_A hm0))
+      simpa only [Nat.cast_mul, Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]
+        using CKKS.toOuterMeasure_embed_poly_le μ_A val_A σ_A (hsub_A hm0))
     (by
-      by_cases hm0 : m = 0
-      · subst hm0
-        simp
-      · simpa only [Nat.cast_mul, Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]
-          using CKKS.toOuterMeasure_embed_poly_le μ_B val_B σ_B (hsub_B hm0))).trans_eq ?_
-  by_cases hm0 : m = 0
-  · simp [hm0]
+      simpa only [Nat.cast_mul, Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]
+        using CKKS.toOuterMeasure_embed_poly_le μ_B val_B σ_B (hsub_B hm0))).trans ?_
   have hcard : ∀ (inst : Fintype {δ : Fin (2 ^ m / 2) //
       δ ∈ castDiags hr (sigmaDiags r ∪ tauDiags r) ∧ δ.val ≠ 0}),
       (@Finset.univ _ inst).card = ((sigmaDiags r ∪ tauDiags r).filter fun δ => δ.val ≠ 0).card :=
     fun inst => by
-      let S := (castDiags hr (sigmaDiags r ∪ tauDiags r)).filter fun δ => δ.val ≠ 0
-      have h1 : (@Finset.univ _ inst).card = S.card := by
-        rw [@Finset.card_univ _ inst, ← Fintype.card_coe S]
-        exact Fintype.card_congr ⟨fun x => ⟨x.val, Finset.mem_filter.mpr x.property⟩,
-          fun y => ⟨y.val, Finset.mem_filter.mp y.property⟩, fun _ => rfl, fun _ => rfl⟩
-      rw [h1]
-      simp [S, castDiags, Finset.filter_map]
-  have hq1_ne : P.q (ℓ + 1) ≠ 1 := q_succ_ne_one_of_nowrap P hr hm0 diags A B (hdiags hm0)
-    hM_A hM_B hM_AB (by positivity) (by positivity) (hnowrap hm0)
-  simp only [hm0, hq1_ne, or_false, ↓reduceIte, Finset.sum_const, nsmul_eq_mul, hcard,
+      rw [@Finset.card_univ _ inst, Fintype.card_subtype]
+      have hset : Finset.univ.filter (fun δ : Fin (2 ^ m / 2) =>
+          δ ∈ castDiags hr (sigmaDiags r ∪ tauDiags r) ∧ δ.val ≠ 0) =
+          (castDiags hr (sigmaDiags r ∪ tauDiags r)).filter fun δ => δ.val ≠ 0 := by
+        ext δ
+        simp
+      rw [hset]
+      simp [castDiags, Finset.filter_map]
+  simp only [hm0, ↓reduceIte, Finset.sum_const, nsmul_eq_mul, hcard,
     Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, mul_assoc]
   rw [show (2 : ℝ≥0) ^ m = ((2 ^ m : ℕ) : ℝ≥0) by norm_cast,
     ← Real.toNNReal_natCast (2 ^ m),
     ← Real.toNNReal_mul (Nat.cast_nonneg (2 ^ m)),
     ← Real.toNNReal_mul (Nat.cast_nonneg (2 ^ m))]
   simp only [Nat.cast_pow, Nat.cast_ofNat]
-
-private theorem mkMatMul_shift_smudge_le_zero
-    {n m r ℓ B_diag B_r B_b B_d B_f B_sm : ℕ} (P : LeveledParams m) (hr : r * r = 2 ^ m / 2)
-    (hm : 1 ≤ m)
-    (diags : MatMulDiags m r) (A B : Matrix (Fin r) (Fin r) ℂ) (shift : Negacyclic ℤ (2 ^ m))
-    (i₀ j₀ : Fin r) {ε_diag M_A M_B M_AB E_A E_B ε_out : ℝ}
-    (hdiags : ValidMatMulDiags P ℓ hr ε_diag diags)
-    (hdiags_bd : n ≠ 0 → MatMulDiagsBound hr B_diag diags)
-    (hM_A : ∀ i j : Fin r,
-      ‖A i j + (P.Δ (ℓ + 3) : ℂ)⁻¹ *
-        embedInt (pow_ne_zero m two_ne_zero) shift (finCongr hr (finProdFinEquiv (i, j)))‖ ≤ M_A)
-    (hM_B : ∀ i j : Fin r, ‖B i j‖ ≤ M_B)
-    (hM_AB : ∀ i j : Fin r,
-      ‖(Matrix.of (fun i j : Fin r => A i j + (P.Δ (ℓ + 3) : ℂ)⁻¹ *
-        embedInt (pow_ne_zero m two_ne_zero) shift (finCongr hr (finProdFinEquiv (i, j)))) * B)
-        i j‖ ≤ M_AB)
-    (hnowrap : P.Δ ℓ * M_AB +
-      mkMatMulErr n P ℓ r B_diag B_r B_b B_d B_f M_A M_B
-        (((2 ^ m : ℕ) : ℝ) / 2 + E_A) (((2 ^ m : ℕ) : ℝ) / 2 + E_B) ε_diag +
-        (n : ℝ) * (B_sm : ℝ) < (P.q ℓ : ℝ) / 2)
-    (hdev : ε_out +
-      (mkMatMulErr n P ℓ r B_diag B_r B_b B_d B_f M_A M_B
-          (((2 ^ m : ℕ) : ℝ) / 2 + E_A) (((2 ^ m : ℕ) : ℝ) / 2 + E_B) ε_diag +
-        ((2 ^ m : ℕ) : ℝ) * (n : ℝ) * (B_sm : ℝ)) / P.Δ ℓ <
-      ‖(Matrix.of (fun i j : Fin r => A i j + (P.Δ (ℓ + 3) : ℂ)⁻¹ *
-          embedInt (pow_ne_zero m two_ne_zero) shift (finCongr hr (finProdFinEquiv (i, j)))) * B)
-        i₀ j₀ - (A * B) i₀ j₀‖)
-    (s : Fin n → Negacyclic ℤ (2 ^ m)) (keys : MKMatMulKeys n P ℓ)
-    (hkeys : ValidMKMatMulKeys P ℓ hr s keys B_r B_b B_d B_f)
-    (a_A a_B : Fin n → Negacyclic (ZMod (P.q (ℓ + 3))) (2 ^ m))
-    (e_A e_B : Negacyclic ℤ (2 ^ m))
-    (hEA : ∀ j : Fin (2 ^ m / 2),
-      ‖embedInt (pow_ne_zero m two_ne_zero)
-          (encode hm (P.Δ (ℓ + 3)) (matToVec A ∘ (finCongr hr).symm) + e_A) j -
-        (P.Δ (ℓ + 3) : ℂ) * ((matToVec A ∘ (finCongr hr).symm) j +
-          (P.Δ (ℓ + 3) : ℂ)⁻¹ * embedInt (pow_ne_zero m two_ne_zero) shift j)‖ ≤
-        ((2 ^ m : ℕ) : ℝ) / 2 + E_A)
-    (heB : ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e_B j‖ ≤ E_B) :
-    let m_A := encode hm (P.Δ (ℓ + 3)) (matToVec A ∘ (finCongr hr).symm)
-    let m_B := encode hm (P.Δ (ℓ + 3)) (matToVec B ∘ (finCongr hr).symm)
-    let ct_A : MKCiphertext n (2 ^ m) (P.q (ℓ + 3)) :=
-      ⟨a_A, (∑ p, a_A p * castPoly (s p)) + castPoly (m_A + e_A)⟩
-    let ct_B : MKCiphertext n (2 ^ m) (P.q (ℓ + 3)) :=
-      ⟨a_B, (∑ p, a_B p * castPoly (s p)) + castPoly (m_B + e_B)⟩
-    let ct_C := mkMatMul P ℓ hr keys diags ct_A ct_B
-    ((Probability.PMF.iid (ThresholdFHE.polyUniformPMF (2 ^ m) B_sm) n).bind fun e_sm =>
-      let dec := mkCKKSDecrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) ct_C
-        (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e_sm p))
-      _root_.PMF.pure (@decide (∃ i j : Fin r,
-        ε_out < ‖dec (finCongr hr (finProdFinEquiv (i, j))) - (A * B) i j‖)
-        (Classical.propDecidable _))).toOuterMeasure {false} ≤ (0 : ℝ≥0) := by
-  let A' : Matrix (Fin r) (Fin r) ℂ := Matrix.of fun i j => A i j +
-    (P.Δ (ℓ + 3) : ℂ)⁻¹ *
-      embedInt (pow_ne_zero m two_ne_zero) shift (finCongr hr (finProdFinEquiv (i, j)))
-  let m_A := encode hm (P.Δ (ℓ + 3)) (matToVec A ∘ (finCongr hr).symm)
-  let m_B := encode hm (P.Δ (ℓ + 3)) (matToVec B ∘ (finCongr hr).symm)
-  let ct_A : MKCiphertext n (2 ^ m) (P.q (ℓ + 3)) :=
-    ⟨a_A, (∑ p, a_A p * castPoly (s p)) + castPoly (m_A + e_A)⟩
-  let ct_B : MKCiphertext n (2 ^ m) (P.q (ℓ + 3)) :=
-    ⟨a_B, (∑ p, a_B p * castPoly (s p)) + castPoly (m_B + e_B)⟩
-  refine (ThresholdFHE.toOuterMeasure_bind_tail_le (δ := 0) (err := 0) _ _
-    (fun e_sm => ∀ p l, |(e_sm p).coeffs l| ≤ (B_sm : ℤ)) {false}
-    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ hsm =>
-      mem_support_iid_polyUniform hsm)
-    fun e_sm hsm => by
-      have hEA' (idx : Fin (2 ^ m / 2)) :
-          ‖embedInt (pow_ne_zero m two_ne_zero) (m_A + e_A) idx -
-            (P.Δ (ℓ + 3) : ℂ) * matToVec A' ((finCongr hr).symm idx)‖ ≤
-          ((2 ^ m : ℕ) : ℝ) / 2 + E_A := by
-        obtain ⟨⟨i, j⟩, hij⟩ := finProdFinEquiv.surjective ((finCongr hr).symm idx)
-        have hidx : finCongr hr (finProdFinEquiv (i, j)) = idx := by
-          rw [hij, Equiv.apply_symm_apply]
-        simpa only [m_A, Function.comp_apply, ← hij, matToVec_finProdFinEquiv, hidx, A',
-          Matrix.of_apply] using hEA idx
-      have hEB := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 3)).ne'
-        (matToVec B ∘ (finCongr hr).symm) e_B 0 heB
-      simp only [add_zero, map_zero, Pi.zero_apply, mul_zero, Function.comp_apply] at hEB
-      have hdec := mkCKKSDecrypt_matMul_error_le P ℓ hr s keys diags hkeys hdiags hdiags_bd
-        ct_A ct_B (m_A + e_A) (m_B + e_B) A' B e_sm (fun _ => by simp [ct_A, MKCiphertext.phase])
-        (fun _ => by simp [ct_B, MKCiphertext.phase]) hM_A hM_B hM_AB hEA' hEB hsm
-        (fun _ => hnowrap) i₀ j₀
-      have hgt := CKKS.norm_sub_triangle_of_lt hdec hdev
-      let ct_C := mkMatMul P ℓ hr keys diags ct_A ct_B
-      let badProp := ∃ i j : Fin r,
-        ε_out < ‖mkCKKSDecrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) ct_C
-          (fun p => mkPartial 1 ct_C p (castPoly (s p)) (e_sm p))
-          (finCongr hr (finProdFinEquiv (i, j))) - (A * B) i j‖
-      have htr : @decide badProp (Classical.propDecidable badProp) = true :=
-        @decide_eq_true badProp (Classical.propDecidable badProp) ⟨i₀, j₀, hgt⟩
-      dsimp only
-      rw [htr]
-      simp).trans_eq (by simp)
+  by_cases hn : n = 0 <;> by_cases hq1 : P.q (ℓ + 1) = 1 <;> simp [hn, hq1]
 
 /-- Exact `= 1` polynomial noise-shift sharpness for `mkMatMulCKKSDecodeErrorGame`: shifting
 `aErrLaw` by `shift : Negacyclic ℤ (2 ^ m)` replaces `A i j` with
 `A' i j = A i j + (P.Δ (ℓ + 3))⁻¹ * embedInt shift (finCongr hr (finProdFinEquiv (i, j)))`,
 forcing failure probability `1` whenever `(A' * B) i₀ j₀` separates from `(A * B) i₀ j₀` beyond
-`ε_out + (E_C + 2 ^ m * n * B_sm) / P.Δ ℓ` (allowing `n = 0`). -/
+`ε_out + (mkMatMulErr ... + 2 ^ m * n * B_sm) / P.Δ ℓ` (allowing `n = 0`). -/
 theorem succProbability_mkMatMulCKKSDecodeErrorGame_shift_eq_one
     {n m r ℓ B_diag B_r B_b B_d B_f B_sm : ℕ} (P : LeveledParams m) (hr : r * r = 2 ^ m / 2)
     (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ (2 ^ m)))
@@ -966,13 +776,6 @@ theorem succProbability_mkMatMulCKKSDecodeErrorGame_shift_eq_one
   let _ : NeZero (P.q (ℓ + 1)) := ⟨(P.q_pos (ℓ + 1)).ne'⟩
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   simp only [mkMatMulCKKSDecodeErrorGame, hm0, ↓reduceDIte]
-  let rotIdx := {δ : Fin (2 ^ m / 2) // δ ∈ castDiags hr (sigmaDiags r ∪ tauDiags r) ∧ δ.val ≠ 0}
-  have hzero_rhs :
-      ((((if n = 0 then (0 : ℝ≥0) else 0) +
-          (if n = 0 ∨ P.q (ℓ + 1) = 1 then 0 else 0 + 0 + 0 + 0) +
-          (if n = 0 ∨ P.q (ℓ + 3) = 1 then 0 else ∑ _δ : rotIdx, (0 : ℝ≥0)) +
-          (if n = 0 ∨ P.q (ℓ + 2) = 1 then 0 else ∑ _δ : rotIdx, (0 : ℝ≥0)) +
-          (0 : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) = 0 := by simp
   refine (toOuterMeasure_mkMatMulRelin_bind_le P hr secretLaw randLaw ebLaw edLaw efLaw
     rotTopErrLaw rotMidErrLaw dummyTop dummyMid {false} 0 0 0 0 0 0 (fun _ => 0) (fun _ => 0)
     (fun hn => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hs hn))
@@ -985,15 +788,42 @@ theorem succProbability_mkMatMulCKKSDecodeErrorGame_shift_eq_one
     (mkMatMulDecodeCont P ℓ hr hm B_sm (aErrLaw.map (· + shift)) bErrLaw diags A B ε_out)
     fun s keys hkeys => by
       dsimp only [mkMatMulDecodeCont]
-      refine Probability.PMF.toOuterMeasure_bind_le _ _ {false} fun a_A =>
-        CKKS.toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 3)).ne' aErrLaw shift
-          (matToVec A ∘ (finCongr hr).symm) hA _ fun e_A hEA =>
-          Probability.PMF.toOuterMeasure_bind_le _ _ {false} fun a_B =>
-            (ThresholdFHE.toOuterMeasure_bind_tail_le bErrLaw _ _ {false}
-              (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hB) fun e_B heB =>
-                mkMatMul_shift_smudge_le_zero P hr hm diags A B shift i₀ j₀ hdiags hdiags_bd hM_A
-                  hM_B hM_AB hnowrap hdev s keys hkeys a_A a_B e_A e_B hEA heB).trans_eq
-              (by simp)).trans_eq hzero_rhs
+      exact (toOuterMeasure_mkMatMulInputs_bind_le (B_sm := B_sm) (aErrLaw.map (· + shift)) bErrLaw
+        (fun e => ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) (e - shift) j‖ ≤ E_A)
+        (fun e => ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_B)
+        {false} 0 0 (ThresholdFHE.toOuterMeasure_shift_le_zero aErrLaw shift hA)
+        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hB) _
+        fun a_A e_A a_B e_B e_sm heA heB hsm => by
+          let A' : Matrix (Fin r) (Fin r) ℂ := Matrix.of fun i j => A i j +
+            (P.Δ (ℓ + 3) : ℂ)⁻¹ *
+              embedInt (pow_ne_zero m two_ne_zero) shift (finCongr hr (finProdFinEquiv (i, j)))
+          have hEA' (idx : Fin (2 ^ m / 2)) :
+              ‖embedInt (pow_ne_zero m two_ne_zero)
+                  (encode hm (P.Δ (ℓ + 3)) (matToVec A ∘ (finCongr hr).symm) + e_A) idx -
+                (P.Δ (ℓ + 3) : ℂ) * matToVec A' ((finCongr hr).symm idx)‖ ≤
+              ((2 ^ m : ℕ) : ℝ) / 2 + E_A := by
+            obtain ⟨⟨i, j⟩, hij⟩ := finProdFinEquiv.surjective ((finCongr hr).symm idx)
+            have hidx : finCongr hr (finProdFinEquiv (i, j)) = idx := by
+              rw [hij, Equiv.apply_symm_apply]
+            have h := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 3)).ne'
+              (matToVec A ∘ (finCongr hr).symm) (e_A - shift) shift heA idx
+            rw [sub_add_cancel] at h
+            simpa only [Function.comp_apply, ← hij, matToVec_finProdFinEquiv, hidx, A',
+              Matrix.of_apply] using h
+          have hEB := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + 3)).ne'
+            (matToVec B ∘ (finCongr hr).symm) e_B 0 heB
+          simp only [add_zero, map_zero, Pi.zero_apply, mul_zero, Function.comp_apply] at hEB
+          have hdec := mkCKKSDecrypt_matMul_error_le P ℓ hr s keys diags hkeys hdiags hdiags_bd
+            ⟨a_A, (∑ p, a_A p * castPoly (s p)) +
+              castPoly (encode hm (P.Δ (ℓ + 3)) (matToVec A ∘ (finCongr hr).symm) + e_A)⟩
+            ⟨a_B, (∑ p, a_B p * castPoly (s p)) +
+              castPoly (encode hm (P.Δ (ℓ + 3)) (matToVec B ∘ (finCongr hr).symm) + e_B)⟩
+            _ _ A' B e_sm (fun _ => by simp [MKCiphertext.phase])
+            (fun _ => by simp [MKCiphertext.phase]) hM_A hM_B hM_AB hEA' hEB hsm
+            (fun _ => hnowrap) i₀ j₀
+          simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
+          exact ⟨i₀, j₀, CKKS.norm_sub_triangle_of_lt hdec hdev⟩).trans_eq (by simp)).trans_eq
+    (by simp)
 
 /-! ### 4. Non-Degenerate (`r = 2`, `m = 3`) and Boundary (`m = 0`, `r = 1`, `n = 0`) Witnesses -/
 
