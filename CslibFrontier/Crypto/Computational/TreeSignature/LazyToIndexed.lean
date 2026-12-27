@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.TreeSignature.Reduction
 import CslibFrontier.Crypto.Computational.TreeSignature.Handlers
+import CslibFrontier.Crypto.Game.MultiGuess
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Iteration.Chain
@@ -16,8 +17,6 @@ import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Probability.PMF.UniformEval
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Data.List.GetD
 
@@ -910,33 +909,30 @@ theorem succProbability_lazyTreeGame_le (S : IndexedSignatureScheme)
       dyadicSize (slotBound n) * Game.succProbability
         (ProbComp.eval
           (S.indexedEufCmaGame (indexedForger S depth slotBound sigCap adversary) n)) := by
-  set K := dyadicSize (slotBound n)
-  set X := presampledExp S depth slotBound sigCap adversary n
-  have hsum : ProbComp.eval (lazyTreeGame S depth adversary n) true ≤
-      ((K : ℕ) : ℝ≥0∞) * ProbComp.eval
-        (S.indexedEufCmaGame (indexedForger S depth slotBound sigCap adversary) n) true := by
-    rw [eval_lazyTreeGame_eq_presampled S depth slotBound sigCap
-        hdepth_pos hslot hsigCap adversary hq,
-      show ((K : ℕ) : ℝ≥0∞) * _ = ∑ i ∈ Finset.range K, ProbComp.eval
-        (S.indexedEufCmaGame (indexedForgerAt S depth slotBound sigCap adversary i) n) true by
-          simp only [IndexedSignatureScheme.indexedEufCmaGame, indexedForger,
-            ProbOracleComp.eval_run_interpret, interp_norm,
-            ProbComp.eval_sampleDyadicIndex, pmf_norm]
-          rw [PMF.bind_comm, ← Fin.sum_univ_eq_sum_range]
-          simpa only [Fintype.card_fin] using
-            PMF.card_mul_uniformOfFintype_bind_apply (α := Fin K) _ true]
-    refine (PMF.map_true_mono X
-      (F := fun out => (List.range K).any fun j => plantedWin S depth n j out)
-      fun out hout hw => ?_).trans ((PMF.map_any_range_true_le_sum X K (plantedWin S depth n)).trans
-      (Finset.sum_le_sum fun i hi => by
-        rw [map_plantedWin_presampledExp S depth slotBound sigCap hcap hdepth_pos hslot adversary hq
-          (Finset.mem_range.mp hi)]))
-    supp_cases hout [X, presampledExp] with ⟨keys, hkeys, ⟨msig, st⟩, hrun, rfl⟩
-    obtain ⟨hkLen, hkSupp⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hkeys
-    rcases keys with _ | ⟨k0, ks⟩
-    · have := two_le_dyadicSize (slotBound n)
-      simp at hkLen; omega
-    · exact win_implies_any_plantedWin S depth hdepth_pos hkLen (by
+  let K := dyadicSize (slotBound n)
+  let X := presampledExp S depth slotBound sigCap adversary n
+  let trial (i : ℕ) : Game :=
+    ProbComp.eval (S.indexedEufCmaGame (indexedForgerAt S depth slotBound sigCap adversary i) n)
+  rw [eval_lazyTreeGame_eq_presampled S depth slotBound sigCap
+      hdepth_pos hslot hsigCap adversary hq,
+    show ProbComp.eval (S.indexedEufCmaGame (indexedForger S depth slotBound sigCap adversary) n) =
+        (PMF.uniformOfFintype (Fin K)).bind fun i => trial i.val by
+      simp only [trial, IndexedSignatureScheme.indexedEufCmaGame, indexedForger,
+        ProbOracleComp.eval_run_interpret, interp_norm, ProbComp.eval_sampleDyadicIndex, pmf_norm]
+      exact PMF.bind_comm _ _ _]
+  refine Game.succProbability_map_le_mul_uniform_of_exists (k := K) (N := K) le_rfl X
+    (plantedWin S depth n) trial (fun out hout hw => ?_) fun i hi =>
+      le_of_eq <| congrArg Game.succProbability
+        (map_plantedWin_presampledExp S depth slotBound sigCap hcap hdepth_pos hslot adversary hq
+          hi)
+  supp_cases hout [X, presampledExp] with ⟨keys, hkeys, ⟨msig, st⟩, hrun, rfl⟩
+  obtain ⟨hkLen, hkSupp⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hkeys
+  rcases keys with _ | ⟨k0, ks⟩
+  · have := two_le_dyadicSize (slotBound n)
+    simp only [List.length_nil] at hkLen
+    omega
+  · simpa only [List.any_eq_true, List.mem_range] using
+      win_implies_any_plantedWin S depth hdepth_pos hkLen (by
         simpa only [Nat.zero_mul] using ProbOracleComp.IsQueryBounded.run_interpret_invariant
           (localTreeHandler S depth (k0 :: ks) (sigCap n) n)
           (fun rem st =>
@@ -948,8 +944,6 @@ theorem succProbability_lazyTreeGame_le (S : IndexedSignatureScheme)
           (init_presampledInnerInv hdepth_pos
             (hkLen ▸ (slot_bound_lt_dyadicSize hdepth_pos hslot).le))
           msig st hrun) hw
-  simpa only [ENNReal.toNNReal_mul, ENNReal.toNNReal_natCast] using
-    ENNReal.toNNReal_mono (ENNReal.mul_ne_top (by simp) (PMF.apply_ne_top _ _)) hsum
 
 end TreeSignature
 

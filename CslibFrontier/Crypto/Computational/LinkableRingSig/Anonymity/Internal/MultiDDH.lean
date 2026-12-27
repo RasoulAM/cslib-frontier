@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.DiffieHellman.MultiDDH
 public import CslibFrontier.Crypto.Computational.LinkableRingSig.Anonymity.Defs
 public import CslibFrontier.Crypto.Computational.LinkableRingSig.Anonymity.Internal.Sim
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.LookupBEq
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
@@ -467,64 +468,6 @@ private theorem lsagAnonSimHandler_mono {n : ℕ} {d : F.Desc} {m : ℕ} {hWord 
     supp_cases hmem with ⟨_, _, _, rfl⟩
     exact fun _ hk => hk
 
-private theorem runWith_lsagAnonSim_mono {α : Type} {n : ℕ} {d : F.Desc} {m : ℕ}
-    {hWord : List Bool} {pkKeyImgs : List (List Bool × List Bool)} {forbid : List Bool → Bool}
-    (prog : FunctionOracleComp Bool α) (st : LSAGOracleState) (res : α × LSAGOracleState)
-    (hmem : res ∈ (ProbOracleComp.runWith
-      (fun q s => ProbComp.eval (F.lsagAnonSimHandler n d m hWord pkKeyImgs forbid q s))
-      prog st).support) :
-    ∀ k ∈ st.signedHonestKeys, k ∈ res.2.signedHonestKeys := by
-  induction prog using ProbOracleComp.induction generalizing st with
-  | pure a =>
-    rw [ProbOracleComp.runWith_pure] at hmem
-    supp_cases hmem
-    exact fun _ hk => hk
-  | sample_bind k cont ih =>
-    rw [ProbOracleComp.runWith_sample_bind] at hmem
-    supp_cases hmem with ⟨a', hc⟩
-    exact ih a' st hc
-  | query_bind q cont ih =>
-    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query] at hmem
-    supp_cases hmem with ⟨⟨out, st1⟩, hq, hcont⟩
-    exact fun k hk => ih out st1 hcont k (F.lsagAnonSimHandler_mono hq k hk)
-
-private theorem runWith_lsagAnonSim_signed_eq_zero {α : Type} {n : ℕ} {d : F.Desc} {m : ℕ}
-    {hWord : List Bool} (pkKeyImgs : List (List Bool × List Bool))
-    (word : List Bool) (st : LSAGOracleState) (cont : List Bool → FunctionOracleComp Bool α)
-    (out : α) (finalSt : LSAGOracleState)
-    (hnot : (decoderWordLSAGSignReq.decode word).ring.getD
-      (decoderWordLSAGSignReq.decode word).signerIdx [] ∉ finalSt.signedHonestKeys)
-    (hcond : (F.lsagSignPrecheck d hWord (decoderWordLSAGSignReq.decode word).ring
-        (decoderWordLSAGSignReq.decode word).signerIdx &&
-      (pkKeyImgs.find? fun p => p.1 == (decoderWordLSAGSignReq.decode word).ring.getD
-        (decoderWordLSAGSignReq.decode word).signerIdx []).isSome) = true) :
-    ((ProbComp.eval (F.lsagAnonSimHandler n d m hWord pkKeyImgs (fun _ => false)
-      (false, word) st)).bind fun x =>
-      ProbOracleComp.runWith (fun q s => ProbComp.eval
-        (F.lsagAnonSimHandler n d m hWord pkKeyImgs (fun _ => false) q s))
-        (cont x.1) x.2) (out, finalSt) = 0 := by
-  set req := decoderWordLSAGSignReq.decode word
-  set pk := req.ring.getD req.signerIdx []
-  rw [PMF.bind_apply, tsum_eq_zero_iff]
-  intro ⟨w, xst⟩
-  by_cases h1 : (ProbComp.eval (F.lsagAnonSimHandler n d m hWord pkKeyImgs (fun _ => false)
-      (false, word) st)) (w, xst) = 0
-  · simp [h1]
-  · have hmem1 : (w, xst) ∈ (ProbComp.eval (F.lsagAnonSimHandler n d m hWord pkKeyImgs
-        (fun _ => false) (false, word) st)).support := h1
-    dsimp only [lsagAnonSimHandler] at hmem1
-    have hcond' : (!(fun _ : List Bool => false) pk &&
-        F.lsagSignPrecheck d hWord req.ring req.signerIdx &&
-        (pkKeyImgs.find? fun p => p.1 == pk).isSome) = true := by
-      simpa only [Bool.not_false, Bool.true_and] using hcond
-    simp only [Bool.false_eq_true, ↓reduceIte] at hmem1
-    rw [hcond'] at hmem1
-    simp only [↓reduceIte] at hmem1
-    supp_cases hmem1 with ⟨_, _, _, rfl⟩
-    refine mul_eq_zero.mpr (Or.inr ?_)
-    by_contra hne
-    exact hnot (F.runWith_lsagAnonSim_mono (cont w) _ (out, finalSt) hne pk List.mem_cons_self)
-
 private theorem runWith_lsagAnonSim_congr_avoid {α : Type} {n : ℕ} {d : F.Desc} {m : ℕ}
     {hWord : List Bool} {pkKeyImgs₁ pkKeyImgs₂ : List (List Bool × List Bool)}
     {avoid : List Bool → Bool}
@@ -541,55 +484,40 @@ private theorem runWith_lsagAnonSim_congr_avoid {α : Type} {n : ℕ} {d : F.Des
       (fun q s => ProbComp.eval
         (F.lsagAnonSimHandler n d m hWord pkKeyImgs₂ (fun _ => false) q s))
       prog st (out, finalSt) := by
-  induction prog using ProbOracleComp.induction generalizing st with
-  | pure a => simp only [ProbOracleComp.runWith_pure]
-  | sample_bind k cont ih =>
-    simp only [runWith_norm, pmf_norm, PMF.bind_apply]
-    exact tsum_congr fun a => congrArg (_ * ·) (ih a st)
-  | query_bind q cont ih =>
-    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
+  let hit (s : LSAGOracleState) : Prop := ∃ k, avoid k = true ∧ k ∈ s.signedHonestKeys
+  rw [← PMF.toOuterMeasure_apply_singleton, ← PMF.toOuterMeasure_apply_singleton]
+  refine Game.PRHL.rhl_prob_eq (Game.PRHL.rhl_runWith_until Eq (fun s₁ s₂ => hit s₁ ∧ hit s₂)
+    (fun q s₁ s₂ hs => ?_)
+    (fun _ _ _ ⟨⟨k, hk, hm⟩, h₂⟩ _ hz => ⟨⟨k, hk, F.lsagAnonSimHandler_mono hz k hm⟩, h₂⟩)
+    (fun _ _ _ ⟨h₁, ⟨k, hk, hm⟩⟩ _ hz => ⟨h₁, ⟨k, hk, F.lsagAnonSimHandler_mono hz k hm⟩⟩)
+    prog (Or.inl rfl)) ?_
+  · subst hs
     rcases q with ⟨_ | _, word⟩
-    · set req := decoderWordLSAGSignReq.decode word
+    · dsimp only [lsagAnonSimHandler]
+      set req := decoderWordLSAGSignReq.decode word
       set pk := req.ring.getD req.signerIdx []
       by_cases hav : avoid pk = false
-      · have hqeq : F.lsagAnonSimHandler n d m hWord pkKeyImgs₁ (fun _ => false) (false, word) st =
-            F.lsagAnonSimHandler n d m hWord pkKeyImgs₂ (fun _ => false) (false, word) st := by
-          dsimp only [lsagAnonSimHandler]
-          rw [hfind _ hav]
-        rw [hqeq, PMF.bind_apply, PMF.bind_apply]
-        exact tsum_congr fun x => congrArg (_ * ·) (ih x.1 x.2)
+      · rw [hfind pk hav]
+        exact Game.PRHL.rhl_refl _ fun _ _ => Or.inl ⟨rfl, rfl⟩
       · have havT : avoid pk = true := Bool.eq_true_of_not_eq_false hav
         have his : (pkKeyImgs₁.find? fun p => p.1 == pk).isSome =
             (pkKeyImgs₂.find? fun p => p.1 == pk).isSome := by
           rw [find?_fst_isSome_eq_contains, find?_fst_isSome_eq_contains, hmap]
-        by_cases hcond : (F.lsagSignPrecheck d hWord req.ring req.signerIdx &&
-            (pkKeyImgs₁.find? fun p => p.1 == pk).isSome) = true
-        · have hcond2 : (F.lsagSignPrecheck d hWord req.ring req.signerIdx &&
-              (pkKeyImgs₂.find? fun p => p.1 == pk).isSome) = true := by
-            simpa only [← his] using hcond
-          rw [F.runWith_lsagAnonSim_signed_eq_zero pkKeyImgs₁ word st cont out finalSt
-              (hfinal pk havT) hcond,
-            F.runWith_lsagAnonSim_signed_eq_zero pkKeyImgs₂ word st cont out finalSt
-              (hfinal pk havT) hcond2]
-        · have hfalse (imgs : List (List Bool × List Bool))
-              (h : (F.lsagSignPrecheck d hWord req.ring req.signerIdx &&
-                (imgs.find? fun p => p.1 == pk).isSome) = false) :
-              F.lsagAnonSimHandler n d m hWord imgs (fun _ => false) (false, word) st =
-                pure ([], st) := by
-            dsimp only [lsagAnonSimHandler]
-            have hc : (!(fun _ : List Bool => false) pk &&
-                F.lsagSignPrecheck d hWord req.ring req.signerIdx &&
-                (imgs.find? fun p => p.1 == pk).isSome) = false := by
-              simpa only [Bool.not_false, Bool.true_and] using h
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [hc]
-            rfl
-          have h1F := Bool.eq_false_iff.mpr hcond
-          rw [hfalse pkKeyImgs₁ h1F, hfalse pkKeyImgs₂ (by simpa only [← his] using h1F)]
-          simp only [ProbComp.eval_pure, PMF.pure_bind]
-          exact ih [] st
-    · simp only [lsagAnonSimHandler, PMF.bind_apply]
-      exact tsum_congr fun x => congrArg (_ * ·) (ih x.1 x.2)
+        simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.true_and, ← his]
+        split_ifs
+        · refine Game.PRHL.rhl_prod fun z₁ hz₁ z₂ hz₂ => Or.inr ⟨?_, ?_⟩
+          · supp_cases hz₁ with ⟨_, _, _, rfl⟩
+            exact ⟨pk, havT, List.mem_cons_self⟩
+          · supp_cases hz₂ with ⟨_, _, _, rfl⟩
+            exact ⟨pk, havT, List.mem_cons_self⟩
+        · exact Game.PRHL.rhl_refl _ fun _ _ => Or.inl ⟨rfl, rfl⟩
+    · dsimp only [lsagAnonSimHandler]
+      simp only [↓reduceIte]
+      exact Game.PRHL.rhl_refl _ fun _ _ => Or.inl ⟨rfl, rfl⟩
+  · rintro ⟨a₁, s₁⟩ ⟨a₂, s₂⟩ (⟨rfl, rfl⟩ | ⟨⟨k₁, hk₁, hm₁⟩, ⟨k₂, hk₂, hm₂⟩⟩)
+    · rfl
+    · exact ⟨fun h => (hfinal k₁ hk₁ ((Prod.mk.inj h).2 ▸ hm₁)).elim,
+        fun h => (hfinal k₂ hk₂ ((Prod.mk.inj h).2 ▸ hm₂)).elim⟩
 
 private theorem lsagAnonSimHandler_congr_forbid {n : ℕ} {d : F.Desc} {m : ℕ}
     {hWord : List Bool} {pkKeyImgs₁ pkKeyImgs₂ : List (List Bool × List Bool)}
