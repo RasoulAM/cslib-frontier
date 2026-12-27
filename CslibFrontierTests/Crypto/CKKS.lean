@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.Argmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
@@ -73,6 +74,10 @@ Exercises the CKKS API on concrete parameters:
    sub-Gaussian `< 1` tails, exact `= 1` real-embedded shift failures, and `r = 0` / `m = 1`
    rotation-free boundaries for `ckksSoftmaxDecodeErrorGame`, `ckksRmsNormDecodeErrorGame`, and
    `ckksLayerNormDecodeErrorGame`.
+10. Concrete `m = 3` (`4`-slot, 2-rotation-step) packed-slot argmax and top-1 selection witness
+   (`section SlotArgmaxWitnesses`): exercises `decrypt_ckksSlotMax_error_le`,
+   `decrypt_ckksSlotArgmax_error_le`, and `decrypt_ckksSlotArgmaxSelect_error_le` with `< 1 / 4`
+   slot error on a unique winner (`i* = 1`, `γ = 3 / 8`), reusing `Pow2ErrCfg 3`.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -1224,8 +1229,8 @@ private example
   rw [hSa]
   norm_num [expApprox, x]
 
-private structure Pow2ErrCfg where
-  P : LeveledParams 2
+private structure Pow2ErrCfg (m : ℕ) where
+  P : LeveledParams m
   a : ℕ
   s : ℕ
   maxℓ : ℕ
@@ -1236,14 +1241,15 @@ private structure Pow2ErrCfg where
   hrn_eq : rescaleNoise P = rn
   hrn0 : 0 ≤ rn
   hks : ∀ ℓ' ≤ maxℓ,
-    16 * (P.ksLen (ℓ' + 1) : ℝ) * ((2 ^ P.b - 1 : ℕ) : ℝ) * (P.kskBound : ℝ) ≤ (2 : ℝ) ^ s
+    ((2 ^ m : ℕ) : ℝ) * (P.ksLen (ℓ' + 1) : ℝ) * ((2 ^ m : ℕ) : ℝ) *
+      ((2 ^ P.b - 1 : ℕ) : ℝ) * (P.kskBound : ℝ) ≤ (2 : ℝ) ^ s
   hEmax_half : 1 / 2 ≤ Emax
   hEmax : 200 * Emax ≤ (2 : ℝ) ^ s
   hcap_b : (5 + 1 / 100) * (Emax + 1 / 2) + (3 * rn + 4) ≤ (2 : ℝ) ^ s / 40
   hrn_cap : rn + 2 ≤ (2 : ℝ) ^ s / 640
   hs30 : 30 ≤ s
 
-private theorem pow2_q_div (cfg : Pow2ErrCfg) (ℓ : ℕ) :
+private theorem pow2_q_div {m : ℕ} (cfg : Pow2ErrCfg m) (ℓ : ℕ) :
     (cfg.P.q ℓ : ℝ) / (cfg.P.q (ℓ + 1) : ℝ) = 1 / (2 : ℝ) ^ cfg.s := by
   have hpow : (2 : ℝ) ^ (cfg.a + cfg.s * (ℓ + 1)) =
       (2 : ℝ) ^ (cfg.a + cfg.s * ℓ) * (2 : ℝ) ^ cfg.s := by
@@ -1254,7 +1260,7 @@ private theorem pow2_q_div (cfg : Pow2ErrCfg) (ℓ : ℕ) :
   push_cast
   rw [hpow, div_mul_eq_div_div, div_self (by positivity), one_div]
 
-private theorem pow2_dropErr_le (cfg : Pow2ErrCfg) {ℓ : ℕ} {M E : ℝ}
+private theorem pow2_dropErr_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} {M E : ℝ}
     (hM : 0 ≤ M) (hE0 : 0 ≤ E) (hE : E ≤ (2 : ℝ) ^ cfg.s) :
     0 ≤ dropErr cfg.P ℓ M E ∧ dropErr cfg.P ℓ M E ≤ E + M / 2 + (cfg.rn + 1) := by
   unfold dropErr
@@ -1274,7 +1280,7 @@ private theorem pow2_dropErr_le (cfg : Pow2ErrCfg) {ℓ : ℕ} {M E : ℝ}
   rw [hcalc]
   linarith
 
-private theorem pow2_dropLevelsErr_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (k : ℕ) {M E : ℝ}
+private theorem pow2_dropLevelsErr_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (k : ℕ) {M E : ℝ}
     (hM : 0 ≤ M) (hE0 : 0 ≤ E) (hE : E + (k : ℝ) * (M / 2 + (cfg.rn + 1)) ≤ (2 : ℝ) ^ cfg.s) :
     0 ≤ dropLevelsErr cfg.P M k ℓ E ∧
       dropLevelsErr cfg.P M k ℓ E ≤ E + (k : ℝ) * (M / 2 + (cfg.rn + 1)) := by
@@ -1294,7 +1300,7 @@ private theorem pow2_dropLevelsErr_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (k : ℕ) {
     push_cast
     linarith
 
-private theorem pow2_mulRescaleErr_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ ≤ cfg.maxℓ)
+private theorem pow2_mulRescaleErr_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (hℓ : ℓ ≤ cfg.maxℓ)
     {M₁ M₂ E₁ E₂ : ℝ} (hM₁ : 0 ≤ M₁) (hM₂ : 0 ≤ M₂) (hE₁0 : 0 ≤ E₁) (hE₂0 : 0 ≤ E₂) :
     0 ≤ mulRescaleErr cfg.P ℓ M₁ M₂ E₁ E₂ ∧
       mulRescaleErr cfg.P ℓ M₁ M₂ E₁ E₂ ≤
@@ -1304,26 +1310,26 @@ private theorem pow2_mulRescaleErr_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ
   rw [pow2_q_div cfg, cfg.hΔ, cfg.hrn_eq]
   have hpos : (0 : ℝ) < (2 : ℝ) ^ cfg.s := by positivity
   have hks : 1 / (2 : ℝ) ^ cfg.s *
-      (4 * (cfg.P.ksLen (ℓ + 1) : ℝ) * 4 * ((2 ^ cfg.P.b - 1 : ℕ) : ℝ) *
-        (cfg.P.kskBound : ℝ)) ≤ 1 := by
+      (((2 ^ m : ℕ) : ℝ) * (cfg.P.ksLen (ℓ + 1) : ℝ) * ((2 ^ m : ℕ) : ℝ) *
+        ((2 ^ cfg.P.b - 1 : ℕ) : ℝ) * (cfg.P.kskBound : ℝ)) ≤ 1 := by
     rw [one_div_mul_eq_div, div_le_one hpos]
-    linarith [cfg.hks ℓ hℓ]
+    exact cfg.hks ℓ hℓ
   have hrn0 := cfg.hrn0
   have hcalc : 1 / (2 : ℝ) ^ cfg.s *
       ((2 : ℝ) ^ cfg.s * M₁ * E₂ + (2 : ℝ) ^ cfg.s * M₂ * E₁ + E₁ * E₂ +
-        4 * (cfg.P.ksLen (ℓ + 1) : ℝ) * 4 *
+        ((2 ^ m : ℕ) : ℝ) * (cfg.P.ksLen (ℓ + 1) : ℝ) * ((2 ^ m : ℕ) : ℝ) *
           ((2 ^ cfg.P.b - 1 : ℕ) : ℝ) * (cfg.P.kskBound : ℝ)) + cfg.rn =
       M₁ * E₂ + M₂ * E₁ + E₁ * E₂ / (2 : ℝ) ^ cfg.s +
-        1 / (2 : ℝ) ^ cfg.s * (4 * (cfg.P.ksLen (ℓ + 1) : ℝ) * 4 *
-          ((2 ^ cfg.P.b - 1 : ℕ) : ℝ) * (cfg.P.kskBound : ℝ)) + cfg.rn := by
+        1 / (2 : ℝ) ^ cfg.s * (((2 ^ m : ℕ) : ℝ) * (cfg.P.ksLen (ℓ + 1) : ℝ) *
+          ((2 ^ m : ℕ) : ℝ) * ((2 ^ cfg.P.b - 1 : ℕ) : ℝ) * (cfg.P.kskBound : ℝ)) + cfg.rn := by
     field_simp
   refine ⟨?_, by
-    rw [show ((2 ^ 2 : ℕ) : ℝ) = 4 by norm_num, hcalc]
+    rw [hcalc]
     linarith⟩
   have : (0 : ℝ) ≤ ((2 ^ cfg.P.b - 1 : ℕ) : ℝ) := by positivity
   positivity
 
-private theorem pow2_linCombErr_le (cfg : Pow2ErrCfg) {ℓ N : ℕ} (c : Fin N → ℝ) {M E : ℝ}
+private theorem pow2_linCombErr_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ N : ℕ} (c : Fin N → ℝ) {M E : ℝ}
     (hM : 0 ≤ M) (hE0 : 0 ≤ E) :
     0 ≤ linCombErr cfg.P ℓ c M E ∧
       linCombErr cfg.P ℓ c M E ≤
@@ -1349,7 +1355,7 @@ private theorem pow2_linCombErr_le (cfg : Pow2ErrCfg) {ℓ N : ℕ} (c : Fin N �
     field_simp
   rw [hcalc]
 
-private theorem pow2_cheb_step_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 2 ≤ cfg.maxℓ)
+private theorem pow2_cheb_step_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (hℓ : ℓ + 2 ≤ cfg.maxℓ)
     (c : Fin (2 ^ (1 + 1)) → ℝ) {sq sr E : ℝ} (hE0 : 0 ≤ E) (hE : E ≤ cfg.Emax)
     (hsq : ∑ i : Fin 2, |chebQuot 2 (fun j => c (Fin.cast (by decide) j)) i| = sq)
     (hsr : ∑ i : Fin 2, |chebRem 2 (fun j => c (Fin.cast (by decide) j)) i| = sr)
@@ -1421,7 +1427,7 @@ private theorem pow2_cheb_step_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 2
     mul_le_mul_of_nonneg_left hEg.2 hsq0,
     mul_le_mul_of_nonneg_left hEb (by linarith : 0 ≤ 2 * sq + sr + 1 / 100)]
 
-private theorem pow2_sign_step_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 2 ≤ cfg.maxℓ)
+private theorem pow2_sign_step_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (hℓ : ℓ + 2 ≤ cfg.maxℓ)
     {E c0 : ℝ} (hE0 : 0 ≤ E) (hE : E ≤ cfg.Emax)
     (hc0 : (885 / 100) * (1 / 2) + (176 / 100) * (3 * cfg.rn + 4) +
       (33 / 128) * (cfg.rn + 3 / 2) + 4 * cfg.rn + 4 + 5 / 8 ≤ c0) :
@@ -1437,7 +1443,7 @@ private theorem pow2_sign_step_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 2
     (by norm_num) (by norm_num) (by norm_num) (by norm_num)
   exact ⟨h.1, h.2.trans (by linarith)⟩
 
-private theorem pow2_comp_step_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 2 ≤ cfg.maxℓ)
+private theorem pow2_comp_step_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (hℓ : ℓ + 2 ≤ cfg.maxℓ)
     {E c0 : ℝ} (hE0 : 0 ≤ E) (hE : E ≤ cfg.Emax)
     (hc0 : (695 / 100) * (1 / 2) + (1385 / 1000) * (3 * cfg.rn + 4) +
       (17 / 128) * (cfg.rn + 3 / 2) + 4 * cfg.rn + 4 + 9 / 16 ≤ c0) :
@@ -1453,7 +1459,7 @@ private theorem pow2_comp_step_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 2
     (by norm_num) (by norm_num) (by norm_num) (by norm_num)
   exact ⟨h.1, h.2.trans (by linarith)⟩
 
-private theorem pow2_reluErr_one_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 6 ≤ cfg.maxℓ)
+private theorem pow2_reluErr_one_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (hℓ : ℓ + 6 ≤ cfg.maxℓ)
     {E cS0 cC0 c0 : ℝ} (hE0 : 0 ≤ E) (hE : E ≤ cfg.Emax)
     (hS0 : (885 / 100) * (1 / 2) + (176 / 100) * (3 * cfg.rn + 4) +
       (33 / 128) * (cfg.rn + 3 / 2) + 4 * cfg.rn + 4 + 5 / 8 ≤ cS0)
@@ -1481,7 +1487,7 @@ private theorem pow2_reluErr_one_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ +
   refine ⟨hm.1, ?_⟩
   linarith [hm.2, hc.2, hs.2, hdl.2, hprod]
 
-private theorem pow2_csErr_one_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 6 ≤ cfg.maxℓ)
+private theorem pow2_csErr_one_le {m : ℕ} (cfg : Pow2ErrCfg m) {ℓ : ℕ} (hℓ : ℓ + 6 ≤ cfg.maxℓ)
     {E cS0 cC0 cR0 c0 : ℝ} (hE0 : 0 ≤ E) (h2E : E + E ≤ cfg.Emax)
     (hS0 : (885 / 100) * (1 / 2) + (176 / 100) * (3 * cfg.rn + 4) +
       (33 / 128) * (cfg.rn + 3 / 2) + 4 * cfg.rn + 4 + 5 / 8 ≤ cS0)
@@ -1501,14 +1507,14 @@ private theorem pow2_csErr_one_le (cfg : Pow2ErrCfg) {ℓ : ℕ} (hℓ : ℓ + 6
   refine ⟨by linarith [hdl.1, hr.1], ?_⟩
   linarith [hdl.2, hr.2]
 
-private theorem pow2_nowrap (cfg : Pow2ErrCfg) {m_val E : ℝ}
+private theorem pow2_nowrap {m : ℕ} (cfg : Pow2ErrCfg m) {m_val E : ℝ}
     (hE : (2 : ℝ) ^ cfg.s * m_val + E < (2 : ℝ) ^ cfg.a / 2) :
     cfg.P.Δ 0 * m_val + E < (cfg.P.q 0 : ℝ) / 2 := by
   rw [cfg.hΔ 0, cfg.hq 0]
   push_cast
   simpa only [mul_zero, add_zero] using hE
 
-private noncomputable def dyadicCfg : Pow2ErrCfg where
+private noncomputable def dyadicCfg : Pow2ErrCfg 2 where
   P := dyadicParams
   a := 40
   s := 30
@@ -2814,7 +2820,7 @@ private theorem witCoin_tail_lt_one (k : ℕ) (h : (k : ℝ) * (2 * (1 / 2 : ℝ
     Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ 2 * (1 / 2 : ℝ) ^ 24)]
   exact h
 
-private noncomputable def msCfg : Pow2ErrCfg where
+private noncomputable def msCfg : Pow2ErrCfg 2 where
   P := maxSortWitParams
   a := 50
   s := 40
@@ -4059,5 +4065,331 @@ private example (rotM₁ rotR₁ : PMF (Negacyclic ℤ (2 ^ 1))) :
       (fun h => absurd h (by decide)) (fun h _ => absurd h (by decide))
 
 end SoftmaxAndLayerNormNoiseWitnesses
+
+section SlotArgmaxWitnesses
+
+private noncomputable def argmaxWitParams : LeveledParams 3 where
+  q k := 2 ^ (180 + 160 * k)
+  q_pos _ := by positivity
+  Δ _ := (2 : ℝ) ^ 160
+  Δ_pos _ := by positivity
+  scale_step k := by
+    push_cast
+    rw [show 180 + 160 * (k + 1) = (180 + 160 * k) + 160 by ring,
+      pow_add (2 : ℝ) (180 + 160 * k) 160,
+      div_mul_cancel_left₀ (by positivity),
+      show ((2 : ℝ) ^ 160) ^ 2 = (2 : ℝ) ^ 160 * (2 : ℝ) ^ 160 by ring,
+      inv_mul_cancel_left₀ (by positivity)]
+  b := 1
+  ksLen k := 180 + 160 * k
+  q_le_gadget k := le_of_eq (congrArg (2 ^ ·) (mul_one _).symm)
+  kskBound := 1
+  secretBound := 1
+  freshBound := 12
+
+private def argmaxWitKey : Negacyclic ℤ (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![1, -1, 0, 1, 0, -1, 1, 0]
+
+private def argmaxWitNoise : Negacyclic ℤ (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![0, 1, 0, -1, 1, 0, -1, 0]
+
+private def argmaxWitNoise₂ : Negacyclic ℤ (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![-1, 0, 1, 0, 0, 1, 0, -1]
+
+private noncomputable def argmaxWitMask (k : ℕ) :
+    Negacyclic (ZMod (argmaxWitParams.q k)) (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![2, 9, 4, 13, 7, 3, 11, 5]
+
+private noncomputable def argmaxWitMask₂ (k : ℕ) :
+    Negacyclic (ZMod (argmaxWitParams.q k)) (2 ^ 3) :=
+  Negacyclic.ofCoeffs ![5, 1, 8, 3, 12, 6, 2, 9]
+
+private noncomputable def argmaxWitX : Fin (2 ^ 3 / 2) → ℝ := fun j =>
+  match j.val with
+  | 0 => -(1 / 4)
+  | 1 => 3 / 8
+  | 2 => 0
+  | _ => -(1 / 8)
+
+private noncomputable def argmaxWitV : Fin (2 ^ 3 / 2) → ℝ := fun j =>
+  match j.val with
+  | 0 => 1 / 8
+  | 1 => 1 / 2
+  | 2 => -(1 / 4)
+  | _ => 0
+
+private theorem argmax_ks_le {ℓ : ℕ} (hℓ : ℓ ≤ 90) :
+    ((2 ^ 3 : ℕ) : ℝ) * (argmaxWitParams.ksLen ℓ : ℝ) * ((2 ^ 3 : ℕ) : ℝ) *
+      ((2 ^ argmaxWitParams.b - 1 : ℕ) : ℝ) * (argmaxWitParams.kskBound : ℝ) ≤ (2 : ℝ) ^ 20 := by
+  have hl : (argmaxWitParams.ksLen ℓ : ℝ) ≤ 14800 := by
+    exact_mod_cast (by omega : 180 + 160 * ℓ ≤ 14800)
+  norm_num [argmaxWitParams] at hl ⊢
+  linarith
+
+private noncomputable def argmaxCfg : Pow2ErrCfg 3 where
+  P := argmaxWitParams
+  a := 180
+  s := 160
+  maxℓ := 89
+  rn := 36
+  Emax := 2 ^ 145
+  hq _ := rfl
+  hΔ _ := rfl
+  hrn_eq := by norm_num [rescaleNoise, rescaleNoiseOfBound, argmaxWitParams]
+  hrn0 := by norm_num
+  hks ℓ' hℓ' := (argmax_ks_le (ℓ := ℓ' + 1) (by omega)).trans (by norm_num)
+  hEmax_half := by norm_num
+  hEmax := by norm_num
+  hcap_b := by norm_num
+  hrn_cap := by norm_num
+  hs30 := by decide
+
+private theorem argmax_cmp_le {k ℓ : ℕ} {E B : ℝ} (hℓ : ℓ + 3 * (k + 1) ≤ 89)
+    (hE0 : 0 ≤ E) (hEB : E ≤ B) (hBlo : (2 : ℝ) ^ 24 ≤ B)
+    (hBhi : (16 : ℝ) ^ k * B ≤ (2 : ℝ) ^ 145) :
+    0 ≤ ckksCompareErr argmaxWitParams k ℓ E ∧
+      ckksCompareErr argmaxWitParams k ℓ E ≤ (16 : ℝ) ^ (k + 1) * B := by
+  have hiter (j : ℕ) : ∀ ℓ' {E' B' : ℝ}, ℓ' + 3 * j ≤ 89 → 0 ≤ E' → E' ≤ B' →
+      (2 : ℝ) ^ 24 ≤ B' → (16 : ℝ) ^ j * B' ≤ (2 : ℝ) ^ 145 →
+      0 ≤ ckksIterSignErr argmaxWitParams j ℓ' E' ∧
+        ckksIterSignErr argmaxWitParams j ℓ' E' ≤ (16 : ℝ) ^ j * B' := by
+    induction j with
+    | zero =>
+      exact fun _ _ _ _ h0 h1 _ _ => ⟨h0, by simpa only [ckksIterSignErr, pow_zero, one_mul]⟩
+    | succ j ih =>
+      intro ℓ' E' B' hl h0 h1 hlo hhi
+      have hB' : B' ≤ (2 : ℝ) ^ 145 :=
+        (le_mul_of_one_le_left (by linarith [show (0 : ℝ) ≤ 2 ^ 24 by positivity])
+          (one_le_pow₀ (by norm_num : (1 : ℝ) ≤ 16))).trans hhi
+      have hs := pow2_sign_step_le argmaxCfg (ℓ := ℓ' + 3 * j) (c0 := 400)
+        (by change _ ≤ 89; omega) h0 (h1.trans hB') (by norm_num [argmaxCfg])
+      have hst : ckksChebBSGSErr argmaxWitParams 1 1 (ℓ' + 3 * j) E' signStepCoeffs ≤ 16 * B' := by
+        dsimp only [argmaxCfg] at hs
+        linarith [hs.2]
+      obtain ⟨hlo', hbd'⟩ := ih ℓ' (by omega) hs.1 hst (by linarith)
+        ((show (16 : ℝ) ^ j * (16 * B') = (16 : ℝ) ^ (j + 1) * B' by rw [pow_succ]; ring) ▸ hhi)
+      exact ⟨hlo', hbd'.trans_eq (by rw [pow_succ]; ring)⟩
+  obtain ⟨hi0, hi1⟩ := hiter k (ℓ + 3) (by omega) hE0 hEB hBlo hBhi
+  have hc := pow2_comp_step_le argmaxCfg (ℓ := ℓ) (c0 := 350)
+    (by change _ ≤ 89; omega) hi0 (hi1.trans hBhi) (by norm_num [argmaxCfg])
+  dsimp only [argmaxCfg] at hc
+  have hlo' : (2 : ℝ) ^ 24 ≤ (16 : ℝ) ^ k * B :=
+    hBlo.trans (le_mul_of_one_le_left (by linarith [show (0 : ℝ) ≤ 2 ^ 24 by positivity])
+      (one_le_pow₀ (by norm_num : (1 : ℝ) ≤ 16)))
+  exact ⟨hc.1, (hc.2.trans (by linarith) : _ ≤ 16 * ((16 : ℝ) ^ k * B)).trans_eq
+    (by rw [pow_succ']; ring)⟩
+
+private theorem argmax_max_step_le {ℓ : ℕ} {E B : ℝ} (hℓ : ℓ ≤ 60) (hE0 : 0 ≤ E) (hEB : E ≤ B)
+    (hBlo : (2 : ℝ) ^ 24 ≤ B) (hBhi : B ≤ (2 : ℝ) ^ 100) :
+    let E_rot := E + ((2 ^ 3 : ℕ) : ℝ) * (argmaxWitParams.ksLen (ℓ + 25) : ℝ) *
+      ((2 ^ 3 : ℕ) : ℝ) * ((2 ^ argmaxWitParams.b - 1 : ℕ) : ℝ) * (argmaxWitParams.kskBound : ℝ)
+    let E_out := dropLevelsErr argmaxWitParams (1 / 2) 25 ℓ E_rot +
+      ckksReluErr argmaxWitParams 7 ℓ (E + E_rot)
+    0 ≤ E_out ∧ E_out ≤ (2 : ℝ) ^ 36 * B := by
+  intro E_rot E_out
+  have hB0 : 0 ≤ B := by linarith [show (0 : ℝ) ≤ 2 ^ 24 by positivity]
+  have hks := argmax_ks_le (ℓ := ℓ + 25) (by omega)
+  have hks0 : (0 : ℝ) ≤ ((2 ^ 3 : ℕ) : ℝ) * (argmaxWitParams.ksLen (ℓ + 25) : ℝ) *
+      ((2 ^ 3 : ℕ) : ℝ) * ((2 ^ argmaxWitParams.b - 1 : ℕ) : ℝ) *
+      (argmaxWitParams.kskBound : ℝ) := by
+    simp only [argmaxWitParams]
+    positivity
+  have hdb := pow2_dropLevelsErr_le argmaxCfg (ℓ := ℓ) 25 (M := 1 / 2) (E := E_rot)
+    (by norm_num) (by linarith) (by
+      dsimp only [argmaxCfg]
+      linarith [show (2 : ℝ) ^ 24 ≤ (2 : ℝ) ^ 160 by norm_num,
+        show (2 : ℝ) ^ 100 ≤ (2 : ℝ) ^ 159 by norm_num])
+  have hda := pow2_dropLevelsErr_le argmaxCfg (ℓ := ℓ + 1) 24 (M := 1) (E := E + E_rot)
+    zero_le_one (by linarith) (by
+      dsimp only [argmaxCfg]
+      linarith [show (2 : ℝ) ^ 24 ≤ (2 : ℝ) ^ 160 by norm_num,
+        show (2 : ℝ) ^ 100 ≤ (2 : ℝ) ^ 158 by norm_num])
+  dsimp only [argmaxCfg] at hdb hda
+  have hcm := argmax_cmp_le (k := 7) (ℓ := ℓ + 1) (E := E + E_rot) (B := 4 * B) (by omega)
+    (by linarith) (by linarith) (by linarith) (by
+      have h16 : (16 : ℝ) ^ 7 * (4 * B) = (2 : ℝ) ^ 30 * B := by ring
+      have hbd : (2 : ℝ) ^ 30 * (2 : ℝ) ^ 100 ≤ (2 : ℝ) ^ 145 := by norm_num
+      linarith [mul_le_mul_of_nonneg_left hBhi (by positivity : (0 : ℝ) ≤ 2 ^ 30)])
+  have hrl := pow2_mulRescaleErr_le argmaxCfg (ℓ := ℓ) (by change ℓ ≤ 89; omega)
+    (M₁ := 1) (M₂ := 1) zero_le_one zero_le_one hda.1 hcm.1
+  dsimp only [argmaxCfg] at hrl
+  have h16_8 : (16 : ℝ) ^ (7 + 1) = (2 : ℝ) ^ 32 := by norm_num
+  rw [h16_8] at hcm
+  have hsq : dropLevelsErr argmaxWitParams 1 24 (ℓ + 1) (E + E_rot) *
+      ckksCompareErr argmaxWitParams 7 (ℓ + 1) (E + E_rot) / (2 : ℝ) ^ 160 ≤ B := by
+    have h1 : dropLevelsErr argmaxWitParams 1 24 (ℓ + 1) (E + E_rot) ≤ 5 * B := by linarith [hda.2]
+    rw [div_le_iff₀ (by positivity)]
+    have hm := mul_le_mul h1 hcm.2 hcm.1 (by positivity)
+    have hb1 := mul_le_mul_of_nonneg_left hBhi hB0
+    have hc1 : (5 : ℝ) * (2 : ℝ) ^ 32 * 4 * (2 : ℝ) ^ 100 ≤ (2 : ℝ) ^ 160 := by norm_num
+    nlinarith
+  exact ⟨add_nonneg hdb.1 hrl.1, by
+    change dropLevelsErr argmaxWitParams (1 / 2) 25 ℓ E_rot +
+      mulRescaleErr argmaxWitParams ℓ 1 1 (dropLevelsErr argmaxWitParams 1 24 (ℓ + 1) (E + E_rot))
+        (ckksCompareErr argmaxWitParams 7 (ℓ + 1) (E + E_rot)) ≤ _
+    linarith [hdb.2, hda.2, hcm.2, hrl.2, hsq]⟩
+
+private theorem argmax_w1_bounds :
+    ckksSlotMaxErr argmaxWitParams 7 31 (2 ^ 24) ≤ (2 : ℝ) ^ 142 ∧
+      ckksSlotArgmaxErr argmaxWitParams 7 9 1 (2 ^ 24) ≤ (2 : ℝ) ^ 142 ∧
+      ckksSlotArgmaxSelectErr argmaxWitParams 7 9 0 (1 / 2) (2 ^ 24) 12 ≤ (2 : ℝ) ^ 142 := by
+  have hs0 := argmax_max_step_le (ℓ := 56) (E := (2 : ℝ) ^ 24) (B := (2 : ℝ) ^ 24)
+    (by decide) (by positivity) le_rfl le_rfl (by norm_num)
+  have hs1 := argmax_max_step_le (ℓ := 31) (B := (2 : ℝ) ^ 60)
+    (by decide) hs0.1 (hs0.2.trans_eq (by norm_num)) (by norm_num) (by norm_num)
+  have hEmax : 0 ≤ ckksSlotMaxErr argmaxWitParams 7 31 (2 ^ 24) ∧
+      ckksSlotMaxErr argmaxWitParams 7 31 (2 ^ 24) ≤ (2 : ℝ) ^ 96 :=
+    ⟨hs1.1, hs1.2.trans_eq (by norm_num)⟩
+  have hdal := pow2_dropLevelsErr_le argmaxCfg (ℓ := 31) 50 (M := 1 / 2) (E := (2 : ℝ) ^ 24)
+    (by norm_num) (by positivity) (by dsimp only [argmaxCfg]; norm_num)
+  dsimp only [argmaxCfg] at hdal
+  have hdal_bd : dropLevelsErr argmaxWitParams (1 / 2) 50 31 (2 ^ 24) ≤ (2 : ℝ) ^ 25 := by
+    have hnum : (2 : ℝ) ^ 24 + (50 : ℕ) * (1 / 2 / 2 + (36 + 1)) ≤ (2 : ℝ) ^ 25 := by norm_num
+    exact hdal.2.trans hnum
+  have hsum : (2 : ℝ) ^ 25 + 1 / 2 + (2 : ℝ) ^ 96 ≤ (2 : ℝ) ^ 97 := by norm_num
+  have hEarg := argmax_cmp_le (k := 9) (ℓ := 1)
+    (E := (dropLevelsErr argmaxWitParams (1 / 2) 50 31 (2 ^ 24) + 1 / 2) +
+      ckksSlotMaxErr argmaxWitParams 7 31 (2 ^ 24))
+    (B := (2 : ℝ) ^ 97) (by decide) (add_nonneg (add_nonneg hdal.1 (by norm_num)) hEmax.1)
+    ((add_le_add (add_le_add hdal_bd le_rfl) hEmax.2).trans hsum) (by norm_num) (by norm_num)
+  have harg_bd : ckksSlotArgmaxErr argmaxWitParams 7 9 1 (2 ^ 24) ≤ (2 : ℝ) ^ 137 :=
+    hEarg.2.trans_eq (by norm_num)
+  have hsel_m := pow2_mulRescaleErr_le argmaxCfg (ℓ := 0) (by decide)
+    (M₁ := 1) (M₂ := 1 / 2) zero_le_one (by norm_num) hEarg.1 (by norm_num : (0 : ℝ) ≤ 12)
+  dsimp only [argmaxCfg] at hsel_m
+  have hks0 : ((2 ^ 3 : ℕ) : ℝ) * ((argmaxWitParams.ksLen 0 * 2 ^ 3 *
+      (2 ^ argmaxWitParams.b - 1) * argmaxWitParams.kskBound : ℕ) : ℝ) ≤ (2 : ℝ) ^ 20 := by
+    norm_num [argmaxWitParams]
+  refine ⟨hEmax.2.trans (by norm_num), harg_bd.trans (by norm_num), ?_⟩
+  have hdiv : ckksSlotArgmaxErr argmaxWitParams 7 9 1 (2 ^ 24) * 12 / (2 : ℝ) ^ 160 ≤ 1 := by
+    rw [div_le_one (by positivity)]
+    linarith [harg_bd, show (2 : ℝ) ^ 137 * 12 ≤ (2 : ℝ) ^ 160 by norm_num]
+  have hsel_bd : mulRescaleErr argmaxWitParams 0 1 (1 / 2)
+      (ckksSlotArgmaxErr argmaxWitParams 7 9 1 (2 ^ 24)) 12 ≤ (2 : ℝ) ^ 137 :=
+    hsel_m.2.trans (by linarith [harg_bd, hdiv,
+      show (1 : ℝ) * 12 + 1 / 2 * (2 : ℝ) ^ 137 + 1 + (36 + 1) ≤ (2 : ℝ) ^ 137 by norm_num])
+  have hts : ckksSlotArgmaxSelectErr argmaxWitParams 7 9 0 (1 / 2) (2 ^ 24) 12 =
+      4 * mulRescaleErr argmaxWitParams 0 1 (1 / 2)
+        (ckksSlotArgmaxErr argmaxWitParams 7 9 1 (2 ^ 24)) 12 +
+      3 * (((2 ^ 3 : ℕ) : ℝ) * ((argmaxWitParams.ksLen 0 * 2 ^ 3 *
+        (2 ^ argmaxWitParams.b - 1) * argmaxWitParams.kskBound : ℕ) : ℝ)) := by
+    dsimp only [ckksSlotArgmaxSelectErr, ckksTotalSumsErr]
+    norm_num
+  rw [hts]
+  have hfin : (4 : ℝ) * (2 : ℝ) ^ 137 + 3 * (2 : ℝ) ^ 20 ≤ (2 : ℝ) ^ 142 := by norm_num
+  exact (add_le_add (mul_le_mul_of_nonneg_left hsel_bd (by norm_num))
+    (mul_le_mul_of_nonneg_left hks0 (by norm_num))).trans hfin
+
+-- Concrete `m = 3` (`4`-slot, 2-rotation-step, unique winner `i* = 1`, `γ = 3 / 8`) witness
+-- instantiating `decrypt_ckksSlotMax_error_le`, `decrypt_ckksSlotArgmax_error_le` (`< 1 / 4` per
+-- slot), and `decrypt_ckksSlotArgmaxSelect_error_le` (recovering `v 1 = 1 / 2` within `1 / 4`).
+private example :
+    let rotk : (r : Fin (3 - 1)) →
+        KeySwitchKey (2 ^ 3)
+          (argmaxWitParams.q
+            ((0 + 1 + 3 * (7 + 2 + 1)) + (3 - 1 - r.val) * (1 + 3 * (5 + 2 + 1))))
+          (argmaxWitParams.ksLen
+            ((0 + 1 + 3 * (7 + 2 + 1)) + (3 - 1 - r.val) * (1 + 3 * (5 + 2 + 1)))) :=
+      fun r =>
+        let lv := (0 + 1 + 3 * (7 + 2 + 1)) + (3 - 1 - r.val) * (1 + 3 * (5 + 2 + 1))
+        kskEncrypt argmaxWitParams.b (castPoly argmaxWitKey)
+          (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 3))
+            (odd_powMod_five 3 (2 ^ r.val)) (castPoly argmaxWitKey))
+          (fun _ => argmaxWitMask lv) (fun _ => argmaxWitNoise)
+    let rlk : (k : ℕ) → KeySwitchKey (2 ^ 3) (argmaxWitParams.q k) (argmaxWitParams.ksLen k) :=
+      fun k => kskEncrypt argmaxWitParams.b (castPoly argmaxWitKey) (castPoly argmaxWitKey ^ 2)
+        (fun _ => argmaxWitMask k) (fun _ => argmaxWitNoise)
+    let sumKeys : Fin (3 - 1) → KeySwitchKey (2 ^ 3) (argmaxWitParams.q 0)
+        (argmaxWitParams.ksLen 0) :=
+      fun r => kskEncrypt argmaxWitParams.b (castPoly argmaxWitKey)
+        (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ 3))
+          (odd_powMod_five 3 (2 ^ r.val)) (castPoly argmaxWitKey))
+        (fun _ => argmaxWitMask 0) (fun _ => argmaxWitNoise)
+    let ct_x := encrypt (castPoly argmaxWitKey)
+      (argmaxWitMask ((0 + 1 + 3 * (7 + 2 + 1)) + (3 - 1) * (1 + 3 * (5 + 2 + 1))))
+      (encode (m := 3) (by decide)
+        (argmaxWitParams.Δ ((0 + 1 + 3 * (7 + 2 + 1)) + (3 - 1) * (1 + 3 * (5 + 2 + 1))))
+        (fun i => (argmaxWitX i : ℂ))) argmaxWitNoise
+    let ct_v := encrypt (castPoly argmaxWitKey) (argmaxWitMask₂ (0 + 1))
+      (encode (m := 3) (by decide) (argmaxWitParams.Δ (0 + 1)) (fun i => (argmaxWitV i : ℂ)))
+      argmaxWitNoise₂
+    (∀ j : Fin (2 ^ 3 / 2),
+      ‖decrypt (pow_ne_zero 3 two_ne_zero) (argmaxWitParams.Δ (0 + 1 + 3 * (7 + 2 + 1)))
+          (castPoly (q := argmaxWitParams.q (0 + 1 + 3 * (7 + 2 + 1))) argmaxWitKey)
+          (ckksSlotMax argmaxWitParams rlk (5 + 2) (0 + 1 + 3 * (7 + 2 + 1)) rotk ct_x) j -
+        (3 / 8 : ℂ)‖ < 1 / 4) ∧
+    (∀ j : Fin (2 ^ 3 / 2),
+      ‖decrypt (pow_ne_zero 3 two_ne_zero) (argmaxWitParams.Δ (0 + 1))
+          (castPoly (q := argmaxWitParams.q (0 + 1)) argmaxWitKey)
+          (ckksSlotArgmax argmaxWitParams rlk (5 + 2) (7 + 2) (0 + 1) (3 / 8) rotk ct_x) j -
+        ((if j = ⟨1, by decide⟩ then 1 else 0 : ℝ) : ℂ)‖ < 1 / 4) ∧
+    (∀ j : Fin (2 ^ 3 / 2),
+      ‖decrypt (pow_ne_zero 3 two_ne_zero) (argmaxWitParams.Δ 0)
+          (castPoly (q := argmaxWitParams.q 0) argmaxWitKey)
+          (ckksSlotArgmaxSelect argmaxWitParams rlk (5 + 2) (7 + 2) 0 (3 / 8) rotk sumKeys
+            ct_x ct_v) j -
+        (1 / 2 : ℂ)‖ < 1 / 4) := by
+  intro rotk rlk sumKeys ct_x ct_v
+  have hn₁ : ∀ i, |argmaxWitNoise.coeffs i| ≤ 1 := fun i => by fin_cases i <;> decide
+  have hrlk : argmaxWitParams.ValidRelinKeys argmaxWitKey rlk :=
+    ⟨fun i => by fin_cases i <;> decide, fun _ => ⟨_, isKSK_kskEncrypt _ _ _ _ _, fun _ => hn₁⟩⟩
+  have hrotk : ValidSlotRotKeys argmaxWitParams argmaxWitKey (5 + 2) (0 + 1 + 3 * (7 + 2 + 1))
+      (3 - 1) rotk := fun _ => ⟨_, isKSK_kskEncrypt _ _ _ _ _, fun _ => hn₁⟩
+  have hEx := fun j => (norm_embedInt_encode_add_sub_le_of_coeff_le (m := 3) (by decide)
+    (argmaxWitParams.Δ ((0 + 1 + 3 * (7 + 2 + 1)) + (3 - 1) * (1 + 3 * (5 + 2 + 1)))) (B := 1)
+    (fun i => (argmaxWitX i : ℂ)) argmaxWitNoise (fun i => by exact_mod_cast hn₁ i) j).trans
+    (by norm_num : _ ≤ (2 : ℝ) ^ 24)
+  have hEv := fun j => (norm_embedInt_encode_add_sub_le_of_coeff_le (m := 3) (by decide)
+    (argmaxWitParams.Δ (0 + 1)) (B := 1) (fun i => (argmaxWitV i : ℂ)) argmaxWitNoise₂
+    (fun i => by fin_cases i <;> norm_num [argmaxWitNoise₂]) j).trans (by norm_num : _ ≤ (12 : ℝ))
+  obtain ⟨hEmax_le, harg', hEsel⟩ := argmax_w1_bounds
+  have hx : ∀ j, |argmaxWitX j| ≤ 1 / 2 := fun j => by fin_cases j <;> norm_num [argmaxWitX]
+  have hv : ∀ j, |argmaxWitV j| ≤ 1 / 2 := fun j => by fin_cases j <;> norm_num [argmaxWitV]
+  have hsep : ∀ j, j ≠ ⟨1, by decide⟩ → argmaxWitX j + 3 / 8 ≤ argmaxWitX ⟨1, by decide⟩ :=
+    fun j hj => by fin_cases j <;> first | exact absurd rfl hj | norm_num [argmaxWitX]
+  have hnw {ℓ : ℕ} {E : ℝ} (hE : E ≤ (2 : ℝ) ^ 142) :
+      argmaxWitParams.Δ ℓ * 2 + E < (argmaxWitParams.q ℓ : ℝ) / 2 := by
+    have h0 : argmaxWitParams.Δ ℓ * 2 + E < (argmaxWitParams.q 0 : ℝ) / 2 :=
+      pow2_nowrap argmaxCfg (m_val := 2) (E := E) (by norm_num [argmaxCfg]; linarith)
+    have hq : (argmaxWitParams.q 0 : ℝ) ≤ (argmaxWitParams.q ℓ : ℝ) := by
+      exact_mod_cast Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 180 ≤ 180 + 160 * ℓ)
+    linarith
+  have hdiv {ℓ : ℕ} {E : ℝ} (hE : E ≤ (2 : ℝ) ^ 142) : E / argmaxWitParams.Δ ℓ ≤ 1 / 1000 :=
+    (div_le_iff₀ (argmaxWitParams.Δ_pos ℓ)).2 (hE.trans (by norm_num [argmaxWitParams]))
+  refine ⟨fun j => ?_, fun j => ?_, fun j => ?_⟩
+  · have hnw1 : argmaxWitParams.Δ (0 + 1 + 3 * (7 + 2 + 1)) * (1 / 2) + ckksSlotMaxErr
+        argmaxWitParams (5 + 2) (0 + 1 + 3 * (7 + 2 + 1)) (2 ^ 24) <
+        (argmaxWitParams.q (0 + 1 + 3 * (7 + 2 + 1)) : ℝ) / 2 := by
+      linarith [hnw (ℓ := 0 + 1 + 3 * (7 + 2 + 1)) hEmax_le,
+        show argmaxWitParams.Δ (0 + 1 + 3 * (7 + 2 + 1)) = (2 : ℝ) ^ 160 from rfl]
+    have hb := decrypt_ckksSlotMax_error_le argmaxWitParams argmaxWitKey rlk 5 2
+      (0 + 1 + 3 * (7 + 2 + 1)) rotk (fun _ => hrlk) hrotk ct_x _ argmaxWitX
+      (phase_encrypt _ _ _ _) hx hEx hnw1 (δ := 1 / 8) (fun _ => by norm_num) j
+    rw [le_antisymm (Finset.sup'_le _ _ fun i _ => by fin_cases i <;> norm_num [argmaxWitX])
+        ((show (3 / 8 : ℝ) = argmaxWitX ⟨1, by decide⟩ from rfl).trans_le
+          (Finset.le_sup' argmaxWitX (Finset.mem_univ _))),
+      show ((3 / 8 : ℝ) : ℂ) = 3 / 8 by norm_num] at hb
+    exact lt_of_le_of_lt (hb.trans (add_le_add (hdiv hEmax_le) le_rfl)) (by norm_num)
+  · have hnw2 : argmaxWitParams.Δ (0 + 1) + ckksSlotArgmaxErr argmaxWitParams (5 + 2) (7 + 2)
+        (0 + 1) (2 ^ 24) < (argmaxWitParams.q (0 + 1) : ℝ) / 2 := by
+      linarith [hnw (ℓ := 0 + 1) harg', show argmaxWitParams.Δ (0 + 1) = (2 : ℝ) ^ 160 from rfl]
+    exact lt_of_le_of_lt ((decrypt_ckksSlotArgmax_error_le argmaxWitParams argmaxWitKey rlk 5 2 7 2
+      (0 + 1) (3 / 8) rotk hrlk hrotk ct_x _ argmaxWitX ⟨1, by decide⟩ (phase_encrypt _ _ _ _)
+      (fun _ => hx) hsep (fun h => by omega) hEx hnw2 (δ_max := 1 / 8) (fun _ => by norm_num)
+      (by norm_num) j).trans (add_le_add (hdiv harg') le_rfl)) (by norm_num)
+  · have hnw3 : argmaxWitParams.Δ 0 * (((2 ^ 3 / 2 : ℕ) : ℝ) * (1 / 2)) +
+        ckksSlotArgmaxSelectErr argmaxWitParams (5 + 2) (7 + 2) 0 (1 / 2) (2 ^ 24) 12 <
+        (argmaxWitParams.q 0 : ℝ) / 2 := by
+      simpa only [show ((2 ^ 3 / 2 : ℕ) : ℝ) * (1 / 2) = 2 by norm_num] using hnw (ℓ := 0) hEsel
+    have hb := decrypt_ckksSlotArgmaxSelect_error_le argmaxWitParams argmaxWitKey rlk 5 2 7 2 0
+      (3 / 8) rotk sumKeys (fun _ _ => argmaxWitNoise) hrlk hrotk
+      (fun _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => hn₁) ct_x ct_v _ _ argmaxWitX argmaxWitV
+      ⟨1, by decide⟩ (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _) (fun _ => hx) hv hsep
+      (fun h => by omega) hEx hEv hnw3 (δ_max := 1 / 8) (fun _ => by norm_num) (by norm_num) j
+    rw [show argmaxWitV ⟨1, by decide⟩ = 1 / 2 from rfl,
+      show ((1 / 2 : ℝ) : ℂ) = 1 / 2 by norm_num] at hb
+    exact lt_of_le_of_lt (hb.trans (add_le_add (hdiv hEsel) le_rfl)) (by norm_num)
+
+end SlotArgmaxWitnesses
 
 end CslibFrontierTests.Crypto.CKKS
