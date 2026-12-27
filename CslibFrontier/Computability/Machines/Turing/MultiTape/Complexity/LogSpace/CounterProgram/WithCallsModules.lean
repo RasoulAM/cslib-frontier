@@ -43,6 +43,8 @@ primitives (`Turing.CounterProgram.WithCalls.Triple.of_agreeOn`).
 * `Turing.CounterProgram.WithCalls.Triple.call_of_small`,
   `Turing.CounterProgram.WithCalls.Triple.call_seq_of_small`: the same from an exact start whose
   registers stay small.
+* `Turing.CounterProgram.WithCalls.Triple.call_of_call`: the same for a call that meets its
+  specification, with the widths of the global registers from the run.
 * `Turing.CounterProgram.WithCalls.Triple.frame`: global registers that no reached procedure
   stores keep their values.
 * `Turing.CounterProgram.WithCalls.Triple.of_agreeOn`,
@@ -126,6 +128,25 @@ theorem Triple.call_of_small_of_call {S : Spec} {c s i p m : ℕ} {args : List E
   subst hargs
   obtain ⟨hS, hpre, hneed, hQ⟩ := hC
   exact call_of_small hW hS hpre hg hr (by omega) hi fun g' v hp => k g' v (hQ g' v hp)
+
+/-- `Turing.CounterProgram.WithCalls.Triple.call_of_small_of_call` with the widths of the global
+registers from the run of the procedure: no bound on them before the call is needed, and the
+continuation gets the bound after the call. -/
+theorem Triple.call_of_call {S : Spec} {c s i p m : ℕ} {args : List Expr} {vals g r : List ℕ}
+    {Q : List ℕ × List ℕ → Prop} {Qc : List ℕ → ℕ → Prop} (hW : c * (2 * s + 1) ≤ W)
+    (hn : c * (2 * s + 1) + 1 + m ≤ n) (hargs : args.map (·.eval r) = vals)
+    (hC : S.Call P w W G p g vals m Qc) (hr : Small c s r) (hi : i < c)
+    (k : ∀ g' v, Qc g' v → width g' ≤ G → v < 2 ^ s ∧
+      (Small c s (write r i v) → Q (g', write r i v))) :
+    P.Triple w W G n (· = (g, r)) (.call i p args) Q := by
+  subst hargs
+  obtain ⟨hS, hpre, hneed, hQ⟩ := hC
+  rintro _ rfl
+  obtain ⟨⟨g', r'⟩, hrun, hp⟩ := hS hpre _ rfl
+  have hk := k g' _ (hQ g' _ hp) hrun.fits_end.1
+  have hs := hr.write hi hk.1
+  exact ⟨_, .call (fits_of_small hW hrun.fits_start.1 hr) hrun
+    (fits_of_small hW hrun.fits_end.1 hs) (by have := hr.width_le; omega), hk.2 hs⟩
 
 /-- `Turing.CounterProgram.WithCalls.Triple.call_of_small`, followed by `st`. -/
 theorem Triple.call_seq_of_small {S : Spec} {c s i p : ℕ} {args : List Expr} {g r : List ℕ}

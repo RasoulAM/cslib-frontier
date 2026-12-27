@@ -390,24 +390,6 @@ local register `k` keeps meanwhile. -/
 def withFrameBody (fr d cl k : ℕ) (args : List Expr) : Stmt :=
   .seq (.call k fr []) (.seq (.call k d args) (.seq (.call (k + 1) cl []) (.assign 0 (.reg k))))
 
-/-- A call that meets its specification, whose value is below `2 ^ s`, from small local
-registers: the widths of the global registers come from the run of the procedure. -/
-private theorem call_of_call {S : Spec} {c i p m : ℕ} {args : List Expr} {vals g r : List ℕ}
-    {Post : List ℕ × List ℕ → Prop} {Qc : List ℕ → ℕ → Prop} (hW : c * (2 * s + 1) ≤ W)
-    (hn : c * (2 * s + 1) + 1 + m ≤ n) (hargs : args.map (·.eval r) = vals)
-    (hC : S.Call Q w W G p g vals m Qc) (hr : Small c s r) (hi : i < c)
-    (k : ∀ g' v, Qc g' v → width g' ≤ G → v < 2 ^ s ∧
-      (Small c s (write r i v) → Post (g', write r i v))) :
-    Q.Triple w W G n (· = (g, r)) (.call i p args) Post := by
-  subst hargs
-  obtain ⟨hS, hpre, hneed, hQ⟩ := hC
-  rintro _ rfl
-  obtain ⟨⟨g', r'⟩, hrun, hp⟩ := hS hpre _ rfl
-  have hk := k g' _ (hQ g' _ hp) hrun.fits_end.1
-  have hs := hr.write hi hk.1
-  exact ⟨_, .call (fits_of_small hW hrun.fits_start.1 hr) hrun
-    (fits_of_small hW hrun.fits_end.1 hs) (by have := hr.width_le; omega), hk.2 hs⟩
-
 /-- **A row procedure inside its frame meets the postcondition** `post` of the value of `d` and
 the registers after clearing, if the frame procedure leads to the registers `g₁`, `d` meets its
 specification there with the postcondition `Qd`, and the clearing procedure leads from the
@@ -423,18 +405,18 @@ theorem withFrameBody_triple {S : Spec} {fr d cl k c m₁ m₂ m₃ : ℕ} {args
     Q.Triple w W G n (· = (g, r)) (withFrameBody fr d cl k args) fun y =>
       post y.1 (y.2.getD 0 0) := by
   refine Triple.seq (mid := fun x => ∃ v₁, x = (g₁, write r k v₁) ∧ Small c s x.2)
-    (call_of_call hW (by omega) rfl hfr hr (by omega) fun g' v h _ =>
+    (Triple.call_of_call hW (by omega) rfl hfr hr (by omega) fun g' v h _ =>
       ⟨h.2, fun hs => ⟨v, by rw [h.1], hs⟩⟩) fun x hx => ?_
   obtain ⟨v₁, rfl, hr₁⟩ := hx
   refine Triple.seq (mid := fun x => ∃ g₂ v, Qd g₂ v ∧ x = (g₂, write (write r k v₁) k v) ∧
       Small c s x.2)
-    (call_of_call hW (by omega) (hargs v₁) hd hr₁ (by omega) fun g₂ v h _ =>
+    (Triple.call_of_call hW (by omega) (hargs v₁) hd hr₁ (by omega) fun g₂ v h _ =>
       ⟨(hcl g₂ v h).1, fun hs => ⟨g₂, v, h, rfl, hs⟩⟩) (fun x hx => ?_) _ rfl
   obtain ⟨g₂, v, hq, rfl, hr₂⟩ := hx
   obtain ⟨hv, hc⟩ := hcl g₂ v hq
   refine Triple.seq (mid := fun x => ∃ g₃ v', post g₃ v ∧ width g₃ ≤ G ∧
       x = (g₃, write (write (write r k v₁) k v) (k + 1) v') ∧ Small c s x.2)
-    (call_of_call hW (by omega) rfl hc hr₂ (by omega) fun g₃ v' h hg₃ =>
+    (Triple.call_of_call hW (by omega) rfl hc hr₂ (by omega) fun g₃ v' h hg₃ =>
       ⟨h.1, fun hs => ⟨g₃, v', h.2, hg₃, rfl, hs⟩⟩) (fun x hx => ?_) _ rfl
   obtain ⟨g₃, v', hp, hg₃, rfl, hr₃⟩ := hx
   have ev : (Expr.reg k).eval (write (write (write r k v₁) k v) (k + 1) v') = v := by
