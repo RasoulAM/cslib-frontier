@@ -19,13 +19,16 @@ with nonnegative entries off the diagonal, and let
 
   `V' ≤ G V + r`  (entry by entry)
 
-along a trajectory: each form may be pushed up by the others.
+along a trajectory: each form may be pushed up by the others. Then the family stays below every
+level that the linear system `u' = G u + r` does not leave.
 
 ## Main results
 
 * `le_one_of_eventually_deriv_le`: if `G 1 + r ≤ 0`, the region `V ≤ 1` (all forms at most `1`) is
   invariant. The inequality is needed only **near the times at which the trajectory is in the
   region**, which suits a disturbance that is bounded only there.
+* `le_settled_add_sum_exp`: from any start with `V 0 ≤ s + ∑ l, e l`, the forms stay below
+  `s + ∑ l, exp (-w l t) e l`, if `G s + r ≤ 0` and `G (e l) ≤ -w l (e l)`.
 * `le_zero_of_zero_le_mulVec`: a state at rest satisfies the same bounds.
 
 For `ẋ = A x + B d` and the forms `P i`, the inequality with `G i j = 2 (γ i j - α i δ i j)` and
@@ -119,6 +122,37 @@ theorem le_one_of_eventually_deriv_le (hG : ∀ i j, i ≠ j → 0 ≤ G i j) {r
   refine (hcU (Ico_subset_Icc_self ht)).1.trans ?_
   rw [mulVec_sub, sub_eq_add_neg]
   exact add_le_add_right (le_neg_iff_add_nonpos_left.2 hr) _
+
+/-- **From any start the entries settle**: if `V' ≤ G V + r` on `[0, b)`, the level `s` satisfies
+`G s + r ≤ 0`, and each `e l` satisfies `G (e l) ≤ -w l (e l)`, then `V 0 ≤ s + ∑ l, e l` gives
+`V t ≤ s + ∑ l, exp (-w l t) e l`. -/
+theorem le_settled_add_sum_exp {κ : Type*} [Fintype κ] (hG : ∀ i j, i ≠ j → 0 ≤ G i j)
+    {r s : ι → ℝ} (hs : G *ᵥ s + r ≤ 0) {w : κ → ℝ} {e : κ → ι → ℝ}
+    (he : ∀ l, G *ᵥ e l ≤ -w l • e l) {V V' : ℝ → ι → ℝ} {b : ℝ}
+    (hV : ∀ t ∈ Icc 0 b, HasDerivWithinAt V (V' t) (Icc 0 b) t)
+    (hle : ∀ t ∈ Ico 0 b, V' t ≤ G *ᵥ V t + r) (h₀ : V 0 ≤ s + ∑ l, e l) :
+    ∀ t ∈ Icc 0 b, V t ≤ s + ∑ l, Real.exp (-w l * t) • e l := by
+  have hu (t : ℝ) : HasDerivAt (fun t => s + ∑ l, Real.exp (-w l * t) • e l)
+      (∑ l, Real.exp (-w l * t) • (-w l • e l)) t := by
+    refine (HasDerivAt.fun_sum fun l _ => ?_).const_add s
+    simpa [smul_smul] using ((hasDerivAt_id' t).const_mul (-w l)).exp.smul_const (e l)
+  refine fun t ht => sub_nonpos.1 (le_zero_of_deriv_le_mulVec hG
+    (D := fun t => V t - (s + ∑ l, Real.exp (-w l * t) • e l))
+    (fun t ht => (hV t ht).sub (hu t).hasDerivWithinAt) (fun t ht => ?_)
+    (sub_nonpos.2 (by simpa using h₀)) t ht)
+  have h₁ : ∑ l, Real.exp (-w l * t) • (G *ᵥ e l) ≤ ∑ l, Real.exp (-w l * t) • (-w l • e l) :=
+    Finset.sum_le_sum fun l _ => smul_le_smul_of_nonneg_left (he l) (Real.exp_pos _).le
+  have h₂ : G *ᵥ (V t - (s + ∑ l, Real.exp (-w l * t) • e l)) =
+      G *ᵥ V t - G *ᵥ s - ∑ l, Real.exp (-w l * t) • (G *ᵥ e l) := by
+    rw [mulVec_sub, mulVec_add, mulVec_sum, sub_add_eq_sub_sub]
+    simp only [mulVec_smul]
+  rw [h₂]
+  intro i
+  have a₁ := hle t ht i
+  have a₂ := hs i
+  have a₃ := h₁ i
+  simp only [Pi.add_apply, Pi.sub_apply, Pi.zero_apply] at a₁ a₂ a₃ ⊢
+  linarith
 
 /-- **At rest**: if the row sums of `G` are negative and `0 ≤ G v`, then `v ≤ 0`. -/
 theorem le_zero_of_zero_le_mulVec (hG : ∀ i j, i ≠ j → 0 ≤ G i j) (h₁ : ∀ i, ∑ j, G i j < 0)
