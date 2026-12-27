@@ -313,6 +313,74 @@ private lemma babyTableErr_nonneg {m : ℕ} (P : LeveledParams m) (E_in : ℝ) :
       have hd := dropErr_nonneg P (ℓ := ℓ) zero_le_one hE
       linarith [le_max_right (1 / 2 : ℝ) (dropErr P ℓ 1 (babyTableErr P E_in r (ℓ + 1)))]
 
+private lemma rescaleNoise_pos {m : ℕ} (P : LeveledParams m) : 0 < rescaleNoise P := by
+  unfold rescaleNoise
+  positivity
+
+private lemma linCombErr_pos {m N ℓ : ℕ} (P : LeveledParams m) (c : Fin N → ℝ)
+    {M E : ℝ} (hM : 0 ≤ M) (hE : 0 ≤ E) : 0 < linCombErr P ℓ c M E := by
+  unfold linCombErr
+  have hsum : 0 ≤ ∑ i : Fin N, ((P.Δ (ℓ + 1) * |c i| + 1 / 2) * E + P.Δ (ℓ + 1) * M / 2) :=
+    Finset.sum_nonneg fun i _ => by
+      have hΔ := (P.Δ_pos (ℓ + 1)).le
+      positivity
+  have hq := P.q_pos ℓ
+  have hq' := P.q_pos (ℓ + 1)
+  have hr := rescaleNoise_pos P
+  positivity
+
+private lemma dropErr_pos {m ℓ : ℕ} (P : LeveledParams m) {M E : ℝ} (hM : 0 ≤ M) (hE : 0 ≤ E) :
+    0 < dropErr P ℓ M E := by
+  unfold dropErr
+  have hΔ := (P.Δ_pos (ℓ + 1)).le
+  have hq := P.q_pos ℓ
+  have hq' := P.q_pos (ℓ + 1)
+  have hr := rescaleNoise_pos P
+  positivity
+
+private lemma mulRescaleErr_pos {m ℓ : ℕ} (P : LeveledParams m) {M₁ M₂ E₁ E₂ : ℝ}
+    (hM₁ : 0 ≤ M₁) (hM₂ : 0 ≤ M₂) (hE₁ : 0 ≤ E₁) (hE₂ : 0 ≤ E₂) :
+    0 < mulRescaleErr P ℓ M₁ M₂ E₁ E₂ := by
+  unfold mulRescaleErr
+  have hΔ := (P.Δ_pos (ℓ + 1)).le
+  have hq := P.q_pos ℓ
+  have hq' := P.q_pos (ℓ + 1)
+  have hr := rescaleNoise_pos P
+  positivity
+
+private lemma giantHeadErr_nonneg {m : ℕ} (P : LeveledParams m) {E_g0 : ℝ} (hE : 0 ≤ E_g0) :
+    ∀ j ℓ : ℕ, 0 ≤ giantHeadErr P E_g0 j ℓ
+  | 0, _ => hE
+  | j + 1, ℓ => by
+      simp only [giantHeadErr]
+      have h := giantHeadErr_nonneg P hE j (ℓ + 1)
+      linarith [mulRescaleErr_nonneg P (ℓ := ℓ + 1) zero_le_one zero_le_one h h]
+
+private lemma bsgsRecErr_pos {m : ℕ} (P : LeveledParams m) (b : ℕ) {E_leaf E_g0 : ℝ}
+    (hL : 0 ≤ E_leaf) (hG : 0 ≤ E_g0) :
+    ∀ (s ℓ : ℕ) (c : Fin (2 ^ (b + s)) → ℝ), 0 < bsgsRecErr P b E_leaf E_g0 s ℓ c
+  | 0, ℓ, c => linCombErr_pos P _ zero_le_one hL
+  | s + 1, ℓ, c => by
+      simp only [bsgsRecErr]
+      let c' : Fin (2 * 2 ^ (b + s)) → ℝ :=
+        fun i => c (Fin.cast (by rw [Nat.add_succ, pow_succ']) i)
+      have hEq := (bsgsRecErr_pos P b hL hG s (ℓ + 1) (chebQuot (2 ^ (b + s)) c')).le
+      have hEr := (bsgsRecErr_pos P b hL hG s (ℓ + 1) (chebRem (2 ^ (b + s)) c')).le
+      have hEg := giantHeadErr_nonneg P hG s ℓ
+      have hm := mulRescaleErr_pos P (ℓ := ℓ)
+        (M₂ := ∑ i, |chebQuot (2 ^ (b + s)) c' i|) zero_le_one
+        (Finset.sum_nonneg fun i _ => abs_nonneg _) hEg hEq
+      have hd := dropErr_pos P (ℓ := ℓ)
+        (M := ∑ i, |chebRem (2 ^ (b + s)) c' i|)
+        (Finset.sum_nonneg fun i _ => abs_nonneg _) hEr
+      linarith
+
+/-- Unconditional strict positivity of `ckksChebBSGSErr` for all real input error bounds `E_in`. -/
+theorem ckksChebBSGSErr_pos {m : ℕ} (P : LeveledParams m) (b s ℓ : ℕ) (E_in : ℝ)
+    (c : Fin (2 ^ (b + s)) → ℝ) : 0 < ckksChebBSGSErr P b s ℓ E_in c := by
+  have hEb := babyTableErr_nonneg P E_in b (ℓ + s + 1)
+  exact bsgsRecErr_pos P b hEb (dropErr_nonneg P zero_le_one hEb) s ℓ c
+
 private lemma approxAt_scalar {m ℓ : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
     (a : ℝ) : ApproxAt P s_key ℓ (ckksScalar P ℓ a) (fun _ => a) (1 / 2) := by
   refine ⟨(round (P.Δ ℓ * a) : ℤ) • (1 : Negacyclic ℤ (2 ^ m)), ?_, fun j => ?_⟩

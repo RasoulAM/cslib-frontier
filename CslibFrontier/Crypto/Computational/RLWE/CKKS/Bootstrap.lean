@@ -181,6 +181,30 @@ to `ℓ` (meaningful for `1 ≤ m`). -/
   | 0, _, E => E
   | r + 1, ℓ, E => doubleAngleErr P r ℓ (2 * mulRescaleErr P (ℓ + r) 1 1 E E + 1 / 2)
 
+/-- Nonnegativity of `doubleAngleErr` whenever the initial error bound is nonnegative. -/
+theorem doubleAngleErr_nonneg {m : ℕ} (P : LeveledParams m) :
+    ∀ (r ℓ : ℕ) {E : ℝ}, 0 ≤ E → 0 ≤ doubleAngleErr P r ℓ E
+  | 0, _, _, hE => hE
+  | r + 1, ℓ, E, hE =>
+      doubleAngleErr_nonneg P r ℓ (by
+        have hq := P.q_pos (ℓ + r)
+        have hq' := P.q_pos (ℓ + r + 1)
+        have hΔ := P.Δ_pos (ℓ + r + 1)
+        unfold mulRescaleErr rescaleNoise
+        positivity)
+
+/-- Strict positivity of `doubleAngleErr` whenever the initial error bound is strictly positive. -/
+theorem doubleAngleErr_pos {m : ℕ} (P : LeveledParams m) :
+    ∀ (r ℓ : ℕ) {E : ℝ}, 0 < E → 0 < doubleAngleErr P r ℓ E
+  | 0, _, _, hE => hE
+  | r + 1, ℓ, E, hE =>
+      doubleAngleErr_pos P r ℓ (by
+        have hq := P.q_pos (ℓ + r)
+        have hq' := P.q_pos (ℓ + r + 1)
+        have hΔ := P.Δ_pos (ℓ + r + 1)
+        unfold mulRescaleErr rescaleNoise
+        positivity)
+
 /-- Exact integer phase and slotwise error bound for `ckksDoubleAngle`: maps `P.Δ (ℓ + r) * cos θ`
 (within `E`) to `P.Δ ℓ * cos (2 ^ r * θ)` (within `doubleAngleErr P r ℓ E`). -/
 theorem ckksDoubleAngle_phase_and_error_le {m : ℕ} (P : LeveledParams m)
