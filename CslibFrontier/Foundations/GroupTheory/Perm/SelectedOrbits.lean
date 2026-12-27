@@ -8,6 +8,7 @@ module
 -- upstream: candidate (Mathlib GroupTheory/Perm/Cycle)
 
 public import CslibFrontier.Foundations.GroupTheory.Perm.CycleSurgery
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Logic.Embedding.Set
 
 /-!
@@ -214,8 +215,7 @@ component, and retains every selected orbit outside that component. -/
 theorem card_orbitOn_swap_mul (f : Perm α) (p : α → Prop) (hp : ∀ a, p (f a) ↔ p a)
     (h k : α) (hne : h ≠ k) (hc : f.SameCycle h k) :
     Nat.card (OrbitOn (swap h k * f) p) = Nat.card (OrbitOn f p) + if p h then 1 else 0 := by
-  have hm : p h ↔ p k := Iff.of_eq (Perm.sameCycle_one.mp (hc.map_of_semiconj
-    (show Function.Semiconj p f (1 : Perm Prop) from fun a => propext (hp a))))
+  have hm : p h ↔ p k := Cslib.ForMathlib.Equiv.Perm.SameCycle.iff_of_forall_apply_iff hp hc
   let hp' : ∀ a, p ((swap h k * f) a) ↔ p a := fun a =>
     (Equiv.predicate_swap p h k hm (f a)).trans (hp a)
   rw [← Nat.card_congr (subtypeOrbitEquiv (swap h k * f) p hp')]
@@ -245,7 +245,7 @@ open Equiv CycleSurgery
 
 /-- The complete orbits selected by disjoint predicates, the first invariant, are exactly
 the disjoint sum of the two selected orbit sets, including singleton cycles. -/
-noncomputable def orbitOnUnionEquiv {α : Type*} [Finite α] (f : Perm α) (p q : α → Prop)
+noncomputable def orbitOnUnionEquiv {α : Type*} (f : Perm α) (p q : α → Prop)
     (hp : ∀ a, p (f a) ↔ p a) (hd : _root_.Disjoint p q) :
     OrbitOn f (fun a => p a ∨ q a) ≃ OrbitOn f p ⊕ OrbitOn f q :=
   open Classical in
@@ -255,9 +255,8 @@ noncomputable def orbitOnUnionEquiv {α : Type*} [Finite α] (f : Perm α) (p q 
     obtain ⟨a, ha, he⟩ := ht z hz
     obtain ⟨b, hb, he'⟩ := hs z hz
     have hcycle := (Quotient.exact (he.trans he'.symm) : f.SameCycle a b)
-    have hm : Function.Semiconj p f (1 : Perm Prop) := fun a => propext (hp a)
-    have hab := Perm.sameCycle_one.mp (hcycle.map_of_semiconj hm)
-    exact hd.le_bot b ⟨hab ▸ ha, hb⟩
+    exact hd.le_bot b
+      ⟨(Cslib.ForMathlib.Equiv.Perm.SameCycle.iff_of_forall_apply_iff hp hcycle).1 ha, hb⟩
   (Equiv.subtypeEquivRight fun z =>
     ⟨fun ⟨a, ha, he⟩ => ha.elim (fun h => Or.inl ⟨a, h, he⟩) (fun h => Or.inr ⟨a, h, he⟩),
      fun h => h.elim (fun ⟨a, ha, he⟩ => ⟨a, Or.inl ha, he⟩)

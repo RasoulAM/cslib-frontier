@@ -141,13 +141,7 @@ theorem keepBody_testProc {p ib ig kp rt cm d₁ d₂ pl J J' D b n nr L s : ℕ
   have hF : ∀ g' r, Small L s g' → Small 6 s r → Fits W G (g', r) :=
     fun _ _ h₁ h₂ => fits_of_small (by omega) (h₁.width_le.trans hG) h₂
   have hS : ∀ r, Small 6 s r → Fits W G (write g pl t, r) := fun r => hF _ r s0
-  obtain ⟨⟨_, r₁⟩, hr₁, rfl, hv₁⟩ := hrt g hOk t ht _ rfl
-  dsimp only at hv₁
-  have hv : r₁.getD 0 0 < 2 ^ s := hv₁ ▸ by split_ifs <;> omega
-  have hc₁ := Runs.call (P := Q) (w := w) (i := 0) (p := rt) (args := []) (r := []) (n := n)
-    (hS [] ⟨by simp, by simp⟩) hr₁ (hS _ ((show Small 6 s [] from ⟨by simp, by simp⟩).write
-      (by norm_num) hv)) (show 0 + 1 + nr ≤ n by omega)
-  rw [hv₁, show ∀ v : ℕ, write ([] : List ℕ) 0 v = [v] from fun v => by simp [write]] at hc₁
+  have hc₁ := hrt.runs_call (m := n) hOk ht (by omega) hnr
   cases hrep : rep g
   · exact ⟨_, .seq hc₁ (.ite_lt (by simp [hrep]) (.skip hc₁.fits_end)), rfl,
       by simp [hT g hOk, hrep]⟩

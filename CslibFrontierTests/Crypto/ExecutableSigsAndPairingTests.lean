@@ -825,27 +825,32 @@ example :
       credTestH₀ credTestH credTestPK credTestD disclosed comm (1 : ZMod 7) z₁).mpr
       (by decide +kernel)
   have hv1 : bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord forg.mask
-      forg.disclosedNats commW 1 z₁W = true := by
-    refine (bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀ credTestH₀
+      forg.disclosedNats commW 1 z₁W = true :=
+    (bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀ credTestH₀
       credTestH credTestPK credTestD disclosed comm (1 : ZMod 7) z₁).mpr
-      ⟨by decide, by decide, by decide, hpkNe, ?_⟩
-    simp only [Accepts, sigmaProtocol, decide_eq_true_eq]
-    decide +kernel
+      ⟨by decide, by decide, by decide, hpkNe, by decide +kernel, by decide, by decide +kernel⟩
   have hv2 : bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord forg.mask
-      forg.disclosedNats commW 4 z₂W = true := by
-    refine (bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀ credTestH₀
+      forg.disclosedNats commW 4 z₂W = true :=
+    (bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀ credTestH₀
       credTestH credTestPK credTestD disclosed comm (4 : ZMod 7) z₂).mpr
-      ⟨by decide, by decide, by decide, hpkNe, ?_⟩
-    simp only [Accepts, sigmaProtocol, decide_eq_true_eq]
-    decide +kernel
+      ⟨by decide, by decide, by decide, hpkNe, by decide +kernel, by decide, by decide +kernel⟩
   have hextrEq : extract params credTestD (Function.Embedding.refl _) ⟨credTestPK, disclosed⟩ comm
       (1 : ZMod 7) z₁ (4 : ZMod 7) z₂ = w := by decide +kernel
+  have haNz : bbsCredExtractedANonzero biDecodablePrimePairing.toPairingGroupFamily d7
+      credTestPKWord forg = true := by
+    have h := bbsCredExtractedANonzero_encode biDecodablePrimePairing.toPairingGroupFamily d7 2
+      credTestG₀ credTestH₀ credTestH credTestPK credTestD disclosed comm
+      (by decide : (1 : ZMod 7) ≠ 4) z₁ z₂
+    dsimp only at h
+    rw [hextrEq] at h
+    exact h.trans (by decide +kernel)
   have hextr : bbsCredExtractWord biDecodablePrimePairing.toPairingGroupFamily d7 2 credTestPKWord
       forg = (encodeMsgVector credTestMsg,
         encSigPayloadWord ⟨biDecodablePrimePairing.G₀.encode d7 sig.A, sig.e.val, sig.s.val⟩) := by
     have h := bbsCredExtractWord_encode biDecodablePrimePairing.toPairingGroupFamily d7 2 credTestG₀
       credTestH₀ credTestH credTestPK credTestD disclosed comm (by decide : (1 : ZMod 7) ≠ 4) z₁ z₂
-    rw [hextrEq] at h
+    dsimp only at h
+    rw [hextrEq, ite_eq_right (by decide +kernel : w.sig.A ≠ 0)] at h
     exact h
   have hvecV : bbsVectorVerify biDecodablePrimePairing d7 2 credTestPKWord
       (encodeMsgVector credTestMsg) (encSigPayloadWord ⟨biDecodablePrimePairing.G₀.encode d7 sig.A,
@@ -853,30 +858,26 @@ example :
     (bbsVectorVerify_encode_iff biDecodablePrimePairing d7 2 credTestG₀ credTestH₀ credTestH
       credTestPK credTestMsg sig).mpr
       ⟨by decide, by decide, by decide, hpkNe, verify_signVal params 3 credTestMsg 2 1 (by decide)⟩
-  refine ⟨hp1, hv1, hv2, maskToFinset_finsetToMask credTestD, ?_, ?_, ?_, rfl, hextr, ?_⟩
+  refine ⟨hp1, hv1, hv2, maskToFinset_finsetToMask credTestD, ?_, ?_, ?_, rfl, hextr,
+    hextr ▸ hvecV⟩
   · have hfr : bbsCredFresh 2 forg.mask forg.disclosedNats qFresh = true := by
-      simp only [bbsCredFresh, qFresh, List.all_cons, List.all_nil, Bool.and_true]
-      rw [encodeMsgVector, natListDecoder.decode_enc]
+      simp only [bbsCredFresh, qFresh, List.all_cons, List.all_nil, Bool.and_true,
+        encodeMsgVector, natListDecoder.decode_enc]
       decide
-    simp only [bbsCredTwoTranscriptUnforgeWin, hfr, Bool.and_true]
-    rw [show forg.c₁Nat = 1 from rfl, show forg.c₂Nat = 4 from rfl,
-      show forg.comm = commW from rfl, show forg.z₁ = z₁W from rfl,
-      show forg.z₂ = z₂W from rfl, hv1, hv2]
-    rfl
+    simp [bbsCredTwoTranscriptUnforgeWin, forg, hfr, hv1, hv2, haNz]
   · have hfr : bbsCredFresh 2 forg.mask forg.disclosedNats qMatch = false := by
-      simp only [bbsCredFresh, qMatch, List.all_cons, List.all_nil, Bool.and_true]
-      rw [encodeMsgVector, natListDecoder.decode_enc]
+      simp only [bbsCredFresh, qMatch, List.all_cons, List.all_nil, Bool.and_true,
+        encodeMsgVector, natListDecoder.decode_enc]
       decide
     simp [bbsCredTwoTranscriptUnforgeWin, hfr]
-  · simp only [bbsCredFresh, qFresh, List.all_cons, List.all_nil, Bool.and_true]
-    rw [encodeMsgVector, natListDecoder.decode_enc]
+  · simp only [bbsCredFresh, qFresh, List.all_cons, List.all_nil, Bool.and_true,
+      encodeMsgVector, natListDecoder.decode_enc]
     decide
-  · rw [hextr]
-    exact hvecV
 
 /-- Negative boundary checks for word-level selective-disclosure verification on
 `biDecodablePrimePairing` at `d7`: tampered `GT` commitment, nonzero undisclosed slot,
-non-canonical `G₀` word, and out-of-range challenge `≥ q` are all rejected. -/
+non-canonical `G₀` word, out-of-range challenge `≥ q`, zero challenge `cNat = 0`, and identity
+`blindedA = 0` are all rejected. -/
 example :
     let params := toBBSParams biDecodablePrimePairing.toPairingGroupFamily d7 2
       credTestG₀ credTestH₀ credTestH
@@ -900,23 +901,28 @@ example :
       bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord mask discNats
         ⟨(7 : ℕ).bits, commW.commWord⟩ 1 z₁W = false ∧
       bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord mask discNats
-        commW 7 z₁W = false := by
+        commW 7 z₁W = false ∧
+      bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord mask discNats
+        commW 0 z₁W = false ∧
+      bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord mask discNats
+        ⟨biDecodablePrimePairing.G₀.encode d7 0, commW.commWord⟩ 1 z₁W = false := by
   intro params sig w disclosed r₂ ρ blindedA comm z₁ commW z₁W mask discNats
   have hpkNe : credTestPK ≠ 0 := by decide
   have hv1 : bbsCredVerifyTranscript biDecodablePrimePairing d7 2 credTestPKWord mask discNats
       commW 1 z₁W = true := by
     refine (bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀ credTestH₀
       credTestH credTestPK credTestD disclosed comm (1 : ZMod 7) z₁).mpr
-      ⟨by decide, by decide, by decide, hpkNe, ?_⟩
+      ⟨by decide, by decide, by decide, hpkNe, by decide +kernel, by decide, ?_⟩
     simp only [Accepts, sigmaProtocol, decide_eq_true_eq]
     decide +kernel
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · refine Bool.eq_false_iff.mpr fun htrue => ?_
     have h1 := ((bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀
-      credTestH₀ credTestH credTestPK credTestD disclosed comm (1 : ZMod 7) z₁).mp hv1).2.2.2.2
+      credTestH₀ credTestH credTestPK credTestD disclosed comm (1 : ZMod 7) z₁).mp
+      hv1).2.2.2.2.2.2
     have h2 := ((bbsCredVerifyTranscript_encode_iff biDecodablePrimePairing d7 2 credTestG₀
       credTestH₀ credTestH credTestPK credTestD disclosed ⟨blindedA, comm.comm + 1⟩
-      (1 : ZMod 7) z₁).mp htrue).2.2.2.2
+      (1 : ZMod 7) z₁).mp htrue).2.2.2.2.2.2
     simp only [Accepts, sigmaProtocol, decide_eq_true_eq] at h1 h2
     have heq := add_right_cancel (h1.symm.trans h2)
     simp at heq
@@ -933,18 +939,24 @@ example :
       pkPayloadDecoder.decode_enc]
     simp [biDecodablePrimePairing, BiDecodablePairingGroupFamily.ofDecodable,
       primeDecodablePairing, d7]
+  · simp only [bbsCredVerifyTranscript, bbsCredTranscriptWellFormed, credTestPKWord,
+      pkPayloadDecoder.decode_enc]
+    simp
+  · simp only [bbsCredVerifyTranscript, bbsCredTranscriptWellFormed, credTestPKWord,
+      pkPayloadDecoder.decode_enc]
+    simp
 
 private def zmod7CredForgerFromInput (inp : List Bool) : CredTwoTranscriptForgeryWord :=
   match pkPayloadDecoder.decode (dropDelimited inp) with
-  | none => ⟨[], [], ⟨[], []⟩, 0, ⟨0, 0, 0, []⟩, 1, ⟨0, 0, 0, []⟩⟩
+  | none => ⟨[], [], ⟨[], []⟩, 1, ⟨0, 0, 0, []⟩, 2, ⟨0, 0, 0, []⟩⟩
   | some pk =>
     let eNat := (7 + 1 - ofBits pk.xWord % 7) % 7
     ⟨[true, false], [0, 0], ⟨pk.triple.g₀Word, []⟩,
-     0, ⟨0, 0, 0, [0, 0]⟩, 1, ⟨eNat, 0, 0, [0, 0]⟩⟩
+     1, ⟨eNat, 0, 0, [0, 0]⟩, 2, ⟨(2 * eNat) % 7, 0, 0, [0, 0]⟩⟩
 
 /-- Concrete adaptive `1`-query DLog two-transcript credential forger on `zmod7BiDecodablePairing`
 (`q = 7`, `r = 2`): queries the credential-issuance oracle on `![1, 1]`, reads `x` from `pkWord`,
-and emits two accepting selective-disclosure transcripts (`c₁ = 0`, `c₂ = 1`) disclosing attribute
+and emits two accepting selective-disclosure transcripts (`c₁ = 1`, `c₂ = 2`) disclosing attribute
 `0 = 0` for the fresh credential on `![0, 0]`. -/
 private def zmod7RealCredForger : CredTwoTranscriptForger := fun _ inp => do
   let _ ← List.take 1 <$> ProbOracleComp.query ((), encodeMsgVector (q := 7) ![1, 1])
@@ -979,7 +991,7 @@ private theorem bbsCredTwoTranscriptUnforgeWin_zmod7RealCredForger (g₀ h₀ : 
       (x • zmod7BiDecodablePairing.G₁.generator ())) % 7) % 7
     let forg : CredTwoTranscriptForgeryWord :=
       ⟨[true, false], [0, 0], ⟨zmod7BiDecodablePairing.G₀.encode () g₀, []⟩,
-       0, ⟨0, 0, 0, [0, 0]⟩, 1, ⟨eNat, 0, 0, [0, 0]⟩⟩
+       1, ⟨eNat, 0, 0, [0, 0]⟩, 2, ⟨(2 * eNat) % 7, 0, 0, [0, 0]⟩⟩
     bbsCredTwoTranscriptUnforgeWin zmod7BiDecodablePairing () 2 pkWord forg
       [encodeMsgVector (q := 7) ![1, 1]] = true := by
   intro pkWord eNat forg
@@ -991,59 +1003,66 @@ private theorem bbsCredTwoTranscriptUnforgeWin_zmod7RealCredForger (g₀ h₀ : 
       (by simpa only [zero_smul] using h0))
   let disclosed : ↥D → ZMod 7 := fun _ => 0
   let comm : Commitment (ZMod 7) (ZMod 7) := ⟨g₀, 0⟩
-  let u₀ : Response 7 D := 0
   let u₁ : Response 7 D := ⟨1 - x, 0, 0, 0⟩
-  have hmask : ([true, false] : List Bool) = finsetToMask D := by decide
-  have hdisc : ([0, 0] : List ℕ) = encodeDisclosedNats D disclosed := by decide
-  have hcomm : CredCommitmentWord.mk (zmod7BiDecodablePairing.G₀.encode () g₀) [] =
-      encodeCredCommitment zmod7BiDecodablePairing.toPairingGroupFamily () comm := rfl
-  have hz₀ : CredResponseWord.mk 0 0 0 [0, 0] = encodeCredResponse D u₀ := by
-    simp [encodeCredResponse, u₀, D]
-  have heVal : eNat = (1 - x).val := by
+  let u₂ : Response 7 D := (2 : ZMod 7) • u₁
+  have hcast : (eNat : ZMod 7) = 1 - x := by
     have hxBits : ofBits (zmod7BiDecodablePairing.G₁.encode () pk₁) = x.val := by
       simp [pk₁, ofBits_bits]
-    have hlt : x.val < 7 := ZMod.val_lt x
-    have hcast : (eNat : ZMod 7) = 1 - x := by
-      dsimp only [eNat]
-      rw [hxBits, Nat.mod_eq_of_lt hlt, ZMod.natCast_mod, Nat.cast_sub (by omega)]
-      simp only [Nat.reduceAdd, Nat.cast_ofNat, ZMod.natCast_val, ZMod.cast_id', id_eq,
-        sub_left_inj]
-      decide
-    rw [← hcast, ZMod.val_natCast, Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))]
-  have hz₁ : CredResponseWord.mk eNat 0 0 [0, 0] = encodeCredResponse D u₁ := by
-    rw [heVal]
-    simp [encodeCredResponse, u₁, D]
-  have hv0 : bbsCredVerifyTranscript zmod7BiDecodablePairing () 2 pkWord forg.mask
-      forg.disclosedNats forg.comm forg.c₁Nat forg.z₁ = true := by
-    dsimp only [forg]
-    rw [hz₀, hmask, hdisc, hcomm]
-    refine (bbsCredVerifyTranscript_encode_iff zmod7BiDecodablePairing () 2 g₀ h₀ h pk₁ D disclosed
-      comm (0 : ZMod 7) u₀).mpr ⟨hg₀, hh₀, hh, hpkNe, ?_⟩
-    simp only [Accepts, sigmaProtocol, decide_eq_true_eq, u₀, comm, map_zero,
-      Function.Embedding.refl_apply, zero_smul, add_zero]
-  have hv1 : bbsCredVerifyTranscript zmod7BiDecodablePairing () 2 pkWord forg.mask
-      forg.disclosedNats forg.comm forg.c₂Nat forg.z₂ = true := by
-    dsimp only [forg]
-    rw [hz₁, hmask, hdisc, hcomm]
-    refine (bbsCredVerifyTranscript_encode_iff zmod7BiDecodablePairing () 2 g₀ h₀ h pk₁ D disclosed
-      comm (1 : ZMod 7) u₁).mpr ⟨hg₀, hh₀, hh, hpkNe, ?_⟩
-    simp only [Accepts, sigmaProtocol, decide_eq_true_eq, Function.Embedding.refl_apply, one_smul,
-      comm, zero_add]
+    dsimp only [eNat]
+    rw [hxBits, Nat.mod_eq_of_lt (ZMod.val_lt x), ZMod.natCast_mod,
+      Nat.cast_sub (by have := ZMod.val_lt x; omega)]
+    simp only [Nat.reduceAdd, Nat.cast_ofNat, ZMod.natCast_val, ZMod.cast_id', id_eq, sub_left_inj]
+    decide
+  have heVal : eNat = (1 - x).val := by
+    rw [← hcast, ZMod.val_natCast_of_lt (Nat.mod_lt _ (by decide))]
+  have he2Val : (2 * eNat) % 7 = (2 * (1 - x)).val := by
+    have h2 : (((2 * eNat) % 7 : ℕ) : ZMod 7) = 2 * (1 - x) := by
+      rw [ZMod.natCast_mod, Nat.cast_mul, Nat.cast_ofNat, hcast]
+    rw [← h2, ZMod.val_natCast_of_lt (Nat.mod_lt _ (by decide))]
+  have hlin : linearMap params pk₁ D g₀ u₁ = target params D ⟨pk₁, disclosed⟩ g₀ := by
     refine (linearMap_eq_target_iff params D ⟨pk₁, disclosed⟩ g₀ u₁).mpr ?_
+    have hmsg : assembleMsg D disclosed 0 = fun _ => (0 : ZMod 7) :=
+      funext fun i => by by_cases hi : i ∈ D <;> simp [assembleMsg, disclosed, hi]
     dsimp only [Verify, msgCommit, params, toBBSParams, pk₁, u₁]
-    have hmsg : assembleMsg D disclosed 0 = fun _ => (0 : ZMod 7) := by
-      funext i
-      by_cases hi : i ∈ D <;> simp [assembleMsg, disclosed, hi]
     rw [hmsg]
-    simp only [zero_mul, zero_smul, sub_zero, Finset.sum_const_zero, add_zero, ← add_smul,
-      add_sub_cancel, one_smul]
+    simp
+  have hforgEq : forg = ⟨finsetToMask D, encodeDisclosedNats D disclosed,
+      encodeCredCommitment zmod7BiDecodablePairing.toPairingGroupFamily () comm,
+      (1 : ZMod 7).val, encodeCredResponse D u₁, (2 : ZMod 7).val, encodeCredResponse D u₂⟩ := by
+    dsimp only [forg]
+    rw [CredTwoTranscriptForgeryWord.mk.injEq]
+    refine ⟨by decide, by decide, rfl, rfl, ?_, rfl, ?_⟩
+    · rw [heVal]
+      simp [encodeCredResponse, u₁, D]
+    · rw [he2Val]
+      simp [encodeCredResponse, u₂, u₁, D]
+  have hv : ∀ (c : ZMod 7), c ≠ 0 →
+      bbsCredVerifyTranscript zmod7BiDecodablePairing () 2 pkWord (finsetToMask D)
+        (encodeDisclosedNats D disclosed)
+        (encodeCredCommitment zmod7BiDecodablePairing.toPairingGroupFamily () comm) c.val
+        (encodeCredResponse D (c • u₁)) = true := fun c hc0 => by
+    refine (bbsCredVerifyTranscript_encode_iff zmod7BiDecodablePairing () 2 g₀ h₀ h pk₁ D disclosed
+      comm c (c • u₁)).mpr ⟨hg₀, hh₀, hh, hpkNe, hg₀, hc0, ?_⟩
+    simp only [Accepts, sigmaProtocol, decide_eq_true_eq, Function.Embedding.refl_apply,
+      comm, zero_add, map_smul]
+    exact congrArg (c • ·) hlin
+  have haNz : bbsCredExtractedANonzero zmod7BiDecodablePairing.toPairingGroupFamily ()
+      pkWord forg = true := by
+    rw [hforgEq, bbsCredExtractedANonzero_encode zmod7BiDecodablePairing.toPairingGroupFamily () 2
+      g₀ h₀ h pk₁ D disclosed comm (by decide : (1 : ZMod 7) ≠ 2) u₁ u₂]
+    simp [SelectiveDisclosure.extract, SigmaProtocol.linearExtract, u₂, u₁, comm, hg₀]
   have hfr : bbsCredFresh 2 forg.mask forg.disclosedNats
       [encodeMsgVector (q := 7) ![1, 1]] = true := by
-    simp only [bbsCredFresh, List.all_cons, List.all_nil, Bool.and_true]
-    rw [encodeMsgVector, natListDecoder.decode_enc]
-    dsimp only [forg]
+    simp only [bbsCredFresh, List.all_cons, List.all_nil, Bool.and_true,
+      encodeMsgVector, natListDecoder.decode_enc, forg]
     decide
-  simp only [bbsCredTwoTranscriptUnforgeWin, hfr, hv0, hv1, Bool.and_true]
+  have hv1 : bbsCredVerifyTranscript zmod7BiDecodablePairing () 2 pkWord forg.mask
+      forg.disclosedNats forg.comm forg.c₁Nat forg.z₁ = true := by
+    simpa only [hforgEq, one_smul] using hv 1 (by decide)
+  have hv2 : bbsCredVerifyTranscript zmod7BiDecodablePairing () 2 pkWord forg.mask
+      forg.disclosedNats forg.comm forg.c₂Nat forg.z₂ = true := by
+    simpa only [hforgEq, u₂] using hv 2 (by decide)
+  simp only [bbsCredTwoTranscriptUnforgeWin, hfr, hv1, hv2, haNz, Bool.and_true]
   rfl
 
 /-- Non-vacuity and pairing-check separation witnesses:
@@ -1106,10 +1125,15 @@ example (n : ℕ) :
     rw [← hreal1]
     exact ENNReal.toNNReal_mono (PMF.apply_ne_top _ _)
       (bbsCredTwoTranscriptUnforgeFixed_mass_le zmod7BiDecodablePairing () 2 zmod7RealCredForger n)
+  have hd7Odd : ∀ d ∈ (PMF.pure d7 : PMF _).support, 2 < biDecodablePrimePairing.G₀.order d := by
+    intro d hd
+    simp only [PMF.support_pure, Set.mem_singleton_iff] at hd
+    subst hd
+    decide
   exact ⟨succProbability_bbsCredTwoTranscriptUnforgeNoPairingGame_eq_one biDecodablePrimePairing
-      (fun _ => PMF.pure d7) 2 n,
+      (fun _ => PMF.pure d7) 2 n hd7Odd,
     not_bbsCredTwoTranscriptUnforgeNoPairing_negligible biDecodablePrimePairing
-      (fun _ => PMF.pure d7) 2,
+      (fun _ => PMF.pure d7) 2 (fun _ => hd7Odd),
     isOraclePPT_zmod7RealCredForger, hreal1, hvec1⟩
 
 /-! ### Cofactor-2 `G₁` subgroup and non-identity key validation regressions -/
@@ -1252,7 +1276,7 @@ example :
       forg.disclosedNats commW 1 forg.z₁ = true := by
     refine (bbsCredVerifyTranscript_encode_iff cofactor2PairingFamily d7Odd 2 1 3 ![2, 5] pk
       credTestD disclosed comm (1 : ZMod 7) z₁).mpr
-      ⟨by decide, by decide, by decide, hpkNe, ?_⟩
+      ⟨by decide, by decide, by decide, hpkNe, by decide +kernel, by decide, ?_⟩
     have hacc := sigmaProtocol_complete params credTestD (Function.Embedding.refl _) w
       ⟨pk, disclosed⟩ hrel (1 : ZMod 7) (comm, z₁) (by
         simp only [SigmaProtocol.transcript, sigmaProtocol, PMF.map_comp, Function.comp_def,
@@ -1263,17 +1287,22 @@ example :
       forg.disclosedNats commW 4 forg.z₂ = true := by
     refine (bbsCredVerifyTranscript_encode_iff cofactor2PairingFamily d7Odd 2 1 3 ![2, 5] pk
       credTestD disclosed comm (4 : ZMod 7) z₂).mpr
-      ⟨by decide, by decide, by decide, hpkNe, ?_⟩
+      ⟨by decide, by decide, by decide, hpkNe, by decide +kernel, by decide, ?_⟩
     have hacc := sigmaProtocol_complete params credTestD (Function.Embedding.refl _) w
       ⟨pk, disclosed⟩ hrel (4 : ZMod 7) (comm, z₂) (by
         simp only [SigmaProtocol.transcript, sigmaProtocol, PMF.map_comp, Function.comp_def,
           PMF.mem_support_map_iff]
         exact ⟨(r₂, ρ), PMF.mem_support_uniformOfFintype _, rfl⟩)
     simpa only [Accepts, sigmaProtocol, decide_eq_true_eq] using hacc
+  have haNz : bbsCredExtractedANonzero cofactor2PairingFamily.toPairingGroupFamily d7Odd pkWord
+      forg = true := by
+    have h := bbsCredExtractedANonzero_encode cofactor2PairingFamily.toPairingGroupFamily d7Odd 2
+      1 3 ![2, 5] pk credTestD disclosed comm (by decide : (1 : ZMod 7) ≠ 4) z₁ z₂
+    exact h.trans (by decide +kernel)
   refine ⟨hv1, ?_⟩
   simp only [bbsCredTwoTranscriptUnforgeWin, bbsCredFresh, List.all_nil, Bool.and_true]
   rw [show forg.c₁Nat = 1 from rfl, show forg.c₂Nat = 4 from rfl,
-    show forg.comm = commW from rfl, hv1, hv2]
+    show forg.comm = commW from rfl, hv1, hv2, haNz]
   rfl
 
 /-- Concrete odd-prime (`cofactor2PairingFamily`, `q = 7`, `r = 2`) regressions for `G₀`

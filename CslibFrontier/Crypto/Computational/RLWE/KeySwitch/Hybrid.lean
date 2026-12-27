@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 public import CslibFrontier.Crypto.Computational.RLWE.RNSArithmetic
 
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 
 /-!
 # Special-Modulus Hybrid Key Switching over Negacyclic Rings
@@ -78,6 +77,8 @@ certificates are out of scope. The citations below are background references onl
 
 * `Cslib.Crypto.RLWE.rnsPolyEquiv_modDownPoly`, `Cslib.Crypto.RLWE.modDownPoly_eq_mul_inv`:
   pure-RNS `ModDown` agreement and lift-independent modular-inverse formula for `modDownPoly`.
+* `Cslib.Crypto.RLWE.factor_coprime_smul`: coprime divisibility and `P`-scaled `ℓ_∞` bound when
+  `(P : ℤ) • err = (t : ℤ) • R`.
 * `Cslib.Crypto.RLWE.phase_hybridKeySwitchWith_of_dot_le`,
   `Cslib.Crypto.RLWE.phase_hybridKeySwitchWith`: exact switched phase identity, `t`-scaled error
   factorization, and integer noise bounds given any dot-product bound `B_dot` or uniform digit
@@ -170,16 +171,19 @@ the result to `(0, ct.body)`. -/
   mask := modDownPoly t P Q (keySwitchWith ksk u 0).mask
   body := ct.body + modDownPoly t P Q (keySwitchWith ksk u 0).body
 
-private theorem factor_coprime_smul {d : ℕ} {t P : ℕ} (hcop : Nat.Coprime t P)
+/-- If `(P : ℤ) • err = (t : ℤ) • R` with `Nat.Coprime t P` and `|R.coeffs i| ≤ B`, then
+`err = (t : ℤ) • q_err` for some integer polynomial `q_err` with
+`(P : ℤ) * |q_err.coeffs i| ≤ B`. -/
+theorem factor_coprime_smul {d : ℕ} {t P : ℕ} (hcop : Nat.Coprime t P)
     {err R : Negacyclic ℤ d} (heq : (P : ℤ) • err = (t : ℤ) • R)
-    {B : ℤ} (hB : 0 ≤ B) (hR : ∀ i : Fin d, |R.coeffs i| ≤ B) :
+    {B : ℤ} (hR : ∀ i : Fin d, |R.coeffs i| ≤ B) :
     ∃ q_err : Negacyclic ℤ d,
       err = (t : ℤ) • q_err ∧ ∀ i : Fin d, (P : ℤ) * |q_err.coeffs i| ≤ B := by
   by_cases ht : t = 0
   · subst ht
     have hP1 : P = 1 := Nat.coprime_zero_left P |>.mp hcop
     subst hP1
-    refine ⟨0, ?_, fun i => by simpa using hB⟩
+    refine ⟨0, ?_, fun i => by simpa using (abs_nonneg (R.coeffs i)).trans (hR i)⟩
     simpa only [Nat.cast_one, one_smul, Nat.cast_zero, zero_smul] using heq
   · have htZ : (t : ℤ) ≠ 0 := Int.natCast_ne_zero.mpr ht
     have hdvd : ∀ i : Fin d, (t : ℤ) ∣ err.coeffs i := fun i => by
@@ -252,7 +256,7 @@ theorem phase_hybridKeySwitchWith_of_dot_le {d Q ℓ B_dot : ℕ} (t P : ℕ) (h
       abs_bgvRNSModDownPoly_delta_sub_mul_le t P hP a b s₂ i
     rw [Negacyclic.coeffs_sub, Pi.sub_apply]
     linarith [abs_sub ((u ⬝ᵥ e_ksk).coeffs i) ((δb - δa * s₂).coeffs i)]
-  obtain ⟨q_err, hq_eq, hq_bd⟩ := factor_coprime_smul hcop hPerr (by positivity) hR_bd
+  obtain ⟨q_err, hq_eq, hq_bd⟩ := factor_coprime_smul hcop hPerr hR_bd
   refine ⟨q_err, ?_, hq_bd⟩
   have hU : castPoly (q := Q) U = ct.mask := by
     simp only [U, map_sum, map_zsmul, ← Int.cast_smul_eq_zsmul (ZMod Q), Int.cast_natCast]

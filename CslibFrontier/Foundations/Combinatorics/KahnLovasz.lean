@@ -14,6 +14,7 @@ public import Mathlib.Combinatorics.SimpleGraph.Matching
 public import Mathlib.LinearAlgebra.Matrix.Permanent
 import CslibFrontier.Foundations.Combinatorics.Bregman
 import CslibFrontier.Foundations.Data.Matrix.Permanent
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.GroupTheory.Perm.Cycle.Basic
 
 /-!
@@ -274,10 +275,6 @@ private theorem pairPerm_injective {τ₁ τ₂ τ₁' τ₂' : FpfInv V}
       split_ifs
       · exact dihedralOrbit_apply_left a b x
       · exact dihedralOrbit_apply_right a b x
-    have hpow (n : ℕ) : dihedralOrbit a b ((σ ^ n) v) = dihedralOrbit a b v := by
-      induction n with
-      | zero => simp
-      | succ m ih => rw [pow_succ', Perm.mul_apply, hstep, ih]
     set m := orbitMin a b v
     have hm : dihedralOrbit a b m = dihedralOrbit a b v :=
       dihedralOrbit_eq_of_mem a b (Finset.min'_mem _ _)
@@ -301,9 +298,8 @@ private theorem pairPerm_injective {τ₁ τ₂ τ₁' τ₂' : FpfInv V}
     simp only [Finset.mem_filter, Finset.mem_univ, true_and]
     exact ⟨fun hw => (hreach v (hm.symm ▸ self_mem_dihedralOrbit a b v)).symm.trans
         (hreach w (hm.symm ▸ hw)),
-      fun h => by
-        obtain ⟨n, rfl⟩ := h.exists_nat_pow_eq
-        exact hpow n ▸ self_mem_dihedralOrbit a b _⟩
+      fun h => Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle hstep h ▸
+        self_mem_dihedralOrbit a b w⟩
   have hmin (v : V) : orbitMin τ₁ τ₂ v = orbitMin τ₁' τ₂' v := by
     simp only [orbitMin, horb, heq]
   have heven_char (a b : FpfInv V) (v : V) :

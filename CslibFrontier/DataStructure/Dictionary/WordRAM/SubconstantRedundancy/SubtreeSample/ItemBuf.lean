@@ -33,8 +33,7 @@ packed 6-field item record buffer (`ItemTuple`, `ItemBufEnv`, `readItemTupleGenP
    `stride = 6 * fieldBits + 1` bits inside a padded `w`-bit bitstream (six `fieldBits`-bit
    generic payload fields `f0..f5` plus one `1`-bit `done` flag). Provides parameter-free
    (`¬ReadsWidth`) `readItemTupleGenProg` (`cost ≤ 12`) and `writeItemTupleGenProg` (`cost ≤ 24`)
-   with `RealizesBounded .exact` certificates (plus `Realizes .exact` for `writeItemTupleGenProg`)
-   and `Memory.FramedTriple` specs.
+   with `RealizesBounded .exact` certificates and `Memory.FramedTriple` specs.
 2. **In-place cycle-following permutation (`cyclePermItemsGenProg`)**: zeroes `done[lo .. lo + len)`
    via `ForRange`, then executes `3 * len` steps of cycle-following swaps (`cost ≤ 130 * len`),
    writing `orig i` to slot `lo + (π i).val` for any `π : Equiv.Perm (Fin len)` without changing
@@ -60,9 +59,8 @@ packed 6-field item record buffer (`ItemTuple`, `ItemBufEnv`, `readItemTupleGenP
 * `realizesBounded_readItemTupleGen`, `readItemTupleGenProg_framedTriple`:
   `RealizesBounded .exact` and `Memory.FramedTriple` (`∅` frame, `cost ≤ 12`) for
   `readItemTupleGenProg`.
-* `realizesBounded_writeItemTupleGen`, `realizes_writeItemTupleGen`,
-  `writeItemTupleGenProg_framedTriple`: `RealizesBounded .exact`, `Realizes .exact`, and
-  `Memory.FramedTriple` (`cost ≤ 24`) for `writeItemTupleGenProg`.
+* `realizesBounded_writeItemTupleGen`, `writeItemTupleGenProg_framedTriple`:
+  `RealizesBounded .exact` and `Memory.FramedTriple` (`cost ≤ 24`) for `writeItemTupleGenProg`.
 * `realizesBounded_cyclePermItemsGen`, `cyclePermItemsGenProg_framedTriple`:
   `RealizesBounded .exact` and `Memory.FramedTriple` (`cost ≤ 130 * e.len`) for
   `cyclePermItemsGenProg` under any `π : Equiv.Perm (Fin e.len)`.
@@ -350,12 +348,6 @@ theorem realizesBounded_writeItemTupleGen :
       | wram_omega
       | (dsimp only [BitAccessPre]
          exact ⟨totalBits, hew, hw, hfbw, by omega, hfr⟩)
-
-/-- Parameter-free `Realizes .exact` certificate for `writeItemTupleGenProg`. -/
-theorem realizes_writeItemTupleGen :
-    Realizes .exact writeItemTupleGenProg WordEncoding.encode WordEncoding.encode
-      WriteItemTuplePre (fun _ _ => 0) :=
-  realizesBounded_writeItemTupleGen.toRealizes
 
 private theorem writeItemTriple_ft {totalBits : ℕ} (e : ItemBufEnv)
     (p0 p1 p2 v0 v1 v2 : ℕ) {s : Memory.State} (hfbw : e.fieldBits ≤ e.w)

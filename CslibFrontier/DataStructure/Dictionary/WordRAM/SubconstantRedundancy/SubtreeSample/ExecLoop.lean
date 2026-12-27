@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.ExecBranch
+import CslibFrontier.Probability.PMF.Subsingleton
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UpdateSimp
 
@@ -16,21 +17,22 @@ import CslibFrontier.Tactic.UpdateSimp
 
 Original formalization infrastructure toward `#5349` (Algorithm 4 in [LiLiangYuZhou2024],
 [arXiv:2310.20536v1, Section 5.5](https://arxiv.org/html/2310.20536v1#S5)). Assembles the four
-compiled `Code .standard` step blocks of `SubtreeSample.ExecBranch` into the full width-free
-(`¬ReadsWidth`) top-down subtree seed-sampling loop over levels `lvl0 .. P.depth`, realizing the
-exact joint density `subtreeSeedDensity` from `SubtreeSample.LoopDensity`:
+compiled `Code .exact` step blocks of `SubtreeSample.ExecBranch` into the full width-free
+(`¬ReadsWidth`), frontier-bounded top-down subtree seed-sampling loop over levels
+`lvl0 .. P.depth`, realizing the exact joint density `subtreeSeedDensity` from
+`SubtreeSample.LoopDensity` (whenever `lvl0 = 1 → P.nLow 1 ≤ len`):
 
 1. **Row-step Markov kernel (`§1`)**: `subtreeRowStepLaw` and `foldStepPMF_subtreeRowStepLaw_eq`,
    combining `foldStepPMF_succ_right` with `partialSubtreeDensity_base` and
    `partialSubtreeDensity_step`.
-2. **Loop code combinators (`§2`)**: private structured `Code .standard` combinators for one
+2. **Loop code combinators (`§2`)**: private structured `Code .exact` combinators for one
    subtree node, one subtree level, and the full `lvl0 .. depth` loop.
 3. **Loop assembly and top-level emitter (`§3–§4`)**: private per-layer step lemmas (combining
    `canonical_scanSlice_step` with `canonical_innerBranchPos` / `canonical_innerBranchNeg`, running
-   `emitSpanCode`, `execCodeDist_loop_for_law`, and `finishOuterStep_inv` across one level, and
+   `emitSpanCode`, `execCodeDistBy_loop_for_law`, and `finishOuterStep_inv` across one level, and
    iterating `OuterLoopInv` with law `subtreeRowStepLaw` across `lvl0 .. depth`), together with
    `SampleSubtreeSeedsPre` (deriving `c.len ≤ workMaxSubtreeItems P` from
-   `ancestorsGood_invariants` and `nHigh_le_workMax`, and requiring only a single
+   `activeAt_bounds_of_pos` and `nHigh_le_workMax`, and requiring only a single
    `RadixScratchValid` placement at `(c.lvl0, c.len)`), `SampleSubtreeSeedsPost`, and
    `exists_sampleSubtreeSeeds_code` with expected cost at most
    `cTot * ∑ j ∈ Finset.Icc c.lvl0 P.depth, subtreeCount P c.lvl0 j * subtreeNodeCost P j`
@@ -50,8 +52,9 @@ exact joint density `subtreeSeedDensity` from `SubtreeSample.LoopDensity`:
 * `foldStepPMF_subtreeRowStepLaw_eq`: folding `subtreeRowStepLaw` for `k` steps from `lvl0`
   (`lvl0 + k ≤ depth + 1`) equals `partialSubtreeDensity` at `lvl0 + k`.
 * `exists_sampleSubtreeSeeds_code`: existence of a parameter-free, width-free (`¬ReadsWidth`)
-  `Code .standard` emitter sampling all subtree seeds in `lvl0 .. depth` with exact density
-  `subtreeSeedDensity` and per-outcome `SampleSubtreeSeedsPost`.
+  frontier-bounded `Code .exact` emitter sampling all subtree seeds in `lvl0 .. depth` with
+  per-outcome `SampleSubtreeSeedsPost` and exact density `subtreeSeedDensity` whenever
+  `c.lvl0 = 1 → P.nLow 1 ≤ c.len`.
 
 ## References
 
@@ -109,36 +112,74 @@ theorem foldStepPMF_subtreeRowStepLaw_eq {P : TreeSchedule}
         rw [dite_eq_left hjd]
         rfl) g
 
-/-! ## Section 2: Structured `Code .standard` Loop Combinators -/
+/-! ## Section 2: Structured `Code .exact` Loop Combinators -/
 
 /-- One inner-loop node step: compute `rCurNode := rBaseJ + rR`, run `scanCode`, then branch on
 `rIsInner = r1` between `posCode` (inner level) and `negCode` (leaf level). -/
 private def innerNodeStepCode {r : ℕ}
     (r1 rIsInner rBaseJ rR rCurNode : Fin r)
-    (scanCode posCode negCode : Code .standard r) : Code .standard r :=
-  .seq (.seq (.op (.bin .add rCurNode rBaseJ rR)) scanCode)
+    (scanCode posCode negCode : Code .exact r) : Code .exact r :=
+  .seq (.seq (.op (.exactBin .add rCurNode rBaseJ rR)) scanCode)
     (.branch (.eq rIsInner r1) posCode negCode)
 
 /-- One outer-loop level step: run `spanCode`, zero `rR` and `rLo`, loop `innerBody` while
 `rR < rSubCnt`, and increment `rJ := rJ + r1`. -/
 private def outerLevelStepCode {r : ℕ}
     (r1 rJ rSubCnt rR rLo : Fin r)
-    (spanCode innerBody : Code .standard r) : Code .standard r :=
+    (spanCode innerBody : Code .exact r) : Code .exact r :=
   .seq spanCode
     (.seq (.op (.const rR 0))
       (.seq (.op (.const rLo 0))
         (.seq (.loop (.lt rR rSubCnt) innerBody)
-          (.op (.bin .add rJ rJ r1)))))
+          (.op (.exactBin .add rJ rJ r1)))))
 
 /-- Top-level subtree loop: load `r1 := 1`, `rDepth1 := rDepth + r1`, and `rJ := rLvl0`, then loop
 `outerBody` while `rJ < rDepth1`. -/
 private def topSubtreeLoopCode {r : ℕ}
     (r1 rDepth rDepth1 rLvl0 rJ : Fin r)
-    (outerBody : Code .standard r) : Code .standard r :=
+    (outerBody : Code .exact r) : Code .exact r :=
   .seq (.op (.const r1 1))
-    (.seq (.op (.bin .add rDepth1 rDepth r1))
+    (.seq (.op (.exactBin .add rDepth1 rDepth r1))
       (.seq (.op (.copy rJ rLvl0))
         (.loop (.lt rJ rDepth1) outerBody)))
+
+private theorem distOp {r w L : ℕ} {o : Cslib.WordRAM.Op .exact r} {x y : Data r}
+    (he : o.eval w x = some y) (hb : o.BoundedAccess L x) :
+    ExecCodeDistBounded w L (.op o) x (PMF.pure y) 1 := by
+  simpa only [Nat.cast_one] using ExecCodeDistBounded.of_execBounded (ExecBounded.op hb he)
+
+private theorem execCodeDistBounded_loop_for_law_if {r w L : ℕ} {α : Type*} {G : Prop}
+    {cond : Cond r} {body : Code .exact r} {I : ℕ → Data r → Prop}
+    {obs : Data r → α} {stepLaw : ℕ → α → PMF α} {T_step : ℕ → ℝ≥0∞} {n : ℕ}
+    (hstep : ∀ i < n, ∀ x, I i x →
+      cond.Holds x ∧
+      ∃ μ : PMF (Data r),
+        ExecCodeDistBounded w L body x μ (T_step i) ∧
+        (G → μ.map obs = stepLaw i (obs x)) ∧
+        ∀ y ∈ μ.support, I (i + 1) y)
+    (hdone : ∀ x, I n x → ¬ cond.Holds x)
+    (m i : ℕ) (him : i + m = n) (x : Data r) (hx : I i x) :
+    ∃ μ : PMF (Data r),
+      ExecCodeDistBounded w L (.loop cond body) x μ
+        (2 + ∑ t ∈ Finset.range m, (T_step (i + t) + 2)) ∧
+      (G → μ.map obs = foldStepPMF stepLaw i m (obs x)) ∧
+      ∀ y ∈ μ.support, I n y := by
+  by_cases hG : G
+  · obtain ⟨μ, hex, hlaw, hsup⟩ := execCodeDistBy_loop_for_law (leaf := ExecRandBounded w L)
+      (fun _ => ExecCodeDistBounded.loop_exit)
+      (fun k hk z hz =>
+        let ⟨hc, ν, he, hl, hs⟩ := hstep k hk z hz
+        ⟨hc, ν, he, hl hG, hs⟩)
+      hdone m i him x hx
+    exact ⟨μ, hex, fun _ => hlaw, hsup⟩
+  · obtain ⟨μ, hex, _, hsup⟩ := execCodeDistBy_loop_for_law (leaf := ExecRandBounded w L)
+      (obs := fun _ => ()) (stepLaw := fun _ _ => PMF.pure ())
+      (fun _ => ExecCodeDistBounded.loop_exit)
+      (fun k hk z hz =>
+        let ⟨hc, ν, he, _, hs⟩ := hstep k hk z hz
+        ⟨hc, ν, he, Cslib.Probability.PMF.eq_of_subsingleton _ _, hs⟩)
+      hdone m i him x hx
+    exact ⟨μ, hex, fun h => (hG h).elim, hsup⟩
 
 /-! ## Section 3: Inner-Node and Outer-Level Step Theorems -/
 
@@ -171,20 +212,20 @@ private theorem canonical_innerNode_step
     (hsPl : nPl + 1 ≤ nSub) (hsNs : nNs + 2 ≤ nSub) (hsPr : nPr + 1 ≤ nSub)
     (hsRt : nRt + 1 ≤ nSub) (hsPc : nPc + 1 ≤ nSub) (hsCl : nCl + 2 ≤ nSub)
     {emitChk emitPI emitPL emitNS emitPR emitRt emitPC emitCL}
-    (hChk : Realizes.Spec .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
+    (hChk : Realizes.SpecBounded .exact checkItemNodeEqProg WordEncoding.encode WordEncoding.encode
       CheckItemNodeEqPre (fun _ _ => 0) nChk cChk emitChk)
-    (hPI : Realizes.Spec .standard prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
+    (hPI : Realizes.SpecBounded .exact prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedInnerPre (fun _ _ => 0) nPi cPi emitPI)
-    (hPL : Realizes.Spec .standard prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
+    (hPL : Realizes.SpecBounded .exact prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
       PrepNodeSeedLeafPre (fun _ _ => 0) nPl cPl emitPL)
     (hNS : EmitNodeSeedSpec nNs cNs emitNS)
-    (hPR : Realizes.Spec .standard prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
-      PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
-    (hRt : Realizes.Spec .standard routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
+    (hPR : Realizes.SpecBounded .exact prepRouteNodeSliceProg WordEncoding.encode
+      WordEncoding.encode PrepRouteNodeSlicePre (fun _ _ => 0) nPr cPr emitPR)
+    (hRt : Realizes.SpecBounded .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
       RouteNodeSlicePre (fun _ _ => 0) nRt cRt emitRt)
-    (hPC : Realizes.Spec .standard prepCompressLeafProg WordEncoding.encode WordEncoding.encode
+    (hPC : Realizes.SpecBounded .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
       PrepCompressLeafPre (fun _ _ => 0) nPc cPc emitPC)
-    (hCL : Realizes.Spec .standard compressLeafLoopProg WordEncoding.encode WordEncoding.encode
+    (hCL : Realizes.SpecBounded .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
       CompressLeafLoopPre (fun _ _ => 0) nCl cCl emitCL)
     (hmono : ∀ k₁ k₂ : Fin c.len, k₁.val ≤ k₂.val →
       ((c.seeds zLv.mem).nodeAt j hjd (c.origKey (σ₀ k₁))).val ≤
@@ -241,8 +282,8 @@ private theorem canonical_innerNode_step
       rw [Cond.holds_eq, hzs_regs.r_isInner, ite_eq_left hlt, hzs_regs.r_one]
     obtain ⟨μ, hp⟩ := canonical_innerBranchPos c hpre hlen_max hdesc hreg h0j h1j hlt hr_lt
       hwBuf hsPi hsNs hsPr hsRt hPI hNS hPR hRt htup_lv hInv hslice hrs hmod hzs_mem hzs_regs
-    refine ⟨μ, ((ExecCodeDist.of_execWithin hexSc).seq_pure
-      (ExecCodeDist.branch_pos hc hp.exec)).mono ?_, hp.law, hp.supp⟩
+    refine ⟨μ, ((ExecCodeDistBounded.of_execBounded hexSc).seq_pure
+      (ExecCodeDistBounded.branch_pos hc hp.exec)).mono ?_, hp.law, hp.supp⟩
     simpa only [Nat.cast_one] using
       hcost (145 * cPi + 744 * cNs + 193 * cPr + 379 * cRt + 10) 1 (by decide) (by omega)
   · obtain rfl : j = P.depth := Nat.le_antisymm hjd (Nat.le_of_not_lt hlt)
@@ -251,19 +292,20 @@ private theorem canonical_innerNode_step
       exact Nat.zero_ne_one
     obtain ⟨μ, hp⟩ := canonical_innerBranchNeg c hpre hlen_max hdesc hreg h0j hr_lt
       hwBuf hsPl hsNs hsPc hsCl hPL hNS hPC hCL hmono htup_lv hInv hslice hrs hmod hzs_mem hzs_regs
-    refine ⟨μ, ((ExecCodeDist.of_execWithin hexSc).seq_pure
-      (ExecCodeDist.branch_neg hc hp.exec)).mono ?_, hp.law, hp.supp⟩
+    refine ⟨μ, ((ExecCodeDistBounded.of_execBounded hexSc).seq_pure
+      (ExecCodeDistBounded.branch_neg hc hp.exec)).mono ?_, hp.law, hp.supp⟩
     simpa only [Nat.cast_ofNat] using
       hcost (97 * cPl + 744 * cNs + 145 * cPc + 29 * cCl + 10) 2 le_rfl (by omega)
 
 /-- Executes `outerLevelStepCode` across level `j` (`c.lvl0 ≤ j ≤ depth`) for any `innerBody`
 meeting `InnerBranchPost` with per-node budget `cNode * subtreeNodeCost P j`, advancing
-`OuterLoopInv` from `j` to `j + 1` with exact output law `subtreeRowStepLaw`. -/
+`OuterLoopInv` from `j` to `j + 1` with output law `subtreeRowStepLaw` whenever
+`c.lvl0 = 1 → P.nLow 1 ≤ c.len`. -/
 private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
     (c : SubtreeLoopCtx h) {rsBases : RadixScratchBases} {frontier : Fin r}
     {src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r}
     {tmp : Fin (12 + wBuf + nSub) → Fin r} {x zLv : Data r}
-    {innerBody : Code .standard r} {emitSp}
+    {innerBody : Code .exact r} {emitSp}
     (hpre : SubtreeBranchPre c rsBases frontier src x)
     (hdesc : LevelDescTableRep (canonicalSchedule h)
       (canonicalLayoutOffsets (canonicalSchedule h))
@@ -273,8 +315,8 @@ private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
       (canonicalSchedule h).cap x.mem)
     (hreg : LoopRegLayout frontier src tmp)
     (h0j : c.lvl0 ≤ j) (hjd : j ≤ (canonicalSchedule h).depth)
-    (hSp : Realizes.Spec .standard readSubtreeLevelSpanProg WordEncoding.encode WordEncoding.encode
-      ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp emitSp)
+    (hSp : Realizes.SpecBounded .exact readSubtreeLevelSpanProg WordEncoding.encode
+      WordEncoding.encode ReadSubtreeLevelSpanPre (fun _ _ => 0) nSp cSp emitSp)
     (hsSp : nSp + 1 ≤ nSub)
     (himg₀ : Finset.univ.image c.origKey =
       (c.seeds x.mem).activeAt c.S c.lvl0 (h0j.trans hjd) c.u₀)
@@ -291,16 +333,17 @@ private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
             (cNode * subtreeNodeCost (canonicalSchedule h) j) μ) :
     let P := canonicalSchedule h
     ∃ μLv : PMF (Data r),
-      ExecCodeDist c.w
+      ExecCodeDistBounded c.w (x.regs frontier)
         (outerLevelStepCode (tmp ⟨0, by omega⟩) (tmp ⟨2, by omega⟩) (tmp ⟨4, by omega⟩)
           (tmp ⟨6, by omega⟩) (tmp ⟨8, by omega⟩)
           (emitSpanCode emitSp hsSp frontier src tmp) innerBody)
         zLv μLv
         (((cNode + 97 * cSp + 7) *
           (subtreeCount P c.lvl0 j * subtreeNodeCost P j) : ℕ) : ℝ≥0∞) ∧
-      μLv.map (fun y => c.seeds y.mem) =
-        subtreeRowStepLaw P (canonicalSchedule_concentrationReady h)
-          c.S c.lvl0 c.u₀ j (c.seeds zLv.mem) ∧
+      ((c.lvl0 = 1 → P.nLow 1 ≤ c.len) →
+        μLv.map (fun y => c.seeds y.mem) =
+          subtreeRowStepLaw P (canonicalSchedule_concentrationReady h)
+            c.S c.lvl0 c.u₀ j (c.seeds zLv.mem)) ∧
       ∀ y ∈ μLv.support, OuterLoopInv c frontier (by omega) tmp x (j + 1) y := by
   intro P
   obtain ⟨σ₀, hbuf⟩ := hOuter.buf
@@ -311,7 +354,7 @@ private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
   set sc := subtreeCount P c.lvl0 j
   set B := subtreeNodeCost P j
   let zR0 := (zSp.set (tmp ⟨6, by omega⟩) 0).set (tmp ⟨8, by omega⟩) 0
-  obtain ⟨μIn, hexIn, hlawIn, hsupIn⟩ := execCodeDist_loop_for_law
+  obtain ⟨μIn, hexIn, hlawIn, hsupIn⟩ := execCodeDistBounded_loop_for_law_if
     (cond := .lt (tmp ⟨6, by omega⟩) (tmp ⟨4, by omega⟩)) (body := innerBody)
     (I := InnerLoopInv c frontier (by omega) tmp x zLv σ₀ hjd)
     (obs := fun z => (c.seeds z.mem).seed j hjd)
@@ -328,19 +371,19 @@ private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
   have hfit_j1 : Fits c.w (j + 1) := lt_of_le_of_lt (Nat.succ_le_succ hjd)
     (lt_of_eq_of_lt hOuter.r_depth1.symm (hOuter.bounded.1 (tmp ⟨1, by omega⟩)))
   have hexInc := hexIn.seq_const
-    (c₂ := .op (.bin .add (tmp ⟨2, by omega⟩) (tmp ⟨2, by omega⟩) (tmp ⟨0, by omega⟩)))
+    (c₂ := .op (.exactBin .add (tmp ⟨2, by omega⟩) (tmp ⟨2, by omega⟩) (tmp ⟨0, by omega⟩)))
     (μ₂ := fun y => PMF.pure (y.set (tmp ⟨2, by omega⟩) (j + 1)))
     (T₂ := fun _ => 1) (B₂ := 1)
-    (fun y hy => ExecCodeDist.op (by
-      rw [Op.eval_bin, (hsupIn y hy).regs.r_j, (hsupIn y hy).regs.r_one]
-      exact Data.put_of_fits hfit_j1)) (fun _ _ => le_rfl)
+    (fun y hy => distOp (by
+      rw [Op.eval_exactBin, (hsupIn y hy).regs.r_j, (hsupIn y hy).regs.r_one]
+      exact Data.put_of_fits hfit_j1) trivial) (fun _ _ => le_rfl)
   have hfit0 : Fits c.w 0 := Nat.two_pow_pos c.w
-  have hexAll := (ExecCodeDist.of_execWithin hexSp).seq_pure
-    ((ExecCodeDist.op (o := .const (tmp ⟨6, by omega⟩) 0) (Data.put_of_fits hfit0)).seq_pure
-      ((ExecCodeDist.op (o := .const (tmp ⟨8, by omega⟩) 0) (Data.put_of_fits hfit0)).seq_pure
+  have hexAll := (ExecCodeDistBounded.of_execBounded hexSp).seq_pure
+    ((distOp (o := .const (tmp ⟨6, by omega⟩) 0) (Data.put_of_fits hfit0) trivial).seq_pure
+      ((distOp (o := .const (tmp ⟨8, by omega⟩) 0) (Data.put_of_fits hfit0) trivial).seq_pure
         hexInc))
   refine ⟨μIn.bind fun y => PMF.pure (y.set (tmp ⟨2, by omega⟩) (j + 1)),
-    hexAll.mono ?_, ?_, fun y hy => ?_⟩
+    hexAll.mono ?_, fun hG => ?_, fun y hy => ?_⟩
   · have hB1 : 1 ≤ B := (P.nFloor_pos j hjd).trans (nFloor_le_subtreeNodeCost P j)
     have hsb : 1 ≤ sc * B := Nat.mul_pos (Nat.two_pow_pos _) hB1
     have hnat : cSp * 97 + (1 + (1 + ((2 + sc * (cNode * B + 2)) + 1))) ≤
@@ -352,7 +395,7 @@ private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
     exact_mod_cast hnat
   · have hrow0 : (c.seeds zR0.mem).seed j hjd = (c.seeds zLv.mem).seed j hjd :=
       congrArg (fun m => (c.seeds m).seed j hjd) hmemSp
-    rw [subtreeRowStepLaw, PMF.map_bind, dite_eq_left hjd, ← hrow0, ← hlawIn, PMF.map_comp,
+    rw [subtreeRowStepLaw, PMF.map_bind, dite_eq_left hjd, ← hrow0, ← hlawIn hG, PMF.map_comp,
       ← PMF.bind_pure_comp]
     exact Cslib.Probability.PMF.bind_congr_on_support μIn _ _ fun y hy =>
       (PMF.pure_map (fun z => c.seeds z.mem) (y.set (tmp ⟨2, by omega⟩) (j + 1))).trans
@@ -365,7 +408,7 @@ private theorem canonical_outerLevel_step {r wBuf nSub nSp cSp cNode j : ℕ}
 
 /-- Precondition bundle for `exists_sampleSubtreeSeeds_code` on subtree context `c`, external
 radix-sort scratch bases `rsBases`, and initial machine state `x`. The capacity bound
-`c.len ≤ workMaxSubtreeItems P` is derived internally from `root_bounds`, `origKey_inj`,
+`c.len ≤ workMaxSubtreeItems P` is derived internally from `lvl1_bounds`, `origKey_inj`,
 `anc_good`, and `img_eq`. -/
 structure SampleSubtreeSeedsPre {r : ℕ} (c : SubtreeLoopCtx h) (rsBases : RadixScratchBases)
     (frontier : Fin r) (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
@@ -374,8 +417,11 @@ structure SampleSubtreeSeedsPre {r : ℕ} (c : SubtreeLoopCtx h) (rsBases : Radi
   lvl0_pos : 1 ≤ c.lvl0
   /-- The subtree root level does not exceed `P.depth`. -/
   lvl0_le : c.lvl0 ≤ (canonicalSchedule h).depth
-  /-- Global active padded key set `c.S` satisfies the root load bounds. -/
-  root_bounds : (canonicalSchedule h).nLow 0 ≤ c.S.card ∧ c.S.card ≤ (canonicalSchedule h).nHigh 0
+  /-- When `c.lvl0 = 1`, `c.len` lies in the relaxed level-`1` window
+  `[nLow 1 - 2 * delta 1, nHigh 1]`. -/
+  lvl1_bounds : c.lvl0 = 1 →
+    (canonicalSchedule h).nLow 1 - 2 * (canonicalSchedule h).delta 1 ≤ c.len ∧
+      c.len ≤ (canonicalSchedule h).nHigh 1
   /-- Initial subtree-buffer keys are pairwise distinct. -/
   origKey_inj : Function.Injective c.origKey
   /-- All registers and memory cells of `x` are `c.w`-bit bounded. -/
@@ -395,8 +441,8 @@ structure SampleSubtreeSeedsPre {r : ℕ} (c : SubtreeLoopCtx h) (rsBases : Radi
   /-- `c.modSet` covers `subtreeStepModSet` and the root-level radix-sort working region. -/
   mod_sub : subtreeStepModSet h c.w c.base ∪
     (canonicalRadixSortEnv (canonicalSchedule h) c.w c.lvl0 c.len rsBases).workReg ⊆ c.modSet
-  /-- Every strict ancestor of `(c.lvl0, c.u₀)` holds a good seed in `c.seeds x.mem`. -/
-  anc_good : ∀ (i : ℕ) (hi : i < c.lvl0),
+  /-- Every positive strict ancestor of `(c.lvl0, c.u₀)` holds a good seed in `c.seeds x.mem`. -/
+  anc_good : ∀ (i : ℕ), 1 ≤ i → ∀ (hi : i < c.lvl0),
     (canonicalSchedule h).IsGoodNodeSeed i
       ((c.seeds x.mem).seed i (hi.le.trans lvl0_le) ((canonicalSchedule h).ancestorAt hi.le c.u₀))
       ((c.seeds x.mem).primSetAt c.S i (hi.le.trans lvl0_le)
@@ -452,11 +498,12 @@ structure SampleSubtreeSeedsPost {r nTmp : ℕ} (c : SubtreeLoopCtx h)
 
 /-- Executes `topSubtreeLoopCode` across levels `c.lvl0 .. P.depth` for any `outerBody` advancing
 `OuterLoopInv` from `j` to `j + 1` with law `subtreeRowStepLaw` and per-level budget
-`cLvl * (subtreeCount P c.lvl0 j * subtreeNodeCost P j)`, yielding exact density
-`subtreeSeedDensity` and per-outcome `SampleSubtreeSeedsPost`. -/
+`cLvl * (subtreeCount P c.lvl0 j * subtreeNodeCost P j)`, yielding per-outcome
+`SampleSubtreeSeedsPost` and exact density `subtreeSeedDensity` whenever
+`c.lvl0 = 1 → P.nLow 1 ≤ c.len`. -/
 private theorem canonical_topSubtreeLoop_step {r nTmp cLvl : ℕ} (c : SubtreeLoopCtx h)
     {frontier rDepth rLvl0 : Fin r} (h3 : 3 ≤ nTmp) {tmp : Fin nTmp → Fin r}
-    {x : Data r} {outerBody : Code .standard r}
+    {x : Data r} {outerBody : Code .exact r}
     (htmp : Function.Injective tmp) (htf : ∀ j', tmp j' ≠ frontier)
     (hd_ne0 : rDepth ≠ tmp ⟨0, by omega⟩)
     (hl_ne0 : rLvl0 ≠ tmp ⟨0, by omega⟩) (hl_ne1 : rLvl0 ≠ tmp ⟨1, by omega⟩)
@@ -476,22 +523,23 @@ private theorem canonical_topSubtreeLoop_step {r nTmp cLvl : ℕ} (c : SubtreeLo
     (houter : ∀ j, c.lvl0 ≤ j → j ≤ (canonicalSchedule h).depth → ∀ zLv : Data r,
       OuterLoopInv c frontier h3 tmp x j zLv →
       ∃ μLv : PMF (Data r),
-        ExecCodeDist c.w outerBody zLv μLv
+        ExecCodeDistBounded c.w (x.regs frontier) outerBody zLv μLv
           ((cLvl * (subtreeCount (canonicalSchedule h) c.lvl0 j *
             subtreeNodeCost (canonicalSchedule h) j) : ℕ) : ℝ≥0∞) ∧
-        μLv.map (fun y => c.seeds y.mem) =
-          subtreeRowStepLaw (canonicalSchedule h) (canonicalSchedule_concentrationReady h)
-            c.S c.lvl0 c.u₀ j (c.seeds zLv.mem) ∧
+        ((c.lvl0 = 1 → (canonicalSchedule h).nLow 1 ≤ c.len) →
+          μLv.map (fun y => c.seeds y.mem) =
+            subtreeRowStepLaw (canonicalSchedule h) (canonicalSchedule_concentrationReady h)
+              c.S c.lvl0 c.u₀ j (c.seeds zLv.mem)) ∧
         ∀ y ∈ μLv.support, OuterLoopInv c frontier h3 tmp x (j + 1) y) :
     let P := canonicalSchedule h
     ∃ μ : PMF (Data r),
-      ExecCodeDist c.w
+      ExecCodeDistBounded c.w (x.regs frontier)
         (topSubtreeLoopCode (tmp ⟨0, by omega⟩) rDepth (tmp ⟨1, by omega⟩)
           rLvl0 (tmp ⟨2, by omega⟩) outerBody)
         x μ
         (((cLvl + 7) * ∑ j ∈ Finset.Icc c.lvl0 P.depth,
           subtreeCount P c.lvl0 j * subtreeNodeCost P j : ℕ) : ℝ≥0∞) ∧
-      (∀ g : P.SeedAssignment,
+      ((c.lvl0 = 1 → P.nLow 1 ≤ c.len) → ∀ g : P.SeedAssignment,
         (μ.map fun y => c.seeds y.mem) g =
           subtreeSeedDensity P (canonicalSchedule_concentrationReady h)
             c.S c.lvl0 c.u₀ (c.seeds x.mem) g) ∧
@@ -506,18 +554,18 @@ private theorem canonical_topSubtreeLoop_step {r nTmp cLvl : ℕ} (c : SubtreeLo
     lt_of_eq_of_lt hO0.r_depth1.symm (hO0.bounded.1 (tmp ⟨1, by omega⟩))
   let x₁ := x.set (tmp ⟨0, by omega⟩) 1
   let x₂ := x₁.set (tmp ⟨1, by omega⟩) (P.depth + 1)
-  have hev2 : (Op.bin .add (tmp ⟨1, by omega⟩) rDepth (tmp ⟨0, by omega⟩)).eval c.w x₁ =
+  have hev2 : (Op.exactBin .add (tmp ⟨1, by omega⟩) rDepth (tmp ⟨0, by omega⟩)).eval c.w x₁ =
       some x₂ := by
-    rw [Op.eval_bin]
+    rw [Op.eval_exactBin]
     update_simp [hd_ne0]
     rw [hx_depth]
     exact Data.put_of_fits hfitd1
-  have hev3 : (Op.copy (B := .standard) (tmp ⟨2, by omega⟩) rLvl0).eval c.w x₂ =
+  have hev3 : (Op.copy (B := .exact) (tmp ⟨2, by omega⟩) rLvl0).eval c.w x₂ =
       some (x₂.set (tmp ⟨2, by omega⟩) c.lvl0) := congrArg (fun v => some (x₂.set _ v))
     (by update_simp [hl_ne0, hl_ne1] using hx_lvl0)
   let term (j : ℕ) : ℕ := subtreeCount P c.lvl0 j * subtreeNodeCost P j
   have hadd := Nat.add_sub_of_le (Nat.le_succ_of_le hlvl0_d)
-  obtain ⟨μ, hexL, hlawL, hsupL⟩ := execCodeDist_loop_for_law
+  obtain ⟨μ, hexL, hlawL, hsupL⟩ := execCodeDistBounded_loop_for_law_if
     (cond := .lt (tmp ⟨2, by omega⟩) (tmp ⟨1, by omega⟩)) (body := outerBody)
     (I := fun j z => c.lvl0 ≤ j ∧ OuterLoopInv c frontier h3 tmp x j z)
     (obs := fun z => c.seeds z.mem) (T_step := fun j => ((cLvl * term j : ℕ) : ℝ≥0∞))
@@ -529,9 +577,9 @@ private theorem canonical_topSubtreeLoop_step {r nTmp cLvl : ℕ} (c : SubtreeLo
     (fun z ⟨_, hI⟩ hc => Nat.lt_irrefl _
       (lt_of_eq_of_lt hI.r_j.symm ((Cond.holds_lt.mp hc).trans_eq hI.r_depth1)))
     (P.depth + 1 - c.lvl0) c.lvl0 hadd _ ⟨le_rfl, hO0⟩
-  have hexTop := (ExecCodeDist.op (o := .const (tmp ⟨0, by omega⟩) 1) (Data.put_of_fits hfit1))
-    |>.seq_pure ((ExecCodeDist.op hev2).seq_pure ((ExecCodeDist.op hev3).seq_pure hexL))
-  refine ⟨μ, hexTop.mono ?_, fun g => (congrFun (congrArg DFunLike.coe hlawL) g).trans
+  have hexTop := (distOp (o := .const (tmp ⟨0, by omega⟩) 1) (Data.put_of_fits hfit1) trivial)
+    |>.seq_pure ((distOp hev2 trivial).seq_pure ((distOp hev3 trivial).seq_pure hexL))
+  refine ⟨μ, hexTop.mono ?_, fun hG g => (congrFun (congrArg DFunLike.coe (hlawL hG)) g).trans
       ((foldStepPMF_subtreeRowStepLaw_eq _ c.S c.u₀ (c.seeds x.mem) _ hadd.le g).trans
         (by rw [hadd, subtreeSeedDensity])), fun y hy => ?_⟩
   · have htpos (j : ℕ) (hj : j ≤ P.depth) : 1 ≤ term j :=
@@ -558,15 +606,16 @@ private theorem canonical_topSubtreeLoop_step {r nTmp cLvl : ℕ} (c : SubtreeLo
 
 end
 
-/-- Existence of a parameter-free, width-free (`¬ReadsWidth`) `Code .standard` emitter for
-top-down subtree seed sampling across non-root levels `c.lvl0 .. P.depth`
-(`1 ≤ c.lvl0 ≤ P.depth`) using external radix-sort scratch bases `rsBases`, realizing the exact
-joint density `subtreeSeedDensity` and per-outcome `SampleSubtreeSeedsPost` in expected time at
-most `cTot * ∑ j ∈ Finset.Icc c.lvl0 P.depth, subtreeCount P c.lvl0 j * subtreeNodeCost P j`. -/
+/-- Existence of a parameter-free, width-free (`¬ReadsWidth`), frontier-bounded `Code .exact`
+emitter for top-down subtree seed sampling across non-root levels `c.lvl0 .. P.depth`
+(`1 ≤ c.lvl0 ≤ P.depth`) using external radix-sort scratch bases `rsBases`, realizing per-outcome
+`SampleSubtreeSeedsPost` and (whenever `c.lvl0 = 1 → P.nLow 1 ≤ c.len`) the exact joint density
+`subtreeSeedDensity` in expected time at most
+`cTot * ∑ j ∈ Finset.Icc c.lvl0 P.depth, subtreeCount P c.lvl0 j * subtreeNodeCost P j`. -/
 theorem exists_sampleSubtreeSeeds_code :
     ∃ nTmp cTot : ℕ,
       ∃ emit : ∀ {r : ℕ}, Fin r → (Fin (WordEncoding.width SubtreeSampleInput) → Fin r) →
-          (Fin nTmp → Fin r) → Code .standard r,
+          (Fin nTmp → Fin r) → Code .exact r,
         ∀ {r : ℕ} (frontier : Fin r)
           (src : Fin (WordEncoding.width SubtreeSampleInput) → Fin r)
           (tmp : Fin nTmp → Fin r),
@@ -578,23 +627,23 @@ theorem exists_sampleSubtreeSeeds_code :
             SampleSubtreeSeedsPre c rsBases frontier src x →
             let P := canonicalSchedule h
             ∃ μ : PMF (Data r),
-              ExecCodeDist c.w (emit frontier src tmp) x μ
+              ExecCodeDistBounded c.w (x.regs frontier) (emit frontier src tmp) x μ
                 ((cTot * ∑ j ∈ Finset.Icc c.lvl0 P.depth,
                   subtreeCount P c.lvl0 j * subtreeNodeCost P j : ℕ) : ℝ≥0∞) ∧
-              (∀ g : P.SeedAssignment,
+              ((c.lvl0 = 1 → P.nLow 1 ≤ c.len) → ∀ g : P.SeedAssignment,
                 (μ.map fun y => c.seeds y.mem) g =
                   subtreeSeedDensity P (canonicalSchedule_concentrationReady h)
                     c.S c.lvl0 c.u₀ (c.seeds x.mem) g) ∧
               ∀ y ∈ μ.support, SampleSubtreeSeedsPost c frontier tmp x y := by
-  obtain ⟨nSp, cSp, eSp, hSp⟩ := realizes_readSubtreeLevelSpan.mapSimulates .exactStandard
-  obtain ⟨nChk, cChk, eChk, hChk⟩ := realizes_checkItemNodeEq
-  obtain ⟨nPi, cPi, ePI, hPI⟩ := realizes_prepNodeSeedInner.mapSimulates .exactStandard
-  obtain ⟨nPl, cPl, ePL, hPL⟩ := realizes_prepNodeSeedLeaf.mapSimulates .exactStandard
+  obtain ⟨nSp, cSp, eSp, hSp⟩ := realizesBounded_readSubtreeLevelSpan
+  obtain ⟨nChk, cChk, eChk, hChk⟩ := realizesBounded_checkItemNodeEq
+  obtain ⟨nPi, cPi, ePI, hPI⟩ := realizesBounded_prepNodeSeedInner
+  obtain ⟨nPl, cPl, ePL, hPL⟩ := realizesBounded_prepNodeSeedLeaf
   obtain ⟨nNs, cNs, eNS, hNS⟩ := canonical_sampleNodeSeed_step
-  obtain ⟨nPr, cPr, ePR, hPR⟩ := realizes_prepRouteNodeSlice.mapSimulates .exactStandard
-  obtain ⟨nRt, cRt, eRt, hRt⟩ := realizes_routeNodeSliceGen.mapSimulates .exactStandard
-  obtain ⟨nPc, cPc, ePC, hPC⟩ := realizes_prepCompressLeaf.mapSimulates .exactStandard
-  obtain ⟨nCl, cCl, eCL, hCL⟩ := realizes_compressLeafLoop.mapSimulates .exactStandard
+  obtain ⟨nPr, cPr, ePR, hPR⟩ := realizesBounded_prepRouteNodeSlice
+  obtain ⟨nRt, cRt, eRt, hRt⟩ := realizesBounded_routeNodeSliceGen
+  obtain ⟨nPc, cPc, ePC, hPC⟩ := realizesBounded_prepCompressLeaf
+  obtain ⟨nCl, cCl, eCL, hCL⟩ := realizesBounded_compressLeafLoop
   let nSub := nSp + nChk + nPi + nPl + nNs + nPr + nRt + nPc + nCl + 2
   let cNode := 9 * cChk + 145 * cPi + 97 * cPl + 744 * cNs +
     193 * cPr + 379 * cRt + 145 * cPc + 29 * cCl + 23
@@ -610,17 +659,17 @@ theorem exists_sampleSubtreeSeeds_code :
             (by omega) (by omega) (by omega) (by omega) frontier src tmp))), ?_⟩
   intro r frontier src tmp hreg
   refine ⟨?_, fun {U V n R p_min q_min p_max q_max h} c rsBases x hpre => ?_⟩
-  · simp only [topSubtreeLoopCode, outerLevelStepCode, innerNodeStepCode, Code.ReadsWidth, not_or]
-    exact ⟨False.elim, Op.readsWidth_bin _ _ _ _, False.elim,
-      emitSpanCode_not_readsWidth hSp (by omega) hreg, False.elim, False.elim,
-      ⟨⟨Op.readsWidth_bin _ _ _ _, emitScanCode_not_readsWidth hChk (by omega) hreg⟩,
+  · simp only [topSubtreeLoopCode, outerLevelStepCode, innerNodeStepCode, Code.ReadsWidth,
+      Op.exactBin, Op.ReadsWidth, not_or]
+    exact ⟨False.elim, by decide, False.elim, emitSpanCode_not_readsWidth hSp (by omega) hreg,
+      False.elim, False.elim, ⟨⟨by decide, emitScanCode_not_readsWidth hChk (by omega) hreg⟩,
         emitInnerBranchPosCode_not_readsWidth hPI hNS hPR hRt le_rfl
           (by omega) (by omega) (by omega) (by omega) hreg,
         emitInnerBranchNegCode_not_readsWidth hPL hNS hPC hCL le_rfl
-          (by omega) (by omega) (by omega) (by omega) hreg⟩,
-      Op.readsWidth_bin _ _ _ _⟩
-  · obtain ⟨-, ⟨-, hhi0⟩, -⟩ := (c.seeds x.mem).ancestorsGood_invariants
-      hpre.root_bounds c.lvl0 hpre.lvl0_le c.u₀ hpre.anc_good
+          (by omega) (by omega) (by omega) (by omega) hreg⟩, by decide⟩
+  · obtain ⟨-, -, hhi0, -⟩ := activeAt_bounds_of_pos hpre.lvl0_pos le_rfl hpre.lvl0_le
+      ⟨le_rfl, (canonicalSchedule h).ancestorAt_refl c.u₀⟩ hpre.lvl1_bounds hpre.origKey_inj
+      hpre.img_eq (fun _ _ _ => rfl) hpre.anc_good
     have hlen_max : c.len ≤ workMaxSubtreeItems (canonicalSchedule h) :=
       ((Finset.card_fin c.len).symm.trans ((Finset.card_image_of_injective _ hpre.origKey_inj).symm
         |>.trans (congrArg Finset.card hpre.img_eq))).le.trans
@@ -633,8 +682,7 @@ theorem exists_sampleSubtreeSeeds_code :
       hpre.clmul hpre.desc hpre.img_eq hpre.tup_eq fun j h0j hjd zLv hOuter =>
       canonical_outerLevel_step c hpre.toSubtreeBranchPre hpre.desc hreg h0j hjd hSp (by omega)
         hpre.img_eq hOuter fun σ₀ hmono htup rIdx hr z hInv => ?_
-    have h1j : 1 ≤ j := hpre.lvl0_pos.trans h0j
-    have hslice := sliceItems_canonical_props c hpre.u_le h0j h1j hjd hr hpre.root_bounds
+    have hslice := sliceItems_canonical_props c hpre.u_le h0j hpre.lvl0_pos hjd hr hpre.lvl1_bounds
       hpre.origKey_inj hpre.img_eq hpre.anc_good
       (fun i hi v => hOuter.seed_off i (hi.le.trans (h0j.trans hjd)) v
         fun ⟨_, hle, _⟩ => Nat.not_lt_of_ge hle hi)
@@ -643,9 +691,9 @@ theorem exists_sampleSubtreeSeeds_code :
       (lenR := c.levelCut zLv.mem σ₀ hjd (rIdx + 1) - c.levelCut zLv.mem σ₀ hjd rIdx)
       hpre.lvl0_pos h0j hjd ((Nat.sub_le _ _).trans (sliceCut_le_len _ _))
     exact canonical_innerNode_step c hpre.toSubtreeBranchPre hlen_max hpre.desc hreg
-      h0j h1j hjd hr le_rfl (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-      (by omega) (by omega) hChk hPI hPL hNS hPR hRt hPC hCL hmono htup hInv hslice hrs_j
-      ((Set.union_subset_union_right _ hwk).trans hpre.mod_sub)
+      h0j (hpre.lvl0_pos.trans h0j) hjd hr le_rfl (by omega) (by omega) (by omega) (by omega)
+      (by omega) (by omega) (by omega) (by omega) hChk hPI hPL hNS hPR hRt hPC hCL hmono htup hInv
+      hslice hrs_j ((Set.union_subset_union_right _ hwk).trans hpre.mod_sub)
 
 /-! ## Section 5: Non-Vacuity Witness
 
@@ -656,13 +704,13 @@ concrete `ValidRegime` at `w = 2 * thresholdLogN 1 1 + 3`. Unconditionally prove
 word in `encSubtreeLoopCfg (toSubtreeLoopCfg (canonicalTreeLayout h w 0))`. Conditionally on
 `SampleSubtreeSeedsPre` (whose `RadixScratchValid` placement is witnessed unconditionally in
 `SubtreeSample.ExecBranch`, while `ClmulTabRep`, `LevelDescTableRep`, good ancestor seeds, and a
-staged `EntryTupInv` are not populated here), invokes the emitted code to obtain `ExecCodeDist`,
-exact `subtreeSeedDensity`, and `SampleSubtreeSeedsPost`. -/
+staged `EntryTupInv` are not populated here), invokes the emitted code to obtain
+`ExecCodeDistBounded`, guarded `subtreeSeedDensity`, and `SampleSubtreeSeedsPost`. -/
 
 private example :
     let L := thresholdLogN 1 1
     let w := 2 * L + 3
-    ∃ (nTmp cTot : ℕ) (code : Code .standard (25 + nTmp))
+    ∃ (nTmp cTot : ℕ) (code : Code .exact (25 + nTmp))
       (h : ValidRegime (2 ^ (2 * L)) 2 (2 ^ L) (2 ^ L) 1 1 1 1),
       let P := canonicalSchedule h
       let tl := canonicalTreeLayout h w 0
@@ -677,10 +725,10 @@ private example :
       ∀ (c : SubtreeLoopCtx h) (rb : RadixScratchBases) (x : Data (25 + nTmp)),
         SampleSubtreeSeedsPre c rb 0 (fun i : Fin 24 => ⟨1 + i.val, by omega⟩) x →
         ∃ μ : PMF (Data (25 + nTmp)),
-          ExecCodeDist c.w code x μ
+          ExecCodeDistBounded c.w (x.regs 0) code x μ
             ((cTot * ∑ j ∈ Finset.Icc c.lvl0 P.depth,
               subtreeCount P c.lvl0 j * subtreeNodeCost P j : ℕ) : ℝ≥0∞) ∧
-          (∀ g, (μ.map fun y => c.seeds y.mem) g =
+          ((c.lvl0 = 1 → P.nLow 1 ≤ c.len) → ∀ g, (μ.map fun y => c.seeds y.mem) g =
             subtreeSeedDensity P (canonicalSchedule_concentrationReady h)
               c.S c.lvl0 c.u₀ (c.seeds x.mem) g) ∧
           ∀ y ∈ μ.support,

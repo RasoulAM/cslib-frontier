@@ -9,8 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Protocols.BCS.HeapMerkle.Proto
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Languages.Probabilistic.UntilBad.TwoCost
 import CslibFrontier.Probability.Guessing.UniformList
 import CslibFrontier.Tactic.ENNRealToReal
@@ -28,7 +28,7 @@ over arbitrary per-round leaf counts `sizes : Fin r → ℕ` (with no `n = 2 ^ d
 requirement; compare fixed-depth `2 ^ d` BCS in [BenSassonChiesaSpooner2016] and
 [ChiesaYogev2024], Theorems 25.2.1, 26.1.1 / Construction 26.1.3, and Chapter 31).
 
-Augmenting `bcsMemoize σ` with a monotone bad flag (`OracleComp.withBadFlag`) that latches whenever
+Augmenting `bcsMemoize σ` with a monotone bad flag (`OracleComp.withLatch`) that latches whenever
 a fresh Merkle query collides with `bcsForbiddenDigests` or a fresh Fiat–Shamir query escapes
 `goodStep` yields both bounds through a single `OracleComp.toOuterMeasure_bad_le_two` application:
 `(t_FS + r) * ε_rbr + Q_MT * ((3 * Q_MT + r * (t_FS + r)) * (1 / 2 ^ σ))` (without an extra
@@ -324,66 +324,35 @@ theorem doomed_of_validFSChain {sizes : Fin r → ℕ} {decSym : List Bool → S
   exact hfull
 
 open Classical in
-/-- Per-step flagged kernel augmenting `bcsMemoize σ` with a Boolean bad indicator that fires when a
-fresh MT query hits `bcsForbiddenDigests` or a fresh FS query violates `heapFSEntryGood`. -/
-private noncomputable def heapBcsStep [BEq Stmt] [BEq Chal] [Fintype Chal] [Nonempty Chal]
+/-- Per-step bad predicate on `bcsMemoize` that fires when a fresh MT query hits
+`bcsForbiddenDigests` or a fresh FS query violates `heapFSEntryGood`. -/
+private noncomputable def heapBcsBad [BEq Stmt] [BEq Chal]
     (sizes : Fin r → ℕ) (decSym : List Bool → Sym) (defaultSym : Sym)
     (guard : Stmt → Prop) (doomed : Stmt → List (OracleTable d Sym × Chal) → Prop)
     (goodStep : Stmt → List (OracleTable d Sym × Chal) → OracleTable d Sym → Chal → Prop)
-    (σ : ℕ) : (q : List Bool ⊕ BCSFSQuery Stmt Chal) → BCSTraceState Stmt Chal →
-    PMF (BCSROMSpec Stmt Chal q × (BCSTraceState Stmt Chal × Bool))
-  | .inl q, (trMT, trFS) =>
-    (memoize (fun _ => BitString.uniformList σ) q trMT).map fun (a, trMT') =>
-      (a, ((trMT', trFS), decide (trMT.lookup q = none ∧ a ∈ bcsForbiddenDigests r (trMT, trFS))))
-  | .inr q, (trMT, trFS) =>
-    (memoize (fun _ => PMF.uniformOfFintype Chal) q trFS).map fun (c, trFS') =>
-      (c, ((trMT, trFS'), decide (trFS.lookup q = none ∧
-        ¬ heapFSEntryGood sizes decSym defaultSym guard doomed goodStep trMT (q, c))))
+    (st : BCSTraceState Stmt Chal) :
+    (q : List Bool ⊕ BCSFSQuery Stmt Chal) → BCSROMSpec Stmt Chal q →
+      BCSTraceState Stmt Chal → Bool
+  | .inl q, a, _ => decide (st.1.lookup q = none ∧ a ∈ bcsForbiddenDigests r st)
+  | .inr q, c, _ => decide (st.2.lookup q = none ∧
+      ¬ heapFSEntryGood sizes decSym defaultSym guard doomed goodStep st.1 (q, c))
 
-/-- Dropping the bad indicator from `heapBcsStep` recovers `bcsMemoize σ`. -/
-private theorem heapBcsStep_map_fst [BEq Stmt] [BEq Chal] [Fintype Chal] [Nonempty Chal]
-    (sizes : Fin r → ℕ) (decSym : List Bool → Sym) (defaultSym : Sym)
-    (guard : Stmt → Prop) (doomed : Stmt → List (OracleTable d Sym × Chal) → Prop)
-    (goodStep : Stmt → List (OracleTable d Sym × Chal) → OracleTable d Sym → Chal → Prop)
-    (σ : ℕ) (q : List Bool ⊕ BCSFSQuery Stmt Chal) (st : BCSTraceState Stmt Chal) :
-    (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ q st).map (Prod.map id Prod.fst) =
-      bcsMemoize σ q st := by
-  cases q <;> rcases st with ⟨trMT, trFS⟩ <;>
-    simp only [heapBcsStep, bcsMemoize, RandomOracle.memoizeSum_inl, RandomOracle.memoizeSum_inr,
-      PMF.map_comp] <;> rfl
-
-/-- Dropping the bad flag from an execution of `withBadFlag (heapBcsStep ...)` recovers
-`bcsMemoize σ`. -/
-private theorem run_interpret_heapBcsFlagged_map_fst [BEq Stmt] [BEq Chal] [Fintype Chal]
-    [Nonempty Chal] {α : Type} (sizes : Fin r → ℕ) (decSym : List Bool → Sym) (defaultSym : Sym)
-    (guard : Stmt → Prop) (doomed : Stmt → List (OracleTable d Sym × Chal) → Prop)
-    (goodStep : Stmt → List (OracleTable d Sym × Chal) → OracleTable d Sym → Chal → Prop)
-    (σ : ℕ) (prog : OracleComp (BCSROMSpec Stmt Chal) α) (st : BCSTraceState Stmt Chal)
-    (b : Bool) :
-    ((OracleComp.interpret
-        (withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ)) prog).run
-        (st, b)).map (Prod.map id Prod.fst) =
-      (OracleComp.interpret (bcsMemoize σ) prog).run st :=
-  run_interpret_withBadFlag_map_fst _ (bcsMemoize σ)
-    (heapBcsStep_map_fst sizes decSym defaultSym guard doomed goodStep σ) prog st b
-
-/-- Any supported outcome of `withBadFlag (heapBcsStep ...)` projects to the support of
+/-- Any supported outcome of `withLatch (bcsMemoize σ) bad` projects to the support of
 `bcsMemoize σ`. -/
 private theorem mem_support_bcsMemoize_of_flagged [BEq Stmt] [BEq Chal] [Fintype Chal]
-    [Nonempty Chal] {α : Type} {sizes : Fin r → ℕ} {decSym : List Bool → Sym} {defaultSym : Sym}
-    {guard : Stmt → Prop} {doomed : Stmt → List (OracleTable d Sym × Chal) → Prop}
-    {goodStep : Stmt → List (OracleTable d Sym × Chal) → OracleTable d Sym → Chal → Prop}
-    {σ : ℕ} {prog : OracleComp (BCSROMSpec Stmt Chal) α} {st st' : BCSTraceState Stmt Chal}
+    [Nonempty Chal] {α : Type} {σ : ℕ}
+    {bad : BCSTraceState Stmt Chal → (q : List Bool ⊕ BCSFSQuery Stmt Chal) →
+      BCSROMSpec Stmt Chal q → BCSTraceState Stmt Chal → Bool}
+    {prog : OracleComp (BCSROMSpec Stmt Chal) α} {st st' : BCSTraceState Stmt Chal}
     {a : α} {b b' : Bool}
-    (h : (a, (st', b')) ∈ ((OracleComp.interpret
-      (withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ)) prog).run
-      (st, b)).support) :
+    (h : (a, (st', b')) ∈
+      ((OracleComp.interpret (withLatch (bcsMemoize σ) bad) prog).run (st, b)).support) :
     (a, st') ∈ ((OracleComp.interpret (bcsMemoize σ) prog).run st).support := by
-  rw [← run_interpret_heapBcsFlagged_map_fst sizes decSym defaultSym guard doomed goodStep σ prog
-    st b, PMF.mem_support_map_iff]
+  rw [← run_interpret_withLatch_map_fst (bcsMemoize σ) bad prog st b, PMF.mem_support_map_iff]
   exact ⟨(a, (st', b')), h, rfl⟩
 
-/-- Every unflagged execution of `withBadFlag (heapBcsStep ...)` preserves `heapGoodState`. -/
+/-- Every unflagged execution of `withLatch (bcsMemoize σ) (heapBcsBad ...)` preserves
+`heapGoodState`. -/
 private theorem heapGoodState_of_mem_support_flagged [BEq Stmt] [BEq Chal] [Fintype Chal]
     [Nonempty Chal] {α : Type} {sizes : Fin r → ℕ} {decSym : List Bool → Sym} {defaultSym : Sym}
     {guard : Stmt → Prop} {doomed : Stmt → List (OracleTable d Sym × Chal) → Prop}
@@ -392,21 +361,17 @@ private theorem heapGoodState_of_mem_support_flagged [BEq Stmt] [BEq Chal] [Fint
     {st st' : BCSTraceState Stmt Chal} {a : α}
     (hg : heapGoodState sizes decSym defaultSym guard doomed goodStep snap st)
     (h : (a, (st', false)) ∈ ((OracleComp.interpret
-      (withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ)) prog).run
+      (withLatch (bcsMemoize σ)
+        (heapBcsBad sizes decSym defaultSym guard doomed goodStep)) prog).run
       (st, false)).support) :
     heapGoodState sizes decSym defaultSym guard doomed goodStep snap st' :=
-  OracleComp.run_interpret_invariant
-    (withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ))
-    (fun p => p.2 = false → heapGoodState sizes decSym defaultSym guard doomed goodStep snap p.1)
-    (fun q ⟨⟨trMT, trFS⟩, b₀⟩ hinv _ ⟨_, b₁⟩ h₁ hb₁ => by
-      subst hb₁
-      obtain rfl : b₀ = false := Bool.eq_false_iff.mpr fun hb =>
-        Bool.false_ne_true (isFlagMonotone_withBadFlag _ q (trMT, trFS) _ (hb ▸ h₁))
-      have hg₀ := hinv rfl
-      rw [withBadFlag_false] at h₁
+  run_interpret_withLatch_invariant_of_false (bcsMemoize σ)
+    (heapBcsBad sizes decSym defaultSym guard doomed goodStep)
+    (heapGoodState sizes decSym defaultSym guard doomed goodStep snap)
+    (fun q ⟨trMT, trFS⟩ hg₀ _ _ h₁ hdec => by
       cases q with
       | inl qMT =>
-        supp_cases h₁ [heapBcsStep] with ⟨⟨a', trMT'⟩, hm, rfl, ⟨rfl, rfl⟩, hdec⟩
+        supp_cases h₁ [bcsMemoize, RandomOracle.memoizeSum_inl] with ⟨⟨a', trMT'⟩, hm, rfl, rfl⟩
         cases hlk : trMT.lookup qMT with
         | some _ =>
           rw [memoize_of_some _ _ _ _ hlk, Probability.PMF.monad_pure_eq_pure,
@@ -415,10 +380,10 @@ private theorem heapGoodState_of_mem_support_flagged [BEq Stmt] [BEq Chal] [Fint
         | none =>
           rw [memoize_of_none _ _ _ hlk] at hm
           supp_cases hm with ⟨_, _, rfl, rfl⟩
-          simp only [hlk, true_and, decide_eq_false_iff_not] at hdec
+          simp only [heapBcsBad, hlk, true_and, decide_eq_false_iff_not] at hdec
           exact heapGoodState_cons_mt qMT hg₀ hdec
       | inr qFS =>
-        supp_cases h₁ [heapBcsStep] with ⟨⟨c', trFS'⟩, hm, rfl, ⟨rfl, rfl⟩, hdec⟩
+        supp_cases h₁ [bcsMemoize, RandomOracle.memoizeSum_inr] with ⟨⟨c', trFS'⟩, hm, rfl, rfl⟩
         cases hlk : trFS.lookup qFS with
         | some _ =>
           rw [memoize_of_some _ _ _ _ hlk, Probability.PMF.monad_pure_eq_pure,
@@ -429,13 +394,13 @@ private theorem heapGoodState_of_mem_support_flagged [BEq Stmt] [BEq Chal] [Fint
           simp only [pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff,
             Prod.mk.injEq] at hm
           rcases hm with ⟨_, _, rfl, rfl⟩
-          simp only [hlk, true_and, decide_eq_false_iff_not, not_not] at hdec
+          simp only [heapBcsBad, hlk, true_and, decide_eq_false_iff_not, not_not] at hdec
           rcases hg₀ with ⟨hfree, hfs, hsub, hstab⟩
           exact ⟨hfree, fun e he => (List.mem_cons.mp he).elim (fun h => h.symm ▸ hdec) (hfs e),
             fun e he => List.mem_cons_of_mem _ (hsub e he), hstab⟩)
-    prog (st, false) (fun _ => hg) a (st', false) h rfl
+    prog (fun _ => hg) h rfl
 
-/-- Single-step bad-flag probability bound for `withBadFlag (heapBcsStep ...)`. -/
+/-- Single-step bad-flag probability bound for `withLatch (bcsMemoize σ) (heapBcsBad ...)`. -/
 private theorem heapBcsFlagged_step_bad_le [BEq Stmt] [BEq Chal] [Fintype Chal] [Nonempty Chal]
     {sizes : Fin r → ℕ} {decSym : List Bool → Sym} {defaultSym : Sym} {guard : Stmt → Prop}
     {doomed : Stmt → List (OracleTable d Sym × Chal) → Prop}
@@ -445,7 +410,8 @@ private theorem heapBcsFlagged_step_bad_le [BEq Stmt] [BEq Chal] [Fintype Chal] 
       (PMF.uniformOfFintype Chal).toOuterMeasure {c | ¬ goodStep x pref π c} ≤ ε_rbr)
     (σ : ℕ) (q : List Bool ⊕ BCSFSQuery Stmt Chal) (p : BCSTraceState Stmt Chal × Bool)
     (hp : ¬ FlagBad p) :
-    (withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ) q p).toOuterMeasure
+    (withLatch (bcsMemoize σ) (heapBcsBad sizes decSym defaultSym guard doomed goodStep)
+        q p).toOuterMeasure
         {x | FlagBad x.2} ≤
       (bcsMTCost q : ℝ≥0∞) *
           (((3 * p.1.1.length + r * p.1.2.length : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) +
@@ -453,11 +419,12 @@ private theorem heapBcsFlagged_step_bad_le [BEq Stmt] [BEq Chal] [Fintype Chal] 
   classical
   rcases p with ⟨⟨trMT, trFS⟩, b⟩
   obtain rfl : b = false := Bool.eq_false_iff.mpr hp
-  rw [withBadFlag_false]
+  simp only [withLatch_apply, PMF.monad_map_eq_map, Bool.false_or, bcsMemoize]
   cases q with
   | inl qMT =>
-    simp only [heapBcsStep, bcsMTCost, bcsFSCost, Nat.cast_one, one_mul, Nat.cast_zero, zero_mul,
-      add_zero, PMF.toOuterMeasure_map_apply]
+    simp only [RandomOracle.memoizeSum_inl, PMF.map_comp, Function.comp_def, heapBcsBad, bcsMTCost,
+      bcsFSCost, Nat.cast_one, one_mul, Nat.cast_zero, zero_mul, add_zero,
+      PMF.toOuterMeasure_map_apply]
     cases hlk : trMT.lookup qMT with
     | some _ =>
       rw [memoize_of_some _ _ _ _ hlk, Probability.PMF.monad_pure_eq_pure,
@@ -476,8 +443,9 @@ private theorem heapBcsFlagged_step_bad_le [BEq Stmt] [BEq Chal] [Fintype Chal] 
       · gcongr
         exact_mod_cast length_bcsForbiddenDigests_le r (trMT, trFS)
   | inr qFS =>
-    simp only [heapBcsStep, bcsMTCost, bcsFSCost, Nat.cast_zero, zero_mul, zero_add, Nat.cast_one,
-      one_mul, PMF.toOuterMeasure_map_apply]
+    simp only [RandomOracle.memoizeSum_inr, PMF.map_comp, Function.comp_def, heapBcsBad, bcsMTCost,
+      bcsFSCost, Nat.cast_zero, zero_mul, zero_add, Nat.cast_one, one_mul,
+      PMF.toOuterMeasure_map_apply]
     cases hlk : trFS.lookup qFS with
     | some _ =>
       rw [memoize_of_some _ _ _ _ hlk, Probability.PMF.monad_pure_eq_pure,
@@ -506,7 +474,7 @@ private theorem heapBcsFlagged_step_bad_le [BEq Stmt] [BEq Chal] [Fintype Chal] 
         · rw [MeasureTheory.OuterMeasure.empty]
           exact zero_le
 
-/-- Shared two-channel union bound for `withBadFlag (heapBcsStep ...)` via
+/-- Shared two-channel union bound for `withLatch (bcsMemoize σ) (heapBcsBad ...)` via
 `OracleComp.toOuterMeasure_bad_le_two`. -/
 private theorem toOuterMeasure_heapBcsFlagged_bad_le [BEq Stmt] [BEq Chal] [Fintype Chal]
     [Nonempty Chal] {α : Type} {sizes : Fin r → ℕ} {decSym : List Bool → Sym} {defaultSym : Sym}
@@ -518,30 +486,31 @@ private theorem toOuterMeasure_heapBcsFlagged_bad_le [BEq Stmt] [BEq Chal] [Fint
     (σ : ℕ) {prog : OracleComp (BCSROMSpec Stmt Chal) α} {Q_MT Q_FS : ℕ}
     (hMT : IsCostBounded bcsMTCost prog Q_MT) (hFS : IsCostBounded bcsFSCost prog Q_FS) :
     ((OracleComp.interpret
-      (withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ)) prog).run
+      (withLatch (bcsMemoize σ)
+        (heapBcsBad sizes decSym defaultSym guard doomed goodStep)) prog).run
       (([], []), false)).toOuterMeasure {y | FlagBad y.2} ≤
       (Q_FS : ℝ≥0∞) * ε_rbr +
         (Q_MT : ℝ≥0∞) * (((3 * Q_MT + r * Q_FS : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) := by
   refine (OracleComp.toOuterMeasure_bad_le_two
-    (handler := withBadFlag (heapBcsStep sizes decSym defaultSym guard doomed goodStep σ))
+    (handler := withLatch (bcsMemoize σ)
+      (heapBcsBad sizes decSym defaultSym guard doomed goodStep))
     (bad := FlagBad) bcsMTCost bcsFSCost
     (fun p => ((3 * p.1.1.length + r * p.1.2.length : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ))
     (3 * ((1 : ℝ≥0∞) / 2 ^ σ)) ((r : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) ε_rbr
     (heapBcsFlagged_step_bad_le hesc σ)
-    (fun q ⟨⟨trMT, trFS⟩, b⟩ hp ⟨a, ⟨trMT', trFS'⟩, b'⟩ hx _ => by
-      obtain rfl : b = false := Bool.eq_false_iff.mpr hp
-      rw [withBadFlag_false] at hx
+    (fun q ⟨⟨trMT, trFS⟩, _⟩ _ ⟨_, ⟨trMT', trFS'⟩, _⟩ hx _ => by
+      have hx' := (mem_support_withLatch_iff.mp hx).1
       have hnat : 3 * trMT'.length + r * trFS'.length ≤
           3 * trMT.length + r * trFS.length + 3 * bcsMTCost q + r * bcsFSCost q := by
         cases q with
         | inl qMT =>
-          supp_cases hx [heapBcsStep] with ⟨⟨_, _⟩, hm, rfl, ⟨rfl, rfl⟩, _⟩
+          supp_cases hx' [bcsMemoize, RandomOracle.memoizeSum_inl] with ⟨⟨_, _⟩, hm, rfl, rfl, rfl⟩
           have hl := RandomOracle.length_le_of_mem_support_memoize _ qMT trMT hm
           simp only [bcsMTCost, bcsFSCost]
           dsimp only at hl
           omega
         | inr qFS =>
-          supp_cases hx [heapBcsStep] with ⟨⟨_, _⟩, hm, rfl, ⟨rfl, rfl⟩, _⟩
+          supp_cases hx' [bcsMemoize, RandomOracle.memoizeSum_inr] with ⟨⟨_, _⟩, hm, rfl, rfl, rfl⟩
           have hl := RandomOracle.length_le_of_mem_support_memoize _ qFS trFS hm
           have hmul := Nat.mul_le_mul_left r hl
           rw [Nat.mul_add] at hmul
@@ -586,7 +555,8 @@ theorem heapBcs_rom_soundness_bound [DecidableEq Stmt] [DecidableEq Chal] [Finty
     hFS.bind fun (x, prf) =>
       (isCostBounded_bcsFSCost_heapBcsVerifyROM iop sizes encSym x prf).bind fun _ => .pure _ 0
   rw [heapBcsSoundnessGame_eq_run_bcsMemoize,
-    ← run_interpret_heapBcsFlagged_map_fst sizes decSym defaultSym (· ∉ lang) doomed goodStep σ
+    ← run_interpret_withLatch_map_fst (bcsMemoize σ)
+      (heapBcsBad sizes decSym defaultSym (· ∉ lang) doomed goodStep)
       (heapBcsSoundnessProg iop sizes encSym lang P) ([], []) false,
     PMF.map_comp, ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
   refine (PMF.toOuterMeasure_mono _ fun y hy => ?_).trans
@@ -659,22 +629,23 @@ theorem heapBcs_rom_knowledgeSoundness_bound [BEq Stmt] [LawfulBEq Stmt] [BEq Ch
       ((t_FS + r : ℕ) : ℝ≥0∞) * ε_rbr +
         (Q_MT : ℝ≥0∞) * (((3 * Q_MT + r * (t_FS + r) : ℕ) : ℝ≥0∞) * ((1 : ℝ≥0∞) / 2 ^ σ)) := by
   classical
-  let step := heapBcsStep sizes decSym defaultSym (fun _ => True) doomed goodStep σ
+  let bad := heapBcsBad sizes decSym defaultSym (fun _ => True) doomed goodStep
   let ksFlagged : PMF (Bool × Bool) :=
-    ((OracleComp.interpret (withBadFlag step) P).run (([], []), false)).bind fun ((x, prf), stP,
-      bP) => ((OracleComp.interpret (withBadFlag step) (heapBcsVerifyROM iop sizes encSym x
-        prf)).run (stP, bP)).map fun (ok, _, b₃) => (ok && decide (¬ rel x
-          (heapBcsExtractWitness sizes iopExtract decSym defaultSym stP.1 x prf.roots)), b₃)
+    ((OracleComp.interpret (withLatch (bcsMemoize σ) bad) P).run (([], []), false)).bind
+      fun ((x, prf), stP, bP) => ((OracleComp.interpret (withLatch (bcsMemoize σ) bad)
+        (heapBcsVerifyROM iop sizes encSym x prf)).run (stP, bP)).map fun (ok, _, b₃) =>
+          (ok && decide (¬ rel x
+            (heapBcsExtractWitness sizes iopExtract decSym defaultSym stP.1 x prf.roots)), b₃)
   have hFst : ksFlagged.map Prod.fst =
       heapBcsKnowledgeSoundnessGame iop sizes rel iopExtract encSym decSym defaultSym P σ := by
     simp only [ksFlagged, heapBcsKnowledgeSoundnessGame, StateT.run'_eq, StateT.run_get,
       interp_norm, pmf_norm, PMF.monad_map_eq_map,
-      ← run_interpret_heapBcsFlagged_map_fst sizes decSym defaultSym (fun _ => True) doomed
-        goodStep σ P ([], []) false, PMF.bind_map, Function.comp_def]
+      ← run_interpret_withLatch_map_fst (bcsMemoize σ) bad P ([], []) false,
+      PMF.bind_map, Function.comp_def]
     refine congrArg (PMF.bind _) (funext fun ⟨⟨x, prf⟩, ⟨stP, bP⟩⟩ => ?_)
     dsimp only [Prod.map_apply, id_eq]
-    rw [← run_interpret_heapBcsFlagged_map_fst sizes decSym defaultSym (fun _ => True) doomed
-      goodStep σ (heapBcsVerifyROM iop sizes encSym x prf) stP bP, PMF.bind_map]
+    rw [← run_interpret_withLatch_map_fst (bcsMemoize σ) bad
+      (heapBcsVerifyROM iop sizes encSym x prf) stP bP, PMF.bind_map]
     rfl
   rw [← hFst, ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
   refine (PMF.toOuterMeasure_mono _ (t := Prod.snd ⁻¹' {true}) ?_).trans ?_
@@ -685,10 +656,8 @@ theorem heapBcs_rom_knowledgeSoundness_bound [BEq Stmt] [LawfulBEq Stmt] [BEq Ch
         simpa only [Bool.and_eq_true, decide_eq_true_eq] using hret
       supp_cases hver [heapBcsVerifyROM, run_interpret_bind] with
         ⟨⟨chals, ⟨trMT₂, trFS₂⟩, b₂⟩, hch, hmt⟩
-      obtain rfl : b₂ = false := Bool.eq_false_iff.mpr fun hb => Bool.false_ne_true
-        (OracleComp.bad_of_mem_support_run (isFlagMonotone_withBadFlag step).absorb _ hb _ hmt)
-      obtain rfl : bP = false := Bool.eq_false_iff.mpr fun hb => Bool.false_ne_true
-        (OracleComp.bad_of_mem_support_run (isFlagMonotone_withBadFlag step).absorb _ hb _ hch)
+      obtain rfl : b₂ = false := flag_eq_false_of_mem_support_run_interpret_withLatch hmt rfl
+      obtain rfl : bP = false := flag_eq_false_of_mem_support_run_interpret_withLatch hch rfl
       obtain ⟨hfree₂, hfs₂, -, -⟩ := heapGoodState_of_mem_support_flagged σ ([], [])
         (heapGoodState_of_mem_support_flagged σ ([], []) ⟨traceCollisionFree_nil,
           (fun _ h => by cases h), (fun _ h => h), (fun _ _ _ _ => rfl)⟩ hP) hch
@@ -712,7 +681,8 @@ theorem heapBcs_rom_knowledgeSoundness_bound [BEq Stmt] [LawfulBEq Stmt] [BEq Ch
           chals' hmtRun hfree₃))).elim
     · rfl
   · rw [← PMF.toOuterMeasure_map_apply, show ksFlagged.map Prod.snd = ((OracleComp.interpret
-      (withBadFlag step) (heapBcsExecROM iop sizes encSym P)).run (([], []), false)).map (·.2.2) by
+      (withLatch (bcsMemoize σ) bad) (heapBcsExecROM iop sizes encSym P)).run
+      (([], []), false)).map (·.2.2) by
       simp only [ksFlagged, heapBcsExecROM, interp_norm, pmf_norm, PMF.map, Function.comp_def],
       PMF.toOuterMeasure_map_apply]
     exact toOuterMeasure_heapBcsFlagged_bad_le (fun x _ => hescape x) σ hMT

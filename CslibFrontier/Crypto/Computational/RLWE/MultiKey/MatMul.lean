@@ -590,15 +590,7 @@ private theorem mkSparseDiagLinearRescale_sel_phase_and_error_le {n m r : ℕ}
     (fun _ _ => P.q_le_gadget (k + 1)) (fun _ => (P.Δ_pos (k + 1)).le)
     (fun _ => by simpa [pow_two] using P.scale_step k) s (fun _ => hs) rotPow hrk diagPt hdiag_bd
     (castMat hr (rowSelectMatrix (R := ℂ) π))
-    (fun j δ hδ => by
-      have hne : (finCongr hr).symm δ ∉ S := fun hm =>
-        hδ (Finset.mem_map.mpr ⟨_, hm, (finCongr hr).apply_symm_apply δ⟩)
-      have hadd : (finCongr hr).symm (j + δ) = (finCongr hr).symm j + (finCongr hr).symm δ :=
-        Fin.ext (by
-          change (j.val + δ.val) % (2 ^ m / 2) = (j.val + δ.val) % (r * r)
-          rw [hr])
-      simpa only [castMat, Matrix.reindex_apply, Matrix.submatrix_apply, hadd] using
-        hzero _ _ hne)
+    (castMat_diag_eq_zero hr S (rowSelectMatrix (R := ℂ) π) hzero)
     happrox ct v (z ∘ (finCongr hr).symm) (fun _ => hph) (fun _ j => hM_z ((finCongr hr).symm j))
     (fun _ => hE_in)
   refine ⟨v', hph', fun j => ?_⟩

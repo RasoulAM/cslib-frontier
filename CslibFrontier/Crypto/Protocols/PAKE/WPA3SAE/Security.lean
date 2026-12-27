@@ -14,11 +14,12 @@ public import CslibFrontier.Crypto.Protocols.PAKE.WPA3SAE.Protocol
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -303,12 +304,7 @@ theorem bind_commitFull_eq_bind_publicShare {q : ℕ} [NeZero q] {G α : Type}
       (PMF.uniformOfFintype (ZMod q)).bind fun scaB =>
         f rA ⟨scaA, rA • pwe - scaA • pwe⟩ rB ⟨scaB, rB • pwe - scaB • pwe⟩ := by
   simp only [commitFull_eq_of_publicShare]
-  trans ((PMF.uniformOfFintype (ZMod q)).bind fun rA =>
-    (PMF.uniformOfFintype (ZMod q)).bind fun rB =>
-    (PMF.uniformOfFintype (ZMod q)).bind fun mA =>
-    (PMF.uniformOfFintype (ZMod q)).bind fun mB =>
-      f rA ⟨rA + mA, rA • pwe - (rA + mA) • pwe⟩ rB ⟨rB + mB, rB • pwe - (rB + mB) • pwe⟩)
-  · pmf_swap
+  rhl_swap left rB before mA
   refine congrArg _ (funext fun rA => congrArg _ (funext fun rB => ?_))
   relabel_uniform (Equiv.addLeft rA) with scaA
   relabel_uniform (Equiv.addLeft rB) with scaB
@@ -384,32 +380,9 @@ theorem saeDdhRandom_drop_kdf_with_tail {q w : ℕ} [Fact q.Prime] {G Aux : Type
        (ProbOracleComp.runWith (roDistHandler w) (mkProg msgA msgB rawKdf aux)
          (mkTail msgA msgB rawKdf aux)).map Prod.fst) ≤
       (qMax : ℝ≥0) / (q : ℝ≥0) := by
-  have hlhs :
-      ((PMF.uniformOfFintype (ZMod q)).bind fun rA =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun rB =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun c =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun scaA =>
-       (PMF.uniformOfFintype (ZMod q)).bind fun scaB =>
-       (BitString.uniformList w).bind fun rawKdf =>
-       auxDist.bind fun aux =>
-       let msgA : CommitMsg q G := ⟨scaA, rA • pwe - scaA • pwe⟩
-       let msgB : CommitMsg q G := ⟨scaB, rB • pwe - scaB • pwe⟩
-       (ProbOracleComp.runWith (roDistHandler w) (mkProg msgA msgB rawKdf aux)
-         ((saeKdfQueryKey encG (c • pwe)
-           (bytesToBitsBE (saeKdfContext p variant ctxSTA msgA msgB)), rawKdf) ::
-           mkTail msgA msgB rawKdf aux)).map Prod.fst) =
-      withPubShares pwe fun msgA msgB =>
-      (BitString.uniformList w).bind fun rawKdf =>
-      auxDist.bind fun aux =>
-      (PMF.uniformOfFintype (ZMod q)).bind fun c =>
-      (ProbOracleComp.runWith (roDistHandler w) (mkProg msgA msgB rawKdf aux)
-        ((saeKdfQueryKey encG (c • pwe)
-          (bytesToBitsBE (saeKdfContext p variant ctxSTA msgA msgB)), rawKdf) ::
-          mkTail msgA msgB rawKdf aux)).map Prod.fst := by
-    dsimp only [withPubShares]
-    pmf_swap
-  rw [hlhs, ← Game.closeTo_iff_advantage_le]
+  rw [← Game.closeTo_iff_advantage_le]
   dsimp only [withPubShares]
+  rhl_swap left c after aux
   peel_binds rA rB scaA scaB rawKdf aux
   exact closeTo_drop_saeKdf_entry (w := w) p encG variant ctxSTA hpwe _ _ rawKdf _ _ (hQ _ _ _ _)
 
@@ -889,27 +862,13 @@ private theorem sae_transcript_hop_drop_confirm [Fact q.Prime] [Fintype G]
     Game.advantage (saeTranscriptMidGame (bKck := bKck) (w := w) p variant ctxSTA scA scB pwe A)
         (ProbComp.eval (saePassiveTranscriptIdealGame (w := w) p variant ctxSTA scA scB A)) ≤
       (qMax : ℝ≥0) / (2 ^ bKck : ℝ≥0) := by
-  have hmid : saeTranscriptMidGame (bKck := bKck) (w := w) p variant ctxSTA scA scB pwe A =
-      withPubShares pwe fun msgA msgB =>
-      (BitString.uniformList w).bind fun rawCA =>
-      (BitString.uniformList w).bind fun rawCB =>
-      (PMF.uniformOfFintype (BitString bKck)).bind fun kck =>
-      (ProbOracleComp.runWith (roDistHandler w)
-        (A (mkTranscriptView p variant ctxSTA scA scB msgA msgB rawCA rawCB))
-        (saeConfirmCache kck (bytesToBitsBE (saeConfirmInput p variant ctxSTA scA msgA msgB))
-          (bytesToBitsBE (saeConfirmInput p variant ctxSTA.peerCtx scB msgB msgA)) rawCA rawCB)).map
-        Prod.fst := by
-    simp only [saeTranscriptMidGame, withPubShares, mkTranscriptView]
-    refine congrArg _ (funext fun rA => congrArg _ (funext fun rB =>
-      congrArg _ (funext fun scaA => congrArg _ (funext fun scaB => ?_))))
-    rw [← map_ofList_uniformList hbKck]
-    simp only [pmf_norm]
-    pmf_swap
-  rw [hmid, eval_saeTranscriptIdeal_as_commits p variant ctxSTA scA scB hcard hpwe A,
+  rw [eval_saeTranscriptIdeal_as_commits p variant ctxSTA scA scB hcard hpwe A,
     ← Game.closeTo_iff_advantage_le, coe_nat_div_pow_eq_mul_inv]
-  dsimp only [withPubShares]
+  dsimp only [saeTranscriptMidGame, withPubShares, mkTranscriptView]
+  rhl_swap left rawKdf after rawCB
   peel_binds rA rB scaA scaB rawCA rawCB
-  simpa only [BitString.card, Nat.cast_pow, Nat.cast_ofNat, List.append_nil] using
+  simpa only [← map_ofList_uniformList hbKck, PMF.bind_map, Function.comp_def, BitString.card,
+    Nat.cast_pow, Nat.cast_ofNat, List.append_nil] using
     closeTo_drop_cache_entries (α := BitString bKck) w
       (fun kck => saeConfirmCache kck _ _ rawCA rawCB)
       (saeConfirmCache_subsingleton _ _ rawCA rawCB) [] _ (hQ _)
@@ -1047,23 +1006,12 @@ theorem sae_passive_offline_dict_recovery_le [Fact q.Prime] [Fintype G]
       (hpwe pw) hbKck (test pw) (hQt pw)
     simpa only [ddhAdv, c, add_assoc] using hadv
   have hideal : Game.succProbability idealDict = (Fintype.card Dict : ℝ≥0)⁻¹ := by
-    let guessDist : PMF Dict :=
-      (PMF.uniformOfFintype (CommitMsg q G)).bind fun msgA =>
-      (PMF.uniformOfFintype (CommitMsg q G)).bind fun msgB =>
-      (BitString.uniformList w).bind fun rawCA =>
-      (BitString.uniformList w).bind fun rawCB =>
-      (ProbOracleComp.runWith (roDistHandler w)
-        (F (mkTranscriptView p variant ctxSTA scA scB msgA msgB rawCA rawCB)) []).map Prod.fst
-    have heq : idealDict =
-        guessDist.bind fun guess =>
-          (PMF.uniformOfFintype Dict).bind fun pw =>
-            (PMF.pure guess).map fun s' => decide (s' = pw) := by
-      simp only [idealDict, guessDist, saePassiveTranscriptIdealGame, mkTranscriptView, test,
-        ProbOracleComp.eval_runState, eval_roHandler, BitString.eval_sampleList,
-        ProbComp.eval_uniform, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure, pmf_norm]
-      pmf_swap
-    rw [heq]
-    exact Game.succProbability_bind_uniformOfFintype_decide_eq guessDist PMF.pure
+    simp only [idealDict, saePassiveTranscriptIdealGame, test, ProbComp.eval_uniform, rhl_inline]
+    rhl_swap left pw after rawCB
+    iterate 4 refine Game.succProbability_bind_eq_of_support _ fun _ _ => ?_
+    simpa only [rhl_inline, PMF.map] using
+      Game.succProbability_bind_uniformOfFintype_decide_eq (PMF.pure ())
+        (fun _ => (ProbComp.eval (((F _).runState (roHandler w)).run [])).map Prod.fst)
   have hstep :=
     Game.succProbability_le_add_of_advantage_le (Game.closeTo_iff_advantage_le.mp hclose)
   rw [hideal] at hstep

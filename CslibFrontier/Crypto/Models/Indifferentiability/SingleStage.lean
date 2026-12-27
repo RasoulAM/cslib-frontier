@@ -14,6 +14,7 @@ public import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Sponge
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Tactic.GameHop
 import Mathlib.Tactic.Linarith
@@ -663,6 +664,22 @@ private theorem toDistinguisher_costBounded_of_run {HQuery HDigest PQuery PResp 
       isCostBounded_liftHashToIndiff cost (G.finalize res.1 res.2) cFin
         (hG.finalize_le res.1 res.2)).mono (by omega)
 
+private theorem singleStage_queryBounded_iff {GQuery : Type} {GSpec : OracleSpec GQuery}
+    {AuxQuery AuxResp Out : Type} (A : SingleStageAdversary GSpec AuxQuery AuxResp Out)
+    (qG qAux : ℕ) :
+    A.QueryBounded qG qAux ↔
+      ProbOracleComp.IsQueryBoundedBy Sum.isRight (fun b => if b then qAux else qG) A.run := by
+  have hG : ProbOracleComp.tagCost (Sum.isRight : GQuery ⊕ AuxQuery → Bool) false =
+      Sum.elim (fun _ => 0) singleStageCountG := by
+    funext q
+    rcases q with _ | (_ | _) <;> simp [ProbOracleComp.tagCost_inr]
+  have hA : ProbOracleComp.tagCost (Sum.isRight : GQuery ⊕ AuxQuery → Bool) true =
+      Sum.elim (fun _ => 0) singleStageCountAux := by
+    funext q
+    rcases q with _ | (_ | _) <;> simp [ProbOracleComp.tagCost_inr]
+  exact ⟨fun h b => by cases b <;> [exact hG ▸ h.game_le; exact hA ▸ h.aux_le],
+    fun h => ⟨hG ▸ h false, hA ▸ h true⟩⟩
+
 /-- General cost-budget transfer for `G.toDistinguisher A`: if `G`'s hash calls respect
 `(cInit, cAns, cFin)` under `cost ∘ Sum.inl`, each direct primitive call costs at most `cP` under
 `cost ∘ Sum.inr`, and `A` makes at most `(qG, qP)` queries, then `G.toDistinguisher A` has total
@@ -678,17 +695,11 @@ theorem toDistinguisher_costBounded {HQuery HDigest PQuery PResp GQuery : Type}
     (hA : A.QueryBounded qG qP) :
     (G.toDistinguisher A).CostBounded cost
       (singleStageDistCost cInit cAns cP cFin qG qP) := by
-  have h1 := hA.game_le.mul_of_le (c := cAns) (cost' := Sum.elim (fun _ => 0)
-    (fun q => singleStageCountG q * cAns)) fun q => by
-      rcases q with _ | (_ | _) <;> simp
-  have h2 := hA.aux_le.mul_of_le (c := cP) (cost' := Sum.elim (fun _ => 0)
-    (fun q => singleStageCountAux q * cP)) fun q => by
-      rcases q with _ | (_ | _) <;> simp
-  have hA_cost : IsCostBounded (Sum.elim (fun _ => 0) (fun | .inl _ => cAns | .inr _ => cP))
-      A.run (qG * cAns + qP * cP) :=
-    (h1.add h2).of_le fun q => by rcases q with _ | (_ | _) <;> simp
-  exact (toDistinguisher_costBounded_of_run G A cost cInit cAns cP cFin (qG * cAns + qP * cP)
-    hG hP hA_cost).mono (by grind)
+  have hA_cost := ((singleStage_queryBounded_iff A qG qP).mp hA).to_isCostBounded
+    (fun b => if b then cP else cAns)
+  refine (toDistinguisher_costBounded_of_run G A cost cInit cAns cP cFin
+    (qG * cAns + qP * cP) hG hP ?_).mono (by grind)
+  exact (hA_cost.of_le fun q => by rcases q with _ | (_ | _) <;> simp).mono (by simp [add_comm])
 
 /-- Hash-query count transfer for `G.toDistinguisher A` under `mdIndiffCountH`: since direct
 primitive queries incur cost `0` under `mdIndiffCountH`, the distinguisher makes at most
@@ -773,44 +784,21 @@ theorem composeSimulator_queryBounded {HQuery HDigest PQuery PResp GQuery : Type
     (A : SingleStageAdversary GSpec PQuery PResp Out)
     (qG qP qS : ℕ)
     (hS : S.QueryBounded qS) (hA : A.QueryBounded qG qP) :
-    (A.composeSimulator S).QueryBounded qG (qP * qS) where
-  game_le := by
-    unfold SingleStageAdversary.composeSimulator
-    rw [isCostBounded_map_iff]
-    refine ProbOracleComp.IsCostBounded.run_interpret (cost := singleStageCountG)
-      (cost' := singleStageCountG) (fun q s => ?_) hA.game_le S.init
-    rcases q with gq | pq
-    · simp only [singleStageSimHandler, OracleComp.sumHandler, StateT.run_lift, singleStageQueryG,
-        singleStageCountG_inl]
-      exact ((ProbOracleComp.isCostBounded_query singleStageCountG (.inl gq)).bind
-        fun r => .pure (r, s) 0).mono (by simp)
-    · simp only [singleStageSimHandler, OracleComp.sumHandler, singleStageCountG_inr]
-      have h0 : IsCostBounded (fun _ : ℕ ⊕ HQuery => 0) (S.sim pq s) 0 :=
-        IsCostBounded.of_forall_cost_eq_zero (fun _ => rfl) (S.sim pq s)
-      refine h0.interpret fun r => ?_
-      rcases r with k | x
-      · exact ProbOracleComp.isCostBounded_sample singleStageCountG (ProbComp.unifFin k)
-      · exact ProbOracleComp.isCostBounded_query singleStageCountG (.inr x)
-  aux_le := by
-    unfold SingleStageAdversary.composeSimulator
-    rw [isCostBounded_map_iff]
-    have hA_scaled : IsCostBounded (Sum.elim (fun _ => 0) (fun q => singleStageCountAux q * qS))
-        A.run (qP * qS) :=
-      hA.aux_le.mul_of_le fun q => by
-        rcases q with _ | (gq | pq) <;> simp
-    refine ProbOracleComp.IsCostBounded.run_interpret
-      (cost := fun q => singleStageCountAux q * qS)
-      (cost' := singleStageCountAux) (fun q s => ?_) hA_scaled S.init
-    rcases q with gq | pq
-    · simp only [singleStageSimHandler, OracleComp.sumHandler, StateT.run_lift, singleStageQueryG,
-        singleStageCountAux_inl, zero_mul]
-      exact ((ProbOracleComp.isCostBounded_query singleStageCountAux (.inl gq)).bind
-        fun r => .pure (r, s) 0).mono (by simp)
-    · simp only [singleStageSimHandler, OracleComp.sumHandler, singleStageCountAux_inr, one_mul]
-      refine (hS pq s).interpret fun r => ?_
-      rcases r with k | x
-      · exact ProbOracleComp.isCostBounded_sample singleStageCountAux (ProbComp.unifFin k)
-      · exact ProbOracleComp.isCostBounded_query singleStageCountAux (.inr x)
+    (A.composeSimulator S).QueryBounded qG (qP * qS) := by
+  rw [singleStage_queryBounded_iff] at hA ⊢
+  change ProbOracleComp.IsQueryBoundedBy Sum.isRight _
+    (Prod.fst <$> (ProbOracleComp.simulateState (singleStageSimHandler S) A.run).run S.init)
+  rw [ProbOracleComp.isQueryBoundedBy_map_iff]
+  let M : Bool → Bool → ℕ := fun | false, false => 1 | true, true => qS | _, _ => 0
+  refine (hA.simulateState (singleStageSimHandler S) M (fun q s => ?_) S.init).mono fun b => by
+    cases b <;> simp [M]
+  rcases q with gq | pq
+  · simp [singleStageSimHandler, OracleComp.sumHandler, singleStageQueryG, M]
+  · change ProbOracleComp.IsQueryBoundedBy Sum.isRight (M true) (liftHashToAux (S.sim pq s))
+    rw [liftHashToAux, ← OracleComp.substitute_eq_interpret]
+    exact ((ProbOracleComp.IsQueryBoundedBy.of_isQueryBounded (tag := fun _ : HQuery => ())
+      (hS pq s)).simulate (fun x => singleStageQueryAux x) (fun _ b => if b then 1 else 0)
+      (fun _ => by simp [singleStageQueryAux])).mono fun b => by cases b <;> simp [M]
 
 /-! ### Classical Maurer–Renner–Holenstein (2004) single-stage composition theorems -/
 

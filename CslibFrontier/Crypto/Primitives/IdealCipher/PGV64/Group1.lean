@@ -9,13 +9,13 @@ module
 
 public import CslibFrontier.Crypto.Primitives.IdealCipher.PGV64.Basic
 
+import CslibFrontier.Crypto.Game.FailureEvent
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
@@ -340,36 +340,6 @@ private theorem toOuterMeasure_dmHits_answer_le [AddCommGroup B] (σ : B) (q : Q
         omega
       simp [h0]
 
-omit [Fintype B] [DecidableEq B] in
-/-- A size-guarded union bound: if, from a good state of size below `M`, each call turns bad with
-probability at most `ε`, and each call grows the size by at most `1`, then a program making at
-most `n` calls from a good state of size at most `M - n` ends bad with probability at most
-`n · ε`. -/
-private theorem toOuterMeasure_bad_le_of_size {ι S α : Type} {spec : ι → Type}
-    {handler : (q : ι) → StateT S PMF (spec q)} {bad : S → Prop} (size : S → ℕ) (M : ℕ)
-    (ε : ℝ≥0∞)
-    (hstep : ∀ q s, ¬bad s → size s < M → (handler q s).toOuterMeasure {x | bad x.2} ≤ ε)
-    (hgrow : ∀ q s, ∀ x ∈ (handler q s).support, size x.2 ≤ size s + 1)
-    {program : OracleComp spec α} {n : ℕ} (hn : IsQueryBounded program n) {s : S}
-    (hs : ¬bad s) (hsz : size s + n ≤ M) :
-    ((interpret handler program).run s).toOuterMeasure {x | bad x.2} ≤ n * ε := by
-  induction hn generalizing s with
-  | pure a n =>
-    simp only [run_interpret_pure, Probability.PMF.monad_pure_eq_pure,
-      PMF.toOuterMeasure_pure_apply, ite_eq_right (show (a, s) ∉ {x : α × S | bad x.2} from hs)]
-    exact zero_le
-  | liftBind q cont n _ ih =>
-    simp only [interp_norm, Probability.PMF.monad_bind_eq_bind]
-    calc _ ≤ (handler q s).toOuterMeasure {x | bad x.2} + n * ε :=
-          Probability.PMF.toOuterMeasure_bind_le_add _ _ _ _ _ fun y hmem hy =>
-            ih y.1 hy (by have := hgrow q s y hmem; omega)
-      _ ≤ ε + n * ε := by
-          gcongr
-          exact hstep q s hs (by omega)
-      _ = (n + 1 : ℕ) * ε := by
-          push_cast
-          ring
-
 private theorem dmHits_of_mem_support [Add B] [Nonempty B] (σ : B)
     {C : OracleComp (Spec B B) (B × B)} {st₀ st : B → Cache B}
     (h : (true, st) ∈
@@ -398,15 +368,17 @@ private theorem dmPreimageProgram_le [AddCommGroup B] (σ : B) {C : OracleComp (
   refine (Cslib.Probability.PMF.map_apply_le_toOuterMeasure _ Prod.fst true
       fun ⟨b, st⟩ hsupp hb =>
         dmHits_of_mem_support σ ((show b = true from hb) ▸ hsupp)).trans
-    (toOuterMeasure_bad_le_of_size (handler := IdealCipher.answer) (bad := DMHits σ)
-      (fun st : B → Cache B => ∑ k, (st k).length) (Q + 1) _
-      (fun q st hst hsz => toOuterMeasure_dmHits_answer_le σ q st hst
-        (by
-          have := Finset.single_le_sum (fun k _ => Nat.zero_le ((st k).length))
-            (Finset.mem_univ q.1)
-          omega))
-      sum_length_le_of_mem_support_answer (isQueryBounded_dmPreimageProgram σ hC)
-      (not_dmHits_nil σ) (by simp))
+    ((Cslib.Crypto.Game.toOuterMeasure_bad_le_sum_Ico_of_isCostBounded
+      (handler := IdealCipher.answer) (fun _ => 1) (fun _ => True) (DMHits σ)
+      (fun st : B → Cache B => ∑ k, (st k).length) (Q + 1)
+      (fun _ => ((Fintype.card B - Q : ℕ) : ℝ≥0∞)⁻¹) monotoneOn_const
+      (fun q st _ hst hsz => by
+        have := Finset.single_le_sum (fun k _ => Nat.zero_le ((st k).length)) (Finset.mem_univ q.1)
+        simpa only [Nat.Ico_succ_singleton, Finset.sum_singleton] using
+          toOuterMeasure_dmHits_answer_le σ q st hst (by omega))
+      (fun q st _ _ _ x hx _ => ⟨trivial, sum_length_le_of_mem_support_answer q st x hx⟩)
+      (isQueryBounded_dmPreimageProgram σ hC) trivial (not_dmHits_nil σ) (by simp)).trans_eq
+      (by simp))
 
 private theorem div_sub_le_two_mul_div {Q N : ℕ} (h : 2 * (Q + 1) ≤ N) :
     ((Q + 1 : ℕ) : ℝ) * ((N - Q : ℕ) : ℝ)⁻¹ ≤ 2 * (Q + 1 : ℝ) / N := by

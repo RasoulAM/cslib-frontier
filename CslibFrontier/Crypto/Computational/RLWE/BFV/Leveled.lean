@@ -144,16 +144,19 @@ variable {d t m : ℕ}
   | .automorph j, x => galoisAutomorph (auts j).val (auts j).property.1 (x 0)
 
 /-- Homomorphic evaluation: ciphertext addition, `BFV.mul` with relinearization key `rlk`,
-constants as `trivialCt`, and automorphism `j` key-switched with `autk j`. -/
+constants as `trivialCt`, and automorphism `j` key-switched with `autk j`. Every gate output is
+materialized via `RLWE.materializeCiphertext` so evaluating shared DAG subcircuits does not stack
+unmemoized `Fin d` coefficient closures. -/
 @[expose] def ctInterpretation {q : ℕ} (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (rlk : KeySwitchKey d q P.ksLen)
     (autk : Fin m → KeySwitchKey d q P.ksLen) :
     Interpretation (circuitSignature d t m) (Ciphertext d q)
-  | .arith .add, x => x 0 + x 1
-  | .arith .mul, x => BFV.mul t P.b P.ksLen rlk (x 0) (x 1)
-  | .arith (.const msg), _ => trivialCt t (plainLift msg)
+  | .arith .add, x => materializeCiphertext (x 0 + x 1)
+  | .arith .mul, x => materializeCiphertext (BFV.mul t P.b P.ksLen rlk (x 0) (x 1))
+  | .arith (.const msg), _ => materializeCiphertext (trivialCt t (plainLift msg))
   | .automorph j, x =>
-      automorphKeySwitch P.b P.ksLen (auts j).val (auts j).property.1 (autk j) (x 0)
+      materializeCiphertext
+        (automorphKeySwitch P.b P.ksLen (auts j).val (auts j).property.1 (autk j) (x 0))
 
 /-- Worst-case `ℓ_∞` noise bound in `ℕ`: `B₁ + B₂ + q % t` for addition,
 `mulNoise` for multiplication, `0` for constants, and key-switching noise plus `q % t` for
@@ -210,12 +213,16 @@ theorem gate_phase_and_noise_le {q : ℕ} [NeZero t] [NeZero q] (P : LeveledPara
   rcases op with (_ | _ | msg) | j
   · obtain ⟨v₁, hph₁, hv₁⟩ := h 0
     obtain ⟨v₂, hph₂, hv₂⟩ := h 1
+    rw [ctInterpretation, materializeCiphertext_eq]
     exact ⟨_, phase_add_noise_le _ _ _ _ _ v₁ v₂ hph₁ hph₂ hv₁ hv₂⟩
-  · exact mul_phaseRel_le P.b P.ksLen P.kskBd P.secretBd (B 0) (B 1) P.hq_decomp s
+  · rw [ctInterpretation, materializeCiphertext_eq]
+    exact mul_phaseRel_le P.b P.ksLen P.kskBd P.secretBd (B 0) (B 1) P.hq_decomp s
       hkeys.secret_le rlk e_rlk hkeys.rlk_isKSK hkeys.rlk_err_le (h 0) (h 1)
   · refine ⟨0, ?_, fun i => by simp [noiseInterpretation]⟩
-    simp [ctInterpretation, plainInterpretation, arithInterpretation, PhaseRel]
+    simp [ctInterpretation, materializeCiphertext_eq, plainInterpretation, arithInterpretation,
+      PhaseRel]
   · obtain ⟨v, hph, hv⟩ := h 0
+    rw [ctInterpretation, materializeCiphertext_eq]
     exact automorphKeySwitch_phase_and_noise_le P.b P.ksLen P.kskBd _ P.hq_decomp _
       (auts j).property.1 (auts j).property.2 (castPoly s) (autk j) (e_aut j) (hkeys.aut_isKSK j)
       (hkeys.aut_err_le j) _ _ v hph hv
@@ -387,5 +394,28 @@ private example :
   refine ⟨by decide, ?_⟩
   unfold circuitDecodeErrorGame
   simp [h]
+
+/-- Shared 2-gate squaring DAG `((x₀ * x₀) * (x₀ * x₀))` over `d = 2`, `t = 3`, `m = 0`: gate 1
+reads gate 0 on both wires, exercising materialized DAG subcircuit sharing in `ctInterpretation`. -/
+private def squaringDag : Circuit (circuitSignature 2 3 0) 1 1 :=
+  ⟨(Program.empty.gate ⟨CircuitOp.arith .mul, ![Wire.input 0, Wire.input 0]⟩).gate
+    ⟨CircuitOp.arith .mul, ![Wire.gate 0, Wire.gate 0]⟩, fun _ => Wire.gate 1⟩
+
+/-- Evaluating `squaringDag` via materialized `ctInterpretation` at `d = 2`, `t = 3`, `q = 2 ^ 18`
+passes the decryption guard and decrypts to `x₀ ^ 4` (`1 + 2 X` has `(1 + 2 X) ^ 4 = 1`). -/
+private example :
+    let P : LeveledParams (2 ^ 18) := ⟨6, 3, 1, 1, by decide⟩
+    let sq : Negacyclic (ZMod (2 ^ 18)) 2 := castPoly (Negacyclic.ofCoeffs ![1, -1])
+    let rlk : KeySwitchKey 2 (2 ^ 18) 3 :=
+      kskEncrypt 6 sq (sq ^ 2) (fun _ => Negacyclic.ofCoeffs ![5, 7])
+        (fun _ => Negacyclic.ofCoeffs ![1, -1])
+    let inputs : Fin 1 → Negacyclic (ZMod 3) 2 := ![Negacyclic.ofCoeffs ![1, 2]]
+    let cts : Fin 1 → Ciphertext 2 (2 ^ 18) := fun idx =>
+      encrypt 3 sq (Negacyclic.ofCoeffs ![11, 13]) (Negacyclic.ofCoeffs ![1, -1]) (inputs idx)
+    2 * (3 * squaringDag.eval (noiseInterpretation P) (fun _ => 1) 0 + (2 ^ 18 % 3) * (3 - 1)) <
+        2 ^ 18 ∧
+      decrypt 3 sq (squaringDag.eval (ctInterpretation P Fin.elim0 rlk Fin.elim0) cts 0) =
+        squaringDag.eval (plainInterpretation Fin.elim0) inputs 0 := by
+  decide +kernel
 
 end Cslib.Crypto.RLWE.BFV

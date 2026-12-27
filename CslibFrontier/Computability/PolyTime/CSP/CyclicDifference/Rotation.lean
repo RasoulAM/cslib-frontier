@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.PolyTime.CSP.CyclicDifference.Program
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Nullary
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Lifting
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Data.List.GetD
 
 /-!
@@ -166,13 +167,6 @@ theorem sameCycle_polygon_side (r : Graph.RotationSystem (incidenceGraph F))
     · rw [hb] at ho
       rw [← ho, faceNext_polygonDart_true]
       rfl
-  obtain ⟨k, hk⟩ := h.exists_nat_pow_eq
-  have hi (n : ℕ) : ((polygonRotation r).faceNext^[n] d).2 = d.2 := by
-    induction n with
-    | zero => rfl
-    | succ n ih => rw [Function.iterate_succ_apply', hstep, ih]
-  have hh := hi k
-  rw [Equiv.Perm.iterate_eq_pow, hk] at hh
-  exact hh.symm
+  exact Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := Prod.snd) hstep h
 
 end Cslib.Complexity.CSP.CyclicCompiler

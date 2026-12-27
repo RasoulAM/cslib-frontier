@@ -102,6 +102,16 @@ def queried (ρ : PartialAssignment ι) : List ι :=
 
 variable {F} {ρ : PartialAssignment ι}
 
+/-- The first surviving term queries at most the width of the DNF. -/
+theorem length_queried_le {k : ℕ} (hk : ∀ t ∈ F, t.length ≤ k)
+    (ρ : PartialAssignment ι) : (F.queried ρ).length ≤ k := by
+  unfold queried
+  cases ht : F.firstTerm ρ with
+  | none => simp
+  | some t =>
+    refine le_trans ?_ (hk t (List.mem_of_find?_eq_some ht))
+    simpa [Term.freeVars] using List.length_filter_le _ t
+
 theorem free_of_mem_queried {v : ι} (hv : v ∈ F.queried ρ) : ρ v = none := by
   unfold queried at hv
   cases h : F.firstTerm ρ with

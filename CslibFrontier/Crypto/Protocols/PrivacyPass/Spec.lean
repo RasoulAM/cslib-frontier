@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
 public import CslibFrontier.Crypto.Protocols.OPRF.RFC9497.Spec
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 
 /-!
 # RFC 9578 Privacy Pass VOPRF wire format and protocol specification
@@ -180,10 +181,6 @@ private def parseLenPrefixed1 : List Byte → Option (List Byte × List Byte)
       else
         none
   | [] => none
-
-private theorem lenPrefixed1_isSome_iff {bs : List Byte} :
-    (lenPrefixed1 bs).isSome ↔ bs.length < 256 := by
-  simp only [lenPrefixed1, Option.isSome_map, i2osp_isSome_iff, pow_one]
 
 private theorem parseLenPrefixed1_append {bs framed : List Byte}
     (h : lenPrefixed1 bs = some framed) (rest : List Byte) :
@@ -527,44 +524,27 @@ theorem serializeTokenChallenge_isSome_iff {c : TokenChallenge} :
       c.tokenType < 65536 ∧ 1 ≤ c.issuerName.length ∧ c.issuerName.length < 65536 ∧
       (c.redemptionContext.length = 0 ∨ c.redemptionContext.length = 32) ∧
       c.originInfo.length < 65536 := by
-  constructor
-  · intro h
-    obtain ⟨bs, hbs⟩ := Option.isSome_iff_exists.mp h
-    rw [serializeTokenChallenge_eq] at hbs
-    split_ifs at hbs with hbounds
-    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at hbs
-    obtain ⟨tt, htt, iss, hiss, ctx, hctx, orig, horig, _⟩ := hbs
-    exact ⟨by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨tt, htt⟩),
-      hbounds.1,
-      Wire.lenPrefixed_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨iss, hiss⟩),
-      hbounds.2,
-      Wire.lenPrefixed_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨orig, horig⟩)⟩
-  · rintro ⟨htt, hiss1, hiss, hctx, horig⟩
-    have hctx256 : c.redemptionContext.length < 256 := by omega
-    obtain ⟨tt, htt'⟩ := Option.isSome_iff_exists.mp
-      ((i2osp_isSome_iff (len := 2) (n := c.tokenType)).mpr (by simpa using htt))
-    obtain ⟨iss, hiss'⟩ := Option.isSome_iff_exists.mp (Wire.lenPrefixed_isSome_iff.mpr hiss)
-    obtain ⟨ctx, hctx'⟩ := Option.isSome_iff_exists.mp (lenPrefixed1_isSome_iff.mpr hctx256)
-    obtain ⟨orig, horig'⟩ := Option.isSome_iff_exists.mp (Wire.lenPrefixed_isSome_iff.mpr horig)
-    exact Option.isSome_iff_exists.mpr ⟨tt ++ iss ++ ctx ++ orig, by
-      rw [serializeTokenChallenge_eq]
-      simp only [hiss1, hctx, and_self, ↓reduceIte, Option.bind_eq_bind, htt', hiss', hctx', horig',
-        Option.bind_some, Option.pure_def]⟩
+  unfold serializeTokenChallenge
+  split_ifs with hbounds
+  · simp only [Wire.lenPrefixed, Option.isSome_iff_exists, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff, Option.map_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq,
+      and_assoc, exists_and_left, exists_eq_left, exists_eq_left', exists_eq', and_true]
+    omega
+  · simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    omega
 
 /-- Every successful `serializeTokenChallenge c` has exact length
 `7 + c.issuerName.length + c.redemptionContext.length + c.originInfo.length`. -/
 theorem serializeTokenChallenge_length {c : TokenChallenge} {bs : List Byte}
     (h : serializeTokenChallenge c = some bs) :
     bs.length = 7 + c.issuerName.length + c.redemptionContext.length + c.originInfo.length := by
-  rw [serializeTokenChallenge_eq] at h
-  split_ifs at h with hbounds
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff,
-    Option.pure_def, Option.some.injEq] at h
-  obtain ⟨tt, htt, iss, hiss, ctx, hctx, orig, horig, rfl⟩ := h
-  obtain ⟨hdr, hhdr, rfl⟩ := Option.map_eq_some_iff.mp hctx
-  simp only [List.length_append, i2osp_length htt, Wire.lenPrefixed_length hiss,
-    i2osp_length hhdr, Wire.lenPrefixed_length horig]
+  unfold serializeTokenChallenge at h
+  split_ifs at h
+  simp only [Wire.lenPrefixed, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.map_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq, and_assoc, exists_and_left,
+    exists_eq_left, exists_eq_left'] at h
+  rcases h with ⟨_, _, _, _, rfl⟩
+  simp only [List.length_append, FixedBytes.length_toList]
   omega
 
 /-- Exact round-trip parsing for `TokenChallenge`: `parseTokenChallenge` inverts

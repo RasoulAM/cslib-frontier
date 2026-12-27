@@ -34,7 +34,7 @@ public section
 
 namespace Cslib.Complexity.Graph.RotationSystem
 
-open Equiv RotationCertificate Perm.CycleSurgery
+open Equiv RotationCertificate Cslib.ForMathlib.Equiv.Perm.CycleSurgery
 
 private theorem faceNext_reverse {G : Graph} (r : RotationSystem G) (d : Dart G) :
     r.faceNext d.reverse = r.rotate.symm d :=
@@ -56,17 +56,6 @@ private theorem mergeDartEquiv_reverse_vertices {G : Graph} (r : RotationSystem 
     simp only [vertex_mergeDartEquiv, faceNext_reverse_vertex, Function.update_of_ne hd, id_eq]
   exact ⟨unchanged a.reverse (fun he => hsep (he ▸ sameComponent_reverse hG a)),
     unchanged b.reverse hb.symm⟩
-
-private theorem sameCycle_after_join_swap {α : Type} [Finite α] [DecidableEq α]
-    (f : Equiv.Perm α) {x y : α} (hne : x ≠ y) (hsep : ¬f.SameCycle x y) :
-    (Equiv.swap x y * f).SameCycle x y := by
-  let g := Equiv.swap x y * f
-  by_contra hn
-  have joined := (card_orbits_swap_mul f x y hne).2 hsep
-  have undo := (card_orbits_swap_mul g x y hne).2 hn
-  rw [Equiv.swap_mul_self_mul] at undo
-  change Nat.card (Quotient (Perm.SameCycle.setoid g)) + 1 = _ at joined
-  omega
 
 /-- Identify corresponding ends of two nonloop marker edges in different components. The
 first join swaps the clockwise successors immediately preceding the forward marker darts.
@@ -105,7 +94,7 @@ theorem numericalGenusZero_mergeEdgeEnds {G : Graph} (r : RotationSystem G)
   let s := r.mergeVertices h k h₁
   have hs := r.numericalGenusZero_mergeVertices_of_not_sameComponent hG hr h k h₁ hnot
   have hg : (Equiv.swap h k * r.faceNext).SameCycle h k :=
-    sameCycle_after_join_swap r.faceNext (fun he => h₁ (congrArg Dart.vertex he)) differentFaces
+    sameCycle_swap_mul_of_not_sameCycle differentFaces (r.faceNext.injective.mem_periodicPts h)
   have semiconj : Function.Semiconj e ⇑(Equiv.swap h k * r.faceNext) s.faceNext :=
     fun d => (r.faceNext_mergeVertices h k h₁ d).symm
   have cofacial : s.faceNext.SameCycle a' b' := by

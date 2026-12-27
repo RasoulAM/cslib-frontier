@@ -32,16 +32,19 @@ evaluation-key-bearing BGV ([BrakerskiGentryVaikuntanathan2014], [GentryHaleviSm
 triple alongside `CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledINDCPAD`:
 
 1. **Budget-gated leveled BGV scheme** (`LeveledEvalKeys`, `LeveledOp`, `TrackedMeta`,
-   `LeveledCt`, `LeveledLawBounds`, `bgvBudgetOk`, `modSwitchNoiseBound`, `bgvEffMeta`,
-   `bgvEffMsg`, `bgvRawStepMeta`, `bgvStepMeta`, `bgvLeveledKeyGen`, `bgvLeveledEvalPlain`,
-   `bgvLeveledEvalCt`, `bgvLeveledScheme`, `bgvLeveledIdealDecComp`):
+   `LeveledCt`, `LeveledLawBounds`, `bgvBudgetOk`, `modSwitchNoiseBound`, `bgvMinNoiseSteps`,
+   `bgvMinNoiseBd`, `bgvEffMeta`, `bgvEffMsg`, `bgvRawStepMeta`, `bgvStepMeta`, `bgvLeveledKeyGen`,
+   `bgvLeveledEvalPlain`, `bgvLeveledEvalCt`, `bgvDirectEnc`, `bgvMinEncSteps`, `bgvLeveledScheme`,
+   `bgvLeveledIdealDecComp`):
    tracks level `ℓ : Fin (L + 1)` and phase `ℓ_∞` noise budget `noiseBd : ℕ` alongside each
    plaintext and ciphertext, supporting `add`, `sub`, `mulRelin`, `modSwitch`, and `automorph j`
    across all levels `0, …, L` using `t`-scaled relinearization and Galois-automorphism keys
    sampled independently via `RLWE.kskLaw` and `Probability.PMF.pi`. Modulus-switching budgets are
-   computed exactly in `ℕ` via `modSwitchNoiseBound`, and every budget is rejected with `none`
-   whenever `2 * noiseBd ≥ P.q ℓ`, a level/arity mismatch occurs, or `modSwitch` is invoked at
-   level `0`.
+   computed exactly in `ℕ` via `modSwitchNoiseBound` without clamping switched or multiplied tags
+   up to `P.freshBd` (so lower levels `P.q ℓ ≤ 2 * P.freshBd` remain reachable via `modSwitch`),
+   while `bgvEffMeta` normalizes metadata against the per-level reachable minimum `bgvMinNoiseBd`,
+   rejecting with `none` whenever `bgvBudgetOk (P.q L) P.freshBd = false`, `2 * noiseBd ≥ P.q ℓ`,
+   a level/arity mismatch occurs, or `modSwitch` is invoked at level `0`.
 2. **Exact-decryption invariant and zero-slack `IND-CPA^D = IND-CPA` equivalence**
    (`ValidEvalKeys`, `ValidTag`, `ValidPair`, `ValidState`, `validPair_enc`, `validPair_eval`,
    `bgvLeveled_dec_eq_some`, `bgvLeveled_indCPADSmudgingContract`,
@@ -78,17 +81,19 @@ triple alongside `CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledINDCPAD`:
      `autk`) and fresh encryptions to bound `indCPAAdvantage` (including coprimality
      `Nat.Coprime t (P.q ℓ)` for the `BGV` rank-1 scaling reduction).
 * `bgvBudgetOk (P.q L) P.freshBd = true` is not forced on the equivalence theorems: because
-  `P.hq_mono` makes `P.q` nondecreasing, if `2 * P.freshBd ≥ P.q L`, then every `enc` and `eval`
-  returns `none` at every level `0, …, L`, so both games agree identically for arbitrary (even
-  unbounded) secret and error laws. Accordingly, `validPair_enc` and
-  `bgvLeveled_indCPADSmudgingContract` guard `LeveledLawBounds` (or `err_le`/`fresh_phase_le`) by
-  `bgvBudgetOk (P.q L) P.freshBd = true →`, and the three equivalence theorems guard
-  `LeveledLawBounds` by `bgvBudgetOk (P.q L) P.freshBd = true →`. Witness 1 certifies a
+  `bgvEffMeta` checks `bgvBudgetOk (P.q L) P.freshBd`, if `2 * P.freshBd ≥ P.q L`, then every
+  `enc` and `eval` returns `none` at every level `0, …, L`, so both games agree identically for
+  arbitrary (even unbounded) secret and error laws. Accordingly, `validPair_enc` guards its bounds
+  by `bgvBudgetOk (P.q L) P.freshBd = true →`, `bgvLeveled_indCPADSmudgingContract` guards `hfresh`
+  and `herr` by `bgvBudgetOk (P.q L) P.freshBd = true →` (leaving `hs`, `hrlk`, and `haut`
+  unguarded because `ValidState` requires `ValidEvalKeys`), and the three equivalence theorems
+  guard `LeveledLawBounds` by `bgvBudgetOk (P.q L) P.freshBd = true →`. Witness 1 certifies a
   non-degenerate `L = 1` chain (`q 0 = 4093`, `q 1 = 65533`, `t = 3`) exercising `mulRelin`,
   `modSwitch` (shrinking noise `392 → 29`), `add`, and nontrivial `automorph` (`τ_3`); Witness 2
   certifies `indCPADAdvantage = 1` on `bgvUnguardedScheme` with non-constant odd chain
   `q 0 = 17`, `q 1 = 19` and clean fresh decryption; Witness 3 exercises
-  `bgvBudgetOk (P.q L) P.freshBd = false` for arbitrary unbounded laws.
+  `bgvBudgetOk (P.q L) P.freshBd = false` for arbitrary unbounded laws; Witness 4 certifies
+  `modSwitch` and post-switch `add` into a sub-`2 * P.freshBd` level (`q 0 = 31 ≤ 2 * 16`).
 * `BGV.LeveledParams d t L` enforces `2 ≤ t`, positive nondecreasing `P.q ℓ` with
   `P.q ℓ ≡ P.q (ℓ + 1) [MOD t]`, and gadget completeness `P.q ℓ ≤ 2 ^ (P.ksLen ℓ * P.b ℓ)`. No
   positivity premise is required on `d`, `m`, or `L` in Sections 1–4; `bgvAddWrapAttackAdv`
@@ -107,13 +112,17 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BGV.LeveledLawBounds`: per-level `t`-scaled evaluation keys, leveled BGV
   operations, level/budget metadata, metadata-tagged ciphertexts, and support-bound record.
 * `Cslib.Crypto.RLWE.BGV.bgvBudgetOk`, `Cslib.Crypto.RLWE.BGV.modSwitchNoiseBound`,
+  `Cslib.Crypto.RLWE.BGV.bgvMinNoiseSteps`, `Cslib.Crypto.RLWE.BGV.bgvMinNoiseBd`,
   `Cslib.Crypto.RLWE.BGV.bgvEffMeta`, `Cslib.Crypto.RLWE.BGV.bgvEffMsg`,
   `Cslib.Crypto.RLWE.BGV.bgvRawStepMeta`, `Cslib.Crypto.RLWE.BGV.bgvStepMeta`: computable exact
-  decryption guard, integer modulus-switching bound, normalization, and per-operation transition.
+  decryption guard, integer modulus-switching bound, per-level minimum reachable noise budget,
+  normalization, and per-operation transition.
 * `Cslib.Crypto.RLWE.BGV.bgvLeveledKeyGen`, `Cslib.Crypto.RLWE.BGV.bgvLeveledEvalPlain`,
-  `Cslib.Crypto.RLWE.BGV.bgvLeveledEvalCt`, `Cslib.Crypto.RLWE.BGV.bgvLeveledScheme`,
+  `Cslib.Crypto.RLWE.BGV.bgvLeveledEvalCt`, `Cslib.Crypto.RLWE.BGV.bgvDirectEnc`,
+  `Cslib.Crypto.RLWE.BGV.bgvMinEncSteps`, `Cslib.Crypto.RLWE.BGV.bgvLeveledScheme`,
   `Cslib.Crypto.RLWE.BGV.bgvLeveledIdealDecComp`: key generation, budget-gated evaluation,
-  `ApproxHEScheme`, and deterministic plaintext-only decryption simulator.
+  direct and modulus-switched minimum-budget encryption, `ApproxHEScheme`, and deterministic
+  plaintext-only decryption simulator.
 * `Cslib.Crypto.RLWE.BGV.ValidEvalKeys`, `Cslib.Crypto.RLWE.BGV.ValidTag`,
   `Cslib.Crypto.RLWE.BGV.ValidPair`, `Cslib.Crypto.RLWE.BGV.ValidState`: evaluation-key, tag-only,
   ciphertext-message pair, and `IND-CPA^D` state invariants.
@@ -230,18 +239,62 @@ private theorem le_two_mul_modSwitchNoiseBound {d t q q' secretBd B : ℕ} (hq :
     ← Nat.ceilDiv_eq_add_pred_div, Nat.mul_comm (2 * q)]
   exact Nat.le_ceilDiv_mul (by omega)
 
-private theorem level_mono_q {d t L : ℕ} (P : LeveledParams d t L) {ℓ₁ ℓ₂ : ℕ}
-    (hle : ℓ₁ ≤ ℓ₂) (h2 : ℓ₂ ≤ L) : P.q ℓ₁ ≤ P.q ℓ₂ := by
-  induction hle with
-  | refl => exact le_rfl
-  | @step k hk ih => exact (ih (by omega)).trans (P.hq_mono k (by omega))
+private theorem modSwitchNoiseBound_mono {d t q q' secretBd B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) :
+    modSwitchNoiseBound d t q q' secretBd B₁ ≤ modSwitchNoiseBound d t q q' secretBd B₂ :=
+  Nat.div_le_div_right (Nat.add_le_add_right
+    (Nat.add_le_add_right (Nat.mul_le_mul_left (2 * q') hB) _) _)
 
-/-- Normalize metadata `u` to noise budget `max u.noiseBd P.freshBd` and check
-`bgvBudgetOk (P.q u.level.val)`. -/
+private theorem one_le_modSwitchNoiseBound {d t q q' secretBd B : ℕ}
+    (ht : 2 ≤ t) (hq : 0 < q) :
+    1 ≤ modSwitchNoiseBound d t q q' secretBd B := by
+  rw [modSwitchNoiseBound, Nat.le_div_iff_mul_le (by omega), one_mul]
+  have hqt : 2 * q ≤ q * t * (1 + d * secretBd) := by
+    calc 2 * q = q * 2 * 1 := by ring
+      _ ≤ q * t * (1 + d * secretBd) :=
+        Nat.mul_le_mul (Nat.mul_le_mul_left q ht) (by omega)
+  omega
+
+/-- Minimum phase `ℓ_∞` noise budget reachable `k` modulus-switching steps below top level `L`
+(`k ≤ L`, corresponding to modulus level `L - k`). -/
+@[expose] def bgvMinNoiseSteps {d t L : ℕ} (P : LeveledParams d t L) : ℕ → ℕ
+  | 0 => if d = 0 then 0 else P.freshBd
+  | k + 1 =>
+      let topBd := if d = 0 then 0 else P.freshBd
+      let src := L - k
+      let dst := L - (k + 1)
+      let B_src := bgvMinNoiseSteps P k
+      let B_sw := modSwitchNoiseBound d t (P.q src) (P.q dst) P.secretBd B_src
+      if bgvBudgetOk (P.q src) B_src && decide (B_sw < topBd) then B_sw else topBd
+
+/-- Minimum phase `ℓ_∞` noise budget reachable at modulus level `ℓ ∈ Fin (L + 1)` from fresh
+encryptions and iterated modulus switching. -/
+@[expose] def bgvMinNoiseBd {d t L : ℕ} (P : LeveledParams d t L) (ℓ : Fin (L + 1)) : ℕ :=
+  bgvMinNoiseSteps P (L - ℓ.val)
+
+private theorem bgvMinNoiseSteps_eq_zero_of_top_zero {d t L : ℕ} (P : LeveledParams d t L)
+    (htop : (if d = 0 then 0 else P.freshBd) = 0) : ∀ k, bgvMinNoiseSteps P k = 0
+  | 0 => htop
+  | k + 1 => by simp [bgvMinNoiseSteps, htop]
+
+private theorem one_le_bgvMinNoiseSteps {d t L : ℕ} (P : LeveledParams d t L)
+    (hd : d ≠ 0) (hf : 1 ≤ P.freshBd) : ∀ {k : ℕ}, k ≤ L → 1 ≤ bgvMinNoiseSteps P k
+  | 0, _ => by simp [bgvMinNoiseSteps, hd, hf]
+  | k + 1, hk => by
+      simp only [bgvMinNoiseSteps, hd, ↓reduceIte]
+      have hsw := one_le_modSwitchNoiseBound (d := d) (q' := P.q (L - (k + 1)))
+        (secretBd := P.secretBd) (B := bgvMinNoiseSteps P k) P.ht (P.hq_pos (L - k) (by omega))
+      split_ifs
+      · exact hsw
+      · exact hf
+
+/-- Normalize metadata `u` against `bgvMinNoiseBd P u.level` (rejecting all metadata when top-level
+fresh budget fails `bgvBudgetOk (P.q L) P.freshBd`) and check `bgvBudgetOk (P.q u.level.val)`. -/
 @[expose] def bgvEffMeta {d t L : ℕ} (P : LeveledParams d t L) (u : TrackedMeta L) :
     Option (TrackedMeta L) :=
-  let B' := max u.noiseBd P.freshBd
-  if bgvBudgetOk (P.q u.level.val) B' then some ⟨u.level, B'⟩ else none
+  if bgvBudgetOk (P.q L) P.freshBd then
+    let B' := max u.noiseBd (bgvMinNoiseBd P u.level)
+    if bgvBudgetOk (P.q u.level.val) B' then some ⟨u.level, B'⟩ else none
+  else none
 
 /-- Normalize an optional metadata-tagged plaintext via `bgvEffMeta`. -/
 @[expose] def bgvEffMsg {d t L : ℕ} (P : LeveledParams d t L)
@@ -249,8 +302,8 @@ private theorem level_mono_q {d t L : ℕ} (P : LeveledParams d t L) {ℓ₁ ℓ
     Option (TrackedMeta L × Negacyclic (ZMod t) d) :=
   x.bind fun p => (bgvEffMeta P p.1).map (·, p.2)
 
-/-- Raw per-operation metadata transition before decryption-guard checking, flooring `mulRelin` and
-`modSwitch` output budgets at `P.freshBd`. -/
+/-- Raw per-operation metadata transition before decryption-guard checking, tracking exact `ℕ`
+noise bounds without flooring `mulRelin` or `modSwitch` outputs at `P.freshBd`. -/
 @[expose] def bgvRawStepMeta {d t L m : ℕ} (P : LeveledParams d t L)
     (op : LeveledOp m) (us : List (TrackedMeta L)) : Option (TrackedMeta L) :=
   match op, us with
@@ -261,13 +314,13 @@ private theorem level_mono_q {d t L : ℕ} (P : LeveledParams d t L) {ℓ₁ ℓ
         let j := u₁.level.val
         let B := d * u₁.noiseBd * u₂.noiseBd +
           t * P.ksLen j * d * (2 ^ P.b j - 1) * P.kskBd
-        some ⟨u₁.level, max B P.freshBd⟩
+        some ⟨u₁.level, B⟩
       else none
   | .modSwitch, [u] =>
       if h : 0 < u.level.val then
         let ℓ' : Fin (L + 1) := ⟨u.level.val - 1, by omega⟩
         let B := modSwitchNoiseBound d t (P.q u.level.val) (P.q ℓ'.val) P.secretBd u.noiseBd
-        some ⟨ℓ', max B P.freshBd⟩
+        some ⟨ℓ', B⟩
       else none
   | .automorph _, [u] =>
       let j := u.level.val
@@ -283,10 +336,25 @@ level-`0` modulus switching, or decryption-guard overflow. -/
     if bgvBudgetOk (P.q u.level.val) u.noiseBd then some u else none
 
 private theorem bgvEffMeta_eq_self {d t L : ℕ} (P : LeveledParams d t L) {u : TrackedMeta L}
-    (hf : P.freshBd ≤ u.noiseBd) (hok : bgvBudgetOk (P.q u.level.val) u.noiseBd = true) :
+    (htop : bgvBudgetOk (P.q L) P.freshBd = true)
+    (hf : bgvMinNoiseBd P u.level ≤ u.noiseBd)
+    (hok : bgvBudgetOk (P.q u.level.val) u.noiseBd = true) :
     bgvEffMeta P u = some u := by
   cases u with
-  | mk ℓ B => simp [bgvEffMeta, Nat.max_eq_left hf, hok]
+  | mk ℓ B => simp [bgvEffMeta, htop, Nat.max_eq_left hf, hok]
+
+private theorem bgvEffMsg_top_ok {d t L : ℕ} {P : LeveledParams d t L}
+    {x : Option (TrackedMeta L × Negacyclic (ZMod t) d)}
+    {y : TrackedMeta L × Negacyclic (ZMod t) d} (h : bgvEffMsg P x = some y) :
+    bgvBudgetOk (P.q L) P.freshBd = true := by
+  rcases x with _ | ⟨u, _⟩
+  · simp [bgvEffMsg] at h
+  · simp only [bgvEffMsg, Option.bind_some, Option.map_eq_some_iff] at h
+    obtain ⟨u', hu', -⟩ := h
+    unfold bgvEffMeta at hu'
+    by_cases htop : bgvBudgetOk (P.q L) P.freshBd = true
+    · exact htop
+    · simp [htop] at hu'
 
 private theorem bgvStepMeta_some_iff {d t L m : ℕ} (P : LeveledParams d t L)
     {op : LeveledOp m} {us : List (TrackedMeta L)} {u' : TrackedMeta L} :
@@ -302,24 +370,49 @@ private theorem bgvStepMeta_some_iff {d t L m : ℕ} (P : LeveledParams d t L)
   · rintro ⟨hr, hok⟩
     exact ⟨u', hr, by simp [hok]⟩
 
-private theorem freshBd_le_of_bgvRawStep {d t L m : ℕ} (P : LeveledParams d t L)
+private theorem bgvMinNoiseBd_le_of_bgvRawStep {d t L m : ℕ} (P : LeveledParams d t L)
     {op : LeveledOp m} {us : List (TrackedMeta L)} {u' : TrackedMeta L}
-    (hf : ∀ u ∈ us, P.freshBd ≤ u.noiseBd) (hraw : bgvRawStepMeta P op us = some u') :
-    P.freshBd ≤ u'.noiseBd := by
+    (hf : ∀ u ∈ us, bgvMinNoiseBd P u.level ≤ u.noiseBd ∧
+      bgvBudgetOk (P.q u.level.val) u.noiseBd = true)
+    (hraw : bgvRawStepMeta P op us = some u') :
+    bgvMinNoiseBd P u'.level ≤ u'.noiseBd := by
   match op, us with
   | .add, [u₁, _] | .sub, [u₁, _] =>
-    simp only [bgvRawStepMeta] at hraw
-    split_ifs at hraw
-    cases hraw
-    exact (hf u₁ (by simp)).trans (Nat.le_add_right _ _)
-  | .mulRelin, [_, _] | .modSwitch, [_] =>
-    simp only [bgvRawStepMeta] at hraw
-    split_ifs at hraw
-    cases hraw
-    exact le_max_right _ _
+    cases Option.some.inj (Option.ite_none_right_eq_some.mp hraw).2
+    exact (hf u₁ (by simp)).1.trans (Nat.le_add_right _ _)
   | .automorph _, [u₁] =>
     cases hraw
-    exact (hf u₁ (by simp)).trans (Nat.le_add_right _ _)
+    exact (hf u₁ (by simp)).1.trans (Nat.le_add_right _ _)
+  | .mulRelin, [u₁, u₂] =>
+    cases Option.some.inj (Option.ite_none_right_eq_some.mp hraw).2
+    by_cases hz : (if d = 0 then 0 else P.freshBd) = 0
+    · simp [bgvMinNoiseBd, bgvMinNoiseSteps_eq_zero_of_top_zero P hz]
+    · have hd0 : d ≠ 0 := fun hd => hz (by simp [hd])
+      have hf1 : 1 ≤ P.freshBd := Nat.pos_of_ne_zero (by simpa [hd0] using hz)
+      have hu₂ : 1 ≤ d * u₂.noiseBd := Nat.mul_pos (Nat.pos_of_ne_zero hd0)
+        ((one_le_bgvMinNoiseSteps P hd0 hf1 (by omega)).trans (hf u₂ (by simp)).1)
+      have hmul : u₁.noiseBd ≤ d * u₁.noiseBd * u₂.noiseBd := by
+        simpa only [Nat.mul_one, mul_comm d, mul_assoc] using Nat.mul_le_mul_left u₁.noiseBd hu₂
+      exact (hf u₁ (by simp)).1.trans (hmul.trans (Nat.le_add_right _ _))
+  | .modSwitch, [u] =>
+    dsimp only [bgvRawStepMeta] at hraw
+    split_ifs at hraw with hpos
+    cases hraw
+    obtain ⟨hmin_u, hok_u⟩ := hf u (by simp)
+    have := u.level.isLt
+    change bgvMinNoiseSteps P (L - (u.level.val - 1)) ≤ _
+    rw [show L - (u.level.val - 1) = (L - u.level.val) + 1 by omega]
+    dsimp only [bgvMinNoiseSteps]
+    rw [show L - (L - u.level.val) = u.level.val by omega,
+      show L - ((L - u.level.val) + 1) = u.level.val - 1 by omega, ← bgvMinNoiseBd]
+    rw [bgvBudgetOk_of_le le_rfl hmin_u hok_u, Bool.true_and]
+    refine (?_ : _ ≤ modSwitchNoiseBound d t (P.q u.level.val) (P.q (u.level.val - 1))
+        P.secretBd (bgvMinNoiseBd P u.level)).trans (modSwitchNoiseBound_mono hmin_u)
+    by_cases hlt : modSwitchNoiseBound d t (P.q u.level.val) (P.q (u.level.val - 1))
+        P.secretBd (bgvMinNoiseBd P u.level) < if d = 0 then 0 else P.freshBd
+    · simp [hlt]
+    · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
+      omega
 
 /-! ### 2. Budget-Gated Leveled BGV Scheme and Ideal Simulator -/
 
@@ -403,8 +496,36 @@ at every level `ℓ ∈ Fin (L + 1)` via `RLWE.kskLaw` and `Probability.PMF.pi`.
           else none
       | _, _ => none
 
+/-- Direct fresh RLWE encryption at modulus level `ℓ ≤ L` for `bgvLeveledScheme`. -/
+@[expose] noncomputable def bgvDirectEnc {d t L : ℕ} (P : LeveledParams d t L)
+    (errLaw : PMF (Negacyclic ℤ d)) (s : Negacyclic ℤ d) (ℓ : ℕ) (hℓ : ℓ ≤ L)
+    (msg : Negacyclic (ZMod t) d) : PMF (Ciphertext d (P.q ℓ)) :=
+  letI : NeZero (P.q ℓ) := ⟨P.q_ne_zero hℓ⟩
+  (Probability.PMF.uniformOfFintype (Negacyclic (ZMod (P.q ℓ)) d)).bind fun a =>
+    errLaw.map fun e => encrypt t (castPoly s) a e msg
+
+/-- Minimum-budget fresh encryption `k` steps below top level `L` (`k ≤ L`), modulus-switching
+from `k` to `k + 1` whenever `bgvMinNoiseSteps P (k + 1)` steps down via `modSwitchNoiseBound`. -/
+@[expose] noncomputable def bgvMinEncSteps {d t L : ℕ} (P : LeveledParams d t L)
+    (errLaw : PMF (Negacyclic ℤ d)) (s : Negacyclic ℤ d)
+    (msg : Negacyclic (ZMod t) d) : (k : ℕ) → (hk : k ≤ L) → PMF (Ciphertext d (P.q (L - k)))
+  | 0, _ => bgvDirectEnc P errLaw s (L - 0) (Nat.sub_le L 0) msg
+  | k + 1, _ =>
+      let topBd := if d = 0 then 0 else P.freshBd
+      let src := L - k
+      let dst := L - (k + 1)
+      let B_src := bgvMinNoiseSteps P k
+      let B_sw := modSwitchNoiseBound d t (P.q src) (P.q dst) P.secretBd B_src
+      if bgvBudgetOk (P.q src) B_src && decide (B_sw < topBd) then
+        (bgvMinEncSteps P errLaw s msg k (by omega)).map fun ct =>
+          materializeCiphertext (BGV.modSwitch t (P.q src) (P.q dst) ct)
+      else
+        bgvDirectEnc P errLaw s dst (by omega) msg
+
 /-- Budget-gated leveled BGV `ApproxHEScheme` with deterministic exact decryption (`BGV.decrypt`)
-and symmetric-key uniform-mask encryption (`PK` holds only `rlk` and `autk`). -/
+and symmetric-key uniform-mask encryption (`PK` holds only `rlk` and `autk`). Fresh budgets
+`P.freshBd ≤ u'.noiseBd` encrypt directly at `u'.level`, while sub-fresh reachable budgets
+modulus-switch down from a fresh encryption along `bgvMinEncSteps`. -/
 @[expose] noncomputable def bgvLeveledScheme {d t L m : ℕ} (P : LeveledParams d t L)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
     (secretLaw errLaw rlkErrLaw : PMF (Negacyclic ℤ d))
@@ -420,10 +541,15 @@ and symmetric-key uniform-mask encryption (`PK` holds only `rlk` and `autk`). -/
         match bgvEffMeta P u with
         | none => PMF.pure none
         | some u' =>
-            letI : NeZero (P.q u'.level.val) :=
-              ⟨P.q_ne_zero (Nat.lt_succ_iff.mp u'.level.isLt)⟩
-            (Probability.PMF.uniformOfFintype (Negacyclic (ZMod (P.q u'.level.val)) d)).bind
-              fun a => errLaw.map fun e => some ⟨u', encrypt t (castPoly s) a e msg⟩
+            if P.freshBd ≤ u'.noiseBd then
+              (bgvDirectEnc P errLaw s u'.level.val (Nat.lt_succ_iff.mp u'.level.isLt) msg).map
+                fun ct => some ⟨u', ct⟩
+            else
+              have hsub : L - (L - u'.level.val) = u'.level.val := by
+                have := u'.level.isLt
+                omega
+              (bgvMinEncSteps P errLaw s msg (L - u'.level.val) (Nat.sub_le L _)).map
+                fun ct => some ⟨u', hsub ▸ ct⟩
   evalPlain := bgvLeveledEvalPlain P auts
   evalCt := bgvLeveledEvalCt P auts
   dec s ct :=
@@ -462,7 +588,8 @@ and symmetric-key uniform-mask encryption (`PK` holds only `rlk` and `autk`). -/
   match bgvEffMsg P x, ct with
   | none, none => True
   | some (u, _), some lc =>
-      lc.info = u ∧ P.freshBd ≤ u.noiseBd ∧ bgvBudgetOk (P.q u.level.val) u.noiseBd = true
+      lc.info = u ∧ bgvMinNoiseBd P u.level ≤ u.noiseBd ∧
+        bgvBudgetOk (P.q u.level.val) u.noiseBd = true
   | _, _ => False
 
 /-- Tracked phase invariant extending `ValidTag` with an `ℓ_∞`-bounded BGV integer phase witness. -/
@@ -541,23 +668,109 @@ private theorem validTag_enc {d t L m : ℕ} (P : LeveledParams d t L)
       exact hct ▸ by simp [ValidTag, bgvEffMsg, heff]
     | some u' =>
       simp only [heff] at hct
-      supp_cases hct with ⟨_, _, _, rfl⟩
       have h' := heff
       simp only [bgvEffMeta] at h'
-      split_ifs at h' with hok
+      split_ifs at h' with htop hok
       cases h'
-      simp [ValidTag, bgvEffMsg, heff, hok]
+      split_ifs at hct <;>
+      · supp_cases hct with ⟨_, _, rfl⟩
+        simp [ValidTag, bgvEffMsg, heff, hok]
 
-/-- Fresh encryption preserves `ValidPair` whenever `errLaw` satisfies `freshErrBd` and
-`t / 2 + t * freshErrBd ≤ P.freshBd` under `bgvBudgetOk (P.q L) P.freshBd = true`. -/
+private theorem bgvDirectEnc_phase {d t L freshErrBd : ℕ} (P : LeveledParams d t L)
+    {errLaw : PMF (Negacyclic ℤ d)}
+    (hfresh : t / 2 + t * freshErrBd ≤ P.freshBd)
+    (herr : ∀ e ∈ errLaw.support, ∀ i : Fin d, |e.coeffs i| ≤ (freshErrBd : ℤ))
+    (s : Negacyclic ℤ d) {ℓ : ℕ} (hℓ : ℓ ≤ L) (msg : Negacyclic (ZMod t) d)
+    {ct : Ciphertext d (P.q ℓ)} (hct : ct ∈ (bgvDirectEnc P errLaw s ℓ hℓ msg).support) :
+    ∃ v : Negacyclic ℤ d,
+      ct.phase (castPoly (q := P.q ℓ) s) = castPoly v ∧
+      castPoly (q := t) v = msg ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ ((if d = 0 then 0 else P.freshBd : ℕ) : ℤ) := by
+  let : NeZero t := ⟨by
+    have := P.ht
+    omega⟩
+  unfold bgvDirectEnc at hct
+  supp_cases hct with ⟨a, e, he, rfl⟩
+  refine ⟨centerLiftPoly msg + (t : ℤ) • e, phase_encrypt t _ a e msg,
+    by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero], fun i => ?_⟩
+  by_cases hd0 : d = 0
+  · subst hd0
+    exact i.elim0
+  · simp only [hd0, ↓reduceIte]
+    exact (abs_encrypt_phase_le msg (herr e he) i).trans (by exact_mod_cast hfresh)
+
+private theorem modSwitch_phase_le_bound {d t q q' secretBd B : ℕ} (ht : 0 < t) (hq : 0 < q)
+    (hmod : q' ≡ q [MOD t]) {s : Negacyclic ℤ d} (hs : ∀ i : Fin d, |s.coeffs i| ≤ (secretBd : ℤ))
+    (ct : Ciphertext d q) (v : Negacyclic ℤ d) (msg : Negacyclic (ZMod t) d)
+    (hph : ct.phase (castPoly (q := q) s) = castPoly v) (hm : castPoly (q := t) v = msg)
+    (hv : ∀ i : Fin d, |v.coeffs i| ≤ (B : ℤ)) :
+    ∃ v' : Negacyclic ℤ d,
+      (BGV.modSwitch t q q' ct).phase (castPoly (q := q') s) = castPoly v' ∧
+      castPoly (q := t) v' = msg ∧
+      ∀ i : Fin d, |v'.coeffs i| ≤ (modSwitchNoiseBound d t q q' secretBd B : ℤ) := by
+  obtain ⟨v', hph', hcast', hint⟩ := modSwitch_phase_and_noise_int ht hq hmod s hs ct v hph
+  refine ⟨v', hph', hcast'.trans hm, fun i => ?_⟩
+  have hv_bd : 2 * (q' : ℤ) * |v.coeffs i| ≤ 2 * (q' : ℤ) * (B : ℤ) :=
+    mul_le_mul_of_nonneg_left (hv i) (by positivity)
+  have hnum : (2 * (q' : ℤ) * (B : ℤ) + (q : ℤ) * (t : ℤ) * (1 + (d : ℤ) * (secretBd : ℤ))) ≤
+      2 * (q : ℤ) * (modSwitchNoiseBound d t q q' secretBd B : ℤ) := by
+    exact_mod_cast le_two_mul_modSwitchNoiseBound (d := d) (t := t) (q := q) (q' := q')
+      (secretBd := secretBd) (B := B) hq
+  have hle : 2 * (q : ℤ) * |v'.coeffs i| ≤
+      2 * (q : ℤ) * (modSwitchNoiseBound d t q q' secretBd B : ℤ) := by linarith [hint i]
+  exact le_of_mul_le_mul_left hle (by positivity)
+
+private theorem bgvMinEncSteps_phase {d t L freshErrBd : ℕ} (P : LeveledParams d t L)
+    {errLaw : PMF (Negacyclic ℤ d)} {s : Negacyclic ℤ d}
+    (hfresh : t / 2 + t * freshErrBd ≤ P.freshBd)
+    (hs : ∀ i : Fin d, |s.coeffs i| ≤ (P.secretBd : ℤ))
+    (herr : ∀ e ∈ errLaw.support, ∀ i : Fin d, |e.coeffs i| ≤ (freshErrBd : ℤ))
+    (msg : Negacyclic (ZMod t) d) :
+    ∀ (k : ℕ) (hk : k ≤ L) {ct : Ciphertext d (P.q (L - k))},
+      ct ∈ (bgvMinEncSteps P errLaw s msg k hk).support →
+      ∃ v : Negacyclic ℤ d,
+        ct.phase (castPoly (q := P.q (L - k)) s) = castPoly v ∧
+        castPoly (q := t) v = msg ∧
+        ∀ i : Fin d, |v.coeffs i| ≤ (bgvMinNoiseSteps P k : ℤ)
+  | 0, _, _, hct => bgvDirectEnc_phase P hfresh herr s (Nat.sub_le L 0) msg hct
+  | k + 1, hk, _, hct => by
+      dsimp only [bgvMinEncSteps, bgvMinNoiseSteps] at hct ⊢
+      by_cases hsw : (bgvBudgetOk (P.q (L - k)) (bgvMinNoiseSteps P k) &&
+          decide (modSwitchNoiseBound d t (P.q (L - k)) (P.q (L - (k + 1))) P.secretBd
+            (bgvMinNoiseSteps P k) < if d = 0 then 0 else P.freshBd)) = true
+      · simp only [hsw, ↓reduceIte] at hct ⊢
+        supp_cases hct with ⟨ct_src, hsrc_mem, rfl⟩
+        rw [materializeCiphertext_eq]
+        obtain ⟨v_src, hph, hm, hv⟩ := bgvMinEncSteps_phase P hfresh hs herr msg k (by omega)
+          hsrc_mem
+        have hmod : P.q (L - (k + 1)) ≡ P.q (L - k) [MOD t] := by
+          simpa only [show L - (k + 1) + 1 = L - k by omega] using P.hq_mod (L - (k + 1)) (by omega)
+        exact modSwitch_phase_le_bound (by have := P.ht; omega) (P.hq_pos (L - k) (by omega))
+          hmod hs ct_src v_src msg hph hm hv
+      · simp only [Bool.not_eq_true] at hsw
+        simp only [hsw, Bool.false_eq_true, ↓reduceIte] at hct ⊢
+        exact bgvDirectEnc_phase P hfresh herr s (by omega) msg hct
+
+private theorem cast_nat_ct_phase {d : ℕ} {q : ℕ → ℕ} {a b : ℕ} (h : a = b)
+    (s : Negacyclic ℤ d) (ct : Ciphertext d (q a)) (v : Negacyclic ℤ d)
+    (hph : ct.phase (castPoly (q := q a) s) = castPoly v) :
+    (h ▸ ct).phase (castPoly (q := q b) s) = castPoly v := by
+  subst h
+  exact hph
+
+/-- Fresh encryption preserves `ValidPair` whenever `s` and `errLaw` satisfy `P.secretBd` and
+`freshErrBd` with `t / 2 + t * freshErrBd ≤ P.freshBd` under
+`bgvBudgetOk (P.q L) P.freshBd = true`. -/
 theorem validPair_enc {d t L m freshErrBd : ℕ} (P : LeveledParams d t L)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
     {secretLaw errLaw rlkErrLaw : PMF (Negacyclic ℤ d)}
     {autErrLaw : Fin m → PMF (Negacyclic ℤ d)}
     (hfresh : bgvBudgetOk (P.q L) P.freshBd = true → t / 2 + t * freshErrBd ≤ P.freshBd)
+    {s : Negacyclic ℤ d}
+    (hs : bgvBudgetOk (P.q L) P.freshBd = true → ∀ i : Fin d, |s.coeffs i| ≤ (P.secretBd : ℤ))
     (herr : bgvBudgetOk (P.q L) P.freshBd = true →
       ∀ e ∈ errLaw.support, ∀ i : Fin d, |e.coeffs i| ≤ (freshErrBd : ℤ))
-    (pk : LeveledEvalKeys d L P.q P.ksLen m) (s : Negacyclic ℤ d)
+    (pk : LeveledEvalKeys d L P.q P.ksLen m)
     (x : Option (TrackedMeta L × Negacyclic (ZMod t) d)) {ct : Option (LeveledCt d L P.q)}
     (hct : ct ∈ ((bgvLeveledScheme P auts secretLaw errLaw rlkErrLaw autErrLaw).enc
       pk s x).support) : ValidPair P s x ct := by
@@ -570,22 +783,26 @@ theorem validPair_enc {d t L m freshErrBd : ℕ} (P : LeveledParams d t L)
     | none => simp [bgvEffMsg, heff]
     | some u' =>
       simp only [heff] at hct
-      supp_cases hct with ⟨a, e, he, rfl⟩
       have h' := heff
       simp only [bgvEffMeta] at h'
-      split_ifs at h' with hok
+      split_ifs at h' with htop hok
       cases h'
-      have htop : bgvBudgetOk (P.q L) P.freshBd = true :=
-        bgvBudgetOk_of_le (level_mono_q P (Nat.lt_succ_iff.mp u.level.isLt) le_rfl)
-          (le_max_right _ _) hok
-      let : NeZero t := ⟨by
-        have := P.ht
-        omega⟩
       simp only [bgvEffMsg, Option.bind_some, heff, Option.map_some]
-      exact ⟨centerLiftPoly msg + (t : ℤ) • e, phase_encrypt t _ a e msg,
-        by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero], fun i =>
-          (abs_encrypt_phase_le msg (herr htop e he) i).trans
-            (by exact_mod_cast (hfresh htop).trans (le_max_right u.noiseBd P.freshBd))⟩
+      split_ifs at hct with hfb
+      · supp_cases hct with ⟨c, hc, rfl⟩
+        obtain ⟨v, hph, hm, hv⟩ := bgvDirectEnc_phase P (hfresh htop) (herr htop) s _ msg hc
+        refine ⟨v, hph, hm, fun i => (hv i).trans ?_⟩
+        have htop_le : (if d = 0 then 0 else P.freshBd) ≤ P.freshBd := by
+          split_ifs <;> omega
+        exact_mod_cast htop_le.trans hfb
+      · supp_cases hct with ⟨c, hc, rfl⟩
+        have hsub : L - (L - u.level.val) = u.level.val := by
+          have := u.level.isLt
+          omega
+        obtain ⟨v, hph, hm, hv⟩ := bgvMinEncSteps_phase P (hfresh htop) (hs htop) (herr htop)
+          msg (L - u.level.val) (Nat.sub_le L _) hc
+        exact ⟨v, cast_nat_ct_phase hsub s c v hph, hm, fun i => (hv i).trans
+          (by exact_mod_cast le_max_right u.noiseBd (bgvMinNoiseBd P u.level))⟩
 
 private theorem cast_ct_phase {d L : ℕ} {q : ℕ → ℕ} {ℓ₁ ℓ₂ : Fin (L + 1)} (h : ℓ₁ = ℓ₂)
     (s : Negacyclic ℤ d) (ct : Ciphertext d (q ℓ₁.val)) (v : Negacyclic ℤ d)
@@ -600,7 +817,10 @@ private theorem mapM_pair_align {d t L : ℕ} (P : LeveledParams d t L) (s : Neg
     (hpair : List.Forall₂ (ValidPair P s) xs cs) :
     (xs.mapM (bgvEffMsg P) = none ∧ cs.mapM id = none) ∨
     ∃ ys ds, xs.mapM (bgvEffMsg P) = some ys ∧ cs.mapM id = some ds ∧
-      List.Forall₂ (fun y lc => lc.info = y.1 ∧ P.freshBd ≤ y.1.noiseBd ∧
+      List.Forall₂ (fun y lc => lc.info = y.1 ∧
+        bgvBudgetOk (P.q L) P.freshBd = true ∧
+        bgvMinNoiseBd P y.1.level ≤ y.1.noiseBd ∧
+        bgvBudgetOk (P.q y.1.level.val) y.1.noiseBd = true ∧
         ∃ v : Negacyclic ℤ d,
           lc.ct.phase (castPoly (q := P.q lc.info.level.val) s) = castPoly v ∧
           castPoly (q := t) v = y.2 ∧ ∀ i : Fin d, |v.coeffs i| ≤ (lc.info.noiseBd : ℤ))
@@ -613,22 +833,23 @@ private theorem mapM_pair_align {d t L : ℕ} (P : LeveledParams d t L) (s : Neg
     · exact absurd ht.1 (by simp [ValidTag, hx])
     · exact absurd ht.1 (by simp [ValidTag, hx])
     · rcases ht with ⟨ht1, ht2⟩
-      simp only [ValidTag, hx] at ht1
-      simp only [hx] at ht2
+      simp only [ValidTag, hx] at ht1 ht2
       rcases ih with ⟨hxs, hcs⟩ | ⟨ys, ds, hys, hds, hrel⟩
       · exact Or.inl ⟨by simp [List.mapM_cons, hx, hxs], by simp [List.mapM_cons, hcs]⟩
       · exact Or.inr ⟨y :: ys, lc :: ds, by simp [List.mapM_cons, hx, hys],
-          by simp [List.mapM_cons, hds], .cons ⟨ht1.1, ht1.2.1, ht2⟩ hrel⟩
+          by simp [List.mapM_cons, hds],
+          .cons ⟨ht1.1, bgvEffMsg_top_ok hx, ht1.2.1, ht1.2.2, ht2⟩ hrel⟩
 
 private theorem validPair_of_phase {d t L : ℕ} (P : LeveledParams d t L) (s : Negacyclic ℤ d)
     {u' : TrackedMeta L} {mOut : Negacyclic (ZMod t) d} {c : Ciphertext d (P.q u'.level.val)}
-    {v : Negacyclic ℤ d} (hf : P.freshBd ≤ u'.noiseBd)
+    {v : Negacyclic ℤ d} (htop : bgvBudgetOk (P.q L) P.freshBd = true)
+    (hf : bgvMinNoiseBd P u'.level ≤ u'.noiseBd)
     (hok : bgvBudgetOk (P.q u'.level.val) u'.noiseBd = true)
     (hph : c.phase (castPoly s) = castPoly v) (hm : castPoly (q := t) v = mOut)
     (hv : ∀ i : Fin d, |v.coeffs i| ≤ (u'.noiseBd : ℤ)) :
     ValidPair P s (some (u', mOut)) (some ⟨u', materializeCiphertext c⟩) := by
   have heff : bgvEffMsg P (some (u', mOut)) = some (u', mOut) := by
-    simp [bgvEffMsg, bgvEffMeta_eq_self P hf hok]
+    simp [bgvEffMsg, bgvEffMeta_eq_self P htop hf hok]
   refine ⟨by simp [ValidTag, heff, hf, hok], ?_⟩
   simp only [heff, materializeCiphertext_eq]
   exact ⟨v, hph, hm, hv⟩
@@ -647,40 +868,26 @@ private theorem validPair_eval_modSwitch {d t L : ℕ} (P : LeveledParams d t L)
     (hr : lc.info = p.1) (hpos : 0 < p.1.level.val) {v : Negacyclic ℤ d}
     (hp : lc.ct.phase (castPoly (q := P.q lc.info.level.val) s) = castPoly v)
     (hm : castPoly (q := t) v = p.2) (hb : ∀ i : Fin d, |v.coeffs i| ≤ (lc.info.noiseBd : ℤ))
-    {B : ℕ} (hB : B = max (modSwitchNoiseBound d t (P.q p.1.level.val)
-      (P.q (p.1.level.val - 1)) P.secretBd p.1.noiseBd) P.freshBd)
-    (hf : P.freshBd ≤ B) (hok : bgvBudgetOk (P.q (p.1.level.val - 1)) B = true) :
+    {B : ℕ} (hB : B = modSwitchNoiseBound d t (P.q p.1.level.val)
+      (P.q (p.1.level.val - 1)) P.secretBd p.1.noiseBd)
+    (htop : bgvBudgetOk (P.q L) P.freshBd = true)
+    (hf : bgvMinNoiseBd P ⟨p.1.level.val - 1, by omega⟩ ≤ B)
+    (hok : bgvBudgetOk (P.q (p.1.level.val - 1)) B = true) :
     ValidPair P s (some (⟨⟨p.1.level.val - 1, by omega⟩, B⟩, p.2))
       (some ⟨⟨⟨p.1.level.val - 1, by omega⟩, B⟩, materializeCiphertext
         (BGV.modSwitch t (P.q lc.info.level.val) (P.q (p.1.level.val - 1)) lc.ct)⟩) := by
   have hℓ : lc.info.level.val = p.1.level.val := congrArg Fin.val (congrArg TrackedMeta.level hr)
   have hmod : P.q (p.1.level.val - 1) ≡ P.q lc.info.level.val [MOD t] := by
-    have hstep := P.hq_mod (p.1.level.val - 1) (by have := p.1.level.isLt; omega)
-    rw [Nat.sub_add_cancel hpos] at hstep
-    rwa [hℓ]
-  have hqpos : 0 < P.q lc.info.level.val := P.hq_pos _ (Nat.lt_succ_iff.mp lc.info.level.isLt)
-  have hqpos' : 0 < P.q p.1.level.val := hℓ ▸ hqpos
-  obtain ⟨v', hph', hcast', hint⟩ :=
-    modSwitch_phase_and_noise_int (t := t) (by have := P.ht; omega) hqpos hmod s hs lc.ct v hp
-  refine validPair_of_phase P s (u' := ⟨⟨p.1.level.val - 1, by omega⟩, B⟩) hf hok hph'
-    (hcast'.trans hm) fun i => ?_
-  set M := modSwitchNoiseBound d t (P.q p.1.level.val)
-    (P.q (p.1.level.val - 1)) P.secretBd p.1.noiseBd
-  have hnb : lc.info.noiseBd = p.1.noiseBd := congrArg TrackedMeta.noiseBd hr
-  have hv_bd : 2 * (P.q (p.1.level.val - 1) : ℤ) * |v.coeffs i| ≤
-      2 * (P.q (p.1.level.val - 1) : ℤ) * (p.1.noiseBd : ℤ) :=
-    mul_le_mul_of_nonneg_left (by simpa only [hnb] using hb i) (by positivity)
-  have hnum : (2 * (P.q (p.1.level.val - 1) : ℤ) * (p.1.noiseBd : ℤ) +
-      (P.q p.1.level.val : ℤ) * (t : ℤ) * (1 + (d : ℤ) * (P.secretBd : ℤ))) ≤
-      2 * (P.q p.1.level.val : ℤ) * (M : ℤ) := by
-    exact_mod_cast le_two_mul_modSwitchNoiseBound (d := d) (t := t)
-      (q := P.q p.1.level.val) (q' := P.q (p.1.level.val - 1))
-      (secretBd := P.secretBd) (B := p.1.noiseBd) hqpos'
-  have hle : 2 * (P.q p.1.level.val : ℤ) * |v'.coeffs i| ≤
-      2 * (P.q p.1.level.val : ℤ) * (M : ℤ) := by linarith [hℓ ▸ hint i]
-  exact (le_of_mul_le_mul_left hle (by positivity)).trans (by
-    rw [hB]
-    exact_mod_cast le_max_left M P.freshBd)
+    simpa only [Nat.sub_add_cancel hpos, hℓ] using
+      P.hq_mod (p.1.level.val - 1) (by have := p.1.level.isLt; omega)
+  obtain ⟨v', hph', hm', hv'⟩ := modSwitch_phase_le_bound (by have := P.ht; omega)
+    (P.hq_pos _ (Nat.lt_succ_iff.mp lc.info.level.isLt)) hmod hs lc.ct v p.2 hp hm
+    (by simpa only [congrArg TrackedMeta.noiseBd hr] using hb)
+  exact validPair_of_phase P s (u' := ⟨⟨p.1.level.val - 1, by omega⟩, B⟩) htop hf hok hph' hm'
+    (fun i => by
+      dsimp only
+      rw [hB]
+      simpa only [hℓ] using hv' i)
 
 private theorem validPair_eval_bin {d t L : ℕ} (P : LeveledParams d t L) (s : Negacyclic ℤ d)
     {p₁ p₂ : TrackedMeta L × Negacyclic (ZMod t) d} {lc₁ lc₂ : LeveledCt d L P.q}
@@ -692,7 +899,9 @@ private theorem validPair_eval_bin {d t L : ℕ} (P : LeveledParams d t L) (s : 
     (hp₂ : lc₂.ct.phase (castPoly (q := P.q lc₂.info.level.val) s) = castPoly v₂)
     (hb₁ : ∀ i : Fin d, |v₁.coeffs i| ≤ (lc₁.info.noiseBd : ℤ))
     (hb₂ : ∀ i : Fin d, |v₂.coeffs i| ≤ (lc₂.info.noiseBd : ℤ))
-    (hf : P.freshBd ≤ u'.noiseBd) (hok : bgvBudgetOk (P.q u'.level.val) u'.noiseBd = true)
+    (htop : bgvBudgetOk (P.q L) P.freshBd = true)
+    (hf : bgvMinNoiseBd P u'.level ≤ u'.noiseBd)
+    (hok : bgvBudgetOk (P.q u'.level.val) u'.noiseBd = true)
     {mOut : Negacyclic (ZMod t) d}
     {f : ∀ ℓ : Fin (L + 1), Ciphertext d (P.q ℓ.val) → Ciphertext d (P.q ℓ.val) →
       Ciphertext d (P.q ℓ.val)}
@@ -717,7 +926,7 @@ private theorem validPair_eval_bin {d t L : ℕ} (P : LeveledParams d t L) (s : 
     (cast_ct_phase h₁ s _ _ hp₁) (cast_ct_phase h₂ s _ _ hp₂)
     (by simpa only [congrArg TrackedMeta.noiseBd hr₁] using hb₁)
     (by simpa only [congrArg TrackedMeta.noiseBd hr₂] using hb₂)
-  exact validPair_of_phase P s (u' := ⟨p₁.1.level, B⟩) hf hok hph hm hv
+  exact validPair_of_phase P s (u' := ⟨p₁.1.level, B⟩) htop hf hok hph hm hv
 
 /-- Every supported homomorphic operation preserves `ValidPair` under `ValidEvalKeys`. -/
 theorem validPair_eval {d t L m : ℕ} (P : LeveledParams d t L)
@@ -736,18 +945,20 @@ theorem validPair_eval {d t L m : ℕ} (P : LeveledParams d t L)
       ValidPair, ValidTag, bgvEffMsg]
   | some u' =>
     obtain ⟨hraw, hok⟩ := (bgvStepMeta_some_iff P).mp hst
-    have hf := freshBd_le_of_bgvRawStep P (fun u hu => (List.mem_map.mp hu).elim fun _ ⟨hy, heq⟩ =>
-      heq ▸ (hrel.exists_mem_of_mem hy).choose_spec.2.2.1) hraw
+    have hf := bgvMinNoiseBd_le_of_bgvRawStep P
+      (fun u hu => (List.mem_map.mp hu).elim fun _ ⟨hy, heq⟩ =>
+        heq ▸ ⟨(hrel.exists_mem_of_mem hy).choose_spec.2.2.2.1,
+          (hrel.exists_mem_of_mem hy).choose_spec.2.2.2.2.1⟩) hraw
     simp only [bgvLeveledEvalPlain, bgvLeveledEvalCt, hys, hds, hmap, hst,
       Option.bind_some, Option.map_some]
     match ys, ds, hrel with
-    | [p], [lc], .cons ⟨hr, _, v, hp, hm, hb⟩ .nil =>
+    | [p], [lc], .cons ⟨hr, htop, _, _, v, hp, hm, hb⟩ .nil =>
       cases op with
       | modSwitch =>
         simp only [List.map_cons, List.map_nil, bgvRawStepMeta] at hraw
         split_ifs at hraw with hpos
         cases hraw
-        exact validPair_eval_modSwitch P hk.1 hr hpos hp hm hb rfl hf hok
+        exact validPair_eval_modSwitch P hk.1 hr hpos hp hm hb rfl htop hf hok
       | automorph j =>
         cases hraw
         have hℓ : lc.info.level = p.1.level := congrArg TrackedMeta.level hr
@@ -759,32 +970,31 @@ theorem validPair_eval {d t L m : ℕ} (P : LeveledParams d t L)
           (auts j).property.1 (auts j).property.2 (castPoly s) (pk.autk _ j) e_a haut hae
           (hℓ ▸ lc.ct) v p.2 (cast_ct_phase hℓ s _ _ hp) hm
           (by simpa only [congrArg TrackedMeta.noiseBd hr] using hb)
-        exact validPair_of_phase P s hf hok hph' hm' hbd'
+        exact validPair_of_phase P s htop hf hok hph' hm' hbd'
       | add | sub | mulRelin => simp [bgvRawStepMeta] at hraw
-    | [p₁, p₂], [_, _],
-      .cons ⟨hr₁, _, v₁, hp₁, hm₁, hb₁⟩ (.cons ⟨hr₂, _, v₂, hp₂, hm₂, hb₂⟩ .nil) =>
+    | [p₁, p₂], [_, _], .cons ⟨hr₁, htop, _, _, v₁, hp₁, hm₁, hb₁⟩
+        (.cons ⟨hr₂, _, _, _, v₂, hp₂, hm₂, hb₂⟩ .nil) =>
       cases op with
       | add => exact validPair_eval_bin P s (f := fun _ => (· + ·)) hr₁ hr₂ hraw hp₁ hp₂
-                 hb₁ hb₂ hf hok fun _ _ h₁ h₂ b₁ b₂ =>
+                 hb₁ hb₂ htop hf hok fun _ _ h₁ h₂ b₁ b₂ =>
                    ⟨_, add_phase_and_noise_le _ _ _ v₁ v₂ _ _ h₁ h₂ hm₁ hm₂ b₁ b₂⟩
       | sub => exact validPair_eval_bin P s (f := fun _ => (· - ·)) hr₁ hr₂ hraw hp₁ hp₂
-                 hb₁ hb₂ hf hok fun _ _ h₁ h₂ b₁ b₂ => ⟨v₁ - v₂,
+                 hb₁ hb₂ htop hf hok fun _ _ h₁ h₂ b₁ b₂ => ⟨v₁ - v₂,
                    by rw [Ciphertext.phase_sub, h₁, h₂, map_sub], by rw [map_sub, hm₁, hm₂],
                    fun i => by
                      simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
                        (abs_sub _ _).trans (add_le_add (b₁ i) (b₂ i))⟩
       | mulRelin => exact validPair_eval_bin P s
-                        (f := fun ℓ => mulRelin (P.b ℓ.val) (P.ksLen ℓ.val) (pk.rlk ℓ))
-                        hr₁ hr₂ hraw hp₁ hp₂ hb₁ hb₂ hf hok fun _ _ h₁ h₂ b₁ b₂ => by
-                          let : NeZero (P.q p₁.1.level.val) :=
-                            ⟨P.q_ne_zero (Nat.lt_succ_iff.mp p₁.1.level.isLt)⟩
-                          obtain ⟨e_r, hrlk, hre⟩ := hk.2.1 p₁.1.level
-                          obtain ⟨hph, hm, hbd⟩ := mul_phase_and_noise_le (P.b _) (P.ksLen _)
-                            P.kskBd _ _ (P.hq_decomp _ (Nat.lt_succ_iff.mp p₁.1.level.isLt))
-                            (castPoly s) (pk.rlk _) e_r hrlk hre _ _ v₁ v₂ p₁.2 p₂.2 h₁ h₂
-                            hm₁ hm₂ b₁ b₂
-                          exact ⟨_, hph, hm,
-                            fun i => (hbd i).trans (by exact_mod_cast le_max_left _ P.freshBd)⟩
+                      (f := fun ℓ => mulRelin (P.b ℓ.val) (P.ksLen ℓ.val) (pk.rlk ℓ))
+                      hr₁ hr₂ hraw hp₁ hp₂ hb₁ hb₂ htop hf hok fun _ _ h₁ h₂ b₁ b₂ => by
+                        let : NeZero (P.q p₁.1.level.val) :=
+                          ⟨P.q_ne_zero (Nat.lt_succ_iff.mp p₁.1.level.isLt)⟩
+                        obtain ⟨e_r, hrlk, hre⟩ := hk.2.1 p₁.1.level
+                        obtain ⟨hph, hm, hbd⟩ := mul_phase_and_noise_le (P.b _) (P.ksLen _)
+                          P.kskBd _ _ (P.hq_decomp _ (Nat.lt_succ_iff.mp p₁.1.level.isLt))
+                          (castPoly s) (pk.rlk _) e_r hrlk hre _ _ v₁ v₂ p₁.2 p₂.2 h₁ h₂ hm₁ hm₂
+                          b₁ b₂
+                        exact ⟨_, hph, hm, hbd⟩
       | modSwitch | automorph _ => simp [bgvRawStepMeta] at hraw
     | [], [], .nil | _ :: _ :: _ :: _, _ :: _ :: _ :: _, .cons _ (.cons _ (.cons _ _)) =>
       cases op <;> simp [bgvRawStepMeta] at hraw
@@ -828,15 +1038,7 @@ private theorem validPair_all_none_of_top_bad {d t L m : ℕ} (P : LeveledParams
       pk s x).support → ct = none) ∧
     (∀ pk op cs, (∀ c ∈ cs, c = none) → bgvLeveledEvalCt P auts pk op cs = none) := by
   have heff_none : ∀ u : TrackedMeta L, bgvEffMeta P u = none := fun u => by
-    simp only [bgvEffMeta]
-    have hf : bgvBudgetOk (P.q u.level.val) (max u.noiseBd P.freshBd) = false := by
-      cases hok : bgvBudgetOk (P.q u.level.val) (max u.noiseBd P.freshBd) with
-      | false => rfl
-      | true =>
-        have htop := bgvBudgetOk_of_le (level_mono_q P (Nat.lt_succ_iff.mp u.level.isLt) le_rfl)
-          (le_max_right _ _) hok
-        simp [hbad] at htop
-    simp [hf]
+    simp [bgvEffMeta, hbad]
   refine ⟨fun x => by cases x with | none => rfl | some p => simp [bgvEffMsg, heff_none],
     fun pk s x ct hct => by
       dsimp only [bgvLeveledScheme] at hct
@@ -884,7 +1086,8 @@ theorem bgvLeveled_indCPADSmudgingContract {d t L m freshErrBd : ℕ} (P : Level
       ⟨validEvalKeys_of_keyGen P auts hs hrlk haut hkp, fun _ h => by cases h⟩
     enc := fun _ kp _ _ _ _ _ hst hct => ⟨hst.1, fun e he =>
       (List.mem_append.mp he).elim (hst.2 e) fun h =>
-        (List.mem_singleton.mp h) ▸ validPair_enc P auts hfresh herr kp.pk kp.sk _ hct⟩
+        (List.mem_singleton.mp h) ▸ validPair_enc P auts hfresh (fun _ => hst.1.1) herr
+          kp.pk _ hct⟩
     eval := fun b _ _ _ op _ _ hst hmap => ⟨hst.1, fun e he =>
       (List.mem_append.mp he).elim (hst.2 e) fun h => by
         rw [List.mem_singleton.mp h]
@@ -1278,7 +1481,7 @@ private example :
       (fun _ => PMF.pure (Negacyclic.ofCoeffs ![-1, 1])) hpAut
       (by
         rw [hxAut]
-        simp [bgvEffMsg, bgvEffMeta, bgvBudgetOk, witParams])
+        decide)
   exact ⟨by decide, by decide, by decide, by decide, hxMul, hxSw, hxAut, hdec, fun A =>
     indCPADAdvantage_bgvLeveled_eq_indCPAAdvantage witParams witAuts _ _ _ _
       (fun _ => ⟨by decide, fun _ h => (PMF.mem_support_pure_iff _ _).mp h ▸ hs,
@@ -1340,5 +1543,80 @@ private example :
           indCPAAdvantage S (toPassiveAdversary S.evalPlain (bgvLeveledIdealDecComp P) A) :=
   ⟨by decide, fun _ _ _ _ A => indCPADAdvantage_bgvLeveled_eq_indCPAAdvantage (freshErrBd := 0)
     _ _ _ _ _ _ (fun h => absurd h (by decide)) A⟩
+
+private def witSubFreshParams : LeveledParams 2 3 1 where
+  q := fun ℓ => if ℓ = 0 then 31 else 310
+  b := fun _ => 5
+  ksLen := fun _ => 2
+  freshBd := 16
+  kskBd := 1
+  secretBd := 1
+  ht := by decide
+  hq_pos := fun ℓ _ => by by_cases h : ℓ = 0 <;> simp [h]
+  hq_mono := fun ℓ hℓ => by
+    have : ℓ = 0 := by omega
+    subst this
+    decide
+  hq_mod := fun ℓ hℓ => by
+    have : ℓ = 0 := by omega
+    subst this
+    decide
+  hq_decomp := fun ℓ hℓ => by rcases (by omega : ℓ = 0 ∨ ℓ = 1) with rfl | rfl <;> decide
+
+-- Witness 4 (Sub-`2 * P.freshBd` modulus switching and level-`0` addition boundary):
+-- `q 0 = 31 ≤ 2 * 16 = 32`, `q 1 = 310`, `freshBd = 16`, `freshErrBd = 5`. Fresh encryptions at
+-- `uTop = ⟨1, 16⟩` modulus-switch to exact tag `⟨0, 7⟩` (`2 * 7 = 14 < 31`), level-`0` addition
+-- produces `some (⟨0, 14⟩, m₁ + m₂)` (`2 * 14 = 28 < 31`) and decrypts to `some (m₁ + m₂)`, while
+-- direct fresh encryption at `⟨0, 16⟩` (`32 ≥ 31`) and triple addition (`42 ≥ 31`) reject (`none`).
+private example :
+    let P := witSubFreshParams
+    let s : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, -1]
+    let e₀ : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![5, -4]
+    let er : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![-1, 1]
+    let S := bgvLeveledScheme P witAuts (PMF.pure s) (PMF.pure e₀) (PMF.pure er)
+      (fun _ => PMF.pure er)
+    let uTop : TrackedMeta 1 := ⟨Fin.last 1, 16⟩
+    let m₁ : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![1, 2]
+    let m₂ : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![2, 2]
+    let xSw₁ := S.evalPlain .modSwitch [some (uTop, m₁)]
+    let xSw₂ := S.evalPlain .modSwitch [some (uTop, m₂)]
+    let xAdd := S.evalPlain .add [xSw₁, xSw₂]
+    P.q 0 ≤ 2 * P.freshBd ∧
+      xSw₁ = some (⟨0, 7⟩, m₁) ∧
+      xAdd = some (⟨0, 14⟩, m₁ + m₂) ∧
+      S.enc ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, fun _ _ => ⟨fun _ => ⟨0, 0⟩⟩⟩ s
+        (some (⟨0, 16⟩, m₁)) = PMF.pure none ∧
+      S.evalPlain .add [xAdd, xSw₁] = none ∧
+      ∀ kp ∈ S.keyGen.support,
+        ∀ c₁ ∈ (S.enc kp.pk kp.sk (some (uTop, m₁))).support,
+        ∀ c₂ ∈ (S.enc kp.pk kp.sk (some (uTop, m₂))).support,
+          S.dec kp.sk (S.evalCt kp.pk .add
+            [S.evalCt kp.pk .modSwitch [c₁], S.evalCt kp.pk .modSwitch [c₂]]) =
+            PMF.pure (some (m₁ + m₂)) := by
+  intro P s e₀ er S uTop m₁ m₂ xSw₁ xSw₂ xAdd
+  have hs : ∀ i, |s.coeffs i| ≤ (1 : ℤ) := fun i => by fin_cases i <;> decide
+  have he₀ : ∀ i, |e₀.coeffs i| ≤ (5 : ℤ) := fun i => by fin_cases i <;> decide
+  have her : ∀ i, |er.coeffs i| ≤ (1 : ℤ) := fun i => by fin_cases i <;> decide
+  have hxSw₁ : xSw₁ = some (⟨0, 7⟩, m₁) := by decide
+  have hxAdd : xAdd = some (⟨0, 14⟩, m₁ + m₂) := by decide
+  refine ⟨by decide, hxSw₁, hxAdd, ?_, by decide, fun kp hkp c₁ hc₁ c₂ hc₂ => ?_⟩
+  · have hnone : bgvEffMeta P ⟨0, 16⟩ = none := by decide
+    simp [S, bgvLeveledScheme, hnone]
+  · have hk : ValidEvalKeys P witAuts kp.pk kp.sk :=
+      validEvalKeys_of_keyGen P witAuts
+        (fun _ h => (PMF.mem_support_pure_iff _ _).mp h ▸ hs)
+        (fun _ h => (PMF.mem_support_pure_iff _ _).mp h ▸ her)
+        (fun _ _ h => (PMF.mem_support_pure_iff _ _).mp h ▸ her) hkp
+    have hp₁ := validPair_enc P witAuts (freshErrBd := 5) (fun _ => by decide) (fun _ => hk.1)
+      (fun _ _ h => (PMF.mem_support_pure_iff _ _).mp h ▸ he₀) kp.pk _ hc₁
+    have hp₂ := validPair_enc P witAuts (freshErrBd := 5) (fun _ => by decide) (fun _ => hk.1)
+      (fun _ _ h => (PMF.mem_support_pure_iff _ _).mp h ▸ he₀) kp.pk _ hc₂
+    have hpAdd := validPair_eval P witAuts hk .add
+      (.cons (validPair_eval P witAuts hk .modSwitch (.cons hp₁ .nil))
+        (.cons (validPair_eval P witAuts hk .modSwitch (.cons hp₂ .nil)) .nil))
+    exact bgvLeveled_dec_eq_some P witAuts _ _ _ _ hpAdd (by
+      change bgvEffMsg P xAdd = some (⟨0, 14⟩, m₁ + m₂)
+      rw [hxAdd]
+      decide)
 
 end Cslib.Crypto.RLWE.BGV

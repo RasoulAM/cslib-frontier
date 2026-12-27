@@ -11,9 +11,9 @@ public import CslibFrontier.Crypto.Models.Indifferentiability.SingleStage
 
 import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFreeMD
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -275,24 +275,19 @@ private noncomputable def macBaseHandler {H B : Type} [Fintype H] [Nonempty H] [
       (RandomOracle.answer (fun _ => PMF.uniformOfFintype H) q st.roCache).map
         fun (t, rc') => (t, ⟨st.macCache, rc', st.queried⟩)
 
-private noncomputable def macStep1 {H B : Type} [Fintype H] [Nonempty H] [DecidableEq B] (k : B) :
-    (q : List B ⊕ List B) → MacBaseState H B →
-      PMF (SingleStageSpec (fun _ : List B => H) (List B) H q × (MacBaseState H B × Bool))
-  | .inl m, st => (macBaseHandler (.inl m) st).map fun (t, st') => (t, (st', false))
-  | .inr [], st => (macBaseHandler (.inr []) st).map fun (t, st') => (t, (st', false))
-  | .inr (b :: rest), st =>
+private def macHit {B : Type} [DecidableEq B] (k : B) : List B ⊕ List B → Bool
+  | .inl _ => false
+  | .inr q => decide (q.head? = some k)
+
+private noncomputable def macRealHandler {H B : Type} [Fintype H] [Nonempty H] [DecidableEq B]
+    (k : B) : (q : List B ⊕ List B) →
+      StateT (MacBaseState H B) PMF (SingleStageSpec (fun _ : List B => H) (List B) H q)
+  | .inr (b :: rest) => fun st =>
       if b = k then
         (RandomOracle.answer (fun _ => PMF.uniformOfFintype H) rest st.macCache).map
-          fun (t, mc') => (t, (⟨mc', st.roCache, st.queried⟩, true))
-      else
-        (macBaseHandler (.inr (b :: rest)) st).map fun (t, st') => (t, (st', false))
-
-private noncomputable def macStep2 {H B : Type} [Fintype H] [Nonempty H] [DecidableEq B] (k : B) :
-    (q : List B ⊕ List B) → MacBaseState H B →
-      PMF (SingleStageSpec (fun _ : List B => H) (List B) H q × (MacBaseState H B × Bool))
-  | .inl m, st => (macBaseHandler (.inl m) st).map fun (t, st') => (t, (st', false))
-  | .inr q, st =>
-      (macBaseHandler (.inr q) st).map fun (t, st') => (t, (st', decide (q.head? = some k)))
+          fun (t, mc') => (t, ⟨mc', st.roCache, st.queried⟩)
+      else macBaseHandler (.inr (b :: rest)) st
+  | q => macBaseHandler q
 
 private theorem macCombineCache_answer_mac {H B : Type} [Fintype H] [Nonempty H] [DecidableEq B]
     (k : B) (mc rc : RandomOracle.Cache (fun _ : List B => H)) (m : List B) :
@@ -346,7 +341,8 @@ private theorem secretPrefixMac_ideal_eq {H B : Type} [Fintype H] [Nonempty H] [
     (A' : SingleStageAdversary (fun _ : List B => H) (List B) H (MacForgery B H)) :
     singleStageIdealGame secretPrefixMacGame (indiffLazyUniformRO (List B) H) A' =
       (PMF.uniformOfFintype B).bind fun k =>
-        (ProbOracleComp.runWith (withBadFlag (macStep1 k)) A'.run (macInitState, false)).bind
+        (ProbOracleComp.runWith (withLatch (macRealHandler k) fun _ q _ _ => macHit k q)
+          A'.run (macInitState, false)).bind
           fun (forgery, (st, _)) =>
             if forgery.msg ∈ st.queried then PMF.pure false
             else (RandomOracle.answer (fun _ => PMF.uniformOfFintype H)
@@ -367,7 +363,8 @@ private theorem secretPrefixMac_ideal_eq {H B : Type} [Fintype H] [Nonempty H] [
   have hcomb0 : macCombineCache (H := H) k (fun _ => none) (fun _ => none) = fun _ => none := by
     funext q
     rcases q with _ | ⟨_, _⟩ <;> simp [macCombineCache]
-  have hmap := ProbOracleComp.runWith_map_state (withBadFlag (macStep1 k))
+  have hmap := ProbOracleComp.runWith_map_state
+    (withLatch (macRealHandler k) fun _ q _ _ => macHit k q)
     (sumHandler (m := StateT ((secretPrefixMacGame (H := H) (B := B)).State ×
         RandomOracle.Cache (fun _ : List B => H)) PMF)
       (fun gq st => (ProbOracleComp.runWith (RandomOracle.answer (fun _ => PMF.uniformOfFintype H))
@@ -378,30 +375,29 @@ private theorem secretPrefixMac_ideal_eq {H B : Type} [Fintype H] [Nonempty H] [
       (SecretPrefixMacState.mk k st.queried, macCombineCache k st.macCache st.roCache))
     (fun q ⟨st, hit⟩ => by
       rcases q with m | q
-      · simpa only [withBadFlag, macStep1, macBaseHandler, secretPrefixMacGame,
+      · simpa only [withLatch_apply, macRealHandler, macBaseHandler, secretPrefixMacGame,
           OracleComp.sumHandler, StateT.run_bind, StateT.run_pure, ProbOracleComp.runWith_bind,
-          ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, PMF.map_bind, PMF.pure_map,
-          PMF.map_comp, Function.comp_def, Prod.map, id_eq, StateT.run, PMF.map, PMF.bind_bind,
-          PMF.pure_bind] using congrArg
+          ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, StateT.run, pmf_norm,
+          PMF.map] using congrArg
             (PMF.map fun (t, f') => (t, (SecretPrefixMacState.mk k (m :: st.queried), f')))
             (macCombineCache_answer_mac (H := H) k st.macCache st.roCache m)
       · by_cases hq : q.head? = some k
         · rcases q with _ | ⟨b, rest⟩
           · simp at hq
           · obtain rfl : b = k := by simpa using hq
-            simpa only [withBadFlag, macStep1, secretPrefixMacGame, ↓reduceIte,
-              OracleComp.sumHandler, PMF.map_comp, Function.comp_def, Prod.map, id_eq] using
+            simpa only [withLatch_apply, macRealHandler, secretPrefixMacGame, ↓reduceIte,
+              OracleComp.sumHandler, pmf_norm] using
                 congrArg (PMF.map fun (t, f') => (t, (SecretPrefixMacState.mk b st.queried, f')))
                   (macCombineCache_answer_mac (H := H) b st.macCache st.roCache rest)
         · have hro := congrArg (PMF.map fun (t, f') =>
               (t, (SecretPrefixMacState.mk k st.queried, f')))
             (macCombineCache_answer_ro (H := H) k st.macCache st.roCache q hq)
           rcases q with _ | ⟨b, rest⟩
-          · simpa only [withBadFlag, macStep1, macBaseHandler, secretPrefixMacGame,
-              OracleComp.sumHandler, PMF.map_comp, Function.comp_def, Prod.map, id_eq] using hro
+          · simpa only [withLatch_apply, macRealHandler, macBaseHandler, secretPrefixMacGame,
+              OracleComp.sumHandler, pmf_norm] using hro
           · have hbk : b ≠ k := fun h => hq (by simp [h])
-            simpa only [withBadFlag, macStep1, macBaseHandler, secretPrefixMacGame, hbk, ↓reduceIte,
-              OracleComp.sumHandler, PMF.map_comp, Function.comp_def, Prod.map, id_eq] using hro)
+            simpa only [withLatch_apply, macRealHandler, macBaseHandler, secretPrefixMacGame, hbk,
+              ↓reduceIte, OracleComp.sumHandler, pmf_norm] using hro)
     A'.run (macInitState, false)
   simp only [macInitState, hcomb0] at hmap
   rw [← hmap, PMF.bind_map]
@@ -415,9 +411,7 @@ private theorem secretPrefixMac_ideal_eq {H B : Type} [Fintype H] [Nonempty H] [
 
 private def macTranscriptHit {H B : Type} [DecidableEq B] (k : B)
     (tr : Transcript (SingleStageSpec (fun _ : List B => H) (List B) H)) : Bool :=
-  tr.any fun e => match e.1 with
-    | .inl _ => false
-    | .inr q => decide (q.head? = some k)
+  tr.any fun e => macHit k e.1
 
 /-- **Ideal-RO EUF-CMA security of the secret-prefix MAC**: against a lazy random oracle, every
 ideal adversary making at most `qF` direct `F`-queries (and arbitrarily many MAC queries) forges
@@ -435,20 +429,20 @@ theorem succProbability_secretPrefixMacGame_ideal_le {H B : Type}
     rw [secretPrefixMac_ideal_eq]
     let runT := ProbOracleComp.runWith (withTranscript (macBaseHandler (H := H) (B := B)))
       A'.run (macInitState, [])
-    let r2 (k : B) := ProbOracleComp.runWith (withBadFlag (macStep2 (H := H) k)) A'.run
-      (macInitState, false)
+    let r2 (k : B) := ProbOracleComp.runWith
+      (withLatch (macBaseHandler (H := H) (B := B)) fun _ q _ _ => macHit k q)
+      A'.run (macInitState, false)
     refine (Probability.PMF.bind_apply_le_add_const_on_support _
       (g := fun k => (r2 k).map fun (_, (_, hit)) => hit) true fun k _ => ?_).trans
       (add_le_add ?_ le_rfl)
-    · let r1 := ProbOracleComp.runWith (withBadFlag (macStep1 (H := H) k)) A'.run
-        (macInitState, false)
-      have hiub : ProbOracleComp.IdenticalUntilBad
-          (withBadFlag (macStep1 (H := H) k)) (withBadFlag (macStep2 (H := H) k)) FlagBad :=
-        ProbOracleComp.identicalUntilBad_withBadFlag _ _ fun q st a st' => by
-          rcases q with m | (_ | ⟨b, rest⟩)
-          · rfl
-          · simp [macStep1, macStep2]
-          · by_cases hbk : b = k <;> simp [macStep1, macStep2, hbk, PMF.map_apply]
+    · let r1 := ProbOracleComp.runWith
+        (withLatch (macRealHandler (H := H) k) fun _ q _ _ => macHit k q)
+        A'.run (macInitState, false)
+      have hiub := ProbOracleComp.identicalUntilBad_withLatch (macRealHandler (H := H) k)
+        macBaseHandler (fun _ q _ _ => macHit k q) fun q _ _ _ hq => by
+          rcases q with _ | (_ | ⟨b, _⟩) <;> try rfl
+          simp only [macHit, List.head?_cons, decide_eq_false_iff_not, Option.some.injEq] at hq
+          simp only [macRealHandler, hq, ↓reduceIte]
       rw [← PMF.toOuterMeasure_apply_singleton]
       refine (Probability.PMF.toOuterMeasure_bind_le_add r1 _ {x | FlagBad x.2} {true}
         (Fintype.card H : ℝ≥0∞)⁻¹ ?_).trans_eq
@@ -462,19 +456,17 @@ theorem succProbability_secretPrefixMacGame_ideal_le {H B : Type}
       · simp
       · have hnone : macCombineCache k st.macCache st.roCache (k :: forgery.msg) = none := by
           simp only [macCombineCache, ↓reduceIte]
-          refine ProbOracleComp.runWith_invariant (withBadFlag (macStep2 k))
-            (fun s => ∀ m, m ∉ s.1.queried → s.1.macCache m = none)
-            (fun q s h0 x s' hp m' hm' => ?_) A'.run (macInitState, false) (fun _ _ => rfl)
-            forgery (st, hit) hmem2 forgery.msg hq
+          refine ProbOracleComp.runWith_withLatch_invariant macBaseHandler
+            (fun _ q _ _ => macHit k q)
+            (fun s _ => ∀ m, m ∉ s.queried → s.macCache m = none)
+            (fun q s _ h0 _ s' hp m' hm' => ?_) A'.run (fun _ _ => rfl) hmem2 forgery.msg hq
           rcases q with m₀ | q₀
-          · simp only [withBadFlag, macStep2, macBaseHandler, PMF.map_comp, Prod.map,
-              Function.comp_def, id_eq, PMF.mem_support_map_iff, Prod.mk.injEq] at hp
-            obtain ⟨⟨y, mc'⟩, hy, rfl, rfl, rfl⟩ := hp
+          · obtain ⟨⟨_, _⟩, hy, rfl, rfl⟩ := by
+              simpa only [macBaseHandler, PMF.mem_support_map_iff, Prod.mk.injEq] using hp
             simp only [List.mem_cons, not_or] at hm'
             exact RandomOracle.answer_none_of_ne _ hy hm'.1 (h0 m' hm'.2)
-          · simp only [withBadFlag, macStep2, macBaseHandler, PMF.map_comp, Prod.map,
-              Function.comp_def, id_eq, PMF.mem_support_map_iff, Prod.mk.injEq] at hp
-            obtain ⟨⟨y, rc'⟩, -, rfl, rfl, rfl⟩ := hp
+          · obtain ⟨⟨_, _⟩, -, rfl, rfl⟩ := by
+              simpa only [macBaseHandler, PMF.mem_support_map_iff, Prod.mk.injEq] using hp
             exact h0 m' hm'
         rw [PMF.toOuterMeasure_apply_singleton,
           RandomOracle.answer_decide_eq_true (fun _ : List B => PMF.uniformOfFintype H) _ _
@@ -483,15 +475,8 @@ theorem succProbability_secretPrefixMacGame_ideal_le {H B : Type}
     · have hmap (k : B) :
           (r2 k).map (fun (_, (_, hit)) => hit) = runT.map fun (_, (_, tr)) =>
             macTranscriptHit k tr := by
-        have htr := ProbOracleComp.runWith_map_state
-          (withTranscript (macBaseHandler (H := H) (B := B))) (withBadFlag (macStep2 k))
-          (fun (st, tr) => (st, macTranscriptHit k tr))
-          (fun q ⟨st, tr⟩ => by
-            rcases q with m | q <;>
-              simp [withTranscript, withBadFlag, macStep2, macTranscriptHit, PMF.map_comp,
-                Function.comp_def, Bool.or_comm])
-          A'.run (macInitState, [])
-        dsimp only [macTranscriptHit, List.any_nil] at htr
+        have htr := ProbOracleComp.runWith_withTranscript_map_withLatch
+          (macBaseHandler (H := H) (B := B)) (fun q _ => macHit k q) A'.run macInitState []
         rw [show r2 k = _ from htr.symm, PMF.map_comp]
         rfl
       simp_rw [hmap]
@@ -501,7 +486,7 @@ theorem succProbability_secretPrefixMacGame_ideal_le {H B : Type}
         (fun e => match e.1 with | .inl _ => none | .inr q => q.head?)
         (fun e => singleStageCountAux e.1) _ qF (fun k hk => ?_) (fun e _ a he => ?_)
         (ProbOracleComp.transcript_cost_le hA' macBaseHandler hmem)
-      · simp only [Set.mem_ofPred_eq, macTranscriptHit, List.any_eq_true] at hk
+      · simp only [Set.mem_ofPred_eq, macTranscriptHit, macHit, List.any_eq_true] at hk
         obtain ⟨⟨m | q, r⟩, he, hhit⟩ := hk
         · simp at hhit
         · exact ⟨⟨.inr q, r⟩, he, by simpa using hhit⟩
@@ -550,7 +535,7 @@ theorem pr_secretPrefixMacGame_ideal_singleQuery {H B : Type}
     refine Probability.PMF.bind_apply_of_forall _ fun k => ?_
     dsimp only [secretPrefixMacSingleQueryAdversary, singleStageQueryG]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
-    simp only [withBadFlag_false, macStep1, macBaseHandler, macInitState,
+    simp only [withLatch_apply, PMF.monad_map_eq_map, macRealHandler, macBaseHandler, macInitState,
       RandomOracle.answer_of_none (fun _ : List B => PMF.uniformOfFintype H) (fun _ => none)
         [m₁] rfl, ProbOracleComp.runWith_pure, pmf_norm, Function.comp_def]
     refine Probability.PMF.bind_apply_of_forall _ fun v₁ => ?_

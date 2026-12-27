@@ -15,6 +15,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryOrder
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -40,6 +42,19 @@ machine UC [Canetti2020] is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.length_encParty`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.length_encPub`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.length_partyStepInput_le`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.length_setAbortAll_party_le`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.isCostBounded_qPairSub`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.isCostBounded_qAllPeers`: shared encoded-state
+  length bounds and pairwise-subroutine request-cost bounds.
+* `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_dataSlot`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_checkKey_maskSlot`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_checkKey_checkIds`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_view_allAckMask`,
+  `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_view_canDeliverCommit`: shared
+  polynomial-time slot and view helpers.
 * `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_multiHComPairCap`: polynomial-time
   closure of `multiHComPairCap n cap`.
 * `Cslib.Crypto.Protocols.UC.MultiHComProtocolWord.computable_partyStepInput`: polynomial-time
@@ -128,6 +143,109 @@ enc_structure encMultiHComHybridWordState (n : ℕ) : MultiHComHybridWordState n
 noncomputable abbrev subIface (n : ℕ) [NeZero n] : WordInterface (MultiHComSubSpec n) :=
   hetMultiPartyInterface fun _ : Fin (pairCount n) => WordPort.party hcomIn
 
+/-! ### Shared encoded-state length and request-cost bounds -/
+
+/-- Encoded length of `MultiHComPartyWordState n` in terms of its fields. -/
+theorem length_encParty {n : ℕ} (p : MultiHComPartyWordState n) :
+    (encMultiHComPartyWordState n p).length =
+      2 * (encList (encProd encNat encBool) p.localBit).length +
+      2 * (encList (encList encNat) p.openReq).length +
+      2 * (encList encNat p.dataCommitted).length +
+      2 * (encList (encProd (encMaskKey n) encBool) p.mask).length +
+      2 * (encList (encList encNat) p.openSent).length +
+      2 * (encList (encProd (encFinEnum (Fin n)) encNat) p.comDelivered).length +
+      2 * (encList (encProd (encProd (encFinEnum (Fin n)) (encList encNat)) encBool)
+        p.opened).length +
+      (encList (encFinEnum (Fin n)) p.aborted).length + 7 := by
+  enc_len [encMultiHComPartyWordState_apply, encMultiHComPartyWordStateFields]
+
+/-- Encoded length of `MultiHComPubWordState n` in terms of its fields. -/
+theorem length_encPub {n : ℕ} (pub : MultiHComPubWordState n) :
+    (encMultiHComPubWordState n pub).length =
+      2 * (encList (encVerKey n) pub.pubAckMask).length +
+      2 * (encList (encProd (encCheckKey n) encBool) pub.challenge).length +
+      2 * (encList (encProd (encCheckKey n) encBool) pub.response).length +
+      (encList (encVerKey n) pub.pubVer).length + 3 := by
+  enc_len [encMultiHComPubWordState_apply, encMultiHComPubWordStateFields]
+
+/-- One party input step grows the encoded party state linearly in the input length. -/
+theorem length_partyStepInput_le {n : ℕ} [NeZero n] (c : ℕ) (q : Fin n × MultiHComInput n)
+    (p : MultiHComPartyWordState n) :
+    (encMultiHComPartyWordState n (p.stepInput c q.1 q.2).2).length ≤
+      (encMultiHComPartyWordState n p).length +
+        8 * ((multiHComPartyPort n).query q).length + 16 := by
+  rcases q with ⟨i, x⟩; cases x with
+  | commit id b =>
+    have hq := length_commit_le_multiHComPartyPort i id b
+    dsimp only [MultiHComPartyWordState.stepInput]
+    split_ifs <;> [skip; exact (by dsimp only; omega)]
+    rw [length_encParty, length_encParty, encList_cons]; dsimp only; enc_len
+  | openLin ids =>
+    have hq := length_openLin_le_multiHComPartyPort i ids
+    dsimp only [MultiHComPartyWordState.stepInput]
+    split_ifs <;> [skip; exact (by dsimp only; omega)]
+    rw [length_encParty, length_encParty, encList_cons]; dsimp only; enc_len
+  | queryCommit _ _ | queryOpen _ _ =>
+    dsimp only [MultiHComPartyWordState.stepInput]; split_ifs <;> dsimp only <;> omega
+
+/-- `MultiHComHybridWordState.setAbortAll` grows the encoded party-state vector by at most
+`2 * n * (2 * n + 1)`. -/
+theorem length_setAbortAll_party_le {n : ℕ} (C : Finset (Fin n)) (sender : Fin n)
+    (st : MultiHComHybridWordState n) :
+    (encFinFn n (encMultiHComPartyWordState n) (st.setAbortAll C sender).party).length ≤
+      (encFinFn n (encMultiHComPartyWordState n) st.party).length + 2 * n * (2 * n + 1) := by
+  have hstep (i : Fin n) : 2 * (encMultiHComPartyWordState n
+        ((st.setAbortAll C sender).party i)).length + 1 ≤
+      (2 * (encMultiHComPartyWordState n (st.party i)).length + 1) + 2 * (2 * n + 1) := by
+    have hs : sender.val < n := sender.isLt
+    dsimp only [MultiHComHybridWordState.setAbortAll]
+    split_ifs
+    · exact Nat.le_add_right _ _
+    · rw [length_encParty, length_encParty, encList_cons]
+      enc_len [encFinEnum_fin_apply]
+  have hsum := (Finset.sum_le_sum (s := (Finset.univ : Finset (Fin n))) fun i _ =>
+    hstep i).trans_eq Finset.sum_add_distrib
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+    smul_eq_mul, ← length_encFinFn, ← length_encFinFn] at hsum
+  refine hsum.trans_eq (congrArg _ ?_)
+  rw [Nat.mul_left_comm, Nat.mul_assoc]
+
+/-- Querying a single pairwise `fHCom2Word` subroutine has request cost bounded linearly in the
+query length. -/
+theorem isCostBounded_qPairSub {n : ℕ} [NeZero n] {i j : Fin n} (hne : i ≠ j)
+    (x : HComInput) :
+    (qPairSub i j hne x).IsCostBounded (subIface n).requestCost
+      ((encHComInput x).length + 2 * n + 2) := by
+  have hi : i.val < n := i.isLt
+  have hlen : ((WordPort.party (n := n) hcomIn).query (i, x)).length + 1 ≤
+      (encHComInput x).length + 2 * n + 2 := by
+    change (encProd (encFinEnum (Fin n)) encHComInput (i, x)).length + 1 ≤ _
+    enc_len [encFinEnum_fin_apply]
+  exact (OracleComp.IsCostBounded.query (spec := probOracleSpec (MultiHComSubSpec n))
+    (cost := (subIface n).requestCost) (Sum.inr ⟨findPair i j hne, i, x⟩)).mono hlen
+
+/-- Sending an `fHCom2Word` input to all peers of `sender` has request cost bounded linearly in `n`
+and the input length. -/
+theorem isCostBounded_qAllPeers {n : ℕ} [NeZero n] (sender : Fin n) (x : HComInput) :
+    (qAllPeers sender x).IsCostBounded (subIface n).requestCost
+      (n * ((encHComInput x).length + 2 * n + 2)) := by
+  let B := (encHComInput x).length + 2 * n + 2
+  have hfold : ∀ xs : List (Fin n),
+      (xs.foldlM (fun _ j =>
+        if h : j ≠ sender then do
+          let _ ← qPairSub sender j h.symm x
+          pure ()
+        else pure ()) ()).IsCostBounded (subIface n).requestCost (xs.length * B) := by
+    intro xs
+    induction xs with
+    | nil => exact .pure () _
+    | cons j rest ih =>
+      rw [List.foldlM_cons, List.length_cons, Nat.succ_mul, Nat.add_comm]
+      split_ifs with h
+      · exact (isCostBounded_qPairSub h.symm x).bind_pure.bind fun _ => ih
+      · exact (OracleComp.IsCostBounded.pure () B).bind fun _ => ih
+  simpa only [qAllPeers, List.length_finRange, B] using hfold (List.finRange n)
+
 /-! ### Polynomial-time state accessors, slot layout, and predicates -/
 
 @[local fun_prop] private theorem computable_hybrid_party_apply {n : ℕ} {γ : Type}
@@ -176,17 +294,18 @@ theorem computable_multiHComPairCap (n : ℕ) {cap : ℕ → ℕ}
     realize_ppt
   exact hmul.comp (ComputableInPolyTime.unary_to_binary.prod hcap)
 
-@[local fun_prop] private theorem computable_dataSlot_bin (n : ℕ) :
-    ComputableInPolyTime (fun p : ℕ × ℕ => multiHComDataSlot n p.1 p.2)
-      (encProd encNat encNat) encNat := by
+/-- The data slot of a computed commitment index is computable in polynomial time. -/
+@[fun_prop] theorem computable_dataSlot {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+    {κ id : γ → ℕ} (hκ : ComputableInPolyTime κ encIn encNat)
+    (hid : ComputableInPolyTime id encIn encNat) :
+    ComputableInPolyTime (fun a => multiHComDataSlot n (κ a) (id a)) encIn encNat := by
   realize_ppt [multiHComDataSlot]
 
 @[local fun_prop] private theorem computable_dataSlot_unary {n : ℕ} {γ : Type}
     {encIn : γ ↪ List Bool} {κ id : γ → ℕ}
     (hκ : ComputableInPolyTime κ encIn encUnary) (hid : ComputableInPolyTime id encIn encNat) :
-    ComputableInPolyTime (fun a => multiHComDataSlot n (κ a) (id a)) encIn encNat := by
-  have hκ' : ComputableInPolyTime κ encIn encNat := ComputableInPolyTime.unary_to_binary.comp hκ
-  realize_ppt [multiHComDataSlot]
+    ComputableInPolyTime (fun a => multiHComDataSlot n (κ a) (id a)) encIn encNat :=
+  computable_dataSlot (ComputableInPolyTime.unary_to_binary.comp hκ) hid
 
 @[local fun_prop] private theorem computable_map_dataSlot {n : ℕ} {γ : Type}
     {encIn : γ ↪ List Bool} {κ : γ → ℕ} {ids : γ → List ℕ}
@@ -194,8 +313,18 @@ theorem computable_multiHComPairCap (n : ℕ) {cap : ℕ → ℕ}
     (hids : ComputableInPolyTime ids encIn (encList encNat)) :
     ComputableInPolyTime (fun a => (ids a).map (multiHComDataSlot n (κ a)))
       encIn (encList encNat) :=
-  ComputableInPolyTime.mapWith (computable_dataSlot_bin n)
+  ComputableInPolyTime.mapWith (computable_dataSlot (.fst encNat encNat) (.snd encNat encNat))
     (ComputableInPolyTime.unary_to_binary.comp hκ) hids
+
+/-- The mask slot of a computed round is computable in polynomial time. -/
+@[fun_prop] theorem computable_checkKey_maskSlot {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+    {κ : γ → ℕ} {ck : γ → CheckKey n}
+    (hκ : ComputableInPolyTime κ encIn encNat)
+    (hck : ComputableInPolyTime ck encIn (encCheckKey n)) :
+    ComputableInPolyTime
+      (fun a => multiHComMaskSlot (κ a) (ck a).id (ck a).challenger (ck a).round)
+      encIn encNat := by
+  realize_ppt [multiHComMaskSlot]
 
 @[local fun_prop] private theorem computable_maskSlot_ck {n : ℕ} {γ : Type}
     {encIn : γ ↪ List Bool} {κ : γ → ℕ} {ck : γ → CheckKey n}
@@ -203,12 +332,19 @@ theorem computable_multiHComPairCap (n : ℕ) {cap : ℕ → ℕ}
     (hck : ComputableInPolyTime ck encIn (encCheckKey n)) :
     ComputableInPolyTime
       (fun a => multiHComMaskSlot (κ a) (ck a).id (ck a).challenger (ck a).round)
-      encIn encNat := by
-  have hbin : ComputableInPolyTime
-      (fun p : ℕ × CheckKey n => multiHComMaskSlot p.1 p.2.id p.2.challenger p.2.round)
-      (encProd encNat (encCheckKey n)) encNat := by
-    realize_ppt [multiHComMaskSlot]
-  exact hbin.comp ((ComputableInPolyTime.unary_to_binary.comp hκ).prod hck)
+      encIn encNat :=
+  computable_checkKey_maskSlot (ComputableInPolyTime.unary_to_binary.comp hκ) hck
+
+/-- The index list opened in a computed round is computable in polynomial time. -/
+@[fun_prop] theorem computable_checkKey_checkIds {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+    {κ : γ → ℕ} {ck : γ → CheckKey n} {ch : γ → Bool}
+    (hκ : ComputableInPolyTime κ encIn encNat)
+    (hck : ComputableInPolyTime ck encIn (encCheckKey n))
+    (hch : ComputableInPolyTime ch encIn encBool) :
+    ComputableInPolyTime
+      (fun a => multiHComCheckIds (κ a) (ck a).id (ck a).challenger (ck a).round (ch a))
+      encIn (encList encNat) := by
+  realize_ppt [multiHComCheckIds]
 
 @[local fun_prop] private theorem computable_checkIds_ck {n : ℕ} {γ : Type}
     {encIn : γ ↪ List Bool} {κ : γ → ℕ} {ck : γ → CheckKey n} {ch : γ → Bool}
@@ -217,8 +353,8 @@ theorem computable_multiHComPairCap (n : ℕ) {cap : ℕ → ℕ}
     (hch : ComputableInPolyTime ch encIn encBool) :
     ComputableInPolyTime
       (fun a => multiHComCheckIds (κ a) (ck a).id (ck a).challenger (ck a).round (ch a))
-      encIn (encList encNat) := by
-  realize_ppt [multiHComCheckIds]
+      encIn (encList encNat) :=
+  computable_checkKey_checkIds (ComputableInPolyTime.unary_to_binary.comp hκ) hck hch
 
 @[local fun_prop] private theorem computable_checkKey_valid {n : ℕ} {γ : Type}
     {encIn : γ ↪ List Bool} {κ c : γ → ℕ} {ck : γ → CheckKey n}
@@ -232,8 +368,10 @@ theorem computable_multiHComPairCap (n : ℕ) {cap : ℕ → ℕ}
     ComputableInPolyTime.binary_lt_unary_succ (encCheckKey_round_polyTime n hck) hκ
   realize_ppt [CheckKey.valid]
 
-@[local fun_prop] private theorem computable_allAckMask {n : ℕ} {γ : Type}
-    {encIn : γ ↪ List Bool} {pub : γ → MultiHComPubWordState n} {ck : γ → CheckKey n}
+/-- Checking whether all parties acknowledged a round in a view is computable in polynomial
+time. -/
+@[fun_prop] theorem computable_view_allAckMask {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+    {pub : γ → MultiHComPubWordState n} {ck : γ → CheckKey n}
     (hpub : ComputableInPolyTime pub encIn (encMultiHComPubWordState n))
     (hck : ComputableInPolyTime ck encIn (encCheckKey n)) :
     ComputableInPolyTime (fun a => (pub a).allAckMask (ck a)) encIn encBool := by
@@ -241,11 +379,11 @@ theorem computable_multiHComPairCap (n : ℕ) {cap : ℕ → ℕ}
   have hj : ComputableInPolyTime (fun _ : γ => j) encIn (encFinEnum (Fin n)) := .const j
   realize_ppt
 
-@[local fun_prop] private theorem computable_canDeliverCommit {n : ℕ} {γ : Type}
-    {encIn : γ ↪ List Bool} {κ : γ → ℕ} {pub : γ → MultiHComPubWordState n}
-    {sender : γ → Fin n} {id : γ → ℕ}
-    (hκ : ComputableInPolyTime κ encIn encUnary)
+/-- The delivery check of a commitment in a view is computable in polynomial time. -/
+@[fun_prop] theorem computable_view_canDeliverCommit {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+    {pub : γ → MultiHComPubWordState n} {κ id : γ → ℕ} {sender : γ → Fin n}
     (hpub : ComputableInPolyTime pub encIn (encMultiHComPubWordState n))
+    (hκ : ComputableInPolyTime κ encIn encUnary)
     (hs : ComputableInPolyTime sender encIn (encFinEnum (Fin n)))
     (hid : ComputableInPolyTime id encIn encNat) :
     ComputableInPolyTime (fun a => (pub a).canDeliverCommit (κ a) (sender a) (id a))

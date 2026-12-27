@@ -286,7 +286,7 @@ independently via `RLWE.kskLaw` and `Probability.PMF.pi`. -/
     else none
 
 /-- Budget-gated ciphertext evaluation for `bfvLeveledScheme`, delegating gate evaluation to
-`BFV.ctInterpretation` and wrapping every output with `RLWE.materializeCiphertext`. -/
+`BFV.ctInterpretation` (whose outputs are materialized via `RLWE.materializeCiphertext`). -/
 @[expose] def bfvLeveledEvalCt {d t q m : ℕ} (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
     (pk : LeveledEvalKeys d q P.ksLen m)
@@ -296,8 +296,7 @@ independently via `RLWE.kskLaw` and `Probability.PMF.pi`. -/
     let arr := ds.toArray
     if h : arr.size = (circuitSignature d t m).Arity op then
       (bfvStepBudget P freshBd op (ds.map Prod.fst)).map fun B' =>
-        (B', materializeCiphertext
-          (ctInterpretation P auts pk.rlk pk.autk op fun i => (arr[i.val]'(h.symm ▸ i.isLt)).2))
+        (B', ctInterpretation P auts pk.rlk pk.autk op fun i => (arr[i.val]'(h.symm ▸ i.isLt)).2)
     else none
 
 /-- Budget-gated leveled BFV `ApproxHEScheme` with deterministic exact decryption (`BFV.decrypt`)
@@ -487,9 +486,8 @@ private theorem eval_step_eq {d t q m : ℕ} (P : LeveledParams q)
       bfvLeveledEvalPlain P auts freshBd op xs =
         some (B', plainInterpretation auts op fun i => (ys[i.val]'(hy.symm ▸ i.isLt)).2) ∧
       bfvLeveledEvalCt P auts freshBd pk op cs =
-        some (B', materializeCiphertext
-          (ctInterpretation P auts pk.rlk pk.autk op
-            fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2)) := by
+        some (B', ctInterpretation P auts pk.rlk pk.autk op
+            fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2) := by
   rcases mapM_tag_align freshBd hpair with ⟨hxs, hcs⟩ | ⟨ys, ds, hys, hds, hfx, hfc, hrel⟩
   · exact Or.inl ⟨by simp [bfvLeveledEvalPlain, hxs], by simp [bfvLeveledEvalCt, hcs]⟩
   · have hlen : ys.length = ds.length := hrel.length_eq
@@ -572,7 +570,7 @@ theorem validPair_eval {d t q m : ℕ} [NeZero t] [NeZero q] (P : LeveledParams 
         | .arith .mul | .arith (.const _) => (max · freshBd)
         | .arith .add | .automorph _ => id) (noiseInterpretation P op B) := by
       rcases op with (_ | _ | _) | _ <;> simp
-    simp only [hp, hc, bfvEffMsg, Option.bind_some, materializeCiphertext_eq]
+    simp only [hp, hc, bfvEffMsg, Option.bind_some]
     rw [bfvEffectiveBudget_eq_self hf hok]
     exact ⟨v, hph, fun r => (hv r).trans (by exact_mod_cast hle)⟩
 
@@ -786,8 +784,7 @@ decryption to `bfvLeveledScheme`, without the noise-budget gate (returning `0` o
   evalCt pk op cs :=
     let arr := cs.toArray
     if h : arr.size = (circuitSignature d t m).Arity op then
-      materializeCiphertext (ctInterpretation P auts pk.rlk pk.autk op
-        fun i => arr[i.val]'(h.symm ▸ i.isLt))
+      ctInterpretation P auts pk.rlk pk.autk op fun i => arr[i.val]'(h.symm ▸ i.isLt)
     else ⟨0, 0⟩
   dec s ct := PMF.pure (decrypt t (castPoly s) ct)
 

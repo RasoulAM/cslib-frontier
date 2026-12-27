@@ -34,14 +34,16 @@ realizing the unidirectional XOR-homomorphic bit-commitment functionality `fHCom
    - Committer `0` (`sendSetupResponse`) opens the `κ` masked linear combinations
      `y_t = r[c + t] ⊕ (e^{(t)} ⬝ᵥ r|_{< c})` with tag vectors
      `T_t[j] = M_{j,0}[c + t] ⊕ (e^{(t)} ⬝ᵥ M_{j,0}|_{< c})`.
-   - Verifier `1` (`verifySetup`) checks every `(t, j)` equation and either marks setup passed or
-     aborts.
+   - Verifier `1` (`verifySetup` via `checkSetupResp`) checks `resp.ys.length = κ`,
+     `resp.tags.length = κ`, `tag.length = 4 * κ` for every `tag ∈ resp.tags`, and every `(t, j)`
+     equation, and either marks setup passed or aborts.
 2. **Commit (`sendCommit` / `recvCommit`):** committer publishes `d_{id} = b_{id} ⊕ r[id]`; verifier
    records `d_{id}` once setup has passed.
 3. **Linear opening (`sendOpen` / `recvOpen`):** for `ids` whose `d_{id}` have all been published,
    committer sends `(y, T)` with `y = ⨁_{id ∈ ids} b_{id}` and `T[j] = ⨁_{id ∈ ids} M_{j,0}[id]`;
-   verifier checks `T[j] = (⨁_{id ∈ ids} Q_j[id]) ⊕ (Δ[j] && (y ⊕ ⨁_{id ∈ ids} d_{id}))` for all
-   `j < 4 * κ`, accepting on match and aborting on mismatch.
+   verifier (`checkOpenMsg`) checks `T.length = 4 * κ`, checks that every `id ∈ ids` is recorded in
+   `recvD`, and checks `T[j] = (⨁_{id ∈ ids} Q_j[id]) ⊕ (Δ[j] && (y ⊕ ⨁_{id ∈ ids} d_{id}))` for
+   all `j < 4 * κ`, accepting on match and aborting on mismatch.
 
 Honest committer and verifier states (`HComSenderState`, `HComReceiverState`) are strictly isolated
 apart from authenticated-channel guards on the network port. Every activation makes at most
@@ -238,23 +240,30 @@ private theorem pollStringOTLoop_isQueryBounded :
   tags := List.ofFn fun t : Fin κ =>
     List.ofFn fun j : Fin (4 * κ) => checkVal c t.val (es.getD t.val []) (m0s.getD j.val [])
 
-/-- Verifier `1`'s setup consistency check on `resp`. -/
+/-- Verifier `1`'s setup consistency check on `resp`: requires `resp.ys.length = κ`,
+`resp.tags.length = κ`, `tag.length = 4 * κ` for every `tag ∈ resp.tags`, and every `(t, j)` linear
+masking equation for `t < κ` and `j < 4 * κ` (explicitly rejecting truncated or oversized bit lists
+in our `List Bool` wire representation of the fixed-width `SetupResp` arrays). -/
 @[expose] def checkSetupResp (c κ : ℕ) (delta : List Bool) (qs es : List (List Bool))
     (resp : SetupResp) : Bool :=
-  (List.finRange κ).all fun t =>
-    (List.finRange (4 * κ)).all fun j =>
-      (resp.tags.getD t.val []).getD j.val false ==
-        (checkVal c t.val (es.getD t.val []) (qs.getD j.val []) ^^
-          (delta.getD j.val false && resp.ys.getD t.val false))
+  resp.ys.length == κ && resp.tags.length == κ && resp.tags.all (·.length == 4 * κ) &&
+    (List.finRange κ).all fun t =>
+      (List.finRange (4 * κ)).all fun j =>
+        (resp.tags.getD t.val []).getD j.val false ==
+          (checkVal c t.val (es.getD t.val []) (qs.getD j.val []) ^^
+            (delta.getD j.val false && resp.ys.getD t.val false))
 
+/-- Characterization of `checkSetupResp = true` by exact response lengths and all `κ × (4 * κ)`
+setup equations. -/
 theorem checkSetupResp_eq_true_iff (c κ : ℕ) (delta : List Bool) (qs es : List (List Bool))
     (resp : SetupResp) :
     checkSetupResp c κ delta qs es resp = true ↔
-      ∀ (t : Fin κ) (j : Fin (4 * κ)),
-        (resp.tags.getD t.val []).getD j.val false =
-          (checkVal c t.val (es.getD t.val []) (qs.getD j.val []) ^^
-            (delta.getD j.val false && resp.ys.getD t.val false)) := by
-  simp [checkSetupResp, List.all_eq_true, List.mem_finRange]
+      resp.ys.length = κ ∧ resp.tags.length = κ ∧ (∀ tag ∈ resp.tags, tag.length = 4 * κ) ∧
+        ∀ (t : Fin κ) (j : Fin (4 * κ)),
+          (resp.tags.getD t.val []).getD j.val false =
+            (checkVal c t.val (es.getD t.val []) (qs.getD j.val []) ^^
+              (delta.getD j.val false && resp.ys.getD t.val false)) := by
+  simp [checkSetupResp, List.all_eq_true, List.mem_finRange, and_assoc]
 
 private theorem ofList_ofFn_ofList_le {c L : ℕ} (h : c ≤ L) (r : List Bool) :
     ofList c (List.ofFn (ofList L r)) = ofList c r := funext fun i => by
@@ -268,33 +277,42 @@ theorem checkSetupResp_honest {c κ : ℕ} {delta r : List Bool} {m0s qs es : Li
         else m0s.getD j.val []) :
     checkSetupResp c κ delta qs es (mkSetupResp c κ r m0s es) = true := by
   rw [checkSetupResp_eq_true_iff]
-  intro t j
-  rw [hq j, checkVal_select t.isLt, listXor_pair_self_left]
-  simp only [mkSetupResp, List.getD_eq_getElem?_getD, List.getElem?_ofFn, t.isLt, j.isLt,
-    ↓reduceDIte, Option.getD_some, checkVal, dotMain,
-    ofList_ofFn_ofList_le (Nat.le_add_right c κ), ofList, show c + t.val < c + κ by omega]
-  exact (by decide : ∀ a b c : Bool, a = ((a ^^ (b && c)) ^^ (b && c))) _ _ _
+  refine ⟨by simp [mkSetupResp], by simp [mkSetupResp], ?_, fun t j => ?_⟩
+  · simp only [mkSetupResp, List.mem_ofFn]
+    rintro _ ⟨_, rfl⟩
+    simp
+  · rw [hq j, checkVal_select t.isLt, listXor_pair_self_left]
+    simp only [mkSetupResp, List.getD_eq_getElem?_getD, List.getElem?_ofFn, t.isLt, j.isLt,
+      ↓reduceDIte, Option.getD_some, checkVal, dotMain,
+      ofList_ofFn_ofList_le (Nat.le_add_right c κ), ofList, show c + t.val < c + κ by omega]
+    exact (by decide : ∀ a b c : Bool, a = ((a ^^ (b && c)) ^^ (b && c))) _ _ _
 
 /-- Build committer `0`'s opening tag vector `T[j] = ⨁_{id ∈ ids} M_{j,0}[id]`. -/
 @[expose] def mkOpenTag (κ : ℕ) (m0s : List (List Bool)) (ids : List ℕ) : List Bool :=
   List.ofFn fun j : Fin (4 * κ) => xorList (m0s.getD j.val []) ids
 
-/-- Verifier `1`'s opening check on `(ids, y, tag)`. -/
+/-- Verifier `1`'s opening check on `(ids, y, tag)`: requires `tag.length = 4 * κ`, every `id ∈ ids`
+recorded as committed in `recvD`, and all `4 * κ` linear tag equations (explicitly rejecting
+truncated or oversized `List Bool` tags and uncommitted slot IDs). -/
 @[expose] def checkOpenMsg (κ : ℕ) (delta : List Bool) (qs : List (List Bool))
     (recvD : ℕ → Option Bool) (ids : List ℕ) (y : Bool) (tag : List Bool) : Bool :=
-  (List.finRange (4 * κ)).all fun j =>
-    tag.getD j.val false ==
-      (xorList (qs.getD j.val []) ids ^^
-        (delta.getD j.val false && (y ^^ xorBits recvD ids)))
+  tag.length == 4 * κ && ids.all (fun id => (recvD id).isSome) &&
+    (List.finRange (4 * κ)).all fun j =>
+      tag.getD j.val false ==
+        (xorList (qs.getD j.val []) ids ^^
+          (delta.getD j.val false && (y ^^ xorBits recvD ids)))
 
+/-- Characterization of `checkOpenMsg = true` by exact tag length `4 * κ`, committed-slot
+membership in `recvD`, and all `4 * κ` linear tag equations. -/
 theorem checkOpenMsg_eq_true_iff (κ : ℕ) (delta : List Bool) (qs : List (List Bool))
     (recvD : ℕ → Option Bool) (ids : List ℕ) (y : Bool) (tag : List Bool) :
     checkOpenMsg κ delta qs recvD ids y tag = true ↔
-      ∀ j : Fin (4 * κ),
-        tag.getD j.val false =
-          (xorList (qs.getD j.val []) ids ^^
-            (delta.getD j.val false && (y ^^ xorBits recvD ids))) := by
-  simp [checkOpenMsg, List.all_eq_true, List.mem_finRange]
+      tag.length = 4 * κ ∧ (∀ id ∈ ids, (recvD id).isSome = true) ∧
+        ∀ j : Fin (4 * κ),
+          tag.getD j.val false =
+            (xorList (qs.getD j.val []) ids ^^
+              (delta.getD j.val false && (y ^^ xorBits recvD ids))) := by
+  simp [checkOpenMsg, List.all_eq_true, List.mem_finRange, and_assoc]
 
 /-- Honest linear-opening completeness: `mkOpenTag` with `y = xorBits bits ids` always passes
 `checkOpenMsg`. -/
@@ -315,7 +333,7 @@ theorem checkOpenMsg_honest {c κ : ℕ} {delta r : List Bool} {m0s qs : List (L
     · simp [hd i.val hi, ofList, Bool.add_eq_xor]
     · simp [linVec_apply_of_notMem hi, Bool.mul_eq_and]
   rw [checkOpenMsg_eq_true_iff]
-  intro j
+  refine ⟨by simp [mkOpenTag], fun id hid => by simp [hd id hid], fun j => ?_⟩
   have hxr : xorList (List.ofFn (ofList (c + κ) r)) ids = xorList r ids := by
     rw [← linVec_dotProduct_ofList _ hids, ofList_ofFn_ofList_le (Nat.le_add_right c κ),
       linVec_dotProduct_ofList r hids]
@@ -683,5 +701,66 @@ private example :
     · simp [sSentOpen, upd, Function.update_of_ne hids] at hso
   · have hrecv : (upd 0 d 0).isSome = true := by simp [upd]
     simp [hComHybrid0, StateT.run, sOpen, sAb, hrecv, hbadOk]
+
+/-- Malformed-length and uncommitted-ID boundary witnesses across `κ = 0`, `κ = 1`, and `κ = 2`
+(including `ids = []`, `tag = []`, trailing-bit tags, uncommitted slot IDs, and `C = {0}` outer
+`verifySetup` / `recvOpen` abort transitions). -/
+private example :
+    let recvD0 : ℕ → Option Bool := fun id => if id == 0 then some false else none
+    let delta2 : List Bool := [true, false, true, false, true, false, true, false]
+    let qsZero2 : List (List Bool) := List.replicate 8 [false]
+    let qsOne2 : List (List Bool) := List.replicate 8 [true]
+    let delta1 : List Bool := [true, false, true, false]
+    let qsZero1 : List (List Bool) := List.replicate 4 [false, false]
+    let sPre1 : HComHybridState :=
+      { receiver := { delta := some delta1, chal := some (qsZero1, [[false]]) } }
+    let sPass1 : HComHybridState :=
+      { receiver :=
+          { delta := some delta1, chal := some (qsZero1, [[false]]), setupPassed := true
+            recvD := recvD0 } }
+    -- `κ = 0` boundaries for `checkSetupResp` and `checkOpenMsg`
+    checkSetupResp 1 0 [] [] [] (mkSetupResp 1 0 [false] [] []) = true ∧
+    checkSetupResp 1 0 [] [] [] { ys := [false], tags := [] } = false ∧
+    checkSetupResp 1 0 [] [] [] { ys := [], tags := [[]] } = false ∧
+    checkOpenMsg 0 [] [] recvD0 [] false [] = true ∧
+    checkOpenMsg 0 [] [] recvD0 [] false [false] = false ∧
+    checkOpenMsg 0 [] [] recvD0 [99] false [] = false ∧
+    -- `κ = 2` truncated, trailing-garbage, empty-`ids`, and uncommitted-ID opening boundaries
+    checkOpenMsg 2 delta2 qsZero2 recvD0 [0] false [] = false ∧
+    checkOpenMsg 2 delta2 qsZero2 recvD0 [] false [] = false ∧
+    checkOpenMsg 2 delta2 qsOne2 recvD0 [0] false
+      (List.replicate 8 true ++ [true, false, true]) = false ∧
+    checkOpenMsg 2 delta2 qsOne2 recvD0 [99] false (List.replicate 8 false) = false ∧
+    checkOpenMsg 2 delta2 qsOne2 recvD0 [99] false [] = false ∧
+    -- `κ = 1` malformed `SetupResp` lengths
+    checkSetupResp 1 1 delta1 qsZero1 [[false]]
+      { ys := [], tags := [[false, false, false, false]] } = false ∧
+    checkSetupResp 1 1 delta1 qsZero1 [[false]]
+      { ys := [false, false], tags := [[false, false, false, false]] } = false ∧
+    checkSetupResp 1 1 delta1 qsZero1 [[false]] { ys := [false], tags := [] } = false ∧
+    checkSetupResp 1 1 delta1 qsZero1 [[false]] { ys := [false], tags := [[]] } = false ∧
+    checkSetupResp 1 1 delta1 qsZero1 [[false]]
+      { ys := [false], tags := [[false, false, false, false, false]] } = false ∧
+    -- `hComHybrid0` at `C = {0}` aborts on malformed `SetupResp` and truncated/oversized tags
+    ((hComHybrid0 (fun _ => 1) 1 {0}).handle
+      (.inr (.verifySetup { ys := [false], tags := [[]] }))).run sPre1 =
+      pure (.ack, { sPre1 with receiver := { sPre1.receiver with aborted := true } }) ∧
+    ((hComHybrid0 (fun _ => 1) 1 {0}).handle (.inr (.recvOpen [0] false []))).run sPass1 =
+      pure (.ack, { sPass1 with receiver := { sPass1.receiver with aborted := true } }) ∧
+    ((hComHybrid0 (fun _ => 1) 1 {0}).handle
+      (.inr (.recvOpen [0] false [false, false, false, false, false]))).run sPass1 =
+      pure (.ack, { sPass1 with receiver := { sPass1.receiver with aborted := true } }) := by
+  intro recvD0 delta2 qsZero2 qsOne2 delta1 qsZero1 sPre1 sPass1
+  have hrecv0 : (recvD0 0).isSome = true := rfl
+  have hbadSetup : checkSetupResp 1 1 delta1 qsZero1 [[false]] { ys := [false], tags := [[]] } =
+      false := by decide
+  have hbadEmpty : checkOpenMsg 1 delta1 qsZero1 recvD0 [0] false [] = false := by decide
+  have hbadOver : checkOpenMsg 1 delta1 qsZero1 recvD0 [0] false
+      [false, false, false, false, false] = false := by decide
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by simp [hComHybrid0, StateT.run, sPre1, hbadSetup],
+    by simp [hComHybrid0, StateT.run, sPass1, hrecv0, hbadEmpty],
+    by simp [hComHybrid0, StateT.run, sPass1, hrecv0, hbadOver]⟩
 
 end Cslib.Crypto.Protocols.UC

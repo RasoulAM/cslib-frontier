@@ -201,46 +201,31 @@ theorem equiv_simpUnary (Γ : Fin n → SqlType) (op : UnOp) (e : Expr n) :
   split
   next d h =>
     obtain ⟨d₀, h₀, h⟩ := Option.bind_eq_some_iff.mp h
-    refine Equiv.of_eval_eq_ok (fun r _ => ?_) _
+    refine Equiv.of_eval_eq_ok (fun _ _ => ?_) _
     rw [eval_unary, eval_of_asLiteral_eq_some h₀, Except.ok_bind]
     exact Except.toOption_eq_some_iff.mp h
   next =>
-    split
-    · exact Equiv.not_cmp _ _ _
-    · split_ifs with h
-      exacts [Equiv.not_not h, Equiv.refl _]
-    · exact Equiv.not_isNull _
-    · exact Equiv.not_isNotNull _
-    · split_ifs with h
-      exacts [Equiv.neg_neg h, Equiv.refl _]
-    · rfl
+    split <;> try split_ifs with h
+    exacts [Equiv.not_cmp _ _ _, Equiv.not_not h, Equiv.refl _, Equiv.not_isNull _,
+      Equiv.not_isNotNull _, Equiv.neg_neg h, Equiv.refl _, Equiv.refl _]
 
 theorem equiv_simpBinary (Γ : Fin n → SqlType) (op : BinOp) (e₁ e₂ : Expr n) :
     Equiv Γ (binary op e₁ e₂) (simpBinary Γ op e₁ e₂) := by
   unfold simpBinary
   split
   next d h =>
-    obtain ⟨d₁, h₁, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨d₂, h₂, h⟩ := Option.bind_eq_some_iff.mp h
-    refine Equiv.of_eval_eq_ok (fun r _ => ?_) _
+    obtain ⟨d₁, h₁, d₂, h₂, h⟩ : ∃ d₁, e₁.asLiteral = some d₁ ∧ ∃ d₂, e₂.asLiteral = some d₂ ∧
+        (evalBinOp op d₁ d₂).toOption = some d := by simpa only [Option.bind_eq_some_iff] using h
+    refine Equiv.of_eval_eq_ok (fun _ _ => ?_) _
     rw [eval_binary, eval_of_asLiteral_eq_some h₁, eval_of_asLiteral_eq_some h₂, Except.ok_bind,
       Except.ok_bind]
     exact Except.toOption_eq_some_iff.mp h
   next =>
-    -- Each taken branch applies its guard's law, in the order of `simpBinary`; the last is `rfl`.
-    split
-    · split_ifs <;> (try obtain ⟨rfl, h⟩ := ‹_ ∧ _›) <;> first
-        | rfl | exact Equiv.and_true h | exact Equiv.true_and h | exact Equiv.and_false h
-        | exact Equiv.false_and h
-    · split_ifs <;> (try obtain ⟨rfl, h⟩ := ‹_ ∧ _›) <;> first
-        | rfl | exact Equiv.or_false h | exact Equiv.false_or h | exact Equiv.or_true h
-        | exact Equiv.true_or h
-    · split_ifs <;> (try obtain ⟨rfl, h⟩ := ‹_ ∧ _›) <;> first
-        | rfl | exact Equiv.add_zero h | exact Equiv.zero_add h
-    · split_ifs <;> (try obtain ⟨rfl, h⟩ := ‹_ ∧ _›) <;> first | rfl | exact Equiv.sub_zero h
-    · split_ifs <;> (try obtain ⟨rfl, h⟩ := ‹_ ∧ _›) <;> first
-        | rfl | exact Equiv.mul_one h | exact Equiv.one_mul h
-    · rfl
+    split <;> (try split_ifs) <;> try obtain ⟨rfl, h⟩ := ‹_ ∧ _›
+    exacts [Equiv.and_true h, Equiv.true_and h, Equiv.and_false h, Equiv.false_and h, Equiv.refl _,
+      Equiv.or_false h, Equiv.false_or h, Equiv.or_true h, Equiv.true_or h, Equiv.refl _,
+      Equiv.add_zero h, Equiv.zero_add h, Equiv.refl _, Equiv.sub_zero h, Equiv.refl _,
+      Equiv.mul_one h, Equiv.one_mul h, Equiv.refl _, Equiv.refl _]
 
 theorem equiv_simpInList (Γ : Fin n → SqlType) (e : Expr n) (vs : List Datum) :
     Equiv Γ (inList e vs) (simpInList Γ e vs) := by
@@ -248,25 +233,20 @@ theorem equiv_simpInList (Γ : Fin n → SqlType) (e : Expr n) (vs : List Datum)
   split
   next t h =>
     obtain ⟨d, hd, h⟩ := Option.bind_eq_some_iff.mp h
-    refine Equiv.of_eval_eq_ok (fun r _ => ?_) _
+    refine Equiv.of_eval_eq_ok (fun _ _ => ?_) _
     rw [eval_inList, eval_of_asLiteral_eq_some hd, Except.ok_bind,
       Except.toOption_eq_some_iff.mp h]
     rfl
   next =>
-    split
-    · split_ifs with h
-      exacts [Equiv.inList_nil h, Equiv.refl _]
-    · exact Equiv.inList_singleton _ _ _
-    · rfl
+    split <;> try split_ifs with h
+    exacts [Equiv.inList_nil h, Equiv.refl _, Equiv.inList_singleton _ _ _, Equiv.refl _]
 
 theorem equiv_simpCaseWhen (c a b : Expr n) :
     Equiv Γ (caseWhen c a b) (simpCaseWhen c a b) := by
   unfold simpCaseWhen
   split
-  · exact Equiv.caseWhen_true a b
-  · exact Equiv.caseWhen_false a b
-  · exact Equiv.caseWhen_null _ a b
-  · rfl
+  exacts [Equiv.caseWhen_true a b, Equiv.caseWhen_false a b, Equiv.caseWhen_null _ a b,
+    Equiv.refl _]
 
 /-- The expression simplifier is sound: on every row conforming to `Γ`, an expression and its
 simplification both fail or both succeed with the same datum. -/
@@ -406,30 +386,22 @@ theorem equiv_simpJoin (θ : Expr (n + m)) (q₁ : Query S n) (q₂ : Query S m)
     Equiv .ordered (join θ q₁ q₂) (simpJoin θ q₁ q₂) := by
   unfold simpJoin
   split
-  next Γ Δ h₁ h₂ => exact Equiv.join_expr h₁ h₂ (Expr.equiv_simplify _ θ)
-  next => rfl
+  exacts [Equiv.join_expr ‹_› ‹_› (Expr.equiv_simplify _ θ), Equiv.refl _]
 
 theorem equiv_pushSelect (p : Expr n) (q : Query S n) :
     Equiv .ordered (select p q) (pushSelect p q) := by
   induction q with
-  | table t => exact equiv_simpSelect p _
+  | table => exact equiv_simpSelect p _
   | select c q ih =>
     rw [pushSelect]
-    split
-    next Γ hq =>
-      dsimp only
-      split_ifs with hp
-      exacts [(Equiv.select_select_expr hq (Expr.equiv_simplify Γ p) c).trans
-          ((select_select hq hp c).trans (ih _)),
-        equiv_simpSelect p _]
-    next => exact equiv_simpSelect p _
+    split <;> (try dsimp only) <;> try split_ifs with hp
+    exacts [(Equiv.select_select_expr ‹_› (Expr.equiv_simplify _ p) c).trans
+      ((select_select ‹_› hp c).trans (ih _)), equiv_simpSelect p _, equiv_simpSelect p _]
   | project es q ih =>
     rw [pushSelect]
-    split
-    next Γ hq =>
-      split_ifs with hes
-      exacts [(select_project hq hes p).trans (Equiv.project es (ih _)), equiv_simpSelect p _]
-    next => exact equiv_simpSelect p _
+    split <;> try split_ifs with hes
+    exacts [(select_project ‹_› hes p).trans (Equiv.project es (ih _)),
+      equiv_simpSelect p _, equiv_simpSelect p _]
   | join θ q₁ q₂ ih₁ ih₂ =>
     rw [pushSelect]
     split
@@ -437,41 +409,34 @@ theorem equiv_pushSelect (p : Expr n) (q : Query S n) :
       by_cases hθ : θ.IsSafePredicate (Fin.append Γ Δ)
       · rw [ite_eq_left hθ]
         have hp := Equiv.select_expr (ℓ := .ordered)
-          (typeOf_join_eq_some.mpr ⟨Γ, Δ, h₁, h₂, hθ.1, rfl⟩)
-          (Expr.equiv_simplify (Fin.append Γ Δ) p)
-        refine hp.trans ?_
+          (typeOf_join_eq_some.mpr ⟨Γ, Δ, h₁, h₂, hθ.1, rfl⟩) (Expr.equiv_simplify _ p)
         dsimp only
         split
         next p₁ _ hl =>
           obtain ⟨hl, hs⟩ := Option.filter_eq_some_iff.mp hl
-          rw [← Expr.rename_castAdd_of_lowerLeft_eq_some hl]
-          exact (select_join_left h₁ h₂ (of_decide_eq_true hs) hθ).trans
-            (Equiv.join θ (ih₁ _) (Equiv.refl _))
+          exact (Expr.rename_castAdd_of_lowerLeft_eq_some hl ▸ hp).trans
+            ((select_join_left h₁ h₂ (of_decide_eq_true hs) hθ).trans (ih₁ _ |>.join θ (.refl _)))
         next p₂ _ hr =>
           obtain ⟨hr, hs⟩ := Option.filter_eq_some_iff.mp hr
-          rw [← Expr.rename_natAdd_of_lowerRight_eq_some hr]
-          exact (select_join_right h₁ h₂ (of_decide_eq_true hs) hθ).trans
-            (Equiv.join θ (Equiv.refl _) (ih₂ _))
+          exact (Expr.rename_natAdd_of_lowerRight_eq_some hr ▸ hp).trans
+            ((select_join_right h₁ h₂ (of_decide_eq_true hs) hθ).trans
+              (Equiv.join θ (.refl _) (ih₂ _)))
         next =>
           split_ifs with hT
-          exacts [hT ▸ select_join_true _ _ _, hp.symm.trans (equiv_simpSelect p _)]
+          exacts [hp.trans (hT ▸ select_join_true _ _ _), equiv_simpSelect p _]
       · exact (ite_eq_right hθ).symm ▸ equiv_simpSelect p _
     next => exact equiv_simpSelect p _
-  | unionAll q₁ q₂ ih₁ ih₂ =>
-    exact (select_unionAll p q₁ q₂).trans (Equiv.unionAll (ih₁ p) (ih₂ p))
-  | distinct q ih =>
-    exact (select_distinct p q).trans (Equiv.distinct (ih p))
+  | unionAll q₁ q₂ ih₁ ih₂ => exact (select_unionAll p q₁ q₂).trans (Equiv.unionAll (ih₁ p) (ih₂ p))
+  | distinct q ih => exact (select_distinct p q).trans (Equiv.distinct (ih p))
 
 theorem equiv_fuseProject (es : Fin k → Expr n) (q : Query S n) :
     Equiv .ordered (project es q) (fuseProject es q) := by
   induction q with
   | project g q ih =>
     rw [fuseProject]
-    split
-    next Γ hq =>
-      split_ifs with hg
-      exacts [(project_project hq hg es).trans (ih _), equiv_simpProject es _]
-    next => exact equiv_simpProject es _
+    split <;> try split_ifs with hg
+    exacts [(project_project ‹_› hg es).trans (ih _),
+      equiv_simpProject es _, equiv_simpProject es _]
   | _ => exact equiv_simpProject es _
 
 /-- The query simplifier is sound: on every conforming instance, a query and its simplification

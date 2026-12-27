@@ -8,6 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WordRAM.AddressSpace.Call
+public import CslibFrontier.Computability.WordRAM.AddressSpace.CodeDist
+public import CslibFrontier.Probability.PMF.Coupling
 import CslibFrontier.Computability.WordRAM.AddressSpace.CodeMacro.Structured
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Foundations.Data.Fin.Fold
@@ -35,8 +37,8 @@ is proved from `Data.init st₂` inside `packWithHeaderWrappedSim` to load `rBas
 external register `rBase0 ∉ Set.range regs.slot` (keeping `PackRegs` at `r_c + 2 * k + 2`
 registers), `packWithHeaderAt` loads the header from `[b0, b0 + k)` in `2 + 4 * k` instructions
 (valid at `k = 0` and `w = 0`), preserves callee input registers, registers outside
-`Set.range regs.slot`, and every host cell in `[0, b0)`, and lifts structured `CodeExecPeak` in at
-most `2 + 4 * k + 3 * T` steps. For `k = 1`, `packInitPrefix` runs a
+`Set.range regs.slot`, and every host cell in `[0, b0)`, and lifts structured `CodeExecPeak` and
+`CodeExecDist` in at most `2 + 4 * k + 3 * T` (expected) steps. For `k = 1`, `packInitPrefix` runs a
 `Unit`-port builder on `[1, frontier)` in `ResizeMode.full` or `ResizeMode.fixed` in at most
 `3 * T_pre + (if rm = .full then 6 else 5)` steps. Port-indexed declarations are
 universe-polymorphic in `ι : Type*`. Original library infrastructure; no cited theorem.
@@ -67,8 +69,8 @@ universe-polymorphic in `ι : Type*`. Original library infrastructure; no cited 
   `packAdapters_entry`: validity, `¬ReadsWidth`, `maxSteps ≤ 3`, headroom, frontier/exit, entry.
 * `packWithHeader_not_readsWidth`, `packWithHeader_isSingleRand`, `PackExitRel.dropBank_eq`,
   `PackExitRel.host_eq_packBank`: `¬ReadsWidth`, single-`rand`, and bounded-store exit identities.
-* `packWithHeaderAt_not_readsWidth`, `packWithHeaderAt_execPeak`: `¬ReadsWidth` and structured
-  `CodeExecPeak` soundness for `packWithHeaderAt`.
+* `packWithHeaderAt_not_readsWidth`, `packWithHeaderAt_execPeak`, `packWithHeaderAt_execDist`:
+  `¬ReadsWidth` and structured `CodeExecPeak` and `CodeExecDist` soundness for `packWithHeaderAt`.
 * `packInitPrefix_not_readsWidth`, `packInitPrefix_detReach`: `¬ReadsWidth` and
   zero-suffix-preserving `DetReach` specification for `packInitPrefix`.
 -/
@@ -77,7 +79,9 @@ public section
 
 namespace Cslib.WordRAM.AddressSpace
 
+open scoped ENNReal
 open Cslib.ForMathlib.Fin (foldl_invariant)
+open Cslib.Probability.PMF (RepInv)
 open Cslib.Program (Contains)
 open Cslib.WordRAM.RegisterReduce (exactAdditive not_readsWidth_exactAdditive)
 open AddressSpaceAdapter (fixedSlice passthrough tailSlice)
@@ -1102,6 +1106,21 @@ private abbrev passAdSoundAt {w b0 : ℕ} {L : Fin k → ℕ} {x₀ : Data ι r_
     (fun _ _ h => hostPeak_le tHost (Nat.add_le_add_left (h _) _) fun t _ => h (.inr t))
     (fun hr => passAd_peak_at tHost sf hfix hhost φ regs hld hr)
 
+private theorem passAd_entry_at {b0 : ℕ} {L : Fin k → ℕ} {x₂ x₀ : Data ι r_p}
+    (has₀ : x₀.addressSpaces = x₂.addressSpaces)
+    (hld₀ : regs.LoadedAt b0 L x₀.regs)
+    (hfr₀ : b0 + packOffset L k ≤ (x₀.addressSpaces tHost).frontier)
+    (hreg₀ : ∀ c, x₀.regs (regs.regMap c) = x₂.regs (regs.regMap c)) :
+    AdapterRel (passAd tHost sf hfix hhost φ regs) regs.regMap x₀
+      (packDecodeAt tHost b0 L regs x₂) x₀ :=
+  packAdapters_entry_at tHost sf hfix hhost φ regs
+    (fun i _ => passthrough i (σ i) le_rfl B r_p)
+    (x₁ := packDecodeAt tHost b0 L regs x₂) hld₀ hfr₀ hreg₀
+    (fun j => congrArg (fun s => (s tHost).slice (b0 + packOffset L j.val) (L j)) has₀)
+    (by simp only [packDecodeAt, has₀, ↓reduceIte])
+    (fun i hi => by simp only [passthrough, packDecodeAt, has₀, hi, ↓reduceIte])
+    (fun _ _ => trivial)
+
 private theorem passAd_exit_at {b0 : ℕ} {L : Fin k → ℕ}
     {x₀ y₂ : Data ι r_p} {y₁ : Data (Fin k ⊕ ι) r_c}
     (hld : regs.LoadedAt b0 L x₀.regs)
@@ -1149,11 +1168,7 @@ theorem packWithHeaderAt_execPeak {w b0 T : ℕ} {L : Fin k → ℕ}
   refine (packPrologueAt_exec (σ := σ) (w := w) tHost φ regs hrB hb0 hhdr (by fits)).seq
     fun x₀ _ ⟨has₀, hld₀, hreg₀, hout₀, hpk₀⟩ => ?_
   have hhdr₀ : HasPackHeaderAt b0 L (x₀.addressSpaces tHost) := by rwa [has₀]
-  have hentry := packAdapters_entry_at tHost sf hfix hhost φ regs
-    (fun i _ => passthrough i (σ i) le_rfl B r_p) (x₁ := packDecodeAt tHost b0 L regs x₂)
-    hld₀ hhdr₀.1 hreg₀ (fun _ => by simp only [packDecodeAt, has₀])
-    (by simp only [packDecodeAt, has₀, ↓reduceIte])
-    (fun i hi => by simp only [passthrough, packDecodeAt, has₀, hi, ↓reduceIte]) fun _ _ => trivial
+  have hentry := passAd_entry_at tHost sf hfix hhost φ regs has₀ hld₀ hhdr₀.1 hreg₀
   refine ((passAdSoundAt (w := w) tHost sf hfix hhost φ regs hld₀).compileCode_execPeak
     (test := Cond.rename regs.regMap) rfl (fun _ _ => trivial) hentry hcode
     (fun y pk hy => packAdapters_headroom_at tHost sf hfix hhost φ regs _ hld₀ (hfit y pk hy)
@@ -1161,6 +1176,73 @@ theorem packWithHeaderAt_execPeak {w b0 T : ℕ} {L : Fin k → ℕ}
   obtain ⟨_, hrout, hexit⟩ := passAd_exit_at tHost sf hfix hhost φ regs hld₀ hhdr₀ hrel
   exact ⟨y₁, pk₁, hp, hrel.regs_eq, fun r hr => (hrout r hr).trans (hout₀ r hr), has₀ ▸ hexit,
     fun t => Nat.max_le.mpr ⟨(hpk₀ t).le.trans ((has₀ ▸ hi t).trans (hpk t)), hpk t⟩⟩
+
+/-- Structured distributional soundness of `packWithHeaderAt` from an arbitrary caller state `x₂`
+with `x₂.regs rBase0 = b0` (`rBase0 ∉ Set.range regs.slot`) and a `k`-word header `L` at
+`[b0, b0 + k)` of `tHost`. Runs in at most `2 + 4 * k + 3 * T` expected steps and couples the exit
+distribution to `μ₁` along `packDecodeAt` via `RepInv`, preserving `[0, b0)`, the header, every
+`.readOnly` prefix slice, and every register outside `Set.range regs.slot`. -/
+theorem packWithHeaderAt_execDist {w b0 : ℕ} {L : Fin k → ℕ}
+    {rBase0 : Fin r_p} {code : Code (Sum.elim sf σ) B r_c} {x₂ : Data ι r_p}
+    {peakBound : Fin k ⊕ ι → ℕ} {T : ℝ≥0∞} {μ₁ : PMF (Data (Fin k ⊕ ι) r_c)}
+    (hrB : rBase0 ∉ Set.range regs.slot) (hb0 : x₂.regs rBase0 = b0)
+    (hhdr : HasPackHeaderAt b0 L (x₂.addressSpaces tHost))
+    (hfit : Fits w (b0 + packOffset L k + peakBound (.inr tHost)))
+    (hcode : CodeExecDist w code (packDecodeAt tHost b0 L regs x₂) peakBound T μ₁) :
+    ∃ μ₂, CodeExecDist w (packWithHeaderAt tHost sf hfix hhost φ regs rBase0 code) x₂
+        (fun t => if t = tHost then b0 + packOffset L k + peakBound (.inr tHost)
+          else peakBound (.inr t))
+        (((2 + 4 * k : ℕ) : ℝ≥0∞) + 3 * T) μ₂ ∧
+      RepInv μ₂ μ₁ (packDecodeAt tHost b0 L regs) (fun y₂ =>
+        (∀ r, r ∉ Set.range regs.slot → y₂.regs r = x₂.regs r) ∧
+          PackExitRelAt tHost sf b0 L x₂.addressSpaces
+            (packDecodeAt tHost b0 L regs y₂).addressSpaces y₂.addressSpaces) := by
+  obtain ⟨x₀, _, ⟨has₀, hld₀, hreg₀, hout₀, hpk₀⟩, hpre⟩ :=
+    (packPrologueAt_exec (σ := σ) (w := w) tHost φ regs hrB hb0 hhdr (by fits)).exists_eq_post
+  have hhdr₀ : HasPackHeaderAt b0 L (x₀.addressSpaces tHost) := by rwa [has₀]
+  have hentry := passAd_entry_at tHost sf hfix hhost φ regs has₀ hld₀ hhdr₀.1 hreg₀
+  let MS := passAdSoundAt (w := w) tHost sf hfix hhost φ regs hld₀
+  have hdec {a b} (hr : MS.dataRel a b) : packDecodeAt tHost b0 L regs b = a :=
+    (passAd_exit_at tHost sf hfix hhost φ regs hld₀ hhdr₀ hr).1
+  have hop_post {o : Op σ B r_p} {u v : Data ι r_p} {P : Data ι r_p → (ι → ℕ) → Prop} {n : ℕ}
+      (hp : CodeExecPeak w (.op o) u P n) (hev : o.eval w u = some v) : ∃ pk, P v pk := by
+    generalize hc : (Code.op o : Code σ B r_p) = cd at hp
+    induction hp with
+    | op hev' hP =>
+      obtain rfl := Atom.op.inj (Cslib.Program.Code.op.inj hc)
+      obtain rfl := Option.some.inj (hev.symm.trans hev')
+      exact ⟨_, hP⟩
+    | mono _ hpost _ ih =>
+      obtain ⟨pk, hP⟩ := ih hev hc
+      exact ⟨pk, hpost _ pk hP⟩
+    | _ => contradiction
+  have hrand : MS.RandDistOk (packDecodeAt tHost b0 L regs) code := by
+    intro dst src u₁ u₂ _ hrel hfs hok
+    have hsrc : u₂.regs (regs.regMap src) = u₁.regs src := hrel.regs_eq src
+    have hr := CodeExecDist.rand (σ := σ) (B := B) (dst := regs.regMap dst)
+      (src := regs.regMap src) (MS.frontier_le hrel) (by rwa [hsrc])
+    rw [hsrc] at hr
+    refine ⟨_, hr.mono (Nat.cast_one.symm.trans_le (Nat.cast_le.mpr MS.c_pos)),
+      (RepInv.of_eq (PMF.map_id _)).map fun j _ _ => ?_⟩
+    have hfj : Fits w j.val := by fits
+    obtain ⟨_, hrel', _⟩ := hop_post (o := .const (regs.regMap dst) j.val)
+      (MS.op_sound (o := .const dst j.val) trivial hrel
+        (Data.put_eq_some.mpr ⟨hfj, rfl⟩) (MS.peakOk_anti (sup_le le_rfl le_rfl) hok))
+      (Data.put_eq_some.mpr ⟨hfj, rfl⟩)
+    exact ⟨hdec hrel', (hdec hrel').symm ▸ hrel'⟩
+  obtain ⟨μ₂, hbody, hrep⟩ := MS.compileCode_execDist (test := Cond.rename regs.regMap) rfl hdec
+    (fun _ _ => trivial) hrand hentry
+    (packAdapters_headroom_at tHost sf hfix hhost φ regs _ hld₀ hfit fun _ _ => trivial) hcode
+  have hpreD : CodeExecDist w (packPrologueAt tHost φ regs rBase0) x₂
+      (MS.peakMap peakBound) ((2 + 4 * k : ℕ) : ℝ≥0∞) (PMF.pure x₀) :=
+    .of_codeExecPeak (hpre.mono (fun _ _ ⟨hz, hq⟩ => ⟨hz, fun t =>
+      (congrFun hq t).le.trans ((hpk₀ t).le.trans (has₀ ▸ hbody.frontier_le t))⟩) le_rfl)
+  refine ⟨μ₂, hpreD.seq_pure (hbody.mono (le_of_eq (congrArg (· * T)
+      (Nat.cast_ofNat : ((3 : ℕ) : ℝ≥0∞) = 3)))),
+    ⟨hrep.map_eq, fun y₂ hy₂ => ?_⟩⟩
+  obtain ⟨_, hrout, hexit⟩ :=
+    passAd_exit_at tHost sf hfix hhost φ regs hld₀ hhdr₀ (hrep.support_inv y₂ hy₂)
+  exact ⟨fun r hr => (hrout r hr).trans (hout₀ r hr), has₀ ▸ hexit⟩
 
 end PackWithHeaderAt
 

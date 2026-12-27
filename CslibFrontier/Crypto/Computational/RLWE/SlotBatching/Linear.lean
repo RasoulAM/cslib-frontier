@@ -87,6 +87,8 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
   the per-row slot sum in every slot.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_bsgsPoly`: plaintext BSGS diagonal sum equals
   rowwise `Matrix.mulVec` when `n₂ * n₁ = 2 ^ m / 2`.
+* `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_fullLinear_poly`: plaintext full-linear BSGS diagonal
+  sum equals the `2 × 2` block `Matrix.mulVec` over `batchEquiv` slots when `n₂ * n₁ = 2 ^ m / 2`.
 * `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_rowSum`,
   `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_totalSum`,
   `Cslib.Crypto.RLWE.SlotBatching.bgv_batchEquiv_decrypt_rowSum`,
@@ -632,7 +634,9 @@ theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) 
   rw [heq, Matrix.mulVec, dotProduct]
   exact Fintype.sum_equiv (Equiv.addLeft col) _ _ fun _ => rfl
 
-private theorem batchEquiv_fullLinear_poly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+/-- Plaintext full-linear BSGS diagonal sum equals the `2 × 2` block `Matrix.mulVec` over
+`batchEquiv` slots when `n₂ * n₁ = 2 ^ m / 2`. -/
+theorem batchEquiv_fullLinear_poly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
     (M : Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))

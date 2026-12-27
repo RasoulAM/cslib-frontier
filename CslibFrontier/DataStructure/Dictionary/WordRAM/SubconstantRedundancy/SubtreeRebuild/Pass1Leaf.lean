@@ -27,7 +27,7 @@ Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXi
 Algorithm 4 (`Rehash`) in Section 5.5, with leaf `subsetEquiv` indices stored at `leafSubBitOff`
 supporting the level-3 DFS layout of Section 5.6). Provides four `TreeMemRep`-free canonical
 Word-RAM building blocks for Pass 1 of subtree rebuilding (and `stepAndPushWaitProg` for Pass-3
-ancestor walks), each paired with a uniform parameter-free `Realizes .exact` certificate
+ancestor walks), each paired with a uniform parameter-free `RealizesBounded .exact` certificate
 (`work = 0`) and a `Memory.FramedTriple` specification under the weak word-width bound `U ≤ 2 ^ w`
 (no `V ≤ 2 ^ w`):
 
@@ -69,17 +69,19 @@ ancestor walks), each paired with a uniform parameter-free `Realizes .exact` cer
 
 ## Main results
 
-* `SubtreeRebuild.realizes_chooseTabOff`, `SubtreeRebuild.chooseTabOff_canonical_spec`: exact
+* `SubtreeRebuild.realizesBounded_chooseTabOff`, `SubtreeRebuild.chooseTabOff_canonical_spec`: exact
   realization and cost-`0` canonical `Memory.FramedTriple` for `chooseTabOffProg`.
-* `SubtreeRebuild.realizes_leafFinishGroup`, `SubtreeRebuild.leafFinishGroup_raw_spec`: exact
+* `SubtreeRebuild.realizesBounded_leafFinishGroup`, `SubtreeRebuild.leafFinishGroup_raw_spec`: exact
   realization and `TreeMemRep`-free `Memory.FramedTriple` (`≤ 278 * P.nFloor P.depth + 4` calls)
   for `leafFinishGroupProg`.
-* `SubtreeRebuild.realizes_pass1LeafCollect`, `SubtreeRebuild.one_le_memoryCost_pass1LeafCollect`,
+* `SubtreeRebuild.realizesBounded_pass1LeafCollect`,
+  `SubtreeRebuild.one_le_memoryCost_pass1LeafCollect`,
   `SubtreeRebuild.pass1LeafCollect_accum_spec`, `SubtreeRebuild.pass1LeafCollect_finish_spec`:
   exact realization, positive memory-cost lower bound, and accumulation (`8` calls) and
   finalization (`≤ 278 * P.nFloor P.depth + 12` calls) `Memory.FramedTriple` specifications for
   `pass1LeafCollectProg`.
-* `SubtreeRebuild.realizes_stepAndPushWait`, `SubtreeRebuild.one_le_memoryCost_stepAndPushWait`,
+* `SubtreeRebuild.realizesBounded_stepAndPushWait`,
+  `SubtreeRebuild.one_le_memoryCost_stepAndPushWait`,
   `SubtreeRebuild.stepAndPushWait_seeds_spec`: exact realization, positive memory-cost lower bound,
   and `SeedsAndDescReady`-based `Memory.FramedTriple` for `stepAndPushWaitProg`.
 
@@ -155,9 +157,10 @@ def ChooseTabOffPre (w : ℕ) : ℕ × MinimapReplaceLayout → Memory.State →
     Fits w (nTrans * (2 * nLeaf)) ∧
     Fits w (l.relocOff + nTrans * (2 * nLeaf) * (2 + 2 * l.slotBits))
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `chooseTabOffProg`. -/
-theorem realizes_chooseTabOff :
-    Realizes .exact chooseTabOffProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`chooseTabOffProg`. -/
+theorem realizesBounded_chooseTabOff :
+    RealizesBounded .exact chooseTabOffProg WordEncoding.encode WordEncoding.encode
       ChooseTabOffPre (fun _ _ => 0) := by
   realize
   all_goals
@@ -318,13 +321,13 @@ private def LeafFinishGroupPreBody (w : ℕ) (e : LeafGroupEnv) (rLeaf : ℕ)
 def LeafFinishGroupPre (w : ℕ) : LeafGroupEnv × ℕ → Memory.State → Prop
   | (e, rLeaf), s => LeafFinishGroupPreBody w e rLeaf s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `leafFinishGroupProg`. -/
-theorem realizes_leafFinishGroup :
-    Realizes .exact leafFinishGroupProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_leafFinishGroup :
+    RealizesBounded .exact leafFinishGroupProg WordEncoding.encode WordEncoding.encode
       LeafFinishGroupPre (fun _ _ => 0) := by
-  realize [realizes_leafSortRank, realizes_leafSubBitOffGen, realizes_writeBitsAtGen,
-    realizes_leafAssignLoop]
+  realize [realizesBounded_leafSortRank, realizesBounded_leafSubBitOffGen,
+    realizesBounded_writeBitsAtGen, realizesBounded_leafAssignLoop]
   all_goals
     rcases d with ⟨e, rLeaf⟩
     obtain ⟨hfb_pos, hid3, hst, hbu, hsr, hls, hwb, hasg⟩ := h
@@ -626,12 +629,12 @@ def Pass1LeafCollectPre (w : ℕ) (a : Pass1LeafCollectArgs) (s : Memory.State) 
     LeafFinishGroupPre w (a.env, a.rLeaf)
       ((Memory.spec 0).clientState s (writeLeafPairProg a)))
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `pass1LeafCollectProg`. -/
-theorem realizes_pass1LeafCollect :
-    Realizes .exact pass1LeafCollectProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_pass1LeafCollect :
+    RealizesBounded .exact pass1LeafCollectProg WordEncoding.encode WordEncoding.encode
       Pass1LeafCollectPre (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen, realizes_leafFinishGroup]
+  realize [realizesBounded_writeBitsAtGen, realizesBounded_leafFinishGroup]
   all_goals
     obtain ⟨⟨hip, hvo, hc1, hkp, hvp⟩, hfin⟩ := h
     have hpo : Fits w (d.env.arrBitOff + d.cnt * (d.env.idBits + d.env.ptrBits)) := by fits
@@ -901,12 +904,13 @@ def StepAndPushWaitPre (w : ℕ) (a : StepAndPushWaitArgs) (s : Memory.State) : 
   BuildNodeWaitEnvPre w ((wp, a.level), a.coord.node) s₁ ∧
   WaitPushPre w (we, (a.coord.id, r.id)) s₂
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `stepAndPushWaitProg`. -/
-theorem realizes_stepAndPushWait :
-    Realizes .exact stepAndPushWaitProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_stepAndPushWait :
+    RealizesBounded .exact stepAndPushWaitProg WordEncoding.encode WordEncoding.encode
       StepAndPushWaitPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordInvGen, realizes_buildNodeWaitEnvGen, realizes_waitPushGen]
+  realize [realizesBounded_stepGlobalCoordInvGen, realizesBounded_buildNodeWaitEnvGen,
+    realizesBounded_waitPushGen]
   all_goals
     obtain ⟨h2, -, hsi, hbw, hwp⟩ := h
     have h1 : 1 ≤ d.level := Nat.le_of_succ_le h2

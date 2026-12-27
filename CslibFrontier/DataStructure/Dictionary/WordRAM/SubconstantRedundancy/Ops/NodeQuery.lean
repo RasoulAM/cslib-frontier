@@ -30,9 +30,9 @@ and leaf level (`ℓ = depth`) to `Layout.stageLeafHdrGenProg` and `minimapQuery
    projections, reusing `Layout.LeafStageEnv`, `LeafSpillParams`, and `Ops.InnerEnvParams` with zero
    duplicated layout helpers.
 2. **Uniform single-node lookup (`nodeQuerySubGenProg`, `NodeQuerySubPre`,
-   `realizes_nodeQuerySubGen`)**: parameter-free (`¬ReadsWidth`) `Realizes .exact` (`work = 0`)
-   lookup enforcing `2 ≤ a.level ∧ a.level ≤ a.env.ls.depth` and returning `MinimapQueryResult`
-   (`found`, `quot`, `val`).
+   `realizesBounded_nodeQuerySubGen`)**: parameter-free (`¬ReadsWidth`) `RealizesBounded .exact`
+   (`work = 0`) lookup enforcing `2 ≤ a.level ∧ a.level ≤ a.env.ls.depth` and returning
+   `MinimapQueryResult` (`found`, `quot`, `val`).
 3. **Canonical framed specification (`nodeQuerySub_spec`)**: proves `NodeQuerySubPre` and
    `Memory.FramedTriple` (`cost ≤ 54`, modifies confined to the pre-forest bitstream slice
    `[tl.mm.streamBase, tl.mm.streamBase + packedWords (forestBitOffOf P) 1 w)`) with
@@ -52,8 +52,8 @@ and leaf level (`ℓ = depth`) to `Layout.stageLeafHdrGenProg` and `minimapQuery
 
 ## Main results
 
-* `realizes_nodeQuerySubGen`: uniform parameter-free `Realizes .exact` certificate (`work = 0`)
-  for `nodeQuerySubGenProg`.
+* `realizesBounded_nodeQuerySubGen`: uniform parameter-free `RealizesBounded .exact` certificate
+  (`work = 0`) for `nodeQuerySubGenProg`.
 * `canonical_stageLeaf_ctx`: canonical split-leaf staging bundle (`StageLeafHdrPre`, cost-`10`
   `Memory.FramedTriple`, `CanonicalCoordPost`, and staged `LeafCtxValid`) under `U ≤ 2 ^ w` and
   `V < 2 ^ w`.
@@ -149,8 +149,8 @@ instance : WordEncoding NodeKeySubArgs := ⟨36, encNodeKeySubArgs⟩
 private def unpackQueryResult : ℕ × (ℕ × ℕ) → Memory.Prog MinimapQueryResult
   | (found, (q, v)) => pure ⟨found, q, v⟩
 
-private theorem realizes_unpackQueryResult :
-    Realizes .exact unpackQueryResult WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_unpackQueryResult :
+    RealizesBounded .exact unpackQueryResult WordEncoding.encode WordEncoding.encode
       (fun _ _ _ => True) (fun _ _ => 0) := by
   realize
 
@@ -197,12 +197,13 @@ def nodeQuerySubGenProg (a : NodeKeySubArgs) : Memory.Prog MinimapQueryResult :=
         ⟨a.env.ls.workTmpHdrOff, leafSlotsBitOff a.env.ls a.env.sp.memBits a.node⟩⟩, a.key)
       ((Memory.spec 0).clientState s (stageLeafHdrGenProg (a.env.ls, a.node))))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `nodeQuerySubGenProg`. -/
-theorem realizes_nodeQuerySubGen :
-    Realizes .exact nodeQuerySubGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `nodeQuerySubGenProg`. -/
+theorem realizesBounded_nodeQuerySubGen :
+    RealizesBounded .exact nodeQuerySubGenProg WordEncoding.encode WordEncoding.encode
       NodeQuerySubPre (fun _ _ => 0) := by
-  realize [realizes_buildNodeInnerEnvGen, realizes_innerQueryGen, realizes_unpackQueryResult,
-    realizes_stageLeafHdrGen, realizes_minimapQueryGen]
+  realize [realizesBounded_buildNodeInnerEnvGen, realizesBounded_innerQueryGen,
+    realizesBounded_unpackQueryResult, realizesBounded_stageLeafHdrGen,
+    realizesBounded_minimapQueryGen]
   all_goals
     obtain ⟨_, _, hr_in, hr_lf⟩ := h
     first

@@ -11,6 +11,7 @@ public import CslibFrontier.Algorithms.ShortestPaths.DistanceMatrix
 public import Mathlib.Data.Set.Card
 public import Mathlib.GroupTheory.Perm.Cycle.Basic
 public import Mathlib.Order.Antisymmetrization
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # The smallest graphs with given distances
@@ -350,13 +351,7 @@ private theorem exists_perm [Finite V] (hd : IsDistanceMatrix d) {f : V → V}
   have hσ : ∀ n i, (σ ^ n) i = f^[n] i := fun n i => by
     rw [← Equiv.Perm.iterate_eq_pow]; rfl
   refine ⟨σ, rfl, fun i j => ⟨fun h => ?_, fun h => ?_⟩⟩
-  · obtain ⟨n, rfl⟩ := h.exists_nat_pow_eq
-    rw [hσ]
-    induction n with
-    | zero => exact hd.atFixedDistance_self i
-    | succ n ih =>
-      rw [Function.iterate_succ_apply']
-      exact (ih ⟨n, rfl⟩).trans hd.tri (h₁ _)
+  · exact ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence h (fixedSetoid hd).iseqv h₁
   · obtain ⟨n, rfl⟩ := h₂ i j h
     exact ⟨n, by rw [zpow_natCast, hσ]⟩
 

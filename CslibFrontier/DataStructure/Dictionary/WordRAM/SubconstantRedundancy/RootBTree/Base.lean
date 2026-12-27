@@ -21,7 +21,8 @@ Compiles the bounded-height top-down SWAR B+-tree primitives of
 `CslibFrontier.DataStructure.Dictionary.SuccinctWhpSwarBTree` (`hMaxBTree = 42`) inside a unified
 bitstream (`BTreeSliceEnv`, `extractBTreeSlice`, `BTreeEnvValid`, `BTreeSliceRep`) into
 parameter-free (`¬ReadsWidth`) `Memory.Prog` subroutines certified with `Memory.FramedTriple` and
-`Realizes .exact`: node I/O (`readBTreeNodeGenProg`, `writeBTreeNodeGenProg`), slice reset
+`RealizesBounded .exact` (with `realizesBounded_descendToLeafLoop` kept private): node I/O
+(`readBTreeNodeGenProg`, `writeBTreeNodeGenProg`), slice reset
 (`btreeResetGenProg`), bounded root-to-leaf descent (`descendToLeafLoopProg`), exact lookup
 (`btreeLookupGenProg`), lazy leaf deletion (`btreeDeleteGenProg`), and in-place value update
 (`btreeUpdateGenProg`), leaving insertion, proactive splitting, and root-table integration under
@@ -68,15 +69,16 @@ layouts.
 
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootBTree.extractBTreeSlice_congr`:
   slice region congruence for arbitrary shared bitstream slices.
-* `RootBTree.readBTreeNodeGenProg_framedTriple`, `RootBTree.realizes_readBTreeNodeGen`,
-  `RootBTree.writeBTreeNodeGenProg_framedTriple`, `RootBTree.realizes_writeBTreeNodeGen`: framed
-  specifications and `Realizes .exact` certificates for bitstream node I/O.
-* `RootBTree.btreeResetGenProg_framedTriple`, `RootBTree.realizes_btreeResetGen`,
-  `RootBTree.descendToLeafLoopProg_framedTriple`, `RootBTree.realizes_descendToLeafLoop`: reset
-  (`cost = 8`) and iterative descent (`cost ≤ 6 * fuel`) framed triples and certificates.
-* `RootBTree.btreeLookupGenProg_framedTriple`, `RootBTree.realizes_btreeLookupGen`,
-  `RootBTree.btreeDeleteGenProg_framedTriple`, `RootBTree.realizes_btreeDeleteGen`,
-  `RootBTree.btreeUpdateGenProg_framedTriple`, `RootBTree.realizes_btreeUpdateGen`: exact lookup
+* `RootBTree.readBTreeNodeGenProg_framedTriple`, `RootBTree.realizesBounded_readBTreeNodeGen`,
+  `RootBTree.writeBTreeNodeGenProg_framedTriple`, `RootBTree.realizesBounded_writeBTreeNodeGen`:
+  framed specifications and `RealizesBounded .exact` certificates for bitstream node I/O.
+* `RootBTree.btreeResetGenProg_framedTriple`, `RootBTree.realizesBounded_btreeResetGen`,
+  `RootBTree.descendToLeafLoopProg_framedTriple`: reset (`cost = 8`) framed triple and
+  `RealizesBounded .exact` certificate, and iterative descent (`cost ≤ 6 * fuel`) framed triple.
+* `RootBTree.btreeLookupGenProg_framedTriple`, `RootBTree.realizesBounded_btreeLookupGen`,
+  `RootBTree.btreeDeleteGenProg_framedTriple`,
+  `RootBTree.realizesBounded_btreeDeleteGen`, `RootBTree.btreeUpdateGenProg_framedTriple`,
+  `RootBTree.realizesBounded_btreeUpdateGen`: exact lookup
   (`cost ≤ 262`), deletion (`cost ≤ 274`), and value update (`cost ≤ 274`) certificates preserving
   `BTreeSliceRep`.
 
@@ -442,10 +444,10 @@ theorem readBTreeNodeGenProg_framedTriple {w totalBits nSlice v : ℕ} {e : BTre
       readBitsAtGenProg_framedTriple_bind (c₂ := 0) hv.w_pos _ _ _ (nodeValsOff_lt hv hv_lt)
         hv.frontier_le <| .pure ⟨rfl, rfl⟩
 
-/-- Uniform `Realizes .exact` certificate for `readBTreeNodeGenProg`. -/
-theorem realizes_readBTreeNodeGen :
-    Realizes .exact readBTreeNodeGenProg encode encode BTreeNodePre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen] cases ⟨e, v⟩
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `readBTreeNodeGenProg`. -/
+theorem realizesBounded_readBTreeNodeGen :
+    RealizesBounded .exact readBTreeNodeGenProg encode encode BTreeNodePre (fun _ _ => 0) := by
+  realize [realizesBounded_readBitsAtGen] cases ⟨e, v⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, hv, hv_lt⟩ := h
@@ -586,11 +588,11 @@ theorem writeBTreeNodeGenProg_framedTriple {w totalBits nSlice v : ℕ} {e : BTr
   exact ⟨hwf2.writeBitsAt hv.valsBits_lt.le nd.valsWord, rfl,
     writeBTreeNodeMem_eq_extract hv hv_lt hm hk hva⟩
 
-/-- Uniform `Realizes .exact` certificate for `writeBTreeNodeGenProg`. -/
-theorem realizes_writeBTreeNodeGen :
-    Realizes .exact writeBTreeNodeGenProg encode encode
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `writeBTreeNodeGenProg`. -/
+theorem realizesBounded_writeBTreeNodeGen :
+    RealizesBounded .exact writeBTreeNodeGenProg encode encode
       (fun w ((e, v), _) s => BTreeNodePre w (e, v) s) (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen] cases ⟨⟨e, v⟩, nd⟩
+  realize [realizesBounded_writeBitsAtGen] cases ⟨⟨e, v⟩, nd⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, hv, hv_lt⟩ := h
@@ -653,11 +655,11 @@ theorem btreeResetGenProg_framedTriple {w totalBits nSlice : ℕ} {e : BTreeSlic
     fun a ha =>
       (writeBitsAt_outside hv.w_pos ho1 _ _ ha).trans (writeBitsAt_outside hv.w_pos ho0 _ _ ha)⟩
 
-/-- Uniform `Realizes .exact` certificate for `btreeResetGenProg`. -/
-theorem realizes_btreeResetGen :
-    Realizes .exact btreeResetGenProg encode encode BTreeResetPre (fun _ _ => 0) := by
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `btreeResetGenProg`. -/
+theorem realizesBounded_btreeResetGen :
+    RealizesBounded .exact btreeResetGenProg encode encode BTreeResetPre (fun _ _ => 0) := by
   set_option realize.tidy true in
-  realize [realizes_writeBitsAtGen]
+  realize [realizesBounded_writeBitsAtGen]
   all_goals
     obtain ⟨totalBits, nSlice, hv⟩ := h
     have hhd := slice_header_lt_totalBits hv
@@ -700,10 +702,11 @@ private def DescendToLeafStepPre (w : ℕ) : BTreeSliceEnv × (ℕ × ℕ) → M
         nd.keysWord < 2 ^ (cnt * (e.fpBits + 2)) ∧
         ∀ j < cnt, laneGet (e.fpBits + 2) nd.keysWord j < 2 ^ e.fpBits)
 
-private theorem realizes_descendToLeafStepGen :
-    Realizes .exact descendToLeafStepGenProg encode encode DescendToLeafStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizesBounded_swarRankScalar.toRealizes,
-    realizesBounded_laneGetGen.toRealizes] cases ⟨e, cur, q⟩
+private theorem realizesBounded_descendToLeafStepGen :
+    RealizesBounded .exact descendToLeafStepGenProg encode encode
+      DescendToLeafStepPre (fun _ _ => 0) := by
+  realize [realizesBounded_readBitsAtGen, realizesBounded_swarRankScalar,
+    realizesBounded_laneGetGen] cases ⟨e, cur, q⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, hv, hcur_ns, hq_lt, hbr⟩ := h
@@ -741,10 +744,10 @@ def DescendToLeafLoopPre (w : ℕ) : (BTreeSliceEnv × (ℕ × ℕ)) × ℕ → 
   | ((e, st₀), fuel), s =>
     iterationSafe descendToLeafStepGenProg DescendToLeafStepPre w e fuel st₀ s
 
-/-- Uniform `Realizes .exact` certificate for `descendToLeafLoopProg`. -/
-theorem realizes_descendToLeafLoop :
-    Realizes .exact descendToLeafLoopProg encode encode DescendToLeafLoopPre (fun _ _ => 0) :=
-  Realizes.iterate₀ encode encode realizes_descendToLeafStepGen fun ⟨e, cur, q⟩ s => by
+private theorem realizesBounded_descendToLeafLoop :
+    RealizesBounded .exact descendToLeafLoopProg encode encode
+      DescendToLeafLoopPre (fun _ _ => 0) :=
+  RealizesBounded.iterate₀ encode encode realizesBounded_descendToLeafStepGen fun ⟨_, _, _⟩ _ => by
     simp only [descendToLeafStepGenProg, memoryCost_bind', clientResult_readBitsAtGenProg,
       clientState_readBitsAtGenProg, memoryCost_readBitsAtGenProg]
     omega
@@ -1040,10 +1043,11 @@ private theorem btreeLocateHit_ft {w totalBits nSlice q : ℕ} {e : BTreeSliceEn
         fun _ => by simp only [btreeUpdate, sl, hMaxBTree_eq, hha, ↓reduceIte, ← hnd_eq,
           metaCount, decide_eq_false hrc, Bool.false_and, Bool.false_eq_true]⟩⟩
 
-private theorem realizes_btreeLocateHitGen :
-    Realizes .exact btreeLocateHitGenProg encode encode BTreeQueryPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_descendToLeafLoop, realizes_readBTreeNodeGen,
-    realizesBounded_swarRankScalar.toRealizes, realizesBounded_laneGetGen.toRealizes] cases ⟨e, q⟩
+private theorem realizesBounded_btreeLocateHitGen :
+    RealizesBounded .exact btreeLocateHitGenProg encode encode BTreeQueryPre (fun _ _ => 0) := by
+  realize [realizesBounded_readBitsAtGen, realizesBounded_descendToLeafLoop,
+    realizesBounded_readBTreeNodeGen, realizesBounded_swarRankScalar,
+    realizesBounded_laneGetGen] cases ⟨e, q⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, mapFn, hv, hrep, hq_lt⟩ := h
@@ -1130,10 +1134,10 @@ theorem btreeLookupGenProg_framedTriple {w totalBits nSlice q : ℕ} {e : BTreeS
   · rw [ite_eq_right (h1 ▸ Nat.one_ne_zero), laneGetGenProg_eq_pure, pure_bind, hmap1]
     exact .pure ⟨rfl, rfl⟩
 
-/-- Uniform `Realizes .exact` certificate for `btreeLookupGenProg`. -/
-theorem realizes_btreeLookupGen :
-    Realizes .exact btreeLookupGenProg encode encode BTreeQueryPre (fun _ _ => 0) := by
-  realize [realizes_btreeLocateHitGen, realizesBounded_laneGetGen.toRealizes] cases ⟨e, q⟩
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `btreeLookupGenProg`. -/
+theorem realizesBounded_btreeLookupGen :
+    RealizesBounded .exact btreeLookupGenProg encode encode BTreeQueryPre (fun _ _ => 0) := by
+  realize [realizesBounded_btreeLocateHitGen, realizesBounded_laneGetGen] cases ⟨e, q⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, mapFn, hv, hrep, hq_lt⟩ := h
@@ -1239,11 +1243,11 @@ theorem btreeDeleteGenProg_framedTriple {w totalBits nSlice q : ℕ} {e : BTreeS
             (Nat.pow_le_pow_right Nat.two_pos (Nat.mul_le_mul_right _ (by omega))),
           hdel, ha_eq ▸ halloc_le, Or.inr ⟨ha_eq ▸ ha_pos, T', hrt', hht' ▸ hht, hT'⟩⟩
 
-/-- Uniform `Realizes .exact` certificate for `btreeDeleteGenProg`. -/
-theorem realizes_btreeDeleteGen :
-    Realizes .exact btreeDeleteGenProg encode encode BTreeQueryPre (fun _ _ => 0) := by
-  realize [realizes_btreeLocateHitGen, realizesBounded_wordDeleteAtGen.toRealizes,
-    realizes_writeBTreeNodeGen] cases ⟨e, q⟩
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `btreeDeleteGenProg`. -/
+theorem realizesBounded_btreeDeleteGen :
+    RealizesBounded .exact btreeDeleteGenProg encode encode BTreeQueryPre (fun _ _ => 0) := by
+  realize [realizesBounded_btreeLocateHitGen, realizesBounded_wordDeleteAtGen,
+    realizesBounded_writeBTreeNodeGen] cases ⟨e, q⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, mapFn, hv, hrep, hq_lt⟩ := h
@@ -1314,11 +1318,11 @@ theorem btreeUpdateGenProg_framedTriple {w totalBits nSlice q newVal : ℕ} {e :
             (Nat.mul_le_mul_right _ (hcnt_le.trans (Nat.sub_le _ _)))),
           hupd newVal, ha_eq ▸ halloc_le, Or.inr ⟨ha_eq ▸ ha_pos, T', hrt', hht' ▸ hht, hT'⟩⟩
 
-/-- Uniform `Realizes .exact` certificate for `btreeUpdateGenProg`. -/
-theorem realizes_btreeUpdateGen :
-    Realizes .exact btreeUpdateGenProg encode encode BTreeUpdatePre (fun _ _ => 0) := by
-  realize [realizes_btreeLocateHitGen, realizesBounded_wordUpdateAtGen.toRealizes,
-    realizes_writeBTreeNodeGen] cases ⟨e, q, newVal⟩
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate for `btreeUpdateGenProg`. -/
+theorem realizesBounded_btreeUpdateGen :
+    RealizesBounded .exact btreeUpdateGenProg encode encode BTreeUpdatePre (fun _ _ => 0) := by
+  realize [realizesBounded_btreeLocateHitGen, realizesBounded_wordUpdateAtGen,
+    realizesBounded_writeBTreeNodeGen] cases ⟨e, q, newVal⟩
   all_goals
     clear hwords hmem
     obtain ⟨totalBits, nSlice, mapFn, hv, hrep, hq_lt, hval⟩ := h

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.DiffieHellman.OneMoreGapDH
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.HonestServerCommon
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
@@ -197,101 +198,65 @@ structure OMRedState : Type where
 
 /-! ### Explicit query-budget bounds on `oprfOMGapDHRed` -/
 
-private theorem isCostBounded_ensureOMH1 {cost : OneMoreGapDHOp × List Bool → ℕ} {cCh : ℕ}
-    (hCh : ∀ w, cost (.challenge, w) ≤ cCh) (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+private theorem isQueryBoundedBy_ensureOMH1 (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (x : List Bool) (nextIdx : ℕ) (h1 : List (List Bool × (ℕ × List Bool))) :
-    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost) (ensureOMH1 F d x nextIdx h1) cCh := by
+    ProbOracleComp.IsQueryBoundedBy Prod.fst (fun op => if op = .challenge then 1 else 0)
+      (ensureOMH1 F d x nextIdx h1) := by
   unfold ensureOMH1
-  cases h1.lookup x with
-  | some _ => exact OracleComp.IsCostBounded.pure _ cCh
-  | none =>
-    rw [← Nat.add_zero cCh]
-    refine ((OracleComp.isCostBounded_map_iff _ _ _).mpr
-      ((OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => 0) cost)
-        (Sum.inr (OneMoreGapDHOp.challenge, []))).mono (hCh []))).bind fun _ =>
-      OracleComp.IsCostBounded.pure _ 0
+  cases h1.lookup x <;> simp [queryOMChallenge]
 
-private theorem isCostBounded_oprfOMROStep {cost : OneMoreGapDHOp × List Bool → ℕ} {cCh cDDH : ℕ}
-    (hCh : ∀ w, cost (.challenge, w) ≤ cCh) (hDDH : ∀ w, cost (.ddh, w) ≤ cDDH)
-    (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ)
-    (inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily) (roQ : OPRFROQuery F) (st : OMRedState) :
-    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost)
-      (oprfOMROStep F outBits inp roQ st) (cCh + cDDH) := by
+private theorem isQueryBoundedBy_oprfOMROStep (F : DecodablePrimeOrderGroupFamily)
+    (outBits : ℕ → ℕ) (inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily)
+    (roQ : OPRFROQuery F) (st : OMRedState) :
+    ProbOracleComp.IsQueryBoundedBy Prod.fst (fun op => if op = .dhEval then 0 else 1)
+      (oprfOMROStep F outBits inp roQ st) := by
   cases roQ with
   | hashGroup _ x =>
     dsimp only [oprfOMROStep]
     split_ifs
-    · exact ((isCostBounded_ensureOMH1 hCh F inp.groupParameters x st.nextIdx st.h1).bind fun _ =>
-        OracleComp.IsCostBounded.pure _ 0).mono (by omega)
-    · exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
-        OracleComp.IsCostBounded.pure _ (cCh + cDDH)
+    · exact ((isQueryBoundedBy_ensureOMH1 F inp.groupParameters x st.nextIdx st.h1).bind
+        (B₂ := fun _ => 0) fun _ => by simp).mono fun op => by cases op <;> decide
+    · exact .sample_bind fun _ => by simp
   | hashOut x u =>
     dsimp only [oprfOMROStep]
     cases st.h2.lookup (x, u) with
-    | some _ => exact OracleComp.IsCostBounded.pure _ (cCh + cDDH)
+    | some _ => simp
     | none =>
-      refine ((isCostBounded_ensureOMH1 hCh F inp.groupParameters x st.nextIdx st.h1).bind fun p =>
-        ((OracleComp.isCostBounded_map_iff _ _ _).mpr
-          ((OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => 0) cost)
-            (Sum.inr (OneMoreGapDHOp.ddh, encDDHOracleQuery ⟨p.1.2, u⟩))).mono (hDDH _))).bind
-          fun _ => by
-            split_ifs <;> exact ProbOracleComp.isCostBounded_sample_bind fun _ =>
-              OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+      refine ((isQueryBoundedBy_ensureOMH1 F inp.groupParameters x st.nextIdx st.h1).bind
+        (B₂ := fun op => if op = .ddh then 1 else 0) fun _ => ?_).mono
+          fun op => by cases op <;> decide
+      simp only [queryOMDDH, bind_map_left, ProbOracleComp.isQueryBoundedBy_query_bind_iff,
+        ↓reduceIte, Nat.zero_lt_one, true_and]
+      intro _
+      split_ifs <;> exact .sample_bind fun _ => by simp
 
-private theorem isCostBounded_oprfOMStep {cost : OneMoreGapDHOp × List Bool → ℕ}
-    {cCh cDH cDDH B : ℕ}
-    (hCh : ∀ w, cost (.challenge, w) ≤ cCh) (hDH : ∀ w, cost (.dhEval, w) ≤ cDH)
-    (hDDH : ∀ w, cost (.ddh, w) ≤ cDDH) (hB1 : cCh + cDDH ≤ B) (hB2 : cDH ≤ B)
-    (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ)
-    (inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily)
+private theorem isQueryBoundedBy_oprfOMStep (F : DecodablePrimeOrderGroupFamily)
+    (outBits : ℕ → ℕ) (inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily)
     (q : (Fin 2 × OPRFInput) ⊕ RoutedNetQ 2 OPRFInput (OPRFRealNetQ F)) (st : OMRedState) :
-    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost) (oprfOMStep F outBits inp q st) B := by
+    ProbOracleComp.IsQueryBoundedBy Prod.fst
+      (fun op => match q with
+        | .inr (.inr (.inl _)) => if op = .dhEval then 1 else 0
+        | _ => if op = .dhEval then 0 else 1)
+      (oprfOMStep F outBits inp q st) := by
   dsimp only [oprfOMStep]
   split_ifs
-  · exact OracleComp.IsCostBounded.pure _ B
+  · exact ProbOracleComp.isQueryBoundedBy_pure _ _ _
   · rcases q with ⟨_, x⟩ | (_ | (nq | (⟨_, roQ⟩ | roQ))) <;>
-      try exact OracleComp.IsCostBounded.pure _ B
+      try exact ProbOracleComp.isQueryBoundedBy_pure _ _ _
     · dsimp only
-      split_ifs <;> try exact OracleComp.IsCostBounded.pure _ B
-      cases x <;> try exact OracleComp.IsCostBounded.pure _ B
-      exact ((isCostBounded_ensureOMH1 hCh F inp.groupParameters _ st.nextIdx st.h1).bind
-        fun _ => ProbOracleComp.isCostBounded_sample_bind fun _ =>
-          OracleComp.IsCostBounded.pure _ 0).mono (by omega)
-    · cases nq <;> try exact OracleComp.IsCostBounded.pure _ B
+      split_ifs <;> try exact ProbOracleComp.isQueryBoundedBy_pure _ _ _
+      cases x <;> try exact ProbOracleComp.isQueryBoundedBy_pure _ _ _
+      exact ((isQueryBoundedBy_ensureOMH1 F inp.groupParameters _ st.nextIdx st.h1).bind
+        (B₂ := fun _ => 0) fun _ => .sample_bind fun _ => by simp).mono
+          fun op => by cases op <;> decide
+    · cases nq <;> try exact ProbOracleComp.isQueryBoundedBy_pure _ _ _
       dsimp only
-      split_ifs <;> try exact OracleComp.IsCostBounded.pure _ B
-      exact (((OracleComp.isCostBounded_map_iff _ _ _).mpr
-        ((OracleComp.IsCostBounded.query (cost := Sum.elim (fun _ => 0) cost)
-          (Sum.inr (OneMoreGapDHOp.dhEval, _))).mono (hDH _))).bind fun _ =>
-        OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+      split_ifs <;> simp [queryOMDHEval]
     all_goals
       dsimp only
-      try split_ifs <;> try exact OracleComp.IsCostBounded.pure _ B
-      exact ((isCostBounded_oprfOMROStep hCh hDDH F outBits inp roQ st).bind fun _ =>
-        OracleComp.IsCostBounded.pure _ 0).mono (by omega)
-
-private theorem isCostBounded_oprfOMGapDHRed {cost : OneMoreGapDHOp × List Bool → ℕ}
-    {cCh cDH cDDH B : ℕ} (hCh : ∀ w, cost (.challenge, w) ≤ cCh)
-    (hDH : ∀ w, cost (.dhEval, w) ≤ cDH) (hDDH : ∀ w, cost (.ddh, w) ≤ cDDH)
-    (hB1 : cCh + cDDH ≤ B) (hB2 : cDH ≤ B)
-    (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ) {AdvQ AdvR : Type}
-    (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
-    (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
-    (draw : Computational.Sampler) (inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily) {q : ℕ}
-    (hQ : ∀ z, OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) (fun _ : (Fin 2 × OPRFInput) ⊕ RoutedNetQ 2 OPRFInput (OPRFRealNetQ F)
-        => B))
-      (absorbAdversary {1} A Z inp.secParam z) (B * q)) :
-    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost)
-      (oprfOMGapDHRed F outBits A Z draw inp) (B * q) := by
-  unfold oprfOMGapDHRed
-  refine ProbOracleComp.isCostBounded_sample_bind fun z => ?_
-  have hrun := ProbOracleComp.IsCostBounded.run_interpret
-    (cost := fun _ : (Fin 2 × OPRFInput) ⊕ RoutedNetQ 2 OPRFInput (OPRFRealNetQ F) => B)
-    (cost' := cost) (fun req st => isCostBounded_oprfOMStep hCh hDH hDDH hB1 hB2 F outBits inp
-      req st) (hQ z) ({} : OMRedState)
-  rw [← Nat.add_zero (B * q)]
-  exact hrun.bind fun _ => OracleComp.IsCostBounded.pure _ 0
+      try split_ifs <;> try exact ProbOracleComp.isQueryBoundedBy_pure _ _ _
+      exact ((isQueryBoundedBy_oprfOMROStep F outBits inp roQ st).bind
+        (B₂ := fun _ => 0) fun _ => by simp).mono fun _ => by simp
 
 /-- Each UC query handled by `oprfOMGapDHRed` issues at most `2` `OneMoreGapDHOp` oracle calls
 (at most `1` `.challenge` + `1` `.ddh` on `H₂`, or `1` `.dhEval` on `deliverToServer`), so a
@@ -302,11 +267,14 @@ theorem isQueryBounded_oprfOMGapDHRed (F : DecodablePrimeOrderGroupFamily) (outB
     (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
     (draw : Computational.Sampler) (inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily) (q : ℕ)
     (hQ : ∀ z, (absorbAdversary {1} A Z inp.secParam z).IsQueryBounded q) :
-    (oprfOMGapDHRed F outBits A Z draw inp).IsQueryBounded (2 * q) :=
-  isCostBounded_oprfOMGapDHRed (cCh := 1) (cDH := 1) (cDDH := 1) (B := 2)
-    (fun _ => le_rfl) (fun _ => le_rfl) (fun _ => le_rfl) (by decide) (by decide)
-    F outBits A Z draw inp fun z =>
-      (((hQ z).add (hQ z)).of_le (fun req => by cases req <;> simp)).mono (by omega)
+    (oprfOMGapDHRed F outBits A Z draw inp).IsQueryBounded (2 * q) := by
+  let _ : Fintype OneMoreGapDHOp :=
+    ⟨{.challenge, .dhEval, .ddh}, by rintro (_ | _ | _) <;> simp⟩
+  refine ProbOracleComp.isCostBounded_sample_bind fun z =>
+    (ProbOracleComp.simulateState_isQueryBounded (oprfOMStep F outBits inp) (fun req st => ?_)
+      (hQ z) {}).bind_pure
+  refine (isQueryBoundedBy_oprfOMStep F outBits inp req st).to_isQueryBounded.mono ?_
+  rcases req with _ | (_ | (_ | _)) <;> dsimp only <;> decide
 
 /-- Each UC query handled by `oprfOMGapDHRed` issues at most `1` `.dhEval` query, so a
 `q`-query-bounded absorbed execution makes at most `q` `.dhEval` calls in total. -/
@@ -318,11 +286,13 @@ theorem isCostBounded_omDHEval_oprfOMGapDHRed (F : DecodablePrimeOrderGroupFamil
     (hQ : ∀ z, (absorbAdversary {1} A Z inp.secParam z).IsQueryBounded q) :
     OracleComp.IsCostBounded (Sum.elim (fun _ => 0) omDHEvalCost)
       (oprfOMGapDHRed F outBits A Z draw inp) q := by
-  simpa only [one_mul] using
-    isCostBounded_oprfOMGapDHRed (cost := omDHEvalCost) (cCh := 0) (cDH := 1) (cDDH := 0) (B := 1)
-      (fun _ => by simp [omDHEvalCost]) (fun _ => by simp [omDHEvalCost])
-      (fun _ => by simp [omDHEvalCost]) (by decide) (by decide)
-      F outBits A Z draw inp fun z => by simpa only [one_mul] using hQ z
+  refine ProbOracleComp.isCostBounded_sample_bind fun z => ?_
+  have hsim := (ProbOracleComp.IsQueryBoundedBy.of_isQueryBounded (tag := fun _ => ())
+    (hQ z)).simulateState (oprfOMStep F outBits inp) (fun _ _ => 1)
+      (fun req st => (isQueryBoundedBy_oprfOMStep F outBits inp req st).mono
+        fun op => by rcases req with _ | (_ | (_ | _)) <;> cases op <;> simp) {}
+  exact ((hsim .dhEval).bind_pure.mono (m := q) (by simp)).of_le fun
+    | .inl _ | .inr (.challenge, _) | .inr (.dhEval, _) | .inr (.ddh, _) => le_rfl
 
 /-! ### Reply-fit invariant for `oprfOMStep` (arbitrary external oracle) -/
 

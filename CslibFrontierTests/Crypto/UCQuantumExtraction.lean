@@ -7,6 +7,7 @@ Authors: Peter Rindal
 module
 -- upstream: local-only (test)
 
+import CslibFrontier.Crypto.Protocols.UC.Quantum.Extraction.HiddenReply
 import CslibFrontier.Crypto.Protocols.UC.Quantum.Extraction.LateHits
 import CslibFrontier.Crypto.Protocols.UC.Quantum.Extraction.Recording
 import CslibFrontier.Crypto.Protocols.UC.Quantum.RoutedOracle.Run
@@ -273,6 +274,140 @@ example {Ref : Type} [Fintype Ref] [DecidableEq Ref] (t : Fin 11 → Bool)
   refine h.trans ?_
   rw [show (2 : ℝ) / 2 ^ 11 = (1 / 32 : ℝ) ^ 2 by norm_num,
     Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 1 / 32)]
+  norm_num
+
+/-! ### Full `HiddenReply` `QMachine` client witnesses -/
+
+/-- A caller making a single classical read and zero extraction requests. -/
+private noncomputable def hiddenNoExtract (t : Fin 11 → Bool) :
+    ProbOracleComp (QPorts Empty (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply) Bool := do
+  let v ← ProbOracleComp.query
+    (spec := QPorts Empty (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.ro (.read true), Function.Embedding.ofIsEmpty⟩)
+  return decide (v = t)
+
+/-- A caller issuing an extraction request, a second (ignored) extraction request, a coherent
+query, and a classical read returning the full bit string. -/
+private noncomputable def hiddenMultiExtract (t₁ t₂ : Fin 11 → Bool) :
+    ProbOracleComp (QPorts (Fin (1 + 11)) (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+      (Fin 11 → Bool) := do
+  let _ ← ProbOracleComp.query
+    (spec := QPorts (Fin (1 + 11)) (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.extract t₁, Function.Embedding.ofIsEmpty⟩)
+  let _ ← ProbOracleComp.query
+    (spec := QPorts (Fin (1 + 11)) (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.ro (.query fun _ => false), Function.Embedding.refl _⟩)
+  let _ ← ProbOracleComp.query
+    (spec := QPorts (Fin (1 + 11)) (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.extract t₂, Function.Embedding.ofIsEmpty⟩)
+  ProbOracleComp.query
+    (spec := QPorts (Fin (1 + 11)) (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.ro (.read true), Function.Embedding.ofIsEmpty⟩)
+
+private theorem sqrt_two_div_pow11 : √((2 : ℝ) / 2 ^ 11) = 1 / 32 := by
+  rw [show (2 : ℝ) / 2 ^ 11 = (1 / 32 : ℝ) ^ 2 by norm_num,
+    Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 1 / 32)]
+
+/-- Run without an extraction request (`q = 1`, `r = 1`, `n = 11`, arbitrary mixed state `ρ`):
+distinguishing advantage at most `1 / 4` and late-disagreement probability at most `1 / 3`. -/
+example {Ref : Type} [Fintype Ref] [DecidableEq Ref] (t : Fin 11 → Bool)
+    (ρ : DeviceState (Wires.card Empty) Ref Unit) :
+    |(((extractRO addr1).run (hiddenNoExtract t) ρ) true).toReal -
+        (((tableHiddenRO addr1).run (hiddenNoExtract t) ρ) true).toReal| ≤ 1 / 4 ∧
+      (((runExtractRO addr1 (hiddenNoExtract t) ρ).map
+        (fun p => p.2.lateDisagree)) true).toReal ≤ 1 / 3 := by
+  have hq : OracleComp.IsCostBounded (portCost HiddenPort.queryReadCost) (hiddenNoExtract t) 1 :=
+    OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => OracleComp.IsCostBounded.pure _ _⟩
+  have hr : OracleComp.IsCostBounded (portCost HiddenPort.readCost) (hiddenNoExtract t) 1 :=
+    OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => OracleComp.IsCostBounded.pure _ _⟩
+  constructor
+  · refine (abs_extractRO_sub_tableHiddenRO_le addr1 (hiddenNoExtract t) hq ρ).trans ?_
+    rw [sqrt_two_div_pow11]
+    norm_num
+  · refine (prob_extractRO_lateDisagree_le addr1 (hiddenNoExtract t) hq hr ρ).trans ?_
+    rw [sqrt_two_div_pow11]
+    norm_num
+
+/-- Run with multiple extraction requests, a coherent query, and a post-request read (`q = 2`,
+`r = 1`, `n = 11`, arbitrary mixed state `ρ`): expected score gap at most `1 / 2` and
+late-disagreement probability at most `3 / 5`. -/
+example {Ref : Type} [Fintype Ref] [DecidableEq Ref] (t₁ t₂ : Fin 11 → Bool)
+    (ρ : DeviceState (Wires.card (Fin (1 + 11))) Ref Unit)
+    (f : (Fin 11 → Bool) → ℝ) (hf0 : ∀ b, 0 ≤ f b) (hf1 : ∀ b, f b ≤ 1) :
+    |∑ b, f b * (((layoutExtractRO addr1 extraLayout recWires extraLayout_misses_rec recEnc).run
+          (hiddenMultiExtract t₁ t₂) ρ) b).toReal -
+        ∑ b, f b * (((tableHiddenRO addr1).run (hiddenMultiExtract t₁ t₂) ρ) b).toReal| ≤ 1 / 2 ∧
+      (((runExtractRO addr1 (hiddenMultiExtract t₁ t₂) ρ).map
+        (fun p => p.2.lateDisagree)) true).toReal ≤ 3 / 5 := by
+  have hq : OracleComp.IsCostBounded (portCost HiddenPort.queryReadCost)
+      (hiddenMultiExtract t₁ t₂) 2 := by
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => ?_⟩
+    exact OracleComp.IsCostBounded.pure _ _
+  have hr : OracleComp.IsCostBounded (portCost HiddenPort.readCost)
+      (hiddenMultiExtract t₁ t₂) 1 := by
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => ?_⟩
+    exact OracleComp.IsCostBounded.pure _ _
+  constructor
+  · refine (abs_expect_layoutExtractRO_sub_tableHiddenRO_le addr1 extraLayout recWires
+      extraLayout_misses_rec recEnc (hiddenMultiExtract t₁ t₂) hq ρ f hf0 hf1).trans ?_
+    rw [sqrt_two_div_pow11]
+    norm_num
+  · refine (prob_extractRO_lateDisagree_le addr1 (hiddenMultiExtract t₁ t₂) hq hr ρ).trans ?_
+    rw [sqrt_two_div_pow11]
+    norm_num
+
+/-- Hit-after-miss caller with an infinite return type `ℕ` (witnessing that
+`prob_layoutExtractRO_lateDisagree_le` does not require `Fintype β`): extracts `t`, reads cell
+`true`, and returns `1` on a hit and `0` on a miss. -/
+private noncomputable def hiddenHitAfterMiss (t : Fin 11 → Bool) :
+    ProbOracleComp (QPorts Empty (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply) ℕ := do
+  let _ ← ProbOracleComp.query
+    (spec := QPorts Empty (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.extract t, Function.Embedding.ofIsEmpty⟩)
+  let v ← ProbOracleComp.query
+    (spec := QPorts Empty (HiddenPort.Lend (X := Bool) 1 11) HiddenPort.Reply)
+    (.inr ⟨.ro (.read true), Function.Embedding.ofIsEmpty⟩)
+  return if v = t then 1 else 0
+
+/-- Single-request hit-after-miss run with non-`Fintype` output `ℕ` (`q = 1`, `r = 1`, `n = 11`):
+late-disagreement probability at most `1 / 3`. -/
+example {Ref : Type} [Fintype Ref] [DecidableEq Ref] (t : Fin 11 → Bool)
+    (ρ : DeviceState (Wires.card Empty) Ref Unit) :
+    (((runLayoutExtractRO addr1 extraLayout recWires extraLayout_misses_rec recEnc
+      (hiddenHitAfterMiss t) ρ).map (fun p => p.2.lateDisagree)) true).toReal ≤ 1 / 3 := by
+  have hq : OracleComp.IsCostBounded (portCost HiddenPort.queryReadCost)
+      (hiddenHitAfterMiss t) 1 := by
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.queryReadCost], fun _ => ?_⟩
+    exact OracleComp.IsCostBounded.pure _ _
+  have hr : OracleComp.IsCostBounded (portCost HiddenPort.readCost)
+      (hiddenHitAfterMiss t) 1 := by
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => ?_⟩
+    refine OracleComp.IsCostBounded.liftBind_iff.mpr
+      ⟨by simp [portCost, HiddenPort.readCost], fun _ => ?_⟩
+    exact OracleComp.IsCostBounded.pure _ _
+  refine (prob_layoutExtractRO_lateDisagree_le addr1 extraLayout recWires extraLayout_misses_rec
+    recEnc (hiddenHitAfterMiss t) hq hr ρ).trans ?_
+  rw [sqrt_two_div_pow11]
   norm_num
 
 end CslibFrontierTests.Crypto.Extraction

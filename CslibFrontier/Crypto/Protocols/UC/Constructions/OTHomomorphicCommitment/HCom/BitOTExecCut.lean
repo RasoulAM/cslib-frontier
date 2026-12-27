@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.BitOTWordRealize
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -181,29 +182,6 @@ private theorem exists_requestCost_absorbAdversary {n : ℕ} {In Out NetQ NetR Q
   refine h.mono ((hle (param κ, control.query q)).trans
     (Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ d)))
   enc_len
-
-private theorem repliesFitOn_of_cost_linear {ιI ιE α State : Type} {I : ιI → Type}
-    {E : ιE → Type} (m : Machine I E) (iI : WordInterface I) (iE : WordInterface E)
-    (b c d B : ℕ) (oracle : iI.Channel × List Bool → StateT State PMF (List Bool))
-    (hstep : ∀ q s (x : E q × m.State),
-      x ∈ OracleComp.support (ProbOracleComp.lowerWith iI b ((m.handle q).run s)) →
-      (iE.reply q x.1).length ≤ c * (iE.request q).length + d)
-    (prog : ProbOracleComp E α) (s : m.State) (sO : State)
-    (hprog : OracleComp.IsCostBounded iE.requestCost prog B) :
-    RepliesFitOn m iI iE b (c * B + d) oracle prog s sO := by
-  induction prog generalizing s sO with
-  | pure a => exact .pure a s sO
-  | liftBind op cont ih =>
-    obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hprog
-    cases op with
-    | inl _ =>
-      exact .coin fun a => ih a s sO ((hcont a).mono (Nat.sub_le _ _))
-    | inr q =>
-      have hq : (iE.request q).length ≤ B := Nat.le_of_succ_le hle
-      exact .query
-        (fun x hx => (hstep q s x.1 (ProbOracleComp.mem_support_of_mem oracle hx)).trans
-          (Nat.add_le_add_right (Nat.mul_le_mul_left c hq) d))
-        (fun x _ => ih x.1.1 x.1.2 x.2 ((hcont x.1.1).mono (Nat.sub_le _ _)))
 
 private theorem length_optHComOut_le (o : Option HComOutput) :
     (encSilentOption encHComOutput o).length ≤
@@ -498,11 +476,11 @@ private theorem protocolCap_fHComWord (sender : Fin 2) (cap : ℕ → ℕ) {Q R 
   by
   obtain ⟨B, hB, hZ⟩ := hcost
   exact ⟨fun e => 2 * B (e.secParam, e.aux) + 7, by realize_ppt, fun e _ oracle sO s0 _ =>
-    repliesFitOn_of_cost_linear _ WordInterface.empty
-      (WordInterface.exec hcomPartyPort hComIdealNetPort) e.replyBound 2 7
-      (B (e.secParam, e.aux)) oracle
-      (length_fHComWord_routed_reply_le sender cap e.secParam e.replyBound C)
-      (absorbAdversary C S Z e.secParam e.aux) s0 sO (hZ e.secParam e.aux)⟩
+    repliesFitOn_of_cost
+      (fun q s x hq hx =>
+        (length_fHComWord_routed_reply_le sender cap e.secParam e.replyBound C q s x hx).trans
+          (Nat.add_le_add_right (Nat.mul_le_mul_left 2 (Nat.le_of_succ_le hq)) 7))
+      oracle (absorbAdversary C S Z e.secParam e.aux) (hZ e.secParam e.aux) s0 sO⟩
 
 /-- For an environment of polynomially bounded `requestCost`, every strict-PPT,
 `AdversaryRequestCostBounded` simulator `S` carries full `Computational.ExecCap` against

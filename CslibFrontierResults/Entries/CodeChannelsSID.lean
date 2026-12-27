@@ -34,7 +34,12 @@ register_result "sid-channel-p-channel" where
     Cslib.Language.Channel.deletion_eq_sid,
     Cslib.Language.Channel.mem_outputs_sid_fig31
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-23172 at commit \
+    d1131ce1ae (the merged head of #23172) against JurgensenKonstantinidis1997 (first edition, \
+    Vol. 1, Ch. 8; scan SHA-256 10c9ada5…a83bab), printed pp. 522–525 and 532–535 from rendered \
+    page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/23172#issuecomment-8114974214)."
   scope := "The chapter describes SID channels only informally (p. 534) and cites [59], not \
     consulted, for their formal semantics and for Theorem 4.1. Channel.sid is our own reading: \
     an error pattern gives, for each input position k, the word inserted before the symbol at \

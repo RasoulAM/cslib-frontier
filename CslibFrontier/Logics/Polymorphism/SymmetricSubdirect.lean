@@ -9,15 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Logics.Polymorphism.SymmetricAbsorption
-import Mathlib.Basic.Finite.Prod
-import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Data.Finset.Max
-import Mathlib.Data.Fintype.Pi
 import Mathlib.Data.Fintype.Pigeonhole
-import Mathlib.Data.Fintype.Powerset
-import Mathlib.Data.Fintype.Prod
-import Mathlib.Data.Fintype.Quotient
-import Mathlib.Data.Set.Finite.Basic
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -83,9 +76,10 @@ universe u v w
 /-- **Helly number 2 for ternary term absorption:** any nonempty finite family `F : Fin n → Set α`
 of subsets absorbed in `Q` by a common ternary term `t` whose pairwise intersections are nonempty
 has nonempty total intersection. -/
-theorem helly2_ternary_absorbing {α : Type u} {A : SymAlg α} {t : SymTerm 3} {Q : Set α}
+theorem helly2_ternary_absorbing {α : Type u} {A : SymAlg α}
+    {t : symSig.toLanguage.Term (Fin 3)} {Q : Set α}
     {n : ℕ} (hn : 0 < n) (F : Fin n → Set α)
-    (habs : ∀ i, IsAbsorbingInBy A t (F i) Q)
+    (habs : ∀ i, A.IsAbsorbingInBy t (F i) Q)
     (hpair : ∀ i j : Fin n, (F i ∩ F j).Nonempty) :
     (⋂ i : Fin n, F i).Nonempty := by
   induction n with
@@ -109,7 +103,7 @@ theorem helly2_ternary_absorbing {α : Type u} {A : SymAlg α} {t : SymTerm 3} {
         let i : Fin (m' + 3) := ⟨(k.val + 1) % 3, by omega⟩
         (habs i).2.2.1 (ha k i fun h => by
           have := congrArg Fin.val h; dsimp [i, emb] at this; omega)
-      refine ⟨t.eval A a, Set.mem_iInter.2 fun i => ?_⟩
+      refine ⟨A.eval t a, Set.mem_iInter.2 fun i => ?_⟩
       by_cases h0 : i = emb 0
       · exact (habs i).2.2.2 a 0 haQ fun l hl => ha l i fun hi => hl (Fin.ext (by
           have := congrArg Fin.val (h0.symm.trans hi); simpa [emb] using this.symm))
@@ -125,9 +119,10 @@ theorem helly2_ternary_absorbing {α : Type u} {A : SymAlg α} {t : SymTerm 3} {
 /-- `Finset`-indexed form of `helly2_ternary_absorbing`: a nonempty finite family of subsets
 absorbed in `Q` by a common ternary term `t` with nonempty pairwise intersections has nonempty
 intersection. -/
-theorem helly2_ternary_absorbing_finset {α ι : Type*} {A : SymAlg α} {t : SymTerm 3} {Q : Set α}
+theorem helly2_ternary_absorbing_finset {α ι : Type*} {A : SymAlg α}
+    {t : symSig.toLanguage.Term (Fin 3)} {Q : Set α}
     (s : Finset ι) (hs : s.Nonempty) (F : ι → Set α)
-    (habs : ∀ i ∈ s, IsAbsorbingInBy A t (F i) Q)
+    (habs : ∀ i ∈ s, A.IsAbsorbingInBy t (F i) Q)
     (hpair : ∀ i ∈ s, ∀ j ∈ s, (F i ∩ F j).Nonempty) :
     (⋂ i ∈ s, F i).Nonempty := by
   classical
@@ -138,17 +133,19 @@ theorem helly2_ternary_absorbing_finset {α ι : Type*} {A : SymAlg α} {t : Sym
     (fun k₁ k₂ => hpair (e k₁).val (e k₁).property (e k₂).val (e k₂).property)
   exact ⟨a, Set.mem_iInter₂.2 fun i hi => by simpa using Set.mem_iInter.1 ha (e.symm ⟨i, hi⟩)⟩
 
-private theorem isAbsorbingInBy_relPow {α : Type u} {A : SymAlg α} {k : ℕ} {t : SymTerm k}
-    {P Q : Set (α × α)} (hPQ : IsAbsorbingInBy (A.prod A) t P Q) :
-    ∀ n : ℕ, IsAbsorbingInBy (A.prod A) t (relPow P n) (relPow Q n)
+private theorem isAbsorbingInBy_relPow {α : Type u} {A : SymAlg α} {k : ℕ}
+    {t : symSig.toLanguage.Term (Fin k)}
+    {P Q : Set (α × α)} (hPQ : (A.prod A).IsAbsorbingInBy t P Q) :
+    ∀ n : ℕ, (A.prod A).IsAbsorbingInBy t (relPow P n) (relPow Q n)
   | 0 =>
-    ⟨isSubalg_relPow hPQ.1 0, isSubalg_relPow hPQ.2.1 0, Set.Subset.rfl, fun x _ hxQ _ => by
-      rw [SymTerm.eval_prod]
-      change t.eval A (Prod.fst ∘ x) = t.eval A (Prod.snd ∘ x)
-      congr 1; funext i; exact hxQ i⟩
+    ⟨IdemAlg.isSubalg_relPow hPQ.1 0, IdemAlg.isSubalg_relPow hPQ.2.1 0, Set.Subset.rfl,
+      fun x _ hxQ _ => by
+      change ((A.toIdemAlg.prod A.toIdemAlg).eval t x) ∈ SetRel.id
+      rw [IdemAlg.eval_prod]
+      exact congrArg (A.eval t) (funext hxQ)⟩
   | n + 1 => by
     have ih := isAbsorbingInBy_relPow hPQ n
-    refine ⟨isSubalg_relPow hPQ.1 (n + 1), isSubalg_relPow hPQ.2.1 (n + 1),
+    refine ⟨IdemAlg.isSubalg_relPow hPQ.1 (n + 1), IdemAlg.isSubalg_relPow hPQ.2.1 (n + 1),
       fun ⟨_, _⟩ ⟨b, hab, hbc⟩ => ⟨b, ih.2.2.1 hab, hPQ.2.2.1 hbc⟩, fun x j hxQ hxP => ?_⟩
     classical
     have hex : ∀ i : Fin k, ∃ b : α,
@@ -157,36 +154,42 @@ private theorem isAbsorbingInBy_relPow {α : Type u} {A : SymAlg α} {k : ℕ} {
       if hi : i = j then let ⟨b, h1, h2⟩ := hxQ i; ⟨b, h1, h2, fun h => (h hi).elim⟩
       else let ⟨b, h1, h2⟩ := hxP i hi; ⟨b, ih.2.2.1 h1, hPQ.2.2.1 h2, fun _ => ⟨h1, h2⟩⟩
     choose b hbQ1 hbQ2 hbP using hex
-    rw [SymTerm.eval_prod]
-    exact ⟨t.eval A b,
-      by simpa [SymTerm.eval_prod, Function.comp_def] using
+    change (A.toIdemAlg.prod A.toIdemAlg).eval t x ∈ _
+    rw [IdemAlg.eval_prod]
+    exact ⟨A.eval t b,
+      by simpa [SymAlg.prod, IdemAlg.eval_prod, Function.comp_def] using
         ih.2.2.2 (fun i => ((x i).1, b i)) j hbQ1 (fun i hi => (hbP i hi).1),
-      by simpa [SymTerm.eval_prod, Function.comp_def] using
+      by simpa [SymAlg.prod, IdemAlg.eval_prod, Function.comp_def] using
         hPQ.2.2.2 (fun i => (b i, (x i).2)) j hbQ2 (fun i hi => (hbP i hi).2)⟩
 
-private theorem isAbsorbingBy_dom_of_refl {α : Type u} {A : SymAlg α} {k : ℕ} {t : SymTerm k}
-    {R S : Set (α × α)} (hRS : IsAbsorbingInBy (A.prod A) t R S) (hS : ∀ a, (a, a) ∈ S) :
+private theorem isAbsorbingBy_dom_of_refl {α : Type u} {A : SymAlg α} {k : ℕ}
+    {t : symSig.toLanguage.Term (Fin k)}
+    {R S : Set (α × α)} (hRS : (A.prod A).IsAbsorbingInBy t R S) (hS : ∀ a, (a, a) ∈ S) :
     IsAbsorbingBy A t {y | ∃ c, (y, c) ∈ R} := by
   classical
-  refine ⟨fun {r} hr x hx => ?_, isSubalg_univ A, Set.subset_univ _, fun x l _ hx => ?_⟩
+  refine ⟨fun _ f x hx => ?_, IdemAlg.isSubalg_univ _, Set.subset_univ _, fun x l _ hx => ?_⟩
   · choose c hc using hx
-    exact ⟨A.op r hr c,
-      by simpa [SymAlg.prod_op, Function.comp_def] using
-        IsSubalg.op_mem hRS.1 hr (fun i => (x i, c i)) hc⟩
+    exact ⟨A.op f c, hRS.1.op_mem f (fun i => (x i, c i)) hc⟩
   · have hex : ∀ i : Fin k, ∃ c : α, (x i, c) ∈ S ∧ (i ≠ l → (x i, c) ∈ R) := fun i =>
       if hi : i = l then ⟨x i, hS (x i), fun h => (h hi).elim⟩
       else let ⟨c, hc⟩ := hx i hi; ⟨c, hRS.2.2.1 hc, fun _ => hc⟩
     choose c hcS hcR using hex
-    refine ⟨t.eval A c, ?_⟩
+    refine ⟨A.eval t c, ?_⟩
     have h := hRS.2.2.2 (fun i => (x i, c i)) l hcS hcR
-    simpa [SymTerm.eval_prod, Function.comp_def] using h
+    change (A.toIdemAlg.prod A.toIdemAlg).eval t (fun i => (x i, c i)) ∈ R at h
+    simpa [IdemAlg.eval_prod, Function.comp_def] using h
 
-private theorem isAbsorbingInBy_inv {α : Type u} {A : SymAlg α} {k : ℕ} {t : SymTerm k}
-    {R S : Set (α × α)} (hRS : IsAbsorbingInBy (A.prod A) t R S) :
-    IsAbsorbingInBy (A.prod A) t (SetRel.inv R) (SetRel.inv S) :=
-  ⟨isSubalg_inv hRS.1, isSubalg_inv hRS.2.1, fun _ h => hRS.2.2.1 h, fun x l hxS hxR => by
-    simpa [SetRel.mem_inv, SymTerm.eval_prod, Function.comp_def] using
-      hRS.2.2.2 (fun i => ((x i).2, (x i).1)) l hxS hxR⟩
+private theorem isAbsorbingInBy_inv {α : Type u} {A : SymAlg α} {k : ℕ}
+    {t : symSig.toLanguage.Term (Fin k)}
+    {R S : Set (α × α)} (hRS : (A.prod A).IsAbsorbingInBy t R S) :
+    (A.prod A).IsAbsorbingInBy t (SetRel.inv R) (SetRel.inv S) :=
+  ⟨IdemAlg.isSubalg_inv (A := A.toIdemAlg) (B := A.toIdemAlg) hRS.1,
+    IdemAlg.isSubalg_inv (A := A.toIdemAlg) (B := A.toIdemAlg) hRS.2.1,
+    fun _ h => hRS.2.2.1 h, fun x l hxS hxR => by
+    have h := hRS.2.2.2 (fun i => ((x i).2, (x i).1)) l hxS hxR
+    change (A.toIdemAlg.prod A.toIdemAlg).eval t _ ∈ R at h
+    change (A.toIdemAlg.prod A.toIdemAlg).eval t x ∈ SetRel.inv R
+    simpa [SetRel.mem_inv, IdemAlg.eval_prod, Function.comp_def] using h⟩
 
 private theorem exists_chain_of_mem_relPow {α : Type u} {P : Set (α × α)} :
     ∀ (n : ℕ) {a b : α}, (a, b) ∈ relPow P n →
@@ -244,9 +247,10 @@ private theorem splice_chains {α : Type u} {P : Set (α × α)} {k m : ℕ} (hm
       rw [hr1, hr2]
       exact hf₂P ⟨i.val - m, by omega⟩
 
-private theorem exists_chain_mem_at {α : Type u} {A : SymAlg α} {t : SymTerm 3}
+private theorem exists_chain_mem_at {α : Type u} {A : SymAlg α}
+    {t : symSig.toLanguage.Term (Fin 3)}
     {P Q : Set (α × α)} {B : Set α} {k : ℕ} (hk : 0 < k)
-    (hPQ : IsAbsorbingInBy (A.prod A) t P Q) (hQrefl : ∀ a, (a, a) ∈ Q)
+    (hPQ : (A.prod A).IsAbsorbingInBy t P Q) (hQrefl : ∀ a, (a, a) ∈ Q)
     (hB : IsAbsorbingBy A t B) (hBne : B.Nonempty)
     (hPpow : ∀ n, 0 < n → (relPow P n).Nonempty)
     (hP1 : ∀ n, 0 < n → ∃ a ∈ B, ∃ b, (a, b) ∈ relPow P n)
@@ -318,7 +322,7 @@ private def finRotatePerm {m : ℕ} (hm : 0 < m) : Equiv.Perm (Fin m) where
         Nat.mod_eq_of_lt t.isLt]
 
 private theorem exists_fixed_of_chain_repeat {α : Type u} {A : SymAlg α} {P : Set (α × α)}
-    {B : Set α} {k : ℕ} (hP : IsSubalg (A.prod A) P) (hB : IsSubalg A B)
+    {B : Set α} {k : ℕ} (hP : (A.prod A).IsSubalg P) (hB : A.IsSubalg B)
     {f : Fin (k + 1) → α} (hfP : ∀ r : Fin k, (f r.castSucc, f r.succ) ∈ P)
     (hfB : ∀ r : Fin (k + 1), f r ∈ B) {i j : Fin (k + 1)} (hlt : i.val < j.val) (hEq : f i = f j) :
     ∃ a ∈ B, (a, a) ∈ P := by
@@ -339,10 +343,9 @@ private theorem exists_fixed_of_chain_repeat {α : Type u} {A : SymAlg α} {P : 
       have hcyc0 : cyc (σ r) = f i := by simp only [cyc, hs, Nat.add_zero]
       rw [hcyc0, hEq, ← hsucc]
       exact hstep
-  refine ⟨A.op m hm cyc, hB.op_mem hm cyc fun _ => hfB _, ?_⟩
-  have hprod := hP.op_mem hm (fun r => (cyc r, cyc (σ r))) hedge
-  rw [SymAlg.prod_op] at hprod
-  change (A.op m hm cyc, A.op m hm (cyc ∘ σ)) ∈ P at hprod
+  refine ⟨A.op ⟨hm⟩ cyc, hB.op_mem ⟨hm⟩ cyc fun _ => hfB _, ?_⟩
+  have hprod := hP.op_mem ⟨hm⟩ (fun r => (cyc r, cyc (σ r))) hedge
+  change (A.op ⟨hm⟩ cyc, A.op ⟨hm⟩ (cyc ∘ σ)) ∈ P at hprod
   rwa [A.op_perm] at hprod
 
 /-- **Diagonal fixed-point lemma for ternary absorption:** on a finite `SymAlg`, if `P` is absorbed
@@ -350,9 +353,10 @@ in a reflexive subalgebra `Q` by a ternary term `t`, `B` is a nonempty subalgebr
 the same term `t`, every positive relational power `relPow P n` is nonempty, and `B` meets both
 projections of every positive power `relPow P n`, then `P` contains a diagonal pair `(a, a)` with
 `a ∈ B`. -/
-theorem diag_inter_nonempty_of_abs3 {α : Type u} [Finite α] {A : SymAlg α} {t : SymTerm 3}
+theorem diag_inter_nonempty_of_abs3 {α : Type u} [Finite α] {A : SymAlg α}
+    {t : symSig.toLanguage.Term (Fin 3)}
     {P Q : Set (α × α)} {B : Set α}
-    (hPQ : IsAbsorbingInBy (A.prod A) t P Q) (hQrefl : ∀ a : α, (a, a) ∈ Q)
+    (hPQ : (A.prod A).IsAbsorbingInBy t P Q) (hQrefl : ∀ a : α, (a, a) ∈ Q)
     (hB : IsAbsorbingBy A t B) (hBne : B.Nonempty)
     (hPpow : ∀ n : ℕ, 0 < n → (relPow P n).Nonempty)
     (hP1 : ∀ n : ℕ, 0 < n → ∃ a ∈ B, ∃ b : α, (a, b) ∈ relPow P n)
@@ -364,39 +368,44 @@ theorem diag_inter_nonempty_of_abs3 {α : Type u} [Finite α] {A : SymAlg α} {t
   have hk : 0 < k := Fintype.card_pos_iff.2 ⟨hBne.some⟩
   let W_Q : Set (Fin (k + 1) → α) := {f | ∀ i : Fin k, (f i.castSucc, f i.succ) ∈ Q}
   let W_P : Set (Fin (k + 1) → α) := {f | ∀ i : Fin k, (f i.castSucc, f i.succ) ∈ P}
-  have hWQ : IsSubalg (SymAlg.pi fun _ : Fin (k + 1) => A) W_Q := fun hr x hx i => by
-    simpa [SymAlg.pi_op, SymAlg.prod_op, Function.comp_def] using
-      IsSubalg.op_mem hPQ.2.1 hr (fun l => (x l i.castSucc, x l i.succ)) (fun l => hx l i)
-  have hWP : IsAbsorbingInBy (SymAlg.pi fun _ : Fin (k + 1) => A) t W_P W_Q :=
-    ⟨fun hr x hx i => by
-        simpa [SymAlg.pi_op, SymAlg.prod_op, Function.comp_def] using
-          IsSubalg.op_mem hPQ.1 hr (fun l => (x l i.castSucc, x l i.succ)) (fun l => hx l i),
+  have hWQ : (SymAlg.pi fun _ : Fin (k + 1) => A).IsSubalg W_Q := fun _ f x hx i =>
+    hPQ.2.1.op_mem f (fun l => (x l i.castSucc, x l i.succ)) (fun l => hx l i)
+  have hWP : (SymAlg.pi fun _ : Fin (k + 1) => A).IsAbsorbingInBy t W_P W_Q :=
+    ⟨fun _ f x hx i =>
+        hPQ.1.op_mem f (fun l => (x l i.castSucc, x l i.succ)) (fun l => hx l i),
       hWQ, fun _ hf i => hPQ.2.2.1 (hf i), fun x j hxQ hxP i => by
-        simpa [SymTerm.eval_prod, SymTerm.eval_pi, Function.comp_def] using
-          hPQ.2.2.2 (fun l => (x l i.castSucc, x l i.succ)) j
-            (fun l => hxQ l i) (fun l hl => hxP l hl i)⟩
+        have h := hPQ.2.2.2 (fun l => (x l i.castSucc, x l i.succ)) j
+          (fun l => hxQ l i) (fun l hl => hxP l hl i)
+        change (A.toIdemAlg.prod A.toIdemAlg).eval t _ ∈ P at h
+        rw [IdemAlg.eval_prod] at h
+        change ((IdemAlg.pi fun _ : Fin (k + 1) => A.toIdemAlg).eval t x i.castSucc,
+          (IdemAlg.pi fun _ : Fin (k + 1) => A.toIdemAlg).eval t x i.succ) ∈ P
+        simpa [IdemAlg.eval_pi, Function.comp_def] using h⟩
   let F : Fin (k + 1) → Set (Fin (k + 1) → α) := fun j => {f ∈ W_P | f j ∈ B}
-  have hFabs : ∀ j, IsAbsorbingInBy (SymAlg.pi fun _ : Fin (k + 1) => A) t (F j) W_Q := fun j =>
-    ⟨fun hr x hx => ⟨IsSubalg.op_mem hWP.1 hr x fun i => (hx i).1,
-        by rw [SymAlg.pi_op]; exact IsSubalg.op_mem hB.1 hr (fun i => x i j) fun i => (hx i).2⟩,
+  have hFabs : ∀ j, (SymAlg.pi fun _ : Fin (k + 1) => A).IsAbsorbingInBy t (F j) W_Q := fun j =>
+    ⟨fun _ f x hx => ⟨hWP.1.op_mem f x fun i => (hx i).1,
+        hB.1.op_mem f (fun i => x i j) fun i => (hx i).2⟩,
       hWQ, fun _ hf => hWP.2.2.1 hf.1, fun x l hxQ hxF =>
         ⟨hWP.2.2.2 x l hxQ fun i hi => (hxF i hi).1, by
-          rw [SymTerm.eval_pi]
+          change (IdemAlg.pi fun _ : Fin (k + 1) => A.toIdemAlg).eval t x j ∈ B
+          rw [IdemAlg.eval_pi]
           exact hB.2.2.2 (fun i => x i j) l (fun _ => trivial) fun i hi => (hxF i hi).2⟩⟩
   have hFpair : ∀ j₁ j₂ : Fin (k + 1), (F j₁ ∩ F j₂).Nonempty := fun j₁ j₂ => by
     obtain ⟨u, huP, huB⟩ := exists_chain_mem_at hk hPQ hQrefl hB hBne hPpow hP1 hP2 j₁
     obtain ⟨v, hvP, hvB⟩ := exists_chain_mem_at hk hPQ hQrefl hB hBne hPpow hP1 hP2 j₂
     obtain ⟨b₀, hb₀⟩ := hBne
     let w : Fin (k + 1) → α := fun _ => b₀
-    have hmemP : t.eval (SymAlg.pi fun _ : Fin (k + 1) => A) ![u, v, w] ∈ W_P :=
+    have hmemP : (SymAlg.pi fun _ : Fin (k + 1) => A).eval t ![u, v, w] ∈ W_P :=
       hWP.2.2.2 ![u, v, w] 2
         (fun l => match l with | 0 => hWP.2.2.1 huP | 1 => hWP.2.2.1 hvP | 2 => fun _ => hQrefl b₀)
         (fun l hl => match l with | 0 => huP | 1 => hvP | 2 => (hl rfl).elim)
     refine ⟨_, ⟨hmemP, ?_⟩, ⟨hmemP, ?_⟩⟩
-    · rw [SymTerm.eval_pi]
+    · change (IdemAlg.pi fun _ : Fin (k + 1) => A.toIdemAlg).eval t _ j₁ ∈ B
+      rw [IdemAlg.eval_pi]
       exact hB.2.2.2 (fun l => ![u, v, w] l j₁) 1 (fun _ => trivial)
         fun l hl => match l with | 0 => huB | 1 => (hl rfl).elim | 2 => hb₀
-    · rw [SymTerm.eval_pi]
+    · change (IdemAlg.pi fun _ : Fin (k + 1) => A.toIdemAlg).eval t _ j₂ ∈ B
+      rw [IdemAlg.eval_pi]
       exact hB.2.2.2 (fun l => ![u, v, w] l j₂) 0 (fun _ => trivial)
         fun l hl => match l with | 0 => (hl rfl).elim | 1 => hvB | 2 => hb₀
   obtain ⟨f, hf⟩ := helly2_ternary_absorbing (Nat.succ_pos k) F hFabs hFpair
@@ -417,7 +426,7 @@ either `Set.univ` or the graph of a surjective homomorphism `SymHom A B` (via
 theorem subdirect_to_simple_eq_univ_or_hom {α : Type u} {β : Type v} [Finite α] [Finite β]
     {A : SymAlg α} {B : SymAlg β} (hA : IsAbsFree23 A) (hB : IsAbsFree23 B)
     (hBsimp : SymCong.IsSimple B) {R : Set (α × β)}
-    (hR : IsSubalg (A.prod B) R) (hSub : IsSubdirect R) :
+    (hR : (A.prod B).IsSubalg R) (hSub : IsSubdirect R) :
     R = Set.univ ∨ ∃ f : SymHom A B, Function.Surjective f.toFun ∧
       ∀ a b, (a, b) ∈ R ↔ f.toFun a = b := by
   classical
@@ -432,10 +441,9 @@ theorem subdirect_to_simple_eq_univ_or_hom {α : Type u} {β : Type v} [Finite �
     have hfR : ∀ a, (a, fFun a) ∈ R := fun a => (hSub.1 a).choose_spec
     let f : SymHom A B :=
       { toFun := fFun
-        map_op := fun {r} hr x => by
-          have hmem := hR.op_mem hr (fun i => (x i, fFun (x i))) fun i => hfR (x i)
-          rw [SymAlg.prod_op] at hmem
-          exact hfun (A.op r hr x) (fFun (A.op r hr x)) (B.op r hr (fFun ∘ x)) (hfR _) hmem }
+        map_op := fun g x => by
+          have hmem := hR.op_mem g (fun i => (x i, fFun (x i))) fun i => hfR (x i)
+          exact hfun (A.op g x) (fFun (A.op g x)) (B.op g (fFun ∘ x)) (hfR _) hmem }
     exact ⟨f, fun b => let ⟨a, hab⟩ := hSub.2 b; ⟨a, hfun a (fFun a) b (hfR a) hab⟩,
       fun a b => ⟨hfun a (fFun a) b (hfR a), fun h => h ▸ hfR a⟩⟩
   · left
@@ -455,7 +463,7 @@ bijective homomorphism `SymHom A B`. -/
 theorem subdirect_simple_simple_eq_univ_or_equiv {α : Type u} {β : Type v} [Finite α] [Finite β]
     {A : SymAlg α} {B : SymAlg β} (hA : IsAbsFree23 A) (hAsimp : SymCong.IsSimple A)
     (hB : IsAbsFree23 B) (hBsimp : SymCong.IsSimple B) {R : Set (α × β)}
-    (hR : IsSubalg (A.prod B) R) (hSub : IsSubdirect R) :
+    (hR : (A.prod B).IsSubalg R) (hSub : IsSubdirect R) :
     R = Set.univ ∨ ∃ f : SymHom A B, Function.Bijective f.toFun ∧
       ∀ a b, (a, b) ∈ R ↔ f.toFun a = b := by
   rcases subdirect_to_simple_eq_univ_or_hom hA hB hBsimp hR hSub with hU | ⟨f, hsurj, hgraph⟩
@@ -484,10 +492,9 @@ private def sliceLeftCong {α : Type u} {β : Type v} {A : SymAlg α} {B : SymAl
   refl a := θ.refl (a, b)
   symm h := θ.symm h
   trans h₁ h₂ := θ.trans h₁ h₂
-  op_rel {_} hr x y h := by
-    have h' := θ.op_rel hr (fun i => (x i, b)) (fun i => (y i, b)) h
-    rw [SymAlg.prod_op, SymAlg.prod_op] at h'
-    change θ.r (A.op _ hr x, B.op _ hr fun _ => b) (A.op _ hr y, B.op _ hr fun _ => b) at h'
+  op_rel g x y h := by
+    have h' := θ.op_rel g (fun i => (x i, b)) (fun i => (y i, b)) h
+    change θ.r (A.op g x, B.op g fun _ => b) (A.op g y, B.op g fun _ => b) at h'
     rwa [B.op_idem] at h'
 
 private theorem cong_prod_simple_left_dichotomy {α : Type u} {β : Type v} [Finite α] [Finite β]
@@ -518,8 +525,8 @@ private theorem cong_prod_simple_left_dichotomy {α : Type u} {β : Type v} [Fin
       have hUne : U.Nonempty :=
         ⟨b, fun x y => show (sliceLeftCong θ b).r x y by rw [htop, SymCong.top_r]; trivial⟩
       let L : Set (β × (α × α)) := {p | θ.r (p.2.1, p.1) (p.2.2, p.1)}
-      have hLsub : IsSubalg (B.prod (A.prod A)) L := fun hr x hx =>
-        θ.op_rel hr (fun i => ((x i).2.1, (x i).1)) (fun i => ((x i).2.2, (x i).1)) hx
+      have hLsub : (B.prod (A.prod A)).IsSubalg L := fun _ g x hx =>
+        θ.op_rel g (fun i => ((x i).2.1, (x i).1)) (fun i => ((x i).2.2, (x i).1)) hx
       have hcenter : {b' : β | ∀ p : α × α, (b', p) ∈ L} = U := Set.ext fun _ => by simp [L, U]
       have habs : IsAbsorbing B 3 U := hcenter ▸ left_center_ternary_absorbing_of_no_binabs
         (hA.prod hA).isBinAbsFree hLsub (fun b' => ⟨(a₀, a₀), θ.refl (a₀, b')⟩)
@@ -527,14 +534,14 @@ private theorem cong_prod_simple_left_dichotomy {α : Type u} {β : Type v} [Fin
 
 private theorem isSubalg_quotGraph {α : Type u} {β : Type v} {A : SymAlg α} {B : SymAlg β}
     {C : Type w} {D : SymAlg C} (f : SymHom (A.prod B) D) :
-    IsSubalg (B.prod D) {p | ∃ a : α, f.toFun (a, p.1) = p.2} := fun {r} hr x hx => by
+    (B.prod D).IsSubalg {p | ∃ a : α, f.toFun (a, p.1) = p.2} := fun _ g x hx => by
   choose a ha using hx
-  refine ⟨A.op r hr a, ?_⟩
-  have hmap := f.map_op hr fun i => (a i, (x i).1)
-  rw [SymAlg.prod_op] at hmap
-  change f.toFun (A.op r hr a, B.op r hr (Prod.fst ∘ x)) =
-    D.op r hr (fun i => f.toFun (a i, (x i).1)) at hmap
-  dsimp only [SymAlg.prod_op]; rw [hmap]; exact congrArg (D.op r hr) (funext ha)
+  refine ⟨A.op g a, ?_⟩
+  have hmap := f.map_op g fun i => (a i, (x i).1)
+  change f.toFun (A.op g a, B.op g (Prod.fst ∘ x)) =
+    D.op g (fun i => f.toFun (a i, (x i).1)) at hmap
+  change f.toFun (A.op g a, B.op g (Prod.fst ∘ x)) = D.op g (Prod.snd ∘ x)
+  rw [hmap]; exact congrArg (D.op g) (funext ha)
 
 private theorem cong_prod_eq_bot_or_surj {α : Type u} {β : Type v} [Finite β]
     {A : SymAlg α} {B : SymAlg β}
@@ -544,7 +551,7 @@ private theorem cong_prod_eq_bot_or_surj {α : Type u} {β : Type v} [Finite β]
     (hcanc : ∀ b a₁ a₂, f.toFun (a₁, b) = f.toFun (a₂, b) → a₁ = a₂) :
     Function.Injective f.toFun ∨ ∀ b : β, Function.Bijective fun a => f.toFun (a, b) := by
   let M : Set (β × C) := {p | ∃ a : α, f.toFun (a, p.1) = p.2}
-  have hMsub : IsSubalg (B.prod D) M := isSubalg_quotGraph f
+  have hMsub : (B.prod D).IsSubalg M := isSubalg_quotGraph f
   have hMdir : IsSubdirect M :=
     ⟨fun b => ⟨f.toFun (a₀, b), a₀, rfl⟩, fun c => let ⟨⟨a, b⟩, h⟩ := hf c; ⟨b, a, h⟩⟩
   rcases hBsimp.2 (linkedCongL hMsub hMdir) with hbot | htop
@@ -602,19 +609,20 @@ theorem cong_prod_simple_eq_proj {α : Type u} {β : Type v} [Finite α] [Finite
             ⟨fun _ => trivial, fun _ => θ.mkHom_eq_iff.1 (@Subsingleton.elim _ hsub _ _)⟩))
 
 private theorem insertNth_pi_op {n : ℕ} {β : Fin (n + 1) → Type v} {F : ∀ i, SymAlg (β i)}
-    (i₀ : Fin (n + 1)) {r : ℕ} (hr : 0 < r) (a : Fin r → β i₀)
+    (i₀ : Fin (n + 1)) {r : ℕ} (f : symSig.toLanguage.Functions r) (a : Fin r → β i₀)
     (q : Fin r → ∀ j : Fin n, β (i₀.succAbove j)) :
-    i₀.insertNth ((F i₀).op r hr a)
-        ((SymAlg.pi fun j => F (i₀.succAbove j)).op r hr q) =
-      (SymAlg.pi F).op r hr fun l => i₀.insertNth (a l) (q l) :=
-  funext <| i₀.succAboveCases (by simp [Fin.insertNth_apply_same, SymAlg.pi_op])
-    fun j => by simp [Fin.insertNth_apply_succAbove, SymAlg.pi_op]
+    i₀.insertNth ((F i₀).op f a)
+        ((SymAlg.pi fun j => F (i₀.succAbove j)).op f q) =
+      (SymAlg.pi F).op f fun l => i₀.insertNth (a l) (q l) :=
+  funext <| i₀.succAboveCases (by simp [SymAlg.pi, Fin.insertNth_apply_same])
+    fun j => by simp [SymAlg.pi, Fin.insertNth_apply_succAbove]
 
 private theorem fin_cons_pi_op {m : ℕ} {β : Fin (m + 2) → Type v} {F : ∀ i, SymAlg (β i)}
-    {r : ℕ} (hr : 0 < r) (a : Fin r → β 0) (q : Fin r → ∀ j : Fin (m + 1), β j.succ) :
-    Fin.cons ((F 0).op r hr a) ((SymAlg.pi fun j : Fin (m + 1) => F j.succ).op r hr q) =
-      (SymAlg.pi F).op r hr fun l => Fin.cons (a l) (q l) :=
-  funext <| Fin.cases (by simp [SymAlg.pi_op]) fun _ => by simp [SymAlg.pi_op]
+    {r : ℕ} (f : symSig.toLanguage.Functions r) (a : Fin r → β 0)
+    (q : Fin r → ∀ j : Fin (m + 1), β j.succ) :
+    Fin.cons ((F 0).op f a) ((SymAlg.pi fun j : Fin (m + 1) => F j.succ).op f q) =
+      (SymAlg.pi F).op f fun l => Fin.cons (a l) (q l) :=
+  funext <| Fin.cases (by simp [SymAlg.pi]) fun _ => by simp [SymAlg.pi]
 
 private theorem cong_pi_simple_ignore_of_fiber {n : ℕ} {β : Fin (n + 1) → Type v}
     [∀ i, Finite (β i)] {F : ∀ i, SymAlg (β i)}
@@ -652,12 +660,11 @@ private theorem cong_pi_simple_ignore_of_fiber {n : ℕ} {β : Fin (n + 1) → T
     by_contra hUneU
     let L : Set ((∀ j : Fin n, β (i₀.succAbove j)) × (β i₀ × β i₀)) :=
       {p | θ.r (i₀.insertNth p.2.1 p.1) (i₀.insertNth p.2.2 p.1)}
-    have hLsub : IsSubalg (Q.prod ((F i₀).prod (F i₀))) L := fun hr x hx => by
-      rw [SymAlg.prod_op]
-      change θ.r (i₀.insertNth ((F i₀).op _ hr fun l => (x l).2.1) (Q.op _ hr (Prod.fst ∘ x)))
-        (i₀.insertNth ((F i₀).op _ hr fun l => (x l).2.2) (Q.op _ hr (Prod.fst ∘ x)))
+    have hLsub : (Q.prod ((F i₀).prod (F i₀))).IsSubalg L := fun _ f x hx => by
+      change θ.r (i₀.insertNth ((F i₀).op f fun l => (x l).2.1) (Q.op f (Prod.fst ∘ x)))
+        (i₀.insertNth ((F i₀).op f fun l => (x l).2.2) (Q.op f (Prod.fst ∘ x)))
       rw [insertNth_pi_op, insertNth_pi_op]
-      exact θ.op_rel hr (fun l => i₀.insertNth (x l).2.1 (x l).1)
+      exact θ.op_rel f (fun l => i₀.insertNth (x l).2.1 (x l).1)
         (fun l => i₀.insertNth (x l).2.2 (x l).1) hx
     have hcenter : {q | ∀ p : β i₀ × β i₀, (q, p) ∈ L} = U := Set.ext fun _ => by simp [L, U]
     have habs : IsAbsorbing Q 3 U := hcenter ▸ left_center_ternary_absorbing_of_no_binabs
@@ -668,7 +675,7 @@ private theorem cong_pi_simple_ignore_of_fiber {n : ℕ} {β : Fin (n + 1) → T
 private theorem cong_pi_simple_restrict_pair {m : ℕ} {β : Fin (m + 2) → Type v}
     [∀ i, Finite (β i)] {F : ∀ i, SymAlg (β i)}
     (hF : ∀ i, IsAbsFree23 (F i)) (pick : ∀ i, β i) (θ : SymCong (SymAlg.pi F))
-    (hMsub : IsSubalg ((SymAlg.pi fun j : Fin (m + 1) => F j.succ).prod θ.quotAlg)
+    (hMsub : ((SymAlg.pi fun j : Fin (m + 1) => F j.succ).prod θ.quotAlg).IsSubalg
       {p | ∃ a : β 0, θ.mkHom.toFun (Fin.cons a p.1) = p.2})
     (hMdir : IsSubdirect {p : (∀ j : Fin (m + 1), β j.succ) × Quotient θ.toSetoid |
       ∃ a : β 0, θ.mkHom.toFun (Fin.cons a p.1) = p.2}) {K : Set (Fin (m + 1))}
@@ -684,44 +691,37 @@ private theorem cong_pi_simple_restrict_pair {m : ℕ} {β : Fin (m + 2) → Typ
   let M : Set ((∀ j : Fin (m + 1), β j.succ) × Quotient θ.toSetoid) :=
     {p | ∃ a : β 0, θ.mkHom.toFun (Fin.cons a p.1) = p.2}
   let γ := linkedCongL hMsub hMdir
-  have hQ₀sub : IsSubalg Q {q | γ.r q q₀} := fun hr x hx =>
-    Q.op_idem hr q₀ ▸ γ.op_rel hr x (fun _ => q₀) hx
-  have hC₀sub : IsSubalg θ.quotAlg {c | ∃ q, γ.r q q₀ ∧ (q, c) ∈ M} := fun hr x hx => by
+  have hQ₀sub : Q.IsSubalg {q | γ.r q q₀} := fun _ f x hx =>
+    Q.op_idem f q₀ ▸ γ.op_rel f x (fun _ => q₀) hx
+  have hC₀sub : θ.quotAlg.IsSubalg {c | ∃ q, γ.r q q₀ ∧ (q, c) ∈ M} := fun _ f x hx => by
     choose q hq hMx using hx
-    refine ⟨Q.op _ hr q, IsSubalg.op_mem hQ₀sub hr q hq, ?_⟩
-    exact IsSubalg.op_mem hMsub hr (fun l => (q l, x l)) hMx
-  let φQ : SymHom (SymAlg.pi fun j : {j // j ∉ K} => FQ j.val) hQ₀sub.subtypeAlg :=
+    refine ⟨Q.op f q, hQ₀sub.op_mem f q hq, ?_⟩
+    exact hMsub.op_mem f (fun l => (q l, x l)) hMx
+  let φQ : SymHom (SymAlg.pi fun j : {j // j ∉ K} => FQ j.val) (SymAlg.subtypeAlg hQ₀sub) :=
     { toFun := fun y => ⟨fun j => if h : j ∈ K then q₀ j else y ⟨j, h⟩,
         (hK _ _).2 fun j hj => by simp [hj]⟩
-      map_op := fun {_} hr _ => Subtype.ext <| funext fun j => by
-        rw [IsSubalg.subtypeAlg_op_val, SymAlg.pi_op]
-        by_cases hj : j ∈ K <;> simp [hj, (FQ j).op_idem, SymAlg.pi_op] }
-  have hQ₀_abs : IsAbsFree23 hQ₀sub.subtypeAlg :=
+      map_op := fun f _ => Subtype.ext <| funext fun j => by
+        change (if h : j ∈ K then q₀ j else (FQ j).op f _) = (FQ j).op f _
+        by_cases hj : j ∈ K <;> simp [hj, (FQ j).op_idem] }
+  have hQ₀_abs : IsAbsFree23 (SymAlg.subtypeAlg hQ₀sub) :=
     (IsAbsFree23.pi fun j : {j // j ∉ K} => hF j.val.succ).of_surj φQ fun ⟨q, hq⟩ =>
       ⟨fun j => q j.val, Subtype.ext <| funext fun j => by
         by_cases hj : j ∈ K
         · simpa [φQ, hj] using ((hK q q₀).1 hq j hj).symm
         · simp [φQ, hj]⟩
   have : Finite (Quotient θ.toSetoid) := Finite.of_surjective θ.mkHom.toFun θ.mkHom_surjective
-  let φC : SymHom ((F 0).prod hQ₀sub.subtypeAlg) hC₀sub.subtypeAlg :=
+  let φC : SymHom ((F 0).prod (SymAlg.subtypeAlg hQ₀sub)) (SymAlg.subtypeAlg hC₀sub) :=
     { toFun := fun p => ⟨θ.mkHom.toFun (Fin.cons p.1 p.2.val), p.2.val, p.2.property, ⟨p.1, rfl⟩⟩
-      map_op := fun {_} hr x => Subtype.ext <| by
-        rw [SymAlg.prod_op]
-        change θ.mkHom.toFun (Fin.cons ((F 0).op _ hr (Prod.fst ∘ x))
-          (hQ₀sub.subtypeAlg.op _ hr (Prod.snd ∘ x)).val) = (hC₀sub.subtypeAlg.op _ hr _).val
-        rw [IsSubalg.subtypeAlg_op_val, IsSubalg.subtypeAlg_op_val,
-          show (Subtype.val ∘ Prod.snd ∘ x) = fun l => (x l).2.val from rfl,
-          fin_cons_pi_op (F := F) hr (Prod.fst ∘ x) fun l => (x l).2.val]
-        exact θ.mkHom.map_op hr fun l => Fin.cons (x l).1 (x l).2.val }
-  have hC₀_abs : IsAbsFree23 hC₀sub.subtypeAlg := ((hF 0).prod hQ₀_abs).of_surj φC
+      map_op := fun f x => Subtype.ext <| by
+        change θ.mkHom.toFun (Fin.cons ((F 0).op f (Prod.fst ∘ x))
+          (Q.op f fun l => (x l).2.val)) = θ.quotAlg.op f _
+        rw [fin_cons_pi_op (F := F) f (Prod.fst ∘ x) fun l => (x l).2.val]
+        exact θ.mkHom.map_op f fun l => Fin.cons (x l).1 (x l).2.val }
+  have hC₀_abs : IsAbsFree23 (SymAlg.subtypeAlg hC₀sub) := ((hF 0).prod hQ₀_abs).of_surj φC
     fun ⟨_, q, hq, hMq⟩ => let ⟨a, ha⟩ := hMq; ⟨(a, ⟨q, hq⟩), Subtype.ext ha⟩
   let M₀ : Set ({q // γ.r q q₀} × {c // ∃ q, γ.r q q₀ ∧ (q, c) ∈ M}) := {p | (p.1.val, p.2.val) ∈ M}
-  have hM₀sub : IsSubalg (hQ₀sub.subtypeAlg.prod hC₀sub.subtypeAlg) M₀ := fun hr x hx => by
-    rw [SymAlg.prod_op]
-    change ((hQ₀sub.subtypeAlg.op _ hr (Prod.fst ∘ x)).val,
-      (hC₀sub.subtypeAlg.op _ hr (Prod.snd ∘ x)).val) ∈ M
-    rw [IsSubalg.subtypeAlg_op_val, IsSubalg.subtypeAlg_op_val]
-    exact IsSubalg.op_mem hMsub hr (fun l => ((x l).1.val, (x l).2.val)) hx
+  have hM₀sub : ((SymAlg.subtypeAlg hQ₀sub).prod (SymAlg.subtypeAlg hC₀sub)).IsSubalg M₀ :=
+    fun _ f x hx => hMsub.op_mem f (fun l => ((x l).1.val, (x l).2.val)) hx
   have hM₀dir : IsSubdirect M₀ :=
     ⟨fun q => ⟨⟨θ.mkHom.toFun (Fin.cons (pick 0) q.val), q.val, q.property, ⟨pick 0, rfl⟩⟩,
         ⟨pick 0, rfl⟩⟩,
@@ -763,13 +763,14 @@ private theorem cong_pi_simple_two_coord_false {m : ℕ} {β : Fin (m + 2) → T
   let q₀ : ∀ j : Fin (m + 1), β j.succ := fun j => pick j.succ
   let ψ : SymHom ((F 0).prod (F j₀.succ)) (SymAlg.pi F) :=
     { toFun := fun p => Fin.cons p.1 (Function.update q₀ j₀ p.2)
-      map_op := fun {_} hr x => funext <| Fin.cases (by simp [SymAlg.prod_op, SymAlg.pi_op]; rfl)
+      map_op := fun f x => funext <| Fin.cases rfl
         fun j => by
-          rw [SymAlg.prod_op, SymAlg.pi_op]
+          change Function.update q₀ j₀ ((F j₀.succ).op f (Prod.snd ∘ x)) j =
+            (F j.succ).op f fun l => Function.update q₀ j₀ (x l).2 j
           by_cases hj : j = j₀
           · subst hj; simp [Function.comp_def]
-          · simp only [Fin.cons_succ, Function.update_of_ne hj, Function.comp_apply]
-            exact ((F j.succ).op_idem hr (q₀ j)).symm }
+          · simp only [Function.update_of_ne hj]
+            exact ((F j.succ).op_idem f (q₀ j)).symm }
   let θ₂ : SymCong ((F 0).prod (F j₀.succ)) := SymCong.comap ψ θ
   have hno_j₀ : ¬ θ₂.r (pick 0, b₁) (pick 0, b₂) := fun h => hbne <| by
     have heq := hcanc j₀.succ (ψ.toFun (pick 0, b₁)) (ψ.toFun (pick 0, b₂))
@@ -832,12 +833,13 @@ private theorem cong_pi_simple_fin_eq_proj : ∀ (m : ℕ) {β : Fin m → Type 
         let Q := SymAlg.pi fun j : Fin (m + 1) => F j.succ
         let M : Set ((∀ j : Fin (m + 1), β j.succ) × Quotient θ.toSetoid) :=
           {p | ∃ a : β 0, θ.mkHom.toFun (Fin.cons a p.1) = p.2}
-        have hMsub : IsSubalg (Q.prod θ.quotAlg) M := fun {r} hr x hx => by
+        have hMsub : (Q.prod θ.quotAlg).IsSubalg M := fun _ f x hx => by
           choose a ha using hx
-          refine ⟨(F 0).op r hr a, ?_⟩
-          dsimp only [SymAlg.prod_op]
-          rw [fin_cons_pi_op hr a (Prod.fst ∘ x), θ.mkHom.map_op hr]
-          exact congrArg (θ.quotAlg.op r hr) (funext ha)
+          refine ⟨(F 0).op f a, ?_⟩
+          change θ.mkHom.toFun (Fin.cons ((F 0).op f a) (Q.op f (Prod.fst ∘ x))) =
+            θ.quotAlg.op f (Prod.snd ∘ x)
+          rw [fin_cons_pi_op f a (Prod.fst ∘ x), θ.mkHom.map_op f]
+          exact congrArg (θ.quotAlg.op f) (funext ha)
         have hMdir : IsSubdirect M :=
           ⟨fun q => ⟨θ.mkHom.toFun (Fin.cons (pick 0) q), pick 0, rfl⟩,
             fun c => let ⟨u, hu⟩ := θ.mkHom_surjective c
@@ -875,10 +877,10 @@ theorem cong_pi_simple_eq_proj {ι : Type u} [Finite ι] {β : ι → Type v}
   let e : Fin (Fintype.card ι) ≃ ι := (Fintype.equivFin ι).symm
   let φ : SymHom (SymAlg.pi fun k => F (e k)) (SymAlg.pi F) :=
     { toFun := Equiv.piCongrLeft β e
-      map_op := fun {_} hr x => funext fun i => by
+      map_op := fun f x => funext fun i => by
         obtain ⟨k, rfl⟩ := e.surjective i
-        simp only [Equiv.piCongrLeft_apply_apply, SymAlg.pi_op]
-        exact congrArg ((F (e k)).op _ hr)
+        simp only [Equiv.piCongrLeft_apply_apply, SymAlg.pi, IdemAlg.pi_op]
+        exact congrArg ((F (e k)).op f)
           (funext fun j => (Equiv.piCongrLeft_apply_apply β e (x j) k).symm) }
   obtain ⟨K', hK'⟩ := cong_pi_simple_fin_eq_proj (Fintype.card ι) (fun k => hF (e k))
     (fun k => hFsimp (e k)) (SymCong.comap φ θ)
@@ -895,22 +897,19 @@ theorem cong_pi_simple_eq_proj {ι : Type u} [Finite ι] {β : ι → Type v}
 private theorem subdirect_pi_compl_eq_univ {α : Type u} {ι : Type v} {β : ι → Type w}
     [Finite α] [Finite ι] [∀ i, Finite (β i)] {A : SymAlg α} {F : ∀ i, SymAlg (β i)}
     (hA : IsAbsFree23 A) (hF : ∀ i, IsAbsFree23 (F i)) (z₀ : ∀ i, β i)
-    {R : Set (α × ∀ i, β i)} (hR : IsSubalg (A.prod (SymAlg.pi F)) R) (hSub : IsSubdirect R)
+    {R : Set (α × ∀ i, β i)} (hR : (A.prod (SymAlg.pi F)).IsSubalg R) (hSub : IsSubdirect R)
     {K : Set ι} (hK : ∀ u v, (linkedCongR hR hSub).r u v ↔ ∀ i ∈ K, u i = v i) :
     ∀ (a : α) (y : ∀ j : {i : ι // i ∉ K}, β j.val),
       ∃ z : ∀ i, β i, (a, z) ∈ R ∧ ∀ j : {i : ι // i ∉ K}, z j.val = y j := by
   classical
   let proj : (∀ i, β i) → ∀ j : {i : ι // i ∉ K}, β j.val := fun z j => z j.val
   let R' : Set (α × ∀ j : {i : ι // i ∉ K}, β j.val) := {p | ∃ z, (p.1, z) ∈ R ∧ proj z = p.2}
-  have hR'sub : IsSubalg (A.prod (SymAlg.pi fun j : {i : ι // i ∉ K} => F j.val)) R' :=
-    fun hr x hx => by
+  have hR'sub : (A.prod (SymAlg.pi fun j : {i : ι // i ∉ K} => F j.val)).IsSubalg R' :=
+    fun _ f x hx => by
       choose z hz hproj using hx
-      refine ⟨(SymAlg.pi F).op _ hr z,
-        by simpa [SymAlg.prod_op, Function.comp_def] using
-          hR.op_mem hr (fun l => ((x l).1, z l)) hz,
-        funext fun j => by
-          simp only [proj, SymAlg.prod_op, SymAlg.pi_op]
-          exact congrArg ((F j.val).op _ hr) (funext fun l => congrFun (hproj l) j)⟩
+      refine ⟨(SymAlg.pi F).op f z,
+        hR.op_mem f (fun l => ((x l).1, z l)) hz,
+        funext fun j => congrArg ((F j.val).op f) (funext fun l => congrFun (hproj l) j)⟩
   have hlift : ∀ y : ∀ j : {i : ι // i ∉ K}, β j.val,
       proj (fun i => if h : i ∈ K then z₀ i else y ⟨i, h⟩) = y :=
     fun y => funext fun j => by simp [proj, j.property]
@@ -950,7 +949,7 @@ theorem subdirect_alg_pi_simple_decomp {α : Type u} {ι : Type v} {β : ι → 
     [Finite α] [Finite ι] [∀ i, Finite (β i)]
     {A : SymAlg α} {F : ∀ i, SymAlg (β i)}
     (hA : IsAbsFree23 A) (hF : ∀ i, IsAbsFree23 (F i)) (hFsimp : ∀ i, SymCong.IsSimple (F i))
-    {R : Set (α × ∀ i, β i)} (hR : IsSubalg (A.prod (SymAlg.pi F)) R) (hSub : IsSubdirect R) :
+    {R : Set (α × ∀ i, β i)} (hR : (A.prod (SymAlg.pi F)).IsSubalg R) (hSub : IsSubdirect R) :
     ∃ (K : Set ι) (ψ : ∀ i, i ∈ K → SymHom A (F i)),
       (∀ i (hi : i ∈ K), Function.Surjective (ψ i hi).toFun) ∧
       ∀ (a : α) (z : ∀ i, β i), (a, z) ∈ R ↔ ∀ i (hi : i ∈ K), z i = (ψ i hi).toFun a := by
@@ -964,11 +963,9 @@ theorem subdirect_alg_pi_simple_decomp {α : Type u} {ι : Type v} {β : ι → 
   have hpickR : ∀ a, (a, pickZ a) ∈ R := fun a => (hSub.1 a).choose_spec
   let ψ : ∀ i, i ∈ K → SymHom A (F i) := fun i hi =>
     { toFun := fun a => pickZ a i
-      map_op := fun {r} hr x => by
-        have hmem := hR.op_mem hr (fun l => (x l, pickZ (x l))) fun l => hpickR (x l)
-        rw [SymAlg.prod_op] at hmem
-        exact SymAlg.pi_op F hr (pickZ ∘ x) i ▸
-          hfun i hi (A.op r hr x) (pickZ (A.op r hr x)) _ (hpickR _) hmem }
+      map_op := fun f x => by
+        have hmem := hR.op_mem f (fun l => (x l, pickZ (x l))) fun l => hpickR (x l)
+        exact hfun i hi (A.op f x) (pickZ (A.op f x)) _ (hpickR _) hmem }
   have hψ_surj : ∀ i (hi : i ∈ K), Function.Surjective (ψ i hi).toFun := fun i hi b => by
     obtain ⟨a, ha⟩ := hSub.2 (Function.update z₀ i b)
     exact ⟨a, by simpa [ψ] using hfun i hi a (pickZ a) _ (hpickR a) ha⟩
@@ -986,12 +983,11 @@ private def coordProj2 {ι : Type u} {β : ι → Type v} (Z : Set (∀ i, β i)
   {p | ∃ w ∈ Z, w i = p.1 ∧ w j = p.2}
 
 private theorem isSubalg_coordProj2 {ι : Type u} {β : ι → Type v} {F : ∀ i, SymAlg (β i)}
-    {Z : Set (∀ i, β i)} (hZ : IsSubalg (SymAlg.pi F) Z) (i j : ι) :
-    IsSubalg ((F i).prod (F j)) (coordProj2 Z i j) := fun {r} hr x hx => by
+    {Z : Set (∀ i, β i)} (hZ : (SymAlg.pi F).IsSubalg Z) (i j : ι) :
+    ((F i).prod (F j)).IsSubalg (coordProj2 Z i j) := fun _ f x hx => by
   choose w hw hwi hwj using hx
-  exact ⟨(SymAlg.pi F).op r hr w, hZ.op_mem hr w hw,
-    by simp only [SymAlg.prod_op, SymAlg.pi_op]; exact congrArg ((F i).op r hr) (funext hwi),
-    by simp only [SymAlg.prod_op, SymAlg.pi_op]; exact congrArg ((F j).op r hr) (funext hwj)⟩
+  exact ⟨(SymAlg.pi F).op f w, hZ.op_mem f w hw,
+    congrArg ((F i).op f) (funext hwi), congrArg ((F j).op f) (funext hwj)⟩
 
 private theorem isSubdirect_coordProj2 {ι : Type u} {β : ι → Type v} {Z : Set (∀ i, β i)}
     (hSub : ∀ i b, ∃ z ∈ Z, z i = b) (i j : ι) : IsSubdirect (coordProj2 Z i j) :=
@@ -1001,7 +997,7 @@ private theorem isSubdirect_coordProj2 {ι : Type u} {β : ι → Type v} {Z : S
 private theorem indep_finset_proj_surj {ι : Type u} {β : ι → Type v}
     [∀ i, Finite (β i)] {F : ∀ i, SymAlg (β i)}
     (hF : ∀ i, IsAbsFree23 (F i)) (hFsimp : ∀ i, SymCong.IsSimple (F i))
-    {Z : Set (∀ i, β i)} (hZ : IsSubalg (SymAlg.pi F) Z) (hZne : Z.Nonempty)
+    {Z : Set (∀ i, β i)} (hZ : (SymAlg.pi F).IsSubalg Z) (hZne : Z.Nonempty)
     (hSub : ∀ i b, ∃ z ∈ Z, z i = b) (T : Finset ι)
     (hind : ∀ i ∈ T, ∀ j ∈ T, i ≠ j → coordProj2 Z i j = Set.univ)
     (y : ∀ i : ↥T, β i.val) : ∃ w ∈ Z, ∀ i : ↥T, w i.val = y i := by
@@ -1012,13 +1008,11 @@ private theorem indep_finset_proj_surj {ι : Type u} {β : ι → Type v}
     have hind' : ∀ i ∈ T', ∀ j ∈ T', i ≠ j → coordProj2 Z i j = Set.univ := fun i hi j hj =>
       hind i (Finset.mem_insert_of_mem hi) j (Finset.mem_insert_of_mem hj)
     let R : Set (β a × ∀ i : ↥T', β i.val) := {p | ∃ w ∈ Z, w a = p.1 ∧ ∀ i : ↥T', w i.val = p.2 i}
-    have hRsub : IsSubalg ((F a).prod (SymAlg.pi fun i : ↥T' => F i.val)) R := fun {r} hr x hx => by
+    have hRsub : ((F a).prod (SymAlg.pi fun i : ↥T' => F i.val)).IsSubalg R := fun _ f x hx => by
       choose w hw hwa hwT using hx
-      exact ⟨(SymAlg.pi F).op r hr w, hZ.op_mem hr w hw,
-        by simp only [SymAlg.prod_op, SymAlg.pi_op]; exact congrArg ((F a).op r hr) (funext hwa),
-        fun i => by
-          simp only [SymAlg.prod_op, SymAlg.pi_op]
-          exact congrArg ((F i.val).op r hr) (funext fun l => hwT l i)⟩
+      exact ⟨(SymAlg.pi F).op f w, hZ.op_mem f w hw,
+        congrArg ((F a).op f) (funext hwa),
+        fun i => congrArg ((F i.val).op f) (funext fun l => hwT l i)⟩
     have hRdir : IsSubdirect R :=
       ⟨fun b => let ⟨w, hw, hwa⟩ := hSub a b; ⟨fun i => w i.val, w, hw, hwa, fun _ => rfl⟩,
         fun y' => let ⟨w, hw, hwy⟩ := ih hind' y'; ⟨w a, w, hw, rfl, hwy⟩⟩
@@ -1049,7 +1043,7 @@ bijective and every coordinate `i : ι` has a non-universal binary projection wi
 theorem exists_subdirect_pi_simple_basis {ι : Type u} [Finite ι] {β : ι → Type v}
     [∀ i, Finite (β i)] {F : ∀ i, SymAlg (β i)}
     (hF : ∀ i, IsAbsFree23 (F i)) (hFsimp : ∀ i, SymCong.IsSimple (F i))
-    {Z : Set (∀ i, β i)} (hZ : IsSubalg (SymAlg.pi F) Z) (hZne : Z.Nonempty)
+    {Z : Set (∀ i, β i)} (hZ : (SymAlg.pi F).IsSubalg Z) (hZne : Z.Nonempty)
     (hSub : ∀ (i : ι) (b : β i), ∃ z ∈ Z, z i = b) :
     ∃ S : Finset ι,
       Function.Bijective (fun (w : Z) (i : ↥S) => w.val i.val) ∧
@@ -1098,7 +1092,7 @@ simple `IsAbsFree23` algebras if and only if every pair of its coordinates match
 theorem subdirect_pi_simple_mem_iff {ι : Type u} [Finite ι] {β : ι → Type v}
     [∀ i, Finite (β i)] {F : ∀ i, SymAlg (β i)}
     (hF : ∀ i, IsAbsFree23 (F i)) (hFsimp : ∀ i, SymCong.IsSimple (F i))
-    {Z : Set (∀ i, β i)} (hZ : IsSubalg (SymAlg.pi F) Z) (hZne : Z.Nonempty)
+    {Z : Set (∀ i, β i)} (hZ : (SymAlg.pi F).IsSubalg Z) (hZne : Z.Nonempty)
     (hSub : ∀ (i : ι) (b : β i), ∃ z ∈ Z, z i = b) (z : ∀ i, β i) :
     z ∈ Z ↔ ∀ i j : ι, ∃ w ∈ Z, w i = z i ∧ w j = z j := by
   refine ⟨fun hz _ _ => ⟨z, hz, rfl, rfl⟩, fun hpair => ?_⟩
@@ -1138,13 +1132,15 @@ theorem chinese_remainder_surj {α : Type u} [Finite α] [Nonempty α]
       let F' : ∀ θ : ↥s', SymAlg (Quotient θ.val.val.toSetoid) := fun θ => θ.val.val.quotAlg
       let R : Set (Quotient θ₀.val.toSetoid × ∀ θ : ↥s', Quotient θ.val.val.toSetoid) :=
         {p | ∃ a : α, θ₀.val.mkHom.toFun a = p.1 ∧ ∀ θ : ↥s', θ.val.val.mkHom.toFun a = p.2 θ}
-      have hRsub : IsSubalg (θ₀.val.quotAlg.prod (SymAlg.pi F')) R := fun {r} hr x hx => by
+      have hRsub : (θ₀.val.quotAlg.prod (SymAlg.pi F')).IsSubalg R := fun _ f x hx => by
         choose a ha0 ha' using hx
-        refine ⟨A.op r hr a, ?_, fun θ => ?_⟩
-        · simp only [SymAlg.prod_op, θ₀.val.mkHom.map_op hr a]
-          exact congrArg (θ₀.val.quotAlg.op r hr) (funext ha0)
-        · simp only [SymAlg.prod_op, SymAlg.pi_op, θ.val.val.mkHom.map_op hr a]
-          exact congrArg (θ.val.val.quotAlg.op r hr) (funext fun l => ha' l θ)
+        refine ⟨A.op f a, ?_, fun θ => ?_⟩
+        · change θ₀.val.mkHom.toFun (A.op f a) = θ₀.val.quotAlg.op f (Prod.fst ∘ x)
+          rw [θ₀.val.mkHom.map_op f a]
+          exact congrArg (θ₀.val.quotAlg.op f) (funext ha0)
+        · change θ.val.val.mkHom.toFun (A.op f a) = θ.val.val.quotAlg.op f _
+          rw [θ.val.val.mkHom.map_op f a]
+          exact congrArg (θ.val.val.quotAlg.op f) (funext fun l => ha' l θ)
       have hRdir : IsSubdirect R :=
         ⟨fun q => let ⟨a, ha⟩ := θ₀.val.mkHom_surjective q
             ⟨fun θ => θ.val.val.mkHom.toFun a, a, ha, fun _ => rfl⟩,

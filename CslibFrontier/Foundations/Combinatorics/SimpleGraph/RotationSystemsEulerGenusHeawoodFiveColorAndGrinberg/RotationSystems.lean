@@ -252,26 +252,13 @@ lemma permOrbitCount_permCongr [Fintype β] [DecidableEq β]
 lemma permOrbitFinset_mul_swap_eq_union (τ : Equiv.Perm α) {a b : α}
     (hnot : b ∉ permOrbitFinset τ a) :
     permOrbitFinset (τ * Equiv.swap a b) a = permOrbitFinset τ a ∪ permOrbitFinset τ b := by
-  let τ' := τ * Equiv.swap a b
   have hns : ¬ τ.SameCycle a b := mt (mem_permOrbitFinset_iff_sameCycle τ a b).mpr hnot
-  have hab : a ≠ b := fun h => hns (h ▸ .rfl)
-  have hmul : τ' * Equiv.swap a b = τ := by simp [τ']
-  have hsame : τ'.SameCycle a b := by
-    by_contra hns'
-    have h1 := (Equiv.Perm.CycleSurgery.card_orbits_mul_swap τ a b hab).2 hns
-    have h2 := (Equiv.Perm.CycleSurgery.card_orbits_mul_swap τ' a b hab).2 hns'
-    rw [hmul] at h2
-    dsimp only [τ'] at h2
-    omega
-  have hsep := Equiv.Perm.CycleSurgery.sameCycle_mul_swap_iff_of_separating hsame
-    (τ.SameCycle a) .rfl hns (hmul ▸ fun _ => Equiv.Perm.sameCycle_apply_right)
-  simp only [hmul] at hsep
   ext y
   simp only [Finset.mem_union, mem_permOrbitFinset_iff_sameCycle]
-  refine ⟨fun h => ?_, fun h => h.elim (fun ha => ((hsep a y).mp ha).1)
-    (fun hb => hsame.trans ((hsep b y).mp hb).1)⟩
-  exact (Classical.em (τ.SameCycle a y)).imp_right fun ha =>
-    (hsep b y).mpr ⟨hsame.symm.trans h, iff_of_false hns ha⟩
+  rw [ForMathlib.Equiv.Perm.CycleSurgery.sameCycle_mul_swap_iff_of_not_sameCycle hns
+    (τ.injective.mem_periodicPts a)]
+  exact ⟨by rintro (h | ⟨-, h⟩ | ⟨h, -⟩); exacts [.inl h, .inr h, (hns h).elim],
+    by rintro (h | h); exacts [.inl h, .inr (.inl ⟨.rfl, h⟩)]⟩
 
 lemma permOrbitFinset_mul_swap_of_notMem_both (τ : Equiv.Perm α) {a b z : α}
     (ha : z ∉ permOrbitFinset τ a) (hb : z ∉ permOrbitFinset τ b) :

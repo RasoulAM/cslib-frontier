@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Game.Forgery.VerificationQueries
 public import CslibFrontier.Crypto.Protocols.SFrame.Spec
 public import Mathlib.Data.BitVec
 public import Mathlib.Data.FinEnum
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToNNReal
@@ -233,23 +234,12 @@ theorem advantage_kidCollisionLoR_eq_one {Key KID CTR : Type} {m : ℕ}
           (kidCollisionLoRAdversary kid ctr m₀ m₁) false))
         (ProbComp.eval (unguardedLoRGame sampleKey keystream
           (kidCollisionLoRAdversary kid ctr m₀ m₁) true)) = 1 := by
-  have hfalse : ProbComp.eval (unguardedLoRGame sampleKey keystream
-      (kidCollisionLoRAdversary kid ctr m₀ m₁) false) = PMF.pure true := by
-    simp only [unguardedLoRGame, kidCollisionLoRAdversary, Bool.false_eq_true, ↓reduceIte,
-      ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbOracleComp.run_pure, pure_bind,
-      decide_true, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
-  have htrue : ProbComp.eval (unguardedLoRGame sampleKey keystream
-      (kidCollisionLoRAdversary kid ctr m₀ m₁) true) = PMF.pure false := by
-    have hxor : ∀ k : Key, keystream k kid ctr ^^^ m₁ ≠ keystream k kid ctr ^^^ m₀ := by
-      intro k heq
-      have h := congrArg (fun x => keystream k kid ctr ^^^ x) heq
-      simp only [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor] at h
-      exact hne h.symm
-    simp only [unguardedLoRGame, kidCollisionLoRAdversary, ↓reduceIte, ProbComp.eval_bind,
-      ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbOracleComp.run_pure,
-      pure_bind, ProbComp.eval_pure, decide_eq_false (hxor _), PMF.bind_const]
-  rw [hfalse, htrue, Game.advantage_pure_true_left]
-  simp [Game.failProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => ?_) (fun b hb => ?_)
+  · simpa [unguardedLoRGame, kidCollisionLoRAdversary, ProbOracleComp.run_bind,
+      ProbOracleComp.run_query] using hb
+  · simpa [unguardedLoRGame, kidCollisionLoRAdversary, ProbOracleComp.run_bind,
+      ProbOracleComp.run_query, BitVec.xor_left_inj, hne.symm] using hb
 
 /-- Real world of an unguarded CTR-mode SFrame `IND$-CPA` game omitting `(KID, CTR)` uniqueness. -/
 @[expose] def unguardedIndDollarReal {Key KID CTR : Type} {m : ℕ}
@@ -341,28 +331,37 @@ truncated tags (RFC 9605, Section 7.5). -/
     Unit → ProbOracleComp (forgeVqSpec D (BitVec τ)) Unit :=
   fun () => shortTagGuessLoop τ target q_v
 
+private def shortTagExec {D : Type} (τ : ℕ) (target : D) :
+    Game.AttackExec ℕ (forgeVqSpec D (BitVec τ)) Unit :=
+  Game.AttackExec.ofQuery fun i => Sum.inr (target, BitVec.ofNat τ i)
+
+private theorem shortTagGuessLoop_eq {D : Type} (τ : ℕ) (target : D) (k : ℕ) :
+    shortTagGuessLoop τ target k = (shortTagExec τ target).compile (List.range k) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    simp only [shortTagGuessLoop, ih, List.range_succ, Game.AttackExec.compile,
+      Game.AttackExec.compileFrom_append]
+    rfl
+
 /-- `shortTagGuessAdversary` makes zero signing queries. -/
 theorem isSigningQueryBounded_shortTagGuessAdversary {D : Type} (τ : ℕ) (target : D) (q_v : ℕ) :
     IsSigningQueryBounded (shortTagGuessAdversary τ target q_v ()) 0 := by
   unfold shortTagGuessAdversary
-  induction q_v with
-  | zero => exact OracleComp.IsCostBounded.pure () 0
-  | succ k ih =>
-    refine (OracleComp.IsCostBounded.bind ih fun _ =>
-      OracleComp.IsCostBounded.bind (OracleComp.IsCostBounded.query (q := Sum.inr (Sum.inr _)))
-        fun _ => OracleComp.IsCostBounded.pure () 0).mono (by simp)
+  rw [shortTagGuessLoop_eq]
+  simpa [shortTagExec] using Game.AttackExec.ofQuery_compileFrom_isCostBounded
+    (spec := forgeVqSpec D (BitVec τ)) (fun i => Sum.inr (target, BitVec.ofNat τ i))
+    (Sum.elim (fun _ => 0) (fun q => if q.isLeft then 1 else 0)) (List.range q_v)
 
 /-- `shortTagGuessAdversary` makes at most `q_v` verification queries. -/
 theorem isVerificationQueryBounded_shortTagGuessAdversary {D : Type} (τ : ℕ) (target : D)
     (q_v : ℕ) :
     IsVerificationQueryBounded (shortTagGuessAdversary τ target q_v ()) q_v := by
   unfold shortTagGuessAdversary
-  induction q_v with
-  | zero => exact OracleComp.IsCostBounded.pure () 0
-  | succ k ih =>
-    refine (OracleComp.IsCostBounded.bind ih fun _ =>
-      OracleComp.IsCostBounded.bind (OracleComp.IsCostBounded.query (q := Sum.inr (Sum.inr _)))
-        fun _ => OracleComp.IsCostBounded.pure () 0).mono (by simp)
+  rw [shortTagGuessLoop_eq]
+  simpa [shortTagExec] using Game.AttackExec.ofQuery_compileFrom_isCostBounded
+    (spec := forgeVqSpec D (BitVec τ)) (fun i => Sum.inr (target, BitVec.ofNat τ i))
+    (Sum.elim (fun _ => 0) (fun q => if q.isRight then 1 else 0)) (List.range q_v)
 
 private theorem eval_runState_shortTagGuessLoop {D : Type} [DecidableEq D] (τ : ℕ) (target : D)
     (f : D → BitVec τ) (k : ℕ) (hk : k ≤ 2 ^ τ) :
@@ -371,37 +370,31 @@ private theorem eval_runState_shortTagGuessLoop {D : Type} [DecidableEq D] (τ :
           (vqOracle (Signer.ofSign fun g : D → BitVec τ => fun m => pure (g m))
             (fun (_ : Unit) (g : D → BitVec τ) m σ => decide (g m = σ)) () f)).run ⟨[], false⟩) =
       PMF.pure ((), ⟨[], decide ((f target).toNat < k)⟩) := by
+  rw [ProbOracleComp.eval_runState, shortTagGuessLoop_eq]
+  let step : Bool → ℕ → Bool := fun acc i => acc || decide (f target = BitVec.ofNat τ i)
+  have hrun := (Game.SymbolicSound.ofQuery (M := Game.SymMachine.ofTotal false step)
+    (toQuery := fun i => Sum.inr (target, BitVec.ofNat τ i))
+    (step := fun q s => ProbComp.eval
+      ((vqOracle (Signer.ofSign fun g : D → BitVec τ => fun m => pure (g m))
+        (fun (_ : Unit) (g : D → BitVec τ) m σ => decide (g m = σ)) () f q).run s))
+    (rel := fun acc env s => (env, s) = ((), ⟨[], acc⟩))
+    (fun i acc _ _ hst hrel _ _ hq => by
+      cases hst
+      cases hrel
+      simp only [vqOracle, vqOracleWithFreshness, freshPair, StateT.run, ProbComp.eval_pure,
+        PMF.mem_support_pure_iff] at hq
+      simpa [step] using congrArg Prod.snd hq)).runWith_compileFrom_eq_pure
+    (Game.SymMachine.evalFrom_ofTotal false step (List.range k) false) rfl
+  refine hrun.trans ?_
+  clear hrun
+  congr 3
   induction k with
-  | zero =>
-    simp [shortTagGuessLoop]
+  | zero => simp
   | succ k ih =>
-    have hlt : k < 2 ^ τ := by omega
-    have hih := ih (by omega)
-    simp only [shortTagGuessLoop, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind]
-    rw [← ProbOracleComp.eval_runState, hih, PMF.pure_bind]
-    simp only [ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, vqOracle,
-      vqOracleWithFreshness, freshPair, List.not_mem_nil, ProbComp.eval_pure, PMF.pure_bind]
-    congr 2
-    have htoNat : (BitVec.ofNat τ k).toNat = k := by
-      simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-    have heq : (f target = BitVec.ofNat τ k) ↔ (f target).toNat = k := by
-      constructor
-      · intro h
-        rw [h, htoNat]
-      · intro h
-        exact BitVec.eq_of_toNat_eq (h.trans htoNat.symm)
-    by_cases h1 : (f target).toNat < k
-    · have h2 : (f target).toNat < k + 1 := by omega
-      simp only [h1, h2, decide_true, Bool.true_or]
-    · by_cases h2 : (f target).toNat = k
-      · have hdec : decide (f target = BitVec.ofNat τ k) = true := decide_eq_true (heq.mpr h2)
-        have hdec1 : decide ((f target).toNat < k) = false := decide_eq_false h1
-        have hdec2 : decide ((f target).toNat < k + 1) = true := decide_eq_true (by omega)
-        simp only [hdec, hdec1, hdec2, Bool.false_or, not_false_eq_true, decide_true,
-          Bool.true_and]
-      · have h3 : ¬ (f target).toNat < k + 1 := by omega
-        have h4 : f target ≠ BitVec.ofNat τ k := fun hf => h2 (heq.mp hf)
-        simp only [h1, h3, h4, decide_false, Bool.false_and, Bool.or_false]
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, ih (by omega)]
+    simp only [step, BitVec.toNat_eq, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : k < 2 ^ τ)]
+    grind
 
 /-- **Exact short-tag forgery amplification lower bound (ideal random `τ`-bit tag)**:
 against a uniform random `τ`-bit tag function `D → BitVec τ`, for any `q_v ≤ 2 ^ τ`, the

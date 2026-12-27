@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.Time.SigmaTwo
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Basic
+public import CslibFrontier.Foundations.Data.Nat.AddPow
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Computability.Complexity.Classes.Hierarchy.NondeterministicPolynomial
@@ -193,13 +194,7 @@ private theorem vPadParam_inO (c k : ℕ) :
     ((hlen c k).of_enc_eq fun _ => by simp [length_delimit, Nat.add_assoc]))).mono 4
     (fun _ => by omega) (fun _ => by omega)
 
-/-- `(x + y) ^ m ≤ 2 ^ m * (x ^ m + y ^ m)`. -/
-theorem add_pow_le_two_pow_mul (x y m : ℕ) : (x + y) ^ m ≤ 2 ^ m * (x ^ m + y ^ m) := by
-  rcases le_total x y with hxy | hyx
-  · exact ((Nat.pow_le_pow_left (by omega : x + y ≤ 2 * y) m).trans_eq (mul_pow 2 y m)).trans
-      (Nat.mul_le_mul_left _ (Nat.le_add_left _ _))
-  · exact ((Nat.pow_le_pow_left (by omega : x + y ≤ 2 * x) m).trans_eq (mul_pow 2 x m)).trans
-      (Nat.mul_le_mul_left _ (Nat.le_add_right _ _))
+export Cslib.ForMathlib.Nat (add_pow_le_two_pow_mul)
 
 /-- If `x ^ m ≤ C * B ^ m` for `m > 0`, then `x ≤ (C + 1) * B`. -/
 theorem le_of_pow_le_mul_pow {x B C m : ℕ} (hm : 0 < m) (h : x ^ m ≤ C * B ^ m) :

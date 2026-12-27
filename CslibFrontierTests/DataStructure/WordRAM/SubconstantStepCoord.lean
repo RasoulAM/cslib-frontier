@@ -21,7 +21,8 @@ reusing `SubconstantTrinomialEval` fixtures:
   seed widths (`parentNodeSeedBits = 12`, `parentIdSeedBits = 12`, `childNodeSeedBits = 6`),
   `u_m = 1 ≠ 0`, and disjoint router/compressor bitstream slices;
 * concrete ground-term round-trip verification of `stepCoord_roundtrip_framedTriple`;
-* native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via `realizes_stepCoordFwdGen`.
+* native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
+  `realizesBounded_stepCoordFwdGen`.
 -/
 
 set_option linter.privateModule false
@@ -236,8 +237,8 @@ private theorem test_stepCoord_roundtrip :
     hvpI tabInitState_spec.1 (by decide) (by decide) (by decide) (by decide)
     tabInitState_spec.2.2.1 hd_s.1 hd_s.2 hd_r.1 hd_r.2
 
-/-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via `realizes_stepCoordFwdGen`
-on `(witnessSp, ⟨1, 41, 3⟩)`. -/
+/-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
+`realizesBounded_stepCoordFwdGen` on `(witnessSp, ⟨1, 41, 3⟩)`. -/
 private theorem test_native_stepCoordFwd_execWithin :
     ∃ (r T : ℕ) (f : Fin r) (src : Fin 38 → Fin r) (res : Fin 3 → Fin r) (c : Code .exact r)
       (x y : Data r),
@@ -248,7 +249,8 @@ private theorem test_native_stepCoordFwd_execWithin :
       memoryState f x = tabInitState ∧ ExecWithin 16 c x y T ∧
       4 ≤ y.regs (res 0) ∧ y.regs (res 0) < 8 ∧ y.regs (res 1) < 4 ∧
       y.regs (res 2) = 14 ∧ y.regs f = 26 ∧ y ≠ x := by
-  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ := runNativeShared realizes_stepCoordFwdGen
+  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ :=
+    runNativeShared realizesBounded_stepCoordFwdGen.toRealizes
   have hvpR := trinomial_witness_valid_at (seedBitOff := 25) (kDeg := 2) (sOut := 2)
     (by decide) (by decide)
   let rp := setRouterBitOff witnessSp.routerTemplate 25

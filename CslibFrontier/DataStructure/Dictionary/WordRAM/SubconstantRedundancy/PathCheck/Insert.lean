@@ -33,12 +33,13 @@ between normal fresh insertion (Section 5.3) and rehashing (Section 5.5, Algorit
    `m → m + 1` (`96` fixed calls plus edge routing), checks waiting-list capacity and membership at
    `m + 1` (`152 = 144 + 2 + 6` calls), probes `nodeQuerySubGenProg` (`54` calls, giving `310`
    fixed calls per step), and invokes `collWalkGenProg` only on a storage hit (`0` `rand` calls).
-2. **Realizability and canonical specification (`realizes_checkInsertPathGoodGen`,
-   `checkInsertPathGood_spec`)**: certifies uniform parameter-free `Realizes .exact` (`work = 0`)
-   and a `Memory.FramedTriple` with `PathCheckPost` and frame `queryModSet h w base` (leaving the
-   `clmul` table and the root-forest/payload tail outside the frame) under strict `Fits w U`
-   (required by top-level routing), `V < 2 ^ w` (required by `nodeQuerySub_spec`), freshness
-   `x ∉ paddedDom d`, and the post-insertion upper root bound `#(insert x (paddedDom d)) ≤ nHigh 0`
+2. **Realizability and canonical specification (`realizesBounded_checkInsertPathGoodGen`,
+   `checkInsertPathGood_spec`)**: certifies uniform parameter-free `RealizesBounded .exact`
+   (`work = 0`) and a `Memory.FramedTriple` with `PathCheckPost` and frame `queryModSet h w base`
+   (leaving the `clmul` table and the root-forest/payload tail outside the frame) under strict
+   `Fits w U` (required by top-level routing), `V < 2 ^ w` (required by `nodeQuerySub_spec`),
+   freshness `x ∉ paddedDom d`, and the post-insertion upper root bound
+   `#(insert x (paddedDom d)) ≤ nHigh 0`
    (the lower bound follows from `WellFormedPadded`). On the fast path (`res = depth + 1`) and at
    `res = 0`, zero backward walks execute; when `1 ≤ res ≤ depth`, the at most
    `(depth - res + 1) ^ 2` backward steps are absorbed into `P.nFloor res * (maxEdgeCost P + 100)`
@@ -55,8 +56,8 @@ between normal fresh insertion (Section 5.3) and rehashing (Section 5.5, Algorit
 
 ## Main results
 
-* `PathCheck.realizes_checkInsertPathGoodGen`: uniform parameter-free `Realizes .exact`
-  (`work = 0`) certificate for `checkInsertPathGoodGenProg`.
+* `PathCheck.realizesBounded_checkInsertPathGoodGen`: uniform parameter-free
+  `RealizesBounded .exact` (`work = 0`) certificate for `checkInsertPathGoodGenProg`.
 * `PathCheck.checkInsertPathGood_spec`: canonical `CheckInsertPathGoodPre` and
   `Memory.FramedTriple` specification for `checkInsertPathGoodGenProg` (reusing `PathCheckPost` and
   `queryModSet`).
@@ -132,12 +133,13 @@ private structure InsCheckWaitPre (w : ℕ) (p : NodeKeySubArgs × ℕ) (s : Mem
       (buildNodeWaitEnvGenProg ((waitParamsOfSub p.1.env, p.1.level + 1), p.1.node))
     WaitKeyPre w (we, p.1.key) s
 
-private theorem realizes_insCheckWaitGen :
-    Realizes .exact insCheckWaitGenProg
+private theorem realizesBounded_insCheckWaitGen :
+    RealizesBounded .exact insCheckWaitGenProg
       (WordEncoding.encode (α := NodeKeySubArgs × ℕ))
       (WordEncoding.encode (α := ℕ))
       InsCheckWaitPre (fun _ _ => 0) := by
-  realize [realizes_buildNodeWaitEnvGen, realizes_readBitsAtGen, realizes_waitLookupGen]
+  realize [realizesBounded_buildNodeWaitEnvGen, realizesBounded_readBitsAtGen,
+    realizesBounded_waitLookupGen]
   all_goals
     rcases d with ⟨a, best⟩
     obtain ⟨hw1, hfit, hep, hcp, hlp⟩ := h
@@ -199,13 +201,13 @@ private structure InsCheckStepPre (w : ℕ) (p : SubQueryEnv × PathScanState)
     let s₄ := (Memory.spec 0).clientState s₃ pq
     nq.found = 1 → CollWalkPre w ⟨p.1, p.2.level + 1, ⟨cNext.node, cNext.id, nq.quot⟩⟩ s₄
 
-private theorem realizes_insCheckStepGen :
-    Realizes .exact insCheckStepGenProg
+private theorem realizesBounded_insCheckStepGen :
+    RealizesBounded .exact insCheckStepGenProg
       (WordEncoding.encode (α := SubQueryEnv × PathScanState))
       (WordEncoding.encode (α := PathScanState))
       InsCheckStepPre (fun _ _ => 0) := by
-  realize [realizes_insWritePathPairGen, realizes_stepGlobalCoordFwdGen,
-    realizes_insCheckWaitGen, realizes_nodeQuerySubGen, realizes_collWalkGen]
+  realize [realizesBounded_insWritePathPairGen, realizesBounded_stepGlobalCoordFwdGen,
+    realizesBounded_insCheckWaitGen, realizesBounded_nodeQuerySubGen, realizesBounded_collWalkGen]
   all_goals
     rcases d with ⟨env, st⟩
     obtain ⟨hwp, hsp, hws, hnq, hcw⟩ := h
@@ -224,15 +226,15 @@ private def insCheckLoopGenProg :
     (SubQueryEnv × PathScanState) × ℕ → Memory.Prog PathScanState :=
   fun ((env, st₀), fuel) => iterate insCheckStepGenProg env fuel st₀
 
-private theorem realizes_insCheckLoopGen :
-    Realizes .exact insCheckLoopGenProg
+private theorem realizesBounded_insCheckLoopGen :
+    RealizesBounded .exact insCheckLoopGenProg
       (WordEncoding.encode (α := (SubQueryEnv × PathScanState) × ℕ))
       (WordEncoding.encode (α := PathScanState))
       (fun w ((env, st₀), fuel) s =>
         iterationSafe insCheckStepGenProg InsCheckStepPre w env fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := SubQueryEnv))
-    (WordEncoding.encode (α := PathScanState)) realizes_insCheckStepGen
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := SubQueryEnv))
+    (WordEncoding.encode (α := PathScanState)) realizesBounded_insCheckStepGen
     fun ⟨env, st⟩ s => by
       dsimp only [insCheckStepGenProg, insCheckWaitGenProg]
       prog_cost [memoryCost_readBitsAtGenProg]
@@ -307,13 +309,13 @@ insertion-check steps. -/
 def CheckInsertPathGoodPre (w : ℕ) (a : InsCheckArgs) (s : Memory.State) : Prop :=
   CheckInsertPathGoodPreBody w a s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `checkInsertPathGoodGenProg`. -/
-theorem realizes_checkInsertPathGoodGen :
-    Realizes .exact checkInsertPathGoodGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_checkInsertPathGoodGen :
+    RealizesBounded .exact checkInsertPathGoodGenProg WordEncoding.encode WordEncoding.encode
       CheckInsertPathGoodPre (fun _ _ => 0) := by
-  realize [realizes_routeKeyToCoordOneGen, realizes_readBitsAtGen, realizes_rootQueryGen,
-    realizes_insCheckLoopGen]
+  realize [realizesBounded_routeKeyToCoordOneGen, realizesBounded_readBitsAtGen,
+    realizesBounded_rootQueryGen, realizesBounded_insCheckLoopGen]
   all_goals
     obtain ⟨hd1, hptr1, hfit_d1, hr, hfit_off, hrb, hroot, hloop⟩ := h
     obtain ⟨h2w, h2u, hoff⟩ := rootCount_route_arith hr hptr1 hfit_off
@@ -863,7 +865,7 @@ private theorem checkIns_of_tail
 
 private theorem checkIns_of_rootQuery
     {tag idx : ℕ} {s : Memory.State}
-    (hfitU : Fits w U) (hV : V ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier)
+    (hfitU : Fits w U) (hfr : base + totalSpaceWords h w ≤ s.frontier)
     (hwf : Memory.WellFormed w s) (hrep : TreeMemRep h w base scheme st padCard s.mem)
     (hwfp : st.WellFormedPadded scheme d storeLvl)
     (x : Fin (canonicalSchedule h).paddedUniv)
@@ -916,9 +918,11 @@ private theorem checkIns_of_rootQuery
   refine checkIns_of_tail hfitU hfr hwf hrep hwfp x hx_key hhi0 fun s₁ hp01 hfr1 hfd hvb hrc => ?_
   have hrc0 : _ ≠ (canonicalSchedule h).tableCap 1 := fun heq => hrc_ne (hrc.symm.trans heq)
   have hgood0 := fun hb => hrc_ne ((hasBadSeedOn_insert_zero_iff hwfp hfresh).mp hb)
-  obtain ⟨hrq_p, _, _, _, _⟩ := canonical_rootQuery_probe hfitU.le hV hfr1 hp01.rep.rootRep hwfp x
+  obtain ⟨hrq_p, _, _, _, _⟩ :=
+    canonical_rootQuery_probe hfitU.le hrep.val_le_two_pow hfr1 hp01.rep.rootRep hwfp x
   have hrq_ft := rootQueryGenProg_framedTriple
-    (canonical_rootForestEnvValid h hfitU.le hV hfr1) hp01.rep.rootRep c1.node c1.id
+    (canonical_rootForestEnvValid h hfitU.le hrep.val_le_two_pow hfr1)
+    hp01.rep.rootRep c1.node c1.id
   have hq1 : (st.roots c1.node).table.query c1.id = o := by
     dsimp only at hq
     rw [← hq, ← st.seeds.levelCoordEquiv_node le_rfl h1d x, TreeSchedule.TreeState.nodeQuery_one]
@@ -985,7 +989,7 @@ theorem checkInsertPathGood_spec
       (fun _ => (hasBadSeedOn_insert_zero_iff hwfp hfresh).mpr hrc_eq) fun _ hj => nomatch hj⟩
   · rcases hq : st.nodeQuery scheme 1 le_rfl h1d (st.seeds.nodeAt 1 h1d x)
         (st.seeds.idAt 1 le_rfl h1d x) with _ | ⟨q1, v1⟩
-    · refine checkIns_of_rootQuery hfitU hV.le hfr hwf hrep hwfp x hx_key hfresh hhi0 hrc_eq hq
+    · refine checkIns_of_rootQuery hfitU hfr hwf hrep hwfp x hx_key hfresh hhi0 hrc_eq hq
         fun s₁ hp01 hfd => ?_
       obtain ⟨lim, hlim⟩ : ∃ lim, IsMinInsBad st d x lim := by
         classical
@@ -1019,7 +1023,7 @@ theorem checkInsertPathGood_spec
         | ⟨h1l, _, Or.inr ⟨hltl, hwc⟩⟩ => hok'.wait_cap lim h1l hltl hltl hwc)
         (fun hgt => hok'.bound.le_sent.trans hgt)) hok'.bound.lim_le, hpost'⟩
     · obtain ⟨y, hya, _, _, hyi, _⟩ := hwfp.exists_active_of_nodeQuery_some le_rfl h1d _ hq
-      refine checkIns_of_rootQuery hfitU hV.le hfr hwf hrep hwfp x hx_key hfresh hhi0 hrc_eq hq
+      refine checkIns_of_rootQuery hfitU hfr hwf hrep hwfp x hx_key hfresh hhi0 hrc_eq hq
         fun _ hp01 _ => ⟨1, 0, ⟨le_rfl, Nat.le_succ_of_le h1d,
           fun _ hj ⟨h1, _⟩ => absurd (h1.trans_lt hj) (Nat.lt_irrefl 1),
           fun _ => ⟨le_rfl, h1d, Or.inl ⟨y, hya, hyi⟩⟩⟩, Nat.zero_le _,
@@ -1031,7 +1035,7 @@ theorem checkInsertPathGood_spec
 
 /-- Canonical `ValidRegime` `Memory.Prog`-level witness (not a compiled native Word-RAM run, reusing
 `Ops.exists_validRegime_three_le_depth`) certifying unconditionally that
-`realizes_checkInsertPathGoodGen`, the `InsCheckArgs` encoding width (`62`),
+`realizesBounded_checkInsertPathGoodGen`, the `InsCheckArgs` encoding width (`62`),
 `3 ≤ (canonicalSchedule h).depth`, `Fits w U`, `V < 2 ^ w`, and the zero-backward-walk fast-path
 cost `checkInsertPathGoodCost P (P.depth + 1) = P.depth * (maxEdgeCost P + 310) + 58` hold with
 concrete real and sentinel keys, and instantiating `checkInsertPathGood_spec` on both `tag = 0`
@@ -1043,7 +1047,7 @@ satisfying the frontier bound, `Memory.WellFormed`, `TreeMemRep`, `WellFormedPad
 `x ∉ P.paddedDom d`, and `(insert x (P.paddedDom d)).card ≤ P.nHigh 0`, since full `TreeMemRep`
 initialization is not constructed in this module. -/
 private example :
-    Realizes .exact checkInsertPathGoodGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact checkInsertPathGoodGenProg WordEncoding.encode WordEncoding.encode
       CheckInsertPathGoodPre (fun _ _ => 0) ∧
     WordEncoding.width InsCheckArgs = 62 ∧
     ∃ (U V n R w base : ℕ) (h : ValidRegime U V n R 1 1 1 1),
@@ -1090,7 +1094,7 @@ private example :
     have hnf : ¬ (1 ≤ P.depth + 1 ∧ P.depth + 1 ≤ P.depth) :=
       fun h => Nat.not_succ_le_self _ h.2
     rw [ite_eq_right hnf, Nat.add_zero]
-  exact ⟨realizes_checkInsertPathGoodGen, rfl,
+  exact ⟨realizesBounded_checkInsertPathGoodGen, rfl,
     2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, 2 * L + 1, 0, h, h3, hfitU, hV, hfast, zr, zs, rfl,
     canonicalSchedule_univ h, fun _ _ _ _ _ _ hfr hwf hrep hwfp =>
       ⟨checkInsertPathGood_spec hfitU hV hfr hwf hrep hwfp zr

@@ -9,9 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Computational
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Certificates
+public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Simulation
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
-import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
+import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 
 /-!
 # Fixed-Circuit Uniform Strict-PPT Word-Port UC Realization for `fAuthGMW`-Hybrid Malicious GMW
@@ -70,6 +71,9 @@ itself remains an ideal hybrid functionality (its OT-hybrid realization is track
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuthBounded_emulatesOn`: uniform strict-PPT realization
   of `fsfe (MPC.circuitFunctionality n wIn wOut C)` by `maliciousGMWAuthBoundedProtocol n wIn
   wOut C`.
+* `Cslib.Crypto.Protocols.UC.execCap_fsfe_circuitFunctionality_of_cost`: ideal-side
+  `Computational.ExecCap` against `fsfe (MPC.circuitFunctionality n wIn wOut C)` for every
+  strict-PPT simulator and every environment with a polynomial-time unary request-cost bound.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuth_execCut_witness`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuth_emulatesOn_execCut`,
   `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_maliciousGMWAuth`,
@@ -289,6 +293,24 @@ built via `Computational.Profile.execCut`. -/
       (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR :=
   Computational.Profile.execCut (sfePartyPort n wIn wOut) (sfeBackPort n) ctl
     (fsfe (MPC.circuitFunctionality n wIn wOut C)).toProtocol
+
+/-- For an environment of polynomially bounded unary-computable `WordInterface.requestCost`, every
+strict-PPT simulator `S` carries the full `Computational.ExecCap` against
+`fsfe (MPC.circuitFunctionality n wIn wOut C)` at fixed `(n, wIn, wOut, C)` (`#10521`, `#5285`). -/
+theorem execCap_fsfe_circuitFunctionality_of_cost (n wIn wOut : ℕ) [NeZero n]
+    (C : Circuit Boolean.signature (n * wIn) (n * wOut)) {Q R : Type} {control : WordPort Q R}
+    {S : ExecAdversary n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut))
+      (SFEBackdoor n) (SFEBackdoorReply n) Q R}
+    (hS : S.IsPPT (gmwAuthIdealNetPort n wIn wOut) control) (Cset : Finset (Fin n))
+    (Z : Environment n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut)) Q R)
+    (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (sfePartyPort n wIn wOut) control).requestCost (Z κ z) (B (κ, z))) :
+    Computational.ExecCap (sfePartyPort n wIn wOut) (sfeBackPort n) control
+      (fsfe (MPC.circuitFunctionality n wIn wOut C)).toProtocol S Cset Z :=
+  ⟨(hS.liftAdversary (party := sfePartyPort n wIn wOut)).replyCapOn_of_cost Cset Z hcost,
+    Computational.ReplyCap.of_global _ Cset
+      (fsfe_circuitFunctionality_isReplyBounded n wIn wOut C).routeCorrupt⟩
 
 /-- Intermediate step toward `#1212` (not uniform across growing circuit families, `#5285`):
 `ExecCap`-hardened `Computational.Witness` for the `fAuthGMW`-hybrid protocol

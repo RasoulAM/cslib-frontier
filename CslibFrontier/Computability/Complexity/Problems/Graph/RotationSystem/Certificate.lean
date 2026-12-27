@@ -13,7 +13,7 @@ public import CslibFrontier.Foundations.Data.Nat.PairSwap
 public import CslibFrontier.Foundations.GroupTheory.Perm.Table
 public import Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Foundations.GroupTheory.Perm.CycleSurgery
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import CslibFrontier.Tactic.EncLen
 import Mathlib.Data.List.GetD
 import Mathlib.Tactic.Linarith
@@ -452,14 +452,12 @@ cannot split an orbit or transfer a face between disconnected edge components. -
 theorem sameComponent_of_sameFace {G : Graph} (r : RotationSystem G)
     (hG : ∀ v ∈ G.incidenceVertices, v ∈ G.vertices) {d e : Dart G}
     (h : r.faceNext.SameCycle d e) :
-    RotationCertificate.SameComponent G d.vertex e.vertex := by
-  obtain ⟨k, -, rfl⟩ := (Equiv.Perm.sameCycle_iff_bounded r.faceNext d e).mp h
-  clear h
-  induction k with
-  | zero => exact .refl (vertex_mem hG d)
-  | succ k ih =>
-    rw [Function.iterate_succ_apply']
-    exact ih.trans (r.sameComponent_faceNext hG _)
+    RotationCertificate.SameComponent G d.vertex e.vertex :=
+  Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence h
+    (r := fun a b => RotationCertificate.SameComponent G a.vertex b.vertex)
+    ⟨fun a => .refl (vertex_mem hG a), RotationCertificate.SameComponent.symm,
+      RotationCertificate.SameComponent.trans⟩
+    (r.sameComponent_faceNext hG)
 
 /-- The least indexed dart of a face. Fixed points qualify, so their faces are counted too. -/
 @[expose] def IsFaceRepresentative {G : Graph} (r : RotationSystem G) (d : Dart G) : Prop :=

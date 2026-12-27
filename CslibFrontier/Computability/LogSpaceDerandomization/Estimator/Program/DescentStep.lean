@@ -540,10 +540,6 @@ def stepBody : Stmt :=
 
 end Body
 
-/-- Primitive `q` of the program `P` computes `f` of its first two arguments. -/
-abbrev PrimComputes (P : WithCalls) (q : ℕ) (f : ℕ → ℕ → ℕ) : Prop :=
-  ∀ z, (P.prim q).f z = f (z.1.getD 0 0) (z.1.getD 1 0)
-
 /-! ### Runs from an exact start -/
 
 section Exact

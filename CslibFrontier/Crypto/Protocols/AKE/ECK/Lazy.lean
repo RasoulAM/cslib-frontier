@@ -16,6 +16,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
 import CslibFrontier.Languages.Probabilistic.Presample
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -1034,22 +1035,14 @@ theorem eckChallenger_eq_presample_slot (F : DecodablePrimeOrderGroupFamily) (n 
           (Fp.natCast_ne_zero_of_mem_sampleNonzeroExp n d hb₁)
           (Fp.natCast_ne_zero_of_mem_sampleNonzeroExp n d hb₂), hP]
         simp only [pmf_norm, Function.comp_def]]
-  fin_cases slot <;> dsimp only [eckSlotExps, dS, Fp]
-  · pmf_hoist (occ := 15) (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
-    pmf_swap with u e0
-    pmf_hoist (occ := 12) (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
-  · pmf_swap with e0 e1 e2
-    pmf_hoist (occ := 3) (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
-    pmf_swap with e3
-    pmf_hoist (occ := 3) (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
-    pmf_swap with e4
-    pmf_swap
-  · pmf_swap with e0
-    pmf_hoist (occ := 13) (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
-    pmf_swap with u e1 e2 e3 e4
-    pmf_swap
-  · pmf_swap with e0 e1 e2 e3 e4
-    pmf_swap
+  fin_cases slot <;> dsimp only [eckSlotExps]
+  · rhl_swap right u to_front
+    rhl_swap right v before e1
+  · rhl_swap right v before e3
+    rhl_swap right u before e3
+  · rhl_swap right u before e1
+    rhl_swap right v before e5
+  · rhl_swap right u before e5
 
 /-! ### Per-slot coupling between presampled challenger and lazy DDH simulator -/
 
@@ -1281,10 +1274,8 @@ theorem advantage_bind_sampleNonzeroExp_ddhFallback_le (F : PrimeOrderGroupFamil
   let fallback : Game := (if ideal then dZ else PMF.pure (0 : ZMod (F.order d))).bind fun w =>
     dS.bind fun u' => dS.bind fun v' => fbBody u' v' w
   have hFall : Game.advantage realDist fallback ≤ 2 / (2 : ℝ≥0) ^ n := by
-    rw [show fallback = dS.bind fun u' => dS.bind fun v' =>
-          (if ideal then dZ else PMF.pure (0 : ZMod (F.order d))).bind (fbBody u' v') by
-        dsimp only [fallback]
-        pmf_swap]
+    dsimp only [fallback]
+    rhl_swap right w after v'
     peel_binds u' v'
     cases ideal with
     | false => simp [fbBody, PMF.bind_const]

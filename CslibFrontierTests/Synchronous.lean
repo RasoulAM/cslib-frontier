@@ -21,6 +21,8 @@ import CslibFrontier.Probability.PMF.Uniform
 Concrete witnesses:
 - Non-commuting Pauli `Z`/`X` measurements giving a synchronous tracial strategy with cross-basis
   probability `1/4`
+- Non-projective synchronous POVM on `|(false, false)⟩` with unfaithful restricted trace, lifted
+  to a faithful tracial PVM representation preserving its correlations
 - `rejectAll` game forcing `0 = 1` in any C*-representation of its game algebra
 - Near-synchronous rectangular randomized strategy (`0 < δ`, `bound < 1`) approximated
   simultaneously on distinct `diagonal ≠ independent` couplings
@@ -36,16 +38,17 @@ section PauliAndGameAlgebra
 open Cslib.PCP Cslib.Quantum Matrix Finset
 open scoped ComplexOrder MatrixOrder Matrix.Norms.L2Operator
 
+private theorem half_nonneg_complex : (0 : ℂ) ≤ 2⁻¹ := by
+  have hp : (0 : ℂ) ≤ ((2⁻¹ : ℝ) : ℂ) := Complex.nonneg_iff.mpr (by norm_num)
+  simpa only [Complex.ofReal_inv, Complex.ofReal_ofNat] using hp
+
 private noncomputable def qubitTrace : AlgState (Matrix Bool Bool ℂ) where
   toFun T := trace T / 2
   map_add' T U := by rw [trace_add, add_div]
   map_smul' c T := by simp [trace_smul, smul_eq_mul, mul_div_assoc]
   monotone' T U h := by
     have htr := (Matrix.le_iff.mp h).trace_nonneg
-    have hhalf : (0 : ℂ) ≤ 2⁻¹ := by
-      have hp : (0 : ℂ) ≤ ((2⁻¹ : ℝ) : ℂ) := Complex.nonneg_iff.mpr (by simp)
-      simpa only [Complex.ofReal_inv, Complex.ofReal_ofNat] using hp
-    have hpos := mul_nonneg htr hhalf
+    have hpos := mul_nonneg htr half_nonneg_complex
     rw [trace_sub, ← div_eq_mul_inv, sub_div, sub_nonneg] at hpos
     exact hpos
   map_one' := by simp [trace_one]
@@ -96,6 +99,83 @@ example (π : rejectAll.GameAlgebra →⋆ₐ[ℂ] ℂ) : False := by
   have hone : e = 1 := by
     simpa only [Fintype.sum_unique] using TwoProverGame.GameAlgebra.sum_effect rejectAll ()
   exact zero_ne_one (by simpa only [map_zero, map_one] using congrArg π (hzero.symm.trans hone))
+
+private noncomputable def nonProjPOVM : POVM Bool Bool where
+  effect a := Matrix.diagonal fun b : Bool => if b then (2⁻¹ : ℂ) else if a then 0 else 1
+  posSemidef a := Matrix.PosSemidef.diagonal fun b => by
+    cases b <;> cases a <;> first | exact zero_le_one | exact le_rfl | exact half_nonneg_complex
+  sum_effect := by
+    ext i j
+    cases i <;> cases j <;>
+      simp only [Fintype.sum_bool, Matrix.add_apply, Matrix.diagonal_apply, Matrix.one_apply,
+        ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false] <;>
+      norm_num
+
+private noncomputable def nonProjSyncQuantum : QuantumStrategy Unit Unit Bool Bool Bool Bool where
+  state := EuclideanSpace.single (false, false) 1
+  norm_state := by simp
+  alice _ := nonProjPOVM
+  bob _ := nonProjPOVM
+
+-- Non-projective synchronous POVM on `|(false, false)⟩`: Alice's original measurement is not
+-- projective and `aliceState` is not faithful, while `exists_faithful_tracial_projective`
+-- produces a faithful tracial PVM representation preserving all probabilities.
+example :
+    let S := nonProjSyncQuantum.toCommuting
+    S.IsSynchronous ∧
+      ¬ (S.aliceMeasurements ()).IsProjective ∧
+      ¬ S.aliceState.IsFaithful ∧
+      ∃ (C : Type) (_ : CStarAlgebra C) (_ : PartialOrder C) (_ : StarOrderedRing C),
+        ∃ (τ : AlgState C) (P : Unit → Measurement Bool C),
+          τ.IsTracial ∧ τ.IsFaithful ∧ (∀ x, (P x).IsProjective) ∧
+          (∀ x y a b, (S.prob x y a b : ℂ) = τ ((P x).effect a * (P y).effect b)) ∧
+          τ ((P ()).effect false * (P ()).effect false) = 1 ∧
+          τ ((P ()).effect true * (P ()).effect true) = 0 := by
+  intro S
+  have hprob (a b : Bool) : S.prob () () a b = if a = false ∧ b = false then 1 else 0 := by
+    rw [QuantumStrategy.prob_toCommuting, QuantumStrategy.prob_eq]
+    cases a <;> cases b <;>
+      simp [nonProjSyncQuantum, nonProjPOVM, dotProduct, Matrix.mulVec, Fintype.sum_prod_type,
+        Matrix.kroneckerMap_apply, Matrix.diagonal_apply]
+  have hsyn : S.IsSynchronous := fun _ a b hab => by
+    rw [hprob]
+    cases a <;> cases b <;> simp at hab ⊢
+  have hnotProj : ¬ (S.aliceMeasurements ()).IsProjective := by
+    intro hP
+    have hmul := congrArg (fun M : S.aliceAlgebra => S.aliceAlgebra.subtype M
+      (true, false) (true, false)) (hP true)
+    rw [map_mul] at hmul
+    simp only [StarSubalgebra.subtype_apply, CommutingStrategy.aliceMeasurements_effect] at hmul
+    norm_num [S, QuantumStrategy.toCommuting, QuantumStrategy.leftMeasurement, nonProjSyncQuantum,
+      nonProjPOVM, Matrix.mul_apply, Fintype.sum_prod_type, Fintype.sum_bool,
+      Matrix.kroneckerMap_apply, Matrix.diagonal_apply, Matrix.one_apply] at hmul
+  have hnotFaith : ¬ S.aliceState.IsFaithful := by
+    intro hF
+    have hzero : S.aliceState (star ((S.aliceMeasurements ()).effect true) *
+        (S.aliceMeasurements ()).effect true) = 0 := by
+      rw [CommutingStrategy.aliceState_apply]
+      change S.state (S.aliceAlgebra.subtype (star _ * _)) = 0
+      rw [map_mul, map_star]
+      simp only [StarSubalgebra.subtype_apply, CommutingStrategy.aliceMeasurements_effect]
+      simp [S, QuantumStrategy.toCommuting, QuantumStrategy.leftMeasurement, nonProjSyncQuantum,
+        nonProjPOVM, AlgState.vector_apply, Matrix.star_eq_conjTranspose, dotProduct, Matrix.mulVec,
+        Matrix.mul_apply, Fintype.sum_prod_type, Matrix.kroneckerMap_apply, Matrix.diagonal_apply]
+    have heq := congrArg (fun M : S.aliceAlgebra => S.aliceAlgebra.subtype M
+      (true, false) (true, false)) (hF _ hzero)
+    rw [map_zero] at heq
+    simp only [StarSubalgebra.subtype_apply, CommutingStrategy.aliceMeasurements_effect,
+      Matrix.zero_apply] at heq
+    norm_num [S, QuantumStrategy.toCommuting, QuantumStrategy.leftMeasurement, nonProjSyncQuantum,
+      nonProjPOVM, Matrix.kroneckerMap_apply, Matrix.diagonal_apply, Matrix.one_apply] at heq
+  obtain ⟨C, _, _, _, τ, P, hτ, hfaith, hP, hrep⟩ := hsyn.exists_faithful_tracial_projective
+  exact ⟨hsyn, hnotProj, hnotFaith, C, inferInstance, inferInstance, inferInstance, τ, P, hτ,
+    hfaith, hP, hrep,
+    by
+      simpa only [hprob, and_self, ite_true, Complex.ofReal_one] using
+        (hrep () () false false).symm,
+    by
+      simpa only [hprob, Bool.true_eq_false, and_self, ite_false, Complex.ofReal_zero] using
+        (hrep () () true true).symm⟩
 
 end PauliAndGameAlgebra
 

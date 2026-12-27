@@ -13,7 +13,9 @@ public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
 public import CslibFrontier.Crypto.Primitives.ByteString.Xor
 public import CslibFrontier.Crypto.Protocols.IoT.EDHOCSpec
 public import CslibFrontier.Crypto.Protocols.IoT.GroupOSCORESpec
-import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Defensive Counterexample Theorems for Group OSCORE and EDHOC Specification Checks
@@ -243,36 +245,17 @@ theorem brokenGroupOSCORE_crossMode_cpa_advantage_eq_one {K N : Type}
         (crossModeCollisionDistinguisher mGroup m₁) false)
       (brokenCrossModeExperiment sampleKey ks nonce mGroup m₀ m₁ adGroup adPairwise
         (crossModeCollisionDistinguisher mGroup m₁) true) = 1 := by
-  have hXorNe : xorBytes mGroup m₀ ≠ xorBytes mGroup m₁ := by
-    intro hEq
+  have hXorNe : xorBytes mGroup m₀ ≠ xorBytes mGroup m₁ := fun hEq => by
     have h1 := congrArg (xorBytes mGroup) hEq
     rw [xorBytes_cancel_left hLen₀.symm.le, xorBytes_cancel_left hLen₁.symm.le] at h1
     exact hNe h1
-  have hFalse :
-      ProbComp.eval
-        (brokenCrossModeExperiment sampleKey ks nonce mGroup m₀ m₁ adGroup adPairwise
-          (crossModeCollisionDistinguisher mGroup m₁) false) = PMF.pure false := by
-    simp only [brokenCrossModeExperiment, crossModeCollisionDistinguisher, Bool.false_eq_true,
-      ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure]
-    rw [← PMF.bind_const (ProbComp.eval sampleKey) (PMF.pure false)]
-    refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
-    rw [streamXORCipher_nonceReuse_plaintext_xor_leak ks k nonce mGroup m₀ adGroup adPairwise
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [brokenCrossModeExperiment, crossModeCollisionDistinguisher] with ⟨k, hk, rfl⟩
+    simp [streamXORCipher_nonceReuse_plaintext_xor_leak ks k nonce mGroup m₀ adGroup adPairwise
+      (hKs k hk), hXorNe]
+  · supp_cases hb [brokenCrossModeExperiment, crossModeCollisionDistinguisher] with ⟨k, hk, rfl⟩
+    simp [streamXORCipher_nonceReuse_plaintext_xor_leak ks k nonce mGroup m₁ adGroup adPairwise
       (hKs k hk)]
-    simp only [decide_eq_false hXorNe]
-  have hTrue :
-      ProbComp.eval
-        (brokenCrossModeExperiment sampleKey ks nonce mGroup m₀ m₁ adGroup adPairwise
-          (crossModeCollisionDistinguisher mGroup m₁) true) = PMF.pure true := by
-    simp only [brokenCrossModeExperiment, crossModeCollisionDistinguisher, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure]
-    rw [← PMF.bind_const (ProbComp.eval sampleKey) (PMF.pure true)]
-    refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
-    rw [streamXORCipher_nonceReuse_plaintext_xor_leak ks k nonce mGroup m₁ adGroup adPairwise
-      (hKs k hk)]
-    simp only [decide_true]
-  rw [Experiment.advantage, hFalse, hTrue]
-  simp only [Game.advantage, Game.succProbability, PMF.pure_apply, ↓reduceIte]
-  norm_num
 
 /-! ## 2. EDHOC Transcript-Binding Counterexamples (UKS & EAD Desynchronization) -/
 
@@ -356,18 +339,6 @@ the attacker wins iff BOTH accept with the EXACT SAME `PRK_out` while Initiator 
   else
     return false
 
-private theorem eval_bind_eq_pure {α β : Type} (p : ProbComp α) (f : α → ProbComp β) (b : β)
-    (h : ∀ a ∈ (ProbComp.eval p).support, ProbComp.eval (f a) = PMF.pure b) :
-    ProbComp.eval (p >>= f) = PMF.pure b := by
-  rw [ProbComp.eval_bind, ← PMF.bind_const (ProbComp.eval p) (PMF.pure b)]
-  exact PMF.bind_congr_on_support _ _ _ h
-
-private theorem succProbability_eq_one_of_eval_pure_true {e : Experiment}
-    (h : ProbComp.eval e = PMF.pure true) : e.succProbability = 1 := by
-  rw [Experiment.succProbability, h]
-  simp only [Game.succProbability, PMF.pure_apply, ↓reduceIte]
-  norm_num
-
 /-- **Defensive Counterexample 2a (Unknown Key-Share when `ID_CRED_R` is omitted):** for any
 correct signature scheme and AEAD and any `rogueIdCredR ≠ idCredR`, the active MITM succeeds with
 probability `1`: both parties accept identical `PRK_out` while Initiator attributes the session to
@@ -383,18 +354,14 @@ theorem brokenEDHOC_noIdCred_uks_attack
     (brokenEDHOCNoIdCredUKSExperiment B method suite x y cI cR idCredI idCredR rogueIdCredR
       ead1 ead2 ead3).succProbability = 1 := by
   have hdh : y • (x • B.g) = x • (y • B.g) := by rw [smul_smul, smul_smul, mul_comm]
-  refine succProbability_eq_one_of_eval_pure_true ?_
-  unfold brokenEDHOCNoIdCredUKSExperiment
-  refine eval_bind_eq_pure _ _ true fun keysR hkeysR =>
-    eval_bind_eq_pure _ _ true fun keysI hkeysI =>
-      eval_bind_eq_pure _ _ true fun sig2 hsig2 => ?_
-  have hver2 : B.sigScheme.verify keysR.1 _ sig2 = true := hsig keysR hkeysR _ sig2 hsig2
-  simp only [hdh] at hver2 ⊢
-  simp only [hver2, ↓reduceIte]
-  refine eval_bind_eq_pure _ _ true fun sig3 hsig3 => ?_
-  have hver3 : B.sigScheme.verify keysI.1 _ sig3 = true := hsig keysI hkeysI _ sig3 hsig3
-  rw [haead]
-  simp only [hver3, ↓reduceIte, true_and, decide_eq_true hNe, ProbComp.eval_pure]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [brokenEDHOCNoIdCredUKSExperiment, hdh] with
+    ⟨keysR, hkeysR, keysI, hkeysI, sig2, hsig2, hb⟩
+  have hver2 := hsig keysR hkeysR _ sig2 hsig2
+  supp_cases hb [hver2] with ⟨sig3, hsig3, hb⟩
+  have hver3 := hsig keysI hkeysI _ sig3 hsig3
+  rw [haead] at hb
+  simpa [hver3, hNe] using hb
 
 /-- Flawed EDHOC SIGMA-I execution omitting `EAD_2` from `context_2` and `TH_3`, enabling active
 EAD tampering/stripping without failing MAC/signature verification or key derivation. -/
@@ -487,17 +454,13 @@ theorem brokenEDHOC_noEAD_desync_attack
     (brokenEDHOCNoEADDesyncExperiment B method suite x y cI cR idCredI idCredR ead1 ead2
       tamperedEad2 ead3).succProbability = 1 := by
   have hdh : y • (x • B.g) = x • (y • B.g) := by rw [smul_smul, smul_smul, mul_comm]
-  refine succProbability_eq_one_of_eval_pure_true ?_
-  unfold brokenEDHOCNoEADDesyncExperiment
-  refine eval_bind_eq_pure _ _ true fun keysR hkeysR =>
-    eval_bind_eq_pure _ _ true fun keysI hkeysI =>
-      eval_bind_eq_pure _ _ true fun sig2 hsig2 => ?_
-  have hver2 : B.sigScheme.verify keysR.1 _ sig2 = true := hsig keysR hkeysR _ sig2 hsig2
-  simp only [hdh] at hver2 ⊢
-  simp only [hver2, ↓reduceIte]
-  refine eval_bind_eq_pure _ _ true fun sig3 hsig3 => ?_
-  have hver3 : B.sigScheme.verify keysI.1 _ sig3 = true := hsig keysI hkeysI _ sig3 hsig3
-  rw [haead]
-  simp only [hver3, ↓reduceIte, true_and, decide_eq_true hNe, ProbComp.eval_pure]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [brokenEDHOCNoEADDesyncExperiment, hdh] with
+    ⟨keysR, hkeysR, keysI, hkeysI, sig2, hsig2, hb⟩
+  have hver2 := hsig keysR hkeysR _ sig2 hsig2
+  supp_cases hb [hver2] with ⟨sig3, hsig3, hb⟩
+  have hver3 := hsig keysI hkeysI _ sig3 hsig3
+  rw [haead] at hb
+  simpa [hver3, hNe] using hb
 
 end Cslib.Crypto.Protocols.IoT

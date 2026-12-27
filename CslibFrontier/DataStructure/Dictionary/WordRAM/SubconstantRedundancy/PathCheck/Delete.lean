@@ -34,10 +34,11 @@ rehashing (Section 5.5, Algorithm 4):
    Because deleting a single
    key cannot create an ID collision or bucket overflow, the checker returns `depth + 1` when every
    level stays good, or the exact minimum failing level `ℓ₀ < depth`.
-2. **Realizability and canonical specification (`realizes_checkDeletePathGoodGen`,
+2. **Realizability and canonical specification (`realizesBounded_checkDeletePathGoodGen`,
    `CheckDeletePathGoodPost`, `checkDeletePathGood_spec`)**: certifies uniform parameter-free
-   `Realizes .exact` (`work = 0`) and a `Memory.FramedTriple` under strict `Fits w U` (required by
-   top-level routing) and the post-deletion lower root bound `nLow 0 ≤ #((paddedDom d).erase z)`,
+   `RealizesBounded .exact` (`work = 0`) and a `Memory.FramedTriple` under strict `Fits w U`
+   (required by top-level routing) and the post-deletion lower root bound
+   `nLow 0 ≤ #((paddedDom d).erase z)`,
    with no separate `V` bound beyond `TreeMemRep.val_le_two_pow` (only root-count and
    waiting-list-count headers are read, never value payloads; the upper root bound follows from
    `WellFormedPadded`). Writes are confined to the
@@ -65,8 +66,8 @@ rehashing (Section 5.5, Algorithm 4):
 
 ## Main results
 
-* `PathCheck.realizes_checkDeletePathGoodGen`: uniform parameter-free `Realizes .exact`
-  (`work = 0`) certificate for `checkDeletePathGoodGenProg`.
+* `PathCheck.realizesBounded_checkDeletePathGoodGen`: uniform parameter-free
+  `RealizesBounded .exact` (`work = 0`) certificate for `checkDeletePathGoodGenProg`.
 * `PathCheck.rootCount_route_arith`, `PathCheck.canonical_bit_read`,
   `PathCheck.canonical_rootCount_bounds`, `PathCheck.PathCheckPost.of_min_bad`: shared level-1
   root-count offset arithmetic, canonical bitstream-read bundle, root-count header and
@@ -188,12 +189,13 @@ private structure DelCheckStepPre (w : ℕ) (p : SubQueryEnv × PathScanState)
       (buildNodeWaitEnvGenProg ((waitParamsOfSub p.1.ns, p.2.level + 1), cNext.node))
     BitAccessPre w ⟨we.streamBase, we.waitBitOff, we.cntBits, we.w⟩ s₁
 
-private theorem realizes_delCheckStepGen :
-    Realizes .exact delCheckStepGenProg
+private theorem realizesBounded_delCheckStepGen :
+    RealizesBounded .exact delCheckStepGenProg
       (WordEncoding.encode (α := SubQueryEnv × PathScanState))
       (WordEncoding.encode (α := PathScanState))
       DelCheckStepPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordFwdGen, realizes_buildNodeWaitEnvGen, realizes_readBitsAtGen]
+  realize [realizesBounded_stepGlobalCoordFwdGen, realizesBounded_buildNodeWaitEnvGen,
+    realizesBounded_readBitsAtGen]
   all_goals
     rcases d with ⟨env, st⟩
     have ⟨⟨⟨_, _, hfb_pos, _, _, hfit_off, _⟩, _, _⟩, _⟩ := h.step_pre
@@ -212,15 +214,15 @@ private def delCheckLoopGenProg :
     (SubQueryEnv × PathScanState) × ℕ → Memory.Prog PathScanState :=
   fun ((env, st₀), fuel) => iterate delCheckStepGenProg env fuel st₀
 
-private theorem realizes_delCheckLoopGen :
-    Realizes .exact delCheckLoopGenProg
+private theorem realizesBounded_delCheckLoopGen :
+    RealizesBounded .exact delCheckLoopGenProg
       (WordEncoding.encode (α := (SubQueryEnv × PathScanState) × ℕ))
       (WordEncoding.encode (α := PathScanState))
       (fun w ((env, st₀), fuel) s =>
         iterationSafe delCheckStepGenProg DelCheckStepPre w env fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := SubQueryEnv))
-    (WordEncoding.encode (α := PathScanState)) realizes_delCheckStepGen
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := SubQueryEnv))
+    (WordEncoding.encode (α := PathScanState)) realizesBounded_delCheckStepGen
     fun ⟨env, st⟩ s => by
       dsimp only [delCheckStepGenProg]
       prog_cost [memoryCost_readBitsAtGenProg]
@@ -294,12 +296,13 @@ theorem rootCount_route_arith {w tag idx off u ptrBits : ℕ} {rz : RouteZeroEnv
   ⟨Nat.lt_of_lt_of_le (by decide : 2 < 2 ^ 2) (Nat.pow_le_pow_right Nat.two_pos hw1),
     ((Nat.le_mul_of_pos_right (2 * u) hptr1).trans (Nat.le_add_left _ off)).trans_lt hfit, hfit⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `checkDeletePathGoodGenProg`. -/
-theorem realizes_checkDeletePathGoodGen :
-    Realizes .exact checkDeletePathGoodGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_checkDeletePathGoodGen :
+    RealizesBounded .exact checkDeletePathGoodGenProg WordEncoding.encode WordEncoding.encode
       CheckDeletePathGoodPre (fun _ _ => 0) := by
-  realize [realizes_routeKeyToCoordOneGen, realizes_readBitsAtGen, realizes_delCheckLoopGen]
+  realize [realizesBounded_routeKeyToCoordOneGen, realizesBounded_readBitsAtGen,
+    realizesBounded_delCheckLoopGen]
   all_goals
     obtain ⟨hd1, hptr1, hfit_d1, hr, hfit_off, hrb, hfit_sum, hl⟩ := h
     obtain ⟨h2w, h2u, hoff⟩ := rootCount_route_arith hr hptr1 hfit_off
@@ -637,16 +640,16 @@ theorem checkDeletePathGood_spec
 /-! ## Section 3: Non-Vacuity Witness -/
 
 /-- Canonical `ValidRegime` instantiation witness (reusing `Ops.exists_validRegime_three_le_depth`)
-certifying unconditionally that `realizes_checkDeletePathGoodGen`, the `DelCheckEnv` (`62`) and
-`DelCheckArgs` (`64`) encoding widths, `3 ≤ (canonicalSchedule h).depth`, and `Fits w U` hold with
-concrete real and sentinel keys, and instantiating `checkDeletePathGood_spec` on both `tag = 0`
+certifying unconditionally that `realizesBounded_checkDeletePathGoodGen`, the `DelCheckEnv` (`62`)
+and `DelCheckArgs` (`64`) encoding widths, `3 ≤ (canonicalSchedule h).depth`, and `Fits w U` hold
+with concrete real and sentinel keys, and instantiating `checkDeletePathGood_spec` on both `tag = 0`
 (`embedReal 0`) and `tag = 1` (`sentinelKey 0`). The `checkDeletePathGood_spec` conclusions are
 conditional on a pre-state satisfying the frontier bound, `Memory.WellFormed`, `TreeMemRep`,
 `WellFormedPadded`, key membership in `P.paddedDom d`, and the post-deletion lower root cardinality
 bound `P.nLow 0 ≤ ((P.paddedDom d).erase z).card`, since full `TreeMemRep` initialization is not
 constructed in this module. -/
 private example :
-    Realizes .exact checkDeletePathGoodGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact checkDeletePathGoodGenProg WordEncoding.encode WordEncoding.encode
       CheckDeletePathGoodPre (fun _ _ => 0) ∧
     WordEncoding.width DelCheckEnv = 62 ∧ WordEncoding.width DelCheckArgs = 64 ∧
     ∃ (U V n R w base : ℕ) (h : ValidRegime U V n R 1 1 1 1),
@@ -680,7 +683,7 @@ private example :
     P.embedReal ⟨0, (Nat.two_pow_pos (2 * L)).trans_eq (canonicalSchedule_univ h).symm⟩
   let zs : Fin P.paddedUniv :=
     P.sentinelKey ⟨0, (Nat.two_pow_pos L).trans_eq (canonicalSchedule_cap h).symm⟩
-  exact ⟨realizes_checkDeletePathGoodGen, rfl, rfl,
+  exact ⟨realizesBounded_checkDeletePathGoodGen, rfl, rfl,
     2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, 2 * L + 1, 0, h, h3, hfitU, zr, zs, rfl,
     canonicalSchedule_univ h, fun _ _ _ _ _ _ hfr hwf hrep hwfp =>
       ⟨checkDeletePathGood_spec hfitU hfr hwf hrep hwfp zr (Or.inl ⟨rfl, Nat.two_pow_pos _, rfl⟩),

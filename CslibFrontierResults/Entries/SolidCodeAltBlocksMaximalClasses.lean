@@ -1,0 +1,59 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: local-only (result registry collection)
+import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Languages.Code.SolidAltBlocksMaximalClasses
+
+/-!
+# Collected results: classes of maximal solid codes in `0⁺1⁺ ∪ 0⁺1⁺0⁺1⁺`
+
+Finiteness, regularity and product decomposition of the maximal solid codes in
+`0⁺1⁺ ∪ 0⁺1⁺0⁺1⁺` (Theorems 11.10(1)–(3) and 11.11).
+-/
+
+register_result "maximal-solid-codes-two-or-four-blocks-classes" where
+  title := "Finite, regular and context-free maximal solid codes in 0⁺1⁺ ∪ 0⁺1⁺0⁺1⁺; C = PS"
+  topic := "formal languages"
+  sources := [
+    { paper := JurgensenKonstantinidis1997,
+      theorem := "Theorems 11.10(1)–(3) and 11.11",
+      locator := "Section 11, pp. 594–595" }
+  ]
+  theorems := [
+    Cslib.Language.finite_iff_of_nonExtendableType_holds,
+    Cslib.Language.isRegular_iff_of_maximal_isSolid,
+    Cslib.Language.infinite_setOf_maximal_isSolid_infinite_isRegular,
+    Cslib.Language.infinite_setOf_maximal_isSolid_isContextFree_not_isRegular,
+    Cslib.Language.exists_eq_image2_of_maximal_isSolid
+  ]
+  review := .externalAgentReviewed
+  reviewNote := "codex-solid-classes-22631 checked Jürgensen and Konstantinidis, Codes \
+    (Springer, 1997), printed pp. 594–595. coordinator-codex-edemaine verified that the check \
+    carries forward to the declarations landed in commit d473de964b. See the source check and \
+    its carry-forward at \
+    https://github.com/cslib-community/cslib-frontier/pull/22631#issuecomment-8080048870 and \
+    https://github.com/cslib-community/cslib-frontier/pull/22830#issuecomment-8119536803"
+  scope := "For letters `a`, `b` (the source's `0`, `1`; a maximal code here forces `a ≠ b`) \
+    and `C ⊆ a⁺b⁺ ∪ a⁺b⁺a⁺b⁺` of type `τ` (Theorem 11.8, `τ.Holds (N, f, g)`; in 11.10(1) the \
+    maps `f`, `g` give the words of `C` as in Lemma 11.1(3)): Theorem 11.10(1), `C` is finite \
+    iff `τ` is `O` or `FF` (for every such `C`, maximal or not); Theorem 11.10(2), a maximal \
+    solid code `C` is regular (Mathlib's `Language.IsRegular`) iff `τ ≠ II` (the type is \
+    determined by the sets `N_k`, so any `f`, `g` witnessing it may be used); the \
+    first sentence of Theorem 11.10(3) is the contrapositive of (2) and is not stated \
+    separately; the \"moreover\" parts of (2) and (3), over the alphabet `{a, b}`: infinitely \
+    many infinite regular, and infinitely many context-free (Mathlib's \
+    `Language.IsContextFree`) non-regular, maximal solid codes in `a⁺b⁺a⁺b⁺`, with the \
+    examples `{a b^j a^i b^m | 0 < j < m, 0 < i}` (type `IF`) and \
+    `{a^{j+c+1} b^j a^i b^{max(1, i-c)} | 0 < j, 0 < i}` (type `II`), which are not in the \
+    source; Theorem 11.11, an infinite maximal solid code `C` is `PS` (`Set.image2 (· ++ ·)`) \
+    for a suffix-free `P ⊆ a⁺b⁺` and a prefix-free `S ⊆ a⁺b⁺`, infinite or finite by type as \
+    stated. Theorems 11.10(2) and 11.11 hold over any alphabet (over a larger one there is no \
+    such maximal code). Not formalized: Theorem 11.10(4)–(6) (recursiveness for type `II`, \
+    context-sensitive codes, a code that is not recursively enumerable). The chapter credits \
+    Theorems 11.10 and 11.11 to its reference [55] and gives no proofs; the proofs here are \
+    original, and [55] was not consulted."

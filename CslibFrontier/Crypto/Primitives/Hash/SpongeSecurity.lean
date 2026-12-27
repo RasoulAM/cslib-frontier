@@ -12,11 +12,11 @@ public import CslibFrontier.Crypto.Primitives.Hash.Sponge
 public import CslibFrontier.Languages.Probabilistic.Oracle
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.RandomPermutation
+import CslibFrontier.Crypto.Game.FailureEvent
 import CslibFrontier.Languages.Probabilistic.Oracle.CoinFixing
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.SuppCases
 
@@ -860,52 +860,6 @@ private lemma toOuterMeasure_histAnswer_bad_le [Nonempty C] (out : R × C → O)
       exact toOuterMeasure_uniformMiss_bad_le out h hgood hne (fun x => ⟨false, x, y⟩)
         hM (card_unusedDomain_ge _) hlen
 
-private lemma toOuterMeasure_not_isGoodHist_aux [Nonempty C] {β : Type} (out : R × C → O)
-    {fiberBound Q : ℕ}
-    (hfiber : ∀ o : O, (Finset.univ.filter fun y : R × C => out y = o).card ≤ fiberBound)
-    {program : OracleComp (PermOracleSpec (R × C)) β} {n : ℕ}
-    (hn : IsQueryBounded program n) (h : Hist R C)
-    (hb : IsPartialBijection (Hist.toCache h))
-    (hgood : isGoodHist out h = true) (hlen : h.length + n ≤ Q) :
-    ((OracleComp.interpret histAnswer program).run h).toOuterMeasure
-        {x | isGoodHist out x.2 = false} ≤
-      (((n * h.length + n.choose 2) * (2 * Fintype.card R + fiberBound) +
-          n * Fintype.card R : ℕ) : ℝ≥0∞) *
-        ((Fintype.card R * Fintype.card C - Q : ℕ) : ℝ≥0∞)⁻¹ := by
-  induction hn generalizing h with
-  | pure b n =>
-    simp [hgood]
-  | liftBind q cont a _ ih =>
-    simp only [run_interpret_bind, run_interpret_query, Probability.PMF.monad_bind_eq_bind]
-    set A := 2 * Fintype.card R + fiberBound
-    set D : ℝ≥0∞ := ((Fintype.card R * Fintype.card C - Q : ℕ) : ℝ≥0∞)⁻¹
-    set K : ℝ≥0∞ := (((a * (h.length + 1) + a.choose 2) * A + a * Fintype.card R : ℕ) : ℝ≥0∞) * D
-    -- Bound the first query failure and apply the inductive hypothesis on the good continuation.
-    have hstep := toOuterMeasure_histAnswer_bad_le (Q := Q) out hfiber q h hb hgood (by omega)
-    have hbind : ((histAnswer q h).bind fun y =>
-        (OracleComp.interpret histAnswer (cont y.1)).run y.2).toOuterMeasure
-          {x | isGoodHist out x.2 = false} ≤
-        (histAnswer q h).toOuterMeasure {y | isGoodHist out y.2 = false} + K := by
-      refine Probability.PMF.toOuterMeasure_bind_le_add _ _ _ _ K fun y hmem hy => ?_
-      have hygood : isGoodHist out y.2 = true := by simpa using hy
-      have hinv := mem_support_histAnswer_inv q h hb hmem
-      have hlen' := hinv.length_le
-      refine (ih y.1 y.2 hinv.isPartialBijection hygood (by omega)).trans ?_
-      dsimp only [K, A, D]
-      gcongr
-    have hchoose : (a + 1).choose 2 = a.choose 2 + a := by
-      rw [Nat.choose_succ_succ' a 1, Nat.choose_one_right, add_comm]
-    have hnat : (h.length * A + Fintype.card R) +
-        ((a * (h.length + 1) + a.choose 2) * A + a * Fintype.card R) =
-        ((a + 1) * h.length + (a + 1).choose 2) * A + (a + 1) * Fintype.card R := by
-      rw [hchoose]
-      ring
-    calc _ ≤ _ := hbind
-      _ ≤ ((h.length * A + Fintype.card R : ℕ) : ℝ≥0∞) * D + K := add_le_add hstep le_rfl
-      _ = (((a + 1) * h.length + (a + 1).choose 2) * A + (a + 1) * Fintype.card R : ℕ) * D := by
-        dsimp only [K]
-        rw [← add_mul, ← Nat.cast_add, hnat]
-
 private lemma toOuterMeasure_not_isGoodHist_le {β : Type} (out : R × C → O)
     {fiberBound Q : ℕ}
     (hfiber : ∀ o : O, (Finset.univ.filter fun y : R × C => out y = o).card ≤ fiberBound)
@@ -915,8 +869,24 @@ private lemma toOuterMeasure_not_isGoodHist_le {β : Type} (out : R × C → O)
       ((Q ^ 2 * Fintype.card R + Q.choose 2 * fiberBound : ℕ) : ℝ≥0∞) *
         ((Fintype.card R * Fintype.card C - Q : ℕ) : ℝ≥0∞)⁻¹ := by
   have : Nonempty C := ⟨0⟩
-  have h := toOuterMeasure_not_isGoodHist_aux (Q := Q) out hfiber hb [] isPartialBijection_nil
-    rfl (by simp)
+  set A := 2 * Fintype.card R + fiberBound
+  set D : ℝ≥0∞ := ((Fintype.card R * Fintype.card C - Q : ℕ) : ℝ≥0∞)⁻¹
+  have h := Game.toOuterMeasure_bad_le_sum_Ico_of_isCostBounded (fun _ => 1)
+    (fun h : Hist R C => IsPartialBijection (Hist.toCache h))
+    (fun h => isGoodHist out h = false) List.length Q
+    (fun i => ((i * A + Fintype.card R : ℕ) : ℝ≥0∞) * D)
+    (fun _ _ _ _ hij => by
+      dsimp only
+      gcongr)
+    (fun q h hpb hnb hlen => by
+      simpa only [Nat.Ico_succ_singleton, Finset.sum_singleton] using
+        toOuterMeasure_histAnswer_bad_le (Q := Q) out hfiber q h hpb
+          (Bool.eq_true_of_not_eq_false hnb) (by omega))
+    (fun q h hpb _ _ y hy _ =>
+      let hinv := mem_support_histAnswer_inv q h hpb hy
+      ⟨hinv.isPartialBijection, hinv.length_le⟩)
+    hb (s := []) isPartialBijection_nil (fun h => Bool.false_ne_true h.symm) (by simp)
+  refine h.trans_eq ?_
   have hsq : 2 * Q.choose 2 + Q = Q ^ 2 := by
     rw [Nat.choose_two_right, sq]
     cases Q with
@@ -926,12 +896,14 @@ private lemma toOuterMeasure_not_isGoodHist_le {β : Type} (out : R × C → O)
         Nat.mul_div_cancel' (even_iff_two_dvd.mp (Nat.even_mul_pred_self (k + 1)))
       rw [Nat.add_sub_cancel, hdiv]
       ring
-  have hnat : Q.choose 2 * (2 * Fintype.card R + fiberBound) + Q * Fintype.card R =
+  have hnat : Q.choose 2 * A + Q * Fintype.card R =
       Q ^ 2 * Fintype.card R + Q.choose 2 * fiberBound := by
-    calc Q.choose 2 * (2 * Fintype.card R + fiberBound) + Q * Fintype.card R
-        = (2 * Q.choose 2 + Q) * Fintype.card R + Q.choose 2 * fiberBound := by ring
-      _ = Q ^ 2 * Fintype.card R + Q.choose 2 * fiberBound := by rw [hsq]
-  simpa only [List.length_nil, mul_zero, zero_add, hnat] using h
+    dsimp only [A]
+    rw [← hsq]
+    ring
+  simp only [List.length_nil, zero_add, Nat.Ico_zero_eq_range, ← Finset.sum_mul, ← Nat.cast_sum,
+    Finset.sum_add_distrib, Finset.sum_range_id, ← Nat.choose_two_right, Finset.sum_const,
+    Finset.card_range, smul_eq_mul, hnat]
 
 end Claim79
 

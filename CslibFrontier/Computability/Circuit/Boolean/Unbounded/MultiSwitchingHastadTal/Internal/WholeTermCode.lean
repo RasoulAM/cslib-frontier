@@ -233,15 +233,6 @@ private theorem pos_lt_of_mem_traceCode {tr : List (TraceStep n)} {y x : BitStri
       exact (pos_lt_of_mem_stageCode8 hvars h1).trans_le hlen
     · exact ih (fun st' hst' => htr st' (List.mem_cons_of_mem _ hst')) h2
 
-private theorem length_queried_le {F : DNF (Fin n)} (hlen : ∀ c ∈ F, c.length ≤ k)
-    (σ : PartialAssignment (Fin n)) : (F.queried σ).length ≤ k := by
-  cases ht : F.firstTerm σ with
-  | none => simp [DNF.queried, ht]
-  | some t =>
-    simpa only [DNF.queried, ht, Option.map_some, Option.getD_some, Term.freeVars,
-      List.length_map] using (List.length_filter_le _ _).trans
-        (hlen t (List.mem_of_find?_eq_some ht))
-
 private theorem toFinset_termList_subset_free (F : DNF (Fin n)) (q : ℕ)
     (σ : PartialAssignment (Fin n)) (y : BitString n) :
     (termList F q σ y).toFinset ⊆ σ.free := by
@@ -270,7 +261,7 @@ private theorem length_termList_le {F : DNF (Fin n)} (hlen : ∀ c ∈ F, c.leng
   · have htr : roundTrace F q σ y = [] := by
       rw [roundTrace, ite_eq_right hq, dite_eq_left h]
     simp [termList, htr]
-  have hVk : (F.queried σ).length ≤ k := length_queried_le hlen σ
+  have hVk : (F.queried σ).length ≤ k := DNF.length_queried_le hlen σ
   have hVpos : 0 < (F.queried σ).length := List.length_pos_of_ne_nil h
   simp only [termList, roundTrace_step hq h, List.flatMap_cons, List.length_append]
   by_cases hle : q ≤ (F.queried σ).length
@@ -580,7 +571,7 @@ private theorem shallow_of_length_zero {F : DNF (Fin n)} (hlen : ∀ c ∈ F, c.
     Shallow m σ fun z => F.eval z :=
   DNF.complexity_lt_of_forall_pathLength_lt fun y => by
     have hq : F.queried σ = [] :=
-      List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero (length_queried_le hlen σ))
+      List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero (DNF.length_queried_le hlen σ))
     rwa [DNF.pathLength_of_queried_eq_nil hq]
 
 open scoped Classical in

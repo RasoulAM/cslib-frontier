@@ -41,6 +41,8 @@ bits with `false` and ignores excess bits, including when a dimension or the wid
 * `Cslib.Matrix.length_buildBinary`, `Cslib.Matrix.ofBinary_buildBinary`,
   `Cslib.Matrix.ofBinary_addBinary`, `Cslib.Matrix.ofBinary_mulBinary`: exact bit length and
   matrix semantics for `buildBinary`, `addBinary`, and `mulBinary`.
+* `Cslib.Matrix.any_toBinary_eq_decide_ne_zero`: a serialized matrix word contains a `true` bit if
+  and only if the matrix is nonzero.
 -/
 
 @[expose] public section
@@ -212,5 +214,40 @@ open Cslib.BitString
     List.map_range_eq_ofFn, List.sum_ofFn, Nat.cast_sum]
   refine Finset.sum_congr rfl fun k _ => ?_
   simp [ofBinary_apply]
+
+private theorem toBinary_zero_matrix (rows cols w : ℕ) :
+    toBinary (0 : Matrix (Fin rows) (Fin cols) (ZMod (2 ^ w))) =
+      List.replicate (rows * cols * w) false := by
+  have hrep : buildBinary rows cols w (fun _ _ => 0) =
+      List.replicate (rows * cols * w) false := by
+    rw [List.eq_replicate_iff]
+    refine ⟨length_buildBinary rows cols w _, fun b hb => ?_⟩
+    simp only [buildBinary, lowBits, Nat.zero_testBit, List.mem_flatMap,
+      List.mem_map] at hb
+    rcases hb with ⟨_, _, _, _, _, _, rfl⟩
+    rfl
+  have hof : ofBinary rows cols w (List.replicate (rows * cols * w) false) =
+      (0 : Matrix (Fin rows) (Fin cols) (ZMod (2 ^ w))) := by
+    rw [← hrep, ofBinary_buildBinary]
+    ext
+    simp
+  rw [← hof]
+  exact toBinary_ofBinary List.length_replicate
+
+/-- A serialized matrix word contains a `true` bit if and only if the matrix is nonzero. -/
+theorem any_toBinary_eq_decide_ne_zero {rows cols w : ℕ}
+    (A : Matrix (Fin rows) (Fin cols) (ZMod (2 ^ w))) [Decidable (A ≠ 0)] :
+    (toBinary A).any id = decide (A ≠ 0) := by
+  by_cases hA : A = 0
+  · subst hA
+    rw [toBinary_zero_matrix]
+    simp
+  · simp only [ne_eq, hA, not_false_eq_true, decide_true]
+    by_contra hany
+    simp only [Bool.not_eq_true, List.any_eq_false, id_eq] at hany
+    have hrep : toBinary A = List.replicate (rows * cols * w) false :=
+      List.eq_replicate_iff.mpr ⟨length_toBinary A, hany⟩
+    rw [← toBinary_zero_matrix rows cols w] at hrep
+    exact hA (Function.LeftInverse.injective ofBinary_toBinary hrep)
 
 end Cslib.Matrix

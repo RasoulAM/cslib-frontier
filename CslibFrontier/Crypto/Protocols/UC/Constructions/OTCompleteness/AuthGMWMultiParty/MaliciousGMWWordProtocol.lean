@@ -66,8 +66,9 @@ Composes the authenticated-wire-share hybrid protocol `maliciousGMWAuthHybrid`
 
 ## References
 
-* [R. Canetti, *Universally Composable Security*][Canetti2020], Sections 4 and 6.3:
-  static-corruption UC execution and composition context.
+* [R. Canetti, *Universally Composable Security*][Canetti2020], ePrint 2000/067 (rev. Feb 11,
+  2020), Section 4, Section 6.1 (pp. 58-62, Theorem 22 and Corollaries 23-24), and
+  Section 7.1.1 (p. 74): static-corruption UC execution and hybrid composition context.
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.3:
   ideal SFE (`fsfe`).
 * [O. Goldreich, *Foundations of Cryptography, Volume 2: Basic Applications*][Goldreich2004],

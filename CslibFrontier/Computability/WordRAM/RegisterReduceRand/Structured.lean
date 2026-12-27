@@ -24,8 +24,6 @@ Lifts finite structured randomized runs (`ExecRandBounded`) and compositional di
   and expected step count up to `dilation = 14`.
 * `Cslib.WordRAM.RegisterReduce.compileCode_execCodeDistBounded`: lifts `ExecCodeDistBounded`
   (including unbounded `loop_geometric`) up to `dilation = 14`.
-* `Cslib.WordRAM.RegisterReduce.compileCode_execCodeDist`: lifts `ExecCodeDist` preserved by an
-  invariant `Inv`.
 * `Cslib.WordRAM.RegisterReduce.compileCode_execCodeDist_succ_width`: unconditional width `w + 1`
   distributional lifting under `WidthSuccSpec B w` and `x.Bounded w`.
 -/
@@ -636,24 +634,9 @@ theorem compileCode_execCodeDistBounded (hArity : ∀ f : B.Op, B.Arity f ≤ 2)
       gcongr <;> norm_num [dilation]
     exact distBounded_wrapLoop φ hlay false hinner hbd
 
-/-- Lift a compositional distributional execution `ExecCodeDist` preserved by `Inv` to `Code B 3`
-with expected-time dilation at most `dilation = 14`. For same-width bounds with `L < 2 ^ w` or to
-retain the target frontier `targetBound base slots L`, use `compileCode_execCodeDistBounded`. -/
-theorem compileCode_execCodeDist (hArity : ∀ f : B.Op, B.Arity f ≤ 2) {subWidth : Bool}
-    {w base off slots door L : ℕ} (hw : subWidth = true → WidthSuccSpec B w)
-    (hlay : FitsLayout r (targetWidth subWidth w) base off slots L) (Inv : Data r → Prop)
-    (hOp : ∀ (o : Op B r) x y, Inv x → o.eval w x = some y → o.BoundedAccess L x ∧ Inv y)
-    (hRand : ∀ x (dst src : Fin r) v, Inv x → v ≤ x.regs src → Inv (x.set dst v))
-    {c : Code B r} {x : Data r} {μ : PMF (Data r)} {T : ℝ≥0∞} (hx : Inv x)
-    (h : ExecCodeDist w c x μ T) :
-    ExecCodeDist (targetWidth subWidth w) (compileCode φ subWidth off slots c)
-      (emb base off slots door x) (μ.map (emb base off slots door)) ((dilation : ℝ≥0∞) * T) ∧
-      ∀ y ∈ μ.support, Inv y :=
-  let ⟨hb, hi⟩ := ExecCodeDistBounded.of_inv Inv hOp hRand hx h
-  ⟨(compileCode_execCodeDistBounded φ hArity hw hlay hb).toExecCodeDist, hi⟩
-
 /-- Unconditional distributional structured lifting at word width `w + 1`, assuming
-`WidthSuccSpec B w` and `x.Bounded w`. -/
+`WidthSuccSpec B w` and `x.Bounded w`. For same-width bounds with `L < 2 ^ w` or to retain the
+target frontier `targetBound base slots L`, use `compileCode_execCodeDistBounded`. -/
 theorem compileCode_execCodeDist_succ_width (hArity : ∀ f : B.Op, B.Arity f ≤ 2)
     {w base off slots door : ℕ} (hw : WidthSuccSpec B w)
     (hoff : off + r ≤ slots) (hbase : base ≤ 2 ^ w) (hslots : slots < 2 ^ w)
@@ -661,10 +644,11 @@ theorem compileCode_execCodeDist_succ_width (hArity : ∀ f : B.Op, B.Arity f �
     (h : ExecCodeDist w c x μ T) :
     ExecCodeDist (w + 1) (compileCode φ true off slots c)
       (emb base off slots door x) (μ.map (emb base off slots door)) ((dilation : ℝ≥0∞) * T) :=
-  (compileCode_execCodeDist φ hArity (subWidth := true) (fun _ => hw)
-    (FitsLayout.of_succWidth hoff hbase hslots) (fun d => d.Bounded w)
+  let ⟨hb, _⟩ := ExecCodeDistBounded.of_inv (L := 2 ^ w) (fun d => d.Bounded w)
     (fun _ _ _ hd ho => ⟨Op.BoundedAccess.of_bounded hd, hd.op ho⟩)
-    (fun _ _ src _ hd hv => hd.set ((hd.1 src).of_le hv)) hx h).1
+    (fun _ _ src _ hd hv => hd.set ((hd.1 src).of_le hv)) hx h
+  (compileCode_execCodeDistBounded φ hArity (subWidth := true) (fun _ => hw)
+    (FitsLayout.of_succWidth hoff hbase hslots) hb).toExecCodeDist
 
 end Structured
 

@@ -722,7 +722,8 @@ theorem oppt_handleSimWord_word (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
         (encProd (encSum (encSilentOption (encMultiHComOutput n))
           (multiHComCompNetPort n).reply) (encMultiHComSimWordState n))
       realize_ppt
-    · refine IsOraclePPTOn.transport_snd (multiHComCompNetQEquiv n)
+    · refine IsOraclePPTOn.transport_snd
+        (multiNetQEquiv (pairCount n) (MultiHComNetQ n) (RoutedNetQ n HComInput HCom2Backdoor))
         (eb' := encMultiHComCompNetQPayload n) (ComputableInPolyTime.of_eq fun _ => rfl) ?_
       refine IsOraclePPTOn.of_sum_snd ?_ ?_
       · refine port.lowerWith_bind (oppt_handleOuterWord n hcap) (port.lowerWith_pure ?_)

@@ -55,11 +55,11 @@ rebuilding (consumed by `SubtreeRebuild.Pass1Leaf`):
 
 ## Main results
 
-* `SubtreeRebuild.realizes_leafSortRank`, `SubtreeRebuild.leafSortRank_spec`: uniform
-  parameter-free `Realizes .exact` certificate (`work = 0`) and `Memory.FramedTriple`
+* `SubtreeRebuild.realizesBounded_leafSortRank`, `SubtreeRebuild.leafSortRank_spec`: uniform
+  parameter-free `RealizesBounded .exact` certificate (`work = 0`) and `Memory.FramedTriple`
   (`≤ 40 * 2 ^ env.re.radBits + 108 * env.re.len` calls) for `leafSortRankProg`.
-* `SubtreeRebuild.realizes_leafAssignLoop`, `SubtreeRebuild.leafAssignLoop_spec`: uniform
-  parameter-free `Realizes .exact` certificate (`work = 0`) and `Memory.FramedTriple`
+* `SubtreeRebuild.realizesBounded_leafAssignLoop`, `SubtreeRebuild.leafAssignLoop_spec`: uniform
+  parameter-free `RealizesBounded .exact` certificate (`work = 0`) and `Memory.FramedTriple`
   (`10 * mm.nLeaf` calls) for `leafAssignLoopProg`.
 
 ## Implementation notes
@@ -137,10 +137,10 @@ private def LeafRankStepPre (w : ℕ) : (LeafSortRankEnv × ℕ) × ℕ → Memo
     BitAccessPre w ⟨env.re.streamBase, cOff, env.subBits, env.re.w⟩ s ∧
     Fits w (acc + c)
 
-private theorem realizes_leafRankStep :
-    Realizes .exact leafRankStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_leafRankStep :
+    RealizesBounded .exact leafRankStepProg WordEncoding.encode WordEncoding.encode
       LeafRankStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals
     rcases d with ⟨⟨env, r⟩, acc⟩
     obtain ⟨hkv, hko, hkp, hu1, ha, hr, hn1, hci, hco, hcp, hacc⟩ := h
@@ -161,15 +161,17 @@ def LeafSortRankPre (w : ℕ) (env : LeafSortRankEnv) (s : Memory.State) : Prop 
   forRangeFoldSafe leafRankStepProg LeafRankStepPre w env env.re.len 0
     ((Memory.spec 0).clientState s (pairRadixSortProg env.re))
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `leafSortRankProg`. -/
-theorem realizes_leafSortRank :
-    Realizes .exact leafSortRankProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`leafSortRankProg`. -/
+theorem realizesBounded_leafSortRank :
+    RealizesBounded .exact leafSortRankProg WordEncoding.encode WordEncoding.encode
       LeafSortRankPre (fun _ _ => 0) := by
-  have hloop := realizes_forRangeFoldProg realizes_leafRankStep fun ⟨⟨_, _⟩, _⟩ _ => by
-    dsimp only [leafRankStepProg]
-    rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
-    omega
-  realize [realizes_pairRadixSort, hloop]
+  have hloop :=
+    realizesBounded_forRangeFoldProg realizesBounded_leafRankStep fun ⟨⟨_, _⟩, _⟩ _ => by
+      dsimp only [leafRankStepProg]
+      rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
+      omega
+  realize [realizesBounded_pairRadixSort, hloop]
   all_goals
     obtain ⟨hsort, hrk⟩ := h
     first | exact hsort | exact hrk
@@ -368,10 +370,11 @@ private def LeafAssignStepPre (w : ℕ) : LeafAssignEnv × ℕ → Memory.State 
     Fits w (packSlotCode e.qB e.depth e.rLeaf ((entry - 1) / e.nLeaf)) ∧
     ReadItemTuplePre w (e.buf, k) s
 
-private theorem realizes_leafAssignStep :
-    Realizes .exact leafAssignStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_leafAssignStep :
+    RealizesBounded .exact leafAssignStepProg WordEncoding.encode WordEncoding.encode
       LeafAssignStepPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizes_packSlotCodeGen, realizes_writeItemNewCodeGen]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_packSlotCodeGen,
+    realizesBounded_writeItemNewCodeGen]
   all_goals
     rcases d with ⟨e, i⟩
     obtain ⟨hip, hvo, hkp, hvp, hsi, hso, hsp, hent1, hnl, hcode, hwr⟩ := h
@@ -391,11 +394,12 @@ def leafAssignLoopProg (e : LeafAssignEnv) : Memory.Prog Unit :=
 def LeafAssignLoopPre (w : ℕ) (e : LeafAssignEnv) (s : Memory.State) : Prop :=
   forRangeSafe leafAssignStepProg LeafAssignStepPre w e e.nLeaf s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `leafAssignLoopProg`. -/
-theorem realizes_leafAssignLoop :
-    Realizes .exact leafAssignLoopProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`leafAssignLoopProg`. -/
+theorem realizesBounded_leafAssignLoop :
+    RealizesBounded .exact leafAssignLoopProg WordEncoding.encode WordEncoding.encode
       LeafAssignLoopPre (fun _ _ => 0) := by
-  have hloop := realizes_forRangeProg realizes_leafAssignStep fun ⟨_, _⟩ _ => by
+  have hloop := realizesBounded_forRangeProg realizesBounded_leafAssignStep fun ⟨_, _⟩ _ => by
     dsimp only [leafAssignStepProg]
     rw [memoryCost_bind', memoryCost_readBitsAtGenProg]
     omega

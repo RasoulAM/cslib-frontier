@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Primitives.Curves.Curve25519
 public import CslibFrontier.Crypto.Primitives.Hash.SHA2
 public import CslibFrontier.Crypto.Protocols.KEM.MLKEM
 public import CslibFrontier.Crypto.Protocols.SSH.Wire
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 
 /-!
 # SSH Post-Quantum Hybrid Key Exchange (RFC 10042 / RFC 9941)
@@ -87,6 +88,7 @@ In both methods:
 namespace Cslib.Crypto.Protocols.SSH
 
 open Cslib.Crypto Cslib.Crypto.SHA2 Cslib.Crypto.Curve25519
+open scoped Cslib.Crypto.Format
 
 /-! ### 1. Hybrid KEX method parameters (RFC 10042 & RFC 9941) -/
 
@@ -320,25 +322,19 @@ theorem encodeExchangeHashInput_injective {inp₁ inp₂ : ExchangeHashInput} {o
     (h₁ : encodeExchangeHashInput inp₁ = some out)
     (h₂ : encodeExchangeHashInput inp₂ = some out) :
     inp₁ = inp₂ := by
-  cases inp₁ with
-  | mk vc1 vs1 ic1 is1 ks1 ci1 sr1 k1 =>
-    cases inp₂ with
-    | mk vc2 vs2 ic2 is2 ks2 ci2 sr2 k2 =>
-      simp only [encodeExchangeHashInput, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h₁ h₂
-      obtain ⟨e1, he1, e2, he2, e3, he3, e4, he4, e5, he5, e6, he6, e7, he7, e8, he8, hEq1⟩ := h₁
-      obtain ⟨f1, hf1, f2, hf2, f3, hf3, f4, hf4, f5, hf5, f6, hf6, f7, hf7, f8, hf8, hEq2⟩ := h₂
-      have hcat := hEq1.trans hEq2.symm
-      simp only [List.append_assoc] at hcat
-      obtain ⟨rfl, t1⟩ := encodeSSHString_append_inj he1 hf1 hcat
-      obtain ⟨rfl, t2⟩ := encodeSSHString_append_inj he2 hf2 t1
-      obtain ⟨rfl, t3⟩ := encodeSSHString_append_inj he3 hf3 t2
-      obtain ⟨rfl, t4⟩ := encodeSSHString_append_inj he4 hf4 t3
-      obtain ⟨rfl, t5⟩ := encodeSSHString_append_inj he5 hf5 t4
-      obtain ⟨rfl, t6⟩ := encodeSSHString_append_inj he6 hf6 t5
-      obtain ⟨rfl, t7⟩ := encodeSSHString_append_inj he7 hf7 t6
-      have h8 : e8 ++ [] = f8 ++ [] := by simpa only [List.append_nil] using t7
-      obtain ⟨rfl, _⟩ := encodeSSHString_append_inj he8 hf8 h8
-      rfl
+  rcases inp₁ with ⟨vc1, vs1, ic1, is1, ks1, ci1, sr1, k1⟩
+  rcases inp₂ with ⟨vc2, vs2, ic2, is2, ks2, ci2, sr2, k2⟩
+  simp only [encodeExchangeHashInput, encodeSSHString, encodeUint32, Option.bind_eq_some_iff,
+    Option.map_eq_some_iff, i2osp_eq_some_iff, and_assoc, exists_and_left, exists_eq_left,
+    exists_eq_left'] at h₁ h₂
+  rcases h₁ with ⟨a1, a2, a3, a4, a5, a6, a7, a8, rfl⟩
+  rcases h₂ with ⟨b1, b2, b3, b4, b5, b6, b7, b8, heq⟩
+  let s := Format.lp 4
+  have h := (s ⧺ s ⧺ s ⧺ s ⧺ s ⧺ s ⧺ s ⧺ s).encode_injective
+    (a₁ := (⟨_, a1⟩, ⟨_, a2⟩, ⟨_, a3⟩, ⟨_, a4⟩, ⟨_, a5⟩, ⟨_, a6⟩, ⟨_, a7⟩, ⟨_, a8⟩))
+    (a₂ := (⟨_, b1⟩, ⟨_, b2⟩, ⟨_, b3⟩, ⟨_, b4⟩, ⟨_, b5⟩, ⟨_, b6⟩, ⟨_, b7⟩, ⟨_, b8⟩))
+    (by simpa [s, List.append_assoc] using heq.symm)
+  simpa using h
 
 /-- RFC 4253 Section 7.2 key-derivation domain-separation letters `'A'` through `'F'`. -/
 inductive KeyLabel where
@@ -383,15 +379,16 @@ theorem deriveKeyInitialInput_injective {k₁ k₂ h₁ h₂ sid₁ sid₂ out :
     (heq₁ : deriveKeyInitialInput k₁ h₁ sid₁ l₁ = some out)
     (heq₂ : deriveKeyInitialInput k₂ h₂ sid₂ l₂ = some out) :
     k₁ = k₂ ∧ h₁ = h₂ ∧ l₁ = l₂ ∧ sid₁ = sid₂ := by
-  simp only [deriveKeyInitialInput, Option.map_eq_some_iff] at heq₁ heq₂
-  obtain ⟨e₁, hk₁, hOut₁⟩ := heq₁
-  obtain ⟨e₂, hk₂, hOut₂⟩ := heq₂
-  have hcat := hOut₁.trans hOut₂.symm
-  simp only [List.append_assoc] at hcat
-  obtain ⟨rfl, t1⟩ := encodeSSHString_append_inj hk₁ hk₂ hcat
+  simp only [deriveKeyInitialInput, encodeSSHString, encodeUint32, Option.map_eq_some_iff,
+    i2osp_eq_some_iff, and_assoc, exists_and_left, exists_eq_left, exists_eq_left'] at heq₁ heq₂
+  rcases heq₁ with ⟨hk₁, rfl⟩
+  rcases heq₂ with ⟨hk₂, heq⟩
+  obtain ⟨hk, t1⟩ := (Format.lp 4).encode_append_inj (x := ⟨k₁, hk₁⟩) (y := ⟨k₂, hk₂⟩)
+    (by simpa [List.append_assoc] using heq.symm)
   obtain ⟨rfl, t2⟩ := List.append_inj t1 hhLen
-  simp only [List.cons_append, List.nil_append, List.cons.injEq] at t2
-  exact ⟨rfl, rfl, KeyLabel.toByte_injective t2.1, t2.2⟩
+  exact ⟨congrArg Subtype.val hk, rfl, Prod.mk.inj ((Format.byte.comap KeyLabel.toByte
+    KeyLabel.toByte_injective ⧺ Format.rawTail).encode_injective
+    (a₁ := (l₁, sid₁)) (a₂ := (l₂, sid₂)) t2)⟩
 
 /-- First RFC 4253 Section 7.2 key block `K1 = HASH(string(K) ‖ H ‖ X ‖ session_id)`. -/
 def deriveKeyInitial (m : HybridKexMethod) (sharedK exchangeH sessionId : List Byte)

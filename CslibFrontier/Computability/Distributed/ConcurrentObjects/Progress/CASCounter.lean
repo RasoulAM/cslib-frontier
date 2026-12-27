@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.Progress.Basic
 import CslibFrontier.Computability.Distributed.ConcurrentObjects.Progress.Hierarchy
+import CslibFrontier.Foundations.Data.OmegaSequence.Cycle
 
 /-!
 # Separating Lock-Freedom from Wait-Freedom: Two-Step `CAS` Counter
@@ -192,13 +193,10 @@ theorem casCounterSystem_not_isWaitFree (P : Type*) [DecidableEq P] [Nontrivial 
     | 2 => { counter := k, threads := mkThreads (.tryCAS k) .readCounter }
     | 3 => { counter := k, threads := mkThreads (.tryCAS k) (.tryCAS k) }
     | _ => { counter := k + 1, threads := mkThreads (.tryCAS k) .idle }
-  let labelAt (n : ℕ) : StepLabel P :=
-    match n % 5 with
-    | 0 => .exec slow false
-    | 1 => .invoke fast
-    | 2 => .exec fast false
-    | 3 => .exec fast true
-    | _ => .exec slow false
+  let labels : List (StepLabel P) :=
+    [.exec slow false, .invoke fast, .exec fast false, .exec fast true, .exec slow false]
+  let hlabels : labels ≠ [] := List.cons_ne_nil _ _
+  let labelAt := ωSequence.cycle labels hlabels
   have hreach₀ : (casCounterSystem P).Reachable (stateAt 0) :=
     (ProgressSystem.Reachable.init _).step (lbl := .invoke slow)
       ⟨rfl, by
@@ -210,29 +208,28 @@ theorem casCounterSystem_not_isWaitFree (P : Type*) [DecidableEq P] [Nontrivial 
     rcases hmod_cases with hm | hm | hm | hm | hm
     · have hdiv : (n + 1) / 5 = n / 5 := by omega
       have hm' : (n + 1) % 5 = 1 := by omega
-      simp only [stateAt, labelAt, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
-        casCounterStep, mkThreads, ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq,
-        not_false_eq_true, ProgressSystem.update_twoThreads_fst hne, and_self]
+      simp [stateAt, labelAt, labels, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
+        casCounterStep, mkThreads, ProgressSystem.twoThreads_fst hne,
+        ProgressSystem.update_twoThreads_fst hne]
     · have hdiv : (n + 1) / 5 = n / 5 := by omega
       have hm' : (n + 1) % 5 = 2 := by omega
-      simp only [stateAt, labelAt, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
-        mkThreads, ProgressSystem.twoThreads_snd, ProgressSystem.update_twoThreads_snd, and_self]
+      simp [stateAt, labelAt, labels, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
+        mkThreads, ProgressSystem.twoThreads_snd, ProgressSystem.update_twoThreads_snd]
     · have hdiv : (n + 1) / 5 = n / 5 := by omega
       have hm' : (n + 1) % 5 = 3 := by omega
-      simp only [stateAt, labelAt, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
-        casCounterStep, mkThreads, ProgressSystem.twoThreads_snd, ne_eq, reduceCtorEq,
-        not_false_eq_true, ProgressSystem.update_twoThreads_snd, and_self]
+      simp [stateAt, labelAt, labels, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
+        casCounterStep, mkThreads, ProgressSystem.twoThreads_snd,
+        ProgressSystem.update_twoThreads_snd]
     · have hdiv : (n + 1) / 5 = n / 5 := by omega
       have hm' : (n + 1) % 5 = 4 := by omega
-      simp only [stateAt, labelAt, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
-        casCounterStep, mkThreads, ProgressSystem.twoThreads_snd, ne_eq, reduceCtorEq,
-        not_false_eq_true, ↓reduceIte, ProgressSystem.update_twoThreads_snd, and_self]
+      simp [stateAt, labelAt, labels, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
+        casCounterStep, mkThreads, ProgressSystem.twoThreads_snd,
+        ProgressSystem.update_twoThreads_snd]
     · have hdiv : (n + 1) / 5 = n / 5 + 1 := by omega
       have hm' : (n + 1) % 5 = 0 := by omega
-      have hne_k : n / 5 + 1 ≠ n / 5 := by omega
-      simp only [stateAt, labelAt, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
-        casCounterStep, mkThreads, ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq,
-        not_false_eq_true, hne_k, ↓reduceIte, ProgressSystem.update_twoThreads_fst hne, and_self]
+      simp [stateAt, labelAt, labels, hm, hm', hdiv, ProgressSystem.lts, casCounterSystem,
+        casCounterStep, mkThreads, ProgressSystem.twoThreads_fst hne,
+        ProgressSystem.update_twoThreads_fst hne]
   let exec : (casCounterSystem P).InfiniteExec :=
     { states := stateAt
       labels := labelAt
@@ -242,14 +239,13 @@ theorem casCounterSystem_not_isWaitFree (P : Type*) [DecidableEq P] [Nontrivial 
     simp only [exec, stateAt, Nat.zero_mod, casCounterSystem, mkThreads,
       ProgressSystem.twoThreads_fst hne, ne_eq, reduceCtorEq, not_false_eq_true]
   have hinf_slow : ∀ M ≥ 0, ∃ n ≥ M,
-      (exec.labels n).isExec = true ∧ (exec.labels n).proc = slow := by
-    intro M _
-    refine ⟨5 * M, by omega, ?_⟩
-    have hm : (5 * M) % 5 = 0 := by omega
-    simp only [exec, labelAt, hm, StepLabel.isExec_exec, StepLabel.proc_exec, and_self]
+      (exec.labels n).isExec = true ∧ (exec.labels n).proc = slow := fun M _ =>
+    let ⟨n, hn, h⟩ := ωSequence.exists_ge_cycle_eq labels hlabels (i := 0) (by simp [labels]) M
+    ⟨n, hn, by simp [exec, labelAt, h, labels]⟩
   obtain ⟨n, _, hdone⟩ := hwf exec slow 0 hact₀ hinf_slow
-  have hmod_cases : n % 5 = 0 ∨ n % 5 = 1 ∨ n % 5 = 2 ∨ n % 5 = 3 ∨ n % 5 = 4 := by omega
-  rcases hmod_cases with hm | hm | hm | hm | hm <;> simp [exec, labelAt, hm, hne.symm] at hdone
+  have hm : exec.labels n ∈ labels := ωSequence.cycle_mem labels hlabels n
+  simp only [labels, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with h | h | h | h | h <;> simp [h, hne.symm] at hdone
 
 /-- Original concrete `ProgressSystem` separation of lock-freedom from wait-freedom (illustrating
 [MoirShavit2007], §1.1.3, p. 1-6): there exists a finite-process concurrent-object transition

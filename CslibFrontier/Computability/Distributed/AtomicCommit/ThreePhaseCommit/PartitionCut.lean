@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Distributed.AtomicCommit.TwoPhaseCommit.Defs
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Foundations.Semantics.LTS.PartialStep
+import CslibFrontier.Foundations.Semantics.LTS.TransitionSpec
 import Mathlib.Data.Fintype.EquivFin
 
 /-!
@@ -417,24 +418,18 @@ private theorem canGroupCommit_of_viewEq {π : CommitProtocol P S M} {G : Finset
   obtain ⟨c₂', hsteps₂, heq'⟩ := groupSteps_congr hsteps₁ heq
   exact ⟨c₂', hsteps₂, p, hpG, (heq'.1 p hpG) ▸ hdec⟩
 
-private def swapPartitionSide : PartitionAction P M → PartitionAction P M
-  | .normal p recv => .normal p recv
-  | .cutPartition => .cutPartition
-  | .groupStep side p recv => .groupStep (!side) p recv
-
 private theorem canReach_swapGroups {π : CommitProtocol P S M} {G₁ G₂ : Finset P}
     {s₁ s₂ : PartitionState P S M} (h : (π.lts G₁ G₂).CanReach s₁ s₂) :
     (π.lts G₂ G₁).CanReach s₁ s₂ := by
-  rcases h with ⟨tr, hmtr⟩
-  induction hmtr with
-  | refl => exact LTS.CanReach.refl _ _
-  | @stepL s_a act s_b _ _ htr _ ih =>
-    refine LTS.CanReach.stepL (μ := swapPartitionSide act) ?_ ih
-    match act with
-    | .normal _ _ | .groupStep false _ _ | .groupStep true _ _ => exact htr
-    | .cutPartition =>
-      dsimp only [lts, swapPartitionSide] at htr ⊢
-      rwa [cutCfg_comm G₂ G₁]
+  have hR : LTS.Refines ⟨(· = s₁), π.lts G₁ G₂⟩ ⟨(· = s₁), π.lts G₂ G₁⟩ id :=
+    ⟨fun _ => id, fun
+      | _, .normal p recv, _, htr => .single ⟨.normal p recv, htr⟩
+      | _, .groupStep false p recv, _, htr => .single ⟨.groupStep true p recv, htr⟩
+      | _, .groupStep true p recv, _, htr => .single ⟨.groupStep false p recv, htr⟩
+      | _, .cutPartition, _, htr =>
+        .single ⟨.cutPartition, by simpa only [lts, id_eq, cutCfg_comm G₂ G₁] using htr⟩⟩
+  obtain ⟨_, rfl, hr⟩ := hR.preserves_reachable ⟨s₁, rfl, h⟩
+  exact hr
 
 /-- `IsPartitionCutResilient` is symmetric in the two isolated groups `(G₁, G₂)`. -/
 theorem IsPartitionCutResilient.symm {π : CommitProtocol P S M} {G₁ G₂ : Finset P}

@@ -116,8 +116,9 @@ tracked under `#1212`.
   `Cslib.Crypto.Protocols.UC.computable_multiBCTable_guardedStep`,
   `Cslib.Crypto.Protocols.UC.length_multiBCKeyedParty_query_le`,
   `Cslib.Crypto.Protocols.UC.multiBCSessionIdeal_exists_cert`,
-  `Cslib.Crypto.Protocols.UC.computable_bcInputFits`: reusable key-projection, sender-indexed table
-  length, normalization, guarded-step, and multiplexed ideal-functionality certificate lemmas.
+  `Cslib.Crypto.Protocols.UC.computable_bcInputFits`,
+  `Cslib.Crypto.Protocols.UC.computable_bcBackQFits`: reusable key-projection, sender-indexed
+  table length, normalization, guarded-step, and multiplexed ideal-functionality certificate lemmas.
 * `Cslib.Crypto.Protocols.UC.MultiBCState.getSession_onInput`,
   `Cslib.Crypto.Protocols.UC.MultiBCState.getSession_onBackdoor`,
   `Cslib.Crypto.Protocols.UC.MultiBCState.wf_onInput`,
@@ -639,7 +640,8 @@ theorem computable_bcInputFits :
   refine (hopt.optionElimWithInput (body := body) (.const true) hsome).of_enc_eq fun ⟨_, x⟩ => ?_
   cases x <;> rfl
 
-private theorem computable_bcBackQFits (n : ℕ) [NeZero n] :
+/-- Checking `bcBackQFits` is polynomial time for a binary-encoded `msgCap`. -/
+theorem computable_bcBackQFits (n : ℕ) [NeZero n] :
     ComputableInPolyTime (fun p : ℕ × BroadcastBackQ n (List Bool) => bcBackQFits p.1 p.2)
       (encProd encNat (broadcastBackPort n .bits).query) encBool := by
   let eOO := encSilentOption (encSilentOption encBits)

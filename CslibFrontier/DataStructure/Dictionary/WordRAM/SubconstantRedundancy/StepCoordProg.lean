@@ -31,7 +31,7 @@ successor-level coordinate transitions (`1 ≤ m < depth`):
 * **Bidirectional edge `m ↔ m + 1` steps (`stepCoordFwdGenProg`, `stepCoordInvGenProg`)**:
   realizes `TreeSchedule.SeedAssignment.stepCoordEquiv` and its inverse over the 35-word
   `StepCoordParams` bundle, certified with concrete `Memory.FramedTriple` specs, parameter-free
-  `RealizesBounded .exact` and `Realizes .exact` certificates, `TreeRouting` refinements
+  `RealizesBounded .exact` certificates, `TreeRouting` refinements
   (`stepCoordFwdGenProg_refines`, `stepCoordInvGenProg_refines`), and round-trip correctness
   (`stepCoord_roundtrip_framedTriple`).
 
@@ -46,10 +46,9 @@ successor-level coordinate transitions (`1 ≤ m < depth`):
 * `stepCoord_xR_lt`, `stepCoord_primR_lt`, `stepCoordEquiv_coords`: coordinate shift bounds and
   bit-level decomposition of `TreeSchedule.SeedAssignment.stepCoordEquiv`.
 * `stepCoordFwdGenProg_framedTriple`, `realizesBounded_stepCoordFwdGen`,
-  `realizes_stepCoordFwdGen`, `stepCoordInvGenProg_framedTriple`,
-  `realizesBounded_stepCoordInvGen`, `realizes_stepCoordInvGen`,
-  `stepCoord_roundtrip_framedTriple`: concrete framed specs, `RealizesBounded .exact` and
-  `Realizes .exact` certificates, and round-trip correctness for `m ↔ m + 1`.
+  `stepCoordInvGenProg_framedTriple`, `realizesBounded_stepCoordInvGen`,
+  `stepCoord_roundtrip_framedTriple`: concrete framed specs, `RealizesBounded .exact`
+  certificates, and round-trip correctness for `m ↔ m + 1`.
 * `stepCoordFwdGenProg_refines`, `stepCoordInvGenProg_refines`: exact refinement of
   `TreeSchedule.SeedAssignment.stepCoordEquiv` and its inverse via `extractNodeSeed`.
 
@@ -244,14 +243,6 @@ theorem realizesBounded_stepCoordFwdGen :
     | wram_omega [hbm_lt, hvpI.sOut_lt_w, hvpI.fits_totalBits, hseed,
         routerRound_seedBitOff_fits hr_pre, hun_fit, hqn_fit]
 
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for `stepCoordFwdGenProg`. -/
-theorem realizes_stepCoordFwdGen :
-    Realizes .exact stepCoordFwdGenProg
-      (WordEncoding.encode (α := StepCoordParams × LevelCoordWord))
-      (WordEncoding.encode (α := LevelCoordWord))
-      StepCoordFwdPre (fun _ _ => 0) :=
-  realizesBounded_stepCoordFwdGen.toRealizes
-
 /-- Inverse edge `m + 1 → m` coordinate step `⟨u_next, id_next, q_next⟩ ↦ ⟨u_m, id_m, q_m⟩`. -/
 def stepCoordInvGenProg : StepCoordParams × LevelCoordWord → Memory.Prog LevelCoordWord
   | (sp, c) => do
@@ -379,14 +370,6 @@ theorem realizesBounded_stepCoordInvGen :
         routerRound_seedBitOff_fits hr_pre, hidm_fit]
     | exact hidm_fit.of_le (le_trans ((Nat.shiftLeft_eq _ sp.branchBitsM).symm ▸
         Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)) (Nat.le_add_left _ _))
-
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for `stepCoordInvGenProg`. -/
-theorem realizes_stepCoordInvGen :
-    Realizes .exact stepCoordInvGenProg
-      (WordEncoding.encode (α := StepCoordParams × LevelCoordWord))
-      (WordEncoding.encode (α := LevelCoordWord))
-      StepCoordInvPre (fun _ _ => 0) :=
-  realizesBounded_stepCoordInvGen.toRealizes
 
 /-! ## Section 2: Forward-then-inverse round-trip correctness -/
 

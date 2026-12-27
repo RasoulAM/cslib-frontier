@@ -185,16 +185,22 @@ private theorem eq_zero_of_aeval_shift (B : ℂ[X]) (hB : ∀ w : ℂ, ‖w‖ <
 
 end Recurrence
 
+/-- The prediction of a filter with the coefficient one at lag zero is made of earlier values. -/
+private theorem sub_filter_mem {E : Type*} [NormedAddCommGroup E]
+    [InnerProductSpace ℝ E] {x : ℤ → E} {n : ℤ} {A : ℝ[X]} (h0 : A.coeff 0 = 1) {W : Submodule ℝ E}
+    (hW : ∀ k < A.natDegree, x (n - (k + 1 : ℕ)) ∈ W) : x n - filter x n A ∈ W := by
+  rw [filter_eq_sum_range x n A.natDegree.lt_succ_self, Finset.sum_range_succ', h0, one_smul,
+    Nat.cast_zero, sub_zero, sub_add_cancel_right]
+  exact neg_mem (sum_mem fun k hk => smul_mem _ _ (hW k (Finset.mem_range.1 hk)))
+
 /-- The distance from the output of a filter with constant coefficient one to the innovation. -/
 theorem norm_filter_sub_innovation_sq {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     {x : ℤ → E} {P : ℝ[X]} (h0 : P.coeff 0 = 1) (n : ℤ)
     [(past ℝ x n).HasOrthogonalProjection] :
     ‖filter x n P - innovation ℝ x n‖ ^ 2 = ‖filter x n P‖ ^ 2 - ‖innovation ℝ x n‖ ^ 2 := by
   have h1 : filter x n P - innovation ℝ x n ∈ past ℝ x n := by
-    have h2 : x n - filter x n P ∈ past ℝ x n := by
-      rw [filter_eq_sum_range x n P.natDegree.lt_succ_self, Finset.sum_range_succ', h0, one_smul,
-        Nat.cast_zero, sub_zero, sub_add_cancel_right]
-      exact neg_mem (sum_mem fun k _ => Submodule.smul_mem _ _ (mem_past ℝ (by lia)))
+    have h2 : x n - filter x n P ∈ past ℝ x n :=
+      sub_filter_mem h0 fun k _ => mem_past ℝ (by lia)
     simpa using sub_mem (sub_innovation_mem_past ℝ x n) h2
   have h2 : ⟪filter x n P - innovation ℝ x n, innovation ℝ x n⟫_ℝ = 0 :=
     inner_innovation_right h1
@@ -223,13 +229,6 @@ private theorem closure_iSup_window (n : ℤ) :
     simp only [mem_iUnion, mem_Ico, mem_Iio]
     exact ⟨fun ⟨_, hk⟩ => hk.2, fun hk => ⟨(n - k).toNat, by lia⟩⟩
   simp only [window, ← span_iUnion, ← image_iUnion, h, past]
-
-/-- The prediction of a filter with the coefficient one at lag zero is made of earlier values. -/
-private theorem sub_filter_mem {n : ℤ} {A : ℝ[X]} (h0 : A.coeff 0 = 1) {W : Submodule ℝ E}
-    (hW : ∀ k < A.natDegree, x (n - (k + 1 : ℕ)) ∈ W) : x n - filter x n A ∈ W := by
-  rw [filter_eq_sum_range x n A.natDegree.lt_succ_self, Finset.sum_range_succ', h0, one_smul,
-    Nat.cast_zero, sub_zero, sub_add_cancel_right]
-  exact neg_mem (sum_mem fun k hk => smul_mem _ _ (hW k (Finset.mem_range.1 hk)))
 
 /-- The error with memory `m` is the projection error for the window. -/
 private theorem filter_levinson_eq (h : HasAutocorrelation x r) (n : ℤ) (m : ℕ) :
@@ -309,11 +308,8 @@ theorem filter_eq_innovation (h : HasAutocorrelation x r) {A : ℝ[X]} (h0 : A.c
     (hw : ∀ m < n, ⟪filter x m A, filter x n A⟫_ℝ = 0) :
     filter x n A = LinearPrediction.innovation ℝ x n := by
   have hi (i j : ℤ) : ⟪filter x i A, filter x j A⟫_ℝ =
-      ∑ k ∈ Finset.range (A.natDegree + 1), A.coeff k * filter r (i - j + k) A := by
-    rw [filter_eq_sum_range x j A.natDegree.lt_succ_self, inner_sum]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    rw [inner_smul_right, ← h.inner_filter i]
-    congr 3; ring
+      ∑ k ∈ Finset.range (A.natDegree + 1), A.coeff k * filter r (i - j + k) A :=
+    h.inner_filter_filter i j A A A.natDegree.lt_succ_self
   have hw' {i j : ℤ} (hij : i < j) : ⟪filter x i A, filter x j A⟫_ℝ = 0 := by
     have := hw (n - (j - i)) (by lia)
     rwa [hi, show n - (j - i) - n = i - j by ring, ← hi] at this

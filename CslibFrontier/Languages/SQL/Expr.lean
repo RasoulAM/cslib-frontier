@@ -130,16 +130,14 @@ theorem eval_caseWhen (c a b : Expr n) :
 theorem eval_caseWhen_of_true {c : Expr n} (hc : c.evalTruth r = .ok .true) (a b : Expr n) :
     (caseWhen c a b).eval r = a.eval r := by
   obtain ⟨d, hd, ht⟩ := Except.bind_eq_ok.mp hc
-  simp only [eval_caseWhen, hd, ht, Except.ok_bind]
-  rfl
+  simp [eval_caseWhen, hd, ht, Truth.isTrue]
 
 /-- `CASE` takes the `ELSE` branch when the condition is `FALSE` or `unknown`, without evaluating
 `THEN`. -/
 theorem eval_caseWhen_of_ne_true {c : Expr n} {t : Truth} (hc : c.evalTruth r = .ok t)
     (ht : t ≠ .true) (a b : Expr n) : (caseWhen c a b).eval r = b.eval r := by
   obtain ⟨d, hd, hdt⟩ := Except.bind_eq_ok.mp hc
-  simp only [eval_caseWhen, hd, hdt, Except.ok_bind]
-  cases t <;> first | rfl | exact absurd rfl ht
+  cases t <;> simp_all [eval_caseWhen, Truth.isTrue]
 
 end Eval
 
@@ -256,26 +254,18 @@ def lower (f : Fin n → Option (Fin m)) : Expr n → Option (Expr m)
 theorem rename_of_lower_eq_some {f : Fin n → Option (Fin m)} {ρ : Fin m → Fin n}
     (hf : ∀ i j, f i = some j → ρ j = i) {e : Expr n} {e' : Expr m} (h : e.lower f = some e') :
     e'.rename ρ = e := by
-  induction e generalizing e' with
-  | lit v => cases h; rfl
-  | null τ => cases h; rfl
-  | col i =>
-    obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact congrArg col (hf i j hj)
-  | unary op e ih =>
-    obtain ⟨e', he, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact congrArg (unary op) (ih he)
-  | binary op e₁ e₂ ih₁ ih₂ =>
-    simp only [lower, bind, pure, Option.bind_eq_some_iff, Option.some.injEq] at h
-    obtain ⟨e₁', h₁, e₂', h₂, rfl⟩ := h
-    simp only [rename, ih₁ h₁, ih₂ h₂]
-  | inList e vs ih =>
-    obtain ⟨e', he, rfl⟩ := Option.map_eq_some_iff.mp h
-    simp only [rename, ih he]
-  | caseWhen c a b ihc iha ihb =>
-    simp only [lower, bind, pure, Option.bind_eq_some_iff, Option.some.injEq] at h
-    obtain ⟨c', hc, a', ha, b', hb, rfl⟩ := h
-    simp only [rename, ihc hc, iha ha, ihb hb]
+  induction e generalizing e' <;>
+    simp only [lower, bind, pure, Option.map_eq_some_iff, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+  case lit | null => exact h ▸ rfl
+  case col i => exact match h with | ⟨j, hj, h'⟩ => h' ▸ congrArg col (hf i j hj)
+  case unary ih => exact match h with | ⟨_, he, h'⟩ => h' ▸ congrArg _ (ih he)
+  case binary ih₁ ih₂ =>
+    exact match h with | ⟨_, h₁, _, h₂, h'⟩ => h' ▸ by simp only [rename, ih₁ h₁, ih₂ h₂]
+  case inList ih => exact match h with | ⟨_, he, h'⟩ => h' ▸ congrArg (inList · _) (ih he)
+  case caseWhen ihc iha ihb =>
+    exact match h with
+      | ⟨_, hc, _, ha, _, hb, h'⟩ => h' ▸ by simp only [rename, ihc hc, iha ha, ihb hb]
 
 /-- The expression over the left input of a join that `e` reads, if `e` mentions only left
 columns; then `e` is its renaming by `Fin.castAdd m`
@@ -291,19 +281,14 @@ def lowerRight (e : Expr (n + m)) : Option (Expr m) :=
 
 theorem rename_castAdd_of_lowerLeft_eq_some {e : Expr (n + m)} {e' : Expr n}
     (h : e.lowerLeft = some e') : e'.rename (Fin.castAdd m) = e :=
-  rename_of_lower_eq_some (fun i j hij => by
-    split_ifs at hij with hi
-    cases hij
-    rfl) h
+  rename_of_lower_eq_some (fun _ _ hij =>
+    match Option.dite_none_right_eq_some.mp hij with | ⟨_, h'⟩ => Option.some.inj h' ▸ rfl) h
 
 theorem rename_natAdd_of_lowerRight_eq_some {e : Expr (n + m)} {e' : Expr m}
     (h : e.lowerRight = some e') : e'.rename (Fin.natAdd n) = e :=
-  rename_of_lower_eq_some (fun i j hij => by
-    split_ifs at hij with hi
-    cases hij
-    ext
-    simp only [Fin.natAdd, Fin.val_mk]
-    omega) h
+  rename_of_lower_eq_some (fun _ _ hij =>
+    match Option.dite_none_right_eq_some.mp hij with
+    | ⟨hi, h'⟩ => Option.some.inj h' ▸ Fin.ext (Nat.add_sub_of_le hi)) h
 
 end Expr
 

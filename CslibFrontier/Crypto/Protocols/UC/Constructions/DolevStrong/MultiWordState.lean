@@ -125,8 +125,9 @@ channel tag); never on `List Bool` payloads, chains, chain sets, or session indi
   `Cslib.Crypto.Protocols.UC.DolevStrong.computable_syncSigInFits`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.computable_syncSigBackQFits`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.computable_multiDSNetQFits`,
-  `Cslib.Crypto.Protocols.UC.DolevStrong.computable_multiDSNetReject`: codec and guard
-  certificates shared with the companion multi-session simulator (`#1212`).
+  `Cslib.Crypto.Protocols.UC.DolevStrong.computable_multiDSNetReject`,
+  `Cslib.Crypto.Protocols.UC.DolevStrong.length_multiDSNetReject_le`: codec, guard, and
+  rejection-length certificates shared with the companion multi-session simulator (`#1212`).
 * `Cslib.Crypto.Protocols.UC.DolevStrong.fMultiSyncSigWord_isPPT`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWordProtocol_isPPT`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWordProtocol_exists_stepPolyBounded`: uniform
@@ -1005,7 +1006,8 @@ private theorem length_syncSigBackReject_le {n : ℕ} [NeZero n] (bq : SyncSigBa
     dsimp only [syncSigBackReject]
     omega
 
-private theorem length_multiDSNetReject_le {n : ℕ} [NeZero n] (nq : MultiDSFullNetQ n) :
+/-- Every canonical rejection reply on `multiDSFullNetPort n` encodes in at most `7` bits. -/
+theorem length_multiDSNetReject_le {n : ℕ} [NeZero n] (nq : MultiDSFullNetQ n) :
     ((multiDSFullNetPort n).reply (multiDSNetReject nq)).length ≤ 7 := by
   rcases nq with _ | _ | ⟨_, bq⟩
   · exact Nat.le_trans (Nat.le_refl 1) (by omega)

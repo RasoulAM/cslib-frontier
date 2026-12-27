@@ -291,10 +291,11 @@ private theorem bb1RealOracle_isLogging (n : ℕ) (d : P.G₀.Desc) (msk : BB1MS
     exact (Prod.mk.inj h).2.symm
   · exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).1 hr)).2
 
-/-- The key oracle of `bb1WordIBE` at an honest master secret key word equals `bb1RealOracle`. -/
+/-- The key oracle of `bb1WordIBE` at a canonical master secret key word equals `bb1RealOracle`. -/
 private theorem eval_ibeKeyOracle_bb1WordIBE (P : BiDecodablePairingGroupFamily)
     (decDesc : PartialDecoder P.G₀.encDesc) (isElemT : P.G₀.Desc × List Bool → Bool)
-    (gen : ℕ → ProbComp P.G₀.Desc) (n : ℕ) (d : P.G₀.Desc) (a b δ : ℕ)
+    (gen : ℕ → ProbComp P.G₀.Desc) (n : ℕ) (d : P.G₀.Desc) {a b δ : ℕ}
+    (ha : a < P.G₀.order d) (hb : b < P.G₀.order d) (hδ : δ < P.G₀.order d)
     (q : Unit × List Bool) (s : List (List Bool)) :
     ProbComp.eval (Encryption.ibeKeyOracle (bb1WordIBE P decDesc isElemT gen) n
         (encBB1MSK P.toPairingGroupFamily (d, a, b, δ)) q s) =
@@ -303,7 +304,8 @@ private theorem eval_ibeKeyOracle_bb1WordIBE (P : BiDecodablePairingGroupFamily)
   change ProbComp.eval ((Encryption.ibeKeyOracle (bb1WordIBE P decDesc isElemT gen) n
     (encBB1MSK P.toPairingGroupFamily (d, a, b, δ)) q).run s) = _
   rw [Encryption.run_ibeKeyOracle]
-  simp only [bb1WordIBE, PartialDecoder.decode_enc, bb1RealOracle]
+  simp only [bb1WordIBE, PartialDecoder.decode_enc, ha, hb, hδ, decide_true, Bool.true_and,
+    bb1RealOracle]
   split_ifs
   · simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map]
     rfl
@@ -335,15 +337,6 @@ private def bb1CTWordZ (d : P.G₀.Desc) (msk : BB1MSK P d) (t : List Bool)
     P.G₁.encode d (γ • ((ofBits t : ZMod (P.G₀.order d)) • (bb1MPKOf P msk).u₁ +
       (bb1MPKOf P msk).h₁)),
     P.GT.add (d, P.GT.encode d (γ • (bb1MPKOf P msk).targetT), m))
-
-/-- The `G_T` messages admitted under an honest public key word, for one identity word. -/
-private theorem bb1Valid_mpkWordZ (decDesc : PartialDecoder P.G₀.encDesc)
-    (isElemT : P.G₀.Desc × List Bool → Bool) (n : ℕ) (d : P.G₀.Desc)
-    (msk : BB1MSK P d) (t m₀ m₁ : List Bool) :
-    bb1Valid P decDesc isElemT n (bb1MPKWordZ P d msk) (t, m₀) (t, m₁) =
-      (isCanonicalIdWord (P.G₀.order d) t && (isElemT (d, m₀) && isElemT (d, m₁))) := by
-  simp only [bb1Valid, bb1MPKWordZ, PartialDecoder.decode_enc,
-    beq_self_eq_true, Bool.true_and, Bool.and_assoc]
 
 /-- The simulated public key word is the honest public key word of `(α, β, δ - id* * α)`. -/
 private theorem bb1SimMPKWord_eq (d : P.G₀.Desc) (α β : ZMod (P.G₀.order d))
@@ -407,6 +400,17 @@ section RealGame
 variable (P : BiDecodablePairingGroupFamily) (decDesc : PartialDecoder P.G₀.encDesc)
   (gen : ℕ → ProbComp P.G₀.Desc)
 
+/-- The `G_T` messages admitted under an honest public key word, for one identity word. -/
+private theorem bb1Valid_mpkWordZ (isElemT : P.G₀.Desc × List Bool → Bool)
+    (hTcomplete : ∀ d (x : P.GT.Carrier d), isElemT (d, P.GT.encode d x) = true)
+    (n : ℕ) (d : P.G₀.Desc) (msk : BB1MSK P.toPairingGroupFamily d) (t m₀ m₁ : List Bool) :
+    bb1Valid P decDesc isElemT n (bb1MPKWordZ P.toPairingGroupFamily d msk) (t, m₀) (t, m₁) =
+      (isCanonicalIdWord (P.G₀.order d) t && (isElemT (d, m₀) && isElemT (d, m₁))) := by
+  simp only [bb1Valid, bb1MPKWordZ, PartialDecoder.decode_enc,
+    BiDecodablePairingGroupFamily.isElem₁, BiDecodablePairingGroupFamily.G₁Dec,
+    DecodablePrimeOrderGroupFamily.isElem, P.decode₁_encode, Option.isSome_some, hTcomplete,
+    beq_self_eq_true, Bool.true_and, Bool.and_assoc]
+
 /-- Per-descriptor selective game body for `bb1WordIBE` before simplifying `keyGen` and `encrypt`.
 -/
 private noncomputable def bb1RealGameAtDesc (isElemT : P.G₀.Desc × List Bool → Bool)
@@ -423,7 +427,7 @@ private noncomputable def bb1RealGameAtDesc (isElemT : P.G₀.Desc × List Bool 
               (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
                 (Encryption.ibeKeyOracle (bb1WordIBE P decDesc isElemT gen) n msk))
               (A.choose n t.2 mpk)).run []
-            if bb1Valid P.toPairingGroupFamily decDesc isElemT n mpk
+            if bb1Valid P decDesc isElemT n mpk
                 (t.1, choice.msg₀) (t.1, choice.msg₁) then
               let ct ← (bb1WordIBE P decDesc isElemT gen n).encrypt mpk t.1
                 (if bit then choice.msg₁ else choice.msg₀)
@@ -437,7 +441,7 @@ private noncomputable def bb1RealGameAtDesc (isElemT : P.G₀.Desc × List Bool 
 /-- Factoring the real selective game of `bb1WordIBE` by group descriptor `d ← gen n`. -/
 private theorem eval_bb1RealGame_bind_desc (isElemT : P.G₀.Desc × List Bool → Bool)
     (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P.toPairingGroupFamily decDesc isElemT)
+    ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P decDesc isElemT)
         (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate bit n) =
       (ProbComp.eval (gen n)).bind (bb1RealGameAtDesc P decDesc gen isElemT A bit n) := by
   rw [Encryption.eval_privateIBEGameOn_toAdaptive]
@@ -462,7 +466,7 @@ private theorem bb1RealGameAtDesc_eq (isElemT : P.G₀.Desc × List Bool → Boo
               bb1Exp A (bb1RealOracle P.toPairingGroupFamily n d ⟨(a : ZMod (P.G₀.order d)),
                   (b : ZMod (P.G₀.order d)), (δ : ZMod (P.G₀.order d))⟩)
                 n t.2 (bb1MPKWord P.toPairingGroupFamily d a b δ) t.1
-                (fun m₀ m₁ => bb1Valid P.toPairingGroupFamily decDesc isElemT n
+                (fun m₀ m₁ => bb1Valid P decDesc isElemT n
                   (bb1MPKWord P.toPairingGroupFamily d a b δ) (t.1, m₀) (t.1, m₁))
                 (fun m => (ProbComp.eval (P.G₀.sampleExp n d)).map fun s : ℕ =>
                   bb1CTWordZ P.toPairingGroupFamily d ⟨(a : ZMod (P.G₀.order d)),
@@ -471,13 +475,16 @@ private theorem bb1RealGameAtDesc_eq (isElemT : P.G₀.Desc × List Bool → Boo
                 bit := by
   simp only [bb1RealGameAtDesc]
   peel_binds t a b δ
-  have hor := eval_ibeKeyOracle_bb1WordIBE P decDesc isElemT gen n d a b δ
+  have hor := eval_ibeKeyOracle_bb1WordIBE P decDesc isElemT gen n d
+    (P.G₀.lt_order_of_mem_support_sampleExp a_mem)
+    (P.G₀.lt_order_of_mem_support_sampleExp b_mem)
+    (P.G₀.lt_order_of_mem_support_sampleExp δ_mem)
   simp only [bb1Exp, ProbComp.eval_bind, ProbOracleComp.eval_run_interpret_eq_runWith, hor]
   peel_binds out₁
   rw [apply_ite ProbComp.eval]
   split
   · rename_i hv
-    simp only [bb1Valid, bb1MPKWord, PartialDecoder.decode_enc,
+    simp only [bb1Valid_bb1MPKWord, hTcomplete,
       beq_self_eq_true, Bool.true_and, Bool.and_eq_true] at hv
     have hm : isElemT (d, if bit then out₁.1.msg₁ else out₁.1.msg₀) = true := by
       cases bit <;> simp [hv.1.2, hv.2]
@@ -748,45 +755,57 @@ private theorem advantage_bb1_hyb2_final (isElemT : P.G₀.Desc × List Bool →
     rw [Game.advantage_comm]
     exact P.G₀.advantage_bind_sampleExp_le n d _
 
-private theorem advantage_bb1RealGame_dbdhReal (decDesc : PartialDecoder P.G₀.encDesc)
+private theorem advantage_bb1RealGame_dbdhReal (P : BiDecodablePairingGroupFamily)
+    (decDesc : PartialDecoder P.G₀.encDesc)
     (isElemT : P.G₀.Desc × List Bool → Bool)
+    (hTcomplete : ∀ d (x : P.GT.Carrier d), isElemT (d, P.GT.encode d x) = true)
     (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) (bit : Bool) (n : ℕ) (d : P.G₀.Desc)
     {Q₁ Q₂ : ℕ}
-    (hQ₁ : ∀ t ∈ (ProbComp.eval (A.target n)).support, ∀ msk : BB1MSK P d,
-      ProbOracleComp.IsQueryBounded (A.choose n t.2 (bb1MPKWordZ P d msk)) Q₁)
-    (hQ₂ : ∀ t ∈ (ProbComp.eval (A.target n)).support, ∀ (msk : BB1MSK P d) (O : KeyOracle),
-      ∀ out₁ ∈ (ProbOracleComp.runWith O (A.choose n t.2 (bb1MPKWordZ P d msk)) []).support,
-        (isElemT (d, (bb1OutMsg₀ out₁)) && isElemT (d, (bb1OutMsg₁ out₁))) = true → ∀ γ,
-          ProbOracleComp.IsQueryBounded (A.guess n (bb1OutState out₁)
-            (bb1CTWordZ P d msk t.1 γ (if bit then (bb1OutMsg₁ out₁) else (bb1OutMsg₀ out₁)))) Q₂) :
+    (hQ₁ : ∀ t ∈ (ProbComp.eval (A.target n)).support,
+      ∀ msk : BB1MSK P.toPairingGroupFamily d,
+        ProbOracleComp.IsQueryBounded
+          (A.choose n t.2 (bb1MPKWordZ P.toPairingGroupFamily d msk)) Q₁)
+    (hQ₂ : ∀ t ∈ (ProbComp.eval (A.target n)).support,
+      ∀ (msk : BB1MSK P.toPairingGroupFamily d) (O : KeyOracle),
+        ∀ out₁ ∈ (ProbOracleComp.runWith O
+            (A.choose n t.2 (bb1MPKWordZ P.toPairingGroupFamily d msk)) []).support,
+          (isElemT (d, (bb1OutMsg₀ out₁)) && isElemT (d, (bb1OutMsg₁ out₁))) = true → ∀ γ,
+            ProbOracleComp.IsQueryBounded (A.guess n (bb1OutState out₁)
+              (bb1CTWordZ P.toPairingGroupFamily d msk t.1 γ
+                (if bit then (bb1OutMsg₁ out₁) else (bb1OutMsg₀ out₁)))) Q₂) :
     Game.advantage
       ((ProbComp.eval (A.target n)).bind fun t =>
         (ProbComp.eval (P.G₀.sampleExp n d)).bind fun a =>
           (ProbComp.eval (P.G₀.sampleExp n d)).bind fun b =>
             (ProbComp.eval (P.G₀.sampleExp n d)).bind fun δ =>
-              bb1Exp A (bb1RealOracle P n d ⟨(a : ZMod (P.G₀.order d)),
+              bb1Exp A (bb1RealOracle P.toPairingGroupFamily n d ⟨(a : ZMod (P.G₀.order d)),
                   (b : ZMod (P.G₀.order d)), (δ : ZMod (P.G₀.order d))⟩)
-                n t.2 (bb1MPKWord P d a b δ) t.1
-                (fun m₀ m₁ => bb1Valid P decDesc isElemT n (bb1MPKWord P d a b δ) (t.1, m₀)
-                  (t.1, m₁))
+                n t.2 (bb1MPKWord P.toPairingGroupFamily d a b δ) t.1
+                (fun m₀ m₁ => bb1Valid P decDesc isElemT n
+                  (bb1MPKWord P.toPairingGroupFamily d a b δ) (t.1, m₀) (t.1, m₁))
                 (fun m => (ProbComp.eval (P.G₀.sampleExp n d)).map fun s : ℕ =>
-                  bb1CTWordZ P d ⟨(a : ZMod (P.G₀.order d)), (b : ZMod (P.G₀.order d)),
-                    (δ : ZMod (P.G₀.order d))⟩ t.1 (s : ZMod (P.G₀.order d)) m)
+                  bb1CTWordZ P.toPairingGroupFamily d ⟨(a : ZMod (P.G₀.order d)),
+                    (b : ZMod (P.G₀.order d)), (δ : ZMod (P.G₀.order d))⟩ t.1
+                    (s : ZMod (P.G₀.order d)) m)
                 bit)
       (ProbComp.eval (dbdhRealExperiment (P.G₀.order d) (P.G₀.generator d) (P.G₁.generator d)
-        (P.GT.generator d) (bb1SelectiveToDBDH P isElemT A bit n d))) ≤
+        (P.GT.generator d) (bb1SelectiveToDBDH P.toPairingGroupFamily isElemT A bit n d))) ≤
       ((5 + 2 * (Q₁ + Q₂) : ℕ) : ℝ≥0) / 2 ^ n := by
   simp only [eval_dbdhRealExperiment, eval_bb1SelectiveToDBDH]
   pmf_hoist (ProbComp.eval (A.target n))
   refine Game.closeTo_iff_advantage_le.1 (CloseTo.bind_right _ fun t ht =>
     Game.closeTo_iff_advantage_le.2 ?_)
-  simp only [show ∀ a b δ, bb1MPKWord P d a b δ = bb1MPKWordZ P d ⟨a, b, δ⟩ from fun _ _ _ => rfl,
-    bb1Valid_mpkWordZ]
+  simp only [show ∀ a b δ,
+      bb1MPKWord P.toPairingGroupFamily d a b δ = bb1MPKWordZ P.toPairingGroupFamily d ⟨a, b, δ⟩
+      from fun _ _ _ => rfl,
+    bb1Valid_mpkWordZ P decDesc isElemT hTcomplete]
   by_cases hc : isCanonicalIdWord (P.G₀.order d) t.1 = true
-  · simp only [hc, Bool.true_and, ↓reduceIte, bb1SimCTWord_eq P d _ _ _ _ t.1]
-    refine (Game.advantage_triangle _ (avg3 P d (hyb2 P isElemT A bit n d t)) _).trans
-      ((add_le_add (advantage_bb1_real_hyb2 P isElemT A bit n d t)
-        (advantage_bb1_hyb2_final P isElemT A bit n d t (hQ₁ t ht) (hQ₂ t ht))).trans_eq ?_)
+  · simp only [hc, Bool.true_and, ↓reduceIte, bb1SimCTWord_eq P.toPairingGroupFamily d _ _ _ _ t.1]
+    refine (Game.advantage_triangle _
+      (avg3 P.toPairingGroupFamily d (hyb2 P.toPairingGroupFamily isElemT A bit n d t)) _).trans
+      ((add_le_add (advantage_bb1_real_hyb2 P.toPairingGroupFamily isElemT A bit n d t)
+        (advantage_bb1_hyb2_final P.toPairingGroupFamily isElemT A bit n d t
+          (hQ₁ t ht) (hQ₂ t ht))).trans_eq ?_)
     simp only [div_eq_mul_inv, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
     ring
   · simp [hc, bb1Exp_of_vcheck_false A _ n _ _ _ (fun _ _ => rfl)]
@@ -832,7 +851,7 @@ private theorem advantage_bb1RealGame_dbdhRealGame_le_of_queryBounds
               (encBB1CT (P.G₁.encode d c₀, P.G₁.encode d c₁, P.GT.encode d c₂))).IsQueryBounded
               Q₂) :
     Game.advantage
-      (ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P.toPairingGroupFamily decDesc isElemT)
+      (ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P decDesc isElemT)
         (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate bit n))
       (P.toPairingGroupFamily.dbdhRealGame (fun n => ProbComp.eval (gen n))
         (bb1SelectiveToDBDH P.toPairingGroupFamily isElemT A bit) n) ≤
@@ -841,7 +860,7 @@ private theorem advantage_bb1RealGame_dbdhRealGame_le_of_queryBounds
   refine Game.closeTo_iff_advantage_le.1 (CloseTo.bind_right _ fun d hd =>
     Game.closeTo_iff_advantage_le.2 ?_)
   rw [bb1RealGameAtDesc_eq P decDesc gen isElemT hTcomplete A bit n d]
-  exact advantage_bb1RealGame_dbdhReal P.toPairingGroupFamily decDesc isElemT A bit n d
+  exact advantage_bb1RealGame_dbdhReal P decDesc isElemT hTcomplete A bit n d
     (fun t ht msk => hQ₁ d hd t ht (bb1MPKOf P.toPairingGroupFamily msk).u₁
       (bb1MPKOf P.toPairingGroupFamily msk).h₁ (bb1MPKOf P.toPairingGroupFamily msk).targetT)
     fun t ht msk O out₁ hout hv γ => by
@@ -888,9 +907,9 @@ theorem advantage_bb1WordIBE_le_of_queryBounds (P : BiDecodablePairingGroupFamil
               (encBB1CT (P.G₁.encode d c₀, P.G₁.encode d c₁, P.GT.encode d c₂))).IsQueryBounded
               Q₂) :
     Game.advantage
-      (ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P.toPairingGroupFamily decDesc isElemT)
+      (ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P decDesc isElemT)
         (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate false n))
-      (ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P.toPairingGroupFamily decDesc isElemT)
+      (ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P decDesc isElemT)
         (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate true n)) ≤
       Game.advantage
           (P.toPairingGroupFamily.dbdhRealGame (fun n => ProbComp.eval (gen n))
@@ -987,10 +1006,10 @@ theorem exists_advantage_bb1WordIBE_le (P : BiDecodablePairingGroupFamily)
     ∃ p : ℕ → ℕ, PolynomiallyBounded p ∧ ∀ n,
       Game.advantage
         (ProbComp.eval (Encryption.privateIBEGameOn
-          (bb1Valid P.toPairingGroupFamily decDesc isElemT)
+          (bb1Valid P decDesc isElemT)
           (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate false n))
         (ProbComp.eval (Encryption.privateIBEGameOn
-          (bb1Valid P.toPairingGroupFamily decDesc isElemT)
+          (bb1Valid P decDesc isElemT)
           (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate true n)) ≤
       Game.advantage
           (P.toPairingGroupFamily.dbdhRealGame (fun n => ProbComp.eval (gen n))
@@ -1021,7 +1040,7 @@ theorem ibeSelectiveOn_bb1WordIBE (P : BiDecodablePairingGroupFamily)
     (hT : ComputableInPolyTime isElemT (encProd P.G₀.encDesc encBits) encBool)
     (hTsound : ∀ d w, isElemT (d, w) = true → w ∈ Set.range (P.GT.encode d))
     (hTcomplete : ∀ d (x : P.GT.Carrier d), isElemT (d, P.GT.encode d x) = true) :
-    Encryption.IBESelectiveOn (bb1Valid P.toPairingGroupFamily decDesc isElemT) encBits
+    Encryption.IBESelectiveOn (bb1Valid P decDesc isElemT) encBits
       (bb1WordIBE P decDesc isElemT gen) := by
   intro A hA
   obtain ⟨p, hp, hle⟩ := exists_advantage_bb1WordIBE_le P decDesc hgen hTsound hTcomplete hA

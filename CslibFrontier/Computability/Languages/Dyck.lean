@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.Automata.MPDA.WellNested
 public import Mathlib.Computability.ContextFreeGrammar
 import CslibFrontier.Computability.Automata.MPDA.OneHole
+import CslibFrontier.Computability.Languages.ContextFreeLanguage
+import CslibFrontier.Computability.Languages.RegularLanguage
 import CslibFrontier.Foundations.Computability.ContextFreeGrammar
 import Mathlib.Basic.Finite.Sum
 
@@ -44,6 +46,8 @@ context-free grammar `Cslib.Language.dyckGrammar α` and is therefore context-fr
   by `dyckMPDA α`.
 * `Cslib.Language.language_dyckGrammar`, `Cslib.Language.isContextFree_dyckLanguage`:
   over a finite alphabet, `dyckLanguage α` is context-free.
+* `Cslib.Language.isContextFree_replicate_append_replicate`: `{cⁿdⁿ | n ∈ ℕ}` is context-free,
+  as a letter image of the Dyck language over one bracket pair intersected with `(·)*(·)*`.
 
 ## References
 
@@ -273,5 +277,49 @@ theorem language_dyckGrammar (α : Type*) [Fintype α] :
 theorem isContextFree_dyckLanguage (α : Type*) [Finite α] : (dyckLanguage α).IsContextFree := by
   have : Fintype α := Fintype.ofFinite α
   exact ⟨dyckGrammar α, language_dyckGrammar α⟩
+
+private theorem isDyck_replicate_append_replicate (n : ℕ) :
+    IsDyck (List.replicate n (DyckSymbol.opening ()) ++
+      List.replicate n (DyckSymbol.closing ())) := by
+  induction n with
+  | zero => exact .nil
+  | succ n ih =>
+    rw [List.replicate_succ, List.replicate_succ', List.cons_append, ← List.append_assoc]
+    exact IsDyck.wrap () ih
+
+private theorem count_opening_eq_of_isDyck {w : List (DyckSymbol Unit)} (hw : IsDyck w) :
+    w.count (.opening ()) = w.count (.closing ()) := by
+  induction hw with
+  | nil => rfl
+  | wrap_append _ _ _ ihu ihv =>
+    simp only [List.count_cons, List.count_append, beq_iff_eq, reduceCtorEq, reduceIte, add_zero]
+    omega
+
+/-- The language `{cⁿdⁿ | n ∈ ℕ}` is context-free: it is the image of the Dyck language over one
+bracket pair, intersected with the regular language of the words `(ⁿ)ᵐ`, under `( ↦ c`,
+`) ↦ d`. -/
+theorem isContextFree_replicate_append_replicate {α : Type*} (c d : α) :
+    Language.IsContextFree
+      ({w | ∃ n, w = List.replicate n c ++ List.replicate n d} : _root_.Language α) := by
+  let h : DyckSymbol Unit → α := fun | .opening _ => c | .closing _ => d
+  have e : ({w | ∃ n, w = List.replicate n c ++ List.replicate n d} : _root_.Language α) =
+      _root_.Language.map h (dyckLanguage Unit ⊓
+        ((show _root_.Language (DyckSymbol Unit) from {w | ∀ x ∈ w, x = .opening ()}) *
+          (show _root_.Language (DyckSymbol Unit) from {w | ∀ x ∈ w, x = .closing ()}))) := by
+    ext w
+    constructor
+    · rintro ⟨n, rfl⟩
+      refine ⟨_, ⟨isDyck_replicate_append_replicate n, _,
+        fun x hx => List.eq_of_mem_replicate hx, _, fun x hx => List.eq_of_mem_replicate hx,
+        rfl⟩, by simp [h]⟩
+    · rintro ⟨_, ⟨hv, u, hu, u', hu', rfl⟩, rfl⟩
+      have hv' : IsDyck (u ++ u') := hv
+      rw [List.eq_replicate_iff.2 ⟨rfl, hu⟩, List.eq_replicate_iff.2 ⟨rfl, hu'⟩] at hv' ⊢
+      have hlen : u.length = u'.length := by
+        simpa [List.count_replicate] using count_opening_eq_of_isDyck hv'
+      exact ⟨u.length, by simp [h, hlen]⟩
+  rw [e]
+  exact IsContextFree.map h (IsContextFree.inf_isRegular (isContextFree_dyckLanguage Unit)
+    (IsRegular.mul (IsRegular.setOf_forall_mem _) (IsRegular.setOf_forall_mem _)))
 
 end Cslib.Language

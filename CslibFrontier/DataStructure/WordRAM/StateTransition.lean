@@ -420,13 +420,6 @@ inductive RunsOps (C : StateTransitionImpl P D w base params s₀)
       RunsOps C prepRegs s₁ y ops tr s₂ z rest →
       RunsOps C prepRegs s x (o :: ops) (⟨o, a, s₁⟩ :: tr) s₂ z ((steps + 1) + rest)
 
-private theorem step_program_halt (c : Code B r_ds) (out : Fin r_ds) (y : Data r_ds) :
-    step w (c.program out) ⟨0 + c.size, y⟩ = .halt (y.regs out) :=
-  step_halt (by
-    simp only [Code.program, Nat.zero_add,
-      List.getElem?_append_right (Code.length_assemble c 0).le,
-      Code.length_assemble, Nat.sub_self, List.getElem?_cons_zero])
-
 /-- Flat-program sequence execution under a custom register-preparation function `prepRegs`. -/
 theorem seq_runsOps_of_prep (C : StateTransitionImpl P D w base params s₀)
     (prepRegs : D.Op → (Fin r_ds → ℕ) → (Fin r_ds → ℕ))
@@ -457,8 +450,8 @@ theorem seq_runsOps_of_prep (C : StateTransitionImpl P D w base params s₀)
     obtain ⟨tr, s_fin, z, rest, hrest, hops, htr, hr_z, hpot_rest⟩ :=
       seq_runsOps_of_prep C prepRegs hfit hnot_in harg ops hr_y (hv_rest s₁ a hstep)
     refine ⟨⟨o, a, s₁⟩ :: tr, s_fin, z, (m + 1) + rest,
-      .cons (he_op.runs (pc := 0) (p := P.opProg) (Program.Contains.self _).append_left)
-        ⟨_, step_program_halt P.code P.output y⟩ hstep hdec hmod hrest,
+      .cons (he_op.runs_program P.output) ⟨_, P.code.step_program_size P.output y⟩ hstep hdec
+        hmod hrest,
       congrArg (o :: ·) hops, .cons _ hv_o hstep htr, hr_z, ?_⟩
     simp only [StateTransitionSpec.totalCostTranscript_cons]
     omega
@@ -506,9 +499,8 @@ theorem run_ops_exact_fresh (C : StateTransitionImpl P D w base params s₀)
     C.initFresh_exec hd₀ hfr hpar hzero
   obtain ⟨tr, s_fin, z, t_ops, hruns_ops, hops, htr, hr_z, hbound⟩ := C.seq_runsOps ops hr₀ hv
   exact ⟨_, x₀, t_init, tr, s_fin, z, t_ops,
-    he_init.runs (pc := 0) (p := P.initFreshProg) (Program.Contains.self _).append_left,
-    ⟨_, step_program_halt P.initFresh P.output x₀⟩, hmod₀, hruns_ops, hops, htr, hr_z, ht_init,
-    by omega⟩
+    he_init.runs_program P.output, ⟨_, P.initFresh.step_program_size P.output x₀⟩, hmod₀, hruns_ops,
+    hops, htr, hr_z, ht_init, by omega⟩
 
 /-- Standalone flat-program operation-sequence theorem with reusable initialization on arbitrary
 `w`-bounded memory: `P.initClearProg` runs at most `C.initTime + 4 * C.space + 6` steps before its
@@ -532,9 +524,8 @@ theorem run_ops_exact_reusable (C : StateTransitionImpl P D w base params s₀)
   obtain ⟨x₀, ⟨t_init, ht_init, he_init⟩, _, hr₀, hpot₀, hmod₀⟩ := C.initClear_exec hd₀ hfr hpar
   obtain ⟨tr, s_fin, z, t_ops, hruns_ops, hops, htr, hr_z, hbound⟩ := C.seq_runsOps ops hr₀ hv
   exact ⟨_, x₀, t_init, tr, s_fin, z, t_ops,
-    he_init.runs (pc := 0) (p := P.initClearProg) (Program.Contains.self _).append_left,
-    ⟨_, step_program_halt P.initClear P.output x₀⟩, hmod₀, hruns_ops, hops, htr, hr_z, ht_init,
-    by omega⟩
+    he_init.runs_program P.output, ⟨_, P.initClear.step_program_size P.output x₀⟩, hmod₀, hruns_ops,
+    hops, htr, hr_z, ht_init, by omega⟩
 
 /-- Deterministic specialization of `run_ops_exact_fresh` for `[D.HasStepFn g]`, executing the
 canonical transcript `D.canonicalTranscript s₀ ops` to `(D.run s₀ ops).1`. -/

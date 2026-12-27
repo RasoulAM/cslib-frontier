@@ -21,8 +21,7 @@ Umbrella module re-exporting the companion randomized correctness layer for
 
 * `CslibFrontier.Computability.WordRAM.RegisterReduceRand.Structured`: finite structured runs
   (`compileCode_execRandBounded`) and compositional distributional lifting
-  (`compileCode_execCodeDistBounded`, `compileCode_execCodeDist`,
-  `compileCode_execCodeDist_succ_width`).
+  (`compileCode_execCodeDistBounded`, `compileCode_execCodeDist_succ_width`).
 * `CslibFrontier.Computability.WordRAM.RegisterReduceRand.Flat`: per-instruction flat-program
   fault-freeness, supremum halting-event probability preservation, almost-sure halting, and
   expected-time dilation (`reduceProgram_faultFree`, `reduceProgram_iSup_halted_eq`,

@@ -83,9 +83,15 @@ Internal oracle-PPT, subroutine-certificate, and growth/cost-bound submodules (`
 
 ## References
 
-* [R. Canetti, *Universally Composable Security*][Canetti2020], Sections 4 and 6.3.
+* [R. Canetti, *Universally Composable Security*][Canetti2020], ePrint 2000/067 (rev. Feb 11,
+  2020), Section 4, Section 6.1 (pp. 58-62, Theorem 22 and Corollaries 23-24), and
+  Section 7.1.1 (p. 74): static-corruption UC execution and hybrid composition context.
 * [O. Goldreich, *Foundations of Cryptography, Volume 2: Basic Applications*][Goldreich2004],
-  Section 7.5.2.3 (pp. 705–707).
+  Section 7.5.2.3 (pp. 705-706, Construction 7.5.10): semi-honest multi-party Boolean-circuit
+  evaluation background; Sections 7.5.3-7.5.5 (pp. 708-740; specifically Sections 7.5.3-7.5.4,
+  pp. 708-728, for the malicious model with abort via the GMW zero-knowledge compiler) treat
+  malicious multi-party security (this construction instead authenticates shares via committed
+  homomorphic correlations).
 -/
 
 public section

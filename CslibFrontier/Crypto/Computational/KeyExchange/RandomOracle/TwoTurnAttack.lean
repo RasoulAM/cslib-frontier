@@ -9,8 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.HeavyQuery
 
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.SupportTsum
@@ -19,7 +19,7 @@ import CslibFrontier.Probability.PMF.SupportTsum
 # Identical-Until-Bad Hitting Invariance and Two-Turn Heavy-Query Attack
 
 This module establishes hitting-probability invariance for random-oracle completions via
-`Cslib.ProbOracleComp.IdenticalUntilBad.of_flag` and `bad_eq`
+`Cslib.ProbOracleComp.identicalUntilBad_withLatch` and `bad_eq`
 (`Cslib.Crypto.KeyExchange.RandomOracle.eager_complete_hit_eq_of_agree_outside`), and applies it
 to prove the Layer 2 2-turn (`rounds = 2`, `speaker = ![false, true]`) key-recovery bound
 (`heavyQueryEve_twoTurn_success_ge`) and Markov-truncated `ProbOracleComp.IsQueryBounded` attack
@@ -70,53 +70,20 @@ variable {Query Digest : Type}
 private def roOverlayCache (E_base c : ROCache Query Digest) : ROCache Query Digest :=
   fun x => (c x).or (E_base x)
 
+/-- Lazy random-oracle handler over base cache `E_base`. -/
+private noncomputable def roOverlayHandler [DecidableEq Query]
+    (dist : Query → PMF Digest) (E_base : ROCache Query Digest) :
+    (q : Query) → StateT (ROCache Query Digest) PMF Digest :=
+  fun q c =>
+    match roOverlayCache E_base c q with
+    | some d => PMF.pure (d, c)
+    | none => (dist q).map fun d => (d, Function.update c q (some d))
+
 /-- Lazy random-oracle handler over base cache `E_base` latching `true` on hitting `S`. -/
-private noncomputable def roHitOverlayHandler [DecidableEq Query]
+private noncomputable abbrev roHitOverlayHandler [DecidableEq Query]
     (dist : Query → PMF Digest) (E_base : ROCache Query Digest) (S : Finset Query) :
     (q : Query) → StateT (ROCache Query Digest × Bool) PMF Digest :=
-  fun q ⟨c, hit⟩ =>
-    let hit' := hit || decide (q ∈ S)
-    match roOverlayCache E_base c q with
-    | some d => PMF.pure (d, (c, hit'))
-    | none => (dist q).map fun d =>
-        (d, (Function.update c q (some d), hit'))
-
-/-- Two overlay handlers whose base caches agree outside `S` are `ProbOracleComp.IdenticalUntilBad`
-for `FlagBad`. -/
-private theorem roHitOverlay_identicalUntilBad [DecidableEq Query]
-    (dist : Query → PMF Digest) (E₁ E₂ : ROCache Query Digest) (S : Finset Query)
-    (hagree : ∀ q, q ∉ S → E₁ q = E₂ q) :
-    ProbOracleComp.IdenticalUntilBad (roHitOverlayHandler dist E₁ S)
-      (roHitOverlayHandler dist E₂ S) OracleComp.FlagBad := by
-  have hmono (E : ROCache Query Digest) :
-      OracleComp.IsFlagMonotone (roHitOverlayHandler dist E S) := fun q c x hx => by
-    dsimp only [roHitOverlayHandler, Bool.true_or] at hx
-    cases h : roOverlayCache E c q with
-    | none =>
-      simp only [h, PMF.mem_support_map_iff] at hx
-      rcases hx with ⟨_, _, rfl⟩
-      rfl
-    | some d =>
-      simp only [h, PMF.mem_support_pure_iff] at hx
-      exact hx ▸ rfl
-  refine ProbOracleComp.IdenticalUntilBad.of_flag (hmono E₁) (hmono E₂) fun q c a c' => ?_
-  by_cases hq : q ∈ S
-  · have hzero (E : ROCache Query Digest) :
-        roHitOverlayHandler dist E S q (c, false) (a, (c', false)) = 0 := by
-      simp only [roHitOverlayHandler, hq, decide_true, Bool.or_true]
-      cases roOverlayCache E c q <;>
-        simp only [PMF.map_apply, PMF.pure_apply, Prod.mk.injEq, Bool.false_eq_true, and_false,
-          ↓reduceIte, tsum_zero]
-    exact (hzero E₁).trans (hzero E₂).symm
-  · simp only [roHitOverlayHandler, roOverlayCache, hagree q hq]
-
-/-- Lazy `RandomOracle.answer` handler tracking whether a query in `S` was made. -/
-private noncomputable def roHitLazy [DecidableEq Query]
-    (dist : Query → PMF Digest) (S : Finset Query) :
-    Query → StateT (ROCache Query Digest × Bool) PMF Digest :=
-  fun q ⟨c, hit⟩ =>
-    (Cslib.RandomOracle.answer dist q c).map
-      fun (d, c') => (d, (c', hit || decide (q ∈ S)))
+  OracleComp.withLatch (roOverlayHandler dist E_base) fun _ q _ _ => decide (q ∈ S)
 
 /-- Overlay handler maps onto lazy `RandomOracle.answer` with hitting flag. -/
 private theorem roHitOverlay_eq_hitLazy [DecidableEq Query]
@@ -124,12 +91,15 @@ private theorem roHitOverlay_eq_hitLazy [DecidableEq Query]
     (prog : ProbOracleComp (ROSpec Query Digest) α) :
     (ProbOracleComp.runWith (roHitOverlayHandler dist E_base S) prog
         (fun _ => none, false)).map (fun (_, _, hit) => hit) =
-      (ProbOracleComp.runWith (roHitLazy dist S) prog (E_base, false)).map
-        (fun (_, _, hit) => hit) := by
+      (ProbOracleComp.runWith
+        (OracleComp.withLatch (Cslib.RandomOracle.answer dist) fun _ q _ _ => decide (q ∈ S))
+        prog (E_base, false)).map (fun (_, _, hit) => hit) := by
   have hmap := ProbOracleComp.runWith_map_state (roHitOverlayHandler dist E_base S)
-    (roHitLazy dist S) (fun (c, hit) => (roOverlayCache E_base c, hit))
+    (OracleComp.withLatch (Cslib.RandomOracle.answer dist) fun _ q _ _ => decide (q ∈ S))
+    (fun (c, hit) => (roOverlayCache E_base c, hit))
     (fun q ⟨c, hit⟩ => by
-      simp only [roHitOverlayHandler, roHitLazy]
+      simp only [roHitOverlayHandler, roOverlayHandler, OracleComp.withLatch_apply,
+        PMF.monad_map_eq_map]
       cases h : roOverlayCache E_base c q with
       | some d =>
         rw [Cslib.RandomOracle.answer_of_some _ _ _ _ h]
@@ -163,52 +133,47 @@ private theorem eager_complete_hit_eq_overlay [Fintype Query] [DecidableEq Query
     (ProbOracleComp.runWith (roHitOverlayHandler dist E_base S) prog
       (fun _ => none, false)).map (fun (_, _, hit) => hit) := by
   rw [roHitOverlay_eq_hitLazy]
-  let hitEager : Query → StateT ((Query → Digest) × Bool) PMF Digest :=
-    fun q ⟨H, hit⟩ => PMF.pure (H q, (H, hit || decide (q ∈ S)))
+  let hitLazy := OracleComp.withLatch (Cslib.RandomOracle.answer dist)
+    fun _ q _ _ => decide (q ∈ S)
+  let hitEager := OracleComp.withLatch (fun q (H : Query → Digest) => PMF.pure (H q, H))
+    fun _ q _ _ => decide (q ∈ S)
   let relate : ROCache Query Digest × Bool → PMF ((Query → Digest) × Bool) :=
     fun ⟨c, hit⟩ => (Cslib.RandomOracle.complete dist c).map (·, hit)
-  have hsim := ProbOracleComp.runWith_simulation (roHitLazy dist S) hitEager relate
+  have hsim := ProbOracleComp.runWith_simulation hitLazy hitEager relate
     (fun q ⟨c, hit⟩ => by
       have h1 := congrArg (PMF.map fun (d, H) => (d, (H, hit || decide (q ∈ S))))
         (Cslib.RandomOracle.answer_complete dist c q)
-      simpa only [roHitLazy, hitEager, relate, PMF.map_bind, PMF.bind_map, PMF.map_comp,
-        PMF.monad_bind_eq_bind, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using h1)
+      simpa only [hitLazy, hitEager, OracleComp.withLatch_apply, PMF.monad_map_eq_map, relate,
+        PMF.map_bind, PMF.bind_map, PMF.map_comp, PMF.monad_bind_eq_bind, PMF.map, PMF.bind_bind,
+        PMF.pure_bind, Function.comp_def] using h1)
     prog (E_base, false)
-  have hlhs : (((ProbOracleComp.runWith (roHitLazy dist S) prog (E_base, false)).bind
+  have hlhs : (((ProbOracleComp.runWith hitLazy prog (E_base, false)).bind
       fun (a, st) => (relate st).map (a, ·)).map fun (_, _, hit) => hit) =
-      (ProbOracleComp.runWith (roHitLazy dist S) prog (E_base, false)).map
-        (fun (_, _, hit) => hit) := by
+      (ProbOracleComp.runWith hitLazy prog (E_base, false)).map (fun (_, _, hit) => hit) := by
     rw [PMF.map_bind]
     simp only [relate, PMF.map_comp, Function.comp_def]
     exact congrArg (PMF.bind _) (funext fun ⟨_, c, hit⟩ => PMF.map_const _ hit)
   have hsim' := congrArg (PMF.map fun (_, _, hit) => hit) hsim
+  change _ = (ProbOracleComp.runWith hitLazy prog (E_base, false)).map fun (_, _, hit) => hit
   rw [← hlhs, hsim']
   simp only [relate, PMF.bind_map, PMF.map_bind, Function.comp_def]
   refine congrArg (PMF.bind _) (funext fun H => ?_)
-  rw [ProbOracleComp.runLog, ProbOracleComp.eval_runState]
-  have hlog := ProbOracleComp.runWith_map_state
-    (fun q s => ProbComp.eval ((fun r => (r, s ++ [(q, r)])) <$> pure (H q))) hitEager
-    (fun log => (H, decide (∃ x ∈ roLogQueries log, x ∈ S)))
-    (fun q log => by
-      have hq_iff : (∃ x ∈ roLogQueries (log ++ [(q, H q)]), x ∈ S) ↔
-          (∃ x ∈ roLogQueries log, x ∈ S) ∨ q ∈ S := by
-        simp only [roLogQueries, List.map_append, List.map_cons, List.map_nil,
-          List.toFinset_append, List.toFinset_cons, List.toFinset_nil, insert_empty_eq,
-          mem_union, mem_singleton]
-        exact ⟨fun ⟨x, hx, hxS⟩ => hx.elim (fun h => .inl ⟨x, h, hxS⟩) (fun h => .inr (h ▸ hxS)),
-          fun h => h.elim (fun ⟨x, hx, hxS⟩ => ⟨x, .inl hx, hxS⟩) (fun hqS => ⟨q, .inr rfl, hqS⟩)⟩
-      by_cases h1 : ∃ x ∈ roLogQueries log, x ∈ S <;> by_cases h2 : q ∈ S <;>
-        simp only [hitEager, PMF.pure_map, ProbComp.eval_map, ProbComp.eval_pure, hq_iff, h1, h2,
-          or_true, or_false, decide_true, decide_false, Bool.or_true, Bool.true_or,
-          Bool.false_or])
-    prog []
-  simpa only [PMF.map_comp, Function.comp_def, roLogQueries, List.map_nil, List.toFinset_nil,
-    notMem_empty, false_and, exists_false, decide_false] using
-    congrArg (PMF.map fun (_, _, hit) => hit) hlog
+  have hlift := ProbOracleComp.runWith_map_state
+    (OracleComp.latchHandler (fun q => ProbComp.eval (pure (H q))) fun q _ => decide (q ∈ S))
+    hitEager (fun b => (H, b))
+    (fun q b => by
+      simp only [hitEager, OracleComp.latchHandler_apply, OracleComp.withLatch_apply,
+        ProbComp.eval_pure, PMF.monad_map_eq_map, PMF.pure_map])
+    prog false
+  rw [← hlift, ProbOracleComp.runWith_latchHandler_eq_eval_runLog, PMF.map_comp, PMF.map_comp]
+  refine congrArg (PMF.map · _) (funext fun ⟨_, tr⟩ => ?_)
+  refine Bool.eq_iff_iff.mpr ?_
+  rw [decide_eq_true_iff]
+  simp [Function.comp_def, roLogQueries]
 
-/-- **Hitting-Probability Invariance** (via `ProbOracleComp.IdenticalUntilBad.of_flag` / `bad_eq`):
-if base caches `E₁` and `E₂` agree outside `S`, then any oracle program `prog` hits `S` with the
-exact same probability under `complete dist E₁` and `complete dist E₂`. -/
+/-- **Hitting-Probability Invariance** (via `ProbOracleComp.identicalUntilBad_withLatch` /
+`bad_eq`): if base caches `E₁` and `E₂` agree outside `S`, then any oracle program `prog` hits `S`
+with the exact same probability under `complete dist E₁` and `complete dist E₂`. -/
 theorem eager_complete_hit_eq_of_agree_outside [Fintype Query] [DecidableEq Query]
     [Finite Digest] (dist : Query → PMF Digest) {α : Type}
     (E₁ E₂ : ROCache Query Digest) (S : Finset Query)
@@ -221,8 +186,11 @@ theorem eager_complete_hit_eq_of_agree_outside [Fintype Query] [DecidableEq Quer
       (ProbComp.eval (prog.runLog fun q => pure (H q))).map
         fun (_, tr) => decide (∃ x ∈ roLogQueries tr, x ∈ S)) true := by
   rw [eager_complete_hit_eq_overlay dist E₁ S prog, eager_complete_hit_eq_overlay dist E₂ S prog]
-  have hbad := (roHitOverlay_identicalUntilBad dist E₁ E₂ S hagree).bad_eq prog
-    (fun _ => none, false)
+  have hbad := (ProbOracleComp.identicalUntilBad_withLatch
+    (roOverlayHandler dist E₁) (roOverlayHandler dist E₂) (fun _ q _ _ => decide (q ∈ S))
+    fun q _ _ _ hq => by
+      simp only [roOverlayHandler, roOverlayCache, hagree q (decide_eq_false_iff_not.mp hq)]).bad_eq
+    prog (fun _ => none, false)
   have hconv (E : ROCache Query Digest) :
       ((ProbOracleComp.runWith (roHitOverlayHandler dist E S) prog
         (fun _ => none, false)).map fun (_, _, hit) => hit) true =

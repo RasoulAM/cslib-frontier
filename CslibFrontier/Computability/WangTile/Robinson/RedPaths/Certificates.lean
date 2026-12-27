@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WangTile.Robinson.RedPaths.Basic
+import CslibFrontier.Foundations.Data.ConfigSpace
 import Mathlib.Tactic.FinCases
 
 /-!
@@ -572,31 +573,9 @@ private def Verified (parent : Index) : Prop :=
 
 private instance (parent : Index) : Decidable (Verified parent) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _))
-private theorem verified0 : ∀ i : Fin 13, Verified ⟨0 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified1 : ∀ i : Fin 13, Verified ⟨13 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified2 : ∀ i : Fin 13, Verified ⟨26 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified3 : ∀ i : Fin 13, Verified ⟨39 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified4 : ∀ i : Fin 13, Verified ⟨52 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified5 : ∀ i : Fin 13, Verified ⟨65 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified6 : ∀ i : Fin 13, Verified ⟨78 + i.val, by omega⟩ := by
-  decide +kernel
-private theorem verified7 : ∀ i : Fin 13, Verified ⟨91 + i.val, by omega⟩ := by
-  decide +kernel
-
-private theorem verified (parent : Index) : Verified parent := by
-  have key : ∀ k : Fin 8, ∀ i : Fin 13, Verified ⟨13 * k.val + i.val, by omega⟩ := by
-    intro k
-    fin_cases k
-    exacts [verified0, verified1, verified2, verified3, verified4, verified5, verified6, verified7]
-  have e : (⟨13 * (parent.val / 13) + parent.val % 13, by omega⟩ : Index) = parent :=
-    Fin.ext (Nat.div_add_mod _ _)
-  exact e ▸ key ⟨parent.val / 13, by omega⟩ ⟨parent.val % 13, Nat.mod_lt _ (by decide)⟩
+private theorem verified (parent : Index) : Verified parent :=
+  of_decide_eq_true <| (ConfigSpace.fin 104).forall_of_all
+    (p := fun i => decide (Verified i)) (by decide +kernel) parent
 
 /-- A valid forest that reaches a port supplies a bounded red path with some parity. -/
 private theorem Forest.reaches_sound {width : Nat} {grid : Nat → Nat → Index} {f : Forest width}

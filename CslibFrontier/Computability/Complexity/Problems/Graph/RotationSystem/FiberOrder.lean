@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntervalOrder
 public import CslibFrontier.Foundations.GroupTheory.Perm.Fin
 import CslibFrontier.Foundations.GroupTheory.Perm.Doubled
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Logic.Equiv.Fin.Rotate
 
 /-!
@@ -73,18 +74,8 @@ noncomputable def ofFiberEquiv
   rotate := Equiv.ofBijective (fiberNext rank) (fiberNext_bijective rank)
   sameCycle_iff a b := by
     constructor
-    · intro h
-      obtain ⟨n, hn⟩ := h.exists_nat_pow_eq
-      have hv (k : ℕ) : ((Equiv.ofBijective (fiberNext rank)
-          (fiberNext_bijective rank) ^ k) a).vertex = a.vertex := by
-        induction k with
-        | zero => rfl
-        | succ k ih =>
-          rw [pow_succ', Equiv.Perm.mul_apply]
-          exact (vertex_fiberNext rank _).trans ih
-      have hvertex := hv n
-      rw [hn] at hvertex
-      exact hvertex.symm
+    · exact Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := Dart.vertex)
+        (vertex_fiberNext rank)
     · intro hab
       let f : Fin (Fintype.card {d : Dart G // d.vertex = a.vertex}) → Dart G :=
         fun i => ((rank a.vertex).symm i).val

@@ -14,7 +14,7 @@ import CslibFrontier.Crypto.Computational.ShamirIBS.Security.TargetGuess
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Adaptive EUF-ID-CMA security of RSA Shamir IBS
@@ -76,20 +76,6 @@ private noncomputable def idealTargetDesc {k : ℕ} {Control : Type}
       (List.replicate (B + 1) [])) tape)).run 0).map
     fun r => decide (0 < r.1.2.forkTag ∧ r.1.2.slot = targetIdx)
 
-private theorem bind_swap_noTarget {α β γ δ : Type} (μ : PMF α) (ν : PMF β) (ρ : PMF γ)
-    (f : α → α → β → PMF δ) :
-    (μ.bind fun u => μ.bind fun r => ν.bind fun c => f u r c) =
-      (ρ.bind fun _ => μ.bind fun r => ν.bind fun c => μ.bind fun u => f u r c) := by
-  pmf_swap
-
-private theorem bind_swap_target {α β γ δ ε : Type} (ρ : PMF γ) (σ : PMF δ) (μ : PMF α)
-    (ν : PMF β) (f : γ → δ → α → α → β → PMF ε) :
-    (ρ.bind fun x => μ.bind fun r => ν.bind fun c => σ.bind fun t => μ.bind fun u =>
-        f x t u r c) =
-      (ρ.bind fun x => σ.bind fun t => μ.bind fun u => μ.bind fun r => ν.bind fun c =>
-        f x t u r c) := by
-  pmf_swap
-
 private theorem decide_forkTag_slot_eq (t : ℕ) :
     (fun ((_, res), _) => decide (0 < res.forkTag ∧ res.slot = t)) =
       (fun r : (Option ℕ × ShamirForkResult) × ℕ =>
@@ -113,7 +99,9 @@ private theorem hop5to6_le_ideal_desc {k : ℕ} {Control : Type}
   have h5 := hop5_simOverwrite_eq_noTargetTyped (w := w) desc
     (List.replicate (savedCoinBudget c d keyC keyD n + 1) []) _ hbd
   rw [hm1] at h5
-  rw [h5, bind_swap_noTarget (ρ := PMF.uniformOfFintype (ZMod desc.modulus)ˣ)]
+  rw [h5]
+  rhl_swap left uVec after cVec
+  rw [← PMF.bind_const (PMF.uniformOfFintype (ZMod desc.modulus)ˣ) (PMF.bind _ _)]
   have hte : ∀ (x : (ZMod desc.modulus)ˣ) (targetIdx : ℕ)
       (uVec rVec : Fin (savedCoinBudget c d keyC keyD n + 1) → (ZMod desc.modulus)ˣ)
       (cVec : Fin (savedCoinBudget c d keyC keyD n + 1) → BitString w),
@@ -131,7 +119,8 @@ private theorem hop5to6_le_ideal_desc {k : ℕ} {Control : Type}
         List.length_replicate, PFunctor.FreeM.bind_eq_bind]
   dsimp only [idealTargetDesc]
   simp_rw [hte]
-  rw [← bind_swap_target]
+  rhl_swap right targetIdx after cVec
+  rhl_swap right uVec after targetIdx
   refine Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun x _ =>
     Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun rVec _ =>
       Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun cVec _ => ?_
@@ -191,22 +180,15 @@ private theorem hop1to6_le_idealTarget {k : ℕ} {Control : Type}
         (encRSAPublicKey desc.publicKey) tape)
   have h1 := hclose {true}
   simp only [PMF.toOuterMeasure_apply_singleton] at h1
-  have hsw : ((gen n).bind fun desc => (BitString.uniformList B).bind fun tape =>
-        idealTargetDesc machine c d keyC keyD n w desc tape) =
-      ((shamirFirstDist gen c d keyC keyD n challengeWidth).bind fun s =>
-        ((interpret OracleComp.countingUniform
-          (shamirTypedProgram (w := challengeWidth n) machine c d keyC keyD n s.desc.publicKey
-            s.zeroBanks s.tape)).run 0).map
-          fun r => decide (0 < r.1.2.forkTag ∧ r.1.2.slot = s.targetIdx)) := by
-    simp only [shamirFirstDist, idealTargetDesc, ShamirFirstState.zeroBanks, ShamirFirstState.banks,
-      pmf_norm]
-    pmf_swap
   refine h1.trans (add_le_add ?_ le_rfl)
-  rw [← hsw]
-  dsimp only [simGame]
-  exact Probability.PMF.bind_apply_le_mul_bind_apply_on_support (gen n) fun desc _ =>
-    Probability.PMF.bind_apply_le_mul_bind_apply_on_support (BitString.uniformList B) fun tape _ =>
-      hop5to6_le_ideal_desc machine c d keyC keyD n w desc tape
+  simp only [shamirFirstDist, ShamirFirstState.zeroBanks, ShamirFirstState.banks, rhl_inline]
+  rhl_swap right tape before x
+  dsimp only [simGame, B]
+  refine Probability.PMF.bind_apply_le_mul_bind_apply_on_support (gen n) fun desc _ =>
+    Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun tape _ => ?_
+  have h56 := hop5to6_le_ideal_desc machine c d keyC keyD n w desc tape
+  dsimp only [idealTargetDesc, w] at h56 ⊢
+  with_reducible exact h56
 
 /-- Concrete per-parameter adaptive `EUF-ID-CMA` security bound for RSA Shamir IBS: on any
 security parameter `n` where keys in `(gen n).support` fit within `keyC * (n + 1) ^ keyD`,

@@ -255,7 +255,7 @@ private theorem exists_field {dec : SparseDecouplingCert} {real : SparseRealizat
             x t := by
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨-, hc⟩, hR⟩, ⟨⟨⟨⟨⟨⟨hz, hlo⟩, hhi⟩, hd⟩, he⟩, hr⟩, -⟩, -⟩ := h
-  obtain ⟨D, f, e, hA, hD⟩ := ClampCert.exists_loop_of_decoupling hd he
+  obtain ⟨D, f, e, -, hA, hD⟩ := ClampCert.exists_loop_of_decoupling hd he
   set b := realOfList dec.k (ClampCert.clampColumn c real)
   set l := realOfList dec.k (ClampCert.clampRow c p q dec)
   obtain ⟨W, hWK, hW, hW₀⟩ := Cslib.ForMathlib.exists_lipschitz_resolvent

@@ -28,6 +28,8 @@ Internal infrastructure shared privately across the B-tree lookup, split, and in
   backward-shift loop `shiftLoop` (`shiftLoop_spec`), `advanceSrc` for moving between node arrays,
   within-node key scan `slotScanLoop` (`slotScanLoop_spec`), and combined node-header + key-scan
   routine `loadAndScan` (`loadAndScan_spec`).
+* The root-to-leaf descent loop `descendLoop` (`descendLoop_exit`, `descendLoop_iter`) of lookup
+  and insertion.
 -/
 
 public section
@@ -330,5 +332,23 @@ theorem not_readsWidth_shiftLoop : ¬shiftLoop.ReadsWidth := by decide
 theorem isRandFree_shiftLoop : shiftLoop.IsRandFree := by decide
 theorem not_readsWidth_loadAndScan : ¬loadAndScan.ReadsWidth := by decide
 theorem isRandFree_loadAndScan : loadAndScan.IsRandFree := by decide
+
+/-- The root-to-leaf descent loop shared by lookup and insertion: run `stp` while `rActive` is
+set (`while rZero < rActive`). -/
+@[expose] def descendLoop (stp : Code .standard 20) : Code .standard 20 := ram[
+  while rZero < rActive do [⟪stp⟫] ]
+
+/-- With `rActive = 0` the descent loop exits at once. -/
+theorem descendLoop_exit {w : ℕ} {stp : Code .standard 20} {x : Data 20}
+    (hact : x.regs rActive = 0) : ExecWithin w (descendLoop stp) x x 2 :=
+  ExecWithin.loop_exit (by simp only [Cond.holds_lt, hact, Nat.not_lt_zero, not_false_eq_true])
+
+/-- From `rActive = 1` the descent loop runs `stp` once and then the rest of the loop, for `2`
+more instructions. -/
+theorem descendLoop_iter {w T₁ T₂ : ℕ} {stp : Code .standard 20} {x y z : Data 20}
+    (hz : x.regs rZero = 0) (hact : x.regs rActive = 1) (hstep : ExecWithin w stp x y T₁)
+    (hrest : ExecWithin w (descendLoop stp) y z T₂) :
+    ExecWithin w (descendLoop stp) x z (T₁ + T₂ + 2) :=
+  hstep.loop_iter (by simp only [Cond.holds_lt, hz, hact, Nat.zero_lt_one]) hrest
 
 end Cslib.DataStructure.BTree.WordRAM

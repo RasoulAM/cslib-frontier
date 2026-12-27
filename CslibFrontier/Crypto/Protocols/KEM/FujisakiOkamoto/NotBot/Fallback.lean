@@ -10,12 +10,12 @@ module
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.NotBot.Hybrids
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
 import CslibFrontier.Languages.Probabilistic.Simulation.Log
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
@@ -79,18 +79,10 @@ private theorem pi_eq_bind_map_fbTable [DecidableEq M] [Fintype M] [Fintype CT] 
 
 /-! ### The two oracles agree until the seed is queried -/
 
-/-- Log of the message components of the `H`-queries. -/
-private def logM : ROQuery M CT → List M → List M
-  | .H x, l => x.2.1 :: l
-  | .G _, l => l
-  | .decaps _, l => l
-
-private theorem mem_logM {s : M} {l : List M} (q : ROQuery M CT) (h : s ∈ l) : s ∈ logM q l := by
-  cases q <;> simp [logM, h]
-
-private theorem length_logM (q : ROQuery M CT) (l : List M) :
-    (logM q l).length ≤ l.length + q.hCost := by
-  cases q <;> simp [logM]
+/-- Message component emitted by an `H`-query (empty for `G` and `decaps`). -/
+private def logM : ROQuery M CT → List M
+  | .H (_, m, _) => [m]
+  | .G _ | .decaps _ => []
 
 variable [DecidableEq CT]
 
@@ -118,27 +110,6 @@ private theorem eagerHandler_fbTable (S : Scheme PK SK M R CT K) (G : M → R)
     · simp [hc]
     · cases hdec : decT S.pke G pk sk c <;> simp [hc, hdec, usesFallback, fbTable]
 
-/-- The logged oracles of the two games are identical until the log contains the seed. -/
-private theorem identicalUntilBad_log (S : Scheme PK SK M R CT K) (G : M → R)
-    (H : Bool × M × CT → K) (Hfb : CT → K) (pk : PK) (sk : SK) (s : M) (cStar : CT) :
-    OracleComp.IdenticalUntilBad
-      (fun q st => (S.eagerHandler G (fbTable (S.usesFallback G pk sk cStar) s H Hfb)
-        ⟨sk, pk, s⟩ cStar q).map (·, logM q st))
-      (fun q st => (S.eagerFbHandler G H Hfb ⟨sk, pk, s⟩ cStar q).map (·, logM q st))
-      (fun st => s ∈ st) where
-  agree q st _ a st' hst' := by
-    by_cases hbad : ∃ x, q = .H x ∧ x.2.1 = s
-    · obtain ⟨x, rfl, hx⟩ := hbad
-      have hz (μ : PMF K) : (μ.map (·, logM (.H x) st)) (a, st') = 0 :=
-        (PMF.apply_eq_zero_iff _ _).mpr fun hmem =>
-          hst' (by rw [show st' = _ from snd_eq_of_mem_support_map_pair hmem]; simp [logM, hx])
-      exact (hz _).trans (hz _).symm
-    · rw [eagerHandler_fbTable S G H Hfb pk sk s cStar q fun x hq hx => hbad ⟨x, hq, hx⟩]
-  absorb_first q st hst x hx := by
-    rw [snd_eq_of_mem_support_map_pair hx]; exact mem_logM q hst
-  absorb_second q st hst x hx := by
-    rw [snd_eq_of_mem_support_map_pair hx]; exact mem_logM q hst
-
 /-! ### One run of each game -/
 
 /-- The adversary's run in `eagerIndCcaGame` once all randomness is fixed, with its
@@ -162,9 +133,9 @@ private noncomputable def runFb (S : Scheme PK SK M R CT K) (A : ROAdversary PK 
 private noncomputable def logRunFb (S : Scheme PK SK M R CT K) (A : ROAdversary PK M R CT K)
     (b : Bool) (pk : PK) (sk : SK) (G : M → R) (H : Bool × M × CT → K) (Hfb : CT → K)
     (m : M) (kRand : K) : PMF (Bool × List M) :=
-  (OracleComp.interpret (m := StateT (List M) PMF)
-    (fun q st => (S.eagerFbHandler G H Hfb ⟨sk, pk, m⟩ (encT S.pke G pk m) q).map
-      (·, logM q st))
+  (OracleComp.interpret
+    (OracleComp.traceHandler (S.eagerFbHandler G H Hfb ⟨sk, pk, m⟩ (encT S.pke G pk m))
+      fun q _ => logM q)
     (A ⟨pk, encT S.pke G pk m, if b then kRand else H (false, m, encT S.pke G pk m)⟩)).run []
 
 /-- Whether the logged run of `eagerFbGame` queries `H` at the seed `s`. -/
@@ -180,10 +151,18 @@ private theorem closeTo_runReal_runFb (S : Scheme PK SK M R CT K)
       (S.hitSeed A b pk sk s G H Hfb m kRand true) := by
   set c := encT S.pke G pk m
   set prog := A ⟨pk, c, if b then kRand else H (false, m, c)⟩
-  have h := identicalUntilBad_log S G H Hfb pk sk s c
+  have h := OracleComp.identicalUntilBad_traceHandler
+    (S.eagerHandler G (fbTable (S.usesFallback G pk sk c) s H Hfb) ⟨sk, pk, s⟩ c)
+    (S.eagerFbHandler G H Hfb ⟨sk, pk, s⟩ c) (fun q _ => logM q) (s ∈ ·) (fun h hs => h hs)
+    fun q _ hq => by
+      rw [eagerHandler_fbTable S G H Hfb pk sk s c q fun ⟨_, _, _⟩ hx hs =>
+        hq (by simpa [hx, logM] using hs.symm)]
   have hclose := (h.closeTo_run prog []).map Prod.fst
-  rw [OracleComp.map_fst_run_interpret_log, OracleComp.map_fst_run_interpret_log,
-    h.bad_eq] at hclose
+  have hdrop (o : ∀ q, PMF (ROResp R K q)) :
+      ((OracleComp.interpret (OracleComp.traceHandler o fun q _ => logM q) prog).run []).map
+        Prod.fst = OracleComp.interpret o prog :=
+    OracleComp.map_fst_run_interpret_log o (fun q l => logM q ++ l) prog []
+  rw [hdrop, hdrop, h.bad_eq] at hclose
   exact hclose.mono (le_of_eq (by rw [hitSeed, map_decide_apply_true]; rfl))
 
 /-! ### Averaging over the randomness -/
@@ -230,11 +209,8 @@ private theorem expect_hitSeed_le [Fintype M] [Finite R] [Fintype CT] [Finite K]
   rw [PMF.bind_comm (ProbComp.eval S.sampleMsg)]
   refine Probability.PMF.bind_apply_le_on_support _ fun x hx => ?_
   have hlen : x.2.length ≤ qH := by
-    simpa using (hq _).2.measure_le _ List.length
-      (fun q st res st' hmem => by
-        rw [show st' = logM q st from snd_eq_of_mem_support_map_pair hmem]
-        exact length_logM q st)
-      hx
+    simpa using OracleComp.length_le_of_mem_support_traceHandler (hq _).2 _ (fun q _ => logM q)
+      (fun q _ => by cases q <;> simp [logM]) hx
   have hμ : ∀ s, ((ProbComp.eval S.sampleMsg).map id) s ≤ p := fun s => by
     rw [PMF.map_id]; exact hp s
   calc ((ProbComp.eval S.sampleMsg).map fun s => decide (s ∈ x.2)) true

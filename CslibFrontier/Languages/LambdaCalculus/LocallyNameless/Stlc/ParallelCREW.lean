@@ -18,7 +18,7 @@ import CslibFrontier.Foundations.Data.Nat.Log
 
 Constructor publication and component labeling both scatter minima by
 sorting pairs of targets and candidates. The two sorts reuse the same
-workspace. The supplied program may overwrite the input.
+workspace. The original source rows remain available.
 The bounds cover execution on validated, scope-resolved rows. They exclude
 parsing, validation, scope resolution, program generation and storage, and
 expansion of the result graph into trees.
@@ -171,5 +171,12 @@ theorem crewWidth (n : ℕ) :
       rw [crewComponentLimit, labelingLimit, labelingLimitWithin_space]
       exact max_le (by omega) scatter
     exact ⟨used.1.trans span, used.2.2.trans (max_le (by omega) (max_le components desc))⟩
+
+/-- Scratch storage lies after the fixed source and compiler columns. -/
+theorem crewSolver_scratch (fit : crewWorkspaceWords n ≤ M)
+    (width : crewWordBound n M ≤ 2 ^ w) {a : Fin M}
+    (h : a ∈ (crewSolver fit width).kernels.scratch) : tableBase n ≤ a.val := by
+  dsimp only [crewSolver, crewKernels] at h
+  exact RoundLayout.crewKernels_scratch _ _ _ _ _ _ h
 
 end Cslib.LambdaCalculus.LocallyNameless.Stlc.IndexedTypeGraph

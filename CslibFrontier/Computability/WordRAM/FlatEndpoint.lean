@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.WordRAM.Compile
-public import CslibFrontier.Computability.WordRAM.Width
+-- ExactTriangle clients use Code.readsWidth_rename through this re-export.
+public import CslibFrontier.Computability.WordRAM.Width -- shake: keep
 
 /-!
 # Flat-program endpoints and wide-width prefix envelopes
@@ -68,9 +69,7 @@ theorem ExecWithin.to_program {B : Basis} {r W T : ℕ} {c : Code B r} {x y : Da
     ∃ n ≤ T, Runs W (c.program out) ⟨0, x⟩ ⟨c.size, y⟩ n ∧
       Executes W (c.program out) ⟨0, x⟩ (y.regs out) (n + 1) := by
   obtain ⟨n, hn, hex⟩ := he
-  refine ⟨n, hn, ?_, hex.executes out⟩
-  simpa only [Nat.zero_add] using
-    hex.runs (pc := 0) (p := c.program out) (Program.Contains.self _).append_left
+  exact ⟨n, hn, hex.runs_program out, hex.executes out⟩
 
 /-- Lift an initialized bounded structured execution at an admitted input width to flat `Runs`,
 halting `Executes`, and word-bounded final data. -/

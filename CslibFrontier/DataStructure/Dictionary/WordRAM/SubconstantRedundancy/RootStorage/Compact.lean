@@ -31,7 +31,8 @@ level-1 B+-tree slice insertion preservation and the lazy compaction pass:
   that resets the target root B+-tree slice when `readRootInsCount fe mem u₁ ≥ 2 * fe.tableCap1`,
   re-inserts all `count` active keys `(readRootKey fe mem u₁ idx, idx)`, and sets `insCount` to
   `count`.
-* `RootStorage.rootCompactIfFull_framedTriple` and `RootStorage.realizes_rootCompactIfFullGen`:
+* `RootStorage.rootCompactIfFull_framedTriple` and
+  `RootStorage.realizesBounded_rootCompactIfFullGen`:
   worst-case cost `2362 * fe.tableCap1 + 16` and amortized potential bound
   `memoryCost prog s + 2500 * ∑ u, insCount' u ≤ 2500 * ∑ u, insCount u + 4`.
 
@@ -52,8 +53,8 @@ level-1 B+-tree slice insertion preservation and the lazy compaction pass:
   slice invariant preservation across `btreeInsert` and bundled canonical-slice insertion readiness.
 * `RootStorage.rootMapPrefix_succ_of_none`, `RootStorage.sum_insCount_update`: one-slot prefix-map
   extension and single-root `readRootInsCount` sum-update identity shared with `RootStorage.Insert`.
-* `RootStorage.rootCompactIfFull_framedTriple`, `RootStorage.realizes_rootCompactIfFullGen`:
-  `Memory.FramedTriple` (worst-case and amortized potential bound) and `Realizes .exact`
+* `RootStorage.rootCompactIfFull_framedTriple`, `RootStorage.realizesBounded_rootCompactIfFullGen`:
+  `Memory.FramedTriple` (worst-case and amortized potential bound) and `RealizesBounded .exact`
   certificates for `rootCompactIfFullGenProg`.
 
 ## References
@@ -212,9 +213,11 @@ private def RootCompactStepPre (w : ℕ) : (RootForestEnv × ℕ) × ℕ → Mem
       RootForestEnvValid w totalBits V fe s ∧ u₁ < fe.numRoots ∧ idx < fe.tableCap1 ∧
       BTreeInsertPre w (rootSliceEnv fe u₁, (readRootKey fe s.mem u₁ idx, idx)) s
 
-private theorem realizes_rootCompactStepGen :
-    Realizes .exact rootCompactStepGenProg encode encode RootCompactStepPre (fun _ _ => 0) := by
-  realize [realizes_mkRootSliceEnvGen, realizes_readBitsAtGen, realizes_btreeInsertGen]
+private theorem realizesBounded_rootCompactStepGen :
+    RealizesBounded .exact rootCompactStepGenProg encode encode
+      RootCompactStepPre (fun _ _ => 0) := by
+  realize [realizesBounded_mkRootSliceEnvGen, realizesBounded_readBitsAtGen,
+    realizesBounded_btreeInsertGen]
   all_goals
     rcases d with ⟨⟨fe, u₁⟩, idx⟩
     obtain ⟨totalBits, V, hv, hu, hidx, hbi_pre⟩ := h
@@ -549,19 +552,21 @@ private theorem rootCompactElse_setup {U V n R p_min q_min p_max q_max w totalBi
     hv3, hrc2, hc_tc, hc_p, hwf4, hfr4.trans (hfr3.trans hfr2), hb.1, hb.2.1, hb.2.2.1, hb.2.2.2.1,
     hb.2.2.2.2.1, hb.2.2.2.2.2.1, hb.2.2.2.2.2.2.1, hb.2.2.2.2.2.2.2⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `rootCompactIfFullGenProg`. -/
-theorem realizes_rootCompactIfFullGen :
-    Realizes .exact rootCompactIfFullGenProg encode encode RootCompactIfFullPre (fun _ _ => 0) := by
-  have hlp : Realizes .exact (fun (env, n) => forRangeProg rootCompactStepGenProg env n)
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`rootCompactIfFullGenProg`. -/
+theorem realizesBounded_rootCompactIfFullGen :
+    RealizesBounded .exact rootCompactIfFullGenProg encode encode
+      RootCompactIfFullPre (fun _ _ => 0) := by
+  have hlp : RealizesBounded .exact (fun (env, n) => forRangeProg rootCompactStepGenProg env n)
       encode encode (fun w (env, n) s =>
         forRangeSafe rootCompactStepGenProg RootCompactStepPre w env n s) (fun _ _ => 0) :=
-    realizes_forRangeProg realizes_rootCompactStepGen fun ⟨(fe, u₁), idx⟩ s => by
+    realizesBounded_forRangeProg realizesBounded_rootCompactStepGen fun ⟨(fe, u₁), idx⟩ s => by
       dsimp only [rootCompactStepGenProg]
       rw [mkRootSliceEnvGenProg_eq, pure_bind, memoryCost_bind', memoryCost_readBitsAtGenProg,
         clientState_readBitsAtGenProg]
       omega
-  realize [realizes_readRootHdrGen, realizes_mkRootSliceEnvGen, realizes_btreeResetGen,
-    hlp, realizes_writeRootHdrGen]
+  realize [realizesBounded_readRootHdrGen, realizesBounded_mkRootSliceEnvGen,
+    realizesBounded_btreeResetGen, hlp, realizesBounded_writeRootHdrGen]
   all_goals
     rcases d with ⟨fe, u₁⟩
     obtain ⟨U, V, n, R, p_min, q_min, p_max, q_max, totalBits, vals, hreg, hv, hcore, hu⟩ := h

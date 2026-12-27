@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
 public import CslibFrontier.Crypto.Primitives.ByteString.Xor
 public import CslibFrontier.Crypto.Primitives.Hash.HMAC
 public import CslibFrontier.Crypto.Primitives.KDF.HKDF
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Foundations.Data.Nat.CeilDiv
 
 /-!
@@ -177,6 +178,7 @@ and defensive counterexamples live in the companion modules under
 namespace Cslib.Crypto.Protocols.SFrame
 
 open Cslib.Crypto Cslib.Crypto.HKDF Cslib.Crypto.HMAC Cslib.Crypto.AES
+open scoped Cslib.Crypto.Format
 
 /-! ## 1. RFC 9605 Cipher Suites (Section 4.5, Table 1, and Section 8.1, Table 2) -/
 
@@ -513,11 +515,8 @@ private theorem parseExtendedField_eq_some {len : ℕ} {bs rest : List Byte} {v 
       omega
     have hcl : compactByteLen (os2ip (b₀ :: tl)) = len :=
       compactByteLen_eq_of_bounds hlen1 hlen8 hlo hhi
-    have hnat : (natToFixedBytesBE len (os2ip (b₀ :: tl))).toList = b₀ :: tl := by
-      have h1 := i2osp_eq_natToFixedBytesBE hhi
-      have h2 := i2osp_os2ip (b₀ :: tl)
-      rw [hlen_f] at h2
-      exact Option.some.inj (h1.symm.trans h2)
+    have hnat : (natToFixedBytesBE len (os2ip (b₀ :: tl))).toList = b₀ :: tl :=
+      (i2osp_eq_some_iff.mp (hlen_f ▸ i2osp_os2ip (b₀ :: tl))).2.symm
     refine ⟨hcond.2, h64, hcl, ?_⟩
     rw [hnat, ← htake, List.take_append_drop]
 
@@ -754,52 +753,30 @@ def sframeRatchetLabel : List Byte :=
 /-- `sframeKeyLabel suite kid` succeeds if and only if `kid < 2 ^ 64`. -/
 @[simp, scoped grind =] theorem sframeKeyLabel_isSome_iff (suite : CipherSuite) (kid : ℕ) :
     (sframeKeyLabel suite kid).isSome ↔ kid < 2 ^ 64 := by
-  have hs : (i2osp 2 suite.suiteId).isSome := i2osp_isSome_iff.mpr (suite.suiteId_lt)
-  obtain ⟨sb, hsb⟩ := Option.isSome_iff_exists.mp hs
-  simp only [sframeKeyLabel, Option.bind_eq_bind, Option.pure_def]
-  cases hk : i2osp 8 kid with
-  | none =>
-    have hge : 256 ^ 8 ≤ kid := i2osp_eq_none_iff.mp hk
-    simp only [Option.bind_none, Option.isSome_none, Bool.false_eq_true, false_iff]
-    omega
-  | some kb =>
-    have hlt : kid < 256 ^ 8 := i2osp_isSome_iff.mp (by simp [hk])
-    simp only [Option.bind_some, hsb, Option.isSome_some, true_iff]
-    omega
+  simp [sframeKeyLabel, Option.isSome_iff_exists, Option.bind_eq_some_iff, i2osp_eq_some_iff,
+    suite.suiteId_lt]
 
 /-- `sframeSaltLabel suite kid` succeeds if and only if `kid < 2 ^ 64`. -/
 @[simp, scoped grind =] theorem sframeSaltLabel_isSome_iff (suite : CipherSuite) (kid : ℕ) :
     (sframeSaltLabel suite kid).isSome ↔ kid < 2 ^ 64 := by
-  have hs : (i2osp 2 suite.suiteId).isSome := i2osp_isSome_iff.mpr (suite.suiteId_lt)
-  obtain ⟨sb, hsb⟩ := Option.isSome_iff_exists.mp hs
-  simp only [sframeSaltLabel, Option.bind_eq_bind, Option.pure_def]
-  cases hk : i2osp 8 kid with
-  | none =>
-    have hge : 256 ^ 8 ≤ kid := i2osp_eq_none_iff.mp hk
-    simp only [Option.bind_none, Option.isSome_none, Bool.false_eq_true, false_iff]
-    omega
-  | some kb =>
-    have hlt : kid < 256 ^ 8 := i2osp_isSome_iff.mp (by simp [hk])
-    simp only [Option.bind_some, hsb, Option.isSome_some, true_iff]
-    omega
+  simp [sframeSaltLabel, Option.isSome_iff_exists, Option.bind_eq_some_iff, i2osp_eq_some_iff,
+    suite.suiteId_lt]
 
 /-- Every `sframeKeyLabel` has exact byte length `32` (`22 + 8 + 2`). -/
 theorem length_sframeKeyLabel {suite : CipherSuite} {kid : ℕ} {lbl : List Byte}
     (h : sframeKeyLabel suite kid = some lbl) : lbl.length = 32 := by
   simp only [sframeKeyLabel, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq] at h
-  rcases h with ⟨kb, hkb, sb, hsb, rfl⟩
-  simp only [List.length_append, i2osp_length hkb, i2osp_length hsb]
-  decide
+    i2osp_eq_some_iff, Option.some.injEq] at h
+  rcases h with ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩
+  simp [FixedBytes.length_toList, asciiBytes]
 
 /-- Every `sframeSaltLabel` has exact byte length `33` (`23 + 8 + 2`). -/
 theorem length_sframeSaltLabel {suite : CipherSuite} {kid : ℕ} {lbl : List Byte}
     (h : sframeSaltLabel suite kid = some lbl) : lbl.length = 33 := by
   simp only [sframeSaltLabel, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq] at h
-  rcases h with ⟨kb, hkb, sb, hsb, rfl⟩
-  simp only [List.length_append, i2osp_length hkb, i2osp_length hsb]
-  decide
+    i2osp_eq_some_iff, Option.some.injEq] at h
+  rcases h with ⟨_, ⟨_, rfl⟩, _, ⟨_, rfl⟩, rfl⟩
+  simp [FixedBytes.length_toList, asciiBytes]
 
 /-- `sframeRatchetLabel` has exact byte length `18`. -/
 @[simp, scoped grind =] theorem length_sframeRatchetLabel : sframeRatchetLabel.length = 18 := rfl
@@ -830,31 +807,31 @@ theorem sframeSaltLabel_ne_sframeRatchetLabel {s : CipherSuite} {k : ℕ} {l : L
   rw [heq, length_sframeRatchetLabel] at hl
   omega
 
+private theorem sframeLabel_injective {pfx l : List Byte} {s₁ s₂ : CipherSuite} {k₁ k₂ : ℕ}
+    (h₁ : (i2osp 8 k₁).bind (fun kb => (i2osp 2 s₁.suiteId).bind fun sb =>
+      some (pfx ++ kb ++ sb)) = some l)
+    (h₂ : (i2osp 8 k₂).bind (fun kb => (i2osp 2 s₂.suiteId).bind fun sb =>
+      some (pfx ++ kb ++ sb)) = some l) : s₁ = s₂ ∧ k₁ = k₂ := by
+  simp only [Option.bind_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq] at h₁ h₂
+  rcases h₁ with ⟨_, ⟨hk₁, rfl⟩, _, ⟨hs₁, rfl⟩, rfl⟩
+  rcases h₂ with ⟨_, ⟨hk₂, rfl⟩, _, ⟨hs₂, rfl⟩, heq⟩
+  have h := (Format.const pfx ▸⧺ Format.u64 ⧺ Format.u16).encode_injective
+    (a₁ := (⟨k₁, hk₁⟩, ⟨s₁.suiteId, hs₁⟩)) (a₂ := (⟨k₂, hk₂⟩, ⟨s₂.suiteId, hs₂⟩))
+    (by simpa [List.append_assoc] using heq.symm)
+  exact ⟨CipherSuite.suiteId_injective (congrArg (Fin.val ∘ Prod.snd) h),
+    congrArg (Fin.val ∘ Prod.fst) h⟩
+
 /-- `sframeKeyLabel` uniquely binds both `suite` and `kid`. -/
 theorem sframeKeyLabel_injective {s₁ s₂ : CipherSuite} {k₁ k₂ : ℕ} {l : List Byte}
     (h₁ : sframeKeyLabel s₁ k₁ = some l) (h₂ : sframeKeyLabel s₂ k₂ = some l) :
-    s₁ = s₂ ∧ k₁ = k₂ := by
-  simp only [sframeKeyLabel, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq] at h₁ h₂
-  rcases h₁ with ⟨kb₁, hkb₁, sb₁, hsb₁, rfl⟩
-  rcases h₂ with ⟨kb₂, hkb₂, sb₂, hsb₂, heq⟩
-  simp only [List.append_assoc, List.append_cancel_left_eq] at heq
-  obtain ⟨hk, hsb⟩ := i2osp_append_inj hkb₁ hkb₂ heq.symm
-  have hs : s₁.suiteId = s₂.suiteId := i2osp_injective hsb₁ (hsb ▸ hsb₂)
-  exact ⟨CipherSuite.suiteId_injective hs, hk⟩
+    s₁ = s₂ ∧ k₁ = k₂ :=
+  sframeLabel_injective h₁ h₂
 
 /-- `sframeSaltLabel` uniquely binds both `suite` and `kid`. -/
 theorem sframeSaltLabel_injective {s₁ s₂ : CipherSuite} {k₁ k₂ : ℕ} {l : List Byte}
     (h₁ : sframeSaltLabel s₁ k₁ = some l) (h₂ : sframeSaltLabel s₂ k₂ = some l) :
-    s₁ = s₂ ∧ k₁ = k₂ := by
-  simp only [sframeSaltLabel, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq] at h₁ h₂
-  rcases h₁ with ⟨kb₁, hkb₁, sb₁, hsb₁, rfl⟩
-  rcases h₂ with ⟨kb₂, hkb₂, sb₂, hsb₂, heq⟩
-  simp only [List.append_assoc, List.append_cancel_left_eq] at heq
-  obtain ⟨hk, hsb⟩ := i2osp_append_inj hkb₁ hkb₂ heq.symm
-  have hs : s₁.suiteId = s₂.suiteId := i2osp_injective hsb₁ (hsb ▸ hsb₂)
-  exact ⟨CipherSuite.suiteId_injective hs, hk⟩
+    s₁ = s₂ ∧ k₁ = k₂ :=
+  sframeLabel_injective h₁ h₂
 
 /-- Suite-dispatched RFC 5869 `HKDF-Extract` (`SHA-256` or `SHA-512`). -/
 def suiteHkdfExtract (suite : CipherSuite) (salt ikm : List Byte) : List Byte :=
@@ -985,17 +962,14 @@ theorem deriveNonce_injective {nonceLen : ℕ} {salt nonce : List Byte} {ctr₁ 
     (h₂ : deriveNonce nonceLen salt ctr₂ = some nonce) : ctr₁ = ctr₂ := by
   unfold deriveNonce at h₁ h₂
   split_ifs at h₁ with hsalt
-  simp only [hsalt, ↓reduceIte] at h₂
-  obtain ⟨c₁, hc₁, rfl⟩ := Option.map_eq_some_iff.mp h₁
-  obtain ⟨c₂, hc₂, heq⟩ := Option.map_eq_some_iff.mp h₂
-  have hlen₁ : c₁.length = nonceLen := i2osp_length hc₁
-  have hlen₂ : c₂.length = nonceLen := i2osp_length hc₂
-  have hcancel : c₁ = c₂ := by
-    have := congrArg (xorBytes salt) heq
-    rw [xorBytes_cancel_left (by omega), xorBytes_cancel_left (by omega)] at this
-    exact this.symm
-  subst hcancel
-  exact i2osp_injective hc₁ hc₂
+  simp only [hsalt, ↓reduceIte, Option.map_eq_some_iff, i2osp_eq_some_iff] at h₁ h₂
+  rcases h₁ with ⟨_, ⟨hc₁, rfl⟩, rfl⟩
+  rcases h₂ with ⟨_, ⟨hc₂, rfl⟩, heq⟩
+  have hcancel := congrArg (xorBytes salt) heq
+  rw [xorBytes_cancel_left (by simp [hsalt]), xorBytes_cancel_left (by simp [hsalt])] at hcancel
+  exact congrArg Fin.val ((Format.uint nonceLen).encode_injective
+    (a₁ := ⟨ctr₁, hc₁.trans_eq (Nat.pow_mul 2 8 nonceLen).symm⟩)
+    (a₂ := ⟨ctr₂, hc₂.trans_eq (Nat.pow_mul 2 8 nonceLen).symm⟩) hcancel.symm)
 
 /-- **Unambiguous AAD framing**: because RFC 9605 headers are prefix-free, `frameAAD` uniquely
 determines both the valid header `(KID, CTR)` and the application `metadata`. -/
@@ -1055,20 +1029,12 @@ theorem aes128CtrBlock_injective {nonce₁ nonce₂ : List Byte} {i₁ i₂ : �
     (heq : natToFixedBytesBE 16 (os2ip nonce₁ * 2 ^ 32 + i₁) =
       natToFixedBytesBE 16 (os2ip nonce₂ * 2 ^ 32 + i₂)) :
     nonce₁ = nonce₂ ∧ i₁ = i₂ := by
-  have hpow : 256 ^ 12 * 2 ^ 32 = 256 ^ 16 := by decide
-  have hbound : ∀ (n : List Byte) (i : ℕ), n.length = 12 → i < 2 ^ 32 →
-      os2ip n * 2 ^ 32 + i < 256 ^ 16 := by
-    intro n i hn hi
-    have hlt : os2ip n < 256 ^ 12 := by simpa only [hn] using os2ip_lt_pow n
-    have hm : (os2ip n + 1) * 2 ^ 32 ≤ 256 ^ 12 * 2 ^ 32 := Nat.mul_le_mul_right _ hlt
-    rw [Nat.add_mul, Nat.one_mul, hpow] at hm
-    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi _) hm
-  have hos := congrArg (fun fb => os2ip fb.toList) heq
-  rw [os2ip_natToFixedBytesBE, os2ip_natToFixedBytesBE,
-    Nat.mod_eq_of_lt (hbound nonce₁ i₁ hn₁ hi₁),
-    Nat.mod_eq_of_lt (hbound nonce₂ i₂ hn₂ hi₂)] at hos
-  have hni : os2ip nonce₁ = os2ip nonce₂ ∧ i₁ = i₂ := by omega
-  exact ⟨os2ip_injective_of_length_eq (hn₁.trans hn₂.symm) hni.1, hni.2⟩
+  have h₁ : os2ip nonce₁ < 256 ^ 12 := hn₁ ▸ os2ip_lt_pow nonce₁
+  have h₂ : os2ip nonce₂ < 256 ^ 12 := hn₂ ▸ os2ip_lt_pow nonce₂
+  have hos : os2ip nonce₁ * 2 ^ 32 + i₁ = os2ip nonce₂ * 2 ^ 32 + i₂ :=
+    congrArg Fin.val ((Format.uint 16).encode_injective
+      (a₁ := ⟨_, by omega⟩) (a₂ := ⟨_, by omega⟩) (congrArg FixedBytes.toList heq))
+  exact ⟨os2ip_injective_of_length_eq (hn₁.trans hn₂.symm) (by omega), by omega⟩
 
 /-- Low-level total RFC 9605 Section 4.5.1 AES-128-CTR encryption/decryption (involutive byte-wise
 XOR with `aes128CtrKeystream`). Callers must enforce `nonce.length = 12` and `data.length ≤ 2 ^ 36`
@@ -1176,29 +1142,14 @@ theorem ctrHmacEncrypt_isSome_iff (tagLen : ℕ) (key nonce aad pt : List Byte) 
   unfold ctrHmacEncrypt
   split_ifs with hkey hpar
   · simp only [Option.isSome_map, computeCtrHmacTag, ctrHmacAuthData, Option.bind_eq_bind,
-      Option.pure_def, hkey, hpar.1, hpar.2.1, hpar.2.2.1, hpar.2.2.2, true_and]
-    have hct : (aes128CtrCrypt (fun i => (deriveCtrHmacSubkeys key).1.getD i.val 0) nonce pt).length
-        < 256 ^ 8 := by
-      simp only [length_aes128CtrCrypt]
-      omega
-    have ht : tagLen < 256 ^ 8 := by omega
-    obtain ⟨cb, hcb⟩ := Option.isSome_iff_exists.mp (i2osp_isSome_iff.mpr hct)
-    obtain ⟨tb, htb⟩ := Option.isSome_iff_exists.mp (i2osp_isSome_iff.mpr ht)
-    cases ha : i2osp 8 aad.length with
-    | none =>
-      have hge : 256 ^ 8 ≤ aad.length := i2osp_eq_none_iff.mp ha
-      simp only [Option.bind_none, Option.isSome_none, Bool.false_eq_true, false_iff]
-      omega
-    | some ab =>
-      have hlt : aad.length < 256 ^ 8 := i2osp_isSome_iff.mp (by simp only [ha, Option.isSome_some])
-      simp only [Option.bind_some, hcb, htb, Option.isSome_some, true_iff]
-      omega
+      Option.pure_def, Option.isSome_iff_exists, Option.bind_eq_some_iff, i2osp_eq_some_iff,
+      Option.some.injEq, length_aes128CtrCrypt, and_assoc, exists_and_left, exists_eq_left,
+      exists_eq', and_true]
+    omega
   · simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
-    intro h
-    exact hpar ⟨h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩
+    omega
   · simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
-    intro h
-    exact hkey h.1
+    omega
 
 /-- `ctrHmacEncrypt` returns `none` whenever `2 ^ 36 < pt.length`, preventing 32-bit AES-CTR
 block-counter carry into the 96-bit nonce and wraparound modulo `2 ^ 128`. -/

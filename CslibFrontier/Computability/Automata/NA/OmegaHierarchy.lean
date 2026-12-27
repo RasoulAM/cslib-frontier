@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Data.OmegaSequence.Cycle
 public import Cslib.Computability.Automata.DA.Basic
 public import Cslib.Computability.Automata.DA.ToNA
 public import Cslib.Computability.Automata.NA.Basic
@@ -17,6 +18,7 @@ public import Mathlib.Data.Finset.Basic
 public import Mathlib.Data.Fintype.Basic
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Computability.Automata.NA.Map
+import CslibFrontier.Foundations.Semantics.LTS.Temporal
 
 /-!
 # Nondeterministic ω-Automata Acceptance Hierarchy, Co-Büchi Separation, and Lasso Emptiness
@@ -58,14 +60,6 @@ public section
 open Filter Set Finset
 
 namespace Cslib.ωSequence
-
-/-- Infinite periodic repetition `v^ω` of a nonempty finite word `v`. -/
-@[expose] def cycle {α : Type*} (v : List α) (hv : v ≠ []) : ωSequence α :=
-  ⟨fun i => v[i % v.length]'(Nat.mod_lt i (List.length_pos_iff.mpr hv))⟩
-
-/-- Indexing into `ωSequence.cycle v hv` reduces modulo `v.length`. -/
-@[simp] theorem get_cycle {α : Type*} (v : List α) (hv : v ≠ []) (i : ℕ) :
-    cycle v hv i = v[i % v.length]'(Nat.mod_lt i (List.length_pos_iff.mpr hv)) := rfl
 
 /-- Over a finite type, an ω-sequence visits `F` infinitely often iff `ss.infOcc ∩ F` is
 nonempty. -/
@@ -454,26 +448,18 @@ private theorem lasso_mem_of_mTr {State Symbol : Type*} (A : Buchi State Symbol)
     {u v : List Symbol} (hv : v ≠ []) (hu : A.MTr q₀ u qf) (hvMTr : A.MTr qf v qf) :
     u ++ω ωSequence.cycle v hv ∈ language A := by
   obtain ⟨sV, hV⟩ := LTS.Execution.of_mTr hvMTr
-  have hvpos : 0 < v.length := List.length_pos_iff.mpr hv
-  let rv : ωSequence State :=
-    ⟨fun k => sV[k % v.length]'(by have := hV.length; have := Nat.mod_lt k hvpos; omega)⟩
-  have hrv : A.OmegaExecution rv (ωSequence.cycle v hv) := fun k => by
-    have hd : k % v.length < v.length := Nat.mod_lt k hvpos
-    have htr := hV.trans (k % v.length) hd
-    have hnext : rv (k + 1) = sV[k % v.length + 1]'(by have := hV.length; omega) := by
-      simp only [rv, ωSequence.get_fun, show (k + 1) % v.length = (k % v.length + 1) % v.length by
-        rw [Nat.add_mod (k % v.length), Nat.mod_mod, ← Nat.add_mod]]
-      by_cases h1 : k % v.length + 1 < v.length
-      · simp only [Nat.mod_eq_of_lt h1]
-      · have heq : k % v.length + 1 = v.length := by omega
-        simp only [heq, Nat.mod_self, hV.start, hV.last']
-    simpa only [rv, ωSequence.get_fun, ωSequence.get_cycle, hnext] using htr
-  obtain ⟨r, hrexec, hr0, -, hrdrop⟩ := hrv.append hu hV.start
-  refine ⟨r, ⟨hr0 ▸ hq₀, hrexec⟩, frequently_atTop.mpr fun N =>
-    ⟨u.length + N * v.length, by have := Nat.le_mul_of_pos_right N hvpos; omega, ?_⟩⟩
-  have h1 : r (u.length + N * v.length) = rv (N * v.length) := by
-    rw [← hrdrop, ωSequence.get_drop]
-  simpa only [h1, rv, ωSequence.get_fun, Nat.mul_mod_left, hV.start] using hqf
+  have hpos : 0 < sV.dropLast.length := by
+    simpa [hV.length] using List.length_pos_iff.mpr hv
+  have h0 : sV.dropLast[0]'hpos = qf := by simpa using hV.start
+  obtain ⟨r, hrexec, hr0, -, hrdrop⟩ :=
+    (LTS.OmegaExecution.cycle hv hV).append hu (by simpa using h0)
+  refine ⟨r, ⟨hr0 ▸ hq₀, hrexec⟩, frequently_atTop.mpr fun N => ?_⟩
+  obtain ⟨j, hj, hjeq⟩ :=
+    ωSequence.exists_ge_cycle_eq sV.dropLast (List.length_pos_iff.mp hpos) hpos N
+  refine ⟨u.length + j, by omega, ?_⟩
+  have h1 : r (u.length + j) = qf := by
+    rw [← ωSequence.get_drop, hrdrop, hjeq, h0]
+  exact h1.symm ▸ hqf
 
 private theorem exists_lasso_mTr_of_nonempty {State Symbol : Type*} [Fintype State]
     (A : Buchi State Symbol) (h : (language A).toSet.Nonempty) :
@@ -715,38 +701,29 @@ theorem coBuchi_strict_separation :
         ∃ a b : Fin (m + 1), a.val < b.val ∧ ss (base + a.val) = ss (base + b.val) :=
       (lt_or_gt_of_ne (Fin.val_ne_of_ne hij)).elim (⟨i, j, ·, hfeq⟩) (⟨j, i, ·, hfeq.symm⟩)
     let p : ℕ := base + a.val
-    let L : ℕ := b.val - a.val
-    let rv : ωSequence State := ⟨fun k => ss (p + k % L)⟩
-    have hrv : C.OmegaExecution rv (ωSequence.const false) := fun k => by
-      have hd : k % L < L := Nat.mod_lt k (by omega)
-      have hw : w (p + k % L) = false := by
-        simp only [w, ωSequence.get_fun]
-        refine decide_eq_false ?_
-        rw [show p + k % L = N * (m + 1) + (a.val + k % L + 1) by omega,
-          Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt (by omega)]
-        omega
-      have hnext : rv (k + 1) = ss (p + k % L + 1) := by
-        simp only [rv, ωSequence.get_fun, show (k + 1) % L = (k % L + 1) % L by
-          rw [Nat.add_mod (k % L), Nat.mod_mod, ← Nat.add_mod]]
-        by_cases h1 : k % L + 1 < L
-        · simp only [Nat.mod_eq_of_lt h1, Nat.add_assoc]
-        · rw [show k % L + 1 = L by omega, Nat.mod_self, Nat.add_zero,
-            show p + k % L + 1 = base + b.val by omega, ← hreq]
-      simpa only [rv, ωSequence.get_fun, ωSequence.get_const, hnext, hw] using
-        hrun.trans (p + k % L)
-    obtain ⟨r', hr'exec, hr'0, -, hr'drop⟩ := hrv.append (hrun.trans.extract_mTr (Nat.zero_le p))
-      (by simp only [rv, ωSequence.get_fun, Nat.zero_mod, Nat.add_zero])
-    have hr'_in : w.extract 0 p ++ω ωSequence.const false ∈ language C :=
+    let q : ℕ := base + b.val
+    have hv : w.extract p q ≠ [] := mt ωSequence.extract_eq_nil_iff.mp (by omega)
+    have hex : C.Execution (ss p) (w.extract p q) (ss p) (ss.extract p (q + 1)) :=
+      hreq.symm ▸ hrun.trans.extract_execution (show p ≤ q by omega)
+    obtain ⟨r', hr'exec, hr'0, -, hr'drop⟩ :=
+      (LTS.OmegaExecution.cycle hv hex).append (hrun.trans.extract_mTr (Nat.zero_le p))
+        (by simpa using hex.start)
+    have hr'_in : w.extract 0 p ++ω ωSequence.cycle (w.extract p q) hv ∈ language C :=
       ⟨r', ⟨hr'0 ▸ hrun.start, hr'exec⟩, eventually_atTop.mpr ⟨p, fun k hk => by
-        have h1 : r' k = rv (k - p) := by
-          simpa only [ωSequence.get_drop, ωSequence.length_extract, Nat.sub_zero,
-            show p + (k - p) = k by omega] using congrArg (· (k - p)) hr'drop
+        have h1 := congrArg (· (k - p)) hr'drop
+        simp only [ωSequence.get_drop, ωSequence.length_extract, Nat.sub_zero,
+          show p + (k - p) = k by omega, ωSequence.get_cycle, List.getElem_dropLast,
+          List.length_dropLast] at h1
+        rw [ωSequence.get_extract (lt_of_lt_of_le (Nat.mod_lt _ (by omega)) (by omega))] at h1
         have := Nat.le_mul_of_pos_right N (show 0 < m + 1 by omega)
-        exact h1 ▸ hsafe (p + (k - p) % L) (by omega)⟩⟩
+        exact h1 ▸ hsafe _ (by omega)⟩⟩
     obtain ⟨k, hk, hkt⟩ := frequently_atTop.mp (hC ▸ hr'_in) p
-    rw [ωSequence.get_append_right'
-        (by simpa only [ωSequence.length_extract, Nat.sub_zero] using hk),
-      ωSequence.get_const] at hkt
-    exact Bool.false_ne_true hkt
+    have hd : (k - p) % (q - p) < q - p := Nat.mod_lt _ (by omega)
+    rw [ωSequence.get_append_right' (by simpa using hk)] at hkt
+    simp only [ωSequence.get_cycle, ωSequence.length_extract, Nat.sub_zero,
+      ωSequence.get_extract hd, w, ωSequence.get_fun, decide_eq_true_eq] at hkt
+    rw [show p + (k - p) % (q - p) = N * (m + 1) + (a.val + (k - p) % (q - p) + 1) by omega,
+      Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt (by omega)] at hkt
+    omega
 
 end Cslib.ωLanguage

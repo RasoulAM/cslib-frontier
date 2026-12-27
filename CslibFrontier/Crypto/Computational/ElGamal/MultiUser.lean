@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.P
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 import CslibFrontier.Crypto.Game.FourHop
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
@@ -458,34 +459,23 @@ private theorem runWith_adaptiveMultiDDH_blocks_congr (users challenges : ℕ �
         ProbComp.eval (F.adaptiveMultiDDHOracle users challenges bit ⟨n, d, bl1⟩ req st)) p s) =
       (ProbOracleComp.runWith (fun req st =>
         ProbComp.eval (F.adaptiveMultiDDHOracle users challenges bit ⟨n, d, bl2⟩ req st)) p s) := by
-  induction p using ProbOracleComp.induction with
-  | pure a =>
-    intro s _; simp [ProbOracleComp.runWith_pure]
-  | sample_bind m cont ih =>
-    intro s hs
-    simp only [ProbOracleComp.runWith_sample_bind]
-    exact congrArg _ (funext fun a => ih a s hs)
-  | query_bind q cont ih =>
-    intro s hs
-    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      adaptiveMultiDDHOracle_eval_of_len users challenges bit n d bl1 hbl1 hbl12 q s,
-      adaptiveMultiDDHOracle_eval_of_len users challenges bit n d bl2 hbl2 hbl22 q s]
-    by_cases hlt : s < challenges n
-    · simp only [hlt, ↓reduceIte]
-      cases decodeQueryWord q.2 with
-      | none =>
-        simp only [PMF.pure_bind]
-        exact ih [] (s + 1) (by omega)
-      | some qry =>
-        by_cases hguard : (decide (qry.userIdx < users n) && F.isElem (d, qry.leftMsg) &&
-            F.isElem (d, qry.rightMsg)) = true
-        · simp only [hguard, ↓reduceIte, PMF.pure_bind, hagree qry.userIdx s hs]
-          exact ih _ (s + 1) (by omega)
-        · simp only [hguard, Bool.false_eq_true, ↓reduceIte, PMF.pure_bind]
-          exact ih [] (s + 1) (by omega)
-    · simp only [hlt, ↓reduceIte, PMF.pure_bind]
-      exact ih [] s hs
+  intro s hs
+  refine PRHL.coupled_eq_iff.mp (PRHL.rhl_conseq
+    (PRHL.rhl_runWith (fun s₁ s₂ => s₁ = s₂ ∧ cnt ≤ s₁) ?_ p ⟨rfl, hs⟩)
+    fun _ _ ⟨ha, hst, _⟩ => Prod.ext ha hst)
+  rintro q s _ ⟨rfl, hs⟩
+  rw [adaptiveMultiDDHOracle_eval_of_len users challenges bit n d bl1 hbl1 hbl12 q s,
+    adaptiveMultiDDHOracle_eval_of_len users challenges bit n d bl2 hbl2 hbl22 q s]
+  by_cases hlt : s < challenges n
+  · simp only [hlt, ↓reduceIte]
+    cases decodeQueryWord q.2 with
+    | none => exact PRHL.rhl_pure ⟨rfl, rfl, by omega⟩
+    | some qry =>
+      dsimp only
+      simp only [hagree qry.userIdx s hs]
+      split_ifs <;> exact PRHL.rhl_pure ⟨rfl, rfl, by omega⟩
+  · simp only [hlt, ↓reduceIte]
+    exact PRHL.rhl_pure ⟨rfl, rfl, hs⟩
 
 private noncomputable def realDDHBlocks (F : PrimeOrderGroupFamily) (u q : ℕ) (d : F.Desc)
     (α : Fin u → ZMod (F.order d)) (β : Fin u × Fin q → ZMod (F.order d)) :

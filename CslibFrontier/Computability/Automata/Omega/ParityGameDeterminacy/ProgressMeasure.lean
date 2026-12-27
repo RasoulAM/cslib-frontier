@@ -14,6 +14,7 @@ public import Mathlib.Data.Fintype.Pi
 public import Mathlib.Data.Nat.Log
 import CslibFrontier.Computability.Automata.Omega.ParityGameDeterminacy.Zielonka
 import CslibFrontier.Foundations.Data.List.Append
+import CslibFrontier.Foundations.Semantics.LTS.Temporal
 import CslibFrontier.Tactic.NatLog
 import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Data.Finset.Card
@@ -466,51 +467,6 @@ private theorem exists_progress_measure_of_noOddCycle {V : Type*} [Fintype V] :
       have hlo_v : μlo (m u) v = some fv := by rwa [← show m v = m u from hmeq]
       simpa only [SmallMeasure.valAt, hfu_lo, hlo_v, Option.map_some] using hstep_lo
 
-private theorem PathIn.getElem_chain {V : Type*} {W : Finset V} {E : V → V → Prop}
-    {a b : V} {L : List V} (hL : PathIn W E a L b) :
-    (∀ i : ℕ, (hi : i < L.length) →
-      E (L[i]'hi) (if h' : i + 1 < L.length then L[i + 1]'h' else b)) ∧
-    ∀ (hLne : L ≠ []), L[0]'(List.length_pos_of_ne_nil hLne) = a := by
-  induction hL with
-  | nil _ => exact ⟨fun _ hi => absurd hi (Nat.not_lt_zero _), fun h => absurd rfl h⟩
-  | @cons _ _ _ l_tl _ he hrest ih =>
-    refine ⟨fun i hi => ?_, fun _ => rfl⟩
-    cases i with
-    | zero =>
-      simp only [List.getElem_cons_zero]
-      split_ifs with h1
-      · have hne : l_tl ≠ [] := fun hnil => by simp [hnil] at h1
-        simpa only [List.getElem_cons_succ, ih.2 hne] using he
-      · cases hrest with
-        | nil _ => exact he
-        | cons _ _ _ => simp only [List.length_cons] at h1; omega
-    | succ i =>
-      have hrec := ih.1 i (Nat.lt_of_succ_lt_succ hi)
-      split_ifs with h1
-      · simpa only [List.getElem_cons_succ, Nat.lt_of_succ_lt_succ h1, ↓reduceDIte] using hrec
-      · have h1' : ¬ (i + 1 < l_tl.length) := fun hc => h1 (Nat.succ_lt_succ hc)
-        simpa only [List.getElem_cons_succ, h1', ↓reduceDIte] using hrec
-
-private theorem PathIn.cyclic_step {V : Type*} {W : Finset V} {E : V → V → Prop}
-    {u : V} {l : List V} (hp : PathIn W E u l u) (hne : l ≠ []) (k : ℕ) :
-    let hlen : 0 < l.length := List.length_pos_of_ne_nil hne
-    E (l[k % l.length]'(Nat.mod_lt k hlen))
-      (l[(k + 1) % l.length]'(Nat.mod_lt (k + 1) hlen)) := by
-  have hlen : 0 < l.length := List.length_pos_of_ne_nil hne
-  have ⟨hch, h0⟩ := hp.getElem_chain
-  have hstep := hch (k % l.length) (Nat.mod_lt k hlen)
-  have hdiv := Nat.div_add_mod k l.length
-  by_cases hlast : k % l.length + 1 < l.length
-  · have hmod' : (k + 1) % l.length = k % l.length + 1 := by
-      have : k + 1 = l.length * (k / l.length) + (k % l.length + 1) := by omega
-      rw [this, Nat.mul_add_mod, Nat.mod_eq_of_lt hlast]
-    simpa only [hlast, ↓reduceDIte, hmod'] using hstep
-  · have hmod' : (k + 1) % l.length = 0 := by
-      have := Nat.mod_lt k hlen
-      have : k + 1 = l.length * (k / l.length + 1) := by rw [Nat.mul_succ]; omega
-      rw [this, Nat.mul_mod_right]
-    simpa only [hlast, ↓reduceDIte, hmod', h0 hne] using hstep
-
 namespace ParityGame
 
 /-! ### Progress measure soundness, completeness, and `NP ∩ coNP` certificates -/
@@ -665,18 +621,16 @@ private theorem posWinsEvenFrom_step {V : Type*} {G : ParityGame V} {σ : PosStr
     fun ho _ hadj => hstep (fun h => absurd (ho.symm.trans h) Bool.false_ne_true) (fun _ => hadj)⟩
 
 private theorem exists_legal_cyclic_play {V : Type*} (G : ParityGame V) {σ : PosStrategy V}
-    {u : V} {l : List V} (hlen : 0 < l.length) (h0_eq : l[0]'hlen = u)
+    {u : V} {c : ωSequence V} (h0_eq : c 0 = u)
     (hstep_cycle : ∀ k : ℕ,
-      let v := l[k % l.length]'(Nat.mod_lt k hlen)
-      let w := l[(k + 1) % l.length]'(Nat.mod_lt (k + 1) hlen)
-      if G.owner v = true then w = σ v else G.adj v w) :
+      if G.owner (c k) = true then c (k + 1) = σ (c k) else G.adj (c k) (c (k + 1))) :
     ∃ τ_leg : HistStrategy V, G.IsLegalHist false τ_leg ∧
-      ∀ k : ℕ, G.playOf σ.toHist τ_leg u k = l[k % l.length]'(Nat.mod_lt k hlen) := by
+      ∀ k : ℕ, G.playOf σ.toHist τ_leg u k = c k := by
   classical
   choose f_any hf_any using G.sinkFree
   let τ_leg : HistStrategy V := fun h =>
-    let nxt := l[h.val.length % l.length]'(Nat.mod_lt _ hlen)
-    if G.adj (h.val.getLast h.property) nxt then nxt else f_any (h.val.getLast h.property)
+    if G.adj (h.val.getLast h.property) (c h.val.length) then c h.val.length
+    else f_any (h.val.getLast h.property)
   have hlen_pref : ∀ k : ℕ, (G.playPrefix σ.toHist τ_leg u k).val.length = k + 1 := fun k => by
     induction k with
     | zero => rfl
@@ -687,7 +641,7 @@ private theorem exists_legal_cyclic_play {V : Type*} (G : ParityGame V) {σ : Po
     · exact hadj
     · exact hf_any _
   induction k with
-  | zero => simp only [playOf_zero, Nat.zero_mod, h0_eq]
+  | zero => simp only [playOf_zero, h0_eq]
   | succ k ih =>
     have hst := hstep_cycle k
     by_cases ho : G.owner (G.playOf σ.toHist τ_leg u k) = true
@@ -698,31 +652,35 @@ private theorem exists_legal_cyclic_play {V : Type*} (G : ParityGame V) {σ : Po
       rw [ih] at ho
       rw [ite_eq_right ho] at hst
       have hlast : (G.playPrefix σ.toHist τ_leg u k).val.getLast
-          (G.playPrefix σ.toHist τ_leg u k).property = l[k % l.length]'(Nat.mod_lt k hlen) := ih
+          (G.playPrefix σ.toHist τ_leg u k).property = c k := ih
       change (if G.adj ((G.playPrefix σ.toHist τ_leg u k).val.getLast _)
-          (l[(G.playPrefix σ.toHist τ_leg u k).val.length % l.length]'(Nat.mod_lt _ hlen))
-        then l[(G.playPrefix σ.toHist τ_leg u k).val.length % l.length]'(Nat.mod_lt _ hlen)
-        else f_any _) = _
-      simp only [hlen_pref k, hlast]
-      exact ite_eq_left hst
+          (c (G.playPrefix σ.toHist τ_leg u k).val.length)
+        then c (G.playPrefix σ.toHist τ_leg u k).val.length else f_any _) = _
+      rw [hlen_pref k, hlast, ite_eq_left hst]
 
 private theorem noOddCycle_of_posWinsEven {V : Type*} (G : ParityGame V) {σ : PosStrategy V}
     {W : Finset V} (hW : ∀ u ∈ W, G.PosWinsEvenFrom σ u) :
     NoOddCycle W (fun u v => if G.owner u = true then v = σ u else G.adj u v) G.prio := by
   intro u l hp hne
-  have hlen : 0 < l.length := List.length_pos_of_ne_nil hne
+  let E (x y : V) : Prop := if G.owner x = true then y = σ x else G.adj x y
+  have toExec : ∀ {a b : V} {L : List V}, PathIn W E a L b →
+      (LTS.mk fun x (_ : V) y => E x y).Execution a L b (L ++ [b]) := by
+    intro _ _ _ hL
+    induction hL with
+    | nil _ => exact .refl _
+    | cons _ he _ ih => exact .stepL he ih
+  have hex := toExec hp
   obtain ⟨τ_leg, hτ_leg, hplay_leg⟩ :=
-    G.exists_legal_cyclic_play hlen (hp.getElem_chain.2 hne) (fun k => hp.cyclic_step hne k)
+    G.exists_legal_cyclic_play (c := ωSequence.cycle l hne)
+      (by simpa [List.getElem_append_left (List.length_pos_of_ne_nil hne)] using hex.start)
+      (fun k => by simpa only [List.dropLast_concat] using LTS.OmegaExecution.cycle hne hex k)
   obtain ⟨p, hp_ev, hinf, N, hbd⟩ := (hW u hp.mem_left).2 τ_leg hτ_leg
   refine ⟨p, hp_ev, ?_, fun v hv => ?_⟩
   · obtain ⟨k, _, hpk⟩ := hinf 0
-    exact ⟨l[k % l.length]'(Nat.mod_lt k hlen), List.getElem_mem _, hplay_leg k ▸ hpk⟩
+    exact ⟨_, ωSequence.cycle_mem l hne k, hplay_leg k ▸ hpk⟩
   · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hv
-    have hk : N * l.length + i ≥ N :=
-      le_trans (Nat.le_mul_of_pos_right N hlen) (Nat.le_add_right _ _)
-    have hmod : (N * l.length + i) % l.length = i := by
-      rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hi]
-    simpa only [hplay_leg, hmod] using hbd (N * l.length + i) hk
+    obtain ⟨j, hj, hjeq⟩ := ωSequence.exists_ge_cycle_eq l hne hi N
+    simpa only [hplay_leg j, hjeq] using hbd j hj
 
 private theorem winEven_of_progress_step {V : Type*} [Fintype V] (G : ParityGame V) {h : ℕ}
     {μ : SmallMeasure V h} {v : V} (hv : (μ v).isSome)

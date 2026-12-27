@@ -11,7 +11,7 @@ public import CslibFrontier.Languages.Probabilistic.IdealCipher
 public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
@@ -377,17 +377,14 @@ private noncomputable def game1Step (f : U → V) (q : IdealCipher.Query U X)
             (PermQuery.toCacheEntry ⟨q.2, a⟩ :: uCache q.1), true))
 
 omit [Fintype V] in
-/-- Game 2: the lazy split handler `IdealCipher.answer`, with a bad flag raised exactly when a
-query of `μ` that misses the cache of `μ` creates an overlap with another key of its fiber. -/
-private noncomputable def game2Step (f : U → V) (q : IdealCipher.Query U X)
-    (uCache : U → Cache X) : PMF (X × ((U → Cache X) × Bool)) :=
-  (IdealCipher.answer q uCache).map fun (a, uCache') =>
-    let badStep :=
-      if cachedAnswer (uCache q.1) q.2 = none then
-        decide (cachedAnswer (fiberCache f uCache (f q.1)) q.2 ≠ none ∨
-          a ∉ freshAnswers (fiberCache f uCache (f q.1)) q.2)
-      else false
-    (a, (uCache', badStep))
+/-- Game 2 bad predicate on `IdealCipher.answer`: fires when a query of `μ` that misses the cache of
+`μ` creates an overlap with another key of its fiber. -/
+private noncomputable def game2Bad (f : U → V) (uCache : U → Cache X) (q : IdealCipher.Query U X)
+    (a : X) (_ : U → Cache X) : Bool :=
+  if cachedAnswer (uCache q.1) q.2 = none then
+    decide (cachedAnswer (fiberCache f uCache (f q.1)) q.2 ≠ none ∨
+      a ∉ freshAnswers (fiberCache f uCache (f q.1)) q.2)
+  else false
 
 /-! ### Game 1 simulates the coalesced experiment -/
 
@@ -464,19 +461,6 @@ private lemma coalescedExperiment_eq_game1 (f : U → V)
 
 /-! ### Game 2 simulates the split experiment -/
 
-omit [Fintype V] in
-private lemma game2Step_map_fst (f : U → V) (q : IdealCipher.Query U X)
-    (uCache : U → Cache X) :
-    (game2Step f q uCache).map (Prod.map id Prod.fst) = IdealCipher.answer q uCache :=
-  PMF.map_map_eq_self _ fun ⟨_, _⟩ => rfl
-
-omit [Fintype V] in
-private lemma game2_map_fst (f : U → V) (A : ProbOracleComp (IdealCipher.Spec U X) α) :
-    (runWith (withBadFlag (game2Step f)) A (fun _ => [], false)).map (Prod.map id Prod.fst) =
-      runWith IdealCipher.answer A (fun _ => []) :=
-  runWith_withBadFlag_map_fst (game2Step f) IdealCipher.answer (game2Step_map_fst f)
-    A (fun _ => []) false
-
 omit [DecidableEq V] [Fintype V] in
 private lemma splitExperiment_eq_answer (A : ProbOracleComp (IdealCipher.Spec U X) α) :
     (runWith IdealCipher.answer A (fun _ => [])).map
@@ -517,10 +501,12 @@ private lemma splitExperiment_eq_answer (A : ProbOracleComp (IdealCipher.Spec U 
 omit [Fintype V] in
 private lemma identicalUntilBad_game1_game2 (f : U → V) :
     ProbOracleComp.IdenticalUntilBad
-      (withBadFlag (game1Step (X := X) f)) (withBadFlag (game2Step (X := X) f)) FlagBad := by
-  refine ProbOracleComp.identicalUntilBad_withBadFlag (game1Step f) (game2Step f)
-    fun q uCache a uCache' => ?_
-  dsimp only [game1Step, game2Step]
+      (withBadFlag (game1Step (X := X) f))
+      (withLatch IdealCipher.answer (game2Bad (X := X) f)) FlagBad := by
+  refine ProbOracleComp.IdenticalUntilBad.of_flag (isFlagMonotone_withBadFlag _)
+    (isFlagMonotone_withLatch _ _) fun q uCache a uCache' => ?_
+  simp only [withBadFlag_false, withLatch_apply, PMF.monad_map_eq_map, Bool.false_or, game1Step,
+    game2Bad]
   cases hqu : cachedAnswer (uCache q.1) q.2 with
   | some b => simp [answer_eq_pure_of_cachedAnswer_eq_some hqu]
   | none =>
@@ -539,24 +525,22 @@ private lemma identicalUntilBad_game1_game2 (f : U → V) :
 
 omit [Fintype V] in
 private lemma game2_bad_iff_domainOverlap_inv (f : U → V) (q : IdealCipher.Query U X)
-    (st : (U → Cache X) × Bool)
-    (hst : (∀ μ, IsPartialBijection (st.1 μ)) ∧
-      (FlagBad st ↔ DomainOverlap f (fun μ => cacheDomains (st.1 μ))))
-    (a : X) (st' : (U → Cache X) × Bool)
-    (hmem : (a, st') ∈ (withBadFlag (game2Step f) q st).support) :
-    (∀ μ, IsPartialBijection (st'.1 μ)) ∧
-      (FlagBad st' ↔ DomainOverlap f (fun μ => cacheDomains (st'.1 μ))) := by
-  supp_cases hmem [withBadFlag, game2Step] with
-    ⟨⟨a₁, u₁, b₁⟩, ⟨⟨a₂, u₂⟩, hmem_ans, rfl, rfl, rfl⟩, rfl, rfl⟩
+    (uCache : U → Cache X) (b : Bool)
+    (hst : (∀ μ, IsPartialBijection (uCache μ)) ∧
+      (b = true ↔ DomainOverlap f (fun μ => cacheDomains (uCache μ))))
+    (a : X) (uCache' : U → Cache X)
+    (hmem_ans : (a, uCache') ∈ (IdealCipher.answer q uCache).support) :
+    (∀ μ, IsPartialBijection (uCache' μ)) ∧
+      ((b || game2Bad f uCache q a uCache') = true ↔
+        DomainOverlap f (fun μ => cacheDomains (uCache' μ))) := by
   rcases hst with ⟨hbij, hiff⟩
-  refine ⟨IdealCipher.answer_preserve_isPartialBijection q st.1 hbij a₂ u₂ hmem_ans, ?_⟩
-  dsimp only [Prod.map, id_eq]
+  refine ⟨IdealCipher.answer_preserve_isPartialBijection q uCache hbij a uCache' hmem_ans, ?_⟩
   rw [cacheDomains_of_mem_support_answer hmem_ans]
-  cases hhit : cachedAnswer (st.1 q.1) q.2 with
+  cases hhit : cachedAnswer (uCache q.1) q.2 with
   | some b₀ =>
     supp_cases hmem_ans [answer_eq_pure_of_cachedAnswer_eq_some hhit]
     rw [recordQueryDomain_of_cacheDomains_mem (toCacheEntry_mem_of_cachedAnswer_eq_some hhit)]
-    simpa [FlagBad] using hiff
+    simpa [game2Bad, hhit] using hiff
   | none =>
     supp_cases hmem_ans [answer_eq_map_of_cachedAnswer_eq_none hhit
         ((hbij q.1).freshAnswers_nonempty hhit),
@@ -564,7 +548,7 @@ private lemma game2_bad_iff_domainOverlap_inv (f : U → V) (q : IdealCipher.Que
     obtain ⟨h1, h2⟩ := lookup_and_invLookup_toCacheEntry_eq_none hhit hc_mem
     have hx₀ := fun h => mem_cacheDomains_fst_iff.mp h h1
     have hy₀ := fun h => mem_cacheDomains_snd_iff.mp h h2
-    simp only [FlagBad, Bool.or_eq_true, ↓reduceIte, decide_eq_true_eq, recordQueryDomain,
+    simp only [game2Bad, hhit, Bool.or_eq_true, ↓reduceIte, decide_eq_true_eq, recordQueryDomain,
       domainOverlap_insert_iff, hiff, cachedAnswer_ne_none_or_not_mem_freshAnswers_iff,
       mem_cacheDomains_fiberCache.1, mem_cacheDomains_fiberCache.2]
     grind
@@ -575,19 +559,19 @@ omit [Fintype V] in
 /-- The probability that Game 2 raises its flag is the probability of `Z` in Experiment 1. -/
 private lemma game2_bad_eq_failureProb (f : U → V)
     (A : ProbOracleComp (IdealCipher.Spec U X) α) :
-    (runWith (withBadFlag (game2Step f)) A (fun _ => [], false)).toOuterMeasure
+    (runWith (withLatch IdealCipher.answer (game2Bad f)) A (fun _ => [], false)).toOuterMeasure
         {x | FlagBad x.2} =
       (splitExperiment A).toOuterMeasure {x | DomainOverlap f x.2} := by
   rw [PMF.toOuterMeasure_congr_on_support _
-      (t := {x | DomainOverlap f (fun μ => cacheDomains (x.2.1 μ))}) fun ⟨a, st'⟩ hmem =>
-      (ProbOracleComp.runWith_invariant (withBadFlag (game2Step f))
-        (fun st => (∀ μ, IsPartialBijection (st.1 μ)) ∧
-          (FlagBad st ↔ DomainOverlap f (fun μ => cacheDomains (st.1 μ))))
-        (game2_bad_iff_domainOverlap_inv f) A (fun _ => [], false)
-        ⟨fun _ => isPartialBijection_nil, by simp [FlagBad, DomainOverlap, cacheDomains]⟩
-        a st' hmem).2,
-    ← splitExperiment_eq_answer A, PMF.toOuterMeasure_map_apply, ← game2_map_fst f A,
-    PMF.toOuterMeasure_map_apply]
+      (t := {x | DomainOverlap f (fun μ => cacheDomains (x.2.1 μ))}) fun ⟨_, _, _⟩ hmem =>
+      (ProbOracleComp.runWith_withLatch_invariant IdealCipher.answer (game2Bad f)
+        (fun u b => (∀ μ, IsPartialBijection (u μ)) ∧
+          (b = true ↔ DomainOverlap f (fun μ => cacheDomains (u μ))))
+        (game2_bad_iff_domainOverlap_inv f) A
+        ⟨fun _ => isPartialBijection_nil, by simp [DomainOverlap, cacheDomains]⟩ hmem).2,
+    ← splitExperiment_eq_answer A, PMF.toOuterMeasure_map_apply,
+    ← ProbOracleComp.runWith_withLatch_map_fst IdealCipher.answer (game2Bad f) A (fun _ => [])
+      false, PMF.toOuterMeasure_map_apply]
   rfl
 
 omit [DecidableEq V] in
@@ -606,7 +590,8 @@ theorem coalescedExperiment_closeTo_splitExperiment (f : U → V)
   rw [← coalescedExperiment_eq_game1 f A,
     (identicalUntilBad_game1_game2 (U := U) (V := V) (X := X) f).bad_eq A (fun _ => [], false),
     game2_bad_eq_failureProb f A] at hclose
-  simpa only [← splitExperiment_eq_answer A, ← game2_map_fst f A, PMF.map_comp,
-    Function.comp_def, Prod.map_fst, id_eq] using hclose
+  simpa only [← splitExperiment_eq_answer A,
+    ← ProbOracleComp.runWith_withLatch_map_fst IdealCipher.answer (game2Bad f) A (fun _ => [])
+      false, PMF.map_comp, Function.comp_def, Prod.map_fst, id_eq] using hclose
 
 end Cslib.IdealCipher

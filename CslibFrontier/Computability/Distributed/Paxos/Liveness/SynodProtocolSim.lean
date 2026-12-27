@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Distributed.Paxos.Liveness.SynodProtocol
+import CslibFrontier.Foundations.Semantics.LTS.TransitionSpec
 
 /-!
 # Internal simulation from `synodQuorumProtocol` to `synodLts`
@@ -142,16 +143,15 @@ private lemma netToSynod_recv_sim {P V : Type*} [LinearOrder P] [DecidableEq V]
     let u := AsyncQuorumProtocol.applyResult dest
       (if cond then res else StepResult.noop (s.proc dest).state) s
     (∀ q, (u.proc q).out = (u.proc q).state.learn.learned) ∧
-      (netToSynod u = netToSynod s ∨
-        ∃ sact', (synodLts qs).Tr (netToSynod s) sact' (netToSynod u)) := by
+      Relation.ReflGen (synodLts qs).UnlabelledTr (netToSynod s) (netToSynod u) := by
   by_cases hc : cond
   · dsimp only []
     rw [ite_eq_left hc]
-    exact ⟨hout', Or.inr ⟨sact, ⟨hen hc, hstep⟩⟩⟩
+    exact ⟨hout', .single ⟨sact, ⟨hen hc, hstep⟩⟩⟩
   · dsimp only []
     rw [ite_eq_right hc]
     obtain ⟨ho, heq⟩ := applyResult_noop_sim hout dest
-    exact ⟨ho, Or.inl heq⟩
+    exact ⟨ho, heq ▸ .refl⟩
 
 /-- Single-step simulation from `synodQuorumProtocol` to `synodLts`. -/
 private lemma netToSynod_step {P V : Type*} [Fintype P] [LinearOrder P] [DecidableEq V]
@@ -161,12 +161,11 @@ private lemma netToSynod_step {P V : Type*} [Fintype P] [LinearOrder P] [Decidab
     (htr : (synodQuorumProtocol qs).lts.Tr s act s')
     (hout : ∀ q, (s.proc q).out = (s.proc q).state.learn.learned) :
     (∀ q, (s'.proc q).out = (s'.proc q).state.learn.learned) ∧
-      (netToSynod s' = netToSynod s ∨
-        ∃ sact, (synodLts qs).Tr (netToSynod s) sact (netToSynod s')) := by
+      Relation.ReflGen (synodLts qs).UnlabelledTr (netToSynod s) (netToSynod s') := by
   cases act with
   | localStep p r =>
     obtain ⟨hen, rfl⟩ := htr
-    refine ⟨out_preserved_of_nonlearn hout rfl, Or.inr ⟨.prepare p r, ⟨hen, ?_⟩⟩⟩
+    refine ⟨out_preserved_of_nonlearn hout rfl, .single ⟨.prepare p r, ⟨hen, ?_⟩⟩⟩
     exact (netToSynod_applyResult s p _ _ (union_image_broadcastPairs s.msgs p _)).trans
       (SynodState.ext rfl rfl (ite_self_field _ p rfl) (ite_self_field _ p rfl))
   | deliver pkt =>
@@ -204,7 +203,7 @@ private lemma netToSynod_step {P V : Type*} [Fintype P] [LinearOrder P] [Decidab
           (SynodState.ext rfl (ite_self_field _ dest rfl) (ite_self_field _ dest rfl) rfl)
   | stutter =>
     obtain rfl := htr
-    exact ⟨hout, Or.inl rfl⟩
+    exact ⟨hout, .refl⟩
 
 /-- Reachability and output simulation from `synodQuorumProtocol` to `synodLts`. -/
 lemma netToSynod_reach {P V : Type*} [Fintype P] [LinearOrder P] [DecidableEq V]
@@ -213,20 +212,15 @@ lemma netToSynod_reach {P V : Type*} [Fintype P] [LinearOrder P] [DecidableEq V]
     (hreach : (synodQuorumProtocol qs).Reachable inp s) :
     Reachable qs inp (netToSynod s) ∧
       ∀ q, (s.proc q).out = ((netToSynod s).learners q).learned := by
-  obtain ⟨xl, hmtr⟩ := hreach
-  have hinit_eq : netToSynod ((synodQuorumProtocol qs).start inp) = initState inp :=
-    SynodState.ext (by simp [netToSynod, AsyncQuorumProtocol.start, initState]) rfl rfl rfl
-  have hinit : Reachable qs inp (netToSynod ((synodQuorumProtocol qs).start inp)) ∧
-      ∀ q, (((synodQuorumProtocol qs).start inp).proc q).out =
-        (((synodQuorumProtocol qs).start inp).proc q).state.learn.learned :=
-    ⟨hinit_eq ▸ ⟨[], .refl⟩, fun _ => rfl⟩
-  change Reachable qs inp (netToSynod s) ∧ ∀ q, (s.proc q).out = (s.proc q).state.learn.learned
-  generalize (synodQuorumProtocol qs).start inp = u at hmtr hinit
-  induction hmtr with
-  | refl => exact hinit
-  | stepL hstep _ ih =>
-    obtain ⟨ho', hsim⟩ := netToSynod_step qs hstep hinit.2
-    exact hsim.elim (fun heq => ih ⟨heq ▸ hinit.1, ho'⟩)
-      fun ⟨sact, hstr⟩ => ih ⟨hinit.1.trans ⟨[sact], .single _ hstr⟩, ho'⟩
+  have hR : LTS.RefinesUnder
+      ⟨(· = (synodQuorumProtocol qs).start inp), (synodQuorumProtocol qs).lts⟩
+      ⟨(· = initState inp), synodLts qs⟩
+      (fun u => ∀ q, (u.proc q).out = (u.proc q).state.learn.learned) netToSynod :=
+    { inv := ⟨fun _ h => h ▸ fun _ => rfl, fun _ _ _ htr hi => (netToSynod_step qs htr hi).1⟩
+      init := fun _ h => h ▸ SynodState.ext
+        (by simp [netToSynod, AsyncQuorumProtocol.start, initState]) rfl rfl rfl
+      step := fun _ _ _ hi htr => (netToSynod_step qs htr hi).2 }
+  obtain ⟨_, rfl, hr⟩ := hR.preserves_reachable ⟨_, rfl, hreach⟩
+  exact ⟨hr, hR.inv.of_reachable ⟨_, rfl, hreach⟩⟩
 
 end Cslib.Distributed.Paxos

@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Combinatorics.Expander.Perm
 public import Mathlib.Data.Fintype.Inv
 public import Mathlib.GroupTheory.Perm.Cycle.Basic
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.WalkTransport
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Regular rotation maps of simple graphs
@@ -236,20 +237,6 @@ theorem neighbor_slotGraph_inr_true (p : V × V) :
 theorem card_slotLabel : Fintype.card SlotLabel = 3 :=
   rfl
 
-/-- The slots of a vertex are reachable from each other along the cycles of `σ`. -/
-private theorem reachable_slotGraph_zpow (v w : V) (i : ℤ) :
-    (slotGraph G σ).toSimpleGraph.Reachable (v, w) (v, (σ ^ i) w) := by
-  induction i using Int.induction_on with
-  | zero => rfl
-  | succ i ih =>
-    rw [add_comm, zpow_add, zpow_one, Equiv.Perm.mul_apply]
-    exact ih.trans ((slotGraph G σ).reachable_neighbor (v, (σ ^ i) w) (.inr ((), (), false)))
-  | pred i ih =>
-    rw [sub_eq_add_neg, add_comm, zpow_add, zpow_neg_one, Equiv.Perm.mul_apply,
-      Equiv.Perm.inv_def]
-    exact ih.trans ((slotGraph G σ).reachable_neighbor (v, (σ ^ (-(i : ℤ))) w)
-      (.inr ((), (), true)))
-
 /-- Every edge of the slot graph stays at a vertex of `G` or follows an edge of `G`. -/
 theorem reachable_fst_of_reachable_slotGraph {p q : V × V}
     (h : (slotGraph G σ).toSimpleGraph.Reachable p q) : G.Reachable p.1 q.1 :=
@@ -268,9 +255,12 @@ theorem reachable_fst_of_reachable_slotGraph {p q : V × V}
 theorem reachable_slotGraph_iff (hσ : ∀ a b, σ.SameCycle a b) {v w a b : V} :
     (slotGraph G σ).toSimpleGraph.Reachable (v, a) (w, b) ↔ G.Reachable v w := by
   refine ⟨reachable_fst_of_reachable_slotGraph G σ, fun h => ?_⟩
+  -- the slots of a vertex are reachable from each other along the cycle of `σ`
   have hcycle (u a b : V) : (slotGraph G σ).toSimpleGraph.Reachable (u, a) (u, b) :=
-    let ⟨i, hi⟩ := hσ a b
-    hi ▸ reachable_slotGraph_zpow G σ u a i
+    Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence (hσ a b)
+      (r := fun a b => (slotGraph G σ).toSimpleGraph.Reachable (u, a) (u, b))
+      ⟨fun _ => .rfl, SimpleGraph.Reachable.symm, SimpleGraph.Reachable.trans⟩
+      fun a => (slotGraph G σ).reachable_neighbor (u, a) (.inr ((), (), false))
   exact imp_of_adj h (P := fun z => ∀ c, (slotGraph G σ).toSimpleGraph.Reachable (v, a) (z, c))
     (fun x y hxy hx c => by
       have hswap : (slotGraph G σ).neighbor (x, y) (.inl ()) = (y, x) := by simp [slotSwap, hxy]

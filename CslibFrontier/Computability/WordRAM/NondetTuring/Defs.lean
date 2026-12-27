@@ -14,13 +14,11 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.DP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Computability.WordRAM.Defs
 public import CslibFrontier.Computability.WordRAM.NondetTuring.Prefilter
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
-import CslibFrontier.Computability.WordRAM.Native
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Tactic.PolyTime
 
 /-!
 # Domain records, trace checking, memory events, and verifier definitions
@@ -50,27 +48,15 @@ namespace Cslib.WordRAM
 open Turing
 open Turing.MultiTapeTM (encBits encBool encNat encUnary encProd encList encOption encFinFn
   encFinFn_apply length_encFinFn_le undelimit dropDelimited frames ofBits ofBits_encNat evalBits
-  radixSortLSB ComputableInDegree length_encProd length_encNat_eq_size length_encNat_ofBits_le
+  radixSortLSB length_encProd length_encNat_eq_size length_encNat_ofBits_le
   length_encNat_le_of_lt_two_pow length_undelimit_le length_dropDelimited_le
   undelimit_delimit_append dropDelimited_delimit_append frames_encList frames_of_ne_nil
-  computableInPolyTime_frames evalBits_append evalBits_bits padBits length_padBits
+  evalBits_append evalBits_bits padBits length_padBits
   evalBits_padBits_bits encProd_apply)
 
-/-! ### 1. Fixed-width register-vector polynomial-time helpers -/
+/-! ### 1. List and framing helpers -/
 
 section Helpers
-
-private abbrev TMPoly {α β : Type*} (f : α → β) (encA : α ↪ List Bool) (encB : β ↪ List Bool) :
-    Prop := MultiTapeTM.ComputableInPolyTime f encA encB
-
-private theorem finVec_update_polyTime {α : Type} {encIn : α ↪ List Bool} {r : ℕ}
-    {vals : α → Fin r → ℕ} {val : α → ℕ} (hvals : TMPoly vals encIn (encFinFn r encNat))
-    (hval : TMPoly val encIn encNat) (d : Fin r) :
-    TMPoly (fun a => Function.update (vals a) d (val a)) encIn (encFinFn r encNat) :=
-  MultiTapeTM.ComputableInPolyTime.finFn fun j =>
-    if hjd : j = d then hjd ▸ hval.of_enc_eq fun _ => by simp
-    else ((MultiTapeTM.ComputableInPolyTime.finFn_apply encNat j).comp hvals).of_enc_eq fun _ => by
-      simp [Function.update_of_ne hjd]
 
 private theorem length_getD_frames_le (w : List Bool) (i : ℕ) :
     ((frames w).getD i []).length ≤ w.length := by
@@ -305,23 +291,6 @@ public theorem length_encTraceSnap_decode_le (r : ℕ) (bs : List Bool) :
         ((length_getD_frames_le (dropDelimited bs) i.val).trans (length_dropDelimited_le bs))
   dsimp only [decodeTraceSnap, decodeRawSnap] at hregs ⊢
   nlinarith
-
-/-- `decodeTraceSnap r` is computable in polynomial time. -/
-public theorem decodeTraceSnap_polyTime (r : ℕ) :
-    MultiTapeTM.ComputableInPolyTime (decodeTraceSnap r) encBits (encTraceSnap r) := by
-  open MultiTapeTM.ComputableInPolyTime in
-  have hfr := computableInPolyTime_frames.comp
-    (ComputableInDegree.of_dropDelimited (encIn := encBits) (encMid := encBits)
-      fun _ => rfl).computableInPolyTime
-  exact (encTraceSnap_mk_polyTime r
-    (bitsToNat.comp (ComputableInDegree.of_undelimit (encIn := encBits) (encMid := encBits)
-      fun _ => rfl).computableInPolyTime)
-    (finFn fun i => bitsToNat.comp (listGetDWithInput hfr (const i.val) []))).of_enc_eq
-    fun bs => congrArg (encTraceSnap r) (by
-      dsimp only [decodeTraceSnap, decodeRawSnap]
-      congr 1
-      funext i
-      simp [List.getD_eq_getElem?_getD, i.isLt])
 
 /-- Every primitive operation in `Basis.additive` has arity `2`. -/
 public theorem additiveOp_arity (f : Basis.additive.Op) : Basis.additive.Arity f = 2 := by
@@ -654,22 +623,6 @@ private theorem dispatchInstrAt_eq {r : ℕ} {β : Type} (pc : ℕ) (dflt : β)
         simp [hle, this, hsub]
       · simp [hle, show ¬ (idx + 1 ≤ pc) by omega]
 
-private theorem dispatchInstrAt_polyTime {α β : Type} {encIn : α ↪ List Bool}
-    {encOut : β ↪ List Bool} {r : ℕ} {pc : α → ℕ}
-    (hpc : MultiTapeTM.ComputableInPolyTime pc encIn encNat) (dflt : β)
-    {f : Instr .additive r → α → β}
-    (hf : ∀ ins, MultiTapeTM.ComputableInPolyTime (f ins) encIn encOut) (idx : ℕ)
-    (p : List (Instr .additive r)) :
-    MultiTapeTM.ComputableInPolyTime
-      (fun a => dispatchInstrAt (pc a) dflt (fun ins => f ins a) idx p) encIn encOut := by
-  induction p generalizing idx with
-  | nil => exact MultiTapeTM.ComputableInPolyTime.const dflt
-  | cons ins rest ih =>
-    exact ((MultiTapeTM.ComputableInPolyTime.decide_eq' hpc
-      (MultiTapeTM.ComputableInPolyTime.const idx)).ite' (hf ins) (ih (idx + 1))).of_enc_eq
-      fun a => congrArg encOut
-        (by rw [dispatchInstrAt.eq_def]; by_cases h : pc a = idx <;> simp [h])
-
 /-- Dispatch `checkInstr` at `prev.pc`. -/
 public abbrev checkInstrAt {r : ℕ} (w : ℕ) (prev cur : TraceSnap r) (idx : ℕ)
     (p : List (Instr .additive r)) : Bool :=
@@ -699,15 +652,6 @@ public theorem stepMemEventsAt_eq {r : ℕ} (time : ℕ) (prev cur : TraceSnap r
         | none => [] | some ins => stepMemEvents time ins prev cur else [] :=
   dispatchInstrAt_eq prev.pc [] _ idx p
 
-private theorem rawHaltOutputReg_toRaw {r : ℕ} (ins : Instr .additive r) (last : TraceSnap r) :
-    rawHaltOutputReg (toRawInstr ins) (toRawSnap last) =
-      match ins with | .halt i => some (last.regs i) | _ => none := by
-  rcases ins with (o | _ | c | i | _) <;> try rfl
-  · rcases o with (_ | _ | ⟨f, _, _⟩ | _ | _) <;> try rfl
-    by_cases hadd : f.val = .bin .add <;> simp [rawHaltOutputReg, toRawInstr, hadd]
-  · cases c <;> rfl
-  · simp [rawHaltOutputReg, toRawInstr, toRawSnap]
-
 public theorem haltOutputRegAt_eq {r : ℕ} (last : TraceSnap r) (idx : ℕ)
     (p : List (Instr .additive r)) : haltOutputRegAt last idx p =
       if idx ≤ last.pc then match p[last.pc - idx]? with
@@ -717,9 +661,11 @@ public theorem haltOutputRegAt_eq {r : ℕ} (last : TraceSnap r) (idx : ℕ)
   · cases p[last.pc - idx]? with
     | none => rfl
     | some ins =>
-      dsimp only
-      rw [rawHaltOutputReg_toRaw]
-      cases ins <;> rfl
+      rcases ins with (o | _ | c | i | _) <;> try rfl
+      · rcases o with (_ | _ | ⟨f, _, _⟩ | _ | _) <;> try rfl
+        by_cases hadd : f.val = .bin .add <;> simp [rawHaltOutputReg, toRawInstr, hadd]
+      · cases c <;> rfl
+      · simp [rawHaltOutputReg, toRawInstr, toRawSnap]
   · rfl
 
 /-- Raw instruction check at `prev.pc` agrees with `checkInstrAt`. -/
@@ -748,122 +694,6 @@ public theorem rawHaltOutputReg_eq {r : ℕ} (p : Program .additive r) (last : T
   simp only [Nat.zero_le, ↓reduceIte, Nat.sub_zero]
   cases p[last.pc]? <;> rfl
 
-private theorem checkInstr_polyTime {r : ℕ} (ins : Instr .additive r) : TMPoly
-      (fun q : ℕ × (TraceSnap r × TraceSnap r) => checkInstr q.1 ins q.2.1 q.2.2)
-      (encProd encNat (encProd (encTraceSnap r) (encTraceSnap r))) encBool := by
-  open MultiTapeTM.ComputableInPolyTime in
-  have hw := fst encNat (encProd (encTraceSnap r) (encTraceSnap r))
-  have hps := snd encNat (encProd (encTraceSnap r) (encTraceSnap r))
-  have hprev := (fst (encTraceSnap r) (encTraceSnap r)).comp hps
-  have hcur := (snd (encTraceSnap r) (encTraceSnap r)).comp hps
-  have hppc := encTraceSnap_pc_polyTime r hprev
-  have hpregs := encTraceSnap_regs_polyTime r hprev
-  have hcpc := encTraceSnap_pc_polyTime r hcur
-  have hcregs := encTraceSnap_regs_polyTime r hcur
-  have hpc_succ := decide_eq' hcpc (binary_add' hppc (const 1))
-  have hreg_eq := decide_eq' hcregs hpregs
-  let getP (i : Fin r) := (finFn_apply encNat i).comp hpregs
-  cases ins with
-  | op o =>
-    cases o with
-    | const d v =>
-      simp only [checkInstr_const]
-      exact bool_and' (bool_and' (nat_fits_polyTime hw (const v)) hpc_succ)
-        (decide_eq' hcregs (finVec_update_polyTime hpregs (const v) d))
-    | copy d s =>
-      simp only [checkInstr_copy]
-      exact bool_and' hpc_succ (decide_eq' hcregs (finVec_update_polyTime hpregs (getP s) d))
-    | alu f d args =>
-      simp only [checkInstr_alu]
-      have hval : TMPoly
-          (fun q : ℕ × (TraceSnap r × TraceSnap r) => additiveOpEval f args q.2.1.regs)
-          (encProd encNat (encProd (encTraceSnap r) (encTraceSnap r))) encNat := by
-        by_cases hadd : f.val = .bin .add
-        · simp only [additiveOpEval, hadd, ↓reduceIte]
-          exact binary_add' (getP (args _)) (getP (args _))
-        · simp only [additiveOpEval, hadd, ↓reduceIte]
-          exact binary_sub' (getP (args _)) (getP (args _))
-      exact bool_and' (bool_and' (nat_fits_polyTime hw hval) hpc_succ)
-        (decide_eq' hcregs (finVec_update_polyTime hpregs hval d))
-    | load d a =>
-      simp only [checkInstr_load]
-      exact bool_and' (bool_and' (nat_fits_polyTime hw (getP a)) hpc_succ)
-        (decide_eq' hcregs
-          (finVec_update_polyTime hpregs ((finFn_apply encNat d).comp hcregs) d))
-    | store a _ =>
-      simp only [checkInstr_store]
-      exact bool_and' (bool_and' (nat_fits_polyTime hw (getP a)) hpc_succ) hreg_eq
-  | jump t =>
-    simp only [checkInstr_jump]
-    exact bool_and' (decide_eq' hcpc (const t)) hreg_eq
-  | branch c t =>
-    cases c with
-    | eq i j =>
-      simp only [checkInstr_branch_eq]
-      exact bool_and' (decide_eq' hcpc (((decide_eq' (getP i) (getP j)).ite' (const t)
-        (binary_add' hppc (const 1))).of_enc_eq fun _ => congrArg encNat (by simp))) hreg_eq
-    | lt i j =>
-      simp only [checkInstr_branch_lt]
-      exact bool_and' (decide_eq' hcpc (((binary_lt' (getP i) (getP j)).ite' (const t)
-        (binary_add' hppc (const 1))).of_enc_eq fun _ => congrArg encNat (by simp))) hreg_eq
-  | halt _ | rand _ _ => exact const false
-
-public theorem checkInstrAt_polyTime {r : ℕ} (idx : ℕ) (p : List (Instr .additive r)) :
-    MultiTapeTM.ComputableInPolyTime
-      (fun q : ℕ × (TraceSnap r × TraceSnap r) => checkInstrAt q.1 q.2.1 q.2.2 idx p)
-      (encProd encNat (encProd (encTraceSnap r) (encTraceSnap r))) encBool :=
-  dispatchInstrAt_polyTime (encTraceSnap_pc_polyTime r (by fun_prop)) false checkInstr_polyTime
-    idx p
-
-private theorem stepMemEvents_polyTime {r : ℕ} (ins : Instr .additive r) : TMPoly
-      (fun q : ℕ × (TraceSnap r × TraceSnap r) => stepMemEvents q.1 ins q.2.1 q.2.2)
-      (encProd encNat (encProd (encTraceSnap r) (encTraceSnap r))) (encList encMemEvent) := by
-  open MultiTapeTM.ComputableInPolyTime in
-  have ht := fst encNat (encProd (encTraceSnap r) (encTraceSnap r))
-  have hpregs := encTraceSnap_regs_polyTime r ((fst (encTraceSnap r) (encTraceSnap r)).comp
-    (snd encNat (encProd (encTraceSnap r) (encTraceSnap r))))
-  have hcregs := encTraceSnap_regs_polyTime r ((snd (encTraceSnap r) (encTraceSnap r)).comp
-    (snd encNat (encProd (encTraceSnap r) (encTraceSnap r))))
-  cases ins with
-  | op o =>
-    cases o with
-    | load d a =>
-      simp only [stepMemEvents_load]
-      exact (encMemEvent_mk_polyTime ((finFn_apply encNat a).comp hpregs) ht
-        (const false) ((finFn_apply encNat d).comp hcregs)).cons' (const [])
-    | store a s =>
-      simp only [stepMemEvents_store]
-      exact (encMemEvent_mk_polyTime ((finFn_apply encNat a).comp hpregs) ht
-        (const true) ((finFn_apply encNat s).comp hpregs)).cons' (const [])
-    | alu _ _ _ =>
-      simp only [stepMemEvents_alu]
-      exact const []
-    | _ => exact const []
-  | branch _ _ =>
-    simp only [stepMemEvents_branch]
-    exact const []
-  | _ => exact const []
-
-public theorem stepMemEventsAt_polyTime {r : ℕ} (idx : ℕ) (p : List (Instr .additive r)) :
-    MultiTapeTM.ComputableInPolyTime
-      (fun q : ℕ × (TraceSnap r × TraceSnap r) => stepMemEventsAt q.1 q.2.1 q.2.2 idx p)
-      (encProd encNat (encProd (encTraceSnap r) (encTraceSnap r))) (encList encMemEvent) :=
-  dispatchInstrAt_polyTime (encTraceSnap_pc_polyTime r (by fun_prop)) [] stepMemEvents_polyTime
-    idx p
-
-public theorem haltOutputRegAt_polyTime {r : ℕ} (idx : ℕ) (p : List (Instr .additive r)) :
-    MultiTapeTM.ComputableInPolyTime (fun s : TraceSnap r => haltOutputRegAt s idx p)
-      (encTraceSnap r) (encOption encNat) :=
-  dispatchInstrAt_polyTime (encTraceSnap_pc_polyTime r MultiTapeTM.ComputableInPolyTime.id') none
-    (fun ins => by
-      simp only [rawHaltOutputReg_toRaw]
-      cases ins with
-      | halt i =>
-        open MultiTapeTM.ComputableInPolyTime in
-        exact ((optionSome encNat).comp ((finFn_apply encNat i).comp
-          (encTraceSnap_regs_polyTime r id'))).of_enc_eq fun _ => rfl
-      | _ => exact MultiTapeTM.ComputableInPolyTime.const none) idx p
-
 /-- All-zero snapshot `⟨0, fun _ => 0⟩`. -/
 @[expose] public def zeroSnap (r : ℕ) : TraceSnap r := ⟨0, fun _ => 0⟩
 
@@ -881,11 +711,6 @@ public structure StepCheckState (r : ℕ) where
   stepIdx : ℕ
   /-- Most recently consumed trace snapshot. -/
   prev : TraceSnap r
-
-/-- Framed tuple encoding of `StepCheckState r`. -/
-public enc_structure encStepCheckState (r : ℕ) : StepCheckState r where
-  w : encNat, stepBound : encNat, ok : encBool, started : encBool, stepIdx : encNat,
-  prev : (encTraceSnap r)
 
 /-- Single-snapshot transition of the trace checker fold. -/
 @[expose] public def stepCheckStep {r : ℕ} (p : Program .additive r)

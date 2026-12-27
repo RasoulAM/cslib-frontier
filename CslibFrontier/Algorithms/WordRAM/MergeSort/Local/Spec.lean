@@ -138,10 +138,8 @@ private theorem wordRAM_finish {w t : ℕ} {keys : List ℕ} {y : WordData}
     ∃ z : Cslib.WordRAM.State 20, z.data = y ∧
       Cslib.WordRAM.Runs w wordRAMProgram (wordRAMInput keys) z t ∧
       Cslib.WordRAM.step w wordRAMProgram z = .halt (z.data.regs wordRAMResultReg) :=
-  ⟨⟨0 + (lowerWordCode code).size, y⟩, rfl,
-    he.runs (Cslib.WordRAM.Program.Contains.self wordRAMProgram).append_left,
-    step_halt (by
-      simp [wordRAMProgram, Cslib.WordRAM.Code.program, wordRAMResultReg, resultReg, ptrReg])⟩
+  ⟨⟨(lowerWordCode code).size, y⟩, rfl, he.runs_program _,
+    (lowerWordCode code).step_program_size _ y⟩
 
 /-! ### Unified lockstep execution for general and small inputs -/
 

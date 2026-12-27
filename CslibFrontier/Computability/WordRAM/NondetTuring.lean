@@ -185,65 +185,112 @@ private theorem mem_NTIME_target_bound {c k dv D target n Tn mBits sb wb cl C_ce
     ring
   omega
 
+private theorem comp_const_deg {α β γ δ : Type} {enc : α ↪ List Bool}
+    {encC : γ ↪ List Bool} {encB : β ↪ List Bool} {encD : δ ↪ List Bool}
+    {g : γ × β → δ} {d w : ℕ}
+    (hg : MultiTapeTM.ComputableInDegree g (encProd encC encB) encD d w) (c : γ)
+    {f : α → β} {Tf : α → ℕ} (hf : TMCompO f enc encB Tf Tf) :
+    TMCompO (fun a => g (c, f a)) enc encD
+      (fun a => (enc a).length + Tf a + ((encB (f a)).length + 1) ^ d)
+      (fun a => (enc a).length + Tf a + ((encB (f a)).length + 1) ^ d) := by
+  let K := 2 * (encC c).length + 4
+  have hc := MultiTapeTM.ComputableInOWithOutput.const (encIn := enc) (encMid := encC) c
+  refine (hg.inO.comp (hc.prod hf)).weaken_same (K ^ d + 4) fun a => ?_
+  have hlen : (encProd encC encB (c, f a)).length + 1 ≤ K * ((encB (f a)).length + 1) := by
+    rw [length_encProd]
+    dsimp only [K]
+    nlinarith
+  have hK : 1 ≤ K := by
+    dsimp only [K]
+    omega
+  have hpow := pow_scale_le_of_pos (d := d) (D := d) hK
+    (show 0 < (encB (f a)).length + 1 by omega) le_rfl hlen
+  have hsp : (K ^ d + 4) * ((enc a).length + Tf a + ((encB (f a)).length + 1) ^ d + 1) =
+      K ^ d * ((encB (f a)).length + 1) ^ d + K ^ d * ((enc a).length + Tf a + 1) +
+        4 * ((enc a).length + Tf a + ((encB (f a)).length + 1) ^ d + 1) := by ring
+  omega
+
+private theorem stepBound_degree :
+    ∃ ds w, MultiTapeTM.ComputableInDegree (fun ⟨c, t⟩ => (c + 1) * (t + 1) + 1)
+      (encProd encNat encNat) encNat ds w :=
+  MultiTapeTM.ComputableInPolyTime.exists_degree (by fun_prop)
+
+private theorem widthBound_degree :
+    ∃ dw w, MultiTapeTM.ComputableInDegree (fun ⟨k, n⟩ => (k + 1) * (Nat.size n + 1) + 2)
+      (encProd encNat encNat) encNat dw w :=
+  MultiTapeTM.ComputableInPolyTime.exists_degree (by fun_prop)
+
+private theorem le_mul_pow_size (n Tn D : ℕ) :
+    let M := n + Tn + 1
+    let L := Nat.size M + 1
+    M ≤ M * L ^ D ∧ L ^ D ≤ M * L ^ D :=
+  ⟨Nat.le_mul_of_pos_right _ (Nat.one_le_pow D _ (Nat.succ_pos _)),
+    Nat.le_mul_of_pos_left _ (by omega)⟩
+
+private theorem listMax_bitsToNats_le (bs : List Bool) :
+    MultiTapeTM.listMax (fun x => (encNat x).length) (bs.map Bool.toNat) ≤ 1 :=
+  listMax_le fun _ hx => by
+    obtain ⟨b, _, rfl⟩ := List.mem_map.mp hx
+    cases b <;> simp [encNat_apply]
+
 /-- **Quasilinear nondeterministic simulation of `RAMTIME .additive`.** For any time-constructible
-bound `T`, every problem `A ∈ RAMTIME .additive enc T` lies in `NTIME ∩ coNTIME` at time
-`(n + T n + 1) · (Nat.size (n + T n + 1) + 1) ^ d` for a constant `d`, improving on the
-deterministic `O((n + T n + 1)^4 · (log n + 1)^3)` overhead of `RAMTIME_additive_subset_DTIME`. -/
+bound `T`, there exists a uniform constant `d` (independent of the problem `A`, register count,
+and Word-RAM program length) such that `RAMTIME .additive enc T ⊆ NTIME ∩ coNTIME` at time
+`(n + T n + 1) · (Nat.size (n + T n + 1) + 1) ^ d`, improving on the deterministic
+`O((n + T n + 1)^4 · (log n + 1)^3)` overhead of `RAMTIME_additive_subset_DTIME`. -/
 public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc : α ↪ List Bool}
-    {T : ℕ → ℕ} (hT : TimeConstructible T) {A : Set α} (hA : A ∈ RAMTIME .additive enc T) :
-    ∃ d, A ∈ NTIME enc (fun n => (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d) ∧
-      Aᶜ ∈ NTIME enc (fun n => (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d) := by
+    {T : ℕ → ℕ} (hT : TimeConstructible T) :
+    ∃ d, ∀ {A : Set α}, A ∈ RAMTIME .additive enc T →
+      A ∈ NTIME enc (fun n => (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d) ∧
+        Aᶜ ∈ NTIME enc (fun n => (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d) := by
+  obtain ⟨ds, _, hsDeg⟩ := stepBound_degree
+  obtain ⟨dw, _, hwDeg⟩ := widthBound_degree
+  obtain ⟨dcl, _, hclDeg⟩ := additiveCertLen_polyTime.exists_degree
+  obtain ⟨dv, hVAll⟩ := computableInO_verifyAdditiveExec
+  let D := max (max dv (max ds dw)) (max dcl 2) + 2
+  have hD_ge : max (max ds dw) (max dcl 2) ≤ D ∧ dv + 2 ≤ D ∧ D ≠ 0 := by
+    dsimp only [D]
+    omega
+  refine ⟨D, fun {A} hA => ?_⟩
   obtain ⟨c, k, hk, r, p, hp, _⟩ := hA
+  have hV := hVAll p
   let stepB : α → ℕ := fun a => (c + 1) * (T (enc a).length + 1) + 1
   let widthB : α → ℕ := fun a => (k + 1) * (Nat.size (enc a).length + 1) + 2
   have hencBits : TMCompO (fun a : α => enc a) enc encBits
       (fun a => (enc a).length) (fun a => (enc a).length) :=
     MultiTapeTM.ComputableInOWithOutput.of_eq fun _ => rfl
-  obtain ⟨ds, _, hsDeg⟩ := (open MultiTapeTM.ComputableInPolyTime in
-    binary_add' (binary_mul' (const (c + 1)) (binary_add' id' (const 1))) (const 1)).exists_degree
-  have hstepB : TMCompO stepB enc encNat
-      (fun a => (enc a).length + T (enc a).length + ((encNat (T (enc a).length)).length + 1) ^ ds)
-      (fun a => (enc a).length + T (enc a).length +
-        ((encNat (T (enc a).length)).length + 1) ^ ds) :=
-    hsDeg.inO.comp (hT.computableInO.comp hencBits)
-  obtain ⟨dw, _, hwDeg⟩ := (open MultiTapeTM.ComputableInPolyTime in
-    binary_add' (binary_mul' (const (k + 1))
-      (binary_add' (unary_to_binary.comp binary_size) (const 1))) (const 2)).exists_degree
-  have hwidthB : TMCompO widthB enc encNat
-      (fun a => (enc a).length + ((encNat (enc a).length).length + 1) ^ dw)
-      (fun a => (enc a).length + ((encNat (enc a).length).length + 1) ^ dw) :=
-    (hwDeg.inO.comp (MultiTapeTM.ComputableInOWithOutput.lengthNat.comp hencBits)).weaken_same
-      2 fun _ => by dsimp only [Function.comp_apply]; omega
-  obtain ⟨dcl, _, hclDeg⟩ := (additiveCertLen_polyTime.comp
-    ((MultiTapeTM.ComputableInPolyTime.const (Nat.size p.length, r)).prod
-      MultiTapeTM.ComputableInPolyTime.id')).exists_degree
-  obtain ⟨dv, hV⟩ := computableInO_verifyAdditiveExec p
-  let D := max (max dv (max ds dw)) (max dcl 2) + 2
+  have hstepB := comp_const_deg hsDeg c (hT.computableInO.comp hencBits)
+  have hwidthB :=
+    comp_const_deg hwDeg k (MultiTapeTM.ComputableInOWithOutput.lengthNat.comp hencBits)
   let C_cert := 17 * (c + 1) * (k + 3) * (2 * Nat.size p.length + 2 * r + 8)
   let C_pair := 2 * (k + 3) + 2 * (c + 1) + 8
   let bnd : ℕ → ℕ := fun n => (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ D
   have hcertL_un : TMCompO (fun a => additiveCertLen p.length r (widthB a) (stepB a))
       enc encUnary (fun a => bnd (enc a).length) (fun a => bnd (enc a).length) := by
     refine (MultiTapeTM.ComputableInOWithOutput.natToUnary.comp
-      (hclDeg.inO.comp (hwidthB.prod hstepB))).weaken_same (C_cert + C_pair ^ D + 8) fun a => ?_
-    obtain ⟨_, _, hcert_le, hdw, hds, hdcl_le⟩ := ramtime_additive_param_bounds p c k ds dw dcl D
-      (by dsimp only [D]; omega) (enc a).length (T (enc a).length)
+      (comp_const_deg hclDeg (Nat.size p.length, r) (hwidthB.prod hstepB))).weaken_same
+      (C_cert + C_pair ^ D + 16) fun a => ?_
+    obtain ⟨_, _, hcert_le, hdw, hds, hdcl_le⟩ :=
+      ramtime_additive_param_bounds p c k ds dw dcl D hD_ge.1 (enc a).length (T (enc a).length)
+    obtain ⟨hM_T, hL_T⟩ := le_mul_pow_size (enc a).length (T (enc a).length) D
     set M := (enc a).length + T (enc a).length + 1
     set L := Nat.size M + 1
-    have hM_T := Nat.le_mul_of_pos_right M (Nat.one_le_pow D L (Nat.succ_pos _))
-    have hL_T := Nat.le_mul_of_pos_left (L ^ D) (show 0 < M by dsimp only [M]; omega)
-    have hcert_T := hcert_le.trans (Nat.mul_le_mul_left C_cert
-      (Nat.mul_le_mul_left M (Nat.le_self_pow (by omega : D ≠ 0) L)))
-    have hpair_T := hdcl_le.trans (Nat.mul_le_mul_left (C_pair ^ D) hL_T)
-    have hsp : (C_cert + C_pair ^ D + 8) * (M * L ^ D + 1) =
-        C_cert * (M * L ^ D) + C_pair ^ D * (M * L ^ D) + 8 * (M * L ^ D) +
-          (C_cert + C_pair ^ D + 8) := by ring
-    change _ ≤ (C_cert + C_pair ^ D + 8) * (M * L ^ D + 1)
-    dsimp only [Function.comp_apply, widthB, stepB, additiveCertLen, additiveCertLenOfSize,
-      additiveTraceSnapBound, additiveTraceSnapBoundOfSize, C_pair] at hcert_T hpair_T hsp ⊢
+    have hcert_T : additiveCertLen p.length r (widthB a) (stepB a) ≤ C_cert * (M * L ^ D) :=
+      hcert_le.trans
+        (Nat.mul_le_mul_left C_cert (Nat.mul_le_mul_left M (Nat.le_self_pow hD_ge.2.2 L)))
+    have hdcl_T : ((encProd encNat encNat (widthB a, stepB a)).length + 1) ^ dcl ≤
+        C_pair ^ D * (M * L ^ D) := hdcl_le.trans (Nat.mul_le_mul_left (C_pair ^ D) hL_T)
+    have hsp : (C_cert + C_pair ^ D + 16) * (M * L ^ D + 1) =
+        C_cert * (M * L ^ D) + C_pair ^ D * (M * L ^ D) + 16 * (M * L ^ D) +
+          (C_cert + C_pair ^ D + 16) := by ring
+    change _ ≤ (C_cert + C_pair ^ D + 16) * (M * L ^ D + 1)
+    dsimp only [Function.comp_apply, widthB, stepB, additiveCertLenOfSize,
+      additiveTraceSnapBoundOfSize, additiveCertLen, additiveTraceSnapBound,
+      C_cert, C_pair] at hcert_T hdcl_T hsp ⊢
     omega
   have hfits (a : α) : InputFits (widthB a) ((enc a).map Bool.toNat) :=
-    inputFits_bitsToNats (by dsimp only [widthB]; nlinarith)
+    inputFits_bitsToNats ((Nat.le_succ _).trans
+      ((Nat.le_mul_of_pos_left _ (Nat.succ_pos k)).trans (Nat.le_add_right _ 2)))
   have htarget : ∀ (target : ℕ) (S : Set α),
       (∀ a, a ∈ S ↔ ∃ m ≤ stepB a,
         Executes (widthB a) p (.init ((enc a).map Bool.toNat)) target m) →
@@ -255,14 +302,12 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
         (MultiTapeTM.ComputableInOWithOutput.const target)
         (hstepB.comp ha)).prod (MultiTapeTM.ComputableInOWithOutput.snd enc encBits)).weaken_same
       (T' := fun ac : α × List Bool => ac.2.length + bnd (enc ac.1).length) 32 fun ac => by
-      obtain ⟨_, _, _, hdw, hds, _⟩ := ramtime_additive_param_bounds p c k ds dw dcl D
-        (by dsimp only [D]; omega) (enc ac.1).length (T (enc ac.1).length)
-      set M := (enc ac.1).length + T (enc ac.1).length + 1
-      set L := Nat.size M + 1
-      have := Nat.le_mul_of_pos_right M (Nat.one_le_pow D L (Nat.succ_pos _))
-      have := Nat.le_mul_of_pos_left (L ^ D) (show 0 < M by dsimp only [M]; omega)
+      obtain ⟨_, _, _, hdw, hds, _⟩ := ramtime_additive_param_bounds p c k ds dw dcl D hD_ge.1
+        (enc ac.1).length (T (enc ac.1).length)
+      obtain ⟨hM_T, hL_T⟩ := le_mul_pow_size (enc ac.1).length (T (enc ac.1).length) D
       rw [length_encProd, encBits_apply]
-      change _ ≤ 32 * (ac.2.length + M * L ^ D + 1)
+      dsimp only [Function.comp_apply] at hM_T hL_T ⊢
+      dsimp only [bnd]
       omega
     rw [show S = {a | ∃ w : List Bool, w.length = additiveCertLen p.length r (widthB a) (stepB a) ∧
         verifyAdditiveExec p ⟨widthB a, (enc a).map Bool.toNat, target, stepB a⟩ w = true} by
@@ -276,18 +321,20 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
     dsimp only [Function.comp_apply, widthB, stepB, bnd]
     rw [hw, List.length_map]
     obtain ⟨hstep_le, hwidth_le, hcert_le, _, _, _⟩ :=
-      ramtime_additive_param_bounds p c k ds dw dcl D (by dsimp only [D]; omega)
-        (enc a).length (T (enc a).length)
-    exact mem_NTIME_target_bound (by dsimp only [D]; omega) (listMax_le fun _ hx => by
-      obtain ⟨b, _, rfl⟩ := List.mem_map.mp hx
-      cases b <;> simp [encNat_apply]) hstep_le hwidth_le hcert_le
+      ramtime_additive_param_bounds p c k ds dw dcl D hD_ge.1 (enc a).length (T (enc a).length)
+    exact mem_NTIME_target_bound hD_ge.2.1 (listMax_bitsToNats_le (enc a))
+      hstep_le hwidth_le hcert_le
   have hrun_ex : ∀ a : α, ∃ v m, Executes (widthB a) p (.init ((enc a).map Bool.toNat)) v m ∧
       m ≤ stepB a ∧ v ≤ 1 ∧ (v = 1 ↔ a ∈ A) := fun a => by
     have hlog := logWidth_le_mul_size_succ k (enc a).length
     obtain ⟨v, m, hex, hm, hvle, hiff⟩ := hp a (widthB a)
-      (by dsimp only [widthB]; nlinarith) (hfits a)
-    exact ⟨v, m, hex, hm.trans (by dsimp only [stepB]; nlinarith), hvle, hiff⟩
-  refine ⟨D, htarget 1 A fun a => ?_, htarget 0 Aᶜ fun a => ?_⟩
+      (by
+        dsimp only [widthB]
+        nlinarith) (hfits a)
+    exact ⟨v, m, hex, hm.trans (by
+      dsimp only [stepB]
+      nlinarith), hvle, hiff⟩
+  refine ⟨htarget 1 A fun a => ?_, htarget 0 Aᶜ fun a => ?_⟩
   · obtain ⟨v, m, hex, hm, _, hiff⟩ := hrun_ex a
     exact ⟨fun ha => ⟨m, hm, (hiff.mpr ha) ▸ hex⟩, fun ⟨_, _, hex'⟩ => hiff.mp (hex.unique hex').1⟩
   · obtain ⟨v, m, hex, hm, hvle, hiff⟩ := hrun_ex a

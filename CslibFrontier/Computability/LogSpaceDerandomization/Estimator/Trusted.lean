@@ -51,11 +51,6 @@ variable {P : ℕ} [Fact P.Prime] {HP : FourthRootHierarchyParams 16 1 16 32 8}
   | .copyBin _ => true
   | _ => false
 
-/-- The kinds of scores. -/
-@[expose] def RowKind.isScore {S : Type} : RowKind S → Bool
-  | .score _ => true
-  | _ => false
-
 /-- The row tasks of the invariant at the budget `M`. -/
 structure RowTask.Ready (p : EstimatorParams) (B : HierarchyBase HP) (Hz : Horizon P)
     (τ : RowTask P HP) (M : ℕ) : Prop where

@@ -133,12 +133,8 @@ theorem Rel.mem_iff (h : ℓ.Rel l₁ l₂) (a : α) : a ∈ l₁ ↔ a ∈ l₂
 
 /-- A relation at a finer level holds at every coarser one. -/
 theorem Rel.mono (hℓ : ℓ ≤ ℓ') (h : ℓ.Rel l₁ l₂) : ℓ'.Rel l₁ l₂ := by
-  cases ℓ <;> cases ℓ'
-  all_goals first
-    | exact h
-    | exact absurd hℓ (by decide)
-    | exact h ▸ Rel.refl _ _
-    | exact fun a => Rel.mem_iff (ℓ := bag) h a
+  cases ℓ <;> cases ℓ' <;>
+    first | exact h | exact absurd hℓ (by decide) | exact h ▸ Rel.refl _ _ | exact h.mem_iff
 
 theorem Rel.append (h₁ : ℓ.Rel l₁ l₂) (h₂ : ℓ.Rel l₃ l₄) : ℓ.Rel (l₁ ++ l₃) (l₂ ++ l₄) := by
   cases ℓ
@@ -187,14 +183,10 @@ private lemma rel_ite_some_none {γ : Type*} {rs rs' : List α} (h : ℓ.Rel rs 
     {f g : α → Option β} (hfg : ∀ r ∈ rs, f r = g r) {F G : List γ} (hFG : ℓ.Rel F G) :
     Option.Rel ℓ.Rel (if ∀ r ∈ rs, (f r).isSome then some F else none)
       (if ∀ r ∈ rs', (g r).isSome then some G else none) := by
-  have hc : (∀ r ∈ rs, (f r).isSome) ↔ ∀ r ∈ rs', (g r).isSome :=
-    ⟨fun hall r hr => hfg r ((h.mem_iff r).mpr hr) ▸ hall r ((h.mem_iff r).mpr hr),
-      fun hall r hr => (hfg r hr).symm ▸ hall r ((h.mem_iff r).mp hr)⟩
-  split_ifs with h1 h2 h2
-  · exact .some hFG
-  · exact absurd (hc.mp h1) h2
-  · exact absurd (hc.mpr h2) h1
-  · exact .none
+  rw [if_congr ⟨fun hall r hr => hfg _ ((h.mem_iff r).mpr hr) ▸ hall _ ((h.mem_iff r).mpr hr),
+    fun hall r hr => (hfg r hr).symm ▸ hall _ ((h.mem_iff r).mp hr)⟩ rfl rfl]
+  split_ifs
+  exacts [.some hFG, .none]
 
 /-- `WHERE` with predicates that agree on the members of related inputs gives related results,
 or fails on both. -/
@@ -273,37 +265,35 @@ theorem of_ordered {q₁ q₂ : Query S n} (h : Equiv .ordered q₁ q₂) : Equi
 
 theorem select (p : Expr n) {q q' : Query S n} (h : Equiv ℓ q q') :
     Equiv ℓ (select p q) (select p q') := fun D hD => by
-  simp only [eval_select, Except.toOption_bind]
-  exact (h D hD).bind fun _ _ hrel => hrel.filterRows fun _ _ => rfl
+  simpa only [eval_select, Except.toOption_bind] using
+    (h D hD).bind fun _ _ hrel => hrel.filterRows fun _ _ => rfl
 
 theorem project (es : Fin k → Expr n) {q q' : Query S n} (h : Equiv ℓ q q') :
     Equiv ℓ (project es q) (project es q') := fun D hD => by
-  simp only [eval_project, Except.toOption_bind]
-  exact (h D hD).bind fun _ _ hrel => hrel.mapM_evalRow fun _ _ => rfl
+  simpa only [eval_project, Except.toOption_bind] using
+    (h D hD).bind fun _ _ hrel => hrel.mapM_evalRow fun _ _ => rfl
 
 theorem join (θ : Expr (n + m)) {q₁ q₁' : Query S n} {q₂ q₂' : Query S m} (h₁ : Equiv ℓ q₁ q₁')
     (h₂ : Equiv ℓ q₂ q₂') : Equiv ℓ (join θ q₁ q₂) (join θ q₁' q₂') := fun D hD => by
-  simp only [eval_join, Except.toOption_bind]
-  exact (h₁ D hD).bind fun _ _ hrel₁ => (h₂ D hD).bind fun _ _ hrel₂ =>
-    (hrel₁.rowProduct hrel₂).filterRows fun _ _ => rfl
+  simpa only [eval_join, Except.toOption_bind] using (h₁ D hD).bind fun _ _ hrel₁ =>
+    (h₂ D hD).bind fun _ _ hrel₂ => (hrel₁.rowProduct hrel₂).filterRows fun _ _ => rfl
 
 theorem unionAll {q₁ q₁' q₂ q₂' : Query S n} (h₁ : Equiv ℓ q₁ q₁') (h₂ : Equiv ℓ q₂ q₂') :
     Equiv ℓ (unionAll q₁ q₂) (unionAll q₁' q₂') := fun D hD => by
-  simp only [eval_unionAll, Except.toOption_bind]
-  exact (h₁ D hD).bind fun _ _ hrel₁ => (h₂ D hD).bind fun _ _ hrel₂ =>
-    .some (hrel₁.append hrel₂)
+  simpa only [eval_unionAll, Except.toOption_bind, Except.toOption_pure] using
+    (h₁ D hD).bind fun _ _ hrel₁ => (h₂ D hD).bind fun _ _ hrel₂ => .some (hrel₁.append hrel₂)
 
 theorem distinct {q q' : Query S n} (h : Equiv ℓ q q') : Equiv ℓ (distinct q) (distinct q') :=
   fun D hD => by
-    simp only [eval_distinct, Except.toOption_bind]
-    exact (h D hD).bind fun _ _ hrel => .some hrel.dedup
+    simpa only [eval_distinct, Except.toOption_bind, Except.toOption_pure] using
+      (h D hD).bind fun _ _ hrel => .some hrel.dedup
 
 /-- `DISTINCT` observes only the set of rows of its input: set-equivalent inputs give
 bag-equivalent results. -/
 theorem distinct_of_set {q q' : Query S n} (h : Equiv .set q q') :
     Equiv .bag (Query.distinct q) (Query.distinct q') := fun D hD => by
-  simp only [eval_distinct, Except.toOption_bind]
-  exact (h D hD).bind fun _ _ hrel => .some hrel.perm_dedup
+  simpa only [eval_distinct, Except.toOption_bind, Except.toOption_pure] using
+    (h D hD).bind (s := EquivLevel.bag.Rel) fun _ _ hrel => .some hrel.perm_dedup
 
 /-! ### Congruence in the expression arguments -/
 
@@ -312,11 +302,10 @@ equivalent query. -/
 theorem select_expr {q : Query S n} {Γ : Fin n → SqlType} (hq : q.typeOf = some Γ)
     {p p' : Expr n} (hp : p.Equiv Γ p') : Equiv ℓ (Query.select p q) (Query.select p' q) :=
   fun D hD => by
-    simp only [eval_select]
+    rw [eval_select, eval_select]
     rcases h : q.eval D with _ | rs
-    · exact .none
-    · exact (EquivLevel.Rel.refl ℓ rs).filterRows fun _ hr =>
-        hp.evalTruth (conforms_of_eval_eq_ok hD hq h _ hr)
+    exacts [.none, (EquivLevel.Rel.refl ℓ rs).filterRows fun _ hr =>
+      hp.evalTruth (conforms_of_eval_eq_ok hD hq h _ hr)]
 
 /-- Replacing the outer predicate of `WHERE` over `WHERE c` by an equivalent one in the typing
 context of the inner input gives an equivalent query, whatever the type of `c`: the rows that `c`
@@ -329,22 +318,19 @@ theorem select_select_expr {q : Query S n} {Γ : Fin n → SqlType} (hq : q.type
     simp only [eval_select]
     rcases h : q.eval D with _ | rs
     · exact .none
-    rw [Except.ok_bind]
-    rcases hc : c.filterRows rs with _ | rs'
-    · exact .none
-    exact (EquivLevel.Rel.refl ℓ rs').filterRows fun _ hr =>
-      hp.evalTruth (conforms_of_eval_eq_ok hD hq h _ (Expr.mem_of_filterRows_eq_ok hc hr))
+    rcases hc : c.filterRows rs with _ | rs' <;> simp only [Except.ok_bind, hc]
+    exacts [.none, (EquivLevel.Rel.refl ℓ rs').filterRows fun _ hr =>
+      hp.evalTruth (conforms_of_eval_eq_ok hD hq h _ (Expr.mem_of_filterRows_eq_ok hc hr))]
 
 /-- Replacing the expressions of a `SELECT` list by equivalent ones in the typing context of the
 input gives an equivalent query. -/
 theorem project_expr {q : Query S n} {Γ : Fin n → SqlType} (hq : q.typeOf = some Γ)
     {es es' : Fin k → Expr n} (hes : ∀ i, (es i).Equiv Γ (es' i)) :
     Equiv ℓ (Query.project es q) (Query.project es' q) := fun D hD => by
-  simp only [eval_project]
+  rw [eval_project, eval_project]
   rcases h : q.eval D with _ | rs
-  · exact .none
-  exact (EquivLevel.Rel.refl ℓ rs).mapM_evalRow fun r hr =>
-    Expr.toOption_evalRow_congr fun i => hes i r (conforms_of_eval_eq_ok hD hq h r hr)
+  exacts [.none, (EquivLevel.Rel.refl ℓ rs).mapM_evalRow fun r hr =>
+    Expr.toOption_evalRow_congr fun i => hes i r (conforms_of_eval_eq_ok hD hq h r hr)]
 
 /-- Replacing a join predicate by an equivalent one in the typing context of the joined rows gives
 an equivalent query. -/
@@ -352,11 +338,8 @@ theorem join_expr {q₁ : Query S n} {q₂ : Query S m} {Γ : Fin n → SqlType}
     (h₁ : q₁.typeOf = some Γ) (h₂ : q₂.typeOf = some Δ) {θ θ' : Expr (n + m)}
     (hθ : θ.Equiv (Fin.append Γ Δ) θ') : Equiv ℓ (Query.join θ q₁ q₂) (Query.join θ' q₁ q₂) :=
   fun D hD => by
-    simp only [eval_join]
-    rcases hrs : q₁.eval D with _ | rs
-    · exact .none
-    rcases hss : q₂.eval D with _ | ss
-    · exact .none
+    rw [eval_join, eval_join]
+    rcases hrs : q₁.eval D with _ | rs <;> rcases hss : q₂.eval D with _ | ss <;> try exact .none
     exact (EquivLevel.Rel.refl ℓ _).filterRows fun _ ht => hθ.evalTruth
       (Row.conforms_of_mem_product (conforms_of_eval_eq_ok hD h₁ hrs)
         (conforms_of_eval_eq_ok hD h₂ hss) ht)

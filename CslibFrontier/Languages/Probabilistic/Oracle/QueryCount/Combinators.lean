@@ -22,6 +22,8 @@ external query steps, and `Prod.fst` projections after stateful `run_interpret`.
 
 * `Cslib.OracleComp.IsCostBounded.bind_zero_left`, `Cslib.OracleComp.IsCostBounded.bind_zero_right`,
   `Cslib.OracleComp.IsCostBounded.bind_pure`: zero-cost sequencing and trailing `pure` combinators.
+* `Cslib.OracleComp.IsCostBounded.cont_of_liftBind`: every branch continuation of a cost-bounded
+  `liftBind` inherits the outer cost budget.
 * `Cslib.ProbOracleComp.isCostBounded_sample_bind`: sequencing after a private `ProbComp` sample
   without introducing `0 + n`.
 * `Cslib.ProbOracleComp.isCostBounded_query_bind`,
@@ -60,6 +62,12 @@ theorem IsCostBounded.bind_pure {program : OracleComp spec α} {n : ℕ} {f : α
     (h : IsCostBounded cost program n) :
     IsCostBounded cost (program >>= fun a => Pure.pure (f a)) n :=
   h.bind_zero_right fun a => .pure (f a) 0
+
+/-- Every branch continuation of a cost-bounded `liftBind` inherits the outer cost budget. -/
+theorem IsCostBounded.cont_of_liftBind {q : ι} {cont : spec q → OracleComp spec α} {n : ℕ}
+    (h : IsCostBounded cost (PFunctor.FreeM.liftBind q cont) n) (a : spec q) :
+    IsCostBounded cost (cont a) n :=
+  ((liftBind_iff.mp h).2 a).mono (Nat.sub_le _ _)
 
 end OracleComp
 

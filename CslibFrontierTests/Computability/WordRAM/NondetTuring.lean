@@ -200,9 +200,70 @@ example :
             (fun n => (n + 1 + 1) * (Nat.size (n + 1 + 1) + 1) ^ d) ∧
         startsTrueLangᶜ ∈
           NTIME (Function.Embedding.refl (List Bool))
-            (fun n => (n + 1 + 1) * (Nat.size (n + 1 + 1) + 1) ^ d) :=
-  ⟨⟨[true], mem_startsTrueLang_true⟩, ⟨[false], mem_startsTrueLang_compl_false⟩,
-    mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive (timeConstructible_const 1)
-      startsTrueLang_mem_RAMTIME_const_one⟩
+            (fun n => (n + 1 + 1) * (Nat.size (n + 1 + 1) + 1) ^ d) := by
+  obtain ⟨d, hd⟩ := mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive
+    (enc := Function.Embedding.refl (List Bool)) (timeConstructible_const 1)
+  exact ⟨⟨[true], mem_startsTrueLang_true⟩, ⟨[false], mem_startsTrueLang_compl_false⟩,
+    ⟨d, hd startsTrueLang_mem_RAMTIME_const_one⟩⟩
+
+/-- Minimal `1`-instruction additive program halting immediately with register `0` (`0`). -/
+@[expose] def rejectAllProg : Program .additive 1 := [.halt 0]
+
+/-- `rejectAllProg` decides the empty language in `1` additive Word-RAM step. -/
+theorem empty_mem_RAMTIME_const_one :
+    (∅ : Set (List Bool)) ∈
+      RAMTIME .additive (Function.Embedding.refl (List Bool)) (fun _ => 1) := by
+  refine ⟨1, 1, Nat.zero_lt_one, 1, rejectAllProg, fun a w _ _ => ?_,
+    fun a => InputFits.exists_width _ _⟩
+  exact ⟨0, 1, .of_run (fuel := 1) rfl, (by decide : 1 ≤ 2), Nat.zero_le 1, by simp⟩
+
+-- Uniform exponent `d` shared across distinct-length, distinct-register-count programs
+-- (`rejectAllProg` of length `1` on `1` register vs `startsTrueProg` of length `7` on `2`
+-- registers) for both `computableInO_verifyAdditiveExec` and `RAMTIME .additive ⊆ NTIME ∩ coNTIME`.
+example :
+    rejectAllProg.length ≠ startsTrueProg.length ∧
+    (∃ d,
+      Turing.MultiTapeTM.ComputableInOWithOutput
+        (fun qc : AdditiveExecQuery × List Bool => verifyAdditiveExec rejectAllProg qc.1 qc.2)
+        encAdditiveExecQueryCert Turing.MultiTapeTM.encBool
+        (fun qc => qc.2.length * (Nat.size (qc.1.w + qc.1.stepBound + 1) + 1) ^ d +
+          (qc.1.input.length + qc.1.stepBound + 1) *
+            (qc.1.w + Turing.MultiTapeTM.listMax
+              (fun x => (Turing.MultiTapeTM.encNat x).length) qc.1.input +
+              (Turing.MultiTapeTM.encNat qc.1.outVal).length +
+              Nat.size (qc.1.input.length + qc.1.stepBound + 1) + 1) ^ d)
+        (fun qc => qc.2.length * (Nat.size (qc.1.w + qc.1.stepBound + 1) + 1) ^ d +
+          (qc.1.input.length + qc.1.stepBound + 1) *
+            (qc.1.w + Turing.MultiTapeTM.listMax
+              (fun x => (Turing.MultiTapeTM.encNat x).length) qc.1.input +
+              (Turing.MultiTapeTM.encNat qc.1.outVal).length +
+              Nat.size (qc.1.input.length + qc.1.stepBound + 1) + 1) ^ d) ∧
+      Turing.MultiTapeTM.ComputableInOWithOutput
+        (fun qc : AdditiveExecQuery × List Bool => verifyAdditiveExec startsTrueProg qc.1 qc.2)
+        encAdditiveExecQueryCert Turing.MultiTapeTM.encBool
+        (fun qc => qc.2.length * (Nat.size (qc.1.w + qc.1.stepBound + 1) + 1) ^ d +
+          (qc.1.input.length + qc.1.stepBound + 1) *
+            (qc.1.w + Turing.MultiTapeTM.listMax
+              (fun x => (Turing.MultiTapeTM.encNat x).length) qc.1.input +
+              (Turing.MultiTapeTM.encNat qc.1.outVal).length +
+              Nat.size (qc.1.input.length + qc.1.stepBound + 1) + 1) ^ d)
+        (fun qc => qc.2.length * (Nat.size (qc.1.w + qc.1.stepBound + 1) + 1) ^ d +
+          (qc.1.input.length + qc.1.stepBound + 1) *
+            (qc.1.w + Turing.MultiTapeTM.listMax
+              (fun x => (Turing.MultiTapeTM.encNat x).length) qc.1.input +
+              (Turing.MultiTapeTM.encNat qc.1.outVal).length +
+              Nat.size (qc.1.input.length + qc.1.stepBound + 1) + 1) ^ d)) ∧
+    (∃ d,
+      startsTrueLang ∈
+        NTIME (Function.Embedding.refl (List Bool))
+          (fun n => (n + 1 + 1) * (Nat.size (n + 1 + 1) + 1) ^ d) ∧
+      (∅ : Set (List Bool)) ∈
+        NTIME (Function.Embedding.refl (List Bool))
+          (fun n => (n + 1 + 1) * (Nat.size (n + 1 + 1) + 1) ^ d)) := by
+  obtain ⟨dv, hV⟩ := computableInO_verifyAdditiveExec
+  obtain ⟨dN, hN⟩ := mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive
+    (enc := Function.Embedding.refl (List Bool)) (timeConstructible_const 1)
+  exact ⟨by decide, ⟨dv, hV rejectAllProg, hV startsTrueProg⟩,
+    ⟨dN, (hN startsTrueLang_mem_RAMTIME_const_one).1, (hN empty_mem_RAMTIME_const_one).1⟩⟩
 
 end CslibFrontierTests.Computability.WordRAM.NondetTuring

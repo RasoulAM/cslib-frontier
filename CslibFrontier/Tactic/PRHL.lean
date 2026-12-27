@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Game.PRHL
+public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 public import CslibFrontier.Probability.PMF.Event
 public import CslibFrontier.Tactic.BindChain
+public import CslibFrontier.Tactic.PRHL.Init
 public meta import Lean.Elab.Tactic
 
 /-!
@@ -33,6 +35,16 @@ the head via `Cslib.Tactic.BindChain`:
   `ApproxCoupled`.
 * `rhl_step`: single-step dispatcher combining reflexive closure, `rhl_pure`, `rhl_cond`,
   same-distribution `rhl_bind`, and one-sided `rhl_bind`.
+* `rhl_swap`: binder-named reordering of independent `PMF` draws (`left` / `right`, `before` /
+  `after` / `to_front`) on `Coupled`, `ApproxCoupled`, `CloseTo`, `Game.advantage`, and `=` / `≤`
+  goals wrapping `PMF` chains (including `Game.succProbability`, point-mass `μ a`,
+  `μ.toOuterMeasure S`, and scaled `c * ·` bounds), closing `=` goals that become reflexive at
+  reducible transparency.
+* `rhl_inline` (declared in `CslibFrontier.Tactic.PRHL.Init`): simp set combining
+  binder-name-preserving `simproc`s for `bind_assoc`, `StateT.run_bind`,
+  `ProbOracleComp.run_bind`, `ProbOracleComp.runState_bind`, `ProbComp.eval_bind`, and
+  `PMF.bind_bind` with companion normalization lemmas so `rhl_swap` sees original user binder
+  names.
 
 ## Main definitions
 
@@ -43,7 +55,185 @@ the head via `Cslib.Tactic.BindChain`:
 * `rhl_conseq`: postcondition weakening step.
 * `rhl_prob_le`: reduction from probability, advantage, or `CloseTo` goals to pRHL couplings.
 * `rhl_step`: automatic single-step pRHL dispatcher.
+* `rhl_swap`: binder-named `PMF` draw reordering via `PMF.bind_comm`.
+* `bindAssocNamed`, `stateTRunBindNamed`, `runBindNamed`, `runStateBindNamed`, `evalBindNamed`,
+  `pmfBindBindNamed`: binder-name-preserving `rhl_inline` simprocs.
 -/
+
+public section
+
+namespace Cslib.Tactic.PRHL
+
+open Lean Meta
+
+/-! ### Binder-name-preserving `rhl_inline` simprocs and normalization lemmas -/
+
+/-- Extract the top-level lambda binder name of a continuation, or `.anonymous` if absent. -/
+private meta def contBinderName (k : Expr) : Name :=
+  match k.cleanupAnnotations with
+  | .lam n _ _ _ => n
+  | _ => .anonymous
+
+/-- True for user-written, non-hygienic binder names. -/
+private meta def isUserBinder (n : Name) : Bool :=
+  !n.isAnonymous && !n.isInternal && !n.hasMacroScopes
+
+/-- True for placeholder binder names inserted by standard monad `simp` lemmas. -/
+private meta def isGenericBinder (n : Name) : Bool :=
+  !isUserBinder n || n == `a || n == `x || n == `p || n == `y
+
+/-- True when `e` is a `Pure.pure` or `PMF.pure` application. -/
+private meta def isPureApp (e : Expr) : Bool :=
+  let e := e.cleanupAnnotations
+  e.isAppOfArity ``Pure.pure 4 || e.isAppOfArity ``PMF.pure 2
+
+/-- Choose the preserved binder name for `(p >>= f) >>= g`: keep `f`'s name unless `f` is a
+`fun a => pure ...` wrapper with a generic placeholder name (such as from `StateT.run_lift`) and `g`
+carries a user-written binder name. -/
+private meta def pickAssocBinderName (f g : Expr) : Name :=
+  let nf := contBinderName f
+  let ng := contBinderName g
+  let fIsPure := match f.cleanupAnnotations with
+    | .lam _ _ body _ => isPureApp body
+    | _ => false
+  if fIsPure && isGenericBinder nf && isUserBinder ng then ng else nf
+
+/-- Replace the top-level continuation lambda's binder name in a `Bind.bind` or `PMF.bind`
+application. The result is alpha-identical to `e`, so any equality proof with RHS `e` stays
+valid. -/
+private meta def renameBindCont (e : Expr) (nm : Name) : Expr :=
+  if nm.isAnonymous then e
+  else
+    let idx? :=
+      if e.isAppOfArity ``Bind.bind 6 then some 5
+      else if e.isAppOfArity ``PMF.bind 4 then some 3
+      else none
+    match idx? with
+    | none => e
+    | some idx =>
+      let args := e.getAppArgs
+      match args[idx]! with
+      | .lam _ ty body bi => mkAppN e.getAppFn (args.set! idx (.lam nm ty body bi))
+      | _ => e
+
+/-- Match a `Bind.bind` application, returning `(α, β, p, k)`. -/
+private meta def matchBindArgs? (e : Expr) : Option (Expr × Expr × Expr × Expr) :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``Bind.bind 6 then
+    let a := e.getAppArgs
+    some (a[2]!, a[3]!, a[4]!, a[5]!)
+  else none
+
+/-- Build a binder-name-preserving `Simp.Step` from an equality proof constructed at `.default`
+transparency. `SimpM` invokes simprocs at `.reducible`, where `StateT σ m α` does not unfold to
+`σ → m (α × σ)` for lambda-bodied handlers. -/
+private meta def mkNamedBindStep (rule : Name) (e : Expr) (nm : Name)
+    (mkProof : MetaM Expr) (checkLhs : Bool := true) : SimpM Simp.Step := do
+  let res? : Option (Expr × Expr) ← liftM (m := MetaM) do
+    let s ← saveState
+    try
+      let out? ← withNewMCtxDepth <| withDefault do
+        let proof ← mkProof
+        let ty ← instantiateMVars (← inferType proof)
+        let some (_, lhs, rhs) := ty.eq? | return none
+        if checkLhs then
+          unless ← isDefEq lhs e do return none
+        let proof ← instantiateMVars proof
+        let rhs ← instantiateMVars rhs
+        if (← hasAssignableMVar proof) || (← hasAssignableMVar rhs) then return none
+        let rhs' := renameBindCont rhs nm
+        let proof' ← if lhs != e then mkExpectedTypeHint proof (← mkEq e rhs') else pure proof
+        return some (proof', rhs')
+      if out?.isNone then s.restore
+      return out?
+    catch ex =>
+      if ex.isInterrupt || ex.isMaxHeartbeat then throw ex
+      s.restore
+      return none
+  let some (proof, rhs) := res? | return .continue
+  trace[Meta.Tactic.simp.rewrite] "{rule}:{indentExpr e}\n==>{indentExpr rhs}"
+  return .visit { expr := rhs, proof? := some proof }
+
+/-- Reassociate `(p >>= f) >>= g` via `bind_assoc` while preserving the continuation binder name. -/
+simproc [rhl_inline] bindAssocNamed (@Bind.bind _ _ _ _ (@Bind.bind _ _ _ _ _ _) _) := fun e => do
+  unless e.isAppOfArity ``Bind.bind 6 do return .continue
+  let oa := e.getAppArgs
+  let some (α, β, p, f) := matchBindArgs? oa[4]! | return .continue
+  let m := oa[0]!
+  let nm := pickAssocBinderName f oa[5]!
+  mkNamedBindStep `Cslib.Tactic.PRHL.bindAssocNamed e nm do
+    let mInst ← synthInstance (← mkAppM ``Monad #[m])
+    let lInst ← synthInstance (← mkAppOptM ``LawfulMonad #[some m, some mInst])
+    mkAppOptM ``LawfulMonad.bind_assoc
+      #[some m, some mInst, some lInst, some α, some β, some oa[3]!, some p, some f, some oa[5]!]
+
+/-- Rewrite `(x >>= f).run s` via `StateT.run_bind` while preserving `f`'s binder name. -/
+simproc [rhl_inline] stateTRunBindNamed (StateT.run (_ >>= _) _) := fun e => do
+  unless e.isAppOfArity ``StateT.run 5 do return .continue
+  let a := e.getAppArgs
+  let some (α, β, p, f) := matchBindArgs? a[3]! | return .continue
+  mkNamedBindStep `Cslib.Tactic.PRHL.stateTRunBindNamed e (contBinderName f) <|
+    mkAppOptM ``StateT.run_bind
+      #[some a[1]!, some a[0]!, some α, some β, none, some p, some f, some a[4]!]
+
+/-- Rewrite `(A >>= next).run O` via `ProbOracleComp.run_bind` while preserving `next`'s binder
+name. -/
+simproc [rhl_inline] runBindNamed (Cslib.ProbOracleComp.run (_ >>= _) _) := fun e => do
+  unless e.isAppOfArity ``Cslib.ProbOracleComp.run 5 do return .continue
+  let a := e.getAppArgs
+  let some (α, β, p, k) := matchBindArgs? a[3]! | return .continue
+  mkNamedBindStep `Cslib.Tactic.PRHL.runBindNamed e (contBinderName k) <|
+    pure (mkAppN (mkConst ``Cslib.ProbOracleComp.run_bind) #[a[0]!, α, β, a[2]!, p, k, a[4]!])
+
+/-- Rewrite `(A >>= next).runState O` via `ProbOracleComp.runState_bind` while preserving `next`'s
+binder name. -/
+simproc [rhl_inline] runStateBindNamed (Cslib.ProbOracleComp.runState (_ >>= _) _) := fun e => do
+  unless e.isAppOfArity ``Cslib.ProbOracleComp.runState 6 do return .continue
+  let a := e.getAppArgs
+  let some (α, β, p, k) := matchBindArgs? a[4]! | return .continue
+  mkNamedBindStep `Cslib.Tactic.PRHL.runStateBindNamed e (contBinderName k) <|
+    pure (mkAppN (mkConst ``Cslib.ProbOracleComp.runState_bind)
+      #[a[0]!, α, β, a[2]!, a[3]!, p, k, a[5]!])
+
+/-- Rewrite `ProbComp.eval (p >>= next)` via `ProbComp.eval_bind` while preserving `next`'s binder
+name. -/
+simproc [rhl_inline] evalBindNamed (Cslib.ProbComp.eval (_ >>= _)) := fun e => do
+  unless e.isAppOfArity ``Cslib.ProbComp.eval 2 do return .continue
+  let .const _ [u] := e.getAppFn.consumeMData | return .continue
+  let some (α, β, p, k) := matchBindArgs? (e.getArg! 1) | return .continue
+  mkNamedBindStep `Cslib.Tactic.PRHL.evalBindNamed e (contBinderName k) <|
+    pure (mkApp4 (mkConst ``Cslib.ProbComp.eval_bind [u]) α β p k)
+
+/-- Reassociate `(p.bind f).bind g` via `PMF.bind_bind` while preserving the continuation binder
+name. -/
+simproc [rhl_inline] pmfBindBindNamed (PMF.bind (PMF.bind _ _) _) := fun e => do
+  unless e.isAppOfArity ``PMF.bind 4 do return .continue
+  let .const _ [v, w] := e.getAppFn.consumeMData | return .continue
+  let oa := e.getAppArgs
+  let inner := oa[2]!.cleanupAnnotations
+  unless inner.isAppOfArity ``PMF.bind 4 do return .continue
+  let .const _ [u, _] := inner.getAppFn.consumeMData | return .continue
+  let ia := inner.getAppArgs
+  let nm := pickAssocBinderName ia[3]! oa[3]!
+  mkNamedBindStep `Cslib.Tactic.PRHL.pmfBindBindNamed e nm
+    (pure (mkApp6 (mkConst ``PMF.bind_bind [u, v, w]) ia[0]! ia[1]! oa[1]! ia[2]! ia[3]! oa[3]!))
+    (checkLhs := false)
+
+attribute [rhl_inline]
+  pure_bind bind_pure map_pure
+  StateT.run_pure StateT.run_lift StateT.run_map
+  Cslib.ProbOracleComp.run_pure Cslib.ProbOracleComp.run_query Cslib.ProbOracleComp.run_sample
+  Cslib.ProbOracleComp.run_map Cslib.ProbOracleComp.run_simulate
+  Cslib.ProbOracleComp.runState_pure Cslib.ProbOracleComp.runState_query
+  Cslib.ProbOracleComp.runState_sample Cslib.ProbOracleComp.runState_map
+  Cslib.ProbComp.eval_pure Cslib.ProbComp.eval_map
+  Cslib.Probability.PMF.monad_bind_eq_bind Cslib.Probability.PMF.monad_pure_eq_pure
+  PMF.monad_map_eq_map PMF.pure_bind PMF.bind_pure PMF.map_bind PMF.bind_map
+  PMF.pure_map PMF.map_comp Function.comp_def
+
+end Cslib.Tactic.PRHL
+
+end
 
 public meta section
 
@@ -577,7 +767,7 @@ elab_rules : tactic
             Left:{indentExpr t.lhs}\nRight:{indentExpr t.rhs}"
     replaceMainGoal rem
 
-/-- Side selector (`left` or `right`) for one-sided `rhl_bind`. -/
+/-- Side selector (`left` or `right`) for one-sided `rhl_bind` and `rhl_swap`. -/
 syntax rhlBindSide := &"left" <|> &"right"
 
 /-- `rhl_bind` applies sequential or one-sided monadic coupling rules on a `Coupled` or
@@ -1442,5 +1632,315 @@ elab_rules : tactic
     g.withContext do
       throwError "rhl_step: no automatic rule applies; try `rhl_rnd using e` or \
         `rhl_bind using R`\nLeft:{indentExpr t.lhs}\nRight:{indentExpr t.rhs}"
+
+/-! ### `rhl_swap` binder-named `PMF` draw reordering -/
+
+private def rhlSwapFuel : Nat := 256
+
+private def parsePMFBind? (e : Expr) : Option (Level × Level × Expr × Expr × Expr × Expr) :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``PMF.bind 4 then
+    match e.getAppFn.consumeMData with
+    | .const _ [u, w] =>
+      let a := e.getAppArgs
+      some (u, w, a[0]!, a[1]!, a[2]!, a[3]!)
+    | _ => none
+  else none
+
+/-- Expose a leading `PMF.bind` via `BindChain.normalizeBindHead`, keeping a `PMF.map` source intact
+so `rhl_swap` does not silently change the binder's outcome type via `PMF.bind_map`. -/
+private def exposeSwapBindHead (e : Expr) : MetaM (Expr × Option Expr) := do
+  let e0 ← stripSpineLetsM e
+  if e0.isAppOfArity ``PMF.bind 4 then
+    if (← stripSpineLetsM (e0.getArg! 2)).isAppOfArity ``PMF.map 4 then
+      return (e0, none)
+  normalizeBindHead e
+
+private def displayBinder (n : Name) : String :=
+  if isUserBinder n then n.toString else "_"
+
+private def formatSpine (names : Array Name) : String :=
+  "[" ++ ", ".intercalate (names.toList.map displayBinder) ++ "]"
+
+private def collectSwapSpine (fuel : Nat) (e : Expr) (acc : Array Name := #[]) :
+    MetaM (Array Name) := do
+  match fuel with
+  | 0 => return acc
+  | fuel + 1 =>
+    let e0 ← stripSpineLetsM e
+    let cont? ← show MetaM (Option Expr) from do
+      if e0.isAppOfArity ``PMF.bind 4 then
+        if (← stripSpineLetsM (e0.getArg! 2)).isAppOfArity ``PMF.map 4 then
+          return some (e0.getArg! 3)
+      return (← sample? {} e0).map (·.cont)
+    let some cont := cont? | return acc
+    let n := contBinderName cont
+    let vis := if isUserBinder n then n else .anonymous
+    withBody cont fun _ body => collectSwapSpine fuel body (acc.push vis)
+
+private def findUniqueBinderIdx (sideLabel : String) (names : Array Name) (target : Name) :
+    MetaM Nat := do
+  let mut found? : Option Nat := none
+  for h : i in [:names.size] do
+    if names[i] == target then
+      if found?.isSome then
+        throwError "rhl_swap: binder '{target}' is ambiguous in {sideLabel} bind spine \
+          {formatSpine names}"
+      found? := some i
+  match found? with
+  | some i => return i
+  | none =>
+    throwError "rhl_swap: binder '{target}' not found in {sideLabel} bind spine {formatSpine names}"
+
+private def underOneBind (act : Expr → MetaM (Expr × Option Expr)) (e : Expr) :
+    MetaM (Expr × Option Expr) := do
+  let (e1, h1?) ← exposeSwapBindHead e
+  let some (u, w, α, γ, p, f) := parsePMFBind? e1
+    | throwError "rhl_swap: expected a `PMF.bind` stage, got{indentExpr e1}"
+  let xName := match contBinderName f with | .anonymous => `x | n => n
+  let (f', hfLam?) ← withLocalDeclD xName α fun x => do
+    let (body', hb?) ← act (f.beta #[x])
+    let f' ← mkLambdaFVars #[x] body'
+    let hbLam? ← hb?.mapM fun hb => mkLambdaFVars #[x] hb
+    return (f', hbLam?)
+  let some hfLam := hfLam? | return (e, none)
+  let e2 := mkApp4 (mkConst ``PMF.bind [u, w]) α γ p f'
+  let hCongr ← stepCongr { head := p } f (← mkFunExt hfLam)
+  return (e2, ← chainEqOpt e e2 h1? (some (← castEqProof e1 e2 hCongr)))
+
+private def underBinds (n : Nat) (act : Expr → MetaM (Expr × Option Expr)) (e : Expr) :
+    MetaM (Expr × Option Expr) :=
+  match n with
+  | 0 => act e
+  | n + 1 => underOneBind (underBinds n act) e
+
+/-- Swap the first two `PMF.bind` stages of `e` via `PMF.bind_comm`, preserving both binder names
+and reporting a clear error when the second draw depends on the first. -/
+private def swapAdj (movingLeft : Bool) (e : Expr) : MetaM (Expr × Expr) := do
+  let (e1, h1?) ← exposeSwapBindHead e
+  let some (u, w, α, γ, p, f) := parsePMFBind? e1
+    | throwError "rhl_swap: expected a `PMF.bind` stage, got{indentExpr e1}"
+  let xName := match contBinderName f with | .anonymous => `x | n => n
+  let (v, β, q, yName, G, hfxLam?) ← withLocalDeclD xName α fun x => do
+    let (fx', hfx?) ← exposeSwapBindHead (f.beta #[x])
+    let some (v, _, β, _, q, g) := parsePMFBind? fx'
+      | throwError "rhl_swap: expected a second `PMF.bind` stage, got{indentExpr fx'}"
+    let q ← instantiateMVars q
+    let β ← instantiateMVars β
+    let yName := match contBinderName g with | .anonymous => `y | n => n
+    if q.containsFVar x.fvarId! || β.containsFVar x.fvarId! then
+      let xd := displayBinder xName
+      let yd := displayBinder yName
+      if movingLeft then
+        throwError "rhl_swap: cannot move '{yd}' before '{xd}'; its distribution depends on \
+          '{xd}':{indentExpr q}"
+      else
+        throwError "rhl_swap: cannot move '{xd}' after '{yd}'; the distribution of '{yd}' \
+          depends on '{xd}':{indentExpr q}"
+    let G ← mkLambdaFVars #[x] g
+    let hfxLam? ← hfx?.mapM fun h => mkLambdaFVars #[x] h
+    return (v, β, q, yName, G, hfxLam?)
+  let midCont ← withLocalDeclD xName α fun x =>
+    mkLambdaFVars #[x] (mkApp4 (mkConst ``PMF.bind [v, w]) β γ q (G.beta #[x]))
+  let mid := mkApp4 (mkConst ``PMF.bind [u, w]) α γ p midCont
+  let hInner? ← hfxLam?.mapM fun hfxLam => do
+    castEqProof e1 mid (← stepCongr { head := p } f (← mkFunExt hfxLam))
+  let rhsCont ← withLocalDeclD yName β fun y => do
+    let innerCont ← withLocalDeclD xName α fun x => mkLambdaFVars #[x] (G.beta #[x, y])
+    mkLambdaFVars #[y] (mkApp4 (mkConst ``PMF.bind [u, w]) α γ p innerCont)
+  let rhs := mkApp4 (mkConst ``PMF.bind [v, w]) β γ q rhsCont
+  let hComm ← castEqProof mid rhs (mkApp6 (mkConst ``PMF.bind_comm [u, v, w]) α β γ p q G)
+  let h12? ← chainEqOpt e mid h1? hInner?
+  let some hTot ← chainEqOpt e rhs h12? (some hComm)
+    | throwError "rhl_swap: internal error building commutation proof"
+  return (rhs, hTot)
+
+private def bubbleToFront (k : Nat) (e : Expr) : MetaM (Expr × Option Expr) := do
+  match k with
+  | 0 => return (e, none)
+  | k + 1 =>
+    let (e1, h1?) ← underOneBind (bubbleToFront k) e
+    let (e2, h2) ← swapAdj (movingLeft := true) e1
+    return (e2, ← chainEqOpt e e2 h1? (some h2))
+
+private def sinkRight (k : Nat) (e : Expr) : MetaM (Expr × Option Expr) := do
+  match k with
+  | 0 => return (e, none)
+  | k + 1 =>
+    let (e1, h1) ← swapAdj (movingLeft := false) e
+    let (e2, h2?) ← underOneBind (sinkRight k) e1
+    return (e2, ← chainEqOpt e e2 (some h1) h2?)
+
+private def collectPMFSites (fuel : Nat) (e : Expr) (wrap : Expr → Expr) :
+    MetaM (Array (Expr × (Expr → Expr))) := do
+  match fuel with
+  | 0 => return #[]
+  | fuel + 1 =>
+    let e0 := e.cleanupAnnotations
+    if (← whnfR (← inferType e0)).isAppOfArity ``PMF 1 then
+      return #[(e0, wrap)]
+    if e0.isAppOfArity ``Game.succProbability 1 then
+      let fn := e0.getAppFn
+      return #[(e0.getArg! 0, fun x => wrap (mkApp fn x))]
+    if e0.isAppOfArity ``DFunLike.coe 6 then
+      let a := e0.getAppArgs; let fn := e0.getAppFn
+      if (← whnfR a[0]!).isAppOfArity ``PMF 1 then
+        return #[(a[4]!, fun x => wrap (mkAppN fn (a.set! 4 x)))]
+      let om := a[4]!.cleanupAnnotations
+      if om.isAppOfArity ``PMF.toOuterMeasure 2 then
+        let omFn := om.getAppFn; let omA := om.getAppArgs
+        return #[(omA[1]!, fun x => wrap (mkAppN fn (a.set! 4 (mkAppN omFn (omA.set! 1 x)))))]
+      return #[]
+    if e0.isAppOfArity ``HMul.hMul 6 then
+      let a := e0.getAppArgs; let fn := e0.getAppFn
+      let l ← collectPMFSites fuel a[4]! (fun x => wrap (mkAppN fn (a.set! 4 x)))
+      let r ← collectPMFSites fuel a[5]! (fun x => wrap (mkAppN fn (a.set! 5 x)))
+      return l ++ r
+    return #[]
+
+private def selectSwapSite (prop : Expr) (isLeft : Bool) (sideLabel : String) (target : Name) :
+    MetaM (Expr × (Expr → Expr) × Array Name) := do
+  let p := prop.cleanupAnnotations
+  let one (μ : Expr) (wrap : Expr → Expr) : MetaM (Expr × (Expr → Expr) × Array Name) := do
+    return (μ, wrap, ← collectSwapSpine rhlSwapFuel μ)
+  if let some t := classifyPRHLGoal? p then
+    if isLeft then return ← one t.lhs (fun x => t.rebuild x t.rhs)
+    else return ← one t.rhs (fun x => t.rebuild t.lhs x)
+  if p.isAppOfArity ``CloseTo 4 then
+    let fn := p.getAppFn; let a := p.getAppArgs
+    let idx := if isLeft then 1 else 2
+    return ← one a[idx]! (fun x => mkAppN fn (a.set! idx x))
+  let rel? : Option (Expr × Expr × (Expr → Expr) × (Expr → Expr)) :=
+    if p.isAppOfArity ``Eq 3 then
+      let fn := p.getAppFn; let a := p.getAppArgs
+      some (a[1]!, a[2]!, fun x => mkAppN fn (a.set! 1 x), fun x => mkAppN fn (a.set! 2 x))
+    else if p.isAppOfArity ``LE.le 4 then
+      let fn := p.getAppFn; let a := p.getAppArgs
+      some (a[2]!, a[3]!, fun x => mkAppN fn (a.set! 2 x), fun x => mkAppN fn (a.set! 3 x))
+    else none
+  let some (lhs, rhs, wrapL, wrapR) := rel?
+    | throwError "rhl_swap: unsupported goal shape; expected `Coupled`, `ApproxCoupled`, \
+        `CloseTo`, `Game.advantage`, or a `=` / `≤` goal over a `PMF` term{indentExpr prop}"
+  let lhs0 := lhs.cleanupAnnotations
+  if lhs0.isAppOfArity ``Game.advantage 2 then
+    let fn := lhs0.getAppFn; let a := lhs0.getAppArgs
+    let idx := if isLeft then 0 else 1
+    return ← one a[idx]! (fun x => wrapL (mkAppN fn (a.set! idx x)))
+  let (sideExpr, wrapSide) := if isLeft then (lhs, wrapL) else (rhs, wrapR)
+  let sites ← collectPMFSites 16 sideExpr wrapSide
+  if sites.isEmpty then
+    throwError "rhl_swap: no `PMF` distribution found on the {sideLabel} side of{indentExpr prop}"
+  if h : sites.size = 1 then
+    let (μ, wrap) := sites[0]
+    return ← one μ wrap
+  let mut matches_ : Array (Expr × (Expr → Expr) × Array Name) := #[]
+  for (μ, wrap) in sites do
+    let sp ← collectSwapSpine rhlSwapFuel μ
+    if sp.contains target then
+      matches_ := matches_.push (μ, wrap, sp)
+  if h : matches_.size = 1 then
+    return matches_[0]
+  else if matches_.isEmpty then
+    throwError "rhl_swap: binder '{target}' not found in any `PMF` chain on the {sideLabel} side"
+  else
+    throwError "rhl_swap: binder '{target}' appears in {matches_.size} `PMF` chains on the \
+      {sideLabel} side"
+
+private inductive SwapPos where
+  | before (anchor : Name)
+  | after (anchor : Name)
+  | toFront
+
+private def isAtomSym (s : Syntax) (name : String) : Bool :=
+  match s with
+  | .atom _ v | .node _ _ #[.atom _ v] | .node _ _ #[.node _ _ #[.atom _ v]] => v == name
+  | _ => false
+
+/-- `rhl_swap (left | right) x (before y | after y | to_front)` moves the `PMF` sample bound to `x`
+immediately before `y`, immediately after `y`, or to the front of the selected bind chain using
+`PMF.bind_comm`.
+
+Unlike `pmf_swap` (which requires a `PMF` equality and searches across identical distributions) and
+`pmf_hoist` (which moves a closed distribution term only to the front and needs `(occ := n)` for
+repeated distributions), `rhl_swap` addresses draws by their user binder name, supports interior
+and dependent-prefix swaps in either direction, and works on `Coupled`, `ApproxCoupled`, `CloseTo`,
+`Game.advantage G₁ G₂` on the left of `=` / `≤` (where `left` / `right` select `G₁` / `G₂`), and
+`=` / `≤` goals whose selected side is a `PMF`, `Game.succProbability`, point-mass `μ a`,
+`μ.toOuterMeasure S`, or a product `c * ·` wrapping one. Like `rw` and `pmf_hoist`, it closes an
+equality goal that becomes reflexive at reducible transparency.
+
+Visible `PMF` `do`-notation, `ProbComp.eval`, nested `PMF.bind`, trailing `PMF.map`, `let`
+bindings, and single-branch structure matchers are normalized along the path to the moved draw via
+`Cslib.Tactic.BindChain`; a `PMF.map` in the source of a `PMF.bind` is kept intact so the binder's
+outcome type is preserved. Pair with `simp only [rhl_inline, ...]` to preserve binder names across
+`StateT.run_bind`, `ProbOracleComp.run_bind`, `ProbOracleComp.runState_bind`, `bind_assoc`,
+`ProbComp.eval_bind`, and `PMF.bind_bind`. -/
+syntax (name := rhlSwap) "rhl_swap " rhlBindSide ppSpace ident ppSpace
+  ((&"before" ppSpace ident) <|> (&"after" ppSpace ident) <|> &"to_front") : tactic
+
+@[tactic rhlSwap, inherit_doc rhlSwap]
+def elabRhlSwap : Tactic := fun stx => withMainContext do
+  let isLeft ←
+    if isAtomSym stx[1]! "left" then pure true
+    else if isAtomSym stx[1]! "right" then pure false
+    else throwUnsupportedSyntax
+  let clause := stx[3]!
+  let pos ←
+    if clause.getNumArgs == 2 then
+      if isAtomSym clause[0]! "before" then
+        pure (SwapPos.before clause[1]!.getId.eraseMacroScopes)
+      else if isAtomSym clause[0]! "after" then
+        pure (SwapPos.after clause[1]!.getId.eraseMacroScopes)
+      else throwUnsupportedSyntax
+    else if isAtomSym clause "to_front" then
+      pure SwapPos.toFront
+    else throwUnsupportedSyntax
+  let sideLabel := if isLeft then "left" else "right"
+  let target := stx[2]!.getId.eraseMacroScopes
+  let goal ← getMainGoal
+  let origProp ← instantiateMVars (← goal.getType)
+  let (μ, wrap, spine) ← selectSwapSite origProp isLeft sideLabel target
+  let i ← findUniqueBinderIdx sideLabel spine target
+  let dest ← match pos with
+    | .toFront =>
+      if i == 0 then
+        throwError "rhl_swap: binder '{target}' is already at the front of the {sideLabel} \
+          bind spine"
+      pure 0
+    | .before anchor =>
+      let j ← findUniqueBinderIdx sideLabel spine anchor
+      if i == j then
+        throwError "rhl_swap: target '{target}' equals anchor '{anchor}'"
+      let d := if i < j then j - 1 else j
+      if i == d then
+        throwError "rhl_swap: binder '{target}' is already immediately before '{anchor}'"
+      pure d
+    | .after anchor =>
+      let j ← findUniqueBinderIdx sideLabel spine anchor
+      if i == j then
+        throwError "rhl_swap: target '{target}' equals anchor '{anchor}'"
+      let d := if i < j then j else j + 1
+      if i == d then
+        throwError "rhl_swap: binder '{target}' is already immediately after '{anchor}'"
+      pure d
+  let (μ', hEq?) ←
+    if i > dest then underBinds dest (bubbleToFront (i - dest)) μ
+    else underBinds i (sinkRight (dest - i)) μ
+  let some hEq := hEq? | throwError "rhl_swap: internal error: no swap performed"
+  let μTy ← inferType μ
+  let u ← getLevel μTy
+  let ctx ← withLocalDeclD `_μ μTy fun x => mkLambdaFVars #[x] (wrap x)
+  let newProp := wrap μ'
+  let hProp := mkApp6 (mkConst ``congrArg [u, .succ .zero])
+    μTy (mkSort .zero) μ μ' ctx (← castEqProof μ μ' hEq)
+  let g' ← goal.replaceTargetEq newProp (← castEqProof origProp newProp hProp)
+  let newTy := (← instantiateMVars (← g'.getType)).cleanupAnnotations
+  if newTy.isAppOfArity ``Eq 3 then
+    let lhs := newTy.getArg! 1; let rhs := newTy.getArg! 2
+    if ← g'.withContext (withNewMCtxDepth <| withReducible (isDefEq lhs rhs)) then
+      g'.assign (← g'.withContext (mkEqRefl lhs))
+      replaceMainGoal []
+      return
+  replaceMainGoal [g']
 
 end Cslib.Tactic.PRHL

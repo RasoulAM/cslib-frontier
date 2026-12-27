@@ -48,9 +48,8 @@ native instructions) in-place item-buffer routing pass for a single inner node `
 
 ## Main results
 
-* `realizesBounded_routeNodeSliceGen`, `realizes_routeNodeSliceGen`: parameter-free
-  `RealizesBounded .exact` and `Realizes .exact` (`work = 0`) certificates for
-  `routeNodeSliceGenProg`.
+* `realizesBounded_routeNodeSliceGen`: parameter-free `RealizesBounded .exact` (`work = 0`)
+  certificate for `routeNodeSliceGenProg`.
 * `routeNodeSlice_spec`: `Memory.FramedTriple` functional, `SeedEvalReady`-preserving, and
   bitstream-preserving specification for `routeNodeSliceGenProg e` (`cost ≤ 10 * numBuckets +`
   `len * (idCompressorCostBound + routerRoundCostBound + 184)`).
@@ -356,13 +355,6 @@ theorem realizesBounded_routeNodeSliceGen :
       | exact h2
       | exact h3
       | exact h4
-
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`routeNodeSliceGenProg`. -/
-theorem realizes_routeNodeSliceGen :
-    Realizes .exact routeNodeSliceGenProg WordEncoding.encode WordEncoding.encode
-      RouteNodeSlicePre (fun _ _ => 0) :=
-  realizesBounded_routeNodeSliceGen.toRealizes
 
 /-! ## Section 2: Step and Loop Functional Specifications -/
 

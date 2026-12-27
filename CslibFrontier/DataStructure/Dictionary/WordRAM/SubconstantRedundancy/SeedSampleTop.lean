@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DfsCoordSpec
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SeedSampleBase
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
-import CslibFrontier.Tactic.RealizeRand
 import CslibFrontier.Tactic.StrideOmega
 import CslibFrontier.Tactic.ValidProg.Cost
 
@@ -49,10 +48,11 @@ contiguous sentinel-padded key interval `{keyStart, ..., keyStart + len - 1}`:
 
 * `checkTopRouterRange_spec`: deterministic `Memory.FramedTriple` correctness, cost, and framing
   specification for `checkTopRouterRangeGenProg`.
-* `realizesRand_trialTopRouterRange`: parameter-free `RealizesRand .exact` certificate for
-  `trialTopRouterRangeGenProg`.
-* `exists_sampleTopRouterRange_code`: unconditional parameter-free (`¬ReadsWidth`) Las Vegas
-  rejection sampler on `Code .standard` returning a uniformly distributed good top-level seed.
+* `realizesRandBounded_trialTopRouterRange`: parameter-free `RealizesRandBounded .exact`
+  certificate for `trialTopRouterRangeGenProg`.
+* `exists_sampleTopRouterRange_code`: unconditional parameter-free (`¬ReadsWidth`),
+  frontier-bounded Las Vegas rejection sampler on `Code .exact` returning a uniformly distributed
+  good top-level seed.
 
 ## Implementation notes
 
@@ -204,14 +204,14 @@ private def TopRangeCntStepPre (w : ℕ) : TopRouterRangeEnv × ℕ → Memory.S
        readBitsAt e.cnt.streamBase (e.cnt.cntBitOff + b * e.cnt.cntBits)
          e.cnt.cntBits w s₁.mem + 1 < 2 ^ e.cnt.cntBits)
 
-private theorem realizes_topRangeCntStep :
-    Realizes .exact topRangeCntStepProg
+private theorem realizesBounded_topRangeCntStep :
+    RealizesBounded .exact topRangeCntStepProg
       (WordEncoding.encode (α := TopRouterRangeEnv × ℕ))
       (WordEncoding.encode (α := ℕ))
       TopRangeCntStepPre (fun _ _ => 0) := by
-  have hrr := realizes_routerRoundGen
-  have hr := realizes_readBitsAtGen
-  have hw0 := realizes_writeBitsAtGen
+  have hrr := realizesBounded_routerRoundGen
+  have hr := realizesBounded_readBitsAtGen
+  have hw0 := realizesBounded_writeBitsAtGen
   realize
   all_goals (
     rcases d with ⟨e, i⟩
@@ -251,14 +251,14 @@ private theorem realizes_topRangeCntStep :
 private def topRangeCntLoopProg : (TopRouterRangeEnv × ℕ) × ℕ → Memory.Prog ℕ
   | ((e, b), fuel) => iterate topRangeCntStepProg e fuel b
 
-private theorem realizes_topRangeCntLoop :
-    Realizes .exact topRangeCntLoopProg
+private theorem realizesBounded_topRangeCntLoop :
+    RealizesBounded .exact topRangeCntLoopProg
       (WordEncoding.encode (α := (TopRouterRangeEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := ℕ))
       (fun w ((e, b), fuel) s => iterationSafe topRangeCntStepProg TopRangeCntStepPre w e fuel b s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := TopRouterRangeEnv))
-    (WordEncoding.encode (α := ℕ)) realizes_topRangeCntStep fun _ _ => by
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := TopRouterRangeEnv))
+    (WordEncoding.encode (α := ℕ)) realizesBounded_topRangeCntStep fun _ _ => by
       dsimp only [topRangeCntStepProg]
       prog_cost [memoryCost_readBitsAtGenProg, memoryCost_writeBitsAtGenProg]
 
@@ -281,14 +281,14 @@ def CheckTopRouterRangePre (w : ℕ) : TopRouterRangeEnv → Memory.State → Pr
      iterationSafe topRangeCntStepProg TopRangeCntStepPre w e e.len 0 s₁ ∧
      CheckBucketLoopPre w ((⟨e.cnt, e.nLow1, e.nHigh1⟩, (0, 1)), e.cnt.numBuckets) s₂)
 
-private theorem realizes_checkTopRouterRange :
-    Realizes .exact checkTopRouterRangeGenProg
+private theorem realizesBounded_checkTopRouterRange :
+    RealizesBounded .exact checkTopRouterRangeGenProg
       (WordEncoding.encode (α := TopRouterRangeEnv))
       (WordEncoding.encode (α := ℕ))
       CheckTopRouterRangePre (fun _ _ => 0) := by
-  have hz := realizes_zeroBucketLoop
-  have hc := realizes_topRangeCntLoop
-  have hb := realizes_checkBucketRangeLoop
+  have hz := realizesBounded_zeroBucketLoop
+  have hc := realizesBounded_topRangeCntLoop
+  have hb := realizesBounded_checkBucketRangeLoop
   realize
   all_goals (
     have ⟨hz_pre, hc_safe, hb_pre⟩ := h
@@ -688,22 +688,17 @@ def trialTopRouterRangeGenProg : TopRouterTrialInput → ProbOracleComp Memory.O
       CheckTopRouterRangePre w d.env s' ∧
       memoryCost (checkTopRouterRangeGenProg d.env) s' ≤ topRouterTrialBudget d.env
 
-/-- Parameter-free `RealizesRand .exact` certificate for `trialTopRouterRangeGenProg`. -/
-theorem realizesRand_trialTopRouterRange :
-    RealizesRand .exact trialTopRouterRangeGenProg
+/-- Parameter-free `RealizesRandBounded .exact` certificate for `trialTopRouterRangeGenProg`. -/
+theorem realizesRandBounded_trialTopRouterRange :
+    RealizesRandBounded .exact trialTopRouterRangeGenProg
       (WordEncoding.encode (α := TopRouterTrialInput))
       (WordEncoding.encode (α := ℕ))
       TrialTopRouterRangePre
       (fun d _ => d.seedBits * 7 + topRouterTrialBudget d.env + 1)
-      (fun d _ => d.seedBits) := by
-  have hs := realizesRand_sampleBitsLoopGen
-  have hc := realizes_checkTopRouterRange.toRand
-  realize
-  all_goals (
-    first
-      | exact (fun a s' hsup => (h.2 a s' hsup).1)
-      | exact Nat.le_trans (Nat.add_le_add_left
-          (pathMax_le_iff (w := w).mpr fun a s' hsup => (h.2 a s' hsup).2) _) (Nat.le_succ _))
+      (fun d _ => d.seedBits) :=
+  realizesRandBounded_sampleBits_then_check (k := 29) encTopRouterTrialInput encTopRouterRangeEnv
+    (·.env) (·.sb) (·.seedBitOff) (·.seedBits) (fun _ => rfl) topRouterTrialBudget
+    realizesBounded_checkTopRouterRange
 
 private theorem trialTopRouter_step_support {P : TreeSchedule} {r : ℕ}
     {w totalBits streamBase seedBitOff clmulBase scratchBase n_clmul cntBitOff cntBits
@@ -810,15 +805,15 @@ private theorem trialTopRouter_step_support {P : TreeSchedule} {r : ℕ}
         hs1_bits (off + j) (by rcases hob_s with h1 | h2 <;> [left; right] <;> omega)
     exact hsing.trans (hbitsz off width hlt hkw hob_s hob_c)
 
-/-- Unconditional parameter-free (`¬ReadsWidth`) randomized `Code .standard` rejection sampler
-at level `0`: draws a good top-level node seed `g : P.NodeSeed 0` uniformly from
+/-- Unconditional parameter-free (`¬ReadsWidth`), frontier-bounded randomized `Code .exact`
+rejection sampler at level `0`: draws a good top-level node seed `g : P.NodeSeed 0` uniformly from
 `goodNodeSeeds P 0 S_prim` in expected time
 `O(routerSeedBits 0 + len * routerRoundCostBound P 0 n_clmul + 2 ^ branchBits 0)`. -/
 theorem exists_sampleTopRouterRange_code :
     ∃ n C : ℕ,
       ∃ emit : ∀ {r : ℕ}, (frontier oneReg : Fin r) →
           (Fin (WordEncoding.width TopRouterTrialInput) → Fin r) →
-          (Fin (1 + n + 1) → Fin r) → Code .standard r,
+          (Fin (1 + n + 1) → Fin r) → Code .exact r,
         ∀ {r : ℕ} (frontier oneReg : Fin r)
           (src : Fin (WordEncoding.width TopRouterTrialInput) → Fin r)
           (tmp : Fin (1 + n + 1) → Fin r),
@@ -867,7 +862,7 @@ theorem exists_sampleTopRouterRange_code :
             SeedEvalReady P w totalBits streamBase clmulBase scratchBase n_clmul s₀ →
             ∃ hE : (goodNodeSeeds P 0 S_prim).Nonempty,
             ∃ μ : PMF (Data r),
-              ExecCodeDist w (emit frontier oneReg src tmp) x μ
+              ExecCodeDistBounded w (x.regs frontier) (emit frontier oneReg src tmp) x μ
                 ((2 * (C * (P.routerSeedBits 0 * 7 + budget + 1 + 1)) + 8 : ℕ) : ℝ≥0∞) ∧
               μ.map (fun y =>
                 extractNodeSeed P 0 streamBase seedBitOff n_clmul w y.mem) =
@@ -888,13 +883,12 @@ theorem exists_sampleTopRouterRange_code :
                   readBitsAt streamBase off width w y.mem =
                     readBitsAt streamBase off width w x.mem) := by
   classical
-  obtain ⟨n, C, emitT, hT⟩ := realizesRand_trialTopRouterRange
+  obtain ⟨n, C, emitT, hT⟩ := realizesRandBounded_trialTopRouterRange
   refine ⟨n, C, fun frontier oneReg src tmp => rejectionLoopCode (tmp (Fin.castAdd (n + 1) 0))
-    oneReg ((emitT frontier src tmp).mapSimulates .exactStandard), ?_⟩
+    oneReg (emitT frontier src tmp), ?_⟩
   intro r frontier oneReg src tmp htmp hdisj htf hsf hof hso hto
   obtain ⟨hnw, hrun⟩ := hT frontier src tmp htmp hdisj htf hsf
-  refine ⟨rejectionLoopCode_not_readsWidth fun h =>
-    hnw (Code.readsWidth_of_mapSimulates .exactStandard h), ?_⟩
+  refine ⟨rejectionLoopCode_not_readsWidth hnw, ?_⟩
   intro P hcr w totalBits streamBase seedBitOff clmulBase scratchBase n_clmul
     cntBitOff cntBits keyStart len
     hdisj_cl hdisj_sc hseed_bd hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le hfit_kl
@@ -914,7 +908,7 @@ theorem exists_sampleTopRouterRange_code :
       (off + width ≤ cntBitOff ∨ cntBitOff + 2 ^ P.branchBits 0 * cntBits ≤ off) →
       readBitsAt streamBase off width w s.mem = readBitsAt streamBase off width w x.mem)
   obtain ⟨hE, μ, hex_loop, hlaw_loop, hsup_loop⟩ := seedSample_rejectionLoop
-    (TrialPre := TrialTopRouterRangePre) (CheckPre := CheckTopRouterRangePre) hcr (Nat.zero_le _)
+    (P := P) (ℓ := 0) (TrialPre := TrialTopRouterRangePre) (CheckPre := CheckTopRouterRangePre)
     emitT frontier oneReg src tmp hdisj (htf _) hof hso hto d env x hx_b hin rfl
     (fun _ h1 h2 => ⟨h1, fun a s₁ hs => by
       refine ⟨(h2 a s₁ hs).1, ?_⟩
@@ -930,7 +924,8 @@ theorem exists_sampleTopRouterRange_code :
     (fun _ _ => (effChunkBits_le_clmulChunkBits _ _).trans
       ((Nat.le_mul_of_pos_left _ (by decide : 0 < 2)).trans_lt hsr₀.h2bTri_lt |>.le))
     (fun _ _ => (hsr₀.branchBits_lt (lt_of_lt_of_le (by decide) P.two_le_depth)).le)
-    S_prim (hcard_S ▸ hlo) (hcard_S ▸ hhi) MemInv ⟨hsr₀, fun _ _ => rfl, fun _ _ _ _ _ _ => rfl⟩
+    S_prim (card_le_two_mul_card_goodNodeSeeds hcr (Nat.zero_le _) (hcard_S ▸ hlo) (hcard_S ▸ hhi))
+    MemInv ⟨hsr₀, fun _ _ => rfl, fun _ _ _ _ _ _ => rfl⟩
     (fun _ hwfz ⟨hsrz, hlowz, hbitsz⟩ hfrz a s₁ hs₁ => by
       obtain ⟨hp, hv, hm, hs2_fr, hs2_rdy, hs2_01, hs2_iff, hs2_same, hs2_low, hs2_bits⟩ :=
         trialTopRouter_step_support hdisj_cl hdisj_sc hseed_bd hcb1 hcbw hcnt_bd hdisj_seed_cnt

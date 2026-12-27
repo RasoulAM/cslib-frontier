@@ -126,6 +126,21 @@ theorem exists_forall_sumSqError_le (m : ℕ) :
     (fun i : Fin m => past s N (i + 1)) (past s N 0)
   exact ⟨-a, (forall_sumSqError_le_iff s N _).2 ((mulVec_neg_iff s N _).1 (by rwa [neg_neg]))⟩
 
+/-- The error is a sum of squares. -/
+theorem sumSqError_nonneg (a : Fin m → ℝ) : 0 ≤ sumSqError s N a :=
+  Finset.sum_nonneg fun _ _ => sq_nonneg _
+
+/-- A last coefficient zero does not change the error. -/
+theorem sumSqError_snoc_zero (b : Fin m → ℝ) :
+    sumSqError s N (Fin.snoc b 0 : Fin (m + 1) → ℝ) = sumSqError s N b := by
+  simp [sumSqError, errorFilter, Fin.sum_univ_castSucc]
+
+/-- The error of optimal coefficients does not increase with the memory. -/
+theorem sumSqError_succ_le {a : Fin (m + 1) → ℝ}
+    (ha : ∀ c : Fin (m + 1) → ℝ, sumSqError s N a ≤ sumSqError s N c) (b : Fin m → ℝ) :
+    sumSqError s N a ≤ sumSqError s N b :=
+  (ha _).trans_eq (sumSqError_snoc_zero s N b)
+
 /-- **Optimal coefficients are unique** if the matrix is nonsingular. -/
 theorem eq_of_sumSqError_le {a b : Fin m → ℝ} (hN : (sampleCovarianceMatrix s N m).det ≠ 0)
     (ha : ∀ c : Fin m → ℝ, sumSqError s N a ≤ sumSqError s N c)

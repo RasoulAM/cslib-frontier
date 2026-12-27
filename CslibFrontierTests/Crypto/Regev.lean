@@ -78,7 +78,8 @@ example (security : ℕ) (μ : Bool)
     (hc : c ∈ (ProbComp.eval (encrypt keys.1 μ)).support) : decrypt keys.2 c = μ := by
   have hmargin := Homomorphic.GSW.Parameters.fresh_margin security
   rw [Nat.mul_assoc] at hmargin
-  exact keyGen_encrypt_correct (Homomorphic.GSW.Parameters.width_pos security) hmargin hkeys μ hc
+  exact keyGen_encrypt_correct (Nat.succ_pos _) (Homomorphic.GSW.Parameters.width_pos security)
+    hmargin hkeys μ hc
 
 -- An adaptive two-query adversary: the second query depends on the first ciphertext.
 private noncomputable def adaptiveAdversary :
@@ -254,8 +255,63 @@ example (security : ℕ) :
     have hw := Homomorphic.GSW.Parameters.width_pos security
     unfold Homomorphic.GSW.Parameters.rows at hent
     nlinarith
-  exact keyGenSerialized_encryptSerialized_correct hsamples
+  exact keyGenSerialized_encryptSerialized_correct (Nat.succ_pos _) hsamples
     (Homomorphic.GSW.Parameters.width_pos security) hmargin hkeys μ hc
+
+-- Boundary non-droppability: at `n = 0, m = 1, w = 1, η = 0`, `0 < m`, `0 < w`, and
+-- `4 * (m * η) < 2 ^ w` all hold, yet `keyGen_encrypt_correct` and
+-- `keyGenSerialized_encryptSerialized_correct` fail without `0 < n` because the nonzero-clamped
+-- fallback public key `[1]` with coin `x = ![true]` encrypts `false` to `![1]`, decrypting to
+-- `true` / `some true`.
+example :
+    ∃ keys ∈ (ProbComp.eval (LWE.keyGen 0 1 1 0)).support,
+      ∃ c ∈ (ProbComp.eval (encrypt keys.1 false)).support,
+        decrypt keys.2 c ≠ false ∧
+        ∃ skPk ∈ (ProbComp.eval (LWE.keyGenSerialized 0 1 1 0)).support,
+          ∃ cw ∈ (ProbComp.eval (encryptSerialized 0 1 1 skPk.1 false)).support,
+            decryptSerialized 0 1 skPk.2 cw ≠ some false := by
+  let fk := (LWE.clampPublicMatrix 0 1 1 0, LWE.fallbackSecret 0 1)
+  have hfk : fk ∈ (ProbComp.eval (LWE.keyGen 0 1 1 0)).support := by
+    simp only [LWE.keyGen, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff]
+    exact ⟨⟨0, 0, 0⟩, (LWE.mem_support_sampleKeyInputs_iff 0 1 1 0 _).mpr (by decide),
+      by decide +kernel⟩
+  let c : Ciphertext 0 1 := encryptWithCoins fk.1 false ![true]
+  have hc : c ∈ (ProbComp.eval (encrypt fk.1 false)).support := by
+    rw [eval_encrypt, PMF.mem_support_map_iff]
+    exact ⟨![true], PMF.mem_support_uniformOfFintype _, rfl⟩
+  have hdec : decrypt fk.2 c ≠ false := by decide +kernel
+  refine ⟨fk, hfk, c, hc, hdec, (LWE.serializePublicMatrix fk.1, LWE.serializeSecret fk.2), ?_,
+    serializeCiphertext c, ?_, ?_⟩
+  · rw [LWE.eval_keyGenSerialized, PMF.mem_support_map_iff]
+    exact ⟨fk, hfk, rfl⟩
+  · rw [LWE.serializePublicMatrix, eval_encryptSerialized_toBinary Nat.one_pos,
+      PMF.mem_support_map_iff]
+    exact ⟨c, hc, rfl⟩
+  · simpa only [decryptSerialized_serialize, Nat.one_pos, ↓reduceIte, ne_eq, Option.some.injEq]
+      using hdec
+
+-- Fixed fallback key behavior in positive dimension (`n = 1, m = 2, w = 4`): on the deterministic
+-- publicly known fallback key pair `(LWE.clampPublicWord 1 2 4 [], LWE.secretSerialized 1 4 [1])`
+-- in `LWE.keyGenSerialized.support`, coin `[true, false]` masks coordinate `0` (flipping the
+-- half-modulus message bit `ct.getD 3 false` to `!μ`) so empty secret `[]` is rejected (`none`),
+-- the all-zero secret key decrypts to `some (!μ)`, and the known fallback secret key decrypts to
+-- `some μ`.
+example (η : ℕ) :
+    (LWE.clampPublicWord 1 2 4 [], LWE.secretSerialized 1 4 [1]) ∈
+      (ProbComp.eval (LWE.keyGenSerialized 1 2 4 η)).support ∧
+    ∀ μ : Bool,
+      let ct := encryptWithCoinsSerialized 1 2 4 (LWE.clampPublicWord 1 2 4 []) μ [true, false]
+      ct.getD 3 false = !μ ∧
+        decryptSerialized 1 4 [] ct = none ∧
+        decryptSerialized 1 4 (List.replicate 4 false) ct = some (!μ) ∧
+        decryptSerialized 1 4 (LWE.secretSerialized 1 4 [1]) ct = some μ := by
+  refine ⟨?_, by decide +kernel⟩
+  simp only [LWE.keyGenSerialized, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+  refine ⟨LWE.serializeKeyInputs (⟨0, 0, 0⟩ : LWE.KeyInputs 1 2 4), ?_, by decide +kernel⟩
+  rw [LWE.eval_sampleKeyInputsSerialized, PMF.mem_support_map_iff]
+  exact ⟨⟨0, 0, 0⟩, (LWE.mem_support_sampleKeyInputs_iff 1 2 4 η _).mpr fun _ => Nat.zero_le η, rfl⟩
 
 -- The asymptotic theorem applies to an actual family; only decision LWE remains assumed.
 example (hLWE : DecisionLWE Homomorphic.GSW.Parameters.dimension
@@ -432,6 +488,20 @@ example (hLWE : DecisionLWE Homomorphic.GSW.Parameters.dimension
     Homomorphic.GSW.Parameters.computableInPolyTime_width (by fun_prop)
     (Filter.Eventually.of_forall Homomorphic.GSW.Parameters.entropy_margin) hLWE
     wordAdaptiveAdversary wordAdaptiveAdversary_isPPT
+
+example :
+    ((0 : Matrix (Fin 1) (Fin 2) (ZMod (2 ^ 2))), (0 : Fin 1 → ZMod (2 ^ 2))) ∈
+        (keyPairLaw 1 1 2 (LWE.noiseLaw 2 0)).support ∧
+      ((0 : Matrix (Fin 1) (Fin 2) (ZMod (2 ^ 2))), (0 : Fin 1 → ZMod (2 ^ 2))) ∉
+        (ProbComp.eval (LWE.keyGen 1 1 2 0)).support := by
+  refine ⟨?_, fun h => LWE.fst_ne_zero_of_mem_support_keyGen (by decide) (by decide) h rfl⟩
+  rw [keyPairLaw_noiseLaw_eq_eval_samplePair]
+  simp only [LWE.samplePair, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff]
+  refine ⟨⟨0, 0, 0⟩, ?_, by decide +kernel⟩
+  rw [LWE.mem_support_sampleKeyInputs_iff]
+  intro _
+  simp
 
 /-! ### Dual Regev -/
 

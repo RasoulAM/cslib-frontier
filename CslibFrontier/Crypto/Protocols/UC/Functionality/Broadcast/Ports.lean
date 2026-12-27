@@ -49,6 +49,8 @@ machine UC [Canetti2020] is claimed. A total party decoder needs an inhabited in
 
 * `Cslib.Crypto.Protocols.UC.length_broadcastPartySetDecoder`: a party set encodes in exactly
   `3 * n` bits.
+* `Cslib.Crypto.Protocols.UC.length_broadcastBackPort_decode_status_le`: a bit-string
+  `BroadcastBackR.status (some m)` reply decoded from `u` satisfies `m.length ≤ u.length`.
 
 ## References
 
@@ -139,6 +141,27 @@ theorem length_broadcastPartySetDecoder {n : ℕ} (C : Finset (Fin n)) :
   change (encFinFn n encBool _).length = 3 * n
   rw [length_encFinFn]
   simp [encBool_apply, Nat.mul_comm]
+
+/-- Decoding a bit-string `BroadcastBackR.status (some m) out del` reply from `u` bounds
+`m.length ≤ u.length`. -/
+theorem length_broadcastBackPort_decode_status_le {n : ℕ} [NeZero n] {u : List Bool}
+    {m : List Bool} {out : Option (Option (List Bool))} {del : Finset (Fin n)}
+    (h : (broadcastBackPort n .bits).replyDecoder.decode u = .status (some m) out del) :
+    m.length ≤ u.length := by
+  have heq := congrArg (BroadcastBackR.equivOption n (List Bool)) h
+  dsimp only [broadcastBackPort, WordPort.ofDecoder, Decoder.mapEquiv, Decoder.map] at heq
+  rw [Equiv.apply_symm_apply] at heq
+  change (if u.isEmpty then none else some _) = some (some m, out, del) at heq
+  split_ifs at heq with he
+  have hfst := congrArg Prod.fst (Option.some.inj heq)
+  change (if (undelimit u.tail).isEmpty then none else some (undelimit u.tail).tail) =
+    some m at hfst
+  split_ifs at hfst
+  have hm : (undelimit u.tail).tail = m := Option.some.inj hfst
+  have hlen := Cslib.Encoding.length_undelimit_le u.tail
+  rw [← hm, List.length_tail]
+  rw [List.length_tail] at hlen
+  omega
 
 end Cslib.Crypto.Protocols.UC
 

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.GroupTheory.Perm.Doubled
 public import Mathlib.GroupTheory.Perm.Option
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Inserting a point in a permutation cycle
@@ -76,27 +77,15 @@ private theorem sameCycle_some_step (f : Perm α) (h a : α) :
 
 /-- Insertion preserves exactly the old cycles, and places the new dart in the corner's cycle.
 This includes singleton cycles and makes no distinct-vertex assumption. -/
-theorem sameCycle_iff [Finite α] (f : Perm α) (h : α) (x y : Option α) :
+theorem sameCycle_iff (f : Perm α) (h : α) (x y : Option α) :
     (insertAfter f h).SameCycle x y ↔ f.SameCycle (collapse h x) (collapse h y) := by
   refine ⟨fun hxy => ?_, fun hxy => ?_⟩
-  · obtain ⟨k, rfl⟩ := hxy.exists_nat_pow_eq
-    clear hxy
-    rw [← Perm.iterate_eq_pow]
-    induction k with
-    | zero => exact .rfl
-    | succ n ih =>
-      rw [Function.iterate_succ_apply']
-      exact ih.trans (sameCycle_collapse_step f h _)
+  · exact Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence hxy
+      ((Perm.SameCycle.equivalence f).comap (collapse h)) (sameCycle_collapse_step f h)
   · have lift {a b : α} (hab : f.SameCycle a b) :
-        (insertAfter f h).SameCycle (some a) (some b) := by
-      obtain ⟨k, rfl⟩ := hab.exists_nat_pow_eq
-      clear hab
-      rw [← Perm.iterate_eq_pow]
-      induction k with
-      | zero => exact .rfl
-      | succ n ih =>
-        rw [Function.iterate_succ_apply']
-        exact ih.trans (sameCycle_some_step f h _)
+        (insertAfter f h).SameCycle (some a) (some b) :=
+      Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence hab
+        ((Perm.SameCycle.equivalence (insertAfter f h)).comap some) (sameCycle_some_step f h)
     have link (z : Option α) : (insertAfter f h).SameCycle z (some (collapse h z)) := by
       rcases z with _ | a
       · rw [collapse, Option.elim'_none, ← insertAfter_at f h]
@@ -105,7 +94,7 @@ theorem sameCycle_iff [Finite α] (f : Perm α) (h : α) (x y : Option α) :
     exact (link x).trans ((lift hxy).trans (link y).symm)
 
 /-- Every cycle, including a fixed point, survives insertion exactly once. -/
-noncomputable def orbitEquiv [Finite α] (f : Perm α) (h : α) :
+noncomputable def orbitEquiv (f : Perm α) (h : α) :
     Quotient (Perm.SameCycle.setoid (insertAfter f h)) ≃
       Quotient (Perm.SameCycle.setoid f) where
   toFun := Quotient.map (collapse h) (fun _ _ => (sameCycle_iff f h _ _).mp)
@@ -122,7 +111,7 @@ noncomputable def orbitEquiv [Finite α] (f : Perm α) (h : α) :
     rfl
 
 /-- The number of all cycles is unchanged by inserting a dart in an existing cycle. -/
-theorem card_orbits_insertAfter [Finite α] (f : Perm α) (h : α) :
+theorem card_orbits_insertAfter (f : Perm α) (h : α) :
     Nat.card (Quotient (Perm.SameCycle.setoid (insertAfter f h))) =
       Nat.card (Quotient (Perm.SameCycle.setoid f)) :=
   Nat.card_congr (orbitEquiv f h)
@@ -151,7 +140,7 @@ private theorem exists_insertAfter_removeNone (f : Perm (Option α)) (hn : f non
 omit [DecidableEq α] in
 /-- Removing a dart from a cycle of length at least two preserves all remaining orbit
 identifications; the two adjacent successors are joined with their original direction. -/
-theorem sameCycle_removeNone_iff [Finite α] (f : Perm (Option α))
+theorem sameCycle_removeNone_iff (f : Perm (Option α))
     (hn : f none ≠ none) (a b : α) :
     Perm.SameCycle (removeNone f) a b ↔ f.SameCycle (some a) (some b) := by
   classical
@@ -162,7 +151,7 @@ theorem sameCycle_removeNone_iff [Finite α] (f : Perm (Option α))
 
 omit [DecidableEq α] in
 /-- Deleting a non-singleton dart preserves the total number of faces or vertex cycles. -/
-theorem card_orbits_removeNone [Finite α] (f : Perm (Option α)) (hn : f none ≠ none) :
+theorem card_orbits_removeNone (f : Perm (Option α)) (hn : f none ≠ none) :
     Nat.card (Quotient (Perm.SameCycle.setoid (removeNone f))) =
       Nat.card (Quotient (Perm.SameCycle.setoid f)) := by
   classical

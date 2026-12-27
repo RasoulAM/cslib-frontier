@@ -11,8 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.KDF.KeySchedule
 public import CslibFrontier.Crypto.Protocols.Handshake.TLS13PQHybrid.Spec
 public import CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Core
-import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -538,52 +537,26 @@ theorem tls13Hybrid_honest_delta_agreement [NeZero q] [Fintype R] [Nonempty R]
     not_or.mpr ⟨x.isUnit.smul_eq_zero.not.mpr hg,
       not_or.mpr ⟨y.isUnit.smul_eq_zero.not.mpr hg,
         y.isUnit.smul_eq_zero.not.mpr (x.isUnit.smul_eq_zero.not.mpr hg)⟩⟩
-  let step (pqKeys : PQPK × PQSK) (enc : PQCT × PQSS) (keys : PK × SK) (x y : (ZMod q)ˣ)
-      (rC rS : R) : Game :=
-    let ch : HybridClientHello PQPK G R := ⟨rC, pqKeys.1, (x : ZMod q) • S.g⟩
-    let sh : HybridServerHello PQCT G R := ⟨rS, enc.1, (y : ZMod q) • S.g⟩
-    let tCV : HybridCVTranscript PQPK PQCT G R Aux := ⟨ch, sh, S.serverEE, S.serverCert⟩
-    (ProbComp.eval (S.sigSign keys.2 (S.cvSignMsg tCV))).bind fun sig =>
-      let tFin : HybridFinTranscript PQPK PQCT G R Aux Sig := ⟨tCV, sig⟩
-      let hs := S.extractHybrid S.derivedEarly enc.2 ((y : ZMod q) • ((x : ZMod q) • S.g))
-      let sHTS := S.expand hs .sHsTraffic (S.hsHash ch sh)
-      let fin := S.mac (S.deriveFinishedKey sHTS) (S.finHash tFin)
-      let tFull : HybridFullTranscript PQPK PQCT G R Aux Sig K := ⟨tFin, fin⟩
-      let ks := S.deriveKeySchedule enc.2 ((y : ZMod q) • ((x : ZMod q) • S.g))
-        (S.hsHash ch sh) (S.apHash tFull)
-      PMF.pure (decide (S.clientFinish keys.1 pqKeys.2 (x : ZMod q) ch
-        ⟨sh, S.serverEE, S.serverCert, sig, fin⟩ ≠ some (tFull, ks)))
-  have hSwap : ProbComp.eval S.honestRunDisagreeExperiment =
-      (ProbComp.eval S.pqKEM.keyGen).bind fun pqKeys =>
-        (ProbComp.eval (S.pqKEM.encaps pqKeys.1)).bind fun enc =>
-          (ProbComp.eval S.sigKeyGen).bind fun keys =>
-            (ProbComp.eval ($ᵗ (ZMod q)ˣ)).bind fun x =>
-              (ProbComp.eval ($ᵗ (ZMod q)ˣ)).bind fun y =>
-                (ProbComp.eval ($ᵗ R)).bind fun rC =>
-                  (ProbComp.eval ($ᵗ R)).bind fun rS => step pqKeys enc keys x y rC rS := by
-    simp only [honestRunDisagreeExperiment, honestRun, serverRespond, clientInit, step, hGood,
-      ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-    pmf_swap
   refine le_trans ?_ hPQ
-  rw [Experiment.succProbability, hSwap, Experiment.succProbability, KEM.decapsFailExperiment,
-    ProbComp.eval_bind]
-  refine Game.succProbability_bind_mono_on_support _ fun pqKeys _ => ?_
-  rw [ProbComp.eval_bind]
-  refine Game.succProbability_bind_mono_on_support _ fun enc _ => ?_
+  rw [Experiment.succProbability, Experiment.succProbability]
+  rhl_prob_le
+  simp only [honestRunDisagreeExperiment, honestRun, serverRespond, clientInit,
+    KEM.decapsFailExperiment, hGood, ↓reduceIte, rhl_inline]
+  rhl_bind left with keys
+  rhl_bind with pqKeys
+  rhl_swap left enc to_front
+  rhl_bind with enc
+  rhl_bind left with x
+  rhl_bind left with y
+  rhl_bind left with rC
+  rhl_bind left with rS
+  rhl_bind left with sig
+  rhl_pure
   by_cases hdec : S.pqKEM.decaps pqKeys.2 enc.1 = some enc.2
-  · rw [ProbComp.eval_pure, Game.succProbability_le_iff_apply_true_le]
-    simp only [hdec, ne_eq, not_true_eq_false, decide_false, Game.succProbability, PMF.pure_apply,
-      Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero, ENNReal.coe_zero, nonpos_iff_eq_zero,
-      step, PMF.bind_apply, tsum_eq_zero_iff, mul_eq_zero]
-    intro keys
-    refine or_iff_not_imp_left.mpr fun hk x => Or.inr fun y => Or.inr fun rC => Or.inr fun rS =>
-      Or.inr fun sig => or_iff_not_imp_left.mpr fun hsig => by
-        have hY : (y : ZMod q) • S.g ≠ 0 := y.isUnit.smul_eq_zero.not.mpr hg
-        simp [clientFinish, deriveKeySchedule, hg, hY, hdec, hSig keys hk _ sig hsig, smul_smul,
-          mul_comm (x : ZMod q) (y : ZMod q)]
-  · simp only [ProbComp.eval_pure, hdec, ne_eq, not_false_eq_true, decide_true,
-      Game.succProbability, PMF.pure_apply_self, ENNReal.toNNReal_one]
-    exact Game.succProbability_le_one _
+  · have hY : (y : ZMod q) • S.g ≠ 0 := y.isUnit.smul_eq_zero.not.mpr hg
+    simp [clientFinish, deriveKeySchedule, hg, hY, hdec, hSig keys keys_mem _ sig sig_mem,
+      smul_smul, mul_comm (x : ZMod q) (y : ZMod q)]
+  · simp [hdec]
 
 /-- **ML-KEM `δ_pq`-agreement integration hook
 (`tls13Hybrid_mlkemTransform_honest_delta_agreement`)**: instantiating `S.pqKEM` with FIPS 203

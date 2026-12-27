@@ -22,7 +22,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -689,45 +689,31 @@ private theorem advantage_agmCDHToDL_ideal_le (setup : ℕ → PMF F.Desc)
     (A : AGMCDHAdversary F) (n : ℕ) :
     Game.advantage (F.discreteLogGame setup (agmCDHToDL F A) n)
       (agmCDHToDLIdealGame F setup A n) ≤ 1 / (2 : ℝ≥0) ^ n := by
-  have hreal : F.discreteLogGame setup (agmCDHToDL F A) n =
-      (PMF.uniformOfFintype Bool).bind fun b =>
-      (setup n).bind fun d =>
-      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun x =>
-      (ProbComp.eval (F.sampleExp n d)).bind fun r =>
-        agmCDHBranchGame F A n d x b (r : ZMod (F.order d)) := by
-    unfold PrimeOrderGroupFamily.discreteLogGame agmCDHToDL
-    simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ProbComp.eval_bind,
-      ProbComp.eval_uniform, PMF.bind_bind, F.smul_encode]
-    pmf_swap with b d x
-    refine congrArg (PMF.bind _) (funext fun r => ?_)
-    cases b <;>
-      simp only [agmCDHBranchGame, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
-        ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, ofBits_bits, agmCDHExtractBranch0,
-        subModNat, ZMod.val_natCast, Nat.mod_mod]
-  rw [hreal]
-  unfold agmCDHToDLIdealGame
-  simp only [PMF.monad_bind_eq_bind]
+  unfold PrimeOrderGroupFamily.discreteLogGame agmCDHToDL agmCDHToDLIdealGame
+  simp only [rhl_inline, ProbComp.eval_uniform, F.smul_encode]
+  rhl_swap left b to_front
   peel_binds b d x
-  exact F.advantage_bind_sampleExp_le n d (agmCDHBranchGame F A n d x b)
+  refine le_of_eq_of_le (congrArg (Game.advantage · _) ?_)
+    (F.advantage_bind_sampleExp_le n d (agmCDHBranchGame F A n d x b))
+  refine congrArg (PMF.bind _) (funext fun r => ?_)
+  cases b <;>
+    simp only [agmCDHBranchGame, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, ofBits_bits, agmCDHExtractBranch0,
+      subModNat, ZMod.val_natCast, Nat.mod_mod]
 
 private theorem agmCDHGame_le_two_mul_ideal (setup : ℕ → PMF F.Desc)
     (A : AGMCDHAdversary F) (n : ℕ) :
     agmCDHGame F setup A n true ≤ 2 * agmCDHToDLIdealGame F setup A n true := by
   classical
-  have hideal : 2 * agmCDHToDLIdealGame F setup A n true =
-      ((setup n).bind fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind fun u =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun v =>
-          agmCDHBranchGame F A n d u false v) true +
-      ((setup n).bind fun d => (PMF.uniformOfFintype (ZMod (F.order d))).bind fun u =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun v =>
-          agmCDHBranchGame F A n d v true u) true := by
-    unfold agmCDHToDLIdealGame
-    simp only [PMF.monad_bind_eq_bind]
-    rw [PMF.bind_apply, tsum_bool]
-    simp only [PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat, mul_add,
-      ← mul_assoc, ENNReal.mul_inv_cancel (by norm_num : (2 : ℝ≥0∞) ≠ 0) (by norm_num), one_mul]
-    exact congrArg (_ + ·) (congrArg (fun p : Game => p true) (by pmf_swap))
-  rw [hideal]
+  unfold agmCDHToDLIdealGame
+  simp only [rhl_inline]
+  rw [PMF.bind_apply, tsum_bool]
+  simp only [PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat, mul_add,
+    ← mul_assoc, ENNReal.mul_inv_cancel (by norm_num : (2 : ℝ≥0∞) ≠ 0) (by norm_num), one_mul]
+  refine le_of_le_of_eq (b := _ + ?_) ?_ (congrArg (_ + ·) ?hswap)
+  case hswap =>
+    rhl_swap right r before x
+    rfl
   unfold agmCDHGame agmCDHBranchGame
   simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, Bool.false_eq_true, ↓reduceIte]
   refine PMF.bind_apply_le_add_on_support _ true fun d _ =>

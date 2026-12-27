@@ -116,14 +116,17 @@ open Classical in
       if allowVDeliverToServer F C d s.serverUsed s.allowed s.resp
           (s.pending.map fun p => F.encode d (p.2 • F.generator d)) a then
         let b := F.smul (d, (k : ZMod (F.order d)).val, a)
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun r =>
-          (stepVHChalFn F d (dleqCommitTranscript F d pk a b r) s.hChal).map fun (cz, hc') =>
-            (.inr (.inl .ack), { s with
-              serverUsed := s.serverUsed + 1
-              resp := some
-                { evalElem := b
-                  proof := { chal := cz.val, resp := dleqRespond F d r cz (k : ZMod (F.order d)) } }
-              hChal := hc' })
+        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun r =>
+          (stepVHChalFn F d (dleqCommitTranscript F d pk a b (r : ZMod (F.order d))) s.hChal).map
+            fun (cz, hc') =>
+              (.inr (.inl .ack), { s with
+                serverUsed := s.serverUsed + 1
+                resp := some
+                  { evalElem := b
+                    proof := {
+                      chal := cz.val
+                      resp := dleqRespond F d (r : ZMod (F.order d)) cz (k : ZMod (F.order d)) } }
+                hChal := hc' })
       else PMF.pure (.inr (.inl .ack), s)
   | .inr (.inr (.inl (.deliverToClient resp))), s =>
     match s.committedKey, s.pending with
@@ -542,12 +545,14 @@ theorem voprfRealFnHandler_net_deliverServer (F : DecodablePrimeOrderGroupFamily
     (ro : VOPRFROQuery F → Option VOPRFROValue) :
     voprfRealFnHandler F outBits κ C (.inr (.inr (.inl (.deliverToServer a)))) (p, ro) =
       let b := F.smul (p.desc, p.key, a)
-      (PMF.uniformOfFintype (ZMod (F.order p.desc))).bind fun r =>
-        (stepVROFn F outBits κ (.hashChal p.desc (dleqCommitTranscript F p.desc pk a b r)) ro).map
+      (PMF.uniformOfFintype (ZMod (F.order p.desc))ˣ).bind fun r =>
+        (stepVROFn F outBits κ
+            (.hashChal p.desc (dleqCommitTranscript F p.desc pk a b (r : ZMod (F.order p.desc))))
+            ro).map
           fun (v, ro') =>
             let c := extractVChal (some v)
-            let sResp := dleqRespond F p.desc r (c : ZMod (F.order p.desc))
-              (p.key : ZMod (F.order p.desc))
+            let sResp := dleqRespond F p.desc (r : ZMod (F.order p.desc))
+              (c : ZMod (F.order p.desc)) (p.key : ZMod (F.order p.desc))
             (.inr (.inl .ack), ({ p with
               serverResp := some { evalElem := b, proof := { chal := c, resp := sResp } }
               used := p.used + 1 }, ro')) := by

@@ -162,6 +162,11 @@ it reduces by `rfl`. -/
   | .copyBin _ => some (.corr (rounds - 1))
   | _ => none
 
+/-- The kinds of scores. -/
+@[expose] def RowKind.isScore {S : Type} : RowKind S → Bool
+  | .score _ => true
+  | _ => false
+
 /-- The correction kinds `pilotCorr` and `corr`, whose tasks have narrow multipliers. They are
 the kinds of the left factors of products. -/
 @[expose] def RowKind.isCorrection {S : Type} : RowKind S → Bool

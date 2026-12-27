@@ -9,10 +9,7 @@ module
 
 public import CslibFrontier.Computability.PCP.TwoProverGame.GameAlgebra
 public import CslibFrontier.Computability.PCP.TwoProverGame.Synchronous
-import CslibFrontier.Foundations.Quantum.Algebra.Consistency
 import CslibFrontier.Probability.PMF.Event
-import Mathlib.Topology.Algebra.StarSubalgebra
-import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Basic
 
 /-!
 # Perfect commuting strategies for synchronous games
@@ -125,60 +122,7 @@ end FromRepresentation
 
 section ToRepresentation
 
-open MulOpposite
-
 variable {B : Type u} [CStarAlgebra B] [PartialOrder B] [StarOrderedRing B]
-
-private theorem gns_faithful (τ : AlgState B) (hτ : τ.IsTracial) (P : X → Measurement A B) :
-    (CommutingStrategy.ofTracial τ hτ P).aliceState.IsFaithful := by
-  let S := CommutingStrategy.ofTracial τ hτ P
-  intro z hz
-  let T := S.aliceAlgebra.subtype z
-  let ξ : τ.toPositiveLinearMap.GNS := τ.toPreGNS 1
-  rw [CommutingStrategy.aliceState_apply] at hz
-  change (CommutingStrategy.ofTracial τ hτ P).state (S.aliceAlgebra.subtype (star z * z)) = 0 at hz
-  rw [map_mul, map_star, CommutingStrategy.ofTracial_state_apply] at hz
-  change inner ℂ ξ ((star T * T) ξ) = 0 at hz
-  rw [mul_apply_eq_comp, ContinuousLinearMap.star_eq_adjoint,
-    ContinuousLinearMap.adjoint_inner_right] at hz
-  have hξ : T ξ = 0 := inner_self_eq_zero.mp hz
-  have hcomm (a : B) : Commute T (τ.gnsRight hτ (op a)) := by
-    let R := τ.gnsRight hτ (op a)
-    have hc : S.aliceAlgebra ≤ StarSubalgebra.centralizer ℂ {R} := by
-      refine S.aliceAlgebra_le
-        (by
-          rw [StarSubalgebra.coe_centralizer]
-          exact Set.isClosed_centralizer _) fun x b => ?_
-      refine (StarSubalgebra.mem_centralizer_iff ℂ).mpr ?_
-      rintro _ rfl
-      dsimp only [S]
-      rw [CommutingStrategy.ofTracial_alice_effect,
-        show star R = τ.gnsRight hτ (op (star a)) by simp [R, ← map_star]]
-      exact ⟨(τ.commute_gnsLeft_gnsRight hτ ((P x).effect b) a).symm.eq,
-        (τ.commute_gnsLeft_gnsRight hτ ((P x).effect b) (star a)).symm.eq⟩
-    exact ((StarSubalgebra.mem_centralizer_iff ℂ).mp (hc z.property) R rfl).1.symm
-  suffices hT : T = 0 from Subtype.ext hT
-  refine τ.gns_ext fun a => ?_
-  have hpre : (τ.toPreGNS a : τ.toPositiveLinearMap.GNS) = τ.gnsRight hτ (op a) ξ := by
-    rw [show ξ = τ.toPreGNS 1 from rfl, τ.gnsRight_toPreGNS, one_mul]
-  rw [hpre, ← mul_apply_eq_comp, (hcomm a).eq, mul_apply_eq_comp, hξ, map_zero, zero_apply]
-
-private theorem projective_of_synchronous_of_faithful
-    (S : CommutingStrategy X X A A B) (hS : S.IsSynchronous) (hfaith : S.aliceState.IsFaithful)
-    (x : X) : (S.aliceMeasurements x).IsProjective := by
-  intro a
-  let E := (S.aliceMeasurements x).effect a
-  let d := E - E * E
-  have hd : 0 ≤ d := sub_nonneg.mpr ((S.aliceMeasurements x).effect_mul_self_le a)
-  have hzero : S.aliceState d = 0 := by
-    have hE : (E : B) = (S.alice x).effect a := S.aliceMeasurements_effect x a
-    rw [show d = E - E * E from rfl, map_sub, ← hS.ofReal_prob_eq_aliceState,
-      CommutingStrategy.aliceState_apply, hE, ← S.state.ofReal_re_apply ((S.alice x).nonneg a),
-      ← S.sum_prob_bob x x a, hS.sum_prob_eq_diag, sub_self]
-  have hy : CFC.sqrt d = 0 := hfaith (CFC.sqrt d) (by
-    rw [(CFC.sqrt_nonneg d).isSelfAdjoint.star_eq, CFC.sqrt_mul_sqrt_self d hd, hzero])
-  have hdz : d = 0 := by rw [← CFC.sqrt_mul_sqrt_self d hd, hy, zero_mul]
-  exact (sub_eq_zero.mp hdz).symm
 
 private theorem product_eq_zero_of_trace_zero {C : Type u} [Ring C] [StarRing C] [Algebra ℂ C]
     [PartialOrder C] (τ : AlgState C) (hτ : τ.IsTracial)
@@ -194,7 +138,7 @@ private noncomputable def representation_of_faithful (S : CommutingStrategy X X 
     G.GameAlgebra →⋆ₐ[ℂ] S.aliceAlgebra :=
   let Q := S.aliceMeasurements
   let hQ (x : X) : (Q x).IsProjective :=
-    projective_of_synchronous_of_faithful S hsyn hfaith x
+    hsyn.aliceMeasurements_isProjective_of_isFaithful hfaith x
   GameAlgebra.lift G (fun x a => (Q x).effect a)
     (fun x a => ((Q x).nonneg a).isSelfAdjoint) (fun x a => hQ x a)
     (fun x => (Q x).sum_effect) fun x y a b hr => by
@@ -219,7 +163,7 @@ theorem exists_faithful_tracial_representation (hG : G.IsSynchronous)
     exact (hsyn.ofReal_prob_eq_aliceState x y a b).symm
   have hT : G.IsPerfectCommuting T := fun x y a b hr => (hprob x y a b).trans (hS x y a b hr)
   have hTs := hT.isSynchronous G hG
-  have hfaith := gns_faithful τ hsyn.aliceState_isTracial P
+  have hfaith := CommutingStrategy.ofTracial_aliceState_isFaithful τ hsyn.aliceState_isTracial P
   exact ⟨T.aliceAlgebra, inferInstance, inferInstance, inferInstance, T.aliceState,
     hTs.aliceState_isTracial, hfaith, ⟨representation_of_faithful G T hT hTs hfaith⟩⟩
 

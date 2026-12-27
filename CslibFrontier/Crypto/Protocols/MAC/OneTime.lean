@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Computational.TwoStage
 public import CslibFrontier.Crypto.Game.Forgery
 public import CslibFrontier.Crypto.Primitives.UHF.PairwiseUnpredictability
 public import CslibFrontier.Languages.Probabilistic.Notation
-import CslibFrontier.Languages.Probabilistic.Semantics
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
@@ -83,40 +83,14 @@ private theorem eval_runState_oneTime_cons [Inhabited T] {α : Type} (H : K → 
     ProbComp.eval ((P.runState (ProbOracleComp.logOracle
       ((Signer.ofSign (fun k m => pure (H k m))).oneTime k))).run (p :: log)) =
       ProbComp.eval ((·, p :: log) <$> P.run (fun _ => pure default)) := by
-  induction P with
-  | pure a =>
-    simp [ProbOracleComp.runState, ProbOracleComp.run]
-  | liftBind q cont ih =>
-    cases q with
-    | inl n =>
-      change ProbComp.eval
-          ((ProbOracleComp.runState (spec := fun _ : M => T)
-            (OracleComp.query (Sum.inl n) >>= cont)
-            (ProbOracleComp.logOracle ((Signer.ofSign (fun k m => pure (H k m))).oneTime k))).run
-            (p :: log)) =
-        ProbComp.eval ((·, p :: log) <$>
-          ProbOracleComp.run (spec := fun _ : M => T)
-            (OracleComp.query (Sum.inl n) >>= cont) (fun _ => pure default))
-      simp only [ProbOracleComp.runState, ProbOracleComp.run, OracleComp.interpret_bind,
-        OracleComp.interpret_query, OracleComp.sumHandler, StateT.run_bind, StateT.run_lift,
-        ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind,
-        PMF.map_bind]
-      refine congrArg (ProbComp.eval (ProbComp.unifFin n)).bind (funext fun x => ?_)
-      simpa only [ProbOracleComp.runState, ProbOracleComp.run, ProbComp.eval_map] using ih x
-    | inr m =>
-      change ProbComp.eval
-          ((ProbOracleComp.runState (spec := fun _ : M => T)
-            (OracleComp.query (Sum.inr m) >>= cont)
-            (ProbOracleComp.logOracle ((Signer.ofSign (fun k m => pure (H k m))).oneTime k))).run
-            (p :: log)) =
-        ProbComp.eval ((·, p :: log) <$>
-          ProbOracleComp.run (spec := fun _ : M => T)
-            (OracleComp.query (Sum.inr m) >>= cont) (fun _ => pure default))
-      simp only [ProbOracleComp.runState, ProbOracleComp.run, OracleComp.interpret_bind,
-        OracleComp.interpret_query, OracleComp.sumHandler, ProbOracleComp.logOracle_run,
-        Signer.oneTime_cons, StateT.run_bind, ProbComp.eval_bind, ProbComp.eval_pure,
-        PMF.pure_bind, ProbComp.eval_map]
-      simpa only [ProbOracleComp.runState, ProbOracleComp.run, ProbComp.eval_map] using ih default
+  rw [← ProbOracleComp.runState_lift P (fun _ => pure default) (p :: log)]
+  refine Game.PRHL.coupled_eq_iff.mp (Game.PRHL.rhl_conseq
+    (Game.PRHL.rhl_runState (fun s₁ s₂ => s₁ = p :: log ∧ s₂ = p :: log) ?_ P ⟨rfl, rfl⟩)
+    fun _ _ ⟨ha, h₁, h₂⟩ => Prod.ext ha (h₁.trans h₂.symm))
+  rintro m _ _ ⟨rfl, rfl⟩
+  simp only [ProbOracleComp.logOracle_run, Signer.oneTime_cons, StateT.run_lift,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+  exact Game.PRHL.rhl_pure ⟨rfl, rfl, rfl⟩
 
 private theorem eval_runLogWith_oneTime [Inhabited T] {α : Type} (H : K → M → T) (k : K)
     (P : ProbOracleComp (fun _ : M => T) α) :

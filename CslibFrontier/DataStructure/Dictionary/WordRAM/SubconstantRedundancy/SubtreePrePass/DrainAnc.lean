@@ -29,11 +29,11 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
    `AncWaitAt` (with `AncWaitAt.congr`, `AncWaitAt.congr_of_wait_ne`, and `AncWaitAt.of_empty`),
    and `AncWaitDisj` (with `AncWaitDisj.of_outside`) track filtered strict-ancestor waiting lists
    in exact `List.filter` order relative to an entry memory `mem_in`.
-2. **Early-exit strict-ancestor waiting-list walk (`drainAncWalkGenProg`)**: a `Realizes.while₀`
-   loop walking a popped key `y` (`1 ≤ sl y < ℓ₀`) from `ℓ₀ - 1` down to `sl y`, removing `y` from
-   every intermediate waiting list `sl y < m < ℓ₀` and stopping on the first miss or at level `1`
-   (`cost ≤ 170 * (ℓ₀ - 1)`, pre-forest frontier and frame, no `TreeMemRep`, `ClmulTabRep`, or
-   `V ≤ 2 ^ w` bound, no dummy reads).
+2. **Early-exit strict-ancestor waiting-list walk (`drainAncWalkGenProg`)**: a
+   `RealizesBounded.while₀` loop walking a popped key `y` (`1 ≤ sl y < ℓ₀`) from `ℓ₀ - 1` down to
+   `sl y`, removing `y` from every intermediate waiting list `sl y < m < ℓ₀` and stopping on the
+   first miss or at level `1` (`cost ≤ 170 * (ℓ₀ - 1)`, pre-forest frontier and frame, no
+   `TreeMemRep`, `ClmulTabRep`, or `V ≤ 2 ^ w` bound, no dummy reads).
 3. **Read-only strict-ancestor slot locator (`drainLocateAncGenProg`)**: defines the `70`-word
    `DrainWaitEnv`, `mkDrainWaitEnv`, `canonicalDrainWaitEnv`, and `DrainBaseCtx` (with
    `DrainBaseCtx.of_frame`), and locates `(sExt, quot, val)` for `y` at level `m = 1` (via
@@ -83,15 +83,16 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
   single-key removal, head pop, and exhaustion, plus bitstream-slice and distinct-level
   waiting-list congruence, empty-drained-set initialization, and outside-region disjointness for
   waiting-list invariants.
-* `realizes_drainAncWalkGen`, `DrainWalkPost.node_or_root`, `drainAncWalk_spec`: `Realizes .exact`
-  (`work = 0`), root-or-inner ancestor node resolution, and canonical pre-forest
-  `Memory.FramedTriple` (`cost ≤ 170 * (ℓ₀ - 1)`) for `drainAncWalkGenProg`.
-* `realizes_drainLocateAncGen`, `memoryCost_drainLocateAnc_pos`, `DrainLocPost.sExt_lt_tableCap`,
-  `DrainBaseCtx.of_frame`, `drainLocateAnc_spec`: `Realizes .exact` (`work = 0`), unconditional
-  positive memory cost, located-slot capacity bound, context transport across pre-forest writes,
-  and read-only `Memory.FramedTriple` (`cost ≤ 270`) for `drainLocateAncGenProg`.
-* `realizes_drainWriteAndEmitGen`, `drainWriteAndEmit_spec`: `Realizes .exact` (`work = 0`) and
-  canonical `Memory.FramedTriple`
+* `realizesBounded_drainAncWalkGen`, `DrainWalkPost.node_or_root`, `drainAncWalk_spec`:
+  `RealizesBounded .exact` (`work = 0`), root-or-inner ancestor node resolution, and canonical
+  pre-forest `Memory.FramedTriple` (`cost ≤ 170 * (ℓ₀ - 1)`) for `drainAncWalkGenProg`.
+* `realizesBounded_drainLocateAncGen`, `memoryCost_drainLocateAnc_pos`,
+  `DrainLocPost.sExt_lt_tableCap`, `DrainBaseCtx.of_frame`, `drainLocateAnc_spec`:
+  `RealizesBounded .exact` (`work = 0`), unconditional positive memory cost, located-slot capacity
+  bound, context transport across pre-forest writes, and read-only `Memory.FramedTriple`
+  (`cost ≤ 270`) for `drainLocateAncGenProg`.
+* `realizesBounded_drainWriteAndEmitGen`, `drainWriteAndEmit_spec`: `RealizesBounded .exact`
+  (`work = 0`) and canonical `Memory.FramedTriple`
   (`cost ≤ 136 + idCompressorCostBound P ℓ₀ P.cap + drainStepDownCost P m ℓ₀`) for
   `drainWriteAndEmitGenProg`.
 
@@ -106,7 +107,7 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
   `Classical.choose` in public statements.
 * `drainLocateAncGenProg` calls `RootStorage.readRootQuotGenProg` in the root branch and
   `innerLocateGenProg` followed by `innerQueryGenProg` in the inner branch, reusing their existing
-  `Realizes .exact` and `Memory.FramedTriple` certificates (avoiding manual inner-slot offset
+  `RealizesBounded .exact` and `Memory.FramedTriple` certificates (avoiding manual inner-slot offset
   arithmetic) and providing `memoryCost_readRootQuotGenProg` for `memoryCost_drainLocateAnc_pos`.
 * Section 5 records two unconditional closed `private example` witnesses built from
   `SubtreeHarvest.exists_canonical_desc_witness`: the first runs `rootInitAllGenProg_framedTriple`
@@ -460,11 +461,11 @@ private def DrainAncWalkStepPre (w : ℕ) :
     WaitKeyPre w (wem, st.idVal) s₂ ∧
     WaitKeyPre w (wem, st.idVal) s₃
 
-private theorem realizes_drainAncWalkStep :
-    Realizes .exact drainAncWalkStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_drainAncWalkStep :
+    RealizesBounded .exact drainAncWalkStepProg WordEncoding.encode WordEncoding.encode
       DrainAncWalkStepPre (fun _ _ => 0) := by
-  realize [realizes_readWorkPathNarrow, realizes_buildNodeWaitEnvGen,
-    realizes_waitLookupGen, realizes_waitRemoveGen]
+  realize [realizesBounded_readWorkPathNarrow, realizesBounded_buildNodeWaitEnvGen,
+    realizesBounded_waitLookupGen, realizesBounded_waitRemoveGen]
   all_goals
     rcases d with ⟨⟨wp, wpOff⟩, st⟩
     obtain ⟨h2l, hrw, hbw, hlk, hrm⟩ := h
@@ -476,8 +477,8 @@ private def drainAncWalkLoopProg :
     (WaitEnvParams × ℕ) × DrainWalkState → Memory.Prog DrainWalkState :=
   fun (env, st) => boundedWhile drainWalkGuard drainAncWalkStepProg env st.lvl st
 
-private theorem realizes_drainAncWalkLoop :
-    Realizes .exact drainAncWalkLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_drainAncWalkLoop :
+    RealizesBounded .exact drainAncWalkLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (env, st) s =>
         whileSafe drainWalkGuard drainAncWalkStepProg DrainAncWalkStepPre w env st.lvl st s)
       (fun _ _ => 0) := by
@@ -491,9 +492,9 @@ private theorem realizes_drainAncWalkLoop :
       Function.Embedding.coe_prodMap, Prod.map_apply, Equiv.coe_toEmbedding, Fin.appendEquiv,
       Equiv.coe_fn_mk, Fin.append_right]
     exact iff_of_eq (congrArg₂ Eq (encDrainWalkState_coord_0 st) (encDrainWalkState_coord_1 st))
-  refine ((Realizes.while₀ (WordEncoding.encode (α := WaitEnvParams × ℕ))
+  refine ((RealizesBounded.while₀ (WordEncoding.encode (α := WaitEnvParams × ℕ))
     (WordEncoding.encode (α := DrainWalkState)) c (fun (_, st) => st.lvl)
-    realizes_drainAncWalkStep fun ⟨⟨wp, wpOff⟩, st⟩ s => ?_).congr
+    realizesBounded_drainAncWalkStep fun ⟨⟨wp, wpOff⟩, st⟩ s => ?_).congr
     fun ⟨env, st⟩ => boundedWhile_congr _ _ (hcond env) (fun _ => rfl) st.lvl st).consequence
     (fun _ ⟨env, st⟩ _ _ _ hs => whileSafe_imp _ _ (fun a => (hcond env a).symm)
       (fun _ => rfl) (fun _ _ _ hp => hp) hs) (fun _ _ => le_rfl)
@@ -519,11 +520,12 @@ def DrainAncWalkPre (w : ℕ) : (WaitEnvParams × ℕ) × (ℕ × ℕ) → Memor
     1 ≤ w ∧ whileSafe drainWalkGuard drainAncWalkStepProg DrainAncWalkStepPre w env startLvl
       ⟨if startLvl = 1 then 0 else 1, 1, startLvl, startId, 0⟩ s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `drainAncWalkGenProg`. -/
-theorem realizes_drainAncWalkGen :
-    Realizes .exact drainAncWalkGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`drainAncWalkGenProg`. -/
+theorem realizesBounded_drainAncWalkGen :
+    RealizesBounded .exact drainAncWalkGenProg WordEncoding.encode WordEncoding.encode
       DrainAncWalkPre (fun _ _ => 0) := by
-  realize [realizes_drainAncWalkLoop]
+  realize [realizesBounded_drainAncWalkLoop]
   all_goals
     rcases d with ⟨env, startLvl, startId⟩
     obtain ⟨hw1, hws⟩ := h
@@ -869,11 +871,11 @@ private def DrainLocateRootPre (w : ℕ) : DrainWaitEnv × ℕ → Memory.State 
     RootLocalSlotPre w (env.fe, (env.dec.rootU1, lk.2)) s₂ ∧
     PoolPointPre w (env.dec.pool, (env.dec.rootU1, lk.2)) s₃
 
-private theorem realizes_drainLocateRoot :
-    Realizes .exact drainLocateRootProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_drainLocateRoot :
+    RealizesBounded .exact drainLocateRootProg WordEncoding.encode WordEncoding.encode
       DrainLocateRootPre (fun _ _ => 0) := by
-  realize [realizes_mkRootSliceEnvGen, realizes_btreeLookupGen,
-    realizes_readRootQuotGen, realizes_poolReadValGen]
+  realize [realizesBounded_mkRootSliceEnvGen, realizesBounded_btreeLookupGen,
+    realizesBounded_readRootQuotGen, realizesBounded_poolReadValGen]
   all_goals
     rcases d with ⟨env, id1⟩
     obtain ⟨hse, hbt, hrq, hpv⟩ := h
@@ -896,10 +898,11 @@ private def DrainLocateInnerPre (w : ℕ) : DrainWaitEnv × DrainWalkOut → Mem
     InnerLocatePre w (ie, loc.idVal) s₁ ∧
     InnerQueryPre w (ie, loc.idVal) s₂
 
-private theorem realizes_drainLocateInner :
-    Realizes .exact drainLocateInnerProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_drainLocateInner :
+    RealizesBounded .exact drainLocateInnerProg WordEncoding.encode WordEncoding.encode
       DrainLocateInnerPre (fun _ _ => 0) := by
-  realize [realizes_buildNodeInnerEnvGen, realizes_innerLocateGen, realizes_innerQueryGen]
+  realize [realizesBounded_buildNodeInnerEnvGen, realizesBounded_innerLocateGen,
+    realizesBounded_innerQueryGen]
   all_goals
     rcases d with ⟨env, loc⟩
     obtain ⟨hie, hlk, hq⟩ := h
@@ -921,12 +924,12 @@ def DrainLocateAncPre (w : ℕ) : DrainWaitEnv × DrainWalkOut → Memory.State 
     (loc.lvl = 1 → DrainLocateRootPre w (env, loc.idVal) s) ∧
     (¬ loc.lvl = 1 → DrainLocateInnerPre w (env, loc) s)
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `drainLocateAncGenProg`. -/
-theorem realizes_drainLocateAncGen :
-    Realizes .exact drainLocateAncGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_drainLocateAncGen :
+    RealizesBounded .exact drainLocateAncGenProg WordEncoding.encode WordEncoding.encode
       DrainLocateAncPre (fun _ _ => 0) := by
-  realize [realizes_drainLocateRoot, realizes_drainLocateInner]
+  realize [realizesBounded_drainLocateRoot, realizesBounded_drainLocateInner]
   all_goals
     rcases d with ⟨env, loc⟩
     obtain ⟨hw1, hr, hi⟩ := h
@@ -934,7 +937,7 @@ theorem realizes_drainLocateAncGen :
     first | exact hr (by assumption) | exact hi (by assumption) | wram_omega
 
 /-- `drainLocateAncGenProg` unconditionally performs at least `1` memory operation in both
-branches (used to discharge `Realizes.iterate₀` in the outer waiting-list drain loop). -/
+branches (used to discharge `RealizesBounded.iterate₀` in the outer waiting-list drain loop). -/
 theorem memoryCost_drainLocateAnc_pos (d : DrainWaitEnv × DrainWalkOut) (s : Memory.State) :
     1 ≤ memoryCost (drainLocateAncGenProg d) s := by
   rcases d with ⟨env, loc⟩
@@ -1285,13 +1288,13 @@ def DrainWriteAndEmitPre (w : ℕ) :
     StepCoordDownLoopPre w (⟨emitEnv.de, a.lvl, a.coord⟩, emitEnv.lvl0 - a.lvl) s₂ ∧
     EmitCoordItemPre w emitEnv ⟨a.emitIdx, c0.id, c0.quot, code, a.val⟩ s₃
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `drainWriteAndEmitGenProg`. -/
-theorem realizes_drainWriteAndEmitGen :
-    Realizes .exact drainWriteAndEmitGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_drainWriteAndEmitGen :
+    RealizesBounded .exact drainWriteAndEmitGenProg WordEncoding.encode WordEncoding.encode
       DrainWriteAndEmitPre (fun _ _ => 0) := by
-  realize [realizes_writeExtEntryGen, realizes_packSlotCodeGen,
-    realizes_stepCoordDownLoopGen, realizes_emitCoordItemGen]
+  realize [realizesBounded_writeExtEntryGen, realizesBounded_packSlotCodeGen,
+    realizesBounded_stepCoordDownLoopGen, realizesBounded_emitCoordItemGen]
   all_goals
     rcases d with ⟨⟨dec, emitEnv⟩, a⟩
     obtain ⟨hlvl, hdep, hpk, hwe, hsd, hem⟩ := h

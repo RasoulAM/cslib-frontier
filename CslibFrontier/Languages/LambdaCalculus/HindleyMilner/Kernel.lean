@@ -49,6 +49,8 @@ structure Kernel (rule : WriteRule) (n : ℕ) where
   fits : lanes ≤ workers
   /-- The binary solver at these dimensions. -/
   solver : ClosedSolver rule n memory lanes width
+  /-- Keep the compiler input and the gap before the graph free for callers. -/
+  scratch_safe : Disjoint solver.kernels.scratch (callerCells n memory)
   /-- Sorting scratch beyond the proposals. -/
   extra : ℕ
   /-- Preserve the entire fixed solver workspace when indexing. -/
@@ -87,6 +89,8 @@ theorem capacity_solver : 16 * (n + 1) ≤ k.workers :=
   lanes := 16 * (n + 1)
   fits := le_rfl
   solver := minCrcwSolver (crcwWorkspaceWords_le n) (crcwWidth n)
+  scratch_safe := disjoint_callerCells fun _ h =>
+    (le_tableBase n).trans (minCrcwSolver_scratch _ _ h)
   extra := 0
   capacity := (Marking.capacity n _).trans (by omega)
   backend := Marking.Layout.minCrcw _ (by omega)
@@ -122,6 +126,8 @@ scatter used for marking. -/
   lanes := crewWorkers n
   fits := le_max_left _ _
   solver := crewSolver ((crewWorkspaceWords_le n).trans (by omega)) (crew_width n).1
+  scratch_safe := disjoint_callerCells fun _ h =>
+    (le_tableBase n).trans (crewSolver_scratch _ _ h)
   extra := Cole.permutationWords (3 * n * 3)
   capacity := (Marking.capacity n _).trans (by
     rw [Cole.permutationWords_eq]

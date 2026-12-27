@@ -13,6 +13,8 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
+import CslibFrontier.Languages.Probabilistic.RandomOracle
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
@@ -886,56 +888,6 @@ private def intCtxtCacheInv [DecidableEq N] [DecidableEq D] [DecidableEq M]
     (st : List (NonceCipher.Forgery (T × C') D N) × List (SIVInput N D M × T)) : Prop :=
   ∀ inp t, st.2.lookup inp = some t → ⟨(t, enc k₂ t inp.msg), inp.ad, inp.nonce⟩ ∈ st.1
 
-private noncomputable def intCtxtIdealOracle
-    [DecidableEq N] [DecidableEq D] [DecidableEq M] [Fintype T] [Nonempty T]
-    (enc : K₂ → T → M → C') (validMsg : M → Bool) (validNonce : N → Bool) (k₂ : K₂)
-    (q : NonceCipher.EncQuery M D N) :
-    StateT (List (NonceCipher.Forgery (T × C') D N) × List (SIVInput N D M × T)) PMF
-      (Option (T × C')) :=
-  fun st =>
-    (ProbOracleComp.runWith
-      (memoize fun _ : SIVInput N D M => PMF.uniformOfFintype T)
-      ((sivIntCtxtToPRFHandler enc validMsg validNonce k₂ q).run st.1) st.2).map
-      fun ⟨⟨a, l'⟩, c'⟩ => (a, l', c')
-
-private theorem intCtxtCacheInv_preserve
-    [DecidableEq N] [DecidableEq D] [DecidableEq M] [Fintype T] [Nonempty T]
-    (enc : K₂ → T → M → C') (validMsg : M → Bool) (validNonce : N → Bool) (k₂ : K₂)
-    (q : NonceCipher.EncQuery M D N)
-    (st : List (NonceCipher.Forgery (T × C') D N) × List (SIVInput N D M × T))
-    (hinv : intCtxtCacheInv enc k₂ st)
-    (a : Option (T × C'))
-    (st' : List (NonceCipher.Forgery (T × C') D N) × List (SIVInput N D M × T))
-    (hmem : (a, st') ∈ (intCtxtIdealOracle enc validMsg validNonce k₂ q st).support) :
-    intCtxtCacheInv enc k₂ st' := by
-  dsimp only [intCtxtIdealOracle, StateT.run, sivIntCtxtToPRFHandler] at hmem
-  by_cases hv : (validMsg q.msg && validNonce q.nonce) = true
-  · simp only [hv, ↓reduceIte, runWith_norm, pmf_norm] at hmem
-    cases hlk : st.2.lookup ⟨q.nonce, q.ad, q.msg⟩ with
-    | some t =>
-      simp only [memoize_of_some _ _ _ _ hlk, pmf_norm, PMF.support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      intro inp t' h'
-      exact List.mem_cons_of_mem _ (hinv inp t' h')
-    | none =>
-      simp only [memoize_of_none _ _ _ hlk, pmf_norm, PMF.mem_support_bind_iff,
-        PMF.support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨t, _, _, rfl⟩
-      intro inp t' h'
-      by_cases hinp : inp = ⟨q.nonce, q.ad, q.msg⟩
-      · subst hinp
-        simp only [List.lookup_cons_self, Option.some.injEq] at h'
-        subst h'
-        exact List.mem_cons_self
-      · have hbe : (inp == ⟨q.nonce, q.ad, q.msg⟩) = false := beq_false_of_ne hinp
-        simp only [List.lookup_cons, hbe] at h'
-        exact List.mem_cons_of_mem _ (hinv inp t' h')
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, runWith_norm, pmf_norm,
-      PMF.support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩
-    exact hinv
-
 private theorem intCtxtIdealFinish_true_le
     [DecidableEq N] [DecidableEq D] [DecidableEq M] [Fintype T] [Nonempty T]
     [DecidableEq T] [DecidableEq C']
@@ -980,19 +932,44 @@ private theorem eval_idealExperiment_sivIntCtxtToPRF_true_le
       true ≤ (Fintype.card T : ℝ≥0∞)⁻¹ := by
   rw [PRF.eval_idealExperiment_eq_runWith_memoize]
   simp only [sivIntCtxtToPRF, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-    ProbOracleComp.runWith_run_interpret, PMF.map_bind, PMF.bind_map, Function.comp_def]
+    PMF.map_bind, PMF.bind_map, Function.comp_def]
   rw [PMF.bind_apply]
   refine (Cslib.Probability.PMF.tsum_mul_mono_support (ProbComp.eval sampleK₂) fun k₂ hk₂ =>
     ?_).trans_eq (by rw [ENNReal.tsum_mul_right, (ProbComp.eval sampleK₂).tsum_coe, one_mul])
-  rw [PMF.bind_apply]
-  refine (Cslib.Probability.PMF.tsum_mul_mono_support _ fun ⟨f, log, cache⟩ hmem => ?_).trans_eq
+  have hhandler : sivIntCtxtToPRFHandler (D := D) enc validMsg validNonce k₂ =
+      OracleComp.traceHandler
+        (fun q => if validMsg q.msg && validNonce q.nonce then
+          (fun t => some (t, enc k₂ t q.msg)) <$> ProbOracleComp.query ⟨q.nonce, q.ad, q.msg⟩
+        else pure none)
+        (fun q r => r.toList.map fun c => ⟨c, q.ad, q.nonce⟩) := by
+    funext q log
+    rw [OracleComp.traceHandler_apply]
+    dsimp only [sivIntCtxtToPRFHandler]
+    split_ifs <;> simp [Functor.map_map]
+  rw [hhandler, PMF.bind_apply]
+  refine (Cslib.Probability.PMF.tsum_mul_mono_support _ fun ⟨⟨f, log⟩, cache⟩ hmem => ?_).trans_eq
     (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
-  have hinv : intCtxtCacheInv enc k₂ (log, cache) :=
-    ProbOracleComp.runWith_invariant
-      (intCtxtIdealOracle enc validMsg validNonce k₂)
-      (intCtxtCacheInv enc k₂) (intCtxtCacheInv_preserve enc validMsg validNonce k₂)
-      A ([], []) (fun _ _ h => by simp at h) f (log, cache) hmem
-  exact intCtxtIdealFinish_true_le enc dec validNonce k₂ (hright k₂ hk₂) f log cache hinv
+  have hinvMem : ∀ e ∈ cache, ⟨(e.2, enc k₂ e.2 e.1.msg), e.1.ad, e.1.nonce⟩ ∈ log :=
+    ProbOracleComp.runWith_simulateState_traceHandler_invariant _ _ _
+      (fun l c => ∀ e ∈ c, ⟨(e.2, enc k₂ e.2 e.1.msg), e.1.ad, e.1.nonce⟩ ∈ l)
+      (fun q l c hs r c' hm => by
+        by_cases hv : (validMsg q.msg && validNonce q.nonce) = true
+        · simp only [hv, ↓reduceIte, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+            PMF.mem_support_map_iff, Prod.map, id_eq, Prod.mk.injEq] at hm
+          obtain ⟨⟨t, c₁⟩, ht, rfl, rfl⟩ := hm
+          rcases (RandomOracle.mem_support_memoize_iff _ _ _ _).mp ht with ⟨-, hc₁⟩ | ⟨-, -, hc₁⟩
+          · exact fun e he => List.mem_cons_of_mem _ (hs e (hc₁ ▸ he))
+          · exact fun e he => (List.mem_cons.mp (show e ∈ _ :: c from hc₁ ▸ he)).elim
+              (fun h => h ▸ List.mem_cons_self) (fun h => List.mem_cons_of_mem _ (hs e h))
+        · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_pure,
+            PMF.mem_support_pure_iff, Prod.mk.injEq] at hm
+          obtain ⟨rfl, rfl⟩ := hm
+          exact hs)
+      A (by simp) hmem
+  exact intCtxtIdealFinish_true_le enc dec validNonce k₂ (hright k₂ hk₂) f log cache
+    fun inp t hlk => hinvMem (inp, t) <| by
+      obtain ⟨_, _, hl, _⟩ := List.lookup_eq_some_iff.mp (show cache.lookup inp = some t from hlk)
+      simp [hl]
 
 /-- **Intermediate single-forgery MRAE ciphertext-integrity step for `sivCipher`** (a step after
 [RogawayShrimpton2006], Sections 3–4 and 7; does not prove multi-verification-query INT-CTXT or

@@ -125,7 +125,7 @@ structure HintlessPackedView (c n w d Q ℓ : ℕ) where
     (kskErrorLaw : PMF (Negacyclic (ZMod Q) (2 ^ m)))
     (queryErrorLaw : PMF (Fin n → Fin (2 ^ m) → ZMod Q)) (j : Fin c) :
     PMF (HintlessPackedView c n w (2 ^ m) Q ℓ) := do
-  let keys ← ProbComp.eval (LWE.keyGen n c w η)
+  let keys ← ProbComp.eval (LWE.samplePair n c w η)
   let view ← clientViewLaw b ℓ rlweSecretLaw kskErrorLaw queryErrorLaw
     (hintlessPackedMsg Q keys.2)
   return ⟨shiftCol0Matrix B j.val keys.1, view.1, view.2⟩
@@ -158,7 +158,7 @@ theorem hintlessPackedViewLaw_eq_hintlessPackedQuery (P : HintlessPIRParams) [Ne
       return (⟨LWE.augmentedMatrix inputs.publicPart q.qVec, kb, ⟨q.aLWE, q.bLWE⟩⟩ :
         HintlessPackedView P.c P.n P.w P.d P.Q ℓ)) =
       hintlessPackedViewLaw (m := P.m) P.w P.B η b rlweSecretLaw kskErrorLaw queryErrorLaw j := by
-  unfold hintlessPackedViewLaw clientViewLaw LWE.keyGen
+  unfold hintlessPackedViewLaw clientViewLaw LWE.samplePair
   simp only [pmf_norm, hintlessPackedQuery, simplePIROnlineQuery, LWE.publicMatrixInt,
     LWE.publicMatrix_eq_augmentedMatrix, shiftCol0Matrix_augmentedMatrix]
   refine congrArg (PMF.bind _) (funext fun inputs =>
@@ -236,10 +236,10 @@ private theorem computableInPolyTime_hintlessPackedMsgCoeffs
   unfold hintlessPackedMsgCoeffs
   polytime
 
-/-- Seed of the packed reduction: the serialized SimplePIR key pair
+/-- Seed of the packed reduction: the serialized SimplePIR sample pair
 `(publicMatrixWord, secretWord)`. -/
 private noncomputable def packedSeedSampler (c n w η : ℕ → ℕ) (κ : ℕ) : ProbComp (List Bool) :=
-  encProd encBits encBits <$> LWE.keyGenSerialized (n κ) (c κ) (w κ) (η κ)
+  encProd encBits encBits <$> LWE.samplePairSerialized (n κ) (c κ) (w κ) (η κ)
 
 /-- Query plaintexts determined by a seed word: the scaled secret decoded from its secret half. -/
 private def packedSeedMsg (n w Q : ℕ → ℕ) (κ : ℕ) (seed : List Bool) : Fin (n κ) → ZMod (Q κ) :=
@@ -259,7 +259,7 @@ private def packedSeedPost (c n w B : ℕ → ℕ) (j : (κ : ℕ) → Fin (c κ
 InspiRING view. -/
 private noncomputable def packedHybridEnsemble (c n w η B m Q ℓ : ℕ → ℕ) [∀ κ, NeZero (Q κ)]
     (j : (κ : ℕ) → Fin (c κ)) (κ : ℕ) : PMF (List Bool) :=
-  (ProbComp.eval (LWE.keyGen (n κ) (c κ) (w κ) (η κ))).bind fun keys =>
+  (ProbComp.eval (LWE.samplePair (n κ) (c κ) (w κ) (η κ))).bind fun keys =>
     (uniformViewLaw (m κ) (n κ) (Q κ) (ℓ κ)).map fun v =>
       encProd encBits encBits
         (Cslib.Matrix.toBinary (shiftCol0Matrix (B κ) (j κ).val keys.1), encodeClientView v)
@@ -278,7 +278,7 @@ private theorem seededClientViewEnsemble_map_packedSeedPost
   funext κ
   simp only [seededClientViewEnsemble, packedSeedSampler, packedSeedMsg, packedSeedPost,
     hintlessPackedViewEnsemble, hintlessPackedViewLaw, encodeHintlessPackedView,
-    LWE.eval_keyGenSerialized, LWE.serializePublicMatrix, Decoder.decode_enc,
+    LWE.eval_samplePairSerialized, LWE.serializePublicMatrix, Decoder.decode_enc,
     LWE.decode_serializeSecret, addScaleToCol0_toBinary, pmf_norm, PMF.map]
 
 /-- Post-processing the seeded ideal InspiRING view of the SimplePIR key pair gives the hybrid
@@ -290,7 +290,7 @@ private theorem seededUniformViewEnsemble_map_packedSeedPost
       packedHybridEnsemble c n w η B m Q ℓ j := by
   funext κ
   simp only [seededUniformViewEnsemble, packedSeedSampler, packedSeedPost, packedHybridEnsemble,
-    LWE.eval_keyGenSerialized, LWE.serializePublicMatrix, Decoder.decode_enc,
+    LWE.eval_samplePairSerialized, LWE.serializePublicMatrix, Decoder.decode_enc,
     addScaleToCol0_toBinary, pmf_norm, PMF.map]
 
 /-! ### Hybrid Steps -/
@@ -361,7 +361,7 @@ private theorem packedHybrid_indistinguishable_uniform
           encProd encBits encBits (addScaleToCol0 (n κ) (c κ) (w κ) (B κ) (j κ).val qW, sW) :=
     funext fun κ => by
       simp only [packedHybridEnsemble, side, LWE.realEnsemble,
-        ← LWE.eval_keyGen_publicMatrix, addScaleToCol0_toBinary, pmf_norm, PMF.map]
+        ← LWE.eval_samplePair_publicMatrix, addScaleToCol0_toBinary, pmf_norm, PMF.map]
       pmf_swap
   have hR : hintlessPackedUniformViewEnsemble c n w m Q ℓ =
       fun κ => (side κ).bind fun sW =>

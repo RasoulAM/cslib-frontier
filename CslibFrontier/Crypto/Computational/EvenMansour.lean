@@ -15,6 +15,7 @@ public import CslibFrontier.Crypto.Encoding
 import CslibFrontier.Crypto.Game.Notation
 import CslibFrontier.Foundations.Data.BitString.List.Operations
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -787,41 +788,24 @@ private def evenMansourWordAdapter {α : Type} (n : ℕ)
       (evenMansourWordQuery n))
     program
 
-private theorem isCostBounded_evenMansourWordAdapter {α : Type} (n : ℕ)
-    (wCost : (Bool × Bool) × List Bool → ℕ)
-    (tCost : RandomPermutation.PermQuery (BitString n) ⊕
-      RandomPermutation.PermQuery (BitString n) → ℕ)
-    (hmatch : ∀ (isPerm : Bool) (pq : RandomPermutation.PermQuery (BitString n))
-      (inverse : Bool) (query : List Bool),
-      tCost (if isPerm then Sum.inr pq else Sum.inl pq) = wCost ((isPerm, inverse), query))
-    {program : FunctionOracleComp (Bool × Bool) α} {Q : ℕ}
-    (h : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) wCost) program Q) :
-    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) tCost)
-      (evenMansourWordAdapter n program) Q := by
-  refine h.interpret fun
-    | .inl k => ProbOracleComp.isCostBounded_sample tCost (ProbComp.unifFin k)
-    | .inr ⟨⟨isPerm, inverse⟩, query⟩ => ?_
-  dsimp only [OracleComp.sumHandler, evenMansourWordQuery]
-  by_cases hq : query.length = n
-  · let pq : RandomPermutation.PermQuery (BitString n) :=
-      if inverse then .inverse (BitString.ofList n query) else .forward (BitString.ofList n query)
-    rw [Sum.elim_inr, ← hmatch isPerm pq inverse query]
-    cases isPerm <;>
-      simpa only [hq, ↓reduceIte, Bool.false_eq_true, map_eq_bind_pure_comp, Function.comp_def,
-        Nat.add_zero] using
-        (ProbOracleComp.isCostBounded_query tCost _).bind fun _ => .pure _ 0
-  · simp only [hq, ↓reduceIte]
-    exact .pure [] _
-
 /-- `evenMansourWordAdapter` preserves separate cipher and primitive query budgets `(Q_e, Q_π)`. -/
 private theorem IsWordCallBounded.evenMansourWordAdapter {α : Type} (n : ℕ)
     {program : FunctionOracleComp (Bool × Bool) α} {Q_e Q_π : ℕ}
     (h : IsWordCallBounded program Q_e Q_π) :
-    EvenMansour.IsProbCallBounded (evenMansourWordAdapter n program) Q_e Q_π :=
-  ⟨isCostBounded_evenMansourWordAdapter n wordCipherCost EvenMansour.cipherCost
-     (fun b _ _ _ => by cases b <;> rfl) h.1,
-   isCostBounded_evenMansourWordAdapter n wordPermCost EvenMansour.permCost
-     (fun b _ _ _ => by cases b <;> rfl) h.2⟩
+    EvenMansour.IsProbCallBounded (evenMansourWordAdapter n program) Q_e Q_π := by
+  have hvec : ProbOracleComp.IsQueryBoundedBy (fun | ((isPerm, _), _) => isPerm)
+      (fun b => if b then Q_π else Q_e) program := by
+    rintro (_ | _)
+    · exact h.1.of_le fun | .inl _ | .inr ((false, _), _) | .inr ((true, _), _) => le_rfl
+    · exact h.2.of_le fun | .inl _ | .inr ((false, _), _) | .inr ((true, _), _) => le_rfl
+  have hsim := hvec.simulate (tagIn := Sum.isRight) (evenMansourWordQuery n)
+    (fun a b => if a = b then 1 else 0) fun ⟨⟨isPerm, _⟩, query⟩ => by
+      by_cases hq : query.length = n <;> cases isPerm <;> simp [evenMansourWordQuery, hq]
+  rw [Crypto.evenMansourWordAdapter, ← OracleComp.substitute_eq_interpret]
+  exact ⟨((hsim false).mono (m := Q_e) (by simp)).of_le fun
+      | .inl _ | .inr (.inl _) | .inr (.inr _) => le_rfl,
+    ((hsim true).mono (m := Q_π) (by simp)).of_le fun
+      | .inl _ | .inr (.inl _) | .inr (.inr _) => le_rfl⟩
 
 private theorem evalProbTwoPerms_evenMansourWordAdapter {α : Type} (n : ℕ)
     (E π : Equiv.Perm (BitString n)) (program : FunctionOracleComp (Bool × Bool) α) :

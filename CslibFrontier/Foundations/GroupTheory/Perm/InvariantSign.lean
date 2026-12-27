@@ -14,6 +14,7 @@ public import Mathlib.GroupTheory.Perm.Cycle.Type
 public import Mathlib.GroupTheory.Perm.Sign
 public import Mathlib.Logic.Equiv.Fin.Basic
 public import Mathlib.Order.Fin.Basic
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Data.Fintype.Sort
@@ -149,16 +150,6 @@ theorem restrictTo_union (σ : Perm α) {B C : Finset α} (hB : ∀ a, σ a ∈ 
     · rw [restrictTo_apply_of_notMem _ _ (by simp [haB, haC]), mul_apply,
         restrictTo_apply_of_notMem _ hC haC, restrictTo_apply_of_notMem _ hB haB]
 
-omit [Fintype α] [DecidableEq α] in
-/-- An invariant set contains the cycle of each of its points. -/
-theorem SameCycle.mem_of_invariant [Finite α] {σ : Perm α} {B : Finset α}
-    (hB : ∀ a, σ a ∈ B ↔ a ∈ B) {a b : α} (hab : σ.SameCycle a b) (ha : a ∈ B) : b ∈ B := by
-  obtain ⟨i, -, rfl⟩ := hab.exists_pow_eq'
-  clear hab
-  induction i with
-  | zero => simpa using ha
-  | succ k ih => rw [pow_succ', mul_apply, hB]; exact ih
-
 /-- The signed weight `(-1) ^ |B| sign σ_B` of an invariant set `B`, and `0` for other sets. -/
 @[expose] def invariantWeight (σ : Perm α) (B : Finset α) : ℤ :=
   if hB : ∀ a, σ a ∈ B ↔ a ∈ B then (-1) ^ B.card * (sign (restrictTo σ B hB) : ℤ) else 0
@@ -208,8 +199,8 @@ theorem sum_invariantWeight (σ : Perm α) (hσ : ∀ a, σ a ≠ a) (r : α) :
     · rw [invariantWeight, dite_eq_right]
       rintro hinv
       obtain ⟨a, ha⟩ := ne_empty_iff_nonempty.mp hne
-      exact (mem_filter.mp hB).2 (SameCycle.mem_of_invariant hinv
-        (hcyc.2 (_root_.Set.mem_univ a) (_root_.Set.mem_univ r)) ha)
+      exact (mem_filter.mp hB).2 ((SameCycle.iff_of_forall_apply_iff (p := (· ∈ B)) hinv
+        (hcyc.2 (_root_.Set.mem_univ a) (_root_.Set.mem_univ r))).1 ha)
   · -- Toggle the cycle of a point outside the cycle of `r`.
     obtain ⟨u, hu⟩ : ∃ u, ¬σ.SameCycle r u := by
       by_contra h
@@ -236,9 +227,9 @@ theorem sum_invariantWeight (σ : Perm α) (hσ : ∀ a, σ a ≠ a) (r : α) :
       · obtain ⟨a, haO, haB⟩ := h
         left
         intro b hb
-        exact SameCycle.mem_of_invariant hB
+        exact (SameCycle.iff_of_forall_apply_iff (p := (· ∈ B)) hB
           ((mem_supportFinset_cycleOf_iff.mp haO).1.symm.trans
-            (mem_supportFinset_cycleOf_iff.mp hb).1) haB
+            (mem_supportFinset_cycleOf_iff.mp hb).1)).1 haB
       · push Not at h
         exact .inr (disjoint_left.mpr fun a ha haO => h a haO ha)
     refine sum_involution (fun B _ => symmDiff B O) (fun B hB => ?_) (fun B _ _ => ?_)
@@ -310,23 +301,6 @@ private theorem inv_apply_apply (σ : Perm α) (y : α) : σ⁻¹ (σ y) = y :=
 private theorem sameCycle_inv_apply_right' {σ : Perm α} {x y : α} :
     σ.SameCycle x (σ⁻¹ y) ↔ σ.SameCycle x y :=
   sameCycle_symm_apply_right
-
-/-- If `ρ` moves every point within its `σ`-cycle, then every `ρ`-cycle lies inside a
-`σ`-cycle. -/
-theorem SameCycle.of_forall_sameCycle_apply {σ ρ : Perm α} (h : ∀ y, σ.SameCycle y (ρ y))
-    {y z : α} (hyz : ρ.SameCycle y z) : σ.SameCycle y z := by
-  obtain ⟨i, rfl⟩ := hyz
-  induction i using Int.induction_on with
-  | zero => exact SameCycle.refl _ _
-  | succ n ih =>
-    rw [add_comm, _root_.zpow_add, zpow_one, mul_apply]
-    exact ih.trans (h _)
-  | pred n ih =>
-    rw [sub_eq_neg_add, _root_.zpow_add, _root_.zpow_neg_one, mul_apply]
-    refine ih.trans ?_
-    have := h (ρ⁻¹ ((ρ ^ (-(n : ℤ))) y))
-    rw [apply_inv_apply] at this
-    exact this.symm
 
 end ReverseCycle
 

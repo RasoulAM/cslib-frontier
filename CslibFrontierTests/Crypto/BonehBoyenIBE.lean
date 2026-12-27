@@ -280,13 +280,13 @@ example :
 
 /-- Admissible challenges and distinct-identity rejection under computable `bb1Valid`. -/
 example (n a b δ : ℕ) :
-    bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n
+    bb1Valid P11 PartialDecoder.unit (isElemQ 11) n
         (bb1MPKWord P11.toPairingGroupFamily () a b δ) (encNat 3, encNat 1) (encNat 3, encNat 2) =
         true ∧
-      bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n
         (bb1MPKWord P11.toPairingGroupFamily () a b δ) (encNat 3, encNat 1) (encNat 4, encNat 1) =
         false := by
-  simp only [bb1Valid, bb1MPKWord, PartialDecoder.decode_enc]
+  rw [bb1Valid_bb1MPKWord, bb1Valid_bb1MPKWord, isElemQ_complete 11 (by norm_num)]
   decide
 
 /-- The simulated key for `id = 4` with randomness `3`, on `u₀ = 2 • g₀`, `v₀ = 5 • g₀`, blinding
@@ -306,7 +306,7 @@ supported key pair. -/
 example :
     ComputableInPolyTime
       (fun p : ℕ × List Bool × (List Bool × List Bool) × (List Bool × List Bool) =>
-        bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11)
+        bb1Valid P11 PartialDecoder.unit (isElemQ 11)
           p.1 p.2.1 p.2.2.1 p.2.2.2)
       (encProd encUnary (encProd encBits
         (encProd (encProd encBits encBits) (encProd encBits encBits)))) encBool ∧
@@ -326,9 +326,9 @@ example :
     (∀ n, ∀ keys ∈ (ProbComp.eval
         ((bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).setup)).support,
       ∃ t m₀ m₁, m₀ ≠ m₁ ∧
-        bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n
+        bb1Valid P11 PartialDecoder.unit (isElemQ 11) n
           keys.1 (t, m₀) (t, m₁) = true) := by
-  refine ⟨computableInPolyTime_bb1Valid P11.toPairingGroupFamily PartialDecoder.unit
+  refine ⟨computableInPolyTime_bb1Valid P11 PartialDecoder.unit
       (isElemQ_polyTime 11),
     isPPTOn_bb1WordIBE_setup P11 PartialDecoder.unit (isElemQ 11) genUnit_isPPT,
     isPPTOn_bb1WordIBE_keyGen P11 PartialDecoder.unit (isElemQ 11) genUnit,
@@ -338,7 +338,7 @@ example :
   obtain ⟨⟨⟩, a, b, δ, -, -, -, rfl, -⟩ :=
     bb1WordIBE_correct P11 PartialDecoder.unit (isElemQ 11) (isElemQ_complete 11 (by norm_num))
       genUnit n keys hkeys
-  simp only [bb1Valid, bb1MPKWord, PartialDecoder.decode_enc]
+  rw [bb1Valid_bb1MPKWord, isElemQ_complete 11 (by norm_num)]
   decide
 
 /-- Concrete `< 1` dyadic sampling-slack check at `q₁ = q₂ = 1, n = 5`. -/
@@ -370,29 +370,29 @@ example (n : ℕ) (st mpk ct : List Bool) :
       (bb1Break11.guess n st ct).IsQueryBounded 0 ∧
       Game.advantage
         (ProbComp.eval (Encryption.privateIBEGameOn
-          (bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11))
+          (bb1Valid P11 PartialDecoder.unit (isElemQ 11))
           (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit)
           bb1Break11.toAdaptive.toPrivate false n))
         (ProbComp.eval (Encryption.privateIBEGameOn
-          (bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11))
+          (bb1Valid P11 PartialDecoder.unit (isElemQ 11))
           (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit)
           bb1Break11.toAdaptive.toPrivate true n)) = 1 ∧
       ¬ Game.IndistinguishableWithin
         (fun (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) k =>
           ProbComp.eval (Encryption.privateIBEGameOn
-            (bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11))
+            (bb1Valid P11 PartialDecoder.unit (isElemQ 11))
             (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit)
             A.toAdaptive.toPrivate false k))
         (fun (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) k =>
           ProbComp.eval (Encryption.privateIBEGameOn
-            (bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11))
+            (bb1Valid P11 PartialDecoder.unit (isElemQ 11))
             (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit)
             A.toAdaptive.toPrivate true k))
         (fun _ (_ : Unit) (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) =>
           A.IsPPT encBits)
         (fun _ (_ : Unit) => (9 / 16 : ℝ≥0)) ∧
       ¬ Encryption.IBESelectiveOn
-        (bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11)) encBits
+        (bb1Valid P11 PartialDecoder.unit (isElemQ 11)) encBits
         (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit) ∧
       (∃ B : ControlProfile, PolynomiallyBounded B.profile ∧
         ∀ k bit, PairingGroupFamily.WithinDBDHControl P11.toPairingGroupFamily k B
@@ -432,9 +432,9 @@ example (n : ℕ) :
     let badSK := encProd encBits (encProd encBits encBits) ([true], encNat 4, encNat 4)
     let goodSK := bb1SKWord P11.toPairingGroupFamily () 2 5 9 3 4
     let goodCT := encBB1CT (encNat 6, encNat 2, encNat 1)
-    bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n badMPK
+    bb1Valid P11 PartialDecoder.unit (isElemQ 11) n badMPK
         (encNat 3, encNat 1) (encNat 3, encNat 2) = false ∧
-      bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n []
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n []
         (encNat 3, encNat 1) (encNat 3, encNat 2) = false ∧
       (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).keyGen badMSK (encNat 3) =
         pure [] ∧
@@ -477,7 +477,7 @@ example (n : ℕ) :
     let m := encNat 7
     (ofBits w * 2 + 9) % 11 = 0 ∧
       isCanonicalIdWord 11 w = true ∧
-      bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n mpk
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpk
         (w, m) (w, encNat 8) = true ∧
       (bb1EncryptWord P11 (isElemQ 11) () (encNat 2) (encNat 9) (encNat 10) w m 0).bind
         (bb1WordDecrypt P11 PartialDecoder.unit (isElemQ 11)
@@ -549,9 +549,9 @@ example (n : ℕ) :
     wShift ≠ wCanon ∧ wPad ≠ wCanon ∧
       isCanonicalIdWord 11 wCanon = true ∧ isCanonicalIdWord 11 wShift = false ∧
       isCanonicalIdWord 11 wPad = false ∧
-      bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n mpk
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpk
         (wShift, encNat 1) (wShift, encNat 2) = false ∧
-      bb1Valid P11.toPairingGroupFamily PartialDecoder.unit (isElemQ 11) n mpk
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpk
         (wPad, encNat 1) (wPad, encNat 2) = false ∧
       (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).keyGen msk wShift = pure [] ∧
       (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).keyGen msk wPad = pure [] ∧
@@ -617,7 +617,8 @@ example (n : ℕ) (a b δ id r : ℕ) (sk₀ sk₁ c₀ c₁ : ZMod 7) (c₂ T w
       (bb1WordIBE PCof2 PartialDecoder.unit (isElemQ 7) genUnit n).decrypt skBad ctHonest = none ∧
       bb1EncryptWord PCof2 (isElemQ 7) () shift0 (PCof2.G₁.encode () c₁) T w m s = none ∧
       (bb1WordIBE PCof2 PartialDecoder.unit (isElemQ 7) genUnit n).encrypt mpkBad w m =
-        pure [] := by
+        pure [] ∧
+      bb1Valid PCof2 PartialDecoder.unit (isElemQ 7) n mpkBad (w, m) (w, m) = false := by
   have htor : PCof2.isElem₁ ((), cofactor2TorsionWord dCof7) = false :=
     (cofactor2TorsionWord_spec dCof7).2
   have hsh0 : PCof2.isElem₁ ((), cofactor2ShiftedWord dCof7 c₀) = false :=
@@ -634,7 +635,9 @@ example (n : ℕ) (a b δ id r : ℕ) (sk₀ sk₁ c₀ c₁ : ZMod 7) (c₂ T w
       _ _ _ _ _).mpr (fun h => Bool.false_ne_true (hskBad ▸ h.1)),
     (bb1EncryptWord_eq_none_iff PCof2 (isElemQ 7) () _ _ T w m s).mpr (by simp [hsh0]),
     bb1WordIBE_encrypt_eq_pure_nil_of_invalid PCof2 PartialDecoder.unit (isElemQ 7) genUnit n ()
-      _ _ T w m (by simp [hsh0])⟩
+      _ _ T w m (by simp [hsh0]),
+    (bb1Valid_encBB1MPK_eq_false_iff PCof2 PartialDecoder.unit (isElemQ 7) n () _ _ T _ _).mpr
+      (by simp [hsh0])⟩
 
 /-- **Non-`G_T` rejection witness on `P11`**: words outside `G_T` (`encNat 12` for `ZMod 11`) are
 rejected as target `T`, message `m`, and ciphertext payload `c₂`. -/
@@ -655,12 +658,105 @@ example (n : ℕ) :
       bb1DecryptWord P11 (isElemQ 11) () (encNat 4) (encNat 4) (encNat 6) (encNat 2) badGT =
         none ∧
       (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).decrypt goodSK
-        (encBB1CT (encNat 6, encNat 2, badGT)) = none := by
+        (encBB1CT (encNat 6, encNat 2, badGT)) = none ∧
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpkBadT
+        (encNat 3, encNat 1) (encNat 3, encNat 2) = false := by
   refine ⟨by decide, by decide, by decide,
     bb1WordIBE_encrypt_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
       _ _ _ _ _ (by decide),
     bb1WordIBE_encrypt_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
       _ _ _ _ _ (by decide),
-    by decide, by simp only [bb1WordIBE]; decide⟩
+    by decide, by simp only [bb1WordIBE]; decide,
+    (bb1Valid_encBB1MPK_eq_false_iff P11 PartialDecoder.unit (isElemQ 11) n () _ _ _ _ _).mpr
+      (by decide)⟩
+
+/-- **Positive and boundary witness for `bb1Valid` public-key component checks on `P11`**:
+an honest master public key at upper-boundary exponents `(10, 10, 10)` passes `bb1Valid`, while
+each individual out-of-range component (`u₁ = encNat 11`, `h₁ = encNat 11`, or `T = encNat 11` at
+exact boundary `q = 11`) is rejected by both `bb1Valid` (`= false`) and `encrypt` (`= pure []`),
+even when the challenge identity and messages are valid. -/
+example (n : ℕ) :
+    let mpkMax := bb1MPKWord P11.toPairingGroupFamily () 10 10 10
+    let mpkBadU := encBB1MPK P11.toPairingGroupFamily ((), encNat 11, encNat 10, encNat 1)
+    let mpkBadH := encBB1MPK P11.toPairingGroupFamily ((), encNat 10, encNat 11, encNat 1)
+    let mpkBadT := encBB1MPK P11.toPairingGroupFamily ((), encNat 10, encNat 10, encNat 11)
+    bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpkMax
+        (encNat 3, encNat 1) (encNat 3, encNat 2) = true ∧
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpkBadU
+        (encNat 3, encNat 1) (encNat 3, encNat 2) = false ∧
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpkBadH
+        (encNat 3, encNat 1) (encNat 3, encNat 2) = false ∧
+      bb1Valid P11 PartialDecoder.unit (isElemQ 11) n mpkBadT
+        (encNat 3, encNat 1) (encNat 3, encNat 2) = false ∧
+      (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).encrypt mpkBadU (encNat 3)
+        (encNat 1) = pure [] ∧
+      (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).encrypt mpkBadH (encNat 3)
+        (encNat 1) = pure [] ∧
+      (bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).encrypt mpkBadT (encNat 3)
+        (encNat 1) = pure [] := by
+  refine ⟨by rw [bb1Valid_bb1MPKWord]; decide,
+    (bb1Valid_encBB1MPK_eq_false_iff P11 PartialDecoder.unit (isElemQ 11) n () _ _ _ _ _).mpr
+      (by decide),
+    (bb1Valid_encBB1MPK_eq_false_iff P11 PartialDecoder.unit (isElemQ 11) n () _ _ _ _ _).mpr
+      (by decide),
+    (bb1Valid_encBB1MPK_eq_false_iff P11 PartialDecoder.unit (isElemQ 11) n () _ _ _ _ _).mpr
+      (by decide),
+    bb1WordIBE_encrypt_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
+      _ _ _ _ _ (by decide),
+    bb1WordIBE_encrypt_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
+      _ _ _ _ _ (by decide),
+    bb1WordIBE_encrypt_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
+      _ _ _ _ _ (by decide)⟩
+
+/-- **Positive and boundary witness for `bb1WordIBE.keyGen` canonical exponent range `< q`**:
+on `P11` (`q = 11`), upper-boundary canonical exponents `(10, 10, 10)` lie in `setup` support and
+produce live non-empty secret keys distinct in distribution from `pure []`, whereas exact-boundary
+`11` in any exponent slot (`a = 11`, `b = 11`, or `δ = 11`) and every shifted out-of-setup alias
+`2 + (k + 1) * 11` fail closed with `pure []`. -/
+example (n : ℕ) :
+    let E := bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n
+    let mskMax := encBB1MSK P11.toPairingGroupFamily ((), 10, 10, 10)
+    (bb1MPKWord P11.toPairingGroupFamily () 10 10 10, mskMax) ∈ (ProbComp.eval E.setup).support ∧
+      ProbComp.eval (E.keyGen mskMax (encNat 3)) ≠ ProbComp.eval (pure ([] : List Bool)) ∧
+      E.keyGen (encBB1MSK P11.toPairingGroupFamily ((), 11, 5, 9)) (encNat 3) = pure [] ∧
+      E.keyGen (encBB1MSK P11.toPairingGroupFamily ((), 2, 11, 9)) (encNat 3) = pure [] ∧
+      E.keyGen (encBB1MSK P11.toPairingGroupFamily ((), 2, 5, 11)) (encNat 3) = pure [] ∧
+      ∀ k : ℕ, E.keyGen
+        (encBB1MSK P11.toPairingGroupFamily ((), 2 + (k + 1) * 11, 5, 9))
+        (encNat 3) = pure [] := by
+  have hsetup : (bb1MPKWord P11.toPairingGroupFamily () 10 10 10,
+      encBB1MSK P11.toPairingGroupFamily ((), 10, 10, 10)) ∈
+      (ProbComp.eval
+        ((bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).setup)).support := by
+    simp only [bb1WordIBE, genUnit, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    exact ⟨10, P11.G₀.mem_support_sampleExp_of_lt n () (by decide),
+      10, P11.G₀.mem_support_sampleExp_of_lt n () (by decide),
+      10, P11.G₀.mem_support_sampleExp_of_lt n () (by decide), rfl⟩
+  have hne : ProbComp.eval ((bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).keyGen
+      (encBB1MSK P11.toPairingGroupFamily ((), 10, 10, 10)) (encNat 3)) ≠
+      ProbComp.eval (pure ([] : List Bool)) := fun h => by
+    have hmem : ([] : List Bool) ∈ (ProbComp.eval
+        ((bb1WordIBE P11 PartialDecoder.unit (isElemQ 11) genUnit n).keyGen
+          (encBB1MSK P11.toPairingGroupFamily ((), 10, 10, 10)) (encNat 3))).support :=
+      h.symm ▸ ProbComp.eval_pure ([] : List Bool) ▸ PMF.support_pure _ ▸ Set.mem_singleton _
+    simp only [bb1WordIBE, PartialDecoder.decode_enc] at hmem
+    rw [ite_eq_left (by decide), ProbComp.eval_map, PMF.mem_support_map_iff] at hmem
+    rcases hmem with ⟨_, -, hrEq⟩
+    have hlen := congrArg List.length hrEq
+    simp only [bb1SKWord, encBB1SK, encProd_apply, encBits_apply, List.length_append,
+      List.length_nil, length_delimit] at hlen
+    omega
+  exact ⟨hsetup, hne,
+    bb1WordIBE_keyGen_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
+      11 5 9 _ (by decide),
+    bb1WordIBE_keyGen_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
+      2 11 9 _ (by decide),
+    bb1WordIBE_keyGen_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11) genUnit n ()
+      2 5 11 _ (by decide),
+    fun k => bb1WordIBE_keyGen_eq_pure_nil_of_invalid P11 PartialDecoder.unit (isElemQ 11)
+      genUnit n () (2 + (k + 1) * 11) 5 9 _ (fun ⟨ha, _⟩ => by
+        change 2 + (k + 1) * 11 < 11 at ha
+        omega)⟩
 
 end CslibFrontierTests.Crypto.BonehBoyenIBE

@@ -14,10 +14,9 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 public import CslibFrontier.Languages.Probabilistic.Oracle.SimulateState
 public import CslibFrontier.Probability.HashFamily
 import CslibFrontier.Crypto.Game.Forgery
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Languages.Probabilistic.Simulation
 import CslibFrontier.Probability.HashFamily.UniformOffset
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
@@ -558,22 +557,19 @@ private theorem eval_interpret_logHandler_le_runWith_adapt
         PMF.pure (typedCheck res)) true := by
   rw [ProbOracleComp.run_simulateState, ProbOracleComp.eval_runState,
     ProbOracleComp.runWith_simulateState, PMF.bind_map]
-  induction prog using ProbOracleComp.induction generalizing wstate tstate with
-  | pure a =>
-    simp only [ProbOracleComp.runWith_pure, PMF.pure_bind, Function.comp_def]
-    by_cases h : wordCheck (a, wstate) = true
-    · rw [h, hcheck a wstate tstate hR h]
-    · simp [Bool.eq_false_iff.mpr h]
-  | sample_bind m cont ih =>
-    simp only [ProbOracleComp.runWith_sample_bind, PMF.bind_bind]
-    exact bind_apply_mono_on_support _ true fun i _ => ih i wstate tstate hR
-  | query_bind request cont ih =>
-    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, pmf_norm]
-    obtain ⟨hmap, hrel⟩ := hstep request wstate tstate hR
-    rw [show ProbComp.eval (((wordHandler request).run wstate).run fun req =>
-          pure (extOracle req.2)) = _ from hmap.symm, PMF.bind_map]
-    exact bind_apply_mono_on_support _ true fun ⟨⟨reply, wstate'⟩, tstate'⟩ hmem =>
-      ih reply wstate' tstate' (hrel reply wstate' tstate' hmem)
+  refine Game.PRHL.rhl_map_true_le (f₁ := wordCheck)
+    (f₂ := fun x : Out × WState × TState => typedCheck ((x.1, x.2.1), x.2.2))
+    (Game.PRHL.rhl_runWith (fun w (st : WState × TState) => w = st.1 ∧ R st.2 st.1)
+      ?_ prog ⟨rfl, hR⟩) ?_
+  · rintro request w ⟨_, t⟩ ⟨rfl, hwt⟩
+    obtain ⟨hmap, hrel⟩ := hstep request w t hwt
+    refine Game.PRHL.rhl_symm (Game.PRHL.Coupled.of_map_eq
+      (f := fun z : List Bool × WState × TState => (z.1, z.2.1))
+      ((PMF.map_comp ..).trans hmap) fun z hz => ?_)
+    obtain ⟨⟨⟨reply, w'⟩, t'⟩, hmem, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hz
+    exact ⟨rfl, rfl, hrel reply w' t' hmem⟩
+  · rintro ⟨a, w⟩ ⟨_, _, t⟩ ⟨rfl, rfl, hwt⟩ hw
+    exact hcheck a w t hwt hw
 
 /-- Shared word-level secret-key sampler for computational Carter–Wegman MACs: samples `k ← seed n`
 and `prfKey ← BitString.sampleList n`, returning `encProd encBits encBits (k, prfKey)`. -/

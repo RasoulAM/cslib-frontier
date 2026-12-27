@@ -156,7 +156,11 @@ fixed-circuit `ComputableInPolyTime.of_finite` / `Decoder.finite` state and circ
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4: UC execution and
   emulation framework context.
 * [O. Goldreich, *Foundations of Cryptography, Volume 2: Basic Applications*][Goldreich2004],
-  Section 7.5.2.3 (pp. 705–707): multi-party Boolean circuit evaluation.
+  Section 7.5.2.3 (pp. 705-706, Construction 7.5.10): semi-honest multi-party Boolean-circuit
+  evaluation background; Sections 7.5.3-7.5.5 (pp. 708-740; specifically Sections 7.5.3-7.5.4,
+  pp. 708-728, for the malicious model with abort via the GMW zero-knowledge compiler) treat
+  malicious multi-party security (this circuit-family ideal SFE target supports committed
+  authenticated-share evaluation rather than the zero-knowledge compiler).
 -/
 
 public section

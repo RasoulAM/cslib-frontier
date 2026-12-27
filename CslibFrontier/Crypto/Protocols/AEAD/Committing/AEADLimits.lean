@@ -15,8 +15,8 @@ public import CslibFrontier.Crypto.Protocols.AEAD.Committing.AESGCMSIV
 public import CslibFrontier.Crypto.Protocols.AEAD.Committing.Polyval
 public import CslibFrontier.Crypto.Protocols.MAC.GHASH
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -538,41 +538,24 @@ theorem eval_muPersistentVerify_fixedKeys {u : ℕ} {Key EncIn DecIn EncOut σ �
       (ProbOracleComp.runWith (muShadowVerifyOracle encStep) A (initAux, [])).map
         (fun (_, _, log) => log.any fun ((i, dec), aux) => check (keys i) (i, dec) aux) := by
   let P : (Fin u × DecIn) × σ → Bool := fun ((i, dec), aux) => check (keys i) (i, dec) aux
-  suffices h : ∀ (aux : σ) (log : List ((Fin u × DecIn) × σ)), log.any P = false →
-      (ProbOracleComp.runWith (muPersistentVerifyOracle encStep check keys) A ⟨aux, false⟩).map
-          (fun (_, st) => st.forged) =
-        (ProbOracleComp.runWith (muShadowVerifyOracle encStep) A (aux, log)).map
-          (fun (_, _, l) => l.any P) from h initAux [] rfl
-  induction A using ProbOracleComp.induction with
-  | pure a =>
-    intro aux log hlog
-    simp [runWith_norm, pmf_norm, hlog]
-  | sample_bind m cont ih =>
-    intro aux log hlog
-    simp only [ProbOracleComp.runWith_sample_bind, PMF.map_bind]
-    exact congrArg _ (funext fun r => ih r aux log hlog)
-  | query_bind q cont ih =>
-    intro aux log hlog
-    cases q with
-    | inl eq =>
-      simp only [runWith_norm, muPersistentVerifyOracle, muShadowVerifyOracle, pmf_norm]
-      exact congrArg _ (funext fun p => ih p.1 p.2 log hlog)
-    | inr dq =>
-      simp only [runWith_norm, muPersistentVerifyOracle, muShadowVerifyOracle,
-        Bool.false_or, pmf_norm]
+  refine Game.PRHL.coupled_eq_iff.mp (Game.PRHL.rhl_bind
+    (Game.PRHL.rhl_runWith_until
+      (fun st s => st.aux = s.1 ∧ st.forged = false ∧ s.2.any P = false)
+      (fun st s => st.forged = true ∧ s.2.any P = true)
+      ?_ ?_ ?_ A (Or.inl ⟨rfl, rfl, rfl⟩)) ?_)
+  · rintro (eq | dq) ⟨aux, _⟩ ⟨_, log⟩ ⟨rfl, rfl, hlog⟩
+    · exact Game.PRHL.rhl_bind_same (encStep eq aux) fun _ _ =>
+        Game.PRHL.rhl_pure (Or.inl ⟨rfl, rfl, rfl, hlog⟩)
+    · simp only [muPersistentVerifyOracle, muShadowVerifyOracle, Bool.false_or]
       cases hacc : check (keys dq.1) dq aux
-      · exact ih false aux ((dq, aux) :: log) (by simp [P, hacc, hlog])
-      · have h1 := ProbOracleComp.map_runWith_of_frozen
-          (muPersistentVerifyOracle encStep check keys) (fun st => st.forged = true)
-          MUVerifyState.forged (fun q st hst _ _ hp => by
-            cases q <;> supp_cases hp [muPersistentVerifyOracle] <;> simp [hst])
-          (cont true) ⟨aux, true⟩ rfl
-        have h2 := ProbOracleComp.map_runWith_of_frozen
-          (muShadowVerifyOracle encStep) (fun s => s.2.any P = true) (fun s => s.2.any P)
-          (fun q ⟨_, _⟩ hs _ _ hp => by
-            cases q <;> supp_cases hp [muShadowVerifyOracle] <;> simp [hs])
-          (cont false) (aux, (dq, aux) :: log) (by simp [P, hacc])
-        exact h1.trans (by simpa [P, hacc] using h2.symm)
+      · exact Game.PRHL.rhl_pure (Or.inl ⟨rfl, rfl, rfl, by simp [P, hacc, hlog]⟩)
+      · exact Game.PRHL.rhl_pure (Or.inr ⟨rfl, by simp [P, hacc]⟩)
+  · rintro q st s ⟨hf, hs⟩ _ hp
+    exact ⟨by cases q <;> supp_cases hp [muPersistentVerifyOracle] <;> simp [hf], hs⟩
+  · rintro q st ⟨_, _⟩ ⟨hf, hs⟩ _ hp
+    exact ⟨hf, by cases q <;> supp_cases hp [muShadowVerifyOracle] <;> simp [hs]⟩
+  · rintro ⟨_, st⟩ ⟨_, _, log⟩ (⟨_, _, hf, hl⟩ | ⟨hf, hl⟩) <;>
+      exact Game.PRHL.rhl_pure (hf.trans hl.symm)
 
 private theorem shadowVerifyLog_length_le {u : ℕ} {EncIn DecIn EncOut σ α : Type}
     (encStep : Fin u × EncIn → StateT σ PMF EncOut)

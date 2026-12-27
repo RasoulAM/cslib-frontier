@@ -164,32 +164,20 @@ private theorem isQueryBounded_oracleSteps (H : L → T → L)
 
 /-- When different steps use different tweaks, the reduction's evaluation makes at most one query
 with each tweak. -/
-private theorem isCostBounded_oracleSteps_tweak [DecidableEq T] (H : L → T → L)
+private theorem isQueryBoundedBy_oracleSteps [DecidableEq T] (H : L → T → L)
     (tw : (t : ℕ) → (Fin (t + 1) → Bool) → T) (n : ℕ)
     (htw : ∀ t t' j j', t < n → t' < n → tw t j = tw t' j' → t = t')
-    (x : Fin (n + 1) → Bool) (A : Fin (n + 1) → L) (τ : T) :
-    OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : CCR.Query L T => if q.tweak = τ then 1 else 0)
-      (oracleSteps H tw n x A)
-      (if ∃ s < n, ∃ j, tw s j = τ then 1 else 0) := by
-  classical
+    (x : Fin (n + 1) → Bool) (A : Fin (n + 1) → L) :
+    ProbOracleComp.IsQueryBoundedBy CCR.Query.tweak
+      (fun τ => if ∃ s < n, ∃ j, tw s j = τ then 1 else 0) (oracleSteps H tw n x A) := by
   induction n with
-  | zero => exact OracleComp.IsCostBounded.pure _ _
+  | zero => simp [oracleSteps]
   | succ n ih =>
     refine ((ih (fun t t' j j' ht ht' => htw t t' j j' (by omega) (by omega))
-        (Fin.init x) (Fin.init A)).bind (m := if tw n (Fin.init x) = τ then 1 else 0) fun prev =>
-      (ProbOracleComp.isCostBounded_query (spec := fun _ : CCR.Query L T => L)
-        (fun q : CCR.Query L T => if q.tweak = τ then 1 else 0)
-        ⟨prev.2 (Fin.init x), tw n (Fin.init x), x (Fin.last (n + 1))⟩).bind_pure).mono ?_
-    by_cases h1 : ∃ s < n, ∃ j, tw s j = τ
-    · have ⟨s, hs, j, hst⟩ := h1
-      have h2 : tw n (Fin.init x) ≠ τ := fun h2 =>
-        absurd (htw s n j _ (by omega) (by omega) (hst.trans h2.symm)) (by omega)
-      rw [ite_eq_left h1, ite_eq_right h2, ite_eq_left ⟨s, by omega, j, hst⟩]
-    · by_cases h2 : tw n (Fin.init x) = τ
-      · rw [ite_eq_right h1, ite_eq_left h2, ite_eq_left ⟨n, by omega, _, h2⟩]
-      · rw [ite_eq_right h1, ite_eq_right h2]
-        omega
+        (Fin.init x) (Fin.init A)).bind
+        (B₂ := fun τ => if tw n (Fin.init x) = τ then 1 else 0)
+        fun _ => by simp).mono fun τ => ?_
+    split_ifs <;> grind
 
 /-- Against the keyed oracle with offset `Δ`, on the labels of the bits of `x` with zero-labels
 `X`, the reduction's evaluation gives the garbled ciphertexts and the one-hot labels. -/
@@ -278,12 +266,10 @@ theorem isTweakUnique_reduction [DecidableEq T] (H : L → T → L)
     (tw : (t : ℕ) → (Fin (t + 1) → Bool) → T) (n : ℕ)
     (htw : ∀ t t' j j', t < n → t' < n → tw t j = tw t' j' → t = t')
     (x : Fin (n + 1) → Bool) (D : OneHotView L n → ProbComp Bool) :
-    CCR.IsTweakUnique (reduction H tw n x D) := by
-  classical
-  intro τ
-  exact ProbOracleComp.isCostBounded_sample_bind fun A =>
-    ((isCostBounded_oracleSteps_tweak H tw n htw x A τ).bind_zero_right fun steps =>
-      ProbOracleComp.isCostBounded_sample _ (D (A, steps.1))).mono (by split_ifs <;> omega)
+    CCR.IsTweakUnique (reduction H tw n x D) :=
+  ProbOracleComp.IsQueryBoundedBy.sample_bind fun A =>
+    ((isQueryBoundedBy_oracleSteps H tw n htw x A).bind fun _ =>
+      ProbOracleComp.isQueryBoundedBy_sample _ (fun _ => 0) _).mono fun _ => by split_ifs <;> simp
 
 /-- Against a fixed function the reduction runs `D` on uniform labels and the ciphertexts of
 `runSteps`. -/

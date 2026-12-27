@@ -24,8 +24,8 @@ matching invariant (`Sub3SubtreeMatches`), lookup-table representation (`DfsLook
 needed on a hit (`cost ≤ 10`, empty modifies-set).
 
 `DfsEnv`, `DfsProbeArgs`, `DfsProbeResult`, `DfsProbeReady`, `DfsProbePre`, `Sub3SubtreeMatches`,
-`DfsLookupEntrySpec`, `DfsLookupTabRep`, and the `Memory.FramedTriple` / `RealizesBounded .exact` /
-`Realizes .exact` certificates are original formalization infrastructure over `DfsLevelDesc` and
+`DfsLookupEntrySpec`, `DfsLookupTabRep`, and the `Memory.FramedTriple` / `RealizesBounded .exact`
+certificates are original formalization infrastructure over `DfsLevelDesc` and
 `InnerStorageTable`.
 
 ## Main definitions
@@ -46,8 +46,8 @@ needed on a hit (`cost ≤ 10`, empty modifies-set).
 * `sub3SubtreeMatches_of_slice`: constructs `Sub3SubtreeMatches` from single-slice agreement via
   `extractNodeSeed_congr_of_slice` and `InnerTableMetaRep.congr`.
 * `DfsLookupTabRep.congr`: bitstream slice congruence for `DfsLookupTabRep`.
-* `realizesBounded_dfsProbeGen`, `realizes_dfsProbeGen`: uniform `RealizesBounded .exact` and
-  `Realizes .exact` certificates for `dfsProbeGenProg`.
+* `realizesBounded_dfsProbeGen`: uniform `RealizesBounded .exact` certificate for
+  `dfsProbeGenProg`.
 * `dfsProbe_clientResult_of_ready`, `dfsProbe_clientResult_of_pre`: `DfsProbeReady` and
   `DfsProbePre`-level `clientResult` / bounds specifications for `dfsProbeGenProg`.
 * `dfsProbe_framedTriple`: `Memory.FramedTriple` specification (`cost ≤ 10`, frame `∅`) establishing
@@ -606,12 +606,6 @@ theorem realizesBounded_dfsProbeGen :
         by grind [hr.dfsEntry_le_w], by omega, hr.frontier_le⟩
     | exact ⟨totalBits, P, lo, n_clmul, hr, hu3, hq3, Nat.pos_of_ne_zero hc,
         htag_le, readBitsAt_lt _ _ _ _ _⟩
-
-/-- Uniform parameter-free `Realizes .exact` certificate for `dfsProbeGenProg`. -/
-theorem realizes_dfsProbeGen :
-    Realizes .exact dfsProbeGenProg WordEncoding.encode WordEncoding.encode
-      DfsProbePre (fun _ _ => 0) :=
-  realizesBounded_dfsProbeGen.toRealizes
 
 /-- Unconditional state-preservation for `dfsProbeGenProg`. -/
 theorem clientState_dfsProbeGenProg (a : DfsProbeArgs) (s : Memory.State) :

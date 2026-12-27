@@ -563,26 +563,6 @@ private theorem length_stepBackdoor_le {m : ℕ} (sender : Fin (m + 1)) (rounds 
 
 /-! ### Polynomial-time transitions -/
 
-@[local fun_prop] private theorem computable_chain_msg {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
-    {ch : γ → SyncSigChain n (List Bool)}
-    (h : ComputableInPolyTime ch eg (encSyncSigChain n)) :
-    ComputableInPolyTime (fun x => (ch x).msg) eg encBits :=
-  (ComputableInPolyTime.fst encBits (encList (encFinEnum (Fin n)))).comp (h.of_enc_eq fun _ => rfl)
-
-@[local fun_prop] private theorem computable_chain_signers {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
-    {ch : γ → SyncSigChain n (List Bool)}
-    (h : ComputableInPolyTime ch eg (encSyncSigChain n)) :
-    ComputableInPolyTime (fun x => (ch x).signers) eg (encList (encFinEnum (Fin n))) :=
-  (ComputableInPolyTime.snd encBits (encList (encFinEnum (Fin n)))).comp (h.of_enc_eq fun _ => rfl)
-
-@[local fun_prop] private theorem computable_chain_mk {n : ℕ} {γ : Type} {eg : γ ↪ List Bool}
-    {msg : γ → List Bool} {sigs : γ → List (Fin n)}
-    (hm : ComputableInPolyTime msg eg encBits)
-    (hs : ComputableInPolyTime sigs eg (encList (encFinEnum (Fin n)))) :
-    ComputableInPolyTime (fun x => (⟨msg x, sigs x⟩ : SyncSigChain n (List Bool)))
-      eg (encSyncSigChain n) :=
-  (hm.prod hs).of_enc_eq fun _ => rfl
-
 private abbrev PartyArg (m : ℕ) : Type :=
   (Fin (m + 1) × SyncSigIn (m + 1) (List Bool)) × SyncSigWordState (m + 1)
 
@@ -768,14 +748,8 @@ private theorem computable_injectBranch {m : ℕ} (sender : Fin (m + 1)) (rounds
       (encProd (encBackArg m) (encProd (encFinEnum (Fin (m + 1))) (encSyncSigChain (m + 1))))
       (encBackRes m) := by
   have _ := computable_isValid sender
-  have _ : ComputableInPolyTime (fun s : SyncSigWordState (m + 1) => decide s.corrupt.Nonempty)
-      (encSyncSigWordState m) encBool :=
-    (show ComputableInPolyTime (fun s : SyncSigWordState (m + 1) =>
-        !(sortedFinsetList (encFinEnum (Fin (m + 1))) s.corrupt).isEmpty)
-        (encSyncSigWordState m) encBool by realize_ppt).of_enc_eq fun _ => congrArg encBool <| by
-      rw [Bool.eq_iff_iff, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem,
-        decide_eq_true_iff, Finset.Nonempty]
-      simp only [mem_sortedFinsetList]
+  have _ := computable_sortedFinset_nonempty (enc := encFinEnum (Fin (m + 1)))
+    (by realize_ppt : ComputableInPolyTime SyncSigWordState.corrupt (encSyncSigWordState m) _)
   have _ : ComputableInPolyTime
       (fun q : BackArg m × (Fin (m + 1) × SyncSigChain (m + 1) (List Bool)) => q.1.2.injected q.2.1)
       (encProd (encBackArg m) (encProd (encFinEnum (Fin (m + 1))) (encSyncSigChain (m + 1))))

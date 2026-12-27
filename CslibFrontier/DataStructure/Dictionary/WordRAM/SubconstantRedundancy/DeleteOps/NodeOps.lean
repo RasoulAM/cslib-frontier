@@ -71,8 +71,8 @@ Section 5.6 and workspace scratch reuse toward Section 5.5, Algorithm 4). Provid
   and writer, and the exact `2`-call memory cost of `readWorkPathFieldGenProg`.
 * `workPathFieldPre_arith`: word-fit arithmetic bounds (`4 < 2 ^ w`, slot index, and expanded
   `workPathBitOff`) extracted from `WorkPathFieldPre`.
-* `realizes_readWorkPathFieldGen`, `realizes_writeWorkPathFieldGen`: exact Word-RAM realization
-  certificates under `WorkPathFieldPre`.
+* `realizesBounded_readWorkPathFieldGen`, `realizesBounded_writeWorkPathFieldGen`: exact Word-RAM
+  realization certificates under `WorkPathFieldPre`.
 * `workPathBitOff_bounds`, `workPathBitOff_disjoint`: canonical containment inside
   `[workPathOffOf P, workRadixArrOffOf P) ⊆ [workPathOffOf P, forestBitOffOf P)` and pairwise
   disjointness of distinct `(ℓ, fld)` slots.
@@ -80,12 +80,12 @@ Section 5.6 and workspace scratch reuse toward Section 5.5, Algorithm 4). Provid
   `Memory.FramedTriple` specifications (costs `2` and `4`) without `TreeMemRep`.
 * `treeMemRep_of_workPath_write`: preservation of `TreeMemRep` and `rootForestPot` across any
   `writeBitsAt` inside `[workTmpHdrOffOf P, forestBitOffOf P)`.
-* `clientState_waitPeekPrevGenProg`, `realizes_waitPeekPrevGen`, `waitPeekPrev_framedTriple`:
+* `clientState_waitPeekPrevGenProg`, `realizesBounded_waitPeekPrevGen`, `waitPeekPrev_framedTriple`:
   post-state equation, exact realization under `WaitPopPre`, and cost-`2` read-only
   `Memory.FramedTriple` for `waitPeekPrevGenProg`.
-* `realizes_nodeRemoveWaitSubGen`, `nodeRemoveWaitSub_spec`: exact realization and canonical
+* `realizesBounded_nodeRemoveWaitSubGen`, `nodeRemoveWaitSub_spec`: exact realization and canonical
   cost-`162` `Memory.FramedTriple` for `nodeRemoveWaitSubGenProg` returning `PreWorkUpdatePost`.
-* `realizes_nodeReplaceSubGen`, `nodeReplaceSub_spec`: exact realization and canonical
+* `realizesBounded_nodeReplaceSubGen`, `nodeReplaceSub_spec`: exact realization and canonical
   `Memory.FramedTriple` for `nodeReplaceSubGenProg` returning `CanonicalCoordPost` plus
   preservation of slices in `[workPathOffOf P, forestBitOffOf P)`.
 
@@ -215,11 +215,11 @@ theorem workPathFieldPre_arith {w : ℕ} {a : WorkPathFieldArgs} {s : Memory.Sta
       (a.level * 4 + a.field) * a.env.ip.descFieldBits < 2 ^ w := h.fit_off
   exact ⟨h4, by omega, hoff⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `readWorkPathFieldGenProg`. -/
-theorem realizes_readWorkPathFieldGen :
-    Realizes .exact readWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `readWorkPathFieldGenProg`. -/
+theorem realizesBounded_readWorkPathFieldGen :
+    RealizesBounded .exact readWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
       WorkPathFieldPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals
     obtain ⟨h4, hidx, hoff⟩ := workPathFieldPre_arith h
     first
@@ -227,11 +227,11 @@ theorem realizes_readWorkPathFieldGen :
     | (change _ < 2 ^ w
        omega)
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `writeWorkPathFieldGenProg`. -/
-theorem realizes_writeWorkPathFieldGen :
-    Realizes .exact writeWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `writeWorkPathFieldGenProg`. -/
+theorem realizesBounded_writeWorkPathFieldGen :
+    RealizesBounded .exact writeWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
       (fun w (a, _) s => WorkPathFieldPre w a s) (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen]
+  realize [realizesBounded_writeBitsAtGen]
   all_goals
     rcases d with ⟨a, _⟩
     obtain ⟨h4, hidx, hoff⟩ := workPathFieldPre_arith h
@@ -396,12 +396,12 @@ theorem clientState_waitPeekPrevGenProg (e : WaitListEnv) (s : Memory.State) :
   rw [StateTransitionSpec.clientState_bind, clientState_readBitsAtGenProg,
     clientState_laneGetGenProg]
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `waitPeekPrevGenProg`, reusing
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `waitPeekPrevGenProg`, reusing
 `InnerStorageWait.WaitPopPre` (nonemptiness ensures `1 ≤ e.cap`, hence `e.idPrevBits < w`). -/
-theorem realizes_waitPeekPrevGen :
-    Realizes .exact waitPeekPrevGenProg (WordEncoding.encode (α := WaitListEnv))
+theorem realizesBounded_waitPeekPrevGen :
+    RealizesBounded .exact waitPeekPrevGenProg (WordEncoding.encode (α := WaitListEnv))
       (WordEncoding.encode (α := ℕ)) WaitPopPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen, realizesBounded_laneGetGen.toRealizes]
+  realize [realizesBounded_readBitsAtGen, realizesBounded_laneGetGen]
   all_goals
     obtain ⟨totalBits, wl, rfl, hne, hrep, hbd, hfit_tb, hfr⟩ := h
     have hcnt_pos : 0 < wl.entries.length :=
@@ -473,11 +473,11 @@ structure NodeRemoveWaitSubPre (w : ℕ) (a : NodeKeySubArgs) (s : Memory.State)
     WaitKeyPre w ((Memory.spec 0).clientResult s
       (buildNodeWaitEnvGenProg ((waitParamsOfSub a.env, a.level), a.node)), a.key) s
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `nodeRemoveWaitSubGenProg`. -/
-theorem realizes_nodeRemoveWaitSubGen :
-    Realizes .exact nodeRemoveWaitSubGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `nodeRemoveWaitSubGenProg`. -/
+theorem realizesBounded_nodeRemoveWaitSubGen :
+    RealizesBounded .exact nodeRemoveWaitSubGenProg WordEncoding.encode WordEncoding.encode
       NodeRemoveWaitSubPre (fun _ _ => 0) := by
-  realize [realizes_buildNodeWaitEnvGen, realizes_waitRemoveGen]
+  realize [realizesBounded_buildNodeWaitEnvGen, realizesBounded_waitRemoveGen]
   all_goals
     first
     | exact h.build_wait
@@ -772,13 +772,14 @@ structure NodeReplaceSubPre (w : ℕ) (a : NodeReplaceSubArgs) (s : Memory.State
     CommitLeafHdrPre w (a.env.ls, a.node)
       ((Memory.spec 0).clientState s₂ (minimapReplaceGenProg marg))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `nodeReplaceSubGenProg`. -/
-theorem realizes_nodeReplaceSubGen :
-    Realizes .exact nodeReplaceSubGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `nodeReplaceSubGenProg`. -/
+theorem realizesBounded_nodeReplaceSubGen :
+    RealizesBounded .exact nodeReplaceSubGenProg WordEncoding.encode WordEncoding.encode
       NodeReplaceSubPre (fun _ _ => 0) := by
-  realize [realizes_buildNodeWaitEnvGen, realizes_waitPopGen, realizes_buildNodeInnerEnvGen,
-    realizes_innerReplaceGen, realizes_stageLeafHdrGen,
-    realizes_minimapReplaceGen, realizes_commitLeafHdrGen]
+  realize [realizesBounded_buildNodeWaitEnvGen, realizesBounded_waitPopGen,
+    realizesBounded_buildNodeInnerEnvGen, realizesBounded_innerReplaceGen,
+    realizesBounded_stageLeafHdrGen, realizesBounded_minimapReplaceGen,
+    realizesBounded_commitLeafHdrGen]
   all_goals
     first
     | exact h.build_wait
@@ -1247,19 +1248,19 @@ private theorem exists_sample_pushed_wait {off tb : ℕ} {s₀ : Memory.State}
     fun o wd ho => (hfm₂ o wd ho).trans (hfm₁ o wd ho)⟩
 
 /-- Unconditional `Memory.Prog`-level witness (not a compiled native Word-RAM run) bundling all five
-`Realizes .exact` certificates and running `waitClear_framedTriple`, `waitPush_framedTriple`
+`RealizesBounded .exact` certificates and running `waitClear_framedTriple`, `waitPush_framedTriple`
 (pushing `(1, 2)` onto `WaitingList.empty 2 2 2` at `w = 64`), and `waitPeekPrev_framedTriple` to
 witness `WaitPopPre`, return value `2`, and unchanged state. -/
 private example :
-    Realizes .exact readWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact readWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
       WorkPathFieldPre (fun _ _ => 0) ∧
-    Realizes .exact writeWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact writeWorkPathFieldGenProg WordEncoding.encode WordEncoding.encode
       (fun w (a, _) s => WorkPathFieldPre w a s) (fun _ _ => 0) ∧
-    Realizes .exact waitPeekPrevGenProg (WordEncoding.encode (α := WaitListEnv))
+    RealizesBounded .exact waitPeekPrevGenProg (WordEncoding.encode (α := WaitListEnv))
       (WordEncoding.encode (α := ℕ)) WaitPopPre (fun _ _ => 0) ∧
-    Realizes .exact nodeRemoveWaitSubGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact nodeRemoveWaitSubGenProg WordEncoding.encode WordEncoding.encode
       NodeRemoveWaitSubPre (fun _ _ => 0) ∧
-    Realizes .exact nodeReplaceSubGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact nodeReplaceSubGenProg WordEncoding.encode WordEncoding.encode
       NodeReplaceSubPre (fun _ _ => 0) ∧
     ∃ (e : WaitListEnv) (s₂ : Memory.State),
       WaitPopPre 64 e s₂ ∧
@@ -1276,8 +1277,9 @@ private example :
     (waitPeekPrev_framedTriple (w := 64) (totalBits := 32) (e := e) rfl hrep₂
       (by decide) hfr₂' hne)
   rw [hpop] at hpk
-  exact ⟨realizes_readWorkPathFieldGen, realizes_writeWorkPathFieldGen, realizes_waitPeekPrevGen,
-    realizes_nodeRemoveWaitSubGen, realizes_nodeReplaceSubGen, e, s₂,
+  exact ⟨realizesBounded_readWorkPathFieldGen, realizesBounded_writeWorkPathFieldGen,
+    realizesBounded_waitPeekPrevGen, realizesBounded_nodeRemoveWaitSubGen,
+    realizesBounded_nodeReplaceSubGen, e, s₂,
     ⟨32, wl₁, rfl, hne, hrep₂, by decide, show 32 < 2 ^ 64 by decide, hfr₂'⟩,
     hpk.1, clientState_waitPeekPrevGenProg e s₂⟩
 

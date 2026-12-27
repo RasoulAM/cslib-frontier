@@ -35,8 +35,8 @@ dispatching between normal insertion (Section 5.3) and rehashing (Section 5.5, A
    and `treeMemRep_of_workPath_write`; `cost ≤ 8`, no extra `workRadixArrOff` register or `V`
    bound).
 3. **Early-exit backward collision walk (`CollWalkArgs`, `collWalkGenProg`, `CollWalkPre`,
-   `realizes_collWalkGen`, `collWalk_spec`)**: given a colliding active key `y` at level `m ≥ 1`
-   and staged `(nodeAt j x, idAt j x)` for `1 ≤ j ≤ m - 1`, steps backward with
+   `realizesBounded_collWalkGen`, `collWalk_spec`)**: given a colliding active key `y` at level
+   `m ≥ 1` and staged `(nodeAt j x, idAt j x)` for `1 ≤ j ≤ m - 1`, steps backward with
    `stepGlobalCoordInvGenProg` and `DeleteOps.readWorkPathFieldGenProg` via `boundedWhile`,
    stopping immediately on the first mismatch or at level `1` (`0` iterations when `m = 1`),
    returning the exact minimum colliding level `r ∈ [lim, m]` in at most
@@ -70,11 +70,12 @@ dispatching between normal insertion (Section 5.3) and rehashing (Section 5.5, A
   `InsPathOk`.
 * `PathCheck.canonical_pathField_write`: canonical single-field `writeWorkPathFieldGenProg`
   specification (`cost ≤ 4`) with `CanonicalCoordPost`, read-back, and disjoint-slot preservation.
-* `PathCheck.realizes_insWritePathPairGen`, `PathCheck.insWritePathPair_spec`: `Realizes .exact`
-  (`work = 0`) certificate and canonical `Memory.FramedTriple` (`cost ≤ 8`) specification for
-  `insWritePathPairGenProg`.
-* `PathCheck.realizes_collWalkGen`, `PathCheck.collWalk_spec`: `Realizes .exact` (`work = 0`)
-  certificate and canonical `Memory.FramedTriple` specification for `collWalkGenProg`.
+* `PathCheck.realizesBounded_insWritePathPairGen`, `PathCheck.insWritePathPair_spec`:
+  `RealizesBounded .exact` (`work = 0`) certificate and canonical `Memory.FramedTriple`
+  (`cost ≤ 8`) specification for `insWritePathPairGenProg`.
+* `PathCheck.realizesBounded_collWalkGen`, `PathCheck.collWalk_spec`: `RealizesBounded .exact`
+  (`work = 0`) certificate and canonical `Memory.FramedTriple` specification for
+  `collWalkGenProg`.
 
 ## References
 
@@ -193,12 +194,12 @@ of level `a.level`. -/
 def InsWritePathPairPre (w : ℕ) (a : NodeKeySubArgs) (s : Memory.State) : Prop :=
   WorkPathFieldPre w ⟨a.env, a.level, 0⟩ s ∧ WorkPathFieldPre w ⟨a.env, a.level, 1⟩ s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `insWritePathPairGenProg`. -/
-theorem realizes_insWritePathPairGen :
-    Realizes .exact insWritePathPairGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_insWritePathPairGen :
+    RealizesBounded .exact insWritePathPairGenProg WordEncoding.encode WordEncoding.encode
       InsWritePathPairPre (fun _ _ => 0) := by
-  realize [realizes_writeWorkPathFieldGen]
+  realize [realizesBounded_writeWorkPathFieldGen]
   all_goals
     obtain ⟨h0, h1⟩ := h
     have h1w : 1 < 2 ^ w := Nat.one_lt_two_pow (Nat.ne_of_gt (Nat.zero_lt_of_lt h0.three_le_w))
@@ -271,12 +272,12 @@ private structure CollWalkStepPre (w : ℕ) (p : SubQueryEnv × CollWalkState)
       (stepGlobalCoordInvGenProg ⟨p.1.descEnv, p.2.lvl - 1, p.2.coord⟩)
     WorkPathFieldPre w ⟨p.1.ns, p.2.lvl - 1, 1⟩ s₁
 
-private theorem realizes_collWalkStepGen :
-    Realizes .exact collWalkStepGenProg
+private theorem realizesBounded_collWalkStepGen :
+    RealizesBounded .exact collWalkStepGenProg
       (WordEncoding.encode (α := SubQueryEnv × CollWalkState))
       (WordEncoding.encode (α := CollWalkState))
       CollWalkStepPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordInvGen, realizes_readWorkPathFieldGen]
+  realize [realizesBounded_stepGlobalCoordInvGen, realizesBounded_readWorkPathFieldGen]
   all_goals
     rcases d with ⟨env, st⟩
     obtain ⟨h2l, hsp, hrn, hri⟩ := h
@@ -292,8 +293,8 @@ private theorem realizes_collWalkStepGen :
 private def collWalkLoopGenProg : SubQueryEnv × CollWalkState → Memory.Prog CollWalkState :=
   fun (env, st) => boundedWhile collWalkGuard collWalkStepGenProg env st.lvl st
 
-private theorem realizes_collWalkLoopGen :
-    Realizes .exact collWalkLoopGenProg
+private theorem realizesBounded_collWalkLoopGen :
+    RealizesBounded .exact collWalkLoopGenProg
       (WordEncoding.encode (α := SubQueryEnv × CollWalkState))
       (WordEncoding.encode (α := CollWalkState))
       (fun w (env, st) s =>
@@ -309,9 +310,9 @@ private theorem realizes_collWalkLoopGen :
       Function.Embedding.coe_prodMap, Prod.map_apply, Equiv.coe_toEmbedding, Fin.appendEquiv,
       Equiv.coe_fn_mk, Fin.append_right]
     exact iff_of_eq (congrArg₂ Eq (encCollWalkState_coord_0 st) (encCollWalkState_coord_1 st))
-  refine ((Realizes.while₀ (WordEncoding.encode (α := SubQueryEnv))
+  refine ((RealizesBounded.while₀ (WordEncoding.encode (α := SubQueryEnv))
     (WordEncoding.encode (α := CollWalkState)) c (fun (_, st) => st.lvl)
-    realizes_collWalkStepGen fun ⟨env, st⟩ s => ?_).congr
+    realizesBounded_collWalkStepGen fun ⟨env, st⟩ s => ?_).congr
     fun ⟨env, st⟩ => boundedWhile_congr _ _ (hcond env) (fun _ => rfl) st.lvl st).consequence
     (fun _ ⟨env, st⟩ _ _ _ hs => whileSafe_imp _ _ (fun a => (hcond env a).symm)
       (fun _ => rfl) (fun _ _ _ hp => hp) hs) (fun _ _ => le_rfl)
@@ -333,11 +334,12 @@ def CollWalkPre (w : ℕ) (a : CollWalkArgs) (s : Memory.State) : Prop :=
   1 ≤ w ∧ whileSafe collWalkGuard collWalkStepGenProg CollWalkStepPre w a.env a.level
     ⟨if a.level = 1 then 0 else 1, 1, a.level, a.coord⟩ s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `collWalkGenProg`. -/
-theorem realizes_collWalkGen :
-    Realizes .exact collWalkGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`collWalkGenProg`. -/
+theorem realizesBounded_collWalkGen :
+    RealizesBounded .exact collWalkGenProg WordEncoding.encode WordEncoding.encode
       CollWalkPre (fun _ _ => 0) := by
-  realize [realizes_collWalkLoopGen]
+  realize [realizesBounded_collWalkLoopGen]
   all_goals
     have h1w : 1 < 2 ^ w := Nat.one_lt_two_pow (Nat.one_le_iff_ne_zero.mp h.1)
     dsimp only [Fits] at *
@@ -700,7 +702,8 @@ theorem collWalk_spec
 
 /-- Canonical `ValidRegime` `Memory.Prog`-level witness (not a compiled native Word-RAM run, reusing
 `Ops.exists_validRegime_three_le_depth`). Unconditionally certifies
-`realizes_insWritePathPairGen`, `realizes_collWalkGen`, `WordEncoding.width CollWalkArgs = 48`,
+`realizesBounded_insWritePathPairGen`, `realizesBounded_collWalkGen`,
+`WordEncoding.width CollWalkArgs = 48`,
 `3 ≤ P.depth`, `U ≤ 2 ^ w`, `sq_diff_le_nFloor` at level `1`, and — on zero memory `s₀` without
 `TreeMemRep` — `Memory.WellFormed`, `InsWritePathPairPre` plus an `8`-call `insWritePathPairGenProg`
 run staging `(0, 1)` into level-`1` fields `0` and `1` with exact readback, and `CollWalkPre` plus
@@ -711,9 +714,9 @@ canonical `insWritePathPair_spec` (at level `1`) and the active stepping branch 
 instantiated conditionally on `TreeMemRep` (and `InsPathOk` at level `1` for `collWalk_spec`),
 since full `TreeMemRep` initialization is not constructed in this module. -/
 private example :
-    Realizes .exact insWritePathPairGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact insWritePathPairGenProg WordEncoding.encode WordEncoding.encode
       InsWritePathPairPre (fun _ _ => 0) ∧
-    Realizes .exact collWalkGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact collWalkGenProg WordEncoding.encode WordEncoding.encode
       CollWalkPre (fun _ _ => 0) ∧
     WordEncoding.width CollWalkArgs = 48 ∧
     ∃ (U V n R w : ℕ) (h : ValidRegime U V n R 1 1 1 1),
@@ -782,7 +785,7 @@ private example :
     exact FramedTriple.pure ⟨rfl, rfl⟩
   let x : Fin P.paddedUniv :=
     P.embedReal ⟨0, (Nat.two_pow_pos (2 * L)).trans_eq (canonicalSchedule_univ h).symm⟩
-  refine ⟨realizes_insWritePathPairGen, realizes_collWalkGen, rfl,
+  refine ⟨realizesBounded_insWritePathPairGen, realizesBounded_collWalkGen, rfl,
     2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, 2 * L, h, h3, le_rfl, sq_diff_le_nFloor h h1d,
     hwf₀, ⟨hwp0, hwp1⟩, ?_, hcw_pre, hcw_ft, x,
     fun _ st _ s hfr hwf hrep =>

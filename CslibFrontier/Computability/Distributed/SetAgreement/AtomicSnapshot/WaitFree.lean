@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.Machine
 public import CslibFrontier.Computability.Distributed.ConcurrentObjects.Progress.Basic
 import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.StepFacts
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
+import CslibFrontier.Foundations.Semantics.LTS.Temporal
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -657,76 +659,54 @@ def snapshotProgressSystem {P Data : Type u} [Fintype P] [DecidableEq P]
   idle_after_step_true := by exact snapshotProgress_idle_after_step_true
   step_frame_active := by exact snapshotProgress_step_frame
 
-private theorem snapshotProgressSystem_waitFree_aux {P Data : Type u} [Fintype P] [DecidableEq P]
-    (ord : ScanOrder P) (dInit : Data)
-    (exec : (snapshotProgressSystem ord dInit).InfiniteExec) (p : P) (t₀ : ℕ)
-    (hact : (exec.states t₀).proc p ≠ .idle)
-    (hinf : ∀ M ≥ t₀, ∃ n ≥ M, (exec.labels n).isExec = true ∧ (exec.labels n).proc = p) :
-    ∃ n ≥ t₀, exec.labels n = .exec p true := by
-  classical
-  have hex : ∃ d, (exec.labels (t₀ + d)).isExec = true ∧ (exec.labels (t₀ + d)).proc = p := by
-    obtain ⟨n, hn, h1, h2⟩ := hinf t₀ le_rfl
-    exact ⟨n - t₀, by rwa [Nat.add_sub_cancel' hn], by rwa [Nat.add_sub_cancel' hn]⟩
-  let d := Nat.find hex
-  have hd_spec := Nat.find_spec hex
-  have hkeep : ∀ k ≤ d, (exec.states (t₀ + k)).proc p = (exec.states t₀).proc p := by
-    intro k hk
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      have hk_eq := ih (Nat.le_of_succ_le hk)
-      have hmin := Nat.find_min hex (Nat.lt_of_succ_le hk)
-      have htr := exec.valid (t₀ + k)
-      rw [← Nat.add_assoc]
-      cases hlbl : exec.labels (t₀ + k) with
-      | invoke q =>
-        rw [hlbl] at htr
-        have hqp : q ≠ p := fun h => (snapshotProgressSystem ord dInit).invoke_only_idle
-          (h ▸ htr) (show (exec.states (t₀ + k)).proc p ≠ .idle by rwa [hk_eq])
-        rcases htr with hs | ⟨_, hu⟩
-        · exact (proc_eq_of_other_event ord dInit ⟨by simp [hqp], by simp, by simp⟩ hs).trans hk_eq
-        · exact (proc_eq_of_other_event ord dInit ⟨by simp, by simp [hqp], by simp⟩ hu).trans hk_eq
-      | exec q done =>
-        rw [hlbl] at htr hmin
-        obtain ⟨hq_act, hst⟩ := htr
-        obtain ⟨s', hs'⟩ := step_enabled_of_not_idle ord dInit _ _ hq_act
-        simp only [snapshotProgressSystem, hs', Prod.mk.injEq] at hst
-        have hqp : q ≠ p := fun h => hmin ⟨rfl, h⟩
-        exact (hst.1 ▸ proc_eq_of_other_event ord dInit
-          ⟨by simp, by simp, by simp [hqp]⟩ hs').trans hk_eq
-  have htr_d := exec.valid (t₀ + d)
-  cases hlbl : exec.labels (t₀ + d) with
-  | invoke q => exact Bool.noConfusion (hlbl ▸ hd_spec).1
-  | exec q done =>
-    rw [hlbl] at hd_spec
-    have hqp : q = p := hd_spec.2
-    subst q
-    cases done with
-    | true => exact ⟨t₀ + d, Nat.le_add_right t₀ d, hlbl⟩
-    | false =>
-      rw [hlbl] at htr_d
-      obtain ⟨s', hs'⟩ := step_enabled_of_not_idle ord dInit _ _ htr_d.1
-      have hst := htr_d.2
-      simp only [snapshotProgressSystem, hs', Prod.mk.injEq] at hst
-      have hlt : remainingSteps ord ((exec.states (t₀ + d + 1)).proc p) <
-          remainingSteps ord ((exec.states t₀).proc p) := by
-        rw [← hst.1, ← hkeep d le_rfl]
-        exact (remainingSteps_lt_of_step ord dInit hs').1
-      have hact' : (exec.states (t₀ + d + 1)).proc p ≠ .idle := fun hidle => by
-        have hsi := hst.2
-        rw [hst.1, hidle] at hsi
-        cases hsi
-      obtain ⟨n, hn, hdone⟩ := snapshotProgressSystem_waitFree_aux ord dInit exec p (t₀ + d + 1)
-        hact' (fun M hM => hinf M (by omega))
-      exact ⟨n, by omega, hdone⟩
-termination_by remainingSteps ord ((exec.states t₀).proc p)
-
 /-- Unconditional concurrent wait-freedom of the unbounded single-writer atomic snapshot algorithm
 in `ConcurrentObjects.ProgressSystem.IsWaitFree` (after
 [Afek et al., Lemma 3.4, p. 10][AfekAttiyaDolevGafniMerrittShavit1993]). -/
 theorem snapshotProgressSystem_isWaitFree {P Data : Type u} [Fintype P] [DecidableEq P]
     (ord : ScanOrder P) (dInit : Data) :
-    (snapshotProgressSystem ord dInit).IsWaitFree :=
-  fun exec p t₀ hact hinf => snapshotProgressSystem_waitFree_aux ord dInit exec p t₀ hact hinf
+    (snapshotProgressSystem ord dInit).IsWaitFree := by
+  intro exec p t₀ hact hinf
+  by_contra! hno
+  let sys := snapshotProgressSystem ord dInit
+  let lts : LTS (SnapshotState P Data) (ConcurrentObjects.StepLabel P) :=
+    ⟨fun s μ s' => sys.lts.Tr s μ s' ∧ μ ≠ .exec p true⟩
+  have hexec : lts.OmegaExecution ⟨fun k => exec.states (t₀ + k)⟩
+      ⟨fun k => exec.labels (t₀ + k)⟩ := fun k =>
+    ⟨exec.valid (t₀ + k), hno (t₀ + k) (Nat.le_add_right t₀ k)⟩
+  obtain ⟨_, _, ⟨⟩⟩ := ωSequence.leadsTo_measure (xs := ⟨fun k => exec.states (t₀ + k)⟩)
+    (fun s => remainingSteps ord (s.proc p)) (p := {s | s.proc p ≠ .idle}) (q := ∅)
+    (fun _ => hexec.leadsTo_wf1 (fun μ => μ.isExec = true ∧ μ.proc = p)
+      (fun s μ s' ⟨hs, hn⟩ _ hnot ⟨htr, _⟩ => by
+        have hproc : s'.proc p = s.proc p := by
+          cases μ with
+          | invoke q =>
+            have hqp : q ≠ p := fun h => sys.invoke_only_idle (h ▸ htr) hs
+            rcases htr with h1 | ⟨_, h1⟩
+            · exact proc_eq_of_other_event ord dInit ⟨by simp [hqp], by simp, by simp⟩ h1
+            · exact proc_eq_of_other_event ord dInit ⟨by simp, by simp [hqp], by simp⟩ h1
+          | exec q _ =>
+            obtain ⟨hq_act, hst⟩ := htr
+            obtain ⟨s₁, hs₁⟩ := step_enabled_of_not_idle ord dInit s q hq_act
+            simp only [sys, snapshotProgressSystem, hs₁, Prod.mk.injEq] at hst
+            have hqp : q ≠ p := fun h => hnot ⟨rfl, h⟩
+            exact hst.1 ▸ proc_eq_of_other_event ord dInit ⟨by simp, by simp, by simp [hqp]⟩ hs₁
+        exact .inl ⟨show s'.proc p ≠ .idle by rwa [hproc], by rwa [hproc]⟩)
+      (fun s μ s' ⟨hs, hn⟩ _ hA ⟨htr, hne⟩ => by
+        rcases μ with _ | ⟨q, _ | _⟩
+        · exact Bool.noConfusion hA.1
+        · obtain rfl : q = p := hA.2
+          obtain ⟨s₁, hs₁⟩ := step_enabled_of_not_idle ord dInit s q hs
+          have hst := htr.2
+          simp only [sys, snapshotProgressSystem, hs₁, Prod.mk.injEq] at hst
+          have hfst : (sys.step s q).1 = s' := congrArg Prod.fst htr.2
+          exact .inr ⟨show s'.proc q ≠ .idle from
+              hfst ▸ sys.active_after_step_false hs (congrArg Prod.snd htr.2),
+            hn ▸ hst.1 ▸ (remainingSteps_lt_of_step ord dInit hs₁).1⟩
+        · exact (hne (congrArg (ConcurrentObjects.StepLabel.exec · true) hA.2)).elim)
+      (fun k _ => by
+        obtain ⟨m, hm, h⟩ := hinf (t₀ + k) (Nat.le_add_right t₀ k)
+        exact ⟨m - t₀, by omega, by
+          simpa only [ωSequence.get_fun, Nat.add_sub_cancel' (show t₀ ≤ m by omega)] using h⟩))
+    0 hact
 
 end Cslib.Distributed.SetAgreement

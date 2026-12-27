@@ -20,11 +20,24 @@ import Mathlib.MeasureTheory.Integral.Pi
 /-!
 # Constructive Myerson ironing and unconditional irregular and BIC optimal auctions
 
-This module completes the constructive half of Myerson's ironing theory ([Myerson1981];
-[HartlineKarlin2007], §13.2.2, p. 337; Exercise 13.1 & Exercise 13.3, p. 360) and extends
-Myerson's revenue optimality from dominant-strategy (`IsDSIC`) mechanisms to arbitrary
-Bayes–Nash equilibria (`InterimOptimal`, including Bayesian incentive-compatible direct mechanisms
-`InterimOptimal μ h (fun _ v => v)`) satisfying interim individual rationality (`IsInterimIR`).
+This module completes the constructive half of Myerson's irregular ironing theory ([Myerson1981],
+§6, with §3 eq. (3.3) giving the single-item probability-simplex allocation constraint;
+[HartlineKarlin2007], §13.2.2, p. 337 notes the technical ironing extension while explicitly
+omitting the irregular construction; Exercise 13.1 & Exercise 13.3, p. 360) and extends Myerson's
+revenue optimality from dominant-strategy (`IsDSIC`) mechanisms to comparator pairs `(M, β)`
+satisfying the unguarded interim-optimality inequalities (`InterimOptimal`), interim individual
+rationality (`IsInterimIR`), allocation feasibility (`M.allocation b ∈ X` or
+`Vickrey.singleItemSimplex` on nonnegative bids `0 ≤ b`), measurability of the composed allocations
+`v ↦ M.allocation (fun j => β j (v j)) i`, and joint integrability of the composed payments
+`v ↦ M.payment (fun j => β j (v j)) i` under `Measure.pi μ`. Keeping `InterimOptimal` in hypothesis
+position makes the revenue upper bounds strictly more general; any full Bayes-Nash equilibrium
+(`IsBayesNash`, including a Bayesian incentive-compatible direct mechanism `β = fun _ v => v`)
+applies via `IsBayesNash.optimal` under those same extra conditions. Positive equilibrium
+certificates for Myerson's mechanisms are stated with the full integrability-guarded `IsBayesNash`
+predicate (`myerson_isBayesNash_id` in `CslibFrontier.GameTheory.Mechanism.Bayesian` for general
+independent probability laws on `[0, h i]`, and `Vickrey.myerson_ironedSellerReserve_isBayesNash_id`
+below for density-backed ironed single-item auctions); both are consequences in this library's
+model.
 
 1. **Quantile-space upper concave envelope and right slope** (`upperConcaveEnvelope`, `rightSlope`):
    for a continuous nonnegative curve `R` on `[0, M]` with `R 0 = R M = 0`, the pointwise infimum
@@ -44,8 +57,10 @@ Bayes–Nash equilibria (`InterimOptimal`, including Bayesian incentive-compatib
    `DiscretePrior.isDiscreteIronedVirtualValue_ironedVirtualValue` from
    `CslibFrontier.GameTheory.Mechanism.Ironing`, together with
    `expectedDiscreteSumPayment_le_ironed`): unconditional multi-bidder discrete revenue optimality.
-4. **Interim IR, Bayes–Nash / BIC optimality, and unconditional irregular auctions**
-   (`Mechanism.IsInterimIR`, `Mechanism.InterimOptimal.integral_sum_payment_le_ironed`,
+4. **Interim IR, Bayes-Nash / BIC optimality, and unconditional irregular auctions**
+   (`Mechanism.IsInterimIR`, `Vickrey.myerson_ironedSellerReserve_isBayesNash_id`,
+   `Vickrey.myerson_ironedSellerReserve_isInterimIR_id`,
+   `Mechanism.InterimOptimal.integral_sum_payment_le_ironed`,
    `integral_sum_payment_le_ironed_myerson`,
    `Mechanism.InterimOptimal.integral_sum_payment_le_ironed_myerson`,
    `Vickrey.ironedOptimalAllocation`, `Vickrey.integral_sum_payment_le_ironed`,
@@ -54,10 +69,11 @@ Bayes–Nash equilibria (`InterimOptimal`, including Bayesian incentive-compatib
    `Vickrey.InterimOptimal.integral_profit_le_ironed_sellerReserve`):
    unconditional irregular Myerson optimal auctions for general feasible sets, single-item
    auctions, and arbitrary real seller reservation values `v₀`, with deterministic optimal
-   allocations (`Vickrey.singleItemFeasible`) optimal across all single-item mechanisms (which may
-   randomize their allocations in the probability simplex `Vickrey.singleItemSimplex`,
-   `{y | (∀ i, 0 ≤ y i) ∧ ∑ i, y i ≤ 1}`), both for pure-strategy Bayes–Nash equilibria
-   `β : ι → ℝ → ℝ` (in particular all BIC direct mechanisms) and for DSIC mechanisms.
+   allocations (`Vickrey.singleItemFeasible`) optimal against single-item DSIC/IR comparators and
+   against interim-optimal, interim-IR comparators `(M, β)` (in particular Bayes-Nash equilibria
+   via `IsBayesNash.optimal` and BIC direct mechanisms `β = fun _ v => v`) whose allocations lie in
+   the probability simplex `Vickrey.singleItemSimplex` (`{y | (∀ i, 0 ≤ y i) ∧ ∑ i, y i ≤ 1}`)
+   with measurable composed allocations and jointly integrable composed payments.
 
 ## References
 
@@ -380,10 +396,11 @@ noncomputable def revenueCurve (μ : Measure ℝ) (h q : ℝ) : ℝ :=
 noncomputable def revenueEnvelope (μ : Measure ℝ) (h q : ℝ) : ℝ :=
   upperConcaveEnvelope (revenueCurve μ h) (μ.real univ) q
 
-/-- **Constructive continuous Myerson ironed virtual valuation** `φ̄(v)` ([Myerson1981];
-[HartlineKarlin2007], §13.2.2, p. 337): on `(0, h)`, `φ̄(v)` is the right slope of the upper
-concave envelope `revenueEnvelope μ h` evaluated at the survival quantile `μ((v, ∞))`; at and above
-`h`, `φ̄(v) = v`; for `v ≤ 0`, `φ̄(v) = 0`. -/
+/-- **Constructive continuous Myerson ironed virtual valuation** `φ̄(v)` ([Myerson1981], §6;
+[HartlineKarlin2007], §13.2.2, p. 337 notes the ironing extension while leaving out the irregular
+construction): on `(0, h)`, `φ̄(v)` is the right slope of the upper concave envelope
+`revenueEnvelope μ h` evaluated at the survival quantile `μ((v, ∞))`; at and above `h`,
+`φ̄(v) = v`; for `v ≤ 0`, `φ̄(v) = 0`. -/
 @[expose] noncomputable def ironedVirtualValue (μ : Measure ℝ) (h v : ℝ) : ℝ :=
   if v ≤ 0 then 0
   else if v < h then rightSlope (revenueEnvelope μ h) (μ.real univ) (μ.real (Ioi v))
@@ -651,9 +668,10 @@ private theorem setIntegral_Ioi_zero (hμ : HasValueDensity μ f h) (g : ℝ →
     ∫ z in Ioi 0, g z ∂μ = ∫ z, g z ∂μ := by
   rw [Measure.restrict_eq_self_of_ae_mem (s := Ioi 0) hμ.ae_pos]
 
-/-- **Constructive continuous Myerson ironing theorem** ([Myerson1981]; [HartlineKarlin2007],
-§13.2.2, p. 337): for **every** finite measure `μ` with density `f` on `[0, h]` (`0 < h`),
-with no regularity or bounded-density assumptions, `ironedVirtualValue μ h` satisfies
+/-- **Constructive continuous Myerson ironing theorem** ([Myerson1981], §6; [HartlineKarlin2007],
+§13.2.2, p. 337 notes the ironing extension while leaving out the irregular construction): for
+**every** finite measure `μ` with density `f` on `[0, h]` (`0 < h`), with no regularity or
+bounded-density assumptions, `ironedVirtualValue μ h` satisfies
 `IsIronedVirtualValue μ f h (ironedVirtualValue μ h)`. -/
 theorem isIronedVirtualValue_ironedVirtualValue (hμ : HasValueDensity μ f h)
     (hh : 0 < h) : IsIronedVirtualValue μ f h (ironedVirtualValue μ h) := by
@@ -1016,8 +1034,15 @@ private theorem integrable_ironed_mul_ae (hμ : ∀ i, HasValueDensity (μ i) (f
   rw [norm_mul, Real.norm_eq_abs (y v i)]
   gcongr
 
-/-- **Expected revenue of any Bayes–Nash equilibrium (in particular any BIC direct mechanism) with
-interim IR is at most its expected ironed virtual welfare** ([Myerson1981]). -/
+/-- **Ironed virtual-welfare upper bound under interim optimality and interim IR**
+([Myerson1981], §6): for independent priors with densities `(μᵢ, fᵢ, hᵢ)`, if `(M, β)` satisfies
+`InterimOptimal μ h β`, `IsInterimIR μ h β`, uniform allocation bounds `|M.allocation b i| ≤ B`
+on nonnegative bids `0 ≤ b`, measurability of the composed allocations
+`v ↦ M.allocation (fun j => β j (v j)) i`, and joint integrability of the composed payments
+`v ↦ M.payment (fun j => β j (v j)) i` under `Measure.pi μ`, then expected revenue is at most
+expected ironed virtual welfare. A full Bayes-Nash equilibrium (`IsBayesNash`, including a BIC
+direct mechanism `β = fun _ v => v`) applies via `IsBayesNash.optimal` under those same extra
+conditions. -/
 theorem Mechanism.InterimOptimal.integral_sum_payment_le_ironed {M : Mechanism ι} {β : ι → ℝ → ℝ}
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i)) (hM : M.InterimOptimal μ h β)
     (hIR : M.IsInterimIR μ h β)
@@ -1077,16 +1102,20 @@ private theorem integral_sum_ironed_mul_le_myerson
   filter_upwards [hy_ae, ae_pos_pi hμ] with v hv hvpos
   exact hx_max v hvpos _ hv
 
-/-- **Unconditional Myerson (1981) optimal irregular auction theorem over all Bayes–Nash equilibria
-and BIC mechanisms** ([Myerson1981]; [HartlineKarlin2007], §13.2.2, p. 337).
+/-- **Unconditional Myerson (1981) optimal irregular auction theorem under interim optimality and
+interim IR** ([Myerson1981], §6; [HartlineKarlin2007], §13.2.2, p. 337 notes the ironing extension
+while leaving out the irregular construction).
 
 For independent (possibly irregular and asymmetric) valuation distributions `(μᵢ, fᵢ, hᵢ)` and
 feasible set `X ⊆ [0, 1]^ι`, if `x` is a monotone, measurable, pooling-invariant allocation rule
 maximizing constructed ironed virtual welfare `∑ᵢ ironedVirtualValue (μ i) (h i) (v i) * y i` over
-`X` at every strictly positive profile `v`, then `myerson x` (which is DSIC, IR, BIC, and interim
-IR) achieves at least the expected revenue of **every** Bayes–Nash equilibrium `(M, β)` (in
-particular every BIC direct mechanism `β = fun _ v => v`) satisfying interim IR with allocations
-in `X`. -/
+`X` at every strictly positive profile `v`, then `myerson x` achieves at least the expected revenue
+of a comparator `(M, β)` satisfying `InterimOptimal μ h β`, `IsInterimIR μ h β`, allocation
+feasibility `∀ b, 0 ≤ b → M.allocation b ∈ X`, measurability of the composed allocations
+`v ↦ M.allocation (fun j => β j (v j)) i`, and joint integrability of the composed payments
+`v ↦ M.payment (fun j => β j (v j)) i` under `Measure.pi μ`. A full Bayes-Nash equilibrium
+(`IsBayesNash`, including a BIC direct mechanism `β = fun _ v => v`) applies via
+`IsBayesNash.optimal` under those same extra conditions. -/
 theorem Mechanism.InterimOptimal.integral_sum_payment_le_ironed_myerson
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i))
     {X : Set (ι → ℝ)} (hX : ∀ y ∈ X, ∀ i, 0 ≤ y i ∧ y i ≤ 1) {x : (ι → ℝ) → ι → ℝ}
@@ -1110,7 +1139,8 @@ theorem Mechanism.InterimOptimal.integral_sum_payment_le_ironed_myerson
       ((ae_mem_box hμ).mono fun _ hv => hMX _ fun j => hM.nonneg (hv j)) hMm)
 
 /-- **Unconditional Myerson (1981) optimal irregular auction theorem over DSIC, IR mechanisms**
-([Myerson1981]; [HartlineKarlin2007], §13.2.2, p. 337), superseding the conditional
+([Myerson1981], §6; [HartlineKarlin2007], §13.2.2, p. 337 notes the ironing extension while leaving
+out the irregular construction), superseding the conditional
 `integral_sum_payment_le_ironed_myerson_of_isIronedVirtualValue`. -/
 theorem integral_sum_payment_le_ironed_myerson
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i))
@@ -1165,9 +1195,10 @@ variable {ι : Type*} [LinearOrder ι] {μ : ι → Measure ℝ}
   [∀ i, IsProbabilityMeasure (μ i)] {f : ι → ℝ → NNReal} {h : ι → ℝ}
 
 /-- **Unconditional single-item ironed allocation rule with seller reservation value `v₀`**
-([Myerson1981]; [HartlineKarlin2007], §13.2.2 & Exercise 13.1, pp. 337, 360): awards the item to
-the highest positive-bid bidder whose constructed ironed virtual valuation meets `v₀` (breaking
-ties by bidder index). -/
+([Myerson1981], §6; [HartlineKarlin2007], Exercise 13.1, p. 360, with §13.2.2, p. 337 noting the
+ironing extension while leaving out the irregular construction): awards the item to the highest
+positive-bid bidder whose constructed ironed virtual valuation meets `v₀` (breaking ties by bidder
+index). -/
 @[expose] noncomputable def ironedSellerReserveAllocation (μ : ι → Measure ℝ) (h : ι → ℝ)
     (v₀ : ℝ) : (ι → ℝ) → ι → ℝ :=
   ironedAllocation fun i => clampPosThreshold (ironedVirtualValue (μ i) (h i)) v₀
@@ -1218,14 +1249,16 @@ theorem myerson_ironedSellerReserve_isNormalized (μ : ι → Measure ℝ) (h : 
     (myerson (ironedSellerReserveAllocation μ h v₀)).IsNormalized :=
   myerson_isNormalized _
 
-theorem myerson_ironedSellerReserve_interimOptimal_id [Fintype ι]
+/-- The unconditional single-item ironed Myerson mechanism with seller reserve `v₀` is a
+Bayes-Nash equilibrium (`IsBayesNash`, with off-path integrability for all `z ≥ 0`) under truthful
+bidding (a consequence of `myerson_isBayesNash_id` in this library's model). -/
+theorem myerson_ironedSellerReserve_isBayesNash_id [Fintype ι]
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i)) (v₀ : ℝ) :
-    (myerson (ironedSellerReserveAllocation μ h v₀)).InterimOptimal μ h (fun _ v => v) :=
-  (myerson_isBayesNash_id (fun i => (hμ i).ae_mem)
-    (isMonotone_ironedSellerReserveAllocation hμ v₀)
+    (myerson (ironedSellerReserveAllocation μ h v₀)).IsBayesNash μ h (fun _ v => v) :=
+  myerson_isBayesNash_id (fun i => (hμ i).ae_mem) (isMonotone_ironedSellerReserveAllocation hμ v₀)
     (measurable_ironedSellerReserveAllocation hμ v₀) fun b _ i =>
-      (abs_of_nonneg (ironedSellerReserveAllocation_nonneg_le_one μ h v₀ b i).1).trans_le
-        (ironedSellerReserveAllocation_nonneg_le_one μ h v₀ b i).2).optimal
+      let h01 := ironedSellerReserveAllocation_nonneg_le_one μ h v₀ b i
+      (abs_of_nonneg h01.1).trans_le h01.2
 
 theorem myerson_ironedSellerReserve_isInterimIR_id [Fintype ι]
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i)) (v₀ : ℝ) :
@@ -1296,18 +1329,19 @@ private theorem integral_profit_ironed_mul_le_sellerReserve [Fintype ι]
   exact clampPosThreshold_max_singleItem (φ := fun i => ironedVirtualValue (μ i) (h i)) v₀ hvpos hv
 
 /-- **Unconditional single-item irregular optimal auction with seller reservation value `v₀`
-over pure-strategy Bayes–Nash equilibria and BIC mechanisms with randomized allocations**
-([Myerson1981], §3 eq. (3.3); [HartlineKarlin2007], §13.1.2 p. 334 and Exercise 13.1 p. 360).
+under interim optimality and interim IR with randomized allocations**
+([Myerson1981], §6, with §3 eq. (3.3) giving the single-item allocation constraint;
+[HartlineKarlin2007], §13.1.2 p. 334 and Exercise 13.1 p. 360).
 
 With NO caller-supplied ironed virtual valuations and NO regularity or symmetry assumptions, the
-deterministic auction `myerson (Vickrey.ironedSellerReserveAllocation μ h v₀)` is DSIC, IR,
-normalized, BIC, and interim IR, and achieves expected seller profit `E[∑ᵢ pᵢ − v₀ ∑ᵢ xᵢ]` at least
-that of **every** pure-strategy Bayes–Nash equilibrium `(M, β)` (`β : ι → ℝ → ℝ` assigning one bid
-to each type; in particular every BIC direct mechanism `β = fun _ v => v`) satisfying interim IR
-where the competing mechanism `M` may randomize its allocation in the probability simplex
-`Vickrey.singleItemSimplex` (`0 ≤ xᵢ`, `∑ᵢ xᵢ ≤ 1`), under measurable composed allocations
-`v ↦ M.allocation (fun j => β j (v j)) i` and jointly integrable payments
-`Integrable (fun v => M.payment (fun j => β j (v j)) i) (Measure.pi μ)`. -/
+deterministic auction `myerson (Vickrey.ironedSellerReserveAllocation μ h v₀)` achieves expected
+seller profit `E[∑ᵢ pᵢ - v₀ ∑ᵢ xᵢ]` at least that of a comparator `(M, β)` satisfying
+`InterimOptimal μ h β`, `IsInterimIR μ h β`, allocation feasibility in `Vickrey.singleItemSimplex`
+(`0 ≤ xᵢ`, `∑ᵢ xᵢ ≤ 1`) on nonnegative bids `0 ≤ b`, measurability of the composed allocations
+`v ↦ M.allocation (fun j => β j (v j)) i`, and joint integrability of the composed payments
+`Integrable (fun v => M.payment (fun j => β j (v j)) i) (Measure.pi μ)`. A full Bayes-Nash
+equilibrium (`IsBayesNash`, including a BIC direct mechanism `β = fun _ v => v`) applies via
+`IsBayesNash.optimal` under those same extra conditions. -/
 theorem InterimOptimal.integral_profit_le_ironed_sellerReserve [Fintype ι]
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i)) (v₀ : ℝ)
     {M : Mechanism ι} {β : ι → ℝ → ℝ} (hM : M.InterimOptimal μ h β) (hIR : M.IsInterimIR μ h β)
@@ -1326,8 +1360,9 @@ theorem InterimOptimal.integral_profit_le_ironed_sellerReserve [Fintype ι]
     (integral_profit_ironed_mul_le_sellerReserve hμ v₀ hy_ae hMm)
 
 /-- **Unconditional single-item irregular optimal auction with seller reservation value `v₀`
-over all (possibly randomized) DSIC, IR mechanisms in `Vickrey.singleItemSimplex`** ([Myerson1981];
-[HartlineKarlin2007], §13.1.2 p. 334 and Exercise 13.1 p. 360), superseding
+over (possibly randomized) DSIC, IR mechanisms in `Vickrey.singleItemSimplex`** ([Myerson1981], §6,
+with §3 eq. (3.3) giving the single-item allocation constraint; [HartlineKarlin2007], §13.1.2
+p. 334 and Exercise 13.1 p. 360), superseding
 `Vickrey.integral_profit_le_ironed_sellerReserve_of_isIronedVirtualValue`. -/
 theorem integral_profit_le_ironed_sellerReserve [Fintype ι]
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i))
@@ -1352,17 +1387,19 @@ theorem integral_profit_le_ironed_sellerReserve [Fintype ι]
       integral_profit_ironed_mul_le_sellerReserve hμ v₀ (y := 0)
         (Eventually.of_forall fun _ => ⟨fun _ => le_rfl, by simp⟩) fun _ => measurable_const
 
-/-- **Unconditional Myerson (1981) optimal irregular single-item auction over pure-strategy
-Bayes–Nash equilibria and BIC mechanisms with randomized allocations** ([Myerson1981], §3
-eq. (3.3); [HartlineKarlin2007], §13.1.2 p. 334 and §13.2.2 p. 337).
+/-- **Unconditional Myerson (1981) optimal irregular single-item auction under interim optimality
+and interim IR with randomized allocations** ([Myerson1981], §6, with §3 eq. (3.3) giving the
+single-item allocation constraint; [HartlineKarlin2007], §13.1.2 p. 334, with §13.2.2 p. 337 noting
+the ironing extension while leaving out the irregular construction).
 
 The deterministic auction `myerson (Vickrey.ironedOptimalAllocation μ h)` achieves expected revenue
-at least that of every pure-strategy Bayes–Nash equilibrium `(M, β)` (`β : ι → ℝ → ℝ` assigning one
-bid to each type; in particular every BIC direct mechanism `β = fun _ v => v`) satisfying interim
-IR where the competing mechanism `M` may randomize its allocation in `Vickrey.singleItemSimplex`
-(`0 ≤ xᵢ`, `∑ᵢ xᵢ ≤ 1`), under measurable composed allocations
-`v ↦ M.allocation (fun j => β j (v j)) i` and jointly integrable payments
-`Integrable (fun v => M.payment (fun j => β j (v j)) i) (Measure.pi μ)`. -/
+at least that of a comparator `(M, β)` satisfying `InterimOptimal μ h β`, `IsInterimIR μ h β`,
+allocation feasibility in `Vickrey.singleItemSimplex` (`0 ≤ xᵢ`, `∑ᵢ xᵢ ≤ 1`) on nonnegative bids
+`0 ≤ b`, measurability of the composed allocations `v ↦ M.allocation (fun j => β j (v j)) i`, and
+joint integrability of the composed payments
+`Integrable (fun v => M.payment (fun j => β j (v j)) i) (Measure.pi μ)`. A full Bayes-Nash
+equilibrium (`IsBayesNash`, including a BIC direct mechanism `β = fun _ v => v`) applies via
+`IsBayesNash.optimal` under those same extra conditions. -/
 theorem InterimOptimal.integral_sum_payment_le_ironed [Fintype ι]
     (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i))
     {M : Mechanism ι} {β : ι → ℝ → ℝ} (hM : M.InterimOptimal μ h β) (hIR : M.IsInterimIR μ h β)
@@ -1374,10 +1411,11 @@ theorem InterimOptimal.integral_sum_payment_le_ironed [Fintype ι]
   simpa only [zero_mul, sub_zero] using
     InterimOptimal.integral_profit_le_ironed_sellerReserve hμ 0 hM hIR hMX hp hMm
 
-/-- **Unconditional Myerson (1981) optimal irregular single-item auction over all (possibly
-randomized) DSIC, IR mechanisms in `Vickrey.singleItemSimplex`** ([Myerson1981], §3 eq. (3.3);
-[HartlineKarlin2007], §13.1.2 p. 334 and §13.2.2 p. 337), superseding the conditional
-`Vickrey.integral_sum_payment_le_ironed_of_isIronedVirtualValue`. -/
+/-- **Unconditional Myerson (1981) optimal irregular single-item auction over (possibly randomized)
+DSIC, IR mechanisms in `Vickrey.singleItemSimplex`** ([Myerson1981], §6, with §3 eq. (3.3) giving
+the single-item allocation constraint; [HartlineKarlin2007], §13.1.2 p. 334, with §13.2.2 p. 337
+noting the ironing extension while leaving out the irregular construction), superseding the
+conditional `Vickrey.integral_sum_payment_le_ironed_of_isIronedVirtualValue`. -/
 theorem integral_sum_payment_le_ironed [Fintype ι] (hμ : ∀ i, HasValueDensity (μ i) (f i) (h i))
     {M : Mechanism ι} (hM : M.IsDSIC) (hIR : M.IsIR)
     (hMX : ∀ v, 0 ≤ v → M.allocation v ∈ singleItemSimplex)

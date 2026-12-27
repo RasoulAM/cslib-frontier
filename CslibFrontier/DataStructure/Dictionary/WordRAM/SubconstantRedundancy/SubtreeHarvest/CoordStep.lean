@@ -35,7 +35,7 @@ buffer `Set.Ico base (base + scratchWords P w)`:
    per-level `routerRoundCostBound` and `idCompressorCostBound` costs.
 3. **Multi-level coordinate loops (`stepCoordUpLoopGenProg`, `stepCoordDownLoopGenProg`)**:
    iterates `stepGlobalCoordInvGenProg` and `stepGlobalCoordFwdGenProg` over `EdgeStepArg × ℕ`
-   returning `LevelCoordWord`, with opaque safety predicates, `Realizes .exact` (`work = 0`)
+   returning `LevelCoordWord`, with opaque safety predicates, `RealizesBounded .exact` (`work = 0`)
    certificates, and `Memory.FramedTriple` specs proved via `FramedTriple.iterate_sum`.
 4. **Primitive uncompression (`PrimCoordWord`, `coordToPrimAtGenProg`)**: inverts the level-`ℓ₀`
    ID compressor (`1 ≤ ℓ₀ ≤ depth`) to recover `(primXL, primXR)` of `primCoordAt ℓ₀` together with
@@ -63,12 +63,12 @@ buffer `Set.Ico base (base + scratchWords P w)`:
   bitstream slices below `altSeedRegionOffOf P` unchanged.
 * `stepGlobalCoordFwd_seeds_spec`, `stepGlobalCoordInv_seeds_spec`: seed-only framed
   specifications for `stepGlobalCoordFwdGenProg` and `stepGlobalCoordInvGenProg`.
-* `realizes_stepCoordUpLoopGen`, `stepCoordUpLoop_seeds_spec`: `Realizes .exact` (`work = 0`)
-  certificate and seed-only framed specification for `stepCoordUpLoopGenProg`.
-* `realizes_stepCoordDownLoopGen`, `stepCoordDownLoop_seeds_spec`: `Realizes .exact` (`work = 0`)
-  certificate and seed-only framed specification for `stepCoordDownLoopGenProg`.
-* `realizes_coordToPrimAtGen`, `coordToPrimAt_seeds_spec`: `Realizes .exact` (`work = 0`)
-  certificate and seed-only framed specification for `coordToPrimAtGenProg`.
+* `realizesBounded_stepCoordUpLoopGen`, `stepCoordUpLoop_seeds_spec`: `RealizesBounded .exact`
+  (`work = 0`) certificate and seed-only framed specification for `stepCoordUpLoopGenProg`.
+* `realizesBounded_stepCoordDownLoopGen`, `stepCoordDownLoop_seeds_spec`: `RealizesBounded .exact`
+  (`work = 0`) certificate and seed-only framed specification for `stepCoordDownLoopGenProg`.
+* `realizesBounded_coordToPrimAtGen`, `coordToPrimAt_seeds_spec`: `RealizesBounded .exact`
+  (`work = 0`) certificate and seed-only framed specification for `coordToPrimAtGenProg`.
 
 ## References
 
@@ -381,12 +381,12 @@ private def StepCoordUpStepPre (w : ℕ) :
     DescLookupEnv × (ℕ × LevelCoordWord) → Memory.State → Prop
   | (de, (m, c)), s => 1 ≤ m ∧ StepGlobalCoordInvPre w ⟨de, m - 1, c⟩ s
 
-private theorem realizes_stepCoordUpStep :
-    Realizes .exact stepCoordUpStepProg
+private theorem realizesBounded_stepCoordUpStep :
+    RealizesBounded .exact stepCoordUpStepProg
       (WordEncoding.encode (α := DescLookupEnv × (ℕ × LevelCoordWord)))
       (WordEncoding.encode (α := ℕ × LevelCoordWord))
       StepCoordUpStepPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordInvGen]
+  realize [realizesBounded_stepGlobalCoordInvGen]
   all_goals
     rcases d with ⟨de, m, c⟩
     obtain ⟨hm1, hsi⟩ := h
@@ -400,15 +400,15 @@ private def stepCoordUpIterProg :
     (DescLookupEnv × (ℕ × LevelCoordWord)) × ℕ → Memory.Prog (ℕ × LevelCoordWord) :=
   fun ((de, st₀), fuel) => iterate stepCoordUpStepProg de fuel st₀
 
-private theorem realizes_stepCoordUpIter :
-    Realizes .exact stepCoordUpIterProg
+private theorem realizesBounded_stepCoordUpIter :
+    RealizesBounded .exact stepCoordUpIterProg
       (WordEncoding.encode (α := (DescLookupEnv × (ℕ × LevelCoordWord)) × ℕ))
       (WordEncoding.encode (α := ℕ × LevelCoordWord))
       (fun w ((de, st₀), fuel) s =>
         iterationSafe stepCoordUpStepProg StepCoordUpStepPre w de fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := DescLookupEnv))
-    (WordEncoding.encode (α := ℕ × LevelCoordWord)) realizes_stepCoordUpStep
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := DescLookupEnv))
+    (WordEncoding.encode (α := ℕ × LevelCoordWord)) realizesBounded_stepCoordUpStep
     fun ⟨de, m, c⟩ s => by
       have := memoryCost_stepGlobalCoordInv_pos ⟨de, m - 1, c⟩ s
       dsimp only [stepCoordUpStepProg]
@@ -428,14 +428,14 @@ def StepCoordUpLoopPre (w : ℕ) : EdgeStepArg × ℕ → Memory.State → Prop
   | (a, fuel), s =>
     iterationSafe stepCoordUpStepProg StepCoordUpStepPre w a.de fuel (a.level, a.coord) s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `stepCoordUpLoopGenProg`. -/
-theorem realizes_stepCoordUpLoopGen :
-    Realizes .exact stepCoordUpLoopGenProg
+theorem realizesBounded_stepCoordUpLoopGen :
+    RealizesBounded .exact stepCoordUpLoopGenProg
       (WordEncoding.encode (α := EdgeStepArg × ℕ))
       (WordEncoding.encode (α := LevelCoordWord))
       StepCoordUpLoopPre (fun _ _ => 0) := by
-  realize [realizes_stepCoordUpIter]
+  realize [realizesBounded_stepCoordUpIter]
   rcases d with ⟨a, fuel⟩
   exact h
 
@@ -511,12 +511,12 @@ private def StepCoordDownStepPre (w : ℕ) :
     DescLookupEnv × (ℕ × LevelCoordWord) → Memory.State → Prop
   | (de, (m, c)), s => StepGlobalCoordFwdPre w ⟨de, m, c⟩ s
 
-private theorem realizes_stepCoordDownStep :
-    Realizes .exact stepCoordDownStepProg
+private theorem realizesBounded_stepCoordDownStep :
+    RealizesBounded .exact stepCoordDownStepProg
       (WordEncoding.encode (α := DescLookupEnv × (ℕ × LevelCoordWord)))
       (WordEncoding.encode (α := ℕ × LevelCoordWord))
       StepCoordDownStepPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordFwdGen]
+  realize [realizesBounded_stepGlobalCoordFwdGen]
   all_goals
     rcases d with ⟨de, m, c⟩
     have ⟨⟨⟨_, _, hfb_pos, _, _, hfit_off, _⟩, _, _⟩, _⟩ := h
@@ -531,15 +531,15 @@ private def stepCoordDownIterProg :
     (DescLookupEnv × (ℕ × LevelCoordWord)) × ℕ → Memory.Prog (ℕ × LevelCoordWord) :=
   fun ((de, st₀), fuel) => iterate stepCoordDownStepProg de fuel st₀
 
-private theorem realizes_stepCoordDownIter :
-    Realizes .exact stepCoordDownIterProg
+private theorem realizesBounded_stepCoordDownIter :
+    RealizesBounded .exact stepCoordDownIterProg
       (WordEncoding.encode (α := (DescLookupEnv × (ℕ × LevelCoordWord)) × ℕ))
       (WordEncoding.encode (α := ℕ × LevelCoordWord))
       (fun w ((de, st₀), fuel) s =>
         iterationSafe stepCoordDownStepProg StepCoordDownStepPre w de fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := DescLookupEnv))
-    (WordEncoding.encode (α := ℕ × LevelCoordWord)) realizes_stepCoordDownStep
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := DescLookupEnv))
+    (WordEncoding.encode (α := ℕ × LevelCoordWord)) realizesBounded_stepCoordDownStep
     fun ⟨de, m, c⟩ s => by
       have := memoryCost_stepGlobalCoordFwd_pos ⟨de, m, c⟩ s
       dsimp only [stepCoordDownStepProg]
@@ -559,14 +559,14 @@ def StepCoordDownLoopPre (w : ℕ) : EdgeStepArg × ℕ → Memory.State → Pro
   | (a, fuel), s =>
     iterationSafe stepCoordDownStepProg StepCoordDownStepPre w a.de fuel (a.level, a.coord) s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `stepCoordDownLoopGenProg`. -/
-theorem realizes_stepCoordDownLoopGen :
-    Realizes .exact stepCoordDownLoopGenProg
+theorem realizesBounded_stepCoordDownLoopGen :
+    RealizesBounded .exact stepCoordDownLoopGenProg
       (WordEncoding.encode (α := EdgeStepArg × ℕ))
       (WordEncoding.encode (α := LevelCoordWord))
       StepCoordDownLoopPre (fun _ _ => 0) := by
-  realize [realizes_stepCoordDownIter]
+  realize [realizesBounded_stepCoordDownIter]
   rcases d with ⟨a, fuel⟩
   exact h
 
@@ -684,14 +684,15 @@ private structure CoordToPrimAtPreBody (w : ℕ) (a : EdgeStepArg) (s : Memory.S
 def CoordToPrimAtPre (w : ℕ) (a : EdgeStepArg) (s : Memory.State) : Prop :=
   CoordToPrimAtPreBody w a s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `coordToPrimAtGenProg`. -/
-theorem realizes_coordToPrimAtGen :
-    Realizes .exact coordToPrimAtGenProg
+theorem realizesBounded_coordToPrimAtGen :
+    RealizesBounded .exact coordToPrimAtGenProg
       (WordEncoding.encode (α := EdgeStepArg))
       (WordEncoding.encode (α := PrimCoordWord))
       CoordToPrimAtPre (fun _ _ => 0) := by
-  realize [realizes_buildPrimZeroOneGen, realizes_buildEdgeStepCoordGen, realizes_idCompressorGen]
+  realize [realizesBounded_buildPrimZeroOneGen, realizesBounded_buildEdgeStepCoordGen,
+    realizesBounded_idCompressorGen]
   all_goals
     obtain ⟨h1_ok, h2_ok⟩ := h
     by_cases hle1 : d.level ≤ 1

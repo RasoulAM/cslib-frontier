@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Protocols.SSP.Basic
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.BindCompare
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
 
@@ -204,10 +205,10 @@ open Classical in
       if allowVDeliverToServer F C d s.serverUsed s.allowed s.simResp
           (s.simBlinded.map (·.blindedMsg)) a then
         let b := F.smul (d, (s.simKey : ZMod (F.order d)).val, a)
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun r =>
-          let tr := dleqCommitTranscript F d pk a b r
+        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun r =>
+          let tr := dleqCommitTranscript F d pk a b (r : ZMod (F.order d))
           (stepVHChalFn F d tr s.hChal).map fun (cz, hChal') =>
-            let sResp := dleqRespond F d r cz (s.simKey : ZMod (F.order d))
+            let sResp := dleqRespond F d (r : ZMod (F.order d)) cz (s.simKey : ZMod (F.order d))
             (.ack, { s with
               hChal := hChal'
               simResp := some { evalElem := b, proof := { chal := cz.val, resp := sResp } }
@@ -693,16 +694,9 @@ private theorem bind_ensureH1_eq_stepH1Fn (F : DecodablePrimeOrderGroupFamily)
     (ProbOracleComp.runWith (fvoprfNetHandler F gen outBits κ C)
         (voprfSimEnsureH1 F x c) f).bind lhs =
       (stepH1Fn F d x (toVIdealFnCore F d k c f).h1).bind rhs := by
-  have hstep := runWith_voprfSimEnsureH1 F gen outBits κ C d k x c f hc.1
-  have hbind : ((ProbOracleComp.runWith (fvoprfNetHandler F gen outBits κ C)
-      (voprfSimEnsureH1 F x c) f).map
-      fun r => (decodeUnit F d r.1.1, toVIdealFnCore F d k r.1.2 r.2)).bind
-      (fun p => rhs (p.1, p.2.h1)) =
-      (stepH1Fn F d x (toVIdealFnCore F d k c f).h1).bind rhs := by
-    rw [hstep, PMF.bind_map]
-    rfl
-  rw [← hbind, PMF.bind_map]
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨⟨sc, c₁⟩, f₁⟩ hmem => ?_
+  refine Probability.PMF.bind_congr_of_map_eq_map
+    (runWith_voprfSimEnsureH1 F gen outBits κ C d k x c f hc.1)
+    (fun p => (p.1, p.2.h1)) (fun _ => rfl) fun ⟨⟨sc, c₁⟩, f₁⟩ hmem _ => ?_
   obtain ⟨⟨t, rfl⟩, -, -, rfl⟩ := voprfSimEnsureH1_keep F gen outBits κ C d x c f hc hmem
   have htr : ∃ tr, c₁ = { c with h1Trapdoor := tr } := by
     unfold voprfSimEnsureH1 at hmem
@@ -714,7 +708,7 @@ private theorem bind_ensureH1_eq_stepH1Fn (F : DecodablePrimeOrderGroupFamily)
       supp_cases hmem [hl, runWith_norm] with ⟨⟨_, _⟩, -, -, rfl⟩
       exact ⟨_, rfl⟩
   obtain ⟨tr, rfl⟩ := htr
-  simpa only [Function.comp_apply, decodeUnit_ofUnit, toVIdealFnCore] using hcont t tr _ rfl
+  simpa only [decodeUnit_ofUnit, toVIdealFnCore] using hcont t tr _ rfl
 
 open Classical in
 private theorem bind_ensureHChal_eq_stepVHChalFn (F : DecodablePrimeOrderGroupFamily)
@@ -729,16 +723,9 @@ private theorem bind_ensureHChal_eq_stepVHChalFn (F : DecodablePrimeOrderGroupFa
     (ProbOracleComp.runWith (fvoprfNetHandler F gen outBits κ C)
         (voprfSimEnsureHChal F tr c) f).bind lhs =
       (stepVHChalFn F d tr (toVIdealFnCore F d k c f).hChal).bind rhs := by
-  have hstep := runWith_voprfSimEnsureHChal F gen outBits κ C d k tr c f hc.1
-  have hbind : ((ProbOracleComp.runWith (fvoprfNetHandler F gen outBits κ C)
-      (voprfSimEnsureHChal F tr c) f).map
-      fun r => ((r.1.1 : ZMod (F.order d)), toVIdealFnCore F d k r.1.2 r.2)).bind
-      (fun p => rhs (p.1, p.2.hChal)) =
-      (stepVHChalFn F d tr (toVIdealFnCore F d k c f).hChal).bind rhs := by
-    rw [hstep, PMF.bind_map]
-    rfl
-  rw [← hbind, PMF.bind_map]
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨⟨ch, c₁⟩, f₁⟩ hmem => ?_
+  refine Probability.PMF.bind_congr_of_map_eq_map
+    (runWith_voprfSimEnsureHChal F gen outBits κ C d k tr c f hc.1)
+    (fun p => (p.1, p.2.hChal)) (fun _ => rfl) fun ⟨⟨ch, c₁⟩, f₁⟩ hmem _ => ?_
   obtain ⟨hlt, -, -, rfl⟩ := voprfSimEnsureHChal_keep F gen outBits κ C d tr c f hc hmem
   have hhc : ∃ hcList, c₁ = { c with hChalCache := hcList } := by
     unfold voprfSimEnsureHChal at hmem
@@ -750,7 +737,7 @@ private theorem bind_ensureHChal_eq_stepVHChalFn (F : DecodablePrimeOrderGroupFa
       supp_cases hmem [hl, runWith_norm] with ⟨_, ⟨rfl, rfl⟩, rfl⟩
       exact ⟨_, rfl⟩
   obtain ⟨hcList, rfl⟩ := hhc
-  simpa only [Function.comp_apply, toVIdealFnCore] using hcont ch hcList _ hlt rfl
+  simpa only [toVIdealFnCore] using hcont ch hcList _ hlt rfl
 
 open Classical in
 private theorem runWith_voprfSimOtherRO {α : Type} (F : DecodablePrimeOrderGroupFamily)

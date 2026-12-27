@@ -7,8 +7,10 @@ Authors: Renfei Zhou
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.WordRAM.AddressSpace.Structured
-public import CslibFrontier.Computability.WordRAM.BoundedExec
+public import CslibFrontier.Computability.WordRAM.AddressSpace.CodeDist
+public import CslibFrontier.Computability.WordRAM.Randomized.BoundedDist
+import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.SupportTsum
 
 /-!
 # Zero-overhead lowering of single-port fixed address-space code to flat Word RAM
@@ -24,14 +26,17 @@ hold the same value).
 
 Because `Op.addressSpaceLen` and `Op.addressSpaceWidth` become register copies, `Code.toFlat` is
 computable, preserves assembled size and `ReadsWidth` exactly, and executes with `1×` step count
-under `Cslib.WordRAM.ExecBounded w L` while modifying memory only inside `Finset.range L`
+under `Cslib.WordRAM.ExecBounded w L` (and `1×` expected step count under
+`Cslib.WordRAM.ExecCodeDistBounded w L`) while modifying memory only inside `Finset.range L`
 (`Cslib.WordRAM.Modifies`). The value hypotheses on `rLen` and `rW` are gated on both syntactic
 occurrence in `c.ops` and `Fits w`, so width-blind callers whose code contains no
-`Op.addressSpaceWidth` never need to load the CPU word width `w` into `rW`. Note that
-`AddressSpaceAdapter.fixedSlice`'s untaken out-of-bounds branch emits `Op.addressSpaceLen`, so
-`packWithHeaderAt` callers touching a prefix bank trigger `hLen` and must preload
-`x₀.regs rLen = L` whenever `Fits w L`. Flat `Data.Bounded w` on the lowered exit state follows from
-`ExecBounded.bounded` whenever `x₀.Bounded w`.
+`Op.addressSpaceWidth` never need to load the port's stored cell width
+`(x.addressSpaces ()).width` into `rW`. Note that `AddressSpaceAdapter.fixedSlice`'s untaken
+out-of-bounds branch emits `Op.addressSpaceLen`, so `packWithHeaderAt` callers touching a prefix
+bank trigger `hLen` and must preload `x₀.regs rLen = L` whenever `Fits w L`. Flat `Data.Bounded w`
+on a lowered exit state follows from `ExecBounded.bounded` (deterministically) or
+`ExecCodeDistBounded.toExecCodeDist` and `ExecCodeDist.bounded` (distributionally) whenever
+`x₀.Bounded w`.
 
 This module is original library infrastructure and adds no direct imports from
 `CslibFrontier.DataStructure` (though `BoundedExec` transitively imports
@@ -52,9 +57,16 @@ This module is original library infrastructure and adds no direct imports from
   hence `¬ReadsWidth`) exactly.
 * `Cslib.WordRAM.AddressSpace.Code.toFlat_execBounded`: `1×` deterministic lowering from
   `CodeExecPeak` to `ExecBounded w L` plus `Modifies (Finset.range L)`.
+* `Cslib.WordRAM.AddressSpace.Code.toFlat_execCodeDistBounded`: `1×` distributional lowering from
+  `CodeExecDist` to `ExecCodeDistBounded w L` along `embedFlat`.
 -/
 
 public section
+
+open scoped ENNReal
+open Cslib (ProbComp)
+open Cslib.Probability.PMF (bind_congr_on_support loopExit_lift_of_injOn loopExit_of_not_holds
+  toOuterMeasure_le_one tsum_map_mul tsum_mul_congr_support)
 
 namespace Cslib.WordRAM.AddressSpace
 
@@ -171,9 +183,10 @@ private theorem embedFlat_cond {rm : Fin r → Fin r'} (hrm : rm.Injective) (L :
 
 /-! ## Deterministic lowering soundness -/
 
-private structure BankShape (L W : ℕ) (x : Data Unit r) : Prop where
+private structure BankShape (L W : ℕ) (tail : ℕ → ℕ) (x : Data Unit r) : Prop where
   frontier_eq : (x.addressSpaces ()).frontier = L
   width_eq : (x.addressSpaces ()).width = W
+  tail_eq : ∀ a, L ≤ a → (x.addressSpaces ()).mem a = tail a
 
 private abbrev MetaOk (w L W : ℕ) (rLen rW : Fin r') (x₀ : WordRAM.Data r')
     (c : Code σ B r) : Prop :=
@@ -188,13 +201,13 @@ private theorem metaOk_of_subset {w L W : ℕ} {rLen rW : Fin r'} {x₀ : WordRA
 private theorem opToFlat_execBounded (hfix : σ () ≤ .readWrite .fixed)
     {rm : Fin r → Fin r'} (hrm : rm.Injective) {rLen rW : Fin r'}
     (hrLen : rLen ∉ Set.range rm) (hrW : rW ∉ Set.range rm)
-    {w L W : ℕ} {x₀ : WordRAM.Data r'} {o : Op σ B r} {x y : Data Unit r}
-    (hsh : BankShape L W x) (hm : MetaOk w L W rLen rW x₀ (.op o))
+    {w L W : ℕ} {tail : ℕ → ℕ} {x₀ : WordRAM.Data r'} {o : Op σ B r} {x y : Data Unit r}
+    (hsh : BankShape L W tail x) (hm : MetaOk w L W rLen rW x₀ (.op o))
     (heval : o.eval w x = some y) :
-    BankShape L W y ∧
+    BankShape L W tail y ∧
       ExecBounded w L (.op (opToFlat hfix rm rLen rW o))
         (embedFlat rm L x₀ x) (embedFlat rm L x₀ y) 1 := by
-  obtain ⟨⟨_, hgrow, hshrink⟩, ⟨hfr, hwd⟩⟩ := And.intro hfix hsh
+  obtain ⟨⟨_, hgrow, hshrink⟩, ⟨hfr, hwd, htl⟩⟩ := And.intro hfix hsh
   have hcopy {d : Fin r} {src : Fin r'} {v : ℕ} (hs : (embedFlat rm L x₀ x).regs src = v) :
       ExecBounded (B := B) w L (.op (.copy (rm d) src))
         (embedFlat rm L x₀ x) (embedFlat rm L x₀ (x.set d v)) 1 := by
@@ -203,23 +216,23 @@ private theorem opToFlat_execBounded (hfix : σ () ≤ .readWrite .fixed)
   match o, hm, heval with
   | .const d v, _, heval =>
     obtain ⟨hf, rfl⟩ := Data.put_eq_some.mp heval
-    exact ⟨⟨hfr, hwd⟩, embedFlat_set hrm L x₀ x d v ▸ ExecBounded.const hf⟩
+    exact ⟨⟨hfr, hwd, htl⟩, embedFlat_set hrm L x₀ x d v ▸ ExecBounded.const hf⟩
   | .copy _ s, _, heval =>
     obtain rfl := Option.some.inj heval
-    exact ⟨⟨hfr, hwd⟩, hcopy (embedFlat_regs_apply hrm s)⟩
+    exact ⟨⟨hfr, hwd, htl⟩, hcopy (embedFlat_regs_apply hrm s)⟩
   | .alu _ d args, _, heval =>
     obtain ⟨v, ha, hp⟩ := Option.bind_eq_some_iff.mp heval
     obtain ⟨hf, rfl⟩ := Data.put_eq_some.mp hp
     have hargs : (embedFlat rm L x₀ x).regs ∘ (rm ∘ args) = x.regs ∘ args :=
       funext fun k => embedFlat_regs_apply hrm (args k)
-    exact ⟨⟨hfr, hwd⟩, embedFlat_set hrm L x₀ x d v ▸ ExecBounded.alu (by rwa [hargs]) hf⟩
+    exact ⟨⟨hfr, hwd, htl⟩, embedFlat_set hrm L x₀ x d v ▸ ExecBounded.alu (by rwa [hargs]) hf⟩
   | .load d () a, _, heval =>
     obtain ⟨_, hr, hp⟩ := Option.bind_eq_some_iff.mp heval
     obtain ⟨ha, rfl⟩ := AddressSpace.read?_eq_some.mp hr
     obtain ⟨_, rfl⟩ := Data.put_eq_some.mp hp
     have haL : x.regs a < L := hsh.frontier_eq ▸ ha
     have hmemA : (embedFlat rm L x₀ x).mem (x.regs a) = _ := ite_eq_left haL
-    refine ⟨⟨hfr, hwd⟩, ?_⟩
+    refine ⟨⟨hfr, hwd, htl⟩, ?_⟩
     simpa only [opToFlat, embedFlat_regs_apply hrm, hmemA, embedFlat_set hrm] using
       ExecBounded.load (B := B) (w := w) (L := L) (d := rm d) (a := rm a)
         (x := embedFlat rm L x₀ x) (by rwa [embedFlat_regs_apply hrm])
@@ -235,7 +248,9 @@ private theorem opToFlat_execBounded (hfix : σ () ≤ .readWrite .fixed)
           Function.update_self, Function.update_apply]
         split_ifs <;> first | rfl | omega)
     refine ⟨⟨by simpa only [Data.setAddressSpace, Function.update_self] using hsh.frontier_eq,
-      by simpa only [Data.setAddressSpace, Function.update_self] using hsh.width_eq⟩, ?_⟩
+      by simpa only [Data.setAddressSpace, Function.update_self] using hsh.width_eq,
+      fun b hb => by simpa only [Data.setAddressSpace, Function.update_self,
+        Function.update_of_ne (Nat.ne_of_gt (haL.trans_le hb))] using hsh.tail_eq b hb⟩, ?_⟩
     simpa only [opToFlat, embedFlat_regs_apply hrm, hwr] using
       ExecBounded.store (B := B) (w := w) (L := L) (a := rm a) (s := rm s)
         (x := embedFlat rm L x₀ x) (by rwa [embedFlat_regs_apply hrm])
@@ -243,21 +258,21 @@ private theorem opToFlat_execBounded (hfix : σ () ≤ .readWrite .fixed)
   | .shrink () ht, _, _ => exact nomatch hshrink ht
   | .addressSpaceLen d (), hm, heval =>
     obtain ⟨hf, rfl⟩ := Data.put_eq_some.mp heval
-    exact ⟨⟨hfr, hwd⟩, hcopy ((embedFlat_regs_of_notMem hrLen).trans
+    exact ⟨⟨hfr, hwd, htl⟩, hcopy ((embedFlat_regs_of_notMem hrLen).trans
       ((hm.1 d List.mem_cons_self (hsh.frontier_eq ▸ hf)).trans hsh.frontier_eq.symm))⟩
   | .addressSpaceWidth d (), hm, heval =>
     obtain ⟨hf, rfl⟩ := Data.put_eq_some.mp heval
-    exact ⟨⟨hfr, hwd⟩, hcopy ((embedFlat_regs_of_notMem hrW).trans
+    exact ⟨⟨hfr, hwd, htl⟩, hcopy ((embedFlat_regs_of_notMem hrW).trans
       ((hm.2 d List.mem_cons_self (hsh.width_eq ▸ hf)).trans hsh.width_eq.symm))⟩
 
 private theorem toFlat_execBounded_shape (hfix : σ () ≤ .readWrite .fixed)
     {rm : Fin r → Fin r'} (hrm : rm.Injective) {rLen rW : Fin r'}
     (hrLen : rLen ∉ Set.range rm) (hrW : rW ∉ Set.range rm)
-    {w L W T : ℕ} {c : Code σ B r} {x : Data Unit r} {x₀ : WordRAM.Data r'}
+    {w L W T : ℕ} {tail : ℕ → ℕ} {c : Code σ B r} {x : Data Unit r} {x₀ : WordRAM.Data r'}
     {post : Data Unit r → (Unit → ℕ) → Prop}
-    (hsh : BankShape L W x) (hm : MetaOk w L W rLen rW x₀ c)
+    (hsh : BankShape L W tail x) (hm : MetaOk w L W rLen rW x₀ c)
     (h : CodeExecPeak w c x post T) :
-    ∃ y peak, post y peak ∧ BankShape L W y ∧
+    ∃ y peak, post y peak ∧ BankShape L W tail y ∧
       ExecBounded w L (c.toFlat hfix rm rLen rW)
         (embedFlat rm L x₀ x) (embedFlat rm L x₀ y) T := by
   induction h with
@@ -315,8 +330,140 @@ theorem Code.toFlat_execBounded (hfix : σ () ≤ .readWrite .fixed)
       ExecBounded w L (c.toFlat hfix rm rLen rW) x₀ (embedFlat rm L x₀ y) T ∧
       Modifies (Finset.range L) x₀.mem (embedFlat rm L x₀ y).mem := by
   obtain ⟨y, peak, hp, _, hex⟩ :=
-    toFlat_execBounded_shape hfix hrm hrLen hrW ⟨hfr, rfl⟩ ⟨hLen, hW⟩ h
+    toFlat_execBounded_shape hfix hrm hrLen hrW ⟨hfr, rfl, fun _ _ => rfl⟩ ⟨hLen, hW⟩ h
   exact ⟨y, peak, hp, by rwa [embedFlat_eq_of_agree hrm hregs hmem] at hex, embedFlat_modifies⟩
+
+/-! ## Distributional lowering soundness -/
+
+private def unembedFlat (rm : Fin r → Fin r') (L W : ℕ) (tail : ℕ → ℕ)
+    (u : WordRAM.Data r') : Data Unit r :=
+  ⟨u.regs ∘ rm, fun () => ⟨W, L, fun a => if a < L then u.mem a else tail a⟩⟩
+
+private theorem unembedFlat_embedFlat {rm : Fin r → Fin r'} (hrm : rm.Injective)
+    {L W : ℕ} {tail : ℕ → ℕ} {x₀ : WordRAM.Data r'} {x : Data Unit r}
+    (hsh : BankShape L W tail x) :
+    unembedFlat rm L W tail (embedFlat rm L x₀ x) = x :=
+  Data.ext (funext fun i => hrm.extend_apply _ _ i)
+    (funext fun () => AddressSpace.ext hsh.width_eq.symm hsh.frontier_eq.symm
+      (funext fun a => if ha : a < L then (ite_eq_left ha).trans (ite_eq_left ha)
+        else (ite_eq_right ha).trans (hsh.tail_eq a (Nat.le_of_not_lt ha)).symm))
+
+private theorem lift_bind_flat {rm : Fin r → Fin r'} (hrm : rm.Injective)
+    {w L W : ℕ} {tail : ℕ → ℕ} {x₀ : WordRAM.Data r'} {c₂ : WordRAM.Code B r'}
+    {μ₁ : PMF (Data Unit r)} {μ₂ : Data Unit r → PMF (Data Unit r)} {T₂ : Data Unit r → ℝ≥0∞}
+    (hsh₁ : ∀ y ∈ μ₁.support, BankShape L W tail y)
+    (hstep : ∀ y ∈ μ₁.support,
+      ExecCodeDistBounded w L c₂ (embedFlat rm L x₀ y) ((μ₂ y).map (embedFlat rm L x₀)) (T₂ y) ∧
+        ∀ z ∈ (μ₂ y).support, BankShape L W tail z) :
+    ∃ (ν₂ : WordRAM.Data r' → PMF (WordRAM.Data r')) (T₂' : WordRAM.Data r' → ℝ≥0∞),
+      (∀ u ∈ (μ₁.map (embedFlat rm L x₀)).support, ExecCodeDistBounded w L c₂ u (ν₂ u) (T₂' u)) ∧
+      (μ₁.map (embedFlat rm L x₀)).bind ν₂ = (μ₁.bind μ₂).map (embedFlat rm L x₀) ∧
+      (∑' u, (μ₁.map (embedFlat rm L x₀)) u * T₂' u) = (∑' y, μ₁ y * T₂ y) ∧
+      ∀ z ∈ (μ₁.bind μ₂).support, BankShape L W tail z := by
+  let dec := unembedFlat rm L W tail
+  refine ⟨fun u => (μ₂ (dec u)).map (embedFlat rm L x₀), fun u => T₂ (dec u),
+    ?_, ?_, ?_, fun z hz => ?_⟩
+  · intro _ hu
+    obtain ⟨y, hy, rfl⟩ := (PMF.mem_support_map_iff ..).mp hu
+    simpa only [dec, unembedFlat_embedFlat hrm (hsh₁ y hy)] using (hstep y hy).1
+  · rw [PMF.bind_map, PMF.map_bind]
+    exact bind_congr_on_support _ _ _ fun y hy => by
+      simp only [Function.comp_apply, dec, unembedFlat_embedFlat hrm (hsh₁ y hy)]
+  · rw [tsum_map_mul]
+    exact tsum_mul_congr_support _ fun y hy => by
+      simp only [dec, unembedFlat_embedFlat hrm (hsh₁ y hy)]
+  · obtain ⟨y, hy, hzy⟩ := (PMF.mem_support_bind_iff ..).mp hz
+    exact (hstep y hy).2 z hzy
+
+private theorem toFlat_execCodeDistBounded_shape (hfix : σ () ≤ .readWrite .fixed)
+    {rm : Fin r → Fin r'} (hrm : rm.Injective) {rLen rW : Fin r'}
+    (hrLen : rLen ∉ Set.range rm) (hrW : rW ∉ Set.range rm)
+    {w L W : ℕ} {tail : ℕ → ℕ} {c : Code σ B r} {x : Data Unit r} {x₀ : WordRAM.Data r'}
+    {peakBound : Unit → ℕ} {T : ℝ≥0∞} {μ : PMF (Data Unit r)}
+    (hsh : BankShape L W tail x) (hm : MetaOk w L W rLen rW x₀ c)
+    (h : CodeExecDist w c x peakBound T μ) :
+    ExecCodeDistBounded w L (c.toFlat hfix rm rLen rW)
+        (embedFlat rm L x₀ x) (μ.map (embedFlat rm L x₀)) T ∧
+      ∀ z ∈ μ.support, BankShape L W tail z := by
+  have hcond {cd u} := embedFlat_cond hrm L x₀ cd u
+  induction h with
+  | of_codeExecPeak hp =>
+    obtain ⟨y₀, _, ⟨hy₀, _⟩, hsh', hex⟩ := toFlat_execBounded_shape hfix hrm hrLen hrW hsh hm hp
+    subst y₀
+    exact ⟨(ExecCodeDistBounded.of_execBounded hex).congr_dist (PMF.pure_map ..).symm le_rfl,
+      fun _ hz => (PMF.mem_support_pure_iff _ _).mp hz ▸ hsh'⟩
+  | @rand dst src u _ _ hfit =>
+    have hsrc : (embedFlat rm L x₀ u).regs (rm src) = u.regs src := embedFlat_regs_apply hrm src
+    have hr := ExecRandBounded.rand (B := B) (w := w) (L := L) (dst := rm dst) (src := rm src)
+      (x := embedFlat rm L x₀ u) (by rwa [hsrc])
+    rw [hsrc] at hr
+    refine ⟨(ExecCodeDistBounded.of_execRandBounded hr).congr_dist ?_ (le_of_eq ?_),
+      fun _ hz => ((PMF.mem_support_map_iff ..).mp hz).elim fun _ ⟨_, heq⟩ =>
+        heq ▸ ⟨hsh.frontier_eq, hsh.width_eq, hsh.tail_eq⟩⟩
+    · simp only [bind_pure_comp, Functor.map_map, ProbComp.eval_map, PMF.map_comp,
+        Function.comp_def, embedFlat_set hrm]
+    · simp only [bind_pure_comp, ProbComp.expect_map, ProbComp.expect_const, Nat.cast_one]
+  | mono _ hT ih => exact ⟨(ih hsh hm).1.mono hT, (ih hsh hm).2⟩
+  | seq _ _ ih₁ ih₂ =>
+    obtain ⟨he₁, hs₁⟩ := ih₁ hsh (metaOk_of_subset (fun _ => List.mem_append_left _) hm)
+    obtain ⟨_, _, hc₂, hd₂, ht₂, hs₂⟩ := lift_bind_flat hrm hs₁ fun y hy =>
+      ih₂ y hy (hs₁ y hy) (metaOk_of_subset (fun _ => List.mem_append_right _) hm)
+    exact ⟨(he₁.seq hc₂).congr_dist hd₂ (le_of_eq (by rw [ht₂])), hs₂⟩
+  | branch_pos hc _ ih =>
+    obtain ⟨he, hs⟩ := ih hsh (metaOk_of_subset (fun _ => List.mem_append_left _) hm)
+    exact ⟨he.branch_pos (hcond.mpr hc), hs⟩
+  | branch_neg hc _ ih =>
+    obtain ⟨he, hs⟩ := ih hsh (metaOk_of_subset (fun _ => List.mem_append_right _) hm)
+    exact ⟨he.branch_neg (mt hcond.mp hc), hs⟩
+  | loop_iter hc _ _ ihb ihl | loopUntil_iter hc _ _ ihb ihl =>
+    obtain ⟨heb, hsb⟩ := ihb hsh hm
+    obtain ⟨_, _, hcl, hdl, htl, hsl⟩ := lift_bind_flat hrm hsb fun y hy => ihl y hy (hsb y hy) hm
+    first
+    | exact ⟨(heb.loop_iter (hcond.mpr hc) hcl).congr_dist hdl (le_of_eq (by rw [htl])), hsl⟩
+    | exact ⟨(heb.loopUntil_iter (mt hcond.mp hc) hcl).congr_dist hdl (le_of_eq (by rw [htl])), hsl⟩
+  | @loop_geometric cd body _ I Q _ _ _ _ u hp_pos _ hB hinv hp_exit _ hu ihb =>
+    rcases hu with ⟨hcu, hIu⟩ | ⟨hncu, _⟩
+    · have hp_top := ne_of_lt (lt_of_le_of_lt
+        ((hp_exit u hIu hcu).trans (toOuterMeasure_le_one _ _)) ENNReal.one_lt_top)
+      obtain ⟨I', Q', _, _, hb', hT', hinv', hp', hxt, hmap, hs⟩ := loopExit_lift_of_injOn
+        (cond := fun v : Data Unit r => cd.Holds ⟨v.regs, fun _ => 0⟩)
+        (cond' := (cd.rename rm).Holds)
+        (Body := ExecCodeDistBounded w L (body.toFlat hfix rm rLen rW))
+        (embedFlat rm L x₀) (BankShape L W tail) I Q
+        (fun _ ha _ hb hab => (unembedFlat_embedFlat hrm ha).symm.trans
+          ((congrArg (unembedFlat rm L W tail) hab).trans (unembedFlat_embedFlat hrm hb)))
+        (fun _ _ => hcond) hp_pos
+        (fun z hI hc hz => (ihb z hI hc hz hm).1) (fun z hI hc _ => hinv z hI hc)
+        (fun z hI hc hz => (ihb z hI hc hz hm).2) (fun z hI hc _ => hp_exit z hI hc)
+        (Or.inl ⟨hcu, hIu⟩) hsh
+      exact ⟨(ExecCodeDistBounded.loop_geometric I' Q' hp_pos hp_top hb'
+        (fun v hI hc => (hT' v hI hc).elim fun z ⟨hIz, hcz, _, heq⟩ =>
+          heq.trans_le (hB z hIz hcz)) hinv' hp' hxt).congr_dist hmap le_rfl, hs⟩
+    · rw [loopExit_of_not_holds (cond := fun v : Data Unit r => cd.Holds ⟨v.regs, fun _ => 0⟩) hncu]
+      exact ⟨(ExecCodeDistBounded.loop_exit (mt hcond.mp hncu)).congr_dist
+        (PMF.pure_map ..).symm le_add_self, fun _ hz => (PMF.mem_support_pure_iff _ _).mp hz ▸ hsh⟩
+
+/-- **Zero-overhead distributional lowering.** If `c` executes distributionally on a single fixed
+port of frontier `L` within `T` expected steps, `c.toFlat hfix rm rLen rW` executes on any agreeing
+flat state `x₀` within the same `T` expected steps with every memory access strictly below `L` and
+exit distribution `μ.map (embedFlat rm L x₀)`. Every state in the output support preserves `x₀.mem`
+outside `Finset.range L` by `embedFlat`. -/
+theorem Code.toFlat_execCodeDistBounded (hfix : σ () ≤ .readWrite .fixed)
+    {rm : Fin r → Fin r'} (hrm : rm.Injective) {rLen rW : Fin r'}
+    (hrLen : rLen ∉ Set.range rm) (hrW : rW ∉ Set.range rm)
+    {w L : ℕ} {c : Code σ B r} {x : Data Unit r} {x₀ : WordRAM.Data r'}
+    {peakBound : Unit → ℕ} {T : ℝ≥0∞} {μ : PMF (Data Unit r)}
+    (hfr : (x.addressSpaces ()).frontier = L)
+    (hregs : ∀ i, x₀.regs (rm i) = x.regs i)
+    (hmem : ∀ a < L, x₀.mem a = (x.addressSpaces ()).mem a)
+    (hLen : ∀ d, Atom.op (.addressSpaceLen d ()) ∈ c.ops → Fits w L → x₀.regs rLen = L)
+    (hW : ∀ d, Atom.op (.addressSpaceWidth d ()) ∈ c.ops →
+      Fits w (x.addressSpaces ()).width → x₀.regs rW = (x.addressSpaces ()).width)
+    (h : CodeExecDist w c x peakBound T μ) :
+    ExecCodeDistBounded w L (c.toFlat hfix rm rLen rW) x₀ (μ.map (embedFlat rm L x₀)) T := by
+  have hex := (toFlat_execCodeDistBounded_shape hfix hrm hrLen hrW
+    ⟨hfr, rfl, fun _ _ => rfl⟩ ⟨hLen, hW⟩ h).1
+  rwa [embedFlat_eq_of_agree hrm hregs hmem] at hex
 
 /-! ## Boundary witnesses -/
 
@@ -380,6 +527,35 @@ private example :
     (fun _ hm _ => absurd hm List.not_mem_nil) (fun _ hm _ => absurd hm List.not_mem_nil)
     (CodeExecPeak.skip (post := fun _ _ => True) trivial)
   exact ⟨embedFlat Fin.elim0 0 x₀ y, hex, embedFlat_regs_of_notMem hne⟩
+
+-- Immediate-exit `CodeExecDist.loop_geometric` with `p_exit = ⊤` lowers cleanly despite
+-- `ExecCodeDistBounded.loop_geometric` requiring `p_exit ≠ ⊤`.
+private example :
+    let c : Code exFlatSig .exact 1 := .loop (.lt 0 0) .skip
+    let flat := c.toFlat le_rfl Fin.castSucc (Fin.last 1) (Fin.last 1)
+    let x₀ : WordRAM.Data 2 := ⟨fun _ => 0, fun _ => 0⟩
+    ExecCodeDistBounded 0 0 flat x₀ (PMF.pure x₀) 2 := by
+  intro c flat x₀
+  let x : Data Unit 1 := ⟨fun _ => 0, fun () => AddressSpace.empty 0⟩
+  have hnc : ¬(Cond.lt (0 : Fin 1) 0).Holds ⟨x.regs, fun _ => 0⟩ := Nat.lt_irrefl 0
+  have hcode := CodeExecDist.loop_geometric (σ := exFlatSig) (B := .exact) (w := 0)
+    (cond := .lt 0 0) (body := .skip) (peakBound := fun _ => 0)
+    (fun _ => False) (fun _ => True) (μ_body := PMF.pure) (T_body := fun _ => 0)
+    (B_body := 0) (p_exit := ⊤) (x := x)
+    (zero_lt_one.trans ENNReal.one_lt_top)
+    (fun _ h => h.elim) (fun _ h => h.elim) (fun _ h => h.elim) (fun _ h => h.elim)
+    (fun _ () => le_rfl) (Or.inr ⟨hnc, trivial⟩)
+  have hne : Fin.last 1 ∉ Set.range (Fin.castSucc : Fin 1 → Fin 2) :=
+    fun ⟨i, hi⟩ => Fin.castSucc_ne_last i hi
+  have hflat := Code.toFlat_execCodeDistBounded (L := 0) (x₀ := x₀) le_rfl
+    (Fin.castSucc_injective 1) hne hne rfl (fun _ => rfl)
+    (fun _ h => absurd h (Nat.not_lt_zero _)) (fun _ _ _ => rfl) (fun _ _ _ => rfl) hcode
+  refine hflat.congr_dist ?_ (le_of_eq (by
+    rw [ENNReal.div_eq_zero_iff.mpr (Or.inr rfl), zero_add]))
+  rw [loopExit_of_not_holds (cond := fun u : Data Unit 1 =>
+      (Cond.lt (0 : Fin 1) 0).Holds ⟨u.regs, fun _ => 0⟩) hnc,
+    PMF.pure_map, embedFlat_eq_of_agree (L := 0) (x₀ := x₀) (x := x)
+      (Fin.castSucc_injective 1) (fun _ => rfl) (fun _ h => absurd h (Nat.not_lt_zero _))]
 
 end Examples
 

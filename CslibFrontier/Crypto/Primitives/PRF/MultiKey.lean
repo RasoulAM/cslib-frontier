@@ -13,6 +13,7 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Languages.Probabilistic.Memoize
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
@@ -149,15 +150,9 @@ theorem isQueryBounded_multiKeyReduction_of_channel [Fintype Key] [Nonempty Key]
 makes at most one query, and private samples make none. -/
 theorem isQueryBounded_multiKeyReduction [Fintype Key] [Nonempty Key] [DecidableEq D] [Fintype R]
     [Nonempty R] (F : Key → D → R) (j : ℕ) {A : MultiKeyAdversary t D R} {Q : ℕ}
-    (hQ : A.IsQueryBounded Q) : (multiKeyReduction F j A).IsQueryBounded Q := by
-  refine ProbOracleComp.isCostBounded_sample_bind fun keys =>
-    ProbOracleComp.IsCostBounded.run_interpret_map_fst (fun ⟨i, x⟩ cache => ?_) hQ []
-  simp only [StateT.run, multiKeyHandler]
-  split_ifs
-  · exact (ProbOracleComp.IsQueryBounded.sample _).mono (Nat.zero_le 1)
-  · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-      (ProbOracleComp.IsQueryBounded.query (spec := fun _ : D => R) x)
-  · exact OracleComp.IsCostBounded.pure _ 1
+    (hQ : A.IsQueryBounded Q) : (multiKeyReduction F j A).IsQueryBounded Q :=
+  isQueryBounded_multiKeyReduction_of_channel F j
+    (ProbOracleComp.IsQueryBoundedBy.of_isQueryBounded (tag := fun q : Fin t × D => q.1.val) hQ j)
 
 /-! ### Correctness of the hybrid reductions -/
 

@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Distributed.ChandyLamport.Snapshot
 public import Cslib.Foundations.Semantics.LTS.OmegaExecution
 public import Mathlib.Logic.Relation
 import CslibFrontier.Computability.Distributed.AsyncNet
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
+import CslibFrontier.Foundations.Semantics.LTS.Temporal
 import Mathlib.Data.Fintype.Prod
 
 /-!
@@ -183,47 +185,39 @@ private lemma chan_step_eq_append [DecidableEq P] [DecidableRel sys.graph.Adj]
     exact ⟨if q = e.actor then (outgoingTo e.sent p).map WireMsg.app else [],
       by simp [stepSnap, applyApp_chan, hiff]⟩
 
-/-- Under channel fairness, a non-empty channel is eventually delivered from, and until then it
-only grows at the back. -/
-private lemma exists_delivery_prefix [DecidableEq P] [DecidableRel sys.graph.Adj]
-    {ss : ωSequence (SnapGlobalState P S M)} {xs : ωSequence (SnapEvent P S M)}
-    (hexec : sys.snapLts.OmegaExecution ss xs) (hfair : FairChannels ss xs)
-    {q p : P} {k : ℕ} (hne : (ss k).chan q p ≠ []) :
-    ∃ j extra, k ≤ j ∧ (xs j).deliversOn q p ∧ (ss j).chan q p = (ss k).chan q p ++ extra := by
-  have hex := hfair q p k hne
-  obtain ⟨hkj, hj⟩ := Nat.find_spec hex
-  obtain ⟨extra, hextra⟩ := omega_persist_of_not_serves
-    (Q := fun S => ∃ extra, S.chan q p = (ss k).chan q p ++ extra) (Done := (·.deliversOn q p))
-    (fun htr ⟨e₁, he₁⟩ hnd => let ⟨e₂, he₂⟩ := sys.chan_step_eq_append (q := q) (p := p) htr
-      ⟨e₁ ++ e₂, by simp_all [List.append_assoc]⟩)
-    hexec hkj ⟨[], by simp⟩ fun _ hki hi hdel => Nat.find_min hex hi ⟨hki, hdel⟩
-  exact ⟨_, extra, hkj, hj, hextra⟩
-
 private lemma marker_eventually_delivered [DecidableEq P] [DecidableRel sys.graph.Adj]
     {ss : ωSequence (SnapGlobalState P S M)} {xs : ωSequence (SnapEvent P S M)}
     (hexec : sys.snapLts.OmegaExecution ss xs) (hfair : FairChannels ss xs)
     {q p : P} (pre suf : List (WireMsg M)) (k : ℕ)
     (hch : (ss k).chan q p = pre ++ .marker :: suf) :
     ∃ j, k ≤ j ∧ ((ss j).proc p).snapState.isSome = true ∧
-      (((ss j).proc p).chanRec q).isDone = true := by
-  induction pre generalizing k suf with
-  | nil =>
-    obtain ⟨j, ex, hkj, hdel, hex⟩ :=
-      sys.exists_delivery_prefix hexec hfair (q := q) (p := p) (k := k) (by simp [hch])
-    obtain ⟨hen, hstep⟩ := hexec j
-    rcases hxj : xs j with ⟨_ | ⟨u, v, _, _, _⟩⟩ | _ | ⟨u, v⟩ | _ <;>
-      simp only [hxj, SnapEvent.deliversOn] at hdel hen hstep
-    · simp [EnabledSnap, hex, hch, hdel.1, hdel.2] at hen
-    · rcases hdel with ⟨rfl, rfl⟩
-      exact ⟨j + 1, by omega, by
-        cases h : ((ss j).proc v).snapState <;>
-          simp [hstep, stepSnap, applyRecvMarker, h, ChannelRec.isDone]⟩
-  | cons _ _ ih =>
-    obtain ⟨j, ex₁, hkj, hdel, hex₁⟩ :=
-      sys.exists_delivery_prefix hexec hfair (q := q) (p := p) (k := k) (by simp [hch])
-    obtain ⟨ex₂, hex₂⟩ := sys.chan_step_eq_append (q := q) (p := p) (hexec j)
-    obtain ⟨j', _, hjs, hjd⟩ := ih (suf ++ ex₁ ++ ex₂) (j + 1) (by simp_all)
-    exact ⟨j', by omega, hjs, hjd⟩
+      (((ss j).proc p).chanRec q).isDone = true :=
+  ωSequence.leadsTo_wf Nat.lt_wfRel.wf
+    (fun n => {S | ∃ pr sf, pr.length = n ∧ S.chan q p = pr ++ .marker :: sf})
+    {S | (S.proc p).snapState.isSome = true ∧ ((S.proc p).chanRec q).isDone = true}
+    (fun n => hexec.leadsTo_wf1 (·.deliversOn q p)
+      (fun _ _ _ ⟨pr, sf, hlen, hc⟩ _ hnd htr => by
+        obtain ⟨ex, hex⟩ := sys.chan_step_eq_append (q := q) (p := p) htr
+        exact .inl ⟨pr, sf ++ ex, hlen, by simp [hex, hnd, hc, List.append_assoc]⟩)
+      (fun S₁ a _ ⟨pr, sf, hlen, hc⟩ _ hdel htr => by
+        cases pr with
+        | nil =>
+          obtain ⟨hen, hstep⟩ := htr
+          rcases a with ⟨_ | ⟨u, v, _, _, _⟩⟩ | _ | ⟨u, v⟩ | _ <;>
+            simp only [SnapEvent.deliversOn] at hdel
+          · simp [EnabledSnap, hc, hdel.1, hdel.2] at hen
+          · rcases hdel with ⟨rfl, rfl⟩
+            exact .inl (by
+              cases h : (S₁.proc v).snapState <;>
+                simp [hstep, stepSnap, applyRecvMarker, h, ChannelRec.isDone])
+        | cons _ pr' =>
+          obtain ⟨ex, hex⟩ := sys.chan_step_eq_append (q := q) (p := p) htr
+          exact .inr ⟨pr'.length, show pr'.length < n by simp [← hlen], pr', sf ++ ex, rfl,
+            by simp [hex, hdel, hc, List.append_assoc]⟩)
+      (fun m hall => by
+        obtain ⟨_, _, _, hc⟩ := (hall m le_rfl).1
+        exact hfair q p m (by simp [hc])))
+    k ⟨pre.length, pre, suf, rfl, hch⟩
 
 private lemma edge_propagation [DecidableEq P] [DecidableRel sys.graph.Adj]
     {ss : ωSequence (SnapGlobalState P S M)} {xs : ωSequence (SnapEvent P S M)}

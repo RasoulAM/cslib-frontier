@@ -9,11 +9,13 @@ module
 
 public import CslibFrontier.Crypto.Computational.BulletproofIPA.Security
 import CslibFrontier.Crypto.Computational.BulletproofIPA.ForkCommon
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security and Tightness Bounds for Bulletproofs IPA
@@ -774,24 +776,13 @@ triggers successful 4-fork extraction (`ipaTreeExtractSuccGame` succeeds with pr
 theorem ipaTreeExtractSuccGame_eq_zero_of_order_le_seven (setup : ℕ → PMF F.Desc)
     (P : F.IPARound1Prover) (n : ℕ) (h7 : ∀ d ∈ (setup n).support, F.order d ≤ 7) :
     Game.succProbability (F.ipaTreeExtractSuccGame setup P n) = 0 := by
-  classical
-  refine ENNReal.coe_inj.mp ((Game.coe_succProbability_ennreal _).trans ?_)
-  simp only [ipaTreeExtractSuccGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-    PMF.bind_apply, ENNReal.coe_zero, tsum_eq_zero_iff]
-  intro d
-  by_cases hd : d ∈ (setup n).support
-  · refine mul_eq_zero_of_right _ (tsum_eq_zero_iff.mpr fun gw => ?_)
-    refine mul_eq_zero_of_right _ (tsum_eq_zero_iff.mpr fun res => ?_)
-    by_cases hres : res ∈ (ProbComp.eval (F.ipaTreeExtract P n (d, gw))).support
-    · refine mul_eq_zero_of_right _ ?_
-      cases res with
-      | none => simp [PMF.pure_apply]
-      | some out =>
-        exfalso
-        obtain ⟨x, hx⟩ := F.exists_four_distinct_sq_of_mem_support_ipaTreeExtract P n d gw hres
-        exact four_distinct_sq_false_of_prime_le_seven (F.prime_order d) (h7 d hd) x hx
-    · exact mul_eq_zero_of_left ((PMF.apply_eq_zero_iff _ _).mpr hres) _
-  · exact mul_eq_zero_of_left ((PMF.apply_eq_zero_iff (setup n) d).mpr hd) _
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [ipaTreeExtractSuccGame] with ⟨d, hd, gw, _, res, hres, rfl⟩
+  cases res with
+  | none => simp
+  | some _ =>
+    obtain ⟨x, hx⟩ := F.exists_four_distinct_sq_of_mem_support_ipaTreeExtract P n d gw hres
+    exact (four_distinct_sq_false_of_prime_le_seven (F.prime_order d) (h7 d hd) x hx).elim
 
 end Cslib.Crypto.PrimeOrderGroupFamily
 

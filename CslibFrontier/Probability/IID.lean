@@ -54,6 +54,8 @@ bounds.
 * `Cslib.Probability.PMF.iid_map`, `Cslib.Probability.PMF.iid_bind_update`,
   `Cslib.Probability.PMF.iid_eq_pi`, `Cslib.Probability.PMF.iid_uniformOfFintype`: images,
   coordinate resampling, finite products, and uniform tuples.
+* `Cslib.Probability.PMF.iid_map_tail`, `Cslib.Probability.PMF.iid_map_init`: dropping the first
+  or the last draw leaves independent draws.
 * `Cslib.Probability.PMF.bind_uniformOfFintype_fin_three`,
   `Cslib.Probability.PMF.bind_uniformOfFintype_fin_four`: a uniform triple or quadruple is three
   or four independent uniform draws.
@@ -185,6 +187,28 @@ theorem iid_bind_update (μ : PMF α) {k : ℕ} (j : Fin k) :
       congr 1 with a
       conv_rhs => rw [← ih j']
       simp only [PMF.map_bind, PMF.pure_map, Fin.cons_update]
+
+/-- Forgetting the first of `k + 1` independent draws leaves `k` independent draws. -/
+theorem iid_map_tail (μ : PMF α) (k : ℕ) : (iid μ (k + 1)).map Fin.tail = iid μ k := by
+  simp only [iid, monad_bind_eq_bind, PMF.map_bind, PMF.map_comp, Function.comp_def,
+    Fin.tail_cons]
+  exact (congrArg _ (funext fun _ => PMF.map_id _)).trans (PMF.bind_const _ _)
+
+/-- Forgetting the last of `k + 1` independent draws leaves `k` independent draws. -/
+theorem iid_map_init (μ : PMF α) (k : ℕ) : (iid μ (k + 1)).map Fin.init = iid μ k := by
+  induction k with
+  | zero =>
+    rw [show (Fin.init : (Fin (0 + 1) → α) → Fin 0 → α) = Function.const _ Fin.elim0 from
+      funext fun _ => Subsingleton.elim _ _, PMF.map_const]
+    rfl
+  | succ k ih =>
+    have h : ∀ a : α, Fin.init ∘ @Fin.cons (k + 1) (fun _ => α) a =
+        @Fin.cons k (fun _ => α) a ∘ Fin.init := fun a => by
+      funext x i
+      cases i using Fin.cases <;> simp [Fin.init]
+    rw [iid, monad_bind_eq_bind, PMF.map_bind]
+    refine congrArg μ.bind (funext fun a => ?_)
+    rw [PMF.map_comp, h, ← PMF.map_comp, ih]
 
 /-- On a finite type, independent draws from a family `μ` form the product distribution
 `pi μ`. -/

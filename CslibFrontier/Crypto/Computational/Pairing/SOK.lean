@@ -41,10 +41,15 @@ to `PairingGroupFamily.DecisionBDH` (`DecisionBDH.sokKeyExchangeProb_eavSecure`)
 ## Scope and source status
 
 * `DecisionBDH.sokKeyExchangeProb_eavSecure` establishes passive single-session eavesdropper
-  indistinguishability (`KeyExchange.EavSecureForTarget`, nonzero target-group keys `sokIdealKey`
-  on `P.GT`, comparable to [BonehShoup2023], §10.1, p. 400; whereas [KatzLindell2020],
-  Section 11.3, Definition 11.1, p. 392, locator not verified, pending #5657, defines uniform
-  `n`-bit string keys `KeyExchange.EavSecureBits`).
+  real-or-random key indistinguishability (`KeyExchange.EavSecureForTarget`, nonzero target-group
+  keys `sokIdealKey` on `P.GT`). By contrast, [BonehShoup2023], Section 10.1 (printed
+  pp. 399–400 / PDF pp. 415–416), defines only key-recovery security in Attack Game 10.1 and
+  Definition 10.1 (printed p. 400 / PDF p. 416; formalized as `KeyExchange.AnonKESecure` in
+  `CslibFrontier/Crypto/Computational/KeyExchange/KeyGuessing.lean`), and the paragraph
+  immediately following Definition 10.1 explicitly contrasts key-recovery with real-or-random
+  session-key indistinguishability while deferring the latter to Chapter 21; compare
+  [KatzLindell2020], Section 11.3, Definition 11.1, p. 392 (locator not verified, pending #5657),
+  which defines uniform `n`-bit string keys `KeyExchange.EavSecureBits`.
 * Restricting `α, β, γ, δ` to `(ZMod q)ˣ` (excluding `0`) is a library-hardening choice relative to
   `DecisionBDH`'s `ZMod q` sampling. At `q = 2`, `(ZMod 2)ˣ = {1}` makes `sokIdealKey`
   deterministic `{gT}` (advantage `0`, while `DecisionBDH` rules out non-negligible `q = 2` mass
@@ -52,11 +57,11 @@ to `PairingGroupFamily.DecisionBDH` (`DecisionBDH.sokKeyExchangeProb_eavSecure`)
 * Adaptive multi-party ID-NIKE adversaries with private-key `Extract` queries for corrupted
   identities, `Reveal` session-key queries, and programmable random-oracle modeling of `H₀, H₁`
   remain out of scope and tracked in #5739 and #4894.
-* `[BonehShoup2023]` Section 15.6.3.2 (Attack Game 15.8 & Definition 15.12, pp. 649–650) and
-  Chapter 15 Exercises (Exercise 15.20, printed p. 679 / PDF p. 695) follow locally checked sources;
-  `[KatzLindell2020]` Chapter 11 is not locally audited (pending #5657), and
-  `[SakaiOhgishiKasahara2000]` is cited for scheme attribution only without locally verified SCIS
-  2000 section, theorem, or page locators.
+* `[BonehShoup2023]` Section 10.1 (printed pp. 399–400 / PDF pp. 415–416), Section 15.6.3.2
+  (Attack Game 15.8 & Definition 15.12, pp. 649–650), and Chapter 15 Exercises (Exercise 15.20,
+  printed p. 679 / PDF p. 695) follow locally checked sources; `[KatzLindell2020]` Chapter 11 is
+  not locally audited (pending #5657), and `[SakaiOhgishiKasahara2000]` is cited for scheme
+  attribution only without locally verified SCIS 2000 section, theorem, or page locators.
 
 ## Main definitions
 
@@ -94,8 +99,9 @@ to `PairingGroupFamily.DecisionBDH` (`DecisionBDH.sokKeyExchangeProb_eavSecure`)
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*,
-  Version 0.6][BonehShoup2023], Section 15.6.3.2 (Attack Game 15.8 & Definition 15.12,
-  pp. 649–650) and Chapter 15 Exercises (Exercise 15.20, printed p. 679 / PDF p. 695).
+  Version 0.6][BonehShoup2023], Section 10.1 (printed pp. 399–400 / PDF pp. 415–416),
+  Section 15.6.3.2 (Attack Game 15.8 & Definition 15.12, pp. 649–650), and Chapter 15 Exercises
+  (Exercise 15.20, printed p. 679 / PDF p. 695).
 * [J. Katz, Y. Lindell, *Introduction to Modern Cryptography*, 3rd ed.][KatzLindell2020],
   Section 11.3 (Definition 11.1, p. 392; locator not verified, pending #5657).
 * [R. Sakai, K. Ohgishi, M. Kasahara, *Cryptosystems Based on Pairing*,

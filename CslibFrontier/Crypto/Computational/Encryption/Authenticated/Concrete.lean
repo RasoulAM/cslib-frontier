@@ -13,11 +13,11 @@ public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Computability.Probabilistic.LinearHash
 import CslibFrontier.Crypto.Computational.FlipHeadBit
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Probability.Guessing.UniformList
 import CslibFrontier.Probability.HashFamily.UniformOffset
 import CslibFrontier.Probability.PMF.Bind
@@ -596,29 +596,27 @@ def tagGuessCCAAdv (tagLen qd : ℕ → ℕ) : CCAAdversary :=
       return acc || (reply == encSilentOption encBits
         (some (flipHeadBit (List.replicate n true))))) false
 
+private def tagGuessExec (c' target : List Bool) :
+    Game.AttackExec (List Bool) (fun _ : Bool × List Bool => List Bool) Bool :=
+  ⟨false, fun tag acc => ProbOracleComp.query (true, c' ++ tag) >>= fun reply =>
+    pure (acc || (reply == encSilentOption encBits (some target)))⟩
+
 /-- `tagGuessCCAAdv tagLen qd` satisfies `AEWithinQueries n (1, qd n)` for every `n`. -/
 theorem aeWithinQueries_tagGuessCCAAdv (tagLen qd : ℕ → ℕ) (n : ℕ) :
     AEWithinQueries n (1, qd n) (tagGuessCCAAdv tagLen qd) := by
-  unfold tagGuessCCAAdv
-  have hfold (w : Bool → ℕ) (c' : List Bool) :=
-    OracleComp.IsCostBounded.foldlM (k := w true) (cost := Sum.elim (fun _ => 0) fun
-        req : Bool × List Bool => w req.1)
-      (f := fun acc tag => do
-        let reply ← (ProbOracleComp.query (true, c' ++ tag) : FunctionOracleComp Bool (List Bool))
-        return acc || (reply == encSilentOption encBits
-          (some (flipHeadBit (List.replicate n true)))))
-      (fun _ _ => (ProbOracleComp.isCostBounded_query_bind (n := 0)
-        (cost := fun req : Bool × List Bool => w req.1) fun _ => .pure _ 0).mono
-        (m := w true) (by simp)) false ((BitString.enumList (tagLen n)).take (qd n))
-  refine ⟨(ProbOracleComp.isCostBounded_query_bind (n := 0)
-      (cost := fun req : Bool × List Bool => if req.1 then 0 else 1) fun ct => by
-        simpa using hfold (fun b => if b then 0 else 1) (flipHeadBit (ct.take n))).mono
-      (m := 1) (by simp),
-    (ProbOracleComp.isCostBounded_query_bind
-        (n := ((BitString.enumList (tagLen n)).take (qd n)).length)
-        (cost := fun req : Bool × List Bool => if req.1 then 1 else 0) fun ct => by
-          simpa using hfold (fun b => if b then 1 else 0) (flipHeadBit (ct.take n))).mono
-        (m := qd n) (by simp [List.length_take])⟩
+  have hq (w : Bool → ℕ) :
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) fun req : Bool × List Bool => w req.1)
+        (tagGuessCCAAdv tagLen qd n [])
+        (((BitString.enumList (tagLen n)).take (qd n)).length * w true + w false) :=
+    ProbOracleComp.isCostBounded_query_bind (cost := fun req : Bool × List Bool => w req.1)
+      fun ct : List Bool => by
+      simpa only [tagGuessExec, Game.AttackExec.compileFrom, Game.AttackExec.totalCost_const] using
+        (tagGuessExec (flipHeadBit (ct.take n))
+          (flipHeadBit (List.replicate n true))).compileFrom_isCostBounded
+          (cost := Sum.elim (fun _ => 0) fun req : Bool × List Bool => w req.1) (fun _ => w true) _
+          (fun _ _ _ => (OracleComp.IsCostBounded.query (Sum.inr (true, _))).bind_pure) false
+  exact ⟨by simpa using hq (fun b => if b then 0 else 1),
+    (hq (fun b => if b then 1 else 0)).mono (by simp [List.length_take])⟩
 
 private theorem tagGuessLoop_runWith_eval (tagLen : ℕ → ℕ)
     (htag : ComputableInPolyTime tagLen encUnary encUnary) {n : ℕ}
@@ -629,40 +627,36 @@ private theorem tagGuessLoop_runWith_eval (tagLen : ℕ → ℕ)
     ProbOracleComp.runWith
       (fun q s => ProbComp.eval ((otpLinearHashCipher tagLen htag).oneTimeCCAOracle n
         (kEnc ++ kA ++ kB) bit q s))
-      (tags.foldlM (fun acc tag => do
-        let reply ← ProbOracleComp.query (true, c' ++ tag)
-        return acc || (reply == encSilentOption encBits (some target))) acc)
+      ((tagGuessExec c' target).compileFrom tags acc)
       [c0 ++ List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c0) kB] =
     PMF.pure (acc || (tags.contains
       (List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c') kB) &&
         (List.zipWith xor kEnc c' == target)),
       [c0 ++ List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c0) kB]) := by
-  induction tags generalizing acc with
-  | nil => simp [ProbOracleComp.runWith_pure]
-  | cons tag rest ih =>
-    have htagLen := htags tag (by simp)
-    have hneCt : c' ++ tag ≠ c0 ++
-        List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c0) kB := fun h => by
-      have ht := congrArg (List.take n) h
-      rw [List.take_left' hc', List.take_left' hc0] at ht
-      exact hcne ht
-    have hcond : (encSilentOption encBits
-        ((otpLinearHashCipher tagLen htag).decrypt n (kEnc ++ kA ++ kB) (c' ++ tag)) ==
-        encSilentOption encBits (some target)) =
-        ((List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c') kB == tag) &&
-          (List.zipWith xor kEnc c' == target)) := by
-      rw [otpLinearHashCipher_decrypt_append tagLen htag (kB := kB) hEnc hA hc' htagLen]
-      by_cases hm : tag = List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c') kB
-      · simp [hm, encSilentOption_some]
-      · simp [hm, encSilentOption, Ne.symm hm]
-    rw [List.foldlM_cons]
-    simp only [bind_assoc, pure_bind, runWith_norm, SymmetricCipher.oneTimeCCAOracle,
-      List.contains_cons, List.contains_nil, Bool.or_false, beq_false_of_ne hneCt,
-      Bool.false_eq_true, ↓reduceIte, pmf_norm, hcond, Bool.and_or_distrib_right]
-    simpa only [SymmetricCipher.oneTimeCCAOracle, Bool.or_assoc] using
-      ih (fun t ht => htags t (by simp [ht]))
-        (acc || (List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c') kB == tag &&
-          List.zipWith xor kEnc c' == target))
+  let t' := List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c') kB
+  let hit := List.zipWith xor kEnc c' == target
+  let ct0 := c0 ++ List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c0) kB
+  let M : Game.SymMachine (List Bool) Bool :=
+    ⟨false, fun tag a => if tag.length = tagLen n then some (a || ((t' == tag) && hit)) else none⟩
+  refine Game.SymbolicSound.runWith_compileFrom_eq_pure (M := M) (exec := tagGuessExec c' target)
+    (proj := fun a => (a, [ct0])) ?_ ?_ rfl
+  · rintro tag a _ _ _ hst ⟨⟩ _ _ hm
+    obtain ⟨htagLen, ⟨⟩⟩ := Option.ite_none_right_eq_some.mp hst
+    have hneCt : c' ++ tag ≠ ct0 := fun h =>
+      hcne (by simpa [ct0, List.take_left' hc', List.take_left' hc0] using congrArg (List.take n) h)
+    simp only [tagGuessExec, runWith_norm, SymmetricCipher.oneTimeCCAOracle, List.contains_cons,
+      List.contains_nil, Bool.or_false, beq_false_of_ne hneCt, Bool.false_eq_true, ↓reduceIte,
+      pmf_norm, PMF.mem_support_pure_iff,
+      otpLinearHashCipher_decrypt_append tagLen htag (kB := kB) hEnc hA hc' htagLen] at hm
+    by_cases htm : tag = List.zipWith xor (BitString.LinearHash.wordHash (tagLen n) kA c') kB
+    · simpa [htm, t', hit, encSilentOption_some] using hm
+    · simpa [htm, beq_false_of_ne (Ne.symm htm), t', encSilentOption] using hm
+  · induction tags generalizing acc with
+    | nil => simp
+    | cons tag rest ih =>
+      simp only [Game.SymMachine.evalFrom_cons, M, htags tag List.mem_cons_self, ↓reduceIte,
+        Option.bind_some, List.contains_cons, Bool.and_or_distrib_right, ← Bool.or_assoc]
+      exact ih (fun t ht => htags t (List.mem_cons_of_mem _ ht)) _
 
 private theorem zipWith_xor_flipHeadBit {n : ℕ} (hn : 1 ≤ n) (k msg : List Bool)
     (hk : k.length = n) (hmsg : msg.length = n) :
@@ -719,8 +713,9 @@ private theorem eval_ccaOneTimeGame_tagGuess (tagLen qd : ℕ → ℕ)
       ((BitString.enumList (tagLen (m + 1))).take (qd (m + 1))) hEnc hA hc0Len hc'Len
       (flipHeadBit_ne_self _)
       (fun t ht => BitString.length_of_mem_enumList (List.mem_of_mem_take ht)) false
-    simp only [otpLinearHashCipher, SymmetricCipher.oneTimeCCAOracle, otpKey_take hEnc,
-      otpKey_mid hEnc hA, otpKey_drop hEnc hA, tgt] at hloop
+    simp only [otpLinearHashCipher, SymmetricCipher.oneTimeCCAOracle, tagGuessExec,
+      Game.AttackExec.compileFrom, otpKey_take hEnc, otpKey_mid hEnc hA, otpKey_drop hEnc hA,
+      tgt] at hloop
     rw [show (fun a : Bool × List (List Bool) => PMF.pure a.1) = PMF.pure ∘ Prod.fst from rfl,
       PMF.bind_pure_comp, hloop, PMF.pure_map, hexp, hcmp]
     cases bit <;> simp [g, w]

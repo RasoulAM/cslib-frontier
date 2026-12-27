@@ -46,8 +46,9 @@ simulator `voprfSim` (`CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.S
      assumptions** (information-theoretic in the programmable ROM).
 3. **Standalone algebraic DLEQ commitment-collision bound:**
    `prob_zkCollision_le` bounds the single-proof collision probability of
-   `dleqCommitTranscript F d pk a b r` against any finite set `S : Finset DLEQTranscript` of
-   already-queried transcripts by `(S.card : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹`. (With write-once
+   `dleqCommitTranscript F d pk a b (r : ZMod (F.order d))` for uniform nonzero
+   `r : (ZMod (F.order d))ˣ` against any finite set `S : Finset DLEQTranscript` of already-queried
+   transcripts by `(S.card : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹`. (With write-once
    `registerKey` in `fvoprf`, the honest-server simulator `voprfSim` samples its own secret key and
    runs the real Chaum–Pedersen prover without programming `H_chal`, so `advantage_voprf_le_bad`
    incurs zero ZK-programming collision loss.)
@@ -105,7 +106,7 @@ simulator `voprfSim` (`CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.S
   concrete `≤ qChal / M κ` corrupted-server (`0 ∈ C`) UC security bounds with zero DH assumptions.
 * `Cslib.Crypto.Protocols.UC.VOPRF.dleqCommitTranscript_injective`,
   `Cslib.Crypto.Protocols.UC.VOPRF.prob_zkCollision_le`: prover commitment injectivity and exact
-  `≤ |S| / q` per-proof DLEQ ZK programming collision bound.
+  `≤ |S| / (q - 1)` per-proof DLEQ ZK programming collision bound over nonzero nonces `(ZMod q)ˣ`.
 
 ## References
 
@@ -387,33 +388,37 @@ theorem dleqCommitTranscript_injective (F : DecodablePrimeOrderGroupFamily) (d :
     congrArg DLEQTranscript.commitG h
   exact F.smul_generator_injective d (F.encode_injective d hG)
 
-/-- **Per-proof honest-server DLEQ ZK programming collision bound (`≤ |S| / q`):** when the
-honest server draws a fresh uniform nonce `r : ZMod (F.order d)`, the probability that its
-commitment transcript `dleqCommitTranscript F d pk a b r` collides with a finite set `S` of
-already-queried transcripts is at most `(S.card : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹`. -/
+/-- **Per-proof honest-server DLEQ ZK programming collision bound (`≤ |S| / (q - 1)`):** when the
+honest server draws a fresh uniform nonzero nonce `r : (ZMod (F.order d))ˣ`, the probability that
+its commitment transcript `dleqCommitTranscript F d pk a b r` collides with a finite set `S` of
+already-queried transcripts is at most `(S.card : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹`. -/
 theorem prob_zkCollision_le (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (pk a b : List Bool) (S : Finset DLEQTranscript) :
-    (PMF.uniformOfFintype (ZMod (F.order d))).toOuterMeasure
-        {r | dleqCommitTranscript F d pk a b r ∈ S} ≤
-      (S.card : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ := by
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ).toOuterMeasure
+        {r | dleqCommitTranscript F d pk a b (r : ZMod (F.order d)) ∈ S} ≤
+      (S.card : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
   classical
-  let T : Finset (ZMod (F.order d)) :=
-    Finset.univ.filter fun r => dleqCommitTranscript F d pk a b r ∈ S
+  let T : Finset (ZMod (F.order d))ˣ :=
+    Finset.univ.filter fun r => dleqCommitTranscript F d pk a b (r : ZMod (F.order d)) ∈ S
   have hcard : T.card ≤ S.card :=
-    Finset.card_le_card_of_injOn (dleqCommitTranscript F d pk a b)
+    Finset.card_le_card_of_injOn (fun r : (ZMod (F.order d))ˣ =>
+        dleqCommitTranscript F d pk a b (r : ZMod (F.order d)))
       (fun r hr => (Finset.mem_filter.mp hr).2)
-      (fun r₁ _ r₂ _ h => dleqCommitTranscript_injective F d pk a b h)
+      (fun r₁ _ r₂ _ h => Units.val_injective (dleqCommitTranscript_injective F d pk a b h))
   rw [PMF.toOuterMeasure_apply, tsum_fintype]
-  have hsum : (∑ r : ZMod (F.order d),
-        ({r | dleqCommitTranscript F d pk a b r ∈ S} : Set _).indicator
-          (PMF.uniformOfFintype (ZMod (F.order d))) r) =
-      (T.card : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ := by
-    have hpt : ∀ r : ZMod (F.order d),
-        ({r | dleqCommitTranscript F d pk a b r ∈ S} : Set _).indicator
-          (PMF.uniformOfFintype (ZMod (F.order d))) r =
-        if r ∈ T then (F.order d : ℝ≥0∞)⁻¹ else 0 := fun r => by
-      by_cases hm : dleqCommitTranscript F d pk a b r ∈ S <;>
-        simp [T, Set.indicator, hm, PMF.uniformOfFintype_apply, ZMod.card]
+  have hsum : (∑ r : (ZMod (F.order d))ˣ,
+        ({r : (ZMod (F.order d))ˣ |
+            dleqCommitTranscript F d pk a b (r : ZMod (F.order d)) ∈ S}).indicator
+          (PMF.uniformOfFintype (ZMod (F.order d))ˣ) r) =
+      (T.card : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
+    have hpt : ∀ r : (ZMod (F.order d))ˣ,
+        ({r : (ZMod (F.order d))ˣ |
+            dleqCommitTranscript F d pk a b (r : ZMod (F.order d)) ∈ S}).indicator
+          (PMF.uniformOfFintype (ZMod (F.order d))ˣ) r =
+        if r ∈ T then ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 := fun r => by
+      by_cases hm : dleqCommitTranscript F d pk a b (r : ZMod (F.order d)) ∈ S <;>
+        simp [T, Set.indicator, hm, PMF.uniformOfFintype_apply, ZMod.card_units_eq_totient,
+          Nat.totient_prime (F.prime_order d)]
     simp_rw [hpt, Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const, nsmul_eq_mul]
   rw [hsum]
   exact mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hcard) zero_le

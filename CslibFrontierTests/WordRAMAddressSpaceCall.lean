@@ -1094,7 +1094,9 @@ example :
 
 section PackToFlat
 
-open Cslib.WordRAM (ExecBounded Modifies fits_zero)
+open scoped ENNReal
+open Cslib (ProbComp)
+open Cslib.WordRAM (ExecBounded ExecCodeDistBounded Modifies fits_zero)
 
 private def packFlatSig : AddressSpaceSig Unit := fun () => .readWrite .fixed
 
@@ -1200,6 +1202,57 @@ example :
       (hout (Fin.last 6) (packFlat_notMem_last 6)),
     embedFlat_regs_of_notMem (packFlat_notMem_castAdd (j := 7) (by decide)),
     embedFlat_regs_of_notMem (packFlat_notMem_castAdd (j := 8) (by decide))⟩
+
+-- End-to-end `packWithHeaderAt_execDist` + `toFlat_execCodeDistBounded` at `w = 8`, `k = 1`,
+-- `b0 = 2`, `L = 5`, with `.rand 0 1`, `rLen = 7` holding `5`, `rW = 8` holding `8`, and `[0, 2)`
+-- and cell `5` framed.
+example :
+    let code : Code (Sum.elim packPreSig packFlatSig) .exact 2 := .rand 0 1
+    let packed := packWithHeaderAt (σ := packFlatSig) () packPreSig (fun _ => le_rfl)
+      (fun _ => le_rfl) exactAdditiveSimExact packFlatRegs (Fin.last 6) code
+    let rm : Fin 7 → Fin 9 := Fin.castAdd 2
+    let flat := packed.toFlat le_rfl rm 7 8
+    let x₀ : Cslib.WordRAM.Data 9 := ⟨![0, 3, 0, 0, 0, 0, 2, 5, 8], packFlatInitMem⟩
+    let x₂ : Data Unit 7 := ⟨x₀.regs ∘ rm, fun () => packFlatBank⟩
+    let x₁ := packDecodeAt () 2 (fun _ => 1) packFlatRegs x₂
+    ∃ μ₂ : PMF (Data Unit 7),
+      ExecCodeDistBounded 8 5 flat x₀ (μ₂.map (embedFlat rm 5 x₀)) 9 ∧
+      μ₂.map (packDecodeAt () 2 (fun _ => 1) packFlatRegs) =
+        (ProbComp.unifFin 3).eval.map (fun k => x₁.set 0 k.val) ∧
+      ∀ z ∈ (μ₂.map (embedFlat rm 5 x₀)).support,
+        Modifies (Finset.range 5) x₀.mem z.mem ∧
+        z.mem 0 = 77 ∧ z.mem 1 = 88 ∧ z.mem 2 = 1 ∧ z.mem 5 = 99 ∧
+        z.regs 6 = 2 ∧ z.regs 7 = 5 ∧ z.regs 8 = 8 := by
+  intro code packed rm flat x₀ x₂ x₁
+  have hcode : CodeExecDist 8 code x₁ (fun _ => 1) 1
+      ((ProbComp.unifFin 3).eval.map fun k => x₁.set 0 k.val) :=
+    CodeExecDist.rand (fun | .inl ⟨0, _⟩ => le_rfl | .inr () => le_rfl) (by decide)
+  obtain ⟨μ₂, hpk, hrep⟩ := packWithHeaderAt_execDist (σ := packFlatSig) (w := 8) (b0 := 2)
+    (L := fun _ => 1) (x₂ := x₂) () packPreSig (fun _ => le_rfl) (fun _ => le_rfl)
+    exactAdditiveSimExact packFlatRegs (packFlat_notMem_last 6) rfl
+    ⟨by decide, fun ⟨0, _⟩ => rfl⟩ (by decide) hcode
+  have hflat := Code.toFlat_execCodeDistBounded (rLen := 7) (rW := 8) (L := 5) (x := x₂)
+    (x₀ := x₀) le_rfl (Fin.castAdd_injective 7 2) (packFlat_notMem_castAdd (by decide))
+    (packFlat_notMem_castAdd (by decide)) rfl (fun _ => rfl)
+    (fun a ha => by
+      match a with
+      | 0 | 1 | 2 | 3 | 4 => rfl
+      | _ + 5 => omega)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) hpk
+  refine ⟨μ₂, hflat.mono (le_of_eq (by
+      rw [mul_one (3 : ℝ≥0∞), ← (Nat.cast_ofNat : ((3 : ℕ) : ℝ≥0∞) = 3),
+        ← (Nat.cast_ofNat : ((9 : ℕ) : ℝ≥0∞) = 9), ← Nat.cast_add])),
+    hrep.map_eq, fun _ hz => ?_⟩
+  obtain ⟨y, hy, rfl⟩ := (PMF.mem_support_map_iff ..).mp hz
+  obtain ⟨hout, hexit⟩ := hrep.support_inv y hy
+  have hmod : Modifies (Finset.range 5) x₀.mem (embedFlat rm 5 x₀ y).mem :=
+    fun _ ha => ite_eq_right (mt Finset.mem_range.mpr ha)
+  exact ⟨hmod, hexit.below_eq 0 (by decide), hexit.below_eq 1 (by decide), hexit.header.2 0,
+    hmod 5 (by decide),
+    (embedFlat_regs_apply (Fin.castAdd_injective 7 2) (Fin.last 6)).trans
+      (hout (Fin.last 6) (packFlat_notMem_last 6)),
+    embedFlat_regs_of_notMem (packFlat_notMem_castAdd (by decide)),
+    embedFlat_regs_of_notMem (packFlat_notMem_castAdd (by decide))⟩
 
 end PackToFlat
 

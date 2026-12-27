@@ -82,8 +82,10 @@ register_result "bgls-verifiably-encrypted-sig-unforgeability" where
     adjudicator public-key pair (pkA₁, pkA₂) instead of a Type-2 pairing with isomorphism \
     ψ : G₂ → G₁; (4) vesSignerKeyGenWord, vesAdjKeyGenWord, vesCreateWord, and vesReRandWord \
     draw nonzero exponents via sampleNonzeroExp (avoiding identity keys, unblinded r = 0 leaks, \
-    and linkable r' = 0 no-ops), vesVerifyWord and checked vesAdjudicateWord require canonical \
-    non-identity (pkS, pkA₂, h) and valid VES inputs, and succProbability_vesUnforgeGame_le_bls \
+    and linkable r' = 0 no-ops), vesCreateWord, vesVerifyWord, vesReRandWord, and checked \
+    vesAdjudicateWord enforce canonical non-identity (pkS, pkA₁, pkA₂, h), cross-group Type-3 \
+    AdjudicatorKeyValid on (pkA₁, pkA₂), canonical nonzero scalars (with skA key matching during \
+    adjudication), and valid VES inputs, and succProbability_vesUnforgeGame_le_bls \
     pays the (order d)⁻¹ + 2 / 2 ^ n statistical distance between vesSignerKeyGenWord and \
     schnorrSigKeyGen (absorbed under CoCDH via CDH.negligible_inv_order). \
     Full-adjudication opacity (BGLS Definition 4.2 / Theorem 4.5, pp. 11-12, \

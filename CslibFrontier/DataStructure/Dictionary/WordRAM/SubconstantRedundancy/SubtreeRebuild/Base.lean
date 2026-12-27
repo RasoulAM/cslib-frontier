@@ -31,10 +31,10 @@ Provides the shared, `TreeMemRep`-free Word-RAM primitives used across subtree-r
 together with canonical SWAR lane-width bounds, contiguous waiting-list clearing, and Pass-1a
 initialization (`pass1InitLeafWaitProg`).
 
-Every exported `Memory.Prog` ships with a uniform parameter-free `Realizes .exact` certificate
-(`work = 0`) and a `Memory.FramedTriple` specification. Canonical specifications require only the
-weak word-width bound `U ≤ 2 ^ w` (no `V ≤ 2 ^ w` bound and no `TreeMemRep` or `ClmulTabRep`),
-confining all writes to the pre-forest bitstream word slice
+Every exported `Memory.Prog` ships with a uniform parameter-free `RealizesBounded .exact`
+certificate (`work = 0`) and a `Memory.FramedTriple` specification. Canonical specifications
+require only the weak word-width bound `U ≤ 2 ^ w` (no `V ≤ 2 ^ w` bound and no `TreeMemRep` or
+`ClmulTabRep`), confining all writes to the pre-forest bitstream word slice
 `[tl.mm.streamBase, tl.mm.streamBase + packedWords (forestBitOffOf P) 1 w)`.
 
 ## Main definitions
@@ -85,36 +85,37 @@ confining all writes to the pre-forest bitstream word slice
 
 ## Main results
 
-* `SubtreeRebuild.realizes_readDescCbbCap`, `SubtreeRebuild.readDescCbbCap_state_and_cost`,
+* `SubtreeRebuild.realizesBounded_readDescCbbCap`, `SubtreeRebuild.readDescCbbCap_state_and_cost`,
   `SubtreeRebuild.readDescCbbCap_spec`: realization, exact state/cost/result equations, and
   cost-`48` `Memory.FramedTriple` specification for `readDescCbbCapProg`.
-* `SubtreeRebuild.realizes_readSubtreeRangeCap`,
+* `SubtreeRebuild.realizesBounded_readSubtreeRangeCap`,
   `SubtreeRebuild.readSubtreeRangeCap_state_and_cost`, `SubtreeRebuild.readSubtreeRangeCap_spec`:
   realization, exact state/cost/result equations, and cost-`96` `Memory.FramedTriple`
   specification for `readSubtreeRangeCapProg`.
-* `SubtreeRebuild.realizes_readExtEntryGen`, `SubtreeRebuild.readExtEntry_state_and_cost`,
+* `SubtreeRebuild.realizesBounded_readExtEntryGen`, `SubtreeRebuild.readExtEntry_state_and_cost`,
   `SubtreeRebuild.readExtEntry_spec`: realization, exact state/cost/result equations, and cost-`8`
   `Memory.FramedTriple` specification for `readExtEntryGenProg`.
 * `SubtreeRebuild.packSlotCodeGenProg_eq_pure`, `SubtreeRebuild.packSlotCode_framedTriple`,
-  `SubtreeRebuild.realizes_packSlotCodeGen`: pure-value identity, cost-`0` `Memory.FramedTriple`,
-  and realization for `packSlotCodeGenProg`.
+  `SubtreeRebuild.realizesBounded_packSlotCodeGen`: pure-value identity, cost-`0`
+  `Memory.FramedTriple`, and realization for `packSlotCodeGenProg`.
 * `SubtreeRebuild.unpackSlotCodeGenProg_eq_pure`, `SubtreeRebuild.unpackSlotCode_framedTriple`,
-  `SubtreeRebuild.realizes_unpackSlotCodeGen`: pure-value identity, cost-`0` `Memory.FramedTriple`,
-  and realization for `unpackSlotCodeGenProg`.
-* `SubtreeRebuild.realizes_writeItemNewCodeGen`, `SubtreeRebuild.writeItemNewCode_framedTriple`:
+  `SubtreeRebuild.realizesBounded_unpackSlotCodeGen`: pure-value identity, cost-`0`
+  `Memory.FramedTriple`, and realization for `unpackSlotCodeGenProg`.
+* `SubtreeRebuild.realizesBounded_writeItemNewCodeGen`,
+  `SubtreeRebuild.writeItemNewCode_framedTriple`:
   realization and cost-`4` `Memory.FramedTriple` specification for `writeItemNewCodeGenProg`.
 * `SubtreeRebuild.canonical_preForest_ctx`, `SubtreeRebuild.canonical_packSlotCode_lt`: canonical
   `CanonicalPreForestCtx` from `ValidRegime` and `U ≤ 2 ^ w`, and `descFieldBits` width bound for
   `packSlotCode`.
-* `SubtreeRebuild.realizes_mirrorSub3SeedGen`, `SubtreeRebuild.mirrorSub3Seed_raw_spec`:
+* `SubtreeRebuild.realizesBounded_mirrorSub3SeedGen`, `SubtreeRebuild.mirrorSub3Seed_raw_spec`:
   realization and raw canonical cost-`54` `Memory.FramedTriple` specification for
   `mirrorSub3SeedGenProg`.
 * `SubtreeRebuild.canonical_swar_width_bounds`: unconditional `CanonicalSwarWidths` for
   `canonicalSchedule h` at every `2 ≤ ℓ ≤ depth` under `U ≤ 2 ^ w`.
-* `SubtreeRebuild.realizes_clearWaitRangeLoop`, `SubtreeRebuild.clearWaitRange_raw_spec`:
+* `SubtreeRebuild.realizesBounded_clearWaitRangeLoop`, `SubtreeRebuild.clearWaitRange_raw_spec`:
   realization and raw canonical `156 * cnt`-op `Memory.FramedTriple` specification for
   `clearWaitRangeLoopProg`.
-* `SubtreeRebuild.realizes_pass1InitLeafWait`, `SubtreeRebuild.pass1InitLeafWait_raw_spec`:
+* `SubtreeRebuild.realizesBounded_pass1InitLeafWait`, `SubtreeRebuild.pass1InitLeafWait_raw_spec`:
   realization and raw canonical `Memory.FramedTriple` specification for `pass1InitLeafWaitProg`.
 
 ## References
@@ -164,11 +165,12 @@ def readDescCbbCapProg (loc : LevelDescLoc) : Memory.Prog DescCbbCap := do
   let d ← readLevelDescGenProg loc
   pure ⟨d.cumBranchBits, d.tableCap, d.idBits⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `readDescCbbCapProg`. -/
-theorem realizes_readDescCbbCap :
-    Realizes .exact readDescCbbCapProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`readDescCbbCapProg`. -/
+theorem realizesBounded_readDescCbbCap :
+    RealizesBounded .exact readDescCbbCapProg WordEncoding.encode WordEncoding.encode
       LevelDescAccessPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen]
+  realize [realizesBounded_readLevelDescGen]
   exact h
 
 /-- Exact `Memory.spec 0` state, cost (`48`), and result equations for `readDescCbbCapProg`. -/
@@ -280,12 +282,12 @@ private structure ReadSubtreeRangeCapPreBody (w : ℕ) (a : SubtreeRangeArgs)
 def ReadSubtreeRangeCapPre (w : ℕ) (a : SubtreeRangeArgs) (s : Memory.State) : Prop :=
   ReadSubtreeRangeCapPreBody w a s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `readSubtreeRangeCapProg`. -/
-theorem realizes_readSubtreeRangeCap :
-    Realizes .exact readSubtreeRangeCapProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_readSubtreeRangeCap :
+    RealizesBounded .exact readSubtreeRangeCapProg WordEncoding.encode WordEncoding.encode
       ReadSubtreeRangeCapPre (fun _ _ => 0) := by
-  realize [realizes_readDescCbbCap]
+  realize [realizesBounded_readDescCbbCap]
   all_goals
     obtain ⟨hp0, hpj, hle, hlt_w, hfit_b⟩ := h
     obtain ⟨hst0, _, _⟩ := readDescCbbCap_state_and_cost
@@ -434,11 +436,12 @@ def ReadExtEntryPre (w : ℕ) : SlotDecodeCfg × ℕ → Memory.State → Prop
       Fits w (dec.extTabBitOff + (idx + 1) * (4 * dec.descFieldBits)) ∧
       dec.streamBase + packedWords totalBits 1 w ≤ s.frontier
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `readExtEntryGenProg`. -/
-theorem realizes_readExtEntryGen :
-    Realizes .exact readExtEntryGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`readExtEntryGenProg`. -/
+theorem realizesBounded_readExtEntryGen :
+    RealizesBounded .exact readExtEntryGenProg WordEncoding.encode WordEncoding.encode
       ReadExtEntryPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+  realize [realizesBounded_readBitsAtGen]
   all_goals
     rcases d with ⟨dec, idx⟩
     obtain ⟨totalBits, hw_eq, hfb_pos, hfb_w, hbd, hfit, hfr⟩ := h
@@ -524,11 +527,12 @@ theorem packSlotCode_framedTriple {w : ℕ} (a : PackSlotCodeArgs) (s : Memory.S
   rw [packSlotCodeGenProg_eq_pure]
   exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `packSlotCodeGenProg`
-whenever `Fits w (packSlotCode a.qB a.level a.relNode a.slot)` (in particular when `3 * a.qB ≤ w`
-and each component is strictly below `2 ^ a.qB`, via `ValPerm.packSlotCode_lt`). -/
-theorem realizes_packSlotCodeGen :
-    Realizes .exact packSlotCodeGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`packSlotCodeGenProg` whenever `Fits w (packSlotCode a.qB a.level a.relNode a.slot)` (in particular
+when `3 * a.qB ≤ w` and each component is strictly below `2 ^ a.qB`, via
+`ValPerm.packSlotCode_lt`). -/
+theorem realizesBounded_packSlotCodeGen :
+    RealizesBounded .exact packSlotCodeGenProg WordEncoding.encode WordEncoding.encode
       (fun w a _ => Fits w (packSlotCode a.qB a.level a.relNode a.slot)) (fun _ _ => 0) := by
   realize
   have hfit : Fits w (packSlotCode d.qB d.level d.relNode d.slot) := h
@@ -576,10 +580,10 @@ theorem unpackSlotCode_framedTriple {w : ℕ} (qB code : ℕ) (s : Memory.State)
   rw [unpackSlotCodeGenProg_eq_pure]
   exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `unpackSlotCodeGenProg`
-under the exact mask-shift bound `qB < w`. -/
-theorem realizes_unpackSlotCodeGen :
-    Realizes .exact unpackSlotCodeGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`unpackSlotCodeGenProg` under the exact mask-shift bound `qB < w`. -/
+theorem realizesBounded_unpackSlotCodeGen :
+    RealizesBounded .exact unpackSlotCodeGenProg WordEncoding.encode WordEncoding.encode
       (fun w (qB, _) _ => qB < w) (fun _ _ => 0) := by
   realize
   all_goals
@@ -598,12 +602,12 @@ def writeItemNewCodeGenProg : (ItemBufEnv × ℕ) × ℕ → Memory.Prog Unit
     writeBitsAtGenProg (⟨e.streamBase, itemSlotBitOff e idx + e.fieldBits, e.fieldBits, e.w⟩,
       newCode)
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `writeItemNewCodeGenProg`, reusing `SubtreeSample.ReadItemTuplePre`. -/
-theorem realizes_writeItemNewCodeGen :
-    Realizes .exact writeItemNewCodeGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_writeItemNewCodeGen :
+    RealizesBounded .exact writeItemNewCodeGenProg WordEncoding.encode WordEncoding.encode
       (fun w ((e, idx), _) s => ReadItemTuplePre w (e, idx) s) (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen]
+  realize [realizesBounded_writeBitsAtGen]
   all_goals
     rcases d with ⟨⟨e, idx⟩, _⟩
     obtain ⟨totalBits, hew, hfb_pos, hfb_w, hst, hbd, hfit, hfr⟩ := h
@@ -677,21 +681,21 @@ theorem writeItemNewCode_framedTriple {w totalBits cap idx newCode : ℕ} {e : I
 private def zeroItemNewCodeStepProg : ItemBufEnv × ℕ → Memory.Prog Unit
   | (e, idx) => writeItemNewCodeGenProg ((e, idx), 0)
 
-private theorem realizes_zeroItemNewCodeStep :
-    Realizes .exact zeroItemNewCodeStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_zeroItemNewCodeStep :
+    RealizesBounded .exact zeroItemNewCodeStepProg WordEncoding.encode WordEncoding.encode
       ReadItemTuplePre (fun _ _ => 0) := by
-  realize [realizes_writeItemNewCodeGen]
+  realize [realizesBounded_writeItemNewCodeGen]
   rcases d with ⟨e, idx⟩
   exact h
 
 private def zeroItemNewCodeLoopProg : ItemBufEnv × ℕ → Memory.Prog Unit
   | (e, len) => forRangeProg zeroItemNewCodeStepProg e len
 
-private theorem realizes_zeroItemNewCodeLoop :
-    Realizes .exact zeroItemNewCodeLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_zeroItemNewCodeLoop :
+    RealizesBounded .exact zeroItemNewCodeLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (e, len) s => forRangeSafe zeroItemNewCodeStepProg ReadItemTuplePre w e len s)
       (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_zeroItemNewCodeStep fun ⟨_, _⟩ _ => by
+  realizesBounded_forRangeProg realizesBounded_zeroItemNewCodeStep fun ⟨_, _⟩ _ => by
     dsimp only [zeroItemNewCodeStepProg, writeItemNewCodeGenProg]
     rw [memoryCost_writeBitsAtGenProg]
     decide
@@ -912,12 +916,13 @@ discharged by `mirrorSub3Seed_raw_spec`. -/
 def MirrorSub3SeedPre (w : ℕ) (a : MirrorSub3Args) (s : Memory.State) : Prop :=
   MirrorSub3SeedPreBody w a s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `mirrorSub3SeedGenProg`. -/
-theorem realizes_mirrorSub3SeedGen :
-    Realizes .exact mirrorSub3SeedGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_mirrorSub3SeedGen :
+    RealizesBounded .exact mirrorSub3SeedGenProg WordEncoding.encode WordEncoding.encode
       MirrorSub3SeedPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen, realizes_readBitsAtGen, realizes_writeBitsAtGen]
+  realize [realizesBounded_readLevelDescGen, realizesBounded_readBitsAtGen,
+    realizesBounded_writeBitsAtGen]
   all_goals
     obtain ⟨hw2, _, hact⟩ := h
     have h3_lt : 3 < 2 ^ w :=
@@ -1240,10 +1245,10 @@ private def ClearWaitRangeStepPre (w : ℕ) : ClearWaitRangeEnv × ℕ → Memor
     WaitClearPre w
       ((Memory.spec 0).clientResult s (buildNodeWaitEnvGenProg ((e.wp, e.level), e.baseU + r))) s
 
-private theorem realizes_clearWaitRangeStep :
-    Realizes .exact clearWaitRangeStepProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_clearWaitRangeStep :
+    RealizesBounded .exact clearWaitRangeStepProg WordEncoding.encode WordEncoding.encode
       ClearWaitRangeStepPre (fun _ _ => 0) := by
-  realize [realizes_buildNodeWaitEnvGen, realizes_waitClearGen]
+  realize [realizesBounded_buildNodeWaitEnvGen, realizesBounded_waitClearGen]
   all_goals
     rcases d with ⟨e, r⟩
     obtain ⟨hfit_u, hbw_pre, hwc_pre⟩ := h
@@ -1263,12 +1268,12 @@ def clearWaitRangeLoopProg : ClearWaitRangeEnv × ℕ → Memory.Prog Unit
 def ClearWaitRangePre (w : ℕ) : ClearWaitRangeEnv × ℕ → Memory.State → Prop
   | (e, cnt), s => forRangeSafe clearWaitRangeStepProg ClearWaitRangeStepPre w e cnt s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `clearWaitRangeLoopProg`. -/
-theorem realizes_clearWaitRangeLoop :
-    Realizes .exact clearWaitRangeLoopProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_clearWaitRangeLoop :
+    RealizesBounded .exact clearWaitRangeLoopProg WordEncoding.encode WordEncoding.encode
       ClearWaitRangePre (fun _ _ => 0) :=
-  realizes_forRangeProg realizes_clearWaitRangeStep fun ⟨e, r⟩ t => by
+  realizesBounded_forRangeProg realizesBounded_clearWaitRangeStep fun ⟨e, r⟩ t => by
     obtain ⟨_, hcost, _⟩ := buildNodeWaitEnv_state_and_cost e.wp e.level (e.baseU + r) t
     dsimp only [clearWaitRangeStepProg]
     rw [memoryCost_bind', hcost]
@@ -1428,12 +1433,13 @@ private structure Pass1InitLeafWaitPreBody (w : ℕ) (a : Pass1InitLeafWaitArgs)
 def Pass1InitLeafWaitPre (w : ℕ) (a : Pass1InitLeafWaitArgs) (s : Memory.State) : Prop :=
   Pass1InitLeafWaitPreBody w a s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `pass1InitLeafWaitProg`. -/
-theorem realizes_pass1InitLeafWait :
-    Realizes .exact pass1InitLeafWaitProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_pass1InitLeafWait :
+    RealizesBounded .exact pass1InitLeafWaitProg WordEncoding.encode WordEncoding.encode
       Pass1InitLeafWaitPre (fun _ _ => 0) := by
-  realize [realizes_zeroItemNewCodeLoop, realizes_readDescCbbCap, realizes_clearWaitRangeLoop]
+  realize [realizesBounded_zeroItemNewCodeLoop, realizesBounded_readDescCbbCap,
+    realizesBounded_clearWaitRangeLoop]
   all_goals
     obtain ⟨hfb_pos, hst_fit, hz_pre, hr0_pre, hcb_le, hcb_w, hbl_fit, hcw_pre⟩ := h
     obtain ⟨hr0_st, _, _⟩ := readDescCbbCap_state_and_cost

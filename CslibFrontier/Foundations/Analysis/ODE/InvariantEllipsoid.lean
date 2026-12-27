@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Analysis.ODE.PositiveReal
+import CslibFrontier.Foundations.Analysis.ODE.InvariantSublevel
 
 /-!
 # An ellipsoid that a linear system with a bounded disturbance cannot leave
@@ -88,7 +89,7 @@ theorem dotProduct_mulVec_le_one_of_mem_Icc (hα : 0 ≤ α)
     (fun τ hτ => ?_) ht
   · rw [inter_comm]
     exact hVc.preimage_isClosed_of_isClosed isClosed_Icc isClosed_Iic
-  -- for a while after `τ` the state is in `U`, where `exp (2 α s) (V - 1)` does not increase
+  -- for a while after `τ` the state is in `U`, where `V' ≤ 2 α (1 - V)`
   have hτ' := Ico_subset_Icc_self hτ.2
   have hnear : ∀ᶠ s in 𝓝[≥] τ, x s ∈ U ∧ s < b :=
     (((hx τ hτ').continuousWithinAt.mono_of_mem_nhdsWithin (Icc_mem_nhdsGE_of_mem hτ.2)).eventually
@@ -96,20 +97,11 @@ theorem dotProduct_mulVec_le_one_of_mem_Icc (hα : 0 ≤ α)
   obtain ⟨c, hc, hcU⟩ := (mem_nhdsGE_iff_exists_Icc_subset).1 hnear
   refine mem_of_superset (Icc_mem_nhdsGT hc) fun s hs => ?_
   have hsub : Icc τ c ⊆ Icc a b := Icc_subset_Icc hτ.2.1 (hcU ⟨le_of_lt hc, le_rfl⟩).2.le
-  have hW r (hr : r ∈ Icc τ c) := (((hasDerivAt_id' r).const_mul (2 * α)).exp.hasDerivWithinAt
-    (s := Icc τ c)).fun_mul (((hV r (hsub hr)).mono hsub).sub_const 1)
-  have hanti := antitoneOn_of_hasDerivWithinAt_nonpos (convex_Icc τ c)
-    (fun r hr => (hW r hr).continuousWithinAt)
-    (fun r hr => (hW r (interior_subset hr)).mono interior_subset) (fun r hr => ?_)
-    (left_mem_Icc.2 (le_of_lt hc)) hs hs.1
-  · have h₁ := mul_nonpos_of_nonneg_of_nonpos (Real.exp_pos (2 * α * τ)).le (sub_nonpos.2 hτ.1)
-    exact sub_nonpos.1 (nonpos_of_mul_nonpos_right (hanti.trans h₁) (Real.exp_pos _))
-  · obtain ⟨d, hd₁, hd₂⟩ := hd r (hsub (interior_subset hr)) (hcU (interior_subset hr)).1
-    have h₁ := storage_rate_le_of_disturbance hM (x r) d
-    rw [← hd₂] at h₁
-    have h₂ := mul_le_mul_of_nonneg_left hd₁ (mul_nonneg zero_le_two hα)
-    have := mul_nonpos_of_nonneg_of_nonpos (Real.exp_pos (2 * α * r)).le
-      (show x' r ⬝ᵥ P *ᵥ x r + x r ⬝ᵥ P *ᵥ x' r + 2 * α * (x r ⬝ᵥ P *ᵥ x r - 1) ≤ 0 by linarith)
-    linarith
+  refine Cslib.ForMathlib.le_one_of_deriv_le (α := 2 * α) (fun r hr => (hV r (hsub hr)).mono hsub)
+    (fun r hr => ?_) hτ.1 hs
+  obtain ⟨d, hd₁, hd₂⟩ := hd r (hsub hr) (hcU hr).1
+  have h₁ := storage_rate_le_of_disturbance hM (x r) d
+  rw [← hd₂] at h₁
+  exact h₁.trans (mul_le_mul_of_nonneg_left (by linarith) (mul_nonneg zero_le_two hα))
 
 end Cslib.ForMathlib.LTISystem

@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.B
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Hardness.Core
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Hardness.PPInterp
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Reduction
+public import CslibFrontier.Logics.Polymorphism.IdemAlg
 import CslibFrontier.Computability.Complexity.Problems.CSP.SelfDualThreeSAT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 
@@ -57,7 +58,8 @@ CSPs (`Cslib.Complexity.ExactCSPSAT`) in native `Cslib.Complexity.PolyTimeReduci
    (Theorem 19.1), and Section 38.2 (Theorem 38.10, if direction), arXiv v3 HTML, reducing from
    `SelfDualThreeSAT.npComplete` (specializing the reference-bit `SelfDualThreeSAT` construction
    in the proof of [Chen2006CSP], Lemma 5.2, arXiv v1, p. 18): if a finite constraint language has
-   a core endomorphic image whose constant expansion admits a `ProjQuotient` (a surjective subpower
+   a core endomorphic image whose constant-expansion idempotent polymorphism algebra
+   `constPolyIdemAlg` admits a `Cslib.Logic.Polymorphism.AlgProjQuotient` (a surjective subpower
    quotient onto `Bool` on which every positive-arity polymorphism acts as a coordinate
    projection), then `ExactCSPSAT D arity sem` is native `NPComplete`. Scope distinction: this
    proves the projection-quotient hardness implication only; it does not prove
@@ -67,9 +69,12 @@ CSPs (`Cslib.Complexity.ExactCSPSAT`) in native `Cslib.Complexity.PolyTimeReduci
 
 ## Main definitions
 
-* `Cslib.Complexity.FinCSP.ProjQuotient`: certificate structure bundling a surjective Boolean
-  quotient of an invariant subpower on which every positive-arity polymorphism acts as a
-  coordinate projection.
+* `Cslib.Complexity.FinCSP.constPolySig`: positive-arity polymorphism algebraic signature of the
+  constant expansion `(arityWithConsts arity, semWithConsts sem)`.
+* `Cslib.Complexity.FinCSP.constPolyIdemAlg`: `Cslib.Logic.Polymorphism.IdemAlg` of positive-arity
+  polymorphisms of `(arityWithConsts arity, semWithConsts sem)` (idempotent via the unary
+  singleton relations `Sum.inr a`), allowing projection quotients to reuse
+  `Cslib.Logic.Polymorphism.AlgProjQuotient`.
 
 ## Main results
 
@@ -86,6 +91,7 @@ CSPs (`Cslib.Complexity.ExactCSPSAT`) in native `Cslib.Complexity.PolyTimeReduci
 namespace Cslib.Complexity.FinCSP
 
 open Cslib.Logic Cslib.Logic.PL Cslib.Complexity Turing.MultiTapeTM
+open Cslib.Logic.Polymorphism (AlgSig IdemAlg AlgProjQuotient)
 
 public section
 
@@ -169,45 +175,46 @@ theorem exists_ppInterp_of_hom_sub_pow {D E : Type*} [Finite D] {Src Rel : Type*
     (fun k hk f hf ↦ isPolymorphism_relPreimage (hS k hk f hf) (hrel r k hk f hf))
   exact ⟨⟨dim, hdim, S, h, hsurj, domDef, eqDef, relDef⟩⟩
 
-/-- A projection-quotient certificate for a constraint language `(arity, sem)` over `D`:
-a surjective map `coord : dom → Bool` from an invariant subpower `dom ⊆ D^dim` on which every
-positive-arity polymorphism of `(arity, sem)` acts as a coordinate projection. -/
-structure ProjQuotient {D Rel : Type*} (arity : Rel → ℕ) (sem : Rel → List D → Bool) where
-  /-- Dimension `dim` of the host power `D^dim`. -/
-  dim : ℕ
-  /-- Subpower `dom ⊆ D^dim` invariant under all positive-arity polymorphisms. -/
-  dom : Set (Fin dim → D)
-  /-- Invariance of `dom` under every positive-arity polymorphism of `(arity, sem)`. -/
-  inv : ∀ (m : ℕ), 0 < m → ∀ f : (Fin m → D) → D,
-    CSP.HasPolymorphism arity sem f → IsPolymorphism f dom
-  /-- Coordinate map `dom → Bool` witnessing the Boolean quotient. -/
-  coord : dom → Bool
-  /-- Surjectivity of `coord` onto `Bool`. -/
-  surj : Function.Surjective coord
-  /-- Every positive-arity polymorphism acts on `dom` via `coord` as a coordinate projection. -/
-  proj : ∀ (m : ℕ) (hm : 0 < m) (f : (Fin m → D) → D)
-    (hf : CSP.HasPolymorphism arity sem f),
-    ∃ idx : Fin m, ∀ xs : Fin m → dom,
-      coord (applySubpow f (inv m hm f hf) xs) = coord (xs idx)
+/-- Positive-arity polymorphism signature of the constant expansion
+`(arityWithConsts arity, semWithConsts sem)` over `D`. -/
+@[expose] def constPolySig {D Rel : Type*} [DecidableEq D]
+    (arity : Rel → ℕ) (sem : Rel → List D → Bool) : AlgSig where
+  toLanguage :=
+    ⟨fun m ↦ {f : (Fin m → D) → D //
+        0 < m ∧ CSP.HasPolymorphism (arityWithConsts arity) (semWithConsts sem) f},
+      fun _ ↦ Empty⟩
+  isAlgebraic _ := inferInstance
+  noNullary := ⟨fun f ↦ Nat.lt_irrefl 0 f.property.1⟩
+
+/-- Idempotent algebra of all positive-arity polymorphisms of the constant expansion
+`(arityWithConsts arity, semWithConsts sem)` on `D`. Idempotency follows from preservation of the
+unary singleton relations `Sum.inr a`. -/
+@[expose] def constPolyIdemAlg {D Rel : Type*} [DecidableEq D]
+    (arity : Rel → ℕ) (sem : Rel → List D → Bool) : IdemAlg (constPolySig arity sem) D where
+  op f x := f.val x
+  op_idem f a := by
+    have h := CSP.mem_relation_iff.mp <|
+      f.property.2 (Sum.inr a) (fun _ _ ↦ a) fun _ ↦ by
+        rw [CSP.mem_relation_iff]
+        simp [arityWithConsts, semWithConsts]
+    simpa only [arityWithConsts, semWithConsts, List.ofFn_succ, List.ofFn_zero, Fin.isValue,
+      decide_eq_true_eq] using h
 
 /-- A core with a projection-quotient certificate `Q` on its constant expansion has positive
 dimension `0 < Q.dim`, nonempty `Q.dom`, and a nonempty relation alphabet `Rel`. -/
 private theorem proj_quotient_pos_dim_and_nonempty_rel {D Rel : Type*} [DecidableEq D]
     (arity : Rel → ℕ) (sem : Rel → List D → Bool)
     (hcore : IsCore arity sem)
-    (Q : ProjQuotient (arityWithConsts arity) (semWithConsts sem)) :
+    (Q : AlgProjQuotient (constPolyIdemAlg arity sem)) :
     0 < Q.dim ∧ Q.dom.Nonempty ∧ Nonempty Rel := by
+  refine ⟨Q.dimPos, Q.nonempty_dom, ?_⟩
   obtain ⟨x, hx⟩ := Q.surj true
   obtain ⟨y, hy⟩ := Q.surj false
   have hne : x.val ≠ y.val := fun hxy ↦
     Bool.noConfusion (hx.symm.trans ((congrArg Q.coord (Subtype.ext hxy)).trans hy))
-  have hdim : 0 < Q.dim := by
-    by_contra h0
-    exact hne (funext fun i ↦ False.elim (h0 (Nat.zero_lt_of_lt i.isLt)))
-  refine ⟨hdim, ⟨x.val, x.property⟩, ?_⟩
   by_contra hrel
-  have hinj : Function.Injective (fun _ : D ↦ x.val ⟨0, hdim⟩) :=
-    (hcore (fun _ ↦ x.val ⟨0, hdim⟩) (fun R ↦ (hrel ⟨R⟩).elim)).1
+  have hinj : Function.Injective (fun _ : D ↦ x.val ⟨0, Q.dimPos⟩) :=
+    (hcore (fun _ ↦ x.val ⟨0, Q.dimPos⟩) (fun R ↦ (hrel ⟨R⟩).elim)).1
   exact hne (funext fun _ ↦ hinj rfl)
 
 /-- Transport a projection-quotient certificate on the constant expansion of `(arity, sem)` across
@@ -216,18 +223,22 @@ a domain equivalence `e : D₁ ≃ D₂` (in particular, from `Set.range r : Typ
 private def proj_quotient_transport {D₁ D₂ Rel : Type*}
     [DecidableEq D₁] [DecidableEq D₂] (e : D₁ ≃ D₂)
     (arity : Rel → ℕ) (sem : Rel → List D₁ → Bool)
-    (Q : ProjQuotient (arityWithConsts arity) (semWithConsts sem)) :
-    ProjQuotient (arityWithConsts arity) (semWithConsts (transportSem e sem)) :=
+    (Q : AlgProjQuotient (constPolyIdemAlg arity sem)) :
+    AlgProjQuotient (constPolyIdemAlg arity (transportSem e sem)) :=
   let dom' : Set (Fin Q.dim → D₂) := {x | e.symm ∘ x ∈ Q.dom}
-  have inv' : ∀ (m : ℕ), 0 < m → ∀ f : (Fin m → D₂) → D₂,
-      CSP.HasPolymorphism (arityWithConsts arity) (semWithConsts (transportSem e sem)) f →
-      IsPolymorphism f dom' := fun m hm f hf mat hmat ↦ by
-    have hf₁ := hasPolymorphism_withConsts_of_transportSem e arity sem hf
-    have hmem := Q.inv m hm _ hf₁ (fun j ↦ e.symm ∘ mat j) hmat
-    simpa only [dom', Set.mem_ofPred_eq, Function.comp_def, Equiv.apply_symm_apply] using hmem
+  let pull {m : ℕ} (f : (constPolySig arity (transportSem e sem)).toLanguage.Functions m) :
+      (constPolySig arity sem).toLanguage.Functions m :=
+    ⟨fun x ↦ e.symm (f.val (fun j ↦ e (x j))),
+      f.property.1, hasPolymorphism_withConsts_of_transportSem e arity sem f.property.2⟩
+  have hcomm {m : ℕ} (f : (constPolySig arity (transportSem e sem)).toLanguage.Functions m)
+      (mat : Fin m → Fin Q.dim → D₂) :
+      ((constPolyIdemAlg arity sem).pow Q.dim).op (pull f) (fun j ↦ e.symm ∘ mat j) =
+        e.symm ∘ ((constPolyIdemAlg arity (transportSem e sem)).pow Q.dim).op f mat :=
+    funext fun i ↦ congrArg (fun g ↦ e.symm (f.val g)) (funext fun j ↦ e.apply_symm_apply (mat j i))
   { dim := Q.dim
     dom := dom'
-    inv := inv'
+    isSubalg := fun _ f mat hmat ↦
+      show e.symm ∘ _ ∈ Q.dom from hcomm f mat ▸ Q.isSubalg _ (pull f) (fun j ↦ e.symm ∘ mat j) hmat
     coord := fun x ↦ Q.coord ⟨e.symm ∘ x.val, x.property⟩
     surj := fun b ↦ by
       obtain ⟨x, hx⟩ := Q.surj b
@@ -236,38 +247,33 @@ private def proj_quotient_transport {D₁ D₂ Rel : Type*}
           x.property
       refine ⟨⟨e ∘ x.val, hx'⟩, ?_⟩
       simpa only [Function.comp_def, Equiv.symm_apply_apply] using hx
-    proj := fun m hm f hf ↦ by
-      have hf₁ := hasPolymorphism_withConsts_of_transportSem e arity sem hf
-      obtain ⟨idx, hidx⟩ := Q.proj m hm _ hf₁
-      refine ⟨idx, fun xs ↦ ?_⟩
-      have heq : (⟨e.symm ∘ (applySubpow f (inv' m hm f hf) xs).val,
-          (applySubpow f (inv' m hm f hf) xs).property⟩ : Q.dom) =
-          applySubpow (fun x : Fin m → D₁ ↦ e.symm (f (fun j ↦ e (x j))))
-            (Q.inv m hm _ hf₁) (fun j ↦ ⟨e.symm ∘ (xs j).val, (xs j).property⟩) := by
-        apply Subtype.ext
-        funext i
-        simp only [applySubpow, Function.comp_apply, Equiv.apply_symm_apply]
-      exact (congrArg Q.coord heq).trans (hidx (fun j ↦ ⟨e.symm ∘ (xs j).val, (xs j).property⟩)) }
+    proj := fun f ↦
+      let ⟨idx, hidx⟩ := Q.proj (pull f)
+      ⟨idx, fun xs ↦ (congrArg Q.coord (Subtype.ext (hcomm f (Subtype.val ∘ xs)).symm)).trans
+        (hidx (fun j ↦ ⟨e.symm ∘ (xs j).val, (xs j).property⟩))⟩ }
 
 /-- A projection-quotient certificate onto `Bool` on the constant expansion of a finite language
 yields a primitive-positive interpretation of `SelfDualThreeSAT`. -/
 private theorem ppInterp_selfDualThreeSAT_of_proj_quotient {D Rel : Type*}
     [Finite D] [DecidableEq D]
     (arity : Rel → ℕ) (sem : Rel → List D → Bool)
-    (Q : ProjQuotient (arityWithConsts arity) (semWithConsts sem)) (hdim : 0 < Q.dim) :
+    (Q : AlgProjQuotient (constPolyIdemAlg arity sem)) :
     Nonempty (PPInterp SelfDualThreeSAT.arity SelfDualThreeSAT.sem
       (arityWithConsts arity) (semWithConsts sem)) := by
-  obtain ⟨s₀, _⟩ := Q.surj true
   refine exists_ppInterp_of_hom_sub_pow SelfDualThreeSAT.arity SelfDualThreeSAT.sem
-    (arityWithConsts arity) (semWithConsts sem) hdim Q.dom ⟨s₀.val, s₀.property⟩ Q.inv
+    (arityWithConsts arity) (semWithConsts sem) Q.dimPos Q.dom Q.nonempty_dom
+    (fun m hm f hf ↦ Q.isSubalg m ⟨f, hm, hf⟩)
     Q.coord Q.surj
     (fun m hm f hf xs ys hxy ↦ ?_)
     SelfDualThreeSAT.relation_nonempty
     (fun r m hm f hf xs hxs ↦ ?_)
-  · obtain ⟨idx, hidx⟩ := Q.proj m hm f hf
-    rw [hidx xs, hidx ys, hxy idx]
-  · obtain ⟨idx, hidx⟩ := Q.proj m hm f hf
-    simpa only [hidx] using hxs idx
+  · obtain ⟨idx, hidx⟩ := Q.proj ⟨f, hm, hf⟩
+    exact (hidx xs).trans ((hxy idx).trans (hidx ys).symm)
+  · obtain ⟨idx, hidx⟩ := Q.proj ⟨f, hm, hf⟩
+    have heq : (fun i : Fin (SelfDualThreeSAT.arity r) ↦
+        Q.coord (applySubpow f (Q.isSubalg m ⟨f, hm, hf⟩) (fun j ↦ xs j i))) =
+        fun i ↦ Q.coord (xs idx i) := funext fun i ↦ hidx (fun j ↦ xs j i)
+    exact heq ▸ hxs idx
 
 /-- **Algebraic NP-completeness from a projection quotient on a core**
 ([BartoKrokhinWillard2017], Section 3.2, Theorem 17, p. 9 and Section 3.4, Corollary 20, p. 10;
@@ -276,7 +282,8 @@ Theorem 38.10, if direction, arXiv v3 HTML; reducing from `SelfDualThreeSAT.npCo
 specializing the reference-bit `SelfDualThreeSAT` construction in the proof of [Chen2006CSP],
 Lemma 5.2, arXiv v1, p. 18):
 if a fixed finite constraint language over a finite domain `D` has a core endomorphic image whose
-constant expansion admits a `ProjQuotient`, then `ExactCSPSAT D arity sem` is native `NPComplete`.
+constant expansion admits an `AlgProjQuotient` (over `constPolyIdemAlg`), then `ExactCSPSAT D arity
+sem` is native `NPComplete`.
 Does not prove the no-Taylor criterion ([BartoKrokhinWillard2017], Section 4.4, Corollary 42),
 power elimination or equivalent characterizations ([Bodirsky2026], Section 42.3, Theorem 42.14 /
 Corollaries 42.15–42.16), or the `K₃`-source formulation ([Bodirsky2026], Corollary 19.2). -/
@@ -286,20 +293,20 @@ theorem npComplete_of_proj_quotient_on_core {D : Type*} [Finite D]
     (hproj : ∃ r : D → D,
       CSP.HasPolymorphism arity sem (fun x : Fin 1 → D ↦ r (x 0)) ∧
       IsCore arity (restrictSem sem (Set.range r)) ∧
-      Nonempty (ProjQuotient (arityWithConsts arity)
-        (@semWithConsts (Set.range r) Rel (Classical.decEq _)
+      Nonempty (AlgProjQuotient
+        (@constPolyIdemAlg (Set.range r) Rel (Classical.decEq _) arity
           (restrictSem sem (Set.range r))))) :
     NPComplete (encCSP encRel encNat) (ExactCSPSAT D arity sem) := by
   obtain ⟨r, hr, hcore, ⟨Q⟩⟩ := hproj
   let : DecidableEq (Set.range r) := Classical.decEq _
-  obtain ⟨hdim, _, hRel⟩ :=
+  obtain ⟨_, _, hRel⟩ :=
     proj_quotient_pos_dim_and_nonempty_rel arity (restrictSem sem (Set.range r)) hcore Q
   have : Nonempty Rel := hRel
   let : Fintype (Set.range r) := Fintype.ofFinite (Set.range r)
   let e : Set.range r ≃ Fin (Fintype.card (Set.range r)) := Fintype.equivFin (Set.range r)
   let semFin := transportSem e (restrictSem sem (Set.range r))
   let Q' := proj_quotient_transport e arity (restrictSem sem (Set.range r)) Q
-  obtain ⟨I⟩ := ppInterp_selfDualThreeSAT_of_proj_quotient arity semFin Q' hdim
+  obtain ⟨I⟩ := ppInterp_selfDualThreeSAT_of_proj_quotient arity semFin Q'
   have hcoreFin : IsCore arity semFin :=
     (isCore_transportSem_iff e arity (restrictSem sem (Set.range r))).mpr hcore
   have hred1 :=

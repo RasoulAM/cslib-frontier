@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComPorts
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComProtocol
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitment.Ports
+public import CslibFrontier.Crypto.Protocols.UC.MultiSessionPorts
 
 /-!
 # Certified Network Word Ports for `multiHComProtocol`
@@ -17,7 +18,8 @@ public import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitm
 Defines computable, framed binary encodings, total decoders, and certified `WordPort` interfaces
 for the outer, pairwise-subroutine, composed, statically routed real, and statically routed ideal
 network interfaces of `multiHComProtocol n cap` (#1212), reusing `multiHComPartyPort`,
-`multiHComBackPort`, `hcomIn`, and `hcom2BackPort` without `Decoder.finite` truncation.
+`multiHComBackPort`, `hcomIn`, `hcom2BackPort`, and `WordPort.multiNet` without `Decoder.finite`
+truncation.
 
 ## Boundary cases (`n = 0`, `n = 1`, `n ≥ 2`)
 
@@ -25,9 +27,10 @@ network interfaces of `multiHComProtocol n cap` (#1212), reusing `multiHComParty
   empty so no total `WordPort` exists for them. All decoders and ports therefore require
   `[NeZero n]`.
 * `n = 1`: `pairCount 1 = 0`, so `MultiHComCompNetQ 1` has only `.outer` queries;
-  `multiHComCompNetQDecoder 1` decodes every word's tail as an `.outer` query.
-* `n ≥ 2`: `0 < pairCount n`, and `multiHComCompNetQDecoder n` decodes the leading tag bit via
-  `Decoder.sum` with unary `WordPort.finDecoder (pairCount n)` on the `.sub` branch.
+  `multiHComCompNetPort 1` (via `WordPort.multiNet`) decodes every word's tail as an `.outer` query.
+* `n ≥ 2`: `0 < pairCount n`, and `multiHComCompNetPort n` (via `WordPort.multiNet`) decodes the
+  leading tag bit via `Decoder.sum` with unary `WordPort.finDecoder (pairCount n)` on the `.sub`
+  branch.
 
 ## Main definitions
 
@@ -35,9 +38,9 @@ network interfaces of `multiHComProtocol n cap` (#1212), reusing `multiHComParty
   framed binary encodings and total decoders for `CheckKey n` and `VerKey n`.
 * `Cslib.Crypto.Protocols.UC.multiHComNetQEquiv`, `encMultiHComNetQPayload`, `encMultiHComNetQ`,
   `multiHComNetQDecoder`, `encMultiHComNetR`, `multiHComNetRDecoder`, `multiHComNetREquiv`,
-  `multiHComCompNetQEquiv`, `encMultiHComCompNetQPayload`, `encMultiHComCompNetQ`,
-  `multiHComCompNetQDecoder`: sum equivalences, binary encodings, and total decoders for the
-  `multiHComProtocol` network wire types.
+  `encMultiHComCompNetQPayload`, `encMultiHComCompNetQ`: sum equivalences, binary encodings, and
+  total decoders for the `multiHComProtocol` network wire types (with `MultiHComCompNetQ` framed via
+  `multiNetQEquiv`).
 * `Cslib.Crypto.Protocols.UC.multiHComNetPort`, `multiHComSubNetPort`, `multiHComCompNetPort`,
   `multiHComRealNetPort`, `multiHComIdealNetPort`: certified network `WordPort` interfaces.
 -/
@@ -143,16 +146,6 @@ abbrev multiHComSubNetPort (n : ℕ) [NeZero n] :
     WordPort (RoutedNetQ n HComInput HCom2Backdoor) (RoutedNetR HComOutput (Option HComOutput)) :=
   WordPort.sum (WordPort.party hcomIn) hcom2BackPort
 
-/-- Sum equivalence for `MultiHComCompNetQ n`, separating outer queries from session-indexed
-pairwise `fHCom2` queries. -/
-@[expose] def multiHComCompNetQEquiv (n : ℕ) :
-    MultiHComCompNetQ n ≃
-      MultiHComNetQ n ⊕ (Fin (pairCount n) × RoutedNetQ n HComInput HCom2Backdoor) :=
-  port_equiv% (MultiHComCompNetQ n ≃
-      MultiHComNetQ n ⊕ (Fin (pairCount n) × RoutedNetQ n HComInput HCom2Backdoor))
-    | .outer q <=> .inl q
-    | .sub e subQ <=> .inr (e, subQ)
-
 /-- Encoding of `MultiHComCompNetQ n` payloads: `encMultiHComNetQ n` on `.outer`, and unary
 `Fin (pairCount n)` paired with the routed `fHCom2` query encoding on `.sub`. -/
 abbrev encMultiHComCompNetQPayload (n : ℕ) :=
@@ -160,40 +153,16 @@ abbrev encMultiHComCompNetQPayload (n : ℕ) :=
     (encProd (encFinEnum (Fin (pairCount n)))
       (encSum (encProd (encFinEnum (Fin n)) encHComInput) encHCom2Backdoor))
 
-/-- Binary encoding of `MultiHComCompNetQ n` through `multiHComCompNetQEquiv n`. -/
+/-- Binary encoding of `MultiHComCompNetQ n` through `multiNetQEquiv`. -/
 @[expose] def encMultiHComCompNetQ (n : ℕ) : MultiHComCompNetQ n ↪ List Bool :=
-  (multiHComCompNetQEquiv n).toEmbedding.trans (encMultiHComCompNetQPayload n)
-
-private theorem computable_inl_decode_tail {α β : Type} {encA : α ↪ List Bool}
-    (encB : β ↪ List Bool) (dA : Decoder encA) :
-    ∃ d e, ComputableInDegree (fun w : List Bool => (Sum.inl (dA.decode w.tail) : α ⊕ β))
-      encBits (encSum encA encB) d e := by
-  obtain ⟨_, _, hA⟩ := dA.computable
-  exact ⟨_, _, (ComputableInDegree.inl encA encB).comp
-    (hA.comp Turing.MultiTapeTM.Internal.DecoderWords.tail_degree)⟩
-
-/-- Total decoder for `encMultiHComCompNetQ n` (`n ≥ 1`). When `pairCount n = 0` (`n = 1`), the
-`.sub` summand is empty and every word's tail is decoded as an `.outer` query. -/
-@[expose] def multiHComCompNetQDecoder (n : ℕ) [NeZero n] : Decoder (encMultiHComCompNetQ n) :=
-  let dPayload : Decoder (encMultiHComCompNetQPayload n) :=
-    if hm : 0 < pairCount n then
-      letI : NeZero (pairCount n) := ⟨Nat.ne_of_gt hm⟩
-      (multiHComNetQDecoder n).sum
-        ((WordPort.finDecoder (pairCount n)).pair (multiHComSubNetPort n).queryDecoder)
-    else
-      { decode := fun w => .inl ((multiHComNetQDecoder n).decode w.tail)
-        decode_enc := fun
-          | .inl q => by simp [(multiHComNetQDecoder n).decode_enc]
-          | .inr ⟨e, _⟩ => absurd (Nat.lt_of_le_of_lt (Nat.zero_le _) e.isLt) hm
-        computable := by exact computable_inl_decode_tail _ (multiHComNetQDecoder n) }
-  dPayload.mapEquiv (multiHComCompNetQEquiv n)
+  (multiNetQEquiv (pairCount n) (MultiHComNetQ n)
+    (RoutedNetQ n HComInput HCom2Backdoor)).toEmbedding.trans (encMultiHComCompNetQPayload n)
 
 /-- Total word port for the unrouted composed network `(MultiHComCompNetQ n, MultiHComCompNetR)` of
-`multiHComProtocol n cap`. -/
-@[expose] def multiHComCompNetPort (n : ℕ) [NeZero n] :
+`multiHComProtocol n cap`, instantiated from `WordPort.multiNet`. -/
+abbrev multiHComCompNetPort (n : ℕ) [NeZero n] :
     WordPort (MultiHComCompNetQ n) MultiHComCompNetR :=
-  .ofDecoder (multiHComCompNetQDecoder n)
-    (multiHComNetRDecoder.sum (multiHComSubNetPort n).replyDecoder)
+  WordPort.multiNet (pairCount n) (multiHComNetPort n) (multiHComSubNetPort n)
 
 /-- Total word port for the statically routed real network `(MultiHComRealQ n, MultiHComRealR n)` of
 `multiHComProtocol n cap`. -/

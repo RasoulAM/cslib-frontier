@@ -15,7 +15,6 @@ import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Homomorphic Encrypted Matrix Multiplication in CKKS
@@ -109,8 +108,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.card_sigmaDiags_union_tauDiags_le`,
   `Cslib.Crypto.RLWE.CKKS.rowSelectMatrix_row_l1_norm`: diagonal support bounds, candidate-set
   cardinalities, and unit row `ℓ₁`-norm of row-selection matrices.
-* `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescale_phase_and_error_le`: phase identity and
-  slotwise error bound for `sparseDiagLinearRescale`.
+* `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescale_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.castMat_diag_eq_zero`: phase identity, slotwise error bound for
+  `sparseDiagLinearRescale`, and diagonal support preservation under `castMat`.
 * `Cslib.Crypto.RLWE.CKKS.validMatMulDiags_encodeMatMulDiags`,
   `Cslib.Crypto.RLWE.CKKS.ckksMatMul_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksMatMul_error_le`: end-to-end depth-3 homomorphic matrix
@@ -574,22 +574,15 @@ theorem sparseDiagLinearRescale_phase_and_error_le {m q q' : ℕ}
     obtain ⟨v', e_rs, hrs_ph, hrs_eq, _, hrs_emb⟩ :=
       rescale_phase_error_le (q' := q') hd s (sparseDiagLinear b S rotPow diagPt ct) v_lin hph_lin
     refine ⟨v', hrs_ph, fun j => ?_⟩
-    let r : ℝ := (q' : ℝ) / (q : ℝ)
     have hsum : ∑ l : Fin (2 ^ m), |(s.coeffs l : ℝ)| ≤ ((2 ^ m : ℕ) : ℝ) * B_s :=
       (Finset.sum_le_sum fun l _ => (by exact_mod_cast hs hSne l : _ ≤ (B_s : ℝ))).trans_eq
         (by simp)
-    rw [show embedInt hd v' j - (Δ' : ℂ) * M.mulVec z j =
-        (r : ℂ) * (embedInt hd v_lin j - ((Δ₁ ^ 2 : ℝ) : ℂ) * M.mulVec z j) +
-          canonicalEmbed (2 ^ m) hd (mapPoly Complex.ofRealHom e_rs) j by
-      simp only [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, hrs_eq, map_add,
-        mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
-        smul_eq_mul, (by exact_mod_cast hstep hSne : (Δ' : ℂ) = (r : ℂ) * ((Δ₁ ^ 2 : ℝ) : ℂ)), r]
-      ring]
-    refine (norm_add_le _ _).trans (add_le_add ?_ ((hrs_emb j).trans (by
-      simp only [rescaleNoiseOfBound]
-      nlinarith)))
-    simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
-      mul_le_mul_of_nonneg_left (hE_lin j) (by positivity : 0 ≤ r)
+    have htr := norm_embedInt_rescale_sub_le hd (q := q) (q' := q')
+      (B_rs := rescaleNoiseOfBound m B_s) v_lin v' e_rs (M.mulVec z) hrs_eq j (hE_lin j)
+      ((hrs_emb j).trans (by
+        simp only [rescaleNoiseOfBound]
+        nlinarith))
+    simpa only [← hstep hSne, sparseDiagLinearRescaleErr] using htr
 
 /-! ### 4. Depth-3 Homomorphic CKKS Matrix Multiplication -/
 
@@ -605,6 +598,20 @@ theorem sparseDiagLinearRescale_phase_and_error_le {m q q' : ℕ}
 @[expose] def castDiags {r m : ℕ} (hr : r * r = 2 ^ m / 2) (S : Finset (Fin (r * r))) :
     Finset (Fin (2 ^ m / 2)) :=
   S.map (finCongr hr).toEmbedding
+
+/-- Reindexing along `hr : r * r = 2 ^ m / 2` preserves vanishing diagonals outside `castDiags`. -/
+theorem castMat_diag_eq_zero {R : Type*} [Zero R] {m r : ℕ} (hr : r * r = 2 ^ m / 2)
+    (T : Finset (Fin (r * r))) (N : Matrix (Fin (r * r)) (Fin (r * r)) R)
+    (hN : ∀ idx δ : Fin (r * r), δ ∉ T → N idx (idx + δ) = 0)
+    (j δ : Fin (2 ^ m / 2)) (hδ : δ ∉ castDiags hr T) :
+    castMat hr N j (j + δ) = 0 := by
+  have hnot : (finCongr hr).symm δ ∉ T := fun hmem =>
+    hδ (Finset.mem_map.mpr ⟨_, hmem, (finCongr hr).apply_symm_apply δ⟩)
+  have hadd : (finCongr hr).symm (j + δ) = (finCongr hr).symm j + (finCongr hr).symm δ :=
+    Fin.ext (by
+      change (j.val + δ.val) % (2 ^ m / 2) = (j.val + δ.val) % (r * r)
+      rw [hr])
+  simpa only [castMat, Matrix.reindex_apply, Matrix.submatrix_apply, hadd] using hN _ _ hnot
 
 /-- Evaluation keys for depth-3 homomorphic matrix multiplication from level `ℓ + 3` down to
 level `ℓ`: rotation keys at levels `ℓ + 3` and `ℓ + 2`, plus one relinearization key at level
@@ -730,11 +737,6 @@ active diagonal count bounds `2 * r - 1`, `r`, `min r 2`, and `1` across the thr
     P.kskBound P.secretBound 1 (P.Δ (ℓ + 2)) 1 M_B E_B0 ε_diag
   (r : ℝ) * mulRescaleErr P ℓ M_A M_B E_A1 E_B1
 
-private theorem finCongr_add {a b : ℕ} (h : a = b) (x y : Fin a) :
-    finCongr h (x + y) = finCongr h x + finCongr h y := by
-  subst h
-  rfl
-
 private theorem sparseDiagLinearRescale_sel_phase_and_error_le {m r : ℕ}
     (P : LeveledParams m) (k : ℕ) (hr : r * r = 2 ^ m / 2)
     (s : Negacyclic ℤ (2 ^ m)) (hs : ∀ i : Fin (2 ^ m), |s.coeffs i| ≤ P.secretBound)
@@ -766,14 +768,8 @@ private theorem sparseDiagLinearRescale_sel_phase_and_error_le {m r : ℕ}
           sparseDiagLinearRescaleErr m (P.q (k + 1)) (P.q k) P.b (P.ksLen (k + 1)) P.kskBound
             P.secretBound c (P.Δ (k + 1)) 1 M_z E_in ε_diag := by
   have hzero' : ∀ j δ : Fin (2 ^ m / 2), δ ∉ castDiags hr S →
-      castMat hr (rowSelectMatrix (R := ℂ) π) j (j + δ) = 0 := fun j δ hδ => by
-    have hnot : (finCongr hr).symm δ ∉ S := fun hm =>
-      hδ (Finset.mem_map.mpr ⟨(finCongr hr).symm δ, hm, (finCongr hr).apply_symm_apply δ⟩)
-    have hadd : (finCongr hr).symm (j + δ) = (finCongr hr).symm j + (finCongr hr).symm δ := by
-      apply (finCongr hr).injective
-      rw [finCongr_add, Equiv.apply_symm_apply, Equiv.apply_symm_apply, Equiv.apply_symm_apply]
-    simpa only [castMat, Matrix.reindex_apply, Matrix.submatrix_apply, hadd] using
-      hzero ((finCongr hr).symm j) ((finCongr hr).symm δ) hnot
+      castMat hr (rowSelectMatrix (R := ℂ) π) j (j + δ) = 0 :=
+    castMat_diag_eq_zero hr S (rowSelectMatrix (R := ℂ) π) hzero
   have hrow' : ∀ j : Fin (2 ^ m / 2),
       ∑ i : Fin (2 ^ m / 2), ‖castMat hr (rowSelectMatrix (R := ℂ) π) j i‖ = 1 := fun j => by
     rw [← Equiv.sum_comp (finCongr hr)]
@@ -1151,14 +1147,8 @@ private example
       (by simpa [rotPow, hk, goodKeys, witMatMulKeys] using isKSK_kskEncrypt _ _ _ _ _),
       fun _ => he⟩)
     diagPt M (M_z := 1) (E_in := 12) (ε_diag := 4)
-    (fun j δ hδ => by
-      have hnot : (finCongr hr).symm δ ∉ phiDiags 2 ⟨1, by decide⟩ := fun hm =>
-        hδ (Finset.mem_map.mpr ⟨_, hm, (finCongr hr).apply_symm_apply δ⟩)
-      have hadd : (finCongr hr).symm (j + δ) = (finCongr hr).symm j + (finCongr hr).symm δ := by
-        apply (finCongr hr).injective
-        rw [finCongr_add, Equiv.apply_symm_apply, Equiv.apply_symm_apply, Equiv.apply_symm_apply]
-      simpa only [M, castMat, Matrix.reindex_apply, Matrix.submatrix_apply, hadd] using
-        matPhi_diag_eq_zero ⟨1, by decide⟩ ((finCongr hr).symm j) ((finCongr hr).symm δ) hnot)
+    (castMat_diag_eq_zero hr (phiDiags 2 ⟨1, by decide⟩) (matPhi (R := ℂ) 2 ⟨1, by decide⟩)
+      (matPhi_diag_eq_zero ⟨1, by decide⟩))
     (fun k hk j => by
       simpa only [diagPt, hk, ↓reduceIte, goodDiags, encodeMatMulDiags] using
         (norm_embedInt_encode_sub_le (m := 3) (by decide) (P.Δ 2) _ j).trans (by norm_num))

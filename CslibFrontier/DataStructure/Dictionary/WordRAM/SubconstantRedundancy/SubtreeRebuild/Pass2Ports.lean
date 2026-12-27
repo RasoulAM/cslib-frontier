@@ -11,8 +11,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundan
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Pass2Prep
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.Realize
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.StoreTriple
-import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
-import CslibFrontier.Computability.WordRAM.RegisterReduce.Basis
+import CslibFrontier.Computability.WordRAM.AddressSpace.MapPort
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Base
 import CslibFrontier.Tactic.Fits
@@ -38,7 +37,7 @@ running `pass2RelocateProg` on `CorePort.core` via `Store.onPort`:
    operations under `StoreFootprint.only {.core}`, preserving `cfg`, the appended radix-scratch
    suffix `[totalSpaceWords h w, (s .core).frontier)`, and establishing `Pass2RelocatePost`.
 3. **End-to-end flat Word-RAM compilation**: `exists_pass2Relocate_flat` compiles the uniform
-   `coreSig` emitter through `Layout.compileCoreToFlat` (`Code.mapPort` + `packWithHeaderAt` +
+   `coreSig` emitter through `Layout.compilePhysToFlat` (`Code.mapPort` + `packWithHeaderAt` +
    `Code.toFlat`), prepending three flat instructions that load `w` from `cfg` slot `2` at
    `base + 8` into `rg.rW` (so callers need not pre-load `w` into `rg.rW`, and `¬ReadsWidth`
    holds). It proves `ExecBounded w L` in at most
@@ -87,7 +86,7 @@ namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRe
 open Cslib.WordRAM
 open Cslib.WordRAM.Realization
 open Cslib.WordRAM.AddressSpace (CodeExecPeak HasPackHeaderAt ofMem_bounded packOffset)
-open Cslib.WordRAM.RegisterReduce (addOp addOp_not_readsWidth eval_addOp exactAdditiveSimExact)
+open Cslib.WordRAM.RegisterReduce (exactAdditiveSimExact)
 open Cslib.DataStructure Cslib.DataStructure.WordRAM.AddressSpace
 open Cslib.DataStructure.Dictionary.SubconstantRedundancy
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
@@ -183,78 +182,34 @@ private theorem loadCfgSlice_triple {w : ℕ} (m off : ℕ) (s : AddressSpaceSto
       (fun _ => Set.Subset.rfl) Set.Subset.rfl
       (fun _ => Set.Subset.rfl) Set.Subset.rfl (Nat.add_zero m).le
 
-private def emitCfgSlice {r : ℕ} : (m : ℕ) → ℕ → (Fin m → Fin r) →
-    Cslib.WordRAM.AddressSpace.Code coreSig .exact r
-  | 0, _, _ => .skip
-  | m + 1, off, dst =>
-    .seq (.op (.const (dst 0) off)) <|
-    .seq (.op (.load (dst 0) .cfg (dst 0)))
-      (emitCfgSlice m (off + 1) (dst ∘ Fin.succ))
-
-private theorem emitCfgSlice_not_readsWidth {r : ℕ} :
-    ∀ (m off : ℕ) (dst : Fin m → Fin r), ¬(emitCfgSlice m off dst).ReadsWidth
-  | 0, _, _ => Cslib.WordRAM.AddressSpace.Code.readsWidth_skip
-  | m + 1, off, dst => by
-    dsimp only [emitCfgSlice]
-    simp only [Cslib.WordRAM.AddressSpace.Code.readsWidth_seq,
-      Cslib.WordRAM.AddressSpace.Code.readsWidth_op, not_or]
-    exact ⟨id, id, emitCfgSlice_not_readsWidth m (off + 1) (dst ∘ Fin.succ)⟩
-
-private theorem emitCfgSlice_exec {r w : ℕ} :
-    ∀ (m off : ℕ) (dst : Fin m → Fin r)
-      (x : Cslib.WordRAM.AddressSpace.Data CorePort r),
-      Function.Injective dst → (∀ i < m, Fits w (off + i)) →
-      (Store.spec coreSig w).ValidHistory x.addressSpaces
-        ((Store.spec coreSig w).clientHistory x.addressSpaces (loadCfgSlice m off)) →
-      ∃ y : Cslib.WordRAM.AddressSpace.Data CorePort r,
-        CodeExecPeak w (emitCfgSlice m off dst) x
-          (fun z pk => z = y ∧ ∀ t, pk t = (x.addressSpaces t).frontier) (2 * m) ∧
-        y.addressSpaces = x.addressSpaces ∧
-        (∀ i : Fin m, y.regs (dst i) = (x.addressSpaces .cfg).mem (off + i.val)) ∧
-        ∀ j, (∀ i, dst i ≠ j) → y.regs j = x.regs j
-  | 0, _, _, x, _, _, _ =>
-    ⟨x, CodeExecPeak.skip ⟨rfl, fun _ => rfl⟩, rfl, fun i => i.elim0, fun _ _ => rfl⟩
-  | m + 1, off, dst, x, hdst, hoff, hv => by
+private theorem loadCfgSlice_valid_of_history {w : ℕ} :
+    ∀ (m off : ℕ) (s : AddressSpaceStore CorePort),
+      (Store.spec coreSig w).ValidHistory s
+        ((Store.spec coreSig w).clientHistory s (loadCfgSlice m off)) →
+      ∀ i : Fin m, off + i.val < (s .cfg).frontier ∧ Fits w ((s .cfg).mem (off + i.val))
+  | 0, _, _, _, i => i.elim0
+  | m + 1, off, s, hv, i => by
     obtain ⟨⟨ha, hfv⟩, hv_tail⟩ := hv
-    have hv_rec := ((Store.validHistory_bind w (loadCfgSlice m (off + 1)) _
-      x.addressSpaces).mp hv_tail).1
-    let x₁ := x.set (dst 0) off
-    let x₂ := x₁.set (dst 0) ((x.addressSpaces .cfg).mem off)
-    have hx₁r : x₁.regs (dst 0) = off := Function.update_self _ _ _
-    have hx₁s : x₁.addressSpaces = x.addressSpaces := rfl
-    have hld := CodeExecPeak.load (σ := coreSig) (B := .exact) (w := w) (x := x₁)
-      (d := dst 0) (a := dst 0) (t := .cfg) (by rwa [hx₁r, hx₁s]) (by rwa [hx₁r, hx₁s])
-    rw [hx₁r, hx₁s] at hld
-    obtain ⟨y, hy, hys, hyout, hyfr⟩ := emitCfgSlice_exec m (off + 1) (dst ∘ Fin.succ) x₂
-      (hdst.comp (Fin.succ_injective m))
-      (fun i hi => by simpa only [Nat.add_assoc, Nat.add_comm 1 i] using hoff (i + 1) (by omega))
-      hv_rec
-    refine ⟨y, ((CodeExecPeak.const (σ := coreSig) (B := .exact) (w := w) (x := x) (d := dst 0)
-        (v := off) (hoff 0 (Nat.succ_pos m))).seq_eq_same
-        (fun _ => le_rfl) (hld.seq_eq_same (fun _ => le_rfl) hy)).mono_bound (by omega),
-      hys, ?_, ?_⟩
-    · exact Fin.cases
-        ((hyfr (dst 0) fun i he => Fin.succ_ne_zero i (hdst he)).trans
-          (Function.update_self _ _ _))
-        (fun i => (hyout i).trans (congrArg (x.addressSpaces .cfg).mem
-          (show off + 1 + i.val = off + (i.val + 1) by omega)))
-    · intro j hj
-      exact (hyfr j fun i => hj i.succ).trans ((Function.update_of_ne (hj 0).symm _ _).trans
-        (Function.update_of_ne (hj 0).symm _ _))
+    have hrec := loadCfgSlice_valid_of_history m (off + 1) s
+      ((Store.validHistory_bind w (loadCfgSlice m (off + 1)) _ s).mp hv_tail).1
+    refine Fin.cases ⟨ha, hfv⟩ (fun j => ?_) i
+    simpa only [Fin.val_succ, Nat.add_assoc, Nat.add_comm 1 j.val] using hrec j
 
-attribute [local irreducible] loadCfgSlice emitCfgSlice
+attribute [local irreducible] loadCfgSlice
 
 private theorem realizes_loadCfgSlice (m off : ℕ) :
     Store.Realizes coreSig .exact (fun _ : Unit => loadCfgSlice (m + 1) off)
       (WordEncoding.encode (α := Unit)) (Function.Embedding.refl (Fin (m + 1) → ℕ))
       (fun w _ _ => Fits w (off + m)) (fun _ _ => 0) := by
-  refine ⟨0, 2, fun _ tmp => emitCfgSlice (m + 1) off (tmp ∘ Fin.castAdd (0 + 1)),
-    fun _ tmp hi _ => ⟨emitCfgSlice_not_readsWidth _ _ _,
+  refine ⟨0, 2, fun _ tmp =>
+      emitCfgWords (m + 1) (fun i => off + i.val) (tmp ∘ Fin.castAdd (0 + 1)),
+    fun _ tmp hi _ => ⟨emitCfgWords_not_readsWidth _ _ _,
       fun w _ x _ _ (hfit : Fits w (off + m)) hv => ?_⟩⟩
   obtain ⟨hr, hs, hc, hp⟩ := loadCfgSlice_run (m + 1) off x.addressSpaces
-  obtain ⟨y, hy, hys, hyout, hyfr⟩ := emitCfgSlice_exec (w := w) (m + 1) off
+  obtain ⟨y, hy, hys, hyout, hyfr⟩ := emitCfgWords_exec (w := w) (m + 1) (fun i => off + i.val)
     (tmp ∘ Fin.castAdd (0 + 1)) x (hi.comp (Fin.castAdd_injective _ _))
-    (fun i hi' => by fits) hv
+    (fun i => (show off + i.val ≤ off + m by omega).trans_lt hfit)
+    (loadCfgSlice_valid_of_history (m + 1) off x.addressSpaces hv)
   exact ⟨y, CodeExecPeak.mono hy
       (fun _ _ ⟨hz, hpk⟩ => And.intro hz fun t => ((hpk t).trans (hp t).symm).le)
       (Nat.mul_le_mul_left 2 (hc.symm.le.trans (Nat.le_succ _))),
@@ -327,7 +282,7 @@ private theorem forty_two_le_packOffset {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ) :
     42 ≤ packOffset (physPrefixLens h w) 6 := by
   have h6 := packOffset_physPrefixLens h w
-  have h0 : physPrefixLens h w ⟨0, by decide⟩ = 36 := rfl
+  have h0 : physPrefixLens h w ⟨0, by decide⟩ = 95 := rfl
   omega
 
 /-- Bundled canonical preconditions of `pass2Relocate_canonical_spec` at `base = 0` inside
@@ -408,7 +363,7 @@ theorem pass2Relocate_storeTriple {U V n R p_min q_min p_max q_max w : ℕ}
     hold_eq hnew_eq hold_inj hnew_inj hold_code hnew_code
   have hceq : (fun i : Fin 31 => (s .cfg).mem (2 + i.val)) =
       fun i : Fin 31 => canonicalCfgWord h w (2 + i.val) :=
-    funext fun i => hcfg.2 (2 + i.val) (show 2 + i.val < 36 by omega)
+    funext fun i => hcfg.2 (2 + i.val) (show 2 + i.val < 95 by omega)
   have hinp : mkPass2Input (fun i : Fin 31 => (s .cfg).mem (2 + i.val)) a =
       Pass2RelocateInput.ofLayout (canonicalTreeLayout h w 0)
         a.lvl0 a.rootU1 a.subRoot a.len a.freshValLow := by
@@ -425,7 +380,7 @@ theorem pass2Relocate_storeTriple {U V n R p_min q_min p_max q_max w : ℕ}
   refine ⟨⟨by fits, hw, hwf.frontier_fits, by rwa [← hinp] at hpre, by rwa [← hinp] at hfr0⟩, ?_⟩
   have hld := loadCfgSlice_triple (w := w) 31 2 s
     ((by decide : 2 + 31 ≤ cfgWords).trans hcfg.1)
-    (fun i hi => (hcfg.2 (2 + i) (show 2 + i < 36 by omega)).le.trans_lt
+    (fun i hi => (hcfg.2 (2 + i) (show 2 + i < 95 by omega)).le.trans_lt
       (canonicalCfgWord_fits h hU hV (2 + i)))
   have hof := Store.StoreTriple.of_framedTriple (σ := coreSig) CorePort.core rfl hw
     (fun idx _ => hwf.mem_fits idx) hft (fun _ _ hp => hp.frontier_eq.le)
@@ -452,33 +407,13 @@ attribute [local irreducible] pass2Relocate
 
 /-! ## Section 3: End-to-End Flat Word-RAM Compilation -/
 
-private def loadCfgWidthCode {r' : ℕ} (rBase rW : Fin r') : Cslib.WordRAM.Code .exact r' :=
-  .seq (.op (.const rW 8))
-    (.seq (.op (addOp exactAdditiveSimExact rW rBase rW)) (.op (.load rW rW)))
-
-private theorem loadCfgWidth_exec {r' w base L : ℕ} {rBase rW : Fin r'}
-    {x₀ : Cslib.WordRAM.Data r'} (hne : rBase ≠ rW) (hfitL : Fits w L)
-    (h8L : base + 8 < L) (hb0 : x₀.regs rBase = base) (h8 : x₀.mem (base + 8) = w) :
-    ExecBounded w L (loadCfgWidthCode rBase rW) x₀ (x₀.set rW w) 3 := by
-  have hsum : (x₀.set rW 8).regs rBase + (x₀.set rW 8).regs rW = base + 8 := by
-    rw [Cslib.WordRAM.Data.set_regs, Function.update_of_ne hne, Function.update_self, hb0]
-  have hadd : ExecBounded w L (.op (addOp exactAdditiveSimExact rW rBase rW))
-      (x₀.set rW 8) (x₀.set rW (base + 8)) 1 := ExecBounded.op trivial (by
-    rw [eval_addOp _ _ _ _ _ (Eq.mpr (congrArg (Fits w) hsum) (by fits)), hsum,
-      Cslib.WordRAM.Data.set_set])
-  have hx₂r : (x₀.set rW (base + 8)).regs rW = base + 8 := Function.update_self _ _ _
-  have hld := ExecBounded.load (B := .exact) (w := w) (L := L)
-    (d := rW) (a := rW) (x := x₀.set rW (base + 8)) (by omega)
-  rw [hx₂r, Cslib.WordRAM.Data.set_mem, h8, Cslib.WordRAM.Data.set_set] at hld
-  exact (ExecBounded.const (B := .exact) (L := L) (d := rW) (x := x₀)
-    (show Fits w 8 by fits)).seq (hadd.seq hld)
-
 /-- Uniform parameter-free flat `Cslib.WordRAM.Code .exact` emitter for `pass2Relocate` over the
 seven-port packed layout at any runtime base `base`. Prepends three flat instructions loading `w`
-from `cfg` slot `2` (`base + 8`) into `rg.rW` (so callers need not pre-load `w`), runs in at most
-`29 + 3 * (C * (80 + 80 * 2 ^ qB + 886 * a.len))` steps, and preserves `¬ReadsWidth`, `[0, base)`,
-the `6`-word header, `Finset.range L`, `cfg`, all five bridge ports, the appended radix-scratch
-suffix, and every flat register outside `Set.range (rg.rm ∘ rg.pack.slot)` other than `rg.rW`. -/
+from `cfg` slot `2` (`base + 8`) into `rg.rW` (so callers need not pre-load `w`, requiring
+`rg.rW ≠ rg.rLen`), runs in at most `29 + 3 * (C * (80 + 80 * 2 ^ qB + 886 * a.len))` steps,
+satisfies `¬ReadsWidth`, modifies only `Finset.range L`, and preserves `[0, base)`, the `6`-word
+header, `cfg`, all five bridge ports, the appended radix-scratch suffix, and every flat register
+outside `Set.range (rg.rm ∘ rg.pack.slot)` other than `rg.rW`. -/
 theorem exists_pass2Relocate_flat :
     ∃ (nScr C : ℕ)
       (emit : ∀ {r_p r' : ℕ}, CoreFlatRegs (5 + (nScr + 1)) r_p r' →
@@ -524,72 +459,51 @@ theorem exists_pass2Relocate_flat :
   obtain ⟨hnw, hrun⟩ := hspec src tmp
     (fun i j he => Fin.ext (Nat.add_left_cancel
       (show 5 + i.val = 5 + j.val from congrArg Fin.val he)))
-    (fun i j he => by
-      have hi : i.val < 5 := i.isLt
-      have hv : i.val = 5 + j.val := congrArg Fin.val he
-      omega)
+    (fun i j he => absurd (congrArg Fin.val he)
+      (Nat.ne_of_lt ((show i.val < 5 from i.isLt).trans_le (Nat.le_add_right 5 j.val))))
   refine ⟨nScr, C, fun rg =>
     .seq (loadCfgWidthCode (rg.rm rg.rBase0) rg.rW)
-      (compileCoreToFlat exactAdditiveSimExact rg (emitCore src tmp)),
-    fun rg => ⟨fun hr => hr.elim
-      (fun h1 => h1.elim id fun h2 => h2.elim (addOp_not_readsWidth _ _ _ _) id)
-      (compileCoreToFlat_not_readsWidth _ _ hnw),
+      (compilePhysToFlat exactAdditiveSimExact rg
+        ((emitCore src tmp).mapPort CorePort.toPhys coreSig_le_physSig)),
+    fun rg => ⟨fun hr => hr.elim (loadCfgWidth_not_readsWidth _ _)
+      (compilePhysToFlat_not_readsWidth _ _
+        (mt (Cslib.WordRAM.AddressSpace.Code.readsWidth_mapPort ..).mp hnw)),
       fun hrW_ne {_ _ _ _ _ _ _ _ w base L} h a oldCode newCode x₀
         hx₀ hb0 hLen hin hhdr hcfg hrdy => ?_⟩⟩
   let st₀ := decodePhysStore h w base L x₀.mem
-  have h42 : base + 42 ≤ L := (Nat.add_le_add_left (forty_two_le_packOffset h w) base).trans hhdr.1
-  have h8 : x₀.mem (base + 8) = w := by
-    have hs : (if 2 < 36 ∧ base + 6 + 2 < L then
-        (if base + 6 + 2 < L then x₀.mem (base + 6 + 2) else 0) else 0) = w :=
-      hcfg.2 2 (by decide)
-    rw [ite_eq_left ⟨by decide, by omega⟩, ite_eq_left (by omega)] at hs
-    exact hs
-  have hpre3 := loadCfgWidth_exec (fun he => rg.rW_notMem ⟨_, he⟩)
-    (hLen.symm.le.trans_lt (hx₀.1 rg.rLen)) (by omega) hb0 h8
-  let x₃ := x₀.set rg.rW w
-  have hx₃_bd := hpre3.bounded hx₀
-  have hx₃_reg {j} (hj : j ≠ rg.rW) : x₃.regs j = x₀.regs j := Function.update_of_ne hj _ _
-  have hx₃_rm (i : Fin _) : x₃.regs (rg.rm i) = x₀.regs (rg.rm i) :=
-    hx₃_reg fun he => rg.rW_notMem ⟨i, he⟩
+  obtain ⟨hpre3, hx₃_bd, hx₃_rm, hx₃_Len, hxc_bd, -, hext⟩ :=
+    CoreFlatRegs.loadCfgWidth_core h rg hrW_ne hx₀ hb0 hLen hhdr.1 hcfg
   let x_c : Cslib.WordRAM.AddressSpace.Data CorePort (5 + (nScr + 1)) :=
-    ⟨x₃.regs ∘ rg.rm ∘ rg.pack.regMap, fun | .cfg => st₀ .cfg | .core => st₀ .core⟩
-  have hhost_bd := ofMem_bounded (fr := L) fun a _ => hx₀.2 a
+    ⟨(x₀.set rg.rW w).regs ∘ rg.rm ∘ rg.pack.regMap, st₀ ∘ CorePort.toPhys⟩
   obtain ⟨hpre, htr⟩ := pass2Relocate_storeTriple (s := x_c.addressSpaces) h hcfg rfl hrdy
   obtain ⟨hv, hcost, -, -, hscr, hpost⟩ := Store.storeTriple_iff.mp htr
-  obtain ⟨y, hy, hys, -, -⟩ := hrun w a x_c
-    ⟨fun _ => hx₃_bd.1 _, fun | .cfg => hhost_bd.slice _ _ | .core => hhost_bd.slice _ _⟩
+  obtain ⟨y, hy, hys, -, -⟩ := hrun w a x_c hxc_bd
     (funext fun i => (hx₃_rm _).trans (hin i)) hpre hv
-  obtain ⟨_, _, z, ⟨hy_c, -⟩, hex, hz_bd, hmod, hbelow, hhdr', hcore, hkeep, -, hrout⟩ :=
-    compileCoreToFlat_execBounded h exactAdditiveSimExact rg hx₃_bd
-      ((hx₃_rm _).trans hb0) ((hx₃_reg hrW_ne.symm).trans hLen) (Function.update_self _ _ _)
-      hhdr hy
-  rw [hy_c, hys] at hcore
+  have hmap := hy.mapPort CorePort.toPhys CorePort.toPhys_injective coreSig_le_physSig st₀
+  rw [show x_c.embedPort CorePort.toPhys st₀ = decodePhysData h w base L rg (x₀.set rg.rW w) from
+    Cslib.WordRAM.AddressSpace.Data.ext rfl hext] at hmap
+  obtain ⟨_, _, z, ⟨_, _, ⟨hy_c, -⟩, hy_p, -⟩, hex, hdec, hfrm⟩ :=
+    compilePhysToFlat_execBounded h exactAdditiveSimExact rg hx₃_bd
+      ((hx₃_rm _).trans hb0) hx₃_Len (Function.update_self _ _ _) hhdr hmap
+  have hst : decodePhysStore h w base L z.mem =
+      Function.extend CorePort.toPhys y.addressSpaces st₀ :=
+    congrArg Cslib.WordRAM.AddressSpace.Data.addressSpaces (hdec.trans
+      (hy_p.trans (congrArg (Cslib.WordRAM.AddressSpace.Data.embedPort CorePort.toPhys st₀) hy_c)))
+  have hcore := (congrFun hst .core).trans
+    ((CorePort.toPhys_injective.extend_apply _ _ .core).trans (congrFun hys .core))
   rw [← hcore] at hscr hpost
   have hC : C * (Store.cost (pass2Relocate a) x_c.addressSpaces + 0 + 1) ≤
       C * (80 + 80 * 2 ^ ((canonicalSchedule h).idBits a.lvl0 / 4) + 886 * a.len) :=
     Nat.mul_le_mul_left C (by omega)
   exact ⟨z, (hpre3.seq hex).mono
       ((Nat.add_assoc 3 26 _).symm.le.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 hC) 29)),
-    hz_bd, hmod, hbelow, hhdr', hkeep, hscr, hpost,
-    fun j hj hjw => (hrout j hj).trans (hx₃_reg hjw)⟩
+    hfrm.bounded, hfrm.modifies, hfrm.below_eq, hfrm.header,
+    fun p hp => if hc : p = .cfg then hc ▸ hfrm.cfg_eq else (congrFun hst p).trans
+      (Function.extend_apply' _ _ _ fun ⟨q, hq⟩ =>
+        match q with | .cfg => hc hq.symm | .core => hp hq.symm),
+    hscr, hpost, fun j hj hjw => (hfrm.regs_out j hj).trans (Function.update_of_ne hjw _ _)⟩
 
 /-! ## Section 4: Closed Non-Vacuity Witness at `U = V = 2 ^ w` and `base = 2` -/
-
-private def exCoreFlatRegs (r_c : ℕ) : CoreFlatRegs r_c (r_c + 2 * 6 + 2 + 1)
-    (r_c + 2 * 6 + 2 + 1 + 2) where
-  pack := ⟨Fin.castSucc, Fin.castSucc_injective _⟩
-  rBase0 := Fin.last _
-  rBase0_notMem := fun ⟨i, hi⟩ => Fin.castSucc_ne_last i hi
-  rm := Fin.castAdd 2
-  rm_inj := Fin.castAdd_injective _ 2
-  rLen := ⟨r_c + 2 * 6 + 2 + 1, by omega⟩
-  rLen_notMem := fun ⟨i, hi⟩ => by
-    have hv : i.val = r_c + 2 * 6 + 2 + 1 := congrArg Fin.val hi
-    omega
-  rW := ⟨r_c + 2 * 6 + 2 + 1 + 1, by omega⟩
-  rW_notMem := fun ⟨i, hi⟩ => by
-    have hv : i.val = r_c + 2 * 6 + 2 + 1 + 1 := congrArg Fin.val hi
-    omega
 
 private theorem ex_core_ready :
     ∃ (k : ℕ) (h : ValidRegime (2 ^ (2 * k)) (2 ^ (2 * k)) (2 ^ k) (2 ^ k) 1 1 1 1)
@@ -648,7 +562,7 @@ private example :
       let st₀ := decodePhysStore h w 2 L x₀.mem
       let st' := decodePhysStore h w 2 L z.mem
       fullSpaceWords h w ≤
-        (infoBits (2 ^ w) (2 ^ w) n + (layoutSpaceConst + 28) * n + w - 1) / w + 74 ∧
+        (infoBits (2 ^ w) (2 ^ w) n + (layoutSpaceConst + 28) * n + w - 1) / w + 133 ∧
       RadixScratchValid h w 0 1 (workMaxSubtreeItems (canonicalSchedule h))
         (coreWords h w) (coreRadixBases h w) ∧
       ¬flat.ReadsWidth ∧ ExecBounded w L flat x₀ z T ∧ z.Bounded w ∧
@@ -665,7 +579,7 @@ private example :
   let L := 2 + fullSpaceWords h w
   let r_c := 5 + (nScr + 1)
   let r_p := r_c + 2 * 6 + 2 + 1
-  let rg := exCoreFlatRegs r_c
+  let rg := CoreFlatRegs.mkContiguous r_c
   have ⟨hfit2, hfit1⟩ : Fits (2 * k) 2 ∧ Fits (2 * k) 1 := ⟨by fits, by fits⟩
   let st : AddressSpaceStore PhysPort := fun
     | .cfg => .ofMem w cfgWords (canonicalCfgWord h w) | .core => ⟨w, coreWords h w, cm⟩
@@ -699,10 +613,10 @@ private example :
     hrun (fun he => Nat.succ_ne_self r_p (show r_p + 1 = r_p from congrArg Fin.val he))
       h ⟨2, 0, 0, 0, 0⟩ Fin.elim0 Fin.elim0 ⟨initRegs, mem⟩ ⟨hreg_bd, hmem_bd⟩
       (by
-        dsimp only [initRegs, rg, exCoreFlatRegs, Fin.val_castAdd, Fin.val_last]
+        dsimp only [initRegs, rg, CoreFlatRegs.mkContiguous, Fin.val_castAdd, Fin.val_last]
         rw [dite_eq_right (by omega), ite_eq_left rfl])
       (by
-        dsimp only [initRegs, rg, exCoreFlatRegs]
+        dsimp only [initRegs, rg, CoreFlatRegs.mkContiguous]
         rw [dite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left rfl])
       (fun i => dite_eq_left i.isLt) hhdr hcfg
       (Eq.mpr (congrArg (fun b : Cslib.WordRAM.AddressSpace => Pass2CoreReady h w

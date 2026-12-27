@@ -21,7 +21,7 @@ Original formalization infrastructure toward `#5349` (Algorithm 4 in [LiLiangYuZ
 Word-RAM loop invariants and state-transition theorems connecting `SubtreeSample.ExecSteps`
 (`SampleNodeSeedPost`, `RouteNodeSlicePost`, `CompressLeafPost`) and `SubtreeSample.LoopDensity`
 (`sliceCut`, `spliceSlicePerm`) for the compiled top-down subtree seed-sampling loop over
-`Code .standard`:
+`Code .exact`:
 
 1. **Bitstream frame and descriptor preservation (`§1`)**: `SubtreeBitFrame` (single-bit
    preservation outside `[workRadixArrOffOf, workRootPrefOffOf)` and the active-region seed
@@ -39,7 +39,8 @@ Word-RAM loop invariants and state-transition theorems connecting `SubtreeSample
    `outerTop_init_inv` (deriving `Fits w (depth + 1)` from `U ≤ 2 ^ w`), and `outerSpan_init_inv`.
 4. **Pre- and post-sampling slice properties (`§4`)**: `SliceItemsProps`,
    `sliceItems_canonical_props` (combining `sliceCut` membership,
-   `TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base`, `ancestorsGood_invariants`,
+   `TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base_ge`,
+   `ancestorsGood_invariants_pos`, `activeAt_bounds_of_pos`,
    and `DfsCoordSpec.readBitsAt_low_bits` low-bit truncation), `PostSampleProps`, and
    `postSample_canonical_props`.
 5. **Inner and outer loop transitions (`§5`)**: `InnerStepPost`, `finishInnerStep_pos` (inner-level
@@ -76,12 +77,14 @@ Word-RAM loop invariants and state-transition theorems connecting `SubtreeSample
 * `outerTop_init_inv`: establishes `OuterLoopInv` at `j = c.lvl0` after setting slots `0, 1, 2`.
 * `outerSpan_init_inv`: initializes `InnerLoopInv` at `rIdx = 0` and proves the closing cutoff
   `c.levelCut zLv.mem σ₀ hjd (subtreeCount P c.lvl0 j) = c.len`.
-* `sliceItems_canonical_props`: derives `SliceItemsProps` for node `baseJ + rIdx` under
-  `U ≤ 2 ^ c.w` and root-load bounds `P.nLow 0 ≤ c.S.card ∧ c.S.card ≤ P.nHigh 0`.
+* `activeAt_bounds_of_pos`, `sliceItems_canonical_props`: derive primitive-coordinate injectivity,
+  `sampleMinLoad`/`nHigh` bounds, and `SliceItemsProps` for node `baseJ + rIdx` under
+  `U ≤ 2 ^ c.w`, positive strict-ancestor goodness (`1 ≤ i < c.lvl0`), and relaxed level-`1` load
+  bounds when `c.lvl0 = 1`.
 * `postSample_canonical_props`: derives `PostSampleProps` from a single-bit node-seed/bucket
   frame (implied by `SampleNodeSeedPost.bit_frame`) under `U ≤ 2 ^ c.w`.
 * `finishInnerStep_pos`, `finishInnerStep_neg`: establish `InnerStepPost` (the two-instruction
-  `Code .standard` tail `copy rLo rHi`, `add rR rR r1`, the `Function.update` seed-row step, and
+  `Code .exact` tail `copy rLo rHi`, `add rR rR r1`, the `Function.update` seed-row step, and
   `InnerLoopInv` at `rIdx + 1`) after `RouteNodeSlicePost` or `CompressLeafPost`.
 * `finishOuterStep_inv`: advances `OuterLoopInv` from `j` to `j + 1` from a completed
   `InnerLoopInv` at `rIdx = subtreeCount P c.lvl0 j`.
@@ -641,9 +644,13 @@ structure SliceItemsProps (c : SubtreeLoopCtx h) {j : ℕ} (hjd : j ≤ (canonic
         (c.origKey (σ₀ ⟨lo + i.val,
           (Nat.add_lt_of_lt_sub' i.isLt).trans_le (sliceCut_le_len _ _)⟩)) =
         ⟨subtreeBase (canonicalSchedule h) c.lvl0 c.u₀.val j + rIdx, hcur⟩
-  /-- Slice length is at least `nLow j`. -/
-  nLow_le : (canonicalSchedule h).nLow j ≤
+  /-- Slice length is at least `sampleMinLoad P j`. -/
+  nLow_le : sampleMinLoad (canonicalSchedule h) j ≤
     c.levelCut memLv σ₀ hjd (rIdx + 1) - c.levelCut memLv σ₀ hjd rIdx
+  /-- Slice length is at least `nLow j` whenever `c.lvl0 = 1` implies `nLow 1 ≤ c.len`. -/
+  nLow_le_of_lvl1 : (c.lvl0 = 1 → (canonicalSchedule h).nLow 1 ≤ c.len) →
+    (canonicalSchedule h).nLow j ≤
+      c.levelCut memLv σ₀ hjd (rIdx + 1) - c.levelCut memLv σ₀ hjd rIdx
   /-- Slice length is at most `nHigh j`. -/
   le_nHigh : c.levelCut memLv σ₀ hjd (rIdx + 1) - c.levelCut memLv σ₀ hjd rIdx ≤
     (canonicalSchedule h).nHigh j
@@ -682,19 +689,62 @@ structure SliceItemsProps (c : SubtreeLoopCtx h) {j : ℕ} (hjd : j ≤ (canonic
       readBitsAt sb (workSubtreeItemsOffOf P + lo * stride + i.val * stride + descFieldBits P)
         (descFieldBits P) c.w memZ = primXR p
 
-/-- Derives `SliceItemsProps` for subtree node `baseJ + rIdx` (`1 ≤ j ≤ depth`,
-`rIdx < subtreeCount`) from root-load bounds, ancestor goodness (with `hanc_eq` matching
-`TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base`), monotone entry ordering,
-`EntryTupInv`, and preservation of the unprocessed suffix in `memZ`. -/
+/-- Primitive-coordinate injectivity and `sampleMinLoad`/`nHigh` active-set bounds at any subtree
+node `(j, v)` below a non-root subtree root `(lvl0, u₀)` (`1 ≤ lvl0 ≤ j ≤ P.depth`), assuming only
+positive strict-ancestor goodness (`1 ≤ i < j`) and, when `lvl0 = 1`, the relaxed level-`1` load
+bounds on `len`. -/
+theorem activeAt_bounds_of_pos {P : TreeSchedule} {S : Finset (Fin P.paddedUniv)}
+    {s₀ sLv : P.SeedAssignment} {lvl0 j len : ℕ}
+    {u₀ : Fin (P.numNodes lvl0)} {v : Fin (P.numNodes j)}
+    {origKey : Fin len → Fin P.paddedUniv}
+    (h1_lvl0 : 1 ≤ lvl0) (h0j : lvl0 ≤ j) (hjd : j ≤ P.depth)
+    (hv : P.InSubtree lvl0 u₀ j v)
+    (hlvl1 : lvl0 = 1 → P.nLow 1 - 2 * P.delta 1 ≤ len ∧ len ≤ P.nHigh 1)
+    (hinj : Function.Injective origKey)
+    (himg₀ : Finset.univ.image origKey = s₀.activeAt S lvl0 (h0j.trans hjd) u₀)
+    (hanc_eq : ∀ (i : ℕ) (hi : i < lvl0) (w : Fin (P.numNodes i)),
+      sLv.seed i (hi.le.trans (h0j.trans hjd)) w = s₀.seed i (hi.le.trans (h0j.trans hjd)) w)
+    (hanc_v : ∀ (i : ℕ), 1 ≤ i → ∀ (hi : i < j),
+      P.IsGoodNodeSeed i (sLv.seed i (hi.le.trans hjd) (P.ancestorAt hi.le v))
+        (sLv.primSetAt S i (hi.le.trans hjd) (P.ancestorAt hi.le v))) :
+    Set.InjOn (fun x => (sLv.primCoordAt j hjd x).2) (sLv.activeAt S j hjd v) ∧
+      sampleMinLoad P j ≤ (sLv.activeAt S j hjd v).card ∧
+      (sLv.activeAt S j hjd v).card ≤ P.nHigh j ∧
+      ((lvl0 = 1 → P.nLow 1 ≤ len) → P.nLow j ≤ (sLv.activeAt S j hjd v).card) := by
+  obtain ⟨hinj_p, hbds, -⟩ := sLv.ancestorsGood_invariants_pos S j hjd v hanc_v
+  refine ⟨hinj_p, ?_⟩
+  by_cases hj1 : j = 1
+  · subst hj1
+    have hl1 : lvl0 = 1 := by omega
+    subst hl1
+    have hvu : v = u₀ := (P.ancestorAt_refl v).symm.trans hv.2
+    subst v
+    have hact := SeedAssignment.activeAt_congr_ancestors S hjd u₀ (fun i hi => hanc_eq i hi _)
+    have hcard : (sLv.activeAt S 1 hjd u₀).card = len :=
+      (congrArg Finset.card (hact.trans himg₀.symm)).trans
+        ((Finset.card_image_of_injective _ hinj).trans (Finset.card_fin len))
+    obtain ⟨hlo1, hhi1⟩ := hlvl1 rfl
+    rw [sampleMinLoad, ite_eq_left rfl, hcard]
+    exact ⟨hlo1, hhi1, fun hG => hG rfl⟩
+  · obtain ⟨hlo, hhi⟩ := hbds (by omega)
+    rw [sampleMinLoad, ite_eq_right hj1]
+    exact ⟨hlo, hhi, fun _ => hlo⟩
+
+/-- Derives `SliceItemsProps` for subtree node `baseJ + rIdx` (`1 ≤ c.lvl0 ≤ j ≤ depth`,
+`rIdx < subtreeCount`) from relaxed level-`1` load bounds, positive strict-ancestor goodness (with
+`hanc_eq` matching `TreeSchedule.SeedAssignment.ancestorsGood_of_subtree_and_base_ge`), monotone
+entry ordering, `EntryTupInv`, and preservation of the unprocessed suffix in `memZ`. -/
 theorem sliceItems_canonical_props {j rIdx : ℕ} (c : SubtreeLoopCtx h) (hU : U ≤ 2 ^ c.w)
-    (h0j : c.lvl0 ≤ j) (h1j : 1 ≤ j) (hjd : j ≤ (canonicalSchedule h).depth)
+    (h0j : c.lvl0 ≤ j) (h1_lvl0 : 1 ≤ c.lvl0) (hjd : j ≤ (canonicalSchedule h).depth)
     (hr_lt : rIdx < subtreeCount (canonicalSchedule h) c.lvl0 j)
-    (hS : (canonicalSchedule h).nLow 0 ≤ c.S.card ∧ c.S.card ≤ (canonicalSchedule h).nHigh 0)
+    (hlvl1 : c.lvl0 = 1 →
+      (canonicalSchedule h).nLow 1 - 2 * (canonicalSchedule h).delta 1 ≤ c.len ∧
+        c.len ≤ (canonicalSchedule h).nHigh 1)
     (hinj_orig : Function.Injective c.origKey)
     {σ₀ : Equiv.Perm (Fin c.len)} {mem₀ memLv memZ : ℕ → ℕ}
     (himg₀ : Finset.univ.image c.origKey =
       (c.seeds mem₀).activeAt c.S c.lvl0 (h0j.trans hjd) c.u₀)
-    (hanc₀ : ∀ (i : ℕ) (hi : i < c.lvl0),
+    (hanc₀ : ∀ (i : ℕ), 1 ≤ i → ∀ (hi : i < c.lvl0),
       (canonicalSchedule h).IsGoodNodeSeed i
         ((c.seeds mem₀).seed i (hi.le.trans (h0j.trans hjd))
           ((canonicalSchedule h).ancestorAt hi.le c.u₀))
@@ -720,6 +770,7 @@ theorem sliceItems_canonical_props {j rIdx : ℕ} (c : SubtreeLoopCtx h) (hU : U
         (subtreeBase_add_count_le (canonicalSchedule h) h0j c.u₀))
       σ₀ memLv memZ := by
   let P := canonicalSchedule h
+  have h1j : 1 ≤ j := h1_lvl0.trans h0j
   have hcur : subtreeBase P c.lvl0 c.u₀.val j + rIdx < P.numNodes j :=
     (Nat.add_lt_add_left hr_lt _).trans_le (subtreeBase_add_count_le P h0j c.u₀)
   let vCur : Fin (P.numNodes j) := ⟨subtreeBase P c.lvl0 c.u₀.val j + rIdx, hcur⟩
@@ -729,10 +780,10 @@ theorem sliceItems_canonical_props {j rIdx : ℕ} (c : SubtreeLoopCtx h) (hU : U
       (c.seeds mem₀).activeAt c.S c.lvl0 (h0j.trans hjd) c.u₀ := by
     rw [← Finset.image_image, Finset.image_univ_of_surjective σ₀.surjective, himg₀]
   obtain ⟨hnk, himg_sl⟩ := activeAt_eq_slice h0j hjd c.u₀ hanc_eq himg_k hmono vCur hv_sub
-  have hanc_v := SeedAssignment.ancestorsGood_of_subtree_and_base hjd hv_sub hanc_eq
+  have hanc_v := SeedAssignment.ancestorsGood_of_subtree_and_base_ge (lo := 1) hjd hv_sub hanc_eq
     (fun m hm v hs => hgood m (hm.le.trans hjd) hm v hs) hanc₀
-  obtain ⟨hinj_p, ⟨hlo_act, hhi_act⟩, -⟩ :=
-    (c.seeds memLv).ancestorsGood_invariants hS j hjd vCur hanc_v
+  obtain ⟨hinj_p, hlo_act, hhi_act, hlo_g⟩ := activeAt_bounds_of_pos h1_lvl0 h0j hjd hv_sub
+    hlvl1 hinj_orig himg₀ hanc_eq hanc_v
   let lo := c.levelCut memLv σ₀ hjd rIdx
   let hi := c.levelCut memLv σ₀ hjd (rIdx + 1)
   let keyAt : Fin (hi - lo) → Fin P.paddedUniv := fun i =>
@@ -747,7 +798,8 @@ theorem sliceItems_canonical_props {j rIdx : ℕ} (c : SubtreeLoopCtx h) (hU : U
   obtain ⟨_, hfbw⟩ := canonical_descFieldBits_bounds h hU
   have hid_fb := (canonical_idBits_le_descFieldBits h h1j hjd).2
   let proj := fun x => ((c.seeds memLv).primCoordAt j hjd x).2
-  refine ⟨hnk, hlo_act.trans_eq hcard, hcard.symm.le.trans hhi_act,
+  refine ⟨hnk, hlo_act.trans_eq hcard, fun hG => (hlo_g hG).trans_eq hcard,
+    hcard.symm.le.trans hhi_act,
     fun i₁ i₂ he => hinj_k (hinj_p (hmem_act i₁) (hmem_act i₂) he),
     Eq.trans (Finset.image_image (s := Finset.univ) (f := keyAt) (g := proj)).symm
       (congrArg (Finset.image proj) himg_sl), fun i => ?_⟩
@@ -911,7 +963,7 @@ theorem postSample_canonical_props {j rIdx : ℕ} (c : SubtreeLoopCtx h) (hU : U
 /-! ## Section 5: Inner and Outer Loop Transitions -/
 
 /-- Postcondition of an inner-loop step advancing from `z'` to `yEnd`: the two-instruction
-`Code .standard` tail (`copy rLo rHi`, `add rR rR r1`) executes within `2` steps, the level-`j`
+`Code .exact` tail (`copy rLo rHi`, `add rR rR r1`) executes within `2` steps, the level-`j`
 seed row updates strictly at `⟨baseJ + rIdx, hcur⟩`, and `InnerLoopInv` holds at `rIdx + 1`. -/
 structure InnerStepPost {r nTmp j rIdx : ℕ} (c : SubtreeLoopCtx h)
     (hjd : j ≤ (canonicalSchedule h).depth)
@@ -919,10 +971,11 @@ structure InnerStepPost {r nTmp j rIdx : ℕ} (c : SubtreeLoopCtx h)
       (canonicalSchedule h).numNodes j)
     (frontier : Fin r) (h10 : 10 ≤ nTmp) (tmp : Fin nTmp → Fin r)
     (x zLv z z' yEnd : Data r) (memY : ℕ → ℕ) (σ₀ : Equiv.Perm (Fin c.len)) : Prop where
-  /-- The two-instruction `Code .standard` tail reaches `yEnd` from `z'` within `2` steps. -/
-  exec : ExecWithin (B := .standard) c.w
+  /-- The two-instruction `Code .exact` tail reaches `yEnd` from `z'` within `2` steps. -/
+  exec : ExecBounded (B := .exact) c.w (x.regs frontier)
     (.seq (.op (.copy (tmp ⟨8, by omega⟩) (tmp ⟨9, h10⟩)))
-      (.op (.bin .add (tmp ⟨6, by omega⟩) (tmp ⟨6, by omega⟩) (tmp ⟨0, by omega⟩)))) z' yEnd 2
+      (.op (.exactBin .add (tmp ⟨6, by omega⟩) (tmp ⟨6, by omega⟩) (tmp ⟨0, by omega⟩))))
+    z' yEnd 2
   /-- The level-`j` seed row of `yEnd.mem` updates `z.mem` strictly at `⟨baseJ + rIdx, hcur⟩`. -/
   seed_row :
     let P := canonicalSchedule h
@@ -1042,11 +1095,11 @@ private theorem finishInnerStep_common {r nTmp j rIdx : ℕ} (c : SubtreeLoopCtx
     have ⟨hn2, h2nU⟩ := And.intro h.two_le_n h.two_mul_n_le_univ
     exact show rIdx + 1 < 2 ^ c.w by omega
   have h68 : tmp ⟨6, by omega⟩ ≠ tmp ⟨8, by omega⟩ := tmp_ne htmp 6 8 (by decide)
-  have hadd : (Op.bin .add (tmp ⟨6, by omega⟩) (tmp ⟨6, by omega⟩) (tmp ⟨0, by omega⟩)).eval c.w
-      (z'.set (tmp ⟨8, by omega⟩) hi) =
+  have hadd : (Op.exactBin .add (tmp ⟨6, by omega⟩) (tmp ⟨6, by omega⟩) (tmp ⟨0, by omega⟩)).eval
+      c.w (z'.set (tmp ⟨8, by omega⟩) hi) =
       some ((z'.set (tmp ⟨8, by omega⟩) hi).set (tmp ⟨6, by omega⟩) (rIdx + 1)) := by
     have h08 : tmp ⟨0, by omega⟩ ≠ tmp ⟨8, by omega⟩ := tmp_ne htmp 0 8 (by decide)
-    rw [Op.eval_bin]
+    rw [Op.eval_exactBin]
     update_simp [h68, h08]
     rw [hregs.r_idx, hregs.r_one]
     exact Data.put_of_fits hfit_r1
@@ -1057,9 +1110,9 @@ private theorem finishInnerStep_common {r nTmp j rIdx : ℕ} (c : SubtreeLoopCtx
   dsimp only at hrow
   have hne_lv (i : ℕ) (hi_l : i ≤ P.depth) (v : Fin (P.numNodes i)) (hij : i ≠ j) :=
     (hy.seed_ne i hi_l v hij).trans (hInv.seed_ne i hi_l v hij)
-  refine ⟨ExecWithin.seq (T₁ := 1) (T₂ := 1)
-      (ExecWithin.op (congrArg (fun v => some (z'.set (tmp ⟨8, by omega⟩) v)) hr_hi))
-      (ExecWithin.op hadd), (congrArg (fun s => s.seed j hjd) hseeds).trans hrow,
+  refine ⟨ExecBounded.seq (T₁ := 1) (T₂ := 1)
+      (ExecBounded.op trivial (congrArg (fun v => some (z'.set (tmp ⟨8, by omega⟩) v)) hr_hi))
+      (ExecBounded.op trivial hadd), (congrArg (fun s => s.seed j hjd) hseeds).trans hrow,
     ⟨⟨(hregs.bounded.set hfit_hi).set hfit_r1, by update_simp [htf] using hregs.frontier_eq,
       fun i hif hnt => by update_simp [hnt] using hregs.regs_eq i hif hnt,
       (hslot 0 (by decide)).trans hregs.r_one, (hslot 1 (by decide)).trans hregs.r_depth1,
@@ -1670,7 +1723,8 @@ private example :
   have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
   let gs₀ := extractAllSeeds P 0 (canonicalTreeLayout h w 0).mm.streamBase P.cap w s₀.mem
   let A := gs₀.activeAt (P.paddedDom P.initPaddedDict) 1 h1d ⟨0, P.numNodes_pos 1⟩
-  obtain ⟨-, ⟨-, hA_hi⟩, -⟩ := gs₀.ancestorsGood_invariants hS 1 h1d ⟨0, P.numNodes_pos 1⟩ hanc₀
+  obtain ⟨-, ⟨hA_lo, hA_hi⟩, -⟩ :=
+    gs₀.ancestorsGood_invariants hS 1 h1d ⟨0, P.numNodes_pos 1⟩ hanc₀
   have hA_max : A.card ≤ workMaxSubtreeItems P := hA_hi.trans (nHigh_le_workMax P le_rfl h1d)
   let iso := A.orderIsoOfFin rfl
   let ok : Fin A.card → Fin P.paddedUniv := fun k => (iso k).val
@@ -1703,15 +1757,18 @@ private example :
       congrArg Subtype.val (iso.apply_symm_apply ⟨y, hy⟩)⟩⟩
   have hprops := sliceItems_canonical_props (j := 1) (rIdx := 0) (σ₀ := Equiv.refl _)
     (mem₀ := s₀.mem) (memLv := s₁.mem) (memZ := s₁.mem) c le_rfl le_rfl le_rfl h1d
-    (Nat.two_pow_pos (cumBranchFrom P 1 1)) hS (fun _ _ he => iso.injective (Subtype.ext he))
-    himg₀ hanc₀ (fun i hi v => congrArg (fun g => g.seed i (hi.le.trans h1d) v) hseeds)
+    (Nat.two_pow_pos (cumBranchFrom P 1 1)) (fun _ => ⟨(Nat.sub_le _ _).trans hA_lo, hA_hi⟩)
+    (fun _ _ he => iso.injective (Subtype.ext he)) himg₀ (fun i _ hi => hanc₀ i hi)
+    (fun i hi v => congrArg (fun g => g.seed i (hi.le.trans h1d) v) hseeds)
     (fun _ _ hlt _ ⟨hle, _⟩ => (Nat.not_lt_of_ge hle hlt).elim)
     (fun k₁ k₂ _ => le_of_eq ((hn1 k₁).trans (hn1 k₂).symm))
     (fun k => primTupAt_congr ((hrd k.val k.isLt).trans (dite_eq_left k.isLt))
       (congrArg (fun g => g.primCoordAt 1 h1d (ok k)) hseeds) (fun h' => (Nat.lt_irrefl 1 h').elim)
       ⟨rfl, rfl, fun hlt => (Nat.lt_irrefl 1 hlt).elim, (hn0 k).symm, rfl⟩) (fun _ _ => rfl)
   exact ⟨h, A.card, ok, s₁, lt_of_eq_of_lt (Nat.zero_mul (subtreeCount P 1 1)) (P.numNodes_pos 1),
-    hs₁_wf, hA_max, lt_of_lt_of_le Nat.one_pos ((P.nLow_pos h1d).trans hprops.nLow_le), hprops⟩
+    hs₁_wf, hA_max,
+    lt_of_lt_of_le Nat.one_pos ((P.nLow_pos h1d).trans (hprops.nLow_le_of_lvl1 fun _ => hA_lo)),
+    hprops⟩
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample
 

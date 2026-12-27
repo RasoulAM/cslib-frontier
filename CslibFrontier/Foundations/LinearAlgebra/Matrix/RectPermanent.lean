@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.GroupTheory.Perm.Cycle.Factors
 public import Mathlib.LinearAlgebra.Matrix.Permanent
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Data.Fintype.Pigeonhole
 import Mathlib.Data.Nat.Choose.Sum
 import Mathlib.Algebra.Module.BigOperators
@@ -109,15 +110,6 @@ theorem sum_sign_filter_apply_eq [Fintype m] [DecidableEq m] [DecidableEq n] (f 
     rcases eq_or_ne x r' with rfl | h₂
     · simp [hrr']
     exact congrArg f (swap_apply_of_ne_of_ne h₁ h₂)
-
-/-- A function that is invariant under `π` is constant on the orbits of `π`. -/
-theorem apply_eq_of_sameCycle [Finite m] {π : Perm m} {f : m → n} (hf : ∀ r, f (π r) = f r)
-    {x y : m} (h : π.SameCycle x y) : f x = f y := by
-  obtain ⟨i, -, rfl⟩ := h.exists_nat_pow_eq
-  clear h
-  induction i with
-  | zero => rfl
-  | succ i ih => rw [ih, pow_succ', mul_apply, hf]
 
 /-- The orbit relation of a permutation of a finite type is decidable, so the type of its orbits
 is a `Fintype` with decidable equality. -/

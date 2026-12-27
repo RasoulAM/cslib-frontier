@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.HPKE.Spec
 public import CslibFrontier.Crypto.Protocols.VDAF.Basic
 public import CslibFrontier.Init
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Languages.Probabilistic.Norm
 
 /-!
@@ -113,6 +114,7 @@ public section
 namespace Cslib.Crypto.Protocols.DAP
 
 open Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.HPKE Cslib.Probability
+open scoped Cslib.Crypto.Format
 
 /-! ### 1. DAP Roles and HPKE Input-Share Domain Separation -/
 
@@ -260,27 +262,15 @@ structure ReportExtension where
   let len ← i2osp 2 ext.payload.length
   return ty ++ len ++ ext.payload
 
-private theorem ReportExtension.encode_eq_some_iff {ext : ReportExtension} {bs : List Byte} :
-    ext.encode = some bs ↔
-      ∃ ty len, i2osp 2 ext.extType = some ty ∧ i2osp 2 ext.payload.length = some len ∧
-        bs = ty ++ len ++ ext.payload := by
-  simp only [ReportExtension.encode, Option.bind_eq_bind, Option.pure_def,
-    Option.bind_eq_some_iff, Option.some.injEq]
-  constructor
-  · rintro ⟨ty, hty, len, hlen, rfl⟩
-    exact ⟨ty, len, hty, hlen, rfl⟩
-  · rintro ⟨ty, len, hty, hlen, rfl⟩
-    exact ⟨ty, hty, len, hlen, rfl⟩
-
 private theorem ReportExtension.encode_append_inj
     {e₁ e₂ : ReportExtension} {b₁ b₂ r₁ r₂ : List Byte}
     (h₁ : e₁.encode = some b₁) (h₂ : e₂.encode = some b₂)
     (heq : b₁ ++ r₁ = b₂ ++ r₂) : e₁ = e₂ ∧ r₁ = r₂ := by
-  obtain ⟨ty₁, len₁, hty₁, hlen₁, rfl⟩ := ReportExtension.encode_eq_some_iff.mp h₁
-  obtain ⟨ty₂, len₂, hty₂, hlen₂, rfl⟩ := ReportExtension.encode_eq_some_iff.mp h₂
-  have hcat : ty₁ ++ (len₁ ++ (e₁.payload ++ r₁)) = ty₂ ++ (len₂ ++ (e₂.payload ++ r₂)) := by
-    simpa only [List.append_assoc] using heq
-  obtain ⟨htEq, hrest₁⟩ := i2osp_append_inj hty₁ hty₂ hcat
+  simp only [ReportExtension.encode, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, Option.some.injEq] at h₁ h₂
+  obtain ⟨ty₁, hty₁, len₁, hlen₁, rfl⟩ := h₁
+  obtain ⟨ty₂, hty₂, len₂, hlen₂, rfl⟩ := h₂
+  obtain ⟨htEq, hrest₁⟩ := i2osp_append_inj hty₁ hty₂ (by simpa only [List.append_assoc] using heq)
   obtain ⟨hlEq, hrest₂⟩ := i2osp_append_inj hlen₁ hlen₂ hrest₁
   obtain ⟨hpEq, hrEq⟩ := List.append_inj hrest₂ hlEq
   exact ⟨ReportExtension.ext htEq hpEq, hrEq⟩
@@ -348,35 +338,22 @@ returning `none` if `256^8 ≤ time`, `65536 ≤ extensions.length`, or any exte
   let extBytes ← encodeExtensions m.extensions
   return m.reportId ++ tBytes ++ extCount ++ extBytes
 
-private theorem ReportMetadata.encode_eq_some_iff {m : ReportMetadata} {bs : List Byte} :
-    m.encode = some bs ↔
-      ∃ tBytes extCount extBytes,
-        i2osp 8 m.time = some tBytes ∧
-        i2osp 2 m.extensions.length = some extCount ∧
-        encodeExtensions m.extensions = some extBytes ∧
-        bs = m.reportId ++ tBytes ++ extCount ++ extBytes := by
-  simp only [ReportMetadata.encode, Option.bind_eq_bind, Option.pure_def,
-    Option.bind_eq_some_iff, Option.some.injEq]
-  constructor
-  · rintro ⟨t, ht, c, hc, e, he, rfl⟩
-    exact ⟨t, c, e, ht, hc, he, rfl⟩
-  · rintro ⟨t, c, e, ht, hc, he, rfl⟩
-    exact ⟨t, ht, c, hc, e, he, rfl⟩
-
 private theorem ReportMetadata.encode_append_inj {m₁ m₂ : ReportMetadata} {b₁ b₂ r₁ r₂ : List Byte}
     (hidLen : m₁.reportId.length = m₂.reportId.length)
     (h₁ : m₁.encode = some b₁) (h₂ : m₂.encode = some b₂)
     (heq : b₁ ++ r₁ = b₂ ++ r₂) : m₁ = m₂ ∧ r₁ = r₂ := by
-  obtain ⟨t₁, c₁, e₁, ht₁, hc₁, he₁, rfl⟩ := ReportMetadata.encode_eq_some_iff.mp h₁
-  obtain ⟨t₂, c₂, e₂, ht₂, hc₂, he₂, rfl⟩ := ReportMetadata.encode_eq_some_iff.mp h₂
-  have hcat : m₁.reportId ++ (t₁ ++ (c₁ ++ (e₁ ++ r₁))) =
-      m₂.reportId ++ (t₂ ++ (c₂ ++ (e₂ ++ r₂))) := by
-    simpa only [List.append_assoc] using heq
-  obtain ⟨hidEq, hrest₁⟩ := List.append_inj hcat hidLen
-  obtain ⟨htEq, hrest₂⟩ := i2osp_append_inj ht₁ ht₂ hrest₁
-  obtain ⟨hcEq, hrest₃⟩ := i2osp_append_inj hc₁ hc₂ hrest₂
-  obtain ⟨heEq, hrEq⟩ := encodeExtensions_append_inj hcEq he₁ he₂ hrest₃
-  exact ⟨ReportMetadata.ext hidEq htEq heEq, hrEq⟩
+  simp only [ReportMetadata.encode, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq] at h₁ h₂
+  rcases h₁ with ⟨_, ⟨ht₁, rfl⟩, _, ⟨hc₁, rfl⟩, e₁, he₁, rfl⟩
+  rcases h₂ with ⟨_, ⟨ht₂, rfl⟩, _, ⟨hc₂, rfl⟩, e₂, he₂, rfl⟩
+  obtain ⟨hidEq, hrest₁⟩ := List.append_inj (by simpa only [List.append_assoc] using heq) hidLen
+  obtain ⟨htc, hrest₂⟩ := (Format.u64 ⧺ Format.u16).encode_append_inj
+    (x := (⟨m₁.time, ht₁⟩, ⟨m₁.extensions.length, hc₁⟩))
+    (y := (⟨m₂.time, ht₂⟩, ⟨m₂.extensions.length, hc₂⟩))
+    (by simpa [List.append_assoc] using hrest₁)
+  obtain ⟨heEq, hrEq⟩ :=
+    encodeExtensions_append_inj (congrArg (Fin.val ∘ Prod.snd) htc) he₁ he₂ hrest₂
+  exact ⟨ReportMetadata.ext hidEq (congrArg (Fin.val ∘ Prod.fst) htc) heEq, hrEq⟩
 
 /-- `ReportMetadata.encode` is injective on equal-length `reportId`s. -/
 theorem ReportMetadata.encode_injective {m₁ m₂ : ReportMetadata} {bs : List Byte}
@@ -413,16 +390,15 @@ theorem InputShareAad.encode_injective {a₁ a₂ : InputShareAad} {bs : List By
     (hidLen : a₁.metadata.reportId.length = a₂.metadata.reportId.length)
     (h₁ : a₁.encode = some bs) (h₂ : a₂.encode = some bs) : a₁ = a₂ := by
   simp only [InputShareAad.encode, Option.bind_eq_bind, Option.pure_def,
-    Option.bind_eq_some_iff, Option.some.injEq] at h₁ h₂
-  obtain ⟨m₁, hm₁, p₁, hp₁, rfl⟩ := h₁
-  obtain ⟨m₂, hm₂, p₂, hp₂, heq⟩ := h₂
-  have hcat : a₁.taskId ++ (m₁ ++ (p₁ ++ a₁.publicShare)) =
-      a₂.taskId ++ (m₂ ++ (p₂ ++ a₂.publicShare)) := by
-    simpa only [List.append_assoc] using heq.symm
-  obtain ⟨htaskEq, hrest₁⟩ := List.append_inj hcat htaskLen
+    Option.bind_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq] at h₁ h₂
+  rcases h₁ with ⟨m₁, hm₁, _, ⟨hp₁, rfl⟩, rfl⟩
+  rcases h₂ with ⟨m₂, hm₂, _, ⟨hp₂, rfl⟩, heq⟩
+  obtain ⟨htaskEq, hrest₁⟩ :=
+    List.append_inj (by simpa only [List.append_assoc] using heq.symm) htaskLen
   obtain ⟨hmetaEq, hrest₂⟩ := ReportMetadata.encode_append_inj hidLen hm₁ hm₂ hrest₁
-  obtain ⟨_, hpubEq⟩ := i2osp_append_inj hp₁ hp₂ hrest₂
-  exact InputShareAad.ext htaskEq hmetaEq hpubEq
+  have hpub := (Format.lp 4).encode_injective
+    (a₁ := ⟨a₁.publicShare, hp₁⟩) (a₂ := ⟨a₂.publicShare, hp₂⟩) hrest₂
+  exact InputShareAad.ext htaskEq hmetaEq (congrArg Subtype.val hpub)
 
 /-! ### 3. HPKE-Encrypted DAP Reports (`uploadReport`, `openLeaderShare`, `openHelperShare`) -/
 

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Pebbling.Path
 public import CslibFrontier.Computability.Pebbling.Reversible
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Foundations.Semantics.LTS.TransitionSpec
 import CslibFrontier.Tactic.FinsetCard
 
 /-!
@@ -317,29 +318,22 @@ private theorem maxBound_succ {k : ℕ}
   have hpow : 2 ^ (k + 1) = 2 ^ k + 2 ^ k := by rw [pow_succ]; omega
   have hpos : 0 < 2 ^ k := Nat.two_pow_pos k
   -- Along the run, the part at least `2 ^ k`, shifted down, is reachable with `k` pebbles.
-  have key : ∀ E ms' D, (reversiblePebbleGame pathDigraph (k + 1)).MTr E ms' D →
-      (∃ ms₀, (reversiblePebbleGame pathDigraph (k + 1)).MTr ∅ ms₀ E) →
-      (∃ ms₁, (reversiblePebbleGame pathDigraph k).MTr ∅ ms₁ (shiftDown (2 ^ k) E)) →
-      ∃ ms₁, (reversiblePebbleGame pathDigraph k).MTr ∅ ms₁ (shiftDown (2 ^ k) D) := by
-    intro E ms' D hED
-    induction hED with
-    | refl => exact fun _ h => h
-    | @stepL E₁ m E₂ ms' E₃ htr _ ih =>
-      rintro ⟨ms₀, h₀⟩ ⟨ms₁, h₁⟩
-      have h₀' : (reversiblePebbleGame pathDigraph (k + 1)).MTr ∅ (ms₀ ++ [m]) E₂ :=
-        LTS.MTr.stepR _ h₀ htr
-      refine ih ⟨_, h₀'⟩ ?_
-      rcases htr.1.shift (d := 2 ^ k) with he | ⟨m', hm'⟩
-      · exact ⟨ms₁, he ▸ h₁⟩
-      · refine ⟨ms₁ ++ [m'], LTS.MTr.stepR _ h₁ ⟨hm', (card_shiftDown_le _ _).trans ?_⟩⟩
-        obtain rfl | hne := E₂.eq_empty_or_nonempty
-        · simp
-        · have hmin := minBound_succ hmax h₀' hne
-          have hlt := Finset.card_lt_card
-            (Finset.filter_ssubset (p := (2 ^ k ≤ ·)).2 ⟨_, E₂.min'_mem hne, by omega⟩)
-          exact Nat.le_of_lt_succ (hlt.trans_le htr.2)
-  have e₀ : shiftDown (2 ^ k) (∅ : Finset ℕ) = ∅ := by simp [shiftDown]
-  obtain ⟨ms₁, h₁⟩ := key ∅ ms C h ⟨[], .refl⟩ ⟨[], e₀ ▸ .refl⟩
+  have href : LTS.RefinesUnder ⟨(· = ∅), reversiblePebbleGame pathDigraph (k + 1)⟩
+      ⟨(· = ∅), reversiblePebbleGame pathDigraph k⟩
+      ((reversiblePebbleGame pathDigraph (k + 1)).CanReach ∅) (shiftDown (2 ^ k)) :=
+    ⟨⟨fun _ hs => hs ▸ .refl _ _, fun _ _ _ htr ⟨_, h₀⟩ => ⟨_, h₀.stepR _ htr⟩⟩,
+      fun _ (hs : _ = ∅) => by simp [hs, shiftDown],
+      fun _ _ E₂ ⟨_, h₀⟩ htr => by
+        rcases htr.1.shift (d := 2 ^ k) with he | ⟨m', hm'⟩
+        · exact he ▸ .refl
+        · refine .single ⟨m', hm', (card_shiftDown_le _ _).trans ?_⟩
+          obtain rfl | hne := E₂.eq_empty_or_nonempty
+          · simp
+          · have hmin := minBound_succ hmax (h₀.stepR _ htr) hne
+            have hlt := Finset.card_lt_card
+              (Finset.filter_ssubset (p := (2 ^ k ≤ ·)).2 ⟨_, E₂.min'_mem hne, by omega⟩)
+            exact Nat.le_of_lt_succ (hlt.trans_le htr.2)⟩
+  obtain ⟨_, rfl, ms₁, h₁⟩ := href.preserves_reachable ⟨∅, rfl, ms, h⟩
   by_cases hxk : x < 2 ^ k
   · omega
   · have := hmax ms₁ _ (x - 2 ^ k) h₁

@@ -37,9 +37,12 @@ half-range less-than, and slotwise selection in scale-invariant BFV over `ZMod t
    stacking). `bfvPow` uses binary square-and-multiply and requires relinearization keys only when
    `2 ≤ n`; `bfvOddSum` skips zero coefficients; `bfvEq` requires relinearization keys only when
    `3 ≤ t`, and `bfvSign` only when `5 ≤ t`.
-3. **Decryption correctness and SIMD slotwise lifting** (`bfvEq_decrypt_correct`,
+3. **Decryption correctness and SIMD slotwise lifting** (`bfvEq_decrypt_eq_aeval`,
+   `bfvSign_decrypt_eq_aeval`, `bfvLt_decrypt_eq_aeval`, `bfvEq_decrypt_correct`,
    `bfvSelect_decrypt_correct`, `bfvSign_decrypt_correct`, `bfvLt_decrypt_correct`, and
-   `batchEquiv_decrypt_bfv*`): exact polynomial decryption under the BFV guard
+   `batchEquiv_decrypt_bfv*`): algebraic polynomial-evaluation decryption steps over arbitrary
+   `Negacyclic (ZMod t) d`, exact prime-field scalar comparison decryption correctness under
+   `[Fact t.Prime]` (and `t ≠ 2` for sign/less-than) and the BFV guard
    `2 * (t * B + (q % t) * (t - 1)) < q`, and simultaneous componentwise evaluation across all
    `2 × (2 ^ m / 2)` CRT slots.
 
@@ -77,10 +80,15 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BFV.bfvOddSum_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.bfvSign_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BFV.bfvLt_phase_and_noise_le`: phase invariants and noise bounds.
+* `Cslib.Crypto.RLWE.BFV.bfvEq_decrypt_eq_aeval`,
+  `Cslib.Crypto.RLWE.BFV.bfvSign_decrypt_eq_aeval`,
+  `Cslib.Crypto.RLWE.BFV.bfvLt_decrypt_eq_aeval`: algebraic polynomial-evaluation decryption steps
+  (evaluating `eqPoly t`, `signPoly t`, `ltPoly t` in `Negacyclic (ZMod t) d`).
 * `Cslib.Crypto.RLWE.BFV.bfvEq_decrypt_correct`,
   `Cslib.Crypto.RLWE.BFV.bfvSelect_decrypt_correct`,
   `Cslib.Crypto.RLWE.BFV.bfvSign_decrypt_correct`,
-  `Cslib.Crypto.RLWE.BFV.bfvLt_decrypt_correct`: exact ring-level decryption correctness.
+  `Cslib.Crypto.RLWE.BFV.bfvLt_decrypt_correct`: exact prime-field scalar comparison decryption
+  correctness and affine selection.
 * `Cslib.Crypto.RLWE.BFV.batchEquiv_decrypt_bfvEq`,
   `Cslib.Crypto.RLWE.BFV.batchEquiv_decrypt_bfvSelect`,
   `Cslib.Crypto.RLWE.BFV.batchEquiv_decrypt_bfvSign`,
@@ -467,8 +475,13 @@ theorem bfvLt_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd
 
 /-! ### Decryption Correctness and SIMD Slotwise Theorems -/
 
-/-- BFV homomorphic equality decryption correctness. -/
-theorem bfvEq_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t]
+/-- Algebraic polynomial-evaluation decryption step for `bfvEq` (not semantic equality
+correctness): for any `[NeZero t]` and `m_a, m_b : Negacyclic (ZMod t) d`, decrypting `bfvEq`
+yields `aeval (m_a - m_b) (eqPoly t)`. Because `eqPoly t = 1 - X ^ (t - 1)` relies on Fermat's
+Little Theorem, this agrees with equality only over a prime field `ZMod t` (see
+`bfvEq_decrypt_correct` for scalar plaintexts and `batchEquiv_decrypt_bfvEq` for split CRT slots),
+and fails on composite moduli or unsplit non-scalar plaintexts. -/
+theorem bfvEq_decrypt_eq_aeval {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t]
     (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ)
     (ct_a ct_b : Ciphertext d q) (m_a m_b : Negacyclic (ZMod t) d) (v_a v_b : Negacyclic ℤ d)
     (hph_a : PhaseRel t (castPoly s) ct_a (plainLift m_a) v_a)
@@ -483,7 +496,28 @@ theorem bfvEq_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t]
     hph_a hph_b hv_a hv_b fun h => ⟨by omega, hkey h⟩
   exact decrypt_correct_of_nat_bound (castPoly s) _ _ v hph hv hdec
 
-/-- BFV homomorphic selection decryption correctness. -/
+/-- BFV homomorphic equality decryption correctness for scalar plaintexts over a prime field
+`ZMod t`: decrypting `bfvEq t b ℓ rlk ct_a ct_b` yields `1` if `m_a = m_b` and `0` otherwise. For
+packed SIMD plaintexts across split CRT slots, see `batchEquiv_decrypt_bfvEq`. -/
+theorem bfvEq_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [Fact t.Prime]
+    (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ)
+    (ct_a ct_b : Ciphertext d q) (m_a m_b : ZMod t) (v_a v_b : Negacyclic ℤ d)
+    (hph_a : PhaseRel t (castPoly s) ct_a
+      (plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) m_a)) v_a)
+    (hph_b : PhaseRel t (castPoly s) ct_b
+      (plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) m_b)) v_b)
+    (hv_a : ∀ i : Fin d, |v_a.coeffs i| ≤ B_a) (hv_b : ∀ i : Fin d, |v_b.coeffs i| ≤ B_b)
+    (hkey : 3 ≤ t → q ≤ 2 ^ (ℓ * b) ∧ (∀ i : Fin d, |s.coeffs i| ≤ B_s) ∧
+      ∃ e_int : Fin ℓ → Negacyclic ℤ d,
+        IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_int ∧ ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
+    (hdec : 2 * (t * bfvEqNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q) :
+    decrypt t (castPoly s) (bfvEq t b ℓ rlk ct_a ct_b) = if m_a = m_b then 1 else 0 := by
+  rw [bfvEq_decrypt_eq_aeval s rlk ct_a ct_b _ _ v_a v_b hph_a hph_b hv_a hv_b hkey hdec,
+    ← map_sub, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval, eval_eqPoly_sub]
+  split_ifs <;> simp
+
+/-- BFV homomorphic selection decryption correctness: decrypts to the affine combination
+`m_y + m_c * (m_x - m_y)`, selecting `m_x` when `m_c = 1` and `m_y` when `m_c = 0`. -/
 theorem bfvSelect_decrypt_correct {d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ} [NeZero t]
     (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic ℤ d) (hs : ∀ i : Fin d, |s.coeffs i| ≤ B_s)
     (rlk : KeySwitchKey d q ℓ) (e_int : Fin ℓ → Negacyclic ℤ d)
@@ -502,8 +536,12 @@ theorem bfvSelect_decrypt_correct {d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ} [NeZ
     ct_c ct_x ct_y m_c m_x m_y v_c v_x v_y hph_c hph_x hph_y hv_c hv_x hv_y
   exact decrypt_correct_of_nat_bound (castPoly s) _ _ v hph hv hdec
 
-/-- BFV homomorphic sign decryption correctness for odd `t`. -/
-theorem bfvSign_decrypt_correct {d t q b ℓ B_ksk B_s B : ℕ} (ht : Odd t)
+/-- Algebraic polynomial-evaluation decryption step for `bfvSign` (not semantic sign correctness):
+for odd `t` and arbitrary `m : Negacyclic (ZMod t) d`, decrypting `bfvSign` yields
+`aeval m (signPoly t)`. Because `signPoly t` relies on Fermat's Little Theorem, this agrees with
+the sign in `{0, 1, -1}` only over an odd prime field `ZMod t` (see `bfvSign_decrypt_correct` for
+scalar plaintexts and `batchEquiv_decrypt_bfvSign` for split CRT slots). -/
+theorem bfvSign_decrypt_eq_aeval {d t q b ℓ B_ksk B_s B : ℕ} (ht : Odd t)
     (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ) (ct : Ciphertext d q)
     (m : Negacyclic (ZMod t) d) (v : Negacyclic ℤ d)
     (hph : PhaseRel t (castPoly s) ct (plainLift m) v) (hv : ∀ i : Fin d, |v.coeffs i| ≤ B)
@@ -517,8 +555,34 @@ theorem bfvSign_decrypt_correct {d t q b ℓ B_ksk B_s B : ℕ} (ht : Odd t)
     fun h => ⟨by omega, hkey h⟩
   exact decrypt_correct_of_nat_bound (castPoly s) _ _ v' hph' hv' hdec
 
-/-- BFV homomorphic less-than decryption correctness for odd `t`. -/
-theorem bfvLt_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd t)
+/-- BFV homomorphic sign decryption correctness for scalar plaintexts over an odd prime field
+`ZMod t`: decrypting `bfvSign t b ℓ rlk ct` yields `0` if `m = 0`, `1` if
+`1 ≤ m.val ≤ (t - 1) / 2`, and `-1` otherwise. For packed SIMD plaintexts across split CRT slots,
+see `batchEquiv_decrypt_bfvSign`. -/
+theorem bfvSign_decrypt_correct {d t q b ℓ B_ksk B_s B : ℕ} [Fact t.Prime] (ht2 : t ≠ 2)
+    (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ) (ct : Ciphertext d q)
+    (m : ZMod t) (v : Negacyclic ℤ d)
+    (hph : PhaseRel t (castPoly s) ct
+      (plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) m)) v)
+    (hv : ∀ i : Fin d, |v.coeffs i| ≤ B)
+    (hkey : 5 ≤ t → q ≤ 2 ^ (ℓ * b) ∧ (∀ i : Fin d, |s.coeffs i| ≤ B_s) ∧
+      ∃ e_int : Fin ℓ → Negacyclic ℤ d,
+        IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_int ∧ ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
+    (hdec : 2 * (t * bfvSignNoise d t q b ℓ B_ksk B_s B + (q % t) * (t - 1)) < q) :
+    decrypt t (castPoly s) (bfvSign t b ℓ rlk ct) =
+      if m = 0 then 0 else if m.val ≤ (t - 1) / 2 then 1 else -1 := by
+  have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
+  rw [bfvSign_decrypt_eq_aeval hodd s rlk ct _ v hph hv hkey hdec,
+    Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval, eval_signPoly_eq_ite ht2]
+  split_ifs <;> simp
+
+/-- Algebraic polynomial-evaluation decryption step for `bfvLt` (not semantic less-than
+correctness): for odd `t` and arbitrary `m_a, m_b : Negacyclic (ZMod t) d`, decrypting `bfvLt`
+yields `aeval (m_b - m_a) (ltPoly t)`. Because `ltPoly t` relies on Fermat's Little Theorem and
+half-range sign encoding, this agrees with strict less-than only over an odd prime field `ZMod t`
+on half-range inputs (see `bfvLt_decrypt_correct` for scalar plaintexts and
+`batchEquiv_decrypt_bfvLt` for split CRT slots). -/
+theorem bfvLt_decrypt_eq_aeval {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd t)
     (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ)
     (ct_a ct_b : Ciphertext d q) (m_a m_b : Negacyclic (ZMod t) d) (v_a v_b : Negacyclic ℤ d)
     (hph_a : PhaseRel t (castPoly s) ct_a (plainLift m_a) v_a)
@@ -533,6 +597,30 @@ theorem bfvLt_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd t)
   obtain ⟨vf, hph_f, hvf⟩ := bfvLt_phase_and_noise_le ht s rlk ct_a ct_b m_a m_b v_a v_b
     hph_a hph_b hv_a hv_b fun h => ⟨by omega, hkey h⟩
   exact decrypt_correct_of_nat_bound (castPoly s) _ _ vf hph_f hvf hdec
+
+/-- BFV homomorphic strict less-than decryption correctness for half-range scalar plaintexts over
+an odd prime field `ZMod t`: when `m_a.val, m_b.val ≤ (t - 1) / 2`, decrypting
+`bfvLt t b ℓ rlk ct_a ct_b` yields `1` if `m_a.val < m_b.val` and `0` otherwise. For packed SIMD
+plaintexts across split CRT slots, see `batchEquiv_decrypt_bfvLt`. -/
+theorem bfvLt_decrypt_correct {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [Fact t.Prime] (ht2 : t ≠ 2)
+    (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ)
+    (ct_a ct_b : Ciphertext d q) (m_a m_b : ZMod t) (v_a v_b : Negacyclic ℤ d)
+    (hph_a : PhaseRel t (castPoly s) ct_a
+      (plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) m_a)) v_a)
+    (hph_b : PhaseRel t (castPoly s) ct_b
+      (plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) m_b)) v_b)
+    (hv_a : ∀ i : Fin d, |v_a.coeffs i| ≤ B_a) (hv_b : ∀ i : Fin d, |v_b.coeffs i| ≤ B_b)
+    (hkey : 3 ≤ t → q ≤ 2 ^ (ℓ * b) ∧ (∀ i : Fin d, |s.coeffs i| ≤ B_s) ∧
+      ∃ e_int : Fin ℓ → Negacyclic ℤ d,
+        IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_int ∧ ∀ j i, |(e_int j).coeffs i| ≤ B_ksk)
+    (hdec : 2 * (t * bfvLtNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q)
+    (ha : m_a.val ≤ (t - 1) / 2) (hb : m_b.val ≤ (t - 1) / 2) :
+    decrypt t (castPoly s) (bfvLt t b ℓ rlk ct_a ct_b) = if m_a.val < m_b.val then 1 else 0 := by
+  have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
+  rw [bfvLt_decrypt_eq_aeval hodd s rlk ct_a ct_b _ _ v_a v_b hph_a hph_b hv_a hv_b hkey hdec,
+    ← map_sub, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval,
+    eval_ltPoly_sub_eq_ite ha hb]
+  split_ifs <;> simp
 
 /-- SIMD slotwise BFV equality: slot `(row, col)` decrypts to `1` if `u_a row col = u_b row col`
 and `0` otherwise. -/
@@ -552,7 +640,7 @@ theorem batchEquiv_decrypt_bfvEq {m t q b ℓ B_ksk B_s B_a B_b : ℕ} [Fact t.P
     (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     batchEquiv hm ζ hprim (decrypt t (castPoly s) (bfvEq t b ℓ rlk ct_a ct_b)) row col =
       if u_a row col = u_b row col then 1 else 0 := by
-  rw [bfvEq_decrypt_correct s rlk ct_a ct_b _ _ v_a v_b hph_a hph_b hv_a hv_b
+  rw [bfvEq_decrypt_eq_aeval s rlk ct_a ct_b _ _ v_a v_b hph_a hph_b hv_a hv_b
       (fun _ => ⟨hq, hs, e_int, hrlk, he⟩) hdec]
   rw [show batchEquiv hm ζ hprim (aeval _ (eqPoly t)) row col =
       (eqPoly t).eval (batchEquiv hm ζ hprim _ row col) from
@@ -607,7 +695,7 @@ theorem batchEquiv_decrypt_bfvSign {m t q b ℓ B_ksk B_s B : ℕ} [Fact t.Prime
       if u row col = 0 then 0 else if (u row col).val ≤ (t - 1) / 2 then 1 else -1 := by
   have ht2 : t ≠ 2 := ne_two_of_isPrimitiveRoot hprim
   have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
-  rw [bfvSign_decrypt_correct hodd s rlk ct _ v hph hv (fun _ => ⟨hq, hs, e_int, hrlk, he⟩) hdec]
+  rw [bfvSign_decrypt_eq_aeval hodd s rlk ct _ v hph hv (fun _ => ⟨hq, hs, e_int, hrlk, he⟩) hdec]
   rw [show batchEquiv hm ζ hprim (aeval _ (signPoly t)) row col =
       (signPoly t).eval (batchEquiv hm ζ hprim _ row col) from
     map_aeval_zmod ((Pi.evalRingHom _ col).comp ((Pi.evalRingHom _ row).comp
@@ -636,7 +724,7 @@ theorem batchEquiv_decrypt_bfvLt {m t q b ℓ B_ksk B_s B_a B_b : ℕ} [Fact t.P
       if (u_a row col).val < (u_b row col).val then 1 else 0 := by
   have ht2 : t ≠ 2 := ne_two_of_isPrimitiveRoot hprim
   have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
-  rw [bfvLt_decrypt_correct hodd s rlk ct_a ct_b _ _ v_a v_b
+  rw [bfvLt_decrypt_eq_aeval hodd s rlk ct_a ct_b _ _ v_a v_b
       hph_a hph_b hv_a hv_b (fun _ => ⟨hq, hs, e_int, hrlk, he⟩) hdec]
   rw [show batchEquiv hm ζ hprim (aeval _ (ltPoly t)) row col =
       (ltPoly t).eval (batchEquiv hm ζ hprim _ row col) from
@@ -737,10 +825,6 @@ private theorem cmpMulNoise_le {B₁ B₂ C₁ C₂ : ℕ} (h1 : B₁ ≤ C₁) 
 private theorem cmpPow2_le : mulNoise (2 ^ 1) 5 cmpQ 11 3 1 1 4 4 ≤ 13824 :=
   cmpMulNoise_le le_rfl le_rfl (by omega) (by omega)
 
-private theorem cmpPow3_le : bfvPowNoise (2 ^ 1) 5 cmpQ 11 3 1 1 4 3 ≤ 400784 := by
-  rw [bfvPowNoise_three]
-  exact (cmpMulNoise_le cmpPow2_le le_rfl (by omega) (by omega)).trans (by omega)
-
 private theorem cmpPow4_le : bfvPowNoise (2 ^ 1) 5 cmpQ 11 3 1 1 4 4 ≤ 787744 := by
   rw [bfvPowNoise_four]
   exact (cmpMulNoise_le cmpPow2_le cmpPow2_le (by omega) (by omega)).trans (by omega)
@@ -748,6 +832,37 @@ private theorem cmpPow4_le : bfvPowNoise (2 ^ 1) 5 cmpQ 11 3 1 1 4 4 ≤ 787744 
 private theorem cmpEqNoise_le : bfvEqNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 1 ≤ 787746 := by
   simp only [bfvEqNoise, cmpQ_mod_five]
   exact Nat.add_le_add_right cmpPow4_le 2
+
+private theorem cmpEqDec_lt :
+    2 * (5 * bfvEqNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 1 + cmpQ % 5 * (5 - 1)) < cmpQ := by
+  have h := cmpEqNoise_le
+  simp only [cmpQ] at h ⊢
+  omega
+
+private theorem cmpSignNoise_le {B : ℕ} (hB : B ≤ 4) :
+    bfvSignNoise (2 ^ 1) 5 cmpQ 11 3 1 1 B ≤ 1603156 := by
+  have h2 : mulNoise (2 ^ 1) 5 cmpQ 11 3 1 1 B B ≤ 13824 :=
+    cmpMulNoise_le hB hB (by omega) (by omega)
+  have h3 : bfvPowNoise (2 ^ 1) 5 cmpQ 11 3 1 1 B 3 ≤ 400784 := by
+    rw [bfvPowNoise_three]
+    exact (cmpMulNoise_le h2 hB (by omega) (by omega)).trans (by omega)
+  have hv2 : (2 : ZMod 5).val = 2 := rfl
+  have hv4 : (4 : ZMod 5).val = 4 := rfl
+  simp only [bfvSignNoise, bfvOddSumNoise, bfvScalarMulNoise, cmpQ_mod_five, Nat.reduceSub,
+    Nat.reduceDiv, Nat.reduceMul, Nat.reduceAdd, signPolyCoeff_five_0, signPolyCoeff_five_1,
+    bfvPowNoise.eq_2, (by decide : (2 : ZMod 5) ≠ 0), (by decide : (4 : ZMod 5) ≠ 0),
+    ↓reduceIte, hv2, hv4] at h3 ⊢
+  omega
+
+private theorem cmpLtDec_lt :
+    2 * (5 * bfvLtNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 1 + cmpQ % 5 * (5 - 1)) < cmpQ := by
+  have hs := cmpSignNoise_le (B := 4) le_rfl
+  have h4 := cmpPow4_le
+  have hv3 : (3 : ZMod 5).val = 3 := rfl
+  simp only [bfvLtNoise, bfvScalarMulNoise, cmpQ_mod_five, inv_two_five, hv3, Nat.reduceSub,
+    Nat.reduceAdd]
+  simp only [cmpQ] at hs h4 ⊢
+  omega
 
 -- W1: SIMD `bfvEq` + `bfvSelect` at `m = 1, d = 2, t = 5, q = 2 ^ 33` (`q % 5 = 2 ≠ 0`),
 -- `ζ = 2`, with distinct nonzero masks and noises across `ct_a, ct_b, ct_x, ct_y` and nonzero RLK
@@ -772,10 +887,7 @@ private example :
       dec ct_sel 0 ⟨0, by decide⟩ = 4 ∧ dec ct_sel 1 ⟨0, by decide⟩ = 2 := by
   let _ : Fact (Nat.Prime 5) := ⟨by decide⟩
   intro hprim enc ct_a ct_b ct_x ct_y ct_eq ct_sel dec
-  have hdec_eq : 2 * (5 * bfvEqNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 1 + cmpQ % 5 * (5 - 1)) < cmpQ := by
-    have h := cmpEqNoise_le
-    simp only [cmpQ] at h ⊢
-    omega
+  have hdec_eq := cmpEqDec_lt
   have hdec_sel : 2 * (5 * bfvSelectNoise (2 ^ 1) 5 cmpQ 11 3 1 1
       (bfvEqNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 1) 1 1 + cmpQ % 5 * (5 - 1)) < cmpQ := by
     have h4 : 1 + 1 + cmpQ % 5 ≤ 4 := by
@@ -844,30 +956,14 @@ private example :
       dec (bfvLt 5 11 3 cmpRlk ct_a ct_b) 1 ⟨0, by decide⟩ = 0 := by
   let _ : Fact (Nat.Prime 5) := ⟨by decide⟩
   intro hprim ct_a ct_b dec
-  have hsgn_le : bfvSignNoise (2 ^ 1) 5 cmpQ 11 3 1 1 4 ≤ 1603156 := by
-    have h3 := cmpPow3_le
-    simp only [bfvSignNoise, bfvOddSumNoise, bfvScalarMulNoise, cmpQ_mod_five, Nat.reduceSub,
-      Nat.reduceDiv, Nat.reduceMul, Nat.reduceAdd, signPolyCoeff_five_0, signPolyCoeff_five_1,
-      bfvPowNoise.eq_2, (by decide : (2 : ZMod 5) ≠ 0), (by decide : (4 : ZMod 5) ≠ 0),
-      ↓reduceIte] at h3 ⊢
-    have hv2 : (2 : ZMod 5).val = 2 := rfl
-    have hv4 : (4 : ZMod 5).val = 4 := rfl
-    rw [hv2, hv4]
-    omega
+  have hsgn_le := cmpSignNoise_le (B := 4) le_rfl
   have hdec_s : 2 * (5 * bfvSignNoise (2 ^ 1) 5 cmpQ 11 3 1 1 (1 + 1 + cmpQ % 5) +
       cmpQ % 5 * (5 - 1)) < cmpQ := by
     have h := hsgn_le
     rw [cmpQ_mod_five]
     simp only [cmpQ, Nat.reduceAdd] at h ⊢
     omega
-  have hdec_l : 2 * (5 * bfvLtNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 1 + cmpQ % 5 * (5 - 1)) < cmpQ := by
-    have hs := hsgn_le
-    have h4 := cmpPow4_le
-    have hv3 : (3 : ZMod 5).val = 3 := rfl
-    simp only [bfvLtNoise, bfvScalarMulNoise, cmpQ_mod_five, inv_two_five, hv3, Nat.reduceSub,
-      Nat.reduceAdd]
-    simp only [cmpQ] at hs h4 ⊢
-    omega
+  have hdec_l := cmpLtDec_lt
   obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly cmpKey) ct_b ct_a _ _ _ _
     (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_1 cmp_coeff_le_one_0
   have hmd : (batchEquiv (m := 1) (by decide) 2 hprim).symm (cmpSlots 1 3) =
@@ -931,5 +1027,92 @@ private example (m : Negacyclic (ZMod 5) (2 ^ 1)) :
     have hs2 : (signPoly 5).eval 2 = 1 := eval_signPoly_pos hge1 hle2
     simp only [h2, ltPoly, eval_mul, eval_C, eval_add, eval_pow, eval_X, inv_two_five, hs2]
     exact zmod5_lt_check
+
+-- W4: Positive scalar witness instantiating `bfvEq_decrypt_correct`, `bfvSign_decrypt_correct`,
+-- and `bfvLt_decrypt_correct` at prime `t = 5` with nonzero key, masks, noises, and RLK.
+private example :
+    let enc (a : Negacyclic (ZMod cmpQ) (2 ^ 1)) (v : Negacyclic ℤ (2 ^ 1)) (c : ZMod 5) :=
+      encrypt 5 (castPoly cmpKey) a v (algebraMap (ZMod 5) (Negacyclic (ZMod 5) (2 ^ 1)) c)
+    let ct₁ := enc cmpMask₀ cmpNoise₀ 1
+    let ct₂ := enc cmpMask₁ cmpNoise₁ 2
+    let ct₃ := enc cmpMask₂ cmpNoise₂ 3
+    decrypt 5 (castPoly cmpKey) (bfvEq 5 11 3 cmpRlk ct₁ ct₁) = 1 ∧
+      decrypt 5 (castPoly cmpKey) (bfvEq 5 11 3 cmpRlk ct₁ ct₂) = 0 ∧
+      decrypt 5 (castPoly cmpKey) (bfvSign 5 11 3 cmpRlk ct₂) = 1 ∧
+      decrypt 5 (castPoly cmpKey) (bfvSign 5 11 3 cmpRlk ct₃) = -1 ∧
+      decrypt 5 (castPoly cmpKey) (bfvLt 5 11 3 cmpRlk ct₁ ct₂) = 1 ∧
+      decrypt 5 (castPoly cmpKey) (bfvLt 5 11 3 cmpRlk ct₂ ct₁) = 0 := by
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
+  intro enc ct₁ ct₂ ct₃
+  have hkey : 3 ≤ 5 → cmpQ ≤ 2 ^ (3 * 11) ∧ (∀ i, |cmpKey.coeffs i| ≤ (1 : ℕ)) ∧
+      ∃ e_int : Fin 3 → Negacyclic ℤ (2 ^ 1),
+        IsKSK 11 (castPoly cmpKey) (castPoly cmpKey ^ 2) cmpRlk e_int ∧
+          ∀ j i, |(e_int j).coeffs i| ≤ (1 : ℕ) :=
+    fun _ => ⟨cmpQ_le_gadget, cmp_coeff_le_one_key, fun _ => cmpNoiseR, cmpRlk_isKSK,
+      fun _ => cmp_coeff_le_one_noiseR⟩
+  have hdec_s : 2 * (5 * bfvSignNoise (2 ^ 1) 5 cmpQ 11 3 1 1 1 + cmpQ % 5 * (5 - 1)) < cmpQ := by
+    have h := cmpSignNoise_le (B := 1) (by decide)
+    simp only [cmpQ] at h ⊢
+    omega
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simpa using bfvEq_decrypt_correct cmpKey cmpRlk ct₁ ct₁ (1 : ZMod 5) 1 cmpNoise₀ cmpNoise₀
+      (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_0 cmp_coeff_le_one_0 hkey cmpEqDec_lt
+  · have h := bfvEq_decrypt_correct cmpKey cmpRlk ct₁ ct₂ (1 : ZMod 5) 2 cmpNoise₀ cmpNoise₁
+      (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_0 cmp_coeff_le_one_1 hkey cmpEqDec_lt
+    simpa [show (1 : ZMod 5) ≠ 2 by decide] using h
+  · have h := bfvSign_decrypt_correct (by decide : (5 : ℕ) ≠ 2) cmpKey cmpRlk ct₂ (2 : ZMod 5)
+      cmpNoise₁ (phase_encrypt ..) cmp_coeff_le_one_1 (fun _ => hkey (by decide)) hdec_s
+    simpa [show (2 : ZMod 5) ≠ 0 by decide, show (2 : ZMod 5).val ≤ (5 - 1) / 2 by decide] using h
+  · have h := bfvSign_decrypt_correct (by decide : (5 : ℕ) ≠ 2) cmpKey cmpRlk ct₃ (3 : ZMod 5)
+      cmpNoise₂ (phase_encrypt ..) cmp_coeff_le_one_2 (fun _ => hkey (by decide)) hdec_s
+    simpa [show (3 : ZMod 5) ≠ 0 by decide,
+      show ¬ (3 : ZMod 5).val ≤ (5 - 1) / 2 by decide] using h
+  · have h := bfvLt_decrypt_correct (by decide : (5 : ℕ) ≠ 2) cmpKey cmpRlk ct₁ ct₂ (1 : ZMod 5) 2
+      cmpNoise₀ cmpNoise₁ (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_0
+      cmp_coeff_le_one_1 hkey cmpLtDec_lt (by decide) (by decide)
+    simpa [show (1 : ZMod 5).val < (2 : ZMod 5).val by decide] using h
+  · have h := bfvLt_decrypt_correct (by decide : (5 : ℕ) ≠ 2) cmpKey cmpRlk ct₂ ct₁ (2 : ZMod 5) 1
+      cmpNoise₁ cmpNoise₀ (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_1
+      cmp_coeff_le_one_0 hkey cmpLtDec_lt (by decide) (by decide)
+    simpa [show ¬ (2 : ZMod 5).val < (1 : ZMod 5).val by decide] using h
+
+-- W5: Negative/boundary witness showing necessity of both `[Fact t.Prime]` and the scalar /
+-- CRT-split domain guard:
+-- (1) At composite odd `t = 9` on half-range `0 < 3 ≤ 4`, `eqPoly 9` reports false equality `1`,
+--     `signPoly 9` returns `3 ∉ {0, 1, -1}`, and `ltPoly 9` returns `6 ∉ {0, 1}`.
+-- (2) Even at odd prime `t = 3`, over unsplit `Negacyclic (ZMod 3) 2` (`X ^ 2 + 1` irreducible,
+--     so no primitive 4th root of unity exists in `ZMod 3`), non-scalar `X ≠ 0` gives
+--     `aeval X (eqPoly 3) = ![2, 0] ∉ {0, 1}` and `aeval X (ltPoly 3) = ![1, 2] ∉ {0, 1}`.
+private example :
+    Odd 9 ∧ ¬ Nat.Prime 9 ∧ (0 : ZMod 9) ≠ 3 ∧ (3 : ZMod 9).val ≤ (9 - 1) / 2 ∧
+      (eqPoly 9).eval (0 - 3) = 1 ∧ (signPoly 9).eval 3 = 3 ∧ (ltPoly 9).eval (3 - 0) = 6 ∧
+      Nat.Prime 3 ∧ (¬ ∃ ζ : ZMod 3, IsPrimitiveRoot ζ (2 * 2 ^ 1)) ∧
+      let mX : Negacyclic (ZMod 3) 2 := Negacyclic.ofCoeffs ![0, 1]
+      mX ≠ 0 ∧ aeval (mX - 0) (eqPoly 3) = Negacyclic.ofCoeffs ![2, 0] ∧
+        aeval (mX - 0) (ltPoly 3) = Negacyclic.ofCoeffs ![1, 2] := by
+  have hsgn9 : (signPoly 9).eval (3 : ZMod 9) = 3 := by
+    simp only [signPoly, Nat.reduceSub, Nat.reduceDiv, Finset.sum_Icc_succ_top,
+      (by decide : (1 : ℕ) ≤ 2), (by decide : (1 : ℕ) ≤ 3), (by decide : (1 : ℕ) ≤ 4),
+      Finset.Icc_self, Finset.sum_singleton, eval_add, eval_sub, eval_pow, eval_X, eval_C]
+    decide
+  have hinv9 : (2 : ZMod 9)⁻¹ = 5 := ZMod.inv_eq_of_mul_eq_one 9 2 5 rfl
+  have hinv3 : (2 : ZMod 3)⁻¹ = 2 := ZMod.inv_eq_of_mul_eq_one 3 2 2 rfl
+  refine ⟨⟨4, rfl⟩, by decide, by decide, by decide, ?_, hsgn9, ?_, by decide, ?_, by decide, ?_,
+    ?_⟩
+  · simp only [eqPoly, eval_sub, eval_one, eval_pow, eval_X]
+    decide
+  · simp only [ltPoly, sub_zero, eval_mul, eval_C, eval_add, hsgn9, eval_pow, eval_X, hinv9]
+    decide
+  · rintro ⟨ζ, hζ⟩
+    have h4 : ζ ^ 4 = 1 := hζ.pow_eq_one
+    have h2 : ζ ^ 2 ≠ 1 := hζ.pow_ne_one_of_pos_of_lt (by decide) (by decide)
+    fin_cases ζ <;> revert h4 h2 <;> decide
+  · simp only [eqPoly, sub_zero, map_sub, map_one, map_pow, aeval_X]
+    ext i
+    fin_cases i <;> decide
+  · simp only [ltPoly, signPoly, sub_zero, Nat.reduceSub, Nat.reduceDiv, Finset.Icc_self,
+      Finset.sum_singleton, map_mul, aeval_C, map_add, map_sub, map_pow, aeval_X, hinv3]
+    ext i
+    fin_cases i <;> decide
 
 end Cslib.Crypto.RLWE.BFV

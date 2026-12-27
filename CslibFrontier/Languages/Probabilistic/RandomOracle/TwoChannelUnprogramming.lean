@@ -11,6 +11,7 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Languages.Probabilistic.RandomOracle
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Programming
 import CslibFrontier.Probability.PMF.Bind
@@ -74,11 +75,9 @@ noncomputable def twoChannelLogHandler
     (dist : Query → PMF Digest) (tag : Query → Tag)
     (leftH : Req → StateT (List (Query × Digest)) PMF Ans) :
     (q : Req ⊕ Query) → StateT (List (Query × Digest) × List Tag) PMF
-      (((fun _ : Req => Ans) ⊕ₒ fun _ : Query => Digest) q)
-  | .inl req => fun (cache, log) =>
-      (leftH req cache).map fun (ans, cache') => (ans, (cache', log))
-  | .inr q => fun (cache, log) =>
-      (memoize dist q cache).map fun (c, cache') => (c, (cache', tag q :: log))
+      (((fun _ : Req => Ans) ⊕ₒ fun _ : Query => Digest) q) :=
+  OracleComp.withTrace (sumHandler leftH (memoize dist))
+    (fun _ q _ _ => q.elim (fun _ => []) (fun q => [tag q]))
 
 /-- Left-channel transition equation for `twoChannelLogHandler`. -/
 @[simp] theorem twoChannelLogHandler_inl
@@ -97,27 +96,6 @@ noncomputable def twoChannelLogHandler
     twoChannelLogHandler dist tag leftH (.inr q) (cache, log) =
       (memoize dist q cache).map fun (c, cache') => (c, (cache', tag q :: log)) := by
   rfl
-
-/-- Forgetting the direct-query tag log of `twoChannelLogHandler` recovers any two-channel handler
-`fullH` whose left channel is `leftH` and right channel is `memoize dist`. -/
-private theorem runWith_twoChannelLogHandler_map_fst
-    (dist : Query → PMF Digest) (tag : Query → Tag)
-    (fullH : (q : Req ⊕ Query) → StateT (List (Query × Digest)) PMF
-      (((fun _ : Req => Ans) ⊕ₒ fun _ : Query => Digest) q))
-    {leftH : Req → StateT (List (Query × Digest)) PMF Ans}
-    (hleft : ∀ req, fullH (.inl req) = leftH req)
-    (hright : ∀ q, fullH (.inr q) = memoize dist q)
-    (prog : ProbOracleComp ((fun _ : Req => Ans) ⊕ₒ fun _ : Query => Digest) α)
-    (cache : List (Query × Digest)) (log : List Tag) :
-    (ProbOracleComp.runWith (twoChannelLogHandler dist tag leftH) prog (cache, log)).map
-        (Prod.map id Prod.fst) =
-      ProbOracleComp.runWith fullH prog cache :=
-  ProbOracleComp.runWith_map_state _ _ Prod.fst
-    (fun req ⟨s, l⟩ => by
-      rcases req with req | q <;>
-        simp only [twoChannelLogHandler_inl, twoChannelLogHandler_inr, hleft, hright] <;>
-        exact (PMF.map_comp _ _ _).trans (PMF.map_id _))
-    prog (cache, log)
 
 /-- Mapping the cache of `memoize dist q` by `f` commutes with `memoize` whenever `f` preserves
 `lookup q` and commutes with prepending `(q, c)` on a cache miss. -/
@@ -205,28 +183,6 @@ private theorem twoChannelRealStep_map_cache
         simp [List.lookup_append, (of_decide_eq_true h).1, (of_decide_eq_true h).2]
       simp [memoize_of_some _ _ _ _ hlk, PMF.monad_pure_eq_pure]
 
-/-- Direct right-channel queries logged by `twoChannelLogHandler` are bounded by any external cost
-budget `Qro` charging at least `1` per `.inr` query. -/
-private theorem twoChannelLogHandler_length_le
-    (dist : Query → PMF Digest) (tag : Query → Tag)
-    (leftH : Req → StateT (List (Query × Digest)) PMF Ans)
-    {rightCost : Req ⊕ Query → ℕ} (hrc : ∀ q, 1 ≤ rightCost (.inr q))
-    {prog : ProbOracleComp ((fun _ : Req => Ans) ⊕ₒ fun _ : Query => Digest) α} {Qro : ℕ}
-    (hQro : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) rightCost) prog Qro) :
-    ∀ out cache roTags,
-      (out, (cache, roTags)) ∈
-        (ProbOracleComp.runWith (twoChannelLogHandler dist tag leftH) prog ([], [])).support →
-      roTags.length ≤ Qro := fun out cache roTags hy => by
-  simpa using ProbOracleComp.IsCostBounded.measure_runWith_le hQro
-    (twoChannelLogHandler dist tag leftH) (fun (_, log) => log.length)
-    (fun req ⟨s, log⟩ _ ⟨s', log'⟩ hstep => by
-      rcases req with req | q <;>
-        simp only [twoChannelLogHandler_inl, twoChannelLogHandler_inr, PMF.mem_support_map_iff,
-          Prod.mk.injEq] at hstep <;>
-        rcases hstep with ⟨⟨_, _⟩, -, -, rfl, rfl⟩
-      · exact Nat.le_add_right _ _
-      · exact Nat.add_le_add_left (hrc q) _) hy
-
 /-- Every cache entry written by `twoChannelLogHandler dist tag leftH` starting from `([], [])`
 either satisfies `leftPred` (when `leftH` only adds `leftPred` entries) or has its `tag` recorded
 in `roTags`. -/
@@ -240,20 +196,16 @@ private theorem twoChannelLogHandler_cache_inv
     (hy : (out, (cache, roTags)) ∈
       (ProbOracleComp.runWith (twoChannelLogHandler dist tag leftH) prog ([], [])).support) :
     ∀ e ∈ cache, leftPred e.1 ∨ tag e.1 ∈ roTags :=
-  ProbOracleComp.runWith_invariant (twoChannelLogHandler dist tag leftH)
-    (fun (cache, roTags) => ∀ e ∈ cache, leftPred e.1 ∨ tag e.1 ∈ roTags)
-    (fun req ⟨s, _⟩ hs _ ⟨_, _⟩ hstep => by
-      rcases req with req | q <;>
-        simp only [twoChannelLogHandler_inl, twoChannelLogHandler_inr, PMF.mem_support_map_iff,
-          Prod.mk.injEq] at hstep <;>
-        obtain ⟨⟨r, s₁⟩, hr, -, rfl, rfl⟩ := hstep
+  ProbOracleComp.runWith_withTrace_invariant (sumHandler leftH (memoize dist))
+    (fun _ q _ _ => q.elim (fun _ => []) (fun q => [tag q]))
+    (fun cache roTags => ∀ e ∈ cache, leftPred e.1 ∨ tag e.1 ∈ roTags)
+    (fun req s _ hs r s₁ hr => by
+      rcases req with req | q
       · exact fun e he => (hleft req s r s₁ hr e he).elim (hs e) Or.inl
-      · rcases (mem_support_memoize_iff dist q s (r, s₁)).mp hr with ⟨-, hs₁⟩ | ⟨-, -, hs₁⟩
-        · exact fun e he => (hs e (hs₁ ▸ he)).imp_right (List.mem_cons_of_mem _)
-        · exact fun e he => (List.mem_cons.mp (show e ∈ (q, r) :: s from hs₁ ▸ he)).elim
-            (fun h => h.symm ▸ Or.inr List.mem_cons_self)
-            (fun h => (hs e h).imp_right (List.mem_cons_of_mem _)))
-    prog ([], []) (fun _ h => nomatch h) out (cache, roTags) hy
+      · exact (memoize_invariant dist (fun k _ => leftPred k ∨ tag k ∈ tag q :: _) q s
+          (fun e he => (hs e he).imp_right (List.mem_cons_of_mem _))
+          (fun _ _ => Or.inr List.mem_cons_self) (r, s₁) hr).2)
+    prog (s₀ := []) (fun _ h => nomatch h) hy
 
 /-- `withBadFlag (twoChannelRealStep ...)` and `withBadFlag (twoChannelIdealStep ...)` are
 `IdenticalUntilBad` with respect to `OracleComp.FlagBad`. -/
@@ -349,8 +301,10 @@ private theorem twoChannelUnprogrammed_nil_le
           (twoChannelLogHandler (Ans := Ans) dist tag (fun req => fullH (.inl req)))
           prog ([], [])).toOuterMeasure
         (Set.ofPred fun (_, (_, roTags)) => m ∈ roTags) + ε := by
-  rw [← runWith_twoChannelLogHandler_map_fst (Ans := Ans) dist tag fullH (fun _ => rfl) hright prog
-    [] [], PMF.bind_map]
+  have hfull : sumHandler (fun req => fullH (.inl req)) (memoize dist) = fullH :=
+    funext fun | .inl _ => rfl | .inr q => (hright q).symm
+  rw [← hfull, ← ProbOracleComp.runWith_withTrace_map_fst _
+    (fun _ q _ _ => q.elim (fun _ => []) (fun q => [tag q])) prog [] [], PMF.bind_map]
   exact twoChannelLog_ideal_le (Ans := Ans) dist tag leftPred m (fun req => fullH (.inl req)) hleft
     finish hfinish prog
 
@@ -441,9 +395,13 @@ private theorem twoChannelLog_hit_tsum_le
       Finset.sum_congr rfl (g := fun _ => μ (out, (cache, roTags))) fun m hm => by
         simp [Set.indicator, List.mem_toFinset.mp hm, μ],
       Finset.sum_const, nsmul_eq_mul, mul_comm]
-    exact mul_le_mul_of_nonneg_left (Nat.cast_le.mpr <|
-      (List.toFinset_card_le _).trans
-        (twoChannelLogHandler_length_le dist tag leftH hrc hQro _ _ _ hy)) zero_le
+    have hlen : roTags.length ≤ Qro := by
+      simpa using ProbOracleComp.length_le_of_mem_support_runWith_withTrace hQro
+        (sumHandler leftH (memoize dist))
+        (fun _ q _ _ => q.elim (fun _ => []) (fun q => [tag q]))
+        (fun _ q _ _ => by cases q <;> simp [hrc]) hy
+    exact mul_le_mul_of_nonneg_left
+      (Nat.cast_le.mpr <| (List.toFinset_card_le _).trans hlen) zero_le
   · simp [Set.indicator, (PMF.apply_eq_zero_iff _ _).mpr hy, μ]
 
 /-- Averaging any pointwise `k * Pr[m ∈ roTags] + ε` bound over `(m, aux) ← D` under statistical

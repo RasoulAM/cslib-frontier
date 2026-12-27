@@ -40,31 +40,43 @@ private def sampleHardTweak (sk : ZMod 7) (cc : ℕ) (i : ℕ) : TweakOut 7 ℕ 
 private def rootXprv : ExtPrivKey 7 ℕ := ⟨4, 10⟩
 private def gen7 : ZMod 7 := 3
 
-/-- Executable `decide` check for concrete mixed-path chain-code derivation. -/
+/-- Executable `decide` checks for valid mixed-path derivation alongside BIP-32 zero-parent,
+zero-tweak, canceling-child, and watch-only zero-scalar recovery rejections on the shared `ZMod 7`
+fixture. -/
 example :
-    (deriveMixedPath gen7 sampleTweak sampleHardTweak rootXprv
-      [.normal 1, .hardened 2, .normal 4]).chainCode = 50 := by
+    let zeroPrv : ExtPrivKey 7 ℕ := ⟨0, 10⟩
+    let zeroPub : ExtPubKey (ZMod 7) ℕ := ⟨0, 10⟩
+    deriveMixedPath gen7 sampleTweak sampleHardTweak rootXprv
+        [.normal 2, .hardened 1, .normal 3] = some ⟨5, 51⟩ ∧
+      ckdPriv gen7 sampleTweak rootXprv 1 = none ∧
+      ckdPub gen7 sampleTweak (toExtPubKey gen7 rootXprv) 1 = none ∧
+      ckdPrivHardened sampleHardTweak ⟨1, 13⟩ 2 = none ∧
+      ckdPub gen7 sampleTweak (toExtPubKey gen7 (⟨6, 47⟩ : ExtPrivKey 7 ℕ)) 4 = none ∧
+      ckdPriv gen7 sampleTweak zeroPrv 2 = none ∧
+      ckdPub gen7 sampleTweak zeroPub 2 = none ∧
+      ckdPrivHardened sampleHardTweak zeroPrv 1 = none ∧
+      derivePrivPath gen7 sampleTweak zeroPrv [] = none ∧
+      derivePubPath gen7 sampleTweak zeroPub [] = none ∧
+      recoverParentXprv sampleTweak (toExtPubKey gen7 rootXprv) 2 0 = none ∧
+      recoverRootXprv gen7 sampleTweak (toExtPubKey gen7 rootXprv) [2] 0 = none := by
   decide
 
 /-- Negative boundaries: wrong chain code, wrong index, degenerate `g = 0` collision, composite
 `ZMod 6` subgroup collapse, and unhardened suffix recovery after a mixed prefix (`midXprv ≠
 rootXprv`). -/
 example :
-    recoverParentXprv sampleTweak ⟨(toExtPubKey gen7 rootXprv).pk, 99⟩ 2
-          (ckdPriv gen7 sampleTweak rootXprv 2).sk ≠ rootXprv ∧
-      recoverParentXprv sampleTweak (toExtPubKey gen7 rootXprv) 3
-          (ckdPriv gen7 sampleTweak rootXprv 2).sk ≠ rootXprv ∧
+    ckdPriv gen7 sampleTweak rootXprv 2 = some ⟨1, 13⟩ ∧
+      recoverParentXprv sampleTweak ⟨(toExtPubKey gen7 rootXprv).pk, 99⟩ 2 1 ≠ some rootXprv ∧
+      recoverParentXprv sampleTweak (toExtPubKey gen7 rootXprv) 3 1 ≠ some rootXprv ∧
       (toExtPubKey (q := 7) (0 : ZMod 7) ⟨1, 10⟩ = toExtPubKey (q := 7) (0 : ZMod 7) ⟨5, 10⟩ ∧
         (⟨1, 10⟩ : ExtPrivKey 7 ℕ) ≠ ⟨5, 10⟩) ∧
       (toExtPubKey (q := 6) (3 : ZMod 6) ⟨1, 5⟩ = toExtPubKey (q := 6) (3 : ZMod 6) ⟨3, 5⟩ ∧
         (⟨1, 5⟩ : ExtPrivKey 6 ℕ) ≠ ⟨3, 5⟩) ∧
-      (let midXprv := deriveMixedPath gen7 sampleTweak sampleHardTweak rootXprv
-          [.normal 1, .hardened 2]
-        let fullPath := [.normal 1, .hardened 2, .normal 4]
-        recoverRootXprv gen7 sampleTweak (toExtPubKey gen7 midXprv) [4]
-            (deriveMixedPath gen7 sampleTweak sampleHardTweak rootXprv fullPath).sk = midXprv ∧
-          midXprv ≠ rootXprv) := by
-  simp only [ne_eq, ExtPrivKey.ext_iff, ExtPubKey.ext_iff]
+      (deriveMixedPath gen7 sampleTweak sampleHardTweak rootXprv
+          [.normal 2, .hardened 1] = some ⟨6, 47⟩ ∧
+        recoverRootXprv gen7 sampleTweak (toExtPubKey gen7 (⟨6, 47⟩ : ExtPrivKey 7 ℕ)) [3] 5 =
+          some ⟨6, 47⟩ ∧
+        (⟨6, 47⟩ : ExtPrivKey 7 ℕ) ≠ rootXprv) := by
   decide
 
 /-- Negative boundary for raw concatenation vs self-delimiting padding: raw concatenation collides
@@ -76,7 +88,8 @@ example :
   decide
 
 /-- Exact concrete probability evaluation over `ZMod 7` for `hardenedPredictGame` and
-`hardenedPredictHitGame`: a querying adversary achieves `predict = 1` and `hit = 1`. -/
+`hardenedPredictHitGame`: a querying adversary achieves `predict = 5 / 7` (the 5 non-zero,
+non-canceling tweaks) and `hit = 1`. -/
 example :
     let xprv7 : ExtPrivKey 7 Unit := ⟨4, ()⟩
     let adv1 : ExtPubKey (ZMod 7) Unit → ZMod 7 →
@@ -84,18 +97,21 @@ example :
       fun xpub idx => do
         let out ← ProbOracleComp.query ⟨4, (), idx⟩
         return xpub.pk + out.delta • gen7
-    Crypto.Game.succProbability (ProbComp.eval (hardenedPredictGame gen7 xprv7 1 adv1)) = 1 ∧
+    Crypto.Game.succProbability (ProbComp.eval (hardenedPredictGame gen7 xprv7 1 adv1)) = 5 / 7 ∧
     Crypto.Game.succProbability (ProbComp.eval (hardenedPredictHitGame gen7 xprv7 1 adv1)) = 1 := by
   classical
   intro xprv7 adv1
   refine ⟨?_, ?_⟩
-  · have hev : ProbComp.eval (hardenedPredictGame gen7 xprv7 1 adv1) = PMF.pure true := by
-      simp only [hardenedPredictGame, adv1, xprv7, toExtPubKey, ckdPrivHardened,
-        ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-        ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-      simp only [StateT.run, map_pure, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
-        add_smul, decide_true, PMF.bind_const]
-    exact Crypto.Game.succProbability_eq_one_iff.mpr hev
+  · have hinj : Function.Injective fun s : ZMod 7 => s • gen7 := by decide
+    have hcongr : ProbComp.eval (hardenedPredictGame gen7 xprv7 (1 : ZMod 7) adv1) =
+        ProbComp.eval (hardenedPredictGame gen7 xprv7 (1 : ZMod 7) (dlogHardAdv gen7)) := by
+      have hs : Classical.epsilon (fun s : ZMod 7 => s • gen7 = (4 : ZMod 7) • gen7) = 4 :=
+        hinj (Classical.epsilon_spec
+          (p := fun s : ZMod 7 => s • gen7 = (4 : ZMod 7) • gen7) ⟨4, rfl⟩)
+      dsimp only [hardenedPredictGame, adv1, dlogHardAdv, xprv7, toExtPubKey]
+      simp only [hs, add_smul]
+    rw [hcongr, succProbability_hardenedPredict_dlogHardAdv_eq gen7 hinj (by decide) (1 : ZMod 7)]
+    norm_num
   · have hev : ProbComp.eval (hardenedPredictHitGame gen7 xprv7 1 adv1) = PMF.pure true := by
       simp only [hardenedPredictHitGame, adv1, xprv7,
         ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
@@ -105,42 +121,70 @@ example :
     exact Crypto.Game.succProbability_eq_one_iff.mpr hev
 
 /-- Exact concrete hit-event evaluation over `ZMod 7` for `hardenedSiblingPredictHitGame`: a
-non-querying adversary achieves `hit = 0`. -/
+non-querying adversary achieves `hit = 0`, and returning `xpub.pk` (`delta = 0` guess) achieves
+`predict = 0`. -/
 example :
     let xprv7 : ExtPrivKey 7 Unit := ⟨4, ()⟩
-    let adv2 : ExtPubKey (ZMod 7) Unit → ZMod 7 → ZMod 7 → ExtPrivKey 7 Unit →
+    let adv2 : ExtPubKey (ZMod 7) Unit → ZMod 7 → ZMod 7 → Option (ExtPrivKey 7 Unit) →
         ProbOracleComp (fun _ : HardQuery 7 Unit (ZMod 7) => TweakOut 7 Unit) (ZMod 7) :=
       fun xpub _ _ _ => pure xpub.pk
     Crypto.Game.succProbability
-        (ProbComp.eval (hardenedSiblingPredictHitGame gen7 xprv7 0 1 adv2)) = 0 := by
+        (ProbComp.eval (hardenedSiblingPredictHitGame gen7 xprv7 0 1 adv2)) = 0 ∧
+      Crypto.Game.succProbability
+        (ProbComp.eval (hardenedSiblingPredictGame gen7 xprv7 0 1 adv2)) = 0 := by
   classical
   intro xprv7 adv2
-  refine Crypto.Game.succProbability_eq_zero_iff.mpr ?_
-  simp only [hardenedSiblingPredictHitGame, adv2, xprv7,
-    ProbOracleComp.runLog, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.pure_bind, List.map_nil, List.not_mem_nil, decide_false, PMF.bind_const]
+  refine ⟨Crypto.Game.succProbability_eq_zero_iff.mpr ?_,
+    Crypto.Game.succProbability_eq_zero_iff.mpr ?_⟩
+  · simp only [hardenedSiblingPredictHitGame, adv2, xprv7,
+      ProbOracleComp.runLog, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.pure_bind, List.map_nil, List.not_mem_nil, decide_false,
+      PMF.bind_const]
+  · have hfalse (v : TweakOut 7 Unit) :
+        decide (some ((4 : ZMod 7) • gen7) =
+          Option.map (fun ch : ExtPrivKey 7 Unit => ch.sk • gen7)
+            (if ((4 : ZMod 7) == 0 || v.delta == 0 || (4 + v.delta) == 0) = true then none
+            else some ⟨4 + v.delta, v.chainCode⟩)) = false := by
+      rcases v with ⟨d, ⟨⟩⟩
+      revert d
+      decide
+    simp only [hardenedSiblingPredictGame, adv2, xprv7, ckdPrivHardened, toExtPubKey,
+      ProbOracleComp.runLog, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.pure_bind]
+    have hconst : (fun H : HardQuery 7 Unit (ZMod 7) → TweakOut 7 Unit =>
+        PMF.pure (decide (some ((4 : ZMod 7) • gen7) =
+          Option.map (fun ch : ExtPrivKey 7 Unit => ch.sk • gen7)
+            (if ((4 : ZMod 7) == 0 || (H ⟨4, (), 1⟩).delta == 0 ||
+                (4 + (H ⟨4, (), 1⟩).delta) == 0) = true then none
+            else some ⟨4 + (H ⟨4, (), 1⟩).delta, (H ⟨4, (), 1⟩).chainCode⟩)))) =
+        fun _ => PMF.pure false :=
+      funext fun H => congrArg PMF.pure (hfalse (H ⟨4, (), 1⟩))
+    simp only [hconst, PMF.bind_const]
 
 /-- Exact concrete probability evaluation over `ZMod 7` for `hardenedSiblingPredictGame`: a
-non-querying adversary achieves `predict = 1 / 7`, matching the `hit + 1 / q` bound with
-equality. -/
+non-querying adversary returning `xpub.pk + xpub.pk` achieves `predict = 1 / 7`, matching the
+`hit + 1 / q` bound with equality. -/
 example :
     let xprv7 : ExtPrivKey 7 Unit := ⟨4, ()⟩
-    let adv2 : ExtPubKey (ZMod 7) Unit → ZMod 7 → ZMod 7 → ExtPrivKey 7 Unit →
+    let adv2 : ExtPubKey (ZMod 7) Unit → ZMod 7 → ZMod 7 → Option (ExtPrivKey 7 Unit) →
         ProbOracleComp (fun _ : HardQuery 7 Unit (ZMod 7) => TweakOut 7 Unit) (ZMod 7) :=
-      fun xpub _ _ _ => pure xpub.pk
+      fun xpub _ _ _ => pure (xpub.pk + xpub.pk)
     Crypto.Game.succProbability
         (ProbComp.eval (hardenedSiblingPredictGame gen7 xprv7 0 1 adv2)) = 1 / 7 := by
   classical
   intro xprv7 adv2
   have hiff (v : TweakOut 7 Unit) :
-      ((4 : ZMod 7) • gen7 = (4 + v.delta) • gen7) ↔ v = ⟨0, ()⟩ := by
+      (some ((4 : ZMod 7) • gen7 + (4 : ZMod 7) • gen7) =
+        Option.map (fun ch : ExtPrivKey 7 Unit => ch.sk • gen7)
+          (if ((4 : ZMod 7) == 0 || v.delta == 0 || (4 + v.delta) == 0) = true then none
+          else some ⟨4 + v.delta, v.chainCode⟩)) ↔ v = ⟨4, ()⟩ := by
     rcases v with ⟨d, ⟨⟩⟩
     simp only [TweakOut.mk.injEq, and_true]
     revert d
     decide
   rw [Crypto.Game.succProbability_eq_iff_apply_true_eq]
   have hsub : ProbComp.eval (hardenedSiblingPredictGame gen7 xprv7 0 1 adv2) =
-      (PMF.uniformOfFintype (TweakOut 7 Unit)).bind fun v => PMF.pure (decide (v = ⟨0, ()⟩)) := by
+      (PMF.uniformOfFintype (TweakOut 7 Unit)).bind fun v => PMF.pure (decide (v = ⟨4, ()⟩)) := by
     rw [← PMF.uniformOfFintype_pi_map_eval
         (π := fun _ : HardQuery 7 Unit (ZMod 7) => TweakOut 7 Unit) ⟨4, (), 1⟩, PMF.bind_map]
     simp only [hardenedSiblingPredictGame, adv2, xprv7, toExtPubKey, ckdPrivHardened,
@@ -237,15 +281,15 @@ private theorem computableInPolyTime_hdTestIdx1 :
     fun _ => [[false]] from rfl]
   exact Turing.MultiTapeTM.ComputableInPolyTime.const [[false]]
 
--- Concrete `ZMod 7` `0`-query hardened ROM bounds, `constPkHardAdv` witness, and `SuccWithin`
+-- Concrete `ZMod 7` `0`-query hardened ROM bounds, `doublePkHardAdv` witness, and `SuccWithin`
 -- refutation (including the non-injective `g = 0` boundary).
 example :
     let xprv : ExtPrivKey 7 Bool := ⟨4, false⟩
-    let cAdv := constPkHardAdv (q := 7) (G := ZMod 7) (C := Bool) (Idx := Bool)
+    let d2Adv := doublePkHardAdv (q := 7) (G := ZMod 7) (C := Bool) (Idx := Bool)
     let zAdv : ExtPubKey (ZMod 7) Bool → Bool →
         ProbOracleComp (fun _ : HardQuery 7 Bool Bool => TweakOut 7 Bool) (ZMod 7) :=
       fun _ _ => pure 0
-    let szAdv : ExtPubKey (ZMod 7) Bool → Bool → Bool → ExtPrivKey 7 Bool →
+    let szAdv : ExtPubKey (ZMod 7) Bool → Bool → Bool → Option (ExtPrivKey 7 Bool) →
         ProbOracleComp (fun _ : HardQuery 7 Bool Bool => TweakOut 7 Bool) (ZMod 7) :=
       fun _ _ _ _ => pure 0
     Crypto.Game.succProbability
@@ -254,7 +298,7 @@ example :
           (ProbComp.eval (hardenedSiblingPredictGame (1 : ZMod 7) xprv false true szAdv)) ≤
           1 / 7 ∧
       Crypto.Game.succProbability
-          (ProbComp.eval (hardenedPredictGame (1 : ZMod 7) xprv false cAdv)) = 1 / 7 ∧
+          (ProbComp.eval (hardenedPredictGame (1 : ZMod 7) xprv false d2Adv)) = 1 / 7 ∧
       ¬ Crypto.Game.SuccWithin
           (fun (A : ℕ → ExtPubKey (ZMod 7) Bool → Bool →
             ProbOracleComp (fun _ : HardQuery 7 Bool Bool => TweakOut 7 Bool) (ZMod 7)) m =>
@@ -266,17 +310,34 @@ example :
       (OracleComp.IsCostBounded.pure _ 0),
     succProbability_hardenedSiblingPredict_zeroQuery_le 1 hinj _ Bool.false_ne_true _
       (fun _ => OracleComp.IsCostBounded.pure _ 0),
-    succProbability_hardenedPredict_constPkHardAdv_eq 1 hinj _ false,
-    not_hardenedPredict_queryBounded_succWithin_of_lt 0 _ false (n := 0) (Q := 0) (by norm_num)⟩
+    succProbability_hardenedPredict_doublePkHardAdv_eq 1 hinj (by decide) false,
+    not_hardenedPredict_queryBounded_succWithin_of_lt 0 (by decide) (by decide) false (n := 0)
+      (Q := 0) (by norm_num)⟩
 
--- Concrete `ZMod 7` `1`-query `dlogHardAdv` break and `Game.SuccWithin` refutation (including the
--- non-injective `g = 0` boundary).
+-- Composite even-order boundary (`q = 4`, `xprv = ⟨2, ()⟩` where `xprv.sk + xprv.sk = 0`):
+-- `not_hardenedPredict_queryBounded_succWithin_of_lt` refutes `< 1 / 4` under only
+-- `[SMul (ZMod 4) (ZMod 4)]`, `xprv.sk ≠ 0`, and `3 ≤ 4`.
+example :
+    let xprv4 : ExtPrivKey 4 Unit := ⟨2, ()⟩
+    xprv4.sk + xprv4.sk = 0 ∧
+      ¬ Crypto.Game.SuccWithin
+          (fun (A : ℕ → ExtPubKey (ZMod 4) Unit → Unit →
+            ProbOracleComp (fun _ : HardQuery 4 Unit Unit => TweakOut 4 Unit) (ZMod 4)) m =>
+            ProbComp.eval (hardenedPredictGame (1 : ZMod 4) xprv4 () (A m)))
+          (fun _ bound A => ∀ m xpub idx, (A m xpub idx).IsQueryBounded bound)
+          (fun _ _ => (1 / 8 : ℝ≥0)) :=
+  ⟨by decide,
+    not_hardenedPredict_queryBounded_succWithin_of_lt (1 : ZMod 4) (by decide) (by decide) ()
+      (n := 0) (Q := 0) (by norm_num)⟩
+
+-- Concrete `ZMod 7` `1`-query `dlogHardAdv` break (`5 / 7`) and `Game.SuccWithin` refutation
+-- (including the non-injective `g = 0` boundary).
 example :
     let xprv : ExtPrivKey 7 Bool := ⟨4, false⟩
     let dAdv := dlogHardAdv (q := 7) (C := Bool) (Idx := Bool) (1 : ZMod 7)
     (dAdv (toExtPubKey (1 : ZMod 7) xprv) false).IsQueryBounded 1 ∧
       Crypto.Game.succProbability
-          (ProbComp.eval (hardenedPredictGame (1 : ZMod 7) xprv false dAdv)) = 1 ∧
+          (ProbComp.eval (hardenedPredictGame (1 : ZMod 7) xprv false dAdv)) = 5 / 7 ∧
       ¬ Crypto.Game.SuccWithin
           (fun (A : ℕ → ExtPubKey (ZMod 7) Bool → Bool →
             ProbOracleComp (fun _ : HardQuery 7 Bool Bool => TweakOut 7 Bool) (ZMod 7)) m =>
@@ -285,9 +346,9 @@ example :
           (fun _ _ => (1 / 2 : ℝ≥0)) := by
   have hinj : Function.Injective fun s : ZMod 7 => s • (1 : ZMod 7) := fun _ _ h => by simpa using h
   exact ⟨isQueryBounded_dlogHardAdv 1 _ _,
-    succProbability_hardenedPredict_dlogHardAdv_eq_one 1 hinj _ false,
-    not_hardenedPredict_queryBounded_succWithin_of_lt_one 0 _ false (n := 0) (Q := 1) le_rfl
-      (by norm_num)⟩
+    (succProbability_hardenedPredict_dlogHardAdv_eq 1 hinj (by decide) false).trans (by norm_num),
+    not_hardenedPredict_queryBounded_succWithin_of_lt_noncanceling 0 (by decide) false
+      (n := 0) (Q := 1) le_rfl (by norm_num)⟩
 
 -- Concrete `PrimeFieldGroups.primeFields` halting runtime compilation for a concrete distinguisher
 -- and non-trivial (`7 / 16 < 1`) multi-child bound at `n = 8` via `List.zipWith xor`.
@@ -352,16 +413,16 @@ example (A : Crypto.Distinguisher) :
   rw [hord, h1, h4] at hAdv
   exact hAdv.trans_eq (by norm_num)
 
--- Concrete `PrimeFieldGroups.primeFields` zero-chain-code (`15 / 16` vs `1 / 2`) break.
+-- Concrete `PrimeFieldGroups.primeFields` zero-chain-code (`75 / 112` vs `1 / 2`) break.
 example :
     let d7 : PrimeFieldGroups.PrimeDesc := ⟨7, by decide⟩
     let desc : ℕ → PrimeFieldGroups.primeFields.Desc := fun _ => d7
-    let zeroFam : List Bool → List Bool → List Bool := fun _ _ => List.replicate 8 false
+    let zeroFam : List Bool → List Bool → List Bool := fun _ _ => true :: List.replicate 7 false
     Crypto.Game.advantage
         (Crypto.distinguishingGame (hdRealChildren PrimeFieldGroups.primeFields desc hdTest3
           hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 0) (hdZeroChainCodeDist 0))
         (Crypto.distinguishingGame (hdIdealChildren PrimeFieldGroups.primeFields desc hdTest4
-          (fun _ => 1) 0) (hdZeroChainCodeDist 0)) = 15 / 16 ∧
+          (fun _ => 1) 0) (hdZeroChainCodeDist 0)) = 75 / 112 ∧
       (∃ B : ControlTime.ControlProfile, PolynomiallyBounded B.profile ∧
         ¬ Crypto.Game.IndistinguishableWithin
             (fun A m => Crypto.distinguishingGame (hdRealChildren PrimeFieldGroups.primeFields desc
@@ -378,25 +439,31 @@ example :
       List.drop 4 (zeroFam key query) = List.replicate 4 false := by
     intro _ _ _ _
     simp [zeroFam]
+  have hval :
+      (1 : ℝ≥0) - ((2 + ((PrimeFieldGroups.primeFields.order (desc 0) - 2 : ℕ) : ℝ≥0) *
+        ((2 : ℝ≥0) ^ hdTest4 0)⁻¹) / PrimeFieldGroups.primeFields.order (desc 0)) ^ (1 : ℕ) =
+      75 / 112 := by
+    rw [show PrimeFieldGroups.primeFields.order (desc 0) = 7 from rfl,
+      show hdTest4 0 = 4 from rfl]
+    refine NNReal.coe_injective ?_
+    rw [NNReal.coe_sub (by
+      rw [← NNReal.coe_le_coe]
+      push_cast
+      norm_num)]
+    push_cast
+    norm_num
   obtain ⟨B, hB, hnot⟩ := not_hdRealChildren_controlWithin_zeroChainCode
   exact ⟨(advantage_hdZeroChainCodeDist_eq PrimeFieldGroups.primeFields desc hdTest3
-      hdTest4 hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 0 le_rfl
-      (hzero 0)).trans
-      (by
-        rw [show hdTest4 0 = 4 from rfl]
-        refine NNReal.coe_injective ?_
-        rw [NNReal.coe_sub (inv_le_one_of_one_le₀ (one_le_pow₀ one_le_two))]
-        push_cast
-        norm_num),
+      hdTest4 hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 0 (hzero 0)).trans hval,
     ⟨B, hB, hnot PrimeFieldGroups.primeFields desc hdTest3 hdTest4 hdTest4
-      (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 le_rfl (hzero 0) (by
-        rw [show hdTest4 0 = 4 from rfl, lt_tsub_iff_right]
-        norm_num)⟩,
+      (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 (n := 0) (hzero 0)
+      (lt_of_lt_of_eq (by norm_num) hval.symm)⟩,
     not_hdRealChildren_indistinguishable_zeroChainCode PrimeFieldGroups.primeFields desc
       hdTest3 hdTest4 hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1
-      (Filter.Eventually.frequently (.of_forall fun n => ⟨le_rfl, by simp [hdTest4], hzero n⟩))⟩
+      (Filter.Eventually.frequently (.of_forall fun n =>
+        ⟨le_rfl, by simp [hdTest4], by decide, hzero n⟩))⟩
 
--- Concrete `PrimeFieldGroups.primeFields` `tweakLen = 0` (`6 / 7` vs `0`) break.
+-- Concrete `PrimeFieldGroups.primeFields` `tweakLen = 0` (`5 / 7` vs `1 / 2`) break.
 example :
     let d7 : PrimeFieldGroups.PrimeDesc := ⟨7, by decide⟩
     let desc : ℕ → PrimeFieldGroups.primeFields.Desc := fun _ => d7
@@ -405,39 +472,84 @@ example :
         (Crypto.distinguishingGame (hdRealChildren PrimeFieldGroups.primeFields desc hdTest3
           (fun _ => 0) (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 0) (hdTweakLenZeroDist 0))
         (Crypto.distinguishingGame (hdIdealChildren PrimeFieldGroups.primeFields desc hdTest4
-          (fun _ => 1) 0) (hdTweakLenZeroDist 0)) = 6 / 7 ∧
+          (fun _ => 1) 0) (hdTweakLenZeroDist 0)) = 5 / 7 ∧
       (∃ B : ControlTime.ControlProfile, PolynomiallyBounded B.profile ∧
         ¬ Crypto.Game.IndistinguishableWithin
             (fun A m => Crypto.distinguishingGame (hdRealChildren PrimeFieldGroups.primeFields desc
               hdTest3 (fun _ => 0) (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 m) (A m))
             (fun A m => Crypto.distinguishingGame (hdIdealChildren PrimeFieldGroups.primeFields desc
               hdTest4 (fun _ => 1) m) (A m))
-            Crypto.WithinDistinguisherControl (fun _ _ => 0)) ∧
+            Crypto.WithinDistinguisherControl (fun _ _ => 1 / 2)) ∧
       ¬ Crypto.ComputationallyIndistinguishable
           (hdRealChildren PrimeFieldGroups.primeFields desc hdTest3 (fun _ => 0) (fun _ => 1)
             (fun _ => 1) zeroFam hdTestIdx1)
           (hdIdealChildren PrimeFieldGroups.primeFields desc hdTest4 (fun _ => 1)) := by
   intro d7 desc zeroFam
+  have hval :
+      (1 : ℝ≥0) - (2 / (PrimeFieldGroups.primeFields.order (desc 0) : ℝ≥0)) ^ (1 : ℕ) =
+      5 / 7 := by
+    rw [show PrimeFieldGroups.primeFields.order (desc 0) = 7 from rfl]
+    refine NNReal.coe_injective ?_
+    rw [NNReal.coe_sub (by
+      rw [← NNReal.coe_le_coe]
+      push_cast
+      norm_num)]
+    push_cast
+    norm_num
   obtain ⟨B, hB, hnot⟩ := not_hdRealChildren_controlWithin_tweakLenZero
   exact ⟨(advantage_hdTweakLenZeroDist_eq PrimeFieldGroups.primeFields desc hdTest3
-      (fun _ => 0) hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 0 rfl le_rfl).trans
-      (by
-        dsimp only [desc]
-        rw [show (d7 : ℕ) = 7 from rfl]
-        refine NNReal.coe_injective ?_
-        rw [NNReal.coe_sub (by
-          rw [← NNReal.coe_le_coe]
-          push_cast
-          norm_num)]
-        push_cast
-        norm_num),
+      (fun _ => 0) hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 0 rfl).trans hval,
     ⟨B, hB, hnot PrimeFieldGroups.primeFields desc hdTest3 (fun _ => 0) hdTest4
-      (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 (n := 0) rfl le_rfl (by
-        dsimp only [desc]
-        rw [show (d7 : ℕ) = 7 from rfl, lt_tsub_iff_right]
-        norm_num)⟩,
+      (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1 (n := 0) rfl
+      (lt_of_lt_of_eq (by norm_num) hval.symm)⟩,
     not_hdRealChildren_indistinguishable_tweakLenZero PrimeFieldGroups.primeFields desc
       hdTest3 (fun _ => 0) hdTest4 (fun _ => 1) (fun _ => 1) zeroFam hdTestIdx1
-      (Filter.Eventually.frequently (.of_forall fun _ => ⟨rfl, le_rfl⟩))⟩
+      (Filter.Eventually.frequently (.of_forall fun _ => ⟨rfl, le_rfl, by decide⟩))⟩
+
+/-- General regression suite for BIP-32 nonzero derivation invariants, watch-only zero-key
+recovery rejection, mixed-path commutation, and `hdRealChildren`/`hdIdealChildren` non-zero and
+non-colliding support invariants. -/
+theorem bip32_nonzero_derivation_and_ensemble_support_invariants
+    (F : Crypto.PrimeOrderGroupFamily) (desc : ℕ → F.Desc)
+    (bound tweakLen ccLen idxLen ℓ : ℕ → ℕ) (family : List Bool → List Bool → List Bool)
+    (indices : ∀ n, Fin (ℓ n) ↪ BitString (idxLen n)) (n : ℕ) :
+    let d := desc n
+    let g := F.generator d
+    (∀ (H : F.Carrier d → List Bool → ℕ → TweakOut (F.order d) (List Bool))
+        (xpub : ExtPubKey (F.Carrier d) (List Bool)) (path : List ℕ)
+        (leaf : ExtPubKey (F.Carrier d) (List Bool)),
+      derivePubPath g H xpub path = some leaf →
+        xpub.pk ≠ 0 ∧ leaf.pk ≠ 0 ∧ recoverParentXprv H xpub 0 0 = none ∧
+          recoverRootXprv g H xpub path 0 = none) ∧
+    (∀ (pubH : F.Carrier d → List Bool → ℕ → TweakOut (F.order d) (List Bool))
+        (hardH : ZMod (F.order d) → List Bool → ℕ → TweakOut (F.order d) (List Bool))
+        (rootXprv : ExtPrivKey (F.order d) (List Bool))
+        (prefixHops : List (KeyHop ℕ)) (suffixNorms : List ℕ)
+        (leaf : ExtPrivKey (F.order d) (List Bool)),
+      deriveMixedPath g pubH hardH rootXprv (prefixHops ++ suffixNorms.map KeyHop.normal) =
+          some leaf →
+        ∃ midXprv, deriveMixedPath g pubH hardH rootXprv prefixHops = some midXprv ∧
+          recoverRootXprv g pubH (toExtPubKey g midXprv) suffixNorms leaf.sk = some midXprv) ∧
+    (∀ w ∈ (hdRealChildren F desc bound tweakLen idxLen ℓ family indices n).support,
+      ∃ s : HDMultiChildSample, w = encHDMultiChildSample s ∧
+        s.parentPk ≠ F.encode d 0 ∧
+        ∀ ch ∈ s.children, ch.pkWord ≠ F.encode d 0 ∧ ch.pkWord ≠ s.parentPk) ∧
+    (∀ w ∈ (hdIdealChildren F desc ccLen ℓ n).support,
+      ∃ s : HDMultiChildSample, w = encHDMultiChildSample s ∧
+        s.parentPk ≠ F.encode d 0 ∧
+        ∀ ch ∈ s.children, ch.pkWord ≠ F.encode d 0 ∧ ch.pkWord ≠ s.parentPk) := by
+  intro d g
+  refine ⟨fun H xpub path leaf hpub => ?_,
+    fun pubH hardH rootXprv prefixHops suffixNorms leaf hmix =>
+      recoverSuffixXprv_deriveMixedPath (F.smul_generator_injective d) pubH hardH rootXprv
+        prefixHops suffixNorms hmix,
+    fun w hw => ?_, fun w hw => ?_⟩
+  · obtain ⟨h0, h1⟩ := pk_ne_zero_of_derivePubPath_eq_some hpub
+    exact ⟨h0, h1, recoverParentXprv_zero H xpub 0, recoverRootXprv_zero g H xpub path⟩
+  · obtain ⟨s, rfl, -, hp0, hch⟩ :=
+      mem_support_hdRealChildren F desc bound tweakLen idxLen ℓ family indices n hw
+    exact ⟨s, rfl, hp0, hch⟩
+  · obtain ⟨s, rfl, -, hp0, hch⟩ := mem_support_hdIdealChildren F desc ccLen ℓ n hw
+    exact ⟨s, rfl, hp0, hch⟩
 
 end CslibFrontierTests.Crypto.HDWallet

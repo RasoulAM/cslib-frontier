@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Protocols.Hash.HashThenPRFWord
 public import CslibFrontier.Crypto.Protocols.Hash.SequenceHash
 public import CslibFrontier.Crypto.Protocols.Hash.SequenceHashPolyTime
 import CslibFrontier.Crypto.Game.Order
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Tactic.OptionMatch
@@ -407,57 +408,45 @@ theorem sequenceMACOuterBody_length_and_prefix {H : HashSpec}
     (h : sequenceMACOuterBody H keyInner q = some body) :
     body.length = outerBodyLen H.blockSize H.digestLen ∧
       body.take 24 = seqMACOuterPrefix := by
-  have hnotlt : ¬ keyInner.length < 32 := fun hlt => by simp [sequenceMACOuterBody, hlt] at h
-  simp only [sequenceMACOuterBody, hnotlt, ↓reduceIte, outerBody, headerO, Bind.bind, Option.bind,
-    Pure.pure] at h
-  have hf1 : i2osp 16 FunctionIndicator.seqMAC.code = some (List.replicate 15 0x00 ++ [0x01]) := by
-    decide
-  rw [hf1] at h
-  cases hs : i2osp 16 q.custom.length with
-  | none => simp [hs] at h
-  | some sBytes =>
-    cases hk : i2osp 16 keyInner.length with
-    | none => simp [hs, hk] at h
-    | some kBytes =>
-      cases hn : i2osp 16 q.items.length with
-      | none => simp [hs, hk, hn] at h
-      | some nBytes =>
-        cases hl : i2osp 16 H.digestLen with
-        | none => simp [hs, hk, hn, hl] at h
-        | some lBytes =>
-          cases hi : innerInput H keyInner .seqMAC q.items with
-          | none => simp [hs, hk, hn, hl, hi] at h
-          | some inn =>
-            simp only [hs, hk, hn, hl, hi, Option.some.injEq] at h
-            subst h
-            let raw := headerOPrefix ++ (List.replicate 15 0x00 ++ [0x01]) ++ sBytes ++ kBytes
-            have hrawLen : raw.length = 56 := by
-              simp only [raw, headerOPrefix, List.length_append, List.length_cons, List.length_nil,
-                List.length_replicate, i2osp_length hs, i2osp_length hk]
-            have hhdrLen : (pad H.blockSize raw).length =
-                (pad H.blockSize (List.replicate 56 0)).length :=
-              pad_length_eq_of_length_eq (by simp [hrawLen])
-            have hderLen : (deriveBlock H.hash H.blockSize 0x00 q.custom).length = H.blockSize :=
-              deriveBlock_length 0x00 q.custom fun _ => (hHlen _).le.trans hLb
-            have hpad56 : 56 ≤ (pad H.blockSize raw).length := by
-              have := congrArg List.length (take_pad H.blockSize raw)
-              simp only [List.length_take, hrawLen] at this
-              omega
-            refine ⟨?_, ?_⟩
-            · simp only [outerBodyLen, List.length_append, hhdrLen, hderLen, i2osp_length hn,
-                i2osp_length hl, hHlen, raw]
-            · have h24 : (pad H.blockSize raw).take 24 = seqMACOuterPrefix := by
-                have hcomp : ((pad H.blockSize raw).take raw.length).take 24 =
-                    (pad H.blockSize raw).take 24 := by rw [List.take_take, hrawLen]; rfl
-                rw [← hcomp, take_pad]
-                have hpreLen : seqMACOuterPrefix.length = 24 := by decide
-                have hrawEq : raw = seqMACOuterPrefix ++ (sBytes ++ kBytes) := by
-                  simp only [raw, seqMACOuterPrefix, List.append_assoc]
-                rw [hrawEq, List.take_append_of_le_length (by omega), ← hpreLen, List.take_length]
-              simpa only [raw, List.append_assoc] using
-                (List.take_append_of_le_length (l₁ := pad H.blockSize raw)
-                  (l₂ := deriveBlock H.hash H.blockSize 0x00 q.custom ++
-                    (nBytes ++ (lBytes ++ H.hash inn))) (by omega)).trans h24
+  unfold sequenceMACOuterBody at h
+  split_ifs at h
+  simp only [outerBody, headerO, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    i2osp_eq_some_iff, Option.some.injEq, and_assoc, exists_and_left, exists_eq_left,
+    exists_eq_left'] at h
+  rcases h with ⟨_, _, _, _, _, inn, _, rfl⟩
+  have hf1 : (natToFixedBytesBE 16 FunctionIndicator.seqMAC.code).toList =
+      List.replicate 15 0x00 ++ [0x01] := by decide
+  rw [hf1]
+  let raw := headerOPrefix ++ (List.replicate 15 0x00 ++ [0x01]) ++
+    (natToFixedBytesBE 16 q.custom.length).toList ++
+    (natToFixedBytesBE 16 keyInner.length).toList
+  have hrawLen : raw.length = 56 := by
+    simp only [raw, headerOPrefix, List.length_append, List.length_cons, List.length_nil,
+      List.length_replicate, FixedBytes.length_toList]
+  have hhdrLen : (pad H.blockSize raw).length = (pad H.blockSize (List.replicate 56 0)).length :=
+    pad_length_eq_of_length_eq (by simp [hrawLen])
+  have hderLen : (deriveBlock H.hash H.blockSize 0x00 q.custom).length = H.blockSize :=
+    deriveBlock_length 0x00 q.custom fun _ => (hHlen _).le.trans hLb
+  have hpad56 : 56 ≤ (pad H.blockSize raw).length := by
+    have := congrArg List.length (take_pad H.blockSize raw)
+    simp only [List.length_take, hrawLen] at this
+    omega
+  refine ⟨?_, ?_⟩
+  · simp only [outerBodyLen, List.length_append, hhdrLen, hderLen, FixedBytes.length_toList,
+      hHlen, raw]
+  · have h24 : (pad H.blockSize raw).take 24 = seqMACOuterPrefix := by
+      rw [show (24 : ℕ) = min 24 raw.length by omega, ← List.take_take, take_pad]
+      have hpreLen : seqMACOuterPrefix.length = 24 := by decide
+      have hrawEq : raw = seqMACOuterPrefix ++
+          ((natToFixedBytesBE 16 q.custom.length).toList ++
+            (natToFixedBytesBE 16 keyInner.length).toList) := by
+        simp only [raw, seqMACOuterPrefix, List.append_assoc]
+      rw [hrawEq, List.take_append_of_le_length (by omega), ← hpreLen, List.take_length]
+    simpa only [raw, List.append_assoc] using
+      (List.take_append_of_le_length (l₁ := pad H.blockSize raw)
+        (l₂ := deriveBlock H.hash H.blockSize 0x00 q.custom ++
+          ((natToFixedBytesBE 16 q.items.length).toList ++
+            ((natToFixedBytesBE 16 H.digestLen).toList ++ H.hash inn))) (by omega)).trans h24
 
 section SequenceMACGames
 

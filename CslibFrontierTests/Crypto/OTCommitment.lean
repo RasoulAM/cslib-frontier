@@ -10,12 +10,12 @@ module
 import CslibFrontier.Crypto.Protocols.MPC.OTCommitment
 import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.PolyTime
 import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.World
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBitOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.LinearSolve
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.ProtocolWord.PPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.Realize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.SimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.SimWord.PPT
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.BitOTWordRealize
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.RealizePPT
@@ -51,6 +51,13 @@ Concrete boundary, sharpness, and counterexample witnesses for:
    wire encoding pin, all certificates and emulation theorems at `cap`, both witnesses on a two-call
    environment for every corruption set, explicit numeric and zero errors, and a negative
    distinguishing witness in the direction from committer `1` to verifier `0`.
+10. Computational emulation of `fMultiHComWord` over bit OT by `multiHComWordProtocolOfBitOT`:
+    concrete wire-encoding pin (`n = 3`), `n = 1` round-trip and `n = 0` empty-port boundary,
+    strict-PPT certificates (`protocol`, `sim`, `compSim`) and emulation theorems at `n = 1, 2, 3`,
+    dummy and admissible witnesses on an interactive two-call environment across `∅`, `{0}`, `{1}`,
+    `{0, 1}`, and `Finset.univ`, explicit numeric and crossing-pair sharpness bounds plus exact
+    zero-error equalities, polynomial `RuntimeBudget` schedule and zero-state rejection, and a
+    negative distinguishing witness at `n = 3`.
 -/
 
 set_option linter.privateModule false
@@ -893,5 +900,276 @@ example (S : ExecAdversary 2 HComInput HComOutput HCom2Backdoor (Option HComOutp
   simp [Game.succProbability]
 
 end HCom2BitOTWordRealize
+
+/-! ### 10. `n`-party `fMultiHComWord` over bit OT (`MultiHComWordOfBitOT`) -/
+
+section MultiHComWordOfBitOT
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.HCom Turing.MultiTapeTM
+open scoped NNReal
+
+/-- Interactive two-call environment for `multiHComWordProtocolOfBitOT n cap`: `sender` commits to
+the first auxiliary-input bit in slot `0`, then `recv` polls `sender`'s slot `0` and XORs receipt
+presence with that bit. -/
+private def multiCommitPollEnv (n : ℕ) (sender recv : Fin n) :
+    Environment n (MultiHComInput n) (MultiHComOutput n)
+      (MultiHComOfBitOTRealQ n) (MultiHComOfBitOTRealR n) :=
+  fun _ z =>
+    ProbOracleComp.query (Sum.inl (sender, .commit 0 (z.headD false))) >>= fun _ =>
+      (fun o : Option (MultiHComOutput n) => o.isSome ^^ z.headD false) <$>
+        ProbOracleComp.query (Sum.inl (recv, .queryCommit sender 0))
+
+private theorem multiCommitPollEnv_isPPT (n : ℕ) [NeZero n] (sender recv : Fin n) :
+    (multiCommitPollEnv n sender recv).IsPPT
+      (multiHComPartyPort n) (multiHComOfBitOTRealNetPort n) := by
+  let iE := WordInterface.exec (multiHComPartyPort n) (multiHComOfBitOTRealNetPort n)
+  have hq := iE.isOraclePPTOn_lowerWith_query (input := encProd encEnvParam encBits)
+    (query := fun _ => .inl (recv, .queryCommit sender 0)) (limit := fun p => p.1.replyBound)
+    (.const (encOut := encFinite iE.Channel) (.inl ())) (.const _) (by realize_ppt)
+  have hpoll := (hq.map_with (f := fun p w => w.headD false ^^ p.1.aux.headD false)
+    (by realize_ppt)).of_eq
+      (g := fun p => ProbOracleComp.lowerWith iE p.1.replyBound
+        ((fun o : Option (MultiHComOutput n) => o.isSome ^^ p.1.aux.headD false) <$>
+          ProbOracleComp.query (Sum.inl (recv, .queryCommit sender 0)))) fun _ => by
+    rw [ProbOracleComp.lowerWith_map, Functor.map_map]
+    refine congrArg (· <$> _) (funext fun o => ?_)
+    cases o <;> rfl
+  have hreq : ComputableInPolyTime
+      (fun e : EnvParam => iE.request (.inl (sender, .commit 0 (e.aux.headD false))))
+      encEnvParam encBits :=
+    (ComputableInPolyTime.of_finite fun b : Bool =>
+      iE.request (.inl (sender, .commit 0 b))).comp
+      (by realize_ppt : ComputableInPolyTime (fun e : EnvParam => e.aux.headD false)
+        encEnvParam encBool)
+  exact iE.isOraclePPTOn_lowerWith_queryBind (lim := fun e : EnvParam => e.replyBound)
+    (k := fun e _ => (fun o : Option (MultiHComOutput n) => o.isSome ^^ e.aux.headD false) <$>
+      ProbOracleComp.query (Sum.inl (recv, .queryCommit sender 0)))
+    (.const (encOut := encFinite iE.Channel) (.inl ())) hreq (by realize_ppt) hpoll
+
+-- Concrete wire-encoding pin at `n = 3` (pair `1`, inner session `1`), `n = 1` (`pairCount 1 = 0`)
+-- outer-query round-trip, and `n = 0` absence of any total composed network word port.
+example :
+    (multiHComOfBitOTRealNetPort 3).query
+        (.inr (.sub ⟨1, by decide⟩ (.inr (.sub 1 (.inr (.outer .startCommitterSetup)))))) =
+      [true, true, true, true, false, true, true, true, false, true, false, false] ∧
+      (multiHComOfBitOTRealNetPort 1).queryDecoder.decode
+        ((multiHComOfBitOTRealNetPort 1).query (.inr (.outer (.abort 0)))) =
+        .inr (.outer (.abort 0)) ∧
+      ∀ R : Type, IsEmpty (WordPort (MultiHComOfBitOTCompNetQ 0) R) := by
+  refine ⟨by decide +kernel, Decoder.decode_enc _ _, fun _ => ⟨fun p => ?_⟩⟩
+  rcases p.queryDecoder.decode [] with nq | ⟨e, _⟩
+  · cases nq with
+    | commitData s _ | deliverCommit s _ _ | execOpen s _ | deliverOpen s _ _ | abort s =>
+      exact s.elim0
+    | commitMask ck | sampleChallenge ck _ | respondCheck ck _ => exact ck.sender.elim0
+    | ackMask vk | verifyCheck vk => exact vk.verifier.elim0
+  · exact Fin.elim0 e
+
+/-- Shared bundle of strict-PPT certificates, negligibility, concrete emulation, and both asymptotic
+`EmulatesOn` results at `cap κ = 2 * κ + 3` for a fixed `n ≥ 1`. -/
+private theorem multiHComOfBitOT_bundle (n : ℕ) [NeZero n] {Q R : Type}
+    (control : WordPort Q R) :
+    let D := dummyAdversary n (MultiHComOfBitOTRealQ n) (MultiHComOfBitOTRealR n)
+    (multiHComWordProtocolOfBitOT n cap).IsPPT
+        (multiHComPartyPort n) (multiHComOfBitOTCompNetPort n) ∧
+      (multiHComSimWordOfBitOT n cap).IsPPT
+        (multiHComIdealNetPort n) (multiHComOfBitOTRealNetPort n) ∧
+      (compSim (multiHComSimWordOfBitOT n cap) D).IsPPT
+        (multiHComIdealNetPort n) (multiHComOfBitOTRealNetPort n) ∧
+      Negligible (multiHComWordOfBitOTErr n cap) ∧
+      Computational.ConcreteEmulates (multiHComWordOfBitOTRuntimeSource n control)
+        (multiHComRuntimeTarget n control) (multiHComWordProtocolOfBitOT n cap)
+        (fMultiHComWord n cap).toProtocol (fun _ b => b)
+        (fun κ _ => multiHComWordOfBitOTErr n cap κ) ∧
+      Computational.EmulatesOn (multiHComPartyPort n) control
+        (multiHComWordOfBitOTSource n control) (multiHComTarget n Q R)
+        (multiHComWordProtocolOfBitOT n cap) (fMultiHComWord n cap).toProtocol ∧
+      Computational.EmulatesOn (multiHComPartyPort n) control
+        (multiHComWordOfBitOTSource n control) (multiHComTarget n Q R)
+        (multiHComWordProtocolOfBitOT n cap) (fMultiHCom n cap).toProtocol :=
+  ⟨multiHComWordProtocolOfBitOT_isPPT n computable_cap,
+    multiHComSimWordOfBitOT_isPPT n computable_cap,
+    isPPT_compSim_multiHComSimWordOfBitOT n computable_cap
+      (multiHComWordOfBitOTSource_eligible_dummy n).2,
+    negligible_multiHComWordOfBitOTErr n computable_cap.polynomiallyBounded,
+    multiHComWordOfBitOT_concreteEmulates_of_implicitBroadcast n computable_cap control,
+    multiHComWordOfBitOT_emulatesOn_word_admissible_of_implicitBroadcast
+      n computable_cap control,
+    multiHComWordOfBitOT_emulatesOn_admissible_of_implicitBroadcast n computable_cap control⟩
+
+-- Instantiate strict-PPT certificates, `ConcreteEmulates`, and both `EmulatesOn` at `n = 1, 2, 3`.
+example {Q R : Type} (control : WordPort Q R) :=
+  And.intro (multiHComOfBitOT_bundle 1 control)
+    (And.intro (multiHComOfBitOT_bundle 2 control)
+      (multiHComOfBitOT_bundle 3 control))
+
+/-- Dummy and admissible witnesses instantiated on `multiCommitPollEnv n sender recv` at `C`. -/
+private theorem multiHComOfBitOT_close (n : ℕ) [NeZero n] (sender recv : Fin n)
+    (C : Finset (Fin n)) :
+    let D := dummyAdversary n (MultiHComOfBitOTRealQ n) (MultiHComOfBitOTRealR n)
+    let Z := multiCommitPollEnv n sender recv
+    Computational.Close (exec (multiHComWordProtocolOfBitOT n cap) D C Z)
+        (exec (fMultiHComWord n cap).toProtocol (multiHComSimWordOfBitOT n cap) C Z) ∧
+      Computational.Close (exec (multiHComWordProtocolOfBitOT n cap) D C Z)
+        (exec (fMultiHComWord n cap).toProtocol
+          (compSim (multiHComSimWordOfBitOT n cap) D) C Z) :=
+  let hZ := multiCommitPollEnv_isPPT n sender recv
+  ⟨(multiHComWordOfBitOT_dummyWitness_of_implicitBroadcast n computable_cap).close
+      C _ ⟨hZ, trivial⟩,
+    (multiHComWordOfBitOT_admissibleWitness_of_implicitBroadcast n computable_cap
+      (multiHComOfBitOTRealNetPort n) (multiHComWordOfBitOTSource_eligible_dummy n)).close
+      C _ ⟨hZ, trivial⟩⟩
+
+-- Dummy and admissible witnesses across empty, partial (`{0}`, `{1}`, `{0, 1}`), and full
+-- corruption sets at `n = 2` and `n = 3`.
+example :
+    (∀ C ∈ ({∅, {0}, {1}, Finset.univ} : Finset (Finset (Fin 2))),
+      let D := dummyAdversary 2 (MultiHComOfBitOTRealQ 2) (MultiHComOfBitOTRealR 2)
+      let Z := multiCommitPollEnv 2 1 0
+      Computational.Close (exec (multiHComWordProtocolOfBitOT 2 cap) D C Z)
+          (exec (fMultiHComWord 2 cap).toProtocol (multiHComSimWordOfBitOT 2 cap) C Z) ∧
+        Computational.Close (exec (multiHComWordProtocolOfBitOT 2 cap) D C Z)
+          (exec (fMultiHComWord 2 cap).toProtocol
+            (compSim (multiHComSimWordOfBitOT 2 cap) D) C Z)) ∧
+    (∀ C ∈ ({∅, {0}, {1}, {0, 1}, Finset.univ} : Finset (Finset (Fin 3))),
+      let D := dummyAdversary 3 (MultiHComOfBitOTRealQ 3) (MultiHComOfBitOTRealR 3)
+      let Z := multiCommitPollEnv 3 1 2
+      Computational.Close (exec (multiHComWordProtocolOfBitOT 3 cap) D C Z)
+          (exec (fMultiHComWord 3 cap).toProtocol (multiHComSimWordOfBitOT 3 cap) C Z) ∧
+        Computational.Close (exec (multiHComWordProtocolOfBitOT 3 cap) D C Z)
+          (exec (fMultiHComWord 3 cap).toProtocol
+            (compSim (multiHComSimWordOfBitOT 3 cap) D) C Z)) :=
+  ⟨fun C _ => multiHComOfBitOT_close 2 1 0 C, fun C _ => multiHComOfBitOT_close 3 1 2 C⟩
+
+-- Explicit numeric error bounds at `κ = 10` (`cap 10 = 23`): `n = 2` has `multiHComErr = 0` and
+-- advantage `< 1/16`; `n = 3, C = {0}` has 2 crossing pairs and advantage `< 1/8`, strictly below
+-- the global bound `multiHComWordOfBitOTErr 3 cap 10` (`> 1/8` and `< 1/4`); and `C = ∅`,
+-- `C = Finset.univ`, `n = 1`, and `n = 0` give exact zero-error `PMF` equality.
+example {Q R : Type}
+    (A₂ : ExecAdversary 2 (MultiHComInput 2) (MultiHComOutput 2)
+      (MultiHComOfBitOTCompNetQ 2) MultiHComOfBitOTCompNetR Q R)
+    (A₃ : ExecAdversary 3 (MultiHComInput 3) (MultiHComOutput 3)
+      (MultiHComOfBitOTCompNetQ 3) MultiHComOfBitOTCompNetR Q R)
+    (Z₂ : Environment 2 (MultiHComInput 2) (MultiHComOutput 2) Q R)
+    (Z₃ : Environment 3 (MultiHComInput 3) (MultiHComOutput 3) Q R)
+    (Z₀ : Environment 0 (MultiHComInput 0) (MultiHComOutput 0)
+      (MultiHComOfBitOTRealQ 0) (MultiHComOfBitOTRealR 0))
+    (Z₁ : Environment 1 (MultiHComInput 1) (MultiHComOutput 1)
+      (MultiHComOfBitOTRealQ 1) (MultiHComOfBitOTRealR 1))
+    (C₁ : Finset (Fin 1)) (κ : ℕ) (z : List Bool) :
+    advantage (multiHComWordProtocolOfBitOT 2 cap) (fMultiHComWord 2 cap).toProtocol A₂
+        (compSim (multiHComSimWordOfBitOT 2 cap) A₂) {0} Z₂ 10 z < (16 : ℝ≥0)⁻¹ ∧
+      advantage (multiHComWordProtocolOfBitOT 3 cap) (fMultiHComWord 3 cap).toProtocol A₃
+        (compSim (multiHComSimWordOfBitOT 3 cap) A₃) {0} Z₃ 10 z < (8 : ℝ≥0)⁻¹ ∧
+      (8 : ℝ≥0)⁻¹ < multiHComWordOfBitOTErr 3 cap 10 ∧
+      multiHComWordOfBitOTErr 3 cap 10 < (4 : ℝ≥0)⁻¹ ∧
+      (∀ C ∈ ({∅, Finset.univ} : Finset (Finset (Fin 2))),
+        (exec (multiHComWordProtocolOfBitOT 2 cap) (dummyAdversary 2 _ _) C
+          (multiCommitPollEnv 2 1 0) κ z).eval =
+        (exec (fMultiHComWord 2 cap).toProtocol (multiHComSimWordOfBitOT 2 cap) C
+          (multiCommitPollEnv 2 1 0) κ z).eval) ∧
+      (∀ C ∈ ({∅, Finset.univ} : Finset (Finset (Fin 3))),
+        (exec (multiHComWordProtocolOfBitOT 3 cap) (dummyAdversary 3 _ _) C
+          (multiCommitPollEnv 3 1 2) κ z).eval =
+        (exec (fMultiHComWord 3 cap).toProtocol (multiHComSimWordOfBitOT 3 cap) C
+          (multiCommitPollEnv 3 1 2) κ z).eval) ∧
+      (exec (multiHComWordProtocolOfBitOT 1 cap) (dummyAdversary 1 _ _) C₁ Z₁ κ z).eval =
+        (exec (fMultiHComWord 1 cap).toProtocol (multiHComSimWordOfBitOT 1 cap) C₁ Z₁ κ z).eval ∧
+      (exec (multiHComWordProtocolOfBitOT 0 cap) (dummyAdversary 0 _ _) ∅ Z₀ κ z).eval =
+        (exec (fMultiHComWord 0 cap).toProtocol (multiHComSimWordOfBitOT 0 cap) ∅ Z₀ κ z).eval := by
+  have hpc3 : pairCount 3 = 3 := by decide
+  have hcard3 : (Finset.univ \ ({0} : Finset (Fin 3))).card = 2 := by decide
+  refine ⟨?_, ?_, ?_, ?_,
+    fun _ hC => eval_exec_multiHComWordOfBitOT_dummy_eq cap (by decide +revert) _ κ z,
+    fun _ hC => eval_exec_multiHComWordOfBitOT_dummy_eq cap (by decide +revert) _ κ z,
+    eval_exec_multiHComWordOfBitOT_dummy_eq cap (fun i j => by rw [Subsingleton.elim i j]) Z₁ κ z,
+    eval_exec_multiHComWordOfBitOT_dummy_eq cap (fun i => i.elim0) Z₀ κ z⟩
+  · refine (advantage_multiHComWordOfBitOT_compSim_le cap A₂ {0} Z₂ 10 z).trans_lt ?_
+    rw [multiHComErr_of_le_two (by decide)]
+    norm_num
+  · refine (advantage_multiHComWordOfBitOT_compSim_le cap A₃ {0} Z₃ 10 z).trans_lt ?_
+    simp only [multiHComErr, hcard3, Finset.card_singleton, cap]
+    norm_num
+  · simp only [multiHComWordOfBitOTErr, hpc3, cap]
+    norm_num
+  · simp only [multiHComWordOfBitOTErr, hpc3, cap]
+    norm_num
+
+/-- Polynomial `RuntimeBudget` schedule witness (scaling sampler `encUnary κ`) and zero-state
+`RuntimeBudget` rejection for `multiHComWordOfBitOTRuntimeSource`. -/
+private theorem multiHComOfBitOT_runtime_check (n : ℕ) [NeZero n] (sender recv : Fin n)
+    (C : Finset (Fin n)) (κ₀ : ℕ) :
+    let D := dummyAdversary n (MultiHComOfBitOTRealQ n) (MultiHComOfBitOTRealR n)
+    let Z := multiCommitPollEnv n sender recv
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    let rSrc := multiHComWordOfBitOTRuntimeSource n (multiHComOfBitOTRealNetPort n)
+    (∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+      ∀ κ, rSrc.tester κ (budget κ) D C Z draw ∧
+        Game.advantage
+          (Computational.sampled (exec (multiHComWordProtocolOfBitOT n cap) D C Z) draw κ)
+          (Computational.sampled (exec (fMultiHComWord n cap).toProtocol
+            (multiHComSimWordOfBitOT n cap) C Z) draw κ) ≤ multiHComWordOfBitOTErr n cap κ) ∧
+      ¬ rSrc.tester κ₀ ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, 0, 0⟩ D C Z draw := by
+  intro D Z draw rSrc
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.id' (encIn := encUnary)).encoding_comp.isPPTOn
+  obtain ⟨budget, hpoly, _, hrun⟩ := Computational.exists_polyRuntimeSchedule
+    (multiCommitPollEnv_isPPT n sender recv) hdraw (fun _ => 0) (.const 0)
+  have wD := multiHComWordOfBitOT_dummyConcreteWitness_of_implicitBroadcast n computable_cap
+  exact ⟨⟨budget, hpoly, fun κ =>
+      let ht := ⟨trivial, Nat.zero_le _, hrun κ⟩
+      ⟨ht, wD.bound κ (budget κ) C Z draw ht⟩⟩,
+    fun ⟨_, _, hEnv, _⟩ => Computational.not_withinEnvControlTime_zero_states hEnv⟩
+
+example (C₂ : Finset (Fin 2)) (C₃ : Finset (Fin 3)) (κ₀ : ℕ) :=
+  And.intro (multiHComOfBitOT_runtime_check 2 1 0 C₂ κ₀)
+    (multiHComOfBitOT_runtime_check 3 1 2 C₃ κ₀)
+
+-- Negative distinguishing witness at `n = 3`, `C = ∅`: `multiCommitPollEnv 3 1 2` separates a
+-- broken protocol returning an undelivered `some (.committed 1 0)` from `fMultiHComWord 3 cap` with
+-- advantage `1` against every simulator.
+example (S : ExecAdversary 3 (MultiHComInput 3) (MultiHComOutput 3)
+    (MultiHComBackdoor 3) (Option (MultiHComOutput 3))
+    (MultiHComOfBitOTRealQ 3) (MultiHComOfBitOTRealR 3)) :
+    let broken : Protocol 3 (MultiHComInput 3) (MultiHComOutput 3)
+        (MultiHComOfBitOTCompNetQ 3) MultiHComOfBitOTCompNetR :=
+      fun _ _ =>
+        { State := Unit
+          init := pure ()
+          handle := fun
+            | .inl _ => fun _ => pure (some (.committed 1 0), ())
+            | .inr _ => fun _ => pure (.inl .ack, ()) }
+    advantage broken (fMultiHComWord 3 cap).toProtocol (dummyAdversary 3 _ _) S ∅
+      (multiCommitPollEnv 3 1 2) 0 [] = 1 := by
+  intro broken
+  have hreal :
+      exec broken (dummyAdversary 3 _ _) ∅ (multiCommitPollEnv 3 1 2) 0 [] = pure true := by
+    rw [exec_dummyAdversary]
+    rfl
+  let E := execMachine (fMultiHComWord 3 cap).toProtocol S 0 ∅
+  let mkS : (S 0 ∅).State → E.State := fun sS => (sS, MultiHComWordState.init 3)
+  have hideal :
+      (exec (fMultiHComWord 3 cap).toProtocol S ∅ (multiCommitPollEnv 3 1 2) 0 []).eval =
+        PMF.pure false := by
+    rw [exec, Machine.eval_run_eq_bind_closeEval]
+    have hinit : E.init.eval = (S 0 ∅).init.eval.map mkS := by
+      simp [E, mkS, execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+        IdealFunctionality.toProtocol, fMultiHComWord, cap, PMF.map]
+    change E.init.eval.bind (fun s =>
+      (Machine.closeEval (E.runFrom (multiCommitPollEnv 3 1 2 0 []) s)).map Prod.fst) = _
+    rw [hinit, PMF.bind_map]
+    have hstep (sS : (S 0 ∅).State) :
+        (Machine.closeEval (E.runFrom (multiCommitPollEnv 3 1 2 0 []) (mkS sS))).map Prod.fst =
+          PMF.pure false := by
+      let s' : E.State :=
+        (sS, ((MultiHComWordState.init 3).stepInput (1 : Fin 3) (.commit 0 false)).2)
+      have hrun : E.runFrom (multiCommitPollEnv 3 1 2 0 []) (mkS sS) = pure (false, s') := rfl
+      rw [hrun, Machine.closeEval_pure, PMF.pure_map]
+    simp only [Function.comp_def, hstep, PMF.bind_const]
+  rw [advantage, hreal, ProbComp.eval_pure, hideal, Game.advantage_pure_false]
+  simp [Game.succProbability]
+
+end MultiHComWordOfBitOT
 
 end CslibFrontierTests.Crypto.OTCommitment

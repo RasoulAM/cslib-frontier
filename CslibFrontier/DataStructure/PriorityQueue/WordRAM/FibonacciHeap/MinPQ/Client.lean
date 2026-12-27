@@ -419,13 +419,6 @@ theorem RunsClient.liftBind_iff {n_max U V : ℕ} {α : Type*} {w base : ℕ}
   · rintro ⟨_, _, _, _, _, _, _, rfl, rfl, hr, hh, hstep, hdec, hmod, hrest⟩
     exact .liftBind hr hh hstep hdec hmod hrest
 
-private theorem step_program_halt {w : ℕ} (c : Code .exact rMinPQ) (out : Fin rMinPQ)
-    (y : Data rMinPQ) : step w (c.program out) ⟨0 + c.size, y⟩ = .halt (y.regs out) :=
-  step_halt (by
-    simp only [Code.program, Nat.zero_add,
-      List.getElem?_append_right (Code.length_assemble c 0).le,
-      Code.length_assemble, Nat.sub_self, List.getElem?_cons_zero])
-
 private theorem initRegs_bounded {n_max base w : ℕ} (hS : Fits w (base + space n_max))
     {mem₀ : ℕ → ℕ} (hmem : ∀ a, Fits w (mem₀ a)) :
     (⟨initRegs n_max base, mem₀⟩ : Data rMinPQ).Bounded w := by
@@ -494,8 +487,8 @@ private theorem seq_runsClient
     obtain ⟨v, tr, s_fin, z, rest, hrest, hrun_rest, hr_z, hpot_rest⟩ :=
       ih a hr_y (hv_rest s₁ a hstep)
     refine ⟨v, ⟨o, a, s₁⟩ :: tr, s_fin, z, (m + 1) + rest,
-      .liftBind (he_op.runs (pc := 0) (p := opProg) (Program.Contains.self _).append_left)
-        ⟨_, step_program_halt dispatchCode outFlag y⟩ hstep hdec hmod hrest,
+      .liftBind (he_op.runs_program outFlag) ⟨_, dispatchCode.step_program_size outFlag y⟩ hstep
+        hdec hmod hrest,
       .liftBind (D := minPQSpec n_max U V) o k a hv_o hstep hrun_rest, hr_z, ?_⟩
     cases o <;>
       simp only [StateTransitionSpec.Transcript.ops_cons, charge, tEmpty, tGet, tIns, tDec, tExt,
@@ -525,14 +518,10 @@ private theorem run_client_exact_of_init {t_bound : ℕ}
         421 * (numQueries tr.ops + numInserts tr.ops + numDecreaseKeys tr.ops +
           numExtractMins tr.ops * (Nat.log 2 n_max + 1)) := by
   obtain ⟨x₀, ⟨t_init, ht_init, he_init⟩, _, hr₀, hpot₀, hmod₀⟩ := hinit
-  have hruns₀ : Runs w (c.program outFlag) ⟨0, ⟨initRegs n_max base, mem₀⟩⟩ ⟨0 + c.size, x₀⟩
-      t_init :=
-    he_init.runs (pc := 0) (p := c.program outFlag) (Program.Contains.self _).append_left
-  have hhalt₀ : step w (c.program outFlag) ⟨0 + c.size, x₀⟩ = .halt (x₀.regs outFlag) :=
-    step_program_halt c outFlag x₀
   obtain ⟨v, tr, s_fin, z, t_ops, hruns_ops, hrun, _, hbound⟩ := seq_runsClient hS hU hV p hr₀ hv
   have hlog_le := extractLogSum_le_numExtractMins tr (PriorityQueue.MinPQ.empty n_max)
-  exact ⟨_, x₀, t_init, v, tr, s_fin, z, t_ops, hruns₀, ⟨_, hhalt₀⟩, hmod₀, hruns_ops, hrun,
+  exact ⟨_, x₀, t_init, v, tr, s_fin, z, t_ops, he_init.runs_program outFlag,
+    ⟨_, c.step_program_size outFlag x₀⟩, hmod₀, hruns_ops, hrun,
     ht_init, by omega, by omega⟩
 
 /-- Standalone `Basis.exact` adaptive-client theorem with `O(1)` fresh initialization on zeroed

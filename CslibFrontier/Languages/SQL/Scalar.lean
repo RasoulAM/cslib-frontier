@@ -117,14 +117,11 @@ def cmp : Value → Value → Except EvalError Ordering
 
 /-- Comparing in the other order swaps the outcome. -/
 theorem cmp_swap (a b : Value) : cmp b a = Ordering.swap <$> cmp a b := by
-  cases a <;> cases b <;>
-    simp only [cmp, Except.map_ok, Except.map_error] <;>
-    exact congrArg Except.ok Std.OrientedCmp.eq_swap
+  cases a <;> cases b <;> simp [cmp, ← Std.OrientedCmp.eq_swap]
 
 /-- Two values compare equal exactly when they are equal. -/
 @[simp] theorem cmp_eq_ok_eq_iff {a b : Value} : cmp a b = .ok .eq ↔ a = b := by
-  cases a <;> cases b <;>
-    simp [cmp]
+  cases a <;> cases b <;> simp [cmp]
 
 /-- A value compares equal to itself. -/
 @[simp] theorem cmp_self (a : Value) : cmp a a = .ok .eq := cmp_eq_ok_eq_iff.mpr rfl
@@ -215,8 +212,7 @@ namespace Truth
 @[simp] theorem toDatum_hasType (t : Truth) : t.toDatum.HasType .bool := by
   cases t <;> trivial
 
-theorem toDatum_injective : Function.Injective toDatum := by
-  intro s t h
+theorem toDatum_injective : Function.Injective toDatum := fun _ _ h => by
   simpa using congrArg Datum.toTruth h
 
 @[simp] theorem toDatum_eq_none_iff {t : Truth} : t.toDatum = none ↔ t = .unknown := by
@@ -310,8 +306,7 @@ theorem eval_eq_error {op : ArithOp} {a b : ℤ} {e : EvalError} (h : op.eval a 
 theorem exists_eval_eq_ok {op : ArithOp} {a b : ℤ} (h : op.isDivision → b ≠ 0) :
     ∃ z, op.eval a b = .ok z := by
   rcases hr : op.eval a b with e | z
-  · exact absurd (eval_eq_error hr).2.2 (h (eval_eq_error hr).2.1)
-  · exact ⟨z, rfl⟩
+  exacts [absurd (eval_eq_error hr).2.2 (h (eval_eq_error hr).2.1), ⟨z, rfl⟩]
 
 end ArithOp
 
@@ -377,8 +372,7 @@ theorem eval_negate (op : CmpOp) (a b : Datum) :
 /-- Exchanging the operands of the swapped comparison does not change it. -/
 theorem eval_swap (op : CmpOp) (a b : Datum) : op.swap.eval b a = op.eval a b := by
   rcases a with _ | a <;> rcases b with _ | b <;> try rfl
-  rw [eval_some_some, eval_some_some, Value.cmp_swap]
-  rcases Value.cmp a b with e | o <;> simp
+  rcases h : Value.cmp a b with e | o <;> simp [eval_some_some, Value.cmp_swap a b, h]
 
 /-- Equality is symmetric. -/
 theorem eval_eq_comm (a b : Datum) : eq.eval a b = eq.eval b a :=
@@ -390,11 +384,8 @@ theorem eval_eq_ok_true_iff {a b : Datum} :
   match a, b with
   | none, _ | some _, none => simp
   | some a, some b =>
-    simp only [eval_some_some, Except.map_eq_ok, ne_eq, reduceCtorEq, not_false_eq_true,
-      Option.some.injEq, true_and]
-    refine ⟨fun ⟨o, ho, hto⟩ => ?_, fun h => h ▸ ⟨.eq, Value.cmp_self a, rfl⟩⟩
-    cases o <;> cases hto
-    exact Value.cmp_eq_ok_eq_iff.mp ho
+    simp [eval_some_some, Except.map_eq_ok, CmpOp.test, ← Truth.ofBool_true,
+      Ordering.isEq_iff_eq_eq]
 
 /-- A comparison succeeds exactly when the operands have a common type (`NULL` has every type). -/
 theorem exists_eval_eq_ok_iff {op : CmpOp} {a b : Datum} :
@@ -404,9 +395,7 @@ theorem exists_eval_eq_ok_iff {op : CmpOp} {a b : Datum} :
   | some _, none => simp
   | some a, some b =>
     simp only [eval_some_some, Except.map_eq_ok, Datum.hasType_some]
-    exact ⟨fun ⟨_, o, h, _⟩ => ⟨a.type, rfl, (Value.exists_cmp_eq_ok_iff.mp ⟨o, h⟩).symm⟩,
-      fun ⟨_, ha, hb⟩ => let ⟨o, h⟩ := Value.exists_cmp_eq_ok_iff.mpr (ha.trans hb.symm)
-        ⟨_, o, h, rfl⟩⟩
+    simp [← Value.exists_cmp_eq_ok_iff, eq_comm]
 
 /-- A comparison of datums of a common type succeeds. -/
 theorem exists_eval_eq_ok {op : CmpOp} {a b : Datum} {τ : SqlType} (ha : a.HasType τ)
@@ -415,10 +404,9 @@ theorem exists_eval_eq_ok {op : CmpOp} {a b : Datum} {τ : SqlType} (ha : a.HasT
 
 /-- A comparison fails only with a type error. -/
 theorem eval_eq_error {op : CmpOp} {a b : Datum} {e : EvalError} (h : op.eval a b = .error e) :
-    e = .typeMismatch := by
+    e = .typeMismatch :=
   match a, b, h with
-  | some _, some _, h =>
-    exact Value.cmp_eq_error (by simpa only [eval_some_some, Except.map_eq_error] using h)
+  | some _, some _, h => Value.cmp_eq_error (by simpa [eval_some_some, Except.map_eq_error] using h)
 
 end CmpOp
 
@@ -464,37 +452,28 @@ theorem evalBinOp_cmp_swap (op : CmpOp) (a b : Datum) :
 
 /-- `a AND b` is `b AND a`, also when an operand is not boolean. -/
 theorem evalBinOp_and_comm (a b : Datum) : evalBinOp .and a b = evalBinOp .and b a := by
-  simp only [evalBinOp]
-  rw [Except.bind_comm_of_eq_error (fun _ => Datum.toTruth_eq_error)
-    (fun _ => Datum.toTruth_eq_error)]
-  simp only [inf_comm]
+  rcases a with _ | (_ | _ | (_ | _)) <;> rcases b with _ | (_ | _ | (_ | _)) <;> rfl
 
 /-- `a OR b` is `b OR a`, also when an operand is not boolean. -/
 theorem evalBinOp_or_comm (a b : Datum) : evalBinOp .or a b = evalBinOp .or b a := by
-  simp only [evalBinOp]
-  rw [Except.bind_comm_of_eq_error (fun _ => Datum.toTruth_eq_error)
-    (fun _ => Datum.toTruth_eq_error)]
-  simp only [sup_comm]
+  rcases a with _ | (_ | _ | (_ | _)) <;> rcases b with _ | (_ | _ | (_ | _)) <;> rfl
 
 /-- `NOT (NOT d)` is `d` on boolean datums. -/
 theorem evalUnOp_not_not {d : Datum} (hd : d.HasType .bool) :
     (evalUnOp .not d >>= evalUnOp .not) = .ok d := by
-  obtain ⟨t, rfl⟩ := Datum.hasType_bool_iff.mp hd
-  simp [evalUnOp]
+  rcases Datum.hasType_bool_iff.mp hd with ⟨_ | _ | _, rfl⟩ <;> rfl
 
 /-- De Morgan: `NOT (a AND b)` is `NOT a OR NOT b`, also when an operand is not boolean. -/
 theorem not_evalBinOp_and (a b : Datum) :
     (evalBinOp .and a b >>= evalUnOp .not) =
       (do evalBinOp .or (← evalUnOp .not a) (← evalUnOp .not b)) := by
-  rcases ha : a.toTruth with e | s <;> rcases hb : b.toTruth with e' | t <;>
-    simp [evalBinOp, evalUnOp, ha, hb]
+  rcases a with _ | (_ | _ | (_ | _)) <;> rcases b with _ | (_ | _ | (_ | _)) <;> rfl
 
 /-- De Morgan: `NOT (a OR b)` is `NOT a AND NOT b`, also when an operand is not boolean. -/
 theorem not_evalBinOp_or (a b : Datum) :
     (evalBinOp .or a b >>= evalUnOp .not) =
       (do evalBinOp .and (← evalUnOp .not a) (← evalUnOp .not b)) := by
-  rcases ha : a.toTruth with e | s <;> rcases hb : b.toTruth with e' | t <;>
-    simp [evalBinOp, evalUnOp, ha, hb]
+  rcases a with _ | (_ | _ | (_ | _)) <;> rcases b with _ | (_ | _ | (_ | _)) <;> rfl
 
 /-- `NOT (d IS NULL)` is `d IS NOT NULL`. -/
 theorem not_evalUnOp_isNull (d : Datum) :
@@ -526,34 +505,21 @@ theorem evalBinOp_or_true {a : Datum} (ha : a.HasType .bool) :
     evalBinOp .or a (some (.bool true)) = .ok (some (.bool true)) := by
   rcases Datum.hasType_bool_iff.mp ha with ⟨_ | _ | _, rfl⟩ <;> rfl
 
-private theorem evalBinOp_arith_of_asInt {op : ArithOp} {a b : Datum} {x y : Option ℤ}
-    (ha : a.asInt = .ok x) (hb : b.asInt = .ok y) :
-    evalBinOp (.arith op) a b =
-      match x, y with
-      | some x, some y => (fun z => some (.int z)) <$> op.eval x y
-      | _, _ => .ok none := by
-  simp only [evalBinOp, ha, hb, Except.ok_bind]
-  rcases x with _ | x <;> rcases y with _ | y <;> rfl
-
 /-- `NULL op a` is `NULL` for an integer operator and an integer-typed `a`. -/
 theorem evalBinOp_arith_null_left (op : ArithOp) {a : Datum} (ha : a.HasType .int) :
     evalBinOp (.arith op) none a = .ok none := by
-  obtain ⟨x, hx⟩ := Datum.exists_asInt_eq_ok_iff.mpr ha
-  rw [evalBinOp_arith_of_asInt rfl hx]
+  rcases a with _ | (_ | _ | _) <;> first | rfl | cases ha
 
 /-- `a op NULL` is `NULL` for an integer operator and an integer-typed `a`; in particular
 `NULL / 0` and `1 / NULL` are `NULL`. -/
 theorem evalBinOp_arith_null_right (op : ArithOp) {a : Datum} (ha : a.HasType .int) :
     evalBinOp (.arith op) a none = .ok none := by
-  obtain ⟨_ | _, hx⟩ := Datum.exists_asInt_eq_ok_iff.mpr ha <;>
-    exact evalBinOp_arith_of_asInt hx (y := none) rfl
+  rcases a with _ | (_ | _ | _) <;> first | rfl | cases ha
 
 private theorem evalBinOp_arith_comm {op : ArithOp} (hop : ∀ x y, op.eval x y = op.eval y x)
     (a b : Datum) : evalBinOp (.arith op) a b = evalBinOp (.arith op) b a := by
-  simp only [evalBinOp]
-  rw [Except.bind_comm_of_eq_error (fun _ => Datum.asInt_eq_error) (fun _ => Datum.asInt_eq_error)]
-  congr 1; funext y; congr 1; funext x
-  rcases x with _ | x <;> rcases y with _ | y <;> simp only [hop]
+  rcases a with _ | (x | _ | _) <;> rcases b with _ | (y | _ | _) <;>
+    first | rfl | simp only [evalBinOp, Datum.asInt, Except.ok_bind, hop]
 
 /-- `a + b` is `b + a`, also when an operand is not an integer. -/
 theorem evalBinOp_add_comm (a b : Datum) :
@@ -629,18 +595,13 @@ theorem inList_append (e : Datum) (vs ws : List Datum) :
   induction vs with
   | nil => cases h : e.inList ws <;> simp [h]
   | cons v vs ih =>
-    simp only [List.cons_append, inList_cons, ih]
-    rcases CmpOp.eq.eval e v with _ | t <;> rcases e.inList vs with _ | u <;>
-      rcases e.inList ws with _ | w <;> simp [sup_assoc]
+    rcases h₁ : CmpOp.eq.eval e v <;> rcases h₂ : e.inList vs <;> rcases h₃ : e.inList ws <;>
+      simp [inList_cons, ih, h₁, h₂, h₃, sup_assoc]
 
 /-- Membership succeeds exactly when every comparison does. -/
 theorem exists_inList_eq_ok_iff {e : Datum} {vs : List Datum} :
     (∃ t, e.inList vs = .ok t) ↔ ∀ v ∈ vs, ∃ t, CmpOp.eq.eval e v = .ok t := by
-  induction vs with
-  | nil => simp
-  | cons v vs ih =>
-    simp only [inList_cons, List.forall_mem_cons, ← ih]
-    rcases CmpOp.eq.eval e v with _ | t <;> rcases e.inList vs with _ | u <;> simp
+  induction vs <;> simp_all [inList_cons, Except.bind_eq_ok]
 
 /-- Over a common type, `e = v` is `TRUE` on the same non-null value, `unknown` when one side is
 `NULL`, and `FALSE` otherwise. -/
@@ -652,44 +613,12 @@ private theorem eval_eq_of_hasType {e v : Datum} {τ : SqlType} (he : e.HasType 
   | none, _ | some _, none => simp
   | some a, some b =>
     obtain ⟨o, ho⟩ := Value.exists_cmp_eq_ok_iff.mpr (he.trans hv.symm)
-    rw [CmpOp.eval_some_some, ho]
-    by_cases hab : a = b <;> cases o <;> simp_all [CmpOp.test]
+    by_cases hab : a = b <;> cases o <;> simp_all [CmpOp.eval_some_some, CmpOp.test]
 
 /-- Over a common type, membership succeeds. -/
 theorem exists_inList_eq_ok {e : Datum} {vs : List Datum} {τ : SqlType} (he : e.HasType τ)
     (hvs : ∀ v ∈ vs, v.HasType τ) : ∃ t, e.inList vs = .ok t :=
   exists_inList_eq_ok_iff.mpr fun v hv => CmpOp.exists_eval_eq_ok he (hvs v hv)
-
-/-- Over a common type, `e IN vs` is `TRUE` exactly when `e` is non-null and occurs in `vs`. -/
-theorem inList_eq_ok_true_iff {e : Datum} {vs : List Datum} {τ : SqlType} (he : e.HasType τ)
-    (hvs : ∀ v ∈ vs, v.HasType τ) : e.inList vs = .ok .true ↔ e ≠ none ∧ e ∈ vs := by
-  induction vs with
-  | nil => simp
-  | cons v vs ih =>
-    simp only [List.forall_mem_cons] at hvs
-    obtain ⟨u, hu⟩ := exists_inList_eq_ok he hvs.2
-    have ih' : u = .true ↔ e ≠ none ∧ e ∈ vs := by simpa [hu] using ih hvs.2
-    simp only [inList_cons, eval_eq_of_hasType he hvs.1, hu, Except.ok_bind, Except.pure_eq_ok,
-      Except.ok.injEq, Truth.sup_eq_true_iff, ih', List.mem_cons]
-    by_cases h₁ : e = none <;> by_cases h₂ : v = none <;> by_cases h₃ : e = v <;>
-      simp [h₁, h₂, h₃]
-
-/-- Over a common type, `e IN vs` is `FALSE` exactly when `vs` is empty, or `e` is non-null, does
-not occur in `vs`, and `vs` has no `NULL`. -/
-theorem inList_eq_ok_false_iff {e : Datum} {vs : List Datum} {τ : SqlType} (he : e.HasType τ)
-    (hvs : ∀ v ∈ vs, v.HasType τ) :
-    e.inList vs = .ok .false ↔ vs = [] ∨ (e ≠ none ∧ none ∉ vs ∧ e ∉ vs) := by
-  induction vs with
-  | nil => simp
-  | cons v vs ih =>
-    simp only [List.forall_mem_cons] at hvs
-    obtain ⟨u, hu⟩ := exists_inList_eq_ok he hvs.2
-    have ih' : u = .false ↔ vs = [] ∨ (e ≠ none ∧ none ∉ vs ∧ e ∉ vs) := by
-      simpa [hu] using ih hvs.2
-    simp only [inList_cons, eval_eq_of_hasType he hvs.1, hu, Except.ok_bind, Except.pure_eq_ok,
-      Except.ok.injEq, Truth.sup_eq_false_iff, ih', List.mem_cons]
-    by_cases h₁ : e = none <;> by_cases h₂ : v = none <;> by_cases h₃ : e = v <;>
-      rcases vs with _ | ⟨w, ws⟩ <;> simp [h₁, h₂, h₃, @eq_comm _ none]
 
 /-- The closed form of three-valued membership over a common type: `FALSE` for an empty list (even
 for a `NULL` probe), `TRUE` when the non-null probe occurs, `FALSE` when moreover nothing is `NULL`,
@@ -701,19 +630,36 @@ theorem inList_eq_ok {e : Datum} {vs : List Datum} {τ : SqlType} (he : e.HasTyp
       else if e ≠ none ∧ e ∈ vs then .true
       else if e = none ∨ none ∈ vs then .unknown
       else .false) := by
-  obtain ⟨t, ht⟩ := exists_inList_eq_ok he hvs
-  have htrue := inList_eq_ok_true_iff he hvs
-  have hfalse := inList_eq_ok_false_iff he hvs
-  rw [ht, Except.ok.injEq] at htrue hfalse ⊢
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    rw [List.forall_mem_cons] at hvs
+    simp only [inList_cons, eval_eq_of_hasType he hvs.1, ih hvs.2, Except.ok_bind,
+      Except.pure_eq_ok, Except.ok.injEq, List.mem_cons, reduceCtorEq, ↓reduceIte]
+    by_cases he0 : e = none <;> by_cases hv0 : v = none <;> by_cases hev : e = v
+    all_goals simp only [@eq_comm _ none v, he0, hv0, hev, ne_eq, not_true_eq_false,
+      not_false_eq_true, true_and, false_and, true_or, false_or, or_true, or_false, ↓reduceIte]
+    all_goals rcases vs with _ | ⟨w, ws⟩ <;> split_ifs <;> first | rfl | contradiction
+
+/-- Over a common type, `e IN vs` is `TRUE` exactly when `e` is non-null and occurs in `vs`. -/
+theorem inList_eq_ok_true_iff {e : Datum} {vs : List Datum} {τ : SqlType} (he : e.HasType τ)
+    (hvs : ∀ v ∈ vs, v.HasType τ) : e.inList vs = .ok .true ↔ e ≠ none ∧ e ∈ vs := by
+  rw [inList_eq_ok he hvs, Except.ok.injEq]
+  split_ifs with h₁ h₂
+  exacts [by simp [h₁], iff_of_true rfl h₂, iff_of_false (by decide) h₂,
+    iff_of_false (by decide) h₂]
+
+/-- Over a common type, `e IN vs` is `FALSE` exactly when `vs` is empty, or `e` is non-null, does
+not occur in `vs`, and `vs` has no `NULL`. -/
+theorem inList_eq_ok_false_iff {e : Datum} {vs : List Datum} {τ : SqlType} (he : e.HasType τ)
+    (hvs : ∀ v ∈ vs, v.HasType τ) :
+    e.inList vs = .ok .false ↔ vs = [] ∨ (e ≠ none ∧ none ∉ vs ∧ e ∉ vs) := by
+  rw [inList_eq_ok he hvs, Except.ok.injEq]
   split_ifs with h₁ h₂ h₃
-  · exact hfalse.mpr (.inl h₁)
-  · exact htrue.mpr h₂
-  · cases t
-    · exact (hfalse.mp rfl).elim (absurd · h₁) fun ⟨he', hn', _⟩ => (h₃.elim he' hn').elim
-    · rfl
-    · exact absurd (htrue.mp rfl) h₂
-  · obtain ⟨he', hn'⟩ := not_or.mp h₃
-    exact hfalse.mpr (.inr ⟨he', hn', fun h => h₂ ⟨he', h⟩⟩)
+  exacts [iff_of_true rfl (.inl h₁),
+    iff_of_false (by decide) (·.elim h₁ fun ⟨_, _, h⟩ => h h₂.2),
+    iff_of_false (by decide) (·.elim h₁ fun ⟨he', hn', _⟩ => h₃.elim he' hn'),
+    iff_of_true rfl (.inr ⟨(not_or.mp h₃).1, (not_or.mp h₃).2, fun h => h₂ ⟨(not_or.mp h₃).1, h⟩⟩)]
 
 /-- `NOT IN` and `NOT EXISTS`. Read as filters, `e NOT IN vs` keeps a row when the negated
 membership is `TRUE`, and `NOT EXISTS (SELECT … FROM vs WHERE v = e)` keeps it when no comparison
@@ -725,10 +671,9 @@ theorem isTrue_not_inList_iff_iff {e : Datum} {vs : List Datum} {τ : SqlType} {
     (t.not.isTrue = .true ↔ ¬∃ v ∈ vs, CmpOp.eq.eval v e = .ok .true) ↔
       vs = [] ∨ (∃ v ∈ vs, CmpOp.eq.eval v e = .ok .true) ∨ (e ≠ none ∧ none ∉ vs) := by
   have hmatch : (∃ v ∈ vs, CmpOp.eq.eval v e = .ok .true) ↔ e ≠ none ∧ e ∈ vs := by
-    simp only [CmpOp.eval_eq_comm _ e, CmpOp.eval_eq_ok_true_iff]
-    exact ⟨fun ⟨_, hv, hne, heq⟩ => ⟨hne, heq ▸ hv⟩, fun ⟨hne, hv⟩ => ⟨e, hv, hne, rfl⟩⟩
-  have hfalse := ht ▸ inList_eq_ok_false_iff he hvs
-  rw [Except.ok.injEq] at hfalse
+    simp [CmpOp.eval_eq_comm _ e, CmpOp.eval_eq_ok_true_iff, and_comm]
+  have hfalse : t = .false ↔ vs = [] ∨ (e ≠ none ∧ none ∉ vs ∧ e ∉ vs) := by
+    simpa [ht] using inList_eq_ok_false_iff he hvs
   rw [hmatch, Truth.isTrue_iff, Truth.not_eq_true_iff, hfalse]
   rcases vs with _ | ⟨v, vs⟩
   · simp

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Security
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Handlers
 import CslibFrontier.Crypto.Protocols.UC.Norm
@@ -284,128 +285,112 @@ end
 
 section PrivateEnvHelpers
 
-private theorem isQueryBounded_query_bind {ιE β : Type} {E : ιE → Type}
-    {q : ιE} {next : E q → ProbOracleComp E β} {n : ℕ}
-    (h : ∀ r, OracleComp.IsQueryBounded (next r) n) :
-    OracleComp.IsQueryBounded (ProbOracleComp.query q >>= next) (n + 1) :=
-  (OracleComp.IsCostBounded.bind (OracleComp.IsCostBounded.query _) h).mono (by omega)
+private def authExec :
+    Game.AttackExec (Fin 2 × AuthInput ⊕ AuthChanRealQ)
+      (execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) Unit :=
+  Game.AttackExec.ofQuery id
 
-private theorem authRealMachine_runFrom_sender_bind {α : Type} (D : AuthChanDomains) (κ : ℕ)
-    (C : Finset (Fin 2)) (h0 : (0 : Fin 2) ∉ C) (x : AuthInput)
-    (next : Option (List Bool) →
-      ProbOracleComp (execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) α)
-    (s : AuthChanState × SigState) :
-    (authRealMachine D κ C).runFrom
-        (ProbOracleComp.query (.inl ((0 : Fin 2), x)) >>= next) s =
-      (authRealMachine D κ C).runFrom (next none) (authChanSend D κ x s) := by
-  let r₀ : protocolSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR (.inl (0, x)) := none
-  let s₁ : (authRealMachine D κ C).State := authChanSend D κ x s
-  have h2 : (authRealMachine D κ C).runFrom (ProbOracleComp.query (.inl ((0 : Fin 2), x))) s =
-      pure (r₀, s₁) :=
-    (Machine.runFrom_query (authRealMachine D κ C) _ s).trans
-      (authRealMachine_handle_sender D κ C h0 x s.1 s.2)
-  exact (Machine.runFrom_bind (authRealMachine D κ C) _ next s).trans <|
-    (congrArg (· >>= _) h2).trans (pure_bind _ _)
+private def authSym (D : AuthChanDomains) (κ : ℕ) (C : Finset (Fin 2)) :
+    Game.SymMachine (Fin 2 × AuthInput ⊕ AuthChanRealQ) (AuthChanState × SigState) where
+  init := ({ reg := { secParam := κ } }, { signerCorrupt := decide ((0 : Fin 2) ∈ C) })
+  step
+    | .inl (0, x), s => some (if (0 : Fin 2) ∈ C then s else authChanSend D κ x s)
+    | .inr (.inr q), s => some (authChanStep D κ C q s).2
+    | _, _ => none
 
-private theorem authRealMachine_runFrom_corrupt_bind {α : Type} (D : AuthChanDomains) (κ : ℕ)
-    (C : Finset (Fin 2)) {i : Fin 2} (hi : i ∈ C) (x : AuthInput)
-    (next : Option (List Bool) →
-      ProbOracleComp (execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) α)
-    (s : AuthChanState × SigState) :
-    (authRealMachine D κ C).runFrom
-        (ProbOracleComp.query (.inl (i, x)) >>= next) s =
-      (authRealMachine D κ C).runFrom (next none) s := by
-  let r₀ : protocolSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR (.inl (i, x)) := none
-  let s₁ : (authRealMachine D κ C).State := s
-  have h2 : (authRealMachine D κ C).runFrom (ProbOracleComp.query (.inl (i, x))) s =
-      pure (r₀, s₁) :=
-    (Machine.runFrom_query (authRealMachine D κ C) _ s).trans
-      (authRealMachine_handle_inl_of_mem D κ C hi x s)
-  exact (Machine.runFrom_bind (authRealMachine D κ C) _ next s).trans <|
-    (congrArg (· >>= _) h2).trans (pure_bind _ _)
+private theorem authSym_sound (D : AuthChanDomains) (κ : ℕ) (C : Finset (Fin 2)) :
+    Game.SymbolicSound (authSym D κ C) authExec
+      (fun q t => Machine.closeEval (((authRealMachine D κ C).handle q).run t))
+      (fun sym _ s => s = sym) :=
+  Game.SymbolicSound.ofQuery fun c sym sym' s hst hrel _ _ hq => by
+    let s₁ : (authRealMachine D κ C).State := sym'
+    have hpure : ∃ r₀ : execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR c,
+        ((authRealMachine D κ C).handle c).run s = pure (r₀, s₁) := by
+      rcases sym with ⟨p, e⟩
+      subst hrel
+      rcases c with ⟨i, x⟩ | (_ | q)
+      · fin_cases i
+        · cases hst
+          dsimp only [s₁]
+          by_cases h0 : (0 : Fin 2) ∈ C
+          · rw [ite_eq_left h0]
+            exact ⟨none, authRealMachine_handle_inl_of_mem D κ C h0 x (p, e)⟩
+          · rw [ite_eq_right h0]
+            exact ⟨none, authRealMachine_handle_sender D κ C h0 x p e⟩
+        · simp [authSym] at hst
+      · simp [authSym] at hst
+      · cases hst
+        exact ⟨_, authRealMachine_handle_net D κ C q p e⟩
+    obtain ⟨r₀, hh⟩ := hpure
+    dsimp only [id_eq] at hq
+    rw [hh, Machine.closeEval_pure, PMF.mem_support_pure_iff] at hq
+    exact congrArg Prod.snd hq
 
-private theorem authRealMachine_runFrom_net_bind {α : Type} (D : AuthChanDomains) (κ : ℕ)
-    (C : Finset (Fin 2)) (q : AuthChanNetQ ⊕ RoutedNetQ 2 SigInput SigBackQ)
-    (next : AuthChanRealR →
-      ProbOracleComp (execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) α)
-    (s : AuthChanState × SigState) :
-    (authRealMachine D κ C).runFrom (ProbOracleComp.query (.inr (.inr q)) >>= next) s =
-      (authRealMachine D κ C).runFrom (next (.inr (authChanStep D κ C q s).1))
-        (authChanStep D κ C q s).2 := by
-  let r₁ : protocolSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR (.inr (.inr q)) :=
-    Sum.inr (authChanStep D κ C q s).1
-  let s₁ : (authRealMachine D κ C).State := (authChanStep D κ C q s).2
-  have h2 : (authRealMachine D κ C).runFrom (ProbOracleComp.query (.inr (.inr q))) s =
-      pure (r₁, s₁) :=
-    (Machine.runFrom_query (authRealMachine D κ C) _ s).trans
-      (authRealMachine_handle_net D κ C q s.1 s.2)
-  exact (Machine.runFrom_bind (authRealMachine D κ C) _ next s).trans <|
-    (congrArg (· >>= _) h2).trans (pure_bind _ _)
-
-private theorem authRealMachine_runFrom_receiver_pure (D : AuthChanDomains) (κ : ℕ)
-    (C : Finset (Fin 2)) (h1 : (1 : Fin 2) ∉ C) (x : AuthInput) (f : Option (List Bool) → Bool)
-    (s : AuthChanState × SigState) :
-    (authRealMachine D κ C).runFrom
-        (ProbOracleComp.query (.inl ((1 : Fin 2), x)) >>= fun r => pure (f r)) s =
-      pure (f ((s.1.clean D κ).output x), (s.1.clean D κ, s.2)) := by
-  let r₁ : protocolSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR (.inl (1, x)) :=
-    (s.1.clean D κ).output x
-  let s₁ : (authRealMachine D κ C).State := (s.1.clean D κ, s.2)
-  have hq : (authRealMachine D κ C).runFrom (ProbOracleComp.query (.inl ((1 : Fin 2), x))) s =
-      pure (r₁, s₁) :=
-    (Machine.runFrom_query (authRealMachine D κ C) _ s).trans
-      (authRealMachine_handle_receiver D κ C h1 x s.1 s.2)
-  exact (Machine.runFrom_bind (authRealMachine D κ C) _ (fun r => pure (f r)) s).trans <|
-    (congrArg (· >>= _) hq).trans <| (pure_bind _ _).trans (Machine.runFrom_pure _ _ _)
-
-private theorem authRealMachine_runFrom_corrupt_pure (D : AuthChanDomains) (κ : ℕ)
-    (C : Finset (Fin 2)) {i : Fin 2} (hi : i ∈ C) (x : AuthInput) (f : Option (List Bool) → Bool)
-    (s : AuthChanState × SigState) :
-    (authRealMachine D κ C).runFrom
-        (ProbOracleComp.query (.inl (i, x)) >>= fun r => pure (f r)) s =
-      pure (f none, s) :=
-  (authRealMachine_runFrom_corrupt_bind D κ C hi x (fun r => pure (f r)) s).trans
-    (Machine.runFrom_pure _ _ _)
-
-private theorem succProbability_ucDummyGame_recv (D : AuthChanDomains) (κ : ℕ)
+private theorem succProbability_ucDummyGame_script (D : AuthChanDomains) (κ : ℕ)
     (C : Finset (Fin 2)) (env : Environment 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR)
-    (m z : List Bool) (out : Option (List Bool))
+    (cmds : List (Fin 2 × AuthInput ⊕ AuthChanRealQ)) (m z : List Bool)
     (sEnd : AuthChanState × SigState)
-    (hrun : (authRealMachine D κ C).runFrom (env κ z)
-      (({ reg := { secParam := κ } } : AuthChanState),
-        ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) =
-      pure (out == some m, sEnd)) :
+    (henv : env κ z = authExec.compile cmds >>= fun _ =>
+      ProbOracleComp.query (.inl ((1 : Fin 2), .recv)) >>= fun r => pure (r == some m))
+    (heval : (authSym D κ C).eval cmds = some sEnd) :
     Game.succProbability
       ((ucDummyGame (compose (authChannelProtocol D) fsig.toProtocol)) ⟨C, env, z⟩ κ) =
-      if out == some m then 1 else 0 := by
-  dsimp only [ucDummyGame, ucGame]
-  rw [exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
-  let s₀ : (authRealMachine D κ C).State :=
-    (({ reg := { secParam := κ } } : AuthChanState),
-      ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState))
-  let sEnd' : (authRealMachine D κ C).State := sEnd
-  have hinit' : (authRealMachine D κ C).init.eval = PMF.pure s₀ := authRealMachine_init D κ C
-  have hrun' : (authRealMachine D κ C).runFrom (env κ z) s₀ = pure (out == some m, sEnd') := hrun
-  rw [hinit', PMF.pure_bind, hrun', Machine.closeEval_pure, PMF.pure_map,
-    Game.succProbability_eq_iff_apply_true_eq, PMF.pure_apply]
-  by_cases heq : out == some m <;> simp [heq]
+      if (if (1 : Fin 2) ∈ C then none else (sEnd.1.clean D κ).output .recv) == some m
+      then 1 else 0 := by
+  have hsupp : ∀ b ∈ ((ucDummyGame (compose (authChannelProtocol D) fsig.toProtocol))
+      ⟨C, env, z⟩ κ).support,
+      b = ((if (1 : Fin 2) ∈ C then none else (sEnd.1.clean D κ).output .recv) == some m) := by
+    intro b hb
+    let s₀ : (authRealMachine D κ C).State := (authSym D κ C).init
+    have hinit : (authRealMachine D κ C).init.eval = PMF.pure s₀ := authRealMachine_init D κ C
+    dsimp only [ucDummyGame, ucGame] at hb
+    rw [exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval, hinit,
+      PMF.pure_bind, henv, Machine.closeEval_runFrom, ProbOracleComp.runWith_bind,
+      PMF.map_bind, PMF.mem_support_bind_iff] at hb
+    obtain ⟨⟨_, s₁⟩, hpre, htail⟩ := hb
+    have hs₁ : s₁ = sEnd := (authSym_sound D κ C).evalFrom_sound cmds heval rfl hpre
+    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query] at htail
+    rcases sEnd with ⟨p, e⟩
+    by_cases h1 : (1 : Fin 2) ∈ C
+    · have hh : ((authRealMachine D κ C).handle (.inl (1, .recv))).run s₁ =
+          pure ((none : Option (List Bool)), s₁) :=
+        authRealMachine_handle_inl_of_mem D κ C h1 .recv s₁
+      rw [hh] at htail
+      simpa [h1] using htail
+    · let s₂ : (authRealMachine D κ C).State := (p.clean D κ, e)
+      let r₂ : protocolSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR (.inl (1, .recv)) :=
+        (p.clean D κ).output .recv
+      have hh : ((authRealMachine D κ C).handle (.inl (1, .recv))).run s₁ = pure (r₂, s₂) :=
+        hs₁ ▸ authRealMachine_handle_receiver D κ C h1 .recv p e
+      rw [hh, Machine.closeEval_pure, PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map,
+        PMF.mem_support_pure_iff] at htail
+      simpa [h1, r₂] using htail
+  cases hwin : (if (1 : Fin 2) ∈ C then none else (sEnd.1.clean D κ).output .recv) == some m
+  · exact Game.succProbability_eq_zero_of_support fun b hb => (hsupp b hb).trans hwin
+  · exact Game.succProbability_eq_one_of_support fun b hb => (hsupp b hb).trans hwin
 
-private theorem authRealMachine_runFrom_honestDeliverPrefix (D : AuthChanDomains) (κ : ℕ)
-    (C : Finset (Fin 2)) (h0 : (0 : Fin 2) ∉ C) (m pk σ : List Bool) (ok : Bool)
-    (z : List Bool) (h1 : (1 : Fin 2) ∉ C) :
-    let s₀ : AuthChanState × SigState := ({ reg := { secParam := κ } }, { signerCorrupt := false })
-    let qs : List (AuthChanNetQ ⊕ RoutedNetQ 2 SigInput SigBackQ) :=
-      [.inr (.inr (.deliverKeyGen pk)), .inl (.inr .tickSender),
-       .inr (.inr (.deliverSign σ)), .inl (.inr .tickSender),
-       .inl (.inl (.inr .release)), .inl (.inr (.deliver m σ)),
-       .inr (.inr (.deliverVerify ok)), .inl (.inr .tickReceiver)]
-    let sEnd := qs.foldl (fun s a => (authChanStep D κ C a s).2) (authChanSend D κ (.send m) s₀)
-    (authRealMachine D κ C).runFrom (authHonestDeliverEnv m pk σ ok κ z) s₀ =
-      pure ((sEnd.1.clean D κ).output .recv == some m, (sEnd.1.clean D κ, sEnd.2)) := by
-  dsimp only [authHonestDeliverEnv]
-  rw [authRealMachine_runFrom_sender_bind D κ C h0 (.send m)]
-  repeat rw [authRealMachine_runFrom_net_bind]
-  exact authRealMachine_runFrom_receiver_pure D κ C h1 .recv (fun r => r == some m) _
+private def honestDeliverPrefix (m pk σ : List Bool) (ok : Bool) :
+    List (Fin 2 × AuthInput ⊕ AuthChanRealQ) :=
+  [ .inl ((0 : Fin 2), .send m),
+    .inr (.inr (.inr (.inr (.deliverKeyGen pk)))),
+    .inr (.inr (.inl (.inr .tickSender))),
+    .inr (.inr (.inr (.inr (.deliverSign σ)))),
+    .inr (.inr (.inl (.inr .tickSender))),
+    .inr (.inr (.inl (.inl (.inr .release)))),
+    .inr (.inr (.inl (.inr (.deliver m σ)))),
+    .inr (.inr (.inr (.inr (.deliverVerify ok)))),
+    .inr (.inr (.inl (.inr .tickReceiver))) ]
+
+private def forgePrefix (m₀ m pk σ : List Bool) :
+    List (Fin 2 × AuthInput ⊕ AuthChanRealQ) :=
+  [ .inl ((0 : Fin 2), .send m₀),
+    .inr (.inr (.inr (.inr (.deliverKeyGen pk)))),
+    .inr (.inr (.inl (.inr .tickSender))),
+    .inr (.inr (.inl (.inl (.inl ((0 : Fin 2), .send pk))))),
+    .inr (.inr (.inl (.inl (.inr .release)))),
+    .inr (.inr (.inl (.inr (.deliver m σ)))),
+    .inr (.inr (.inr (.inr (.deliverVerify true)))),
+    .inr (.inr (.inl (.inr .tickReceiver))) ]
 
 private theorem authChanStep_idle_inv (D : AuthChanDomains) (κ : ℕ) (C : Finset (Fin 2))
     (e' : SigState) (m σ : List Bool) :
@@ -569,34 +554,6 @@ private theorem authChanStep_idle_deliver8 (D : AuthChanDomains) (κ : ℕ) (C :
     show (authChanStep D κ C (.inr (.inr (.deliverVerify ok))) (p₀, e₂)).2 = (p₀, e₃) from rfl,
     (authChanStep_idle_inv D κ C e₃ m σ).2.2.2.2]
 
-private theorem authRealMachine_runFrom_honestDeliverEnv_of_corrupt0 (D : AuthChanDomains)
-    (κ : ℕ) (C : Finset (Fin 2)) (h0 : (0 : Fin 2) ∈ C) (m pk σ : List Bool) (ok : Bool)
-    (z : List Bool) :
-    ∃ sEnd : AuthChanState × SigState,
-      (authRealMachine D κ C).runFrom (authHonestDeliverEnv m pk σ ok κ z)
-        (({ reg := { secParam := κ } } : AuthChanState),
-          ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) =
-      pure (false, sEnd) := by
-  let p₀ : AuthChanState := { reg := { secParam := κ } }
-  let e₀ : SigState := { signerCorrupt := true }
-  let e₃ := (sigRoutedNet C (.inr (.deliverVerify ok)) (sigRoutedNet C (.inr (.deliverSign σ))
-    (sigRoutedNet C (.inr (.deliverKeyGen pk)) e₀).2).2).2
-  have hs0 : (({ reg := { secParam := κ } } : AuthChanState),
-      ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) = (p₀, e₀) := by
-    simp [p₀, e₀, h0]
-  have hfold := authChanStep_idle_deliver8 D κ C e₀ m pk σ ok
-  dsimp only [List.foldl_cons, List.foldl_nil] at hfold
-  refine ⟨(if (1 : Fin 2) ∈ C then p₀ else p₀.clean D κ, e₃), (congrArg _ hs0).trans ?_⟩
-  dsimp only [authHonestDeliverEnv]
-  rw [authRealMachine_runFrom_corrupt_bind D κ C h0]
-  repeat rw [authRealMachine_runFrom_net_bind]
-  rw [hfold]
-  by_cases h1c : (1 : Fin 2) ∈ C
-  · simpa [h1c] using
-      authRealMachine_runFrom_corrupt_pure D κ C h1c .recv (fun r => r == some m) (p₀, e₃)
-  · rw [authRealMachine_runFrom_receiver_pure D κ C h1c .recv (fun r => r == some m)]
-    simp [h1c, p₀, AuthChanState.output, AuthChanState.clean]; rfl
-
 private theorem authChanStep_invalidKey_none (D : AuthChanDomains) (κ : ℕ)
     (C : Finset (Fin 2)) (h0 : (0 : Fin 2) ∉ C) (m pk σ : List Bool) (ok : Bool)
     (hk : D.key κ pk = false) :
@@ -671,19 +628,6 @@ private theorem fauth_exec_runFrom_slot_ne {α : Type} (dom' : ℕ → List Bool
     | leak => exact hinv
     | release => exact ⟨hinv.1, by simpa [AuthState.backdoor, AuthSlot.release_msg] using hinv.2⟩
 
-private def honestDeliverPrefixBody (m pk σ : List Bool) (ok : Bool) :
-    ProbOracleComp (execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) Unit :=
-  ProbOracleComp.query (.inl ((0 : Fin 2), .send m)) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inr (.inr (.deliverKeyGen pk))))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inl (.inr .tickSender)))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inr (.inr (.deliverSign σ))))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inl (.inr .tickSender)))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inl (.inl (.inr .release))))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inl (.inr (.deliver m σ))))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inr (.inr (.deliverVerify ok))))) >>= fun _ =>
-  ProbOracleComp.query (.inr (.inr (.inl (.inr .tickReceiver)))) >>= fun _ =>
-  pure ()
-
 end PrivateEnvHelpers
 
 public section
@@ -694,9 +638,10 @@ public section
 theorem authHonestDeliverEnv_withinCalls (C : Finset (Fin 2)) (m pk σ : List Bool) (ok : Bool)
     (κ : ℕ) (z : List Bool) :
     ucWithinCalls κ 10 ⟨C, authHonestDeliverEnv m pk σ ok, z⟩ := by
-  dsimp only [ucWithinCalls, authHonestDeliverEnv]
-  repeat refine isQueryBounded_query_bind fun _ => ?_
-  exact OracleComp.IsCostBounded.pure _ _
+  exact (Game.AttackExec.ofQuery_compileFrom_isCostBounded
+      (spec := execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) id (fun _ => 1)
+      (honestDeliverPrefix m pk σ ok)).bind fun _ =>
+    .liftBind (Sum.inr (.inl (1, .recv))) (fun r => pure (r == some m)) 0 fun _ => .pure _ 0
 
 /-- Honest completeness end-to-end: with honest parties (`0 ∉ C`, `1 ∉ C`), valid message `m`,
 and valid key `pk`, `authHonestDeliverEnv` succeeds with probability `1` against
@@ -742,17 +687,13 @@ theorem succProbability_authChannel_honestDeliver_eq_one (D : AuthChanDomains) (
   have hclean9 : p₉.clean D κ = p₉ := by
     by_cases hsig : D.sig κ σ = true <;>
       simp [p₉, p₆, w, AuthChanState.clean, Option.filter_some, hm, hk, hsig]
-  have hrun := authRealMachine_runFrom_honestDeliverPrefix D κ C h0 m pk σ ok z h1
-  dsimp only [List.foldl_cons, List.foldl_nil] at hsetup hsign hrun
-  rw [hsetup, hsign, hs₇, hs₈, hs₉, hclean9] at hrun
-  have hrun' : (authRealMachine D κ C).runFrom (authHonestDeliverEnv m pk σ ok κ z)
-      (({ reg := { secParam := κ } } : AuthChanState),
-        ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) =
-      pure (some m == some m, (p₉, e₈)) := by
-    rw [decide_eq_false h0]
-    refine hrun.trans ?_
-    simp [AuthChanState.output, p₉]; rfl
-  exact (succProbability_ucDummyGame_recv D κ C _ m z (some m) (p₉, e₈) hrun').trans (by simp)
+  refine (succProbability_ucDummyGame_script D κ C _ (honestDeliverPrefix m pk σ ok) m z
+    (p₉, e₈) rfl ?_).trans (by simp [h1, hclean9, AuthChanState.output, p₉])
+  dsimp only [List.foldl_cons, List.foldl_nil] at hsetup hsign
+  simp only [Game.SymMachine.eval, honestDeliverPrefix, Game.SymMachine.evalFrom_cons,
+    Game.SymMachine.evalFrom_nil, authSym, h0, decide_false, ↓reduceIte, Option.bind_some,
+    hsetup, hsign]
+  rw [hs₇, hs₈, hs₉]
 
 /-- Key-domain boundary separation: when `D.key κ pk = false`, key registration rejects `pk` and
 `authHonestDeliverEnv` succeeds with probability `0` for every corruption set `C`, message `m`,
@@ -764,41 +705,24 @@ theorem succProbability_authChannel_honestDeliver_invalidKey_eq_zero (D : AuthCh
       ((ucDummyGame (compose (authChannelProtocol D) fsig.toProtocol))
         ⟨C, authHonestDeliverEnv m pk σ ok, z⟩ κ) = 0 := by
   by_cases h0 : (0 : Fin 2) ∈ C
-  · obtain ⟨sEnd, hrun⟩ := authRealMachine_runFrom_honestDeliverEnv_of_corrupt0 D κ C h0 m pk σ ok z
-    exact (succProbability_ucDummyGame_recv D κ C _ m z none sEnd (by simpa using hrun)).trans rfl
-  · let s₀ : AuthChanState × SigState := ({ reg := { secParam := κ } }, { signerCorrupt := false })
-    let qs : List (AuthChanNetQ ⊕ RoutedNetQ 2 SigInput SigBackQ) :=
-      [.inr (.inr (.deliverKeyGen pk)), .inl (.inr .tickSender),
-       .inr (.inr (.deliverSign σ)), .inl (.inr .tickSender),
-       .inl (.inl (.inr .release)), .inl (.inr (.deliver m σ)),
-       .inr (.inr (.deliverVerify ok)), .inl (.inr .tickReceiver)]
-    let sEnd := qs.foldl (fun s a => (authChanStep D κ C a s).2) (authChanSend D κ (.send m) s₀)
-    have hs0 : (({ reg := { secParam := κ } } : AuthChanState),
-        ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) = s₀ := by
-      simp [s₀, h0]
-    by_cases h1 : (1 : Fin 2) ∈ C
-    · have hrun0 : (authRealMachine D κ C).runFrom (authHonestDeliverEnv m pk σ ok κ z) s₀ =
-          pure (false, sEnd) := by
-        dsimp only [authHonestDeliverEnv]
-        rw [authRealMachine_runFrom_sender_bind D κ C h0 (.send m)]
-        repeat rw [authRealMachine_runFrom_net_bind]
-        exact authRealMachine_runFrom_corrupt_pure D κ C h1 .recv (fun r => r == some m) _
-      exact (succProbability_ucDummyGame_recv D κ C _ m z none sEnd
-        ((congrArg _ hs0).trans hrun0)).trans rfl
-    · have hlat := authChanStep_invalidKey_none D κ C h0 m pk σ ok hk
-      have hrun := authRealMachine_runFrom_honestDeliverPrefix D κ C h0 m pk σ ok z h1
-      have hcleanLat : (sEnd.1.clean D κ).output .recv = none := by
-        simp only [sEnd, AuthChanState.output, AuthChanState.clean]
-        dsimp only at hlat; rw [hlat]; simp
-      dsimp only [List.foldl_cons, List.foldl_nil] at hrun
-      dsimp only [sEnd, qs, s₀, List.foldl_cons, List.foldl_nil] at hcleanLat
-      have hrun' : (authRealMachine D κ C).runFrom (authHonestDeliverEnv m pk σ ok κ z)
-          (({ reg := { secParam := κ } } : AuthChanState),
-            ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) =
-          pure (none == some m, (sEnd.1.clean D κ, sEnd.2)) :=
-        (congrArg _ hs0).trans (hrun.trans (by rw [hcleanLat]; rfl))
-      exact (succProbability_ucDummyGame_recv D κ C _ m z none
-        (sEnd.1.clean D κ, sEnd.2) hrun').trans rfl
+  · have hfold := authChanStep_idle_deliver8 D κ C { signerCorrupt := true } m pk σ ok
+    dsimp only [List.foldl_cons, List.foldl_nil] at hfold
+    refine (succProbability_ucDummyGame_script D κ C _ (honestDeliverPrefix m pk σ ok) m z _ rfl
+      (by
+        simp only [Game.SymMachine.eval, honestDeliverPrefix, Game.SymMachine.evalFrom_cons,
+          Game.SymMachine.evalFrom_nil, authSym, h0, decide_true, ↓reduceIte, Option.bind_some,
+          hfold]
+        rfl)).trans ?_
+    by_cases h1 : (1 : Fin 2) ∈ C <;> simp [h1, AuthChanState.output, AuthChanState.clean]
+  · have hlat := authChanStep_invalidKey_none D κ C h0 m pk σ ok hk
+    dsimp only [List.foldl_cons, List.foldl_nil] at hlat
+    refine (succProbability_ucDummyGame_script D κ C _ (honestDeliverPrefix m pk σ ok) m z _ rfl
+      (by
+        simp only [Game.SymMachine.eval, honestDeliverPrefix, Game.SymMachine.evalFrom_cons,
+          Game.SymMachine.evalFrom_nil, authSym, h0, decide_false, ↓reduceIte, Option.bind_some]
+        rfl)).trans ?_
+    by_cases h1 : (1 : Fin 2) ∈ C <;>
+      simp [h1, AuthChanState.output, AuthChanState.clean, hlat]
 
 /-- Ideal domain-mismatch failure: whenever `dom' κ m = false`, `authHonestDeliverEnv` succeeds
 with probability `0` against `fauth dom'` for *every* corruption set `C` and *every* unbounded
@@ -811,43 +735,33 @@ theorem succProbability_fauth_honestDeliver_eq_zero (dom' : ℕ → List Bool �
     Game.succProbability
       ((ucGame (fauth dom').toProtocol S) ⟨C, authHonestDeliverEnv m pk σ ok, z⟩ κ) = 0 := by
   let M := execMachine (fauth dom').toProtocol S κ C
-  rw [ucGame, Game.succProbability_eq_iff_apply_true_eq, ENNReal.coe_zero]
-  rw [exec, Machine.eval_run_eq_bind_closeEval, PMF.bind_apply]
-  refine tsum_eq_zero_iff.mpr fun st₀ => ?_
-  by_cases hst₀ : M.init.eval st₀ = 0
-  · exact mul_eq_zero_of_left hst₀ _
-  · refine mul_eq_zero_of_right _ ?_
-    change ((Machine.closeEval (M.runFrom
-        (honestDeliverPrefixBody m pk σ ok >>= fun _ =>
-         ProbOracleComp.query (.inl ((1 : Fin 2), .recv)) >>= fun r =>
-         pure (r == some m)) st₀)).map Prod.fst) true = 0
-    rw [Machine.runFrom_bind, Machine.closeEval_bind, PMF.map_bind, PMF.bind_apply]
-    refine tsum_eq_zero_iff.mpr fun ⟨⟨⟩, st₉⟩ => ?_
-    by_cases hx : Machine.closeEval
-        (M.runFrom (honestDeliverPrefixBody m pk σ ok) st₀) ((), st₉) = 0
-    · simp [hx]
-    · have hne := (fauth_exec_runFrom_slot_ne dom' κ C S m hdm' (honestDeliverPrefixBody m pk σ ok)
-        ((PMF.mem_support_iff _ _).mpr hst₀) ((PMF.mem_support_iff _ _).mpr hx)).2
-      have hclose : (Machine.closeEval (M.runFrom
-          (ProbOracleComp.query (.inl ((1 : Fin 2), .recv)) >>= fun r =>
-            pure (r == some m)) st₉)).map Prod.fst = PMF.pure false := by
-        by_cases h1 : (1 : Fin 2) ∈ C
-        · rw [Machine.runFrom_bind, Machine.runFrom_query,
-            execMachine_handle_inl_of_mem _ _ κ C h1, StateT.run_pure, pure_bind,
-            Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_map]
-          rfl
-        · rw [Machine.runFrom_bind, Machine.runFrom_query,
-            execMachine_handle_inl_of_notMem _ _ κ C h1]
-          let st' : M.State := (st₉.1, (AuthState.input dom' 1 .recv st₉.2).2)
-          refine (congrArg (fun p => (Machine.closeEval p).map Prod.fst)
-            (Machine.runFrom_pure M
-              ((AuthState.input dom' 1 .recv st₉.2).1 == some m) st')).trans ?_
-          rw [Machine.closeEval_pure, PMF.pure_map]
-          have hread : st₉.2.slot.read ≠ some m := fun hr =>
-            hne (congrArg AuthSlot.msg (AuthSlot.eq_of_read hr))
-          simp [AuthState.input, beq_false_of_ne hread]
-      rw [hclose, PMF.pure_apply]
-      split_ifs <;> simp_all
+  have henv : authHonestDeliverEnv m pk σ ok κ z =
+      authExec.compile (honestDeliverPrefix m pk σ ok) >>= fun _ =>
+        ProbOracleComp.query (.inl ((1 : Fin 2), .recv)) >>= fun r => pure (r == some m) := rfl
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  dsimp only [ucGame] at hb
+  rw [exec, Machine.eval_run_eq_bind_closeEval, PMF.mem_support_bind_iff] at hb
+  obtain ⟨st₀, hst₀, hb⟩ := hb
+  rw [henv, Machine.runFrom_bind, Machine.closeEval_bind, PMF.map_bind,
+    PMF.mem_support_bind_iff] at hb
+  obtain ⟨⟨⟨⟩, st₉⟩, hx, htail⟩ := hb
+  have hne := (fauth_exec_runFrom_slot_ne dom' κ C S m hdm' _ hst₀ hx).2
+  by_cases h1 : (1 : Fin 2) ∈ C
+  · rw [Machine.runFrom_bind, Machine.runFrom_query, execMachine_handle_inl_of_mem _ _ κ C h1,
+      StateT.run_pure, pure_bind, Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_map,
+      PMF.mem_support_pure_iff] at htail
+    exact htail
+  · rw [Machine.runFrom_bind, Machine.runFrom_query,
+      execMachine_handle_inl_of_notMem _ _ κ C h1] at htail
+    let st' : M.State := (st₉.1, (AuthState.input dom' 1 .recv st₉.2).2)
+    have hread : st₉.2.slot.read ≠ some m := fun hr =>
+      hne (congrArg AuthSlot.msg (AuthSlot.eq_of_read hr))
+    have hpure : (Machine.closeEval (M.runFrom
+        (pure ((AuthState.input dom' 1 .recv st₉.2).1 == some m)) st')).map Prod.fst =
+        PMF.pure false := by
+      rw [Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_map]
+      simp [AuthState.input, beq_false_of_ne hread]
+    exact (PMF.mem_support_pure_iff _ _).mp (hpure ▸ htail)
 
 /-- Sharp domain-mismatch separation: if `D.msg κ m = true`, `D.key κ pk = true`, and
 `dom' κ m = false` (even with honest parties), then `authHonestDeliverEnv` achieves advantage `1`
@@ -874,9 +788,10 @@ theorem advantage_authChannel_domainMismatch_eq_one (D : AuthChanDomains)
 theorem authForgeEnv_withinCalls (C : Finset (Fin 2)) (m₀ m pk σ : List Bool) (κ : ℕ)
     (z : List Bool) :
     ucWithinCalls κ 9 ⟨C, authForgeEnv m₀ m pk σ, z⟩ := by
-  dsimp only [ucWithinCalls, authForgeEnv]
-  repeat refine isQueryBounded_query_bind fun _ => ?_
-  exact OracleComp.IsCostBounded.pure _ _
+  exact (Game.AttackExec.ofQuery_compileFrom_isCostBounded
+      (spec := execSpec 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR) id (fun _ => 1)
+      (forgePrefix m₀ m pk σ)).bind fun _ =>
+    .liftBind (Sum.inr (.inl (1, .recv))) (fun r => pure (r == some m)) 0 fun _ => .pure _ 0
 
 /-- Honest-sender unforgeability under `authForgeEnv`: when `0 ∉ C` and `1 ∉ C`, even adversarial
 `deliverVerify true` is rejected by `fsig` and receiver `1` outputs `some m` with probability `0`,
@@ -888,15 +803,13 @@ theorem succProbability_authChannel_forge_honestSender_eq_zero (D : AuthChanDoma
       ((ucDummyGame (compose (authChannelProtocol D) fsig.toProtocol))
         ⟨C, authForgeEnv m₀ m pk σ, z⟩ κ) = 0 := by
   let s₀ : AuthChanState × SigState := ({ reg := { secParam := κ } }, { signerCorrupt := false })
-  suffices hrecv : ∃ sEnd : AuthChanState × SigState, (authRealMachine D κ C).runFrom
-      (authForgeEnv m₀ m pk σ κ z) s₀ = pure (none == some m, sEnd) by
-    exact (succProbability_ucDummyGame_recv D κ C _ m z none hrecv.choose ((congrArg _
-      (by simp [s₀, h0] : (({ reg := { secParam := κ } } : AuthChanState),
-        ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) = s₀)).trans
-      hrecv.choose_spec)).trans rfl
-  dsimp only [authForgeEnv]
-  rw [authRealMachine_runFrom_sender_bind D κ C h0 (.send m₀)]
-  repeat rw [authRealMachine_runFrom_net_bind]
+  refine (succProbability_ucDummyGame_script D κ C _ (forgePrefix m₀ m pk σ) m z _ rfl
+    (by
+      simp only [Game.SymMachine.eval, forgePrefix, Game.SymMachine.evalFrom_cons,
+        Game.SymMachine.evalFrom_nil, authSym, h0, decide_false, ↓reduceIte, Option.bind_some]
+      rfl)).trans ?_
+  simp only [h1, ↓reduceIte, beq_iff_eq, ite_eq_right_iff, one_ne_zero, imp_false]
+  refine fun hsome => Option.some_ne_none m (hsome.symm.trans ?_)
   by_cases hm₀ : D.msg κ m₀ = true
   · obtain ⟨hsetup, hclean3⟩ := authChanStep_honestSetup D κ C h0 m₀ pk hm₀
     dsimp only [List.foldl_cons, List.foldl_nil] at hsetup
@@ -923,14 +836,13 @@ theorem succProbability_authChannel_forge_honestSender_eq_zero (D : AuthChanDoma
         (by simp [p₅, p₃, slot₅, AuthChanState.clean, hkm.1, AuthSlot.read]) rfl rfl rfl rfl rfl
         (by simp [e₃]) hkm.2).2.2.1
       dsimp only [List.foldl_cons, List.foldl_nil] at hrej
-      rw [authRealMachine_runFrom_receiver_pure D κ C h1 .recv (fun r => r == some m), hrej]
-      exact ⟨_, rfl⟩
+      exact hrej
     · have hstep := authChanStep_deliverNoop D κ C p₅ e₃ m σ true h45.2 rfl
         ((not_and_or.mp hkm).elim (fun hk => .inl (by simp [p₅, slot₅, hk, AuthSlot.read]))
           (fun hm => .inr (Bool.eq_false_iff.mpr hm)))
       dsimp only [List.foldl_cons, List.foldl_nil] at hstep
-      rw [hstep, authRealMachine_runFrom_receiver_pure D κ C h1 .recv (fun r => r == some m), h45.2]
-      exact ⟨_, rfl⟩
+      rw [hstep, h45.2]
+      rfl
   · let p₀ : AuthChanState := { reg := { secParam := κ } }
     let e₁ := (sigRoutedNet C (.inr (.deliverKeyGen pk)) { signerCorrupt := false }).2
     have hi1 := authChanStep_idle_inv D κ C e₁ m σ
@@ -943,9 +855,8 @@ theorem succProbability_authChannel_forge_honestSender_eq_zero (D : AuthChanDoma
         (p₀, { signerCorrupt := false })).2 = (p₀, e₁) from rfl, hi1.2.1,
       show (authChanStep D κ C (.inl (.inl (.inl (0, .send pk)))) (p₀, e₁)).2 = (p₀, e₁) by simp
         [authChanStep, p₀, AuthChanState.clean, authRouted, routedPure_inl, h0],
-      hi1.2.2.1, hnoop, authRealMachine_runFrom_receiver_pure D κ C h1 .recv (fun r => r == some m),
-      hi1.1]
-    exact ⟨_, rfl⟩
+      hi1.2.2.1, hnoop, hi1.1]
+    rfl
 
 /-- Corrupted-sender acceptance on the same `authForgeEnv`: when `0 ∈ C` and `1 ∉ C` with valid
 `m` and `pk`, receiver `1` outputs `some m` with probability `1`. -/
@@ -988,20 +899,12 @@ theorem succProbability_authChannel_forge_corruptSender_eq_one (D : AuthChanDoma
       fsigOnInput_one, SigSlots.onVerifier, e₇, p₈]
   have hclean8 : p₈.clean D κ = p₈ := by
     simp [p₈, p₅, AuthChanState.clean, hk, hm, Option.filter_some]
-  let s₀ : AuthChanState × SigState := (p₀, e₀)
-  have hs0 : (({ reg := { secParam := κ } } : AuthChanState),
-      ({ signerCorrupt := decide ((0 : Fin 2) ∈ C) } : SigState)) = s₀ := by
-    simp [s₀, p₀, e₀, h0]
-  have hrun0 : (authRealMachine D κ C).runFrom (authForgeEnv m₀ m pk σ κ z) s₀ =
-      pure (some m == some m, (p₈, e₇)) := by
-    dsimp only [authForgeEnv]
-    rw [authRealMachine_runFrom_corrupt_bind D κ C h0]
-    repeat rw [authRealMachine_runFrom_net_bind]
-    rw [hs₂, hs₃, hs₄, hs₅, hs₆, hs₇, hs₈,
-      authRealMachine_runFrom_receiver_pure D κ C h1 .recv (fun r => r == some m), hclean8]
-    rfl
-  exact (succProbability_ucDummyGame_recv D κ C _ m z (some m) (p₈, e₇)
-    ((congrArg _ hs0).trans hrun0)).trans (by simp)
+  refine (succProbability_ucDummyGame_script D κ C _ (forgePrefix m₀ m pk σ) m z
+    (p₈, e₇) rfl ?_).trans (by simp [h1, hclean8, AuthChanState.output, p₈])
+  simp only [Game.SymMachine.eval, forgePrefix, Game.SymMachine.evalFrom_cons,
+    Game.SymMachine.evalFrom_nil, authSym, h0, decide_true, ↓reduceIte, Option.bind_some]
+  dsimp only [p₀, e₀] at hs₂
+  rw [hs₂, hs₃, hs₄, hs₅, hs₆, hs₇, hs₈]
 
 end
 

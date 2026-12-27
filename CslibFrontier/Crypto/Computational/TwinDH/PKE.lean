@@ -21,6 +21,7 @@ import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -174,9 +175,8 @@ theorem run_twinDHPKEEncryptWordProb (n : ℕ) (d : F.Desc)
           let out := F.twinDHKEMEncapsWord d H X₁ X₂ (y : ZMod (F.order d))
           (post n out.key, out.ciphertext)) <$> F.toPrimeOrderGroupFamily.sampleExp n d)
         E.encrypt n [] msg := by
-  simp only [twinDHPKEEncryptWordProb, Encryption.hybridEncrypt, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_pure, F.run_twinDHKEMEncapsWordProb,
-    bind_map_left]
+  simp only [twinDHPKEEncryptWordProb, Encryption.hybridEncrypt, rhl_inline,
+    F.run_twinDHKEMEncapsWordProb, bind_map_left]
 
 /-- Running `twinDHPKEDecryptFunctionOracle` against `twinDHKEMROAnswer d H` coincides with
 `Encryption.hybridDecrypt` on ciphertext space `F.isElem (d, ·)`. -/
@@ -192,8 +192,7 @@ theorem run_twinDHPKEEncryptWordProb (n : ℕ) (d : F.Desc)
   unfold twinDHPKEDecryptFunctionOracle Encryption.hybridDecrypt
   cases hc : (encProd encBits encBits (undelimit ct, dropDelimited ct) == ct)
   · simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_pure]
-  · simp only [Bool.true_and, ↓reduceIte, ProbOracleComp.run_bind,
-      F.run_twinDHKEMDecapsFunctionOracle, pure_bind]
+  · simp only [Bool.true_and, ↓reduceIte, rhl_inline, F.run_twinDHKEMDecapsFunctionOracle]
     cases his : F.isElem (d, undelimit ct)
     · simp only [Bool.false_eq_true, ↓reduceIte, F.twinDHKEMDecapsWord_of_not_isElem d H _ _ his,
         ProbOracleComp.run_pure]
@@ -491,16 +490,15 @@ private theorem run_twinDHPKEKEMHandler (n : ℕ) (d : F.Desc)
               (F.twinDHKEMDecapsWord d H x₁ x₂ c).map (post n))
             E.decrypt n [] ct)) := by
   intro ctK; rcases req with ⟨_ | _, w⟩
-  · simp only [twinDHPKEKEMHandler, ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure,
-      F.twinDHKEMCCAWordAnswer_hash, List.take_of_length_le (F.twinDHKEMROAnswer_length_le d H w)]
+  · simp only [twinDHPKEKEMHandler, rhl_inline, F.twinDHKEMCCAWordAnswer_hash,
+      List.take_of_length_le (F.twinDHKEMROAnswer_length_le d H w)]
   · dsimp only [twinDHPKEKEMHandler, Encryption.hybridDecrypt]
     cases hc : (encProd encBits encBits (undelimit w, dropDelimited w) == w)
     · simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_pure,
         encSilentOption_none]
     · simp only [Bool.true_and, ↓reduceIte]; cases hk : (undelimit w == ctK)
       · have hne : undelimit w ≠ ctK := by simpa [beq_iff_eq] using hk
-        simp only [Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-          ProbOracleComp.run_query, ProbOracleComp.run_pure, map_pure, pure_bind,
+        simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline,
           F.twinDHKEMCCAWordAnswer_decaps_of_ne d H x₁ x₂ hne]
         cases hdec : F.decode d (undelimit w) with
         | none =>
@@ -537,14 +535,12 @@ private theorem eval_run_twinDHPKEToKEM (adversary : TwinDHPKEROMAdversary)
   intro g ctK pk
   have h1 := F.run_twinDHPKEKEMHandler E keyLen post n d H x₁ x₂ (post n kRaw) y
   simp only [twinDHPKEToKEM, twinDHPKEKEMContinuation, pkeIdealRun, undelimit_encTwinDHKEMChallenge,
-    kemFieldsDecoder_dropDelimited, ← encTwinDHPKEPublicKey_eq_bits, ProbOracleComp.run_bind,
-    ProbOracleComp.run_simulate, ProbComp.eval_bind]
+    kemFieldsDecoder_dropDelimited, ← encTwinDHPKEPublicKey_eq_bits, rhl_inline]
   congr 1
   · congr 3; funext ⟨op, w⟩; cases op <;> exact h1 _
   · funext choice
     by_cases hlen : (choice.msg₀.length == n && choice.msg₁.length == n) = true
-    · simp only [hlen, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-        ProbOracleComp.run_simulate, ProbComp.eval_bind]
+    · simp only [hlen, ↓reduceIte, rhl_inline]
       refine congrArg (PMF.bind _) (funext fun ctD => ?_)
       congr 3; funext ⟨op, w⟩; cases op
       · simpa using h1 (.hash, w)
@@ -555,7 +551,7 @@ private theorem eval_run_twinDHPKEToKEM (adversary : TwinDHPKEROMAdversary)
               (TwinDHPKEOp.decrypt, encProd encBits encBits (ctK, ctD))) = false :=
             beq_false_of_ne fun h => hct (Prod.mk.inj h).2
           simp only [hne, hne', Bool.false_eq_true, ↓reduceIte]; exact h1 (.decrypt, w)
-    · simp only [hlen, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure]
+    · simp only [hlen, Bool.false_eq_true, ↓reduceIte, rhl_inline]
 
 /-- In the real KEM world (`bit = true`), `twinDHPKEToKEM` runs `twinDHPKECCAWordGame`. -/
 theorem eval_twinDHKEMCCAWordGame_toKEM_true (setup : ℕ → PMF F.Desc)
@@ -630,10 +626,8 @@ private theorem eval_twinDHKEMCCAWordGame_toKEMHiddenBit (setup : ℕ → PMF F.
     let _ : Fintype (TwinDH.TwinQuery (F.Carrier d)) := F.pkeFintypeTwinQuery d
     rw [F.twinDHKEMCCAWordGameAt_eq]
     simp_rw [F.twinDHKEMCCAWordGameAt_eq]
-    simp only [twinDHPKEToKEMHiddenBit, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-      ProbOracleComp.run_pure, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-      PMF.map_bind]
-    pmf_hoist (PMF.uniformOfFintype Bool)
+    simp only [twinDHPKEToKEMHiddenBit, rhl_inline, ProbComp.eval_uniform]
+    rhl_swap left bit to_front
     rfl
   calc
     (setup n).bind (fun d => F.twinDHKEMCCAWordGameAt keyLen
@@ -916,23 +910,21 @@ private theorem eval_demROProg_eager (adversary : TwinDHPKEROMAdversary) (bit : 
       F.pkeIdealRun E keyLen post n d H x₁ x₂ pk ctK k adversary bit := by
   have h0 := F.run_routeDEMToTwinRO E post n d H x₁ x₂ ctK k none hctK (Or.inl rfl)
   rw [ProbOracleComp.interpret_pure_eq_eval_run]
-  simp only [demROProg, pkeIdealRun, ProbOracleComp.run_bind, ProbOracleComp.run_simulate,
-    h0, ProbComp.eval_bind]
+  simp only [demROProg, pkeIdealRun, rhl_inline, h0]
   congr 1
   · congr 3; funext ⟨op, w⟩; cases op
     · rfl
     · simp only [Option.some_beq_none, Bool.false_eq_true, ↓reduceIte]
   · funext choice
     by_cases hv : (choice.msg₀.length == n && choice.msg₁.length == n) = true
-    · simp only [hv, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-        ProbOracleComp.run_simulate, ProbComp.eval_bind]
+    · simp only [hv, ↓reduceIte, rhl_inline]
       refine congrArg (PMF.bind _) (funext fun ctD => ?_)
       have h1 := F.run_routeDEMToTwinRO E post n d H x₁ x₂ ctK k _ hctK (Or.inr ⟨ctD, rfl⟩)
       simp only [h1]
       congr 3; funext ⟨op, w⟩; cases op
       · rfl
       · simp only [Option.some_beq_some]; rfl
-    · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure]
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte, rhl_inline]
 
 private noncomputable abbrev demMemoOracle (n : ℕ) (d : F.Desc) :
     TwinDH.TwinQuery (F.Carrier d) → StateT (List (List Bool × List Bool)) PMF (List Bool) :=
@@ -999,11 +991,9 @@ private theorem eval_demHandler_decrypt_step (symBound : ℕ → List Bool → �
           simp only [twinQueryKeyMap, hcw, F.smul_encode]; rfl
         simp only [hk', Bool.false_eq_true, ↓reduceIte, OracleComp.interpret_bind,
           ProbOracleComp.interpret_sample, OracleComp.run_interpret_lift, ProbComp.unifFin,
-          OracleComp.interpret_query_eq_self, StateT.run_bind, OracleComp.interpret_map,
-          ProbOracleComp.interpret_query, ProbComp.eval_bind, ProbComp.eval_map,
-          ProbComp.eval_memoize, demMemoOracle, hkm, StateT.run_map, PMF.monad_map_eq_map,
-          OracleComp.interpret_pure, StateT.run_pure, ProbComp.eval_pure, PMF.map,
-          Function.comp_def, PMF.bind_bind, PMF.pure_bind]; rfl
+          OracleComp.interpret_query_eq_self, OracleComp.interpret_map,
+          ProbOracleComp.interpret_query, OracleComp.interpret_pure, ProbComp.eval_memoize,
+          demMemoOracle, hkm, rhl_inline, PMF.map]; rfl
       · have hk' : F.encode d C = ctK := hcw ▸ beq_iff_eq.mp hk
         have hdecO (l : List (List Bool)) :
             (E.oneTimeCCAOracle n k bit (true, dropDelimited w)).run l =
@@ -1012,9 +1002,8 @@ private theorem eval_demHandler_decrypt_step (symBound : ℕ → List Bool → �
           simp only [StateT.run, SymmetricCipher.oneTimeCCAOracle, ↓reduceIte]
           split_ifs <;> rfl
         simp only [hk', beq_self_eq_true, ↓reduceIte, OracleComp.interpret_bind,
-          OracleComp.interpret_map, ProbOracleComp.interpret_query, StateT.run_bind, StateT.run_map,
-          hdecO, map_pure, pure_bind, OracleComp.interpret_pure, StateT.run_pure,
-          ProbComp.eval_pure]
+          OracleComp.interpret_map, ProbOracleComp.interpret_query, OracleComp.interpret_pure,
+          hdecO, rhl_inline]
         rcases hlog with ⟨rfl, rfl⟩ | ⟨ctD, rfl, rfl⟩
         · simp [List.take_of_length_le (hsym _), PMF.monad_pure_eq_pure, PMF.pure_map]
         · have hiff : w = encProd encBits encBits (ctK, ctD) ↔ dropDelimited w = ctD := by
@@ -1089,21 +1078,17 @@ theorem eval_twinDHPKEDEMGame (setupProb : ℕ → ProbComp F.Desc)
           (E.oneTimeCCAOracle n k bit)) (ProbOracleComp.sample p)).run l = (·, l) <$> p := by
     simp [ProbOracleComp.interpret_sample, OracleComp.run_interpret_lift, ProbComp.unifFin]
   simp only [SymmetricCipher.ccaOneTimeGame, twinDHPKEToDEM, twinDHPKEDEMContinuation,
-    demPhase1, demPhase2, twinDHPKEDEMGame, OracleComp.interpret_bind, StateT.run_bind, hlift,
-    pmf_norm]
+    demPhase1, demPhase2, twinDHPKEDEMGame, OracleComp.interpret_bind, hlift, rhl_inline]
   rw [PMF.bind_comm]
   peel_binds d
   let _ : Fintype (F.Carrier d) := F.pkeFintypeCarrier d
   let _ : Fintype (TwinDH.TwinQuery (F.Carrier d)) := F.pkeFintypeTwinQuery d
   simp only [twinDHPKEDEMGameAt, PMF.monad_bind_eq_bind]
-  rw [PMF.bind_comm (ProbComp.eval (E.keyGen n))]
-  conv_rhs => rw [PMF.bind_comm]
-  refine PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_
-  rw [PMF.bind_comm (ProbComp.eval (E.keyGen n))]
-  conv_rhs => rw [PMF.bind_comm]
-  refine PMF.bind_congr_on_support _ _ _ fun y _ => ?_
-  conv_rhs => rw [PMF.bind_comm]
-  refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
+  rhl_swap right k to_front
+  rhl_swap right H after y
+  refine PMF.bind_congr_on_support _ _ _ fun k hk =>
+    PMF.bind_congr_on_support _ _ _ fun keys hkeys =>
+      PMF.bind_congr_on_support _ _ _ fun y _ => ?_
   supp_cases hkeys [twinDHKEMKeyGenWordProb, F.smul_encode] with ⟨x₁, -, x₂, -, rfl⟩
   let ctK := F.encode d ((y : ZMod (F.order d)) • F.generator d)
   let pk := encTwinDHPKEPublicKey F.toPrimeOrderGroupFamily
@@ -1118,8 +1103,7 @@ theorem eval_twinDHPKEDEMGame (setupProb : ℕ → ProbComp F.Desc)
     (F.demROProg E post adversary bit n d (x₁ : ZMod (F.order d)) (x₂ : ZMod (F.order d)) pk ctK k)
   simp only [PMF.monad_bind_eq_bind, F.eval_demROProg_eager (hctK := hctK)] at hlazy
   rw [hlazy]
-  simp only [F.smul_encode, demROProg, OracleComp.interpret_bind, StateT.run_bind, PMF.map_bind,
-    PMF.monad_bind_eq_bind]
+  simp only [F.smul_encode, demROProg, OracleComp.interpret_bind, rhl_inline]
   rw [F.eval_dem_phase E keyLen post symBound n d x₁ x₂ ctK k bit [] none (Or.inl ⟨rfl, rfl⟩)
     (hsym k hk)]
   simp only [PMF.bind_map, Function.comp_def]
@@ -1131,15 +1115,13 @@ theorem eval_twinDHPKEDEMGame (setupProb : ℕ → ProbComp F.Desc)
       simp [StateT.run, SymmetricCipher.oneTimeCCAOracle, encProd_apply, encBits_apply,
         undelimit_delimit_append, dropDelimited_delimit_append, hv]
     simp only [hv, ↓reduceIte, OracleComp.interpret_bind, OracleComp.interpret_map,
-      ProbOracleComp.interpret_query, StateT.run_bind, StateT.run_map, henc,
-      ProbOracleComp.interpret_sample, OracleComp.run_interpret_lift,
-      ← OracleComp.evalWith_eq_interpret, pmf_norm]
+      ProbOracleComp.interpret_query, henc, ProbOracleComp.interpret_sample,
+      OracleComp.run_interpret_lift, ← OracleComp.evalWith_eq_interpret, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun ctD hctD => ?_
     rw [List.take_of_length_le (hct k hk _ (by cases bit <;> simp_all) ctD hctD),
       F.eval_dem_phase E keyLen post symBound n d x₁ x₂ ctK k bit [ctD]
         (some (encProd encBits encBits (ctK, ctD))) (Or.inr ⟨ctD, rfl, rfl⟩) (hsym k hk)]
-    simp only [OracleComp.interpret_pure, StateT.run_pure, ProbComp.eval_pure, PMF.pure_bind,
-      pmf_norm]
+    simp only [OracleComp.interpret_pure, rhl_inline]
     rfl
   · simp [hv, pmf_norm, PMF.pure_map]
 

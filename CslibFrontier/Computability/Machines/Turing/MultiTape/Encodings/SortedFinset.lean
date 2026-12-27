@@ -35,8 +35,9 @@ and framed with `encList`.
 
 ## Main results
 
-* `Turing.MultiTapeTM.mem_sortedFinsetList`, `Turing.MultiTapeTM.nodup_sortedFinsetList`:
-  membership and duplicate-free lemmas for the canonical listing.
+* `Turing.MultiTapeTM.mem_sortedFinsetList`, `Turing.MultiTapeTM.nodup_sortedFinsetList`,
+  `Turing.MultiTapeTM.sortedFinsetList_singleton`:
+  membership, duplicate-free, and singleton lemmas for the canonical listing.
 * `Turing.MultiTapeTM.length_encSortedFinset`, `Turing.MultiTapeTM.length_encSortedFinset_empty`,
   `Turing.MultiTapeTM.length_encSortedFinset_subset`,
   `Turing.MultiTapeTM.length_encSortedFinset_union_le`,
@@ -47,6 +48,7 @@ and framed with `encList`.
 * `Turing.MultiTapeTM.computable_sortedFinset_sort`,
   `Turing.MultiTapeTM.computable_sortedFinset_ofList`,
   `Turing.MultiTapeTM.computable_sortedFinset_mem`,
+  `Turing.MultiTapeTM.computable_sortedFinset_nonempty`,
   `Turing.MultiTapeTM.computable_sortedFinset_insert`,
   `Turing.MultiTapeTM.computable_sortedFinset_union`,
   `Turing.MultiTapeTM.computable_sortedFinset_filter`,
@@ -75,6 +77,12 @@ theorem nodup_sortedFinsetList {α : Type} (enc : α ↪ List Bool) (s : Finset 
     (sortedFinsetList enc s).Nodup := by
   let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
   exact Finset.sort_nodup s (· ≤ ·)
+
+/-- The canonical sorted listing of a singleton finset `{a}` is `[a]`. -/
+@[simp] theorem sortedFinsetList_singleton {α : Type} (enc : α ↪ List Bool) (a : α) :
+    sortedFinsetList enc {a} = [a] := by
+  let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
+  exact Finset.sort_singleton _ a
 
 private theorem sortedFinsetList_toFinset {α : Type} [DecidableEq α] (enc : α ↪ List Bool)
     (s : Finset α) : (sortedFinsetList enc s).toFinset = s := by
@@ -220,6 +228,20 @@ theorem length_encSortedFinset_biUnion_le {ι α : Type} [DecidableEq α] (enc :
     ComputableInPolyTime (fun x => decide (a x ∈ s x)) encIn encBool :=
   (ComputableInPolyTime.decide_mem (computable_sortedFinset_sort hs) ha).of_enc_eq fun x =>
     congrArg encBool (by simp only [mem_sortedFinsetList])
+
+/-- Testing whether a computed `encSortedFinset` is nonempty is polynomial time. -/
+@[fun_prop] theorem computable_sortedFinset_nonempty {α γ : Type}
+    {encIn : γ ↪ List Bool} {enc : α ↪ List Bool} {s : γ → Finset α}
+    (hs : ComputableInPolyTime s encIn (encSortedFinset enc)) :
+    ComputableInPolyTime (fun x => decide (s x).Nonempty) encIn encBool := by
+  have hne : ComputableInPolyTime (fun x => !(sortedFinsetList enc (s x)).isEmpty)
+      encIn encBool := by
+    have _ := computable_sortedFinset_sort hs
+    realize_ppt
+  exact hne.of_enc_eq fun x => congrArg encBool <| by
+    rw [Bool.eq_iff_iff, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem,
+      decide_eq_true_iff, Finset.Nonempty]
+    simp only [mem_sortedFinsetList]
 
 /-- Inserting a computed element into a computed `encSortedFinset` is polynomial time. -/
 @[fun_prop] theorem computable_sortedFinset_insert {α γ : Type} [DecidableEq α]

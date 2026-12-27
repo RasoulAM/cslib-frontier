@@ -10,8 +10,7 @@ module
 public import CslibFrontier.Computability.WordRAM.Compile
 public import CslibFrontier.DataStructure.BTree.WordRAM.Rep
 import CslibFrontier.DataStructure.BTree.WordRAM.Loops
-import CslibFrontier.Computability.WordRAM.Notation
-import CslibFrontier.Computability.WordRAM.SymbolicExec
+import CslibFrontier.Computability.WordRAM.FlatEndpoint
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 import CslibFrontier.Tactic.NatFarkas
 
@@ -88,9 +87,6 @@ private def lookupStep : Code .standard 20 := ram[
   ⟪loadAndScan⟫;
   ⟪lookupBranch⟫ ]
 
-private def lookupLoop : Code .standard 20 := ram[
-  while rZero < rActive do [⟪lookupStep⟫] ]
-
 /-- Look up key `rKey` in the arena at `rBase` of minimum degree `rDeg`, setting `rFound` (`1` or
 `0`) and `rVal` (found value or `0`) without modifying memory. -/
 def lookupCode : Code .standard 20 := ram[
@@ -108,7 +104,7 @@ def lookupCode : Code .standard 20 := ram[
     rStride ← rStride + rTmp1;
     rCur ← *rBase;
     rActive ← #1;
-    ⟪lookupLoop⟫
+    ⟪descendLoop lookupStep⟫
   ] ]
 
 private theorem lookupDescendOrStop_spec {w base capNodes t u slot : ℕ} {x : Data 20}
@@ -186,13 +182,10 @@ private theorem lookupStep_spec {w base capNodes t u k : ℕ} {x : Data 20}
 /-- A lookup step that clears `rActive` ends the descent loop after one iteration. -/
 private theorem lookupLoop_of_stop {w t l : ℕ} {x y : Data 20}
     (hstep : ExecWithin w lookupStep x y (16 * t + 19))
-    (hz : x.regs rZero = 0) (hact : x.regs rActive = 1)
-    (hz_y : y.regs rZero = 0) (hact_y : y.regs rActive = 0) :
-    ExecWithin w lookupLoop x y ((16 * t + 21) * (l + 1) + 2) := by
+    (hz : x.regs rZero = 0) (hact : x.regs rActive = 1) (hact_y : y.regs rActive = 0) :
+    ExecWithin w (descendLoop lookupStep) x y ((16 * t + 21) * (l + 1) + 2) := by
   have := Nat.le_mul_of_pos_right (16 * t + 21) (by nat_farkas : 0 < l + 1)
-  exact (hstep.loop_iter (by simp only [Cond.holds_lt, hz, hact, Nat.zero_lt_one])
-    (ExecWithin.loop_exit (by simp only [Cond.holds_lt, hz_y, hact_y, Nat.lt_irrefl,
-      not_false_eq_true]))).mono (by nat_farkas)
+  exact (descendLoop_iter hz hact hstep (descendLoop_exit hact_y)).mono (by nat_farkas)
 
 private theorem lookupLoop_spec {l w base capNodes t u k : ℕ} {x : Data 20}
     (ht : 2 ≤ t) (hbdd : x.Bounded w) (hfit : Fits w (base + arenaWords t capNodes))
@@ -203,7 +196,7 @@ private theorem lookupLoop_spec {l w base capNodes t u k : ℕ} {x : Data 20}
     (hstride : x.regs rStride = 6 * t) (hkey : x.regs rKey = k)
     (hcur : x.regs rCur = u) (hact : x.regs rActive = 1)
     (hfound0 : x.regs rFound = 0) (hval0 : x.regs rVal = 0) :
-    ∃ y, ExecWithin w lookupLoop x y ((16 * t + 21) * (l + 1) + 2) ∧
+    ∃ y, ExecWithin w (descendLoop lookupStep) x y ((16 * t + 21) * (l + 1) + 2) ∧
       y.mem = x.mem ∧
       y.regs rBase = base ∧
       y.regs rDeg = t ∧
@@ -222,7 +215,7 @@ private theorem lookupLoop_spec {l w base capNodes t u k : ℕ} {x : Data 20}
     · simp only [hhit] at hbr
       obtain ⟨hfnd₁, hval₁, hact₁⟩ := hbr
       have hlk := lookup_readTree_eq_some hs hhit.1 hhit.2
-      exact ⟨x₁, lookupLoop_of_stop hstep hz hact hz₁ hact₁, hmem₁, hb₁_reg, hd₁,
+      exact ⟨x₁, lookupLoop_of_stop hstep hz hact hact₁, hmem₁, hb₁_reg, hd₁,
         by simp only [hlk, hfnd₁, Option.isSome_some, ↓reduceIte],
         by simp only [hlk, hval₁, Option.getD_some]⟩
     · have hgt_all := keyAt_gt_of_slotCount_not_hit (fun _ _ => hs.keys_strict) hhit
@@ -231,7 +224,7 @@ private theorem lookupLoop_spec {l w base capNodes t u k : ℕ} {x : Data 20}
         obtain ⟨hact₁, hfnd₁, hval₁⟩ := hbr
         have hlk := lookup_readTree_leaf_none hs fun i hi =>
           (lt_or_ge i slot).elim (fun h => (hsc.2.1 i h).ne) fun h => (hgt_all i h hi).ne'
-        exact ⟨x₁, lookupLoop_of_stop hstep hz hact hz₁ hact₁, hmem₁, hb₁_reg, hd₁,
+        exact ⟨x₁, lookupLoop_of_stop hstep hz hact hact₁, hmem₁, hb₁_reg, hd₁,
           by simp [hlk, hfnd₁, hfound0], by simp [hlk, hval₁, hval0]⟩
       · simp only [hhit, hv.leafFlag_eq, Nat.succ_ne_zero, ↓reduceIte] at hbr
         obtain ⟨hcur₁, hact₁, hfnd₁, hval₁⟩ := hbr
@@ -244,9 +237,9 @@ private theorem lookupLoop_spec {l w base capNodes t u k : ℕ} {x : Data 20}
             (hval₁.trans hval0)
         have hlk := lookup_readTree_succ_eq_child hs hsc.1 hsc.2.1 hgt_all
         rw [hmem₁, ← hlk] at hfnd_y hval_y
-        exact ⟨y, (hstep.loop_iter (by simp only [Cond.holds_lt, hz, hact, Nat.zero_lt_one])
-          hy_rec).mono (by rw [Nat.mul_succ _ (l + 1)]; nat_farkas), hmem_y.trans hmem₁, hb_y,
-          hd_y, hfnd_y, hval_y⟩
+        exact ⟨y, (descendLoop_iter hz hact hstep hy_rec).mono
+          (by rw [Nat.mul_succ _ (l + 1)]; nat_farkas), hmem_y.trans hmem₁, hb_y, hd_y, hfnd_y,
+          hval_y⟩
 
 /-- `lookupCode` evaluates `BTree.lookup k tr` in at most `(16 * t + 21) * tr.height + 16`
 standard Word-RAM instructions without modifying memory, preserving `Rep`. -/
@@ -265,7 +258,7 @@ theorem lookupCode_spec {w base capNodes t k : ℕ} {tr : BTree ℕ ℕ} {x : Da
   rcases hspec with ⟨hcnt0, rfl⟩ | ⟨hcnt_pos, l, rfl, hv, hs, hrange⟩
   · wram_exec * (disch := nat_farkas_disch) [lookupCode, hcnt0]
     exact fun hb => ⟨by nat_farkas,
-      ⟨hb, ht, by regs_frame, by regs_frame, hfit, hcnt_le, Or.inl ⟨hcnt0, rfl⟩⟩,
+      hr.of_frame hb rfl (by regs_frame) (by regs_frame),
       rfl, by wram_simp (disch := nat_farkas_disch) [BTree.lookup_leaf]; rfl,
       by wram_simp (disch := nat_farkas_disch) [BTree.lookup_leaf]; rfl⟩
   · have hst_le := stride_le_arena (base := base) (t := t) (by nat_farkas : 1 ≤ capNodes)
@@ -282,8 +275,9 @@ theorem lookupCode_spec {w base capNodes t k : ℕ} {tr : BTree ℕ ℕ} {x : Da
       wram_bounded <;> nat_farkas
     simp only [Data.set_mem] at hmem_y hfnd_y hval_y
     rw [hv.balanced_and_height.2]
-    exact fun hb => ⟨by nat_farkas, ⟨hb, ht, hb_y, hd_y, hfit, hmem_y.symm ▸ hcnt_le,
-      hmem_y.symm ▸ Or.inr ⟨hcnt_pos, l, rfl, hv, hs, hrange⟩⟩, hmem_y, hfnd_y, hval_y⟩
+    exact fun hb => ⟨by nat_farkas,
+      hr.of_frame hb hmem_y (hb_y.trans hbase.symm) (hd_y.trans hdeg.symm), hmem_y, hfnd_y,
+      hval_y⟩
 
 /-- Logarithmic `O(t log_t n)` Word-RAM instruction bound for `lookupCode`. -/
 theorem lookupCode_log_spec {w base capNodes t k : ℕ} {tr : BTree ℕ ℕ} {x : Data 20}
@@ -304,12 +298,12 @@ def lookupProgram : Program .standard 20 := lookupCode.program rVal
 
 /-- `lookupCode` does not read the runtime word width `w`. -/
 theorem not_readsWidth_lookupCode : ¬lookupCode.ReadsWidth := by
-  simp [lookupCode, lookupLoop, lookupStep, lookupBranch, lookupDescendOrStop,
+  simp [lookupCode, descendLoop, lookupStep, lookupBranch, lookupDescendOrStop,
     Code.ReadsWidth, Op.ReadsWidth, Op.bin, not_readsWidth_loadAndScan]
 
 /-- `lookupCode` is deterministic (`rand`-free). -/
 theorem isRandFree_lookupCode : lookupCode.IsRandFree := by
-  simp [lookupCode, lookupLoop, lookupStep, lookupBranch, lookupDescendOrStop,
+  simp [lookupCode, descendLoop, lookupStep, lookupBranch, lookupDescendOrStop,
     Code.IsRandFree, isRandFree_loadAndScan]
 
 /-- `lookupProgram` does not read the runtime word width `w`. -/
@@ -335,13 +329,9 @@ theorem lookupProgram_spec {w base capNodes t k : ℕ} {tr : BTree ℕ ℕ} {x :
       y.mem = x.mem ∧
       y.regs rFound = (if (BTree.lookup k tr).isSome then 1 else 0) ∧
       y.regs rVal = (BTree.lookup k tr).getD 0 := by
-  obtain ⟨y, ⟨steps, hle, hexec⟩, hrep, hmem, hfnd, hval⟩ := lookupCode_log_spec hr hkey
-  have hhalt : step w lookupProgram ⟨0 + lookupCode.size, y⟩ = .halt (y.regs rVal) :=
-    step_halt (by simp [lookupProgram, Code.program])
-  rw [Nat.zero_add, hval] at hhalt
-  have hruns : Runs w lookupProgram ⟨0, x⟩ ⟨lookupCode.size, y⟩ steps := by
-    simpa only [Nat.zero_add] using
-      hexec.runs (pc := 0) (p := lookupProgram) (Program.Contains.self _).append_left
-  exact ⟨y, steps, hruns, hhalt, by nat_farkas, hrep, hmem, hfnd, hval⟩
+  obtain ⟨y, he, hrep, hmem, hfnd, hval⟩ := lookupCode_log_spec hr hkey
+  obtain ⟨steps, hle, hruns, -⟩ := he.to_program rVal
+  exact ⟨y, steps, hruns, hval ▸ lookupCode.step_program_size rVal y, Nat.succ_le_succ hle,
+    hrep, hmem, hfnd, hval⟩
 
 end Cslib.DataStructure.BTree.WordRAM

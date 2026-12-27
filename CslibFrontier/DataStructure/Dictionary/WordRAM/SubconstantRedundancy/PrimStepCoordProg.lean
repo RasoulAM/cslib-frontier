@@ -29,8 +29,7 @@ pipeline in `TreeRouting.lean` over `LevelCoordWord` (`node`, `id`, `quot`):
 * **Level `0 ↔ 1` conversion (`primZeroToCoordOneGenProg`, `coordOneToPrimZeroGenProg`)**:
   realizes `primZeroToOneEquiv.trans primOneToCoordOneEquiv` and its inverse without forming
   multi-word `xL + 2 ^ s₀ * xR`, certified with concrete `Memory.FramedTriple` specs,
-  parameter-free `RealizesBounded .exact` and `Realizes .exact` certificates, `TreeRouting`
-  refinements
+  parameter-free `RealizesBounded .exact` certificates, `TreeRouting` refinements
   (`primZeroToCoordOneGenProg_refines`, `coordOneToPrimZeroGenProg_refines`), and round-trip
   correctness (`primZeroOne_roundtrip_framedTriple`).
 
@@ -44,11 +43,9 @@ pipeline in `TreeRouting.lean` over `LevelCoordWord` (`node`, `id`, `quot`):
 ## Main results
 
 * `primZeroToCoordOneGenProg_framedTriple`, `realizesBounded_primZeroToCoordOneGen`,
-  `realizes_primZeroToCoordOneGen`, `coordOneToPrimZeroGenProg_framedTriple`,
-  `realizesBounded_coordOneToPrimZeroGen`, `realizes_coordOneToPrimZeroGen`,
-  `primZeroOne_roundtrip_framedTriple`: concrete framed specs, `RealizesBounded .exact` and
-  `Realizes .exact` certificates, and
-  round-trip correctness for `0 ↔ 1`.
+  `coordOneToPrimZeroGenProg_framedTriple`, `realizesBounded_coordOneToPrimZeroGen`,
+  `primZeroOne_roundtrip_framedTriple`: concrete framed specs, `RealizesBounded .exact`
+  certificates, and round-trip correctness for `0 ↔ 1`.
 * `primZeroToCoordOneGenProg_refines`, `coordOneToPrimZeroGenProg_refines`: exact refinement of
   `primZeroToOneEquiv.trans primOneToCoordOneEquiv` and its inverse via `extractRouterSeed`,
   `extractIdSeed`, `RouterLevelLayout`, and `IdLevelLayout`.
@@ -211,15 +208,6 @@ theorem realizesBounded_primZeroToCoordOneGen :
     | exact hvpI.fits_totalBits.of_le ((Nat.le_add_right _ _).trans hvpI.seed_end_le)
     | simpa only [Nat.one_shiftLeft] using h.2 _ rfl
 
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for
-`primZeroToCoordOneGenProg`. -/
-theorem realizes_primZeroToCoordOneGen :
-    Realizes .exact primZeroToCoordOneGenProg
-      (WordEncoding.encode (α := PrimZeroOneParams × (ℕ × ℕ)))
-      (WordEncoding.encode (α := LevelCoordWord))
-      PrimZeroToCoordOnePre (fun _ _ => 0) :=
-  realizesBounded_primZeroToCoordOneGen.toRealizes
-
 /-- Inverse `1 → 0` routing step `⟨u₁, id₁, q₁⟩ ↦ (xL, xR)` without forming `xL + 2 ^ s₀ * xR`. -/
 def coordOneToPrimZeroGenProg :
     PrimZeroOneParams × LevelCoordWord → Memory.Prog (ℕ × ℕ)
@@ -305,15 +293,6 @@ theorem realizesBounded_coordOneToPrimZeroGen :
       (by simpa [Fits, WordEncoding.encode, WordEncoding.width, appendWords, Fin.appendEquiv,
         Fin.append, Fin.addCases] using hwords ⟨30, by decide⟩)
       (routerRound_clientResult_fits (h.2 _ rfl).2 (clientState_width w _ _ ▸ hwf₁))
-
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for
-`coordOneToPrimZeroGenProg`. -/
-theorem realizes_coordOneToPrimZeroGen :
-    Realizes .exact coordOneToPrimZeroGenProg
-      (WordEncoding.encode (α := PrimZeroOneParams × LevelCoordWord))
-      (WordEncoding.encode (α := ℕ × ℕ))
-      CoordOneToPrimZeroPre (fun _ _ => 0) :=
-  realizesBounded_coordOneToPrimZeroGen.toRealizes
 
 /-! ## Section 2: Forward-then-inverse round-trip correctness -/
 

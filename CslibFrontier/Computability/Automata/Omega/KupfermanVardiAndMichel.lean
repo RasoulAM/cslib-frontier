@@ -19,6 +19,7 @@ public import Mathlib.Data.Nat.Factorial.Basic
 public import Mathlib.GroupTheory.Perm.Basic
 import CslibFrontier.Computability.Automata.NA.Map
 import CslibFrontier.Computability.Automata.Omega.Konig
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 import Mathlib.Data.Finset.Lattice.Fold
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Fintype.Perm
@@ -553,46 +554,40 @@ private theorem michelPermWord_apply {n : ℕ} (π : Equiv.Perm (Fin n)) (k : �
 /-- Every permutation word `michelPermWord π` belongs to `(language (michelNBA n))ᶜ`. -/
 theorem michelPermWord_mem_compl {n : ℕ} (π : Equiv.Perm (Fin n)) :
     michelPermWord π ∈ (language (michelNBA n))ᶜ := by
-  classical
   rintro ⟨r, ⟨_, hstep⟩, hinf⟩
   simp only [LTS.OmegaExecution, michelNBA] at hstep
   simp only [frequently_atTop, michelNBA, Set.mem_ofPred_eq] at hinf
-  have hcontra : ∀ (d : ℕ) (t : ℕ) (j : Fin n), n - (π.symm j).val = d →
-      r t = none → r (t + 1) = some j → False := by
-    intro d
-    induction d using Nat.strong_induction_on with
-    | ind d ih =>
-      intro t j hd ht hnext
-      have hex : ∃ t', t + 1 ≤ t' ∧ r t' = none := hinf (t + 1)
-      let t' := Nat.find hex
-      have ht'_ge : t + 1 ≤ t' := (Nat.find_spec hex).1
-      have ht'_eq : r t' = none := (Nat.find_spec hex).2
-      have ht'_gt : t + 1 < t' := by grind
-      have hstay u (hu1 : t + 1 ≤ u) (hu2 : u < t') : r u = some j := by
-        induction u, hu1 using Nat.le_induction with
-        | base => exact hnext
-        | succ u hu1 ihu =>
-          have hs := hstep u
-          rw [ihu (by omega)] at hs
-          exact hs.resolve_right fun ⟨_, hn⟩ => Nat.find_min hex hu2 ⟨by omega, hn⟩
-      have hs_prev := hstep (t' - 1)
-      rw [hstay (t' - 1) (by omega) (by omega), show t' - 1 + 1 = t' by omega, ht'_eq] at hs_prev
-      have hw_prev := (hs_prev.resolve_left (by simp)).1
-      obtain ⟨j', hw_cur, hr_cur⟩ : ∃ j', michelPermWord π t' = some j' ∧ r (t' + 1) = some j' := by
-        simpa only [ht'_eq] using hstep t'
+  obtain ⟨t₀, _, ht₀⟩ := hinf 0
+  obtain ⟨j₀, _, hnext₀⟩ : ∃ j, michelPermWord π t₀ = some j ∧ r (t₀ + 1) = some j := by
+    simpa only [ht₀] using hstep t₀
+  obtain ⟨_, _, ⟨⟩⟩ := ωSequence.leadsTo_wf (xs := ⟨id⟩)
+    (measure fun j : Fin n => n - (π.symm j).val).wf (fun j => {u | r u = some j}) ∅
+    (fun j u₀ hj => by
+      obtain ⟨u, hu, (hru : r u = some j), (hru1 : r (u + 1) = none)⟩ :=
+        ωSequence.leadsTo_of_step_of_exit (xs := ⟨id⟩)
+        (p := {u | r u = some j}) (q := {u | r u = some j ∧ r (u + 1) = none})
+        (fun v ⟨hv, hnv⟩ => .inl ((show r (v + 1) = some j ∨ _ ∧ r (v + 1) = none by
+          simpa only [show r v = some j from hv] using hstep v).resolve_right
+          fun h => hnv ⟨hv, h.2⟩))
+        (fun k hall => by
+          obtain ⟨v, hv, hvn⟩ := hinf k
+          exact (Option.some_ne_none j ((hall v hv).1.symm.trans hvn)).elim) u₀ hj
+      have hw_prev : michelPermWord π u = some j :=
+        ((show r (u + 1) = some j ∨ michelPermWord π u = some j ∧ _ by
+          simpa only [hru] using hstep u).resolve_left (by simp [hru1])).1
+      obtain ⟨j', hw_cur, hr_cur⟩ :
+          ∃ j', michelPermWord π (u + 1) = some j' ∧ r (u + 1 + 1) = some j' := by
+        simpa only [hru1] using hstep (u + 1)
       rw [michelPermWord_apply] at hw_prev hw_cur
       split_ifs at hw_prev with hp
       split_ifs at hw_cur with hc
-      have hmod : t' % (n + 1) = (t' - 1) % (n + 1) + 1 := by
-        conv_lhs => rw [show t' = (t' - 1) + 1 by omega]
+      have hmod : (u + 1) % (n + 1) = u % (n + 1) + 1 := by
         rw [Nat.add_mod, Nat.mod_eq_of_lt (by omega : 1 < n + 1), Nat.mod_eq_of_lt (by omega)]
-      have := Equiv.symm_apply_apply π ⟨(t' - 1) % (n + 1), hp⟩
-      have := Equiv.symm_apply_apply π ⟨t' % (n + 1), hc⟩
-      exact ih (n - (π.symm j').val) (by grind) t' j' rfl ht'_eq hr_cur
-  obtain ⟨t, _, ht⟩ := hinf 0
-  obtain ⟨j, _, hnext⟩ : ∃ j, michelPermWord π t = some j ∧ r (t + 1) = some j := by
-    simpa only [ht] using hstep t
-  exact hcontra (n - (π.symm j).val) t j rfl ht hnext
+      refine ⟨u + 2, by omega, .inr ⟨j', ?_, hr_cur⟩⟩
+      change n - (π.symm j').val < n - (π.symm j).val
+      simp only [← Option.some.inj hw_prev, ← Option.some.inj hw_cur, Equiv.symm_apply_apply]
+      omega)
+    (t₀ + 1) ⟨j₀, hnext₀⟩
 
 private theorem exists_adj_descent_of_perm_ne {n : ℕ} {π σ : Equiv.Perm (Fin n)} (hne : π ≠ σ) :
     ∃ (k : ℕ) (hk : k + 1 < n),

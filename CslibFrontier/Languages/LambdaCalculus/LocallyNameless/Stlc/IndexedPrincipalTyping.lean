@@ -23,6 +23,8 @@ Coverage matters because rows outside the term can constrain its ports.
 
 * `principalTypes_solves` and `principalTypes_factor` give one solution at all
   type ports and one substitution for each other solution.
+* `height_bound_of_solution` bounds every quotient class by the joint depth of
+  any solution at all numerical ports.
 * `ResolvedLayout.indexedGraph_height_sup_eq` identifies the maximum quotient
   height with `principalDepth`, including all occurrence and binder slots.
 * `typing_of_indexed_principalTypes` and `indexed_principalTypes_factor_typing`
@@ -82,6 +84,38 @@ theorem solution_subst {rows : Fin n → ScopedRow n} {X : Type*}
   have row := sol i
   generalize (rows i).constraint i = c at row ⊢
   cases c <;> exact congrArg (Ty.subst σ) row
+
+/-- The first request from every helper attaches it to an ordinary port.
+There are no isolated helper classes with unreported depth. -/
+private theorem exists_port {rows : Fin n → ScopedRow n} (q : Classes Base rows) :
+    ∃ p, Quotient.mk _ (port p) = q := by
+  induction q using Quotient.inductionOn with
+  | _ v =>
+    obtain ⟨p | i, rfl⟩ := (vertexEquiv n).surjective v
+    · exact ⟨p, rfl⟩
+    obtain ⟨p, edge⟩ : ∃ p, (helper i, port p) ∈ requests rows := by
+      cases eq : (rows i).constraint i with
+      | same lhs _ | arrow lhs _ _ =>
+        exact ⟨lhs, (mem_requests_iff _ _).mpr ⟨i, 0, by rw [request, eq]; rfl⟩⟩
+    exact ⟨p, (Quotient.sound (RankedTermGraph.closure_request edge)).symm⟩
+
+/-- Any solution bounding the arrow depth at every numerical port bounds the
+height of every quotient class. The table may contain additional type rows. -/
+theorem height_bound_of_solution {rows : Fin n → ScopedRow n} {d : ℕ}
+    {τ : Fin (2 * n) → Ty (Base ⊕ Meta)}
+    (solves : ∀ i, ((rows i).constraint i).Holds τ) (depths : ∀ p, (τ p).arrowDepth ≤ d) :
+    ∃ h : WellFounded (quotient Base rows).Child, ∀ q, (quotient Base rows).height h q ≤ d := by
+  obtain ⟨_, model, _⟩ := (numeric_iff_model rows τ).mp solves
+  let h := RankedTermGraph.wellFounded_child model.closure_clashFree_acyclic.2
+  obtain ⟨σ, factor⟩ := principalTypes_factor rows h solves
+  refine ⟨h, fun q => ?_⟩
+  obtain ⟨p, rfl⟩ := exists_port q
+  have height : (quotient Base rows).height h (Quotient.mk _ (port p)) =
+      (principalTypes Base rows h p).arrowDepth := height_eq_arrowDepth_portTypes port h p
+  rw [height]
+  apply le_trans _ (depths p)
+  rw [← factor p]
+  exact Ty.arrowDepth_le_subst _ _
 
 end IndexedTypeGraph
 

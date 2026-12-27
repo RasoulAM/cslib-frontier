@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Def
+public import Mathlib.Probability.Independence.Basic
 public import Mathlib.Probability.Moments.Covariance
+public import Mathlib.Probability.Process.Adapted
 import CslibFrontier.Foundations.Analysis.InnerProductSpace.LeastSquares
 import CslibFrontier.Foundations.MeasureTheory.Function.L2Space
 import Mathlib.Probability.ConditionalExpectation
@@ -44,13 +46,19 @@ formulas for the best affine estimates for a probability measure.
 * `Cslib.Probability.forall_affineError_le_iff`: the best affine estimates are the solutions of the
   normal equations for covariances with mean error zero. There always is one
   (`Cslib.Probability.exists_forall_affineError_le`).
+* `Cslib.Probability.linearError_eq_sub_integral`, `Cslib.Probability.linearError_eq_trace`,
+  `Cslib.Probability.affineError_eq_trace`: the errors of the best linear and affine estimates.
+  `Cslib.Probability.affineError_lt_linearError_iff`: when the affine one is better.
 * `Cslib.Probability.condExp_ae_eq_affine`: for jointly Gaussian vectors the conditional expectation
   is affine in the observations.
+* `Cslib.Probability.condExp_randomWalk`: the conditional expectation of the next value of a random
+  walk is its last value.
+* `Cslib.Probability.eLpNorm_sub_randomWalk_le`: this value is the best prediction.
 
 ## References
 
 * [A. Gersho and R. M. Gray, *Vector Quantization and Signal Compression*][GershoGray1992], §4.2,
-  Theorems 4.2.1 to 4.2.4, and Problem 4.4
+  Theorems 4.2.1 to 4.2.4, and Problems 4.1 to 4.4 and 4.6
 -/
 
 public section
@@ -123,17 +131,26 @@ private theorem toLp_sub_sum {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp
     coeFn_sum_smul_toLp hX Finset.univ a, (memLp_sub_sum hy hX a).coeFn_toLp] with ω h₁ h₂ h₃ h₄
   rw [h₁, h₄, Pi.sub_apply, h₂, h₃]
 
+private theorem integral_sub_sum_sq_eq_norm {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp y 2 μ)
+    (hX : ∀ n, MemLp (X n) 2 μ) (a : N → ℝ) :
+    ∫ ω, (y ω - ∑ n, a n * X n ω) ^ 2 ∂μ =
+      ‖hy.toLp y - ∑ n, a n • (hX n).toLp (X n)‖ ^ 2 := by
+  rw [toLp_sub_sum, ← real_inner_self_eq_norm_sq, inner_toLp_toLp]
+  simp only [conj_trivial, sq]
+
+private theorem gram_mulVec_eq_iff_integral {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp y 2 μ)
+    (hX : ∀ n, MemLp (X n) 2 μ) (a : N → ℝ) :
+    gram ℝ (fun n => (hX n).toLp (X n)) *ᵥ a = (fun n => ⟪(hX n).toLp (X n), hy.toLp y⟫_ℝ) ↔
+      ∀ n, ∫ ω, (y ω - ∑ i, a i * X i ω) * X n ω ∂μ = 0 := by
+  rw [gram_mulVec_eq_iff, toLp_sub_sum]
+  simp only [inner_toLp_toLp, conj_trivial, mul_comm (X _ _) (y _ - _)]
+
 private theorem forall_integral_le_iff {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp y 2 μ)
     (hX : ∀ n, MemLp (X n) 2 μ) (a : N → ℝ) :
     (∀ b : N → ℝ, ∫ ω, (y ω - ∑ n, a n * X n ω) ^ 2 ∂μ ≤ ∫ ω, (y ω - ∑ n, b n * X n ω) ^ 2 ∂μ) ↔
       ∀ n, ∫ ω, (y ω - ∑ i, a i * X i ω) * X n ω ∂μ = 0 := by
-  have h (b : N → ℝ) : ∫ ω, (y ω - ∑ n, b n * X n ω) ^ 2 ∂μ =
-      ‖hy.toLp y - ∑ n, b n • (hX n).toLp (X n)‖ ^ 2 := by
-    rw [toLp_sub_sum, ← real_inner_self_eq_norm_sq, inner_toLp_toLp]
-    simp only [conj_trivial, sq]
-  simp only [h, sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)]
-  rw [forall_norm_sub_sum_le_iff, gram_mulVec_eq_iff, toLp_sub_sum]
-  simp only [inner_toLp_toLp, conj_trivial, mul_comm (X _ _) (y _ - _)]
+  simp only [integral_sub_sum_sq_eq_norm hy hX, sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)]
+  rw [forall_norm_sub_sum_le_iff, gram_mulVec_eq_iff_integral]
 
 /-- **The orthogonality principle**: a linear estimate has the least mean squared error exactly if
 every error is orthogonal to every observation. All variables have finite second moments. -/
@@ -325,6 +342,132 @@ theorem forall_affineError_le_iff_eq [Fintype K] [DecidableEq N] [IsProbabilityM
         ∀ k, b k = ∫ ω, Y k ω ∂μ - ∑ n, A k n * ∫ ω, X n ω ∂μ := by
   rw [forall_affineError_le_iff hY hX, eq_mul_inv_iff_mul_eq hK]
 
+/-! ### The errors of the best estimates -/
+
+private theorem integral_mul_sum {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp y 2 μ)
+    (hX : ∀ n, MemLp (X n) 2 μ) (a : N → ℝ) :
+    ∫ ω, y ω * ∑ n, a n * X n ω ∂μ = ∑ n, a n * ∫ ω, y ω * X n ω ∂μ := by
+  have hi (n : N) : Integrable (fun ω => a n * (y ω * X n ω)) μ :=
+    (hy.integrable_mul (hX n)).const_mul (a n)
+  simp only [Finset.mul_sum, mul_left_comm (y _), ← integral_const_mul]
+  exact integral_finsetSum _ fun n _ => hi n
+
+private theorem integral_sum_sq {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp y 2 μ)
+    (hX : ∀ n, MemLp (X n) 2 μ) {a : N → ℝ}
+    (h : ∀ n, ∫ ω, (y ω - ∑ i, a i * X i ω) * X n ω ∂μ = 0) :
+    ∫ ω, (∑ n, a n * X n ω) ^ 2 ∂μ = ∫ ω, y ω * ∑ n, a n * X n ω ∂μ := by
+  have hS : MemLp (fun ω => ∑ n, a n * X n ω) 2 μ :=
+    memLp_finsetSum _ fun n _ => (hX n).const_mul _
+  have h₀ := integral_mul_sum (memLp_sub_sum hy hX a) hX a
+  have h₁ : Integrable (fun ω => y ω * ∑ n, a n * X n ω) μ := hy.integrable_mul hS
+  simp only [h, mul_zero, Finset.sum_const_zero] at h₀
+  simp only [sub_mul, ← sq] at h₀
+  exact (sub_eq_zero.1 ((integral_sub h₁ hS.integrable_sq).symm.trans h₀)).symm
+
+private theorem integral_sub_sum_sq {y : Ω → ℝ} {X : N → Ω → ℝ} (hy : MemLp y 2 μ)
+    (hX : ∀ n, MemLp (X n) 2 μ) {a : N → ℝ}
+    (h : ∀ n, ∫ ω, (y ω - ∑ i, a i * X i ω) * X n ω ∂μ = 0) :
+    ∫ ω, (y ω - ∑ n, a n * X n ω) ^ 2 ∂μ =
+      ∫ ω, y ω ^ 2 ∂μ - ∫ ω, (∑ n, a n * X n ω) ^ 2 ∂μ := by
+  have h₀ := integral_sub_sum_sq_eq_norm hy hX 0
+  have h₁ := integral_sub_sum_sq_eq_norm (MemLp.zero : MemLp (0 : Ω → ℝ) 2 μ) hX a
+  simp only [Pi.zero_apply, zero_mul, zero_smul, Finset.sum_const_zero, sub_zero, zero_sub, neg_sq,
+    MemLp.toLp_zero, norm_neg] at h₀ h₁
+  rw [h₀, h₁, integral_sub_sum_sq_eq_norm hy hX]
+  exact norm_sub_sum_sq_eq_sub_of_gram_mulVec_eq ((gram_mulVec_eq_iff_integral hy hX a).2 h)
+
+/-- **The mean squared error of a best linear estimate** is the difference of the mean squares of
+the vector and of the estimate. -/
+theorem linearError_eq_sub_integral [Fintype K] {Y : K → Ω → ℝ} {X : N → Ω → ℝ}
+    (hY : ∀ k, MemLp (Y k) 2 μ) (hX : ∀ n, MemLp (X n) 2 μ) {A : Matrix K N ℝ}
+    (hA : A * momentMatrix μ X X = momentMatrix μ Y X) :
+    linearError μ Y X A = ∫ ω, ∑ k, Y k ω ^ 2 ∂μ - ∫ ω, ∑ k, (∑ n, A k n * X n ω) ^ 2 ∂μ := by
+  have ho := (forall_linearError_le_iff_orthogonal hY hX A).1
+    ((forall_linearError_le_iff hY hX A).2 hA)
+  rw [linearError, integral_finsetSum _ fun k _ => (memLp_sub_sum (hY k) hX (A k)).integrable_sq,
+    integral_finsetSum _ fun k _ => (hY k).integrable_sq,
+    integral_finsetSum _ fun k _ => (memLp_finsetSum _ fun n _ =>
+      (hX n).const_mul (A k n)).integrable_sq, ← Finset.sum_sub_distrib]
+  exact Finset.sum_congr rfl fun k _ => integral_sub_sum_sq (hY k) hX (ho k)
+
+/-- The mean squared error of a best linear estimate, in terms of second moments. -/
+theorem linearError_eq_trace [Fintype K] {Y : K → Ω → ℝ} {X : N → Ω → ℝ}
+    (hY : ∀ k, MemLp (Y k) 2 μ) (hX : ∀ n, MemLp (X n) 2 μ) {A : Matrix K N ℝ}
+    (hA : A * momentMatrix μ X X = momentMatrix μ Y X) :
+    linearError μ Y X A =
+      (momentMatrix μ Y Y).trace - (A * momentMatrix μ X Y).trace := by
+  have ho := (forall_linearError_le_iff_orthogonal hY hX A).1
+    ((forall_linearError_le_iff hY hX A).2 hA)
+  rw [linearError_eq_sub_integral hY hX hA, integral_finsetSum _ fun k _ => (hY k).integrable_sq,
+    integral_finsetSum _ fun k _ => (memLp_finsetSum _ fun n _ =>
+      (hX n).const_mul (A k n)).integrable_sq]
+  congr 1
+  · simp [trace, momentMatrix, sq]
+  · refine Finset.sum_congr rfl fun k _ => ?_
+    refine ((integral_sum_sq (hY k) hX (ho k)).trans (integral_mul_sum (hY k) hX (A k))).trans ?_
+    simp [Matrix.mul_apply, momentMatrix, mul_comm (Y k _)]
+
+/-- The same formula with covariances, for the affine estimates that solve the normal equations for
+covariances and have mean error zero. On a probability space these are the best affine estimates. -/
+theorem affineError_eq_trace [Fintype K] [IsFiniteMeasure μ] {Y : K → Ω → ℝ} {X : N → Ω → ℝ}
+    (hY : ∀ k, MemLp (Y k) 2 μ) (hX : ∀ n, MemLp (X n) 2 μ) {A : Matrix K N ℝ} {b : K → ℝ}
+    (hA : A * covarianceMatrix μ X X = covarianceMatrix μ Y X)
+    (hb : ∀ k, b k = ∫ ω, Y k ω ∂μ - ∑ n, A k n * ∫ ω, X n ω ∂μ) :
+    affineError μ Y X A b =
+      (covarianceMatrix μ Y Y).trace - (A * covarianceMatrix μ X Y).trace := by
+  refine Eq.trans ?_ (linearError_eq_trace (fun k => (hY k).sub (memLp_const (∫ ω, Y k ω ∂μ)))
+    (fun n => (hX n).sub (memLp_const (∫ ω, X n ω ∂μ))) hA)
+  simp only [affineError, linearError, hb, Pi.sub_apply, mul_sub, Finset.sum_sub_distrib]
+  congr! 4
+  ring
+
+/-- **A best affine estimate is better than a best linear one** exactly if the best linear estimate
+has a mean error that is not zero. -/
+theorem affineError_lt_linearError_iff [Fintype K] [IsProbabilityMeasure μ] {Y : K → Ω → ℝ}
+    {X : N → Ω → ℝ} (hY : ∀ k, MemLp (Y k) 2 μ) (hX : ∀ n, MemLp (X n) 2 μ)
+    {A C : Matrix K N ℝ} {b : K → ℝ} (hA : ∀ A' b', affineError μ Y X A b ≤ affineError μ Y X A' b')
+    (hC : ∀ C', linearError μ Y X C ≤ linearError μ Y X C') :
+    affineError μ Y X A b < linearError μ Y X C ↔
+      ∃ k, ∫ ω, Y k ω ∂μ ≠ ∑ n, C k n * ∫ ω, X n ω ∂μ := by
+  have h0 (B : Matrix K N ℝ) : affineError μ Y X B 0 = linearError μ Y X B := by
+    simp [affineError, linearError]
+  have hle := (hA C 0).trans_eq (h0 C)
+  rw [hle.lt_iff_ne, ← not_iff_not, not_ne_iff, not_exists]
+  simp only [not_not]
+  constructor
+  · intro h k
+    have := ((forall_affineError_le_iff hY hX C 0).1 fun A' b' =>
+      ((h0 C).trans h.symm).trans_le (hA A' b')).2 k
+    exact sub_eq_zero.1 this.symm
+  · intro h
+    refine le_antisymm hle ?_
+    rw [← h0 C]
+    refine (forall_affineError_le_iff hY hX C 0).2 ⟨?_, fun k => by simp [h k]⟩ A b
+    rw [mul_covarianceMatrix_eq_iff hY hX]
+    intro k n
+    have he := memLp_sub_sum (hY k) hX (C k)
+    have hz : ∫ ω, (Y k ω - ∑ i, C k i * X i ω) ∂μ = 0 := by
+      rw [integral_sub ((hY k).integrable one_le_two)
+        ((memLp_finsetSum _ fun n _ => (hX n).const_mul _).integrable one_le_two),
+        integral_finsetSum _ fun n _ => ((hX n).integrable one_le_two).const_mul _]
+      simp [integral_const_mul, h k]
+    rw [covariance_eq_sub he (hX n), hz, zero_mul, sub_zero]
+    exact (forall_linearError_le_iff_orthogonal hY hX C).1 hC k n
+
+/-- For `Y = X = 1` the best linear estimate is `X`, and an affine estimate is not better, although
+the mean of `X` is not zero. -/
+private example {X : Unit → Unit → ℝ} (hX : X = fun _ _ => 1) {A C : Matrix Unit Unit ℝ}
+    {b : Unit → ℝ}
+    (hA : ∀ A' b', affineError (Measure.dirac ()) X X A b ≤
+      affineError (Measure.dirac ()) X X A' b')
+    (hC : ∀ C', linearError (Measure.dirac ()) X X C ≤ linearError (Measure.dirac ()) X X C') :
+    ¬ affineError (Measure.dirac ()) X X A b < linearError (Measure.dirac ()) X X C := by
+  have hm (n : Unit) : MemLp (X n) 2 (Measure.dirac ()) := hX ▸ memLp_const 1
+  have h : (1 - C () ()) ^ 2 ≤ 0 := by simpa [linearError, hX] using hC 1
+  have h1 : C () () = 1 := by nlinarith
+  rw [affineError_lt_linearError_iff hm hm hA hC]
+  simp [hX, h1]
+
 /-! ### Gaussian vectors -/
 
 private theorem condExp_ae_eq_affine_of_measurable [Finite K] {Y : K → Ω → ℝ} {X : N → Ω → ℝ}
@@ -411,5 +554,59 @@ theorem condExp_ae_eq_affine {Y : K → Ω → ℝ} {X : N → Ω → ℝ}
   rw [integral_congr_ae hm.ae_eq_mk]
   exact (condExp_congr_ae hm.ae_eq_mk).trans
     (condExp_ae_eq_affine_of_measurable (fun _ => hm.measurable_mk) hX hG' hA' ())
+
+/-! ### A random walk -/
+
+/-- The conditional expectation of the next value of a random walk, given all values up to now, is
+the last value. -/
+theorem condExp_randomWalk {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
+    [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E] {W : ℕ → Ω → E}
+    (hW : ∀ i, StronglyMeasurable (W i))
+    (hi : ∀ i, Integrable (W i) μ) (h : iIndepFun W μ) {n : ℕ} (h0 : ∫ ω, W n ω ∂μ = 0) :
+    μ[∑ i ∈ Finset.range (n + 1), W i | Filtration.natural (fun k => ∑ i ∈ Finset.range k, W i)
+      (fun _ => Finset.stronglyMeasurable_sum _ fun i _ => hW i) n] =ᵐ[μ]
+      ∑ i ∈ Finset.range n, W i := by
+  have := h.isProbabilityMeasure
+  set 𝓕 := Filtration.natural (fun k => ∑ i ∈ Finset.range k, W i)
+    fun k => Finset.stronglyMeasurable_sum _ fun i _ => hW i
+  have hX : StronglyMeasurable[𝓕 n] ((fun k => ∑ i ∈ Finset.range k, W i) n) :=
+    Filtration.stronglyAdapted_natural (fun k => Finset.stronglyMeasurable_sum _ fun i _ => hW i) n
+  -- the walk up to the time `n` only uses the steps before `n`
+  have hle : 𝓕 n ≤ ⨆ i ∈ Set.Iio n, MeasurableSpace.comap (W i) inferInstance :=
+    iSup₂_le fun _ hk => by
+      refine measurable_iff_comap_le.1 (?_ : Measurable[⨆ i ∈ Set.Iio n,
+        MeasurableSpace.comap (W i) inferInstance] (∑ i ∈ Finset.range _, W i))
+      rw [Finset.sum_fn]
+      refine Finset.measurable_sum _ fun i hik => (comap_measurable (W i)).mono ?_ le_rfl
+      exact le_iSup₂_of_le
+        (f := fun i (_ : i ∈ Set.Iio n) => MeasurableSpace.comap (W i) inferInstance) i
+        ((Finset.mem_range.1 hik).trans_le hk) le_rfl
+  -- `iIndepFun.indep_comap_natural_of_lt` is this for the filtration of the steps
+  have hind : Indep (MeasurableSpace.comap (W n) inferInstance) (𝓕 n) μ := by
+    refine indep_of_indep_of_le_right ?_ hle
+    have := indep_iSup_of_disjoint (fun k => (hW k).measurable.comap_le) h
+      (S := {n}) (T := Set.Iio n) (by simp)
+    rwa [iSup_singleton] at this
+  have hc := condExp_indep_eq (hW n).measurable.comap_le (𝓕.le n)
+    (comap_measurable (W n)).stronglyMeasurable hind
+  rw [Finset.sum_range_succ]
+  filter_upwards [condExp_add (integrable_finsetSum' _ fun i _ => hi i) (hi n) (𝓕 n), hc]
+    with ω h₁ h₂
+  rw [h₁, Pi.add_apply, h₂, h0, add_zero, condExp_of_stronglyMeasurable (𝓕.le n) hX
+    (integrable_finsetSum' _ fun i _ => hi i)]
+
+/-- **The best prediction of a random walk is its last value**: no function of the values up to now
+has a smaller mean squared error. -/
+theorem eLpNorm_sub_randomWalk_le {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    [CompleteSpace E] [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
+    {W : ℕ → Ω → E} (hW : ∀ i, StronglyMeasurable (W i)) (hi : ∀ i, Integrable (W i) μ)
+    (h : iIndepFun W μ) {n : ℕ} (h0 : ∫ ω, W n ω ∂μ = 0) {Z : Ω → E}
+    (hZ : AEStronglyMeasurable[Filtration.natural (fun k => ∑ i ∈ Finset.range k, W i)
+      (fun _ => Finset.stronglyMeasurable_sum _ fun i _ => hW i) n] Z μ) :
+    eLpNorm (∑ i ∈ Finset.range (n + 1), W i - ∑ i ∈ Finset.range n, W i) 2 μ ≤
+      eLpNorm (∑ i ∈ Finset.range (n + 1), W i - Z) 2 μ := by
+  have := h.isProbabilityMeasure
+  rw [← eLpNorm_congr_ae ((ae_eq_refl _).sub (condExp_randomWalk hW hi h h0))]
+  exact eLpNorm_sub_condExp_le (Filtration.le _ n) (integrable_finsetSum' _ fun i _ => hi i) hZ
 
 end Cslib.Probability

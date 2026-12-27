@@ -11,8 +11,7 @@ public import CslibFrontier.Crypto.Protocols.NIZK.CRS
 public import CslibFrontier.Crypto.Protocols.PKE.ExplicitCoin
 public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.SuppCases
@@ -339,39 +338,6 @@ section UntilBad
 
 variable {Q Ans α : Type}
 
-/-- The deterministic oracle `o` with a state that records the first query satisfying `isBad`. -/
-private noncomputable def recorder (o : Q → Ans) (isBad : Q → Bool) (q : Q) :
-    StateT (Option Q) PMF Ans :=
-  fun s => PMF.pure (o q, s.or (if isBad q then some q else none))
-
-private theorem eval_run_eq_map_runWith (o : Q → Ans) (isBad : Q → Bool)
-    (prog : ProbOracleComp (fun _ : Q => Ans) α) :
-    ProbComp.eval (ProbOracleComp.run prog fun q => pure (o q)) =
-      (ProbOracleComp.runWith (recorder o isBad) prog none).map Prod.fst := by
-  rw [ProbOracleComp.runWith_map_fst_of_reply (recorder o isBad) (fun q => PMF.pure (o q))
-    (fun q s => by simp [recorder]) prog none, OracleComp.evalWith_eq_interpret,
-    ProbOracleComp.interpret_pure_eq_eval_run]
-
-private theorem identicalUntilBad_recorder (o₁ o₂ : Q → Ans) (isBad : Q → Bool)
-    (hagree : ∀ q, isBad q = false → o₁ q = o₂ q) :
-    ProbOracleComp.IdenticalUntilBad (recorder o₁ isBad) (recorder o₂ isBad)
-      (fun s => s.isSome) := by
-  refine ProbOracleComp.identicalUntilBad_iff.mpr ⟨fun q s hs a s' hs' => ?_, ?_, ?_⟩
-  · cases s with
-    | some _ => simp at hs
-    | none =>
-      cases hb : isBad q
-      · simp [recorder, hb, hagree q hb]
-      · have hne : ∀ o : Q → Ans, (a, s') ≠ (o q, some q) := fun o h => by
-          obtain ⟨-, rfl⟩ := Prod.mk.inj h
-          simp at hs'
-        simp [recorder, hb, PMF.pure_apply, hne o₁, hne o₂]
-  all_goals
-    rintro q (_ | _) hs x hx
-    · simp at hs
-    · simp only [recorder, Option.some_or, PMF.support_pure, Set.mem_singleton_iff] at hx
-      simp [hx]
-
 /-- Two deterministic oracles that agree on every query that is not bad give runs whose
 continuations differ by at most the probability that the first run makes a bad query. -/
 private theorem eval_run_bind_le (o₁ o₂ : Q → Ans) (isBad : Q → Bool)
@@ -379,38 +345,30 @@ private theorem eval_run_bind_le (o₁ o₂ : Q → Ans) (isBad : Q → Bool)
     (prog : ProbOracleComp (fun _ : Q => Ans) α) (next : α → Game) :
     (ProbComp.eval (ProbOracleComp.run prog fun q => pure (o₁ q))).bind next true ≤
         (ProbComp.eval (ProbOracleComp.run prog fun q => pure (o₂ q))).bind next true +
-          ((ProbOracleComp.runWith (recorder o₁ isBad) prog none).map fun x => x.2.isSome) true ∧
+          ((ProbOracleComp.runWith
+            (OracleComp.latchHandler (fun q => PMF.pure (o₁ q)) fun q _ => isBad q)
+            prog false).map Prod.snd) true ∧
       (ProbComp.eval (ProbOracleComp.run prog fun q => pure (o₂ q))).bind next true ≤
         (ProbComp.eval (ProbOracleComp.run prog fun q => pure (o₁ q))).bind next true +
-          ((ProbOracleComp.runWith (recorder o₁ isBad) prog none).map fun x => x.2.isSome) true :=
-    by
-  have hiub := identicalUntilBad_recorder o₁ o₂ isBad hagree
-  have h₁ := hiub.bind_apply_le prog none (fun x => next x.1) true
-  have h₂ := hiub.symm.bind_apply_le prog none (fun x => next x.1) true
+          ((ProbOracleComp.runWith
+            (OracleComp.latchHandler (fun q => PMF.pure (o₁ q)) fun q _ => isBad q)
+            prog false).map Prod.snd) true := by
+  have hiub := ProbOracleComp.identicalUntilBad_latchHandler
+    (fun q => PMF.pure (o₁ q)) (fun q => PMF.pure (o₂ q)) (fun q _ => isBad q)
+    fun q _ hq => by rw [hagree q hq]
+  have h₁ := hiub.bind_apply_le prog false (fun x => next x.1) true
+  have h₂ := hiub.symm.bind_apply_le prog false (fun x => next x.1) true
   rw [← hiub.bad_eq] at h₂
   rw [← Cslib.Probability.PMF.map_apply_eq_toOuterMeasure] at h₁ h₂
-  simp only [eval_run_eq_map_runWith _ isBad, PMF.bind_map, Function.comp_def]
+  have hfst (o : Q → Ans) :
+      ProbComp.eval (ProbOracleComp.run prog fun q => pure (o q)) =
+        (ProbOracleComp.runWith
+          (OracleComp.latchHandler (fun q => PMF.pure (o q)) fun q _ => isBad q)
+          prog false).map Prod.fst :=
+    (ProbOracleComp.interpret_pure_eq_eval_run prog o).symm.trans
+      (ProbOracleComp.runWith_latchHandler_map_fst _ _ prog false).symm
+  simp only [hfst, PMF.bind_map, Function.comp_def]
   exact ⟨h₁, h₂⟩
-
-/-- A query recorded by `recorder` is bad. -/
-private theorem isBad_of_mem_support_runWith_recorder (o : Q → Ans) (isBad : Q → Bool)
-    (prog : ProbOracleComp (fun _ : Q => Ans) α) {y : α × Option Q}
-    (hy : y ∈ (ProbOracleComp.runWith (recorder o isBad) prog none).support) {q : Q}
-    (hq : y.2 = some q) : isBad q = true := by
-  rw [ProbOracleComp.runWith_eq_run_interpret] at hy
-  refine ProbOracleComp.run_interpret_invariant (recorder o isBad)
-    (fun s => ∀ q, s = some q → isBad q = true) (fun q' s hs a s' hmem => ?_) prog none
-    (by simp) y.1 y.2 hy q hq
-  simp only [recorder, PMF.support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-  obtain ⟨-, rfl⟩ := hmem
-  intro q₀ hq₀
-  cases s with
-  | some s => exact hs q₀ hq₀
-  | none =>
-    by_cases hb : isBad q' = true
-    · simp only [hb, Option.none_or, ↓reduceIte, Option.some.injEq] at hq₀
-      exact hq₀ ▸ hb
-    · simp [hb] at hq₀
 
 end UntilBad
 
@@ -497,14 +455,17 @@ private theorem eval_soundnessExperiment_eq [DecidableEq M] (validMsg : M → Pr
     ProbOracleComp.eval_run_interpret_eq_runWith]
   peel_binds crs k₀ k₁ y
   have hh : (fun q state => ProbComp.eval (recordingOracle E N k₀ k₁ crs q state)) =
-      recorder (fun c => decryptWith E N false ⟨k₀.2, k₀.1, k₁.1, crs⟩ c)
-        (badQuery E N k₀ k₁ crs) := by
-    funext q state
-    simp [recordingOracle, recorder, pmf_norm]
+      OracleComp.firstHitHandler
+        (fun c => PMF.pure (decryptWith E N false ⟨k₀.2, k₀.1, k₁.1, crs⟩ c))
+        (fun c _ => if badQuery E N k₀ k₁ crs c then some c else none) :=
+    funext₂ fun q state => by simp [recordingOracle, OracleComp.firstHitHandler_apply, pmf_norm]
   rw [hh] at y_mem
-  rcases hy₂ : y.2 with _ | ct
+  rcases y with ⟨_, _ | ct⟩
   · simp [pmf_norm]
-  · have hbad := isBad_of_mem_support_runWith_recorder _ _ _ y_mem hy₂
+  · obtain ⟨q, -, -, hhit⟩ := ProbOracleComp.exists_of_mem_support_runWith_firstHitHandler y_mem
+    cases hbad : badQuery E N k₀ k₁ crs q <;>
+      simp only [hbad, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, Option.some.injEq] at hhit
+    subst hhit
     simp only [badQuery, Bool.and_eq_true, decide_eq_true_eq] at hbad
     simp only [pmf_norm, Option.map_some, Option.isSome_some, hbad.1, Bool.true_and]
     congr 2
@@ -545,16 +506,29 @@ private theorem advantage_hybrid_switch [DecidableEq M] (validMsg : M → Prop)
         rcases hq with h | h <;> simp [h])
       (A.choose ⟨x.k₀.1, x.k₁.1, x.crs⟩) (next x)).trans ?_
   have hErr : μ.bind (fun x =>
-      (ProbOracleComp.runWith (recorder (oracle false x) (badQuery E N x.k₀ x.k₁ x.crs))
-        (A.choose ⟨x.k₀.1, x.k₁.1, x.crs⟩) none).map fun y => y.2.isSome) =
+      (ProbOracleComp.runWith
+        (OracleComp.latchHandler (fun q => PMF.pure (oracle false x q))
+          fun q _ => badQuery E N x.k₀ x.k₁ x.crs q)
+        (A.choose ⟨x.k₀.1, x.k₁.1, x.crs⟩) false).map Prod.snd) =
       ProbComp.eval ((Prod.fst <$> N.simSetup) >>= crsDistinguisher E N A) := by
     simp only [μ, crsDistinguisher, soundnessAdversary, pmf_norm,
       ProbOracleComp.eval_run_interpret_eq_runWith]
     peel_binds k₀ k₁ ct
     have hh : (fun q state => ProbComp.eval (recordingOracle E N k₀ k₁ ct.1 q state)) =
-        recorder (oracle false ⟨k₀, k₁, ct.1, ct.2⟩) (badQuery E N k₀ k₁ ct.1) :=
-      funext₂ fun q state => by simp [recordingOracle, recorder, oracle, pmf_norm]
-    simp only [hh, PMF.map, pmf_norm, Option.isSome_map]
+        OracleComp.firstHitHandler (fun q => PMF.pure (oracle false ⟨k₀, k₁, ct.1, ct.2⟩ q))
+          (fun q _ => if badQuery E N k₀ k₁ ct.1 q then some q else none) :=
+      funext₂ fun q state => by
+        simp [recordingOracle, OracleComp.firstHitHandler_apply, oracle, pmf_norm]
+    have his := ProbOracleComp.runWith_firstHitHandler_map_isSome
+      (fun q => PMF.pure (oracle false ⟨k₀, k₁, ct.1, ct.2⟩ q))
+      (fun q _ => if badQuery E N k₀ k₁ ct.1 q then some q else none)
+      (A.choose ⟨k₀.1, k₁.1, ct.1⟩) none
+    have hpred : (fun (q : Ciphertext C Pi) (_ : Option M) =>
+        (if badQuery E N k₀ k₁ ct.1 q then some q else none).isSome) =
+        fun q _ => badQuery E N k₀ k₁ ct.1 q :=
+      funext₂ fun q _ => by cases badQuery E N k₀ k₁ ct.1 q <;> rfl
+    rw [hpred, Option.isSome_none] at his
+    simp only [hh, ← his, PMF.map, pmf_norm, Option.isSome_map, Prod.map_snd]
   rw [hErr, Experiment.succProbability, eval_soundnessExperiment_eq E N A validMsg hE]
   have hcrs : Game.advantage (ProbComp.eval ((Prod.fst <$> N.simSetup) >>= crsDistinguisher E N A))
       (ProbComp.eval (N.setup >>= crsDistinguisher E N A)) ≤

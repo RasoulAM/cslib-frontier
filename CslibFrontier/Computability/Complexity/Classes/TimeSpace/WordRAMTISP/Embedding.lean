@@ -130,7 +130,7 @@ private theorem TraceExec.executesInWriteSpace {w n : ℕ} {c : Code B r} {W : F
     (out : Fin r) :
     ExecutesInWriteSpace w (c.program out) W ⟨0, x⟩ (y.regs out) (n + 1) :=
   ⟨⟨0 + c.size, y⟩, n, h.runsInWriteSet hW (Program.Contains.self _).append_left,
-    step_halt (by simp [Code.program]), rfl⟩
+    by simpa only [Nat.zero_add] using c.step_program_size out y, rfl⟩
 
 /-- Syntactic predicate that a structured program contains no `Op.store` instructions. -/
 private def Code.NoStore : Code B r → Prop

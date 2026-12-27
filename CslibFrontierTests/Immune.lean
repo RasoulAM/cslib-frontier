@@ -231,6 +231,119 @@ theorem expspace_and_tqbf_core_witnesses :
     fun _ hY => hY.finite_of_mem_PSPACE TQBF_pspaceComplete.1,
     fun hne => TQBF.exists_infinite_isPolyTimeCore_of_P_ne_PSPACE hne⟩
 
+/-- An undecidable bit-string superset containing both `Set.range (List.replicate · false)` and
+`{w | ∃ v, w = true :: v}`: the `haltingProblem` instances sit behind the disjoint prefix
+`[false, true]`. -/
+def undecidableCoreSuperset : Set (List Bool) :=
+  (fun p => false :: true :: encProd encBits encBits p) '' haltingProblem ∪
+    Set.range (List.replicate · false) ∪ {w : List Bool | ∃ v, w = true :: v}
+
+/-- `undecidableCoreSuperset` is undecidable because `haltingProblem` reduces to it by prepending
+`[false, true]`. -/
+theorem not_isDecidable_undecidableCoreSuperset :
+    ¬ IsDecidable undecidableCoreSuperset encBits := by
+  intro hdec
+  obtain ⟨f, hf, hfmem⟩ := isDecidable_iff.mp hdec
+  let g : List Bool × List Bool → List Bool := fun p => false :: true :: encProd encBits encBits p
+  have hge : ComputableInPolyTime (fun p : List Bool × List Bool => encProd encBits encBits p)
+      (encProd encBits encBits) encBits := .of_eq fun _ => rfl
+  have hg : IsComputable g (encProd encBits encBits) encBits :=
+    ((show ComputableInPolyTime (fun w : List Bool => false :: true :: w) encBits encBits by
+      fun_prop).comp hge).isComputable
+  refine not_isDecidable_haltingProblem (isDecidable_iff.mpr ⟨f ∘ g, hf.comp hg, fun p => ?_⟩)
+  rw [Function.comp_apply, ← hfmem]
+  constructor
+  · exact fun hp => .inl (.inl ⟨p, hp, rfl⟩)
+  · rintro ((⟨q, hq, hEq⟩ | ⟨n, hn⟩) | ⟨v, hv⟩)
+    · have htail : encProd encBits encBits q = encProd encBits encBits p := by
+        simpa [g] using hEq
+      exact (encProd encBits encBits).injective htail ▸ hq
+    · dsimp only at hn
+      have hmem : true ∈ List.replicate n false := by
+        rw [hn]
+        exact List.mem_cons_of_mem false (List.mem_cons_self ..)
+      exact Bool.noConfusion (List.eq_of_mem_replicate hmem)
+    · exact Bool.noConfusion (List.cons.inj hv).1
+
+/-- Positive decidable hardness-core witnesses (`BoundedHalting` for `E`/`EXP`, `TQBF` under
+`P ≠ PSPACE`, and arbitrary `EXPSPACE`-hard problems) alongside negative vacuity boundaries on
+`undecidableCoreSuperset`, where `IsPolyTimeCore` and `IsPolySpaceCore` hold vacuously on easy
+`P`/`PSPACE` subsets `Set.range (List.replicate · false)` and `{w | ∃ v, w = true :: v}` while
+`IsComplexityCore (P encBits)` and `IsComplexityCore (PSPACE encBits)` fail. -/
+theorem hardness_core_positive_and_undecidable_boundaries
+    {A : Set (List Bool)} (hEXPS : PolyTimeHard @EXPSPACE encBits A) :
+    (IsDecidable BoundedHalting encBits ∧
+      (∃ X ⊆ BoundedHalting, X.Infinite ∧ IsComplexityCore (P encBits) BoundedHalting X) ∧
+      (∃ X ⊆ BoundedHalting, X.Infinite ∧ IsComplexityCore (P encBits) BoundedHalting X) ∧
+      (∃ X ⊆ BoundedHalting, X.Infinite ∧ IsComplexityCore (P encBits) BoundedHalting X ∧
+        IsPolyTimeCore encBits BoundedHalting X) ∧
+      (∃ X ⊆ BoundedHalting, X.Infinite ∧ IsComplexityCore (P encBits) BoundedHalting X ∧
+        IsPolyTimeCore encBits BoundedHalting X) ∧
+      (P encBits ≠ PSPACE encBits → ∃ X ⊆ TQBF, X.Infinite ∧
+        IsComplexityCore (P encQBF) TQBF X ∧ IsPolyTimeCore encQBF TQBF X) ∧
+      (∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (PSPACE encBits) A X ∧
+        IsPolySpaceCore encBits A X)) ∧
+    (Set.range (List.replicate · false) ⊆ undecidableCoreSuperset ∧
+      IsPolyTimeCore encBits undecidableCoreSuperset (Set.range (List.replicate · false)) ∧
+      IsPolySpaceCore encBits undecidableCoreSuperset (Set.range (List.replicate · false)) ∧
+      ¬ IsComplexityCore (P encBits) undecidableCoreSuperset (Set.range (List.replicate · false)) ∧
+      ¬ IsComplexityCore (PSPACE encBits) undecidableCoreSuperset
+        (Set.range (List.replicate · false))) ∧
+    ({w : List Bool | ∃ v, w = true :: v} ⊆ undecidableCoreSuperset ∧
+      IsPolyTimeCore encBits undecidableCoreSuperset {w : List Bool | ∃ v, w = true :: v} ∧
+      IsPolySpaceCore encBits undecidableCoreSuperset {w : List Bool | ∃ v, w = true :: v} ∧
+      ¬ IsComplexityCore (P encBits) undecidableCoreSuperset {w : List Bool | ∃ v, w = true :: v} ∧
+      ¬ IsComplexityCore (PSPACE encBits) undecidableCoreSuperset
+        {w : List Bool | ∃ v, w = true :: v}) := by
+  have hvacT (X : Set (List Bool)) : IsPolyTimeCore encBits undecidableCoreSuperset X :=
+    isPolyTimeCore_iff.mpr fun k State _ tm htm =>
+      absurd (isDecidable_iff_isComputable_indicator.mpr
+        (isComputable_iff.mpr ⟨k, State, inferInstance, tm, htm⟩))
+        not_isDecidable_undecidableCoreSuperset
+  have hvacS (X : Set (List Bool)) : IsPolySpaceCore encBits undecidableCoreSuperset X :=
+    isPolySpaceCore_iff.mpr fun k State _ tm htm =>
+      absurd (isDecidable_iff_isComputable_indicator.mpr
+        (isComputable_iff.mpr ⟨k, State, inferInstance, tm, htm⟩))
+        not_isDecidable_undecidableCoreSuperset
+  have hAF_sub : Set.range (List.replicate · false) ⊆ undecidableCoreSuperset :=
+    fun _ hw => .inl (.inr hw)
+  have hLT_sub : {w : List Bool | ∃ v, w = true :: v} ⊆ undecidableCoreSuperset :=
+    fun _ hw => .inr hw
+  have hAF_inf : (Set.range (List.replicate · false)).Infinite :=
+    Set.infinite_range_of_injective fun m n h => by
+      simpa using congrArg List.length h
+  have hLT_inf : {w : List Bool | ∃ v, w = true :: v}.Infinite :=
+    Set.infinite_of_injective_forall_mem (f := fun n : ℕ => true :: List.replicate n false)
+      (fun m n h => by simpa using congrArg List.length h) fun n => ⟨List.replicate n false, rfl⟩
+  have hAF_P : Set.range (List.replicate · false) ∈ P encBits := by
+    refine ⟨fun w => w.all (!·), by fun_prop, fun w => ?_⟩
+    simp only [Set.mem_range, List.all_eq_true, Bool.not_eq_true']
+    refine ⟨fun ⟨n, hn⟩ b hb => ?_, fun h => ⟨w.length, (List.eq_replicate_iff.mpr ⟨rfl, h⟩).symm⟩⟩
+    rw [← hn] at hb
+    exact List.eq_of_mem_replicate hb
+  have hLT_P : {w : List Bool | ∃ v, w = true :: v} ∈ P encBits := by
+    refine ⟨fun w => w.getD 0 false, by fun_prop, fun w => ?_⟩
+    cases w with
+    | nil => simp
+    | cons b v => cases b <;> simp
+  refine ⟨⟨BoundedHalting.isDecidable,
+      BoundedHalting.polyTimeComplete_E.2.exists_infinite_isComplexityCore_E,
+      BoundedHalting.polyTimeComplete_EXP.2.exists_infinite_isComplexityCore_EXP,
+      BoundedHalting.polyTimeComplete_E.2.exists_infinite_isPolyTimeCore_E,
+      BoundedHalting.polyTimeComplete_EXP.2.exists_infinite_isPolyTimeCore_EXP,
+      fun hne => TQBF_pspaceHard.exists_infinite_isPolyTimeCore_of_P_ne_PSPACE hne,
+      hEXPS.exists_infinite_isPolySpaceCore_EXPSPACE⟩,
+    ⟨hAF_sub, hvacT _, hvacS _,
+      fun h => hAF_inf
+        (by simpa [Set.inter_self] using isComplexityCore_iff.mp h _ hAF_P (.inl hAF_sub)),
+      fun h => hAF_inf (by simpa [Set.inter_self] using
+        isComplexityCore_iff.mp h _ (P_subset_PSPACE hAF_P) (.inl hAF_sub))⟩,
+    ⟨hLT_sub, hvacT _, hvacS _,
+      fun h => hLT_inf
+        (by simpa [Set.inter_self] using isComplexityCore_iff.mp h _ hLT_P (.inl hLT_sub)),
+      fun h => hLT_inf (by simpa [Set.inter_self] using
+        isComplexityCore_iff.mp h _ (P_subset_PSPACE hLT_P) (.inl hLT_sub))⟩⟩
+
 /-- Concrete requirement and core checks and external `module`-mode client exercise of the
 `RecursiveSpaceCore` interface. -/
 theorem recursiveSpaceCore_client

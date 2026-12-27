@@ -28,7 +28,7 @@ slices:
   which swaps `(u₁, qPrev)` to the top physical slab via `demoteSwapIfLtGenProg`, reads the popped
   last slot `vRet`, decrements `dirSlabCnt[u₁]` and `dirSUsed`, and feeds the remaining `K - 1`
   entries into the raw tail, certified by `demoteAndPopSlab_framedTriple` (`Memory.FramedTriple`)
-  and `realizes_demoteAndPopSlabGen` (`Realizes .exact`).
+  and `realizesBounded_demoteAndPopSlabGen` (`RealizesBounded .exact`).
 
 ## Main definitions
 
@@ -37,9 +37,9 @@ slices:
 
 ## Main results
 
-* `demoteAndPopSlab_framedTriple`, `realizes_demoteAndPopSlabGen`: `Memory.FramedTriple`
+* `demoteAndPopSlab_framedTriple`, `realizesBounded_demoteAndPopSlabGen`: `Memory.FramedTriple`
   (`cost ≤ 36 * e.slabSize + 6`, preserving `t.frontier = s.frontier`, `RootPoolRep`, and disjoint
-  bitstream slices) and `Realizes .exact` certificates for `demoteAndPopSlabGenProg`.
+  bitstream slices) and `RealizesBounded .exact` certificates for `demoteAndPopSlabGenProg`.
 
 ## References
 
@@ -69,27 +69,26 @@ private def wSlab : Wire RootPoolEnv.slabSize :=
 private theorem wireBindSubConst {ε α : Type} [WordEncoding ε] [WordEncoding α]
     {a : ε → ℕ} (wa : Wire a) (c : ℕ) {q : ε × ℕ → Memory.Prog α}
     {safeQ : ℕ → ε × ℕ → Memory.State → Prop}
-    (hQ : Realizes .exact q WordEncoding.encode WordEncoding.encode safeQ (fun _ _ => 0)) :
-    Realizes .exact (fun e => q (e, a e - c)) WordEncoding.encode WordEncoding.encode
+    (hQ : RealizesBounded .exact q WordEncoding.encode WordEncoding.encode safeQ (fun _ _ => 0)) :
+    RealizesBounded .exact (fun e => q (e, a e - c)) WordEncoding.encode WordEncoding.encode
       (fun w e s => Fits w c ∧ c ≤ a e ∧ Fits w (a e) ∧ safeQ w (e, a e - c) s) (fun _ _ => 0) := by
-  exact ((Wire.bindConst c ((Wire.pureSub wa.liftFst Wire.snd).bind₀_of_run
-      ((Wire.fst.liftFst.prod Wire.snd).realizes hQ) (fun p _ => a p.1 - p.2) (fun _ s => s)
+  exact ((Wire.bindConstBounded c ((Wire.pureSubBounded wa.liftFst Wire.snd).bind₀_of_run
+      ((Wire.fst.liftFst.prod Wire.snd).realizesBounded hQ) (fun p _ => a p.1 - p.2) (fun _ s => s)
       (fun _ _ => rfl) (fun _ _ => rfl))).congr fun _ => rfl).consequence
-    (fun _ _ _ _ _ ⟨hc, hle, ha, hq⟩ => ⟨hc, ⟨hle, ha⟩, hq⟩) fun _ _ => le_rfl
+    (fun _ _ _ _ _ ⟨hc, hle, _, hq⟩ => ⟨hc, hle, hq⟩) fun _ _ => le_rfl
 
-private theorem realizes_readSlabSlot :
-    Realizes .exact (fun ((e, sTop), ord) =>
+private theorem realizesBounded_readSlabSlot :
+    RealizesBounded .exact (fun ((e, sTop), ord) =>
         readPoolSlotGenProg (e, sTop * e.slabSize + ord))
       WordEncoding.encode WordEncoding.encode
       (fun w ((e, sTop), ord) s =>
         Fits w sTop ∧ Fits w e.slabSize ∧ Fits w (sTop * e.slabSize + ord) ∧
         ReadPoolSlotPre w (e, sTop * e.slabSize + ord) s)
       (fun _ _ => 0) := by
-  exact (((Wire.pureMulAdd Wire.snd.liftFst (wSlab.comp Wire.fst.liftFst) Wire.snd).bind₀_of_run
-      ((Wire.fst.liftFst.liftFst.prod Wire.snd).realizes realizes_readPoolSlotGen)
-      (fun x _ => x.1.2 * x.1.1.slabSize + x.2) (fun _ s => s) (fun _ _ => rfl)
-      (fun _ _ => rfl)).congr fun ⟨⟨_, _⟩, _⟩ => rfl).consequence
-    (fun _ _ _ _ _ ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, h2, h3⟩, h4⟩) fun _ _ => le_rfl
+  exact (((Wire.pureMulAddBounded Wire.snd.liftFst (wSlab.comp Wire.fst.liftFst) Wire.snd).bind₀
+      ((Wire.fst.liftFst.liftFst.prod Wire.snd).realizesBounded
+        realizesBounded_readPoolSlotGen)).congr fun ⟨⟨_, _⟩, _⟩ => rfl).consequence
+    (fun _ ⟨⟨_, _⟩, _⟩ _ _ _ ⟨_, _, h3, h4⟩ => ⟨h3, h4⟩) fun _ _ => le_rfl
 
 private def demoteFeedStepGenProg : (RootPoolEnv × (ℕ × ℕ)) × ℕ → Memory.Prog Unit
   | ((e, (u₁, sTop)), m) => do
@@ -110,15 +109,15 @@ private def DemoteFeedStepPre (w : ℕ) : (RootPoolEnv × (ℕ × ℕ)) × ℕ �
       readDirField e s.mem dirTUsedIdx < e.poolCap ∧
       readDirField e s.mem dirTUsedIdx + 1 < tailDirCap e
 
-private theorem realizes_demoteFeedStepGen :
-    Realizes .exact demoteFeedStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_demoteFeedStepGen :
+    RealizesBounded .exact demoteFeedStepGenProg WordEncoding.encode WordEncoding.encode
       DemoteFeedStepPre (fun _ _ => 0) := by
   refine (((wireBindSubConst (wSlab.comp Wire.fst.liftFst) 2
-        (Wire.pureSub Wire.snd Wire.snd.liftFst)).bind₀_of_run
-      ((((Wire.fst.liftFst.liftFst.prod Wire.snd.liftSnd.liftFst.liftFst).prod Wire.snd).realizes
-          realizes_readSlabSlot).bind₀
+        (Wire.pureSubBounded Wire.snd Wire.snd.liftFst)).bind₀_of_run
+      ((((Wire.fst.liftFst.liftFst.prod Wire.snd.liftSnd.liftFst.liftFst).prod
+          Wire.snd).realizesBounded realizesBounded_readSlabSlot).bind₀
         ((Wire.fst.liftFst.liftFst.liftFst.prod (Wire.fst.liftSnd.liftFst.liftFst.liftFst.prod
-          (Wire.snd.liftFst.prod Wire.snd))).realizes realizes_poolRawTailInsertGen))
+          (Wire.snd.liftFst.prod Wire.snd))).realizesBounded realizesBounded_poolRawTailInsertGen))
       (fun x _ => x.1.1.slabSize - 2 - x.2) (fun _ s => s) (fun _ _ => rfl) (fun _ _ => rfl)).congr
       fun ⟨⟨_, ⟨_, _⟩⟩, _⟩ => rfl).consequence
     (fun w ⟨⟨e, ⟨u₁, sTop⟩⟩, m⟩ s hwords _ h => ?_) fun _ _ => le_rfl
@@ -131,7 +130,7 @@ private theorem realizes_demoteFeedStepGen :
   dsimp only
   rw [clientState_readPoolSlotGenProg, clientResult_readPoolSlotGenProg]
   exact ⟨⟨rootPool_two_lt_pow hv, (Nat.le_add_left 2 m).trans hm_lt, hK_w,
-      Nat.le_sub_of_add_le hm_lt, (Nat.sub_le _ 2).trans_lt hK_w⟩,
+      Nat.le_sub_of_add_le hm_lt⟩,
     ⟨(Nat.le_mul_of_pos_right sTop hv.hslab).trans_lt
         ((Nat.le_add_right _ _).trans_lt (hp_pc.trans hpc_w)),
       hK_w, hp_pc.trans hpc_w, totalBits, V, hv, hfr, hp_pc⟩,
@@ -141,11 +140,11 @@ private theorem realizes_demoteFeedStepGen :
 private def demoteFeedLoopProg : (RootPoolEnv × (ℕ × ℕ)) × ℕ → Memory.Prog Unit :=
   fun (env, n) => forRangeProg demoteFeedStepGenProg env n
 
-private theorem realizes_demoteFeedLoop :
-    Realizes .exact demoteFeedLoopProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_demoteFeedLoop :
+    RealizesBounded .exact demoteFeedLoopProg WordEncoding.encode WordEncoding.encode
       (fun w (env, n) s => forRangeSafe demoteFeedStepGenProg DemoteFeedStepPre w env n s)
       (fun _ _ => 0) := by
-  exact realizes_forRangeProg realizes_demoteFeedStepGen fun ⟨⟨_, ⟨_, _⟩⟩, _⟩ _ => by
+  exact realizesBounded_forRangeProg realizesBounded_demoteFeedStepGen fun ⟨⟨_, ⟨_, _⟩⟩, _⟩ _ => by
     rw [demoteFeedStepGenProg, pure_bind, memoryCost_bind', memoryCost_readPoolSlotGenProg]
     exact (Nat.le_succ 1).trans (Nat.le_add_right 2 _)
 
@@ -442,27 +441,30 @@ theorem demoteAndPopSlab_framedTriple {w totalBits V u₁ qPrev : ℕ} {e : Root
   exact (hdis4 off wd hd).trans ((hdis3 off wd (by omega)).trans
     ((hdis2 off wd (by omega)).trans (hd1 off wd hd)))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `demoteAndPopSlabGenProg`. -/
-theorem realizes_demoteAndPopSlabGen :
-    Realizes .exact demoteAndPopSlabGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`demoteAndPopSlabGenProg`. -/
+theorem realizesBounded_demoteAndPopSlabGen :
+    RealizesBounded .exact demoteAndPopSlabGenProg WordEncoding.encode WordEncoding.encode
       DemoteAndPopSlabPre (fun _ _ => 0) := by
   let wE : Wire (fun p : ((((RootPoolEnv × (ℕ × ℕ)) × ℕ) × ℕ) × ℕ) => p.1.1.1.1) :=
     Wire.fst.liftFst.liftFst.liftFst
   let wU : Wire (fun p : ((((RootPoolEnv × (ℕ × ℕ)) × ℕ) × ℕ) × ℕ) => p.1.1.1.2.1) :=
     Wire.fst.liftSnd.liftFst.liftFst.liftFst
-  let hWr1 := (Wire.addConst wU 2).bind₀_of_run
-    ((wE.liftFst.prod (Wire.snd.prod Wire.snd.liftSnd.liftFst.liftFst.liftFst.liftFst)).realizes
-      realizes_writeDirFieldGen) (fun p _ => p.1.1.1.2.1 + 2) (fun _ s => s)
-    (fun _ _ => rfl) (fun _ _ => rfl)
-  refine (((Wire.id.realizes realizes_demoteSwapIfLtGen).bind₀
+  let hWr1 := (Wire.addConstBounded wU 2).bind₀_of_run
+    ((wE.liftFst.prod (Wire.snd.prod
+      Wire.snd.liftSnd.liftFst.liftFst.liftFst.liftFst)).realizesBounded
+      realizesBounded_writeDirFieldGen)
+    (fun ⟨⟨⟨⟨_, u₁, _⟩, _⟩, _⟩, _⟩ _ => 2 + u₁) (fun _ s => s)
+    (fun ⟨⟨⟨⟨_, u₁, _⟩, _⟩, _⟩, _⟩ _ => Nat.add_comm u₁ 2) (fun _ _ => rfl)
+  refine (((Wire.id.realizesBounded realizesBounded_demoteSwapIfLtGen).bind₀
       (wireBindSubConst (wSlab.comp Wire.fst.liftFst) 1
-        ((((Wire.fst.liftFst.liftFst.prod Wire.snd.liftFst).prod Wire.snd).realizes
-            realizes_readSlabSlot).bind₀
-          (hWr1.bind₀ (Wire.fst.realizes ((Wire.bindConst 0
-            ((wE.liftFst.prod (Wire.snd.prod Wire.snd.liftFst.liftFst.liftFst)).realizes
-              realizes_writeDirFieldGen)).bind₀ (Wire.fst.realizes
-            ((((wE.prod (wU.prod Wire.snd.liftFst.liftFst)).prod Wire.snd.liftFst).realizes
-              realizes_demoteFeedLoop).bind₀ Wire.snd.liftFst.pureWire)))))))).congr
+        ((((Wire.fst.liftFst.liftFst.prod Wire.snd.liftFst).prod Wire.snd).realizesBounded
+            realizesBounded_readSlabSlot).bind₀
+          (hWr1.bind₀ (Wire.fst.realizesBounded ((Wire.bindConstBounded 0
+            ((wE.liftFst.prod (Wire.snd.prod Wire.snd.liftFst.liftFst.liftFst)).realizesBounded
+              realizesBounded_writeDirFieldGen)).bind₀ (Wire.fst.realizesBounded
+            ((((wE.prod (wU.prod Wire.snd.liftFst.liftFst)).prod Wire.snd.liftFst).realizesBounded
+              realizesBounded_demoteFeedLoop).bind₀ Wire.snd.liftFst.pureBounded)))))))).congr
       fun ⟨_, ⟨u₁, _⟩⟩ => by
         simp only [demoteAndPopSlabGenProg, Nat.add_comm u₁ 2]
         rfl).consequence

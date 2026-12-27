@@ -16,6 +16,8 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 public import CslibFrontier.Languages.Probabilistic.QueriesWith
 public import Mathlib.Data.Fintype.BigOperators
 import CslibFrontier.Crypto.Game.UniformGuess
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
+import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.ENNRealToReal
@@ -241,54 +243,18 @@ theorem IsSimonQueryBounded.weight_bounded {N M_out q_f q_C d : ℕ} {α : Type}
     {prog : ProbOracleComp (SimonSpec N M_out) α}
     (h : IsSimonQueryBounded q_f q_C d prog) :
     OracleComp.IsCostBounded (Sum.elim (fun _ => 0) simonWeight) prog (q_f + 3 * q_C * d) := by
-  have haux : ∀ {p : ProbOracleComp (SimonSpec N M_out) α} {qf qc : ℕ},
-      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) evalFCost) p qf →
-      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) collCost) p qc →
-      p.QueriesSatisfy (fun op => match op with | .evalF _ => True | .coll C => C.depth ≤ d) →
-      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) simonWeight) p (qf + 3 * qc * d) := by
-    intro p
-    induction p with
-    | pure a =>
-      intro qf qc _ _ _
-      exact .pure a _
-    | liftBind q cont ih =>
-      intro qf qc hqf hqc hdep
-      obtain ⟨h1f, hcf⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hqf
-      obtain ⟨h1c, hcc⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hqc
-      obtain ⟨h1d, hcd⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hdep
-      refine OracleComp.IsCostBounded.liftBind_iff.mpr ?_
-      cases q with
-      | inl m =>
-        simp only [Sum.elim_inl, Nat.sub_zero] at hcf hcc ⊢
-        have hcd' : ∀ a, ProbOracleComp.QueriesSatisfy
-            (fun op => match op with | .evalF _ => True | .coll C => C.depth ≤ d) (cont a) :=
-          fun a => by simpa [ProbOracleComp.QueriesSatisfy, OracleComp.QueriesSatisfy] using hcd a
-        exact ⟨Nat.zero_le _, fun a => ih a (hcf a) (hcc a) (hcd' a)⟩
-      | inr op =>
-        cases op with
-        | evalF x =>
-          simp only [Sum.elim_inr, evalFCost, collCost, simonWeight, Nat.sub_zero] at h1f hcf hcc ⊢
-          have hcd' : ∀ a, ProbOracleComp.QueriesSatisfy
-              (fun op => match op with | .evalF _ => True | .coll C => C.depth ≤ d) (cont a) :=
-            fun a => by simpa [ProbOracleComp.QueriesSatisfy, OracleComp.QueriesSatisfy] using hcd a
-          refine ⟨by omega, fun a => (ih a (hcf a) (hcc a) (hcd' a)).mono (by omega)⟩
-        | coll C =>
-          have hCd : C.depth ≤ d := by
-            by_contra hlt
-            simp [hlt] at h1d
-          simp only [Sum.elim_inr, evalFCost, collCost, simonWeight, Nat.sub_zero] at h1c hcf hcc ⊢
-          have hcd' : ∀ a, ProbOracleComp.QueriesSatisfy
-              (fun op => match op with | .evalF _ => True | .coll C => C.depth ≤ d) (cont a) :=
-            fun a => by
-              simpa [ProbOracleComp.QueriesSatisfy, OracleComp.QueriesSatisfy, hCd] using hcd a
-          have hsub : 3 * C.depth ≤ qf + 3 * qc * d := by nlinarith
-          refine ⟨hsub, fun a => (ih a (hcf a) (hcc a) (hcd' a)).mono ?_⟩
-          have hmul : 3 * (qc - 1) * d + 3 * d = 3 * qc * d := by
-            cases qc with
-            | zero => omega
-            | succ k => simp [Nat.mul_add, Nat.add_mul]
-          omega
-  exact haux h.evalF_bounded h.coll_bounded h.depth_bounded
+  let tag : SimonOp N M_out → Bool := fun | .evalF _ => false | .coll _ => true
+  have hvec : ProbOracleComp.IsQueryBoundedBy tag (fun b => if b then q_C else q_f) prog := by
+    rintro (_ | _)
+    · exact h.evalF_bounded.of_le fun | .inl _ | .inr (.evalF _) | .inr (.coll _) => le_rfl
+    · exact h.coll_bounded.of_le fun | .inl _ | .inr (.evalF _) | .inr (.coll _) => le_rfl
+  refine ((hvec.to_isCostBounded (fun b => if b then 3 * d else 1)).mul_of_le_of_queriesSatisfy
+    (c := 1) h.depth_bounded ?_).mono ?_
+  · rintro (_ | _ | C) hC
+    · simp
+    · simp [tag, simonWeight]
+    · simpa [tag, simonWeight] using Nat.mul_le_mul_left 3 hC
+  · simp [Nat.mul_left_comm, Nat.mul_assoc, Nat.add_comm]
 
 /-- Simon's stateless freshly randomized collision channel `Coll^f(C)`: on every call, sample a
 fresh uniform input `x ← $ᵗ Fin C.domSize`, then sample `x'` uniformly from the fiber

@@ -67,6 +67,17 @@ def crewKernels (layout : RoundLayout n s M) (base : ℕ)
       included (safe.mono_left included),
     work.backend lanes layout.parentSeparate (work.coleScatter le_rfl workers width)⟩
 
+/-- The temporary storage, including both sorts, starts at the requested base. -/
+theorem crewKernels_scratch (layout : RoundLayout n s M) (base : ℕ)
+    (fresh : layout.clash.val < base)
+    (room : base + workspaceSize n s + Cole.permutationWords (n + (n + s)) ≤ M)
+    (workers : 7 * Cole.bankSize (Nat.clog 2 (n + (n + s))) ≤ P)
+    (width : (proposalBound n + 1) * Cole.padded (n + (n + s)) ≤ 2 ^ w)
+    {a : Fin M} (h : a ∈ (layout.crewKernels base fresh room workers width).scratch) :
+    base ≤ a.val := by
+  dsimp only [crewKernels] at h
+  exact h.1
+
 /-- Each publication sorts `n` proposals. Each hook step sorts `2 * n + s`. -/
 theorem crewKernels_limits (layout : RoundLayout n s M) (base : ℕ)
     (fresh : layout.clash.val < base)

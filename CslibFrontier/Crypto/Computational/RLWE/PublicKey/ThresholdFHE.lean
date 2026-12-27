@@ -12,33 +12,34 @@ public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Collective
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.Decrypt
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.RingTheory.Polynomial.Cyclotomic.Roots
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 /-!
-# Additive `n`-of-`n` Collective Public-Key Encryption `IND-CPA` from Module-LWE
+# Static-Passive Additive `n`-of-`n` Collective Public-Key Encryption `IND-CPA` from Module-LWE
 
 Lifts the algebraic 1-round collective public-key aggregation in
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean` to a word-level additive
-`n`-of-`n` collective public-key encryption scheme on top of
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean` to a word-level
+static-passive additive `n`-of-`n` collective public-key encryption scheme on top of
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` (background:
 [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
 [CheonKimKimSong2017], [FanVercauteren2012], [LyubashevskyPeikertRegev2010]):
 
 1. **Word-level collective key aggregation** (`collectivePKWord`, `collectivePKWord_eq`,
-   `computableInPolyTime_collectivePKWord`): aggregates an arbitrary list of party public-key share
-   bodies modulo `q` under a common mask word in uniform polynomial time, matching
+   `computableInPolyTime_collectivePKWord`): aggregates a non-empty list of party public-key share
+   bodies modulo `q` under a common mask word in uniform polynomial time (rejecting empty share
+   lists with `none` to prevent trivial zero-key aggregation), matching
    `ThresholdFHE.collectivePK` on encoded ciphertexts.
-2. **Passive `(n - 1)`-corruption `IND-CPA` security** (`encCorruptShares`, `collectiveKeyGen`,
-   `eval_collectiveKeyGen`, `isPPTOn_collectiveKeyGen`,
-   `collective_indCPAOf_of_decisionModuleLWEWith`): models `m κ` static passive corrupt parties
-   whose `(s_i, e_i)` pairs are sampled honestly and exposed in the auxiliary slot of
-   `(encCorruptShares corr, pk_agg)` (for `m κ + 1` parties total, with `1` honest party).
+2. **Static-passive `(n - 1)`-corruption `IND-CPA` security** (`encCorruptShares`,
+   `passiveCollectiveKeyGen`, `eval_passiveCollectiveKeyGen`, `isPPTOn_passiveCollectiveKeyGen`,
+   `passiveCollective_indCPAOf_of_decisionModuleLWEWith`): models `m κ` static passive corrupt
+   parties whose `(s_i, e_i)` pairs are sampled honestly and exposed in the auxiliary slot of
+   `(encCorruptShares corr, pk_agg)` (for `m κ + 1` parties total, with `1` honest party), paired
+   with the matching aggregate secret key `sk_agg = sumResidues d q (s_h :: corr.map Prod.fst)`.
    Encryption reuses `PublicKey.encryptWithAuxKey` directly. Security follows from
    `PublicKey.Family.pk_indistinguishable` (via `ComputationallyIndistinguishable.bind` and
    `Equiv.prodShear` translation invariance on `Negacyclic (ZMod q) d`) composed with
@@ -52,43 +53,49 @@ Lifts the algebraic 1-round collective public-key aggregation in
 ## Scope
 
 Additive `n`-of-`n` sharing (`n = m κ + 1`, one honest party, `m κ` static passive corruptions,
-covering `m κ = 0` as well)—not `t`-of-`n` threshold access structures. There are no
-malicious-share zero-knowledge proofs, no adaptive corruption, no evaluation-key generation or
-circular-security assumptions, and no partial-decryption oracle or `IND-CPA^D` security notion.
-The collective key generator reuses `PublicKey.Family`'s samplers directly for both the honest
-party and the exposed corrupt parties, exposes the sampled `(s_i, e_i)` residue lists rather than
-internal random coins of `F.sampleS` / `F.sampleEPk`, and
-`collective_indCPAOf_of_decisionModuleLWEWith` requires `IsPPTOn` on all five samplers.
+covering `m κ = 0` as well), not `t`-of-`n` threshold access structures. There are no
+malicious-share zero-knowledge proofs (active/rushing adversaries can cancel the honest share via
+a rogue-key attack; see inline witness W5), no adaptive corruption, no evaluation-key generation
+or circular-security assumptions, and no partial-decryption oracle or `IND-CPA^D` security notion.
+The static-passive collective key generator reuses `PublicKey.Family`'s samplers directly for both
+the honest party and the exposed corrupt parties, exposes the sampled `(s_i, e_i)` residue lists
+rather than internal random coins of `F.sampleS` / `F.sampleEPk`, returns the aggregate secret key
+`sk_agg` matching `pk_agg` so `(passiveCollectiveKeyGen F m, encryptWithAuxKey F)` is functionally
+consistent with `bfvDecryptWord` / `bgvDecryptWord` (while distributed execution uses Section 3's
+1-round partial decryption), and `passiveCollective_indCPAOf_of_decisionModuleLWEWith` requires
+`IsPPTOn` on all five samplers.
 Compare `ThresholdFHE.corruptShareCt_indistinguishable_of_moduleLWEWith` in
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Concrete.lean`, which treats symmetric-key,
 one-time fixed-two-message ciphertexts without a public key.
 `PublicKey.encryptWithAuxKey` reads every message word totally as `d` residues modulo `q`, so the
 scheme satisfies unrestricted `Encryption.INDCPAOf` (and `Encryption.INDCPAOn` via
-`Encryption.INDCPAOf.indcpaOn`). `collectivePKWord` and `collectiveKeyGen` are non-exposed;
+`Encryption.INDCPAOf.indcpaOn`). `collectivePKWord` and `passiveCollectiveKeyGen` are non-exposed;
 ordinary `module` importers connect them to `ThresholdFHE.collectivePK` and `PublicKey.encryptDet`
-through `collectivePKWord_eq`, `eval_collectiveKeyGen`, `PublicKey.encryptWithAuxKey_encProd`, and
-`PublicKey.Family.eval_encrypt`.
+through `collectivePKWord_eq`, `eval_passiveCollectiveKeyGen`,
+`PublicKey.encryptWithAuxKey_encProd`, and `PublicKey.Family.eval_encrypt`.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.PublicKey.collectivePKWord`: word-level collective public-key aggregation.
+* `Cslib.Crypto.RLWE.PublicKey.collectivePKWord`: fail-closed word-level collective public-key
+  aggregation returning `none` on an empty share list.
 * `Cslib.Crypto.RLWE.PublicKey.encCorruptShares`,
-  `Cslib.Crypto.RLWE.PublicKey.collectiveKeyGen`: corrupt-share encoding and corrupt-view
-  collective key generation (paired with `PublicKey.encryptWithAuxKey`).
+  `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveKeyGen`: corrupt-share encoding and static-passive
+  corrupt-view collective key generation (paired with `PublicKey.encryptWithAuxKey` and returning
+  the matching aggregate secret key `sk_agg`).
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.PublicKey.collectivePKWord_eq`,
-  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_collectivePKWord`: correctness and uniform
-  polynomial-time realizability of `collectivePKWord`.
-* `Cslib.Crypto.RLWE.PublicKey.eval_collectiveKeyGen`,
-  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_collectiveKeyGen`: joint `(pkView, sk_h)` semantics and
-  uniform strict PPT realizability of `collectiveKeyGen`.
-* `Cslib.Crypto.RLWE.PublicKey.collective_indCPAOf_of_decisionModuleLWEWith`: unrestricted
-  `Encryption.INDCPAOf` of `(collectiveKeyGen F m, encryptWithAuxKey F)` with `m κ` exposed
-  corrupt parties from `DecisionModuleLWEWith`.
+  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_collectivePKWord`: correctness on non-empty
+  share vectors and uniform polynomial-time realizability of `collectivePKWord`.
+* `Cslib.Crypto.RLWE.PublicKey.eval_passiveCollectiveKeyGen`,
+  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveCollectiveKeyGen`: joint `(pkView, sk_agg)`
+  semantics and uniform strict PPT realizability of `passiveCollectiveKeyGen`.
+* `Cslib.Crypto.RLWE.PublicKey.passiveCollective_indCPAOf_of_decisionModuleLWEWith`: static-passive
+  unrestricted `Encryption.INDCPAOf` of `(passiveCollectiveKeyGen F m, encryptWithAuxKey F)` with
+  `m κ` exposed honestly sampled corrupt parties from `DecisionModuleLWEWith`.
 * `Cslib.Crypto.RLWE.PublicKey.collective_bgv_decrypt_eq`,
   `Cslib.Crypto.RLWE.PublicKey.collective_bfv_decrypt_eq`,
   `Cslib.Crypto.RLWE.PublicKey.collective_ckks_decrypt_error_le`: 1-round threshold BGV, BFV, and
@@ -122,19 +129,28 @@ open Cslib Cslib.Crypto Cslib.Negacyclic Cslib.Probability Turing.MultiTapeTM
 
 /-! ### 1. Word-Level Collective Public-Key Aggregation -/
 
-/-- Word-level aggregation of party public-key share body residue lists under a common mask `a`. -/
-def collectivePKWord (d q : ℕ) (a : List ℕ) (bodies : List (List ℕ)) : List Bool :=
-  ctWord d q (padResidues d q a) (sumResidues d q bodies)
+/-- Word-level aggregation of a non-empty list of party public-key share body residue lists under
+a common mask `a`. Returns `none` when `bodies` is empty so zero-share aggregation cannot emit a
+trivially decryptable zero-key public key `⟨a, 0⟩`. -/
+def collectivePKWord (d q : ℕ) (a : List ℕ) (bodies : List (List ℕ)) : Option (List Bool) :=
+  if bodies.length = 0 then none
+  else some (ctWord d q (padResidues d q a) (sumResidues d q bodies))
 
-/-- `collectivePKWord` agrees with `encodeCiphertext ∘ ThresholdFHE.collectivePK` on
-`polyResidues`. -/
-theorem collectivePKWord_eq {d q n : ℕ} [NeZero q] (a : Negacyclic (ZMod q) d)
+/-- `collectivePKWord` rejects an empty share-body list with `none`. -/
+theorem collectivePKWord_nil (d q : ℕ) (a : List ℕ) :
+    collectivePKWord d q a [] = none := by
+  simp [collectivePKWord]
+
+/-- `collectivePKWord` agrees with `some ∘ encodeCiphertext ∘ ThresholdFHE.collectivePK` on
+non-empty `polyResidues` share vectors (`[NeZero n]`). -/
+theorem collectivePKWord_eq {d q n : ℕ} [NeZero q] [NeZero n] (a : Negacyclic (ZMod q) d)
     (shares : Fin n → Ciphertext d q) :
     collectivePKWord d q (polyResidues a.coeffs)
         (List.ofFn fun i => polyResidues (shares i).body.coeffs) =
-      encodeCiphertext (ThresholdFHE.collectivePK a shares) := by
-  rw [collectivePKWord, padResidues_eq_polyResidues, decodePolyResidues_polyResidues,
-    sumResidues_eq]
+      some (encodeCiphertext (ThresholdFHE.collectivePK a shares)) := by
+  rw [collectivePKWord, List.length_ofFn, ite_eq_right (NeZero.ne n)]
+  refine congrArg some ?_
+  rw [padResidues_eq_polyResidues, decodePolyResidues_polyResidues, sumResidues_eq]
   change ctWord d q (polyResidues a.coeffs) _ = _
   have hbody : ((List.ofFn fun i => polyResidues (shares i).body.coeffs).map
       (decodePolyResidues d q)).sum = (ThresholdFHE.collectivePK a shares).body := by
@@ -144,16 +160,16 @@ theorem collectivePKWord_eq {d q n : ℕ} [NeZero q] (a : Negacyclic (ZMod q) d)
   exact ctWord_eq (ThresholdFHE.collectivePK a shares)
 
 /-- `collectivePKWord` is computable in uniform polynomial time for unary `d`, binary `q`, and
-framed residue-list inputs. -/
+framed residue-list inputs, returning `encOption encBits`. -/
 theorem computableInPolyTime_collectivePKWord {d q : ℕ → ℕ}
     (hd : ComputableInPolyTime d encUnary encUnary)
     (hq : ComputableInPolyTime q encUnary encNat) :
     ComputableInPolyTime
       (fun p : ℕ × List ℕ × List (List ℕ) => collectivePKWord (d p.1) (q p.1) p.2.1 p.2.2)
-      (encProd encUnary (encProd (encList encNat) encPolyVecResidues)) encBits := by
+      (encProd encUnary (encProd (encList encNat) encPolyVecResidues)) (encOption encBits) := by
   realize_ppt [collectivePKWord, sumResidues, ctWord]
 
-/-! ### 2. Corrupt-View Collective Scheme and `IND-CPA` Security -/
+/-! ### 2. Static-Passive Corrupt-View Collective Scheme and `IND-CPA` Security -/
 
 /-- Bit-string encoding of a list of corrupt parties' `(s_i, e_i)` residue pairs: framed list
 (`encList`) of framed pairs (`encProd`), each containing framed `s_i` followed by framed `e_i`,
@@ -172,13 +188,13 @@ private def combinePKWord (d q η : ℕ) (pk : List Bool)
     (corr : List (List ℕ × List ℕ)) : List Bool :=
   let key := decodeRLWEBatchResidues 1 d pk
   let a := padResidues d q (key.1.headD [])
-  collectivePKWord d q a (key.2.headD [] :: corr.map fun p => mulAddRes d q η a p.1 p.2)
+  ctWord d q a (sumResidues d q (key.2.headD [] :: corr.map fun p => mulAddRes d q η a p.1 p.2))
 
 private theorem combinePKWord_encodeCiphertext {d q : ℕ} [NeZero q] (η : ℕ)
     (pk : Ciphertext d q) (corr : List (List ℕ × List ℕ)) :
     combinePKWord d q η (encodeCiphertext pk) corr =
       encodeCiphertext ⟨pk.mask, pk.body + corruptBodySum d q η pk.mask corr⟩ := by
-  rw [combinePKWord, collectivePKWord, decode_encodeCiphertext]
+  rw [combinePKWord, decode_encodeCiphertext]
   dsimp only
   rw [List.headD_cons, List.headD_cons]
   simp only [padResidues_eq_polyResidues, decodePolyResidues_polyResidues, sumResidues_eq]
@@ -197,25 +213,30 @@ private noncomputable def sampleCorruptShares (F : Family) (m : ℕ → ℕ) (κ
     let e ← F.sampleEPk κ
     return (s, e)
 
-/-- Collective key generation exposing all `m κ` corrupt parties' `(s_i, e_i)` pairs in the
-auxiliary slot alongside the aggregated public key `pk_agg` (matching `encryptWithAuxKey`), while
-retaining the honest party's secret key `sk_h`. -/
-noncomputable def collectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
+/-- Static-passive collective key generation exposing all `m κ` honestly sampled corrupt parties'
+`(s_i, e_i)` pairs in the auxiliary slot alongside the aggregated public key `pk_agg` (matching
+`encryptWithAuxKey`), and returning the combined aggregate secret key
+`sk_agg = encList encNat (sumResidues d q (s_h :: corr.map Prod.fst))` corresponding to `pk_agg`.
+-/
+noncomputable def passiveCollectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
     ProbComp (List Bool × List Bool) := do
   let (pk_h, sk_h) ← F.keyGen κ
   let corr ← sampleCorruptShares F m κ
   let pk_agg := combinePKWord (F.d κ) (F.q κ) (F.η κ) pk_h corr
-  return (encProd encBits encBits (encCorruptShares corr, pk_agg), sk_h)
+  let sk_agg := encList encNat
+    (sumResidues (F.d κ) (F.q κ) ((Decoder.list Decoder.nat).decode sk_h :: corr.map Prod.fst))
+  return (encProd encBits encBits (encCorruptShares corr, pk_agg), sk_agg)
 
-/-- Joint `(pkView, sk_h)` semantics of `collectiveKeyGen`: samples the honest share
-`(a_h, s_h, e_h)` and `m κ` corrupt pairs `(s_i, e_i)`, aggregates all `m κ + 1` `keyGenDet`
-shares under the shared mask `a_h` via `ThresholdFHE.collectivePK`, and returns
-`(encProd encBits encBits (encCorruptShares corr, encodeCiphertext pk_agg), encList encNat s_h)`. -/
-theorem eval_collectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
+/-- Joint `(pkView, sk_agg)` semantics of `passiveCollectiveKeyGen`: samples the honest share
+`(a_h, s_h, e_h)` and `m κ` static-passive corrupt pairs `(s_i, e_i)`, aggregates all `m κ + 1`
+`keyGenDet` shares under the shared mask `a_h` via `ThresholdFHE.collectivePK`, and returns
+`(encProd encBits encBits (encCorruptShares corr, encodeCiphertext pk_agg),
+encList encNat (polyResidues (∑ i, sShares i).coeffs))`. -/
+theorem eval_passiveCollectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
     let d := F.d κ
     let q := F.q κ
     let η := F.η κ
-    ProbComp.eval (collectiveKeyGen F m κ) = do
+    ProbComp.eval (passiveCollectiveKeyGen F m κ) = do
       let aL ← ProbComp.eval (OracleComp.replicate d
         (ProbComp.sampleModNat (κ + d + q.size) q))
       let s_h ← ProbComp.eval (F.sampleS κ)
@@ -225,6 +246,9 @@ theorem eval_collectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
         let e ← F.sampleEPk κ
         return (s, e))
       let aP := decodePolyResidues d q aL
+      let sShares : Fin (m κ + 1) → Negacyclic (ZMod q) d := Fin.cons
+        (decodePolyResidues d q s_h)
+        (fun i => decodePolyResidues d q (corr.getD i.val ([], [])).1)
       let shares : Fin (m κ + 1) → Ciphertext d q := Fin.cons
         (keyGenDet η (decodePolyResidues d q s_h) aP (decodePolyResidues d q e_h))
         (fun i =>
@@ -232,9 +256,9 @@ theorem eval_collectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
           keyGenDet η (decodePolyResidues d q p.1) aP (decodePolyResidues d q p.2))
       return (encProd encBits encBits
         (encCorruptShares corr, encodeCiphertext (ThresholdFHE.collectivePK aP shares)),
-        encList encNat s_h) := by
-  unfold collectiveKeyGen sampleCorruptShares
-  simp only [pmf_norm, Family.eval_keyGen]
+        encList encNat (polyResidues (∑ i : Fin (m κ + 1), sShares i).coeffs)) := by
+  unfold passiveCollectiveKeyGen sampleCorruptShares
+  simp only [pmf_norm, Family.eval_keyGen, Decoder.decode_enc]
   refine congrArg _ (funext fun aL => congrArg _ (funext fun s_h =>
     congrArg _ (funext fun e_h => PMF.ext fun y => ?_)))
   simp only [PMF.bind_apply]
@@ -244,18 +268,28 @@ theorem eval_collectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
       Prod.mk s <$> F.sampleEPk κ)).support
   · have hlen : corr.length = m κ := ((ProbComp.mem_support_replicate_iff _ _ _).mp hcorr).1
     refine congrArg _ (congrFun (congrArg DFunLike.coe ?_) y)
-    rw [combinePKWord_encodeCiphertext]
+    rw [combinePKWord_encodeCiphertext, sumResidues_eq]
     refine congrArg PMF.pure (Prod.ext (congrArg (fun x =>
-      encProd encBits encBits (encCorruptShares corr, encodeCiphertext x)) ?_) rfl)
-    refine Ciphertext.ext rfl ?_
-    dsimp only [ThresholdFHE.collectivePK]
-    rw [Fin.sum_univ_succ]
-    simp only [Fin.cons_zero, Fin.cons_succ, keyGenDet, corruptBodySum]
-    refine congrArg _ ?_
-    rw [← List.sum_ofFn]
-    refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
-    have hlt : i < corr.length := by simpa [hlen] using hi
-    simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
+      encProd encBits encBits (encCorruptShares corr, encodeCiphertext x)) ?_)
+      (congrArg (fun x : Negacyclic (ZMod (F.q κ)) (F.d κ) =>
+        encList encNat (polyResidues x.coeffs)) ?_))
+    · refine Ciphertext.ext rfl ?_
+      dsimp only [ThresholdFHE.collectivePK]
+      rw [Fin.sum_univ_succ]
+      simp only [Fin.cons_zero, Fin.cons_succ, keyGenDet, corruptBodySum]
+      refine congrArg _ ?_
+      rw [← List.sum_ofFn]
+      refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
+      have hlt : i < corr.length := by simpa [hlen] using hi
+      simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
+    · rw [Fin.sum_univ_succ]
+      simp only [List.map_cons, List.sum_cons, List.map_map, Function.comp_def, Fin.cons_zero,
+        Fin.cons_succ]
+      refine congrArg _ ?_
+      rw [← List.sum_ofFn]
+      refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
+      have hlt : i < corr.length := by simpa [hlen] using hi
+      simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
   · simp [not_not.mp ((PMF.mem_support_iff _ _).not.mp hcorr)]
 
 private theorem isPPTOn_sampleCorruptShares {F : Family} {m : ℕ → ℕ}
@@ -269,18 +303,18 @@ private theorem isPPTOn_sampleCorruptShares {F : Family} {m : ℕ → ℕ}
       return (s, e)) := by realize_ppt
   exact hpair.replicate hm
 
-/-- `collectiveKeyGen` is uniform strict PPT when parameters (`d, m` unary; `q, η` binary) are
-polynomial-time and the key samplers `sampleS, sampleEPk` are uniform strict PPT. -/
-theorem isPPTOn_collectiveKeyGen {F : Family} {m : ℕ → ℕ}
+/-- `passiveCollectiveKeyGen` is uniform strict PPT when parameters (`d, m` unary; `q, η` binary)
+are polynomial-time and the key samplers `sampleS, sampleEPk` are uniform strict PPT. -/
+theorem isPPTOn_passiveCollectiveKeyGen {F : Family} {m : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
     (hm : ComputableInPolyTime m encUnary encUnary)
     (hS : IsPPTOn encUnary (encList encNat) F.sampleS)
     (hEPk : IsPPTOn encUnary (encList encNat) F.sampleEPk) :
-    IsPPTOn encUnary (encProd encBits encBits) (collectiveKeyGen F m) := by
+    IsPPTOn encUnary (encProd encBits encBits) (passiveCollectiveKeyGen F m) := by
   have := Family.isPPTOn_keyGen hd hq hη hS hEPk
   have := isPPTOn_sampleCorruptShares hm hS hEPk
-  realize_ppt [collectiveKeyGen, combinePKWord, collectivePKWord, sumResidues, ctWord, mulAddRes]
+  realize_ppt [passiveCollectiveKeyGen, combinePKWord, sumResidues, ctWord, mulAddRes]
 
 private theorem idealPKView_eq_lift (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
     ((ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).bind fun pk_h =>
@@ -302,13 +336,14 @@ private theorem idealPKView_eq_lift (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
   rw [combinePKWord_encodeCiphertext]
   simp
 
-/-- **Chosen-message security of additive `n`-of-`n` collective public-key encryption** against
-`m κ` static passive corrupt parties (`n = m κ + 1`, one honest party): under the same rank-one
-one-sample and two-sample `DecisionModuleLWEWith` assumptions as `PublicKey.Family`, with `η`
-coprime to `q` and uniform strict PPT samplers, `(collectiveKeyGen F m, encryptWithAuxKey F)`
-satisfies unrestricted `Encryption.INDCPAOf` even when all `m κ` corrupt parties' `(s_i, e_i)`
-pairs are exposed alongside the aggregated public key. -/
-theorem collective_indCPAOf_of_decisionModuleLWEWith {F : Family} {m : ℕ → ℕ}
+/-- **Static-passive chosen-message security of additive `n`-of-`n` collective public-key
+encryption** against `m κ` static passive corrupt parties (`n = m κ + 1`, one honest party): under
+the same rank-one one-sample and two-sample `DecisionModuleLWEWith` assumptions as
+`PublicKey.Family`, with `η` coprime to `q` and uniform strict PPT samplers,
+`(passiveCollectiveKeyGen F m, encryptWithAuxKey F)` satisfies unrestricted `Encryption.INDCPAOf`
+even when all `m κ` honestly sampled corrupt parties' `(s_i, e_i)` pairs are exposed alongside the
+aggregated public key. Does not cover active/rushing malicious share generation (see W5). -/
+theorem passiveCollective_indCPAOf_of_decisionModuleLWEWith {F : Family} {m : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
     (hm : ComputableInPolyTime m encUnary encUnary)
@@ -320,7 +355,7 @@ theorem collective_indCPAOf_of_decisionModuleLWEWith {F : Family} {m : ℕ → �
     (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
     (hpk : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits (collectiveKeyGen F m) (encryptWithAuxKey F) := by
+    Encryption.INDCPAOf encBits (passiveCollectiveKeyGen F m) (encryptWithAuxKey F) := by
   let sampleAux (κ : ℕ) : ProbComp (List Bool) := do
     let corr ← sampleCorruptShares F m κ
     return encCorruptShares corr
@@ -331,12 +366,12 @@ theorem collective_indCPAOf_of_decisionModuleLWEWith {F : Family} {m : ℕ → �
   have hcorr_ppt := isPPTOn_sampleCorruptShares hm hS hEPk
   have haux_ppt : IsPPTOn encUnary encBits sampleAux := by realize_ppt [sampleAux]
   have hpost_ppt : IsPPT encBits post := by
-    realize_ppt [post, combinePKWord, collectivePKWord, sumResidues, ctWord, mulAddRes]
+    realize_ppt [post, combinePKWord, sumResidues, ctWord, mulAddRes]
   have hkey_ind := (Family.pk_indistinguishable hq hη hcop hpk).bind hpost_ppt
   have hreal : (fun κ => ((ProbComp.eval (F.keyGen κ)).map Prod.fst).bind
       fun pk_h => ProbComp.eval (post κ pk_h)) =
-      fun κ => (ProbComp.eval (collectiveKeyGen F m κ)).map Prod.fst := funext fun κ => by
-    unfold collectiveKeyGen
+      fun κ => (ProbComp.eval (passiveCollectiveKeyGen F m κ)).map Prod.fst := funext fun κ => by
+    unfold passiveCollectiveKeyGen
     simp only [post, pmf_norm, PMF.map]
   have hideal : (fun κ => (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).bind
       fun pk_h => ProbComp.eval (post κ pk_h)) =
@@ -345,7 +380,7 @@ theorem collective_indCPAOf_of_decisionModuleLWEWith {F : Family} {m : ℕ → �
           encProd encBits encBits (aux, pk_u) := funext fun κ => by
     simpa only [post, sampleAux, pmf_norm, PMF.map] using idealPKView_eq_lift F m κ
   rw [hreal, hideal] at hkey_ind
-  exact indCPAOf_withAuxKey_of_keyIndistinguishable (collectiveKeyGen F m) sampleAux
+  exact indCPAOf_withAuxKey_of_keyIndistinguishable (passiveCollectiveKeyGen F m) sampleAux
     haux_ppt hkey_ind hd hq hη hU hE0 hE1 hcop henc
 
 /-! ### 3. Collective Fresh Threshold Decryption Correctness -/
@@ -456,7 +491,7 @@ theorem collective_ckks_decrypt_error_le {d q n B_s B_e B_u B_e' B_sm : ℕ}
 /-! ### 4. Inline Witnesses -/
 
 -- W1: Word-level `collectivePKWord_eq` with concrete modular wrap-around (`90 + 10 ≡ 3`,
--- `50 + 50 ≡ 3` mod `97`) on 2 key shares at `d = 2, q = 97`.
+-- `50 + 50 ≡ 3` mod `97`) on 2 key shares at `d = 2, q = 97`, plus negative check rejecting `[]`.
 private example :
     let a : Negacyclic (ZMod 97) 2 := ofCoeffs ![5, 7]
     let shares : Fin 2 → Ciphertext 2 97 :=
@@ -464,10 +499,12 @@ private example :
         keyGenDet 1 (ofCoeffs ![0, 0]) a (ofCoeffs ![10, 50])]
     collectivePKWord 2 97 (polyResidues a.coeffs)
         (List.ofFn fun i => polyResidues (shares i).body.coeffs) =
-      encodeCiphertext ⟨a, ofCoeffs ![3, 3]⟩ := by
+      some (encodeCiphertext ⟨a, ofCoeffs ![3, 3]⟩) ∧
+    collectivePKWord 2 97 (polyResidues a.coeffs) [] = none := by
   intro a shares
+  refine ⟨?_, collectivePKWord_nil 2 97 _⟩
   rw [collectivePKWord_eq]
-  congr 1
+  congr 2
   ext i
   · rfl
   · fin_cases i <;> decide
@@ -557,11 +594,11 @@ private example (j : Fin (2 / 2)) :
     hle.trans_lt (by norm_num [pkNoiseBound])⟩
 
 -- W4: Power-of-two cyclotomic `PublicKey.Family` (`d κ = 2 ^ Nat.size (κ + 1)`,
--- `q κ = 288 * (d κ) ^ 3 + 1`, `η κ = 1`, binary samplers) clearing collective BGV/BFV noise
--- budgets for `n = m κ + 1 = κ + 1` parties at `t = 3, B_sm = 1`, and instantiating
--- `computableInPolyTime_collectivePKWord`, `isPPTOn_collectiveKeyGen` (for `m κ = κ` and `0`),
--- and `collective_indCPAOf_of_decisionModuleLWEWith` (`hpk` and `henc` remain assumed hardness
--- hypotheses, not discharged here).
+-- `q κ = 288 * (d κ) ^ 3 + 1`, `η = 1` for BFV and `η = 3` for BGV, binary samplers) clearing
+-- collective BFV/BGV noise budgets for `n = m κ + 1 = κ + 1` parties at `t = 3, B_sm = 1`, and
+-- instantiating `computableInPolyTime_collectivePKWord`, `isPPTOn_passiveCollectiveKeyGen` (for
+-- `m κ = κ` and `0`), and `passiveCollective_indCPAOf_of_decisionModuleLWEWith` (`hpk` and `henc`
+-- remain assumed hardness hypotheses, not discharged here).
 private example :
     let F : Family :=
       { d := fun κ => 2 ^ Nat.size (κ + 1)
@@ -575,21 +612,25 @@ private example :
           OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
         sampleE1 := fun κ =>
           OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2) }
+    let FBgv : Family := { F with η := fun _ => 3 }
     ComputableInPolyTime
         (fun p : ℕ × List ℕ × List (List ℕ) => collectivePKWord (F.d p.1) (F.q p.1) p.2.1 p.2.2)
-        (encProd encUnary (encProd (encList encNat) encPolyVecResidues)) encBits ∧
-      IsPPTOn encUnary (encProd encBits encBits) (collectiveKeyGen F (fun κ => κ)) ∧
-      IsPPTOn encUnary (encProd encBits encBits) (collectiveKeyGen F (fun _ => 0)) ∧
+        (encProd encUnary (encProd (encList encNat) encPolyVecResidues)) (encOption encBits) ∧
+      IsPPTOn encUnary (encProd encBits encBits) (passiveCollectiveKeyGen F (fun κ => κ)) ∧
+      IsPPTOn encUnary (encProd encBits encBits) (passiveCollectiveKeyGen F (fun _ => 0)) ∧
       (∀ κ, Irreducible ((Polynomial.X : Polynomial ℚ) ^ (F.d κ) + 1)) ∧
       (∀ κ,
         let n := κ + 1
         let B := pkNoiseBound (F.d κ) (n * 1) (n * 1) 1 1
-        2 * ((3 / 2 + 3 * B) + n * 3 * 1) < F.q κ ∧
+        2 * ((3 / 2 + 3 * B) + n * 3 * 1) < FBgv.q κ ∧
           2 * (3 * (B + n * 1) + (F.q κ % 3) * (3 - 1)) < F.q κ) ∧
       (DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw →
         DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
-        Encryption.INDCPAOf encBits (collectiveKeyGen F (fun κ => κ)) (encryptWithAuxKey F)) := by
-  intro F
+        Encryption.INDCPAOf encBits (passiveCollectiveKeyGen F (fun κ => κ))
+          (encryptWithAuxKey F) ∧
+        Encryption.INDCPAOf encBits (passiveCollectiveKeyGen FBgv (fun κ => κ))
+          (encryptWithAuxKey FBgv)) := by
+  intro F FBgv
   have hdeg (κ : ℕ) : κ + 1 < F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
     have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
     have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
@@ -598,36 +639,37 @@ private example :
       rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
         rw [← pow_succ', Nat.sub_add_cancel hpos]]
       exact Nat.mul_le_mul_left 2 hhalf⟩
-  have hsize : ComputableInPolyTime (fun κ : ℕ => Nat.size (κ + 1)) encUnary encUnary :=
-    ComputableInPolyTime.binary_size.comp
-      (ComputableInPolyTime.unary_to_binary.comp (by realize_ppt))
   have hd_bin : ComputableInPolyTime F.d encUnary encNat :=
-    ComputableInPolyTime.binary_two_pow.comp hsize
+    ComputableInPolyTime.binary_two_pow.comp
+      (ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
+        (by realize_ppt)))
   have hd : ComputableInPolyTime F.d encUnary encUnary :=
     (ComputableInPolyTime.binary_min_unary'
       (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary)
       hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (hdeg κ).2).symm
-  have hq : ComputableInPolyTime F.q encUnary encNat := by
-    have hd3 : ComputableInPolyTime (fun κ => F.d κ ^ 3) encUnary encNat :=
-      (ComputableInPolyTime.binary_mul' hd_bin
-        (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
-        fun κ => congrArg encNat (by ring)
-    exact ComputableInPolyTime.binary_add'
-      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288) hd3)
+  have hq : ComputableInPolyTime F.q encUnary encNat :=
+    ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288)
+        ((ComputableInPolyTime.binary_mul' hd_bin
+          (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
+          fun κ => congrArg encNat (by ring)))
       (ComputableInPolyTime.const 1)
-  have hη : ComputableInPolyTime F.η encUnary encNat := ComputableInPolyTime.const 1
   have hm : ComputableInPolyTime (fun κ => κ) encUnary encUnary := by realize_ppt
-  have hm0 : ComputableInPolyTime (fun _ => 0) encUnary encUnary := ComputableInPolyTime.const 0
-  have hbit : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
+  have _ : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
     isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
-  have hd_raw : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
+  have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
   have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
-  have hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ) := fun _ => Nat.coprime_one_left _
+  have hcop3 : ∀ κ, Nat.Coprime (FBgv.η κ) (FBgv.q κ) := fun κ =>
+    Nat.prime_three.coprime_iff_not_dvd.mpr (by dsimp only [FBgv, F]; omega)
   refine ⟨computableInPolyTime_collectivePKWord hd hq,
-    isPPTOn_collectiveKeyGen hd hq hη hm hS hS,
-    isPPTOn_collectiveKeyGen hd hq hη hm0 hS hS, fun κ => ?_, fun κ => ?_,
-    fun hpk henc => collective_indCPAOf_of_decisionModuleLWEWith
-      hd hq hη hm hS hS hS hS hS hcop hpk henc⟩
+    isPPTOn_passiveCollectiveKeyGen hd hq (ComputableInPolyTime.const 1) hm hS hS,
+    isPPTOn_passiveCollectiveKeyGen hd hq (ComputableInPolyTime.const 1)
+      (ComputableInPolyTime.const 0) hS hS, fun κ => ?_, fun κ => ?_,
+    fun hpk henc => ⟨passiveCollective_indCPAOf_of_decisionModuleLWEWith
+        hd hq (ComputableInPolyTime.const 1) hm hS hS hS hS hS (fun _ => Nat.coprime_one_left _)
+        hpk henc,
+      passiveCollective_indCPAOf_of_decisionModuleLWEWith
+        hd hq (ComputableInPolyTime.const 3) hm hS hS hS hS hS hcop3 hpk henc⟩⟩
   · have hcyc : Polynomial.cyclotomic (2 ^ (Nat.size (κ + 1) + 1)) ℚ =
         (Polynomial.X : Polynomial ℚ) ^ (F.d κ) + 1 := by
       rw [Polynomial.cyclotomic_prime_pow_eq_geom_sum Nat.prime_two, Finset.sum_range_succ,
@@ -645,7 +687,99 @@ private example :
       nlinarith
     dsimp only
     rw [hB, hmod]
-    dsimp only [F] at hd3 hnd hd2 ⊢
+    dsimp only [F, FBgv] at hd3 hnd hd2 ⊢
     constructor <;> nlinarith
+
+-- W5: Negative witness for active/rushing malicious share generation (why static-passive
+-- qualification is necessary): a rushing corrupt party cancels the honest share body so the
+-- aggregated key equals `keyGenDet η s_adv a e_adv` under adversary-known secret `s_adv`.
+private example {d q : ℕ} (η : ℕ) (a s_h e_h s_adv e_adv : Negacyclic (ZMod q) d) :
+    ThresholdFHE.collectivePK a
+        ![keyGenDet η s_h a e_h,
+          ⟨a, (keyGenDet η s_adv a e_adv).body - (keyGenDet η s_h a e_h).body⟩] =
+      keyGenDet η s_adv a e_adv := by
+  ext
+  · rfl
+  · simp [ThresholdFHE.collectivePK, Fin.sum_univ_two]
+
+-- W6: Positive and negative paired-secret-key witness for `passiveCollectiveKeyGen` at
+-- `d = 2, t = 2, q = 17, m κ = 1` (zero noise): the paired aggregate key `sk_agg` decrypts
+-- `encryptWithAuxKey` via `bfvDecryptWord` to the original plaintext `msg0`, whereas the single
+-- honest share `sk_h` alone fails to decrypt (`[1, 0] ≠ [0, 0]`).
+private example :
+    let F : Family :=
+      { d := fun _ => 2, q := fun _ => 17, η := fun _ => 1
+        sampleS := fun _ => pure [1, 0], sampleEPk := fun _ => pure [0, 0]
+        sampleU := fun _ => pure [1, 0], sampleE0 := fun _ => pure [0, 0]
+        sampleE1 := fun _ => pure [0, 0] }
+    let aP : Negacyclic (ZMod 17) 2 := ofCoeffs ![8, 0]
+    let s1 : Negacyclic ℤ 2 := ofCoeffs ![1, 0]
+    let shares : Fin 2 → Ciphertext 2 17 :=
+      ![keyGenDet 1 (castPoly s1) aP 0, keyGenDet 1 (castPoly s1) aP 0]
+    let corr : List (List ℕ × List ℕ) := [([1, 0], [0, 0])]
+    let pkView := encProd encBits encBits
+      (encCorruptShares corr, encodeCiphertext (ThresholdFHE.collectivePK aP shares))
+    let skAgg := encList encNat [2, 0]
+    let skH := encList encNat [1, 0]
+    let msg0 := encList encNat [0, 0]
+    let ct := encryptDet 1 (ThresholdFHE.collectivePK aP shares) (castPoly s1) 0 0 0
+    (pkView, skAgg) ∈ (ProbComp.eval (passiveCollectiveKeyGen F (fun _ => 1) 0)).support ∧
+      ProbComp.eval (encryptWithAuxKey F 0 pkView msg0) = PMF.pure (encodeCiphertext ct) ∧
+      bfvDecryptWord 2 2 17 skAgg (encodeCiphertext ct) = msg0 ∧
+      bfvDecryptWord 2 2 17 skH (encodeCiphertext ct) ≠ msg0 := by
+  intro F aP s1 shares corr pkView skAgg skH msg0 ct
+  have hsupp : (pkView, skAgg) ∈
+      (ProbComp.eval (passiveCollectiveKeyGen F (fun _ => 1) 0)).support := by
+    rw [eval_passiveCollectiveKeyGen]
+    simp only [F, zero_add, pmf_norm, PMF.mem_support_bind_iff]
+    refine ⟨[8, 0], ?_, ?_⟩
+    · simp only [ProbComp.mem_support_replicate_iff, List.length_cons, List.length_nil,
+        Nat.reduceAdd, true_and, List.forall_mem_cons]
+      have hmod : ∀ v < 17,
+          v ∈ (ProbComp.eval (ProbComp.sampleModNat (2 + Nat.size 17) 17)).support :=
+        fun v hv => by
+          rw [ProbComp.eval_sampleModNat, PMF.mem_support_map_iff]
+          exact ⟨⟨v, lt_trans hv (by decide)⟩, by simp, Nat.mod_eq_of_lt hv⟩
+      exact ⟨hmod 8 (by decide), hmod 0 (by decide), fun _ h => nomatch h⟩
+    · refine ⟨corr, ?_, ?_⟩
+      · simp only [corr, ProbComp.mem_support_replicate_iff, List.length_singleton,
+          List.forall_mem_singleton, true_and, pmf_norm, PMF.mem_support_pure_iff]
+      · rw [PMF.mem_support_pure_iff]
+        refine Prod.ext (congrArg (fun x => encProd encBits encBits (encCorruptShares corr, x))
+          (congrArg encodeCiphertext (Ciphertext.ext (by ext i; fin_cases i <;> decide)
+            (by ext i; fin_cases i <;> decide))))
+          (congrArg (encList encNat) (by decide))
+  have hdecAgg : bfvDecryptWord 2 2 17 skAgg (encodeCiphertext ct) = msg0 := by
+    have hph : ct.phase (decodePolyResidues 2 17 [2, 0]) =
+        castPoly ((BFV.delta 17 2 : ℤ) • BFV.plainLift (0 : Negacyclic (ZMod 2) 2) + 0) := by
+      have hpl : BFV.plainLift (0 : Negacyclic (ZMod 2) 2) = 0 := by ext i; fin_cases i <;> decide
+      rw [hpl, smul_zero, add_zero, map_zero]
+      ext i
+      fin_cases i <;> decide
+    rw [bfvDecryptWord_eq [2, 0] ct,
+      BFV.decrypt_correct_of_nat_bound (B := 0) _ _ (0 : Negacyclic (ZMod 2) 2) 0 hph
+        (fun _ => by simp) (by decide)]
+    exact congrArg (encList encNat) (by decide)
+  have hdecH : bfvDecryptWord 2 2 17 skH (encodeCiphertext ct) ≠ msg0 := by
+    have hph : ct.phase (decodePolyResidues 2 17 [1, 0]) = ofCoeffs ![8, 0] := by
+      ext i
+      fin_cases i <;> decide
+    rw [bfvDecryptWord_eq [1, 0] ct]
+    intro h
+    have h0 := congrArg (fun l => l.getD 0 0) ((encList encNat).injective h)
+    simp only [coeffResidues_eq_polyResidues, polyResidues, List.getD_eq_getElem?_getD,
+      List.getElem?_ofFn, Nat.zero_lt_two, ↓reduceDIte, Option.getD_some, BFV.decrypt, hph,
+      coeffs_ofCoeffs] at h0
+    rw [show (![(8 : ZMod 17), 0] ⟨0, Nat.zero_lt_two⟩) = ((8 : ℤ) : ZMod 17) from rfl,
+      ← ZMod.modulusSwitchResidue_eq_val (by decide) (by decide)] at h0
+    revert h0
+    decide
+  have henc : ProbComp.eval (encryptWithAuxKey F 0 pkView msg0) =
+      PMF.pure (encodeCiphertext ct) := by
+    rw [encryptWithAuxKey_encProd, F.eval_encrypt]
+    simp only [F, msg0, pmf_norm, Decoder.decode_enc]
+    exact congrArg (PMF.pure ∘ encodeCiphertext)
+      (Ciphertext.ext (by ext i; fin_cases i <;> decide) (by ext i; fin_cases i <;> decide))
+  exact ⟨hsupp, henc, hdecAgg, hdecH⟩
 
 end Cslib.Crypto.RLWE.PublicKey

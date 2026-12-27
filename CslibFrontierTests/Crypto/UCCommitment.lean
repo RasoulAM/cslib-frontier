@@ -40,6 +40,7 @@ import CslibFrontier.Crypto.Protocols.UC.Functionality.HomomorphicCommitmentConc
 import CslibFrontier.Crypto.Protocols.UC.Impossibility.Commitment
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSessionWrap
+import CslibFrontier.Crypto.Protocols.UC.PPT.PairEmbedSim
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -2608,7 +2609,7 @@ private example {Q R : Type} (control : WordPort Q R) (C : Finset (Fin 2)) :
       ComputableInPolyTime (fun κ => encUnary κ) encUnary encBits).isPPTOn
   obtain ⟨budget, hpoly, _, hrun⟩ :=
     Computational.exists_polyRuntimeSchedule swapQueryEnv_isPPT hdraw (fun _ => 0) (.const 0)
-  exact ⟨embedDummySim_swap_isPPT hcomIn w0.eligible.1,
+  exact ⟨w0.eligible.1.embedDummySim hcomIn (1 : Fin 2) (0 : Fin 2) (by decide),
     pairSwapAdv_isPPT hcomIn (Adversary.isPPT_dummyAdversary 2 hComRealNetPort),
     steadyAdversaryAdmissible_pairSwapAdv hcomIn (steadyAdversaryAdmissible_dummy 2 _),
     hSwap, hEm1, hSwap.close C swapQueryEnv ⟨swapQueryEnv_isPPT, trivial⟩,

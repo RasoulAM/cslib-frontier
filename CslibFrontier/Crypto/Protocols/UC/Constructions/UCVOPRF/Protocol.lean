@@ -50,7 +50,7 @@ proving $\log_g(\mathrm{pk}) = \log_a(b)$ for each blinded evaluation $(a, b)$
 │                                                         ∧ authOk             │
 │                                                         ∧ isElem(d,a) ∧ a≠0: │
 │                                                        b := sk • a           │
-│                                                        r' ← ZMod q           │
+│                                                        r' ← (ZMod q)ˣ        │
 │                                                        c ← H_chal(pk,a,b,    │
 │                                                              r'•g, r'•a)     │
 │                                                        s := r' - c * sk      │
@@ -93,10 +93,11 @@ proving $\log_g(\mathrm{pk}) = \log_a(b)$ for each blinded evaluation $(a, b)$
   honest-server response (`serverResp`); concurrent honest and corrupted clients sharing a server
   are outside this model. Honest-client blinded messages wait in `clientPending` (`readBlinded`)
   and honest-server responses wait in `serverResp` (`readResponse`).
-* **Non-identity and canonical scalar checks:** Honest server keys are drawn uniformly from the
-  nonzero scalars `(ZMod q)ˣ` (matching RFC 9497 Section 3.2.1 `skS ∈ [1, q - 1]`), and `H₁`
-  always outputs elements of `(ZMod q)ˣ • g` (never `0`). `registerPK`, `allowVDeliverToServer`,
-  and `allowVDeliverToClient` enforce valid canonical encodings (`F.isElem`) and reject the group
+* **Non-identity and canonical scalar checks:** Honest server keys and DLEQ prover nonces `r'` are
+  drawn uniformly from the nonzero scalars `(ZMod q)ˣ` (matching RFC 9497 Section 3.2.1
+  `skS ∈ [1, q - 1]` and Sections 2.1 and 2.2.1 `RandomScalar()`), and `H₁` always outputs
+  elements of `(ZMod q)ˣ • g` (never `0`). `registerPK`, `allowVDeliverToServer`, and
+  `allowVDeliverToClient` enforce valid canonical encodings (`F.isElem`) and reject the group
   identity `F.encode d 0`; `allowVDeliverToClient` additionally enforces canonical proof scalars
   `chal < F.order d` and `resp < F.order d`.
 * **Fiat–Shamir Chaum–Pedersen sign convention:** The prover sets `s = (r - c * sk) mod q` and the
@@ -161,9 +162,11 @@ concrete UC advantage bounds live in
   `Cslib.Crypto.Protocols.UC.VOPRF.voprfHonestRun_eval`,
   `Cslib.Crypto.Protocols.UC.VOPRF.voprfHonestRun_eq_serverEval`: honest-run completeness under
   `C = ∅` (both pre- and post-`publishPK`) and exact agreement with `serverEval`.
-* `Cslib.Crypto.Protocols.UC.VOPRF.voprf_rejects_bad_proof`: honest client silently drops and
-  leaves state unchanged (preserving `clientPending`) whenever `H_chal` disagrees with
-  `resp.proof.chal`.
+* `Cslib.Crypto.Protocols.UC.VOPRF.voprf_rejects_bad_proof`,
+  `Cslib.Crypto.Protocols.UC.VOPRF.voprfHybridHandle_deliverToServer_commit_ne_zero`: honest client
+  silently drops and leaves state unchanged (preserving `clientPending`) whenever `H_chal`
+  disagrees with `resp.proof.chal`, and honest server DLEQ responses never produce zero commitments
+  (`commitG = 0` or `commitA = 0`).
 * `Cslib.Crypto.Protocols.UC.VOPRF.voprfRO_polyBounded`,
   `Cslib.Crypto.Protocols.UC.VOPRF.voprfHybrid_polyBounded`,
   `Cslib.Crypto.Protocols.UC.VOPRF.voprfReal_polyBounded`: polynomial call budgets (constant `1`
@@ -567,12 +570,12 @@ honest) `resp` matching `serverResp`. -/
         if allowVDeliverToServer F C s.desc s.used s.allowed s.serverResp
             (s.clientPending.map (·.blindedMsg)) a then do
           let b := F.smul (s.desc, s.key, a)
-          let r ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order s.desc)))
-          let tr := dleqCommitTranscript F s.desc pk a b r
+          let r ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order s.desc))ˣ)
+          let tr := dleqCommitTranscript F s.desc pk a b (r : ZMod (F.order s.desc))
           let cOpt ← callVRO 0 (.hashChal s.desc tr)
           let c := extractVChal cOpt
-          let sResp := dleqRespond F s.desc r (c : ZMod (F.order s.desc))
-            (s.key : ZMod (F.order s.desc))
+          let sResp := dleqRespond F s.desc (r : ZMod (F.order s.desc))
+            (c : ZMod (F.order s.desc)) (s.key : ZMod (F.order s.desc))
           return (.ack, { s with
             serverResp := some { evalElem := b, proof := { chal := c, resp := sResp } }
             used := s.used + 1 })
@@ -683,11 +686,9 @@ theorem voprfHonestRun_runWith (F : DecodablePrimeOrderGroupFamily)
         clientReady := some y }), ()) := by
   let sk : ZMod (F.order s.desc) := (s.key : ZMod (F.order s.desc))
   have hpub : voprfHybridHandle F ∅ (.inr .publishPK) s =
-      pure (.ack, { s with
-        pubKey := some (F.encode s.desc
-          ((s.key : ZMod (F.order s.desc)) • F.generator s.desc)) }) := by
+      pure (.ack, { s with pubKey := some (F.encode s.desc (sk • F.generator s.desc)) }) := by
     cases s
-    dsimp only at hpk
+    dsimp only [sk] at hpk ⊢
     rcases hpk with hpk | hpk <;> simp [voprfHybridHandle, hpk]
   rw [voprfHonestRun, hpub]
   simp only [voprfHybridHandle, callVRO, fixedVOPRFRO, extractVGroupElem,
@@ -698,25 +699,23 @@ theorem voprfHonestRun_runWith (F : DecodablePrimeOrderGroupFamily)
   let a := blindWord F s.desc (UnitScalar.ofUnit r) (F.encode s.desc (H₁ s.desc x))
   have haElem : F.isElem (s.desc, a) = true := by
     simp only [a, blindWord_ofUnit_encode, F.isElem_encode]
-  have haNeZero : a ≠ F.encode s.desc 0 := by
-    intro heq
-    have hsm : r • H₁ s.desc x = 0 := F.encode_injective s.desc (by
-      simpa only [a, blindWord_ofUnit_encode] using heq)
-    exact hH1 (by simpa [inv_smul_smul] using congrArg (r⁻¹ • ·) hsm)
+  have haNeZero : a ≠ F.encode s.desc 0 := fun heq => hH1 <| by
+    have hsm : r • H₁ s.desc x = 0 :=
+      F.encode_injective s.desc (by simpa only [a, blindWord_ofUnit_encode] using heq)
+    simpa only [inv_smul_smul, smul_zero] using congrArg (r⁻¹ • ·) hsm
   have hallowS : allowVDeliverToServer F ∅ s.desc s.used (s.allowed + 1) s.serverResp
       (some a) a = true := by
     simp [allowVDeliverToServer, hr, Nat.lt_succ_of_le hu, haElem, bne_iff_ne.mpr haNeZero]
   have hbElem : F.isElem (s.desc, F.smul (s.desc, s.key, a)) = true := by
     simp only [a, blindWord_ofUnit_encode, F.smul_encode, F.isElem_encode]
-  have hbNeZero : F.smul (s.desc, s.key, a) ≠ F.encode s.desc 0 := by
-    intro heq
+  have hbNeZero : F.smul (s.desc, s.key, a) ≠ F.encode s.desc 0 := fun heq => hH1 <| by
     have hsm : (sk * (r : ZMod (F.order s.desc))) • H₁ s.desc x = 0 := by
       rw [mul_smul, ← Units.smul_def]
-      exact F.encode_injective s.desc (by
-        simpa only [a, blindWord_ofUnit_encode, F.smul_encode, sk] using heq)
+      exact F.encode_injective s.desc
+        (by simpa only [a, blindWord_ofUnit_encode, F.smul_encode, sk] using heq)
     have hnz : sk * (r : ZMod (F.order s.desc)) ≠ 0 := mul_ne_zero hkey r.ne_zero
-    have h0 := congrArg (fun v => (sk * (r : ZMod (F.order s.desc)))⁻¹ • v) hsm
-    exact hH1 (by simpa only [smul_smul, inv_mul_cancel₀ hnz, one_smul, smul_zero] using h0)
+    simpa only [smul_smul, inv_mul_cancel₀ hnz, one_smul, smul_zero] using
+      congrArg ((sk * (r : ZMod (F.order s.desc)))⁻¹ • ·) hsm
   have hskSmul : F.smul (s.desc, s.key, a) = F.smul (s.desc, sk.val, a) := by
     simp only [a, blindWord_ofUnit_encode, F.smul_encode, ZMod.natCast_zmod_val, sk]
   simp only [a] at hallowS
@@ -725,19 +724,17 @@ theorem voprfHonestRun_runWith (F : DecodablePrimeOrderGroupFamily)
     ProbComp.eval_uniform, fixedVOPRFRO, extractVChal, PMF.pure_bind, PMF.bind_bind]
   drop_uniform with rN
   let b := F.smul (s.desc, s.key, a)
-  let cz := Hchal s.desc
-    (dleqCommitTranscript F s.desc (F.encode s.desc (sk • F.generator s.desc)) a b rN)
-  let resp : VOPRFServerResp :=
-    { evalElem := b, proof := { chal := cz.val, resp := dleqRespond F s.desc rN cz.val sk } }
+  let pk := F.encode s.desc (sk • F.generator s.desc)
+  let cz := Hchal s.desc (dleqCommitTranscript F s.desc pk a b ↑rN)
+  let resp : VOPRFServerResp := ⟨b, ⟨cz.val, dleqRespond F s.desc ↑rN cz.val sk⟩⟩
   have hallowC : allowVDeliverToClient F ∅ s.desc (some resp) resp = true := by
     simp [allowVDeliverToClient, resp, b, hbElem, bne_iff_ne.mpr hbNeZero, ZMod.val_lt, dleqRespond]
-  have htr : dleqVerifyTranscript F s.desc (F.encode s.desc (sk • F.generator s.desc)) a b
-      resp.proof =
-      dleqCommitTranscript F s.desc (F.encode s.desc (sk • F.generator s.desc)) a b rN := by
-    dsimp only [resp, b]
+  have htr : dleqVerifyTranscript F s.desc pk a b resp.proof =
+      dleqCommitTranscript F s.desc pk a b ↑rN := by
+    dsimp only [resp, b, pk]
     rw [ZMod.natCast_zmod_val, hskSmul]
-    exact dleqVerifyTranscript_eq_commitTranscript F s.desc sk rN cz haElem
-  dsimp only [resp, cz, b, a, sk] at hallowC htr
+    exact dleqVerifyTranscript_eq_commitTranscript F s.desc sk ↑rN cz haElem
+  dsimp only [resp, cz, pk, b, a, sk] at hallowC htr ⊢
   simp only [hallowC, htr, beq_self_eq_true, ↓reduceIte, ProbOracleComp.runWith_bind,
     ProbOracleComp.runWith_pure, ProbOracleComp.runWith_query, fixedVOPRFRO, extractVDigest,
     PMF.pure_bind, unblindWord_smul_blindWord, Option.map_some]
@@ -814,6 +811,63 @@ theorem voprf_rejects_bad_proof (F : DecodablePrimeOrderGroupFamily) (C : Finset
           ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure]
       · simp [ha, ProbOracleComp.runWith_pure]
 
+/-- **Nonzero honest DLEQ commitments:** against any deterministic random-oracle assignment
+`fixedVOPRFRO F H₁ H₂ Hchal`, every response produced in the support of honest server
+`deliverToServer a` (under a published honest key `pk = s.key • g`) has nonzero reconstructed
+commitments `commitG ≠ F.encode s.desc 0` and `commitA ≠ F.encode s.desc 0`, excluding the
+zero-nonce key-recovery transcript from honest support. -/
+theorem voprfHybridHandle_deliverToServer_commit_ne_zero (F : DecodablePrimeOrderGroupFamily)
+    (C : Finset (Fin 2)) (H₁ : (d : F.Desc) → List Bool → F.Carrier d)
+    (H₂ : List Bool → List Bool → ℕ) (Hchal : (d : F.Desc) → DLEQTranscript → ZMod (F.order d))
+    (a : List Bool) (s : VOPRFProtoState F)
+    (hpk : s.pubKey =
+      some (F.encode s.desc ((s.key : ZMod (F.order s.desc)) • F.generator s.desc)))
+    (hallow : allowVDeliverToServer F C s.desc s.used s.allowed s.serverResp
+      (s.clientPending.map (·.blindedMsg)) a = true)
+    {out : VOPRFNetR F.Desc} {s' : VOPRFProtoState F}
+    (hm : ((out, s'), ()) ∈
+      (ProbOracleComp.runWith (fixedVOPRFRO F H₁ H₂ Hchal)
+        (voprfHybridHandle F C (.inr (.deliverToServer a)) s) ()).support) :
+    ∃ resp, s'.serverResp = some resp ∧
+      (dleqVerifyTranscript F s.desc
+        (F.encode s.desc ((s.key : ZMod (F.order s.desc)) • F.generator s.desc))
+        a resp.evalElem resp.proof).commitG ≠ F.encode s.desc 0 ∧
+      (dleqVerifyTranscript F s.desc
+        (F.encode s.desc ((s.key : ZMod (F.order s.desc)) • F.generator s.desc))
+        a resp.evalElem resp.proof).commitA ≠ F.encode s.desc 0 := by
+  have hallow' : F.isElem (s.desc, a) = true ∧ a ≠ F.encode s.desc 0 := by
+    simp only [allowVDeliverToServer, Bool.and_eq_true, bne_iff_ne] at hallow
+    exact ⟨hallow.1.2, hallow.2⟩
+  obtain ⟨A, -, rfl⟩ := F.exists_decode_eq_some_of_isElem hallow'.1
+  have hAne : A ≠ 0 := fun h => hallow'.2 (congrArg (F.encode s.desc) h)
+  simp only [voprfHybridHandle, callVRO, fixedVOPRFRO, extractVChal, hpk, hallow, ↓reduceIte,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, ProbComp.eval_uniform, PMF.pure_bind,
+    PMF.mem_support_bind_iff, PMF.support_pure, Set.mem_singleton_iff] at hm
+  rcases hm with ⟨⟨r, ⟨⟩⟩, -, hEq⟩
+  rcases Prod.mk.inj (Prod.mk.inj hEq).1 with ⟨-, rfl⟩
+  have hsm : F.smul (s.desc, s.key, F.encode s.desc A) =
+      F.smul (s.desc, (s.key : ZMod (F.order s.desc)).val, F.encode s.desc A) := by
+    simp only [F.smul_encode, ZMod.natCast_zmod_val]
+  let cz := Hchal s.desc (dleqCommitTranscript F s.desc
+    (F.encode s.desc ((s.key : ZMod (F.order s.desc)) • F.generator s.desc))
+    (F.encode s.desc A)
+    (F.smul (s.desc, (s.key : ZMod (F.order s.desc)).val, F.encode s.desc A))
+    (r : ZMod (F.order s.desc)))
+  have htr := dleqVerifyTranscript_eq_commitTranscript F s.desc (s.key : ZMod (F.order s.desc))
+    (r : ZMod (F.order s.desc)) cz hallow'.1
+  refine ⟨_, rfl, ?_, ?_⟩
+  · dsimp only
+    rw [hsm, ZMod.natCast_zmod_val, htr]
+    simpa only [dleqCommitTranscript, Units.smul_def] using
+      encode_unit_smul_generator_ne_zero F s.desc r
+  · dsimp only
+    rw [hsm, ZMod.natCast_zmod_val, htr]
+    simp only [dleqCommitTranscript, F.smul_encode, ZMod.natCast_zmod_val]
+    intro heq
+    have h0 : r • A = 0 := by simpa only [Units.smul_def] using F.encode_injective s.desc heq
+    exact hAne (by simpa only [inv_smul_smul, smul_zero] using congrArg (r⁻¹ • ·) h0)
+
 /-! ### Protocol call budgets -/
 
 /-- `voprfHybrid F gen` has polynomial call budget `pGen + 2` when `gen` has budget `pGen`. -/
@@ -862,7 +916,7 @@ theorem voprfHybrid_polyBounded (F : DecodablePrimeOrderGroupFamily)
       | some pk =>
         dsimp only [callVRO]; split_ifs
         · exact ((Machine.isQueryBounded_sample
-              (ProbComp.isQueryBounded_uniform (ZMod (F.order s.desc)))).bind fun _ =>
+              (ProbComp.isQueryBounded_uniform (ZMod (F.order s.desc))ˣ)).bind fun _ =>
             (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind_pure).mono (by omega)
         · exact OracleComp.IsCostBounded.pure _ _
     | deliverToClient resp =>

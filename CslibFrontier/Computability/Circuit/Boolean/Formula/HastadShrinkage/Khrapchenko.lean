@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.HastadShrinkage.Simplification
+public import CslibFrontier.Foundations.Data.BitString.PartialAssignment.Extensions
 public import CslibFrontier.Foundations.Data.BitString.PartialAssignment.RandomRestriction
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
@@ -16,7 +17,7 @@ import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 # Extended Khrapchenko / Karchmer–Wigderson Bound for Random Restrictions
 
 This file formalizes random-restriction weights `R_p`, conditional probabilities, expectations,
-filters, the coordinate-lifting trick for conditioning on `φ|_ρ = x_i^{d}`, and Håstad's
+the coordinate-lifting trick for conditioning on `φ|_ρ = x_i^{d}`, and Håstad's
 extended Karchmer–Wigderson rectangle bound [Hastad1998, Lemma 4.1].
 
 ## Main definitions
@@ -24,8 +25,8 @@ extended Karchmer–Wigderson rectangle bound [Hastad1998, Lemma 4.1].
 - `Cslib.Circuits.Formula.Hastad.rpCondProb`, `Cslib.Circuits.Formula.Hastad.rpExpect`:
   conditional probability and expectation under `R_p` (built on `Cslib.BitString.rpWeight` and
   `Cslib.BitString.rpProb`).
-- `Cslib.Circuits.Formula.Hastad.IsFilter`, `Cslib.Circuits.Formula.Hastad.liftFilter`:
-  extension-closed restriction sets and single-coordinate lifting [Hastad1998, Definition 2.1].
+- `Cslib.Circuits.Formula.Hastad.liftFilter`: single-coordinate lifting of extension-closed
+  restriction sets (`Cslib.BitString.PartialAssignment.IsFilter`) [Hastad1998, Definition 2.1].
 - `Cslib.Circuits.Formula.Hastad.Aset`, `Cslib.Circuits.Formula.Hastad.Bset`,
   `Cslib.Circuits.Formula.Hastad.Cset`: events where `φ|_ρ` collapses to `false`, `true`, or
   a single leaf.
@@ -56,6 +57,7 @@ public section
 namespace Cslib.Circuits.Formula.Hastad
 
 open Cslib.BitString Finset Function
+open Cslib.BitString.PartialAssignment (IsFilter)
 
 section RandomRestrictionWeights
 
@@ -239,18 +241,6 @@ end RandomRestrictionWeights
 section FiltersAndLifting
 
 variable {n : ℕ}
-
-/-- A set of partial assignments is a *filter* [Hastad1998, Definition 2.1] if whenever `ρ ∈ Δ` and
-`σ` fixes every coordinate fixed by `ρ` (`σ.Extends ρ`), then `σ ∈ Δ`. -/
-@[expose] def IsFilter (Δ : Finset (PartialAssignment (Fin n))) : Prop :=
-  ∀ ⦃ρ σ : PartialAssignment (Fin n)⦄, ρ ∈ Δ → σ.Extends ρ → σ ∈ Δ
-
-theorem isFilter_univ : IsFilter (Finset.univ : Finset (PartialAssignment (Fin n))) :=
-  fun _ _ _ _ => mem_univ _
-
-theorem isFilter_inter {Δ₁ Δ₂ : Finset (PartialAssignment (Fin n))}
-    (h₁ : IsFilter Δ₁) (h₂ : IsFilter Δ₂) : IsFilter (Δ₁ ∩ Δ₂) := fun _ _ hρ hext =>
-  mem_inter.mpr ⟨h₁ (mem_inter.mp hρ).1 hext, h₂ (mem_inter.mp hρ).2 hext⟩
 
 private theorem union_of_extends {ρ σ : PartialAssignment (Fin n)} (h : σ.Extends ρ) :
     union ρ σ = σ :=
@@ -610,17 +600,11 @@ theorem rpProb_le_qParam_mul_of_update {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p < 1)
     (hfree : ∀ ρ ∈ S, ρ i = none)
     (hsub : ∀ ρ ∈ S, update ρ i (some val) ∈ T) :
     rpProb p S ≤ qParam p * rpProb p T := by
-  let f : PartialAssignment (Fin n) → PartialAssignment (Fin n) := fun ρ => update ρ i (some val)
-  have hinj : Set.InjOn f ↑S := fun ρ₁ hρ₁ ρ₂ hρ₂ heq => by
-    have h := congrArg (fun σ => update σ i none) heq
-    rwa [update_idem, update_idem, update_eq_self_iff.mpr (hfree ρ₁ hρ₁).symm,
-      update_eq_self_iff.mpr (hfree ρ₂ hρ₂).symm] at h
-  have hsum : rpProb p S = qParam p * rpProb p (S.image f) := by
-    rw [rpProb, rpProb, sum_image hinj, mul_sum]
-    exact sum_congr rfl fun ρ hρ => rpWeight_eq_mul_update_some hp1.ne (hfree ρ hρ) val
-  rw [hsum]
-  exact mul_le_mul_of_nonneg_left (rpProb_mono hp0 hp1.le (image_subset_iff.mpr hsub))
-    (qParam_nonneg hp0 hp1)
+  have hf (ρ) (hρ : ρ ∈ S) : ({i} : Finset _) ⊆ ρ.free :=
+    singleton_subset_iff.mpr (PartialAssignment.mem_free.mpr (hfree ρ hρ))
+  simpa only [card_singleton, pow_one, qParam] using
+    rpProb_le_mul_of_assign hp0 hp1 (B := T) {i} (fun _ => val) hf fun ρ hρ => by
+      simpa only [PartialAssignment.assign, piecewise_singleton] using hsub ρ hρ
 
 private theorem rpProb_Cj_le_qParam_mul {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p < 1)
     {φ : DMFormula n} {Δ : Finset (PartialAssignment (Fin n))} (hΔ : IsFilter Δ) (j : φ.Leaf)

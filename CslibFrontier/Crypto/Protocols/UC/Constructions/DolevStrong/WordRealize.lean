@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.Realiz
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.WordState
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 public import CslibFrontier.Crypto.Protocols.UC.RuntimeConcrete
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -132,8 +131,9 @@ machine UC [Canetti2020] is claimed.
   port of `fbc n sender (List Bool)`.
 * `Cslib.Crypto.Protocols.UC.DolevStrong.DSWordSimState`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.DSWordSimState.equivWordState`,
+  `Cslib.Crypto.Protocols.UC.DolevStrong.pollSubmitted`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordSim`: word-encodable simulator state, equivalence
-  with `DSWordState n`, and computable straight-line simulator.
+  with `DSWordState n`, poll-payload projector, and computable straight-line simulator.
 * `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordSource`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordThresholdSource`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordTarget`,
@@ -152,7 +152,8 @@ machine UC [Canetti2020] is claimed.
   `Cslib.Crypto.Protocols.UC.DolevStrong.eval_exec_dsWordProtocol_eq_ideal`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.eval_exec_dsWordProtocol_eq_ideal_adv`: exact unconditional
   simulator equivalence and `0`-error real/ideal UC simulation for `C.card ≤ t ∨ C = Finset.univ`.
-* `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordSim_isPPT`,
+* `Cslib.Crypto.Protocols.UC.DolevStrong.computable_pollSubmitted`,
+  `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordSim_isPPT`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsWordSim_exists_stepBound`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.isPPT_compSim_dsWordSim`: uniform strict-PPT certificate,
   linear reply-length and `(|request| + replyBound + 1)` state-growth bound, and `compSim` closure
@@ -535,20 +536,8 @@ private theorem length_pollSubmitted_le {n : ℕ} [NeZero n] {b : ℕ}
     WordInterface.lowerQuery, idealIface, WordInterface.net, Functor.map_map] at hr
   obtain ⟨w, -, hdec⟩ := OracleComp.mem_supportWith_map_iff.mp hr
   obtain ⟨u₁, hu₁, hback⟩ := Decoder.decode_sum_eq_inr hdec
-  have heq := congrArg (BroadcastBackR.equivOption n (List Bool)) hback
-  dsimp only [broadcastBackPort, WordPort.ofDecoder, Decoder.mapEquiv, Decoder.map] at heq
-  rw [Equiv.apply_symm_apply] at heq
-  change (if u₁.isEmpty then none else some _) = some (some m, out, del) at heq
-  split_ifs at heq with he₁
-  have hfst := congrArg Prod.fst (Option.some.inj heq)
-  change (if (undelimit u₁.tail).isEmpty then none else some (undelimit u₁.tail).tail) =
-    some m at hfst
-  split_ifs at hfst
-  have hm : (undelimit u₁.tail).tail = m := Option.some.inj hfst
-  have hlen := length_undelimit_le u₁.tail
+  have hlen := length_broadcastBackPort_decode_status_le hback
   have htake : (true :: u₁).length ≤ b := hu₁ ▸ List.length_take_le b w
-  rw [← hm, List.length_tail]
-  rw [List.length_tail] at hlen
   rw [List.length_cons] at htake
   omega
 
@@ -678,11 +667,16 @@ private noncomputable abbrev encSimOut (n t : ℕ) [NeZero n] (sender : Fin n) :
     SimOut n ↪ List Bool :=
   encProd (dsRoutedNetPort n).reply (encDSWordSimState n t sender)
 
-private def pollSubmitted {n : ℕ} : DSIdealR n → Option (List Bool)
+/-- Project the submitted payload from a routed `fbc` reply when it is
+`BroadcastBackR.status (some m) _ _`, and return `none` otherwise. -/
+@[expose] def pollSubmitted {n : ℕ} :
+    RoutedNetR (BroadcastOutput (List Bool)) (BroadcastBackR n (List Bool)) → Option (List Bool)
   | .inr (.status (some m) _ _) => some m
   | _ => none
 
-private theorem computable_pollSubmitted (n : ℕ) [NeZero n] :
+/-- Projecting `pollSubmitted` from a `(broadcastRoutedNetPort n).reply`-encoded reply is
+polynomial time. -/
+theorem computable_pollSubmitted (n : ℕ) [NeZero n] :
     ComputableInPolyTime (pollSubmitted (n := n)) (broadcastRoutedNetPort n).reply
       (encSilentOption encBits) := by
   let eT := encProd (encSilentOption encBits)

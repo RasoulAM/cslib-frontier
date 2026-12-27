@@ -79,15 +79,6 @@ structure RaftInvariant (sh : RaftShadow P V) : Prop where
   /-- Layer 4: `matchIndex` and `commitIndex` provenance invariant. -/
   commit : RaftCommitInv sh
 
-omit [DecidableEq P] [DecidableEq V] in
-private lemma raftCommitInv_init : RaftCommitInv (shadowInit (P := P) (V := V)) where
-  matchIndex_inv := by simp [shadowInit, raftInitState, raftInitServer]
-  commit_le_len := by simp [shadowInit, raftInitState, raftInitServer]
-  commit_source := fun _ i hi1 hici => by
-    simp [shadowInit, raftInitState, raftInitServer] at hici
-    omega
-  ae_commit_source := by simp [shadowInit, raftInitState]
-
 private lemma matchIndex_inv_step {sh : RaftShadow P V} (hcm : RaftCommitInv sh)
     {act : RaftAction P V} (hen : raftEnabled sh.state act) {q r : P}
     (h1 : ((shadowStep sh act).state.servers q).role = .leader)
@@ -97,58 +88,61 @@ private lemma matchIndex_inv_step {sh : RaftShadow P V} (hcm : RaftCommitInv sh)
       ∃ m, ((shadowStep sh act).state.servers q).matchIndex r ≤ m ∧
         RaftMsg.appendEntriesReply ((shadowStep sh act).state.servers q).currentTerm r q true m ∈
           (shadowStep sh act).state.msgs := by
-  have hsub := shadowStep_msgs_sub sh act
+  have hkeep (hrl : (sh.state.servers q).role = .leader)
+      (hct : ((shadowStep sh act).state.servers q).currentTerm = (sh.state.servers q).currentTerm)
+      (hlen : (sh.state.servers q).log.length ≤ ((shadowStep sh act).state.servers q).log.length)
+      (hmi : ((shadowStep sh act).state.servers q).matchIndex r =
+        (sh.state.servers q).matchIndex r) :
+      (r = q ∧ ((shadowStep sh act).state.servers q).matchIndex q ≤
+          ((shadowStep sh act).state.servers q).log.length) ∨
+        ∃ m, ((shadowStep sh act).state.servers q).matchIndex r ≤ m ∧
+          RaftMsg.appendEntriesReply ((shadowStep sh act).state.servers q).currentTerm r q true m ∈
+            (shadowStep sh act).state.msgs :=
+    (hcm.matchIndex_inv q r hrl (hmi ▸ h2)).imp
+      (fun ⟨hrq, hle⟩ => ⟨hrq, le_trans ((hrq ▸ hmi).trans_le hle) hlen⟩)
+      fun ⟨m', hm', hmem⟩ => ⟨m', hmi ▸ hm', shadowStep_msgs_sub sh act (hct ▸ hmem)⟩
   rcases shadowStep_role_leader_cases h1 with
     rfl | ⟨cmd, rfl, hrl0⟩ | ⟨term, f, succ, m, rfl, hrl0⟩ | ⟨hrl0, hct, hlog, hmi, _⟩
-  · rw [shadowStep_state] at h2 ⊢
-    dsimp only [raftStepCore, ServerState.becomeLeaderStep] at h2 ⊢
-    simp only [↓reduceIte] at h2 ⊢
+  · simp only [shadowStep_state, raftStepCore, ServerState.becomeLeaderStep, ↓reduceIte] at h2 ⊢
     split_ifs at h2 ⊢ with hrq
-    · exact Or.inl ⟨hrq, le_refl _⟩
+    · exact Or.inl ⟨hrq, le_rfl⟩
     · omega
-  · rw [shadowStep_state] at h2 ⊢
-    dsimp only [raftStepCore, ServerState.clientRequestStep] at h2 ⊢
-    simp only [↓reduceIte] at h2 ⊢
-    by_cases hrq : r = q
-    · subst hrq
-      exact Or.inl ⟨rfl, by simp⟩
-    · simp only [hrq, ↓reduceIte] at h2 ⊢
-      rcases hcm.matchIndex_inv q r hrl0 h2 with ⟨h', _⟩ | h'
-      · exact absurd h' hrq
-      · exact Or.inr h'
-  · rw [shadowStep_state] at h1 h2 ⊢
-    dsimp only [raftStepCore, ServerState.recvAppendEntriesReplyStep] at h1 h2 ⊢
-    simp only [↓reduceIte] at h1 h2 ⊢
-    split_ifs at h1 h2 ⊢ with hlt hcond hsucc
-    · by_cases hr : r = f
-      · subst hr
-        rcases le_total ((sh.state.servers q).matchIndex r) m with hmax | hmax
-        · simp only [↓reduceIte] at h2 ⊢
-          rw [Nat.max_eq_right hmax]
-          exact Or.inr ⟨m, le_refl _, hcond.1 ▸ hsucc ▸ hen⟩
-        · simp only [↓reduceIte] at h2 ⊢
-          rw [Nat.max_eq_left hmax] at h2 ⊢
-          rcases hcm.matchIndex_inv q r hcond.2 h2 with ⟨rfl, hle⟩ | hm'
-          · exact Or.inl ⟨rfl, by simp [hle]⟩
-          · exact Or.inr hm'
-      · simp only [hr, ↓reduceIte] at h2 ⊢
-        rcases hcm.matchIndex_inv q r hcond.2 h2 with ⟨rfl, hle⟩ | ⟨m', hm', hm''⟩
-        · exact Or.inl ⟨rfl, by simp [hr, hle]⟩
-        · exact Or.inr ⟨m', hm', hm''⟩
-    · exact hcm.matchIndex_inv q r hcond.2 h2
-    · exact hcm.matchIndex_inv q r hrl0 h2
-  · rw [hmi] at h2
-    rw [hmi, hlog, hct]
-    rcases hcm.matchIndex_inv q r hrl0 h2 with ⟨rfl, hle⟩ | ⟨m, hm, hmem⟩
-    · exact Or.inl ⟨rfl, hle⟩
-    · exact Or.inr ⟨m, hm, hsub hmem⟩
+  · by_cases hrq : r = q
+    · exact hrq ▸ Or.inl ⟨rfl,
+        by simp [shadowStep_state, raftStepCore, ServerState.clientRequestStep]⟩
+    · exact hkeep hrl0
+        (by simp [shadowStep_state, raftStepCore, ServerState.clientRequestStep])
+        (by simp [shadowStep_state, raftStepCore, ServerState.clientRequestStep])
+        (by simp [shadowStep_state, raftStepCore, ServerState.clientRequestStep, hrq])
+  · have hst : (shadowStep sh (.recvAppendEntriesReply q term f succ m)).state.servers q =
+        (sh.state.servers q).recvAppendEntriesReplyStep term f succ m := by
+      simp [shadowStep_state, raftStepCore]
+    dsimp only [ServerState.recvAppendEntriesReplyStep] at hst
+    split_ifs at hst with hlt hcond hsucc
+    · rw [hst] at h1
+      cases h1
+    · by_cases hr : r = f ∧ (sh.state.servers q).matchIndex f ≤ m
+      · obtain ⟨rfl, hmax⟩ := hr
+        exact Or.inr ⟨m, by simp [hst, Nat.max_eq_right hmax],
+          shadowStep_msgs_sub sh _ (by
+            rw [hst, ← hcond.1, ← hsucc]
+            exact hen)⟩
+      · refine hkeep hrl0 (by simp [hst]) (by simp [hst]) ?_
+        simp only [hst]
+        split_ifs with hrf
+        · subst hrf
+          exact Nat.max_eq_left (Nat.le_of_not_le (not_and.mp hr rfl))
+        · rfl
+    · exact hkeep hrl0 (by simp [hst]) (by simp [hst]) (by simp [hst])
+    · exact hkeep hrl0 (by simp [hst]) (by simp [hst]) (by simp [hst])
+  · exact hkeep hrl0 hct (by rw [hlog]) (congrFun hmi r)
 
 private lemma recvAppendEntries_commit_accept {sh : RaftShadow P V}
     (ht : RaftTermInv sh) (hl : RaftLogInv sh) (hr : RaftReplInv sh) (hcm : RaftCommitInv sh)
     {p : P} {term : ℕ} {leader : P} {prevIdx prevTerm : ℕ}
     {entries : List (LogEntry V)} {leaderCommit : ℕ}
-    (hen : p ≠ leader ∧
-      RaftMsg.appendEntries term leader p prevIdx prevTerm entries leaderCommit ∈ sh.state.msgs)
+    (hen : raftEnabled sh.state
+      (.recvAppendEntries p term leader prevIdx prevTerm entries leaderCommit))
     (hle : (sh.state.servers p).currentTerm ≤ term)
     (hmat : LogMatchAt (sh.state.servers p).log prevIdx prevTerm) :
     let log' := mergeLog (sh.state.servers p).log prevIdx entries
@@ -161,59 +155,44 @@ private lemma recvAppendEntries_commit_accept {sh : RaftShadow P V}
             leaderCommit)) t_c k ∧
           i ≤ k ∧ sh.leaderLog t_c = some L_c ∧ log'.take i = L_c.take i := by
   intro log' matchIdx ci'
-  set sv := sh.state.servers p
   obtain ⟨_, L_ae, hL_ae, hlen_ae, hpt_ae, hent_ae⟩ :=
     hl.ae_msg_inv term leader p prevIdx prevTerm entries leaderCommit hen.2
-  have hprev_src : ∀ i, 1 ≤ i → i ≤ sv.commitIndex →
+  have hprev_src : ∀ i, 1 ≤ i → i ≤ (sh.state.servers p).commitIndex →
       i ≤ log'.length ∧ ∃ t_c k L_c, t_c ≤ term ∧
         TermCommitted (shadowStep sh (.recvAppendEntries p term leader prevIdx prevTerm entries
           leaderCommit)) t_c k ∧
-        i ≤ k ∧ sh.leaderLog t_c = some L_c ∧ log'.take i = L_c.take i := by
-    intro i hi1 hici
+        i ≤ k ∧ sh.leaderLog t_c = some L_c ∧ log'.take i = L_c.take i := fun i hi1 hici => by
     obtain ⟨t_c, k, L_c, htc_le, htc, hik, hLc, htk⟩ := hcm.commit_source p i hi1 hici
     have hLae_pref : L_ae.take i = L_c.take i := by
       rcases eq_or_lt_of_le (le_trans htc_le hle) with rfl | hlt_ae
-      · have hEq : L_ae = L_c := Option.some.inj (hL_ae.symm.trans hLc)
-        rw [hEq]
+      · rw [Option.some.inj (hL_ae.symm.trans hLc)]
       · obtain ⟨p_c, L₁, hel_c, hL₁, hk1, hkL, hkt, Q₁, hQ₁, hrep₁⟩ := htc
-        have : L₁ = L_c := Option.some.inj (hL₁.symm.trans hLc)
-        subst this
-        exact (hasPrefix_mono hik
-          (leaderCompleteness_of_inv ht hl hr hel_c hLc hk1 hkL hkt hQ₁ hrep₁ term L_ae hlt_ae
-            hL_ae)).2
+        obtain rfl := Option.some.inj (hL₁.symm.trans hLc)
+        exact (hasPrefix_mono hik (leaderCompleteness_of_inv ht hl hr hel_c hLc hk1 hkL hkt hQ₁
+          hrep₁ term L_ae hlt_ae hL_ae)).2
     have hmp := mergeLog_preserves_common_prefix hmat.1 hent_ae
       (le_trans hici (hcm.commit_le_len p)) (htk.trans hLae_pref.symm)
-    exact ⟨hmp.1, t_c, k, L_c, le_trans htc_le hle,
-      termCommitted_mono ht (act := .recvAppendEntries p term leader prevIdx prevTerm entries
-        leaderCommit) hen htc, hik, hLc, hmp.2.trans htk⟩
-  have hci_le : ci' ≤ log'.length := by
-    dsimp only [ci']
-    rcases le_total sv.commitIndex (min leaderCommit matchIdx) with h | h
-    · rw [Nat.max_eq_right h]
-      have := hmat.1
-      grind
-    · rw [Nat.max_eq_left h]
-      rcases Nat.eq_zero_or_pos sv.commitIndex with h0 | hpos
-      · omega
-      · exact (hprev_src sv.commitIndex hpos (le_refl _)).1
-  refine ⟨hci_le, fun i hi1 hici => ?_⟩
-  rcases le_or_gt i sv.commitIndex with h1 | h2
-  · exact (hprev_src i hi1 h1).2
-  · have him : i ≤ min leaderCommit matchIdx := by
-      dsimp only [ci', sv] at hici h2
-      omega
-    obtain ⟨t_c, k, L_c, htc_le, htc, hik, hLc, htk⟩ :=
-      hcm.ae_commit_source term leader p prevIdx prevTerm entries leaderCommit L_ae hen.2 hL_ae i
-        hi1 (le_trans him (Nat.min_le_left _ _))
-    obtain ⟨_, htake_m, _⟩ := (hl.server_goodLog p).1.mergeLog_dichotomy
-      (hl.leader_goodLog term L_ae hL_ae).1 (hpt_ae ▸ hmat) hlen_ae hent_ae
-    have htk_i : log'.take i = L_ae.take i := by
-      have := congrArg (List.take i) htake_m
-      simpa [log', matchIdx, List.take_take, Nat.min_eq_left (le_trans him (Nat.min_le_right _ _))]
-        using this
-    exact ⟨t_c, k, L_c, htc_le,
-      termCommitted_mono ht (act := .recvAppendEntries p term leader prevIdx prevTerm entries
-        leaderCommit) hen htc, hik, hLc, htk_i.trans htk⟩
+    exact ⟨hmp.1, t_c, k, L_c, le_trans htc_le hle, termCommitted_mono ht hen htc,
+      hik, hLc, hmp.2.trans htk⟩
+  refine ⟨Nat.max_le.mpr ⟨?_, le_trans (Nat.min_le_right _ _) (le_length_mergeLog hmat.1)⟩,
+    fun i hi1 hici => ?_⟩
+  · rcases Nat.eq_zero_or_pos (sh.state.servers p).commitIndex with h0 | hpos
+    · omega
+    · exact (hprev_src _ hpos le_rfl).1
+  · rcases le_or_gt i (sh.state.servers p).commitIndex with h1 | h2
+    · exact (hprev_src i hi1 h1).2
+    · have him : i ≤ min leaderCommit matchIdx :=
+        (le_max_iff.mp hici).resolve_left (not_le.mpr h2)
+      obtain ⟨t_c, k, L_c, htc_le, htc, hik, hLc, htk⟩ :=
+        hcm.ae_commit_source term leader p prevIdx prevTerm entries leaderCommit L_ae hen.2 hL_ae i
+          hi1 (le_trans him (Nat.min_le_left _ _))
+      obtain ⟨_, htake_m, _⟩ := (hl.server_goodLog p).1.mergeLog_dichotomy
+        (hl.leader_goodLog term L_ae hL_ae).1 (hpt_ae ▸ hmat) hlen_ae hent_ae
+      have htk_i : log'.take i = L_ae.take i := by
+        simpa [log', matchIdx, List.take_take,
+          Nat.min_eq_left (le_trans him (Nat.min_le_right _ _))] using
+          congrArg (List.take i) htake_m
+      exact ⟨t_c, k, L_c, htc_le, termCommitted_mono ht hen htc, hik, hLc, htk_i.trans htk⟩
 
 private lemma commit_source_of_prefix {sh : RaftShadow P V}
     (ht : RaftTermInv sh) (hcm : RaftCommitInv sh)
@@ -228,19 +207,14 @@ private lemma commit_source_of_prefix {sh : RaftShadow P V}
           (shadowStep sh act).leaderLog t_c = some L_c ∧
           ((shadowStep sh act).state.servers q).log.take i = L_c.take i := by
   obtain ⟨r, hlog⟩ := hpref
-  refine ⟨?_, fun i hi1 hici => ?_⟩
-  · have := hcm.commit_le_len q
-    rw [hci, ← hlog]
-    simp
-    omega
-  rw [hci] at hici
-  obtain ⟨t_c, k, L_c, h1, h2, h3, h4, h5⟩ := hcm.commit_source q i hi1 hici
-  obtain ⟨L_c', hL_c', ⟨r', hr'⟩⟩ := shadowStep_leaderLog_mono ht hen h4
+  refine ⟨hci ▸ hlog ▸ le_trans (hcm.commit_le_len q) (by simp), fun i hi1 hici => ?_⟩
+  obtain ⟨t_c, k, L_c, h1, h2, h3, h4, h5⟩ := hcm.commit_source q i hi1 (hci ▸ hici)
+  obtain ⟨_, hL_c', ⟨r', rfl⟩⟩ := shadowStep_leaderLog_mono ht hen h4
   have ⟨_, L₁, _, hL₁, _, hkL, _, _⟩ := h2
-  obtain rfl : L₁ = L_c := Option.some.inj (hL₁.symm.trans h4)
-  refine ⟨t_c, k, L_c', le_trans h1 (shadowStep_currentTerm_le sh act q),
+  obtain rfl := Option.some.inj (h4.symm.trans hL₁)
+  refine ⟨t_c, k, L_c ++ r', le_trans h1 (shadowStep_currentTerm_le sh act q),
     termCommitted_mono ht hen h2, h3, hL_c', ?_⟩
-  rw [← hlog, ← hr', List.take_append_of_le_length (le_trans hici (hcm.commit_le_len q)), h5,
+  rw [← hlog, List.take_append_of_le_length (le_trans (hci ▸ hici) (hcm.commit_le_len q)), h5,
     List.take_append_of_le_length (le_trans h3 hkL)]
 
 private lemma commit_source_step {sh : RaftShadow P V}
@@ -254,7 +228,7 @@ private lemma commit_source_step {sh : RaftShadow P V}
           (shadowStep sh act).leaderLog t_c = some L_c ∧
           ((shadowStep sh act).state.servers q).log.take i = L_c.take i := by
   rcases shadowStep_commitIndex_eq_or sh act q with
-    hci | ⟨k, rfl, hci⟩ | ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, hct, hci, hlog⟩
+    hci | ⟨k, rfl, _⟩ | ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, hct, hci, hlog⟩
   · rcases shadowStep_log_eq_or sh act q with
       hlog | ⟨cmd, rfl, hlog⟩ | ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, hct, hlog⟩
     · exact commit_source_of_prefix ht hcm hen hci (hlog ▸ List.prefix_refl _)
@@ -263,26 +237,17 @@ private lemma commit_source_step {sh : RaftShadow P V}
       rw [hci, hlog, hct]
       exact ⟨le_trans (le_max_left _ _) hle',
         fun i hi1 hi => hsrc' i hi1 (le_trans hi (le_max_left _ _))⟩
-  · obtain ⟨hlead, hlt_ci, hkL, hkt, hQ⟩ := hen
+  · have ⟨hlead, hlt_ci, hkL, hkt, hQ⟩ := hen
     obtain ⟨_, hel_q, hL_q, _⟩ := ht.leader_inv q hlead
-    have htc_new : TermCommitted sh (sh.state.servers q).currentTerm k := by
-      refine ⟨q, (sh.state.servers q).log, hel_q, hL_q, by omega, hkL, hkt rfl,
-        Finset.univ.filter fun u => k ≤ (sh.state.servers q).matchIndex u, hQ, fun u hu => ?_⟩
-      have huk : k ≤ (sh.state.servers q).matchIndex u := (Finset.mem_filter.mp hu).2
-      rcases hcm.matchIndex_inv q u hlead (by omega) with ⟨rfl, _⟩ | ⟨m, hm, hmem⟩
-      · exact Or.inl rfl
-      · exact Or.inr ⟨m, le_trans huk hm, hmem⟩
-    have hlog : ((shadowStep sh (.advanceCommitIndex q k)).state.servers q).log =
-        (sh.state.servers q).log := by
-      rw [shadowStep_state]
-      simp [raftStepCore]
-    have hct : ((shadowStep sh (.advanceCommitIndex q k)).state.servers q).currentTerm =
-        (sh.state.servers q).currentTerm := by
-      rw [shadowStep_state]
-      simp [raftStepCore]
-    rw [hci, hlog, hct]
-    exact ⟨hkL, fun i hi1 hici =>
-      ⟨_, k, (sh.state.servers q).log, le_refl _, htc_new, hici, hL_q, rfl⟩⟩
+    have htc_new : TermCommitted sh (sh.state.servers q).currentTerm k :=
+      ⟨q, (sh.state.servers q).log, hel_q, hL_q, by omega, hkL, hkt rfl,
+        Finset.univ.filter fun u => k ≤ (sh.state.servers q).matchIndex u, hQ, fun u hu => by
+          have huk := (Finset.mem_filter.mp hu).2
+          exact (hcm.matchIndex_inv q u hlead (by omega)).imp (·.1)
+            fun ⟨m, hm, hmem⟩ => ⟨m, le_trans huk hm, hmem⟩⟩
+    simp only [shadowStep_state, raftStepCore, ↓reduceIte]
+    exact ⟨hkL, fun _ _ hici =>
+      ⟨_, k, _, le_rfl, termCommitted_mono ht hen htc_new, hici, hL_q, rfl⟩⟩
   · rw [hci, hlog, hct]
     exact recvAppendEntries_commit_accept ht hl hr hcm hen hle hmat
 
@@ -299,30 +264,28 @@ private lemma ae_commit_source_step {sh : RaftShadow P V}
   · obtain ⟨_, L₀, hL₀, _, _, _⟩ := hl.ae_msg_inv t l dst pi pt es lc hold
     obtain ⟨t_c, k, L_c, h1, h2, h3, h4, h5⟩ :=
       hcm.ae_commit_source t l dst pi pt es lc L₀ hold hL₀ i hi1 hilc
-    obtain ⟨L_c', hL_c', ⟨r_c, hr_c⟩⟩ := shadowStep_leaderLog_mono ht hen h4
-    obtain ⟨L', hL', ⟨r, hr⟩⟩ := shadowStep_leaderLog_mono ht hen hL₀
-    have hEq : L = L₀ ++ r := (Option.some.inj (hL.symm.trans hL')).trans hr.symm
-    subst hEq
+    obtain ⟨_, hL_c', ⟨r_c, rfl⟩⟩ := shadowStep_leaderLog_mono ht hen h4
+    obtain ⟨_, hL', ⟨r, hr⟩⟩ := shadowStep_leaderLog_mono ht hen hL₀
+    obtain rfl : L = L₀ ++ r := (Option.some.inj (hL.symm.trans hL')).trans hr.symm
     have ⟨_, L₁, _, hL₁, _, hkL, _, _⟩ := h2
-    have hEq1 : L₁ = L_c := Option.some.inj (hL₁.symm.trans h4)
-    subst hEq1
+    obtain rfl := Option.some.inj (h4.symm.trans hL₁)
     have hiL₀ : i ≤ L₀.length := by
       have := congrArg List.length h5
       simp [le_trans h3 hkL] at this
       omega
-    refine ⟨t_c, k, L_c', h1, termCommitted_mono ht hen h2, h3, hL_c', ?_⟩
-    rw [← hr_c, List.take_append_of_le_length hiL₀, h5,
-      List.take_append_of_le_length (le_trans h3 hkL)]
-  · have hEq : L = (sh.state.servers l).log :=
+    exact ⟨t_c, k, L_c ++ r_c, h1, termCommitted_mono ht hen h2, h3, hL_c', by
+      rw [List.take_append_of_le_length hiL₀, h5, List.take_append_of_le_length (le_trans h3 hkL)]⟩
+  · obtain rfl : L = (sh.state.servers l).log :=
       Option.some.inj (hL.symm.trans (ht.leader_log hen.1))
-    subst hEq
     obtain ⟨t_c, k, L_c, h1, h2, h3, h4, h5⟩ := hcm.commit_source l i hi1 hilc
     exact ⟨t_c, k, L_c, h1, termCommitted_mono ht hen h2, h3, h4, h5⟩
 
 omit [DecidableEq P] [DecidableEq V] in
 /-- The combined four-layer invariant holds in `shadowInit`. -/
 theorem raftInvariant_init : RaftInvariant (shadowInit (P := P) (V := V)) :=
-  ⟨raftTermInv_init, raftLogInv_init, raftReplInv_init, raftCommitInv_init⟩
+  ⟨raftTermInv_init, raftLogInv_init, raftReplInv_init, by
+    refine ⟨?_, ?_, fun _ _ _ h => ?_, ?_⟩ <;>
+      simp_all [shadowInit, raftInitState, raftInitServer]⟩
 
 private lemma raftInvariant_step {sh : RaftShadow P V} (hinv : RaftInvariant sh)
     {act : RaftAction P V} (hen : raftEnabled sh.state act) :
@@ -342,9 +305,7 @@ theorem raftInvariant_of_mTr {sh₀ sh : RaftShadow P V} {xl : List (RaftAction 
     (hmtr : shadowLts.MTr sh₀ xl sh) (hinv : RaftInvariant sh₀) : RaftInvariant sh := by
   induction hmtr with
   | refl => exact hinv
-  | stepL htr _ ih =>
-    obtain ⟨hen, rfl⟩ := htr
-    exact ih (raftInvariant_step hinv hen)
+  | stepL htr _ ih => exact ih (htr.2.symm ▸ raftInvariant_step hinv htr.1)
 
 /-- Multi-step monotonicity of messages, elected leaders, leader logs, and `TermCommitted` along
 `shadowLts` executions preserving `RaftInvariant`. -/
@@ -361,12 +322,10 @@ theorem shadow_mTr_mono {sh₁ sh₂ : RaftShadow P V} {xl : List (RaftAction P 
     obtain ⟨hen, rfl⟩ := htr
     obtain ⟨hm2, hel2, hL2, htc2⟩ := ih (raftInvariant_step hinv₁ hen)
     refine ⟨(shadowStep_msgs_sub s₁ act).trans hm2,
-      fun t p hp => hel2 t p (shadowStep_elected_mono hinv₁.term hen hp),
-      fun t L hL => ?_,
+      fun t p hp => hel2 t p (shadowStep_elected_mono hinv₁.term hen hp), fun t L hL => ?_,
       fun t k htc => htc2 t k (termCommitted_mono hinv₁.term hen htc)⟩
     obtain ⟨L', hL', hp1⟩ := shadowStep_leaderLog_mono hinv₁.term hen hL
-    obtain ⟨L'', hL'', hp2⟩ := hL2 t L' hL'
-    exact ⟨L'', hL'', hp1.trans hp2⟩
+    exact (hL2 t L' hL').imp fun _ ⟨hL'', hp2⟩ => ⟨hL'', hp1.trans hp2⟩
 
 /-- Along any `shadowLts` execution preserving `RaftInvariant`, every entry appended to
 `leaderLog t` carries term `t`. -/
@@ -378,15 +337,15 @@ theorem shadow_mTr_leaderLog_suffix {sh₁ sh₂ : RaftShadow P V} {xl : List (R
   | refl => exact ⟨[], by simp [hL], by simp⟩
   | @stepL sh a _ _ _ htr _ ih =>
     obtain ⟨hen, rfl⟩ := htr
-    have hstep : ∃ r₁, (shadowStep sh a).leaderLog t = some (L ++ r₁) ∧ ∀ e ∈ r₁, e.term = t := by
+    obtain ⟨r₁, hL₁, hr₁⟩ :
+        ∃ r₁, (shadowStep sh a).leaderLog t = some (L ++ r₁) ∧ ∀ e ∈ r₁, e.term = t := by
       rcases shadowStep_leaderLog_eq sh a t with
-        hll | ⟨p, rfl, rfl, _⟩ | ⟨p, cmd, rfl, rfl, hnew⟩
+        hll | ⟨_, rfl, rfl, _⟩ | ⟨_, cmd, rfl, rfl, hnew⟩
       · exact ⟨[], by simp [hll, hL], by simp⟩
       · obtain ⟨q, hq⟩ := hinv₁.term.leaderLog_elected _ L hL
         cases (becomeLeader_elected_none hinv₁.term hen).symm.trans hq
-      · obtain rfl := Option.some.inj (hL.symm.trans (hinv₁.term.leader_log hen))
-        exact ⟨[⟨_, cmd⟩], hnew, by simp⟩
-    obtain ⟨r₁, hL₁, hr₁⟩ := hstep
+      · exact Option.some.inj (hL.symm.trans (hinv₁.term.leader_log hen)) ▸
+          ⟨[⟨_, cmd⟩], hnew, by simp⟩
     obtain ⟨r₂, hL₂, hr₂⟩ := ih (raftInvariant_step hinv₁ hen) hL₁
     exact ⟨r₁ ++ r₂, by simpa [List.append_assoc] using hL₂,
       fun e he => (List.mem_append.mp he).elim (hr₁ e) (hr₂ e)⟩
@@ -405,12 +364,10 @@ theorem two_state_shadows {s₁ s₂ : RaftState P V}
   obtain ⟨xl₁, hmtr₁⟩ := hr₁
   obtain ⟨xl₂, hmtr₂⟩ := hreach
   have h1 := mTr_sim_shadow hmtr₁ shadowInit Finset.Subset.rfl rfl
-  have hinv₁ : RaftInvariant (xl₁.foldl shadowStep shadowInit) :=
-    raftInvariant_of_mTr h1.mtr raftInvariant_init
-  have h2 := mTr_sim_shadow hmtr₂ (xl₁.foldl shadowStep shadowInit) h1.msgs_sub h1.servers_eq
-  have hinv₂ : RaftInvariant (xl₂.foldl shadowStep (xl₁.foldl shadowStep shadowInit)) :=
-    raftInvariant_of_mTr h2.mtr hinv₁
+  have hinv₁ := raftInvariant_of_mTr h1.mtr raftInvariant_init
+  have h2 := mTr_sim_shadow hmtr₂ _ h1.msgs_sub h1.servers_eq
   obtain ⟨hm, hel, hL, htc⟩ := shadow_mTr_mono h2.mtr hinv₁
-  exact ⟨_, _, hinv₁, hinv₂, h1.servers_eq, h2.servers_eq, hm, hel, hL, htc⟩
+  exact ⟨_, _, hinv₁, raftInvariant_of_mTr h2.mtr hinv₁, h1.servers_eq, h2.servers_eq,
+    hm, hel, hL, htc⟩
 
 end Cslib.Distributed.Raft

@@ -59,33 +59,26 @@ private lemma mergeSuffix_append_singleton_getElem? (existing pref : List (LogEn
     (mergeSuffix existing (pref ++ [e]))[pref.length]? = some e := by
   induction pref generalizing existing with
   | nil =>
-    cases existing with
-    | nil => simp
-    | cons x xs =>
-      have hx : x.term ≠ e.term := hne x (List.mem_cons_self ..)
-      simp [mergeSuffix, hx]
+    rcases existing with _ | ⟨x, xs⟩
+    · rfl
+    · simp [mergeSuffix, hne x (List.mem_cons_self ..)]
   | cons n ns ih =>
-    cases existing with
-    | nil => simp
-    | cons x xs =>
-      simp only [List.cons_append, mergeSuffix]
+    rcases existing with _ | ⟨x, xs⟩
+    · simp
+    · simp only [List.cons_append, mergeSuffix]
       split_ifs
-      · simpa using ih xs (fun y hy => hne y (List.mem_cons_of_mem x hy))
+      · simpa using ih xs fun y hy => hne y (List.mem_cons_of_mem x hy)
       · simp
 
 private lemma logEntry?_mergeLog_fresh_tail {logP logL : List (LogEntry V)} {prevIdx : ℕ}
     {e : LogEntry V} (hprevP : prevIdx ≤ logP.length) (hprevL : prevIdx ≤ logL.length)
     (hlt : ∀ x ∈ logP, x.term < e.term) :
     logEntry? (mergeLog logP prevIdx ((logL ++ [e]).drop prevIdx)) (logL.length + 1) = some e := by
-  have hdrop : (logL ++ [e]).drop prevIdx = logL.drop prevIdx ++ [e] :=
-    List.drop_append_of_le_length hprevL
-  have htake_len : (logP.take prevIdx).length = prevIdx := by simp [hprevP]
-  have hdrop_len : (logL.drop prevIdx).length = logL.length - prevIdx := by simp
-  have hne : ∀ x ∈ logP.drop prevIdx, x.term ≠ e.term := fun x hx =>
-    Nat.ne_of_lt (hlt x (List.mem_of_mem_drop hx))
-  rw [logEntry?_succ, mergeLog, hdrop, List.getElem?_append_right (by omega), htake_len,
-    ← hdrop_len]
-  exact mergeSuffix_append_singleton_getElem? (logP.drop prevIdx) (logL.drop prevIdx) e hne
+  rw [logEntry?_succ, mergeLog, List.drop_append_of_le_length hprevL,
+    List.getElem?_append_right (by simp [hprevP, hprevL]),
+    List.length_take, Nat.min_eq_left hprevP, ← List.length_drop (l := logL)]
+  exact mergeSuffix_append_singleton_getElem? _ _ e fun x hx =>
+    (hlt x (List.mem_of_mem_drop hx)).ne
 
 end LogMergeHelpers
 
@@ -168,19 +161,15 @@ private lemma send_recv_appendEntries_reach {s : RaftState P V} {L p : P} {t : �
       s₂.servers p = ((s.servers p).recvAppendEntriesStep p t L pi pt es lc).1 ∧
       ((s.servers p).recvAppendEntriesStep p t L pi pt es lc).2 ∈ s₂.msgs := by
   intro pi pt es lc
-  let count := (s.servers L).log.length
-  let s₂ := raftStep (raftStep s (.sendAppendEntries L p count))
-    (.recvAppendEntries p t L pi pt es lc)
   have hae : RaftMsg.appendEntries t L p pi pt es lc ∈
-      (raftStep s (.sendAppendEntries L p count)).msgs := by
-    have htake : ((s.servers L).log.drop pi).take count = es :=
-      List.take_of_length_le (by simp [count])
-    simp [raftStep, raftStepCore, ServerState.makeAppendEntries, hL_ct, pi, pt, lc, htake]
-  refine ⟨s₂, raftCanReach_trans (canReach_step (.sendAppendEntries L p count) ⟨hL_r, hpL.symm⟩)
+      (raftStep s (.sendAppendEntries L p (s.servers L).log.length)).msgs := by
+    simp [raftStep, raftStepCore, ServerState.makeAppendEntries, hL_ct, pi, pt, es, lc,
+      List.take_of_length_le ((List.length_drop ..).trans_le (Nat.sub_le _ _))]
+  exact ⟨_, raftCanReach_trans
+      (canReach_step (.sendAppendEntries L p (s.servers L).log.length) ⟨hL_r, hpL.symm⟩)
       (canReach_step (.recvAppendEntries p t L pi pt es lc) ⟨hpL, hae⟩),
     fun q hq => raftStep_servers_ne _ _ (by simp [RaftAction.target?, hq.symm]),
-    by simp [s₂, raftStep, raftStepCore],
-    by simp [s₂, raftStep, raftStepCore]⟩
+    by simp [raftStep, raftStepCore], by simp [raftStep, raftStepCore]⟩
 
 private lemma raft_startElections_reach (s : RaftState P V) (L : P) (n : ℕ) :
     ∃ s₁, raftLts.CanReach s s₁ ∧
@@ -222,29 +211,29 @@ private lemma collectVote_step (L : P) (t ci : ℕ) (logL : List (LogEntry V))
       (s.servers L).votesGranted ⊆ (s₂.servers L).votesGranted ∧
       (∀ q, q ≠ L → q ≠ p → s₂.servers q = s.servers q) := by
   obtain ⟨hp_lt, hp_utd, hp_log_lt⟩ := hPre
-  let act₁ : RaftAction P V := .recvRequestVote p t L (lastLogIndex logL) (lastLogTerm logL)
-  let s₁ := raftStep s act₁
+  let s₁ := raftStep s (.recvRequestVote p t L (lastLogIndex logL) (lastLogTerm logL))
   let s₂ := raftStep s₁ (.recvRequestVoteReply L t p true)
   have hs₁_ne : ∀ q, q ≠ p → s₁.servers q = s.servers q := fun q hq =>
-    raftStep_servers_ne s act₁ (by simp [act₁, RaftAction.target?, hq.symm])
+    raftStep_servers_ne s _ (by simp [RaftAction.target?, hq.symm])
   have hs₂_ne : ∀ q, q ≠ L → s₂.servers q = s₁.servers q := fun q hq =>
     raftStep_servers_ne s₁ _ (by simp [RaftAction.target?, hq.symm])
   have hs₁_p : s₁.servers p = { s.servers p with
       currentTerm := t, role := .follower, votedFor := some L, votesGranted := ∅ } := by
-    simp [s₁, act₁, raftStep, raftStepCore, ServerState.recvRequestVoteStep, hp_lt, hp_utd]
+    simp [s₁, raftStep, raftStepCore, ServerState.recvRequestVoteStep, hp_lt, hp_utd]
   have hs₂_L : s₂.servers L =
       { s.servers L with votesGranted := insert p (s.servers L).votesGranted } := by
     simp [s₂, raftStep, raftStepCore, hs₁_ne L hpL.symm, ServerState.recvRequestVoteReplyStep,
       hInv.term, hInv.role]
-  have hreply : RaftMsg.requestVoteReply t p L true ∈ s₁.msgs := by
-    simp [s₁, act₁, raftStep, raftStepCore, ServerState.recvRequestVoteStep, hp_lt, hp_utd]
-  refine ⟨s₂, raftCanReach_trans (canReach_step act₁ hInv.rvMsg)
-      (canReach_step (.recvRequestVoteReply L t p true) hreply),
+  refine ⟨s₂, raftCanReach_trans
+      (canReach_step (.recvRequestVote p t L (lastLogIndex logL) (lastLogTerm logL)) hInv.rvMsg)
+      (canReach_step (.recvRequestVoteReply L t p true)
+        (by simp [raftEnabled, raftEnabledCore, raftStep, raftStepCore,
+          ServerState.recvRequestVoteStep, hp_lt, hp_utd])),
     ⟨hs₂_L ▸ hInv.term, hs₂_L ▸ hInv.role, hs₂_L ▸ hInv.log, hs₂_L ▸ hInv.commitIndex,
       Finset.mem_insert_of_mem hInv.rvMsg⟩,
     ⟨by rw [hs₂_ne p hpL, hs₁_p], by simpa [hs₂_ne p hpL, hs₁_p] using hp_log_lt,
       by simp [hs₂_L]⟩,
-    by rw [hs₂_L]; exact Finset.subset_insert p _,
+    hs₂_L ▸ Finset.subset_insert p _,
     fun q hqL hqp => (hs₂_ne q hqL).trans (hs₁_ne q hqp)⟩
 
 private lemma raft_backtrack_nextIndex_reach (L p : P) (t : ℕ) (v : V) (logL : List (LogEntry V))
@@ -267,9 +256,8 @@ private lemma raft_backtrack_nextIndex_reach (L p : P) (t : ℕ) (v : V) (logL :
           (logTerm (s'.servers L).log ((s'.servers L).nextIndex p - 1)) := by
   induction n with
   | zero =>
-    intro s hL hp_ct hni _
-    exact ⟨s, LTS.CanReach.refl _ s, hL, fun _ _ _ => rfl, hp_ct, rfl, rfl, rfl,
-      fun _ _ => rfl, by omega, by simp [hni]⟩
+    exact fun s hL hp_ct hni _ => ⟨s, LTS.CanReach.refl _ s, hL, fun _ _ _ => rfl, hp_ct, rfl,
+      rfl, rfl, fun _ _ => rfl, by omega, by simp [hni]⟩
   | succ k ih =>
     intro s hL hp_ct hni hle
     by_cases hmat : LogMatchAt (s.servers p).log ((s.servers L).nextIndex p - 1)
@@ -277,11 +265,9 @@ private lemma raft_backtrack_nextIndex_reach (L p : P) (t : ℕ) (v : V) (logL :
     · exact ⟨s, LTS.CanReach.refl _ s, hL, fun _ _ _ => rfl, hp_ct, rfl, rfl, rfl,
         fun _ _ => rfl, by omega, hmat⟩
     · have hmin : min ((s.servers L).nextIndex p - 1) (s.servers L).log.length = k + 1 := by omega
-      have hmat' : ¬ LogMatchAt (s.servers p).log (k + 1) (logTerm (s.servers L).log (k + 1)) := by
-        rwa [← hni]
       obtain ⟨s₂, hr₂, hs₂_ne, hs₂_p, hrep⟩ := send_recv_appendEntries_reach hpL hL.role hL.term
       simp only [hmin, ServerState.recvAppendEntriesStep, hp_ct, lt_self_iff_false, ↓reduceIte,
-        hmat'] at hs₂_p hrep
+        hni ▸ hmat] at hs₂_p hrep
       let s₃ := raftStep s₂ (.recvAppendEntriesReply L t p false 0)
       have hs₃_L : s₃.servers L = { s.servers L with
           nextIndex := fun q =>
@@ -291,22 +277,17 @@ private lemma raft_backtrack_nextIndex_reach (L p : P) (t : ℕ) (v : V) (logL :
           hL.term, hL.role]
       have hs₃_ne : ∀ q, q ≠ L → s₃.servers q = s₂.servers q := fun q hq =>
         raftStep_servers_ne s₂ _ (by simp [RaftAction.target?, hq.symm])
-      have hni₃ : (s₃.servers L).nextIndex p - 1 = k := by
-        simp [hs₃_L]
-        omega
-      have hle₃ : k ≤ (s₃.servers L).log.length := by
-        simp [hs₃_L]
-        omega
-      obtain ⟨s', hr', hL', hoth', hp_ct', hp_log', hL_ci', hL_mi', hL_ni_ne', hni_le',
-          hmat_end⟩ :=
+      have hni₃ : max 1 ((s.servers L).nextIndex p - 1) - 1 = k := by omega
+      obtain ⟨s', hr', hL', hoth', hp_ct', hp_log', hL_ci', hL_mi', hL_ni_ne', hni_le', hmat'⟩ :=
         ih s₃ ⟨hs₃_L ▸ hL.role, hs₃_L ▸ hL.term, hs₃_L ▸ hL.log⟩
-          (by rw [hs₃_ne p hpL, hs₂_p]) hni₃ hle₃
-      refine ⟨s', raftCanReach_trans (raftCanReach_trans hr₂
+          (by rw [hs₃_ne p hpL, hs₂_p]) (by simpa [hs₃_L] using hni₃)
+          (by simpa [hs₃_L] using Nat.le_of_succ_le hle)
+      exact ⟨s', raftCanReach_trans (raftCanReach_trans hr₂
           (canReach_step (.recvAppendEntriesReply L t p false 0) hrep)) hr', hL',
         fun q hqL hqp => by rw [hoth' q hqL hqp, hs₃_ne q hqL, hs₂_ne q hqp],
         hp_ct', by simpa [hs₃_ne p hpL, hs₂_p] using hp_log',
         by simpa [hs₃_L] using hL_ci', by simpa [hs₃_L] using hL_mi',
-        fun q hqp => by simp [hL_ni_ne' q hqp, hs₃_L, hqp], by omega, hmat_end⟩
+        fun q hqp => by simp [hL_ni_ne' q hqp, hs₃_L, hqp], by omega, hmat'⟩
 
 private lemma raft_replicate_follower_reach (L p : P) (t : ℕ) (v : V) (logL : List (LogEntry V))
     (hpL : p ≠ L) (s : RaftState P V) (hL : LeaderReady s L t v logL)
@@ -325,14 +306,13 @@ private lemma raft_replicate_follower_reach (L p : P) (t : ℕ) (v : V) (logL : 
   obtain ⟨hp_ct, hp_lt, hni_le⟩ := hPre
   obtain ⟨s₁, hr₁, hL₁, hoth₁, hp_ct₁, hp_log₁, hL_ci₁, hL_mi₁, hL_ni_ne₁, hni_le₁, hmat₁⟩ :=
     raft_backtrack_nextIndex_reach L p t v logL hpL ((s.servers L).nextIndex p - 1) s hL hp_ct rfl
-      (by simp [hL.log]; omega)
+      (by simpa [hL.log] using Nat.le_succ_of_le hni_le)
   set pi := (s₁.servers L).nextIndex p - 1
   have hpi_le : pi ≤ logL.length := le_trans hni_le₁ hni_le
   have hmin : min pi (s₁.servers L).log.length = pi :=
-    Nat.min_eq_left (by simp [hL₁.log]; omega)
+    Nat.min_eq_left (by simpa [hL₁.log] using Nat.le_succ_of_le hpi_le)
   have hmatch_eq : pi + ((s₁.servers L).log.drop pi).length = logL.length + 1 := by
-    simp [hL₁.log]
-    omega
+    simpa [hL₁.log] using Nat.add_sub_of_le (Nat.le_succ_of_le hpi_le)
   obtain ⟨s₃, hr₂₃, hs₃_ne, hs₃_p, hrep⟩ := send_recv_appendEntries_reach hpL hL₁.role hL₁.term
   simp only [show min ((s₁.servers L).nextIndex p - 1) (s₁.servers L).log.length = pi from hmin,
     ServerState.recvAppendEntriesStep, hp_ct₁, lt_self_iff_false, ↓reduceIte,
@@ -357,7 +337,7 @@ private lemma raft_replicate_follower_reach (L p : P) (t : ℕ) (v : V) (logL : 
     by rw [hs₄_L, hL_ci₁], fun q hqp => by simp [hs₄_L, hqp, hL_mi₁, hL_ni_ne₁ q hqp]⟩
   rw [hs₄_ne p hpL, hs₃_p]
   simpa [hL₁.log] using logEntry?_mergeLog_fresh_tail hmat₁.1 hpi_le
-    (fun x hx => hp_lt x (hp_log₁ ▸ hx))
+    fun x hx => hp_lt x (hp_log₁ ▸ hx)
 
 private lemma broadcastCommit_step (L : P) (t : ℕ) (v : V) (logL : List (LogEntry V))
     {p : P} {s : RaftState P V} (hpL : p ≠ L)
@@ -370,19 +350,17 @@ private lemma broadcastCommit_step (L : P) (t : ℕ) (v : V) (logL : List (LogEn
       (∀ q, q ≠ p → s₂.servers q = s.servers q) ∧
       AppliedAt s₂ p (logL.length + 1) ⟨t, v⟩ := by
   obtain ⟨hp_ct, hp_ent, hni_p⟩ := hPre
-  set idx := logL.length + 1
-  have hlen_L : (s.servers L).log.length = idx := by simp [idx, hL.log]
-  have hmin : min ((s.servers L).nextIndex p - 1) (s.servers L).log.length = idx := by
-    rw [hlen_L]
+  have hlen_L : (s.servers L).log.length = logL.length + 1 := by simp [hL.log]
+  have hmin : min ((s.servers L).nextIndex p - 1) (s.servers L).log.length = logL.length + 1 := by
     omega
-  have hterm_L : logTerm (s.servers L).log idx = t := by
+  have hterm_L : logTerm (s.servers L).log (logL.length + 1) = t := by
     rw [hL.log, logTerm_eq_of_logEntry?_some (logEntry?_append_singleton_last logL ⟨t, v⟩)]
-  have hdrop_L : (s.servers L).log.drop idx = [] := List.drop_eq_nil_of_le (by omega)
-  have hmat : LogMatchAt (s.servers p).log idx t :=
+  have hmat : LogMatchAt (s.servers p).log (logL.length + 1) t :=
     ⟨logEntry?_some_le hp_ent, logTerm_eq_of_logEntry?_some hp_ent⟩
   obtain ⟨s₂, hr₂, hs₂_ne, hs₂_p, _⟩ := send_recv_appendEntries_reach hpL hL.role hL.term
-  simp only [hmin, hterm_L, hdrop_L, hL_ci, ServerState.recvAppendEntriesStep, hp_ct,
-    lt_self_iff_false, ↓reduceIte, hmat, mergeLog_nil, List.length_nil, Nat.add_zero] at hs₂_p
+  simp only [hmin, hterm_L, List.drop_eq_nil_of_le hlen_L.le, hL_ci,
+    ServerState.recvAppendEntriesStep, hp_ct, lt_self_iff_false, ↓reduceIte, hmat, mergeLog_nil,
+    List.length_nil, Nat.add_zero] at hs₂_p
   exact ⟨s₂, hr₂, hs₂_ne L hpL.symm, hs₂_ne, ⟨by omega, by simp [hs₂_p], by simpa [hs₂_p]⟩⟩
 
 private lemma phase3_becomeLeader_append (L : P) (t : ℕ) (v : V) (logL : List (LogEntry V))
@@ -397,14 +375,12 @@ private lemma phase3_becomeLeader_append (L : P) (t : ℕ) (v : V) (logL : List 
       (s₄.servers L).commitIndex = (s₂.servers L).commitIndex ∧
       (s₄.servers L).matchIndex L = logL.length + 1 ∧
       (∀ p, (s₄.servers L).nextIndex p - 1 ≤ logL.length) := by
-  have hvg_maj : Fintype.card P < 2 * (s₂.servers L).votesGranted.card := by
-    have := Finset.card_le_card hsub
-    omega
-  refine ⟨raftCanReach_trans (canReach_step (.becomeLeader L) ⟨hrole₂, hvg_maj⟩)
-      (canReach_step (.clientRequest L v) (by
-        simp [raftEnabled, raftEnabledCore, raftStep, raftStepCore, ServerState.becomeLeaderStep])),
-    ⟨?_, ?_, ?_⟩,
-    fun q hq => by
+  have hcard := Finset.card_le_card hsub
+  refine ⟨raftCanReach_trans (canReach_step (.becomeLeader L) ⟨hrole₂, by omega⟩)
+      (canReach_step (.clientRequest L v)
+        (by simp [raftEnabled, raftEnabledCore, raftStep, raftStepCore,
+          ServerState.becomeLeaderStep])),
+    ⟨?_, ?_, ?_⟩, fun q hq => by
       rw [raftStep_servers_ne _ _ (by simp [RaftAction.target?, hq.symm]),
         raftStep_servers_ne _ _ (by simp [RaftAction.target?, hq.symm])],
     ?_, ?_, fun _ => ?_⟩
@@ -422,25 +398,16 @@ private lemma phase5_advanceCommit (L : P) (t : ℕ) (v : V) (logL : List (LogEn
       (∀ q, q ≠ L → s₆.servers q = s₅.servers q) ∧
       (s₆.servers L).commitIndex = logL.length + 1 ∧
       (s₆.servers L).nextIndex = (s₅.servers L).nextIndex := by
-  have hadv : CanAdvanceCommit (s₅.servers L) (logL.length + 1) := by
-    refine ⟨hL.role, by omega, by simp [hL.log], fun _ => ?_, ?_⟩
-    · rw [hL.log, hL.term,
-        logTerm_eq_of_logEntry?_some (logEntry?_append_singleton_last logL ⟨t, v⟩)]
-    · have hsub : Q ⊆ Finset.univ.filter
-          fun q => logL.length + 1 ≤ (s₅.servers L).matchIndex q :=
-        fun q hq => Finset.mem_filter.mpr ⟨Finset.mem_univ q, hmatch q hq⟩
-      have := Finset.card_le_card hsub
-      omega
+  have hcard := Finset.card_le_card (s := Q)
+    (t := Finset.univ.filter fun q => logL.length + 1 ≤ (s₅.servers L).matchIndex q)
+    fun q hq => Finset.mem_filter.mpr ⟨Finset.mem_univ q, hmatch q hq⟩
+  have hadv : CanAdvanceCommit (s₅.servers L) (logL.length + 1) :=
+    ⟨hL.role, by omega, by simp [hL.log], fun _ => by
+      rw [hL.log, hL.term, logTerm_eq_of_logEntry?_some (logEntry?_append_singleton_last _ _)],
+      by omega⟩
   refine ⟨canReach_step (.advanceCommitIndex L (logL.length + 1)) hadv, ⟨?_, ?_, ?_⟩,
     fun q hq => raftStep_servers_ne s₅ _ (by simp [RaftAction.target?, hq.symm]), ?_, ?_⟩
   all_goals simp [raftStep, raftStepCore, hL.role, hL.term, hL.log]
-
-private lemma logEntry_term_lt_of_reachable {s₀ : RaftState P V} (hr₀ : RaftReachable s₀)
-    {p : P} {t : ℕ} (ht : (s₀.servers p).currentTerm < t) {x : LogEntry V}
-    (hx : x ∈ (s₀.servers p).log) : x.term < t := by
-  obtain ⟨k, hk, hget⟩ := List.getElem_of_mem hx
-  exact lt_of_le_of_lt (raft_logEntry_term_le_currentTerm hr₀ p
-    (by rw [logEntry?_succ, List.getElem?_eq_getElem hk, hget])) ht
 
 private lemma raft_collectVotes_reach {L : P} {t ci : ℕ} {logL : List (LogEntry V)}
     {ps : List P} (hnodup : ps.Nodup) (hnotL : L ∉ ps) {s : RaftState P V}
@@ -456,10 +423,10 @@ private lemma raft_collectVotes_reach {L : P} {t ci : ℕ} {logL : List (LogEntr
   obtain ⟨s', hr, hI, hLk, _, _, hPo⟩ := reach_fold_followers (L := L) hnodup hnotL hInv hPre
     (Link := fun a b => (a.servers L).votesGranted ⊆ (b.servers L).votesGranted)
     (fun _ => Finset.Subset.rfl) (fun h₁ h₂ => h₁.trans h₂)
-    (fun p s hpL hI hP => by
+    fun p s hpL hI hP => by
       obtain ⟨s₂, hr, hI', hPo, hLk, hne⟩ := collectVote_step L t ci logL hpL hI hP
       exact ⟨s₂, hr, hI', hPo, hLk, hne, fun q hqL hqp h => hne q hqL hqp ▸ h,
-        fun q hqL hqp ⟨h1, h2, h3⟩ => ⟨hne q hqL hqp ▸ h1, hne q hqL hqp ▸ h2, hLk h3⟩⟩)
+        fun q hqL hqp ⟨h1, h2, h3⟩ => ⟨hne q hqL hqp ▸ h1, hne q hqL hqp ▸ h2, hLk h3⟩⟩
   exact ⟨s', hr, hI, hLk, hPo⟩
 
 private lemma raft_replicate_quorum_reach {L : P} {t ci : ℕ} {v : V} {logL : List (LogEntry V)}
@@ -478,15 +445,13 @@ private lemma raft_replicate_quorum_reach {L : P} {t ci : ℕ} {v : V} {logL : L
     (Inv := fun s => LeaderReady s L t v logL ∧ (s.servers L).commitIndex = ci) hInv hPre
     (Link := fun a b => (b.servers L).matchIndex L = (a.servers L).matchIndex L)
     (fun _ => rfl) (fun h₁ h₂ => h₂.trans h₁)
-    (fun p s hpL ⟨hL, hci⟩ hP => by
+    fun p s hpL ⟨hL, hci⟩ hP => by
       obtain ⟨s', hr, hL', hne, hPo, hci', hLne⟩ :=
         raft_replicate_follower_reach L p t v logL hpL s hL hP
-      refine ⟨s', hr, ⟨hL', hci'.trans hci⟩, hPo, (hLne L hpL.symm).1, hne,
-        fun q hqL hqp h => ?_, fun q hqL hqp h => ?_⟩
-      · obtain ⟨a, b, c⟩ := h
-        exact ⟨hne q hqL hqp ▸ a, hne q hqL hqp ▸ b, (hLne q hqp).2 ▸ c⟩
-      · obtain ⟨a, b, c, d⟩ := h
-        exact ⟨hne q hqL hqp ▸ a, hne q hqL hqp ▸ b, (hLne q hqp).1 ▸ c, (hLne q hqp).2 ▸ d⟩)
+      exact ⟨s', hr, ⟨hL', hci'.trans hci⟩, hPo, (hLne L hpL.symm).1, hne,
+        fun q hqL hqp ⟨a, b, c⟩ => ⟨hne q hqL hqp ▸ a, hne q hqL hqp ▸ b, (hLne q hqp).2 ▸ c⟩,
+        fun q hqL hqp ⟨a, b, c, d⟩ =>
+          ⟨hne q hqL hqp ▸ a, hne q hqL hqp ▸ b, (hLne q hqp).1 ▸ c, (hLne q hqp).2 ▸ d⟩⟩
   exact ⟨s', hr, hI, hLk, hPo⟩
 
 private lemma raft_broadcastCommit_reach {L : P} {t : ℕ} {v : V} {logL : List (LogEntry V)}
@@ -500,13 +465,13 @@ private lemma raft_broadcastCommit_reach {L : P} {t : ℕ} {v : V} {logL : List 
   obtain ⟨s', hr, hI, _, _, _, hPo⟩ := reach_fold_followers (L := L) hnodup hnotL
     (Inv := fun s => s.servers L = s₀.servers L) rfl hPre
     (Link := fun a b => b.servers L = a.servers L) (fun _ => rfl) (fun h₁ h₂ => h₂.trans h₁)
-    (fun p s hpL hLs hP => by
+    fun p s hpL hLs hP => by
       obtain ⟨s₂, hr, hLs', hne, hApp⟩ :=
         broadcastCommit_step L t v logL hpL ⟨hLs ▸ hL.role, hLs ▸ hL.term, hLs ▸ hL.log⟩
           (hLs ▸ hL_ci) hP
       exact ⟨s₂, hr, hLs'.trans hLs, hApp, hLs', fun q _ hqp => hne q hqp,
         fun q _ hqp ⟨a, b, c⟩ => ⟨hne q hqp ▸ a, hne q hqp ▸ b, hLs' ▸ c⟩,
-        fun q _ hqp ⟨h1, h2, h3⟩ => ⟨h1, hne q hqp ▸ h2, hne q hqp ▸ h3⟩⟩)
+        fun q _ hqp ⟨h1, h2, h3⟩ => ⟨h1, hne q hqp ▸ h2, hne q hqp ▸ h3⟩⟩
   exact ⟨s', hr, hI, hPo⟩
 
 end ReachabilityHelpers
@@ -535,49 +500,47 @@ theorem raft_sole_candidate_elects_and_commits {P V : Type*}
       (s'.servers L).role = .leader ∧
       (s'.servers L).currentTerm = t ∧
       ∀ p ∈ Q, AppliedAt s' p ((s₀.servers L).log.length + 1) ⟨t, v⟩ := by
-  set logL := (s₀.servers L).log
-  set ps := (Q.erase L).toList
-  have hnd : ps.Nodup := Finset.nodup_toList _
-  have hnotL : L ∉ ps := by simp [ps]
+  have hmem {p} : p ∈ (Q.erase L).toList ↔ p ≠ L ∧ p ∈ Q := Finset.mem_toList.trans Finset.mem_erase
   have hL_lt := ht L hLQ
   obtain ⟨s₁, hr₁, hoth₁, hct₁, hrole₁, hlog₁, hci₁, hvg₁, hrv₁⟩ :=
     raft_startElections_reach s₀ L (t - (s₀.servers L).currentTerm - 1)
   have hct₁' : (s₁.servers L).currentTerm = t := by omega
   obtain ⟨s₂, hr₂, hC₂, hvg_sub₂, hps₂⟩ :=
-    raft_collectVotes_reach hnd hnotL
+    raft_collectVotes_reach (ps := (Q.erase L).toList) (Finset.nodup_toList _) (by simp)
       ⟨hct₁', hrole₁, hlog₁, hci₁, by simpa [hct₁.symm.trans hct₁'] using hrv₁⟩ fun p hp => by
-      obtain ⟨hpL, hpQ⟩ := Finset.mem_erase.mp (Finset.mem_toList.mp hp)
+      obtain ⟨hpL, hpQ⟩ := hmem.mp hp
       rw [hoth₁ p hpL]
-      exact ⟨ht p hpQ, hutd p hpQ, fun x hx => logEntry_term_lt_of_reachable hr₀ (ht p hpQ) hx⟩
-  set s₄ := raftStep (raftStep s₂ (.becomeLeader L)) (.clientRequest L v)
+      refine ⟨ht p hpQ, hutd p hpQ, fun x hx => ?_⟩
+      obtain ⟨k, hk, hget⟩ := List.getElem_of_mem hx
+      exact lt_of_le_of_lt (raft_logEntry_term_le_currentTerm hr₀ p
+        (by rw [logEntry?_succ, List.getElem?_eq_getElem hk, hget])) (ht p hpQ)
   obtain ⟨hr₃₄, hL₄, hs₄_ne, hs₄_ci, hs₄_mi, hs₄_ni⟩ :=
-    phase3_becomeLeader_append L t v logL Q hQ s₂ hC₂.role hC₂.term hC₂.log fun p hp => by
-      by_cases hpL : p = L
-      · subst hpL
+    phase3_becomeLeader_append L t v (s₀.servers L).log Q hQ s₂ hC₂.role hC₂.term hC₂.log
+      fun p hp => if hpL : p = L then by
+        subst hpL
         exact hvg_sub₂ (hvg₁ ▸ Finset.mem_singleton_self _)
-      · exact (hps₂ p (Finset.mem_toList.mpr (Finset.mem_erase.mpr ⟨hpL, hp⟩))).2.2
+      else match hps₂ p (hmem.mpr ⟨hpL, hp⟩) with | ⟨_, _, hv⟩ => hv
   obtain ⟨s₅, hr₅, ⟨hL₅, hL_ci₅⟩, hmiL₅, hps₅⟩ :=
-    raft_replicate_quorum_reach hnd hnotL ⟨hL₄, hs₄_ci.trans hC₂.commitIndex⟩ fun p hp => by
-      have hpL := (Finset.mem_erase.mp (Finset.mem_toList.mp hp)).1
-      exact ⟨hs₄_ne p hpL ▸ (hps₂ p hp).1, hs₄_ne p hpL ▸ (hps₂ p hp).2.1, hs₄_ni p⟩
-  set s₆ := raftStep s₅ (.advanceCommitIndex L (logL.length + 1))
+    raft_replicate_quorum_reach (ps := (Q.erase L).toList) (Finset.nodup_toList _) (by simp)
+      ⟨hL₄, hs₄_ci.trans hC₂.commitIndex⟩ fun p hp => by
+      obtain ⟨h1, h2, _⟩ := hps₂ p hp
+      exact ⟨hs₄_ne p (hmem.mp hp).1 ▸ h1, hs₄_ne p (hmem.mp hp).1 ▸ h2, hs₄_ni p⟩
   obtain ⟨hr₅₆, hL₆, hs₆_ne, hs₆_ci, hs₆_ni⟩ :=
-    phase5_advanceCommit L t v logL Q hQ s₅ hL₅
-      (hL_ci₅ ▸ raft_commitIndex_le_log_length hr₀ L) fun q hq => by
-      by_cases hqL : q = L
-      · rw [hqL, hmiL₅, hs₄_mi]
-      · exact (hps₅ q (Finset.mem_toList.mpr (Finset.mem_erase.mpr ⟨hqL, hq⟩))).2.2.1
+    phase5_advanceCommit L t v (s₀.servers L).log Q hQ s₅ hL₅
+      (hL_ci₅ ▸ raft_commitIndex_le_log_length hr₀ L) fun q hq =>
+      if hqL : q = L then by rw [hqL, hmiL₅, hs₄_mi]
+      else match hps₅ q (hmem.mpr ⟨hqL, hq⟩) with | ⟨_, _, h3, _⟩ => h3
   obtain ⟨s₇, hr₇, hL₇, hps₇⟩ :=
-    raft_broadcastCommit_reach hnd hnotL hL₆ hs₆_ci fun p hp => by
+    raft_broadcastCommit_reach (ps := (Q.erase L).toList) (Finset.nodup_toList _) (by simp)
+      hL₆ hs₆_ci fun p hp => by
       obtain ⟨h1, h2, _, h4⟩ := hps₅ p hp
-      have hpL := (Finset.mem_erase.mp (Finset.mem_toList.mp hp)).1
-      exact ⟨hs₆_ne p hpL ▸ h1, hs₆_ne p hpL ▸ h2, hs₆_ni ▸ h4⟩
-  refine ⟨s₇, raftCanReach_trans hr₁ (raftCanReach_trans hr₂ (raftCanReach_trans hr₃₄
-    (raftCanReach_trans hr₅ (raftCanReach_trans hr₅₆ hr₇)))),
-    hL₇ ▸ hL₆.role, hL₇ ▸ hL₆.term, fun p hp => ?_⟩
-  by_cases hpL : p = L
-  · subst hpL
-    exact ⟨by omega, by rw [hL₇, hs₆_ci], by simp [hL₇, hL₆.log]⟩
-  · exact hps₇ p (Finset.mem_toList.mpr (Finset.mem_erase.mpr ⟨hpL, hp⟩))
+      exact ⟨hs₆_ne p (hmem.mp hp).1 ▸ h1, hs₆_ne p (hmem.mp hp).1 ▸ h2, hs₆_ni ▸ h4⟩
+  exact ⟨s₇, raftCanReach_trans hr₁ (raftCanReach_trans hr₂ (raftCanReach_trans hr₃₄
+      (raftCanReach_trans hr₅ (raftCanReach_trans hr₅₆ hr₇)))),
+    hL₇ ▸ hL₆.role, hL₇ ▸ hL₆.term, fun p hp =>
+      if hpL : p = L then by
+        subst hpL
+        exact ⟨by omega, by rw [hL₇, hs₆_ci], by simp [hL₇, hL₆.log]⟩
+      else hps₇ p (hmem.mpr ⟨hpL, hp⟩)⟩
 
 end Cslib.Distributed.Raft

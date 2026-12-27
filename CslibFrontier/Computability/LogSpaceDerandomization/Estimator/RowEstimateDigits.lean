@@ -31,7 +31,8 @@ terminal detectors of the row at the previous budget.
 * `RowCallData.columnMultiplierDigits`: the digits of the terminal multiplier.
 * `columnGateFromRankDigits`: the digits of the incoming cutoff of a rank.
 * `RowTaskData.estimateRequest`: the guarded output request of a stored task.
-* `rowEstimateDigit`: the digit of a row estimate from its operands.
+* `narrowOutputExpr`, `rowEstimateDigit`: the narrow product, and the digit of a row estimate
+  from its operands.
 
 ## Main results
 
@@ -223,23 +224,21 @@ theorem taskGateDigits_value {P : ℕ} [Fact P.Prime] {B : HierarchyBase concret
 
 namespace RowTaskData
 
-private def rank {m : ℕ} (τ : RowTaskData m) (rounds : ℕ) : ℕ :=
+/-- The rank of a stored task: one, the lag of its stage, the depth of its kind, and one more
+unless it is a preparation. -/
+@[expose] def rank {m : ℕ} (τ : RowTaskData m) (rounds : ℕ) : ℕ :=
   1 + stageLag rounds * τ.stage + τ.kind.depth rounds + if τ.prep then 0 else 1
 
 /-- Test whether the stored task fits the estimator's budget at its rank and frame. -/
-private def isOpen {m : ℕ} (τ : RowTaskData m) (rounds A M : ℕ) : Bool :=
+@[expose] def isOpen {m : ℕ} (τ : RowTaskData m) (rounds A M : ℕ) : Bool :=
   decide (Open A M (τ.rank rounds) τ.frame.a τ.frame.u)
-
-private def scoreKind {m : ℕ} : RowKind (Fin (m + 1)) → Bool
-  | .score _ => true
-  | _ => false
 
 /-- Select the output at the requested place. The branches of a present request are the row
 alone (false) and the narrow product (true). The empty request returns a zero digit. -/
 def estimateRequest {m : ℕ} (τ : RowTaskData m) (P rounds A M : ℕ) (σ : EnvData 3)
     (y place : ℕ) : Option (Bool × ℕ) :=
   if τ.isOpen rounds A M &&
-      (τ.prep || scoreKind τ.kind || τ.frame.terminalFits P m τ.frame.t [] σ y) then
+      (τ.prep || τ.kind.isScore || τ.frame.terminalFits P m τ.frame.t [] σ y) then
     some (τ.kind.isCorrection, place)
   else none
 
@@ -258,18 +257,30 @@ theorem estimateRequest_ofTask {HP : FourthRootHierarchyParams 16 1 16 32 8}
       true ↔ τ.frame.Y (copyBase P HP) τ.frame.t σ y := by
     rw [RowFrameData.terminalFits_ofFrame (HP := HP)]
     simp [RowFrame.TerminalFits, ChannelFits]
-  have hguard : (τ.prep || scoreKind τ.kind ||
+  have hguard : (τ.prep || τ.kind.isScore ||
       (RowFrameData.ofFrame τ.frame).terminalFits P HP.m τ.frame.t [] (ofEnv σ) y.val) = true ↔
       ¬(τ.masked = true ∧ ¬τ.frame.Y (copyBase P HP) τ.frame.t σ y) := by
     rw [Bool.or_eq_true, hfit]
     cases hk : τ.kind <;> cases hp : τ.prep <;>
-      simp [RowTask.masked, RowKind.masked, scoreKind, hk, hp]
+      simp [RowTask.masked, RowKind.masked, RowKind.isScore, hk, hp]
   unfold estimateRequest
   change (if decide (Open A M τ.rank τ.frame.a τ.frame.u) &&
-    (τ.prep || scoreKind τ.kind ||
+    (τ.prep || τ.kind.isScore ||
       (RowFrameData.ofFrame τ.frame).terminalFits P HP.m τ.frame.t [] (ofEnv σ) y.val) then
         some (τ.kind.isCorrection, t) else none) = _
   simp only [Bool.and_eq_true, decide_eq_true_eq, hguard, RowTask.detectors_isSome]
+
+/-- **The request by the fields of the task**: present, with the correction bit as its branch,
+if the task is open at its rank and is a preparation, a score or fits its terminal. -/
+theorem estimateRequest_eq {m : ℕ} (τ : RowTaskData m) (P rounds A M : ℕ) (σ : EnvData 3)
+    (y place : ℕ) :
+    τ.estimateRequest P rounds A M σ y place =
+      if τ.isOpen rounds A M = true ∧
+        ((τ.prep || τ.kind.isScore) || τ.frame.terminalFits P m τ.frame.t [] σ y) = true then
+        some (τ.kind.isCorrection, place)
+      else none := by
+  unfold estimateRequest
+  simp only [Bool.and_eq_true]
 
 end RowTaskData
 
@@ -281,7 +292,7 @@ inductive NarrowOutputInput
   deriving Fintype
 
 /-- Multiply the row stream by the two column factors at the terminal. -/
-private def narrowOutputExpr : NumExpr NarrowOutputInput :=
+@[expose] def narrowOutputExpr : NumExpr NarrowOutputInput :=
   .mul (.leaf .row) (.mul (.leaf .gate) (.leaf .multiplier))
 
 /-- The row estimate stream in the row output unit. -/
@@ -296,6 +307,12 @@ def rowEstimateDigit (request : Option (Bool × ℕ))
 theorem rowEstimateDigit_none (read : NarrowOutputInput → ℕ → Dig) :
     rowEstimateDigit none read = zeroDig := by
   rfl
+
+/-- A present request returns the row digit or the narrow product, by its branch. -/
+theorem rowEstimateDigit_some (b : Bool) (t : ℕ) (read : NarrowOutputInput → ℕ → Dig) :
+    rowEstimateDigit (some (b, t)) read =
+      if b then narrowOutputExpr.digits read t else read .row t := by
+  cases b <;> rfl
 
 open Classical in
 /-- Given the selected branch's operand streams, the dispatched digits represent the row estimate.

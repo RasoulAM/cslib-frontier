@@ -385,8 +385,8 @@ example :
 example : ¬ ∃ r : Fin 3 → Fin 3,
     CSP.HasPolymorphism neqArity eqSem (fun x : Fin 1 → Fin 3 ↦ r (x 0)) ∧
     IsCore neqArity (restrictSem eqSem (Set.range r)) ∧
-    Nonempty (ProjQuotient (arityWithConsts neqArity)
-      (@semWithConsts (Set.range r) Unit (Classical.decEq _)
+    Nonempty (Cslib.Logic.Polymorphism.AlgProjQuotient
+      (@constPolyIdemAlg (Set.range r) Unit (Classical.decEq _) neqArity
         (restrictSem eqSem (Set.range r)))) := by
   rintro ⟨r, _, hcore, ⟨Q⟩⟩
   obtain ⟨s₀, hs₀⟩ := Q.surj false
@@ -505,12 +505,12 @@ example : NPComplete SelfDualThreeSAT.enc
     isCore_selfDualThreeSAT_range_id, ⟨{
       dim := 1
       dom := Set.univ
-      inv := fun _ _ _ _ _ _ ↦ Set.mem_univ _
+      isSubalg := fun _ _ _ _ ↦ Set.mem_univ _
       coord := fun t ↦ (t.val 0).val
       surj := fun b ↦ ⟨⟨fun _ ↦ ⟨b, ⟨b, rfl⟩⟩, Set.mem_univ _⟩, rfl⟩
       proj := ?_
     }⟩⟩
-  intro m hm f hf
+  rintro m ⟨f, hm, hf⟩
   let fB : (Fin m → Bool) → Bool := fun a ↦ (f (fun j ↦ ⟨a j, ⟨a j, rfl⟩⟩)).val
   have hfB : CSP.HasPolymorphism SelfDualThreeSAT.arity SelfDualThreeSAT.sem fB := by
     intro s a ha
@@ -533,9 +533,7 @@ example : NPComplete SelfDualThreeSAT.enc
   obtain ⟨idx, hproj | hneg⟩ :=
     CSP.projection_or_negation_of_not_hasSchaeferPolymorphism
       SelfDualThreeSAT.arity SelfDualThreeSAT.sem not_hasSchaefer_selfDualThreeSAT hm hfB
-  · exact ⟨idx, fun xs ↦ by
-      have := congrFun hproj (fun j ↦ ((xs j).val 0).val)
-      simpa [applySubpow, fB] using this⟩
+  · exact ⟨idx, fun xs ↦ congrFun hproj (fun j ↦ ((xs j).val 0).val)⟩
   · have := congrFun hneg (fun _ : Fin m ↦ false)
     rw [hfFalse] at this
     exact (Bool.false_ne_true this).elim

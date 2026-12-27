@@ -41,6 +41,7 @@ public section
 namespace Cslib.Circuits.Formula.Hastad
 
 open Cslib.Circuits Cslib.Circuits.Boolean Cslib.BitString Finset Function
+open Cslib.BitString.PartialAssignment (IsFilter isFilter_inter)
 open Cslib.ForMathlib.Real (one_le_logb_two logb_two_mul sqrt_le_mul_sqrt)
 open Internal
 

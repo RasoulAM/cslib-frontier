@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+import CslibFrontier.Crypto.Game.AttackReplay
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteCallProfile
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.Protocol
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.Security
@@ -622,27 +623,21 @@ end ConcreteSecurityTheorems
 
 section NonVacuityAndSharpness
 
-private theorem isQueryBounded_probQuery_bind {ι : Type} {spec : OracleSpec ι} {β : Type}
-    {q : ι} {k : spec q → ProbOracleComp spec β} {n : ℕ}
-    (hk : ∀ r, OracleComp.IsQueryBounded (k r) n) :
-    OracleComp.IsQueryBounded (ProbOracleComp.query q >>= k) (n + 1) :=
-  ((OracleComp.IsCostBounded.query (Sum.inr q)).bind (m := n) hk).mono (by omega)
-
 private theorem hCom0DeliverSubLoop_isQueryBounded :
     ∀ k, OracleComp.IsQueryBounded (hCom0DeliverSubLoop k) k
   | 0 => OracleComp.IsCostBounded.pure _ 0
   | k + 1 =>
-    ((hCom0DeliverSubLoop_isQueryBounded k).bind (m := 1) fun _ =>
-      isQueryBounded_probQuery_bind fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+    (hCom0DeliverSubLoop_isQueryBounded k).bind (m := 1) fun _ =>
+      .liftBind (Sum.inr _) _ 0 fun _ => .pure _ 0
 
 private theorem hCom0HonestEnv_isQueryBounded (id₀ id₁ : ℕ) (b₀ b₁ : Bool) (κ : ℕ)
     (z : List Bool) :
     OracleComp.IsQueryBounded (hCom0HonestEnv id₀ id₁ b₀ b₁ κ z) (4 * κ + 17) := by
   dsimp only [hCom0HonestEnv, queryParty, queryAdv]
   refine (by
-    iterate 4 refine isQueryBounded_probQuery_bind fun _ => ?_
+    iterate 4 refine .liftBind (Sum.inr _) _ _ fun _ => ?_
     refine (hCom0DeliverSubLoop_isQueryBounded (4 * κ)).bind (m := 13) fun _ => ?_
-    iterate 13 refine isQueryBounded_probQuery_bind fun _ => ?_
+    iterate 13 refine .liftBind (Sum.inr _) _ _ fun _ => ?_
     exact OracleComp.IsCostBounded.pure _ 0 :
       OracleComp.IsQueryBounded _ (4 * κ + 13 + 1 + 1 + 1 + 1)).mono (by omega)
 
@@ -686,40 +681,11 @@ private def cheatF2Steps : List ((Fin 2 × HComInput) ⊕ HCom2Backdoor) :=
     .inl (0, .openLin [0]), .inl (0, .openLin [1]), .inl (0, .openLin [2]),
     .inr ⟨0, .deliverOpen [0]⟩, .inr ⟨0, .deliverOpen [1]⟩, .inr ⟨0, .deliverOpen [2]⟩ ]
 
-private def stepF2 (st : HCom2State) : (Fin 2 × HComInput) ⊕ HCom2Backdoor → HCom2State
-  | .inl q => (st.stepInput q.1 q.2).2
-  | .inr bq => (st.stepBackdoor bq).2
+private def queryAdvExec : Game.AttackExec ComAndFullNetQ ComAndExecSpec Unit :=
+  Game.AttackExec.ofQuery fun q => .inr (.inr q)
 
-private def queryAdvSeq : List ComAndFullNetQ →
-    ProbOracleComp (execSpec 2 HComAndInput HComAndOutput
-      (RoutedNetQ 2 HComAndInput ComAndFullNetQ) (RoutedNetR HComAndOutput ComAndFullNetR)) Unit
-  | [] => pure ()
-  | q :: qs => queryAdv (n := 2) (In := HComAndInput) (Out := HComAndOutput) (.inr q) >>=
-      fun _ => queryAdvSeq qs
-
-private theorem queryAdvSeq_append (qs₁ qs₂ : List ComAndFullNetQ) :
-    queryAdvSeq (qs₁ ++ qs₂) = (queryAdvSeq qs₁ >>= fun _ => queryAdvSeq qs₂) := by
-  induction qs₁ with
-  | nil => simp [queryAdvSeq]
-  | cons q qs₁ ih => simp [queryAdvSeq, bind_assoc, ih]
-
-private theorem queryAdvSeq_isQueryBounded (qs : List ComAndFullNetQ) :
-    OracleComp.IsQueryBounded (queryAdvSeq qs) qs.length := by
-  induction qs with
-  | nil => exact OracleComp.IsCostBounded.pure _ 0
-  | cons _ _ ih => exact isQueryBounded_probQuery_bind fun _ => ih
-
-private theorem queryAdvSeq_queriesSatisfy (qs : List ComAndFullNetQ) :
-    OracleComp.QueriesSatisfy (Sum.elim (fun _ => True) (fun q => q.isRight = true))
-      (queryAdvSeq qs) := by
-  induction qs with
-  | nil => exact OracleComp.QueriesSatisfy.pure ()
-  | cons _ _ ih => exact OracleComp.QueriesSatisfy.bind (.query rfl) fun _ => ih
-
-private def comAndCheatPrefix :
-    ProbOracleComp (execSpec 2 HComAndInput HComAndOutput
-      (RoutedNetQ 2 HComAndInput ComAndFullNetQ) (RoutedNetR HComAndOutput ComAndFullNetR)) Unit :=
-  queryAdvSeq
+private def comAndCheatPrefix : ProbOracleComp ComAndExecSpec Unit :=
+  queryAdvExec.compile
     (cheatF2Steps.map Sum.inr ++ [.inl (.sendChallenge 0 0 1 2), .inl (.finishVerify 0 2)])
 
 private def comAndCheatTail :
@@ -754,9 +720,10 @@ def comAndCheatEnv :
 /-- `comAndCheatEnv` makes at most `18` queries per execution. -/
 theorem comAndCheatEnv_isQueryBounded (κ : ℕ) (z : List Bool) :
     OracleComp.IsQueryBounded (comAndCheatEnv κ z) 18 := by
-  refine ((queryAdvSeq_isQueryBounded _).bind (m := 4) fun _ => ?_).mono (by decide)
+  refine (Game.AttackExec.ofQuery_compileFrom_isCostBounded (spec := ComAndExecSpec)
+      (fun q : ComAndFullNetQ => .inr (.inr q)) (fun _ => 1) _).bind (m := 4) fun _ => ?_
   dsimp only [comAndCheatTail, queryParty]
-  iterate 4 refine isQueryBounded_probQuery_bind fun _ => ?_
+  iterate 4 refine .liftBind (Sum.inr _) _ _ fun _ => ?_
   exact OracleComp.IsCostBounded.pure _ 0
 
 /-- Ideal consistency invariant on `HComAndState` for sender `0`: every recorded `opened ids`
@@ -935,23 +902,27 @@ theorem eval_exec_fHComAnd_comAndCheatEnv_eq_pure_false
       fun _ _ _ h => by rcases h with h | h <;> simp [HComAndState.init] at h⟩
   change (Machine.closeEval ((execMachine (fHComAnd (fun _ => 3)).toProtocol S κ {0}).runFrom
       (comAndCheatPrefix >>= fun _ => comAndCheatTail) st₀)).map Prod.fst = PMF.pure false
-  rw [Machine.runFrom_bind, Machine.closeEval_bind, PMF.map_bind]
+  rw [Machine.runFrom_bind, Machine.closeEval_bind, PMF.map_bind, Machine.closeEval_runFrom]
   refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨_, st₁⟩ hmem =>
     eval_ideal_comAndCheat_tail st₁ <|
-      Machine.mem_support_closeEval_runFrom_invariant
-        (execMachine (fHComAnd (fun _ => 3)).toProtocol S κ {0}) (fun q => q.isRight = true)
-        (fun s₁ s₂ => AndConsistent s₁.2 → AndConsistent s₂.2)
-        (fun _ h => h) (fun h₁ h₂ h => h₂ (h₁ h)) comAndCheatPrefix
-        (queryAdvSeq_queriesSatisfy _) st₀ hmem (fun q st {y} hq hy hc' => by
-          rcases q with _ | q
-          · cases hq
-          · simp only [execMachine, Machine.comp, StateT.run, Machine.closeEval_map] at hy
-            rcases (PMF.mem_support_map_iff _ _ _).mp hy with ⟨⟨⟨_, _⟩, _⟩, hrf, hEq⟩
-            exact (congrArg (fun p : _ × _ => p.2.2) hEq) ▸
-              andConsistent_corruptRouter_runFrom (fun _ => 3) κ {0} _ st.2 hc' hrf) hc0
+      Game.SymbolicSound.evalFrom_sound
+        (M := Game.SymMachine.ofTotal () fun _ _ => ()) (exec := queryAdvExec)
+        (rel := fun _ _ st => AndConsistent st.2)
+        (Game.SymbolicSound.ofQuery fun q _ _ st _ hc' _ _ hq => by
+          simp only [execMachine, Machine.comp, StateT.run, Machine.closeEval_map] at hq
+          rcases (PMF.mem_support_map_iff _ _ _).mp hq with ⟨⟨⟨_, _⟩, _⟩, hrf, hEq⟩
+          exact (congrArg (fun p : _ × _ => p.2.2) hEq) ▸
+            andConsistent_corruptRouter_runFrom (fun _ => 3) κ {0} _ st.2 hc' hrf)
+        _ (Game.SymMachine.evalFrom_ofTotal _ _ _ ()) hc0 hmem
+
+private def cheatF2Sym : Game.SymMachine ComAndFullNetQ HCom2State where
+  init := HCom2State.init 3
+  step
+    | .inr subQ, st => some (routedPure {0} HCom2State.stepInput HCom2State.stepBackdoor subQ st).2
+    | .inl _, _ => none
 
 private def cheatF2State : HCom2State :=
-  cheatF2Steps.foldl stepF2 (HCom2State.init 3)
+  (cheatF2Sym.eval (cheatF2Steps.map Sum.inr)).getD (HCom2State.init 3)
 
 private theorem cheatF2State_queryOpen :
     (cheatF2State.stepInput 1 (.queryOpen [0])).1 = some (.openedLin [0] true) ∧
@@ -959,34 +930,10 @@ private theorem cheatF2State_queryOpen :
       (cheatF2State.stepInput 1 (.queryOpen [2])).1 = some (.openedLin [2] false) :=
   ⟨rfl, rfl, rfl⟩
 
-private theorem closeEval_comAndProtocol_cheatF2Steps {α : Type}
-    (qs : List ((Fin 2 × HComInput) ⊕ HCom2Backdoor))
-    (hq : ∀ q ∈ qs, match q with | .inl (p, _) => p ∈ ({0} : Finset (Fin 2)) | .inr _ => True)
-    (st₁ : ComAndHybridState) (st₂ : HCom2State) (cont : Unit → ProbOracleComp (execSpec 2
-      HComAndInput HComAndOutput (RoutedNetQ 2 HComAndInput ComAndFullNetQ)
-      (RoutedNetR HComAndOutput ComAndFullNetR)) α) :
-    Machine.closeEval ((corruptRouter {0} (comAndProtocol (fun _ => 3) 0 {0})).runFrom
-      (queryAdvSeq (qs.map Sum.inr) >>= cont) (st₁, st₂)) = Machine.closeEval ((corruptRouter {0}
-      (comAndProtocol (fun _ => 3) 0 {0})).runFrom (cont ()) (st₁, qs.foldl stepF2 st₂)) := by
-  induction qs generalizing st₂ with
-  | nil => rfl
-  | cons q qs ih =>
-    simp only [List.map_cons, queryAdvSeq, queryAdv, bind_assoc]
-    refine (Machine.closeEval_runFrom_query_pure _ _ _
-        (r := .inr (.inr (match q with
-          | .inl q' => .inl (st₂.stepInput q'.1 q'.2).1
-          | .inr bq => .inr (st₂.stepBackdoor bq).1))) _ _ ?_).trans
-      (ih (fun q' hq' => hq q' (List.mem_cons_of_mem _ hq')) (stepF2 st₂ q))
-    refine (closeEval_comAndProtocol_subNet (fun _ => 3) 0 {0} q (st₁, st₂)).trans ?_
-    rcases q with ⟨p, x⟩ | bq
-    · simp only [routedPure, routeNet, hq (.inl (p, x)) (List.mem_cons_self ..), ↓reduceIte, stepF2]
-      rfl
-    · rfl
-
 private theorem closeEval_comAndProtocol_comAndCheat_tail :
     PMF.map Prod.fst (Machine.closeEval ((corruptRouter {0}
       (comAndProtocol (fun _ => 3) 0 {0})).runFrom
-      (queryAdvSeq [.inl (.sendChallenge 0 0 1 2), .inl (.finishVerify 0 2)] >>=
+      (queryAdvExec.compile [.inl (.sendChallenge 0 0 1 2), .inl (.finishVerify 0 2)] >>=
         fun _ => comAndCheatTail) ({}, cheatF2State))) = PMF.pure true := by
   let M := corruptRouter {0} (comAndProtocol (fun _ => 3) 0 {0})
   let sC1 : ComAndHybridState := ({} : ComAndHybridState).setVerifier 0 2 (.challenged 0 1 [])
@@ -1021,26 +968,39 @@ private theorem closeEval_comAndProtocol_comAndCheat_tail :
         Function.update_self, Bool.and_self]
       rfl
   refine (congrArg (PMF.map Prod.fst) (Machine.closeEval_runFrom M ..)).trans ?_
-  uc_norm! [queryAdvSeq, queryAdv, comAndCheatTail, queryParty, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hchal, hfin,
-    hqOpen 0 (by decide), hqOpen 1 (by decide), hqOpen 2 (by decide), hqAnd,
-    cheatF2State_queryOpen.1, cheatF2State_queryOpen.2.1, cheatF2State_queryOpen.2.2,
-    Option.map_some, HComOutput.toAnd]
+  uc_norm! [Game.AttackExec.compile, Game.AttackExec.compileFrom_cons,
+    Game.AttackExec.compileFrom_nil, queryAdvExec, Game.AttackExec.ofQuery, comAndCheatTail,
+    queryParty, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, hchal, hfin, hqOpen 0 (by decide), hqOpen 1 (by decide),
+    hqOpen 2 (by decide), hqAnd, cheatF2State_queryOpen.1, cheatF2State_queryOpen.2.1,
+    cheatF2State_queryOpen.2.2, Option.map_some, HComOutput.toAnd]
 
 /-- **Real cheating success (`κ = 0`):** on `comAndCheatEnv 0 z` under `C = {0}`,
 `comAndProtocol (fun _ => 3)` accepts the false AND proof with probability `1`. -/
 theorem eval_exec_comAndProtocol_comAndCheatEnv_eq_pure_true (z : List Bool) :
     (exec (comAndProtocol (fun _ => 3)) (dummyAdversary 2 _ _) {0}
       comAndCheatEnv 0 z).eval = PMF.pure true := by
-  rw [exec_dummyAdversary (π := comAndProtocol (fun _ => 3)),
-    Machine.eval_run_eq_bind_closeEval, realMachine_init_eval]
-  refine (PMF.pure_bind (({} : ComAndHybridState), HCom2State.init (extCap (fun _ => 3) 0))
-    _).trans ?_
-  dsimp only [comAndCheatEnv, comAndCheatPrefix]
-  rw [queryAdvSeq_append, bind_assoc, show extCap (fun _ => 3) 0 = 3 from rfl]
-  refine (congrArg (PMF.map Prod.fst) (closeEval_comAndProtocol_cheatF2Steps cheatF2Steps
-    (by simp [cheatF2Steps]) {} (HCom2State.init 3) _)).trans
-    closeEval_comAndProtocol_comAndCheat_tail
+  let M := corruptRouter {0} (comAndProtocol (fun _ => 3) 0 {0})
+  let s₀ : M.State := (({} : ComAndHybridState), HCom2State.init 3)
+  let s₁ : M.State := (({} : ComAndHybridState), cheatF2State)
+  rw [exec_dummyAdversary (π := comAndProtocol (fun _ => 3)), Machine.eval_run_eq_bind_closeEval,
+    show M.init.eval = PMF.pure s₀ from realMachine_init_eval (fun _ => 3) 0 {0}, PMF.pure_bind]
+  dsimp only [comAndCheatEnv, comAndCheatPrefix, Game.AttackExec.compile]
+  rw [Game.AttackExec.compileFrom_append, bind_assoc, Machine.runFrom_bind,
+    Machine.closeEval_bind, Machine.closeEval_runFrom]
+  have hpre : ProbOracleComp.runWith (fun q t => Machine.closeEval ((M.handle q).run t))
+      (queryAdvExec.compileFrom (cheatF2Steps.map Sum.inr) queryAdvExec.initEnv) s₀ =
+      PMF.pure ((), s₁) :=
+    (Game.SymbolicSound.ofQuery (M := cheatF2Sym)
+      (step := fun q (t : ComAndHybridState × HCom2State) => Machine.closeEval ((M.handle q).run t))
+      (rel := fun sym env s => (env, s) = ((), (({} : ComAndHybridState), sym))) (by
+        rintro (_ | subQ) sym _ _ ⟨⟩ ⟨⟩ _ _ hq
+        exact congrArg (fun p => ((), p.2)) ((PMF.mem_support_pure_iff _ _).mp
+          (closeEval_comAndProtocol_subNet (fun _ => 3) 0 {0} subQ ({}, sym) ▸ hq)))
+    ).runWith_compileFrom_eq_pure
+      (show cheatF2Sym.eval (cheatF2Steps.map Sum.inr) = some cheatF2State from rfl) rfl
+  rw [hpre, PMF.pure_bind]
+  exact closeEval_comAndProtocol_comAndCheat_tail
 
 /-- **Exact `1`-advantage soundness sharpness at `κ = 0`, `C = {0}`:** against every simulator `S`,
 `comAndCheatEnv` distinguishes `comAndProtocol (fun _ => 3)` from `(fHComAnd (fun _ => 3))`
@@ -1053,8 +1013,7 @@ theorem advantage_comAndCheatEnv_eq_one
       (dummyAdversary 2 _ _) S {0} comAndCheatEnv 0 z = 1 := by
   rw [advantage, eval_exec_comAndProtocol_comAndCheatEnv_eq_pure_true z,
     eval_exec_fHComAnd_comAndCheatEnv_eq_pure_false S 0 z]
-  apply NNReal.eq
-  simp [Game.succProbability]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm (by simp) (by simp)
 
 /-- **Concrete `Game.IndistinguishableWithin` refutation (`κ = 0`, `C = {0}`):** no simulator `S`
 achieves `ε 0 q < 1` for `q ≥ 18`. -/

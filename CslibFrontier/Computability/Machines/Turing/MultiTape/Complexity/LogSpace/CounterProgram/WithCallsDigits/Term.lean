@@ -43,6 +43,9 @@ descriptor, so they are not constants of the program. Here they are read from gl
 * `Turing.CounterProgram.WithCalls.Digits.switch_digitProc`: the digits of one of `R + 1`
   procedures, chosen by a global register.
 * `Turing.CounterProgram.WithCalls.Digits.termBody_digitProc`: the digits of the term.
+* `Turing.CounterProgram.WithCalls.Digits.TestProc.runs_call`,
+  `Turing.CounterProgram.WithCalls.Digits.DigitProc.runs_resetCall`: a test call and a reset
+  digit call in a waiting frame of one register, shared by the branches on tests.
 * `Turing.CounterProgram.WithCalls.Digits.gateBody_digitProc`: the gated digits.
 * `Turing.CounterProgram.WithCalls.Digits.zeroTestBody_testProc`: the test of a zero register.
 -/
@@ -172,6 +175,40 @@ code `6` of the zero digit otherwise. -/
   .seq (.call 0 tst []) <| .ite (.reg 0) (.const 1) (.assign 0 (.const 6))
     (.seq (.assign 0 (.const 0)) (.call 0 d []))
 
+/-- **A test call in a waiting frame.** If `tst` tests `T`, a call of `tst` from a frame without
+registers keeps the global registers and answers `1` if `T` holds and `0` otherwise. -/
+theorem TestProc.runs_call {tst pl J n m t : ℕ} {Ok : List ℕ → Prop} {T : List ℕ → Bool}
+    {g : List ℕ} (htst : TestProc P w W G pl tst Ok T J n) (hg : Ok g) (ht : t ≤ J)
+    (hW : 3 ≤ W) (hm : n + 1 ≤ m) :
+    P.Runs w W G (.call 0 tst []) (write g pl t, []) m
+      (write g pl t, [if T g then 1 else 0]) := by
+  obtain ⟨⟨g', r'⟩, hr, hg', hv⟩ := htst g hg t ht _ rfl
+  dsimp only at hg' hv
+  subst hg'
+  have hw : width [if T g then 1 else 0] ≤ W := by
+    split <;> exact le_trans (by decide) hW
+  have := Runs.call (P := P) (w := w) (i := 0) (p := tst) (args := []) (r := []) (n := m)
+    ⟨hr.fits_start.1, by simp⟩ hr ⟨hr.fits_start.1, by simpa [write, hv] using hw⟩
+    (by simpa [Nat.add_comm] using hm)
+  simpa [write, hv] using this
+
+/-- **Reset and ask a digit procedure.** From a frame of one register, resetting the register and
+asking the digit procedure `d` answers its digit code, if the frames of the register before and of
+the code fit. -/
+theorem DigitProc.runs_resetCall {d pl J D b m t v : ℕ} {Ok : List ℕ → Prop}
+    {x : List ℕ → ℕ → ℤ} {g : List ℕ} (hd : DigitProc P w W G pl d Ok x J D b) (hg : Ok g)
+    (ht : t ≤ J) (hv : width [v] ≤ W) (hc : width [code (x g t)] ≤ W)
+    (hm : D * t + b + 2 ≤ m) :
+    P.Runs w W G (.seq (.assign 0 (.const 0)) (.call 0 d [])) (write g pl t, [v]) m
+      (write g pl t, [code (x g t)]) := by
+  have hG := hd.width_write_le hg ht
+  have hw0 : width [0] = 1 := by decide
+  have h0 : width [0] ≤ W := le_trans (by simp) hv
+  have r₂ := hd.runs_call (r := [0]) (i := 0) (n := m) hg ht h0 (by simpa [write] using hc)
+    (by omega)
+  simp only [write, List.tail_cons] at r₂
+  exact .seq (runs_assign_eq (r' := [0]) ⟨hG, hv⟩ ⟨hG, h0⟩ (by simp [write])) r₂
+
 /-- **A gated digit.** If the body at `self` is `gateBody tst d`, the procedure `tst` tests `T` and
 `d` answers the digits `x` where `T` holds, then `self` answers `x` where `T` holds and the zero
 digit elsewhere. A waiting frame holds one register with a value at most `12`. -/
@@ -183,30 +220,19 @@ theorem gateBody_digitProc {self tst d pl J D b n : ℕ} {Ok : List ℕ → Prop
     DigitProc P w W G pl self Ok (fun g j => if T g then x g j else 0) J D (max b n + 4) := by
   intro g hg t ht _ rfl
   rw [hb]
-  obtain ⟨⟨g', r'⟩, hr, hg', hv⟩ := htst g hg t ht _ rfl
-  dsimp only at hg' hv
-  subst hg'
-  have hGt := hr.fits_start.1
-  have hF : ∀ v ≤ 12, Fits W G (write g pl t, [v]) := fun v hv =>
-    ⟨hGt, width_le_of_le (N := 12) (by simpa using hv) (by simpa using hW)⟩
-  have hw0 : width [0] ≤ 3 := by decide
-  have hcall : ∀ v ≤ 12, r'.getD 0 0 = v → P.Runs w W G (.call 0 tst []) (write g pl t, [])
-      (D * t + (max b n + 4)) (write g pl t, [v]) := fun v hv12 hrv => by
-    have := Runs.call (P := P) (w := w) (i := 0) (p := tst) (args := []) (r := [])
-      (n := D * t + (max b n + 4)) ⟨hGt, by simp⟩ hr (by rw [hrv]; exact hF v hv12)
-      (by simp; omega)
-    simpa [write, hrv] using this
+  have hR : ∀ v ≤ 12, width [v] ≤ W := fun v hv =>
+    width_le_of_le (N := 12) (by simpa using hv) (by simpa using hW)
+  have hc := htst.runs_call (m := D * t + (max b n + 4)) hg ht
+    (le_trans (by decide) (hR 1 (by omega))) (by omega)
+  have hF : ∀ v ≤ 12, Fits W G (write g pl t, [v]) := fun v hv => ⟨hc.fits_start.1, hR v hv⟩
   cases hT : T g
-  · have hc := hcall 0 (by omega) (by simp [hv, hT])
+  · simp only [hT, Bool.false_eq_true, ↓reduceIte] at hc
     refine ⟨_, .seq hc (.ite_lt (by simp) (runs_assign_eq (r' := [6]) (hF _ (by omega))
       (hF _ (by omega)) (by simp [write]))), rfl, ?_⟩
     simp [hT, code]
-  · have hc := hcall 1 (by omega) (by simp [hv, hT])
-    have r₂ := hd.runs_call (g := g) (r := [0]) (i := 0) (n := D * t + (max b n + 4)) ⟨hg, hT⟩ ht
-      (hF 0 (by omega)).2 (by simpa [write] using (hF _ (code_le (hx g hg hT t))).2) (by omega)
-    simp only [write, List.tail_cons] at r₂
-    refine ⟨_, .seq hc (.ite_ge (by simp) (.seq (runs_assign_eq (r' := [0]) (hF _ (by omega))
-      (hF _ (by omega)) (by simp [write])) r₂)), rfl, ?_⟩
+  · simp only [hT, ↓reduceIte] at hc
+    refine ⟨_, .seq hc (.ite_ge (by simp) (hd.runs_resetCall ⟨hg, hT⟩ ht (hR _ (by omega))
+      (hR _ (code_le (hx g hg hT t))) (by omega))), rfl, ?_⟩
     simp [hT]
 
 /-- Answer whether the global register `r` holds `0`. -/
@@ -286,21 +312,15 @@ theorem rangeBody_digitProc {self fr k d₀ d₁ pl J D b V : ℕ} {Ok : List �
   have hfl : (write g pl t).getD fr 0 = g.getD fr 0 := by
     rw [getD_write, ite_eq_right_iff.2 fun h => absurd h.symm hpl]
   have hfV' := hfV g hg
+  have hR' : ∀ v ≤ V, width [v] ≤ W := fun v hv => hR [v] (by simp) (by simpa using hv)
   have hload : P.Runs w W G (.load 0 fr) (write g pl t, []) (D * t + (b + 4))
       (write g pl t, [g.getD fr 0]) :=
     runs_load_eq (hF _ (by simp) (by simp)) (hF _ (by simp) (by simp; omega)) (by simp [write, hfl])
-  have hcall : ∀ {d : ℕ} {Okd : List ℕ → Prop}, DigitProc P w W G pl d Okd x J D b → Okd g →
-      P.Runs w W G (.seq (.assign 0 (.const 0)) (.call 0 d [])) (write g pl t, [g.getD fr 0])
-        (D * t + (b + 4)) (write g pl t, [code (x g t)]) := fun hd hOk => by
-    have r₂ := hd.runs_call (g := g) (r := [0]) (i := 0) (n := D * t + (b + 4)) hOk ht
-      (hR _ (by simp) (by bound_entries)) (hR _ (by simp [write])
-        (forall_mem_write (by simp) (Nat.zero_le _) hcode)) (by simp [width]; omega)
-    simp only [write, List.tail_cons] at r₂
-    exact .seq (runs_assign_eq (r' := [0]) (hF _ (by simp) (by simp; omega))
-      (hF _ (by simp) (by bound_entries)) (by simp [write])) r₂
   by_cases hf : g.getD fr 0 ≤ k
-  · exact ⟨_, .seq hload (.ite_lt (by simp; omega) (hcall h₀ ⟨hg, hf⟩)), rfl, by simp⟩
-  · exact ⟨_, .seq hload (.ite_ge (by simp; omega) (hcall h₁ ⟨hg, by omega⟩)), rfl, by simp⟩
+  · exact ⟨_, .seq hload (.ite_lt (by simp; omega) (h₀.runs_resetCall ⟨hg, hf⟩ ht (hR' _ hfV')
+      (hR' _ hcode) (by omega))), rfl, by simp⟩
+  · exact ⟨_, .seq hload (.ite_ge (by simp; omega) (h₁.runs_resetCall ⟨hg, by omega⟩ ht
+      (hR' _ hfV') (hR' _ hcode) (by omega))), rfl, by simp⟩
 
 /-- **A switch on a global register.** The procedures `s 0`, …, `s R` form a chain: `s j`
 asks `d j` if the global register `fr` holds at most `j`, and `s (j + 1)` otherwise, and

@@ -35,7 +35,7 @@ double-tabulation evaluator (`DoubleTabEvalProg`), and the trinomial polynomial 
    dispatches between `evalDoubleTabGenProg` and `evalTrinomialGenProg` over the 18-word
    `RouterEvalParams` bundle for generic `doubleTabHash` / `trinomialPolyHash` evaluation, and
    evaluates `(xL, xR) ↦ (xL ^^^ trinomialPolyHash ..., xR)`, certified with `Memory.FramedTriple`
-   and parameter-free `RealizesBounded .exact` / `Realizes .exact`. Section 3 bridges
+   and parameter-free `RealizesBounded .exact`. Section 3 bridges
    `TreeSchedule.routerRound` and
    `FeistelPerm.idCompressorRound`; full coordinate-step compilation
    (`FeistelPerm.idCompressorPerm`) follows downstream.
@@ -75,11 +75,11 @@ double-tabulation evaluator (`DoubleTabEvalProg`), and the trinomial polynomial 
   `RouterRoundValid.eval_eq_of_modifies`, `RouterRoundValid.scratch_disjoint_stream`,
   `RouterRoundValid.scratch_disjoint_clmul`: validity transport, seed/evaluator invariance, and
   footprint disjointness across both regimes.
-* `routerRoundGenProg_framedTriple`, `realizesBounded_routerRoundGen`, `realizes_routerRoundGen`:
-  framed correctness-and-cost and parameter-free `RealizesBounded .exact` and `Realizes .exact`
+* `routerRoundGenProg_framedTriple`, `realizesBounded_routerRoundGen`:
+  framed correctness-and-cost and parameter-free `RealizesBounded .exact`
   certificates across double-tabulation and trinomial regimes.
-* `idCompressorGenProg_framedTriple`, `realizesBounded_idCompressorGen`, `realizes_idCompressorGen`:
-  framed correctness-and-cost and parameter-free `RealizesBounded .exact` and `Realizes .exact`
+* `idCompressorGenProg_framedTriple`, `realizesBounded_idCompressorGen`:
+  framed correctness-and-cost and parameter-free `RealizesBounded .exact`
   certificates for `idCompressorGenProg`.
 * `routerThenId_framedTriple`, `idThenRouter_framedTriple`: sequential two-call composition across
   disjoint seed-stream and lookup-table footprints.
@@ -563,14 +563,6 @@ theorem realizesBounded_routerRoundGen :
   · simpa only [RouterRoundPre, ite_eq_left hc] using h
   · simpa only [RouterRoundPre, ite_eq_right hc] using h
 
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for `routerRoundGenProg`. -/
-theorem realizes_routerRoundGen :
-    Realizes .exact routerRoundGenProg
-      (WordEncoding.encode (α := RouterEvalParams × ℕ))
-      (WordEncoding.encode (α := ℕ))
-      RouterRoundPre (fun _ _ => 0) :=
-  realizesBounded_routerRoundGen.toRealizes
-
 /-- XOR-hash step `(xL, xR) ↦ (xL ^^^ trinomialPolyHash ... xR, xR)` (the Feistel primitive
 underlying `FeistelPerm.idCompressorPerm`). -/
 def idCompressorGenProg : TrinomialEvalParams × (ℕ × ℕ) → Memory.Prog (ℕ × ℕ)
@@ -617,14 +609,6 @@ theorem realizesBounded_idCompressorGen :
       hxR_deg hfit_deg (z := (⟨xR, Nat.lt_succ_self xR⟩ : Fin (xR + 1))))).2.2.2.1 ▸
       Nat.xor_lt_two_pow hxL ((trinomialPolyHash _ _ _ _ _ _).isLt.trans
         (Nat.pow_lt_pow_right Nat.one_lt_two hvp.sOut_lt_w))
-
-/-- Parameter-free (`¬ReadsWidth`) `Realizes .exact` certificate for `idCompressorGenProg`. -/
-theorem realizes_idCompressorGen :
-    Realizes .exact idCompressorGenProg
-      (WordEncoding.encode (α := TrinomialEvalParams × (ℕ × ℕ)))
-      (WordEncoding.encode (α := ℕ × ℕ))
-      IdCompressorPre (fun _ _ => 0) :=
-  realizesBounded_idCompressorGen.toRealizes
 
 /-! ## Section 3: Two-call composition, pure level agreement, and Word-RAM layout bridges -/
 

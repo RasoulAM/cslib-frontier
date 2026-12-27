@@ -15,7 +15,7 @@ import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Tactic.ENNRealToReal
@@ -195,86 +195,31 @@ private theorem keyOf_encode (hencode : Function.Injective2 encode) (k : Key) (x
   · next h => exact congrArg some (hencode h.choose_spec.choose_spec).1
   · next h => exact absurd ⟨k, x, rfl⟩ h
 
-variable [DecidableEq Key]
-
-/-- The keys named by the `O`-queries so far, after one more query. -/
-private noncomputable def track (encode : Key → X → M) : X ⊕ M → Finset Key → Finset Key
-  | .inl _, S => S
-  | .inr m, S => (keyOf encode m).elim S (insert · S)
-
-private theorem subset_track (q : X ⊕ M) (S : Finset Key) : S ⊆ track encode q S := by
-  cases q with
-  | inl => exact subset_rfl
-  | inr m =>
-    rw [track]
-    cases keyOf encode m <;> simp [Finset.subset_insert]
-
-private theorem card_track_le (q : X ⊕ M) (S : Finset Key) :
-    (track encode q S).card ≤ S.card + Sum.elim (fun _ => 0) (fun _ => 1) q := by
-  cases q with
-  | inl => exact le_rfl
-  | inr m =>
-    rw [track]
-    cases keyOf encode m <;> simp [Finset.card_insert_le]
+/-- The key (if any) named by an `O`-query, emitted as a zero- or one-element event batch. -/
+private noncomputable def emitKey (encode : Key → X → M) : X ⊕ M → List Key
+  | .inl _ => []
+  | .inr m => (keyOf encode m).toList
 
 /-- The challenger of `answers` that also records the keys named by the `O`-queries. -/
-private noncomputable def tracked (encode : Key → X → M) (f : X → T) (O : M → T) (q : X ⊕ M) :
-    StateT (Finset Key) PMF (ROSpec X T M T q) :=
-  fun S => (answers f O q).map (·, track encode q S)
-
-private theorem tracked_apply (f : X → T) (O : M → T) (q : X ⊕ M) (S : Finset Key) :
-    tracked encode f O q S = (answers f O q).map (·, track encode q S) := rfl
-
-/-- Forgetting the recorded keys gives the run against the memoryless challenger. -/
-private theorem runWith_tracked_map_fst (f : X → T) (O : M → T) {α : Type}
-    (A : ProbOracleComp (ROSpec X T M T) α) (S : Finset Key) :
-    (ProbOracleComp.runWith (tracked encode f O) A S).map Prod.fst =
-      OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle (answers f O)) A := by
-  have h := ProbOracleComp.runWith_map_state (tracked encode f O)
-    (fun q => StateT.lift (answers f O q)) (fun _ => ()) (fun q S => by
-      rw [tracked_apply, PMF.map_comp]
-      change _ = (answers f O q).bind (PMF.pure ∘ fun a => (a, ()))
-      rw [PMF.bind_pure_comp]; rfl) A S
-  rw [ProbOracleComp.runWith_lift] at h
-  have h' := congrArg (PMF.map Prod.fst) h
-  rw [PMF.map_comp, PMF.map_comp] at h'
-  exact h'.trans ((PMF.map_id _).trans (OracleComp.evalWith_eq_interpret _ _))
-
-/-- The recorded keys of a run number at most the `O`-queries of the program. -/
-private theorem card_le_of_mem_support_runWith_tracked (f : X → T) (O : M → T) {α : Type}
-    {A : ProbOracleComp (ROSpec X T M T) α} {Q : ℕ}
-    (hQ : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (Sum.elim (fun _ => 0) (fun _ => 1))) A Q)
-    {z : α × Finset Key} (hz : z ∈ (ProbOracleComp.runWith (tracked encode f O) A ∅).support) :
-    z.2.card ≤ Q := by
-  simpa using ProbOracleComp.IsCostBounded.measure_runWith_le hQ (tracked encode f O) Finset.card
-    (fun q S _ S' hres => by
-      obtain ⟨_, -, heq⟩ := (PMF.mem_support_map_iff _ _ _).mp hres
-      exact (Prod.mk.inj heq).2 ▸ card_track_le q S) hz
+private noncomputable abbrev tracked (encode : Key → X → M) (f : X → T) (O : M → T) :
+    (q : X ⊕ M) → StateT (List Key) PMF (ROSpec X T M T q) :=
+  OracleComp.traceHandler (answers f O) (fun q _ => emitKey encode q)
 
 /-- Until an `O`-query names the key, the challenger whose oracle is replaced on the points of
 that key by the table `f` answers as the challenger with an independent oracle. -/
 private theorem identicalUntilBad_tracked (hencode : Function.Injective2 encode) (key : Key)
     (f : X → T) (O : M → T) :
     ProbOracleComp.IdenticalUntilBad (tracked encode f (Function.extend (encode key) f O))
-      (tracked encode f O) (fun S => key ∈ S) := by
-  have hmono {O' q S} (hS : key ∈ S) {x}
-      (hx : x ∈ (tracked encode f O' q S).support) : key ∈ x.2 := by
-    obtain ⟨_, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hx
-    exact subset_track q S hS
-  refine OracleComp.IdenticalUntilBad.probOracleComp ⟨fun q S _ a S' hS' => ?_,
-    fun _ _ => hmono, fun _ _ => hmono⟩
-  cases q with
-  | inl => rfl
-  | inr m =>
-    rw [tracked_apply, tracked_apply]
-    by_cases hm : ∃ x, encode key x = m
-    · obtain ⟨x, rfl⟩ := hm
-      have hne : S' ≠ track encode (.inr (encode key x) : X ⊕ M) S := fun h => hS' <| by
-        rw [h, track, keyOf_encode hencode]
-        exact Finset.mem_insert_self key S
-      simp [answers, PMF.pure_map, PMF.pure_apply, hne]
-    · change (PMF.map _ (PMF.pure (Function.extend (encode key) f O m))) _ = _
-      rw [Function.extend_apply' _ _ _ hm]
+      (tracked encode f O) (fun log => key ∈ log) :=
+  (OracleComp.identicalUntilBad_traceHandler _ _ (fun q _ => emitKey encode q) (key ∈ ·)
+    (fun h hk => h hk) fun q _ hq => by
+      cases q with
+      | inl _ => rfl
+      | inr m =>
+        have hm : ¬ ∃ x, encode key x = m := fun ⟨x, hx⟩ =>
+          hq (by simp [emitKey, ← hx, keyOf_encode hencode])
+        dsimp only [answers, OracleComp.sumHandler]
+        rw [Function.extend_apply' _ _ _ hm]).probOracleComp
 
 end Tracking
 
@@ -284,25 +229,31 @@ variable {encode : Key → X → M} [Fintype Key]
 
 /-- Averaged over the key, a run that does not depend on the key names it with probability at most
 `Q / |Key|`. -/
-private theorem sum_toOuterMeasure_mem_le [DecidableEq Key] (f : X → T) (O : M → T) {α : Type}
+private theorem sum_toOuterMeasure_mem_le (f : X → T) (O : M → T) {α : Type}
     {A : ProbOracleComp (ROSpec X T M T) α} {Q : ℕ}
     (hQ : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) (Sum.elim (fun _ => 0) (fun _ => 1))) A Q)
     (c : ℝ≥0∞) :
     ∑ key : Key, c *
-        (ProbOracleComp.runWith (tracked encode f O) A ∅).toOuterMeasure {z | key ∈ z.2} ≤
+        (ProbOracleComp.runWith (tracked encode f O) A []).toOuterMeasure {z | key ∈ z.2} ≤
       Q * c := by
-  set P := ProbOracleComp.runWith (tracked encode f O) A ∅
+  classical
+  set P := ProbOracleComp.runWith (tracked encode f O) A []
   calc ∑ key : Key, c * P.toOuterMeasure {z | key ∈ z.2}
-      = ∑' z, ∑ key : Key, c * Set.indicator {z : α × Finset Key | key ∈ z.2} P z := by
+      = ∑' z, ∑ key : Key, c * Set.indicator {z : α × List Key | key ∈ z.2} P z := by
         simp_rw [PMF.toOuterMeasure_apply, ← ENNReal.tsum_mul_left]
         exact (Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable).symm
     _ ≤ ∑' z, P z * (Q * c) := tsum_le_tsum fun z => by
-        simp only [Set.indicator_apply, Set.mem_ofPred_eq, mul_ite, mul_zero,
+        simp only [Set.indicator_apply, Set.mem_ofPred_eq, ← List.mem_toFinset, mul_ite, mul_zero,
           Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const, nsmul_eq_mul]
         by_cases hz : P z = 0
         · simp [hz]
-        · have := card_le_of_mem_support_runWith_tracked f O hQ ((PMF.mem_support_iff _ _).mpr hz)
-          calc (z.2.card : ℝ≥0∞) * (c * P z) ≤ Q * (c * P z) := by gcongr
+        · have hlen : z.2.toFinset.card ≤ Q := (List.toFinset_card_le _).trans <| by
+            simpa using ProbOracleComp.length_le_of_mem_support_runWith_traceHandler hQ
+              (answers f O) (fun q _ => emitKey encode q)
+              (fun q _ => by cases q with | inl _ => simp [emitKey] | inr m =>
+                cases h : keyOf encode m <;> simp [emitKey, h])
+              ((PMF.mem_support_iff _ _).mpr hz)
+          calc (z.2.toFinset.card : ℝ≥0∞) * (c * P z) ≤ Q * (c * P z) := by gcongr
             _ = P z * (Q * c) := by ring
     _ = Q * c := by rw [ENNReal.tsum_mul_right, P.tsum_coe, one_mul]
 
@@ -325,7 +276,7 @@ private theorem advantage_bind_extend_le (hencode : Function.Injective2 encode) 
   set G2 : PMF Bool :=
     OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle (answers f O)) A
   set bad : Key → ℝ≥0∞ := fun key =>
-    (ProbOracleComp.runWith (tracked encode f O) A ∅).toOuterMeasure {z | key ∈ z.2}
+    (ProbOracleComp.runWith (tracked encode f O) A []).toOuterMeasure {z | key ∈ z.2}
   set u := uniformOfFintype Key
   have hsum : ∑' key, u key * bad key ≤ Q * (Fintype.card Key : ℝ≥0∞)⁻¹ := by
     rw [tsum_fintype]
@@ -336,8 +287,9 @@ private theorem advantage_bind_extend_le (hencode : Function.Injective2 encode) 
     refine (Game.coe_advantage_bind_le_affine_tsum u G1 _ (b := 0) (c := 1) fun key _ => ?_).trans
       (by simpa only [zero_add, one_mul] using hsum)
     have hub := identicalUntilBad_tracked hencode key f O
-    have hclose := (hub.closeTo_run A ∅).map Prod.fst
-    rw [hub.bad_eq, runWith_tracked_map_fst, runWith_tracked_map_fst] at hclose
+    have hclose := (hub.closeTo_run A []).map Prod.fst
+    rw [hub.bad_eq, ProbOracleComp.runWith_traceHandler_map_fst,
+      ProbOracleComp.runWith_traceHandler_map_fst] at hclose
     simpa only [zero_add, one_mul] using Game.closeTo_iff_coe_advantage_le.mp hclose
   ennreal_to_real at hadv
   simpa only [div_eq_mul_inv] using hadv

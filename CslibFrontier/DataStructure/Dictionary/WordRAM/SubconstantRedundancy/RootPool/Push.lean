@@ -23,12 +23,12 @@ Completes the initialization and push-back side of the shared level-1 root value
   push/pop amortization inequalities (`rootSlabPot_push_no_promote`, `rootSlabPot_push_promote`,
   `rootSlabPot_pop_no_demote`, `rootSlabPot_pop_demote`, `rootSlabPot_le_count`).
 * `O(N_1)` worst-case directory initialization `poolInitDirGenProg` (`cost ≤ 4 * e.numRoots + 8`),
-  certified by `poolInitDir_framedTriple` (`Memory.FramedTriple`) and `realizes_poolInitDirGen`
-  (`Realizes .exact`).
+  certified by `poolInitDir_framedTriple` (`Memory.FramedTriple`) and
+  `realizesBounded_poolInitDirGen` (`RealizesBounded .exact`).
 * Amortized `O(1)` push-back `poolPushBackGenProg` (`cost + 46 * pot' ≤ 46 * pot + 92`, worst-case
   `cost ≤ 46 * e.slabSize + 46`), appending directly when `t_b + 1 < 2 * K` and promoting via
   `promoteRootSlabGenProg` when `t_b + 1 = 2 * K`, certified by `poolPushBack_framedTriple` and
-  `realizes_poolPushBackGen`.
+  `realizesBounded_poolPushBackGen`.
 
 ## Main definitions
 
@@ -46,10 +46,11 @@ Completes the initialization and push-back side of the shared level-1 root value
 * `RootPoolRep.preserveOldSlabs`, `RootPoolRep.preserveSlabs_of_tailOp`: representation
   preservation across old-slab directory and slot updates.
 * `rootPoolPot_update_le`: single-root hysteresis potential lifting to `rootPoolPot`.
-* `poolInitDir_framedTriple`, `realizes_poolInitDirGen`: `Memory.FramedTriple` and `Realizes .exact`
-  certificates for `poolInitDirGenProg`.
-* `poolPushBack_framedTriple`, `realizes_poolPushBackGen`: `Memory.FramedTriple` (including
-  `cost + 46 * pot' ≤ 46 * pot + 92`) and `Realizes .exact` certificates for `poolPushBackGenProg`.
+* `poolInitDir_framedTriple`, `realizesBounded_poolInitDirGen`: `Memory.FramedTriple` and
+  `RealizesBounded .exact` certificates for `poolInitDirGenProg`.
+* `poolPushBack_framedTriple`, `realizesBounded_poolPushBackGen`: `Memory.FramedTriple` (including
+  `cost + 46 * pot' ≤ 46 * pot + 92`) and `RealizesBounded .exact` certificates for
+  `poolPushBackGenProg`.
 
 ## References
 
@@ -141,10 +142,10 @@ private def PoolZeroDirStepPre (w : ℕ) : RootPoolEnv × ℕ → Memory.State �
       e.streamBase + packedWords totalBits 1 w ≤ s.frontier ∧
       idx < 2 + e.numRoots
 
-private theorem realizes_poolZeroDirStepGen :
-    Realizes .exact poolZeroDirStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_poolZeroDirStepGen :
+    RealizesBounded .exact poolZeroDirStepGenProg WordEncoding.encode WordEncoding.encode
       PoolZeroDirStepPre (fun _ _ => 0) := by
-  realize [realizes_writeDirFieldGen]
+  realize [realizesBounded_writeDirFieldGen]
   rcases d with ⟨e, idx⟩
   obtain ⟨totalBits, V, hv, hfr, hidx⟩ := h
   exact ⟨totalBits, V, hv, hfr, by wram_omega, Nat.two_pow_pos e.ptrBits⟩
@@ -217,11 +218,12 @@ theorem poolInitDir_framedTriple {w totalBits V : ℕ} {e : RootPoolEnv} {s : Me
         fun _ ht => (Nat.not_lt_zero _ (hz 1 (by omega) ▸ ht)).elim⟩,
       rootPoolPot_zero e t.mem hq0, hdis⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `poolInitDirGenProg`. -/
-theorem realizes_poolInitDirGen :
-    Realizes .exact poolInitDirGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`poolInitDirGenProg`. -/
+theorem realizesBounded_poolInitDirGen :
+    RealizesBounded .exact poolInitDirGenProg WordEncoding.encode WordEncoding.encode
       PoolInitDirPre (fun _ _ => 0) := by
-  have hlp := realizes_forRangeProg realizes_poolZeroDirStepGen fun ⟨e, idx⟩ s =>
+  have hlp := realizesBounded_forRangeProg realizesBounded_poolZeroDirStepGen fun ⟨e, idx⟩ s =>
     (memoryCost_writeDirFieldGenProg e idx 0 s).symm ▸ Nat.le_add_left 1 3
   realize [hlp]
   · obtain ⟨totalBits, V, hv, _⟩ := h
@@ -623,11 +625,13 @@ theorem poolPushBack_framedTriple {w totalBits V u₁ count_b val : ℕ} {e : Ro
       rootPoolRep_of_tailInsert hrep hu hcnt_eq hval hcap_root hcap_pool hprom htu1 hd1 hp1 hraw1,
       hdis1⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `poolPushBackGenProg`. -/
-theorem realizes_poolPushBackGen :
-    Realizes .exact poolPushBackGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`poolPushBackGenProg`. -/
+theorem realizesBounded_poolPushBackGen :
+    RealizesBounded .exact poolPushBackGenProg WordEncoding.encode WordEncoding.encode
       PoolPushBackPre (fun _ _ => 0) := by
-  realize [realizes_readDirFieldGen, realizes_poolRawTailInsertGen, realizes_promoteRootSlabGen]
+  realize [realizesBounded_readDirFieldGen, realizesBounded_poolRawTailInsertGen,
+    realizesBounded_promoteRootSlabGen]
   all_goals
     rcases d with ⟨e, ⟨u₁, ⟨count_b, val⟩⟩⟩
     obtain ⟨totalBits, V, counts, vals, hv, hfr, hptr, hrep, hu, hcnt_eq, hcap_root,

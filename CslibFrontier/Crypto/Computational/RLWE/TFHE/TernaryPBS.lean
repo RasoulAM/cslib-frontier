@@ -57,10 +57,13 @@ GINX step (background: [GamaIzabacheneNguyenXie2016], [ChillottiGamaGeorgievaIza
   sources.
 * **Sharp hypotheses and boundaries:** `TFHE.phase_lweModSwitch_int_error_le` holds for arbitrary
   integer secrets `s : Fin n → ℤ` (no `IsTernarySecret` hypothesis needed).
-  `ternaryBlindRotate_phase`, `ternaryPBS_phase`, and `ternaryPBS_correct` guard `hq_g` on
-  `n ≠ 0 →` (zero steps at `n = 0`). `ternaryPBS_decode_correct` requires `[NeZero p]`, guards
-  all modulus/key/LUT/input/budget premises on `p ≠ 1 →` (since `ZMod 1` is subsingleton), and
-  derives `NeZero q` from `hbudget`.
+  `ternaryBlindRotate_phase`, `ternaryPBS_phase`, `ternaryPBS_correct`, and
+  `ternaryPBS_decode_correct` guard `hq_g` on `n ≠ 0 →`, and the three `ternaryPBS_*` theorems
+  also guard `hq_ks`, `hksk`, and `he_ksk` on `n ≠ 0 →` (at `n = 0`, `ternaryBlindRotate` runs
+  zero steps so `sampleExtract` has mask `0`, `lweKeySwitch` reads zero digits of `ksk`, and the
+  output noise is `0`). `ternaryPBS_decode_correct` requires `[NeZero p]`, guards all
+  modulus/key/LUT/input/budget premises on `p ≠ 1 →` (since `ZMod 1` is subsingleton), and derives
+  `NeZero q` from `hbudget`.
 * Probabilistic error games, sub-Gaussian tails, and computational security reductions are out of
   scope.
 
@@ -327,19 +330,19 @@ runs `ternaryBlindRotate` on `testPoly f`, extracts coefficient `0`, and materia
   let acc := ternaryBlindRotate b_g bk ct_ms.mask ct_ms.body (testPoly f)
   materializeLWECt (lweKeySwitch b_ks ksk (sampleExtract acc))
 
-/-- Raw phase and noise bound for `ternaryPBS` (no `Odd q` requirement; `hq_g` guarded on
-`n ≠ 0 →`). -/
+/-- Raw phase and noise bound for `ternaryPBS` (no `Odd q` requirement; `hq_g`, `hq_ks`, `hksk`,
+and `he_ksk` guarded on `n ≠ 0 →`). -/
 theorem ternaryPBS_phase {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q]
     (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s : Fin n → ℤ) (hs : IsTernarySecret s)
     (bk : TernaryBootKey d q ℓ n) (eP0 eP1 eN0 eN1 : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : IsTernaryBootKey b_g S s bk eP0 eP1 eN0 eN1)
     (hbd : (∀ k j i, |(eP0 k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(eP1 k j).coeffs i| ≤ B_rgsw) ∧
       (∀ k j i, |(eN0 k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(eN1 k j).coeffs i| ≤ B_rgsw))
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : IsLWEKeySwitchKey b_ks (ternarySecret q s) S.coeffs ksk e_ksk)
-    (he_ksk : ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (hksk : n ≠ 0 → IsLWEKeySwitchKey b_ks (ternarySecret q s) S.coeffs ksk e_ksk)
+    (he_ksk : n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
     (f : ZMod (2 * d) → ZMod q) (hf : IsNegacyclicLUT d q f)
     (ct_in : LWECiphertext n q) (μ_q : ℤ)
     (hct : ct_in.phase (ternarySecret q s) = (μ_q : ZMod q)) :
@@ -352,34 +355,59 @@ theorem ternaryPBS_phase {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q]
   obtain ⟨μ_ms, hms_ph, hms_bd⟩ := phase_lweModSwitch_int_error_le (NeZero.pos q) s ct_in μ_q hct
   set ct_ms := lweModSwitch (2 * d) ct_in
   set acc := ternaryBlindRotate b_g bk ct_ms.mask ct_ms.body (testPoly f)
-  obtain ⟨e_br, hbr_ph, hbr_bd⟩ := ternaryBlindRotate_phase b_g B_rgsw hq_g S s hs bk eP0 eP1
-    eN0 eN1 hbk hbd ct_ms.mask ct_ms.body (testPoly f)
-  refine ⟨μ_ms, e_br.coeffs 0 - lweKSNoise b_ks (sampleExtract acc).mask e_ksk, hms_ph,
-    by simpa only [Nat.cast_mul, Nat.cast_ofNat, ternaryWeight] using hms_bd, ?_, ?_⟩
-  · simp only [ternaryPBS, materializeLWECt_eq]
-    rw [phase_lweKeySwitch b_ks hq_ks (ternarySecret q s) S.coeffs ksk e_ksk hksk,
-      phase_sampleExtract, hbr_ph, Negacyclic.coeffs_add, Pi.add_apply,
-      coeffs_zero_negacyclicMonomial_mul_testPoly f hf, ← LWECiphertext.phase,
-      show ct_ms.phase (ternarySecret (2 * d) s) = (μ_ms : ZMod (2 * d)) from hms_ph,
-      coeffs_mapPoly, Int.coe_castRingHom, Int.cast_sub]
-    ring
-  · have hks_bd := abs_lweKSNoise_le b_ks B_lweks (sampleExtract acc).mask e_ksk he_ksk
-    simp only [ternaryPBSNoiseBound, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat] at hks_bd ⊢
-    linarith [abs_sub (e_br.coeffs 0) (lweKSNoise b_ks (sampleExtract acc).mask e_ksk), hbr_bd 0]
+  by_cases hn : n = 0
+  · subst hn
+    have hacc : acc = ⟨0, negacyclicMonomial (2 * d - (μ_ms : ZMod (2 * d)).val) * testPoly f⟩ := by
+      have hb : ct_ms.body.val = (μ_ms : ZMod (2 * d)).val := by
+        simpa [LWECiphertext.phase, dotProduct] using congrArg ZMod.val hms_ph
+      simp only [acc, ternaryBlindRotate, Fin.foldl_zero, materializeCiphertext_eq, hb]
+    have hdig (b : ℕ) : Radix.digit (2 ^ b_ks) 0 b = 0 := by
+      induction b with
+      | zero => simp [Radix.digit]
+      | succ i ih => simp [Radix.digit, ih]
+    refine ⟨μ_ms, 0, hms_ph,
+      by simpa only [Nat.cast_mul, Nat.cast_ofNat, ternaryWeight] using hms_bd, ?_, by simp⟩
+    simp only [ternaryPBS, materializeLWECt_eq, LWECiphertext.phase, lweKeySwitch_body,
+      dotProduct, Finset.univ_eq_empty, Finset.sum_empty, sub_zero]
+    change (sampleExtract acc).body -
+      ∑ j : Fin d, ∑ r : Fin ℓ_ks,
+        (Radix.digit (2 ^ b_ks) ((sampleExtract acc).mask j).val r.val : ZMod q) *
+          (ksk.entries j r).body = _
+    rw [hacc]
+    simp only [sampleExtract_body, sampleExtract_mask, Negacyclic.coeffs_zero, Pi.zero_apply,
+      neg_zero, Int.cast_zero, add_zero]
+    rw [Finset.sum_eq_zero fun j _ => Finset.sum_eq_zero fun r _ => by
+      split_ifs <;> simp [hdig], sub_zero]
+    exact coeffs_zero_negacyclicMonomial_mul_testPoly f hf _
+  · obtain ⟨e_br, hbr_ph, hbr_bd⟩ := ternaryBlindRotate_phase b_g B_rgsw hq_g S s hs bk eP0 eP1
+      eN0 eN1 hbk hbd ct_ms.mask ct_ms.body (testPoly f)
+    refine ⟨μ_ms, e_br.coeffs 0 - lweKSNoise b_ks (sampleExtract acc).mask e_ksk, hms_ph,
+      by simpa only [Nat.cast_mul, Nat.cast_ofNat, ternaryWeight] using hms_bd, ?_, ?_⟩
+    · simp only [ternaryPBS, materializeLWECt_eq]
+      rw [phase_lweKeySwitch b_ks (hq_ks hn) (ternarySecret q s) S.coeffs ksk e_ksk (hksk hn),
+        phase_sampleExtract, hbr_ph, Negacyclic.coeffs_add, Pi.add_apply,
+        coeffs_zero_negacyclicMonomial_mul_testPoly f hf, ← LWECiphertext.phase,
+        show ct_ms.phase (ternarySecret (2 * d) s) = (μ_ms : ZMod (2 * d)) from hms_ph,
+        coeffs_mapPoly, Int.coe_castRingHom, Int.cast_sub]
+      ring
+    · have hks_bd := abs_lweKSNoise_le b_ks B_lweks (sampleExtract acc).mask e_ksk (he_ksk hn)
+      simp only [ternaryPBSNoiseBound, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat] at hks_bd ⊢
+      linarith [abs_sub (e_br.coeffs 0) (lweKSNoise b_ks (sampleExtract acc).mask e_ksk), hbr_bd 0]
 
 /-- End-to-end correctness of `ternaryPBS` under wrapped mod-`2 * d` input tolerance `tol` and
-flatness radius `tol + (1 + ternaryWeight s) / 2` (no `Odd q` requirement). -/
+flatness radius `tol + (1 + ternaryWeight s) / 2` (no `Odd q` requirement; `hq_g`, `hq_ks`, `hksk`,
+and `he_ksk` guarded on `n ≠ 0 →`). -/
 theorem ternaryPBS_correct {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q]
     (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s : Fin n → ℤ) (hs : IsTernarySecret s)
     (bk : TernaryBootKey d q ℓ n) (eP0 eP1 eN0 eN1 : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : IsTernaryBootKey b_g S s bk eP0 eP1 eN0 eN1)
     (hbd : (∀ k j i, |(eP0 k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(eP1 k j).coeffs i| ≤ B_rgsw) ∧
       (∀ k j i, |(eN0 k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(eN1 k j).coeffs i| ≤ B_rgsw))
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : IsLWEKeySwitchKey b_ks (ternarySecret q s) S.coeffs ksk e_ksk)
-    (he_ksk : ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (hksk : n ≠ 0 → IsLWEKeySwitchKey b_ks (ternarySecret q s) S.coeffs ksk e_ksk)
+    (he_ksk : n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
     (f : ZMod (2 * d) → ZMod q) (hf : IsNegacyclicLUT d q f)
     (ct_in : LWECiphertext n q) (m : ZMod (2 * d)) (μ_q : ℤ) (tol : ℚ)
     (hct : ct_in.phase (ternarySecret q s) = (μ_q : ZMod q))
@@ -400,10 +428,11 @@ theorem ternaryPBS_correct {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q]
   exact ⟨e_out, by rwa [hwrap, hflat δ hδ] at hph, hbound⟩
 
 /-- End-to-end `ZMod.modulusSwitch p` decoding correctness for `ternaryPBS` (no `Odd q`
-requirement; premises guarded on `p ≠ 1 →`, deriving `NeZero q` from `hbudget`). -/
+requirement; premises guarded on `p ≠ 1 →` with `hq_g`, `hq_ks`, `hksk`, and `he_ksk` further
+guarded on `n ≠ 0 →`, deriving `NeZero q` from `hbudget`). -/
 theorem ternaryPBS_decode_correct {d q ℓ ℓ_ks n p : ℕ} [NeZero d] [NeZero p]
     (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s : Fin n → ℤ) (hs : p ≠ 1 → IsTernarySecret s)
     (bk : TernaryBootKey d q ℓ n) (eP0 eP1 eN0 eN1 : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : p ≠ 1 → IsTernaryBootKey b_g S s bk eP0 eP1 eN0 eN1)
@@ -411,8 +440,8 @@ theorem ternaryPBS_decode_correct {d q ℓ ℓ_ks n p : ℕ} [NeZero d] [NeZero 
       (∀ k j i, |(eP0 k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(eP1 k j).coeffs i| ≤ B_rgsw) ∧
       (∀ k j i, |(eN0 k j).coeffs i| ≤ B_rgsw) ∧ (∀ k j i, |(eN1 k j).coeffs i| ≤ B_rgsw))
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : p ≠ 1 → IsLWEKeySwitchKey b_ks (ternarySecret q s) S.coeffs ksk e_ksk)
-    (he_ksk : p ≠ 1 → ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (hksk : p ≠ 1 → n ≠ 0 → IsLWEKeySwitchKey b_ks (ternarySecret q s) S.coeffs ksk e_ksk)
+    (he_ksk : p ≠ 1 → n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
     (f : ZMod (2 * d) → ZMod q) (hf : p ≠ 1 → IsNegacyclicLUT d q f)
     (ct_in : LWECiphertext n q) (m : ZMod (2 * d)) (μ_q : ℤ) (tol : ℚ) (outMsg : ZMod p)
     (hct : p ≠ 1 → ct_in.phase (ternarySecret q s) = (μ_q : ZMod q))
@@ -523,28 +552,27 @@ private example :
     have hd : δ = -2 ∨ δ = -1 ∨ δ = 0 ∨ δ = 1 ∨ δ = 2 := by omega
     rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide
   refine ⟨fun ⟨t, ht⟩ => by omega, by decide,
-    ternaryPBS_decode_correct (p := 4) 2 2 1 1 (fun _ _ => by decide) (fun _ => by decide) S s
+    ternaryPBS_decode_correct (p := 4) 2 2 1 1 (fun _ _ => by decide) (fun _ _ => by decide) S s
       (fun _ => hs) bk _ _ _ _ (fun _ => hbk) (fun _ => ⟨herr, herr, herr, herr⟩) ksk _
-      (fun _ => hksk) (fun _ _ _ => by decide) f (fun _ => hf) ct_in 12 (-16385) (1 / 2) 3
+      (fun _ _ => hksk) (fun _ _ _ _ => by decide) f (fun _ => hf) ct_in 12 (-16385) (1 / 2) 3
       (fun _ => hct) (fun _ => htol) (fun _ => hflat) (fun _ => by decide) (fun _ => by decide)⟩
 
--- Witness W2: boundary cases — `n = 0` with `b_g = ℓ = 0` (`hq_g` unrequired), `p = 1` at `q = 1`
--- with unbounded keys, and binary embedding recovering `TFHE.pbs` and `TFHE.binarySecret`.
-private example (bk₀ : TernaryBootKey 4 16 0 0) (ksk₀ : LWEKeySwitchKey 4 0 16 4)
-    (e_ksk₀ : Fin 4 → Fin 4 → ℤ) (f₀ : ZMod 8 → ZMod 16)
+-- Witness W2: boundary cases — `n = 0` with `b_g = ℓ = b_ks = ℓ_ks = 0` (`hq_g`, `hq_ks`, `hksk`,
+-- and `he_ksk` unrequired), `p = 1` at `q = 1` with unbounded keys, and binary embedding
+-- recovering `TFHE.pbs` and `TFHE.binarySecret`.
+private example (bk₀ : TernaryBootKey 4 16 0 0) (ksk₀ : LWEKeySwitchKey 4 0 16 0)
+    (f₀ : ZMod 8 → ZMod 16)
     (bk_p1 : TernaryBootKey 4 1 0 2) (ksk_p1 : LWEKeySwitchKey 4 2 1 0)
     (f_p1 : ZMod 8 → ZMod 1) (ct_p1 : LWECiphertext 2 1) (s_p1 : Fin 2 → ℤ) (outMsg : ZMod 1)
     (bkPos : Fin 2 → RGSWCiphertext 4 16 4) (ksk₁ : LWEKeySwitchKey 4 2 16 4)
     (ct₁ : LWECiphertext 2 16) (sb : Fin 2 → Bool) :
-    (∀ (S : Negacyclic (ZMod 16) 4) (ct₀ : LWECiphertext 0 16),
+    (Negacyclic (ZMod 16) 4 → ∀ (ct₀ : LWECiphertext 0 16),
       IsNegacyclicLUT 4 16 f₀ →
-      IsLWEKeySwitchKey 2 (ternarySecret 16 Fin.elim0) S.coeffs ksk₀ e_ksk₀ →
-      (∀ j r, |e_ksk₀ j r| ≤ (0 : ℕ)) →
       ∃ (μ_ms e_out : ℤ),
         (lweModSwitch 8 ct₀).phase (ternarySecret 8 Fin.elim0) = (μ_ms : ZMod 8) ∧
-        (ternaryPBS 0 2 bk₀ ksk₀ f₀ ct₀).phase (ternarySecret 16 Fin.elim0) =
+        (ternaryPBS 0 0 bk₀ ksk₀ f₀ ct₀).phase (ternarySecret 16 Fin.elim0) =
           f₀ (μ_ms : ZMod 8) + (e_out : ZMod 16) ∧
-        |e_out| ≤ (ternaryPBSNoiseBound 0 4 0 0 0 2 4 0 : ℕ)) ∧
+        |e_out| ≤ (ternaryPBSNoiseBound 0 4 0 0 0 0 0 0 : ℕ)) ∧
     ZMod.modulusSwitch 1 ((ternaryPBS 0 0 bk_p1 ksk_p1 f_p1 ct_p1).phase (ternarySecret 1 s_p1)) =
       outMsg ∧
     ternaryPBS 2 2 ⟨bkPos, fun _ => ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩⟩ ksk₁ f₀ ct₁ =
@@ -559,12 +587,13 @@ private example (bk₀ : TernaryBootKey 4 16 0 0) (ksk₀ : LWEKeySwitchKey 4 0 
       (fun h => (h rfl).elim) (fun h => (h rfl).elim),
     ternaryPBS_of_binary_eq 2 2 bkPos ksk₁ f₀ ct₁,
     ternarySecret_of_binary 16 sb⟩
-  intro S ct₀ hf₀ hksk₀ he₀
-  obtain ⟨μ_ms, e_out, hms, _, hph, hbd⟩ := ternaryPBS_phase 0 2 0 0 (fun h => (h rfl).elim)
-    (by decide) S Fin.elim0 (fun i => i.elim0) bk₀ (fun i => i.elim0) (fun i => i.elim0)
+  intro S ct₀ hf₀
+  obtain ⟨μ_ms, e_out, hms, _, hph, hbd⟩ := ternaryPBS_phase 0 0 0 0 (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) S Fin.elim0 (fun i => i.elim0) bk₀ (fun i => i.elim0) (fun i => i.elim0)
     (fun i => i.elim0) (fun i => i.elim0) ⟨fun i => i.elim0, fun i => i.elim0⟩
     ⟨fun i => i.elim0, fun i => i.elim0, fun i => i.elim0, fun i => i.elim0⟩
-    ksk₀ e_ksk₀ hksk₀ he₀ f₀ hf₀ ct₀ (ct₀.phase (ternarySecret 16 Fin.elim0)).val (by simp)
+    ksk₀ (fun _ r => r.elim0) (fun h => (h rfl).elim) (fun h => (h rfl).elim) f₀ hf₀
+    ct₀ (ct₀.phase (ternarySecret 16 Fin.elim0)).val (by simp)
   exact ⟨μ_ms, e_out, hms, hph, hbd⟩
 
 end Cslib.Crypto.RLWE.TFHE

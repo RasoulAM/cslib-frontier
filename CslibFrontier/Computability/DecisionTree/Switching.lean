@@ -182,6 +182,28 @@ private theorem firstTerm_assign_satisfying (hF : ∀ t ∈ F, (t.map Prod.fst).
       | some c =>
         exact not_falsifiedBy_of_firstTerm_eq_some ht ⟨l, hl, (h _ _ hρl ▸ hθ) ▸ hρl⟩
 
+/-- If the first unfalsified term is satisfiable, there is a unique way to fix
+any one of its free variables while keeping it first. Repeated literals are allowed. -/
+theorem existsUnique_firstTerm_update (ht : F.firstTerm ρ = some t)
+    (hs : ∃ x, t.eval x = true) {i : ι} (hi : i ∈ t.freeVars ρ) :
+    ∃! b : Bool, F.firstTerm (Function.update ρ i (some b)) = some t := by
+  obtain ⟨x, hx⟩ := hs
+  obtain ⟨b, hb, hfree⟩ := Term.mem_freeVars.mp hi
+  have hl := (Term.eval_eq_true_iff x t).mp hx
+  have hxi : x i = b := hl _ hb
+  refine ⟨b, ?_, fun c hc => ?_⟩
+  · refine firstTerm_eq_of_extends ht (fun j c hj => ?_) ?_
+    · have hji : j ≠ i := by rintro rfl; simp [hfree] at hj
+      rwa [Function.update_of_ne hji]
+    · rintro ⟨l, hmem, he⟩
+      by_cases hli : l.1 = i
+      · have hsign : l.2 = b := (hl l hmem).symm.trans (hli ▸ hxi)
+        simp [hli, hsign] at he
+      · rw [Function.update_of_ne hli] at he
+        exact not_falsifiedBy_of_firstTerm_eq_some ht ⟨l, hmem, he⟩
+  · by_contra hne
+    exact not_falsifiedBy_of_firstTerm_eq_some hc ⟨(i, b), hb, by simp [Bool.eq_not_of_ne hne]⟩
+
 variable (F)
 
 /-- Replay the canonical path from the code: `cur` is the term of the current stage, if the stage

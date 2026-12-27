@@ -87,9 +87,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.abs_softmaxApprox_sub_softmax_le`: analytic error bound for
   `softmaxApprox` against `Cslib.ForMathlib.softmax`.
-* `Cslib.Crypto.RLWE.CKKS.ckksSoftmax_phase_and_error_le`,
-  `Cslib.Crypto.RLWE.CKKS.decrypt_ckksSoftmax_error_le`: phase, canonical-embedding, and decryption
-  error bounds for `ckksSoftmax` against `Cslib.ForMathlib.softmax x j`.
+* `Cslib.Crypto.RLWE.CKKS.ckksSoftmax_exp_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.ckksSoftmax_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.decrypt_ckksSoftmax_error_le`: shift-and-exp stage, phase,
+  canonical-embedding, and decryption error bounds for `ckksSoftmax` against
+  `Cslib.ForMathlib.softmax x j`.
 
 ## References
 
@@ -201,36 +203,37 @@ noncomputable def ckksSoftmax {m : ℕ} (P : LeveledParams m)
   let ct_s := totalSumsCt P.b (P.ksLen ℓ_sum) rotKeys ct_e
   ckksDiv P rlk r_inv ℓ (ckksDropLevels P r_inv (ℓ + 1) ct_e) ct_s
 
-private theorem ckksSoftmax_exp_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledParams m)
+/-- Phase identity and canonical-embedding error bound for the shift-and-exponentiate stage
+`ckksExp P rlk r_exp ℓ_out (ct_x - ckksScalar P (ℓ_out + r_exp + 1) c)`. -/
+theorem ckksSoftmax_exp_phase_and_error_le {m r_exp ℓ_out : ℕ} (P : LeveledParams m)
     {s_key : Negacyclic ℤ (2 ^ m)}
     {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
-    (hrlk : P.ValidRelinKeys s_key rlk) (c : ℝ)
-    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r_inv + r_exp + 1)))
+    (hs : r_exp = 0 → ∀ i, |s_key.coeffs i| ≤ P.secretBound)
+    (hrlk : r_exp ≠ 0 → P.ValidRelinKeys s_key rlk) (c : ℝ)
+    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ_out + r_exp + 1)))
     (v_x : Negacyclic ℤ (2 ^ m)) (x : Fin (2 ^ m / 2) → ℝ) {B E_in : ℝ}
     (hx : ∀ i, |x i - c| ≤ B)
-    (hph : ct_x.phase (castPoly (q := P.q (ℓ + 1 + r_inv + r_exp + 1)) s_key) =
-      castPoly (q := P.q (ℓ + 1 + r_inv + r_exp + 1)) v_x)
+    (hph : ct_x.phase (castPoly (q := P.q (ℓ_out + r_exp + 1)) s_key) =
+      castPoly (q := P.q (ℓ_out + r_exp + 1)) v_x)
     (hE_in : ∀ i, ‖embedInt (pow_ne_zero m two_ne_zero) v_x i -
-      (P.Δ (ℓ + 1 + r_inv + r_exp + 1) : ℂ) * (x i : ℂ)‖ ≤ E_in) :
-    let ℓ_sum := ℓ + 1 + r_inv
-    let ct_e := ckksExp P rlk r_exp ℓ_sum (ct_x - ckksScalar P (ℓ_sum + r_exp + 1) c)
+      (P.Δ (ℓ_out + r_exp + 1) : ℂ) * (x i : ℂ)‖ ≤ E_in) :
+    let ct_e := ckksExp P rlk r_exp ℓ_out (ct_x - ckksScalar P (ℓ_out + r_exp + 1) c)
     ∃ v_e : Negacyclic ℤ (2 ^ m),
-      ct_e.phase (castPoly (q := P.q ℓ_sum) s_key) = castPoly (q := P.q ℓ_sum) v_e ∧
+      ct_e.phase (castPoly (q := P.q ℓ_out) s_key) = castPoly (q := P.q ℓ_out) v_e ∧
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v_e j -
-        (P.Δ ℓ_sum : ℂ) * (expApprox r_exp (x j - c) : ℂ)‖ ≤
-        ckksExpErr P r_exp ℓ_sum B (E_in + 1 / 2) := by
-  let ℓ_sum := ℓ + 1 + r_inv
-  obtain ⟨v_c, hph_c, hE_c⟩ := ckksScalar_phase_and_error_le P (ℓ := ℓ_sum + r_exp + 1) s_key c
-  have hph_sh : (ct_x - ckksScalar P (ℓ_sum + r_exp + 1) c).phase
-      (castPoly (q := P.q (ℓ_sum + r_exp + 1)) s_key) =
-      castPoly (q := P.q (ℓ_sum + r_exp + 1)) (v_x - v_c) := by
+        (P.Δ ℓ_out : ℂ) * (expApprox r_exp (x j - c) : ℂ)‖ ≤
+        ckksExpErr P r_exp ℓ_out B (E_in + 1 / 2) := by
+  obtain ⟨v_c, hph_c, hE_c⟩ := ckksScalar_phase_and_error_le P (ℓ := ℓ_out + r_exp + 1) s_key c
+  have hph_sh : (ct_x - ckksScalar P (ℓ_out + r_exp + 1) c).phase
+      (castPoly (q := P.q (ℓ_out + r_exp + 1)) s_key) =
+      castPoly (q := P.q (ℓ_out + r_exp + 1)) (v_x - v_c) := by
     rw [Ciphertext.phase_sub, hph, hph_c, map_sub]
   have hE_sh j : ‖embedInt (pow_ne_zero m two_ne_zero) (v_x - v_c) j -
-      (P.Δ (ℓ_sum + r_exp + 1) : ℂ) * ((x j - c : ℝ) : ℂ)‖ ≤ E_in + 1 / 2 := by
+      (P.Δ (ℓ_out + r_exp + 1) : ℂ) * ((x j - c : ℝ) : ℂ)‖ ≤ E_in + 1 / 2 := by
     rw [map_sub, Pi.sub_apply, Complex.ofReal_sub, mul_sub, sub_sub_sub_comm]
     exact (norm_sub_le _ _).trans (add_le_add (hE_in j) (hE_c j))
-  exact ckksExp_phase_and_error_le P s_key rlk r_exp ℓ_sum (fun _ => hrlk.secret_le)
-    (fun _ => hrlk) _ (v_x - v_c) (fun i => x i - c) hph_sh hx hE_sh
+  exact ckksExp_phase_and_error_le P s_key rlk r_exp ℓ_out hs hrlk _ (v_x - v_c)
+    (fun i => x i - c) hph_sh hx hE_sh
 
 /-- Phase identity and canonical-embedding `ℓ_∞` error bound for `ckksSoftmax` against
 `softmaxApprox r_exp r_inv (fun i => x i - c) j`. Holds for all `m : ℕ`; rotation-key hypotheses
@@ -263,7 +266,8 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
         ckksSoftmaxErr P r_exp r_inv ℓ B M_y E_in := by
   let ℓ_sum := ℓ + 1 + r_inv
   let ct_e := ckksExp P rlk r_exp ℓ_sum (ct_x - ckksScalar P (ℓ_sum + r_exp + 1) c)
-  obtain ⟨v_e, hph_e, hE_e⟩ := ckksSoftmax_exp_phase_and_error_le P hrlk c ct_x v_x x hx hph hE_in
+  obtain ⟨v_e, hph_e, hE_e⟩ := ckksSoftmax_exp_phase_and_error_le (ℓ_out := ℓ_sum) P
+    (fun _ => hrlk.secret_le) (fun _ => hrlk) c ct_x v_x x hx hph hE_in
   have hM_e j : |expApprox r_exp (x j - c)| ≤ Real.exp B := abs_expApprox_le_exp_of_abs_le (hx j)
   obtain ⟨v_a, hph_a, hE_a⟩ := ckksDropLevels_phase_and_error_le P r_inv (ℓ + 1)
     (fun _ => hrlk.secret_le) ct_e v_e (fun j => expApprox r_exp (x j - c))
@@ -271,14 +275,17 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
   have hM_aC j : ‖(expApprox r_exp (x j - c) : ℂ)‖ ≤ Real.exp B := by
     simpa only [Complex.norm_real, Real.norm_eq_abs] using hM_e j
   by_cases hr : r_inv = 0
-  · obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le P hrlk
-      (ckksDropLevels P r_inv (ℓ + 1) ct_e) _ v_a 0
+  · obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le
+      (M_y := M_y)
+      (E_b := ckksTotalSumsErr m (m - 1) P.b (P.ksLen ℓ_sum) P.kskBound
+        (ckksExpErr P r_exp ℓ_sum B (E_in + 1 / 2)))
+      P hrlk (ckksDropLevels P r_inv (ℓ + 1) ct_e) _ v_a 0
       (fun j => (expApprox r_exp (x j - c) : ℂ))
       (fun _ => ((∑ i : Fin (2 ^ m / 2), expApprox r_exp (x i - c) : ℝ) : ℂ))
       hM_aC (fun h => absurd hr h) hph_a (fun h => absurd hr h) hE_a (fun h => absurd hr h)
     exact ⟨v', hph', fun j => by
       simpa only [softmaxApprox, ckksSoftmaxErr, Complex.ofReal_mul, hr, invApprox_zero,
-        Complex.ofReal_one] using hE' j⟩
+        Complex.ofReal_one, ℓ_sum] using hE' j⟩
   · by_cases hm0 : m = 0
     · subst hm0
       have hph_s : (totalSumsCt P.b (P.ksLen ℓ_sum) rotKeys ct_e).phase (castPoly s_key) =

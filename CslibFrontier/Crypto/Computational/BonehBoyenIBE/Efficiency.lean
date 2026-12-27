@@ -118,7 +118,7 @@ private theorem computableInPolyTime_bb1SKWord (P : PairingGroupFamily) :
 
 /-- Challenge admissibility `bb1Valid` is computable in polynomial time whenever `isElemT` is
 computable in polynomial time. -/
-theorem computableInPolyTime_bb1Valid (P : PairingGroupFamily)
+theorem computableInPolyTime_bb1Valid (P : BiDecodablePairingGroupFamily)
     (decDesc : PartialDecoder P.G₀.encDesc) {isElemT : P.G₀.Desc × List Bool → Bool}
     (hT : ComputableInPolyTime isElemT (encProd P.G₀.encDesc encBits) encBool) :
     ComputableInPolyTime
@@ -126,7 +126,7 @@ theorem computableInPolyTime_bb1Valid (P : PairingGroupFamily)
         bb1Valid P decDesc isElemT p.1 p.2.1 p.2.2.1 p.2.2.2)
       (encProd encUnary (encProd encBits
         (encProd (encProd encBits encBits) (encProd encBits encBits)))) encBool := by
-  have _ := (decBB1MPK P decDesc).computable
+  have _ := (decBB1MPK P.toPairingGroupFamily decDesc).computable
   realize_ppt [bb1Valid]
 
 /-- Setup of `bb1WordIBE` is uniform strict PPT whenever the group generator `gen` is uniform

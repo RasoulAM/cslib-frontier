@@ -11,9 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.CellProbe.OfWordRAM
 public import CslibFrontier.DataStructure.CellProbe.Randomized.ObliviousSequence
 public import CslibFrontier.DataStructure.WordRAM.Randomized.ObliviousSequence
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Expect
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.SuppCases
@@ -249,14 +247,10 @@ private theorem toCellProbeLayout_step_exec (C : WordRAM.StateTransitionImpl P D
     rw [hregs_prep]
     exact C.encode_matches o (L.unpack (fun _ => 0) m).regs
   obtain ⟨y, s', a, n, he, hdstep, hdec, hr_y, _, hamort⟩ := C.step_exec o hr_op hv harg_match
-  have hhalt :
-      step w (P.code.program P.output) ⟨0 + P.code.size, y⟩ = .halt (y.regs P.output) :=
-    step_halt (by simp [Code.program])
   obtain ⟨hrun_sim, hpr_sim⟩ :=
     simProgDetAuto_spec L (P.code.program P.output) (C.encode o)
       (fun _ regs => C.decode o regs) (default : D.Result o) hm_val harg_fit
-      (he.runs (pc := 0) (p := P.code.program P.output) (Program.Contains.self _).append_left)
-      hhalt
+      (he.runs_program P.output) (P.code.step_program_size P.output y)
   rw [hdec, Option.getD_some] at hrun_sim
   obtain ⟨hr_pack, hpot_pack⟩ := C.rep_potential_unpack_pack_zero L hr_y
   dsimp only
@@ -335,8 +329,8 @@ theorem simInit_spec (C : WordRAM.StateTransitionImpl P D w base params s₀)
     simProgInitDet_spec (standardLayout P.input base C.space w)
       (P.initFresh.program P.output) d₀.regs
       (standardLayout_validMem P.input base C.space w _) hd₀.1
-      (he.runs (pc := 0) (p := P.initFresh.program P.output) (Program.Contains.self _).append_left)
-      (step_halt (i := P.output) (by simp [Code.program])) (Nat.succ_le_succ hn_le)
+      (he.runs_program P.output) (P.initFresh.step_program_size P.output _)
+      (Nat.succ_le_succ hn_le)
   refine ⟨hrun, hpr.trans ?_⟩
   rw [standardLayout_spillProbes, ← persistentRegCount_eq_persCount]
   exact Nat.add_le_add_right hn_le _

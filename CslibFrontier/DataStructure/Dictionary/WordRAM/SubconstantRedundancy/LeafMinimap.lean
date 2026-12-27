@@ -27,7 +27,7 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024]; [Pat
 (`MinimapEnv`, `MinimapTablesRep`, `LeafMinimapRep`, `LeafCtxValid`) and compiles header lookup
 (`minimapLookupHeaderGenProg`), full query (`minimapQueryGenProg`), and in-place overwrite
 (`minimapOverwriteGenProg`) into parameter-free (`¬ReadsWidth`) `Memory.Prog` subroutines certified
-via `Memory.FramedTriple`, `RealizesBounded .exact`, and `Realizes .exact`. Atomic key replacement
+via `Memory.FramedTriple` and `RealizesBounded .exact`. Atomic key replacement
 with relocation (`Minimap.replace`) is realized in `LeafMinimapReplace`; the full dynamic dictionary
 tree remains open under `#5349`.
 
@@ -49,11 +49,10 @@ infrastructure over `Minimap`.
 * `MinimapTablesRep.congr`, `LeafMinimapRep.congr`: frame congruence for shared lookup tables and
   leaves.
 * `minimapLookupHeader_framedTriple` (`≤ 6`), `realizesBounded_minimapLookupHeaderGen`,
-  `minimapQuery_framedTriple` (`≤ 12`),
-  `realizesBounded_minimapQueryGen`, `realizes_minimapQueryGen`,
+  `minimapQuery_framedTriple` (`≤ 12`), `realizesBounded_minimapQueryGen`,
   `minimapOverwrite_framedTriple` (`≤ 22`), `minimapOverwrite_framedTriple_of_notMem` (`≤ 8`),
-  `realizesBounded_minimapOverwriteGen`, `realizes_minimapOverwriteGen`: framed specifications and
-  uniform `RealizesBounded .exact` and `Realizes .exact` certificates.
+  `realizesBounded_minimapOverwriteGen`: framed specifications and uniform
+  `RealizesBounded .exact` certificates.
 
 ## References
 
@@ -687,12 +686,6 @@ theorem realizesBounded_minimapQueryGen :
        | (simp only [clientState_readLeafSlotGenProg, clientResult_readLeafSlotGenProg, hctx.env_w]
           exact (minimap_unpack_slot hctx hmuLo hmuHi hopt hu_act).2.1))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `minimapQueryGenProg`. -/
-theorem realizes_minimapQueryGen :
-    Realizes .exact minimapQueryGenProg WordEncoding.encode WordEncoding.encode
-      MinimapQueryPre (fun _ _ => 0) :=
-  realizesBounded_minimapQueryGen.toRealizes
-
 private theorem minimap_overwrite_eq_mk {U' n' X : ℕ} (scheme : DynamicMatching.Scheme U' n')
     {enc : Minimap.FixedEncoded U' n' X} (hwf : Minimap.WellFormed le_rfl scheme enc)
     {u : Fin U'}
@@ -916,12 +909,6 @@ theorem realizesBounded_minimapOverwriteGen :
           | exact hle.trans_lt (enc.header.isLt.trans_le (hctx.tables_rep.hdrUniv_le_pow.trans h2w))
           | exact hlt.trans_le h2w
           | exact (Nat.le_add_left _ _).trans_lt (hlt.trans_le h2w)))
-
-/-- Uniform parameter-free `Realizes .exact` certificate for `minimapOverwriteGenProg`. -/
-theorem realizes_minimapOverwriteGen :
-    Realizes .exact minimapOverwriteGenProg WordEncoding.encode WordEncoding.encode
-      MinimapOverwritePre (fun _ _ => 0) :=
-  realizesBounded_minimapOverwriteGen.toRealizes
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimap
 

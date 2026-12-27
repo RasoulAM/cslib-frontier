@@ -7,7 +7,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.TaskOutputDigits
-public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Program.DescentStep
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Program.RowCall
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.WithCallsDigits.PrimSet
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.WithCallsDigits.Term
@@ -37,7 +36,7 @@ public section
 
 namespace Cslib.LogSpaceDerandomization.HierarchyParams.H4RankEnvironment
 
-open Cslib.SignedDigitStream PositionDescent
+open Cslib.SignedDigitStream
 open Turing.CounterProgram Turing.CounterProgram.WithCalls Turing.CounterProgram.WithCalls.Digits
 
 /-- The procedures and registers of the selection of the row output. -/

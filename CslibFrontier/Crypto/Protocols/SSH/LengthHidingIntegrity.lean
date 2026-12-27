@@ -18,6 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Oracle.CodecState
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
@@ -438,32 +439,21 @@ private theorem runWith_win_le_of_coupled_or_dead {Q S₁ S₂ α : Type} {spec 
     (prog : ProbOracleComp spec α) (s₁ : S₁) (s₂ : S₂) (hc : C s₁ s₂) :
     ((ProbOracleComp.runWith o₁ prog s₁).map fun x => win₁ x.1 x.2) true ≤
       ((ProbOracleComp.runWith o₂ prog s₂).map fun x => win₂ x.1 x.2) true := by
-  classical
-  have hzero (p : ProbOracleComp spec α) (s : S₁) (hd : dead s) :
-      ((ProbOracleComp.runWith o₁ p s).map fun x => win₁ x.1 x.2) true = 0 := by
-    have hp : (ProbOracleComp.runWith o₁ p s).map (fun x => win₁ x.1 x.2) = PMF.pure false :=
-      Probability.PMF.map_eq_pure_iff.mpr fun (a, t) hmem =>
-        hdead_win a t (ProbOracleComp.runWith_invariant o₁ dead hdead_step p s hd a t hmem)
-    simp [hp]
-  induction prog using ProbOracleComp.induction generalizing s₁ s₂ with
-  | pure a =>
-    simp only [ProbOracleComp.runWith_pure, PMF.pure_map]
-    by_cases hw : win₁ a s₁ = true
-    · rw [hw, hwin a s₁ s₂ hc hw]
-    · simp [Bool.eq_false_iff.mpr hw]
-  | sample_bind m next ih =>
-    simp only [ProbOracleComp.runWith_sample_bind, PMF.map_bind]
-    exact Probability.PMF.bind_apply_mono_on_support _ true fun i _ => ih i s₁ s₂ hc
-  | query_bind q next ih =>
-    by_cases hd : dead s₁
-    · rw [hzero _ s₁ hd]
-      exact bot_le
-    · rcases hstep q s₁ s₂ hd hc with ⟨a, s₁', hL, hd'⟩ | ⟨a, s₁', s₂', hL, hR, hc'⟩
-      · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hL, PMF.pure_bind]
-        rw [hzero _ s₁' hd']
-        exact bot_le
-      · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hL, hR, PMF.pure_bind]
-        exact ih a s₁' s₂' hc'
+  refine Game.PRHL.rhl_map_true_le
+    (Game.PRHL.rhl_runWith_until (fun s₁ s₂ => ¬ dead s₁ ∧ C s₁ s₂) (fun s₁ _ => dead s₁)
+      (fun q s₁ s₂ ⟨hd, hc⟩ => ?_)
+      (fun q s₁ _ hd z hz => hdead_step q s₁ hd z.1 z.2 hz)
+      (fun _ _ _ hd _ _ => hd) prog
+      ((em (dead s₁)).symm.imp (⟨·, hc⟩) id)) ?_
+  · rcases hstep q s₁ s₂ hd hc with ⟨a, s₁', hL, hd'⟩ | ⟨a, s₁', s₂', hL, hR, hc'⟩
+    · rw [hL]
+      exact Game.PRHL.rhl_prod fun _ h₁ _ _ =>
+        Or.inr ((PMF.mem_support_pure_iff _ _).mp h₁ ▸ hd')
+    · rw [hL, hR]
+      exact Game.PRHL.rhl_pure ((em (dead s₁')).symm.imp (fun hnd => ⟨rfl, hnd, hc'⟩) id)
+  · rintro ⟨a₁, t₁⟩ ⟨a₂, t₂⟩ (⟨rfl, _, hc'⟩ | hd) hw
+    · exact hwin a₁ t₁ t₂ hc' hw
+    · exact absurd ((hdead_win a₁ t₁ hd).symm.trans hw) Bool.false_ne_true
 
 private theorem lhEnc_reply_eq {lenBits : ℕ} {hdrPRF : List Bool → List Bool → List Bool}
     {mainAEAD : NonceCipher (List Bool) (List Bool) (List Bool) (List Bool) (List Bool)}

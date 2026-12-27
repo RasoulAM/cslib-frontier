@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.SymbolicDynamics.Entropy
 
 import CslibFrontier.Foundations.Data.Nat.Choose
+import CslibFrontier.Foundations.Semantics.LTS.Temporal
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -196,34 +197,22 @@ theorem markovShift_isSFT [Finite V] (T : V → V → Prop) : (markovShift T).Is
 theorem periodicSeq_mem_markovShift {T : V → V → Prop} {w : List V} (hw : IsClosedWalk T w) :
     periodicSeq w hw.choose ∈ markovShift T := by
   rcases hw with ⟨hpos, hwalk, hclose⟩
+  have hwa := isWalk_append_iff.mpr ⟨hwalk, isWalk_singleton T w[0], fun _ _ => hclose⟩
+  have hex : (LTS.mk fun x (_ : V) y => T x y).Execution w[0] w w[0] (w ++ [w[0]]) :=
+    .mk (by simp) (by simp [List.getElem_append_left hpos]) (by simp) fun k hk =>
+      hwa k (by simp [hk])
+  have hcyc := LTS.OmegaExecution.cycle (List.ne_nil_of_length_pos hpos) hex
   intro i
   have hlen : (0 : ℤ) < w.length := Int.natCast_pos.mpr hpos
-  let r : ℤ := i % (w.length : ℤ)
-  have hr0 : 0 ≤ r := Int.emod_nonneg i (ne_of_gt hlen)
-  have hrlt : r < w.length := Int.emod_lt_of_pos i hlen
-  have hi : periodicSeq w hpos i = w[r.toNat]'(by omega) := rfl
-  rw [hi]
-  by_cases hlast : r.toNat + 1 < w.length
-  · have hmod : (i + 1) % (w.length : ℤ) = r + 1 := by
-      have hdiv := Int.mul_ediv_add_emod i (w.length : ℤ)
-      have h1 : i + 1 = (w.length : ℤ) * (i / (w.length : ℤ)) + (r + 1) := by dsimp [r]; linarith
-      rw [h1, Int.mul_add_emod_self_left, Int.emod_eq_of_lt (by omega) (by omega)]
-    have hi1 : periodicSeq w hpos (i + 1) = w[r.toNat + 1]'hlast := by
-      simp only [periodicSeq, hmod]
-      congr 1; omega
-    rw [hi1]
-    exact hwalk r.toNat hlast
-  · have hreq : r.toNat = w.length - 1 := by omega
-    have hrval : r = (w.length : ℤ) - 1 := by omega
-    have hmod : (i + 1) % (w.length : ℤ) = 0 := by
-      have hdiv := Int.mul_ediv_add_emod i (w.length : ℤ)
-      have h1 : i + 1 = (w.length : ℤ) * (i / (w.length : ℤ) + 1) := by linarith
-      rw [h1, Int.mul_emod_right]
-    have hi1 : periodicSeq w hpos (i + 1) = w[0]'hpos := by
-      simp only [periodicSeq, hmod]
-      rfl
-    rw [hi1]
-    simpa [hreq] using hclose
+  have hr0 : 0 ≤ i % w.length := Int.emod_nonneg i hlen.ne'
+  have hmod0 : (i % w.length).toNat % w.length = (i % w.length).toNat :=
+    Nat.mod_eq_of_lt ((Int.toNat_lt hr0).mpr (Int.emod_lt_of_pos i hlen))
+  have hmod1 : ((i % w.length).toNat + 1) % w.length = ((i + 1) % w.length).toNat := by
+    apply Int.natCast_inj.mp
+    rw [Int.natCast_emod, Int.natCast_add, Int.natCast_one, Int.toNat_of_nonneg hr0,
+      Int.toNat_of_nonneg (Int.emod_nonneg (i + 1) hlen.ne'), Int.emod_add_emod]
+  simpa only [periodicSeq, ωSequence.get_cycle, List.dropLast_concat, hmod0, hmod1] using
+    hcyc (i % w.length).toNat
 
 /-- A transition relation `T` is essential if every vertex occurs in some bi-infinite sequence of
 `markovShift T`. -/

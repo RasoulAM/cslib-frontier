@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SeedSampleCheck
-import CslibFrontier.Tactic.RealizeRand
 import CslibFrontier.Tactic.StrideOmega
 
 /-!
@@ -22,10 +21,10 @@ realize the non-root (`1 ≤ ℓ ≤ depth`) Las Vegas node-seed rejection sampl
 
 * `NodeSeedTrialInput`, `encNodeSeedTrialInput`: `62`-word trial input record combining
   `NodeSeedCheckEnv` with `SampleBitEnv` and `(seedBitOff, seedBits)`.
-* `exists_sampleNodeSeed_code`: parameter-free (`¬ReadsWidth`) `Code .standard` emitter returning
-  a uniformly distributed good node seed from `goodNodeSeeds P (j + 1) S_prim` in expected time
-  `O(nodeHashSeedBits (j + 1) + checkNodeSeedCost P (j + 1) n_clmul env)` for every
-  `1 ≤ j + 1 ≤ depth`, assuming `P.ConcentrationReady` (proved for `canonicalSchedule`) and the
+* `exists_sampleNodeSeed_code`: parameter-free (`¬ReadsWidth`), frontier-bounded `Code .exact`
+  emitter returning a uniformly distributed good node seed from `goodNodeSeeds P (j + 1) S_prim` in
+  expected time `O(nodeHashSeedBits (j + 1) + checkNodeSeedCost P (j + 1) n_clmul env)` for every
+  `1 ≤ j + 1 ≤ depth`, assuming at least half of `P.NodeSeed (j + 1)` is good and the
   stated layout and readiness premises.
 
 ## Main definitions
@@ -35,8 +34,8 @@ realize the non-root (`1 ≤ ℓ ≤ depth`) Las Vegas node-seed rejection sampl
 
 ## Main results
 
-* `exists_sampleNodeSeed_code`: width-free (`¬ReadsWidth`) `Code .standard` Las Vegas rejection
-  sampler returning a uniformly distributed good node seed for `1 ≤ j + 1 ≤ depth`.
+* `exists_sampleNodeSeed_code`: width-free (`¬ReadsWidth`), frontier-bounded `Code .exact` Las
+  Vegas rejection sampler returning a uniformly distributed good node seed for `1 ≤ j + 1 ≤ depth`.
 
 ## References
 
@@ -62,7 +61,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.TrinomialEvalP
 open Cslib.Probability Finset
 open scoped ENNReal
 
-/-! ## Section 1: Trial Input, Internal Trial Budget, and `RealizesRand` Certificate -/
+/-! ## Section 1: Trial Input, Internal Trial Budget, and `RealizesRandBounded` Certificate -/
 
 private def nodeSeedTrialBudget (env : NodeSeedCheckEnv) : ℕ :=
   env.rs.len * (trinomialEvalCost env.tp.halfLimbs env.tp.kDeg + 114) + 4 * env.rs.cntWords +
@@ -124,21 +123,16 @@ private def TrialNodeSeedPre (w : ℕ) : NodeSeedTrialInput → Memory.State →
       CheckNodeSeedPre w d.env s' ∧
       memoryCost (checkNodeSeedGenProg d.env) s' ≤ nodeSeedTrialBudget d.env
 
-private theorem realizesRand_trialNodeSeed :
-    RealizesRand .exact trialNodeSeedGenProg
+private theorem realizesRandBounded_trialNodeSeed :
+    RealizesRandBounded .exact trialNodeSeedGenProg
       (WordEncoding.encode (α := NodeSeedTrialInput))
       (WordEncoding.encode (α := ℕ))
       TrialNodeSeedPre
       (fun d _ => d.seedBits * 7 + nodeSeedTrialBudget d.env + 1)
-      (fun d _ => d.seedBits) := by
-  have hs := realizesRand_sampleBitsLoopGen
-  have hc := realizes_checkNodeSeed.toRand
-  realize
-  all_goals (
-    first
-      | exact (fun a s' hsup => (h.2 a s' hsup).1)
-      | exact Nat.le_trans (Nat.add_le_add_left
-          (pathMax_le_iff (w := w).mpr fun a s' hsup => (h.2 a s' hsup).2) _) (Nat.le_succ _))
+      (fun d _ => d.seedBits) :=
+  realizesRandBounded_sampleBits_then_check (k := 57) encNodeSeedTrialInput encNodeSeedCheckEnv
+    (·.env) (·.sb) (·.seedBitOff) (·.seedBits) (fun _ => rfl) nodeSeedTrialBudget
+    realizesBounded_checkNodeSeed
 
 /-! ## Section 2: Uniform Rejection Sampler via `seedSample_rejectionLoop` -/
 
@@ -463,16 +457,16 @@ private theorem nodeTrial_step_support {P : TreeSchedule} (c : NodeTrialCtx P) {
       nodeTrial_leaf_stream_eq c hlt hs1_rdy hc_mod ha1 ha2).trans
       (hs1_bits_x off width hoff hkw hob_s hob_c)
 
-/-- Width-free (`¬ReadsWidth`) randomized `Code .standard` rejection sampler at non-root levels
-`1 ≤ j + 1 ≤ depth`: assuming `P.ConcentrationReady` (proved for `canonicalSchedule`) and the
-stated layout and readiness premises, draws a good node seed `g : P.NodeSeed (j + 1)` uniformly
-from `goodNodeSeeds P (j + 1) S_prim` in expected time
+/-- Width-free (`¬ReadsWidth`), frontier-bounded randomized `Code .exact` rejection sampler at
+non-root levels `1 ≤ j + 1 ≤ depth`: assuming at least half of `P.NodeSeed (j + 1)` lies in
+`goodNodeSeeds P (j + 1) S_prim` and the stated layout and readiness premises, draws a good node
+seed `g : P.NodeSeed (j + 1)` uniformly from `goodNodeSeeds P (j + 1) S_prim` in expected time
 `O(nodeHashSeedBits (j + 1) + checkNodeSeedCost P (j + 1) n_clmul env)`. -/
 theorem exists_sampleNodeSeed_code :
     ∃ n C : ℕ,
       ∃ emit : ∀ {r : ℕ}, (frontier oneReg : Fin r) →
           (Fin (WordEncoding.width NodeSeedTrialInput) → Fin r) →
-          (Fin (1 + n + 1) → Fin r) → Code .standard r,
+          (Fin (1 + n + 1) → Fin r) → Code .exact r,
         ∀ {r : ℕ} (frontier oneReg : Fin r)
           (src : Fin (WordEncoding.width NodeSeedTrialInput) → Fin r)
           (tmp : Fin (1 + n + 1) → Fin r),
@@ -484,8 +478,8 @@ theorem exists_sampleNodeSeed_code :
           (∀ i, src i ≠ oneReg) →
           (∀ j', tmp j' ≠ oneReg) →
           ¬ (emit frontier oneReg src tmp).ReadsWidth ∧
-          ∀ {P : TreeSchedule}, P.ConcentrationReady →
-            ∀ {w totalBits streamBase nodeBitOff clmulBase scratchBase n_clmul
+          ∀ {P : TreeSchedule}
+            {w totalBits streamBase nodeBitOff clmulBase scratchBase n_clmul
               itemsBitOff itemStride xRRelOff xRBits cntBitOff cntBits len j : ℕ}
             {rs : RadixSortEnv} {rp : RouterEvalParams},
             j + 1 ≤ P.depth →
@@ -519,7 +513,6 @@ theorem exists_sampleNodeSeed_code :
               (itemsBitOff + len * itemStride ≤ cntBitOff ∨
                 cntBitOff + 2 ^ P.branchBits (j + 1) * cntBits ≤ itemsBitOff)) →
             (j + 1 < P.depth → len < 2 ^ cntBits) →
-            P.nLow (j + 1) ≤ len → len ≤ P.nHigh (j + 1) →
             ∀ (items : Fin len → P.PrimId (j + 1)), Function.Injective items →
             ∀ (x : Data r), x.Bounded w →
             let s₀ := memoryState frontier x
@@ -548,6 +541,7 @@ theorem exists_sampleNodeSeed_code :
               { env := env, sb := sb, seedBitOff := nodeBitOff,
                 seedBits := P.nodeHashSeedBits (j + 1) }
             let S_prim : Finset (P.PrimId (j + 1)) := Finset.univ.image items
+            Fintype.card (P.NodeSeed (j + 1)) ≤ 2 * #(goodNodeSeeds P (j + 1) S_prim) →
             RadixSortValid w rs s₀ →
             (x.regs ∘ src = WordEncoding.encode d) →
             SeedEvalReady P w totalBits streamBase clmulBase scratchBase n_clmul s₀ →
@@ -558,7 +552,7 @@ theorem exists_sampleNodeSeed_code :
                 (items i).2.val) →
             ∃ hE : (goodNodeSeeds P (j + 1) S_prim).Nonempty,
             ∃ μ : PMF (Data r),
-              ExecCodeDist w (emit frontier oneReg src tmp) x μ
+              ExecCodeDistBounded w (x.regs frontier) (emit frontier oneReg src tmp) x μ
                 ((2 * (C * (P.nodeHashSeedBits (j + 1) * 7 + budget + 1 + 1)) + 8 : ℕ) : ℝ≥0∞) ∧
               μ.map (fun y =>
                 extractNodeSeed P (j + 1) streamBase nodeBitOff n_clmul w y.mem) =
@@ -581,24 +575,31 @@ theorem exists_sampleNodeSeed_code :
                   readBitsAt streamBase off width w y.mem =
                     readBitsAt streamBase off width w x.mem) := by
   classical
-  obtain ⟨n, C, emitT, hT⟩ := realizesRand_trialNodeSeed
+  obtain ⟨n, C, emitT, hT⟩ := realizesRandBounded_trialNodeSeed
   refine ⟨n, C, fun frontier oneReg src tmp => rejectionLoopCode (tmp (Fin.castAdd (n + 1) 0))
-    oneReg ((emitT frontier src tmp).mapSimulates .exactStandard), ?_⟩
+    oneReg (emitT frontier src tmp), ?_⟩
   intro r frontier oneReg src tmp htmp hdisj htf hsf hof hso hto
   obtain ⟨hnw, hrun⟩ := hT frontier src tmp htmp hdisj htf hsf
-  refine ⟨rejectionLoopCode_not_readsWidth fun h =>
-    hnw (Code.readsWidth_of_mapSimulates .exactStandard h), ?_⟩
-  intro P hcr w totalBits streamBase nodeBitOff clmulBase scratchBase n_clmul
+  refine ⟨rejectionLoopCode_not_readsWidth hnw, ?_⟩
+  intro P w totalBits streamBase nodeBitOff clmulBase scratchBase n_clmul
     itemsBitOff itemStride xRRelOff xRBits cntBitOff cntBits len j rs rp
     hℓ hdisj_st_cl hseed_bd hxr_w hxl_le hxr_le hitems_bd hdisj_seed_it
     hrs_len hrs_kb hrs_cov hdisj_cl_rs hdisj_st_rs hdisj_tri_rs hrp
-    hcbw hcnt_bd hdisj_seed_cnt hdisj_items_cnt hlen_cb hlo hhi items hinj x hx_b
-    s₀ cnt env S_mem sb budget d S_prim hrs_val hin hsr₀ hitems_x
+    hcbw hcnt_bd hdisj_seed_cnt hdisj_items_cnt hlen_cb items hinj x hx_b
+    s₀ cnt env S_mem sb budget d S_prim hcard_half hrs_val hin hsr₀ hitems_x
   subst hrs_len
-  have hcb1 : j + 1 < P.depth → 1 ≤ cntBits := fun hlt => Nat.pos_of_ne_zero
-    (Nat.one_lt_two_pow_iff.mp (lt_of_le_of_lt (le_trans (P.nLow_pos hℓ) hlo) (hlen_cb hlt)))
   have hcard_S : #S_prim = rs.len := by
     rw [Finset.card_image_of_injective _ hinj, Finset.card_fin]
+  have hcb1 : j + 1 < P.depth → 1 ≤ cntBits := fun hlt => by
+    obtain ⟨g, hg⟩ := goodNodeSeeds_nonempty_of_half hcard_half
+    have hgg := (Finset.mem_filter.mp hg).2
+    rcases g with _ | ⟨_, _, _⟩ | ⟨hge, _⟩
+    · exact Nat.pos_of_ne_zero (Nat.one_lt_two_pow_iff.mp (lt_of_le_of_lt
+        ((P.nLow_pos hlt).trans ((hgg.2 ⟨0, Nat.two_pow_pos _⟩).1.trans
+          ((Finset.card_filter_le _ _).trans
+            ((Finset.card_map _).le.trans (Finset.card_image_le.trans_eq hcard_S)))))
+        (hlen_cb hlt)))
+    · exact (hge hlt).elim
   let ctx : NodeTrialCtx P :=
     ⟨w, totalBits, streamBase, nodeBitOff, clmulBase, scratchBase, n_clmul, itemsBitOff,
       itemStride, xRRelOff, xRBits, cntBitOff, cntBits, j, rs, rp, hℓ, hdisj_st_cl, hseed_bd,
@@ -609,7 +610,7 @@ theorem exists_sampleNodeSeed_code :
   have hbud_eq : nodeSeedTrialBudget env = budget :=
     nodeSeedTrialBudget_eq rfl rfl hrp fun hlt => ite_eq_left hlt
   obtain ⟨hE, μ, hex_loop, hlaw_loop, hsup_loop⟩ := seedSample_rejectionLoop
-    (TrialPre := TrialNodeSeedPre) (CheckPre := CheckNodeSeedPre) hcr hℓ
+    (P := P) (ℓ := j + 1) (TrialPre := TrialNodeSeedPre) (CheckPre := CheckNodeSeedPre)
     emitT frontier oneReg src tmp hdisj (htf _) hof hso hto d env x hx_b hin rfl
     (fun _ h1 h2 => ⟨h1, fun a s₁ hs => ⟨(h2 a s₁ hs).1, hbud_eq.symm ▸ (h2 a s₁ hs).2⟩⟩)
     (fun x' hxb hin' hpre' hdv => by
@@ -620,7 +621,7 @@ theorem exists_sampleNodeSeed_code :
     (fun _ => (effChunkBits_le_clmulChunkBits _ _).trans hcl_le_w)
     (fun h0 _ => absurd h0 (Nat.succ_ne_zero j))
     (fun hlt _ => (hsr₀.branchBits_lt hlt).le)
-    S_prim (hcard_S ▸ hlo) (hcard_S ▸ hhi) (ctx.MemInv frontier x)
+    S_prim hcard_half (ctx.MemInv frontier x)
     ⟨hsr₀, fun _ _ _ => rfl, fun _ _ _ _ _ _ => rfl⟩
     (fun sz hwfz ⟨hsrz, hlowz, hbitsz⟩ hfrz a s₁ hs₁ => by
       obtain ⟨hp, hv, hm, hs2_fr, hs2_rdy, hs2_01, hs2_iff, hs2_same, hs2_low, hs2_bits⟩ :=

@@ -16,8 +16,10 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 public import Mathlib.Data.FinEnum
 import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -69,7 +71,7 @@ public section
 namespace Cslib.Crypto.Protocols.Handshake
 
 open Cslib Cslib.Crypto Cslib.Probability
-open scoped NNReal
+open scoped NNReal Cslib.Crypto.Format
 
 /-! ### 1. RFC 8446 wire framing and domain separation -/
 
@@ -119,22 +121,26 @@ theorem frameHandshakeMessageWith_append_inj {lenBytes : ℕ} {ty₁ ty₂ : TLS
     (heq : f₁ ++ r₁ = f₂ ++ r₂) : ty₁ = ty₂ ∧ b₁ = b₂ ∧ r₁ = r₂ := by
   obtain ⟨len₁, hlen₁, rfl⟩ := Option.map_eq_some_iff.mp h₁
   obtain ⟨len₂, hlen₂, rfl⟩ := Option.map_eq_some_iff.mp h₂
-  simp only [List.cons_append, List.cons.injEq] at heq
-  obtain ⟨hty, hrest⟩ := heq
-  have hty' : ty₁ = ty₂ := TLS13HandshakeType.toByte_injective hty
-  rw [List.append_assoc, List.append_assoc] at hrest
-  have hlenEq : len₁.length = len₂.length := by
-    rw [i2osp_length hlen₁, i2osp_length hlen₂]
-  obtain ⟨hbytes, htail⟩ := List.append_inj hrest hlenEq
-  have hblen : b₁.length = b₂.length := i2osp_injective hlen₁ (hbytes ▸ hlen₂)
+  obtain ⟨hty, hrest⟩ := List.cons.inj heq
+  obtain ⟨hblen, htail⟩ :=
+    i2osp_append_inj hlen₁ hlen₂ (by simpa only [List.append_eq, List.append_assoc] using hrest)
   obtain ⟨hb, hr⟩ := List.append_inj htail hblen
-  exact ⟨hty', hb, hr⟩
+  exact ⟨TLS13HandshakeType.toByte_injective hty, hb, hr⟩
 
 /-- Total wrapper around `frameHandshakeMessageWith` returning `[]` only for bodies of length
 `≥ 256 ^ lenBytes`. -/
 @[expose] def frameHandshakeMessageBytesWith (lenBytes : ℕ) (ty : TLS13HandshakeType)
     (body : List Byte) : List Byte :=
   (frameHandshakeMessageWith lenBytes ty body).getD []
+
+private def hsMsgFmt (w : ℕ) : Format (TLS13HandshakeType × LpBytes w) true :=
+  Format.byte.comap TLS13HandshakeType.toByte TLS13HandshakeType.toByte_injective ⧺ Format.lp w
+
+private theorem frameHandshakeMessageBytesWith_eq {w : ℕ} (ty : TLS13HandshakeType)
+    {b : List Byte} (hb : b.length < 256 ^ w) :
+    frameHandshakeMessageBytesWith w ty b = (hsMsgFmt w).encode (ty, ⟨b, hb⟩) := by
+  simp [frameHandshakeMessageBytesWith, frameHandshakeMessageWith,
+    i2osp_eq_natToFixedBytesBE hb, hsMsgFmt]
 
 /-- On payloads shorter than `256 ^ lenBytes`, `frameHandshakeMessageBytesWith lenBytes` is
 prefix-free injective. -/
@@ -144,15 +150,8 @@ theorem frameHandshakeMessageBytesWith_append_inj {lenBytes : ℕ} {ty₁ ty₂ 
     (heq : frameHandshakeMessageBytesWith lenBytes ty₁ b₁ ++ r₁ =
       frameHandshakeMessageBytesWith lenBytes ty₂ b₂ ++ r₂) :
     ty₁ = ty₂ ∧ b₁ = b₂ ∧ r₁ = r₂ := by
-  obtain ⟨len₁, hlen₁⟩ := Option.isSome_iff_exists.mp (i2osp_isSome_iff.mpr hb₁)
-  obtain ⟨len₂, hlen₂⟩ := Option.isSome_iff_exists.mp (i2osp_isSome_iff.mpr hb₂)
-  have hf₁ : frameHandshakeMessageWith lenBytes ty₁ b₁ = some (ty₁.toByte :: (len₁ ++ b₁)) := by
-    simp only [frameHandshakeMessageWith, hlen₁, Option.map_some]
-  have hf₂ : frameHandshakeMessageWith lenBytes ty₂ b₂ = some (ty₂.toByte :: (len₂ ++ b₂)) := by
-    simp only [frameHandshakeMessageWith, hlen₂, Option.map_some]
-  rw [frameHandshakeMessageBytesWith, frameHandshakeMessageBytesWith, hf₁, hf₂,
-    Option.getD_some, Option.getD_some] at heq
-  exact frameHandshakeMessageWith_append_inj hf₁ hf₂ heq
+  rw [frameHandshakeMessageBytesWith_eq _ hb₁, frameHandshakeMessageBytesWith_eq _ hb₂] at heq
+  simpa [and_assoc] using (hsMsgFmt lenBytes).encode_append_inj heq
 
 /-- Frame a handshake message payload with its 1-byte `HandshakeType` and 3-byte big-endian
 length (`uint24`, RFC 8446 §4), returning `none` when `256 ^ 3 ≤ body.length`. -/
@@ -191,10 +190,10 @@ theorem frameHandshakeMessageBytes_append_inj {ty₁ ty₂ : TLS13HandshakeType}
     [0x00] ++ transcriptHash
 
 /-- `certVerifyInput` is injective in the transcript hash. -/
-theorem certVerifyInput_injective : Function.Injective certVerifyInput := by
-  intro a b h
-  simp only [certVerifyInput, List.append_assoc] at h
-  exact List.append_cancel_left (List.append_cancel_left (List.append_cancel_left h))
+theorem certVerifyInput_injective : Function.Injective certVerifyInput :=
+  (Format.const (List.replicate 64 0x20) ▸⧺
+    Format.dstStr "TLS 1.3, server CertificateVerify" ▸⧺ Format.rawTail).injective_of_eq
+    fun _ => by simp [certVerifyInput, asciiBytes]
 
 /-- `Derive-Secret` labels used in the RFC 8446 §7.1 1-RTT handshake key schedule. Each label
 takes a transcript digest `D` (specifically `H("")` for `.derived`). RFC 8446 §4.4.4
@@ -370,42 +369,35 @@ variable {G R Aux Sig K : Type} (W : TLS13WireFormat G R Aux Sig K)
 private theorem encodeCVTranscript_append_inj {t₁ t₂ r₁ r₂ : _}
     (heq : W.encodeCVTranscript t₁ ++ r₁ = W.encodeCVTranscript t₂ ++ r₂) :
     t₁ = t₂ ∧ r₁ = r₂ := by
-  simp only [encodeCVTranscript, encodeHsTranscript, List.append_assoc] at heq
-  obtain ⟨_, hch, hr₁⟩ :=
-    frameHandshakeMessageBytesWith_append_inj (W.encodeCH_lt _) (W.encodeCH_lt _) heq
-  obtain ⟨_, hsh, hr₂⟩ :=
-    frameHandshakeMessageBytesWith_append_inj (W.encodeSH_lt _) (W.encodeSH_lt _) hr₁
-  obtain ⟨_, hee, hr₃⟩ :=
-    frameHandshakeMessageBytesWith_append_inj (W.encodeAux_lt _) (W.encodeAux_lt _) hr₂
-  obtain ⟨_, hcert, hr₄⟩ :=
-    frameHandshakeMessageBytesWith_append_inj (W.encodeAux_lt _) (W.encodeAux_lt _) hr₃
-  cases t₁
-  cases t₂
-  simp only [TLS13CVTranscript.mk.injEq]
-  exact ⟨⟨W.encodeCH_injective hch, W.encodeSH_injective hsh, W.encodeAux_injective hee,
-    W.encodeAux_injective hcert⟩, hr₄⟩
+  let m := hsMsgFmt W.lenBytes
+  let pack (t : TLS13CVTranscript G R Aux) :=
+    ((TLS13HandshakeType.clientHello, (⟨_, W.encodeCH_lt t.ch⟩ : LpBytes W.lenBytes)),
+      (TLS13HandshakeType.serverHello, (⟨_, W.encodeSH_lt t.sh⟩ : LpBytes W.lenBytes)),
+      (TLS13HandshakeType.encryptedExtensions, (⟨_, W.encodeAux_lt t.ee⟩ : LpBytes W.lenBytes)),
+      (TLS13HandshakeType.certificate, (⟨_, W.encodeAux_lt t.cert⟩ : LpBytes W.lenBytes)))
+  obtain ⟨h, hr⟩ := (m ⧺ m ⧺ m ⧺ m).encode_append_inj (x := pack t₁) (y := pack t₂) (by
+    simpa only [m, pack, Format.encode_seq, encodeCVTranscript, encodeHsTranscript,
+      List.append_assoc, frameHandshakeMessageBytesWith_eq _ (W.encodeCH_lt _),
+      frameHandshakeMessageBytesWith_eq _ (W.encodeSH_lt _),
+      frameHandshakeMessageBytesWith_eq _ (W.encodeAux_lt _)] using heq)
+  rcases t₁ with ⟨_, _, _, _⟩
+  rcases t₂ with ⟨_, _, _, _⟩
+  simp only [pack, Prod.mk.injEq, Subtype.mk.injEq, true_and] at h
+  exact ⟨by rw [W.encodeCH_injective h.1, W.encodeSH_injective h.2.1,
+    W.encodeAux_injective h.2.2.1, W.encodeAux_injective h.2.2.2], hr⟩
 
 /-- Framed `CH || SH || EE || Cert` serialization is injective. -/
-theorem encodeCVTranscript_injective : Function.Injective W.encodeCVTranscript := by
-  intro t₁ t₂ h
-  exact (W.encodeCVTranscript_append_inj (r₁ := []) (r₂ := []) (by simpa using h)).1
+theorem encodeCVTranscript_injective : Function.Injective W.encodeCVTranscript :=
+  fun _ _ h => (W.encodeCVTranscript_append_inj (r₁ := []) (r₂ := []) (by simpa using h)).1
 
 /-- Framed `CH || SH || EE || Cert || CV` serialization is injective. -/
 theorem encodeFinTranscript_injective : Function.Injective W.encodeFinTranscript := by
-  intro t₁ t₂ h
-  simp only [encodeFinTranscript] at h
-  obtain ⟨hcv, hr⟩ := W.encodeCVTranscript_append_inj h
-  have hr' : frameHandshakeMessageBytesWith W.lenBytes .certificateVerify
-        (W.encodeSig t₁.certVerify) ++ [] =
-      frameHandshakeMessageBytesWith W.lenBytes .certificateVerify
-        (W.encodeSig t₂.certVerify) ++ [] := by
-    simpa only [List.append_nil] using hr
-  obtain ⟨_, hsig, _⟩ := frameHandshakeMessageBytesWith_append_inj (W.encodeSig_lt _)
-    (W.encodeSig_lt _) hr'
-  cases t₁
-  cases t₂
-  simp only [TLS13FinTranscript.mk.injEq]
-  exact ⟨hcv, W.encodeSig_injective hsig⟩
+  rintro ⟨cv₁, s₁⟩ ⟨cv₂, s₂⟩ h
+  obtain ⟨rfl, hr⟩ := W.encodeCVTranscript_append_inj h
+  rw [frameHandshakeMessageBytesWith_eq _ (W.encodeSig_lt s₁),
+    frameHandshakeMessageBytesWith_eq _ (W.encodeSig_lt s₂)] at hr
+  have hsig := congrArg (Subtype.val ∘ Prod.snd) ((hsMsgFmt W.lenBytes).encode_injective hr)
+  exact congrArg (TLS13FinTranscript.mk cv₁) (W.encodeSig_injective hsig)
 
 end TLS13WireFormat
 
@@ -1236,16 +1228,11 @@ private theorem matchedReal_to_uniformHs_adv_le
       peel_binds x y
       exact uniformOfFintype_bind_smul hg fun z =>
         ProbComp.eval (tls13ToDDH S M cont (x • S.g) (y • S.g) z)
-    have hR : KeyDerivation.realOutput (PMF.uniformOfFintype G) (fun _ => ())
-          (S.extractDH S.derivedEarly)
-          (fun _ k => ProbComp.eval (tls13ToHsExtractKDF S sampleExp M cont k)) =
-        (ProbComp.eval sampleExp).bind fun x => (ProbComp.eval sampleExp).bind fun y =>
-          (PMF.uniformOfFintype G).bind fun z =>
-            ProbComp.eval (tls13ToDDH S M cont (x • S.g) (y • S.g) z) := by
-      simp only [KeyDerivation.realOutput, tls13ToHsExtractKDF, tls13ToDDH, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
-      pmf_swap
-    rw [hL, hR]
+    rw [hL]
+    simp only [KeyDerivation.realOutput, tls13ToHsExtractKDF, tls13ToDDH, rhl_inline,
+      ProbComp.eval_uniform]
+    rhl_swap right y to_front
+    rhl_swap right x to_front
     exact Game.closeTo_iff_advantage_le.mp <| by
       simpa only [two_mul, ENNReal.coe_add] using hExp.bind fun _ _ => hExp.bind_left _
   have hHop2 : KeyDerivation.idealOutput (PMF.uniformOfFintype G) (fun _ => ())
@@ -1254,14 +1241,11 @@ private theorem matchedReal_to_uniformHs_adv_le
       ProbComp.eval (PRF.realExperiment (fun k p => S.expand k p.1 p.2)
         (tls13ToHsExpandPRF S sampleExp M cont)) := by
     simp only [KeyDerivation.idealOutput, PMF.bind_const, tls13ToHsExtractKDF,
-      PRF.realExperiment, tls13ToHsExpandPRF, ProbComp.eval_bind, ProbComp.eval_uniform,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_query,
-      ProbComp.eval_pure, pmf_norm]
+      PRF.realExperiment, tls13ToHsExpandPRF, rhl_inline, ProbComp.eval_uniform]
   have hHop3 : ProbComp.eval (PRF.idealExperiment (tls13ToHsExpandPRF S sampleExp M cont)) =
       ProbComp.eval (tls13UniformHsStage S sampleExp M cont) := by
-    simp only [PRF.idealExperiment, tls13ToHsExpandPRF, tls13UniformHsStage, ProbComp.eval_bind,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_query,
-      ProbComp.eval_pure, ProbComp.eval_uniform, pmf_norm]
+    simp only [PRF.idealExperiment, tls13ToHsExpandPRF, tls13UniformHsStage, rhl_inline,
+      ProbComp.eval_uniform]
     pmf_swap with pk x y rC rS
     exact PRF.eval_ideal_two _ _ (by rintro ⟨⟩) fun sHTS dHS =>
       tls13RunMatchedStage S M cont pk.1 pk.2 rC rS (x • S.g) (y • S.g)
@@ -1430,34 +1414,31 @@ theorem tls13_forwardSecrecy_adv_le
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (le_rfl : KeyDerivation.advantage _ (fun _ => ()) S.extractZero _ _ ≤ _)
     simp only [tls13UniformHsStage, KeyDerivation.realOutput, tls13FSToMsExtractKDF,
-      ProbComp.eval_bind, ProbComp.eval_uniform]
-    pmf_hoist (occ := 2) (PMF.uniformOfFintype K)
+      rhl_inline, ProbComp.eval_uniform]
+    rhl_swap left dHS to_front
     peel_binds dHS _ _ _ _ _ _
     exact eval_tls13RunMatchedStage_congr S _ _ _ _ _ _ _ _ _ _ dHS _ fun _ _ _ _ _ _ => rfl
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (le_rfl : PRF.advantage (fun k p => S.expand k p.1 p.2) _ ≤ _)
     simp only [KeyDerivation.idealOutput, PMF.bind_const, tls13FSToMsExtractKDF,
-      tls13RunMatchedStage, PRF.realExperiment, tls13FSToApExpandPRF, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbOracleComp.run_bind, ProbOracleComp.run_sample, pmf_norm]
+      tls13RunMatchedStage, PRF.realExperiment, tls13FSToApExpandPRF, rhl_inline,
+      ProbComp.eval_uniform]
     pmf_swap with ms keys x y rC rS sHTS
     peel_binds mOpt
     cases mOpt <;> dsimp only
-    · simp [ProbOracleComp.run_pure, pmf_norm]
-    · split_ifs <;> simp [ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-        ProbOracleComp.run_query, pmf_norm]
+    · simp [rhl_inline]
+    · split_ifs <;> simp [rhl_inline]
   · refine (congrArg (fun g => Game.advantage g _) ?_).trans_le
       (Game.advantage_comm _ _ ▸ matchedReal_to_uniformHs_adv_le S hg sampleExp hExp _ _)
     rw [eval_tls13UniformHsStage_drop_dHS S sampleExp _ _ fun _ _ _ _ _ _ _ => rfl]
     simp only [PRF.idealExperiment, tls13FSToApExpandPRF, tls13RunMatchedStage, tls13FSIdealCont,
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
-      ProbComp.eval_uniform, pmf_norm]
+      rhl_inline, ProbComp.eval_uniform]
     pmf_swap with keys x y rC rS sHTS
     rw [PMF.bind_comm]
     peel_binds mOpt
     cases mOpt <;> dsimp only
-    · simp [ProbOracleComp.run_pure, pmf_norm, PMF.bind_const]
-    · split_ifs <;> simp only [ProbOracleComp.run_bind, ProbOracleComp.run_query,
-        ProbOracleComp.run_sample, ProbComp.eval_bind, ProbComp.eval_uniform, pmf_norm]
+    · simp [rhl_inline, PMF.bind_const]
+    · split_ifs <;> simp only [rhl_inline, ProbComp.eval_uniform]
       · exact PRF.eval_ideal_two _ _ (by rintro ⟨⟩) fun c s => A.phase3 _ _ (some (c, s))
       · exact PMF.bind_const _ _
   · exact le_rfl

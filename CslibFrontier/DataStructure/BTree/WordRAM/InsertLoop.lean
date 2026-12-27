@@ -11,9 +11,7 @@ public import CslibFrontier.Computability.WordRAM.Heap
 public import CslibFrontier.DataStructure.BTree.WordRAM.Loops
 import CslibFrontier.DataStructure.BTree.WordRAM.LeafInsert
 import CslibFrontier.DataStructure.BTree.WordRAM.SplitChild
-import CslibFrontier.Computability.WordRAM.Notation
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
-import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
 import CslibFrontier.Tactic.NatFarkas
 
 /-!
@@ -99,8 +97,7 @@ private def insertStep : Code .standard 20 := ram[
   ⟪insertBranch⟫ ]
 
 /-- Downward proactive-split insertion loop over non-full nodes (`while rZero < rActive`). -/
-def insertLoop : Code .standard 20 := ram[
-  while rZero < rActive do [⟪insertStep⟫] ]
+def insertLoop : Code .standard 20 := descendLoop insertStep
 
 private theorem insertDescendAfterSplit_spec {w base capNodes t u slot c cnt₁ k v : ℕ}
     {x : Data 20}
@@ -377,10 +374,9 @@ private theorem insertLoop_iter {w t l m T : ℕ} {x x₂ y z : Data 20} (ht : 2
   ((h12.seq h3).loop_iter hcond hrest).mono (by rw [Nat.mul_succ]; nat_farkas)
 
 /-- The loop exits once `rActive = 0`. -/
-private theorem insertLoop_exit {w t l : ℕ} {y : Data 20} (hz : y.regs rZero = 0)
-    (hact : y.regs rActive = 0) : ExecWithin w insertLoop y y ((91 * t + 160) * l + 2) :=
-  (ExecWithin.loop_exit (by simp only [Cond.holds_lt, hz, hact, Nat.lt_irrefl,
-    not_false_eq_true])).mono (by nat_farkas)
+private theorem insertLoop_exit {w t l : ℕ} {y : Data 20} (hact : y.regs rActive = 0) :
+    ExecWithin w insertLoop y y ((91 * t + 160) * l + 2) :=
+  (descendLoop_exit hact).mono (by nat_farkas)
 
 /-- `insertLoop_spec` with its memory postcondition bundled as `InsertEffect`, by induction on the
 height: each case runs one `insertStep` and composes the `InsertEffect` lemmas. -/
@@ -429,7 +425,7 @@ private theorem insertLoop_spec_aux {l w base capNodes t u cnt k v : ℕ} {x : D
         wram_simp (disch := nat_farkas_disch) [hz₂] at hzy
         exact ⟨by nat_farkas, hby, hym, hzy, hby_reg, hdy, hacty⟩
       exact ⟨y, cnt, insertLoop_iter ht hcond hnonfull h12 h3 (by nat_farkas)
-        (insertLoop_exit hzy hacty), hby, hby_reg, hdy, by nat_farkas,
+        (insertLoop_exit hacty), hby, hby_reg, hdy, by nat_farkas,
         hym.symm ▸ InsertEffect.overwrite ht hu_cap hv hs hhit.1 hhit.2 hcnt_mem⟩
     have hgt_all : ∀ i, slot ≤ i → i < m → k < keyAt base t x.mem u i :=
       keyAt_gt_of_slotCount_not_hit (fun _ _ => hs.keys_strict) hhit
@@ -439,7 +435,7 @@ private theorem insertLoop_spec_aux {l w base capNodes t u cnt k v : ℕ} {x : D
         fun z hbz hmz hreg => insertDescendOrLeaf_leaf_spec ht hu_cap hnonfull hsc.1
           hv.leafFlag_eq hfit hbz hmz hreg hz₂ ho₂ hb₂_reg hd₂ hk₂ hv₂ hnk₂ hslot₂ hsrc₂
     have he := insertLoop_iter (l := 0) ht hcond hnonfull h12 h3 (by nat_farkas)
-      (insertLoop_exit hzy hacty)
+      (insertLoop_exit hacty)
     obtain ⟨hv', hs', hnk', htr'⟩ := memInsertLeaf_spec ht hv hs hnonfull hsc.1 hsc.2.1 hgt_all
     exact ⟨y, cnt, he, he.bounded hbdd, hby_reg, hdy, le_rfl,
       hym.symm ▸ InsertEffect.of_node hu_cap hcnt_mem
@@ -484,7 +480,7 @@ private theorem insertLoop_spec_aux {l w base capNodes t u cnt k v : ℕ} {x : D
           fun hw => Nat.lt_succ_of_lt (Finset.mem_range.mp (hrange hw))
       by_cases heq_med : keyAt base t mem₁ u slot = k
       · simp only [heq_med, ↓reduceIte] at hbr₃
-        exact ⟨x₃, cnt + 1, hiter (insertLoop_exit hz₃ hbr₃.2), hbx₃, hb₃, hd₃, by nat_farkas,
+        exact ⟨x₃, cnt + 1, hiter (insertLoop_exit hbr₃.2), hbx₃, hb₃, hd₃, by nat_farkas,
           hsplit hmod₃ (hbr₃.1.symm ▸ InsertEffect.overwrite ht (by nat_farkas) hv_u1 hs_u1
             (by nat_farkas) heq_med hm1_b1)⟩
       simp only [heq_med, ↓reduceIte] at hbr₃
@@ -573,13 +569,13 @@ theorem insertLoop_spec {l w base capNodes t u cnt k v : ℕ} {x : Data 20}
   exact ⟨y, cnt', he, hby, hle, hcnt', hb0, hb1, hby_reg, hdy, hrest⟩
 
 theorem not_readsWidth_insertLoop : ¬insertLoop.ReadsWidth := by
-  simp [insertLoop, insertStep, insertBranch, insertDescendOrLeaf, insertDescendAfterSplit,
-    Code.ReadsWidth, Op.ReadsWidth, Op.bin, not_readsWidth_loadAndScan,
+  simp [insertLoop, descendLoop, insertStep, insertBranch, insertDescendOrLeaf,
+    insertDescendAfterSplit, Code.ReadsWidth, Op.ReadsWidth, Op.bin, not_readsWidth_loadAndScan,
     not_readsWidth_overwriteValCode, not_readsWidth_splitChildCode, not_readsWidth_leafInsertCode]
 
 theorem isRandFree_insertLoop : insertLoop.IsRandFree := by
-  simp [insertLoop, insertStep, insertBranch, insertDescendOrLeaf, insertDescendAfterSplit,
-    Code.IsRandFree, isRandFree_loadAndScan, isRandFree_overwriteValCode,
+  simp [insertLoop, descendLoop, insertStep, insertBranch, insertDescendOrLeaf,
+    insertDescendAfterSplit, Code.IsRandFree, isRandFree_loadAndScan, isRandFree_overwriteValCode,
     isRandFree_splitChildCode, isRandFree_leafInsertCode]
 
 end Cslib.DataStructure.BTree.WordRAM

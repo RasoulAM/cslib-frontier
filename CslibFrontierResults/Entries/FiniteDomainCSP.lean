@@ -167,7 +167,8 @@ register_result "finite-domain-csp-np-complete-proj-quotient" where
   scope := "Fixed finite constraint language over a finite domain D and finite relation alphabet \
     Rel (nonemptiness of Rel and positivity of dim are derived from IsCore and surjectivity onto \
     Bool). Reduces from SelfDualThreeSAT.npComplete (specializing the reference-bit \
-    SelfDualThreeSAT construction in the proof of Chen2006CSP Lemma 5.2) via ProjQuotient, \
+    SelfDualThreeSAT construction in the proof of Chen2006CSP Lemma 5.2) via \
+    Cslib.Logic.Polymorphism.AlgProjQuotient (on constPolyIdemAlg), \
     exists_ppInterp_of_hom_sub_pow, polyTimeReducible_of_ppInterp, and \
     polyTimeReducible_core_with_constants, establishing native NPComplete under encCSP encRel \
     encNat. Scope distinction: proves the projection-quotient hardness implication only; does \

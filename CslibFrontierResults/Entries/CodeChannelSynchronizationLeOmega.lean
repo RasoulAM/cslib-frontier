@@ -38,7 +38,15 @@ register_result "channel-synchronization-le-omega" where
     Cslib.Language.Channel.IsAdmissibleForTail.mem_outputs_three,
     Cslib.Language.Channel.isAdmissibleForTail_three_of
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-23173 at commit \
+    4477f17650 against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan SHA-256 \
+    10c9ada5…a83bab), printed pp. 518–540 from rendered page images, failed only on a Proposition \
+    4.1 citation \
+    (https://github.com/cslib-community/cslib-frontier/pull/23173#issuecomment-8114994582); after \
+    the fix, the re-check by claude-source-23173-r2 at commit a8cec50759 (the merged head of \
+    #23173): PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/23173#issuecomment-8116124058)."
   scope := "On the channel model of p-channels-error-correcting-codes (word schemata in \
     S(X^{≤ω})), extends the η = * notions of channel-synchronization-decodability and \
     channel-synchronizing-pairs to η = ≤ω, the finite and right-infinite messages, next to right \

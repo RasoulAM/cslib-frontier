@@ -259,6 +259,14 @@ theorem Call.imp {p : ℕ} {g args : List ℕ} {n : ℕ} {Q Q' : List ℕ → �
     S.Call P w W G p g args n Q' :=
   ⟨h.1, h.2.1, h.2.2.1, fun g' v hq => hQ g' v (h.2.2.2 g' v hq)⟩
 
+/-- **A call fits the global width at both ends**: the global registers `g` of a call, and the
+registers `g₁` that its postcondition names, have width at most `G`. -/
+theorem Call.width_le {p : ℕ} {g args g₁ : List ℕ} {n : ℕ} {R : ℕ → Prop}
+    (h : S.Call P w W G p g args n fun g' v => g' = g₁ ∧ R v) : width g ≤ G ∧ width g₁ ≤ G := by
+  obtain ⟨hS, hpre, -, hQ⟩ := h
+  obtain ⟨y, hy, hp⟩ := hS hpre _ rfl
+  exact ⟨hy.fits_start.1, (hQ _ _ hp).1 ▸ hy.fits_end.1⟩
+
 /-- The specification that takes the specification of each procedure from the family `sel`, so
 that the procedures of one program can be specified separately. -/
 def pick (sel : ℕ → Spec) : Spec where

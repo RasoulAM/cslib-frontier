@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.VerifiablyEncryptedSig
 public import CslibFrontier.Crypto.Computational.Pairing.BLS
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
+public import CslibFrontier.Crypto.Computational.DiscreteLog.CanonicalMembership
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Tactic.RealizePPT
@@ -21,10 +22,12 @@ This module builds the word-level algorithms, polynomial-time and strict-PPT cer
 soundness, completeness, universal adjudication soundness, uniqueness, and statistical
 re-randomization hiding for the asymmetric BGLS verifiably encrypted signature scheme
 (`CslibFrontier.Crypto.Computational.VerifiablyEncryptedSig`) over a
-`BiDecodablePairingGroupFamily` (using `DecodablePairingGroupFamily` for the `G₀`-only VES codecs
-and `vesReRandWord`, and `BiDecodablePairingGroupFamily` for `vesVerifyWord` and
-`vesAdjudicateWord`, which validate canonical `G₁` membership and non-identity of `(pkS, pkA₂)`,
-canonical `G₀` membership and non-identity of `h`, and canonical VES framing/`G₀` membership).
+`BiDecodablePairingGroupFamily` (using `DecodablePairingGroupFamily` for the `G₀`-only VES codecs,
+and `BiDecodablePairingGroupFamily` for `isValidAdjKeyWord`, `vesCreateWord`, `vesVerifyWord`,
+`vesReRandWord`, and `vesAdjudicateWord`, which enforce canonical subgroup membership,
+non-identity, cross-group Type-3 adjudicator key consistency `e(pkA₁, g₁) = e(g₀, pkA₂)`,
+canonical nonzero secret scalars, key-to-secret matching during adjudication, and canonical VES
+framing).
 
 In the `PairingGroupFamily` conventions, `P.G₀` plays the role of the signature/digest/blinding
 group (`G₁` in `Params`), `P.G₁` plays the role of the verification-key group (`G₂` in `Params`),
@@ -37,17 +40,21 @@ and `P.GT` is the target group. Every description `d : P.G₀.Desc` yields fixed
   group description `d`.
 * `Cslib.Crypto.VerifiablyEncryptedSig.encodeVES`, `decodeVES`, `isValidVES`:
   canonical word codecs for VES pairs `(ω, μ) ∈ G₀ × G₀`.
+* `Cslib.Crypto.VerifiablyEncryptedSig.isValidAdjKeyWord`: cross-group Type-3 adjudicator
+  public-key validation (`G₀`/`G₁` membership, non-identity, and `e(pkA₁, g₁) = e(g₀, pkA₂)`).
 * `Cslib.Crypto.VerifiablyEncryptedSig.vesSignerKeyGenWord`, `vesAdjKeyGenWord`: word-level
   nonzero-exponent signer and adjudicator key generation.
 * `Cslib.Crypto.VerifiablyEncryptedSig.vesCreateWord`, `vesVerifyWord`,
-  `vesReRandWord`, `vesAdjudicateWord`: word-level VES creation, verification,
-  validated non-identity re-randomization, and verification-gated adjudication algorithms (with
+  `vesReRandWord`, `vesAdjudicateWord`: validated word-level VES creation, verification,
+  public re-randomization, and verification-and-key-gated adjudication algorithms (with
   accompanying `IsPPTOn` and `ComputableInPolyTime` certificates).
 * `Cslib.Crypto.VerifiablyEncryptedSig.vesExtractRawWord`: unchecked raw word-level extraction
   helper `ω - skA • μ` for post-verification and internal reduction use.
 
 ## Main results
 
+* `isValidAdjKeyWord_eq_true_iff`: raw-word characterization for cross-group adjudicator key
+  checks.
 * `vesVerifyWord_eq_true_iff`, `vesVerifyWord_iff_verifyVES`, `vesVerifyWord_zero_ves_eq_false`:
   raw-word and canonical characterizations of `vesVerifyWord`, plus unconditional rejection of the
   zero VES `⟨0, 0⟩`.
@@ -56,8 +63,9 @@ and `P.GT` is the target group. Every description `d : P.G₀.Desc` yields fixed
   `vesSignerKeyGenWord` and `vesAdjKeyGenWord`.
 * `vesVerifyWord_vesReRandWord`, `vesAdjudicateWord_vesReRandWord`: validated public
   re-randomization avoids linkable no-ops and preserves validity and adjudication.
-* `blsVerify_vesAdjudicateWord_of_vesVerifyWord`, `vesAdjudicateWord_eq_blsSign_of_vesVerifyWord`:
-  universal word-level adjudication soundness and uniqueness for checked `vesAdjudicateWord`.
+* `blsVerify_vesAdjudicateWord_of_eq_some`, `blsVerify_vesAdjudicateWord_of_vesVerifyWord`,
+  `vesAdjudicateWord_eq_blsSign_of_vesVerifyWord`: universal word-level adjudication soundness and
+  uniqueness for checked `vesAdjudicateWord`.
 * `closeTo_vesReRandWord_vesCreateWord`: `(2 : ℝ≥0) / P.G₀.order d + (2 : ℝ≥0) / 2 ^ n`
   statistical re-randomization hiding for every valid word-level VES.
 
@@ -91,6 +99,12 @@ theorem leftNondegenerate_toParams (P : PairingGroupFamily) (d : P.G₀.Desc) :
   P.pair_right_generator_injective d (by simpa only [toParams, map_zero, LinearMap.zero_apply]
     using hx)
 
+private theorem pkA₂_ne_zero_of_adjudicatorKeyValid {P : PairingGroupFamily} {d : P.G₀.Desc}
+    {pkA₁ : P.G₀.Carrier d} {pkA₂ : P.G₁.Carrier d}
+    (hpkA₁ : pkA₁ ≠ 0) (hkey : (toParams P d).AdjudicatorKeyValid pkA₁ pkA₂) : pkA₂ ≠ 0 :=
+  fun h0 => hpkA₁ (leftNondegenerate_toParams P d pkA₁
+    (by simpa only [Params.AdjudicatorKeyValid, h0, map_zero] using hkey))
+
 /-- Total decoder for framed bit-string pairs `(w₁, w₂)`. -/
 @[expose] def vesPairDecoder : Decoder (encProd encBits encBits) :=
   Decoder.pair Decoder.bits Decoder.bits
@@ -108,29 +122,31 @@ length-frames every component except the last). -/
 abbrev encVESAdjKeyPair : ((List Bool × List Bool) × List Bool) ↪ List Bool :=
   encProd encWordPair encBits
 
-/-- Framed encoding of `(1ⁿ, d, skS, pkA₁, h)` for `vesCreateWord` (`encProd` length-frames every
-component except the last). -/
+/-- Framed encoding of `(1ⁿ, d, skS, pkA₁, pkA₂, h)` for `vesCreateWord` (`encProd` length-frames
+every component except the last). -/
 abbrev encVESCreateInput (P : PairingGroupFamily) :
+    (ℕ × P.G₀.Desc × List Bool × List Bool × List Bool × List Bool) ↪ List Bool :=
+  encProd encUnary (encProd P.G₀.encDesc (encProd encBits (encProd encBits encWordPair)))
+
+/-- Framed encoding of `(d, pkS, pkA₁, pkA₂, h, ves)` for `vesVerifyWord` (`encProd` length-frames
+every component except the last). -/
+abbrev encVESVerifyInput (P : PairingGroupFamily) :
+    (P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool) ↪ List Bool :=
+  encProd P.G₀.encDesc (encProd encBits (encProd encBits (encProd encBits encWordPair)))
+
+/-- Framed encoding of `(1ⁿ, d, pkA₁, pkA₂, ves)` for `vesReRandWord` (`encProd` length-frames every
+component except the last). -/
+abbrev encVESReRandInput (P : PairingGroupFamily) :
     (ℕ × P.G₀.Desc × List Bool × List Bool × List Bool) ↪ List Bool :=
   encProd encUnary (encProd P.G₀.encDesc (encProd encBits encWordPair))
 
-/-- Framed encoding of `(d, pkS, pkA₂, h, ves)` for `vesVerifyWord` (`encProd` length-frames every
-component except the last). -/
-abbrev encVESVerifyInput (P : PairingGroupFamily) :
-    (P.G₀.Desc × List Bool × List Bool × List Bool × List Bool) ↪ List Bool :=
-  encProd P.G₀.encDesc (encProd encBits (encProd encBits encWordPair))
-
-/-- Framed encoding of `(1ⁿ, d, pkA₁, ves)` for `vesReRandWord` (`encProd` length-frames every
-component except the last). -/
-abbrev encVESReRandInput (P : PairingGroupFamily) :
-    (ℕ × P.G₀.Desc × List Bool × List Bool) ↪ List Bool :=
-  encProd encUnary (encProd P.G₀.encDesc encWordPair)
-
-/-- Framed encoding of `(d, pkS, pkA₂, skA, h, ves)` for `vesAdjudicateWord` (`encProd`
+/-- Framed encoding of `(d, pkS, pkA₁, pkA₂, skA, h, ves)` for `vesAdjudicateWord` (`encProd`
 length-frames every component except the last). -/
 abbrev encVESAdjudicateInput (P : PairingGroupFamily) :
-    (P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool) ↪ List Bool :=
-  encProd P.G₀.encDesc (encProd encBits (encProd encBits (encProd encBits encWordPair)))
+    (P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool × List Bool) ↪
+      List Bool :=
+  encProd P.G₀.encDesc
+    (encProd encBits (encProd encBits (encProd encBits (encProd encBits encWordPair))))
 
 /-! ### Canonical word codecs for VES pairs -/
 
@@ -268,16 +284,6 @@ theorem closeTo_vesSignerKeyGenWord (P : PairingGroupFamily) (n : ℕ) (d : P.G�
     (P.G₀.closeTo_sampleNonzeroExp_units n d).symm.map fun skS : ZMod (P.G₀.order d) =>
       (P.G₁.encode d (skS • P.G₁.generator d), P.G₁.toFamily.encScalar d skS)
 
-/-- Word-level signer key generation is within `(P.G₀.order d)⁻¹ + 1 / 2 ^ n` of uniform-`ZMod q`
-`schnorrIdealKeyGen`. -/
-theorem closeTo_vesSignerKeyGenWord_uniform (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) :
-    CloseTo (P.G₁.toFamily.schnorrIdealKeyGen d) (ProbComp.eval (vesSignerKeyGenWord P n d))
-      ((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) := by
-  rw [PrimeOrderGroupFamily.schnorrIdealKeyGen, eval_vesSignerKeyGenWord]
-  exact (P.G₀.closeTo_sampleNonzeroExp_uniform n d).map
-    (fun skS : ZMod (P.G₀.order d) =>
-      (P.G₁.encode d (skS • P.G₁.generator d), P.G₁.toFamily.encScalar d skS))
-
 /-- Word-level signer key generation is uniform strict PPT. -/
 theorem isPPTOn_vesSignerKeyGenWord (P : PairingGroupFamily) :
     IsPPTOn (encVESKeyGenInput P) encWordPair (fun x => vesSignerKeyGenWord P x.1 x.2) := by
@@ -354,33 +360,120 @@ theorem isPPTOn_vesAdjKeyGenWord (P : PairingGroupFamily) :
     IsPPTOn (encVESKeyGenInput P) encVESAdjKeyPair (fun x => vesAdjKeyGenWord P x.1 x.2) := by
   realize_ppt [vesAdjKeyGenWord]
 
-/-! ### Word-level VES creation, verification, re-randomization, and adjudication -/
+/-! ### Cross-group adjudicator key validation and word-level VES algorithms -/
 
-/-- Word-level VES creation on an encoded hash digest `hWord`: samples nonzero blinding scalar
-`r ← P.G₀.sampleNonzeroExp n d` and returns `encWordPair (skS • h + r • pkA₁, r • g₀)`. -/
-@[expose] noncomputable def vesCreateWord (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    (skSWord pkA₁Word hWord : List Bool) : ProbComp (List Bool) := do
-  let r ← P.G₀.sampleNonzeroExp n d
-  let ω := P.G₀.add (d, P.G₀.smul (d, ofBits skSWord, hWord), P.G₀.smul (d, r, pkA₁Word))
-  let μ := P.G₀.smul (d, r, P.G₀.encode d (P.G₀.generator d))
-  return encWordPair (ω, μ)
+/-- Word-level Type-3 adjudicator public-key validation over a `BiDecodablePairingGroupFamily`:
+checks canonical `G₀` membership and non-identity of `pkA₁Word`, canonical `G₁` membership and
+non-identity of `pkA₂Word`, and cross-group pairing consistency
+`e(pkA₁, g₁) = e(g₀, pkA₂)` (`Params.AdjudicatorKeyValid`). -/
+@[expose] def isValidAdjKeyWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
+    (pkA₁Word pkA₂Word : List Bool) : Bool :=
+  P.isElem₀ (d, pkA₁Word) && (pkA₁Word != P.G₀.encode d 0) &&
+    P.isElem₁ (d, pkA₂Word) && (pkA₂Word != P.G₁.encode d 0) &&
+    decide (P.pairEncoded (d, pkA₁Word, P.G₁.encode d (P.G₁.generator d)) =
+      P.pairEncoded (d, P.G₀.encode d (P.G₀.generator d), pkA₂Word))
+
+/-- `isValidAdjKeyWord` is computable in polynomial time. -/
+@[fun_prop]
+theorem computableInPolyTime_isValidAdjKeyWord (P : BiDecodablePairingGroupFamily) :
+    ComputableInPolyTime (fun x : P.G₀.Desc × List Bool × List Bool =>
+        isValidAdjKeyWord P x.1 x.2.1 x.2.2)
+      (encDescBitsPair P.G₀.encDesc) encBool := by
+  realize_ppt [isValidAdjKeyWord, bne]
+
+/-- Raw word-level characterization of `isValidAdjKeyWord`: accepts `(pkA₁Word, pkA₂Word)` iff they
+canonically encode non-identity elements `pkA₁ ∈ G₀ \ {0}` and `pkA₂ ∈ G₁ \ {0}` satisfying
+`Params.AdjudicatorKeyValid`. -/
+theorem isValidAdjKeyWord_eq_true_iff (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
+    (pkA₁Word pkA₂Word : List Bool) :
+    isValidAdjKeyWord P d pkA₁Word pkA₂Word = true ↔
+      ∃ (pkA₁ : P.G₀.Carrier d) (pkA₂ : P.G₁.Carrier d),
+        pkA₁ ≠ 0 ∧ pkA₂ ≠ 0 ∧
+        pkA₁Word = P.G₀.encode d pkA₁ ∧
+        pkA₂Word = P.G₁.encode d pkA₂ ∧
+        (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂ := by
+  simp only [isValidAdjKeyWord, Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
+  constructor
+  · rintro ⟨⟨⟨⟨h1Elem, h1Ne⟩, h2Elem⟩, h2Ne⟩, hpair⟩
+    obtain ⟨pkA₁, -, h1⟩ := P.toDecodableG₀.exists_decode_eq_some_of_isElem h1Elem
+    obtain ⟨pkA₂, -, h2⟩ := P.G₁Dec.exists_decode_eq_some_of_isElem h2Elem
+    change P.G₀.Carrier d at pkA₁
+    change P.G₁.Carrier d at pkA₂
+    change P.G₀.encode d pkA₁ = pkA₁Word at h1
+    change P.G₁.encode d pkA₂ = pkA₂Word at h2
+    rw [← h1, (P.G₀.encode_injective d).ne_iff] at h1Ne
+    rw [← h2, (P.G₁.encode_injective d).ne_iff] at h2Ne
+    rw [← h1, ← h2, P.pairEncoded_encode, P.pairEncoded_encode,
+      (P.GT.encode_injective d).eq_iff] at hpair
+    exact ⟨pkA₁, pkA₂, h1Ne, h2Ne, h1.symm, h2.symm, hpair⟩
+  · rintro ⟨pkA₁, pkA₂, h1Ne, h2Ne, rfl, rfl, hkey⟩
+    refine ⟨⟨⟨⟨P.toDecodableG₀.isElem_encode d pkA₁, (P.G₀.encode_injective d).ne h1Ne⟩,
+      P.G₁Dec.isElem_encode d pkA₂⟩, (P.G₁.encode_injective d).ne h2Ne⟩, ?_⟩
+    rw [P.pairEncoded_encode, P.pairEncoded_encode]
+    exact congrArg (P.GT.encode d) hkey
+
+private theorem ofBits_encScalar_cast (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (a : ZMod (F.order d)) : (ofBits (F.encScalar d a) : ZMod (F.order d)) = a := by
+  simp only [PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk, encNat_apply,
+    ofBits_bits, ZMod.natCast_zmod_val]
+
+private theorem isNonzeroScalarWord_iff (F : PrimeOrderGroupFamily) (d : F.Desc) (w : List Bool) :
+    (F.isScalarWord d w && (w != [])) = true ↔
+      ∃ a : ZMod (F.order d), a ≠ 0 ∧ w = F.encScalar d a := by
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+  simp only [Bool.and_eq_true, bne_iff_ne, F.isScalarWord_eq_true_iff]
+  constructor
+  · rintro ⟨⟨a, rfl⟩, hne⟩
+    refine ⟨a, ?_, rfl⟩
+    intro h0
+    subst h0
+    exact hne (by simp [PrimeOrderGroupFamily.encScalar, encNat_apply])
+  · rintro ⟨a, ha, rfl⟩
+    refine ⟨⟨a, rfl⟩, ?_⟩
+    intro hnil
+    apply ha
+    have hval : a.val = 0 := by
+      have hof := congrArg ofBits hnil
+      simp only [PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk, encNat_apply,
+        ofBits_bits] at hof
+      exact hof
+    exact (ZMod.val_eq_zero a).mp hval
+
+/-- Validated word-level VES creation over a `BiDecodablePairingGroupFamily`: checks that `skSWord`
+is a canonical nonzero scalar, `(pkA₁Word, pkA₂Word)` passes `isValidAdjKeyWord` (canonical
+non-identity `G₀`/`G₁` keys satisfying `e(pkA₁, g₁) = e(g₀, pkA₂)`), and `hWord` is a canonical
+non-identity `G₀` digest, returning `none` on invalid inputs and
+`some (encWordPair (skS • h + r • pkA₁, r • g₀))` for `r ← P.G₀.sampleNonzeroExp n d` on valid
+inputs. -/
+@[expose] noncomputable def vesCreateWord (P : BiDecodablePairingGroupFamily) (n : ℕ)
+    (d : P.G₀.Desc) (skSWord pkA₁Word pkA₂Word hWord : List Bool) :
+    ProbComp (Option (List Bool)) := do
+  if P.G₀.isScalarWord d skSWord && (skSWord != []) &&
+      isValidAdjKeyWord P d pkA₁Word pkA₂Word &&
+      P.isElem₀ (d, hWord) && (hWord != P.G₀.encode d 0) then
+    let r ← P.G₀.sampleNonzeroExp n d
+    let ω := P.G₀.add (d, P.G₀.smul (d, ofBits skSWord, hWord), P.G₀.smul (d, r, pkA₁Word))
+    let μ := P.G₀.smul (d, r, P.G₀.encode d (P.G₀.generator d))
+    return some (encWordPair (ω, μ))
+  else
+    return none
 
 /-- Word-level VES creation is uniform strict PPT. -/
-theorem isPPTOn_vesCreateWord (P : PairingGroupFamily) :
-    IsPPTOn (encVESCreateInput P) encBits
-      (fun x => vesCreateWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2) := by
-  realize_ppt [vesCreateWord]
+theorem isPPTOn_vesCreateWord (P : BiDecodablePairingGroupFamily) :
+    IsPPTOn (encVESCreateInput P.toPairingGroupFamily) (encOption encBits)
+      (fun x => vesCreateWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2) := by
+  realize_ppt [vesCreateWord, bne]
 
 /-- Word-level VES verification on an encoded digest `hWord` over a
 `BiDecodablePairingGroupFamily`: validates canonical `G₁` membership and non-identity of
-`pkSWord` and `pkA₂Word`, canonical `G₀` membership and non-identity of `hWord`, canonical framing
-and `G₀` membership of `vesWord` via `isValidVES`, and checks
-`pair ω g₁ = pair h pkS + pair μ pkA₂` in `GT`. -/
+`pkSWord`, cross-group adjudicator key consistency `isValidAdjKeyWord` on `(pkA₁Word, pkA₂Word)`,
+canonical `G₀` membership and non-identity of `hWord`, canonical framing and `G₀` membership of
+`vesWord` via `isValidVES`, and checks `pair ω g₁ = pair h pkS + pair μ pkA₂` in `GT`. -/
 @[expose] def vesVerifyWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    (pkSWord pkA₂Word hWord vesWord : List Bool) : Bool :=
+    (pkSWord pkA₁Word pkA₂Word hWord vesWord : List Bool) : Bool :=
   let p := vesPairDecoder.decode vesWord
   P.isElem₁ (d, pkSWord) && (pkSWord != P.G₁.encode d 0) &&
-    P.isElem₁ (d, pkA₂Word) && (pkA₂Word != P.G₁.encode d 0) &&
+    isValidAdjKeyWord P d pkA₁Word pkA₂Word &&
     P.isElem₀ (d, hWord) && (hWord != P.G₀.encode d 0) &&
     isValidVES P.toDecodablePairingGroupFamily d vesWord &&
     decide (P.pairEncoded (d, p.1, P.G₁.encode d (P.G₁.generator d)) =
@@ -389,19 +482,21 @@ and `G₀` membership of `vesWord` via `isValidVES`, and checks
 /-- `vesVerifyWord` is computable in polynomial time. -/
 theorem computableInPolyTime_vesVerifyWord (P : BiDecodablePairingGroupFamily) :
     ComputableInPolyTime
-      (fun x : P.G₀.Desc × List Bool × List Bool × List Bool × List Bool =>
-        vesVerifyWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2)
+      (fun x : P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool =>
+        vesVerifyWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2)
       (encVESVerifyInput P.toPairingGroupFamily) encBool := by
   realize_ppt [vesVerifyWord, bne]
 
 /-- Word-level public re-randomization of an encoded VES pair over a
-`DecodablePairingGroupFamily`: validates canonical non-identity `G₀` membership of `pkA₁Word` and
-canonical VES framing/`G₀` membership of `vesWord` via `isValidVES`, returning `none` on invalid
-inputs and `some (encWordPair (ω + r' • pkA₁, μ + r' • g₀))` for a fresh nonzero blinding scalar
+`BiDecodablePairingGroupFamily`: validates cross-group adjudicator key consistency
+`isValidAdjKeyWord` on `(pkA₁Word, pkA₂Word)` and canonical VES framing/`G₀` membership of
+`vesWord` via `isValidVES`, returning `none` on invalid inputs and
+`some (encWordPair (ω + r' • pkA₁, μ + r' • g₀))` for a fresh nonzero blinding scalar
 `r' ← P.G₀.sampleNonzeroExp n d` on valid inputs. -/
-@[expose] noncomputable def vesReRandWord (P : DecodablePairingGroupFamily) (n : ℕ)
-    (d : P.G₀.Desc) (pkA₁Word vesWord : List Bool) : ProbComp (Option (List Bool)) := do
-  if P.isElem₀ (d, pkA₁Word) && (pkA₁Word != P.G₀.encode d 0) && isValidVES P d vesWord then
+@[expose] noncomputable def vesReRandWord (P : BiDecodablePairingGroupFamily) (n : ℕ)
+    (d : P.G₀.Desc) (pkA₁Word pkA₂Word vesWord : List Bool) : ProbComp (Option (List Bool)) := do
+  if isValidAdjKeyWord P d pkA₁Word pkA₂Word &&
+      isValidVES P.toDecodablePairingGroupFamily d vesWord then
     let r' ← P.G₀.sampleNonzeroExp n d
     let p := vesPairDecoder.decode vesWord
     let ω' := P.G₀.add (d, p.1, P.G₀.smul (d, r', pkA₁Word))
@@ -411,10 +506,10 @@ inputs and `some (encWordPair (ω + r' • pkA₁, μ + r' • g₀))` for a fre
     return none
 
 /-- `vesReRandWord` is uniform strict PPT. -/
-theorem isPPTOn_vesReRandWord (P : DecodablePairingGroupFamily) :
+theorem isPPTOn_vesReRandWord (P : BiDecodablePairingGroupFamily) :
     IsPPTOn (encVESReRandInput P.toPairingGroupFamily) (encOption encBits)
-      (fun x => vesReRandWord P x.1 x.2.1 x.2.2.1 x.2.2.2) := by
-  realize_ppt [vesReRandWord, bne]
+      (fun x => vesReRandWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2) := by
+  realize_ppt [vesReRandWord]
 
 /-- Unchecked raw word-level VES extraction: given adjudicator secret key word `skAWord` and VES
 word `vesWord`, computes `ω - skA • μ = ω + (q - skA % q) • μ` without checking `isValidVES` or
@@ -439,21 +534,22 @@ theorem vesExtractRawWord_encodeVES (P : PairingGroupFamily) (d : P.G₀.Desc)
     (skA : ZMod (P.G₀.order d)) (v : VES (P.G₀.Carrier d)) :
     vesExtractRawWord P d (P.G₀.encScalar d skA) (encodeVES P d v) =
       P.G₀.encode d (adjudicate skA v) := by
-  have hsk : (ofBits (P.G₀.encScalar d skA) : ZMod (P.G₀.order d)) = skA := by
-    simp only [PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk, encNat_apply,
-      ofBits_bits, ZMod.natCast_zmod_val]
   simp only [vesExtractRawWord, encodeVES, vesPairDecoder, Decoder.decode_enc, P.G₀.smul_encode,
-    ZMod.natCast_sub_mod_eq_neg, hsk, neg_smul, P.G₀.add_encode, ← sub_eq_add_neg, adjudicate]
+    ZMod.natCast_sub_mod_eq_neg, ofBits_encScalar_cast P.G₀ d skA, neg_smul, P.G₀.add_encode,
+    ← sub_eq_add_neg, adjudicate]
 
-/-- Checked word-level adjudication over a `BiDecodablePairingGroupFamily`: assumes
-`(pkA₂Word, skAWord)` is a matched adjudicator key pair (without re-checking consistency of
-`skAWord` against `pkA₂Word`), validates `(pkSWord, pkA₂Word, hWord, vesWord)` via `vesVerifyWord`
-(enforcing canonical subgroup membership, non-identity of `(pkSWord, pkA₂Word, hWord)`, canonical
-VES framing, and the pairing equation), and extracts `ω - skA • μ` via `vesExtractRawWord`,
-returning `none` whenever verification fails. -/
+/-- Checked word-level adjudication over a `BiDecodablePairingGroupFamily`: validates that `skAWord`
+is a canonical nonzero scalar matching both adjudicator public-key components (`skA • g₀ = pkA₁Word`
+and `skA • g₁ = pkA₂Word`), validates `(pkSWord, pkA₁Word, pkA₂Word, hWord, vesWord)` via
+`vesVerifyWord` (enforcing canonical subgroup membership, non-identity, cross-group adjudicator key
+consistency, canonical VES framing, and the pairing equation), and extracts `ω - skA • μ` via
+`vesExtractRawWord`, returning `none` whenever any check fails. -/
 @[expose] def vesAdjudicateWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    (pkSWord pkA₂Word skAWord hWord vesWord : List Bool) : Option (List Bool) :=
-  if vesVerifyWord P d pkSWord pkA₂Word hWord vesWord then
+    (pkSWord pkA₁Word pkA₂Word skAWord hWord vesWord : List Bool) : Option (List Bool) :=
+  if P.G₀.isScalarWord d skAWord && (skAWord != []) &&
+      decide (P.G₀.smul (d, ofBits skAWord, P.G₀.encode d (P.G₀.generator d)) = pkA₁Word) &&
+      decide (P.G₁.smul (d, ofBits skAWord, P.G₁.encode d (P.G₁.generator d)) = pkA₂Word) &&
+      vesVerifyWord P d pkSWord pkA₁Word pkA₂Word hWord vesWord then
     some (vesExtractRawWord P.toPairingGroupFamily d skAWord vesWord)
   else
     none
@@ -461,93 +557,101 @@ returning `none` whenever verification fails. -/
 /-- `vesAdjudicateWord` is computable in polynomial time. -/
 theorem computableInPolyTime_vesAdjudicateWord (P : BiDecodablePairingGroupFamily) :
     ComputableInPolyTime
-      (fun x : P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool =>
-        vesAdjudicateWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2)
+      (fun x : P.G₀.Desc × List Bool × List Bool × List Bool × List Bool × List Bool × List Bool =>
+        vesAdjudicateWord P x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2.1 x.2.2.2.2.2.2)
       (encVESAdjudicateInput P.toPairingGroupFamily) (encOption encBits) := by
   have _ := computableInPolyTime_vesVerifyWord P
   have _ := computableInPolyTime_vesExtractRawWord P.toPairingGroupFamily
-  realize_ppt [vesAdjudicateWord]
+  realize_ppt [vesAdjudicateWord, bne]
 
 /-- Checked `vesAdjudicateWord` rejects with `none` whenever `vesVerifyWord` returns `false`. -/
 theorem vesAdjudicateWord_eq_none_of_verify_eq_false (P : BiDecodablePairingGroupFamily)
-    (d : P.G₀.Desc) {pkSWord pkA₂Word skAWord hWord vesWord : List Bool}
-    (hver : vesVerifyWord P d pkSWord pkA₂Word hWord vesWord = false) :
-    vesAdjudicateWord P d pkSWord pkA₂Word skAWord hWord vesWord = none := by
-  simp only [vesAdjudicateWord, hver, Bool.false_eq_true, ↓reduceIte]
+    (d : P.G₀.Desc) {pkSWord pkA₁Word pkA₂Word skAWord hWord vesWord : List Bool}
+    (hver : vesVerifyWord P d pkSWord pkA₁Word pkA₂Word hWord vesWord = false) :
+    vesAdjudicateWord P d pkSWord pkA₁Word pkA₂Word skAWord hWord vesWord = none := by
+  simp only [vesAdjudicateWord, hver, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 /-! ### Verification equivalence, completeness, soundness, uniqueness, and hiding -/
 
 /-- Raw word-level characterization of `vesVerifyWord`: verification accepts arbitrary bit strings
-`(pkSWord, pkA₂Word, hWord, vesWord)` iff they are canonical encodings of group elements
-`pkS, pkA₂ ∈ G₁ \ {0}`, `h ∈ G₀ \ {0}`, and `v : VES G₀` satisfying `Params.verifyVES`. -/
+`(pkSWord, pkA₁Word, pkA₂Word, hWord, vesWord)` iff they are canonical encodings of group elements
+`pkS ∈ G₁ \ {0}`, a consistent adjudicator pair `(pkA₁, pkA₂) ∈ (G₀ \ {0}) × (G₁ \ {0})`,
+`h ∈ G₀ \ {0}`, and `v : VES G₀` satisfying `Params.verifyVES`. -/
 theorem vesVerifyWord_eq_true_iff (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    (pkSWord pkA₂Word hWord vesWord : List Bool) :
-    vesVerifyWord P d pkSWord pkA₂Word hWord vesWord = true ↔
-      ∃ (pkS pkA₂ : P.G₁.Carrier d) (h : P.G₀.Carrier d) (v : VES (P.G₀.Carrier d)),
-        pkS ≠ 0 ∧ pkA₂ ≠ 0 ∧ h ≠ 0 ∧
+    (pkSWord pkA₁Word pkA₂Word hWord vesWord : List Bool) :
+    vesVerifyWord P d pkSWord pkA₁Word pkA₂Word hWord vesWord = true ↔
+      ∃ (pkS : P.G₁.Carrier d) (pkA₁ : P.G₀.Carrier d) (pkA₂ : P.G₁.Carrier d)
+        (h : P.G₀.Carrier d) (v : VES (P.G₀.Carrier d)),
+        pkS ≠ 0 ∧ pkA₁ ≠ 0 ∧ pkA₂ ≠ 0 ∧ h ≠ 0 ∧
         pkSWord = P.G₁.encode d pkS ∧
+        pkA₁Word = P.G₀.encode d pkA₁ ∧
         pkA₂Word = P.G₁.encode d pkA₂ ∧
         hWord = P.G₀.encode d h ∧
         vesWord = encodeVES P.toPairingGroupFamily d v ∧
+        (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂ ∧
         (toParams P.toPairingGroupFamily d).verifyVES pkS pkA₂ h v := by
   simp only [vesVerifyWord, Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq,
-    isValidVES_eq_isSome_decodeVES]
+    isValidAdjKeyWord_eq_true_iff, isValidVES_eq_isSome_decodeVES]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨hpkSElem, hpkSNe⟩, hpkAElem⟩, hpkANe⟩, hhElem⟩, hhNe⟩, hvesSome⟩, hpair⟩
+  · rintro ⟨⟨⟨⟨⟨⟨hpkSElem, hpkSNe⟩, ⟨pkA₁, pkA₂, hpkA₁Ne, hpkA₂Ne, rfl, rfl, hkey⟩⟩,
+        hhElem⟩, hhNe⟩, hvesSome⟩, hpair⟩
     obtain ⟨pkS, -, hpkS⟩ := P.G₁Dec.exists_decode_eq_some_of_isElem hpkSElem
-    obtain ⟨pkA₂, -, hpkA₂⟩ := P.G₁Dec.exists_decode_eq_some_of_isElem hpkAElem
     obtain ⟨h, -, hh⟩ := P.toDecodableG₀.exists_decode_eq_some_of_isElem hhElem
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hvesSome
     have hves := encodeVES_eq_of_decodeVES_eq_some P.toDecodablePairingGroupFamily hv
-    change P.G₁.Carrier d at pkS pkA₂
+    change P.G₁.Carrier d at pkS
     change P.G₀.Carrier d at h
     change P.G₁.encode d pkS = pkSWord at hpkS
-    change P.G₁.encode d pkA₂ = pkA₂Word at hpkA₂
     change P.G₀.encode d h = hWord at hh
     rw [← hpkS, (P.G₁.encode_injective d).ne_iff] at hpkSNe
-    rw [← hpkA₂, (P.G₁.encode_injective d).ne_iff] at hpkANe
     rw [← hh, (P.G₀.encode_injective d).ne_iff] at hhNe
-    rw [hves, ← hpkS, ← hpkA₂, ← hh, encodeVES, vesPairDecoder, Decoder.decode_enc,
+    rw [hves, ← hpkS, ← hh, encodeVES, vesPairDecoder, Decoder.decode_enc,
       P.pairEncoded_encode, P.pairEncoded_encode, P.pairEncoded_encode, P.GT.add_encode,
       (P.GT.encode_injective d).eq_iff] at hpair
-    exact ⟨pkS, pkA₂, h, v, hpkSNe, hpkANe, hhNe, hpkS.symm, hpkA₂.symm, hh.symm, hves, hpair⟩
-  · rintro ⟨pkS, pkA₂, h, v, hpkSNe, hpkANe, hhNe, rfl, rfl, rfl, rfl, hver⟩
-    have h1 : P.isElem₁ (d, P.G₁.encode d pkS) = true := P.G₁Dec.isElem_encode d pkS
-    have h2 : P.isElem₁ (d, P.G₁.encode d pkA₂) = true := P.G₁Dec.isElem_encode d pkA₂
-    have h3 : P.isElem₀ (d, P.G₀.encode d h) = true := P.toDecodableG₀.isElem_encode d h
-    refine ⟨⟨⟨⟨⟨⟨⟨h1, (P.G₁.encode_injective d).ne hpkSNe⟩, h2⟩,
-      (P.G₁.encode_injective d).ne hpkANe⟩, h3⟩, (P.G₀.encode_injective d).ne hhNe⟩,
-      by simp [decodeVES_encodeVES]⟩, ?_⟩
+    exact ⟨pkS, pkA₁, pkA₂, h, v, hpkSNe, hpkA₁Ne, hpkA₂Ne, hhNe, hpkS.symm, rfl, rfl, hh.symm,
+      hves, hkey, hpair⟩
+  · rintro ⟨pkS, pkA₁, pkA₂, h, v, hpkSNe, hpkA₁Ne, hpkA₂Ne, hhNe, rfl, rfl, rfl, rfl, rfl,
+      hkey, hver⟩
+    refine ⟨⟨⟨⟨⟨⟨P.G₁Dec.isElem_encode d pkS, (P.G₁.encode_injective d).ne hpkSNe⟩,
+      ⟨pkA₁, pkA₂, hpkA₁Ne, hpkA₂Ne, rfl, rfl, hkey⟩⟩, P.toDecodableG₀.isElem_encode d h⟩,
+      (P.G₀.encode_injective d).ne hhNe⟩, by simp [decodeVES_encodeVES]⟩, ?_⟩
     rw [encodeVES, vesPairDecoder, Decoder.decode_enc, P.pairEncoded_encode,
       P.pairEncoded_encode, P.pairEncoded_encode, P.GT.add_encode]
     exact congrArg (P.GT.encode d) hver
 
-/-- Word-level VES verification holds on canonical `(pkS, pkA₂, h)` iff `pkS ≠ 0`, `pkA₂ ≠ 0`,
-`h ≠ 0`, and `vesWord` is the canonical encoding of a typed VES satisfying `Params.verifyVES`. -/
+/-- Word-level VES verification holds on canonical `(pkS, pkA₁, pkA₂, h)` iff `pkS ≠ 0`, `pkA₁ ≠ 0`,
+`pkA₂ ≠ 0`, `h ≠ 0`, `AdjudicatorKeyValid pkA₁ pkA₂`, and `vesWord` is the canonical encoding of a
+typed VES satisfying `Params.verifyVES`. -/
 theorem vesVerifyWord_iff_verifyVES (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    (pkS pkA₂ : P.G₁.Carrier d) (h : P.G₀.Carrier d) (vesWord : List Bool) :
-    vesVerifyWord P d (P.G₁.encode d pkS) (P.G₁.encode d pkA₂) (P.G₀.encode d h) vesWord = true ↔
-      pkS ≠ 0 ∧ pkA₂ ≠ 0 ∧ h ≠ 0 ∧
+    (pkS : P.G₁.Carrier d) (pkA₁ : P.G₀.Carrier d) (pkA₂ : P.G₁.Carrier d)
+    (h : P.G₀.Carrier d) (vesWord : List Bool) :
+    vesVerifyWord P d (P.G₁.encode d pkS) (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂)
+        (P.G₀.encode d h) vesWord = true ↔
+      pkS ≠ 0 ∧ pkA₁ ≠ 0 ∧ pkA₂ ≠ 0 ∧ h ≠ 0 ∧
+      (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂ ∧
       ∃ v : VES (P.G₀.Carrier d), vesWord = encodeVES P.toPairingGroupFamily d v ∧
         (toParams P.toPairingGroupFamily d).verifyVES pkS pkA₂ h v := by
   rw [vesVerifyWord_eq_true_iff]
   constructor
-  · rintro ⟨pkS', pkA₂', h', v, hpkSNe, hpkANe, hhNe, hpkS, hpkA₂, hh, hves, hver⟩
+  · rintro ⟨pkS', pkA₁', pkA₂', h', v, hpkSNe, hpkA₁Ne, hpkA₂Ne, hhNe, hpkS, hpkA₁, hpkA₂, hh,
+      hves, hkey, hver⟩
     cases P.G₁.encode_injective d hpkS
+    cases P.G₀.encode_injective d hpkA₁
     cases P.G₁.encode_injective d hpkA₂
     cases P.G₀.encode_injective d hh
-    exact ⟨hpkSNe, hpkANe, hhNe, v, hves, hver⟩
-  · rintro ⟨hpkSNe, hpkANe, hhNe, v, hves, hver⟩
-    exact ⟨pkS, pkA₂, h, v, hpkSNe, hpkANe, hhNe, rfl, rfl, rfl, hves, hver⟩
+    exact ⟨hpkSNe, hpkA₁Ne, hpkA₂Ne, hhNe, hkey, v, hves, hver⟩
+  · rintro ⟨hpkSNe, hpkA₁Ne, hpkA₂Ne, hhNe, hkey, v, hves, hver⟩
+    exact ⟨pkS, pkA₁, pkA₂, h, v, hpkSNe, hpkA₁Ne, hpkA₂Ne, hhNe, rfl, rfl, rfl, rfl, hves,
+      hkey, hver⟩
 
-/-- Because `vesVerifyWord` requires non-identity `(pkS, pkA₂, h)`, the all-zero VES `⟨0, 0⟩` is
-unconditionally rejected for every `(pkSWord, pkA₂Word, hWord)`. -/
+/-- Because `vesVerifyWord` requires non-identity `(pkS, pkA₁, pkA₂, h)`, the all-zero VES `⟨0, 0⟩`
+is unconditionally rejected for every `(pkSWord, pkA₁Word, pkA₂Word, hWord)`. -/
 theorem vesVerifyWord_zero_ves_eq_false (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
-    (pkSWord pkA₂Word hWord : List Bool) :
-    vesVerifyWord P d pkSWord pkA₂Word hWord
+    (pkSWord pkA₁Word pkA₂Word hWord : List Bool) :
+    vesVerifyWord P d pkSWord pkA₁Word pkA₂Word hWord
       (encodeVES P.toPairingGroupFamily d (⟨0, 0⟩ : VES (P.G₀.Carrier d))) = false := by
   rw [Bool.eq_false_iff, ne_eq, vesVerifyWord_eq_true_iff]
-  rintro ⟨pkS, pkA₂, h, v, hpkSNe, -, hhNe, -, -, -, hvesEq, hver⟩
+  rintro ⟨pkS, pkA₁, pkA₂, h, v, hpkSNe, -, -, hhNe, -, -, -, -, hvesEq, -, hver⟩
   have hv : v = ⟨0, 0⟩ := by
     have hdec := congrArg (decodeVES P.toDecodablePairingGroupFamily d) hvesEq
     simp only [decodeVES_encodeVES, Option.some.injEq] at hdec
@@ -567,34 +671,58 @@ theorem vesVerifyWord_zero_ves_eq_false (P : BiDecodablePairingGroupFamily) (d :
   let _ : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   exact (smul_eq_zero.mp hαh).elim hα hhNe
 
-/-- Output law of `vesCreateWord` on canonical inputs. -/
-theorem eval_vesCreateWord_eq (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    (skS : ZMod (P.G₀.order d)) (pkA₁ h : P.G₀.Carrier d) :
+/-- Output law of `vesCreateWord` on canonical valid inputs. -/
+theorem eval_vesCreateWord_eq (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {skS : ZMod (P.G₀.order d)} {pkA₁ h : P.G₀.Carrier d} {pkA₂ : P.G₁.Carrier d}
+    (hskS : skS ≠ 0) (hpkA₁ : pkA₁ ≠ 0) (hh : h ≠ 0)
+    (hkey : (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂) :
     ProbComp.eval (vesCreateWord P n d (P.G₁.toFamily.encScalar d skS)
-        (P.G₀.encode d pkA₁) (P.G₀.encode d h)) =
+        (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂) (P.G₀.encode d h)) =
       ((ProbComp.eval (P.G₀.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (P.G₀.order d))).map
-        fun r => encodeVES P d ((toParams P d).createVES skS pkA₁ h r) := by
-  have hsk : (ofBits (P.G₁.toFamily.encScalar d skS) : ZMod (P.G₀.order d)) = skS := by
-    simp only [PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk, encNat_apply,
-      ofBits_bits, ZMod.natCast_zmod_val]
-  rw [vesCreateWord, ProbComp.eval_bind, PMF.map_comp, ← PMF.bind_pure_comp]
+        fun r => some (encodeVES P.toPairingGroupFamily d
+          ((toParams P.toPairingGroupFamily d).createVES skS pkA₁ h r)) := by
+  have hskValid : (P.G₀.isScalarWord d (P.G₁.toFamily.encScalar d skS) &&
+      (P.G₁.toFamily.encScalar d skS != [])) = true :=
+    (isNonzeroScalarWord_iff P.G₀ d _).mpr ⟨skS, hskS, rfl⟩
+  have hadjValid : isValidAdjKeyWord P d (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂) = true :=
+    (isValidAdjKeyWord_eq_true_iff P d _ _).mpr
+      ⟨pkA₁, pkA₂, hpkA₁, pkA₂_ne_zero_of_adjudicatorKeyValid hpkA₁ hkey, rfl, rfl, hkey⟩
+  have hhElem : P.isElem₀ (d, P.G₀.encode d h) = true := P.toDecodableG₀.isElem_encode d h
+  have hhNe : (P.G₀.encode d h != P.G₀.encode d 0) = true :=
+    bne_iff_ne.mpr ((P.G₀.encode_injective d).ne hh)
+  rw [vesCreateWord, hskValid, hadjValid, hhElem, hhNe]
+  simp only [Bool.and_self, ↓reduceIte]
+  rw [ProbComp.eval_bind, PMF.map_comp, ← PMF.bind_pure_comp]
   congr 1 with r : 1
-  simp only [ProbComp.eval_pure, Function.comp_apply, P.G₀.smul_encode, P.G₀.add_encode, hsk,
-    encodeVES, Params.createVES, toParams]
+  simp only [ProbComp.eval_pure, Function.comp_apply, P.G₀.smul_encode, P.G₀.add_encode,
+    ofBits_encScalar_cast P.G₁.toFamily d skS, encodeVES, Params.createVES, toParams]
 
-/-- Every ciphertext in the support of `vesCreateWord` uses a nonzero blinding scalar `r ≠ 0`, so
-its blinding component `μ = r • g₀` is nonzero and, whenever `pkA₁ ≠ 0`, its masked component `ω`
-never exposes the unblinded BLS signature `skS • h`. -/
-theorem mem_support_vesCreateWord (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    (skS : ZMod (P.G₀.order d)) {pkA₁ h : P.G₀.Carrier d} (hpkA₁ : pkA₁ ≠ 0)
-    {vesWord : List Bool}
-    (hmem : vesWord ∈ (ProbComp.eval (vesCreateWord P n d (P.G₁.toFamily.encScalar d skS)
-      (P.G₀.encode d pkA₁) (P.G₀.encode d h))).support) :
+/-- `vesCreateWord` fails closed with `PMF.pure none` whenever `skSWord` is zero/non-canonical,
+`(pkA₁Word, pkA₂Word)` fails `isValidAdjKeyWord`, or `hWord` is identity/non-canonical. -/
+theorem eval_vesCreateWord_of_invalid (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {skSWord pkA₁Word pkA₂Word hWord : List Bool}
+    (hinv : (P.G₀.isScalarWord d skSWord && (skSWord != []) &&
+      isValidAdjKeyWord P d pkA₁Word pkA₂Word &&
+      P.isElem₀ (d, hWord) && (hWord != P.G₀.encode d 0)) = false) :
+    ProbComp.eval (vesCreateWord P n d skSWord pkA₁Word pkA₂Word hWord) = PMF.pure none := by
+  simp only [vesCreateWord, hinv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
+
+/-- Every ciphertext in the support of `vesCreateWord` on valid inputs is `some vesWord` with a
+nonzero blinding scalar `r ≠ 0`, so its blinding component `μ = r • g₀` is nonzero and its masked
+component `ω` never exposes the unblinded BLS signature `skS • h`. -/
+theorem mem_support_vesCreateWord (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {skS : ZMod (P.G₀.order d)} {pkA₁ h : P.G₀.Carrier d} {pkA₂ : P.G₁.Carrier d}
+    (hskS : skS ≠ 0) (hpkA₁ : pkA₁ ≠ 0) (hh : h ≠ 0)
+    (hkey : (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂)
+    {out : Option (List Bool)}
+    (hmem : out ∈ (ProbComp.eval (vesCreateWord P n d (P.G₁.toFamily.encScalar d skS)
+      (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂) (P.G₀.encode d h))).support) :
     ∃ r : ZMod (P.G₀.order d), r ≠ 0 ∧
-      vesWord = encodeVES P d ((toParams P d).createVES skS pkA₁ h r) ∧
-      ((toParams P d).createVES skS pkA₁ h r).mu ≠ 0 ∧
-      ((toParams P d).createVES skS pkA₁ h r).omega ≠ skS • h := by
-  rw [eval_vesCreateWord_eq, PMF.mem_support_map_iff] at hmem
+      out = some (encodeVES P.toPairingGroupFamily d
+        ((toParams P.toPairingGroupFamily d).createVES skS pkA₁ h r)) ∧
+      ((toParams P.toPairingGroupFamily d).createVES skS pkA₁ h r).mu ≠ 0 ∧
+      ((toParams P.toPairingGroupFamily d).createVES skS pkA₁ h r).omega ≠ skS • h := by
+  rw [eval_vesCreateWord_eq P n d hskS hpkA₁ hh hkey, PMF.mem_support_map_iff] at hmem
   obtain ⟨r, hrMem, rfl⟩ := hmem
   rw [PMF.mem_support_map_iff] at hrMem
   obtain ⟨rN, hrNMem, rfl⟩ := hrMem
@@ -607,83 +735,102 @@ theorem mem_support_vesCreateWord (P : PairingGroupFamily) (n : ℕ) (d : P.G₀
   · simp only [Params.createVES, ne_eq, add_eq_left, smul_eq_zero, not_or]
     exact ⟨hr, hpkA₁⟩
 
-/-- Word-level completeness: every VES in the support of `vesCreateWord` passes `vesVerifyWord`
-whenever the signer secret key, adjudicator `G₁` public key, and message digest are nonzero and
-the adjudicator public-key pair is consistent. -/
+/-- Word-level completeness: every output in the support of `vesCreateWord` on valid nonzero keys
+and digest is `some vesWord` passing `vesVerifyWord`. -/
 theorem vesVerifyWord_vesCreateWord (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    (skS : ZMod (P.G₀.order d)) {pkA₁ h : P.G₀.Carrier d} {pkA₂ : P.G₁.Carrier d}
-    (hskS : skS ≠ 0) (hpkA₂ : pkA₂ ≠ 0) (hh : h ≠ 0)
+    {skS : ZMod (P.G₀.order d)} {pkA₁ h : P.G₀.Carrier d} {pkA₂ : P.G₁.Carrier d}
+    (hskS : skS ≠ 0) (hpkA₁ : pkA₁ ≠ 0) (hh : h ≠ 0)
     (hkey : (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂)
-    {vesWord : List Bool}
-    (hmem : vesWord ∈ (ProbComp.eval (vesCreateWord P.toPairingGroupFamily n d
-      (P.G₁.toFamily.encScalar d skS) (P.G₀.encode d pkA₁) (P.G₀.encode d h))).support) :
-    vesVerifyWord P d (P.G₁.encode d (skS • P.G₁.generator d)) (P.G₁.encode d pkA₂)
-      (P.G₀.encode d h) vesWord = true := by
-  rw [eval_vesCreateWord_eq, PMF.mem_support_map_iff] at hmem
+    {out : Option (List Bool)}
+    (hmem : out ∈ (ProbComp.eval (vesCreateWord P n d (P.G₁.toFamily.encScalar d skS)
+      (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂) (P.G₀.encode d h))).support) :
+    ∃ vesWord, out = some vesWord ∧
+      vesVerifyWord P d (P.G₁.encode d (skS • P.G₁.generator d)) (P.G₀.encode d pkA₁)
+        (P.G₁.encode d pkA₂) (P.G₀.encode d h) vesWord = true := by
+  rw [eval_vesCreateWord_eq P n d hskS hpkA₁ hh hkey, PMF.mem_support_map_iff] at hmem
   obtain ⟨r, -, rfl⟩ := hmem
   have hpkS : skS • P.G₁.generator d ≠ 0 := by
     intro h0
     exact hskS (P.G₁.toFamily.smul_generator_injective d (by simpa only [zero_smul] using h0))
-  exact (vesVerifyWord_iff_verifyVES P d _ _ _ _).mpr
-    ⟨hpkS, hpkA₂, hh, _, rfl, (toParams P.toPairingGroupFamily d).verifyVES_createVES hkey⟩
+  refine ⟨_, rfl, (vesVerifyWord_iff_verifyVES P d _ _ _ _ _).mpr
+    ⟨hpkS, hpkA₁, pkA₂_ne_zero_of_adjudicatorKeyValid hpkA₁ hkey, hh, hkey, _, rfl,
+      (toParams P.toPairingGroupFamily d).verifyVES_createVES hkey⟩⟩
+
+private theorem vesAdjudicateWord_canonical_cond (P : BiDecodablePairingGroupFamily)
+    (d : P.G₀.Desc) {skA : ZMod (P.G₀.order d)} (hskA : skA ≠ 0) :
+    (P.G₀.isScalarWord d (P.G₀.encScalar d skA) && (P.G₀.encScalar d skA != []) &&
+      decide (P.G₀.smul (d, ofBits (P.G₀.encScalar d skA), P.G₀.encode d (P.G₀.generator d)) =
+        P.G₀.encode d (skA • P.G₀.generator d)) &&
+      decide (P.G₁.smul (d, ofBits (P.G₀.encScalar d skA), P.G₁.encode d (P.G₁.generator d)) =
+        P.G₁.encode d (skA • P.G₁.generator d))) = true := by
+  have hskValid : (P.G₀.isScalarWord d (P.G₀.encScalar d skA) &&
+      (P.G₀.encScalar d skA != [])) = true :=
+    (isNonzeroScalarWord_iff P.G₀ d _).mpr ⟨skA, hskA, rfl⟩
+  simp only [hskValid, Bool.true_and, P.G₀.smul_encode, P.G₁.smul_encode,
+    ofBits_encScalar_cast P.G₀ d skA, decide_true]
 
 /-- Full keygen-to-adjudication completeness: every signer key pair from `vesSignerKeyGenWord`,
-every adjudicator key tuple from `vesAdjKeyGenWord`, every nonzero digest `h ≠ 0`, and every VES
-in the support of `vesCreateWord` passes `vesVerifyWord` and adjudicates via `vesAdjudicateWord`
-to `some (P.G₀.encode d (skS • h))`. -/
+every adjudicator key tuple from `vesAdjKeyGenWord`, every nonzero digest `h ≠ 0`, and every output
+in the support of `vesCreateWord` is `some vesWord` passing `vesVerifyWord` and adjudicating via
+`vesAdjudicateWord` to `some (P.G₀.encode d (skS • h))`. -/
 theorem vesVerifyWord_vesCreateWord_of_keyGen (P : BiDecodablePairingGroupFamily) (n : ℕ)
-    (d : P.G₀.Desc) {pkS skSWord pkA₁ pkA₂ skAWord vesWord : List Bool} {h : P.G₀.Carrier d}
+    (d : P.G₀.Desc) {pkS skSWord pkA₁ pkA₂ skAWord : List Bool} {out : Option (List Bool)}
+    {h : P.G₀.Carrier d}
     (hS : (pkS, skSWord) ∈ (ProbComp.eval (vesSignerKeyGenWord P.toPairingGroupFamily n d)).support)
     (hA : ((pkA₁, pkA₂), skAWord) ∈
       (ProbComp.eval (vesAdjKeyGenWord P.toPairingGroupFamily n d)).support)
     (hh : h ≠ 0)
-    (hves : vesWord ∈ (ProbComp.eval (vesCreateWord P.toPairingGroupFamily n d skSWord pkA₁
+    (hves : out ∈ (ProbComp.eval (vesCreateWord P n d skSWord pkA₁ pkA₂
       (P.G₀.encode d h))).support) :
-    vesVerifyWord P d pkS pkA₂ (P.G₀.encode d h) vesWord = true ∧
-      vesAdjudicateWord P d pkS pkA₂ skAWord (P.G₀.encode d h) vesWord =
+    ∃ vesWord, out = some vesWord ∧
+      vesVerifyWord P d pkS pkA₁ pkA₂ (P.G₀.encode d h) vesWord = true ∧
+      vesAdjudicateWord P d pkS pkA₁ pkA₂ skAWord (P.G₀.encode d h) vesWord =
         some (P.G₀.smul (d, ofBits skSWord, P.G₀.encode d h)) := by
   obtain ⟨skS, hskS, rfl, rfl, -⟩ := mem_support_vesSignerKeyGenWord P.toPairingGroupFamily n d hS
   obtain ⟨skA, hskA, rfl, rfl, rfl, -, -⟩ :=
     mem_support_vesAdjKeyGenWord P.toPairingGroupFamily n d hA
-  have hpkA₂ : skA • P.G₁.generator d ≠ 0 := fun h0 =>
-    hskA (P.G₁.toFamily.smul_generator_injective d (by simpa only [zero_smul] using h0))
-  have hver := vesVerifyWord_vesCreateWord P n d skS hskS hpkA₂ hh
-    ((toParams P.toPairingGroupFamily d).adjudicatorKeyValid_of_sk skA) hves
-  refine ⟨hver, ?_⟩
-  obtain ⟨-, -, -, v, rfl, hv⟩ := (vesVerifyWord_iff_verifyVES P d _ _ h vesWord).mp hver
-  have hsk : (ofBits (P.G₁.toFamily.encScalar d skS) : ZMod (P.G₀.order d)) = skS := by
-    simp only [PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk, encNat_apply,
-      ofBits_bits, ZMod.natCast_zmod_val]
-  simp only [vesAdjudicateWord, hver, ↓reduceIte, vesExtractRawWord_encodeVES,
+  have hpkA₁ : skA • P.G₀.generator d ≠ 0 := fun h0 =>
+    hskA (P.G₀.smul_generator_injective d (by simpa only [zero_smul] using h0))
+  obtain ⟨vesWord, rfl, hver⟩ :=
+    vesVerifyWord_vesCreateWord P n d (pkA₂ := skA • P.G₁.generator d) hskS hpkA₁ hh
+      ((toParams P.toPairingGroupFamily d).adjudicatorKeyValid_of_sk skA) hves
+  refine ⟨vesWord, rfl, hver, ?_⟩
+  obtain ⟨-, -, -, -, -, v, rfl, hv⟩ := (vesVerifyWord_iff_verifyVES P d _ _ _ h vesWord).mp hver
+  rw [vesAdjudicateWord, vesAdjudicateWord_canonical_cond P d hskA, hver]
+  simp only [Bool.and_self, ↓reduceIte, vesExtractRawWord_encodeVES,
     (toParams P.toPairingGroupFamily d).adjudicate_eq_sign_of_verifyVES
-      (leftNondegenerate_toParams P.toPairingGroupFamily d) hv, P.G₀.smul_encode, hsk]
+      (leftNondegenerate_toParams P.toPairingGroupFamily d) hv, P.G₀.smul_encode,
+    ofBits_encScalar_cast P.G₁.toFamily d skS]
 
-/-- Output law of `vesReRandWord` on a canonical non-identity adjudicator key `pkA₁ ≠ 0` and
+/-- Output law of `vesReRandWord` on a canonical valid adjudicator key pair `(pkA₁, pkA₂)` and
 canonical VES pair `v`. -/
-theorem eval_vesReRandWord_encodeVES (P : DecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    {pkA₁ : P.G₀.Carrier d} (hpkA₁ : pkA₁ ≠ 0) (v : VES (P.G₀.Carrier d)) :
-    ProbComp.eval (vesReRandWord P n d (P.G₀.encode d pkA₁)
+theorem eval_vesReRandWord_encodeVES (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {pkA₁ : P.G₀.Carrier d} {pkA₂ : P.G₁.Carrier d}
+    (hpkA₁ : pkA₁ ≠ 0)
+    (hkey : (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂)
+    (v : VES (P.G₀.Carrier d)) :
+    ProbComp.eval (vesReRandWord P n d (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂)
         (encodeVES P.toPairingGroupFamily d v)) =
       ((ProbComp.eval (P.G₀.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (P.G₀.order d))).map
         fun r' => some (encodeVES P.toPairingGroupFamily d
           ((toParams P.toPairingGroupFamily d).reRand pkA₁ r' v)) := by
-  have helem : P.isElem₀ (d, P.G₀.encode d pkA₁) = true := P.toDecodableG₀.isElem_encode d pkA₁
-  have hne : (P.G₀.encode d pkA₁ != P.G₀.encode d 0) = true :=
-    bne_iff_ne.mpr ((P.G₀.encode_injective d).ne hpkA₁)
-  rw [vesReRandWord, helem, hne, isValidVES_encodeVES]
+  have hadj : isValidAdjKeyWord P d (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂) = true :=
+    (isValidAdjKeyWord_eq_true_iff P d _ _).mpr
+      ⟨pkA₁, pkA₂, hpkA₁, pkA₂_ne_zero_of_adjudicatorKeyValid hpkA₁ hkey, rfl, rfl, hkey⟩
+  rw [vesReRandWord, hadj, isValidVES_encodeVES]
   simp only [Bool.and_self, ↓reduceIte]
   rw [ProbComp.eval_bind, PMF.map_comp, ← PMF.bind_pure_comp]
   congr 1 with r' : 1
   simp only [ProbComp.eval_pure, Function.comp_apply, encodeVES, vesPairDecoder, Decoder.decode_enc,
     P.G₀.smul_encode, P.G₀.add_encode, Params.reRand, toParams]
 
-/-- `vesReRandWord` returns `PMF.pure none` whenever `pkA₁Word` is not a canonical non-identity
-`G₀` word or `vesWord` fails `isValidVES`. -/
-theorem eval_vesReRandWord_of_invalid (P : DecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
-    {pkA₁Word vesWord : List Bool}
-    (hinv : (P.isElem₀ (d, pkA₁Word) && (pkA₁Word != P.G₀.encode d 0) &&
-      isValidVES P d vesWord) = false) :
-    ProbComp.eval (vesReRandWord P n d pkA₁Word vesWord) = PMF.pure none := by
+/-- `vesReRandWord` returns `PMF.pure none` whenever `(pkA₁Word, pkA₂Word)` fails
+`isValidAdjKeyWord` or `vesWord` fails `isValidVES`. -/
+theorem eval_vesReRandWord_of_invalid (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
+    {pkA₁Word pkA₂Word vesWord : List Bool}
+    (hinv : (isValidAdjKeyWord P d pkA₁Word pkA₂Word &&
+      isValidVES P.toDecodablePairingGroupFamily d vesWord) = false) :
+    ProbComp.eval (vesReRandWord P n d pkA₁Word pkA₂Word vesWord) = PMF.pure none := by
   simp only [vesReRandWord, hinv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
 
 /-- Word-level public re-randomization on valid inputs always returns `some vesWord'` strictly
@@ -691,40 +838,24 @@ distinct from `vesWord` (avoiding linkable `r' = 0` no-ops) and preserves `vesVe
 theorem vesVerifyWord_vesReRandWord (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
     {pkS pkA₂ : P.G₁.Carrier d} {pkA₁ h : P.G₀.Carrier d} {vesWord : List Bool}
     {out : Option (List Bool)}
-    (hkey : (toParams P.toPairingGroupFamily d).AdjudicatorKeyValid pkA₁ pkA₂)
-    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₁.encode d pkA₂) (P.G₀.encode d h)
-      vesWord = true)
-    (hmem : out ∈ (ProbComp.eval (vesReRandWord P.toDecodablePairingGroupFamily n d
-      (P.G₀.encode d pkA₁) vesWord)).support) :
+    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂)
+      (P.G₀.encode d h) vesWord = true)
+    (hmem : out ∈ (ProbComp.eval (vesReRandWord P n d (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂)
+      vesWord)).support) :
     ∃ vesWord', out = some vesWord' ∧ vesWord' ≠ vesWord ∧
-      vesVerifyWord P d (P.G₁.encode d pkS) (P.G₁.encode d pkA₂) (P.G₀.encode d h)
-        vesWord' = true := by
-  obtain ⟨hpkS, hpkA₂, hh, v, rfl, hv⟩ :=
-    (vesVerifyWord_iff_verifyVES P d pkS pkA₂ h vesWord).mp hver
-  have hpkA₁ : pkA₁ ≠ 0 := by
-    intro h0
-    obtain ⟨skA, hskAEq⟩ := P.G₁.toFamily.smul_generator_surjective d pkA₂
-    change ZMod (P.G₀.order d) at skA
-    change skA • P.G₁.generator d = pkA₂ at hskAEq
-    subst hskAEq
-    have hpair : skA • P.GT.generator d = 0 := by
-      have h1 := hkey
-      rw [Params.AdjudicatorKeyValid, toParams, h0, map_zero, LinearMap.zero_apply, map_smul,
-        P.pair_generator] at h1
-      exact h1.symm
-    let _ : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-    rcases smul_eq_zero.mp hpair with rfl | hgt
-    · exact hpkA₂ (zero_smul _ _)
-    · exact P.GT.generator_ne_zero d hgt
-  rw [eval_vesReRandWord_encodeVES P.toDecodablePairingGroupFamily n d hpkA₁,
-    PMF.mem_support_map_iff] at hmem
+      vesVerifyWord P d (P.G₁.encode d pkS) (P.G₀.encode d pkA₁) (P.G₁.encode d pkA₂)
+        (P.G₀.encode d h) vesWord' = true := by
+  obtain ⟨hpkS, hpkA₁, hpkA₂, hh, hkey, v, rfl, hv⟩ :=
+    (vesVerifyWord_iff_verifyVES P d pkS pkA₁ pkA₂ h vesWord).mp hver
+  rw [eval_vesReRandWord_encodeVES P n d hpkA₁ hkey, PMF.mem_support_map_iff] at hmem
   obtain ⟨r', hr'Mem, rfl⟩ := hmem
   rw [PMF.mem_support_map_iff] at hr'Mem
   obtain ⟨r'N, hr'NMem, rfl⟩ := hr'Mem
   have hr' : (r'N : ZMod (P.G₀.order d)) ≠ 0 :=
     P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr'NMem
-  refine ⟨_, rfl, ?_, (vesVerifyWord_iff_verifyVES P d pkS pkA₂ h _).mpr
-    ⟨hpkS, hpkA₂, hh, _, rfl, (toParams P.toPairingGroupFamily d).verifyVES_reRand hkey hv⟩⟩
+  refine ⟨_, rfl, ?_, (vesVerifyWord_iff_verifyVES P d pkS pkA₁ pkA₂ h _).mpr
+    ⟨hpkS, hpkA₁, hpkA₂, hh, hkey, _, rfl,
+      (toParams P.toPairingGroupFamily d).verifyVES_reRand hkey hv⟩⟩
   intro heq
   have hdec := congrArg (decodeVES P.toDecodablePairingGroupFamily d) heq
   simp only [decodeVES_encodeVES, Option.some.injEq] at hdec
@@ -738,31 +869,30 @@ ciphertexts. -/
 theorem vesAdjudicateWord_vesReRandWord (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
     {pkS : P.G₁.Carrier d} (skA : ZMod (P.G₀.order d)) {h : P.G₀.Carrier d} {vesWord : List Bool}
     {out : Option (List Bool)}
-    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₁.encode d (skA • P.G₁.generator d))
-      (P.G₀.encode d h) vesWord = true)
-    (hmem : out ∈ (ProbComp.eval (vesReRandWord P.toDecodablePairingGroupFamily n d
-      (P.G₀.encode d (skA • P.G₀.generator d)) vesWord)).support) :
+    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₀.encode d (skA • P.G₀.generator d))
+      (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encode d h) vesWord = true)
+    (hmem : out ∈ (ProbComp.eval (vesReRandWord P n d (P.G₀.encode d (skA • P.G₀.generator d))
+      (P.G₁.encode d (skA • P.G₁.generator d)) vesWord)).support) :
     ∃ vesWord', out = some vesWord' ∧
-      vesAdjudicateWord P d (P.G₁.encode d pkS) (P.G₁.encode d (skA • P.G₁.generator d))
-        (P.G₀.encScalar d skA) (P.G₀.encode d h) vesWord' =
-      vesAdjudicateWord P d (P.G₁.encode d pkS) (P.G₁.encode d (skA • P.G₁.generator d))
-        (P.G₀.encScalar d skA) (P.G₀.encode d h) vesWord := by
-  obtain ⟨-, hpkA₂, -, v, rfl, -⟩ := (vesVerifyWord_iff_verifyVES P d pkS _ h vesWord).mp hver
+      vesAdjudicateWord P d (P.G₁.encode d pkS) (P.G₀.encode d (skA • P.G₀.generator d))
+        (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encScalar d skA)
+        (P.G₀.encode d h) vesWord' =
+      vesAdjudicateWord P d (P.G₁.encode d pkS) (P.G₀.encode d (skA • P.G₀.generator d))
+        (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encScalar d skA)
+        (P.G₀.encode d h) vesWord := by
+  obtain ⟨-, hpkA₁, hpkA₂, -, hkey, v, rfl, -⟩ :=
+    (vesVerifyWord_iff_verifyVES P d pkS _ _ h vesWord).mp hver
   have hskA : skA ≠ 0 := fun h0 => hpkA₂ (by simp only [h0, zero_smul])
-  have hpkA₁ : skA • P.G₀.generator d ≠ 0 := fun h0 =>
-    hskA (P.G₀.smul_generator_injective d (by simpa only [zero_smul] using h0))
-  obtain ⟨vesWord', hout, -, hver'⟩ := vesVerifyWord_vesReRandWord P n d
-    ((toParams P.toPairingGroupFamily d).adjudicatorKeyValid_of_sk skA) hver hmem
-  rw [eval_vesReRandWord_encodeVES P.toDecodablePairingGroupFamily n d hpkA₁,
-    PMF.mem_support_map_iff] at hmem
+  obtain ⟨vesWord', hout, -, hver'⟩ := vesVerifyWord_vesReRandWord P n d hver hmem
+  rw [eval_vesReRandWord_encodeVES P n d hpkA₁ hkey, PMF.mem_support_map_iff] at hmem
   obtain ⟨r', -, hr'Eq⟩ := hmem
   have hvesEq : vesWord' = encodeVES P.toPairingGroupFamily d
       ((toParams P.toPairingGroupFamily d).reRand (skA • P.G₀.generator d) r' v) :=
     Option.some.inj (hout.symm.trans hr'Eq.symm)
   refine ⟨vesWord', hout, ?_⟩
-  dsimp only [toParams] at hver'
-  rw [vesAdjudicateWord, ite_eq_left hver', vesAdjudicateWord, ite_eq_left hver, hvesEq,
-    vesExtractRawWord_encodeVES, vesExtractRawWord_encodeVES]
+  have hcond := vesAdjudicateWord_canonical_cond P d hskA
+  rw [vesAdjudicateWord, hcond, hver', vesAdjudicateWord, hcond, hver]
+  simp only [Bool.and_self, ↓reduceIte, hvesEq, vesExtractRawWord_encodeVES]
   exact congrArg (some ∘ P.G₀.encode d)
     (adjudicate_reRand (toParams P.toPairingGroupFamily d) skA r' v)
 
@@ -771,13 +901,13 @@ yields a canonically encoded word BLS signature passing the native BLS verificat
 theorem blsVerify_vesExtractRawWord_of_vesVerifyWord (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) {pkS : P.G₁.Carrier d} {skA : ZMod (P.G₀.order d)} {h : P.G₀.Carrier d}
     {vesWord : List Bool}
-    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₁.encode d (skA • P.G₁.generator d))
-      (P.G₀.encode d h) vesWord = true) :
+    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₀.encode d (skA • P.G₀.generator d))
+      (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encode d h) vesWord = true) :
     let sigWord := vesExtractRawWord P.toPairingGroupFamily d (P.G₀.encScalar d skA) vesWord
     P.isElem₀ (d, sigWord) = true ∧
       P.pairEncoded (d, P.G₀.encode d h, P.G₁.encode d pkS) =
         P.pairEncoded (d, sigWord, P.G₁.encode d (P.G₁.generator d)) := by
-  obtain ⟨-, -, -, v, rfl, hv⟩ := (vesVerifyWord_iff_verifyVES P d pkS _ h vesWord).mp hver
+  obtain ⟨-, -, -, -, -, v, rfl, hv⟩ := (vesVerifyWord_iff_verifyVES P d pkS _ _ h vesWord).mp hver
   dsimp only
   rw [vesExtractRawWord_encodeVES]
   refine ⟨DecodablePrimeOrderGroupFamily.isElem_encode P.toDecodableG₀ d _, ?_⟩
@@ -785,56 +915,90 @@ theorem blsVerify_vesExtractRawWord_of_vesVerifyWord (P : BiDecodablePairingGrou
   exact congrArg (P.GT.encode d)
     ((toParams P.toPairingGroupFamily d).verifyBLS_adjudicate_of_verifyVES hv).symm
 
+/-- Universal raw-word adjudication soundness: whenever `vesAdjudicateWord` returns `some sigWord`
+on arbitrary input bit strings (including adversarially crafted keys, secret-key words, or VES
+words), `sigWord` is a canonically encoded `G₀` word passing native BLS verification against
+`(pkSWord, hWord)`. -/
+theorem blsVerify_vesAdjudicateWord_of_eq_some (P : BiDecodablePairingGroupFamily)
+    (d : P.G₀.Desc) {pkSWord pkA₁Word pkA₂Word skAWord hWord vesWord sigWord : List Bool}
+    (hadj : vesAdjudicateWord P d pkSWord pkA₁Word pkA₂Word skAWord hWord vesWord = some sigWord) :
+    P.isElem₀ (d, sigWord) = true ∧
+      P.pairEncoded (d, hWord, pkSWord) =
+        P.pairEncoded (d, sigWord, P.G₁.encode d (P.G₁.generator d)) := by
+  unfold vesAdjudicateWord at hadj
+  split_ifs at hadj with hc
+  simp only [Option.some.injEq] at hadj
+  subst hadj
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨hsk, hpkA₁⟩, hpkA₂⟩, hver⟩ := hc
+  obtain ⟨skA, -, rfl⟩ := (isNonzeroScalarWord_iff P.G₀ d skAWord).mp
+    (by simpa only [Bool.and_eq_true] using hsk)
+  rw [P.G₀.smul_encode, ofBits_encScalar_cast P.G₀ d skA] at hpkA₁
+  rw [P.G₁.smul_encode, ofBits_encScalar_cast P.G₀ d skA] at hpkA₂
+  subst hpkA₁ hpkA₂
+  obtain ⟨pkS, -, -, h, -, -, -, -, -, rfl, -, -, rfl, -, -, -⟩ :=
+    (vesVerifyWord_eq_true_iff P d _ _ _ _ _).mp hver
+  exact blsVerify_vesExtractRawWord_of_vesVerifyWord P d hver
+
 /-- Universal word-level adjudication soundness: checked `vesAdjudicateWord` on any valid word VES
 (even adversarially crafted) returns `some sigWord` where `sigWord` is a canonically encoded word
 BLS signature passing the native BLS verification check. -/
 theorem blsVerify_vesAdjudicateWord_of_vesVerifyWord (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) {pkS : P.G₁.Carrier d} {skA : ZMod (P.G₀.order d)} {h : P.G₀.Carrier d}
     {vesWord : List Bool}
-    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₁.encode d (skA • P.G₁.generator d))
-      (P.G₀.encode d h) vesWord = true) :
+    (hver : vesVerifyWord P d (P.G₁.encode d pkS) (P.G₀.encode d (skA • P.G₀.generator d))
+      (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encode d h) vesWord = true) :
     ∃ sigWord,
-      vesAdjudicateWord P d (P.G₁.encode d pkS) (P.G₁.encode d (skA • P.G₁.generator d))
-        (P.G₀.encScalar d skA) (P.G₀.encode d h) vesWord = some sigWord ∧
+      vesAdjudicateWord P d (P.G₁.encode d pkS) (P.G₀.encode d (skA • P.G₀.generator d))
+        (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encScalar d skA)
+        (P.G₀.encode d h) vesWord = some sigWord ∧
       P.isElem₀ (d, sigWord) = true ∧
       P.pairEncoded (d, P.G₀.encode d h, P.G₁.encode d pkS) =
         P.pairEncoded (d, sigWord, P.G₁.encode d (P.G₁.generator d)) := by
+  obtain ⟨-, -, hpkA₂, -, -, -, -, -⟩ := (vesVerifyWord_iff_verifyVES P d pkS _ _ h vesWord).mp hver
+  have hskA : skA ≠ 0 := fun h0 => hpkA₂ (by simp only [h0, zero_smul])
   obtain ⟨helem, hpair⟩ := blsVerify_vesExtractRawWord_of_vesVerifyWord P d hver
   exact ⟨vesExtractRawWord P.toPairingGroupFamily d (P.G₀.encScalar d skA) vesWord,
-    by simp only [vesAdjudicateWord, hver, ↓reduceIte], helem, hpair⟩
+    by simp only [vesAdjudicateWord, vesAdjudicateWord_canonical_cond P d hskA, hver, Bool.and_self,
+      ↓reduceIte], helem, hpair⟩
 
 /-- Word-level adjudication uniqueness: checked `vesAdjudicateWord` on any valid word VES under
-`(skS • g₁, skA • g₁)` recovers `some (P.G₀.encode d (skS • h))`. -/
+`(skS • g₁, skA • g₀, skA • g₁)` recovers `some (P.G₀.encode d (skS • h))`. -/
 theorem vesAdjudicateWord_eq_blsSign_of_vesVerifyWord (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) {skS skA : ZMod (P.G₀.order d)} {h : P.G₀.Carrier d} {vesWord : List Bool}
     (hver : vesVerifyWord P d (P.G₁.encode d (skS • P.G₁.generator d))
-      (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encode d h) vesWord = true) :
+      (P.G₀.encode d (skA • P.G₀.generator d)) (P.G₁.encode d (skA • P.G₁.generator d))
+      (P.G₀.encode d h) vesWord = true) :
     vesAdjudicateWord P d (P.G₁.encode d (skS • P.G₁.generator d))
-      (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encScalar d skA) (P.G₀.encode d h) vesWord =
+      (P.G₀.encode d (skA • P.G₀.generator d)) (P.G₁.encode d (skA • P.G₁.generator d))
+      (P.G₀.encScalar d skA) (P.G₀.encode d h) vesWord =
       some (P.G₀.encode d (skS • h)) := by
-  obtain ⟨-, -, -, v, rfl, hv⟩ := (vesVerifyWord_iff_verifyVES P d _ _ h vesWord).mp hver
-  simp only [vesAdjudicateWord, hver, ↓reduceIte, vesExtractRawWord_encodeVES,
+  obtain ⟨-, -, hpkA₂, -, -, v, rfl, hv⟩ :=
+    (vesVerifyWord_iff_verifyVES P d _ _ _ h vesWord).mp hver
+  have hskA : skA ≠ 0 := fun h0 => hpkA₂ (by simp only [h0, zero_smul])
+  simp only [vesAdjudicateWord, vesAdjudicateWord_canonical_cond P d hskA, hver, Bool.and_self,
+    ↓reduceIte, vesExtractRawWord_encodeVES,
     (toParams P.toPairingGroupFamily d).adjudicate_eq_sign_of_verifyVES
       (leftNondegenerate_toParams P.toPairingGroupFamily d) hv]
 
 /-- Word-level statistical re-randomization hiding: for any valid word VES `vesWord`,
 re-randomizing it with `vesReRandWord` is within statistical distance
-`2 / P.G₀.order d + 2 / 2 ^ n` of `some <$> vesCreateWord` on the same digest `h`. -/
+`2 / P.G₀.order d + 2 / 2 ^ n` of `vesCreateWord` on the same digest `h`. -/
 theorem closeTo_vesReRandWord_vesCreateWord (P : BiDecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) (skS skA : ZMod (P.G₀.order d)) (h : P.G₀.Carrier d) {vesWord : List Bool}
     (hver : vesVerifyWord P d (P.G₁.encode d (skS • P.G₁.generator d))
-      (P.G₁.encode d (skA • P.G₁.generator d)) (P.G₀.encode d h) vesWord = true) :
+      (P.G₀.encode d (skA • P.G₀.generator d)) (P.G₁.encode d (skA • P.G₁.generator d))
+      (P.G₀.encode d h) vesWord = true) :
     CloseTo
-      (ProbComp.eval (vesReRandWord P.toDecodablePairingGroupFamily n d
-        (P.G₀.encode d (skA • P.G₀.generator d)) vesWord))
-      ((ProbComp.eval (vesCreateWord P.toPairingGroupFamily n d
-        (P.G₁.toFamily.encScalar d skS) (P.G₀.encode d (skA • P.G₀.generator d))
-        (P.G₀.encode d h))).map some)
+      (ProbComp.eval (vesReRandWord P n d (P.G₀.encode d (skA • P.G₀.generator d))
+        (P.G₁.encode d (skA • P.G₁.generator d)) vesWord))
+      (ProbComp.eval (vesCreateWord P n d (P.G₁.toFamily.encScalar d skS)
+        (P.G₀.encode d (skA • P.G₀.generator d)) (P.G₁.encode d (skA • P.G₁.generator d))
+        (P.G₀.encode d h)))
       ((2 : ℝ≥0) / P.G₀.order d + (2 : ℝ≥0) / 2 ^ n : ℝ≥0) := by
-  obtain ⟨-, hpkA₂, -, v, rfl, hv⟩ := (vesVerifyWord_iff_verifyVES P d _ _ h vesWord).mp hver
-  have hskA : skA ≠ 0 := fun h0 => hpkA₂ (by simp only [h0, zero_smul])
-  have hpkA₁ : skA • P.G₀.generator d ≠ 0 := fun h0 =>
-    hskA (P.G₀.smul_generator_injective d (by simpa only [zero_smul] using h0))
+  obtain ⟨hpkS, hpkA₁, -, hh, hkey, v, rfl, hv⟩ :=
+    (vesVerifyWord_iff_verifyVES P d _ _ _ h vesWord).mp hver
+  have hskS : skS ≠ 0 := fun h0 => hpkS (by simp only [h0, zero_smul])
   let _ : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   let _ : Fintype (P.G₀.Carrier d) := P.toPairingGroupFamily.fintypeG₀ d
   have hcard : Fintype.card (P.G₀.Carrier d) = P.G₀.order d := by
@@ -850,12 +1014,12 @@ theorem closeTo_vesReRandWord_vesCreateWord (P : BiDecodablePairingGroupFamily) 
         (P.G₀.generator_ne_zero d) (leftNondegenerate_toParams P.toPairingGroupFamily d)
         skS skA h hv)
   have h1 : CloseTo
-      (ProbComp.eval (vesReRandWord P.toDecodablePairingGroupFamily n d
-        (P.G₀.encode d (skA • P.G₀.generator d)) (encodeVES P.toPairingGroupFamily d v)))
+      (ProbComp.eval (vesReRandWord P n d (P.G₀.encode d (skA • P.G₀.generator d))
+        (P.G₁.encode d (skA • P.G₁.generator d)) (encodeVES P.toPairingGroupFamily d v)))
       (((toParams P.toPairingGroupFamily d).reRandDist (skA • P.G₀.generator d) v).map
         (some ∘ encodeVES P.toPairingGroupFamily d))
       (((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-    rw [eval_vesReRandWord_encodeVES P.toDecodablePairingGroupFamily n d hpkA₁, Params.reRandDist]
+    rw [eval_vesReRandWord_encodeVES P n d hpkA₁ hkey, Params.reRandDist]
     simpa only [PMF.map_comp, Function.comp_def] using
       (P.G₀.closeTo_sampleNonzeroExp_uniform n d).symm.map
         (fun r' => some (encodeVES P.toPairingGroupFamily d
@@ -863,11 +1027,11 @@ theorem closeTo_vesReRandWord_vesCreateWord (P : BiDecodablePairingGroupFamily) 
   have h2 : CloseTo
       (((toParams P.toPairingGroupFamily d).createVESDist skS (skA • P.G₀.generator d) h).map
         (some ∘ encodeVES P.toPairingGroupFamily d))
-      ((ProbComp.eval (vesCreateWord P.toPairingGroupFamily n d
-        (P.G₁.toFamily.encScalar d skS) (P.G₀.encode d (skA • P.G₀.generator d))
-        (P.G₀.encode d h))).map some)
+      (ProbComp.eval (vesCreateWord P n d (P.G₁.toFamily.encScalar d skS)
+        (P.G₀.encode d (skA • P.G₀.generator d)) (P.G₁.encode d (skA • P.G₁.generator d))
+        (P.G₀.encode d h)))
       (((P.G₀.order d : ℝ≥0)⁻¹ + 1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-    rw [eval_vesCreateWord_eq, Params.createVESDist]
+    rw [eval_vesCreateWord_eq P n d hskS hpkA₁ hh hkey, Params.createVESDist]
     simpa only [PMF.map_comp, Function.comp_def] using
       (P.G₀.closeTo_sampleNonzeroExp_uniform n d).map
         (fun r => some (encodeVES P.toPairingGroupFamily d

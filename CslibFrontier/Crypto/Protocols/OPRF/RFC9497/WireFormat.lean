@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Primitives.ByteString.Ascii
 public import CslibFrontier.Crypto.Primitives.ByteString.BigEndian
+import CslibFrontier.Crypto.Primitives.ByteString.Registry
 
 /-!
 # RFC 9497 Byte-Level Wire Framing, Domain Separation, and Ciphersuite Parameters
@@ -136,6 +137,7 @@ public section
 namespace Cslib.Crypto.Protocols.OPRF.RFC9497.Wire
 
 open Cslib.Crypto
+open scoped Cslib.Crypto.Format
 
 /-! ### 2-byte big-endian length-prefixed framing -/
 
@@ -249,14 +251,9 @@ field has length `≥ 65536`. -/
   induction fs with
   | nil => simp
   | cons f fs ih =>
-    rw [List.forall_mem_cons, ← ih, ← lenPrefixed_isSome_iff]
-    simp only [frameFields, Option.bind_eq_bind, Option.pure_def, Option.isSome_iff_exists,
-      Option.bind_eq_some_iff, Option.some.injEq]
-    constructor
-    · rintro ⟨_, pf, hpf, pfs, hpfs, rfl⟩
-      exact ⟨⟨pf, hpf⟩, ⟨pfs, hpfs⟩⟩
-    · rintro ⟨⟨pf, hpf⟩, ⟨pfs, hpfs⟩⟩
-      exact ⟨pf ++ pfs, pf, hpf, pfs, hpfs, rfl⟩
+    rw [List.forall_mem_cons, ← ih]
+    simp [frameFields, lenPrefixed, Option.isSome_iff_exists, Option.bind_eq_some_iff,
+      i2osp_eq_some_iff]
 
 /-- Prefix-free injectivity of `frameFields` on equal-length field lists: equality of two framed
 sequences followed by arbitrary suffixes recovers both field lists and both suffixes. -/
@@ -352,11 +349,11 @@ theorem frameFields_ne_of_length_ne {fs₁ fs₂ : List (List Byte)} {b₁ b₂ 
 /-- `createContextString` is jointly injective in the mode byte and ciphersuite identifier. -/
 theorem createContextString_injective {m₁ m₂ : Byte} {s₁ s₂ : List Byte}
     (h : createContextString m₁ s₁ = createContextString m₂ s₂) :
-    m₁ = m₂ ∧ s₁ = s₂ := by
-  simp only [createContextString, List.append_assoc, List.cons_append, List.nil_append] at h
-  have htail := List.append_cancel_left h
-  simp only [List.cons.injEq] at htail
-  exact ⟨htail.1, List.append_cancel_left htail.2⟩
+    m₁ = m₂ ∧ s₁ = s₂ :=
+  Prod.mk.inj ((Format.const (asciiBytes "OPRFV1-") ▸⧺ Format.byte ⧺
+    Format.const (asciiBytes "-") ▸⧺ Format.rawTail).encode_injective
+    (a₁ := (m₁, s₁)) (a₂ := (m₂, s₂))
+    (by simpa [createContextString, List.append_assoc] using h))
 
 /-- Standalone domain-separation tag kinds concatenated directly with `createContextString` in
 RFC 9497 (Sections 2.2.1–2.2.2, 3.2.1, and 4.1–4.5). -/
@@ -399,23 +396,20 @@ abbrev deriveKeyPairDST (modeByte : Byte) (suiteID : List Byte) : List Byte :=
 abbrev seedDST (modeByte : Byte) (suiteID : List Byte) : List Byte :=
   dst .seed modeByte suiteID
 
-/-- The four `DomainTag.prefixBytes` prefixes are pairwise prefix-free. -/
-private theorem prefixBytes_append_inj {t₁ t₂ : DomainTag} {a b : List Byte}
-    (h : t₁.prefixBytes ++ a = t₂.prefixBytes ++ b) :
-    t₁ = t₂ ∧ a = b := by
-  by_cases ht : t₁ = t₂
-  · subst ht
-    exact ⟨rfl, List.append_cancel_left h⟩
-  · exfalso
-    cases t₁ <;> cases t₂ <;> first | exact ht rfl | simp [DomainTag.prefixBytes, asciiBytes] at h
-
 /-- Joint cross-tag, cross-mode, and cross-ciphersuite collision-freedom of `dst`: any two distinct
 `(tag, modeByte, suiteID)` triples produce distinct DST byte lists. -/
 theorem dst_injective {t₁ t₂ : DomainTag} {m₁ m₂ : Byte} {s₁ s₂ : List Byte}
     (h : dst t₁ m₁ s₁ = dst t₂ m₂ s₂) :
     t₁ = t₂ ∧ m₁ = m₂ ∧ s₁ = s₂ := by
-  obtain ⟨ht, hctx⟩ := prefixBytes_append_inj h
-  exact ⟨ht, createContextString_injective hctx⟩
+  by_cases ht : t₁ = t₂
+  · exact ⟨ht, createContextString_injective (List.append_cancel_left (ht ▸ h))⟩
+  · let sorted : List DomainTag := [.deriveKeyPair, .hashToGroup, .hashToScalar, .seed]
+    let reg := DstRegistry.ofSorted (sorted.map fun t => ⟨"", t.prefixBytes⟩)
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem (by cases t₁ <;> simp [sorted] : t₁ ∈ sorted)
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem (by cases t₂ <;> simp [sorted] : t₂ ∈ sorted)
+    exact absurd h <| by
+      simpa [dst, reg] using reg.ne_of_idx_ne (i := i) (j := j)
+        (by simpa [reg] using hi) (by simpa [reg] using hj) (fun hij => ht (hij ▸ rfl)) _ _
 
 /-! #### Length-prefixed RFC 9497 hash transcripts -/
 
@@ -490,25 +484,8 @@ and `zi` all have length `< 65536`. -/
 @[simp, scoped grind =] theorem compositeInput_isSome_iff {seed mi zi : List Byte} {index : ℕ} :
     (compositeInput seed index mi zi).isSome ↔
       seed.length < 65536 ∧ index < 65536 ∧ mi.length < 65536 ∧ zi.length < 65536 := by
-  constructor
-  · intro h
-    obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp h
-    simp only [compositeInput, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-      Option.some.injEq] at ht
-    obtain ⟨ps, hps, pi, hpi, pp, hpp, _⟩ := ht
-    have hpair := frameFields_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨pp, hpp⟩)
-    exact ⟨lenPrefixed_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨ps, hps⟩),
-      by simpa using i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨pi, hpi⟩),
-      hpair mi (by simp), hpair zi (by simp)⟩
-  · rintro ⟨hseed, hidx, hmi, hzi⟩
-    obtain ⟨ps, hps⟩ := Option.isSome_iff_exists.mp (lenPrefixed_isSome_iff.mpr hseed)
-    obtain ⟨pi, hpi⟩ :=
-      Option.isSome_iff_exists.mp ((i2osp_isSome_iff (len := 2) (n := index)).mpr hidx)
-    have hpair_some : (frameFields [mi, zi]).isSome := by
-      simp [hmi, hzi]
-    obtain ⟨pp, hpp⟩ := Option.isSome_iff_exists.mp hpair_some
-    exact Option.isSome_iff_exists.mpr
-      ⟨ps ++ pi ++ pp ++ asciiBytes "Composite", by simp [compositeInput, hps, hpi, hpp]⟩
+  simp [compositeInput, frameFields, lenPrefixed, Option.isSome_iff_exists,
+    Option.bind_eq_some_iff, i2osp_eq_some_iff, and_assoc]
 
 /-- `challengeInput bm a0 a1 a2 a3` succeeds if and only if all five inputs have length
 `< 65536`. -/
@@ -572,16 +549,17 @@ theorem compositeInput_injective {seed₁ mi₁ zi₁ seed₂ mi₂ zi₂ t : Li
     (h₁ : compositeInput seed₁ idx₁ mi₁ zi₁ = some t)
     (h₂ : compositeInput seed₂ idx₂ mi₂ zi₂ = some t) :
     seed₁ = seed₂ ∧ idx₁ = idx₂ ∧ mi₁ = mi₂ ∧ zi₁ = zi₂ := by
-  simp only [compositeInput, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-    Option.some.injEq] at h₁ h₂
-  obtain ⟨ps₁, hps₁, pi₁, hpi₁, pp₁, hpp₁, rfl⟩ := h₁
-  obtain ⟨ps₂, hps₂, pi₂, hpi₂, pp₂, hpp₂, heq⟩ := h₂
-  simp only [List.append_assoc] at heq
-  obtain ⟨hseed, hrest₁⟩ := lenPrefixed_append_inj hps₂ hps₁ heq
-  obtain ⟨hidx, hrest₂⟩ := i2osp_append_inj hpi₂ hpi₁ hrest₁
-  obtain ⟨hpair, _⟩ := frameFields_append_inj hpp₂ hpp₁ rfl hrest₂
-  simp only [List.cons.injEq, and_true] at hpair
-  exact ⟨hseed.symm, hidx.symm, hpair.1.symm, hpair.2.symm⟩
+  simp only [compositeInput, frameFields, lenPrefixed, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, Option.map_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq,
+    and_assoc, exists_and_left, exists_eq_left, exists_eq_left'] at h₁ h₂
+  rcases h₁ with ⟨hs₁, hi₁, ⟨hm₁, hz₁, rfl⟩⟩
+  rcases h₂ with ⟨hs₂, hi₂, ⟨hm₂, hz₂, heq⟩⟩
+  have h := (Format.lp 2 ⧺ Format.u16 ⧺ Format.lp 2 ⧺ Format.lp 2 ⧺
+      Format.const (asciiBytes "Composite")).encode_injective
+    (a₁ := (⟨seed₁, hs₁⟩, ⟨idx₁, hi₁⟩, ⟨mi₁, hm₁⟩, ⟨zi₁, hz₁⟩, ()))
+    (a₂ := (⟨seed₂, hs₂⟩, ⟨idx₂, hi₂⟩, ⟨mi₂, hm₂⟩, ⟨zi₂, hz₂⟩, ()))
+    (by simpa [List.append_assoc] using heq.symm)
+  simpa using h
 
 /-- `challengeInput` is jointly injective in all five serialized group elements. -/
 theorem challengeInput_injective
@@ -606,9 +584,9 @@ theorem compositeInput_ne_challengeInput
     Option.some.injEq] at h₁
   obtain ⟨ps, _, pi, _, pp, _, rfl⟩ := h₁
   obtain ⟨bc, _, heq⟩ := Option.map_eq_some_iff.mp h₂
-  have hrev := congrArg List.reverse heq
-  simp only [List.reverse_append, asciiBytes] at hrev
-  simp at hrev
+  exact append_ne_of_prefixDisjoint (a := (asciiBytes "Challenge").reverse)
+    (b := (asciiBytes "Composite").reverse) (by decide +kernel) _ _
+    (by simpa only [List.reverse_append, List.append_assoc] using congrArg List.reverse heq)
 
 /-- Round-trip deserialization for `framedInfo`: stripping the 4-byte `"Info"` prefix and calling
 `parseLenPrefixed` recovers `info` and any trailing bytes `rest`. -/
@@ -657,17 +635,13 @@ private theorem length_eq_of_framedInfo_eq_lenPrefixed_append {info x px rest t 
     (h₁ : framedInfo info = some t) (h₂ : lenPrefixed x = some px)
     (heq : px ++ rest = t) : x.length = 0x496e := by
   obtain ⟨pInfo, _, rfl⟩ := Option.map_eq_some_iff.mp h₁
-  obtain ⟨hdr, hhdr, rfl⟩ := Option.map_eq_some_iff.mp h₂
-  have hlen : hdr.length = 2 := i2osp_length hhdr
-  match hdr, hlen, hhdr with
-  | [b₀, b₁], _, hhdr =>
-    have hinfo : asciiBytes "Info" = [0x49, 0x6e, 0x66, 0x6f] := by decide
-    have htake := congrArg (List.take 2) heq
-    rw [hinfo] at htake
-    simp only [List.cons_append, List.nil_append, List.take_succ_cons, List.take_zero] at htake
-    have hos := os2ip_i2osp hhdr
-    rw [htake] at hos
-    exact hos.symm.trans (by decide)
+  simp only [lenPrefixed, Option.map_eq_some_iff, i2osp_eq_some_iff, and_assoc, exists_and_left,
+    exists_eq_left] at h₂
+  rcases h₂ with ⟨hx, rfl⟩
+  have hinfo : asciiBytes "Info" = (natToFixedBytesBE 2 0x496e).toList ++ asciiBytes "fo" := by
+    decide +kernel
+  exact congrArg Fin.val (Format.u16.encode_append_inj (x := ⟨x.length, hx⟩)
+    (y := ⟨0x496e, by decide⟩) (by simpa [hinfo, List.append_assoc] using heq)).1
 
 /-- A `POPRF` `framedInfo` transcript can never collide with a `compositeInput` transcript under
 the shared `HashToScalar` oracle whenever `seed.length ≠ 0x496e` (`18798`, the 2-byte big-endian

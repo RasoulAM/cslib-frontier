@@ -17,7 +17,7 @@ public import CslibFrontier.Probability.StatisticalDistance.BoxSmudging
 import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -750,27 +750,6 @@ private theorem mp12Reduction_eq (P : MP12Params n mbar w)
       let μ ← ProbComp.uniform Bool
       redGuess P A st O R b μ) := rfl
 
-private noncomputable def lweBind (P : MP12Params n mbar w)
-    (A : TagPKE.SelTagAdversary (PublicKey n mbar w) {u : Fin n → ZMod 2 // u ≠ 0}
-      (CtBody n mbar w))
-    (tail : A.St → ({u : Fin n → ZMod 2 // u ≠ 0} × CtBody n mbar w → Option Bool) →
-      Matrix (Fin mbar) (Fin n × Fin w) ℤ → (Fin (mbar + 1) → ZMod (2 ^ w)) → Bool →
-      (Fin mbar → ℤ) → Game) : Game :=
-  (ProbComp.eval A.commit).bind fun c =>
-  (Cslib.Probability.PMF.uniformOfFintype (Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))).bind
-    fun Abar =>
-  (ProbComp.eval P.trapS).bind fun R =>
-  (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).bind fun uvec =>
-  let pk : PublicKey n mbar w := ⟨taggedMatrix w Abar R (-frdMatrix w P.f c.1.val), uvec⟩
-  let O := restrictTo c.1 fun u => mp12DecryptWith P (-frdMatrix w P.f c.1.val) R pk u.val
-  (ProbComp.eval ((A.phase1 c.2 pk).run fun q => pure (O q))).bind fun st =>
-  (Cslib.Probability.PMF.uniformOfFintype Bool).bind fun μ =>
-  (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).bind fun s =>
-  (ProbComp.eval P.ebarS).bind fun ebar =>
-  (ProbComp.eval P.e0S).bind fun e0 =>
-  tail st O R (lweMatrix Abar uvec *ᵥ s + Fin.cons (e0 : ZMod (2 ^ w))
-    fun j => (ebar j : ZMod (2 ^ w))) μ ebar
-
 private theorem advantage_punctured_lwe_le (P : MP12Params n mbar w) {BR : ℕ} (hP : P.Valid BR)
     (A : TagPKE.SelTagAdversary (PublicKey n mbar w) {u : Fin n → ZMod 2 // u ≠ 0}
       (CtBody n mbar w))
@@ -781,23 +760,16 @@ private theorem advantage_punctured_lwe_le (P : MP12Params n mbar w) {BR : ℕ} 
       (LWE.realGame (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
         (ProbComp.eval (mp12ErrS P)) (mp12Reduction P A)) ≤
       smudge := by
-  have hpunc : ProbComp.eval (puncturedGame P A) = lweBind P A fun st O R b μ ebar =>
-      ProbComp.eval (redGuessShift P A st O R b μ (ebar ᵥ* R)) := by
-    simp only [puncturedGame, selTail, mp12Encrypt, lweBind, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_uniform, PMF.bind_bind, PMF.pure_bind, encryptCore_punctured]
-    pmf_swap
-    exact (eval_redGuessShift ..).symm
-  have hreal : LWE.realGame (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
-        (ProbComp.eval (mp12ErrS P)) (mp12Reduction P A) =
-      lweBind P A fun st O R b μ _ => ProbComp.eval (redGuess P A st O R b μ) := by
-    simp only [LWE.realGame, LWE.eval_realExperiment, mp12Reduction_eq, mp12ErrS, lweBind,
-      ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-      Cslib.Probability.PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind,
-      bind_uniform_lweMatrix, lweAbar_lweMatrix, lweMatrix_zero]
-    pmf_swap
-  rw [hpunc, hreal]
-  unfold lweBind
+  simp only [puncturedGame, selTail, mp12Encrypt, LWE.realGame, LWE.eval_realExperiment,
+    mp12Reduction_eq, mp12ErrS, rhl_inline, ProbComp.eval_uniform, encryptCore_punctured,
+    bind_uniform_lweMatrix, lweAbar_lweMatrix, lweMatrix_zero]
+  rhl_swap left e0 to_front
+  rhl_swap left ebar to_front
+  rhl_swap left s to_front
+  rhl_swap right c before Abar
+  rhl_swap right R before uvec
   peel_binds
+  rw [← eval_redGuessShift]
   exact advantage_redGuessShift_le P A st _ R _ _ hsmudge
     (natAbs_vecMul_le (hP.ebar_le _ ebar_mem) (hP.trap_le _ R_mem))
 

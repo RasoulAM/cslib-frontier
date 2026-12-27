@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.Primal.Faces
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.WalkTransport
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Components of the occurrence-indexed polygon graph
@@ -61,16 +62,13 @@ theorem polygon_sameComponent_successor (o : F.Occurrence) :
 and repeated-variable scopes and does not identify different constraint positions. -/
 theorem polygon_sameComponent_constraint (o p : F.Occurrence) (h : o.constraint = p.constraint) :
     SameComponent (polygonGraph F) (F.distinctVars.idxOf o.var)
-      (F.distinctVars.idxOf p.var) := by
-  obtain ⟨n, hn⟩ := ((sameCycle_argumentPermutation o p).mpr h).exists_nat_pow_eq
-  have hi (k : ℕ) : SameComponent (polygonGraph F) (F.distinctVars.idxOf o.var)
-      (F.distinctVars.idxOf ((argumentPermutation F)^[k] o).var) := by
-    induction k with
-    | zero => exact .refl (polygon_declared o)
-    | succ k ih =>
-      rw [Function.iterate_succ_apply']
-      exact ih.trans (polygon_sameComponent_successor _)
-  simpa only [Equiv.Perm.iterate_eq_pow, hn] using hi n
+      (F.distinctVars.idxOf p.var) :=
+  Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence
+    ((sameCycle_argumentPermutation o p).mpr h)
+    (r := fun a b => SameComponent (polygonGraph F) (F.distinctVars.idxOf a.var)
+      (F.distinctVars.idxOf b.var))
+    ⟨fun a => .refl (polygon_declared a), SameComponent.symm, SameComponent.trans⟩
+    polygon_sameComponent_successor
 
 private theorem polygon_sameComponent_incidence_vertex (o p : F.Occurrence) (b c : Bool)
     (h : (incidenceDart o b).vertex = (incidenceDart p c).vertex) :

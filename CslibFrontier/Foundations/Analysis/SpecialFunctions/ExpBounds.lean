@@ -14,6 +14,7 @@ import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.Complex.Exponential
+import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 
@@ -46,6 +47,7 @@ A tail bound `c exp (-(a n))` with `c ≤ K` is at most `δ` once `n ≥ log (K 
 * `Real.one_sub_pow_le_exp`: `(1 - p) ^ R ≤ exp (-c)` for `p ≤ 1` and `c ≤ R p`.
 * `Real.one_add_pow_le_exp`: `(1 + x) ^ n ≤ exp (n x)` for `0 ≤ 1 + x`.
 * `Real.pow_le_one_third`: `p ^ k ≤ 1 / 3` for `0 ≤ p ≤ 1 - δ` and `2 ≤ δ k`.
+* `Cslib.ForMathlib.Real.exp_two_mul_le_two_add`: `exp (2x) ≤ 2 + x` on `[0, 4/9]`.
 * `Cslib.ForMathlib.Real.two_thirds_le_one_sub_pow`:
   `2 / 3 ≤ 1 - (1 - α (1 - c n exp (-(n + d)))) ^ k` for `α ≥ 1 / (b n)`, `2 c ≤ exp d` and
   `k ≥ 4 b n`.
@@ -161,6 +163,21 @@ namespace Cslib.ForMathlib.Real
 
 open Filter
 open scoped Topology
+
+/-- Linear upper bound on the exponential on a short nonnegative interval.
+Compare with the endpoint using `1 + t ≤ exp t` at `t = 8/9 - 2x`. -/
+theorem exp_two_mul_le_two_add {x : ℝ} (hx : 0 ≤ x) (hx' : x ≤ 4 / 9) :
+    Real.exp (2 * x) ≤ 2 + x := by
+  have ht : Real.exp (8 / 9) ≤ 22 / 9 := by
+    apply le_of_pow_le_pow_left₀ (n := 9) (by norm_num) (by norm_num)
+    rw [← Real.exp_natCast_mul, show (↑(9 : ℕ) : ℝ) * (8 / 9) = ↑(8 : ℕ) * 1 by norm_num,
+      Real.exp_natCast_mul]
+    exact (pow_le_pow_left₀ (Real.exp_pos _).le Real.exp_one_lt_d9.le 8).trans (by norm_num)
+  have hu := mul_le_mul_of_nonneg_left (Real.add_one_le_exp (8 / 9 - 2 * x))
+    (Real.exp_pos (2 * x)).le
+  rw [← Real.exp_add, add_sub_cancel] at hu
+  have hh : 1 ≤ Real.exp (2 * x) := Real.one_le_exp_iff.mpr (by positivity)
+  nlinarith [mul_nonneg (sub_nonneg.mpr hh) (sub_nonneg.mpr hx')]
 
 open _root_.Real in
 /-- **Amplification with an exponentially small loss**: if one trial succeeds with probability at

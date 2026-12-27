@@ -109,6 +109,29 @@ private theorem binary_anchors_published (G : RankedTermGraph L (Fin n)) (arrow 
     change input.anchor (input.label i) = v.val at he
     exact he.symm ▸ v.isLt
 
+/-- The packed solver may use its graph and later cells, plus any extra
+workspace explicitly supplied to the two backends. -/
+@[expose] def FinishLayout.workspace (layout : FinishLayout n s M) {rule : WriteRule}
+    (kernels : layout.round.Kernels rule P w) : Set (Fin M) :=
+  {a | layout.round.graph.base ≤ a.val} ∪ kernels.scratch
+
+theorem FinishLayout.saturate_within (layout : FinishLayout n s M) {rule : WriteRule}
+    (kernels : layout.round.Kernels rule P w) :
+    kernels.writes ⊆ layout.workspace kernels := by
+  intro a ha
+  by_cases h : a ∈ kernels.scratch
+  · exact .inr h
+  left
+  change layout.round.graph.base ≤ a.val
+  have := layout.round.flagsAfter
+  have := (Nat.le_add_right _ _).trans layout.round.runningAfter
+  have := layout.round.clashAfter
+  simp only [RoundLayout.Kernels.writes, Set.mem_union, Block.mem_range_cell,
+    ChildRequests.Layout.anchors, ChildRequests.Layout.components,
+    ChildRequests.Layout.mem_outputs, Set.mem_insert_iff, Set.mem_singleton_iff,
+    Fin.ext_iff, h, or_false] at ha
+  omega
+
 /-- Finalization preserves the labels and static input and writes the ordered quotient.
 Status zero is equivalent to acyclicity of this quotient. -/
 theorem FinishLayout.program_spec (layout : FinishLayout n s M)
@@ -126,8 +149,8 @@ theorem FinishLayout.program_spec (layout : FinishLayout n s M)
     (closed : G.ChildClosed (Setoid.ker input.label))
     {waves : ℕ} (first : IsLeast {k | PeelExit (paddedQuotient G input.label) k} waves) :
     (layout.program kernels).FramedSpec rule memory
-      (Set.range layout.round.graph.components.labels.cell ∪
-        Set.range layout.round.graph.static.cell)ᶜ
+      ((Set.range layout.round.graph.components.labels.cell ∪
+        Set.range layout.round.graph.static.cell)ᶜ ∩ layout.workspace kernels)
       (layout.limit kernels.publisher.limit waves)
       (fun m => BinaryGraphReads layout.peel.binary m (paddedQuotient G input.label) arrow ∧
         (∀ i, (m (layout.peel.binary.done.cell i)).val = 1 ↔
@@ -170,12 +193,17 @@ theorem FinishLayout.program_spec (layout : FinishLayout n s M)
     (Usage.thenDo_mono pubCost (Usage.thenDo_mono ct cost)).trans ?_,
     ordered.afterPeeling frame, marks, bit, accepts.trans (padded_acyclic labels.2)⟩
   · intro a ha
-    rw [compl_compl] at ha
-    refine (frame ?_).trans ((ft ?_).trans (kept (.inl ha))) <;>
+    rw [Set.compl_inter, compl_compl] at ha
+    have same : pub.memory a = memory a := by
+      rcases ha with live | outside
+      · exact kept (.inl live)
+      · exact pubFrame (fun h => outside (h.imp_left fun hd =>
+          ((layout.round.graph.anchors.mem_range_cell a).mp hd).1))
+    refine (frame ?_).trans ((ft ?_).trans same) <;>
       simp only [Set.mem_compl_iff, PeelControllerLayout.writes, FinishLayout.peel,
         PeelControllerLayout.binary, BinaryPeelingLayout.contiguous, Set.mem_union,
-        Block.mem_range_cell, ChildRequests.Layout.components, ChildRequests.Layout.static]
-        at ha ⊢ <;>
+        Block.mem_range_cell, ChildRequests.Layout.components, ChildRequests.Layout.static,
+        FinishLayout.workspace, Set.mem_ofPred_eq, not_or] at ha ⊢ <;>
       omega
   · simp only [Usage.le_iff, Usage.thenDo, FinishLayout.limit, max_le_iff]
     omega
@@ -276,7 +304,7 @@ theorem FinishLayout.solve_spec (layout : FinishLayout n s M)
     {limit budget : ℕ} (enough : limit + 1 ≤ budget)
     (stabilizes : G.rounds requests limit = G.closure requests) :
     ∃ waves, (layout.solve kernels budget).FramedSpec rule memory
-      (Set.range layout.round.graph.static.cell)ᶜ
+      ((Set.range layout.round.graph.static.cell)ᶜ ∩ layout.workspace kernels)
       (((⟨3, 3, M + 1⟩ : Usage).loopLimit
         (layout.round.limit kernels.publisher.limit kernels.labeling.limit) (limit + 1)).thenDo
         (layout.limit kernels.publisher.limit waves))
@@ -300,15 +328,19 @@ theorem FinishLayout.solve_spec (layout : FinishLayout n s M)
   change _ ↔ Acyclic (G.quotientGraph (Setoid.ker satLabels)).Child at accepts
   rw [least] at accepts
   unfold Modifies at frame
-  rw [compl_compl] at frame
+  rw [Set.compl_inter, compl_compl] at frame
   have final : layout.round.graph.components.ReadsFlatLabels out.memory satLabels :=
-    ⟨fun i => (congrArg Subtype.val (frame (.inl ⟨i, rfl⟩))).trans (labels.1 i),
+    ⟨fun i => (congrArg Subtype.val (frame (.inl (.inl ⟨i, rfl⟩)))).trans (labels.1 i),
       labels.2⟩
   rw [← descriptors.decode_eq] at marks
   exact ⟨waves, _, Program.run_seq satRun finished,
-    (satFrame.mono (right := (Set.range layout.round.graph.static.cell)ᶜ)
-      (fun _ h hs => Set.disjoint_left.mp kernels.static_safe h hs)).trans
-      (fun _ ha => frame (.inr (by simpa only [compl_compl] using ha))),
+    (satFrame.mono (right := (Set.range layout.round.graph.static.cell)ᶜ ∩ layout.workspace kernels)
+      (Set.subset_inter
+      (fun _ h hs => Set.disjoint_left.mp kernels.static_safe h hs)
+      (layout.saturate_within kernels))).trans (by
+        intro a ha
+        rw [Set.compl_inter, compl_compl] at ha
+        exact frame (ha.imp_left Or.inr)),
     Usage.thenDo_mono satCost cost,
     ⟨⟨satLabels, final, least, descriptors, first⟩, marks, bit, accepts, free _, bound⟩⟩
 
@@ -353,7 +385,10 @@ theorem FinishLayout.solve_minCrcw (layout : FinishLayout n s M)
   have atD : G.rounds requests d = G.closure requests := Nat.sInf_mem ⟨n, stable⟩
   have done := layout.solve_spec G arrow binary requests .minCrcw kernels reduction mem width
     input packed encoding static labels initial running noClash (Nat.succ_le_succ enough) atD
+  obtain ⟨waves, run⟩ := done
+  refine ⟨waves, ?_⟩
+  have weaker := run.mono Set.inter_subset_left le_rfl (fun {_} h => h)
   simpa only [kernels, RoundLayout.crcwKernels, RoundLayout.minCrcwLimit, Publisher.minCrcw_limit,
-    Workspace.crcwBackend_limit] using done
+    Workspace.crcwBackend_limit] using weaker
 
 end Cslib.TermRewriting.RankedTermGraph.Parallel

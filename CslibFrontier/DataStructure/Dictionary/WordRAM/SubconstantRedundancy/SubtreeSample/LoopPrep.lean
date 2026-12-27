@@ -40,17 +40,17 @@ leaf node-seed rejection sampling (`NodeSeedTrialInput`), and inner slice routin
 
 ## Main results
 
-* `realizesBounded_prepCompressLeaf`, `realizes_prepCompressLeaf`, `prepCompressLeaf_spec`:
-  `RealizesBounded .exact` and `Realizes .exact` certificates and canonical `LevelDescTableRep`
+* `realizesBounded_prepCompressLeaf`, `prepCompressLeaf_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
   specification (`cost ≤ 144`, read-only `∅`) for `prepCompressLeafProg`.
-* `realizesBounded_prepNodeSeedLeaf`, `realizes_prepNodeSeedLeaf`, `prepNodeSeedLeaf_spec`:
-  `RealizesBounded .exact` and `Realizes .exact` certificates and canonical `LevelDescTableRep`
+* `realizesBounded_prepNodeSeedLeaf`, `prepNodeSeedLeaf_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
   specification (`cost ≤ 96`, read-only `∅`) for `prepNodeSeedLeafProg`.
-* `realizesBounded_prepNodeSeedInner`, `realizes_prepNodeSeedInner`, `prepNodeSeedInner_spec`:
-  `RealizesBounded .exact` and `Realizes .exact` certificates and canonical `LevelDescTableRep`
+* `realizesBounded_prepNodeSeedInner`, `prepNodeSeedInner_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
   specification (`cost ≤ 144`, read-only `∅`) for `prepNodeSeedInnerProg`.
-* `realizesBounded_prepRouteNodeSlice`, `realizes_prepRouteNodeSlice`, `prepRouteNodeSlice_spec`:
-  `RealizesBounded .exact` and `Realizes .exact` certificates and canonical `LevelDescTableRep`
+* `realizesBounded_prepRouteNodeSlice`, `prepRouteNodeSlice_spec`:
+  `RealizesBounded .exact` certificate and canonical `LevelDescTableRep`
   specification (`cost ≤ 192`, read-only `∅`) for `prepRouteNodeSliceProg`.
 
 ## References
@@ -407,12 +407,6 @@ theorem realizesBounded_prepCompressLeaf :
       | exact levelDescAccessPre_of_le hrm_p.1 (Nat.sub_le _ _)
       | omega
 
-/-- Parameter-free `Realizes .exact` certificate for `prepCompressLeafProg`. -/
-theorem realizes_prepCompressLeaf :
-    Realizes .exact prepCompressLeafProg WordEncoding.encode WordEncoding.encode
-      PrepCompressLeafPre (fun _ _ => 0) :=
-  realizesBounded_prepCompressLeaf.toRealizes
-
 /-- Canonical `PrepCompressLeafPre` and `Memory.FramedTriple` specification (`cost ≤ 144`,
 read-only `∅`) for `prepCompressLeafProg` against `LevelDescTableRep`. -/
 theorem prepCompressLeaf_spec {P : TreeSchedule} {n_clmul w totalBits : ℕ}
@@ -535,12 +529,6 @@ theorem realizesBounded_prepNodeSeedLeaf :
          try rw [Nat.shiftLeft_eq, one_mul]
          dsimp only [Fits] at *
          omega)
-
-/-- Parameter-free `Realizes .exact` certificate for `prepNodeSeedLeafProg`. -/
-theorem realizes_prepNodeSeedLeaf :
-    Realizes .exact prepNodeSeedLeafProg WordEncoding.encode WordEncoding.encode
-      PrepNodeSeedLeafPre (fun _ _ => 0) :=
-  realizesBounded_prepNodeSeedLeaf.toRealizes
 
 /-- Canonical `PrepNodeSeedLeafPre` and `Memory.FramedTriple` specification (`cost ≤ 96`,
 read-only `∅`) for `prepNodeSeedLeafProg` against `LevelDescTableRep`. -/
@@ -698,12 +686,6 @@ theorem realizesBounded_prepNodeSeedInner :
          try rw [Nat.shiftLeft_eq, one_mul]
          dsimp only [Fits] at *
          omega)
-
-/-- Parameter-free `Realizes .exact` certificate for `prepNodeSeedInnerProg`. -/
-theorem realizes_prepNodeSeedInner :
-    Realizes .exact prepNodeSeedInnerProg WordEncoding.encode WordEncoding.encode
-      PrepNodeSeedInnerPre (fun _ _ => 0) :=
-  realizesBounded_prepNodeSeedInner.toRealizes
 
 /-- Canonical `PrepNodeSeedInnerPre` and `Memory.FramedTriple` specification (`cost ≤ 144`,
 read-only `∅`) for `prepNodeSeedInnerProg` against `LevelDescTableRep`. -/
@@ -865,12 +847,6 @@ theorem realizesBounded_prepRouteNodeSlice :
       | exact hbc_p
       | exact hfbc
       | omega
-
-/-- Parameter-free `Realizes .exact` certificate for `prepRouteNodeSliceProg`. -/
-theorem realizes_prepRouteNodeSlice :
-    Realizes .exact prepRouteNodeSliceProg WordEncoding.encode WordEncoding.encode
-      PrepRouteNodeSlicePre (fun _ _ => 0) :=
-  realizesBounded_prepRouteNodeSlice.toRealizes
 
 /-- Canonical `PrepRouteNodeSlicePre` and `Memory.FramedTriple` specification (`cost ≤ 192`,
 read-only `∅`) for `prepRouteNodeSliceProg` against `LevelDescTableRep`. -/

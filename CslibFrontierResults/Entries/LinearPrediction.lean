@@ -9,11 +9,16 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.Autocorrelation
+import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.Autoregressive
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.CovarianceMethod
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.InfiniteMemory
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.MinimumDelay
+import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.ModifiedCovariance
+import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.MovingAverage
+import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.MultiStep
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.RationalDensity
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.Simulation
+import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.SingularAutocorrelation
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.SpectralDensity
 
 /-!
@@ -114,7 +119,7 @@ register_result "autocorrelation-method" where
     Cslib.LinearPrediction.HasAutocorrelation.isNondeterministic_iff_filter,
     Cslib.LinearPrediction.HasAutocorrelation.posSemidef_autocorrelationMatrix,
     Cslib.LinearPrediction.HasAutocorrelation.isNondeterministic_iff_posDef,
-    Cslib.LinearPrediction.HasAutocorrelation.eq_levinson_of_norm_filter_le,
+    Cslib.LinearPrediction.HasAutocorrelation.det_autocorrelationMatrix_ne_zero_iff_eq_levinson,
     Cslib.LinearPrediction.tsum_filter_levinson_sq_le,
     Cslib.LinearPrediction.aeval_levinson_timeAutocorrelation_ne_zero
   ]
@@ -127,21 +132,25 @@ register_result "autocorrelation-method" where
   reviewNote := "Independent non-author agent fable-source-checker-174 (Claude Fable 5.2, \
     authoring fleet, not human review), in a context separate from the code review, checked all \
     registered statements, the definitions and the entry at commit e321075c6b against the page \
-    images of Sections 4.6 to 4.8. No registered statement or scope has changed since then. \
-    Record: \
-    https://github.com/cslib-community/cslib-frontier/pull/23040#issuecomment-8106541595"
+    images of Sections 4.6 to 4.8. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23040#issuecomment-8106541595 \
+    Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, authoring fleet, \
+    not human review) then checked the uniqueness statement, which became an equivalence, and \
+    the changed scope sentences at commit 21aa7a2594 (before a rebase). Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23170#issuecomment-8114824039"
   scope := "Wide-sense stationary sequences in a real inner product space. A sequence is \
     nondeterministic if all its autocorrelation matrices are nonsingular. This holds exactly if \
     no nonzero filter with finite memory has the output zero, and exactly if all these matrices \
-    are positive definite. The best predictor with memory m is unique if the matrix of order m \
-    is nonsingular. The autocorrelation method applies the Levinson-Durbin recursion to the \
-    autocorrelation of a finite real signal, the windowed observations. Its filter minimizes the \
-    sum over all times of the squared prediction errors among the filters of this memory with \
+    are positive definite. The best predictor with memory m is unique exactly if the matrix of \
+    order m is nonsingular. The autocorrelation method applies the Levinson-Durbin recursion to \
+    the autocorrelation of a finite real signal, the windowed observations. Its filter minimizes \
+    the sum over all times of the squared prediction errors among the filters of this memory with \
     the coefficient one at lag zero, and always has minimum delay. Beyond the source: Theorem \
     4.8.2 is an equivalence; for any even sequence over a field, all matrices are nonsingular \
     exactly if the recursion has no error zero; a finite signal is deterministic only if it is \
     zero. Not included: the covariance method, the ranks of the matrices of a deterministic \
-    process, and purely nondeterministic processes."
+    process, which have the entry singular-autocorrelation, and purely nondeterministic \
+    processes."
 
 register_result "covariance-method" where
   title := "The covariance method of linear prediction and the pitch predictor"
@@ -168,8 +177,8 @@ register_result "covariance-method" where
   reviewNote := "Independent non-author agent fable-source-checker-176 (Claude Fable 5.2, \
     authoring fleet, not human review), in a context separate from the code review, checked all \
     registered statements, the definitions and the entry at commit f480758721 against the page \
-    images of Section 4.6 and Problem 4.11. No registered statement or scope has changed since \
-    then. Record: \
+    images of Section 4.6 and Problem 4.11. No registered statement has changed since then; the \
+    scope got a pointer to another entry. Record: \
     https://github.com/cslib-community/cslib-frontier/pull/23045#issuecomment-8106900711"
   scope := "A real signal and any finite set of times. The source leaves a finite interval of \
     times open in (4.6.3) to (4.6.6) and takes the times m to M for the covariance method, for \
@@ -183,8 +192,8 @@ register_result "covariance-method" where
     combination of the past samples vanishes at all these times; and an example with two samples \
     in which every optimal filter has a zero that violates minimum delay, which the source says \
     can happen. Not included: the search over the lag P, the Cholesky decomposition, the \
-    stabilized covariance method, and that the matrix is positive definite for a process with \
-    positive definite autocorrelation matrices."
+    stabilized covariance method (see modified-covariance-method), and that the matrix is \
+    positive definite for a process with positive definite autocorrelation matrices."
 
 register_result "infinite-memory-prediction" where
   title := "Linear prediction from the infinite past"
@@ -378,3 +387,210 @@ register_result "rational-density-simulation" where
     filter, for each memory that is at least its degree, of the solution for B = 1 and noise that \
     is not zero. Not included: the approximation of densities that are not rational, the \
     distribution of the simulated process, and the generation of the noise."
+
+register_result "singular-autocorrelation" where
+  title := "Autocorrelation matrices of a deterministic process, and linear independence of a \
+    nondeterministic one"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "The linear independence (4.8.1), (4.8.2) and the remark after (4.8.3), before \
+        Theorem 4.8.1; the singular matrices of a deterministic process, after Theorem 4.8.1; \
+        Problem 4.7",
+      locator := "Section 4.8, pp. 115-117, and Section 4.11, p. 126" }
+  ]
+  theorems := [
+    Cslib.LinearPrediction.HasAutocorrelation.rank_autocorrelationMatrix,
+    Cslib.LinearPrediction.HasAutocorrelation.mem_span_of_error_eq_zero,
+    Cslib.LinearPrediction.HasAutocorrelation.isNondeterministic_iff_linearIndependent
+  ]
+  corollaries := [
+    Cslib.LinearPrediction.HasAutocorrelation.det_autocorrelationMatrix_ne_zero_iff_error,
+    Cslib.LinearPrediction.HasAutocorrelation.det_autocorrelationMatrix_eq_zero_of_le,
+    Cslib.LinearPrediction.HasAutocorrelation.eq_zero_of_sum_window_eq_zero
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 21aa7a2594 (before a rebase) \
+    against the page images of Section 4.8 and Problem 4.7. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23170#issuecomment-8114824039 The same \
+    agent then checked the weaker hypothesis of the statement for Problem 4.7 and the changed \
+    scope sentences at commit 2d708fcb2b. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23170#issuecomment-8115875899"
+  scope := "Wide-sense stationary real sequences in a real inner product space. The \
+    autocorrelation matrix of order m is nonsingular exactly if no memory less than m gives a \
+    perfect prediction, so all orders after a singular matrix are singular. If d is the least \
+    memory that gives a perfect prediction, then the matrix of order m has the rank min m d; the \
+    source only says that the rank of a singular matrix, which here is one of order greater than \
+    d, is less than its order. In this case each value, also a past one, is a linear combination \
+    of any d consecutive values; the source states this for the future values. A process is \
+    nondeterministic exactly if its values are linearly independent; the source calls them \
+    linearly independent with probability one. The finite span and the linear independence are \
+    stated for a normed space, where equality stands for equality with probability one. Problem \
+    4.7 only asks that the linear combination has norm zero, and holds for each coefficient at \
+    which the window is not zero; the source leaves this condition out. Not included: the claim \
+    of the source, pp. 111-112, that the matrix of the covariance method is always positive \
+    definite if the autocorrelation matrices are positive definite. It cannot hold for all \
+    samples: for independent random signs the autocorrelation matrices are the identity, but \
+    constant samples have positive probability and give a singular matrix for memory at least \
+    two. This example is not formalized."
+
+register_result "multi-step-prediction" where
+  title := "Linear prediction several steps ahead, and its recursion in the memory"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Problems 4.5 and 4.14",
+      locator := "Section 4.11, pp. 126 and 128-129" }
+  ]
+  theorems := [
+    Cslib.LinearPrediction.HasAutocorrelation.forall_norm_sub_filter_le_iff,
+    Cslib.LinearPrediction.HasAutocorrelation.filter_multiStep,
+    Cslib.LinearPrediction.HasAutocorrelation.norm_sub_filter_multiStep_le
+  ]
+  corollaries := [
+    Cslib.LinearPrediction.degree_multiStep_lt,
+    Cslib.LinearPrediction.HasAutocorrelation.norm_sub_filter_sq,
+    Cslib.LinearPrediction.HasAutocorrelation.norm_sub_filter_multiStep_one_sq
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 4c26f72405 (before a rebase) \
+    against the page images of Problems 4.5 and 4.14. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23184#issuecomment-8115444742"
+  scope := "Wide-sense stationary real sequences in a real inner product space. The prediction of \
+    the value s steps ahead from the m newest values is optimal exactly if its coefficients solve \
+    the normal equations; Problem 4.5 asks for this predictor and does not state it. The number s \
+    of steps, M in the source, can be any integer. The recursion multiStep finds such \
+    coefficients for each s and m without solving a linear system: it combines the predictor with \
+    one value less in the memory, which looks one step further ahead, with the prediction error \
+    filter of the Levinson-Durbin recursion. Problem 4.14 is one step of this recursion with s = \
+    1. Its part (b) asks for the coefficients f_i in terms of d_i, c_i and r_i and does not state \
+    them; the step gives f_i = d_i - k c_i, where c_0 = 1, d_0 = 0, and k is the quotient of the \
+    sum of d_i r_i from i = -1 to m, with d_(-1) = 1, and the one-step error of order m. The \
+    recursion over all memories is not in the source. There is no condition on the \
+    autocorrelation matrices, so perfectly predictable sequences are included. The mean squared \
+    error is stated for every solution of the normal equations. One step ahead, the recursion has \
+    the error of the Levinson-Durbin recursion. Not included: the uniqueness of the predictor, \
+    and a count of the operations."
+
+register_result "moving-average-prediction" where
+  title := "Linear prediction of a moving average of order one"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Problem 4.12",
+      locator := "Section 4.11, pp. 127-128" }
+  ]
+  theorems := [
+    Cslib.LinearPrediction.levinson_movingAverage,
+    Cslib.LinearPrediction.norm_innovation_movingAverage_sq
+  ]
+  corollaries := [
+    Cslib.LinearPrediction.tendsto_error_levinson_movingAverage,
+    Cslib.LinearPrediction.hasAutocorrelation_movingAverage,
+    Cslib.LinearPrediction.innovation_movingAverage_ne
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 259a8dcd1f (before a rebase) \
+    against the page image of Problem 4.12. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23205#issuecomment-8116039643"
+  scope := "The sum of white noise with mean square one and b times its last value, for each real \
+    b; the source has b = 3, and asks for the predictor of order 10 and for a plot of the \
+    prediction gain for memories up to 10. The prediction error filters and the errors have \
+    closed formulas for each memory, which are not in the source. The errors tend to the larger \
+    one of 1 and the square of b, which is the error for the infinite past if this has an \
+    orthogonal projection. Not included: the prediction gain in decibels and its plot."
+
+register_result "modified-covariance-method" where
+  title := "The modified covariance method gives a minimum delay prediction error filter"
+  topic := "signal processing"
+  sources := [
+    { paper := KabalLibtsp2003,
+      theorem := "Routine SPcovMXpc",
+      locator := "Section Description" }
+  ]
+  theorems := [
+    Cslib.LinearPrediction.aeval_stepUp_modifiedReflection_ne_zero
+  ]
+  corollaries := [
+    Cslib.LinearPrediction.sumSqError_succ_eq,
+    Cslib.LinearPrediction.abs_modifiedReflection_lt_one
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 89bfad809d (before a rebase) \
+    against the description of the routine and Gersho and Gray, Section 4.6. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23221#issuecomment-8117324645 The same \
+    agent then checked the corollary on the bound of the reflection coefficients, which no longer \
+    assumes optimal coefficients, and the changed scope sentence at commit 3723b1f452. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23221#issuecomment-8119203443"
+  scope := "Real signals and sums over a finite set of times, for any optimal predictors of the \
+    covariance method, also for singular matrices. The magnitudes of the reflection coefficients \
+    come from the ratios of successive errors and the signs from the last coefficients of the \
+    prediction error filters. The filter has no zero in the closed unit disc of the delay for \
+    each memory with a nonzero error. The bound on the reflection coefficients also holds for \
+    coefficients that are not optimal. Gersho and Gray, Section 4.6, p. 112, mention the method \
+    without its equations. Not included: the Cholesky decomposition, the treatment of matrices \
+    that are numerically not positive definite, and the error of the new filter on the signal."
+
+register_result "order-two-prediction" where
+  title := "The optimal linear predictor of order two"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Problem 4.8",
+      locator := "Section 4.11, p. 126" }
+  ]
+  theorems := [
+    Cslib.LinearPrediction.levinson_two
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit d6b459b1c2 (before a rebase) \
+    against the page image of Problem 4.8. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23255#issuecomment-8119170972"
+  scope := "The prediction error filter with memory two and its squared error as functions of the \
+    autocorrelation at the lags 0, 1 and 2, over any field, if the autocorrelation matrices of \
+    the orders one and two have nonzero determinants. The source asks for the coefficients and \
+    does not state them; the formula for the error is an addition. The source writes the \
+    prediction with a minus sign, so its coefficients are those of the filter. The statement is \
+    about the value of the Levinson-Durbin recursion, which is part (b) of the problem; that this \
+    is the optimal predictor of a stationary sequence is part of another entry. Not included: the \
+    solution of the matrix equation in part (a)."
+
+register_result "autoregressive-prediction" where
+  title := "Linear prediction of an autoregressive sequence of order one"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Problem 4.10",
+      locator := "Section 4.11, p. 127" }
+  ]
+  theorems := [
+    Cslib.LinearPrediction.levinson_pow_natAbs,
+    Cslib.LinearPrediction.HasAutocorrelation.hasAutocorrelation_sub_smul,
+    Cslib.LinearPrediction.HasAutocorrelation.innovation_eq_sub_smul
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit d6b459b1c2 (before a rebase) \
+    against the page image of Problem 4.10. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23255#issuecomment-8119170972"
+  scope := "Stationary sequences whose autocorrelation at lag k is the power |k| of a real number \
+    a; the source has a = 0.9. Such a sequence can only exist if a is at most 1 in absolute \
+    value. The optimal predictor for each memory from one on is a times the last value, with the \
+    squared error 1 minus the square of a. The formula for the recursion holds over any field. \
+    The differences between the values and their predictions are white noise, so that the \
+    sequence is autoregressive of order one, and they are the innovation, so that no prediction \
+    from the infinite past is better; this assumes an orthogonal projection onto the past. The \
+    source has a random process with mean zero; here it is a sequence in a real inner product \
+    space, and the mean plays no role. Not included: the existence of such a sequence if a is not \
+    0 or 1, the prediction gain in decibels and its plot, and the number asked for in part (c)."

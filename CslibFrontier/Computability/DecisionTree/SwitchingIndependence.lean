@@ -242,16 +242,6 @@ private theorem or_eq_of_support_eq_empty {σ ρ : PartialAssignment ι} (h : σ
     simpa using hv
   simp [this]
 
-omit [Fintype ι] [DecidableEq ι] in
-private theorem length_queried_le {F : DNF ι} {k : ℕ} (hk : ∀ t ∈ F, t.length ≤ k)
-    (ρ : PartialAssignment ι) : (F.queried ρ).length ≤ k := by
-  unfold queried
-  cases ht : F.firstTerm ρ with
-  | none => simp
-  | some t =>
-    refine le_trans ?_ (hk t (List.mem_of_find?_eq_some ht))
-    simpa [Term.freeVars] using List.length_filter_le _ t
-
 /-- A query path of length at least `r` is followed by `d ≥ r` stages fixing at least `r`
 variables. -/
 private theorem exists_follows {F : DNF ι} {k : ℕ} (hk : ∀ t ∈ F, t.length ≤ k)

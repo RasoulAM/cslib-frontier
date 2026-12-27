@@ -51,8 +51,12 @@ infinite polynomial complexity core inside it
 recursive set outside `P`, an infinite recursive core that need not lie inside the set. The core
 here lies inside the set, which is stronger, but it is not claimed to be recursive. For decidable
 problems on bit strings, `Immune.RecursiveCore` chooses it decidable as well
-(`Cslib.Complexity.exists_infinite_isDecidable_isPolyTimeCore`). Problems hard for `E` or `EXP`
-are outside `P`, so they have infinite cores
+(`Cslib.Complexity.exists_infinite_isDecidable_isPolyTimeCore`). Problems hard for `E` or `EXP` are
+outside `P`, so they have infinite proper complexity cores for `P`
+(`Cslib.Complexity.PolyTimeHard.exists_infinite_isComplexityCore_E`,
+`Cslib.Complexity.PolyTimeHard.exists_infinite_isComplexityCore_EXP`), which remain non-vacuous
+even when the problem is undecidable and yield machine cores via
+`Cslib.Complexity.IsComplexityCore.isPolyTimeCore`
 (`Cslib.Complexity.PolyTimeHard.exists_infinite_isPolyTimeCore_E`,
 `Cslib.Complexity.PolyTimeHard.exists_infinite_isPolyTimeCore_EXP`).
 
@@ -76,14 +80,19 @@ on almost all instances. For decidable `A` with `A` and its complement infinite,
 * `Cslib.Complexity.isBiImmune_P_iff_isPolyTimeCore_univ`: a decidable problem is `P`-bi-immune
   exactly when it and its complement are infinite and every decider runs in superpolynomial time
   almost everywhere.
-* `Cslib.Complexity.PolyTimeHard.exists_infinite_isPolyTimeCore_E`,
+* `Cslib.Complexity.PolyTimeHard.exists_infinite_isComplexityCore_E`,
+  `Cslib.Complexity.PolyTimeHard.exists_infinite_isComplexityCore_EXP`,
+  `Cslib.Complexity.PolyTimeHard.exists_infinite_isPolyTimeCore_E`,
   `Cslib.Complexity.PolyTimeHard.exists_infinite_isPolyTimeCore_EXP`: problems hard for `E` or `EXP`
-  have infinite cores.
+  have infinite proper complexity cores for `P` (non-vacuous even for undecidable problems) and
+  hence infinite polynomial complexity cores.
 
 ## References
 
 * [J. L. Balcázar, U. Schöning, *Bi-immune sets for complexity classes*][BalcazarSchoening1985]
 * [N. Lynch, *On reducibility to complex or sparse sets*][Lynch1975]
+* [P. Orponen, U. Schöning, *The density and complexity of polynomial cores for intractable
+  sets*][OrponenSchoening1986]
 -/
 
 public section
@@ -96,7 +105,11 @@ variable {β : Type} {enc : β ↪ List Bool} {A X : Set β}
 
 /-- `X` is a **polynomial complexity core** of `A` [Lynch][Lynch1975]: for every machine with a
 binary alphabet and finitely many states deciding `A`, and every polynomially bounded `p`, the
-machine halts within `p (enc x).length` steps on only finitely many `x ∈ X`. -/
+machine halts within `p (enc x).length` steps on only finitely many `x ∈ X`.
+
+When `¬ IsDecidable A enc`, no machine decides `A`, so `IsPolyTimeCore enc A X` holds vacuously
+for every `X`; use `IsComplexityCore (P enc) A X` for a class-level core notion that remains
+non-vacuous on undecidable `A`. -/
 def IsPolyTimeCore (enc : β ↪ List Bool) (A X : Set β) : Prop :=
   ∀ (k : ℕ) (State : Type) [Finite State] (tm : MultiTapeTM k Bool State),
     (∀ a, tm.Computes (enc a) [indicator A a]) → ∀ p : ℕ → ℕ, PolynomiallyBounded p →
@@ -214,20 +227,42 @@ theorem IsBiImmune.isPolyTimeCore_univ (h : IsBiImmune (P enc) A) :
     IsPolyTimeCore enc A Set.univ :=
   (isBiImmune_iff_isComplexityCore_univ.mp h).2.2.isPolyTimeCore
 
-/-- **Problems hard for `E` have infinite polynomial complexity cores**, since they are not in
-`P`. -/
-theorem PolyTimeHard.exists_infinite_isPolyTimeCore_E (h : PolyTimeHard @E enc A) :
-    ∃ X ⊆ A, X.Infinite ∧ IsPolyTimeCore enc A X :=
-  notMem_P_iff_exists_infinite_isPolyTimeCore.mp fun hA =>
+/-- **Problems hard for `E` have infinite complexity cores for `P`** (after
+[Orponen and Schöning][OrponenSchoening1986]): since `P ⊊ E` and `P` is closed under
+polynomial-time reductions, every `E`-hard problem `A` (decidable or undecidable) has an infinite
+subset `X ⊆ A` with `IsComplexityCore (P enc) A X`, yielding `IsPolyTimeCore enc A X` via
+`IsComplexityCore.isPolyTimeCore`. -/
+theorem PolyTimeHard.exists_infinite_isComplexityCore_E (h : PolyTimeHard @E enc A) :
+    ∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (P enc) A X :=
+  exists_infinite_isComplexityCore_P_subset fun hA =>
     let ⟨_, hB, hBP⟩ := Set.exists_of_ssubset P_ssubset_E
     hBP ((h encBits _ hB).mem_P hA)
 
-/-- **Problems hard for `EXP` have infinite polynomial complexity cores**, since they are not in
-`P`. -/
-theorem PolyTimeHard.exists_infinite_isPolyTimeCore_EXP (h : PolyTimeHard @EXP enc A) :
-    ∃ X ⊆ A, X.Infinite ∧ IsPolyTimeCore enc A X :=
-  notMem_P_iff_exists_infinite_isPolyTimeCore.mp fun hA =>
+/-- **Problems hard for `EXP` have infinite complexity cores for `P`** (after
+[Orponen and Schöning][OrponenSchoening1986]): since `P ⊊ EXP` and `P` is closed under
+polynomial-time reductions, every `EXP`-hard problem `A` (decidable or undecidable) has an infinite
+subset `X ⊆ A` with `IsComplexityCore (P enc) A X`, yielding `IsPolyTimeCore enc A X` via
+`IsComplexityCore.isPolyTimeCore`. -/
+theorem PolyTimeHard.exists_infinite_isComplexityCore_EXP (h : PolyTimeHard @EXP enc A) :
+    ∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (P enc) A X :=
+  exists_infinite_isComplexityCore_P_subset fun hA =>
     let ⟨_, hB, hBP⟩ := Set.exists_of_ssubset P_ssubset_EXP
     hBP ((h encBits _ hB).mem_P hA)
+
+/-- **Problems hard for `E` have infinite polynomial complexity cores** that are also non-vacuous
+complexity cores for `P` (even if `A` is undecidable, where `IsPolyTimeCore` alone holds
+vacuously), since they are not in `P`. -/
+theorem PolyTimeHard.exists_infinite_isPolyTimeCore_E (h : PolyTimeHard @E enc A) :
+    ∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (P enc) A X ∧ IsPolyTimeCore enc A X :=
+  let ⟨X, hXA, hX, hcore⟩ := h.exists_infinite_isComplexityCore_E
+  ⟨X, hXA, hX, hcore, hcore.isPolyTimeCore⟩
+
+/-- **Problems hard for `EXP` have infinite polynomial complexity cores** that are also non-vacuous
+complexity cores for `P` (even if `A` is undecidable, where `IsPolyTimeCore` alone holds
+vacuously), since they are not in `P`. -/
+theorem PolyTimeHard.exists_infinite_isPolyTimeCore_EXP (h : PolyTimeHard @EXP enc A) :
+    ∃ X ⊆ A, X.Infinite ∧ IsComplexityCore (P enc) A X ∧ IsPolyTimeCore enc A X :=
+  let ⟨X, hXA, hX, hcore⟩ := h.exists_infinite_isComplexityCore_EXP
+  ⟨X, hXA, hX, hcore, hcore.isPolyTimeCore⟩
 
 end Cslib.Complexity

@@ -60,6 +60,8 @@ or `cap`.
   `(fMultiHCom n cap, multiHComSim n cap)`, for every `n`.
 * `Cslib.Crypto.Protocols.UC.multiHComSimWord_isPPT`: uniform strict-PPT certificate for
   `multiHComSimWord n cap` over `(multiHComIdealNetPort n, multiHComRealNetPort n)`.
+* `Cslib.Crypto.Protocols.UC.length_multiHComSimWord_reply_le`: state-independent linear encoded
+  reply-length bound `2 * |q| + 16` for every supported activation of `multiHComSimWord n cap`.
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_multiHComSimWord`:
   `multiHComSimWord n cap` is `SteadyAdversaryAdmissible` against `multiHComIdealNetPort n`.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_multiHComSimWord`: uniform strict-PPT certificate for
@@ -301,7 +303,7 @@ private theorem length_compNetQ_le_real {n : ℕ} [NeZero n] (cq : MultiHComComp
       ((multiHComRealNetPort n).query (.inr cq)).length := by
   change _ ≤ (encSum (multiHComPartyPort n).query (encMultiHComCompNetQ n) (.inr cq)).length
   cases cq <;> simp only [encSum_inr, List.length_cons, encMultiHComCompNetQ,
-    Function.Embedding.trans_apply, Equiv.coe_toEmbedding, multiHComCompNetQEquiv,
+    Function.Embedding.trans_apply, Equiv.coe_toEmbedding, multiNetQEquiv,
     Equiv.coe_fn_mk, encSum_inl] <;> first | enc_len | omega
 
 private theorem length_checkKey_fields_le {n : ℕ} (ck : CheckKey n) :
@@ -704,6 +706,16 @@ theorem multiHComSimWord_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :
     (multiHComSimWord n cap).IsPPT (multiHComIdealNetPort n) (multiHComRealNetPort n) :=
   ⟨multiHComSimWordCert n hcap⟩
+
+/-- Every supported reply of `multiHComSimWord n cap` has encoded length at most `2 * |q| + 16`
+over `multiHComRealNetPort n`, independently of the simulator state, `cap`, `κ`, and `C`. -/
+theorem length_multiHComSimWord_reply_le (n : ℕ) [NeZero n] (cap : ℕ → ℕ) (κ : ℕ)
+    (C : Finset (Fin n)) (q : MultiHComRealQ n) (s : (multiHComSimWord n cap κ C).State)
+    (y : MultiHComRealR n × (multiHComSimWord n cap κ C).State)
+    (hy : y ∈ OracleComp.support (((multiHComSimWord n cap κ C).handle q).run s)) :
+    ((multiHComRealNetPort n).reply y.1).length ≤
+      2 * ((multiHComRealNetPort n).query q).length + 16 :=
+  (bounds_handleSimWord κ (cap κ) C q s y hy).1
 
 /-- `multiHComSimWord n cap` is itself `SteadyAdversaryAdmissible` as an adversary attacking
 `multiHComIdealNetPort n` under control port `multiHComRealNetPort n`, for every fixed `n ≥ 1`

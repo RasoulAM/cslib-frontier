@@ -9,15 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Basic
 public import CslibFrontier.Foundations.Data.Matrix.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.SuppCases
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Algebra.BigOperators.Group.List.Basic
 
 /-!
 # Finite sampling and executable serialized GSW ciphertexts
@@ -33,6 +28,13 @@ Ciphertext coordinates `(i, k)` are ordered by `i * w + k`, with `w`-bit residue
 significant first. Dimensions use unary encodings and strict PPT certificates charge complete
 public-key, message, coin, and ciphertext words.
 
+Source-deviation note relative to [GentrySahaiWaters2013, Section 3.1]: `encryptSerialized`
+validates `LWE.validPublicWord n m w publicWord` (exact bit length `m * (n + 1) * w` and at least
+one `true` bit), rejecting empty, wrong-length (truncated or trailing-suffix), and all-zero
+public-key words with `[]`. This prevents full collapse of `μ • G + R * A` to `μ • G` at `A = 0`
+and trailing-suffix malleability on serialized public keys (without excluding nonzero matrices that
+contain an all-zero column).
+
 ## Main definitions
 
 * `sampleCoins`, `encrypt`: independent binary coin sampler and typed fresh GSW encryption.
@@ -41,12 +43,13 @@ public-key, message, coin, and ciphertext words.
   encryption coins.
 * `serializeCiphertext`, `decodeCiphertext`: canonical ciphertext bit words and total decoder.
 * `encryptEntry`, `encryptWithCoinsSerialized`, `encryptSerialized`: executable ciphertext
-  computations.
+  computations (with public-key bit-word validation via `LWE.validPublicWord`).
 
 ## Main results
 
 * `eval_sampleCoins`, `mem_support_encrypt_iff`, `keyGen_encrypt_correct`, `keyGen_nand_correct`:
-  uniform coin law, support characterization, and correctness over supported draws.
+  uniform coin law, support characterization, and correctness over supported draws for `0 < n` and
+  `0 < w`.
 * `exists_uniform_seed_sampleCoins`, `exists_uniform_seed_keyGen_encrypt`: exact flat-tape
   randomness identities for coin sampling and joint key/ciphertext generation.
 * `isPPTOn_sampleCoinsSerialized`, `eval_sampleCoinsSerialized`,
@@ -54,7 +57,8 @@ public-key, message, coin, and ciphertext words.
 * `decode_serializeCiphertext`, `length_serializeCiphertext`: exact typed ciphertext roundtrip
   and length.
 * `encryptWithCoinsSerialized_eq`, `eval_encryptSerialized`,
-  `eval_encryptSerialized_serializePublicMatrix`: deterministic and probabilistic bridges.
+  `eval_encryptSerialized_serializePublicMatrix`: deterministic and probabilistic bridges to typed
+  encryption (rejecting invalid or all-zero public-key words with `PMF.pure []`).
 * `computableInPolyTime_encryptEntry`, `computableInPolyTime_encryptWithCoinsSerialized`,
   `isPPTOn_encryptSerialized`: uniform native polynomial-time and strict-PPT certificates.
 
@@ -103,20 +107,22 @@ theorem mem_support_encrypt_iff {n m w : ℕ}
     PMF.mem_support_bind_iff, PMF.mem_support_uniformOfFintype, true_and,
     PMF.mem_support_pure_iff, eq_comm]
 
-/-- Every generated key and every supported fresh ciphertext are correct under the strict margin. -/
-theorem keyGen_encrypt_correct {n m w η : ℕ} (hw : 0 < w)
+/-- Every generated key and every supported fresh ciphertext are correct under the strict margin
+when `0 < n` and `0 < w`. -/
+theorem keyGen_encrypt_correct {n m w η : ℕ} (hn : 0 < n) (hw : 0 < w)
     (hmargin : 4 * (m * η) < 2 ^ w)
     {keys : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w)) × (Fin n → ZMod (2 ^ w))}
     (hkeys : keys ∈ (ProbComp.eval (LWE.keyGen n m w η)).support)
     (μ : Bool) {C : Ciphertext n w} (hC : C ∈ (ProbComp.eval (encrypt keys.1 μ)).support) :
     decrypt keys.2 C = μ := by
-  supp_cases hkeys [LWE.keyGen] with ⟨inputs, hinputs, rfl⟩
+  obtain ⟨inputs, hinputs, rfl⟩ := LWE.exists_keyInputs_of_mem_support_keyGen hn hkeys
   obtain ⟨coins, rfl⟩ := (mem_support_encrypt_iff _ _ _).mp hC
   exact decrypt_encryptWithCoins inputs.publicPart inputs.secret inputs.error μ coins hw
     ((LWE.mem_support_sampleKeyInputs_iff _ _ _ _ _).mp hinputs) hmargin
 
-/-- NAND of any two supported fresh ciphertexts is correct for every generated key. -/
-theorem keyGen_nand_correct {n m w η : ℕ} (hw : 0 < w)
+/-- NAND of any two supported fresh ciphertexts is correct for every generated key when `0 < n`
+and `0 < w`. -/
+theorem keyGen_nand_correct {n m w η : ℕ} (hn : 0 < n) (hw : 0 < w)
     (hmargin : 4 * ((1 + (n + 1) * w) * (m * η)) < 2 ^ w)
     {keys : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w)) × (Fin n → ZMod (2 ^ w))}
     (hkeys : keys ∈ (ProbComp.eval (LWE.keyGen n m w η)).support)
@@ -124,7 +130,7 @@ theorem keyGen_nand_correct {n m w η : ℕ} (hw : 0 < w)
     (hC₁ : C₁ ∈ (ProbComp.eval (encrypt keys.1 μ₁)).support)
     (hC₂ : C₂ ∈ (ProbComp.eval (encrypt keys.1 μ₂)).support) :
     decrypt keys.2 (nand C₁ C₂) = !(μ₁ && μ₂) := by
-  supp_cases hkeys [LWE.keyGen] with ⟨inputs, hinputs, rfl⟩
+  obtain ⟨inputs, hinputs, rfl⟩ := LWE.exists_keyInputs_of_mem_support_keyGen hn hkeys
   obtain ⟨R₁, rfl⟩ := (mem_support_encrypt_iff _ _ _).mp hC₁
   obtain ⟨R₂, rfl⟩ := (mem_support_encrypt_iff _ _ _).mp hC₂
   have herror := (LWE.mem_support_sampleKeyInputs_iff _ _ _ _ _).mp hinputs
@@ -180,7 +186,9 @@ theorem exists_uniform_seed_keyGen_encrypt (n m w η : ℕ) (μ : Bool) :
   obtain ⟨inputs, hinputs⟩ := LWE.exists_uniform_seed_sampleKeyInputs n m w η
   obtain ⟨coins, hcoins⟩ := exists_uniform_seed_sampleCoins n m w
   let finish (x : LWE.KeyInputs n m w) (R : Matrix (Fin (n + 1) × Fin w) (Fin m) Bool) :=
-    let keys := (LWE.publicMatrixInt x.publicPart x.secret x.error, x.secret)
+    let A := LWE.publicMatrixInt x.publicPart x.secret x.error
+    let keys := if A = 0 then (LWE.clampPublicMatrix n m w 0, LWE.fallbackSecret n w)
+      else (A, x.secret)
     (keys, encryptWithCoins keys.1 μ R)
   have hfinish (x : LWE.KeyInputs n m w) :
       ProbComp.eval (finish x <$> sampleCoins n m w) =
@@ -190,8 +198,9 @@ theorem exists_uniform_seed_keyGen_encrypt (n m w η : ℕ) (μ : Bool) :
     (n * w + m * (n * w) + m * (2 * η)) ((n + 1) * (w * m))
     (LWE.sampleKeyInputs n m w η) _ inputs _ hinputs hfinish
   exact ⟨_, by
-    simpa only [LWE.keyGen, encrypt, bind_assoc, pure_bind, bind_pure_comp, bind_map_left,
-      map_bind, Functor.map_map, finish, Nat.mul_assoc, Nat.mul_left_comm m 2] using hfull⟩
+    simpa only [LWE.keyGen, LWE.clampPublicMatrix, ↓reduceIte, encrypt, bind_assoc, pure_bind,
+      bind_pure_comp, bind_map_left, map_bind, Functor.map_map, finish, Nat.mul_assoc,
+      Nat.mul_left_comm m 2] using hfull⟩
 
 end Cslib.Crypto.Homomorphic.GSW
 
@@ -320,11 +329,16 @@ def encryptWithCoinsSerialized (n m w : ℕ) (publicWord : List Bool) (message :
       (List.range (n + 1)).flatMap fun j =>
         lowBits w (encryptEntry n m w publicWord message coins i k j)
 
-/-- Sample the existing Boolean coins and run the actual ciphertext computation. -/
+/-- Validate `LWE.validPublicWord n m w publicWord` (exact bit length `m * (n + 1) * w` and
+nonzeroness); if valid, sample Boolean coins and run the ciphertext computation, and otherwise
+reject with `[]`. -/
 noncomputable def encryptSerialized (n m w : ℕ) (publicWord : List Bool) (message : Bool) :
-    ProbComp (List Bool) := do
-  let coins ← sampleCoinsSerialized n m w
-  return encryptWithCoinsSerialized n m w publicWord message coins
+    ProbComp (List Bool) :=
+  if LWE.validPublicWord n m w publicWord then do
+    let coins ← sampleCoinsSerialized n m w
+    return encryptWithCoinsSerialized n m w publicWord message coins
+  else
+    return []
 
 end Cslib.Crypto.Homomorphic.GSW
 
@@ -385,21 +399,33 @@ theorem length_encryptWithCoinsSerialized (n m w : ℕ) (publicWord : List Bool)
     (encryptWithCoinsSerialized n m w publicWord message coins).length = ((n + 1) * w) ^ 2 := by
   simp [encryptWithCoinsSerialized, List.length_flatMap, pow_two, Nat.mul_assoc]
 
-/-- The efficient encryption sampler agrees with typed encryption of every decoded public word. -/
+/-- On valid public-key words, `encryptSerialized` agrees with typed encryption of the decoded
+matrix; on invalid, empty, oversized, or all-zero words, it rejects with `PMF.pure []`. -/
 theorem eval_encryptSerialized (n m w : ℕ) (publicWord : List Bool) (message : Bool) :
     ProbComp.eval (encryptSerialized n m w publicWord message) =
-      (ProbComp.eval (encrypt (Cslib.Matrix.ofBinary m (n + 1) w publicWord) message)).map
-        serializeCiphertext := by
-  simp only [pmf_norm, encryptSerialized, encrypt, eval_sampleCoinsSerialized,
-    encryptWithCoinsSerialized_eq, decode_serializeCoins]
+      if LWE.validPublicWord n m w publicWord then
+        (ProbComp.eval (encrypt (Cslib.Matrix.ofBinary m (n + 1) w publicWord) message)).map
+          serializeCiphertext
+      else
+        PMF.pure [] := by
+  unfold encryptSerialized
+  by_cases h : LWE.validPublicWord n m w publicWord
+  · simp only [h, ↓reduceIte, pmf_norm, encrypt, eval_sampleCoinsSerialized,
+      encryptWithCoinsSerialized_eq, decode_serializeCoins]
+  · simp only [h, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
 
-/-- Canonical public words have the exact original typed encryption distribution. -/
+/-- Canonical nonzero public words have the exact typed encryption distribution, while the all-zero
+public matrix is rejected with `PMF.pure []`. -/
 theorem eval_encryptSerialized_serializePublicMatrix {n m w : ℕ}
     (A : _root_.Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w))) (message : Bool) :
     ProbComp.eval (encryptSerialized n m w (LWE.serializePublicMatrix A) message) =
-      (ProbComp.eval (encrypt A message)).map serializeCiphertext := by
-  rw [eval_encryptSerialized]
-  simp only [LWE.serializePublicMatrix, Cslib.Matrix.ofBinary_toBinary]
+      if A = 0 then PMF.pure []
+      else (ProbComp.eval (encrypt A message)).map serializeCiphertext := by
+  rw [eval_encryptSerialized, LWE.serializePublicMatrix, LWE.validPublicWord_toBinary]
+  by_cases hA : A = 0
+  · simp only [hA, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+  · simp only [hA, ne_eq, not_false_eq_true, decide_true, ↓reduceIte,
+      Cslib.Matrix.ofBinary_toBinary]
 
 end Cslib.Crypto.Homomorphic.GSW
 

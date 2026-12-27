@@ -32,9 +32,8 @@ with `Wire.id`, `Wire.comp`, `Wire.fst`, `Wire.snd`, `Wire.prod`, and `Wire.word
 ## Main results
 
 * `Wire.realizes`, `Wire.pureWire`, `Wire.pureUnit`, `Wire.pureConst`, `Wire.bindConst`,
-  `Wire.appConst`, `Wire.addConst`, `Wire.pureSub`, `Wire.pureMulAdd`,
-  `Wire.pureConstMulAdd`, `Wire.pureConstMulAddConst`, `Wire.branchEq`, `Wire.branchLt`,
-  `Wire.branchLe`, `Wire.branchEqConst`:
+  `Wire.appConst`, `Wire.addConst`, `Wire.pureConstMulAdd`, `Wire.pureConstMulAddConst`,
+  `Wire.branchEq`, `Wire.branchLt`, `Wire.branchLe`, `Wire.branchEqConst`:
   `Realizes .exact` wiring combinators.
 * `Wire.realizesBounded`, `Wire.pureBounded`, `Wire.pureConstBounded`, `Wire.addConstBounded`,
   `Wire.pureAddBounded`, `Wire.pureSubBounded`, `Wire.pureMulAddBounded`, `Wire.pureUnitBounded`,
@@ -242,13 +241,6 @@ theorem pureSubBounded {a b : ε → ℕ} (wa : Wire a) (wb : Wire b) :
       simp only [encode_word]
       exact h) (fun _ _ hv _ => hv (wa.ix 0))
 
-/-- Zero-local-work certificate for exact subtraction `a e - b e` of two wired `ℕ` registers. -/
-theorem pureSub {a b : ε → ℕ} (wa : Wire a) (wb : Wire b) :
-    Realizes .exact (fun e => (pure (a e - b e) : Memory.Prog ℕ))
-      WordEncoding.encode WordEncoding.encode
-      (fun w e _ => b e ≤ a e ∧ Fits w (a e)) (fun _ _ => 0) :=
-  (pureSubBounded wa wb).toRealizes.consequence (fun _ _ _ _ _ h => h.1) (fun _ _ => le_rfl)
-
 /-- Zero-local-work `RealizesBounded .exact` certificate for fused multiply-add `a e * b e + c e`
 on wired `ℕ` registers; `Fits w (a e)` and `Fits w (b e)` come from the encoded input. -/
 theorem pureMulAddBounded {a b c : ε → ℕ} (wa : Wire a) (wb : Wire b) (wc : Wire c) :
@@ -268,14 +260,6 @@ theorem pureMulAddBounded {a b c : ε → ℕ} (wa : Wire a) (wb : Wire b) (wc :
     (fun _ _ hv h => max_lt (max_lt (hv (wa.ix 0)) (hv (wb.ix 0))) (by
       simp only [encode_word]
       exact h))
-
-/-- Zero-local-work certificate for fused multiply-add `a e * b e + c e` on wired `ℕ` registers. -/
-theorem pureMulAdd {a b c : ε → ℕ} (wa : Wire a) (wb : Wire b) (wc : Wire c) :
-    Realizes .exact (fun e => (pure (a e * b e + c e) : Memory.Prog ℕ))
-      WordEncoding.encode WordEncoding.encode
-      (fun w e _ => Fits w (a e) ∧ Fits w (b e) ∧ Fits w (a e * b e + c e)) (fun _ _ => 0) :=
-  (pureMulAddBounded wa wb wc).toRealizes.consequence
-    (fun _ _ _ _ _ ⟨_, _, h⟩ => h) (fun _ _ => le_rfl)
 
 /-- Zero-local-work certificate for `c * a e + b e` with positive compile-time constant `c`. -/
 theorem pureConstMulAdd (c : ℕ) (hc : 0 < c) {a b : ε → ℕ} (wa : Wire a) (wb : Wire b) :

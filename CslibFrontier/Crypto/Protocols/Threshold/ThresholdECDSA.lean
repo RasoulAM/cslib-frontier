@@ -9,9 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.Threshold.LindellECDSA
 public import CslibFrontier.Crypto.Protocols.Threshold.ThresholdECDSA.MtA
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -766,14 +767,9 @@ theorem advantage_naiveGammaShiftMalleability_eq_one [Fact q.Prime] [DecidableEq
       (naivePresigMalleabilityGame S a hon R_target
         (fun h => PMF.pure (naiveGammaShiftOpening S a h R_target)))
       (PMF.pure false) = 1 := by
-  have hgame :
-      naivePresigMalleabilityGame S a hon R_target
-          (fun h => PMF.pure (naiveGammaShiftOpening S a h R_target)) =
-        PMF.pure true := by
-    simp only [naivePresigMalleabilityGame, PMF.pure_map,
-      assembleNoncePoint_naiveGammaShift S ha hon hδ R_target, decide_true]
-  simp only [hgame, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (by simp)
+  simpa [naivePresigMalleabilityGame,
+    assembleNoncePoint_naiveGammaShift S ha hon hδ R_target] using hb
 
 /-- Deterministic algebraic malleability witness (`δ`-shift, `Game.advantage = 1`): when
 round-1/round-2 consistency checks are absent and `δ_hon ≠ 0`, shifting `δ_a` by
@@ -786,15 +782,10 @@ theorem advantage_naiveDeltaShiftMalleability_eq_one [Fact q.Prime] [DecidableEq
         (fun h => PMF.pure (naiveDeltaShiftOpening a h
           (((c : ZMod q)⁻¹ - 1) * ∑ i ∈ S, (h i).deltaShare))))
       (PMF.pure false) = 1 := by
-  have hgame :
-      naivePresigMalleabilityGame S a hon ((c : ZMod q) • assembleNoncePoint S hon)
-          (fun h => PMF.pure (naiveDeltaShiftOpening a h
-            (((c : ZMod q)⁻¹ - 1) * ∑ i ∈ S, (h i).deltaShare))) =
-        PMF.pure true := by
-    simp only [naivePresigMalleabilityGame, PMF.pure_map,
-      assembleNoncePoint_naiveDeltaShift S ha hon hδ c, decide_true]
-  simp only [hgame, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (by simp)
+  simpa only [naivePresigMalleabilityGame, PMF.pure_map,
+    assembleNoncePoint_naiveDeltaShift S ha hon hδ c, decide_true,
+    PMF.mem_support_pure_iff] using hb
 
 end NonMalleability
 
@@ -1139,23 +1130,15 @@ theorem advantage_corruptRefreshDealer_eq_one [DecidableEq Party] [NeZero q]
       (proactiveRefreshGame S C₁ C₂ p₀ hRef zOther x₀ D)
       (proactiveRefreshGame S C₁ C₂ p₀ hRef zOther x₁ D) = 1 := by
   intro D
-  have hval (x : ZMod q) :
-      proactiveRefreshGame S C₁ C₂ p₀ hRef zOther x D = PMF.pure (decide (x = x₀)) := by
-    rw [proactiveRefreshGame, proactiveRefreshView, PMF.bind_bind]
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure (decide (x = x₀))) fun r₀ _ => ?_).trans
-      (PMF.bind_const _ _)
-    rw [PMF.bind_map]
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure (decide (x = x₀))) fun rRef _ => ?_).trans
-      (PMF.bind_const _ _)
-    simp only [D, Function.comp_apply,
-      corruptDealerRecoverSk_eq_secret S C₁ C₂ hhRef hhRefC zOther hcov,
+  have hval (x : ZMod q) (b : Bool)
+      (hb : b ∈ (proactiveRefreshGame S C₁ C₂ p₀ hRef zOther x D).support) :
+      b = decide (x = x₀) := by
+    supp_cases hb [proactiveRefreshGame, proactiveRefreshView, D]
+    simp only [corruptDealerRecoverSk_eq_secret S C₁ C₂ hhRef hhRefC zOther hcov,
       sum_additiveShareFromFree hp₀]
-  have h0 : proactiveRefreshGame S C₁ C₂ p₀ hRef zOther x₀ D = PMF.pure true := by
-    rw [hval x₀, decide_eq_true rfl]
-  have h1 : proactiveRefreshGame S C₁ C₂ p₀ hRef zOther x₁ D = PMF.pure false := by
-    rw [hval x₁, decide_eq_false hne.symm]
-  simp only [h0, h1, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => by simpa using hval x₀ b hb)
+    (fun b hb => by simpa [hne.symm] using hval x₁ b hb)
 
 /-- Stale-refresh mobile-adversary view when refresh is omitted (`z = 0`, so
 `newShares = oldShares`, `refreshMsgs = 0`, and `corruptDealerLeak = none`). -/
@@ -1216,20 +1199,12 @@ theorem advantage_staleRefreshDistinguish_eq_one [DecidableEq Party] [NeZero q]
       fun v => PMF.pure (decide (staleRefreshRecoverSk S C₁ C₂ hcov v = x₀))
     Game.advantage (staleRefreshGame S C₁ C₂ p₀ x₀ D) (staleRefreshGame S C₁ C₂ p₀ x₁ D) = 1 := by
   intro D
-  have h0 : staleRefreshGame S C₁ C₂ p₀ x₀ D = PMF.pure true := by
-    rw [staleRefreshGame, staleRefreshView, PMF.bind_map]
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun r₀ _ => ?_).trans
-      (PMF.bind_const _ _)
-    simp only [D, Function.comp_apply, staleRefreshRecoverSk_eq_secret,
-      sum_additiveShareFromFree hp₀, decide_true]
-  have h1 : staleRefreshGame S C₁ C₂ p₀ x₁ D = PMF.pure false := by
-    rw [staleRefreshGame, staleRefreshView, PMF.bind_map]
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure false) fun r₀ _ => ?_).trans
-      (PMF.bind_const _ _)
-    simp only [D, Function.comp_apply, staleRefreshRecoverSk_eq_secret,
-      sum_additiveShareFromFree hp₀, decide_eq_false hne.symm]
-  simp only [h0, h1, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => ?_) (fun b hb => ?_)
+  · simpa [staleRefreshGame, staleRefreshView, D, staleRefreshRecoverSk_eq_secret,
+      sum_additiveShareFromFree hp₀] using hb
+  · simpa [staleRefreshGame, staleRefreshView, D, staleRefreshRecoverSk_eq_secret,
+      sum_additiveShareFromFree hp₀, hne.symm] using hb
 
 /-- Checked stale-refresh mobile-adversary key-recovery witness (`Game.advantage = 1`): when refresh
 is omitted (`z = 0`) and `S ⊆ C₁ ∪ C₂`, `staleRefreshRecoverSk` recovers a uniform secret key
@@ -1240,20 +1215,9 @@ theorem advantage_staleRefreshKeyRecovery_eq_one [DecidableEq Party] [NeZero q]
       (staleRefreshKeyRecoveryGame (q := q) S C₁ C₂ p₀ (fun v =>
         PMF.pure (staleRefreshRecoverSk S C₁ C₂ hcov v)))
       (PMF.pure false) = 1 := by
-  have hgame :
-      staleRefreshKeyRecoveryGame (q := q) S C₁ C₂ p₀
-          (fun v => PMF.pure (staleRefreshRecoverSk S C₁ C₂ hcov v)) =
-        PMF.pure true := by
-    rw [staleRefreshKeyRecoveryGame]
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun x _ => ?_).trans
-      (PMF.bind_const _ _)
-    rw [staleRefreshView, PMF.bind_map]
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun r₀ _ => ?_).trans
-      (PMF.bind_const _ _)
-    simp only [Function.comp_apply, PMF.pure_map, staleRefreshRecoverSk_eq_secret,
-      sum_additiveShareFromFree hp₀, decide_true]
-  simp only [hgame, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (by simp)
+  simpa [staleRefreshKeyRecoveryGame, staleRefreshView, staleRefreshRecoverSk_eq_secret,
+    sum_additiveShareFromFree hp₀] using hb
 
 end ProactiveRefresh
 
@@ -1392,38 +1356,20 @@ theorem advantage_presigReuseKeyRecoveryGame_eq_one [Fact q.Prime] [DecidableEq 
       (presigReuseKeyRecoveryGame S p₀ g rx sec deltaMasks sigmaMasks m₁ m₂
         (fun m₁ m₂ sig₁ sig₂ => PMF.pure (presigReuseRecoverSk m₁ m₂ sig₁.1 sig₁.2 sig₂.2)))
       (PMF.pure false) = 1 := by
-  have hgame :
-      presigReuseKeyRecoveryGame S p₀ g rx sec deltaMasks sigmaMasks m₁ m₂
-          (fun m₁ m₂ sig₁ sig₂ => PMF.pure (presigReuseRecoverSk m₁ m₂ sig₁.1 sig₁.2 sig₂.2)) =
-        PMF.pure true := by
-    unfold presigReuseKeyRecoveryGame
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun x _ => ?_).trans
-      (PMF.bind_const _ _)
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun r_x _ => ?_).trans
-      (PMF.bind_const _ _)
-    let xShare := additiveShareFromFree S p₀ r_x x
-    let mta : PresignMtATranscript Party q :=
-      ⟨idealMtAMatrix sec.kShare sec.gammaShare deltaMasks,
-        idealMtAMatrix sec.kShare xShare sigmaMasks⟩
-    have hδ : mta.deltaMtA.ValidOn S sec.kShare sec.gammaShare :=
-      idealMtAMatrix_validOn S sec.kShare sec.gammaShare deltaMasks
-    have hσ : mta.sigmaMtA.ValidOn S sec.kShare xShare :=
-      idealMtAMatrix_validOn S sec.kShare xShare sigmaMasks
-    have hr1 : (thresholdECDSASign S g rx xShare sec mta m₁).1 ≠ 0 := by
-      change rx (presignBuild S g rx xShare sec mta).pub.noncePoint ≠ 0
-      rwa [presignBuild_noncePoint S g rx xShare sec mta hk hγ hδ]
-    have hrec := presigReuseRecoverSk_eq_secretKey S g rx xShare sec mta hm hk hr1 hσ
-    rw [sum_additiveShareFromFree hp₀] at hrec
-    dsimp only
-    rw [PMF.pure_map]
-    change PMF.pure (decide (presigReuseRecoverSk m₁ m₂
-        (thresholdECDSASign S g rx xShare sec mta m₁).1
-        (thresholdECDSASign S g rx xShare sec mta m₁).2
-        (thresholdECDSASign S g rx xShare sec mta m₂).2 = x)) = PMF.pure true
-    rw [hrec]
-    simp only [decide_true]
-  simp only [hgame, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (by simp)
+  supp_cases hb [presigReuseKeyRecoveryGame, PMF.pure_map] with ⟨x, r_x, rfl⟩
+  let xShare := additiveShareFromFree S p₀ r_x x
+  let mta : PresignMtATranscript Party q :=
+    ⟨idealMtAMatrix sec.kShare sec.gammaShare deltaMasks,
+      idealMtAMatrix sec.kShare xShare sigmaMasks⟩
+  have hr1 : (thresholdECDSASign S g rx xShare sec mta m₁).1 ≠ 0 := by
+    change rx (presignBuild S g rx xShare sec mta).pub.noncePoint ≠ 0
+    rwa [presignBuild_noncePoint S g rx xShare sec mta hk hγ
+      (idealMtAMatrix_validOn S sec.kShare sec.gammaShare deltaMasks)]
+  have hrec := presigReuseRecoverSk_eq_secretKey S g rx xShare sec mta hm hk hr1
+    (idealMtAMatrix_validOn S sec.kShare xShare sigmaMasks)
+  rw [sum_additiveShareFromFree hp₀] at hrec
+  exact decide_eq_true hrec
 
 end PresigReuseAttack
 

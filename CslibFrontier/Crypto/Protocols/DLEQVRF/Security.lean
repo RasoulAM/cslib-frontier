@@ -15,12 +15,12 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Foundations.Data.ZMod.NatCast
+import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Certified DDH Pseudorandomness for Word-Level DLEQ-VRF (Single-Challenge Non-Adaptive ROM)
@@ -283,9 +283,7 @@ private theorem runState_dleqVRFVerify_of_lookup (F : PrimeOrderGroupFamily) (ch
           decide (F.smul (d, proof.response, input) =
             F.add (d, proof.commitInput, F.smul (d, ofBits (List.take (chalLen n) w), output))),
         cache) := by
-  simp only [dleqVRFVerify, ProbOracleComp.runState_bind, ProbOracleComp.runState_map,
-    ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_map,
-    StateT.run_pure, run_dleqWordRO, Cslib.memoize_of_some _ _ _ _ hlook, map_pure, pure_bind]
+  simp only [dleqVRFVerify, rhl_inline, run_dleqWordRO, Cslib.memoize_of_some _ _ _ _ hlook]
 
 private theorem eval_verify_honest_eq_true (F : PrimeOrderGroupFamily) (d : F.Desc)
     (sk r c : ℕ) (u : F.Carrier d) :
@@ -329,9 +327,7 @@ theorem dleqVRFVerify_of_eval (F : PrimeOrderGroupFamily) (chalLen : ℕ → ℕ
         ((dleqVRFVerify F chalLen n d pk input evalOut.output evalOut.proof).runState
           (dleqWordRO (chalLen n))).run cache'
       return ok) = PMF.pure true := by
-  simp only [dleqVRFEval, ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
-    ProbOracleComp.runState_map, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
-    StateT.run_bind, StateT.run_lift, StateT.run_map, StateT.run_pure, F.smul_encode, pmf_norm]
+  simp only [dleqVRFEval, rhl_inline, F.smul_encode]
   refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun r _ => ?_).trans
     (PMF.bind_const _ _)
   have hstep : ∀ (w : List Bool) (cache' : List (List Bool × List Bool)),
@@ -727,11 +723,8 @@ private theorem realWordGameAt_eq (F : PrimeOrderGroupFamily) (chalLen : ℕ →
                 ((b : ZMod (F.order d)) • F.generator d)
                 (((sk : ZMod (F.order d)) * (b : ZMod (F.order d))) • F.generator d)
                 cWord ((r : ZMod (F.order d)) + (ofBits cWord : ZMod (F.order d)) * sk) := by
-  simp only [dleqVRFKeyGen, dleqVRFEval, ProbOracleComp.runState_bind,
-    ProbOracleComp.runState_sample, ProbOracleComp.runState_map, ProbOracleComp.runState_query,
-    ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_lift, StateT.run_map,
-    StateT.run_pure, run_dleqWordRO, Cslib.memoize_of_none _ _ [] rfl, F.smul_encode,
-    BitString.eval_sampleList, pmf_norm]
+  simp only [dleqVRFKeyGen, dleqVRFEval, rhl_inline, run_dleqWordRO,
+    Cslib.memoize_of_none _ _ [] rfl, F.smul_encode, BitString.eval_sampleList]
   refine congrArg (PMF.bind _) (funext fun sk =>
     congrArg (PMF.bind _) (funext fun b =>
       congrArg (PMF.bind _) (funext fun r =>
@@ -764,21 +757,12 @@ private theorem advantage_dleqVRFRealWordGame_ddhRealGame_le (F : PrimeOrderGrou
         (PMF.uniformOfFintype _).bind fun r => k sk b r)
       (ProbComp.eval (ddhRealExperiment (F.order d) (F.generator d)
         (dleqVRFToDDH F chalLen A n d))) ≤ 1 / 2 ^ n := by
-    have hswap :
-        ((PMF.uniformOfFintype _).bind fun sk => (PMF.uniformOfFintype _).bind fun b =>
-          (PMF.uniformOfFintype _).bind fun r => k sk b r) =
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun sk =>
-          (PMF.uniformOfFintype (ZMod (F.order d))).bind fun b =>
-            (BitString.uniformList (chalLen n)).bind fun cWord =>
-              (PMF.uniformOfFintype (ZMod (F.order d))).bind fun z =>
-                simContinuation F chalLen A n d (sk • F.generator d) (b • F.generator d)
-                  ((sk * b) • F.generator d) cWord z := by
-      dsimp only [k]
-      pmf_swap with sk b cWord
-      relabel_uniform (Equiv.addRight ((ofBits cWord : ZMod (F.order d)) * sk))
-    rw [hswap, Game.advantage_comm]
-    simp only [ddhRealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform]
-    peel_binds
+    dsimp only [k]
+    rhl_swap left r after cWord
+    rw [Game.advantage_comm]
+    simp only [ddhRealExperiment, rhl_inline, ProbComp.eval_uniform]
+    peel_binds sk b
+    simp_rw [PMF.uniformOfFintype_bind_add_right]
     exact advantage_dleqVRFToDDH_ideal_le F chalLen A n d _ _ _
   calc Game.advantage _ _
       ≤ 3 / (2 : ℝ≥0) ^ n + 1 / 2 ^ n :=

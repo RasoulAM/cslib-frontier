@@ -11467,16 +11467,30 @@ register_result "synchronous-correlations-tracial-representation" where
     Cslib.PCP.CommutingStrategy.IsSynchronous.prob_comm,
     Cslib.PCP.CommutingStrategy.isSynchronous_swap_iff,
     Cslib.PCP.CommutingStrategy.IsSynchronous.aliceState_isTracial,
+    Cslib.PCP.CommutingStrategy.IsSynchronous.ofReal_prob_eq_aliceState,
+    Cslib.PCP.CommutingStrategy.IsSynchronous.exists_aliceState_projective,
+    Cslib.PCP.CommutingStrategy.IsSynchronous.aliceMeasurements_isProjective_of_isFaithful,
     Cslib.PCP.CommutingStrategy.ofTracial_isProjective,
     Cslib.PCP.CommutingStrategy.ofTracial_isSynchronous,
-    Cslib.PCP.CommutingStrategy.ofTracial_prob
+    Cslib.PCP.CommutingStrategy.ofTracial_prob,
+    Cslib.PCP.CommutingStrategy.ofTracial_aliceState_isFaithful,
+    Cslib.PCP.CommutingStrategy.IsSynchronous.exists_faithful_tracial_projective,
+    Cslib.PCP.CommutingStrategy.exists_isSynchronous_prob_iff
   ]
   scope := "Pointwise correlations of commuting strategies over complex star-ordered algebras. \
-    Zero state distance expresses equality on the GNS vector. The state restricts to a trace on \
-    either player's norm-closed generated C*-algebra, exchanging players for Bob. In the converse, \
-    a normalized trace and projective measurements give commuting projective actions on its \
-    GNS Hilbert space. The complex trace of the product equals the real probability coerced \
-    to ℂ. The forward agreement and trace statements allow POVMs."
+    The agreement statements (norm_effect_sub_eq_zero, ofReal_prob_eq_state_alice, \
+    ofReal_prob_eq_state_bob) additionally require TopologicalSpace, \
+    ContinuousFunctionalCalculus ℝ 𝒜 IsSelfAdjoint, StarModule ℂ 𝒜, and SelfAdjointDecompose 𝒜; \
+    the trace, faithful PVM representation, and converse GNS statements require a star-ordered \
+    CStarAlgebra 𝒜. Zero state distance expresses equality on the GNS vector. For arbitrary \
+    synchronous POVM strategies over a star-ordered C*-algebra, the state restricts to a trace on \
+    Alice's norm-closed generated C*-algebra (exchanging players for Bob), and passing to the GNS \
+    realization yields a faithful tracial state with projective measurements reproducing all \
+    correlations (exists_faithful_tracial_projective, with the combined equivalence in \
+    exists_isSynchronous_prob_iff); when Alice's input measurements are already projective, \
+    exists_aliceState_projective retains them directly on Alice's generated algebra. In the \
+    converse, any normalized trace and projective measurements give commuting projective \
+    actions on the GNS Hilbert space realizing the complex trace coerced from ℝ."
 
 register_result "synchronous-game-perfect-commuting-equivalence" where
   title := "Perfect commuting strategies and tracial representations of synchronous game algebras"

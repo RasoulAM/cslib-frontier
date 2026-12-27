@@ -19,7 +19,7 @@ import CslibFrontier.Crypto.Game.CloseTo -- shake: keep
 import CslibFrontier.Crypto.Game.Order -- shake: keep
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Handler
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag -- shake: keep
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Probability.LinearCombination
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.SupportTsum
@@ -662,29 +662,28 @@ private theorem psForgerInput_length_le (P : PairingGroupFamily) {c₁ d₁ : �
   unfold psForgerInput psPKWord psForgerInputLenBound
   enc_len
 
+private noncomputable def psIdealReply (P : PairingGroupFamily) (d : P.G₀.Desc) (r : ℕ)
+    (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d))
+    (request : Unit × List Bool) : PMF (List Bool) :=
+  match decodeMsgVector (P.G₀.order d) r request.2 with
+  | none => PMF.pure []
+  | some m =>
+    (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).map fun u =>
+      let h := (u : ZMod (P.G₀.order d)) • P.G₀.generator d
+      let s₂ := ((u : ZMod (P.G₀.order d)) * (x + ∑ i : Fin r, m i * y i)) • P.G₀.generator d
+      encProd encBits encBits (P.G₀.encode d h, P.G₀.encode d s₂)
+
 private noncomputable def psIdealFunctionOracle (P : PairingGroupFamily) (d : P.G₀.Desc) (r : ℕ)
-    (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d)) (request : Unit × List Bool) :
-    StateT (List (List Bool)) PMF (List Bool) :=
-  fun queried =>
-    match decodeMsgVector (P.G₀.order d) r request.2 with
-    | none => PMF.pure ([], queried)
-    | some m =>
-      (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).map fun u =>
-        let h := (u : ZMod (P.G₀.order d)) • P.G₀.generator d
-        let s₂ := ((u : ZMod (P.G₀.order d)) * (x + ∑ i : Fin r, m i * y i)) • P.G₀.generator d
-        (encProd encBits encBits (P.G₀.encode d h, P.G₀.encode d s₂), request.2 :: queried)
+    (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d)) :
+    (request : Unit × List Bool) → StateT (List (List Bool)) PMF (List Bool) :=
+  OracleComp.traceHandler (psIdealReply P d r x y) fun request _ =>
+    (decodeMsgVector (P.G₀.order d) r request.2).elim [] fun _ => [request.2]
 
 private noncomputable def psIdealVecOracle (P : PairingGroupFamily) (d : P.G₀.Desc) (r : ℕ)
-    (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d)) (request : Unit × List Bool) :
-    StateT (List (Fin r → ZMod (P.G₀.order d))) PMF (List Bool) :=
-  fun queried =>
-    match decodeMsgVector (P.G₀.order d) r request.2 with
-    | none => PMF.pure ([], queried)
-    | some m =>
-      (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).map fun u =>
-        let h := (u : ZMod (P.G₀.order d)) • P.G₀.generator d
-        let s₂ := ((u : ZMod (P.G₀.order d)) * (x + ∑ i : Fin r, m i * y i)) • P.G₀.generator d
-        (encProd encBits encBits (P.G₀.encode d h, P.G₀.encode d s₂), m :: queried)
+    (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d)) :
+    (request : Unit × List Bool) → StateT (List (Fin r → ZMod (P.G₀.order d))) PMF (List Bool) :=
+  OracleComp.traceHandler (psIdealReply P d r x y) fun request _ =>
+    (decodeMsgVector (P.G₀.order d) r request.2).toList
 
 private theorem closeTo_signingOracle_psIdealFunctionOracle (P : DecodablePairingGroupFamily)
     (n : ℕ) (d : P.G₀.Desc) (r : ℕ) (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d))
@@ -711,8 +710,9 @@ private theorem closeTo_signingOracle_psIdealFunctionOracle (P : DecodablePairin
   | none =>
     have his : isMsgVector (P.G₀.order d) r req.2 = false :=
       (isMsgVector_eq_isSome_decodeMsgVector ..).trans (congrArg Option.isSome hdec)
-    simp only [psIdealFunctionOracle, hdec, SignatureScheme.signingOracleOn, his,
-      Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
+    simp only [psIdealFunctionOracle, OracleComp.traceHandler_apply, psIdealReply, hdec,
+      Option.elim_none, List.nil_append, PMF.monad_map_eq_map, PMF.pure_map,
+      SignatureScheme.signingOracleOn, his, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
     exact (CloseTo.refl _).mono (bot_le)
   | some m =>
     have his : isMsgVector (P.G₀.order d) r req.2 = true :=
@@ -739,7 +739,8 @@ private theorem closeTo_signingOracle_psIdealFunctionOracle (P : DecodablePairin
       simp only [ZMod.natCast_zmod_val, mul_comm (x + ∑ i, m i * y i), smul_smul]
     have hL : psIdealFunctionOracle P.toPairingGroupFamily d r x y req queried =
         ((PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).map Units.val).map resp := by
-      simp only [psIdealFunctionOracle, hdec, resp, ← PMF.bind_pure_comp, pmf_norm]
+      simp only [psIdealFunctionOracle, OracleComp.traceHandler_apply, psIdealReply, hdec,
+        Option.elim_some, List.singleton_append, resp, ← PMF.bind_pure_comp, pmf_norm]
     rw [hsign, hL]
     exact ((P.G₀.closeTo_sampleNonzeroExp_units n d).symm).map resp
 
@@ -752,14 +753,9 @@ private theorem runWith_psIdealFunctionOracle_map_state (P : PairingGroupFamily)
   refine ProbOracleComp.runWith_map_state (psIdealFunctionOracle P d r x y)
     (psIdealVecOracle P d r x y) (List.filterMap (decodeMsgVector (P.G₀.order d) r))
     (fun extQ s => ?_) prog []
-  dsimp only [psIdealFunctionOracle, psIdealVecOracle]
-  cases hdec : decodeMsgVector (P.G₀.order d) r extQ.2 with
-  | none => simp [pmf_norm]
-  | some m =>
-    simp only [pmf_norm]
-    refine congrArg (PMF.bind (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ))
-      (funext fun u => congrArg PMF.pure ?_)
-    rw [List.filterMap_cons_some hdec]
+  dsimp only [psIdealFunctionOracle, psIdealVecOracle, OracleComp.traceHandler]
+  cases hdec : decodeMsgVector (P.G₀.order d) r extQ.2 <;>
+    simp [pmf_norm, List.filterMap_cons_some, hdec]
 
 private noncomputable def psIdealVecGameFixed (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     (r : ℕ) (adversary : Forger) (n : ℕ) : Game :=
@@ -886,23 +882,6 @@ private theorem psVectorEufCmaFixed_closeTo_idealVec (P : BiDecodablePairingGrou
   simp only [Nat.cast_add, Nat.cast_one]
   ring
 
-private theorem psIdealVecOracle_length_step (P : PairingGroupFamily) (d : P.G₀.Desc) (r : ℕ)
-    (x : ZMod (P.G₀.order d)) (y : Fin r → ZMod (P.G₀.order d))
-    (req : Unit × List Bool) (s : List (Fin r → ZMod (P.G₀.order d))) (a : List Bool)
-    (s' : List (Fin r → ZMod (P.G₀.order d)))
-    (hmem : (a, s') ∈ (psIdealVecOracle P d r x y req s).support) :
-    s'.length ≤ s.length + 1 := by
-  dsimp only [psIdealVecOracle] at hmem
-  cases hdec : decodeMsgVector (P.G₀.order d) r req.2 with
-  | none =>
-    simp only [hdec, PMF.mem_support_pure_iff, Prod.mk.injEq] at hmem
-    rw [hmem.2]
-    exact Nat.le_succ _
-  | some m =>
-    simp only [hdec, PMF.mem_support_map_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨u, _, _, rfl⟩
-    simp
-
 private theorem psReductionHandler_step_pre (P : PairingGroupFamily) (d : P.G₀.Desc) (r : ℕ)
     (α β m : Fin r → ZMod (P.G₀.order d)) {word : List Bool}
     (hdec : decodeMsgVector (P.G₀.order d) r word = some m) :
@@ -942,7 +921,8 @@ private theorem psReductionHandler_step (P : PairingGroupFamily) {c₀ d₀ : �
   have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   have hnz : NeZero (P.G₀.order d) := ⟨hprime.elim.ne_zero⟩
   intro rep
-  dsimp only [psIdealVecOracle, psReductionHandler, StateT.run]
+  dsimp only [psIdealVecOracle, OracleComp.traceHandler, psIdealReply, psReductionHandler,
+    StateT.run]
   cases hdec : decodeMsgVector (P.G₀.order d) r req.2 with
   | none =>
     have his : isMsgVector (P.G₀.order d) r req.2 = false := by
@@ -986,7 +966,8 @@ private theorem psReductionHandler_step (P : PairingGroupFamily) {c₀ d₀ : �
       simp only [Finset.mul_sum, mul_add, mul_left_comm, mul_comm,
         Finset.sum_add_distrib]
       ring
-    simp only [hrawDec, ProbOracleComp.runWith_pure, PMF.pure_map, hs2, rep, List.map_cons]
+    simp only [hrawDec, ProbOracleComp.runWith_pure, PMF.pure_map, hs2, rep, Option.toList_some,
+      List.singleton_append, List.map_cons]
 
 private theorem eval_psReductionHandler_run (P : PairingGroupFamily) {c₀ d₀ : ℕ}
     (hbound : ∀ d : P.G₀.Desc, ∀ u : P.G₀.Carrier d,
@@ -1301,8 +1282,8 @@ private theorem idealVec_cond_le_assumption_cond (P : BiDecodablePairingGroupFam
   · by_cases hwin : (!qv.contains mStar &&
         psVectorVerify P d r (psPKWord P.toPairingGroupFamily d r x y') mW sW) = true
     · have hlen : qv.length ≤ Q := by
-        simpa using ProbOracleComp.IsCostBounded.measure_runWith_le (hQ x y') _ List.length
-          (psIdealVecOracle_length_step P.toPairingGroupFamily d r x y') hout
+        simpa using ProbOracleComp.length_le_of_mem_support_runWith_traceHandler (hQ x y') _ _
+          (fun req _ => by cases decodeMsgVector (P.G₀.order d) r req.2 <;> simp) hout
       have hw : winVec ((mW, sW), qv) = true := by simp only [winVec, hm, hwin]
       simpa only [Function.comp_def, hw, PMF.pure_apply, ↓reduceIte] using
         idealVec_point_le_assumption_point P n d r Q x y y' mW sW qv mStar hm

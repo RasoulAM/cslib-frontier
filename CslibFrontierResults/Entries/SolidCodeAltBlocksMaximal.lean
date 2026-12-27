@@ -48,6 +48,6 @@ register_result "non-extendable-solid-codes-two-or-four-blocks" where
     types `FF`, `II`, `IF`, `FI`, because it is already part of `f`, `g` being as in Lemma \
     11.1. The chapter credits Theorem 11.8 to its reference [55] and gives no proof; the proof \
     here is original, and [55] was not consulted. The corollary (not stated in the source) \
-    rewrites `Sol` at `k = 1` as `y₂ < f(x) ∨ x₁ < g(y)` for all `x, y ∈ N₁`. Theorem 11.9 \
-    (pp. 593–594) is the entry maximal-solid-codes-two-or-four-blocks. Not formalized: \
-    Theorem 11.10 (p. 594)."
+    rewrites `Sol` at `k = 1` as `y₂ < f(x) ∨ x₁ < g(y)` for all `x, y ∈ N₁`. Theorems 11.9, \
+    11.10(1)–(3) and 11.11 (pp. 593–595) are the entries maximal-solid-codes-two-or-four-blocks \
+    and maximal-solid-codes-two-or-four-blocks-classes."

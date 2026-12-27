@@ -70,54 +70,41 @@ instance instDecidableRvGrantPred [DecidableEq P] (sv : ServerState P V) (term :
 /-- `stepTermDown` never changes `log`. -/
 @[simp] theorem stepTermDown_log (sv : ServerState P V) (term : ℕ) :
     (stepTermDown sv term).log = sv.log := by
-  dsimp only [stepTermDown]
-  split_ifs <;> rfl
+  by_cases h : sv.currentTerm < term <;> simp [stepTermDown, h]
 
 /-- `stepTermDown` never changes `commitIndex`. -/
 @[simp] theorem stepTermDown_commitIndex (sv : ServerState P V) (term : ℕ) :
     (stepTermDown sv term).commitIndex = sv.commitIndex := by
-  dsimp only [stepTermDown]
-  split_ifs <;> rfl
+  by_cases h : sv.currentTerm < term <;> simp [stepTermDown, h]
 
 /-- `stepTermDown` yields a term at least `max sv.currentTerm term`. -/
 theorem stepTermDown_term_ge (sv : ServerState P V) (term : ℕ) :
     sv.currentTerm ≤ (stepTermDown sv term).currentTerm ∧
       term ≤ (stepTermDown sv term).currentTerm := by
-  dsimp only [stepTermDown]
-  split_ifs <;> simp <;> omega
+  by_cases h : sv.currentTerm < term <;> simp [stepTermDown, h] <;> omega
 
 /-- When `term ≤ sv.currentTerm`, `stepTermDown` is the identity. -/
 theorem stepTermDown_eq_self {sv : ServerState P V} {term : ℕ} (h : ¬ sv.currentTerm < term) :
     stepTermDown sv term = sv := by
   simp [stepTermDown, h]
 
-/-- If `(stepTermDown sv term).role ≠ .follower`, then `stepTermDown sv term = sv`. -/
-private lemma stepTermDown_eq_self_of_role_ne_follower {sv : ServerState P V} {term : ℕ}
-    (h : (stepTermDown sv term).role ≠ .follower) : stepTermDown sv term = sv := by
-  by_cases hlt : sv.currentTerm < term
-  · simp [stepTermDown, hlt] at h
-  · exact stepTermDown_eq_self hlt
-
 private lemma stepTermDown_eq_self_of_term_eq {sv : ServerState P V} {term : ℕ}
     (h : (stepTermDown sv term).currentTerm = sv.currentTerm) : stepTermDown sv term = sv :=
-  stepTermDown_eq_self fun hlt => by
-    simp [stepTermDown, hlt] at h
-    omega
+  stepTermDown_eq_self fun hlt => hlt.ne' (by simpa [stepTermDown, hlt] using h)
 
 private lemma stepTermDown_votedFor_eq_some {sv : ServerState P V} {term : ℕ} {c : P}
     (h : (stepTermDown sv term).votedFor = some c) :
     stepTermDown sv term = sv ∧ sv.votedFor = some c := by
-  by_cases hlt : sv.currentTerm < term
-  · simp [stepTermDown, hlt] at h
-  · have hsd := stepTermDown_eq_self hlt
-    exact ⟨hsd, hsd ▸ h⟩
+  have hsd := stepTermDown_eq_self (sv := sv) (term := term) fun hlt => by
+    simp [stepTermDown, hlt] at h
+  exact ⟨hsd, hsd ▸ h⟩
 
 /-- If `¬ term < (stepTermDown sv term).currentTerm`, then the resulting term is `term` and
 `sv.currentTerm ≤ term`. -/
 theorem stepTermDown_currentTerm_of_not_lt {sv : ServerState P V} {term : ℕ}
     (h : ¬ term < (stepTermDown sv term).currentTerm) :
     (stepTermDown sv term).currentTerm = term ∧ sv.currentTerm ≤ term := by
-  have hge := stepTermDown_term_ge sv term
+  have := stepTermDown_term_ge sv term
   omega
 
 /-- Definitional unfolding of `ServerState.recvRequestVoteStep` in terms of `stepTermDown` and
@@ -225,11 +212,8 @@ structure RaftShadow (P V : Type*) where
 /-- Projection of `shadowStep` onto the underlying operational `state`. -/
 theorem shadowStep_state (sh : RaftShadow P V) (act : RaftAction P V) :
     (shadowStep sh act).state = raftStepCore false sh.state act := by
-  cases act with
-  | recvRequestVote =>
-    dsimp only [shadowStep]
-    split_ifs <;> rfl
-  | _ => rfl
+  cases act <;> simp only [shadowStep]
+  split_ifs <;> rfl
 
 /-- One-step characterization of `(shadowStep sh act).elected t` and
 `(shadowStep sh act).leaderVotes t` (which update together only on `.becomeLeader`). -/
@@ -239,16 +223,12 @@ theorem shadowStep_election_eq (sh : RaftShadow P V) (act : RaftAction P V) (t :
       ∃ p, act = .becomeLeader p ∧ t = (sh.state.servers p).currentTerm ∧
         (shadowStep sh act).elected t = some p ∧
         (shadowStep sh act).leaderVotes t = (sh.state.servers p).votesGranted := by
-  cases act with
-  | becomeLeader p =>
-    dsimp only [shadowStep]
-    split_ifs with h
-    · exact Or.inr ⟨p, rfl, h, rfl, rfl⟩
-    · exact Or.inl ⟨rfl, rfl⟩
-  | recvRequestVote _ _ _ _ _ =>
+  cases act <;> try exact Or.inl ⟨rfl, rfl⟩
+  case recvRequestVote =>
     dsimp only [shadowStep]
     split_ifs <;> exact Or.inl ⟨rfl, rfl⟩
-  | _ => exact Or.inl ⟨rfl, rfl⟩
+  case becomeLeader p =>
+    by_cases h : t = (sh.state.servers p).currentTerm <;> simp [shadowStep, h]
 
 /-- One-step characterization of `(shadowStep sh act).leaderLog t`. -/
 theorem shadowStep_leaderLog_eq (sh : RaftShadow P V) (act : RaftAction P V) (t : ℕ) :
@@ -257,38 +237,29 @@ theorem shadowStep_leaderLog_eq (sh : RaftShadow P V) (act : RaftAction P V) (t 
         (shadowStep sh act).leaderLog t = some (sh.state.servers p).log) ∨
       (∃ p cmd, act = .clientRequest p cmd ∧ t = (sh.state.servers p).currentTerm ∧
         (shadowStep sh act).leaderLog t = some ((sh.state.servers p).log ++ [⟨t, cmd⟩])) := by
-  cases act with
-  | becomeLeader p =>
-    dsimp only [shadowStep]
-    split_ifs with h
-    · exact Or.inr (Or.inl ⟨p, rfl, h, rfl⟩)
-    · exact Or.inl rfl
-  | clientRequest p cmd =>
-    dsimp only [shadowStep]
-    split_ifs with h
-    · exact Or.inr (Or.inr ⟨p, cmd, rfl, h, by subst h; rfl⟩)
-    · exact Or.inl rfl
-  | recvRequestVote _ _ _ _ _ =>
+  cases act <;> try exact Or.inl rfl
+  case recvRequestVote =>
     dsimp only [shadowStep]
     split_ifs <;> exact Or.inl rfl
-  | _ => exact Or.inl rfl
+  case becomeLeader p =>
+    by_cases h : t = (sh.state.servers p).currentTerm <;> simp [shadowStep, h]
+  case clientRequest p _ =>
+    by_cases h : t = (sh.state.servers p).currentTerm <;> simp [shadowStep, h]
 
 /-- One-step characterization of `(shadowStep sh act).candLog t c`. -/
 theorem shadowStep_candLog_eq (sh : RaftShadow P V) (act : RaftAction P V) (t : ℕ) (c : P) :
     (shadowStep sh act).candLog t c = sh.candLog t c ∨
       (act = .startElection c ∧ t = (sh.state.servers c).currentTerm + 1 ∧
         (shadowStep sh act).candLog t c = some (sh.state.servers c).log) := by
-  cases act with
-  | startElection p =>
-    dsimp only [shadowStep]
-    split_ifs with h
-    · obtain ⟨ht, rfl⟩ := h
-      exact Or.inr ⟨rfl, ht, rfl⟩
-    · exact Or.inl rfl
-  | recvRequestVote _ _ _ _ _ =>
+  cases act <;> try exact Or.inl rfl
+  case recvRequestVote =>
     dsimp only [shadowStep]
     split_ifs <;> exact Or.inl rfl
-  | _ => exact Or.inl rfl
+  case startElection p =>
+    by_cases h : t = (sh.state.servers p).currentTerm + 1 ∧ c = p
+    · obtain ⟨ht, rfl⟩ := h
+      simp [shadowStep, ht]
+    · simp [shadowStep, h]
 
 /-- One-step characterization of `(shadowStep sh act).votedIn t v` and
 `(shadowStep sh act).voterLog t v` (which update together only on `.startElection v` or a
@@ -303,28 +274,20 @@ theorem shadowStep_vote_eq (sh : RaftShadow P V) (act : RaftAction P V) (t : ℕ
         rvGrantPred (sh.state.servers v) t cand idx lt ∧ sh.votedIn t v = none ∧
         (shadowStep sh act).votedIn t v = some cand ∧
         (shadowStep sh act).voterLog t v = some (sh.state.servers v).log) := by
-  cases act with
-  | startElection p =>
-    dsimp only [shadowStep]
-    split_ifs with h
+  cases act <;> try exact Or.inl ⟨rfl, rfl⟩
+  case startElection p =>
+    by_cases h : t = (sh.state.servers p).currentTerm + 1 ∧ v = p
     · obtain ⟨ht, rfl⟩ := h
-      exact Or.inr (Or.inl ⟨rfl, ht, rfl, rfl⟩)
-    · exact Or.inl ⟨rfl, rfl⟩
-  | recvRequestVote p term cand idx lt =>
+      simp [shadowStep, ht]
+    · simp [shadowStep, h]
+  case recvRequestVote p term cand idx lt =>
     dsimp only [shadowStep]
     split_ifs with h1
-    · dsimp only
-      split_ifs with h2
+    · by_cases h2 : t = term ∧ v = p
       · obtain ⟨rfl, rfl⟩ := h2
-        exact Or.inr (Or.inr ⟨cand, idx, lt, rfl, h1.1, h1.2, rfl, rfl⟩)
-      · exact Or.inl ⟨rfl, rfl⟩
+        exact Or.inr (Or.inr ⟨cand, idx, lt, rfl, h1.1, h1.2, by simp, by simp⟩)
+      · simp [h2]
     · exact Or.inl ⟨rfl, rfl⟩
-  | _ => exact Or.inl ⟨rfl, rfl⟩
-
-private lemma shadowStep_servers_ne (sh : RaftShadow P V) (act : RaftAction P V) {q : P}
-    (hq : act.target? ≠ some q) :
-    (shadowStep sh act).state.servers q = sh.state.servers q := by
-  rw [shadowStep_state, raftStepCore_servers_ne false sh.state act hq]
 
 /-- Non-dropping shadow transitions never remove messages from `state.msgs`. -/
 theorem shadowStep_msgs_sub (sh : RaftShadow P V) (act : RaftAction P V) :
@@ -333,34 +296,141 @@ theorem shadowStep_msgs_sub (sh : RaftShadow P V) (act : RaftAction P V) :
   cases act <;> dsimp only [raftStepCore] <;>
     first | exact Finset.Subset.rfl | exact Finset.subset_insert _ _
 
+private inductive ServerStepCases (sh : RaftShadow P V) (act : RaftAction P V) (q : P) : Prop
+  | unchanged : (shadowStep sh act).state.servers q = sh.state.servers q →
+      ServerStepCases sh act q
+  | stepDown (term : ℕ) : (sh.state.servers q).currentTerm < term →
+      (shadowStep sh act).state.servers q =
+        { sh.state.servers q with
+          currentTerm := term, role := .follower, votedFor := none, votesGranted := ∅ } →
+      ServerStepCases sh act q
+  | startElection : act = .startElection q →
+      (shadowStep sh act).state.servers q = ((sh.state.servers q).startElectionStep q).1 →
+      ServerStepCases sh act q
+  | recvRVGrant (term : ℕ) (cand : P) (idx lt : ℕ) :
+      act = .recvRequestVote q term cand idx lt →
+      rvGrantPred (sh.state.servers q) term cand idx lt →
+      (shadowStep sh act).state.servers q =
+        { stepTermDown (sh.state.servers q) term with votedFor := some cand } →
+      ServerStepCases sh act q
+  | recvRVReply (term : ℕ) (voter : P) :
+      act = .recvRequestVoteReply q term voter true →
+      term = (sh.state.servers q).currentTerm →
+      (sh.state.servers q).role = .candidate →
+      (shadowStep sh act).state.servers q =
+        { sh.state.servers q with
+          votesGranted := insert voter (sh.state.servers q).votesGranted } →
+      ServerStepCases sh act q
+  | becomeLeader : act = .becomeLeader q →
+      (shadowStep sh act).state.servers q = (sh.state.servers q).becomeLeaderStep q →
+      ServerStepCases sh act q
+  | clientRequest (cmd : V) : act = .clientRequest q cmd →
+      (shadowStep sh act).state.servers q = (sh.state.servers q).clientRequestStep q cmd →
+      ServerStepCases sh act q
+  | recvAEReject (term : ℕ) (leader : P) (pi pt : ℕ) (es : List (LogEntry V)) (lc : ℕ) :
+      act = .recvAppendEntries q term leader pi pt es lc →
+      (sh.state.servers q).currentTerm ≤ term →
+      ¬ LogMatchAt (sh.state.servers q).log pi pt →
+      (shadowStep sh act).state.servers q =
+        { stepTermDown (sh.state.servers q) term with role := .follower } →
+      ServerStepCases sh act q
+  | recvAEAccept (term : ℕ) (leader : P) (pi pt : ℕ) (es : List (LogEntry V)) (lc : ℕ) :
+      act = .recvAppendEntries q term leader pi pt es lc →
+      (sh.state.servers q).currentTerm ≤ term →
+      LogMatchAt (sh.state.servers q).log pi pt →
+      (stepTermDown (sh.state.servers q) term).currentTerm = term →
+      (shadowStep sh act).state.servers q =
+        { stepTermDown (sh.state.servers q) term with
+          role := .follower
+          log := mergeLog (sh.state.servers q).log pi es
+          commitIndex :=
+            max (sh.state.servers q).commitIndex (min lc (pi + es.length)) } →
+      ServerStepCases sh act q
+  | recvAEReply (term : ℕ) (f : P) (succ : Bool) (m : ℕ) :
+      act = .recvAppendEntriesReply q term f succ m →
+      term = (sh.state.servers q).currentTerm →
+      (sh.state.servers q).role = .leader →
+      ((shadowStep sh act).state.servers q).currentTerm = (sh.state.servers q).currentTerm ∧
+      ((shadowStep sh act).state.servers q).votedFor = (sh.state.servers q).votedFor ∧
+      ((shadowStep sh act).state.servers q).log = (sh.state.servers q).log ∧
+      ((shadowStep sh act).state.servers q).role = .leader ∧
+      ((shadowStep sh act).state.servers q).commitIndex = (sh.state.servers q).commitIndex →
+      ServerStepCases sh act q
+  | advanceCommit (k : ℕ) : act = .advanceCommitIndex q k →
+      (shadowStep sh act).state.servers q = { sh.state.servers q with commitIndex := k } →
+      ServerStepCases sh act q
+
+private lemma shadowStep_server_cases (sh : RaftShadow P V) (act : RaftAction P V) (q : P) :
+    ServerStepCases sh act q := by
+  by_cases hq : act.target? ≠ some q
+  · exact .unchanged (by rw [shadowStep_state, raftStepCore_servers_ne false sh.state act hq])
+  · rw [not_ne_iff] at hq
+    cases act <;> simp only [RaftAction.target?, Option.some.injEq] at hq <;> try subst hq
+    case sendAppendEntries | drop | stutter => cases hq
+    case startElection => exact .startElection rfl (by simp [shadowStep_state, raftStepCore])
+    case becomeLeader => exact .becomeLeader rfl (by simp [shadowStep_state, raftStepCore])
+    case clientRequest cmd =>
+      exact .clientRequest cmd rfl (by simp [shadowStep_state, raftStepCore])
+    case advanceCommitIndex k =>
+      exact .advanceCommit k rfl (by simp [shadowStep_state, raftStepCore])
+    case recvRequestVote p term cand idx lt =>
+      by_cases hgr : rvGrantPred (sh.state.servers p) term cand idx lt
+      · exact .recvRVGrant term cand idx lt rfl hgr
+          (by simp [shadowStep_state, raftStepCore, recvRequestVoteStep_def, hgr])
+      · by_cases hlt : (sh.state.servers p).currentTerm < term
+        · exact .stepDown term hlt (by
+            simp [shadowStep_state, raftStepCore, recvRequestVoteStep_def, hgr, stepTermDown, hlt])
+        · exact .unchanged (by
+            simp [shadowStep_state, raftStepCore, recvRequestVoteStep_def, hgr,
+              stepTermDown_eq_self hlt])
+    case recvRequestVoteReply p term voter granted =>
+      by_cases hlt : (sh.state.servers p).currentTerm < term
+      · exact .stepDown term hlt
+          (by simp [shadowStep_state, raftStepCore, ServerState.recvRequestVoteReplyStep, hlt])
+      · by_cases h2 : term = (sh.state.servers p).currentTerm ∧
+            (sh.state.servers p).role = .candidate ∧ granted = true
+        · obtain ⟨ht, hr, rfl⟩ := h2
+          exact .recvRVReply term voter rfl ht hr (by
+            simp only [shadowStep_state, raftStepCore, ↓reduceIte,
+              ServerState.recvRequestVoteReplyStep, ht, lt_self_iff_false, hr, and_self])
+        · exact .unchanged (by
+            simp [shadowStep_state, raftStepCore, ServerState.recvRequestVoteReplyStep, hlt, h2])
+    case recvAppendEntries p term leader pi pt es lc =>
+      by_cases h1 : term < (stepTermDown (sh.state.servers p) term).currentTerm
+      · have hsd : stepTermDown (sh.state.servers p) term = sh.state.servers p :=
+          stepTermDown_eq_self fun hlt => by simp [stepTermDown, hlt] at h1
+        rw [hsd] at h1
+        exact .unchanged
+          (by simp [shadowStep_state, raftStepCore, recvAppendEntriesStep_def, hsd, h1])
+      · obtain ⟨ht_eq, hle⟩ := stepTermDown_currentTerm_of_not_lt h1
+        by_cases h2 : LogMatchAt (sh.state.servers p).log pi pt
+        · exact .recvAEAccept term leader pi pt es lc rfl hle h2 ht_eq
+            (by simp [shadowStep_state, raftStepCore, recvAppendEntriesStep_def, h1, h2])
+        · exact .recvAEReject term leader pi pt es lc rfl hle h2
+            (by simp [shadowStep_state, raftStepCore, recvAppendEntriesStep_def, h1, h2])
+    case recvAppendEntriesReply p term f succ m =>
+      by_cases hlt : (sh.state.servers p).currentTerm < term
+      · exact .stepDown term hlt
+          (by simp [shadowStep_state, raftStepCore, ServerState.recvAppendEntriesReplyStep, hlt])
+      · by_cases h2 : term = (sh.state.servers p).currentTerm ∧ (sh.state.servers p).role = .leader
+        · refine .recvAEReply term f succ m rfl h2.1 h2.2 ?_
+          rw [shadowStep_state]
+          dsimp only [raftStepCore, ServerState.recvAppendEntriesReplyStep]
+          simp only [↓reduceIte, h2.1, lt_self_iff_false, h2.2, and_self]
+          split_ifs <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+        · exact .unchanged (by
+            simp [shadowStep_state, raftStepCore, ServerState.recvAppendEntriesReplyStep, hlt, h2])
+
 /-- Every server's `currentTerm` is monotonically non-decreasing across `shadowStep`. -/
 theorem shadowStep_currentTerm_le (sh : RaftShadow P V) (act : RaftAction P V) (q : P) :
     (sh.state.servers q).currentTerm ≤ ((shadowStep sh act).state.servers q).currentTerm := by
-  by_cases hq : act.target? = some q
-  · rw [shadowStep_state]
-    cases act with
-    | startElection _ =>
-      cases hq
-      simp [raftStepCore, ServerState.startElectionStep]
-    | recvRequestVote _ _ _ _ _ =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvRequestVoteStep_def]
-      split_ifs <;> exact (stepTermDown_term_ge _ _).1
-    | recvAppendEntries _ _ _ _ _ _ _ =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvAppendEntriesStep_def]
-      split_ifs <;> exact (stepTermDown_term_ge _ _).1
-    | recvRequestVoteReply _ _ _ _ | recvAppendEntriesReply _ _ _ _ _ =>
-      cases hq
-      dsimp only [raftStepCore, ServerState.recvRequestVoteReplyStep,
-        ServerState.recvAppendEntriesReplyStep]
-      simp only [↓reduceIte]
-      split_ifs <;> first | (dsimp only; omega) | exact le_refl _
-    | becomeLeader _ | clientRequest _ _ | advanceCommitIndex _ _ =>
-      cases hq
-      simp [raftStepCore, ServerState.becomeLeaderStep, ServerState.clientRequestStep]
-    | sendAppendEntries _ _ _ | drop _ | stutter => cases hq
-  · rw [shadowStep_servers_ne sh act hq]
+  rcases shadowStep_server_cases sh act q with
+    h | ⟨_, hlt, h⟩ | ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, h⟩ | ⟨_, h⟩ |
+    ⟨_, _, h⟩ | ⟨_, _, _, _, _, _, _, hle, _, h⟩ | ⟨_, _, _, _, _, _, _, hle, _, ht, h⟩ |
+    ⟨_, _, _, _, _, _, _, h, _, _⟩ | ⟨_, _, h⟩
+  all_goals simp only [h, ServerState.startElectionStep, ServerState.becomeLeaderStep,
+    ServerState.clientRequestStep]
+  all_goals first | exact le_rfl | exact (stepTermDown_term_ge _ _).1 | omega
 
 /-! ### Shared `shadowStep` field and message characterizations -/
 
@@ -376,37 +446,18 @@ theorem shadowStep_log_eq_or (sh : RaftShadow P V) (act : RaftAction P V) (q : P
         LogMatchAt (sh.state.servers q).log pi pt ∧
         ((shadowStep sh act).state.servers q).currentTerm = term ∧
         ((shadowStep sh act).state.servers q).log = mergeLog (sh.state.servers q).log pi es) := by
-  by_cases hq : act.target? = some q
-  · rw [shadowStep_state]
-    cases act with
-    | clientRequest _ cmd =>
-      cases hq
-      exact Or.inr (Or.inl ⟨cmd, rfl, by simp [raftStepCore, ServerState.clientRequestStep]⟩)
-    | recvAppendEntries _ term leader pi pt es lc =>
-      cases hq
-      dsimp only [raftStepCore]
-      simp only [↓reduceIte, recvAppendEntriesStep_def, stepTermDown_log]
-      split_ifs with h1 h2
-      · exact Or.inl (stepTermDown_log _ _)
-      · obtain ⟨ht_eq, hle⟩ := stepTermDown_currentTerm_of_not_lt h1
-        exact Or.inr (Or.inr ⟨term, leader, pi, pt, es, lc, rfl, hle, h2, ht_eq, rfl⟩)
-      · exact Or.inl rfl
-    | recvRequestVote _ _ _ _ _ =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvRequestVoteStep_def]
-      exact Or.inl (by split_ifs <;> exact stepTermDown_log _ _)
-    | recvRequestVoteReply _ _ _ _ | recvAppendEntriesReply _ _ _ _ _ =>
-      cases hq
-      dsimp only [raftStepCore, ServerState.recvRequestVoteReplyStep,
-        ServerState.recvAppendEntriesReplyStep]
-      simp only [↓reduceIte]
-      exact Or.inl (by split_ifs <;> rfl)
-    | startElection _ | becomeLeader _ | advanceCommitIndex _ _ =>
-      cases hq
-      exact Or.inl (by simp [raftStepCore, ServerState.startElectionStep,
-        ServerState.becomeLeaderStep])
-    | sendAppendEntries _ _ _ | drop _ | stutter => cases hq
-  · exact Or.inl (by rw [shadowStep_servers_ne sh act hq])
+  rcases shadowStep_server_cases sh act q with
+    h | ⟨_, _, h⟩ | ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, h⟩ | ⟨_, h⟩ |
+    ⟨cmd, rfl, h⟩ | ⟨_, _, _, _, _, _, _, _, _, h⟩ |
+    ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, ht, h⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, hlog, _⟩ | ⟨_, _, h⟩
+  case clientRequest =>
+    exact Or.inr (Or.inl ⟨cmd, rfl, by simp [h, ServerState.clientRequestStep]⟩)
+  case recvAEAccept =>
+    exact Or.inr (Or.inr ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat,
+      by simp [h, ht], by simp [h]⟩)
+  case recvAEReply => exact Or.inl hlog
+  all_goals exact Or.inl (by simp [h, ServerState.startElectionStep, ServerState.becomeLeaderStep])
 
 /-- Only `.advanceCommitIndex q k` and an accepting `.recvAppendEntries q ...` ever alter server
 `q`'s `commitIndex`. -/
@@ -421,37 +472,18 @@ theorem shadowStep_commitIndex_eq_or (sh : RaftShadow P V) (act : RaftAction P V
         ((shadowStep sh act).state.servers q).commitIndex =
           max (sh.state.servers q).commitIndex (min lc (pi + es.length)) ∧
         ((shadowStep sh act).state.servers q).log = mergeLog (sh.state.servers q).log pi es) := by
-  by_cases hq : act.target? = some q
-  · rw [shadowStep_state]
-    cases act with
-    | advanceCommitIndex _ k =>
-      cases hq
-      exact Or.inr (Or.inl ⟨k, rfl, by simp [raftStepCore]⟩)
-    | recvAppendEntries _ term leader pi pt es lc =>
-      cases hq
-      dsimp only [raftStepCore]
-      simp only [↓reduceIte, recvAppendEntriesStep_def, stepTermDown_log, stepTermDown_commitIndex]
-      split_ifs with h1 h2
-      · exact Or.inl (stepTermDown_commitIndex _ _)
-      · obtain ⟨ht_eq, hle⟩ := stepTermDown_currentTerm_of_not_lt h1
-        exact Or.inr (Or.inr ⟨term, leader, pi, pt, es, lc, rfl, hle, h2, ht_eq, rfl, rfl⟩)
-      · exact Or.inl rfl
-    | recvRequestVote _ _ _ _ _ =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvRequestVoteStep_def]
-      exact Or.inl (by split_ifs <;> exact stepTermDown_commitIndex _ _)
-    | recvRequestVoteReply _ _ _ _ | recvAppendEntriesReply _ _ _ _ _ =>
-      cases hq
-      dsimp only [raftStepCore, ServerState.recvRequestVoteReplyStep,
-        ServerState.recvAppendEntriesReplyStep]
-      simp only [↓reduceIte]
-      exact Or.inl (by split_ifs <;> rfl)
-    | startElection _ | becomeLeader _ | clientRequest _ _ =>
-      cases hq
-      exact Or.inl (by simp [raftStepCore, ServerState.startElectionStep,
-        ServerState.becomeLeaderStep, ServerState.clientRequestStep])
-    | sendAppendEntries _ _ _ | drop _ | stutter => cases hq
-  · exact Or.inl (by rw [shadowStep_servers_ne sh act hq])
+  rcases shadowStep_server_cases sh act q with
+    h | ⟨_, _, h⟩ | ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, h⟩ | ⟨_, h⟩ |
+    ⟨_, _, h⟩ | ⟨_, _, _, _, _, _, _, _, _, h⟩ |
+    ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat, ht, h⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, _, hci⟩ | ⟨k, rfl, h⟩
+  case advanceCommit => exact Or.inr (Or.inl ⟨k, rfl, by simp [h]⟩)
+  case recvAEAccept =>
+    exact Or.inr (Or.inr ⟨term, leader, pi, pt, es, lc, rfl, hle, hmat,
+      by simp [h, ht], by simp [h], by simp [h]⟩)
+  case recvAEReply => exact Or.inl hci
+  all_goals exact Or.inl (by simp [h, ServerState.startElectionStep, ServerState.becomeLeaderStep,
+    ServerState.clientRequestStep])
 
 /-- If server `v`'s `currentTerm` did not change across `shadowStep`, then `votedFor` is unchanged
 unless `v` just granted a `RequestVote` in the same term. -/
@@ -462,36 +494,23 @@ theorem shadowStep_votedFor_of_same_term {sh : RaftShadow P V} {act : RaftAction
         rvGrantPred (sh.state.servers v) term cand idx lt ∧
         stepTermDown (sh.state.servers v) term = sh.state.servers v ∧
         ((shadowStep sh act).state.servers v).votedFor = some cand := by
-  by_cases hq : act.target? = some v
-  · rw [shadowStep_state] at hct ⊢
-    cases act with
-    | startElection _ =>
-      cases hq
-      simp [raftStepCore, ServerState.startElectionStep] at hct
-    | recvRequestVote _ term cand idx lt =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvRequestVoteStep_def] at hct ⊢
-      have hsd := stepTermDown_eq_self_of_term_eq (by split_ifs at hct <;> exact hct)
-      split_ifs with hgr
-      · exact Or.inr ⟨term, cand, idx, lt, rfl, hgr, hsd, rfl⟩
-      · exact Or.inl (by simp [hsd])
-    | recvAppendEntries _ term _ _ _ _ _ =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvAppendEntriesStep_def] at hct ⊢
-      have hsd := stepTermDown_eq_self_of_term_eq (by split_ifs at hct <;> exact hct)
-      exact Or.inl (by split_ifs <;> simp [hsd])
-    | recvRequestVoteReply _ _ _ _ | recvAppendEntriesReply _ _ _ _ _ =>
-      cases hq
-      dsimp only [raftStepCore, ServerState.recvRequestVoteReplyStep,
-        ServerState.recvAppendEntriesReplyStep] at hct ⊢
-      simp only [↓reduceIte] at hct ⊢
-      split_ifs at hct ⊢ <;> first | (simp at hct; omega) | exact Or.inl rfl
-    | becomeLeader _ | clientRequest _ _ | advanceCommitIndex _ _ =>
-      cases hq
-      exact Or.inl (by simp [raftStepCore, ServerState.becomeLeaderStep,
-        ServerState.clientRequestStep])
-    | sendAppendEntries _ _ _ | drop _ | stutter => cases hq
-  · exact Or.inl (by rw [shadowStep_servers_ne sh act hq])
+  rcases shadowStep_server_cases sh act v with
+    h | ⟨_, hlt, h⟩ | ⟨_, h⟩ | ⟨term, cand, idx, lt, rfl, hgr, h⟩ | ⟨_, _, _, _, _, h⟩ |
+    ⟨_, h⟩ | ⟨_, _, h⟩ | ⟨term, _, _, _, _, _, _, _, _, h⟩ |
+    ⟨term, _, _, _, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, hvf, _⟩ | ⟨_, _, h⟩
+  case stepDown =>
+    simp only [h] at hct
+    omega
+  case startElection =>
+    simp [h, ServerState.startElectionStep] at hct
+  case recvRVGrant =>
+    exact Or.inr ⟨term, cand, idx, lt, rfl, hgr,
+      stepTermDown_eq_self_of_term_eq (by simpa [h] using hct), by simp [h]⟩
+  case recvAEReject | recvAEAccept =>
+    have hsd := stepTermDown_eq_self_of_term_eq (by simpa [h] using hct)
+    exact Or.inl (by simp [h, hsd])
+  case recvAEReply => exact Or.inl hvf
+  all_goals exact Or.inl (by simp [h, ServerState.becomeLeaderStep, ServerState.clientRequestStep])
 
 /-- Characterization of `((shadowStep sh act).state.servers v).votedFor = some c`. -/
 theorem shadowStep_votedFor_eq_some {sh : RaftShadow P V} {act : RaftAction P V} {v c : P}
@@ -503,57 +522,67 @@ theorem shadowStep_votedFor_eq_some {sh : RaftShadow P V} {act : RaftAction P V}
         ((shadowStep sh act).state.servers v).currentTerm = term) ∨
       (((shadowStep sh act).state.servers v).currentTerm = (sh.state.servers v).currentTerm ∧
         (sh.state.servers v).votedFor = some c) := by
-  by_cases hq : act.target? = some v
-  · have hkeep : ∀ {A B : Prop}, ((raftStepCore false sh.state act).servers v).currentTerm =
-        (sh.state.servers v).currentTerm → (sh.state.servers v).votedFor = some c →
-        A ∨ B ∨ (((shadowStep sh act).state.servers v).currentTerm =
-          (sh.state.servers v).currentTerm ∧ (sh.state.servers v).votedFor = some c) :=
-      fun hct hv => Or.inr (Or.inr ⟨by rw [shadowStep_state, hct], hv⟩)
-    rw [shadowStep_state] at h
-    cases act with
-    | startElection _ =>
-      cases hq
-      simp only [raftStepCore, ServerState.startElectionStep, ↓reduceIte, Option.some.injEq] at h
-      exact Or.inl ⟨rfl, h.symm, by
-        rw [shadowStep_state]
-        simp [raftStepCore, ServerState.startElectionStep]⟩
-    | recvRequestVote _ term cand idx lt =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvRequestVoteStep_def] at h
-      split_ifs at h with hgr
-      · cases h
-        exact Or.inr (Or.inl ⟨term, idx, lt, rfl, hgr, by
-          rw [shadowStep_state]
-          simp [raftStepCore, recvRequestVoteStep_def, hgr, hgr.1.symm]⟩)
-      · obtain ⟨hsd, hv⟩ := stepTermDown_votedFor_eq_some h
-        exact hkeep (by simp [raftStepCore, recvRequestVoteStep_def, hgr, hsd]) hv
-    | recvAppendEntries _ term _ _ _ _ _ =>
-      cases hq
-      simp only [raftStepCore, ↓reduceIte, recvAppendEntriesStep_def] at h
-      obtain ⟨hsd, hv⟩ := stepTermDown_votedFor_eq_some (by split_ifs at h <;> exact h)
-      exact hkeep (by
-        simp only [raftStepCore, ↓reduceIte, recvAppendEntriesStep_def, hsd]
-        split_ifs <;> rfl) hv
-    | recvRequestVoteReply _ _ _ _ | recvAppendEntriesReply _ _ _ _ _ =>
-      cases hq
-      dsimp only [raftStepCore, ServerState.recvRequestVoteReplyStep,
-        ServerState.recvAppendEntriesReplyStep] at h
-      simp only [↓reduceIte] at h
-      refine hkeep ?_ ?_
-      · dsimp only [raftStepCore, ServerState.recvRequestVoteReplyStep,
-          ServerState.recvAppendEntriesReplyStep]
-        simp only [↓reduceIte]
-        split_ifs at h ⊢ <;> first | cases h | rfl
-      · split_ifs at h <;> first | cases h | exact h
-    | becomeLeader _ | clientRequest _ _ | advanceCommitIndex _ _ =>
-      cases hq
-      simp only [raftStepCore, ServerState.becomeLeaderStep, ServerState.clientRequestStep,
-        ↓reduceIte] at h
-      exact hkeep (by
-        simp [raftStepCore, ServerState.becomeLeaderStep, ServerState.clientRequestStep]) h
-    | sendAppendEntries _ _ _ | drop _ | stutter => cases hq
-  · have heq := shadowStep_servers_ne sh act hq
-    exact Or.inr (Or.inr ⟨by rw [heq], heq ▸ h⟩)
+  rcases shadowStep_server_cases sh act v with
+    hs | ⟨_, _, hs⟩ | ⟨rfl, hs⟩ | ⟨term, cand, idx, lt, rfl, hgr, hs⟩ | ⟨_, _, _, _, _, hs⟩ |
+    ⟨_, hs⟩ | ⟨_, _, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, hs⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨_, _, _, _, _, _, _, hct, hvf, _⟩ | ⟨_, _, hs⟩
+  case stepDown => simp [hs] at h
+  case startElection =>
+    simp only [hs, ServerState.startElectionStep, Option.some.injEq] at h
+    exact Or.inl ⟨rfl, h.symm, by simp [hs, ServerState.startElectionStep]⟩
+  case recvRVGrant =>
+    simp only [hs, Option.some.injEq] at h
+    subst h
+    exact Or.inr (Or.inl ⟨term, idx, lt, rfl, hgr, by simp [hs, hgr.1.symm]⟩)
+  case recvAEReject | recvAEAccept =>
+    obtain ⟨hsd, hv⟩ := stepTermDown_votedFor_eq_some (by simpa [hs] using h)
+    exact Or.inr (Or.inr ⟨by simp [hs, hsd], hv⟩)
+  case recvAEReply => exact Or.inr (Or.inr ⟨hct, hvf ▸ h⟩)
+  all_goals
+    simp only [hs, ServerState.becomeLeaderStep, ServerState.clientRequestStep] at h
+    exact Or.inr (Or.inr ⟨by simp [hs, ServerState.becomeLeaderStep, ServerState.clientRequestStep],
+      h⟩)
+
+private lemma shadowStep_mem_msgs {sh : RaftShadow P V} {act : RaftAction P V}
+    {msg : RaftMsg P V} (hm : msg ∈ (shadowStep sh act).state.msgs) :
+    msg ∈ sh.state.msgs ∨
+      (∃ c, act = .startElection c ∧
+        msg = .requestVote ((sh.state.servers c).currentTerm + 1) c
+          (sh.state.servers c).log.length (lastLogTerm (sh.state.servers c).log)) ∨
+      (∃ v term cand idx lt, act = .recvRequestVote v term cand idx lt ∧
+        ((rvGrantPred (sh.state.servers v) term cand idx lt ∧
+            msg = .requestVoteReply term v cand true) ∨
+          msg = .requestVoteReply (stepTermDown (sh.state.servers v) term).currentTerm
+            v cand false)) ∨
+      (∃ l dst count, act = .sendAppendEntries l dst count ∧
+        msg = (sh.state.servers l).makeAppendEntries l dst count) ∨
+      (∃ f term l pi pt es lc, act = .recvAppendEntries f term l pi pt es lc ∧
+        (((sh.state.servers f).currentTerm ≤ term ∧ LogMatchAt (sh.state.servers f).log pi pt ∧
+            msg = .appendEntriesReply term f l true (pi + es.length)) ∨
+          ∃ t', msg = .appendEntriesReply t' f l false 0)) := by
+  rw [shadowStep_state] at hm
+  cases act <;> try exact Or.inl hm
+  case startElection c =>
+    exact (Finset.mem_insert.mp hm).symm.imp id fun h => Or.inl ⟨c, rfl, h⟩
+  case sendAppendEntries l dst count =>
+    exact (Finset.mem_insert.mp hm).symm.imp id fun h =>
+      Or.inr (Or.inr (Or.inl ⟨l, dst, count, rfl, h⟩))
+  case recvRequestVote v term cand idx lt =>
+    refine (Finset.mem_insert.mp hm).symm.imp id fun h =>
+      Or.inr (Or.inl ⟨v, term, cand, idx, lt, rfl, ?_⟩)
+    rw [recvRequestVoteStep_def] at h
+    split_ifs at h with hgr
+    · exact Or.inl ⟨hgr, hgr.1.symm ▸ h⟩
+    · exact Or.inr h
+  case recvAppendEntries f term l pi pt es lc =>
+    refine (Finset.mem_insert.mp hm).symm.imp id fun h =>
+      Or.inr (Or.inr (Or.inr ⟨f, term, l, pi, pt, es, lc, rfl, ?_⟩))
+    rw [recvAppendEntriesStep_def] at h
+    split_ifs at h with h1 h2
+    · exact Or.inr ⟨_, h⟩
+    · obtain ⟨ht_eq, hle⟩ := stepTermDown_currentTerm_of_not_lt h1
+      exact Or.inl ⟨hle, stepTermDown_log _ _ ▸ h2, ht_eq ▸ h⟩
+    · exact Or.inr ⟨_, h⟩
 
 /-- Characterization of `requestVote` messages present after a `shadowStep`. -/
 theorem shadowStep_mem_requestVote {sh : RaftShadow P V} {act : RaftAction P V}
@@ -562,32 +591,13 @@ theorem shadowStep_mem_requestVote {sh : RaftShadow P V} {act : RaftAction P V}
     RaftMsg.requestVote t c idx lt ∈ sh.state.msgs ∨
       (act = .startElection c ∧ t = (sh.state.servers c).currentTerm + 1 ∧
         idx = (sh.state.servers c).log.length ∧ lt = lastLogTerm (sh.state.servers c).log) := by
-  rw [shadowStep_state] at hm
-  cases act with
-  | startElection p =>
-    dsimp only [raftStepCore, ServerState.startElectionStep] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · cases h
-      exact Or.inr ⟨rfl, rfl, rfl, rfl⟩
-    · exact Or.inl hold
-  | recvRequestVote _ _ _ _ _ =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvRequestVoteStep_def] at h
-      split_ifs at h
-    · exact Or.inl hold
-  | sendAppendEntries _ _ _ =>
-    dsimp only [raftStepCore, ServerState.makeAppendEntries] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · cases h
-    · exact Or.inl hold
-  | recvAppendEntries _ _ _ _ _ _ _ =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvAppendEntriesStep_def] at h
-      split_ifs at h
-    · exact Or.inl hold
-  | _ => exact Or.inl hm
+  rcases shadowStep_mem_msgs hm with
+    hold | ⟨_, rfl, h⟩ | ⟨_, _, _, _, _, _, ⟨_, h⟩ | h⟩ | ⟨_, _, _, _, h⟩ |
+    ⟨_, _, _, _, _, _, _, _, ⟨_, _, h⟩ | ⟨_, h⟩⟩
+  · exact Or.inl hold
+  · cases h
+    exact Or.inr ⟨rfl, rfl, rfl, rfl⟩
+  all_goals cases h
 
 /-- Characterization of granting `requestVoteReply` messages present after a `shadowStep`. -/
 theorem shadowStep_mem_requestVoteReply_true {sh : RaftShadow P V} {act : RaftAction P V}
@@ -596,32 +606,14 @@ theorem shadowStep_mem_requestVoteReply_true {sh : RaftShadow P V} {act : RaftAc
     RaftMsg.requestVoteReply t v c true ∈ sh.state.msgs ∨
       ∃ idx lt, act = .recvRequestVote v t c idx lt ∧
         rvGrantPred (sh.state.servers v) t c idx lt := by
-  rw [shadowStep_state] at hm
-  cases act with
-  | recvRequestVote p term cand idx lt =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvRequestVoteStep_def] at h
-      split_ifs at h with hgr
-      · cases h
-        have ht : (stepTermDown (sh.state.servers v) term).currentTerm = term := hgr.1.symm
-        rw [ht]
-        exact Or.inr ⟨idx, lt, rfl, hgr⟩
-      · cases h
-    · exact Or.inl hold
-  | startElection _ =>
-    dsimp only [raftStepCore, ServerState.startElectionStep] at hm
-    exact Or.inl ((Finset.mem_insert.mp hm).resolve_left (by intro h; cases h))
-  | sendAppendEntries _ _ _ =>
-    dsimp only [raftStepCore, ServerState.makeAppendEntries] at hm
-    exact Or.inl ((Finset.mem_insert.mp hm).resolve_left (by intro h; cases h))
-  | recvAppendEntries _ _ _ _ _ _ _ =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvAppendEntriesStep_def] at h
-      split_ifs at h
-    · exact Or.inl hold
-  | _ => exact Or.inl hm
+  rcases shadowStep_mem_msgs hm with
+    hold | ⟨_, _, h⟩ | ⟨_, _, _, idx, lt, rfl, ⟨hgr, h⟩ | h⟩ | ⟨_, _, _, _, h⟩ |
+    ⟨_, _, _, _, _, _, _, _, ⟨_, _, h⟩ | ⟨_, h⟩⟩
+  · exact Or.inl hold
+  case inr.inr.inl.inl =>
+    cases h
+    exact Or.inr ⟨idx, lt, rfl, hgr⟩
+  all_goals cases h
 
 /-- Characterization of `appendEntries` messages present after a `shadowStep`. -/
 theorem shadowStep_mem_appendEntries {sh : RaftShadow P V} {act : RaftAction P V}
@@ -634,30 +626,14 @@ theorem shadowStep_mem_appendEntries {sh : RaftShadow P V} {act : RaftAction P V
         pt = logTerm (sh.state.servers l).log pi ∧
         es = ((sh.state.servers l).log.drop pi).take count ∧
         lc = (sh.state.servers l).commitIndex := by
-  rw [shadowStep_state] at hm
-  cases act with
-  | sendAppendEntries p dst' count =>
-    dsimp only [raftStepCore, ServerState.makeAppendEntries] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · cases h
-      exact Or.inr ⟨count, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exact Or.inl hold
-  | startElection _ =>
-    dsimp only [raftStepCore, ServerState.startElectionStep] at hm
-    exact Or.inl ((Finset.mem_insert.mp hm).resolve_left (by intro h; cases h))
-  | recvRequestVote _ _ _ _ _ =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvRequestVoteStep_def] at h
-      split_ifs at h
-    · exact Or.inl hold
-  | recvAppendEntries _ _ _ _ _ _ _ =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvAppendEntriesStep_def] at h
-      split_ifs at h
-    · exact Or.inl hold
-  | _ => exact Or.inl hm
+  rcases shadowStep_mem_msgs hm with
+    hold | ⟨_, _, h⟩ | ⟨_, _, _, _, _, _, ⟨_, h⟩ | h⟩ | ⟨_, _, count, rfl, h⟩ |
+    ⟨_, _, _, _, _, _, _, _, ⟨_, _, h⟩ | ⟨_, h⟩⟩
+  · exact Or.inl hold
+  case inr.inr.inr.inl =>
+    cases h
+    exact Or.inr ⟨count, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  all_goals cases h
 
 /-- Characterization of successful `appendEntriesReply` messages present after a `shadowStep`. -/
 theorem shadowStep_mem_appendEntriesReply_true {sh : RaftShadow P V} {act : RaftAction P V}
@@ -668,146 +644,14 @@ theorem shadowStep_mem_appendEntriesReply_true {sh : RaftShadow P V} {act : Raft
         (sh.state.servers f).currentTerm ≤ t ∧
         LogMatchAt (sh.state.servers f).log pi pt ∧
         m = pi + es.length := by
-  rw [shadowStep_state] at hm
-  cases act with
-  | recvAppendEntries p term leader pi pt es lc =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvAppendEntriesStep_def] at h
-      split_ifs at h with h1 h2
-      · cases h
-      · cases h
-        obtain ⟨ht_eq, hle⟩ := stepTermDown_currentTerm_of_not_lt h1
-        rw [ht_eq]
-        exact Or.inr ⟨pi, pt, es, lc, rfl, hle, stepTermDown_log _ _ ▸ h2, rfl⟩
-      · cases h
-    · exact Or.inl hold
-  | startElection _ =>
-    dsimp only [raftStepCore, ServerState.startElectionStep] at hm
-    exact Or.inl ((Finset.mem_insert.mp hm).resolve_left (by intro h; cases h))
-  | recvRequestVote _ _ _ _ _ =>
-    dsimp only [raftStepCore] at hm
-    rcases Finset.mem_insert.mp hm with h | hold
-    · rw [recvRequestVoteStep_def] at h
-      split_ifs at h
-    · exact Or.inl hold
-  | sendAppendEntries _ _ _ =>
-    dsimp only [raftStepCore, ServerState.makeAppendEntries] at hm
-    exact Or.inl ((Finset.mem_insert.mp hm).resolve_left (by intro h; cases h))
-  | _ => exact Or.inl hm
-
-private def NonFollowerStep (sh : RaftShadow P V) (act : RaftAction P V) (q : P) : Prop :=
-  act = .startElection q ∨
-    act = .becomeLeader q ∨
-    (∃ cmd, act = .clientRequest q cmd ∧ (sh.state.servers q).role =
-      ((shadowStep sh act).state.servers q).role) ∨
-    (∃ term voter, act = .recvRequestVoteReply q term voter true ∧
-      term = (sh.state.servers q).currentTerm ∧ (sh.state.servers q).role = .candidate ∧
-      ((shadowStep sh act).state.servers q) =
-        { sh.state.servers q with
-          votesGranted := insert voter (sh.state.servers q).votesGranted }) ∨
-    (∃ term f succ m, act = .recvAppendEntriesReply q term f succ m ∧
-      (sh.state.servers q).role = .leader) ∨
-    ((sh.state.servers q).role = ((shadowStep sh act).state.servers q).role ∧
-      ((shadowStep sh act).state.servers q).currentTerm = (sh.state.servers q).currentTerm ∧
-      ((shadowStep sh act).state.servers q).log = (sh.state.servers q).log ∧
-      ((shadowStep sh act).state.servers q).votesGranted = (sh.state.servers q).votesGranted ∧
-      ((shadowStep sh act).state.servers q).matchIndex = (sh.state.servers q).matchIndex ∧
-      (((shadowStep sh act).state.servers q).votedFor = (sh.state.servers q).votedFor ∨
-        ∃ term cand idx lt, act = .recvRequestVote q term cand idx lt ∧
-          rvGrantPred (sh.state.servers q) term cand idx lt ∧
-          stepTermDown (sh.state.servers q) term = sh.state.servers q ∧
-          ((shadowStep sh act).state.servers q).votedFor = some cand))
-
-private lemma nonFollowerStep_of_eq {sh : RaftShadow P V} {act : RaftAction P V} {q : P}
-    (heq : (raftStepCore false sh.state act).servers q = sh.state.servers q) :
-    NonFollowerStep sh act q := by
-  have heq' : (shadowStep sh act).state.servers q = sh.state.servers q := by
-    rw [shadowStep_state, heq]
-  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-    ⟨by rw [heq'], by rw [heq'], by rw [heq'], by rw [heq'], by rw [heq'],
-      Or.inl (by rw [heq'])⟩))))
-
-private lemma nonFollowerStep_recvRV {sh : RaftShadow P V} {q cand : P} {term idx lt : ℕ}
-    (hne : ((shadowStep sh (.recvRequestVote q term cand idx lt)).state.servers q).role ≠
-      .follower) : NonFollowerStep sh (.recvRequestVote q term cand idx lt) q := by
-  rw [shadowStep_state] at hne
-  simp only [raftStepCore, ↓reduceIte, recvRequestVoteStep_def] at hne
-  have hsd := stepTermDown_eq_self_of_role_ne_follower (by split_ifs at hne <;> exact hne)
-  by_cases hgr : rvGrantPred (sh.state.servers q) term cand idx lt
-  · have hstep : (shadowStep sh (.recvRequestVote q term cand idx lt)).state.servers q =
-        { sh.state.servers q with votedFor := some cand } := by
-      rw [shadowStep_state]
-      simp [raftStepCore, recvRequestVoteStep_def, hgr, hsd]
-    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (by
-      rw [hstep]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, Or.inr ⟨term, cand, idx, lt, rfl, hgr, hsd, rfl⟩⟩)))))
-  · exact nonFollowerStep_of_eq (by simp [raftStepCore, recvRequestVoteStep_def, hgr, hsd])
-
-private lemma nonFollowerStep_recvAE {sh : RaftShadow P V} {q l : P} {term pi pt lc : ℕ}
-    {es : List (LogEntry V)}
-    (hne : ((shadowStep sh (.recvAppendEntries q term l pi pt es lc)).state.servers q).role ≠
-      .follower) : NonFollowerStep sh (.recvAppendEntries q term l pi pt es lc) q := by
-  rw [shadowStep_state] at hne
-  simp only [raftStepCore, ↓reduceIte, recvAppendEntriesStep_def] at hne
-  split_ifs at hne with h1 h2
-  · have hsd := stepTermDown_eq_self_of_role_ne_follower hne
-    rw [hsd] at h1
-    exact nonFollowerStep_of_eq (by simp [raftStepCore, recvAppendEntriesStep_def, hsd, h1])
-  · exact absurd rfl hne
-  · exact absurd rfl hne
-
-private lemma shadowStep_nonfollower_cases {sh : RaftShadow P V} {act : RaftAction P V} {q : P}
-    (hne : ((shadowStep sh act).state.servers q).role ≠ .follower) :
-    NonFollowerStep sh act q := by
-  by_cases hq : act.target? = some q
-  · cases act with
-    | startElection _ =>
-      cases hq
-      exact Or.inl rfl
-    | becomeLeader _ =>
-      cases hq
-      exact Or.inr (Or.inl rfl)
-    | clientRequest _ cmd =>
-      cases hq
-      exact Or.inr (Or.inr (Or.inl ⟨cmd, rfl, by
-        rw [shadowStep_state]
-        simp [raftStepCore, ServerState.clientRequestStep]⟩))
-    | recvRequestVoteReply _ term voter granted =>
-      cases hq
-      rw [shadowStep_state] at hne
-      simp only [raftStepCore, ServerState.recvRequestVoteReplyStep, ↓reduceIte] at hne
-      split_ifs at hne with h1 h2
-      · exact absurd rfl hne
-      · obtain ⟨h2t, h2r, h2g⟩ := h2
-        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨term, voter, h2g ▸ rfl, h2t, h2r, by
-          rw [shadowStep_state]
-          simp [raftStepCore, ServerState.recvRequestVoteReplyStep, h2t, h2r, h2g]⟩)))
-      · exact nonFollowerStep_of_eq (by
-          simp [raftStepCore, ServerState.recvRequestVoteReplyStep, h1, h2])
-    | recvAppendEntriesReply _ term f succ m =>
-      cases hq
-      rw [shadowStep_state] at hne
-      simp only [raftStepCore, ServerState.recvAppendEntriesReplyStep, ↓reduceIte] at hne
-      split_ifs at hne with h1 h2 h3
-      · exact absurd rfl hne
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨term, f, succ, m, rfl, h2.2⟩))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨term, f, succ, m, rfl, h2.2⟩))))
-      · exact nonFollowerStep_of_eq (by
-          simp [raftStepCore, ServerState.recvAppendEntriesReplyStep, h1, h2])
-    | recvRequestVote _ _ _ _ _ =>
-      cases hq
-      exact nonFollowerStep_recvRV hne
-    | recvAppendEntries _ _ _ _ _ _ _ =>
-      cases hq
-      exact nonFollowerStep_recvAE hne
-    | advanceCommitIndex _ _ =>
-      cases hq
-      refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ?_))))
-      rw [shadowStep_state]
-      simp [raftStepCore]
-    | sendAppendEntries _ _ _ | drop _ | stutter => cases hq
-  · exact nonFollowerStep_of_eq (raftStepCore_servers_ne false sh.state act hq)
+  rcases shadowStep_mem_msgs hm with
+    hold | ⟨_, _, h⟩ | ⟨_, _, _, _, _, _, ⟨_, h⟩ | h⟩ | ⟨_, _, _, _, h⟩ |
+    ⟨_, _, _, pi, pt, es, lc, rfl, ⟨hle, hmat, h⟩ | ⟨_, h⟩⟩
+  · exact Or.inl hold
+  case inr.inr.inr.inr.inl =>
+    cases h
+    exact Or.inr ⟨pi, pt, es, lc, rfl, hle, hmat, rfl⟩
+  all_goals cases h
 
 /-- Characterization of a server `c` having role `.candidate` after an enabled `shadowStep`. -/
 theorem shadowStep_role_candidate_cases [Fintype P] {sh : RaftShadow P V} {act : RaftAction P V}
@@ -828,20 +672,27 @@ theorem shadowStep_role_candidate_cases [Fintype P] {sh : RaftShadow P V} {act :
             rvGrantPred (sh.state.servers c) term cand idx lt ∧
             stepTermDown (sh.state.servers c) term = sh.state.servers c ∧
             ((shadowStep sh act).state.servers c).votedFor = some cand)) := by
-  rcases shadowStep_nonfollower_cases (sh := sh) (act := act) (q := c) (by simp [hrc]) with
-    rfl | rfl | ⟨cmd, rfl, hr0⟩ | ⟨term, voter, rfl, ht, hrc0, hsv⟩ |
-      ⟨term, f, succ, m, rfl, hrl0⟩ | ⟨hr0, hct, hlog, hvg, _, hvf⟩
-  · exact Or.inl rfl
-  · rw [shadowStep_state] at hrc
-    simp [raftStepCore, ServerState.becomeLeaderStep] at hrc
-  · rw [hrc] at hr0
-    exact absurd (hr0.symm.trans hen) (by decide)
-  · exact Or.inr (Or.inl ⟨term, voter, rfl, ht, hrc0, hsv⟩)
-  · rw [shadowStep_state] at hrc
-    dsimp only [raftStepCore, ServerState.recvAppendEntriesReplyStep] at hrc
-    simp only [↓reduceIte] at hrc
-    split_ifs at hrc <;> exact absurd (hrl0.symm.trans hrc) (by decide)
-  · exact Or.inr (Or.inr ⟨hr0.trans hrc, hct, hlog, hvg, hvf⟩)
+  rcases shadowStep_server_cases sh act c with
+    hs | ⟨_, _, hs⟩ | ⟨rfl, _⟩ | ⟨term, cand, idx, lt, rfl, hgr, hs⟩ |
+    ⟨term, voter, rfl, ht, hr, hs⟩ | ⟨_, hs⟩ | ⟨_, rfl, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, hs⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, _, hrl, _⟩ | ⟨_, _, hs⟩
+  case unchanged =>
+    exact Or.inr (Or.inr ⟨hs ▸ hrc, by rw [hs], by rw [hs], by rw [hs], Or.inl (by rw [hs])⟩)
+  case startElection => exact Or.inl rfl
+  case recvRVGrant =>
+    have hsd : stepTermDown (sh.state.servers c) term = sh.state.servers c :=
+      stepTermDown_eq_self fun hlt => by simp [hs, stepTermDown, hlt] at hrc
+    rw [hs, hsd] at hrc ⊢
+    exact Or.inr (Or.inr ⟨hrc, rfl, rfl, rfl, Or.inr ⟨term, cand, idx, lt, rfl, hgr, hsd, rfl⟩⟩)
+  case recvRVReply => exact Or.inr (Or.inl ⟨term, voter, rfl, ht, hr, hs⟩)
+  case clientRequest =>
+    simp only [hs, ServerState.clientRequestStep] at hrc
+    cases hrc.symm.trans hen
+  case advanceCommit =>
+    rw [hs] at hrc ⊢
+    exact Or.inr (Or.inr ⟨hrc, rfl, rfl, rfl, Or.inl rfl⟩)
+  case recvAEReply => cases hrc.symm.trans hrl
+  all_goals simp [hs, ServerState.becomeLeaderStep] at hrc
 
 /-- Characterization of a server `q` having role `.leader` after a `shadowStep`. -/
 theorem shadowStep_role_leader_cases {sh : RaftShadow P V} {act : RaftAction P V} {q : P}
@@ -859,17 +710,31 @@ theorem shadowStep_role_leader_cases {sh : RaftShadow P V} {act : RaftAction P V
             rvGrantPred (sh.state.servers q) term cand idx lt ∧
             stepTermDown (sh.state.servers q) term = sh.state.servers q ∧
             ((shadowStep sh act).state.servers q).votedFor = some cand)) := by
-  rcases shadowStep_nonfollower_cases (sh := sh) (act := act) (q := q) (by simp [hrl]) with
-    rfl | rfl | ⟨cmd, rfl, hr0⟩ | ⟨term, voter, rfl, _, hrc0, hsv⟩ |
-      ⟨term, f, succ, m, rfl, hrl0⟩ | ⟨hr0, hct, hlog, _, hmi, hvf⟩
-  · rw [shadowStep_state] at hrl
-    simp [raftStepCore, ServerState.startElectionStep] at hrl
-  · exact Or.inl rfl
-  · exact Or.inr (Or.inl ⟨cmd, rfl, hr0.trans hrl⟩)
-  · rw [hsv] at hrl
-    exact absurd (hrc0.symm.trans hrl) (by decide)
-  · exact Or.inr (Or.inr (Or.inl ⟨term, f, succ, m, rfl, hrl0⟩))
-  · exact Or.inr (Or.inr (Or.inr ⟨hr0.trans hrl, hct, hlog, hmi, hvf⟩))
+  rcases shadowStep_server_cases sh act q with
+    hs | ⟨_, _, hs⟩ | ⟨_, hs⟩ | ⟨term, cand, idx, lt, rfl, hgr, hs⟩ | ⟨_, _, _, _, hr, hs⟩ |
+    ⟨rfl, _⟩ | ⟨cmd, rfl, hs⟩ | ⟨_, _, _, _, _, _, _, _, _, hs⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, hs⟩ | ⟨term, f, succ, m, rfl, _, hr, _⟩ | ⟨_, _, hs⟩
+  case unchanged =>
+    exact Or.inr (Or.inr (Or.inr ⟨hs ▸ hrl, by rw [hs], by rw [hs], by rw [hs],
+      Or.inl (by rw [hs])⟩))
+  case becomeLeader => exact Or.inl rfl
+  case clientRequest =>
+    simp only [hs, ServerState.clientRequestStep] at hrl
+    exact Or.inr (Or.inl ⟨cmd, rfl, hrl⟩)
+  case recvAEReply => exact Or.inr (Or.inr (Or.inl ⟨term, f, succ, m, rfl, hr⟩))
+  case recvRVGrant =>
+    have hsd : stepTermDown (sh.state.servers q) term = sh.state.servers q :=
+      stepTermDown_eq_self fun hlt => by simp [hs, stepTermDown, hlt] at hrl
+    rw [hs, hsd] at hrl ⊢
+    exact Or.inr (Or.inr (Or.inr ⟨hrl, rfl, rfl, rfl,
+      Or.inr ⟨term, cand, idx, lt, rfl, hgr, hsd, rfl⟩⟩))
+  case advanceCommit =>
+    rw [hs] at hrl ⊢
+    exact Or.inr (Or.inr (Or.inr ⟨hrl, rfl, rfl, rfl, Or.inl rfl⟩))
+  case recvRVReply =>
+    rw [hs, hr] at hrl
+    cases hrl
+  all_goals simp [hs, ServerState.startElectionStep] at hrl
 
 end ShadowCore
 
@@ -897,11 +762,9 @@ private lemma stepCore_sim {s₁ s₂ : RaftState P V} (act : RaftAction P V)
       (raftStep s₁ act).servers = (raftStepCore false s₂ act).servers := by
   rcases s₁, s₂ with ⟨⟨m₁, _⟩, ⟨m₂, _⟩⟩
   subst hserv
-  cases act <;> dsimp only [raftStep, raftStepCore]
-  case drop m => exact ⟨(Finset.erase_subset m _).trans hsub, rfl⟩
-  all_goals
-    refine ⟨?_, rfl⟩
-    first | exact hsub | exact Finset.insert_subset_insert _ hsub
+  cases act <;> refine ⟨?_, rfl⟩ <;> dsimp only [raftStep, raftStepCore] <;>
+    first | exact hsub | exact Finset.insert_subset_insert _ hsub |
+      exact (Finset.erase_subset _ _).trans hsub
 
 /-- Result of simulating a `raftLts` multi-step trace into `shadowLts`. -/
 structure ShadowSimResult (sh₀ : RaftShadow P V) (xl : List (RaftAction P V))
@@ -923,15 +786,13 @@ theorem mTr_sim_shadow {s₀ s : RaftState P V} {xl : List (RaftAction P V)}
     ShadowSimResult sh₀ xl s := by
   induction hmtr generalizing sh₀ with
   | refl => exact ⟨LTS.MTr.refl, hsub, hserv, rfl⟩
-  | @stepL s₁ act s₂ rest s₃ htr _ ih =>
+  | @stepL _ act _ _ _ htr _ ih =>
     obtain ⟨hen, rfl⟩ := htr
     obtain ⟨hsub', hserv'⟩ := stepCore_sim act hsub hserv
-    have hen' : raftEnabled sh₀.state act := enabled_mono_msgs hen hsub hserv
-    have hst : (shadowStep sh₀ act).state = raftStepCore false sh₀.state act :=
-      shadowStep_state sh₀ act
-    obtain ⟨hmtr', hs', hsv', hfold'⟩ :=
-      ih (shadowStep sh₀ act) (hst ▸ hsub') (hst ▸ hserv')
-    exact ⟨LTS.MTr.stepL ⟨hen', rfl⟩ hmtr', hs', hsv', by simpa [hst] using hfold'⟩
+    have hst := shadowStep_state sh₀ act
+    obtain ⟨hmtr', hs', hsv', hfold'⟩ := ih (shadowStep sh₀ act) (hst ▸ hsub') (hst ▸ hserv')
+    exact ⟨LTS.MTr.stepL ⟨enabled_mono_msgs hen hsub hserv, rfl⟩ hmtr',
+      hs', hsv', by simpa [hst] using hfold'⟩
 
 end ShadowSim
 

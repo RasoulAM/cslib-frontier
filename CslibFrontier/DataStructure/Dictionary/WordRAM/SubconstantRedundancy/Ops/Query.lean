@@ -26,7 +26,7 @@ dictionary lookup `queryRealGenProg`:
    records with `WordEncoding` instances and layout projections from `TreeLayout`, avoiding nested
    positional tuples.
 2. **External deterministic dictionary query (`queryRealGenProg`, `QueryRealPre`,
-   `realizes_queryRealGen`, `queryReal_spec`)**: routes external key `u : Fin U` via
+   `realizesBounded_queryRealGen`, `queryReal_spec`)**: routes external key `u : Fin U` via
    `routeKeyToCoordOneGenProg`, probes the level-1 root storage forest, level-2 node storage, and
    level-3 DFS lookup table (`3 ≤ depth`) in worst-case cost `≤ queryRealCost P`, preserving
    `TreeMemRep` and `rootForestPot` with modifies confined to `queryModSet h w base`.
@@ -47,8 +47,8 @@ dictionary lookup `queryRealGenProg`:
 
 ## Main results
 
-* `realizes_queryRealGen`: uniform parameter-free `Realizes .exact` (`work = 0`) certificate for
-  `queryRealGenProg`.
+* `realizesBounded_queryRealGen`: uniform parameter-free `RealizesBounded .exact` (`work = 0`)
+  certificate for `queryRealGenProg`.
 * `queryReal_spec`: canonical `QueryRealPre` and `Memory.FramedTriple` specification
   (`CanonicalCoordPost` over `TreeMemRep`, `WellFormed`, and `queryModSet`).
 * `CanonicalCoordPost.trans`, `canonical_step_fwd`, `eq_none_of_misses_ge3`,
@@ -321,8 +321,8 @@ private def eqHitFlagGenProg (a : EqHitArgs) : Memory.Prog ℕ :=
   else
     pure 0
 
-private theorem realizes_eqHitFlagGen :
-    Realizes .exact eqHitFlagGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_eqHitFlagGen :
+    RealizesBounded .exact eqHitFlagGenProg WordEncoding.encode WordEncoding.encode
       (fun w _ _ => 1 ≤ w) (fun _ _ => 0) := by
   realize
   all_goals
@@ -678,10 +678,11 @@ private structure StepAndProbeDfsPre (w : ℕ) (a : SubQueryArgs) (s : Memory.St
       (dfsProbeGenProg ⟨a.env.dfsEnv, c3.node, c3.id, c3.quot⟩)
     r.level ≠ 0 → NodeQuerySubPre w ⟨a.env.ns, r.level, r.node, r.id⟩ s1
 
-private theorem realizes_stepAndProbeDfsGen :
-    Realizes .exact stepAndProbeDfsGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_stepAndProbeDfsGen :
+    RealizesBounded .exact stepAndProbeDfsGenProg WordEncoding.encode WordEncoding.encode
       StepAndProbeDfsPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordFwdGen, realizes_dfsProbeGen, realizes_nodeQuerySubGen]
+  realize [realizesBounded_stepGlobalCoordFwdGen, realizesBounded_dfsProbeGen,
+    realizesBounded_nodeQuerySubGen]
   all_goals
     obtain ⟨⟨_, _, hw1, _⟩, _⟩ := h.step_pre
     have h2w : 2 < 2 ^ w :=
@@ -780,11 +781,11 @@ private structure QuerySub2Pre (w : ℕ) (a : SubQueryArgs) (s : Memory.State) :
     ¬(r2.found = 1 ∧ r2.quot = c2.quot) → 3 ≤ a.env.ns.ls.depth →
       StepAndProbeDfsPre w ⟨a.env, c2⟩ s2
 
-private theorem realizes_querySub2Gen :
-    Realizes .exact querySub2GenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_querySub2Gen :
+    RealizesBounded .exact querySub2GenProg WordEncoding.encode WordEncoding.encode
       QuerySub2Pre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordFwdGen, realizes_nodeQuerySubGen, realizes_eqHitFlagGen,
-    realizes_stepAndProbeDfsGen]
+  realize [realizesBounded_stepGlobalCoordFwdGen, realizesBounded_nodeQuerySubGen,
+    realizesBounded_eqHitFlagGen, realizesBounded_stepAndProbeDfsGen]
   all_goals
     obtain ⟨⟨_, _, hw1, _⟩, _⟩ := h.step_pre
     have h3w : 3 < 2 ^ w :=
@@ -887,10 +888,10 @@ private structure QueryCoordOnePre (w : ℕ) (a : QueryCoordOneArgs) (s : Memory
     let s1 := (Memory.spec 0).clientState s prog
     ¬(r1.hitFlag = 1 ∧ r1.quot = a.coord.quot) → QuerySub2Pre w ⟨a.env.sub, a.coord⟩ s1
 
-private theorem realizes_queryCoordOneGen :
-    Realizes .exact queryCoordOneGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_queryCoordOneGen :
+    RealizesBounded .exact queryCoordOneGenProg WordEncoding.encode WordEncoding.encode
       QueryCoordOnePre (fun _ _ => 0) := by
-  realize [realizes_rootQueryGen, realizes_eqHitFlagGen, realizes_querySub2Gen]
+  realize [realizesBounded_rootQueryGen, realizesBounded_eqHitFlagGen, realizesBounded_querySub2Gen]
   all_goals
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hv, _, _, _⟩ := h.root_pre
     have hw96 : 96 ≤ w := hv.w_ge
@@ -959,11 +960,12 @@ coordinate lookup preconditions. -/
 def QueryRealPre (w : ℕ) (a : QueryRealArgs) (s : Memory.State) : Prop :=
   QueryRealPreBody w a s
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `queryRealGenProg`. -/
-theorem realizes_queryRealGen :
-    Realizes .exact queryRealGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`queryRealGenProg`. -/
+theorem realizesBounded_queryRealGen :
+    RealizesBounded .exact queryRealGenProg WordEncoding.encode WordEncoding.encode
       QueryRealPre (fun _ _ => 0) := by
-  realize [realizes_routeKeyToCoordOneGen, realizes_queryCoordOneGen]
+  realize [realizesBounded_routeKeyToCoordOneGen, realizesBounded_queryCoordOneGen]
   all_goals
     obtain ⟨hr, hc⟩ := h
     first | exact hr | exact hc

@@ -421,37 +421,20 @@ private theorem isQueryBounded_tableRun (X : Fin n → K × Bool) (k : ℕ) :
     rw [card_filter_gate_lt_succ]
     exact ih.bind fun ct => isQueryBounded_gateStep C H tw x X k ct
 
-private theorem isCostBounded_gateStep_tweak [DecidableEq T] (htw : Function.Injective tw)
-    (X : Fin n → K × Bool) (k : ℕ) (ct : Slot C → K × Bool) (t : T) :
-    OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : CCR.Query (K × Bool) T => if q.tweak = t then 1 else 0)
-      (gateStep C H tw x X k ct)
-      (if ∃ s : Slot C, (s.gate : ℕ) = k ∧ tw s = t then 1 else 0) := by
-  classical
-  refine (ProbOracleComp.isCostBounded_tabulate_eq (R := K × Bool) CCR.Query.tweak
-    (slotQuery C tw x (evalLabels C H tw ct X))
-    (nodup_gateSlots C k)
-    (by simpa [Function.comp_def, slotQuery_tweak] using htw) t).bind_pure.mono ?_
-  simp only [mem_gateSlots, slotQuery_tweak, le_refl]
-
-private theorem isCostBounded_tableRun_tweak [DecidableEq T] (htw : Function.Injective tw)
-    (X : Fin n → K × Bool) (k : ℕ) (t : T) :
-    OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : CCR.Query (K × Bool) T => if q.tweak = t then 1 else 0)
-      (tableRun C H tw x X k)
-      (if ∃ s : Slot C, (s.gate : ℕ) < k ∧ tw s = t then 1 else 0) := by
-  classical
+private theorem isQueryBoundedBy_tableRun [DecidableEq T] (htw : Function.Injective tw)
+    (X : Fin n → K × Bool) (k : ℕ) :
+    ProbOracleComp.IsQueryBoundedBy CCR.Query.tweak
+      (fun t => if ∃ s : Slot C, (s.gate : ℕ) < k ∧ tw s = t then 1 else 0)
+      (tableRun C H tw x X k) := by
   induction k with
-  | zero => exact OracleComp.IsCostBounded.pure _ _
+  | zero => simp [tableRun]
   | succ k ih =>
-    refine (ih.bind fun ct => isCostBounded_gateStep_tweak C H tw x htw X k ct t).mono ?_
-    by_cases hs : ∃ s : Slot C, tw s = t
-    · rcases hs with ⟨s, rfl⟩
-      simp only [htw.eq_iff, exists_eq_right]
-      generalize (s.gate : ℕ) = g
-      split_ifs <;> omega
-    · have hnone (P : Slot C → Prop) : ¬ ∃ s, P s ∧ tw s = t := fun ⟨s, _, ht⟩ => hs ⟨s, ht⟩
-      simp only [hnone, ↓reduceIte, Nat.add_zero, le_rfl]
+    refine (ih.bind (B₂ := fun t => if ∃ s : Slot C, (s.gate : ℕ) = k ∧ tw s = t then 1 else 0)
+      fun ct t => (ProbOracleComp.isCostBounded_tabulate_eq (R := K × Bool) CCR.Query.tweak
+        (slotQuery C tw x (evalLabels C H tw ct X)) (nodup_gateSlots C k)
+        (by simpa [Function.comp_def, slotQuery_tweak] using htw) t).bind_pure.mono
+          (by simp only [mem_gateSlots, slotQuery_tweak, le_refl])).mono fun t => ?_
+    split_ifs <;> grind [Function.Injective]
 
 end Table
 
@@ -514,13 +497,10 @@ theorem isQueryBounded_reduction (D : View C K → ProbComp Bool) :
 tweak. -/
 theorem isTweakUnique_reduction [DecidableEq T] (htw : Function.Injective tw)
     (D : View C K → ProbComp Bool) :
-    CCR.IsTweakUnique (reduction C H tw x D) := by
-  classical
-  intro t
-  exact ProbOracleComp.isCostBounded_sample_bind fun X =>
-    ((isCostBounded_tableRun_tweak C H tw x htw X C.size t).bind_zero_right fun ct =>
-      ProbOracleComp.isCostBounded_sample _
-        (D (simulateWith C H tw (C.eval interpretation x) X ct))).mono (by split_ifs <;> omega)
+    CCR.IsTweakUnique (reduction C H tw x D) :=
+  ProbOracleComp.IsQueryBoundedBy.sample_bind fun X =>
+    ((isQueryBoundedBy_tableRun C H tw x htw X C.size).bind fun _ =>
+      ProbOracleComp.isQueryBoundedBy_sample _ (fun _ => 0) _).mono fun _ => by split_ifs <;> simp
 
 theorem eval_run_reduction (D : View C K → ProbComp Bool)
     (f : CCR.Query (K × Bool) T → K × Bool) :

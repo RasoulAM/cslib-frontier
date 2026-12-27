@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.WordRAM.Randomized.Expected
+public import CslibFrontier.Computability.WordRAM.Randomized.BoundedDist
 public import CslibFrontier.Computability.WordRAM.Randomized.Law
 import CslibFrontier.Computability.WordRAM.Randomized.SymbolicExec
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -20,11 +20,12 @@ import Mathlib.Tactic.Ring
 /-!
 # Las Vegas Rejection-Sampling Loop on the Randomized Word RAM
 
-Generic `ExecRandLaw` → `ExecCodeDist` wrapper (`execCodeDist_of_execRandLaw`) and conditional
-uniformity theorem (`execCodeDist_rejectionLoop`) for `rejectionLoopCode flagReg oneReg trialCode`,
+Generic frontier-bounded `ExecRandLaw` → `ExecCodeDistBounded` wrapper
+(`execCodeDistBounded_of_execRandLaw`) and conditional uniformity theorem
+(`execCodeDistBounded_rejectionLoop`) for `rejectionLoopCode flagReg oneReg trialCode`,
 wrapping any single-trial uniform-sampling + deterministic-check `Code B r` into a geometric
-Las Vegas rejection loop with expected cost `≤ 2 * T_trial + 8` and exit distribution
-`PMF.uniformOfFinset E hE`.
+Las Vegas rejection loop with every memory access strictly below `L`, expected cost
+`≤ 2 * T_trial + 8`, and exit distribution `PMF.uniformOfFinset E hE`.
 
 ## Main definitions
 
@@ -33,9 +34,10 @@ Las Vegas rejection loop with expected cost `≤ 2 * T_trial + 8` and exit distr
 
 ## Main results
 
-* `Cslib.WordRAM.execCodeDist_of_execRandLaw`: lift `ExecRandLaw` to `ExecCodeDist`.
-* `Cslib.WordRAM.execCodeDist_rejectionLoop`: `2 * T_trial + 8` expected time and exact
-  conditional-uniform exit law `PMF.uniformOfFinset E hE`.
+* `Cslib.WordRAM.execCodeDistBounded_of_execRandLaw`: lift `ExecRandLaw` paired with an
+  `ExecRandBounded` witness to `ExecCodeDistBounded`.
+* `Cslib.WordRAM.execCodeDistBounded_rejectionLoop`: frontier-bounded `2 * T_trial + 8` expected
+  time and exact conditional-uniform exit law `PMF.uniformOfFinset E hE`.
 
 ## Implementation notes
 
@@ -49,17 +51,21 @@ namespace Cslib.WordRAM
 
 open scoped ENNReal Randomized
 
-/-- Lift any `ExecRandLaw w c x P T R f μ` to an `ExecCodeDist w c x ν (T : ℝ≥0∞)` whose support
+/-- Lift an `ExecRandLaw w c x P T R f μ` paired with a frontier-bounded witness
+`ExecRandBounded w L c x m` to an `ExecCodeDistBounded w L c x ν (T : ℝ≥0∞)` whose support
 is bounded by `P` and `Data.Bounded w`, and whose `f`-image equals `μ`. -/
-theorem execCodeDist_of_execRandLaw {B : Basis} {r w T R : ℕ} {α : Type}
+theorem execCodeDistBounded_of_execRandLaw {B : Basis} {r w L T R : ℕ} {α : Type}
     {c : Code B r} {x : Data r} {P : Data r → Prop} {f : Data r → α} {μ : PMF α}
-    (hx : x.Bounded w) (h : ExecRandLaw w c x P T R f μ) :
+    {m : ProbComp (Data r × ℕ)}
+    (hx : x.Bounded w) (h : ExecRandLaw w c x P T R f μ) (hb : ExecRandBounded w L c x m) :
     ∃ ν : PMF (Data r),
-      ExecCodeDist w c x ν (T : ℝ≥0∞) ∧
+      ExecCodeDistBounded w L c x ν (T : ℝ≥0∞) ∧
       (∀ y ∈ ν.support, P y ∧ y.Bounded w) ∧
       ν.map f = μ := by
-  obtain ⟨m, hm, _, hsup, hlaw⟩ := h
-  refine ⟨(Prod.fst <$> m).eval, (ExecCodeDist.of_execRand hm).mono ?_, ?_, ?_⟩
+  obtain ⟨m', hm, _, hsup, hlaw⟩ := h
+  have hmeq : m' = m := hm.unique hb.toExecRand
+  subst m'
+  refine ⟨(Prod.fst <$> m).eval, (ExecCodeDistBounded.of_execRandBounded hb).mono ?_, ?_, ?_⟩
   · exact (ProbComp.expect_mono_on_support fun z hz => Nat.cast_le.mpr (hsup z hz).2).trans_eq
       (ProbComp.expect_const m (T : ℝ≥0∞))
   · intro y hy
@@ -83,11 +89,11 @@ theorem rejectionLoopCode_not_readsWidth {B : Basis} {r : ℕ}
     ¬ (rejectionLoopCode flagReg oneReg trialCode).ReadsWidth := by
   simpa only [rejectionLoopCode, Code.ReadsWidth, Op.ReadsWidth, false_or] using h
 
-/-- Exact conditional-uniformity and `2 * T_trial + 8` expected-time theorem for
-`rejectionLoopCode flagReg oneReg trialCode`: every trial updates `obs : Data r → α` with law
-`PMF.uniformOfFintype α`, preserves exit probability `≥ 1 / 2`, and sets
-`flagReg = 1 ↔ obs y ∈ E`. -/
-theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
+/-- Exact conditional-uniformity and frontier-bounded `2 * T_trial + 8` expected-time theorem for
+`rejectionLoopCode flagReg oneReg trialCode`: every trial accesses memory strictly below `L`,
+updates `obs : Data r → α` with law `PMF.uniformOfFintype α`, preserves exit probability `≥ 1 / 2`,
+and sets `flagReg = 1 ↔ obs y ∈ E`. -/
+theorem execCodeDistBounded_rejectionLoop {B : Basis} {r w L T_trial : ℕ} {α : Type*}
     [Fintype α] [Nonempty α]
     {flagReg oneReg : Fin r} (hne : flagReg ≠ oneReg)
     (hw_pos : 0 < w)
@@ -96,7 +102,7 @@ theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
     (hstep : ∀ z : Data r, z.Bounded w → I z →
       z.regs flagReg = 0 → z.regs oneReg = 1 →
       ∃ ν : PMF (Data r),
-        ExecCodeDist w trialCode z ν (T_trial : ℝ≥0∞) ∧
+        ExecCodeDistBounded w L trialCode z ν (T_trial : ℝ≥0∞) ∧
         ν.map obs = Probability.PMF.uniformOfFintype α ∧
         (∀ y ∈ ν.support, y.Bounded w ∧ y.regs oneReg = 1 ∧
           (y.regs flagReg = 0 ∨ y.regs flagReg = 1) ∧
@@ -108,18 +114,16 @@ theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
     {x : Data r} (hx_b : x.Bounded w)
     (hx_I : I (((x.set flagReg 0).set oneReg 1))) :
     ∃ μ : PMF (Data r),
-      ExecCodeDist w (rejectionLoopCode flagReg oneReg trialCode) x μ
+      ExecCodeDistBounded w L (rejectionLoopCode flagReg oneReg trialCode) x μ
         ((2 * T_trial + 8 : ℕ) : ℝ≥0∞) ∧
       μ.map obs = Probability.PMF.uniformOfFinset E hE ∧
       (∀ y ∈ μ.support, Q y ∧ y.Bounded w ∧ y.regs flagReg = 1 ∧ y.regs oneReg = 1) := by
   classical
   let x1 : Data r := (x.set flagReg 0).set oneReg 1
   have h1_lt : 1 < 2 ^ w := Nat.one_lt_two_pow hw_pos.ne'
-  have hseq_init : ExecWithin w (.seq (.op (.const flagReg 0)) (.op (.const oneReg 1)) :
+  have hseq_init : ExecBounded w L (.seq (.op (.const flagReg 0)) (.op (.const oneReg 1)) :
       Code B r) x x1 2 :=
-    ⟨2, le_rfl, (Exec.op (y := x.set flagReg 0) (by
-        simp only [Op.eval, Data.put, Fits, Nat.two_pow_pos, ↓reduceIte])).seq
-      (Exec.op (y := x1) (by simp only [Op.eval, Data.put, Fits, h1_lt, x1, ↓reduceIte]))⟩
+    (ExecBounded.const (Nat.two_pow_pos w)).seq (ExecBounded.const h1_lt)
   have hx1_f : x1.regs flagReg = 0 := by grind
   have hx1_o : x1.regs oneReg = 1 := by grind
   let I' : Data r → Prop := fun z => z.Bounded w ∧ I z ∧ z.regs flagReg = 0 ∧ z.regs oneReg = 1
@@ -128,7 +132,7 @@ theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
   let μ_body : Data r → PMF (Data r) := fun z =>
     if hz : I' z then (hstep z hz.1 hz.2.1 hz.2.2.1 hz.2.2.2).choose else PMF.pure z
   have hbody_spec : ∀ z, I' z →
-      ExecCodeDist w trialCode z (μ_body z) (T_trial : ℝ≥0∞) ∧
+      ExecCodeDistBounded w L trialCode z (μ_body z) (T_trial : ℝ≥0∞) ∧
       (μ_body z).map obs = Probability.PMF.uniformOfFintype α ∧
       (∀ y ∈ (μ_body z).support,
         Probability.PMF.LoopStateInv cond.Holds I' Q' y ∧ (¬ cond.Holds y ↔ obs y ∈ E)) ∧
@@ -149,7 +153,8 @@ theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
       (ν.toOuterMeasure_mono fun y ⟨hyE, hys⟩ => (hinv_y y hys).2.mpr hyE)
   have hx1_I' : I' x1 := ⟨(hx_b.set (Nat.two_pow_pos w)).set h1_lt, hx_I, hx1_f, hx1_o⟩
   have hx1_cond : cond.Holds x1 := by grind
-  have hloop := ExecCodeDist.loop_geometric (w := w) (cond := cond) (body := trialCode)
+  have hloop := ExecCodeDistBounded.loop_geometric (w := w) (L := L) (cond := cond)
+    (body := trialCode)
     I' Q' (by norm_num) (by norm_num) (μ_body := μ_body) (T_body := fun _ => (T_trial : ℝ≥0∞))
     (B_body := (T_trial : ℝ≥0∞)) (x := x1) (fun z hz _ => (hbody_spec z hz).1) (fun _ _ _ => le_rfl)
     (fun z hz _ y hy => ((hbody_spec z hz).2.2.1 y hy).1) (fun z hz _ => (hbody_spec z hz).2.2.2)
@@ -157,7 +162,7 @@ theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
   have hdiv : ((T_trial : ℝ≥0∞) + 2) / (1 / 2) = 2 * ((T_trial : ℝ≥0∞) + 2) := by
     rw [div_eq_mul_inv, one_div, inv_inv, mul_comm]
   refine ⟨Probability.PMF.loopExit cond.Holds μ_body x1,
-    ((ExecCodeDist.of_execWithin hseq_init).seq_pure hloop).mono (le_of_eq ?_),
+    ((ExecCodeDistBounded.of_execBounded hseq_init).seq_pure hloop).mono (le_of_eq ?_),
     Probability.PMF.loopExit_map_eq_uniformOfFinset hE (fun z hz _ => (hbody_spec z hz).2.2.1)
       (fun z hz _ => (hbody_spec z hz).2.1) hx1_I' hx1_cond,
     fun y hy => (Probability.PMF.mem_support_loopExit (by norm_num)
@@ -168,7 +173,7 @@ theorem execCodeDist_rejectionLoop {B : Basis} {r w T_trial : ℕ} {α : Type*}
   ring
 
 private example : ∃ μ : PMF (Data 2),
-    ExecCodeDist (B := .standard) 2 (rejectionLoopCode 0 1 (.rand 0 1))
+    ExecCodeDistBounded (B := .exact) 2 0 (rejectionLoopCode 0 1 (.rand 0 1))
       ⟨fun _ => 0, fun _ => 0⟩ μ 10 ∧
     μ.map (fun y => (⟨y.regs 0 % 2, Nat.mod_lt _ (by decide)⟩ : Fin 2)) =
       Probability.PMF.uniformOfFinset ({1} : Finset (Fin 2)) (Finset.singleton_nonempty 1) := by
@@ -182,14 +187,19 @@ private example : ∃ μ : PMF (Data 2),
       Fin.reduceEq, ↓reduceIte, Probability.PMF.uniformOfFintype_apply, Fintype.card_fin,
       Nat.cast_ofNat, zero_add]
     norm_num
-  obtain ⟨μ, hex, hmap, _⟩ := execCodeDist_rejectionLoop (w := 2) (T_trial := 1)
+  obtain ⟨μ, hex, hmap, _⟩ := execCodeDistBounded_rejectionLoop (w := 2) (L := 0) (T_trial := 1)
     (flagReg := (0 : Fin 2)) (oneReg := (1 : Fin 2)) (by decide) (by decide)
-    (trialCode := (.rand (B := .standard) 0 1)) (I := fun _ => True) (Q := fun _ => True)
+    (trialCode := (.rand (B := .exact) 0 1)) (I := fun _ => True) (Q := fun _ => True)
     (obs := obs) (Finset.singleton_nonempty (1 : Fin 2)) (fun z hz _ _ hz1 => by
       have hfit : Fits 2 (z.regs 1) := by
         rw [hz1]
         decide
-      refine ⟨_, by simpa only [Nat.cast_one] using ExecCodeDist.rand (dst := 0) (src := 1) hfit,
+      refine ⟨(ProbComp.unifFin (z.regs 1)).eval.map fun k => z.set 0 k.val,
+        (ExecCodeDistBounded.of_execRandBounded
+          (ExecRandBounded.rand (B := .exact) (L := 0) (dst := 0) (src := 1) hfit)).congr_dist
+          (by simp only [bind_pure_comp, ProbComp.eval_map, PMF.map_comp, Function.comp_def])
+          (le_of_eq (by
+            simp only [ProbComp.expect_bind, ProbComp.expect_pure, ProbComp.expect_const])),
         ?_, fun y hy => ?_⟩
       · rw [ProbComp.eval_unifFin, PMF.map_comp]
         have heq2 : z.regs 1 + 1 = 2 := by omega

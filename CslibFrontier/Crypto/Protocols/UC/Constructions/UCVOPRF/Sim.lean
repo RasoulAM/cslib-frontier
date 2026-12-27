@@ -252,11 +252,11 @@ noncomputable def voprfSimHandleRO (F : DecodablePrimeOrderGroupFamily) (outBits
 
 /-- Simulate one `voprfHybrid` network query against `fvoprf`.
 For honest server (`0 ∉ C`), `publishPK` registers `simKey • g` via `fvoprf.registerKey` and
-`deliverToServer` evaluates `b = simKey • a` with a real Chaum–Pedersen DLEQ proof against
-`hChalCache` (no discrete-log inversion and no `H_chal` programming). For corrupted server
-(`0 ∈ C`), `registerPK` registers a valid non-identity `pk` via `fvoprf.registerKey` and
-`deliverToClient` verifies the DLEQ proof against `hChalCache` and forwards `fvoprf.deliver` when
-`r_sim⁻¹ • b = pk`. -/
+`deliverToServer` evaluates `b = simKey • a` with a real Chaum–Pedersen DLEQ proof (using a nonzero
+nonce in `(ZMod (F.order c.desc))ˣ`) against `hChalCache` (no discrete-log inversion and no
+`H_chal` programming). For corrupted server (`0 ∈ C`), `registerPK` registers a valid non-identity
+`pk` via `fvoprf.registerKey` and `deliverToClient` verifies the DLEQ proof against `hChalCache`
+and forwards `fvoprf.deliver` when `r_sim⁻¹ • b = pk`. -/
 @[expose] noncomputable def voprfSimHandleNet (F : DecodablePrimeOrderGroupFamily)
     (C : Finset (Fin 2)) (st : VOPRFStatus F.Desc (List Bool)) (netQ : VOPRFNetQ)
     (c : VOPRFSimCore F) : VSimProg F (VOPRFNetR F.Desc × VOPRFSimCore F) :=
@@ -282,11 +282,11 @@ For honest server (`0 ∉ C`), `publishPK` registers `simKey • g` via `fvoprf.
       if allowVDeliverToServer F C c.desc c.serverUsed st.allowed c.simResp
           (c.simBlinded.map Prod.snd) a then do
         let b := F.smul (c.desc, c.simKey, a)
-        let r ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order c.desc)))
-        let tr := dleqCommitTranscript F c.desc pk a b r
+        let r ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order c.desc))ˣ)
+        let tr := dleqCommitTranscript F c.desc pk a b (r : ZMod (F.order c.desc))
         let (ch, c₁) ← voprfSimEnsureHChal F tr c
-        let sResp := dleqRespond F c.desc r (ch : ZMod (F.order c.desc))
-          (c.simKey : ZMod (F.order c.desc))
+        let sResp := dleqRespond F c.desc (r : ZMod (F.order c.desc))
+          (ch : ZMod (F.order c.desc)) (c.simKey : ZMod (F.order c.desc))
         return (.ack, { c₁ with
           simResp := some { evalElem := b, proof := { chal := ch, resp := sResp } }
           serverUsed := c₁.serverUsed + 1 })
@@ -601,7 +601,7 @@ private theorem voprfSimHandleNet_isQueryBounded (F : DecodablePrimeOrderGroupFa
           (c.simBlinded.map Prod.snd) a = true
       · simp only [ha, ↓reduceIte]
         exact ((Machine.isQueryBounded_sample
-            (ProbComp.isQueryBounded_uniform (ZMod (F.order c.desc)))).bind fun r =>
+            (ProbComp.isQueryBounded_uniform (ZMod (F.order c.desc))ˣ)).bind fun r =>
           (voprfSimEnsureHChal_isQueryBounded F _ c).bind_pure).mono (by omega)
       · simp only [ha]; exact .pure _ 2
   | deliverToClient resp =>

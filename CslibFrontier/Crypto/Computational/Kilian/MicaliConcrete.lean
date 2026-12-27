@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.Kilian.MicaliSoundness
 public import CslibFrontier.Crypto.Computational.Kilian.MicaliRaw
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Languages.Probabilistic.QueryCount.Sum
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Pointwise
@@ -259,31 +260,23 @@ distinct for every `σ : ℕ` even when `t + 1 > 2 ^ σ`. -/
 def fsGrindProver (t : ℕ) : ProbOracleComp (MicaliSpec Bool) (Bool × MicaliProof) :=
   fsGrindLoop (List.replicate t true) t
 
-private theorem isCostBounded_fsGrindLoop (fallback : List Bool) (k : ℕ) :
-    (fsGrindLoop fallback k).IsCostBounded micaliProbMTCost 0 ∧
-      (fsGrindLoop fallback k).IsCostBounded micaliProbFSCost k := by
-  induction k with
-  | zero => exact ⟨.pure _ 0, .pure _ 0⟩
-  | succ k ih =>
-    dsimp [fsGrindLoop]
-    refine ⟨?_, ?_⟩
-    · refine (ProbOracleComp.isCostBounded_query (spec := MicaliSpec Bool) micaliMTCost
-        (.inr (true, List.replicate k true))).bind (m := 0) fun ρs => ?_
-      split_ifs
-      · exact .pure _ 0
-      · exact ih.1
-    · rw [Nat.add_comm k 1]
-      refine (ProbOracleComp.isCostBounded_query (spec := MicaliSpec Bool) micaliFSCost
-        (.inr (true, List.replicate k true))).bind (m := k) fun ρs => ?_
-      split_ifs
-      · exact (OracleComp.IsCostBounded.pure _ 0).mono (Nat.zero_le _)
-      · exact ih.2
-
 /-- `fsGrindProver t` makes `0` Merkle queries and at most `t` Fiat-Shamir queries. -/
 theorem isCostBounded_fsGrindProver (t : ℕ) :
     (fsGrindProver t).IsCostBounded micaliProbMTCost 0 ∧
-      (fsGrindProver t).IsCostBounded micaliProbFSCost t :=
-  isCostBounded_fsGrindLoop (List.replicate t true) t
+      (fsGrindProver t).IsCostBounded micaliProbFSCost t := by
+  have h : ∀ k, ProbOracleComp.IsQueryBoundedBy Sum.isRight (fun b => if b then k else 0)
+      (fsGrindLoop (List.replicate t true) k) := fun k => by
+    induction k with
+    | zero => simp [fsGrindLoop]
+    | succ k ih =>
+      simp only [fsGrindLoop, ProbOracleComp.isQueryBoundedBy_query_bind_iff, Sum.isRight_inr,
+        ↓reduceIte, Nat.zero_lt_succ, true_and, Nat.add_sub_cancel]
+      intro _
+      split_ifs
+      · simp
+      · exact ih.mono fun b => by cases b <;> simp
+  exact ⟨(h t false).of_le fun | .inl _ | .inr (.inl _) | .inr (.inr _) => le_rfl,
+    (h t true).of_le fun | .inl _ | .inr (.inl _) | .inr (.inr _) => le_rfl⟩
 
 /-- Any family running `fsGrindProver t` with `t ≤ r.fsProver` satisfies `WithinMicali` for
 `grindVerifier` (since `grindVerifier` makes `0` Merkle queries). -/

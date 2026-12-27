@@ -15,7 +15,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.GameHop.ROReprogram
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Algebra.Field.ZMod -- shake: keep
 
 /-!
@@ -392,9 +392,8 @@ private theorem rsOpprf_cleanHybrid_drop_unmFin_hop
                     (RandomOracle.ofList (patch ++ up ++ okv))).map Prod.fst)
       ((nS : ℝ≥0∞) / Fintype.card F + (qD : ℝ≥0∞) / Fintype.card F) := by
   intro dist
-  rw [PMF.bind_comm (PMF.uniformOfFintype F)]
+  rhl_swap left delta after hValS_unm
   refine CloseTo.bind_right _ fun hValR _ => ?_
-  rw [PMF.bind_comm (PMF.uniformOfFintype F)]
   let P_base := (baseOkvs.detEncode seedBase rIn hValR).getD 0
   let bad1 : Set (RsOpprfUnmS sIn rIn → F) :=
     {hValS_unm | ∃ i : RsOpprfUnmS sIn rIn,
@@ -452,37 +451,9 @@ private theorem rsOpprf_cleanHybrid_drop_unmPrg_okvsVal_hop
               (RandomOracle.ofList patch)).map Prod.fst)
       (((if C ≤ 1 then 0 else qD * nS : ℕ) : ℝ≥0∞) / Fintype.card F) := by
   intro dist
-  have hswapL :
-      ((PMF.uniformOfFintype (Fin nR → F)).bind fun hValR =>
-        (PMF.uniformOfFintype (RsOpprfUnmS sIn rIn → F)).bind fun hValS_unm =>
-          (PMF.uniformOfFintype (Fin nR → F)).bind fun oprfR =>
-            (PMF.uniformOfFintype (RsOpprfUnmS sIn rIn → F)).bind fun oprfS_unm =>
-              (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun T =>
-                (PMF.uniformOfFintype (Fin nR → Fin C → F)).bind fun fresh =>
-                  let outR := rsOpprfIdealOut sIn rIn fresh
-                  let patch := rsOpprfReceiverPatch C baseOkvs progOkvs rIn outR v seedBase
-                    seedProg T oprfR
-                  let up := rsOpprfUnmPrgList C progOkvs sIn rIn seedProg oprfS_unm T
-                  let okv := rsOpprfOkvsValList sIn rIn hValR hValS_unm
-                  (ProbOracleComp.runWith (RandomOracle.answer dist)
-                    (D (⟨rIn, (u, v), seedBase, seedProg, some T⟩, (PUnit.unit, outR)))
-                    (RandomOracle.ofList (patch ++ up ++ okv))).map Prod.fst) =
-      ((PMF.uniformOfFintype (Fin nR → F)).bind fun oprfR =>
-        (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun T =>
-          (PMF.uniformOfFintype (Fin nR → Fin C → F)).bind fun fresh =>
-            (PMF.uniformOfFintype (Fin nR → F)).bind fun hValR =>
-              (PMF.uniformOfFintype (RsOpprfUnmS sIn rIn → F)).bind fun hValS_unm =>
-                (PMF.uniformOfFintype (RsOpprfUnmS sIn rIn → F)).bind fun oprfS_unm =>
-                  let outR := rsOpprfIdealOut sIn rIn fresh
-                  let patch := rsOpprfReceiverPatch C baseOkvs progOkvs rIn outR v seedBase
-                    seedProg T oprfR
-                  let up := rsOpprfUnmPrgList C progOkvs sIn rIn seedProg oprfS_unm T
-                  let okv := rsOpprfOkvsValList sIn rIn hValR hValS_unm
-                  (ProbOracleComp.runWith (RandomOracle.answer dist)
-                    (D (⟨rIn, (u, v), seedBase, seedProg, some T⟩, (PUnit.unit, outR)))
-                    (RandomOracle.ofList (patch ++ up ++ okv))).map Prod.fst) := by
-    pmf_swap
-  rw [hswapL]
+  rhl_swap left fresh to_front
+  rhl_swap left T to_front
+  rhl_swap left oprfR to_front
   peel_binds oprfR T fresh
   let outR := rsOpprfIdealOut sIn rIn fresh
   let patch := rsOpprfReceiverPatch C baseOkvs progOkvs rIn outR v seedBase seedProg T oprfR
@@ -605,27 +576,6 @@ theorem rsOpprf_ideal_sender_privacy_prom_bound
     simp only [Game.runOracleDistinguisher, runAns, PMF.bind_map, Function.comp_def]
     refine congrArg (PMF.bind _) (funext fun r =>
       RandomOracle.runWith_memoize_map_fst_eq_answer dist (D r.1) r.2)
-  have hsim_eq : Game.runOracleDistinguisher (Cslib.memoize dist)
-      (MPC.twoPartyIdealPROM (rsOpprfFunctionality C nS nR) 1
-        (rsOpprfSimReceiver C baseOkvs progOkvs baseSeedComp progSeedComp) sIn rIn) D =
-      (PMF.uniformOfFintype (Fin mBase → F)).bind fun u =>
-        (PMF.uniformOfFintype (Fin mBase → F)).bind fun v =>
-          baseOkvs.seedDist.bind fun seedBase =>
-            progOkvs.seedDist.bind fun seedProg =>
-              (PMF.uniformOfFintype (Fin nR → F)).bind fun oprfR =>
-                (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun T =>
-                  (PMF.uniformOfFintype (Fin nR → Fin C → F)).bind fun fresh =>
-                    let outR := rsOpprfIdealOut sIn rIn fresh
-                    let patch := rsOpprfReceiverPatch C baseOkvs progOkvs rIn outR v seedBase
-                      seedProg T oprfR
-                    (ProbOracleComp.runWith (RandomOracle.answer dist)
-                      (D (⟨rIn, (u, v), seedBase, seedProg, some T⟩, (PUnit.unit, outR)))
-                      (RandomOracle.ofList patch)).map Prod.fst := by
-    simp only [Game.runOracleDistinguisher, MPC.twoPartyIdealPROM, rsOpprfFunctionality,
-      rsOpprfSimReceiver, MPC.twoPartyTuple_one, Fin.isValue, ProbComp.eval_uniform,
-      ProbOracleComp.runWith_sample, hbaseSeed, hprogSeed, pmf_norm, List.nil_append]
-    simp_rw [RandomOracle.runWith_memoize_map_fst_eq_answer dist]
-    pmf_swap
   have h1 : CloseTo (runAns ((rsOpprfRealReceiver C baseOkvs progOkvs sIn rIn).map
       fun r => (r.1, RandomOracle.ofList r.2)))
       (runAns (rsOpprfCleanHybrid baseOkvs progOkvs sIn rIn))
@@ -637,20 +587,19 @@ theorem rsOpprf_ideal_sender_privacy_prom_bound
         (MPC.twoPartyIdealPROM (rsOpprfFunctionality C nS nR) 1
           (rsOpprfSimReceiver C baseOkvs progOkvs baseSeedComp progSeedComp) sIn rIn) D)
       (((nS + qD + if C ≤ 1 then 0 else qD * nS : ℕ) : ℝ≥0∞) / Fintype.card F) := by
-    rw [hsim_eq]
-    have hcl : runAns (rsOpprfCleanHybrid baseOkvs progOkvs sIn rIn) =
-        (PMF.uniformOfFintype (Fin mBase → F)).bind fun u =>
-          (PMF.uniformOfFintype (Fin mBase → F)).bind fun v =>
-            (PMF.uniformOfFintype F).bind fun delta =>
-              (rsOpprfCleanHybridOfVole baseOkvs progOkvs sIn rIn u v delta).bind fun r =>
-                (ProbOracleComp.runWith (RandomOracle.answer dist) (D r.1) r.2).map Prod.fst := by
-      simp only [runAns, rsOpprfCleanHybrid, rsOpprfCleanHybridFixed, rsOpprfCleanHybridOfVole,
-        pmf_norm]
-      pmf_swap
-    rw [hcl]
+    simp only [runAns, rsOpprfCleanHybrid, rsOpprfCleanHybridFixed, Game.runOracleDistinguisher,
+      MPC.twoPartyIdealPROM, rsOpprfFunctionality, MPC.twoPartyTuple_one, Fin.isValue,
+      ProbComp.eval_uniform, rhl_inline]
+    simp only [rsOpprfSimReceiver, ProbOracleComp.runWith_sample, PMF.bind_map]
+    simp only [ProbComp.eval_uniform, hbaseSeed, hprogSeed, List.nil_append, rhl_inline]
+    simp_rw [RandomOracle.runWith_memoize_map_fst_eq_answer dist]
+    rhl_swap left seedProg after delta
+    rhl_swap left seedBase after delta
+    rhl_swap right fresh after T
+    rhl_swap right oprfR before T
     peel_binds u v
-    exact rsOpprf_cleanHybridOfVole_fixedUV_closeTo_sim baseOkvs progOkvs sIn rIn hsInj hrInj u v
-      D hD
+    simpa only [rsOpprfCleanHybridOfVole, PMF.bind_bind] using
+      rsOpprf_cleanHybridOfVole_fixedUV_closeTo_sim baseOkvs progOkvs sIn rIn hsInj hrInj u v D hD
   dsimp only
   rw [Game.oracleDistAdvantage, hreal_eq]
   exact (Game.advantage_le_min_one_toNNReal (h1.trans h2).symm).trans

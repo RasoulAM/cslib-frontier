@@ -103,18 +103,15 @@ theorem evalTruth {e₁ e₂ : Expr n} (h : Equiv Γ e₁ e₂) {r : Row n} (hr 
 /-! ### Congruence -/
 
 theorem unary (op : UnOp) {e e' : Expr n} (h : Equiv Γ e e') :
-    Equiv Γ (unary op e) (unary op e') := by
-  intro r hr
+    Equiv Γ (unary op e) (unary op e') := fun r hr => by
   simp only [eval_unary, Except.toOption_bind, h r hr]
 
 theorem binary (op : BinOp) {e₁ e₁' e₂ e₂' : Expr n} (h₁ : Equiv Γ e₁ e₁')
-    (h₂ : Equiv Γ e₂ e₂') : Equiv Γ (binary op e₁ e₂) (binary op e₁' e₂') := by
-  intro r hr
+    (h₂ : Equiv Γ e₂ e₂') : Equiv Γ (binary op e₁ e₂) (binary op e₁' e₂') := fun r hr => by
   simp only [eval_binary, Except.toOption_bind, h₁ r hr, h₂ r hr]
 
 theorem inList {e e' : Expr n} (h : Equiv Γ e e') (vs : List Datum) :
-    Equiv Γ (inList e vs) (inList e' vs) := by
-  intro r hr
+    Equiv Γ (inList e vs) (inList e' vs) := fun r hr => by
   simp only [eval_inList, Except.toOption_bind, h r hr]
 
 /-- A binary operator whose observations do not depend on the order of its operands is
@@ -122,14 +119,11 @@ commutative on expressions. It applies to `AND` and `OR` (`evalBinOp_and_comm`, 
 sides may raise different first errors, so `Equiv.of_eval_eq` cannot prove them. -/
 theorem binary_comm {op : BinOp}
     (hop : ∀ a b, (evalBinOp op a b).toOption = (evalBinOp op b a).toOption) (e₁ e₂ : Expr n) :
-    Equiv Γ (Expr.binary op e₁ e₂) (Expr.binary op e₂ e₁) := by
-  intro r _
-  simp only [eval_binary, Except.toOption_bind]
-  rcases e₁.eval r with _ | a <;> rcases e₂.eval r with _ | b <;> simp [hop]
+    Equiv Γ (Expr.binary op e₁ e₂) (Expr.binary op e₂ e₁) := fun r _ => by
+  rcases h₁ : e₁.eval r <;> rcases h₂ : e₂.eval r <;> simp [eval_binary, h₁, h₂, hop]
 
 theorem caseWhen {c c' a a' b b' : Expr n} (hc : Equiv Γ c c') (ha : Equiv Γ a a')
-    (hb : Equiv Γ b b') : Equiv Γ (caseWhen c a b) (caseWhen c' a' b') := by
-  intro r hr
+    (hb : Equiv Γ b b') : Equiv Γ (caseWhen c a b) (caseWhen c' a' b') := fun r hr => by
   simp only [eval_caseWhen, Except.toOption_bind, apply_ite Except.toOption, hc r hr, ha r hr,
     hb r hr]
 
@@ -137,10 +131,8 @@ theorem caseWhen {c c' a a' b b' : Expr n} (hc : Equiv Γ c c') (ha : Equiv Γ a
 
 /-- Expressions equivalent over the reindexed context stay equivalent after renaming. -/
 theorem rename {Γ : Fin m → SqlType} {e₁ e₂ : Expr n} (ρ : Fin n → Fin m)
-    (h : Equiv (Γ ∘ ρ) e₁ e₂) : Equiv Γ (e₁.rename ρ) (e₂.rename ρ) := by
-  intro r hr
-  simp only [eval_rename]
-  exact h (r ∘ ρ) (hr.comp ρ)
+    (h : Equiv (Γ ∘ ρ) e₁ e₂) : Equiv Γ (e₁.rename ρ) (e₂.rename ρ) := fun r hr => by
+  simpa only [eval_rename] using h (r ∘ ρ) (hr.comp ρ)
 
 /-- Substituting equivalent expressions gives equivalent results. -/
 theorem subst_right {Δ : Fin m → SqlType} {σ σ' : Fin n → Expr m} (h : ∀ i, Equiv Δ (σ i) (σ' i))
@@ -152,11 +144,9 @@ expressions are `divSafe` and have the column types. Without this side condition
 expressions may fail where an equivalent expression does not evaluate them. -/
 theorem subst {Δ : Fin m → SqlType} {σ : Fin n → Expr m} (hσ : ∀ i, (σ i).typeOf Δ = some (Γ i))
     (hσs : ∀ i, (σ i).divSafe) {e₁ e₂ : Expr n} (h : Equiv Γ e₁ e₂) :
-    Equiv Δ (e₁.subst σ) (e₂.subst σ) := by
-  intro r hr
+    Equiv Δ (e₁.subst σ) (e₂.subst σ) := fun r hr => by
   choose d hd hdτ using fun i => exists_eval_eq_ok_of_divSafe hr (hσ i) (hσs i)
-  rw [eval_subst hd, eval_subst hd]
-  exact h d hdτ
+  simpa only [eval_subst hd] using h d hdτ
 
 /-! ### Laws
 
@@ -175,10 +165,8 @@ private theorem of_eval_bind_eq_self {e e' : Expr n} {τ : SqlType} (he : e.type
     {g : Datum → Except EvalError Datum} (hrw : ∀ r, e'.eval r = e.eval r >>= g)
     (hg : ∀ d, d.HasType τ → g d = .ok d) : Equiv Γ e' e :=
   of_eval_eq fun r hr => by
-    rw [hrw]
-    rcases h : e.eval r with err | d
-    · rfl
-    · exact hg d (hasType_of_eval_eq_ok hr he h)
+    rcases h : e.eval r with _ | d
+    exacts [by simp [hrw, h], by simpa [hrw, h] using hg d (hasType_of_eval_eq_ok hr he h)]
 
 /-- A rewrite whose left side evaluates the `divSafe` expression `e` and continues with `g`, where
 `g` returns `c` on datums of `e`'s type, and whose right side is `c`. -/
@@ -188,8 +176,7 @@ private theorem of_eval_bind_eq_const {e e' e'' : Expr n} {τ : SqlType}
     (hc : ∀ r, e''.eval r = .ok c) : Equiv Γ e' e'' :=
   of_eval_eq fun r hr => by
     obtain ⟨d, hd, hdτ⟩ := exists_eval_eq_ok_of_divSafe hr he hs
-    rw [hrw, hd, hc]
-    exact hg d hdτ
+    simpa only [hrw, hd, hc, Except.ok_bind] using hg d hdτ
 
 /-- `NOT (a op b)` is `a (negate op) b`; for instance `NOT (a < b)` is `a >= b`. -/
 theorem not_cmp (op : CmpOp) (a b : Expr n) :
@@ -212,103 +199,94 @@ theorem not_isNotNull (e : Expr n) :
 /-- `NOT (NOT p)` is `p` for a boolean `p`. -/
 theorem not_not {p : Expr n} (hp : p.typeOf Γ = some .bool) :
     Equiv Γ (Expr.unary .not (Expr.unary .not p)) p :=
-  of_eval_bind_eq_self hp (fun r => by simp only [eval_unary, bind_assoc]) fun _ hd =>
-    evalUnOp_not_not hd
+  of_eval_bind_eq_self hp (fun _ => by simp only [eval_unary, bind_assoc]) fun _ =>
+    evalUnOp_not_not
 
 /-- `-(-x)` is `x` for an integer `x`. -/
 theorem neg_neg {x : Expr n} (hx : x.typeOf Γ = some .int) :
     Equiv Γ (Expr.unary .neg (Expr.unary .neg x)) x :=
-  of_eval_bind_eq_self hx (fun r => by simp only [eval_unary, bind_assoc]) fun _ hd =>
-    evalUnOp_neg_neg hd
+  of_eval_bind_eq_self hx (fun _ => by simp only [eval_unary, bind_assoc]) fun _ =>
+    evalUnOp_neg_neg
 
 /-- `p AND TRUE` is `p` for a boolean `p`. -/
 theorem and_true {p : Expr n} (hp : p.typeOf Γ = some .bool) :
     Equiv Γ (Expr.binary .and p (lit (.bool true))) p :=
-  of_eval_bind_eq_self hp (fun _ => rfl) fun _ hd => evalBinOp_and_true hd
+  of_eval_bind_eq_self hp (fun _ => rfl) fun _ => evalBinOp_and_true
 
 /-- `TRUE AND p` is `p` for a boolean `p`. -/
 theorem true_and {p : Expr n} (hp : p.typeOf Γ = some .bool) :
     Equiv Γ (Expr.binary .and (lit (.bool true)) p) p :=
-  of_eval_bind_eq_self hp (fun _ => rfl) fun _ hd =>
-    (evalBinOp_and_comm _ _).trans (evalBinOp_and_true hd)
+  (binary_comm (fun a b => congrArg _ (evalBinOp_and_comm a b)) _ _).trans (and_true hp)
 
 /-- `p OR FALSE` is `p` for a boolean `p`. -/
 theorem or_false {p : Expr n} (hp : p.typeOf Γ = some .bool) :
     Equiv Γ (Expr.binary .or p (lit (.bool false))) p :=
-  of_eval_bind_eq_self hp (fun _ => rfl) fun _ hd => evalBinOp_or_false hd
+  of_eval_bind_eq_self hp (fun _ => rfl) fun _ => evalBinOp_or_false
 
 /-- `FALSE OR p` is `p` for a boolean `p`. -/
 theorem false_or {p : Expr n} (hp : p.typeOf Γ = some .bool) :
     Equiv Γ (Expr.binary .or (lit (.bool false)) p) p :=
-  of_eval_bind_eq_self hp (fun _ => rfl) fun _ hd =>
-    (evalBinOp_or_comm _ _).trans (evalBinOp_or_false hd)
+  (binary_comm (fun a b => congrArg _ (evalBinOp_or_comm a b)) _ _).trans (or_false hp)
 
 /-- `p AND FALSE` is `FALSE` for a safe predicate `p`. Safety is needed: `(1 / 0 = 1) AND FALSE`
 fails. -/
 theorem and_false {p : Expr n} (hp : p.IsSafePredicate Γ) :
     Equiv Γ (Expr.binary .and p (lit (.bool false))) (lit (.bool false)) :=
-  of_eval_bind_eq_const hp.1 hp.2 (fun _ => rfl) (fun _ hd => evalBinOp_and_false hd)
-    fun _ => rfl
+  of_eval_bind_eq_const hp.1 hp.2 (fun _ => rfl) (fun _ => evalBinOp_and_false) fun _ => rfl
 
 /-- `FALSE AND p` is `FALSE` for a safe predicate `p`. -/
 theorem false_and {p : Expr n} (hp : p.IsSafePredicate Γ) :
     Equiv Γ (Expr.binary .and (lit (.bool false)) p) (lit (.bool false)) :=
-  of_eval_bind_eq_const hp.1 hp.2 (fun _ => rfl)
-    (fun _ hd => (evalBinOp_and_comm _ _).trans (evalBinOp_and_false hd)) fun _ => rfl
+  (binary_comm (fun a b => congrArg _ (evalBinOp_and_comm a b)) _ _).trans (and_false hp)
 
 /-- `p OR TRUE` is `TRUE` for a safe predicate `p`. -/
 theorem or_true {p : Expr n} (hp : p.IsSafePredicate Γ) :
     Equiv Γ (Expr.binary .or p (lit (.bool true))) (lit (.bool true)) :=
-  of_eval_bind_eq_const hp.1 hp.2 (fun _ => rfl) (fun _ hd => evalBinOp_or_true hd)
-    fun _ => rfl
+  of_eval_bind_eq_const hp.1 hp.2 (fun _ => rfl) (fun _ => evalBinOp_or_true) fun _ => rfl
 
 /-- `TRUE OR p` is `TRUE` for a safe predicate `p`. -/
 theorem true_or {p : Expr n} (hp : p.IsSafePredicate Γ) :
     Equiv Γ (Expr.binary .or (lit (.bool true)) p) (lit (.bool true)) :=
-  of_eval_bind_eq_const hp.1 hp.2 (fun _ => rfl)
-    (fun _ hd => (evalBinOp_or_comm _ _).trans (evalBinOp_or_true hd)) fun _ => rfl
+  (binary_comm (fun a b => congrArg _ (evalBinOp_or_comm a b)) _ _).trans (or_true hp)
 
 /-- `x + 0` is `x` for an integer `x`. -/
 theorem add_zero {x : Expr n} (hx : x.typeOf Γ = some .int) :
     Equiv Γ (Expr.binary (.arith .add) x (lit (.int 0))) x :=
-  of_eval_bind_eq_self hx (fun _ => rfl) fun _ hd => evalBinOp_add_zero hd
+  of_eval_bind_eq_self hx (fun _ => rfl) fun _ => evalBinOp_add_zero
 
 /-- `0 + x` is `x` for an integer `x`. -/
 theorem zero_add {x : Expr n} (hx : x.typeOf Γ = some .int) :
     Equiv Γ (Expr.binary (.arith .add) (lit (.int 0)) x) x :=
-  of_eval_bind_eq_self hx (fun _ => rfl) fun _ hd =>
-    (evalBinOp_add_comm _ _).trans (evalBinOp_add_zero hd)
+  (binary_comm (fun a b => congrArg _ (evalBinOp_add_comm a b)) _ _).trans (add_zero hx)
 
 /-- `x - 0` is `x` for an integer `x`. -/
 theorem sub_zero {x : Expr n} (hx : x.typeOf Γ = some .int) :
     Equiv Γ (Expr.binary (.arith .sub) x (lit (.int 0))) x :=
-  of_eval_bind_eq_self hx (fun _ => rfl) fun _ hd => evalBinOp_sub_zero hd
+  of_eval_bind_eq_self hx (fun _ => rfl) fun _ => evalBinOp_sub_zero
 
 /-- `x * 1` is `x` for an integer `x`. -/
 theorem mul_one {x : Expr n} (hx : x.typeOf Γ = some .int) :
     Equiv Γ (Expr.binary (.arith .mul) x (lit (.int 1))) x :=
-  of_eval_bind_eq_self hx (fun _ => rfl) fun _ hd => evalBinOp_mul_one hd
+  of_eval_bind_eq_self hx (fun _ => rfl) fun _ => evalBinOp_mul_one
 
 /-- `1 * x` is `x` for an integer `x`. -/
 theorem one_mul {x : Expr n} (hx : x.typeOf Γ = some .int) :
     Equiv Γ (Expr.binary (.arith .mul) (lit (.int 1)) x) x :=
-  of_eval_bind_eq_self hx (fun _ => rfl) fun _ hd =>
-    (evalBinOp_mul_comm _ _).trans (evalBinOp_mul_one hd)
+  (binary_comm (fun a b => congrArg _ (evalBinOp_mul_comm a b)) _ _).trans (mul_one hx)
 
 /-- `e IN ()` is `FALSE` for a safe `e`, also when `e` is `NULL`. -/
 theorem inList_nil {e : Expr n} (he : e.IsSafe Γ) :
     Equiv Γ (Expr.inList e []) (lit (.bool false)) :=
-  have ⟨_, hτ⟩ := Option.isSome_iff_exists.mp he.1
+  let ⟨_, hτ⟩ := Option.isSome_iff_exists.mp he.1
   of_eval_bind_eq_const hτ he.2 (fun _ => rfl) (fun _ _ => rfl) fun _ => rfl
 
 /-- `e IN (v)` is `e = v`. -/
 theorem inList_singleton (e : Expr n) (v : Datum) (τ : SqlType) :
     Equiv Γ (Expr.inList e [v]) (Expr.binary (.cmp .eq) e (ofDatum τ v)) :=
   of_eval_eq fun r _ => by
-    simp only [eval_inList, eval_binary, eval_ofDatum, Datum.inList_singleton]
-    rcases e.eval r with _ | d
-    · rfl
-    · rcases CmpOp.eq.eval d v <;> rfl
+    rcases h : e.eval r with _ | d
+    · simp [eval_inList, eval_binary, h]
+    · rcases h' : CmpOp.eq.eval d v <;> simp [eval_inList, eval_binary, evalBinOp, h, h']
 
 /-- `CASE WHEN TRUE THEN a ELSE b END` is `a`. -/
 theorem caseWhen_true (a b : Expr n) : Equiv Γ (Expr.caseWhen (lit (.bool true)) a b) a :=

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ComponentRestriction
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Equality
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Reassembling component Euler equations
@@ -214,13 +215,7 @@ theorem exists_numericalGenusZero_agreeing_on_of_components {G : Graph} (r : Rot
       _ = d.vertex := (hv _ a).symm.trans (congrArg Dart.vertex hda)
   let s : RotationSystem G := ⟨f, fun d g => by
     constructor
-    · intro h
-      obtain ⟨n, hn⟩ := h.exists_nat_pow_eq
-      have hp (k : ℕ) : ((f ^ k) d).vertex = d.vertex := by
-        induction k with
-        | zero => rfl
-        | succ k ih => rw [pow_succ', Perm.mul_apply, hvf, ih]
-      exact (hp n).symm.trans (congrArg Dart.vertex hn)
+    · exact Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := Dart.vertex) hvf
     · intro h
       have hkg : key g = key d := congrArg G.induced.connectedComponentMk (Subtype.ext h.symm)
       obtain ⟨a, hda⟩ := (coord (key d)).surjective ⟨d, rfl⟩

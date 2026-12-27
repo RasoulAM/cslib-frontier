@@ -41,9 +41,8 @@ Section 5.5, Algorithm 4, `arXiv:2310.20536v1`):
 
 ## Main results
 
-* `realizesBounded_checkNodeSeed`, `realizes_checkNodeSeed`: parameter-free
-  `RealizesBounded .exact` and `Realizes .exact` (`work = 0`) certificates for
-  `checkNodeSeedGenProg`.
+* `realizesBounded_checkNodeSeed`: parameter-free `RealizesBounded .exact` (`work = 0`) certificate
+  for `checkNodeSeedGenProg`.
 * `checkNodeSeed_spec`: full functional, frame, safety, and `memoryCost` specification of
   `checkNodeSeedGenProg`.
 
@@ -955,12 +954,6 @@ theorem realizesBounded_checkNodeSeed : RealizesBounded .exact checkNodeSeedGenP
     zero_ne_one ((hv.hisInner.trans (ite_eq_right (not_lt.mpr hge))).symm.trans hin)
   rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind] at hs2_eq
   exact hs2_eq ▸ ⟨P, ℓ, totalBits, _, clmulBase, scratchBase, n_clmul, hv₂.toInnerCntValid hlt⟩
-
-/-- Parameter-free `Realizes .exact` (`work = 0`) certificate for `checkNodeSeedGenProg`. -/
-theorem realizes_checkNodeSeed : Realizes .exact checkNodeSeedGenProg
-    (WordEncoding.encode (α := NodeSeedCheckEnv)) (WordEncoding.encode (α := ℕ))
-    CheckNodeSeedPre (fun _ _ => 0) :=
-  realizesBounded_checkNodeSeed.toRealizes
 
 private theorem checkNodeSeed_good_inner {P : TreeSchedule} {m w streamBase rtOff n_clmul keysBase
     len : ℕ} (hsL : P.branchBits (m + 1) ≤ P.idBits (m + 1)) {m₂ : ℕ → ℕ}

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Automata.Omega.ParityGameDeterminacy
 public import Mathlib.Order.Filter.AtTopBot.Basic
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
@@ -1048,29 +1049,24 @@ private def rabinTree (k : ℕ) : InfTree Bool :=
 
 private theorem rabinTree_mem_finTrue (k : ℕ) : rabinTree k ∈ finTrueTreeLang := by
   intro π
+  by_contra hno
+  simp only [Filter.eventually_atTop, not_exists, not_forall, Bool.not_eq_false] at hno
   let c (m : ℕ) := (branchPrefix π m).count false
-  have hc_succ (m : ℕ) : c (m + 1) = c m + if π m = false then 1 else 0 := by
+  have hc (m : ℕ) : c (m + 1) = c m + if π m = false then 1 else 0 := by
     cases h : π m <;> simp [c, h]
-  have hc_mono : Monotone c :=
-    monotone_nat_of_le_succ fun m => (hc_succ m).symm ▸ Nat.le_add_right _ _
-  by_cases hgt : ∃ N, k < c N
-  · obtain ⟨N, hN⟩ := hgt
-    exact Filter.eventually_atTop.mpr ⟨N, fun m hm =>
-      decide_eq_false fun h => Nat.not_le_of_gt (lt_of_lt_of_le hN (hc_mono hm)) h.2⟩
-  · push Not at hgt
-    classical
-    have hex : ∃ d, ∃ m, k - c m = d := ⟨k - c 0, 0, rfl⟩
-    obtain ⟨M, hM⟩ := Nat.find_spec hex
-    refine Filter.eventually_atTop.mpr ⟨M + 1, fun m hm => ?_⟩
-    obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (n := m) (by omega)
-    cases h : π m with
-    | true => simp [rabinTree, h]
-    | false =>
-      have := hc_mono (show M ≤ m by omega)
-      have := hgt (m + 1)
-      have hcs := hc_succ m
-      simp only [h, ↓reduceIte] at hcs
-      exact (Nat.find_min hex (show k - c (m + 1) < Nat.find hex by omega) ⟨m + 1, rfl⟩).elim
+  obtain ⟨_, _, ⟨⟩⟩ := ωSequence.leadsTo_measure (xs := ⟨fun m => k - c m⟩) id
+    (p := Set.univ) (q := ∅) (fun d => ωSequence.leadsTo_of_step_of_exit
+      (fun m ⟨⟨_, (hm : k - c m = d)⟩, _⟩ => (Nat.eq_or_lt_of_le (hm ▸ Nat.sub_le_sub_left
+        ((hc m).symm ▸ Nat.le_add_right _ _) k)).imp (⟨trivial, ·⟩) (fun h => .inr ⟨trivial, h⟩))
+      fun M hall => by
+        obtain ⟨_ | m, hm, ht⟩ := hno (M + 1)
+        · omega
+        · obtain ⟨hπ, hle⟩ := show π m = false ∧ c (m + 1) ≤ k by
+            simpa only [rabinTree, branchPrefix_succ, List.getLast?_concat, Option.some.injEq,
+              decide_eq_true_eq, c] using ht
+          have hcm : k - c m = d := (hall m (by omega)).1.2
+          have hcs : c (m + 1) = c m + 1 := by simpa [hπ] using hc m
+          exact ⟨m, by omega, .inr ⟨trivial, show k - c (m + 1) < d by omega⟩⟩) 0 trivial
 
 private def pumpPos (p w : List Bool) (u : List Bool) : List Bool :=
   u.foldl (fun acc b => if acc ++ [b] = p ++ w then p else acc ++ [b]) []

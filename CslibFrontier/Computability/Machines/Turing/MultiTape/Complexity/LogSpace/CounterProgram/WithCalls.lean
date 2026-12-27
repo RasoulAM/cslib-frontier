@@ -40,6 +40,8 @@ does not have has value `0`.
 * `Turing.CounterProgram.WithCalls.Prim`: primitives, and `Prim.InSpace`, their space on the words
   of an encoding.
 * `Turing.CounterProgram.WithCalls`: a list of procedure bodies and a list of primitives.
+* `Turing.CounterProgram.WithCalls.PrimComputes`: a primitive computes a function of its first two
+  arguments.
 * `Turing.CounterProgram.WithCalls.Runs`: the runs of a statement within widths and a budget.
 * `Turing.CounterProgram.WithCalls.Returns`: the value of a procedure on arguments.
 
@@ -220,6 +222,10 @@ returns its first argument. -/
 
 /-- Primitive `k`; it has value `0` if there is no such primitive. -/
 @[expose] def prim (P : WithCalls) (k : ℕ) : Prim := P.prims.getD k .zero
+
+/-- Primitive `q` of the program `P` computes `f` of its first two arguments. -/
+abbrev PrimComputes (P : WithCalls) (q : ℕ) (f : ℕ → ℕ → ℕ) : Prop :=
+  ∀ z, (P.prim q).f z = f (z.1.getD 0 0) (z.1.getD 1 0)
 
 /-- The encoded length of registers. -/
 @[expose] def width (r : List ℕ) : ℕ := (encList encNat r).length

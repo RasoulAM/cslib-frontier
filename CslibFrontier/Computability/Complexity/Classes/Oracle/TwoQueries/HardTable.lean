@@ -30,7 +30,8 @@ Buhrman and Fortnow, and the Section 6 assembly step
 
 ## Main definitions
 
-* `Cslib.Complexity.TwoQueries.HardTable`: no circuit of a given size has a given truth table.
+* `Cslib.Complexity.TwoQueries.HardTable`: a `2 ^ ℓ`-bit string that is not the truth table of
+  any circuit of a given size.
 * `Cslib.Complexity.TwoQueries.HardTablePRG`: **Theorem 3** of [Fortnow2026], at `δ = 1 / e`.
 
 ## Main results
@@ -51,12 +52,13 @@ namespace Cslib.Complexity.TwoQueries
 open Cslib.Circuits Cslib.Circuits.Boolean Cslib.MCSP Turing.MultiTapeTM
 open Turing.MultiTapeTM.ComputableInPolyTime Finset
 
-/-- **A hard truth table.** The bit string `z` is not the truth table, in the order of
-`Cslib.MCSP.truthTable`, of any function on `ℓ` inputs with a circuit of size at most `t`: the
-circuit complexity `CC (z)` of [Fortnow2026, Section 2] exceeds `t`. -/
+/-- **A hard truth table.** The bit string `z` has length `2 ^ ℓ` and is not the truth table, in
+the order of `Cslib.MCSP.truthTable`, of any function on `ℓ` inputs with a circuit of size at most
+`t`: the circuit complexity `CC (z)` of [Fortnow2026, Section 2] exceeds `t`. -/
 def HardTable (ℓ t : ℕ) (z : Str) : Prop :=
-  ∀ f : BooleanFunction ℓ, complexity interpretation (single f) ≤ t →
-    List.ofFn (truthTable ℓ f) ≠ z
+  z.length = 2 ^ ℓ ∧
+    ∀ f : BooleanFunction ℓ, complexity interpretation (single f) ≤ t →
+      List.ofFn (truthTable ℓ f) ≠ z
 
 /-- **Theorem 3** of [Fortnow2026] (after Impagliazzo and Wigderson, Kabanets and van
 Melkebeek, and Umans), for `δ = 1 / e`: there are a positive integer `a`, a natural number `b` and
@@ -107,5 +109,36 @@ theorem exists_seed_of_fooling {k m : ℕ} (hk : 8 ≤ 2 ^ k) {G : Str → Str}
   have h1 : (1 : ℝ) / 2 ^ k ≤ 1 / 8 := one_div_le_one_div_of_le (by norm_num) h8
   rw [Nat.cast_zero, zero_div, zero_sub, abs_neg, abs_of_nonneg (by positivity)] at hfool
   linarith
+
+section UnitWitnesses
+
+-- Positive witness: `[true, false]` has length `2 ^ 1` and is not the truth table of any `0`-gate
+-- circuit on `1` input (every `0`-gate circuit computes a coordinate projection `x i`, whose truth
+-- table on `1` input is `[false, true]`).
+private example : HardTable 1 0 [true, false] := by
+  refine ⟨rfl, fun f hf htab => ?_⟩
+  have hproj : ∃ i : Fin 1, f = fun x => x i := by
+    by_contra hnone
+    push Not at hnone
+    have h1 : 1 ≤ complexity interpretation (single f) := one_le_complexity_single hnone
+    omega
+  obtain ⟨i, rfl⟩ := hproj
+  obtain rfl : i = 0 := Subsingleton.elim i 0
+  have htab' : List.ofFn (truthTable 1 fun x : BitString 1 => x 0) = [false, true] := by decide
+  rw [htab'] at htab
+  exact absurd htab (by decide)
+
+-- Negative same-length witness: `[false, true]` has length `2 ^ 1` and is realized by the `0`-gate
+-- identity projection `fun x : BitString 1 => x 0`.
+private example : ¬ HardTable 1 0 [false, true] := by
+  intro h
+  exact h.2 (fun x => x 0) (by simp) (by decide)
+
+-- Negative wrong-length boundary witnesses: strings whose length is not `2 ^ ℓ` fail `HardTable`
+-- regardless of threshold `t`.
+private example (ℓ t : ℕ) : ¬ HardTable 2 100 [false, false] ∧ ¬ HardTable ℓ t [] :=
+  ⟨fun h => absurd h.1 (by decide), fun h => Nat.ne_of_gt (Nat.two_pow_pos ℓ) h.1.symm⟩
+
+end UnitWitnesses
 
 end Cslib.Complexity.TwoQueries

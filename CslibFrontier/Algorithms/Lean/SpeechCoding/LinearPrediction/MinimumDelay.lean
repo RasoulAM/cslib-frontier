@@ -199,4 +199,23 @@ theorem HasAutocorrelation.aeval_levinson_ne_zero (h : HasAutocorrelation x r) {
 
 end Stationary
 
+/-- The polynomial of Problem 4.13 has the reflection coefficients `1 / 2`, `0` and `1 / 2`, so it
+is a minimum delay filter. -/
+private example {w : ℂ} (hw : ‖w‖ ≤ 1) :
+    aeval w (1 + C (1 / 2) * X + C (1 / 4) * X ^ 2 + C (1 / 2) * X ^ 3 : ℝ[X]) ≠ 0 := by
+  let κ (i : ℕ) : ℝ := if i = 1 then 0 else 1 / 2
+  have h : (1 + C (1 / 2) * X + C (1 / 4) * X ^ 2 + C (1 / 2) * X ^ 3 : ℝ[X]) = stepUp κ 3 := by
+    have h1 : stepUp κ 1 = 1 + C (1 / 2) * X := by simp [stepUp, stepUpOnce, κ]
+    have h2 : stepUp κ 2 = 1 + C (1 / 2) * X := by rw [stepUp, h1]; simp [stepUpOnce, κ]
+    rw [stepUp, h2]
+    ext k
+    simp only [stepUpOnce, κ, coeff_add, coeff_C_mul, coeff_reflect, coeff_one, coeff_X,
+      coeff_X_pow]
+    rcases le_or_gt k 3 with hk | hk
+    · interval_cases k <;> norm_num [revAt_le]
+    · rw [revAt_eq_self_of_lt (by omega)]
+      simp [show k ≠ 0 by omega, show k ≠ 1 by omega, show k ≠ 2 by omega, show k ≠ 3 by omega]
+  rw [h]
+  exact aeval_stepUp_ne_zero (fun i _ => by dsimp only [κ]; split_ifs <;> norm_num [abs_of_pos]) hw
+
 end Cslib.LinearPrediction

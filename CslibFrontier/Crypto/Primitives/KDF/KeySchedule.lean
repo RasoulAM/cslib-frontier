@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Primitives.Hash.HMAC
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Crypto.Protocols.OPRF.RFC9497.WireFormat
 import CslibFrontier.Crypto.Game.UniformGuess
+import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
@@ -121,7 +122,7 @@ namespace Cslib.Crypto.KDF
 
 open Probability
 open Protocols.OPRF.RFC9497
-open scoped NNReal
+open scoped NNReal Cslib.Crypto.Format
 
 /-! ## 1. Extract-and-Expand KDF Interface and Fixed-Byte HMAC-SHA256 Adapter -/
 
@@ -252,46 +253,23 @@ instance (tag : DomainTag) : Decidable tag.Valid :=
   else
     none
 
-private theorem encodeDomainTag_eq_some_iff {tag : DomainTag} {bs : List Byte} :
-    encodeDomainTag tag = some bs ↔
-      ∃ p s l c,
-        Wire.lenPrefixed tag.protocol = some p ∧
-        i2osp 4 tag.stage = some s ∧
-        Wire.lenPrefixed tag.label = some l ∧
-        Wire.lenPrefixed tag.context = some c ∧
-        bs = p ++ s ++ l ++ c := by
-  unfold encodeDomainTag
-  simp only [Bind.bind, Pure.pure, Option.bind_eq_some_iff, Option.some.injEq]
-  exact ⟨fun ⟨p, hp, s, hs, l, hl, c, hc, h⟩ => ⟨p, s, l, c, hp, hs, hl, hc, h.symm⟩,
-    fun ⟨p, s, l, c, hp, hs, hl, hc, h⟩ => ⟨p, hp, s, hs, l, hl, c, hc, h.symm⟩⟩
-
 /-- `encodeDomainTag` succeeds if and only if `tag.Valid`. -/
 @[simp, scoped grind =] theorem encodeDomainTag_isSome_iff (tag : DomainTag) :
     (encodeDomainTag tag).isSome ↔ tag.Valid := by
-  rw [Option.isSome_iff_exists]
-  constructor
-  · rintro ⟨bs, hbs⟩
-    obtain ⟨p, s, l, c, hp, hs, hl, hc, _⟩ := encodeDomainTag_eq_some_iff.mp hbs
-    exact ⟨Wire.lenPrefixed_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨p, hp⟩),
-      i2osp_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨s, hs⟩),
-      Wire.lenPrefixed_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨l, hl⟩),
-      Wire.lenPrefixed_isSome_iff.mp (Option.isSome_iff_exists.mpr ⟨c, hc⟩)⟩
-  · intro h
-    obtain ⟨p, hp⟩ :=
-      Option.isSome_iff_exists.mp (Wire.lenPrefixed_isSome_iff.mpr h.protocol_lt)
-    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp (i2osp_isSome_iff.mpr h.stage_lt)
-    obtain ⟨l, hl⟩ :=
-      Option.isSome_iff_exists.mp (Wire.lenPrefixed_isSome_iff.mpr h.label_lt)
-    obtain ⟨c, hc⟩ :=
-      Option.isSome_iff_exists.mp (Wire.lenPrefixed_isSome_iff.mpr h.context_lt)
-    exact ⟨p ++ s ++ l ++ c, encodeDomainTag_eq_some_iff.mpr ⟨p, s, l, c, hp, hs, hl, hc, rfl⟩⟩
+  simp only [encodeDomainTag, Wire.lenPrefixed, Option.isSome_iff_exists, Option.bind_eq_bind,
+    Option.pure_def, Option.bind_eq_some_iff, Option.map_eq_some_iff, i2osp_eq_some_iff,
+    Option.some.injEq, and_assoc, exists_and_left, exists_eq_left, exists_eq_left', exists_eq',
+    and_true]
+  exact ⟨fun ⟨hp, hs, hl, hc⟩ => ⟨hp, hs, hl, hc⟩, fun ⟨hp, hs, hl, hc⟩ => ⟨hp, hs, hl, hc⟩⟩
 
 /-- Length of a successful `encodeDomainTag` output equals `tag.encodedLength`. -/
 theorem encodeDomainTag_length {tag : DomainTag} {bs : List Byte}
     (h : encodeDomainTag tag = some bs) : bs.length = tag.encodedLength := by
-  obtain ⟨p, s, l, c, hp, hs, hl, hc, rfl⟩ := encodeDomainTag_eq_some_iff.mp h
-  simp only [List.length_append, Wire.lenPrefixed_length hp, i2osp_length hs,
-    Wire.lenPrefixed_length hl, Wire.lenPrefixed_length hc, DomainTag.encodedLength_eq]
+  simp only [encodeDomainTag, Wire.lenPrefixed, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, Option.map_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq,
+    and_assoc, exists_and_left, exists_eq_left, exists_eq_left'] at h
+  rcases h with ⟨_, _, _, _, rfl⟩
+  simp only [List.length_append, FixedBytes.length_toList, DomainTag.encodedLength_eq]
   omega
 
 /-- Prefix-freeness of `encodeDomainTag`: matching prefixes determine both the `DomainTag` and the
@@ -299,17 +277,18 @@ remaining suffix. -/
 theorem encodeDomainTag_append_inj {t₁ t₂ : DomainTag} {b₁ b₂ r₁ r₂ : List Byte}
     (h₁ : encodeDomainTag t₁ = some b₁) (h₂ : encodeDomainTag t₂ = some b₂)
     (heq : b₁ ++ r₁ = b₂ ++ r₂) : t₁ = t₂ ∧ r₁ = r₂ := by
-  obtain ⟨p₁, s₁, l₁, c₁, hp₁, hs₁, hl₁, hc₁, rfl⟩ := encodeDomainTag_eq_some_iff.mp h₁
-  obtain ⟨p₂, s₂, l₂, c₂, hp₂, hs₂, hl₂, hc₂, rfl⟩ := encodeDomainTag_eq_some_iff.mp h₂
-  simp only [List.append_assoc] at heq
-  obtain ⟨hprot, heq₁⟩ := Wire.lenPrefixed_append_inj hp₁ hp₂ heq
-  obtain ⟨hstage, heq₂⟩ := i2osp_append_inj hs₁ hs₂ heq₁
-  obtain ⟨hlabel, heq₃⟩ := Wire.lenPrefixed_append_inj hl₁ hl₂ heq₂
-  obtain ⟨hctx, hr⟩ := Wire.lenPrefixed_append_inj hc₁ hc₂ heq₃
-  cases t₁
-  cases t₂
-  simp only [DomainTag.mk.injEq] at *
-  exact ⟨⟨hprot, hstage, hlabel, hctx⟩, hr⟩
+  rcases t₁ with ⟨p₁, s₁, l₁, c₁⟩
+  rcases t₂ with ⟨p₂, s₂, l₂, c₂⟩
+  simp only [encodeDomainTag, Wire.lenPrefixed, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, Option.map_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq,
+    and_assoc, exists_and_left, exists_eq_left, exists_eq_left'] at h₁ h₂
+  rcases h₁ with ⟨hp₁, hs₁, hl₁, hc₁, rfl⟩
+  rcases h₂ with ⟨hp₂, hs₂, hl₂, hc₂, rfl⟩
+  obtain ⟨h, hr⟩ := (Format.lp 2 ⧺ Format.u32 ⧺ Format.lp 2 ⧺ Format.lp 2).encode_append_inj
+    (x := (⟨p₁, hp₁⟩, ⟨s₁, hs₁⟩, ⟨l₁, hl₁⟩, ⟨c₁, hc₁⟩))
+    (y := (⟨p₂, hp₂⟩, ⟨s₂, hs₂⟩, ⟨l₂, hl₂⟩, ⟨c₂, hc₂⟩))
+    (by simpa [List.append_assoc] using heq)
+  simpa [hr] using h
 
 /-- `encodeDomainTag` is injective on all valid domain tags: distinct tags never produce the same
 encoded byte string. -/
@@ -342,12 +321,14 @@ theorem decodeDomainTag_eq_some_iff {bs : List Byte} {tag : DomainTag} :
         have hs : i2osp 4 (os2ip (rest₁.take 4)) = some (rest₁.take 4) := by
           simpa only [List.length_take_of_le h4] using i2osp_os2ip (rest₁.take 4)
         simp only [List.append_nil] at hrest₂
-        refine encodeDomainTag_eq_some_iff.mpr ⟨p, rest₁.take 4, l, c, hp, hs, hl, hc, ?_⟩
-        simp only [List.append_assoc, ← hrest₂, List.take_append_drop]
+        simp only [encodeDomainTag, Option.bind_eq_bind, Option.pure_def, hp, hs, hl, hc,
+          Option.bind_some, List.append_assoc, ← hrest₂, List.take_append_drop]
       · cases h
     · cases h
   · intro h
-    obtain ⟨p, s, l, c, hp, hs, hl, hc, rfl⟩ := encodeDomainTag_eq_some_iff.mp h
+    simp only [encodeDomainTag, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨p, hp, s, hs, l, hl, c, hc, rfl⟩ := h
     have hlenS : s.length = 4 := i2osp_length hs
     have hrew : p ++ s ++ l ++ c = p ++ (s ++ (l ++ (c ++ []))) := by
       simp only [List.append_nil, List.append_assoc]

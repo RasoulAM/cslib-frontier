@@ -28,7 +28,7 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024], Sect
 and single-word SWAR `WaitingList` (`wait{Clear,Lookup,Push,Remove,Pop}GenProg`) over
 `SuccinctWhpSwarProg`, `Bitstream`, and `SwarOnes` into parameter-free (`¬ReadsWidth`) `Memory.Prog`
 subroutines with `Memory.FramedTriple` (`cost ≤ 6` lookup, `≤ 12` clear, `≤ 18` push/remove/pop)
-and `RealizesBounded`/`Realizes .exact` certificates.
+and `RealizesBounded .exact` certificates.
 
 ## Main definitions
 
@@ -48,11 +48,9 @@ and `RealizesBounded`/`Realizes .exact` certificates.
 * `WaitingListRep.congr`, `waitClear_framedTriple`, `waitLookup_framedTriple`,
   `waitPush_framedTriple`, `waitRemove_framedTriple`, `waitPop_framedTriple`,
   `realizesBounded_waitClearGen`, `realizesBounded_waitLookupGen`, `realizesBounded_waitPushGen`,
-  `realizesBounded_waitRemoveGen`, `realizesBounded_waitPopGen`,
-  `realizes_waitClearGen`, `realizes_waitLookupGen`, `realizes_waitPushGen`,
-  `realizes_waitRemoveGen`, `realizes_waitPopGen`:
-  congruence, `Memory.FramedTriple`, frontier-bounded `RealizesBounded .exact`, and
-  `Realizes .exact` certificates for bitstream waiting lists.
+  `realizesBounded_waitRemoveGen`, `realizesBounded_waitPopGen`:
+  congruence, `Memory.FramedTriple`, and frontier-bounded `RealizesBounded .exact` certificates
+  for bitstream waiting lists.
 
 ## References
 
@@ -729,12 +727,6 @@ theorem realizesBounded_waitClearGen :
     (Nat.mul_le_mul_right _ (Nat.le_succ _)).trans hk1_w,
     (Nat.mul_le_mul_right _ (Nat.le_succ _)).trans hv1_w, hbd, hfit_tb, hfr⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `waitClearGenProg`. -/
-theorem realizes_waitClearGen :
-    Realizes .exact waitClearGenProg (WordEncoding.encode (α := WaitListEnv))
-      (WordEncoding.encode (α := Unit)) WaitClearPre (fun _ _ => 0) :=
-  realizesBounded_waitClearGen.toRealizes
-
 private structure WaitFindOut where
   cnt : ℕ
   keysWord : ℕ
@@ -938,12 +930,6 @@ theorem realizesBounded_waitLookupGen :
           try rw [hfe]
           first | exact hip_lt | exact hj_fit))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `waitLookupGenProg`. -/
-theorem realizes_waitLookupGen :
-    Realizes .exact waitLookupGenProg (WordEncoding.encode (α := WaitListEnv × ℕ))
-      (WordEncoding.encode (α := ℕ × ℕ)) WaitKeyPre (fun _ _ => 0) :=
-  realizesBounded_waitLookupGen.toRealizes
-
 /-- Parameter-free `Memory.Prog` waiting-list push `((e, (k, prev))) ↦ ()`. -/
 def waitPushGenProg : (WaitListEnv × (ℕ × ℕ)) → Memory.Prog Unit
   | (e, (k, prev)) => do
@@ -1049,12 +1035,6 @@ theorem realizesBounded_waitPushGen :
     | exact (hlen1.trans_lt hrep.cap_lt_pow_cnt).trans_le
         (Nat.pow_le_pow_right two_pos hrep.cntBits_le_w)
     | exact hk1_lt.trans_le (Nat.pow_le_pow_right two_pos hic4_lt.le)
-
-/-- Uniform parameter-free `Realizes .exact` certificate for `waitPushGenProg`. -/
-theorem realizes_waitPushGen :
-    Realizes .exact waitPushGenProg (WordEncoding.encode (α := WaitListEnv × (ℕ × ℕ)))
-      (WordEncoding.encode (α := Unit)) WaitPushPre (fun _ _ => 0) :=
-  realizesBounded_waitPushGen.toRealizes
 
 /-- Parameter-free `Memory.Prog` waiting-list removal `(e, k) ↦ ()` (`WaitingList.remove`). -/
 def waitRemoveGenProg : (WaitListEnv × ℕ) → Memory.Prog Unit
@@ -1195,12 +1175,6 @@ theorem realizesBounded_waitRemoveGen :
           have hd := wait_delete_pres hrep hj₀ hk_s_lt hv_len_lt
           first | exact (by omega : 1 ≤ wl.entries.length) | exact hd.1 | exact hd.2))
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `waitRemoveGenProg`. -/
-theorem realizes_waitRemoveGen :
-    Realizes .exact waitRemoveGenProg (WordEncoding.encode (α := WaitListEnv × ℕ))
-      (WordEncoding.encode (α := Unit)) WaitKeyPre (fun _ _ => 0) :=
-  realizesBounded_waitRemoveGen.toRealizes
-
 /-- Parameter-free `Memory.Prog` waiting-list pop `e ↦ (k_head, prev_head)` (`WaitingList.pop`). -/
 def waitPopGenProg : WaitListEnv → Memory.Prog (ℕ × ℕ)
   | e => do
@@ -1289,12 +1263,6 @@ theorem realizesBounded_waitPopGen :
     | exact hrep.idPrev_lt_w (hcnt_pos.trans_le wl.len_le)
     | exact (Nat.zero_mul _).symm ▸ Nat.two_pow_pos d.w
     | exact hd.1 | exact hd.2
-
-/-- Uniform parameter-free `Realizes .exact` certificate for `waitPopGenProg`. -/
-theorem realizes_waitPopGen :
-    Realizes .exact waitPopGenProg (WordEncoding.encode (α := WaitListEnv))
-      (WordEncoding.encode (α := ℕ × ℕ)) WaitPopPre (fun _ _ => 0) :=
-  realizesBounded_waitPopGen.toRealizes
 
 /-! ## Section 3: Non-vacuous native execution sanity checks -/
 

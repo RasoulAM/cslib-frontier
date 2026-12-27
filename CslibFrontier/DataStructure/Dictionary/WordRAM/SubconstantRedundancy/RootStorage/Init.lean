@@ -44,16 +44,17 @@ Intermediate Word-RAM realization step extending
 * `RootStorage.rootKeyQuotSlot_bounds`, `RootStorage.writeRootKeyQuot_congr`: key/quotient slot
   offset bounds, `BitAccessPre` witnesses, and two-write congruence lemmas shared across sibling
   `RootStorage` modules.
-* `RootStorage.rootClearOneGenProg_framedTriple`, `RootStorage.realizes_rootClearOneGen`:
-  amortized `Memory.FramedTriple` and `Realizes .exact` certificates for `rootClearOneGenProg`.
-* `RootStorage.rootInitAllGenProg_framedTriple`, `RootStorage.realizes_rootInitAllGen`:
-  `O(N_1)` `Memory.FramedTriple` and `Realizes .exact` certificates for `rootInitAllGenProg`.
+* `RootStorage.rootClearOneGenProg_framedTriple`, `RootStorage.realizesBounded_rootClearOneGen`:
+  amortized `Memory.FramedTriple` and `RealizesBounded .exact` certificates for
+  `rootClearOneGenProg`.
+* `RootStorage.rootInitAllGenProg_framedTriple`, `RootStorage.realizesBounded_rootInitAllGen`:
+  `O(N_1)` `Memory.FramedTriple` and `RealizesBounded .exact` certificates for `rootInitAllGenProg`.
 
 ## Implementation notes
 
 * Exports `RootStorage.writeRootHdrGenProg`, `RootStorage.readRootHdrGenProg`,
   `RootStorage.WriteRootHdrPre`, `RootStorage.ReadRootHdrPre`,
-  `RootStorage.realizes_writeRootHdrGen`, `RootStorage.realizes_readRootHdrGen`,
+  `RootStorage.realizesBounded_writeRootHdrGen`, `RootStorage.realizesBounded_readRootHdrGen`,
   `RootStorage.writeRootHdr_framedTriple`, `RootStorage.readRootHdr_framedTriple`, and
   `RootStorage.rootPoolPtrBounds_of_valid` for reuse across sibling `RootStorage` modules.
 
@@ -352,17 +353,19 @@ private theorem rootHdr_facts {w totalBits V hidx : ℕ} {fe : RootForestEnv}
     hv.ptrBits_le, htot, hv.frontier_le⟩, hfit,
     (Nat.le_mul_of_pos_right _ hv.ptrBits_pos).trans_lt ((Nat.le_add_left _ _).trans_lt hfit)⟩
 
-/-- Uniform `Realizes .exact` certificate (`work = 0`) for `writeRootHdrGenProg`. -/
-theorem realizes_writeRootHdrGen :
-    Realizes .exact writeRootHdrGenProg encode encode WriteRootHdrPre (fun _ _ => 0) := by
-  realize [realizes_writeBitsAtGen]
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`writeRootHdrGenProg`. -/
+theorem realizesBounded_writeRootHdrGen :
+    RealizesBounded .exact writeRootHdrGenProg encode encode WriteRootHdrPre (fun _ _ => 0) := by
+  realize [realizesBounded_writeBitsAtGen]
   · exact match h with | ⟨_, _, hv, hh, _⟩ => (rootHdr_facts hv hh).2.2.2.1
   · exact match h with | ⟨_, _, hv, hh, _⟩ => (rootHdr_facts hv hh).2.2.1
 
-/-- Uniform `Realizes .exact` certificate (`work = 0`) for `readRootHdrGenProg`. -/
-theorem realizes_readRootHdrGen :
-    Realizes .exact readRootHdrGenProg encode encode ReadRootHdrPre (fun _ _ => 0) := by
-  realize [realizes_readBitsAtGen]
+/-- Uniform frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`readRootHdrGenProg`. -/
+theorem realizesBounded_readRootHdrGen :
+    RealizesBounded .exact readRootHdrGenProg encode encode ReadRootHdrPre (fun _ _ => 0) := by
+  realize [realizesBounded_readBitsAtGen]
   · exact match h with | ⟨_, _, hv, hh⟩ => (rootHdr_facts hv hh).2.2.2.1
   · exact match h with | ⟨_, _, hv, hh⟩ => (rootHdr_facts hv hh).2.2.1
 
@@ -466,9 +469,11 @@ private def RootPopOneStepPre (w : ℕ) : (RootForestEnv × ℕ) × ℕ → Memo
       1 ≤ rem ∧
       rem = readRootCount fe s.mem u₁
 
-private theorem realizes_rootPopOneStepGen :
-    Realizes .exact rootPopOneStepGenProg encode encode RootPopOneStepPre (fun _ _ => 0) := by
-  realize [realizes_mkRootPoolEnvGen, realizes_poolPopBackGen, realizes_writeRootHdrGen] <;>
+private theorem realizesBounded_rootPopOneStepGen :
+    RealizesBounded .exact rootPopOneStepGenProg encode encode
+      RootPopOneStepPre (fun _ _ => 0) := by
+  realize [realizesBounded_mkRootPoolEnvGen, realizesBounded_poolPopBackGen,
+    realizesBounded_writeRootHdrGen] <;>
     try rw [clientState_mkRootPoolEnvGenProg, clientResult_mkRootPoolEnvGenProg]
   · exact match h with | ⟨t, V, _, hv, _⟩ => ⟨t, V, hv⟩
   · obtain ⟨t, V, vals, hv, hpool, hu, hrem1, hrem_eq⟩ := h
@@ -548,12 +553,12 @@ private theorem rootPopOneStep_framedTriple {w totalBits V u₁ k : ℕ} {fe : R
 private def rootPopAllLoopProg : ((RootForestEnv × ℕ) × ℕ) × ℕ → Memory.Prog ℕ :=
   fun ((ctx, rem₀), fuel) => iterate rootPopOneStepGenProg ctx fuel rem₀
 
-private theorem realizes_rootPopAllLoop :
-    Realizes .exact rootPopAllLoopProg encode encode
+private theorem realizesBounded_rootPopAllLoop :
+    RealizesBounded .exact rootPopAllLoopProg encode encode
       (fun w ((ctx, rem₀), fuel) s =>
         iterationSafe rootPopOneStepGenProg RootPopOneStepPre w ctx fuel rem₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ encode encode realizes_rootPopOneStepGen fun ⟨⟨fe, u₁⟩, rem⟩ s => by
+  RealizesBounded.iterate₀ encode encode realizesBounded_rootPopOneStepGen fun ⟨⟨_, _⟩, _⟩ _ => by
     simp only [rootPopOneStepGenProg, mkRootPoolEnvGenProg_eq, pure_bind, memoryCost_bind',
       writeRootHdrGenProg, memoryCost_writeBitsAtGenProg, memoryCost_pure, Nat.add_zero]
     omega
@@ -672,11 +677,13 @@ private theorem rootClearOne_prefix {w totalBits V u₁ : ℕ} {fe : RootForestE
         (Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := oneSliceBits fe) hu)
         (rootSlicesOff fe)).trans hk_end).trans ·)))⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `rootClearOneGenProg`. -/
-theorem realizes_rootClearOneGen :
-    Realizes .exact rootClearOneGenProg encode encode RootClearOnePre (fun _ _ => 0) := by
-  realize [realizes_mkRootSliceEnvGen, realizes_btreeResetGen, realizes_writeRootHdrGen,
-    realizes_readRootHdrGen, realizes_rootPopAllLoop] <;>
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`rootClearOneGenProg`. -/
+theorem realizesBounded_rootClearOneGen :
+    RealizesBounded .exact rootClearOneGenProg encode encode RootClearOnePre (fun _ _ => 0) := by
+  realize [realizesBounded_mkRootSliceEnvGen, realizesBounded_btreeResetGen,
+    realizesBounded_writeRootHdrGen, realizesBounded_readRootHdrGen,
+    realizesBounded_rootPopAllLoop] <;>
     try rw [clientState_mkRootSliceEnvGenProg, clientResult_mkRootSliceEnvGenProg]
   · exact match h with | ⟨t, V, _, hv, _, hu⟩ => ⟨t, V, hv, hu⟩
   · exact match h with | ⟨t, _, _, hv, _, hu⟩ => ⟨t, d.1.nSlice, hv.slice hu⟩
@@ -824,9 +831,11 @@ private def rootInitSliceStepGenProg : RootForestEnv × ℕ → Memory.Prog Unit
 private def RootInitSliceStepPre (w : ℕ) : RootForestEnv × ℕ → Memory.State → Prop
   | (fe, k), s => ∃ totalBits V, RootForestEnvValid w totalBits V fe s ∧ k < fe.numRoots
 
-private theorem realizes_rootInitSliceStepGen :
-    Realizes .exact rootInitSliceStepGenProg encode encode RootInitSliceStepPre (fun _ _ => 0) := by
-  realize [realizes_mkRootSliceEnvGen, realizes_btreeResetGen, realizes_writeRootHdrGen] <;>
+private theorem realizesBounded_rootInitSliceStepGen :
+    RealizesBounded .exact rootInitSliceStepGenProg encode encode
+      RootInitSliceStepPre (fun _ _ => 0) := by
+  realize [realizesBounded_mkRootSliceEnvGen, realizesBounded_btreeResetGen,
+    realizesBounded_writeRootHdrGen] <;>
     try rw [clientState_mkRootSliceEnvGenProg, clientResult_mkRootSliceEnvGenProg]
   · exact h
   · exact match h with | ⟨t, _, hv, hk⟩ => ⟨t, d.1.nSlice, hv.slice hk⟩
@@ -934,14 +943,15 @@ def rootInitAllGenProg : RootForestEnv → Memory.Prog Unit
 @[expose] def RootInitAllPre (w : ℕ) : RootForestEnv → Memory.State → Prop
   | fe, s => ∃ totalBits V, RootForestEnvValid w totalBits V fe s
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `rootInitAllGenProg`. -/
-theorem realizes_rootInitAllGen :
-    Realizes .exact rootInitAllGenProg encode encode RootInitAllPre (fun _ _ => 0) := by
-  have hlp := realizes_forRangeProg realizes_rootInitSliceStepGen fun ⟨fe, k⟩ s => by
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`rootInitAllGenProg`. -/
+theorem realizesBounded_rootInitAllGen :
+    RealizesBounded .exact rootInitAllGenProg encode encode RootInitAllPre (fun _ _ => 0) := by
+  have hlp := realizesBounded_forRangeProg realizesBounded_rootInitSliceStepGen fun ⟨fe, k⟩ s => by
     simp only [rootInitSliceStepGenProg, mkRootSliceEnvGenProg_eq, pure_bind, memoryCost_bind',
       writeRootHdrGenProg, memoryCost_writeBitsAtGenProg]
     omega
-  realize [realizes_mkRootPoolEnvGen, realizes_poolInitDirGen, hlp] <;>
+  realize [realizesBounded_mkRootPoolEnvGen, realizesBounded_poolInitDirGen, hlp] <;>
     try rw [clientState_mkRootPoolEnvGenProg, clientResult_mkRootPoolEnvGenProg]
   · exact h
   · exact match h with | ⟨t, V, hv⟩ => ⟨t, V, hv.pool, hv.frontier_le⟩

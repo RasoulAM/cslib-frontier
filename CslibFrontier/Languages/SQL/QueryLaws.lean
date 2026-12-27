@@ -100,12 +100,10 @@ through `f`, followed by `f`. -/
 theorem toOption_filterRows_map {p : Expr k} {p' : Expr n} {f : Row n → Row k}
     {rs : List (Row n)} (h : ∀ r ∈ rs, p.evalTruth (f r) = p'.evalTruth r) :
     (p.filterRows (rs.map f)).toOption = (p'.filterRows rs).toOption.map (List.map f) := by
-  rw [toOption_filterRows, toOption_filterRows,
-    if_congr (List.forall_mem_map.trans (forall₂_congr fun r hr => by rw [h r hr])) rfl rfl]
+  simp only [toOption_filterRows, List.forall_mem_map, List.filter_map]
+  rw [if_congr (forall₂_congr fun r hr => by rw [h r hr]) rfl rfl]
   split_ifs
-  · rw [Option.map_some, List.filter_map]
-    exact congrArg some (congrArg (List.map f) (List.filter_congr fun r hr => by simp [h r hr]))
-  · rfl
+  exacts [congrArg (some ∘ List.map f) (List.filter_congr fun r hr => by simp [h r hr]), rfl]
 
 /-- `c AND p` as a predicate: both sides are evaluated, and the truth value is their Kleene
 conjunction. -/
@@ -113,11 +111,8 @@ theorem toOption_evalTruth_and (c p : Expr n) (r : Row n) :
     ((binary .and c p).evalTruth r).toOption =
       (c.evalTruth r).toOption.bind fun s => (p.evalTruth r).toOption.map (s ⊓ ·) := by
   simp only [evalTruth, eval_binary, evalBinOp]
-  rcases c.eval r with _ | a
-  · rfl
-  rcases p.eval r with _ | b
-  · rcases ha : a.toTruth <;> simp [ha]
-  · rcases ha : a.toTruth with _ | s <;> rcases hb : b.toTruth with _ | t <;> simp [ha, hb]
+  rcases c.eval r with _ | (_ | (_ | _ | (_ | _))) <;>
+    rcases p.eval r with _ | (_ | (_ | _ | (_ | _))) <;> rfl
 
 /-- `WHERE` on two lists one after the other is `WHERE` on their concatenation. -/
 theorem toOption_filterRows_append (p : Expr n) (rs ss : List (Row n)) :
@@ -153,25 +148,26 @@ the outer predicate is safe. The conjunction evaluates `p` on rows that the inne
 so an unsafe `p` could make only the right side fail. -/
 theorem select_select {q : Query S n} {Γ : Fin n → SqlType} (hq : q.typeOf = some Γ)
     {p : Expr n} (hp : p.IsSafePredicate Γ) (c : Expr n) :
-    Equiv .ordered (select p (select c q)) (select (binary .and c p) q) := by
-  refine equiv_ordered_iff.mpr fun D hD => ?_
-  simp only [eval_select]
-  rcases h : q.eval D with e | rs
-  · rfl
-  have hrs := conforms_of_eval_eq_ok hD hq h
-  choose t ht using fun r (hr : r ∈ rs) => hp.exists_evalTruth_eq_ok (hrs r hr)
-  simp only [Except.ok_bind, Except.toOption_bind, Expr.toOption_filterRows c rs,
-    Expr.toOption_filterRows (binary .and c p) rs, Expr.toOption_evalTruth_and]
-  by_cases hC : ∀ r ∈ rs, (c.evalTruth r).toOption.isSome
-  · choose s hs using fun r (hr : r ∈ rs) => Option.isSome_iff_exists.mp (hC r hr)
-    rw [ite_eq_left hC, ite_eq_left fun r hr => by simp [hs r hr, ht r hr], Option.bind_some,
-      hp.filterRows_eq_ok fun r hr => hrs r (List.mem_filter.mp hr).1, Except.toOption_ok,
-      List.filter_filter]
-    exact congrArg some (List.filter_congr fun r hr => by
-      simp [hs r hr, ht r hr, Truth.inf_eq_true_iff, Bool.and_comm])
-  · rw [ite_eq_right hC, Option.bind_none, eq_comm]
-    exact ite_eq_right fun hall => hC fun r hr =>
-      Option.isSome_iff_ne_none.mpr fun hs => by simpa [hs] using hall r hr
+    Equiv .ordered (select p (select c q)) (select (binary .and c p) q) :=
+  equiv_ordered_iff.mpr fun D hD => by
+    simp only [eval_select]
+    rcases h : q.eval D with _ | rs
+    · rfl
+    have hrs := conforms_of_eval_eq_ok hD hq h
+    choose t ht using fun r (hr : r ∈ rs) => hp.exists_evalTruth_eq_ok (hrs r hr)
+    have hcond : (∀ r ∈ rs, ((binary .and c p).evalTruth r).toOption.isSome) ↔
+        ∀ r ∈ rs, (c.evalTruth r).toOption.isSome :=
+      forall₂_congr fun r hr => by
+        rcases hc : (c.evalTruth r).toOption <;> simp [Expr.toOption_evalTruth_and, hc, ht r hr]
+    simp only [Except.ok_bind, Except.toOption_bind, Expr.toOption_filterRows c rs,
+      Expr.toOption_filterRows (binary .and c p) rs, if_congr hcond rfl rfl]
+    split_ifs with hC
+    · rw [Option.bind_some, hp.filterRows_eq_ok fun r hr => hrs r (List.mem_filter.mp hr).1,
+        Except.toOption_ok, List.filter_filter]
+      refine congrArg some (List.filter_congr fun r hr => ?_)
+      obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp (hC r hr)
+      simp [Expr.toOption_evalTruth_and, hs, ht r hr, Truth.inf_eq_true_iff, Bool.and_comm]
+    · rfl
 
 /-- Selection commutation: two safe `WHERE` clauses may be applied in either order. -/
 theorem select_comm {q : Query S n} {Γ : Fin n → SqlType} (hq : q.typeOf = some Γ)
@@ -189,21 +185,20 @@ then projecting, when the projection is safe. The right side evaluates `es` only
 keeps, so an unsafe projection could make only the left side fail. -/
 theorem select_project {q : Query S n} {Γ : Fin n → SqlType} (hq : q.typeOf = some Γ)
     {es : Fin k → Expr n} (hes : ∀ i, (es i).IsSafe Γ) (p : Expr k) :
-    Equiv .ordered (select p (project es q)) (project es (select (p.subst es) q)) := by
-  refine equiv_ordered_iff.mpr fun D hD => ?_
-  simp only [eval_select, eval_project]
-  rcases h : q.eval D with e | rs
-  · rfl
-  have hrs := conforms_of_eval_eq_ok hD hq h
-  choose! d hd using fun r (hr : r ∈ rs) =>
-    Expr.exists_evalRow_eq_ok_iff.mpr fun i => (hes i).exists_eval_eq_ok (hrs r hr)
-  have hsubst : ∀ r ∈ rs, p.evalTruth (d r) = (p.subst es).evalTruth r := fun r hr => by
-    simp only [Expr.evalTruth, Expr.eval_subst (Expr.evalRow_eq_ok_iff.mp (hd r hr))]
-  simp only [Except.ok_bind, Except.toOption_bind, Except.mapM_eq_ok_map hd,
-    Expr.toOption_filterRows_map hsubst]
-  rcases hf : (p.subst es).filterRows rs with _ | rs'
-  · rfl
-  · simp [Except.mapM_eq_ok_map fun r hr => hd r (Expr.mem_of_filterRows_eq_ok hf hr)]
+    Equiv .ordered (select p (project es q)) (project es (select (p.subst es) q)) :=
+  equiv_ordered_iff.mpr fun D hD => by
+    simp only [eval_select, eval_project]
+    rcases h : q.eval D with _ | rs
+    · rfl
+    choose! d hd using fun r (hr : r ∈ rs) =>
+      Expr.exists_evalRow_eq_ok_iff.mpr fun i => (hes i).exists_eval_eq_ok
+        (conforms_of_eval_eq_ok hD hq h r hr)
+    simp only [Except.ok_bind, Except.toOption_bind, Except.mapM_eq_ok_map hd]
+    rw [Expr.toOption_filterRows_map (p' := p.subst es) fun r hr => by
+      simp only [Expr.evalTruth, Expr.eval_subst (Expr.evalRow_eq_ok_iff.mp (hd r hr))]]
+    rcases hf : (p.subst es).filterRows rs with _ | rs'
+    exacts [rfl, by simp [Except.mapM_eq_ok_map fun r hr =>
+      hd r (Expr.mem_of_filterRows_eq_ok hf hr)]]
 
 /-- A safe `WHERE` over a well-typed query is a filter of its rows. -/
 theorem eval_select_of_isSafePredicate {q : Query S n} {Γ : Fin n → SqlType}
@@ -243,13 +238,6 @@ private theorem filter_map_filter (Θ : Row n × Row m → Bool) (P' : Row (n + 
   simp only [List.filter_map, List.filter_filter]
   exact congrArg (List.map _) (List.filter_congr fun _ _ => Bool.and_comm _ _)
 
-/-- Both sides of a pushdown law evaluate their inputs once each and then compute a list, so they
-agree when the lists agree for all input rows. -/
-private theorem pushdown_of_lists {α β γ : Type} (x : Except EvalError α)
-    (y : Except EvalError β) (f g : α → β → γ) (h : ∀ a b, f a b = g a b) :
-    (do let a ← x; let b ← y; return f a b) = (do let a ← x; let b ← y; return g a b) :=
-  bind_congr fun a => bind_congr fun b => congrArg pure (h a b)
-
 /-- Predicate pushdown into the left input of a join: a safe predicate on the left columns may be
 applied before the join, when the join predicate is safe too. Without safety the sides evaluate
 the predicates on different rows: with an empty right input, the left side evaluates nothing
@@ -258,18 +246,18 @@ theorem select_join_left {q₁ : Query S n} {q₂ : Query S m} {Γ : Fin n → S
     {Δ : Fin m → SqlType} (h₁ : q₁.typeOf = some Γ) (h₂ : q₂.typeOf = some Δ) {p : Expr n}
     (hp : p.IsSafePredicate Γ) {θ : Expr (n + m)} (hθ : θ.IsSafePredicate (Fin.append Γ Δ)) :
     Equiv .ordered (select (p.rename (Fin.castAdd m)) (join θ q₁ q₂))
-      (join θ (select p q₁) q₂) := by
-  refine Equiv.of_eval_eq fun D hD => ?_
-  rw [eval_select_of_isSafePredicate (typeOf_join_eq_some.mpr ⟨Γ, Δ, h₁, h₂, hθ.1, rfl⟩)
-      (Expr.IsSafePredicate.rename _ (by rwa [Fin.append_comp_castAdd])) hD,
-    eval_join_of_isSafePredicate h₁ h₂ hθ hD,
-    eval_join_of_isSafePredicate (typeOf_select_eq_some.mpr ⟨h₁, hp.1⟩) h₂ hθ hD,
-    eval_select_of_isSafePredicate h₁ hp hD]
-  simp only [map_bind, map_pure, bind_map_left]
-  refine pushdown_of_lists _ _ _ _ fun rs ss => ?_
-  rw [filter_map_filter, ← Cslib.ForMathlib.List.filter_product_left]
-  exact congrArg (fun L => (List.filter _ L).map _) (List.filter_congr fun ⟨r, s⟩ _ => by
-    simp only [Expr.evalTruth, Expr.eval_rename_castAdd]; rfl)
+      (join θ (select p q₁) q₂) :=
+  Equiv.of_eval_eq fun D hD => by
+    rw [eval_select_of_isSafePredicate (typeOf_join_eq_some.mpr ⟨Γ, Δ, h₁, h₂, hθ.1, rfl⟩)
+        (Expr.IsSafePredicate.rename _ (by rwa [Fin.append_comp_castAdd])) hD,
+      eval_join_of_isSafePredicate h₁ h₂ hθ hD,
+      eval_join_of_isSafePredicate (typeOf_select_eq_some.mpr ⟨h₁, hp.1⟩) h₂ hθ hD,
+      eval_select_of_isSafePredicate h₁ hp hD]
+    simp only [map_bind, map_pure, bind_map_left, filter_map_filter,
+      ← Cslib.ForMathlib.List.filter_product_left]
+    exact bind_congr fun _ => bind_congr fun _ => congrArg (fun L => pure ((List.filter _ L).map _))
+      (List.filter_congr fun ⟨_, _⟩ _ => decide_eq_decide.mpr <| by
+        simp only [Expr.evalTruth, Expr.eval_rename_castAdd])
 
 /-- Predicate pushdown into the right input of a join, under the same conditions as
 `Query.select_join_left`. -/
@@ -277,18 +265,18 @@ theorem select_join_right {q₁ : Query S n} {q₂ : Query S m} {Γ : Fin n → 
     {Δ : Fin m → SqlType} (h₁ : q₁.typeOf = some Γ) (h₂ : q₂.typeOf = some Δ) {p : Expr m}
     (hp : p.IsSafePredicate Δ) {θ : Expr (n + m)} (hθ : θ.IsSafePredicate (Fin.append Γ Δ)) :
     Equiv .ordered (select (p.rename (Fin.natAdd n)) (join θ q₁ q₂))
-      (join θ q₁ (select p q₂)) := by
-  refine Equiv.of_eval_eq fun D hD => ?_
-  rw [eval_select_of_isSafePredicate (typeOf_join_eq_some.mpr ⟨Γ, Δ, h₁, h₂, hθ.1, rfl⟩)
-      (Expr.IsSafePredicate.rename _ (by rwa [Fin.append_comp_natAdd])) hD,
-    eval_join_of_isSafePredicate h₁ h₂ hθ hD,
-    eval_join_of_isSafePredicate h₁ (typeOf_select_eq_some.mpr ⟨h₂, hp.1⟩) hθ hD,
-    eval_select_of_isSafePredicate h₂ hp hD]
-  simp only [map_bind, map_pure, bind_map_left]
-  refine pushdown_of_lists _ _ _ _ fun rs ss => ?_
-  rw [filter_map_filter, ← Cslib.ForMathlib.List.filter_product_right]
-  exact congrArg (fun L => (List.filter _ L).map _) (List.filter_congr fun ⟨r, s⟩ _ => by
-    simp only [Expr.evalTruth, Expr.eval_rename_natAdd]; rfl)
+      (join θ q₁ (select p q₂)) :=
+  Equiv.of_eval_eq fun D hD => by
+    rw [eval_select_of_isSafePredicate (typeOf_join_eq_some.mpr ⟨Γ, Δ, h₁, h₂, hθ.1, rfl⟩)
+        (Expr.IsSafePredicate.rename _ (by rwa [Fin.append_comp_natAdd])) hD,
+      eval_join_of_isSafePredicate h₁ h₂ hθ hD,
+      eval_join_of_isSafePredicate h₁ (typeOf_select_eq_some.mpr ⟨h₂, hp.1⟩) hθ hD,
+      eval_select_of_isSafePredicate h₂ hp hD]
+    simp only [map_bind, map_pure, bind_map_left, filter_map_filter,
+      ← Cslib.ForMathlib.List.filter_product_right]
+    exact bind_congr fun _ => bind_congr fun _ => congrArg (fun L => pure ((List.filter _ L).map _))
+      (List.filter_congr fun ⟨_, _⟩ _ => decide_eq_decide.mpr <| by
+        simp only [Expr.evalTruth, Expr.eval_rename_natAdd])
 
 /-- A `WHERE` over a cross join is an inner join `ON` the same predicate. Both evaluate the
 predicate on every pair, so no condition is needed. -/
@@ -309,25 +297,25 @@ when the inner projection is safe. The fused projection evaluates only the inner
 the outer one uses, so an unsafe inner projection could make only the left side fail. -/
 theorem project_project {q : Query S n} {Γ : Fin n → SqlType} (hq : q.typeOf = some Γ)
     {g : Fin k → Expr n} (hg : ∀ i, (g i).IsSafe Γ) (f : Fin l → Expr k) :
-    Equiv .ordered (project f (project g q)) (project (fun j => (f j).subst g) q) := by
-  refine equiv_ordered_iff.mpr fun D hD => ?_
-  simp only [eval_project]
-  rcases h : q.eval D with e | rs
-  · rfl
-  have hrs := conforms_of_eval_eq_ok hD hq h
-  choose! d hd using fun r (hr : r ∈ rs) =>
-    Expr.exists_evalRow_eq_ok_iff.mpr fun i => (hg i).exists_eval_eq_ok (hrs r hr)
-  simp only [Except.ok_bind, Except.mapM_eq_ok_map hd, List.mapM_map]
-  exact Except.toOption_mapM_congr fun r hr => congrArg Except.toOption
-    (Expr.evalRow_congr fun j => (Expr.eval_subst (Expr.evalRow_eq_ok_iff.mp (hd r hr)) _).symm)
+    Equiv .ordered (project f (project g q)) (project (fun j => (f j).subst g) q) :=
+  equiv_ordered_iff.mpr fun D hD => by
+    simp only [eval_project]
+    rcases h : q.eval D with _ | rs
+    · rfl
+    choose! d hd using fun r (hr : r ∈ rs) =>
+      Expr.exists_evalRow_eq_ok_iff.mpr fun i => (hg i).exists_eval_eq_ok
+        (conforms_of_eval_eq_ok hD hq h r hr)
+    simp only [Except.ok_bind, Except.mapM_eq_ok_map hd, List.mapM_map]
+    exact Except.toOption_mapM_congr fun r hr => congrArg Except.toOption
+      (Expr.evalRow_congr fun _ => (Expr.eval_subst (Expr.evalRow_eq_ok_iff.mp (hd r hr)) _).symm)
 
 /-- `SELECT *`: projecting on every column in order is the identity. -/
 theorem project_col (q : Query S n) : Equiv .ordered (project Expr.col q) q :=
   Equiv.of_eval_eq fun D _ => by
-    rcases h : q.eval D with e | rs
-    · simp [eval_project, h]
-    · simpa [eval_project, h] using
-        Except.mapM_eq_ok_map (g := id) fun r _ => Expr.evalRow_col_comp id r
+    rcases h : q.eval D with _ | rs
+    exacts [by simp [eval_project, h],
+      by simpa [eval_project, h] using Except.mapM_eq_ok_map (g := id) fun r _ =>
+        Expr.evalRow_col_comp id r]
 
 /-! ### `UNION ALL` -/
 
@@ -372,20 +360,17 @@ theorem join_comm (θ : Expr (n + m)) (q₁ : Query S n) (q₂ : Query S m) :
     Equiv .bag (join θ q₁ q₂)
       (project (fun i => col (finAddFlip i)) (join (θ.rename finAddFlip) q₂ q₁)) := fun D _ => by
   simp only [eval_join, eval_project]
-  rcases q₁.eval D with e | rs <;> rcases q₂.eval D with e' | ss <;> try exact .none
-  have hbind (o : Option (List (Row (m + n)))) :
-      (o.bind fun ts => some (ts.map (· ∘ finAddFlip))) = o.map (List.map (· ∘ finAddFlip)) :=
-    Option.map_eq_bind.symm
-  have hflip : ∀ t ∈ Row.product ss rs,
-      θ.evalTruth (t ∘ finAddFlip) = (θ.rename finAddFlip).evalTruth t :=
-    fun t _ => by simp only [Expr.evalTruth, Expr.eval_rename]
+  rcases q₁.eval D with _ | rs <;> rcases q₂.eval D with _ | ss <;> try exact .none
   simp only [Except.ok_bind, Except.toOption_bind,
-    Except.mapM_eq_ok_map fun t _ => Expr.evalRow_col_comp finAddFlip t, Except.toOption_ok, hbind,
-    ← Expr.toOption_filterRows_map hflip]
+    Except.mapM_eq_ok_map fun t _ => Expr.evalRow_col_comp finAddFlip t, Except.toOption_ok]
+  rw [show Option.bind _ (fun a => some (List.map (· ∘ finAddFlip) a)) =
+      Option.map (List.map (· ∘ finAddFlip)) _ from Option.map_eq_bind.symm,
+    ← Expr.toOption_filterRows_map (p := θ) fun t _ => by
+      simp only [Expr.evalTruth, Expr.eval_rename]]
   refine EquivLevel.Rel.filterRows (ℓ := .bag) ?_ fun _ _ => rfl
   refine ((Cslib.ForMathlib.List.perm_map_swap_product ss rs).map _).symm.trans (List.Perm.of_eq ?_)
-  simp only [Row.product, List.map_map]
-  exact List.map_congr_left fun ⟨s, r⟩ _ => (append_comp_finAddFlip r s).symm
+  simpa only [Row.product, List.map_map] using
+    List.map_congr_left fun ⟨s, r⟩ _ => (append_comp_finAddFlip r s).symm
 
 /-! ### `DISTINCT` -/
 
@@ -398,24 +383,19 @@ theorem distinct_distinct (q : Query S n) : Equiv .ordered (distinct (distinct q
 theorem distinct_unionAll_self (q : Query S n) :
     Equiv .ordered (distinct (unionAll q q)) (distinct q) :=
   Equiv.of_eval_eq fun D _ => by
-    simp only [eval_distinct, eval_unionAll]
-    rcases q.eval D with e | rs
-    · rfl
-    simp only [Except.ok_bind, Except.pure_eq_ok,
-      List.Subset.dedup_append_right (List.Subset.refl rs)]
+    rcases h : q.eval D with _ | rs <;>
+      simp [eval_distinct, eval_unionAll, h, List.Subset.dedup_append_right (List.Subset.refl _)]
 
 /-- `WHERE` commutes with `DISTINCT`. The left side evaluates `p` on one copy of each row and the
 right side on every copy, but the copies are equal rows, so `p` has the same result, or fails, on
 all of them, and no condition is needed. Both sides keep the last copy of each kept row. -/
 theorem select_distinct (p : Expr n) (q : Query S n) :
-    Equiv .ordered (select p (distinct q)) (distinct (select p q)) := by
-  refine equiv_ordered_iff.mpr fun D _ => ?_
-  simp only [eval_select, eval_distinct]
-  rcases q.eval D with e | rs
-  · rfl
-  simp only [Except.ok_bind, pure_bind, Except.toOption_bind, Except.toOption_pure,
-    Expr.toOption_filterRows, List.mem_dedup]
-  split_ifs <;> simp [Cslib.ForMathlib.List.dedup_filter]
+    Equiv .ordered (select p (distinct q)) (distinct (select p q)) :=
+  equiv_ordered_iff.mpr fun D _ => by
+    rcases h : q.eval D with _ | rs <;>
+      simp only [eval_select, eval_distinct, h, Except.error_bind, Except.ok_bind, pure_bind,
+        Except.toOption_bind, Except.toOption_pure, Expr.toOption_filterRows, List.mem_dedup]
+    split_ifs <;> simp [Cslib.ForMathlib.List.dedup_filter]
 
 end Query
 

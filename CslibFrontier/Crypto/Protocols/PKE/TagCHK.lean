@@ -10,8 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.Signature.Scheme
 import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindCompare
 import CslibFrontier.Probability.PMF.Support
@@ -344,101 +344,32 @@ private def latchOracle (O : CHKCiphertext VK Ct Sig → Option Bool)
     | some pair => some pair
     | none => if bad c then some (c.ct, c.sig) else none)
 
-private noncomputable def flaggedHandler (O : CHKCiphertext VK Ct Sig → Option Bool)
+private noncomputable abbrev flaggedHandler (O : CHKCiphertext VK Ct Sig → Option Bool)
     (bad : CHKCiphertext VK Ct Sig → Bool) :
-    CHKCiphertext VK Ct Sig → StateT Bool PMF (Option Bool) := fun c b =>
-  PMF.pure (O c, b || bad c)
+    CHKCiphertext VK Ct Sig → StateT Bool PMF (Option Bool) :=
+  OracleComp.latchHandler (fun c => PMF.pure (O c)) fun c _ => bad c
 
-private theorem flaggedHandler_identicalUntilBad
-    (O₁ O₂ : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
-    (hagree : ∀ c, bad c = false → O₁ c = O₂ c) :
-    ProbOracleComp.IdenticalUntilBad (flaggedHandler O₁ bad) (flaggedHandler O₂ bad)
-      (· = true) := by
-  refine ProbOracleComp.identicalUntilBad_iff.mpr ⟨?_, ?_, ?_⟩
-  · intro c b hb a b' hb'
-    have hbf : b = false := Bool.eq_false_iff.mpr hb
-    have hbf' : b' = false := Bool.eq_false_iff.mpr hb'
-    subst hbf hbf'
-    cases hbad : bad c
-    · simp [flaggedHandler, hbad, hagree c hbad]
-    · simp [flaggedHandler, hbad]
-  · intro c b hb x hx
-    simp only [flaggedHandler, PMF.mem_support_pure_iff] at hx
-    subst hx
-    simp [hb]
-  · intro c b hb x hx
-    simp only [flaggedHandler, PMF.mem_support_pure_iff] at hx
-    subst hx
-    simp [hb]
-
-private theorem runWith_flaggedHandler_true {α : Type}
+private theorem eval_runState_latchOracle {α : Type}
     (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
-    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α)
-    {x : α × Bool} (hx : x ∈ (ProbOracleComp.runWith (flaggedHandler O bad) prog true).support) :
-    x.2 = true :=
-  ProbOracleComp.runWith_invariant (flaggedHandler O bad) (· = true)
-    (fun c b hb _ b' hmem => by
-      simp only [flaggedHandler, PMF.mem_support_pure_iff, Prod.mk.injEq] at hmem
-      rw [hmem.2, hb, Bool.true_or])
-    prog true rfl x.1 x.2 hx
-
-private theorem runWith_flaggedHandler_map_fst {α : Type}
-    (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
-    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α) (b : Bool) :
-    (ProbOracleComp.runWith (flaggedHandler O bad) prog b).map Prod.fst =
-      ProbComp.eval (prog.run fun c => pure (O c)) := by
-  have hmap := ProbOracleComp.runWith_map_state (flaggedHandler O bad)
-    (fun c (_ : Unit) => (PMF.pure (O c)).map (·, ())) (fun _ => ())
-    (fun c b => by simp [flaggedHandler, PMF.map]) prog b
-  have hro := ProbOracleComp.runWith_readOnly (fun c (_ : Unit) => PMF.pure (O c)) prog ()
-  calc (ProbOracleComp.runWith (flaggedHandler O bad) prog b).map Prod.fst
-      = ((ProbOracleComp.runWith (flaggedHandler O bad) prog b).map
-          fun (a, _) => (a, ())).map Prod.fst := by
-          rw [PMF.map_comp]
-          rfl
-    _ = (ProbOracleComp.runWith (fun c (_ : Unit) => (PMF.pure (O c)).map (·, ())) prog ()).map
-          Prod.fst := by rw [hmap]
-    _ = ProbComp.eval (prog.run fun c => pure (O c)) := by
-          have hfst : Prod.fst ∘ (fun x : α => (x, ())) = id := rfl
-          rw [hro, PMF.map_comp, hfst, PMF.map_id, OracleComp.evalWith_eq_interpret]
-          exact ProbOracleComp.interpret_pure_eq_eval_run prog O
+    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α) :
+    ProbComp.eval ((prog.runState (latchOracle O bad)).run none) =
+      ProbOracleComp.runWith (OracleComp.firstHitHandler (fun c => PMF.pure (O c))
+        fun c _ => if bad c then some (c.ct, c.sig) else none) prog none := by
+  rw [ProbOracleComp.eval_runState]
+  congr 1 with c (_ | _) <;>
+    simp [latchOracle, OracleComp.firstHitHandler_apply, ProbComp.eval_pure]
 
 private theorem eval_runState_latchOracle_map {α : Type}
     (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
     (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α) :
     (ProbComp.eval ((prog.runState (latchOracle O bad)).run none)).map
-        (fun x => (x.1, x.2.isSome)) =
+        (Prod.map id Option.isSome) =
       ProbOracleComp.runWith (flaggedHandler O bad) prog false := by
-  rw [ProbOracleComp.eval_runState]
-  refine ProbOracleComp.runWith_map_state _ _ Option.isSome (fun c opt => ?_) prog none
-  cases opt with
-  | none =>
-    cases hb : bad c <;> simp [latchOracle, flaggedHandler, hb, ProbComp.eval_pure, PMF.map]
-  | some pair =>
-    simp [latchOracle, flaggedHandler, ProbComp.eval_pure, PMF.map]
-
-private theorem latchOracle_invariant {α : Type}
-    (O : CHKCiphertext VK Ct Sig → Option Bool) (bad : CHKCiphertext VK Ct Sig → Bool)
-    (prog : ProbOracleComp (fun _ : CHKCiphertext VK Ct Sig => Option Bool) α)
-    {a : α} {pair : Ct × Sig}
-    (hmem : (a, some pair) ∈
-      (ProbComp.eval ((prog.runState (latchOracle O bad)).run none)).support) :
-    ∃ c, c.ct = pair.1 ∧ c.sig = pair.2 ∧ bad c = true := by
-  rw [ProbOracleComp.eval_runState] at hmem
-  have hinv := ProbOracleComp.runWith_invariant (fun c s => ProbComp.eval (latchOracle O bad c s))
-    (fun opt => ∀ p, opt = some p → ∃ c, c.ct = p.1 ∧ c.sig = p.2 ∧ bad c = true)
-    (fun c opt hopt r opt' hr => by
-      simp only [latchOracle, ProbComp.eval_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hr
-      intro p hp
-      cases opt with
-      | some q => exact hopt p (hr.2.symm.trans hp)
-      | none =>
-        cases hb : bad c
-        · simp [hb, hp] at hr
-        · simp only [hb, ↓reduceIte, hp, Option.some.injEq] at hr
-          exact ⟨c, (congrArg Prod.fst hr.2).symm, (congrArg Prod.snd hr.2).symm, hb⟩)
-    prog none (fun _ h => nomatch h) a (some pair) hmem
-  exact hinv pair rfl
+  rw [eval_runState_latchOracle, ProbOracleComp.runWith_firstHitHandler_map_isSome]
+  have hpred : (fun (c : CHKCiphertext VK Ct Sig) (_ : Option Bool) =>
+      (if bad c then some (c.ct, c.sig) else none).isSome) = fun c _ => bad c :=
+    funext₂ fun c _ => by cases bad c <;> rfl
+  simp only [flaggedHandler, hpred, Option.isSome_none]
 
 private theorem phase1_agree_of_not_bad [DecidableEq VK] (S : TagPKE PK SK Tag Ct)
     {OTS : Signature.Scheme VK OTSK Ct Sig} (encodeVK : VK → Tag)
@@ -526,8 +457,12 @@ private theorem jointPhase2_absorb [DecidableEq VK] [DecidableEq Ct] [DecidableE
   rw [hx] at hy
   supp_cases hy
   rename_i μ _ ct _ σ _ z hz
-  exact runWith_flaggedHandler_true (O₂ ⟨vk, ct, σ⟩) (isBadPhase2 OTS ⟨vk, ct, σ⟩)
-    (A.phase2 x.1 ⟨vk, ct, σ⟩) (x := z) hz
+  exact ProbOracleComp.runWith_invariant _ (· = true)
+    (fun _ _ hb _ _ hmem => by
+      simp only [flaggedHandler, OracleComp.latchHandler_apply, PMF.monad_map_eq_map,
+        PMF.pure_map, PMF.mem_support_pure_iff, Prod.mk.injEq, hb, Bool.true_or] at hmem
+      exact hmem.2)
+    (A.phase2 x.1 ⟨vk, ct, σ⟩) true rfl z.1 z.2 hz
 
 private theorem jointPhase2_map_fst [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
     (S : TagPKE PK SK Tag Ct) {OTS : Signature.Scheme VK OTSK Ct Sig}
@@ -547,7 +482,8 @@ private theorem jointPhase2_map_fst [DecidableEq VK] [DecidableEq Ct] [Decidable
     PMF.bind_congr_on_support _ _ _ fun σ _ => ?_
   have hcomp : Prod.fst ∘ (fun y : Bool × Bool => (y.1 == μ, y.2)) =
       (fun μ' => μ' == μ) ∘ Prod.fst := rfl
-  rw [hcomp, ← PMF.map_comp, runWith_flaggedHandler_map_fst]
+  rw [hcomp, ← PMF.map_comp, ProbOracleComp.runWith_latchHandler_map_fst,
+    ProbOracleComp.interpret_pure_eq_eval_run]
   rfl
 
 private theorem jointPhase2_map_snd [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
@@ -589,8 +525,9 @@ private theorem jointPhase2_apply_eq_of_good [DecidableEq VK] [DecidableEq Ct] [
     (tsum_congr fun σ => congrArg _ (tsum_congr fun z => ?_)))
   split_ifs with heq
   · rw [heq] at hy
-    exact (flaggedHandler_identicalUntilBad _ _ _
-      (S.phase2_agree_of_not_bad encodeVK sk pk ⟨vk, ct, σ⟩)).symm.run_apply
+    exact (ProbOracleComp.identicalUntilBad_latchHandler _ _ _ fun c' _ hc' =>
+      congrArg (fun o => PMF.pure o _)
+        (S.phase2_agree_of_not_bad encodeVK sk pk ⟨vk, ct, σ⟩ c' hc')).symm.run_apply
       (A.phase2 x.1 ⟨vk, ct, σ⟩) false z.1 z.2 hy
   · rfl
 
@@ -623,7 +560,9 @@ private theorem jointGame_map_fst [DecidableEq VK] [DecidableEq Ct] [DecidableEq
   simp only [jointGame, PMF.map_bind, jointPhase2_map_fst]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨vk, skOts⟩ _ =>
     PMF.bind_congr_on_support _ _ _ fun ⟨pk, sk⟩ _ => ?_
-  rw [← runWith_flaggedHandler_map_fst _ (isBadPhase1 OTS vk) _ false, PMF.bind_map]
+  rw [← ProbOracleComp.interpret_pure_eq_eval_run (A.phase1 pk) (O₁ vk sk pk),
+    ← ProbOracleComp.runWith_latchHandler_map_fst _ (fun c _ => isBadPhase1 OTS vk c) _ false,
+    PMF.bind_map]
   rfl
 
 private theorem eval_cca2Game_comm [DecidableEq VK] [DecidableEq Ct] [DecidableEq Sig]
@@ -659,10 +598,11 @@ private theorem advantage_game_game1_le [DecidableEq VK] [DecidableEq Ct] [Decid
   have hgood : ∀ y : Bool × Bool, y.2 ≠ true → jointSim y = jointReal y := fun y hy => by
     simp only [jointSim, jointReal, jointGame, PMF.bind_apply]
     refine tsum_congr fun ⟨vk, skOts⟩ => congrArg _ (tsum_congr fun ⟨pk, sk⟩ => congrArg _ ?_)
-    have h1 := (flaggedHandler_identicalUntilBad
-      (fun c' => S.cca2Decrypt (OTS := OTS) encodeVK sk pk c')
-      (simOracle S OTS encodeVK vk sk pk) (isBadPhase1 OTS vk)
-      (S.phase1_agree_of_not_bad encodeVK vk sk pk)).symm
+    have h1 := (ProbOracleComp.identicalUntilBad_latchHandler
+      (fun c' => PMF.pure (S.cca2Decrypt (OTS := OTS) encodeVK sk pk c'))
+      (fun c' => PMF.pure (simOracle S OTS encodeVK vk sk pk c'))
+      (fun c' _ => isBadPhase1 OTS vk c')
+      fun c' _ hc' => by rw [S.phase1_agree_of_not_bad encodeVK vk sk pk c' hc']).symm
     exact PMF.bind_apply_eq_of_good (bad := (· = true))
       (fun x hx => h1.run_apply (A.phase1 pk) false x.1 x.2 hx)
       (fun x hx y' hy' => S.jointPhase2_apply_eq_of_good encodeVK A vk skOts pk sk hx hy')
@@ -705,13 +645,17 @@ private theorem eval_cca2BadGame_eq_forger [DecidableEq VK] [DecidableEq Ct] [De
   refine PMF.bind_congr_on_support _ _ _ fun ⟨st1, hit1⟩ hhit1 => ?_
   cases hit1 with
   | some pair =>
-    obtain ⟨c, hct, hsig, hbad⟩ :=
-      latchOracle_invariant simO (isBadPhase1 OTS vk) (A.phase1 pk) hhit1
+    rw [eval_runState_latchOracle] at hhit1
+    obtain ⟨c, -, -, hhit⟩ := ProbOracleComp.exists_of_mem_support_runWith_firstHitHandler hhit1
+    cases hbad : isBadPhase1 OTS vk c <;>
+      simp only [hbad, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, Option.some.injEq] at hhit
+    subst hhit
     simp only [isBadPhase1, decide_eq_true_eq] at hbad
     simp [Function.comp_def, Option.isSome, ProbOracleComp.runState_pure, StateT.run_pure,
-      ProbComp.eval_pure, PMF.map, freshPair, ← hct, ← hsig, hbad.2]
+      ProbComp.eval_pure, PMF.map, freshPair, hbad.2]
   | none =>
-    simp only [Function.comp_def, Option.isSome, Bool.false_eq_true, ↓reduceIte,
+    simp only [Function.comp_def, Prod.map_apply, id_eq, Option.isSome, Bool.false_eq_true,
+      ↓reduceIte,
       ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, ProbOracleComp.runState_query,
       StateT.run_bind, StateT.run_lift, ProbOracleComp.logOracle_run, Signer.oneTime_nil,
       Signer.ofSign_apply, ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, pmf_norm]
@@ -724,16 +668,18 @@ private theorem eval_cca2BadGame_eq_forger [DecidableEq VK] [DecidableEq Ct] [De
     refine PMF.bind_congr_on_support _ _ _ fun ⟨_, hit2⟩ hhit2 => ?_
     cases hit2 with
     | some pair =>
-      obtain ⟨c', hct', hsig', hbad⟩ :=
-        latchOracle_invariant simO (isBadPhase2 OTS c) (A.phase2 st1 c) hhit2
+      rw [eval_runState_latchOracle] at hhit2
+      obtain ⟨c', -, -, hhit⟩ := ProbOracleComp.exists_of_mem_support_runWith_firstHitHandler hhit2
+      cases hbad : isBadPhase2 OTS c c' <;>
+        simp only [hbad, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, Option.some.injEq] at hhit
+      subst hhit
       simp only [isBadPhase2, decide_eq_true_eq] at hbad
       obtain ⟨hvk, hv, hne⟩ := hbad
-      have hpair : pair ≠ (ct, σ) := fun heq => hne (by
+      have hpair : (c'.ct, c'.sig) ≠ (ct, σ) := fun heq => hne (by
         rcases c' with ⟨_, _, _⟩
-        cases pair
         simp_all [c])
       simp [c, Option.isSome, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
-        freshPair, ← hct', ← hsig', hv, hpair]
+        freshPair, hv, hpair]
     | none =>
       simp [Option.isSome, ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
         freshPair]

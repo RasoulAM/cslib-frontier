@@ -57,8 +57,8 @@ tracked under `#5739`).
   a `G_T` membership test `isElemT`, and a group generator `gen`, drawing all exponents via
   `sampleExp` and enforcing canonical framing, canonical identity, subgroup, and `G_T` validation
   across key generation, encryption, and decryption.
-* `bb1Valid`: computable challenge-admissibility predicate (canonical MPK framing, one canonical
-  identity, two `G_T` messages).
+* `bb1Valid`: computable challenge-admissibility predicate (canonical MPK framing with valid `G₁`
+  subgroup and `G_T` public-key components, one canonical identity, two `G_T` messages).
 * `bb1SimBase`, `bb1SimHandler`, `bb1SelectiveToDBDH`: the simulated identity base, simulated key
   oracle, and Decision BDH distinguisher of the selective-identity reduction ([BonehBoyen2004]).
 
@@ -69,11 +69,14 @@ tracked under `#5739`).
 * `bb1WordIBE_correct`: unconditional word-level correctness for every prime order `q` (including
   `q = 2`), every canonical identity word (including `ofBits w * a + δ ≡ 0 [MOD q]`), and every
   `G_T` message.
+* `bb1Valid_encBB1MPK_eq_false_iff`, `bb1Valid_bb1MPKWord`: exact rejection characterization of
+  `bb1Valid` on framed master public keys and evaluation on honest `bb1MPKWord` keys.
 * `bb1EncryptWord_eq_none_iff`, `bb1WordIBE_encrypt_eq_pure_nil_of_invalid`,
   `eval_bb1WordIBE_encrypt`: rejection of invalid encryption inputs and exact evaluation of
   `(bb1WordIBE P decDesc isElemT gen n).encrypt` on honest master public keys, canonical
   identities, and valid `G_T` messages.
-* `bb1WordIBE_keyGen_eq_pure_nil_of_invalid`: rejection of non-canonical identities with `pure []`.
+* `bb1WordIBE_keyGen_eq_pure_nil_of_invalid`: rejection of out-of-range master-secret-key
+  exponents and non-canonical identities with `pure []`.
 * `bb1DecryptWord_eq_none_iff`, `bb1WordIBE_decrypt_eq_none_iff`: exact rejection of non-subgroup
   `G₀` secret-key components, non-subgroup `G₁` ciphertext components, and non-`G_T` payload words
   `c₂`.
@@ -299,23 +302,25 @@ abbrev encBB1CT : List Bool × List Bool × List Bool ↪ List Bool :=
     (δ : ZMod (P.G₀.order d))⟩ (id : ZMod (P.G₀.order d)) (r : ZMod (P.G₀.order d))
   encBB1SK P (d, P.G₀.encode d sk.sk₀, P.G₀.encode d sk.sk₁)
 
-/-- The computable challenge-admissibility predicate of `BB₁`: the master public key decodes
-canonically under `decDesc`, the two challenge identities are one canonical identity word for
-`ZMod q`, and both messages are accepted by the `G_T` membership test `isElemT`. -/
-@[expose] def bb1Valid (decDesc : PartialDecoder P.G₀.encDesc)
-    (isElemT : P.G₀.Desc × List Bool → Bool) (_n : ℕ)
-    (mpk : List Bool) (c₀ c₁ : List Bool × List Bool) : Bool :=
-  match (decBB1MPK P decDesc).decode mpk with
-  | some (d, _) =>
-    (c₀.1 == c₁.1) && isCanonicalIdWord (P.G₀.order d) c₀.1 && isElemT (d, c₀.2) &&
-      isElemT (d, c₁.2)
-  | none => false
-
 end Base
 
 section WordScheme
 
 variable (P : BiDecodablePairingGroupFamily)
+
+/-- The computable challenge-admissibility predicate of `BB₁`: the master public key decodes
+canonically under `decDesc` with canonical `G₁` subgroup words `(u₁, h₁)` and a `G_T` target word
+`T` accepted by `isElemT`, the two challenge identities are one canonical identity word for
+`ZMod q`, and both messages are accepted by `isElemT`. -/
+@[expose] def bb1Valid (decDesc : PartialDecoder P.G₀.encDesc)
+    (isElemT : P.G₀.Desc × List Bool → Bool) (_n : ℕ)
+    (mpk : List Bool) (c₀ c₁ : List Bool × List Bool) : Bool :=
+  match (decBB1MPK P.toPairingGroupFamily decDesc).decode mpk with
+  | some (d, u₁, h₁, T) =>
+    P.isElem₁ (d, u₁) && P.isElem₁ (d, h₁) && isElemT (d, T) &&
+      (c₀.1 == c₁.1) && isCanonicalIdWord (P.G₀.order d) c₀.1 &&
+      isElemT (d, c₀.2) && isElemT (d, c₁.2)
+  | none => false
 
 /-- The ciphertext word of the message word `m` to the identity word `w` with randomness `s` over
 a `BiDecodablePairingGroupFamily` and `G_T` membership test `isElemT`, computed with the encoded
@@ -374,7 +379,8 @@ non-`G_T` payloads. -/
     keyGen := fun msk w =>
       match (decBB1MSK P.toPairingGroupFamily decDesc).decode msk with
       | some (d, a, b, δ) =>
-        if isCanonicalIdWord (P.G₀.order d) w then
+        let q := P.G₀.order d
+        if decide (a < q) && decide (b < q) && decide (δ < q) && isCanonicalIdWord q w then
           (fun r => bb1SKWord P.toPairingGroupFamily d a b δ (ofBits w) r) <$>
             P.G₀.sampleExp n d
         else pure []
@@ -391,6 +397,31 @@ non-`G_T` payloads. -/
     decrypt := bb1WordDecrypt P decDesc isElemT }
 
 /-! ### Word-level rejection and correctness -/
+
+/-- Exact rejection characterization for `bb1Valid` on framed master public key words. -/
+theorem bb1Valid_encBB1MPK_eq_false_iff (decDesc : PartialDecoder P.G₀.encDesc)
+    (isElemT : P.G₀.Desc × List Bool → Bool) (n : ℕ)
+    (d : P.G₀.Desc) (u₁ h₁ T : List Bool) (c₀ c₁ : List Bool × List Bool) :
+    bb1Valid P decDesc isElemT n (encBB1MPK P.toPairingGroupFamily (d, u₁, h₁, T)) c₀ c₁ = false ↔
+      ¬ (P.isElem₁ (d, u₁) = true ∧ P.isElem₁ (d, h₁) = true ∧ isElemT (d, T) = true ∧
+        c₀.1 = c₁.1 ∧ isCanonicalIdWord (P.G₀.order d) c₀.1 = true ∧
+        isElemT (d, c₀.2) = true ∧ isElemT (d, c₁.2) = true) := by
+  simp only [bb1Valid, PartialDecoder.decode_enc, Bool.eq_false_iff, ne_eq, Bool.and_eq_true,
+    beq_iff_eq, and_assoc]
+
+/-- Evaluation of `bb1Valid` on an honest master public key word `bb1MPKWord`: the `G₁` subgroup
+checks hold unconditionally, leaving the `G_T` check on `T`, single canonical identity validation,
+and the `G_T` checks on both challenge messages. -/
+theorem bb1Valid_bb1MPKWord (decDesc : PartialDecoder P.G₀.encDesc)
+    (isElemT : P.G₀.Desc × List Bool → Bool) (n : ℕ) (d : P.G₀.Desc) (a b δ : ℕ)
+    (c₀ c₁ : List Bool × List Bool) :
+    bb1Valid P decDesc isElemT n (bb1MPKWord P.toPairingGroupFamily d a b δ) c₀ c₁ =
+      (isElemT (d, P.GT.encode d (((a : ZMod (P.G₀.order d)) * b) • P.GT.generator d)) &&
+        (c₀.1 == c₁.1) && isCanonicalIdWord (P.G₀.order d) c₀.1 &&
+        isElemT (d, c₀.2) && isElemT (d, c₁.2)) := by
+  simp only [bb1Valid, bb1MPKWord, bb1MPKOf, PartialDecoder.decode_enc,
+    BiDecodablePairingGroupFamily.isElem₁, BiDecodablePairingGroupFamily.G₁Dec,
+    DecodablePrimeOrderGroupFamily.isElem, P.decode₁_encode, Option.isSome_some, Bool.true_and]
 
 /-- Exact rejection characterization for `bb1EncryptWord`. -/
 theorem bb1EncryptWord_eq_none_iff (isElemT : P.G₀.Desc × List Bool → Bool)
@@ -410,15 +441,20 @@ theorem bb1DecryptWord_eq_none_iff (isElemT : P.G₀.Desc × List Bool → Bool)
         isElemT (d, c₂) = true) := by
   simp only [bb1DecryptWord, ite_eq_right_iff, reduceCtorEq, imp_false, Bool.and_eq_true, and_assoc]
 
-/-- `(bb1WordIBE P decDesc isElemT gen n).keyGen` rejects non-canonical identities with
-`pure []`. -/
+/-- `(bb1WordIBE P decDesc isElemT gen n).keyGen` rejects out-of-range master-secret-key exponents
+and non-canonical identities with `pure []`. -/
 theorem bb1WordIBE_keyGen_eq_pure_nil_of_invalid (decDesc : PartialDecoder P.G₀.encDesc)
     (isElemT : P.G₀.Desc × List Bool → Bool) (gen : ℕ → ProbComp P.G₀.Desc) (n : ℕ)
     (d : P.G₀.Desc) (a b δ : ℕ) (w : List Bool)
-    (h : isCanonicalIdWord (P.G₀.order d) w = false) :
+    (h : ¬ (a < P.G₀.order d ∧ b < P.G₀.order d ∧ δ < P.G₀.order d ∧
+      isCanonicalIdWord (P.G₀.order d) w = true)) :
     (bb1WordIBE P decDesc isElemT gen n).keyGen (encBB1MSK P.toPairingGroupFamily (d, a, b, δ)) w =
       pure [] := by
-  simp only [bb1WordIBE, PartialDecoder.decode_enc, h, Bool.false_eq_true, ↓reduceIte]
+  simp only [bb1WordIBE, PartialDecoder.decode_enc]
+  rw [ite_eq_right]
+  intro hc
+  simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc] at hc
+  exact h hc
 
 /-- `(bb1WordIBE P decDesc isElemT gen n).encrypt` rejects invalid identities, non-subgroup
 public-key components, and non-`G_T` target or message words with `pure []`. -/
@@ -531,10 +567,12 @@ theorem bb1WordIBE_correct (decDesc : PartialDecoder P.G₀.encDesc)
   intro keys hkeys
   simp only [bb1WordIBE] at hkeys
   supp_cases hkeys with ⟨d, -, a, ha, b, hb, δ, hδ, rfl⟩
-  refine ⟨d, a, b, δ, P.G₀.lt_order_of_mem_support_sampleExp ha,
-    P.G₀.lt_order_of_mem_support_sampleExp hb, P.G₀.lt_order_of_mem_support_sampleExp hδ,
-    rfl, fun w x hw sk hsk c hc => ?_⟩
-  simp only [bb1WordIBE, PartialDecoder.decode_enc, hw, ↓reduceIte] at hsk
+  have ha' := P.G₀.lt_order_of_mem_support_sampleExp ha
+  have hb' := P.G₀.lt_order_of_mem_support_sampleExp hb
+  have hδ' := P.G₀.lt_order_of_mem_support_sampleExp hδ
+  refine ⟨d, a, b, δ, ha', hb', hδ', rfl, fun w x hw sk hsk c hc => ?_⟩
+  simp only [bb1WordIBE, PartialDecoder.decode_enc, ha', hb', hδ', decide_true, hw,
+    Bool.and_self, ↓reduceIte] at hsk
   supp_cases hsk with ⟨r, -, rfl⟩
   simp only [bb1WordIBE, bb1MPKWord, bb1MPKOf, PartialDecoder.decode_enc, hw,
     BiDecodablePairingGroupFamily.isElem₁, BiDecodablePairingGroupFamily.G₁Dec,

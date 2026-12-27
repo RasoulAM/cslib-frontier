@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Automata.Omega.ParityGameDeterminacy.Arena
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Data.Finset.SDiff
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 import CslibFrontier.Foundations.Order.FiniteFixedPoint
 import Mathlib.Data.Fintype.EquivFin
 
@@ -250,18 +251,14 @@ private theorem exists_attractor_strategy {V : Type*} [DecidableEq V] (G : Parit
       have hv : v ∈ f^[k] X := huf.2 v hvU hadj
       exact ⟨hmono (Nat.le_of_lt hk) hv, lt_of_le_of_lt (hrank_le hv) (by omega)⟩
   refine ⟨σ, fun u hu ho => ⟨(hσ u hu ho).1, (hσ u hu ho).2.1⟩,
-    fun u hu ho v hv hadj => (hopp u hu ho v hv hadj).1, fun π hU hπ => ?_⟩
-  have hreach : ∀ r k₀, π k₀ ∈ A → rank (π k₀) ≤ r → ∃ k ≥ k₀, π k ∈ X := fun r =>
-    Nat.strongRecOn r fun r ih k₀ hk₀ hr => by
-      by_cases hX : π k₀ ∈ X
-      · exact ⟨k₀, le_rfl, hX⟩
-      · have hu : π k₀ ∈ A \ X := mem_sdiff.mpr ⟨hk₀, hX⟩
-        have hnxt : π (k₀ + 1) ∈ A ∧ rank (π (k₀ + 1)) < rank (π k₀) :=
-          if ho : G.owner (π k₀) = plr then hπ k₀ hu ho ▸ (hσ _ hu ho).2
-          else hopp _ hu ho _ (hU (k₀ + 1)).1 (hU k₀).2
-        obtain ⟨k, hk, hkX⟩ := ih (rank (π (k₀ + 1))) (by omega) (k₀ + 1) hnxt.1 le_rfl
-        exact ⟨k, by omega, hkX⟩
-  exact fun k₀ hk₀ => hreach (rank (π k₀)) k₀ hk₀ le_rfl
+    fun u hu ho v hv hadj => (hopp u hu ho v hv hadj).1, fun π hU hπ =>
+    ωSequence.leadsTo_measure (xs := ⟨π⟩) rank (p := (A : Set V)) (q := (X : Set V))
+      fun n k₀ ⟨hk₀, (hr : rank (π k₀) = n)⟩ =>
+        if hX : π k₀ ∈ X then ⟨k₀, le_rfl, .inl hX⟩ else
+          have hu : π k₀ ∈ A \ X := mem_sdiff.mpr ⟨hk₀, hX⟩
+          ⟨k₀ + 1, Nat.le_succ k₀, .inr (show π (k₀ + 1) ∈ A ∧ rank (π (k₀ + 1)) < n from
+            hr ▸ if ho : G.owner (π k₀) = plr then hπ k₀ hu ho ▸ (hσ _ hu ho).2
+              else hopp _ hu ho _ (hU (k₀ + 1)).1 (hU k₀).2)⟩⟩
 
 private theorem subWin_lift_of_trap {V : Type*} [DecidableEq V] (G : ParityGame V)
     {U B W : Finset V} {plr : Bool} {σ : PosStrategy V}

@@ -26,8 +26,8 @@ Intermediate Word-RAM realization step toward `#5349` ([LiLiangYuZhou2024]; [Pat
 sub-table layout (`MinimapReplaceLayout`, `MinimapTransRep`, `MinimapReplaceCtx`), the bounded
 slot-relocation loop (`minimapRelocStepProg`, `minimapRelocLoopProg`), and atomic fixed-capacity
 leaf key replacement (`minimapReplaceGenProg`, realizing `Minimap.replace`) as parameter-free
-(`¬ReadsWidth`) `Memory.Prog` subroutines certified via `Memory.FramedTriple`,
-`RealizesBounded .exact`, and `Realizes .exact`.
+(`¬ReadsWidth`) `Memory.Prog` subroutines certified via `Memory.FramedTriple` and
+`RealizesBounded .exact`.
 The full dynamic dictionary tree combining routing layers with leaf minimaps, together with table
 initialization for `MinimapTransRep` from a sampled `DynamicMatching.Scheme`, remains open under
 `#5349`.
@@ -61,10 +61,9 @@ records, and Word-RAM realizations are original formalization infrastructure ove
   `minimapRelocLoop_framedTriple` (`≤ 14 * numOps`), `iterationSafe_minimapRelocLoop`: relocation
   step and loop safety, framing, and uniform `RealizesBounded .exact` certificates.
 * `minimapReplace_framedTriple` (`≤ 112 * rounds + 204`),
-  `minimapReplace_framedTriple_of_notMem` (`≤ 8`), `realizesBounded_minimapReplaceGen`,
-  `realizes_minimapReplaceGen`: framed specifications (including `LeafMinimapRep` refinement,
-  disjoint-bit preservation, and external memory framing) and uniform `RealizesBounded .exact` and
-  `Realizes .exact` certificates for atomic leaf key replacement.
+  `minimapReplace_framedTriple_of_notMem` (`≤ 8`), `realizesBounded_minimapReplaceGen`: framed
+  specifications (including `LeafMinimapRep` refinement, disjoint-bit preservation, and external
+  memory framing) and uniform `RealizesBounded .exact` certificate for atomic leaf key replacement.
 
 ## References
 
@@ -2220,12 +2219,6 @@ theorem realizesBounded_minimapReplaceGen :
             dsimp only
             rwa [hloop_fr])
          | omega)
-
-/-- Uniform parameter-free `Realizes .exact` certificate for `minimapReplaceGenProg`. -/
-theorem realizes_minimapReplaceGen :
-    Realizes .exact minimapReplaceGenProg WordEncoding.encode WordEncoding.encode
-      MinimapReplacePre (fun _ _ => 0) :=
-  realizesBounded_minimapReplaceGen.toRealizes
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafMinimapReplace
 

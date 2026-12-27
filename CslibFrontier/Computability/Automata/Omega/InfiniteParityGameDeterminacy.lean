@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Automata.Omega.ParityGameDeterminacy
 public import CslibFrontier.Init
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 import Mathlib.SetTheory.Cardinal.Order
 
 /-!
@@ -105,23 +106,6 @@ theorem evenWinsPlay_iff_not_odd_of_prio_le {V : Type*} (G : ParityGame V) {d : 
   · exact absurd ⟨p, hodd, hinf, hbd⟩ hnotO
 
 /-! ### Part 2: Unified well-ordering fusion for forcing regions and attractors -/
-
-private theorem wf_stabilizes {ι : Type*} {r : ι → ι → Prop} (hr : WellFounded r)
-    (f : ℕ → ι) (hdec : ∀ k, f (k + 1) = f k ∨ r (f (k + 1)) (f k)) :
-    ∃ k₀ : ℕ, ∀ k ≥ k₀, f k = f k₀ := by
-  obtain ⟨_, ⟨k₀, rfl⟩, hmin⟩ := hr.has_min (Set.range f) ⟨f 0, 0, rfl⟩
-  refine ⟨k₀, fun k hk => ?_⟩
-  obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le hk
-  induction m with
-  | zero => rfl
-  | succ m ih =>
-    have ih' := ih (Nat.le_add_right k₀ m)
-    rcases hdec (k₀ + m) with heq | hlt
-    · rw [← Nat.add_assoc]
-      exact heq.trans ih'
-    · exfalso
-      rw [ih'] at hlt
-      exact hmin (f (k₀ + m + 1)) ⟨k₀ + m + 1, rfl⟩ hlt
 
 private def IsSubarena {V : Type*} (G : ParityGame V) (U : Set V) : Prop :=
   ∀ u ∈ U, ∃ v ∈ U, G.adj u v
@@ -226,14 +210,16 @@ private theorem forcesObj_fusion {V : Type*} (G : ParityGame V) (U : Set V) (plr
     · exact Or.inr hlt
     · exact Or.inl heq
     · exact absurd hmem ((hf_spec (k + 1)).2.2 (f k) hgt)
-  obtain ⟨k₀, hk₀⟩ := wf_stabilizes hr f hdec
-  apply hnoObj
-  refine hshift π k₀ ((f k₀).property.forces (π k₀) (hf_spec k₀).2.1 (fun j => π (k₀ + j)) rfl
-    (fun j => hUπ (k₀ + j)) fun j _ ho => ?_)
-  have hstep : k₀ + (j + 1) = (k₀ + j) + 1 := by omega
-  have hidx : idx (π (k₀ + j)) = some (f k₀) := hk₀ (k₀ + j) (Nat.le_add_right k₀ j) ▸ (hf_spec _).1
-  rw [hstep, hσπ (k₀ + j) ⟨hstay (k₀ + j), hnoX (k₀ + j)⟩ ho]
-  simp only [σ, hidx]
+  obtain ⟨_, _, ⟨⟩⟩ := ωSequence.leadsTo_wf (xs := ⟨f⟩) hr (fun p => {p}) ∅
+    (fun p => ωSequence.leadsTo_of_step_of_exit
+      (fun k ⟨hk, _⟩ => (hdec k).elim (fun h => .inl (h.trans hk))
+        fun h => .inr (.inr ⟨_, (show f k = p from hk) ▸ h, rfl⟩))
+      fun k₀ hk₀ => absurd (hshift π k₀ ((f k₀).property.forces (π k₀) (hf_spec k₀).2.1
+        (fun j => π (k₀ + j)) rfl (fun j => hUπ (k₀ + j)) fun j _ ho => by
+          have hidx : idx (π (k₀ + j)) = some (f k₀) := (hf_spec (k₀ + j)).1.trans
+            (congrArg some ((hk₀ _ (Nat.le_add_right k₀ j)).1.trans (hk₀ k₀ le_rfl).1.symm))
+          rw [← Nat.add_assoc, hσπ (k₀ + j) ⟨hstay (k₀ + j), hnoX (k₀ + j)⟩ ho]
+          simp only [σ, hidx])) hnoObj) 0 ⟨f 0, rfl⟩
 
 /-- One-step closure of a maximal forcing region `S_max`: `X ∩ U ⊆ S_max`, its complement
 `U \ S_max` is a subarena, and `plr` has no edges from `U \ S_max` into `S_max`. -/

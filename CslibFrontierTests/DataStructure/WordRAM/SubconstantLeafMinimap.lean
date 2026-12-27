@@ -527,7 +527,8 @@ theorem test_native_minimap_query_shared_code :
         y.regs (res 0) = 0 ∧ y.regs (res 1) = 0 ∧ y.regs (res 2) = 0 ∧ y ≠ x) := by
   have hpre (u : ℕ) (hu : u < 3) : MinimapQueryPre 24 (testMmCtx, u) testState0 :=
     ⟨360, 2, testScheme, testEnc0, testCtxValid, rfl, rfl, hu, by decide⟩
-  obtain ⟨r, C, frontier, src, res, c, hnw, hrun⟩ := runNativeSharedWith realizes_minimapQueryGen
+  obtain ⟨r, C, frontier, src, res, c, hnw, hrun⟩ :=
+    runNativeSharedWith realizesBounded_minimapQueryGen.toRealizes
   refine ⟨testMmCtx, testState0, r, C, frontier, src, res, c, rfl, rfl, hnw, ?_, ?_⟩
   · have hft := minimapQuery_framedTriple testCtxValid rfl rfl ⟨0, by decide⟩
     obtain ⟨x, y, hinit, hsrc, hms, hex, hm, hout⟩ := hrun 24 0 (testMmCtx, 0) testState0
@@ -624,7 +625,7 @@ theorem test_native_minimap_overwrite_shared_code :
         decide,
       hk, by decide⟩
   obtain ⟨r, C, frontier, src, _, c, hnw, hrun⟩ :=
-    runNativeSharedWith realizes_minimapOverwriteGen
+    runNativeSharedWith realizesBounded_minimapOverwriteGen.toRealizes
   refine ⟨testMmCtx, testState0, testScheme, enc', r, C, frontier, src, c, rfl, rfl, hnw, ?_, ?_⟩
   · have hft := minimapOverwrite_framedTriple testCtxValid (Or.inl (by decide)) testState0_wf
       ⟨0, by decide⟩ h0_mem ⟨0, by decide⟩ ⟨6, by decide⟩

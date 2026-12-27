@@ -36,16 +36,23 @@ set_option linter.privateModule false
 Tests for `CslibFrontier.Crypto.Protocols.TripartiteDH` over the shared `ZMod p` pairing fixture
 (`CslibFrontierTests.Crypto.PrimeFieldGroups`):
 
-* Non-vacuity and uniform strict PPT execution (`isPPTOn_jouxExecutionProb`) and three-party
-  agreement (`jouxKeyExchangeProb_correct` and concrete `ZMod 7` calculations).
+* Positive non-vacuity: uniform strict PPT execution (`isPPTOn_jouxExecutionProb`), poly-time
+  cross-group validation (`computableInPolyTime_validAlicePair`), three-party validated agreement
+  (`jouxKeyExchangeProb_correct`, `aliceDeriveKey`, `bobDeriveKey`, `carolDeriveKey`), and
+  nonzero support invariants for `jouxExecution`, `jouxExecutionProb`, and `jouxIdealKey`.
 * Active man-in-the-middle support witness: a concrete `ZMod 7` execution in
-  `jouxMitmExecution` where Alice and Carol derive `3`, Bob derives `2 ≠ 3`, and the attacker
-  recovers both keys.
+  `jouxMitmExecution` with valid nonzero shares where Alice and Carol derive `some 3`, Bob derives
+  `some 2 ≠ some 3`, and the attacker recovers both keys.
+* Negative and boundary checks: rejection (`none`, never `some 0`) on asymmetric Alice pairs
+  `(α₀ • g₀, 0)` and `(2 • g₀, 3 • g₁)` (keeping Bob and Carol synchronized at `none` and failing
+  2-party `toKeyExchangeOutcome` agreement), identity share injection, zero secret exponents, and
+  the `q = 2` prime-order boundary.
 -/
 namespace CslibFrontierTests.Crypto.TripartiteDH
 
 open Cslib Cslib.Crypto Cslib.Crypto.Protocols.TripartiteDH Cslib.Probability Turing.MultiTapeTM
 open CslibFrontierTests.Crypto.PrimeFieldGroups
+open scoped NNReal Cslib.Crypto.KeyExchange
 
 /-- Symmetric modular-multiplication pairing function on encoded bitstrings for `testPairing`. -/
 private def testPairEncoded : PrimeDesc × List Bool × List Bool → List Bool
@@ -70,46 +77,73 @@ private noncomputable abbrev testPairing : PairingGroupFamily :=
           (Decoder.nat.computableInPolyTime.comp hp.snd'.snd'))
         (computableInPolyTime_val.comp hp.fst')).encoding_comp)
 
+/-- Prime order `5` parameters in `testPairing`. -/
+private noncomputable abbrev d5 : primeFields.Desc := ⟨5, by decide⟩
+
 /-- Prime order `7` parameters in `testPairing`. -/
 private noncomputable abbrev d7 : primeFields.Desc := ⟨7, by decide⟩
 
 /-- Constant setup selecting `ZMod 7`. -/
 private noncomputable def setup7 (_n : ℕ) : PMF primeFields.Desc := PMF.pure d7
 
-/-- Concrete `ZMod 7` three-party agreement matching `testPairing`, together with PPT and
-correctness witnesses for `jouxKeyExchangeProb`. -/
+/-- Concrete `ZMod 7` validated three-party agreement matching `testPairing`, together with PPT,
+poly-time `ValidAlicePair`, and correctness witnesses for `jouxKeyExchangeProb`. -/
 private theorem joux_zmod7_agreement_and_ppt :
-    ((3 : ZMod 7) • testPairing.pair d7 ((4 : ZMod 7) • testPairing.G₀.generator d7)
-        ((5 : ZMod 7) • testPairing.G₁.generator d7) = (4 : ZMod 7)) ∧
-      ((4 : ZMod 7) • testPairing.pair d7 ((3 : ZMod 7) • testPairing.G₀.generator d7)
-        ((5 : ZMod 7) • testPairing.G₁.generator d7) = (4 : ZMod 7)) ∧
-      ((5 : ZMod 7) • testPairing.pair d7 ((4 : ZMod 7) • testPairing.G₀.generator d7)
-        ((3 : ZMod 7) • testPairing.G₁.generator d7) = (4 : ZMod 7)) ∧
+    let u₀ := (3 : ZMod 7) • testPairing.G₀.generator d7
+    let u₁ := (3 : ZMod 7) • testPairing.G₁.generator d7
+    let v₀ := (4 : ZMod 7) • testPairing.G₀.generator d7
+    let w₁ := (5 : ZMod 7) • testPairing.G₁.generator d7
+    ValidAlicePair testPairing d7 u₀ u₁ ∧
+      aliceDeriveKey testPairing d7 (3 : ZMod 7) v₀ w₁ = some (4 : ZMod 7) ∧
+      bobDeriveKey testPairing d7 (4 : ZMod 7) u₀ u₁ w₁ = some (4 : ZMod 7) ∧
+      carolDeriveKey testPairing d7 (5 : ZMod 7) u₀ u₁ v₀ = some (4 : ZMod 7) ∧
       (jouxKeyExchangeProb testPairing setup7).Correct ∧
       IsPPTOn encUnary (encJouxOutcome testPairing)
-        (fun n => jouxExecutionProb testPairing n d7) := by
-  have hA : (3 : ZMod 7) • testPairing.pair d7 ((4 : ZMod 7) • testPairing.G₀.generator d7)
-      ((5 : ZMod 7) • testPairing.G₁.generator d7) = (4 : ZMod 7) := by
-    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]
-    decide
-  have hB : (4 : ZMod 7) • testPairing.pair d7 ((3 : ZMod 7) • testPairing.G₀.generator d7)
-      ((5 : ZMod 7) • testPairing.G₁.generator d7) = (4 : ZMod 7) := by
-    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]
-    decide
-  have hC : (5 : ZMod 7) • testPairing.pair d7 ((4 : ZMod 7) • testPairing.G₀.generator d7)
-      ((3 : ZMod 7) • testPairing.G₁.generator d7) = (4 : ZMod 7) := by
-    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]
-    decide
-  have hppt : IsPPTOn encUnary (encJouxOutcome testPairing)
-      (fun n => jouxExecutionProb testPairing n d7) :=
-    isPPTOn_jouxExecutionProb testPairing (ComputableInPolyTime.id' (encIn := encUnary))
-      (ComputableInPolyTime.const d7)
-  exact ⟨hA, hB, hC, jouxKeyExchangeProb_correct testPairing setup7, hppt⟩
+        (fun n => jouxExecutionProb testPairing n d7) ∧
+      ComputableInPolyTime
+        (fun t : JouxTranscript testPairing =>
+          decide (ValidAlicePair testPairing t.groupParameters t.aliceZero t.aliceOne))
+        (encJouxTranscript testPairing) encBool := by
+  have hval : ValidAlicePair testPairing d7
+      ((3 : ZMod 7) • testPairing.G₀.generator d7)
+      ((3 : ZMod 7) • testPairing.G₁.generator d7) :=
+    (validAlicePair_smul_generator testPairing d7 (3 : ZMod 7)).mpr (by decide)
+  have hA : aliceDeriveKey testPairing d7 (3 : ZMod 7)
+      ((4 : ZMod 7) • testPairing.G₀.generator d7)
+      ((5 : ZMod 7) • testPairing.G₁.generator d7) = some (4 : ZMod 7) := by
+    rw [aliceDeriveKey_eq_some_iff]
+    refine ⟨by decide, by decide, by decide, ?_⟩
+    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]; decide
+  have hB : bobDeriveKey testPairing d7 (4 : ZMod 7)
+      ((3 : ZMod 7) • testPairing.G₀.generator d7)
+      ((3 : ZMod 7) • testPairing.G₁.generator d7)
+      ((5 : ZMod 7) • testPairing.G₁.generator d7) = some (4 : ZMod 7) := by
+    rw [bobDeriveKey_eq_some_iff]
+    refine ⟨by decide, by decide, hval, ?_⟩
+    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]; decide
+  have hC : carolDeriveKey testPairing d7 (5 : ZMod 7)
+      ((3 : ZMod 7) • testPairing.G₀.generator d7)
+      ((3 : ZMod 7) • testPairing.G₁.generator d7)
+      ((4 : ZMod 7) • testPairing.G₀.generator d7) = some (4 : ZMod 7) := by
+    rw [carolDeriveKey_eq_some_iff]
+    refine ⟨by decide, by decide, hval, ?_⟩
+    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]; decide
+  have hppt := isPPTOn_jouxExecutionProb testPairing (ComputableInPolyTime.id' (encIn := encUnary))
+    (ComputableInPolyTime.const d7)
+  have hchk : ComputableInPolyTime
+      (fun t : JouxTranscript testPairing =>
+        decide (ValidAlicePair testPairing t.groupParameters t.aliceZero t.aliceOne))
+      (encJouxTranscript testPairing) encBool :=
+    computableInPolyTime_validAlicePair testPairing
+      (encJouxTranscript_groupParameters_polyTime testPairing (.id' (encIn := _)))
+      (encJouxTranscript_aliceZero_polyTime testPairing (.id' (encIn := _)))
+      (encJouxTranscript_aliceOne_polyTime testPairing (.id' (encIn := _)))
+  exact ⟨hval, hA, hB, hC, jouxKeyExchangeProb_correct testPairing setup7, hppt, hchk⟩
 
 /-- Concrete `ZMod 7` active MitM execution witness in `jouxMitmExecution testPairing d7`:
-at exponents `(α, β, γ, α', β') = (2, 5, 3, 2, 4)`, Alice and Carol share transcript `acT` and
-key `3`, honest Bob sees transcript `bobT` and key `2 ≠ 3`, and the attacker recovers both
-keys. -/
+at nonzero unit exponents `(α, β, γ, α', β') = (2, 5, 3, 2, 4)`, Alice and Carol share transcript
+`acT` and key `some 3`, honest Bob sees transcript `bobT` and key `some 2 ≠ some 3`, and the
+attacker recovers both nonzero keys. -/
 private theorem joux_mitm_support_witness :
     let acT : JouxTranscript testPairing :=
       ⟨d7, (2 : ZMod 7) • testPairing.G₀.generator d7,
@@ -122,15 +156,15 @@ private theorem joux_mitm_support_witness :
         (5 : ZMod 7) • testPairing.G₀.generator d7,
         (3 : ZMod 7) • testPairing.G₁.generator d7⟩
     let outcome : JouxMitmOutcome testPairing :=
-      { aliceView := ⟨acT, (3 : ZMod 7)⟩
-        bobView := ⟨bobT, (2 : ZMod 7)⟩
-        carolView := ⟨acT, (3 : ZMod 7)⟩
-        adversaryACKey := (3 : ZMod 7)
-        adversaryBobKey := (2 : ZMod 7) }
+      { aliceView := ⟨acT, some (3 : ZMod 7)⟩
+        bobView := ⟨bobT, some (2 : ZMod 7)⟩
+        carolView := ⟨acT, some (3 : ZMod 7)⟩
+        adversaryACKey := some (3 : ZMod 7)
+        adversaryBobKey := some (2 : ZMod 7) }
     outcome ∈ (jouxMitmExecution testPairing d7).support ∧
-      outcome.aliceView.key = (3 : ZMod 7) ∧
-      outcome.bobView.key = (2 : ZMod 7) ∧
-      outcome.carolView.key = (3 : ZMod 7) ∧
+      outcome.aliceView.key = some (3 : ZMod 7) ∧
+      outcome.bobView.key = some (2 : ZMod 7) ∧
+      outcome.carolView.key = some (3 : ZMod 7) ∧
       outcome.adversaryACKey = outcome.aliceView.key ∧
       outcome.adversaryBobKey = outcome.bobView.key ∧
       outcome.aliceView.key ≠ outcome.bobView.key := by
@@ -138,16 +172,190 @@ private theorem joux_mitm_support_witness :
   simp only [jouxMitmExecution, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
     _root_.PMF.mem_support_bind_iff, _root_.PMF.mem_support_pure_iff,
     PMF.mem_support_uniformOfFintype, true_and]
-  refine ⟨2, 5, 3, 2, 4, ?_⟩
-  have hKey (a b c r : ZMod 7) (hr : a * b * c = r) :
-      a • testPairing.pair d7 (b • testPairing.G₀.generator d7)
-          (c • testPairing.G₁.generator d7) = r := by
-    rw [testPairing.pair_smul_generator_smul_generator, smul_smul]
-    change (a * (b * c)) • (1 : ZMod 7) = r
-    rw [smul_eq_mul, mul_one, ← mul_assoc]
-    exact hr
-  rw [hKey 2 4 3 3 (by decide), hKey 5 2 3 2 (by decide), hKey 3 4 2 3 (by decide),
-    hKey 4 2 3 3 (by decide), hKey 2 5 3 2 (by decide)]
+  have hmk : ∀ k : ZMod 7, k ≠ 0 → ∃ u : (ZMod 7)ˣ, (u : ZMod 7) = k := fun k hk => by
+    have : Fact (Nat.Prime 7) := ⟨by decide⟩
+    exact ⟨Units.mk0 k hk, Units.val_mk0 hk⟩
+  obtain ⟨u2, hu2⟩ := hmk 2 (by decide)
+  obtain ⟨u5, hu5⟩ := hmk 5 (by decide)
+  obtain ⟨u3, hu3⟩ := hmk 3 (by decide)
+  obtain ⟨u4, hu4⟩ := hmk 4 (by decide)
+  refine ⟨u2, u5, u3, u2, u4, ?_⟩
+  rw [hu2, hu3, hu4, hu5]
+  have hA (a b c r : ZMod 7) (ha : a ≠ 0) (hb : b • testPairing.G₀.generator d7 ≠ 0)
+      (hc : c • testPairing.G₁.generator d7 ≠ 0) (hr : a * b * c = r) :
+      aliceDeriveKey testPairing d7 a (b • testPairing.G₀.generator d7)
+          (c • testPairing.G₁.generator d7) = some r :=
+    (aliceDeriveKey_eq_some_iff ..).mpr ⟨ha, hb, hc, by
+      rw [testPairing.pair_smul_generator_smul_generator, smul_smul]
+      change (a * (b * c)) • (1 : ZMod 7) = r
+      rw [smul_eq_mul, mul_one, ← mul_assoc]; exact hr⟩
+  have hB (b a c r : ZMod 7) (hb : b ≠ 0) (ha : a ≠ 0)
+      (hc : c • testPairing.G₁.generator d7 ≠ 0) (hr : b * a * c = r) :
+      bobDeriveKey testPairing d7 b (a • testPairing.G₀.generator d7)
+          (a • testPairing.G₁.generator d7) (c • testPairing.G₁.generator d7) = some r :=
+    (bobDeriveKey_eq_some_iff ..).mpr ⟨hb, hc,
+      (validAlicePair_smul_generator testPairing d7 a).mpr ha, by
+      rw [testPairing.pair_smul_generator_smul_generator, smul_smul]
+      change (b * (a * c)) • (1 : ZMod 7) = r
+      rw [smul_eq_mul, mul_one, ← mul_assoc]; exact hr⟩
+  have hC : carolDeriveKey testPairing d7 (3 : ZMod 7)
+      ((2 : ZMod 7) • testPairing.G₀.generator d7) ((2 : ZMod 7) • testPairing.G₁.generator d7)
+      ((4 : ZMod 7) • testPairing.G₀.generator d7) = some (3 : ZMod 7) :=
+    (carolDeriveKey_eq_some_iff ..).mpr ⟨by decide, by decide,
+      (validAlicePair_smul_generator testPairing d7 (2 : ZMod 7)).mpr (by decide), by
+      rw [testPairing.pair_smul_generator_smul_generator, smul_smul]; decide⟩
+  rw [hC, hB 4 2 3 3 (by decide) (by decide) (by decide) (by decide),
+    hA 2 5 3 2 (by decide) (by decide) (by decide) (by decide)]
+  exact congrArg₂
+    (fun (kA kB : Option (ZMod 7)) => ({
+      aliceView := ⟨⟨d7, (2 : ZMod 7) • testPairing.G₀.generator d7,
+        (2 : ZMod 7) • testPairing.G₁.generator d7, (4 : ZMod 7) • testPairing.G₀.generator d7,
+        (3 : ZMod 7) • testPairing.G₁.generator d7⟩, kA⟩
+      bobView := ⟨⟨d7, (2 : ZMod 7) • testPairing.G₀.generator d7,
+        (2 : ZMod 7) • testPairing.G₁.generator d7, (5 : ZMod 7) • testPairing.G₀.generator d7,
+        (3 : ZMod 7) • testPairing.G₁.generator d7⟩, kB⟩
+      carolView := ⟨⟨d7, (2 : ZMod 7) • testPairing.G₀.generator d7,
+        (2 : ZMod 7) • testPairing.G₁.generator d7, (4 : ZMod 7) • testPairing.G₀.generator d7,
+        (3 : ZMod 7) • testPairing.G₁.generator d7⟩, some (3 : ZMod 7)⟩
+      adversaryACKey := some (3 : ZMod 7)
+      adversaryBobKey := some (2 : ZMod 7) } : JouxMitmOutcome testPairing))
+    (hA 2 4 3 3 (by decide) (by decide) (by decide) (by decide)).symm
+    (hB 5 2 3 2 (by decide) (by decide) (by decide) (by decide)).symm
+
+/-- Universal nonzero-support and anti-collapse regression across every `PairingGroupFamily`:
+honest `jouxExecution` and `jouxExecutionProb` outcomes always have valid transcripts, equal
+non-identity `some` keys (never `none` or `some 0`), and `jouxIdealKey` excludes both `none` and
+`some 0` while placing `some 2` in support on `ZMod 5`. -/
+example (P : PairingGroupFamily) (n : ℕ) (d : P.G₀.Desc) :
+    let t5 : JouxTranscript testPairing := ⟨d5, 2, 2, 3, 4⟩
+    (∀ out ∈ (jouxExecution P d).support,
+        out.transcript.IsValid ∧ out.aliceKey = out.bobKey ∧ out.bobKey = out.carolKey ∧
+          out.aliceKey ≠ none ∧ out.aliceKey ≠ some 0) ∧
+      (∀ out ∈ (ProbComp.eval (jouxExecutionProb P n d)).support,
+        out.transcript.IsValid ∧ out.aliceKey = out.bobKey ∧ out.bobKey = out.carolKey ∧
+          out.aliceKey ≠ none ∧ out.aliceKey ≠ some 0) ∧
+      (∀ t : JouxTranscript P,
+        (none : JouxKey P t) ∉ (jouxIdealKey P t).support ∧
+          (some 0 : JouxKey P t) ∉ (jouxIdealKey P t).support) ∧
+      some (2 : ZMod 5) ∈ (jouxIdealKey testPairing t5).support := by
+  refine ⟨fun out hout => ?_, fun out hout => ?_, fun t => ⟨?_, ?_⟩, ?_⟩
+  · obtain ⟨hv, hAB, hBC, k, hk, hk0⟩ := jouxExecution_support_valid P hout
+    exact ⟨hv, hAB, hBC, by simp [hk], fun h0 => hk0 (Option.some.inj (hk.symm.trans h0))⟩
+  · obtain ⟨hv, hAB, hBC, k, hk, hk0⟩ := jouxExecutionProb_support_valid P hout
+    exact ⟨hv, hAB, hBC, by simp [hk], fun h0 => hk0 (Option.some.inj (hk.symm.trans h0))⟩
+  · intro h
+    obtain ⟨_, hEq, _⟩ := (mem_support_jouxIdealKey_iff P).mp h
+    exact nomatch hEq
+  · intro h
+    obtain ⟨_, hEq, hk0⟩ := (mem_support_jouxIdealKey_iff P).mp h
+    exact hk0 (Option.some.inj hEq).symm
+  · exact (mem_support_jouxIdealKey_iff testPairing).mpr ⟨2, rfl, by decide⟩
+
+/-- Negative witness blocking asymmetric Alice share desync and identity-share injection across
+every `PairingGroupFamily` and concretely on `ZMod 5`: `(u₀, 0)` and nonzero mismatched
+`(2 • g₀, 3 • g₁)` fail `ValidAlicePair` and cause Bob and Carol to abort together with `none`
+(also failing 2-party `toKeyExchangeOutcome` agreement against Alice), and injecting `0` for any
+peer share or secret exponent yields `none`. -/
+example (P : PairingGroupFamily) (d : P.G₀.Desc) (α β γ : (ZMod (P.G₀.order d))ˣ) :
+    let a : ZMod (P.G₀.order d) := α
+    let b : ZMod (P.G₀.order d) := β
+    let c : ZMod (P.G₀.order d) := γ
+    let u₀ := a • P.G₀.generator d
+    let v₀ := b • P.G₀.generator d
+    let w₁ := c • P.G₁.generator d
+    let desyncOutcome : JouxOutcome P :=
+      { transcript := ⟨d, u₀, 0, v₀, w₁⟩
+        aliceKey := aliceDeriveKey P d a v₀ w₁
+        bobKey := bobDeriveKey P d b u₀ 0 w₁
+        carolKey := carolDeriveKey P d c u₀ 0 v₀ }
+    ¬ ValidAlicePair P d u₀ 0 ∧
+      desyncOutcome.bobKey = none ∧
+      desyncOutcome.carolKey = none ∧
+      desyncOutcome.toKeyExchangeOutcome.aliceKey ≠ desyncOutcome.toKeyExchangeOutcome.bobKey ∧
+      aliceDeriveKey P d a 0 w₁ = none ∧
+      aliceDeriveKey P d a v₀ 0 = none ∧
+      aliceDeriveKey P d 0 v₀ w₁ = none ∧
+      bobDeriveKey P d b u₀ (a • P.G₁.generator d) 0 = none ∧
+      carolDeriveKey P d c u₀ (a • P.G₁.generator d) 0 = none ∧
+      ¬ ValidAlicePair testPairing d5 (2 : ZMod 5) (3 : ZMod 5) ∧
+      bobDeriveKey testPairing d5 (4 : ZMod 5) (2 : ZMod 5) (3 : ZMod 5) (4 : ZMod 5) = none ∧
+      carolDeriveKey testPairing d5 (4 : ZMod 5) (2 : ZMod 5) (3 : ZMod 5) (4 : ZMod 5) = none := by
+  have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
+  have hnv : ¬ ValidAlicePair P d ((α : ZMod (P.G₀.order d)) • P.G₀.generator d) 0 :=
+    fun h => h.2.1 rfl
+  have hA : aliceDeriveKey P d α ((β : ZMod (P.G₀.order d)) • P.G₀.generator d)
+      ((γ : ZMod (P.G₀.order d)) • P.G₁.generator d) =
+      some ((α : ZMod (P.G₀.order d)) •
+        P.pair d ((β : ZMod (P.G₀.order d)) • P.G₀.generator d)
+          ((γ : ZMod (P.G₀.order d)) • P.G₁.generator d)) :=
+    (aliceDeriveKey_eq_some_iff ..).mpr ⟨α.ne_zero,
+      smul_ne_zero β.ne_zero (P.G₀.generator_ne_zero d),
+      smul_ne_zero γ.ne_zero (P.G₁.generator_ne_zero d), rfl⟩
+  have hB : bobDeriveKey P d β ((α : ZMod (P.G₀.order d)) • P.G₀.generator d) 0
+      ((γ : ZMod (P.G₀.order d)) • P.G₁.generator d) = none := by
+    simp only [bobDeriveKey, hnv, and_false, ↓reduceIte]
+  have hC : carolDeriveKey P d γ ((α : ZMod (P.G₀.order d)) • P.G₀.generator d) 0
+      ((β : ZMod (P.G₀.order d)) • P.G₀.generator d) = none := by
+    simp only [carolDeriveKey, hnv, and_false, ↓reduceIte]
+  have h5 : ¬ ValidAlicePair testPairing d5 (2 : ZMod 5) (3 : ZMod 5) := by
+    rintro ⟨-, -, hpair⟩
+    have hbad : (2 : ZMod 5) * 1 = (1 : ZMod 5) * 3 := by
+      simpa only [testPairing, PairingGroupFamily.ofSmulGenerator, bilinearOfSmulGenerator_apply,
+        primeFields, PrimeOrderGroupFamily.self] using hpair
+    exact absurd hbad (by decide)
+  refine ⟨hnv, hB, hC, ?_, by simp [aliceDeriveKey], by simp [aliceDeriveKey],
+    by simp [aliceDeriveKey], by simp [bobDeriveKey], by simp [carolDeriveKey],
+    h5, by simp [bobDeriveKey, h5], by simp [carolDeriveKey, h5]⟩
+  simp only [JouxOutcome.toKeyExchangeOutcome, hA, hB, ne_eq, reduceCtorEq, not_false_eq_true]
+
+/-- Prime-order-`2` boundary witness: on `ZMod 2`, `(ZMod 2)ˣ = {1}` is a singleton, so
+`jouxKeyExchange` and `jouxKeyExchangeProb` satisfy `EavSecureForTarget` with advantage `0` while
+`DecisionBDH` fails via `DecisionBDH.negligible_inv_order`. -/
+example :
+    let d2 : PrimeFieldGroups.PrimeDesc := ⟨2, Nat.prime_two⟩
+    (jouxKeyExchange testPairing fun _ => PMF.pure d2).EavSecureForTarget
+        (encJouxTranscript testPairing) (encJouxKey testPairing)
+        (fun _ => jouxIdealKey testPairing) ∧
+      (jouxKeyExchangeProb testPairing fun _ => PMF.pure d2).EavSecureForTarget
+        (encJouxTranscript testPairing) (encJouxKey testPairing)
+        (fun _ => jouxIdealKey testPairing) ∧
+      ¬ testPairing.DecisionBDH (fun _ => PMF.pure d2) := by
+  let d2 : PrimeFieldGroups.PrimeDesc := ⟨2, Nat.prime_two⟩
+  have hunif : PMF.uniformOfFintype (ZMod (testPairing.G₀.order d2))ˣ = PMF.pure 1 := by
+    have huniq : ∀ u : (ZMod 2)ˣ, u = 1 := fun u => by decide +revert
+    rw [← PMF.bind_pure (PMF.uniformOfFintype _)]
+    exact (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure 1) fun u _ =>
+      congrArg PMF.pure (huniq u)).trans (PMF.bind_const _ _)
+  have hsamp (n : ℕ) :
+      ProbComp.eval (testPairing.G₀.sampleNonzeroExp n d2) = PMF.pure 1 := by
+    rw [← PMF.bind_pure (ProbComp.eval (testPairing.G₀.sampleNonzeroExp n d2))]
+    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure 1) fun r hr => ?_).trans
+      (PMF.bind_const _ _)
+    obtain ⟨h1, hlt⟩ := testPairing.G₀.mem_support_sampleNonzeroExp n d2 hr
+    exact congrArg PMF.pure (by change r < 2 at hlt; omega)
+  have hA1 : aliceDeriveKey testPairing d2 (1 : ZMod 2)
+      ((1 : ZMod 2) • testPairing.G₀.generator d2)
+      ((1 : ZMod 2) • testPairing.G₁.generator d2) =
+      some ((1 : ZMod 2) • testPairing.GT.generator d2) :=
+    (aliceDeriveKey_eq_some_iff ..).mpr ⟨by decide, by decide, by decide,
+      by rw [testPairing.pair_smul_generator_smul_generator, smul_smul]; decide⟩
+  refine ⟨fun adv _ => negligible_of_le negligible_one_div_two_pow fun n => ?_,
+    fun adv _ => negligible_of_le negligible_one_div_two_pow fun n => ?_, fun hDBDH => ?_⟩
+  · have hEq : (jouxKeyExchange testPairing fun _ => PMF.pure d2).realGame adv n =
+        (jouxKeyExchange testPairing fun _ => PMF.pure d2).idealGame
+          (fun _ => jouxIdealKey testPairing) adv n := by
+      simp only [KeyExchange.realGame, KeyExchange.idealGame, Game.withSetup, KeyExchange.realView,
+        KeyExchange.idealView, jouxKeyExchange, jouxExecution, jouxIdealKey,
+        JouxOutcome.toKeyExchangeOutcome, pmf_norm, hunif, Units.val_one, hA1]
+    rw [hEq, Game.advantage_self]; exact zero_le
+  · have hEq : (jouxKeyExchangeProb testPairing fun _ => PMF.pure d2).realGame adv n =
+        (jouxKeyExchangeProb testPairing fun _ => PMF.pure d2).idealGame
+          (fun _ => jouxIdealKey testPairing) adv n := by
+      simp only [KeyExchange.realGame, KeyExchange.idealGame, Game.withSetup, KeyExchange.realView,
+        KeyExchange.idealView, jouxKeyExchangeProb, jouxExecutionProb, jouxIdealKey,
+        JouxOutcome.toKeyExchangeOutcome, pmf_norm, hsamp, hunif, Nat.cast_one, Units.val_one, hA1]
+    rw [hEq, Game.advantage_self]; exact zero_le
+  · exact not_negligible_const (c := ((2 : ℕ) : ℝ≥0)⁻¹) (by norm_num) hDBDH.negligible_inv_order
 
 end CslibFrontierTests.Crypto.TripartiteDH
 

@@ -184,7 +184,7 @@ private theorem isCycleOn_univ_iff {β : Type*} (f : Perm β) :
 
 omit [Fintype α] in
 /-- Inserting the new vertex after `a` keeps a permutation one cycle through all vertices. -/
-private theorem isCycleOn_insertAfter_iff [Finite α] (a : α) (σ : Perm α) :
+private theorem isCycleOn_insertAfter_iff (a : α) (σ : Perm α) :
     (insertAfter σ a).IsCycleOn Set.univ ↔ σ.IsCycleOn Set.univ := by
   rw [isCycleOn_univ_iff, isCycleOn_univ_iff]
   exact ⟨fun h x y => (sameCycle_iff σ a (some x) (some y)).1 (h _ _),

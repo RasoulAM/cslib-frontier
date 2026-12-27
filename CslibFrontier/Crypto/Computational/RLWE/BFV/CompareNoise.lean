@@ -231,7 +231,7 @@ theorem succProbability_bfvEqDecodeErrorGame_le {d t q : ℕ} [NeZero t] [NeZero
   exact toOuterMeasure_twoInput_condKey_le (3 ≤ t) secretLaw errALaw errBLaw rlkErrLaw {true}
     δ_s δ_ksk δ_a δ_b (hs hd0) (hksk hd0) (ha hdeg) (hb hdeg) _
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
-      have hok := bfvEq_decrypt_correct s rlk (encrypt t (castPoly s) a_a e_a m_a)
+      have hok := bfvEq_decrypt_eq_aeval s rlk (encrypt t (castPoly s) a_a e_a m_a)
         (encrypt t (castPoly s) a_b e_b m_b) m_a m_b e_a e_b
         (phase_encrypt t (castPoly s) a_a e_a m_a) (phase_encrypt t (castPoly s) a_b e_b m_b)
         he_a he_b (fun ht3 => by
@@ -321,7 +321,7 @@ theorem succProbability_bfvEqDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero 
         (encrypt t (castPoly s) a_b e_b m_b)) ≠ Polynomial.aeval (m_a - m_b) (eqPoly t)))
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
       obtain ⟨hph_a, hv_a⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_a e_a he_a m_a δm
-      have hok := bfvEq_decrypt_correct s rlk
+      have hok := bfvEq_decrypt_eq_aeval s rlk
         (encrypt t (castPoly s) a_a (e_a + e_shift) m_a)
         (encrypt t (castPoly s) a_b e_b m_b) (m_a + δm) m_b _ e_b
         hph_a (phase_encrypt t (castPoly s) a_b e_b m_b) hv_a he_b
@@ -565,7 +565,7 @@ theorem succProbability_bfvSignDecodeErrorGame_le {d t q : ℕ} [NeZero q] (ht :
   refine toOuterMeasure_rlkCond_bind_le (5 ≤ t) secretLaw rlkErrLaw {true} δ_s δ_ksk δ_in
     (hs hd0) (fun ht5 _ => hksk hd0 ht5) _ fun s rlk hs' hrlk' => ?_
   refine toOuterMeasure_encMap_le inErrLaw {true} (hin hdeg) _ fun a e_in he_in => ?_
-  have hok := bfvSign_decrypt_correct ht s rlk (encrypt t (castPoly s) a e_in m) m e_in
+  have hok := bfvSign_decrypt_eq_aeval ht s rlk (encrypt t (castPoly s) a e_in m) m e_in
     (phase_encrypt t (castPoly s) a e_in m) he_in
     (fun ht5 => by
       obtain ⟨e_rlk, hk, hbd⟩ := hrlk' ht5
@@ -647,7 +647,7 @@ theorem succProbability_bfvSignDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZer
       refine toOuterMeasure_encMap_le inErrLaw {false}
         (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hin_supp) _ fun a e_in he_in => ?_
       obtain ⟨hph, hv⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a e_in he_in m δm
-      have hok := bfvSign_decrypt_correct ht s rlk
+      have hok := bfvSign_decrypt_eq_aeval ht s rlk
         (encrypt t (castPoly s) a (e_in + e_shift) m) (m + δm) _ hph hv
         (fun ht5 => by
           obtain ⟨e_rlk, hk, hbd⟩ := hrlk' ht5
@@ -718,7 +718,7 @@ theorem succProbability_bfvLtDecodeErrorGame_le {d t q : ℕ} [NeZero q] (ht : O
         (encrypt t (castPoly s) a_b e_b m_b)) ≠ Polynomial.aeval (m_b - m_a) (ltPoly t)))
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
       obtain ⟨e_rlk, hk, hbd⟩ := hrlk' trivial
-      have hok := bfvLt_decrypt_correct ht s rlk (encrypt t (castPoly s) a_a e_a m_a)
+      have hok := bfvLt_decrypt_eq_aeval ht s rlk (encrypt t (castPoly s) a_a e_a m_a)
         (encrypt t (castPoly s) a_b e_b m_b) m_a m_b e_a e_b
         (phase_encrypt t (castPoly s) a_a e_a m_a) (phase_encrypt t (castPoly s) a_b e_b m_b)
         he_a he_b (fun _ => ⟨hq_decomp hdeg, hs' trivial, e_rlk, hk, hbd⟩) (hdec hdeg)
@@ -807,7 +807,7 @@ theorem succProbability_bfvLtDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero 
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
       obtain ⟨hph_b, hv_b⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_b e_b he_b m_b δm
       obtain ⟨e_rlk, hk, hbd⟩ := hrlk' trivial
-      have hok := bfvLt_decrypt_correct ht s rlk
+      have hok := bfvLt_decrypt_eq_aeval ht s rlk
         (encrypt t (castPoly s) a_a e_a m_a)
         (encrypt t (castPoly s) a_b (e_b + e_shift) m_b) m_a (m_b + δm) e_a _
         (phase_encrypt t (castPoly s) a_a e_a m_a) hph_b he_a hv_b

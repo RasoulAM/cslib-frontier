@@ -28,8 +28,8 @@ compression and quotient assembly during subtree construction:
    `idCompressorGenProg` to produce the compressed leaf identifier `id_d`, and updating
    `f0 := id_d` and `f2 := (qPrev <<< e.remPrev) + xR` while leaving fields `f1, f3, f4, f5` and
    all disjoint bitstream slices unchanged.
-2. **Realization and framed cost (`realizesBounded_compressLeafLoop`, `realizes_compressLeafLoop`,
-   `compressLeafLoop_spec`)**: certifies frontier-bounded and exact parameter-free (`¬ReadsWidth`,
+2. **Realization and framed cost (`realizesBounded_compressLeafLoop`,
+   `compressLeafLoop_spec`)**: certifies frontier-bounded parameter-free (`¬ReadsWidth`,
    `work = 0`, `O(memoryCost + 1)` native instructions)
    Word-RAM realization via `CompressLeafLoopPre` and establishes `Memory.FramedTriple` execution
    with `cost ≤ e.len * (idCompressorCostBound P P.depth n_clmul + 14)` and `SeedEvalReady`
@@ -44,9 +44,8 @@ compression and quotient assembly during subtree construction:
 
 ## Main results
 
-* `realizesBounded_compressLeafLoop`, `realizes_compressLeafLoop`: parameter-free
-  `RealizesBounded .exact` and `Realizes .exact` (`work = 0`) certificates for
-  `compressLeafLoopProg`.
+* `realizesBounded_compressLeafLoop`: parameter-free `RealizesBounded .exact` (`work = 0`)
+  certificate for `compressLeafLoopProg`.
 * `compressLeafLoop_spec`: framed functional, `SeedEvalReady`-preserving, and bitstream-preserving
   specification for `compressLeafLoopProg ((e, 0), e.len)`
   (`cost ≤ e.len * (idCompressorCostBound P P.depth n_clmul + 14)`).
@@ -194,13 +193,6 @@ theorem realizesBounded_compressLeafLoop :
     fun ⟨_, _⟩ _ => by
       dsimp only [compressLeafStepProg]
       prog_cost [memoryCost_readBitsAtGenProg]
-
-/-- Parameter-free (`¬ReadsWidth`, `work = 0`) `Realizes .exact` certificate for
-`compressLeafLoopProg`. -/
-theorem realizes_compressLeafLoop :
-    Realizes .exact compressLeafLoopProg WordEncoding.encode WordEncoding.encode
-      CompressLeafLoopPre (fun _ _ => 0) :=
-  realizesBounded_compressLeafLoop.toRealizes
 
 /-! ## Section 2: Step and Loop Functional Specifications -/
 

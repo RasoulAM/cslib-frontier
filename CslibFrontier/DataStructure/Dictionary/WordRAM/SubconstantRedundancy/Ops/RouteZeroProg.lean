@@ -12,15 +12,15 @@ import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
 import CslibFrontier.Tactic.Realize
 
 /-!
-# Low-Level Programs and `Realizes` Certificates for Level `0 → 1` Routing
+# Low-Level Programs and `RealizesBounded` Certificates for Level `0 → 1` Routing
 
 Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXiv:2310.20536v1`,
-Section 5.1 and Section 5.6). Factors out the `WordEncoding` and `Realizes .exact` (`¬ReadsWidth`)
-realization layer for top-level `0 → 1` key routing and `LevelDesc` step-parameter lookup cleanly
-below `Layout` and `TreeMemRep`:
+Section 5.1 and Section 5.6). Factors out the `WordEncoding` and `RealizesBounded .exact`
+(`¬ReadsWidth`) realization layer for top-level `0 → 1` key routing and `LevelDesc`
+step-parameter lookup cleanly below `Layout` and `TreeMemRep`:
 
 1. **Overflow-free level-`0` key split (`paddedSplitZero`)**: defines `paddedSplitZero` and
-   `paddedSplitZeroGenProg` (`Realizes .exact`, `0` memory operations, empty modifies-set)
+   `paddedSplitZeroGenProg` (`RealizesBounded .exact`, `0` memory operations, empty modifies-set)
    computing `(x % 2 ^ s₀, x / 2 ^ s₀)` for both external (`tag = 0`, `x = idx`) and sentinel
    (`tag = 1`, `x = U + idx`) keys without forming `U + idx` in registers.
 2. **Descriptor lookup and level `0 ↔ 1` builders (`DescLookupEnv`, `RouteZeroEnv`)**: defines
@@ -28,7 +28,7 @@ below `Layout` and `TreeMemRep`:
    words) and `buildPrimZeroOneGenProg` (`cost ≤ 96` read-only).
 3. **Top-level key routing (`routeKeyToCoordOneGenProg`)**: composes `paddedSplitZeroGenProg`,
    `buildPrimZeroOneGenProg`, and `primZeroToCoordOneGenProg` with `RouteKeyToCoordOnePre` and
-   parameter-free `Realizes .exact`.
+   parameter-free `RealizesBounded .exact`.
 
 ## Main definitions
 
@@ -45,11 +45,11 @@ below `Layout` and `TreeMemRep`:
 ## Main results
 
 * `paddedSplitZero_real_eq`, `paddedSplitZero_sentinel_eq`, `paddedSplitZero_framedTriple`,
-  `realizes_paddedSplitZeroGen`: algebraic correctness, `Memory.FramedTriple`, and `Realizes .exact`
-  for `paddedSplitZeroGenProg`.
-* `buildPrimZeroOne_framedTriple`, `realizes_buildPrimZeroOneGen`,
-  `realizes_routeKeyToCoordOneGen`: framed specifications and parameter-free `Realizes .exact`
-  certificates for all exported programs.
+  `realizesBounded_paddedSplitZeroGen`: algebraic correctness, `Memory.FramedTriple`, and
+  `RealizesBounded .exact` for `paddedSplitZeroGenProg`.
+* `buildPrimZeroOne_framedTriple`, `realizesBounded_buildPrimZeroOneGen`,
+  `realizesBounded_routeKeyToCoordOneGen`: framed specifications and parameter-free
+  `RealizesBounded .exact` certificates for all exported programs.
 
 ## References
 
@@ -142,10 +142,10 @@ theorem paddedSplitZero_framedTriple (w U s₀ tag idx : ℕ) (s : Memory.State)
     simp only [h, ↓reduceIte, hb, Bool.false_eq_true]
     exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `paddedSplitZeroGenProg`
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `paddedSplitZeroGenProg`
 (`¬ReadsWidth`). -/
-theorem realizes_paddedSplitZeroGen :
-    Realizes .exact paddedSplitZeroGenProg
+theorem realizesBounded_paddedSplitZeroGen :
+    RealizesBounded .exact paddedSplitZeroGenProg
       (WordEncoding.encode (α := (ℕ × ℕ) × (ℕ × ℕ)))
       (WordEncoding.encode (α := ℕ × ℕ))
       PaddedSplitZeroPre (fun _ _ => 0) := by
@@ -284,13 +284,13 @@ theorem buildPrimZeroOne_framedTriple {w : ℕ} {de : DescLookupEnv} {s : Memory
   rw [hsp.1, hsp.2]
   exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `buildPrimZeroOneGenProg`. -/
-theorem realizes_buildPrimZeroOneGen :
-    Realizes .exact buildPrimZeroOneGenProg
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `buildPrimZeroOneGenProg`. -/
+theorem realizesBounded_buildPrimZeroOneGen :
+    RealizesBounded .exact buildPrimZeroOneGenProg
       (WordEncoding.encode (α := DescLookupEnv))
       (WordEncoding.encode (α := PrimZeroOneParams))
       BuildZeroOneStepPre (fun _ _ => 0) := by
-  realize [realizes_readLevelDescGen, realizes_buildStepCoordGen]
+  realize [realizesBounded_readLevelDescGen, realizesBounded_buildStepCoordGen]
   all_goals (
     obtain ⟨hr0, hr1, hbs_p⟩ := h
     have hld0 := readLevelDesc_state_and_cost
@@ -307,7 +307,7 @@ theorem realizes_buildPrimZeroOneGen :
         exact hbs_p
     | exact Nat.one_lt_two_pow (by omega))
 
-/-! ## Section 3: Top-Level Key-to-Level-`1` Program and `Realizes` Certificate -/
+/-! ## Section 3: Top-Level Key-to-Level-`1` Program and `RealizesBounded` Certificate -/
 
 /-- Route `(tag, idx)` (`tag = 0` for real key `u : Fin U`, `tag = 1` for sentinel key `i : Fin n`)
 from `Fin P.paddedUniv` to its level-`1` coordinate `LevelCoordWord` (`≤ 96` descriptor reads plus
@@ -340,14 +340,14 @@ private theorem paddedSplitZero_state_res (U s₀ tag idx : ℕ) (s : Memory.Sta
     simp only [h, ↓reduceIte, hb, Bool.false_eq_true]
     exact ⟨StateTransitionSpec.clientState_pure _ _, StateTransitionSpec.clientResult_pure _ _⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate for `routeKeyToCoordOneGenProg`. -/
-theorem realizes_routeKeyToCoordOneGen :
-    Realizes .exact routeKeyToCoordOneGenProg
+/-- Uniform parameter-free `RealizesBounded .exact` certificate for `routeKeyToCoordOneGenProg`. -/
+theorem realizesBounded_routeKeyToCoordOneGen :
+    RealizesBounded .exact routeKeyToCoordOneGenProg
       (WordEncoding.encode (α := RouteZeroEnv × (ℕ × ℕ)))
       (WordEncoding.encode (α := LevelCoordWord))
       RouteKeyToCoordOnePre (fun _ _ => 0) := by
-  realize
-    [realizes_paddedSplitZeroGen, realizes_buildPrimZeroOneGen, realizes_primZeroToCoordOneGen]
+  realize [realizesBounded_paddedSplitZeroGen, realizesBounded_buildPrimZeroOneGen,
+    realizesBounded_primZeroToCoordOneGen]
   all_goals (
     rcases d with ⟨rz, ⟨tag, idx⟩⟩
     obtain ⟨hps_p, hbp_p, hpz_p⟩ := h

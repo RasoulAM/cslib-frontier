@@ -21,8 +21,8 @@ Tests `RouterEvalProg` toward `#5349` ([LiLiangYuZhou2024], Section 5.1) via pla
   double-tabulation (`usesDoubleTab = 1`) and trinomial (`usesDoubleTab = 0`) regimes;
 * self-inverse `idCompressorGenProg_framedTriple` involution test (`(14, 5) ↦ (7, 5) ↦ (14, 5)`)
   verifying `Memory.WellFormed 16`, cost bounds, and outside-frame sentinels;
-* native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via `realizes_routerRoundGen`
-  and `realizes_idCompressorGen`;
+* native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
+  `realizesBounded_routerRoundGen` and `realizesBounded_idCompressorGen`;
 * sequential `routerThenId_framedTriple` / `idThenRouter_framedTriple` (`ℕ × ℕ × ℕ`),
   `RouterLevelAgree`, `IdLevelAgree`, `RouterLevelLayout`, and `IdLevelLayout` bridge checks.
 -/
@@ -186,8 +186,8 @@ theorem test_id_compressor_roundtrip :
     decide
   exact ⟨hr₁_val, hr₂, hcost₁, hs₂_fr, hs₂_wf, hs₂_0, hs₂_25⟩
 
-/-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via `realizes_routerRoundGen`
-in the trinomial regime. -/
+/-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
+`realizesBounded_routerRoundGen` in the trinomial regime. -/
 theorem test_native_router_execWithin :
     let dp : DoubleTabEvalParams := ⟨16, 1, 13, 2, 2, 2, 4⟩
     let tp : TrinomialEvalParams := ⟨16, 1, 13, 10, 2, 18, 1, 3, 2, 4⟩
@@ -199,7 +199,8 @@ theorem test_native_router_execWithin :
       memoryState f x = tabInitState ∧ ExecWithin 16 c x y T ∧
       y.regs (res 0) = 9 ∧ y.regs f = 26 ∧ y ≠ x := by
   intro dp tp rp
-  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ := runNativeShared realizes_routerRoundGen
+  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ :=
+    runNativeShared realizesBounded_routerRoundGen.toRealizes
   have hr : RouterRoundValid 16 77 1 rp tabInitState := tabInit_routerValid_tri
   have htw := hr.tri_vp (by decide)
   have hpre : RouterRoundPre 16 (rp, 5) tabInitState := by
@@ -227,7 +228,8 @@ theorem test_native_router_execWithin :
         decide)
       (fun j => by fin_cases j <;> decide)⟩
 
-/-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via `realizes_idCompressorGen`. -/
+/-- Native `ExecWithin 16` (`¬ReadsWidth`, `y ≠ x`) certification via
+`realizesBounded_idCompressorGen`. -/
 theorem test_native_id_compressor_execWithin :
     let tp : TrinomialEvalParams := ⟨16, 1, 13, 10, 2, 18, 1, 3, 2, 4⟩
     ∃ (r T : ℕ) (f : Fin r) (src : Fin 12 → Fin r) (res : Fin 2 → Fin r) (c : Code .exact r)
@@ -238,7 +240,8 @@ theorem test_native_id_compressor_execWithin :
       memoryState f x = tabInitState ∧ ExecWithin 16 c x y T ∧
       y.regs (res 0) = 7 ∧ y.regs (res 1) = 5 ∧ y.regs f = 26 ∧ y ≠ x := by
   intro tp
-  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ := runNativeShared realizes_idCompressorGen
+  obtain ⟨r, C, f, src, res, c, hnw, hrun⟩ :=
+    runNativeShared realizesBounded_idCompressorGen.toRealizes
   have htw := trinomial_witness_valid (kDeg := 2) (sOut := 4) (by decide) (by decide)
   have hpre : IdCompressorPre 16 (tp, (14, 5)) tabInitState :=
     ⟨77, 1, htw, tabInitState_spec.1, by decide, by decide, by decide⟩

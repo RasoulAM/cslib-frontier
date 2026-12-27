@@ -35,7 +35,7 @@ levels):
 3. `pass1InnerOverflowProg`: invokes `stepAndPushWaitProg` at level `j` (`2 ≤ j ≤ depth`) and
    rewrites item `idx` with its level-`(j - 1)` coordinates, storing `f1 = 0` when `lvl0 < j` and
    `f1 = packSlotCode qB (depth + 1) 0 extCur` (incrementing `extCur`) otherwise, with a uniform
-   `Realizes .exact` certificate (`work = 0`), a single-node `Memory.FramedTriple`
+   `RealizesBounded .exact` certificate (`work = 0`), a single-node `Memory.FramedTriple`
    (`pass1InnerOverflow_seeds_spec`), and a subtree-row scan `Memory.FramedTriple`
    (`pass1InnerOverflow_row_spec`) under `U ≤ 2 ^ w` (no `V ≤ 2 ^ w` or `TreeMemRep`).
 
@@ -61,15 +61,15 @@ levels):
   `SubtreeRebuild.fiberCursorInv_step`: initialization, skip, and monotone step transitions for
   `FiberCursorInv`.
 * `SubtreeRebuild.resetCursorProg_eq_pure`, `SubtreeRebuild.resetCursor_framedTriple`,
-  `SubtreeRebuild.realizes_resetCursor`: `pure` equation, cost-`0` `Memory.FramedTriple`, and exact
-  realization for `resetCursorProg`.
+  `SubtreeRebuild.realizesBounded_resetCursor`: `pure` equation, cost-`0` `Memory.FramedTriple`, and
+  exact realization for `resetCursorProg`.
 * `SubtreeRebuild.pass1ExtCount_zero`, `SubtreeRebuild.pass1ExtCount_skip`: initial value and
   non-overflow step for `pass1ExtCount`.
 * `SubtreeRebuild.subtreeWaitInv_empty`, `SubtreeRebuild.subtreeWaitInv_skip`,
   `SubtreeRebuild.subtreeWaitInv_push`, `SubtreeRebuild.subtreeWaitRow_skip`: empty, skip, and push
   transitions for `SubtreeWaitInv`, and contiguous waiting-list row transport across non-overflow
   steps.
-* `SubtreeRebuild.realizes_pass1InnerOverflow`,
+* `SubtreeRebuild.realizesBounded_pass1InnerOverflow`,
   `SubtreeRebuild.one_le_memoryCost_pass1InnerOverflow`,
   `SubtreeRebuild.pass1InnerOverflow_seeds_spec`,
   `SubtreeRebuild.pass1InnerOverflow_row_spec`: exact realization, positive memory-cost lower
@@ -204,9 +204,10 @@ theorem resetCursor_framedTriple {w : ℕ} (a b cnt : ℕ) (s : Memory.State) :
   rw [resetCursorProg_eq_pure]
   exact Memory.FramedTriple.pure ⟨rfl, rfl⟩
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `resetCursorProg`. -/
-theorem realizes_resetCursor :
-    Realizes .exact resetCursorProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`resetCursorProg`. -/
+theorem realizesBounded_resetCursor :
+    RealizesBounded .exact resetCursorProg WordEncoding.encode WordEncoding.encode
       (fun _ _ _ => True) (fun _ _ => 0) := by
   realize
 
@@ -492,12 +493,13 @@ def Pass1InnerOverflowPre (w : ℕ) (a : Pass1OverflowArgs) (s : Memory.State) :
     Fits w (a.sw.depth + 1) ∧ Fits w (a.extCur + 1) ∧
     Fits w (packSlotCode a.qB (a.sw.depth + 1) 0 a.extCur))
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `pass1InnerOverflowProg`. -/
-theorem realizes_pass1InnerOverflow :
-    Realizes .exact pass1InnerOverflowProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_pass1InnerOverflow :
+    RealizesBounded .exact pass1InnerOverflowProg WordEncoding.encode WordEncoding.encode
       Pass1InnerOverflowPre (fun _ _ => 0) := by
-  realize [realizes_stepAndPushWait, realizes_packSlotCodeGen, realizes_writeItemTupleGen]
+  realize [realizesBounded_stepAndPushWait, realizesBounded_packSlotCodeGen,
+    realizesBounded_writeItemTupleGen]
   all_goals
     obtain ⟨hsp, hrt, hge⟩ := h
     try rw [packSlotCodeGenProg_eq_pure, StateTransitionSpec.clientState_pure]

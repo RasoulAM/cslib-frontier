@@ -200,7 +200,7 @@ SimplePIR augmented LWE matrix `[A *ᵥ s + e + Δ · e_j | A]` with `n` RLWE en
     (rlweSecretLaw : PMF (Fin 1 → Fin d → ZMod Q))
     (rlweErrorLaw : PMF (Fin n → Fin d → ZMod Q)) (j : Fin c) :
     PMF (_root_.Matrix (Fin c) (Fin (n + 1)) (ZMod (2 ^ w)) × (Fin n → Ciphertext d Q)) := do
-  let keys ← ProbComp.eval (LWE.keyGen n c w η)
+  let keys ← ProbComp.eval (LWE.samplePair n c w η)
   let rlwePair ← ModuleLWE.sampleLaw rlweSecretLaw rlweErrorLaw
   return (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 rlwePair)
 
@@ -237,7 +237,7 @@ theorem hintlessQueryLaw_eq_hintlessQuery (P : HintlessPIRParams) [NeZero P.Q] (
     simpa only [hintlessQuery, ZMod.coe_valMinAbs, moduleLWEPairToRLWECtVec] using
       (hintlessQuery_ctS_eq_moduleLWEPairOf P A s (fun k => ((s k).val : ℤ)) e j s_r A_r
         (fun k t => (e_r k t).valMinAbs))
-  unfold hintlessQueryLaw ModuleLWE.sampleLaw LWE.keyGen
+  unfold hintlessQueryLaw ModuleLWE.sampleLaw LWE.samplePair
   simp only [pmf_norm, hintlessQuery, simplePIROnlineQuery, LWE.publicMatrixInt,
     LWE.publicMatrix_eq_augmentedMatrix, shiftCol0Matrix_augmentedMatrix]
   refine congrArg (PMF.bind _) (funext fun inputs => ?_)
@@ -273,7 +273,7 @@ theorem hintlessPIR_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
         ((hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j).bind fun v => ProbComp.eval (D v))
         ((hintlessUniformQueryLaw c n w d Q).bind fun v => ProbComp.eval (D v)) ≤
       ModuleLWE.advantage rlweSecretLaw rlweErrorLaw (fun A_r b_r => do
-        let keys ← LWE.keyGen n c w η
+        let keys ← LWE.samplePair n c w η
         D (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 (A_r, b_r))) +
       LWE.advantage (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
         (PMF.pi fun _ : Fin c => LWE.noiseLaw w η) (fun A_l b_l => do
@@ -282,7 +282,7 @@ theorem hintlessPIR_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
   have hReal :
       (hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j).bind (fun v => ProbComp.eval (D v)) =
         ModuleLWE.realGame rlweSecretLaw rlweErrorLaw (fun A_r b_r => do
-          let keys ← LWE.keyGen n c w η
+          let keys ← LWE.samplePair n c w η
           D (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 (A_r, b_r))) := by
     unfold hintlessQueryLaw ModuleLWE.realGame ModuleLWE.sampleLaw
     simp only [ModuleLWE.eval_realExperiment, pmf_norm]
@@ -290,10 +290,10 @@ theorem hintlessPIR_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
   have hHyb1 :
       (hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind (fun v => ProbComp.eval (D v)) =
         ModuleLWE.randomGame (fun A_r b_r => do
-          let keys ← LWE.keyGen n c w η
+          let keys ← LWE.samplePair n c w η
           D (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 (A_r, b_r))) := by
     rw [ModuleLWE.randomGame_eq]
-    simp only [hintlessHybridQueryLaw, pmf_norm, ← LWE.eval_keyGen_publicMatrix n c w η,
+    simp only [hintlessHybridQueryLaw, pmf_norm, ← LWE.eval_samplePair_publicMatrix n c w η,
       PMF.bind_map, Function.comp_def]
     conv_rhs => rw [PMF.bind_comm]
     refine congrArg (PMF.bind _) (funext fun keys => ?_)
@@ -593,7 +593,7 @@ theorem hintlessQuery_indistinguishable_hybrid (c n w η B m Q : ℕ → ℕ) [�
       (hintlessQueryEnsemble c n w η B m Q rlweSecret rlweError j)
       (hintlessHybridQueryEnsemble c n w η B m Q j) := by
   let procRLWE : ℕ → List Bool → ProbComp (List Bool) := fun κ sw => do
-    let keys ← LWE.keyGenSerialized (n κ) (c κ) (w κ) (η κ)
+    let keys ← LWE.samplePairSerialized (n κ) (c κ) (w κ) (η κ)
     return encProd encBits encBits
       (addScaleToCol0 (n κ) (c κ) (w κ) (B κ) (j κ).val keys.1,
         extractShiftedRLWECtVecWord (n κ) (2 ^ m κ) (w κ) (Q κ) keys.2 sw)
@@ -606,7 +606,7 @@ theorem hintlessQuery_indistinguishable_hybrid (c n w η B m Q : ℕ → ℕ) [�
       hintlessQueryEnsemble c n w η B m Q rlweSecret rlweError j := by
     funext κ
     simp only [procRLWE, hintlessQueryEnsemble, hintlessQueryLaw, ModuleLWE.realEnsemble,
-      LWE.eval_keyGenSerialized, LWE.serializePublicMatrix, encodeHintlessQueryWord, pmf_norm,
+      LWE.eval_samplePairSerialized, LWE.serializePublicMatrix, encodeHintlessQueryWord, pmf_norm,
       addScaleToCol0_toBinary,
       extractShiftedRLWECtVecWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
     pmf_swap
@@ -616,8 +616,8 @@ theorem hintlessQuery_indistinguishable_hybrid (c n w η B m Q : ℕ → ℕ) [�
       hintlessHybridQueryEnsemble c n w η B m Q j := by
     funext κ
     simp only [procRLWE, hintlessHybridQueryEnsemble, hintlessHybridQueryLaw,
-      ModuleLWE.uniformEnsemble, LWE.eval_keyGenSerialized, LWE.serializePublicMatrix,
-      ← LWE.eval_keyGen_publicMatrix, encodeHintlessQueryWord, pmf_norm, PMF.map,
+      ModuleLWE.uniformEnsemble, LWE.eval_samplePairSerialized, LWE.serializePublicMatrix,
+      ← LWE.eval_samplePair_publicMatrix, encodeHintlessQueryWord, pmf_norm, PMF.map,
       addScaleToCol0_toBinary,
       extractShiftedRLWECtVecWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
     pmf_swap

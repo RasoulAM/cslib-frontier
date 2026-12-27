@@ -15,8 +15,6 @@ public import Mathlib.Data.ZMod.Basic
 public import Mathlib.LinearAlgebra.BilinearMap
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Module
 
 /-!
 # BBS04 Short Group Signatures (Algebraic & Exact-`PMF` Core)
@@ -32,12 +30,15 @@ version `groupsigs.pdf`, 19 pp., as background correspondence; unregistered in
 Groups `G₁`, `G₂`, `GT` are written additively as `ZMod q`-modules equipped with a `ZMod q`-bilinear
 pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Crypto.PairingGroupFamily` and
 `Cslib.Crypto.BBSPlusSig`). In additive notation:
-* `gpk = (g₁, g₂, h, u, v, w)` (together with `pair`) has `ξ₁ • u = h`, `ξ₂ • v = h`, and
-  `w = γ • g₂`.
-* Member `i` holds an SDH pair `gsk[i] = (Aᵢ, xᵢ)` with `Aᵢ = (γ + xᵢ)⁻¹ • g₁`, satisfying
-  `pair Aᵢ (w + xᵢ • g₂) = pair g₁ g₂`.
+* `gpk = (g₁, g₂, h, u, v, w)` (together with `pair`) has `ξ₁ • u = h`, `ξ₂ • v = h`,
+  `w = γ • g₂` (`γ ≠ 0`), non-degenerate base pairing `pair g₁ g₂ ≠ 0`, and nonzero Linear
+  encryption bases `h, u, v ∈ G₁ \ {0}` (`ξ₁, ξ₂ ∈ (ZMod q)ˣ`; in full BBS04, sampling `(ξ₁, ξ₂)`
+  independently and uniformly from `(ZMod q)ˣ × (ZMod q)ˣ` hides `(ξ₁, ξ₂)` under Decision Linear).
+* Member `i` holds an SDH pair `gsk[i] = (Aᵢ, xᵢ)` with pairwise distinct nonzero `xᵢ ≠ 0`,
+  `γ + xᵢ ≠ 0`, and `Aᵢ = (γ + xᵢ)⁻¹ • g₁ ≠ 0`, satisfying `pair Aᵢ (w + xᵢ • g₂) = pair g₁ g₂`.
 * A Linear encryption of `A` with randomness `(α, β)` is `(T₁, T₂, T₃) = (α • u, β • v,
-  A + (α + β) • h)`, decrypted by the group manager via `T₃ - (ξ₁ • T₁ + ξ₂ • T₂)`.
+  A + (α + β) • h)` (sampled uniformly over `(α, β) ∈ ZMod q × ZMod q` in `signDist`), decrypted by
+  the group manager via `T₃ - (ξ₁ • T₁ + ξ₂ • T₂)`.
 * For fixed `ct = (T₁, T₂, T₃)`, the five verification equations (4)–(8) of Protocol 1 (§4,
   pp. 4–5) form a single `ZMod q`-linear map `sdhLinearMap gpk ct` from `Fin 5 → ZMod q`
   (witness `(α, β, x, δ₁, δ₂)`) to `(Fin 4 → G₁) × GT` (commitments `(![R₁, R₂, R₄, R₅], R₃)`),
@@ -113,7 +114,8 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   `Cslib.Crypto.Protocols.BBS04GroupSig.mkMemberKey`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.keyGenVal`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.ValidManagerKey`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.IsSDHPair`: key generation and SDH/manager validity.
+  `Cslib.Crypto.Protocols.BBS04GroupSig.IsSDHPair`: validated `Option`-returning key generation and
+  SDH/manager non-degeneracy predicates.
 * `Cslib.Crypto.Protocols.BBS04GroupSig.LinearCiphertext`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.linEncrypt`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.linDecrypt`: Linear encryption and manager opening core.
@@ -138,19 +140,24 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   `Cslib.Crypto.Protocols.BBS04GroupSig.verifyBool`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.openSig`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.openMemberIdx`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.signDist`: compact group signatures, verification, and
-  opening.
+  `Cslib.Crypto.Protocols.BBS04GroupSig.signDist`: compact group signatures, non-degenerate pairing
+  verification, uniform signing distribution, and opening.
 * `Cslib.Crypto.Protocols.BBS04GroupSig.revokeGroupPublicKey`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey`: Section 6 revocation key updates.
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey`: Section 6 revocation key updates
+  (returning `Option` and rejecting the revoked member's own key).
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.BBS04GroupSig.validManagerKey_mkGroupPublicKey`,
+* `Cslib.Crypto.Protocols.BBS04GroupSig.scalars_ne_zero_of_validManagerKey`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.validManagerKey_mkGroupPublicKey_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.validManagerKey_mkGroupPublicKey`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.keyGenVal_eq_some_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.keyGenVal_sound`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.isSDHPair_mkMemberKey`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.eq_mkMemberKey_of_isSDHPair`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.not_isSDHPair_of_add_eq_zero`,
-  `Cslib.Crypto.Protocols.BBS04GroupSig.injective_memberKey_A`: key-generation soundness,
-  uniqueness, sharpness, and member-certificate injectivity.
+  `Cslib.Crypto.Protocols.BBS04GroupSig.injective_memberKey_A`: manager-key scalar non-degeneracy,
+  validated key-generation soundness, uniqueness, sharpness, and member-certificate injectivity.
 * `Cslib.Crypto.Protocols.BBS04GroupSig.linDecrypt_linEncrypt`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.linDecrypt_eq_of_eq_smul`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.map_linEncrypt_uniform`: Linear encryption recovery and
@@ -167,16 +174,25 @@ pairing `pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT` (matching `Cslib.Cry
   steps toward Lemma 4.3 (DLIN indistinguishability hop from fixed `sk.A` and Theorem 4.1 not
   proved), and fixed-group SDH extraction with opening consistency (after Lemma 4.4); unregistered.
 * `Cslib.Crypto.Protocols.BBS04GroupSig.rederiveCommit_eq_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.verifyBool_eq_true_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.verify_of_mem_support_protocol1FullSimDist`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.verify_signWithCoins_iff`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.verify_signWithCoins`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.openSig_signWithCoins`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.openMemberIdx_signWithCoins`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.map_T₃_signDist_eq`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.verify_of_mem_support_signDist`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.openSig_of_mem_support_signDist`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.openMemberIdx_of_mem_support_signDist`,
   `Cslib.Crypto.Protocols.BBS04GroupSig.openSig_eq_extracted_of_fork`: fixed-group signature
-  verification/opening correctness (after Theorem 5.1; unregistered) and rewinding opening
-  soundness.
-* `Cslib.Crypto.Protocols.BBS04GroupSig.revoke_isSDHPair`: Section 6 revocation preserves SDH
-  validity for every unrevoked member.
+  verification/opening correctness, simulator verification alignment, watch-only `T₃` marginal
+  invariance across `h`-cosets (after Theorem 5.1; unregistered), and rewinding opening soundness.
+* `Cslib.Crypto.Protocols.BBS04GroupSig.revokeMemberKey_eq_none_iff`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.validManagerKey_revokeGroupPublicKey`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.pair_revokeGroupPublicKey_ne_zero`,
+  `Cslib.Crypto.Protocols.BBS04GroupSig.revoke_isSDHPair`: Section 6 revocation rejects the revoked
+  member's key while preserving manager-key validity, pairing non-degeneracy, and SDH validity for
+  every unrevoked member.
 
 ## References
 
@@ -265,35 +281,85 @@ variable [AddCommGroup GT] [Module (ZMod q) GT]
   A := (γ + x)⁻¹ • g₁
   x := x
 
-/-- Deterministic BBS04 `KeyGen(n)` from chosen `(g₁, g₂, pair, h, gmsk, γ, xs)`
-([BonehBoyenShacham2004], §5, p. 7). -/
-@[expose] def keyGenVal {n : ℕ} (g₁ : G₁) (g₂ : G₂) (pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT)
-    (h : G₁) (gmsk : ManagerSecretKey q) (γ : ZMod q) (xs : Fin n → ZMod q) :
-    KeyBundle G₁ G₂ GT q n where
-  gpk := mkGroupPublicKey g₁ g₂ pair h gmsk γ
-  gmsk := gmsk
-  gsk i := mkMemberKey g₁ γ (xs i)
-
-/-- Manager-key consistency `ξ₁ • u = h ∧ ξ₂ • v = h` ([BonehBoyenShacham2004], §3.2.1, p. 4). -/
+/-- Manager-key consistency and non-degeneracy: `ξ₁ • u = h`, `ξ₂ • v = h`, and nonzero Linear
+encryption bases `h ≠ 0`, `u ≠ 0`, `v ≠ 0` (matching `h ∈ G₁ \ {0}` and `ξ₁, ξ₂ ∈ (ZMod q)ˣ` in
+[BonehBoyenShacham2004], §3.2.1, p. 4; §5 `KeyGen`, p. 7). Nonzero `h` prevents `T₃ = A` cleartext
+collapse, nonzero `u, v` enforce Protocol 1 special-soundness binding, and independent uniform
+`ξ₁, ξ₂ ∈ (ZMod q)ˣ` hide `(ξ₁, ξ₂)` computationally under Decision Linear. -/
 @[expose] def ValidManagerKey (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : ManagerSecretKey q) :
     Prop :=
-  gmsk.ξ₁ • gpk.u = gpk.h ∧ gmsk.ξ₂ • gpk.v = gpk.h
+  gmsk.ξ₁ • gpk.u = gpk.h ∧ gmsk.ξ₂ • gpk.v = gpk.h ∧
+    gpk.h ≠ 0 ∧ gpk.u ≠ 0 ∧ gpk.v ≠ 0
+
+/-- Computable decidability of `ValidManagerKey` from decidable equality on `G₁`. -/
+instance instDecidableValidManagerKey [DecidableEq G₁]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : ManagerSecretKey q) :
+    Decidable (ValidManagerKey gpk gmsk) :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _ ∧ _))
+
+/-- Deterministic BBS04 `KeyGen(n)` from chosen `(g₁, g₂, pair, h, gmsk, γ, xs)`
+([BonehBoyenShacham2004], §5 `KeyGen`, p. 7), validating manager-key non-degeneracy
+(`ValidManagerKey`), base-pairing non-degeneracy (`pair g₁ g₂ ≠ 0`), nonzero issuer secret
+(`γ ≠ 0`), pairwise distinct member exponents (`Function.Injective xs`), and nonzero non-canceling
+member exponents (`∀ i, xs i ≠ 0` and `∀ i, γ + xs i ≠ 0`). -/
+@[expose] def keyGenVal [DecidableEq G₁] [DecidableEq GT] {n : ℕ}
+    (g₁ : G₁) (g₂ : G₂) (pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT)
+    (h : G₁) (gmsk : ManagerSecretKey q) (γ : ZMod q) (xs : Fin n → ZMod q) :
+    Option (KeyBundle G₁ G₂ GT q n) :=
+  let gpk := mkGroupPublicKey g₁ g₂ pair h gmsk γ
+  if ValidManagerKey gpk gmsk ∧ pair g₁ g₂ ≠ 0 ∧ γ ≠ 0 ∧
+      (∀ i ∈ List.finRange n, ∀ j ∈ List.finRange n, xs i = xs j → i = j) ∧
+      (∀ i ∈ List.finRange n, xs i ≠ 0 ∧ γ + xs i ≠ 0) then
+    some
+      { gpk := gpk
+        gmsk := gmsk
+        gsk := fun i => mkMemberKey g₁ γ (xs i) }
+  else
+    none
 
 /-- Pairing SDH relation `e(A, w + x • g₂) = e(g₁, g₂)` ([BonehBoyenShacham2004], §4, p. 4). -/
 @[expose] def IsSDHPair (gpk : GroupPublicKey G₁ G₂ GT q) (sk : MemberSecretKey G₁ q) : Prop :=
   gpk.pair sk.A (gpk.w + sk.x • gpk.g₂) = gpk.pair gpk.g₁ gpk.g₂
 
-/-- For prime `q` and nonzero manager exponents `ξ₁, ξ₂ ≠ 0`, `mkGroupPublicKey` satisfies
-`ValidManagerKey`. -/
+/-- Computable decidability of `IsSDHPair` from decidable equality on `GT`. -/
+instance instDecidableIsSDHPair [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (sk : MemberSecretKey G₁ q) :
+    Decidable (IsSDHPair gpk sk) :=
+  inferInstanceAs (Decidable (_ = _))
+
+/-- Any `(gpk, gmsk)` satisfying `ValidManagerKey gpk gmsk` has nonzero manager scalars
+`ξ₁ ≠ 0` and `ξ₂ ≠ 0`. -/
+theorem scalars_ne_zero_of_validManagerKey
+    {gpk : GroupPublicKey G₁ G₂ GT q} {gmsk : ManagerSecretKey q}
+    (hvalid : ValidManagerKey gpk gmsk) :
+    gmsk.ξ₁ ≠ 0 ∧ gmsk.ξ₂ ≠ 0 :=
+  ⟨fun h0 => hvalid.2.2.1 (by rw [← hvalid.1, h0, zero_smul]),
+   fun h0 => hvalid.2.2.1 (by rw [← hvalid.2.1, h0, zero_smul])⟩
+
+/-- Exact characterization of `ValidManagerKey` on `mkGroupPublicKey` for prime `q`: `h ≠ 0`,
+`ξ₁ ≠ 0`, and `ξ₂ ≠ 0` ([BonehBoyenShacham2004], §3.2.1, p. 4; §5 `KeyGen`, p. 7). -/
+theorem validManagerKey_mkGroupPublicKey_iff [Fact q.Prime] (g₁ : G₁) (g₂ : G₂)
+    (pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT) (h : G₁) (gmsk : ManagerSecretKey q) (γ : ZMod q) :
+    ValidManagerKey (mkGroupPublicKey g₁ g₂ pair h gmsk γ) gmsk ↔
+      h ≠ 0 ∧ gmsk.ξ₁ ≠ 0 ∧ gmsk.ξ₂ ≠ 0 := by
+  constructor
+  · intro hv
+    obtain ⟨hξ₁, hξ₂⟩ := scalars_ne_zero_of_validManagerKey hv
+    exact ⟨hv.2.2.1, hξ₁, hξ₂⟩
+  · rintro ⟨hh, hξ₁, hξ₂⟩
+    refine ⟨?_, ?_, hh, smul_ne_zero (inv_ne_zero hξ₁) hh, smul_ne_zero (inv_ne_zero hξ₂) hh⟩
+    · change gmsk.ξ₁ • (gmsk.ξ₁⁻¹ • h) = h
+      rw [← mul_smul, mul_inv_cancel₀ hξ₁, one_smul]
+    · change gmsk.ξ₂ • (gmsk.ξ₂⁻¹ • h) = h
+      rw [← mul_smul, mul_inv_cancel₀ hξ₂, one_smul]
+
+/-- For prime `q`, nonzero `h`, and nonzero manager exponents `ξ₁, ξ₂ ≠ 0`, `mkGroupPublicKey`
+satisfies `ValidManagerKey` ([BonehBoyenShacham2004], §5 `KeyGen`, p. 7). -/
 theorem validManagerKey_mkGroupPublicKey [Fact q.Prime] (g₁ : G₁) (g₂ : G₂)
     (pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT) (h : G₁) (gmsk : ManagerSecretKey q) (γ : ZMod q)
-    (hξ₁ : gmsk.ξ₁ ≠ 0) (hξ₂ : gmsk.ξ₂ ≠ 0) :
-    ValidManagerKey (mkGroupPublicKey g₁ g₂ pair h gmsk γ) gmsk := by
-  constructor
-  · change gmsk.ξ₁ • (gmsk.ξ₁⁻¹ • h) = h
-    rw [← mul_smul, mul_inv_cancel₀ hξ₁, one_smul]
-  · change gmsk.ξ₂ • (gmsk.ξ₂⁻¹ • h) = h
-    rw [← mul_smul, mul_inv_cancel₀ hξ₂, one_smul]
+    (hh : h ≠ 0) (hξ₁ : gmsk.ξ₁ ≠ 0) (hξ₂ : gmsk.ξ₂ ≠ 0) :
+    ValidManagerKey (mkGroupPublicKey g₁ g₂ pair h gmsk γ) gmsk :=
+  (validManagerKey_mkGroupPublicKey_iff g₁ g₂ pair h gmsk γ).mpr ⟨hh, hξ₁, hξ₂⟩
 
 /-- For prime `q` and `γ + x ≠ 0`, `mkMemberKey gpk.g₁ γ x` satisfies the pairing SDH relation
 with respect to `w = γ • g₂` ([BonehBoyenShacham2004], §5, p. 7). -/
@@ -343,6 +409,70 @@ theorem injective_memberKey_A [Fact q.Prime] (g₁ : G₁) (γ : ZMod q) (hg₁ 
   have hinv : (γ + x₁)⁻¹ = (γ + x₂)⁻¹ := sub_eq_zero.mp ((smul_eq_zero.mp hsub).resolve_right hg₁)
   exact add_left_cancel (inv_injective hinv)
 
+/-- `keyGenVal` returns `some kb` if and only if the constructed public/manager key pair satisfies
+`ValidManagerKey`, `pair g₁ g₂ ≠ 0`, `γ ≠ 0`, `xs` is injective, `∀ i, xs i ≠ 0`,
+`∀ i, γ + xs i ≠ 0`, and `kb` is the canonical key bundle. -/
+theorem keyGenVal_eq_some_iff [DecidableEq G₁] [DecidableEq GT] {n : ℕ}
+    (g₁ : G₁) (g₂ : G₂) (pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT)
+    (h : G₁) (gmsk : ManagerSecretKey q) (γ : ZMod q) (xs : Fin n → ZMod q)
+    (kb : KeyBundle G₁ G₂ GT q n) :
+    keyGenVal g₁ g₂ pair h gmsk γ xs = some kb ↔
+      ValidManagerKey (mkGroupPublicKey g₁ g₂ pair h gmsk γ) gmsk ∧
+        pair g₁ g₂ ≠ 0 ∧
+        γ ≠ 0 ∧
+        Function.Injective xs ∧
+        (∀ i : Fin n, xs i ≠ 0) ∧
+        (∀ i : Fin n, γ + xs i ≠ 0) ∧
+        kb = { gpk := mkGroupPublicKey g₁ g₂ pair h gmsk γ
+               gmsk := gmsk
+               gsk := fun i => mkMemberKey g₁ γ (xs i) } := by
+  have hinj_iff :
+      (∀ i ∈ List.finRange n, ∀ j ∈ List.finRange n, xs i = xs j → i = j) ↔
+        Function.Injective xs :=
+    ⟨fun h i j hij => h i (List.mem_finRange i) j (List.mem_finRange j) hij,
+      fun hinj _ _ _ _ hij => hinj hij⟩
+  have hall_iff :
+      (∀ i ∈ List.finRange n, xs i ≠ 0 ∧ γ + xs i ≠ 0) ↔
+        (∀ i : Fin n, xs i ≠ 0) ∧ (∀ i : Fin n, γ + xs i ≠ 0) :=
+    ⟨fun h => ⟨fun i => (h i (List.mem_finRange i)).1, fun i => (h i (List.mem_finRange i)).2⟩,
+      fun ⟨h1, h2⟩ i _ => ⟨h1 i, h2 i⟩⟩
+  simp only [keyGenVal]
+  split_ifs with hcond
+  · obtain ⟨hc1, hc2, hc3, hc4, hc5⟩ := hcond
+    obtain ⟨hx0, hγx⟩ := hall_iff.mp hc5
+    simp only [Option.some.injEq]
+    exact ⟨fun h => ⟨hc1, hc2, hc3, hinj_iff.mp hc4, hx0, hγx, h.symm⟩,
+      fun ⟨_, _, _, _, _, _, hkb⟩ => hkb.symm⟩
+  · simp only [false_iff, not_and]
+    exact fun h1 h2 h3 h4 h5 h6 _ => hcond ⟨h1, h2, h3, hinj_iff.mpr h4, hall_iff.mpr ⟨h5, h6⟩⟩
+
+/-- Every bundle returned by `keyGenVal` has a valid manager key, non-degenerate base pairing,
+nonzero issuer public key `kb.gpk.w ≠ 0`, pairwise distinct nonzero member certificates
+`(kb.gsk i).A`, nonzero member exponents `(kb.gsk i).x ≠ 0`, and valid SDH member keys. -/
+theorem keyGenVal_sound [Fact q.Prime] [DecidableEq G₁] [DecidableEq GT] {n : ℕ}
+    {g₁ : G₁} {g₂ : G₂} {pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT}
+    {h : G₁} {gmsk : ManagerSecretKey q} {γ : ZMod q} {xs : Fin n → ZMod q}
+    {kb : KeyBundle G₁ G₂ GT q n}
+    (hkb : keyGenVal g₁ g₂ pair h gmsk γ xs = some kb) :
+    ValidManagerKey kb.gpk kb.gmsk ∧
+      kb.gpk.pair kb.gpk.g₁ kb.gpk.g₂ ≠ 0 ∧
+      kb.gpk.w ≠ 0 ∧
+      Function.Injective (fun i => (kb.gsk i).A) ∧
+      ∀ i : Fin n, (kb.gsk i).x ≠ 0 ∧ (kb.gsk i).A ≠ 0 ∧ IsSDHPair kb.gpk (kb.gsk i) := by
+  obtain ⟨hvalid, hpair, hγ, hinj, hxs0, hγx, rfl⟩ :=
+    (keyGenVal_eq_some_iff _ _ _ _ _ _ _ _).mp hkb
+  have hg₁ : g₁ ≠ 0 := fun h0 => hpair (by rw [h0, map_zero, LinearMap.zero_apply])
+  have hg₂ : g₂ ≠ 0 := fun h0 => hpair (by rw [h0, map_zero])
+  refine ⟨hvalid, hpair, smul_ne_zero hγ hg₂,
+    fun i j hA => hinj (injective_memberKey_A g₁ γ hg₁ hA), fun i => ?_⟩
+  have hsdh : IsSDHPair (mkGroupPublicKey g₁ g₂ pair h gmsk γ) (mkMemberKey g₁ γ (xs i)) :=
+    isSDHPair_mkMemberKey _ γ (xs i) rfl (hγx i)
+  refine ⟨hxs0 i, fun hA0 => hpair ?_, hsdh⟩
+  have h0 := hsdh
+  dsimp only [IsSDHPair, mkGroupPublicKey] at h0
+  rw [hA0, map_zero, LinearMap.zero_apply] at h0
+  exact h0.symm
+
 /-! ### 2. Linear Encryption Core and Exact Manager Opening -/
 
 /-- A Linear encryption triple `(T₁, T₂, T₃)` in `G₁` ([BonehBoyenShacham2004], §3.2.1, p. 4). -/
@@ -374,7 +504,7 @@ theorem linDecrypt_eq_of_eq_smul (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : M
     (hvalid : ValidManagerKey gpk gmsk) (ct : LinearCiphertext G₁) {α β : ZMod q}
     (hT₁ : ct.T₁ = α • gpk.u) (hT₂ : ct.T₂ = β • gpk.v) :
     linDecrypt gmsk ct = ct.T₃ - (α + β) • gpk.h := by
-  rcases hvalid with ⟨hξ₁, hξ₂⟩
+  rcases hvalid with ⟨hξ₁, hξ₂, -⟩
   simp only [linDecrypt, hT₁, hT₂]
   rw [smul_comm gmsk.ξ₁ α, smul_comm gmsk.ξ₂ β, hξ₁, hξ₂, ← add_smul]
 
@@ -508,10 +638,11 @@ theorem sdhLinearMap_proverWitness (gpk : GroupPublicKey G₁ G₂ GT q)
   A := ct.T₃ - (v 0 + v 1) • gpk.h
   x := v 2
 
-private theorem isSDHPair_sdhKeyOfLinearPreimage_of_ann (gpk : GroupPublicKey G₁ G₂ GT q)
-    (hu : ∀ a : ZMod q, a • gpk.u = 0 → a • gpk.h = 0)
-    (hv : ∀ b : ZMod q, b • gpk.v = 0 → b • gpk.h = 0)
-    (ct : LinearCiphertext G₁) (s : Fin 5 → ZMod q)
+/-- Any linear preimage `v` of `sdhTarget gpk ct` (for prime `q` and nonzero `u, v`)
+yields a valid SDH pair `sk = sdhKeyOfLinearPreimage gpk ct v` such that `ct` is a Linear
+encryption of `sk.A` with randomness `(v 0, v 1)` ([BonehBoyenShacham2004], Lemma 4.4, p. 6). -/
+theorem isSDHPair_sdhKeyOfLinearPreimage [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
+    (hu : gpk.u ≠ 0) (hv : gpk.v ≠ 0) (ct : LinearCiphertext G₁) (s : Fin 5 → ZMod q)
     (hpre : sdhLinearMap gpk ct s = sdhTarget gpk ct) :
     IsSDHPair gpk (sdhKeyOfLinearPreimage gpk ct s) ∧
       ct = linEncrypt gpk (sdhKeyOfLinearPreimage gpk ct s).A (s 0) (s 1) := by
@@ -523,46 +654,24 @@ private theorem isSDHPair_sdhKeyOfLinearPreimage_of_ann (gpk : GroupPublicKey G�
       (s 0 + s 1) • gpk.pair gpk.h gpk.w -
       (s 3 + s 4) • gpk.pair gpk.h gpk.g₂ =
       gpk.pair gpk.g₁ gpk.g₂ - gpk.pair ct.T₃ gpk.w := congrArg Prod.snd hpre
-  have hδ₁h : s 3 • gpk.h = (s 2 * s 0) • gpk.h := by
+  have hδ₁ : s 3 = s 2 * s 0 := by
     have hmul : (s 2 * s 0 - s 3) • gpk.u = 0 := by
       rw [sub_smul, mul_smul, h0]
       exact h4
-    have h0h := hu _ hmul
-    rw [sub_smul] at h0h
-    exact (sub_eq_zero.mp h0h).symm
-  have hδ₂h : s 4 • gpk.h = (s 2 * s 1) • gpk.h := by
+    exact (sub_eq_zero.mp ((smul_eq_zero.mp hmul).resolve_right hu)).symm
+  have hδ₂ : s 4 = s 2 * s 1 := by
     have hmul : (s 2 * s 1 - s 4) • gpk.v = 0 := by
       rw [sub_smul, mul_smul, h1]
       exact h5
-    have h0h := hv _ hmul
-    rw [sub_smul] at h0h
-    exact (sub_eq_zero.mp h0h).symm
-  have hpair : (s 3 + s 4) • gpk.pair gpk.h gpk.g₂ =
-      (s 2 * (s 0 + s 1)) • gpk.pair gpk.h gpk.g₂ := by
-    rw [← LinearMap.smul_apply, ← map_smul, add_smul, hδ₁h, hδ₂h, ← add_smul, ← mul_add,
-      map_smul, LinearMap.smul_apply]
+    exact (sub_eq_zero.mp ((smul_eq_zero.mp hmul).resolve_right hv)).symm
   constructor
   · simp only [IsSDHPair, sdhKeyOfLinearPreimage, map_sub, map_add, map_smul,
       LinearMap.sub_apply, LinearMap.smul_apply]
-    rw [hpair] at h3
-    have h3' := eq_add_of_sub_eq h3.symm
-    rw [h3']
+    rw [hδ₁, hδ₂, ← mul_add] at h3
+    rw [eq_add_of_sub_eq h3.symm]
     module
   · refine LinearCiphertext.ext h0.symm h1.symm ?_
     simp [linEncrypt, sdhKeyOfLinearPreimage]
-
-/-- Any linear preimage `v` of `sdhTarget gpk ct` (for prime `q` and nonzero `u, v`)
-yields a valid SDH pair `sk = sdhKeyOfLinearPreimage gpk ct v` such that `ct` is a Linear
-encryption of `sk.A` with randomness `(v 0, v 1)` ([BonehBoyenShacham2004], Lemma 4.4, p. 6). -/
-theorem isSDHPair_sdhKeyOfLinearPreimage [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
-    (hu : gpk.u ≠ 0) (hv : gpk.v ≠ 0) (ct : LinearCiphertext G₁) (s : Fin 5 → ZMod q)
-    (hpre : sdhLinearMap gpk ct s = sdhTarget gpk ct) :
-    IsSDHPair gpk (sdhKeyOfLinearPreimage gpk ct s) ∧
-      ct = linEncrypt gpk (sdhKeyOfLinearPreimage gpk ct s).A (s 0) (s 1) :=
-  isSDHPair_sdhKeyOfLinearPreimage_of_ann gpk
-    (fun _ ha => by rw [(smul_eq_zero.mp ha).resolve_right hu, zero_smul])
-    (fun _ hb => by rw [(smul_eq_zero.mp hb).resolve_right hv, zero_smul])
-    ct s hpre
 
 section SigmaInst
 
@@ -771,120 +880,197 @@ variable {Msg : Type}
   let c := H m ct R
   ⟨ct, c, r + c • proverWitness sk α β⟩
 
-/-- BBS04 `Verify` predicate `c = H(m, T₁, T₂, T₃, R̃₁, ..., R̃₅)`
-([BonehBoyenShacham2004], §5 Eq. (11), p. 7). -/
+/-- BBS04 `Verify` predicate requiring non-degenerate base pairing `e(g₁, g₂) ≠ 0` and Fiat-Shamir
+consistency `c = H(m, T₁, T₂, T₃, R̃₁, ..., R̃₅)` ([BonehBoyenShacham2004], §5 Eq. (11), p. 7). -/
 @[expose] def verify (gpk : GroupPublicKey G₁ G₂ GT q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (m : Msg) (σ : GroupSignature G₁ q) : Prop :=
-  σ.c = H m σ.ct (rederiveCommit gpk σ.ct σ.c σ.s)
+  gpk.pair gpk.g₁ gpk.g₂ ≠ 0 ∧
+    σ.c = H m σ.ct (rederiveCommit gpk σ.ct σ.c σ.s)
+
+/-- Computable decidability of `verify` from decidable equality on `GT`. -/
+instance instDecidableVerify [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q)
+    (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
+    (m : Msg) (σ : GroupSignature G₁ q) :
+    Decidable (verify gpk H m σ) :=
+  inferInstanceAs (Decidable (_ ∧ _))
 
 /-- Decidable Boolean checker for `verify`. -/
-@[expose] def verifyBool (gpk : GroupPublicKey G₁ G₂ GT q)
+@[expose] def verifyBool [DecidableEq GT] (gpk : GroupPublicKey G₁ G₂ GT q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (m : Msg) (σ : GroupSignature G₁ q) : Bool :=
-  decide (σ.c = H m σ.ct (rederiveCommit gpk σ.ct σ.c σ.s))
+  decide (verify gpk H m σ)
+
+/-- `verifyBool` returns `true` if and only if `verify` holds. -/
+@[simp] theorem verifyBool_eq_true_iff [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q)
+    (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
+    (m : Msg) (σ : GroupSignature G₁ q) :
+    verifyBool gpk H m σ = true ↔ verify gpk H m σ :=
+  decide_eq_true_iff
 
 /-- BBS04 `Open` recovering the signer's certificate `A ∈ G₁` after verifying `σ`
 ([BonehBoyenShacham2004], §5 `Open`, p. 8). -/
-@[expose] def openSig (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : ManagerSecretKey q)
+@[expose] def openSig [DecidableEq GT] (gpk : GroupPublicKey G₁ G₂ GT q)
+    (gmsk : ManagerSecretKey q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (m : Msg) (σ : GroupSignature G₁ q) : Option G₁ :=
   if verifyBool gpk H m σ then some (linDecrypt gmsk σ.ct) else none
 
 /-- BBS04 `Open` with directory lookup returning the member index `i : Fin n` matching the
 recovered certificate `A` ([BonehBoyenShacham2004], §5 `Open`, p. 8). -/
-@[expose] def openMemberIdx [DecidableEq G₁] {n : ℕ} (gpk : GroupPublicKey G₁ G₂ GT q)
+@[expose] def openMemberIdx [DecidableEq G₁] [DecidableEq GT] {n : ℕ}
+    (gpk : GroupPublicKey G₁ G₂ GT q)
     (gmsk : ManagerSecretKey q) (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (certs : Fin n → G₁) (m : Msg) (σ : GroupSignature G₁ q) : Option (Fin n) :=
   (openSig gpk gmsk H m σ).bind fun A =>
     (List.finRange n).find? fun i => decide (certs i = A)
 
-/-- Fixed-group verification correctness (unregistered, after [BonehBoyenShacham2004], Theorem 5.1,
-p. 9): every signature produced by `signWithCoins` from an SDH pair verifies. -/
-theorem verify_signWithCoins (gpk : GroupPublicKey G₁ G₂ GT q)
+/-- Every transcript in the support of `protocol1FullSimDist` (including zero-blinding transcripts
+with `T₁ = 0` or `T₂ = 0`) passes `verify` whenever `e(g₁, g₂) ≠ 0` and `H` maps
+`(m, tr.ct, tr.commit)` to `tr.challenge` (random-oracle programming step of
+[BonehBoyenShacham2004], Theorem 5.2, p. 9). -/
+theorem verify_of_mem_support_protocol1FullSimDist [NeZero q] [Fintype G₁] [Nonempty G₁]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    {tr : Protocol1Transcript G₁ GT (ZMod q) q}
+    (htr : tr ∈ (protocol1FullSimDist gpk (Function.Embedding.refl (ZMod q))).support)
+    (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q) (m : Msg)
+    (hH : H m tr.ct tr.commit = tr.challenge) :
+    verify gpk H m ⟨tr.ct, tr.challenge, tr.response⟩ := by
+  classical
+  refine ⟨hpair, ?_⟩
+  dsimp only
+  rw [(rederiveCommit_eq_iff gpk tr.ct tr.commit tr.challenge tr.response).mpr
+    (accepts_of_mem_support_protocol1FullSimDist gpk (Function.Embedding.refl (ZMod q)) htr)]
+  exact hH.symm
+
+/-- For an SDH pair `sk`, `signWithCoins` passes `verify` if and only if the base pairing
+`e(g₁, g₂)` is nonzero. -/
+theorem verify_signWithCoins_iff (gpk : GroupPublicKey G₁ G₂ GT q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk)
     (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
-    verify gpk H m (signWithCoins gpk H sk m α β r) := by
+    verify gpk H m (signWithCoins gpk H sk m α β r) ↔
+      gpk.pair gpk.g₁ gpk.g₂ ≠ 0 := by
   simp only [verify, signWithCoins, rederiveCommit, map_add, map_smul,
-    sdhLinearMap_proverWitness gpk sk hsdh α β, add_sub_cancel_right]
+    sdhLinearMap_proverWitness gpk sk hsdh α β, add_sub_cancel_right, and_true]
+
+/-- Fixed-group verification correctness (unregistered, after [BonehBoyenShacham2004], Theorem 5.1,
+p. 9): under non-degenerate base pairing `e(g₁, g₂) ≠ 0`, every signature produced by
+`signWithCoins` from an SDH pair verifies. -/
+theorem verify_signWithCoins (gpk : GroupPublicKey G₁ G₂ GT q)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
+    (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
+    (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk)
+    (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
+    verify gpk H m (signWithCoins gpk H sk m α β r) :=
+  (verify_signWithCoins_iff gpk H sk hsdh m α β r).mpr hpair
 
 /-- Fixed-group opening certificate correctness (unregistered, after [BonehBoyenShacham2004],
-Theorem 5.1, p. 9): opening any honest signature under a valid manager key recovers `some sk.A`. -/
-theorem openSig_signWithCoins (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : ManagerSecretKey q)
-    (hvalid : ValidManagerKey gpk gmsk)
+Theorem 5.1, p. 9): opening any honest signature under a valid manager key and non-degenerate base
+pairing recovers `some sk.A`. -/
+theorem openSig_signWithCoins [DecidableEq GT] (gpk : GroupPublicKey G₁ G₂ GT q)
+    (gmsk : ManagerSecretKey q)
+    (hvalid : ValidManagerKey gpk gmsk) (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk)
     (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
     openSig gpk gmsk H m (signWithCoins gpk H sk m α β r) = some sk.A := by
-  have hver := verify_signWithCoins gpk H sk hsdh m α β r
-  rw [verify] at hver
-  rw [openSig, verifyBool, decide_eq_true hver, ite_eq_left rfl]
+  have hver := verify_signWithCoins gpk hpair H sk hsdh m α β r
+  rw [openSig, (verifyBool_eq_true_iff gpk H m _).mpr hver, ite_eq_left rfl]
   exact congrArg some (linDecrypt_linEncrypt gpk gmsk hvalid sk.A α β)
 
 /-- Fixed-group index-opening correctness for `keyGenVal` (unregistered, after
-[BonehBoyenShacham2004], Theorem 5.1, p. 9): for prime `q`, nonzero `g₁, ξ₁, ξ₂`, pairwise distinct
-member exponents `xs`, and `γ + xs i ≠ 0`, opening a signature created by member `i` recovers
-`some i`. -/
-theorem openMemberIdx_signWithCoins [Fact q.Prime] [DecidableEq G₁] {n : ℕ}
-    (g₁ : G₁) (g₂ : G₂) (pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT)
-    (hg₁ : g₁ ≠ 0) (h : G₁) (gmsk : ManagerSecretKey q)
-    (hξ₁ : gmsk.ξ₁ ≠ 0) (hξ₂ : gmsk.ξ₂ ≠ 0)
-    (γ : ZMod q) (xs : Fin n → ZMod q) (hinj : Function.Injective xs)
-    (i : Fin n) (hγxi : γ + xs i ≠ 0)
+[BonehBoyenShacham2004], Theorem 5.1, p. 9): for any bundle `kb` returned by `keyGenVal`, opening
+a signature created by member `i` recovers `some i`. -/
+theorem openMemberIdx_signWithCoins [Fact q.Prime] [DecidableEq G₁] [DecidableEq GT] {n : ℕ}
+    {g₁ : G₁} {g₂ : G₂} {pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT}
+    {h : G₁} {gmsk : ManagerSecretKey q} {γ : ZMod q} {xs : Fin n → ZMod q}
+    {kb : KeyBundle G₁ G₂ GT q n}
+    (hkb : keyGenVal g₁ g₂ pair h gmsk γ xs = some kb) (i : Fin n)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (m : Msg) (α β : ZMod q) (r : Fin 5 → ZMod q) :
-    let kb := keyGenVal g₁ g₂ pair h gmsk γ xs
     openMemberIdx kb.gpk kb.gmsk H (fun j => (kb.gsk j).A) m
       (signWithCoins kb.gpk H (kb.gsk i) m α β r) = some i := by
-  intro kb
-  have hvalid := validManagerKey_mkGroupPublicKey g₁ g₂ pair h gmsk γ hξ₁ hξ₂
-  have hsdh := isSDHPair_mkMemberKey kb.gpk γ (xs i) rfl hγxi
-  have hopen := openSig_signWithCoins kb.gpk kb.gmsk hvalid H (kb.gsk i) hsdh m α β r
+  obtain ⟨hvalid, hpair, _, hinjA, hmem⟩ := keyGenVal_sound hkb
+  have hopen := openSig_signWithCoins kb.gpk kb.gmsk hvalid hpair H (kb.gsk i) (hmem i).2.2
+    m α β r
   simp only [openMemberIdx, hopen, Option.bind_some]
   rw [List.find?_eq_some_iff_getElem]
-  refine ⟨by simp, i.val, by simp, ?_, ?_⟩
-  · simp [List.getElem_finRange]
-  · intro k hk
-    simp only [List.getElem_finRange, Bool.not_eq_true', decide_eq_false_iff_not]
-    intro hA
-    have hx := injective_memberKey_A g₁ γ hg₁ hA
-    have hidx := hinj hx
-    exact absurd (congrArg Fin.val hidx) (Nat.ne_of_lt hk)
+  refine ⟨by simp, i.val, by simp, by simp [List.getElem_finRange], fun k hk => ?_⟩
+  simp only [List.getElem_finRange, Bool.not_eq_true', decide_eq_false_iff_not]
+  exact fun hA => absurd (congrArg Fin.val (hinjA hA)) (Nat.ne_of_lt hk)
 
-/-- Uniform honest signing distribution over `(α, β, r) : ZMod q × ZMod q × (Fin 5 → ZMod q)`. -/
+/-- Uniform honest signing distribution over `(α, β, r) : ZMod q × ZMod q × (Fin 5 → ZMod q)`
+([BonehBoyenShacham2004], §5 `Sign`, p. 7). Sampling `(α, β)` uniformly over the full product
+`ZMod q × ZMod q` (including `0`) preserves exact marginal invariance of `T₃` across `h`-cosets and
+matches `protocol1FullSimDist` and `Cslib.Crypto.LinearEncryption`. -/
 @[expose] noncomputable def signDist [NeZero q] (gpk : GroupPublicKey G₁ G₂ GT q)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (m : Msg) : PMF (GroupSignature G₁ q) :=
   (PMF.uniformOfFintype (ZMod q × ZMod q × (Fin 5 → ZMod q))).map
     fun ⟨α, β, r⟩ => signWithCoins gpk H sk m α β r
 
-/-- Every signature in the support of `signDist` satisfies `verify`. -/
+/-- Watch-only `T₃` marginal invariance under uniform `signDist`: whenever two member certificates
+differ by a multiple of `gpk.h` (`sk₀.A - sk₁.A = k • gpk.h`, automatic in any prime-order cyclic
+group generated by `gpk.h ≠ 0`), `σ.ct.T₃` has the identical `PMF` distribution under
+`signDist gpk H sk₀ m` and `signDist gpk H sk₁ m` (exact `0` watch-only `T₃` advantage). -/
+theorem map_T₃_signDist_eq [NeZero q] (gpk : GroupPublicKey G₁ G₂ GT q)
+    (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q) (m : Msg)
+    (sk₀ sk₁ : MemberSecretKey G₁ q) {k : ZMod q} (hdiff : sk₀.A - sk₁.A = k • gpk.h) :
+    (signDist gpk H sk₀ m).map (fun σ => σ.ct.T₃) =
+      (signDist gpk H sk₁ m).map (fun σ => σ.ct.T₃) := by
+  have hA : sk₀.A = sk₁.A + k • gpk.h := sub_eq_iff_eq_add'.mp hdiff
+  simp only [signDist, PMF.map_comp, Function.comp_def, signWithCoins, linEncrypt, hA]
+  relabel_uniform (Equiv.prodCongr (Equiv.addRight k) (Equiv.refl _))
+  simp only [Equiv.prodCongr_apply, Prod.map_fst, Prod.map_snd, Equiv.coe_addRight,
+    Equiv.refl_apply]
+  module
+
+/-- Every signature in the support of `signDist` satisfies `verify` when `e(g₁, g₂) ≠ 0`. -/
 theorem verify_of_mem_support_signDist [NeZero q] (gpk : GroupPublicKey G₁ G₂ GT q)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk) (m : Msg)
     {σ : GroupSignature G₁ q} (hσ : σ ∈ (signDist gpk H sk m).support) :
     verify gpk H m σ := by
   supp_cases hσ [signDist] with ⟨⟨α, β, r⟩, rfl⟩
-  exact verify_signWithCoins gpk H sk hsdh m α β r
+  exact verify_signWithCoins gpk hpair H sk hsdh m α β r
 
-/-- Every signature in the support of `signDist` opens to `some sk.A` under a valid manager key. -/
-theorem openSig_of_mem_support_signDist [NeZero q] (gpk : GroupPublicKey G₁ G₂ GT q)
-    (gmsk : ManagerSecretKey q) (hvalid : ValidManagerKey gpk gmsk)
+/-- Every signature in the support of `signDist` opens to `some sk.A` under a valid manager key and
+non-degenerate base pairing. -/
+theorem openSig_of_mem_support_signDist [NeZero q] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q) (gmsk : ManagerSecretKey q)
+    (hvalid : ValidManagerKey gpk gmsk) (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q)
     (sk : MemberSecretKey G₁ q) (hsdh : IsSDHPair gpk sk) (m : Msg)
     {σ : GroupSignature G₁ q} (hσ : σ ∈ (signDist gpk H sk m).support) :
     openSig gpk gmsk H m σ = some sk.A := by
   supp_cases hσ [signDist] with ⟨⟨α, β, r⟩, rfl⟩
-  exact openSig_signWithCoins gpk gmsk hvalid H sk hsdh m α β r
+  exact openSig_signWithCoins gpk gmsk hvalid hpair H sk hsdh m α β r
+
+/-- For any bundle `kb` returned by `keyGenVal`, every signature in the support of member `i`'s
+`signDist` opens to `some i` via `openMemberIdx`. -/
+theorem openMemberIdx_of_mem_support_signDist [Fact q.Prime] [DecidableEq G₁] [DecidableEq GT]
+    {n : ℕ}
+    {g₁ : G₁} {g₂ : G₂} {pair : G₁ →ₗ[ZMod q] G₂ →ₗ[ZMod q] GT}
+    {h : G₁} {gmsk : ManagerSecretKey q} {γ : ZMod q} {xs : Fin n → ZMod q}
+    {kb : KeyBundle G₁ G₂ GT q n}
+    (hkb : keyGenVal g₁ g₂ pair h gmsk γ xs = some kb) (i : Fin n)
+    (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q) (m : Msg)
+    {σ : GroupSignature G₁ q} (hσ : σ ∈ (signDist kb.gpk H (kb.gsk i) m).support) :
+    openMemberIdx kb.gpk kb.gmsk H (fun j => (kb.gsk j).A) m σ = some i := by
+  supp_cases hσ [signDist] with ⟨⟨α, β, r⟩, rfl⟩
+  exact openMemberIdx_signWithCoins hkb i H m α β r
 
 /-- Fixed-group rewinding opening soundness step (unregistered, after [BonehBoyenShacham2004],
 Lemma 4.4 & §5.1, pp. 6–12): given a valid signature `σ` and a rewound transcript `σ'` sharing the
 same ciphertext `ct` and re-derived commitment `R` with distinct challenges `σ.c ≠ σ'.c`,
 extracting via `protocol1ExtractSDH` yields a valid SDH pair `e.sk` whose certificate `e.sk.A`
-equals the manager's opening `openSig` of `σ`, requiring only `ValidManagerKey gpk gmsk` (no
-separate `u ≠ 0` or `v ≠ 0` hypothesis). -/
-theorem openSig_eq_extracted_of_fork [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
+equals the manager's opening `openSig` of `σ`, requiring only `ValidManagerKey gpk gmsk`. -/
+theorem openSig_eq_extracted_of_fork [Fact q.Prime] [DecidableEq GT]
+    (gpk : GroupPublicKey G₁ G₂ GT q)
     (gmsk : ManagerSecretKey q) (hvalid : ValidManagerKey gpk gmsk)
     (H : Msg → LinearCiphertext G₁ → SDHCommit G₁ GT → ZMod q) (m : Msg)
     (σ σ' : GroupSignature G₁ q) (hct : σ'.ct = σ.ct)
@@ -902,13 +1088,10 @@ theorem openSig_eq_extracted_of_fork [Fact q.Prime] (gpk : GroupPublicKey G₁ G
         (rederiveCommit gpk σ.ct σ.c σ.s) σ.c σ.s σ'.c σ'.s) = sdhTarget gpk σ.ct := by
     simp only [SigmaProtocol.linearExtract, Function.Embedding.refl_apply, map_smul, hdiff,
       ← mul_smul, inv_mul_cancel₀ (sub_ne_zero.mpr hc), one_smul]
-  obtain ⟨hsdh, hlin⟩ := isSDHPair_sdhKeyOfLinearPreimage_of_ann gpk
-    (fun _ ha => by rw [← hvalid.1, smul_comm, ha, smul_zero])
-    (fun _ hb => by rw [← hvalid.2, smul_comm, hb, smul_zero])
-    σ.ct _ hpre
-  rw [verify] at hver
+  have ⟨_, _, _, hu, hv⟩ := hvalid
+  obtain ⟨hsdh, hlin⟩ := isSDHPair_sdhKeyOfLinearPreimage gpk hu hv σ.ct _ hpre
   refine ⟨hsdh, ?_⟩
-  rw [openSig, verifyBool, decide_eq_true hver, ite_eq_left rfl]
+  rw [openSig, (verifyBool_eq_true_iff gpk H m σ).mpr hver, ite_eq_left rfl]
   exact congrArg some (by
     conv_lhs => rw [hlin]
     exact linDecrypt_linEncrypt gpk gmsk hvalid _ _ _)
@@ -929,33 +1112,71 @@ end Scheme
   w := gpk.g₂ - x₁ • A₁Star
   pair := gpk.pair
 
-/-- Unrevoked member key update `Â = (x - x₁)⁻¹ • (ψ(A₁*) - A)` for `x ≠ x₁`
-([BonehBoyenShacham2004], §6, p. 13). -/
+/-- Member key update `Â = (x - x₁)⁻¹ • (ψ(A₁*) - A)` after revoking `(A₁*, x₁)`, returning
+`none` on the revoked exponent `sk.x = x₁` ([BonehBoyenShacham2004], §6, p. 13). -/
 @[expose] def revokeMemberKey (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q)
-    (sk : MemberSecretKey G₁ q) : MemberSecretKey G₁ q where
-  A := (sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A)
-  x := sk.x
+    (sk : MemberSecretKey G₁ q) : Option (MemberSecretKey G₁ q) :=
+  if sk.x = x₁ then
+    none
+  else
+    some ⟨(sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A), sk.x⟩
+
+omit [AddCommGroup GT] [Module (ZMod q) GT] in
+/-- `revokeMemberKey` returns `none` if and only if `sk.x = x₁`. -/
+@[simp] theorem revokeMemberKey_eq_none_iff (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q)
+    (sk : MemberSecretKey G₁ q) :
+    revokeMemberKey ψ A₁Star x₁ sk = none ↔ sk.x = x₁ := by
+  by_cases h : sk.x = x₁ <;> simp [revokeMemberKey, h]
+
+/-- `revokeGroupPublicKey` leaves `(h, u, v)` unchanged and therefore preserves
+`ValidManagerKey`. -/
+@[simp] theorem validManagerKey_revokeGroupPublicKey (gpk : GroupPublicKey G₁ G₂ GT q)
+    (ψ : G₂ →ₗ[ZMod q] G₁) (A₁Star : G₂) (x₁ : ZMod q) (gmsk : ManagerSecretKey q) :
+    ValidManagerKey (revokeGroupPublicKey gpk ψ A₁Star x₁) gmsk ↔ ValidManagerKey gpk gmsk :=
+  Iff.rfl
+
+/-- Revocation preserves non-degeneracy of the base pairing `e(ĝ₁, ĝ₂) ≠ 0` whenever
+`(γ + x₁) • A₁* = g₂` and `ψ g₂ = g₁`. -/
+theorem pair_revokeGroupPublicKey_ne_zero (gpk : GroupPublicKey G₁ G₂ GT q)
+    (ψ : G₂ →ₗ[ZMod q] G₁) (hψ : ψ gpk.g₂ = gpk.g₁)
+    (γ x₁ : ZMod q) (A₁Star : G₂) (hrev : (γ + x₁) • A₁Star = gpk.g₂)
+    (hpair : gpk.pair gpk.g₁ gpk.g₂ ≠ 0) :
+    let gpk' := revokeGroupPublicKey gpk ψ A₁Star x₁
+    gpk'.pair gpk'.g₁ gpk'.g₂ ≠ 0 := by
+  intro gpk' h0
+  have hψA : (γ + x₁) • ψ A₁Star = gpk.g₁ := by rw [← map_smul, hrev, hψ]
+  apply hpair
+  rw [← hψA, ← hrev, map_smul, map_smul, LinearMap.smul_apply]
+  dsimp only [gpk', revokeGroupPublicKey] at h0
+  rw [h0, smul_zero, smul_zero]
 
 /-- Revocation correctness ([BonehBoyenShacham2004], §6, p. 13): given a revoked token
 `(A₁*, x₁)` satisfying `(γ + x₁) • A₁* = g₂` (under homomorphism `ψ : G₂ →ₗ G₁` with
 `ψ g₂ = g₁`), the updated issuer key satisfies `ŵ = γ • ĝ₂` and every unrevoked member
-`(A, x)` with `(γ + x) • A = g₁` and `x ≠ x₁` satisfies both the updated scaling equation
-`(γ + x) • Â = ĝ₁` (allowing sequential revocations to chain directly) and `IsSDHPair` for the
-new public key. -/
+`(A, x)` with `(γ + x) • A = g₁` and `x ≠ x₁` updates to `some sk'` satisfying `sk'.x = sk.x`,
+the updated scaling equation `(γ + sk'.x) • sk'.A = ĝ₁` (allowing sequential revocations to chain
+directly), and `IsSDHPair` for the new public key. -/
 theorem revoke_isSDHPair [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
     (ψ : G₂ →ₗ[ZMod q] G₁) (hψ : ψ gpk.g₂ = gpk.g₁)
     (γ x₁ : ZMod q) (A₁Star : G₂) (hrev : (γ + x₁) • A₁Star = gpk.g₂)
     (sk : MemberSecretKey G₁ q) (hmem : (γ + sk.x) • sk.A = gpk.g₁) (hne : sk.x ≠ x₁) :
     let gpk' := revokeGroupPublicKey gpk ψ A₁Star x₁
-    gpk'.w = γ • gpk'.g₂ ∧
-      (γ + sk.x) • (revokeMemberKey ψ A₁Star x₁ sk).A = gpk'.g₁ ∧
-      IsSDHPair gpk' (revokeMemberKey ψ A₁Star x₁ sk) := by
+    ∃ sk' : MemberSecretKey G₁ q,
+      revokeMemberKey ψ A₁Star x₁ sk = some sk' ∧
+        sk'.x = sk.x ∧
+        gpk'.w = γ • gpk'.g₂ ∧
+        (γ + sk'.x) • sk'.A = gpk'.g₁ ∧
+        IsSDHPair gpk' sk' := by
   have hw : gpk.g₂ - x₁ • A₁Star = γ • A₁Star := by
     rw [← hrev]
     module
   have hψA : (γ + x₁) • ψ A₁Star = gpk.g₁ := by
     rw [← map_smul, hrev, hψ]
-  have hscale : (γ + sk.x) • (revokeMemberKey ψ A₁Star x₁ sk).A = ψ A₁Star := by
+  let sk' : MemberSecretKey G₁ q := ⟨(sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A), sk.x⟩
+  have hsome : revokeMemberKey ψ A₁Star x₁ sk = some sk' := by
+    rw [revokeMemberKey, ite_eq_right_iff]
+    exact fun hx => False.elim (hne hx)
+  have hscale : (γ + sk.x) • sk'.A = ψ A₁Star := by
     change (γ + sk.x) • ((sk.x - x₁)⁻¹ • (ψ A₁Star - sk.A)) = ψ A₁Star
     have hsplit : (γ + sk.x) • (ψ A₁Star - sk.A) = (sk.x - x₁) • ψ A₁Star := by
       have hdecomp : (γ + sk.x) • ψ A₁Star = (γ + x₁) • ψ A₁Star + (sk.x - x₁) • ψ A₁Star := by
@@ -963,7 +1184,7 @@ theorem revoke_isSDHPair [Fact q.Prime] (gpk : GroupPublicKey G₁ G₂ GT q)
       rw [smul_sub, hdecomp, hψA, hmem]
       module
     rw [smul_comm, hsplit, ← mul_smul, inv_mul_cancel₀ (sub_ne_zero.mpr hne), one_smul]
-  refine ⟨hw, hscale, ?_⟩
+  refine ⟨sk', hsome, rfl, hw, hscale, ?_⟩
   dsimp only [IsSDHPair, revokeGroupPublicKey]
   rw [hw, ← add_smul, map_smul, ← LinearMap.smul_apply, ← map_smul]
   exact congrArg (fun a => gpk.pair a A₁Star) hscale
@@ -974,111 +1195,77 @@ end Algebra
 
 private example :
     let pair7 : ZMod 7 →ₗ[ZMod 7] ZMod 7 →ₗ[ZMod 7] ZMod 7 := LinearMap.mul (ZMod 7) (ZMod 7)
-    let gmsk : ManagerSecretKey 7 := ⟨2, 5⟩
+    let gmsk : ManagerSecretKey 7 := ⟨2, 3⟩
     let xs : Fin 2 → ZMod 7 := ![1, 2]
-    let kb := keyGenVal (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4 xs
+    let gpk : GroupPublicKey (ZMod 7) (ZMod 7) (ZMod 7) 7 :=
+      mkGroupPublicKey (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4
+    let gsk : Fin 2 → MemberSecretKey (ZMod 7) 7 := fun i => mkMemberKey (1 : ZMod 7) 4 (xs i)
     let H : ℕ → LinearCiphertext (ZMod 7) → SDHCommit (ZMod 7) (ZMod 7) → ZMod 7 :=
       fun m ct R => (m : ZMod 7) + ct.T₁ + ct.T₂ + ct.T₃ + R.1 0 + R.2
     let r : Fin 5 → ZMod 7 := ![1, 3, 2, 4, 5]
-    let σ₀ := signWithCoins kb.gpk H (kb.gsk 0) 42 2 3 r
-    let σ₁ := signWithCoins kb.gpk H (kb.gsk 1) 42 5 1 r
-    let s1 : Fin 5 → ZMod 7 := r + (1 : ZMod 7) • proverWitness (kb.gsk 0) 2 3
-    let s2 : Fin 5 → ZMod 7 := r + (2 : ZMod 7) • proverWitness (kb.gsk 0) 2 3
-    let e := protocol1ExtractSDH kb.gpk (Function.Embedding.refl (ZMod 7))
-      σ₀.ct (sdhLinearMap kb.gpk σ₀.ct r) 1 s1 2 s2
+    let σ₀ := signWithCoins gpk H (gsk 0) 42 2 3 r
+    let σ₁ := signWithCoins gpk H (gsk 1) 42 5 1 r
+    let s1 : Fin 5 → ZMod 7 := r + (1 : ZMod 7) • proverWitness (gsk 0) 2 3
+    let s2 : Fin 5 → ZMod 7 := r + (2 : ZMod 7) • proverWitness (gsk 0) 2 3
+    let e := protocol1ExtractSDH gpk (Function.Embedding.refl (ZMod 7))
+      σ₀.ct (sdhLinearMap gpk σ₀.ct r) 1 s1 2 s2
     let A₁Star : ZMod 7 := (4 + 2 : ZMod 7)⁻¹
-    ValidManagerKey kb.gpk kb.gmsk ∧
-      IsSDHPair kb.gpk (kb.gsk 0) ∧
-      IsSDHPair kb.gpk (kb.gsk 1) ∧
-      (kb.gsk 0).A ≠ (kb.gsk 1).A ∧
-      verifyBool kb.gpk H 42 σ₀ = true ∧
-      verifyBool kb.gpk H 42 σ₁ = true ∧
-      verifyBool kb.gpk H 43 σ₀ = false ∧
-      openMemberIdx kb.gpk kb.gmsk H (fun j => (kb.gsk j).A) 42 σ₀ = some 0 ∧
-      openMemberIdx kb.gpk kb.gmsk H (fun j => (kb.gsk j).A) 42 σ₁ = some 1 ∧
-      openSig kb.gpk kb.gmsk H 43 σ₀ = none ∧
-      e.sk = kb.gsk 0 ∧
-      IsSDHPair (revokeGroupPublicKey kb.gpk LinearMap.id A₁Star 2)
-        (revokeMemberKey LinearMap.id A₁Star 2 (kb.gsk 0)) := by
-  intro pair7 gmsk xs kb H r σ₀ σ₁ s1 s2 e A₁Star
-  have hinv : ∀ a b : ZMod 7, a * b = 1 → a⁻¹ = b := by
-    have : Fact (Nat.Prime 7) := ⟨by decide⟩
-    exact fun _ _ h => inv_eq_of_mul_eq_one_right h
-  have h2 : (2 : ZMod 7)⁻¹ = 4 := hinv 2 4 (by decide)
-  have h5 : (5 : ZMod 7)⁻¹ = 3 := hinv 5 3 (by decide)
-  have h6 : (6 : ZMod 7)⁻¹ = 6 := hinv 6 6 (by decide)
-  have hgpk : kb.gpk = ⟨1, 1, 3, 5, 2, 4, pair7⟩ := by
-    simp only [kb, keyGenVal, mkGroupPublicKey, gmsk, smul_eq_mul, h2, h5]
-    rfl
-  have hgsk0 : kb.gsk 0 = ⟨3, 1⟩ := by
-    simp only [kb, keyGenVal, mkMemberKey, xs, Matrix.cons_val_zero, smul_eq_mul]
-    rw [show (4 + 1 : ZMod 7)⁻¹ = 3 from h5]
-    decide
-  have hgsk1 : kb.gsk 1 = ⟨6, 2⟩ := by
-    simp only [kb, keyGenVal, mkMemberKey, xs, Matrix.cons_val_one,
-      Matrix.cons_val_fin_one, smul_eq_mul]
-    rw [show (4 + 2 : ZMod 7)⁻¹ = 6 from h6]
-    decide
-  have hA1 : A₁Star = 6 := h6
-  have hcerts : (fun j => (kb.gsk j).A) = ![3, 6] := by
-    funext j
-    fin_cases j
-    · simp [hgsk0]
-    · simp [hgsk1]
-  have hσ₀ : σ₀ = signWithCoins ⟨1, 1, 3, 5, 2, 4, pair7⟩ H ⟨3, 1⟩ 42 2 3 r := by
-    simp only [σ₀, hgpk, hgsk0]
-  have hσ₁ : σ₁ = signWithCoins ⟨1, 1, 3, 5, 2, 4, pair7⟩ H ⟨6, 2⟩ 42 5 1 r := by
-    simp only [σ₁, hgpk, hgsk1]
-  have hext : e.sk = ⟨3, 1⟩ := by
-    dsimp only [e, protocol1ExtractSDH, sdhKeyOfLinearPreimage, SigmaProtocol.linearExtract,
-      s1, s2]
-    rw [hσ₀, hgpk, hgsk0]
-    simp only [Function.Embedding.refl_apply]
-    dsimp only [pair7, H, r]
-    rw [show (1 - 2 : ZMod 7)⁻¹ = 6 from h6]
-    decide
-  have hrev : revokeMemberKey LinearMap.id A₁Star 2 (kb.gsk 0) = ⟨4, 1⟩ := by
-    dsimp only [revokeMemberKey, LinearMap.id_apply]
-    rw [hA1, hgsk0, show (1 - 2 : ZMod 7)⁻¹ = 6 from h6]
-    decide
-  have hgmsk : kb.gmsk = ⟨2, 5⟩ := rfl
-  rw [hcerts, hσ₀, hσ₁, hext, hrev, hA1, hgpk, hgsk0, hgsk1, hgmsk]
-  dsimp only [ValidManagerKey, IsSDHPair, revokeGroupPublicKey, pair7, H, r]
-  decide
+    let gpkRev := revokeGroupPublicKey gpk LinearMap.id A₁Star 2
+    (keyGenVal (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4 xs).isSome = true ∧
+      ValidManagerKey gpk gmsk ∧
+      IsSDHPair gpk (gsk 0) ∧
+      IsSDHPair gpk (gsk 1) ∧
+      (gsk 0).A ≠ (gsk 1).A ∧
+      verifyBool gpk H 42 σ₀ = true ∧
+      verifyBool gpk H 42 σ₁ = true ∧
+      verifyBool gpk H 43 σ₀ = false ∧
+      openMemberIdx gpk gmsk H (fun j => (gsk j).A) 42 σ₀ = some 0 ∧
+      openMemberIdx gpk gmsk H (fun j => (gsk j).A) 42 σ₁ = some 1 ∧
+      openSig gpk gmsk H 43 σ₀ = none ∧
+      e.sk = gsk 0 ∧
+      revokeMemberKey LinearMap.id A₁Star 2 (gsk 1) = none ∧
+      revokeMemberKey LinearMap.id A₁Star 2 (gsk 0) = some ⟨4, 1⟩ ∧
+      IsSDHPair gpkRev ⟨4, 1⟩ := by
+  decide +kernel
 
 /-- Negative statistical witness (`q = 7`): every real Protocol 1 ciphertext for member `0` decrypts
-to `(kb.gsk 0).A` under `gmsk`, whereas `protocol1FullSimDist` supports transcripts whose
-ciphertext decrypts away from `(kb.gsk 0).A`, illustrating that Lemma 4.3 requires the unproved
-computational DLIN hop rather than statistical equivalence. -/
+to `sk0.A` under `gmsk`, whereas `protocol1FullSimDist` supports transcripts (including
+`linEncrypt gpk 0 0 0`) whose ciphertext decrypts away from `sk0.A` yet pass `verify` under
+programmed `H`, illustrating that Lemma 4.3 requires the unproved computational DLIN hop rather
+than statistical equivalence. -/
 private example :
     let pair7 : ZMod 7 →ₗ[ZMod 7] ZMod 7 →ₗ[ZMod 7] ZMod 7 := LinearMap.mul (ZMod 7) (ZMod 7)
-    let gmsk : ManagerSecretKey 7 := ⟨2, 5⟩
+    let gmsk : ManagerSecretKey 7 := ⟨2, 3⟩
     let xs : Fin 2 → ZMod 7 := ![1, 2]
-    let kb := keyGenVal (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4 xs
-    (∀ α β : ZMod 7, linDecrypt gmsk (linEncrypt kb.gpk (kb.gsk 0).A α β) = (kb.gsk 0).A) ∧
-      ∃ tr ∈ (protocol1FullSimDist kb.gpk (.refl (ZMod 7))).support,
-        linDecrypt gmsk tr.ct ≠ (kb.gsk 0).A := by
-  have h2ne : (2 : ZMod 7) ≠ 0 := by decide
-  have h5ne : (5 : ZMod 7) ≠ 0 := by decide
-  have h53 : (4 + 1 : ZMod 7) * 3 = 1 := by decide
-  have h03 : (0 : ZMod 7) ≠ 3 := by decide
-  intro pair7 gmsk xs kb
+    let gpk : GroupPublicKey (ZMod 7) (ZMod 7) (ZMod 7) 7 :=
+      mkGroupPublicKey (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4
+    let sk0 : MemberSecretKey (ZMod 7) 7 := mkMemberKey (1 : ZMod 7) 4 (xs 0)
+    (∀ α β : ZMod 7, linDecrypt gmsk (linEncrypt gpk sk0.A α β) = sk0.A) ∧
+      ∃ tr ∈ (protocol1FullSimDist gpk (.refl (ZMod 7))).support,
+        linDecrypt gmsk tr.ct ≠ sk0.A ∧
+          verify gpk (fun (_ : ℕ) _ _ => tr.challenge) 42
+            ⟨tr.ct, tr.challenge, tr.response⟩ := by
+  have h30 : (3 : ZMod 7) ≠ 0 := by decide
+  have h20 : (2 : ZMod 7) ≠ 0 := by decide
+  have hpair : (LinearMap.mul (ZMod 7) (ZMod 7)) 1 1 ≠ 0 := by decide
+  have h0A : (0 : ZMod 7) ≠ (mkMemberKey (q := 7) (1 : ZMod 7) 4 1).A := by decide +kernel
+  intro pair7 gmsk xs gpk sk0
   have : Fact (Nat.Prime 7) := ⟨by decide⟩
-  have hvalid : ValidManagerKey kb.gpk gmsk :=
-    validManagerKey_mkGroupPublicKey (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4 h2ne h5ne
-  refine ⟨fun α β => linDecrypt_linEncrypt kb.gpk gmsk hvalid _ α β, ?_⟩
+  have hvalid : ValidManagerKey gpk gmsk :=
+    validManagerKey_mkGroupPublicKey (1 : ZMod 7) (1 : ZMod 7) pair7 3 gmsk 4 h30 h20 h30
+  refine ⟨fun α β => linDecrypt_linEncrypt gpk gmsk hvalid _ α β, ?_⟩
   obtain ⟨Rs, hRs⟩ :=
-    (protocol1Simulate kb.gpk (.refl (ZMod 7)) (linEncrypt kb.gpk 0 0 0) 0).support_nonempty
-  refine ⟨⟨linEncrypt kb.gpk 0 0 0, Rs.1, 0, Rs.2⟩, ?_, ?_⟩
-  · simp only [protocol1FullSimDist, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
+    (protocol1Simulate gpk (.refl (ZMod 7)) (linEncrypt gpk 0 0 0) 0).support_nonempty
+  have hmem : (⟨linEncrypt gpk 0 0 0, Rs.1, 0, Rs.2⟩ :
+      Protocol1Transcript (ZMod 7) (ZMod 7) (ZMod 7) 7) ∈
+      (protocol1FullSimDist gpk (.refl (ZMod 7))).support := by
+    simp only [protocol1FullSimDist, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
       PMF.mem_support_bind_iff, PMF.mem_support_uniformOfFintype, PMF.mem_support_pure_iff,
       true_and]
     exact ⟨0, 0, 0, 0, Rs, hRs, rfl⟩
-  · rw [linDecrypt_linEncrypt kb.gpk gmsk hvalid 0 0 0]
-    have hA : (kb.gsk 0).A = (3 : ZMod 7) := by
-      simp only [kb, keyGenVal, mkMemberKey, xs, Matrix.cons_val_zero, smul_eq_mul, mul_one]
-      exact inv_eq_of_mul_eq_one_right h53
-    rw [hA]
-    exact h03
+  refine ⟨⟨linEncrypt gpk 0 0 0, Rs.1, 0, Rs.2⟩, hmem, ?_,
+    verify_of_mem_support_protocol1FullSimDist gpk hpair hmem _ 42 rfl⟩
+  rw [linDecrypt_linEncrypt gpk gmsk hvalid 0 0 0]
+  exact h0A
 
 end Cslib.Crypto.Protocols.BBS04GroupSig

@@ -29,9 +29,9 @@ against `rootForestPot`) level-1 root forest insertion:
   lazily compacts via `rootCompactIfFullGenProg`, writes `(key, quot)`, pushes `(count, val)` into
   the shared `RootPool`, inserts `(key, count)` into the root B+-tree slice, and increments both
   header counters via `writeRootHdrGenProg`.
-* `RootStorage.rootInsertGenProg_framedTriple` and `RootStorage.realizes_rootInsertGen`:
-  amortized `Memory.FramedTriple` and `Realizes .exact` certificates preserving `RootStorageRep`
-  via `StorageTable.insert`.
+* `RootStorage.rootInsertGenProg_framedTriple` and `RootStorage.realizesBounded_rootInsertGen`:
+  amortized `Memory.FramedTriple` and `RealizesBounded .exact` certificates preserving
+  `RootStorageRep` via `StorageTable.insert`.
 
 ## Implementation notes
 
@@ -40,7 +40,7 @@ against `rootForestPot`) level-1 root forest insertion:
   `RootStorage.mkRootSliceEnvGenProg`, and region-frame laws from `RootStorage.Init`,
   `RootStorage.Query`, and `RootStorage.Compact`.
 * `RootInsertPre` drops redundant `Memory.WellFormed` and freshness hypotheses not needed by
-  execution realization (`Realizes .exact` holds for any `key < 2 ^ fe.fpBits` and
+  execution realization (`RealizesBounded .exact` holds for any `key < 2 ^ fe.fpBits` and
   `quot < 2 ^ fe.quot1Bits`), while `rootInsertGenProg_framedTriple` proves `StorageTable.insert`
   preservation from `hk_fresh` and `qv.1.isLt`.
 
@@ -53,8 +53,8 @@ against `rootForestPot`) level-1 root forest insertion:
 
 ## Main results
 
-* `RootStorage.realizes_rootInsertGen`: `Realizes .exact` certificate (`work = 0`) for
-  `rootInsertGenProg`.
+* `RootStorage.realizesBounded_rootInsertGen`: `RealizesBounded .exact` certificate (`work = 0`)
+  for `rootInsertGenProg`.
 * `RootStorage.rootInsertPre_of_rep`: discharges `RootInsertPre` from `RootForestEnvValid`,
   `RootStorageRep`, and the per-root and shared-pool capacity bounds.
 * `RootStorage.rootInsertGenProg_framedTriple`: amortized `Memory.FramedTriple` specification
@@ -387,12 +387,14 @@ private theorem rootInsert_safe {w : ℕ} {fe : RootForestEnv} {a : RootInsertAr
   · exact (rootInsert_s2_facts hv hv1 hcore hcore1 hu hk hq_bits hv_lt hc_lt hpool_cap
       hmap1 hpot1).2.2.2.2.2.2.2.2.2
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `rootInsertGenProg`. -/
-theorem realizes_rootInsertGen :
-    Realizes .exact rootInsertGenProg encode encode RootInsertPre (fun _ _ => 0) := by
-  realize [realizes_rootCompactIfFullGen, realizes_readRootHdrGen, realizes_writeBitsAtGen,
-    realizes_mkRootPoolEnvGen, realizes_poolPushBackGen, realizes_mkRootSliceEnvGen,
-    realizes_btreeInsertGen, realizes_writeRootHdrGen]
+/-- Uniform parameter-free frontier-bounded `RealizesBounded .exact` certificate (`work = 0`) for
+`rootInsertGenProg`. -/
+theorem realizesBounded_rootInsertGen :
+    RealizesBounded .exact rootInsertGenProg encode encode RootInsertPre (fun _ _ => 0) := by
+  realize [realizesBounded_rootCompactIfFullGen, realizesBounded_readRootHdrGen,
+    realizesBounded_writeBitsAtGen, realizesBounded_mkRootPoolEnvGen,
+    realizesBounded_poolPushBackGen, realizesBounded_mkRootSliceEnvGen,
+    realizesBounded_btreeInsertGen, realizesBounded_writeRootHdrGen]
   all_goals
     rcases d with ⟨fe, a⟩
     simp only [clientState_mkRootPoolEnvGenProg, clientResult_mkRootPoolEnvGenProg,

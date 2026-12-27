@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Primitives.Garbling.OneHot
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
-public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+public import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 public import CslibFrontier.Probability.PMF.Uniform
 
 /-!
@@ -114,10 +114,7 @@ namespace Cslib.ProbOracleComp
 
 private theorem runWith_memoize_map_fst_eq_eval_run_aux {D R α : Type} [DecidableEq D]
     (O : D → ProbComp R) (A : ProbOracleComp (fun _ : D => R) α) (cache : List (D × R))
-    (h1 : ∀ d : D, OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : D => if q = d then 1 else 0) A 1)
-    (h0 : ∀ d : D, (cache.lookup d).isSome = true → OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : D => if q = d then 1 else 0) A 0) :
+    (h : IsQueryBoundedBy id (fun d => if (cache.lookup d).isSome then 0 else 1) A) :
     (ProbOracleComp.runWith (memoize fun q => ProbComp.eval (O q)) A cache).map Prod.fst =
       ProbComp.eval (A.run O) := by
   induction A using ProbOracleComp.induction generalizing cache with
@@ -126,31 +123,24 @@ private theorem runWith_memoize_map_fst_eq_eval_run_aux {D R α : Type} [Decidab
   | sample_bind n cont ih =>
     rw [ProbOracleComp.runWith_sample_bind, PMF.map_bind, ProbOracleComp.run_bind,
       ProbOracleComp.run_sample, ProbComp.eval_bind]
-    refine congrArg _ (funext fun i => ih i cache (fun d => ?_) (fun d hd => ?_))
-    · have hd1 := h1 d
-      rw [ProbOracleComp.sample_unifFin] at hd1
-      exact (OracleComp.IsCostBounded.liftBind_iff.mp hd1).2 i
-    · have hd0 := h0 d hd
-      rw [ProbOracleComp.sample_unifFin] at hd0
-      exact (OracleComp.IsCostBounded.liftBind_iff.mp hd0).2 i
+    refine congrArg _ (funext fun i => ih i cache fun d => ?_)
+    have hd := h d
+    rw [ProbOracleComp.sample_unifFin] at hd
+    exact (OracleComp.IsCostBounded.liftBind_iff.mp hd).2 i
   | query_bind q cont ih =>
+    obtain ⟨hpos, hcont⟩ := (isQueryBoundedBy_query_bind_iff _ _ _ _).mp h
     have hnone : cache.lookup q = none := by
-      cases hlook : cache.lookup q with
-      | none => rfl
-      | some v =>
-        simpa using (OracleComp.IsCostBounded.liftBind_iff.mp (h0 q (by simp [hlook]))).1
+      cases hlook : cache.lookup q <;> simp_all
     simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
       memoize_of_none _ _ _ hnone, Probability.PMF.monad_bind_eq_bind,
       Probability.PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, PMF.map_bind,
       ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbComp.eval_bind]
-    refine congrArg _ (funext fun v => ih v ((q, v) :: cache)
-      (fun d => ((OracleComp.IsCostBounded.liftBind_iff.mp (h1 d)).2 v).mono (Nat.sub_le _ _))
-      fun d hd => ?_)
+    refine congrArg _ (funext fun v => ih v ((q, v) :: cache) ((hcont v).mono fun d => ?_))
     by_cases hdq : d = q
     · subst hdq
-      simpa using (OracleComp.IsCostBounded.liftBind_iff.mp (h1 d)).2 v
-    · rw [List.lookup_cons, beq_eq_false_iff_ne.mpr hdq] at hd
-      exact ((OracleComp.IsCostBounded.liftBind_iff.mp (h0 d hd)).2 v).mono (Nat.sub_le _ _)
+      simp [hnone]
+    · rw [List.lookup_cons, beq_eq_false_iff_ne.mpr hdq]
+      simp [hdq]
 
 /-- If an oracle computation queries each tweak `tweak q` at most once on every path, lazily
 memoizing `fun q => ProbComp.eval (O q)` produces the same output distribution as running `A`
@@ -161,11 +151,10 @@ theorem runWith_memoize_map_fst_eq_eval_run {D T R α : Type} [DecidableEq D] [D
       (Sum.elim (fun _ => 0) fun q : D => if tweak q = t then 1 else 0) A 1) :
     (ProbOracleComp.runWith (memoize fun q => ProbComp.eval (O q)) A []).map Prod.fst =
       ProbComp.eval (A.run O) := by
-  refine runWith_memoize_map_fst_eq_eval_run_aux O A [] (fun d => (h (tweak d)).of_le ?_)
-    fun _ hd => by simp at hd
+  refine runWith_memoize_map_fst_eq_eval_run_aux O A [] fun d => (h (tweak d)).of_le ?_
   rintro (_ | q)
   · exact le_rfl
-  · by_cases hqd : q = d <;> simp [hqd]
+  · by_cases hqd : q = d <;> simp [hqd, tagCost_le_one]
 
 end Cslib.ProbOracleComp
 
@@ -223,8 +212,7 @@ function. -/
 /-- The adversary never repeats a tweak: on every path it makes at most one query with each
 tweak `t`. In particular, it never queries both `(x, t, false)` and `(x, t, true)`. -/
 @[expose] def IsTweakUnique [DecidableEq T] (A : Adversary L T M) : Prop :=
-  ∀ t : T, OracleComp.IsCostBounded
-    (Sum.elim (fun _ => 0) fun q : Query L T => if q.tweak = t then 1 else 0) A 1
+  ProbOracleComp.IsQueryBoundedBy Query.tweak (fun _ => 1) A
 
 omit [AddCommGroup L] [AddCommGroup M] in
 /-- Against every stateful oracle, a tweak-unique adversary records at most one query with each
@@ -244,27 +232,7 @@ omit [AddCommGroup L] [AddCommGroup M] in
 theorem IsTweakUnique.isQueryBounded {L T M : Type} [Fintype T] [DecidableEq T]
     {A : Adversary L T M} (h : IsTweakUnique A) :
     A.IsQueryBounded (Fintype.card T) := by
-  have hlist : ∀ ts : List T, ts.Nodup → OracleComp.IsCostBounded
-      (Sum.elim (fun _ => 0) fun q : Query L T => if q.tweak ∈ ts then 1 else 0)
-      A ts.length := by
-    intro ts hnd
-    induction ts with
-    | nil =>
-      exact OracleComp.IsCostBounded.of_forall_cost_eq_zero (fun q => by cases q <;> rfl) A
-    | cons t ts ih =>
-      rw [List.nodup_cons] at hnd
-      rw [List.length_cons, Nat.add_comm]
-      refine ((h t).add (ih hnd.2)).of_le fun q => ?_
-      cases q with
-      | inl _ => simp
-      | inr q =>
-        simp only [Sum.elim_inr, List.mem_cons]
-        by_cases hqt : q.tweak = t
-        · subst hqt; simp [hnd.1]
-        · simp [hqt]
-  rw [← Finset.card_univ, ← Finset.length_toList]
-  refine (hlist (Finset.univ : Finset T).toList (Finset.nodup_toList _)).of_le fun q => ?_
-  cases q <;> simp
+  simpa using h.to_isQueryBounded
 
 omit [AddCommGroup L] [AddCommGroup M] in
 /-- The fresh-uniform ideal experiment: answer every query with an independent uniform draw from
@@ -381,8 +349,7 @@ noncomputable abbrev advantage (H : L → ℕ → L) (col : L →+ ZMod 2) [Fint
 /-- The adversary never repeats a tweak: on every path it makes at most one query with each
 tweak `t`. -/
 @[expose] def IsTweakUnique (adversary : Adversary R L) : Prop :=
-  ∀ t : ℕ, OracleComp.IsCostBounded
-    (Sum.elim (fun _ => 0) fun q : Query L R => if q.tweak = t then 1 else 0) adversary 1
+  ProbOracleComp.IsQueryBoundedBy Query.tweak (fun _ => 1) adversary
 
 omit [AddCommGroup M] [CommRing R] [Module R L] in
 /-- For a tweak-unique adversary, answering every query with a fresh uniform label (`idealGame`)

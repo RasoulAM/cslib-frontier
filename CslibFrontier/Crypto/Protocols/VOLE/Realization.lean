@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Protocols.VOLE.Basic
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Crypto.Game.PiHybrid
 import CslibFrontier.Probability.Uniform.Translate
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -227,25 +227,11 @@ theorem voleIdealDist_receiver_indep_u (F : Type) [CommRing F] [Fintype F] [None
     · rfl
     · simp only [voleSample_w, Pi.sub_apply]
       ring
-  have hreorder :
-      voleIdealDist F m =
-        (PMF.uniformOfFintype F).bind fun delta =>
-          (PMF.uniformOfFintype (Fin m → F)).bind fun u =>
-            (PMF.uniformOfFintype (Fin m → F)).bind fun v => PMF.pure (voleSample u v delta) := by
-    simp only [voleIdealDist, pmf_norm]
-    pmf_swap
-  rw [hreorder]
-  have hsub :
-      ((PMF.uniformOfFintype F).bind fun delta =>
-          (PMF.uniformOfFintype (Fin m → F)).bind fun u =>
-            (PMF.uniformOfFintype (Fin m → F)).bind fun v => PMF.pure (voleSample u v delta)) =
-        (PMF.uniformOfFintype F).bind fun delta =>
-          (PMF.uniformOfFintype (Fin m → F)).bind fun u =>
-            (PMF.uniformOfFintype (Fin m → F)).bind fun w =>
-              PMF.pure (⟨u, fun i => w i - u i * delta, delta, w⟩ : VOLECorrelation F m) :=
-    congrArg _ (funext fun delta => congrArg _ (funext fun u => hshift delta u))
-  rw [hsub]
-  pmf_swap
+  simp only [voleIdealDist, rhl_inline]
+  rhl_swap left delta to_front
+  simp_rw [hshift]
+  rhl_swap left w before u
+  rfl
 
 /-- **Exact one-time-pad hiding under `fsVoleCorruptReceiverIdeal`:** for any corrupted-receiver
 simulator `simR` and any fixed vector `P : Fin m → F`, `(corr.receiverView, trR, P - corr.u)`

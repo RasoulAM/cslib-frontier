@@ -100,10 +100,12 @@ theorem computable_checkSetupResp {c κ : γ → ℕ}
     ComputableInPolyTime
       (fun x => checkSetupResp (c x) (κ x) (delta x) (qs x) (es x) (resp x)) encIn encBool := by
   have hall (x : γ) : checkSetupResp (c x) (κ x) (delta x) (qs x) (es x) (resp x) =
-      (List.range (κ x)).all fun t => (List.range (4 * κ x)).all fun j =>
-        ((resp x).tags.getD t []).getD j false ==
-          (checkVal (c x) t ((es x).getD t []) ((qs x).getD j []) ^^
-            ((delta x).getD j false && (resp x).ys.getD t false)) := by
+      ((resp x).ys.length == κ x && (resp x).tags.length == κ x &&
+        (resp x).tags.all (·.length == 4 * κ x) &&
+        (List.range (κ x)).all fun t => (List.range (4 * κ x)).all fun j =>
+          ((resp x).tags.getD t []).getD j false ==
+            (checkVal (c x) t ((es x).getD t []) ((qs x).getD j []) ^^
+              ((delta x).getD j false && (resp x).ys.getD t false))) := by
     simp only [← all_finRange_eq]
     rfl
   simp only [hall]
@@ -125,10 +127,11 @@ theorem computable_checkOpenMsg {κ : γ → ℕ}
       (fun id => (recvD x).lookup id) (ids x) (y x) (tag x)) encIn encBool := by
   have hall (x : γ) : checkOpenMsg (κ x) (delta x) (qs x) (fun id => (recvD x).lookup id)
         (ids x) (y x) (tag x) =
-      (List.range (4 * κ x)).all fun j => (tag x).getD j false ==
-        (xorList ((qs x).getD j []) (ids x) ^^
-          ((delta x).getD j false &&
-            (y x ^^ xorBits (fun id => (recvD x).lookup id) (ids x)))) := by
+      ((tag x).length == 4 * κ x && (ids x).all (fun id => ((recvD x).lookup id).isSome) &&
+        (List.range (4 * κ x)).all fun j => (tag x).getD j false ==
+          (xorList ((qs x).getD j []) (ids x) ^^
+            ((delta x).getD j false &&
+              (y x ^^ xorBits (fun id => (recvD x).lookup id) (ids x))))) := by
     rw [← all_finRange_eq]
     rfl
   simp only [hall]

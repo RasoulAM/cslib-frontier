@@ -14,7 +14,7 @@ import Mathlib.RingTheory.MvPolynomial.Basic
 import Mathlib.RingTheory.Ideal.Quotient.Operations
 import Mathlib.Algebra.MvPolynomial.CommRing
 import CslibFrontier.Foundations.GroupTheory.Perm.FiberCycles
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.RectPermanent
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Tactic.LinearCombination
 
 /-!

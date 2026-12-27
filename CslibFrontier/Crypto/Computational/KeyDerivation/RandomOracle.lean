@@ -15,8 +15,7 @@ public import Mathlib.Data.Fin.Tuple.Take
 public import Mathlib.Data.List.GetD
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Probability.Guessing.Leakage
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.DensityBounds
@@ -433,63 +432,6 @@ theorem length_le_of_mem_support_roToListGuess [Fintype S] [DecidableEq S]
   supp_cases hl [roToListGuess] with ⟨table, t, z, hz, rfl⟩
   simpa using (hQ x t).length_runLog_le (fun q => pure (table q)) z hz
 
-section Tracking
-
-/-- The logging handler of `runLog` for a deterministic oracle table `table : S → T`, at the `PMF`
-level. -/
-private noncomputable def logTable (table : S → T) (q : S) : StateT (List (S × T)) PMF T :=
-  fun log => PMF.pure (table q, log ++ [(q, table q)])
-
-private theorem eval_runLog_pure_table (table : S → T) {α : Type}
-    (A : ProbOracleComp (fun _ : S => T) α) :
-    ProbComp.eval (A.runLog fun q => pure (table q)) =
-      ProbOracleComp.runWith (logTable table) A [] := by
-  rw [ProbOracleComp.runLog, ProbOracleComp.eval_runState]
-  rfl
-
-private theorem runWith_logTable_map_fst (table : S → T) {α : Type}
-    (A : ProbOracleComp (fun _ : S => T) α) (log : List (S × T)) :
-    (ProbOracleComp.runWith (logTable table) A log).map Prod.fst =
-      ProbComp.eval (A.run fun q => pure (table q)) := by
-  have h := ProbOracleComp.runWith_map_state (logTable table)
-    (fun q => StateT.lift (PMF.pure (table q))) (fun _ => ()) (fun q s => by
-      simp [logTable, StateT.lift]) A log
-  rw [ProbOracleComp.runWith_lift] at h
-  have h' := congrArg (PMF.map Prod.fst) h
-  rw [PMF.map_comp, PMF.map_comp] at h'
-  have h1 : (Prod.fst ∘ fun x : α × List (S × T) => (x.1, ())) = Prod.fst := rfl
-  have h2 : (Prod.fst ∘ fun x : α => (x, ())) = id := rfl
-  rw [h1, h2, PMF.map_id] at h'
-  exact h'.trans (by simp [ProbOracleComp.eval_run, OracleComp.evalWith_eq_interpret])
-
-variable [DecidableEq S]
-
-private theorem identicalUntilBad_logTable (s : S) (t : T) (table : S → T) :
-    ProbOracleComp.IdenticalUntilBad (logTable (Function.update table s t))
-      (logTable table) (fun log => s ∈ log.map Prod.fst) := by
-  refine OracleComp.IdenticalUntilBad.probOracleComp ⟨fun q log _ a log' hlog' => ?_,
-    fun q log hlog x hx => ?_, fun q log hlog x hx => ?_⟩
-  · by_cases hqs : q = s
-    · subst q
-      have hne1 : log' ≠ log ++ [(s, t)] := fun h => hlog' (by simp [h])
-      have hne2 : log' ≠ log ++ [(s, table s)] := fun h => hlog' (by simp [h])
-      simp [logTable, PMF.pure_apply, hne1, hne2]
-    · simp [logTable, Function.update_of_ne hqs]
-  · supp_cases hx [logTable]
-    simp [hlog]
-  · supp_cases hx [logTable]
-    simp [hlog]
-
-private theorem toOuterMeasure_bad_eq_bind (s : S) (table : S → T)
-    (A : ProbOracleComp (fun _ : S => T) Bool) :
-    (ProbOracleComp.runWith (logTable table) A []).toOuterMeasure
-        {z | s ∈ z.2.map Prod.fst} =
-      ((ProbComp.eval (A.runLog fun q => pure (table q))).bind fun z =>
-        PMF.pure (decide (s ∈ z.2.map Prod.fst))) true := by
-  rw [eval_runLog_pure_table, Probability.PMF.bind_pure_decide_apply_true]
-
-end Tracking
-
 /-- Eager-table step toward the list-guessing inequality of [BonehShoup2023], Theorem 8.10
 (§8.10.2, pp. 331–332), not the cited result: in the random-oracle model, a KDF distinguisher's
 advantage is at most the list-guessing advantage of `roToListGuess D`. The theorem asks for a list
@@ -527,13 +469,28 @@ theorem roAdvantage_le_listGuessAdvantage [Fintype S] [DecidableEq S] [Fintype T
   refine Game.advantage_bind_le_succProbability_bind sample _ _ _ fun s =>
     Game.bind_apply_le_add_bind_apply (uniformOfFintype (S → T)) _ _ _ true fun table =>
       Game.bind_apply_le_add_bind_apply (uniformOfFintype T) _ _ _ true fun t => ?_
-  have hub := identicalUntilBad_logTable s t table
-  have h1 := hub.bind_apply_le (D (info s) t) [] (fun z => PMF.pure z.1) true
-  have h2 := hub.symm.bind_apply_le (D (info s) t) [] (fun z => PMF.pure z.1) true
-  rw [hub.bad_eq, toOuterMeasure_bad_eq_bind] at h1
-  rw [toOuterMeasure_bad_eq_bind] at h2
+  let bad : S → T → Bool := fun q _ => decide (q = s)
+  have hub := ProbOracleComp.identicalUntilBad_latchHandler
+    (fun q => PMF.pure (Function.update table s t q)) (fun q => PMF.pure (table q)) bad
+    fun q _ hq => by rw [Function.update_of_ne (by simpa [bad] using hq)]
+  have hlog : (ProbOracleComp.runWith (OracleComp.latchHandler (fun q => PMF.pure (table q)) bad)
+      (D (info s) t) false).toOuterMeasure {z | z.2 = true} =
+      ((ProbComp.eval ((D (info s) t).runLog fun q => pure (table q))).bind fun z =>
+        PMF.pure (decide (s ∈ z.2.map Prod.fst))) true := by
+    have heq := ProbOracleComp.runWith_latchHandler_eq_eval_runLog
+      (fun q => pure (table q)) bad (D (info s) t)
+    simp only [ProbComp.eval_pure] at heq
+    rw [heq, PMF.toOuterMeasure_map_apply, Probability.PMF.bind_pure_decide_apply_true]
+    congr 1
+    ext ⟨_, log⟩
+    simp [bad]
+  have h1 := hub.bind_apply_le (D (info s) t) false (fun z => PMF.pure z.1) true
+  have h2 := hub.symm.bind_apply_le (D (info s) t) false (fun z => PMF.pure z.1) true
+  rw [hub.bad_eq, hlog] at h1
+  rw [hlog] at h2
   change (PMF.map Prod.fst _) true ≤ (PMF.map Prod.fst _) true + _ at h1 h2
-  rw [runWith_logTable_map_fst, runWith_logTable_map_fst] at h1 h2
+  simp only [ProbOracleComp.runWith_latchHandler_map_fst,
+    ProbOracleComp.interpret_pure_eq_eval_run] at h1 h2
   exact ⟨h1, h2⟩
 
 /-- Eager-table step toward the singleton-guessing inequality of [BonehShoup2023], Theorem 8.10

@@ -81,7 +81,8 @@ private theorem depth : principalDepth term = 1 := by
 -- The result of the application at 6 and the bound occurrence at 0 agree with 9.
 private def Success (solver : ClosedSolver rule 5 M P w) : Prop :=
     let layout := solver.layout
-    solver.program.FramedSpec rule (mem (w := w)) Set.univ (solver.limit 2) (fun m =>
+    solver.program.FramedSpec rule (mem (w := w)) (solver.layout.writes solver.kernels)
+      (solver.limit 2) (fun m =>
       layout.Accepts m ∧ InferenceResult layout Unit rows m 2 ∧
       ∃ labels : Fin 15 → Fin 15,
         layout.finish.round.graph.components.ReadsFlatLabels m labels ∧
@@ -131,7 +132,8 @@ private def badSource : ResolvedLayout badRows [] 2 bad :=
 private def badMem : Memory M w := input #[0, 2, 0, 0, 2, 0, 1, 3, 0, 2, 1, 0]
 
 private def Rejection (solver : ClosedSolver rule 4 M P w) : Prop :=
-    solver.program.FramedSpec rule (badMem (w := w)) Set.univ (solver.limit 13)
+    solver.program.FramedSpec rule (badMem (w := w)) (solver.layout.writes solver.kernels)
+      (solver.limit 13)
       (fun m => ¬solver.layout.Accepts m ∧ principalDepth bad = ⊤)
 
 private theorem shuffled_rejection (solver : ClosedSolver rule 4 M P w) (hw : 3 < 2 ^ w) :

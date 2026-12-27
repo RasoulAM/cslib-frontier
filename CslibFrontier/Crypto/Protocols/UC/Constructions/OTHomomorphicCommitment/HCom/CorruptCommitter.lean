@@ -288,7 +288,8 @@ private theorem measure_verifySetup_subset_le {c κ : ℕ} {sub : ℕ → FixedL
             (es.getD (Classical.choose (hbad j h)).val []) msgs.m₀
       | none => false else false) fun w hw j hj => ?_
   obtain ⟨msgs, hm⟩ := Option.isSome_iff_exists.mp (hmsg j)
-  have hcheck := (checkSetupResp_eq_true_iff ..).mp hw (Classical.choose (hbad j hj)) j
+  obtain ⟨-, -, -, hall⟩ := (checkSetupResp_eq_true_iff ..).mp hw
+  have hcheck := hall (Classical.choose (hbad j hj)) j
   rw [List.getD_ofFn, List.getD_ofFn, checkVal_simSelectOT hm] at hcheck
   simpa only [maskVec, hSsub hj, ↓reduceIte, hj, ↓reduceDIte, hm] using
     eq_xor_of_xor_and_ne hcheck (Classical.choose_spec (hbad j hj))
@@ -630,7 +631,8 @@ private theorem setupCheckAt_eq_of_mem_affSet {c κ : ℕ} {sS : HComSimState c 
       setupCheckAt (c := c) sS.sub es resp (maskVec (simSetupSampleSet sS es resp) w) := by
   rw [Bool.eq_iff_iff]
   simp only [setupCheckAt, checkSetupResp_eq_true_iff]
-  refine forall₂_congr fun t j => ?_
+  refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ =>
+    forall₂_congr fun t j => ?_
   obtain ⟨msgs, hm⟩ := Option.isSome_iff_exists.mp (hmsg j)
   simp only [List.getD_ofFn, checkVal_simSelectOT hm]
   by_cases hj : j ∈ simSetupSampleSet sS es resp
@@ -737,7 +739,7 @@ private theorem stepCC_recvOpen_match {cap : ℕ → ℕ} {κ : ℕ} {C : Finset
         openCheckAt sS.sub sS.recvD ids y tag sS.deltaVals := by
     rw [Bool.eq_iff_iff]
     simp only [openCheckAt, checkOpenMsg_eq_true_iff]
-    refine forall_congr' fun j => ?_
+    refine and_congr_right fun _ => and_congr_right fun _ => forall_congr' fun j => ?_
     obtain ⟨msgs, hm⟩ := Option.isSome_iff_exists.mp (hready j).2.2
     by_cases hj : j ∈ sS.deltaKnown
     · simp [xorList_simSelectOT hm hids, (mem_affSet_iff.mp hΔ) j hj]
@@ -813,7 +815,8 @@ private theorem stepCC_recvOpen_mismatch {cap : ℕ → ℕ} {κ : ℕ} {C : Fin
       | some msgs => tag.getD j.val false ^^ xorList msgs.m₀ ids
       | none => false) fun w hw j hj => ?_
   obtain ⟨msgs, hm⟩ := Option.isSome_iff_exists.mp (hready j).2.2
-  have hcheck := (checkOpenMsg_eq_true_iff ..).mp hw j
+  obtain ⟨-, -, hall⟩ := (checkOpenMsg_eq_true_iff ..).mp hw
+  have hcheck := hall j
   simp only [List.getD_ofFn, deltaAll, Finset.mem_compl.mp hj, ↓reduceIte,
     xorList_simSelectOT hm hids, hU j (Finset.mem_compl.mp hj)] at hcheck
   simpa only [hm] using eq_xor_of_xor_and_ne hcheck fun h =>

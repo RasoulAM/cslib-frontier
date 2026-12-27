@@ -18,6 +18,7 @@ import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -264,20 +265,13 @@ theorem succProbability_sbAsigGame_appendHash_le (S : WordAggregateSignatureSche
       Game.succProbability
         (collisionGameFor (fun m => ProbComp.eval (setupH m)) H (fun _ _ _ => true)
           (appendHashCollisionFinder S encParam adversary) n) := by
-  apply ENNReal.toNNReal_mono (PMF.apply_ne_top _ _)
+  rhl_prob_le
   simp only [sbAsigGame, appendHash_setup, appendHash_aggregateVerify_enc, collisionGameFor,
-    Game.withSetup, collisionExperiment, appendHashCollisionFinder, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  rw [PMF.bind_comm (ProbComp.eval (S.setup n))]
-  refine Probability.PMF.bind_apply_mono_on_support _ true fun d _ =>
-    Probability.PMF.bind_apply_mono_on_support _ true fun param _ =>
-      Probability.PMF.bind_apply_mono_on_support _ true fun out _ => ?_
-  dsimp only [PMF.pure_apply]
-  split_ifs with hs hc hc
-  · exact le_rfl
-  · exact absurd (isCollisionFor_appendHashSBPost_of_sbAsigWin S hs.symm).symm hc
-  · exact zero_le
-  · exact le_rfl
+    Game.withSetup, collisionExperiment, appendHashCollisionFinder, rhl_inline]
+  rhl_swap left d to_front
+  iterate 3 rhl_bind
+  rhl_pure
+  exact isCollisionFor_appendHashSBPost_of_sbAsigWin S
 
 /-- **Explicit finite-control reduction certificate for `appendHashCollisionFinder`:** fixed
 overheads `(kGlue, sGlue, cPrep, dPrep, cPost, dPost)` independent of `adversary`, `n`, and `B`
@@ -455,25 +449,14 @@ theorem succProbability_asigGame_appendHash_le (S : WordAggregateSignatureScheme
           adversary n)) ≤
       Game.succProbability
         (ProbComp.eval (S.asigGame (appendHashASIGForger encParam setupH adversary) n)) := by
-  apply ENNReal.toNNReal_mono (PMF.apply_ne_top _ _)
-  simp only [asigGame, appendHash, appendHashASIGForger,
-    ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, ProbOracleComp.runState_pure,
-    StateT.run_bind, StateT.run_lift, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.bind_bind, PMF.pure_bind, Decoder.decode_enc]
-  refine Probability.PMF.bind_apply_mono_on_support _ true fun param _ => ?_
-  rw [PMF.bind_comm (ProbComp.eval (setupH n))]
-  refine Probability.PMF.bind_apply_mono_on_support _ true fun ⟨pk, sk⟩ _ =>
-    Probability.PMF.bind_apply_mono_on_support _ true fun d _ =>
-      Probability.PMF.bind_apply_mono_on_support _ true
-        fun ⟨⟨pks, ms, sigAg'⟩, queried⟩ _ => ?_
-  dsimp only [PMF.pure_apply]
-  split_ifs with h1 h2 h2
-  · exact le_rfl
-  · have h1' := h1.symm
-    simp only [Bool.and_eq_true] at h1'
-    exact absurd (Bool.and_eq_true _ _ |>.mpr ⟨h1'.1.2, h1'.2⟩).symm h2
-  · exact zero_le
-  · exact le_rfl
+  rhl_prob_le
+  simp only [asigGame, appendHash, appendHashASIGForger, rhl_inline, Decoder.decode_enc]
+  rhl_swap right d after param
+  iterate 4 rhl_bind
+  rhl_pure
+  intro h
+  simp only [Bool.and_eq_true] at h ⊢
+  exact ⟨h.1.2, h.2⟩
 
 /-- Polymorphic concrete `Game.SuccWithin` transfer for `(S.appendHash ...).asigGame` over any
 target/source predicates `{TargetWithin}` and `{SourceWithin}` with admissibility map
@@ -824,28 +807,22 @@ theorem succProbability_asigGame_appendHash_naiveBLS_rogueKey_eq_one
           ((naiveBLS P d hd H hH).aggregateVerify param0 pks ms sigAg &&
             asigFresh pk pks ms queried)) = PMF.pure true := by
     intro keys hkeys
-    simp only [rkf, rogueKeyForger, ProbOracleComp.runState_pure, StateT.run_pure,
-      ProbComp.eval_pure, PMF.pure_bind]
+    simp only [rkf, rogueKeyForger, rhl_inline]
     by_contra hne
     apply hfalse
-    simp only [asigGame, naiveBLS_setup_eq, naiveBLS_base_eq, rogueKeyForger,
-      ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    simp only [asigGame, naiveBLS_setup_eq, naiveBLS_base_eq, rogueKeyForger, rhl_inline,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
     refine ⟨keys, hkeys, ?_⟩
     exact (Bool.eq_false_iff.mpr fun h => hne (congrArg PMF.pure h)).symm
   dsimp only [asigGame, appendHash, appendHashRogueKeyForger]
-  simp only [naiveBLS_setup_eq, naiveBLS_base_eq, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbOracleComp.runState_bind, ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure,
-    PMF.bind_bind, PMF.pure_bind, Decoder.decode_enc]
+  simp only [naiveBLS_setup_eq, naiveBLS_base_eq, rhl_inline, Decoder.decode_enc]
   refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun d_cr _ => ?_).trans
     (PMF.bind_const _ _)
   refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun keys hkeys => ?_).trans
     (PMF.bind_const _ _)
   have hk := hcond keys hkeys
-  simp only [rkf, rogueKeyForger, ProbOracleComp.runState_pure, StateT.run_pure,
-    ProbComp.eval_pure, PMF.pure_bind] at hk
-  simp only [rogueKeyForger, ProbOracleComp.runState_pure, StateT.run_pure,
-    ProbComp.eval_pure, PMF.pure_bind, beq_self_eq_true, Bool.true_and]
+  simp only [rkf, rogueKeyForger, rhl_inline] at hk
+  simp only [rogueKeyForger, rhl_inline, beq_self_eq_true, Bool.true_and]
   exact hk
 
 /-- Concrete impossibility for `(naiveBLS ...).appendHash ...`: no `Game.SuccWithin` bound
@@ -1261,10 +1238,7 @@ theorem succProbability_asigGame_naiveBLS_collapsed_eq_one
       (naiveBLSCollapsedHashForger bound m₀ m₁) n)) = 1 := by
   rw [Game.succProbability_eq_one_iff]
   simp only [asigGame, naiveBLS_setup_eq, naiveBLS_base_eq, naiveBLS_aggregateVerify_eq,
-    naiveBLSCollapsedHashForger, WordSignatureScheme.signingOracle,
-    map_eq_pure_bind, bind_assoc, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-    ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.pure_bind]
+    naiveBLSCollapsedHashForger, WordSignatureScheme.signingOracle, map_eq_pure_bind, rhl_inline]
   refine blsBase_bind_keys_sign_eq_pure_true P hd hH n m₀
     (fun keys sig q =>
       naiveBLSAggregateVerify P d H (encProd encUnary P.G₀.encDesc (n, d n))

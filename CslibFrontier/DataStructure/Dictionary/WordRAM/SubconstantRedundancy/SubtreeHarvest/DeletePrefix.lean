@@ -46,8 +46,8 @@ forward coordinate step `Ops.stepGlobalCoordFwdGenProg` (`cost ≤ maxEdgeCost P
 
 ## Main results
 
-* `realizes_deletePrefixAtGen`: uniform parameter-free `Realizes .exact` (`work = 0`) certificate
-  for `deletePrefixAtGenProg`.
+* `realizesBounded_deletePrefixAtGen`: uniform parameter-free `RealizesBounded .exact` (`work = 0`)
+  certificate for `deletePrefixAtGenProg`.
 * `deletePrefixAt_spec`: canonical `DeletePrefixAtPre` and `Memory.FramedTriple` specification for
   `2 ≤ ℓ₀ ≤ P.depth` under `Fits w U` and `V < 2 ^ w`, with worst-case cost
   `deletePrefixAtCost P ℓ₀ (36 * P.rootSlabSize + 852)` and amortized cost
@@ -63,11 +63,11 @@ forward coordinate step `Ops.stepGlobalCoordFwdGenProg` (`cost ≤ maxEdgeCost P
   `P.nLow j < #(activeAt (P.paddedDom d) j (nodeAt j z))` at levels `2 ≤ j ≤ ℓ₀` (no level-`0`
   cardinality bound or post-deletion ancestor-seed premise).
 * A closing `private example` (reusing `Ops.exists_validRegime_three_le_depth`) unconditionally
-  witnesses `realizes_deletePrefixAtGen`, `3 ≤ P.depth`, `Fits w U`, `V < 2 ^ w`, leaf-round-free
-  `deletePrefixAtCost` values at `ℓ₀ = 2` and `ℓ₀ = P.depth`, and concrete `embedReal 0` and
-  `sentinelKey 0` keys; the `deletePrefixAt_spec` instantiations at `ℓ₀ = 2` (`tag = 0`) and
-  `ℓ₀ = P.depth` (`tag = 1`) are conditional on `TreeMemRep`, `WellFormedPadded`, and the stated
-  frontier, `Memory.WellFormed`, membership, and strict lower-load premises because
+  witnesses `realizesBounded_deletePrefixAtGen`, `3 ≤ P.depth`, `Fits w U`, `V < 2 ^ w`,
+  leaf-round-free `deletePrefixAtCost` values at `ℓ₀ = 2` and `ℓ₀ = P.depth`, and concrete
+  `embedReal 0` and `sentinelKey 0` keys; the `deletePrefixAt_spec` instantiations at `ℓ₀ = 2`
+  (`tag = 0`) and `ℓ₀ = P.depth` (`tag = 1`) are conditional on `TreeMemRep`, `WellFormedPadded`,
+  and the stated frontier, `Memory.WellFormed`, membership, and strict lower-load premises because
   `recordKeyPathGenProg` begins with coordinate routing requiring `ClmulTabRep`,
   `TrinomialParamsValid`, and encoded `LevelDesc` rows not constructed in this module.
 
@@ -190,11 +190,11 @@ private def DelPrefixProbePre (w : ℕ) : NodeSubEnv × ℕ → Memory.State →
     WaitKeyPre w (we, zId0) s ∧
     (((Memory.spec 0).clientResult s pl).1 ≠ 1 → WaitPopPre w we ((Memory.spec 0).clientState s pl))
 
-private theorem realizes_delPrefixProbeGen :
-    Realizes .exact delPrefixProbeGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_delPrefixProbeGen :
+    RealizesBounded .exact delPrefixProbeGenProg WordEncoding.encode WordEncoding.encode
       DelPrefixProbePre (fun _ _ => 0) := by
-  realize [realizes_readWorkPathFieldGen, realizes_buildNodeWaitEnvGen, realizes_waitLookupGen,
-    realizes_waitPeekPrevGen]
+  realize [realizesBounded_readWorkPathFieldGen, realizesBounded_buildNodeWaitEnvGen,
+    realizesBounded_waitLookupGen, realizesBounded_waitPeekPrevGen]
   all_goals
     rcases d with ⟨ns, lvl0⟩
     obtain ⟨h1, hrp, hr0, hr1, hwe, hlk, hpk⟩ := h
@@ -245,13 +245,14 @@ def DeletePrefixAtPre (w : ℕ) (a : DeletePrefixArgs) (s : Memory.State) : Prop
   StepGlobalCoordFwdPre w sa s₃ ∧
   NodeRemoveWaitSubPre w ⟨a.env.coordOne.sub.ns, a.lvl0, pr.u0, cy.id⟩ s₄
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `deletePrefixAtGenProg`. -/
-theorem realizes_deletePrefixAtGen :
-    Realizes .exact deletePrefixAtGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_deletePrefixAtGen :
+    RealizesBounded .exact deletePrefixAtGenProg WordEncoding.encode WordEncoding.encode
       DeletePrefixAtPre (fun _ _ => 0) := by
-  realize [realizes_recordKeyPathGen, realizes_delPrefixProbeGen, realizes_deleteFromGen,
-    realizes_stepGlobalCoordFwdGen, realizes_nodeRemoveWaitSubGen]
+  realize [realizesBounded_recordKeyPathGen, realizesBounded_delPrefixProbeGen,
+    realizesBounded_deleteFromGen, realizesBounded_stepGlobalCoordFwdGen,
+    realizesBounded_nodeRemoveWaitSubGen]
   all_goals
     obtain ⟨hrk, hpr, hdf, hst, hrm⟩ := h
     first | exact hrk | exact hpr | exact hdf | exact hst | exact hrm | exact hpr.1
@@ -483,15 +484,15 @@ theorem deletePrefixAt_spec {U V n R p_min q_min p_max q_max w base padCard ℓ�
 /-! ## Section 3: Non-Vacuity Witness -/
 
 /-- Canonical `ValidRegime` witness (reusing `Ops.exists_validRegime_three_le_depth`).
-Unconditionally certifies `realizes_deletePrefixAtGen`, `3 ≤ P.depth`, `Fits w U`, `V < 2 ^ w`,
-the leaf-round-free `deletePrefixAtCost` values at `ℓ₀ = 2` and `ℓ₀ = P.depth`, and concrete
-`embedReal 0` and `sentinelKey 0`. The `deletePrefixAt_spec` conclusions at `ℓ₀ = 2` (`tag = 0`)
-and `ℓ₀ = P.depth` (`tag = 1`) are conditional on `TreeMemRep`, `WellFormedPadded`, and the stated
-frontier, `Memory.WellFormed`, membership, and strict lower-load premises because
+Unconditionally certifies `realizesBounded_deletePrefixAtGen`, `3 ≤ P.depth`, `Fits w U`,
+`V < 2 ^ w`, the leaf-round-free `deletePrefixAtCost` values at `ℓ₀ = 2` and `ℓ₀ = P.depth`, and
+concrete `embedReal 0` and `sentinelKey 0`. The `deletePrefixAt_spec` conclusions at `ℓ₀ = 2`
+(`tag = 0`) and `ℓ₀ = P.depth` (`tag = 1`) are conditional on `TreeMemRep`, `WellFormedPadded`,
+and the stated frontier, `Memory.WellFormed`, membership, and strict lower-load premises because
 `recordKeyPathGenProg` begins with coordinate routing requiring `ClmulTabRep`,
 `TrinomialParamsValid`, and encoded `LevelDesc` rows not built in this module. -/
 private example :
-    Realizes .exact deletePrefixAtGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact deletePrefixAtGenProg WordEncoding.encode WordEncoding.encode
       DeletePrefixAtPre (fun _ _ => 0) ∧
     ∃ (U V n R w : ℕ) (h : ValidRegime U V n R 1 1 1 1),
       let P := canonicalSchedule h
@@ -523,7 +524,7 @@ private example :
     P.embedReal ⟨0, (Nat.two_pow_pos (2 * L)).trans_eq (canonicalSchedule_univ h).symm⟩
   let xs : Fin P.paddedUniv :=
     P.sentinelKey ⟨0, (Nat.two_pow_pos L).trans_eq (canonicalSchedule_cap h).symm⟩
-  refine ⟨realizes_deletePrefixAtGen, 2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, w, h, h3, hfitU, hV,
+  refine ⟨realizesBounded_deletePrefixAtGen, 2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, w, h, h3, hfitU, hV,
     ?_, ?_, xr, xs, rfl, canonicalSchedule_univ h, fun _ _ _ _ _ s hfr hwf hrep hwfp => ?_⟩
   · dsimp only [deletePrefixAtCost, deleteFromCost]
     rw [ite_eq_right (show 2 - 1 ≠ (canonicalSchedule h).depth by omega),

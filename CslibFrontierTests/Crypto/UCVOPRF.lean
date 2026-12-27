@@ -24,7 +24,8 @@ Concrete boundary and non-vacuity witnesses on the Schnorr prime-order group `d2
    `C = {1}` ticket exhaustion (`fvoprf_ticket_conservation`).
 3. `voprfHybridHandle` and DLEQ protocol checks: concrete single- and multi-evaluation honest-run
    correctness (`voprfHonestRun_runWith`, `voprfHonestRun_eval`, `voprfHonestRun_eq_serverEval`),
-   invalid-DLEQ rejection (`voprf_rejects_bad_proof`), `C = ∅` implicit authenticated-channel
+   invalid-DLEQ rejection (`voprf_rejects_bad_proof`), nonzero honest server DLEQ commitments
+   (`voprfHybridHandle_deliverToServer_commit_ne_zero`), `C = ∅` implicit authenticated-channel
    (`authOk`) tampered/replayed delivery no-ops vs. corrupted-sender admission, identity-element
    `(1 : ℕ).bits` rejection in `deliverToServer`, and invalid-element rejection in
    `deliverToClient`.
@@ -347,9 +348,45 @@ example :
     by simp [voprfHybridHandle, allowVDeliverToClient, h0],
     by simp [voprfHybridHandle, allowVDeliverToClient, hnc]⟩
 
+-- Nonzero honest DLEQ commitment witness on `d23`: `deliverToServer` has nonempty support and
+-- every honest server response in its support has `commitG ≠ encode 0` and `commitA ≠ encode 0`.
+example :
+    let H₁ : (d : schnorrDecodableGroups.Desc) → List Bool → schnorrDecodableGroups.Carrier d :=
+      fun d _ => schnorrDecodableGroups.generator d
+    let H₂ : List Bool → List Bool → ℕ := fun _ _ => 0
+    let Hchal : (d : schnorrDecodableGroups.Desc) → DLEQTranscript →
+        ZMod (schnorrDecodableGroups.order d) := fun _ _ => 3
+    let pk := schnorrDecodableGroups.encode d23
+      (((5 : ℕ) : ZMod (schnorrDecodableGroups.order d23)) •
+        schnorrDecodableGroups.generator d23)
+    let sSrv : VOPRFProtoState schnorrDecodableGroups :=
+      { desc := d23, key := 5, pubKey := some pk, allowed := 1 }
+    let dist := ProbOracleComp.runWith (fixedVOPRFRO schnorrDecodableGroups H₁ H₂ Hchal)
+      (voprfHybridHandle schnorrDecodableGroups {1} (.inr (.deliverToServer (2 : ℕ).bits)) sSrv) ()
+    dist.support.Nonempty ∧
+    ∀ out s', ((out, s'), ()) ∈ dist.support →
+      ∃ resp, s'.serverResp = some resp ∧
+        (dleqVerifyTranscript schnorrDecodableGroups d23 pk
+          (2 : ℕ).bits resp.evalElem resp.proof).commitG ≠
+            schnorrDecodableGroups.encode d23 0 ∧
+        (dleqVerifyTranscript schnorrDecodableGroups d23 pk
+          (2 : ℕ).bits resp.evalElem resp.proof).commitA ≠
+            schnorrDecodableGroups.encode d23 0 := by
+  intro H₁ H₂ Hchal pk sSrv dist
+  have h2 : schnorrDecodableGroups.isElem (d23, (2 : ℕ).bits) = true := by
+    rw [schnorrDecodableGroups_isElem]; decide
+  have hne2 : (2 : ℕ).bits ≠ schnorrDecodableGroups.encode d23 0 := by
+    change (2 : ℕ).bits ≠ (1 : ℕ).bits; decide
+  have hallow : allowVDeliverToServer schnorrDecodableGroups {1} d23 0 1 none none
+      (2 : ℕ).bits = true := by
+    simp [allowVDeliverToServer, h2, bne_iff_ne.mpr hne2]
+  refine ⟨dist.support_nonempty, fun out s' hm =>
+    voprfHybridHandle_deliverToServer_commit_ne_zero schnorrDecodableGroups {1}
+      H₁ H₂ Hchal (2 : ℕ).bits sSrv rfl hallow hm⟩
+
 /-! ### 4. Concrete UC security bounds and non-vacuity witnesses on `d23` -/
 
--- Single-query DLEQ soundness (`≤ 1 / 11`) and per-proof ZK collision (`≤ 2 / 11`) on `d23`.
+-- Single-query DLEQ soundness (`≤ 1 / 11`) and per-proof ZK collision (`≤ 2 / 10`) on `d23`.
 example :
     (PMF.uniformOfFintype (ZMod (schnorrDecodableGroups.order d23))).toOuterMeasure
         {c | IsForgingChal schnorrDecodableGroups d23 dummyTr c} ≤ (11 : ℝ≥0∞)⁻¹ :=
@@ -357,9 +394,10 @@ example :
 
 example :
     let S : Finset DLEQTranscript := {dummyTr, { dummyTr with evaluated := (2 : ℕ).bits }}
-    (PMF.uniformOfFintype (ZMod (schnorrDecodableGroups.order d23))).toOuterMeasure
+    (PMF.uniformOfFintype (ZMod (schnorrDecodableGroups.order d23))ˣ).toOuterMeasure
         {r | dleqCommitTranscript schnorrDecodableGroups d23 (2 : ℕ).bits (2 : ℕ).bits
-          (4 : ℕ).bits r ∈ S} ≤ (2 : ℝ≥0∞) * (11 : ℝ≥0∞)⁻¹ := by
+          (4 : ℕ).bits (r : ZMod (schnorrDecodableGroups.order d23)) ∈ S} ≤
+      (2 : ℝ≥0∞) * (10 : ℝ≥0∞)⁻¹ := by
   let S : Finset DLEQTranscript := {dummyTr, { dummyTr with evaluated := (2 : ℕ).bits }}
   have hcard : S.card ≤ 2 := Finset.card_le_two
   exact (prob_zkCollision_le schnorrDecodableGroups d23 (2 : ℕ).bits (2 : ℕ).bits

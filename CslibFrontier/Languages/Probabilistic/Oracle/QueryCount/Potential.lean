@@ -7,21 +7,23 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
-public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+public import CslibFrontier.Languages.Probabilistic.Oracle.SimulateState
+import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 
 /-!
-# Potential-bounded external query accounting for stateful `OracleComp` handlers
+# Potential-bounded external cost accounting for stateful oracle handlers
 
 Reusable potential induction principle
-`Cslib.ProbOracleComp.isQueryBounded_run_interpret_of_potential`
-bounding the total number of external queries emitted by `OracleComp.interpret` under a stateful
-handler `handler` equipped with a state potential `rem : σ → ℕ`.
+`Cslib.ProbOracleComp.simulateState_isCostBounded_potential` bounding the total external query cost
+emitted by `ProbOracleComp.simulateState` under a stateful handler equipped with a state potential
+`pot : ρ → ℕ`, independent of the caller's query count. The unit-cost `OracleComp.interpret`
+specialization `Cslib.ProbOracleComp.isQueryBounded_run_interpret_of_potential` follows directly.
 
 ## Main results
 
-* `Cslib.ProbOracleComp.isQueryBounded_run_interpret_of_potential`: any stateful handler whose
-  per-step external queries are paid for by a drop in `rem : σ → ℕ` produces a `rem s`-query-bounded
-  execution from initial state `s`.
+* `Cslib.ProbOracleComp.simulateState_isCostBounded_potential`: any stateful handler whose per-step
+  external `cost` is paid for by a drop in `pot : ρ → ℕ` produces a `pot s₀`-cost-bounded execution
+  from initial state `s₀`.
 -/
 
 public section
@@ -29,6 +31,28 @@ public section
 namespace Cslib.ProbOracleComp
 
 open Cslib
+
+/-- State-potential external cost bound for `ProbOracleComp.simulateState`, independent of the
+caller's query count: if each call pays for its external `cost` out of the drop in `pot : ρ → ℕ`
+(in continuation-passing form), then simulating any `program` from `s₀` costs at most `pot s₀`. -/
+theorem simulateState_isCostBounded_potential {QIn QOut ρ α : Type}
+    {specIn : QIn → Type} {specOut : QOut → Type} {cost : QIn → ℕ}
+    (handler : (q : QOut) → StateT ρ (ProbOracleComp specIn) (specOut q)) (pot : ρ → ℕ)
+    (hstep : ∀ q s (cont : specOut q × ρ → ProbOracleComp specIn (α × ρ)),
+      (∀ x, OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost) (cont x) (pot x.2)) →
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost) ((handler q).run s >>= cont) (pot s))
+    (program : ProbOracleComp specOut α) (s₀ : ρ) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost)
+      ((simulateState handler program).run s₀) (pot s₀) := by
+  induction program using ProbOracleComp.induction generalizing s₀ with
+  | pure a => exact .pure (a, s₀) (pot s₀)
+  | sample_bind _ _ ih =>
+    simp only [simulateState_bind, simulateState_sample, StateT.run_bind, StateT.run_lift,
+      bind_assoc, pure_bind]
+    exact isCostBounded_sample_bind fun i => ih i s₀
+  | query_bind q _ ih =>
+    simp only [simulateState_bind, simulateState_query, StateT.run_bind]
+    exact hstep q s₀ _ fun x => ih x.1 x.2
 
 /-- Any stateful handler that preserves a state potential `rem : σ → ℕ` at each step (charging any
 external queries emitted by `handler q s` against the drop in `rem`) yields a `rem s`-query-bounded
@@ -44,23 +68,7 @@ theorem isQueryBounded_run_interpret_of_potential {Query Query' α σ : Type}
     ((OracleComp.interpret
       (OracleComp.sumHandler (fun m => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin m)))
         handler)
-      prog).run s).IsQueryBounded (rem s) := by
-  induction prog generalizing s with
-  | pure a => exact .pure (a, s) (rem s)
-  | liftBind q cont ih =>
-    cases q with
-    | inl m =>
-      change (ProbOracleComp.sample (ProbComp.unifFin m) >>= fun a =>
-        (OracleComp.interpret
-          (OracleComp.sumHandler (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
-            handler) (cont a)).run s).IsQueryBounded (rem s)
-      refine ((IsQueryBounded.sample (ProbComp.unifFin m)).bind fun a =>
-        ih a s).mono (Nat.zero_add _).le
-    | inr req =>
-      exact hstep req s
-        (fun res => (OracleComp.interpret
-          (OracleComp.sumHandler (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
-            handler) (cont res.1)).run res.2)
-        (fun res => ih res.1 res.2)
+      prog).run s).IsQueryBounded (rem s) :=
+  simulateState_isCostBounded_potential handler rem (fun q s k hk => hstep q s k hk) prog s
 
 end Cslib.ProbOracleComp

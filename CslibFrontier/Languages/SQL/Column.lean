@@ -97,16 +97,6 @@ section Resolve
 
 variable {n : ℕ} {cols : Fin n → Column} {q : Option String} {name : String}
 
-/-- A position is listed exactly when its column matches the reference. -/
-private theorem mem_matching (i : Fin n) :
-    i ∈ (List.finRange n).filter (fun j => decide ((cols j).Matches q name)) ↔
-      (cols i).Matches q name := by
-  simp
-
-private theorem nodup_matching :
-    ((List.finRange n).filter fun j => decide ((cols j).Matches q name)).Nodup :=
-  (List.nodup_finRange n).filter _
-
 /-- The three outcomes of resolution: no column matches, exactly one does, or two different ones
 do. -/
 private theorem resolveColumn_cases :
@@ -115,33 +105,27 @@ private theorem resolveColumn_cases :
       ∀ j, (cols j).Matches q name → j = i) ∨
     (resolveColumn cols q name = .error .ambiguousColumn ∧
       ∃ i j, i ≠ j ∧ (cols i).Matches q name ∧ (cols j).Matches q name) := by
-  have hmem := @mem_matching n cols q name
-  have hnd := @nodup_matching n cols q name
   unfold resolveColumn
-  generalize (List.finRange n).filter (fun j => decide ((cols j).Matches q name)) = l at hmem hnd ⊢
-  match l with
-  | [] => exact .inl ⟨rfl, fun i hi => by simpa using (hmem i).mpr hi⟩
-  | [k] =>
-    simp only [List.mem_singleton] at hmem
-    exact .inr (.inl ⟨k, rfl, (hmem k).mp rfl, fun j hj => (hmem j).mpr hj⟩)
-  | k :: k' :: l =>
-    have hk : k ≠ k' := fun h => by simp [h] at hnd
-    exact .inr (.inr ⟨rfl, k, k', hk, (hmem k).mp (by simp), (hmem k').mp (by simp)⟩)
+  generalize hl : (List.finRange n).filter (fun j => decide ((cols j).Matches q name)) = l
+  have hmem (i : Fin n) : i ∈ l ↔ (cols i).Matches q name := by simp [← hl]
+  match l, hl ▸ (List.nodup_finRange n).filter (fun j => decide ((cols j).Matches q name)) with
+  | [], _ => exact .inl ⟨rfl, fun i hi => by simp [← hmem] at hi⟩
+  | [k], _ => exact .inr (.inl ⟨k, rfl, (hmem k).mp (by simp),
+      fun j hj => List.mem_singleton.mp ((hmem j).mpr hj)⟩)
+  | k :: k' :: _, hnd => exact .inr (.inr ⟨rfl, k, k',
+      fun h => (List.nodup_cons.mp hnd).1 (h ▸ List.mem_cons_self),
+      (hmem k).mp (by simp), (hmem k').mp (by simp)⟩)
 
 /-- Resolution returns `i` exactly when column `i` is the only one matching the reference. -/
 theorem resolveColumn_eq_ok_iff {i : Fin n} :
     resolveColumn cols q name = .ok i ↔
       (cols i).Matches q name ∧ ∀ j, (cols j).Matches q name → j = i := by
   rcases resolveColumn_cases (cols := cols) (q := q) (name := name) with
-    ⟨h, hnone⟩ | ⟨k, h, hk, huniq⟩ | ⟨h, k, k', hkk', hk, hk'⟩ <;> rw [h]
-  · simpa using fun hi => absurd hi (hnone i)
-  · simp only [Except.ok.injEq]
-    exact ⟨fun hki => hki ▸ ⟨hk, huniq⟩, fun ⟨hi, _⟩ => (huniq i hi).symm⟩
-  · simp only [reduceCtorEq, false_iff, not_and, not_forall]
-    intro _
-    by_cases hki : k = i
-    · exact ⟨k', hk', fun h => hkk' (hki.trans h.symm)⟩
-    · exact ⟨k, hk, hki⟩
+    ⟨h, hnone⟩ | ⟨k, h, hk, huniq⟩ | ⟨h, k, k', hkk', hk, hk'⟩
+  exacts [iff_of_false (by simp [h]) (hnone i ∘ And.left),
+    ⟨fun h' => (Except.ok.inj (h.symm.trans h')) ▸ ⟨hk, huniq⟩,
+      fun ⟨hi, _⟩ => h.trans (congrArg _ (huniq i hi).symm)⟩,
+    iff_of_false (by simp [h]) fun ⟨_, hu⟩ => hkk' ((hu k hk).trans (hu k' hk').symm)]
 
 /-- A resolved reference names its column: the column has the requested name, and the requested
 qualifier when there is one. -/
@@ -153,22 +137,20 @@ theorem Column.Matches.of_resolveColumn_eq_ok {i : Fin n}
 theorem resolveColumn_eq_unknownColumn_iff :
     resolveColumn cols q name = .error .unknownColumn ↔ ∀ i, ¬(cols i).Matches q name := by
   rcases resolveColumn_cases (cols := cols) (q := q) (name := name) with
-    ⟨h, hnone⟩ | ⟨k, h, hk, -⟩ | ⟨h, k, -, -, hk, -⟩ <;> rw [h]
-  · simpa using hnone
-  · simpa using ⟨k, hk⟩
-  · simpa using ⟨k, hk⟩
+    ⟨h, hnone⟩ | ⟨k, h, hk, -⟩ | ⟨h, k, -, -, hk, -⟩
+  exacts [iff_of_true h hnone, iff_of_false (by simp [h]) (· k hk),
+    iff_of_false (by simp [h]) (· k hk)]
 
 /-- Resolution fails with `ambiguousColumn` exactly when two different columns match. -/
 theorem resolveColumn_eq_ambiguousColumn_iff :
     resolveColumn cols q name = .error .ambiguousColumn ↔
       ∃ i j, i ≠ j ∧ (cols i).Matches q name ∧ (cols j).Matches q name := by
   rcases resolveColumn_cases (cols := cols) (q := q) (name := name) with
-    ⟨h, hnone⟩ | ⟨k, h, -, huniq⟩ | ⟨h, hamb⟩ <;> rw [h]
-  · simpa using fun i _ _ hi => absurd hi (hnone i)
-  · simp only [reduceCtorEq, false_iff, not_exists, not_and]
-    intro i j hij hi hj
-    exact hij ((huniq i hi).trans (huniq j hj).symm)
-  · simpa using hamb
+    ⟨h, hnone⟩ | ⟨k, h, -, huniq⟩ | ⟨h, hamb⟩
+  exacts [iff_of_false (by simp [h]) fun ⟨i, _, _, hi, _⟩ => hnone i hi,
+    iff_of_false (by simp [h]) fun ⟨i, j, hij, hi, hj⟩ =>
+      hij ((huniq i hi).trans (huniq j hj).symm),
+    iff_of_true h hamb]
 
 end Resolve
 

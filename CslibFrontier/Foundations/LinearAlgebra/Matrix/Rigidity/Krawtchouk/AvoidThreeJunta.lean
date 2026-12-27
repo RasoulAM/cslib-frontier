@@ -11,7 +11,7 @@ public import Cslib.Computability.Circuit.Basic
 public import CslibFrontier.Init
 public import Mathlib.Data.ZMod.Basic
 import Cslib.Computability.Circuit.Depth
-import CslibFrontier.Tactic.CheckNatIntervals
+import CslibFrontier.Foundations.Data.ConfigSpace
 import Mathlib.FieldTheory.Finite.Basic
 
 /-!
@@ -207,39 +207,6 @@ def isNpnEquiv3 (tt₁ tt₂ : Fin 256) : Bool :=
 @[expose] def npnCanons14 : List (Fin 256) :=
   [0, 1, 3, 6, 7, 15, 22, 23, 24, 25, 27, 30, 60, 105]
 
-private theorem forall_fin256_of_checkNatInterval (p : Fin 256 → Bool)
-    (h : checkNatInterval (fun k => if hk : k < 256 then p ⟨k, hk⟩ else false) 8 0 = true) :
-    ∀ x : Fin 256, p x = true := fun x => by
-  simpa [x.isLt] using checkNatInterval_sound _ 8 0 x.val x.isLt h
-
-/-- Depth-`d` binary-tree count over `[lo, lo + 2^d)`. -/
-private def countPow2 (p : Nat → Bool) : Nat → Nat → Nat
-  | 0, lo => if p lo then 1 else 0
-  | d + 1, lo => countPow2 p d lo + countPow2 p d (lo + 2 ^ d)
-
-private theorem countPow2_eq (p : Nat → Bool) :
-    ∀ (d lo : Nat),
-      countPow2 p d lo = #((Finset.Ico lo (lo + 2 ^ d)).filter fun k => p k = true)
-  | 0, lo => by
-      simp only [countPow2, Nat.pow_zero, Nat.Ico_succ_singleton, Finset.filter_singleton]
-      split_ifs <;> simp
-  | d + 1, lo => by
-      rw [countPow2, countPow2_eq p d lo, countPow2_eq p d (lo + 2 ^ d),
-        ← Finset.card_union_of_disjoint
-          ((Finset.Ico_disjoint_Ico_consecutive lo (lo + 2 ^ d) _).mono
-            (filter_subset _ _) (filter_subset _ _)),
-        ← Finset.filter_union,
-        Finset.Ico_union_Ico_eq_Ico (Nat.le_add_right _ _) (Nat.le_add_right _ _)]
-      congr 3
-      rw [Nat.pow_succ, Nat.mul_two, add_assoc]
-
-private theorem card_filter_fin256_eq_countPow2 (p : Fin 256 → Bool) :
-    #(univ.filter fun x : Fin 256 => p x = true) =
-      countPow2 (fun k => if hk : k < 256 then p ⟨k, hk⟩ else false) 8 0 := by
-  rw [countPow2_eq, zero_add, show 2 ^ 8 = 256 by rfl, Nat.Ico_zero_eq_range,
-    card_filter, card_filter, ← Fin.sum_univ_eq_sum_range]
-  exact Finset.sum_congr rfl fun x _ => by simp [x.isLt]
-
 private theorem testBit_foldl_or {α : Type*} (L : List α) (f : α → Nat) (init k : Nat) :
     (L.foldl (fun acc a => acc ||| f a) init).testBit k =
       (init.testBit k || L.any fun a => (f a).testBit k) := by
@@ -264,11 +231,8 @@ private theorem testBit_npnOrbitMask3 (c tt : Fin 256) :
 
 private theorem card_filter_isNpnEquiv3_eq (c : Fin 256) :
     #(univ.filter fun tt : Fin 256 => isNpnEquiv3 c tt = true) =
-      countPow2 (fun k => (npnOrbitMask3 c).testBit k) 8 0 := by
-  rw [card_filter_fin256_eq_countPow2, countPow2_eq, countPow2_eq]
-  refine congrArg Finset.card (filter_congr fun k hk => ?_)
-  have hlt : k < 256 := by simpa using (Finset.mem_Ico.mp hk).2
-  simp [hlt, testBit_npnOrbitMask3 c ⟨k, hlt⟩]
+      (ConfigSpace.fin 256).count (fun tt => (npnOrbitMask3 c).testBit tt.val) := by
+  simp_rw [← testBit_npnOrbitMask3, (ConfigSpace.fin 256).card_filter_eq_count, Bool.decide_eq_true]
 
 /-- Exact tier sizes `88 + 56 + 48 + 64 = 256` across all 3-juntas. -/
 theorem junta3_tier_counts :
@@ -276,12 +240,8 @@ theorem junta3_tier_counts :
       #(univ.filter fun tt : Fin 256 => tierOfJunta3 tt = .tierII) = 56 ∧
       #(univ.filter fun tt : Fin 256 => tierOfJunta3 tt = .tierIII) = 48 ∧
       #(univ.filter fun tt : Fin 256 => tierOfJunta3 tt = .tierIV) = 64 := by
-  have h (t : JuntaTier) :
-      #(univ.filter fun tt : Fin 256 => tierOfJunta3 tt = t) =
-        countPow2 (fun k => if hk : k < 256 then tierOfJunta3 ⟨k, hk⟩ == t else false) 8 0 := by
-    simpa only [beq_iff_eq] using card_filter_fin256_eq_countPow2 (fun tt => tierOfJunta3 tt == t)
-  rw [h .tierI, h .tierII, h .tierIII, h .tierIV]
-  decide
+  simp_rw [(ConfigSpace.fin 256).card_filter_eq_count]
+  decide +kernel
 
 /-- Every Tier-IV 3-junta is unbalanced (`wt ∈ {3, 5}`), non-unate, cubic (`deg = 3`), and has
 zero single-variable linearizers (`|L(f)| = 0`). -/
@@ -289,10 +249,10 @@ theorem junta3_tierIV_characterization :
     ∀ tt : Fin 256, tierOfJunta3 tt = .tierIV →
       isUnate3 tt = false ∧ isCubic3 tt = true ∧
         (weight3 tt = 3 ∨ weight3 tt = 5) ∧ linearizerCount3 tt = 0 := fun tt htt => by
-  have h := forall_fin256_of_checkNatInterval (fun tt =>
+  have h := (ConfigSpace.fin 256).forall_of_all (p := fun tt =>
     !(tierOfJunta3 tt == .tierIV) ||
       (!isUnate3 tt && isCubic3 tt &&
-        (weight3 tt == 3 || weight3 tt == 5) && linearizerCount3 tt == 0)) (by decide) tt
+        (weight3 tt == 3 || weight3 tt == 5) && linearizerCount3 tt == 0)) (by decide +kernel) tt
   simp only [htt, beq_self_eq_true, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     Bool.not_eq_true', Bool.or_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
@@ -310,7 +270,7 @@ theorem junta3_npn_generators_invariant :
         hasAffineFiber3 tt' == hasAffineFiber3 tt &&
         linearizerCount3 tt' == linearizerCount3 tt &&
         tierOfJunta3 tt' == tierOfJunta3 tt) = true := by
-  exact forall_fin256_of_checkNatInterval _ (by decide)
+  exact (ConfigSpace.fin 256).forall_of_all (by decide +kernel)
 
 /-- Pairwise NPN-inequivalence of the 14 canonical representatives. -/
 theorem junta3_npnCanons14_pairwise_inequiv :
@@ -340,15 +300,8 @@ theorem junta3_nonunate_tierI_and_tierIII_classes :
       #(univ.filter fun tt : Fin 256 => isNpnEquiv3 27 tt = true) = 24 ∧
     linearizerCount3 30 = 2 ∧
       #(univ.filter fun tt : Fin 256 => isNpnEquiv3 30 tt = true) = 24 := by
-  have h40 : #(univ.filter fun tt : Fin 256 => tierOfJunta3 tt = .tierI ∧ isUnate3 tt = false) =
-      countPow2 (fun k => if hk : k < 256 then
-        (tierOfJunta3 ⟨k, hk⟩ == .tierI) && !isUnate3 ⟨k, hk⟩ else false) 8 0 := by
-    simpa only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] using
-      card_filter_fin256_eq_countPow2 (fun tt => (tierOfJunta3 tt == .tierI) && !isUnate3 tt)
-  rw [h40, card_filter_isNpnEquiv3_eq 6, card_filter_isNpnEquiv3_eq 24,
-    card_filter_isNpnEquiv3_eq 60, card_filter_isNpnEquiv3_eq 105,
-    card_filter_isNpnEquiv3_eq 27, card_filter_isNpnEquiv3_eq 30]
-  decide
+  simp_rw [card_filter_isNpnEquiv3_eq, (ConfigSpace.fin 256).card_filter_eq_count]
+  decide +kernel
 
 /-- Complete coverage: summing the exact NPN orbit sizes of the 14 canonical representatives in
 `npnCanons14` gives `256` (every 3-junta lies in one of the 14 orbits). -/
@@ -356,7 +309,7 @@ theorem junta3_npnCanons14_orbit_sizes :
     npnCanons14.map (fun c => #(univ.filter fun tt : Fin 256 => isNpnEquiv3 c tt = true)) =
       [2, 16, 24, 24, 48, 6, 16, 8, 8, 48, 24, 24, 6, 2] := by
   simp_rw [card_filter_isNpnEquiv3_eq]
-  decide
+  decide +kernel
 
 /-- **Unique NPN orbit partition of all 256 3-juntas:** every 3-junta truth table `tt : Fin 256`
 belongs to the forward NPN orbit of a unique canonical representative `c ∈ npnCanons14`. -/
@@ -444,7 +397,7 @@ private def fiberSpec3Ok (tt : Fin 256) : Bool :=
             eqs.all fun e => dotMask3 e.1 x == e.2
 
 private theorem fiberSpec3_check_all : ∀ tt : Fin 256, fiberSpec3Ok tt = true :=
-  forall_fin256_of_checkNatInterval fiberSpec3Ok (by decide)
+  (ConfigSpace.fin 256).forall_of_all (by decide +kernel)
 
 private theorem dotMask3_eq_sum_fin :
     ∀ (m : Fin 8) (b0 b1 b2 : ZMod 2),

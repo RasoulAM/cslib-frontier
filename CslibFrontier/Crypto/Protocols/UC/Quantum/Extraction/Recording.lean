@@ -80,6 +80,25 @@ wires into an `m`-wire recording register. -/
       PFunctor.FreeM.liftBind (Sum.inr (Sum.inl ⟨m, rec, .unitary (OracleLayout.xorConstGate h)⟩))
         fun _ => cont (Cslib.Quantum.CompressedOracle.typedDecode recEnc h)
 
+/-- Simulating `recordFirstHitStep` along a wire embedding transports both the database layout and
+the recording wires. -/
+theorem simulate_recordFirstHitStep {V V' : Type} [Wires V] [Wires V'] {X : Type}
+    [Fintype X] [LinearOrder X] {n m : ℕ} (L : OracleLayout.DBLayout V X n)
+    (rec : Fin m ↪ V) (hrec : L.MissesDB rec) (recEnc : Option X ↪ (Fin m → Bool))
+    (f : V ↪ V') (t : Fin n → Bool) {α : Type}
+    (cont : Option X → ProbOracleComp (ClosedPorts V) α) :
+    ProbOracleComp.simulate (wireMap f) (recordFirstHitStep L rec hrec recEnc t cont) =
+      recordFirstHitStep (L.map f) (rec.trans f)
+        (fun i p h => hrec i p (f.injective h)) recEnc t fun ξ =>
+        ProbOracleComp.simulate (wireMap f) (cont ξ) := by
+  unfold recordFirstHitStep
+  have h : (OracleLayout.appendEmb L.dbEnum rec (fun _ j h => hrec j _ h.symm)).trans f =
+      OracleLayout.appendEmb (L.map f).dbEnum (rec.trans f)
+        (fun _ j h => hrec j _ (f.injective h.symm)) :=
+    OracleLayout.DBLayout.appendEmb_trans L.dbEnum rec _ f
+  rw [← h]
+  rfl
+
 /-! ### Locality of hosted runs -/
 
 /-- Hosting a caller of port budget at most `q` on `RoutedOracle.layoutCompressedRO` produces a

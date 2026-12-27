@@ -8,10 +8,6 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Logics.Polymorphism.SymmetricSubdirect
-import Mathlib.Data.Finset.Max
-import Mathlib.Data.Fintype.Fin
-import Mathlib.Data.Fintype.Pi
-import Mathlib.Data.Fintype.Prod
 import Mathlib.Tactic.FinCases
 
 /-! # Tests for symmetric algebras, absorption, and subdirect products -/
@@ -25,30 +21,34 @@ namespace CslibFrontierTests.Logics.Polymorphism.SymmetricAlgebra
 
 open Cslib.Logic.Polymorphism
 
-/-- Bounded join-semilattice `SymAlg` on `Fin (k + 1)`: `op r hr x` is the maximum of `x`. -/
+/-- Bounded join-semilattice `SymAlg` on `Fin (k + 1)`: `op f x` is the maximum of `x`. -/
 def finSupSymAlg (k : ℕ) : SymAlg (Fin (k + 1)) where
-  op r hr x :=
-    have : Nonempty (Fin r) := ⟨⟨0, hr⟩⟩
+  op {r} f x :=
+    have : Nonempty (Fin r) := ⟨⟨0, f.down⟩⟩
     Finset.univ.sup' Finset.univ_nonempty x
   op_perm _ x σ := by
     apply le_antisymm <;> refine Finset.sup'_le _ _ fun i _ => ?_
     · exact Finset.le_sup' x (Finset.mem_univ (σ i))
     · exact (show x i = (x ∘ σ) (σ.symm i) by simp).trans_le
         (Finset.le_sup' (x ∘ σ) (Finset.mem_univ (σ.symm i)))
-  op_idem hr a := by
-    have : Nonempty (Fin _) := ⟨⟨0, hr⟩⟩
+  op_idem f a := by
+    have : Nonempty (Fin _) := ⟨⟨0, f.down⟩⟩
     exact Finset.sup'_const Finset.univ_nonempty a
 
 /-- Term substitution and evaluation on the three-element join-semilattice `finSupSymAlg 2`. -/
 example :
     let A := finSupSymAlg 2
-    let t : SymTerm 2 := SymTerm.op2 (.var 0) (.var 1)
-    t.eval A ![0, 2] = 2 ∧ (t.subst ![.var 1, .var 1]).eval A ![2, 1] = 1 := by
+    let t : symSig.toLanguage.Term (Fin 2) :=
+      FirstOrder.Language.Functions.apply₂ (L := symSig.toLanguage) ⟨Nat.zero_lt_two⟩
+        (.var 0) (.var 1)
+    A.eval t ![0, 2] = 2 ∧ A.eval (t.subst ![.var 1, .var 1]) ![2, 1] = 1 := by
   refine ⟨?_, ?_⟩
-  · simp only [SymTerm.eval_op2, SymTerm.eval_var, SymAlg.op2, finSupSymAlg]
+  · simp only [FirstOrder.Language.Term.realize_functions_apply₂,
+      FirstOrder.Language.Term.realize_var, finSupSymAlg]
     decide
-  · rw [SymTerm.eval_subst]
-    simp only [SymTerm.eval_op2, SymTerm.eval_var, SymAlg.op2, finSupSymAlg]
+  · simp only [FirstOrder.Language.Term.realize_subst,
+      FirstOrder.Language.Term.realize_functions_apply₂,
+      FirstOrder.Language.Term.realize_var, finSupSymAlg]
     decide
 
 /-- On `finSupSymAlg 2`, identifying `{0, 1}` while separating `2` is a maximal congruence, so
@@ -60,19 +60,19 @@ example :
         refl := fun _ => Iff.rfl
         symm := fun h => h.symm
         trans := fun h₁ h₂ => h₁.trans h₂
-        op_rel := fun {n} hn x y hxy => by
-          have htop : ∀ z : Fin n → Fin 3, A.op n hn z = 2 ↔ ∃ i, z i = 2 := fun z => by
+        op_rel := fun {n} f x y hxy => by
+          have htop : ∀ z : Fin n → Fin 3, A.op f z = 2 ↔ ∃ i, z i = 2 := fun z => by
             constructor
             · intro hz
               by_contra hall
               push Not at hall
-              have : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
-              have hle : A.op n hn z ≤ 1 :=
+              have : Nonempty (Fin n) := ⟨⟨0, f.down⟩⟩
+              have hle : A.op f z ≤ 1 :=
                 Finset.sup'_le Finset.univ_nonempty z fun i _ =>
                   Fin.le_def.mpr (by have := hall i; omega)
               exact absurd hle (by rw [hz]; decide)
             · rintro ⟨i, hi⟩
-              exact le_antisymm (Fin.le_def.mpr (Nat.le_pred_of_lt (A.op n hn z).isLt))
+              exact le_antisymm (Fin.le_def.mpr (Nat.le_pred_of_lt (A.op f z).isLt))
                 (hi ▸ Finset.le_sup' z (Finset.mem_univ i))
           rw [htop x, htop y]
           exact ⟨fun ⟨i, hi⟩ => ⟨i, (hxy i).mp hi⟩, fun ⟨i, hi⟩ => ⟨i, (hxy i).mpr hi⟩⟩ }
@@ -119,17 +119,17 @@ example :
     (∃ a ∈ S, (a, a) ∈ R) ∧ ∀ a ∈ S, (a, a) ∈ R → a = 2 := by
   intro S R
   let A := finSupSymAlg 2
-  have hS : IsSubalg A S := fun hr x hx =>
-    le_trans (hx ⟨0, hr⟩) (Finset.le_sup' x (Finset.mem_univ _))
-  have hR : IsSubalg (A.prod A) R := fun {r} hr x hx => by
-    have : Nonempty (Fin r) := ⟨⟨0, hr⟩⟩
-    have h0 : 3 ≤ (x ⟨0, hr⟩).1.val + (x ⟨0, hr⟩).2.val := hx ⟨0, hr⟩
-    have h1 : (x ⟨0, hr⟩).1.val ≤ ((A.prod A).op r hr x).1.val :=
-      Fin.le_def.mp (show (Prod.fst ∘ x) ⟨0, hr⟩ ≤ A.op r hr (Prod.fst ∘ x) from
-        Finset.le_sup' (Prod.fst ∘ x) (Finset.mem_univ ⟨0, hr⟩))
-    have h2 : (x ⟨0, hr⟩).2.val ≤ ((A.prod A).op r hr x).2.val :=
-      Fin.le_def.mp (show (Prod.snd ∘ x) ⟨0, hr⟩ ≤ A.op r hr (Prod.snd ∘ x) from
-        Finset.le_sup' (Prod.snd ∘ x) (Finset.mem_univ ⟨0, hr⟩))
+  have hS : A.IsSubalg S := fun _ f x hx =>
+    le_trans (hx ⟨0, f.down⟩) (Finset.le_sup' x (Finset.mem_univ _))
+  have hR : (A.prod A).IsSubalg R := fun r f x hx => by
+    have : Nonempty (Fin r) := ⟨⟨0, f.down⟩⟩
+    have h0 : 3 ≤ (x ⟨0, f.down⟩).1.val + (x ⟨0, f.down⟩).2.val := hx ⟨0, f.down⟩
+    have h1 : (x ⟨0, f.down⟩).1.val ≤ ((A.prod A).op f x).1.val :=
+      Fin.le_def.mp (show (Prod.fst ∘ x) ⟨0, f.down⟩ ≤ A.op f (Prod.fst ∘ x) from
+        Finset.le_sup' (Prod.fst ∘ x) (Finset.mem_univ ⟨0, f.down⟩))
+    have h2 : (x ⟨0, f.down⟩).2.val ≤ ((A.prod A).op f x).2.val :=
+      Fin.le_def.mp (show (Prod.snd ∘ x) ⟨0, f.down⟩ ≤ A.op f (Prod.snd ∘ x) from
+        Finset.le_sup' (Prod.snd ∘ x) (Finset.mem_univ ⟨0, f.down⟩))
     exact h0.trans (Nat.add_le_add h1 h2)
   refine ⟨exists_diag_of_outdeg_pos hS hR ⟨1, by decide⟩ fun a ha => ?_, fun a _ haR => ?_⟩
   · fin_cases a
@@ -157,25 +157,29 @@ namespace CslibFrontierTests.Logics.Polymorphism.SymmetricAbsorption
 
 open Cslib.Logic.Polymorphism
 
-/-- Concrete 2-element join-semilattice `SymAlg Bool` (`op r hr x = true` iff `true` occurs). -/
+/-- Concrete 2-element join-semilattice `SymAlg Bool` (`op f x = true` iff `true` occurs). -/
 def boolJoinAlg : SymAlg Bool where
-  op r _ x := decide (∃ i : Fin r, x i = true)
+  op {r} _ x := decide (∃ i : Fin r, x i = true)
   op_perm _ x σ := by
     simp only [Function.comp_apply, decide_eq_decide]
     exact ⟨fun ⟨i, hi⟩ => ⟨σ i, hi⟩, fun ⟨i, hi⟩ => ⟨σ.symm i, by simpa using hi⟩⟩
-  op_idem hr a := by
+  op_idem f a := by
     cases a
     · simp
-    · simp [show Nonempty (Fin _) from ⟨⟨0, hr⟩⟩]
+    · simp [show Nonempty (Fin _) from ⟨⟨0, f.down⟩⟩]
 
-/-- In `boolJoinAlg`, `{true}` absorbs `Bool` via `SymTerm.op2 (.var 0) (.var 1)`. -/
+/-- In `boolJoinAlg`, `{true}` absorbs `Bool` via the binary join term. -/
 example :
-    IsAbsorbingBy boolJoinAlg (SymTerm.op2 (.var 0) (.var 1) : SymTerm 2) {true} ∧
-      ¬ IsBinAbsFree boolJoinAlg := by
-  have habs : IsAbsorbingBy boolJoinAlg (SymTerm.op2 (.var 0) (.var 1) : SymTerm 2) {true} := by
-    refine ⟨fun hr x hx => decide_eq_true ⟨⟨0, hr⟩, hx _⟩,
-      isSubalg_univ _, Set.subset_univ _, fun x j _ hx => ?_⟩
-    rw [SymTerm.eval_op2, SymTerm.eval_var, SymTerm.eval_var]
+    let t : symSig.toLanguage.Term (Fin 2) :=
+      FirstOrder.Language.Functions.apply₂ (L := symSig.toLanguage) ⟨Nat.zero_lt_two⟩
+        (.var 0) (.var 1)
+    IsAbsorbingBy boolJoinAlg t {true} ∧ ¬ IsBinAbsFree boolJoinAlg := by
+  intro t
+  have habs : IsAbsorbingBy boolJoinAlg t {true} := by
+    refine ⟨fun _ f x hx => decide_eq_true ⟨⟨0, f.down⟩, hx _⟩,
+      IdemAlg.isSubalg_univ _, Set.subset_univ _, fun x j _ hx => ?_⟩
+    simp only [t, FirstOrder.Language.Term.realize_functions_apply₂,
+      FirstOrder.Language.Term.realize_var]
     change decide (∃ i : Fin 2, (![x 0, x 1] : Fin 2 → Bool) i = true) = true
     fin_cases j
     · exact decide_eq_true ⟨1, hx 1 (by decide)⟩
@@ -200,24 +204,24 @@ def rpsSetOp (h0 h1 h2 : Bool) : Fin 3 :=
 
 /-- Concrete nontrivial 3-element rock-paper-scissors `SymAlg (Fin 3)` induced by `rpsSetOp`. -/
 def rpsAlg : SymAlg (Fin 3) where
-  op r _ x :=
+  op {r} _ x :=
     rpsSetOp (decide (∃ i : Fin r, x i = 0))
       (decide (∃ i : Fin r, x i = 1)) (decide (∃ i : Fin r, x i = 2))
   op_perm _ x σ := by
     have hmem : ∀ v : Fin 3, decide (∃ i, x (σ i) = v) = decide (∃ i, x i = v) := fun v =>
       decide_eq_decide.mpr ⟨fun ⟨i, hi⟩ => ⟨σ i, hi⟩, fun ⟨i, hi⟩ => ⟨σ.symm i, by simpa using hi⟩⟩
     simp only [Function.comp_apply, hmem]
-  op_idem hr a := by
-    have : Nonempty (Fin _) := ⟨⟨0, hr⟩⟩
+  op_idem f a := by
+    have : Nonempty (Fin _) := ⟨⟨0, f.down⟩⟩
     fin_cases a <;> simp [rpsSetOp]
 
 /-- Every 2-element cyclic edge `{a, a + 1}` in `rpsAlg` is a join-semilattice subalgebra with
 absorbing top `a + 1`, so `rpsAlg` has no proper nonempty absorbing subalgebra of any arity and in
 particular satisfies `IsAbsFree23 rpsAlg` and `IsBinAbsFree rpsAlg`. -/
 theorem rpsAlg_isAbsFree23 : IsAbsFree23 rpsAlg := by
-  have htop : ∀ (a : Fin 3) {r : ℕ} (hr : 0 < r) (y : Fin r → Fin 3),
-      (∀ i, y i = a ∨ y i = a + 1) → (∃ i, y i = a + 1) → rpsAlg.op r hr y = a + 1 := by
-    intro a r hr y hsub ⟨i₀, hi₀⟩
+  have htop : ∀ (a : Fin 3) {r : ℕ} (f : symSig.toLanguage.Functions r) (y : Fin r → Fin 3),
+      (∀ i, y i = a ∨ y i = a + 1) → (∃ i, y i = a + 1) → rpsAlg.op f y = a + 1 := by
+    intro a r f y hsub ⟨i₀, hi₀⟩
     have hno : ¬ ∃ i, y i = a + 2 := fun ⟨i, hi⟩ => by
       rcases hsub i with h | h <;> fin_cases a <;> simp_all
     have hyes : ∃ i, y i = a + 1 := ⟨i₀, hi₀⟩
@@ -231,21 +235,21 @@ theorem rpsAlg_isAbsFree23 : IsAbsFree23 rpsAlg := by
     · change rpsSetOp (decide (∃ i, y i = 0)) (decide (∃ i, y i = 1)) _ = 0
       rw [decide_eq_true (p := ∃ i, y i = 0) hyes, decide_eq_false (p := ∃ i, y i = 1) hno]
       cases decide (∃ i, y i = 2) <;> rfl
-  have hpair : ∀ a : Fin 3, IsSubalg rpsAlg ({a, a + 1} : Set (Fin 3)) := fun a {_} hr y hy => by
+  have hpair : ∀ a : Fin 3, rpsAlg.IsSubalg ({a, a + 1} : Set (Fin 3)) := fun a _ f y hy => by
     by_cases hex : ∃ i, y i = a + 1
-    · exact Or.inr (htop a hr y hy hex)
+    · exact Or.inr (htop a f y hy hex)
     · have hall : ∀ i, y i = a := fun i => (hy i).resolve_right fun h => hex ⟨i, h⟩
-      rw [show y = fun _ => a from funext hall, rpsAlg.op_idem hr]
+      rw [show y = fun _ => a from funext hall, rpsAlg.op_idem f]
       exact Or.inl rfl
-  have heval : ∀ (a : Fin 3) {k : ℕ} (t : SymTerm k),
-      ∃ j : Fin k, t.eval rpsAlg (fun i => if i = j then a + 1 else a) = a + 1 := by
+  have heval : ∀ (a : Fin 3) {k : ℕ} (t : symSig.toLanguage.Term (Fin k)),
+      ∃ j : Fin k, rpsAlg.eval t (fun i => if i = j then a + 1 else a) = a + 1 := by
     intro a k t
     induction t with
     | var j => exact ⟨j, by simp⟩
-    | op r hr ts ih =>
-      obtain ⟨j, hj⟩ := ih ⟨0, hr⟩
-      refine ⟨j, htop a hr _ (fun l => IsSubalg.eval_mem (hpair a) (ts l) fun i => ?_)
-        ⟨⟨0, hr⟩, hj⟩⟩
+    | func f ts ih =>
+      obtain ⟨j, hj⟩ := ih ⟨0, f.down⟩
+      refine ⟨j, htop a f _ (fun l => (hpair a).eval_mem (ts l) fun i => ?_)
+        ⟨⟨0, f.down⟩, hj⟩⟩
       split_ifs <;> simp
   intro k _ S ⟨a₀, ha₀⟩ hneU ⟨t, ht⟩
   have ⟨a, haS, ha1⟩ : ∃ a : Fin 3, a ∈ S ∧ a + 1 ∉ S := by
@@ -268,13 +272,13 @@ example :
 center `{true}` is forced to be `3`-ary absorbing in `boolJoinAlg`. -/
 example : IsAbsorbing boolJoinAlg 3 ({true} : Set Bool) := by
   let R : Set (Bool × Fin 3) := {p | p.1 = true ∨ p.2 = 0}
-  have hR : IsSubalg (boolJoinAlg.prod rpsAlg) R := fun hr x hx => by
+  have hR : (boolJoinAlg.prod rpsAlg).IsSubalg R := fun _ f x hx => by
     by_cases ht : ∃ i, (x i).1 = true
     · exact Or.inl (decide_eq_true ht)
     · have hall0 : ∀ i, (x i).2 = 0 := fun i => (hx i).resolve_left fun h => ht ⟨i, h⟩
       refine Or.inr ?_
-      change rpsAlg.op _ hr (Prod.snd ∘ x) = 0
-      rw [show (Prod.snd ∘ x) = fun _ => (0 : Fin 3) from funext hall0, rpsAlg.op_idem hr]
+      change rpsAlg.op f (Prod.snd ∘ x) = 0
+      rw [show (Prod.snd ∘ x) = fun _ => (0 : Fin 3) from funext hall0, rpsAlg.op_idem f]
   have hC : {a : Bool | ∀ b : Fin 3, (a, b) ∈ R} = {true} := by
     ext a; cases a
     · refine ⟨fun h => ?_, fun h => Bool.noConfusion h⟩
@@ -295,27 +299,27 @@ example :
   · have hC : {a : Fin 3 | ∀ b : Fin 3, (a, b) ∈ ({p : Fin 3 × Fin 3 | p.1 = p.2} : Set _)} = ∅ :=
       Set.eq_empty_of_forall_notMem fun a ha => by
         have h := ha (a + 1); fin_cases a <;> cases h
-    have hR : IsSubalg (rpsAlg.prod rpsAlg) {p : Fin 3 × Fin 3 | p.1 = p.2} := fun hr x hx =>
-      congrArg (rpsAlg.op _ hr) (funext hx)
+    have hR : (rpsAlg.prod rpsAlg).IsSubalg {p : Fin 3 × Fin 3 | p.1 = p.2} := fun _ f x hx =>
+      congrArg (rpsAlg.op f) (funext hx)
     exact hC ▸ left_center_ternary_absorbing_of_no_binabs rpsAlg_isAbsFree23.isBinAbsFree hR
       (fun a => ⟨a, rfl⟩)
   · have hC : {a : Bool | ∀ b : Fin 3, (a, b) ∈ (Set.univ : Set (Bool × Fin 3))} = Set.univ :=
       Set.eq_univ_of_forall fun _ _ => trivial
     exact hC ▸ left_center_ternary_absorbing_of_no_binabs rpsAlg_isAbsFree23.isBinAbsFree
-      (isSubalg_univ (boolJoinAlg.prod rpsAlg)) (fun _ => ⟨0, trivial⟩)
+      (IdemAlg.isSubalg_univ _) (fun _ => ⟨0, trivial⟩)
 
 /-- Concrete nontrivial application of `subdirect_linked_eq_univ` and `linkedCongL`: the subalgebra
 of `rpsAlg × rpsAlg` generated by the off-diagonal relation `{(a, b) | a ≠ b}` is subdirect and
 linked (hence has top left linkedness congruence) and therefore equals `Set.univ`, forcing every
-diagonal pair `(a, a)` into `Subgen (rpsAlg.prod rpsAlg) {p | p.1 ≠ p.2}`. -/
+diagonal pair `(a, a)` into `(rpsAlg.prod rpsAlg).Subgen {p | p.1 ≠ p.2}`. -/
 example :
-    let R : Set (Fin 3 × Fin 3) := {p | Subgen (rpsAlg.prod rpsAlg) {q | q.1 ≠ q.2} p}
-    ∃ (hR : IsSubalg (rpsAlg.prod rpsAlg) R) (hSub : IsSubdirect R),
+    let R : Set (Fin 3 × Fin 3) := (rpsAlg.prod rpsAlg).Subgen {q | q.1 ≠ q.2}
+    ∃ (hR : (rpsAlg.prod rpsAlg).IsSubalg R) (hSub : IsSubdirect R),
       linkedCongL hR hSub = SymCong.top rpsAlg ∧ R = Set.univ ∧
-        ∀ a : Fin 3, Subgen (rpsAlg.prod rpsAlg) {q | q.1 ≠ q.2} (a, a) := by
+        ∀ a : Fin 3, (a, a) ∈ (rpsAlg.prod rpsAlg).Subgen {q | q.1 ≠ q.2} := by
   intro R
-  have hmem : ∀ {a b : Fin 3}, a ≠ b → (a, b) ∈ R := fun h => Subgen.mem h
-  have hR : IsSubalg (rpsAlg.prod rpsAlg) R := isSubalg_subgen _ _
+  have hmem : ∀ {a b : Fin 3}, a ≠ b → (a, b) ∈ R := fun h => IdemAlg.mem_subgen h
+  have hR : (rpsAlg.prod rpsAlg).IsSubalg R := IdemAlg.isSubalg_subgen _ _
   have hSub : IsSubdirect R :=
     ⟨fun a => ⟨a + 1, hmem (by fin_cases a <;> decide)⟩,
      fun b => ⟨b + 1, hmem (by fin_cases b <;> decide)⟩⟩
@@ -340,11 +344,11 @@ open Cslib.Logic.Polymorphism
 
 /-- Concrete Boolean join-semilattice `SymAlg Bool`. -/
 def joinBoolAlg : SymAlg Bool where
-  op r _ x := decide (∃ i : Fin r, x i = true)
+  op {r} _ x := decide (∃ i : Fin r, x i = true)
   op_perm _ x σ := decide_eq_decide.mpr
     ⟨fun ⟨i, hi⟩ => ⟨σ i, hi⟩, fun ⟨i, hi⟩ => ⟨σ.symm i, by simpa using hi⟩⟩
-  op_idem hr a := by
-    have : Nonempty (Fin _) := ⟨⟨0, hr⟩⟩
+  op_idem f a := by
+    have : Nonempty (Fin _) := ⟨⟨0, f.down⟩⟩
     cases a <;> simp
 
 /-- Concrete nontrivial instantiation of `helly2_ternary_absorbing` on four coordinate-absorbing
@@ -354,11 +358,12 @@ example :
     (⋂ k : Fin 4, F k).Nonempty := by
   intro F
   let P := SymAlg.pi fun _ : Fin 4 => joinBoolAlg
-  let t : SymTerm 3 := SymTerm.op 3 (by decide) ![.var 0, .var 1, .var 2]
-  have habs : ∀ k : Fin 4, IsAbsorbingInBy P t (F k) Set.univ := fun k =>
-    ⟨fun hr x hx =>
-        decide_eq_true (p := ∃ i, x i k = true) ⟨⟨0, hr⟩, hx _⟩,
-      isSubalg_univ P, Set.subset_univ _, fun x j _ hx => by
+  let t : symSig.toLanguage.Term (Fin 3) := .func (⟨by decide⟩ : symSig.toLanguage.Functions 3)
+    ![.var 0, .var 1, .var 2]
+  have habs : ∀ k : Fin 4, P.IsAbsorbingInBy t (F k) Set.univ := fun k =>
+    ⟨fun _ f x hx =>
+        decide_eq_true (p := ∃ i, x i k = true) ⟨⟨0, f.down⟩, hx _⟩,
+      IdemAlg.isSubalg_univ _, Set.subset_univ _, fun x j _ hx => by
         let i₀ : Fin 3 := if j = 0 then 1 else 0
         have hne : i₀ ≠ j := by fin_cases j <;> decide
         change decide (∃ i : Fin 3, x i k = true) = true
@@ -369,11 +374,11 @@ example :
 /-- Concrete 3-element cyclic tournament `SymAlg (Fin 3)` in which `a + 1` absorbs `{a, a + 1}` and
 full 3-element subsets map to `0`. -/
 def tourAlg : SymAlg (Fin 3) where
-  op r hr x :=
+  op {_} f x :=
     let S : Finset (Fin 3) := Finset.univ.image x
     if S = {0, 1} then 1 else if S = {1, 2} then 2 else if S = {0, 2} then 0
-    else if S.card = 1 then x ⟨0, hr⟩ else 0
-  op_perm hr x σ := by
+    else if S.card = 1 then x ⟨0, f.down⟩ else 0
+  op_perm f x σ := by
     have hS : Finset.univ.image (x ∘ σ) = Finset.univ.image x := by
       ext v
       simp only [Finset.mem_image, Finset.mem_univ, true_and, Function.comp_apply]
@@ -386,17 +391,17 @@ def tourAlg : SymAlg (Fin 3) where
     · obtain ⟨v, hv⟩ := Finset.card_eq_one.mp hc
       have hmem : ∀ i, x i = v := fun i =>
         Finset.mem_singleton.mp (hv ▸ Finset.mem_image_of_mem x (Finset.mem_univ i))
-      exact (hmem (σ ⟨0, hr⟩)).trans (hmem ⟨0, hr⟩).symm
+      exact (hmem (σ ⟨0, f.down⟩)).trans (hmem ⟨0, f.down⟩).symm
     · rfl
-  op_idem hr a := by
+  op_idem f a := by
     have hS : (Finset.univ.image fun _ : Fin _ => a) = {a} :=
-      Finset.image_const ⟨⟨0, hr⟩, Finset.mem_univ _⟩ a
+      Finset.image_const ⟨⟨0, f.down⟩, Finset.mem_univ _⟩ a
     simp only [hS]
     fin_cases a <;> decide
 
-private theorem tourAlg_op_edge (a : Fin 3) {k : ℕ} (hk : 0 < k) (z : Fin k → Fin 3)
-    (hz : ∀ i, z i = a ∨ z i = a + 1) (hex : ∃ i, z i = a + 1) :
-    tourAlg.op k hk z = a + 1 := by
+private theorem tourAlg_op_edge (a : Fin 3) {k : ℕ} (f : symSig.toLanguage.Functions k)
+    (z : Fin k → Fin 3) (hz : ∀ i, z i = a ∨ z i = a + 1) (hex : ∃ i, z i = a + 1) :
+    tourAlg.op f z = a + 1 := by
   obtain ⟨i₁, hi₁⟩ := hex
   by_cases hza : ∃ i, z i = a
   · obtain ⟨i₀, hi₀⟩ := hza
@@ -412,34 +417,28 @@ private theorem tourAlg_op_edge (a : Fin 3) {k : ℕ} (hk : 0 < k) (z : Fin k �
     · rw [ite_eq_right (by decide), ite_eq_left (by decide)]; rfl
     · rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)]; rfl
   · have hall : z = fun _ => a + 1 := funext fun i => (hz i).resolve_left fun h => hza ⟨i, h⟩
-    simpa [hall] using tourAlg.op_idem hk (a + 1)
+    simpa [hall] using tourAlg.op_idem f (a + 1)
 
-private theorem tourAlg_exists_var {r : ℕ} (t : SymTerm r) :
+private theorem tourAlg_exists_var {r : ℕ} (t : symSig.toLanguage.Term (Fin r)) :
     ∃ j : Fin r, ∀ (a : Fin 3) (y : Fin r → Fin 3),
-      (∀ i, y i = a ∨ y i = a + 1) → y j = a + 1 → t.eval tourAlg y = a + 1 := by
-  have hsub : ∀ a : Fin 3, IsSubalg tourAlg ({a, a + 1} : Set (Fin 3)) := fun a _ hs z hz => by
+      (∀ i, y i = a ∨ y i = a + 1) → y j = a + 1 → tourAlg.eval t y = a + 1 := by
+  have hsub : ∀ a : Fin 3, tourAlg.IsSubalg ({a, a + 1} : Set (Fin 3)) := fun a _ f z hz => by
     by_cases hex : ∃ m, z m = a + 1
-    · exact Or.inr (tourAlg_op_edge a hs z hz hex)
+    · exact Or.inr (tourAlg_op_edge a f z hz hex)
     · have hall : z = fun _ => a := funext fun m => (hz m).resolve_right fun h => hex ⟨m, h⟩
-      simpa [hall] using Or.inl (tourAlg.op_idem hs a)
-  have hmem : ∀ (a : Fin 3) {r : ℕ} (s : SymTerm r) (y : Fin r → Fin 3),
-      (∀ i, y i = a ∨ y i = a + 1) → s.eval tourAlg y ∈ ({a, a + 1} : Set (Fin 3)) := by
-    intro a _ s y hy
-    induction s with
-    | var i => exact hy i
-    | op k hk ts ih => exact hsub a hk _ ih
+      simpa [hall] using Or.inl (tourAlg.op_idem f a)
   induction t with
   | var j => exact ⟨j, fun _ _ _ hj => hj⟩
-  | op k hk ts ih =>
-    obtain ⟨j, hj⟩ := ih ⟨0, hk⟩
+  | func f ts ih =>
+    obtain ⟨j, hj⟩ := ih ⟨0, f.down⟩
     exact ⟨j, fun a y hy hyj =>
-      tourAlg_op_edge a hk _ (fun i => hmem a (ts i) y hy) ⟨⟨0, hk⟩, hj a y hy hyj⟩⟩
+      tourAlg_op_edge a f _ (fun i => (hsub a).eval_mem (ts i) hy) ⟨⟨0, f.down⟩, hj a y hy hyj⟩⟩
 
 theorem tourAlg_isAbsFree23 : IsAbsFree23 tourAlg := fun _ _ B ⟨a₀, ha₀⟩ hne ⟨t, hB⟩ => by
   obtain ⟨j, hj⟩ := tourAlg_exists_var t
   have hsucc : ∀ a ∈ B, a + 1 ∈ B := fun a ha => by
     let y := fun i => if i = j then a + 1 else a
-    have hmem : t.eval tourAlg y ∈ B :=
+    have hmem : tourAlg.eval t y ∈ B :=
       hB.2.2.2 y j (fun _ => trivial) fun i hi => by simp [y, hi, ha]
     rwa [hj a y (fun i => by by_cases h : i = j <;> simp [y, h]) (by simp [y])] at hmem
   refine hne (Set.eq_univ_of_forall fun b => ?_)
@@ -454,7 +453,7 @@ theorem tourAlg_isSimple : SymCong.IsSimple tourAlg := by
   · refine Or.inr ?_; ext x y; refine ⟨fun _ => trivial, fun _ => ?_⟩
     obtain ⟨a, b, hab, hr⟩ := h
     have hop : ∀ u v w : Fin 3, θ.r u v → θ.r (tourAlg.op2 u w) (tourAlg.op2 v w) :=
-      fun u v w huv => θ.op_rel (by decide : 0 < 2) ![u, w] ![v, w] fun i => by
+      fun u v w huv => θ.op_rel ⟨Nat.zero_lt_two⟩ ![u, w] ![v, w] fun i => by
         fin_cases i
         · exact huv
         · exact θ.refl w
@@ -506,9 +505,9 @@ example :
       (θ : {θ : SymCong (tourAlg.prod tourAlg) // SymCong.IsMaxCong θ}) =>
         θ.val.mkHom.toFun p) := by
   intro Z
-  have hZ : IsSubalg (SymAlg.pi fun _ : Fin 3 => tourAlg) Z := fun hr x hx => by
-    simp only [Z, Set.mem_ofPred_eq, SymAlg.pi_op]
-    exact congrArg (tourAlg.op _ hr) (funext hx)
+  have hZ : (SymAlg.pi fun _ : Fin 3 => tourAlg).IsSubalg Z := fun _ f x hx => by
+    change (tourAlg.op f fun i => x i 2) = tourAlg.op f fun i => x i 0
+    exact congrArg (tourAlg.op f) (funext hx)
   have hSub : ∀ (i : Fin 3) (b : Fin 3), ∃ z ∈ Z, z i = b := fun _ b =>
     ⟨fun _ => b, rfl, rfl⟩
   exact ⟨exists_subdirect_pi_simple_basis (fun _ => tourAlg_isAbsFree23)

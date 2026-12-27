@@ -66,61 +66,25 @@ theorem buildIntEqIndex_spec {degree : ℕ} (hDegree : 2 ≤ degree) (column : F
         rows.filter (fun row => decide (row column = some (.int key))) := by
   induction rows with
   | nil =>
-      refine ⟨⟨hDegree, by simp [buildIntEqIndex], ?_, by simp [buildIntEqIndex],
-        .leaf, .leaf, by simp [buildIntEqIndex]⟩, ?_⟩
-      · intro noLeaf
-        exact False.elim (noLeaf [] rfl)
-      · intro key
-        simp [buildIntEqIndex, BPlusTree.lookup_leaf, SortedAssoc.lookupM]
+    exact ⟨⟨hDegree, by simp [buildIntEqIndex], fun h => absurd rfl (h []),
+      by simp [buildIntEqIndex], .leaf, .leaf, by simp [buildIntEqIndex]⟩,
+      fun _ => by simp [buildIntEqIndex, BPlusTree.lookup_leaf, SortedAssoc.lookupM]⟩
   | cons row rows ih =>
-      obtain ⟨wellFormed, lookupRows⟩ := ih
-      cases hCell : row column with
-      | none => simp [buildIntEqIndex, hCell, wellFormed, lookupRows]
-      | some value =>
-          cases value with
-          | text => simp [buildIntEqIndex, hCell, wellFormed, lookupRows]
-          | bool => simp [buildIntEqIndex, hCell, wellFormed, lookupRows]
-          | int stored =>
-              simp only [buildIntEqIndex, hCell]
-              refine ⟨wellFormed.insert _ _, ?_⟩
-              intro key
-              rw [BPlusTree.lookup_eq (wellFormed.insert _ _), BPlusTree.toList_insert wellFormed]
-              by_cases sameKey : key = stored
-              · subst key
-                simp [hCell, lookupRows]
-              · rw [SortedAssoc.lookup_insert_of_ne sameKey, ← BPlusTree.lookup_eq wellFormed]
-                simp [hCell, lookupRows, Ne.symm sameKey]
+    rcases hCell : row column with _ | (stored | _ | _) <;>
+      try solve | simp [buildIntEqIndex, hCell, ih.1, ih.2]
+    refine ⟨by simpa only [buildIntEqIndex, hCell] using ih.1.insert _ _, fun key => ?_⟩
+    simp only [buildIntEqIndex, hCell, BPlusTree.lookup_eq (ih.1.insert _ _),
+      BPlusTree.toList_insert ih.1]
+    by_cases sameKey : key = stored
+    · simp [sameKey, hCell, ih.2]
+    · simp [SortedAssoc.lookup_insert_of_ne sameKey, ← BPlusTree.lookup_eq ih.1,
+        hCell, ih.2, Ne.symm sameKey]
 
 private theorem evalTruth_intEquality (row : Row n) (column : Fin n) (key : ℤ) :
     (Expr.binary (.cmp .eq) (Expr.col column) (Expr.lit (.int key))).evalTruth row =
       CmpOp.eq.eval (row column) (some (.int key)) := by
-  simp only [Expr.evalTruth, Expr.eval_binary, Expr.eval_col, Expr.eval_lit,
-    Except.ok_bind, evalBinOp]
-  cases CmpOp.eq.eval (row column) (some (.int key)) with
-  | error => rfl
-  | ok truth => exact Datum.toTruth_toDatum truth
-
-private theorem filterRows_intEquality (column : Fin n) (key : ℤ) (rows : List (Row n))
-    (hTyped : ∀ row ∈ rows, (row column).HasType .int) :
-    (Expr.binary (.cmp .eq) (Expr.col column) (Expr.lit (.int key))).filterRows rows =
-      .ok (rows.filter (fun row => decide (row column = some (.int key)))) := by
-  apply Except.toOption_eq_some_iff.mp
-  rw [Expr.toOption_filterRows]
-  have succeeds : ∀ row ∈ rows,
-      ((Expr.binary (.cmp .eq) (Expr.col column) (Expr.lit (.int key))).evalTruth
-        row).toOption.isSome := by
-    intro row hRow
-    obtain ⟨truth, hTruth⟩ := CmpOp.exists_eval_eq_ok (op := .eq) (hTyped row hRow)
-      (show Datum.HasType (some (.int key)) .int from rfl)
-    simp [evalTruth_intEquality, hTruth]
-  rw [ite_eq_left succeeds]
-  congr 1
-  apply List.filter_congr
-  intro row _
-  apply Bool.eq_iff_iff.mpr
-  simp only [decide_eq_true_eq, evalTruth_intEquality, Except.toOption_eq_some_iff,
-    CmpOp.eval_eq_ok_true_iff]
-  exact ⟨And.right, fun eqKey => ⟨by simp [eqKey], eqKey⟩⟩
+  rcases h : CmpOp.eq.eval (row column) (some (.int key)) <;>
+    simp [Expr.evalTruth, Expr.eval_binary, evalBinOp, h]
 
 /-- On a nullable integer column, looking up a literal key in the built index gives exactly
 the result of evaluating `SELECT * FROM table WHERE column = key`, including row order and
@@ -131,7 +95,14 @@ theorem Query.eval_select_int_eq (degree : ℕ) (hDegree : 2 ≤ degree) {S : Db
     (Query.select (Expr.binary (.cmp .eq) (Expr.col column) (Expr.lit (.int key)))
       (.table table)).eval D =
         .ok (((buildIntEqIndex degree column (D table)).lookup key).getD []) := by
-  rw [Query.eval_select, Query.eval_table, Except.ok_bind, filterRows_intEquality _ _ _ hTyped,
+  rw [Query.eval_select, Query.eval_table, Except.ok_bind, ← Except.toOption_eq_some_iff,
+    Expr.toOption_filterRows, ite_eq_left fun row hRow => by
+      obtain ⟨_, hTruth⟩ :=
+        CmpOp.exists_eval_eq_ok (b := some (.int key)) (op := .eq) (hTyped row hRow) rfl
+      simp [evalTruth_intEquality, hTruth],
     (buildIntEqIndex_spec hDegree column (D table)).2 key]
+  exact congrArg some (List.filter_congr fun _ _ => by
+    simp +contextual [evalTruth_intEquality, Except.toOption_eq_some_iff,
+      CmpOp.eval_eq_ok_true_iff])
 
 end Cslib.SQL

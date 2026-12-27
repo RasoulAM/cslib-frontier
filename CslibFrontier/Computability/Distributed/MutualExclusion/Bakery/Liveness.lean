@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Distributed.MutualExclusion.Bakery.Defs
 import CslibFrontier.Computability.Distributed.MutualExclusion.Bakery.Safety
+import CslibFrontier.Foundations.Data.OmegaSequence.Temporal
 
 /-!
 # Per-Process Starvation Freedom for Lamport's Bakery Algorithm
@@ -88,25 +89,24 @@ private theorem exists_measure_zero [Fintype P] [LinearOrder P]
       f ((ss (k + 1)).phase q) < f ((ss k).phase q))
     (hrem : ∀ k ≥ i, 0 < f ((ss k).phase q) → (ss k).phase q ≠ .remainder) :
     ∃ k ≥ i, f ((ss k).phase q) = 0 := by
-  suffices ∀ m j, i ≤ j → f ((ss j).phase q) ≤ m → ∃ k ≥ j, f ((ss k).phase q) = 0 from
-    this _ i le_rfl le_rfl
-  intro m
-  induction m with
-  | zero => exact fun j _ hm => ⟨j, le_rfl, Nat.eq_zero_of_le_zero hm⟩
-  | succ m ih =>
-    intro j hij hm
-    by_cases hall : ∀ k ≥ j, 0 < f ((ss k).phase q)
-    · have hstay : ∀ k ≥ j, f ((ss k).phase q) ≤ m + 1 := fun k hjk =>
-        Nat.le_induction hm (fun k hjk _ => by
+  exact ωSequence.leadsTo_measure (xs := ⟨id⟩) (fun k => f ((ss k).phase q))
+    (p := {k | i ≤ k}) (q := {k | f ((ss k).phase q) = 0}) (fun n => by
+      rcases n with _ | n
+      · exact fun k ⟨_, hk⟩ => ⟨k, le_rfl, .inl hk⟩
+      · refine ωSequence.leadsTo_of_step_of_exit (fun k ⟨⟨hik, hk⟩, _⟩ => ?_) fun k hall => ?_
+        · change f ((ss k).phase q) = n + 1 at hk
           by_cases hact : (μs k).actor = some q
-          · have := hdec k (by omega) hact (hall k hjk)
-            omega
-          · rwa [(step_actor_frame (hexec k) hact).1]) k hjk
-      obtain ⟨k₀, hk₀_ge, hact₀⟩ := hfair q j fun k hk => hrem k (by omega) (hall k hk)
-      have hlt := (hdec k₀ (by omega) hact₀ (hall k₀ hk₀_ge)).trans_le (hstay k₀ hk₀_ge)
-      exact (ih (k₀ + 1) (by omega) (Nat.le_of_lt_succ hlt)).imp fun _ ⟨hk, h0⟩ => ⟨by omega, h0⟩
-    · push Not at hall
-      exact hall.imp fun _ ⟨hk, h0⟩ => ⟨hk, Nat.eq_zero_of_le_zero h0⟩
+          · exact .inr (.inr ⟨Nat.le_succ_of_le hik,
+              hk ▸ hdec k hik hact (hk.symm ▸ Nat.succ_pos n)⟩)
+          · exact .inl ⟨Nat.le_succ_of_le hik,
+              (congrArg f (step_actor_frame (hexec k) hact).1).trans hk⟩
+        · obtain ⟨k₀, hk₀, hact₀⟩ := hfair q k fun j hj =>
+            hrem j (hall j hj).1.1
+              ((show f ((ss j).phase q) = n + 1 from (hall j hj).1.2).symm ▸ Nat.succ_pos n)
+          obtain ⟨⟨hik₀, hfk₀⟩, _⟩ := hall k₀ hk₀
+          change f ((ss k₀).phase q) = n + 1 at hfk₀
+          exact ⟨k₀, hk₀, .inr ⟨Nat.le_succ_of_le hik₀,
+            hfk₀ ▸ hdec k₀ hik₀ hact₀ (hfk₀.symm ▸ Nat.succ_pos n)⟩⟩) i (Nat.le_refl i)
 
 private theorem exists_nonBakeryMeasure_zero [Fintype P] [LinearOrder P]
     {ss : ωSequence (BakeryState P)} {μs : ωSequence (BakeryAction P)}

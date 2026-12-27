@@ -439,7 +439,7 @@ private theorem run_query_bank :
             WordEncoding.encode ((Memory.spec w).clientResult s (minimapQueryGenProg d)) i := by
   let k := WordEncoding.width (MinimapLeafCtx × ℕ)
   let l := WordEncoding.width MinimapQueryResult
-  obtain ⟨n, C, emit, hspec⟩ := realizes_minimapQueryGen
+  obtain ⟨n, C, emit, hspec⟩ := realizesBounded_minimapQueryGen.toRealizes
   let r := k + (l + n + 1) + 1
   let frontier : Fin r := ⟨k + (l + n + 1), by omega⟩
   let src : Fin k → Fin r := fun i => ⟨i.val, by omega⟩
@@ -798,7 +798,8 @@ theorem test_native_minimap_replace_shared_code :
   have h2_nm : (2 : Fin 3) ∉ Minimap.activeSet testEnc0 := by
     rw [hact]
     decide
-  obtain ⟨r, C, frontier, src, res, c, hnw, hrun⟩ := runNativeShared realizes_minimapReplaceGen
+  obtain ⟨r, C, frontier, src, res, c, hnw, hrun⟩ :=
+    runNativeShared realizesBounded_minimapReplaceGen.toRealizes
   obtain ⟨rQ, CQ, fQ, srcQ, resQ, cQ, hnwQ, hdisjQ, hrunQ⟩ := run_query_bank
   have hne₂ : testEnc0 ≠ Minimap.replace testScheme testEnc0 0 0 6 (by decide) h0_mem h0_er0 :=
     fun h => by

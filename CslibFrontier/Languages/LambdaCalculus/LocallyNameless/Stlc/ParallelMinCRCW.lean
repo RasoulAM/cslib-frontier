@@ -17,7 +17,7 @@ Initial requests and subsequent Huet rounds share both their columns and
 their Liu–Tarjan S program. Concurrent minimum writes implement both kinds of
 publication directly.
 
-The supplied program takes scope-resolved rows and may overwrite them. The
+The supplied program preserves its scope-resolved input rows. The
 bounds cover execution only. They exclude parsing, scope resolution, input
 validation, program generation and storage, and expansion of the shared output.
 
@@ -89,5 +89,12 @@ on validated, scope-resolved rows and exclude parsing, validation and resolution
       omega
     exact ⟨used.1.trans time, used.2.2.trans
       (max_le le_rfl (max_le (lab.trans (by omega)) (Nat.le_add_right _ _)))⟩
+
+/-- Scratch storage lies after the fixed source and compiler columns. -/
+theorem minCrcwSolver_scratch (fit : crcwWorkspaceWords n ≤ M)
+    (width : M ≤ 2 ^ w) {a : Fin M}
+    (h : a ∈ (minCrcwSolver fit width).kernels.scratch) : tableBase n ≤ a.val := by
+  dsimp only [minCrcwSolver, crcwKernels, RoundLayout.crcwKernels] at h
+  exact h.1
 
 end Cslib.LambdaCalculus.LocallyNameless.Stlc.IndexedTypeGraph

@@ -528,8 +528,7 @@ private theorem simExecWithinLayout (L : RegLayout r input base S w regCells wCe
     tree.run m = ((decode y.regs).getD defaultAns, L.pack y) ∧ tree.probes m ≤ T + L.overhead := by
   obtain ⟨n, hn_le, hex⟩ := hexec
   exact (simProgDetAuto_spec L (c.program retReg) argRegs (fun _ regs => decode regs) defaultAns
-    hm harg (hex.runs (pc := 0) (p := c.program retReg) (Program.Contains.self _).append_left)
-    (step_halt (i := retReg) (by simp [Code.program]))).imp_right
+    hm harg (hex.runs_program retReg) (c.step_program_size retReg y)).imp_right
       (·.trans (Nat.add_le_add_right hn_le _))
 
 end DetProg

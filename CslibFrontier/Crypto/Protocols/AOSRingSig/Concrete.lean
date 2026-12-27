@@ -14,9 +14,10 @@ public import CslibFrontier.Crypto.Protocols.AOSRingSig
 # Game-Level Perfect Anonymity Packaging for CDS and AOS Ring Signatures
 
 This module packages the unconditional finite-`PMF` zero-ROM signer-ambiguity equalities of
-`Cslib.Crypto.Protocols.AOSRingSig` (`signDist_eq` and `aosSignDist_eq`) into guarded
-chosen-signer-pair experiments (`cdsAnonymityGame` and `aosAnonymityGame`) and their concrete
-zero-advantage `Cslib.Crypto.Game.IndistinguishableWithin` wrappers.
+`Cslib.Crypto.Protocols.AOSRingSig` (`signDist_eq` and `aosSignDist_eq`) over validated subgroup
+rings (`ValidRing`) into guarded chosen-signer-pair experiments (`cdsAnonymityGame` and
+`aosAnonymityGame`) and their concrete zero-advantage `Cslib.Crypto.Game.IndistinguishableWithin`
+wrappers.
 
 ## Scope and limitations
 
@@ -28,15 +29,14 @@ rewinding are out of scope.
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.AOSRingSig.cdsAnonymityGame`: guarded chosen-pair anonymity game for
-  CDS-style ring signing `signDist`.
+  validated CDS-style ring signing `signDist`.
 * `Cslib.Crypto.Protocols.AOSRingSig.aosAnonymityGame`: guarded chosen-pair anonymity game for
-  homogeneous Schnorr AOS cyclic-chain signing `aosSignDist`.
+  validated position-indexed homogeneous Schnorr AOS cyclic-chain signing `aosSignDist`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.AOSRingSig.cdsAnonymityGame_false_eq_true`: exact `PMF` equality between
-  the `false` and `true` challenge branches of `cdsAnonymityGame`, lifting `signDist_eq` without
-  subgroup constraints on non-signer ring entries.
+  the `false` and `true` challenge branches of `cdsAnonymityGame`, lifting `signDist_eq`.
 * `Cslib.Crypto.Protocols.AOSRingSig.aosAnonymityGame_false_eq_true`: exact `PMF` equality between
   the `false` and `true` challenge branches of `aosAnonymityGame`, lifting `aosSignDist_eq`.
 * `Cslib.Crypto.Protocols.AOSRingSig.cdsAnonymity_indistinguishableWithin` and
@@ -46,7 +46,7 @@ rewinding are out of scope.
 ## References
 
 Follows the zero-ROM finite-`PMF` scope of `CslibFrontier.Crypto.Protocols.AOSRingSig`
-(`[CramerDamgardSchoenmakers1994]` and Abe–Ohkubo–Suzuki, ASIACRYPT 2002; no paper section,
+(`[CramerDamgardSchoenmakers1994]` and Abe, Ohkubo, and Suzuki, ASIACRYPT 2002; no paper section,
 theorem, or page locators are claimed).
 -/
 
@@ -63,26 +63,27 @@ variable {G M St : ℕ → Type} {q ringSize : ℕ → ℕ}
 variable [∀ n, AddCommGroup (G n)] [∀ n, Module (ZMod (q n)) (G n)]
 
 /-- Two-stage chosen-message / chosen-signer-pair ring-anonymity experiment parameterized by a
-signing distribution `signFn`, returning `PMF.pure false` if either chosen signer index fails
-`ring n π = sk n π • g n`. -/
+validated signing distribution `signFn`, returning `PMF.pure false` unless `ValidRing (q n) (g n)
+(ring n)` holds and both chosen signer indices satisfy `ring n π = sk n π • g n`. -/
 private noncomputable def chosenSignerGame {Sig : ℕ → Type}
     (g : ∀ n, G n) (ring : ∀ n, Fin (ringSize n) → G n)
     (sk : ∀ n, Fin (ringSize n) → ZMod (q n))
-    (signFn : ∀ n, M n → Fin (ringSize n) → ZMod (q n) → PMF (Sig n))
+    (signFn : ∀ n, M n → Fin (ringSize n) → ZMod (q n) → PMF (Option (Sig n)))
     (choose : Adversary → ∀ n, PMF (St n × M n × Fin (ringSize n) × Fin (ringSize n)))
     (guess : Adversary → ∀ n, St n → Sig n → PMF Bool)
     (b : Bool) (adversary : Adversary) (n : ℕ) : Game := do
   let ⟨st, m, π₀, π₁⟩ ← choose adversary n
-  @ite _ (ring n π₀ = sk n π₀ • g n ∧ ring n π₁ = sk n π₁ • g n) (Classical.propDecidable _)
+  @ite _ (ValidRing (q n) (g n) (ring n) ∧ ring n π₀ = sk n π₀ • g n ∧ ring n π₁ = sk n π₁ • g n)
+    (Classical.propDecidable _)
     (do
-      let sig ← signFn n m (if b then π₁ else π₀) (sk n (if b then π₁ else π₀))
-      guess adversary n st sig)
+      let sigOpt ← signFn n m (if b then π₁ else π₀) (sk n (if b then π₁ else π₀))
+      sigOpt.elim (PMF.pure false) (guess adversary n st))
     (PMF.pure false)
 
 private theorem chosenSignerGame_eq_of_signFn_eq {Sig : ℕ → Type}
     (g : ∀ n, G n) (ring : ∀ n, Fin (ringSize n) → G n)
     (sk : ∀ n, Fin (ringSize n) → ZMod (q n))
-    (signFn : ∀ n, M n → Fin (ringSize n) → ZMod (q n) → PMF (Sig n))
+    (signFn : ∀ n, M n → Fin (ringSize n) → ZMod (q n) → PMF (Option (Sig n)))
     (choose : Adversary → ∀ n, PMF (St n × M n × Fin (ringSize n) × Fin (ringSize n)))
     (guess : Adversary → ∀ n, St n → Sig n → PMF Bool)
     (heq : ∀ n m π₀ π₁,
@@ -96,11 +97,11 @@ private theorem chosenSignerGame_eq_of_signFn_eq {Sig : ℕ → Type}
   congr 1
   funext ⟨st, m, π₀, π₁⟩
   split_ifs with h
-  · rcases h with ⟨h₀, h₁⟩
+  · rcases h with ⟨_, h₀, h₁⟩
     rw [heq n m π₀ π₁ h₀ h₁]
   · rfl
 
-/-- Guarded CDS-style ring signature anonymity experiment using `signDist`. -/
+/-- Guarded CDS-style ring signature anonymity experiment using validated `signDist`. -/
 @[expose] noncomputable def cdsAnonymityGame [∀ n, NeZero (q n)]
     (g : ∀ n, G n)
     (H : ∀ n, (Fin (ringSize n) → G n) → M n → (Fin (ringSize n) → G n) → ZMod (q n))
@@ -109,30 +110,33 @@ private theorem chosenSignerGame_eq_of_signFn_eq {Sig : ℕ → Type}
     (guess : Adversary → ∀ n, St n → RingSig (G n) (q n) (ringSize n) → PMF Bool)
     (b : Bool) (adversary : Adversary) (n : ℕ) : Game := do
   let ⟨st, m, π₀, π₁⟩ ← choose adversary n
-  @ite _ (ring n π₀ = sk n π₀ • g n ∧ ring n π₁ = sk n π₁ • g n) (Classical.propDecidable _)
+  @ite _ (ValidRing (q n) (g n) (ring n) ∧ ring n π₀ = sk n π₀ • g n ∧ ring n π₁ = sk n π₁ • g n)
+    (Classical.propDecidable _)
     (do
-      let sig ← signDist (g n) (H n) (ring n) m (if b then π₁ else π₀)
+      let sigOpt ← signDist (g n) (H n) (ring n) m (if b then π₁ else π₀)
         (sk n (if b then π₁ else π₀))
-      guess adversary n st sig)
+      sigOpt.elim (PMF.pure false) (guess adversary n st))
     (PMF.pure false)
 
-/-- Guarded homogeneous Schnorr AOS cyclic-chain anonymity experiment using `aosSignDist`. -/
+/-- Guarded position-indexed homogeneous Schnorr AOS cyclic-chain anonymity experiment using
+validated `aosSignDist`. -/
 @[expose] noncomputable def aosAnonymityGame [∀ n, NeZero (q n)]
-    (g : ∀ n, G n) (H : ∀ n, (Fin (ringSize n) → G n) → M n → G n → ZMod (q n))
+    (g : ∀ n, G n)
+    (H : ∀ n, (Fin (ringSize n) → G n) → M n → Fin (ringSize n) → G n → ZMod (q n))
     (ring : ∀ n, Fin (ringSize n) → G n) (sk : ∀ n, Fin (ringSize n) → ZMod (q n))
     (choose : Adversary → ∀ n, PMF (St n × M n × Fin (ringSize n) × Fin (ringSize n)))
     (guess : Adversary → ∀ n, St n → CyclicSig (q n) (ringSize n) → PMF Bool)
     (b : Bool) (adversary : Adversary) (n : ℕ) : Game := do
   let ⟨st, m, π₀, π₁⟩ ← choose adversary n
-  @ite _ (ring n π₀ = sk n π₀ • g n ∧ ring n π₁ = sk n π₁ • g n) (Classical.propDecidable _)
+  @ite _ (ValidRing (q n) (g n) (ring n) ∧ ring n π₀ = sk n π₀ • g n ∧ ring n π₁ = sk n π₁ • g n)
+    (Classical.propDecidable _)
     (do
-      let sig ← aosSignDist (g n) (H n) (ring n) m (if b then π₁ else π₀)
+      let sigOpt ← aosSignDist (g n) (H n) (ring n) m (if b then π₁ else π₀)
         (sk n (if b then π₁ else π₀))
-      guess adversary n st sig)
+      sigOpt.elim (PMF.pure false) (guess adversary n st))
     (PMF.pure false)
 
-/-- Exact `PMF` game equality for `cdsAnonymityGame`, lifting `signDist_eq` without subgroup
-constraints on non-signer ring entries. -/
+/-- Exact `PMF` game equality for `cdsAnonymityGame`, lifting `signDist_eq`. -/
 theorem cdsAnonymityGame_false_eq_true [∀ n, NeZero (q n)]
     (g : ∀ n, G n)
     (H : ∀ n, (Fin (ringSize n) → G n) → M n → (Fin (ringSize n) → G n) → ZMod (q n))
@@ -160,10 +164,10 @@ theorem cdsAnonymity_indistinguishableWithin [∀ n, NeZero (q n)]
   rw [cdsAnonymityGame_false_eq_true]
   exact (Game.advantage_self _).le
 
-/-- Exact `PMF` game equality for `aosAnonymityGame`, lifting `aosSignDist_eq` without subgroup
-constraints on non-signer ring entries. -/
+/-- Exact `PMF` game equality for `aosAnonymityGame`, lifting `aosSignDist_eq`. -/
 theorem aosAnonymityGame_false_eq_true [∀ n, NeZero (q n)]
-    (g : ∀ n, G n) (H : ∀ n, (Fin (ringSize n) → G n) → M n → G n → ZMod (q n))
+    (g : ∀ n, G n)
+    (H : ∀ n, (Fin (ringSize n) → G n) → M n → Fin (ringSize n) → G n → ZMod (q n))
     (ring : ∀ n, Fin (ringSize n) → G n) (sk : ∀ n, Fin (ringSize n) → ZMod (q n))
     (choose : Adversary → ∀ n, PMF (St n × M n × Fin (ringSize n) × Fin (ringSize n)))
     (guess : Adversary → ∀ n, St n → CyclicSig (q n) (ringSize n) → PMF Bool)
@@ -176,7 +180,8 @@ theorem aosAnonymityGame_false_eq_true [∀ n, NeZero (q n)]
 /-- Game-level packaging of `aosAnonymityGame_false_eq_true` as exact zero advantage in
 `Game.IndistinguishableWithin` over any `{Resource, Within}`. -/
 theorem aosAnonymity_indistinguishableWithin [∀ n, NeZero (q n)]
-    (g : ∀ n, G n) (H : ∀ n, (Fin (ringSize n) → G n) → M n → G n → ZMod (q n))
+    (g : ∀ n, G n)
+    (H : ∀ n, (Fin (ringSize n) → G n) → M n → Fin (ringSize n) → G n → ZMod (q n))
     (ring : ∀ n, Fin (ringSize n) → G n) (sk : ∀ n, Fin (ringSize n) → ZMod (q n))
     (choose : Adversary → ∀ n, PMF (St n × M n × Fin (ringSize n) × Fin (ringSize n)))
     (guess : Adversary → ∀ n, St n → CyclicSig (q n) (ringSize n) → PMF Bool)

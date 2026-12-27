@@ -68,9 +68,9 @@ Section 5.3, Algorithm 3 `DeleteAndGetQuotient`). Composes `Ops.RouteZero`, `Ops
 
 ## Main results
 
-* `DeleteOps.realizes_recordKeyPathGen`, `DeleteOps.realizes_deleteFromGen`,
-  `DeleteOps.realizes_deleteNormalMemGen`: uniform parameter-free `Realizes .exact` (`work = 0`)
-  certificates for the three exported programs.
+* `DeleteOps.realizesBounded_recordKeyPathGen`, `DeleteOps.realizesBounded_deleteFromGen`,
+  `DeleteOps.realizesBounded_deleteNormalMemGen`: uniform parameter-free `RealizesBounded .exact`
+  (`work = 0`) certificates for the three exported programs.
 * `DeleteOps.recordKeyPath_spec`: canonical `RecordKeyPathPre` and `Memory.FramedTriple`
   specification establishing `PathCheck.InsPathOk` through `P.depth`.
 * `DeleteOps.deleteFrom_spec`: canonical `DeleteFromPre` and `Memory.FramedTriple` specification
@@ -90,7 +90,7 @@ Section 5.3, Algorithm 3 `DeleteAndGetQuotient`). Composes `Ops.RouteZero`, `Ops
   truncated prefix deletion (`SubtreeHarvest/DeletePrefix`) at `m₀ = ℓ₀ - 1` when a popped
   waiting-list key shares `z`'s ancestor nodes while field `1` holds `z`'s IDs at `ℓ₀ .. P.depth`.
 * **Non-vacuity witness**: a `private example` (reusing `Ops.exists_validRegime_three_le_depth`)
-  verifies unconditionally all three `realizes_*` certificates, `3 ≤ P.depth`, `Fits w U`,
+  verifies unconditionally all three `realizesBounded_*` certificates, `3 ≤ P.depth`, `Fits w U`,
   `V < 2 ^ w`, zero leaf-round dependence of `deleteFromCost` at `m₀ = 2 < P.depth`, and
   `DeleteFromPre` plus a `Memory.FramedTriple` (with amortized cost) at `m₀ = 1` returning
   `(0, 0)` on an empty root forest initialized via `rootInitAllGenProg_framedTriple` (no
@@ -178,10 +178,10 @@ private def RecordKeyPathStepPre (w : ℕ) :
     InsWritePathPairPre w ⟨env.ns, st.level + 1, cNext.node, cNext.id⟩
       ((Memory.spec 0).clientState s ps)
 
-private theorem realizes_recordKeyPathStepGen :
-    Realizes .exact recordKeyPathStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_recordKeyPathStepGen :
+    RealizesBounded .exact recordKeyPathStepGenProg WordEncoding.encode WordEncoding.encode
       RecordKeyPathStepPre (fun _ _ => 0) := by
-  realize [realizes_stepGlobalCoordFwdGen, realizes_insWritePathPairGen]
+  realize [realizesBounded_stepGlobalCoordFwdGen, realizesBounded_insWritePathPairGen]
   all_goals
     rcases d with ⟨env, st⟩
     obtain ⟨hsp, hwp⟩ := h
@@ -198,13 +198,13 @@ private def recordKeyPathLoopGenProg :
     (SubQueryEnv × RecordPathState) × ℕ → Memory.Prog RecordPathState :=
   fun ((env, st₀), fuel) => iterate recordKeyPathStepGenProg env fuel st₀
 
-private theorem realizes_recordKeyPathLoopGen :
-    Realizes .exact recordKeyPathLoopGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_recordKeyPathLoopGen :
+    RealizesBounded .exact recordKeyPathLoopGenProg WordEncoding.encode WordEncoding.encode
       (fun w ((env, st₀), fuel) s =>
         iterationSafe recordKeyPathStepGenProg RecordKeyPathStepPre w env fuel st₀ s)
       (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := SubQueryEnv))
-    (WordEncoding.encode (α := RecordPathState)) realizes_recordKeyPathStepGen
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := SubQueryEnv))
+    (WordEncoding.encode (α := RecordPathState)) realizesBounded_recordKeyPathStepGen
     fun ⟨env, st⟩ s => by
       have := memoryCost_stepGlobalCoordFwd_pos ⟨env.descEnv, st.level, st.coord⟩ s
       dsimp only [recordKeyPathStepGenProg]
@@ -231,13 +231,13 @@ def RecordKeyPathPre (w : ℕ) (a : RecordKeyPathArgs) (s : Memory.State) : Prop
     ⟨1, c1⟩ ((Memory.spec 0).clientState s₁
       (insWritePathPairGenProg ⟨a.sub.ns, 1, c1.node, c1.id⟩))
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `recordKeyPathGenProg`. -/
-theorem realizes_recordKeyPathGen :
-    Realizes .exact recordKeyPathGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_recordKeyPathGen :
+    RealizesBounded .exact recordKeyPathGenProg WordEncoding.encode WordEncoding.encode
       RecordKeyPathPre (fun _ _ => 0) := by
-  realize [realizes_routeKeyToCoordOneGen, realizes_insWritePathPairGen,
-    realizes_recordKeyPathLoopGen]
+  realize [realizesBounded_routeKeyToCoordOneGen, realizesBounded_insWritePathPairGen,
+    realizesBounded_recordKeyPathLoopGen]
   all_goals
     obtain ⟨hd1, hr, hw, hl⟩ := h
     have ⟨_, ⟨_, _, hw1, _⟩, _⟩ := hr
@@ -268,10 +268,10 @@ private def WriteWorkPathTriplePre (w : ℕ) (a : WorkPathTripleArgs) (s : Memor
   WorkPathFieldPre w ⟨a.env, a.level, 1⟩ s ∧ WorkPathFieldPre w ⟨a.env, a.level, 2⟩ s ∧
   WorkPathFieldPre w ⟨a.env, a.level, 3⟩ s
 
-private theorem realizes_writeWorkPathTripleGen :
-    Realizes .exact writeWorkPathTripleGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_writeWorkPathTripleGen :
+    RealizesBounded .exact writeWorkPathTripleGenProg WordEncoding.encode WordEncoding.encode
       WriteWorkPathTriplePre (fun _ _ => 0) := by
-  realize [realizes_writeWorkPathFieldGen]
+  realize [realizesBounded_writeWorkPathFieldGen]
   all_goals
     obtain ⟨h1, h2, h3⟩ := h
     have ⟨h4, _⟩ := workPathFieldPre_arith h1
@@ -315,11 +315,12 @@ private def DelDownStepPre (w : ℕ) : NodeSubEnv × DelDownState → Memory.Sta
     (∀ mode prev, WriteWorkPathTriplePre w ⟨ns, st.level, st.keyId, mode, prev⟩ s₁) ∧
     (((Memory.spec 0).clientResult s pl).1 ≠ 1 → WaitPopPre w we s₁)
 
-private theorem realizes_delDownStepGen :
-    Realizes .exact delDownStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_delDownStepGen :
+    RealizesBounded .exact delDownStepGenProg WordEncoding.encode WordEncoding.encode
       DelDownStepPre (fun _ _ => 0) := by
-  realize [realizes_readWorkPathFieldGen, realizes_buildNodeWaitEnvGen, realizes_waitLookupGen,
-    realizes_waitPeekPrevGen, realizes_writeWorkPathTripleGen]
+  realize [realizesBounded_readWorkPathFieldGen, realizesBounded_buildNodeWaitEnvGen,
+    realizesBounded_waitLookupGen, realizesBounded_waitPeekPrevGen,
+    realizesBounded_writeWorkPathTripleGen]
   all_goals
     rcases d with ⟨ns, st⟩
     obtain ⟨h1, hr, hwe, hlk, hwr, hpk⟩ := h
@@ -335,12 +336,12 @@ private theorem realizes_delDownStepGen :
 private def delDownLoopGenProg : (NodeSubEnv × DelDownState) × ℕ → Memory.Prog DelDownState :=
   fun ((ns, st₀), fuel) => iterate delDownStepGenProg ns fuel st₀
 
-private theorem realizes_delDownLoopGen :
-    Realizes .exact delDownLoopGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_delDownLoopGen :
+    RealizesBounded .exact delDownLoopGenProg WordEncoding.encode WordEncoding.encode
       (fun w ((ns, st₀), fuel) s =>
         iterationSafe delDownStepGenProg DelDownStepPre w ns fuel st₀ s) (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := NodeSubEnv))
-    (WordEncoding.encode (α := DelDownState)) realizes_delDownStepGen fun ⟨ns, st⟩ s => by
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := NodeSubEnv))
+    (WordEncoding.encode (α := DelDownState)) realizesBounded_delDownStepGen fun ⟨ns, st⟩ s => by
       dsimp only [delDownStepGenProg]
       prog_cost [memoryCost_readWorkPathFieldGenProg]
 
@@ -368,10 +369,10 @@ private def DelUpReadRowPre (w : ℕ) (p : NodeSubEnv × ℕ) (s : Memory.State)
   1 ≤ p.2 ∧ WorkPathFieldPre w ⟨p.1, p.2 - 1, 0⟩ s ∧
   ∀ fld < 4, WorkPathFieldPre w ⟨p.1, p.2, fld⟩ s
 
-private theorem realizes_delUpReadRowGen :
-    Realizes .exact delUpReadRowGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_delUpReadRowGen :
+    RealizesBounded .exact delUpReadRowGenProg WordEncoding.encode WordEncoding.encode
       DelUpReadRowPre (fun _ _ => 0) := by
-  realize [realizes_readWorkPathFieldGen]
+  realize [realizesBounded_readWorkPathFieldGen]
   all_goals
     rcases d with ⟨ns, ℓ⟩
     obtain ⟨h1, hp0, hc⟩ := h
@@ -430,11 +431,12 @@ private def DelUpStepPre (w : ℕ) : DelUpEnv × DelUpState → Memory.State →
         ((Memory.spec 0).clientResult s₁ ps).quot, st.val⟩
         ((Memory.spec 0).clientState s₂ (nodeQuerySubGenProg qa)))
 
-private theorem realizes_delUpStepGen :
-    Realizes .exact delUpStepGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_delUpStepGen :
+    RealizesBounded .exact delUpStepGenProg WordEncoding.encode WordEncoding.encode
       DelUpStepPre (fun _ _ => 0) := by
-  realize [realizes_delUpReadRowGen, realizes_stepGlobalCoordFwdGen,
-    realizes_nodeRemoveWaitSubGen, realizes_nodeQuerySubGen, realizes_nodeReplaceSubGen]
+  realize [realizesBounded_delUpReadRowGen, realizesBounded_stepGlobalCoordFwdGen,
+    realizesBounded_nodeRemoveWaitSubGen, realizesBounded_nodeQuerySubGen,
+    realizesBounded_nodeReplaceSubGen]
   all_goals
     rcases d with ⟨env, st⟩
     obtain ⟨hr, hs, hrm, hrp⟩ := h
@@ -450,12 +452,12 @@ private theorem realizes_delUpStepGen :
 private def delUpLoopGenProg : (DelUpEnv × DelUpState) × ℕ → Memory.Prog DelUpState :=
   fun ((env, st₀), fuel) => iterate delUpStepGenProg env fuel st₀
 
-private theorem realizes_delUpLoopGen :
-    Realizes .exact delUpLoopGenProg WordEncoding.encode WordEncoding.encode
+private theorem realizesBounded_delUpLoopGen :
+    RealizesBounded .exact delUpLoopGenProg WordEncoding.encode WordEncoding.encode
       (fun w ((env, st₀), fuel) s =>
         iterationSafe delUpStepGenProg DelUpStepPre w env fuel st₀ s) (fun _ _ => 0) :=
-  Realizes.iterate₀ (WordEncoding.encode (α := DelUpEnv))
-    (WordEncoding.encode (α := DelUpState)) realizes_delUpStepGen fun ⟨env, st⟩ s => by
+  RealizesBounded.iterate₀ (WordEncoding.encode (α := DelUpEnv))
+    (WordEncoding.encode (α := DelUpState)) realizesBounded_delUpStepGen fun ⟨env, st⟩ s => by
       dsimp only [delUpStepGenProg, delUpReadRowGenProg]
       prog_cost [memoryCost_readWorkPathFieldGenProg]
 
@@ -510,11 +512,13 @@ def DeleteFromPre (w : ℕ) (a : DeleteFromArgs) (s : Memory.State) : Prop :=
   iterationSafe delUpStepGenProg DelUpStepPre w ⟨a.env.sub, a.mmRep⟩ (a.level - 1)
     ⟨2, rd.quot, rd.val⟩ ((Memory.spec 0).clientState s₁ pr)
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for `deleteFromGenProg`. -/
-theorem realizes_deleteFromGen :
-    Realizes .exact deleteFromGenProg WordEncoding.encode WordEncoding.encode
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`deleteFromGenProg`. -/
+theorem realizesBounded_deleteFromGen :
+    RealizesBounded .exact deleteFromGenProg WordEncoding.encode WordEncoding.encode
       DeleteFromPre (fun _ _ => 0) := by
-  realize [realizes_delDownLoopGen, realizes_rootDeleteGen, realizes_delUpLoopGen]
+  realize [realizesBounded_delDownLoopGen, realizesBounded_rootDeleteGen,
+    realizesBounded_delUpLoopGen]
   all_goals
     obtain ⟨h1, hdn, hrd, hup⟩ := h
     have ⟨_, _, _, _, _, _, _, _, _, _, _, hv, _⟩ := hrd
@@ -561,12 +565,12 @@ def DeleteNormalMemPre (w : ℕ) (a : DeleteNormalArgs) (s : Memory.State) : Pro
   DeleteFromPre w ⟨a.env.coordOne, a.mmRep, a.env.coordOne.sub.ns.ls.depth, rk.1, rk.2⟩
     ((Memory.spec 0).clientState s pr)
 
-/-- Uniform parameter-free `Realizes .exact` certificate (`work = 0`) for
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
 `deleteNormalMemGenProg`. -/
-theorem realizes_deleteNormalMemGen :
-    Realizes .exact deleteNormalMemGenProg WordEncoding.encode WordEncoding.encode
+theorem realizesBounded_deleteNormalMemGen :
+    RealizesBounded .exact deleteNormalMemGenProg WordEncoding.encode WordEncoding.encode
       DeleteNormalMemPre (fun _ _ => 0) := by
-  realize [realizes_recordKeyPathGen, realizes_deleteFromGen]
+  realize [realizesBounded_recordKeyPathGen, realizesBounded_deleteFromGen]
   all_goals first | exact h.1 | exact h.2
 
 /-! ## Section 2: Pure Deletion Chain, Cost Potential, and Stack Helpers -/
@@ -1643,7 +1647,7 @@ theorem deleteNormalMem_spec {U V n R p_min q_min p_max q_max w base padCard tag
 /-! ## Section 4: Non-Vacuity Witness -/
 
 /-- Canonical `ValidRegime` witness (reusing `Ops.exists_validRegime_three_le_depth`).
-Unconditionally certifies all three `realizes_*` certificates, `3 ≤ P.depth`, `Fits w U`,
+Unconditionally certifies all three `realizesBounded_*` certificates, `3 ≤ P.depth`, `Fits w U`,
 `V < 2 ^ w`, zero leaf-round dependence of `deleteFromCost` at `m₀ = 2 < P.depth`, concrete
 `embedReal 0` and `sentinelKey 0`, and `DeleteFromPre` plus `Memory.FramedTriple` (with amortized
 cost) at `m₀ = 1` returning `(0, 0)` on an empty root forest initialized via
@@ -1652,11 +1656,11 @@ cost) at `m₀ = 1` returning `(0, 0)` on an empty root forest initialized via
 `TreeMemRep` and the stated premises because coordinate routing requires `ClmulTabRep`,
 `TrinomialParamsValid`, and encoded `LevelDesc` rows not built in this module. -/
 private example :
-    Realizes .exact recordKeyPathGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact recordKeyPathGenProg WordEncoding.encode WordEncoding.encode
       RecordKeyPathPre (fun _ _ => 0) ∧
-    Realizes .exact deleteFromGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact deleteFromGenProg WordEncoding.encode WordEncoding.encode
       DeleteFromPre (fun _ _ => 0) ∧
-    Realizes .exact deleteNormalMemGenProg WordEncoding.encode WordEncoding.encode
+    RealizesBounded .exact deleteNormalMemGenProg WordEncoding.encode WordEncoding.encode
       DeleteNormalMemPre (fun _ _ => 0) ∧
     ∃ (U V n R w : ℕ) (h : ValidRegime U V n R 1 1 1 1),
       let P := canonicalSchedule h
@@ -1707,7 +1711,8 @@ private example :
     P.embedReal ⟨0, (Nat.two_pow_pos (2 * L)).trans_eq (canonicalSchedule_univ h).symm⟩
   let xs : Fin P.paddedUniv :=
     P.sentinelKey ⟨0, (Nat.two_pow_pos L).trans_eq (canonicalSchedule_cap h).symm⟩
-  refine ⟨realizes_recordKeyPathGen, realizes_deleteFromGen, realizes_deleteNormalMemGen,
+  refine ⟨realizesBounded_recordKeyPathGen, realizesBounded_deleteFromGen,
+    realizesBounded_deleteNormalMemGen,
     2 ^ (2 * L), 2, 2 ^ L, 2 ^ L, w, h, h3, hfitU, hV, ?_, ⟨s₁, ?_⟩,
     xr, xs, rfl, canonicalSchedule_univ h, fun _ _ _ _ _ s hfr hwf hrep => ?_⟩
   · dsimp only [deleteFromCost]

@@ -8,9 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.MachineClosenessConcrete
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
-import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Languages.Probabilistic.ZeroCoin
 
 /-!
@@ -164,6 +164,10 @@ theorem eval_exec_askOnceEnv_eq_dummy {NetQ NetR AdvQ AdvR : Type}
 private def readUnitPartyBit : ProbOracleComp (partySpec 1 Unit Bool) Bool :=
   (Option.getD · false) <$> ProbOracleComp.query (spec := partySpec 1 Unit Bool) (0, ())
 
+private def orRepeatExec (k : ℕ) : Game.AttackExec (Fin k) (partySpec 1 Unit Bool) Bool where
+  initEnv := false
+  execCmd _ acc := (fun b => acc || b) <$> readUnitPartyBit
+
 /-- Hybrid protocol calling party `0` of its single-session subroutine `k` times and returning
 the logical OR of the `k` answers. -/
 def orRepeatHybrid (k : ℕ) : HybridProtocol 1 Unit Bool Unit Unit Unit Bool := fun _ _ =>
@@ -179,16 +183,11 @@ theorem orRepeatHybrid_isBounded (k κ : ℕ) (C : Finset (Fin 1)) :
     (orRepeatHybrid k κ C).IsBounded k := by
   refine ⟨(OracleComp.IsCostBounded.pure () 0).mono (Nat.zero_le k), fun q _ => ?_⟩
   rcases q with p | u
-  · dsimp only [orRepeatHybrid, StateT.run]
-    have hread : OracleComp.IsQueryBounded readUnitPartyBit 1 :=
-      (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
-    have hfold : OracleComp.IsQueryBounded
-        ((List.finRange k).foldlM (fun acc _ => (fun b => acc || b) <$> readUnitPartyBit) false)
-        ((List.finRange k).length * 1) :=
-      OracleComp.IsCostBounded.foldlM
-        (fun _ _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr hread) false _
-    rw [List.length_finRange, Nat.mul_one] at hfold
-    exact (OracleComp.isCostBounded_map_iff _ _ _).mpr hfold
+  · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
+    simpa [orRepeatExec, Game.AttackExec.compileFrom] using
+      (orRepeatExec k).compileFrom_isCostBounded (cost := fun _ => 1) (fun _ => 1)
+        (List.finRange k) (fun _ _ _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr <|
+          (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)) false
   · exact (OracleComp.IsCostBounded.pure _ 0).mono (Nat.zero_le k)
 
 private def coinStepProto (coin : ProbComp Bool) : Protocol 1 Unit Bool Unit Unit := fun _ _ =>
@@ -484,22 +483,6 @@ theorem thresholdProto_dummy_indistinguishableWithin (k : ℕ) :
   · simp only [hlt, ↓reduceIte]
     exact Game.advantage_le_one _ _
 
-private theorem runWith_countStep_foldlM {k : ℕ} (step : ℕ → Bool × ℕ)
-    (oracle : (q : Fin 1 × Unit) → ℕ → PMF (partySpec 1 Unit Bool q × ℕ))
-    (horacle : ∀ c, oracle ((0 : Fin 1), ()) c = PMF.pure (some (step c).1, (step c).2))
-    (l : List (Fin k)) (acc : Bool) (c : ℕ) :
-    (ProbOracleComp.runWith oracle
-        (l.foldlM (fun a _ => (fun b => a || b) <$> readUnitPartyBit) acc) c).map Prod.fst =
-      PMF.pure
-        (l.foldl (fun (p : Bool × ℕ) _ => (p.1 || (step p.2).1, (step p.2).2)) (acc, c)).1 := by
-  induction l generalizing acc c with
-  | nil => simp
-  | cons _ js ih =>
-    rw [List.foldlM_cons, ProbOracleComp.runWith_bind, readUnitPartyBit,
-      ProbOracleComp.runWith_map, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-      horacle c, PMF.pure_map, PMF.pure_map, PMF.pure_bind, List.foldl_cons]
-    exact ih (acc || (step c).1) (step c).2
-
 private theorem eval_exec_compose_orRepeat_countStep {k : ℕ} (step : ℕ → Bool × ℕ) (κ : ℕ)
     (S : ExecAdversary 1 Unit Bool
       (Unit ⊕ RoutedNetQ 1 Unit Unit) (Unit ⊕ RoutedNetR Bool Unit)
@@ -509,16 +492,24 @@ private theorem eval_exec_compose_orRepeat_countStep {k : ℕ} (step : ℕ → B
       PMF.pure
         ((List.finRange k).foldl
           (fun (p : Bool × ℕ) _ => (p.1 || (step p.2).1, (step p.2).2)) (false, 0)).1 := by
-  have hinit : (corruptRouter ∅ (countStepProto step κ ∅)).init.eval = PMF.pure (0 : ℕ) :=
-    ProbComp.eval_pure _
-  rw [eval_exec_compose_orRepeat_eq_runWith (countStepProto step) (0 : ℕ) hinit S]
-  refine runWith_countStep_foldlM step
-    (fun q t => Machine.closeEval
+  rw [eval_exec_compose_orRepeat_eq_runWith (countStepProto step) (0 : ℕ) (ProbComp.eval_pure _) S]
+  have hrun := Game.SymbolicSound.runWith_compileFrom_eq_pure
+    (M := Game.SymMachine.ofTotal (false, 0) fun (p : Bool × ℕ) (_ : Fin k) =>
+      (p.1 || (step p.2).1, (step p.2).2))
+    (exec := orRepeatExec k)
+    (step := fun q (t : ℕ) => Machine.closeEval
       (((corruptRouter ∅ (countStepProto step κ ∅)).handle (.inl q)).run t))
-    (fun c => by
-      rw [corruptRouter_handle_inl_of_notMem _ _ (Finset.notMem_empty _)]
-      rfl)
-    (List.finRange k) false 0
+    (proj := _root_.id)
+    (fun _ _ _ _ _ hst hrel _ _ hm => by
+      cases hst
+      cases hrel
+      dsimp only [orRepeatExec, readUnitPartyBit] at hm
+      rw [ProbOracleComp.runWith_map, ProbOracleComp.runWith_map,
+        ProbOracleComp.runWith_query,
+        corruptRouter_handle_inl_of_notMem _ _ (Finset.notMem_empty _)] at hm
+      simpa [countStepProto, StateT.run, Prod.map] using hm)
+    (Game.SymMachine.evalFrom_ofTotal _ _ (List.finRange k) (false, 0)) rfl
+  exact (congrArg (PMF.map Prod.fst) hrun).trans (PMF.pure_map _ _)
 
 /-- Fold a `Bool × ℕ` accumulator over `l` where every step returns `false` and increments the
 counter: the accumulator remains `false`. -/
@@ -559,19 +550,14 @@ theorem advantage_compose_threshold_eq_one {k : ℕ} (hk : 1 ≤ k)
     Game.advantage
         (ucDummyGame (UC.compose (orRepeatHybrid k) (thresholdProto k)) ⟨∅, askOnceEnv, []⟩ κ)
         (ucGame (UC.compose (orRepeatHybrid k) falseCountProto) S ⟨∅, askOnceEnv, []⟩ κ) = 1 := by
-  have hreal :
-      ucDummyGame (UC.compose (orRepeatHybrid k) (thresholdProto k)) ⟨∅, askOnceEnv, []⟩ κ =
-        PMF.pure true := by
-    rw [ucDummyGame, ucGame, thresholdProto, eval_exec_compose_orRepeat_countStep,
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => ?_) (fun b hb => ?_)
+  · rw [ucDummyGame, ucGame, thresholdProto, eval_exec_compose_orRepeat_countStep,
       foldl_threshold_fst, List.length_finRange,
-      List.isEmpty_eq_false_iff.mpr (by simp [List.finRange, Nat.ne_of_gt hk])]
-    simp
-  have hideal :
-      ucGame (UC.compose (orRepeatHybrid k) falseCountProto) S ⟨∅, askOnceEnv, []⟩ κ =
-        PMF.pure false := by
-    rw [ucGame, falseCountProto, eval_exec_compose_orRepeat_countStep, foldl_falseCount_fst]
-  rw [hreal, hideal, Game.advantage_pure_false]
-  simp [Game.succProbability, PMF.pure_apply]
+      List.isEmpty_eq_false_iff.mpr (by simp [List.finRange, Nat.ne_of_gt hk])] at hb
+    simpa using hb
+  · simpa only [ucGame, falseCountProto, eval_exec_compose_orRepeat_countStep,
+      foldl_falseCount_fst, PMF.mem_support_pure_iff] using hb
 
 /-- **The absorbed budget must grow linearly with the hybrid's call budget.** By
 `thresholdProto_dummy_indistinguishableWithin`, `thresholdProto k` has error `0` against
