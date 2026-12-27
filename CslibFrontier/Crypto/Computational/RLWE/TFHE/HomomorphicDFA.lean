@@ -9,11 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.CMuxTree
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
+public import CslibFrontier.Crypto.Computational.RLWE.TFHE.HalfTorusLUT
 public import CslibFrontier.Init
 
-import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
@@ -51,9 +50,11 @@ deterministic finite automaton (DFA) evaluators over encrypted input streams (ba
   `Fin (2 ^ k) → Ciphertext d q`). `rgswDFAEval` supports arbitrary even or odd `q` (deriving
   `0 < q` from `hdec` in `rgswDFAEval_decode_correct`) and guards all key and modulus hypotheses on
   `L ≠ 0 → k ≠ 0 →`.
-* `lweDFATransitionLUT` partitions `[0, d)` into `numStates * A` equal half-open buckets without
-  requiring `numStates * A ∣ d`; `lweDFAEval` uses a rational half-bucket margin `hmargin`
-  (incorporating both input rounding and `q % P_tot` truncation error) and omits `Odd q`.
+* `lweDFATransitionLUT` delegates to `TFHE.halfTorusBucketLUT`
+  (`CslibFrontier/Crypto/Computational/RLWE/TFHE/HalfTorusLUT.lean`), partitioning `[0, d)` into
+  `numStates * A` equal half-open buckets without requiring `numStates * A ∣ d` or `Odd q`;
+  `lweDFAEval` uses a rational half-bucket margin `hmargin` (incorporating both input rounding and
+  `q % P_tot` truncation error).
   `lweDFAEval_phase_and_noise_le` guards all key, stream, modulus, and margin hypotheses on
   `L ≠ 0 →`; `lweDFAEval_decode_correct` derives `0 < q` from `hdec` and requires `[NeZero A]` for
   `NeZero (2 * (numStates * A))` in `ZMod.modulusSwitch` and non-collapse of `q / P_tot`.
@@ -308,42 +309,23 @@ states and alphabet size `A`: partitions `[0, d)` into `numStates * A` buckets m
 `st * A + a` to `((step st a).val * (q / (2 * (numStates * A))))`, and negates on `[d, 2 * d)`. -/
 @[expose] def lweDFATransitionLUT {numStates A : ℕ} (d q : ℕ)
     (step : Fin numStates → Fin A → Fin numStates) (x : ZMod (2 * d)) : ZMod q :=
-  if d = 0 then 0
-  else
-    let total := numStates * A
-    let P_tot := 2 * total
-    let raw := if x.val < d then x.val else x.val - d
-    let idx := raw * total / d
-    let val : ZMod q :=
-      if h : idx < total ∧ A ≠ 0 then
-        let hA : 0 < A := Nat.pos_of_ne_zero h.2
-        let st : Fin numStates := ⟨idx / A, (Nat.div_lt_iff_lt_mul hA).mpr
-          (by simpa only [total, mul_comm] using h.1)⟩
-        let a : Fin A := ⟨idx % A, Nat.mod_lt _ hA⟩
-        (((step st a).val * (q / P_tot) : ℕ) : ZMod q)
-      else 0
-    if x.val < d then val else -val
+  let total := numStates * A
+  halfTorusBucketLUT d q total (fun idx =>
+    if h : idx < total ∧ A ≠ 0 then
+      let hA : 0 < A := Nat.pos_of_ne_zero h.2
+      let st : Fin numStates := ⟨idx / A, (Nat.div_lt_iff_lt_mul hA).mpr
+        (by simpa only [total, mul_comm] using h.1)⟩
+      let a : Fin A := ⟨idx % A, Nat.mod_lt _ hA⟩
+      (((step st a).val * (q / (2 * total)) : ℕ) : ZMod q)
+    else 0) x
 
 /-- `lweDFATransitionLUT d q step` is negacyclic on `ZMod (2 * d)` for all `d` and `q`
 (including `d = 0`). -/
 theorem isNegacyclicLUT_lweDFATransitionLUT {numStates A : ℕ} (d q : ℕ)
     (step : Fin numStates → Fin A → Fin numStates) :
     IsNegacyclicLUT d q (lweDFATransitionLUT d q step) := by
-  intro x
-  rcases Nat.eq_zero_or_pos d with rfl | hd
-  · simp [lweDFATransitionLUT]
-  · have : NeZero (2 * d) := ⟨by omega⟩
-    have hx : x.val < 2 * d := ZMod.val_lt x
-    by_cases hlt : x.val < d
-    · have hv : (x + (d : ZMod (2 * d))).val = x.val + d := by
-        rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d),
-          Nat.mod_eq_of_lt (by omega : x.val + d < 2 * d)]
-      simp [lweDFATransitionLUT, hd.ne', hv, hlt, show ¬ x.val + d < d by omega]
-    · have hv : (x + (d : ZMod (2 * d))).val = x.val - d := by
-        rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d),
-          show x.val + d = (x.val - d) + 2 * d by omega, Nat.add_mod_right,
-          Nat.mod_eq_of_lt (by omega : x.val - d < 2 * d)]
-      simp [lweDFATransitionLUT, hd.ne', hv, hlt, show x.val - d < d by omega]
+  unfold lweDFATransitionLUT
+  exact isNegacyclicLUT_halfTorusBucketLUT d q (numStates * A) _
 
 /-- Evaluating `lweDFATransitionLUT d q step` at any integer `μ_ms` strictly within
 `d / (2 * numStates * A)` of the midpoint of bucket `(st, a)` returns `step st a` scaled by
@@ -355,59 +337,25 @@ theorem lweDFATransitionLUT_eq_step {numStates A d q : ℕ}
     lweDFATransitionLUT d q step (μ_ms : ZMod (2 * d)) =
       (((step st a).val * (q / (2 * (numStates * A))) : ℕ) : ZMod q) := by
   have hA : 0 < A := a.pos
-  have hN : 0 < numStates := st.pos
-  have htot : 0 < numStates * A := Nat.mul_pos hN hA
-  set total := numStates * A
-  set idx := st.val * A + a.val
-  have hidx_lt : idx < total := by
+  have hidx_lt : st.val * A + a.val < numStates * A := by
     calc st.val * A + a.val < st.val * A + A := Nat.add_lt_add_left a.isLt _
       _ = (st.val + 1) * A := by rw [Nat.succ_mul]
       _ ≤ numStates * A := Nat.mul_le_mul_right A st.isLt
-  have hrat := abs_lt.mp hwin
-  have hd_pos : 0 < d := by
-    by_contra hd0
-    have hd_z : d = 0 := Nat.eq_zero_of_not_pos hd0
-    simp only [hd_z, Nat.cast_zero, zero_div, mul_zero, sub_zero] at hrat
-    exact absurd (hrat.1.trans hrat.2) (lt_irrefl _)
-  have htot_q : (0 : ℚ) < (total : ℚ) := Nat.cast_pos.mpr htot
-  have hd_q : (0 : ℚ) < (d : ℚ) := Nat.cast_pos.mpr hd_pos
-  have hlo_q : (idx : ℚ) * (d : ℚ) < (μ_ms : ℚ) * (total : ℚ) := by
-    have h1 := mul_lt_mul_of_pos_right hrat.1 htot_q
-    field_simp at h1
-    linarith
-  have hhi_q : (μ_ms : ℚ) * (total : ℚ) < ((idx + 1 : ℕ) : ℚ) * (d : ℚ) := by
-    have h2 := mul_lt_mul_of_pos_right hrat.2 htot_q
-    field_simp at h2
-    cast_linarith [h2]
-  have hlo : idx * d < μ_ms * total := by exact_mod_cast hlo_q
-  have hhi : μ_ms * total < (idx + 1) * d := by exact_mod_cast hhi_q
-  have hμ_pos : 0 < μ_ms := by nlinarith
-  have hμ_lt : μ_ms < d := by nlinarith
-  have hval_eq : (μ_ms : ZMod (2 * d)).val = μ_ms.toNat := by
-    have hnat : (μ_ms.toNat : ZMod (2 * d)) = (μ_ms : ZMod (2 * d)) := by
-      rw [← Int.cast_natCast, Int.toNat_of_nonneg hμ_pos.le]
-    rw [← hnat, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : μ_ms.toNat < 2 * d)]
-  have hμ_lt_d : μ_ms.toNat < d := by omega
-  have hdiv_eq : μ_ms.toNat * total / d = idx := by
-    have hcast : (μ_ms.toNat : ℤ) = μ_ms := Int.toNat_of_nonneg hμ_pos.le
-    exact Nat.div_eq_of_lt_le
-      (by zify; rw [hcast]; linarith)
-      (by zify; rw [hcast]; linarith)
-  have hidx_eq : idx = a.val + A * st.val := by
-    dsimp only [idx]
-    ring
-  have hst_div : idx / A = st.val := by
+  have hidx_eq : st.val * A + a.val = a.val + A * st.val := by ring
+  have hst_div : (st.val * A + a.val) / A = st.val := by
     rw [hidx_eq, Nat.add_mul_div_left _ _ hA, Nat.div_eq_of_lt a.isLt, zero_add]
-  have ha_mod : idx % A = a.val := by
+  have ha_mod : (st.val * A + a.val) % A = a.val := by
     rw [hidx_eq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt a.isLt]
-  have hdiv_eq' : μ_ms.toNat * (numStates * A) / d = idx := hdiv_eq
-  have hcond : idx < numStates * A ∧ A ≠ 0 := ⟨hidx_lt, hA.ne'⟩
+  have hcond : st.val * A + a.val < numStates * A ∧ A ≠ 0 := ⟨hidx_lt, hA.ne'⟩
   unfold lweDFATransitionLUT
-  simp only [hd_pos.ne', ↓reduceIte, hval_eq, hμ_lt_d, hdiv_eq', dite_eq_left hcond]
+  rw [halfTorusBucketLUT_eq d q (numStates * A) _ (st.val * A + a.val) μ_ms hidx_lt
+    (by simpa only [Nat.cast_mul] using hwin)]
+  simp only [dite_eq_left hcond]
   congr 2
-  have h1 : (⟨idx / A, (Nat.div_lt_iff_lt_mul hA).mpr (by simpa [mul_comm] using hidx_lt)⟩ :
-      Fin numStates) = st := Fin.ext hst_div
-  have h2 : (⟨idx % A, Nat.mod_lt _ hA⟩ : Fin A) = a := Fin.ext ha_mod
+  have h1 : (⟨(st.val * A + a.val) / A,
+      (Nat.div_lt_iff_lt_mul hA).mpr (by simpa [mul_comm] using hidx_lt)⟩ : Fin numStates) = st :=
+    Fin.ext hst_div
+  have h2 : (⟨(st.val * A + a.val) % A, Nat.mod_lt _ hA⟩ : Fin A) = a := Fin.ext ha_mod
   exact congrArg₂ step h1 h2 ▸ rfl
 
 /-- Forward bootstrapped unbounded-length LWE DFA evaluation: starts at a trivial encryption of
@@ -429,42 +377,6 @@ one `TFHE.pbs` with `lweDFATransitionLUT` (materializing every LWE ciphertext vi
           (A : ZMod q) * ct_st.body + sym.body + ((q / (2 * P_tot) : ℕ) : ZMod q)⟩
       materializeLWECt (pbs b_g b_ks bk ksk lut ct_pair))
     ct₀
-
-private theorem lweDFA_pair_dist_le {total d q : ℕ} (hq_pos : 0 < q) (htot : 0 < total)
-    (idx : ℕ) (hidx : idx < total) (e_pair : ℤ) (B_pair : ℕ) (he : |e_pair| ≤ B_pair) :
-    let P_tot := 2 * total
-    let μ_q : ℤ := (idx : ℤ) * (q / P_tot : ℕ) + (q / (2 * P_tot) : ℕ) + e_pair
-    |(2 * d : ℚ) / q * (μ_q : ℚ) - (idx : ℚ) * (d : ℚ) / total - (d : ℚ) / (2 * total)| ≤
-      (2 * d : ℚ) / q * ((B_pair + total : ℕ) : ℚ) := by
-  intro P_tot μ_q
-  have hP_pos : (0 : ℚ) < P_tot := Nat.cast_pos.mpr (by omega)
-  have h2P_pos : (0 : ℚ) < 2 * P_tot := by positivity
-  have hq_q : (0 : ℚ) < q := Nat.cast_pos.mpr hq_pos
-  have hdiv (m : ℕ) (hm : (0 : ℚ) < m) :
-      ((q / m : ℕ) : ℚ) = (q : ℚ) / m - ((q % m : ℕ) : ℚ) / m := by
-    field_simp
-    cast_linarith [Nat.div_add_mod q m]
-  set err_div : ℚ :=
-    (idx : ℚ) * ((q % P_tot : ℕ) : ℚ) / P_tot + ((q % (2 * P_tot) : ℕ) : ℚ) / (2 * P_tot)
-  have hdiff : (2 * d : ℚ) / q * (μ_q : ℚ) - (idx : ℚ) * (d : ℚ) / total -
-      (d : ℚ) / (2 * total) = (2 * d : ℚ) / q * ((e_pair : ℚ) - err_div) := by
-    have hP_val : (P_tot : ℚ) = 2 * (total : ℚ) := by simp [P_tot]
-    simp only [μ_q, err_div, Int.cast_add, Int.cast_mul, Int.cast_natCast,
-      hdiv P_tot hP_pos, hdiv (2 * P_tot) (by positivity), Nat.cast_mul, Nat.cast_ofNat, hP_val]
-    field_simp
-    ring
-  have herr_le : err_div ≤ (total : ℚ) := by
-    have ht1 : (idx : ℚ) * ((q % P_tot : ℕ) : ℚ) / P_tot ≤ (idx : ℚ) := (div_le_iff₀ hP_pos).mpr <|
-      mul_le_mul_of_nonneg_left (Nat.cast_le.mpr (Nat.mod_lt q (by omega)).le)
-        (Nat.cast_nonneg idx)
-    have ht2 : ((q % (2 * P_tot) : ℕ) : ℚ) / (2 * P_tot) ≤ 1 := (div_le_one h2P_pos).mpr
-      (by exact_mod_cast (Nat.mod_lt q (by omega : 0 < 2 * P_tot)).le)
-    cast_linarith [ht1, ht2, hidx]
-  rw [hdiff, abs_mul, abs_of_nonneg (by positivity)]
-  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
-  have he_q : |(e_pair : ℚ)| ≤ (B_pair : ℚ) := by exact_mod_cast he
-  rw [Nat.cast_add]
-  exact (abs_sub _ _).trans (by rw [abs_of_nonneg (by positivity : 0 ≤ err_div)]; linarith)
 
 private theorem lweDFA_step_phase_and_noise_le {numStates A d q ℓ_br ℓ_ks n : ℕ} [NeZero d]
     (b_g b_ks B_rgsw B_lweks B_sym : ℕ) (hq_pos : 0 < q)
@@ -520,7 +432,7 @@ private theorem lweDFA_step_phase_and_noise_le {numStates A d q ℓ_br ℓ_ks n 
     exact (abs_add_le _ _).trans <| add_le_add
       (by simpa only [abs_mul, abs_of_nonneg (Int.natCast_nonneg A)] using
         mul_le_mul_of_nonneg_left hbd_st (Int.natCast_nonneg A)) hbd_sym
-  have hdist := lweDFA_pair_dist_le (d := d) hq_pos (Nat.mul_pos st.pos a.pos)
+  have hdist := halfTorusBucket_dist_le (total := numStates * A) (d := d) (q := q)
     idx (by dsimp only [idx]; nlinarith [st.isLt, a.isLt]) e_pair (A * B_pbs + B_sym) he_pair_bd
   have hwin : |(μ_ms : ℚ) - (idx : ℚ) * (d : ℚ) / (numStates * A : ℕ) -
       (d : ℚ) / (2 * (numStates * A : ℕ))| < (d : ℚ) / (2 * (numStates * A : ℕ)) := by
