@@ -27,8 +27,8 @@ comes after the observations in its label.
 in any linearly ordered commutative group, for example the real numbers.
 
 The proof shortens every gap between consecutive times of a given strategy to at most `M`, as in
-`Conditional.Horizon`. That module has the result for the definition in which an observation can be
-used at the same time.
+`ConditionalUncertainty.Reduction`. `Conditional.Horizon` has the result for the definition in
+which an observation can be used at the same time.
 
 ## Relation to the source
 

@@ -48,7 +48,9 @@ observation is known when the link ends at the latest. If it says that the link 
 end is seen at the same time.
 
 For the horizon, every gap between consecutive times of a run that is longer than `M` is shortened
-to `M`, as in `Conditional.Horizon`. No link takes longer than `M`, so the durations stay the same.
+to `M`. A constraint that asks for a delay asks for at most `M`, so it still holds, and no distance
+gets longer. No link takes longer than `M`, so the durations stay the same. `Conditional.Horizon` is
+the case without links.
 
 ## Relation to the source
 
