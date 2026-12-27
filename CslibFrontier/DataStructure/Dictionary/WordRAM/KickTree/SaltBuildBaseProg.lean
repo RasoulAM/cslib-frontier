@@ -1118,71 +1118,127 @@ theorem sPrefActivePageCount_congr_outside_aux27 {c U V w k n_max base : ℕ} {m
 
 /-! ### 4. Closed non-vacuity and concrete execution witness -/
 
-private def witM : ℕ := bMinKick 1
-private def witNMax : ℕ := kickThreshold 1
-private def witW : ℕ := 2 * witM + 100
+private theorem kickThreshold_eq_pow (c : ℕ) : kickThreshold c = 2 ^ bMinKick c := rfl
 
-private theorem wit_hth : kickThreshold 1 ≤ witNMax := le_rfl
-private theorem wit_n_eq : kickThreshold 1 = witNMax := rfl
-private theorem wit_w_eq : 2 * bMinKick 1 + 100 = witW :=
-  (congrArg (2 * · + 100) (rfl : bMinKick 1 = witM)).trans (rfl : 2 * witM + 100 = witW)
-
-private theorem wit_hn_lt : witNMax < 2 ^ witW :=
-  Nat.pow_lt_pow_right Nat.one_lt_two (by
-    have := le_bMinKick 1
-    change witM < 2 * witM + 100
-    omega)
-
-private theorem witness_total_fits :
-    Fits witW (totalSpace (largeParams 1 witNMax witNMax witW 1 witNMax)) := by
-  have hm26 : 26224640 ≤ witM := le_bMinKick 1
-  have hw_def : witW = 2 * witM + 100 := rfl
-  have hn_eq : witNMax = 2 ^ witM := rfl
-  have hkt := totalSpace_largeParams_le_kickTreeWords (c := 1) (U := witNMax) (V := witNMax)
-    (w := witW) (k := 1) (n_max := witNMax) (by omega) le_rfl
-  have hopt : Dynamic.optBits witNMax witNMax witNMax ≤ witNMax * witM := by
+private theorem witness_bounds {m n w : ℕ} (hm26 : 26224640 ≤ m)
+    (hn_eq : n = 2 ^ m) (hw_eq : w = 2 * m + 100) (hth : kickThreshold 1 ≤ n) :
+    n < 2 ^ w ∧
+      Fits w (totalSpace (largeParams 1 n n w 1 n)) ∧
+      Fits w (0 + totalSpace (largeParams 1 n n w 1 n)) := by
+  have hn_lt : n < 2 ^ w := by
+    rw [hn_eq, hw_eq]
+    exact Nat.pow_lt_pow_right Nat.one_lt_two (by omega)
+  have hkt := totalSpace_largeParams_le_kickTreeWords (c := 1) (U := n) (V := n)
+    (w := w) (k := 1) (n_max := n) (by omega) hth
+  have hopt : Dynamic.optBits n n n ≤ n * m := by
     unfold Dynamic.optBits
     rw [Nat.choose_self, show Nat.clog 2 1 = 0 from by decide, Nat.zero_add]
     exact Nat.mul_le_mul_left _ (Nat.clog_le_of_le_pow hn_eq.le)
-  have hil : max (Nat.iterLog 2 witNMax) 1 ≤ witW := by
-    have hlog : Nat.iterLog 2 witNMax ≤ witM := by
-      change Nat.log 2 (Nat.log 2 (2 ^ witM)) ≤ witM
-      rw [Nat.log_pow Nat.one_lt_two]
-      exact Nat.log_le_self 2 witM
+  have hil : max (Nat.iterLog 2 n) 1 ≤ w := by
+    have hlog : Nat.iterLog 2 n ≤ m := by
+      change Nat.log 2 (Nat.log 2 n) ≤ m
+      rw [hn_eq, Nat.log_pow Nat.one_lt_two]
+      exact Nat.log_le_self 2 m
     exact max_le (by omega) (by omega)
-  have hnum : Dynamic.optBits witNMax witNMax witNMax +
-      (metaMult + 8 + numAuxRegions) * witNMax * max (Nat.iterLog 2 witNMax) 1 + witW - 1 <
-      witW * (65577 * witNMax + 1) := by
-    have h1 : Dynamic.optBits witNMax witNMax witNMax ≤ witNMax * witW :=
-      hopt.trans (Nat.mul_le_mul_left _ (by omega))
-    have h2 : (metaMult + 8 + numAuxRegions) * witNMax * max (Nat.iterLog 2 witNMax) 1 ≤
-        65576 * witNMax * witW :=
+  have hnum : Dynamic.optBits n n n +
+      (metaMult + 8 + numAuxRegions) * n * max (Nat.iterLog 2 n) 1 + w - 1 <
+      w * (65577 * n + 1) := by
+    have h1 : Dynamic.optBits n n n ≤ n * w := hopt.trans (Nat.mul_le_mul_left _ (by omega))
+    have h2 : (metaMult + 8 + numAuxRegions) * n * max (Nat.iterLog 2 n) 1 ≤ 65576 * n * w :=
       Nat.mul_le_mul le_rfl hil
-    rw [Nat.mul_add, mul_one, Nat.mul_comm witW (65577 * witNMax), show 65577 * witNMax * witW =
-      witNMax * witW + 65576 * witNMax * witW by
+    rw [Nat.mul_add, mul_one, Nat.mul_comm w (65577 * n), show 65577 * n * w =
+      n * w + 65576 * n * w by
         rw [show (65577 : ℕ) = 1 + 65576 from rfl, Nat.add_mul, Nat.one_mul, Nat.add_mul]]
     omega
-  have hsc : spaceConst 1 ≤ witNMax := by
+  have hsc : spaceConst 1 ≤ n := by
     have hsc_le : spaceConst 1 ≤ 30000 := by
       unfold spaceConst headerWords numHashSeeds numAuxRegions SuccinctWhp.cEff
       decide
     exact hsc_le.trans (hn_eq ▸ (by decide : 30000 ≤ 2 ^ 15).trans
       (Nat.pow_le_pow_right two_pos (by omega)))
-  have hdiv : (Dynamic.optBits witNMax witNMax witNMax +
-      (metaMult + 8 + numAuxRegions) * witNMax * max (Nat.iterLog 2 witNMax) 1 + witW - 1) /
-      witW ≤ 65577 * witNMax := Nat.lt_succ_iff.mp (Nat.div_lt_of_lt_mul hnum)
-  have hle : totalSpace (largeParams 1 witNMax witNMax witW 1 witNMax) ≤ 65578 * witNMax := by
+  have hdiv := Nat.lt_succ_iff.mp (Nat.div_lt_of_lt_mul hnum)
+  have hle : totalSpace (largeParams 1 n n w 1 n) ≤ 65578 * n := by
     unfold kickTreeWords at hkt
     rw [show (1 + 1 : ℕ) = 2 from rfl] at hkt
-    omega
-  have hlt : 65578 * witNMax < 2 ^ (witM + 17) := by
-    rw [hn_eq, Nat.add_comm witM 17, Nat.pow_add]
+    exact hkt.trans ((Nat.add_le_add hdiv hsc).trans_eq (by
+      rw [show (65578 : ℕ) = 65577 + 1 from rfl, Nat.add_mul, Nat.one_mul]))
+  have hlt : 65578 * n < 2 ^ (m + 17) := by
+    rw [hn_eq, Nat.add_comm m 17, Nat.pow_add]
     exact Nat.mul_lt_mul_of_pos_right (by decide) (Nat.two_pow_pos _)
-  exact hle.trans_lt (hlt.trans_le (Nat.pow_le_pow_right two_pos (by omega)))
+  have hfit : Fits w (totalSpace (largeParams 1 n n w 1 n)) :=
+    hle.trans_lt (hlt.trans_le (Nat.pow_le_pow_right two_pos (by omega)))
+  exact ⟨hn_lt, hfit, Eq.mpr (congrArg (Fits w) (Nat.zero_add _)) hfit⟩
 
-private theorem wit_hfit0 :
-    Fits witW (0 + totalSpace (largeParams 1 witNMax witNMax witW 1 witNMax)) :=
-  Eq.mpr (congrArg (Fits witW) (Nat.zero_add _)) witness_total_fits
+private theorem exists_init_witness_of_params {m n w : ℕ}
+    (hm26 : 26224640 ≤ m) (hn_eq : n = 2 ^ m) (hw_eq : w = 2 * m + 100)
+    (hth : kickThreshold 1 ≤ n) (m₀ : ℕ → ℕ)
+    (hm₀_wf : ∀ a, m₀ a < 2 ^ w)
+    (hm₀_z : ∀ a < offAuxRegion 1 w n 32, m₀ a = 0) :
+    let pcx := mkSlotPayloadCtx 1 n n w 1 n 0
+    ∃ t₂ : Memory.State,
+      Memory.WellFormed w t₂ ∧
+      t₂.frontier = totalSpace (largeParams 1 n n w 1 n) ∧
+      FRTablesRep pcx.frp t₂.mem ∧ LevelTabsRep pcx.ltp 1 t₂.mem ∧
+      VarBitArrayRep pcx.coVBA (fun _ => MiniArray.init 0) t₂.mem ∧
+      VarBitArrayRep pcx.offVBA (fun _ => MiniArray.init 0) t₂.mem ∧
+      VarBitArrayRep (sPrefVBAParams pcx) (fun _ => MiniArray.init 0) t₂.mem ∧
+      SeedPrefixRep 0 1 n w n 32
+        (extractSeedPrefix 0 1 n w n 32 (fun _ => 0)) t₂.mem ∧
+      ∀ x < totalSpace (largeParams 1 n n w 1 n),
+        x < offAuxRegion 1 w n 0 ∨ offAuxRegion 1 w n 4 ≤ x → t₂.mem x = m₀ x := by
+  obtain ⟨hn_lt, hfit, hfit0⟩ := witness_bounds hm26 hn_eq hw_eq hth
+  set pcx := mkSlotPayloadCtx 1 n n w 1 n 0
+  have hpre := slotPayloadPre_mkSlotPayloadCtx (s := ⟨m₀, totalSpace (largeParams 1 n n w 1 n)⟩)
+    hth hn_lt hn_lt.le hn_lt.le hfit0 (Nat.zero_add _).le
+  have hsp_env := sPrefVBAEnv_mkSlotPayloadCtx (k := 1) hth hn_lt hfit0
+  obtain ⟨_, t₁, _, _, _, hmod₁, hfr₁, hwf₁, hrep₁⟩ := (framedTriple_initFRTablesGen pcx.frp
+    ⟨m₀, totalSpace (largeParams 1 n n w 1 n)⟩ ⟨hfit, hm₀_wf⟩ hpre.frpValid).exists_eq
+  obtain ⟨_, _, hltp_pre⟩ := vbaPre_of_pre hpre
+    (Nat.mul_pos (Nat.two_pow_pos _) (cubbiesPerFac_bounds hth).bot_lt)
+  have hdisj₁ : Disjoint pcx.ltp.region pcx.ltp.frp.allRegion :=
+    Set.disjoint_left.mpr fun a ha hfrp => by
+      have hl := ltp_region_bounds_mkSlotPayloadCtx hth hn_lt hfit0 ha
+      rcases frp_allRegion_bounds_mkSlotPayloadCtx hth hn_lt hfrp with hlo | hhi <;> omega
+  obtain ⟨_, t₂, _, _, _, hmod₂, hlvl₂, hfr₂, hwf₂, hrep₂⟩ :=
+    (framedTriple_initLevelTabsGen (k := 1) ⟨hltp_pre.1, hfr₁ ▸ hltp_pre.2.1, hfr₁ ▸ hltp_pre.2.2⟩
+      hrep₁ hwf₁ hdisj₁).exists_eq
+  have h32 := offAuxRegion_32_le_totalSpace 1 n n w 1 n
+  have hm {a b} (h : a ≤ b) := offAuxRegion_mono (c := 1) (w := w) (n_max := n) h
+  have h0_32 := hm (by decide : 0 ≤ 32)
+  have hclr : ∀ x < totalSpace (largeParams 1 n n w 1 n),
+      x < offAuxRegion 1 w n 0 ∨ offAuxRegion 1 w n 4 ≤ x → t₂.mem x = m₀ x := fun x hx h => by
+    have ⟨h01, h12⟩ := And.intro (hm (by decide : 0 ≤ 1)) (hm (by decide : 1 ≤ 2))
+    have h24 := hm (by decide : 2 ≤ 4)
+    refine (hmod₂.2 x (hfr₁.symm ▸ hx) fun hltp => ?_).trans (hmod₁.2 x hx fun hfrp => ?_)
+    · have := ltp_region_bounds_mkSlotPayloadCtx hth hn_lt hfit0 hltp
+      omega
+    · rcases frp_allRegion_bounds_mkSlotPayloadCtx hth hn_lt hfrp with hlo | hhi <;> omega
+  have hz {x} (hx : x < offAuxRegion 1 w n 32)
+      (h : x < offAuxRegion 1 w n 0 ∨ offAuxRegion 1 w n 4 ≤ x) : t₂.mem x = 0 :=
+    (hclr x (hx.trans_le h32) h).trans (hm₀_z x hx)
+  have hvba0 (vp : VBAParams) (henv : VBAEnv vp.frp.w vp) (h16 : vp.frp.base = 0) {r : ℕ}
+      (hr : 4 ≤ r ∧ r + 3 ≤ 32) (hoff : vp.offAux = offAuxRegion 1 w n r)
+      (hreg : vp.regWords = auxRegionWords w n) :
+      VarBitArrayRep vp (fun _ => MiniArray.init 0) t₂.mem := by
+    have hinst := henv.instIdx_lt
+    have hlo := (hm hr.1).trans_eq hoff.symm
+    have hhi : vp.offAux + 3 * vp.regWords ≤ offAuxRegion 1 w n 32 :=
+      hoff ▸ hreg ▸ offAuxRegion_add ▸ hm hr.2
+    have h64 : 64 ≤ offAuxRegion 1 w n 0 := by wram_omega
+    exact vbaRep_of_zero henv
+      ⟨hz (by omega) (Or.inl (by omega)), hz (by omega) (Or.inl (by omega))⟩
+      fun a ⟨ha1, ha2⟩ => hz (by omega) (Or.inr (by omega))
+  have hreg_off (r : ℕ) : pcx.rc.offReg r = offAuxRegion 1 w n r :=
+    (offAuxRegion_add (c := 1) (w := w) (n_max := n) (r := 0) (k := r)).trans
+      (congrArg (offAuxRegion 1 w n) (Nat.zero_add r))
+  have hs0 := first32Seeds_le_offAux0 1 w n
+  refine ⟨t₂, hwf₂, hfr₂.trans hfr₁, hrep₂, hlvl₂,
+    hvba0 pcx.coVBA hpre.env.coEnv rfl (by decide) (hreg_off 14) rfl,
+    hvba0 pcx.offVBA hpre.env.offEnv rfl (by decide) (hreg_off 17) rfl,
+    hvba0 (sPrefVBAParams pcx) hsp_env rfl (by decide) (hreg_off 20) rfl,
+    SeedPrefixRep.congr_mem hpre.env.rcEnv.w_pos
+      (fun _ => BitPackedDoubleTabulation.seedRep_extractSeed (Nat.two_pow_pos _))
+      fun a _ ha2 => hz (by omega) (Or.inl (by omega)), hclr⟩
 
 /-- Given any word-bounded initial memory `m₀` vanishing below `offAuxRegion 1 w n_max 32`,
 constructs an initialized large-regime arena witness at `c = 1`, `U = V = n_max = kickThreshold 1`,
@@ -1204,66 +1260,70 @@ theorem SaltBuildEnv.exists_init_witness (m₀ : ℕ → ℕ)
       SeedPrefixRep 0 1 n_max w n_max 32
         (extractSeedPrefix 0 1 n_max w n_max 32 (fun _ => 0)) t₂.mem ∧
       ∀ x < totalSpace (largeParams 1 n_max n_max w 1 n_max),
-        x < offAuxRegion 1 w n_max 0 ∨ offAuxRegion 1 w n_max 4 ≤ x → t₂.mem x = m₀ x := by
-  rw [wit_w_eq] at hm₀_wf hm₀_z ⊢
-  rw [wit_n_eq] at hm₀_z ⊢
-  dsimp only
-  set pcx := mkSlotPayloadCtx 1 witNMax witNMax witW 1 witNMax 0
-  have hpre := slotPayloadPre_mkSlotPayloadCtx (c := 1) (U := witNMax) (V := witNMax) (k := 1)
-    (base := 0) (s := ⟨m₀, totalSpace (largeParams 1 witNMax witNMax witW 1 witNMax)⟩)
-    wit_hth wit_hn_lt wit_hn_lt.le wit_hn_lt.le wit_hfit0 (Nat.zero_add _).le
-  have hsp_env := sPrefVBAEnv_mkSlotPayloadCtx (c := 1) (U := witNMax) (V := witNMax) (k := 1)
-    (base := 0) wit_hth wit_hn_lt wit_hfit0
-  obtain ⟨_, t₁, _, _, _, hmod₁, hfr₁, hwf₁, hrep₁⟩ := (framedTriple_initFRTablesGen pcx.frp
-    ⟨m₀, totalSpace (largeParams 1 witNMax witNMax witW 1 witNMax)⟩
-    ⟨witness_total_fits, hm₀_wf⟩ hpre.frpValid).exists_eq
-  obtain ⟨_, _, hltp_pre⟩ := vbaPre_of_pre hpre
-    (Nat.mul_pos (Nat.two_pow_pos _) (cubbiesPerFac_bounds wit_hth).bot_lt)
-  have hdisj₁ : Disjoint pcx.ltp.region pcx.ltp.frp.allRegion :=
-    Set.disjoint_left.mpr fun a ha hfrp => by
-      have hl := ltp_region_bounds_mkSlotPayloadCtx wit_hth wit_hn_lt wit_hfit0 ha
-      rcases frp_allRegion_bounds_mkSlotPayloadCtx wit_hth wit_hn_lt hfrp with hlo | hhi <;> omega
-  obtain ⟨_, t₂, _, _, _, hmod₂, hlvl₂, hfr₂, hwf₂, hrep₂⟩ :=
-    (framedTriple_initLevelTabsGen (k := 1) ⟨hltp_pre.1, hfr₁ ▸ hltp_pre.2.1, hfr₁ ▸ hltp_pre.2.2⟩
-      hrep₁ hwf₁ hdisj₁).exists_eq
-  have h32 := offAuxRegion_32_le_totalSpace 1 witNMax witNMax witW 1 witNMax
-  have hm {a b} (h : a ≤ b) := offAuxRegion_mono (c := 1) (w := witW) (n_max := witNMax) h
-  have h0_32 := hm (by decide : 0 ≤ 32)
-  have hclr : ∀ x < totalSpace (largeParams 1 witNMax witNMax witW 1 witNMax),
-      x < offAuxRegion 1 witW witNMax 0 ∨ offAuxRegion 1 witW witNMax 4 ≤ x → t₂.mem x = m₀ x :=
-    fun x hx h => by
-      have ⟨h01, h12⟩ := And.intro (hm (by decide : 0 ≤ 1)) (hm (by decide : 1 ≤ 2))
-      have h24 := hm (by decide : 2 ≤ 4)
-      refine (hmod₂.2 x (hfr₁.symm ▸ hx) fun hltp => ?_).trans (hmod₁.2 x hx fun hfrp => ?_)
-      · have := ltp_region_bounds_mkSlotPayloadCtx wit_hth wit_hn_lt wit_hfit0 hltp
-        omega
-      · rcases frp_allRegion_bounds_mkSlotPayloadCtx wit_hth wit_hn_lt hfrp with hlo | hhi <;> omega
-  have hz {x} (hx : x < offAuxRegion 1 witW witNMax 32)
-      (h : x < offAuxRegion 1 witW witNMax 0 ∨ offAuxRegion 1 witW witNMax 4 ≤ x) : t₂.mem x = 0 :=
-    (hclr x (hx.trans_le h32) h).trans (hm₀_z x hx)
-  have hvba0 (vp : VBAParams) (henv : VBAEnv vp.frp.w vp) (h16 : vp.frp.base = 0) {r : ℕ}
-      (hr : 4 ≤ r ∧ r + 3 ≤ 32) (hoff : vp.offAux = offAuxRegion 1 witW witNMax r)
-      (hreg : vp.regWords = auxRegionWords witW witNMax) :
-      VarBitArrayRep vp (fun _ => MiniArray.init 0) t₂.mem := by
-    have hinst := henv.instIdx_lt
-    have hlo := (hm hr.1).trans_eq hoff.symm
-    have hhi : vp.offAux + 3 * vp.regWords ≤ offAuxRegion 1 witW witNMax 32 :=
-      hoff ▸ hreg ▸ offAuxRegion_add ▸ hm hr.2
-    have h64 : 64 ≤ offAuxRegion 1 witW witNMax 0 := by wram_omega
-    exact vbaRep_of_zero henv
-      ⟨hz (by omega) (Or.inl (by omega)), hz (by omega) (Or.inl (by omega))⟩
-      fun a ⟨ha1, ha2⟩ => hz (by omega) (Or.inr (by omega))
-  have hreg_off (r : ℕ) : pcx.rc.offReg r = offAuxRegion 1 witW witNMax r :=
-    (offAuxRegion_add (c := 1) (w := witW) (n_max := witNMax) (r := 0) (k := r)).trans
-      (by rw [Nat.zero_add])
-  have hs0 := first32Seeds_le_offAux0 1 witW witNMax
-  refine ⟨t₂, hwf₂, hfr₂.trans hfr₁, hrep₂, hlvl₂,
-    hvba0 pcx.coVBA hpre.env.coEnv rfl (by decide) (hreg_off 14) rfl,
-    hvba0 pcx.offVBA hpre.env.offEnv rfl (by decide) (hreg_off 17) rfl,
-    hvba0 (sPrefVBAParams pcx) hsp_env rfl (by decide) (hreg_off 20) rfl,
-    SeedPrefixRep.congr_mem hpre.env.rcEnv.w_pos
-      (fun _ => BitPackedDoubleTabulation.seedRep_extractSeed (Nat.two_pow_pos _))
-      fun a _ ha2 => hz (by omega) (Or.inl (by omega)), hclr⟩
+        x < offAuxRegion 1 w n_max 0 ∨ offAuxRegion 1 w n_max 4 ≤ x → t₂.mem x = m₀ x :=
+  exists_init_witness_of_params (le_bMinKick 1) (kickThreshold_eq_pow 1) rfl le_rfl m₀ hm₀_wf hm₀_z
+
+private theorem salt_build_example_aux {m n w : ℕ}
+    (hm26 : 26224640 ≤ m) (hn_eq : n = 2 ^ m) (hw_eq : w = 2 * m + 100)
+    (hth : kickThreshold 1 ≤ n)
+    (hwit : let pcx := mkSlotPayloadCtx 1 n n w 1 n 0
+      ∃ t₂ : Memory.State,
+        Memory.WellFormed w t₂ ∧
+        t₂.frontier = totalSpace (largeParams 1 n n w 1 n) ∧
+        FRTablesRep pcx.frp t₂.mem ∧ LevelTabsRep pcx.ltp 1 t₂.mem ∧
+        VarBitArrayRep pcx.coVBA (fun _ => MiniArray.init 0) t₂.mem ∧
+        VarBitArrayRep pcx.offVBA (fun _ => MiniArray.init 0) t₂.mem ∧
+        VarBitArrayRep (sPrefVBAParams pcx) (fun _ => MiniArray.init 0) t₂.mem ∧
+        SeedPrefixRep 0 1 n w n 32
+          (extractSeedPrefix 0 1 n w n 32 (fun _ => 0)) t₂.mem ∧
+        ∀ x < totalSpace (largeParams 1 n n w 1 n),
+          x < offAuxRegion 1 w n 0 ∨ offAuxRegion 1 w n 4 ≤ x → t₂.mem x = 0) :
+    ∃ (c U V w k n_max base : ℕ) (s s' : Memory.State),
+      let pcx := mkSlotPayloadCtx c U V w k n_max base
+      let qenv := mkQEnv c U w k n_max base
+      let θ := extractSeedPrefix base c U w n_max 32 s.mem
+      SaltBuildEnv w ⟨pcx, qenv, ⟨2, bktTableExp 2, bktTableCells 2, 0, sMaxKick c n_max⟩⟩ ∧
+      SaltedEvalEnv w qenv ∧ bktTableCells 2 ≤ z2PageCells n_max ∧
+      Memory.FramedTriple w s (evalSaltedAtProg ⟨qenv, 0, 0, 0⟩) (singleEvalCost c + 1) ∅
+        (fun r t => r = evalSingleSeed c U n_max 0 θ 0 0 (SuccinctWhp.bCharWhp n_max) ∧
+          t = s) ∧
+      (∀ a ∉ Aux27Footprint pcx.rc, s'.mem a = s.mem a) ∧
+      SeedPrefixRep base c U w n_max 32 θ s'.mem ∧ FRTablesRep pcx.frp s'.mem ∧
+      LevelTabsRep pcx.ltp k s'.mem ∧ VarBitArrayRep pcx.coVBA (fun _ => MiniArray.init 0) s'.mem ∧
+      VarBitArrayRep pcx.offVBA (fun _ => MiniArray.init 0) s'.mem ∧
+      VarBitArrayRep (sPrefVBAParams pcx) (fun _ => MiniArray.init 0) s'.mem := by
+  obtain ⟨hn_lt, hfit, hfit0⟩ := witness_bounds hm26 hn_eq hw_eq hth
+  obtain ⟨t₂, _, hfr_eq, hrep₂, hlvl₂, hco₂, hoff₂, hsp₂, hseeds₂, _⟩ := hwit
+  set pcx := mkSlotPayloadCtx 1 n n w 1 n 0
+  set qenv := mkQEnv 1 n w 1 n 0
+  set θ := extractSeedPrefix 0 1 n w n 32 t₂.mem
+  have hθ_eq : θ = extractSeedPrefix 0 1 n w n 32 (fun _ => 0) :=
+    funext fun i => BitPackedDoubleTabulation.extractSeed_eq_of_seedRep (hseeds₂ i)
+  have hseeds₂ := Eq.mp
+    (congrArg (fun φ => SeedPrefixRep 0 1 n w n 32 φ t₂.mem) hθ_eq.symm) hseeds₂
+  have hm2_cap : 2 ≤ z2CapKick 1 n := (bktCapKick_le_z2CapKick hth).trans' (by
+    unfold bktCapKick
+    have := sixtyFive_le_logLogFactor hth
+    omega)
+  have hsb : SaltBuildEnv w ⟨pcx, qenv, ⟨2, bktTableExp 2, bktTableCells 2, 0, sMaxKick 1 n⟩⟩ :=
+    SaltBuildEnv.mk 1 n n 1 n 0 hth hn_lt le_rfl hn_lt.le hn_lt.le hfit0
+      rfl rfl le_rfl hm2_cap rfl rfl (Nat.zero_lt_succ 31) rfl
+  have hle_seeds := (first32Seeds_le_totalSpace 1 n n w 1 n 0).trans_eq (Nat.zero_add _)
+  have hqw := quotientWitness_of_seedPrefixRep (k := 1) hth hn_lt le_rfl hn_lt.le
+    (hfit.of_le hle_seeds) hseeds₂
+  let s' : Memory.State := ⟨Function.update t₂.mem (pcx.rc.base + pcx.rc.offReg 27) 1, t₂.frontier⟩
+  have hout : ∀ a ∉ Aux27Footprint pcx.rc, s'.mem a = t₂.mem a := fun a ha =>
+    Function.update_of_ne (fun heq => ha ⟨heq.ge, by
+      rw [heq]
+      exact Nat.lt_add_of_pos_right (Nat.add_pos_right _ (by decide))⟩) 1 t₂.mem
+  have hinv := slotDecodeInvs_of_outside_aux27 (c := 1) (U := n) (V := n)
+    (k := 1) (θ := θ) hth hn_lt hfit0 (coArr := fun _ => MiniArray.init 0)
+    (offArr := fun _ => MiniArray.init 0) (spArr := fun _ => MiniArray.init 0) hout
+  exact ⟨1, n, n, w, 1, n, 0, t₂, s', hsb, hsb.saltedEvalEnv, hsb.bktTable_bounds.2,
+    evalSaltedAtProg_framedTriple (idx := ⟨0, by decide⟩) hqw hseeds₂
+      (hle_seeds.trans_eq hfr_eq.symm) (Nat.two_pow_pos _) (Nat.two_pow_pos _),
+    hout, hinv.1 hseeds₂, hinv.2.1 hrep₂, hinv.2.2.1 hlvl₂,
+    hinv.2.2.2.1 hco₂, hinv.2.2.2.2.1 hoff₂, hinv.2.2.2.2.2.1 hsp₂⟩
 
 private example :
     ∃ (c U V w k n_max base : ℕ) (s s' : Memory.State),
@@ -1279,44 +1339,9 @@ private example :
       SeedPrefixRep base c U w n_max 32 θ s'.mem ∧ FRTablesRep pcx.frp s'.mem ∧
       LevelTabsRep pcx.ltp k s'.mem ∧ VarBitArrayRep pcx.coVBA (fun _ => MiniArray.init 0) s'.mem ∧
       VarBitArrayRep pcx.offVBA (fun _ => MiniArray.init 0) s'.mem ∧
-      VarBitArrayRep (sPrefVBAParams pcx) (fun _ => MiniArray.init 0) s'.mem := by
-  have hwit := SaltBuildEnv.exists_init_witness (fun _ => 0)
-    (fun _ => Nat.two_pow_pos _) (fun _ _ => rfl)
-  rw [wit_w_eq, wit_n_eq] at hwit
-  obtain ⟨t₂, _, hfr_eq, hrep₂, hlvl₂, hco₂, hoff₂, hsp₂, hseeds₂, _⟩ := hwit
-  set pcx := mkSlotPayloadCtx 1 witNMax witNMax witW 1 witNMax 0
-  set qenv := mkQEnv 1 witNMax witW 1 witNMax 0
-  set θ := extractSeedPrefix 0 1 witNMax witW witNMax 32 t₂.mem
-  have hθ_eq : θ = extractSeedPrefix 0 1 witNMax witW witNMax 32 (fun _ => 0) :=
-    funext fun i => BitPackedDoubleTabulation.extractSeed_eq_of_seedRep (hseeds₂ i)
-  have hseeds₂ := Eq.mp
-    (congrArg (fun φ => SeedPrefixRep 0 1 witNMax witW witNMax 32 φ t₂.mem) hθ_eq.symm) hseeds₂
-  have hm2_cap : 2 ≤ z2CapKick 1 witNMax := (bktCapKick_le_z2CapKick wit_hth).trans' (by
-    unfold bktCapKick
-    have := sixtyFive_le_logLogFactor wit_hth
-    omega)
-  have hsb : SaltBuildEnv witW
-      ⟨pcx, qenv, ⟨2, bktTableExp 2, bktTableCells 2, 0, sMaxKick 1 witNMax⟩⟩ :=
-    SaltBuildEnv.mk 1 witNMax witNMax 1 witNMax 0 wit_hth wit_hn_lt le_rfl wit_hn_lt.le
-      wit_hn_lt.le wit_hfit0 rfl rfl le_rfl hm2_cap rfl rfl (by decide) rfl
-  have hle_seeds :=
-    (first32Seeds_le_totalSpace 1 witNMax witNMax witW 1 witNMax 0).trans_eq (Nat.zero_add _)
-  have hqw := quotientWitness_of_seedPrefixRep (k := 1) wit_hth wit_hn_lt le_rfl wit_hn_lt.le
-    (witness_total_fits.of_le hle_seeds) hseeds₂
-  let s' : Memory.State := ⟨Function.update t₂.mem (pcx.rc.base + pcx.rc.offReg 27) 1, t₂.frontier⟩
-  have hout : ∀ a ∉ Aux27Footprint pcx.rc, s'.mem a = t₂.mem a := fun a ha =>
-    Function.update_of_ne (fun heq => ha ⟨heq.ge, by
-      rw [heq]
-      exact Nat.lt_add_of_pos_right (Nat.add_pos_right _ (by decide))⟩) 1 t₂.mem
-  have hinv := slotDecodeInvs_of_outside_aux27 (c := 1) (U := witNMax) (V := witNMax)
-    (k := 1) (θ := θ) wit_hth wit_hn_lt wit_hfit0 (coArr := fun _ => MiniArray.init 0)
-    (offArr := fun _ => MiniArray.init 0) (spArr := fun _ => MiniArray.init 0) hout
-  exact ⟨1, witNMax, witNMax, witW, 1, witNMax, 0, t₂, s', hsb, hsb.saltedEvalEnv,
-    hsb.bktTable_bounds.2,
-    evalSaltedAtProg_framedTriple (idx := ⟨0, by decide⟩) hqw hseeds₂
-      (hle_seeds.trans_eq hfr_eq.symm) (Nat.two_pow_pos _) (Nat.two_pow_pos _),
-    hout, hinv.1 hseeds₂, hinv.2.1 hrep₂, hinv.2.2.1 hlvl₂,
-    hinv.2.2.2.1 hco₂, hinv.2.2.2.2.1 hoff₂, hinv.2.2.2.2.2.1 hsp₂⟩
+      VarBitArrayRep (sPrefVBAParams pcx) (fun _ => MiniArray.init 0) s'.mem :=
+  salt_build_example_aux (le_bMinKick 1) (kickThreshold_eq_pow 1) rfl le_rfl
+    (SaltBuildEnv.exists_init_witness (fun _ => 0) (fun _ => Nat.two_pow_pos _) (fun _ _ => rfl))
 
 end Cslib.DataStructure.Dictionary.WordRAM.KickTree
 
