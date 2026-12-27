@@ -93,6 +93,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.phase_rnsBlockHybridRelin_noise_le`,
   `Cslib.Crypto.RLWE.phase_rnsBlockHybridAutomorphKeySwitch_noise_le`: exact phase identities and
   `rnsHybridKSNoiseBound (π.toBlockBasis B)` bounds.
+* `Cslib.Crypto.RLWE.rnsBlockHybridKeySwitch_eq_castHom`: equality between
+  `rnsBlockHybridKeySwitch` and `hybridKeySwitchWith` on `rnsDigitDecomp (π.toBlockBasis B)`.
 * `Cslib.Crypto.RLWE.rnsBlockHybridKeySwitch_fine`,
   `Cslib.Crypto.RLWE.rnsBlockHybridKeySwitch_single`: exact agreement with `rnsHybridKeySwitch`
   (`dnum = k`) and `hybridKeySwitchSingle` (`dnum = 1`).
@@ -451,7 +453,9 @@ theorem phase_rnsBlockHybridAutomorphKeySwitch_noise_le {k dnum d B_ksk : ℕ}
 
 /-! ### 4. Boundary Specializations and Key-Size vs. Noise Tradeoff -/
 
-private theorem rnsBlockHybridKeySwitch_eq_castHom {k dnum d : ℕ} (π : RNSBlockPartition k dnum)
+/-- Equality between `rnsBlockHybridKeySwitch` and `hybridKeySwitchWith` applied to the
+centered block-CRT digits `rnsDigitDecomp (π.toBlockBasis B)` of `ct.mask`. -/
+theorem rnsBlockHybridKeySwitch_eq_castHom {k dnum d : ℕ} (π : RNSBlockPartition k dnum)
     (B : RNSBasis k) (t P : ℕ) (ksk : KeySwitchKey d (B.Q * P) dnum) (ct : Ciphertext d B.Q) :
     rnsBlockHybridKeySwitch π B t P ksk ct =
       hybridKeySwitchWith t P (rnsDigitDecomp (π.toBlockBasis B)
