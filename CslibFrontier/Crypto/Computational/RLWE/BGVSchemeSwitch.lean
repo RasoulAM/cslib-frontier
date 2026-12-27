@@ -39,7 +39,8 @@ expansion or bootstrapping keys):
    `bgv_batchEquiv_decrypt_lweToBGVSlots`): packs `2 ^ m` LWE ciphertexts encrypting
    `(((-(q % t : ℕ) : ZMod t)⁻¹ * w_r).val * (q / t : ℕ)) + e_r` via unmodified
    `TreePack.packLWEsScaled` (`m` expansion keys, odd `q`, unit gain), multiplies the packed RLWE
-   ciphertext by `(t : ZMod q)` via `BGV.bgvScalarMul` (zero keys, zero noise blowup), cancels
+   ciphertext by `(t : ZMod q)` via `BGV.bgvScalarMul` (zero keys, zero multiplicative noise blowup
+   on `e_pack`; exact additive `q % t` wrap term), cancels
    `-(q % t)` against `(-(q % t))⁻¹` modulo `t` when `Nat.Coprime q t`, and applies
    `SlotBatching.fullLinear` with `SlotBatching.coeffToSlotMat` to recover every slot exactly via
    `SlotBatching.bgv_batchEquiv_decrypt_fullLinear`.
@@ -63,9 +64,9 @@ via `materializeLWECt`; `bgvSlotsToLWE` and `lweToBGVSlots` take precomputed BSG
 This module completes the bidirectional scheme-switching triad alongside approximate CKKS
 switching (`CslibFrontier/Crypto/Computational/RLWE/SchemeSwitch.lean`, via `InspiRING.pack`) and
 exact BFV switching (`CslibFrontier/Crypto/Computational/RLWE/BFVSchemeSwitch.lean`, via
-`TreePack.packLWEsScaled`). In `bgvSlotsToLWE_phase_and_noise_le`, all key, diagonal, and input
-hypotheses are guarded on `q ≠ 0 →` (at `q = 0`, `q / t = 0` and `q % t = 0` yield identically zero
-extracted ciphertexts); `bgv_batchEquiv_decrypt_lweToBGVSlots` and
+`TreePack.packLWEsScaled`). In `bgvSlotsToLWE_phase_and_noise_le`, all dimension, key, diagonal,
+and input hypotheses are guarded on `q ≠ 0 →` (at `q = 0`, `q / t = 0` and `q % t = 0` yield
+identically zero extracted ciphertexts); `bgv_batchEquiv_decrypt_lweToBGVSlots` and
 `bgv_batchEquiv_decrypt_bgvEvalLUT` derive `0 < q` from `hdec`. Because blind rotation shares ring
 dimension `2 ^ m ≤ t / 2` and nonzero binary secrets enforce flatness radius `≥ 1`, arbitrary
 pointwise functions on `[0, t / 2)` without local flatness are not covered; full-domain
@@ -147,11 +148,11 @@ a materialized `Vector (LWECiphertext (2 ^ m) q) (2 ^ m)`. -/
 
 /-- Phase and worst-case `ℓ_∞` noise bound for `bgvSlotsToLWE`: every extracted LWE ciphertext
 `cts[r.val]` has phase `(q / t : ℕ) * (u ((slotIndexEquiv hm).symm r)).val + e_r` modulo `q` with
-`|e_r| ≤ bgvSlotsToLWENoiseBound`. All key, diagonal, and input hypotheses are guarded on
+`|e_r| ≤ bgvSlotsToLWENoiseBound`. All dimension, key, diagonal, and input hypotheses are guarded on
 `q ≠ 0 →`. -/
 theorem bgvSlotsToLWE_phase_and_noise_le {m t q b ℓ n₁ n₂ B_ksk B_d B_v : ℕ}
     [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (hn : n₂ * n₁ = 2 ^ m / 2) (hq : q ≠ 0 → q ≤ 2 ^ (ℓ * b))
+    (hn : q ≠ 0 → n₂ * n₁ = 2 ^ m / 2) (hq : q ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Negacyclic (ZMod q) (2 ^ m))
     (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
@@ -208,8 +209,8 @@ theorem bgvSlotsToLWE_phase_and_noise_le {m t q b ℓ n₁ n₂ B_ksk B_d B_v : 
   have hwLin_cast : castPoly (q := t) (vOut + (t : ℤ) • e_ks) = target :=
     (batchEquiv hm ζ hprim).injective <| funext fun row => funext fun col => by
       rw [map_add, BGV.castPoly_smul_nat, CharP.cast_eq_zero, zero_smul, add_zero,
-        batchEquiv_fullLinear_poly hm ζ hprim hn (slotToCoeffMat hm ζ hprim) diagSame diagCross
-          (hSame_mod hq0) (hCross_mod hq0) v u (hmu hq0) row col,
+        batchEquiv_fullLinear_poly hm ζ hprim (hn hq0) (slotToCoeffMat hm ζ hprim) diagSame
+          diagCross (hSame_mod hq0) (hCross_mod hq0) v u (hmu hq0) row col,
         slotToCoeffMat_mulVec hm ζ hprim u row col]
   obtain ⟨k, hk⟩ := exists_quot_of_castPoly_eq t _ _
     (hwLin_cast.trans (BFV.castPoly_plainLift target).symm)
@@ -263,8 +264,9 @@ theorem bgvSlotsToLWE_phase_and_noise_le {m t q b ℓ n₁ n₂ B_ksk B_d B_v : 
 
 /-- Inverse `MSB-scaled LWE → BGV slots` switch: packs `2 ^ m` scalar LWE ciphertexts under
 `s.coeffs` via unmodified `TreePack.packLWEsScaled` (`m` expansion keys, odd `q`, unit gain),
-scales by `(t : ZMod q)` via `BGV.bgvScalarMul` (zero keys, zero noise blowup), and applies
-`SlotBatching.fullLinear` with precomputed BSGS diagonals `diagSame, diagCross`. -/
+scales by `(t : ZMod q)` via `BGV.bgvScalarMul` (zero keys, zero multiplicative noise blowup on
+`e_pack`; exact additive `q % t` wrap term), and applies `SlotBatching.fullLinear` with precomputed
+BSGS diagonals `diagSame, diagCross`. -/
 @[expose] def lweToBGVSlots {m q ℓ_pk ℓ n₁ n₂ : ℕ} (t b_pk b : ℕ)
     (expKeys : CoeffExpansion.ExpandKey m m q ℓ_pk)
     (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
@@ -510,7 +512,8 @@ theorem bgv_batchEquiv_decrypt_bgvEvalLUT
   have : NeZero q := ⟨hq0⟩
   let cts := bgvSlotsToLWE t b babyKeys giantKeys swapKey diagSameS2C diagCrossS2C ct
   let E_s2c := bgvSlotsToLWENoiseBound m t q b ℓ n₁ n₂ B_ksk B_d B_v
-  have hmid := bgvSlotsToLWE_phase_and_noise_le hm ζ hprim hn (fun _ => hq_lin) s babyKeys e_baby
+  have hmid := bgvSlotsToLWE_phase_and_noise_le hm ζ hprim (fun _ => hn) (fun _ => hq_lin) s
+    babyKeys e_baby
     (fun _ => hbaby) (fun _ => he_baby) giantKeys e_giant (fun _ => hgiant) (fun _ => he_giant)
     swapKey e_swap (fun _ => hswap) (fun _ => he_swap) diagSameS2C diagCrossS2C
     (fun _ => hSameS2C_mod) (fun _ => hCrossS2C_mod) (fun _ => hSameS2C_bd)
@@ -768,20 +771,18 @@ private example :
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   intro q hprim rlk0 cts0 s ksk swap baby giant expK u ct s2cS s2cC c2sS c2sC cts
   have hq0 := bgvSlotsToLWE_phase_and_noise_le (m := 1) (t := 5) (q := 0) (b := 0) (ℓ := 0)
-    (n₁ := 1) (n₂ := 1) (B_ksk := 0) (B_d := 0) (B_v := 0) (by decide) 2 hprim (by decide)
-    (fun h => absurd rfl h) 0 (fun _ => rlk0) (fun _ => Fin.elim0) (fun h => absurd rfl h)
-    (fun h => absurd rfl h) (fun _ => rlk0) (fun _ => Fin.elim0) (fun h => absurd rfl h)
-    (fun h => absurd rfl h) rlk0 Fin.elim0 (fun h => absurd rfl h) (fun h => absurd rfl h)
-    (fun _ _ => 0) (fun _ _ => 0) (fun h => absurd rfl h) (fun h => absurd rfl h)
-    (fun h => absurd rfl h) (fun h => absurd rfl h) ⟨0, 0⟩ u 0 (fun h => absurd rfl h)
-    (fun h => absurd rfl h) (fun h => absurd rfl h)
+    (n₁ := 1) (n₂ := 1) (B_ksk := 0) (B_d := 0) (B_v := 0) (by decide) 2 hprim
+    (by simp) (by simp) 0 (fun _ => rlk0) (fun _ => Fin.elim0) (by simp) (by simp)
+    (fun _ => rlk0) (fun _ => Fin.elim0) (by simp) (by simp) rlk0 Fin.elim0 (by simp) (by simp)
+    (fun _ _ => 0) (fun _ _ => 0) (by simp) (by simp) (by simp) (by simp) ⟨0, 0⟩ u 0
+    (by simp) (by simp) (by simp)
   have hodd : Odd q := ⟨2 ^ 24, by decide⟩
   have hmod3 : q % 5 = 3 := by decide
   have hcop : Nat.Coprime q 5 := by
     rw [Nat.coprime_comm, (by decide : Nat.Prime 5).coprime_iff_not_dvd, Nat.dvd_iff_mod_eq_zero]
     omega
   have hmid := bgvSlotsToLWE_phase_and_noise_le (b := 10) (ℓ := 4) (n₁ := 1) (n₂ := 1)
-    (B_ksk := 1) (B_d := 2) (B_v := 7) (by decide) 2 hprim (by decide) (fun _ => by decide)
+    (B_ksk := 1) (B_d := 2) (B_v := 7) (by decide) 2 hprim (fun _ => by decide) (fun _ => by decide)
     s baby (fun _ _ => 1) (fun _ _ h => absurd (by omega) h) (fun _ _ _ => abs_one_coeffs_le)
     giant (fun _ _ => 1) (fun _ _ h => absurd (by omega) h) (fun _ _ _ => abs_one_coeffs_le)
     swap (fun _ => 1) (fun _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => abs_one_coeffs_le)
