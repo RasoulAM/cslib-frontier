@@ -12,7 +12,7 @@ public import CslibFrontier.Languages.Probabilistic.Repeat
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -218,9 +218,8 @@ private theorem eval_singleSampleGame_real_atSlot (users : ℕ → ℕ)
       ProbComp.eval (muSampleHybridGame users realSample idealSample D n (slot + 1)) := by
   have hsub : users n - 1 - slot = users n - (slot + 1) := by omega
   simp only [singleSampleGame, muSampleHybridAtSlot, muSampleHybridGame, hsub,
-    OracleComp.replicate_snoc, pmf_norm]
-  pmf_swap with pre x
-  simp only [List.append_assoc, List.singleton_append]
+    OracleComp.replicate_snoc, List.append_assoc, List.singleton_append, rhl_inline]
+  rhl_swap left pre to_front
 
 private theorem eval_singleSampleGame_ideal_atSlot (users : ℕ → ℕ)
     (realSample idealSample : ℕ → ProbComp (List Bool)) (D : Distinguisher)
@@ -230,8 +229,8 @@ private theorem eval_singleSampleGame_ideal_atSlot (users : ℕ → ℕ)
       ProbComp.eval (muSampleHybridGame users realSample idealSample D n slot) := by
   have hsucc : users n - slot = (users n - 1 - slot) + 1 := by omega
   simp only [singleSampleGame, muSampleHybridAtSlot, muSampleHybridGame, hsucc,
-    OracleComp.replicate_succ, pmf_norm]
-  pmf_swap
+    OracleComp.replicate_succ, rhl_inline]
+  rhl_swap left pre to_front
 
 /-- Triangle-inequality hybrid sum bound for non-interactive multi-user games: the `users n`-user
 advantage is at most the sum of single-user advantages over the `users n` fixed-slot hybrid
@@ -275,24 +274,22 @@ theorem advantage_muSampleGame_eq_mul_hybrid (users : ℕ → ℕ) (sampleSlot :
       (fun k => ProbComp.eval (muSampleHybridGame users realSample idealSample D n k))
       (users n) capacity hcap
     rw [eval_muSampleHybridGame_zero, eval_muSampleHybridGame_users, Game.advantage_comm] at havg
-    rw [havg]
-    congr 1
-    rw [Game.advantage_comm]
-    congr 1
-    · simp only [singleSampleGame, muSampleToSingleUserHybrid, hpos, ↓reduceIte,
-        ProbComp.eval_bind, hlaw hpos, PMF.bind_map, Function.comp_def]
-      pmf_swap with i
+    rw [havg, Game.advantage_comm]
+    simp only [singleSampleGame, muSampleToSingleUserHybrid, hpos, ↓reduceIte, hlaw hpos,
+      rhl_inline]
+    congr 2
+    · rhl_swap right x to_front
+      congr 1 with i : 1
       by_cases hi : i.val < users n
-      · simp only [hi, ↓reduceIte, ← ProbComp.eval_bind]
-        exact (eval_singleSampleGame_real_atSlot users realSample idealSample D hi).symm
-      · simp [hi]
-    · simp only [singleSampleGame, muSampleToSingleUserHybrid, hpos, ↓reduceIte,
-        ProbComp.eval_bind, hlaw hpos, PMF.bind_map, Function.comp_def]
-      pmf_swap with i
+      · simpa only [hi, ↓reduceIte, singleSampleGame, ProbComp.eval_bind] using
+          (eval_singleSampleGame_real_atSlot users realSample idealSample D hi).symm
+      · simp only [hi, ↓reduceIte, ProbComp.eval_pure, PMF.bind_const]
+    · rhl_swap right x to_front
+      congr 1 with i : 1
       by_cases hi : i.val < users n
-      · simp only [hi, ↓reduceIte, ← ProbComp.eval_bind]
-        exact (eval_singleSampleGame_ideal_atSlot users realSample idealSample D hi).symm
-      · simp [hi]
+      · simpa only [hi, ↓reduceIte, singleSampleGame, ProbComp.eval_bind] using
+          (eval_singleSampleGame_ideal_atSlot users realSample idealSample D hi).symm
+      · simp only [hi, ↓reduceIte, ProbComp.eval_pure, PMF.bind_const]
   · have hzero : users n = 0 := Nat.eq_zero_of_not_pos hpos
     simp only [hzero, muSampleGame, singleSampleGame, muSampleToSingleUserHybrid,
       OracleComp.replicate_zero, lt_self_iff_false, ↓reduceIte, ProbComp.eval_bind,

@@ -22,6 +22,7 @@ import CslibFrontier.Probability.HashFamily.Collisions
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -446,21 +447,22 @@ theorem run_xorHashWordCollisionReduction (ℓ blockWidth width : ℕ → ℕ)
           xorHashWordValid (ℓ n) (blockWidth n) guess.second = true ∧
           xorHashWordFromTable (ℓ n) (blockWidth n) table guess.first =
             xorHashWordFromTable (ℓ n) (blockWidth n) table guess.second)) := by
-  simp only [xorHashWordCollisionReduction, xorHashCollisionReduction, ProbOracleComp.run_simulate,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_map,
-    ProbOracleComp.run_query, map_pure, bind_assoc, xorHashTaggedOracle_eq_table table oracle h]
+  simp only [xorHashWordCollisionReduction, xorHashCollisionReduction,
+    xorHashTaggedOracle_eq_table table oracle h, rhl_inline]
   refine bind_congr fun guess => ?_
   by_cases hfirst : xorHashWordValid (ℓ n) (blockWidth n) guess.first = true
   · by_cases hsecond : xorHashWordValid (ℓ n) (blockWidth n) guess.second = true
     · simp only [hfirst, hsecond, Bool.and_self, ↓reduceIte, pure_bind, run_xorHashQueries,
-        ProbOracleComp.run_pure, xorHashWordFromTable]
+        xorHashWordFromTable]
       congr 1
       rw [decide_eq_decide]
       simp only [true_and]
       exact and_congr_left' ⟨fun hne heq => hne (congrArg (decodeXorHashWord _ _) heq),
         fun hne heq => hne (eq_of_decodeXorHashWord_eq hfirst hsecond heq)⟩
-    · simp [hfirst, hsecond, run_xorHashQueries]
-  · simp [hfirst, run_xorHashQueries]
+    · simp only [hfirst, hsecond, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        run_xorHashQueries, pure_bind, ne_eq, not_true_eq_false, false_and, and_false, decide_false]
+  · simp only [hfirst, Bool.false_and, Bool.false_eq_true, ↓reduceIte, run_xorHashQueries,
+      pure_bind, ne_eq, not_true_eq_false, false_and, and_false, decide_false]
 
 private theorem run_xorHashWordMultiQueryReduction (ℓ blockWidth width Q : ℕ → ℕ)
     (A : ℕ × ℕ → ProbComp (List (List (List Bool)))) (n : ℕ)
@@ -476,10 +478,8 @@ private theorem run_xorHashWordMultiQueryReduction (ℓ blockWidth width Q : ℕ
           xorHashWordFromTable (ℓ n) (blockWidth n) table m =
             xorHashWordFromTable (ℓ n) (blockWidth n) table m')) := by
   simp only [xorHashWordMultiQueryReduction, xorHashMultiQueryReduction,
-    ProbOracleComp.run_simulate, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure,
     xorHashTaggedOracle_eq_table table oracle h, ProbOracleComp.run_mapM, run_xorHashQueries,
-    List.mapM_pure, ProbOracleComp.run_pure, bind_map_left, pure_bind]
+    List.mapM_pure, bind_map_left, rhl_inline]
   refine bind_congr fun gs => ?_
   set ms := (gs.take (Q n)).filter (xorHashWordValid (ℓ n) (blockWidth n))
   have htake : (ms.map (decodeXorHashWord (ℓ n) (blockWidth n))).take (Q n) =
@@ -541,10 +541,9 @@ theorem eval_prfRealGame_xorHashWordCollisionReduction {ℓ blockWidth width : �
     A n [] (table key) (prfOracle family (ℓ n + blockWidth n) (List.ofFn key))
     (prfOracle_xorHashTaggedWord family (List.ofFn key)
       (by simpa only [List.length_ofFn] using hlength (List.ofFn key)))
-  simp only [prfRealGame, ProbComp.eval_bind, BitString.eval_sampleList, BitString.uniformList,
-    PMF.bind_map, Function.comp_def, hreal, collisionGame, ProbComp.eval_pure,
-    Game.withSetup_pure, ProbComp.eval_uniform, table, xorHashWordFamily]
-  rw [PMF.bind_comm]
+  simp only [prfRealGame, BitString.eval_sampleList, BitString.uniformList, hreal, collisionGame,
+    Game.withSetup_pure, ProbComp.eval_uniform, table, xorHashWordFamily, rhl_inline]
+  rhl_swap left guess to_front
   rfl
 
 /-- For adversaries whose supported lists fit the cap, the real PRF game has the same
@@ -565,10 +564,9 @@ theorem eval_prfRealGame_xorHashWordMultiQueryReduction {ℓ blockWidth width Q 
     A n (table key) (prfOracle family (ℓ n + blockWidth n) (List.ofFn key))
     (prfOracle_xorHashTaggedWord family (List.ofFn key)
       (by simpa only [List.length_ofFn] using hlength (List.ofFn key)))
-  simp only [prfRealGame, ProbComp.eval_bind, BitString.eval_sampleList, BitString.uniformList,
-    PMF.bind_map, Function.comp_def, hreal, multiQueryGame, ProbComp.eval_pure,
-    Game.withSetup_pure, ProbComp.eval_uniform, table, xorHashWordFamily]
-  rw [PMF.bind_comm]
+  simp only [prfRealGame, BitString.eval_sampleList, BitString.uniformList, hreal, multiQueryGame,
+    Game.withSetup_pure, ProbComp.eval_uniform, table, xorHashWordFamily, rhl_inline]
+  rhl_swap left gs to_front
   refine Probability.PMF.bind_congr_on_support _ _ _ fun ms hms => ?_
   rw [List.take_of_length_le (hQ ms hms)]
   refine congrArg ((PMF.uniformOfFintype (BitString n)).bind ·)
@@ -677,13 +675,13 @@ private theorem eval_prfIdealGame_xorHashWordCollisionReduction_le
       (fun q => f (BitString.ofList (ℓ n + blockWidth n) q))
       (randomFunctionOracle (ℓ n + blockWidth n) f)
       (randomFunctionOracle_xorHashTaggedWord f)
-  simp only [prfIdealGame, ProbComp.eval_bind, ProbComp.eval_uniform, hrun, ProbComp.eval_pure]
-  rw [PMF.bind_comm]
+  simp only [prfIdealGame, ProbComp.eval_uniform, hrun, rhl_inline]
+  rhl_swap left guess to_front
   refine Probability.PMF.bind_apply_le_on_support _ fun guess _ => ?_
   rw [Probability.PMF.bind_pure_decide_apply_true]
   let decode := decodeXorHashWord (ℓ n) (blockWidth n)
   by_cases hd : decode guess.first = decode guess.second
-  · refine (MeasureTheory.measure_mono (t := ∅) ?_).trans (by simp)
+  · refine (MeasureTheory.measure_mono_null ?_ MeasureTheory.measure_empty).trans_le zero_le
     exact fun _ ⟨hne, h₁, h₂, _⟩ => hne (eq_of_decodeXorHashWord_eq h₁ h₂ hd)
   · refine (MeasureTheory.measure_mono ?_).trans (hU (decode guess.first) (decode guess.second) hd)
     exact fun _ ⟨_hne, _h₁, _h₂, heq⟩ => heq
@@ -702,8 +700,8 @@ theorem eval_prfIdealGame_xorHashWordMultiQueryReduction_le
       (fun q => f (BitString.ofList (ℓ n + blockWidth n) q))
       (randomFunctionOracle (ℓ n + blockWidth n) f)
       (randomFunctionOracle_xorHashTaggedWord f)
-  simp only [prfIdealGame, ProbComp.eval_bind, ProbComp.eval_uniform, hrun, ProbComp.eval_pure]
-  rw [PMF.bind_comm]
+  simp only [prfIdealGame, ProbComp.eval_uniform, hrun, rhl_inline]
+  rhl_swap left gs to_front
   refine Probability.PMF.bind_apply_le_on_support _ fun gs _ => ?_
   rw [Probability.PMF.bind_pure_decide_apply_true]
   let ms := (gs.take (Q n)).filter (xorHashWordValid (ℓ n) (blockWidth n))

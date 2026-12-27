@@ -9,11 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Computational.TwoStage
 public import CslibFrontier.Probability.HashFamily
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Semantics
 import CslibFrontier.Probability.HashFamily.UniformOffset
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Pairwise unpredictability
@@ -84,11 +84,9 @@ variable [Fintype K] [Nonempty K] [DecidableEq M] [DecidableEq Y] {H : K → M �
 private theorem prediction_le (h : IsPairwiseUnpredictable H ε) {m m' : M} (hne : m ≠ m')
     (predict : Y → Y) :
     (PMF.uniformOfFintype K).toOuterMeasure {k | H k m = predict (H k m')} ≤ ε := by
-  let A : PredictionAdversary M Y Unit :=
-    ⟨fun _ => pure (m', ()), fun _ t => pure ⟨m, predict t⟩⟩
-  simpa only [A, predictionExperiment, ProbComp.eval_uniform,
-    pmf_norm, ne_eq, hne, not_false_eq_true, true_and,
-    Probability.PMF.bind_pure_decide_apply_true] using h Unit A
+  simpa only [predictionExperiment, ProbComp.eval_uniform, rhl_inline, ne_eq, hne,
+    not_false_eq_true, true_and, Probability.PMF.bind_pure_decide_apply_true] using
+    h Unit ⟨fun _ => pure (m', ()), fun _ t => pure ⟨m, predict t⟩⟩
 
 /-- An `ε`-PUF is an `ε`-UHF ([BonehShoup2023], v0.6, p. 275). Use the revealed digest as the
 prediction for the other message. -/
@@ -114,11 +112,10 @@ theorem isPairwiseUnpredictable_add_uniform [AddGroup Y] [Fintype Y]
     (h : IsDeltaUniversalHash (PMF.uniformOfFintype K) H ε) :
     IsPairwiseUnpredictable (fun (key : K × Y) m => H key.1 m + key.2) ε := by
   intro σ A
-  simp only [predictionExperiment, ProbComp.eval_uniform, pmf_norm]
-  rw [PMF.bind_comm]
+  simp only [predictionExperiment, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left k before guess
   refine Probability.PMF.bind_apply_le_on_support _ fun ⟨m, state⟩ _ => ?_
-  rw [← Probability.PMF.uniformOfFintype_prod K Y]
-  simp only [pmf_norm, Bool.decide_and]
+  simp only [← Probability.PMF.uniformOfFintype_prod K Y, Bool.decide_and, rhl_inline]
   exact h.bind_uniform_offset_le m (fun t => ProbComp.eval (A.guess state t))
     PredictionGuess.message PredictionGuess.digest
 

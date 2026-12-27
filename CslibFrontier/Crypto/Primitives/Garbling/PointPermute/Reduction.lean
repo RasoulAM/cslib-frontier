@@ -17,7 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.CodecSimulate
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Languages.Probabilistic.QueryCount.Iterate
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -413,17 +413,15 @@ theorem eval_run_prvSimReduction {σ : Type} (B : ℕ → PrvSimAdversary ValidC
               (fun V => (B k).guess state (some (viewWord k _ V))) j).run
                 fun t => pure (T t))
         else ProbComp.eval ((B k).guess state none) := by
-  simp only [prvSimReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
+  simp only [prvSimReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample, rhl_inline]
   refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
   dsimp only
   split_ifs with hx
   · simp only [OracleCodec.adapt_bind, OracleCodec.adapt_sample,
       OracleCodec.adapt_simulate_id (labelCodec k) (fun _ => labelOfWord k)
         (fun _ => labelOfWord_labelBits),
-      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
-      ProbComp.eval_sampleDyadicIndex, PMF.bind_map, Function.comp_def]
-  · simp only [OracleCodec.adapt_sample, ProbOracleComp.run_sample]
+      ProbComp.eval_sampleDyadicIndex, rhl_inline]
+  · simp only [OracleCodec.adapt_sample, rhl_inline]
 
 /-! ### The exact bound -/
 
@@ -450,9 +448,7 @@ private theorem eval_prvSimExperiment_true {σ : Type} (B : ℕ → PrvSimAdvers
   dsimp only
   rw [hin]
   split_ifs with hx
-  · simp only [hybridGame_zero, ProbComp.eval_bind, realGame, eval_prvView family k query.fn hx,
-      PMF.bind_map]
-    rfl
+  · simp only [hybridGame_zero, realGame, eval_prvView family k query.fn hx, rhl_inline]
   · rfl
 
 /-- The simulated `prv.sim` experiment is every global hybrid from the largest number of wires
@@ -477,48 +473,8 @@ private theorem eval_prvSimExperiment_false {σ : Type} (B : ℕ → PrvSimAdver
           (BitString.ofList query.fn.val.n query.input) := by
       rw [← BitString.ofList_ofFn (bits := (toCircuit query.fn).eval _ _), eval_toCircuit,
         BitString.ofFn_ofList hx]
-    simp only [ProbComp.eval_bind, simGame, eval_simWord, hy, PMF.bind_map]
-    rfl
+    simp only [simGame, eval_simWord, hy, rhl_inline]
   · rfl
-
-/-- Against the keyed label function, the reduction plays a uniform global hybrid below
-`dyadicSize (P k)`. -/
-private theorem eval_realExperiment_prvSimReduction {σ : Type}
-    (B : ℕ → PrvSimAdversary ValidCircuit σ) (P : ℕ → ℕ) (k : ℕ) :
-    ProbComp.eval (PRF.realExperiment (PRF.label (PRF.atLevel family (k + 1)))
-        ((labelCodec k).adapt (prvSimReduction family B P k []))) =
-      (PMF.uniformOfFintype (Fin (Probability.dyadicSize (P k)))).bind fun j =>
-        prvSimHybrid family B k j := by
-  simp only [PRF.realExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
-    eval_run_prvSimReduction, prvSimHybrid]
-  pmf_swap with q
-  split_ifs with hx
-  · pmf_swap with j
-    simp [← eval_realExperiment_reduction, PRF.realExperiment]
-  · rw [PMF.bind_const, PMF.bind_const]
-
-/-- Against a uniform random function, the reduction plays the next global hybrid, when every
-valid query `B k` can choose has at most `P k` wires and `8 P k ≤ 2 ^ k`. -/
-private theorem eval_idealExperiment_prvSimReduction {σ : Type}
-    (B : ℕ → PrvSimAdversary ValidCircuit σ) (P : ℕ → ℕ) (k : ℕ)
-    (hP : ∀ query state, (query, state) ∈ (ProbComp.eval ((B k).choose ())).support →
-      query.input.length = query.fn.val.n → query.fn.val.n + query.fn.val.q ≤ P k)
-    (hk : 8 * P k ≤ 2 ^ k) :
-    ProbComp.eval (PRF.idealExperiment ((labelCodec k).adapt (prvSimReduction family B P k []))) =
-      (PMF.uniformOfFintype (Fin (Probability.dyadicSize (P k)))).bind fun j =>
-        prvSimHybrid family B k (j + 1) := by
-  simp only [PRF.idealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
-    eval_run_prvSimReduction, prvSimHybrid]
-  rw [PMF.bind_comm, PMF.bind_comm (PMF.uniformOfFintype (Fin _))]
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨query, state⟩ hmem => ?_
-  dsimp only
-  split_ifs with hx
-  · have htw := slotTweak_injective k query.fn (by
-      have := hP query state hmem hx
-      omega)
-    pmf_swap with j
-    simp [← eval_idealExperiment_reduction _ _ _ _ htw, PRF.idealExperiment]
-  · rw [PMF.bind_const, PMF.bind_const]
 
 /-- **The `prv.sim` advantage against the simulator is the reduction's label advantage, times the
 step range.** At parameter `k`, if every valid query `B k` can choose has at most `P k` wires and
@@ -541,9 +497,30 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
     fun query state hmem hx => (hP query state hmem hx).trans (Probability.lt_dyadicSize _).le
   rw [Experiment.advantage, eval_prvSimExperiment_false family B k _ hc,
     eval_prvSimExperiment_true, Game.advantage_comm,
-    Game.advantage_hybrid_average (prvSimHybrid family B k) _ _ le_rfl, PRF.advantage,
-    eval_realExperiment_prvSimReduction, eval_idealExperiment_prvSimReduction family B P k hP hk]
-  simp only [Fin.is_lt, ↓reduceIte]
+    Game.advantage_hybrid_average (prvSimHybrid family B k) _ _ le_rfl, PRF.advantage]
+  refine congrArg _ (congrArg₂ Game.advantage ?_ ?_)
+  · simp only [Fin.is_lt, ↓reduceIte, PRF.realExperiment, ProbComp.eval_bind,
+      ProbComp.eval_uniform, eval_run_prvSimReduction, prvSimHybrid]
+    rw [PMF.bind_comm, PMF.bind_comm (PMF.uniformOfFintype (BitString _))]
+    refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
+    dsimp only
+    split_ifs with hx
+    · rhl_swap right j to_front
+      simp only [← eval_realExperiment_reduction, PRF.realExperiment, ProbComp.eval_bind,
+        ProbComp.eval_uniform]
+    · rw [PMF.bind_const, PMF.bind_const]
+  · simp only [Fin.is_lt, ↓reduceIte, PRF.idealExperiment, ProbComp.eval_bind,
+      ProbComp.eval_uniform, eval_run_prvSimReduction, prvSimHybrid]
+    rw [PMF.bind_comm, PMF.bind_comm (PMF.uniformOfFintype (BitString _ → _))]
+    refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨query, state⟩ hmem => ?_
+    dsimp only
+    split_ifs with hx
+    · have htw := slotTweak_injective k query.fn
+        ((Nat.mul_le_mul_left 8 ((Nat.le_add_left _ _).trans (hP query state hmem hx))).trans hk)
+      rhl_swap right j to_front
+      simp only [← eval_idealExperiment_reduction _ _ _ _ htw, PRF.idealExperiment,
+        ProbComp.eval_bind, ProbComp.eval_uniform]
+    · rw [PMF.bind_const, PMF.bind_const]
 
 /-! ### Efficiency -/
 
@@ -841,7 +818,7 @@ private theorem runWith_prvSimReductionWord_eq {σ State : Type}
     have h1 := congrArg (·.bind fun p => F p.1 p.2)
       (uniformList_map_keyFn_permFn k f.val.n (toCircuit f).size).symm
     rw [← Cslib.Probability.PMF.uniformOfFintype_prod] at h1
-    simpa only [pmf_norm] using h1
+    simpa only [rhl_inline] using h1
   have hrepStep :
       replyStep k = fun rs => replyStepWord (k + 2) (BitString.lowBits k rs.length) rs := rfl
   simp only [BitString.eval_sampleList, ProbComp.eval_uniform, ProbOracleComp.runWith_bind,

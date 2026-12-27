@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Repeat
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Repeated attempts that succeed through an independent coin
@@ -68,9 +68,7 @@ noncomputable def mixWith {α : Type*} (ch : PMF Bool) (p q : PMF α) : PMF α :
 
 theorem bind_mixWith {α β : Type*} (ch : PMF Bool) (p q : PMF α) (f : α → PMF β) :
     (mixWith ch p q).bind f = mixWith ch (p.bind f) (q.bind f) := by
-  simp only [mixWith, PMF.bind_bind]
-  congr 1 with b : 1
-  cases b <;> rfl
+  simp only [mixWith, apply_ite (PMF.bind · f), rhl_inline]
 
 /-- Mixing in `p` with probability `ch true` stays within statistical distance `ch true` of
 `q`. -/
@@ -117,11 +115,11 @@ theorem eval_firstSuccess_replicate_succ {β : Type} (d : β) {attempt : ProbCom
     ProbComp.eval (firstSuccess d <$> OracleComp.replicate (k + 1) attempt) =
       mixWith ch μ (ProbComp.eval (firstSuccess d <$> OracleComp.replicate k attempt)) := by
   simp only [OracleComp.replicate_succ, map_bind, Functor.map_map, firstSuccess_cons,
-    hattempt, tagWith, mixWith, pmf_norm]
-  pmf_swap with b
-  cases b
+    hattempt, tagWith, mixWith, rhl_inline]
+  rhl_swap left x to_front
+  congr 1 with (_ | _) : 1
   · simp only [Bool.false_eq_true, ↓reduceIte, Option.getD_none, PMF.bind_const]
-  · simp only [↓reduceIte, Option.getD_some, PMF.map, Function.comp_def, PMF.bind_const, pmf_norm]
+  · simp only [↓reduceIte, Option.getD_some, PMF.map, PMF.bind_const, rhl_inline]
 
 namespace Game
 

@@ -14,7 +14,7 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Languages.Probabilistic.Oracle.Tabulate
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -508,15 +508,14 @@ theorem eval_run_reduction (D : View C K → ProbComp Bool)
       (PMF.uniformOfFintype (Fin n → K × Bool)).bind fun X =>
         ProbComp.eval (D (simulateWith C H tw (C.eval interpretation x) X
           (oracleTable C H tw x f X))) := by
-  simp only [reduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample, run_tableRun,
-    detRun_eq, pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform]
+  simp only [reduction, run_tableRun, detRun_eq, ProbComp.eval_uniform, rhl_inline]
 
 /-- The real experiment is the CCR game with the reduction and the keyed oracle. -/
 theorem realGame_reduction (hK : ∀ k : K, k + k = 0) (D : View C K → ProbComp Bool) :
     ProbComp.eval (PRF.realExperiment (CCR.keyed H CCR.offset CCR.offset) (reduction C H tw x D)) =
       realGame C H tw x D := by
-  simp only [PRF.realExperiment, realGame, garble, ProbComp.eval_uniform,
-    eval_run_reduction, pmf_norm]
+  simp only [PRF.realExperiment, realGame, garble, ProbComp.eval_uniform, eval_run_reduction,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
   congr 1 with R : 1
   relabel_uniform ← (fun Z => Z + fun i => bitOffset (CCR.offset R) (x i)) with Z
   exact congrArg (fun V => ProbComp.eval (D V)) (view_garbleWith C hK H tw x R Z).symm
@@ -540,10 +539,10 @@ theorem map_oracleTable (htw : Function.Injective tw) (X : Fin n → K × Bool) 
 /-- The simulated experiment is the CCR game with the reduction and a random function. -/
 theorem simGame_reduction (htw : Function.Injective tw) (D : View C K → ProbComp Bool) :
     ProbComp.eval (PRF.idealExperiment (reduction C H tw x D)) = simGame C H tw x D := by
-  simp only [PRF.idealExperiment, simGame, simulate, ProbComp.eval_uniform,
-    eval_run_reduction, pmf_norm]
-  pmf_swap with X
-  simp only [← map_oracleTable C H tw x htw X, pmf_norm]
+  simp only [PRF.idealExperiment, simGame, simulate, ProbComp.eval_uniform, eval_run_reduction,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+  rhl_swap left X to_front
+  exact congrArg _ (funext fun X => by simp only [← map_oracleTable C H tw x htw X, rhl_inline])
 
 /-- **Per-instance concrete reduction identity for half-gates garbling**: a step, not the
 `prv.sim` theorem of [ZahurRosulekEvans2015], since the circuit `C`, input `x`, hash `H` and

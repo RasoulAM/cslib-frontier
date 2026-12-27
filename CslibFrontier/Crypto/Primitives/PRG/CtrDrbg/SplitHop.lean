@@ -13,6 +13,7 @@ public import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -232,10 +233,12 @@ private theorem nextOutput_eq_eager (real : Bool) :
       (PMF.uniformOfFintype (State Block)).bind fun s₀ =>
         (PMF.pi fun _ : Block × Block => PMF.uniformOfFintype (Equiv.Perm Block)).bind fun P =>
           evalWith (sumHandler ProbComp.unifOracle (eagerOracle L P)) (game c T A real s₀) := by
-  rw [nextOutput, PMF.bind_comm]
-  refine congrArg _ (funext fun P => congrArg _ (funext fun s₀ => ?_))
+  rw [nextOutput]
+  rhl_swap left s₀ to_front
+  refine congrArg _ (funext fun s₀ => congrArg _ (funext fun P => ?_))
   simp only [game, eagerOracle, runWith_norm, chainCall, evalWith_chainProg c (fun K x => P K x)]
-  cases real <;> simp [leakDist, pmf_norm, PMF.bind_const, step]
+  cases real <;> simp only [leakDist, step, sumHandler, PMF.bind_const, ↓reduceIte,
+    Bool.false_eq_true, rhl_inline]
 
 /-- The lazy cipher, shared by the chain and the adversary. -/
 private noncomputable def lazyHandler :
@@ -256,14 +259,14 @@ private theorem lazy_map_fst (real : Bool) (s₀ : State Block) :
       simp [ProbOracleComp.runWith_readOnly (fun q P => eagerOracle L P q), pmf_norm, runWith_norm])
   · rintro (q | r | q) st hst a st' hmem
     · exact IdealCipher.answer_preserve_isPartialBijection _ st hst a st' hmem
-    · obtain rfl : st' = st := Probability.PMF.snd_eq_of_mem_support_lift hmem
-      exact hst
+    · exact (show st' = st from Probability.PMF.snd_eq_of_mem_support_lift hmem) ▸ hst
     · exact IdealCipher.answer_preserve_isPartialBijection q st hst a st' hmem
   · rintro (q | r | q) st hst
     · simpa [lazyHandler, gameHandler, eagerOracle, sumHandler] using
         IdealCipher.answer_complete (q.key, .forward q.input) st hst
-    · simp only [lazyHandler, gameHandler, eagerOracle, sumHandler, StateT.lift, pmf_norm, PMF.map]
-      exact PMF.bind_comm _ _ _
+    · simp only [lazyHandler, gameHandler, eagerOracle, sumHandler, StateT.lift, PMF.map,
+        rhl_inline]
+      rhl_swap left x to_front
     · simpa [lazyHandler, gameHandler, eagerOracle, sumHandler] using
         IdealCipher.answer_complete q st hst
 
@@ -280,10 +283,9 @@ private theorem real_map_cache (real : Bool) (s₀ : State Block) :
       ProbOracleComp.runWith (lazyHandler L) (game c T A real s₀) fun _ => [] := by
   refine ProbOracleComp.runWith_map_state (realHandler L) (lazyHandler L) (·.1.cache) ?_ _ _
   rintro (q | r | q) ⟨st, b⟩
-  · simp only [realHandler, lazyHandler, gameHandler, sumHandler, chainStep, IdealCipher.answer]
-    rw [← RandomPermutation.exactWithBad_map_fst (.forward q.input)
-      (st.cache q.key, b || (decide (q.pos = 0) && !(st.cache q.key).isEmpty))]
-    simp only [pmf_norm]
+  · simp only [realHandler, lazyHandler, gameHandler, sumHandler, chainStep, IdealCipher.answer,
+      ← RandomPermutation.exactWithBad_map_fst (.forward q.input)
+        (st.cache q.key, b || (decide (q.pos = 0) && !(st.cache q.key).isEmpty)), rhl_inline]
   · simp [realHandler, lazyHandler, gameHandler, StateT.lift, PMF.map]
   · simp [realHandler, lazyHandler, gameHandler, advStep, pmf_norm, runWith_norm]
 
@@ -392,15 +394,13 @@ private theorem map_kill_splitWorld (s₀ : State Block) :
   refine congrArg _ (funext fun ⟨r, st, b⟩ => ?_)
   cases b
   · by_cases hK : (st.cache r.last.key).isEmpty
-    · have hstep : chainStep forgetfulWithBad ⟨0, r.last.key, c.next r.last.v 0⟩ (st, false) =
-          (PMF.uniformOfFintype Block).map fun y => (y, (⟨Function.update st.cache r.last.key
-            [(c.next r.last.v 0, y)], Function.update st.claimed r.last.key true⟩, false)) := by
-        simp [chainStep, List.isEmpty_iff.mp hK, forgetfulWithBad, cachedAnswer, pmf_norm,
-          PermQuery.toCacheEntry]
-      simp only [chainCall, runWith_norm, splitHandler, gameHandler, sumHandler, StateT.lift, hstep,
-        leakDist, pmf_norm, map_kill_runWith_splitAdvStep_update, PMF.bind_const, ↓reduceIte,
-        Bool.false_eq_true]
-      exact PMF.bind_comm _ _ _
+    · simp only [chainCall, runWith_norm, splitHandler, gameHandler, sumHandler, StateT.lift,
+        chainStep, forgetfulWithBad, cachedAnswer, List.isEmpty_iff.mp hK, List.lookup_nil,
+        PermQuery.toCacheEntry, decide_true, List.isEmpty_nil, Bool.not_true, Bool.and_false,
+        Bool.or_self, freshAnswers_nil, Finset.mem_univ, not_true_eq_false, decide_false,
+        map_kill_runWith_splitAdvStep_update, ↓reduceIte, Bool.false_eq_true, rhl_inline]
+      simp only [leakDist, PMF.bind_const, rhl_inline]
+      rhl_swap left o to_front
     · rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_bind, PMF.map_bind, PMF.map_bind,
         Probability.PMF.bind_eq_pure_of_forall_mem_support (b := none),
         Probability.PMF.bind_eq_pure_of_forall_mem_support (b := none)] <;>
@@ -429,8 +429,7 @@ theorem closeTo_nextOutput_splitWorld :
     (ProbOracleComp.runWith (realHandler L) (game c T A b s₀) ChainState.init).map
       fun x => (x.1, x.2.2)
   have hN (b : Bool) : (N b).map Prod.fst = nextOutput c T L A b := by
-    simp only [N, nextOutput_eq_eager, PMF.map_bind]
-    exact congrArg _ (funext fun s₀ => by simp only [← lazy_map_fst, ← real_map_cache, pmf_norm])
+    simp only [N, nextOutput_eq_eager, ← lazy_map_fst, ← real_map_cache, rhl_inline]
   have hgood (b : Bool) (a : α) : N b (a, false) = ((splitWorld c T L A b).map kill) (some a) := by
     simp only [N, splitWorld, PMF.map_bind, PMF.bind_apply, PMF.map_apply]
     refine tsum_congr fun s₀ => congrArg _ (tsum_congr fun ⟨a', st, b'⟩ => ?_)

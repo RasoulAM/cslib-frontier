@@ -17,6 +17,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 import Mathlib.Data.List.MinMax
@@ -155,15 +156,6 @@ keys giving a collision. Choose the first maximizer, or return `none` if there i
   let score := fun p : M × M => (Finset.univ.filter fun k => H k p.1 = H k p.2).card
   (candidates.argmax score).map fun p => ⟨p.1, p.2⟩
 
-private theorem eval_collisionExperiment_pure [Fintype K] [Nonempty K] [DecidableEq M]
-    [DecidableEq Y] (H : K → M → Y) (guess : CollisionGuess M)
-    (hne : guess.first ≠ guess.second) :
-    ProbComp.eval (collisionExperiment H (pure guess)) true =
-      (PMF.uniformOfFintype K).toOuterMeasure {k | H k guess.first = H k guess.second} := by
-  simp only [collisionExperiment, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-    PMF.pure_bind, Probability.PMF.bind_pure_decide_apply_true]
-  exact congrArg _ (Set.ext fun _ => and_iff_right hne)
-
 /-- **Exercise 7.3** ([BonehShoup2023], v0.6, p. 277). Given a complete enumeration of a finite
 message space, exhaustive search produces a deterministic guess that exceeds `ε` whenever
 some distinct pair does. The search takes only the hash and the enumeration as inputs.
@@ -176,17 +168,18 @@ theorem bestCollisionGuess_wins [Fintype K] [Nonempty K] [DecidableEq M] [Decida
       ε < ProbComp.eval (collisionExperiment H (pure guess)) true := by
   let candidates := (messages.product messages).filter fun p => decide (p.1 ≠ p.2)
   let score := fun p : M × M => (Finset.univ.filter fun k => H k p.1 = H k p.2).card
-  have hmem : (m, m') ∈ candidates := by simp [candidates, complete, hne]
+  have hmem : (m, m') ∈ candidates :=
+    List.mem_filter.mpr ⟨List.mem_product.mpr ⟨complete m, complete m'⟩, decide_eq_true hne⟩
   cases hbest : candidates.argmax score with
-  | none =>
-    simp [List.argmax_eq_none.mp hbest] at hmem
+  | none => exact (List.not_mem_nil (List.argmax_eq_none.mp hbest ▸ hmem)).elim
   | some p =>
-    have hp : p ∈ candidates.argmax score := by simp [hbest]
+    have hp : p ∈ candidates.argmax score := Option.mem_def.mpr hbest
     have hne' : p.1 ≠ p.2 :=
       of_decide_eq_true (List.mem_filter.mp (List.argmax_mem hp)).2
     refine ⟨⟨p.1, p.2⟩, congrArg (Option.map fun q : M × M => CollisionGuess.mk q.1 q.2) hbest, ?_⟩
-    rw [Probability.PMF.toOuterMeasure_uniformOfFintype] at h
-    rw [eval_collisionExperiment_pure H _ hne', Probability.PMF.toOuterMeasure_uniformOfFintype]
+    simp only [collisionExperiment, ProbComp.eval_uniform, rhl_inline,
+      Probability.PMF.bind_pure_decide_apply_true, hne', ne_eq, not_false_eq_true, true_and,
+      Probability.PMF.toOuterMeasure_uniformOfFintype] at h ⊢
     exact h.trans_le (mul_le_mul' (by exact_mod_cast List.le_of_mem_argmax hmem hp) le_rfl)
 
 /-- Attack Game 7.2 (multi-query UHF, [BonehShoup2023], Version 0.6, Section 7.1.1, p. 254): the
@@ -346,16 +339,15 @@ theorem eval_multiQueryExperiment_le_collisionPairReduction [Fintype K] [Nonempt
     ProbComp.eval (multiQueryExperiment H A) true ≤ ((Q : ℝ≥0∞) ^ 2 / 2) *
       ProbComp.eval (collisionExperiment H (collisionPairReduction fallback A)) true := by
   simp only [multiQueryExperiment, collisionExperiment, collisionPairReduction,
-    ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_bind]
+    ProbComp.eval_uniform, rhl_inline]
+  rhl_swap right k before guess
   rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
   simp_rw [mul_left_comm ((Q : ℝ≥0∞) ^ 2 / 2)]
   refine Probability.PMF.tsum_mul_mono_support _ fun ms hms => ?_
-  rw [PMF.bind_comm (ProbComp.eval (sampleCollisionPair fallback ms)), PMF.bind_apply,
-    PMF.bind_apply, ← ENNReal.tsum_mul_left]
+  rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
   refine tsum_le_tsum fun k => ?_
   rw [mul_left_comm]
-  gcongr
-  exact collision_indicator_le_samplePair H k fallback ms (hA ms hms)
+  exact mul_le_mul' le_rfl (collision_indicator_le_samplePair H k fallback ms (hA ms hms))
 
 /-- The `ε`-bounded case of [BonehShoup2023], Lemma 7.1, a step toward the lemma, not the cited
 result: against an `ε`-bounded UHF (`IsUniversalHash` for the uniform key, the `ε`-UHF of

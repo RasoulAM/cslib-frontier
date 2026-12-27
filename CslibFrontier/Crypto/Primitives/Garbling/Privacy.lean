@@ -18,7 +18,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.Product
 import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -538,14 +538,12 @@ theorem eval_realExperiment_reduction (C : Circuit σ n m) (I : Interpretation �
         (fun p => F a (tw p)) (realOracle C F tw key),
       PMF.bind_const]
   let w : Wire n C.size := Wire.ofNat j hj
-  have hw : w.toNat = j := Wire.toNat_ofNat j hj
-  simp only [PRF.realExperiment, hybridGame, ProbComp.eval_bind, ProbComp.eval_uniform,
-    eval_run_reduction, hybridView_update C I F tw x j w hw]
-  pmf_hoist (PMF.uniformOfFintype (Wire n C.size → Bool))
-  congr 1 with perm : 1
-  conv_rhs =>
-    rw [← Cslib.Probability.PMF.uniformOfFintype_update (w, !activeColour C I x perm w) (γ := K)]
-  simp only [pmf_norm]
+  simp only [PRF.realExperiment, hybridGame, ProbComp.eval_uniform, eval_run_reduction,
+    hybridView_update C I F tw x j w (Wire.toNat_ofNat j hj), rhl_inline]
+  rhl_swap left perm to_front
+  rhl_swap right perm to_front
+  refine congrArg _ (funext fun perm => ?_)
+  rw [Cslib.Probability.PMF.bind_uniformOfFintype_update (w, !activeColour C I x perm w)]
 
 variable [Fintype T] [DecidableEq T]
 
@@ -557,9 +555,10 @@ theorem eval_idealExperiment_reduction (C : Circuit σ n m) (I : Interpretation 
     ProbComp.eval (PRF.idealExperiment (reduction C I F tw x D j)) =
       hybridGame C I F tw x D (j + 1) := by
   classical
-  simp only [PRF.idealExperiment, hybridGame, ProbComp.eval_bind, ProbComp.eval_uniform,
-    eval_run_reduction]
-  pmf_swap with key perm
+  simp only [PRF.idealExperiment, hybridGame, ProbComp.eval_uniform, eval_run_reduction,
+    rhl_inline]
+  rhl_swap left f after perm
+  refine congrArg _ (funext fun key => congrArg _ (funext fun perm => ?_))
   let Ω := (T → K × Bool) × (Row C.topology → K × Bool)
   let G : (Row C.topology → K × Bool) → PMF Bool := fun tab =>
     ProbComp.eval (D ⟨tab, encode (inputEncoding key perm) x, outputDecoding C perm⟩)
@@ -572,8 +571,7 @@ theorem eval_idealExperiment_reduction (C : Circuit σ n m) (I : Interpretation 
       ((PMF.uniformOfFintype (T → K × Bool)).bind fun f =>
         (PMF.uniformOfFintype (Row C.topology → K × Bool)).bind fun R => G (Tfn (f, R))) =
       ((PMF.uniformOfFintype Ω).map Tfn).bind G := by
-    rw [← Cslib.Probability.PMF.uniformOfFintype_prod]
-    simp only [pmf_norm]
+    simp only [Ω, ← Cslib.Probability.PMF.uniformOfFintype_prod, rhl_inline]
   refine (hmap Tl).trans ((congrArg (fun μ => PMF.bind μ G) ?_).trans
     ((PMF.bind_const (PMF.uniformOfFintype (T → K × Bool)) _).symm.trans (hmap Tr)).symm)
   let z : Row C.topology → K × Bool := garbleTable C I F tw key perm
