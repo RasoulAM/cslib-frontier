@@ -103,12 +103,6 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.negacyclicInvEvalRing_negacyclicEval`,
   `Cslib.Crypto.RLWE.negacyclicEval_negacyclicInvEvalRing`: two-sided inverse identities for
   `negacyclicInvEvalRing` and `negacyclicEval`.
-* `Cslib.Crypto.RLWE.negacyclicCRTEquivRing_apply`,
-  `Cslib.Crypto.RLWE.negacyclicCRTEquivRing_symm_apply`,
-  `Cslib.Crypto.RLWE.primePowerCRTEquiv_apply`,
-  `Cslib.Crypto.RLWE.primePowerCRTEquiv_symm_apply`,
-  `Cslib.Crypto.RLWE.primePowerBatchEquiv_apply`,
-  `Cslib.Crypto.RLWE.primePowerBatchEquiv_symm_apply`: simp evaluation and inverse lemmas.
 * `Cslib.Crypto.RLWE.negacyclicCRTEquivRing_mapPoly`,
   `Cslib.Crypto.RLWE.negacyclicCRTEquivRing_galoisAutomorph`: ring-homomorphism naturality and
   Galois slot permutation for `negacyclicCRTEquivRing`.
@@ -462,30 +456,63 @@ def primePowerCRTEquiv {m p k : ℕ} (hp : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ�
   unfold primePowerCRTEquiv
   exact negacyclicCRTEquivRing_symm_apply _ _ _ _ y
 
+private theorem henselLiftRoot_castHom_of_pow_eq_neg_one {m p k₁ k₂ : ℕ} (hp : Odd p)
+    (hle : k₁ ≤ k₂) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) :
+    ZMod.castHom (pow_dvd_pow p hle) (ZMod (p ^ k₁)) (henselLiftRoot p k₂ ζ₀) =
+      henselLiftRoot p k₁ ζ₀ := by
+  rcases Nat.eq_zero_or_pos k₁ with rfl | hk₁
+  · exact @Subsingleton.elim (ZMod (p ^ 0)) (by rw [pow_zero]; infer_instance) _ _
+  have hmod_factor : ∀ q ∈ p.primeFactorsList, q ≡ 1 [MOD 2 * 2 ^ m] := by
+    intro q hq
+    have hq_prime : q.Prime := Nat.prime_of_mem_primeFactorsList hq
+    have hq_dvd : q ∣ p := Nat.dvd_of_mem_primeFactorsList hq
+    have : Fact q.Prime := ⟨hq_prime⟩
+    have hq_ne2 : q ≠ 2 := fun h2 => by
+      subst h2
+      obtain ⟨t, ht⟩ := hp
+      have : 2 ∣ 2 * t + 1 := ht ▸ hq_dvd
+      omega
+    have hζq : (ZMod.castHom hq_dvd (ZMod q) ζ₀) ^ (2 ^ m) = -1 := by
+      simpa only [map_pow, map_neg, map_one] using congrArg (ZMod.castHom hq_dvd (ZMod q)) hζ₀
+    have hprim := negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one hq_ne2 hζq
+    have hne : ZMod.castHom hq_dvd (ZMod q) ζ₀ ≠ 0 := hprim.ne_zero (by positivity)
+    have hdvd : 2 * 2 ^ m ∣ q - 1 :=
+      hprim.dvd_of_pow_eq_one (q - 1) (ZMod.pow_card_sub_one_eq_one hne)
+    exact ((Nat.modEq_iff_dvd' hq_prime.one_le).mpr hdvd).symm
+  have hlist_prod : ∀ l : List ℕ, (∀ q ∈ l, q ≡ 1 [MOD 2 * 2 ^ m]) →
+      l.prod ≡ 1 [MOD 2 * 2 ^ m] := fun l hl => by
+    induction l with
+    | nil => rfl
+    | cons a l ih =>
+      simpa only [List.prod_cons, one_mul] using
+        (hl a List.mem_cons_self).mul (ih fun q hq => hl q (List.mem_cons_of_mem a hq))
+  have hp_mod : p ≡ 1 [MOD 2 * 2 ^ m] := by
+    rw [← Nat.prod_primeFactorsList hp.pos.ne']
+    exact hlist_prod _ hmod_factor
+  have hpow_mod : p ^ (k₂ - k₁) ≡ 1 [MOD 2 * 2 ^ m] := by
+    simpa only [one_pow] using hp_mod.pow (k₂ - k₁)
+  obtain ⟨t, ht⟩ := (Nat.modEq_iff_dvd' (Nat.one_le_pow _ _ hp.pos)).mp hpow_mod.symm
+  have hexp : p ^ (k₂ - k₁) = 1 + (2 * 2 ^ m) * t := by
+    have := Nat.one_le_pow (k₂ - k₁) p hp.pos
+    omega
+  have hζ₁_sq : (henselLiftRoot p k₁ ζ₀) ^ (2 * 2 ^ m) = 1 := by
+    rw [mul_comm 2 (2 ^ m), pow_mul, henselLiftRoot_pow_eq_neg_one hp hζ₀, neg_one_sq]
+  simp only [henselLiftRoot, map_pow, map_natCast]
+  rw [show k₂ - 1 = (k₁ - 1) + (k₂ - k₁) by omega, pow_add, pow_mul]
+  change (henselLiftRoot p k₁ ζ₀) ^ (p ^ (k₂ - k₁)) = henselLiftRoot p k₁ ζ₀
+  rw [hexp, pow_add, pow_one, pow_mul, hζ₁_sq, one_pow, mul_one]
+
 /-- Projective tower compatibility for `primePowerCRTEquiv`: coefficient reduction
 `ZMod (p ^ k₂) → ZMod (p ^ k₁)` commutes identically with slotwise reduction for all `k₁ ≤ k₂`. -/
-theorem primePowerCRTEquiv_mapPoly_castHom {m p k₁ k₂ : ℕ} [Fact p.Prime] (hp : Odd p)
+theorem primePowerCRTEquiv_mapPoly_castHom {m p k₁ k₂ : ℕ} (hp : Odd p)
     (hle : k₁ ≤ k₂) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
     (a : Negacyclic (ZMod (p ^ k₂)) (2 ^ m)) (j : Fin (2 ^ m)) :
     primePowerCRTEquiv hp ζ₀ hζ₀
         (mapPoly (ZMod.castHom (pow_dvd_pow p hle) (ZMod (p ^ k₁))) a) j =
       ZMod.castHom (pow_dvd_pow p hle) (ZMod (p ^ k₁))
         (primePowerCRTEquiv hp ζ₀ hζ₀ a j) := by
-  let φ := ZMod.castHom (pow_dvd_pow p hle) (ZMod (p ^ k₁))
-  have hζ_eq : φ (henselLiftRoot p k₂ ζ₀) = henselLiftRoot p k₁ ζ₀ :=
-    henselLiftRoot_castHom hle ζ₀
-  have hd_eq : φ (twoPowInvMod m p k₂) = twoPowInvMod m p k₁ := by
-    have h1 : (2 ^ m : ZMod (p ^ k₁)) * φ (twoPowInvMod m p k₂) = 1 := by
-      simpa only [map_mul, map_pow, map_ofNat, map_one] using
-        congrArg φ (two_pow_mul_twoPowInvMod (m := m) (k := k₂) hp)
-    calc φ (twoPowInvMod m p k₂)
-        = (twoPowInvMod m p k₁ * (2 ^ m : ZMod (p ^ k₁))) * φ (twoPowInvMod m p k₂) := by
-            rw [mul_comm (twoPowInvMod m p k₁), two_pow_mul_twoPowInvMod hp, one_mul]
-      _ = twoPowInvMod m p k₁ * ((2 ^ m : ZMod (p ^ k₁)) * φ (twoPowInvMod m p k₂)) := by ring
-      _ = twoPowInvMod m p k₁ := by rw [h1, mul_one]
-  have hnat := negacyclicCRTEquivRing_mapPoly φ (henselLiftRoot p k₂ ζ₀) (twoPowInvMod m p k₂)
-    (henselLiftRoot_pow_eq_neg_one hp hζ₀) (two_pow_mul_twoPowInvMod hp) a j
-  simpa only [primePowerCRTEquiv, hζ_eq, hd_eq] using hnat
+  simp only [primePowerCRTEquiv_apply, coeffs_mapPoly, map_sum, map_mul, map_pow,
+    henselLiftRoot_castHom_of_pow_eq_neg_one hp hle ζ₀ hζ₀]
 
 /-- At `k = 1`, `primePowerCRTEquiv` agrees with `negacyclicCRTEquiv` modulo `ZMod.castHom`. -/
 theorem primePowerCRTEquiv_one_eq {m p : ℕ} [Fact p.Prime] (hp : Odd p)
@@ -543,7 +570,7 @@ def primePowerBatchEquiv {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
   exact primePowerCRTEquiv_symm_apply hp ζ₀ hζ₀ _
 
 /-- Projective tower compatibility for `primePowerBatchEquiv` across all `k₁ ≤ k₂`. -/
-theorem primePowerBatchEquiv_mapPoly_castHom {m p k₁ k₂ : ℕ} [Fact p.Prime] (hm : 1 ≤ m)
+theorem primePowerBatchEquiv_mapPoly_castHom {m p k₁ k₂ : ℕ} (hm : 1 ≤ m)
     (hp : Odd p) (hle : k₁ ≤ k₂) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
     (a : Negacyclic (ZMod (p ^ k₂)) (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     primePowerBatchEquiv hm hp ζ₀ hζ₀
