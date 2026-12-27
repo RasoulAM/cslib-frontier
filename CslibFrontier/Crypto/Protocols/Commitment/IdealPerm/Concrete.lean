@@ -9,13 +9,14 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.Commitment.IdealPerm
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Traverse.FindM
 import CslibFrontier.Probability.PMF.EventCalculus
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete query-bounded security and attacks for ideal-permutation commitments
@@ -454,12 +455,9 @@ theorem advantage_hidingZeroTailAttack
       (permComHidingWorld spec m₁ (hidingZeroTailAttack spec m₀ t₀)) = 1 := by
   have ht (y : State) : spec.stateEquiv.symm ((spec.stateEquiv y).1, t₀) = y := by
     rw [Subsingleton.elim t₀ (spec.stateEquiv y).2, Prod.mk.eta, spec.stateEquiv.symm_apply_apply]
-  rw [show permComHidingWorld spec m₀ (hidingZeroTailAttack spec m₀ t₀) = PMF.pure true by
-      simp [permComHidingWorld, hidingZeroTailAttack, interp_norm, pmf_norm, ht, PMF.bind_const],
-    show permComHidingWorld spec m₁ (hidingZeroTailAttack spec m₀ t₀) = PMF.pure false by
-      simp [permComHidingWorld, hidingZeroTailAttack, interp_norm, pmf_norm, ht, hdisj,
-        PMF.bind_const],
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  simp only [permComHidingWorld, hidingZeroTailAttack, interp_norm, pmf_norm, ht]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by simpa using hb) (fun _ hb => by simpa [hdisj] using hb)
 
 /-- Short-circuiting forward scan over `xs : List α`, querying `forward (f x)` until `pred y`
 succeeds. Deterministic evaluation reduces `List.findM?` to `List.find?`. -/
@@ -513,18 +511,15 @@ theorem advantage_hidingExhaustOpeningAttack
     (hdisj : ∀ r₀ r₁ : Opening, spec.encode m₀ r₀ ≠ spec.encode m₁ r₁) :
     Game.advantage (permComHidingWorld spec m₀ (hidingExhaustOpeningAttack spec m₀ rs))
       (permComHidingWorld spec m₁ (hidingExhaustOpeningAttack spec m₀ rs)) = 1 := by
-  have hworld (m : Msg) (b : Bool)
-      (hb : ∀ (π : Equiv.Perm State) (r : Opening),
-        (rs.find? fun r' => decide ((spec.stateEquiv (π (spec.encode m₀ r'))).1 =
-          (spec.stateEquiv (π (spec.encode m r))).1)).isSome = b) :
-      permComHidingWorld spec m (hidingExhaustOpeningAttack spec m₀ rs) = PMF.pure b := by
-    simp [permComHidingWorld, hidingExhaustOpeningAttack, interp_norm, pmf_norm,
-      interpret_findM?_forward, hb, PMF.bind_const]
-  rw [hworld m₀ true fun _ r => List.find?_isSome.mpr ⟨r, hcover r, decide_eq_true rfl⟩,
-    hworld m₁ false fun π r => Option.isSome_eq_false_iff.mpr <| Option.isNone_iff_eq_none.mpr <|
+  apply Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+  all_goals
+    intro b hb
+    supp_cases hb [permComHidingWorld, hidingExhaustOpeningAttack, interp_norm, pmf_norm,
+      interpret_findM?_forward] with ⟨π, r, rfl⟩
+  · exact List.find?_isSome.mpr ⟨r, hcover r, decide_eq_true rfl⟩
+  · exact Option.isSome_eq_false_iff.mpr <| Option.isNone_iff_eq_none.mpr <|
       List.find?_eq_none.mpr fun r' _ hd => hdisj r' r <| π.injective <|
-        spec.stateEquiv.injective <| Prod.ext (of_decide_eq_true hd) (Subsingleton.elim _ _),
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+        spec.stateEquiv.injective <| Prod.ext (of_decide_eq_true hd) (Subsingleton.elim _ _)
 
 /-- `1`-inverse-query target-preimage attack querying `inverse (stateEquiv.symm (cStar, t₀))`. -/
 @[expose] def targetPreimageInverseAttack {Digest Tail State : Type}

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Blakley
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Eval
 
@@ -77,11 +78,10 @@ theorem succWithin_blakleyReconstruct {Resource : Type*}
     {t n : ℕ → ℕ} (params : ∀ κ, BlakleyParams (F κ) (t κ) (n κ))
     (S : ∀ κ, Finset (Fin (n κ))) (hS : ∀ κ, t κ + 1 ≤ (S κ).card)
     (Within : ℕ → Resource → (∀ κ, ProbComp (F κ × (Fin (t κ) → F κ))) → Prop) :
-    Game.SuccWithin (blakleyReconstructErrorGame params S) Within (fun _ _ => 0) := by
-  intro κ _ adversary _
-  rw [nonpos_iff_eq_zero, Game.succProbability_eq_zero_iff]
-  dsimp only [blakleyReconstructErrorGame]
-  simp [PMF.monad_bind_eq_bind, blakleyReconstruct_share_eq (params κ) (hS κ)]
+    Game.SuccWithin (blakleyReconstructErrorGame params S) Within (fun _ _ => 0) :=
+  fun κ _ _ _ => (Game.succProbability_eq_zero_of_support fun _ hb => by
+    simpa [blakleyReconstructErrorGame, PMF.monad_bind_eq_bind,
+      blakleyReconstruct_share_eq (params κ) (hS κ)] using hb).le
 
 /-- Direct matrix-inversion solver for coordinate `0` on a single `(t + 1)`-coalition `S` of
 unbundled normal vectors `normal : Fin n → Fin (t + 1) → F`. Unlike `blakleyReconstructPointOn` in
@@ -137,11 +137,10 @@ theorem succWithin_blakleySolveOn_of_linearIndependent {Resource : Type*}
     (S : ∀ κ, Finset (Fin (n κ))) (hS : ∀ κ, (S κ).card = t κ + 1)
     (hlin : ∀ κ, LinearIndependent (F κ) (fun i : ↥(S κ) => normal κ i.val))
     (Within : ℕ → Resource → (∀ κ, ProbComp (F κ × (Fin (t κ) → F κ))) → Prop) :
-    Game.SuccWithin (blakleySolveOnErrorGame normal S hS) Within (fun _ _ => 0) := by
-  intro κ _ adversary _
-  rw [nonpos_iff_eq_zero, Game.succProbability_eq_zero_iff]
-  dsimp only [blakleySolveOnErrorGame]
-  simp [PMF.monad_bind_eq_bind, blakleySolveOn_eq_of_linearIndependent (hlin κ)]
+    Game.SuccWithin (blakleySolveOnErrorGame normal S hS) Within (fun _ _ => 0) :=
+  fun κ _ _ _ => (Game.succProbability_eq_zero_of_support fun _ hb => by
+    simpa [blakleySolveOnErrorGame, PMF.monad_bind_eq_bind,
+      blakleySolveOn_eq_of_linearIndependent (hlin κ)] using hb).le
 
 /-- Computable `0`-coin constant plaintext-and-randomness adversary outputting `(1, 0)`. -/
 @[expose] def blakleyConstOneSecretAdv (F : ℕ → Type) [∀ κ, One (F κ)] [∀ κ, Zero (F κ)]
@@ -158,12 +157,9 @@ theorem succProbability_blakleySolveOnErrorGame_of_det_eq_zero
     (hdet : (blakleySubmatrix (normal κ) (S κ) (hS κ)).det = 0) :
     Game.succProbability
       (blakleySolveOnErrorGame normal S hS (blakleyConstOneSecretAdv F t) κ) = 1 := by
-  have hinv : (blakleySubmatrix (normal κ) (S κ) (hS κ))⁻¹ = 0 := by
-    rw [Matrix.inv_def, hdet, Ring.inverse_zero, zero_smul]
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [blakleySolveOnErrorGame, blakleyConstOneSecretAdv]
-  rw [PMF.monad_bind_eq_bind, ProbComp.eval_pure, PMF.pure_bind]
-  simp [blakleySolveOn, hinv, zero_ne_one]
+  exact Game.succProbability_eq_one_of_support fun _ hb => by
+    simpa [blakleySolveOnErrorGame, blakleyConstOneSecretAdv, PMF.monad_bind_eq_bind,
+      blakleySolveOn, Matrix.inv_def, hdet] using hb
 
 end ConcreteReconstruction
 
@@ -304,13 +300,11 @@ theorem advantage_blakleyShareView_of_span_e0
     Game.advantage
       (blakleyShareViewGame normal Q T s₀ s₁ false (blakleyLinearDistinguisher T w s₁) κ)
       (blakleyShareViewGame normal Q T s₀ s₁ true (blakleyLinearDistinguisher T w s₁) κ) = 1 := by
-  have heval (b : Bool) :
-      blakleyShareViewGame normal Q T s₀ s₁ b (blakleyLinearDistinguisher T w s₁) κ =
-        PMF.pure (decide ((if b then s₁ κ else s₀ κ) = s₁ κ)) := by
-    simp only [blakleyShareViewGame, blakleyLinearDistinguisher,
-      accessSchemeReconstructDistinguisher, PMF.bind_map]
-    simp [Function.comp_def, dotProduct_blakley_share_eq hspan, PMF.bind_const]
-  simpa [heval false, heval true, hm] using Game.advantage_pure_of_ne Bool.false_ne_true
+  simp only [blakleyShareViewGame, blakleyLinearDistinguisher,
+    accessSchemeReconstructDistinguisher, PMF.bind_map, Function.comp_def, ProbComp.eval_pure,
+    dotProduct_blakley_share_eq hspan]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true
+    (fun _ hb => by simpa [hm] using hb) (fun _ hb => by simpa using hb)
 
 /-- Whenever `e₀` lies in `T κ`'s normal span, computable `blakleyLinearPredictAdversary` wins
 `blakleyUniformGuessGame` with exact probability `= 1` (contrasting with `≤ |F|⁻¹` under valid
@@ -325,10 +319,9 @@ theorem succProbability_blakleyLinearPredict
     (hspan : ∑ i : ↥(T κ), w κ i • normal κ i.val = Pi.single (0 : Fin (t κ + 1)) (1 : F κ)) :
     Game.succProbability
       (blakleyUniformGuessGame normal Q T (blakleyLinearPredictAdversary T w) κ) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [blakleyUniformGuessGame, blakleyLinearPredictAdversary]
-  simp_rw [PMF.monad_bind_eq_bind, ProbComp.eval_pure, PMF.pure_bind,
-    dotProduct_blakley_share_eq hspan, decide_true, PMF.bind_const]
+  exact Game.succProbability_eq_one_of_support fun _ hb => by
+    simpa [blakleyUniformGuessGame, blakleyLinearPredictAdversary, PMF.monad_bind_eq_bind,
+      dotProduct_blakley_share_eq hspan] using hb
 
 /-- Fixed-secret (`b = false`, secret `s₀ κ`) vs uniform-secret (`b = true`, `s ← uniformOfFintype`)
 view distinguishing game over `normal` and key source `Q`. -/
@@ -404,10 +397,8 @@ theorem advantage_blakleyLeakVsUniform_of_span_e0
       Game.succProbability
         (blakleyLeakVsUniformGame normal Q T s₀ false (blakleyLinearDistinguisher T w s₀) κ) =
         1 := by
-    rw [Game.succProbability_eq_one_iff]
-    dsimp only [blakleyLeakVsUniformGame]
-    simp only [PMF.monad_bind_eq_bind, Bool.false_eq_true, ↓reduceIte, PMF.pure_bind, hbody,
-      decide_true]
+    exact Game.succProbability_eq_one_of_support fun _ hb => by
+      simpa [blakleyLeakVsUniformGame, PMF.monad_bind_eq_bind, hbody] using hb
   have hsucc1 :
       Game.succProbability
         (blakleyLeakVsUniformGame normal Q T s₀ true (blakleyLinearDistinguisher T w s₀) κ) =

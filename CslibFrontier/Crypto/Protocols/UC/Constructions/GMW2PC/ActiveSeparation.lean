@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Crypto.Protocols.MPC.CircuitEval
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Protocol
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Norm
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -180,48 +180,6 @@ private theorem fsfe_andCircuit_never_true {sfe : SFEState 2 (BitString 1)}
     simp [hv] at h0
   · simp at heq
   · cases heq
-
-/-- In the ideal execution of `fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)` with `C = {0}`,
-no simulator `S` can make `maliciousAndEnv` accept. -/
-private theorem eval_exec_fsfe_maliciousAndEnv
-    (S : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
-      (SFEBackdoor 2) (SFEBackdoorReply 2) ActiveNetQ ActiveNetR)
-    (κ : ℕ) (z : List Bool) :
-    (exec (fsfe (circuitFunctionality 2 1 1 andCircuit)).toProtocol S {0}
-      maliciousAndEnv κ z).eval = PMF.pure false := by
-  let F := fsfe (circuitFunctionality 2 1 1 andCircuit)
-  let M := execMachine F.toProtocol S κ {0}
-  have hnot1 : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
-  change Machine.closeEval (M.link (maliciousAndEnv κ z)) = PMF.pure false
-  simp only [Machine.link, Machine.closeEval_bind, Machine.closeEval_sample, Machine.closeEval_map,
-    ← PMF.bind_pure_comp]
-  refine (Probability.PMF.bind_congr_on_support _ _ _ fun ⟨sS₀, sF₀⟩ hs₀ => ?_).trans
-    (PMF.bind_const _ _)
-  have hsfe0 : sF₀ = {} := by
-    supp_cases hs₀ [M, F, execMachine, Machine.comp, corruptRouter, IdealFunctionality.toProtocol,
-      fsfe]
-    rfl
-  dsimp only [maliciousAndEnv]
-  refine (congrArg (PMF.bind · (PMF.pure ∘ Prod.fst))
-    (closeEval_execMachine_ideal_queryParty F S κ hnot1 (.input fun _ => false) _ sS₀ sF₀)).trans ?_
-  have h1 : ((F.onInput 1 (.input fun _ => false)).run sF₀).eval =
-      PMF.pure (none, { inputs := Function.update (fun _ => none) 1 (some fun _ => false) }) := by
-    simp [F, fsfe, SFEState.input, StateT.run, hsfe0]
-  rw [h1, PMF.pure_bind]
-  refine (congrArg (PMF.bind · (PMF.pure ∘ Prod.fst))
-    (Machine.closeEval_runFrom_bind M _ _ _)).trans ?_
-  rw [PMF.bind_bind]
-  refine (Probability.PMF.bind_congr_on_support _ _ _ fun ⟨_, sS₁, sF₁⟩ hy => ?_).trans
-    (PMF.bind_const _ _)
-  have hlock : sF₁.inputs 1 = some (fun _ => false) :=
-    (SFEState.monotone_of_mem_support_execMachine _ S κ {0} _ hy).inputs_lock 1 _
-      (by simp only [Function.update_self])
-  refine (congrArg (PMF.bind · (PMF.pure ∘ Prod.fst))
-    (closeEval_execMachine_ideal_queryParty F S κ hnot1 .query _ sS₁ sF₁)).trans ?_
-  have h2 : ((F.onInput 1 .query).run sF₁).eval =
-      PMF.pure (sF₁.partyOutput (circuitFunctionality 2 1 1 andCircuit) 1, sF₁) := rfl
-  refine (congrArg (PMF.bind · (PMF.pure ∘ Prod.fst)) (congrArg (PMF.bind · _) h2)).trans ?_
-  uc_norm [fsfe_andCircuit_never_true hlock]
 
 /-! ### Real-world probability `1` under `gmwFotProtocol andCircuit` at `C = {0}` -/
 
@@ -644,16 +602,39 @@ theorem advantage_gmwFot_andCircuit_eq_one
     advantage (gmwFotProtocol andCircuit)
       (fsfe (circuitFunctionality 2 1 1 andCircuit)).toProtocol
       (dummyAdversary 2 _ _) S {0} maliciousAndEnv κ z = 1 := by
-  rw [advantage]
-  change Game.advantage (exec (gmwFotProtocol andCircuit) (dummyAdversary 2 _ _) {0}
-      maliciousAndEnv κ z).eval
-    (exec (fsfe (circuitFunctionality 2 1 1 andCircuit)).toProtocol S {0}
-      maliciousAndEnv κ z).eval = 1
-  rw [eval_exec_gmwFot_maliciousAndEnv, eval_exec_fsfe_maliciousAndEnv]
-  apply NNReal.eq
-  rw [Game.coe_advantage]
-  simp only [Game.succProbability, PMF.pure_apply, ↓reduceIte, Bool.true_eq_false]
-  norm_num
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by
+      simpa only [eval_exec_gmwFot_maliciousAndEnv, PMF.mem_support_pure_iff] using hb)
+    fun b hb => ?_
+  let F := fsfe (circuitFunctionality 2 1 1 andCircuit)
+  let M := execMachine F.toProtocol S κ {0}
+  have hnot1 : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
+  change b ∈ (Machine.closeEval (M.link (maliciousAndEnv κ z))).support at hb
+  supp_cases hb [Machine.link, Machine.closeEval_bind, Machine.closeEval_sample,
+    Machine.closeEval_map] with ⟨⟨sS₀, sF₀⟩, hs₀, ⟨_, _⟩, hrun, rfl⟩
+  have hsfe0 : sF₀ = {} := by
+    supp_cases hs₀ [M, F, execMachine, Machine.comp, corruptRouter,
+      IdealFunctionality.toProtocol, fsfe]
+    rfl
+  dsimp only [maliciousAndEnv] at hrun
+  replace hrun := (congrArg PMF.support (closeEval_execMachine_ideal_queryParty F S κ hnot1
+    (.input fun _ => false) _ sS₀ sF₀)).subset hrun
+  have h1 : ((F.onInput 1 (.input fun _ => false)).run sF₀).eval =
+      PMF.pure (none, { inputs := Function.update (fun _ => none) 1 (some fun _ => false) }) := by
+    simp [F, fsfe, SFEState.input, StateT.run, hsfe0]
+  rw [h1, PMF.pure_bind] at hrun
+  replace hrun := (congrArg PMF.support (Machine.closeEval_runFrom_bind M _ _ _)).subset hrun
+  supp_cases hrun with ⟨⟨_, sS₁, sF₁⟩, hy, hrun⟩
+  have hlock : sF₁.inputs 1 = some (fun _ => false) :=
+    (SFEState.monotone_of_mem_support_execMachine _ S κ {0} _ hy).inputs_lock 1 _
+      (by simp only [Function.update_self])
+  replace hrun := (congrArg PMF.support (closeEval_execMachine_ideal_queryParty F S κ hnot1
+    .query _ sS₁ sF₁)).subset hrun
+  have h2 : ((F.onInput 1 .query).run sF₁).eval =
+      PMF.pure (sF₁.partyOutput (circuitFunctionality 2 1 1 andCircuit) 1, sF₁) := rfl
+  rw [h2] at hrun
+  uc_norm [fsfe_andCircuit_never_true hlock] at hrun
+  exact (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hrun)).1
 
 /-- **Failure of UC Realization under `UC.composeMulti`:** `gmwFotProtocol andCircuit` does not
 UC-realize `fsfe (MPC.circuitFunctionality 2 1 1 andCircuit)`. -/

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.Handshake.NoiseCompiler.SuffixEngine
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -1265,23 +1266,13 @@ private theorem rejectAll_adv_eq_one (p : HandshakePattern)
     (∀ A, Experiment.advantage
         (rejectAllNoiseScheme.noisePSKInteractiveExperiment p A false)
         (rejectAllNoiseScheme.noisePSKInteractiveExperiment p A true) = 1) := by
-  constructor
-  · intro A
-    have heval (b : Bool) :
-        ProbComp.eval (rejectAllNoiseScheme.noiseFSInteractiveExperiment p A b) = PMF.pure b := by
-      simp only [noiseFSInteractiveExperiment, hnone, ProbComp.eval_bind, ProbComp.eval_pure,
-        PMF.bind_const]
-    rw [Experiment.advantage, heval false, heval true, Game.advantage_comm,
-      Game.advantage_pure_true_left, Game.failProbability_eq]
-    simp [Game.succProbability]
-  · intro A
-    have heval (b : Bool) :
-        ProbComp.eval (rejectAllNoiseScheme.noisePSKInteractiveExperiment p A b) = PMF.pure b := by
-      simp only [noisePSKInteractiveExperiment, hnone, ProbComp.eval_bind, ProbComp.eval_pure,
-        PMF.bind_const]
-    rw [Experiment.advantage, heval false, heval true, Game.advantage_comm,
-      Game.advantage_pure_true_left, Game.failProbability_eq]
-    simp [Game.succProbability]
+  constructor <;> intro A
+  · exact Game.advantage_eq_one_of_support Bool.false_ne_true
+      (fun _ hb => by simpa [noiseFSInteractiveExperiment, hnone, ProbComp.eval_bind] using hb)
+      (fun _ hb => by simpa [noiseFSInteractiveExperiment, hnone, ProbComp.eval_bind] using hb)
+  · exact Game.advantage_eq_one_of_support Bool.false_ne_true
+      (fun _ hb => by simpa [noisePSKInteractiveExperiment, hnone, ProbComp.eval_bind] using hb)
+      (fun _ hb => by simpa [noisePSKInteractiveExperiment, hnone, ProbComp.eval_bind] using hb)
 
 /-- Negative witness: a reject-all `NoiseCompilerScheme` with constant zero keys achieves exact
 advantage `1` (never `0`) against every adversary in both `noiseFSInteractiveExperiment` (on
