@@ -39,9 +39,10 @@ register_result "smb-no-gap-lemma" where
     are defined in the form (16.194)–(16.195), E ∑ₓ −p(x | past) log₂ p(x | past), with \
     p(x | past) the conditional expectation (condExp) of the indicator of {X₀ = x}; the \
     source defines them as E[−log p(X₀ | past)] ((16.175), (16.178)) and equates the two \
-    forms in (16.194) and (16.196), which is not proved here. The source takes Hₖ ↘ from \
-    stationarity and 'conditioning does not increase entropy'; here the decrease is proved \
-    directly by conditional Jensen for the concave −p log p, for any nested σ-algebras. \
-    The limit is the source's proof: Lévy's upward theorem (mathlib's tendsto_ae_condExp), \
-    then bounded (here dominated) convergence. The monotonicity and the limit along any \
-    filtration are stated separately, as corollaries."
+    forms in (16.194) and (16.196), proved in general as integral_neg_logb_condProbObs \
+    (smb-conditional-surprisal). The source takes Hₖ ↘ from stationarity and 'conditioning \
+    does not increase entropy'; here the decrease is proved directly by conditional Jensen \
+    for the concave −p log p, for any nested σ-algebras. The limit is the source's proof: \
+    Lévy's upward theorem (mathlib's tendsto_ae_condExp), then bounded (here dominated) \
+    convergence. The monotonicity and the limit along any filtration are stated \
+    separately, as corollaries."
